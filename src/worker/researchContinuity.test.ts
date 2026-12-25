@@ -1,5 +1,13 @@
 import { it, expect, vi } from 'vitest'
 import type { Request, Response, Save } from './types'
+const stored = vi.hoisted(() => ({ save: undefined as Save | undefined }))
+// 保存領域の代わりに、書き込む内容をその場で受け取る。完了は store.test.ts で確かめる。
+vi.mock('./store', () => ({
+  writeSave(_: number, save: Save) {
+    stored.save = JSON.parse(JSON.stringify(save))
+    return new Promise(() => {})
+  },
+}))
 
 // Stop at exactly the same day even if the worker can process many steps
 // per frame. No mock is applied to the simulation or economic decisions.
@@ -36,9 +44,8 @@ it('keeps research, retrofit and public accounts deterministic at speeds 1–5 w
       return state.last
     }
     const save = (): Save => {
-      const msg = dispatch({ type: 'save', slot: 0 })
-      if (msg?.type !== 'save') throw Error('missing save')
-      return JSON.parse(JSON.stringify(msg.save))
+      dispatch({ type: 'save', slot: 0 })
+      return stored.save!
     }
     let reference: Save | undefined
     for (const speed of [1, 2, 3, 4, 5]) {

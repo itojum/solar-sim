@@ -24,4 +24,17 @@ jobs:
       - run: npm ci
       - run: npm run lint
       - run: npm run build
-      - run: npm test
+      - run: npm test -- --project=unit
+
+  # 長く進行する重い試験と分離が必要な試験（vitest.config.tsのunit以外）。checkと並列に実行する。
+  history:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test -- --project='!unit'

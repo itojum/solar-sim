@@ -1,6 +1,14 @@
 import { it, expect, vi } from 'vitest'
 import { createWorld, step } from '../sim'
-import type { Request, Response } from './types'
+import type { Request, Response, Save } from './types'
+const stored = vi.hoisted(() => ({ save: undefined as Save | undefined }))
+// 保存領域の代わりに、書き込む内容をその場で受け取る。完了は store.test.ts で確かめる。
+vi.mock('./store', () => ({
+  writeSave(_: number, save: Save) {
+    stored.save = JSON.parse(JSON.stringify(save))
+    return new Promise(() => {})
+  },
+}))
 
 it('keeps detailed industrial ledgers out of live frames but preserves them for analysis and save', async () => {
   const world = createWorld(2026)
@@ -27,14 +35,11 @@ it('keeps detailed industrial ledgers out of live frames but preserves them for 
     })
     if (live.type !== 'frame') throw Error('frame')
     expect(live.world.bases.b0.businesses).toEqual({ 造船所: original!.造船所 })
-    for (const response of [
-      send({ type: 'analysis' }),
-      send({ type: 'save', slot: 1 }),
-    ]) {
-      if (response.type !== 'analysis' && response.type !== 'save')
-        throw Error('snapshot')
-      expect(response.save.world.bases.b0.businesses).toEqual(original)
-    }
+    const analysis = send({ type: 'analysis' })
+    if (analysis.type !== 'analysis') throw Error('snapshot')
+    send({ type: 'save', slot: 1 })
+    for (const save of [analysis.save, stored.save!])
+      expect(save.world.bases.b0.businesses).toEqual(original)
   } finally {
     vi.unstubAllGlobals()
   }
