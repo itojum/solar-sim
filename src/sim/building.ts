@@ -5,10 +5,9 @@ import {
   homeCredit,
   projectCredit,
 } from './credit'
+import { material } from './materialId'
 import type { Base, Business, Faction, Goods } from './types'
 
-// Stable commodity ID of construction material.
-export const material = 33
 // Reference prices of the five raw goods and of construction material.
 // Designs are drawn up in raw goods; the site orders finished material of
 // the same reference value, whose cost already includes the builders' trades.

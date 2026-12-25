@@ -1,5 +1,6 @@
 import { install } from './capital'
-import { jobUnits, material, takeMaterial } from './building'
+import { material } from './materialId'
+import { jobUnits, takeMaterial } from './building'
 import { record } from './core'
 import { factoryItems } from './factories'
 import { installed } from './industry'

@@ -1,5 +1,6 @@
 import type { Base, Business, Faction } from './types'
-import { material, takeMaterial } from './building'
+import { material } from './materialId'
+import { takeMaterial } from './building'
 import { housingExpansion } from './habitat'
 
 export type Capital = {

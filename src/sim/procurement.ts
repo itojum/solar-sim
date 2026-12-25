@@ -1,5 +1,5 @@
 import type { Base, World } from './types'
-import { material } from './building'
+import { material } from './materialId'
 import type { Plant } from './accounts'
 
 // Orders inherit a funded 30-day warrant. Unused advances are released before
