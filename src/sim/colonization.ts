@@ -13,11 +13,13 @@ import { missionPrice } from './yardBusiness'
 import { payload } from './shipCosts'
 import { products } from './products'
 import { material } from './materialId'
+import { kiln, plantSize } from './factories'
 
 // Building material carried by the settlers, enough to put up a kiln with a
-// small margin: 9.2 units per thousand residents, or 1072 at a robotic mine.
+// small margin: for a plant of size 1, 9.2 units per thousand residents, or
+// 1072 at a robotic mine. A kit that falls short leaves the site stranded.
 export const settlerKit = (passengers: number) =>
-  passengers ? 0.0095 * passengers : 1100
+  plantSize(kiln) * (passengers ? 0.0095 * passengers : 1100)
 
 // The expedition is committed at authorization, before a ship may have to wait for
 // a launch window. Transit supplies and the ship's own hardware are not unloaded.

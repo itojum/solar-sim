@@ -54,7 +54,7 @@ const fullStaffing = (e?: Business) =>
 const tone = (v?: number) =>
   v == null || v === 0 ? undefined : v > 0 ? 'green' : 'red'
 const headers = {
-  level: 'Lv.',
+  level: '施設Lv.・増設',
   workers: '雇用 / 定員',
   wage: '募集月給',
   payroll: '給与費',
@@ -938,7 +938,13 @@ export function Businesses({
                               move(0)
                             }}
                           >
-                            {headers[k]}
+                            {k === 'level' ? (
+                              <span data-term={headers.level}>
+                                {headers[k]}
+                              </span>
+                            ) : (
+                              headers[k]
+                            )}
                             <Icon size={13} />
                           </button>
                         </th>
@@ -1010,7 +1016,13 @@ export function Businesses({
                               <small>{date(entry.closedDay)}</small>
                             )}
                           </td>
-                          <td>{level ?? '―'}</td>
+                          <td>
+                            {level != null
+                              ? 'Lv.' + level
+                              : state !== '閉鎖' && entry
+                                ? '増設 ' + percent(entry.expansion ?? 0)
+                                : '―'}
+                          </td>
                           <td>
                             <Staff entry={entry} />
                             {retained(entry) > 0 && (
@@ -1097,7 +1109,7 @@ export function Businesses({
               )}
             </div>
             <p className="an-note">
-              雇用人数・全稼働時の定員・操業に必要な人員は最新値です。施設名を選ぶと、売上・費用と主要投入材を確認できます。月給は現在の募集額です。給与費・営業損益・法人税は決算期間の30日分です。上の合計と平均は選択した施設の種類と人材区分に該当する現存施設のみを対象とし、未集計の値を除きます。閉鎖した施設は枠を使いません。
+              雇用人数・全稼働時の定員・操業に必要な人員は最新値です。施設名を選ぶと、売上・費用と主要投入材を確認できます。月給は現在の募集額です。給与費・営業損益・法人税は決算期間の30日分です。上の合計と平均は選択した施設の種類と人材区分に該当する現存施設のみを対象とし、未集計の値を除きます。閉鎖した施設は敷地を使いません。
             </p>
           </>
         )}

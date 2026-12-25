@@ -1,15 +1,19 @@
 import { expect, it } from 'vitest'
 import { coldWorld, createWorld, step } from './index'
+import { jobUnits } from './building'
 import { settleBusiness } from './business'
+import { settlerKit } from './colonization'
+import { found } from './economy'
 import {
   facilityName,
   factoryFor,
   factoryItems,
+  kiln,
   landUsed,
   plantSize,
 } from './factories'
 import { materialOrders } from './facilities'
-import { developFactories } from './industrialPolicy'
+import { design, developFactories } from './industrialPolicy'
 import { fundOrders } from './investment'
 import { chargeHomes } from './invoices'
 import { dome } from './habitat'
@@ -53,6 +57,19 @@ it('starts several plants side by side only while material covers them', () => {
   b.plant!.stock[material] = materialOrders(b) * 0.5
   developFactories(w, b, f)
   expect(b.factoryProjects).toHaveLength(2)
+})
+it('gives settlers enough material to finish their first plant', () => {
+  const w = world(),
+    f = w.factions.f0
+  for (const [body, people] of [
+    ['mars', 1200],
+    ['io', 0],
+  ] as const) {
+    const b = found(w, f, 'colony', body, '新基地', people)
+    const need = jobUnits(design(b, kiln))
+    expect(settlerKit(people)).toBeGreaterThan(need)
+    expect(settlerKit(people)).toBeLessThan(need * 1.1)
+  }
 })
 it('keeps a loss-making plant running while buyers wait for its goods', () => {
   const w = world(),
