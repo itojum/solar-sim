@@ -22,14 +22,15 @@ describe('deterministic history', () => {
     const sim = await vi.importActual<typeof import('./index')>('./index')
     const [first, other] = [sim.createWorld(456), sim.createWorld(456)]
     expect(other).toEqual(first)
+    expect(sim.createWorld(457)).not.toEqual(first)
     advance(first, 720)
     advance(other, 720)
     expect(other).toEqual(first)
-    expect(sim.createWorld(457)).not.toEqual(sim.createWorld(456))
   })
   it('replays commands across a mid-campaign JSON round trip', () => {
     const first = createWorld(456)
-    advance(first, 6000)
+    // 開拓の進んだ世界での保存と再開は properties.test.ts で確かめる。
+    advance(first, 1500)
     const saved: World = JSON.parse(JSON.stringify(first))
     const commands: Command[] = [
       { kind: 'migration', target: 'b0' },

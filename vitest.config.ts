@@ -11,6 +11,16 @@ const isolated = globSync('src/**/*.test.{ts,tsx}').filter((file) =>
   ),
 )
 
+// 数年から数十年を1日ずつ進める重い試験。CIでは別のジョブで並列に実行する。
+const history = [
+  'colonization',
+  'doctrine',
+  'longRun',
+  'properties',
+  'sim',
+  'support',
+].map((name) => `src/sim/${name}.test.ts`)
+
 export default defineConfig({
   plugins: [react()],
   test: {
@@ -25,9 +35,20 @@ export default defineConfig({
       {
         extends: true,
         test: {
+          name: 'history',
+          include: history,
+          exclude: isolated,
+          isolate: false,
+          // CIの実行環境は速さが2倍ほど変わる。既定の5秒では遅い回に時間切れになる。
+          testTimeout: 60_000,
+        },
+      },
+      {
+        extends: true,
+        test: {
           name: 'unit',
           include: ['src/**/*.test.{ts,tsx}'],
-          exclude: isolated,
+          exclude: [...isolated, ...history],
           // シミュレーション全体の読み込みをファイルごとに繰り返さない。
           isolate: false,
         },

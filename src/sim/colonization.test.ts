@@ -108,7 +108,8 @@ it('releases failed claims, records incidents, and only unloads on successful ar
   expect(base.stock).toEqual(s.cargo)
 })
 
-it.each([2026, 77])(
+// 2回目の船が3年以内に出るシードを選び、待つだけの計算を減らす。
+it.each([2, 7])(
   'the same faction automatically launches another colony mission after a failed landing (seed %i)',
   (seed) => {
     const w = createWorld(seed)
