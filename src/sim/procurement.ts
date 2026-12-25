@@ -5,7 +5,10 @@ import type { Plant } from './accounts'
 // Orders inherit a funded 30-day warrant. Unused advances are released before
 // the next auction. They are cash returned, not tax revenue or a new loan.
 export function releaseWarrants(w: World) {
-  const paid: Record<string, { arms: number; works: number }> = {}
+  const paid: Record<
+    string,
+    { arms: number; works: number; armsCap: number; worksCap: number }
+  > = {}
   for (const id in w.bases) {
     const p = w.bases[id].plant
     const a = p?.warrant
@@ -14,7 +17,14 @@ export function releaseWarrants(w: World) {
     const treasury = (f?.mergedInto ? w.factions[f.mergedInto] : f)?.budget
     if (treasury) {
       const key = f.mergedInto ?? f.id
-      const settled = (paid[key] ??= { arms: 0, works: 0 })
+      const settled = (paid[key] ??= {
+        arms: 0,
+        works: 0,
+        armsCap: 0,
+        worksCap: 0,
+      })
+      settled.armsCap += a.arms
+      settled.worksCap += a.works
       settled.arms += a.delivered ?? 0
       settled.works += a.civil ?? 0
       treasury.reserves = Math.max(

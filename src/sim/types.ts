@@ -28,6 +28,8 @@ export type Faction = {
   prospects?: Record<string, number>
   researchFreezeUntil?: number
   landingReview?: number
+  // Expeditions bought since the last budget, already paid by the treasury.
+  settlementBill?: number
   expansionReview?: number
   monitor?: import('./observation').Monitor
   subsidyBudget?: {
@@ -226,6 +228,8 @@ export type Base = {
   }
   housingProjects?: number
   buildMethod?: number
+  // Building material brought by the settlers. Theirs to use, never for sale.
+  kit?: number
   suspended?: Base['construction']
   construction?: {
     name: string
@@ -279,6 +283,7 @@ export type Base = {
 }
 export type Ship = {
   foundingTech?: Record<Tech, number>
+  kit?: number
   cover?: { base: string; limit: number; premium: number }
   ring?: import('./frontier').Ring
   credentials?: {
@@ -411,6 +416,8 @@ export type World = {
   deals?: Deal[]
   unposted?: Deal[]
   sectorRates?: number[]
+  // Set once older colonies have received building material for a kiln.
+  kits?: boolean
   basePrices?: number[]
   serviceBasePrices?: number[]
   accountsDay?: number

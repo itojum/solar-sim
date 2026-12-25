@@ -8,10 +8,19 @@ import type { Route } from '../orbit'
 import { bodyNames, clamp, empty, record, resources, roll, YEAR } from './core'
 import type { Base, Faction, Ship, World } from './types'
 import { costForLeg, combine } from './shipCosts'
-import { spendNational } from './national'
+import { buyExpedition } from './national'
+import { missionPrice } from './yardBusiness'
+import { payload } from './shipCosts'
+import { products } from './products'
+import { material } from './materialId'
+
+// Building material carried by the settlers, enough to put up a kiln with a
+// small margin: 9.2 units per thousand residents, or 1072 at a robotic mine.
+export const settlerKit = (passengers: number) =>
+  passengers ? 0.0095 * passengers : 1100
 
 // The expedition is committed at authorization, before a ship may have to wait for
-// a launch window. Transit supplies and construction materials are not unloaded.
+// a launch window. Transit supplies and the ship's own hardware are not unloaded.
 export function fundExpedition(
   w: World,
   f: Faction,
@@ -24,6 +33,7 @@ export function fundExpedition(
   if (!ready || route.depart < ready) return null
   const robotic = passengers === 0
   const units = passengers / 1000
+  const kit = settlerKit(passengers)
   for (const days of [840, 600, 360]) {
     const cargo = empty()
     for (const r of resources)
@@ -31,6 +41,7 @@ export function fundExpedition(
         days * (robotic ? miningDemand[r] : units * data.resources[r].demand)
     const cost = costForLeg(f, route, 'colony', {
       cargo,
+      payloadMass: payload(cargo) + kit * products[material].mass,
       passengers,
       port: origin,
       orbit: !!origin.ring || origin.kind === 'station',
@@ -50,13 +61,22 @@ export function fundExpedition(
       continue
     if (
       !commission(origin, cost.metal, ready, () =>
-        spendNational(w, f.id, total, origin),
+        buyExpedition(
+          w,
+          f.id,
+          total,
+          cost.metal,
+          missionPrice(origin, cost.metal),
+          kit,
+          origin,
+        ),
       )
     )
       continue
     return {
       cargo,
       cost,
+      kit,
       colonyChance: successProbability(f, origin, route, days),
     }
   }

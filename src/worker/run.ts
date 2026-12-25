@@ -1,4 +1,4 @@
-import {industrySnapshot} from '../sim/nationalAccounts'
+import { industrySnapshot } from '../sim/nationalAccounts'
 import { researchSnapshot } from '../sim/researchHistory'
 import { liveTail } from './history'
 import { cpiSnapshot } from '../sim/cpi'
@@ -21,7 +21,7 @@ import { updateMarkets } from '../sim/market'
 import { bodyPopulation } from '../sim/bodyStats'
 import { completeValues, resources, techs } from '../sim/core'
 import { upgradeResearchSave } from '../sim/researchSave'
-import { migrateSettlements, renewBookings } from '../sim/migrate'
+import { equipKilns, migrateSettlements, renewBookings } from '../sim/migrate'
 import { createWorld, step, stats, intervene } from '../sim'
 import type { World } from '../sim/types'
 import { grid } from '../orbit'
@@ -285,6 +285,7 @@ onmessage = (e: MessageEvent<Request>) => {
         if (m.save.version !== 3) upgradeResearchSave(w, m.save.version)
         if (!w.markets) updateMarkets(w)
         initializeAccounts(w)
+        equipKilns(w)
         const opening = restoreCalibration(w, createWorld)
         const first = m.save.series[0]
         if (opening && first?.day === opening.day) {

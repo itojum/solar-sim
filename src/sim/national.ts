@@ -1,6 +1,8 @@
 import { marketAccess } from './tradeAccess'
 import { canExport } from './stability'
 import { empty, resources } from './core'
+import { takeMaterial } from './building'
+import { material } from './materialId'
 import type { Goods, Base, World } from './types'
 
 // Ownership is read at transaction time, so independence transfers inventory
@@ -17,14 +19,15 @@ export function nationalLedger(w: World, id: string) {
   return { bases, available, cargo }
 }
 
-export function spendNational(
+type Draw = { b: Base; i: number; units: number }
+function draws(
   w: World,
   id: string,
   cost: Partial<Goods>,
   origin: Base,
-): boolean {
+): Draw[] | undefined {
   if (origin.ownerId !== id || origin.blockade || w.bases[origin.id] !== origin)
-    return false
+    return
   // Ordinary projects can only draw on stores co-located at departure.
   // Emergency evacuations retain centrally funded rescue as an abstraction.
   const rescue = origin.status === 'evacuating'
@@ -48,17 +51,67 @@ export function spendNational(
   }
   for (const r of resources) {
     const n = cost[r] ?? 0
-    if (!Number.isFinite(n) || n < 0 || available[r] < n) return false
+    if (!Number.isFinite(n) || n < 0 || available[r] < n) return
   }
-  for (const r of resources) {
-    let left = cost[r] ?? 0
+  const list: Draw[] = []
+  for (let i = 0; i < resources.length; i++) {
+    let left = cost[resources[i]] ?? 0
     for (const b of depots) {
       if (!left) break
-      const debit = Math.min(left, b.stock[r])
-      b.stock[r] -= debit
-      left -= debit
+      const units = Math.min(left, b.stock[resources[i]])
+      if (units > 0) list.push({ b, i, units })
+      left -= units
     }
   }
+  return list
+}
+
+export function spendNational(
+  w: World,
+  id: string,
+  cost: Partial<Goods>,
+  origin: Base,
+): boolean {
+  const list = draws(w, id, cost, origin)
+  if (!list) return false
+  for (const { b, i, units } of list) b.stock[resources[i]] -= units
+  return true
+}
+
+// Settlement is a state undertaking. The treasury buys the stores, the ship
+// and the building material, so their makers are paid like by any customer.
+// The yard's price already contains the metal of the hull it buys itself.
+export function buyExpedition(
+  w: World,
+  id: string,
+  goods: Goods,
+  hullMetal: number,
+  yardPrice: number,
+  kit: number,
+  origin: Base,
+): boolean {
+  const f = w.factions[id],
+    p = origin.plant
+  if (!f.budget || !p || p.stock[material] < kit) return false
+  const list = draws(w, id, goods, origin)
+  if (!list) return false
+  const price = (b: Base, i: number) =>
+    b.plant?.salePrice?.[i] || b.plant?.price[i] || 0
+  let bill = yardPrice + kit * price(origin, material),
+    metal = hullMetal
+  for (const { b, i, units } of list) {
+    const own = i === 1 ? Math.min(metal, units) : 0
+    metal -= own
+    bill += (units - own) * price(b, i)
+  }
+  if (!Number.isFinite(bill) || f.budget.reserves < bill) return false
+  for (const { b, i, units } of list) {
+    b.stock[resources[i]] -= units
+    if (b.enterpriseStock) b.enterpriseStock.shipped[i] += units
+  }
+  takeMaterial(origin, kit)
+  f.budget.reserves -= bill
+  f.settlementBill = (f.settlementBill ?? 0) + bill
   return true
 }
 

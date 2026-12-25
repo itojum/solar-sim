@@ -14,6 +14,7 @@ import {
   factoryFor,
   factorySlots,
   registerFactories,
+  kiln,
 } from './factories'
 import {
   normal,
@@ -45,6 +46,7 @@ export function reviewRecovery(w: World, f: Faction, homes: Base[]) {
   for (const b of homes) b.recovery = active
 }
 function choose(b: Base, f: Faction, day: number) {
+  if (b.kit && !b.factories!.includes(kiln)) return design(b, kiln)
   const p = b.plant!
   let best = 0,
     choice = ''
@@ -99,8 +101,10 @@ function choose(b: Base, f: Faction, day: number) {
       choice = name
     }
   }
-  if (!choice) return
-  const scale = 1 + b.factories!.length * 0.12
+  if (choice) return design(b, choice)
+}
+export function design(b: Base, name: string) {
+  const scale = 1 + (b.factories?.length ?? 0) * 0.12
   const cost = {
     metal: b.reserves.metal * 0.12 * scale,
     energy: b.reserves.energy * 0.075 * scale,
@@ -108,7 +112,7 @@ function choose(b: Base, f: Faction, day: number) {
     fuel: b.reserves.fuel * 0.03 * scale,
     food: 0,
   }
-  return { name: choice, months: Math.ceil(12 * scale), progress: 0, cost }
+  return { name, months: Math.ceil(12 * scale), progress: 0, cost }
 }
 export function factoryDelay(
   b: Base,
@@ -122,12 +126,15 @@ export function factoryDelay(
   if (
     b.unrest >= 65 ||
     b.status === 'declining' ||
-    (!b.unmanned && b.kind === 'colony' && b.status !== 'stable')
+    (!b.unmanned &&
+      b.kind === 'colony' &&
+      b.status !== 'stable' &&
+      !(b.kit && !b.factories?.includes(kiln)))
   )
     return '拠点の安定化待ち'
   if ((b.factories?.length ?? 0) >= factorySlots(b, f))
     return '工場の建設枠が不足'
-  if (project && b.plant && !(b.plant.stock[material] > 0))
+  if (project && b.plant && !b.kit && !(b.plant.stock[material] > 0))
     return '建材の入荷待ち'
 }
 export function developFactories(w: World, b: Base, f: Faction) {

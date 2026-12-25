@@ -199,6 +199,7 @@ export function buildRing(w: World, f: Faction, homes: Base[]) {
     ship.purpose = '回転居住区の建設'
     ship.passengers = crew
     ship.cargo = expedition.cargo
+    ship.kit = expedition.kit
     ship.colonyChance = expedition.colonyChance
     boardSkills(p, ship)
     p.population -= crew
@@ -384,6 +385,7 @@ export function expand(w: World, f: Faction, homes: Base[]) {
       ship.purpose = purpose
       ship.passengers = passengers
       ship.cargo = expedition.cargo
+      ship.kit = expedition.kit
       ship.colonyChance = expedition.colonyChance
       boardSkills(origin, ship)
       origin.population -= ship.passengers
@@ -592,6 +594,7 @@ function settle(w: World, s: Ship, route: Route) {
     existing.population += s.passengers
     if (s.passengers) census(existing).incoming += s.passengers
     landSkills(w, existing, s)
+    if (s.kit) existing.kit = (existing.kit ?? 0) + s.kit
     refresh(existing, w.factions[existing.ownerId])
     unload(w, s, route)
     record(
@@ -622,6 +625,7 @@ function settle(w: World, s: Ship, route: Route) {
     s.foundingTech,
   )
   landSkills(w, b, s, true)
+  if (s.kit) b.kit = s.kit
   if (s.passengers) census(b).incoming += s.passengers
   if (s.colonyChance !== undefined) {
     const flows = (w.flows[route.from + '|' + route.to] ??= empty())

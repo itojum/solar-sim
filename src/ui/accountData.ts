@@ -2,7 +2,7 @@ import { indicatorsFor } from './indicators'
 import { resources } from '../sim/core'
 import type { Base, World } from '../sim/types'
 import type { Accounts as Ledger, Deal } from '../sim/accounts'
-import { products } from '../sim/products'
+import { processRecipe, products } from '../sim/products'
 import { YEAR } from '../sim/core'
 import type { Save } from '../worker/types'
 import { names, planets } from './common'
@@ -117,7 +117,8 @@ export function productSummary(bases: Base[], ledger?: Ledger) {
       p.inputs += plant.inputs[i]
       p.stock += i < 5 ? b.stock[resources[i]] : plant.stock[i]
       p.gross += (plant.periodGross?.[i] ?? price * plant.made[i]) * annual
-      for (const [j, q] of p.recipe) required[j] += q * plant.made[i]
+      for (const [j, q] of processRecipe(b, p.id))
+        required[j] += q * plant.made[i]
     }
     for (const p of items) {
       if (!required[p.id] && plant.inputs[p.id] > 0) {
@@ -128,7 +129,7 @@ export function productSummary(bases: Base[], ledger?: Ledger) {
         p.sharedCost += cost
         shared += cost
       }
-      for (const [j, q] of p.recipe)
+      for (const [j, q] of processRecipe(b, p.id))
         if (required[j] > 0)
           p.cost +=
             (plant.periodInputs?.[j] ?? plant.price[j] * plant.inputs[j]) *

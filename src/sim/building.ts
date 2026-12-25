@@ -24,6 +24,15 @@ export function materialUnits(design: Goods) {
   for (const r of resources) value += design[r] * raw[r]
   return (prefab * value) / finished
 }
+// Turn stored raw goods into finished material of the same reference value.
+export function convertStores(b: Base, units: number) {
+  const goods = ['metal', 'energy'] as const
+  let value = 0
+  for (const r of goods) value += b.stock[r] * raw[r]
+  const share = value > 0 ? Math.min(0.5, (units * finished) / value) : 0
+  for (const r of goods) b.stock[r] -= share * b.stock[r]
+  return (share * value) / finished
+}
 type Job = { cost: Goods; units?: number }
 // Projects saved by older versions carry only the raw design.
 export const jobUnits = (job: Job) => job.units ?? materialUnits(job.cost)
@@ -62,9 +71,16 @@ export function buyMaterial(
   units: number,
 ) {
   const p = b.plant!
+  // Settlers build with what they brought before they buy anything.
+  const brought = Math.min(units, b.kit ?? 0)
+  if (brought > 0) {
+    b.kit! -= brought
+    if (!(b.kit! > 1e-9)) delete b.kit
+  }
+  const wanted = units - brought
   const price = p.salePrice?.[material] || p.price[material]
-  const bill = Math.min(units, p.stock[material]) * price
-  if (!(bill > 0)) return 0
+  const bill = Math.min(wanted, p.stock[material]) * price
+  if (!(bill > 0)) return units > 0 ? brought / units : 0
   const a = p.warrant
   const room = Math.max(
     0,
@@ -111,5 +127,5 @@ export function buyMaterial(
   const bought = (own + loan + grant) / price
   p.stock[material] = Math.max(0, p.stock[material] - bought)
   p.used[material] += bought
-  return bought / units
+  return (brought + bought) / units
 }

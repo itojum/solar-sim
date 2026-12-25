@@ -451,7 +451,8 @@ export function recruit(b: Base, automation: number) {
       )
     }
     if (x.state !== '閉鎖') x.dismissed = 0
-    x.trainedLimit = undefined
+    // An undefined field would vanish from a save and return in another place.
+    if (x.trainedLimit !== undefined) delete x.trainedLimit
     x.departures = prior - retained
     x.workers = retained
     kept += x.workers

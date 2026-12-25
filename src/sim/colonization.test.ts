@@ -6,11 +6,15 @@ import { shipParts } from './industry'
 import { products } from './products'
 import { arrivals, transfer, launch } from './logistics'
 import { fundExpedition, successProbability } from './colonization'
+import { material } from './materialId'
 
 it('charges a finite national budget and lowers odds when less food can be sent', () => {
   const w = coldWorld(2026),
     f = w.factions.f1,
     origin = w.bases[f.capitalId]
+  // The treasury opens with the first monthly budget.
+  for (let i = 0; i < 30; i++) step(w)
+  origin.plant!.stock[material] = 1000
   const nextWindow = () =>
     transfer({ day: readyDay(w, origin, f, 'colony')! }, 'earth', 'moon', f)!
   const route = nextWindow()
@@ -20,7 +24,16 @@ it('charges a finite national budget and lowers odds when less food can be sent'
     fundExpedition(w, f, origin, transfer(w, 'earth', 'moon', f)!, 10000),
   ).toBeNull()
   expect(origin.stock).toEqual(before)
+  const treasury = f.budget!.reserves
+  f.budget!.reserves = 1
+  expect(fundExpedition(w, f, origin, route, 10000)).toBeNull()
+  expect(origin.stock).toEqual(before)
+  f.budget!.reserves = treasury
   const expedition = fundExpedition(w, f, origin, route, 10000)!
+  expect(expedition.kit).toBeGreaterThan(0)
+  expect(1000 - origin.plant!.stock[material]).toBeCloseTo(expedition.kit)
+  expect(treasury - f.budget!.reserves).toBeCloseTo(f.settlementBill!, 4)
+  expect(f.settlementBill).toBeGreaterThan(0)
   for (const i of shipParts)
     expect(partsAtHand(origin, i)).toBeLessThan(parts[i])
   for (const r of resources) {
@@ -52,6 +65,7 @@ it('releases failed claims, records incidents, and only unloads on successful ar
   // Use a funded mission rather than relying on the date of an AI launch.
   const f = w.factions.f1,
     origin = w.bases[f.capitalId]
+  for (let i = 0; i < 30; i++) step(w)
   const r = transfer(
     { day: readyDay(w, origin, f, 'colony')! },
     'earth',
@@ -63,6 +77,7 @@ it('releases failed claims, records incidents, and only unloads on successful ar
   s.readyDay = origin.buildUntil
   s.passengers = 10000
   s.cargo = expedition.cargo
+  s.kit = expedition.kit
   s.colonyChance = expedition.colonyChance
   origin.population -= s.passengers
   expect(s.colonyChance).toBeGreaterThan(0)
@@ -89,6 +104,7 @@ it('releases failed claims, records incidents, and only unloads on successful ar
   arrivals(w)
   const base = w.bases['b' + start]
   expect(base.population).toBe(s.passengers)
+  expect(base.kit).toBe(s.kit)
   expect(base.stock).toEqual(s.cargo)
 })
 

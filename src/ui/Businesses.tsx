@@ -20,7 +20,7 @@ import { factoryItems } from '../sim/factories'
 import { resources } from '../sim/core'
 import { corporateRate } from '../sim/tax'
 import { shipParts, industrySummary } from '../sim/industry'
-import { products, productionRestriction } from '../sim/products'
+import { processRecipe, products, productionRestriction } from '../sim/products'
 import { date, names, amount } from './common'
 import { headcount, percentPoints, creditAmount } from './credits'
 import { Combo } from './Combo'
@@ -234,7 +234,7 @@ export function BusinessDetail({
     : 0
   const expenses = (e?.cost ?? 0) + (e?.stockChange ?? 0)
   const service = name === '軌道エレベーター' ? '軌道輸送' : '保管・整備'
-  for (const i of outputs) for (const [j] of products[i].recipe) inputs.add(j)
+  for (const i of outputs) for (const [j] of processRecipe(b, i)) inputs.add(j)
   if (b.cycles) {
     if (name === b.facilities[3]?.type && !b.unmanned) {
       inputs.add(20)
@@ -604,7 +604,7 @@ export function BusinessDetail({
                         {quantity(stock(i))} / {quantity(p?.target[i])}
                       </td>
                       <td className="bizMaterials">
-                        {products[i].recipe
+                        {processRecipe(b, i)
                           .map(([j, n]) => products[j].name + ' ' + quantity(n))
                           .join('、') || '―'}
                       </td>

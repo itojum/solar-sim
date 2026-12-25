@@ -31,6 +31,9 @@ export type Budget = Partial<SubjectFlows> & {
   research: number
   researchLimit?: number
   infrastructure: number
+  // Share of recent orders that suppliers were able to deliver.
+  uptake?: { arms: number; works: number }
+  settlement?: number
   social: number
   premiums?: number
   payouts?: number
@@ -61,6 +64,13 @@ export function fiscalRoom(
   const months = course.months + (war ? 6 : 0)
   const idle = last.reserves - last.debt - (last.spending * months) / 12
   return Math.min(Math.max(0, idle) * course.draw, absorption * last.trend)
+}
+// A ministry asks for what its suppliers can deliver, with room to grow.
+// Orders nobody can fill would only return to the treasury unspent.
+const request = (share: number) => 0.3 + 0.7 * Math.min(1, 1.25 * share)
+function follow(prior: number | undefined, done = 0, cap = 0) {
+  const now = cap > 0 ? Math.min(1, done / cap) : (prior ?? 1)
+  return prior === undefined ? now : 0.9 * prior + 0.1 * now
 }
 const weight = (b: Base) =>
   b.unmanned ? 0 : b.population + 0.8 * (b.labor?.unemployed ?? 0)
@@ -264,8 +274,15 @@ export function closeBudget(w: World) {
     // Research institutions pay their employees and purchase supplies before
     // the auction. Only the amount used becomes a binding liability. The
     // unspent appropriation remains available to the treasury.
+    const filled = paid[id]
+    const uptake = {
+      arms: follow(last?.uptake?.arms, filled?.arms, filled?.armsCap),
+      works: follow(last?.uptake?.works, filled?.works, filled?.worksCap),
+    }
     const defenseWeight =
-      course.defense * (0.12 + 0.0018 * f.values.military) + (war ? 0.45 : 0)
+      (course.defense * (0.12 + 0.0018 * f.values.military) +
+        (war ? 0.45 : 0)) *
+      request(uptake.arms)
     const frontier = f.knowledge
       ? Object.values(f.knowledge.count).reduce((s, n) => s + n - 1, 0) /
         totalStudies
@@ -277,7 +294,8 @@ export function closeBudget(w: World) {
         ? course.social * (0.36 + 0.0016 * f.values.welfare) +
           unemployment * 0.65
         : 0
-    const capitalWeight = course.works * (0.14 + 0.001 * f.values.expansion)
+    const capitalWeight =
+      course.works * (0.14 + 0.001 * f.values.expansion) * request(uptake.works)
     const available = Math.max(0, envelope - subsidy - outbound - payouts)
     const researchLimit = Math.min(
       (available * researchWeight) /
@@ -333,7 +351,11 @@ export function closeBudget(w: World) {
     const hold = recipients ? procurementShare : 0
     const defense = arms * (1 - hold) + (paid[id]?.arms ?? 0) / dt
     const infrastructure = works * (1 - hold) + (paid[id]?.works ?? 0) / dt
-    const actual = spending - arms - works + defense + infrastructure
+    // Expeditions were paid at departure. Here they only enter the accounts.
+    const settlement = (f.settlementBill ?? 0) / dt
+    delete f.settlementBill
+    const actual =
+      spending - arms - works + defense + infrastructure + settlement
     f.budget = {
       ...flows,
       premiums,
@@ -351,6 +373,8 @@ export function closeBudget(w: World) {
           ? 0
           : researchLimit * (planned ? executed / planned : 1),
       infrastructure,
+      uptake,
+      settlement,
       social,
       subsidy,
       interest: auction.interest,
@@ -409,6 +433,7 @@ export function mergeBudget(a: Budget, b: Budget, day: number) {
   a.premiums = (a.premiums ?? 0) + (b.premiums ?? 0)
   a.payouts = (a.payouts ?? 0) + (b.payouts ?? 0)
   a.subsidy = (a.subsidy ?? 0) + (b.subsidy ?? 0)
+  a.settlement = (a.settlement ?? 0) + (b.settlement ?? 0)
   a.nextIncomeRate = nextIncomeRate
   a.finance = finance
 }

@@ -22,7 +22,7 @@ const lines: Record<string, number[]> = {
   核燃料工場: [39],
 }
 const names = Object.keys(lines)
-const kiln = '建材工場'
+export const kiln = '建材工場'
 const lookup: string[] = []
 for (const name of names) for (const i of lines[name]) lookup[i] = name
 export function factoryFor(i: number): string | undefined {
@@ -46,18 +46,14 @@ export function registerFactories(b: Base, f: Faction) {
     return
   }
   const p = b.plant
-  // Settlers land with a small kiln. Without it nothing could be built until
-  // finished material arrived from another port.
-  const start = b.kind === 'station' ? [] : [kiln]
-  b.factories = start
+  b.factories = []
   if (!p) return
   const output = (n: string) =>
     lines[n].reduce((s, i) => s + (p.made[i] || 0), 0)
-  const running = names
-    .filter((n) => n !== kiln && output(n) > 0)
+  b.factories = names
+    .filter((n) => output(n) > 0)
     .sort((a, c) => output(c) - output(a))
     .slice(0, factorySlots(b, f))
-  b.factories = start.concat(running)
 }
 export function enterprises(b: Base): string[] {
   const names = b.facilities

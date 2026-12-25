@@ -5,6 +5,7 @@ import { installment, maintainWorks } from './construction'
 import { buyMaterial, isDone, jobUnits, type Client } from './building'
 import { shouldRebuildYard } from './yardBusiness'
 import { developFactories } from './industrialPolicy'
+import { kiln } from './factories'
 import { clamp, empty, record, resources } from './core'
 import {
   automatedYard,
@@ -51,13 +52,13 @@ function automation(b: Base, f: Faction) {
   return 1 / (1 + ((installedTech(b, 1, f).automation ?? 1) - 1) * 0.085)
 }
 
+export function factoryUpkeep(b: Base, name: string) {
+  const x = b.businesses?.[name]
+  return 0.15 * (1 + (x?.expansion ?? 0)) * (0.3 + 0.7 * (x?.rate ?? 1))
+}
 export function maintenanceUnits(b: Base) {
   let units = 0.35 * (b.industryProjects ?? 0)
-  for (const name of b.factories ?? [])
-    units +=
-      0.15 *
-      (1 + (b.businesses?.[name]?.expansion ?? 0)) *
-      (0.3 + 0.7 * (b.businesses?.[name]?.rate ?? 1))
+  for (const name of b.factories ?? []) units += factoryUpkeep(b, name)
   for (let i = 0; i < b.facilities.length; i++) {
     units += equipmentUpkeep(b, i)
   }
@@ -176,12 +177,7 @@ export function nextInvestment(b: Base, f: Faction): Investment | undefined {
     // Work on a dock with a customer waiting interrupts other projects.
     if (!waiting || b.suspended || b.construction.target === 5)
       return b.construction
-    b.suspended = b.construction
-  } else if (b.suspended && !waiting) {
-    const resumed = b.suspended
-    delete b.suspended
-    return resumed
-  }
+  } else if (b.suspended && !waiting) return b.suspended
   const target = plan(b, f)
   if (target === undefined) return
   const effort = automation(b, f)
@@ -299,6 +295,9 @@ export function operateFacilities(w: World, b: Base, f: Faction) {
   const project = nextInvestment(b, f)
   if (!project) return
   project.units = jobUnits(project)
+  if (project === b.suspended) delete b.suspended
+  else if (b.construction && b.construction !== project)
+    b.suspended = b.construction
   b.construction = project
 }
 
@@ -311,7 +310,7 @@ export function materialOrders(b: Base) {
     units += (jobUnits(c) * installment(b, c.months, c.spentMonths)) / c.months
   if (n)
     units += (jobUnits(n) * installment(b, n.months, n.progress)) / n.months
-  return units
+  return Math.max(0, units - (b.kit ?? 0))
 }
 
 // Runs after the monthly market, when makers have delivered to the port.
@@ -327,6 +326,8 @@ export function build(w: World, b: Base, f: Faction) {
     (b.maintenancePaid ?? 1) < 1
   )
     return
+  // Settlers put up their kiln first. It supplies every later project.
+  if (b.kit && b.factoryProject?.name === kiln) return
   const { name, cost, target, capacityAdded, months } = project
   const work = installment(b, months, project.spentMonths)
   const client: Client =

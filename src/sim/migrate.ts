@@ -9,6 +9,9 @@ import { solveRoute, position, velocity, type Route } from '../orbit'
 import { bodyNames, empty, resources } from './core'
 import { refresh } from './economy'
 import { weather } from './weather'
+import { kiln, registerFactories } from './factories'
+import { convertStores, materialUnits } from './building'
+import { design } from './industrialPolicy'
 import type { World } from './types'
 
 // Preserve IDs, inventories, ownership, founding dates and passengers. Each
@@ -46,6 +49,19 @@ function migrateRoute(old: Route) {
   // Preserve the old physical trajectory in the exceptional case where no
   // solution is available. The local approach is implicit at arrival.
   return { ...old, from, to }
+}
+
+// Older colonies built straight from raw goods. Those without a kiln turn part
+// of their stores into material of equal value once, and build one from it.
+export function equipKilns(w: World) {
+  if (w.kits) return
+  w.kits = true
+  for (const b of Object.values(w.bases)) {
+    if (b.kind !== 'colony' || b.status === 'abandoned' || !b.plant) continue
+    registerFactories(b, w.factions[b.ownerId])
+    if (!b.factories!.includes(kiln))
+      b.kit = convertStores(b, 1.03 * materialUnits(design(b, kiln).cost))
+  }
 }
 
 export function migrateSettlements(w: World) {

@@ -1,6 +1,68 @@
 import { basicName } from './basicCatalog'
 import { factoryFor } from './factories'
+import { resources } from './core'
+import { equipmentUpkeep, factoryUpkeep, maintenanceUnits } from './facilities'
+import { refiningInput } from './industry'
 import type { Base, World } from './types'
+
+// The daily meter adds up what every basic facility drew and what the whole
+// site used for upkeep, and the lots of metal carry that total. Split it into
+// the actual users: upkeep by equipment, the rest by each process's own needs.
+function meteredBills(b: Base, i: number, total: number, add: Add) {
+  const p = b.plant!,
+    r = resources[i]
+  const upkeep = Math.min(
+    total,
+    (b.maintenance?.[r] ?? 0) * (b.maintenancePaid ?? 1),
+  )
+  if (upkeep > 0) {
+    const unit = upkeep / Math.max(1e-9, maintenanceUnits(b))
+    let left = upkeep
+    for (let j = 0; j < b.facilities.length; j++) {
+      const share = unit * equipmentUpkeep(b, j)
+      if (!share) continue
+      add(j === 5 ? '造船所' : b.facilities[j].type, share)
+      left -= share
+    }
+    for (const name of b.factories ?? []) {
+      const share = unit * factoryUpkeep(b, name)
+      add(name, share)
+      left -= share
+    }
+    // Empty rooms and common areas belong to the housing operator.
+    add(b.facilities[3].type, Math.max(0, left))
+  }
+  const c = b.cycles,
+    g = b.grid
+  const usable = g ? g.solar + g.firm : 0
+  const needs = [0, 0, 0, 0, 0]
+  if (i === 0) {
+    needs[1] = 0.012 * p.made[1]
+    if (c) {
+      needs[3] = c.farmWater * p.made[3]
+      needs[4] = c.fuelWater * p.made[4]
+    }
+    if (g && usable > 0) needs[2] = (g.feed / usable) * p.made[2]
+  } else if (i === 2) {
+    needs[1] = refiningInput(b) * p.made[1]
+    if (c) {
+      needs[0] = c.waterPower * p.made[0]
+      needs[3] = c.farmPower * p.made[3]
+      needs[4] = c.fuelPower * p.made[4]
+    }
+  } else if (i === 4) {
+    needs[1] = 0.008 * p.made[1]
+    if (g && usable > 0) needs[2] = (g.fuel / usable) * p.made[2]
+  }
+  let sum = 0
+  for (const n of needs) sum += n
+  const rest = total - upkeep
+  if (!(sum > 0)) add(basicName(b, 1)!, rest)
+  else
+    for (let j = 0; j < 5; j++)
+      if (needs[j]) add(basicName(b, j)!, (rest * needs[j]) / sum)
+}
+type Add = (name: string, units: number) => void
 
 // Materials drawn by each facility this month, at the price the seller got.
 export function materialBills(b: Base) {
@@ -10,11 +72,16 @@ export function materialBills(b: Base) {
   for (let k = 0; k < lots.length; k += 3) {
     const out = lots[k],
       item = lots[k + 1]
+    const price = p.salePrice?.[item] || p.price[item]
+    const add: Add = (name, units) => {
+      bills[name] = (bills[name] ?? 0) + units * price
+    }
+    if (out === 1 && item < 5) {
+      meteredBills(b, item, lots[k + 2], add)
+      continue
+    }
     const name = out < 15 ? basicName(b, out) : factoryFor(out)
-    if (name)
-      bills[name] =
-        (bills[name] ?? 0) +
-        lots[k + 2] * (p.salePrice?.[item] || p.price[item])
+    if (name) add(name, lots[k + 2])
   }
   return bills
 }

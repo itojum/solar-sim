@@ -247,6 +247,10 @@ function absorb(w: World, old: Faction, heir: Faction) {
   delete old.overlordId
   delete old.subjectSince
   old.mergedInto = heir.id
+  if (old.settlementBill) {
+    heir.settlementBill = (heir.settlementBill ?? 0) + old.settlementBill
+    delete old.settlementBill
+  }
   old.mergedAt = w.day
 }
 

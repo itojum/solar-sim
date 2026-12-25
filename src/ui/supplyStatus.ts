@@ -2,7 +2,12 @@ import { agreedPrice, agreement } from '../sim/agreements'
 import { handlingRoom } from '../sim/lines'
 import { canExport } from '../sim/stability'
 import { tariff } from '../sim/tariff'
-import { productionRestriction, products, domestic } from '../sim/products'
+import {
+  processRecipe,
+  productionRestriction,
+  products,
+  domestic,
+} from '../sim/products'
 import {
   open,
   stock,
@@ -24,7 +29,7 @@ function production(w: World, b: Port, i: number) {
   if (p.made[i] > 0) return '生産実績あり'
   if (p.halted?.[i]) return '採算・稼働条件で生産停止'
   if (stock(b, i) >= p.target[i] && !p.plan?.[i]) return '目標在庫を確保'
-  const missing = products[i].recipe
+  const missing = processRecipe(b, i)
     .filter(([j]) => stock(b, j) <= 0)
     .map(([j]) => products[j].name)
   if (missing.length) return missing.join('・') + 'の在庫なし'

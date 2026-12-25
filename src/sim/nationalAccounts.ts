@@ -176,7 +176,8 @@ export function auditBudgets(w: World) {
       g = f.budget
     if (!d || !g || !a || f.mergedInto) continue
     const m = d.payments
-    d.government = d.procurement + g.research + (g.payouts ?? 0)
+    d.government =
+      d.procurement + g.research + (g.payouts ?? 0) + (g.settlement ?? 0)
     m[HH * 6 + FIRM] = a.household ?? 0
     m[HH * 6 + GOV] = g.consumption + g.income + (g.premiums ?? 0)
     m[FIRM * 6 + HH] = d.payroll

@@ -1,7 +1,8 @@
 import { processLabels } from '../sim/process'
 import { grade } from '../sim/quality'
 import { factoryItems } from '../sim/factories'
-import { products } from '../sim/products'
+import { buildMethods, products } from '../sim/products'
+import { material } from '../sim/materialId'
 import { Settings2, Recycle } from 'lucide-react'
 import { tree } from '../data/technology'
 import type { Base, Faction } from '../sim/types'
@@ -43,6 +44,11 @@ export function ProductionMethod({
             <span>
               生産方式　<b>{processLabels[x?.levels.automation ?? 1]}</b>
             </span>
+            {factoryItems(name).includes(material) && (
+              <span>
+                建材の製法　<b>{buildMethods[b.buildMethod ?? 0].name}</b>
+              </span>
+            )}
           </div>
           <div className="methodFlow">
             {factoryItems(name).map((i) => (
