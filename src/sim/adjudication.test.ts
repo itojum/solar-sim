@@ -67,6 +67,8 @@ it('reconsiders an accepted expansion plan once after a dock has hired a crew', 
     b = w.bases.b0,
     f = w.factions.f0
   fundSettlers(f, b)
+  // Enough engineers, so that no plant goes without specialists.
+  b.academy!.engineers *= 2
   recruit(b, 1)
   const yard = b.businesses!.造船所
   Object.assign(yard, {

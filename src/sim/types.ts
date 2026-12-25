@@ -230,6 +230,8 @@ export type Base = {
   industryProjects?: number
   maintenance?: Goods
   maintenancePaid?: number
+  // Material needed and used last month to mend what stands at the site.
+  repairs?: { due: number; used: number }
   lastInvestment?: {
     day: number
     name: string

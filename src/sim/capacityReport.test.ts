@@ -9,6 +9,8 @@ function city() {
   const w = createWorld(2026),
     b = w.bases.b0,
     f = w.factions[b.ownerId]
+  // Enough engineers, so that no plant goes without specialists.
+  b.academy!.engineers *= 2
   recruit(b, f.tech.automation)
   return { b, f, p: b.plant! }
 }

@@ -107,6 +107,8 @@ it('cannot export parts that already belong to the dock', () => {
   p.target[i] = q.target[i] = lot * 0.5
   b.dockParts = [0, 0, 0, lot]
   p.stock[i] = q.stock[i] = 0
+  // The seller's cost must leave room for a deal at these prices.
+  ;(p.unitCost ??= [])[i] = 1
   p.price[i] = 1
   q.price[i] = 100
   commerce(w)

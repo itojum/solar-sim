@@ -54,6 +54,9 @@ it('charges the site exactly for the materials it drew', () => {
       const item = lots[k + 1]
       value += lots[k + 2] * (p.salePrice?.[item] || p.price[item])
     }
+    // Upkeep is bought straight from the port.
+    expect(b.repairs!.used).toBeGreaterThan(0)
+    value += b.repairs!.used * (p.salePrice?.[material] || p.price[material])
     let billed = 0
     for (const sum of Object.values(materialBills(b))) billed += sum
     expect(value).toBeGreaterThan(0)

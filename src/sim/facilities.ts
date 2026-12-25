@@ -6,6 +6,7 @@ import {
   buyMaterial,
   isDone,
   jobUnits,
+  materialUnits,
   siteUnits,
   type Client,
 } from './building'
@@ -20,6 +21,7 @@ import {
   shipyardRequirement,
 } from './industry'
 import { conditions } from './environment'
+import { material } from './materialId'
 import { basicRate, publicLevel } from './basicCatalog'
 import { landWait } from './projects'
 import { supportLimits } from './support'
@@ -103,15 +105,32 @@ export function equipmentUpkeep(b: Base, i: number) {
 
 export function monthlyMaintenance(b: Base, f: Faction): Goods {
   if (b.status === 'abandoned') return empty()
-  const units = maintenanceUnits(b)
-  return bill(
-    b,
-    units * automation(b, f) * (1 + b.damage * 2),
-    0.105,
-    0.078,
-    0.05,
-    0.018,
-  )
+  return bill(b, upkeepScale(b, f), 0, 0.078, 0.05, 0.018)
+}
+const upkeepScale = (b: Base, f: Faction) =>
+  maintenanceUnits(b) * automation(b, f) * (1 + b.damage * 2)
+// Buildings and machines are mended with finished material. Like a design, the
+// list is drawn up in metal and converted on order.
+export function repairUnits(b: Base, f: Faction) {
+  if (b.status === 'abandoned') return 0
+  return materialUnits(bill(b, upkeepScale(b, f), 0.105, 0, 0, 0))
+}
+// A structure nobody mends lasts as long as one that stands empty.
+const wearOut = 40 * 12
+// Upkeep is bought once makers have delivered, ahead of new building work.
+// Its cost reaches each owner through materialBills.
+export function repairSites(b: Base, f: Faction) {
+  const p = b.plant
+  const due = repairUnits(b, f)
+  if (!p || !(due > 0)) {
+    delete b.repairs
+    return
+  }
+  const used = Math.min(due, p.stock[material])
+  p.stock[material] -= used
+  p.used[material] += used
+  b.repairs = { due, used }
+  if (used < due) b.damage = clamp(b.damage + (1 - used / due) / wearOut, 1)
 }
 
 const priorities = [2, 3, 1, 0, 4]

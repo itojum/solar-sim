@@ -3,7 +3,28 @@ import { dome } from './habitat'
 import { resources } from './core'
 import { equipmentUpkeep, factoryUpkeep, maintenanceUnits } from './facilities'
 import { refiningInput } from './industry'
+import { material } from './materialId'
 import type { Base, World } from './types'
+
+// Every owner pays for the upkeep of its own equipment.
+function splitUpkeep(b: Base, upkeep: number, add: Add) {
+  if (!(upkeep > 0)) return
+  const unit = upkeep / Math.max(1e-9, maintenanceUnits(b))
+  let left = upkeep
+  for (let j = 0; j < b.facilities.length; j++) {
+    const share = unit * equipmentUpkeep(b, j)
+    if (!share) continue
+    add(j === 5 ? '造船所' : b.facilities[j].type, share)
+    left -= share
+  }
+  for (const name of b.factories ?? []) {
+    const share = unit * factoryUpkeep(b, name)
+    add(name, share)
+    left -= share
+  }
+  // Homes and common areas belong to the residents.
+  add(b.habitat?.type ?? b.facilities[3].type, Math.max(0, left))
+}
 
 // The daily meter adds up what every basic facility drew and what the whole
 // site used for upkeep, and the lots of metal carry that total. Split it into
@@ -15,23 +36,7 @@ function meteredBills(b: Base, i: number, total: number, add: Add) {
     total,
     (b.maintenance?.[r] ?? 0) * (b.maintenancePaid ?? 1),
   )
-  if (upkeep > 0) {
-    const unit = upkeep / Math.max(1e-9, maintenanceUnits(b))
-    let left = upkeep
-    for (let j = 0; j < b.facilities.length; j++) {
-      const share = unit * equipmentUpkeep(b, j)
-      if (!share) continue
-      add(j === 5 ? '造船所' : b.facilities[j].type, share)
-      left -= share
-    }
-    for (const name of b.factories ?? []) {
-      const share = unit * factoryUpkeep(b, name)
-      add(name, share)
-      left -= share
-    }
-    // Homes and common areas belong to the residents.
-    add(b.habitat?.type ?? b.facilities[3].type, Math.max(0, left))
-  }
+  splitUpkeep(b, upkeep, add)
   const c = b.cycles,
     g = b.grid
   const usable = g ? g.solar + g.firm : 0
@@ -83,6 +88,10 @@ export function materialBills(b: Base) {
     const name = facilityName(b, out)
     if (name) add(name, lots[k + 2])
   }
+  const price = p.salePrice?.[material] || p.price[material]
+  splitUpkeep(b, b.repairs?.used ?? 0, (name, units) => {
+    bills[name] = (bills[name] ?? 0) + units * price
+  })
   return bills
 }
 

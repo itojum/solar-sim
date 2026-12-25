@@ -7,6 +7,7 @@ import {
   reviewServices,
   serviceAccess,
   serviceOutput,
+  serviceWork,
   services,
 } from './services'
 
@@ -98,4 +99,61 @@ it('prioritizes essential care with limited cash without exceeding the service b
     market.情報通信.orders / market.情報通信.need,
   )
   expect(market.情報通信.orders).toBeGreaterThan(0)
+})
+it('prices visits from the pay they take, not from the price of goods', () => {
+  const settle = (b: ReturnType<typeof staffed>) => {
+    for (let i = 0; i < 60; i++) prepareServices(b)
+    return b.serviceMarket!.介護.price
+  }
+  const plain = staffed(),
+    cheap = structuredClone(plain),
+    raise = structuredClone(plain)
+  for (const b of [plain, cheap, raise])
+    for (const x of Object.values(b.serviceMarket!)) x.served = x.orders
+  cheap.plant!.price = cheap.plant!.price.map((p) => p * 0.5)
+  raise.businesses!.介護.wage! *= 1.2
+  const price = settle(plain)
+  expect(settle(cheap) / price).toBeGreaterThan(0.95)
+  expect(settle(raise) / price).toBeGreaterThan(1.1)
+  expect(settle(raise) / price).toBeLessThan(1.3)
+})
+it('covers payroll and supplies at normal staffing', () => {
+  const b = staffed()
+  for (let i = 0; i < 60; i++) prepareServices(b)
+  for (const name of services) {
+    const x = b.businesses![name],
+      m = b.serviceMarket![name]
+    const { output } = serviceWork(b, name, b.labor!.reference, x.hours!)
+    const margin = 1 - 0.12 - x.wage! / output
+    expect(margin, name).toBeGreaterThan(0.02)
+    expect(margin, name).toBeLessThan(0.16)
+    expect(m.price).toBeGreaterThan(0)
+  }
+})
+it('passes a wage rise on before it falls due, but lowers prices slowly', () => {
+  const b = staffed()
+  for (let i = 0; i < 60; i++) prepareServices(b)
+  const x = b.businesses!.介護,
+    m = b.serviceMarket!.介護
+  const before = m.price
+  x.wage! *= 1.5
+  prepareServices(b)
+  const { output } = serviceWork(b, '介護', b.labor!.reference, x.hours!)
+  expect(1 - 0.12 - x.wage! / output).toBeGreaterThan(-1e-9)
+  const raised = m.price
+  expect(raised).toBeGreaterThan(before * 1.2)
+  x.wage! /= 1.5
+  prepareServices(b)
+  expect(m.price).toBeGreaterThan(before + 0.7 * (raised - before))
+})
+it('keeps finite prices where nobody is able to work', () => {
+  const b = staffed()
+  for (const name of services)
+    Object.assign(b.businesses![name], { workers: 0, wage: 0, hours: 0 })
+  reviewServices(b)
+  for (const name of services) {
+    const m = b.serviceMarket![name]
+    expect(Number.isFinite(m.price) && m.price > 0, name).toBe(true)
+    expect(m.capacity).toBe(0)
+  }
 })
