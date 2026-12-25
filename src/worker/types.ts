@@ -38,6 +38,8 @@ export type Save = {
   world: World
   series: Sample[]
 }
+// 保存画面に出す見出し。世界の本体を展開せずに一覧を作る。
+export type SlotHead = { day: number; seed: number; readable: boolean }
 export type Request =
   | { type: 'start'; seed: number; save?: Save }
   | { type: 'speed'; speed: number }
@@ -45,6 +47,8 @@ export type Request =
   | { type: 'command'; command: Command }
   | { type: 'grid'; from: string; to: string; day?: number }
   | { type: 'save'; slot: number }
+  | { type: 'load'; slot: number }
+  | { type: 'slots' }
   | { type: 'analysis'; from?: import('./live').Cursor }
 export type Response =
   | { type: 'applied'; success: boolean }
@@ -57,5 +61,8 @@ export type Response =
     }
   | { type: 'clock'; renderDay: number }
   | { type: 'grid'; grid: Grid }
-  | { type: 'save'; slot: number; save: Save }
+  | { type: 'saved'; slot: number; success: boolean }
+  | { type: 'loaded'; success: boolean }
+  // 保存領域を開けないときは heads がない。
+  | { type: 'slots'; heads?: (SlotHead | undefined)[] }
   | { type: 'analysis'; save: Save; keep?: { events: number; samples: number } }
