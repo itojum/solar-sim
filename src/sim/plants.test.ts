@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import { coldWorld, createWorld, step } from './index'
-import { jobUnits, standing } from './building'
+import { homeRepairs, jobUnits, repairHomes, standing } from './building'
 import { settleBusiness } from './business'
 import { settlerKit } from './colonization'
 import { YEAR } from './core'
@@ -201,4 +201,22 @@ it('spreads a shrinking labour force over all workplaces', () => {
   expect(b.labor!.employed).toBeLessThanOrEqual(b.labor!.force)
   for (const [name] of staffed)
     expect(b.businesses![name].workers! / before[name]).toBeGreaterThan(0.8)
+})
+it('sells material for home repairs, paid from savings, unless it is dear', () => {
+  const w = world(),
+    b = w.bases.b0,
+    p = b.plant!
+  delete p.salePrice
+  p.price[material] = p.productionCost![material]
+  p.stock[material] = 1e12
+  const units = homeRepairs(b)
+  expect(units).toBeCloseTo((b.population * 0.265) / 600)
+  const before = savings(b)
+  repairHomes(b)
+  const bought = 1e12 - p.stock[material]
+  expect(bought).toBeGreaterThan(0)
+  expect(bought).toBeLessThanOrEqual(units * 1.0001)
+  expect((before - savings(b)) / (bought * p.price[material])).toBeCloseTo(1, 3)
+  p.price[material] *= 2
+  expect(homeRepairs(b)).toBe(0)
 })

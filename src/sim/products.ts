@@ -1,5 +1,6 @@
 import { governmentBids } from './procurement'
 import { material } from './materialId'
+import { homeRepairs } from './building'
 import { materialOrders } from './facilities'
 import { compileMethod, learnCluster, replacementDesk } from './process'
 import { produceGrade } from './quality'
@@ -675,6 +676,7 @@ function forecast(b: Base, f: Faction, lines: number, init: boolean) {
   for (let i = 5; i < 40; i++) orders[i] += publicBid[i]
   wanted.set(orders)
   wanted[material] += works
+  if (!init) wanted[material] += homeRepairs(b)
   if (init || (b.grid?.tech && b.grid.tech >= 3))
     wanted[39] += Math.max(0, b.normalEnergy * 0.0008 - (b.grid?.nuclear ?? 0))
   // Shipbuilders reserve components for actual hull orders. Only routine

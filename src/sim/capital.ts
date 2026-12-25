@@ -1,6 +1,6 @@
 import type { Base, Business, Faction } from './types'
 import { material } from './materialId'
-import { takeMaterial } from './building'
+import { dwelling, takeMaterial } from './building'
 import { housingExpansion } from './habitat'
 
 export type Capital = {
@@ -160,7 +160,7 @@ export function buildHomes(b: Base, f: Faction, credit = 0) {
   for (const g of groups) surplus += free(g)
   const cost =
     plan.costFactor *
-    (b.kind === 'city' ? 0.265 : 2.65) *
+    (b.kind === 'city' ? dwelling : 10 * dwelling) *
     b.plant.price[material]
   const own = surplus * 0.025
   const seats = Math.min(

@@ -1,4 +1,4 @@
-import { resources, YEAR } from './core'
+import { clamp, resources, YEAR } from './core'
 import {
   borrowForHomes,
   borrowForProject,
@@ -160,4 +160,38 @@ export function buyMaterial(
   p.stock[material] = Math.max(0, p.stock[material] - bought)
   p.used[material] += bought
   return (brought + bought) / units
+}
+
+// Material in one city dwelling, per resident. Half a century of wear takes
+// all of it, so owners replace a 600th every month. Domes have their own
+// upkeep bill. While material is dear they skip repairs, and
+// do not catch up later.
+export const dwelling = 0.265
+export function homeRepairs(b: Base) {
+  const p = b.plant
+  if (b.kind !== 'city' || !p || !b.households || b.blockade) return 0
+  const cost = p.productionCost?.[material]
+  if (!cost) return 0
+  const dear = p.price[material] / cost
+  return ((b.population * dwelling) / 600) * clamp(2 - dear, 1)
+}
+// Residents pay out of savings beyond one month of spending. Building sites
+// have been served by then.
+export function repairHomes(b: Base) {
+  const p = b.plant
+  const units = Math.min(homeRepairs(b), p?.stock[material] ?? 0)
+  if (!p || !(units > 0)) return
+  const price = p.salePrice?.[material] || p.price[material]
+  const groups = b.households!.groups
+  const free = (g: (typeof groups)[number]) =>
+    0.1 * Math.max(0, g.savings - g.spent)
+  let savings = 0
+  for (const g of groups) savings += free(g)
+  const paid = Math.min(units * price, savings)
+  if (!(paid > 0)) return
+  for (const g of groups) g.savings -= (free(g) * paid) / savings
+  const bought = Math.min(p.stock[material], paid / price)
+  p.stock[material] -= bought
+  p.used[material] += bought
+  p.privateOrders = (p.privateOrders ?? 0) + paid
 }
