@@ -1,0 +1,72 @@
+// 計算時間の内訳。V8のCPUプロファイラで一定間隔に実行中の関数を調べる。
+// シミュレーションには手を加えないため、計算結果は変わらない。
+import { readFileSync } from 'node:fs'
+import { Session } from 'node:inspector/promises'
+import { SourceMap } from 'node:module'
+
+export async function profile(mapFile, run) {
+  const session = new Session()
+  session.connect()
+  await session.post('Profiler.enable')
+  await session.post('Profiler.setSamplingInterval', { interval: 2000 })
+  await session.post('Profiler.start')
+  run()
+  const { profile } = await session.post('Profiler.stop')
+  session.disconnect()
+  return summarize(
+    profile,
+    new SourceMap(JSON.parse(readFileSync(mapFile, 'utf8'))),
+  )
+}
+
+function summarize({ nodes, samples, timeDeltas }, map) {
+  // バンドル内の位置から元のファイルを引く。
+  const origin = ({ url, lineNumber, columnNumber }) =>
+    url.endsWith('sim.mjs')
+      ? (map
+          .findEntry(lineNumber, columnNumber)
+          .originalSource?.replace(/^(\.\.\/)+/, '') ?? '')
+      : ''
+  const byId = new Map(nodes.map((n) => [n.id, { ...n, ms: 0 }]))
+  samples.forEach((id, i) => (byId.get(id).ms += timeDeltas[i] / 1000))
+  const add = (map, key, ms) => map.set(key, (map.get(key) ?? 0) + ms)
+  const phases = new Map(),
+    modules = new Map(),
+    functions = new Map()
+  let total = 0
+  function visit(node, parent, phase) {
+    const module = origin(node.callFrame)
+    const name = node.callFrame.functionName || '(無名)'
+    // stepが直接呼ぶ関数を1つの処理とみなす。その外側は統計と保存。
+    if (name === 'simulate') phase = '統計・検査・保存'
+    else if (parent === 'simulate' && name === 'createWorld')
+      phase = '世界の生成'
+    else if (phase !== '世界の生成') {
+      if (name === 'step' && phase) phase = 'step自身'
+      else if (parent === 'step') phase = name
+    }
+    if (name === '(garbage collector)') phase = 'メモリの回収'
+    if (phase && node.ms) {
+      total += node.ms
+      add(phases, phase, node.ms)
+      add(modules, module || 'Node.js', node.ms)
+      add(functions, name + (module ? ' ' + module : ''), node.ms)
+    }
+    for (const id of node.children ?? []) visit(byId.get(id), name, phase)
+  }
+  visit(byId.get(nodes[0].id))
+  const top = (map, count) =>
+    [...map]
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, count)
+      .map(([name, ms]) => ({
+        name,
+        seconds: Math.round(ms / 10) / 100,
+        pct: Math.round((1000 * ms) / total) / 10,
+      }))
+  return {
+    phases: top(phases, 15),
+    modules: top(modules, 10),
+    functions: top(functions, 10),
+  }
+}

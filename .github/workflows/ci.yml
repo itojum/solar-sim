@@ -1,0 +1,27 @@
+name: CI
+
+# PRを作ったときと、PRのあるブランチにpushしたときだけ実行する。
+on: pull_request
+
+permissions:
+  contents: read
+
+# 同じPRに続けてpushしたら、古い実行を止める。
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run build
+      - run: npm test

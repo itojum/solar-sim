@@ -1231,3 +1231,7 @@ h3 > span:not(.flag) {
 .scene .followBody[hidden] {
   display: none;
 }
+.form input[type='file'] {
+  width: 300px;
+  min-width: 0;
+}
