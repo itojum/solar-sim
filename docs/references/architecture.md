@@ -2,7 +2,7 @@
 
 [仕様書の目次](README.md)
 
-Vite、React、TypeScriptで作る静的サイト。サーバーは使わず、計算も保存もブラウザ内で行う。
+Vite、React、TypeScriptで作る静的サイト。サーバーは使わず、計算も保存もブラウザ内で行う。配信の仕組みは[Cloudflareへの配信](../deployment.md)を参照。
 
 ## ソースの分担
 
