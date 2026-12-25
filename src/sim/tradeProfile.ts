@@ -1,4 +1,3 @@
-import { shipReserve } from './allocation'
 import { basicName } from './basicCatalog'
 import { resources } from './core'
 import { factoryFor } from './factories'
@@ -94,7 +93,7 @@ function accumulate(
       p.forecast?.[i] ?? 0,
       b.supplyOrders?.[i] ?? 0,
     )
-    const target = Math.max(p.target[i], shipReserve(b, i))
+    const target = p.target[i]
     local.demand[i] += demand
     local.stock[i] += current
     local.target[i] += target

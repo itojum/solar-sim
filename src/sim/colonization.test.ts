@@ -1,7 +1,9 @@
 import { it, expect } from 'vitest'
 import { coldWorld, createWorld, step, resources, bodyNames } from './index'
 import { readyDay } from './missionYard'
+import { partsAtHand } from './dockParts'
 import { shipParts } from './industry'
+import { products } from './products'
 import { arrivals, transfer, launch } from './logistics'
 import { fundExpedition, successProbability } from './colonization'
 
@@ -13,14 +15,14 @@ it('charges a finite national budget and lowers odds when less food can be sent'
     transfer({ day: readyDay(w, origin, f, 'colony')! }, 'earth', 'moon', f)!
   const route = nextWindow()
   const before = structuredClone(origin.stock)
-  const parts = origin.plant!.stock.slice()
+  const parts = products.map((_, i) => partsAtHand(origin, i))
   expect(
     fundExpedition(w, f, origin, transfer(w, 'earth', 'moon', f)!, 10000),
   ).toBeNull()
   expect(origin.stock).toEqual(before)
   const expedition = fundExpedition(w, f, origin, route, 10000)!
   for (const i of shipParts)
-    expect(origin.plant!.stock[i]).toBeLessThan(parts[i])
+    expect(partsAtHand(origin, i)).toBeLessThan(parts[i])
   for (const r of resources) {
     expect(origin.stock[r]).toBeLessThan(before[r])
     expect(expedition.cargo[r]).toBeGreaterThan(0)

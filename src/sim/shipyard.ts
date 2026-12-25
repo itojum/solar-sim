@@ -19,6 +19,7 @@ import {
   MAX_IDLE,
 } from './haul'
 import { shipyardLevel, yardPotential, hullParts, shipParts } from './industry'
+import { hasParts, takeParts } from './dockParts'
 import { quoteYard, yardWork } from './yardBusiness'
 import { transfer } from './logistics'
 import { marketPrices } from './market'
@@ -63,19 +64,8 @@ export function canBuild(port: Base, mass: number) {
     (port.shipOrders?.length ?? 0) >= yardCapacity(port)
   )
     return false
-  const parts = hullParts(mass)
-  return shipParts.every((id, index) => port.plant!.stock[id] >= parts[index])
+  return hasParts(port, mass)
 }
-export function consumeParts(port: Base, mass: number) {
-  const p = port.plant!
-  const parts = hullParts(mass)
-  for (let j = 0; j < shipParts.length; j++) {
-    const item = shipParts[j]
-    p.stock[item] -= parts[j]
-    p.used[item] += parts[j]
-  }
-}
-
 function ready(port: Base) {
   return (
     !port.blockade &&
@@ -335,7 +325,7 @@ function startBuild(
   )
     return false
   const days = yardDays(b, hull.hullMass)
-  consumeParts(b, hull.hullMass)
+  takeParts(b, hull.hullMass)
   load(b, empty(), cost)
   hull.hullId = 'H-' + w.serial++
   ;(b.shipOrders ??= []).push({
@@ -591,7 +581,7 @@ export function beginOverhaul(
       priceCr += parts[j] * (b.plant.unitCost?.[i] ?? products[i].price)
     }
     const days = yardDays(b, mass)
-    consumeParts(b, mass)
+    takeParts(b, mass)
     load(b, empty(), cost)
     b.parked.splice(b.parked.indexOf(h), 1)
     ;(b.shipOrders ??= []).push({

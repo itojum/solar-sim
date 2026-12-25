@@ -46,6 +46,23 @@ export type Budget = Partial<SubjectFlows> & {
 }
 
 const dt = 30 / YEAR
+// Medium-term plans spread idle cash over a decade. Ministries cannot expand
+// programmes faster than they can hire and order, whatever the balance.
+const planningYears = 10
+const absorption = 0.1
+// What a finance ministry considers spare: cash left after redeeming every
+// outstanding bond and keeping some months of its own spending in hand.
+// Self-reliant states keep more, and a war calls for a deeper buffer.
+export function fiscalRoom(
+  last: Budget | undefined,
+  autonomy: number,
+  war: boolean,
+) {
+  if (!last) return 0
+  const months = 3 + 0.03 * autonomy + (war ? 6 : 0)
+  const idle = last.reserves - last.debt - (last.spending * months) / 12
+  return Math.min(Math.max(0, idle) / planningYears, absorption * last.trend)
+}
 const weight = (b: Base) =>
   b.unmanned ? 0 : b.population + 0.8 * (b.labor?.unemployed ?? 0)
 function nextRate(
@@ -54,8 +71,9 @@ function nextRate(
   service: number,
   unemployment: number,
   stress: number,
+  giveback: number,
 ) {
-  const target =
+  const need =
     stress || leverage > 1.1 || service > 0.25
       ? 0.27
       : leverage > 0.86 || service > 0.19
@@ -65,6 +83,7 @@ function nextRate(
           : leverage < 0.35 && service < 0.06
             ? 0.19
             : incomeRate
+  const target = Math.max(0, need - giveback)
   return current + clamp(target - current, 0.01, -0.01)
 }
 
@@ -202,9 +221,20 @@ export function closeBudget(w: World) {
     // costs change both the spending mix and the next period's tax policy.
     const service = auction.interest / Math.max(1, receipts)
     const fragile = !!last?.stress || finance.scar > 0.012
+    // Market-minded governments hand spare cash back as lower income tax;
+    // the others fund more of the programmes they already prefer.
+    const room = fragile ? 0 : fiscalRoom(last, f.values.autonomy, war)
+    const taxCut = room * (0.25 + 0.005 * f.values.trade)
     const nextIncomeRate =
       (w.day - START_DAY) % 90 === 0 && last
-        ? nextRate(current, leverage, service, unemployment, last.stress)
+        ? nextRate(
+            current,
+            leverage,
+            service,
+            unemployment,
+            last.stress,
+            taxCut / Math.max(1, taxablePayroll),
+          )
         : current
     const slowdown = clamp(1 - g / Math.max(1, trend), 0.2)
     const relief =
@@ -226,7 +256,7 @@ export function closeBudget(w: World) {
       0.065 * Math.max(0, leverage - 0.85) +
       0.045 * Math.max(0, service - 0.15) +
       (fragile ? 0.025 : 0)
-    const regular = Math.min(0.21 * g, receipts * 0.65 + revenue * 0.35)
+    const regular = receipts * 0.65 + revenue * 0.35 + room - taxCut
     const envelope = Math.max(
       0.035 * g,
       regular + g * (stance - cut + (war ? 0.045 : 0)) + relief,
@@ -272,7 +302,9 @@ export function closeBudget(w: World) {
             ? '財政再建'
             : relief > 0.001 * trend
               ? '景気対策'
-              : '平常'
+              : room > 0.005 * trend
+                ? '余剰活用'
+                : '平常'
     finance.stimulus = planned > 0 ? relief * (executed / planned) : 0
     const infrastructureWeight =
       capitalWeight + (finance.stimulus / Math.max(1, trend)) * 6

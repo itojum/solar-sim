@@ -1,4 +1,3 @@
-import { shipReserve } from './allocation'
 import { resources } from './core'
 import { products } from './products'
 import type { Base } from './types'
@@ -26,10 +25,7 @@ export function surplus(b: Port, i: number) {
   const floor =
     goal * (strategic ? 0.95 : i <= 5 || i === 27 || i === 28 ? 0.8 : 0.7)
   const planned = Math.max(0, b.plant.used[i] - b.plant.made[i])
-  return Math.min(
-    stock(b, i) - Math.max(floor, planned, shipReserve(b, i)),
-    0.18 * goal,
-  )
+  return Math.min(stock(b, i) - Math.max(floor, planned), 0.18 * goal)
 }
 // Replace consumption before a warehouse is depleted, but never speculate
 // on idle stock. An expected incoming shipment covers the same order.

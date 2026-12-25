@@ -28,6 +28,7 @@ function local() {
 it('requires a working slip and paid parts even before the first cargo quote', () => {
   const { w, a } = local()
   const p = a.plant!
+  delete a.dockParts
   const dock = a.facilities.pop()!
   expect(requestFreighter(w, a, medium)).toBe(false)
   a.facilities.push(dock)
@@ -206,6 +207,7 @@ it('renews an aging full fleet at 2500 without scrapping a hull on an unfunded r
   const stock = a.stock.metal,
     p = a.plant!,
     old = p.stock[35]
+  delete a.dockParts
   p.stock[35] = 0
   expect(requestFreighter(w, a, medium, route)).toBe(false)
   expect(a.parked).toHaveLength(8)

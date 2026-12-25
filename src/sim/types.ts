@@ -182,6 +182,8 @@ export type Base = {
   }
   businesses?: Record<string, Business>
   yardActivity?: import('./yardBusiness').YardActivity
+  // Tonnes in the dock's own warehouse, in the order of shipParts.
+  dockParts?: number[]
   recycling?: { count: number; metal: number; last: number; reason: string }
   factories?: string[]
   factoryProject?: {

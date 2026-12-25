@@ -29,6 +29,7 @@ it('weights a manufactured shipment against existing stock and keeps tariffs sep
     p = b.plant!,
     i = 21
   w.relations[relationKey('f0', 'f1')] = 40
+  p.stock[i] = 4000
   const qty = 0.25 * p.stock[i]
   bookSale(w, w.bases.b0, b, i, qty, 100, 80 * qty, 'f0', 12 * qty)
   expect(p.stockFreight![i]).toBeCloseTo(3)

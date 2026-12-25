@@ -1,8 +1,16 @@
 import { expect, it } from 'vitest'
 import { createWorld, resources } from './index'
-import { createAllocation, shipReserve } from './allocation'
+import { createAllocation } from './allocation'
+import {
+  dockHeld,
+  dockTarget,
+  hasParts,
+  rebuildMass,
+  takeParts,
+} from './dockParts'
+import { settleAcademy } from './labs'
 import { manufacture, products } from './products'
-import { shipParts } from './industry'
+import { hullParts, shipParts } from './industry'
 import { commerce } from './commerce'
 import { relationKey } from './core'
 
@@ -23,7 +31,7 @@ function split(medicinePrice: number, medicineStock: number, recovery = false) {
   p.price.fill(1)
   p.productionCost!.fill(1)
   p.price[28] = medicinePrice
-  a.reserve(b, p)
+  a.order(b, p)
   a.quantity[28] = 1 / 0.46
   a.quantity[38] = 1 / 0.46
   const before = p.stock.slice()
@@ -58,28 +66,34 @@ it('does not reserve shared inputs for an infeasible order', () => {
   expect(a.release(38, p, products[38].recipe, supply)).toBe(0)
 })
 
-it('protects all four hull components from routine use without creating stock or cancelling physical spoilage', () => {
+it('gives the dock its own parts, which no other workshop can use or spoil differently', () => {
   const w = createWorld(2026),
     b = w.bases.b0,
     p = b.plant!
   const f = w.factions[b.ownerId]
   for (const r of resources) b.stock[r] = b.reserves[r] * 0.3
-  for (const i of shipParts) p.stock[i] = shipReserve(b, i) * 0.95
+  delete b.dockParts
+  for (const i of shipParts) p.stock[i] = dockTarget(b, i) * 0.95
   const before = p.stock.slice()
   manufacture(b, f, p, false)
   for (const i of shipParts) {
-    const expected = before[i] * (1 - products[i].spoilage)
-    expect(p.stock[i]).toBeCloseTo(expected)
-    expect(p.target[i]).toBeGreaterThan(shipReserve(b, i))
+    // Everything in port went to the dock, and only ageing reduced it.
+    expect(p.stock[i]).toBe(0)
+    expect(dockHeld(b, i)).toBeCloseTo(before[i] * (1 - products[i].spoilage))
+    expect(p.used[i]).toBeCloseTo(before[i])
+    expect(p.spoiled![i]).toBeCloseTo(before[i] * products[i].spoilage)
+    expect(p.target[i]).toBeGreaterThan(0)
     expect(p.made[i]).toBe(0)
     expect(p.inputs[i]).toBe(0)
   }
-  expect(shipReserve(b, 28)).toBe(0)
-  b.facilities.pop()
-  expect(shipReserve(b, 24)).toBe(0)
+  // The laboratories draw on the same electronics, but only from the port.
+  const held = dockHeld(b, 24)
+  settleAcademy(b)
+  expect(dockHeld(b, 24)).toBe(held)
+  expect(dockTarget(b, 28)).toBe(0)
 })
 
-it('keeps strategic parts off the commercial market even in a save with obsolete inventory targets', () => {
+it('cannot export parts that already belong to the dock', () => {
   const w = createWorld(2026),
     b = w.bases.b0,
     a = w.bases.b1
@@ -89,15 +103,58 @@ it('keeps strategic parts off the commercial market even in a save with obsolete
   const i = 24,
     p = b.plant!,
     q = a.plant!
-  p.target[i] = q.target[i] = shipReserve(b, i) * 0.5
-  p.stock[i] = shipReserve(b, i)
-  q.stock[i] = 0
+  const lot = dockTarget(b, i)
+  p.target[i] = q.target[i] = lot * 0.5
+  b.dockParts = [0, 0, 0, lot]
+  p.stock[i] = q.stock[i] = 0
   p.price[i] = 1
   q.price[i] = 100
   commerce(w)
   expect(q.stock[i]).toBe(0)
-  p.stock[i] *= 2
+  p.stock[i] = lot
   commerce(w)
   expect(q.stock[i]).toBeGreaterThan(0)
-  expect(p.stock[i]).toBeGreaterThanOrEqual(shipReserve(b, i))
+  expect(dockHeld(b, i)).toBe(lot)
+})
+
+it('uses its own parts first and buys the remainder of a large hull at the port', () => {
+  const b = createWorld(2026).bases.b0,
+    p = b.plant!
+  const own = hullParts(10),
+    bill = hullParts(15)
+  b.dockParts = [...own]
+  shipParts.forEach((i, j) => (p.stock[i] = bill[j]))
+  expect(hasParts(b, 25)).toBe(true)
+  expect(hasParts(b, 25.1)).toBe(false)
+  const used = p.used.slice()
+  takeParts(b, 15)
+  shipParts.forEach((i, j) => {
+    expect(dockHeld(b, i)).toBeCloseTo(0)
+    expect(p.stock[i]).toBeCloseTo(own[j])
+    expect(p.used[i] - used[i]).toBeCloseTo(bill[j] - own[j])
+  })
+})
+
+it('stocks one small hull for a closed dock while an inquiry is open and sells it back afterwards', () => {
+  const b = createWorld(2026).bases.b0,
+    p = b.plant!,
+    a = createAllocation()
+  delete b.dockParts
+  b.facilities[5].level = 0
+  delete b.yardActivity
+  for (const i of shipParts) expect(dockTarget(b, i)).toBe(0)
+  b.yardActivity = { sales: 0, cost: 0, quoted: 0 }
+  p.stock.fill(100)
+  a.order(b, p)
+  const bill = hullParts(rebuildMass)
+  shipParts.forEach((i, j) => {
+    expect(dockHeld(b, i)).toBeCloseTo(bill[j])
+    expect(p.stock[i]).toBeCloseTo(100 - bill[j])
+  })
+  delete b.yardActivity
+  a.order(b, p)
+  for (const i of shipParts) {
+    expect(dockHeld(b, i)).toBe(0)
+    expect(p.stock[i]).toBeCloseTo(100)
+  }
 })

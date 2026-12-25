@@ -1,6 +1,7 @@
 import { methodTech } from './methods'
 import { missionWork, quoteYard } from './yardBusiness'
-import { canBuild, consumeParts } from './shipyard'
+import { takeParts } from './dockParts'
+import { canBuild } from './shipyard'
 import type { Base, World, Faction } from './types'
 
 // A specialised hull is built for a specific mission. Materials and the
@@ -31,7 +32,7 @@ export function commission(
   pay: () => boolean,
 ) {
   if (!canBuild(b, mass) || !pay()) return false
-  consumeParts(b, mass)
+  takeParts(b, mass)
   missionWork(b, mass)
   b.buildUntil = ready
   return true

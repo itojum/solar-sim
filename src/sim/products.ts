@@ -10,6 +10,7 @@ import { laborEfficiency } from './staffingFactor'
 import { basicName, basicRate, basicSlot } from './basicCatalog'
 import { factoryFor, factoryItems } from './factories'
 import { createAllocation } from './allocation'
+import { spoilDock } from './dockParts'
 import { initializeCosts, mixProduction, updateProductionCost } from './costing'
 import type { Plant } from './accounts'
 import { resources, clamp } from './core'
@@ -740,7 +741,8 @@ export function manufacture(
       p.target[i] = Math.max(p.target[i], parts[j])
     }
   }
-  allocation.reserve(b, p)
+  if (!init) for (const m of [p.made, p.inputs, p.used]) m.fill(0, 5)
+  allocation.order(b, p, init)
   initializeCosts(p)
   allowances(b, p, init)
   const capacity =
@@ -755,7 +757,6 @@ export function manufacture(
     if (init) {
       p.halted![i] = !enabled[i]
     } else {
-      p.made[i] = p.inputs[i] = p.used[i] = 0
       // Cold storage slows deterioration. A heavily overfilled warehouse
       // cannot extend the same protection to its spillover.
       const decay = product.spoilage * storage
@@ -765,8 +766,10 @@ export function manufacture(
         decay * (stored + Math.max(0, stored - 2 * target)),
       )
       p.stock[i] -= spoiled
-      p.used[i] = spoiled
-      ;(p.spoiled ??= Array(40).fill(0))[i] = spoiled
+      p.used[i] += spoiled
+      // The dock's purchase was already posted as use. Its ageing is a loss
+      // of owned goods, not new demand on the port.
+      ;(p.spoiled ??= Array(40).fill(0))[i] = spoiled + spoilDock(b, i, decay)
       allocation.quantity[i] = 0
     }
     if (!enabled[i]) {
@@ -856,6 +859,7 @@ export function manufacture(
     mixProduction(p, i, p.stock[i], made)
     p.made[i] = made
     p.stock[i] += made
+    allocation.supply(b, p, i)
   }
   for (const name of b.factories ?? [])
     learnCluster(b, name, factoryItems(name), normal, active, lines)

@@ -1,4 +1,5 @@
 import { investor, invest } from './investment'
+import { hasParts, rebuildMass } from './dockParts'
 import { methodTech } from './methods'
 import { settleBusiness } from './business'
 import { hullParts, shipParts, shipyardLevel, yardPotential } from './industry'
@@ -29,8 +30,7 @@ export function shouldRebuildYard(b: Base) {
     b.yardActivity?.quoted === undefined
   )
     return false
-  const bill = hullParts(12)
-  if (!shipParts.every((i, j) => b.plant!.stock[i] >= bill[j])) return false
+  if (!hasParts(b, rebuildMass)) return false
   return b.yardActivity.quoted > (shop.closedDay ?? -Infinity)
 }
 
@@ -54,8 +54,7 @@ export function quoteYard(w: World, b: Base) {
       w.day - (a.financed ?? -Infinity) >= 720 &&
       b.plant
     ) {
-      const bill = hullParts(22)
-      if (shipParts.every((i, j) => b.plant!.stock[i] >= bill[j])) {
+      if (hasParts(b, 22)) {
         const needed = (shop.capacity ?? 0) * 0.65 + (shop.arrears ?? 0)
         const bid = investor(b, needed, '造船所')
         if (needed > 0 && bid) {
