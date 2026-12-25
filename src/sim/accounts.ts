@@ -80,13 +80,7 @@ export type Plant = {
   inputs: number[]
   welfare: number
 }
-export type Meter = {
-  made: number[]
-  used: number[]
-  inputs: number[]
-  // Food lost to decay since the last closing. Included in `used`.
-  spoiled?: number
-}
+export type Meter = { made: number[]; used: number[]; inputs: number[] }
 export type Accounts = {
   sectors?: number[]
   audit?: Audit
@@ -311,8 +305,6 @@ export function productionMonth(w: World) {
       p.inputs[i] = counter.inputs[i]
       counter.used[i] = counter.inputs[i] = counter.made[i] = 0
     }
-    ;(p.spoiled ??= line())[3] = counter.spoiled ?? 0
-    counter.spoiled = 0
     const owner = w.factions[b.ownerId]
     b.incomeRate = owner.budget?.nextIncomeRate ?? incomeRate
     prepareHouseholds(b, domestic, owner)

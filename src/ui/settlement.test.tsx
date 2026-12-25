@@ -147,8 +147,7 @@ it('distinguishes measured self-sufficiency and reserve duration from capacity l
   expect(html).toContain('現地生産上限 / 日')
   expect(html).toContain('30日合計 180">6</td>')
   expect(html).toContain('30日合計 240">8</td>')
-  // 60 / 8 = 7.5 and 60 / 2 = 30 days, less what decays in the meantime.
-  expect(html).toContain('75%</td><td>60</td><td>7.4 日</td><td>28.9 日</td>')
+  expect(html).toContain('75%</td><td>60</td><td>7.5 日</td><td>30 日</td>')
   expect(html).toContain('150%</td>')
   expect(html).toContain('減少なし')
   expect(html).not.toMatch(/NaN|Infinity|undefined/)

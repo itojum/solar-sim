@@ -623,10 +623,7 @@ function settle(w: World, s: Ship, route: Route) {
   if (s.colonyChance !== undefined) {
     const flows = (w.flows[route.from + '|' + route.to] ??= empty())
     for (const r of resources) {
-      // Settlers bring more food than a settled base would keep. It is eaten
-      // or decays, but never thrown away on landing.
-      b.stock[r] =
-        r === 'food' ? s.cargo[r] : Math.min(s.cargo[r], b.reserves[r])
+      b.stock[r] = Math.min(s.cargo[r], b.reserves[r])
       flows[r] += b.stock[r]
     }
   }

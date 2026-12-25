@@ -22,7 +22,6 @@ import type { Save } from '../worker/types'
 import { industrialDemand, industrySummary } from '../sim/industry'
 import { habitatLimit, usableCapacity } from '../sim/habitat'
 import { supportLimits } from '../sim/support'
-import { foodOutlook } from '../sim/spoilage'
 import { START_DAY, resources, resourceNames } from '../sim/core'
 import { statusNames, canExport, canGrow, canTour } from '../sim/stability'
 import { amount, colors, date, FlagName, goods, names } from './common'
@@ -146,9 +145,7 @@ function LifeSupport({ save, base: b }: Subject) {
             {essential.map((r) => {
               const index = resources.indexOf(r)
               const made = b.plant?.made?.[index],
-                spoiled = b.plant?.spoiled?.[index] ?? 0,
-                drawn = b.plant?.used?.[index],
-                used = drawn == null ? drawn : Math.max(0, drawn - spoiled)
+                used = b.plant?.used?.[index]
               const production = measured && made != null ? made / days : null
               const consumption = measured && used != null ? used / days : null
               // Autonomous mine utilities are already recorded entirely as
@@ -171,12 +168,6 @@ function LifeSupport({ save, base: b }: Subject) {
               const deficit = ratio != null && ratio < 1 - 1e-9
               const stock = b.stock[r]
               const Icon = goods[r]
-              const decay = r === 'food' ? (b.foodDecay ?? 0) : 0
-              // Stored food runs out sooner than plain division suggests.
-              const lasting = (daily: number) =>
-                daily > 0
-                  ? daysLeft(foodOutlook(stock, daily, decay).days, 1)
-                  : '―'
               return (
                 <tr key={r}>
                   <td>
@@ -227,13 +218,13 @@ function LifeSupport({ save, base: b }: Subject) {
                     )}
                   </td>
                   <td>{flow(stock)}</td>
-                  <td>{needs == null ? '―' : lasting(needs)}</td>
+                  <td>{needs == null ? '―' : daysLeft(stock, needs)}</td>
                   <td>
                     {ratio == null || production == null || needs == null
                       ? '―'
                       : !deficit
                         ? '減少なし'
-                        : lasting(needs - production)}
+                        : daysLeft(stock, needs - production)}
                   </td>
                 </tr>
               )
@@ -244,7 +235,7 @@ function LifeSupport({ save, base: b }: Subject) {
       <p className="an-note">
         {housing != null &&
           '実効定員は建設済みの住宅定員と持続可能な住宅容量の小さい方です。'}{' '}
-        現地生産上限は現在の条件での目安です。実生産と実消費は直近の集計期間の日平均です。腐敗した食料は実消費に含みません。自給率は現地生産量を必要量で割った値です。物資不足で実消費が減っても、必要量には現在の基礎需要と直近の工業投入量の合計を最低限見込みます。無人採掘は基礎需要を含む投入量と基礎需要の大きい方を使います。備蓄の残り日数は輸送が止まった場合に、必要量を何日分まかなえるかの試算です。食料は、今の腐敗の速さも見込みます。
+        現地生産上限は現在の条件での目安です。実生産と実消費は直近の集計期間の日平均です。自給率は現地生産量を必要量で割った値です。物資不足で実消費が減っても、必要量には現在の基礎需要と直近の工業投入量の合計を最低限見込みます。無人採掘は基礎需要を含む投入量と基礎需要の大きい方を使います。備蓄の残り日数は輸送が止まった場合に、必要量を何日分まかなえるかの試算です。
       </p>
     </section>
   )

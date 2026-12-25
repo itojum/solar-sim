@@ -5,7 +5,7 @@ import { materialOrders, repairUnits } from './facilities'
 import { compileMethod, learnCluster, replacementDesk } from './process'
 import { produceGrade } from './quality'
 import { staffingRatio } from './automation'
-import { methodTech, methodAutomation } from './methods'
+import { methodTech, installedTech, methodAutomation } from './methods'
 import { recoverOxygen, breathe } from './localSupply'
 import { priority, attainable } from './households'
 import { basicDemand, forecastUse, localQuote } from './planning'
@@ -20,7 +20,6 @@ import {
 } from './factories'
 import { createAllocation } from './allocation'
 import { spoilDock } from './dockParts'
-import { storageDecay } from './spoilage'
 import { initializeCosts, mixProduction, updateProductionCost } from './costing'
 import type { Plant } from './accounts'
 import { resources, clamp } from './core'
@@ -800,12 +799,7 @@ export function manufacture(
   for (let i = 0; i < 5; i++) {
     const r = resources[i]
     estimates[i] =
-      forecastUse(
-        p,
-        i,
-        basicDemand(b, i, wanted[i]) + (init ? 0 : (p.spoiled?.[i] ?? 0)),
-        init,
-      ) + commitments[i]
+      forecastUse(p, i, basicDemand(b, i, wanted[i]), init) + commitments[i]
     if (init)
       plans[i] =
         30 *
@@ -851,7 +845,8 @@ export function manufacture(
   offers(b, p, init)
   const capacity =
     operatingUnits(b, f) * (1 - b.damage) * (b.blockade ? 0.55 : 1)
-  const storage = storageDecay(b, f)
+  const preservation = 1 / (1 + 0.17 * (installedTech(b, 0, f).life - 1))
+  const storage = (b.stock.energy > 0 ? preservation : 2) * (1 + b.damage)
   const spare = 0.2 + f.values.trade * 0.005
   for (let i = 5; i < 40; i++) {
     const product = products[i],

@@ -153,8 +153,6 @@ it('preserves abandoned sites and restarts the settlement period on intervention
   expect(canGrow(b)).toBe(false)
   b.facilities[2].level = b.facilities[3].level = b.habitat!.level = 2
   for (let i = 0; i < 26; i++) {
-    // The monthly upgrade review, not called here, starts a new count.
-    b.shortages = 0
     for (let day = 1; day <= 30; day++) economy(b, w.day + day)
     review(1)
   }

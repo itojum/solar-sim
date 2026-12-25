@@ -15,7 +15,6 @@ import {
   readiness,
   ageYears,
 } from '../sim/stability'
-import { foodOutlook } from '../sim/spoilage'
 import { Environment } from './Environment'
 import { environments } from '../data/environments'
 import { moons, parentOf } from '../data/moons'
@@ -197,33 +196,6 @@ function ColonyHealth({ w, b }: { w: World; b: Base }) {
     </>
   )
 }
-// Food is eaten oldest first. Leave new harvests out: the question is how long
-// what is in store now can still be used.
-function FoodLife({ items }: { items: Base[] }) {
-  let stock = 0,
-    rot = 0,
-    use = 0
-  for (const b of items) {
-    if (b.unmanned) continue
-    stock += b.stock.food
-    rot += b.stock.food * (b.foodDecay ?? 0)
-    use += Math.max(0, b.normalFood - b.balance.food)
-  }
-  if (!(stock > 0)) return null
-  const { days, lost } = foodOutlook(stock, use, rot / stock)
-  return (
-    <small>
-      <span data-term="食料の期限" tabIndex={0}>
-        食料の期限
-      </span>
-      ：
-      {Number.isFinite(days)
-        ? `使い切るまで約${Math.round(days).toLocaleString('ja-JP')}日（その間に${Math.round((100 * lost) / stock)}%が腐敗）`
-        : '消費なし'}
-      。現在は1日に {creditAmount(rot)} が腐敗
-    </small>
-  )
-}
 function Stock({
   items,
   ledger,
@@ -279,7 +251,6 @@ function Stock({
           </div>
         )
       })}
-      <FoodLife items={items} />
     </div>
   )
 }
