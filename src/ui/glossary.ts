@@ -3,7 +3,7 @@ import { axes } from '../data/values'
 // independent of the changing values in cells, charts and simulation frames.
 export const definitions: Record<string, string> = {
   財政路線:
-    '国庫の使い道の基本方針です。価値観で選べる路線が決まり、4〜10年ごとに選び直します。成績の良し悪しでは選びません。',
+    '国庫の使い道の基本方針です。価値観で選べる路線が決まり、3〜5年ごとに選び直します。成績の良し悪しでは選びません。',
   医療普及率:
     '必要な医療のうち、実際に利用できた量の割合です。受診した人数の割合とは異なります。',
   費用による未受診:

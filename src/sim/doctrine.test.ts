@@ -77,8 +77,8 @@ it('keeps a course for its term even when it performs badly', () => {
   const { w, f } = nation(hawk)
   reviewCourse(w, f)
   const { name, until } = f.course!
-  expect(until - w.day).toBeGreaterThanOrEqual(4 * 365)
-  expect(until - w.day).toBeLessThanOrEqual(10 * 366)
+  expect(until - w.day).toBeGreaterThanOrEqual(3 * 365)
+  expect(until - w.day).toBeLessThanOrEqual(5 * 366)
   const rng = w.rngState
   f.budget!.balance = -1e9
   w.day = Math.floor(until)

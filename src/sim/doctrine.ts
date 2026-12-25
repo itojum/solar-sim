@@ -105,7 +105,7 @@ export function openCourses(values: Values) {
   return open
 }
 
-// A term lasts four to ten years. A revolution that leaves the course without
+// A term lasts three to five years. A revolution that leaves the course without
 // support ends it early. So do creditors, who do not dictate the successor:
 // they only rule out borrowing for the next term.
 export function reviewCourse(w: World, f: Faction): Programme {
@@ -122,7 +122,7 @@ export function reviewCourse(w: World, f: Faction): Programme {
     name = x.name
     if ((ticket -= x.support) < 0) break
   }
-  const until = w.day + (4 + 6 * roll(w)) * YEAR
+  const until = w.day + (3 + 2 * roll(w)) * YEAR
   f.course = { name, since: now?.name === name ? now.since : w.day, until }
   if (now && now.name !== name)
     record(
