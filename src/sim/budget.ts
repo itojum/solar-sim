@@ -1,3 +1,4 @@
+import { pensions } from './equity'
 import { reviewCourse, reviewGovernment } from './doctrine'
 import { award, releaseWarrants, procurementShare } from './procurement'
 import { renewInsurance } from './insurance'
@@ -104,7 +105,7 @@ export function closeBudget(w: World) {
   const sites: Record<string, Base[]> = {}
   for (const id in w.bases) {
     const b = w.bases[id]
-    b.transfer = b.publicPay = 0
+    b.transfer = b.publicPay = b.pension = 0
     b.externalInvestment = 0
     if (b.status !== 'abandoned') (sites[b.ownerId] ??= []).push(b)
   }
@@ -387,6 +388,11 @@ export function closeBudget(w: World) {
       reserves: reserves + (arms + works) * hold * dt,
       nextIncomeRate,
       finance,
+    }
+    if (recipients > 0) {
+      const pension = pensions(f, dt)
+      if (pension)
+        for (const b of homes) b.pension = (pension * weight(b)) / recipients
     }
     renewInsurance(
       f,

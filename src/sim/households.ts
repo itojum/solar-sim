@@ -225,9 +225,12 @@ export function prepareHouseholds(
     const staff = h.groups[0].population + h.groups[1].population
     if (i < 2 && staff)
       g.benefits += ((b.publicPay ?? 0) * g.population) / staff
+    // Pensions go to those outside the labor force, if there are any.
+    const retired = h.groups[3].population > 0 ? 3 : 0
+    if (i === retired) g.benefits += b.pension ?? 0
     g.savings += g.benefits
   }
-  b.transfer = b.publicPay = 0
+  b.transfer = b.publicPay = b.pension = 0
   ordersFor(b, domestic, (b.population + (b.visitors ?? 0)) / 1000)
 }
 

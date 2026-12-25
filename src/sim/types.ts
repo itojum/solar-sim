@@ -163,6 +163,7 @@ export type Base = {
   households?: import('./households').Households
   incomeRate?: number
   publicPay?: number
+  pension?: number
   // Cash position of the site's importers, negative while goods are unsold.
   merchants?: number
   transfer?: number

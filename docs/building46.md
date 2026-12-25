@@ -17,6 +17,7 @@
 - **移民事業**（`national.ts`、`colonization.ts`）　船、物資、燃料、建材を国庫から市場価格で買う。
 - **持ち込む建材**　入植者は建材工場1棟分の建材を持ち、最初に建材工場を建てる。
 - **機関投資家の出資**（`equity.ts`）　国債用に眠っていた現金を、工場と施設の工事、開業時の運転資金に回す。友好国からも出資し、配当を返す。
+- **年金**（`equity.ts`、`budget.ts`）　機関投資家の現金の余剰を家計に払う。払わない版では、シード0の300年目に、2つの国で現金がGDPの約4倍まで積み上がり、200年目以降の1人当たり実質GDPが約3割下がった。
 
 ## 出資を加えた理由
 
@@ -39,5 +40,5 @@
 |---|---|
 | `construction.units`、`factoryProject.units` | なければ旧来の設計から換算する |
 | `World.kits` | なければ1度だけ、建材工場のない宇宙拠点の備蓄を同価値の建材に換える |
-| `Base.kit`、`Ship.kit`、`Base.merchants`、`Business.outside`、`Base.fundDividends`、`Budget.settlement`、`Budget.uptake`、`Faction.settlementBill` | なければ0として扱う |
+| `Base.kit`、`Ship.kit`、`Base.merchants`、`Business.outside`、`Base.fundDividends`、`Base.pension`、`Budget.settlement`、`Budget.uptake`、`Faction.settlementBill` | なければ0として扱う |
 

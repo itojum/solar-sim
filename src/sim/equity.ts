@@ -20,6 +20,15 @@ function welcome(w: World, home: Faction, host: Faction) {
     )
   )
 }
+// Funds were built up to about a year of national income. What coupons and
+// dividends add beyond that belongs to their members, paid over ten years.
+export function pensions(f: Faction, years: number) {
+  const p = f.budget?.finance
+  if (!p) return 0
+  const paid = Math.max(0, p.cash - 0.95 * f.budget!.trend) * (years / 10)
+  p.cash -= paid
+  return paid
+}
 export type Holdings = Record<string, number>
 // Shares in one project, sold first to the country's own funds and then to
 // the friendly country with the most idle money. Each fund puts only a small

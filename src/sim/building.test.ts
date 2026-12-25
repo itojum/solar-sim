@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import { commission } from './investment'
-import { outsideShare, payFunds, subscribe } from './equity'
+import { outsideShare, payFunds, pensions, subscribe } from './equity'
 import { settleCash } from './business'
 import { buyMaterial, jobUnits, materialUnits } from './building'
 import { material } from './materialId'
@@ -171,4 +171,17 @@ it('brings in money from a friendly country when the own funds are empty', () =>
   expect(sale.paid).toBeCloseTo(10)
   expect(sale.held).toEqual({ [other.id]: 10 })
   expect(cash - funds.cash).toBeCloseTo(10, 3)
+})
+
+it('pays members what the funds gain beyond their endowment', () => {
+  const w = world(),
+    f = w.factions[w.bases.b0.ownerId]
+  for (let i = 0; i < 30; i++) step(w)
+  const funds = f.budget!.finance!,
+    trend = f.budget!.trend
+  funds.cash = 0.9 * trend
+  expect(pensions(f, 1)).toBe(0)
+  funds.cash = 1.95 * trend
+  expect(pensions(f, 1) / trend).toBeCloseTo(0.1)
+  expect(funds.cash / trend).toBeCloseTo(1.85)
 })
