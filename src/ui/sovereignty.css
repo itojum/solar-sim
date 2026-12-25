@@ -71,3 +71,30 @@
   color: #82e0d8;
   font-variant-numeric: tabular-nums;
 }
+
+.svOrders {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+  margin-top: 16px;
+  padding: 12px 16px;
+  border: 1px dashed #5b6f87;
+  border-radius: 7px;
+}
+.svOrders > div {
+  width: 100%;
+}
+.svOrders > div strong {
+  margin-right: 12px;
+  color: #ffd49a;
+}
+.svOrders > div span {
+  font-size: 13px;
+  color: var(--an-muted);
+}
+.an .svOrders .an-action {
+  background: transparent;
+  border-color: #5b7893;
+  color: #d8e6f5;
+}

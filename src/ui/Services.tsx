@@ -1,7 +1,8 @@
+import { Note } from './Note'
 import type { Base, World } from '../sim/types'
 import { services } from '../sim/services'
 import { techs, techNames } from '../sim/core'
-import { creditAmount, headcount } from './credits'
+import { creditAmount, headcount, percentPoints } from './credits'
 import './demography.css'
 
 export function Services({ bases, w }: { bases: Base[]; w: World }) {
@@ -38,16 +39,17 @@ export function Services({ bases, w }: { bases: Base[]; w: World }) {
       price: weighted ? (price / weighted) * (w.usdPerCr ?? 1) : null,
     }
   })
+  // Unless some demand goes unaffordable, orders repeat the needed amount.
+  const unordered = rows.some((r) => r.need - r.orders > r.need * 0.001)
   const quantity = (x: number) => (x > 0 && x < 1 ? '<1' : headcount(x))
   return (
     <section className="census svc">
       <header>
         <strong>サービス需給</strong>
-        <span>最新決算　30日間 ｜ 数量は人月・単価はCr</span>
+        <span>
+          最新決算　30日間 ｜ 数量は人月（1人が30日間に使う標準量）・単価はCr
+        </span>
       </header>
-      <p>
-        1人月は1人が30日間に利用する標準的なサービス量です。単価は必要量で加重した平均です。
-      </p>
       {!rows.some((r) => r.need) ? (
         <p>利用実績はまだありません。</p>
       ) : (
@@ -59,7 +61,7 @@ export function Services({ bases, w }: { bases: Base[]; w: World }) {
                   '分野',
                   '従業員',
                   '必要量',
-                  '注文',
+                  ...(unordered ? ['注文'] : []),
                   '供給能力',
                   '利用量',
                   '待機',
@@ -77,7 +79,7 @@ export function Services({ bases, w }: { bases: Base[]; w: World }) {
                   {[
                     r.workers,
                     r.need,
-                    r.orders,
+                    ...(unordered ? [r.orders] : []),
                     r.capacity,
                     r.served,
                     r.waiting,
@@ -88,8 +90,15 @@ export function Services({ bases, w }: { bases: Base[]; w: World }) {
                   <td>
                     {r.need ? (
                       <>
-                        <meter min={0} max={1} value={r.served / r.need} />
-                        {((r.served / r.need) * 100).toFixed(1)}%
+                        <meter
+                          min={0}
+                          low={0.5}
+                          high={0.8}
+                          optimum={1}
+                          max={1}
+                          value={r.served / r.need}
+                        />
+                        {percentPoints((r.served / r.need) * 100)}
                       </>
                     ) : (
                       '—'
@@ -101,9 +110,9 @@ export function Services({ bases, w }: { bases: Base[]; w: World }) {
           </table>
         </div>
       )}
-      <p>
-        待機には費用を負担できない分も含みます。情報通信は国内の遠隔提供で利用量が現地の供給能力を超える場合があります。必要量のうち家計が購入を希望する分が注文です。充足率は利用量を必要量で割った値です。各拠点の雇用や収支は「施設」で確認できます。
-      </p>
+      <Note>
+        待機には費用を負担できない分も含みます。情報通信は国内の遠隔提供で利用量が現地の供給能力を超える場合があります。必要量のうち家計が購入を希望する分が注文です。単価は必要量で加重した平均、充足率は利用量を必要量で割った値です。各拠点の雇用や収支は「施設」で確認できます。
+      </Note>
     </section>
   )
 }

@@ -15,6 +15,12 @@
   flex-wrap: wrap;
   gap: 10px;
 }
+.census header {
+  height: auto;
+  padding: 0;
+  border: 0;
+  background: none;
+}
 .census header strong {
   font-size: 16px;
   color: #ecf6ff;
@@ -41,18 +47,18 @@
 .censusGrid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr));
-  gap: 13px;
-  margin-top: 18px;
+  gap: 8px;
+  margin-top: 10px;
 }
 .censusGrid > div {
-  padding: 12px;
+  padding: 7px 12px;
   background: #102438;
   border-radius: 6px;
 }
 .censusGrid b {
   display: block;
   font-size: 20px;
-  margin: 6px 0;
+  margin: 2px 0;
   color: #e6f3ff;
 }
 .censusGrid b[data-negative='false'] {

@@ -3,7 +3,7 @@
   border-radius: 9px;
   background: #0d1a2b;
   padding: 16px 18px;
-  margin: 20px 0;
+  margin: 0 0 14px;
   min-width: 0;
 }
 .factoryView .an-tools {
@@ -11,7 +11,6 @@
   gap: 10px 20px;
 }
 .factoryView .an-tools strong,
-.factoryView .factoryProgress > div,
 .factoryView .factoryRecycle {
   display: flex;
   align-items: center;
@@ -19,36 +18,25 @@
   flex-wrap: wrap;
 }
 .factoryView .an-tools strong svg,
-.factoryView .factoryCount,
-.factoryView .factoryProgress svg {
+.factoryView .factoryCount {
   color: var(--an-active);
-}
-.factoryView .an-scroll {
-  max-height: 52vh;
 }
 .factoryView .an-note {
   font-size: 13px;
   line-height: 1.7;
   margin: 10px 0;
 }
-.factoryView .factoryProgress {
-  background: #12273b;
-  padding: 11px 14px;
-  border-radius: 7px;
+.planProgress {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  white-space: nowrap;
 }
-.factoryView .factoryProgress.compactProgress {
-  background: none;
-  padding: 0;
-  font-size: 12px;
-}
-.factoryView .factoryProgress progress {
-  width: min(100%, 460px);
-  height: 7px;
+.planProgress progress {
+  width: 130px;
+  height: 8px;
   accent-color: var(--an-active);
-  display: block;
-  margin: 8px 0;
 }
-.factoryView .factoryProgress .factoryMaterials,
 .factoryView .factoryRecycle {
   font-size: 13px;
   color: var(--an-muted);
@@ -57,7 +45,6 @@
 .factoryView .factoryRecycle {
   margin-top: 9px;
 }
-.factoryView .factoryProgress .factoryMaterials b,
 .factoryView .factoryRecycle strong {
   color: #f0f6ff;
 }
@@ -113,10 +100,6 @@
   }
 }
 
-.an .factoryView .factoryLimit {
-  color: var(--an-muted);
-  font-size: 13px;
-}
 .factoryCapacity {
   display: flex;
   align-items: center;
@@ -133,8 +116,4 @@
   color: #edf6ff;
   padding-left: 6px;
   font-weight: 500;
-}
-.factoryView .factoryProgress + :is(.factoryProgress, .factoryLimit) {
-  margin-top: 10px;
-  display: block;
 }

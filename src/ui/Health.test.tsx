@@ -80,7 +80,7 @@ it('separates uninsured demand from supply shortfalls in every scope', () => {
     '医療効率',
     '公衆衛生',
     '平均寿命',
-    '年齢調整死亡率',
+    'aria-label="グラフの指標"',
   ])
     expect(html).toContain(key)
   expect(html).not.toMatch(/NaN|Infinity|undefined/)
