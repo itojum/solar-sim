@@ -29,6 +29,7 @@ import { liveTail } from './worker/history'
 import { date } from './ui/common'
 import { Scene, type Mode } from './ui/Scene'
 import { Detail } from './ui/Detail'
+import { Freeze } from './ui/Freeze'
 import { Intervention, Settings as Options, Archive } from './ui/Dialogs'
 import './ui/dashboard.css'
 const Analysis = lazy(() => import('./ui/Analysis'))
@@ -352,6 +353,8 @@ function App() {
     </div>
   )
   const detail = isDetail(navigation.current)
+  // 詳細・統計は画面全体を覆う。背後の地図、情報欄、年表は更新しない。
+  const covered = dialog === 'analysis'
   function dashboard(detail: boolean) {
     const selected = selectedOnMap.current
     navigate((n) => switchView(selected ? visit(n, selected) : n, detail))
@@ -389,132 +392,136 @@ function App() {
           </button>
         </nav>
       </header>
-      <div className="map">
-        <Scene
-          {...controls}
+      <Freeze when={covered}>
+        <div className="map">
+          <Scene
+            {...controls}
+            renderDay={renderDay}
+            paused={!speed || covered}
+            setMode={(m) => {
+              setMode(m)
+              if (m !== 'system') setFocused(false)
+              toggle(false)
+              if (m === 'planet' || m === 'base') setShip('')
+              setTab(
+                m === 'base'
+                  ? 1
+                  : m === 'fleet' || (m === 'system' && shipId)
+                    ? 3
+                    : 0,
+              )
+              setFid('')
+            }}
+            layers={layers}
+            toggle={() => toggle(!menu)}
+          />
+          {menu && (
+            <div className="menu glass layers">
+              {(Object.keys(labels) as (keyof Layers)[]).map((k) => (
+                <button
+                  key={k}
+                  onClick={() => setLayers({ ...layers, [k]: !layers[k] })}
+                >
+                  {labels[k]}
+                  {layers[k] && <Check />}
+                </button>
+              ))}
+            </div>
+          )}
+          {notice && <div className="notice glass">{notice}</div>}
+        </div>
+        <Detail
           renderDay={renderDay}
-          paused={!speed}
-          setMode={(m) => {
-            setMode(m)
-            if (m !== 'system') setFocused(false)
-            toggle(false)
-            if (m === 'planet' || m === 'base') setShip('')
-            setTab(
-              m === 'base'
-                ? 1
-                : m === 'fleet' || (m === 'system' && shipId)
-                  ? 3
-                  : 0,
-            )
-            setFid('')
-          }}
-          layers={layers}
-          toggle={() => toggle(!menu)}
-        />
-        {menu && (
-          <div className="menu glass layers">
-            {(Object.keys(labels) as (keyof Layers)[]).map((k) => (
-              <button
-                key={k}
-                onClick={() => setLayers({ ...layers, [k]: !layers[k] })}
-              >
-                {labels[k]}
-                {layers[k] && <Check />}
-              </button>
-            ))}
-          </div>
-        )}
-        {notice && <div className="notice glass">{notice}</div>}
-      </div>
-      <Detail
-        renderDay={renderDay}
-        {...controls}
-        choose={(id, open) => choose(id, open && (!focused || id === body))}
-        tab={tab}
-        clearShip={() => {
-          setShip('')
-          setMode('system')
-        }}
-        inspectShip={() => setMode('fleet')}
-        setTab={(t) => {
-          setTab(t)
-          if (t !== 3 && shipId) {
+          {...controls}
+          choose={(id, open) => choose(id, open && (!focused || id === body))}
+          tab={tab}
+          clearShip={() => {
             setShip('')
             setMode('system')
+          }}
+          inspectShip={() => setMode('fleet')}
+          setTab={(t) => {
+            setTab(t)
+            if (t !== 3 && shipId) {
+              setShip('')
+              setMode('system')
+            }
+          }}
+          fid={fid}
+          setFid={(id) => {
+            selectedOnMap.current = id
+              ? { section: '国別統計', nation: id }
+              : null
+            setFid(id)
+          }}
+          openBase={openBase}
+          openShip={openShip}
+          showAccounts={() =>
+            open('analysis', { section: '天体統計', page: '経済', body })
           }
-        }}
-        fid={fid}
-        setFid={(id) => {
-          selectedOnMap.current = id
-            ? { section: '国別統計', nation: id }
-            : null
-          setFid(id)
-        }}
-        openBase={openBase}
-        openShip={openShip}
-        showAccounts={() =>
-          open('analysis', { section: '天体統計', page: '経済', body })
-        }
-        showBaseStats={(base) =>
-          open('analysis', { section: '拠点別統計', body, base })
-        }
-        showStats={() =>
-          open('analysis', { section: '天体統計', body, page: '人口' })
-        }
-        showBodyOverview={() => open('analysis', { section: '天体統計', body })}
-        showNationalOverview={(nation) =>
-          open('analysis', { section: '国別統計', nation, body })
-        }
-        compare={(id) => {
-          open('analysis', {
-            section: '天体統計',
-            body,
-            page: '衛星比較',
-            parent: id,
-          })
-        }}
-        intervene={() => open('intervention')}
-      />
-      <section className="log">
-        <div className="logBar">
-          <button className="logTitle" onClick={() => collapse(!collapsed)}>
-            <History />
-            年表
-            <ChevronDown
-              style={{ transform: collapsed ? 'rotate(180deg)' : '' }}
-            />
-          </button>
-          <div className="logFilters">
-            {['すべて', '重要', '介入', '危機'].map((k, i) => (
-              <button
-                key={k}
-                className={filter === i ? 'active' : ''}
-                onClick={() => {
-                  filterBy(i)
-                  collapse(false)
-                }}
-              >
-                {k}
-              </button>
-            ))}
+          showBaseStats={(base) =>
+            open('analysis', { section: '拠点別統計', body, base })
+          }
+          showStats={() =>
+            open('analysis', { section: '天体統計', body, page: '人口' })
+          }
+          showBodyOverview={() =>
+            open('analysis', { section: '天体統計', body })
+          }
+          showNationalOverview={(nation) =>
+            open('analysis', { section: '国別統計', nation, body })
+          }
+          compare={(id) => {
+            open('analysis', {
+              section: '天体統計',
+              body,
+              page: '衛星比較',
+              parent: id,
+            })
+          }}
+          intervene={() => open('intervention')}
+        />
+        <section className="log">
+          <div className="logBar">
+            <button className="logTitle" onClick={() => collapse(!collapsed)}>
+              <History />
+              年表
+              <ChevronDown
+                style={{ transform: collapsed ? 'rotate(180deg)' : '' }}
+              />
+            </button>
+            <div className="logFilters">
+              {['すべて', '重要', '介入', '危機'].map((k, i) => (
+                <button
+                  key={k}
+                  className={filter === i ? 'active' : ''}
+                  onClick={() => {
+                    filterBy(i)
+                    collapse(false)
+                  }}
+                >
+                  {k}
+                </button>
+              ))}
+            </div>
+            <button
+              title="年表を開く"
+              onClick={() => open('analysis', { section: '歴史' })}
+            >
+              <Maximize2 />
+            </button>
           </div>
-          <button
-            title="年表を開く"
-            onClick={() => open('analysis', { section: '歴史' })}
-          >
-            <Maximize2 />
-          </button>
-        </div>
-        {!collapsed && (
-          <div className="events" key={filter}>
-            <RecentChronicle
-              entries={w.chronicle}
-              jump={jump}
-              kind={['', 'important', 'intervention', 'crisis'][filter]}
-            />
-          </div>
-        )}
-      </section>
+          {!collapsed && (
+            <div className="events" key={filter}>
+              <RecentChronicle
+                entries={w.chronicle}
+                jump={jump}
+                kind={['', 'important', 'intervention', 'crisis'][filter]}
+              />
+            </div>
+          )}
+        </section>
+      </Freeze>
       {dialog && (
         <div
           className="backdrop"

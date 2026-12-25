@@ -6,13 +6,16 @@
 
 | 目的 | コマンド |
 |---|---|
-| 軌道、気象、経済、再現性、Workerの試験 | `npm test` |
-| 6つのシードを200年ずつ | `VITE_SIM_BATCH=1 npm test -- src/sim/batch` |
+| 軌道、気象、経済、再現性、Workerの試験と、シード2026の200年 | `npm test` |
+| 上から200年の試験を除いたもの（開発中の確認用） | `npm run test:unit` |
+| 6つのシードを200年ずつ（計算を変えたとき） | `VITE_SIM_BATCH=1 npm test -- src/sim/batch` |
 | 400年間の人口、地球外の生産・発送、戦争 | `VITE_CENTURIES=1 VITE_SEED=2026 npx vitest run src/sim/centuries.test.ts --silent=false` |
 | 1000年規模の居住、住宅、備蓄、輸入 | `VITE_MILLENNIUM=1 VITE_SEED=2026 npx vitest run src/sim/centuries.test.ts --silent=false` |
 | 2400年1月1日時点の物流の構成 | `VITE_FREIGHT=1 VITE_SEED=2026 npx vitest run src/sim/freight.test.ts --silent=false` |
 
 長期試験は日を飛ばさずに計算し、100年ごとの値を出力する。1つのシードの結果は一例であり、統計的な予測ではない。
+
+通常の試験で長期計算するシードは2026だけなので、別のシードでだけ起きる異常は見つからない。計算を変えたときは6シードの試験も実行する。構成の理由と所要時間は[試験と描画の高速化](performance.md)を参照。
 
 段階ごとの確認項目は[実装計画](technology-roadmap.md)、観察画面の照合手順は[経済と観測](observation.md)を参照。
 

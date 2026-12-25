@@ -219,6 +219,9 @@ function tick() {
   credit +=
     (Math.min(250, now - last) * [0, 1 / 24, 7, 30, 180, 0][speed]) / 1000
   last = now
+  // ブラウザは連続する setTimeout(0) を4 ms以上空ける。最高速では1回の計算を
+  // 長くして、その待ち時間の割合を減らす。操作への応答は最大でこの時間だけ遅れる。
+  const budget = speed === 5 ? 28 : 12
   let n = 0
   while (speed === 5 || credit >= 1) {
     const before = w.chronicle.length
@@ -237,7 +240,7 @@ function tick() {
       frame()
       break
     }
-    if (++n % 8 === 0 && performance.now() - now >= 12) break
+    if (++n % 8 === 0 && performance.now() - now >= budget) break
   }
   if (
     (w.day !== lastSentDay && performance.now() - frameTime >= 94) ||

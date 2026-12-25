@@ -8,7 +8,7 @@ import {
 } from './index'
 import { beforeAll, it, expect } from 'vitest'
 import { moons } from '../data/moons'
-// Both suites study the same deterministic history. Simulate it once.
+// All checks below study the same deterministic history. Simulate it once.
 let w: World,
   initial = 0,
   residents = 0,
@@ -18,7 +18,9 @@ const seen = new Set<string>()
 const legs: Record<string, number> = {}
 const abroad: Record<string, number> = {}
 const pairs = new Set<string>()
-let peak = 0
+let peak = 0,
+  reports = 0,
+  peakDebt = 0
 beforeAll(() => {
   w = createWorld(2026)
   initial = w.bodyAccounts!.earth.gdp
@@ -28,6 +30,13 @@ beforeAll(() => {
       residents = Object.values(w.bases).reduce((n, b) => n + b.population, 0)
       earlyGDP = w.bodyAccounts!.earth.gdp
     }
+    if (w.accountsDay === w.day)
+      for (const f of Object.values(w.factions)) {
+        const b = f.budget
+        if (!b || f.mergedInto) continue
+        reports++
+        if (b.trend > 0) peakDebt = Math.max(peakDebt, b.debt / b.trend)
+      }
     let active = 0
     for (const id in w.ships) {
       const s = w.ships[id],
@@ -71,6 +80,12 @@ it('maintains resource and event invariants for two centuries', () => {
   expect(earlyGDP / initial).toBeLessThan(1.8)
   expect(earlyGDP / initial).toBeGreaterThan(0.65)
   expect(w.day).toBe(START_DAY + 73049)
+  const population = Object.values(w.bases).reduce(
+    (n, b) => n + b.population,
+    0,
+  )
+  expect(population).toBeGreaterThan(4e9)
+  expect(population).toBeLessThan(16e9)
   for (const b of Object.values(w.bases)) {
     if (b.unmanned || b.status === 'abandoned') {
       expect(b.identity).toBe(0)
@@ -105,6 +120,8 @@ it('maintains resource and event invariants for two centuries', () => {
   ).toBe(w.wars.length)
 })
 it('reconciles debt and investors after two centuries', () => {
+  expect(reports).toBeGreaterThan(0)
+  expect(Number.isFinite(peakDebt)).toBe(true)
   for (const f of Object.values(w.factions)) {
     const b = f.budget
     if (!b?.finance || f.mergedInto) continue
