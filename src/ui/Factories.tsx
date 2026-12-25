@@ -121,9 +121,7 @@ export function BuildingPlans({
           <Construction size={18} />
           建設計画
         </strong>
-        <span>
-          {plans.length} 件
-        </span>
+        <span>{plans.length} 件</span>
         {pager}
       </div>
       {!plans.length ? (
