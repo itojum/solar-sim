@@ -8,6 +8,7 @@
 |---|---|
 | 軌道、気象、経済、再現性、Workerの試験と、シード2026の200年 | `npm test` |
 | 上から200年の試験を除いたもの（開発中の確認用） | `npm run test:unit` |
+| 介入と拠点の組み合わせを広く検査（500通り） | `VITE_PROPERTY_RUNS=500 VITE_PROPERTY_SEED=7 npx vitest run src/sim/properties` |
 | 6つのシードを200年ずつ（計算を変えたとき） | `VITE_SIM_BATCH=1 npm test -- src/sim/batch` |
 | 400年間の人口、地球外の生産・発送、戦争 | `VITE_CENTURIES=1 VITE_SEED=2026 npx vitest run src/sim/centuries.test.ts --silent=false` |
 | 1000年規模の居住、住宅、備蓄、輸入 | `VITE_MILLENNIUM=1 VITE_SEED=2026 npx vitest run src/sim/centuries.test.ts --silent=false` |
