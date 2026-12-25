@@ -353,9 +353,12 @@ export function dissolveStates(w: World) {
     if (b.population >= 1 && b.status !== 'abandoned') landed.add(b.ownerId)
   }
   const alive = new Set(landed)
-  // Settlers and evacuees under way are still its citizens.
-  for (const id in w.ships)
-    if (w.ships[id].passengers >= 1) alive.add(w.ships[id].ownerId)
+  // Settlers and evacuees under way are still its citizens. A party stranded
+  // in a foreign port with no home to pay the way back is left to the heir.
+  for (const id in w.ships) {
+    const s = w.ships[id]
+    if (s.route && s.passengers >= 1) alive.add(s.ownerId)
+  }
   for (const id in w.factions) {
     const f = w.factions[id]
     if (f.mergedInto || alive.has(id) || atWar(w, id)) continue

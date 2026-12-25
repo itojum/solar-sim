@@ -213,12 +213,15 @@ it('ends a country without residents and passes all it owned and owed to one hei
     Object.values(w.factions).reduce((n, f) => n + (f.budget?.debt ?? 0), 0)
   const before = [money(), debt()]
   // Citizens still under way keep the state alive.
-  w.ships.s = { ownerId: a.id, passengers: 5 } as never
+  w.ships.s = { ownerId: a.id, passengers: 5, route: {} } as never
   dissolveStates(w)
   expect(a.extinct).toBeUndefined()
-  delete w.ships.s
+  // A party that can no longer leave port does not. The heir takes it over.
+  delete w.ships.s.route
   dissolveStates(w)
   expect(a).toMatchObject({ extinct: true, mergedInto: b.id })
+  expect(w.ships.s.ownerId).toBe(b.id)
+  delete w.ships.s
   expect(base.ownerId).toBe(b.id)
   expect(money()).toBeCloseTo(before[0], 3)
   expect(debt()).toBeCloseTo(before[1], 3)
