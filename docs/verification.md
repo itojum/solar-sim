@@ -67,7 +67,16 @@ npm run -s simulate -- --from saves/seed1-140.json.gz --years 20 --every 1
 
 ### 自動実行（CI）
 
-PRを作ったときと、PRのあるブランチにpushしたときに、GitHub Actionsが `npm run lint`、`npm run build`、`npm test` を順に実行する（`.github/workflows/ci.yml`、Node.js 22）。同じPRに続けてpushすると、古い実行を止める。`npm run simulate` は含まないので、計算を変えたときは手元で実行する。lintは警告だけでは失敗しない。配信用のCloudflareのビルドとは別に動く。
+PRを作ったときと、PRのあるブランチにpushしたときに、GitHub Actionsが次の2つのジョブを並列に実行する（`.github/workflows/ci.yml`、Node.js 22）。
+
+| ジョブ | 内容 |
+|---|---|
+| `check` | `npm run lint`、`npm run build`、`history` 以外の試験 |
+| `history` | 数年から数十年を進める重い試験（`vitest.config.ts` の `history` に列挙したファイル） |
+
+2つを合わせると `npm test` の全件になる。手元の `npm test` はこれまでどおり全件を実行する。長く進行する試験ファイルを加えたら、`history` に追加する。
+
+同じPRに続けてpushすると、古い実行を止める。`npm run simulate` は含まないので、計算を変えたときは手元で実行する。lintは警告だけでは失敗しない。配信用のCloudflareのビルドとは別に動く。
 
 段階ごとの確認項目は[実装計画](technology-roadmap.md)、観察画面の照合手順は[経済と観測](observation.md)を参照。
 
