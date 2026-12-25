@@ -1,15 +1,22 @@
-import type { Axis } from '../data/values'
+import {
+  collapseRisk,
+  draw,
+  openRegimes,
+  regimes,
+  support,
+  type Conditions,
+  type Regime,
+  type RegimeName,
+} from './government'
 import { YEAR, record, roll } from './core'
-import type { Faction, Values, World } from './types'
+import type { Base, Faction, Values, World } from './types'
 
 // What a government does with its treasury is a matter of what kind of nation
 // it is. Character decides which programmes exist at all; among those it is a
 // political choice, not a search for the best outcome. Nothing here compares
 // expected results, and a poor choice stays in force until the term ends.
-export type Programme = {
-  // A nation must stand on this side of each line for the option to exist.
-  above?: Partial<Values>
-  below?: Partial<Values>
+// A nation must stand on the right side of each line for the option to exist.
+export type Programme = Conditions & {
   // Months of spending kept in hand.
   months: number
   // Part of the remaining idle cash used each year.
@@ -84,46 +91,80 @@ export const programmes = {
   },
 } satisfies Record<string, Programme>
 export type Doctrine = keyof typeof programmes
-export type FiscalCourse = { name: Doctrine; since: number; until: number }
+export type FiscalCourse = {
+  name: Doctrine
+  since: number
+  until: number
+  ruler?: string
+}
 
 const names = Object.keys(programmes) as Doctrine[]
 
-// Options open to a nation of this character, with their political support:
-// the further its values lie beyond the line, on either side, the stronger.
-export function openCourses(values: Values) {
+// Options open to a nation of this character under this form of rule.
+export function openCourses(values: Values, rule?: RegimeName) {
+  const { always, never }: Partial<Regime> = rule ? regimes[rule] : {}
   const open: { name: Doctrine; support: number }[] = []
   for (const name of names) {
-    const { above, below }: Programme = programmes[name]
-    let least = Infinity
-    for (const k in above)
-      least = Math.min(least, values[k as Axis] - above[k as Axis]!)
-    for (const k in below)
-      least = Math.min(least, below[k as Axis]! - values[k as Axis])
-    if (least < 0) continue
-    open.push({ name, support: 12 + (least === Infinity ? 0 : least) })
+    if (name === never) continue
+    const option: Programme = programmes[name]
+    const s = support(values, option) ?? (name === always ? 12 : 0)
+    if (s) open.push({ name, support: s })
   }
   return open
 }
 
-// A term lasts three to five years. A revolution that leaves the course without
-// support ends it early. So do creditors, who do not dictate the successor:
-// they only rule out borrowing for the next term.
+// Replace the form of rule with another the nation's character allows.
+// Those now in power start with a course of their own.
+export function overthrow(w: World, f: Faction) {
+  const old = f.government!.name
+  const open = openRegimes(f.values).filter((x) => x.name !== old)
+  if (!open.length) return
+  const name = draw(open, roll(w))
+  f.government = { name, since: w.day }
+  if (f.course) f.course.until = w.day
+  record(
+    w,
+    'development',
+    f.name + 'の政体が' + old + 'から' + name + 'に移行',
+    [f.id],
+    w.bases[f.capitalId]?.bodyId,
+  )
+}
+export function reviewGovernment(w: World, f: Faction, homes: Base[]) {
+  const risk = collapseRisk(f.government!, homes, w.day)
+  if (risk && roll(w) < risk) overthrow(w, f)
+}
+
+const ruler = (w: World, f: Faction) =>
+  w.activePeople.find(
+    (id) => w.people[id].factionId === f.id && w.people[id].role === '指導者',
+  )
+
+// A course lasts for the term the form of rule sets, or for a reign. Losing
+// its support in a revolution ends it early. So do creditors, who do not name
+// the successor: they only rule out borrowing for the next term.
 export function reviewCourse(w: World, f: Faction): Programme {
   const now = f.course,
     broke = !!f.budget?.stress
-  const open = openCourses(f.values).filter(
+  const rule: Regime = regimes[f.government!.name]
+  const open = openCourses(f.values, f.government!.name).filter(
     (x) => !broke || x.name !== '借入拡張',
   )
-  if (now && w.day < now.until && open.some((x) => x.name === now.name))
-    return programmes[now.name]
-  let ticket = roll(w) * open.reduce((sum, x) => sum + x.support, 0)
-  let name = open[0].name
-  for (const x of open) {
-    name = x.name
-    if ((ticket -= x.support) < 0) break
+  const standing = open.find((x) => x.name === now?.name)
+  const reigning = now?.ruler
+    ? w.people[now.ruler]?.died === undefined && now.until > w.day
+    : !!now && w.day < now.until
+  if (now && standing && reigning) return programmes[now.name]
+  if (standing) standing.support *= rule.continuity
+  const name = draw(open, roll(w))
+  const years = rule.term[0] + (rule.term[1] - rule.term[0]) * roll(w)
+  const crown = rule.reign ? ruler(w, f) : undefined
+  f.course = {
+    name,
+    since: now?.name === name ? now.since : w.day,
+    until: w.day + (crown ? 100 : years) * YEAR,
   }
-  const until = w.day + (3 + 2 * roll(w)) * YEAR
-  f.course = { name, since: now?.name === name ? now.since : w.day, until }
+  if (crown) f.course.ruler = crown
   if (now && now.name !== name)
     record(
       w,

@@ -1,4 +1,4 @@
-import { reviewCourse } from './doctrine'
+import { reviewCourse, reviewGovernment } from './doctrine'
 import { award, releaseWarrants, procurementShare } from './procurement'
 import { renewInsurance } from './insurance'
 import { totalStudies } from '../data/technology'
@@ -220,6 +220,7 @@ export function closeBudget(w: World) {
     // costs change both the spending mix and the next period's tax policy.
     const service = auction.interest / Math.max(1, receipts)
     const fragile = !!last?.stress || finance.scar > 0.012
+    reviewGovernment(w, f, homes)
     const course = reviewCourse(w, f)
     const room = fragile ? 0 : fiscalRoom(last, course, war)
     const taxCut = room * course.cut

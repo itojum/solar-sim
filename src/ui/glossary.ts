@@ -2,8 +2,9 @@ import { axes } from '../data/values'
 // Display labels are resolved once when the view mounts. Keep definitions
 // independent of the changing values in cells, charts and simulation frames.
 export const definitions: Record<string, string> = {
+  政体: '国の決め方の仕組みです。民主制は3〜5年ごと、寡頭制は5〜8年、一党制は5年、軍事政権は1〜8年、君主制は君主の在位中、同じ財政路線を続けます。強い不満が続くと別の政体に移ることがあります。',
   財政路線:
-    '国庫の使い道の基本方針です。価値観で選べる路線が決まり、3〜5年ごとに選び直します。成績の良し悪しでは選びません。',
+    '国庫の使い道の基本方針です。価値観で選べる路線が決まり、政体ごとの任期で選び直します。成績の良し悪しでは選びません。',
   医療普及率:
     '必要な医療のうち、実際に利用できた量の割合です。受診した人数の割合とは異なります。',
   費用による未受診:

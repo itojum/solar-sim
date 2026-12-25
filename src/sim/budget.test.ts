@@ -23,6 +23,7 @@ function close(years: number, change?: (x: ReturnType<typeof closed>) => void) {
 }
 
 const adopt = (name: Doctrine) => (x: ReturnType<typeof closed>) => {
+  x.f.government = { name: '民主制', since: x.w.day }
   // Stand exactly where the course is open, with the rest in the middle.
   for (const k of axisKeys) x.f.values[k] = 50
   const { above, below }: Programme = programmes[name]

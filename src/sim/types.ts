@@ -57,6 +57,7 @@ export type Faction = {
   }
   budget?: Budget
   course?: import('./doctrine').FiscalCourse
+  government?: import('./government').Government
   accounts?: Accounts
   id: Id
   name: string

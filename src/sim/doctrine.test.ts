@@ -1,8 +1,9 @@
 import { expect, it } from 'vitest'
 import { axisKeys } from '../data/values'
-import { completeValues } from './core'
-import { openCourses, reviewCourse } from './doctrine'
-import { createWorld, step } from './index'
+import { addPerson, completeValues, retire } from './core'
+import { openCourses, reviewCourse, reviewGovernment } from './doctrine'
+import { openRegimes, regimes, type RegimeName } from './government'
+import { createWorld, intervene, step } from './index'
 import type { Values } from './types'
 
 const names = (v: Values) => openCourses(v).map((x) => x.name)
@@ -11,6 +12,7 @@ const nation = (v: Values) => {
   for (let i = 0; i < 30; i++) step(w)
   const f = w.factions.f0
   f.values = v
+  f.government = { name: '民主制', since: w.day }
   delete f.course
   return { w, f }
 }
@@ -42,6 +44,7 @@ it('gives an old save the missing values once and keeps the original four', () =
     for (const f of Object.values(x.factions)) {
       const { expansion, trade, military, autonomy } = f.values
       f.values = { expansion, trade, military, autonomy } as Values
+      delete f.government
     }
     completeValues(x)
     return x
@@ -51,6 +54,9 @@ it('gives an old save the missing values once and keeps the original four', () =
   expect(a.rngState).toBe(w.rngState)
   for (const id in a.factions) {
     const v = a.factions[id].values
+    expect(openRegimes(v).map((x) => x.name)).toContain(
+      a.factions[id].government!.name,
+    )
     expect(v.military).toBe(w.factions[id].values.military)
     for (const k of axisKeys) {
       expect(v[k]).toBeGreaterThanOrEqual(15)
@@ -122,5 +128,81 @@ it('resumes a save identically and opens one from before courses', () => {
   }
   expect(saved).toEqual(w)
   for (const f of Object.values(old.factions))
-    if (!f.mergedInto) expect(names(f.values)).toContain(f.course!.name)
+    if (!f.mergedInto)
+      expect(
+        openCourses(f.values, f.government!.name).map((x) => x.name),
+      ).toContain(f.course!.name)
+})
+
+it('offers every nation a form of rule that fits its character', () => {
+  const rules = (v: Partial<Values>) =>
+    openRegimes({ ...middle, ...v }).map((x) => x.name)
+  expect(rules({ control: 15 })).toEqual(['民主制'])
+  expect(rules({ control: 95, science: 90 })).toEqual(['一党制'])
+  expect(rules({ control: 80, military: 90, science: 90 })).toEqual([
+    '一党制',
+    '軍事政権',
+  ])
+  for (let v = 0; v <= 100; v++)
+    expect(rules({ control: v, science: 90 }).length).toBeGreaterThan(0)
+})
+
+it('changes the term and the options with the form of rule', () => {
+  const { w, f } = nation(dove)
+  const under = (name: RegimeName) => {
+    f.government = { name, since: w.day }
+    delete f.course
+    reviewCourse(w, f)
+    return (f.course!.until - w.day) / 365.2425
+  }
+  for (const name of ['民主制', '寡頭制', '一党制', '軍事政権'] as const) {
+    const years = under(name)
+    expect(years).toBeGreaterThanOrEqual(regimes[name].term[0] - 1e-9)
+    expect(years).toBeLessThanOrEqual(regimes[name].term[1] + 1e-9)
+  }
+  const at = (v: Values, rule: RegimeName) =>
+    openCourses(v, rule).map((x) => x.name)
+  expect(at(dove, '民主制')).toContain('福祉国家')
+  expect(at(dove, '寡頭制')).not.toContain('福祉国家')
+  expect(at(dove, '軍事政権')).toContain('軍備増強')
+  expect(at(dove, '軍事政権')).not.toContain('軍縮')
+})
+
+it('holds a royal course until the ruler dies', () => {
+  const { w, f } = nation(dove)
+  f.government = { name: '君主制', since: w.day }
+  for (const id of w.activePeople) w.people[id].role = '発明家'
+  const p = addPerson(w, f, '指導者')
+  delete f.course
+  reviewCourse(w, f)
+  const reign = f.course!
+  expect(reign).toMatchObject({ ruler: p.id })
+  w.day += 7000
+  reviewCourse(w, f)
+  expect(f.course).toBe(reign)
+  retire(w, p.id)
+  reviewCourse(w, f)
+  expect(f.course).not.toBe(reign)
+  expect(f.course!.ruler).toBeUndefined()
+})
+
+it('topples a system only under lasting discontent or a coup', () => {
+  const { w, f } = nation({ ...middle, control: 55, trade: 80 })
+  const homes = Object.values(w.bases).filter((b) => b.ownerId === f.id)
+  const before = f.government!
+  const anger = (n: number, years: number) => {
+    for (const b of homes) b.unrest = n
+    before.since = w.day - years * 366
+    const rng = w.rngState
+    for (let i = 0; i < 600 && f.government === before; i++)
+      reviewGovernment(w, f, homes)
+    return w.rngState !== rng
+  }
+  expect(anger(35, 50)).toBe(false)
+  expect(anger(95, 2)).toBe(false)
+  anger(95, 50)
+  expect(f.government!.name).not.toBe('民主制')
+  expect(w.chronicle.some((e) => e.text.includes('の政体が'))).toBe(true)
+  intervene(w, { kind: 'coup', target: f.id })
+  expect(openRegimes(f.values).map((x) => x.name)).toContain(f.government!.name)
 })

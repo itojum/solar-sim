@@ -43,6 +43,12 @@ export const axes = {
     lowText: '借金や賭けを恐れず、今の機会に投じる。',
     highText: '蓄えを重んじ、借金を避ける。',
   },
+  control: {
+    low: '自由',
+    high: '統制',
+    lowText: '個人の権利を重んじ、権力を分けて選挙や議会で決める。',
+    highText: '秩序を重んじ、少数の指導部に権力を集める。',
+  },
 } as const
 export type Axis = keyof typeof axes
 export const axisKeys = Object.keys(axes) as Axis[]

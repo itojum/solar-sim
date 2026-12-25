@@ -294,6 +294,10 @@ function Overview({ w, f, bases, goNation, goBody, goPage }: Profile) {
               <dd>{f.policy ?? stance(f)}</dd>
             </div>
             <div>
+              <dt>政体</dt>
+              <dd>{f.government?.name ?? '—'}</dd>
+            </div>
+            <div>
               <dt>財政路線</dt>
               <dd>{f.course?.name ?? '初回決算前'}</dd>
             </div>
