@@ -1,7 +1,6 @@
 import { install } from './capital'
-import { drawCapital } from './sales'
-import { empty } from './core'
-import { record, resources } from './core'
+import { jobUnits, material, takeMaterial } from './building'
+import { record } from './core'
 import { factoryItems } from './factories'
 import { installed } from './industry'
 import type { Base, Business, World } from './types'
@@ -66,9 +65,7 @@ type Project = NonNullable<Base['factoryProject']>
 export function fundEntry(b: Base, project: Project) {
   // A construction project is paid in real material installments. A private
   // sponsor can also capitalize the entrant with cash from retained earnings.
-  const prices = b.plant!.unitCost ?? b.plant!.price
-  const capital =
-    resources.reduce((v, r, i) => v + prices[i] * project.cost[r], 0) * 0.025
+  const capital = jobUnits(project) * b.plant!.price[material] * 0.025
   const bid = investor(b, capital, project.name)
   if (!bid) return
   invest(bid.x, capital)
@@ -111,16 +108,9 @@ export function expandPlant(b: Base) {
     return
   const p = b.plant,
     scale = installed(b)
-  const metal = scale * 0.04,
-    energy = scale * 0.08
-  if (
-    b.stock.metal - metal < 0.6 * b.reserves.metal ||
-    b.stock.energy - energy < 0.6 * b.reserves.energy
-  )
-    return
-  const materials =
-    metal * (p.unitCost?.[1] ?? p.price[1]) +
-    energy * (p.unitCost?.[2] ?? p.price[2])
+  const units = scale * 0.019
+  if (p.stock[material] < units) return
+  const materials = units * p.price[material]
   let best = 0,
     target: Business | undefined,
     investment = 0
@@ -141,7 +131,7 @@ export function expandPlant(b: Base) {
   }
   if (!target) return
   invest(target, investment)
-  drawCapital(b, { ...empty(), metal, energy }, 1, 1, true)
+  takeMaterial(b, units)
   install(b, target, investment, 0.05)
   target.reason = '受注に応じ内部留保で増設'
 }

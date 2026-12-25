@@ -1,11 +1,12 @@
 import { dismiss } from './employment'
 import { installment } from './construction'
-import data from '../data/economy.json'
 import { record, resources, START_DAY } from './core'
 import { settleBusiness } from './business'
 import { installed } from './industry'
 import { updateProductionCost } from './costing'
-import { sellOutput, drawCapital } from './sales'
+import { sellOutput } from './sales'
+import { buyMaterial, isDone, jobUnits, material } from './building'
+import { materialBills, settleInvoices } from './invoices'
 import { acquire, commission, expandPlant, fundEntry } from './investment'
 import {
   factoryItems,
@@ -125,16 +126,8 @@ export function factoryDelay(
     return '拠点の安定化待ち'
   if ((b.factories?.length ?? 0) >= factorySlots(b, f))
     return '工場の建設枠が不足'
-  if (project) {
-    const work = installment(b, project.months, project.progress)
-    for (const r of resources)
-      if (
-        project.cost[r] &&
-        b.stock[r] - (project.cost[r] * work) / project.months <
-          b.reserves[r] * (b.recovery ? 0.55 : 0.45)
-      )
-        return data.resources[r].name + 'の備蓄不足'
-  }
+  if (project && b.plant && !(b.plant.stock[material] > 0))
+    return '建材の入荷待ち'
 }
 export function developFactories(w: World, b: Base, f: Faction) {
   registerFactories(b, f)
@@ -142,14 +135,19 @@ export function developFactories(w: World, b: Base, f: Faction) {
   const project: Base['factoryProject'] =
     b.factoryProject ?? choose(b, f, w.day)
   if (!project) return
-  const { name, months, cost } = project
-  if (!b.factoryProject && factoryDelay(b, f, project)) return
+  project.units = jobUnits(project)
   if (!b.factoryProject) fundEntry(b, project)
-  const work = installment(b, months, project.progress)
-  drawCapital(b, cost, months, work)
   b.factoryProject = project
-  project.progress += work
-  if (project.progress < months - 1e-9) return
+}
+export function buildFactory(w: World, b: Base, f: Faction) {
+  const project = b.factoryProject
+  if (!project || !b.plant || factoryDelay(b, f)) return
+  const { name, months } = project
+  const work = installment(b, months, project.progress)
+  project.progress +=
+    work *
+    buyMaterial(b, f, { factory: name }, (jobUnits(project) * work) / months)
+  if (!isDone(project.progress, months)) return
   b.factories!.push(name)
   commission(b, project)
   delete b.factoryProject
@@ -175,6 +173,7 @@ export function reviewFactories(
   const p = b.plant!,
     names = b.factories!
   const scale = installed(b)
+  const bills = materialBills(b)
   for (let k = names.length - 1; k >= 0; k--) {
     const name = names[k]
     const rate = b.businesses?.[name]?.rate ?? 1
@@ -207,7 +206,19 @@ export function reviewFactories(
     }
     const shop = b.businesses?.[name]
     if (opportunity && shop) acquire(w, b, name, shop)
-    const profit = sales.revenue - sales.cost - fixed * (0.3 + 0.7 * rate)
+    const booked = sales.cost + fixed * (0.3 + 0.7 * rate)
+    const profit =
+      sales.revenue -
+      booked -
+      (shop && shop.state !== '閉鎖'
+        ? settleInvoices(
+            b,
+            bills[name],
+            booked,
+            sales.stockChange,
+            shop.payroll ?? 0,
+          )
+        : 0)
     const business = settleBusiness(
       w,
       b,

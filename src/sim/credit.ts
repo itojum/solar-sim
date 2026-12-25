@@ -1,8 +1,9 @@
 import { START_DAY, YEAR, clamp, record, relationKey } from './core'
-import { install, depreciate, buyEquipment, buildHomes } from './capital'
+import { install, depreciate, buildHomes } from './capital'
 import type { Household as Group } from './households'
 type Household = Group & { fundUnits?: Record<string, number> }
 import type { Service } from './services'
+import { material, takeMaterial } from './building'
 import { factoryItems } from './factories'
 import { close, dischargeWages } from './business'
 import { marketAccess } from './tradeAccess'
@@ -203,6 +204,12 @@ function service(w: World, f: Faction) {
         bank.loans += l.balance
         bank.book[count++] = l
       }
+      continue
+    }
+    // Repayment starts when the factory opens.
+    if (b && b.status !== 'abandoned' && b.factoryProject?.name === l.name) {
+      bank.loans += l.balance
+      bank.book[count++] = l
       continue
     }
     if (!x || b.status === 'abandoned' || x.state === '閉鎖') {
@@ -489,7 +496,7 @@ function extend(
     }
   }
   if (!target) return
-  if (!buyEquipment(b, amount)) return
+  if (!takeMaterial(b, amount / b.plant!.price[material])) return
   let sponsor: Savers['entries'][number] | undefined
   const x = b.businesses![target]
   let foreign: string | undefined,
@@ -562,47 +569,85 @@ function extend(
   return true
 }
 
-// One running mortgage per site and bank. New homes add to it.
-function mortgage(b: Base, f: Faction) {
+// One running loan per borrower at a site. New instalments add to it.
+function advance(f: Faction, find: (l: Loan) => boolean, fresh: Loan) {
   const bank = f.bank!,
-    groups = b.households?.groups
+    old = bank.book.find(find)
+  lend(f, fresh.balance)
+  if (!old) {
+    bank.book.push(fresh)
+    return
+  }
+  old.rate =
+    (old.rate * old.balance + fresh.rate * fresh.balance) /
+    (old.balance + fresh.balance)
+  old.balance += fresh.balance
+  old.principal = old.balance
+}
+const contract = (b: Base, bank: Bank, name: string, amount: number): Loan => ({
+  name,
+  base: b.id,
+  principal: amount,
+  balance: amount,
+  rate: bank.rate,
+  missed: 0,
+  stake: 0,
+  age: 0,
+})
+// What residents may still borrow. Interest and repayment together may take
+// a tenth of their income.
+export function homeCredit(b: Base, f: Faction) {
+  const bank = f.bank
+  if (!bank || bank.crisis) return 0
   const old = bank.book.find((l) => l.home && l.base === b.id)
+  if (old?.missed) return 0
   let income = 0
-  for (const g of groups ?? [])
+  for (const g of b.households?.groups ?? [])
     income += Math.max(0, g.wages + g.support + g.benefits + g.dividends)
-  // Interest and repayment together may take a tenth of income.
   const limit =
-    old?.missed || bank.crisis
-      ? 0
-      : Math.max(
-          0,
-          (0.1 * income * YEAR) / 30 / (bank.rate + 1 / mortgageYears) -
-            (old?.balance ?? 0),
-        )
-  const borrowed = buildHomes(
-    b,
-    f,
-    Math.min(limit, lendingRoom(f) * (1 - bank.stress)),
+    (0.1 * income * YEAR) / 30 / (bank.rate + 1 / mortgageYears) -
+    (old?.balance ?? 0)
+  return Math.max(0, Math.min(limit, lendingRoom(f) * (1 - bank.stress)))
+}
+export function borrowForHomes(b: Base, f: Faction, amount: number) {
+  advance(f, (l) => !!l.home && l.base === b.id, {
+    ...contract(b, f.bank!, homeLoan, amount),
+    home: true,
+  })
+}
+// A firm that will run the finished work can borrow for it. A new factory
+// has no record yet; it was only chosen because it should cover its costs.
+export function projectCredit(
+  b: Base,
+  f: Faction,
+  name: string,
+  opening: boolean,
+) {
+  const bank = f.bank
+  if (!bank || bank.crisis || b.unmanned || b.blockade) return 0
+  const x = b.businesses?.[name]
+  if (
+    !opening &&
+    (!x || x.state === '閉鎖' || x.arrears || !((x.earningsTrend ?? 0) > 0))
   )
-  if (!borrowed) return
-  lend(f, borrowed)
-  if (old) {
-    old.rate =
-      (old.rate * old.balance + bank.rate * borrowed) / (old.balance + borrowed)
-    old.balance += borrowed
-    old.principal = old.balance
-  } else
-    bank.book.push({
-      home: true,
-      name: homeLoan,
-      base: b.id,
-      principal: borrowed,
-      balance: borrowed,
-      rate: bank.rate,
-      missed: 0,
-      stake: 0,
-      age: 0,
-    })
+    return 0
+  const old = bank.book.find(
+    (l) => !l.home && l.base === b.id && l.name === name,
+  )
+  if (old && (old.bridge || old.missed)) return 0
+  return Math.max(0, firmLimit(f) * (1 - bank.stress) - (old?.balance ?? 0))
+}
+export function borrowForProject(
+  b: Base,
+  f: Faction,
+  name: string,
+  amount: number,
+) {
+  advance(
+    f,
+    (l) => !l.home && l.base === b.id && l.name === name,
+    contract(b, f.bank!, name, amount),
+  )
 }
 
 export function creditMonth(w: World) {
@@ -665,7 +710,9 @@ export function creditMonth(w: World) {
     if (!savers[b.ownerId] || b.status === 'abandoned') continue
     workout(w, b)
     const funded = accounts.get(id) ?? new Set<string>()
-    mortgage(b, w.factions[b.ownerId])
+    const owner = w.factions[b.ownerId]
+    const borrowed = buildHomes(b, owner, homeCredit(b, owner))
+    if (borrowed) borrowForHomes(b, owner, borrowed)
     if (b.unmanned || !b.population || !b.plant || b.blockade) continue
     let profit = 0,
       revenue = 0

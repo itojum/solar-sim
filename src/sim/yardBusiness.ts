@@ -1,3 +1,4 @@
+import { payLocals } from './invoices'
 import { investor, invest } from './investment'
 import { hasParts, rebuildMass } from './dockParts'
 import { methodTech } from './methods'
@@ -123,6 +124,7 @@ export function reviewYard(
   // Component invoices include suppliers' labor. Only the dock's own
   // assembly wages belong to this order ledger.
   const cost = (a?.cost ?? 0) + fixed + (shop?.payroll ?? 0)
+  payLocals(b, fixed)
   const profit = revenue - cost
   const result = settleBusiness(
     w,

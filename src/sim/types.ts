@@ -158,6 +158,9 @@ export type Base = {
   externalCapital?: number
   households?: import('./households').Households
   incomeRate?: number
+  publicPay?: number
+  // Cash position of the site's importers, negative while goods are unsold.
+  merchants?: number
   transfer?: number
   subsidy?: number
   dividends?: number
@@ -192,6 +195,7 @@ export type Base = {
     months: number
     progress: number
     cost: Goods
+    units?: number
   }
   recovery?: boolean
   shipOrders?: import('./shipyard').ShipOrder[]
@@ -216,13 +220,17 @@ export type Base = {
     day: number
     name: string
     cost: Goods
+    units?: number
     industryAdded?: number
     capacityAdded: number
   }
   housingProjects?: number
+  buildMethod?: number
+  suspended?: Base['construction']
   construction?: {
     name: string
     cost: Goods
+    units?: number
     industryAdded?: number
     capacityAdded: number
     target: number

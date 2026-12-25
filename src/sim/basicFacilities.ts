@@ -1,3 +1,4 @@
+import { materialBills, settleInvoices } from './invoices'
 import { recordSales, sellOutput } from './sales'
 import { basicItems } from './basicCatalog'
 import { resources } from './core'
@@ -49,6 +50,7 @@ export function reviewBasics(w: World, b: Base, f: Faction, deferred = false) {
   const p = b.plant
   if (!p || b.status === 'abandoned') return
   const books = (b.businesses ??= {})
+  const bills = materialBills(b)
   let paid = 0
   if (b.maintenance)
     for (let i = 0; i < resources.length; i++)
@@ -84,8 +86,10 @@ export function reviewBasics(w: World, b: Base, f: Faction, deferred = false) {
     // An explicit decommissioning is not an economic pause.
     if (x.state === '閉鎖') continue
     recordSales(x, sales)
-    x.cost = cost
-    x.profit = revenue - cost
+    x.cost =
+      cost +
+      settleInvoices(b, bills[name], cost, sales.stockChange, x.payroll ?? 0)
+    x.profit = revenue - x.cost
     if (x.newHire) {
       x.reserves = unit * 12 + 3 * (x.payroll ?? 0)
       delete x.newHire

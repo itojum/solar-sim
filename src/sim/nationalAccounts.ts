@@ -153,9 +153,7 @@ export function reconcile(w: World) {
       planet[i] += v[i]
     }
     d.procurement += (p.publicOrders ?? 0) * annual
-    d.investment +=
-      ((p.privateOrders ?? 0) + (p.constructionPaid ?? 0)) * annual
-    p.constructionPaid = 0
+    d.investment += (p.privateOrders ?? 0) * annual
     const c = b.capital
     if (c) {
       d.investment += c.pending * annual

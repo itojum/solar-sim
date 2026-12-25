@@ -1,4 +1,5 @@
 import type { Base, World } from './types'
+import { material } from './building'
 import type { Plant } from './accounts'
 
 // Orders inherit a funded 30-day warrant. Unused advances are released before
@@ -34,12 +35,21 @@ export function award(b: Base, defense: number, infrastructure: number) {
     works: infrastructure * procurementShare,
   }
 }
-const civil = [22, 23, 25, 26, 27, 33]
+const civil = [22, 23, 25, 26, 27]
+const constructionShare = 0.75
 const defense = [34, 35, 36, 37, 38]
 export function governmentBids(p: Plant, needs: Float64Array) {
   const a = p.warrant
+  // Projects under way come first; routine equipment shares what is left.
+  let left = a?.works ?? 0
+  const works = needs[material] * p.price[material]
+  if (works > 0) {
+    const paid = Math.min(works, constructionShare * left)
+    needs[material] *= paid / works
+    left -= paid
+  }
   for (const items of [civil, defense]) {
-    const cash = items === civil ? a?.works : a?.arms
+    const cash = items === civil ? left : a?.arms
     let value = 0
     for (const i of items) value += needs[i] * p.price[i]
     const ratio = cash && value ? Math.min(1, cash / value) : 0

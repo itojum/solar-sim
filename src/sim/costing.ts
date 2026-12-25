@@ -156,7 +156,8 @@ export function costBreakdown(b: Base, f: Faction, i: number) {
   for (let k = 0; k < recipe.length; k++) {
     const r = recipe[k][0],
       qty = recipe[k][1]
-    const unit = p?.unitCost?.[r] ?? p?.price[r] ?? products[r].price
+    // A buyer pays the posted price, whatever the lot once cost its owner.
+    const unit = p?.price[r] ?? products[r].price
     if (r === 2) energy += unit * qty
     else materials += unit * qty
     freight += (p?.embeddedFreight?.[r] ?? p?.stockFreight?.[r] ?? 0) * qty
@@ -213,8 +214,9 @@ export function costBreakdown(b: Base, f: Faction, i: number) {
   const maintenance =
     factor * 0.031 * (1 + 2 * b.damage + (1 - (b.maintenancePaid ?? 1)))
   const depreciation = factor * 0.034 * (1 + 0.05 * (automation - 1))
-  const cluster = name && i >= 15 ? b.equipment?.[name]?.cluster ?? 0 : 0
-  const processing = factor * (item.hazard ? 0.041 : 0.027) * (1 - 0.35 * cluster)
+  const cluster = name && i >= 15 ? (b.equipment?.[name]?.cluster ?? 0) : 0
+  const processing =
+    factor * (item.hazard ? 0.041 : 0.027) * (1 - 0.35 * cluster)
   // Lost machine time and rejected batches burden each usable unit. Physical
   // recipes already include their material yield; do not charge it twice.
   const lossRate = clamp(

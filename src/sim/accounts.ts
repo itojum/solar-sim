@@ -1,6 +1,9 @@
+import { remit, settleMerchants } from './invoices'
 import { reconcile, type Audit } from './nationalAccounts'
 import { blend, realUnits } from './quality'
 import { localTech } from './localTech'
+import { build } from './facilities'
+import { buildFactory } from './industrialPolicy'
 import { develop, climateMonth } from './projects'
 import { initializeAcademy, fundAcademies, settleAcademy } from './labs'
 import { prepareHouseholds, settleHouseholds } from './households'
@@ -28,7 +31,9 @@ import { domestic, manufacture, products } from './products'
 import type { Base, World, TradeTotal } from './types'
 
 export type Plant = {
-  constructionPaid?: number
+  // Construction material the public works budget will pay for this month.
+  buildGrant?: number
+  ownSales?: number
   inputLots?: number[]
   publicOrders?: number
   privateOrders?: number
@@ -208,6 +213,11 @@ export function bookSale(
     value,
     profit: value - cost,
   }
+  if (quantity > 0)
+    to.merchants =
+      (to.merchants ?? 0) -
+      quantity * (from.plant?.price[item] ?? unitPrice) -
+      d.tariff
   if (to.plant && quantity > 0)
     blend(to.plant, item, to.plant.stock[item] - quantity, quantity, quality)
   if (quantity > 0)
@@ -305,6 +315,8 @@ export function productionMonth(w: World) {
       false,
       b.blockade ? 0 : Math.max(0, (rivals[b.bodyId] ?? 1) - 1),
     )
+    build(w, b, owner)
+    buildFactory(w, b, owner)
     develop(w, b, owner)
     settleAcademy(b, owner.knowledge?.count.automation)
     reviewFactories(w, b, owner, pending)
@@ -319,9 +331,14 @@ export function productionMonth(w: World) {
   networkServices(active, w)
   for (const b of active) {
     const owner = w.factions[b.ownerId]
-    const p = b.plant!
     settleBasics(b, owner)
     reviewServices(b, true)
+    settleMerchants(b)
+    remit(w, b)
+  }
+  for (const b of active) {
+    const owner = w.factions[b.ownerId]
+    const p = b.plant!
     settleHouseholds(b)
     refresh(b, owner)
     b.welfare = p.welfare

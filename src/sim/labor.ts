@@ -88,7 +88,14 @@ type Bid = {
 }
 // Keep most incumbents. The remainder and jobseekers choose among offers
 // simultaneously. Cap each bid at its vacancies, then redistribute the excess.
-function clearMarket(bids: Bid[], available: number) {
+function clearMarket(bids: Bid[], available: number, few: number) {
+  // A workshop looking for a handful of people finds them in a big city.
+  for (const bid of bids) {
+    if (!bid.left || bid.left > few || bid.left > available) continue
+    available -= bid.left
+    bid.shop.workers! += bid.left
+    bid.left = 0
+  }
   let demand = 0
   for (const bid of bids) demand += bid.left
   if (demand <= available) {
@@ -478,9 +485,14 @@ export function recruit(b: Base, automation: number) {
   let engineers = a?.engineers ?? 0,
     skilled = a?.skilled ?? 0,
     scientists = a?.scientists ?? 0
+  const few = force * 1e-5
   const credentialed = bids
     .filter((bid) => bid.qualification || bid.shareRequired)
-    .sort((a, b) => b.weight - a.weight)
+    .sort(
+      (a, b) =>
+        Number(b.shop.openings! <= few) - Number(a.shop.openings! <= few) ||
+        b.weight - a.weight,
+    )
   // Non-academic specialties and automation share one engineering pool.
   for (const bid of credentialed) {
     const ratio = Math.max(bid.shareRequired, bid.qualification / 160)
@@ -523,7 +535,7 @@ export function recruit(b: Base, automation: number) {
     else engineers -= extra
     skilled -= Math.floor((bid.left * bid.qualification) / 20)
   }
-  clearMarket(bids, force - kept)
+  clearMarket(bids, force - kept, few)
   const switches = kept ? matchOffers(bids) : 0
   let payroll = 0,
     employed = 0,

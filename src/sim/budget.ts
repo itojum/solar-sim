@@ -94,7 +94,7 @@ export function closeBudget(w: World) {
   const sites: Record<string, Base[]> = {}
   for (const id in w.bases) {
     const b = w.bases[id]
-    b.transfer = 0
+    b.transfer = b.publicPay = 0
     b.externalInvestment = 0
     if (b.status !== 'abandoned') (sites[b.ownerId] ??= []).push(b)
   }
@@ -316,6 +316,11 @@ export function closeBudget(w: World) {
       for (const b of homes) {
         const share = dt * (weight(b) / recipients)
         b.transfer = social * share
+        // Soldiers, administrators and site staff are paid wages.
+        b.publicPay =
+          (unit * defenseWeight + unit * infrastructureWeight) *
+          share *
+          (1 - procurementShare)
         award(
           b,
           unit * defenseWeight * share,

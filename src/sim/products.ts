@@ -1,4 +1,6 @@
 import { governmentBids } from './procurement'
+import { material } from './building'
+import { materialOrders } from './facilities'
 import { compileMethod, learnCluster, replacementDesk } from './process'
 import { produceGrade } from './quality'
 import { staffingRatio } from './automation'
@@ -373,7 +375,7 @@ minimum(29, 1, 500)
 minimum(30, 0.5, 250)
 minimum(31, 0.1, 80)
 minimum(32, 3, 1500)
-minimum(33, 1, 500)
+minimum(33, 0.02, 0)
 minimum(34, 6, 0)
 minimum(35, 2, 0)
 minimum(36, 10, 0)
@@ -425,7 +427,8 @@ export function siteRestriction(
     return
   }
   const t = methodTech(b, i < 15 ? basicName(b, i) : (factoryFor(i) ?? ''), f)
-  if (b.unmanned && i >= 18 && (i < 34 || i > 36)) return '有人の生産設備が必要'
+  if (b.unmanned && i >= 18 && i !== material && (i < 34 || i > 36))
+    return '有人の生産設備が必要'
   if (i > 5 && i <= 14) {
     const available =
       deposits[b.bodyId] ??
@@ -465,20 +468,80 @@ capital[23] = 0.022
 capital[25] = 0.063
 capital[26] = 0.028
 capital[27] = 0.01
-capital[33] = 0.24
+// Mostly new construction; what a site orders is set by its own projects.
+capital[33] = 0.9
 capital[34] = 0.015
 capital[35] = 0.065
 capital[36] = 0.01
 capital[37] = 0.022
 capital[38] = 0.062
 capital[39] = 0.005
+// Ways to make construction material. Every site has a use for a different one:
+// steel framing where industry is complete, sintered soil bound with metal
+// where there is nothing but a mine and a generator, and fibre composites where carbon and resin are.
+export const buildMethods: {
+  name: string
+  level: number
+  recipe: [number, number][]
+}[] = [
+  { name: '鋼構造', level: 1, recipe: products[material].recipe },
+  {
+    name: '焼結ブロック',
+    level: 1,
+    // Local soil and slag cost nothing but the power to fuse them.
+    recipe: [
+      [1, 0.6],
+      [2, 6.5],
+    ],
+  },
+  {
+    name: '炭素複合材',
+    level: 3,
+    recipe: [
+      [7, 0.85],
+      [18, 0.42],
+      [2, 1.4],
+    ],
+  },
+]
+const buildRecipes = buildMethods.map((m) =>
+  Array.from({ length: 6 }, (_, level) => ({
+    recipe: compileMethod(m.recipe, level, material),
+  })),
+)
+// Change over only for a clear saving, since moulds and presses are replaced.
+function chooseBuildMethod(b: Base, f: Faction) {
+  const p = b.plant!
+  const level = methodTech(b, '建材工場', f).terraform
+  const cost = (k: number) => {
+    let sum = 0
+    for (const [i, n] of buildMethods[k].recipe)
+      sum += n * p.price[i] * (p.stock[i] > 0 || p.made[i] > 0 ? 1 : 3)
+    return sum
+  }
+  const now = b.buildMethod ?? 0
+  let best = now,
+    least = cost(now) * 0.9
+  for (let k = 0; k < buildMethods.length; k++) {
+    if (k === now || buildMethods[k].level > level) continue
+    const c = cost(k)
+    if (c < least) {
+      least = c
+      best = k
+    }
+  }
+  if (best !== now) b.buildMethod = best
+}
 const generations = Array.from({ length: 6 }, (_, level) =>
   products.map((item, i) => ({ recipe: compileMethod(item.recipe, level, i) })),
 )
 const active = generations[1].slice()
 export function processRecipe(b: Base, i: number) {
   if (i < 15) return products[i].recipe
-  return generations[methodAutomation(b, factoryFor(i)!, 1)][i].recipe
+  const level = methodAutomation(b, factoryFor(i)!, 1)
+  return i === material
+    ? buildRecipes[b.buildMethod ?? 0][level].recipe
+    : generations[level][i].recipe
 }
 function requirements(orders: Float64Array, enabled?: Uint8Array) {
   for (let i = 39; i >= 5; i--) {
@@ -558,17 +621,25 @@ function forecast(b: Base, f: Faction, lines: number, init: boolean) {
   publicBid.fill(0)
   const yards = shipyardLevel(b)
   replacements.order(b, lines)
+  const works = init ? 0 : materialOrders(b)
+  if (!init) chooseBuildMethod(b, f)
   const arms = (0.45 + f.values.military / 90) * (b.blockade ? 2.4 : 1)
   for (let i = 5; i < 40; i++) {
     enabled[i] = productionRestriction(b, f, i) ? 0 : 1
     let demand = capital[i] * lines
     if (b.unmanned && (i === 20 || i === 27 || i === 37 || i === 38)) demand = 0
     if (i >= 15)
-      active[i] = generations[methodAutomation(b, factoryFor(i)!, 1)][i]
+      active[i] =
+        i === material
+          ? buildRecipes[b.buildMethod ?? 0][
+              methodAutomation(b, factoryFor(i)!, 1)
+            ]
+          : generations[methodAutomation(b, factoryFor(i)!, 1)][i]
     if (i === 26) demand *= 0.85
 
     if (i === 27 && b.bodyId !== 'earth') demand *= 1.8
-    if (i === 33 && b.construction) demand *= 1.5
+    // Public works buy material only for projects that exist.
+    if (i === material && !init) demand = works
     if (i >= 34 && i <= 36) demand *= yards ? 0.36 + 0.6 * yards : 0
     if (i === 37 || i === 38) demand *= arms
     // At setup these are inherited stock targets only. Later equipment
@@ -587,9 +658,15 @@ function forecast(b: Base, f: Faction, lines: number, init: boolean) {
     orders[i] =
       retailOrders[i] + replacements.budget[i] + (i === 20 ? demand : 0)
   }
-  if (!init) governmentBids(p, publicBid)
+  if (!init) {
+    governmentBids(p, publicBid)
+    p.buildGrant = publicBid[material] * p.price[material]
+    // Collected by the builders themselves once the market has cleared.
+    publicBid[material] = 0
+  }
   for (let i = 5; i < 40; i++) orders[i] += publicBid[i]
   wanted.set(orders)
+  wanted[material] += works
   if (init || (b.grid?.tech && b.grid.tech >= 3))
     wanted[39] += Math.max(0, b.normalEnergy * 0.0008 - (b.grid?.nuclear ?? 0))
   // Shipbuilders reserve components for actual hull orders. Only routine
@@ -636,21 +713,31 @@ function forecast(b: Base, f: Faction, lines: number, init: boolean) {
   }
 }
 
-function allowances(b: Base, p: Plant, opening: boolean) {
+// Basic goods are on sale to every facility, except the stock that keeps
+// residents alive. Who gets them is settled by the bids below, not by a quota.
+const lifeline = 0.45
+function offers(b: Base, p: Plant, opening: boolean) {
   for (let i = 0; i < 5; i++) {
     const r = resources[i],
-      held = b.stock[r],
-      max = b.reserves[r]
-    const weather = i === 2 ? b.energyDelta : i === 3 ? b.foodDelta : 0
-    const surplus = Math.max(
-      0,
-      30 * (b.balance[r] + weather) - (b.maintenance?.[r] ?? 0),
-    )
-    supply[i] = Math.min(
-      Math.max(0, held - max * 0.45),
-      surplus * 0.08 + Math.max(0, held - max * 0.75) * 0.005,
-    )
+      held = b.stock[r]
+    supply[i] = Math.max(0, held - lifeline * b.reserves[r])
     if (!opening) p.stock[i] = held
+  }
+}
+// A factory orders only the inputs it can pay for out of cash in hand and
+// this month's sales. All its lines are cut back in the same proportion.
+function limitPurchases(b: Base, p: Plant) {
+  for (const name of b.factories ?? []) {
+    const x = b.businesses?.[name]
+    if (!x || x.revenue === undefined) continue
+    const items = factoryItems(name)
+    let cost = 0
+    for (const i of items)
+      for (const [r, n] of active[i].recipe)
+        cost += allocation.quantity[i] * n * p.price[r]
+    const cash = Math.max(0, x.reserves) + x.revenue
+    if (cost > cash)
+      for (const i of items) allocation.quantity[i] *= cash / cost
   }
 }
 
@@ -744,7 +831,7 @@ export function manufacture(
   if (!init) for (const m of [p.made, p.inputs, p.used]) m.fill(0, 5)
   allocation.order(b, p, init)
   initializeCosts(p)
-  allowances(b, p, init)
+  offers(b, p, init)
   const capacity =
     operatingUnits(b, f) * (1 - b.damage) * (b.blockade ? 0.55 : 1)
   const preservation = 1 / (1 + 0.17 * (installedTech(b, 0, f).life - 1))
@@ -836,6 +923,7 @@ export function manufacture(
     p.halted![i] = paused || (plan > 0 && throughput <= 0)
   }
   if (init) return
+  limitPurchases(b, p)
   allocation.plan(b, p, active, supply)
   for (let i = 5; i < 40; i++) {
     if (!enabled[i]) continue

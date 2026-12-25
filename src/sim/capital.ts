@@ -1,6 +1,5 @@
 import type { Base, Business, Faction } from './types'
-import { empty } from './core'
-import { drawCapital } from './sales'
+import { material, takeMaterial } from './building'
 import { housingExpansion } from './habitat'
 
 export type Capital = {
@@ -123,21 +122,6 @@ export function depreciate(b: Base) {
   }
 }
 
-// Purchases cannot displace critical feedstock.
-export function buyEquipment(b: Base, amount: number) {
-  const p = b.plant!
-  const use = empty()
-  use.metal = (amount * 0.6) / p.price[1]
-  use.energy = (amount * 0.4) / p.price[2]
-  if (!(
-    b.stock.metal - use.metal >= 0.6 * b.reserves.metal &&
-    b.stock.energy - use.energy >= 0.6 * b.reserves.energy
-  ))
-    return false
-  drawCapital(b, use, 1, 1, true)
-  return true
-}
-
 // Residents pay from surplus savings and borrow what is missing, up to four
 // times their own payment. Returns the amount the bank must pay out.
 export function buildHomes(b: Base, f: Faction, credit = 0) {
@@ -162,16 +146,17 @@ export function buildHomes(b: Base, f: Faction, credit = 0) {
   for (const g of groups) surplus += free(g)
   const cost =
     plan.costFactor *
-    (b.kind === 'city' ? 1.2 : 12) *
-    (b.plant.price[1] * 0.6 + b.plant.price[2] * 0.4)
+    (b.kind === 'city' ? 0.265 : 2.65) *
+    b.plant.price[material]
   const own = surplus * 0.025
   const seats = Math.min(
     plan.added,
     Math.floor((own + Math.min(credit, own * 4)) / cost),
+    Math.floor((b.plant.stock[material] * b.plant.price[material]) / cost),
   )
   if (!seats) return
   const paid = seats * cost
-  if (!buyEquipment(b, paid)) return
+  if (!takeMaterial(b, paid / b.plant.price[material])) return
   const cash = Math.min(own, paid)
   for (const g of groups) g.savings -= (free(g) * cash) / surplus
   b.capacity += seats

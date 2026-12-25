@@ -1,3 +1,4 @@
+import { payLocals } from './invoices'
 import { staffingRatio } from './automation'
 import { medicalEfficiency } from './healthTech'
 import { methodAutomation, retrofitRate } from './methods'
@@ -401,6 +402,7 @@ export function reviewServices(b: Base, planned = false) {
     }
     x.revenue = revenue
     x.cost = cost
+    payLocals(b, 0.12 * revenue)
     x.profit = revenue - cost
     settleCash(b, x)
     x.losses = x.profit < 0 ? x.losses + 1 : 0

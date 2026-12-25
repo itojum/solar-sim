@@ -2,7 +2,7 @@ import data from '../data/economy.json'
 import { localTech } from './localTech'
 import { installedTech } from './methods'
 import { installment, maintainWorks } from './construction'
-import { drawCapital } from './sales'
+import { buyMaterial, isDone, jobUnits, type Client } from './building'
 import { shouldRebuildYard } from './yardBusiness'
 import { developFactories } from './industrialPolicy'
 import { clamp, empty, record, resources } from './core'
@@ -98,6 +98,12 @@ const priorities = [2, 3, 1, 0, 4]
 
 function plan(b: Base, f: Faction) {
   const levels = b.facilities
+  if (
+    levels[5]?.level === 0 &&
+    shouldRebuildYard(b) &&
+    !shipyardRequirement(b, f)
+  )
+    return 5
   // Ensure domestic foundries can cover recurring repairs before a city
   // expands its other industries or supplies off-world fleets.
   if (b.kind === 'city' && levels[1].level < 4) return 1
@@ -105,12 +111,6 @@ function plan(b: Base, f: Faction) {
     if (i === 3 && b.unmanned) continue
     if (levels[i].level < 2) return i
   }
-  if (
-    levels[5]?.level === 0 &&
-    shouldRebuildYard(b) &&
-    !shipyardRequirement(b, f)
-  )
-    return 5
   // Add parallel habitat blocks as the previous ones fill up. Life support
   // and food for the new residents must be backed by stocks at the site.
   if (
@@ -168,7 +168,20 @@ function plan(b: Base, f: Faction) {
 
 export function nextInvestment(b: Base, f: Faction): Investment | undefined {
   if (b.status === 'abandoned' || b.status === 'evacuating') return
-  if (b.construction) return b.construction
+  const waiting =
+    b.facilities[5]?.level === 0 &&
+    shouldRebuildYard(b) &&
+    !shipyardRequirement(b, f)
+  if (b.construction) {
+    // Work on a dock with a customer waiting interrupts other projects.
+    if (!waiting || b.suspended || b.construction.target === 5)
+      return b.construction
+    b.suspended = b.construction
+  } else if (b.suspended && !waiting) {
+    const resumed = b.suspended
+    delete b.suspended
+    return resumed
+  }
   const target = plan(b, f)
   if (target === undefined) return
   const effort = automation(b, f)
@@ -285,35 +298,52 @@ export function operateFacilities(w: World, b: Base, f: Faction) {
   developFactories(w, b, f)
   const project = nextInvestment(b, f)
   if (!project) return
+  project.units = jobUnits(project)
+  b.construction = project
+}
+
+// Material ordered for the projects under way this month.
+export function materialOrders(b: Base) {
+  let units = 0
+  const c = b.construction,
+    n = b.factoryProject
+  if (c)
+    units += (jobUnits(c) * installment(b, c.months, c.spentMonths)) / c.months
+  if (n)
+    units += (jobUnits(n) * installment(b, n.months, n.progress)) / n.months
+  return units
+}
+
+// Runs after the monthly market, when makers have delivered to the port.
+export function build(w: World, b: Base, f: Faction) {
+  const project = b.construction
+  if (
+    !project ||
+    b.blockade ||
+    b.damage > 0.25 ||
+    b.unrest >= 65 ||
+    b.status === 'declining' ||
+    b.status === 'evacuating' ||
+    (b.maintenancePaid ?? 1) < 1
+  )
+    return
   const { name, cost, target, capacityAdded, months } = project
   const work = installment(b, months, project.spentMonths)
-  for (const r of resources) {
-    const floor =
-      r === 'metal' && b.recovery
-        ? 0.55
-        : b.kind === 'city'
-          ? r === 'metal'
-            ? 0.45
-            : 0.3
-          : r === 'metal' || r === 'fuel'
-            ? 0.15
-            : 0.26
-    if (
-      cost[r] &&
-      b.stock[r] - (cost[r] * work) / months < floor * b.reserves[r]
-    )
-      return
-  }
-  if (!b.unmanned && b.stock.food < b.reserves.food * 0.22) return
-  drawCapital(b, cost, months, work)
-  b.construction = project
-  project.spentMonths += work
-  if (project.spentMonths < months - 1e-9) return
+  const client: Client =
+    target === -1
+      ? { homes: true }
+      : target === -2
+        ? { district: true }
+        : { utility: b.facilities[target === -3 ? 5 : target]?.type ?? name }
+  project.spentMonths +=
+    work * buyMaterial(b, f, client, (jobUnits(project) * work) / months)
+  if (!isDone(project.spentMonths, months)) return
   delete b.construction
   b.lastInvestment = {
     day: w.day,
     name,
     cost,
+    units: jobUnits(project),
     capacityAdded,
     industryAdded: project.industryAdded,
   }

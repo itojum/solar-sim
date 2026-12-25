@@ -1,6 +1,5 @@
 import { payrollVariance } from './costing'
-import { resources } from './core'
-import type { Base, Business, Goods } from './types'
+import type { Base, Business } from './types'
 
 // Below the smallest normal double a unit price can overflow even for
 // ordinary payroll. Treat subnormal output as idle machine residue.
@@ -65,7 +64,11 @@ export function sellOutput(b: Base, name: string, items: readonly number[]) {
     )
     // Destruction and unmetered withdrawals do not earn revenue.
     writeOff += loss + Math.max(0, units - sold - held) * average
-    revenue += sold * (p.salePrice?.[i] || p.price[i])
+    const price = p.salePrice?.[i] || p.price[i]
+    revenue += sold * price
+    // Deliveries within the port; the rest was shipped to other buyers.
+    p.ownSales =
+      (p.ownSales ?? 0) + Math.max(0, sold - ledger.shipped[i]) * price
     soldCost += sold * average
     inventory += held * average
     ledger.quantity[i] = held
@@ -86,24 +89,4 @@ export function recordSales(x: Business, sales: ReturnType<typeof sellOutput>) {
   x.soldCost = sales.soldCost
   x.inventory = sales.inventory
   x.stockChange = sales.stockChange
-}
-
-// Construction is final investment, not additional intermediate consumption.
-// The supplies are drawn physically now and settle in the next goods ledger.
-export function drawCapital(
-  b: Base,
-  cost: Goods,
-  months: number,
-  work = 1,
-  funded = false,
-) {
-  for (let i = 0; i < resources.length; i++) {
-    const r = resources[i]
-    const amount = (cost[r] * work) / months
-    b.stock[r] -= amount
-    if (!funded && b.plant)
-      b.plant.constructionPaid =
-        (b.plant.constructionPaid ?? 0) + amount * b.plant.price[i]
-    if (b.enterpriseStock) b.enterpriseStock.shipped[i] += amount
-  }
 }

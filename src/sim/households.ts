@@ -205,7 +205,13 @@ export function prepareHouseholds(
   for (let i = 0; i < h.groups.length; i++) {
     const g = h.groups[i]
     if (fresh) {
-      g.savings = g.population * cpi * [0.18, 0.46, 0.075, 0.11][i]
+      // An old city holds deposits built up over decades; settlers bring
+      // little more than a month's keep.
+      g.savings =
+        (b.kind === 'city' ? 8 : 1) *
+        g.population *
+        cpi *
+        [0.18, 0.46, 0.075, 0.11][i]
       // Mature cities carry the previous month's disposable income into order planning.
       if (b.kind === 'city')
         g.wages = g.population * cpi * [0.085, 0.19, 0.028, 0.046][i]
@@ -215,9 +221,13 @@ export function prepareHouseholds(
       (b.population * 0.25 +
         4.75 * h.groups[2].population +
         1.75 * h.groups[3].population)
+    // Public employees belong to the two working groups.
+    const staff = h.groups[0].population + h.groups[1].population
+    if (i < 2 && staff)
+      g.benefits += ((b.publicPay ?? 0) * g.population) / staff
     g.savings += g.benefits
   }
-  b.transfer = 0
+  b.transfer = b.publicPay = 0
   ordersFor(b, domestic, (b.population + (b.visitors ?? 0)) / 1000)
 }
 
