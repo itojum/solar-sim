@@ -77,6 +77,6 @@ Vite、React、TypeScriptで作る静的サイト。サーバーは使わず、�
 | 住宅の上限を超える拠点 | 住民は減らさず、空室だけを停止 |
 | サービス業 | 旧3業種を8業種の対応先へ引き継ぐ |
 | 研究 | 途中の進捗を保ったまま、現在の250技術へ対応させる |
-| 実質GDP | 旧基準の系列があるセーブは、旧基準を続ける |
+| 実質GDP | 旧基準の系列があるセーブは、読込後の最初の1年だけ旧基準の価格を使い、以後は[連鎖方式](economy.md#gdp)でつなぐ |
 
 関連コード: `src/worker/run.ts`、`src/worker/history.ts`、`src/ui/storage.ts`、`src/sim/migrate.ts`、`src/sim/researchSave.ts`
