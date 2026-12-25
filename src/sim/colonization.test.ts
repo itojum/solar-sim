@@ -1,0 +1,171 @@
+import { it, expect } from 'vitest'
+import { coldWorld, createWorld, step, resources, bodyNames } from './index'
+import { readyDay } from './missionYard'
+import { shipParts } from './industry'
+import { arrivals, transfer, launch } from './logistics'
+import { fundExpedition, successProbability } from './colonization'
+
+it('charges a finite national budget and lowers odds when less food can be sent', () => {
+  const w = coldWorld(2026),
+    f = w.factions.f1,
+    origin = w.bases[f.capitalId]
+  const nextWindow = () =>
+    transfer({ day: readyDay(w, origin, f, 'colony')! }, 'earth', 'moon', f)!
+  const route = nextWindow()
+  const before = structuredClone(origin.stock)
+  const parts = origin.plant!.stock.slice()
+  expect(
+    fundExpedition(w, f, origin, transfer(w, 'earth', 'moon', f)!, 10000),
+  ).toBeNull()
+  expect(origin.stock).toEqual(before)
+  const expedition = fundExpedition(w, f, origin, route, 10000)!
+  for (const i of shipParts)
+    expect(origin.plant!.stock[i]).toBeLessThan(parts[i])
+  for (const r of resources) {
+    expect(origin.stock[r]).toBeLessThan(before[r])
+    expect(expedition.cargo[r]).toBeGreaterThan(0)
+  }
+  w.day = origin.buildUntil!
+  origin.stock.food = 5000
+  const limited = fundExpedition(w, f, origin, nextWindow(), 10000)!
+  expect(limited.cargo.food).toBeLessThan(expedition.cargo.food)
+  expect(limited.colonyChance).toBeLessThan(expedition.colonyChance)
+  w.day = origin.buildUntil!
+  origin.stock.food = 0
+  const left = structuredClone(origin.stock)
+  const remaining = origin.plant!.stock.slice()
+  expect(fundExpedition(w, f, origin, nextWindow(), 10000)).toBeNull()
+  expect(origin.plant!.stock).toEqual(remaining)
+  expect(origin.stock).toEqual(left)
+  const hazard = successProbability(f, origin, { ...route, to: 'pluto' }, 840)
+  expect(hazard).toBeLessThan(expedition.colonyChance)
+  f.tech.life = 4
+  expect(
+    successProbability(f, origin, { ...route, to: 'pluto' }, 840),
+  ).toBeGreaterThan(hazard)
+})
+
+it('releases failed claims, records incidents, and only unloads on successful arrival', () => {
+  const w = coldWorld(2026)
+  // Use a funded mission rather than relying on the date of an AI launch.
+  const f = w.factions.f1,
+    origin = w.bases[f.capitalId]
+  const r = transfer(
+    { day: readyDay(w, origin, f, 'colony')! },
+    'earth',
+    'moon',
+    f,
+  )!
+  const expedition = fundExpedition(w, f, origin, r, 10000)!
+  const s = launch(w, 'colony', f, origin, r, undefined, expedition.cost)
+  s.readyDay = origin.buildUntil
+  s.passengers = 10000
+  s.cargo = expedition.cargo
+  s.colonyChance = expedition.colonyChance
+  origin.population -= s.passengers
+  expect(s.colonyChance).toBeGreaterThan(0)
+  expect(s.colonyChance).toBeLessThan(1)
+  const start = Object.keys(w.bases).length
+  w.day = r.arrive
+  // Exercise both branches from an identical mission state.
+  const fail = structuredClone(w)
+  fail.ships[s.id].colonyChance = 0
+  arrivals(fail)
+  expect(fail.ships[s.id]).toBeUndefined()
+  expect(Object.keys(fail.bases)).toHaveLength(start)
+  const e = fail.chronicle.findLast(
+    (e) => e.actors.includes(s.id) && e.kind === 'crisis',
+  )!
+  expect(e.text).toContain(w.factions[s.ownerId].name)
+  expect(e.text).toContain(bodyNames[r.to])
+  expect(e.bodyId).toBe(r.to)
+  const old = structuredClone(w)
+  delete old.ships[s.id].colonyChance
+  arrivals(old)
+  expect(Object.keys(old.bases)).toHaveLength(start + 1)
+  s.colonyChance = 1
+  arrivals(w)
+  const base = w.bases['b' + start]
+  expect(base.population).toBe(s.passengers)
+  expect(base.stock).toEqual(s.cargo)
+})
+
+it.each([2026, 77])(
+  'the same faction automatically launches another colony mission after a failed landing (seed %i)',
+  (seed) => {
+    const w = createWorld(seed)
+    let first = '',
+      owner = '',
+      lost = false,
+      retry = ''
+    // The AI chooses, funds and builds both missions. Inject only the first
+    // landing failure, so a run of successful landings cannot mask the case.
+    // The AI must revisit the decision in the next quarter. Construction
+    // can then wait for solvent yards, skilled crews and an orbital window.
+    let reviewDue = 0
+    let deadline = w.day + 7305
+    while (w.day < deadline) {
+      const count = w.chronicle.length
+      step(w)
+      for (let j = count; j < w.chronicle.length; j++) {
+        const e = w.chronicle[j]
+        if (
+          first &&
+          e.kind === 'crisis' &&
+          e.actors.includes(first) &&
+          e.text.includes('開拓が失敗')
+        ) {
+          expect(w.ships[first]).toBeUndefined()
+          lost = true
+          reviewDue = w.day + 90
+          expect(w.factions[owner].landingReview).toBe(reviewDue)
+          deadline = w.day + 40 * 365.25
+        }
+        if (e.kind !== 'launch') continue
+        const ship = w.ships[e.actors[1]]
+        if (ship?.kind !== 'colony') continue
+        if (!first) {
+          first = ship.id
+          owner = ship.ownerId
+          ship.colonyChance = 0
+        } else if (lost && ship.ownerId === owner && !retry) retry = ship.id
+      }
+      if (reviewDue && w.day >= reviewDue + 30) {
+        expect(w.factions[owner].landingReview).toBeUndefined()
+        reviewDue = 0
+      }
+      const s = w.ships[retry]
+      if (s?.route && w.day >= s.route.depart) {
+        expect(s.id).not.toBe(first)
+        expect(s.cost!.fuel).toBeGreaterThan(0)
+        return
+      }
+    }
+    throw new Error(
+      'Expected the affected faction to launch another colony mission',
+    )
+  },
+  180000,
+)
+
+it('records a natural settlement loss and a later launch without intervention', () => {
+  // Multiple independent landing attempts can fail before the first nation retries.
+  const w = createWorld(2030)
+  const failed = new Set<string>()
+  for (let day = 0; day < 14610; day++) {
+    const before = w.chronicle.length
+    step(w)
+    for (let i = before; i < w.chronicle.length; i++) {
+      const e = w.chronicle[i]
+      if (e.kind === 'crisis' && e.text.includes('開拓が失敗'))
+        failed.add(e.actors[0])
+      if (
+        e.kind === 'launch' &&
+        failed.has(e.actors[0]) &&
+        w.ships[e.actors[1]]?.kind === 'colony'
+      )
+        return
+    }
+  }
+  throw Error('No natural settlement retry')
+}, 180000)

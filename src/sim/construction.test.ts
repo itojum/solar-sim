@@ -1,0 +1,57 @@
+import { it, expect } from 'vitest'
+import { createWorld, resources } from './index'
+import { found } from './economy'
+import { workRate, installWorks } from './construction'
+import {
+  operateFacilities,
+  monthlyMaintenance,
+  nextInvestment,
+} from './facilities'
+import { recruit } from './labor'
+
+it('raises wage offers under sustained hiring pressure and slows a fully staffed market only when labour is tight', () => {
+  const w = createWorld(2026),
+    b = w.bases.b0
+  recruit(b, 1)
+  b.labor!.unemployment = 0
+  b.labor!.vacancyRate = 0.18
+  const slack = structuredClone(b)
+  slack.labor!.unemployment = 0.08
+  expect(workRate(b)).toBeCloseTo(0.6)
+  expect(workRate(slack)).toBe(1)
+  recruit(b, 1)
+  recruit(slack, 1)
+  expect(b.businesses![b.facilities[0].type].wage!).toBeGreaterThan(
+    slack.businesses![b.facilities[0].type].wage!,
+  )
+})
+it('spends materials only for actual progress, including the last partial installment and financed repair', () => {
+  const w = createWorld(2026),
+    f = w.factions.f0
+  const b = found(w, f, 'colony', 'mars', '整備港', 10000)
+  recruit(b, 1)
+  b.labor!.unemployment = 0
+  b.labor!.vacancyRate = 0.15
+  const quote = nextInvestment(b, f)!
+  const start = { ...b.stock }
+  let maintenance = 0
+  for (let i = 0; i < quote.months * 2; i++) {
+    if (i === 1) {
+      b.externalInvestment = 100
+      installWorks(b)
+      expect(workRate(b)).toBeGreaterThan(0.6)
+      b.damage = 0.02
+    }
+    maintenance += monthlyMaintenance(b, f).metal
+    operateFacilities(w, b, f)
+    if (i === 0) expect(b.construction?.spentMonths).toBeCloseTo(0.6)
+    if (i === 1) expect(b.damage).toBeLessThan(0.02)
+    if (!b.construction) break
+    w.day += 30
+  }
+  expect(b.construction).toBeUndefined()
+  expect(start.metal - b.stock.metal - maintenance).toBeCloseTo(
+    quote.cost.metal,
+  )
+  for (const key of resources) expect(b.stock[key]).toBeGreaterThanOrEqual(0)
+})

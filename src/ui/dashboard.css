@@ -1,0 +1,437 @@
+/* Keep mode, subject and metric on separate levels. Scope changes preserve
+   the current subject while charts use the second row for range controls. */
+.analysis .dialogBar {
+  flex: none;
+  gap: 18px;
+  padding: 9px 25px;
+  min-height: 62px;
+  background: #0d1828;
+}
+.analysis .dashboardMode {
+  gap: 3px;
+  padding: 3px;
+  border: 1px solid #294056;
+  border-radius: 9px;
+  background: #07111e;
+}
+.analysis .dashboardMode button {
+  border-radius: 6px;
+  margin: 0;
+  padding: 8px 21px;
+  font-size: 15px;
+  color: #a8bfd4;
+}
+.analysis .dashboardMode button[aria-pressed='true'] {
+  background: #163950;
+  box-shadow: inset 0 0 0 1px #305e79;
+  color: var(--accent);
+}
+.analysis .dashboardStamp {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: #c0d0e3;
+  font-weight: 500;
+  font-size: 14px;
+}
+.analysis .dashboardStamp button {
+  padding: 5px 10px;
+  color: #8dd8f7;
+  border: 1px solid #2c445c;
+  font-size: 13px;
+  gap: 6px;
+}
+.analysis .simulationState {
+  margin-left: auto;
+  font-size: 13px;
+  color: var(--muted);
+  font-weight: 400;
+}
+.analysis .dialogBar > button:last-child {
+  margin-left: 0;
+}
+.analysis .dashboardLoading {
+  display: grid;
+  place-content: center;
+  flex: 1;
+  color: #abc4df;
+}
+.analysis .analysisScope {
+  display: flex;
+  align-items: center;
+  gap: clamp(10px, 1.1vw, 22px);
+  padding: 0 26px;
+  flex: none;
+  border-bottom: 1px solid #223349;
+  background: #0c1828;
+}
+.analysis .analysisScope > .an-action:first-child {
+  padding: 8px 11px;
+  gap: 6px;
+  background: transparent;
+  color: #c0d3ea;
+  border-color: #32465c;
+}
+.analysis .analysisScope nav.analysisTabs {
+  display: flex;
+  gap: 4px;
+  border-bottom: 0;
+  padding: 0;
+  min-width: 0;
+  flex: 0 1 auto;
+}
+.analysis .analysisScope nav button {
+  height: 52px;
+  padding-inline: clamp(9px, 1.15vw, 19px);
+  font-size: 15px;
+  gap: 7px;
+}
+.analysis .analysisScope .active:after {
+  bottom: 0;
+}
+.analysis .subjectPicker {
+  display: flex;
+  margin-left: auto;
+  min-width: 0;
+  max-width: min(32vw, 460px);
+}
+.analysis .subjectPicker .combo {
+  max-width: 100%;
+}
+.analysis .subjectPicker:empty {
+  display: none;
+}
+.analysis .goToStatistics {
+  gap: 7px;
+  padding: 9px 12px;
+}
+.analysis .subjectPicker:empty + .goToStatistics {
+  margin-left: auto;
+}
+.analysis .analysisNav {
+  padding: 8px 26px;
+  background: #091524;
+  gap: 10px;
+}
+.analysis .analysisNav nav {
+  gap: 4px;
+  flex: 1 1 0;
+  flex-wrap: wrap;
+}
+.analysis .analysisNav nav button {
+  padding: 8px 12px;
+  font-size: 14px;
+}
+.analysis .analysisNav .an-switch button {
+  padding: 6px 12px;
+}
+.analysis .analysisContent {
+  min-height: 0;
+  overflow-anchor: none;
+  overscroll-behavior: contain;
+  padding: 22px 26px 44px;
+}
+.analysis .detailContent > .an {
+  max-width: 1660px;
+  margin-inline: auto;
+}
+.analysis .wsOverviewShares .wsShare {
+  padding: 16px;
+  border: 1px solid var(--an-stroke);
+  border-radius: 9px;
+  background: #0b1828;
+}
+@media (max-width: 1240px) {
+  main > header {
+    gap: 12px;
+    padding-inline: 16px;
+  }
+  main > header .timeline {
+    gap: 12px;
+  }
+  main > header nav button {
+    padding-inline: 10px;
+  }
+  .analysis .analysisScope {
+    flex-wrap: wrap;
+    column-gap: 10px;
+    row-gap: 8px;
+    padding: 0 16px;
+  }
+  .analysis .analysisScope nav button {
+    padding-inline: 9px;
+    font-size: 14px;
+  }
+  .analysis .analysisNav {
+    padding: 8px 16px;
+  }
+  .analysis .analysisNav nav button {
+    padding: 7px 9px;
+  }
+  .analysis .dialogBar {
+    padding-inline: 16px;
+  }
+}
+@media (max-width: 1060px) {
+  main > header nav button {
+    padding-inline: 8px;
+    gap: 5px;
+  }
+  main > header .brand {
+    letter-spacing: 0.02em;
+  }
+  .analysis .analysisScope:not(.isDetail) nav button svg {
+    display: none;
+  }
+  .analysis .analysisScope .subjectPicker {
+    max-width: min(250px, 29vw);
+  }
+  .analysis .analysisNav nav {
+    width: auto;
+    order: 0;
+  }
+}
+@media (max-width: 940px) {
+  main > header nav button {
+    padding-inline: 7px;
+  }
+  main > header .brand {
+    font-size: 15px;
+    gap: 6px;
+  }
+  main > header .timeline {
+    gap: 8px;
+  }
+  main > header .speeds button {
+    width: 24px;
+  }
+  main > header {
+    padding-inline: 10px;
+    gap: 8px;
+  }
+  .analysis .analysisScope {
+    padding: 7px 12px;
+  }
+  .analysis .analysisScope nav.analysisTabs {
+    order: 3;
+    width: 100%;
+    flex: 1 1 100%;
+  }
+  .analysis .analysisScope nav button {
+    height: 37px;
+  }
+  .analysis .analysisScope .subjectPicker {
+    max-width: 48vw;
+  }
+  .analysis
+    .analysisScope:not(.isDetail):has(.subjectPicker:empty)
+    nav.analysisTabs {
+    order: 0;
+    width: auto;
+    flex: 1 1 0;
+  }
+  .analysis .analysisContent {
+    padding: 14px;
+  }
+  .analysis .simulationState {
+    display: none;
+  }
+  .analysis .dialogBar > button:last-child {
+    margin-left: auto;
+  }
+}
+@media (min-width: 761px) and (max-width: 844px) {
+  main > header .brand img,
+  main > header nav button:nth-child(-n + 2) svg {
+    display: none;
+  }
+}
+@media (max-width: 650px) {
+  .analysis .analysisScope .subjectPicker {
+    max-width: calc(100% - 100px);
+  }
+  .analysis .goToStatistics {
+    font-size: 13px;
+  }
+  .analysis .dashboardMode button {
+    padding: 6px 11px;
+    font-size: 14px;
+  }
+  .analysis .dialogBar {
+    padding: 7px 10px;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .analysis .dashboardStamp {
+    font-size: 12px;
+    gap: 4px;
+  }
+  .analysis .dashboardStamp button {
+    font-size: 12px;
+    padding: 5px;
+  }
+  .analysis .analysisNav nav {
+    flex-wrap: nowrap;
+  }
+}
+
+.analysis .dialogBar .timeline {
+  margin-inline: auto;
+  gap: 16px;
+  white-space: nowrap;
+}
+.analysis .dialogBar .speeds button {
+  margin-left: 0;
+  padding: 4px;
+}
+.analysis .dialogBar .speeds .play,
+.analysis .dialogBar .speeds .active {
+  color: var(--accent);
+}
+.analysis .dialogBar .date {
+  font-size: 17px;
+  font-variant-numeric: tabular-nums;
+}
+.analysis .dialogBar .dashboardStamp {
+  color: var(--muted);
+  font-size: 12px;
+}
+@media (max-width: 1050px) {
+  .analysis .dialogBar .dashboardStamp {
+    display: none;
+  }
+  .analysis .dialogBar .timeline {
+    gap: 8px;
+  }
+}
+@media (max-width: 910px) {
+  .analysis .dialogBar .status,
+  .analysis .dialogBar .date svg {
+    display: none;
+  }
+  .analysis .dialogBar .date {
+    font-size: 14px;
+    gap: 5px;
+  }
+  .analysis .dialogBar .speeds button {
+    width: 27px;
+  }
+}
+@media (max-width: 750px) {
+  .analysis .dialogBar {
+    flex-wrap: wrap;
+    gap: 5px;
+  }
+  .analysis .dialogBar .timeline {
+    order: 3;
+    flex: 1 0 100%;
+    justify-content: space-between;
+  }
+}
+
+.analysis .analysisScope .goToStatistics {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.analysis .subjectPicker {
+  max-width: min(26vw, 380px);
+}
+.analysis .analysisNav nav {
+  row-gap: 5px;
+}
+.an-bodyEnvironment {
+  width: min(100%, 720px);
+  margin-inline: auto;
+  border: 1px solid var(--an-stroke);
+  background: #0d1c2c;
+  border-radius: 9px;
+  padding: 20px;
+}
+.an-bodyEnvironment h3,
+.an-bodyEnvironment .pair {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  flex-wrap: wrap;
+}
+.an-bodyEnvironment .pair {
+  border-bottom: 1px solid var(--an-stroke);
+  padding: 8px 2px;
+}
+.an-bodyEnvironment .pair b,
+.an-bodyEnvironment h3 span {
+  margin-left: auto;
+  font-weight: 500;
+  color: var(--an-active);
+}
+.an-bodyEnvironment p,
+.an-bodyEnvironment h3 span {
+  font-size: 14px;
+  color: var(--an-muted);
+}
+@media (max-width: 1180px) {
+  .analysis .analysisScope nav button svg {
+    display: none;
+  }
+  .analysis .analysisScope nav button {
+    padding-inline: 8px;
+  }
+}
+@media (max-width: 990px) {
+  .analysis .analysisScope {
+    flex-wrap: wrap;
+    padding: 6px 12px;
+  }
+  .analysis .analysisScope .subjectPicker {
+    max-width: 45vw;
+  }
+  .analysis .analysisScope nav.analysisTabs {
+    order: 3;
+    width: 100%;
+    flex: 1 1 100%;
+  }
+  .analysis .analysisScope nav button {
+    height: 36px;
+  }
+}
+.an .subjectDirectory .an-action > i {
+  display: block;
+  width: 23px;
+  height: 23px;
+  border-radius: 50%;
+  background-size: cover;
+  background-position: center;
+}
+.an .subjectDirectory td:last-child {
+  min-width: 190px;
+  white-space: normal;
+}
+.an-trendLegend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+.an-trendLegend button {
+  gap: 14px;
+  border: 1px solid var(--an-stroke);
+  border-radius: 6px;
+  padding: 8px 13px;
+  font-size: 14px;
+}
+.an-trendLegend button[aria-pressed='false'] {
+  opacity: 0.55;
+}
+.an-trendLegend button[aria-pressed='true'] {
+  background: #142b43;
+}
+.an-trendLegend button b {
+  font-weight: 500;
+}
+
+.reportBasis {
+  color: var(--an-muted);
+  font-size: 12px;
+  line-height: 1.6;
+  margin-bottom: 14px;
+}

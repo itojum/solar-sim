@@ -1,0 +1,76 @@
+<!doctype html><html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>人口と健康の200年 ｜ 太陽系文明史</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#070f1c;color:#edf5ff;font:15px/1.7 system-ui,sans-serif;font-variant-numeric:tabular-nums}main{max-width:1160px;margin:auto;padding:32px 4vw 56px}header,nav,.legend,.controls{display:flex;align-items:center;gap:9px;flex-wrap:wrap}header{border-bottom:1px solid #243b52;padding-bottom:16px;justify-content:space-between}a{color:#7cdfea;text-decoration:none}header span{letter-spacing:.08em}h1{font-size:clamp(25px,4vw,40px);margin:30px 0 4px}p,small,th,header{color:#a7bfd4}p{margin:0 0 20px}.panel,.cards div{background:#0c1b2d;border:1px solid #203b51;border-radius:12px;padding:20px}.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin:18px 0}.cards b{display:block;font-size:24px;font-weight:600;color:#78ebd1}button,input{font:inherit;color:#cde2f3;border:1px solid #2e4a60;background:#101f32;border-radius:6px;padding:7px 12px;cursor:pointer}button[aria-pressed=true]{border-color:#56ddca;background:#153739;color:#99ffe8}button:hover{background:#183654}input[type=range]{width:100%;accent-color:#70e7d2;margin:0;padding:0}input[list]{width:230px}output{color:#7ce7d1;font-weight:600;margin-right:auto}.legend{margin-top:20px;gap:20px}.legend b{margin-left:6px}svg{display:block;width:100%;min-width:640px;touch-action:pan-y}.scroll{overflow:auto}table{width:100%;border-collapse:collapse;white-space:nowrap}th,td{border-bottom:1px solid #1b334a;text-align:right;padding:11px 14px}th:first-child,td:first-child{text-align:left}small{display:block;margin-top:12px}h2{font-size:18px;margin-top:28px}.controls label{color:#a7bfd4}.controls label:last-of-type{margin-left:12px}
+</style>
+<main>
+<header><span>太陽系文明史　 /　観測記録 36</span><nav><a href="/">ゲームを開く</a>　<a href="population36.csv" download>年次CSV ↓</a></nav></header>
+<h1>人口と健康の200年</h1>
+<p>2026 – 2226 年　｜　介入なし。同じシードで死亡率・雇用・サービス・技術普及の改定前後を比較します。</p>
+<div class="controls"><label>シード</label><nav id="seeds"></nav><label for="country">集計対象</label><input id="country" list="choices" value="世界全体"><datalist id="choices"></datalist><button id="reset">世界に戻す</button></div>
+<div class="cards" id="cards"></div>
+<div class="panel">
+<nav id="tabs"></nav>
+<div class="legend"><output id="year"></output><span style="color:#64ead0">━ 第36版<b id="current"></b></span><span style="color:#ffc481">┅ 第35版<b id="previous"></b></span></div>
+<div class="scroll"><svg viewBox="0 0 980 310" role="img" aria-label="年次推移" id="graph"></svg></div>
+<input type="range" min="0" max="200" value="60" id="slider" aria-label="観測年">
+<small id="hint"></small></div>
+<h2>第36版の主要指標</h2>
+<div class="scroll"><table><thead><tr><th>年初</th><th>人口</th><th>出生率</th><th>死亡率</th><th>年齢調整死亡率</th><th>平均寿命</th><th>健康寿命</th><th>65歳以上</th></tr></thead><tbody id="summary"></tbody></table></div>
+<h2>グラフの読み方</h2>
+<p>人口は各年1月1日の拠点居住者です。航行中の乗客は含みません。国ごとの人口は独立・合併でも変化します。出生率と死亡率は直前の観測年に決算した各30日間の人数を、延べ居住人年で割った千分率です。死亡には封鎖や物資欠乏を含みます。</p>
+<p>年齢調整死亡率は2026年の基準年齢構成で比較した通常死亡の年率です。寿命は観測時の環境が続くと仮定した推計で、各拠点を人口で加重平均しました。2026年初はサービスの初回決算前で、受診・介護は満たされていると仮定しています。第35版には寿命と年齢調整死亡率の記録がありません。都市圏外人口は宇宙ステーションを含みます。</p>
+<p>この結果はゲーム内の仮想史です。複数の仕組みとその後の歴史が同時に変わるため、版間の差を医療だけの効果としては解釈できません。</p>
+<a href="population35.html">第35版の国別移民・人口調査を開く ↗</a>
+</main>
+<script>
+const data=/*DATA*/;
+const el=id=>document.getElementById(id),labels=['人口','出生率','死亡率','年齢調整死亡率','平均寿命','健康寿命','65歳以上','都市圏外人口'],units=['人','‰','‰','‰','年','年','%','人'];
+let seed=2026,key='世界全体',metric=0
+const read=(v,i,m=metric)=>data[seed][v][key]?.[i]?.[m]
+const fmt=(n,m=metric)=>n==null?'—':[0,7].includes(m)?n>=1e8?(n/1e8).toFixed(2)+'億人':n>=1e4?(n/1e4).toFixed(2)+'万人':n.toLocaleString('ja-JP')+'人':n.toFixed(2)+units[m]
+function buttons(id,items,active,choose){
+ el(id).replaceChildren(...items.map((t,i)=>{let b=document.createElement('button');b.textContent=t;b.setAttribute('aria-pressed',i===active);b.onclick=()=>{choose(i);draw()};return b}))
+}
+const x=i=>115+i*4.15
+function cursor(){
+ const i=+el('slider').value
+ el('year').textContent=(2026+i)+' 年　'+labels[metric]
+ el('current').textContent=fmt(read(36,i));el('previous').textContent=fmt(read(35,i))
+ el('cursor').setAttribute('x1',x(i));el('cursor').setAttribute('x2',x(i))
+}
+function draw(){
+ const now=data[seed][36][key]
+ el('country').value=key
+ el('choices').replaceChildren(...Object.keys(data[seed][36]).map(k=>{const o=document.createElement('option');o.value=k;return o}))
+ buttons('seeds',[2026,77],seed===2026?0:1,i=>{seed=i?77:2026;key='世界全体'})
+ buttons('tabs',labels,metric,i=>metric=i)
+ const peak=now.reduce((p,row,i)=>row&&(!now[p]||row[0]>now[p][0])?i:p,0)
+ el('cards').innerHTML=[['2026年の人口',0],['最大人口 · '+(peak+2026)+'年',peak],['2226年の人口',200]].map(([t,i])=>'<div><small>'+t+' ・ 第36版</small><b>'+fmt(read(36,i,0),0)+'</b></div>').join('')
+ const values=[35,36].flatMap(v=>now.map((_,i)=>read(v,i))).filter(n=>n!=null)
+ const min=Math.min(...values),max=Math.max(...values),pad=Math.max(.1,(max-min)*.12),lo=Math.max(0,min-pad),hi=max+pad
+ const y=n=>264-(n-lo)*240/(hi-lo)
+ let s=''
+ for(let i=0;i<=5;i++){
+ const v=lo+(hi-lo)*i/5,py=y(v)
+ s+='<path stroke="#233a52" d="M115 '+py+'H945"/><text text-anchor="end" x="105" y="'+(py+4)+'">'+fmt(Math.round(v*100)/100)+'</text>'
+ }
+ for(let i=0;i<=200;i+=20)s+='<text text-anchor="middle" x="'+x(i)+'" y="293">'+(2026+i)+'</text>'
+ for(const v of [35,36]){
+ let path='',pen='M'
+ now.forEach((_,i)=>{const n=read(v,i);if(n==null){pen='M';return}path+=pen+x(i)+' '+y(n).toFixed(2);pen='L'})
+ const color=v===36?'#64ead0':'#ffc481'
+ s+='<path fill="none" stroke="'+color+'" stroke-width="2.6" stroke-linejoin="round" stroke-dasharray="'+(v===36?'none':'6 5')+'" d="'+path+'"/>'
+ }
+ el('graph').innerHTML='<g fill="#acc4da" font-size="13">'+s+'</g><line id="cursor" stroke="#b6cfdf" stroke-dasharray="3 4" y1="20" y2="265"/>'
+ el('hint').textContent='グラフ上のポインターまたはスライダーで観測年を選べます。未成立・合併後や記録がない期間は「—」で表示します。'
+ el('summary').innerHTML=[...new Set([0,24,49,peak,74,100,124,174,200])].sort((a,b)=>a-b).filter(i=>now[i]).map(i=>'<tr><td>'+(2026+i)+'</td>'+now[i].slice(0,7).map((n,j)=>'<td>'+fmt(n,j)+'</td>').join('')+'</tr>').join('')
+ cursor()
+}
+el('slider').oninput=cursor
+el('graph').onpointermove=e=>{const r=e.currentTarget.getBoundingClientRect();el('slider').value=Math.round(((e.clientX-r.left)*980/r.width-115)/4.15);cursor()}
+el('country').onfocus=e=>e.target.select()
+el('country').onchange=e=>{if(Object.hasOwn(data[seed][36],e.target.value))key=e.target.value;draw()}
+el('reset').onclick=()=>{key='世界全体';draw()}
+draw()
+</script></html>

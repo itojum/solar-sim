@@ -1,0 +1,73 @@
+.sovereignty .svRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 16px;
+  font-size: 14px;
+  margin-top: 12px;
+}
+.sovereignty .svRow time,
+.sovereignty h3 span + span {
+  font-size: 13px;
+  color: var(--an-active);
+}
+.sovereignty .svScores {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(122px, 1fr));
+  gap: 12px;
+  margin: 16px 0 12px;
+  padding: 14px 0;
+  border-block: 1px solid var(--an-stroke);
+}
+.sovereignty .svScores span,
+.sovereignty p {
+  font-size: 13px;
+  line-height: 1.7;
+  color: #a7bdce;
+}
+.sovereignty p {
+  margin: 6px 0;
+}
+.sovereignty .svScores b {
+  display: block;
+  font-size: 18px;
+  font-weight: 550;
+  font-variant-numeric: tabular-nums;
+  margin-top: 3px;
+}
+.sovereignty .svReason {
+  margin-right: auto;
+  color: #a2d9ed;
+}
+.sovereignty .svConfirm {
+  border-left: 3px solid #f4b864;
+  margin-top: 12px;
+  padding: 6px 14px;
+  background: #202938;
+}
+.sovereignty .svConfirm p {
+  color: #f5dfc0;
+}
+.sovereignty .an-action:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.svFunding {
+  background: #10263a;
+  border-radius: 8px;
+  padding: 14px 16px;
+  font-size: 13px;
+  margin: 12px 0;
+}
+.svFunding > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 9px;
+  color: #b6cce0;
+}
+.svFunding b {
+  color: #82e0d8;
+  font-variant-numeric: tabular-nums;
+}

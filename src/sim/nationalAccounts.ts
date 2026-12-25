@@ -1,0 +1,208 @@
+import { services } from './services'
+import { START_DAY, YEAR, resources } from './core'
+import { consumerIndex } from './cpi'
+import { basicName } from './basicCatalog'
+import { factoryFor } from './factories'
+import type { World } from './types'
+const group = [7, 7, 7, 8, 6, 5, 10, 9]
+const industry = Array.from({ length: 40 }, (_, i) =>
+  i === 3
+    ? 0
+    : i === 1 || (i >= 7 && i <= 13)
+      ? 1
+      : i < 7 || i === 14
+        ? 2
+        : i === 33 || i === 17
+          ? 4
+          : 3,
+)
+const zeros = () => Array<number>(12).fill(0)
+const annual = YEAR / 30
+export function industrySnapshot(w: World) {
+  const result = zeros()
+  let total = 0
+  for (const id in w.bodyAccounts) {
+    const a = w.bodyAccounts[id]
+    if (!a.sectors) continue
+    for (let i = 0; i < 12; i++) result[i] += a.sectors[i]
+    total += a.real
+  }
+  if (total > 0) return result.map((v) => Math.round((v * 10000) / total) / 100)
+}
+// Current-price accrual ledger. The matrix stores one number per ordered
+// counterparty pair, so debit and credit cannot be posted separately.
+export const parties = ['家計', '施設', '政府', '資本', '海外', '金融'] as const
+const HH = 0,
+  FIRM = 1,
+  GOV = 2,
+  CAP = 3,
+  ROW = 4,
+  BANK = 5
+function ledger() {
+  return {
+    payments: Array<number>(36).fill(0),
+    operating: 0,
+    commercial: 0,
+    payroll: 0,
+    cashPay: 0,
+    surplus: 0,
+    inventory: 0,
+    investment: 0,
+    procurement: 0,
+    government: 0,
+    wear: 0,
+    market: 0,
+    income: 0,
+    expenditure: 0,
+    incomeGap: 0,
+    expenseGap: 0,
+    loss: 0,
+    receivables: 0,
+  }
+}
+export type Audit = ReturnType<typeof ledger>
+const consumed = new Float64Array(40)
+// Attribute input lots to the facility that used them, at the same valuation
+// as double deflation. No opening weights or sector multipliers.
+export function reconcile(w: World) {
+  const prices = w.basePrices!,
+    base = w.serviceBasePrices!
+  for (const id in w.bases) {
+    const b = w.bases[id],
+      p = b.plant,
+      a = b.accounts
+    if (!p || !a || b.status === 'abandoned') continue
+    const f = w.factions[b.ownerId].accounts!,
+      body = w.bodyAccounts![b.bodyId]
+    const d = (f.audit ??= ledger())
+    const v = (a.sectors = zeros()),
+      stocks = (p.openingStock ??= p.stock.slice())
+    const books = b.businesses
+    for (const name in books) {
+      const x = books[name]
+      x.valueAdded = 0
+      if (x.state === '閉鎖') continue
+      d.payroll += (x.payroll ?? 0) * annual
+      d.commercial += x.profit * annual
+    }
+    d.cashPay += (b.labor?.payroll ?? 0) * annual
+    const lots = p.inputLots
+    consumed.fill(0)
+    if (lots)
+      for (let j = 0; j < lots.length; j += 3) {
+        const out = lots[j],
+          i = lots[j + 1],
+          n = lots[j + 2]
+        consumed[i] += n
+        v[industry[out]] -= n * (p.inputGrade?.[i] ?? 1) * prices[i]
+        const x = books?.[out < 15 ? basicName(b, out) : factoryFor(out)!]
+        if (x) x.valueAdded! -= n * p.price[i]
+      }
+    for (let i = 0; i < 40; i++) {
+      const n = p.made[i]
+      v[industry[i]] += n * (p.outputGrade?.[i] ?? 1) * prices[i]
+      const x = books?.[i < 15 ? basicName(b, i) : factoryFor(i)!]
+      if (x) x.valueAdded! += n * p.price[i]
+      // Academy energy and apparatus, institutional consumption and old saves.
+      const unassigned = p.inputs[i] - consumed[i]
+      const education = i === 2 || i === 24
+      v[education ? 8 : 11] -= unassigned * (p.inputGrade?.[i] ?? 1) * prices[i]
+      const user = books?.[education ? '研究所' : '共用設備']
+      if (user) user.valueAdded! -= unassigned * p.price[i]
+      const held = i < 5 ? b.stock[resources[i]] : p.stock[i]
+      d.inventory += (held - stocks[i]) * p.price[i] * annual
+      d.loss += (p.spoiled?.[i] ?? 0) * p.price[i] * annual
+      d.receivables += (p.unpaid?.[i] ?? 0) * p.price[i] * annual
+      stocks[i] = held
+    }
+    if (b.serviceMarket)
+      for (let i = 0; i < services.length; i++) {
+        const name = services[i],
+          m = b.serviceMarket[name]
+        v[group[i]] +=
+          (m.served - m.remoteIn + m.remoteOut) * (m.quality ?? 1) * base[i]
+        const x = books?.[name]
+        if (x)
+          x.valueAdded! += (m.served - m.remoteIn) * m.price + m.remoteIncome
+      }
+    const research = b.academy?.spent ?? 0
+    v[8] += (research * 100) / (consumerIndex(b) || 100)
+    const lab = books?.研究所,
+      uni = books?.大学
+    if (lab) lab.valueAdded! += research - (uni?.revenue ?? 0)
+    if (uni) uni.valueAdded! += uni.revenue ?? 0
+    // Earned operating income is valued at production prices on all completed
+    // lots, even when the firm's cash book still carries them at historical cost.
+    // Unstaffed and common installations are included as well.
+    let output = research
+    for (let i = 0; i < 40; i++)
+      output += (p.made[i] - p.inputs[i]) * p.price[i]
+    if (b.serviceMarket)
+      for (const name of services) {
+        const m = b.serviceMarket[name]
+        output += (m.served - m.remoteIn) * m.price + m.remoteIncome
+      }
+    d.operating += output * annual
+    const country = (f.sectors ??= zeros()),
+      planet = (body.sectors ??= zeros())
+    for (let i = 0; i < 12; i++) {
+      v[i] *= annual
+      country[i] += v[i]
+      planet[i] += v[i]
+    }
+    d.procurement += (p.publicOrders ?? 0) * annual
+    d.investment +=
+      ((p.privateOrders ?? 0) + (p.constructionPaid ?? 0)) * annual
+    p.constructionPaid = 0
+    const c = b.capital
+    if (c) {
+      d.investment += c.pending * annual
+      c.lastInvestment = c.pending
+      c.pending = 0
+      if ((w.day - START_DAY) % 90 === 30)
+        d.wear += ((c.legacyWear ?? 0) + c.depreciation) * annual
+    }
+  }
+  for (const id in w.factions) {
+    const d = w.factions[id].accounts?.audit
+    if (d) d.surplus = d.operating - d.payroll - d.wear
+  }
+}
+export function auditBudgets(w: World) {
+  for (const id in w.factions) {
+    const f = w.factions[id],
+      a = f.accounts,
+      d = a?.audit,
+      g = f.budget
+    if (!d || !g || !a || f.mergedInto) continue
+    const m = d.payments
+    d.government = d.procurement + g.research + (g.payouts ?? 0)
+    m[HH * 6 + FIRM] = a.household ?? 0
+    m[HH * 6 + GOV] = g.consumption + g.income + (g.premiums ?? 0)
+    m[FIRM * 6 + HH] = d.payroll
+    m[FIRM * 6 + FIRM] = a.intermediate
+    m[FIRM * 6 + GOV] = g.corporate + a.customs
+    m[GOV * 6 + HH] = g.social
+    m[GOV * 6 + FIRM] = d.government + (g.subsidy ?? 0)
+    m[GOV * 6 + BANK] = g.interest
+    m[CAP * 6 + FIRM] = d.investment + d.inventory
+    m[FIRM * 6 + ROW] = a.imports
+    m[ROW * 6 + FIRM] = a.exports
+    // Headline series stays at basic prices, independent comparisons at market
+    // prices. Never count subsidies as sales or a loan as final expenditure.
+    const taxes = g.consumption + a.customs
+    d.market = a.gdp + taxes
+    d.income = m[FIRM * 6 + HH] + d.surplus + d.wear + taxes
+    d.expenditure =
+      m[HH * 6 + FIRM] +
+      m[CAP * 6 + FIRM] +
+      m[GOV * 6 + FIRM] -
+      (g.subsidy ?? 0) +
+      m[ROW * 6 + FIRM] -
+      m[FIRM * 6 + ROW] +
+      taxes +
+      d.receivables
+    d.incomeGap = d.income - d.market
+    d.expenseGap = d.expenditure - d.market
+  }
+}

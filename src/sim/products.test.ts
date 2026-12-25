@@ -1,0 +1,111 @@
+import { expect, it } from 'vitest'
+import { initializePlant, productionMonth } from './accounts'
+import { createWorld, resources } from './index'
+import { found } from './economy'
+import { manufacture, products, retention } from './products'
+
+function home() {
+  const w = createWorld(51)
+  const b = w.bases.b0
+  const f = w.factions[b.ownerId]
+  initializePlant(w, b)
+  const p = b.plant!
+  return { w, b, f, p }
+}
+
+it('keeps the 40 cargo types in dependency order with physical shipment properties', () => {
+  expect(products).toHaveLength(40)
+  expect(products.slice(0, 5).map((x) => x.name)).toEqual([
+    '水',
+    '金属',
+    'エネルギー',
+    '食料',
+    '燃料',
+  ])
+  expect(new Set(products.map((x) => x.name)).size).toBe(40)
+  for (let i = 0; i < 40; i++) {
+    const x = products[i]
+    expect(x.price * x.mass * x.volume).toBeGreaterThan(0)
+    expect(x.storage.length).toBeGreaterThan(0)
+    expect(x.recipe.length > 0).toBe(i >= 5)
+    let cost = 0
+    for (const [j, need] of x.recipe) {
+      expect(j).toBeLessThan(i)
+      expect(need).toBeGreaterThan(0)
+      cost += products[j].price * need
+    }
+    expect(x.price).toBeGreaterThan(cost)
+  }
+  expect(retention(28, 360)).toBeLessThan(retention(28, 90))
+  expect(retention(31, 90)).toBeCloseTo(retention(31, 30) ** 3)
+  expect(retention(15, 300)).toBe(1)
+  expect(products[39].hazard).toBe(true)
+})
+
+it('records each physical input once, keeps legacy balances and reconciles gross production with stock', () => {
+  // A fresh plant, independent of the 24-period Earth opening rehearsal.
+  const { w, f } = home()
+  const b = found(w, f, 'city', 'earth', '試験都市', 1e6),
+    p = b.plant!
+  const before = { ...b.stock }
+  const stocks = p.stock.slice()
+  manufacture(b, f, p, true)
+  expect(b.stock).toEqual(before)
+  expect(p.stock).toEqual(stocks)
+  p.used[0] = 8
+  p.inputs[0] = 5
+  p.made[0] = 14
+  p.warrant = { owner: f.id, arms: 0, works: 1e12 }
+  manufacture(b, f, p, false)
+  const needed = products.map(() => 0)
+  for (let i = 5; i < 40; i++) {
+    for (const [j, need] of products[i].recipe) needed[j] += need * p.made[i]
+    expect(p.stock[i]).toBeCloseTo(stocks[i] + p.made[i] - p.used[i], 5)
+  }
+  for (let i = 0; i < 40; i++) {
+    if (i !== 20)
+      expect(p.inputs[i]).toBeCloseTo(needed[i] + (i === 0 ? 5 : 0), 6)
+    expect(p.stock[i]).toBeGreaterThanOrEqual(0)
+    expect(p.used[i]).toBeGreaterThanOrEqual(p.inputs[i])
+  }
+  for (let i = 0; i < 5; i++) {
+    const r = resources[i]
+    expect(p.stock[i]).toEqual(b.stock[r])
+    expect(p.stock[i]).toBeCloseTo(before[r] - needed[i], 5)
+  }
+  expect(p.made[0]).toBe(14)
+  expect(p.used[0] - p.inputs[0]).toBe(3)
+  expect(p.made[26]).toBeGreaterThan(0)
+})
+
+it('halts processing without operating surplus and feeds shortages into local prices and household welfare', () => {
+  const { b, f, p } = home()
+  for (const r of resources) b.stock[r] = 0.32 * b.reserves[r]
+  const before = { ...b.stock }
+  p.stock.fill(0, 5)
+  manufacture(b, f, p, false)
+  expect(b.stock).toEqual(before)
+  expect(p.made.every((x) => x === 0)).toBe(true)
+  expect(p.price[28]).toBeGreaterThan(products[28].price)
+  expect(p.welfare).toBe(0)
+})
+
+it('varies domestic industrial clusters, specializes in local resources, and reproduces monthly accounts after save and reload', () => {
+  const { w, b, f, p } = home()
+  const titan = found(w, f, 'colony', 'titan', 'タイタン', 10000)
+  const lunar = found(w, f, 'colony', 'moon', '月', 10000)
+  for (const base of [titan, lunar]) {
+    for (const r of resources) base.stock[r] = base.reserves[r]
+  }
+  const copy = JSON.parse(JSON.stringify(w))
+  for (let i = 0; i < 3; i++) {
+    productionMonth(w)
+    productionMonth(copy)
+  }
+  expect(copy.bases[b.id].plant).toEqual(p)
+  expect(titan.plant!.made[14]).toBeGreaterThan(lunar.plant!.made[14])
+  const prices = Object.values(w.bases)
+    .filter((x) => x.kind === 'city')
+    .map((x) => x.plant!.price[28])
+  expect(new Set(prices).size).toBeGreaterThan(1)
+})

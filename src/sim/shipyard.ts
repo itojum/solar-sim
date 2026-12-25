@@ -1,0 +1,614 @@
+import { methodTech } from './methods'
+import { engineLimit, onboard, hold } from './depot'
+import type { Route } from '../orbit'
+import { empty, resources, dvLimit, record } from './core'
+import {
+  loadRatio,
+  hulls,
+  newFreighter,
+  wearForLeg,
+  servicePlan,
+  type ParkedHull,
+} from './freighter'
+import {
+  available,
+  berth,
+  canServe,
+  retireSpent,
+  recycleHull,
+  MAX_IDLE,
+} from './haul'
+import { shipyardLevel, yardPotential, hullParts, shipParts } from './industry'
+import { quoteYard, yardWork } from './yardBusiness'
+import { transfer } from './logistics'
+import { marketPrices } from './market'
+import { products } from './products'
+import { canLoad, costForLeg, load } from './shipCosts'
+import { separation } from './strategy'
+import { tariff } from './tariff'
+import type { Base, Goods, Ship, World } from './types'
+
+type Size = { mass: number; volume: number }
+export { hullParts, shipParts } from './industry'
+export type HullDelivery = {
+  hull: ParkedHull
+  buyer: string
+  priceCr: number
+}
+export type ShipOrder = HullDelivery & {
+  service?: '機関換装' | '大規模整備'
+  targetEngine?: number
+  targetId: string
+  started: number
+  stoppedSince?: number
+  days: number
+  progress: number
+  cost: Goods
+  parts: ReturnType<typeof hullParts>
+}
+
+export function yardCapacity(port: Base) {
+  return Math.ceil(shipyardLevel(port))
+}
+export function yardDays(port: Base, mass: number) {
+  return Math.ceil(
+    (14 + 8 * Math.sqrt(mass)) / Math.max(0.1, shipyardLevel(port)),
+  )
+}
+export function canBuild(port: Base, mass: number) {
+  if (
+    !(mass > 0) ||
+    !Number.isFinite(mass) ||
+    !port.plant ||
+    (port.shipOrders?.length ?? 0) >= yardCapacity(port)
+  )
+    return false
+  const parts = hullParts(mass)
+  return shipParts.every((id, index) => port.plant!.stock[id] >= parts[index])
+}
+export function consumeParts(port: Base, mass: number) {
+  const p = port.plant!
+  const parts = hullParts(mass)
+  for (let j = 0; j < shipParts.length; j++) {
+    const item = shipParts[j]
+    p.stock[item] -= parts[j]
+    p.used[item] += parts[j]
+  }
+}
+
+function ready(port: Base) {
+  return (
+    !port.blockade &&
+    port.status !== 'abandoned' &&
+    port.status !== 'evacuating'
+  )
+}
+function value(w: World, b: Base, cost: Goods) {
+  const prices = marketPrices(w, b.bodyId)
+  let total = 0
+  for (let i = 0; i < resources.length; i++) {
+    const r = resources[i]
+    total += cost[r] * (b.plant?.unitCost?.[i] ?? prices[r])
+  }
+  return total
+}
+function design(w: World, yard: Base, size: Size) {
+  const owner = w.factions[yard.ownerId]
+  const f = { ...owner, tech: methodTech(yard, '造船所', owner) }
+  const tech = f.tech.shipbuilding ?? 1
+  if (!hulls.some((h) => h.level <= tech && loadRatio(size, h) <= 1 + 1e-10))
+    return
+  const { className, maxMass, maxVolume, hullMass } = newFreighter(
+    f,
+    yard.id,
+    size,
+  )
+  const factor =
+    1 - shipyardLevel(yard) * (yard.bodyId === 'moon' ? 0.065 : 0.045)
+  const cost: Goods = {
+    water: 0.006 * hullMass,
+    metal: hullMass * factor,
+    energy: 0.6 * hullMass * factor * (1 - 0.09 * ((f.tech.energy ?? 1) - 1)),
+    fuel: 0,
+    food: 0,
+  }
+  const parts = hullParts(hullMass)
+  let assetCr = value(w, yard, cost)
+  for (let i = 0; i < parts.length; i++) {
+    const id = shipParts[i]
+    assetCr += parts[i] * (yard.plant?.unitCost?.[id] ?? products[id].price)
+  }
+  const hull: ParkedHull = {
+    engine: f.tech.propulsion,
+    originYard: yard.id,
+    builder: yard.ownerId,
+    acquisition: 'built',
+    ownerId: yard.ownerId,
+    bodyId: yard.bodyId,
+    home: yard.id,
+    className,
+    maxMass,
+    maxVolume,
+    hullMass,
+    assetCr,
+    built: w.day,
+    hullId: '',
+    voyage: 0,
+    usage: { buildTech: tech, dv: 0, wear: 0, days: 0, maintenanceCr: 0 },
+  }
+  return { cost, parts, hull }
+}
+
+// These two civilian hulls per Earth city predate the simulation. They never
+// enter newly founded colonies or appear on save restoration.
+export function seedFreighters(w: World) {
+  for (const id in w.bases) {
+    const port = w.bases[id]
+    if (port.kind !== 'city' || port.bodyId !== 'earth' || port.parked) continue
+    const pair: ParkedHull[] = []
+    for (let i = 0; i < 2; i++) {
+      const h = design(w, port, { mass: 480, volume: 660 })!.hull
+      h.acquisition = 'initial'
+      h.hullId = 'H-' + id + '-' + i
+      pair.push(h)
+    }
+    port.parked = pair
+  }
+}
+function allowed(w: World, from: Base, to: Base) {
+  return (
+    ready(from) &&
+    ready(to) &&
+    shipParts.every((i) =>
+      Number.isFinite(tariff(w, from.ownerId, to.ownerId, i)),
+    )
+  )
+}
+
+// Title passes at the yard. The buyer funds the actual repositioning leg,
+// bears voyage risk and cannot use the ship before its arrival. Domestic
+// reallocations move no treasury cash; assembly and flight still cost goods.
+function ferry(w: World, from: Base, to: Base, h: ParkedHull, stress = 0) {
+  if (from === to || !allowed(w, from, to) || !available(from, h)) return false
+  const buyer = w.factions[to.ownerId],
+    seller = w.factions[from.ownerId]
+  const vessel = onboard(buyer, h.engine)
+  const route = transfer(w, from.bodyId, to.bodyId, vessel)
+  if (!route) return false
+  const u = h.usage ?? {
+    buildTech: 1,
+    days: 0,
+    dv: 0,
+    wear: 0,
+    maintenanceCr: 0,
+  }
+  const service = servicePlan(
+    u.buildTech,
+    u.wear,
+    from.maintenancePaid ?? 1,
+    buyer.tech.navigation,
+  )
+  const wear = wearForLeg(route, service.wearRate)
+  if (
+    u.wear + wear >= 1 ||
+    (stress &&
+      !canServe(
+        to,
+        buyer,
+        { ...h, usage: { ...u, wear: u.wear + wear } },
+        stress,
+      ))
+  )
+    return false
+  const cost = costForLeg(vessel, route, 'cargo', {
+    port: from,
+    hullMass: h.hullMass,
+    reused: true,
+    upkeep: service.factor,
+  })
+  if (!canLoad(from, empty(), cost, 0.12)) return false
+  const expense = value(w, from, cost)
+  const priceCr =
+    buyer === seller ? 0 : h.assetCr * (1 - u.wear) * 1.08 + expense
+  if (buyer !== seller) {
+    if (!buyer.budget || !seller.budget || buyer.budget.reserves < priceCr)
+      return false
+    buyer.budget.reserves -= priceCr
+    seller.budget.reserves += priceCr
+  }
+  load(from, empty(), cost)
+  const id = 's' + w.serial++
+  const hull: ParkedHull = {
+    ...h,
+    acquisition: buyer === seller ? 'transfer' : 'purchase',
+    ownerId: buyer.id,
+    home: to.id,
+    bodyId: to.bodyId,
+    assetCr: priceCr || h.assetCr + expense,
+    usage: {
+      ...u,
+      days: u.days + route.arrive - route.depart,
+      dv: u.dv + route.dv,
+      wear: u.wear + wear,
+      maintenanceCr:
+        u.maintenanceCr + cost.metal * marketPrices(w, from.bodyId).metal,
+    },
+  }
+  w.ships[id] = {
+    id,
+    name: h.className + '「' + h.hullId + '」',
+    kind: 'cargo',
+    ownerId: buyer.id,
+    bodyId: from.bodyId,
+    originId: from.id,
+    targetId: to.id,
+    route,
+    trade: true,
+    cargo: empty(),
+    cost,
+    passengers: 0,
+    strength: 0,
+    engine: vessel.tech.propulsion,
+    dvLeft: dvLimit(vessel) - route.dv,
+    purpose: buyer === seller ? '配備のため回航' : '購入船を回航',
+    delivery: { hull, buyer: buyer.id, priceCr },
+  }
+  record(
+    w,
+    'launch',
+    buyer.name +
+      'が' +
+      from.name +
+      'から' +
+      to.name +
+      'へ' +
+      h.className +
+      'を回航',
+    [buyer.id, from.id, to.id, id],
+    from.bodyId,
+  )
+  return true
+}
+
+export function receiveHull(w: World, s: Ship) {
+  const d = s.delivery,
+    target = w.bases[s.targetId!]
+  if (!d || !s.route || s.route.arrive > w.day || w.ships[s.id] !== s) return
+  if (
+    target?.blockade &&
+    target.ownerId === d.buyer &&
+    target.status !== 'abandoned'
+  )
+    return
+  if (
+    target &&
+    target.ownerId === d.buyer &&
+    target.bodyId === s.route.to &&
+    ready(target)
+  )
+    berth(w, target, d.hull)
+  else
+    record(
+      w,
+      'crisis',
+      s.name + 'の配備先が失われ、船体を退役',
+      [d.buyer, s.id],
+      s.route.to,
+    )
+  delete w.ships[s.id]
+}
+
+function startBuild(
+  w: World,
+  b: Base,
+  target: Base,
+  size: Size,
+  stress: number,
+  minDV: number,
+) {
+  if (
+    (b.buildUntil ?? 0) > w.day ||
+    !allowed(w, b, target) ||
+    !quoteYard(w, b) ||
+    (b.shipOrders?.length ?? 0) >= yardCapacity(b)
+  )
+    return false
+  const designPlan = design(w, b, size)
+  if (!designPlan) return false
+  const { cost, hull, parts } = designPlan
+  if (engineLimit(hull.engine ?? 1) < minDV) return false
+  if (!canServe(target, w.factions[target.ownerId], hull, stress)) return false
+  if (!canBuild(b, hull.hullMass) || !canLoad(b, empty(), cost, 0.15))
+    return false
+  if (b.ownerId !== target.ownerId) {
+    const budget = w.factions[target.ownerId].budget
+    if (
+      !w.factions[b.ownerId].budget ||
+      !budget ||
+      budget.reserves < hull.assetCr * 1.08
+    )
+      return false
+  }
+  if (
+    b !== target &&
+    !transfer(w, b.bodyId, target.bodyId, w.factions[target.ownerId])
+  )
+    return false
+  const days = yardDays(b, hull.hullMass)
+  consumeParts(b, hull.hullMass)
+  load(b, empty(), cost)
+  hull.hullId = 'H-' + w.serial++
+  ;(b.shipOrders ??= []).push({
+    hull,
+    buyer: target.ownerId,
+    targetId: target.id,
+    started: w.day,
+    days,
+    progress: 0,
+    cost,
+    parts,
+    priceCr: hull.assetCr,
+  })
+  return true
+}
+
+function busyReason(port: Base) {
+  return port.shipOrders?.some((o) => o.service) ? '整備待ち' : '建造待ち'
+}
+export function requestFreighter(
+  w: World,
+  port: Base,
+  size: Size,
+  route?: Route,
+): boolean {
+  if (
+    !ready(port) ||
+    !Number.isFinite(size.mass + size.volume) ||
+    size.mass < 0 ||
+    size.volume < 0 ||
+    !(size.mass + size.volume > 0)
+  )
+    return false
+  retireSpent(w, port)
+  const f = w.factions[port.ownerId]
+  let stress = 0,
+    minimumDV = 0
+  if (route) {
+    if (route.from !== port.bodyId) return false
+    const back = transfer({ day: route.arrive + 1 }, route.to, route.from, f)
+    if (!back) return false
+    minimumDV = Math.max(route.cruise ? 0 : route.dv, back.dv)
+    stress = wearForLeg(route, 1) + wearForLeg(back, 1)
+  }
+  let count = 0
+  let obsolete: ParkedHull | undefined
+  for (const h of port.parked ?? []) {
+    count++
+    const wear = h.usage?.wear ?? 0
+    if (
+      loadRatio(size, h) <= 1 + 1e-10 &&
+      engineLimit(h.engine ?? f.tech.propulsion) >= minimumDV &&
+      (route ? canServe(port, f, h, stress) : wear < 0.7)
+    )
+      return false
+    if (wear >= 0.7 && (!obsolete || wear > (obsolete.usage?.wear ?? 0)))
+      obsolete = h
+  }
+  for (const id in w.ships) {
+    const s = w.ships[id]
+    if (s.delivery && s.targetId === port.id)
+      return hold(port, w.day, '配備船の到着待ち')
+    if (s.freighter?.home === port.id && s.ownerId === port.ownerId) {
+      count++
+      if (
+        s.returnRoute &&
+        s.returnRoute.arrive <= w.day + 30 &&
+        loadRatio(size, s.freighter) <= 1 + 1e-10
+      )
+        return false
+    }
+  }
+  if (route && beginOverhaul(w, port, size, minimumDV, stress)) return true
+  if (count > MAX_IDLE || (count === MAX_IDLE && !obsolete)) return false
+  for (const id in w.bases)
+    if (
+      w.bases[id].shipOrders?.some(
+        (o) => o.targetId === port.id && o.buyer === port.ownerId,
+      )
+    )
+      return hold(port, w.day, busyReason(w.bases[id]))
+  // Keep serviceable short-haul vessels until a replacement has actually
+  // been funded. A failed request must never consume a hull or its value.
+  function committed() {
+    hold(port, w.day, '建造・回航待ち')
+    if (count === MAX_IDLE && obsolete && port.parked) {
+      port.parked.splice(port.parked.indexOf(obsolete), 1)
+      if (!port.parked.length) delete port.parked
+      recycleHull(w, port, obsolete, '老朽船の更新')
+    }
+    return true
+  }
+  if (startBuild(w, port, port, size, stress, minimumDV)) return committed()
+  const alternatives: { b: Base; rank: number }[] = []
+  let closed: Base | undefined
+  for (const id in w.bases) {
+    const b = w.bases[id]
+    if (b === port || !ready(b)) continue
+    if (
+      !closed &&
+      b.ownerId === port.ownerId &&
+      b.businesses?.造船所?.state === '閉鎖'
+    )
+      closed = b
+    if (
+      !(
+        (b.parked?.length ?? 0) > 1 ||
+        Math.ceil(yardPotential(b)) > (b.shipOrders?.length ?? 0)
+      ) ||
+      !allowed(w, b, port)
+    )
+      continue
+    alternatives.push({
+      b,
+      rank:
+        separation(port.bodyId, b.bodyId) +
+        Number(port.ownerId !== b.ownerId) * 2,
+    })
+  }
+  alternatives.sort((a, b) => a.rank - b.rank)
+  // Limit Lambert evaluations when many mature colonies request tonnage.
+  for (const { b } of alternatives.slice(0, 3)) {
+    if (b.parked && b.parked.length > 1) {
+      const h = b.parked
+        .filter(
+          (old) =>
+            available(b, old) &&
+            engineLimit(old.engine ?? 1) >= minimumDV &&
+            loadRatio(size, old) <= 1 + 1e-10,
+        )
+        .sort((a, b) => (a.usage?.wear ?? 0) - (b.usage?.wear ?? 0))[0]
+      if (h && ferry(w, b, port, h, stress)) {
+        b.parked.splice(b.parked.indexOf(h), 1)
+        return committed()
+      }
+    }
+    if (startBuild(w, b, port, size, stress, minimumDV)) return committed()
+  }
+  // A mine without its own slip can also signal demand back to its home yard.
+  if (
+    closed &&
+    port.businesses?.造船所?.state !== '閉鎖' &&
+    transfer(w, closed.bodyId, port.bodyId, f)
+  )
+    quoteYard(w, closed)
+  return hold(
+    port,
+    w.day,
+    port.shipOrders?.some((o) => o.service)
+      ? '整備待ち'
+      : !port.parked?.length
+        ? '船不足'
+        : !yardCapacity(port)
+          ? '造船・改修先なし'
+          : '部材または建造枠不足',
+  )
+}
+
+export function advanceYards(w: World) {
+  for (const id in w.bases) {
+    const b = w.bases[id],
+      queue = b.shipOrders
+    if (!queue?.length) continue
+    const slots = yardCapacity(b)
+    for (let i = queue.length - 1; i >= 0; i--) {
+      const o = queue[i]
+      if (o.hull.ownerId !== b.ownerId || b.status === 'abandoned') {
+        queue.splice(i, 1)
+        continue
+      }
+      if (o.started >= w.day) continue
+      // A damaged / unstaffed yard must not monopolize an order forever.
+      // Other commissioned work has a known end date and is not a failure.
+      if (i >= slots) {
+        o.stoppedSince ??= w.day
+        if (w.day - o.stoppedSince + 1 >= 90) {
+          queue.splice(i, 1)
+          if (o.service) berth(w, b, o.hull)
+          else recycleHull(w, b, o.hull, '造船所の長期停止', o.cost.metal)
+          yardWork(b, o.priceCr, false)
+        }
+        continue
+      }
+      delete o.stoppedSince
+      if ((b.buildUntil ?? 0) > w.day) continue
+      if (++o.progress < o.days) continue
+      queue.splice(i, 1)
+      if (o.service) {
+        if (o.targetEngine) o.hull.engine = o.targetEngine
+        const usage = o.hull.usage!
+        usage.wear = restoredWear(usage.wear, usage.days, usage.dv)
+        usage.maintenanceCr += o.priceCr
+        yardWork(b, o.priceCr)
+        berth(w, b, o.hull)
+        continue
+      }
+      o.hull.built = w.day
+      yardWork(b, o.hull.assetCr)
+      const dest = w.bases[o.targetId]
+      if (!dest || dest.ownerId !== o.buyer || !ferry(w, b, dest, o.hull))
+        berth(w, b, o.hull)
+    }
+    if (!queue.length) delete b.shipOrders
+  }
+}
+
+// Irreversible pressure-cycle and radiation fatigue survive a refit.
+function restoredWear(wear: number, days: number, dv: number) {
+  return Math.min(wear, Math.max(wear * 0.55, days / 36000 + dv / 1170))
+}
+export function beginOverhaul(
+  w: World,
+  b: Base,
+  size: Size,
+  minDV: number,
+  stress: number,
+) {
+  if (
+    !b.parked?.length ||
+    (b.buildUntil ?? 0) > w.day ||
+    !ready(b) ||
+    !b.plant ||
+    (b.shipOrders?.length ?? 0) >= yardCapacity(b) ||
+    b.shipOrders?.some((o) => o.service)
+  )
+    return false
+  const f = w.factions[b.ownerId]
+  for (const h of b.parked) {
+    const u = h.usage
+    if (
+      !u ||
+      u.wear > 0.92 ||
+      !available(b, h) ||
+      loadRatio(size, h) > 1 + 1e-10
+    )
+      continue
+    const level = Math.max(methodTech(b, '造船所', f).propulsion, h.engine ?? 1)
+    const upgrade = level > (h.engine ?? 1)
+    if (engineLimit(level) < minDV || (!upgrade && u.wear < 0.5)) continue
+    const wear = restoredWear(u.wear, u.days, u.dv)
+    if (
+      (!upgrade && wear >= u.wear) ||
+      !canServe(b, f, { usage: { ...u, wear } }, stress)
+    )
+      continue
+    const mass = h.hullMass * ((upgrade ? 0.23 : 0) + 0.2 * u.wear)
+    const cost = { ...empty(), metal: mass, energy: mass * 1.2 }
+    if (!canBuild(b, mass) || !canLoad(b, empty(), cost, 0.1)) continue
+    const parts = hullParts(mass)
+    let priceCr = value(w, b, cost)
+    for (let j = 0; j < shipParts.length; j++) {
+      const i = shipParts[j]
+      priceCr += parts[j] * (b.plant.unitCost?.[i] ?? products[i].price)
+    }
+    const days = yardDays(b, mass)
+    consumeParts(b, mass)
+    load(b, empty(), cost)
+    b.parked.splice(b.parked.indexOf(h), 1)
+    ;(b.shipOrders ??= []).push({
+      service: upgrade ? '機関換装' : '大規模整備',
+      targetEngine: level,
+      hull: h,
+      buyer: b.ownerId,
+      targetId: b.id,
+      started: w.day,
+      days,
+      progress: 0,
+      cost,
+      parts,
+      priceCr,
+    })
+    hold(b, w.day, upgrade ? '機関換装中' : '整備待ち')
+    return true
+  }
+  return false
+}

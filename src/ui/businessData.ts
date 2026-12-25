@@ -1,0 +1,192 @@
+import { specialistShare } from '../sim/employment'
+import type { Base, Business, World } from '../sim/types'
+import { academic } from '../sim/labs'
+import { isService } from '../sim/services'
+import { enterprises, factorySlots } from '../sim/factories'
+
+export type Office = {
+  base: Base
+  name: string
+  level?: number
+  entry?: Business
+  state: Business['state'] | '未集計'
+}
+export type SortKey =
+  | 'rate'
+  | 'profit'
+  | 'reserves'
+  | 'losses'
+  | 'workers'
+  | 'tax'
+  | 'level'
+  | 'wage'
+  | 'payroll'
+
+// A closure is a historical record only. It cannot occupy a slot or
+// contribute its final cash balance to current operating totals.
+export function enterpriseLedger(w: World, bases: Base[]) {
+  const rows: Office[] = []
+  let slots = 0,
+    docks = 0,
+    factories = 0,
+    basics = 0,
+    services = 0,
+    yards = 0
+  for (const b of bases) {
+    const active = b.status !== 'abandoned'
+    if (active) {
+      slots += factorySlots(b, w.factions[b.ownerId])
+      if (b.kind !== 'station') docks++
+    }
+    const names = new Set(active ? enterprises(b) : [])
+    if (active && !b.businesses && !b.unmanned && b.academy?.seats) {
+      names.add('大学')
+      names.add('研究所')
+    }
+    for (const [name, e] of Object.entries(b.businesses ?? {}))
+      if (e.state === '閉鎖') names.add(name)
+    for (const name of names) {
+      const entry = b.businesses?.[name],
+        state = entry?.state ?? '未集計'
+      if (state !== '閉鎖') {
+        if (isService(name) || academic(name)) services++
+        else if (name === '造船所') yards++
+        else if (b.factories?.includes(name)) factories++
+        else basics++
+      }
+      const site =
+        name === '造船所'
+          ? b.facilities[5]
+          : b.facilities.find((v) => v.type === name)
+      const level = state !== '閉鎖' && site?.level ? site.level : undefined
+      rows.push({ base: b, name, level, entry, state })
+    }
+  }
+  return { rows, slots, docks, factories, yards, basics, services }
+}
+export function performanceTotals(rows: Office[]) {
+  let profit = 0,
+    tax = 0,
+    taxed = 0,
+    reserves = 0,
+    rate = 0,
+    reported = 0,
+    closed = 0
+  for (const { entry } of rows) {
+    if (!entry) continue
+    if (entry.state === '閉鎖') {
+      closed++
+      continue
+    }
+    if (entry.tax != null) {
+      tax += entry.tax
+      taxed++
+    }
+    profit += entry.profit
+    reserves += entry.reserves
+    rate += entry.rate
+    reported++
+  }
+  return {
+    reported,
+    closed,
+    tax: taxed ? tax : undefined,
+    profit: reported ? profit : undefined,
+    reserves: reported ? reserves : undefined,
+    rate: reported ? rate / reported : undefined,
+  }
+}
+export function sortedOffices(
+  rows: Office[],
+  key: SortKey,
+  ascending: boolean,
+) {
+  return rows.slice().sort((a, b) => {
+    const x = key === 'level' ? a.level : a.entry?.[key],
+      y = key === 'level' ? b.level : b.entry?.[key]
+    if (x == null || y == null) return Number(y != null) - Number(x != null)
+    return (x - y) * (ascending ? 1 : -1)
+  })
+}
+
+// Rates and pay are derived after summation. Averaging the individual
+// settlements' ratios would overweight small outposts.
+export type LaborPoint = [
+  force: number,
+  employed: number,
+  payroll: number,
+  incomeTax: number,
+  paidWorkers?: number,
+  premiums?: number,
+]
+export function laborTotals(bases: Base[]): LaborPoint | undefined {
+  let force = 0,
+    employed = 0,
+    payroll = 0,
+    paidWorkers = 0,
+    premiums = 0,
+    tax = 0,
+    seen = false
+  for (const b of bases) {
+    if (b.status === 'abandoned' || b.unmanned || !b.labor) continue
+    seen = true
+    force += b.labor.force
+    employed += b.labor.employed
+    payroll += b.labor.payroll
+    paidWorkers += b.labor.paidWorkers ?? b.labor.employed
+    tax += b.labor.incomeTax
+    premiums += b.insurance?.premiums ?? 0
+  }
+  return seen
+    ? [force, employed, payroll, tax, paidWorkers, premiums]
+    : undefined
+}
+
+export function laborMetrics([
+  force,
+  employed,
+  payroll,
+  incomeTax,
+  paidWorkers = employed,
+  premiums = 0,
+]: LaborPoint) {
+  const unemployed = Math.max(0, force - employed)
+  return {
+    force,
+    employed,
+    unemployed,
+    unemployment: force > 0 ? (100 * unemployed) / force : null,
+    paidWorkers,
+    wage: paidWorkers > 0 ? payroll / paidWorkers : null,
+    net:
+      paidWorkers > 0 ? (payroll - incomeTax - premiums) / paidWorkers : null,
+    payroll,
+    incomeTax,
+  }
+}
+export function staffing(entry?: Business) {
+  const target = entry?.openings ?? entry?.jobs
+  return target && entry?.workers != null ? entry.workers / target : undefined
+}
+export { creditAmount as pay } from './credits'
+
+export const laborTypes = [
+  '全区分',
+  '高度人材が必要',
+  '一般人材のみ',
+  '無人施設',
+] as const
+export function laborType(b: Base, name: string) {
+  return b.unmanned
+    ? '無人施設'
+    : specialistShare(name) > 0
+      ? '高度人材が必要'
+      : '一般人材のみ'
+}
+export function retained(entry?: Business) {
+  return entry?.state === '閉鎖' ||
+    entry?.workers == null ||
+    entry.openings == null
+    ? 0
+    : Math.max(0, entry.workers - entry.openings)
+}

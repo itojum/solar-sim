@@ -1,0 +1,349 @@
+import data from '../data/economy.json'
+import { localTech } from './localTech'
+import { installedTech } from './methods'
+import { installment, maintainWorks } from './construction'
+import { drawCapital } from './sales'
+import { shouldRebuildYard } from './yardBusiness'
+import { developFactories } from './industrialPolicy'
+import { clamp, empty, record, resources } from './core'
+import {
+  automatedYard,
+  installed,
+  industrialExpansion,
+  shipyardRequirement,
+} from './industry'
+import { conditions } from './environment'
+import { cityShare, habitatLimit, housingExpansion } from './habitat'
+import type { Base, Faction, Goods, World } from './types'
+
+type Investment = NonNullable<Base['construction']>
+
+// The founding expedition carries prefab accommodation sized to its crew.
+// An anchor and gravity system consumes much of the payload on small bodies.
+export function starterCapacity(bodyId: string, population: number) {
+  return Math.ceil(
+    population * (1 + 0.32 * conditions[bodyId].capacityRatio ** 0.6),
+  )
+}
+
+// Use days of ordinary local demand as a scale for industrial projects.
+// Storage is 270 days in a city, 960 on an outpost. The quoted amounts are
+// fixed when work starts, so migration cannot reduce a committed bill.
+function bill(
+  b: Base,
+  scale: number,
+  metal: number,
+  energy: number,
+  fuel: number,
+  water: number,
+): Goods {
+  const k = scale / (b.kind === 'city' ? 270 : 960)
+  return {
+    metal: b.reserves.metal * k * metal,
+    energy: b.reserves.energy * k * energy,
+    fuel: b.reserves.fuel * k * fuel,
+    water: b.reserves.water * k * water,
+    food: 0,
+  }
+}
+
+function automation(b: Base, f: Faction) {
+  return 1 / (1 + ((installedTech(b, 1, f).automation ?? 1) - 1) * 0.085)
+}
+
+export function maintenanceUnits(b: Base) {
+  let units = 0.35 * (b.industryProjects ?? 0)
+  for (const name of b.factories ?? [])
+    units +=
+      0.15 *
+      (1 + (b.businesses?.[name]?.expansion ?? 0)) *
+      (0.3 + 0.7 * (b.businesses?.[name]?.rate ?? 1))
+  for (let i = 0; i < b.facilities.length; i++) {
+    units += equipmentUpkeep(b, i)
+  }
+  if (!b.unmanned) {
+    // Idle rooms still require heat, pressure checks and coolant. Bound the
+    // ratio so legacy saves with very large nominal capacities remain usable.
+    units += Math.min(5, b.capacity / Math.max(1, b.population))
+  }
+  return units
+}
+
+// Standing maintenance keeps idle facilities viable. A working dry dock
+// and an orbital tether both require more upkeep than a production line.
+export function equipmentUpkeep(b: Base, i: number) {
+  const equipment = b.facilities[i]
+  if (!equipment?.level) return 0
+  const name = i === 5 ? '造船所' : equipment.type
+  const scale = i === 6 ? 6 : i === 5 ? (b.unmanned ? 6 : 3) : 1
+  return (
+    equipment.level * scale * (0.3 + 0.7 * (b.businesses?.[name]?.rate ?? 1))
+  )
+}
+
+export function monthlyMaintenance(b: Base, f: Faction): Goods {
+  if (b.status === 'abandoned') return empty()
+  const units = maintenanceUnits(b)
+  return bill(
+    b,
+    units * automation(b, f) * (1 + b.damage * 2),
+    0.105,
+    0.078,
+    0.05,
+    0.018,
+  )
+}
+
+const priorities = [2, 3, 1, 0, 4]
+
+function plan(b: Base, f: Faction) {
+  const levels = b.facilities
+  // Ensure domestic foundries can cover recurring repairs before a city
+  // expands its other industries or supplies off-world fleets.
+  if (b.kind === 'city' && levels[1].level < 4) return 1
+  for (const i of priorities) {
+    if (i === 3 && b.unmanned) continue
+    if (levels[i].level < 2) return i
+  }
+  if (
+    levels[5]?.level === 0 &&
+    shouldRebuildYard(b) &&
+    !shipyardRequirement(b, f)
+  )
+    return 5
+  // Add parallel habitat blocks as the previous ones fill up. Life support
+  // and food for the new residents must be backed by stocks at the site.
+  if (
+    !b.unmanned &&
+    b.population + (b.visitors ?? 0) >= b.capacity * 0.85 &&
+    b.stock.food > b.reserves.food * 0.45 &&
+    b.stock.water > b.reserves.water * 0.45 &&
+    b.stock.energy > b.reserves.energy * 0.45 &&
+    (b.kind !== 'colony' || b.status === 'stable') &&
+    b.capacity + 1 <= habitatLimit(b, f)
+  )
+    return -1
+
+  const additional = industrialExpansion(b, f)
+  if (
+    additional &&
+    ((b.industry ?? 0) < b.population / 1000 ||
+      (levels[1].level >= 3 && levels[2].level >= 3))
+  )
+    return -2
+  if (
+    b.bodyId === 'moon' &&
+    levels[5]?.level &&
+    levels[5].level < localTech(b, f).shipbuilding &&
+    (!b.businesses?.造船所 || b.businesses.造船所.profit > 0)
+  )
+    return -3
+
+  // Invest first in the process with the lowest local supply coverage.
+  let score = -Infinity,
+    best: number | undefined
+  for (const i of priorities) {
+    const r = resources[i]
+    if (levels[i].level >= 5 || (b.unmanned && i === 3)) continue
+    const need =
+      (-b.balance[r] / b.reserves[r]) * (b.kind === 'city' ? 270 : 960) +
+      0.38 * (5 - levels[i].level)
+    if (need > score) {
+      score = need
+      best = i
+    }
+  }
+  if (levels.length === 5 && !shipyardRequirement(b, f)) return 5
+  if (b.kind !== 'station' && !b.unmanned && b.population >= 1000) {
+    if (
+      levels.length === 6 &&
+      localTech(b, f).propulsion >= 4 &&
+      localTech(b, f).shipbuilding >= 4 &&
+      best === undefined
+    )
+      return 6
+  }
+  return best
+}
+
+export function nextInvestment(b: Base, f: Faction): Investment | undefined {
+  if (b.status === 'abandoned' || b.status === 'evacuating') return
+  if (b.construction) return b.construction
+  const target = plan(b, f)
+  if (target === undefined) return
+  const effort = automation(b, f)
+  let name: string, cost: Goods, months: number
+  let capacityAdded = 0,
+    industryAdded = 0
+  if (target === -2) {
+    industryAdded = industrialExpansion(b, f)
+    name = localTech(b, f).automation >= 3 ? '自動工場の増設' : '工業区の拡張'
+    cost = bill(
+      b,
+      effort * (0.4 + (2 * industryAdded) / installed(b)),
+      165,
+      65,
+      32,
+      18,
+    )
+    months = 15
+  } else if (target === -3) {
+    name = '月面造船所 Lv.' + (b.facilities[5].level + 1)
+    cost = bill(b, effort, 175, 96, 52, 22)
+    months = 18
+  } else if (target === -1) {
+    const housing = housingExpansion(b, f)
+    if (!housing) return
+    capacityAdded = housing.added
+    name = b.kind === 'city' ? '住宅地区の拡張' : '居住区の増設'
+    cost = bill(b, effort * housing.costFactor, 165, 72, 40, 28)
+    cost.metal = Math.max(
+      cost.metal,
+      data.resources.metal.demand *
+        Math.max(0.02, b.population / 1000) *
+        165 *
+        effort *
+        housing.costFactor,
+    )
+    months = 18
+  } else if (target === 5) {
+    name = b.unmanned ? automatedYard : '造船所'
+    cost = b.unmanned
+      ? bill(b, effort, 480, 285, 142, 65)
+      : bill(b, effort, 210, 110, 68, 35)
+    months = b.unmanned ? 42 : 24
+  } else if (target === 6) {
+    name = '軌道エレベーター'
+    cost = bill(b, effort, 940, 370, 210, 95)
+    months = 90
+  } else {
+    const level = b.facilities[target].level + 1
+    const weight = [0.85, 1.1, 1, 1.2, 0.95][target]
+    name = b.facilities[target].type + ' Lv.' + level
+    cost = bill(b, effort * weight * level, 34, 15, 8, 4)
+    months = Math.ceil(weight * level * 2.5)
+  }
+  return {
+    name,
+    target,
+    cost,
+    months,
+    spentMonths: 0,
+    capacityAdded,
+    industryAdded,
+  }
+}
+
+// Existing equipment takes priority over expansion. Pay each resource in
+// proportion to the work possible with the scarcest input, once each month.
+export function operateFacilities(w: World, b: Base, f: Faction) {
+  if (b.status === 'abandoned') return
+  if (!b.unmanned) {
+    if (b.kind === 'city') b.earthShare ??= cityShare(b)
+    const limit = habitatLimit(b, f)
+    // Legacy cities and newly conquered ports may exceed their engineering
+    // envelope. Mothball vacant rooms only. Occupants are never deleted here.
+    if (b.capacity > limit) {
+      const occupied = Math.ceil(b.population + (b.visitors ?? 0))
+      b.capacity = Math.min(b.capacity, Math.max(limit, occupied))
+    }
+    // Revalidate existing quotes as well as new plans. Previously paid
+    // installments stay spent, even if part of the site is unusable.
+    const pending = b.construction
+    if (pending?.target === -1) {
+      const room = Math.floor(limit - b.capacity)
+      if (room <= 0) delete b.construction
+      else pending.capacityAdded = Math.min(room, pending.capacityAdded)
+    }
+  }
+  const due = (b.maintenance = monthlyMaintenance(b, f))
+  let paid = 1
+  for (const r of resources) {
+    if (due[r] > 0) paid = Math.min(paid, b.stock[r] / due[r])
+  }
+  b.maintenancePaid = paid
+  maintainWorks(b)
+  if (b.meter)
+    for (let i = 0; i < resources.length; i++) {
+      const used = paid * due[resources[i]]
+      b.meter.inputs[i] += used
+      b.meter.used[i] += used
+    }
+  for (const r of resources)
+    b.stock[r] = Math.max(0, b.stock[r] - paid * due[r])
+  if (paid < 1) {
+    b.damage = clamp(b.damage + (1 - paid) * 0.034, 1)
+    return
+  }
+  if (
+    b.blockade ||
+    b.damage > 0.25 ||
+    b.unrest >= 65 ||
+    b.status === 'declining'
+  )
+    return
+  developFactories(w, b, f)
+  const project = nextInvestment(b, f)
+  if (!project) return
+  const { name, cost, target, capacityAdded, months } = project
+  const work = installment(b, months, project.spentMonths)
+  for (const r of resources) {
+    const floor =
+      r === 'metal' && b.recovery
+        ? 0.55
+        : b.kind === 'city'
+          ? r === 'metal'
+            ? 0.45
+            : 0.3
+          : r === 'metal' || r === 'fuel'
+            ? 0.15
+            : 0.26
+    if (
+      cost[r] &&
+      b.stock[r] - (cost[r] * work) / months < floor * b.reserves[r]
+    )
+      return
+  }
+  if (!b.unmanned && b.stock.food < b.reserves.food * 0.22) return
+  drawCapital(b, cost, months, work)
+  b.construction = project
+  project.spentMonths += work
+  if (project.spentMonths < months - 1e-9) return
+  delete b.construction
+  b.lastInvestment = {
+    day: w.day,
+    name,
+    cost,
+    capacityAdded,
+    industryAdded: project.industryAdded,
+  }
+  if (target === -2) {
+    b.industry = installed(b) + (project.industryAdded ?? 0)
+    b.industryProjects = (b.industryProjects ?? 0) + 1
+  } else if (target === -3) {
+    b.facilities[5].level++
+  } else if (target === -1) {
+    b.capacity += capacityAdded
+    b.housingProjects = (b.housingProjects ?? 0) + 1
+  } else if (target < 5) {
+    const facility = b.facilities[target]
+    facility.level = Math.min(5, facility.level + 1)
+    return
+  } else if (target === 5) {
+    b.facilities[5] = { type: name, level: 1 }
+    if (b.businesses) delete b.businesses.造船所
+    delete b.yardActivity
+  } else b.facilities.push({ type: name, level: 1 })
+  record(
+    w,
+    'development',
+    b.name +
+      'で' +
+      name +
+      (capacityAdded
+        ? 'が完了（収容力 +' + capacityAdded + '人）'
+        : 'が稼働を開始'),
+    [f.id, b.id],
+    b.bodyId,
+  )
+}

@@ -1,0 +1,226 @@
+span.combo {
+  position: relative;
+  display: inline-grid;
+  grid-template-columns: minmax(0, 1fr);
+  width: max-content;
+  max-width: min(100%, 26rem);
+  min-width: min(100%, 9.5rem);
+  font: inherit;
+  font-size: 0.9rem;
+  vertical-align: middle;
+  color: inherit;
+}
+span.combo .comboSizer {
+  grid-area: 1 / 1;
+  z-index: 1;
+  align-self: center;
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: left;
+  pointer-events: none;
+  color: inherit;
+  font: inherit;
+  line-height: 1.45;
+  margin: 0;
+  padding: 8px 36px 8px 12px;
+}
+span.combo.comboOpen .comboSizer {
+  visibility: hidden;
+}
+span.combo:not(.comboOpen) > input[role='combobox'] {
+  color: transparent;
+  text-shadow: none;
+}
+span.combo:not(.comboOpen) > input::placeholder {
+  color: transparent;
+}
+span.combo:has(> input:disabled) .comboSizer {
+  opacity: 0.46;
+}
+span.combo > input[role='combobox'] {
+  grid-area: 1 / 1;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  padding: 8px 32px 8px 11px;
+  height: 100%;
+  align-self: stretch;
+  cursor: pointer;
+  color: inherit;
+  font: inherit;
+  caret-color: var(--accent, #64dcff);
+}
+span.combo > input[role='combobox']:disabled {
+  opacity: 0.46;
+  cursor: default;
+}
+span.combo > input[role='combobox']:enabled:hover {
+  border-color: #527590;
+}
+span.combo > input[role='combobox']:focus {
+  border-color: #64dcff;
+  box-shadow: 0 0 0 2px #62ceff1a;
+  outline: none;
+  cursor: text;
+}
+.combo input::placeholder {
+  color: #92a9bf;
+  font-size: 0.89rem;
+  letter-spacing: 0;
+  font-weight: 400;
+}
+span.combo .comboArrow {
+  position: absolute;
+  inset: 0 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #b8cde4;
+  width: 31px;
+  margin: 0;
+  cursor: pointer;
+}
+.comboOpen .comboArrow > svg {
+  transform: rotate(180deg);
+  color: var(--accent, #64dcff);
+}
+.combo input:disabled ~ .comboArrow {
+  opacity: 0.45;
+  pointer-events: none;
+}
+.comboList {
+  position: fixed;
+  z-index: 1000;
+  background: #0d1929;
+  color: #deebfa;
+  border: 1px solid #354f69;
+  box-shadow: 0 12px 32px #0109149c;
+  border-radius: 8px;
+  padding: 4px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  font-size: 0.9rem;
+}
+.comboList [role='option'] {
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 35px;
+  padding: 7px 9px;
+  line-height: 1.42;
+  border-radius: 5px;
+  overflow-wrap: anywhere;
+  user-select: none;
+}
+.comboList [role='option'][aria-selected='true'] {
+  color: #70e0ff;
+}
+.comboList [role='option'][data-active] {
+  background: #16344d;
+}
+.comboList [role='option']:not([aria-disabled]):hover {
+  background: #204260;
+  color: white;
+}
+.comboList [role='option'][aria-disabled='true'] {
+  opacity: 0.4;
+  cursor: default;
+}
+.comboList [role='option'] > span {
+  flex: 1;
+}
+.comboGroup,
+.comboEmpty {
+  padding: 9px 10px;
+  font-size: 0.83rem;
+  color: #99b0c6;
+}
+.comboList .comboBody {
+  width: 21px;
+  height: 21px;
+  border-radius: 50%;
+  background-size: cover;
+  background-position: center;
+  flex: none;
+  box-shadow: inset -4px -2px 6px #000b;
+}
+.comboList .comboBody.satellite {
+  width: 16px;
+  height: 16px;
+  margin-left: 16px;
+}
+.form label > span.combo {
+  width: 72%;
+  min-width: 0;
+  max-width: 72%;
+}
+.form label > span.combo > input[role='combobox'] {
+  max-width: 100%;
+}
+.analysisNav span.combo {
+  width: max-content;
+  min-width: min(100%, 11rem);
+  max-width: min(100%, 30rem);
+}
+.an-tools > span.combo {
+  display: inline-grid;
+  gap: 0;
+}
+.an-tools label:has(.combo) {
+  flex-wrap: wrap;
+  max-width: 100%;
+}
+span.combo[style] {
+  min-width: 0;
+}
+
+.banner .combo.bodyTitle {
+  min-width: 0;
+  max-width: calc(100% - 48px);
+  font-size: 1.82rem;
+  font-weight: 700;
+}
+.combo.bodyTitle .comboSizer {
+  padding: 2px 32px 2px 0;
+  line-height: inherit;
+}
+.banner .combo.bodyTitle > input[role='combobox'] {
+  padding: 2px 30px 2px 0;
+  background: none;
+  border-color: transparent;
+  text-shadow: none;
+  letter-spacing: inherit;
+}
+.banner .combo.bodyTitle.comboOpen {
+  width: 218px;
+}
+.banner .combo.bodyTitle.comboOpen > input[role='combobox'] {
+  padding-left: 9px;
+  background: #0b1929e6;
+  border-color: #64dcff;
+  font-size: 1rem;
+  font-weight: 400;
+  letter-spacing: 0;
+  height: 36px;
+}
+.pickList .comboInline {
+  width: 100%;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  max-height: min(305px, calc(100vh - 96px));
+}
+.pickList .comboInline .comboArrow {
+  top: 11px;
+  pointer-events: none;
+}
+.comboList.comboInlineList {
+  position: relative;
+  min-height: 0;
+  padding: 0;
+  margin-top: 4px;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}

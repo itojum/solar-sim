@@ -1,0 +1,102 @@
+.settlement .an-tools button:last-child {
+  margin-left: auto;
+}
+.settlement .settlementGrid {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 310px), 1fr));
+}
+.settlement .settlementGrid > section {
+  background: #0d1a2b;
+  border: 1px solid var(--an-stroke);
+  border-radius: 9px;
+  padding: 16px 20px;
+}
+.settlement h3 {
+  gap: 8px;
+  font-size: 16px;
+  margin: 22px 0 12px;
+}
+.settlement .settlementGrid h3 {
+  margin-top: 0;
+}
+.settlement h3 svg {
+  color: var(--an-active);
+}
+.settlement dl {
+  margin: 0;
+}
+.settlement dl + dl {
+  border-top: 1px solid var(--an-stroke);
+  margin-top: 9px;
+  padding-top: 9px;
+}
+.settlement dl > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 5px 0;
+}
+.settlement dt,
+.settlement small {
+  color: var(--an-muted);
+}
+.settlement dd {
+  text-align: right;
+  margin: 0;
+}
+.settlement small {
+  display: block;
+  margin-top: 7px;
+}
+.settlement .lifeSupport {
+  margin: 20px 0;
+  border: 1px solid var(--an-stroke);
+  border-radius: 9px;
+  padding: 16px 20px;
+  background: #0d1a2b;
+}
+.settlement .lifeSupport .an-tools {
+  margin-bottom: 12px;
+}
+.settlement .lifeSupport .housing {
+  display: flex;
+  gap: 8px 30px;
+  align-items: center;
+  flex-wrap: wrap;
+  margin-bottom: 15px;
+  font-size: 13px;
+  color: var(--an-muted);
+}
+.settlement .lifeSupport .housing b {
+  font-size: 15px;
+  font-weight: 500;
+  color: #e7f5ff;
+  margin-left: 5px;
+}
+.settlement .lifeSupport :is(th, td) {
+  text-align: right;
+  font-size: 13px;
+  padding: 10px 12px;
+}
+.settlement .lifeSupport :is(th, td):first-child {
+  text-align: left;
+}
+.settlement .lifeSupport td:first-child span {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.settlement .lifeSupport td:nth-child(2) {
+  color: #a4b9d2;
+}
+.settlement .lifeSupport .an-note {
+  font-size: 13px;
+  margin: 12px 0 0;
+}
+.settlement .lifeSupport .supportWarning {
+  color: #ff8c77;
+  font-weight: 600;
+  margin-top: 0;
+}

@@ -1,0 +1,59 @@
+import type { Freight } from '../sim/freight'
+import type { World, Command, EventKind } from '../sim/types'
+import type { Grid } from '../orbit'
+export type Policy = Partial<Record<EventKind, 'stop' | 'slow' | 'keep'>>
+type GDP = {
+  nation: Record<string, number>
+  base: Record<string, number>
+  body: Record<string, number>
+}
+export type Sample = {
+  mix?: number[]
+  research?: Record<string, import('../sim/researchHistory').ResearchPoint>
+  cpi?: Record<string, number>
+  closing?: boolean
+  trade?: Record<string, [number, number]>
+  labor?: Record<
+    string,
+    [number, number, number, number, number?, number?, number?, number?]
+  >
+  gdp?: GDP
+  realGdp?: GDP
+  fiscal?: Record<string, number[]>
+  day: number
+  data: Record<string, number[]>
+  freight?: Freight
+  prices?: Record<string, number[]>
+  basePopulation?: Record<string, number>
+  population?: Record<string, number>
+}
+export type Save = {
+  closings?: import('./periods').Closing[]
+  average?: import('./periods').PeriodReport
+  version: 1 | 2 | 3
+  techFields?: number
+  fraction?: number
+  world: World
+  series: Sample[]
+}
+export type Request =
+  | { type: 'start'; seed: number; save?: Save }
+  | { type: 'speed'; speed: number }
+  | { type: 'policy'; policy: Policy }
+  | { type: 'command'; command: Command }
+  | { type: 'grid'; from: string; to: string; day?: number }
+  | { type: 'save'; slot: number }
+  | { type: 'analysis'; from?: import('./live').Cursor }
+export type Response =
+  | { type: 'applied'; success: boolean }
+  | {
+      type: 'frame'
+      world: World
+      speed: number
+      reset: boolean
+      renderDay: number
+    }
+  | { type: 'clock'; renderDay: number }
+  | { type: 'grid'; grid: Grid }
+  | { type: 'save'; slot: number; save: Save }
+  | { type: 'analysis'; save: Save; keep?: { events: number; samples: number } }

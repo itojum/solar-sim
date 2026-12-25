@@ -1,0 +1,173 @@
+import { clamp, YEAR } from './core'
+import type { Base, Faction } from './types'
+import { ageMonth, initializeAges, mortality } from './mortality'
+import { serviceAccess } from './services'
+import { localTech } from './localTech'
+// 0–19, 20–39, 40–64, 65+. Migration moves cohorts, not synthetic residents.
+export type Demography = {
+  groundMove?: { to: string; people: number; cause: string }
+  ages?: number[]
+  hazards?: number[]
+  lifeExpectancy?: number
+  healthyLife?: number
+  laborPressure?: number
+  seniorParticipation?: number
+  standardMortality?: number
+  young: number
+  adult: number
+  mature: number
+  elder: number
+  dailyBirth: number
+  dailyDeath: number
+  dailyWar: number
+  incoming: number
+  outgoing: number
+  births: number
+  deaths: number
+  war: number
+  crisis: number
+  recent: number[][]
+  trend: number[]
+  stress: number
+  transition: number
+}
+export function census(b: Base): Demography {
+  return (b.demography ??= {
+    young: 0.31,
+    adult: 0.29,
+    mature: 0.28,
+    elder: 0.12,
+    dailyBirth: 0,
+    dailyDeath: 0,
+    dailyWar: 0,
+    incoming: 0,
+    outgoing: 0,
+    births: 0,
+    deaths: 0,
+    war: 0,
+    crisis: 0,
+    recent: [],
+    trend: [],
+    stress: 0,
+    transition: 0,
+  })
+}
+// Additional labour-force share of the resident population. At the opening
+// census the historical 48% calibration already covers existing senior work.
+// A healthy-life improvement makes later retirement feasible, not compulsory.
+function reviewParticipation(b: Base, d: Demography) {
+  const l = b.labor
+  const shortage = l?.force
+    ? clamp(((l.vacancyRate ?? 0) - l.unemployment) / 0.16, 1)
+    : 0
+  // Change admission and retirement decisions more slowly than monthly bids.
+  const pressure = d.laborPressure ?? 0
+  d.laborPressure = pressure + (shortage - pressure) * 0.16
+  const ages = d.ages!
+  const available = ages[13] * 0.44 + ages[14] * 0.25 + ages[15] * 0.08
+  const health = clamp(((d.healthyLife ?? 65) - 65) / 12, 1)
+  const target = available * health * (0.48 + 0.52 * d.laborPressure)
+  const senior = d.seniorParticipation ?? 0
+  d.seniorParticipation = Math.min(available, senior + (target - senior) * 0.12)
+}
+
+export function participation(b: Base) {
+  const d = b.demography
+  const unpaidCare =
+    d && d.trend.length
+      ? 0.13 * d.young * (1 - serviceAccess(b, '保育')) +
+        0.16 * d.elder * (1 - serviceAccess(b, '介護'))
+      : 0
+  const base =
+    d && b.kind === 'city'
+      ? (0.48 * (d.adult + d.mature)) / 0.57 - unpaidCare
+      : 0.48
+  return clamp(base + (d?.seniorParticipation ?? 0), 0.6, 0.3)
+}
+export function planPopulation(
+  b: Base,
+  f: Faction,
+  space: number,
+  drugAvailability: number,
+  birthRate: number,
+  attrition: number,
+) {
+  if (b.unmanned || b.status === 'abandoned') {
+    b.growth = 0
+    return
+  }
+  const d = census(b)
+  if (b.kind === 'city') {
+    // Smaller families become more common as schooling and urban costs rise.
+    // Available housing and stronger employment allow the rate to recover.
+    const burden = clamp(
+      1.5 * (b.labor?.unemployment ?? 0) +
+        (b.households?.hardship ?? 0) * 0.4 +
+        b.unrest * 0.003 +
+        0.8 * (1 - (b.basicCoverage ?? 1)),
+      1,
+    )
+    const tech = localTech(b, f)
+    const progress = clamp(
+      ((b.academy?.education ?? 0.52) - 0.52) * 0.64 +
+        0.12 * (tech.automation - 1) +
+        0.07 * (tech.medicine - 1),
+      1,
+    )
+    const housing = clamp(space / 0.32, 1.5)
+    const perAdult =
+      0.003 * (1 - d.transition) +
+      0.053 -
+      0.003 * (1 - serviceAccess(b, '保育')) +
+      0.01 * housing -
+      0.01 * d.transition -
+      0.01 * (1 - Math.min(1, housing)) -
+      0.014 * d.stress
+    birthRate =
+      birthRate > 0
+        ? Math.max(0, d.adult * perAdult * Math.min(1, space / 0.06))
+        : 0
+    d.stress = burden
+    d.transition = progress
+  }
+  attrition = mortality(b, f, d, drugAvailability, attrition)
+  d.dailyBirth =
+    (b.population * birthRate * (1 + 0.012 * (f.bonuses['指導者'] || 0))) / YEAR
+  d.dailyDeath = (b.population * attrition) / YEAR
+  d.dailyWar = b.blockade
+    ? (b.population * (b.kind === 'city' ? 0.003 : 0.02)) / YEAR
+    : 0
+  b.growth = d.dailyBirth - d.dailyDeath - d.dailyWar
+}
+export function demographicMonth(b: Base) {
+  const d = b.demography
+  if (!d || !b.population || b.unmanned) return
+  const row = [d.births, d.deaths, d.war, d.crisis, d.incoming, d.outgoing]
+  const old = d.recent.length >= 12 ? d.recent.shift() : undefined
+  d.recent.push(row)
+  for (let i = 0; i < 6; i++)
+    d.trend[i] = (d.trend[i] ?? 0) + row[i] - (old?.[i] ?? 0)
+  // Cohort shares are normalized to the actual census. Losses from shortages
+  // are age-neutral. A move carries more early-career adults than retirees.
+  ageMonth(b, d)
+  reviewParticipation(b, d)
+  d.births = d.deaths = d.war = d.crisis = d.incoming = d.outgoing = 0
+}
+
+// Place each founding city at the midpoint of its share of the global
+// population. The population-weighted mean of the offsets is exactly zero.
+export function seedAgeStructure(cities: Base[], seed: number) {
+  const total = cities.reduce((sum, b) => sum + b.population, 0)
+  let before = 0
+  for (let i = 0; i < cities.length; i++) {
+    const b = cities[(i + (seed >>> 0)) % cities.length]
+    const offset = (2 * before + b.population) / total - 1
+    before += b.population
+    const d = census(b)
+    d.young = 0.31 + 0.065 * offset
+    d.adult = 0.29 + 0.025 * offset
+    d.mature = 0.28 - 0.025 * offset
+    d.elder = 0.12 - 0.065 * offset
+    initializeAges(d)
+  }
+}

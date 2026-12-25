@@ -1,0 +1,1096 @@
+import { employmentProtected, specialistShare } from '../sim/employment'
+import { Term } from './Research'
+import { ProductionMethod } from './ProductionMethod'
+import { useMemo, useState, useRef, useLayoutEffect } from 'react'
+import {
+  Factory,
+  Ship,
+  Warehouse,
+  ChevronDown,
+  ChevronUp,
+  ChevronRight,
+  ChevronLeft,
+  ArrowDownUp,
+} from 'lucide-react'
+import type { Base, Business, World } from '../sim/types'
+import { academic } from '../sim/labs'
+import { isService, serviceWork } from '../sim/services'
+import { factoryItems } from '../sim/factories'
+import { resources } from '../sim/core'
+import { corporateRate } from '../sim/tax'
+import { shipParts, industrySummary } from '../sim/industry'
+import { products, productionRestriction } from '../sim/products'
+import { date, names, amount } from './common'
+import { headcount, percentPoints, creditAmount } from './credits'
+import { Combo } from './Combo'
+import { FactoryProfile, RegionalFacilities } from './Factories'
+import {
+  enterpriseLedger,
+  laborType,
+  laborTypes,
+  retained,
+  performanceTotals,
+  sortedOffices,
+  pay,
+  staffing,
+  type SortKey,
+  type Office,
+} from './businessData'
+import './businesses.css'
+
+const priceLabel =
+  (rate: number) =>
+  (value?: number, signed = false) => {
+    const n = value == null ? undefined : value * rate
+    if (n == null) return '―'
+    const sign = signed && n > 0 ? '+' : ''
+    return sign + creditAmount(n) + ' Cr'
+  }
+const percent = (rate?: number) =>
+  percentPoints(rate == null ? undefined : rate * 100)
+const fullStaffing = (e?: Business) =>
+  percent(e?.jobs && e.workers != null ? e.workers / e.jobs : undefined)
+const tone = (v?: number) =>
+  v == null || v === 0 ? undefined : v > 0 ? 'green' : 'red'
+const headers = {
+  level: 'Lv.',
+  workers: '雇用 / 定員',
+  wage: '募集月給',
+  payroll: '給与費',
+  rate: '稼働率',
+  profit: '月間営業損益',
+  tax: '法人税',
+  reserves: '内部留保',
+  losses: '連続不採算',
+}
+const states = ['すべて', '稼働', '減産', '休止', '閉鎖', '未集計'] as const
+const perPage = 15
+export function BusinessState({ entry }: { entry?: Business }) {
+  return (
+    <span
+      className="bizBadge"
+      data-status={entry?.state}
+      title={entry?.reason || undefined}
+    >
+      {entry?.state ?? '未集計'}
+    </span>
+  )
+}
+
+function ReserveBar({ entry, rate }: { entry?: Business; rate: number }) {
+  const money = priceLabel(rate)
+  if (!entry?.capacity) return null
+  const ratio = Math.min(1, Math.max(0, entry.reserves / entry.capacity))
+  return (
+    <div
+      className="bizMeter"
+      title={'留保上限 ' + money(entry.capacity) + ' ・ ' + percent(ratio)}
+      role="meter"
+      aria-label="内部留保の充足率"
+      aria-valuenow={Number((100 * ratio).toFixed(1))}
+      aria-valuemin={0}
+      aria-valuemax={100}
+    >
+      <div
+        style={{
+          width: ratio * 100 + '%',
+          backgroundColor: ratio < 0.2 ? '#ff946e' : '#ebc26e',
+        }}
+      />
+    </div>
+  )
+}
+function Staff({ entry }: { entry?: Business }) {
+  if (entry?.workers == null || entry.jobs == null) return '―'
+  return (
+    <>
+      {amount(Math.round(entry.workers))} / {headcount(entry.jobs)}
+    </>
+  )
+}
+const quantity = creditAmount
+const persons = (n?: number) => (n == null ? '―' : headcount(n))
+function LaborBadge({ base, name }: { base: Base; name: string }) {
+  const category = laborType(base, name)
+  const specialist = category === '高度人材が必要'
+  return (
+    <span
+      className="bizTalent"
+      data-specialist={specialist}
+      title={
+        specialist
+          ? '必要人員の' +
+            percent(specialistShare(name, base)) +
+            'を高度人材で確保します。'
+          : category
+      }
+    >
+      {specialist
+        ? '高度人材 ' + percent(specialistShare(name, base))
+        : category}
+    </span>
+  )
+}
+function Hiring({ row }: { row: Office }) {
+  const { name, entry: e, base: b, state } = row
+  if (b.unmanned) return null
+  const share = specialistShare(name, b)
+  const closed = state === '閉鎖'
+  const protectedJobs = !closed && employmentProtected(b)
+  const target = e?.openings == null ? undefined : Math.ceil(e.openings * share)
+  const extra = retained(e)
+  return (
+    <section className="bizHiring" aria-label="人材と雇用調整">
+      <div className="bizStaff">
+        <LaborBadge base={b} name={name} />
+        {share > 0 && (
+          <span>
+            <Term
+              name="高度人材の雇用 / 必要数"
+              tip="雇用人数のうち高度人材の人数と、操業に必要な人員に高度人材の必要割合を掛けて切り上げた人数です。"
+            />{' '}
+            <b>
+              {persons(e?.specialists)} / {persons(target)}
+            </b>
+          </span>
+        )}
+        {protectedJobs && (
+          <span className="bizProtected">
+            <Term
+              name="雇用保護"
+              tip="地球の都市圏と、人口10万人・教育水準60%以上の安定した植民地が対象です。減産・休止時は新規採用を絞り、毎期約1.2%の自然退職と自発的な転職で調整します。倒産時は全員が職を失います。"
+            />
+          </span>
+        )}
+        {extra > 0 && (
+          <span>
+            <Term
+              name="必要人員を超える雇用"
+              tip="操業に必要な人数を上回って在籍している人です。休止中も在籍者の給与費がかかります。"
+            />{' '}
+            <b>{persons(extra)}</b>
+          </span>
+        )}
+      </div>
+      {e &&
+        (e.hired != null || e.departures != null || e.dismissed != null) && (
+          <div className="bizStaff">
+            <span>{closed ? '閉鎖時' : '最新決算（30日）'}</span>
+            <span>
+              新規採用 <b>{persons(e.hired)}</b>
+            </span>
+            <span>
+              離職（自然退職・転職など） <b>{persons(e.departures)}</b>
+            </span>
+            <span>
+              解雇{' '}
+              <b data-tone={e.dismissed ? 'red' : undefined}>
+                {persons(e.dismissed)}
+              </b>
+            </span>
+            {!closed && b.labor?.switches != null && (
+              <span>
+                <Term
+                  name="拠点全体の転職"
+                  tip="この拠点で在職中に、月給が8%を超えて上がる求人へ移った人数です。転職先の新規採用と転職元の離職にそれぞれ含まれます。"
+                />{' '}
+                <b>{persons(b.labor.switches)}</b>
+              </span>
+            )}
+          </div>
+        )}
+    </section>
+  )
+}
+
+export function BusinessDetail({
+  world,
+  row,
+  back,
+}: {
+  world: World
+  row: Office
+  back: () => void
+}) {
+  const rate = world.usdPerCr ?? 1
+  const money = priceLabel(rate)
+  const { name, entry: e, base: b, state } = row
+  const p = b.plant
+  const yard = name === '造船所'
+  const inputs = new Set<number>()
+  const outputs = factoryItems(name)
+  const summary = industrySummary(b, world.factions[b.ownerId])
+  const wage = e?.jobs === 0 ? undefined : e?.wage
+  const afterTax = e?.tax != null ? e.profit - e.tax : undefined
+  const localService = isService(name)
+  const school = academic(name)
+  if (school) {
+    inputs.add(2)
+    inputs.add(24)
+  }
+  const orders = localService
+    ? serviceWork(b, name, b.labor?.reference ?? 0, e?.hours ?? 40).demand
+    : 0
+  const expenses = (e?.cost ?? 0) + (e?.stockChange ?? 0)
+  const service = name === '軌道エレベーター' ? '軌道輸送' : '保管・整備'
+  for (const i of outputs) for (const [j] of products[i].recipe) inputs.add(j)
+  if (b.cycles) {
+    if (name === b.facilities[3]?.type && !b.unmanned) {
+      inputs.add(20)
+      inputs.add(2)
+      inputs.add(0)
+    }
+    if (name === b.facilities[4]?.type) {
+      inputs.add(2)
+      if (b.cycles.electrolysis) inputs.add(0)
+    }
+  }
+  if (yard) for (const j of [1, 2, 0, ...shipParts]) inputs.add(j)
+  const stock = (i: number) =>
+    i < resources.length ? b.stock[resources[i]] : p?.stock[i]
+  return (
+    <section className="bizBoard bizDetail" aria-label="施設の詳細">
+      <div className="bizHeading">
+        <button className="an-action" onClick={back}>
+          <ChevronLeft size={16} />
+          施設一覧に戻る
+        </button>
+        <strong>
+          {name}
+          {row.level != null && ' Lv.' + row.level}
+        </strong>
+        <span>
+          {b.name} ・ {names[b.bodyId]} ・ {world.factions[b.ownerId]?.name}
+        </span>
+        <BusinessState entry={e} />
+        {e?.closedDay != null && <span>閉鎖日 {date(e.closedDay)}</span>}
+      </div>
+      <div className="bizTotals">
+        <div>
+          生産方式<b>{e?.method ?? '―'}</b>
+        </div>
+        <div>
+          雇用 / 定員
+          <b>
+            <Staff entry={e} />
+          </b>
+        </div>
+        <div>
+          稼働率<b>{percent(e?.rate)}</b>
+          {e && (
+            <div className="bizMeter" data-status={state}>
+              <div style={{ width: e.rate * 100 + '%' }} />
+            </div>
+          )}
+        </div>
+        {school && b.academy ? (
+          <div>
+            <Term
+              name="教育水準"
+              tip="拠点の労働人口に対し、熟練工・技術者・研究資格者の人数を資格別に重み付けして計算します。国家の研究力上限に影響します。"
+            />
+            <b>{percent(b.academy.education)}</b>
+          </div>
+        ) : (
+          <div>
+            内部留保 / 上限
+            <b>
+              {money(e?.reserves)} / {money(e?.capacity)}
+            </b>
+            <ReserveBar rate={rate} entry={e} />
+          </div>
+        )}
+      </div>
+      <Hiring row={row} />
+      {!school && (
+        <ProductionMethod
+          b={b}
+          f={world.factions[b.ownerId]}
+          name={name}
+          rate={rate}
+        />
+      )}
+      <div className="bizStaff">
+        {e?.hours ? (
+          <span>
+            週の労働時間 <b>{quantity(e.hours)} 時間</b>
+          </span>
+        ) : null}
+        <span>
+          定員充足率 <b>{fullStaffing(e)}</b>
+        </span>
+        <span>
+          必要人員 <b>{e?.openings == null ? '―' : headcount(e.openings)}</b>
+        </span>
+        <span>
+          必要人員充足率 <b>{percent(staffing(e))}</b>
+        </span>
+        <span>
+          募集月給 <b>{wage == null ? '―' : pay(wage * rate) + ' Cr'}</b>
+        </span>
+        <span>
+          給与費（30日） <b>{money(e?.payroll)}</b>
+        </span>
+        <span>
+          実支給額（30日） <b>{money(e?.disbursed ?? e?.payroll)}</b>
+        </span>
+        <span>
+          未払給与残高 <b>{money(e?.arrears ?? 0)}</b>
+        </span>
+        <span>
+          当月の支出に占める給与費{' '}
+          <b>
+            {percent(
+              expenses > 0 && e?.payroll != null
+                ? e.payroll / expenses
+                : undefined,
+            )}
+          </b>
+        </span>
+      </div>
+      <p className="an-note">
+        {b.unmanned ? (
+          '無人施設に有人の定員はありません。'
+        ) : (
+          <>
+            定員は全稼働時の雇用枠です。
+            {school
+              ? '公的研究費、設備枠、現地の研究資格者数が大学と研究所の定員を制約します。'
+              : localService
+                ? '受注見込みと週の労働時間から定員を決めます。'
+                : yard
+                  ? '造船所は基本2人に受注残1件ごとに8人、直近の売上または再開見積もりがあればさらに8人を加え、施設レベルと自動化に応じた人員比率を掛けます。'
+                  : b.facilities[6]?.type === name
+                    ? '工業力と自動化水準で決まり、上限は60人です。'
+                    : b.factories?.includes(name)
+                      ? '加工工場は工業力と製品ごとの標準生産額から算出し、自動化が進むほど少なくなります。'
+                      : '基礎施設は工業力、業種別の標準人員、施設レベルで決まり、自動化が進むほど少なくなります。'}
+            人手不足なら労働時間を延ばし、失業が増えたときは短縮します。週32〜44時間が目安で、労働安全制度のある拠点では上限が42時間です。短いシフトでは同じ仕事をより多くの人で分担し、月給は労働時間に応じて変わります。
+          </>
+        )}
+      </p>
+      {school && b.academy && (
+        <div className="bizStaff">
+          <span>
+            拠点の研究予算（30日）{' '}
+            <b>
+              {b.academy.active ? money(b.academy.allowance) : '初回配分待ち'}
+            </b>
+          </span>
+          <span>
+            執行額（大学・研究所計）{' '}
+            <b>{b.academy.active ? money(b.academy.spent) : '初回決算待ち'}</b>
+          </span>
+          <span>
+            <Term
+              name="研究資格者"
+              tip="大学教員または研究所の研究者として採用できる人数です。他職種で就業している人や求職中の人も含みます。"
+            />{' '}
+            <b>{headcount(b.academy.scientists)}</b>
+          </span>
+          <span>
+            技術者資格 <b>{headcount(b.academy.engineers)}</b>
+          </span>
+          <span>
+            熟練工資格 <b>{headcount(b.academy.skilled)}</b>
+          </span>
+          <span>
+            <Term
+              name="実効研究者"
+              tip="研究者数に労働時間と電力・資材・設備の稼働状況を反映した、週40時間勤務相当の人数です。"
+            />{' '}
+            <b>{headcount(Math.floor(b.academy.power))}</b>
+          </span>
+        </div>
+      )}
+      <div className="bizIncome">
+        <div>
+          {school ? '公費受取（30日）' : '月間売上'}
+          <b>{money(e?.revenue)}</b>
+        </div>
+        <span>−</span>
+        <div>
+          月間費用<b>{money(e?.cost)}</b>
+        </div>
+        <span>＝</span>
+        <div>
+          月間営業損益
+          <b data-tone={tone(e?.profit)}>{money(e?.profit, true)}</b>
+        </div>
+        <div>
+          法人税<b>{money(e?.tax)}</b>
+        </div>
+        <div>
+          税引後損益<b data-tone={tone(afterTax)}>{money(afterTax, true)}</b>
+        </div>
+        <div>
+          連続不採算<b>{e ? e.losses + ' か月' : '―'}</b>
+        </div>
+      </div>
+      <div className="bizStaff">
+        {b.businesses?.[name]?.valueAdded != null && (
+          <span
+            title="直近の生産額から中間投入額を控除。売れ残りも当期の生産に含みます。"
+            tabIndex={0}
+          >
+            名目付加価値（直近30日）{' '}
+            <b>{money(b.businesses[name].valueAdded, true)}</b>
+          </span>
+        )}
+        {localService && (
+          <>
+            <span>
+              家計からの受注 <b>{money(orders)}</b>
+            </span>
+            <span>
+              受注の充足率{' '}
+              <b>
+                {percent(orders > 0 ? (e?.revenue ?? 0) / orders : undefined)}
+              </b>
+            </span>
+          </>
+        )}
+        {e?.soldCost != null && (
+          <span>
+            売上原価 <b>{money(e.soldCost)}</b>
+          </span>
+        )}
+        {e?.inventory != null && (
+          <span>
+            自社在庫の原価 <b>{money(e.inventory)}</b>
+          </span>
+        )}
+        {e?.stockChange != null && (
+          <span>
+            在庫原価の増減 <b>{money(e.stockChange, true)}</b>
+          </span>
+        )}
+        {e?.subsidy != null && (
+          <span>
+            企業補助金（30日） <b>{money(e.subsidy)}</b>
+          </span>
+        )}
+        <span>
+          再投資・出資 <b>{money(e?.reinvested)}</b>
+        </span>
+        {e?.investor && (
+          <span>
+            出資元 <b>{e.investor}</b>
+          </span>
+        )}
+        {!!e?.expansion && (
+          <span>
+            増設による能力増 <b>+{percent(e.expansion)}</b>
+          </span>
+        )}
+      </div>
+      <p className="bizCause">
+        {e?.reason || '初回集計待ち'}　
+        {state === '閉鎖' ? (
+          (e?.losses &&
+          e.losses >= 24 &&
+          !e.reserves &&
+          !e.reason.includes('業種転換')
+            ? '長期の赤字で運転資金が尽き、倒産しました。'
+            : '') +
+          '損益は閉鎖時の記録です。以下の在庫と単価は現在の拠点の値です。'
+        ) : (
+          <>
+            {yard &&
+              '造船所の売上相当額から建造・整備費と設備の固定費を差し引きます。'}
+            {localService &&
+              '家計から受けた注文のうち、人員と労働時間で提供できた分だけが売上になります。提供できなかったサービスは翌月に繰り越しません。'}
+            {school &&
+              '運営に必要な給与と電力・電子部品の費用を政府から受け取ります。大学の教育で一般労働者から熟練工、技術者、研究者へ資格を取得できます。'}
+            {!school && !yard && !localService && !outputs.length && (
+              <>
+                {name === '軌道エレベーター'
+                  ? '地表と軌道を結ぶ輸送施設です。居住区の拡張実績があると、天体によっては新たな入植枠が開きます。'
+                  : '物資を保管する施設です。'}
+                共用施設は売上を計上せず、設備費は維持費のみです。
+              </>
+            )}
+            {!!outputs.length &&
+              '自家消費分を含む引き渡し済みの販売分だけを計上します。未販売分は製造原価で保有し、販売時に平均原価で費用化します。廃棄・滅失は売上を生まず、費用になります。'}
+          </>
+        )}
+      </p>
+      {state !== '閉鎖' && row.level != null && (
+        <div className="factoryCapacity">
+          <span>
+            用途{' '}
+            <b>
+              {yard
+                ? '艦船の建造'
+                : outputs.length
+                  ? outputs.map((i) => products[i].name).join('・')
+                  : service}
+            </b>
+          </span>
+          {yard && (
+            <span>
+              実効レベル <b>{quantity(summary.shipyards)}</b>
+            </span>
+          )}
+          {outputs
+            .filter((i) => i < resources.length)
+            .map((i) => (
+              <span key={i}>
+                {products[i].name}の生産 / 日{' '}
+                <b>{quantity(summary.output[resources[i]])}</b>
+              </span>
+            ))}
+          <span>
+            拠点の損傷率 <b>{percent(b.damage)}</b>
+          </span>
+          <span>
+            維持費の充足率 <b>{percent(b.maintenancePaid)}</b>
+          </span>
+          {b.construction &&
+            b.facilities[b.construction.target]?.type === name && (
+              <span>
+                建設中{' '}
+                <b>
+                  {b.construction.name} ・{' '}
+                  {quantity(b.construction.spentMonths)} /{' '}
+                  {b.construction.months} 期
+                </b>
+              </span>
+            )}
+        </div>
+      )}
+      {!yard && outputs.length > 0 && (
+        <>
+          <strong>生産品と採算</strong>
+          <div className="an-scroll">
+            <table aria-label="生産品と採算">
+              <thead>
+                <tr>
+                  {[
+                    '品目',
+                    '直近の生産量',
+                    '現地単価',
+                    '製造原価',
+                    '単位利益',
+                    '在庫 / 目標',
+                    '1単位当たりの投入材',
+                  ].map((v) => (
+                    <th key={v}>{v}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {outputs.map((i) => {
+                  const cost = p?.productionCost?.[i]
+                  const margin =
+                    cost == null || !p ? undefined : p.price[i] - cost
+                  const reason = productionRestriction(
+                    b,
+                    world.factions[b.ownerId],
+                    i,
+                  )
+                  return (
+                    <tr key={i}>
+                      <td>
+                        {products[i].name}
+                        {reason && <small>{reason}</small>}
+                      </td>
+                      <td>{quantity(p?.made[i])}</td>
+                      <td>{money(p?.price[i])}</td>
+                      <td>{money(cost)}</td>
+                      <td data-tone={tone(margin)}>{money(margin, true)}</td>
+                      <td>
+                        {quantity(stock(i))} / {quantity(p?.target[i])}
+                      </td>
+                      <td className="bizMaterials">
+                        {products[i].recipe
+                          .map(([j, n]) => products[j].name + ' ' + quantity(n))
+                          .join('、') || '―'}
+                      </td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
+      {yard && (
+        <p className="an-note">
+          生産品　貨物船・旅客船・移民船・軍艦　／　この拠点の貨物船建造案件{' '}
+          {b.shipOrders?.length ?? 0} 隻　／　専用船の建造{' '}
+          {b.buildUntil != null && b.buildUntil > world.day ? '進行中' : 'なし'}
+        </p>
+      )}
+      {!!inputs.size && (
+        <>
+          <strong>主要投入材と拠点の備蓄</strong>
+          <div className="bizInputs">
+            {[...inputs].map((i) => (
+              <div key={i}>
+                <b>{products[i].name}</b>
+                <span>
+                  在庫{' '}
+                  <b data-tone={stock(i) === 0 ? 'red' : undefined}>
+                    {quantity(stock(i))}
+                  </b>
+                </span>
+                <span>
+                  在庫原価{' '}
+                  <b>{(stock(i) ?? 0) > 0 ? money(p?.unitCost?.[i]) : '―'}</b>
+                </span>
+              </div>
+            ))}
+          </div>
+        </>
+      )}
+      <p className="an-note">
+        売上・費用・税額は30日分です。各施設の黒字に
+        {percent(corporateRate)}
+        の法人税がかかります。在庫の増加は手元資金を減らします。内部留保は賃金や設備の増設、買収、新規参入に充てられます。余剰資金は家計への配当に回ります。所得税は実際に支給した額にかかります。
+      </p>
+    </section>
+  )
+}
+
+export function Businesses({
+  world,
+  bases,
+  openBase,
+}: {
+  world: World
+  bases: Base[]
+  openBase?: (id: string) => void
+}) {
+  const rate = world.usdPerCr ?? 1
+  const money = priceLabel(rate)
+  const [kind, select] = useState('')
+  const [labor, setLabor] = useState<(typeof laborTypes)[number]>('全区分')
+  const [state, choose] = useState<string>('すべて')
+  const [order, sort] = useState<{ key: SortKey; asc: boolean }>({
+    key: 'profit',
+    asc: false,
+  })
+  const [offset, move] = useState(0)
+  const ledger = useMemo(() => enterpriseLedger(world, bases), [world, bases])
+  const types = [...new Set(ledger.rows.map((row) => row.name))]
+  const matching = kind
+    ? ledger.rows.filter((row) => row.name === kind)
+    : ledger.rows
+  const ofType =
+    labor === '全区分'
+      ? matching
+      : matching.filter((row) => laborType(row.base, row.name) === labor)
+  const totals = performanceTotals(ofType)
+  const rows = sortedOffices(
+    state === 'すべて' ? ofType : ofType.filter((row) => row.state === state),
+    order.key,
+    order.asc,
+  )
+  const max = Math.max(0, Math.ceil(rows.length / perPage) - 1)
+  const page = Math.min(offset, max)
+  const multiple = bases.length > 1 || !!openBase
+  const [focus, setFocus] = useState<{ id: string; name: string }>()
+  const current =
+    focus &&
+    ledger.rows.find(
+      (row) => row.base.id === focus.id && row.name === focus.name,
+    )
+  const panel = useRef<HTMLDivElement>(null)
+  const scroll = useRef({ x: 0, y: 0, row: -1 })
+  const changed = useRef(false)
+  function show(next?: typeof focus) {
+    const table = panel.current?.querySelector('.an-scroll')
+    if (table && next)
+      scroll.current = {
+        x: table.scrollLeft,
+        y: table.scrollTop,
+        row: [...table.querySelectorAll('.bizName')].indexOf(
+          document.activeElement!,
+        ),
+      }
+    changed.current = true
+    setFocus(next)
+  }
+  useLayoutEffect(() => {
+    if (!changed.current) return
+    changed.current = false
+    const el = panel.current
+    if (!el) return
+    const table = el.querySelector('.an-scroll')
+    if (table && !focus) {
+      table.scrollTop = scroll.current.y
+      table.scrollLeft = scroll.current.x
+    }
+    el.scrollIntoView?.({ block: 'start' })
+    const previous = !focus
+      ? table?.querySelectorAll<HTMLButtonElement>('.bizName')[
+          scroll.current.row
+        ]
+      : undefined
+    ;(previous ?? el.querySelector('button'))?.focus({ preventScroll: true })
+  }, [focus])
+  if (current)
+    return (
+      <div ref={panel}>
+        <BusinessDetail world={world} row={current} back={() => show()} />
+      </div>
+    )
+  return (
+    <div ref={panel}>
+      <section className="bizBoard" aria-label="施設の経営状況">
+        <div className="bizHeading">
+          <strong>
+            <Factory size={18} />
+            施設一覧
+          </strong>
+          <span>
+            基礎施設　<b>{ledger.basics} 件</b>
+          </span>
+          <span>
+            専用工場　
+            <b>
+              {ledger.factories} / {ledger.slots} 枠
+            </b>
+          </span>
+          <span>
+            専用ドック　
+            <b>
+              {ledger.yards} / {ledger.docks} 枠
+            </b>
+          </span>
+          {ledger.services > 0 && (
+            <span>
+              サービス業　<b>{ledger.services} 件</b>
+            </span>
+          )}
+          {!!types.length && (
+            <Combo
+              value={kind}
+              aria-label="施設の種類"
+              onChange={(e) => {
+                select(e.target.value)
+                setLabor('全区分')
+                choose('すべて')
+                move(0)
+              }}
+            >
+              <option value="">すべての施設</option>
+              {types.map((name) => (
+                <option key={name} value={name}>
+                  {name}
+                </option>
+              ))}
+            </Combo>
+          )}
+        </div>
+        {!ledger.rows.length ? (
+          <p className="an-note">設置済みの施設や閉鎖記録はありません。</p>
+        ) : (
+          <>
+            <div
+              className="bizFilters bizLaborFilter"
+              role="group"
+              aria-label="人材区分"
+            >
+              <span>人材区分</span>
+              {laborTypes.map((label) => {
+                const count =
+                  label === '全区分'
+                    ? matching.length
+                    : matching.filter(
+                        (row) => laborType(row.base, row.name) === label,
+                      ).length
+                if (label === '無人施設' && !count && labor !== label)
+                  return null
+                return (
+                  <button
+                    key={label}
+                    aria-pressed={labor === label}
+                    onClick={() => {
+                      setLabor(label)
+                      choose('すべて')
+                      move(0)
+                    }}
+                  >
+                    {label}
+                    <b>{count}</b>
+                  </button>
+                )
+              })}
+            </div>
+            <div className="bizTotals">
+              <div>
+                現存施設<b>{ofType.length - totals.closed} 件</b>
+              </div>
+              <div>
+                平均稼働率<b>{percent(totals.rate)}</b>
+              </div>
+              <div>
+                月間営業損益
+                <b data-tone={tone(totals.profit)}>
+                  {money(totals.profit, true)}
+                </b>
+              </div>
+              <div>
+                法人税（30日）<b>{money(totals.tax)}</b>
+              </div>
+              <div>
+                内部留保<b>{money(totals.reserves)}</b>
+              </div>
+            </div>
+            <div className="bizBar">
+              <div className="bizFilters" role="group" aria-label="施設の状態">
+                {states.map((s) => {
+                  const count =
+                    s === 'すべて'
+                      ? ofType.length
+                      : ofType.filter((row) => row.state === s).length
+                  if (s === '未集計' && !count) return null
+                  return (
+                    <button
+                      key={s}
+                      data-status={s}
+                      aria-pressed={state === s}
+                      onClick={() => {
+                        choose(s)
+                        move(0)
+                      }}
+                    >
+                      {s}
+                      <b>{count}</b>
+                    </button>
+                  )
+                })}
+              </div>
+              {max > 0 && (
+                <div className="bizPages">
+                  <button
+                    aria-label="施設の前のページ"
+                    disabled={page === 0}
+                    onClick={() => move(page - 1)}
+                  >
+                    <ChevronLeft size={15} />
+                  </button>
+                  {page + 1} / {max + 1}
+                  <button
+                    aria-label="施設の次のページ"
+                    disabled={page === max}
+                    onClick={() => move(page + 1)}
+                  >
+                    <ChevronRight size={15} />
+                  </button>
+                </div>
+              )}
+            </div>
+            <div
+              className="an-scroll"
+              key={[order.key, order.asc, state, page, kind, labor].join('/')}
+            >
+              <table aria-label="施設の採算と稼働">
+                <thead>
+                  <tr>
+                    <th>施設・生産品</th>
+                    {multiple && <th>拠点</th>}
+                    <th>状態</th>
+                    {(Object.keys(headers) as SortKey[]).map((k) => {
+                      const Icon =
+                        order.key !== k
+                          ? ArrowDownUp
+                          : order.asc
+                            ? ChevronUp
+                            : ChevronDown
+                      return (
+                        <th
+                          key={k}
+                          aria-sort={
+                            order.key !== k
+                              ? 'none'
+                              : order.asc
+                                ? 'ascending'
+                                : 'descending'
+                          }
+                        >
+                          <button
+                            onClick={() => {
+                              sort({
+                                key: k,
+                                asc: order.key === k && !order.asc,
+                              })
+                              move(0)
+                            }}
+                          >
+                            {headers[k]}
+                            <Icon size={13} />
+                          </button>
+                        </th>
+                      )
+                    })}
+                    <th>状態・閉鎖の理由</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {rows
+                    .slice(page * perPage, (page + 1) * perPage)
+                    .map(({ base: b, name, entry, state, level }) => {
+                      const dock = name === '造船所'
+                      const Icon = dock
+                        ? Ship
+                        : level != null
+                          ? Warehouse
+                          : Factory
+                      return (
+                        <tr key={b.id + '|' + name}>
+                          <td>
+                            <button
+                              className="bizName"
+                              onClick={() => show({ id: b.id, name })}
+                            >
+                              <Icon size={16} />
+                              {name}
+                              <ChevronRight size={14} />
+                            </button>
+                            <small>
+                              {dock
+                                ? b.unmanned
+                                  ? '自動造船所'
+                                  : '艦船の建造'
+                                : academic(name)
+                                  ? '研究・高等教育'
+                                  : isService(name)
+                                    ? '地域サービス'
+                                    : factoryItems(name)
+                                        .map((i) => products[i].name)
+                                        .join('・') ||
+                                      (name === '軌道エレベーター'
+                                        ? '軌道輸送'
+                                        : '保管・整備')}
+                            </small>
+                          </td>
+                          {multiple && (
+                            <td>
+                              {openBase ? (
+                                <button onClick={() => openBase(b.id)}>
+                                  {b.name}
+                                  <ChevronRight size={13} />
+                                </button>
+                              ) : (
+                                b.name
+                              )}
+                              <small>
+                                {names[b.bodyId]} ・{' '}
+                                {world.factions[b.ownerId]?.name}
+                              </small>
+                            </td>
+                          )}
+                          <td>
+                            <BusinessState entry={entry} />
+                            <small>
+                              <LaborBadge base={b} name={name} />
+                            </small>
+                            {state === '閉鎖' && entry?.closedDay != null && (
+                              <small>{date(entry.closedDay)}</small>
+                            )}
+                          </td>
+                          <td>{level ?? '―'}</td>
+                          <td>
+                            <Staff entry={entry} />
+                            {retained(entry) > 0 && (
+                              <small className="bizProtected">
+                                {employmentProtected(b) ? '雇用保護・' : ''}
+                                必要数超過 {headcount(retained(entry))}
+                              </small>
+                            )}
+                            <small>定員充足率 {fullStaffing(entry)}</small>
+                            {entry?.openings != null &&
+                              entry.openings !== entry.jobs && (
+                                <small>
+                                  必要 {headcount(entry.openings)} ・
+                                  必要人員充足率 {percent(staffing(entry))}
+                                </small>
+                              )}
+                            <small>
+                              {entry?.method ?? '―'}
+                              {!!entry?.hours &&
+                                ' ・ 週' + entry.hours + '時間'}
+                            </small>
+                          </td>
+                          <td>
+                            {entry?.jobs === 0 || entry?.wage == null
+                              ? '―'
+                              : pay(entry.wage * rate) + ' Cr'}
+                          </td>
+                          <td>{money(entry?.payroll)}</td>
+                          <td>
+                            {percent(entry?.rate)}
+                            {entry && (
+                              <div className="bizMeter" data-status={state}>
+                                <div
+                                  style={{ width: 100 * entry.rate + '%' }}
+                                />
+                              </div>
+                            )}
+                          </td>
+                          <td
+                            data-tone={tone(entry?.profit)}
+                            title={
+                              entry
+                                ? (entry.profit * rate).toLocaleString('ja-JP')
+                                : undefined
+                            }
+                          >
+                            {money(entry?.profit, true)}
+                          </td>
+                          <td
+                            title={
+                              entry?.tax == null
+                                ? undefined
+                                : (entry.tax * rate).toLocaleString('ja-JP')
+                            }
+                          >
+                            {money(entry?.tax)}
+                          </td>
+                          <td
+                            title={
+                              entry
+                                ? (entry.reserves * rate).toLocaleString(
+                                    'ja-JP',
+                                  )
+                                : undefined
+                            }
+                          >
+                            {money(entry?.reserves)}
+                            <ReserveBar rate={rate} entry={entry} />
+                          </td>
+                          <td>{entry ? entry.losses + ' か月' : '―'}</td>
+                          <td className="bizReason">
+                            {entry?.reason || (entry ? '―' : '初回集計待ち')}
+                            {!!entry?.reinvested && (
+                              <small>再投資 {money(entry.reinvested)}</small>
+                            )}
+                          </td>
+                        </tr>
+                      )
+                    })}
+                </tbody>
+              </table>
+              {!rows.length && (
+                <p className="an-note">この状態の施設はありません。</p>
+              )}
+            </div>
+            <p className="an-note">
+              雇用人数・全稼働時の定員・操業に必要な人員は最新値です。施設名を選ぶと、売上・費用と主要投入材を確認できます。月給は現在の募集額です。給与費・営業損益・法人税は決算期間の30日分です。上の合計と平均は選択した施設の種類と人材区分に該当する現存施設のみを対象とし、未集計の値を除きます。閉鎖した施設は枠を使いません。
+            </p>
+          </>
+        )}
+      </section>
+      {bases.length === 1 && bases[0].status !== 'abandoned' ? (
+        <FactoryProfile b={bases[0]} f={world.factions[bases[0].ownerId]} />
+      ) : (
+        openBase && (
+          <RegionalFacilities w={world} bases={bases} openBase={openBase} />
+        )
+      )}
+    </div>
+  )
+}

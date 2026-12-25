@@ -1,0 +1,33 @@
+.freightTotals {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(155px, 1fr));
+  gap: 12px;
+  margin-bottom: 20px;
+}
+.freightTotals > div {
+  color: #acc3d9;
+  background: #101f32;
+  border: 1px solid #243951;
+  padding: 14px 18px;
+  border-radius: 8px;
+}
+.freightTotals b {
+  display: block;
+  color: #ecf7ff;
+  font-size: 1.44rem;
+  margin-top: 4px;
+}
+.freightLog {
+  max-height: 45vh;
+}
+.freightLog th {
+  position: sticky;
+  top: 0;
+}
+.freightLog small {
+  display: block;
+  color: #a1bbce;
+}
+.freightLog .loss {
+  color: #ffa590;
+}

@@ -1,0 +1,88 @@
+import { it, expect } from 'vitest'
+import { createWorld, step } from './index'
+import { normal, processRecipe, products } from './products'
+import { learnCluster, replacementDesk, compileMethod } from './process'
+
+it('uses the installed machinery, preserving a strict input dependency order', () => {
+  const w = createWorld(2026)
+  for (let day = 0; day < 30; day++) step(w)
+  const b = w.bases.b0
+  const levels = b.equipment!.医薬品工場.levels
+  levels.automation = 1
+  w.factions[b.ownerId].tech.automation = 5
+  expect(processRecipe(b, 28)).toEqual(products[28].recipe)
+  levels.automation = 5
+  const next = processRecipe(b, 28)
+  expect(next.find(([id]) => id === 25)?.[1]).toBeGreaterThan(0)
+  expect(next.find(([id]) => id === 2)?.[1]).toBeGreaterThan(1.45)
+  for (let i = 0; i < 40; i++)
+    for (const [id, n] of compileMethod(products[i].recipe, 5, i)) {
+      expect(id).toBeLessThan(i)
+      expect(n).toBeGreaterThan(0)
+    }
+})
+
+it('charges only actual equipment deliveries and protects payroll', () => {
+  const w = createWorld(2026)
+  for (let day = 0; day < 30; day++) step(w)
+  const b = w.bases.b0
+  const name = '冶金工場'
+  const shop = b.businesses![name]
+  b.factories = [name]
+  b.equipment![name].levels.automation = 5
+  Object.assign(shop, { rate: 1, arrears: 0, payroll: 20, reserves: 120 })
+  const desk = replacementDesk()
+  desk.order(b, 1000)
+  expect(desk.budget[26]).toBeGreaterThan(0)
+  desk.delivered[26] = 0.5
+  desk.settle(b)
+  expect(shop.reserves).toBeCloseTo(120 - 1.8 * 0.65 * 0.5)
+  shop.arrears = 1
+  desk.order(b, 1000)
+  expect(desk.budget[26]).toBe(0)
+})
+
+it('learning by doing rewards local suppliers, then decays when production stops', () => {
+  const w = createWorld(2026)
+  for (let day = 0; day < 30; day++) step(w)
+  const b = w.bases.b0
+  const name = '冶金工場'
+  const gear = b.equipment![name]
+  const train = () => learnCluster(b, name, [15], normal, products, 1000)
+  const made = b.plant!.made
+  gear.cluster = 0
+  made[15] = 1000
+  made[7] = 0
+  train()
+  const solo = gear.cluster
+  gear.cluster = 0
+  made[7] = 100
+  train()
+  const network = gear.cluster
+  expect(network).toBeGreaterThan(solo)
+  made[15] = 0
+  train()
+  expect(gear.cluster).toBeLessThan(network)
+})
+
+it('settles routine equipment renewal only for delivered goods, across all buyers', () => {
+  const w = createWorld(2026)
+  for (let d = 0; d < 30; d++) step(w)
+  const b = w.bases.b0,
+    p = b.plant!,
+    desk = replacementDesk()
+  const balances = () =>
+    Object.values(b.businesses!).reduce((n, x) => n + x.reserves, 0)
+  const before = balances(),
+    paid = p.privateOrders ?? 0
+  desk.order(b, 100)
+  desk.delivered[24] = 0.25
+  desk.delivered[25] = 0.75
+  p.salePrice = p.price.slice()
+  const value =
+    desk.budget[24] * p.price[24] * 0.25 + desk.budget[25] * p.price[25] * 0.75
+  expect(value).toBeGreaterThan(0)
+  desk.settle(b)
+  expect(before - balances()).toBeCloseTo(value, 4)
+  expect(p.privateOrders! - paid).toBeCloseTo(value, 4)
+})

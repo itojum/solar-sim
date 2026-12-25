@@ -1,0 +1,147 @@
+import { describe, it, expect } from 'vitest'
+import {
+  position,
+  propagate,
+  grid,
+  plan,
+  lambert,
+  elementsAt,
+  orbitPath,
+  type Vec3,
+} from './index'
+const epoch = 9496.5
+function distance(a: Vec3, b: Vec3) {
+  return Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2])
+}
+
+describe('JPL long-term ephemeris', () => {
+  // JPL Horizons, 2026-01-01 00:00 TDB, heliocentric geometric vectors in J2000 ecliptic axes.
+  // https://ssd.jpl.nasa.gov/api/horizons.api?format=text&COMMAND=9&CENTER=500%4010&EPHEM_TYPE=VECTORS&VEC_TABLE=1&OUT_UNITS=AU-D&CSV_FORMAT=YES&TLIST=2461041.5
+  // COMMAND=1…9 are the planetary system barycenters. Values rounded to 10 decimal places.
+  const horizons: Record<string, Vec3> = {
+    mercury: [-0.2152013044, -0.4092076157, -0.0137032696],
+    venus: [0.0888772496, -0.7217623823, -0.0150440566],
+    earth: [-0.1742697585, 0.9677856743, -0.0000568661],
+    mars: [0.3405796769, -1.3870020159, -0.0374172268],
+    jupiter: [-1.6940030302, 4.9288827146, 0.0174262399],
+    saturn: [9.5073433652, 0.2577384578, -0.3829355285],
+    uranus: [9.8803179752, 16.8000154098, -0.0657197991],
+    neptune: [29.8721200409, 0.5189394632, -0.6990671752],
+    pluto: [19.2279188462, -29.652380033, -2.3875253755],
+  }
+  it.each(Object.entries(horizons))(
+    'locates %s within 0.2% of its Horizons distance at the start epoch',
+    (body, reference) => {
+      expect(
+        distance(position(body, epoch), reference) / Math.hypot(...reference),
+      ).toBeLessThan(0.002)
+    },
+  )
+  it('applies the quadratic Pluto correction after one century', () => {
+    const p = elementsAt('pluto', 36525)
+    expect(p.i).toBeCloseTo(17.14104761, 8)
+    expect(p.mean).toBeCloseTo(
+      238.96535011 + 145.18042903 - p.peri - 0.01262724,
+      9,
+    )
+  })
+  it('shares position and fixed-date ellipse orientation including lunar offset', () => {
+    for (const body of [...Object.keys(horizons), 'moon']) {
+      const path = orbitPath(body, epoch, 24)
+      expect(path).toHaveLength(25)
+      expect(path[0]).toEqual(position(body, epoch))
+      expect(path[24]).toEqual(path[0])
+      const { a, e, i, node } = elementsAt(body, epoch)
+      const center: Vec3 =
+        body === 'moon' ? position('earth', epoch) : [0, 0, 0]
+      const n = (node * Math.PI) / 180
+      for (const p of path) {
+        const r = distance(p, center)
+        expect(r).toBeGreaterThanOrEqual(a * (1 - e) - 1e-12)
+        expect(r).toBeLessThanOrEqual(a * (1 + e) + 1e-12)
+        expect(p[2] - center[2]).toBeCloseTo(
+          Math.tan((i * Math.PI) / 180) *
+            ((p[1] - center[1]) * Math.cos(n) -
+              (p[0] - center[0]) * Math.sin(n)),
+          10,
+        )
+      }
+    }
+  })
+  it('keeps J2000 orientation and outer-planet corrections', () => {
+    expect(
+      distance(position('mars', 0), [1.39066086, -0.01397394, -0.03459015]),
+    ).toBeLessThan(1e-8)
+    expect(
+      distance(
+        position('neptune', epoch),
+        [29.86791379, 0.49972138, -0.6985597],
+      ),
+    ).toBeLessThan(1e-8)
+  })
+})
+
+describe('Solar transfers', () => {
+  it('finds an eight-to-nine month Earth–Mars flight with a 7 km/s budget', () => {
+    const flight = plan('earth', 'mars', epoch, 7)!
+    const duration = flight.arrive - flight.depart
+    expect(flight.dv).toBeLessThanOrEqual(7)
+    expect(flight.depart).toBeGreaterThanOrEqual(epoch)
+    expect(duration).toBeGreaterThanOrEqual(240)
+    expect(duration).toBeLessThanOrEqual(275)
+    expect(
+      distance(
+        propagate(flight.r1, flight.v1, duration),
+        position('mars', flight.arrive),
+      ),
+    ).toBeLessThan(1e-8)
+  })
+
+  it('propagates Lambert states both ways for hyperbolic and elliptical transfers', () => {
+    for (const days of [50, 190, 255, 340]) {
+      const r1 = position('earth', epoch),
+        r2 = position('mars', epoch + days)
+      const { v1, v2 } = lambert(r1, r2, days)!
+      expect(distance(propagate(r1, v1, days), r2)).toBeLessThan(1e-8)
+      expect(distance(propagate(r2, v2, -days), r1)).toBeLessThan(1e-8)
+    }
+    expect(lambert([1, 0, 0], [-1, 0, 0], 200)).toBeNull()
+  })
+
+  it('handles the lunar and outer-system timescales', () => {
+    for (const to of ['moon', 'jupiter', 'saturn', 'uranus', 'neptune']) {
+      const route = plan('earth', to, epoch, to === 'moon' ? 5 : 25)!
+      const dt = route.arrive - route.depart
+      if (to === 'moon') expect(dt).toBeLessThanOrEqual(3)
+      expect(
+        distance(propagate(route.r1, route.v1, dt), position(to, route.arrive)),
+      ).toBeLessThan(1e-8)
+    }
+  })
+
+  it('preserves cached plans across different ship budgets and caller edits', () => {
+    const route = plan('earth', 'mars', epoch, 12)!
+    const expected = structuredClone(route)
+    route.v1[0] = 0
+    expect(plan('earth', 'mars', epoch, 4)).toBeNull()
+    expect(plan('earth', 'mars', epoch, 21)!.arrive).toBeLessThanOrEqual(
+      expected.arrive,
+    )
+    expect(plan('earth', 'mars', epoch, 12)).toEqual(expected)
+  })
+
+  it('samples the launch window on an absolute-day, row-major grid', () => {
+    const { depart, duration, dv } = grid('earth', 'mars', epoch)
+    const flight = plan('earth', 'mars', epoch, 7)!
+    const row = duration.indexOf(flight.arrive - flight.depart)
+    const column = depart.indexOf(flight.depart)
+    expect(dv[row * 60 + column]).toEqual(flight.dv)
+    expect(dv).toHaveLength(3600)
+    expect(depart[0]).toEqual(epoch)
+    expect(duration[59]).toBeGreaterThan(300)
+    expect(Math.min(...dv)).toBeLessThan(6)
+    expect(dv.filter(Number.isFinite).length).toBeGreaterThan(3000)
+    expect(dv.filter(Number.isFinite).length).toBeLessThan(3600)
+    expect(grid('earth', 'moon', epoch).duration[0]).toBe(1)
+  })
+})

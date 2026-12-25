@@ -1,0 +1,26 @@
+.nationalAccounts .supplyNote {
+  display: grid;
+  gap: 4px;
+  padding: 10px 14px;
+  margin: 10px 0;
+  border-left: 3px solid #4ea7ba;
+  color: #bcd0df;
+  background: #102436;
+  font-size: 13px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+.nationalAccounts .supplyNote[data-short='true'] {
+  border-left-color: #e8ab73;
+}
+.nationalAccounts .supplyNote b {
+  color: #f3f6fa;
+}
+.nationalAccounts .acctGoods .supplyFlag {
+  color: #82d5e0;
+  white-space: normal;
+  max-width: 16em;
+}
+.nationalAccounts .acctGoods .supplyFlag[data-short='true'] {
+  color: #ffb482;
+}

@@ -1,0 +1,375 @@
+import { staffingRatio } from './automation'
+import { localTech, reviewLocal } from './localTech'
+import { sponsorYard } from './investment'
+// Ownership of a blueprint is national; plant and machinery remain at the site,
+// including after independence, occupation and repopulation.
+import type { Base, Business, Faction, Tech, World } from './types'
+import { START_DAY, record, techNames } from './core'
+import { workRate } from './construction'
+import { enterprises, factoryItems } from './factories'
+
+type Levels = Faction['tech']
+type Retrofit = {
+  branch: Tech
+  level: number
+  cost: number
+  metal: number
+  power: number
+  improvement: number
+  duration: number
+  done: number
+  pilot: boolean
+}
+export type Equipment = {
+  cluster?: number
+  levels: Levels
+  reason: string
+  // Flat rolling window of 12 closings. Store only the quantities needed to
+  // decide if extra capacity or a lower wage bill justifies a shutdown.
+  samples: number
+  head: number
+  trial?: Retrofit
+  offer?: Retrofit
+  commissioned?: number
+}
+
+const fields: Record<string, Tech[]> = {
+  浄水施設: ['life', 'mining'],
+  冷却水再生装置: ['life', 'mining'],
+  採掘場: ['mining'],
+  無人採掘場: ['mining'],
+  太陽光パネル群: ['energy'],
+  地熱発電所: ['energy'],
+  居住ドーム: ['life', 'terraform', 'medicine'],
+  燃料工場: ['propulsion', 'life'],
+  燃料精製機: ['propulsion', 'life'],
+  造船所: ['propulsion', 'shipbuilding', 'navigation', 'energy'],
+  冶金工場: ['mining'],
+  建材工場: ['terraform'],
+  化学工場: ['life'],
+  電子部品工場: ['navigation'],
+  電力機器工場: ['energy'],
+  生命維持設備工場: ['life'],
+  医薬品工場: ['medicine'],
+  食品工場: ['life'],
+  宇宙機工場: ['propulsion', 'navigation', 'shipbuilding'],
+  軍需工場: ['weapons'],
+  核燃料工場: ['energy'],
+  医療: ['medicine'],
+  介護: ['medicine'],
+  保育: ['medicine'],
+  情報通信: ['navigation'],
+  '旅客・観光': ['navigation'],
+  '教育・職業訓練': ['navigation'],
+}
+const standalone: Tech[] = ['automation']
+for (const name in fields) fields[name].push('automation')
+export function methodGroups(name: string) {
+  return fields[name] ?? standalone
+}
+
+export function methodAutomation(b: Base, name: string, fallback: number) {
+  return b.equipment?.[name]?.levels.automation ?? fallback
+}
+export function methodTech(b: Base, name: string, f: Faction) {
+  return b.equipment?.[name]?.levels ?? localTech(b, f)
+}
+export function installedTech(b: Base, slot: number, f: Faction) {
+  return methodTech(b, slot === 5 ? '造船所' : b.facilities[slot]?.type, f)
+}
+export function retrofitRate(b: Base, name: string) {
+  const job = b.equipment?.[name]?.trial
+  // Pilot lines run in parallel, then only one section at a time is offline.
+  return !job ? 1 : job.pilot && job.done < 1 ? 0.97 : 0.84
+}
+export function methodAdoption(b: Base, branch: Tech, requiredLevel: number) {
+  let total = 0,
+    operating = 0
+  if (b.status !== 'abandoned')
+    for (const name in b.equipment) {
+      if (!methodGroups(name).includes(branch)) continue
+      const shop = b.businesses?.[name]
+      if (shop?.state === '閉鎖') continue
+      const units = (b.industry ?? 1) * (1 + (shop?.expansion ?? 0))
+      total += units
+      if (
+        b.equipment[name].levels[branch] >= requiredLevel &&
+        shop?.state !== '休止'
+      )
+        operating +=
+          units *
+          Math.min(1, shop?.rate ?? 1) *
+          retrofitRate(b, name) *
+          (1 - b.damage)
+    }
+  return { total, operating }
+}
+function fresh(b: Base, f: Faction): Equipment {
+  return {
+    levels: { ...localTech(b, f) },
+    reason: '新設設備・決算待ち',
+    samples: 0,
+    head: 0,
+  }
+}
+export function initializeMethods(b: Base, f: Faction) {
+  const gear = (b.equipment ??= {})
+  for (const name of enterprises(b)) {
+    if (name === '研究所' || name === '大学') continue
+    gear[name] ??= fresh(b, f)
+  }
+}
+function remember(x: Equipment, s: Business, b: Base, name: string) {
+  const h = ((b.methodHistory ??= {})[name] ??= [])
+  if (!h.length) x.head = x.samples = 0
+  x.samples = Math.min(12, x.samples + 1)
+  let orders = 0
+  if (b.plant)
+    for (const id of factoryItems(name)) {
+      const p = b.plant
+      orders += Math.max(0, (p.forecast?.[id] ?? 0) - p.made[id]) * p.price[id]
+    }
+  const clinic = name === '医療' ? b.serviceMarket?.医療 : undefined
+  if (clinic)
+    orders += Math.max(0, clinic.orders - clinic.served) * clinic.price
+  h[x.head] = s.revenue ?? 0
+  h[x.head + 1] = s.payroll ?? 0
+  h[x.head + 2] = s.profit
+  h[x.head + 3] = orders
+  h[x.head + 4] = b.plant?.unitCost?.[1] ?? 2.1
+  h[x.head + 5] = b.plant?.unitCost?.[2] ?? 0.55
+  x.head = (x.head + 6) % 72
+}
+function quote(
+  b: Base,
+  name: string,
+  s: Business,
+  x: Equipment,
+  known: Levels,
+) {
+  const groups = methodGroups(name)
+  let pending = false
+  for (const t of groups) {
+    if (known[t] > x.levels[t]) {
+      pending = true
+      break
+    }
+  }
+  if (!pending) {
+    x.offer = undefined
+    return '利用できる技術を導入済み'
+  }
+  let wages = 0,
+    revenue = 0,
+    profit = 0,
+    orders = 0,
+    metalPrice = 0,
+    powerPrice = 0
+  const h = b.methodHistory![name],
+    n = h.length / 6
+  for (let i = 0; i < h.length; i += 6) {
+    revenue += h[i]
+    wages += h[i + 1]
+    profit += h[i + 2]
+    orders += h[i + 3]
+    metalPrice += h[i + 4]
+    powerPrice += h[i + 5]
+  }
+  const yard = name === '造船所'
+  const capacity = (1 + (s.expansion ?? 0)) * (b.industry ?? 0.02)
+  const margin = profit / Math.max(0.000001, revenue)
+  // Dock equipment scales with its berths, not the population of an
+  // entire city. A few large hull sales should not price out an upgrade.
+  const docks = b.facilities[5]?.level ?? 0
+  const value = yard
+    ? Math.max(8 * docks, Math.min(80 * docks, (revenue * 0.08 + wages) / n))
+    : Math.max(0.0001 * capacity, (revenue + wages) / n)
+  let best: Retrofit | undefined
+  let gain = -Infinity
+  for (const branch of groups) {
+    const level = x.levels[branch] + 1
+    if (known[branch] < level) continue
+    const robotic = branch === 'automation'
+    const pilot = level >= 3
+    const duration = 1 + Math.ceil(level / 2) + Number(pilot)
+    const metal = value * (0.008 + 0.001 * level)
+    const power = metal * (robotic ? 3 + 0.35 * (level - 2) : 1.8)
+    const cost = (metal * metalPrice + power * powerPrice) / n
+    const maintenance = 0.08 * cost
+    const breakage = 0.16 * duration * Math.max(0, profit / n)
+    const shortage = Math.min(value, orders / n)
+    // Only unfilled positions or hours released through attrition are
+    // recoverable within the 36-period investment horizon.
+    const vacant = s.openings
+      ? Math.max(0, 1 - (s.workers ?? 0) / s.openings)
+      : 0
+    const saved = robotic
+      ? 1 - staffingRatio(name, level) / staffingRatio(name, level - 1)
+      : 0
+    const efficiency = robotic
+      ? (Math.min(0.35, saved) * wages) / n +
+        Math.min(vacant, saved) * value * 0.36
+      : (name === '医療' ? 0.048 : 0.014) * value
+    const premium =
+      yard && (b.shipOrders?.length || b.yardActivity?.quoted !== undefined)
+        ? (branch === 'propulsion'
+            ? 0.09
+            : branch === 'shipbuilding'
+              ? 0.065
+              : 0.03) * value
+        : 0
+    const improvement =
+      efficiency +
+      premium +
+      (0.07 + Math.max(-0.04, Math.min(0.1, margin))) * shortage -
+      maintenance
+    const net = improvement * 36 - cost - breakage
+    if (net > gain) {
+      gain = net
+      best = {
+        branch,
+        level,
+        cost,
+        metal,
+        power,
+        improvement,
+        duration,
+        done: 0,
+        pilot,
+      }
+    }
+  }
+  x.offer = best
+  if (!best) return '利用できる技術を導入済み'
+  if (gain <= 0) return '改修・休業費を36期以内に回収できない'
+
+  return ''
+}
+
+function delay(b: Base, s: Business, r: Retrofit, paid = false) {
+  if (b.blockade || b.damage > 0.3 || (b.maintenancePaid ?? 1) < 0.8)
+    return '封鎖解除・設備保守待ち'
+  if (!b.unmanned) {
+    const qualified = b.academy?.engineers ?? 0
+    const needed = Math.ceil((s.jobs ?? 0) * 0.02 * (r.level - 1))
+    if (!s.workers || qualified < needed) return '技術者・操業要員不足'
+  }
+  if (b.stock.energy < (paid ? 0 : r.power) + 0.22 * b.reserves.energy)
+    return '操業電力の確保待ち'
+  if (b.stock.metal < (paid ? 0 : r.metal) + 0.15 * b.reserves.metal)
+    return '交換部材の調達待ち'
+  return ''
+}
+
+export function reviewMethods(w: World, b: Base, f: Faction) {
+  reviewLocal(b, f)
+  if (!f.knowledge || !b.plant || b.status === 'abandoned') return
+  const gear = (b.equipment ??= {})
+  const phase = Math.floor((w.day - START_DAY) / 30) + Number(b.id.slice(1))
+  let i = 0
+  for (const name in b.businesses) {
+    if (name === '研究所' || name === '大学') continue
+    const s = b.businesses[name]
+    if (s.state === '閉鎖') {
+      delete gear[name]
+      if (b.methodHistory) delete b.methodHistory[name]
+      continue
+    }
+    const dockOrder =
+      name === '造船所' &&
+      !!b.facilities[5]?.level &&
+      (b.yardActivity?.quoted !== undefined || !!b.shipOrders?.length)
+    if (s.state === '休止' || !s.rate) continue
+    const x = (gear[name] ??= fresh(b, f))
+    // Fully modern machinery cannot bid for another generation. Retire
+    // its quote inputs to bound late-game save size and monthly work.
+    if (!x.trial && methodGroups(name).every((t) => x.levels[t] === 5)) {
+      if (b.methodHistory?.[name]) delete b.methodHistory[name]
+      x.samples = x.head = 0
+      x.offer = undefined
+      x.reason = '全方式の更新完了'
+      continue
+    }
+    remember(x, s, b, name)
+    let r = x.trial
+    if (!r) {
+      if ((phase + i++) % 3) continue
+      x.reason = quote(b, name, s, x, b.local?.levels ?? f.knowledge.levels)
+      if (
+        !x.offer &&
+        b.local &&
+        methodGroups(name).some((t) => b.local!.levels[t] < f.tech[t])
+      )
+        x.reason = '現地での技術移転待ち'
+      if (x.reason || !x.offer) continue
+      r = x.offer
+      if (
+        f.knowledge.proof[r.branch] !== undefined &&
+        r.level > f.tech[r.branch]
+      ) {
+        x.reason = '国家実証の完了待ち'
+        continue
+      }
+      if (
+        dockOrder &&
+        !b.blockade &&
+        b.damage < 0.3 &&
+        b.stock.energy > 0.22 * b.reserves.energy &&
+        b.stock.metal > 0.15 * b.reserves.metal &&
+        (s.reserves < r.cost || (s.arrears ?? 0) > 0 || !s.workers) &&
+        (s.arrears ?? 0) < (s.capacity ?? 0) * 2
+      )
+        sponsorYard(b, s, r.cost)
+      if ((s.arrears ?? 0) > 0 || s.reserves < r.cost) {
+        x.reason = '未払賃金の解消・内部留保の確保待ち'
+        continue
+      }
+      x.reason = delay(b, s, r)
+      if (x.reason) continue
+      // Pay for and receive equipment once. Intermediate supplies and
+      // depreciation are covered in the ordinary maintenance bill.
+      b.stock.metal -= r.metal
+      b.stock.energy -= r.power
+      if (b.enterpriseStock) {
+        b.enterpriseStock.shipped[1] += r.metal
+        b.enterpriseStock.shipped[2] += r.power
+      }
+      s.reserves -= r.cost
+      s.reinvested = (s.reinvested ?? 0) + r.cost
+      x.trial = r
+      delete x.offer
+      x.reason = r.pilot ? '実証試験中' : '設備改修中'
+      continue
+    }
+    // The capital goods are already on site. Do not charge them again.
+    x.reason = delay(b, s, r, true)
+    if (x.reason) continue
+    r.done += workRate(b)
+    if (r.done < r.duration) {
+      x.reason = r.pilot && r.done < 1 ? '実証試験中' : '設備改修中'
+      continue
+    }
+    x.levels[r.branch] = r.level
+    x.commissioned = w.day
+    x.reason = '設備更新完了'
+    delete x.trial
+    if (
+      r.branch === 'shipbuilding' ||
+      (name === '浄水施設' && r.branch === 'life' && b.kind === 'colony')
+    )
+      record(
+        w,
+        'development',
+        b.name +
+          'の' +
+          name +
+          'で' +
+          techNames[r.branch] +
+          ' Lv.' +
+          r.level +
+          'の設備が稼働',
+        [b.ownerId, b.id],
+        b.bodyId,
+      )
+  }
+}

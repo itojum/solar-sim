@@ -1,0 +1,498 @@
+import { reconcile, type Audit } from './nationalAccounts'
+import { blend, realUnits } from './quality'
+import { localTech } from './localTech'
+import { develop, climateMonth } from './projects'
+import { initializeAcademy, fundAcademies, settleAcademy } from './labs'
+import { prepareHouseholds, settleHouseholds } from './households'
+import {
+  reviewServices,
+  networkServices,
+  serviceOutput,
+  services as sectors,
+  standardServicePrices,
+} from './services'
+import { incomeRate } from './tax'
+import { consumerIndex, postCpi } from './cpi'
+import { collectTradePeriod } from './dutyPolicy'
+import { reviewBasics, settleBasics } from './basicFacilities'
+import { allocateSubsidies } from './subsidies'
+import { recruit } from './labor'
+import { refresh } from './economy'
+import { reviewFactories } from './industrialPolicy'
+import { reviewYard } from './yardBusiness'
+import { registerFactories } from './factories'
+import { initializeCosts, receiveCost, updateProductionCost } from './costing'
+import { tariff } from './tariff'
+import { resources, YEAR } from './core'
+import { domestic, manufacture, products } from './products'
+import type { Base, World, TradeTotal } from './types'
+
+export type Plant = {
+  constructionPaid?: number
+  inputLots?: number[]
+  publicOrders?: number
+  privateOrders?: number
+  warrant?: {
+    owner: string
+    arms: number
+    works: number
+    delivered?: number
+    civil?: number
+  }
+  nutrientBill?: number
+  openingStock?: number[]
+  quality?: number[]
+  outputGrade?: number[]
+  inputGrade?: number[]
+  consumerBase?: number
+  unpaid?: number[]
+  salePrice?: number[]
+  essentialPaid?: number
+  spoiled?: number[]
+  // Physical units per 30 days, indexed by product, no monetary conversion.
+  // Per-product maximum over 30 days. Shared inputs cannot be summed across lines.
+  available?: number[]
+  forecast?: number[]
+  plan?: number[]
+  useTrend?: number[]
+  periodGross?: number[]
+  periodInputs?: number[]
+  household?: number
+  unitCost?: number[]
+  embeddedFreight?: number[]
+  productionCost?: number[]
+  productionFreight?: number[]
+  halted?: boolean[]
+  freight?: number[]
+  stockFreight?: number[]
+  stock: number[]
+  price: number[]
+  target: number[]
+  made: number[]
+  used: number[]
+  inputs: number[]
+  welfare: number
+}
+export type Meter = { made: number[]; used: number[]; inputs: number[] }
+export type Accounts = {
+  sectors?: number[]
+  audit?: Audit
+  cpi?: number
+  // Fixed at closing. A later migration or change of sovereignty must not
+  // change the denominator of the period's per-capita figures.
+  residents?: number
+  household?: number
+  real: number
+  customs: number
+  gdp: number
+  gross: number
+  intermediate: number
+  exports: number
+  imports: number
+  profit: number
+  outgoing: number[]
+  incoming: number[]
+}
+export type Deal = {
+  haulage?: { owner: string; amount: number }
+  freight?: number
+  tariff: number
+  day: number
+  from: string
+  to: string
+  seller: string
+  buyer: string
+  item: number
+  quantity: number
+  value: number
+  profit: number
+}
+const line = (): number[] => Array(products.length).fill(0)
+const blank = (): Accounts => ({
+  residents: 0,
+  household: 0,
+  real: 0,
+  customs: 0,
+  gdp: 0,
+  gross: 0,
+  intermediate: 0,
+  exports: 0,
+  imports: 0,
+  profit: 0,
+  outgoing: line(),
+  incoming: line(),
+})
+const meter = (): Meter => ({
+  made: [0, 0, 0, 0, 0],
+  used: [0, 0, 0, 0, 0],
+  inputs: [0, 0, 0, 0, 0],
+})
+const annual = YEAR / 30
+function basic(w: World, b: Base, p: Plant) {
+  const market = w.markets?.[b.bodyId]
+  for (let i = 0; i < resources.length; i++) {
+    const r = resources[i]
+    p.price[i] = market?.prices[r] ?? products[i].price
+    if (market?.freight || p.freight)
+      (p.freight ??= line())[i] = market?.freight?.[r] ?? 0
+    p.target[i] = b.reserves[r] * 0.75
+    p.stock[i] = b.stock[r]
+  }
+}
+export function initializePlant(w: World, b: Base) {
+  initializeAcademy(b)
+  registerFactories(b, w.factions[b.ownerId])
+  if (b.status === 'abandoned') return
+  if (b.plant) {
+    initializeCosts(b.plant)
+    b.meter ??= meter()
+    return
+  }
+  const p: Plant = {
+    consumerBase: w.cpiBase,
+    freight: line(),
+    stock: line(),
+    price: line(),
+    target: line(),
+    made: line(),
+    used: line(),
+    inputs: line(),
+    welfare: 1,
+  }
+  b.plant = p
+  b.meter = meter()
+  basic(w, b, p)
+  const f = w.factions[b.ownerId]
+  manufacture(b, f, p, true)
+  p.openingStock = p.stock.slice()
+  initializeCosts(p)
+  for (let i = 0; i < products.length; i++) updateProductionCost(b, f, i)
+}
+export function initializeAccounts(w: World) {
+  for (const f of Object.values(w.factions)) f.lastFreightDay ??= w.day
+  w.tradeRecord ??= { since: w.day, imports: {}, exports: {} }
+  for (const b of Object.values(w.bases)) initializePlant(w, b)
+}
+// Settlement belongs to the seller who dispatched the goods. Revenue is not
+// extra output: the goods have already been valued once at production.
+export function bookSale(
+  w: World,
+  from: Base,
+  to: Base,
+  item: number,
+  quantity: number,
+  unitPrice: number,
+  cost: number,
+  seller = from.ownerId,
+  shipping = 0,
+  upstreamFreightCr?: number,
+  haulage?: Deal['haulage'],
+  quality = from.plant?.quality?.[item] ?? 1,
+) {
+  const rate = tariff(w, seller, to.ownerId, item)
+  if (!Number.isFinite(rate)) quantity = 0
+  if (from.enterpriseStock && quantity > 0)
+    from.enterpriseStock.shipped[item] += quantity
+  const value = quantity * unitPrice
+  const d = {
+    haulage,
+    freight: Math.min(value, Math.max(0, shipping)),
+    tariff: value ? value * rate : 0,
+    day: w.day,
+    from: from.id,
+    to: to.id,
+    seller,
+    buyer: to.ownerId,
+    item,
+    quantity,
+    value,
+    profit: value - cost,
+  }
+  if (to.plant && quantity > 0)
+    blend(to.plant, item, to.plant.stock[item] - quantity, quantity, quality)
+  if (quantity > 0)
+    receiveCost(
+      to,
+      item,
+      quantity,
+      value + d.tariff,
+      d.freight,
+      upstreamFreightCr ??
+        quantity * (from.plant?.embeddedFreight?.[item] ?? 0),
+    )
+  ;(w.unposted ??= []).push(d)
+  // The carrier already funded the empty leg. Its recovery is offset by the
+  // exact same expense in the seller's contract, even if a shipment is lost.
+  if (haulage) {
+    const carrier = w.factions[haulage.owner]
+    carrier.tradeProfit = (carrier.tradeProfit ?? 0) + haulage.amount
+  }
+  const f = w.factions[seller]
+  f.tradeProfit = (f.tradeProfit ?? 0) + d.profit
+  if (seller !== to.ownerId && quantity > 0) {
+    // Retain totals after individual receipts leave the bounded global feed.
+    // Use ownership at the time of the sale even after a base changes hands.
+    if (w.tradeRecord) {
+      accumulate(w.tradeRecord.imports, to.ownerId, to, value, w.day)
+      accumulate(w.tradeRecord.exports, seller, from, value, w.day)
+    }
+    const recent = (w.deals ??= [])
+    recent.push(d)
+    if (recent.length > 80) recent.shift()
+  }
+}
+function accumulate(
+  book: Record<string, TradeTotal>,
+  nation: string,
+  b: Base,
+  value: number,
+  day: number,
+) {
+  for (const key of [nation, b.bodyId, b.id]) {
+    const row = (book[key] ??= { count: 0, amount: 0, last: day })
+    row.count++
+    row.amount += value
+    row.last = day
+  }
+}
+export function productionMonth(w: World) {
+  fundAcademies(w)
+  const rivals: Record<string, number> = {}
+  const active: Base[] = []
+  const pending: Array<() => void> = []
+  for (const id in w.bases) {
+    const b = w.bases[id]
+    if (!b.blockade && b.status !== 'abandoned')
+      rivals[b.bodyId] = (rivals[b.bodyId] ?? 0) + 1
+  }
+  for (const id in w.bases) {
+    const b = w.bases[id]
+    if (b.status === 'abandoned') {
+      if (b.works) {
+        b.works.condition = Math.max(0, b.works.condition - 0.005)
+        b.works.orbitalMW = b.works.ringSeats = b.works.localControl = 0
+      }
+      delete b.plant
+      delete b.meter
+      delete b.households
+      delete b.enterpriseStock
+      delete b.serviceSales
+      delete b.serviceMarket
+      delete b.serviceDemand
+      continue
+    }
+    initializePlant(w, b)
+    const p = b.plant!,
+      counter = b.meter!
+    // Copy metered basic goods. Manufacture reads the last completed
+    // processing period's use before resetting the remaining product rows.
+    basic(w, b, p)
+    for (let i = 0; i < resources.length; i++) {
+      p.made[i] = counter.made[i]
+      p.used[i] = counter.used[i]
+      p.inputs[i] = counter.inputs[i]
+      counter.used[i] = counter.inputs[i] = counter.made[i] = 0
+    }
+    const owner = w.factions[b.ownerId]
+    b.incomeRate = owner.budget?.nextIncomeRate ?? incomeRate
+    prepareHouseholds(b, domestic, owner)
+    recruit(b, localTech(b, owner).automation)
+    for (let i = 0; i < 5; i++) updateProductionCost(b, owner, i)
+    manufacture(
+      b,
+      owner,
+      p,
+      false,
+      b.blockade ? 0 : Math.max(0, (rivals[b.bodyId] ?? 1) - 1),
+    )
+    develop(w, b, owner)
+    settleAcademy(b, owner.knowledge?.count.automation)
+    reviewFactories(w, b, owner, pending)
+    reviewYard(w, b, owner, pending)
+    reviewBasics(w, b, owner, true)
+    active.push(b)
+  }
+  // Compare applications across all ports before any cash is disbursed.
+  climateMonth(w)
+  allocateSubsidies(w, active)
+  for (const finish of pending) finish()
+  networkServices(active, w)
+  for (const b of active) {
+    const owner = w.factions[b.ownerId]
+    const p = b.plant!
+    settleBasics(b, owner)
+    reviewServices(b, true)
+    settleHouseholds(b)
+    refresh(b, owner)
+    b.welfare = p.welfare
+  }
+}
+// Provider-side units keep remote communications at the producing base.
+function benchmarkServices(w: World) {
+  return sectors.map((name, i) => {
+    let units = 0,
+      value = 0
+    for (const id in w.bases) {
+      const b = w.bases[id],
+        m = b.serviceMarket?.[name]
+      if (!m || b.bodyId !== 'earth' || b.status === 'abandoned') continue
+      units += m.served
+      value += m.price * m.served
+    }
+    return units > 0 ? value / units : standardServicePrices[i]
+  })
+}
+export function serviceVolume(b: Base, prices: number[]) {
+  const market = b.serviceMarket
+  let volume = 0
+  if (market)
+    for (let i = 0; i < sectors.length; i++) {
+      const m = market[sectors[i]]
+      volume +=
+        (m.served - m.remoteIn + m.remoteOut) * (m.quality ?? 1) * prices[i]
+    }
+  return volume + ((b.academy?.spent ?? 0) * 100) / (consumerIndex(b) || 100)
+}
+export function closeAccounts(w: World) {
+  const servicePrices = (w.serviceBasePrices ??= w.basePrices
+    ? standardServicePrices.slice()
+    : benchmarkServices(w))
+  // Use a common opening basket. Legacy series retain their catalogue basis.
+  if (!w.basePrices) {
+    const price = products.map((p) => p.price)
+    if (w.accountsDay === undefined) {
+      const quantity = line(),
+        value = line(),
+        net = line()
+      let nominal = 0,
+        serviceDifference = 0
+      for (const b of Object.values(w.bases)) {
+        const p = b.plant
+        if (!p || b.bodyId !== 'earth' || b.status === 'abandoned') continue
+        serviceDifference +=
+          serviceOutput(b) +
+          (b.academy?.spent ?? 0) -
+          serviceVolume(b, servicePrices)
+        for (let i = 0; i < price.length; i++) {
+          const units = realUnits(p, i)
+          net[i] += units
+          nominal += (p.made[i] - p.inputs[i]) * p.price[i]
+          quantity[i] += p.made[i]
+          value[i] += p.made[i] * p.price[i]
+        }
+      }
+      // Weight prices by gross output (net output can be zero or negative).
+      // Normalize once so the opening Earth deflator is exactly 100.
+      for (let i = 0; i < price.length; i++)
+        if (quantity[i] > 0) price[i] = value[i] / quantity[i]
+      const real = net.reduce((sum, n, i) => sum + n * price[i], 0)
+      if (real > 0 && nominal > 0)
+        for (let i = 0; i < price.length; i++)
+          price[i] *= (nominal + serviceDifference) / real
+    }
+    w.basePrices = price
+  }
+  w.accountsDay = w.day
+  w.bodyAccounts = {}
+  for (const f of Object.values(w.factions))
+    if (!f.mergedInto) f.accounts = blank()
+  for (const b of Object.values(w.bases)) {
+    const body = (w.bodyAccounts[b.bodyId] ??= blank())
+    const a = (b.accounts = blank()),
+      p = b.plant
+    if (b.status === 'abandoned') continue
+    const f = w.factions[b.ownerId].accounts!
+    a.residents = b.unmanned ? 0 : b.population
+    f.residents! += a.residents
+    body.residents! += a.residents
+    if (!p) continue
+    for (let i = 0; i < products.length; i++) {
+      a.real += w.basePrices[i] * realUnits(p, i) * annual
+      a.gross += p.price[i] * p.made[i] * annual
+      a.intermediate += p.price[i] * p.inputs[i] * annual
+    }
+    const services = (serviceOutput(b) + (b.academy?.spent ?? 0)) * annual
+    a.gross += services
+    a.real += serviceVolume(b, servicePrices) * annual
+    a.household = b.unmanned ? 0 : (p.household ?? 0) * annual
+    if (b.serviceMarket)
+      for (const name of sectors) {
+        const m = b.serviceMarket[name]
+        a.exports += (m.exports ?? 0) * annual
+        a.imports += (m.imports ?? 0) * annual
+      }
+    a.gdp = a.gross - a.intermediate
+    for (const aggregate of [f, body]) {
+      aggregate.exports += a.exports
+      aggregate.imports += a.imports
+      aggregate.household! += a.household
+      aggregate.real += a.real
+      aggregate.gross += a.gross
+      aggregate.intermediate += a.intermediate
+      aggregate.gdp += a.gdp
+    }
+  }
+  for (const d of w.unposted ?? []) {
+    const from = w.bases[d.from],
+      to = w.bases[d.to]
+    const value = d.value * annual
+    if (d.haulage) {
+      const fee = d.haulage.amount * annual
+      w.factions[d.haulage.owner].accounts!.profit += fee
+      to.accounts!.profit += fee
+      w.bodyAccounts[to.bodyId].profit += fee
+    }
+    for (const a of [
+      from.accounts!,
+      w.factions[d.seller].accounts!,
+      w.bodyAccounts[from.bodyId],
+    ]) {
+      a.profit += d.profit * annual
+      if (d.seller !== d.buyer) {
+        a.exports += value
+        a.outgoing[d.item] += value
+      }
+    }
+    if (d.seller !== d.buyer)
+      for (const a of [
+        to.accounts!,
+        w.factions[d.buyer].accounts!,
+        w.bodyAccounts[to.bodyId],
+      ]) {
+        a.customs += d.tariff * annual
+        a.imports += value
+        a.incoming[d.item] += value
+      }
+  }
+  reconcile(w)
+  postCpi(w)
+  collectTradePeriod(w)
+  w.unposted = []
+}
+export function gdpSnapshot(w: World, key: 'gdp' | 'real' = 'gdp') {
+  if (w.accountsDay === undefined) return
+  const nation: Record<string, number> = {},
+    body: Record<string, number> = {},
+    base: Record<string, number> = {}
+  for (const [k, v] of Object.entries(w.factions))
+    if (v.accounts) nation[k] = v.accounts[key]
+  for (const [k, v] of Object.entries(w.bases))
+    if (v.accounts) base[k] = v.accounts[key]
+  for (const [k, v] of Object.entries(w.bodyAccounts ?? {})) body[k] = v[key]
+  return { nation, body, base }
+}
+
+// Preserve the counterparties of the closing period even after a transfer.
+// Do not create a synthetic zero when loading an older unrecorded period.
+export function tradeSnapshot(w: World) {
+  if (w.accountsDay == null) return
+  const totals: Record<string, [number, number]> = {}
+  const add = (id: string, a?: Accounts) => {
+    if (a) totals[id] = [a.exports, a.imports]
+  }
+  for (const id in w.factions)
+    if (!w.factions[id].mergedInto) add(id, w.factions[id].accounts)
+  for (const id in w.bases) add(id, w.bases[id].accounts)
+  for (const id in w.bodyAccounts) add(id, w.bodyAccounts[id])
+  return totals
+}

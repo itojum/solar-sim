@@ -1,0 +1,276 @@
+import { dismiss } from './employment'
+import { installment } from './construction'
+import data from '../data/economy.json'
+import { record, resources, START_DAY } from './core'
+import { settleBusiness } from './business'
+import { installed } from './industry'
+import { updateProductionCost } from './costing'
+import { sellOutput, drawCapital } from './sales'
+import { acquire, commission, expandPlant, fundEntry } from './investment'
+import {
+  factoryItems,
+  factoryFor,
+  factorySlots,
+  registerFactories,
+} from './factories'
+import {
+  normal,
+  products,
+  productionRestriction,
+  processRecipe,
+  siteRestriction,
+} from './products'
+import type { Base, Faction, World } from './types'
+
+export function reviewRecovery(w: World, f: Faction, homes: Base[]) {
+  const idle = w.day - (f.lastFreightDay ?? f.founded)
+  const eligible =
+    homes.some((b) => b.kind === 'colony' && b.status !== 'abandoned') &&
+    homes.some((b) => b.facilities[5] && b.status !== 'abandoned')
+  const active = eligible && (idle >= 180 || (!!f.recovering && idle >= 30))
+  if (active !== !!f.recovering) {
+    record(
+      w,
+      'development',
+      f.name +
+        (active
+          ? 'が物流復旧のため造船部材の生産を優先'
+          : 'が造船部材の優先配分を終了'),
+      [f.id],
+    )
+  }
+  f.recovering = active
+  for (const b of homes) b.recovery = active
+}
+function choose(b: Base, f: Faction, day: number) {
+  const p = b.plant!
+  let best = 0,
+    choice = ''
+  for (let i = 15; i < products.length; i++) {
+    const name = factoryFor(i)
+    if (!name || b.factories!.includes(name) || siteRestriction(b, f, i))
+      continue
+    const recipe = processRecipe(b, i)
+    const inputs =
+      recipe.reduce(
+        (n, [j]) =>
+          n + Number(j < 5 ? b.stock[resources[j]] > 0 : p.stock[j] > 0),
+        0,
+      ) / recipe.length
+    const scarcity = Math.max(0, 1 - p.stock[i] / Math.max(1e-6, p.target[i]))
+    const demand = p.target[i] > 0 || p.used[i] > 0 ? 1 : 0.2
+    const closed = b.businesses?.[name]?.closedDay
+    if (
+      closed !== undefined &&
+      (day - closed < 360 ||
+        !scarcity ||
+        inputs < 1 ||
+        !p.target[i] ||
+        p.price[i] < updateProductionCost(b, f, i) * 1.1)
+    )
+      continue
+    // Import-only ingredients must have arrived at least once. Local
+    // extraction or an existing supplier can back the first start-up order.
+    if (
+      inputs < 1 &&
+      recipe.some(
+        ([j]) =>
+          j >= 5 &&
+          !p.stock[j] &&
+          !p.made[j] &&
+          (j >= 15 || productionRestriction(b, f, j)),
+      )
+    )
+      continue
+    const expected = p.price[i] / Math.max(0.001, updateProductionCost(b, f, i))
+    if (expected < 1.04 && !(b.recovery && i >= 34 && i <= 36)) continue
+    if (demand < 1 && expected < 1.2) continue
+    const score =
+      (1 + ((Number(b.id.slice(1)) * 17 + i * 13) % 23) / 50) *
+        demand *
+        (0.3 + inputs) *
+        (1 + scarcity) *
+        Math.min(4, expected) +
+      (b.recovery && i >= 34 && i <= 36 ? 6 : 0)
+    if (score > best) {
+      best = score
+      choice = name
+    }
+  }
+  if (!choice) return
+  const scale = 1 + b.factories!.length * 0.12
+  const cost = {
+    metal: b.reserves.metal * 0.12 * scale,
+    energy: b.reserves.energy * 0.075 * scale,
+    water: b.reserves.water * 0.02 * scale,
+    fuel: b.reserves.fuel * 0.03 * scale,
+    food: 0,
+  }
+  return { name: choice, months: Math.ceil(12 * scale), progress: 0, cost }
+}
+export function factoryDelay(
+  b: Base,
+  f: Faction,
+  project = b.factoryProject,
+): string | undefined {
+  if (b.status === 'abandoned') return '放棄された拠点'
+  if (b.blockade) return '封鎖中'
+  if ((b.maintenancePaid ?? 1) < 1) return '施設の維持費が不足'
+  if (b.damage > 0.25) return '施設の修復を優先'
+  if (
+    b.unrest >= 65 ||
+    b.status === 'declining' ||
+    (!b.unmanned && b.kind === 'colony' && b.status !== 'stable')
+  )
+    return '拠点の安定化待ち'
+  if ((b.factories?.length ?? 0) >= factorySlots(b, f))
+    return '工場の建設枠が不足'
+  if (project) {
+    const work = installment(b, project.months, project.progress)
+    for (const r of resources)
+      if (
+        project.cost[r] &&
+        b.stock[r] - (project.cost[r] * work) / project.months <
+          b.reserves[r] * (b.recovery ? 0.55 : 0.45)
+      )
+        return data.resources[r].name + 'の備蓄不足'
+  }
+}
+export function developFactories(w: World, b: Base, f: Faction) {
+  registerFactories(b, f)
+  if (!b.plant || factoryDelay(b, f)) return
+  const project: Base['factoryProject'] =
+    b.factoryProject ?? choose(b, f, w.day)
+  if (!project) return
+  const { name, months, cost } = project
+  if (!b.factoryProject && factoryDelay(b, f, project)) return
+  if (!b.factoryProject) fundEntry(b, project)
+  const work = installment(b, months, project.progress)
+  drawCapital(b, cost, months, work)
+  b.factoryProject = project
+  project.progress += work
+  if (project.progress < months - 1e-9) return
+  b.factories!.push(name)
+  commission(b, project)
+  delete b.factoryProject
+  record(
+    w,
+    'development',
+    b.name +
+      'で' +
+      name +
+      'が完成' +
+      (project.investor ? '（' + project.investor + 'が出資）' : ''),
+    [f.id, b.id],
+    b.bodyId,
+  )
+}
+
+export function reviewFactories(
+  w: World,
+  b: Base,
+  f: Faction,
+  pending?: Array<() => void>,
+) {
+  const p = b.plant!,
+    names = b.factories!
+  const scale = installed(b)
+  for (let k = names.length - 1; k >= 0; k--) {
+    const name = names[k]
+    const rate = b.businesses?.[name]?.rate ?? 1
+    const sales = sellOutput(b, name, factoryItems(name))
+    let fixed = 0,
+      opportunity = false,
+      critical = false
+    for (const i of factoryItems(name)) {
+      const item = products[i]
+      fixed +=
+        scale *
+        normal[i] *
+        item.price *
+        0.012 *
+        (1 + (b.businesses?.[name]?.expansion ?? 0))
+      if (siteRestriction(b, f, i)) continue
+      const cost = rate ? p.productionCost![i] : updateProductionCost(b, f, i)
+      const stock = p.stock[i],
+        target = p.target[i]
+      if (
+        !rate &&
+        target > stock &&
+        p.price[i] > cost * 1.1 &&
+        b.stock.energy > 0 &&
+        b.damage < 0.65 &&
+        processRecipe(b, i).every(([j]) => p.stock[j] > 0)
+      )
+        opportunity = true
+      if (b.recovery && i >= 34 && i <= 36 && target > stock) critical = true
+    }
+    const shop = b.businesses?.[name]
+    if (opportunity && shop) acquire(w, b, name, shop)
+    const profit = sales.revenue - sales.cost - fixed * (0.3 + 0.7 * rate)
+    const business = settleBusiness(
+      w,
+      b,
+      name,
+      profit,
+      fixed,
+      opportunity,
+      critical,
+      sales,
+      pending,
+    )
+    business.cost = sales.revenue - profit
+    const finish = () => {
+      if (business.state === '閉鎖') {
+        names.splice(k, 1)
+        for (const i of factoryItems(name)) {
+          const ledger = b.enterpriseStock!
+          ledger.quantity[i] = ledger.value[i] = 0
+        }
+        business.inventory = 0
+      }
+    }
+    if (pending) pending.push(finish)
+    else finish()
+  }
+  if (pending) pending.push(() => reinvest(w, b, f))
+  else reinvest(w, b, f)
+}
+function reinvest(w: World, b: Base, f: Faction) {
+  const names = b.factories!
+  if ((w.day - START_DAY) % 90 === 0) {
+    expandPlant(b)
+    // Convert a persistently idle private plant to a viable alternative.
+    // Its floor space is reused, but conversion still consumes installments.
+    if (b.factoryProject || !names.length || b.blockade || b.damage > 0.25)
+      return
+    const idle = names.find((name) => {
+      const x = b.businesses![name]
+      return (
+        x.state === '休止' && x.losses >= 12 && !x.arrears && x.reserves > 0
+      )
+    })
+    if (!idle) return
+    const project: Base['factoryProject'] = choose(b, f, w.day)
+    if (!project) return
+    const old = b.businesses![idle]
+    names.splice(names.indexOf(idle), 1)
+    dismiss(b, old)
+    old.state = '閉鎖'
+    old.closedDay = w.day
+    old.reason = project.name + 'へ業種転換'
+    project.investor = idle
+    project.investment = old.reserves
+    old.reserves = 0
+    project.months = Math.ceil(project.months * 0.65)
+    for (const r of resources) project.cost[r] *= 0.65
+    b.factoryProject = project
+    record(
+      w,
+      'development',
+      b.name + 'の' + idle + 'が' + old.reason,
+      [b.ownerId, b.id],
+      b.bodyId,
+    )
+  }
+}

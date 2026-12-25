@@ -1,0 +1,417 @@
+import { staffingRatio } from './automation'
+import { medicalEfficiency } from './healthTech'
+import { methodAutomation, retrofitRate } from './methods'
+import { insuredShare } from './insurance'
+import { settleCash } from './business'
+import { consumerIndex } from './cpi'
+import { marketAccess } from './tradeAccess'
+import type { Base, World } from './types'
+
+export const services = [
+  '医療',
+  '介護',
+  '保育',
+  '教育・職業訓練',
+  '情報通信',
+  '商業・生活支援',
+  '旅客・観光',
+  '金融・保険',
+] as const
+export type Service = (typeof services)[number]
+export type ServiceMarket = Record<
+  Service,
+  {
+    quality?: number
+    importedTraining?: number
+    need: number
+    orders: number
+    capacity: number
+    served: number
+    waiting: number
+    price: number
+    remoteIn: number
+    remoteOut: number
+    remoteIncome: number
+    exports?: number
+    imports?: number
+    remoteExpense?: number
+  }
+>
+// Relative usefulness of one more equipment generation for each specialty.
+// Quality costs staff time even if it raises the value of the appointment.
+const qualityGain = [0.24, 0.12, 0.09, 0.28, 0.58, 0.19, 0.25, 0.29]
+const weights = [0.22, 0.09, 0.05, 0.16, 0.11, 0.22, 0.09, 0.06]
+export const standardServicePrices = weights.map((w) => 0.028 * w)
+const unitPrice = Object.fromEntries(
+  services.map((name, i) => [name, standardServicePrices[i]]),
+)
+const group = new Set<string>(services)
+export function isService(name: string): name is Service {
+  return group.has(name)
+}
+export function serviceAccess(b: Base, name: Service) {
+  const x = b.serviceMarket?.[name]
+  return x?.need ? Math.min(1, x.served / x.need) : 1
+}
+// Legacy service firms remain intact under their primary successor. New
+// specialties bid for existing labor and cannot clone cash or equipment.
+function migrate(b: Base, old: string, name: Service) {
+  const shops = b.businesses,
+    gear = b.equipment
+  if (shops?.[old] && !shops[name]) {
+    shops[name] = shops[old]
+    delete shops[old]
+  }
+  if (gear?.[old] && !gear[name]) {
+    gear[name] = gear[old]
+    delete gear[old]
+  }
+  const loan = b.institutions?.loan
+  if (loan?.borrower === old) loan.borrower = name
+  if (loan?.lender === old) loan.lender = name
+}
+export function prepareServices(b: Base) {
+  if (!b.population || b.unmanned || b.status === 'abandoned') {
+    delete b.serviceMarket
+    return
+  }
+  if (!b.serviceMarket) {
+    migrate(b, '医療・介護', '医療')
+    migrate(b, '教育・情報通信', '教育・職業訓練')
+  }
+  const market = (b.serviceMarket ??= {} as ServiceMarket)
+  const young = b.demography?.young ?? 0.31,
+    elder = b.demography?.elder ?? 0.12
+  const hardship = b.households?.hardship ?? 0
+  const aspiration = b.households?.aspirations?.factor ?? 1
+  const pop = b.population
+  const cpi = consumerIndex(b) / 100
+  const bases = [
+    0.58 + elder * 3.5 + hardship * 0.3,
+    elder / 0.12,
+    young / 0.31,
+    young / 0.31 + (b.labor?.unemployment ?? 0) * 0.5,
+    aspiration * (1 + 0.22 * (methodAutomation(b, '情報通信', 1) - 1)),
+    aspiration,
+    (1 - hardship * 0.75) * aspiration * (b.households?.leisure ?? 1) +
+      ((b.visitors ?? 0) * 8) / pop,
+    1 + (b.institutions?.risk ?? 0),
+  ]
+  // Paid premium tiers compete for the same resources as ordinary orders.
+  // Use a smooth willingness to pay beyond the basic service basket.
+  const disposable = Math.max(
+    0,
+    (b.serviceDemand ?? 0) / Math.max(1e-9, pop * cpi * 0.022),
+  )
+  const takeUp = disposable / (disposable + 0.65)
+  const diffusion = b.households?.spillover ?? 0
+  const guarantee = insuredShare(b)
+  let total = 0,
+    essential = 0
+  for (let i = 0; i < services.length; i++) {
+    const name = services[i]
+    const m = (market[name] ??= {
+      need: 0,
+      orders: 0,
+      served: 0,
+      capacity: 0,
+      waiting: 0,
+      price: 0,
+      remoteIn: 0,
+      remoteOut: 0,
+      remoteIncome: 0,
+    })
+    const backlog = m.orders ? Math.max(0, 1 - m.served / m.orders) : 0
+    const wage = b.businesses?.[name]?.wage
+    const premium =
+      wage && b.labor?.reference ? Math.min(2, wage / b.labor.reference) : 1
+    const automation = methodAutomation(b, name, 1)
+    const field = i < 3 ? 'medicine' : 'navigation'
+    const installed = b.equipment?.[name]?.levels
+    const technique =
+      i === 5 || i === 7 ? automation : (installed?.[field] ?? 1)
+    const expansion = b.businesses?.[name]?.expansion ?? 0
+    const proficiency =
+      (0.6 * (technique - 1) + 0.4 * (automation - 1)) *
+      (0.55 + 0.45 * diffusion)
+    const available =
+      (1 - b.damage) * (b.maintenancePaid ?? 1) * (b.stock.energy > 0 ? 1 : 0)
+    const upgrade =
+      takeUp *
+      available *
+      ((1 + qualityGain[i]) ** proficiency -
+        1 +
+        (0.35 * expansion) / (1 + expansion))
+    m.quality = 1 + upgrade
+    const price =
+      (1 + 0.28 * upgrade) *
+      (name === '医療' ? 1 - 0.19 * medicalEfficiency(b) : 1) *
+      standardServicePrices[i] *
+      (1 - 0.45 * (1 - staffingRatio(name, automation))) *
+      cpi *
+      (0.84 + 0.16 * premium + 0.12 * backlog)
+    m.price = m.price ? 0.8 * m.price + 0.2 * price : price
+    m.need = pop * bases[i]
+    const residual = m.price * m.need * (i === 0 ? 1 - guarantee : 1)
+    total += residual
+    if (i < 3) essential += residual
+  }
+  // Protect basic appointments first, keeping part of the budget for education,
+  // communication and other needs. Release surplus to the remaining basket.
+  // Spend surplus on discretionary services only. Orders are constrained
+  // by cash and by a finite appetite even when automated providers cut prices.
+  if ((b.serviceDemand ?? 0) > total) {
+    const surplus = (b.serviceDemand ?? 0) - total
+    // Extra demand shifts toward affordable services with available places.
+    // Baseline education, healthcare and child care are never substituted.
+    let denominator = 0
+    // Education expands into adult reskilling. Preserve the medical guarantee
+    // and the baseline child and elder care caseloads.
+    for (let i = 3; i < 8; i++) {
+      const m = market[services[i]]
+      const availability = m.orders ? Math.min(1, m.served / m.orders) : 1
+      const relative =
+        (standardServicePrices[i] * cpi * (m.quality ?? 1)) / m.price
+      bases[i] =
+        weights[i] * bases[i] * Math.sqrt(relative) * (0.5 + 0.5 * availability)
+      denominator += bases[i]
+    }
+    for (let i = 3; i < 8; i++) {
+      const m = market[services[i]]
+      const requested =
+        (surplus * bases[i]) / Math.max(1e-12, denominator * m.price)
+      // Increasing marginal time cost: e + e² / scale = affordable units.
+      // No fixed per-person quantity ceiling, even at high real incomes.
+      const scale = pop * (i === 3 ? 1.4 : 3.8) * (m.quality ?? 1)
+      const extra =
+        (2 * requested) / (1 + Math.sqrt(1 + (4 * requested) / scale))
+      m.need += extra
+      total += extra * m.price
+    }
+  }
+  const budget = Math.min(total, Math.max(0, b.serviceDemand ?? 0))
+  const priority = Math.min(essential, 0.68 * budget)
+  const rest = total > priority ? (budget - priority) / (total - priority) : 0
+  for (let i = 0; i < services.length; i++) {
+    const m = market[services[i]]
+    const floor = i < 3 && essential ? priority / essential : 0
+    const covered = i === 0 ? guarantee : 0
+    m.orders = m.need * (covered + (1 - covered) * (floor + (1 - floor) * rest))
+  }
+}
+export function serviceWork(
+  b: Base,
+  name: Service,
+  reference: number,
+  hours: number,
+) {
+  const m = b.serviceMarket?.[name]
+  const demand = m ? m.orders * m.price + m.remoteIncome : 0
+  const complexity = 1 + 0.37 * Math.log(m?.quality ?? 1)
+  const specialist =
+    name === '医療' || name === '介護' ? 'medicine' : 'navigation'
+  const skill = (b.equipment?.[name]?.levels[specialist] ?? 1) - 1
+  const output =
+    // Convert a physical caseload to local revenue using the same unit
+    // price as orders. A change of prices alone cannot create capacity.
+    (((Math.max(
+      1e-9,
+      ((m?.price ? (0.15 * m.price) / unitPrice[name] : reference) *
+        1.29 *
+        hours) /
+        40,
+    ) *
+      (name === '医療' ? 1 + 0.52 * medicalEfficiency(b) : 1 + 0.025 * skill)) /
+      staffingRatio(name, methodAutomation(b, name, 1))) *
+      retrofitRate(b, name) *
+      (1 + (b.businesses?.[name]?.expansion ?? 0)) *
+      (1 + 0.4 * (b.households?.spillover ?? 0))) /
+    complexity
+  return { demand, output }
+}
+function allocate(b: Base) {
+  b.serviceSales = 0
+  if (b.insurance) b.insurance.payouts = 0
+  if (
+    !b.serviceMarket ||
+    b.unmanned ||
+    b.status === 'abandoned' ||
+    !b.labor ||
+    !b.businesses
+  ) {
+    delete b.serviceMarket
+    return
+  }
+  for (const name of services) {
+    const x = b.businesses[name],
+      m = b.serviceMarket[name]
+    const { output } = serviceWork(b, name, b.labor.reference, x?.hours ?? 40)
+    m.capacity =
+      x && x.state !== '閉鎖'
+        ? (Math.min(x.workers ?? 0, x.trainedLimit ?? Infinity) *
+            output *
+            (1 - b.damage)) /
+          m.price
+        : 0
+    // The treasury guarantees basic appointments first. Bill only care delivered.
+    const insured = name === '医療' ? m.need * insuredShare(b) : 0
+    m.served = Math.min(
+      m.orders,
+      m.capacity,
+      insured +
+        Math.max(
+          0,
+          (b.serviceDemand ?? 0) - b.serviceSales + (b.insurance?.payouts ?? 0),
+        ) /
+          m.price,
+    )
+    m.waiting = Math.max(0, m.need - m.served)
+    if (insured && b.insurance)
+      b.insurance.payouts = Math.min(m.served, insured) * m.price
+    m.remoteIn = m.remoteOut = m.remoteIncome = 0
+    m.remoteExpense = m.imports = m.exports = 0
+    if (name === '教育・職業訓練') m.importedTraining = 0
+    b.serviceSales += m.served * m.price
+  }
+}
+// Match domestic network capacity once, never selling a connection twice.
+export function networkServices(bases: Base[], w?: World) {
+  const suppliers = new Map<string, Base[]>()
+  for (const b of bases) {
+    allocate(b)
+    const m = b.serviceMarket?.情報通信
+    if (!m || m.capacity <= m.orders || b.blockade || b.stock.energy <= 0)
+      continue
+    const a = suppliers.get(b.ownerId)
+    if (a) a.push(b)
+    else suppliers.set(b.ownerId, [b])
+  }
+  for (const b of bases) {
+    const m = b.serviceMarket?.情報通信,
+      hosts = suppliers.get(b.ownerId)
+    if (!m || !hosts || b.blockade || b.stock.energy <= 0) continue
+    while (hosts.length && m.orders - m.served > 1e-6) {
+      const server = hosts[hosts.length - 1].serviceMarket!.情報通信
+      const extra = server.capacity - server.served - server.remoteOut
+      const n = Math.min(extra, m.orders - m.served)
+      const amount = n * m.price
+      server.remoteOut += n
+      server.remoteIncome += amount
+      m.served += n
+      m.remoteIn += n
+      m.remoteExpense! += amount
+      m.waiting = Math.max(0, m.need - m.served)
+      b.serviceSales! += amount
+      if (extra <= n) hosts.pop()
+    }
+  }
+  if (w) for (const name of tradable) matchForeign(w, bases, name)
+}
+const tradable = ['情報通信', '教育・職業訓練', '金融・保険'] as const
+
+// Export only unused capacity. A provider with a lower relative unit cost
+// wins first. Enough bandwidth for remote learning and cross-border insurance
+// must already have been purchased by both endpoints.
+function matchForeign(
+  w: World,
+  bases: Base[],
+  name: (typeof tradable)[number],
+) {
+  const hosts: {
+    base: Base
+    ask: number
+    valueCost: number
+    available: number
+  }[] = []
+  const share = name === '情報通信' ? 0.8 : name === '金融・保険' ? 0.55 : 0.3
+  for (const base of bases) {
+    const m = base.serviceMarket?.[name]
+    if (!m || base.blockade || base.stock.energy <= 0) continue
+    const available = m.capacity - m.served - m.remoteOut
+    if (available <= 1e-6) continue
+    const network = name === '情報通信' ? 1 : serviceAccess(base, '情報通信')
+    const payroll = base.businesses?.[name]?.payroll ?? 0
+    const ask = Math.max(0.8 * m.price, payroll / m.capacity / 0.88)
+    hosts.push({
+      base,
+      ask,
+      valueCost: ask / (m.quality ?? 1),
+      available: available * network,
+    })
+  }
+  if (!hosts.length) return
+  hosts.sort((a, b) => a.valueCost - b.valueCost)
+  for (const b of bases) {
+    const m = b.serviceMarket?.[name]
+    if (!m || m.served >= m.orders || b.blockade || b.stock.energy <= 0)
+      continue
+    const network = name === '情報通信' ? 1 : serviceAccess(b, '情報通信')
+    let need = Math.min(m.orders - m.served, m.orders * share * network)
+    for (const host of hosts) {
+      if (need <= 1e-6 || host.valueCost > m.price) break
+      if (host.ask > m.price) continue
+      if (host.available <= 1e-6 || host.base.ownerId === b.ownerId) continue
+      const access = marketAccess(w, host.base.ownerId, b.ownerId)
+      if (access === '全面禁輸' || access === '経済制裁') continue
+      const x = host.base.serviceMarket![name]
+      const n = Math.min(host.available, need)
+      // Settle at the order price already reserved by the customer.
+      const amount = n * m.price
+      host.available -= n
+      need -= n
+      x.remoteOut += n
+      x.remoteIncome += amount
+      x.exports! += amount
+      if (name === '教育・職業訓練') m.importedTraining! += n * (x.quality ?? 1)
+      m.remoteIn += n
+      m.served += n
+      m.waiting = Math.max(0, m.need - m.served)
+      m.remoteExpense! += amount
+      m.imports! += amount
+      b.serviceSales! += amount
+    }
+  }
+}
+export function serviceOutput(b: Base) {
+  let revenue = b.serviceSales ?? 0
+  if (b.serviceMarket)
+    for (const name of tradable) {
+      const m = b.serviceMarket[name]
+      revenue += m.remoteIncome - (m.remoteExpense ?? m.remoteIn * m.price)
+    }
+  return revenue
+}
+export function reviewServices(b: Base, planned = false) {
+  if (!planned) {
+    prepareServices(b)
+    allocate(b)
+  }
+  if (!b.serviceMarket || !b.businesses) return
+  for (const name of services) {
+    const x = b.businesses[name]
+    if (!x) continue
+    const m = b.serviceMarket[name]
+    const revenue = (m.served - m.remoteIn) * m.price + m.remoteIncome
+    const demand = m.orders * m.price + m.remoteIncome
+    const cost = (x.payroll ?? 0) + 0.12 * revenue
+    x.capacity = Math.max(0.00001, Math.max(cost, demand) * 5)
+    if (x.newHire) {
+      x.reserves = 0
+      delete x.newHire
+    }
+    x.revenue = revenue
+    x.cost = cost
+    x.profit = revenue - cost
+    settleCash(b, x)
+    x.losses = x.profit < 0 ? x.losses + 1 : 0
+    x.rate = demand ? (x.losses >= 3 ? 0.8 : 1) : 0
+    x.state = !demand ? '休止' : x.rate < 1 ? '減産' : '稼働'
+    x.reason = !demand
+      ? '家計の注文待ち'
+      : x.losses >= 3
+        ? '採算悪化でシフトを縮小'
+        : revenue < 0.98 * demand
+          ? '受注に対して人員不足'
+          : '家計の注文に対応'
+  }
+}

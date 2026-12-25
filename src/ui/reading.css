@@ -1,0 +1,88 @@
+[data-term] {
+  cursor: help;
+  text-decoration: underline dotted #75bad990;
+  text-underline-offset: 4px;
+}
+[data-term]:focus-visible {
+  outline: 2px solid #64d7fb;
+  outline-offset: 2px;
+}
+.termPopup[hidden] {
+  display: none;
+}
+.termPopup {
+  position: fixed;
+  pointer-events: none;
+  z-index: 2147483646;
+  box-sizing: border-box;
+  width: min(315px, calc(100vw - 20px));
+  padding: 12px 15px;
+  border-radius: 8px;
+  border: 1px solid #46718d;
+  background: #0b1929;
+  color: #e0ebf6;
+  box-shadow: 0 7px 26px #0009;
+  font:
+    14px/1.65 system-ui,
+    sans-serif;
+  overflow-wrap: anywhere;
+}
+.termPopup strong {
+  display: block;
+  color: #73ddff;
+  font-size: 14px;
+  margin-bottom: 3px;
+}
+.an-scroll.wideTable {
+  scrollbar-width: auto;
+  scrollbar-color: #5286a1 #102536;
+  box-shadow: inset -10px 0 8px -10px #57cff5;
+}
+.an-scroll.wideTable:before {
+  content: '↔ 左右にスクロール';
+  display: block;
+  width: max-content;
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  padding: 4px 8px;
+  color: #88cfe9;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.an-scroll.wideTable:focus-visible {
+  outline: 1px solid #64d7fb;
+  outline-offset: -1px;
+}
+.analysisContent
+  :is(
+    .an-scroll,
+    .dutyReview,
+    .nationalAccounts,
+    .finTrade,
+    .dutyEvidence,
+    .acctAgreements
+  ) {
+  min-width: 0;
+  max-width: 100%;
+}
+.analysisContent
+  :is(.dutyReview, .finTrade, .nationalAccounts, .finTreaties)
+  :is(.an-note, p, .dutyEvidence span, .dutySteps > div, .dutyFactors > div) {
+  height: auto;
+  max-height: none;
+  white-space: normal;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+  overflow: visible;
+  text-overflow: clip;
+  -webkit-line-clamp: unset;
+}
+.analysisContent .an-scroll :is(th, td) {
+  padding-inline: clamp(7px, 0.8vw, 14px);
+}
+.analysisContent .an-scroll table th {
+  white-space: normal;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}

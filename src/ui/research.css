@@ -1,0 +1,204 @@
+.rs {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+}
+.rs > * {
+  min-width: 0;
+}
+.rs small,
+.rs p,
+.rsKey,
+.rsFocus span {
+  color: var(--an-muted);
+  line-height: 1.65;
+}
+.rs small {
+  font-size: 12px;
+}
+.rs progress {
+  display: block;
+  width: 100%;
+  height: 7px;
+  accent-color: #54daf9;
+}
+.rsFocus,
+.rsBody {
+  display: grid;
+  grid-template-columns: 1fr 1.35fr;
+  gap: 20px;
+  align-items: start;
+}
+.rsFocus > div:first-child {
+  padding-right: 20px;
+  border-right: 1px solid var(--an-stroke);
+}
+.rs .rsFocus h3 button,
+.rsLink {
+  color: #7bdfff;
+  padding: 4px 0;
+  text-align: left;
+}
+.rsSpread {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  min-height: 35px;
+  flex-wrap: wrap;
+}
+.rsSpread b {
+  margin-left: auto;
+}
+.rs nav,
+.rsKey,
+.rsRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.rs nav button,
+.rsRow button {
+  padding: 8px 12px;
+  border-radius: 6px;
+  border: 1px solid var(--an-stroke);
+  background: #102337;
+  font-size: 13px;
+}
+.rs nav input {
+  margin-left: auto;
+  background: #091625;
+  color: #def1ff;
+  padding: 9px 12px;
+  border-radius: 6px;
+  border: 1px solid var(--an-stroke);
+  width: min(310px, 100%);
+}
+.rsBody {
+  grid-template-columns: minmax(0, 1fr) minmax(290px, 31%);
+  gap: 14px;
+}
+.rsBody .rsInspector {
+  position: sticky;
+  top: 10px;
+  max-height: calc(100dvh - 208px);
+  overflow: auto;
+}
+.rs h4 {
+  font-weight: 500;
+  color: #bdd1e1;
+  border-top: 1px solid var(--an-stroke);
+  margin: 16px 0 8px;
+  padding-top: 12px;
+}
+.rsRow {
+  margin: 7px 0;
+}
+.rsRow small {
+  width: 76px;
+}
+.rsRow button[data-phase='前提待ち'] {
+  color: #91a4ba;
+  background: #0b1725;
+}
+.rsRow button[data-phase='習得済'],
+.rsKey span:first-child {
+  color: #79dcc2;
+}
+.rsRow button[data-phase='重点研究'],
+.rsRow button[data-phase='普及中'],
+.rsKey span:nth-child(2) {
+  color: #ffcb7c;
+}
+.rsRow button[aria-pressed='true'],
+.rs nav button[aria-pressed='true'],
+.rs button:hover {
+  border-color: #52d6fa;
+  background: #173a52;
+  color: #edfdff;
+}
+.rsKey {
+  gap: 16px;
+  font-size: 12px;
+}
+.rsTerm {
+  position: relative;
+  cursor: help;
+  text-decoration: underline dotted;
+  text-underline-offset: 4px;
+}
+.rsTerm [role='tooltip'] {
+  display: none;
+  position: absolute;
+  left: 0;
+  top: calc(100% + 6px);
+  background: #05121f;
+  border: 1px solid #34607c;
+  color: #edf9ff;
+  line-height: 1.7;
+  padding: 12px;
+  border-radius: 6px;
+  width: 235px;
+  font-size: 13px;
+  z-index: 3;
+  white-space: normal;
+}
+.rsTerm:hover [role='tooltip'],
+.rsTerm:focus [role='tooltip'] {
+  display: block;
+}
+.rsLink {
+  margin-right: 9px;
+}
+.rsPath button:not(:last-child):after {
+  content: ' →';
+  color: #7293ab;
+}
+@media (max-width: 1060px) {
+  .rsBody,
+  .rsFocus {
+    grid-template-columns: 1fr;
+  }
+  .rsBody .rsInspector {
+    grid-row: 1;
+    position: static;
+    max-height: none;
+  }
+  .rsFocus > div:first-child {
+    border: none;
+  }
+}
+.populationKey {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(265px, 100%), 1fr));
+  gap: 8px;
+}
+.populationKey button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 11px;
+  border: 1px solid #2e4258;
+  border-radius: 6px;
+  background: #0b1827;
+  color: #b0bed1;
+}
+.populationKey button[aria-pressed='true'] {
+  background: #142c41;
+  border-color: #57809b;
+  color: #e5f4ff;
+}
+.populationKey button:hover {
+  border-color: #6edcff;
+}
+.populationKey b {
+  white-space: nowrap;
+}
+.rs .sampleReport {
+  margin-left: auto;
+  color: #7fddfa;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}

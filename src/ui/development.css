@@ -1,0 +1,129 @@
+.openStats {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  padding: 10px 12px;
+  color: #83dcff;
+  background: #18314880;
+  border: 1px solid #38638199;
+  border-radius: 6px;
+  font-size: 13px;
+  margin-bottom: 12px;
+}
+.openStats svg:last-child {
+  margin-left: auto;
+}
+.openStats:hover {
+  background: #244563;
+}
+.accounts {
+  border-bottom: 1px solid #658eb432;
+  font-size: 12px;
+  line-height: 1.7;
+  padding: 8px 0;
+}
+.accounts .costHeading {
+  display: block;
+  color: #d7e6f7;
+}
+
+.limits b,
+.researchProject b {
+  color: #89dcff;
+}
+.accounts .costHeading small,
+.researchProject b {
+  float: right;
+  font-size: 11px;
+}
+.accounts .costHeading small {
+  color: #a9c6e1;
+}
+.costLines {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  padding: 6px 0;
+  color: #a8bbd6;
+}
+.costLines span {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+.costLines svg {
+  width: 13px;
+  height: 13px;
+}
+.costLines b {
+  color: #e2efff;
+  font-variant-numeric: tabular-nums;
+}
+.researchProject {
+  font-size: 12px;
+  background: #15354d80;
+  padding: 10px;
+  border-radius: 6px;
+}
+.researchProject progress {
+  display: block;
+  width: 100%;
+  height: 6px;
+  accent-color: #62ceff;
+  margin-top: 7px;
+}
+aside .limits {
+  font-size: 11px;
+  line-height: 1.6;
+  margin: 5px 0;
+}
+.hold {
+  margin: 12px 0;
+  padding: 10px 14px 12px;
+  border: 1px solid #29425c;
+  background: #0c1c2b;
+  border-radius: 8px;
+}
+.hold .pair {
+  font-size: 13px;
+  margin: 6px 0;
+}
+.hold small {
+  display: block;
+  color: #9eb7cd;
+  font-size: 12px;
+  line-height: 1.6;
+  margin-top: 7px;
+}
+.hold progress {
+  display: block;
+  width: 100%;
+  height: 5px;
+  accent-color: #63d4ff;
+  border: 0;
+  border-radius: 4px;
+  overflow: hidden;
+}
+.hold progress::-webkit-progress-bar {
+  background: #21384d;
+}
+.hold progress::-webkit-progress-value {
+  background: #60d6fc;
+}
+aside .detailScroll.overview {
+  padding-top: 16px;
+}
+aside .detailScroll .basePage {
+  padding-bottom: 16px;
+}
+aside .basePage h3 {
+  margin-top: 14px;
+}
+aside .basePage .baseOwner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}

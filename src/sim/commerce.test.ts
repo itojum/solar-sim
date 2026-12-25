@@ -1,0 +1,161 @@
+import { it, expect } from 'vitest'
+import { createWorld, resources, relationKey } from './index'
+import { commerce, settleContract } from './commerce'
+import { found } from './economy'
+import { arrivals, resupply } from './logistics'
+import { products, retention } from './products'
+import { tariff } from './tariff'
+
+function setup(remote = false) {
+  const w = createWorld(2026)
+  const a = w.bases.b0,
+    b = remote
+      ? found(w, w.factions.f1, 'colony', 'moon', '月面都市', 20000)
+      : w.bases.b1
+  for (const port of Object.values(w.bases))
+    if (port !== a && port !== b) port.blockade = 'f0'
+  w.relations[relationKey(a.ownerId, b.ownerId)] = 90
+  const line = (v: number) => Array<number>(products.length).fill(v)
+  for (const port of [a, b]) {
+    port.plant = {
+      price: products.map((p) => p.price),
+      target: line(1000),
+      stock: line(640),
+      made: line(0),
+      used: line(0),
+      inputs: line(0),
+      welfare: 1,
+    }
+    for (let i = 0; i < 5; i++) {
+      const r = resources[i]
+      port.plant.target[i] = port.reserves[r]
+      port.plant.stock[i] = port.stock[r] = port.reserves[r] * 0.68
+    }
+  }
+  const p = a.plant!,
+    q = b.plant!
+  function order(i: number) {
+    p.stock[i] = p.target[i] * 1.05
+    q.stock[i] = 0
+    p.price[i] = products[i].price * 0.65
+    q.price[i] = products[i].price * 2.5
+    if (i < 5) {
+      a.stock[resources[i]] = p.stock[i] = p.target[i]
+      b.stock[resources[i]] = 0
+    }
+  }
+  return { w, a, b, p, q, order }
+}
+
+it('clears basic and processed goods on Earth without double-counting inventory', () => {
+  const { w, a, b, p, q, order } = setup()
+  order(0)
+  order(2)
+  order(21)
+  const total = [...p.stock]
+  commerce(w)
+  for (const i of [0, 2, 21]) {
+    expect(q.stock[i]).toBeGreaterThan(0)
+    expect(p.stock[i] + q.stock[i]).toBeCloseTo(total[i])
+    const deal = w.unposted!.find((d) => d.item === i)!
+    expect(deal.profit).toBeGreaterThan(0)
+    expect(deal.value * (1 + tariff(w, a.ownerId, b.ownerId, i))).toBeLessThan(
+      q.price[i] * deal.quantity,
+    )
+  }
+  expect(b.stock.water).toBe(q.stock[0])
+  expect(a.stock.energy).toBe(p.stock[2])
+  expect(Object.keys(w.ships)).toHaveLength(0)
+})
+
+it('respects embargoes, blocked ports and unprofitable prices', () => {
+  const { w, a, b, p, q, order } = setup()
+  order(21)
+  w.relations[relationKey(a.ownerId, b.ownerId)] = -1
+  commerce(w)
+  expect(q.stock[21]).toBe(0)
+  w.relations[relationKey(a.ownerId, b.ownerId)] = 90
+  b.blockade = 'f2'
+  commerce(w)
+  expect(q.stock[21]).toBe(0)
+  delete b.blockade
+  q.price[21] = p.price[21] * 0.99
+  commerce(w)
+  expect(q.stock[21]).toBe(0)
+})
+
+it('serves domestic shortages while preserving the strategic reserve', () => {
+  const { w, a, b, p, q, order } = setup()
+  b.ownerId = a.ownerId
+  order(37)
+  commerce(w)
+  expect(q.stock[37]).toBeGreaterThan(0)
+  expect(p.stock[37]).toBeGreaterThanOrEqual(0.95 * p.target[37])
+  expect(w.deals?.length ?? 0).toBe(0)
+})
+
+it('dispatches products on a real Earth-to-Moon flight and only books the amount received', () => {
+  const { w, a, b, p, q, order } = setup(true)
+  order(21)
+  const metal = a.stock.metal
+  const initial = p.stock[21]
+  commerce(w)
+  const ship = Object.values(w.ships)[0]
+  const c = ship.contract!
+  expect(c.item).toBe(21)
+  expect(p.stock[21] + c.quantity).toBeCloseTo(initial)
+  expect(a.stock.metal).toBeLessThan(metal)
+  expect(q.stock[21]).toBe(0)
+  expect(ship.route!.to).toBe(b.bodyId)
+  w.day = ship.route!.arrive
+  arrivals(w)
+  expect(q.stock[21]).toBeCloseTo(
+    c.quantity * retention(c.item, ship.route!.arrive - ship.route!.depart),
+  )
+  expect(w.unposted!.at(-1)!.profit).toBeGreaterThan(0)
+  expect(w.unposted!.at(-1)!.freight).toBeCloseTo(c.cost - c.procurement!)
+  expect(q.stockFreight![21] * q.stock[21]).toBeCloseTo(c.cost - c.procurement!)
+})
+
+it.each(['loss', 'embargo'])(
+  'books a single expense and no sale on %s',
+  (reason) => {
+    const { w, a, b, q, order } = setup(true)
+    order(21)
+    commerce(w)
+    const ship = Object.values(w.ships)[0]
+    const c = ship.contract!
+    if (reason === 'embargo')
+      w.relations[relationKey(a.ownerId, b.ownerId)] = -5
+    settleContract(w, ship, reason === 'embargo')
+    settleContract(w, ship, true)
+    expect(q.stock[21]).toBe(0)
+    expect(w.unposted).toHaveLength(1)
+    expect(w.unposted![0].profit).toBeCloseTo(-c.cost)
+  },
+)
+
+it('does not ship grid electricity even when shipping urgent food relief', () => {
+  const { w, a, b, order } = setup(true)
+  order(2)
+  order(3)
+  a.balance.food = a.balance.energy = 10000
+  resupply(w, b)
+  const ship = Object.values(w.ships)[0]
+  expect(ship.cargo.energy).toBe(0)
+  expect(ship.cargo.food).toBeGreaterThan(0)
+})
+
+it('charges duty to the buyer while blocking sanctioned product lines', () => {
+  const { w, a, b, order, q } = setup()
+  order(21)
+  order(28)
+  w.relations[relationKey(a.ownerId, b.ownerId)] = -25
+  commerce(w)
+  expect(q.stock[21]).toEqual(0)
+  expect(q.stock[28]).toBeGreaterThan(0)
+  const sale = w.unposted!.find((d) => d.item === 28)!
+  expect(sale.tariff).toBeCloseTo(0.05 * sale.value)
+  expect(sale.profit).toBeGreaterThan(0)
+  expect(sale.value + sale.tariff).toBeLessThan(q.price[28] * sale.quantity)
+})

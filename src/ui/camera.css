@@ -1,0 +1,43 @@
+.angles .freeLook {
+  gap: 5px;
+}
+.cameraHelp {
+  position: absolute;
+  right: -1px;
+  top: calc(100% + 7px);
+  pointer-events: none;
+  opacity: 0;
+  width: max-content;
+  max-width: min(304px, 90vw);
+  padding: 12px 16px;
+  color: var(--light);
+  font-size: 0.875rem;
+  line-height: 1.65;
+  transition: opacity 120ms;
+}
+.cameraHelp span {
+  display: block;
+}
+.cameraHelp span:first-child {
+  color: var(--accent);
+}
+.cameraHelp kbd {
+  display: inline-block;
+  min-width: 20px;
+  text-align: center;
+  border: 1px solid #485775;
+  border-radius: 4px;
+  margin: 4px 4px 0 0;
+  color: #d7e9ff;
+}
+.freeLook:focus-visible + .cameraHelp {
+  opacity: 1;
+}
+@media (hover: hover) {
+  .freeLook:hover + .cameraHelp {
+    opacity: 1;
+  }
+}
+.space.rotating {
+  cursor: move;
+}

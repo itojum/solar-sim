@@ -1,0 +1,268 @@
+.ctReport {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+.ctReport > * {
+  min-width: 0;
+}
+.ctReport svg:not(.flag svg) {
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+  vertical-align: middle;
+}
+.ctReport .ctLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0;
+  line-height: inherit;
+  font-size: inherit;
+  vertical-align: middle;
+  color: var(--an-active);
+}
+.ctReport .ctLink:hover {
+  color: white;
+}
+.ctReport .ctLink svg:not(.flag svg) {
+  width: 13px;
+  height: 13px;
+  opacity: 0.7;
+}
+.ctMetrics,
+.ctSplit {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.ctMetrics > div,
+.ctBox {
+  min-width: 0;
+  border: 1px solid var(--an-stroke);
+  border-radius: 9px;
+  background: #0d1c2c;
+  padding: 16px 20px;
+}
+.ctMetrics > div > span,
+.ctEvent span:nth-child(2) {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--an-muted);
+}
+.ctMetrics b {
+  font-size: clamp(18px, 1.55vw, 27px);
+  font-weight: 500;
+  display: block;
+  line-height: 1.4;
+  margin-top: 5px;
+  overflow-wrap: anywhere;
+}
+.ctSplit {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.ctBox h3 {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 16px;
+  margin: 0 0 14px;
+  font-weight: 600;
+}
+.ctBox h3:last-child {
+  margin: 0;
+}
+.ctBox h3 time {
+  color: var(--an-active);
+  font-weight: 500;
+  font-size: 14px;
+}
+.ctBox dl,
+.ctBox dd,
+.ctBox dt {
+  margin: 0;
+}
+.ctBox dl > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 0;
+  border-bottom: 1px solid var(--an-stroke);
+}
+.ctBox dl > div:last-child {
+  border: none;
+}
+.ctBox dt {
+  white-space: nowrap;
+}
+.ctBox dd {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  justify-content: flex-end;
+  text-align: right;
+}
+.ctScale,
+.ctPerson {
+  display: grid;
+  grid-template-columns: 64px 1fr 60px;
+  align-items: center;
+  gap: 10px;
+  padding: 5px 0;
+}
+.ctScale.long {
+  grid-template-columns: 102px 1fr 60px;
+}
+.ctScale b,
+.ctRelation b,
+.ctPerson small {
+  text-align: right;
+  font-weight: 500;
+}
+.ctPerson {
+  grid-template-columns: 105px 1fr 60px;
+}
+.ctBox h3.ctPeople {
+  margin-top: 20px;
+  margin-bottom: 6px;
+}
+.ctMuted,
+.ctBox dt,
+.ctPerson span,
+.ctPerson small,
+.ctEvent time,
+.ctCombat > span {
+  color: var(--an-muted);
+}
+.ctEvent {
+  display: grid;
+  grid-template-columns: 96px 76px 1fr auto;
+  align-items: center;
+  gap: 14px;
+  padding: 11px 0;
+  border-bottom: 1px solid var(--an-stroke);
+}
+.ctEvent:last-child {
+  border: 0;
+}
+.ctDanger {
+  color: #ff927f;
+}
+.ctCapital {
+  margin-left: 10px;
+  font-size: 12px;
+  color: #70d8ff;
+  background: #17334a;
+  padding: 2px 6px;
+  border-radius: 4px;
+}
+.ctCombat,
+.ctLegend {
+  display: flex;
+  align-items: center;
+  gap: 12px 28px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+.ctRelation {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.ctRelation b {
+  min-width: 40px;
+}
+.ctRelation > span {
+  display: block;
+  position: relative;
+  width: clamp(110px, 16vw, 235px);
+  height: 6px;
+  border-radius: 3px;
+  background: #1d3045;
+}
+.ctRelation i {
+  position: absolute;
+  top: 0;
+  height: 100%;
+  border-radius: 3px;
+}
+.ctRelation > span::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: -3px;
+  height: 12px;
+  width: 1px;
+  background: #9eacbb;
+}
+.ctReport tr:has(.ctLink) {
+  cursor: default;
+}
+.ctReport .ctTech td:not(:first-child, :last-child) {
+  color: var(--an-muted);
+  font-size: 13px;
+  border-left: 1px solid #162838;
+}
+.ctReport .ctTech td.known:not(:last-child),
+.ctLegend span:first-child {
+  color: #9de6c8;
+  background: #0c2c29;
+}
+.ctReport .ctTech td.current:not(:last-child),
+.ctLegend span:nth-child(2) {
+  color: #87dbff;
+  background: #12314b;
+}
+.ctLegend span {
+  padding: 3px 9px;
+  border-radius: 4px;
+  color: var(--an-muted);
+  font-size: 13px;
+}
+.ctReport > .an-note {
+  margin: 0;
+}
+@media (max-width: 980px) {
+  .ctMetrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .ctSplit {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 660px) {
+  .ctMetrics,
+  .ctReport,
+  .ctSplit {
+    gap: 10px;
+  }
+  .ctMetrics > div,
+  .ctBox {
+    padding: 12px;
+  }
+  .ctEvent {
+    grid-template-columns: 90px auto 1fr;
+    gap: 9px;
+  }
+  .ctEvent span:nth-child(3) {
+    grid-row: 2;
+    grid-column: 1/-1;
+  }
+  .ctEvent .ctLink {
+    justify-self: end;
+  }
+}
+.ctTreatySummary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 20px;
+  color: var(--an-muted);
+}
+.ctTreatySummary button {
+  margin-left: auto;
+}

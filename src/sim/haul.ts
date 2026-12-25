@@ -1,0 +1,662 @@
+import { staffingRatio } from './automation'
+import { localFaction } from './localTech'
+import { freightRoute, verifyCruise } from '../orbit/lowThrust'
+import { cruiseLimit } from '../orbit/drive'
+import { isLocal, type Route } from '../orbit'
+import {
+  engineLimit,
+  onboard,
+  retainedFuel,
+  quoteFuel,
+  reserveFuel,
+  fuelPort,
+  releaseFuel,
+  hold,
+  rescueFailed,
+} from './depot'
+import { resources, empty, dvLimit } from './core'
+import { receiveCost } from './costing'
+import {
+  loadRatio,
+  completedUsage,
+  servicePlan,
+  wearForLeg,
+  type Freighter,
+  type ParkedHull,
+} from './freighter'
+import { transfer } from './logistics'
+import { shipyardLevel } from './industry'
+import { yardWork } from './yardBusiness'
+import { marketPrices } from './market'
+import { costForLeg, combine, escapeSpeed } from './shipCosts'
+import type { Base, Faction, Goods, World, Ship } from './types'
+
+export type FreightPlan = {
+  freighter: Freighter
+  returnRoute: Route
+  cost: Goods
+  crewCr: number
+  depotCr: number
+}
+type Load = Pick<Freighter, 'mass' | 'volume'>
+function value(goods: Goods, prices: Goods) {
+  let n = 0
+  for (const r of resources) n += goods[r] * prices[r]
+  return n
+}
+
+export const MAX_IDLE = 8
+
+// Ask for the quickest transfer the local fleet can actually fly. Only
+// fall back to the national design envelope for a new construction bid.
+function fleetEngine(b: Base, f: Faction) {
+  let top = 0
+  for (const h of b.parked ?? []) {
+    if (
+      h.ownerId === b.ownerId &&
+      h.bodyId === b.bodyId &&
+      (h.usage?.wear ?? 0) < 0.95
+    )
+      top = Math.max(top, h.engine ?? f.tech.propulsion)
+  }
+  return top ? onboard(f, top) : f
+}
+export function cargoRoute(w: World, a: Base, b: Base, urgent = false) {
+  const f = localFaction(a, w.factions[a.ownerId])
+  const local = fleetEngine(a, f)
+  const r = transfer(w, a.bodyId, b.bodyId, local)
+  const fast = !r && local !== f ? transfer(w, a.bodyId, b.bodyId, f) : r
+  // Removable electric tug kits use the energy and shipbuilding tracks.
+  // Emergency relief always uses the earliest available ballistic transfer.
+  const level = Math.min(f.tech.energy, f.tech.shipbuilding)
+  if (
+    urgent ||
+    level < 2 ||
+    !a.parked?.length ||
+    !a.stock.energy ||
+    !a.stock.metal
+  )
+    return fast
+  return freightRoute(
+    fast,
+    a.bodyId,
+    b.bodyId,
+    w.day,
+    local.tech.propulsion,
+    level,
+    cruiseLimit(level),
+    a.ring || a.kind === 'station' ? 0 : escapeSpeed(a.bodyId),
+    f.tech.navigation,
+  )
+}
+
+function operating(port: Base) {
+  return (
+    !port.blockade &&
+    port.status !== 'abandoned' &&
+    port.status !== 'evacuating'
+  )
+}
+
+// Retire once even a fully serviced one-day shuttle each way would
+// exhaust the remaining structure. Longer missions are checked separately.
+export function available(port: Base, h: ParkedHull) {
+  const minWear =
+    2 *
+    wearForLeg(
+      { depart: 0, arrive: 1, dv: 0.8 },
+      servicePlan(h.usage?.buildTech ?? 1, 0, 1, 5).wearRate,
+    )
+  return (
+    h.ownerId === port.ownerId &&
+    h.home === port.id &&
+    h.bodyId === port.bodyId &&
+    (h.usage?.wear ?? 0) + minWear < 1
+  )
+}
+
+// Only receive scrap where the hull physically is. The yield stays below
+// even the most efficient yard's input. Dismantling never generates cash.
+export function recycleHull(
+  w: World,
+  b: Base,
+  h: ParkedHull,
+  reason: string,
+  paidMetal = h.hullMass,
+) {
+  if (
+    !h.hullId ||
+    b.status === 'abandoned' ||
+    h.home !== b.id ||
+    h.bodyId !== b.bodyId ||
+    h.ownerId !== b.ownerId
+  )
+    return
+  const yieldMetal = Math.min(h.hullMass, paidMetal) * 0.5
+  if (!(yieldMetal > 0) || !Number.isFinite(yieldMetal)) return
+  const metal = Math.min(
+    yieldMetal,
+    Math.max(0, b.reserves.metal - b.stock.metal),
+  )
+  if (metal > 0) {
+    b.stock.metal += metal
+    if (b.plant) b.plant.stock[1] = b.stock.metal
+    receiveCost(b, 1, metal, 0, 0)
+  }
+  b.recycling = {
+    count: (b.recycling?.count ?? 0) + 1,
+    metal: (b.recycling?.metal ?? 0) + metal,
+    last: w.day,
+    reason,
+  }
+}
+
+export function retireSpent(w: World, b: Base) {
+  const pool = b.parked
+  if (!pool) return
+  for (let i = pool.length - 1; i >= 0; i--) {
+    const h = pool[i]
+    if (available(b, h)) continue
+    pool.splice(i, 1)
+    recycleHull(w, b, h, '耐用限界')
+  }
+  if (!pool.length) delete b.parked
+}
+
+// Quoting and replacing vessels use the same round-trip fatigue threshold.
+export function canServe(
+  port: Base,
+  f: Faction,
+  h: Pick<ParkedHull, 'usage'>,
+  stress: number,
+) {
+  const usage = h.usage
+  const service = servicePlan(
+    usage?.buildTech ?? f.tech.shipbuilding ?? 1,
+    usage?.wear ?? 0,
+    port.maintenancePaid ?? 1,
+    f.tech.navigation ?? 1,
+  )
+  return (usage?.wear ?? 0) + stress * service.wearRate < 1
+}
+
+export function parkHull(w: World, s: Ship) {
+  const h = s.freighter
+  if (
+    !h ||
+    h.leg === 'outbound' ||
+    !h.hullId ||
+    !h.voyage ||
+    h.built === undefined
+  )
+    return
+  const b = w.bases[h.home]
+  if (
+    !b ||
+    !operating(b) ||
+    b.ownerId !== s.ownerId ||
+    b.id !== s.targetId ||
+    b.bodyId !== s.bodyId ||
+    !s.route ||
+    s.route.arrive > w.day ||
+    s.route.to !== b.bodyId
+  )
+    return
+  const berthHull: ParkedHull = {
+    ownerId: s.ownerId,
+    bodyId: b.bodyId,
+    home: b.id,
+    engine: h.engine,
+    usage: completedUsage(h, s.route),
+    hullId: h.hullId,
+    voyage: h.voyage,
+    built: h.built,
+    originYard: h.originYard,
+    builder: h.builder,
+    acquisition: h.acquisition,
+
+    assetCr: h.assetCr,
+    className: h.className,
+    maxMass: h.maxMass,
+    maxVolume: h.maxVolume,
+    hullMass: h.hullMass,
+  }
+  delete s.freighter
+  berth(w, b, berthHull)
+}
+
+export function berth(w: World, b: Base, incoming: ParkedHull) {
+  if (b.parked?.some((h) => h.hullId === incoming.hullId)) return
+  retireSpent(w, b)
+  if (!available(b, incoming)) {
+    recycleHull(w, b, incoming, '耐用限界')
+    return
+  }
+  const pool = (b.parked ??= [])
+  pool.push(incoming)
+  if (pool.length > MAX_IDLE) {
+    pool.sort((a, b) => (a.usage?.wear ?? 0) - (b.usage?.wear ?? 0))
+    while (pool.length > MAX_IDLE) recycleHull(w, b, pool.pop()!, '係留枠超過')
+  }
+}
+
+// Direct empty return, local bunker or a nearby refuelling call. Only
+// domestic depots are used: foreign provision must first clear customs.
+// One bounded detour search per quote; never look up transfers per hull.
+export function roundTrip(
+  w: World,
+  from: Base,
+  to: Base,
+  route: Route,
+  size: Load,
+  previous?: Route,
+): FreightPlan | null {
+  const f = localFaction(from, w.factions[from.ownerId])
+  if (!from.parked?.length || !operating(from) || from.bodyId !== route.from)
+    return null
+  const local = fleetEngine(from, f)
+  // Recompute from the actual endpoints before loading cargo or reserving fuel.
+  if (
+    route.cruise &&
+    (route.depart < w.day || route.to !== to.bodyId || !verifyCruise(route))
+  )
+    return null
+  const date = { day: route.arrive + 1 }
+  const back =
+    previous ??
+    transfer(date, route.to, route.from, local) ??
+    (f === local ? null : transfer(date, route.to, route.from, f))
+  if (!back) return null
+  const price = marketPrices(w, from.bodyId)
+  let via: { port: Base; hop: Route; home: Route } | undefined
+  if (route.from !== route.to && !isLocal(route.from, route.to)) {
+    let best: Base | undefined
+    for (const id in w.bases) {
+      const b = w.bases[id]
+      if (
+        !b.depot?.free ||
+        b.ownerId !== from.ownerId ||
+        b.bodyId === route.to ||
+        !isLocal(route.to, b.bodyId) ||
+        !fuelPort(b)
+      )
+        continue
+      if (!best || b.depot.unitCost < best.depot!.unitCost) best = b
+    }
+    if (best) {
+      const hop = transfer(
+        { day: route.arrive + 1 },
+        route.to,
+        best.bodyId,
+        local,
+      )
+      const home =
+        hop &&
+        transfer({ day: hop.arrive + 1 }, best.bodyId, from.bodyId, local)
+      if (hop && home && home.arrive <= back.arrive + 30)
+        via = { port: best, hop, home }
+    }
+  }
+  function quote(existing: ParkedHull, home: Route, port?: Base, hop?: Route) {
+    const carrier = onboard(f, existing.engine)
+    const max = dvLimit(carrier)
+    if (
+      route.cruise &&
+      route.cruise.level > Math.min(f.tech.energy, f.tech.shipbuilding)
+    )
+      return
+    if (
+      route.dv > (route.cruise ? cruiseLimit(route.cruise.level) : max) ||
+      home.dv > max ||
+      (hop?.dv ?? 0) > max
+    )
+      return
+    const stress =
+      wearForLeg(route, 1) +
+      wearForLeg(home, 1) +
+      (hop ? wearForLeg(hop, 1) : 0)
+    if (!canServe(from, carrier, existing, stress)) return
+    const h: Freighter = {
+      engine: carrier.tech.propulsion,
+      leg: 'outbound',
+      home: from.id,
+      mass: size.mass,
+      volume: size.volume,
+      reserve: empty(),
+      returnCr: 0,
+      className: existing.className,
+      maxMass: existing.maxMass,
+      maxVolume: existing.maxVolume,
+      hullMass: existing.hullMass,
+      assetCr: existing.assetCr,
+      hullId: existing.hullId,
+      built: existing.built,
+      originYard: existing.originYard,
+      builder: existing.builder,
+      acquisition: existing.acquisition,
+
+      voyage: existing.voyage + 1,
+    }
+    const usage = (h.usage = existing.usage
+      ? { ...existing.usage }
+      : {
+          days: 0,
+          dv: 0,
+          wear: 0,
+          buildTech: f.tech.shipbuilding ?? 1,
+          maintenanceCr: 0,
+        })
+    const service = (h.service = servicePlan(
+      usage.buildTech,
+      usage.wear,
+      from.maintenancePaid ?? 1,
+      f.tech.navigation ?? 1,
+    ))
+    const reserve = costForLeg(carrier, home, 'cargo', {
+      hullMass: h.hullMass,
+      upkeep: service.factor,
+      returning: true,
+      orbit: (port ?? to).kind === 'station' || !!(port ?? to).ring,
+    })
+    h.reserve = reserve
+    let carried = reserve
+    if (port) {
+      const offer = quoteFuel(
+        w,
+        port,
+        reserve.fuel,
+        hop?.arrive ?? route.arrive,
+        hop,
+      )
+      if (!offer) return
+      h.refuel = offer
+      carried = { ...reserve, fuel: 0 }
+      if (hop)
+        carried = combine(
+          carried,
+          costForLeg(carrier, hop, 'cargo', {
+            hullMass: h.hullMass,
+            reserve: carried,
+            upkeep: service.factor,
+            returning: true,
+            orbit: to.kind === 'station' || !!to.ring,
+          }),
+        )
+    }
+    const depotCr = h.refuel?.price ?? 0
+    h.returnCr = value(carried, price) + depotCr
+    const out = costForLeg(carrier, route, 'cargo', {
+      port: from,
+      orbit: from.kind === 'station' || !!from.ring,
+      hullMass: h.hullMass,
+      payloadMass: size.mass,
+      reserve: carried,
+      reused: true,
+      upkeep: service.factor,
+    })
+    service.materialsCr = (out.metal + carried.metal) * price.metal
+    usage.maintenanceCr += service.materialsCr
+    const flying =
+      home.arrive - home.depart + (hop ? hop.arrive - hop.depart : 0)
+    const crewCr =
+      route.from === route.to
+        ? 0
+        : (flying + 0.15 * (home.arrive - route.arrive - flying)) *
+          0.03 *
+          staffingRatio(
+            '貨物輸送',
+            from.equipment?.造船所?.levels.automation ?? 1,
+          )
+    return {
+      freighter: h,
+      cost: combine(out, carried),
+      returnRoute: home,
+      crewCr,
+      depotCr,
+    }
+  }
+  let chosen: FreightPlan | null = null
+  let best = Infinity
+  // A profitable reverse service deserves a berth. A nearer due date
+  // raises its option value; the sale is re-quoted at the actual handoff.
+  let missedBackhaul = 0
+  if (via)
+    for (const key in w.lines) {
+      const l = w.lines[key]
+      if (
+        l.from !== to.id ||
+        l.to !== from.id ||
+        l.next > back.depart ||
+        l.misses >= 6
+      )
+        continue
+      missedBackhaul = Math.max(missedBackhaul, l.profit / (1 + l.misses))
+    }
+  function consider(p: FreightPlan | undefined) {
+    if (!p) return
+    // A detour foregoes the first destination's backhaul opportunity.
+    // Penalize extra delay and wear independently of cash expenses.
+    const detour = p.freighter.refuel?.hop
+    const risk = detour
+      ? missedBackhaul +
+        0.01 * p.freighter.assetCr +
+        0.03 * Math.max(0, p.returnRoute.arrive - back!.arrive)
+      : 0
+    const total = value(p.cost, price) + p.crewCr + p.depotCr + risk
+    if (total < best) {
+      chosen = p
+      best = total
+    }
+  }
+  for (const h of from.parked) {
+    if (!available(from, h) || loadRatio(size, h) > 1 + 1e-10) continue
+    consider(quote(h, back))
+    if (
+      to.depot?.free &&
+      to.ownerId === from.ownerId &&
+      to.bodyId !== from.bodyId
+    )
+      consider(quote(h, back, to))
+    if (via) consider(quote(h, via.home, via.port, via.hop))
+  }
+  return chosen
+}
+export function assignFreighter(ship: Ship, plan: FreightPlan, w: World) {
+  const h = plan.freighter
+  const port = w.bases[h.home]
+  retireSpent(w, port)
+  const pool = port.parked
+  if (
+    !h.hullId ||
+    !pool?.some((old) => old.hullId === h.hullId && available(port, old))
+  ) {
+    throw new Error('指定の貨物船は母港で待機していません')
+  }
+  const route = ship.route!
+  reserveFuel(w, h.refuel)
+  delete port.dispatchHold
+  ship.engine = h.engine
+  ship.dvLeft =
+    (route.cruise
+      ? cruiseLimit(route.cruise.level)
+      : engineLimit(h.engine ?? w.factions[ship.ownerId].tech.propulsion)) -
+    ship.route!.dv
+  const left = pool.filter((old) => old.hullId !== h.hullId)
+  if (left.length) port.parked = left
+  else delete port.parked
+  if (shipyardLevel(port)) yardWork(port, h.service?.materialsCr ?? 0)
+  ship.freighter = { ...h }
+  ship.returnRoute = plan.returnRoute
+  ship.returnCost = plan.freighter.reserve
+}
+
+// Use a fresh manifest with the existing hull, ID and prepaid reserves.
+// In particular no extra random draws, new shipyard order or duplicate sale.
+export function turnAround(w: World, out: Ship): Ship | undefined {
+  const hull = out.freighter,
+    back = out.returnRoute
+  if (hull?.leg !== 'outbound' || !back || !out.targetId) return
+  const ship: Ship = {
+    id: out.id,
+    name: out.name,
+    ownerId: out.ownerId,
+    kind: 'cargo',
+    trade: true,
+    bodyId: out.route!.to,
+    engine: hull.engine,
+    route: back,
+    originId: out.targetId,
+    targetId: hull.home,
+    passengers: 0,
+    strength: 0,
+    dvLeft: dvLimit(onboard(w.factions[out.ownerId], hull.engine)) - back.dv,
+    cargo: empty(),
+    cost: empty(),
+    freightCr: 0,
+    purpose: '空荷で帰港',
+    freighter: {
+      ...hull,
+      usage: completedUsage(hull, out.route!),
+      leg: 'empty',
+      mass: 0,
+      volume: 0,
+    },
+  }
+  const x = hull.refuel
+  if (x?.hop) {
+    ship.returnRoute = back
+    ship.route = x.hop
+    ship.targetId = x.port
+    ship.purpose = 'デポへ給油回航'
+    ship.dvLeft += back.dv - x.hop.dv
+  } else if (x) tryRefuel(w, ship)
+  w.ships[out.id] = ship
+  return ship
+}
+
+export function marginalCost(w: World, ship: Ship, from: Base, size: Load) {
+  const h = ship.freighter!
+  const full = costForLeg(
+    onboard(w.factions[ship.ownerId], h.engine),
+    ship.route!,
+    'cargo',
+    {
+      returning: true,
+      orbit: from.kind === 'station' || !!from.ring,
+      hullMass: h.hullMass,
+      upkeep: h.service?.factor,
+      payloadMass: size.mass,
+    },
+  )
+  for (const r of resources) full[r] = Math.max(0, full[r] - h.reserve[r])
+  return full
+}
+
+// The return can be delayed by a blockade or a damaged fuel plant. Once
+// the old window has passed, quote a new route and pay any positive delta.
+function tryRefuel(w: World, s: Ship) {
+  const h = s.freighter!,
+    x = h.refuel!,
+    port = w.bases[x.port]
+  const carrier = onboard(w.factions[s.ownerId], h.engine)
+  const old = s.route ?? s.returnRoute!
+  const next =
+    old.depart > w.day
+      ? old
+      : transfer({ day: w.day + 1 }, old.from, old.to, carrier)
+  const retained = retainedFuel(x, w.day)
+  const need =
+    next &&
+    costForLeg(carrier, next, 'cargo', {
+      hullMass: h.hullMass,
+      upkeep: h.service?.factor,
+      returning: true,
+      orbit: port?.kind === 'station' || !!port?.ring,
+    })
+  const extra = empty()
+  if (need)
+    for (const r of resources)
+      extra[r] = Math.max(0, need[r] - (r === 'fuel' ? retained : h.reserve[r]))
+  const operable = port?.depot && fuelPort(port) && port.ownerId === s.ownerId
+  // Local rescue stock may be used after one month. Evaluate a second
+  // depot before requesting a rescue and never pull from another body.
+  let helper = operable ? port : undefined
+  if (!helper || resources.some((r) => extra[r] > helper!.stock[r] * 0.25)) {
+    helper = undefined
+    if (need && s.waitingFuel != null && w.day - s.waitingFuel >= 30) {
+      const rescue = { ...extra, fuel: need.fuel }
+      for (const id in w.bases) {
+        const b = w.bases[id]
+        if (
+          b === port ||
+          b.bodyId !== s.bodyId ||
+          b.ownerId !== s.ownerId ||
+          !fuelPort(b) ||
+          b.kind !== port.kind
+        )
+          continue
+        if (!resources.every((r) => rescue[r] <= b.stock[r] * 0.25)) continue
+        helper = b
+        extra.fuel = need.fuel
+        break
+      }
+    }
+  }
+  if (
+    !next ||
+    !need ||
+    !helper ||
+    (h.usage?.wear ?? 0) + wearForLeg(next, h.service?.wearRate ?? 1) >= 1
+  ) {
+    s.waitingFuel ??= w.day
+    s.purpose = '給油待ち'
+    s.returnRoute = old
+    delete s.route
+    if (port)
+      hold(
+        port,
+        w.day,
+        !next
+          ? '帰路の適期待ち'
+          : !operable
+            ? '給油設備の復旧待ち'
+            : '救援燃料待ち',
+      )
+    if (w.day - s.waitingFuel >= 180) rescueFailed(w, s)
+    return
+  }
+  if (helper === port) releaseFuel(w, s, true)
+  else releaseFuel(w, s)
+  for (const r of resources) {
+    helper.stock[r] -= extra[r]
+    if (extra[r] > 0) (s.cost ??= empty())[r] += extra[r]
+  }
+  if (helper.plant)
+    for (let i = 0; i < resources.length; i++)
+      helper.plant.stock[i] = helper.stock[resources[i]]
+  h.reserve = need
+  s.route = next
+  s.dvLeft = dvLimit(carrier) - next.dv
+  s.originId = helper.id
+  s.targetId = h.home
+  s.purpose = '給油後に帰港'
+  delete s.returnRoute
+  delete s.waitingFuel
+}
+export function atDepot(w: World, s: Ship) {
+  const h = s.freighter!,
+    r = s.route!
+  if (h.leg !== 'empty' || !h.refuel?.hop || h.refuel.loaded || !s.returnRoute)
+    return false
+  h.usage = completedUsage(h, r)
+  s.originId = h.refuel.port
+  s.targetId = h.home
+  s.route = s.returnRoute
+  tryRefuel(w, s)
+  return true
+}
+export function retryDepot(w: World, s: Ship) {
+  if (s.waitingFuel == null) return false
+  if ((w.day - s.waitingFuel) % 5 === 0) tryRefuel(w, s)
+  return true
+}

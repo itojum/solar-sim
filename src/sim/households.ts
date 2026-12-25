@@ -1,0 +1,502 @@
+import { consumerIndex, retail } from './cpi'
+import { consumptionRate } from './tax'
+import type { Base, Faction } from './types'
+import { openInsurance } from './insurance'
+import { techs } from './core'
+
+// Aggregate cohorts. Cash is transferred with a change of occupation rather
+// than destroyed and recreated each month. Deposits exclude outstanding bonds.
+export const strata = [
+  '一般就業者',
+  '高所得就業者',
+  '失業者',
+  '非労働人口',
+] as const
+export type Household = {
+  population: number
+  savings: number
+  wages: number
+  support: number
+  dividends: number
+  benefits: number
+  spent: number
+  standard: number
+  essential: number
+  optional: number
+  reserveTarget?: number
+  durables?: number
+  durableOrder?: number
+  durableBought?: number
+  serviceOrder?: number
+  leisure?: number
+}
+export type Households = {
+  spillover?: number
+  clothingOrder?: number
+  preparedOrder?: number
+  aspirations?: { technology: number; urban: number; factor: number }
+  serviceCoverage?: number
+  leisure?: number
+  durableOrder?: number
+  durableBought?: number
+  groups: Household[]
+  poverty: number
+  inequality: number
+  duration: number
+  hardship: number
+  basics: number
+  essentials: number
+  extra: number
+  basicScale: number
+  realized: number
+  income: number
+}
+const group = (): Household => ({
+  population: 0,
+  savings: 0,
+  wages: 0,
+  support: 0,
+  dividends: 0,
+  benefits: 0,
+  spent: 0,
+  standard: 0,
+  essential: 0,
+  optional: 0,
+})
+const tax = 1 + consumptionRate
+// Metered base use includes common infrastructure, process water and
+// nonresidential transport. Only the retail portion is charged to residents.
+export { retail }
+export const basket = [5, 27, 28, 30, 31, 32]
+// Backorder a limited quantity of unavailable goods. Cash that could
+// not plausibly be spent remains available for other purchases.
+export function attainable(b: Base, i: number) {
+  const p = b.plant!
+  if (i === 5 || !p.target[i]) return 1
+  return 0.25 + 0.75 * Math.min(1, ((p.stock[i] + p.made[i]) * 2) / p.target[i])
+}
+export const priority = (i: number) => i === 5 || i === 27 || i === 28
+const unit = (x: number) => Math.max(0, Math.min(x, 1))
+// Discretionary quantities grow with mean technology and the scale of the
+// settlement, while food, oxygen, health supplies and CPI weights remain fixed.
+export function aspirations(b: Base, owner: Faction) {
+  const technology =
+    0.32 *
+    unit(
+      techs.reduce((sum, k) => sum + (owner.tech[k] - 1), 0) /
+        (4 * techs.length),
+    )
+  // Population and completed housing projects proxy urbanisation. The
+  // logarithm lets a small outpost gradually converge toward an Earth city.
+  const urban =
+    0.18 *
+    unit(
+      0.8 * unit((Math.log10(Math.max(1, b.population)) - 3) / 5) +
+        0.2 * unit((b.housingProjects ?? 0) / 8),
+    )
+  return { technology, urban, factor: 1 + technology + urban }
+}
+export function livingGoods(goodCoverage: number, serviceCoverage?: number) {
+  const goods = unit(goodCoverage)
+  return serviceCoverage == null
+    ? goods
+    : goods * 0.8 + 0.2 * unit(serviceCoverage)
+}
+const servicePerResident = 0.028
+const usefulLife = 96 // 30-day periods
+const initialStock = [7, 12, 4, 6]
+const propensity = [0.88, 0.76, 0.95, 0.9]
+const months = [1.8, 3, 0.5, 1.25]
+
+export function usage(b: Base, i: number) {
+  return retail[i] * (b.households?.basicScale ?? 1)
+}
+function cohorts(b: Base, h: Households) {
+  const force = Math.min(
+    b.population,
+    b.labor?.force ?? Math.floor(b.population * 0.48),
+  )
+  const working = Math.min(force, b.labor?.employed ?? force)
+  const top = Math.floor(working * 0.2)
+  const sizes = [working - top, top, force - working, b.population - force]
+  let freed = 0,
+    usedGoods = 0,
+    entrants = 0
+  for (let i = 0; i < 4; i++) {
+    const g = h.groups[i]
+    if (g.population > sizes[i]) {
+      const transfer = g.savings * (1 - sizes[i] / g.population)
+      const goods = (g.durables ?? 0) * (1 - sizes[i] / g.population)
+      usedGoods += goods
+      g.durables = (g.durables ?? 0) - goods
+      freed += transfer
+      g.savings -= transfer
+    } else entrants += sizes[i] - g.population
+  }
+  for (let i = 0; i < 4; i++) {
+    const g = h.groups[i]
+    const share =
+      entrants > 0
+        ? Math.max(0, sizes[i] - g.population) / entrants
+        : sizes[i] / b.population
+    g.savings += freed * share
+    g.durables ??= b.kind === 'city' ? (sizes[i] * initialStock[i]) / 1000 : 0
+    // Staggered obsolescence of the installed household stock. A change of
+    // labour status transfers the item without a second sale.
+    g.durables = (g.durables + usedGoods * share) * (1 - 1 / usefulLife)
+    g.population = sizes[i]
+  }
+}
+// Accumulated local know-how diffuses only through operating equipment
+// and real training and communication. It fades if the network is lost.
+export function diffuse(b: Base, h: Households) {
+  const education = b.serviceMarket?.['教育・職業訓練']
+  const ict = b.serviceMarket?.情報通信
+  const taught = education?.need ? unit(education.served / education.need) : 0
+  const connected = ict?.need ? unit(ict.served / ict.need) : 0
+  let knowledge = 0,
+    workers = 0
+  for (const name in b.equipment) {
+    const jobs = b.businesses?.[name]?.workers ?? 0
+    if (!jobs) continue
+    knowledge += jobs * (b.equipment[name].levels.automation - 1)
+    workers += jobs
+  }
+  const frontier =
+    unit(knowledge / Math.max(1, 4 * workers)) * Math.sqrt(taught * connected)
+  const current = h.spillover ?? 0
+  h.spillover =
+    current + (frontier - current) * (frontier > current ? 0.012 : 0.004)
+}
+
+export function prepareHouseholds(
+  b: Base,
+  domestic: Float64Array,
+  owner?: Faction,
+) {
+  b.serviceDemand = 0
+  b.serviceSales = b.dividends = b.subsidy = 0
+  if (b.unmanned || b.population <= 0 || !b.plant) {
+    delete b.insurance
+    delete b.households
+    return
+  }
+  const fresh = !b.households
+  const h = (b.households ??= {
+    groups: strata.map(group),
+    poverty: 0,
+    inequality: 0,
+    duration: 0,
+    hardship: 0,
+    basics: 0,
+    essentials: 0,
+    extra: 0,
+    basicScale: 1,
+    realized: 1,
+    income: 0,
+  })
+  if (owner) {
+    h.aspirations = aspirations(b, owner)
+    openInsurance(b, owner)
+  }
+  diffuse(b, h)
+  cohorts(b, h)
+  const cpi = consumerIndex(b) / 100
+  for (let i = 0; i < h.groups.length; i++) {
+    const g = h.groups[i]
+    if (fresh) {
+      g.savings = g.population * cpi * [0.18, 0.46, 0.075, 0.11][i]
+      // Mature cities carry the previous month's disposable income into order planning.
+      if (b.kind === 'city')
+        g.wages = g.population * cpi * [0.085, 0.19, 0.028, 0.046][i]
+    }
+    g.benefits =
+      ((b.transfer ?? 0) * g.population * (i === 2 ? 5 : i === 3 ? 2 : 0.25)) /
+      (b.population * 0.25 +
+        4.75 * h.groups[2].population +
+        1.75 * h.groups[3].population)
+    g.savings += g.benefits
+  }
+  b.transfer = 0
+  ordersFor(b, domestic, (b.population + (b.visitors ?? 0)) / 1000)
+}
+
+// Households spend only cleared deposits. Wages and dividends earned at the
+// close are available on the next order cycle, avoiding circular financing.
+export function ordersFor(b: Base, domestic: Float64Array, people: number) {
+  const h = b.households,
+    p = b.plant
+  if (!h || !p) return
+  const target = h.aspirations?.factor ?? 1
+  const unpaid = (p.unpaid ??= Array(5).fill(0))
+  let bill = 0,
+    required = 0,
+    optional = 0
+  for (let i = 0; i < 5; i++) {
+    const fraction = retail[i]
+    const consumption = Math.max(0, p.used[i] - p.inputs[i])
+    unpaid[i] = fraction ? consumption : 0
+    bill += unpaid[i] * p.price[i]
+  }
+  for (const i of basket) {
+    const amount = domestic[i] * people * p.price[i]
+    if (priority(i)) required += amount * attainable(b, i)
+    else if (i !== 32) optional += amount * target
+  }
+  const cpi = consumerIndex(b) / 100
+  // Compare price per unit of utility to the standard basket. Substitutes
+  // are discretionary purchases only. Clothing and food retain separate floors.
+  const appeal = (id: number, benchmark: number) =>
+    Math.min(
+      1.4,
+      Math.max(
+        0.4,
+        Math.sqrt(
+          (benchmark * cpi * (p.quality?.[id] ?? 1)) /
+            Math.max(1e-9, p.price[id]),
+        ),
+      ),
+    )
+  const apparel = appeal(30, 8),
+    meals = appeal(31, 3.8),
+    equipment = appeal(32, 9)
+  const apparelBill = domestic[30] * people * p.price[30] * target
+  const mealBill = domestic[31] * people * p.price[31] * target
+  h.clothingOrder = h.preparedOrder = 0
+  let basicPaid = 0,
+    essentialPaid = 0,
+    optionalPaid = 0,
+    service = 0,
+    durableOrder = 0,
+    leisureOrders = 0
+  const risk = unit((b.labor?.unemployment ?? 0) * 4 + h.duration / 48)
+  const uninsured =
+    1 - (b.insurance?.coverage ?? 0) * (b.insurance?.benefit ?? 0)
+  // All regular workplaces follow the same hours rule. Sample the previous
+  // closing once; grant-funded schools have a separate schedule.
+  let hours = 40
+  if (b.businesses)
+    for (const name in b.businesses) {
+      const x = b.businesses[name]
+      if (x.workers && x.hours && name !== '研究所' && name !== '大学') {
+        hours = x.hours
+        break
+      }
+    }
+  for (let i = 0; i < 4; i++) {
+    const g = h.groups[i]
+    const share = g.population / b.population
+    const cash = g.savings / tax
+    const basic = Math.min(cash, bill * share)
+    const vital = Math.min(cash - basic, required * share)
+    const free = Math.max(0, cash - basic - vital)
+    const income = Math.max(0, g.wages + g.support + g.benefits + g.dividends)
+    const needs = Math.max((bill + required) * share, g.population * cpi * 0.03)
+    // Long-run discretionary budgets increase sublinearly with income.
+    // Windfalls and liquid balances cannot raise physical food needs linearly.
+    const resources = income / Math.max(1e-9, needs * 4)
+    const wealth = resources / (1 + resources)
+    const variety = Math.log1p(resources)
+    const reserve = needs * (months[i] + risk * 2 + uninsured)
+    g.reserveTarget = reserve * tax
+    const gap = reserve > 0 ? unit(1 - free / reserve) : 0
+    const budget = Math.min(
+      free,
+      Math.max(0, income / tax - basic - vital) *
+        propensity[i] *
+        (1 - 0.22 * gap) +
+        Math.max(0, free - reserve) * 0.1 +
+        Math.min(free, reserve) * 0.045,
+    )
+    // The installed stock grows with purchasing power; spend only a
+    // fraction of the shortfall each period to avoid synchronised purchases.
+    const stockTarget =
+      domestic[32] *
+      people *
+      share *
+      usefulLife *
+      target *
+      (0.62 + 1.1 * wealth + 0.55 * variety) *
+      (1 + 0.35 * (h.spillover ?? 0))
+    const request = Math.max(0, stockTarget - (g.durables ?? 0)) * 0.11
+    const price = p.price[32]
+    const durable =
+      price > 0 ? Math.min(request, (budget * 0.18 * equipment) / price) : 0
+    g.durableOrder = durable
+    durableOrder += durable
+    const remaining = budget - durable * price
+    const clothing =
+      apparelBill * (0.55 + 0.45 * apparel) * (1 + 0.3 * wealth + 0.5 * variety)
+    const food = mealBill * (0.5 + 0.5 * meals) * (1 + 0.2 * (1 - wealth))
+    const goods = Math.min(
+      optional * share * (1.15 + 1.4 * wealth + 0.85 * variety),
+      remaining * (0.43 - 0.11 * wealth) * (0.5 + 0.25 * (apparel + meals)),
+    )
+    const ratio = goods / Math.max(1e-9, clothing + food)
+    h.clothingOrder += (ratio * clothing) / Math.max(1e-9, p.price[30])
+    h.preparedOrder += (ratio * food) / Math.max(1e-9, p.price[31])
+    g.leisure =
+      i < 2 ? 1 + Math.max(-0.04, Math.min(0.24, (40 - hours) * 0.03)) : 1
+    const standardBill =
+      g.population * cpi * servicePerResident * target * g.leisure
+    const services = Math.min(
+      standardBill +
+        (0.68 + 0.21 * wealth) * Math.max(0, remaining - goods - standardBill),
+      remaining - goods,
+    )
+    g.serviceOrder = services
+    leisureOrders += services * g.leisure
+    basicPaid += basic
+    essentialPaid += vital
+    optionalPaid += goods
+    service += services
+    g.essential = basic + vital
+    g.optional = goods + services + durable * price
+  }
+  const fill = bill > 0 ? unit(basicPaid / bill) : 1
+  for (let i = 0; i < 5; i++) unpaid[i] *= 1 - fill
+  h.basicScale = Math.max(
+    0.65,
+    Math.min(1, h.basicScale * (0.65 + 0.35 * fill) + (fill > 0.98 ? 0.06 : 0)),
+  )
+  h.basics = basicPaid
+  h.essentials = required > 0 ? unit(essentialPaid / required) : 1
+  h.extra = optional > 0 ? optionalPaid / optional : 0
+  h.durableOrder = durableOrder
+  h.durableBought = 0
+  h.leisure = service > 0 ? leisureOrders / service : 1
+  b.serviceDemand = service
+}
+
+export function settleHouseholds(b: Base) {
+  const h = b.households,
+    l = b.labor,
+    p = b.plant
+  if (!h || !p || !l || !(b.population > 0)) return
+  const groups = h.groups
+  const service = Math.max(
+    0,
+    Math.min(
+      b.serviceDemand ?? 0,
+      (b.serviceSales ?? 0) - (b.insurance?.payouts ?? 0),
+    ),
+  )
+  p.household = (p.household ?? 0) + service
+  const essential = groups.reduce((s, g) => s + g.essential, 0)
+  const optional = groups.reduce((s, g) => s + g.optional, 0)
+  const vitalPaid = Math.min(essential, p.essentialPaid ?? 0)
+  const optionalPaid = Math.min(optional, Math.max(0, p.household - vitalPaid))
+  const price = p.salePrice?.[32] ?? p.price[32]
+  const durables = Math.min(h.durableBought ?? 0, h.durableOrder ?? 0)
+  const regular = Math.max(
+    0,
+    optional - (h.durableOrder ?? 0) * price - (b.serviceDemand ?? 0),
+  )
+  const regularPaid = Math.max(0, optionalPaid - durables * price - service)
+  const afterTax = Math.max(0, l.payroll - l.incomeTax)
+  const premiums = b.insurance
+    ? Math.min(afterTax, b.insurance.rate * l.payroll)
+    : 0
+  if (b.insurance) b.insurance.premiums = premiums
+  const net = afterTax - premiums
+  // Transfers within a family support dependants and unemployed members.
+  const pool = net * 0.41
+  const unemployed = groups[2].population
+  const dependants = unemployed + groups[3].population
+  const weights = [1, 3, 0.2, 0.6]
+  const assets = groups.reduce((s, g, i) => s + g.population * weights[i], 0)
+  const cpi = consumerIndex(b) / 100
+  const floor = 0.03 * cpi
+  const target = h.aspirations?.factor ?? 1
+  const desiredIncome = floor * (1 + 0.65 * target)
+  h.serviceCoverage = unit(
+    (service + (b.insurance?.payouts ?? 0)) /
+      (b.population * cpi * servicePerResident * target),
+  )
+  const goods = livingGoods(p.welfare ?? b.welfare ?? 1, h.serviceCoverage)
+  let poverty = 0,
+    variance = 0,
+    mean = 0,
+    power = 0
+  h.realized = 0
+  const received: number[] = []
+  for (let i = 0; i < 4; i++) {
+    const g = groups[i]
+    g.durableBought = h.durableOrder
+      ? (durables * (g.durableOrder ?? 0)) / h.durableOrder
+      : 0
+    g.durables = (g.durables ?? 0) + g.durableBought
+    const recurring = Math.max(
+      0,
+      g.optional - (g.durableOrder ?? 0) * price - (g.serviceOrder ?? 0),
+    )
+    const spent =
+      tax *
+      ((essential ? (g.essential * vitalPaid) / essential : 0) +
+        (regular ? (recurring * regularPaid) / regular : 0) +
+        (b.serviceDemand
+          ? ((g.serviceOrder ?? 0) * service) / b.serviceDemand
+          : 0) +
+        g.durableBought * price)
+    g.spent = Math.min(g.savings, spent)
+    const salaried = groups[0].population + groups[1].population
+    g.wages =
+      net *
+      (salaried
+        ? i === 0
+          ? groups[1].population
+            ? 0.62
+            : 1
+          : i === 1 && groups[1].population
+            ? 0.38
+            : 0
+        : g.population / b.population)
+    g.support =
+      dependants && salaried
+        ? i < 2
+          ? -g.wages * 0.41
+          : (pool * g.population) / dependants
+        : 0
+    g.dividends = assets
+      ? ((b.dividends ?? 0) * weights[i] * g.population) / assets
+      : 0
+    const added = g.wages + g.support + g.dividends
+    g.savings = Math.max(0, g.savings - g.spent + added)
+    const income = g.population ? (added + g.benefits) / g.population : 0
+    received.push(income)
+    const share = g.population / b.population
+    mean += share * income
+    if (income < floor) poverty += share
+    const purchasing = unit(income / desiredIncome)
+    power += share * purchasing
+    const realized = g.population
+      ? unit(g.spent / (g.population * floor * tax))
+      : 0
+    h.realized += share * realized
+    g.standard =
+      20 * purchasing +
+      35 * realized * unit(b.basicCoverage ?? 1) +
+      25 * goods +
+      10 * unit(b.capacity / (b.population + (b.visitors ?? 0))) +
+      10 * unit((1 - b.damage) * (b.maintenancePaid ?? 1))
+  }
+  for (let i = 0; i < 4; i++)
+    for (let j = 0; j < i; j++)
+      variance +=
+        Math.abs(received[i] - received[j]) *
+        (groups[i].population / b.population) *
+        (groups[j].population / b.population)
+  h.income = power
+  h.inequality = mean ? unit(variance / mean) : 0
+  h.poverty = poverty
+  h.duration =
+    l.unemployment > 0
+      ? Math.min(
+          36,
+          1 +
+            h.duration *
+              Math.min(0.95, l.unemployment / Math.max(0.001, h.hardship)),
+        )
+      : 0
+  h.hardship = l.unemployment
+}

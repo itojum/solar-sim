@@ -1,0 +1,262 @@
+.worldStats {
+  min-width: 0;
+}
+.worldStats .wsTiles,
+.worldStats .wsPair {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin: 16px 0;
+}
+.worldStats .wsTiles {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 0;
+  border-radius: 8px;
+  border: 1px solid var(--an-stroke);
+  background: #0c1a2b;
+  padding: 16px 0;
+}
+.worldStats .wsPeople {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+}
+.worldStats .wsTiles.wsPeople b {
+  font-size: clamp(16px, 1.25vw, 21px);
+}
+.worldStats .wsTiles > div {
+  padding: 0 18px;
+  border-left: 1px solid var(--an-stroke);
+  line-height: 1.6;
+  color: var(--an-muted);
+}
+.worldStats .wsTiles > div:first-child {
+  border-left: none;
+}
+.worldStats .wsTiles span,
+.worldStats .wsLegend,
+.worldStats .wsBodyLinks,
+.worldStats .wsRecord button,
+.worldStats .an-tools strong,
+.worldStats section > .wsHeading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.worldStats .wsBodyLinks,
+.worldStats .wsLegend {
+  flex-wrap: wrap;
+}
+.worldStats .wsTiles b {
+  display: block;
+  color: #edf4fd;
+  font-size: clamp(17px, 1.55vw, 24px);
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.worldStats .wsTiles small,
+.worldStats .wsRank small {
+  font-size: 13px;
+}
+.worldStats section {
+  min-width: 0;
+  margin: 12px 0;
+}
+.worldStats section > .wsHeading {
+  min-height: 42px;
+  justify-content: space-between;
+  margin-bottom: 6px;
+}
+.worldStats section > .wsHeading b {
+  font-size: 16px;
+  font-weight: 600;
+}
+.worldStats section > .wsHeading > :is(time, span),
+.worldStats .wsRecord time {
+  font-size: 13px;
+  color: var(--an-muted);
+}
+.worldStats .wsGraph {
+  background: #091523;
+  border: 1px solid var(--an-stroke);
+  border-radius: 8px;
+  padding: 6px 16px 0;
+  margin: 0;
+}
+.worldStats .wsGraph .an-chart {
+  height: clamp(190px, 26vh, 300px);
+}
+.worldStats .wsWaiting {
+  display: grid;
+  place-items: center;
+  min-height: 100px;
+  padding: 8px 4px 14px;
+  gap: 8px;
+  text-align: center;
+  margin: 0;
+  color: var(--an-muted);
+}
+.worldStats .wsLegend {
+  gap: 4px 16px;
+  font-size: 13px;
+}
+.worldStats .wsLegend strong {
+  font-weight: 500;
+}
+.worldStats .wsRank button {
+  display: grid;
+  grid-template-columns: 18px minmax(120px, 35%) 1fr auto 14px;
+  width: 100%;
+  padding: 11px 4px;
+  align-items: center;
+  gap: 10px;
+  text-align: left;
+  border-bottom: 1px solid var(--an-stroke);
+  color: #edf4fd;
+}
+.worldStats .wsRank b {
+  font-weight: 500;
+  text-align: right;
+}
+.worldStats .wsRank button:hover {
+  background: #132a40;
+}
+.worldStats .wsRank small,
+.worldStats .wsRank button > svg {
+  color: var(--an-muted);
+}
+.worldStats .wsScroll {
+  max-height: 390px;
+  overflow: auto;
+}
+.worldStats .wsScroll th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+.worldStats .wsScroll :is(th, td) {
+  text-align: right;
+  padding: 9px;
+  font-size: 13px;
+}
+.worldStats .wsScroll :is(th, td):first-child {
+  text-align: left;
+}
+.worldStats .wsScroll .an-track {
+  min-width: 70px;
+}
+.worldStats tbody tr:has(button) {
+  cursor: default;
+}
+.worldStats td button:hover,
+.worldStats .wsRecord button:hover {
+  color: white;
+}
+.worldStats .wsHistory .wsScroll {
+  max-height: 235px;
+  margin-bottom: 14px;
+}
+.worldStats .wsRecord {
+  display: grid;
+  grid-template-columns: 95px 60px 1fr auto;
+  align-items: center;
+  gap: 10px;
+  border-bottom: 1px solid var(--an-stroke);
+  padding: 10px 4px;
+}
+.worldStats .wsRecord button {
+  color: var(--an-active);
+}
+.worldStats .wsTech :is(td, th):nth-child(n + 4) {
+  text-align: center;
+}
+.worldStats .wsTech td:nth-child(n + 4) span {
+  display: block;
+  padding: 5px 8px;
+  border-radius: 4px;
+}
+@media (max-width: 1350px) {
+  .worldStats .wsPeople {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    row-gap: 14px;
+  }
+  .worldStats .wsPeople > div:nth-child(4) {
+    border-left: none;
+  }
+}
+@media (max-width: 1150px) {
+  .worldStats .wsPair {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .worldStats .wsTiles > div {
+    padding: 0 10px;
+    font-size: 13px;
+  }
+}
+@media (max-width: 760px) {
+  .worldStats .wsTiles {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    row-gap: 14px;
+  }
+  .worldStats .wsTiles > div:nth-child(odd) {
+    border-left: 0;
+  }
+  .worldStats .wsRecord {
+    grid-template-columns: 85px 1fr;
+  }
+}
+
+.worldStats .wsShare {
+  display: flex;
+  align-items: center;
+  gap: 26px;
+  width: 100%;
+  justify-content: center;
+}
+.worldStats .wsRing {
+  display: grid;
+  place-items: center;
+  width: 130px;
+  height: 130px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+.worldStats .wsRing span {
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: #091523;
+  width: 74%;
+  height: 74%;
+  font-size: 13px;
+  color: #ddebfe;
+}
+.worldStats .wsTop {
+  width: 60%;
+  max-width: 320px;
+}
+.worldStats .wsTop > * {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  width: 100%;
+  padding: 4px;
+  font-size: 13px;
+}
+.worldStats .wsTop button {
+  color: #ddebfe;
+}
+.worldStats .wsTop b {
+  font-weight: 500;
+}
+@media (max-width: 550px) {
+  .worldStats .wsShare {
+    flex-direction: column;
+    gap: 8px;
+  }
+  .worldStats .wsTop {
+    width: 100%;
+  }
+}
+.worldStats .wsTiles.wsPrices {
+  grid-template-columns: repeat(auto-fit, minmax(min(215px, 100%), 1fr));
+  row-gap: 12px;
+}

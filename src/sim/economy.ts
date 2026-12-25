@@ -1,0 +1,547 @@
+import { equipColony, localTech } from './localTech'
+import { planPopulation } from './demography'
+import { asteroids } from '../data/asteroids'
+import { deposit, gravityPenalty, ringSeats, type Ring } from './frontier'
+import { dispatchGrid, prepareGrid } from './grid'
+import { initializeMethods, installedTech, reviewMethods } from './methods'
+import { planSupply, operateSupply } from './localSupply'
+import { usage } from './households'
+import { reconcileWorkforce } from './labor'
+import { basicRate } from './basicCatalog'
+import { supportLimits, familyFormation } from './support'
+import { habitatLimit, usableCapacity } from './habitat'
+import { mixProduction } from './costing'
+import { initializePlant } from './accounts'
+import { canGrow, initStability } from './stability'
+import {
+  operatingUnits,
+  installed,
+  processYield,
+  operatingInputs,
+  refiningInput,
+  dailyLoad,
+} from './industry'
+import { operateFacilities, starterCapacity } from './facilities'
+import { miningDemand, miningFacilities, mine } from './mining'
+import { localWeather, weather } from './weather'
+import data from '../data/economy.json'
+import type { Base, World, Faction } from './types'
+import { empty, resources, clamp, bodies, roll, YEAR, techs } from './core'
+
+export function found(
+  w: World,
+  owner: Faction,
+  kind: Base['kind'],
+  bodyId: string,
+  name: string,
+  population: number,
+  distance = 0,
+  ring?: Ring,
+  foundingTech?: Faction['tech'],
+) {
+  const unmanned = kind === 'colony' && population === 0
+  const id = 'b' + Object.keys(w.bases).length
+  const index = Number(id.slice(1))
+  const b: Base = {
+    id,
+    escapeSeats: kind === 'colony' ? population : undefined,
+    earthShare: kind === 'city' ? population / 8_200_000_000 : undefined,
+    weather: localWeather(kind, index),
+    damage: 0,
+    climateSeed: (Math.imul(index + 1, 2654435761) ^ w.seed) >>> 0 || 1,
+    normalEnergy: 0,
+    energyDelta: 0,
+    foodDelta: 0,
+    normalFood: 0,
+    normalProduction: 0,
+    cooling: 0,
+    kind,
+    unmanned,
+    bodyId,
+    name,
+    ownerId: owner.id,
+    population: unmanned ? 0 : population,
+    distance,
+    founded: w.day,
+    identity: 0,
+    unrest: unmanned ? 0 : Math.round(roll(w) * 12),
+    stock: empty(),
+    reserves: empty(),
+    balance: empty(),
+    growth: 0,
+    production: 0,
+    shortages: 0,
+    capacity: unmanned
+      ? 0
+      : kind === 'city'
+        ? population * 1.55
+        : kind === 'station'
+          ? Math.max(40, population)
+          : starterCapacity(bodyId, population),
+    facilities: resources.map((r, i) => ({
+      type: unmanned ? miningFacilities[i] : data.resources[r].facility,
+      level: kind === 'city' ? 3 : 1,
+    })),
+  }
+  if (kind === 'colony') equipColony(b, foundingTech ?? owner.tech)
+  if (ring) {
+    b.ring = ring
+    b.capacity = ringSeats(ring)
+  } else if (unmanned && asteroids[bodyId]) b.deposit = deposit(w.seed, bodyId)
+  initStability(w, b)
+  if (kind === 'city') b.facilities.push({ type: '造船所', level: 1 })
+  const openingCapacity = Array<number>(resources.length).fill(0)
+  refresh(b, owner, openingCapacity)
+  weather(b, w.day)
+  for (const r of resources)
+    b.stock[r] =
+      b.reserves[r] *
+      (kind === 'station'
+        ? 0.4
+        : kind === 'city'
+          ? data.resources[r].initial
+          : 0.82)
+  if (unmanned) b.stock.food = 0
+  if (kind === 'city') refresh(b, owner, openingCapacity)
+  w.bases[id] = b
+  initializePlant(w, b)
+  if (owner.knowledge) initializeMethods(b, owner)
+  // Founding rates are computed before the opening stock and plant exist.
+  if (b.plant?.available) {
+    for (let i = 0; i < resources.length; i++)
+      b.plant.available[i] = openingCapacity[i]
+    limitRefining(b, b.plant.available)
+  }
+  return b
+}
+// Rates are corrected every 30 days and whenever a facility, owner or population changes.
+// In daily updates each stock is actual inventory, limited by available storage.
+export function refresh(b: Base, f: Faction, opening?: number[]) {
+  const available = opening ?? b.plant?.available
+  if (b.labor) reconcileWorkforce(b)
+  if (b.status === 'abandoned') {
+    available?.fill(0)
+    return
+  }
+  planSupply(b, f)
+  const cycle = b.cycles
+  const farm = installedTech(b, 3, f)
+  const output = b.ring ? [0, 0, 1.15, 0.7, 0] : bodies[b.bodyId].yield
+  const pop = Math.max(0.02, b.population / 1e3)
+  const city = b.kind === 'city',
+    station = b.kind === 'station'
+  let production = 0,
+    potential = 0,
+    refined = 0
+  // Deaths continue even where a family cannot safely raise a child. The
+  // starting rate of 18–25 per thousand falls with size and resource pressure.
+  const capacity = usableCapacity(b, f)
+  const limits = b.unmanned || station ? undefined : supportLimits(b, f)
+  b.localLimits = limits
+  const space = clamp(
+    (capacity - b.population - (b.visitors ?? 0)) / Math.max(1, capacity),
+    1,
+  )
+  const care = availability(b, 28)
+  const attrition = city
+    ? 0.008
+    : station
+      ? 0
+      : 0.008 +
+        Math.max(0, 55 - (b.stability ?? 32)) * 0.00036 +
+        b.damage * 0.024 +
+        gravityPenalty(b)
+  const birthRate =
+    !canGrow(b) || space <= 0
+      ? 0
+      : city
+        ? 0.008 + 0.009 * space
+        : (0.018 + 0.007 * clamp(((b.stability ?? 65) - 65) / 35, 1)) *
+          Math.min(1, space / 0.09) *
+          familyFormation(b, habitatLimit(b, f))
+  planPopulation(b, f, space, care, birthRate, attrition)
+  const industry = operatingUnits(b, f)
+  const powerTech = installedTech(b, 2, f).energy ?? 1
+  for (let i = 0; i < resources.length; i++) {
+    const r = resources[i]
+    const need = b.unmanned
+      ? miningDemand[r]
+      : pop * data.resources[r].demand * usage(b, i)
+    const tech =
+      r === 'water' || r === 'food'
+        ? installedTech(b, i, f).life
+        : r === 'metal'
+          ? installedTech(b, 1, f).mining
+          : r === 'energy'
+            ? powerTech
+            : installedTech(b, 4, f).propulsion
+    const yieldRatio = station ? [0, 0, 1.3, 0.14, 0][i] : output[i]
+    // Once reactors and closed habitats exist, local output is no longer
+    // proportional to sunlight or to accessible surface water alone.
+    let generation = yieldRatio
+    if (b.deposit && r === 'metal') {
+      const d = b.deposit
+      generation *=
+        d.remaining > 0 && d.method !== '撤退'
+          ? d.grade * 1.95 * (d.method === '現地精錬' ? 1.12 : 1)
+          : 0
+    }
+    if (!city && !station) {
+      if (r === 'energy') generation += 0.19 * Math.max(0, powerTech - 2)
+      if (r === 'water' && cycle?.ice) generation *= 1.25
+      if (r === 'food' && cycle?.farm !== '温室栽培')
+        generation += 0.13 * (farm.life - 1) * Math.max(0, 1 - yieldRatio)
+      if (r === 'fuel' && cycle?.electrolysis)
+        generation = Math.max(0.95, generation)
+    }
+    if (r === 'food' && cycle) {
+      generation *= 0.62 + 0.38 * cycle.fertilizer
+    }
+    const lineRate =
+      r === 'food' || r === 'water'
+        ? data.resources[r].output
+        : data.resources[r].demand
+    const potentialOutput =
+      (b.unmanned ? miningDemand[r] / 100 : lineRate) *
+      industry *
+      processYield(b, f, r) *
+      generation *
+      (1 +
+        ((b.facilities[i]?.level ?? 0) - (city ? 3 : 1)) * 0.09 +
+        (tech - 1) * 0.055 +
+        (!city && r === 'food' ? farm.terraform * 0.04 : 0))
+    const rated =
+      limits && (r === 'food' || r === 'water' || r === 'energy')
+        ? Math.min(limits[r], potentialOutput)
+        : potentialOutput
+    // Reduce shifts when storage fills. Leave headroom for monthly
+    // maintenance, local contracts, variable weather and spot exports.
+    const days = city ? 270 : 960
+    b.reserves[r] = Math.max(
+      1,
+      Math.max(
+        need,
+        (b.unmanned ? miningDemand[r] / 100 : data.resources[r].demand) *
+          installed(b),
+      ) * days,
+    )
+    const plant = b.plant
+    const forecast = Math.max(need, (plant?.forecast?.[i] ?? 0) / 30)
+    const dispatch =
+      forecast +
+      need * (r === 'energy' ? 0.48 : 0.25) +
+      Math.max(0, b.reserves[r] - b.stock[r]) / 60
+    // Stockpiles allow costly lines to run shorter shifts. Critical stores
+    // override a weak sale price, keeping life support and repairs supplied.
+    const estimate = plant?.productionCost?.[i]
+    const recovery =
+      estimate && plant
+        ? (plant.price[i] - (plant.freight?.[i] ?? 0)) / estimate
+        : 1
+    const fill = b.stock[r] / b.reserves[r]
+    const paused = fill > 0.93 && recovery < 0.48
+    const shifts = paused
+      ? 0
+      : fill > 0.74 && recovery < 0.85
+        ? 0.8 + 0.2 * recovery
+        : 1
+    // A plant schedules shifts against the requested dispatch. Idle capacity
+    // cannot substitute for a missing workshop or its suspended workforce.
+    const rate = basicRate(b, i)
+    const made = Math.min(rated * shifts, dispatch) * rate * (1 - b.damage)
+    // A full store reduces dispatch but does not remove the installed line.
+    if (available) available[i] = 30 * rated * shifts * rate * (1 - b.damage)
+    if (plant?.plan) plant.plan[i] = 30 * made
+    if (plant?.halted) plant.halted[i] = !(made > 0)
+    potential += rated
+    if (cycle && r === 'water') cycle.extracted = made
+    if (cycle && r === 'fuel') cycle.fuel = made
+    if (r === 'metal') refined = made
+    if (r === 'food') b.normalFood = made
+    if (r === 'energy') b.normalEnergy = made
+    b.balance[r] = made - need
+    production += made
+  }
+  // Do not carry yesterday's weather gains through a shutdown.
+  if (!b.normalEnergy) b.energyDelta = 0
+  if (!b.normalFood) b.foodDelta = 0
+  operatingInputs(b, refined)
+  if (available && !opening) limitRefining(b, available)
+  b.utilization =
+    potential > 0 ? (production / potential) * (industry / installed(b)) : 0
+  prepareGrid(b, powerTech)
+  b.cooling = b.works?.localControl ?? 0
+  b.normalProduction = production
+  b.production = Math.max(0, production + b.energyDelta + b.foodDelta)
+}
+// Credit power, fuel and coolant produced during the period after other
+// users have drawn their share. Add back the scheduled refinery consumption
+// before computing an independent upper bound for metal output.
+const refineryInputs = ['energy', 'water', 'fuel'] as const
+function limitRefining(b: Base, available: number[]) {
+  const cost = b.industrialInputs
+  if (!cost?.energy || available[1] <= 0) return
+  const run = cost.energy / refiningInput(b)
+  for (const r of refineryInputs) {
+    const supply =
+      b.stock[r] + 30 * (b.balance[r] + cost[r]) - (b.maintenance?.[r] ?? 0)
+    available[1] = Math.min(available[1], (Math.max(0, supply) * run) / cost[r])
+  }
+}
+// Fixed keys avoid polymorphic property accesses in the innermost loop (~12M per 200y).
+export function economy(b: Base, day: number) {
+  weather(b, day)
+  if (b.status === 'abandoned') return
+  const s = b.stock,
+    r = b.reserves,
+    v = b.balance
+  const water = s.water,
+    metal = s.metal,
+    energy = s.energy,
+    food = s.food,
+    fuel = s.fuel
+  dispatchGrid(b, day)
+  const idle = 1 - dailyLoad(b)
+  const cycle = b.cycles
+  const scale = Math.max(0.02, b.population / 1000)
+  const needs = data.resources
+  const householdWater = needs.water.demand * scale * usage(b, 0)
+  const householdEnergy = needs.energy.demand * scale * usage(b, 2)
+  const householdFood = needs.food.demand * scale * usage(b, 3)
+  if (cycle) operateSupply(b, cycle, 1 - idle, householdWater)
+  if (idle && b.industrialInputs) {
+    const cost = b.industrialInputs
+    s.water += idle * cost.water
+    s.energy += idle * cost.energy
+    s.fuel += idle * cost.fuel
+    const lost = idle * (cost.energy / refiningInput(b))
+    if (!b.unmanned) {
+      s.metal = clamp(s.metal + v.metal - lost, r.metal)
+      b.production = Math.max(0, b.production - lost)
+    }
+  }
+  // Measure unserved demand before clipping stocks to zero.
+  const dry = Math.max(0, -(s.water + v.water))
+  const outage = Math.max(0, -(s.energy + v.energy + b.energyDelta))
+  const famine = Math.max(0, -(s.food + v.food + b.foodDelta))
+  s.water = clamp(s.water + v.water, r.water)
+  if (!b.unmanned && !idle) s.metal = clamp(s.metal + v.metal, r.metal)
+  s.energy = clamp(s.energy + v.energy + b.energyDelta, r.energy)
+  s.food = clamp(s.food + v.food + b.foodDelta, r.food)
+  s.fuel = clamp(s.fuel + v.fuel, r.fuel)
+  const mineUse = b.unmanned ? mine(b, 1 - idle) : undefined
+  // Inventory change plus actual consumption gives realized output. Exclude
+  // imports, shipments and curtailed output when stores are full.
+  const m = b.meter
+  if (m) {
+    const demand = b.unmanned ? miningDemand : undefined
+    const cost = b.industrialInputs,
+      load = 1 - idle
+    meterFlow(
+      b.plant,
+      water,
+      m,
+      0,
+      s.water - water,
+      Math.max(
+        0,
+        (demand?.water ?? householdWater) - dry - (cycle?.recycled ?? 0),
+      ),
+      (cost?.water ?? 0) * load +
+        (cycle?.waterInput ?? 0) +
+        (b.grid?.feed ?? 0),
+      b.unmanned,
+    )
+    meterFlow(
+      b.plant,
+      metal,
+      m,
+      1,
+      s.metal - metal,
+      // Manned metal consumption is booked by recipe, construction and
+      // upkeep when withdrawn. Only an automated mine has a daily draw.
+      mineUse ?? 0,
+      0,
+      b.unmanned,
+    )
+    meterFlow(
+      b.plant,
+      energy,
+      m,
+      2,
+      s.energy - energy,
+      Math.max(0, (demand?.energy ?? householdEnergy) - outage),
+      (cost?.energy ?? 0) * load + (cycle?.powerInput ?? 0),
+      b.unmanned,
+    )
+    meterFlow(
+      b.plant,
+      food,
+      m,
+      3,
+      s.food - food,
+      Math.max(0, (demand?.food ?? householdFood) - famine),
+      0,
+      b.unmanned,
+    )
+    meterFlow(
+      b.plant,
+      fuel,
+      m,
+      4,
+      s.fuel - fuel,
+      Math.max(
+        0,
+        (demand?.fuel ?? needs.fuel.demand * scale * usage(b, 4)) -
+          Math.max(
+            0,
+            -(fuel - (b.grid?.fuel ?? 0) + v.fuel + idle * (cost?.fuel ?? 0)),
+          ),
+      ),
+      (cost?.fuel ?? 0) * load + (b.grid?.fuel ?? 0),
+      b.unmanned,
+    )
+  }
+  if (b.unmanned) return
+  const hungry =
+    clamp(dry / Math.max(1e-9, householdWater), 1) +
+    clamp(outage / Math.max(1e-9, householdEnergy), 1) +
+    clamp(famine / Math.max(1e-9, householdFood), 1) +
+    0.25 * (1 - (cycle?.oxygenCoverage ?? 1))
+  // A deficit of parts or propellant idles industry and inflames unrest.
+  // Only a deficit of basic living supplies causes direct starvation.
+  // Exponential average, 30-day time scale. A new settlement starts with its observed coverage.
+  const coverage = Math.max(0, 1 - hungry / 3)
+  b.basicCoverage =
+    b.basicCoverage == null
+      ? coverage
+      : b.basicCoverage + (coverage - b.basicCoverage) / 30
+  b.shortages += hungry + Number(!s.metal) + Number(!s.fuel)
+  const before = b.population
+  b.population = Math.max(
+    b.kind === 'colony' ? 0 : 8,
+    b.population +
+      b.growth -
+      hungry * (b.kind === 'colony' ? 0.00047 : 0.00016) * b.population,
+  )
+  const d = b.demography
+  if (d) {
+    d.births += d.dailyBirth
+    const loss = Math.max(0, before + d.dailyBirth - b.population)
+    const ordinary = Math.min(loss, d.dailyDeath)
+    const war = Math.min(loss - ordinary, d.dailyWar)
+    d.deaths += ordinary
+    d.war += war
+    d.crisis += loss - ordinary - war
+  }
+}
+
+function meterFlow(
+  plant: Base['plant'],
+  stock: number,
+  m: NonNullable<Base['meter']>,
+  i: number,
+  delta: number,
+  need: number,
+  input: number,
+  industrial = false,
+) {
+  // Daily population can drift slightly from the monthly staffing plan.
+  // A halted plant can only draw down stock, never book phantom production.
+  const used = plant?.halted?.[i] ? Math.max(0, -delta) : need + input
+  const made = Math.max(0, delta + used)
+  if (plant && made > 0) mixProduction(plant, i, stock, made)
+  m.made[i] += made
+  m.used[i] += used
+  m.inputs[i] += industrial ? used : input
+}
+export function upgrade(w: World, b: Base, f: Faction) {
+  if (b.status === 'abandoned') return
+  operateFacilities(w, b, f)
+  reviewMethods(w, b, f)
+  if (b.unmanned) {
+    refresh(b, f)
+    return
+  }
+  const years = (w.day - b.founded) / YEAR
+  const isCapital = f.capitalId === b.id
+  if (b.kind !== 'city' && !isCapital) {
+    b.identity = clamp(
+      b.identity +
+        (1.1 +
+          Math.sqrt(b.distance) * 0.077 +
+          Math.min(years / 80, 0.8) +
+          0.6 * (f.bonuses['独立運動家'] || 0)) /
+          12,
+    )
+  } else b.identity = Math.max(0, b.identity - 0.5)
+  const h = b.households
+  const deprivation = h
+    ? 12 * h.poverty +
+      10 * h.inequality +
+      Math.min(24, h.hardship * (25 + 1.6 * h.duration))
+    : 0
+  const grievances =
+    deprivation +
+    (b.kind === 'city' ? 3 : 7) +
+    b.identity * (0.12 + f.values.autonomy * 0.0024) +
+    Math.sqrt(b.distance) * 0.45 +
+    b.shortages * 0.17 +
+    (1 - (b.welfare ?? 1)) * 12 +
+    (b.blockade ? 35 : 0) -
+    (f.bonuses['指導者'] || 0) * 4 +
+    (f.bonuses['独立運動家'] || 0) * 7
+  b.unrest = clamp(
+    b.unrest + (grievances - b.unrest) * 0.025 + roll(w) * 0.45 - 0.225,
+  )
+  b.shortages = 0
+  refresh(b, f)
+}
+
+export { research } from './technology'
+export function availability(b: Base, i: number) {
+  const p = b.plant
+  return p && p.target[i] > 0
+    ? Math.min(1, p.stock[i] / (0.25 * p.target[i]))
+    : 1
+}
+export function power(w: World, f: Faction) {
+  let strength = 0
+  for (const id in w.bases) {
+    const b = w.bases[id]
+    if (
+      b.ownerId === f.id &&
+      b.status !== 'abandoned' &&
+      b.status !== 'evacuating'
+    )
+      strength +=
+        (0.6 + 0.4 * localTech(b, f).weapons) *
+        (b.unmanned
+          ? 4
+          : (0.8 + 0.1 * availability(b, 37) + 0.1 * availability(b, 38)) *
+            (9 +
+              Math.log10(Math.max(1, b.population)) * 3 +
+              (b.facilities.length - 5) * 2))
+  }
+  return Math.round(
+    strength * (1 + f.values.military / 100 + 0.16 * (f.bonuses['提督'] || 0)),
+  )
+}
+export function stats(w: World, factionId: string) {
+  let pop = 0,
+    prod = 0
+  for (const id in w.bases) {
+    const b = w.bases[id]
+    if (b.ownerId === factionId) {
+      pop += b.population
+      prod += b.production
+    }
+  }
+  const f = w.factions[factionId]
+  return [
+    Math.round(pop),
+    Math.round(prod),
+    techs.reduce((n, t) => n + f.tech[t], 0),
+    power(w, f),
+  ]
+}

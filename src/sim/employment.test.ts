@@ -1,0 +1,69 @@
+import { it, expect } from 'vitest'
+import { coldWorld, createWorld, step } from './index'
+import { reconcileWorkforce, recruit } from './labor'
+import { specialistShare, employmentProtected } from './employment'
+import { reviewClosures } from './business'
+import { laborEfficiency } from './staffingFactor'
+it('keeps payroll, freezes hiring and reduces excess staff only through attrition in mature cities', () => {
+  const b = coldWorld(2026).bases.b0
+  recruit(b, 1)
+  const x = b.businesses!.採掘場,
+    before = x.workers!
+  x.rate = 0
+  x.state = '休止'
+  reconcileWorkforce(b)
+  expect(x.workers).toBe(before)
+  expect(x.openings).toBe(0)
+  recruit(b, 1)
+  expect(x.workers).toBe(before - Math.floor(before * 0.012))
+  expect(x.hired).toBe(0)
+  expect(x.payroll).toBeGreaterThan(0)
+  expect(laborEfficiency(b, '採掘場')).toBe(0)
+  const count = x.workers!
+  for (let i = 0; i < 12; i++) recruit(b, 1)
+  expect(x.workers).toBeLessThan(count)
+  expect(x.workers).toBeGreaterThan(0.8 * count)
+  b.kind = 'colony'
+  b.status = 'stable'
+  b.academy!.education = 0.75
+  expect(employmentProtected(b)).toBe(true)
+  b.population = 100
+  expect(employmentProtected(b)).toBe(false)
+})
+it('turns closure into immediate unemployment without clawing back earned wages or firing twice', () => {
+  const w = createWorld(77),
+    b = w.bases.b0
+  recruit(b, 1)
+  const x = b.businesses!.造船所,
+    l = b.labor!
+  const n = x.workers!,
+    unemployed = l.unemployed,
+    pay = l.payroll
+  expect(n).toBeGreaterThan(0)
+  Object.assign(x, { state: '休止', reserves: 0, losses: 24 })
+  w.hearings = { [w.day]: [{ baseId: b.id, name: '造船所' }] }
+  reviewClosures(w)
+  expect(x.state).toBe('閉鎖')
+  expect(x.workers).toBe(0)
+  expect(x.dismissed).toBe(n)
+  expect(l.unemployed).toBe(unemployed + n)
+  expect(l.payroll).toBe(pay)
+  reconcileWorkforce(b)
+  expect(l.unemployed).toBe(unemployed + n)
+})
+it('shares credentials across professional facilities and keeps general jobs accessible', () => {
+  const w = createWorld(2026),
+    b = w.bases.b0
+  for (let i = 0; i < 90; i++) step(w)
+  expect(specialistShare('医療')).toBeGreaterThan(0)
+  expect(specialistShare('商業・生活支援')).toBe(0)
+  let total = 0
+  for (const [name, x] of Object.entries(b.businesses!))
+    if (name !== '大学' && name !== '研究所') total += x.specialists ?? 0
+  expect(total).toBeLessThanOrEqual(b.academy!.engineers)
+  b.academy!.engineers = 0
+  recruit(b, 1)
+  expect(b.businesses!.医療.specialists).toBe(0)
+  expect(b.businesses!.医療.hired).toBe(0)
+  expect(b.businesses!.浄水施設.workers).toBeGreaterThan(0)
+})

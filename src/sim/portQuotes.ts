@@ -1,0 +1,75 @@
+import { shipReserve } from './allocation'
+import { resources } from './core'
+import { products } from './products'
+import type { Base } from './types'
+export type Port = Base & { plant: NonNullable<Base['plant']> }
+
+// Shared by monthly matching and read-only, current-market diagnostics.
+export function open(b: Base): b is Port {
+  return (
+    !!b.plant &&
+    b.kind !== 'station' &&
+    !b.blockade &&
+    b.status !== 'abandoned' &&
+    b.status !== 'evacuating'
+  )
+}
+
+export function stock(b: Port, i: number) {
+  return i < 5 ? b.stock[resources[i]] : b.plant.stock[i]
+}
+// Keep enough stock for security needs and the next production cycle.
+export function surplus(b: Port, i: number) {
+  const goal = b.plant.target[i]
+  if (!(goal > 0)) return 0
+  const strategic = i === 13 || i >= 34
+  const floor =
+    goal * (strategic ? 0.95 : i <= 5 || i === 27 || i === 28 ? 0.8 : 0.7)
+  const planned = Math.max(0, b.plant.used[i] - b.plant.made[i])
+  return Math.min(
+    stock(b, i) - Math.max(floor, planned, shipReserve(b, i)),
+    0.18 * goal,
+  )
+}
+// Replace consumption before a warehouse is depleted, but never speculate
+// on idle stock. An expected incoming shipment covers the same order.
+export function shortage(b: Port, i: number, pending = 0) {
+  const goal =
+    i < 5
+      ? Math.min(b.reserves[resources[i]], b.plant.target[i])
+      : b.plant.target[i]
+  const held = stock(b, i)
+  const replenish = Math.min(goal - held, b.plant.used[i])
+  return (
+    Math.min(0.22 * goal, Math.max(goal * 0.68 - held, replenish)) - pending
+  )
+}
+
+// Set the invoice between delivered cost and the buyer's local replacement
+// price. Procurement reflects the opportunity cost of drawing down inventory.
+// The body price is shared by all districts for the five basic resources.
+// Draw the local bid from available inventory to expose intra-body deficits.
+export function price(b: Port, i: number) {
+  const price = b.plant.price[i]
+  if (i >= 5) return price
+  const fill = stock(b, i) / Math.max(1, b.plant.target[i])
+  return price * (1 + Math.max(-0.25, Math.min(0.4, 0.8 - fill)))
+}
+export function askPrice(b: Port, i: number) {
+  // Do not plan a loss even when production costs exceed the local auction price.
+  return Math.max(price(b, i), b.plant.unitCost?.[i] ?? b.plant.price[i])
+}
+export function bidPrice(b: Port, i: number) {
+  const bid = price(b, i)
+  // A replenishment order is optional. Prefer a working local line when
+  // delivered imports would cost more than replacing consumption ourselves.
+  if (stock(b, i) >= 0.68 * b.plant.target[i] && b.plant.made[i] > 0)
+    return Math.min(bid, b.plant.productionCost?.[i] ?? bid)
+  return bid
+}
+export function localFreight(from: Base, to: Base, i: number, ask: number) {
+  return (
+    0.008 * products[i].mass +
+    ask * (from.ownerId === to.ownerId ? 0.008 : 0.025)
+  )
+}

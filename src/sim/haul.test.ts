@@ -1,0 +1,311 @@
+import { expect, it } from 'vitest'
+import { coldWorld, createWorld, resources, relationKey } from './index'
+import { found } from './economy'
+import { commerce } from './commerce'
+import {
+  loadRatio,
+  fitCargo,
+  cargoSize,
+  newFreighter,
+  servicePlan,
+  wearForLeg,
+} from './freighter'
+import { arrivals, transfer } from './logistics'
+import { parkHull, roundTrip } from './haul'
+import { products, retention } from './products'
+import { checkVoyages } from './voyage'
+import { empty, YEAR } from './core'
+import { advanceYards } from './shipyard'
+
+function dispatch() {
+  const w = coldWorld(2026)
+  const a = w.bases.b0,
+    b = found(w, w.factions.f1, 'colony', 'moon', '帰港試験', 20000)
+  // Keep one pre-existing vessel to track the same hull over multiple sorties.
+  a.parked!.length = 1
+  for (const port of Object.values(w.bases)) {
+    if (port !== a && port !== b) {
+      port.blockade = 'f3'
+      continue
+    }
+    const p = port.plant!
+    p.made.fill(0)
+    p.used.fill(0)
+    p.target.fill(100000)
+    p.stock.fill(68000)
+    p.price = products.map((x) => x.price)
+    p.unitCost = [...p.price]
+    p.embeddedFreight = products.map(() => 0)
+    for (let i = 0; i < 5; i++) {
+      const r = resources[i]
+      p.target[i] = port.reserves[r]
+      p.stock[i] = port.stock[r] = port.reserves[r] * 0.9
+    }
+  }
+  w.relations[relationKey(a.ownerId, b.ownerId)] = 90
+  a.plant!.stock[21] = 100000
+  a.plant!.price[21] = 16
+  a.plant!.unitCost![21] = 12
+  a.plant!.embeddedFreight![21] = 2.4
+  b.plant!.stock[21] = 0
+  b.plant!.price[21] = 58
+  const before = { ...a.stock }
+  commerce(w)
+  const s = Object.values(w.ships)[0]
+  return { w, a, b, s, before }
+}
+
+it('caps mixed cargo on both dimensions and rejects impossible loads', () => {
+  const w = createWorld(812),
+    f = w.factions.f0
+  const request = { ...empty(), food: 30000, water: 11000 }
+  const size = cargoSize(fitCargo(f, request))
+  expect(loadRatio(size, newFreighter(f, 'b0', size))).toBeCloseTo(1)
+  expect(() => newFreighter(f, 'b0', cargoSize(request))).toThrow(RangeError)
+})
+
+it('prepays an empty return, keeps the same hull and never books a second purchase', () => {
+  const { w, a, b, s, before } = dispatch()
+  const h = s.freighter!,
+    c = s.contract!
+  expect(h.returnCr).toBeGreaterThan(0)
+  expect(h.assetCr).toBeGreaterThan(0)
+  expect(h.reserve.fuel).toBeGreaterThan(0)
+  expect(loadRatio(h, h)).toBeLessThanOrEqual(1.000001)
+  expect(c.procurement).toBeCloseTo(12 * c.quantity)
+  expect(c.upstreamFreightCr).toBeCloseTo(c.quantity * 2.4)
+  const paid = { ...a.stock }
+  for (const r of resources) expect(paid[r] + s.cost![r]).toBeCloseTo(before[r])
+  a.plant!.embeddedFreight![21] = 0
+  a.plant!.unitCost![21] = 1
+  w.day = s.route!.arrive
+  arrivals(w)
+  const back = w.ships[s.id]
+  expect(back.freighter!.leg).toBe('empty')
+  expect(back.cost).toEqual(empty())
+  expect(back.name).toBe(s.name)
+  expect(back.route).toEqual(s.returnRoute)
+  expect(back.freighter!.hullMass).toBe(h.hullMass)
+  expect(back.route!.depart).toBeGreaterThan(s.route!.arrive)
+  expect(b.plant!.embeddedFreight![21]).toBeGreaterThanOrEqual(2.4)
+  w.day = back.route!.arrive
+  arrivals(w)
+  expect(w.ships[s.id]).toBeUndefined()
+  expect(w.unposted).toHaveLength(1)
+  expect(w.freightHistory?.map((x) => x.kind)).toEqual(['outbound', 'empty'])
+  expect(a.stock).toEqual(paid)
+})
+
+it('sells profitable return cargo on the actual carrier with only incremental fuel', () => {
+  const { w, a, b, s } = dispatch()
+  b.status = 'stable'
+  b.stability = 100
+  for (const facility of b.facilities) facility.level = 3
+  b.balance.water = 100
+  b.plant!.stock[28] = 100000
+  b.plant!.price[28] = 10
+  b.plant!.unitCost![28] = 6
+  a.plant!.stock[28] = 0
+  a.plant!.price[28] = 40
+  const fuel = b.stock.fuel,
+    metal = b.stock.metal
+  w.day = s.route!.arrive
+  arrivals(w)
+  const back = w.ships[s.id]
+  expect(back.freighter!.leg).toBe('backhaul')
+  expect(back.contract!.item).toBe(28)
+  expect(back.contract!.seller).toBe(b.ownerId)
+  expect(back.ownerId).toBe(a.ownerId)
+  expect(back.cost!.fuel).toBeGreaterThan(0)
+  expect(b.stock.fuel + back.cost!.fuel).toBeCloseTo(fuel)
+  expect(b.stock.metal).toBe(metal)
+  expect(a.plant!.stock[28]).toBe(0)
+  const share = back.contract!.sharedCr!
+  expect(share).toBeGreaterThan(0)
+  const before = w.factions[back.ownerId].tradeProfit ?? 0
+  const quantity = back.contract!.quantity
+  w.day = back.route!.arrive
+  arrivals(w)
+  expect(a.plant!.stock[28]).toBeCloseTo(
+    quantity * retention(28, back.route!.arrive - back.route!.depart),
+  )
+  expect(w.unposted!.at(-1)!.seller).toBe(b.ownerId)
+  expect(w.factions[back.ownerId].tradeProfit! - before).toBeCloseTo(share, 7)
+  expect(w.unposted!.at(-1)!.profit).toBeGreaterThan(0)
+  expect(w.freightHistory?.map((x) => x.kind)).toEqual(['outbound', 'backhaul'])
+})
+
+it('writes off lost freight once with no fictitious return', () => {
+  const { w, s } = dispatch()
+  const cost = s.contract!.cost
+  s.checkedLeg = [s.route!.from, s.route!.to, s.route!.depart].join('/')
+  w.day = s.route!.depart + 1
+  s.failureDay = w.day
+  checkVoyages(w)
+  arrivals(w)
+  expect(w.ships[s.id]).toBeUndefined()
+  expect(w.unposted!.at(-1)!.profit).toBeCloseTo(-cost)
+  expect(w.freightHistory).toHaveLength(1)
+  expect(w.freightHistory![0].arrived).toBe(false)
+})
+
+it('keeps a serviced short-haul vessel beyond eight trips, until its structure is spent', () => {
+  const { w, a, s } = dispatch()
+  const serial = s.freighter!.hullId!
+  const ids = new Set<string>()
+  for (let trip = 1; trip <= 9; trip++) {
+    if (trip > 1) {
+      w.day += 30
+      commerce(w)
+    }
+    const out = Object.values(w.ships)[0]
+    expect(out.freighter!.hullId).toBe(serial)
+    expect(out.freighter!.voyage).toBe(trip)
+    expect(out.freighter!.assetCr).toBe(s.freighter!.assetCr)
+    if (trip > 1) {
+      expect(out.cost!.metal).toBeLessThan(out.freighter!.hullMass * 0.2)
+      expect(out.cost!.metal).toBeGreaterThan(0)
+    }
+    expect(a.parked).toBeUndefined()
+    ids.add(out.id)
+    w.day = out.route!.arrive
+    arrivals(w)
+    expect(a.parked).toBeUndefined()
+    w.day = out.returnRoute!.arrive
+    arrivals(w)
+    expect(a.parked).toHaveLength(1)
+    const u = a.parked![0].usage!
+    expect(u.days).toBeGreaterThan(0)
+    expect(u.dv).toBeGreaterThan(0)
+    expect(u.maintenanceCr).toBeGreaterThan(0)
+    expect(w.freightHistory?.at(-1)?.usage).toEqual(u)
+  }
+  expect(ids.size).toBe(9)
+  a.parked![0].usage!.wear = 0.999
+  w.day += 30
+  commerce(w)
+  expect(Object.values(w.ships)).toHaveLength(0)
+  const order = a.shipOrders![0]
+  for (let i = 0; i < order.days; i++) {
+    w.day++
+    advanceYards(w)
+  }
+  commerce(w)
+  const replacement = Object.values(w.ships)[0]
+  expect(replacement.freighter!.voyage).toBe(1)
+  expect(replacement.freighter!.hullId).not.toBe(serial)
+})
+
+it('quotes reuse without mutating the pool or retrofitting the historical dry mass', () => {
+  const { w, a, b, s } = dispatch()
+  w.day = s.route!.arrive
+  arrivals(w)
+  w.day = s.returnRoute!.arrive
+  arrivals(w)
+  const saved = structuredClone(a.parked)
+  const faction = w.factions[a.ownerId]
+  faction.tech.shipbuilding = 5
+  const preview = () =>
+    roundTrip(
+      w,
+      a,
+      b,
+      transfer(w, 'earth', 'moon', w.factions[a.ownerId])!,
+      s.freighter!,
+    )!
+  expect(preview().freighter.hullId).toBe(s.freighter!.hullId)
+  expect(preview().freighter.hullMass).toBe(s.freighter!.hullMass)
+  expect(a.parked).toEqual(saved)
+  a.ownerId = 'f1'
+  expect(preview()).toBeNull()
+  a.ownerId = faction.id
+  w.day += Math.ceil(21 * YEAR)
+  expect(preview().freighter.voyage).toBe(2)
+  expect(preview().freighter.hullId).toBe(s.freighter!.hullId)
+  expect(a.parked).toEqual(saved)
+})
+
+it('bounds berths and refuses to park foreign or unarrived ships', () => {
+  const { w, a, s } = dispatch()
+  w.day = s.route!.arrive
+  arrivals(w)
+  const returning = w.ships[s.id]
+  parkHull(w, returning)
+  expect(a.parked).toBeUndefined()
+  w.day = returning.route!.arrive
+  returning.bodyId = returning.route!.to
+  parkHull(w, { ...returning, ownerId: 'f1' })
+  expect(a.parked).toBeUndefined()
+  for (let i = 0; i < 10; i++)
+    parkHull(w, {
+      ...returning,
+      freighter: { ...returning.freighter!, hullId: 'trial' + i },
+    })
+  expect(a.parked).toHaveLength(8)
+  expect(new Set(a.parked?.map((h) => h.hullId)).size).toBe(8)
+})
+
+it('increases wear with flight time and burns, and mitigates it with paid upkeep and technology', () => {
+  const basic = servicePlan(1, 0, 1, 1)
+  const minimal = servicePlan(1, 0, 0, 1)
+  const advanced = servicePlan(5, 0, 1, 5)
+  const r = { depart: 0, arrive: 10, dv: 5 }
+  const wear = wearForLeg(r, basic.wearRate)
+  expect(wearForLeg({ ...r, arrive: 600 }, basic.wearRate)).toBeGreaterThan(
+    wear,
+  )
+  expect(wearForLeg({ ...r, dv: 42 }, basic.wearRate)).toBeGreaterThan(wear)
+  expect(wearForLeg(r, minimal.wearRate)).toBeGreaterThan(wear)
+  expect(wearForLeg(r, advanced.wearRate)).toBeLessThan(wear)
+  expect(servicePlan(1, 0.8, 1, 1).factor).toBeGreaterThan(basic.factor)
+})
+
+it('charges maintenance from the actual material reserve for the two legs', () => {
+  const { w, a, b, s } = dispatch()
+  w.day = s.route!.arrive
+  arrivals(w)
+  w.day = s.returnRoute!.arrive
+  arrivals(w)
+  const h = a.parked![0],
+    r = transfer(w, 'earth', 'moon', w.factions[a.ownerId])!
+  const preview = () => roundTrip(w, a, b, r, s.freighter!)!
+  const full = preview()
+  const duration =
+    s.route!.arrive -
+    s.route!.depart +
+    s.returnRoute!.arrive -
+    s.returnRoute!.depart
+  expect(h.usage!.days).toBe(duration)
+  expect(h.usage!.dv).toBeCloseTo(s.route!.dv + s.returnRoute!.dv)
+  a.maintenancePaid = 0.5
+  const reduced = preview()
+  expect(reduced.cost.metal).toBeCloseTo(full.cost.metal / 2)
+  expect(reduced.cost.energy).toBeLessThan(full.cost.energy)
+  expect(reduced.freighter.service!.wearRate).toBeGreaterThan(
+    full.freighter.service!.wearRate,
+  )
+  expect(full.freighter.service!.materialsCr).toBeCloseTo(
+    full.cost.metal * w.markets!.earth.prices.metal,
+  )
+})
+
+it('dismantles an exhausted freighter only once and recovers no more than the free storage', () => {
+  const { w, a, s } = dispatch()
+  w.day = s.route!.arrive
+  arrivals(w)
+  const returning = w.ships[s.id]
+  w.day = returning.route!.arrive
+  returning.bodyId = returning.route!.to
+  returning.freighter!.usage!.wear = 0.999
+  a.stock.metal = a.reserves.metal - 0.5
+  parkHull(w, { ...returning, ownerId: 'f1' })
+  expect(a.recycling).toBeUndefined()
+  parkHull(w, returning)
+  expect(a.parked).toBeUndefined()
+  expect(a.recycling).toMatchObject({ count: 1, metal: 0.5, last: w.day })
+  expect(a.stock.metal).toBe(a.reserves.metal)
+  a.stock.metal -= 1
+  parkHull(w, returning)
+  expect(a.recycling?.count).toBe(1)
+  expect(a.stock.metal).toBe(a.reserves.metal - 1)
+})

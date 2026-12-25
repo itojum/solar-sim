@@ -1,0 +1,73 @@
+.fleet-panel .fp-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  line-height: 1.45;
+  font-size: 0.84rem;
+  color: var(--light);
+}
+.fleet-panel .fp-line b {
+  color: #ecf5ff;
+  font-weight: 500;
+}
+.fleet-panel .fp-selected h3 {
+  margin: 12px 0 8px;
+  letter-spacing: 0;
+}
+.fleet-panel .fp-route {
+  margin: 15px 0 8px;
+  color: var(--accent);
+}
+.fleet-panel .fp-route b {
+  font-size: 0.98rem;
+}
+.fleet-panel .fp-flight {
+  background: #111f32;
+  border-radius: 7px;
+  padding: 11px;
+  display: grid;
+  gap: 7px;
+}
+.fleet-panel .fp-flight .fp-line {
+  font-size: 0.8rem;
+}
+.fleet-panel .fp-flight strong {
+  font-size: 1rem;
+}
+.fleet-panel .fp-flight .fp-line:last-child {
+  color: var(--muted);
+}
+.fleet-panel .outline {
+  width: 100%;
+  color: var(--accent);
+  margin: 12px 0 7px;
+}
+.fleet-panel .fp-ship {
+  width: 100%;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  white-space: normal;
+  padding: 13px 5px;
+  gap: 5px;
+  text-align: left;
+  border-bottom: 1px solid var(--edge);
+}
+.fleet-panel .fp-ship .fp-line:first-child {
+  justify-content: flex-start;
+  font-size: 0.89rem;
+}
+.fleet-panel .fp-ship .fp-line strong {
+  margin-left: auto;
+  font-weight: 600;
+  font-size: 0.84rem;
+}
+.fleet-panel .fp-ship .fp-line:nth-child(3) {
+  color: var(--muted);
+  font-size: 0.79rem;
+}
+.fleet-panel .fp-ship .meter {
+  height: 3px;
+  margin-top: 4px;
+}

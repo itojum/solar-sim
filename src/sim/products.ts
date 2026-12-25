@@ -1,0 +1,980 @@
+import { governmentBids } from './procurement'
+import { compileMethod, learnCluster, replacementDesk } from './process'
+import { produceGrade } from './quality'
+import { staffingRatio } from './automation'
+import { methodTech, installedTech, methodAutomation } from './methods'
+import { recoverOxygen, breathe } from './localSupply'
+import { priority, attainable } from './households'
+import { basicDemand, forecastUse, localQuote } from './planning'
+import { laborEfficiency } from './staffingFactor'
+import { basicName, basicRate, basicSlot } from './basicCatalog'
+import { factoryFor, factoryItems } from './factories'
+import { createAllocation } from './allocation'
+import { initializeCosts, mixProduction, updateProductionCost } from './costing'
+import type { Plant } from './accounts'
+import { resources, clamp } from './core'
+import type { Base, Faction } from './types'
+import {
+  hullParts,
+  installed,
+  operatingUnits,
+  shipParts,
+  shipyardLevel,
+} from './industry'
+import { environments } from '../data/environments'
+import { moons } from '../data/moons'
+
+type Product = {
+  name: string
+  group: string
+  price: number
+  recipe: [number, number][]
+  mass: number
+  volume: number
+  storage: string
+  spoilage: number
+  hazard: boolean
+}
+function good(
+  name: string,
+  group: string,
+  price: number,
+  mass: number,
+  ...recipe: [number, number][]
+): Product {
+  // Cargo units use relative mass and stowage volume, not kilograms.
+  const gas = group === '工業ガス',
+    cold = ['加工食品', '食料', '医薬品'].includes(name)
+  const liquid = ['水', '燃料', '炭化水素', '化学薬品'].includes(name)
+  const nuclear = name === '核燃料' || name === 'ウラン'
+  const hazard =
+    nuclear ||
+    ['酸素', '燃料', '炭化水素', '化学薬品', '弾薬', '蓄電池'].includes(name)
+  const delicate =
+    group === '電子産業' || group === '機械産業' || group === '宇宙産業'
+  const storage = nuclear
+    ? '遮蔽容器'
+    : gas
+      ? '加圧タンク'
+      : cold
+        ? '低温倉庫'
+        : liquid
+          ? '密閉タンク'
+          : hazard
+            ? '防火区画'
+            : delicate
+              ? '防振容器'
+              : '一般倉庫'
+  const volume =
+    mass *
+    (gas
+      ? 2.4
+      : cold
+        ? 1.5
+        : nuclear
+          ? 1.9
+          : delicate
+            ? 1.6
+            : group === '鉱物資源'
+              ? 0.65
+              : 1)
+  const spoilage =
+    name === '食料'
+      ? 0.075
+      : name === '加工食品'
+        ? 0.036
+        : name === '医薬品'
+          ? 0.018
+          : gas
+            ? 0.007
+            : liquid
+              ? 0.002
+              : delicate
+                ? 0.001
+                : 0
+  return {
+    name,
+    group,
+    price,
+    recipe,
+    mass,
+    volume,
+    storage,
+    spoilage,
+    hazard,
+  }
+}
+
+export function retention(i: number, days: number) {
+  return (1 - products[i].spoilage) ** (Math.max(0, days) / 30)
+}
+
+// Stable save indices. Recipes use quantities per finished unit in dependency
+// order. The first five resources are produced by the existing daily economy.
+export const products: Product[] = [
+  good('水', '基礎資源', 1, 1),
+  good('金属', '基礎資源', 2.1, 1.15),
+  good('エネルギー', '基礎資源', 0.55, 0.28),
+  good('食料', '基礎資源', 1.6, 0.7),
+  good('燃料', '基礎資源', 2.2, 0.8),
+  // 5–14. Extraction also draws power and fuel from local inventories.
+  good('酸素', '工業ガス', 2.4, 0.85, [0, 1.1], [2, 0.75]),
+  good('窒素', '工業ガス', 1.5, 0.85, [2, 0.65], [4, 0.05]),
+  good('炭素', '鉱物資源', 1.8, 0.85, [2, 0.48], [4, 0.1]),
+  good('ケイ素', '鉱物資源', 3.5, 1, [2, 1.9], [4, 0.12]),
+  good('銅', '鉱物資源', 4.5, 1.25, [2, 1.8], [4, 0.21]),
+  good('チタン', '鉱物資源', 8, 1.15, [2, 3.4], [4, 0.38]),
+  good('希土類', '鉱物資源', 16, 0.85, [2, 5], [0, 0.65], [4, 0.65]),
+  good('リン', '鉱物資源', 3, 0.75, [2, 0.9], [4, 0.15]),
+  good('ウラン', '鉱物資源', 24, 1.5, [2, 8], [4, 0.58], [0, 1.5]),
+  good('炭化水素', '化学原料', 2.5, 0.78, [2, 0.7], [4, 0.08]),
+  // 15–24
+  good('鋼材', '工業素材', 4.2, 1.1, [1, 1.05], [7, 0.05], [2, 0.95]),
+  good('アルミ合金', '工業素材', 5.4, 0.8, [1, 0.88], [8, 0.08], [2, 2.1]),
+  good('ガラス', '工業素材', 4.7, 0.75, [8, 0.76], [2, 0.62]),
+  good('樹脂', '化学製品', 4.5, 0.64, [14, 0.9], [2, 0.7]),
+  good(
+    '化学薬品',
+    '化学製品',
+    5.2,
+    0.58,
+    [14, 0.5],
+    [6, 0.19],
+    [0, 0.22],
+    [2, 0.54],
+  ),
+  good(
+    '肥料',
+    '化学製品',
+    4,
+    0.65,
+    [6, 0.42],
+    [12, 0.25],
+    [19, 0.21],
+    [2, 0.22],
+  ),
+  good(
+    '半導体',
+    '電子産業',
+    21,
+    0.15,
+    [8, 0.22],
+    [11, 0.11],
+    [19, 0.35],
+    [0, 1.5],
+    [2, 3.6],
+  ),
+  good(
+    '蓄電池',
+    '電子産業',
+    12,
+    0.75,
+    [9, 0.35],
+    [11, 0.19],
+    [19, 0.32],
+    [2, 1.05],
+  ),
+  good(
+    '太陽電池',
+    '電子産業',
+    14,
+    0.68,
+    [17, 0.42],
+    [21, 0.29],
+    [16, 0.22],
+    [2, 0.65],
+  ),
+  good(
+    '電子部品',
+    '電子産業',
+    17,
+    0.28,
+    [21, 0.36],
+    [9, 0.29],
+    [18, 0.18],
+    [2, 0.45],
+  ),
+  // 25–33
+  good(
+    '精密機械',
+    '機械産業',
+    19,
+    1.05,
+    [15, 0.73],
+    [24, 0.35],
+    [9, 0.21],
+    [2, 1.18],
+  ),
+  good(
+    'ロボット',
+    '機械産業',
+    34,
+    1.1,
+    [25, 0.65],
+    [24, 0.46],
+    [22, 0.32],
+    [2, 1.5],
+  ),
+  good(
+    '生命維持装置',
+    '機械産業',
+    28,
+    0.86,
+    [25, 0.45],
+    [24, 0.36],
+    [18, 0.16],
+    [5, 0.42],
+    [2, 1],
+  ),
+  good('医薬品', '生活必需品', 18, 0.12, [19, 0.46], [0, 0.6], [2, 1.45]),
+  good('繊維', '生活必需品', 5, 0.46, [18, 0.5], [0, 0.21], [2, 0.31]),
+  good('衣料品', '生活必需品', 8, 0.41, [29, 1.06], [2, 0.31]),
+  good('加工食品', '生活必需品', 3.8, 0.58, [3, 1.03], [0, 0.15], [2, 0.26]),
+  good(
+    '家庭用品',
+    '生活必需品',
+    9,
+    0.52,
+    [18, 0.35],
+    [16, 0.27],
+    [24, 0.12],
+    [2, 0.41],
+  ),
+  good(
+    '建材',
+    '建設資材',
+    6.7,
+    1.2,
+    [15, 0.57],
+    [17, 0.28],
+    [18, 0.13],
+    [2, 0.5],
+  ),
+  // 34–39
+  good(
+    '推進器',
+    '宇宙産業',
+    42,
+    1.15,
+    [10, 0.62],
+    [25, 0.67],
+    [24, 0.33],
+    [4, 0.42],
+    [2, 1.68],
+  ),
+  good(
+    '船体部材',
+    '宇宙産業',
+    13,
+    1.5,
+    [16, 0.82],
+    [10, 0.36],
+    [15, 0.34],
+    [2, 1.29],
+  ),
+  good(
+    '航法装置',
+    '宇宙産業',
+    32,
+    0.45,
+    [21, 0.44],
+    [24, 0.42],
+    [25, 0.19],
+    [2, 0.83],
+  ),
+  good(
+    '兵器',
+    '防衛産業',
+    30,
+    1.25,
+    [15, 0.71],
+    [25, 0.57],
+    [24, 0.34],
+    [2, 1.6],
+  ),
+  good(
+    '弾薬',
+    '防衛産業',
+    8,
+    0.73,
+    [15, 0.43],
+    [19, 0.46],
+    [7, 0.11],
+    [2, 0.31],
+  ),
+  good('核燃料', '原子力産業', 65, 0.5, [13, 1.38], [19, 0.43], [2, 9]),
+]
+
+// Geological suitability represents exploitable local deposits rather than
+// all trace elements. Other ports may still use the same material as an input
+// after importing it. Indices are stable commodity IDs, as in the recipes.
+const deposits: Record<string, readonly number[]> = {
+  mercury: [7, 8, 9, 10, 11, 13],
+  venus: [6, 7],
+  moon: [8, 10, 11, 12],
+  mars: [6, 7, 8, 9, 12],
+  phobos: [7, 8, 9],
+  deimos: [7, 8],
+  io: [8, 9, 10],
+  amalthea: [7, 8, 9],
+  himalia: [7, 8, 10],
+  europa: [7],
+  ganymede: [7, 8, 9],
+  callisto: [7, 8, 12],
+  titan: [6, 7, 14],
+  enceladus: [7, 12, 14],
+  triton: [6, 7, 14],
+  pluto: [6, 7, 14],
+  charon: [7],
+}
+const iceDeposits = [7]
+const noDeposits: number[] = []
+// National boundaries include very different mineral rights and established
+// industrial clusters. Each commodity still has several producers on Earth.
+const regionalGaps = [
+  [10, 11, 26, 37],
+  [12, 13, 20, 39],
+  [9, 14, 21, 28],
+  [11, 13, 23, 39],
+  [10, 12, 22, 25],
+]
+
+// These are minimum viable line sizes in the same units as installed().
+// Large factories need skilled operators even with advanced automation.
+const lineSize = new Float64Array(40)
+const workforce = new Float64Array(40)
+const lineReason: string[] = []
+const crewReason: string[] = []
+function minimum(i: number, lines: number, people: number) {
+  lineSize[i] = lines
+  workforce[i] = people
+  lineReason[i] = '工業力' + lines + '以上が必要'
+  crewReason[i] = '人口' + people.toLocaleString('ja-JP') + '人以上が必要'
+}
+minimum(10, 2, 0)
+minimum(11, 8, 0)
+minimum(13, 12, 0)
+minimum(15, 1, 0)
+minimum(16, 2, 0)
+minimum(17, 0.5, 0)
+minimum(18, 1, 500)
+minimum(19, 3, 1500)
+minimum(20, 1, 500)
+minimum(21, 45, 20000)
+minimum(22, 5, 2500)
+minimum(23, 10, 5000)
+minimum(24, 6, 3000)
+minimum(25, 10, 5000)
+minimum(26, 20, 8000)
+minimum(27, 4, 2000)
+minimum(28, 12, 6000)
+minimum(29, 1, 500)
+minimum(30, 0.5, 250)
+minimum(31, 0.1, 80)
+minimum(32, 3, 1500)
+minimum(33, 1, 500)
+minimum(34, 6, 0)
+minimum(35, 2, 0)
+minimum(36, 10, 0)
+minimum(37, 15, 8000)
+minimum(38, 5, 2000)
+minimum(39, 50, 20000)
+
+export function productionRestriction(
+  b: Base,
+  f: Faction,
+  i: number,
+): string | undefined {
+  const reason = siteRestriction(b, f, i)
+  if (reason) return reason
+  if (i < 15 && !basicRate(b, i)) {
+    const name = basicName(b, i)
+    if (b.businesses?.[name]?.state === '閉鎖') return name + 'が閉鎖中'
+    if (b.businesses?.[name]?.state === '休止') return name + 'が休止中'
+    return name + 'の操業要員不足'
+  }
+  const name = factoryFor(i)
+  if (name && !b.factories?.includes(name)) return name + 'が必要'
+  if (name && b.businesses?.[name]?.state === '休止') return name + 'が休止中'
+  if (name && !laborEfficiency(b, name)) return name + 'の操業要員不足'
+  if (name && (b.damage >= 0.65 || b.stock.energy <= 0))
+    return '工場の修復・電力供給が必要'
+}
+export function siteRestriction(
+  b: Base,
+  f: Faction,
+  i: number,
+): string | undefined {
+  if (b.status === 'abandoned') return '放棄された拠点'
+  if (b.ring && (i === 0 || i === 1 || (i >= 6 && i <= 14)))
+    return '軌道上に天然資源なし'
+  if (b.unmanned && i === 3) return '無人採掘基地は食料生産不可'
+  if (i < 15) {
+    const facility = b.facilities[basicSlot(i)]
+    if (!facility?.level || facility.type !== basicName(b, i))
+      return basicName(b, i) + 'が必要'
+    if (b.damage >= 1) return '施設の修復が必要'
+  }
+  if (i < 5) return
+  if (b.kind === 'station')
+    return i === 5 ? undefined : '軌道ステーションに製造設備なし'
+  if (b.kind === 'city' && b.bodyId === 'earth') {
+    if (regionalGaps[regionOf(b.id) % 5].includes(i))
+      return i <= 14 ? '域内に採算の取れる鉱床なし' : '域内に専用の生産設備なし'
+    return
+  }
+  const t = methodTech(b, i < 15 ? basicName(b, i) : (factoryFor(i) ?? ''), f)
+  if (b.unmanned && i >= 18 && (i < 34 || i > 36)) return '有人の生産設備が必要'
+  if (i > 5 && i <= 14) {
+    const available =
+      deposits[b.bodyId] ??
+      (environments[b.bodyId]?.medium === 'ice' ? iceDeposits : noDeposits)
+    if (!available.includes(i)) return '現地に利用できる資源なし'
+    if (i === 13 && t.mining < 4) return '採掘Lv.4以上が必要'
+    if (i === 11 && t.mining < 3) return '採掘Lv.3以上が必要'
+    if (i === 10 && t.mining < 2) return '採掘Lv.2以上が必要'
+  }
+  if (installed(b) < lineSize[i]) return lineReason[i]
+  if (b.population < workforce[i]) return crewReason[i]
+  if ((i === 21 || i === 26) && t.automation < 4) return '自動化Lv.4以上が必要'
+  if ((i === 24 || i === 25) && t.automation < 3) return '自動化Lv.3以上が必要'
+  if ((i === 22 || i === 23) && t.energy < 2) return '発電・蓄電Lv.2以上が必要'
+  if (i === 27 && t.life < 2) return '生命維持Lv.2以上が必要'
+  if (i === 28 && t.medicine < 3) return '宇宙医学Lv.3以上が必要'
+  if (i === 34 && t.propulsion < 2) return '推進Lv.2以上が必要'
+  if (i === 36 && t.navigation < 3) return '航法Lv.3以上が必要'
+  if ((i === 37 || i === 38) && t.weapons < 3) return '兵器Lv.3以上が必要'
+  if (i === 39 && t.energy < 4) return '発電・蓄電Lv.4以上が必要'
+}
+
+// Final demand per 1,000 inhabitants or installed line per 30 days. Intermediate
+// demand is derived recursively, not added a second time as final purchases.
+const retailOrders = new Float64Array(40)
+export const domestic = new Float64Array(40)
+domestic[5] = 0.08
+domestic[27] = 0.007
+domestic[28] = 0.042
+domestic[30] = 0.08
+domestic[31] = 0.28
+domestic[32] = 0.08
+const capital = new Float64Array(40)
+capital[20] = 0.065
+capital[22] = 0.035
+capital[23] = 0.022
+capital[25] = 0.063
+capital[26] = 0.028
+capital[27] = 0.01
+capital[33] = 0.24
+capital[34] = 0.015
+capital[35] = 0.065
+capital[36] = 0.01
+capital[37] = 0.022
+capital[38] = 0.062
+capital[39] = 0.005
+const generations = Array.from({ length: 6 }, (_, level) =>
+  products.map((item, i) => ({ recipe: compileMethod(item.recipe, level, i) })),
+)
+const active = generations[1].slice()
+export function processRecipe(b: Base, i: number) {
+  if (i < 15) return products[i].recipe
+  return generations[methodAutomation(b, factoryFor(i)!, 1)][i].recipe
+}
+function requirements(orders: Float64Array, enabled?: Uint8Array) {
+  for (let i = 39; i >= 5; i--) {
+    // Buy an unavailable component as a finished import. The seller,
+    // not this port, is responsible for its upstream ingredients.
+    if (enabled && !enabled[i]) continue
+    const recipe = active[i].recipe
+    for (let k = 0; k < recipe.length; k++)
+      orders[recipe[k][0]] += orders[i] * recipe[k][1]
+  }
+  return orders
+}
+export const normal = requirements(capital.map((v, i) => v + domestic[i]))
+
+// Scratch space is completely overwritten on each synchronous invocation.
+// Only the supplied Plant and Base carry state between months or saves.
+const allocation = createAllocation()
+const replacements = replacementDesk()
+const orders = new Float64Array(40),
+  wanted = new Float64Array(40),
+  commitments = new Float64Array(40),
+  enabled = new Uint8Array(40),
+  supply = new Float64Array(5)
+function regionOf(id: string) {
+  let code = 0
+  for (let i = 0; i < id.length; i++)
+    code = (31 * code + id.charCodeAt(i)) >>> 0
+  return code
+}
+function advantage(b: Base, f: Faction, i: number, region: number) {
+  const id = b.bodyId
+  if (b.kind === 'station') return i <= 14 ? 0 : i >= 34 ? 1.4 : 0.55
+  if (id === 'earth') {
+    // Regional skills are fixed to the original site even if it changes hands.
+    const cluster = (region + Math.floor((i - 5) / 3)) % 5
+    return cluster === 0 ? 2.05 : cluster === 1 ? 0.48 : 1.26
+  }
+  if (id === 'titan' && (i === 14 || i === 6 || (i >= 18 && i <= 20)))
+    return 2.85
+  if (id === 'mercury' && ((i >= 8 && i <= 11) || i === 23)) return 2.3
+  if (id === 'moon' && (i === 10 || i === 16 || (i >= 34 && i <= 36)))
+    return 2.6
+  if (
+    id === 'mars' &&
+    (i === 7 || i === 12 || i === 20 || i === 31 || i === 33)
+  )
+    return 1.75
+  if (moons[id]?.parent === 'jupiter' && (i === 5 || i === 25 || i === 26))
+    return 1.55
+  if (i <= 14) {
+    const e = environments[id]
+    if (i === 5) return e.medium === 'ice' ? 1.85 : 0.88
+    if (i === 6 || i === 7 || i === 14)
+      return e.pressure > 0.001 || e.medium === 'ice' ? 0.9 : 0.24
+    return e.medium === 'ice' ? 0.46 : 1.28
+  }
+  return i === 37 || i === 38
+    ? 0.65 + f.values.military * 0.008
+    : 0.8 + f.values.trade * 0.005
+}
+
+function productivity(b: Base, f: Faction, i: number) {
+  const t = methodTech(b, i < 15 ? basicName(b, i) : (factoryFor(i) ?? ''), f)
+  if (i <= 14) return t.mining
+  if (i === 28) return t.medicine
+  if (i === 21 || i === 24 || i === 36) return t.navigation
+  if (i === 27 || i === 31) return t.life
+  if (i === 37 || i === 38) return t.weapons
+  if (i === 34 || i === 35) return t.shipbuilding
+  if (i === 22 || i === 23 || i === 39) return t.energy
+  return t.automation
+}
+
+const publicBid = new Float64Array(40)
+function forecast(b: Base, f: Faction, lines: number, init: boolean) {
+  const p = b.plant!
+  publicBid.fill(0)
+  const yards = shipyardLevel(b)
+  replacements.order(b, lines)
+  const arms = (0.45 + f.values.military / 90) * (b.blockade ? 2.4 : 1)
+  for (let i = 5; i < 40; i++) {
+    enabled[i] = productionRestriction(b, f, i) ? 0 : 1
+    let demand = capital[i] * lines
+    if (b.unmanned && (i === 20 || i === 27 || i === 37 || i === 38)) demand = 0
+    if (i >= 15)
+      active[i] = generations[methodAutomation(b, factoryFor(i)!, 1)][i]
+    if (i === 26) demand *= 0.85
+
+    if (i === 27 && b.bodyId !== 'earth') demand *= 1.8
+    if (i === 33 && b.construction) demand *= 1.5
+    if (i >= 34 && i <= 36) demand *= yards ? 0.36 + 0.6 * yards : 0
+    if (i === 37 || i === 38) demand *= arms
+    // At setup these are inherited stock targets only. Later equipment
+    // withdrawals require a prior appropriation or funded replacement.
+    if (i !== 20 && i !== 39) publicBid[i] = demand
+    if (i === 20 && !init) {
+      const farm = b.businesses?.[b.facilities[3]?.type]
+      const room =
+        farm && farm.state !== '閉鎖' && !farm.arrears
+          ? Math.max(0, farm.reserves - (farm.payroll ?? 0)) * 0.12 +
+            Math.max(0, farm.revenue ?? 0) * 0.04
+          : 0
+      demand = Math.min(demand, room / p.price[i])
+    }
+    // Nuclear rods enter reactor inventory through serviceGrid only.
+    orders[i] =
+      retailOrders[i] + replacements.budget[i] + (i === 20 ? demand : 0)
+  }
+  if (!init) governmentBids(p, publicBid)
+  for (let i = 5; i < 40; i++) orders[i] += publicBid[i]
+  wanted.set(orders)
+  if (init || (b.grid?.tech && b.grid.tech >= 3))
+    wanted[39] += Math.max(0, b.normalEnergy * 0.0008 - (b.grid?.nuclear ?? 0))
+  // Shipbuilders reserve components for actual hull orders. Only routine
+  // servicing consumes a fraction of the monthly plan without a launch.
+  for (let i = 34; i <= 36; i++) orders[i] *= 0.1
+  // A mothballed plant with a prospective margin can bid for inputs
+  // for one test batch. Without this bid an imported ingredient could
+  // never return once the last local user has stopped production.
+  for (const name of b.factories ?? []) {
+    if (b.businesses?.[name]?.state !== '休止') continue
+    const p = b.plant!
+    for (const i of factoryItems(name)) {
+      if (
+        !orders[i] ||
+        p.price[i] <= 1.1 * (p.productionCost?.[i] ?? Infinity) ||
+        siteRestriction(b, f, i)
+      )
+        continue
+      for (const [j, n] of active[i].recipe) wanted[j] += orders[i] * n * 0.35
+    }
+  }
+  // Conditional quotes for missing inputs of a viable restart. Only plan
+  // a pilot lot. No inventory moves until the normal trading desk buys it.
+  if (!init && b.businesses)
+    for (let i = 15; i < 40; i++) {
+      if (!orders[i] || enabled[i] || p.stock[i] >= orders[i]) continue
+      const shop = b.businesses[factoryFor(i)!]
+      if (
+        shop?.state !== '閉鎖' ||
+        p.price[i] <= 1.1 * (p.productionCost?.[i] ?? Infinity) ||
+        siteRestriction(b, f, i)
+      )
+        continue
+      const pilot = Math.min(orders[i] - p.stock[i], normal[i] * lines) * 0.15
+      for (const [j, n] of active[i].recipe) wanted[j] += n * pilot
+    }
+  requirements(wanted, enabled)
+  commitments.fill(0)
+  if (b.supplyOrders) {
+    for (let i = 0; i < 40; i++)
+      commitments[i] = Math.max(0, b.supplyOrders[i] ?? 0)
+    // Finished-goods contracts also require inputs from every local stage.
+    requirements(commitments, enabled)
+  }
+}
+
+function allowances(b: Base, p: Plant, opening: boolean) {
+  for (let i = 0; i < 5; i++) {
+    const r = resources[i],
+      held = b.stock[r],
+      max = b.reserves[r]
+    const weather = i === 2 ? b.energyDelta : i === 3 ? b.foodDelta : 0
+    const surplus = Math.max(
+      0,
+      30 * (b.balance[r] + weather) - (b.maintenance?.[r] ?? 0),
+    )
+    supply[i] = Math.min(
+      Math.max(0, held - max * 0.45),
+      surplus * 0.08 + Math.max(0, held - max * 0.75) * 0.005,
+    )
+    if (!opening) p.stock[i] = held
+  }
+}
+
+// A monthly plan uses last month's posted prices. Inputs physically leave
+// inventory before the next process sees it. No intermediate is sold twice.
+export function manufacture(
+  b: Base,
+  f: Faction,
+  p: Plant,
+  init: boolean,
+  rivals = 0,
+): void {
+  const available = (p.available ??= Array<number>(products.length).fill(0))
+  if (b.status === 'abandoned') {
+    available.fill(0)
+    return
+  }
+  const lines =
+    b.industry ?? (b.unmanned ? 100 : Math.max(0.02, b.population / 1000))
+  const region = regionOf(b.id)
+  const customers = b.unmanned ? 0 : (b.population + (b.visitors ?? 0)) / 1000
+  const h = init ? undefined : b.households
+  const targetGoods = h?.aspirations?.factor ?? 1
+  for (let i = 5; i < 40; i++) {
+    retailOrders[i] =
+      domestic[i] *
+      customers *
+      (h
+        ? priority(i)
+          ? h.essentials * attainable(b, i)
+          : h.extra * targetGoods
+        : 1)
+  }
+  if (h?.clothingOrder != null) retailOrders[30] = h.clothingOrder
+  if (h?.preparedOrder != null) retailOrders[31] = h.preparedOrder
+  if (h?.durableOrder != null) retailOrders[32] = h.durableOrder
+  const lots = (p.inputLots ??= [])
+  lots.length = 0
+  if (!init) {
+    p.privateOrders = p.publicOrders = p.nutrientBill = 0
+    for (let i = 0; i < 5; i++)
+      if (p.inputs[i] > 0) lots.push(1, i, p.inputs[i])
+  }
+  if (!init && b.cycles) retailOrders[5] = recoverOxygen(b, retailOrders[5])
+  forecast(b, f, lines, init)
+  const estimates = (p.forecast ??= Array(products.length).fill(0))
+  const plans = (p.plan ??= Array(products.length).fill(0))
+  for (let i = 0; i < 5; i++) {
+    const r = resources[i]
+    estimates[i] =
+      forecastUse(p, i, basicDemand(b, i, wanted[i]), init) + commitments[i]
+    if (init)
+      plans[i] =
+        30 *
+        Math.max(
+          0,
+          b.balance[r] +
+            basicDemand(b, i, 0) / 30 -
+            (b.maintenance?.[r] ?? 0) / 30,
+        )
+  }
+  for (let i = 5; i < 40; i++) {
+    const product = products[i]
+    const months = product.spoilage > 0.01 ? 2 : product.hazard ? 3 : 4
+    const local = forecastUse(p, i, wanted[i], init)
+    estimates[i] = local + commitments[i]
+    // Build only one shipment of firm orders into the safety stock.
+    const target = (p.target[i] =
+      Math.max(local, enabled[i] ? normal[i] * lines * 0.12 : 0) * months +
+      commitments[i])
+    plans[i] = init && enabled[i] ? estimates[i] : 0
+    if (init) {
+      p.price[i] = product.price
+      // Earth inherits installed stocks. A founding mission brings starter
+      // consumables, not a fully stocked industrial distribution network.
+      p.stock[i] = target * (b.kind === 'city' ? 0.63 : domestic[i] ? 0.16 : 0)
+    }
+  }
+  // A closed dock with a live inquiry bids for a starter lot. This
+  // creates import demand, never inventory or a working construction slot.
+  if (
+    b.businesses?.造船所?.state === '閉鎖' &&
+    b.yardActivity?.quoted !== undefined
+  ) {
+    const parts = hullParts(24)
+    for (let j = 0; j < shipParts.length; j++) {
+      const i = shipParts[j]
+      p.target[i] = Math.max(p.target[i], parts[j])
+    }
+  }
+  allocation.reserve(b, p)
+  initializeCosts(p)
+  allowances(b, p, init)
+  const capacity =
+    operatingUnits(b, f) * (1 - b.damage) * (b.blockade ? 0.55 : 1)
+  const preservation = 1 / (1 + 0.17 * (installedTech(b, 0, f).life - 1))
+  const storage = (b.stock.energy > 0 ? preservation : 2) * (1 + b.damage)
+  const spare = 0.2 + f.values.trade * 0.005
+  for (let i = 5; i < 40; i++) {
+    const product = products[i],
+      target = p.target[i]
+    available[i] = 0
+    if (init) {
+      p.halted![i] = !enabled[i]
+    } else {
+      p.made[i] = p.inputs[i] = p.used[i] = 0
+      // Cold storage slows deterioration. A heavily overfilled warehouse
+      // cannot extend the same protection to its spillover.
+      const decay = product.spoilage * storage
+      const stored = p.stock[i]
+      const spoiled = Math.min(
+        stored,
+        decay * (stored + Math.max(0, stored - 2 * target)),
+      )
+      p.stock[i] -= spoiled
+      p.used[i] = spoiled
+      ;(p.spoiled ??= Array(40).fill(0))[i] = spoiled
+      allocation.quantity[i] = 0
+    }
+    if (!enabled[i]) {
+      p.halted![i] = true
+      continue
+    }
+    // Forecast with last month's acquisition costs and current bids. The
+    // actual cost is posted after upstream purchases have been mixed in.
+    const cost = Math.max(0.001, p.productionCost![i])
+    const local = p.price[i] - (p.freight?.[i] ?? 0)
+    const margin = clamp(local / cost - 1, 2, -1)
+    const premium = clamp(margin, 1)
+    // Producers can clear existing stock at a loss. Severe sustained
+    // discounts idle the line until scarcity or lower costs revive it.
+    const paused =
+      margin < -0.7 || (margin < -0.28 && p.stock[i] >= 0.6 * target)
+    const location = advantage(b, f, i, region)
+    const tech = 0.93 + 0.15 * productivity(b, f, i)
+    const commercial = paused ? 0 : clamp(0.9 + 0.52 * margin, 1.34, 0.16)
+    const factory = factoryFor(i)
+    const rate =
+      i < 15
+        ? basicRate(b, i)
+        : factory
+          ? (b.businesses?.[factory]?.rate ?? 1) * laborEfficiency(b, factory)
+          : 1
+    // Automatic changeovers and night shifts increase the ceiling, never
+    // the forecast itself. Materials and firm orders still constrain output.
+    const savedHours =
+      factory && i >= 15
+        ? 1 - staffingRatio(factory, methodAutomation(b, factory, 1))
+        : 0
+    const throughput =
+      capacity *
+      normal[i] *
+      tech *
+      location *
+      commercial *
+      rate *
+      (1 + 0.8 * savedHours) *
+      (1 + 0.35 * (h?.spillover ?? 0)) *
+      (1 + 0.25 * (factory ? (b.equipment?.[factory]?.cluster ?? 0) : 0))
+    // Product IDs are in recipe order. A downstream line can use material
+    // already in stock plus upstream capacity, excluding protected dock lots.
+    // These marginal ceilings do not allocate stock or alter actual orders.
+    let ceiling = throughput
+    for (let k = 0; k < active[i].recipe.length && ceiling > 0; k++) {
+      const [r, amount] = active[i].recipe[k]
+      const free =
+        r < 5
+          ? supply[r]
+          : Math.max(0, p.stock[r] + available[r] - allocation.reserved[r])
+      ceiling = Math.min(ceiling, free / amount)
+    }
+    available[i] = ceiling
+    if (init) continue
+    const buffer = target * (1 + premium * spare * Math.min(2, location))
+    const plan = Math.max(0, estimates[i] + (buffer - p.stock[i]) * 0.36)
+    plans[i] = allocation.quantity[i] = Math.min(
+      plan * rate,
+      throughput,
+      Math.max(0, target * 2.5 - p.stock[i]),
+    )
+    p.halted![i] = paused || (plan > 0 && throughput <= 0)
+  }
+  if (init) return
+  allocation.plan(b, p, active, supply)
+  for (let i = 5; i < 40; i++) {
+    if (!enabled[i]) continue
+    updateProductionCost(b, f, i)
+    const recipe = active[i].recipe
+    const made = allocation.release(i, p, recipe, supply)
+    if (!(made > 0)) {
+      if (p.stock[i] < p.target[i]) p.halted![i] = true
+      continue
+    }
+    for (let k = 0; k < recipe.length; k++) {
+      const r = recipe[k][0],
+        qty = recipe[k][1] * made
+      if (r < 5) supply[r] = Math.max(0, supply[r] - qty)
+      p.stock[r] = Math.max(0, p.stock[r] - qty)
+      p.used[r] += qty
+      p.inputs[r] += qty
+      lots.push(i, r, qty)
+    }
+    produceGrade(b, p, i, made)
+    mixProduction(p, i, p.stock[i], made)
+    p.made[i] = made
+    p.stock[i] += made
+  }
+  for (const name of b.factories ?? [])
+    learnCluster(b, name, factoryItems(name), normal, active, lines)
+  // Emergency electrolysis draws from the drinking-water reserve when
+  // commercial plants cannot bid for inputs. Use only idle line capacity
+  // and produce just the unmet respiration order, never export stock.
+  if (b.cycles && !b.unmanned && enabled[5] && orders[5] > p.stock[5]) {
+    const lifeCapacity = Math.max(
+      0,
+      capacity * basicRate(b, 5) * 0.15 - p.made[5],
+    )
+    let breatheNow = Math.min(lifeCapacity, orders[5] - p.stock[5])
+    for (const [id, quantity] of products[5].recipe)
+      breatheNow = Math.min(
+        breatheNow,
+        Math.max(0, p.stock[id] - 0.025 * b.reserves[resources[id]]) / quantity,
+      )
+    if (breatheNow > 0) {
+      for (const [id, quantity] of products[5].recipe) {
+        const input = quantity * breatheNow
+        p.stock[id] -= input
+        p.used[id] += input
+        p.inputs[id] += input
+        lots.push(5, id, input)
+      }
+      mixProduction(p, 5, p.stock[5], breatheNow)
+      p.stock[5] += breatheNow
+      p.made[5] += breatheNow
+      p.halted![5] = false
+    }
+  }
+  for (let i = 0; i < 5; i++) b.stock[resources[i]] = p.stock[i]
+  // Basic household deliveries are metered separately from industrial
+  // inputs. Value them at the local tax-exclusive price at closing.
+  p.household = b.households?.basics ?? 0
+  p.essentialPaid = p.household
+  const prices = (p.salePrice ??= Array(40).fill(0))
+  let needs = 0,
+    served = 0
+  for (let i = 5; i < 40; i++) {
+    prices[i] = p.price[i]
+    const purchased = Math.min(
+      orders[i],
+      Math.max(0, p.stock[i] - allocation.reserved[i]),
+    )
+    if (replacements.budget[i] > 0 && orders[i] > 0)
+      replacements.delivered[i] = purchased / orders[i]
+    if (orders[i] > 0 && publicBid[i]) {
+      const fraction = i >= 34 && i <= 36 ? 0.1 : 1
+      const actual =
+        p.price[i] * purchased * ((fraction * publicBid[i]) / orders[i])
+      p.publicOrders! += actual
+      if (p.warrant && i >= 34)
+        p.warrant.delivered = (p.warrant.delivered ?? 0) + actual
+      else if (p.warrant) p.warrant.civil = (p.warrant.civil ?? 0) + actual
+    }
+    p.stock[i] -= purchased
+    p.used[i] += purchased
+    if (i === 20) {
+      p.inputs[i] += purchased
+      if (purchased > 0) lots.push(3, i, purchased)
+      if (!b.cycles) p.nutrientBill = purchased * p.price[i]
+      if (b.cycles)
+        b.cycles.fertilizer = orders[i] > 0 ? purchased / orders[i] : 1
+    }
+    if (i === 5 && b.cycles) breathe(b, purchased, orders[i])
+    if (domestic[i] && !b.unmanned) {
+      // Some goods (notably medical supplies) have both household and
+      // capital orders. Ration the delivered quantity pro rata, before repricing.
+      if (orders[i] > 0) {
+        const paid =
+          purchased * Math.min(1, retailOrders[i] / orders[i]) * p.price[i]
+        if (i === 32 && h)
+          h.durableBought = purchased * Math.min(1, retailOrders[i] / orders[i])
+        p.household += paid
+        if (priority(i)) p.essentialPaid += paid
+      }
+      const weight = i === 5 || i === 28 || i === 27 ? 2 : 1
+      const affordability = customers
+        ? Math.min(
+            1,
+            retailOrders[i] /
+              (domestic[i] * customers * (priority(i) ? 1 : targetGoods)),
+          )
+        : 1
+      served +=
+        weight *
+        (i === 5 && b.cycles && customers
+          ? Math.min(1, b.cycles.oxygenUsed / (domestic[5] * customers))
+          : affordability * (orders[i] > 0 ? purchased / orders[i] : 1))
+      needs += weight
+    }
+    const base = products[i].price
+    const stockRatio = p.target[i] > 0 ? p.stock[i] / p.target[i] : 1
+    const shortage = orders[i] > 0 ? 1 - purchased / orders[i] : 0
+    // Only remove the direct leg for separate posting. Upstream freight and
+    // all prior tariffs stay in historical acquisition and manufacturing cost.
+    // Old inventories without a breakdown only tracked final-leg freight.
+    const embedded = p.embeddedFreight![i]
+    const direct = Math.min(embedded, p.stockFreight?.[i] ?? embedded)
+    const basis = Math.max(0, p.unitCost![i] - direct)
+    const anchor = enabled[i]
+      ? 0.28 * base + 0.48 * p.productionCost![i] + 0.24 * basis
+      : 0.45 * base + 0.55 * basis
+    const pressure = clamp(1.82 / (0.4 + stockRatio) + 1.5 * shortage, 5, 0.38)
+    const quote = clamp(
+      (anchor * pressure) / (1 + 0.018 * Math.min(rivals, 10)),
+      base * 16,
+      base * 0.1,
+    )
+    // Smooth scarcity only. Replace the previous freight component instead
+    // of adding it again at each monthly closing.
+    const exFreight = p.price[i] - (p.freight?.[i] ?? 0)
+    const unit = p.stockFreight?.[i] ?? 0
+    if (unit || p.freight)
+      (p.freight ??= Array(products.length).fill(0))[i] = unit
+    p.price[i] =
+      localQuote(exFreight, quote, shortage > 0.15 || stockRatio < 0.15) + unit
+  }
+  replacements.settle(b)
+  p.welfare = needs ? clamp(served / needs, 1) : 1
+}

@@ -1,0 +1,65 @@
+import { expect, it } from 'vitest'
+import { createWorld, step } from './index'
+import { restoreCalibration } from './calibration'
+import { closeAccounts } from './accounts'
+import { consumerIndex, cpiSnapshot, retail, worldCpi } from './cpi'
+import data from '../data/economy.json'
+
+it('fixes household quantities at the opening Earth benchmark without including capital or military prices', () => {
+  const w = createWorld(2030),
+    b = w.bases.b0,
+    p = b.plant!
+  expect(worldCpi(w)).toBeCloseTo(100, 10)
+  expect(cpiSnapshot(w)?.earth).toBeCloseTo(100, 10)
+  expect(worldCpi(w, true)).toBeUndefined()
+  const old = consumerIndex(b)
+  p.price[37] *= 8
+  p.price[1] *= 2
+  p.used.fill(0)
+  p.stock.fill(0)
+  expect(consumerIndex(b)).toBe(old)
+  p.price[0] += 1
+  expect(consumerIndex(b) - old).toBeCloseTo(
+    (100 * 30 * retail[0] * data.resources.water.demand) / w.cpiBase!,
+    10,
+  )
+  const before = consumerIndex(b)
+  p.price[32] += 1
+  expect(consumerIndex(b) - before).toBeCloseTo((100 * 0.08) / w.cpiBase!, 10)
+  p.price = p.price.map((x) => 2 * x)
+  expect(consumerIndex(b)).toBeCloseTo(
+    2 * (before + (100 * 0.08) / w.cpiBase!),
+    10,
+  )
+})
+
+it('combines consumer prices by closing residents and keeps unmanned production out of CPI', () => {
+  const w = createWorld(177)
+  const a = w.bases.b0,
+    b = w.bases.b1
+  for (const x of Object.values(w.bases))
+    if (x !== a && x !== b) x.unmanned = true
+  b.ownerId = a.ownerId
+  a.population = 25
+  b.population = 75
+  b.plant!.price = b.plant!.price.map((n) => n * 2)
+  const expected = consumerIndex(a) * 0.25 + consumerIndex(b) * 0.75
+  closeAccounts(w)
+  const prices = cpiSnapshot(w)!
+  for (const key of ['world', 'earth', a.ownerId])
+    expect(prices[key]).toBeCloseTo(expected, 10)
+  expect(prices[a.id]).toBeCloseTo(consumerIndex(a), 10)
+  expect(prices.b2).toBeUndefined()
+})
+
+it('restores the reference from the original seed without rewriting historical prices', () => {
+  const w = createWorld(63)
+  for (let i = 0; i < 60; i++) step(w)
+  const base = w.cpiBase
+  const before = structuredClone(w)
+  delete w.cpiBase
+  for (const b of Object.values(w.bases)) delete b.plant?.consumerBase
+  restoreCalibration(w, createWorld)
+  expect(w.cpiBase).toBe(base)
+  expect(w).toEqual(before)
+})

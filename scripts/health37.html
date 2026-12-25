@@ -1,0 +1,49 @@
+<!doctype html><html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>医療と人口の200年｜太陽系文明史</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;padding:32px 4%;max-width:1360px;background:#08111d;color:#e4f2fc;font:16px/1.65 system-ui;font-variant-numeric:tabular-nums}header,nav,section,article div{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px}h1,h2,p{margin:0}h1{font-size:clamp(24px,3vw,36px);letter-spacing:.02em}h2{font-size:17px}header{border-bottom:1px solid #294059;padding-bottom:18px}a,b{color:#64ddff}a{font-size:15px}p,small,footer{color:#a7bdd2;font-size:15px}button{cursor:pointer;font:inherit;color:inherit;background:#0c1c2c;padding:5px 13px;border:1px solid #355069;border-radius:6px}button[aria-pressed=true]{background:#12374c;border-color:#64ddff;color:#7ce4ff}section{margin:20px 0}label{flex:auto;display:flex;align-items:center;gap:12px}input{flex:auto;accent-color:#64ddff;min-width:90px}output{font-size:21px;font-weight:bold}main{display:grid;grid-template-columns:1fr 1fr;gap:16px}article{background:#0c1b2b;border:1px solid #243d52;border-radius:10px;padding:16px;min-width:0}strong{font-size:22px;color:#6fe1ff}em{color:#f6b978;font-size:16px;font-style:normal}svg{width:100%;display:block;cursor:crosshair;overflow:visible;margin:10px 0 0}text{fill:#a8bfd2;font-size:14px}footer{padding:18px 0}footer p{margin:.5em 0} @media(max-width:820px){main{grid-template-columns:1fr}body{padding:16px 3%}article{padding:11px}}
+</style>
+<header><div><a href="/">太陽系文明史</a>　 /　世界統計　2026–2226<h1>医療と人口の200年</h1><p>同じシードで介入せずに進めた2つの世界を比較</p></div><nav><button aria-pressed="true">シード 2026</button><button aria-pressed="false">シード 77</button></nav></header>
+<section><b>━ 第37版</b><em>┄ 第36版</em><label><input type="range" min="2026" max="2226" value="2226" aria-label="比較年"><output></output></label><a href="health37.csv" download>年次CSVを保存</a></section>
+<main></main>
+<footer><p>グラフにカーソルを合わせるか、スライダーで年を選択できます。平均寿命は各拠点の生命表から求めた出生時平均余命の人口加重平均です。人口は年初の居住者を集計し、航行中の乗客を除きます。</p>
+<p>死亡率は前年の決算に記録された死亡者数を延べ居住人年で割った値です。戦争・物資不足を含みます。医療普及率は同じ期間に実際に提供された診療量を必要量で割った割合です。2026年初は決算前のため両方とも空欄です。</p>
+<p>比較の目安として、<a href="https://population.un.org/wpp/">国連 WPP 2024</a> の2100年中位推計は平均寿命81.73歳、死亡率12.08‰、人口101.80億人です。ゲームの推移は架空の歴史で、改定に伴う経済や国際関係の変化も含みます。</p></footer>
+<script>
+const data=/*DATA*/, main=document.querySelector('main'), slider=document.querySelector('input'), buttons=[...document.querySelectorAll('button')];
+let seed=2026
+const labels=['平均寿命','年間死亡率','医療普及率','居住人口'], units=['歳','‰','%','億人']
+function update(){
+ const i=+slider.value-2026
+ document.querySelector('output').textContent=slider.value+'年'
+ Array.from(main.children).forEach((a,j)=>{
+ const fmt=k=>data[seed][k][i][j]==null?'―':data[seed][k][i][j].toFixed(2)+units[j]
+ a.querySelector('strong').textContent=fmt(0)
+ a.querySelector('em').textContent=fmt(1)
+ a.querySelector('line').setAttribute('transform','translate('+(46+2.4*i)+' 0)')
+ })
+}
+function chart(){
+ main.replaceChildren()
+ labels.forEach((name,j)=>{
+ const a=document.createElement('article'), values=Object.values(data).flat(2).map(r=>r[j]).filter(v=>v!=null)
+ const step=[5,2,20,10][j], lo=Math.floor(Math.min(...values)/step)*step,hi=Math.ceil(Math.max(...values)/step)*step
+ const y=v=>14+168*(hi-v)/(hi-lo)
+ let plot=''
+ for(let v=lo;v<=hi;v+=step)plot+='<path d="M46 '+y(v)+'h480" stroke="#263c51"/><text x="36" y="'+(y(v)+5)+'" text-anchor="end">'+v+'</text>'
+ for(let i=0;i<=200;i+=50)plot+='<text x="'+(46+2.4*i)+'" y="205" text-anchor="middle">'+(2026+i)+'</text>'
+ for(const k of [1,0]){
+ const pts=data[seed][k].map((r,i)=>r[j]==null?'':(46+2.4*i).toFixed(1)+','+y(r[j]).toFixed(2)).join(' ')
+ plot+='<polyline fill="none" stroke-width="2.4" stroke="'+(k?'#f6b978" stroke-dasharray="5 3':'#64ddff')+'" points="'+pts+'"/>'
+ }
+ a.innerHTML='<div><h2>'+name+'</h2><div><strong></strong><em></em></div></div><svg viewBox="0 0 550 214" aria-label="'+name+'の比較">'+plot+'<line y1="8" y2="182" stroke="#e9f6ff" opacity=".7"/></svg>'
+ const svg=a.querySelector('svg')
+ svg.onpointermove=svg.onclick=e=>{const r=svg.getBoundingClientRect();slider.value=2026+Math.round(((e.clientX-r.left)*550/r.width-46)/2.4);update()}
+ main.append(a)
+ })
+ update()
+}
+buttons.forEach((b,k)=>b.onclick=()=>{seed=k?77:2026;buttons.forEach(el=>el.setAttribute('aria-pressed',el===b));chart()})
+slider.oninput=update
+chart()
+</script></html>

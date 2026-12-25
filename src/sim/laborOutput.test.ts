@@ -1,0 +1,147 @@
+import { expect, it } from 'vitest'
+import { coldWorld } from './index'
+import { recruit, laborEfficiency } from './labor'
+import { basicRate } from './basicCatalog'
+import { reviewBasics } from './basicFacilities'
+import { refresh, found } from './economy'
+import { industrySummary, shipyardLevel, yardPotential } from './industry'
+import { reviewFactories } from './industrialPolicy'
+import { manufacture } from './products'
+import { costBreakdown, payrollVariance, updateProductionCost } from './costing'
+import { factoryItems } from './factories'
+import { quoteYard, reviewYard, yardWork } from './yardBusiness'
+import { yardDays } from './shipyard'
+
+function city() {
+  const w = coldWorld(2026),
+    b = w.bases.b0,
+    f = w.factions[b.ownerId]
+  recruit(b, f.tech.automation)
+  return { w, b, f, p: b.plant! }
+}
+
+it('applies each workplace fill ratio, with automation buffering partial staffing', () => {
+  const { b, f } = city()
+  const shop = b.businesses!.浄水施設
+  shop.openings = 100
+  shop.workers = 100
+  refresh(b, f)
+  const full = industrySummary(b, f).output
+  shop.workers = 50
+  refresh(b, f)
+  expect(basicRate(b, 0)).toBeCloseTo(0.5)
+  expect(basicRate(b, 5)).toBeCloseTo(0.5)
+  const partial = industrySummary(b, f).output
+  expect(partial.water).toBeCloseTo(full.water / 2)
+  expect(partial.food).toBeCloseTo(full.food)
+  b.labor!.automation = 5
+  refresh(b, f)
+  expect(industrySummary(b, f).output.water).toBeGreaterThan(partial.water)
+  shop.workers = 0
+  refresh(b, f)
+  expect(industrySummary(b, f).output.water).toBe(0)
+})
+
+it('limits physical factory output even with plentiful inputs and restored inventory space', () => {
+  const { b, f, p } = city()
+  b.stock = { ...b.reserves }
+  p.stock[28] = 0
+  p.stock[19] = 1e9
+  p.price[28] = p.productionCost![28] * 1.2
+  const shop = b.businesses!.医薬品工場
+  shop.openings = 100
+  function volume(workers: number) {
+    shop.workers = workers
+    const c = structuredClone(b)
+    manufacture(c, f, c.plant!, false)
+    return c.plant!.made[28]
+  }
+  const full = volume(100)
+  expect(full).toBeGreaterThan(0)
+  expect(volume(50)).toBeCloseTo(full / 2)
+  expect(volume(0)).toBe(0)
+})
+
+it('reconciles all allocated wages to actual gross payroll, also for idle and multi-product firms', () => {
+  const { w, b, p, f } = city()
+  p.made.fill(0)
+  p.made[0] = 600
+  p.made[5] = 200
+  p.made[15] = 400
+  p.made[16] = 20
+  const names = ['浄水施設', '冶金工場', '医薬品工場']
+  const free = structuredClone(b)
+  for (const name of names) {
+    const shop = b.businesses![name]
+    shop.payroll = 2600
+    free.businesses![name].payroll = 0
+    let allocated = 0
+    for (const i of factoryItems(name)) {
+      const quote = costBreakdown(b, f, i),
+        other = costBreakdown(free, f, i)
+      expect(quote.labor).toBeGreaterThan(0)
+      expect(other.labor).toBe(0)
+      expect(quote.total - other.total).toBeCloseTo(quote.labor, 10)
+      updateProductionCost(b, f, i)
+      updateProductionCost(free, f, i)
+      allocated += quote.labor * p.made[i]
+    }
+    expect(allocated + payrollVariance(b, name)).toBeCloseTo(shop.payroll)
+  }
+  for (const c of [b, free]) {
+    reviewBasics(w, c, f)
+    reviewFactories(w, c, f)
+  }
+  for (const name of names) {
+    const x = b.businesses![name],
+      y = free.businesses![name]
+    // Unsold output carries its labor cost until delivery.
+    const tiedUp = x.stockChange! - y.stockChange!
+    expect(x.cost! - y.cost! + tiedUp).toBeCloseTo(x.payroll!)
+    expect(x.profit - y.profit - tiedUp).toBeCloseTo(-x.payroll!)
+    expect(x.newHire).toBeUndefined()
+  }
+})
+
+it('delays a recalled dock until workers arrive and pays assembly wages exactly once', () => {
+  const { w, b, f } = city()
+  const shop = b.businesses!.造船所
+  Object.assign(shop, {
+    rate: 0,
+    state: '休止',
+    workers: 0,
+    openings: 0,
+    losses: 12,
+    reserves: 0,
+    newHire: false,
+  })
+  expect(quoteYard(w, b)).toBe(0)
+  expect(shop.state).toBe('減産')
+  expect(yardPotential(b)).toBeGreaterThan(0)
+  w.day += 30
+  recruit(b, 1)
+  expect(shop.workers).toBeGreaterThan(0)
+  reviewYard(w, b, f)
+  expect(shipyardLevel(b)).toBeGreaterThan(0)
+  shop.workers = shop.openings = 20
+  const initial = yardDays(b, 20)
+  shop.workers = 10
+  expect(yardDays(b, 20)).toBeGreaterThan(initial)
+  yardWork(b, 250)
+  const other = structuredClone(b)
+  other.businesses!.造船所.payroll = 0
+  reviewYard(w, b, f)
+  reviewYard(w, other, f)
+  expect(shop.cost! - other.businesses!.造船所.cost!).toBeCloseTo(shop.payroll!)
+})
+
+it('keeps automatic mines running without inventing local residents or wages', () => {
+  const { w, f } = city()
+  const mine = found(w, f, 'colony', 'io', 'イオ採掘基地', 0)
+  recruit(mine, 5)
+  expect(mine.labor!.payroll).toBe(0)
+  expect(laborEfficiency(mine, '無人採掘場')).toBe(1)
+  expect(costBreakdown(mine, f, 1).labor).toBe(0)
+  refresh(mine, f)
+  expect(industrySummary(mine, f).output.metal).toBeGreaterThan(0)
+})

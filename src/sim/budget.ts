@@ -1,0 +1,407 @@
+import { award, releaseWarrants, procurementShare } from './procurement'
+import { renewInsurance } from './insurance'
+import { totalStudies } from '../data/technology'
+import {
+  emptyTransfers,
+  planTransfers,
+  fiscalTransfers,
+  mergeTransfers,
+  type SubjectFlows,
+} from './subjectFinance'
+import { taxByOwner, consumptionRate, incomeRate } from './tax'
+import { YEAR, START_DAY, clamp } from './core'
+import {
+  clearAuction,
+  openAuction,
+  mergeTreasuries,
+  type Treasury,
+} from './bonds'
+import type { Base, World } from './types'
+
+export type Budget = Partial<SubjectFlows> & {
+  revenue: number
+  income: number
+  taxablePayroll?: number
+  corporate: number
+  consumption: number
+  customs: number
+  spending: number
+  defense: number
+  research: number
+  researchLimit?: number
+  infrastructure: number
+  social: number
+  premiums?: number
+  payouts?: number
+  subsidy?: number
+  interest: number
+  balance: number
+  debt: number
+  reserves: number
+  writeOff: number
+  stress: number
+  trend: number
+  nextIncomeRate?: number
+  finance?: Treasury
+}
+
+const dt = 30 / YEAR
+const weight = (b: Base) =>
+  b.unmanned ? 0 : b.population + 0.8 * (b.labor?.unemployed ?? 0)
+function nextRate(
+  current: number,
+  leverage: number,
+  service: number,
+  unemployment: number,
+  stress: number,
+) {
+  const target =
+    stress || leverage > 1.1 || service > 0.25
+      ? 0.27
+      : leverage > 0.86 || service > 0.19
+        ? 0.225
+        : unemployment > 0.12 && leverage < 0.65
+          ? 0.18
+          : leverage < 0.35 && service < 0.06
+            ? 0.19
+            : incomeRate
+  return current + clamp(target - current, 0.01, -0.01)
+}
+
+// Flow figures are annualized at the same rate as GDP. Cash, auctions and
+// outstanding principal post only the elapsed 30 days, once per closing.
+export function closeBudget(w: World) {
+  const paid = releaseWarrants(w)
+  const taxes = taxByOwner(w)
+  const sites: Record<string, Base[]> = {}
+  for (const id in w.bases) {
+    const b = w.bases[id]
+    b.transfer = 0
+    b.externalInvestment = 0
+    if (b.status !== 'abandoned') (sites[b.ownerId] ??= []).push(b)
+  }
+  function domestic(f: World['factions'][string]) {
+    const homes = sites[f.id] ?? []
+    const a = f.accounts!
+    let premiums = 0,
+      payouts = 0,
+      pressure = 0,
+      population = 0,
+      income = 0,
+      taxablePayroll = 0,
+      research = 0,
+      allocation = 0,
+      subsidy = 0,
+      recipients = 0,
+      force = 0,
+      jobless = 0
+    for (const b of homes) {
+      research += (b.academy?.spent ?? 0) / dt
+      allocation += (b.academy?.allowance ?? 0) / dt
+      subsidy += (b.subsidy ?? 0) / dt
+      recipients += weight(b)
+      if (b.unmanned || !b.labor) continue
+      premiums += (b.insurance?.premiums ?? 0) / dt
+      payouts += (b.insurance?.payouts ?? 0) / dt
+      population += b.population
+      pressure +=
+        b.population * ((b.demography?.elder ?? 0.12) * 1.8 + b.unrest / 150)
+      income += b.labor.incomeTax / dt
+      taxablePayroll += b.labor.payroll / dt
+      force += b.labor.force
+      jobless += b.labor.unemployed
+    }
+    const unemployment = force ? jobless / force : 0
+    const corporate = taxes[f.id] ?? 0
+    const consumption = consumptionRate * (a.household ?? 0)
+    const customs = a.customs
+    const revenue = premiums + income + corporate + consumption + customs
+    const last = f.budget
+    const g = Math.max(0, a.gdp)
+    const trend = last ? last.trend * 0.91 + g * 0.09 : g
+    const war = w.wars.some((x) => x.attacker === f.id || x.defender === f.id)
+    const current = last?.nextIncomeRate ?? incomeRate
+    // Assemble one order book before deciding what the treasury can spare.
+    // Receipts are updated after the two sides have matched their transfers.
+    const auction = openAuction(
+      w,
+      f,
+      homes,
+      trend,
+      revenue,
+      unemployment,
+      war,
+      current,
+    )
+    return {
+      auction,
+      trend,
+      war,
+      current,
+      homes,
+      premiums,
+      payouts,
+      pressure,
+      population,
+      income,
+      taxablePayroll,
+      research,
+      allocation,
+      subsidy,
+      recipients,
+      unemployment,
+      corporate,
+      consumption,
+      customs,
+      revenue,
+      flows: emptyTransfers(),
+    }
+  }
+  const books: Record<string, ReturnType<typeof domestic>> = {}
+  for (const id in w.factions) {
+    const f = w.factions[id]
+    if (!f.mergedInto && f.accounts) books[id] = domestic(f)
+  }
+  planTransfers(w, books)
+  for (const id in books) {
+    const f = w.factions[id],
+      last = f.budget,
+      g = Math.max(0, f.accounts!.gdp)
+    const {
+      auction,
+      trend,
+      war,
+      current,
+      homes,
+      premiums,
+      payouts,
+      pressure,
+      population,
+      income,
+      taxablePayroll,
+      research,
+      allocation,
+      subsidy,
+      recipients,
+      unemployment,
+      corporate,
+      consumption,
+      customs,
+      flows,
+    } = books[id]
+    const revenue = books[id].revenue + flows.tributeIncome + flows.grantIncome
+    const outbound = flows.tribute + flows.grants + flows.foreignInvestment
+    const receipts = last?.finance
+      ? last.finance.receipts * 0.91 + revenue * 0.09
+      : revenue
+    const leverage = (last?.debt ?? 0) / Math.max(1, trend)
+    const finance = auction.book
+    finance.receipts = receipts
+    // Anchor recurring expenses to recurring receipts, not a universal
+    // deficit or a mandated debt ratio. A recession, war or high borrowing
+    // costs change both the spending mix and the next period's tax policy.
+    const service = auction.interest / Math.max(1, receipts)
+    const fragile = !!last?.stress || finance.scar > 0.012
+    const nextIncomeRate =
+      (w.day - START_DAY) % 90 === 0 && last
+        ? nextRate(current, leverage, service, unemployment, last.stress)
+        : current
+    const slowdown = clamp(1 - g / Math.max(1, trend), 0.2)
+    const relief =
+      fragile || leverage >= 1.05
+        ? 0
+        : trend *
+          clamp(
+            0.065 * slowdown + 0.04 * Math.max(0, unemployment - 0.06),
+            0.012,
+          )
+    const stance =
+      0.005 +
+      0.00017 * f.values.military +
+      0.00013 * f.values.autonomy +
+      0.00009 * f.values.expansion -
+      0.00008 * f.values.trade
+    const cut =
+      0.036 * leverage +
+      0.065 * Math.max(0, leverage - 0.85) +
+      0.045 * Math.max(0, service - 0.15) +
+      (fragile ? 0.025 : 0)
+    const regular = Math.min(0.21 * g, receipts * 0.65 + revenue * 0.35)
+    const envelope = Math.max(
+      0.035 * g,
+      regular + g * (stance - cut + (war ? 0.045 : 0)) + relief,
+    )
+    // Research institutions pay their employees and purchase supplies before
+    // the auction. Only the amount used becomes a binding liability. The
+    // unspent appropriation remains available to the treasury.
+    const defenseWeight = 0.12 + 0.0018 * f.values.military + (war ? 0.45 : 0)
+    const frontier = f.knowledge
+      ? Object.values(f.knowledge.count).reduce((s, n) => s + n - 1, 0) /
+        totalStudies
+      : 0
+    const researchWeight = 0.13 + 0.001 * f.values.trade + 0.12 * frontier
+    const socialWeight =
+      recipients > 0
+        ? 0.36 + 0.0016 * f.values.autonomy + unemployment * 0.65
+        : 0
+    const capitalWeight = 0.14 + 0.001 * f.values.expansion
+    const available = Math.max(0, envelope - subsidy - outbound - payouts)
+    const researchLimit = Math.min(
+      (available * researchWeight) /
+        (defenseWeight + researchWeight + capitalWeight + socialWeight),
+      research * 1.15 + g * (0.002 + frontier * 0.002),
+    )
+    const planned = Math.max(0, available - Math.max(allocation, research))
+    const result = clearAuction(
+      w,
+      f,
+      auction,
+      trend,
+      revenue,
+      subsidy + outbound + research + payouts,
+      planned,
+    )
+    const { spending, debt, reserves, stress, writeOff, executed } = result
+    finance.policy = writeOff
+      ? '債務再編'
+      : finance.missed > 1e-9 * Math.max(1, trend)
+        ? '支払延滞'
+        : war
+          ? '戦時支出'
+          : fragile || leverage > 0.9 || service > 0.22
+            ? '財政再建'
+            : relief > 0.001 * trend
+              ? '景気対策'
+              : '平常'
+    finance.stimulus = planned > 0 ? relief * (executed / planned) : 0
+    const infrastructureWeight =
+      capitalWeight + (finance.stimulus / Math.max(1, trend)) * 6
+    const unit =
+      executed / (defenseWeight + infrastructureWeight + socialWeight)
+    const social = unit * socialWeight
+    if (recipients > 0)
+      for (const b of homes) {
+        const share = dt * (weight(b) / recipients)
+        b.transfer = social * share
+        award(
+          b,
+          unit * defenseWeight * share,
+          unit * infrastructureWeight * share,
+        )
+      }
+    // Escrow remains a treasury asset until the supplier actually delivers.
+    const arms = unit * defenseWeight,
+      works = unit * infrastructureWeight
+    const hold = recipients ? procurementShare : 0
+    const defense = arms * (1 - hold) + (paid[id]?.arms ?? 0) / dt
+    const infrastructure = works * (1 - hold) + (paid[id]?.works ?? 0) / dt
+    const actual = spending - arms - works + defense + infrastructure
+    f.budget = {
+      ...flows,
+      premiums,
+      payouts,
+      taxablePayroll,
+      income,
+      corporate,
+      consumption,
+      customs,
+      revenue: revenue + flows.investmentIncome,
+      defense,
+      research,
+      researchLimit:
+        (f.researchFreezeUntil ?? 0) > w.day
+          ? 0
+          : researchLimit * (planned ? executed / planned : 1),
+      infrastructure,
+      social,
+      subsidy,
+      interest: auction.interest,
+      spending: actual + flows.externalWorks,
+      balance: revenue - actual,
+      trend,
+      writeOff,
+      stress,
+      debt,
+      reserves: reserves + (arms + works) * hold * dt,
+      nextIncomeRate,
+      finance,
+    }
+    renewInsurance(
+      f,
+      pressure / Math.max(1, population),
+      taxablePayroll * dt,
+      premiums * dt,
+      payouts * dt,
+    )
+  }
+}
+
+export function mergeBudget(a: Budget, b: Budget, day: number) {
+  const finance = mergeTreasuries(a, b, day)
+  a.researchLimit =
+    (a.researchLimit ?? a.research) + (b.researchLimit ?? b.research)
+  const weight = a.trend / Math.max(1e-12, a.trend + b.trend)
+  const nextIncomeRate =
+    weight * (a.nextIncomeRate ?? incomeRate) +
+    (1 - weight) * (b.nextIncomeRate ?? incomeRate)
+  for (const k of [
+    'revenue',
+    'income',
+    'corporate',
+    'consumption',
+    'customs',
+    'spending',
+    'defense',
+    'research',
+    'infrastructure',
+    'social',
+    'interest',
+    'balance',
+    'debt',
+    'reserves',
+    'writeOff',
+    'trend',
+  ] as const)
+    a[k] += b[k]
+  mergeTransfers(a, b)
+  a.stress = Math.max(a.stress, b.stress)
+  if (a.taxablePayroll != null && b.taxablePayroll != null)
+    a.taxablePayroll += b.taxablePayroll
+  else delete a.taxablePayroll
+  a.premiums = (a.premiums ?? 0) + (b.premiums ?? 0)
+  a.payouts = (a.payouts ?? 0) + (b.payouts ?? 0)
+  a.subsidy = (a.subsidy ?? 0) + (b.subsidy ?? 0)
+  a.nextIncomeRate = nextIncomeRate
+  a.finance = finance
+}
+export const fiscalKeys = [
+  'revenue',
+  'spending',
+  'balance',
+  'customs',
+  'debt',
+  'reserves',
+  'corporate',
+  'interest',
+  'writeOff',
+] as const
+export function fiscalValues(b: Budget) {
+  const values = fiscalKeys.map((k) => b[k])
+  if (b.finance)
+    values.push(
+      b.finance.issued,
+      b.finance.refinanced,
+      b.finance.rate * 100,
+      b.finance.premium * 100,
+    )
+  if (b.finance && b.tributeIncome != null)
+    for (const k of fiscalTransfers) values.push(b[k] ?? 0)
+  return values
+}
+export function fiscalSnapshot(w: World) {
+  if (w.accountsDay === undefined) return
+  const result: Record<string, number[]> = {}
+  for (const f of Object.values(w.factions))
+    if (f.budget) result[f.id] = fiscalValues(f.budget)
+  return result
+}

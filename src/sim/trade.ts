@@ -1,0 +1,312 @@
+import { agreement, agreedPrice, placeOrder } from './agreements'
+import { requestFreighter } from './shipyard'
+import {
+  survey,
+  handlingRoom,
+  reserveHandling,
+  recordShipment,
+  credit,
+  lineKey,
+  type SupplyLine,
+} from './lines'
+import {
+  cargoRoute,
+  assignFreighter,
+  roundTrip,
+  type FreightPlan,
+} from './haul'
+import { maxQuantity, cargoSize } from './freighter'
+import { retention } from './products'
+import { tariff } from './tariff'
+import { marketPrices, tradeQuote, type TradeQuote } from './market'
+import { canExport } from './stability'
+import type { Base, Resource, World, Goods } from './types'
+import { resources, empty, resourceNames, YEAR } from './core'
+import { canTrade } from './national'
+import { launch } from './logistics'
+import { canLoad, load } from './shipCosts'
+import { surplusRate, shortage, separation } from './strategy'
+import type { Route } from '../orbit'
+
+type Offer = { resource: Resource; score: number; cargo: Goods }
+
+function openPort(w: World, b: Base) {
+  return (
+    canExport(w, b) &&
+    b.kind !== 'station' &&
+    b.stock.fuel > b.reserves.fuel * 0.08 &&
+    handlingRoom(w, b) > 0
+  )
+}
+
+function offer(
+  w: World,
+  source: Base,
+  dest: Base,
+  item?: number,
+): Offer | undefined {
+  let best: Offer | undefined
+  const local = marketPrices(w, source.bodyId)
+  const remote = marketPrices(w, dest.bodyId)
+  for (let i = 0; i < resources.length; i++) {
+    const r = resources[i]
+    if (item !== undefined ? item !== i : w.lines?.[lineKey(source, dest, i)])
+      continue
+    if (r === 'energy' || (r === 'food' && dest.unmanned)) continue
+    const bid = remote[r] / (1 + tariff(w, source.ownerId, dest.ownerId, i))
+    const surplus =
+      source.stock[r] -
+      (0.7 + 0.22 * (source.institutions?.risk ?? 0)) * source.reserves[r]
+    if (surplus <= 0 || surplusRate(source, r) <= 0 || local[r] >= bid) continue
+    const deficit = shortage(dest, r)
+    if (deficit < 0.04) continue
+    const quantity = Math.min(
+      surplus,
+      0.12 * source.reserves[r],
+      Math.min(deficit, 0.16) * dest.reserves[r],
+    )
+    const score = quantity * (0.25 + deficit * 2) * (bid - local[r])
+    if (score > (best?.score ?? 0))
+      best = { resource: r, score, cargo: { ...empty(), [r]: quantity } }
+  }
+  return best
+}
+
+function quote(w: World, origin: Base, target: Base, order: Offer) {
+  const f = w.factions[origin.ownerId]
+  const route = cargoRoute(w, origin, target)
+  if (!route) return
+  const r = order.resource
+  let pending = 0,
+    locked = 0
+  for (const id in w.ships) {
+    const s = w.ships[id]
+    if (s.targetId === target.id && !s.travel) pending += s.cargo[r]
+    if (s.ownerId === origin.ownerId)
+      locked += s.contract?.cost ?? s.quote?.cost ?? 0
+  }
+  const room =
+    target.reserves[r] -
+    target.stock[r] -
+    pending -
+    surplusRate(target, r, false) * (route.arrive - w.day)
+  const terms = agreement(w, origin, target, resources.indexOf(r))
+  // A tug carries gangue as well as the recoverable metal. Only the metal
+  // crosses the market ledger; the full rock mass occupies the hold.
+  const towing = r === 'metal' && origin.deposit?.method === '鉱石曳航'
+  const fraction = towing ? origin.deposit!.grade : 1
+  let quantity = Math.min(
+    terms?.quantity ?? Infinity,
+    order.cargo[r],
+    room,
+    fraction * maxQuantity(f, resources.indexOf(r)),
+  )
+  if (quantity <= 0) return
+  const cargo = { ...empty(), [r]: quantity }
+  const manifest = () =>
+    cargoSize(towing ? { ...cargo, metal: cargo.metal / fraction } : cargo)
+  let plan = roundTrip(w, origin, target, route, manifest())
+  if (!plan) {
+    const available = Math.max(
+      0,
+      ...(origin.parked ?? []).map(
+        (h) => fraction * maxQuantity(f, resources.indexOf(r), h),
+      ),
+    )
+    if (available > 0 && available < quantity) {
+      quantity = cargo[r] = available
+      plan = roundTrip(w, origin, target, route, manifest())
+    }
+    if (!plan) {
+      requestFreighter(w, origin, manifest(), route)
+      return
+    }
+  }
+  const { cost } = plan
+  if (!canLoad(origin, cargo, cost)) return
+  const projection = tradeQuote(w, origin, route, r, quantity, cost)
+  projection.cost += plan.crewCr + plan.depotCr
+  projection.fuel += plan.depotCr
+  projection.wages += plan.crewCr
+  const bid =
+    projection.sellPrice /
+    (1 + tariff(w, origin.ownerId, target.ownerId, resources.indexOf(r)))
+  const accepted =
+    quantity * retention(resources.indexOf(r), route.arrive - route.depart)
+  const floor =
+    (projection.cost -
+      projection.procurement +
+      marketPrices(w, origin.bodyId)[r] * quantity) /
+    accepted
+  if (!(floor < bid)) return
+  projection.sellPrice = agreedPrice(terms, floor, bid)
+  projection.revenue = projection.sellPrice * accepted
+  projection.net = projection.revenue - projection.cost
+  // Avoid turning two negative expected margins into a positive geometric mean.
+  if (!(projection.net > 0) || locked + projection.cost > credit(w, origin))
+    return
+  const value =
+    projection.net /
+    (1 + (route.arrive - w.day) / YEAR + 1.8 * (target.institutions?.risk ?? 0))
+  return {
+    origin,
+    target,
+    route,
+    cost,
+    order: { ...order, cargo },
+    plan,
+    value,
+    projection,
+  }
+}
+type Leg = {
+  origin: Base
+  target: Base
+  route: Route
+  cost: Goods
+  order: Offer
+  plan: FreightPlan
+  value: number
+  projection: TradeQuote
+}
+
+function dispatch(w: World, leg: Leg) {
+  const { origin, target, route, cost, order } = leg
+  load(origin, order.cargo, cost)
+  const ship = launch(
+    w,
+    'cargo',
+    w.factions[origin.ownerId],
+    origin,
+    route,
+    target.id,
+    cost,
+  )
+  assignFreighter(ship, leg.plan, w)
+  ship.trade = true
+  ship.quote = leg.projection
+  ship.purpose =
+    order.resource === 'metal' && origin.deposit?.method === '鉱石曳航'
+      ? '鉱石曳航・金属の輸出'
+      : resourceNames[order.resource] + 'の輸出'
+  ship.cargo = order.cargo
+  reserveHandling(w, origin)
+  reserveHandling(w, target)
+  recordShipment(
+    w,
+    origin,
+    target,
+    resources.indexOf(order.resource),
+    order.cargo[order.resource],
+    leg.projection.net,
+  )
+  placeOrder(
+    w,
+    origin,
+    target,
+    resources.indexOf(order.resource),
+    order.cargo[order.resource],
+    leg.projection.sellPrice,
+    ship,
+  )
+  return ship
+}
+
+// Filter by comparative advantage, then compare the viable two-way orders on
+// actual Lambert schedules. Both manifests and launch expenses must be paid.
+function selectExchange(w: World, a: Base, allowSingle: boolean) {
+  if (!openPort(w, a)) return
+  const candidates = []
+  for (const id in w.bases) {
+    const b = w.bases[id]
+    if (
+      a.bodyId === b.bodyId ||
+      (allowSingle &&
+        !survey(w, a, b, Math.floor(w.day / (a.kind === 'city' ? 60 : 90)))) ||
+      b.kind === 'station' ||
+      handlingRoom(w, b) <= 0 ||
+      !canTrade(w, a.ownerId, b.ownerId)
+    )
+      continue
+    const give = offer(w, a, b)
+    if (!give) continue
+    const receive =
+      openPort(w, b) && handlingRoom(w, a) >= 2 && handlingRoom(w, b) >= 2
+        ? offer(w, b, a)
+        : undefined
+    if (!receive && !allowSingle) continue
+    const score =
+      (receive ? Math.sqrt(give.score * receive.score) : give.score * 0.35) /
+      (1 +
+        0.3 * separation(a.bodyId, b.bodyId) +
+        2 * (b.institutions?.risk ?? 0))
+    candidates.push({ b, give, receive, score })
+  }
+  let best: { first: Leg; second: Leg; value: number } | undefined
+  let single: Leg | undefined
+  candidates.sort((a, b) => b.score - a.score)
+  for (const { b, give, receive } of candidates.slice(0, 2)) {
+    const first = quote(w, a, b, give)
+    if (!first) continue
+    if (
+      allowSingle &&
+      first.value > (single?.value ?? 0) &&
+      canLoad(a, first.order.cargo, first.cost, 0.1)
+    )
+      single = first
+    if (!receive) continue
+    const second = quote(w, b, a, receive)
+    if (!second) continue
+    const value = Math.sqrt(first.value * second.value)
+    if (value > (best?.value ?? 0)) best = { first, second, value }
+  }
+  // A later request for a ferry may have purchased a hull quoted above.
+  const valid = (leg: Leg) =>
+    leg.origin.parked?.some((h) => h.hullId === leg.plan.freighter.hullId) &&
+    canLoad(leg.origin, leg.order.cargo, leg.cost)
+  if (best && (!valid(best.first) || !valid(best.second))) best = undefined
+  if (
+    !best &&
+    single &&
+    valid(single) &&
+    canLoad(a, single.order.cargo, single.cost, 0.1)
+  ) {
+    // A buyer can pay in credits even if it has no competitive return load.
+    return [dispatch(w, single)] as const
+  }
+  if (!best) return
+  const { first, second } = best
+  const outbound = dispatch(w, first),
+    inbound = dispatch(w, second)
+  return [outbound, inbound] as const
+}
+
+export function matchExchange(w: World, a: Base) {
+  const match = selectExchange(w, a, false)
+  return match?.length === 2 ? match : undefined
+}
+
+export function exchange(w: World, b: Base) {
+  if (!openPort(w, b)) return
+  // Stagger spot searches. Scheduled sailings receive a review every period.
+  const period = Math.floor(w.day / 30)
+  if ((period + Number(b.id.slice(1))) % (b.kind === 'city' ? 2 : 3) === 0)
+    selectExchange(w, b, true)
+}
+
+export function renewResource(w: World, line: SupplyLine) {
+  const a = w.bases[line.from],
+    b = w.bases[line.to]
+  if (
+    !openPort(w, a) ||
+    handlingRoom(w, b) <= 0 ||
+    !canTrade(w, a.ownerId, b.ownerId)
+  )
+    return false
+  const order = offer(w, a, b, line.item)
+  if (!order) return false
+  const leg = quote(w, a, b, order)
+  if (!leg || !canLoad(a, leg.order.cargo, leg.cost, 0.1)) return false
+  dispatch(w, leg)
+  return true
+}

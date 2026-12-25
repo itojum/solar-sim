@@ -1,0 +1,136 @@
+import data from '../data/economy.json'
+import names from '../data/civilizations.json'
+import type {
+  World,
+  Goods,
+  Faction,
+  Resource,
+  Tech,
+  EventKind,
+  Values,
+} from './types'
+
+export const START_DAY = 9496.5
+export const YEAR = 365.2425
+export const bodies: Record<string, typeof data.bodies.earth> = data.bodies
+export const resources = Object.keys(data.resources) as Resource[]
+export const resourceNames = Object.fromEntries(
+  resources.map((r) => [r, data.resources[r].name]),
+) as Record<Resource, string>
+export const bodyNames = Object.fromEntries(
+  Object.entries(bodies).map(([id, b]) => [id, b.name]),
+)
+export const techNames = {
+  propulsion: '推進',
+  life: '生命維持',
+  mining: '採掘',
+  weapons: '兵器',
+  terraform: '環境工学',
+  energy: '発電・蓄電',
+  automation: '自動化',
+  medicine: '宇宙医学',
+  shipbuilding: '造船',
+  navigation: '航法',
+}
+export const techs = Object.keys(techNames) as Tech[]
+export const baseline = () =>
+  Object.fromEntries(techs.map((t) => [t, 1])) as Record<Tech, number>
+export const roles = ['指導者', '発明家', '提督', '独立運動家']
+export function dvLimit(f: Faction) {
+  return data.engines[f.tech.propulsion - 1]
+}
+export function empty(): Goods {
+  return { water: 0, metal: 0, energy: 0, food: 0, fuel: 0 }
+}
+export function clamp(n: number, hi = 100, lo = 0) {
+  return n < lo ? lo : n > hi ? hi : n
+}
+// Mulberry32, with all generator state in the serialized world.
+export function roll(w: World) {
+  let t = (w.rngState = (w.rngState + 0x6d2b79f5) >>> 0)
+  t = Math.imul(t ^ (t >>> 15), t | 1)
+  t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+}
+export function pick<T>(w: World, a: T[]) {
+  return a[Math.floor(roll(w) * a.length)]
+}
+export function traits(w: World): Values {
+  const value = () => Math.round(15 + roll(w) * 80)
+  return {
+    expansion: value(),
+    trade: value(),
+    military: value(),
+    autonomy: value(),
+  }
+}
+export function record(
+  w: World,
+  kind: EventKind,
+  text: string,
+  actors: string[] = [],
+  bodyId?: string,
+  byPlayer = false,
+) {
+  w.chronicle.push({ day: w.day, kind, text, actors, bodyId, byPlayer })
+}
+export function newFaction(
+  w: World,
+  name: string,
+  capitalId: string,
+  color: string,
+  parent?: Faction,
+) {
+  const id = 'f' + Object.keys(w.factions).length
+  const values = traits(w)
+  if (parent)
+    for (const k of Object.keys(values) as (keyof Values)[])
+      values[k] = clamp(
+        Math.round(
+          parent.values[k] * 0.55 +
+            values[k] * 0.45 +
+            (k === 'autonomy' ? 20 : 0),
+        ),
+      )
+  const f: Faction = {
+    id,
+    name,
+    capitalId,
+    color,
+    founded: w.day,
+    values,
+    research: roll(w) * 0.3,
+    tech: parent ? { ...parent.tech } : baseline(),
+    truce: 0,
+    bonuses: {},
+  }
+  if (parent) f.parentId = parent.id
+  for (const key in w.factions)
+    w.relations[relationKey(id, key)] = Math.round(roll(w) * 90 - 35)
+  w.factions[id] = f
+  return f
+}
+export function relationKey(a: string, b: string) {
+  return a < b ? a + '|' + b : b + '|' + a
+}
+export function addPerson(w: World, f: Faction, role: string) {
+  const id = 'p' + w.serial++
+  const p = (w.people[id] = {
+    id,
+    name: pick(w, names.given) + '・' + pick(w, names.family),
+    role,
+    factionId: f.id,
+    born: w.day - Math.floor((28 + roll(w) * 30) * YEAR),
+    lifespan: Math.floor((65 + roll(w) * 35) * YEAR),
+  })
+  w.activePeople.push(id)
+  f.bonuses[role] = (f.bonuses[role] || 0) + 1
+  return p
+}
+export function retire(w: World, id: string) {
+  const p = w.people[id],
+    f = w.factions[p.factionId]
+  p.died = w.day
+  w.activePeople.splice(w.activePeople.indexOf(id), 1)
+  f.bonuses[p.role]--
+}

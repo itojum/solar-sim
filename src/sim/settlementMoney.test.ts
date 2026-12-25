@@ -1,0 +1,95 @@
+import { closeBudget } from './budget'
+import { it, expect } from 'vitest'
+import { coldWorld, createWorld, step } from './index'
+import { settleCash } from './business'
+import { tradeSnapshot, bookSale, closeAccounts } from './accounts'
+import { YEAR, relationKey } from './core'
+import { incomeRate } from './tax'
+import { recruit } from './labor'
+
+it('withholds only on disbursement and pays arrears from after-tax earnings once', () => {
+  const b = coldWorld(2026).bases.b0
+  recruit(b, 1)
+  const x = b.businesses!.浄水施設
+  const due = x.payroll!,
+    total = b.labor!.payroll
+  x.reserves = due / 4
+  x.capacity = 4 * due
+  x.profit = -due
+  settleCash(b, x)
+  expect(x.disbursed).toBeCloseTo(due / 4)
+  expect(x.arrears).toBeCloseTo(0.75 * due)
+  expect(x.reserves).toBe(0)
+  expect(b.labor!.incomeTax).toBeCloseTo((total - 0.75 * due) * incomeRate)
+  x.profit = due
+  b.labor!.payroll = total
+  settleCash(b, x)
+  expect(x.arrears).toBe(0)
+  expect(x.reserves).toBeCloseTo(0.05 * due)
+  expect(x.disbursed).toBeCloseTo(1.75 * due)
+  expect(b.labor!.incomeTax).toBeCloseTo((total + 0.75 * due) * incomeRate)
+})
+it('does not inflate the cost of living with unavailable processed food', () => {
+  const b = createWorld(2026).bases.b0,
+    p = b.plant!
+  p.stock[31] = 0
+  p.price[31] = 100
+  recruit(b, 1)
+  const monthly = b.labor!.reference
+  p.price[31] = 10000
+  recruit(b, 1)
+  expect(b.labor!.reference).toBe(monthly)
+})
+it('uses matching periods for the trade series, population, production and government income', () => {
+  const w = createWorld(2026)
+  for (let i = 0; i < 30; i++) step(w)
+  const f = w.factions.f0
+  const homes = Object.values(w.bases).filter((b) => b.ownerId === f.id)
+  const pop = homes.reduce((sum, b) => sum + b.accounts!.residents!, 0)
+  expect(f.accounts!.residents).toBeCloseTo(pop)
+  expect(f.budget!.income).toBeCloseTo(
+    (homes.reduce(
+      (n, b) =>
+        n +
+        Object.values(b.businesses!).reduce(
+          (v, x) => v + (x.disbursed ?? 0),
+          0,
+        ),
+      0,
+    ) *
+      incomeRate *
+      YEAR) /
+      30,
+  )
+  w.bases.b0.population *= 0.2
+  expect(f.accounts!.residents).toBeCloseTo(pop)
+  w.relations[relationKey('f0', 'f1')] = 80
+  closeAccounts(w) // Start a fresh period with no physical shipments.
+  const prior = tradeSnapshot(w)!
+  bookSale(w, w.bases.b0, w.bases.b1, 3, 100, 2, 10)
+  closeAccounts(w)
+  const snap = tradeSnapshot(w)!
+  // Remote service sales also enter the ledger, independently of this shipment.
+  for (const id in snap) for (let i = 0; i < 2; i++) snap[id][i] -= prior[id][i]
+  expect(snap.f0[0]).toBeCloseTo((200 * YEAR) / 30)
+  expect(snap.f0[0]).toBe(snap.b0[0])
+  expect(snap.f1[1]).toBeCloseTo(snap.earth[1])
+  expect(snap.f0[0]).toBeCloseTo(snap.f1[1])
+})
+it('taxes delivered household goods independently of investment, unconsumed inventory and GDP', () => {
+  const w = createWorld(2026)
+  for (let d = 0; d < 30; d++) step(w)
+  const f = w.factions.f1,
+    b = w.bases.b1
+  const value = b.plant!.household!
+  expect(value).toBeGreaterThan(0)
+  expect(f.accounts!.household).toBeCloseTo((value * YEAR) / 30)
+  expect(f.budget!.consumption).toBeCloseTo(((value * YEAR) / 30) * 0.065)
+  const p = b.plant!
+  p.household = 0
+  p.made[35] += 1000
+  closeAccounts(w)
+  closeBudget(w)
+  expect(f.accounts!.gdp).toBeGreaterThan(0)
+  expect(f.budget!.consumption).toBe(0)
+})

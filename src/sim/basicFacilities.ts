@@ -1,0 +1,134 @@
+import { recordSales, sellOutput } from './sales'
+import { basicItems } from './basicCatalog'
+import { resources } from './core'
+import { refresh } from './economy'
+import { equipmentUpkeep, maintenanceUnits } from './facilities'
+import { settleCash } from './business'
+import { allocateSubsidies } from './subsidies'
+import type { Base, Business, Faction, World } from './types'
+
+// Basic utilities are also a strategic service. Keep installed capacity
+// available for emergency use even after a long period of operating losses.
+function schedule(
+  x: Business,
+  cover: number,
+  essential: boolean,
+  infrastructure: boolean,
+) {
+  if (infrastructure) {
+    x.rate = 1
+    x.reason = '共用インフラの維持'
+  } else if (cover < (essential ? 0.88 : 0.76)) {
+    x.rate = cover < 0.6 ? 1 : Math.min(1, x.rate + (essential ? 0.12 : 0.16))
+    x.reason = essential ? '生活必需品の備蓄を回復' : '生産・補給用の備蓄を回復'
+  } else if (x.losses >= 9 && x.reserves <= 0 && cover > 0.96 && !essential) {
+    x.rate = Math.max(0, x.rate - 0.22)
+    x.reason = x.rate
+      ? '在庫過多で段階的に減産'
+      : '在庫過多と運転資金不足で一時休止'
+  } else if (x.losses >= 3) {
+    // Preserve the current shift while stores are near their long-run
+    // operating level. Rehiring an entire shift would overshoot the target.
+    const target = essential ? 0.94 : 0.78
+    x.rate =
+      x.rate > target
+        ? Math.max(target, x.rate - 0.055)
+        : Math.min(target, x.rate + 0.09)
+    x.reason = '在庫余裕と継続赤字で減産'
+  } else {
+    x.rate = Math.min(1, x.rate + 0.12)
+    x.reason = x.profit < 0 ? '内部留保で操業継続' : '採算確保'
+  }
+  x.state = x.rate === 1 ? '稼働' : x.rate ? '減産' : '休止'
+}
+
+// Public-service support is posted separately from revenue and capped by
+// the cost of the service. Count it once in the national budget.
+export function reviewBasics(w: World, b: Base, f: Faction, deferred = false) {
+  b.subsidy = 0
+  const p = b.plant
+  if (!p || b.status === 'abandoned') return
+  const books = (b.businesses ??= {})
+  let paid = 0
+  if (b.maintenance)
+    for (let i = 0; i < resources.length; i++)
+      paid += b.maintenance[resources[i]] * (p.unitCost?.[i] ?? p.price[i])
+  const perUnit =
+    (paid * (b.maintenancePaid ?? 1)) / Math.max(1e-6, maintenanceUnits(b))
+  for (let j = 0; j < b.facilities.length; j++) {
+    const site = b.facilities[j]
+    if (j === 5 || !site) continue // Dry docks have their own order ledger.
+    const name = site.type
+    if (!site.level) {
+      if (books[name]) delete books[name]
+      continue
+    }
+    const inputs = basicItems(name)
+    const infrastructure = inputs.length === 0
+    const allocated = perUnit * equipmentUpkeep(b, j)
+    const sales = sellOutput(b, name, inputs)
+    const revenue = sales.revenue
+    const cost =
+      sales.cost +
+      allocated * (infrastructure ? 1 : 0.3) +
+      (j === 3 ? (p.nutrientBill ?? 0) : 0)
+    const unit = Math.max(0.000001, allocated + cost * 0.025)
+    const x: Business = (books[name] ??= {
+      state: '稼働',
+      rate: 1,
+      profit: 0,
+      reserves: 12 * unit,
+      losses: 0,
+      reason: '',
+    })
+    // An explicit decommissioning is not an economic pause.
+    if (x.state === '閉鎖') continue
+    recordSales(x, sales)
+    x.cost = cost
+    x.profit = revenue - cost
+    if (x.newHire) {
+      x.reserves = unit * 12 + 3 * (x.payroll ?? 0)
+      delete x.newHire
+    }
+    x.capacity = 36 * unit + 3 * (x.payroll ?? 0)
+    x.subsidy = 0
+  }
+  if (!deferred) {
+    allocateSubsidies(w, [b])
+    settleBasics(b, f)
+  }
+}
+
+export function settleBasics(b: Base, f: Faction) {
+  let changed = false
+  for (let j = 0; j < b.facilities.length; j++) {
+    const site = b.facilities[j]
+    if (!site?.level || j === 5) continue
+    const x = b.businesses?.[site.type]
+    if (!x || x.state === '閉鎖') continue
+    const before = x.rate
+    const infrastructure = !basicItems(site.type).length
+    settleCash(b, x)
+    x.losses = x.profit < 0 ? x.losses + 1 : 0
+    const r = resources[j]
+    const cover = r ? b.stock[r] / Math.max(1, b.reserves[r]) : 1
+    // A full bulk metal bin does not imply that all ores are in surplus.
+    let missing = false
+    const p = b.plant
+    if (p)
+      for (const i of basicItems(site.type)) {
+        if (i >= 5 && p.target[i] > 0 && p.stock[i] < 0.6 * p.target[i]) {
+          missing = true
+          break
+        }
+      }
+    schedule(
+      x,
+      missing ? 0.66 : cover,
+      j === 0 || j === 2 || j === 3,
+      infrastructure,
+    )
+    if (before !== x.rate) changed = true
+  }
+  if (changed) refresh(b, f)
+}

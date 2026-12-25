@@ -1,0 +1,75 @@
+import { it, expect } from 'vitest'
+import { cruise, thrustLimit } from './drive'
+import {
+  integrate,
+  solveCruise,
+  velocityTolerance,
+  distanceTolerance,
+} from './lowThrust'
+import {
+  isRouteSafe,
+  position,
+  velocity,
+  propagate,
+  routePosition,
+  type Vec3,
+} from './index'
+import { kmPerSec } from './kepler'
+import { flight } from '../render/flights'
+const dist = (x: Vec3, y: Vec3) => Math.hypot(...x.map((a, i) => a - y[i]))
+const transfer = (step?: number) =>
+  solveCruise('earth', 'mars', 9720.5, 401, 3, step)!
+it('matches two-body propagation without burning any fuel when not thrusting', () => {
+  const x = position('earth', 9720.5),
+    u = velocity('earth', 9720.5)
+  const state = integrate(x, u, 220, 440, cruise[0])!
+  expect(state.m).toBe(1000)
+  expect(state.dv).toBe(0)
+  expect(dist(state.p, propagate(x, u, 220))).toBeLessThan(1e-8)
+})
+it('rejects power, cooling, propellant, solar clearance and rendezvous violations', () => {
+  const d = cruise[0]
+  expect(thrustLimit(d, 2)).toBeLessThan(thrustLimit(d, 1) / 3)
+  expect(thrustLimit({ ...d, heat: 0 }, 1)).toBe(0)
+  const x = position('earth', 9720.5),
+    u = velocity('earth', 9720.5)
+  expect(integrate(x, u, 8, 8, d, () => [1, 0, 0])).toBeNull()
+  expect(integrate([0.09, 0, 0], u, 1, 10, d)).toBeNull()
+  expect(integrate(x, u, 600, 600, cruise[3], () => [0.00022, 0, 0])).toBeNull()
+  expect(solveCruise('earth', 'mars', 9720.5, 12, 3)).toBeNull()
+  expect(solveCruise('earth', 'mars', 9720.5, 401, 3, 20)).toBeNull()
+  const route = transfer()
+  expect(isRouteSafe(route)).toBe(true)
+  route.cruise!.samples.at(-1)!.v[0] += 0.001
+  expect(isRouteSafe(route)).toBe(false)
+})
+it('converges towards the moving port as the step is halved without snapping the endpoint', () => {
+  let error = Infinity
+  for (const step of [2, 1, 0.5]) {
+    const r = transfer(step)
+    const c = r.cruise!,
+      end = c.samples.at(-1)!
+    const gap = dist(end.p, position(r.to, r.arrive))
+    expect(gap).toBeGreaterThan(0)
+    expect(gap).toBeLessThan(Math.min(distanceTolerance, error / 8))
+    expect(dist(end.v, velocity(r.to, r.arrive)) * kmPerSec).toBeLessThan(
+      velocityTolerance,
+    )
+    expect(c.fuel).toBeCloseTo(1 - Math.exp(-r.dv / cruise[1].exhaust), 8)
+    expect(c.peakPower).toBeLessThanOrEqual(cruise[1].power)
+    error = gap
+  }
+})
+it('shares the same sampled route with map rendering at fractional dates and after save', () => {
+  const r = transfer()
+  const stored = JSON.parse(JSON.stringify(r))
+  const mid = r.depart + 230.25
+  expect(isRouteSafe(stored)).toBe(true)
+  expect(flight(stored, mid).now).toEqual(routePosition(r, mid))
+  expect(
+    dist(routePosition(r, mid), propagate(r.r1, r.v1, mid - r.depart)),
+  ).toBeGreaterThan(0.01)
+  expect(
+    dist(routePosition(r, mid), routePosition(r, mid + 0.0001)),
+  ).toBeLessThan(0.00001)
+})

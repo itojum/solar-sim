@@ -1,0 +1,136 @@
+import { it, expect } from 'vitest'
+import { coldWorld, createWorld, step } from './index'
+import {
+  prepareHouseholds,
+  settleHouseholds,
+  ordersFor,
+  aspirations,
+} from './households'
+import { domestic, manufacture } from './products'
+import { livingStandard } from './living'
+import { techs } from './core'
+import { consumptionRate } from './tax'
+import { captureClosing, summarize, averagedWorld } from '../worker/periods'
+it('balances retail receipts including service purchases, payroll and transfers across four groups', () => {
+  const w = createWorld(2026)
+  for (let d = 1; d <= 360; d++) {
+    step(w)
+    if (d % 30) continue
+    for (const b of Object.values(w.bases)) {
+      const h = b.households
+      if (!h) continue
+      const sum = (k: 'wages' | 'support' | 'spent') =>
+        h.groups.reduce((s, g) => s + g[k], 0)
+      expect(sum('spent')).toBeCloseTo(
+        b.plant!.household! * (1 + consumptionRate),
+        4,
+      )
+      expect(sum('support')).toBeCloseTo(0, 4)
+      expect(sum('wages')).toBeCloseTo(
+        b.labor!.payroll - b.labor!.incomeTax - b.insurance!.premiums,
+        4,
+      )
+      expect(
+        h.groups.every(
+          (g) => g.savings >= 0 && g.standard >= 0 && g.standard <= 100,
+        ),
+      ).toBe(true)
+      expect(h.inequality).toBeGreaterThanOrEqual(0)
+      expect(h.inequality).toBeLessThanOrEqual(1)
+    }
+  }
+})
+it('respects liquidity and essential priority, credits benefits once, preserves closing balances', () => {
+  const w = createWorld(2026),
+    b = w.bases.b0
+  for (let i = 0; i < 30; i++) step(w)
+  const g = b.households!.groups
+  for (const x of g) x.savings = 0
+  ordersFor(b, domestic, b.population / 1000)
+  expect(b.serviceDemand).toBe(0)
+  expect(b.households!.extra).toBe(0)
+  expect(b.households!.basics).toBe(0)
+  b.transfer = 100
+  prepareHouseholds(b, domestic)
+  expect(g.reduce((n, x) => n + x.savings, 0)).toBeCloseTo(100)
+  expect(b.transfer).toBe(0)
+  expect(b.households!.extra).toBe(0)
+  const first = captureClosing(w)
+  b.plant!.household = 0
+  b.serviceSales = 0
+  settleHouseholds(b)
+  const mean = averagedWorld(w, summarize([first, captureClosing(w)])).bases.b0
+    .households!
+  expect(mean.groups[0].savings).toBe(g[0].savings)
+  expect(mean.groups[0].spent).toBeGreaterThan(0)
+})
+
+it('raises actual discretionary orders as technology and urbanisation advance, preserving subsistence and liquidity', () => {
+  const w = coldWorld(41)
+  const start = w.bases.b0
+  const owner = w.factions[start.ownerId]
+  const frontier = { ...start, population: 1000, housingProjects: 0 }
+  expect(aspirations(frontier, owner).factor).toBe(1)
+  const city = aspirations(start, owner)
+  expect(city.urban).toBeGreaterThan(0)
+  const developed = structuredClone(owner)
+  for (const k of techs) developed.tech[k] = 5
+  const large = { ...start, housingProjects: 8 }
+  expect(aspirations(large, developed).factor).toBeCloseTo(1.5)
+  const run = (f: typeof owner) => {
+    const b = structuredClone(large),
+      p = b.plant!
+    prepareHouseholds(b, domestic, f)
+    // Hold previous income fixed at zero to isolate spending from savings.
+    for (const g of b.households!.groups) {
+      g.savings = g.population * 10
+      g.wages = 0
+    }
+    ordersFor(b, domestic, b.population / 1000)
+    p.stock[30] = b.population
+    p.stock[28] = b.population
+    manufacture(b, owner, p, false)
+    return b
+  }
+  const low = run(owner),
+    high = run(developed)
+  expect(high.plant!.used[30]).toBeGreaterThan(low.plant!.used[30])
+  expect(high.plant!.used[28]).toBeCloseTo(low.plant!.used[28])
+  expect(high.serviceDemand).toBeGreaterThan(low.serviceDemand!)
+  for (const g of high.households!.groups) g.savings = 0
+  ordersFor(high, domestic, high.population / 1000)
+  expect(high.households!.extra).toBe(0)
+  expect(high.serviceDemand).toBe(0)
+})
+it('scores the same income and services against higher expectations without moving the poverty line', () => {
+  const w = createWorld(77)
+  for (let i = 0; i < 30; i++) step(w)
+  const low = w.bases.b0,
+    high = structuredClone(low)
+  high.households!.aspirations = { urban: 0.18, technology: 0.32, factor: 1.5 }
+  for (const b of [low, high]) {
+    b.serviceDemand = b.serviceSales = b.population * 0.012
+    settleHouseholds(b)
+  }
+  expect(high.households!.poverty).toBe(low.households!.poverty)
+  expect(high.households!.serviceCoverage).toBeLessThan(
+    low.households!.serviceCoverage!,
+  )
+  expect(livingStandard([high])!.score).toBeLessThan(
+    livingStandard([low])!.score,
+  )
+})
+
+it('averages only settled service coverage and keeps current requirements', () => {
+  const w = createWorld(93)
+  for (let d = 0; d < 30; d++) step(w)
+  const h = w.bases.b0.households!
+  delete h.serviceCoverage
+  const old = captureClosing(w)
+  h.serviceCoverage = 0.6
+  const first = captureClosing(w)
+  h.serviceCoverage = 0.8
+  const view = averagedWorld(w, summarize([old, first, captureClosing(w)]))
+  expect(view.bases.b0.households!.serviceCoverage).toBeCloseTo(0.7)
+  expect(view.bases.b0.households!.aspirations).toEqual(h.aspirations)
+})

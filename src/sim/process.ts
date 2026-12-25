@@ -1,0 +1,186 @@
+import { replacement } from './capital'
+import type { Base, Business } from './types'
+
+export const processLabels = [
+  '',
+  '従来型',
+  '機械化',
+  '自動化',
+  'AI統合',
+  '自律生産',
+]
+type Recipe = [number, number][]
+// Better yields reduce scrap, while actuators, sensors and inference draw
+// more electricity. These tables are compiled once, never per closing.
+export function compileMethod(
+  recipe: Recipe,
+  level: number,
+  item: number,
+): Recipe {
+  if (level <= 1 || item < 15) return recipe
+  const depth = (level - 1) / 4
+  const output = recipe.map(([id, units]): [number, number] => {
+    if (id === 2) return [id, units * (1 + depth * 0.28)]
+    if (id === 21 || id === 24) return [id, units * (1 + depth * 0.23)]
+    return [id, units * (1 - depth * (id === 3 ? 0.02 : 0.09))]
+  })
+  // Automated diagnostics and sterile culture machinery for advanced drugs.
+  if (item === 28 && level >= 3) output.push([25, 0.006 * (level - 2)])
+  return output
+}
+
+// A sustained local order book builds a trained supplier network. Base this
+// on actual batches, local inputs and scale, not a permanent national bonus.
+export function learnCluster(
+  b: Base,
+  name: string,
+  items: readonly number[],
+  rates: Float64Array,
+  catalog: { recipe: Recipe }[],
+  lines: number,
+) {
+  const gear = b.equipment?.[name]
+  const p = b.plant
+  if (!gear || !p) return
+  let output = 0,
+    nominal = 0,
+    links = 0,
+    local = 0
+  for (const i of items) {
+    nominal += rates[i] * lines
+    if (!(p.made[i] > 0)) continue
+    output += p.made[i]
+    for (const [j, amount] of catalog[i].recipe) {
+      if (j < 5) continue
+      links++
+      local += Math.min(1, p.made[j] / (p.made[i] * amount))
+    }
+  }
+  const depth = Math.min(1, output / Math.max(1e-6, 1.25 * nominal))
+  const supply = links ? local / links : 0
+  const target =
+    depth * (0.45 + 0.35 * supply + 0.2 * Math.min(1, lines / 1500))
+  const old = gear.cluster ?? 0
+  gear.cluster = old + (target - old) * (target > old ? 0.035 : 0.015)
+}
+
+// Per-closing scratch. Companies bid only for replacements they can pay
+// for. A short delivery draws the same fraction of each customer's budget.
+export function replacementDesk() {
+  const budget = new Float64Array(40)
+  // Routine replacement of structures, instruments and electrical plant.
+  const shares = [
+    [15, 0.12],
+    [16, 0.05],
+    [17, 0.08],
+    [22, 0.14],
+    [23, 0.09],
+    [24, 0.19],
+    [25, 0.12],
+    [27, 0.06],
+    [33, 0.15],
+  ]
+  const buyers: Business[] = []
+  const bids: number[] = []
+  const firms = new Float64Array(40)
+  const delivered = new Float64Array(40)
+  function order(b: Base, lines: number) {
+    const p = b.plant
+    buyers.length = bids.length = 0
+    budget.fill(0)
+    delivered.fill(0)
+    if (!p || !p.price[25]) {
+      firms.fill(0)
+      return
+    }
+    let total = 0
+    const names = b.factories ?? []
+    for (let j = 0; j < names.length; j++) {
+      const x = b.businesses?.[names[j]]
+      const level = b.equipment?.[names[j]]?.levels.automation ?? 1
+      const spare =
+        x && x.state !== '閉鎖' && !x.arrears
+          ? Math.max(0, x.reserves - (x.payroll ?? 0))
+          : 0
+      firms[j] =
+        level > 1
+          ? Math.min(
+              0.018 * spare,
+              (0.08 * lines * (level - 1) * (x?.rate ?? 0)) / names.length,
+            )
+          : 0
+      total += firms[j]
+    }
+    budget[25] = (0.35 * total) / p.price[25]
+    budget[26] = (0.65 * total) / p.price[26]
+    const net = b.businesses?.情報通信
+    const automation = b.equipment?.情報通信?.levels.automation ?? 1
+    if (net && net.state !== '閉鎖' && !net.arrears && automation > 1) {
+      const data = Math.min(
+        0.018 * Math.max(0, net.reserves - (net.payroll ?? 0)),
+        0.07 * lines * (automation - 1) * net.rate,
+      )
+      budget[21] = (0.5 * data) / p.price[21]
+      budget[22] = (0.2 * data) / p.price[22]
+      budget[24] = (0.3 * data) / p.price[24]
+    }
+    let renewal = 0
+    for (const name in b.businesses) {
+      const x = b.businesses[name]
+      if (
+        !x.revenue ||
+        !x.workers ||
+        x.arrears ||
+        x.state === '閉鎖' ||
+        name === '研究所' ||
+        name === '大学'
+      )
+        continue
+      const available = x.reserves - (x.payroll ?? 0)
+      if (available <= 0) continue
+      const bid = Math.min(0.09 * available, 0.13 * x.revenue)
+      buyers.push(x)
+      bids.push(bid)
+      renewal += bid
+    }
+    for (const [i, weight] of shares)
+      if (p.price[i] > 0) budget[i] += (renewal * weight) / p.price[i]
+  }
+  function settle(b: Base) {
+    const names = b.factories ?? []
+    let paid = 0
+    for (let j = 0; j < names.length; j++) {
+      const x = b.businesses?.[names[j]]
+      if (x && firms[j]) {
+        const value = firms[j] * (0.35 * delivered[25] + 0.65 * delivered[26])
+        x.reserves -= value
+        paid += value
+        replacement(b, x, value)
+      }
+    }
+    const net = b.businesses?.情報通信
+    if (net && budget[21]) {
+      let value = 0
+      for (const i of [21, 22, 24])
+        value +=
+          delivered[i] *
+          budget[21] *
+          b.plant!.salePrice![21] *
+          (i === 21 ? 1 : i === 22 ? 0.4 : 0.6)
+      net.reserves -= value
+      paid += value
+      replacement(b, net, value)
+    }
+    let filled = 0
+    for (const [i, weight] of shares) filled += weight * delivered[i]
+    for (let j = 0; j < buyers.length; j++) {
+      const x = buyers[j],
+        cost = bids[j] * filled
+      x.reserves -= cost
+      paid += cost
+      replacement(b, x, cost)
+    }
+    b.plant!.privateOrders = (b.plant!.privateOrders ?? 0) + paid
+  }
+  return { order, settle, budget, delivered }
+}

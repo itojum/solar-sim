@@ -1,0 +1,82 @@
+import { expect, it } from 'vitest'
+import { createWorld, step } from './index'
+import { install, depreciate, buildHomes } from './capital'
+import { creditMonth, openBank } from './credit'
+import { START_DAY } from './core'
+
+function site() {
+  const w = createWorld(2026)
+  for (let i = 0; i < 30; i++) step(w)
+  return { w, b: w.bases.b0, f: w.factions.f0 }
+}
+
+it('tracks equipment wear and incremental damage without booking new investment', () => {
+  const { b } = site()
+  const x = b.businesses!.医療
+  // Isolate this purchase from the opening stock of machinery.
+  b.businesses = { 医療: x }
+  delete b.capital
+  delete x.expansion
+  delete x.capital
+  install(b, x, 100, 0.04, true)
+  expect(x.capital!.digital).toBeCloseTo(40)
+  b.damage = 0.5
+  depreciate(b)
+  const c = b.capital!
+  expect(c.stock + c.depreciation).toBeCloseTo(100)
+  expect(c.stock).toBeLessThan(50)
+  const previous = c.stock
+  depreciate(b)
+  expect(c.stock).toBeGreaterThan(previous * 0.95)
+  expect(c.pending).toBe(100)
+  expect(x.expansion).toBeCloseTo(c.stock * 0.0004, 8)
+  x.state = '閉鎖'
+  depreciate(b)
+  expect(c.stock).toBe(0)
+  expect(x.expansion).toBe(0)
+})
+
+it('finances housing from actual surplus within the existing land limit', () => {
+  const { b, f } = site()
+  const groups = b.households!.groups
+  const cash = () => groups.reduce((a, g) => a + g.savings, 0)
+  b.capacity = b.population
+  const initial = b.capacity
+  groups[0].savings = 1e9
+  b.stock.metal = 0
+  buildHomes(b, f)
+  expect(b.capacity).toBe(initial)
+  b.stock.metal = b.stock.energy = 1e12
+  const before = cash()
+  buildHomes(b, f)
+  expect(b.capacity).toBeGreaterThan(initial)
+  expect(before - cash()).toBeCloseTo(b.capital!.housing, 4)
+})
+
+it('allows a service to compete for domestic savings and checks physical delivery', () => {
+  const { w, b, f } = site()
+  const g = b.households!.groups[0]
+  g.savings = 1e7
+  g.reserveTarget = 0
+  g.spent = 0
+  const x = b.businesses!.医療
+  b.businesses = { 医療: x }
+  Object.assign(x, {
+    capacity: 100,
+    profit: 20,
+    reserves: 100,
+    rate: 1,
+    state: '稼働',
+    arrears: 0,
+    subsidy: 0,
+  })
+  Object.assign(b.serviceMarket!.医療, { orders: 100, served: 80, price: 1 })
+  b.stock.metal = b.stock.energy = 1e12
+  f.bank = openBank()
+  w.day = START_DAY + 90
+  creditMonth(w)
+  expect(f.bank.loans).toBeCloseTo(15 * 0.45)
+  expect(x.expansion).toBeCloseTo(0.04)
+  expect(b.capital!.pending).toBeCloseTo(15)
+  expect(g.savings).toBeLessThan(1e7)
+})

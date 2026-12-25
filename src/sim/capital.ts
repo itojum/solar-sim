@@ -1,0 +1,176 @@
+import type { Base, Business, Faction } from './types'
+import { empty } from './core'
+import { drawCapital } from './sales'
+import { housingExpansion } from './habitat'
+
+export type Capital = {
+  legacyStock?: number
+  legacyWear?: number
+  pending: number
+  lastInvestment: number
+  stock: number
+  depreciation: number
+  housing: number
+  damage: number
+}
+export type EquipmentStock = {
+  structure: number
+  machines: number
+  digital: number
+  transport: number
+}
+
+function ledger(b: Base) {
+  return (b.capital ??= {
+    pending: 0,
+    lastInvestment: 0,
+    stock: 0,
+    depreciation: 0,
+    housing: 0,
+    damage: b.damage,
+  })
+}
+
+// This subledger covers added capacity. Existing facilities are separately
+// maintained in kind. Working cash and saleable inventory remain liquid assets.
+export function install(
+  b: Base,
+  x: Business,
+  amount: number,
+  increment: number,
+  service = false,
+) {
+  const a = ledger(b)
+  const c = (x.capital ??= {
+    structure: 0,
+    machines: 0,
+    digital: 0,
+    transport: 0,
+  })
+  c.structure += amount * 0.3
+  c.machines += amount * (service ? 0.2 : 0.45)
+  c.digital += amount * (service ? 0.4 : 0.1)
+  c.transport += amount * (service ? 0.1 : 0.15)
+  const previous = x.expansion ?? 0
+  x.expansion = previous + increment / (1 + previous)
+  a.stock += amount
+  a.pending += amount
+}
+
+// Opening structures and machines are valued once at 18 periods of activity.
+// These are noncash opening balances, not purchases or GDP.
+function seedBook(x: Business) {
+  if (x.originalBase !== undefined) return
+  const value = 18 * Math.max(x.payroll ?? 0, x.revenue ?? 0, x.cost ?? 0)
+  if (value > 0) x.originalBase = x.capitalBase = value
+}
+
+// A delivered replacement is booked by the procurement ledger, never again
+// in private pending. First restore worn plant, then equip additional lines.
+export function replacement(b: Base, x: Business, amount: number) {
+  if (!(amount > 0) || x.state === '閉鎖') return
+  seedBook(x)
+  const a = ledger(b)
+  const repair = Math.min(
+    amount,
+    Math.max(0, (x.originalBase ?? 0) - (x.capitalBase ?? 0)),
+  )
+  x.capitalBase = (x.capitalBase ?? 0) + repair
+  a.legacyStock = (a.legacyStock ?? 0) + repair
+  const net = amount - repair
+  if (net <= 0) return
+  const pending = a.pending
+  install(b, x, net, Math.min(0.05, net / Math.max(1, x.originalBase ?? 0)))
+  a.pending = pending
+}
+export function depreciate(b: Base) {
+  const a = ledger(b)
+  const shock = Math.max(0, b.damage - a.damage)
+  a.damage = b.damage
+  const wear = 1 + Math.max(0, 1 - (b.maintenancePaid ?? 1)) * 2
+  const loss = a.housing * (0.005 * wear + (1 - 0.005 * wear) * shock)
+  a.stock = a.housing -= loss
+  a.depreciation = loss
+  a.legacyStock = a.legacyWear = 0
+  for (const key in b.businesses) {
+    const x = b.businesses[key],
+      c = x.capital
+    if (x.state !== '閉鎖') seedBook(x)
+    const base = x.capitalBase ?? 0
+    if (base) {
+      const left =
+        x.state === '閉鎖' ? 0 : base * (1 - shock) * (1 - 0.015 * wear)
+      x.capitalBase = left
+      a.legacyStock += left
+      a.legacyWear += base - left
+    }
+    if (!c) {
+      if (x.expansion) x.expansion *= 0.985
+      continue
+    }
+    const before = c.structure + c.machines + c.digital + c.transport
+    const survival = x.state === '閉鎖' ? 0 : 1 - shock
+    c.structure *= survival * (1 - 0.005 * wear)
+    c.machines *= survival * (1 - 0.02 * wear)
+    c.digital *= survival * (1 - 0.04 * wear)
+    c.transport *= survival * (1 - 0.025 * wear)
+    const left = c.structure + c.machines + c.digital + c.transport
+    a.stock += left
+    a.depreciation += before - left
+    x.expansion =
+      before && left > 1e-10 ? ((x.expansion ?? 0) * left) / before : 0
+    if (!x.expansion) delete x.capital
+  }
+}
+
+// Purchases cannot displace critical feedstock.
+export function buyEquipment(b: Base, amount: number) {
+  const p = b.plant!
+  const use = empty()
+  use.metal = (amount * 0.6) / p.price[1]
+  use.energy = (amount * 0.4) / p.price[2]
+  if (!(
+    b.stock.metal - use.metal >= 0.6 * b.reserves.metal &&
+    b.stock.energy - use.energy >= 0.6 * b.reserves.energy
+  ))
+    return false
+  drawCapital(b, use, 1, 1, true)
+  return true
+}
+
+export function buildHomes(b: Base, f: Faction) {
+  if (
+    !b.households ||
+    !b.plant ||
+    b.population < 0.84 * b.capacity ||
+    !b.population ||
+    b.damage > 0.1 ||
+    b.blockade ||
+    (b.maintenancePaid ?? 1) < 1 ||
+    b.status === 'evacuating' ||
+    b.status === 'declining'
+  )
+    return
+  const plan = housingExpansion(b, f)
+  if (!plan) return
+  const groups = b.households.groups
+  const free = (g: (typeof groups)[number]) =>
+    Math.max(0, g.savings - 3 * g.spent)
+  let surplus = 0
+  for (const g of groups) surplus += free(g)
+  const cost =
+    plan.costFactor *
+    (b.kind === 'city' ? 1.2 : 12) *
+    (b.plant.price[1] * 0.6 + b.plant.price[2] * 0.4)
+  const seats = Math.min(plan.added, Math.floor((surplus * 0.025) / cost))
+  if (!seats) return
+  const paid = seats * cost
+  if (!buyEquipment(b, paid)) return
+  for (const g of groups) g.savings -= (free(g) * paid) / surplus
+  b.capacity += seats
+  b.housingProjects = (b.housingProjects ?? 0) + seats / plan.added
+  const a = ledger(b)
+  a.housing += paid
+  a.stock += paid
+  a.pending += paid
+}

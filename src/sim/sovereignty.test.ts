@@ -1,0 +1,189 @@
+import { expect, it } from 'vitest'
+import {
+  canMerge,
+  dependency,
+  reviewSovereignty,
+  updateBilateralTrade,
+} from './sovereignty'
+import { coldWorld, intervene, step, relationKey } from './index'
+import { closeAccounts, bookSale } from './accounts'
+import { closeBudget } from './budget'
+import { declareWar, conflicts } from './politics'
+import { arrivals } from './logistics'
+import { tariff } from './tariff'
+import { empty, YEAR } from './core'
+function pair() {
+  const w = coldWorld(2026),
+    a = w.factions.f1,
+    b = w.factions.f0
+  const key = relationKey(a.id, b.id)
+  w.relations[key] = 95
+  a.values = { ...b.values, autonomy: 15 }
+  b.values = { ...a.values }
+  a.accounts!.gdp = 1e6
+  b.accounts!.gdp = 1e8
+  return {
+    w,
+    a,
+    b,
+    key,
+    request: () =>
+      intervene(w, { kind: 'vassalize', target: a.id, other: b.id }),
+  }
+}
+function concentrate() {
+  const s = pair()
+  const { w, a, b } = s
+  bookSale(w, w.bases[b.capitalId], w.bases[a.capitalId], 14, 30000, 2, 10000)
+  updateBilateralTrade(w)
+  return s
+}
+it('bases a demand on real closed trade, accepts consent and prevents war in either direction', () => {
+  const { w, a, b, request } = pair()
+  expect(dependency(w, a.id, b.id).canRequest).toBe(false)
+  request()
+  expect(w.commands).toHaveLength(0)
+  bookSale(w, w.bases[b.capitalId], w.bases[a.capitalId], 0, 30000, 2, 10000)
+  bookSale(w, w.bases[b.capitalId], w.bases[a.capitalId], 0, 0, 2, 10000)
+  updateBilateralTrade(w)
+  expect(dependency(w, a.id, b.id)).toMatchObject({
+    share: 100,
+    economic: 100,
+    exposure: 6,
+    canRequest: true,
+  })
+  request()
+  expect(a.overlordId).toBe(b.id)
+  expect(a.subjectSince).toBe(w.day)
+  expect(w.chronicle.at(-1)?.byPlayer).toBe(true)
+  w.relations[relationKey(a.id, b.id)] = -5
+  expect(tariff(w, a.id, b.id, 34)).toBe(0)
+  expect(tariff(w, b.id, a.id, 34)).toBe(0)
+  declareWar(w, b, [w.bases.b0], w.bases.b1, '対立')
+  declareWar(w, a, [w.bases.b1], w.bases.b0, '対立')
+  expect(w.wars).toHaveLength(0)
+  intervene(w, { kind: 'liberate', target: a.id, other: b.id })
+  expect(a.overlordId).toBeUndefined()
+  expect(a.subjectSince).toBeUndefined()
+})
+it('allows rejection based on local values and records the intervention without changing sovereignty', () => {
+  const { w, a, b, key, request } = concentrate()
+  w.relations[key] = 0
+  a.values = { autonomy: 100, trade: 100, expansion: 100, military: 100 }
+  b.values = { autonomy: 0, trade: 0, expansion: 0, military: 0 }
+  const score = dependency(w, a.id, b.id)
+  expect(score.canRequest).toBe(true)
+  expect(score.acceptance).toBeLessThan(60)
+  request()
+  expect(a.overlordId).toBeUndefined()
+  expect(w.commands.at(-1)?.kind).toBe('vassalize')
+  expect(w.chronicle.at(-1)?.text).toContain('拒否')
+})
+it('makes an unequal peace after conquest of a capital without requiring prior trade', () => {
+  const { w, a, b } = pair()
+  declareWar(w, b, [w.bases.b0], w.bases.b1, '対立')
+  expect(w.wars).toHaveLength(1)
+  const war = w.wars[0],
+    s = w.ships[war.shipId]
+  w.day = s.route!.arrive
+  arrivals(w)
+  war.siege = 99
+  s.strength = 1e4
+  conflicts(w)
+  expect(w.wars).toHaveLength(0)
+  expect(a.overlordId).toBe(b.id)
+  expect(w.bases.b1.ownerId).toBe(a.id)
+  expect(w.chronicle.at(-1)?.text).toContain('首都攻略')
+  expect(w.commands).toHaveLength(0)
+})
+it('transfers assets, liabilities, crews and open commitments once and retains historical ownership after merger', () => {
+  const { w, a, b, request, key } = concentrate()
+  request()
+  const merge = () => intervene(w, { kind: 'merge', target: a.id, other: b.id })
+  expect(canMerge(w, a.id, b.id)).toBe(false)
+  merge()
+  expect(a.mergedInto).toBeUndefined()
+  w.day += Math.ceil(10 * YEAR)
+  w.relations[key] = 35
+  expect(canMerge(w, a.id, b.id)).toBe(false)
+  w.relations[key] = 95
+  expect(canMerge(w, a.id, b.id)).toBe(true)
+  closeBudget(w)
+  a.budget!.debt = 122
+  b.budget!.debt = 23
+  a.budget!.reserves = 402
+  b.budget!.reserves = 111
+  const people = w.activePeople.filter((id) => w.people[id].factionId === a.id)
+  const home = w.bases[a.capitalId],
+    hull = home.parked!.pop()!
+  home.shipOrders = [
+    {
+      targetId: home.id,
+      started: w.day,
+      days: 10,
+      progress: 0,
+      cost: empty(),
+      parts: [1, 2, 3, 4],
+      hull: structuredClone(hull),
+      buyer: a.id,
+      priceCr: 10,
+    },
+  ]
+  w.ships.x = {
+    id: 'x',
+    ownerId: a.id,
+    name: '航行中',
+    kind: 'cargo',
+    bodyId: 'earth',
+    cargo: empty(),
+    passengers: 0,
+    dvLeft: 1,
+    strength: 0,
+    delivery: { hull, buyer: a.id, priceCr: 100 },
+  }
+  const oldDeal = w.deals!.at(-1)!
+  const prior = a.accounts!.gdp + b.accounts!.gdp
+  merge()
+  expect(w.factions[a.id].mergedInto).toBe(b.id)
+  expect(a.accounts).toBeUndefined()
+  expect(a.budget).toBeUndefined()
+  expect(b.budget!.debt).toBe(145)
+  expect(b.budget!.reserves).toBe(513)
+  expect(b.accounts!.gdp).toBe(prior)
+  expect(home.ownerId).toBe(b.id)
+  expect(home.parked![0].ownerId).toBe(b.id)
+  expect(home.shipOrders[0].hull.ownerId).toBe(b.id)
+  expect(home.shipOrders[0].buyer).toBe(b.id)
+  expect(w.ships.x.ownerId).toBe(b.id)
+  expect(w.ships.x.delivery!.buyer).toBe(b.id)
+  expect(hull.ownerId).toBe(b.id)
+  expect(people.length).toBeGreaterThan(0)
+  expect(people.every((id) => w.people[id].factionId === b.id)).toBe(true)
+  expect(oldDeal.buyer).toBe(a.id)
+  expect(w.unposted!.at(-1)?.buyer).toBe(b.id)
+  merge()
+  expect(w.commands).toHaveLength(2)
+  expect(b.budget!.debt).toBe(145)
+  closeAccounts(w)
+  closeBudget(w)
+  expect(a.budget).toBeUndefined()
+  expect(a.accounts).toBeUndefined()
+})
+it('selects voluntary subjects and can integrate them after sustained alignment', () => {
+  const { w, a, b } = concentrate()
+  w.day += 360
+  reviewSovereignty(w)
+  expect(a.overlordId).toBe(b.id)
+  w.day += 3960
+  reviewSovereignty(w)
+  expect(a.mergedInto).toBe(b.id)
+  const clone = JSON.parse(JSON.stringify(w))
+  for (let i = 0; i < 65; i++) {
+    step(w)
+    step(clone)
+  }
+  expect(JSON.parse(JSON.stringify(w))).toEqual(
+    JSON.parse(JSON.stringify(clone)),
+  )
+  expect(w.commands).toHaveLength(0)
+})

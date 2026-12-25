@@ -1,0 +1,99 @@
+.watchPanel {
+  border: 1px solid #2c465b;
+  border-radius: 9px;
+  background: #0c1c2b;
+  padding: 14px 17px;
+  margin: 12px 0;
+  line-height: 1.55;
+  color: #cde0ee;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.watchPanel h3 {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  margin: 0 0 8px;
+  font-size: 16px;
+  color: #e7f4ff;
+}
+.watchPanel small,
+.watchPanel time {
+  color: #9cb7cb;
+  font-size: 13px;
+  font-weight: 400;
+}
+.watchPanel p,
+aside .watchPanel p {
+  color: #bfd3e4;
+  font-size: 14px;
+  line-height: 1.6;
+  margin: 5px 0;
+  white-space: normal;
+}
+.watchGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(255px, 100%), 1fr));
+  gap: 14px;
+  margin: 8px 0;
+}
+.watchGrid > div {
+  padding-left: 12px;
+  border-left: 3px solid #84b9df;
+}
+.watchPanel strong {
+  color: #86daf5;
+}
+.watchGrid .warning {
+  border-color: #f2b86a;
+}
+.watchGrid .warning strong {
+  color: #ffcb82;
+}
+.watchPanel.bio h3 {
+  margin: 14px 0 8px;
+}
+.watchPanel.bio button,
+.ctBox button.ctPerson,
+.watchLink,
+aside button.pair.watchLink {
+  background: none;
+  border: none;
+  color: #78daf3;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  padding: 4px 0;
+}
+.ctBox button.ctPerson,
+aside button.pair.watchLink {
+  width: 100%;
+}
+.watchLink:hover,
+.ctBox button.ctPerson:hover {
+  text-decoration: underline;
+}
+aside .scopeSwitch {
+  display: flex;
+  gap: 4px;
+  border-radius: 7px;
+  margin: 0 0 10px;
+  background: #091623;
+  padding: 3px;
+  border: 1px solid #243e52;
+}
+.scopeSwitch button {
+  background: none;
+  border: 0;
+  color: #aec9df;
+  flex: 1;
+  padding: 6px 2px;
+  cursor: pointer;
+  font-size: 13px;
+}
+.scopeSwitch [aria-pressed='true'] {
+  color: #7ce0ff;
+  background: #15384c;
+  border-radius: 4px;
+}

@@ -1,0 +1,170 @@
+import { install } from './capital'
+import { drawCapital } from './sales'
+import { empty } from './core'
+import { record, resources } from './core'
+import { factoryItems } from './factories'
+import { installed } from './industry'
+import type { Base, Business, World } from './types'
+
+// Finance is local to the site. Buyers cannot spend wage arrears, government
+// subsidies or the cash buffer needed for their own working shifts.
+export function investor(b: Base, needed: number, except: string) {
+  let best = 0,
+    name = ''
+  for (const key in b.businesses) {
+    if (key === except) continue
+    const x = b.businesses[key]
+    if (x.state !== '稼働' || x.profit <= 0 || x.arrears || x.subsidy) continue
+    const free = x.reserves - (x.capacity ?? 0) * 0.45
+    if (free >= needed && free > best) {
+      best = free
+      name = key
+    }
+  }
+  if (!name) return
+  return { name, x: b.businesses![name] }
+}
+
+export function invest(x: Business, amount: number) {
+  x.reserves -= amount
+  x.reinvested = (x.reinvested ?? 0) + amount
+}
+
+// Distressed but viable operations may be bought out before liquidation.
+// Existing labor liabilities and stock follow the site. No production is
+// credited until the next actual shift.
+export function acquire(w: World, b: Base, name: string, x: Business) {
+  if (
+    x.investor ||
+    x.state !== '休止' ||
+    x.losses < 12 ||
+    x.reserves > 0 ||
+    !x.capacity
+  )
+    return false
+  const amount = x.capacity * 0.36 + (x.arrears ?? 0)
+  const bid = investor(b, amount, name)
+  if (!bid) return false
+  invest(bid.x, amount)
+  x.reserves += amount
+  x.investor = bid.name
+  x.losses = 0
+  x.rate = 0.5
+  x.state = '減産'
+  x.reason = bid.name + 'が買収し再建'
+  record(
+    w,
+    'development',
+    b.name + 'の' + bid.name + 'が' + name + 'を買収し再建を開始',
+    [b.ownerId, b.id],
+    b.bodyId,
+  )
+  return true
+}
+
+type Project = NonNullable<Base['factoryProject']>
+export function fundEntry(b: Base, project: Project) {
+  // A construction project is paid in real material installments. A private
+  // sponsor can also capitalize the entrant with cash from retained earnings.
+  const prices = b.plant!.unitCost ?? b.plant!.price
+  const capital =
+    resources.reduce((v, r, i) => v + prices[i] * project.cost[r], 0) * 0.025
+  const bid = investor(b, capital, project.name)
+  if (!bid) return
+  invest(bid.x, capital)
+  project.investor = bid.name
+  project.investment = capital
+}
+
+export function commission(b: Base, project: Project) {
+  const books = (b.businesses ??= {})
+  const capital = project.investment ?? 0
+  const old = books[project.name]
+  // New entrants receive only their committed cash. A public works project
+  // without a private sponsor is financed in kind from the local stores.
+  books[project.name] = {
+    rate: 1,
+    state: '稼働',
+    reserves: capital,
+    profit: 0,
+    losses: 0,
+    investor: project.investor,
+    reason: project.investor
+      ? project.investor + 'の出資で新規参入'
+      : '現地の設備・資材で新規参入',
+    arrears: old?.arrears ?? 0,
+  }
+}
+
+// At most one extension per site and quarter. Additional production lines
+// require physical materials, operators and maintenance in subsequent months.
+export function expandPlant(b: Base) {
+  if (
+    !b.plant ||
+    !b.businesses ||
+    b.blockade ||
+    b.damage > 0.1 ||
+    (b.maintenancePaid ?? 1) < 1 ||
+    b.status === 'declining' ||
+    b.status === 'evacuating'
+  )
+    return
+  const p = b.plant,
+    scale = installed(b)
+  const metal = scale * 0.04,
+    energy = scale * 0.08
+  if (
+    b.stock.metal - metal < 0.6 * b.reserves.metal ||
+    b.stock.energy - energy < 0.6 * b.reserves.energy
+  )
+    return
+  const materials =
+    metal * (p.unitCost?.[1] ?? p.price[1]) +
+    energy * (p.unitCost?.[2] ?? p.price[2])
+  let best = 0,
+    target: Business | undefined,
+    investment = 0
+  for (const name of b.factories ?? []) {
+    const x = b.businesses[name]
+    if (!x || x.profit <= 0 || x.arrears || x.rate < 1 || !x.capacity) continue
+    const cost = materials + x.capacity * (0.1 + (x.expansion ?? 0) * 0.15)
+    if (x.reserves < cost + 0.45 * x.capacity) continue
+    for (const i of factoryItems(name)) {
+      const shortage = p.target[i] - p.stock[i]
+      const score = shortage * (p.price[i] - (p.productionCost?.[i] ?? 0))
+      if (shortage > 0 && score > best && p.made[i] > 0) {
+        best = score
+        investment = cost
+        target = x
+      }
+    }
+  }
+  if (!target) return
+  invest(target, investment)
+  drawCapital(b, { ...empty(), metal, energy }, 1, 1, true)
+  install(b, target, investment, 0.05)
+  target.reason = '受注に応じ内部留保で増設'
+}
+
+// A yard with an outstanding inquiry can raise equity locally for an engine
+// retrofit. The investor pays for missed wages, conversion and a minimum
+// operating buffer. Arrears stay payable through settleCash, never forgiven.
+export function sponsorYard(b: Base, shop: Business, conversion: number) {
+  if (shop.state === '閉鎖' || !shop.capacity || !b.facilities[5]?.level)
+    return false
+  const required = Math.max(
+    0,
+    conversion + (shop.arrears ?? 0) + shop.capacity * 0.6 - shop.reserves,
+  )
+  if (!required) return true
+  const bid = investor(b, required, '造船所')
+  if (!bid) return false
+  invest(bid.x, required)
+  shop.reserves += required
+  shop.investor = bid.name
+  shop.losses = 0
+  shop.rate = Math.max(shop.rate, 0.5)
+  if (shop.state === '休止') shop.state = '減産'
+  shop.reason = bid.name + 'が機関更新に出資'
+  return true
+}

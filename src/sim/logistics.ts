@@ -1,0 +1,758 @@
+import { localFaction, localTech } from './localTech'
+import { census } from './demography'
+import { asteroids } from '../data/asteroids'
+import { nearbyYards, newRing, prospect } from './frontier'
+import { boardSkills, landSkills } from './labs'
+import { readyDay } from './missionYard'
+import { requestFreighter, receiveHull } from './shipyard'
+import { finishLeg } from './freightHistory'
+import { loadRatio, cargoSize, fitCargo } from './freighter'
+import {
+  available,
+  roundTrip,
+  cargoRoute,
+  assignFreighter,
+  atDepot,
+  retryDepot,
+  turnAround,
+  parkHull,
+} from './haul'
+import { products, retention } from './products'
+import { receiveCost } from './costing'
+import { settleContract, loadBackhaul } from './commerce'
+import { tariff } from './tariff'
+import { freightExpenses, marketPrices, settleTrade } from './market'
+import {
+  pioneerCrew,
+  canStage,
+  surplusRate,
+  rankFrontier,
+  separation,
+  shortage,
+  deliveryValue,
+} from './strategy'
+import { canExport, revive } from './stability'
+import { costForLeg, canLoad, load } from './shipCosts'
+import { canTrade, spendNational } from './national'
+import { conditions, settlement, siteLimit } from './environment'
+import { plan, position, velocity, systemOf, type Route } from '../orbit'
+import names from '../data/civilizations.json'
+import type { World, Faction, Base, Ship, Goods } from './types'
+import {
+  resources,
+  resourceNames,
+  YEAR,
+  bodyNames,
+  dvLimit,
+  empty,
+  record,
+  pick,
+  bodies,
+  roll,
+  relationKey,
+} from './core'
+import { found, refresh } from './economy'
+import { fundExpedition, landingFailed } from './colonization'
+
+export function transfer(
+  w: Pick<World, 'day'>,
+  from: string,
+  to: string,
+  f: Faction,
+) {
+  if (from !== to) return plan(from, to, w.day, dvLimit(f))
+  // A local shuttle shares its parent planet's heliocentric state.
+  return {
+    from,
+    to,
+    depart: w.day,
+    arrive: w.day + 1,
+    r1: position(from, w.day),
+    v1: velocity(from, w.day),
+    dv: 0.8,
+  }
+}
+const hulls = { warship: '遠征艦隊', cargo: '輸送船', colony: '移民船' }
+export function launch(
+  w: World,
+  kind: Ship['kind'],
+  f: Faction,
+  origin: Base,
+  route: Route,
+  targetId?: string,
+  paid?: Goods,
+) {
+  // Scheduled missions carry an already settled quote. Direct callers must
+  // fund an empty vehicle before creating an ID or consuming randomness.
+  const cost =
+    paid ??
+    costForLeg(f, route, kind, {
+      port: origin,
+      orbit: origin.kind === 'station',
+    })
+  if (!paid && !spendNational(w, f.id, cost, origin))
+    throw new Error('出航資材が不足しています')
+  const id = 's' + w.serial++
+  const unmanned = kind === 'colony' && settlement(route.to, f) === 'mine'
+  const name =
+    (unmanned ? '無人建設船' : hulls[kind]) +
+    '「' +
+    pick(w, names.settlements) +
+    '」'
+  const ship: Ship = {
+    id,
+    name,
+    kind,
+    unmanned,
+    ownerId: f.id,
+    bodyId: origin.bodyId,
+    cargo: empty(),
+    cost,
+    route,
+    foundingTech: kind === 'colony' ? { ...localTech(origin, f) } : undefined,
+    engine:
+      kind === 'cargo' ? f.tech.propulsion : localTech(origin, f).propulsion,
+    dvLeft: dvLimit(kind === 'cargo' ? f : localFaction(origin, f)) - route.dv,
+    passengers: 0,
+    strength: 0,
+    targetId,
+    originId: origin.id,
+  }
+  w.ships[id] = ship
+  return ship
+}
+// A developed colony can stage expeditions on the same terms as the capital.
+// Rank nearby systems and well-provisioned ports before solving a transfer.
+function portsFor(
+  w: World,
+  f: Faction,
+  homes: Base[],
+  to: string,
+  military: boolean,
+) {
+  const target = systemOf(to)
+  const ports = homes.filter(
+    (b) =>
+      b.ownerId === f.id &&
+      canExport(w, b) &&
+      readyDay(w, b, f, military ? 'warship' : 'colony') !== undefined &&
+      canStage(b) &&
+      (military ||
+        !b.local ||
+        settlement(to, localFaction(b, f)) === settlement(to, f)) &&
+      (!military || b.population >= 6000) &&
+      b.stock.fuel >= b.reserves.fuel * 0.025,
+  )
+  const score = (b: Base) =>
+    -0.18 * separation(b.bodyId, to) +
+    Number(systemOf(b.bodyId) === target) * 5 +
+    Number(b.kind === 'colony') * 0.55 +
+    b.stock.fuel / b.reserves.fuel +
+    b.stock.energy / b.reserves.energy -
+    b.damage
+  return ports.sort((a, b) => score(b) - score(a))
+}
+export function deployment(w: World, f: Faction, homes: Base[], to: string) {
+  for (const origin of portsFor(w, f, homes, to, true)) {
+    const route = transfer(
+      { day: readyDay(w, origin, f, 'warship')! },
+      origin.bodyId,
+      to,
+      localFaction(origin, f),
+    )
+    if (route) return { origin, route }
+  }
+}
+
+// Reserve a real dock and launch a paid colony mission. The parent body
+// determines the orbit, but surface land use and inventories stay separate.
+export function buildRing(w: World, f: Faction, homes: Base[]) {
+  if (f.tech.life < 4 || f.tech.shipbuilding < 4 || f.tech.energy < 3)
+    return false
+  for (const p of homes) {
+    if (p.ring || p.population < 6000 || p.unmanned || !canExport(w, p))
+      continue
+    const tech = localTech(p, f)
+    if (tech.life < 4 || tech.shipbuilding < 4 || tech.energy < 3) continue
+    const body = systemOf(p.bodyId)
+    const demand = nearbyYards(homes, body)
+    if (demand < 0.5 || homes.some((b) => b.bodyId === body && b.ring)) continue
+    const ready = readyDay(w, p, f, 'colony')
+    if (!ready) continue
+    const route = transfer({ day: ready }, p.bodyId, body, localFaction(p, f))
+    if (!route) continue
+    const crew = Math.floor(Math.min(2000, 500 * demand, p.population * 0.02))
+    const ring = newRing(Math.ceil(crew * 1.22), p.id, tech.life)
+    const expedition = fundExpedition(
+      w,
+      f,
+      p,
+      route,
+      crew,
+      ring.structure + ring.shielding,
+    )
+    if (!expedition) continue
+    const ship = launch(w, 'colony', f, p, route, undefined, expedition.cost)
+    ship.unmanned = false
+    ship.ring = ring
+    ship.readyDay = ready
+    ship.purpose = '回転居住区の建設'
+    ship.passengers = crew
+    ship.cargo = expedition.cargo
+    ship.colonyChance = expedition.colonyChance
+    boardSkills(p, ship)
+    p.population -= crew
+    census(p).outgoing += crew
+    refresh(p, f)
+    record(
+      w,
+      'launch',
+      f.name + 'が' + bodyNames[body] + 'の軌道上に回転居住区を計画',
+      [f.id, p.id, ship.id],
+      body,
+    )
+    return true
+  }
+  return false
+}
+export function expand(w: World, f: Faction, homes: Base[]) {
+  const chance = 0.008 + 0.0005 * f.values.expansion
+  // An order requiring a new shift is reviewed once after hiring. A
+  // second independent expansion lottery would cancel most real inquiries.
+  const reassess = f.landingReview !== undefined && w.day >= f.landingReview
+  if (reassess) delete f.landingReview
+  const retry = f.expansionReview !== undefined && w.day === f.expansionReview
+  delete f.expansionReview
+  if (roll(w) > chance && !retry && !reassess) return
+  // Count claims once, including missions still waiting to launch.
+  const occupied: Record<string, number> = Object.create(null)
+  for (const id in w.ships) {
+    const ship = w.ships[id]
+    if (ship.kind !== 'colony') continue
+    if (ship.ownerId === f.id) return
+    const to = ship.route?.to
+    // A recovery mission reuses an existing slot.
+    if (to && !ship.targetId && !ship.ring)
+      occupied[to] = (occupied[to] ?? 0) + 1
+  }
+  if (
+    !reassess &&
+    !retry &&
+    f.tech.life >= 4 &&
+    f.tech.shipbuilding >= 4 &&
+    roll(w) < 0.28 &&
+    buildRing(w, f, homes)
+  )
+    return
+  for (const id in w.bases) {
+    if (w.bases[id].ring) continue
+    const body = w.bases[id].bodyId
+    occupied[body] = (occupied[body] ?? 0) + 1
+  }
+  const options = []
+  for (const bodyId in bodies) {
+    const natural = bodies[bodyId].slots
+    if (!natural || homes.some((b) => !b.ring && b.bodyId === bodyId)) continue
+    if (asteroids[bodyId] && (f.prospects?.[bodyId] ?? 0) < 0.4) continue
+    const count = occupied[bodyId] ?? 0
+    const mode = settlement(bodyId, f)
+    if (mode === 'blocked') continue
+    // Marginal terrain needs climate control and a surveyed, habitable
+    // site. A construction ship in transit holds its claim immediately.
+    if (
+      count >= natural &&
+      (mode !== 'colony' ||
+        f.tech.terraform < 4 ||
+        count >= siteLimit(w, bodyId))
+    )
+      continue
+    options.push(bodyId)
+  }
+  const deserted = homes.find(
+    (b) =>
+      b.status === 'abandoned' &&
+      !b.ring &&
+      !b.blockade &&
+      w.day - (b.abandonedAt ?? w.day) >= 730 &&
+      settlement(b.bodyId, f) === 'colony',
+  )
+  if (!options.length && !deserted) return
+  const ready = homes.filter((b) => canStage(b) && canExport(w, b))
+  if (!ready.length) return
+  const proposals = rankFrontier(f, homes, options, occupied)
+  if (deserted)
+    proposals.unshift({
+      to: deserted.bodyId,
+      purpose: '既設インフラの再利用',
+      score: 5,
+    })
+  // A high-scoring mine or nearby port can still be unaffordable. Keep
+  // alternative sites and ports available until one is fully financed.
+  const missions: {
+    origin: Base
+    route: Route
+    purpose: string
+    value: number
+  }[] = []
+  for (const proposal of proposals.slice(0, 4)) {
+    if (proposal.score <= 0) break
+    for (const origin of portsFor(w, f, ready, proposal.to, false)) {
+      const route = transfer(
+        { day: readyDay(w, origin, f, 'colony')! },
+        origin.bodyId,
+        proposal.to,
+        localFaction(origin, f),
+      )
+      if (!route) continue
+      const delay = (route.arrive - w.day) / YEAR
+      const mine = asteroids[proposal.to]
+        ? prospect(w, f, origin, proposal.to, route.dv, route.arrive - w.day)
+        : undefined
+      if (mine && mine.margin <= 0) continue
+      const value =
+        proposal.score +
+        (mine?.margin ?? 0) -
+        0.2 * delay -
+        (0.17 * route.dv) / dvLimit(f)
+      if (value <= 0) continue
+      missions.push({ origin, route, value, purpose: proposal.purpose })
+      break
+    }
+    if (missions.length >= 2) break
+  }
+  if (!missions.length) {
+    if (!retry && ready.some((b) => b.yardActivity?.recruiting === w.day))
+      f.expansionReview = w.day + 30
+    return
+  }
+  missions.sort((a, b) => b.value - a.value)
+  let berths: number | undefined
+  for (const mission of missions) {
+    const { purpose } = mission
+    const dest = mission.route.to
+    const resettle = dest === deserted?.bodyId ? deserted : undefined
+    const isMine = settlement(dest, f) === 'mine'
+    if (!isMine) berths ??= Math.floor((5000 + roll(w) * 42000) * f.tech.life)
+    for (const origin of portsFor(w, f, ready, dest, false)) {
+      const route =
+        origin === mission.origin
+          ? mission.route
+          : transfer(
+              { day: readyDay(w, origin, f, 'colony')! },
+              origin.bodyId,
+              dest,
+              localFaction(origin, f),
+            )
+      if (!route) continue
+      if (
+        asteroids[dest] &&
+        prospect(w, f, origin, dest, route.dv, route.arrive - w.day).margin <= 0
+      )
+        continue
+      const passengers = isMine
+        ? 0
+        : Math.min(
+            Math.max(pioneerCrew, Math.floor(origin.population * 0.02)),
+            Math.floor(resettle?.capacity ?? Infinity),
+            Math.floor(300000 * conditions[dest].capacityRatio),
+            berths!,
+          )
+      if (!isMine && passengers < pioneerCrew) continue
+      const expedition = fundExpedition(w, f, origin, route, passengers)
+      if (!expedition) continue
+      const ship = launch(
+        w,
+        'colony',
+        f,
+        origin,
+        route,
+        resettle?.id,
+        expedition.cost,
+      )
+      ship.readyDay = origin.buildUntil
+      ship.purpose = purpose
+      ship.passengers = passengers
+      ship.cargo = expedition.cargo
+      ship.colonyChance = expedition.colonyChance
+      boardSkills(origin, ship)
+      origin.population -= ship.passengers
+      if (ship.passengers) census(origin).outgoing += ship.passengers
+      refresh(origin, f)
+      record(
+        w,
+        'launch',
+        f.name +
+          'が' +
+          origin.name +
+          'から' +
+          bodyNames[dest] +
+          (ship.unmanned
+            ? 'への無人建設船の派遣を決定'
+            : resettle
+              ? 'への再入植計画を開始'
+              : 'への移民計画を開始') +
+          '（' +
+          purpose +
+          '、成功見込み ' +
+          Math.round(ship.colonyChance * 100) +
+          '%）',
+        [f.id, ship.id],
+        dest,
+      )
+      return
+    }
+  }
+  const first = missions[0]
+  record(
+    w,
+    'development',
+    f.name + 'が資材不足で' + bodyNames[first.route.to] + 'の開拓を延期',
+    [f.id, first.origin.id],
+    first.route.to,
+  )
+}
+
+// Match commercial wages and underwriting for a single mixed manifest.
+// The cargo value is insured, but the cargo itself is not a freight cost.
+function reliefFreight(
+  w: World,
+  origin: Base,
+  route: Route,
+  cargo: Goods,
+  cost: Goods,
+) {
+  const prices = marketPrices(w, origin.bodyId)
+  let quantity = 0,
+    cargoValue = 0
+  for (const r of resources) {
+    quantity += cargo[r]
+    cargoValue += cargo[r] * prices[r]
+  }
+  const { fuel, depreciation, operations, wages, insurance } = freightExpenses(
+    w,
+    origin,
+    route,
+    quantity,
+    cargoValue,
+    prices,
+    cost,
+  )
+  return fuel + depreciation + operations + wages + insurance
+}
+
+export function resupply(w: World, b: Base) {
+  if (b.blockade || b.status === 'abandoned') return
+  const requested = resources.filter(
+    (r) =>
+      !(b.unmanned && r === 'food') &&
+      b.stock[r] < b.reserves[r] * 0.68 &&
+      (surplusRate(b, r, false) < 0 || b.stock[r] < b.reserves[r] * 0.25),
+  )
+  if (!requested.length) return
+  for (const id in w.ships)
+    if (
+      !w.ships[id].travel &&
+      !w.ships[id].trade &&
+      w.ships[id].targetId === b.id &&
+      w.ships[id].kind === 'cargo'
+    )
+      return
+  const choices: {
+    source: Base
+    load: Goods
+    score: number
+    urgent: boolean
+  }[] = []
+  for (const key in w.bases) {
+    const o = w.bases[key]
+    if (o === b || !canExport(w, o) || !canTrade(w, o.ownerId, b.ownerId))
+      continue
+    const supplier = w.factions[o.ownerId]
+    const trust =
+      o.ownerId === b.ownerId
+        ? 1.4
+        : 0.55 +
+          (w.relations[relationKey(o.ownerId, b.ownerId)] +
+            supplier.values.trade * 0.5) /
+            175
+    const cargo = empty()
+    let score = 0,
+      urgent = false
+    for (const r of requested) {
+      if ((r === 'energy' && o.bodyId !== b.bodyId) || surplusRate(o, r) <= 0)
+        continue
+      const rate = tariff(w, o.ownerId, b.ownerId, resources.indexOf(r))
+      if (!Number.isFinite(rate)) continue
+      const surplus =
+        o.stock[r] - o.reserves[r] * (o.kind === 'city' ? 0.52 : 0.7)
+      if (surplus <= 0) continue
+      cargo[r] = Math.min(surplus, b.reserves[r] - b.stock[r])
+      const deficit = shortage(b, r)
+      score += (deficit * cargo[r]) / (b.reserves[r] * (1 + rate))
+      if (deficit > 0.85 && (r === 'water' || r === 'food' || r === 'energy'))
+        urgent = true
+    }
+    if (score <= 0) continue
+    score *= trust / (1 + 0.15 * separation(o.bodyId, b.bodyId))
+    choices.push({ source: o, load: cargo, score, urgent })
+  }
+  choices.sort((a, b) => b.score - a.score)
+  for (const choice of choices.slice(0, 2)) {
+    const { source: o, urgent } = choice
+    let cargo = fitCargo(w.factions[o.ownerId], choice.load)
+    if (o.parked?.length) {
+      const size = cargoSize(cargo)
+      let ratio = Infinity
+      for (const h of o.parked) {
+        if (!available(o, h)) continue
+        const fill = loadRatio(size, h)
+        if (fill < ratio) {
+          ratio = fill
+          cargo = fitCargo(
+            w.factions[o.ownerId],
+            fitCargo(w.factions[o.ownerId], choice.load),
+            h,
+          )
+        }
+      }
+    }
+    const supplier = w.factions[o.ownerId]
+    const route = cargoRoute(w, o, b, urgent)
+    if (!route) continue
+    let plan = roundTrip(w, o, b, route, cargoSize(cargo))
+    if (!plan) {
+      requestFreighter(w, o, cargoSize(cargo), route)
+      continue
+    }
+    // Keep a local industrial reserve, even during emergency relief.
+    const reserve = urgent ? 0.03 : 0.1
+    for (
+      let i = 0;
+      i < 5 && plan && !canLoad(o, cargo, plan.cost, reserve);
+      i++
+    ) {
+      for (const r of resources) cargo[r] *= 0.5
+      plan = roundTrip(
+        w,
+        o,
+        b,
+        route,
+        cargoSize(cargo),
+        plan.returnRoute.from === route.to ? plan.returnRoute : undefined,
+      )
+    }
+    if (!plan) continue
+    const { cost } = plan
+    if (!canLoad(o, cargo, cost, reserve)) continue
+    // Emergency relief accepts a material loss to protect inhabitants.
+    if (!urgent && deliveryValue(b, cargo, cost, route, supplier, w.day) <= 0)
+      continue
+    const freightCr =
+      reliefFreight(w, o, route, cargo, cost) + plan.crewCr + plan.depotCr
+    load(o, cargo, cost)
+    const ship = launch(w, 'cargo', supplier, o, route, b.id, cost)
+    ship.cargo = cargo
+    assignFreighter(ship, plan, w)
+    ship.freightCr = freightCr
+    // Relief has no sales invoice. Carry the cost of the dispatched lots
+    // through the trip even if the source changes owner or prices later.
+    ship.reliefBasis = resources.map((r, i) => ({
+      value:
+        cargo[r] * (o.plant?.unitCost?.[i] ?? marketPrices(w, o.bodyId)[r]),
+      freight: cargo[r] * (o.plant?.embeddedFreight?.[i] ?? 0),
+    }))
+    ship.purpose =
+      (urgent ? '緊急補給' : '不足分の補給') +
+      '・' +
+      resources
+        .filter((r) => cargo[r] > 0)
+        .map((r) => resourceNames[r])
+        .join('、')
+    break
+  }
+}
+
+function settle(w: World, s: Ship, route: Route) {
+  if (landingFailed(w, s, route)) return
+  const f = w.factions[s.ownerId]
+  const existing = s.targetId ? w.bases[s.targetId] : undefined
+  if (existing) {
+    if (existing.status === 'abandoned') revive(w, existing)
+    existing.population += s.passengers
+    if (s.passengers) census(existing).incoming += s.passengers
+    landSkills(w, existing, s)
+    refresh(existing, w.factions[existing.ownerId])
+    unload(w, s, route)
+    record(
+      w,
+      'colony',
+      f.name + 'が' + bodyNames[route.to] + 'の' + existing.name + 'に再入植',
+      [f.id, existing.id],
+      route.to,
+    )
+    return
+  }
+  const used = new Set(Object.values(w.bases).map((b) => b.name))
+  const suffix = s.ring ? '軌道居住区' : s.unmanned ? '無人採掘基地' : '基地'
+  const roots = names.settlements.filter((n) => !used.has(n + suffix))
+  const name =
+    (roots.length
+      ? pick(w, roots)
+      : bodyNames[route.to] + '・' + pick(w, names.settlements)) + suffix
+  const b = found(
+    w,
+    f,
+    'colony',
+    route.to,
+    name,
+    s.passengers,
+    route.arrive - route.depart,
+    s.ring,
+    s.foundingTech,
+  )
+  landSkills(w, b, s, true)
+  if (s.passengers) census(b).incoming += s.passengers
+  if (s.colonyChance !== undefined) {
+    const flows = (w.flows[route.from + '|' + route.to] ??= empty())
+    for (const r of resources) {
+      b.stock[r] = Math.min(s.cargo[r], b.reserves[r])
+      flows[r] += b.stock[r]
+    }
+  }
+  record(
+    w,
+    'colony',
+    f.name + 'が' + bodyNames[route.to] + 'に' + b.name + 'を建設',
+    [f.id, b.id],
+    route.to,
+  )
+}
+
+function unload(w: World, s: Ship, route: Route) {
+  const b = w.bases[s.targetId!]
+  if (
+    !b ||
+    b.status === 'abandoned' ||
+    b.blockade ||
+    !canTrade(w, s.ownerId, b.ownerId)
+  ) {
+    settleTrade(w, s)
+    return
+  }
+  const freight =
+    s.kind === 'cargo' && !s.trade && !s.quote && !s.contract
+      ? s.freightCr
+      : undefined
+  const receipts = freight ? empty() : undefined
+  let delivered = 0,
+    sold = 0,
+    mass = 0
+  const flows = (w.flows[route.from + '|' + route.to] ??= empty())
+  for (const r of resources) {
+    if (!s.cargo[r]) continue
+    // A new sanction blocks only the affected line of a mixed manifest.
+    if (
+      s.kind === 'cargo' &&
+      ((r === 'energy' && route.from !== route.to) ||
+        !Number.isFinite(tariff(w, s.ownerId, b.ownerId, resources.indexOf(r))))
+    )
+      continue
+    const received = Math.min(
+      s.cargo[r] *
+        (s.kind === 'cargo'
+          ? retention(resources.indexOf(r), route.arrive - route.depart)
+          : 1),
+      Math.max(0, b.reserves[r] - b.stock[r]),
+    )
+    b.stock[r] += received
+    flows[r] += received
+    delivered += received
+    if (receipts && received > 0) {
+      receipts[r] = received
+      mass += products[resources.indexOf(r)].mass * received
+    }
+    if (s.quote?.resource === r) sold = received
+  }
+  settleTrade(w, s, sold)
+  if (!delivered) return
+  // Spoilage and storage limits raise the freight cost of the surviving
+  // cargo. No charge is recorded for items that never entered storage.
+  if (freight && receipts && mass > 0) {
+    for (let i = 0; i < resources.length; i++) {
+      const received = receipts[resources[i]]
+      if (received > 0) {
+        const direct = (freight * received * products[i].mass) / mass
+        const basis = s.reliefBasis?.[i]
+        const value =
+          basis?.value ?? received * marketPrices(w, route.from)[resources[i]]
+        receiveCost(b, i, received, value + direct, direct, basis?.freight)
+      }
+    }
+  }
+  if (s.ownerId !== b.ownerId) {
+    const key = relationKey(s.ownerId, b.ownerId)
+    w.relations[key] = Math.min(100, w.relations[key] + 1)
+  }
+}
+export function arrivals(w: World) {
+  for (const id in w.ships) {
+    const s = w.ships[id],
+      r = s.route
+    if (s.waitingFuel != null) {
+      retryDepot(w, s)
+      continue
+    }
+    if (s.travel || !r || r.arrive > w.day) continue
+    s.bodyId = r.to
+    if (s.delivery) {
+      receiveHull(w, s)
+      continue
+    }
+    if (s.returning) {
+      record(
+        w,
+        'development',
+        w.factions[s.ownerId].name +
+          'の' +
+          s.name +
+          'が' +
+          bodyNames[r.to] +
+          'へ帰投',
+        [s.ownerId, s.id],
+        r.to,
+      )
+      delete w.ships[id]
+      continue
+    }
+    if (s.kind === 'warship') {
+      const b = w.bases[s.targetId!]
+      b.blockade = s.ownerId
+      record(
+        w,
+        'blockade',
+        w.factions[s.ownerId].name + 'の艦隊が' + b.name + 'を封鎖',
+        [s.ownerId, b.ownerId, b.id, s.id],
+        b.bodyId,
+      )
+      delete s.route
+      continue
+    }
+    if (s.kind === 'colony') settle(w, s, r)
+    else if (s.contract) settleContract(w, s, true)
+    else if (s.freighter?.leg !== 'empty') unload(w, s, r)
+    if (s.freighter) {
+      finishLeg(w, s, true)
+      if (atDepot(w, s)) {
+        if (s.waitingFuel == null) loadBackhaul(w, s)
+        continue
+      }
+      const back = turnAround(w, s)
+      if (back) {
+        if (back.waitingFuel == null && !back.returnRoute) loadBackhaul(w, back)
+        continue
+      }
+      parkHull(w, s)
+    }
+    delete w.ships[id]
+  }
+}

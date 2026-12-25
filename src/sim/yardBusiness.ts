@@ -1,0 +1,164 @@
+import { investor, invest } from './investment'
+import { methodTech } from './methods'
+import { settleBusiness } from './business'
+import { hullParts, shipParts, shipyardLevel, yardPotential } from './industry'
+import type { Base, Faction, World } from './types'
+
+// The assembly shop is distinct from component manufacturing. This memo
+// ledger estimates operating income; it never debits a second set of goods
+// or credits the national treasury for internal orders.
+export type YardActivity = {
+  sales: number
+  cost: number
+  quoted?: number
+  recruiting?: number
+  financed?: number
+}
+
+function activity(b: Base) {
+  return (b.yardActivity ??= { sales: 0, cost: 0 })
+}
+
+export function shouldRebuildYard(b: Base) {
+  const shop = b.businesses?.造船所
+  // An inquiry cannot justify replacing the entire dry dock when even
+  // a small ship has no credible component supply.
+  if (
+    !b.plant ||
+    shop?.state !== '閉鎖' ||
+    b.yardActivity?.quoted === undefined
+  )
+    return false
+  const bill = hullParts(12)
+  if (!shipParts.every((i, j) => b.plant!.stock[i] >= bill[j])) return false
+  return b.yardActivity.quoted > (shop.closedDay ?? -Infinity)
+}
+
+// A concrete bid can restart a mothballed line, but cannot resurrect a
+// dismantled dock, bypass a blockade or produce parts the port lacks.
+export function quoteYard(w: World, b: Base) {
+  const shop = b.businesses?.造船所
+  if (shop?.state === '閉鎖') {
+    activity(b).quoted = w.day
+    return 0
+  }
+  if (!yardPotential(b)) return 0
+  activity(b).quoted = w.day
+  if (shop?.state === '休止') {
+    // A real bid can attract working capital. Do not let dust-sized
+    // residual payments keep a zero-crew yard permanently on life support.
+    const a = activity(b)
+    if (
+      shop.losses >= 9 &&
+      shop.reserves < (shop.capacity ?? 0) * 0.18 &&
+      w.day - (a.financed ?? -Infinity) >= 720 &&
+      b.plant
+    ) {
+      const bill = hullParts(22)
+      if (shipParts.every((i, j) => b.plant!.stock[i] >= bill[j])) {
+        const needed = (shop.capacity ?? 0) * 0.65 + (shop.arrears ?? 0)
+        const bid = investor(b, needed, '造船所')
+        if (needed > 0 && bid) {
+          invest(bid.x, needed)
+          shop.reserves += needed
+          shop.investor = bid.name
+          shop.losses = 0
+          a.financed = w.day
+        }
+      }
+    }
+    if (shop.losses >= 24 && shop.reserves <= 0) return 0
+    shop.state = '減産'
+    shop.rate = 0.35
+    shop.reason = '新規の建造見積により試験操業'
+    if (b.labor && !b.unmanned && !shop.openings) {
+      activity(b).recruiting = w.day
+      shop.reason = '新規の建造見積により要員を募集中'
+    }
+  }
+  return shipyardLevel(b)
+}
+
+// Internal work is valued using the same 8% assembly premium as a new
+// freighter sale. Repairs use the upkeep materials actually paid at launch.
+export function yardWork(b: Base, cost: number, delivered = true) {
+  if (!(cost > 0) || !Number.isFinite(cost) || !b.facilities[5]?.level) return
+  const a = activity(b)
+  a.cost += cost
+  if (delivered) a.sales += cost * 1.08
+}
+
+// Special missions pay at commissioning. Exclude voyage fuel, provisions
+// and passengers. Their measured metal bill includes the assembly discount.
+export function missionWork(b: Base, metal: number) {
+  const p = b.plant!
+  const prices = p.unitCost ?? p.price
+  const parts = hullParts(metal)
+  let cost = metal * prices[1]
+  for (let j = 0; j < shipParts.length; j++)
+    cost += parts[j] * prices[shipParts[j]]
+  yardWork(b, cost)
+}
+
+export function reviewYard(
+  w: World,
+  b: Base,
+  f: Faction,
+  pending?: Array<() => void>,
+) {
+  const dock = b.facilities[5]
+  const a = b.yardActivity
+  if (a?.quoted !== undefined && w.day - a.quoted > 90) delete a.quoted
+  if (!dock?.level || b.status === 'abandoned') return
+  const shop = b.businesses?.造船所
+  const committed = !!b.shipOrders?.length || (b.buildUntil ?? 0) > w.day
+  const demand =
+    a?.quoted !== undefined && w.day - a.quoted < 30 && yardPotential(b) > 0
+  // A cold dock still consumes a fifth of standing overhead. Better
+  // automation reduces staffing needs; damage raises idle maintenance.
+  const overhead =
+    (0.55 * dock.level * (1 + b.damage)) /
+    (1 + 0.1 * (methodTech(b, '造船所', f).automation - 1))
+  const fixed = overhead * (0.2 + 0.8 * (shop?.rate ?? 1))
+  const revenue = a?.sales ?? 0
+  // Component invoices include suppliers' labor. Only the dock's own
+  // assembly wages belong to this order ledger.
+  const cost = (a?.cost ?? 0) + fixed + (shop?.payroll ?? 0)
+  const profit = revenue - cost
+  const result = settleBusiness(
+    w,
+    b,
+    '造船所',
+    profit,
+    overhead,
+    demand,
+    committed,
+    undefined,
+    pending,
+  )
+  result.revenue = revenue
+  result.cost = cost
+  const finish = () => {
+    // The first closing after a recall can precede the next launch decision.
+    // Newly hired crews get one trial shift. No order, income or reserve is
+    // fabricated, and a failed bid cannot repeatedly revive an insolvent yard.
+    if (a?.recruiting !== undefined) {
+      if (
+        w.day - a.recruiting <= 30 &&
+        result.state === '休止' &&
+        result.workers &&
+        (result.losses < 24 || result.reserves > 0) &&
+        yardPotential(b) > 0
+      ) {
+        result.state = '減産'
+        result.rate = 0.35
+        result.reason = '要員採用後の試験操業'
+      }
+      delete a.recruiting
+    }
+    if (a) a.cost = a.sales = 0
+    if (result.state === '閉鎖') dock.level = 0
+  }
+  if (pending) pending.push(finish)
+  else finish()
+}

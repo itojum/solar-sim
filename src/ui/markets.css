@@ -1,0 +1,38 @@
+.marketTrend {
+  min-width: 0;
+  padding: 16px 14px 8px;
+  background: #0f1d2c;
+  border: 1px solid var(--an-stroke);
+  border-radius: 8px;
+}
+.marketTrend span,
+.markets h3 span {
+  color: var(--an-muted);
+  font-size: 13px;
+  margin-left: 15px;
+  font-weight: 400;
+}
+.marketPlot {
+  height: 240px;
+  margin-top: 10px;
+  color: var(--an-muted);
+  display: grid;
+  align-items: center;
+  justify-items: center;
+}
+.markets th:not(:first-child),
+.markets td:not(:first-child) {
+  text-align: right;
+}
+.markets h3 {
+  font-size: 16px;
+  margin: 24px 0 12px;
+}
+.markets td svg {
+  vertical-align: middle;
+}
+@media (max-width: 1040px) {
+  .marketPlot {
+    height: 195px;
+  }
+}

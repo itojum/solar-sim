@@ -1,0 +1,120 @@
+.events button.event,
+.historyDialog button.event {
+  height: auto;
+  padding-block: 6px;
+  align-items: center;
+}
+.events button.event > div,
+.historyDialog button.event > div,
+.journalList button.event > div {
+  white-space: normal;
+  overflow: visible;
+  overflow-wrap: anywhere;
+  text-overflow: clip;
+  line-height: 1.55;
+}
+.event[data-grouped] > div::after {
+  content: '　内訳 ›';
+  color: #6edfff;
+  font-size: 0.9em;
+  white-space: nowrap;
+}
+.historyDialog.an {
+  background: #0b1522;
+  width: min(850px, 93vw);
+  max-height: 80dvh;
+  margin: auto;
+  padding: 0;
+  border: 1px solid #315069;
+  border-radius: 10px;
+  box-shadow: 0 14px 54px #0008;
+}
+.historyDialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+.historyDialog::backdrop {
+  background: #01050bc9;
+}
+.historyDialog > header {
+  padding: 14px 20px;
+  justify-content: flex-start;
+  color: var(--an-muted);
+}
+.historyDialog > header strong {
+  color: #e9f5ff;
+  font-size: 16px;
+}
+.historyDialog > header button {
+  margin-left: auto;
+  padding: 5px;
+}
+.historyDialog > div:first-of-type {
+  overflow-y: auto;
+  padding-inline: 18px;
+  min-height: 0;
+}
+.historyDialog .an-pages {
+  margin-bottom: 0;
+}
+.plotLegend {
+  display: flex;
+  gap: 8px 14px;
+  align-items: center;
+  flex-wrap: wrap;
+  padding-bottom: 14px;
+  color: #a2b9d0;
+  font-size: 12px;
+}
+.plotLegend button.an-action {
+  font-size: 12px;
+  min-height: 27px;
+  padding: 3px 10px;
+}
+.historyMarkers {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.historyMarkers i {
+  position: absolute;
+  top: 18px;
+  bottom: 0;
+  border-left: 1px dotted currentColor;
+  opacity: 0.55;
+}
+.historyMarkers i.manual {
+  border-left-style: dashed;
+  opacity: 0.9;
+}
+.uplot .historyMarkers button {
+  position: absolute;
+  transform: translateX(-50%);
+  min-width: 20px;
+  top: 0;
+  height: 18px;
+  padding: 0 3px;
+  font:
+    600 10px/1 system-ui,
+    sans-serif;
+  border: 1px solid currentColor;
+  border-radius: 6px;
+  pointer-events: auto;
+  background: #0b1624e6;
+}
+.uplot .historyMarkers button:hover,
+.uplot .historyMarkers button:focus-visible {
+  background: #21415a;
+  outline: 1px solid #effaff;
+}
+@media (max-width: 650px) {
+  .historyDialog button.event,
+  .journalList button.event {
+    grid-template-columns: 1fr 1fr;
+    gap: 4px 12px;
+  }
+  .historyDialog button.event > div,
+  .journalList button.event > div {
+    grid-column: 1/-1;
+  }
+}

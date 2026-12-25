@@ -1,0 +1,101 @@
+import { expect, it } from 'vitest'
+import { createWorld } from './index'
+import { recruit } from './labor'
+import {
+  networkServices,
+  prepareServices,
+  reviewServices,
+  serviceAccess,
+  serviceOutput,
+  services,
+} from './services'
+
+function staffed() {
+  const b = createWorld(2026).bases.b0
+  b.serviceDemand = b.population * 0.02
+  recruit(b, 1)
+  return b
+}
+it('clears all eight non-storable services against real staffing and a household budget', () => {
+  const b = staffed()
+  expect(services.length).toBe(8)
+  b.businesses!.介護.workers = 0
+  reviewServices(b)
+  expect(b.serviceMarket!.介護.waiting).toBe(b.serviceMarket!.介護.need)
+  expect(serviceAccess(b, '介護')).toBe(0)
+  expect(serviceAccess(b, '医療')).toBeGreaterThan(0)
+  expect(b.serviceSales).toBeLessThanOrEqual(b.serviceDemand!)
+  const old = b.serviceMarket!.介護.need,
+    nursery = b.serviceMarket!.保育.need
+  b.demography!.elder += 0.05
+  b.demography!.young -= 0.05
+  prepareServices(b)
+  expect(b.serviceMarket!.介護.need).toBeGreaterThan(old)
+  expect(b.serviceMarket!.保育.need).toBeLessThan(nursery)
+  b.serviceDemand = 0
+  reviewServices(b)
+  expect(b.serviceSales).toBe(0)
+  expect(services.every((name) => b.serviceMarket![name].served === 0)).toBe(
+    true,
+  )
+})
+it('domestic data services use spare capacity, settle at the provider once, and cannot cross a blockade', () => {
+  const from = staffed(),
+    to = structuredClone(from)
+  to.id = 'additional-site'
+  to.bodyId = 'mars'
+  from.businesses!.情報通信.workers = from.population
+  to.businesses!.情報通信.workers = 0
+  to.businesses!.医療.workers = 0
+  to.blockade = 'hostile'
+  networkServices([from, to])
+  expect(to.serviceMarket!.情報通信.served).toBe(0)
+  delete to.blockade
+  networkServices([from, to])
+  reviewServices(from, true)
+  reviewServices(to, true)
+  const x = from.serviceMarket!.情報通信,
+    y = to.serviceMarket!.情報通信
+  expect(x.remoteOut).toBeGreaterThan(0)
+  expect(x.remoteOut).toBe(y.remoteIn)
+  expect(y.served).toBe(y.orders)
+  expect(to.serviceMarket!.医療.served).toBe(0)
+  expect(to.businesses!.情報通信.revenue).toBe(0)
+  expect(serviceOutput(from)).toBeCloseTo(from.serviceSales! + x.remoteIncome)
+  expect(serviceOutput(to) + serviceOutput(from)).toBeCloseTo(
+    from.serviceSales! + to.serviceSales!,
+  )
+  expect(serviceOutput(from)).toBeCloseTo(
+    services.reduce((n, s) => n + from.businesses![s].revenue!, 0),
+  )
+})
+it('renames existing firms and liabilities only once without duplicating working capital', () => {
+  const b = staffed(),
+    firms = b.businesses!
+  delete b.serviceMarket
+  firms['医療・介護'] = firms.医療
+  delete firms.医療
+  const old = firms['医療・介護']
+  old.reserves = 17
+  prepareServices(b)
+  prepareServices(b)
+  expect(firms.医療).toBe(old)
+  expect(firms.医療.reserves).toBe(17)
+  expect(firms['医療・介護']).toBeUndefined()
+})
+
+it('prioritizes essential care with limited cash without exceeding the service budget', () => {
+  const b = staffed()
+  b.serviceDemand = b.population * 0.006
+  prepareServices(b)
+  const market = b.serviceMarket!
+  const total = services.reduce(
+    (n, name) => n + market[name].orders * market[name].price,
+    0,
+  )
+  expect(total / b.serviceDemand).toBeCloseTo(1, 10)
+  expect(market.医療.orders / market.医療.need).toBeGreaterThan(
+    market.情報通信.orders / market.情報通信.need,
+  )
+  expect(market.情報通信.orders).toBeGreaterThan(0)
+})

@@ -1,0 +1,98 @@
+import { it, expect } from 'vitest'
+import { coldWorld } from './index'
+import { settleBusiness } from './business'
+import { recruit } from './labor'
+import { enterprises } from './factories'
+import { reviewFactories, developFactories } from './industrialPolicy'
+import { manufacture, productionRestriction } from './products'
+import { monthlyMaintenance } from './facilities'
+import { initializeAccounts } from './accounts'
+
+const name = '冶金工場'
+function fixture() {
+  const w = coldWorld(2026),
+    b = w.bases.b0,
+    f = w.factions[b.ownerId],
+    p = b.plant!
+  b.factories = [name]
+  b.stock = { ...b.reserves }
+  function close(result: number, reopen = false, protectedOrder = false) {
+    w.day += 30
+    return settleBusiness(w, b, name, result, 10, reopen, protectedOrder)
+  }
+  return { w, b, f, p, close }
+}
+it('uses reserves to absorb short losses, then cuts physical output, maintenance and staffing and restarts on demand', () => {
+  const { b, f, p, close } = fixture()
+  p.stock[15] = p.stock[16] = 0
+  const full = structuredClone(b)
+  const first = close(-10)
+  expect(first.reserves).toBe(110)
+  expect(first.rate).toBe(1)
+  close(-10)
+  expect(close(-10).state).toBe('減産')
+  recruit(b, f.tech.automation)
+  expect(first.workers).toBeLessThan(first.jobs!)
+  expect(monthlyMaintenance(b, f).metal).toBeLessThan(
+    monthlyMaintenance(full, f).metal,
+  )
+  manufacture(b, f, p, false)
+  manufacture(full, f, full.plant!, false)
+  expect(p.made[15]).toBeGreaterThan(0)
+  expect(p.made[15]).toBeLessThan(full.plant!.made[15])
+  for (let m = 3; m < 9; m++) close(-10)
+  expect(first.state).toBe('休止')
+  expect(productionRestriction(b, f, 15)).toContain('休止')
+  manufacture(b, f, p, false)
+  expect(p.made[15]).toBe(0)
+  expect(close(-3, true).state).toBe('減産')
+  for (let m = 0; m < 5; m++) close(10)
+  expect(first.rate).toBe(1)
+  expect(first.losses).toBe(0)
+})
+it('values landed inputs, writes down excess stock and frees the slot after prolonged losses without rebuilding on the same terms', () => {
+  const { w, b, f, p } = fixture()
+  const funds = f.budget?.reserves
+  for (let m = 0; m < 30; m++) {
+    w.day += 30
+    for (const i of [15, 16]) {
+      p.made[i] = 1e7
+      p.productionCost![i] = 10
+      p.price[i] = 1
+      p.stock[i] = p.target[i] * 2
+    }
+    reviewFactories(w, b, f)
+  }
+  expect(b.factories).toEqual([])
+  expect(enterprises(b)).toEqual([
+    ...b.facilities.slice(0, 5).map((site) => site.type),
+    '造船所',
+  ])
+  const x = b.businesses![name]
+  expect(x.state).toBe('閉鎖')
+  expect(x.reserves).toBe(0)
+  expect(x.revenue! - x.cost!).toBeCloseTo(x.profit)
+  expect(
+    w.chronicle.filter((e) => e.text.includes(name + 'が採算悪化')),
+  ).toHaveLength(1)
+  developFactories(w, b, f)
+  expect(b.factoryProject?.name).not.toBe(name)
+  expect(f.budget?.reserves).toEqual(funds)
+  const saved = JSON.parse(JSON.stringify(w))
+  initializeAccounts(saved)
+  expect(saved.bases[b.id].businesses).toEqual(b.businesses)
+  expect(saved.bases[b.id].factories).toEqual([])
+})
+it('observes the break-even price and feedstock before a suspended factory resumes', () => {
+  const { w, b, f, p, close } = fixture()
+  for (let m = 0; m < 10; m++) close(-20)
+  p.made.fill(0)
+  p.price[15] = p.price[16] = 100
+  p.stock[15] = p.stock[16] = 0
+  p.stock[1] = 0
+  reviewFactories(w, b, f)
+  expect(b.businesses![name].state).toBe('休止')
+  p.stock[1] = 10
+  reviewFactories(w, b, f)
+  expect(b.businesses![name].state).toBe('減産')
+})

@@ -1,0 +1,146 @@
+import { localTech } from './localTech'
+import { cruiseLimit } from '../orbit/drive'
+import { reportLoss, underwriting } from './institutions'
+import { engineLimit, releaseFuel } from './depot'
+import { finishLeg } from './freightHistory'
+import { settleContract } from './commerce'
+import { settleTrade } from './market'
+import {
+  bodyNames,
+  clamp,
+  dvLimit,
+  record,
+  relationKey,
+  roll,
+  YEAR,
+} from './core'
+import type { Ship, World } from './types'
+
+// A colony's funded landing forecast already includes transit risk.
+// Ordinary flights are assessed independently on each outbound/return leg.
+export function voyageRisk(w: World, s: Ship) {
+  const r = s.route
+  if (!r || s.kind === 'colony') return 0
+  const f = w.factions[s.ownerId]
+  const portId = s.returning || s.travel === 'return' ? undefined : s.originId
+  const port = portId ? w.bases[portId] : undefined
+  const tech = port ? localTech(port, f) : f.tech
+  const engine = s.engine ?? f.tech.propulsion
+  const load = clamp(
+    r.dv /
+      (r.cruise
+        ? cruiseLimit(r.cruise.level)
+        : s.engine
+          ? engineLimit(engine)
+          : dvLimit(f)),
+    1,
+  )
+  const exposure = Math.min(
+    0.09,
+    0.02 * Math.log1p((r.arrive - r.depart) / YEAR),
+  )
+  const hazard = (s.kind === 'warship' ? 0.024 : 0) + 0.04 * (port?.damage ?? 0)
+  const protection =
+    1 -
+    0.02 * (port?.institutions?.ai ?? 0) -
+    (tech.weapons >= 2 && s.kind === 'cargo' ? 0.04 : 0) -
+    0.1 * (engine - 1) -
+    0.04 * (tech.navigation - 1) -
+    (s.travel ? 0.05 * (tech.life - 1) : 0)
+  return clamp(
+    (0.003 +
+      0.012 * load ** 2 +
+      exposure +
+      hazard +
+      0.055 *
+        (s.freighter?.usage?.wear ?? 0) ** 3 *
+        (2 - (s.freighter?.service?.paid ?? 1))) *
+      protection,
+    0.18,
+    0.001,
+  )
+}
+function loseShip(w: World, s: Ship) {
+  reportLoss(w, s)
+  const r = s.route!
+  const home = s.originId ? w.bases[s.originId] : undefined
+  if (home && !home.unmanned)
+    home.unrest = clamp(home.unrest + (s.passengers ? 5 : 1))
+  const consequence = s.passengers
+    ? '乗船者' + s.passengers.toLocaleString('ja-JP') + '人が行方不明'
+    : s.kind === 'cargo'
+      ? s.freighter?.leg === 'empty'
+        ? '空荷の船体を喪失'
+        : '積荷を喪失'
+      : '艦隊を喪失'
+  record(
+    w,
+    'crisis',
+    w.factions[s.ownerId].name +
+      'の' +
+      s.name +
+      'が' +
+      bodyNames[r.from] +
+      '発・' +
+      bodyNames[r.to] +
+      '行きの航路で遭難。' +
+      consequence,
+    [s.ownerId, s.id],
+    r.to,
+  )
+  const index = w.wars.findIndex((war) => war.shipId === s.id)
+  if (index !== -1) {
+    const { attacker, defender, targetId } = w.wars[index]
+    const a = w.factions[attacker],
+      b = w.factions[defender]
+    a.truce = b.truce = w.day + YEAR * 4
+    w.relations[relationKey(attacker, defender)] = -12
+    w.wars.splice(index, 1)
+    record(
+      w,
+      'peace',
+      a.name + 'と' + b.name + 'が遠征艦隊の喪失により講和',
+      [attacker, defender, targetId],
+      r.to,
+    )
+  }
+  if (s.contract) settleContract(w, s, false)
+  settleTrade(w, s)
+  if (s.freighter) finishLeg(w, s, false)
+  releaseFuel(w, s)
+  delete w.ships[s.id]
+}
+export function checkVoyages(w: World) {
+  for (const id in w.ships) {
+    const s = w.ships[id],
+      r = s.route
+    // Observe even one-day lunar legs without another fleet or faction scan.
+    if (
+      r &&
+      s.kind === 'cargo' &&
+      !s.travel &&
+      !s.delivery &&
+      r.from !== r.to &&
+      r.depart <= w.day &&
+      r.arrive >= w.day
+    ) {
+      const owner = w.factions[s.ownerId]
+      if (owner) owner.lastFreightDay = w.day
+    }
+    // The first day *after* departure also covers short one-day shuttles.
+    if (!r || s.kind === 'colony' || w.day <= r.depart || w.day > r.arrive)
+      continue
+    if (!s.checkedLeg || w.day === r.depart + 1) {
+      const leg = r.from + '/' + r.to + '/' + r.depart
+      if (s.checkedLeg !== leg) {
+        s.checkedLeg = leg
+        s.risk = voyageRisk(w, s)
+        underwriting(w, s)
+        delete s.failureDay
+        if (roll(w) < s.risk)
+          s.failureDay = w.day + Math.floor(roll(w) * (r.arrive - w.day + 1))
+      }
+    }
+    if (s.failureDay !== undefined && w.day >= s.failureDay) loseShip(w, s)
+  }
+}

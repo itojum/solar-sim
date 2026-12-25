@@ -1,0 +1,91 @@
+import { expect, it } from 'vitest'
+import { createWorld } from './index'
+import { found } from './economy'
+import { empty } from './core'
+import { marketPrices, updateMarkets, tradeQuote, settleTrade } from './market'
+import { launch, transfer, arrivals } from './logistics'
+import { checkVoyages } from './voyage'
+import { costForLeg } from './shipCosts'
+
+function setup() {
+  const w = createWorld(2026),
+    f = w.factions.f0,
+    home = w.bases.b0
+  const target = found(w, f, 'colony', 'moon', '月面港', 20000)
+  target.stock.water = 0
+  updateMarkets(w)
+  const route = transfer(w, 'earth', 'moon', f)!
+  const cargo = { ...empty(), water: 100 }
+  const cost = costForLeg(f, route, 'cargo', { cargo, port: home })
+  const ship = launch(w, 'cargo', f, home, route, target.id, cost)
+  ship.trade = true
+  ship.cargo = cargo
+  const q = (ship.quote = tradeQuote(
+    w,
+    home,
+    route,
+    'water',
+    cargo.water,
+    cost,
+  ))
+  return { w, f, target, route, ship, q }
+}
+
+it('reprices local scarcity and settles only accepted units at the new price', () => {
+  const { w, f, target, route, ship, q } = setup()
+  expect(q.net).toBeCloseTo(
+    q.revenue -
+      q.procurement -
+      q.fuel -
+      q.operations -
+      q.wages -
+      q.depreciation -
+      q.insurance,
+  )
+  expect(f.tradeProfit ?? 0).toBe(0)
+  target.stock.water = target.reserves.water - 40
+  w.day = route.arrive
+  updateMarkets(w)
+  const spot = marketPrices(w, 'moon').water
+  expect(spot).toBeLessThan(q.sellPrice)
+  arrivals(w)
+  const realized = 40 * spot - q.cost
+  expect(f.tradeProfit).toBeCloseTo(realized)
+  expect(w.transactions?.at(-1)).toMatchObject({
+    quantity: 40,
+    forecast: q.net,
+    net: realized,
+  })
+  expect(w.flows['earth|moon'].water).toBe(40)
+  settleTrade(w, ship, 100)
+  expect(f.tradeProfit).toBeCloseTo(realized)
+})
+
+it.each(['full', 'embargo', 'lost'])(
+  'books costs but no sale when the order is %s',
+  (mode) => {
+    const { w, f, target, route, ship, q } = setup()
+    if (mode === 'full') target.stock.water = target.reserves.water
+    if (mode === 'embargo') target.blockade = 'f1'
+    w.day = route.arrive
+    if (mode === 'lost') {
+      ship.checkedLeg = route.from + '/' + route.to + '/' + route.depart
+      ship.failureDay = w.day
+      checkVoyages(w)
+    }
+    arrivals(w)
+    expect(f.tradeProfit).toBeCloseTo(-q.cost)
+    expect(w.transactions?.at(-1)?.quantity).toEqual(0)
+    expect(w.flows['earth|moon']?.water ?? 0).toBe(0)
+  },
+)
+
+it('keeps only the forty most recent settled orders', () => {
+  const { w, ship, q } = setup()
+  for (let i = 0; i < 50; i++) {
+    ship.quote = q
+    settleTrade(w, ship, i)
+  }
+  expect(w.transactions).toHaveLength(40)
+  expect(w.transactions?.[0].quantity).toBe(10)
+})

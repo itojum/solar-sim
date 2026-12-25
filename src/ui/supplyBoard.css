@@ -1,0 +1,106 @@
+.supplyBoard time {
+  margin-left: auto;
+  color: var(--an-muted);
+  font-variant-numeric: tabular-nums;
+}
+.supplyBoard .sbKeys {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 10px;
+  margin: 16px 0;
+}
+.supplyBoard .sbKeys button {
+  border-radius: 9px;
+  padding: 13px 16px;
+  border: 1px solid var(--an-stroke);
+  background: #0f1d2e;
+  display: grid;
+  gap: 6px;
+  text-align: left;
+  justify-content: stretch;
+}
+.supplyBoard .sbKeys button:is(:hover, [aria-pressed='true']) {
+  border-color: var(--an-active);
+  background: #16314a;
+}
+.supplyBoard .sbKeys span,
+.supplyBoard td button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--an-active);
+}
+.supplyBoard .sbKeys b {
+  color: #eef8ff;
+  font-size: 21px;
+  font-weight: 500;
+}
+.supplyBoard small,
+.supplyBoard p {
+  color: var(--an-muted);
+  font-size: 13px;
+}
+.supplyBoard p {
+  line-height: 1.7;
+  margin: 9px 0 16px;
+}
+.supplyBoard section {
+  border-top: 1px solid var(--an-stroke);
+  margin: 20px 0 0;
+  padding-top: 16px;
+}
+.supplyBoard section .an-tools {
+  margin: 0 0 10px;
+  min-height: 33px;
+}
+.supplyBoard .sbCargo {
+  float: right;
+  margin: 17px 0 0 22px;
+}
+.supplyBoard .sbPager {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-left: auto;
+  font-size: 13px;
+}
+.supplyBoard .sbPager button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.supplyBoard .sbGood {
+  color: #78e0b9;
+}
+.supplyBoard .sbWarn {
+  color: #ffba82;
+}
+.supplyBoard td small {
+  display: block;
+  line-height: 1.65;
+  font-size: 12px;
+}
+.supplyBoard td button:hover {
+  text-decoration: underline;
+}
+.supplyBoard tbody tr:has(button) {
+  cursor: default;
+}
+.supplyBoard :is(td, th) {
+  font-size: 13px;
+  padding: 11px 13px;
+}
+.supplyBoard progress {
+  display: block;
+  width: 100px;
+  height: 6px;
+  accent-color: var(--an-active);
+  margin-top: 6px;
+}
+@media (max-width: 1100px) {
+  .supplyBoard .sbKeys {
+    grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
+  }
+  .supplyBoard .sbKeys button {
+    padding: 12px;
+  }
+}

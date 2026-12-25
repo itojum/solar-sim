@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="ja">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>労働市場と経済成長の200年｜太陽系文明史</title>
+<style>
+:root{color-scheme:dark;--new:#60e0ff;--old:#ffbf80;--muted:#aac0d5;--border:#274056}
+*{box-sizing:border-box}
+body{margin:auto;max-width:1440px;padding:32px 4%;background:#08121f;color:#edf6ff;font:16px/1.65 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+header,nav,.flex,section,label{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+header{padding-bottom:20px}
+a,b,.now{color:var(--new)}
+.prev{color:var(--old)}
+a{text-underline-offset:4px}
+h1,h2,p{margin:0}
+h1{font-size:clamp(1.45rem,3vw,2.05rem);line-height:1.4;letter-spacing:.02em;margin:.35em 0}
+h2{font-size:1.1rem}
+p,small,footer,aside dt{color:var(--muted)}
+nav,p,small,footer,section{font-size:.9375rem}
+button{color:inherit;cursor:pointer;background:#0c1b2c;border:1px solid #34516a;border-radius:6px;padding:6px 13px;font:inherit}
+button[aria-pressed=true]{color:var(--new);border-color:var(--new);background:#13374b}
+button:focus-visible,input:focus-visible,a:focus-visible{outline:2px solid #fff;outline-offset:4px}
+section{position:sticky;top:0;z-index:1;background:#08121ff7;padding:14px 0;border-block:1px solid var(--border);margin-bottom:18px}
+section .flex{gap:18px}
+section .flex span:before{content:'';display:inline-block;vertical-align:middle;border-top:3px solid;width:26px;margin-right:8px}
+section .flex span.prev:before{border-top-style:dashed}
+label{flex:1;flex-wrap:nowrap;min-width:220px;padding:0 12px}
+input{accent-color:var(--new);flex:1;min-width:60px;cursor:pointer}
+output{font-size:1.25rem;font-weight:650}
+main{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+article,aside{border:1px solid var(--border);border-radius:10px;min-width:0;background:#0d1d2e;padding:16px 20px}
+.readings{display:flex;align-items:baseline;flex-wrap:wrap;gap:6px 18px;margin-top:6px}
+strong{font-size:1.4rem;line-height:1.3}
+svg{display:block;width:100%;cursor:crosshair;overflow:visible;margin-top:12px}
+text{fill:var(--muted);font-size:14px}
+aside dd{font-size:1.2rem;margin:0}
+aside dl{border-block:1px solid var(--border);padding:14px 0;display:grid;grid-template-columns:auto auto;gap:9px;align-items:baseline}
+aside dd{text-align:right}
+footer{padding:24px 0}
+footer p{margin:.6em 0}
+@media(max-width:930px){main{grid-template-columns:1fr}body{padding:16px 3%}article,aside{padding:13px}label{order:1;flex-basis:100%;padding:0}section{gap:4px;padding:8px 0}}
+</style>
+<header>
+<div><p><a href="/">太陽系文明史</a>　/　世界統計　2026–2226</p>
+<h1>労働市場と経済成長の200年</h1>
+<p>同じシードで介入せずに進めた2つの世界。年を選ぶとすべてのグラフが連動します。</p></div>
+<nav aria-label="世界の切り替え">
+<button aria-pressed="true">シード 2026</button><button aria-pressed="false">シード 77</button>
+</nav></header>
+<section aria-label="年次比較">
+<div class="flex"><span class="now">第38版</span><span class="prev">第37版</span></div>
+<label><input type="range" min="2026" max="2226" value="2226" id="year" aria-label="比較年"><output for="year"></output></label>
+<a href="labor38.csv" download>年次CSVを保存</a>
+</section>
+<main>
+<aside>
+<div class="flex"><h2>労働時間と転職</h2><small id="date"></small></div>
+<dl>
+<dt>平均週労働時間 <span class="now">第38版</span></dt><dd id="time38" class="now"></dd>
+<dt>平均週労働時間 <span class="prev">第37版</span></dt><dd id="time37" class="prev"></dd>
+<dt>30日当たりの転職者数 <span class="now">第38版</span></dt><dd id="jobs" class="now"></dd>
+</dl>
+<p>第37版は転職者数の記録がありません。転職者数は期間中の延べ人数で、1人が別の月にも転職すると再び集計されます。</p>
+</aside>
+</main>
+<footer>
+<h2>指標の読み方</h2>
+<p>人口は各年初の拠点居住者の合計です。航行中の乗客は含みません。ほかの指標は直前の1年間に閉じた30日決算から集計しました。2026年初は決算前のため、人口以外は空欄です。</p>
+<p id="gdp">実質GDPは物価変動を除いた国内総生産の年換算額を全世界で合計したものです。1人当たり実質GDPはこの合計を期間平均の居住人口で割った値です。両版とも財は基準価格で中間投入を控除し、研究は物価調整した支出を計上します。サービスは第37版で売上を財の物価指数で調整し、第38版で実際の提供量に共通の基準単価を掛けています。実質GDPの差にはこの計算方法の変更も含まれます。</p>
+<p>平均月給は税・保険料を差し引く前の30日分の給与です。実質平均月給は各拠点の消費者物価指数を基準時の100にそろえて購買力を比較します。失業率は労働人口に占める失業者の割合です。医療普及率は必要な診療量に対して実際に提供された割合です。</p>
+<p>グラフにカーソルを合わせるか、スライダーで年を選べます。両版の差には戦争や移住などの歴史の違いも含まれます。<a href="health37.html">前回の医療・人口の比較</a></p>
+</footer>
+<script>
+const data=/*DATA*/
+const get=s=>document.querySelector(s)
+const slider=get('#year'), buttons=[...document.querySelectorAll('button')]
+const metrics=[
+ ['実質GDP',1,1e12,'兆Cr'],
+ ['1人当たり実質GDP',2,1,'Cr'],
+ ['失業率',3,1,'%'],
+ ['医療普及率',6,1,'%'],
+ ['平均月給',4,1,'Cr'],
+ ['実質平均月給',5,1,'Cr'],
+ ['居住人口',0,1e8,'億人']
+]
+const print=(v,u)=>v==null?'―':v.toLocaleString('ja-JP',{minimumFractionDigits:2,maximumFractionDigits:2})+' '+u
+const charts=[]
+let seed=2026
+function update(){
+  const i=Number(slider.value)-2026
+  get('output').textContent=get('#date').textContent=slider.value+'年'
+  const [next,prev]=data[seed].map(rows=>rows[i])
+  get('#time38').textContent=print(next[7],'時間')
+  get('#time37').textContent=print(prev[7],'時間')
+  get('#jobs').textContent=next[8]==null?'―':print(next[8]/1e4,'万人')
+  for(const {index,unit,scale,card,y} of charts){
+    const values=[next[index],prev[index]].map(v=>v==null?null:v/scale)
+    const [a,b]=values
+    card.querySelector('strong').textContent=print(a,unit)
+    card.querySelector('span').textContent=print(b,unit)
+    const delta=unit==='%'?(a-b):b?(a-b)/b*100:null
+    card.querySelector('small').textContent=(a==null||b==null||delta==null)?'―':'旧版比 '+(delta>0?'+':'')+delta.toFixed(2)+(unit==='%'?' pt':'%')
+    card.querySelector('g').setAttribute('transform','translate('+(66+2.3*i)+' 0)')
+    card.querySelectorAll('circle').forEach((c,k)=>{
+      c.setAttribute('cy',values[k]==null?0:y(values[k]))
+      c.style.display=values[k]==null?'none':''
+    })
+  }
+}
+function chart(){
+  for(const {card} of charts)card.remove()
+  charts.length=0
+  for(const [name,index,scale,unit] of metrics){
+    const card=document.createElement('article')
+    const values=Object.values(data).flat(2).map(row=>row[index]).filter(v=>v!=null).map(v=>v/scale)
+    let min=Math.min(...values),max=Math.max(...values)
+    const raw=(max-min||1)/4
+    const base=10**Math.floor(Math.log10(raw))
+    const step=base*[1,1.5,2,2.5,3,4,5,6,8,10].find(x=>base*x>=raw)
+    const lo=Math.floor(min/step)*step
+    const hi=Math.max(lo+step,Math.ceil(max/step)*step)
+    const y=v=>14+168*(hi-v)/(hi-lo)
+    let plot=''
+    for(let v=lo;v<=hi+.001*step;v+=step){
+      plot+='<path d="M66 '+y(v)+'h460" stroke="#283e53"/><text x="56" y="'+(y(v)+5)+'" text-anchor="end">'+v.toLocaleString('ja-JP',{maximumFractionDigits:3})+'</text>'
+    }
+    for(let i=0;i<=200;i+=50)plot+='<text x="'+(66+2.3*i)+'" y="206" text-anchor="middle">'+(2026+i)+'</text>'
+    for(const k of [1,0]){
+      const pts=data[seed][k].map((r,i)=>r[index]==null?'':(66+2.3*i).toFixed(1)+','+y(r[index]/scale).toFixed(2)).join(' ')
+      const style=k?'stroke="var(--old)" stroke-dasharray="5 4"':'stroke="var(--new)"'
+      plot+='<polyline fill="none" stroke-width="2.2" '+style+' points="'+pts+'"/>'
+    }
+    plot+='<g><path d="M0 9V182" stroke="#deeafa" opacity=".65"/><circle r="4.2" fill="var(--new)" stroke="#08121f"/><circle r="4.2" fill="var(--old)" stroke="#08121f"/></g>'
+    card.innerHTML='<div class="flex"><h2>'+name+'</h2><small></small></div><div class="readings"><strong class="now" title="第38版"></strong><span class="prev" title="第37版"></span></div><svg viewBox="0 0 550 214" role="img" aria-label="'+name+'の推移（'+unit+'）">'+plot+'</svg>'
+    const svg=card.querySelector('svg')
+    svg.onpointermove=svg.onclick=e=>{
+      const r=svg.getBoundingClientRect()
+      const year=2026+Math.min(200,Math.max(0,Math.round(((e.clientX-r.left)*550/r.width-66)/2.3)))
+      if(year!==Number(slider.value)){slider.value=year;update()}
+    }
+    charts.push({card,index,unit,scale,y})
+    get('main').insertBefore(card,get('aside'))
+  }
+  update()
+}
+buttons.forEach((b,k)=>b.onclick=()=>{
+  seed=k?77:2026
+  buttons.forEach(el=>el.setAttribute('aria-pressed',el===b))
+  chart()
+})
+slider.oninput=update
+chart()
+</script>
+</html>

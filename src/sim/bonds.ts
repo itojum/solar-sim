@@ -1,0 +1,394 @@
+import { clamp, record, YEAR } from './core'
+import type { Base, Faction, World } from './types'
+import type { Budget } from './budget'
+
+// The monthly ledger is in internal Cr. Rates are annual fractions. A single
+// auction cohort contains the exact principal subscribed by each investor.
+const period = 30 / YEAR
+export const term = 1080
+type Lot = { due: number; rate: number; claims: Record<string, number> }
+// Subscribers are fixed at issue. A haircut changes only the amounts.
+// Reuse the ordered keys through the 36 auctions before maturity, including
+// after a merger. Expired issues are released with the world that owns them.
+const subscribers = new WeakMap<Lot, string[]>()
+function holders(lot: Lot) {
+  let keys = subscribers.get(lot)
+  if (!keys) {
+    keys = Object.keys(lot.claims)
+    subscribers.set(lot, keys)
+  }
+  return keys
+}
+type Sector = [number, number, number] // households, enterprises, financial institutions
+export type Treasury = {
+  lots: Lot[]
+  cash: number
+  escrow: number
+  premium: number
+  rate: number
+  baseRate: number
+  inflation: number
+  deflator: number
+  incomeRate: number
+  scar: number
+  policy: string
+  receipts: number
+  principal: Sector
+  purchases: Sector
+  coupons: Sector
+  redeemed: Sector
+  losses: Sector
+  maturity: number
+  issued: number
+  refinanced: number
+  missed: number
+  shortfall: number
+  paid: number
+  advance: number
+  stimulus: number
+}
+const vector = (): Sector => [0, 0, 0]
+const sector = (key: string) => (key === 'bank' ? 2 : key[0] === 'H' ? 0 : 1)
+const sum = (row: Sector) => row[0] + row[1] + row[2]
+
+// Preserve the principal on legacy saves. Do not credit anyone with cash
+// when recognizing an existing liability as a fixed-rate instrument.
+function opening(last: Budget | undefined, day: number): Lot[] {
+  const lots = last?.finance?.lots ?? []
+  const debt = last?.debt ?? 0
+  if (!debt) return []
+  const ledger = last?.finance
+  if (
+    ledger &&
+    Math.abs(sum(ledger.principal) - debt) <= 1e-9 * Math.max(debt, 1)
+  )
+    return lots
+  return [{ due: day + term, rate: 0.024, claims: { bank: debt } }]
+}
+
+// Legacy withdrawals and a takeover can change the investor's country.
+// Lot ownership follows the site, not the issuer. Claims whose holder no
+// longer exists are held in escrow and are never recycled into new bids.
+function credit(w: World, key: string, amount: number, book: Treasury) {
+  if (key === 'bank') {
+    book.cash += amount
+    return
+  }
+  const [, id, name] = key.split('/')
+  const b = w.bases[id]
+  if (b && b.status !== 'abandoned') {
+    if (key[0] === 'H') {
+      const h = b.households?.groups[Number(name)]
+      if (h) {
+        h.savings += amount
+        return
+      }
+    } else {
+      const x = b.businesses?.[name]
+      if (x && x.state !== '閉鎖') {
+        x.reserves += amount
+        return
+      }
+    }
+  }
+  book.escrow += amount
+}
+
+type Claim = { held: number; maturing: number; coupon: number; bid: number }
+type Auction = ReturnType<typeof openAuction>
+export function openAuction(
+  w: World,
+  f: Faction,
+  homes: Base[],
+  trend: number,
+  receipts: number,
+  unemployment: number,
+  war: boolean,
+  rate: number,
+) {
+  const last = f.budget,
+    previous = last?.finance
+  const prior = last?.debt ?? 0,
+    leverage = prior / Math.max(1, trend)
+  const real = f.accounts?.real ?? 0,
+    nominal = f.accounts?.gdp ?? 0
+  const deflator =
+    real > 0 && nominal > 0 ? nominal / real : (previous?.deflator ?? 1)
+  const inflation = previous
+    ? 0.85 * previous.inflation +
+      0.15 * clamp((deflator / previous.deflator - 1) / period, 0.12, -0.08)
+    : 0.015
+  const baseRate = clamp(
+    0.014 + 0.42 * inflation - 0.021 * unemployment,
+    0.06,
+    0.004,
+  )
+  const scar = (previous?.scar ?? 0) * 0.975
+  const premium = clamp(
+    0.001 +
+      0.006 * leverage ** 2 +
+      0.022 * Math.max(0, leverage - 1) +
+      Math.min(
+        0.03,
+        0.15 * Math.max(0, -(last?.balance ?? 0) / Math.max(1, trend) - 0.035),
+      ) +
+      (war ? 0.009 : 0) +
+      scar +
+      0.003 * (last?.stress ?? 0),
+    0.18,
+  )
+  const book: Treasury = {
+    lots: [],
+    cash: previous?.cash ?? Math.max(0, trend * 0.95 - prior),
+    escrow: previous?.escrow ?? 0,
+    rate: baseRate + premium,
+    baseRate,
+    premium,
+    deflator,
+    inflation,
+    scar,
+    incomeRate: rate,
+    receipts,
+    policy: '平常',
+    principal: vector(),
+    purchases: vector(),
+    coupons: vector(),
+    redeemed: vector(),
+    losses: vector(),
+    maturity: 0,
+    issued: 0,
+    refinanced: 0,
+    missed: 0,
+    shortfall: 0,
+    paid: 0,
+    advance: 0,
+    stimulus: 0,
+  }
+  const investors: Record<string, Claim> = {}
+  function account(key: string) {
+    return (investors[key] ??= { held: 0, maturing: 0, coupon: 0, bid: 0 })
+  }
+  let interest = 0
+  for (const lot of opening(last, w.day)) {
+    const mature = lot.due <= w.day
+    if (!mature) book.lots.push(lot)
+    for (const key of holders(lot)) {
+      const a = account(key),
+        amount = lot.claims[key]
+      a.held += amount
+      a.coupon += amount * lot.rate * period
+      interest += amount * lot.rate
+      if (mature) {
+        a.maturing += amount
+        book.maturity += amount
+      }
+    }
+  }
+  // The financial sector starts with an independent pool of liquid assets.
+  // It can only reinvest principal and coupons actually received thereafter.
+  const confidence = clamp(
+    1 -
+      3.5 * premium -
+      0.38 * Math.max(0, leverage - 1) -
+      0.04 * (last?.stress ?? 0),
+    1,
+  )
+  const appeal = clamp(0.65 + 14 * book.rate, 1.25, 0.6) * confidence
+  const bank = account('bank')
+  bank.bid = Math.min(Math.max(0, book.cash), trend * 0.012 * appeal)
+  let bids = bank.bid
+  for (const b of homes) {
+    const groups = b.households?.groups
+    if (groups)
+      for (let i = 0; i < groups.length; i++) {
+        const cash = groups[i].savings
+        if (!(cash > 0)) continue
+        const a = account('H/' + b.id + '/' + i)
+        a.bid = Math.min(
+          cash,
+          Math.max(0, Math.min(cash * 0.035, 0.25 * cash - a.held * 0.75)) *
+            appeal,
+        )
+        bids += a.bid
+      }
+    for (const name in b.businesses) {
+      const x = b.businesses[name]
+      if (
+        x.state === '閉鎖' ||
+        x.state === '休止' ||
+        x.profit <= 0 ||
+        x.arrears
+      )
+        continue
+      const cash = x.reserves - (x.payroll ?? 0) * 2
+      if (!(cash > 0)) continue
+      const a = account('C/' + b.id + '/' + name)
+      a.bid = Math.min(
+        cash,
+        Math.max(0, Math.min(cash * 0.025, 0.15 * cash - a.held * 0.85)) *
+          appeal,
+      )
+      bids += a.bid
+    }
+  }
+  return { book, investors, interest, confidence, bids }
+}
+
+export function clearAuction(
+  w: World,
+  f: Faction,
+  auction: Auction,
+  trend: number,
+  revenue: number,
+  subsidy: number,
+  planned: number,
+) {
+  const { book, investors, interest, confidence, bids } = auction
+  const old = f.budget
+  const treasury = (old?.reserves ?? 0) + revenue * period
+  const due = interest * period
+  // Keep a modest cash buffer independently of gross debt. Never create
+  // a financing crisis just because a target reserve was not reached.
+  const buffer = Math.min(trend * 0.012, revenue * 0.1)
+  const need = book.maturity + due + (subsidy + planned) * period - treasury
+  const requested = Math.max(0, need + buffer)
+  book.refinanced = Math.min(requested, book.maturity * confidence)
+  const borrowed = Math.min(requested - book.refinanced, bids)
+  book.issued = borrowed + book.refinanced
+  book.shortfall = Math.max(0, need - book.issued)
+  const rollover = book.maturity ? book.refinanced / book.maturity : 0
+  const fill = bids ? borrowed / bids : 0
+  // The enterprise ledger has already distributed subsidies this month.
+  // A shortage here is an explicit treasury overdraft, not a bond sale.
+  let cash = treasury + borrowed - subsidy * period
+  if (cash < 0) {
+    book.advance = -cash
+    book.cash += cash
+    cash = 0
+  }
+  book.paid = Math.min(cash, due)
+  cash -= book.paid
+  const principalDue = book.maturity - book.refinanced
+  const repaid = Math.min(principalDue, cash)
+  cash -= repaid
+  const executed = Math.min(planned, cash / period)
+  const reserves = Math.max(0, cash - executed * period)
+  const repayment = book.maturity ? repaid / book.maturity : 0
+  const coupon = due ? book.paid / due : 0
+  const sales: Lot = { due: w.day + term, rate: book.rate, claims: {} }
+  const overdue: Lot = { due: w.day + 30, rate: 0, claims: {} }
+  for (const key in investors) {
+    const a = investors[key],
+      i = sector(key)
+    const buy = a.bid * fill,
+      roll = a.maturing * rollover
+    const pay = a.coupon * coupon,
+      redeem = a.maturing * repayment
+    const arrears =
+      Math.max(0, a.coupon - pay) + Math.max(0, a.maturing - roll - redeem)
+    if (buy || roll) sales.claims[key] = buy + roll
+    if (arrears > 1e-12 * Math.max(1, a.held)) overdue.claims[key] = arrears
+    book.principal[i] +=
+      a.held - a.maturing + buy + roll + (overdue.claims[key] ?? 0)
+    book.purchases[i] += buy + roll
+    book.coupons[i] += pay
+    book.redeemed[i] += redeem
+    const flow = pay + redeem - buy
+    if (flow) credit(w, key, flow, book)
+  }
+  if (book.advance) {
+    overdue.claims.bank = (overdue.claims.bank ?? 0) + book.advance
+    book.principal[2] += book.advance
+  }
+  book.missed = due - book.paid + (principalDue - repaid) + book.advance
+  if (book.issued > 0) book.lots.push(sales)
+  if (Object.keys(overdue.claims).length) book.lots.push(overdue)
+  let debt = sum(book.principal)
+  const spending = executed + subsidy + interest
+  const failed = book.missed > 1e-10 * Math.max(1, trend)
+  const stressed = failed || (debt > 2.5 * trend && spending > revenue)
+  let stress = stressed ? (old?.stress ?? 0) + 1 : 0
+  const location = w.bases[f.capitalId]?.bodyId
+  if (stress === 1 && failed)
+    record(
+      w,
+      'crisis',
+      f.name + 'で国債の引受不足が発生し、政府の支払いが延滞',
+      [f.id],
+      location,
+    )
+  let writeOff = 0
+  if (stress >= 12 && debt > 0) {
+    const target = Math.min(debt * 0.7, trend * 1.2)
+    writeOff = debt - target
+    const keep = target / debt
+    for (const lot of book.lots)
+      for (const key of holders(lot)) lot.claims[key] *= keep
+    for (let i = 0; i < 3; i++) {
+      book.losses[i] = book.principal[i] * (1 - keep)
+      book.principal[i] *= keep
+    }
+    debt = target
+    if (!debt) book.lots = []
+    book.scar = 0.035
+    stress = 0
+    record(
+      w,
+      'crisis',
+      f.name +
+        'が債務を再編し、元本を' +
+        Math.round(writeOff * (w.usdPerCr ?? 1)).toLocaleString('ja-JP') +
+        ' Cr 減免',
+      [f.id],
+      location,
+    )
+  }
+  return { debt, reserves, spending, executed, stress, writeOff }
+}
+
+// When states unite, preserve both maturity schedules and individual claims.
+export function mergeTreasuries(
+  a: Budget,
+  b: Budget,
+  day: number,
+): Treasury | undefined {
+  const x = a.finance,
+    y = b.finance
+  if (!x && !y) return
+  const basis = x ?? y!
+  const out = { ...basis, lots: [...opening(a, day), ...opening(b, day)] }
+  if (x && y) {
+    const weight = a.trend / Math.max(1e-12, a.trend + b.trend)
+    for (const k of [
+      'premium',
+      'baseRate',
+      'rate',
+      'inflation',
+      'deflator',
+      'incomeRate',
+    ] as const)
+      out[k] = weight * x[k] + (1 - weight) * y[k]
+    for (const k of [
+      'cash',
+      'escrow',
+      'receipts',
+      'maturity',
+      'issued',
+      'refinanced',
+      'missed',
+      'shortfall',
+      'paid',
+      'advance',
+      'stimulus',
+    ] as const)
+      out[k] = x[k] + y[k]
+    for (const k of ['coupons', 'redeemed', 'purchases', 'losses'] as const)
+      out[k] = [x[k][0] + y[k][0], x[k][1] + y[k][1], x[k][2] + y[k][2]]
+    out.scar = Math.max(x.scar, y.scar)
+  }
+  out.principal = vector()
+  for (const lot of out.lots)
+    for (const key of holders(lot))
+      out.principal[sector(key)] += lot.claims[key]
+  return out
+}

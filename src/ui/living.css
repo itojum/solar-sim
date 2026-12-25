@@ -1,0 +1,106 @@
+.living {
+  display: grid;
+  grid-template-columns: 1.1fr repeat(5, minmax(0, 1fr));
+  gap: 12px 22px;
+  align-items: center;
+  background: linear-gradient(105deg, #102b38, #0e1b2b 65%);
+  border: 1px solid var(--an-stroke);
+  border-radius: 10px;
+  padding: 16px 20px;
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+}
+.living span,
+.living b,
+.living strong {
+  display: block;
+}
+.living span,
+.living strong small {
+  font-size: 12px;
+  color: #a7bdcd;
+}
+.living strong {
+  color: #7fe3db;
+  font-size: 24px;
+  margin-top: 3px;
+}
+.living b {
+  margin: 3px 0 6px;
+  color: #e1f0f8;
+  font-size: 15px;
+}
+.living i {
+  display: block;
+  height: 4px;
+  border-radius: 3px;
+  background: #263b51;
+}
+.living p {
+  grid-column: 1/-1;
+  font-size: 12px;
+  line-height: 1.65;
+  color: #9fb6c7;
+  margin: 0;
+}
+@media (max-width: 1080px) {
+  .living {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+.living .livingLabor {
+  grid-column: 1/-1;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px 20px;
+  padding-top: 12px;
+  border-top: 1px solid var(--an-stroke);
+}
+.living .livingLabor > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+}
+.living .livingLabor b {
+  margin: 0;
+  font-weight: 500;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.living .livingNoLabor {
+  color: #c8d8ea;
+}
+@media (max-width: 1080px) and (min-width: 730px) {
+  .living {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@media (max-width: 900px) {
+  .living .livingLabor {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+.livingNeeds {
+  grid-column: 1/-1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 24px;
+  align-items: baseline;
+  border-top: 1px solid var(--an-stroke);
+  padding-top: 10px;
+  color: var(--an-muted);
+  font-size: 13px;
+}
+.livingNeeds b,
+.living .livingNeeds b {
+  display: inline;
+  color: #7fe3db;
+  font-size: 14px;
+  font-weight: 500;
+  margin-left: 5px;
+}
+.householdPanel .livingNeeds {
+  margin-top: 12px;
+}

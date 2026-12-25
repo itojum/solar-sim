@@ -1,0 +1,61 @@
+.methodPanel {
+  margin: 14px 0;
+  padding: 14px 16px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--an-muted);
+  background: #0a1726;
+  border: 1px solid var(--an-stroke);
+  border-radius: 8px;
+}
+.methodPanel .methodHeading,
+.methodQuote,
+.methodQuote label {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  align-items: center;
+}
+.methodPanel .methodHeading svg,
+.methodPanel .methodHeading strong {
+  color: var(--an-active);
+}
+.methodPanel small {
+  font-size: 12px;
+}
+.methodPanel .methodHeading small,
+.methodQuote small {
+  margin-left: auto;
+}
+.methodFlow {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(145px, 100%), 1fr));
+  gap: 10px;
+  margin: 12px 0 4px;
+}
+.methodFlow div {
+  display: grid;
+  align-content: start;
+  gap: 3px;
+}
+.methodFlow em {
+  font-style: normal;
+  color: #f2c782;
+}
+.methodPanel b {
+  color: #e7f4ff;
+  font-weight: 500;
+}
+.methodFlow b {
+  font-size: 15px;
+}
+.methodQuote {
+  border-top: 1px solid var(--an-stroke);
+  padding-top: 10px;
+  margin-top: 12px;
+}
+.methodQuote progress {
+  width: 7rem;
+  height: 6px;
+  accent-color: var(--an-active);
+}

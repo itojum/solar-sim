@@ -1,0 +1,83 @@
+import { expect, it } from 'vitest'
+import { createWorld, step } from './index'
+import { depreciate, replacement } from './capital'
+import { openBank, workout } from './credit'
+import { settleCash } from './business'
+import type { Business } from './types'
+
+function fixture() {
+  const w = createWorld(42)
+  for (let i = 0; i < 30; i++) step(w)
+  const b = w.bases.b0
+  const shop: Business = {
+    state: '稼働',
+    rate: 1,
+    profit: 0,
+    reason: '',
+    losses: 0,
+    reserves: 0,
+    payroll: 4,
+    revenue: 10,
+    cost: 10,
+    capacity: 25,
+  }
+  b.businesses = { 試験: shop }
+  delete b.capital
+  b.factories = ['試験']
+  return { w, b, shop }
+}
+
+it('values plant once, restores its worn portion and excludes paid replacements from additional investment', () => {
+  const { b, shop } = fixture()
+  depreciate(b)
+  const initial = shop.originalBase!
+  expect(initial).toBe(180)
+  expect(b.capital!.legacyWear).toBeCloseTo(2.7)
+  expect(b.capital!.legacyStock).toBeCloseTo(177.3)
+  replacement(b, shop, 5)
+  expect(shop.capitalBase).toBeCloseTo(initial)
+  expect(b.capital!.stock).toBeCloseTo(2.3)
+  expect(b.capital!.pending).toBe(0)
+  shop.revenue = 1000
+  depreciate(b)
+  expect(shop.originalBase).toBe(initial)
+})
+it('extends a single funded short-term loan and settles the claim at the following closing', () => {
+  const { w, b, shop } = fixture()
+  const bank = openBank()
+  bank.cash = 40
+  bank.equity = 10
+  bank.deposits = 30
+  shop.profit = -2
+  settleCash(b, shop)
+  expect(shop.delinquent).toBe(1)
+  workout(w, b, bank)
+  workout(w, b, bank)
+  expect(bank.book).toHaveLength(1)
+  expect(bank.cash + bank.loans).toBe(40)
+  expect(shop.reserves).toBe(2)
+  shop.profit = 0
+  settleCash(b, shop)
+  expect(shop.disbursed).toBe(6)
+  expect(shop.arrears).toBe(0)
+  expect(shop.delinquent).toBe(0)
+})
+it('liquidates a persistently insolvent manufacturer and distinguishes unpaid losses from cash recovery', () => {
+  const { w, b, shop } = fixture()
+  Object.assign(shop, {
+    workers: 10,
+    reserves: 2,
+    arrears: 12,
+    delinquent: 12,
+    losses: 12,
+  })
+  const assets = () => b.households!.groups.reduce((v, g) => v + g.savings, 0)
+  const before = assets()
+  workout(w, b, openBank())
+  expect(shop.state).toBe('閉鎖')
+  expect(shop.workers).toBe(0)
+  expect(shop.writtenOffWages).toBe(10)
+  expect(shop.arrears).toBe(0)
+  expect(assets() - before).toBeCloseTo(2)
+  expect(b.factories).toHaveLength(0)
+})

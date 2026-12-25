@@ -1,0 +1,74 @@
+.producerPanel {
+  background: #0c1b2b;
+  border: 1px solid #213950;
+  border-radius: 9px;
+  padding: 16px;
+  margin: 14px 0;
+}
+.producerPanel .an-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  align-items: center;
+}
+.producerPanel .an-switch {
+  margin-left: auto;
+}
+.producerGrid {
+  display: grid;
+  grid-template-columns: minmax(210px, 32%) 1fr;
+  gap: 24px;
+  align-items: center;
+  padding: 14px 0;
+}
+.producerWheel {
+  display: grid;
+  place-items: center;
+  width: min(100%, 220px);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  justify-self: center;
+}
+.producerWheel > div {
+  border-radius: 50%;
+  width: 72%;
+  aspect-ratio: 1;
+  background: #0c1b2b;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 4px;
+  color: #9ab4cb;
+  text-align: center;
+}
+.producerWheel b {
+  color: #edfbff;
+  font-size: clamp(14px, 1.5vw, 21px);
+  overflow-wrap: anywhere;
+  max-width: 142px;
+}
+.producerRows {
+  max-height: 280px;
+  overflow: auto;
+}
+.producerRows i {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  margin-right: 10px;
+}
+.producerRows tr:focus,
+.producerRows tr:hover {
+  background: #183249;
+  outline: none;
+}
+.producerRows tr td:last-child {
+  color: #74dffb;
+  font-weight: 600;
+}
+@media (max-width: 780px) {
+  .producerGrid {
+    grid-template-columns: 1fr;
+  }
+}

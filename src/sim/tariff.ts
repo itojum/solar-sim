@@ -1,0 +1,245 @@
+import { marketAccess } from './tradeAccess'
+import { negotiate, tiers } from './treaties'
+import {
+  reviewSafeguards,
+  safeguard,
+  expireSafeguards,
+  reviewDelay,
+} from './safeguard'
+import { assessDuties, nationalCapacity } from './dutyPolicy'
+import { relationKey, record, START_DAY } from './core'
+import type { World, Faction } from './types'
+export const policies = [
+  '自由貿易',
+  '輸出主導',
+  '産業保護',
+  '自給優先',
+  '軍事経済',
+  '資源輸出',
+] as const
+export type Policy = (typeof policies)[number]
+export function stance(f: Faction): Policy {
+  const v = f.values
+  if (v.trade >= 77) return '自由貿易'
+  if (v.military >= 76) return '軍事経済'
+  if (v.autonomy >= 75) return '自給優先'
+  if (v.expansion >= 70) return '資源輸出'
+  return v.trade >= 50 ? '輸出主導' : '産業保護'
+}
+const baseRates: Record<Policy, number> = {
+  自由貿易: 0.03,
+  輸出主導: 0.08,
+  産業保護: 0.19,
+  自給優先: 0.27,
+  軍事経済: 0.16,
+  資源輸出: 0.1,
+}
+export function regime(
+  w: World,
+  seller: string,
+  buyer: string,
+  key = relationKey(seller, buyer),
+) {
+  const access = marketAccess(w, seller, buyer, key)
+  if (access !== '通常通商') return access
+  // Suspend preferences immediately, even before the next treaty review.
+  if ((w.relations[key] ?? 0) < 15) return '通常通商'
+  const f = w.factions[buyer]
+  if (f.customsPartner === seller && tariffPartner(w, f)) return '関税同盟'
+  const level = w.treaties?.[key]?.level ?? 0
+  return level === 3 ? '通常通商' : tiers[level]
+}
+function concession(
+  w: World,
+  key: string,
+  buyer: string,
+  item: number,
+  status: string,
+) {
+  if (status === '通常通商') return 1
+  const side = w.treaties?.[key]?.sides[buyer]
+  if (status === '自由貿易協定' && side && !side.protected.includes(item))
+    return 0
+  if (status === '優遇貿易協定' && side?.preferred.includes(item)) return 0.5
+  return 1
+}
+export function emergencyDuty(w: World, f: Faction, item: number) {
+  if (ceiling(item) === 0.05) return
+  const local = safeguard(w, f, item),
+    partner = tariffPartner(w, f)
+  const shared = partner && safeguard(w, partner, item)
+  return shared && shared.rate > (local?.rate ?? 0) ? shared : local
+}
+export function tariff(w: World, seller: string, buyer: string, item: number) {
+  if (seller === buyer) return 0
+  const key = relationKey(seller, buyer)
+  const status = regime(w, seller, buyer, key)
+  if (status === '国内' || status === '宗主国・属国' || status === '関税同盟')
+    return 0
+  if (status === '全面禁輸') return Infinity
+  if ((item >= 37 || item === 13) && (w.relations[key] ?? 0) < 45)
+    return Infinity
+  if (isStrategic(item) && (w.relations[key] ?? 0) < 15) return Infinity
+  if (status === '経済制裁') return ceiling(item) === 0.05 ? 0.05 : 0.65
+  const f = w.factions[buyer]
+  const base =
+    ordinaryTariff(w, f, item) * concession(w, key, buyer, item, status)
+  return Math.min(ceiling(item), base + (emergencyDuty(w, f, item)?.rate ?? 0))
+}
+export function treatyInfo(
+  w: World,
+  seller: string,
+  buyer: string,
+  item: number,
+) {
+  const key = relationKey(seller, buyer),
+    t = w.treaties?.[key]
+  const status = regime(w, seller, buyer)
+  const scale = concession(w, key, buyer, item, status)
+  const canApply =
+    status === '通常通商' ||
+    status === '優遇貿易協定' ||
+    status === '自由貿易協定'
+  const allowed = Number.isFinite(tariff(w, seller, buyer, item))
+  const duty =
+    canApply && allowed ? emergencyDuty(w, w.factions[buyer], item) : undefined
+  if (!t && !duty) return
+  const emergency = duty
+    ? Math.max(
+        0,
+        Math.min(
+          duty.rate,
+          ceiling(item) - ordinaryTariff(w, w.factions[buyer], item) * scale,
+        ),
+      )
+    : 0
+  const treatment = !allowed
+    ? '禁輸'
+    : !canApply
+      ? status
+      : scale === 0
+        ? '協定免税'
+        : scale === 0.5
+          ? '優遇・半減'
+          : status === '自由貿易協定'
+            ? '保護品目'
+            : status === '優遇貿易協定'
+              ? '優遇対象外'
+              : '通常税率'
+  return {
+    reason:
+      !canApply && status !== '関税同盟'
+        ? status
+        : (t?.reason ?? '二国間の取引実績なし'),
+    balance: t?.sides[buyer].balance ?? 0,
+    benefit: t?.sides[buyer].benefit ?? 0,
+    otherBenefit: t?.sides[seller].benefit ?? 0,
+    treatment,
+    emergency,
+    until: emergency ? duty?.until : undefined,
+    periods: t?.periods ?? 0,
+  }
+}
+function isStrategic(item: number) {
+  return item >= 34 || item === 13 || item === 21 || item === 26
+}
+function ceiling(item: number) {
+  return item === 0 || item === 3 || item === 5 || item === 28 ? 0.05 : 0.55
+}
+export function standardTariff(f: Faction, item: number) {
+  const rate = baseRates[f.policy ?? stance(f)]
+  if (ceiling(item) === 0.05) return Math.min(0.05, rate)
+  const strategic = isStrategic(item)
+  return (
+    Math.round(
+      100 * Math.min(0.55, rate * (item < 15 ? 0.55 : strategic ? 1.55 : 1.1)),
+    ) / 100
+  )
+}
+function nationalTariff(f: Faction, item: number) {
+  return Math.min(
+    ceiling(item),
+    Math.max(0, standardTariff(f, item) + (f.duties?.adjustment[item] ?? 0)),
+  )
+}
+export function tariffPartner(w: World, f: Faction): Faction | undefined {
+  const partner = f.customsPartner && w.factions[f.customsPartner]
+  return partner &&
+    !partner.mergedInto &&
+    partner.customsPartner === f.id &&
+    (w.relations[relationKey(f.id, partner.id)] ?? 0) >= 80 &&
+    !w.wars.some(
+      (r) =>
+        relationKey(r.attacker, r.defender) === relationKey(f.id, partner.id),
+    )
+    ? partner
+    : undefined
+}
+export function ordinaryTariff(w: World, f: Faction, item: number) {
+  const partner = tariffPartner(w, f)
+  const national = nationalTariff(f, item)
+  return partner ? (national + nationalTariff(partner, item)) / 2 : national
+}
+// Quarter-by-quarter reassessment. Supply pressure and budget constraints can
+// outweigh a nation's usual preferences. Treaty status follows diplomacy.
+export function reviewPolicies(w: World) {
+  if ((w.day - START_DAY) % 90 !== 0) return
+  const capacity = nationalCapacity(w)
+  const members = Object.values(w.factions).filter((f) => !f.mergedInto)
+  for (const f of members) {
+    f.policy ??= stance(f)
+    f.tradeCabinet ??= {
+      since: w.day,
+      reviews: 0,
+      pressure: w.bases[f.capitalId]?.welfare ?? 1,
+    }
+    assessDuties(w, f, capacity[f.id], standardTariff, ceiling)
+  }
+  if (w.day > START_DAY) negotiate(w, members)
+}
+
+// Quarterly evidence, but national calendars for decisions and real-time
+// expiration. A brief local shortage is not a permanent change of mandate.
+export function tradeCalendar(w: World) {
+  const elapsed = w.day - START_DAY
+  for (const id in w.factions) {
+    const f = w.factions[id]
+    if (f.mergedInto) continue
+    const hearing = elapsed % 90 === reviewDelay(w, f)
+    if (!hearing) {
+      if (f.safeguards) expireSafeguards(w, f)
+      continue
+    }
+    reviewSafeguards(w, f)
+    const b = w.bases[f.capitalId]
+    const cabinet = (f.tradeCabinet ??= {
+      since: w.day,
+      reviews: 0,
+      pressure: b?.welfare ?? 1,
+    })
+    const war = w.wars.some((x) => x.attacker === f.id || x.defender === f.id)
+    cabinet.pressure += 0.45 * ((b?.welfare ?? 1) - cabinet.pressure)
+    const shortage = cabinet.pressure < (f.policy === '自由貿易' ? 0.78 : 0.52)
+    const next = war ? '軍事経済' : shortage ? '自由貿易' : stance(f)
+    if (next === f.policy) {
+      cabinet.candidate = undefined
+      cabinet.reviews = 0
+      continue
+    }
+    cabinet.reviews = cabinet.candidate === next ? cabinet.reviews + 1 : 1
+    cabinet.candidate = next
+    if (!war && (cabinet.reviews < 2 || w.day - cabinet.since < 360)) continue
+    if (f.policy && b)
+      record(
+        w,
+        'diplomacy',
+        f.name + 'が通商方針を「' + next + '」に変更',
+        [f.id],
+        b.bodyId,
+      )
+    f.policy = next
+    cabinet.since = w.day
+    cabinet.candidate = undefined
+    cabinet.reviews = 0
+  }
+}

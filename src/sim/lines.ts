@@ -1,0 +1,149 @@
+import type { Base, World } from './types'
+import { separation } from './strategy'
+import { resources } from './core'
+import { tariff } from './tariff'
+
+export type SupplyLine = {
+  from: string
+  to: string
+  item: number
+  start: number
+  last: number
+  interval: number
+  quantity: number
+  trips: number
+  profit: number
+  next: number
+  misses: number
+  seller: string
+  buyer: string
+}
+export const lineKey = (a: Base, b: Base, item: number) =>
+  a.id + '|' + b.id + '|' + item
+
+// Cargo handling is independent of construction: an imported ship can
+// operate from a small landing pad even without local hull production.
+export function berths(b: Base) {
+  if (
+    b.blockade ||
+    b.status === 'abandoned' ||
+    b.status === 'evacuating' ||
+    b.damage >= 0.7
+  )
+    return 0
+  return Math.max(
+    1,
+    Math.floor(
+      (1 + Math.log10(1 + (b.industry ?? 0)) + (b.facilities[5]?.level ?? 0)) *
+        (1 - b.damage) *
+        (b.maintenancePaid ?? 1),
+    ),
+  )
+}
+export function lineDemand(b: Base, item: number) {
+  const p = b.plant
+  if (!p) return 0
+  const deficit = item < 5 ? Math.max(0, -b.balance[resources[item]] * 30) : 0
+  return Math.max(deficit, p.used[item] - p.made[item], p.used[item] * 0.2)
+}
+export function recordShipment(
+  w: World,
+  a: Base,
+  b: Base,
+  item: number,
+  quantity: number,
+  profit: number,
+) {
+  const demand = lineDemand(b, item)
+  const key = lineKey(a, b, item)
+  const lines = (w.lines ??= {})
+  const old = lines[key]
+  if (!(demand > 0) || !(profit > 0)) return
+  const interval = Math.max(
+    30,
+    Math.min(360, 30 * Math.ceil(quantity / demand)),
+  )
+  lines[key] = {
+    from: a.id,
+    to: b.id,
+    item,
+    seller: a.ownerId,
+    buyer: b.ownerId,
+    start: old?.start ?? w.day,
+    last: w.day,
+    interval,
+    quantity,
+    trips: (old?.trips ?? 0) + 1,
+    profit,
+    next: w.day + interval,
+    misses: 0,
+  }
+}
+// A framework agreement reserves priority, never guarantees an unprofitable
+// sailing. Reprice on each renewal and release idle capacity after six reviews.
+export function reviewLines(w: World) {
+  const due: SupplyLine[] = []
+  for (const key in w.lines) {
+    const l = w.lines[key],
+      a = w.bases[l.from],
+      b = w.bases[l.to]
+    if (
+      !a ||
+      !b ||
+      l.seller !== a.ownerId ||
+      l.buyer !== b.ownerId ||
+      a.status === 'abandoned' ||
+      b.status === 'abandoned' ||
+      !Number.isFinite(tariff(w, a.ownerId, b.ownerId, l.item)) ||
+      l.misses >= 6
+    ) {
+      delete w.lines[key]
+      continue
+    }
+    if (l.next <= w.day) due.push(l)
+  }
+  return due.sort((a, b) => a.next - b.next || b.profit - a.profit)
+}
+export function defer(w: World, l: SupplyLine) {
+  if (w.lines?.[l.from + '|' + l.to + '|' + l.item] !== l) return
+  l.misses++
+  l.next = w.day + Math.min(90, 30 * l.misses)
+}
+// Private working capital: cash and trade credit against value added.
+// Account for funds already tied up until cargo is delivered.
+export function credit(w: World, b: Base) {
+  const f = w.factions[b.ownerId]
+  return Math.max(
+    0,
+    (f.budget?.reserves ?? 0) * 0.12 +
+      Math.max(0, f.accounts?.gdp ?? 0) * 0.04 +
+      Math.max(0, f.tradeProfit ?? 0) * 0.02,
+  )
+}
+export function handlingRoom(w: World, b: Base) {
+  const h = b.handling
+  return berths(b) - (h && w.day - h.day < 30 ? h.count : 0)
+}
+export function reserveHandling(w: World, b: Base) {
+  if (!b.handling || w.day - b.handling.day >= 30)
+    b.handling = { day: w.day, count: 0 }
+  b.handling.count++
+}
+
+// Rotate distant prospecting across months. Existing agreements are always
+// reviewed on their due date. Never delay a local sale or an emergency.
+export function survey(
+  w: World,
+  a: Base,
+  b: Base,
+  period = Math.floor(w.day / 30),
+) {
+  const distance = separation(a.bodyId, b.bodyId)
+  if (distance < 0.1) return true
+  const spacing = Math.min(8, 2 + Math.ceil(distance))
+  return (
+    (period + Number(a.id.slice(1)) * 7 + Number(b.id.slice(1)) * 11) %
+      spacing ===
+    0
+  )
+}

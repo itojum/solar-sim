@@ -1,0 +1,83 @@
+import { it, expect } from 'vitest'
+import { createWorld, coldWorld } from './index'
+import { recruit, reconcileWorkforce, laborSnapshot, workforce } from './labor'
+import { livingStandard } from './living'
+import { closeBudget } from './budget'
+import { initializeAccounts } from './accounts'
+import { YEAR } from './core'
+import { incomeRate } from './tax'
+
+it('reallocates a finite local workforce to better wage offers', () => {
+  const b = coldWorld(2026).bases.b0
+  b.population = 2000
+  // Only small colonies release staff immediately when shifts change.
+  b.kind = 'colony'
+  b.industry = 5
+  recruit(b, 1)
+  const other = structuredClone(b)
+  b.businesses!.浄水施設.wage! *= 2
+  for (const city of [b, other]) {
+    recruit(city, 1)
+    let total = 0
+    for (const x of Object.values(city.businesses!)) {
+      expect(x.workers).toBeLessThanOrEqual(x.openings!)
+      expect(Number.isInteger(x.workers)).toBe(true)
+      total += x.workers!
+    }
+    expect(total).toBe(960)
+    expect(city.labor!.unemployed).toBe(0)
+  }
+  expect(b.businesses!.浄水施設.workers).toBeGreaterThan(
+    other.businesses!.浄水施設.workers!,
+  )
+})
+it('tracks layoffs, income and unemployment without clawing back earned wages', () => {
+  const b = coldWorld(2026).bases.b0
+  recruit(b, 1)
+  const l = b.labor!,
+    payroll = l.payroll,
+    score = livingStandard([b])!.score
+  l.payroll *= 0.5
+  expect(livingStandard([b])!.score).toBeLessThan(score)
+  l.payroll = payroll
+  for (const x of Object.values(b.businesses!)) x.state = '閉鎖'
+  reconcileWorkforce(b)
+  expect(l.unemployed).toBe(l.force)
+  expect(l.unemployment).toBe(1)
+  expect(l.payroll).toBe(payroll)
+  expect(livingStandard([b])!.score).toBeLessThan(score)
+  recruit(b, 1)
+  expect(b.labor!.incomeTax).toBe(0)
+})
+it('caps employment after a population shock and excludes visitors and robots', () => {
+  const b = createWorld(2026).bases.b0
+  recruit(b, 1)
+  b.population = 351
+  b.visitors = 5000
+  reconcileWorkforce(b)
+  expect(b.labor!.employed).toBe(168)
+  b.unmanned = true
+  expect(workforce(b)).toBe(0)
+  recruit(b, 5)
+  expect(b.labor!.payroll).toBe(0)
+})
+it('posts payroll taxes once per owner and records historical employment', () => {
+  const w = coldWorld(2026)
+  initializeAccounts(w)
+  const b = w.bases.b0
+  recruit(b, 1)
+  const payroll = Object.values(b.businesses!).reduce(
+    (s, x) => s + x.workers! * x.wage!,
+    0,
+  )
+  closeBudget(w)
+  expect(w.factions[b.ownerId].budget!.income).toBeCloseTo(
+    (payroll * incomeRate * YEAR) / 30,
+  )
+  const history = laborSnapshot(w)
+  expect(history[b.ownerId]).toEqual(history[b.id])
+  expect(history[b.bodyId]).toEqual(history[b.id])
+  b.ownerId = 'new'
+  expect(history.new).toBeUndefined()
+  expect(laborSnapshot(w).new).toEqual(history[b.id])
+})

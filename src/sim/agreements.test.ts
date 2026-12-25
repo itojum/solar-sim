@@ -1,0 +1,100 @@
+import { expect, it } from 'vitest'
+import { createWorld, relationKey } from './index'
+import { commerce, settleContract } from './commerce'
+import { found } from './economy'
+import { lineKey } from './lines'
+import { retention } from './products'
+
+function pair(space = false) {
+  const w = createWorld(2026),
+    a = w.bases.b0,
+    b = space
+      ? found(w, w.factions.f1, 'colony', 'moon', '月面基地', 50000)
+      : w.bases.b1
+  for (const x of Object.values(w.bases))
+    if (x !== a && x !== b) x.blockade = 'f0'
+  w.relations[relationKey(a.ownerId, b.ownerId)] = 95
+  const i = 21,
+    p = a.plant!,
+    q = b.plant!
+  p.target[i] = q.target[i] = 10000
+  p.stock[i] = 11000
+  q.stock[i] = 8400
+  p.price[i] = 14
+  p.unitCost![i] = 12
+  q.price[i] = 46
+  q.productionCost![i] = 45
+  q.made[i] = q.used[i] = 300
+  const key = lineKey(a, b, i)
+  commerce(w)
+  return { w, a, b, p, q, i, key, terms: w.agreements![key] }
+}
+it('prices local terms once, fulfills an actual recurrent order and renegotiates only on expiry', () => {
+  const { w, a, p, q, i, terms } = pair()
+  expect(terms.delivered).toBe(300)
+  expect(a.supplyOrders![i]).toBe(60)
+  const price = terms.unitPrice
+  const before = q.stock[i],
+    supply = p.stock[i]
+  q.price[i] = 80
+  q.productionCost![i] = 80
+  w.day = terms.next
+  commerce(w)
+  expect(q.stock[i] - before).toBe(terms.quantity)
+  expect(supply - p.stock[i]).toBe(terms.quantity)
+  expect(terms.unitPrice).toBe(price)
+  expect(terms.delivered).toBe(terms.ordered)
+  w.day = terms.expires
+  commerce(w)
+  expect(terms.renewals).toBe(1)
+  expect(terms.expires).toBe(w.day + 360)
+  expect(terms.unitPrice).toBeGreaterThan(price)
+})
+it('does not create supply, ship at a loss or retain a cancelled order', () => {
+  const { w, a, p, q, i, terms } = pair()
+  const before = q.stock[i]
+  p.price[i] = terms.unitPrice + 1
+  for (let n = 0; n < 6; n++) {
+    w.day = terms.next
+    commerce(w)
+    if (n === 0) expect(terms.state).toBe('保留')
+  }
+  expect(terms.state).toBe('終了')
+  expect(q.stock[i]).toBe(before)
+  expect(a.supplyOrders![i]).toBe(0)
+})
+it('stops embargoed contracts immediately and cancels future production orders', () => {
+  const { w, a, b, i, terms } = pair()
+  w.relations[relationKey(a.ownerId, b.ownerId)] = -20
+  w.day++
+  commerce(w)
+  expect(terms.state).toBe('終了')
+  expect(a.supplyOrders![i]).toBe(0)
+})
+it.each([true, false])(
+  'counts physical arrivals against a booked space shipment exactly once, success=%s',
+  (success) => {
+    const { w, a, b, q, i, terms } = pair(true)
+    const s = Object.values(w.ships).find(
+      (s) => s.agreement?.key === lineKey(a, b, i),
+    )!
+    expect(terms.delivered).toBe(0)
+    expect(terms.inTransit).toBe(terms.ordered)
+    expect(w.unposted?.filter((d) => d.item === i) ?? []).toHaveLength(0)
+    const before = q.stock[i]
+    const expected = success
+      ? Math.min(
+          q.target[i] - before,
+          terms.ordered * retention(i, s.route!.arrive - s.route!.depart),
+        )
+      : 0
+    q.price[i] = 1
+    w.day = s.route!.arrive
+    settleContract(w, s, success)
+    settleContract(w, s, success)
+    expect(terms.inTransit).toBe(0)
+    expect(terms.delivered).toBeCloseTo(expected)
+    expect(q.stock[i] - before).toBeCloseTo(expected)
+    expect(w.unposted!.at(-1)!.value).toBeCloseTo(terms.unitPrice * expected)
+  },
+)

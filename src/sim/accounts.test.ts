@@ -1,0 +1,120 @@
+import { it, expect } from 'vitest'
+import { createWorld, step } from './index'
+import { relationKey, YEAR } from './core'
+import { tariff } from './tariff'
+import {
+  bookSale,
+  closeAccounts,
+  gdpSnapshot,
+  initializeAccounts,
+} from './accounts'
+import { closeBudget, fiscalSnapshot } from './budget'
+
+it('credits the importing treasury once and keeps sales out of gross value added', () => {
+  const w = createWorld(23),
+    seller = w.bases.b0,
+    buyer = w.bases.b1
+  w.relations[relationKey('f0', 'f1')] = 40
+  const rate = tariff(w, 'f0', 'f1', 21)
+  expect(rate).toBeGreaterThan(0)
+  expect(Number.isFinite(rate)).toBe(true)
+  bookSale(w, seller, buyer, 21, 100, 12, 800)
+  closeAccounts(w)
+  closeBudget(w)
+  const a = w.factions.f1.accounts!,
+    b = w.factions.f1.budget!
+  expect(a.imports).toBeCloseTo((1200 * YEAR) / 30)
+  expect(a.imports).toBe(w.factions.f0.accounts!.exports)
+  expect(a.gdp).toBe(0)
+  expect(b.customs).toBeCloseTo(a.imports * rate)
+  expect((b.customs * 30) / YEAR).toBeCloseTo(w.deals![0].tariff)
+  expect(b.reserves).toBeCloseTo(1200 * rate)
+  expect(fiscalSnapshot(w)!.f1[3]).toBe(b.customs)
+  closeAccounts(w)
+  expect(w.factions.f1.accounts!.customs).toBe(0)
+})
+it('respects domestic trade, trade agreements, export controls and embargoes', () => {
+  const w = createWorld(45),
+    k = relationKey('f0', 'f1')
+  expect(tariff(w, 'f0', 'f0', 38)).toBe(0)
+  w.relations[k] = 66
+  expect(tariff(w, 'f0', 'f1', 21)).toBeGreaterThan(0)
+  w.relations[k] = -25
+  expect(tariff(w, 'f0', 'f1', 21)).toBe(Infinity)
+  expect(tariff(w, 'f0', 'f1', 3)).toBeLessThan(tariff(w, 'f0', 'f1', 30))
+  w.relations[k] = -60
+  expect(tariff(w, 'f0', 'f1', 3)).toBe(Infinity)
+})
+it('adds GDP from the same base ledgers, and reconciles debt and reserves every period', () => {
+  const w = createWorld(2026)
+  const net: Record<string, number> = {}
+  for (let i = 1; i <= 720; i++) {
+    step(w)
+    if (i % 30) continue
+    for (const f of Object.values(w.factions)) {
+      const b = f.budget!,
+        a = f.accounts!
+      expect(a.gdp).toBeCloseTo(a.gross - a.intermediate, 3)
+      net[f.id] = (net[f.id] ?? 0) + ((b.revenue - b.spending) * 30) / YEAR
+      expect(b.reserves - b.debt).toBeCloseTo(net[f.id], 3)
+    }
+    for (const key of ['real', 'gdp'] as const) {
+      const { nation, body, base } = gdpSnapshot(w, key)!
+      const total = (m: Record<string, number>) =>
+        Object.values(m).reduce((x, y) => x + y, 0)
+      expect(total(nation)).toBeCloseTo(total(body), 3)
+      expect(total(nation)).toBeCloseTo(total(base), 3)
+    }
+  }
+  expect(w.deals!.length).toBeGreaterThan(0)
+  expect(w.deals!.some((d) => d.tariff > 0 && d.seller !== d.buyer)).toBe(true)
+})
+it('initializes old inventories once without overwriting saved accounts', () => {
+  const w = createWorld(1),
+    b = w.bases.b0
+  delete b.plant
+  delete b.meter
+  initializeAccounts(w)
+  b.plant!.stock[21] = 123
+  initializeAccounts(w)
+  expect(b.plant!.stock[21]).toBe(123)
+})
+it('reduces principal after sustained insolvency without booking revenue', () => {
+  const w = createWorld(998)
+  closeAccounts(w)
+  const f = w.factions.f0
+  f.accounts!.gdp = 100
+  closeBudget(w)
+  Object.assign(f.budget!, { debt: 1000, reserves: 0, stress: 0 })
+  for (let i = 1; i < 12; i++) {
+    w.day += 30
+    closeBudget(w)
+    expect(f.budget!.balance).toBeLessThan(0)
+    expect(f.budget!.stress).toBe(i)
+    expect(f.budget!.writeOff).toBe(0)
+  }
+  w.day += 30
+  closeBudget(w)
+  expect(f.budget!.writeOff).toBeGreaterThan(880)
+  expect(f.budget!.debt).toBeCloseTo(120)
+  expect(f.budget!.revenue).toBeLessThan(100)
+})
+it('retains international totals when the latest receipts expire, excluding failed and internal transfers', () => {
+  const w = createWorld(2026),
+    a = w.bases.b0,
+    b = w.bases.b1
+  w.relations[relationKey(a.ownerId, b.ownerId)] = 80
+  for (let i = 0; i < 82; i++) bookSale(w, a, b, 0, 2, 3, 0)
+  bookSale(w, a, b, 0, 0, 3, 0)
+  bookSale(w, a, a, 0, 1, 3, 0)
+  expect(w.deals).toHaveLength(80)
+  for (const id of [b.id, b.bodyId, b.ownerId])
+    expect(w.tradeRecord!.imports[id]).toEqual({
+      count: 82,
+      amount: 492,
+      last: w.day,
+    })
+  expect(w.tradeRecord!.exports[a.ownerId]).toEqual(
+    w.tradeRecord!.imports[b.ownerId],
+  )
+})

@@ -1,0 +1,239 @@
+.bs-overview,
+.bs-overview > div,
+.bs-pop strong,
+.bs-row,
+.bs-bases {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.bs-overview {
+  flex-wrap: wrap;
+  justify-content: space-between;
+  padding: 18px;
+  background: linear-gradient(105deg, #13283c, #101c2b);
+  border: 1px solid var(--an-stroke);
+  border-radius: 9px;
+  color: var(--an-muted);
+}
+.bs-overview i {
+  width: 36px;
+  height: 36px;
+  background-position: center;
+  background-size: cover;
+  border-radius: 50%;
+  box-shadow: inset -7px -4px 12px #00102592;
+}
+.bs-overview strong {
+  font-weight: 600;
+  font-size: 1rem;
+  color: #eef6ff;
+}
+.bs-overview b {
+  display: block;
+  color: #eef6ff;
+  font-size: 1.09rem;
+  font-weight: 600;
+}
+.bs-pop {
+  padding: 20px 0 13px;
+  border-bottom: 1px solid var(--an-stroke);
+}
+.bs-pop .an-tools {
+  margin-bottom: 4px;
+}
+.bs-pop .an-tools strong svg,
+.bs h3 svg {
+  color: var(--an-active);
+  width: 19px;
+  height: 19px;
+}
+.bs-pop .an-switch button {
+  padding-inline: 10px;
+}
+.bs-plot {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(244px, 26%);
+  gap: 22px;
+  align-items: center;
+}
+.bs-plot .an-chart {
+  height: clamp(190px, 30vh, 350px);
+  min-width: 0;
+}
+.bs-series {
+  max-height: clamp(170px, 29vh, 330px);
+  overflow: auto;
+}
+.bs-series button {
+  width: 100%;
+  padding: 9px 8px;
+  font-size: 0.875rem;
+  border-bottom: 1px solid var(--an-stroke);
+}
+.bs-series i {
+  min-width: 13px;
+  height: 4px;
+  border-radius: 2px;
+}
+.bs-series b,
+.bs-row b {
+  margin-left: auto;
+  font-weight: 500;
+  color: #f0f6ff;
+}
+.bs-series svg {
+  color: var(--an-muted);
+}
+.bs-placeholder {
+  padding: 26px 0;
+  color: var(--an-muted);
+}
+.bs-tables {
+  display: grid;
+  grid-template-columns: 1.45fr 1fr 1fr;
+  gap: clamp(16px, 3vw, 48px);
+}
+.bs-tables h3 {
+  margin: 16px 0 7px;
+  font-size: 1rem;
+}
+.bs-row {
+  border-bottom: 1px solid var(--an-stroke);
+  padding: 7px 0;
+  color: #c0d3e8;
+}
+.bs-row .an-track {
+  flex: 1;
+  min-width: 20px;
+}
+.bs-row small {
+  text-align: right;
+  min-width: 82px;
+  color: #90ddce;
+}
+.bs-row small.loss {
+  color: #ff948e;
+}
+.bs-tables section > small {
+  display: block;
+  margin: 9px 0;
+}
+.bs-bases {
+  flex-wrap: wrap;
+  margin-top: 12px;
+}
+.bs-bases .an-action {
+  padding: 7px 11px;
+}
+@media (max-width: 1050px) {
+  .bs-tables {
+    grid-template-columns: 1.3fr 1fr;
+  }
+  .bs-overview {
+    gap: 15px;
+  }
+}
+@media (max-width: 830px) {
+  .bs-plot,
+  .bs-tables {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+  .bs-series {
+    max-height: 150px;
+  }
+  .bs-pop .an-switch {
+    max-width: 100%;
+    overflow: auto;
+  }
+  .bs-overview > div {
+    width: 100%;
+  }
+  .bs-pop .an-tools {
+    gap: 9px;
+  }
+  .bs-row {
+    gap: 6px;
+  }
+}
+.bs-shares {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 22px;
+  padding: 12px 4px;
+  border-bottom: 1px solid var(--an-stroke);
+  color: var(--an-muted);
+  font-size: 13px;
+}
+.bs-shares b,
+.bs-shares strong {
+  font-weight: 500;
+  color: #ccecff;
+  font-variant-numeric: tabular-nums;
+}
+.bs-shares small {
+  font-size: 11px;
+}
+.bs-tables.bs-stock {
+  grid-template-columns: minmax(0, 1fr);
+  margin-bottom: 20px;
+}
+.bs-tables.bs-stock .bs-row b {
+  min-width: 92px;
+  text-align: right;
+}
+.bs-tables.bs-current {
+  margin-top: 18px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+}
+.bs-current section {
+  padding: 16px 20px;
+  border-radius: 9px;
+  border: 1px solid var(--an-stroke);
+  background: #0d1c2c;
+}
+.bs-current h3 {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.bs-current h3:first-child {
+  margin: 0 0 10px;
+}
+.bs .bs-site,
+.bs .bs-more {
+  font-size: 14px;
+  line-height: 1.35;
+  border-radius: 0;
+  width: 100%;
+  justify-content: flex-start;
+  padding: 7px 0;
+  color: var(--an-active);
+  white-space: normal;
+  text-align: left;
+}
+.bs .bs-site {
+  border-bottom: 1px solid var(--an-stroke);
+}
+.bs .bs-site small {
+  display: block;
+  color: var(--an-muted);
+  font-size: 12px;
+}
+.bs .bs-site b {
+  font-weight: 500;
+  color: #eef6ff;
+  margin-left: auto;
+  white-space: nowrap;
+}
+.bs .bs-more {
+  margin-top: 6px;
+}
+@media (max-width: 935px) {
+  .bs-tables.bs-current {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

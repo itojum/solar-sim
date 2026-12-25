@@ -1,0 +1,226 @@
+import { record } from './core'
+import type { World, Faction, Base } from './types'
+
+export const influence: Record<string, string> = {
+  指導者: '各拠点の不満の目標値を4点下げ、出生率の補正に1.2%を加算',
+  発明家: '国の研究速度の倍率に0.12を加算',
+  提督: '国の軍事力の倍率に0.16を加算',
+  独立運動家:
+    '不満の目標値を7点上げ、独自性が育つ拠点で年あたり約0.6点の上昇を追加',
+}
+export function movement(w: World, b: Base, f: Faction) {
+  if (
+    b.kind !== 'colony' ||
+    b.unmanned ||
+    !b.population ||
+    b.status === 'abandoned'
+  )
+    return
+  if (f.capitalId === b.id) return ['首都', '首都は独立判定の対象外です。']
+  if (b.status === 'evacuating' || w.wars.some((x) => x.targetId === b.id))
+    return ['判定保留', '退避や軍事侵攻が終わるまで独立判定を保留します。']
+  if (b.identity >= 69 && b.unrest >= 57)
+    return ['独立目前', '次の拠点判定まで条件を維持すると独立します。']
+  if (b.identity >= 60 && b.unrest >= 48)
+    return ['自治交渉の機運', '独自性69以上かつ不満57以上で独立します。']
+  if (b.identity >= 45 && b.unrest >= 35)
+    return [
+      '独立運動の兆し',
+      '独自性60以上かつ不満48以上で自治要求が強まります。',
+    ]
+  if (b.unrest >= 35)
+    return [
+      '不満の蓄積',
+      '不満が35以上のまま独自性が45に達すると独立運動の兆しが現れます。',
+    ]
+  return ['平穏', '不満が35に達すると自治への動きに注意が必要です。']
+}
+export function traceMovement(w: World, b: Base, f: Faction) {
+  const stage = movement(w, b, f)?.[0]
+  if (b.movementStage === stage) return
+  const prev = b.movementStage
+  b.movementStage = stage
+  if (!stage || (!stage.startsWith('自治') && !stage.startsWith('独立運動')))
+    return
+  if (
+    prev?.startsWith('自治') ||
+    (stage.startsWith('独立運動') &&
+      w.day - (b.lastMovement ?? -Infinity) < 360)
+  )
+    return
+  b.lastMovement = w.day
+  record(
+    w,
+    'development',
+    b.name +
+      'で' +
+      stage +
+      '。不満' +
+      Math.floor(b.unrest) +
+      '・独自性' +
+      Math.floor(b.identity) +
+      '。' +
+      (b.blockade
+        ? '封鎖が不満を押し上げている。'
+        : b.shortages > 15
+          ? '供給不足が続いている。'
+          : '自治への関心が高まっている。'),
+    [f.id, b.id],
+    b.bodyId,
+  )
+}
+
+type Entry = { key: string; title: string; detail: string; score: number }
+type Period = { real: number; cpi: number; debt: number; service: number }
+export type Monitor = {
+  day: number
+  rows: Period[]
+  issues: Entry[]
+  notified: Record<string, number>
+}
+const pct = (v: number) => (100 * v).toFixed(1) + '%'
+const avg = (a: Period[], k: keyof Period) =>
+  a.reduce((s, r) => s + r[k], 0) / a.length
+// Only closing data is used. No changes to trade, RNG or the fiscal rules.
+export function observeEconomy(w: World) {
+  for (const f of Object.values(w.factions)) {
+    const a = f.accounts,
+      b = f.budget
+    if (f.mergedInto || !a || !b || f.monitor?.day === w.day) continue
+    const m: Monitor = f.monitor ?? {
+      day: w.day,
+      rows: [],
+      issues: [],
+      notified: {},
+    }
+    f.monitor = m
+    m.day = w.day
+    const rows = m.rows
+    rows.push({
+      real: a.real,
+      cpi: a.cpi ?? 0,
+      debt: a.gdp > 0 ? b.debt / a.gdp : 0,
+      service: b.spending > 0 ? b.interest / b.spending : 0,
+    })
+    if (rows.length > 24) rows.shift()
+    const issues: Entry[] = []
+    const add = (key: string, title: string, detail: string, score: number) =>
+      issues.push({ key, title, detail, score })
+    const trade = f.tradeWindow ?? []
+    if (trade.length === 12) {
+      let out = 0,
+        gdp = 0,
+        amount = 0,
+        top = 0,
+        partner = '',
+        red = 0
+      const totals: Record<string, number> = {}
+      for (const r of trade) {
+        out -= r.balance
+        gdp += r.gdp
+        if (r.balance < 0) red++
+        for (const id in r.suppliers) {
+          let value = 0
+          for (const item in r.suppliers[id]) value += r.suppliers[id][item]
+          totals[id] = (totals[id] ?? 0) + value
+          amount += value
+          if (totals[id] > top) {
+            top = totals[id]
+            partner = id
+          }
+        }
+      }
+      if (gdp > 0 && red >= 9 && out / gdp > 0.03)
+        add(
+          'trade',
+          '貿易赤字が継続',
+          '12期中' +
+            red +
+            '期が赤字。純輸入はGDPの' +
+            pct(out / gdp) +
+            '。輸入価格が上がると家計や工場の負担が増します。',
+          out / gdp / 0.05,
+        )
+      if (amount > 0 && top / amount >= 0.7)
+        add(
+          'supplier',
+          '輸入先が集中',
+          '直近12期の輸入額の' +
+            pct(top / amount) +
+            'が' +
+            (w.factions[partner]?.name ?? '単一国') +
+            'から。協定離脱や封鎖で調達が滞るおそれがあります。',
+          (top / amount) * 1.4,
+        )
+    }
+    const recent = rows.slice(-12)
+    if (recent.length >= 6) {
+      const debt = avg(recent, 'debt'),
+        service = avg(recent, 'service')
+      if ((debt >= 1 && service >= 0.15) || service >= 0.25 || debt >= 1.5)
+        add(
+          'debt',
+          '債務負担が重い',
+          '直近' +
+            recent.length +
+            '期平均で債務はGDPの' +
+            pct(debt) +
+            '、利払いは歳出の' +
+            pct(service) +
+            '。借換金利が上がると公共投資の余力が減ります。',
+          Math.max(debt, service * 6),
+        )
+    }
+    if (rows.length === 24) {
+      const prior = rows.slice(0, 12),
+        real = avg(prior, 'real')
+      if (real > 0) {
+        const growth = avg(recent, 'real') / real - 1
+        if (growth < -0.05)
+          add(
+            'growth',
+            '実質GDPが縮小',
+            '直近12期平均が前の12期比で' +
+              pct(growth) +
+              '。物価の影響を除いても付加価値が減り、税収や雇用が弱まるおそれがあります。',
+            -growth * 15,
+          )
+      }
+      if (rows.every((r) => r.cpi > 0)) {
+        const change = avg(recent, 'cpi') / avg(prior, 'cpi') - 1
+        if (
+          change < -0.01 &&
+          recent.filter((r, i) => r.cpi < prior[i].cpi).length >= 9
+        )
+          add(
+            'prices',
+            '消費者物価の下落が継続',
+            '直近12期の平均CPIは前の12期比で' +
+              pct(change) +
+              '。販売価格が下がると固定費や債務の負担が重くなります。',
+            -change * 35,
+          )
+      }
+    }
+    issues.sort((x, y) => y.score - x.score)
+    const alert = issues.find(
+      (x) =>
+        x.score >= 1.3 &&
+        !m.issues.some(
+          (old) => old.key === x.key && old.score >= 1.3 && rows.length > 12,
+        ) &&
+        w.day - (m.notified[x.key] ?? -Infinity) >= 1080,
+    )
+    if (alert && rows.length >= 12) {
+      record(
+        w,
+        'crisis',
+        f.name + 'で経済警戒。' + alert.title + '。' + alert.detail,
+        [f.id],
+        w.bases[f.capitalId]?.bodyId,
+      )
+      m.notified[alert.key] = w.day
+    }
+    m.issues = issues
+  }
+}

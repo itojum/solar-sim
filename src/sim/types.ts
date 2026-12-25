@@ -1,0 +1,435 @@
+import type { TradePeriod, DutyReview } from './dutyPolicy'
+import type { Freighter, ParkedHull } from './freighter'
+import type { Policy } from './tariff'
+import type { Budget } from './budget'
+import type { Plant, Accounts, Deal, Meter } from './accounts'
+import type { Contract } from './commerce'
+import type { Market, TradeQuote } from './market'
+import type { Route } from '../orbit'
+import data from '../data/economy.json'
+export type Id = string
+export type Resource = keyof typeof data.resources
+export type Goods = Record<Resource, number>
+export type Tech =
+  | 'propulsion'
+  | 'life'
+  | 'mining'
+  | 'weapons'
+  | 'terraform'
+  | 'energy'
+  | 'automation'
+  | 'medicine'
+  | 'shipbuilding'
+  | 'navigation'
+export type Values = Record<
+  'expansion' | 'trade' | 'military' | 'autonomy',
+  number
+>
+export type Faction = {
+  bank?: import('./credit').Bank
+  insurance?: import('./insurance').Insurance
+  prospects?: Record<string, number>
+  researchFreezeUntil?: number
+  landingReview?: number
+  expansionReview?: number
+  monitor?: import('./observation').Monitor
+  subsidyBudget?: {
+    allocations?: Partial<Record<import('./subsidies').Purpose, number>>
+    limit: number
+    requested: number
+    paid: number
+    opening: boolean
+  }
+  lastFreightDay?: number
+  recovering?: boolean
+  overlordId?: Id
+  subjectSince?: number
+  mergedInto?: Id
+  mergedAt?: number
+  bilateral?: Record<Id, number>
+  safeguards?: Record<number, import('./safeguard').Safeguard>
+  customsPartner?: string
+  tradeWindow?: TradePeriod[]
+  duties?: DutyReview
+  policy?: Policy
+  tradeCabinet?: {
+    since: number
+    candidate?: Policy
+    reviews: number
+    pressure: number
+  }
+  budget?: Budget
+  accounts?: Accounts
+  id: Id
+  name: string
+  color: string
+  parentId?: Id
+  founded: number
+  values: Values
+  tech: Record<Tech, number>
+  knowledge?: import('./technology').Knowledge
+  tradeProfit?: number
+  project?: Tech
+  research: number
+  truce: number
+  capitalId: Id
+  bonuses: Record<string, number>
+}
+export type Weather = {
+  daylight?: number
+  name: string
+  cloud: number
+  temp: number
+  precipitation: number
+  lat: number
+  lon: number
+}
+export type ColonyStatus =
+  | 'settling'
+  | 'stable'
+  | 'declining'
+  | 'evacuating'
+  | 'abandoned'
+  | 'recovering'
+export type Business = {
+  valueAdded?: number
+  delinquent?: number
+  writtenOffWages?: number
+  capitalBase?: number
+  originalBase?: number
+  earningsTrend?: number
+  turnoverTrend?: number
+  capital?: import('./capital').EquipmentStock
+  trainedLimit?: number
+  specialists?: number
+  departures?: number
+  hired?: number
+  dismissed?: number
+  mobilityFraction?: number
+  exitRemainder?: number
+  inventory?: number
+  soldCost?: number
+  stockChange?: number
+  subsidy?: number
+  grant?: { paid?: number; reason: string; rate: number; request: number }
+  reinvested?: number
+  investor?: string
+  expansion?: number
+  hours?: number
+  disbursed?: number
+  arrears?: number
+  wage?: number
+  payroll?: number
+  openings?: number
+  newHire?: boolean
+  tax?: number
+  revenue?: number
+  cost?: number
+  capacity?: number
+  workers?: number
+  jobs?: number
+  method?: string
+  rate: number
+  profit: number
+  reserves: number
+  losses: number
+  state: '稼働' | '減産' | '休止' | '閉鎖'
+  reason: string
+  closedDay?: number
+}
+export type Base = {
+  capital?: import('./capital').Capital
+  insurance?: import('./insurance').Insurance
+  local?: import('./localTech').LocalKnowledge
+  serviceMarket?: import('./services').ServiceMarket
+  demography?: import('./demography').Demography
+  institutions?: import('./institutions').Institutions
+  ring?: import('./frontier').Ring
+  deposit?: import('./frontier').Deposit
+  grid?: import('./grid').Grid
+  works?: import('./projects').Works
+  climate?: import('./projects').Climate
+  academy?: import('./labs').Academy
+  equipment?: Record<string, import('./methods').Equipment>
+  methodHistory?: Record<string, number[]>
+  cycles?: import('./localSupply').Cycles
+  depot?: import('./depot').FuelDepot
+  dispatchHold?: { day: number; reason: string }
+  externalInvestment?: number
+  externalCapital?: number
+  households?: import('./households').Households
+  incomeRate?: number
+  transfer?: number
+  subsidy?: number
+  dividends?: number
+  serviceDemand?: number
+  serviceSales?: number
+  enterpriseStock?: { quantity: number[]; value: number[]; shipped: number[] }
+  supplyOrders?: number[]
+  labor?: {
+    switches?: number
+    contractedWorkers?: number
+    paidWorkers?: number
+    force: number
+    employed: number
+    payroll: number
+    incomeTax: number
+    reference: number
+    automation: number
+    unemployed: number
+    unemployment: number
+    vacancyRate?: number
+  }
+  businesses?: Record<string, Business>
+  yardActivity?: import('./yardBusiness').YardActivity
+  recycling?: { count: number; metal: number; last: number; reason: string }
+  factories?: string[]
+  factoryProject?: {
+    investor?: string
+    investment?: number
+    name: string
+    months: number
+    progress: number
+    cost: Goods
+  }
+  recovery?: boolean
+  shipOrders?: import('./shipyard').ShipOrder[]
+  buildUntil?: number
+  handling?: { day: number; count: number }
+  escapeSeats?: number
+  localLimits?: { water: number; food: number; energy: number }
+  earthShare?: number
+  parked?: ParkedHull[]
+  plant?: Plant
+  meter?: Meter
+  accounts?: Accounts
+  welfare?: number
+  basicCoverage?: number
+  industry?: number
+  industrialInputs?: Goods
+  utilization?: number
+  industryProjects?: number
+  maintenance?: Goods
+  maintenancePaid?: number
+  lastInvestment?: {
+    day: number
+    name: string
+    cost: Goods
+    industryAdded?: number
+    capacityAdded: number
+  }
+  housingProjects?: number
+  construction?: {
+    name: string
+    cost: Goods
+    industryAdded?: number
+    capacityAdded: number
+    target: number
+    spentMonths: number
+    months: number
+  }
+  status?: ColonyStatus
+  stability?: number
+  settledAt?: number
+  criticalMonths?: number
+  abandonedAt?: number
+  secureMonths?: number
+  visitors?: number
+  tradeAfter?: number
+  unmanned?: boolean
+  weather: Weather
+  damage: number
+  climateSeed: number
+  normalFood: number
+  normalEnergy: number
+  energyDelta: number
+  foodDelta: number
+  normalProduction: number
+  cooling: number
+  id: Id
+  name: string
+  bodyId: Id
+  ownerId: Id
+  kind: 'city' | 'station' | 'colony'
+  founded: number
+  population: number
+  stock: Goods
+  facilities: { type: string; level: number }[]
+  unrest: number
+  movementStage?: string
+  lastMovement?: number
+  identity: number
+  production: number
+  blockade?: Id
+  capacity: number
+  distance: number
+  balance: Goods
+  reserves: Goods
+  growth: number
+  shortages: number
+}
+export type Ship = {
+  foundingTech?: Record<Tech, number>
+  cover?: { base: string; limit: number; premium: number }
+  ring?: import('./frontier').Ring
+  credentials?: {
+    skilled: number
+    engineers: number
+    scientists: number
+    source: string
+  }
+  engine?: number
+  waitingFuel?: number
+  agreement?: { key: string; start: number; quantity: number }
+  delivery?: import('./shipyard').HullDelivery
+  readyDay?: number
+  reliefBasis?: { value: number; freight: number }[]
+  freighter?: Freighter
+  freightCr?: number
+  contract?: Contract
+  cost?: Goods
+  returnCost?: Goods
+  quote?: TradeQuote
+  purpose?: string
+  failureDay?: number
+  risk?: number
+  checkedLeg?: string
+  evacuation?: boolean
+  travel?: 'migration' | 'tour' | 'return'
+  stayUntil?: number
+  returnRoute?: Route
+  originId?: Id
+  returning?: boolean
+  trade?: boolean
+  unmanned?: boolean
+  id: Id
+  name: string
+  ownerId: Id
+  kind: 'cargo' | 'colony' | 'warship'
+  bodyId: Id
+  cargo: Goods
+  targetId?: Id
+  route?: Route
+  dvLeft: number
+  strength: number
+  passengers: number
+  colonyChance?: number
+}
+export type Person = {
+  id: Id
+  name: string
+  role: string
+  factionId: Id
+  born: number
+  died?: number
+  lifespan: number
+}
+export type War = {
+  attacker: Id
+  defender: Id
+  targetId: Id
+  started: number
+  supply: number
+  shipId: Id
+  siege: number
+  cause: string
+}
+export type EventKind =
+  | 'migration'
+  | 'travel'
+  | 'start'
+  | 'development'
+  | 'launch'
+  | 'colony'
+  | 'tech'
+  | 'war'
+  | 'blockade'
+  | 'capture'
+  | 'peace'
+  | 'independence'
+  | 'person'
+  | 'intervention'
+  | 'diplomacy'
+  | 'crisis'
+export type HistoryEvent = {
+  day: number
+  kind: EventKind
+  actors: Id[]
+  byPlayer: boolean
+  text: string
+  bodyId?: Id
+}
+export type Command = {
+  kind:
+    | 'discovery'
+    | 'accident'
+    | 'plague'
+    | 'migration'
+    | 'insight'
+    | 'suspendResearch'
+    | 'restoreResearch'
+    | 'coup'
+    | 'vassalize'
+    | 'liberate'
+    | 'merge'
+    | 'friendship'
+    | 'hostility'
+    | 'flare'
+    | 'asteroid'
+    | 'birth'
+    | 'death'
+  target?: Id
+  other?: Id
+  tech?: Tech
+  resource?: Resource
+  role?: string
+  day?: number
+}
+export type TradeTotal = { count: number; amount: number; last: number }
+export type World = {
+  hearings?: Record<string, { baseId: Id; name: string }[]>
+  cpiBase?: number
+  agreements?: Record<string, import('./agreements').Agreement>
+  lines?: Record<string, import('./lines').SupplyLine>
+  tradeRecord?: {
+    since: number
+    imports: Record<string, TradeTotal>
+    exports: Record<string, TradeTotal>
+  }
+  freightHistory?: import('./freightHistory').FreightLeg[]
+  usdPerCr?: number
+  bodyAccounts?: Record<string, Accounts>
+  deals?: Deal[]
+  unposted?: Deal[]
+  sectorRates?: number[]
+  basePrices?: number[]
+  serviceBasePrices?: number[]
+  accountsDay?: number
+  seed: number
+  rngState: number
+  day: number
+  factions: Record<Id, Faction>
+  bases: Record<Id, Base>
+  ships: Record<Id, Ship>
+  people: Record<Id, Person>
+  treaties?: Record<string, import('./treaties').Treaty>
+  treatyDay?: number
+  relations: Record<string, number>
+  chronicle: HistoryEvent[]
+  wars: War[]
+  transactions?: {
+    day: number
+    owner: string
+    from: string
+    to: string
+    resource: Resource
+    quantity: number
+    net: number
+    forecast: number
+  }[]
+  markets?: Record<string, Market>
+  flows: Record<string, Goods>
+  commands: Command[]
+  serial: number
+  activePeople: Id[]
+}
