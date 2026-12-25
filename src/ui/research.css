@@ -98,21 +98,21 @@
 .rsRow small {
   width: 76px;
 }
-.rsRow button[data-phase="前提待ち"] {
+.rsRow button[data-phase='前提待ち'] {
   color: #91a4ba;
   background: #0b1725;
 }
-.rsRow button[data-phase="習得済"],
+.rsRow button[data-phase='習得済'],
 .rsKey span:first-child {
   color: #79dcc2;
 }
-.rsRow button[data-phase="重点研究"],
-.rsRow button[data-phase="普及中"],
+.rsRow button[data-phase='重点研究'],
+.rsRow button[data-phase='普及中'],
 .rsKey span:nth-child(2) {
   color: #ffcb7c;
 }
-.rsRow button[aria-pressed="true"],
-.rs nav button[aria-pressed="true"],
+.rsRow button[aria-pressed='true'],
+.rs nav button[aria-pressed='true'],
 .rs button:hover {
   border-color: #52d6fa;
   background: #173a52;
@@ -128,7 +128,7 @@
   text-decoration: underline dotted;
   text-underline-offset: 4px;
 }
-.rsTerm [role="tooltip"] {
+.rsTerm [role='tooltip'] {
   display: none;
   position: absolute;
   left: 0;
@@ -144,15 +144,15 @@
   z-index: 3;
   white-space: normal;
 }
-.rsTerm:hover [role="tooltip"],
-.rsTerm:focus [role="tooltip"] {
+.rsTerm:hover [role='tooltip'],
+.rsTerm:focus [role='tooltip'] {
   display: block;
 }
 .rsLink {
   margin-right: 9px;
 }
 .rsPath button:not(:last-child):after {
-  content: " →";
+  content: ' →';
   color: #7293ab;
 }
 @media (max-width: 1060px) {
@@ -185,7 +185,7 @@
   background: #0b1827;
   color: #b0bed1;
 }
-.populationKey button[aria-pressed="true"] {
+.populationKey button[aria-pressed='true'] {
   background: #142c41;
   border-color: #57809b;
   color: #e5f4ff;

@@ -69,7 +69,7 @@
   gap: 4px;
   align-items: center;
 }
-.nationalAccounts th[aria-sort]:not([aria-sort="none"]) {
+.nationalAccounts th[aria-sort]:not([aria-sort='none']) {
   color: var(--an-active);
 }
 .nationalAccounts .an-track {
@@ -237,10 +237,10 @@
   white-space: normal;
   overflow-wrap: anywhere;
 }
-.nationalAccounts .acctAgreements [data-contract="有効"] {
+.nationalAccounts .acctAgreements [data-contract='有効'] {
   color: #77e1be;
 }
-.nationalAccounts .acctAgreements [data-contract="保留"] {
+.nationalAccounts .acctAgreements [data-contract='保留'] {
   color: #ffbb82;
 }
 .nationalAccounts .acctItems td:first-child,

@@ -28,7 +28,7 @@ span.combo .comboSizer {
 span.combo.comboOpen .comboSizer {
   visibility: hidden;
 }
-span.combo:not(.comboOpen) > input[role="combobox"] {
+span.combo:not(.comboOpen) > input[role='combobox'] {
   color: transparent;
   text-shadow: none;
 }
@@ -38,7 +38,7 @@ span.combo:not(.comboOpen) > input::placeholder {
 span.combo:has(> input:disabled) .comboSizer {
   opacity: 0.46;
 }
-span.combo > input[role="combobox"] {
+span.combo > input[role='combobox'] {
   grid-area: 1 / 1;
   width: 100%;
   max-width: 100%;
@@ -51,14 +51,14 @@ span.combo > input[role="combobox"] {
   font: inherit;
   caret-color: var(--accent, #64dcff);
 }
-span.combo > input[role="combobox"]:disabled {
+span.combo > input[role='combobox']:disabled {
   opacity: 0.46;
   cursor: default;
 }
-span.combo > input[role="combobox"]:enabled:hover {
+span.combo > input[role='combobox']:enabled:hover {
   border-color: #527590;
 }
-span.combo > input[role="combobox"]:focus {
+span.combo > input[role='combobox']:focus {
   border-color: #64dcff;
   box-shadow: 0 0 0 2px #62ceff1a;
   outline: none;
@@ -102,7 +102,7 @@ span.combo .comboArrow {
   overscroll-behavior: contain;
   font-size: 0.9rem;
 }
-.comboList [role="option"] {
+.comboList [role='option'] {
   cursor: pointer;
   display: flex;
   align-items: center;
@@ -114,21 +114,21 @@ span.combo .comboArrow {
   overflow-wrap: anywhere;
   user-select: none;
 }
-.comboList [role="option"][aria-selected="true"] {
+.comboList [role='option'][aria-selected='true'] {
   color: #70e0ff;
 }
-.comboList [role="option"][data-active] {
+.comboList [role='option'][data-active] {
   background: #16344d;
 }
-.comboList [role="option"]:not([aria-disabled]):hover {
+.comboList [role='option']:not([aria-disabled]):hover {
   background: #204260;
   color: white;
 }
-.comboList [role="option"][aria-disabled="true"] {
+.comboList [role='option'][aria-disabled='true'] {
   opacity: 0.4;
   cursor: default;
 }
-.comboList [role="option"] > span {
+.comboList [role='option'] > span {
   flex: 1;
 }
 .comboGroup,
@@ -156,7 +156,7 @@ span.combo .comboArrow {
   min-width: 0;
   max-width: 72%;
 }
-.form label > span.combo > input[role="combobox"] {
+.form label > span.combo > input[role='combobox'] {
   max-width: 100%;
 }
 .analysisNav span.combo {
@@ -186,7 +186,7 @@ span.combo[style] {
   padding: 2px 32px 2px 0;
   line-height: inherit;
 }
-.banner .combo.bodyTitle > input[role="combobox"] {
+.banner .combo.bodyTitle > input[role='combobox'] {
   padding: 2px 30px 2px 0;
   background: none;
   border-color: transparent;
@@ -196,7 +196,7 @@ span.combo[style] {
 .banner .combo.bodyTitle.comboOpen {
   width: 218px;
 }
-.banner .combo.bodyTitle.comboOpen > input[role="combobox"] {
+.banner .combo.bodyTitle.comboOpen > input[role='combobox'] {
   padding-left: 9px;
   background: #0b1929e6;
   border-color: #64dcff;

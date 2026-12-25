@@ -10,7 +10,7 @@
   line-height: 1.65;
   overflow-wrap: anywhere;
 }
-.nationalAccounts .supplyNote[data-short="true"] {
+.nationalAccounts .supplyNote[data-short='true'] {
   border-left-color: #e8ab73;
 }
 .nationalAccounts .supplyNote b {
@@ -21,6 +21,6 @@
   white-space: normal;
   max-width: 16em;
 }
-.nationalAccounts .acctGoods .supplyFlag[data-short="true"] {
+.nationalAccounts .acctGoods .supplyFlag[data-short='true'] {
   color: #ffb482;
 }

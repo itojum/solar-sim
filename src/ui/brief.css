@@ -12,19 +12,19 @@
   border-radius: 8px;
   background: color-mix(in srgb, var(--tone) 8%, #0b1828);
 }
-.brief[data-level="good"],
-.brief [data-level="good"] {
+.brief[data-level='good'],
+.brief [data-level='good'] {
   --tone: #5fdcab;
 }
-.brief[data-level="warn"],
-.brief [data-level="warn"] {
+.brief[data-level='warn'],
+.brief [data-level='warn'] {
   --tone: #ffc266;
 }
-.brief[data-level="bad"],
-.brief [data-level="bad"] {
+.brief[data-level='bad'],
+.brief [data-level='bad'] {
   --tone: #ff8b84;
 }
-.brief [data-level="none"] {
+.brief [data-level='none'] {
   --tone: #7f95ad;
 }
 .briefState b {

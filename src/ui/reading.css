@@ -39,7 +39,7 @@
   box-shadow: inset -10px 0 8px -10px #57cff5;
 }
 .an-scroll.wideTable:before {
-  content: "↔ 左右にスクロール";
+  content: '↔ 左右にスクロール';
   display: block;
   width: max-content;
   position: sticky;

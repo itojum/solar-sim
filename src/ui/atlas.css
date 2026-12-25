@@ -99,6 +99,6 @@
   left: 0;
   z-index: 2;
 }
-.atlas th[aria-sort]:not([aria-sort="none"]) button {
+.atlas th[aria-sort]:not([aria-sort='none']) button {
   color: var(--an-active);
 }

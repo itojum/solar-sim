@@ -91,20 +91,20 @@
 .an .factoryView td button:hover {
   text-decoration: underline;
 }
-.an .factoryView [data-state="可能"],
-.an .factoryView [data-state="設置済み"],
-.an .factoryView [data-state="稼働実績あり"] {
+.an .factoryView [data-state='可能'],
+.an .factoryView [data-state='設置済み'],
+.an .factoryView [data-state='稼働実績あり'] {
   color: #82dfc1;
 }
-.an .factoryView [data-state="不可"],
-.an .factoryView [data-state="生産停止"],
-.an .factoryView [data-state="建設中"],
-.an .factoryView [data-state="工事中断"],
+.an .factoryView [data-state='不可'],
+.an .factoryView [data-state='生産停止'],
+.an .factoryView [data-state='建設中'],
+.an .factoryView [data-state='工事中断'],
 .an .factoryRecover {
   color: #ffc078;
 }
-.an .factoryView [data-state="生産実績なし"],
-.an .factoryView [data-state="未集計"] {
+.an .factoryView [data-state='生産実績なし'],
+.an .factoryView [data-state='未集計'] {
   color: var(--an-muted);
 }
 @media (max-width: 800px) {

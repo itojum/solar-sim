@@ -14,7 +14,7 @@
   line-height: 1.55;
 }
 .event[data-grouped] > div::after {
-  content: "　内訳 ›";
+  content: '　内訳 ›';
   color: #6edfff;
   font-size: 0.9em;
   white-space: nowrap;
@@ -139,7 +139,7 @@
   background: #35485e;
 }
 .stateSwitch i:after {
-  content: "";
+  content: '';
   position: absolute;
   top: 2px;
   left: 2px;
@@ -149,9 +149,9 @@
   background: #dbe6f2;
   transition: translate 0.14s;
 }
-.stateSwitch[aria-checked="true"] i {
+.stateSwitch[aria-checked='true'] i {
   background: #2c8db0;
 }
-.stateSwitch[aria-checked="true"] i:after {
+.stateSwitch[aria-checked='true'] i:after {
   translate: 13px 0;
 }

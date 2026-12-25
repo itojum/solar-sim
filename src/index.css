@@ -1,8 +1,8 @@
 :root {
   color-scheme: dark;
   font-family:
-    Inter, "Helvetica Neue", Arial, "Hiragino Kaku Gothic ProN", "Yu Gothic UI",
-    "Noto Sans CJK JP", sans-serif;
+    Inter, 'Helvetica Neue', Arial, 'Hiragino Kaku Gothic ProN', 'Yu Gothic UI',
+    'Noto Sans CJK JP', sans-serif;
   font-size: 16px;
   color: #f1f6ff;
   background: #060a12;
@@ -27,7 +27,7 @@ svg {
   stroke-width: 1.8;
   flex-shrink: 0;
 }
-svg[width="24"] {
+svg[width='24'] {
   width: 18px;
   height: 18px;
 }
@@ -173,7 +173,7 @@ h3 {
   position: relative;
 }
 .speeds .play:after {
-  content: "";
+  content: '';
   position: absolute;
   right: -4px;
   width: 1px;
@@ -408,7 +408,7 @@ aside {
 }
 .summary button + button:before,
 .stats > div + div:before {
-  content: "";
+  content: '';
   height: 34px;
   width: 1px;
   background: #26374a;
@@ -451,7 +451,7 @@ aside {
   height: 2px;
   left: 12%;
   right: 12%;
-  content: "";
+  content: '';
   background: var(--accent);
 }
 .detailScroll {
@@ -994,7 +994,7 @@ h3 > span:not(.flag) {
   padding: 2px;
 }
 .switchTrack:after {
-  content: "";
+  content: '';
   background: currentColor;
   width: 9px;
   height: 9px;
@@ -1221,7 +1221,7 @@ h3 > span:not(.flag) {
 .scene .followBody[hidden] {
   display: none;
 }
-.form input[type="file"] {
+.form input[type='file'] {
   width: 300px;
   min-width: 0;
 }
@@ -1249,7 +1249,7 @@ h3 > span:not(.flag) {
   font-weight: 600;
   color: #ffcf8d;
 }
-.status[data-running="true"] {
+.status[data-running='true'] {
   color: #74e6b8;
 }
 main .event {

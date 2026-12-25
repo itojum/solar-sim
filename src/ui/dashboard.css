@@ -21,7 +21,7 @@
   font-size: 15px;
   color: #a8bfd4;
 }
-.analysis .dashboardMode button[aria-pressed="true"] {
+.analysis .dashboardMode button[aria-pressed='true'] {
   background: #163950;
   box-shadow: inset 0 0 0 1px #305e79;
   color: var(--accent);
@@ -258,10 +258,10 @@
   padding: 8px 13px;
   font-size: 14px;
 }
-.an-trendLegend button[aria-pressed="false"] {
+.an-trendLegend button[aria-pressed='false'] {
   opacity: 0.55;
 }
-.an-trendLegend button[aria-pressed="true"] {
+.an-trendLegend button[aria-pressed='true'] {
   background: #142b43;
 }
 .an-trendLegend button b {
@@ -364,7 +364,7 @@
 .analysis .analysisNav nav button:hover {
   background: #12263a;
 }
-.analysis .analysisNav nav button[aria-pressed="true"] {
+.analysis .analysisNav nav button[aria-pressed='true'] {
   border-left-color: var(--an-active);
   background: #17374d;
   color: #fff;
@@ -510,7 +510,7 @@
     border-bottom: 2px solid transparent;
     white-space: nowrap;
   }
-  .analysis .analysisNav nav button[aria-pressed="true"] {
+  .analysis .analysisNav nav button[aria-pressed='true'] {
     border-bottom-color: var(--an-active);
   }
   .analysis .analysisScope,
@@ -553,7 +553,7 @@
 }
 
 .analysisContent:after {
-  content: "";
+  content: '';
   display: block;
   height: 28px;
 }
