@@ -21,7 +21,7 @@ export function lifeReserves(b: Base) {
   )
 }
 
-function basicServices(b: Base) {
+export function basicServices(b: Base) {
   return (
     b.facilities[2].level >= 2 &&
     (b.unmanned
@@ -306,13 +306,12 @@ export function updateColony(w: World, b: Base) {
   // A distant colony can have a long period without deliveries; severe losses
   // require persistent failure of essential supplies rather than one bad month.
   if (
-    !b.unmanned &&
     b.criticalMonths >= 18 &&
     b.population <= 20000 * localTech(b, f).life &&
     b.stability < 13 &&
     (reserve === 0 || b.damage > 0.95)
   ) {
-    abandon(w, b, '生命維持設備の停止')
+    abandon(w, b, b.unmanned ? '採掘設備の停止' : '生命維持設備の停止')
     return
   }
   if (!b.unmanned && b.criticalMonths >= 7 && b.stability < 32)

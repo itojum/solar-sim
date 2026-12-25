@@ -301,6 +301,8 @@ export type Base = {
 export type Ship = {
   foundingTech?: Record<Tech, number>
   kit?: number
+  // Rods for the reactor of a robotic mine
+  core?: number
   cover?: { base: string; limit: number; premium: number }
   ring?: import('./frontier').Ring
   credentials?: {
