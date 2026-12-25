@@ -1,27 +1,8 @@
-import { hullParts, shipParts } from './hull'
+import { shipParts } from './hull'
 import { clamp } from './core'
-import { automatedYard, installed } from './industry'
+import { dockHeld, dockShortage, dockTarget, supplyDock } from './dockParts'
 import type { Plant } from './accounts'
 import type { Base } from './types'
-
-const unitParts = hullParts(1)
-const ratios = new Float64Array(40)
-for (let i = 0; i < shipParts.length; i++) ratios[shipParts[i]] = unitParts[i]
-
-// Protect a complete set, including the electronics shared with civilian
-// industries. During a blockade the dock and its existing inventory persist.
-export function shipReserve(b: Base, i: number) {
-  if (
-    !ratios[i] ||
-    !b.facilities[5]?.level ||
-    b.facilities[5]?.type !== (b.unmanned ? automatedYard : '造船所') ||
-    b.status === 'abandoned'
-  )
-    return 0
-  const lines = installed(b)
-  const mass = Math.min(250 * lines, 820 + 20 * lines, 12000)
-  return mass * ratios[i]
-}
 
 type Item = { recipe: [number, number][] }
 
@@ -32,14 +13,25 @@ export function createAllocation() {
   const priority = new Float64Array(40)
   const required = new Float64Array(40)
   const weighted = new Float64Array(40)
+  // Parts the dock has ordered but not yet received.
   const reserved = new Float64Array(40)
-  function reserve(b: Base, p: Plant) {
+  // The dock buys for its own warehouse: first from goods already in port,
+  // then from each month's output as it leaves the line.
+  function supply(b: Base, p: Plant, i: number) {
+    supplyDock(b, p, i)
+    reserved[i] = dockShortage(b, i)
+  }
+  // An opening estimate moves no goods.
+  function order(b: Base, p: Plant, init = false) {
     for (const i of shipParts) {
-      const floor = shipReserve(b, i)
-      reserved[i] = floor
+      if (init) reserved[i] = dockShortage(b, i)
+      else supply(b, p, i)
       // Leave headroom for maintenance, exports and replacement of losses.
       // A target is a purchase order, never free inventory.
-      p.target[i] = Math.max(p.target[i], 1.6 * floor)
+      p.target[i] = Math.max(
+        p.target[i],
+        1.6 * dockTarget(b, i) - dockHeld(b, i),
+      )
     }
   }
 
@@ -74,7 +66,7 @@ export function createAllocation() {
         0.15,
       )
       let weight = (0.35 + 0.65 * value) * (0.6 + 1.7 * gap)
-      if (reserved[i] > p.stock[i]) weight *= b.recovery ? 3 : 1.8
+      if (reserved[i] > 0) weight *= b.recovery ? 3 : 1.8
       if (b.recovery) {
         if (i === 5 || i === 20 || i === 27 || i === 28 || i === 31 || i === 33)
           weight *= 3
@@ -115,5 +107,5 @@ export function createAllocation() {
     }
     return actual
   }
-  return { quantity, reserved, reserve, plan, release }
+  return { quantity, reserved, order, supply, plan, release }
 }

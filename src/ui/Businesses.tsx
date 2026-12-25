@@ -1,3 +1,4 @@
+import { dockHeld, dockTarget } from '../sim/dockParts'
 import { employmentProtected, specialistShare } from '../sim/employment'
 import { Term } from './Research'
 import { ProductionMethod } from './ProductionMethod'
@@ -639,6 +640,17 @@ export function BusinessDetail({
                   在庫原価{' '}
                   <b>{(stock(i) ?? 0) > 0 ? money(p?.unitCost?.[i]) : '―'}</b>
                 </span>
+                {yard && dockTarget(b, i) > 0 && (
+                  <span>
+                    <Term
+                      name="造船所の在庫"
+                      tip="造船所が市場から買い、自社の倉庫に置いている部品です。ほかの施設は使えません。右は、造船能力に合わせて確保したい量です。"
+                    />{' '}
+                    <b>
+                      {quantity(dockHeld(b, i))} / {quantity(dockTarget(b, i))}
+                    </b>
+                  </span>
+                )}
               </div>
             ))}
           </div>

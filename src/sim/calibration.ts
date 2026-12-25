@@ -1,3 +1,4 @@
+import { dockHeld } from './dockParts'
 import { operateFacilities } from './facilities'
 import { commerce } from './commerce'
 import { postCpi, setConsumerBase } from './cpi'
@@ -123,7 +124,8 @@ export function calibrateOpening(w: World, coldStep?: (w: World) => void) {
       p.stock[i] = target.stock[r] = Math.min(target.reserves[r], b.stock[r])
     }
     for (let i = 5; i < 40; i++) p.stock[i] = b.plant.stock[i]
-    p.openingStock = p.stock.slice()
+    target.dockParts = b.dockParts
+    p.openingStock = p.stock.map((n, i) => n + dockHeld(b, i))
     p.price = b.plant.price
     p.forecast = b.plant.forecast
     p.unitCost = b.plant.unitCost

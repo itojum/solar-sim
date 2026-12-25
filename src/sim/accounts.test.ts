@@ -28,7 +28,11 @@ it('credits the importing treasury once and keeps sales out of gross value added
   expect(a.gdp).toBe(0)
   expect(b.customs).toBeCloseTo(a.imports * rate)
   expect((b.customs * 30) / YEAR).toBeCloseTo(w.deals![0].tariff)
-  expect(b.reserves).toBeCloseTo(1200 * rate)
+  // The receipt enters the treasury once; whatever leaves it is recorded.
+  expect(b.revenue).toBeCloseTo(b.customs)
+  expect(b.reserves - b.debt).toBeCloseTo(
+    1200 * rate - (b.spending * 30) / YEAR,
+  )
   expect(fiscalSnapshot(w)!.f1[3]).toBe(b.customs)
   closeAccounts(w)
   expect(w.factions.f1.accounts!.customs).toBe(0)

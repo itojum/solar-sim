@@ -19,6 +19,7 @@ npm run dev
 - [長期検証](docs/verification.md)　長期試験の実行方法と測定記録
 - [第42版の経済モデルと検証結果](docs/economy42.md)　最新版の変更点
 - [実装計画](docs/technology-roadmap.md)　研究・産業・宇宙開発の計画
+- [長期安定化の計画](docs/long-run-plan.md)　500年の試走で見つかった課題と改善の順序
 - 版ごとの実装メモは `docs/` 直下にある
 
 ## 出典

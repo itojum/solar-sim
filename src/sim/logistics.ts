@@ -349,7 +349,7 @@ export function expand(w: World, f: Faction, homes: Base[]) {
         prospect(w, f, origin, dest, route.dv, route.arrive - w.day).margin <= 0
       )
         continue
-      const passengers = isMine
+      let passengers = isMine
         ? 0
         : Math.min(
             Math.max(pioneerCrew, Math.floor(origin.population * 0.02)),
@@ -358,7 +358,18 @@ export function expand(w: World, f: Faction, homes: Base[]) {
             berths!,
           )
       if (!isMine && passengers < pioneerCrew) continue
-      const expedition = fundExpedition(w, f, origin, route, passengers)
+      // The planned complement is an ambition. When the yard lacks parts or
+      // the nation lacks supplies for it, tender a smaller ship before
+      // giving the voyage up.
+      let expedition = fundExpedition(w, f, origin, route, passengers)
+      for (
+        let cut = 0;
+        cut < 3 && !expedition && passengers / 2 >= pioneerCrew;
+        cut++
+      ) {
+        passengers = Math.floor(passengers / 2)
+        expedition = fundExpedition(w, f, origin, route, passengers)
+      }
       if (!expedition) continue
       const ship = launch(
         w,

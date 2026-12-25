@@ -1,4 +1,5 @@
 import { services } from './services'
+import { partsAtHand } from './dockParts'
 import { START_DAY, YEAR, resources } from './core'
 import { consumerIndex } from './cpi'
 import { basicName } from './basicCatalog'
@@ -109,7 +110,8 @@ export function reconcile(w: World) {
       v[education ? 8 : 11] -= unassigned * (p.inputGrade?.[i] ?? 1) * prices[i]
       const user = books?.[education ? '研究所' : '共用設備']
       if (user) user.valueAdded! -= unassigned * p.price[i]
-      const held = i < 5 ? b.stock[resources[i]] : p.stock[i]
+      // Parts in the dock's warehouse are still inventory until a hull uses them.
+      const held = i < 5 ? b.stock[resources[i]] : partsAtHand(b, i)
       d.inventory += (held - stocks[i]) * p.price[i] * annual
       d.loss += (p.spoiled?.[i] ?? 0) * p.price[i] * annual
       d.receivables += (p.unpaid?.[i] ?? 0) * p.price[i] * annual

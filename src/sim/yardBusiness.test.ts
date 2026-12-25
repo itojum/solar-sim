@@ -104,6 +104,7 @@ it('treats level-zero automatic docks as absent when qualifying reconstruction',
 
 it('does not fund an insolvent dock from unanswered bids', () => {
   const { w, b, review } = fixture()
+  delete b.dockParts
   b.plant!.stock[35] = 0
   for (let i = 0; i < 60; i++) {
     expect(requestFreighter(w, b, cargo)).toBe(false)
@@ -116,6 +117,7 @@ it('does not fund an insolvent dock from unanswered bids', () => {
 it('requires a physical component supply to rebuild after a bid', () => {
   const { w, b, review } = fixture()
   review(60)
+  delete b.dockParts
   b.plant!.stock[35] = 0
   quoteYard(w, b)
   expect(shouldRebuildYard(b)).toBe(false)

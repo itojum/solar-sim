@@ -166,6 +166,8 @@ it('separates output and input economics from the list and handles assembly inpu
   expect(factory).not.toContain('施設の採算と稼働')
   const dock = show('造船所')
   for (const i of shipParts) expect(dock).toContain(products[i].name)
+  expect(dock).toContain('造船所の在庫')
+  expect(factory).not.toContain('造船所の在庫')
   expect(show('医薬品工場')).toContain('閉鎖時の記録')
 })
 it('keeps unreported legacy facilities distinct from zero-profit sites', () => {
