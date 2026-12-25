@@ -1,28 +1,18 @@
-import { industrySnapshot } from '../sim/nationalAccounts'
-import { researchSnapshot } from '../sim/researchHistory'
 import { liveTail } from './history'
-import { cpiSnapshot } from '../sim/cpi'
 import type { Accounts } from '../sim/accounts'
-import {
-  captureClosing,
-  summarize,
-  type Closing,
-  type PeriodReport,
-} from './periods'
+import { summarize, type Closing, type PeriodReport } from './periods'
+import { baseCounts, recordClosing, recordSample } from './series'
 let closings: Closing[] = []
 let average: PeriodReport | undefined
-import { laborSnapshot } from '../sim/labor'
 import { incremental } from './live'
 import { restoreCalibration } from '../sim/calibration'
-import { initializeAccounts, gdpSnapshot, tradeSnapshot } from '../sim/accounts'
-import { fiscalSnapshot } from '../sim/budget'
-import { freight } from '../sim/freight'
+import { initializeAccounts, gdpSnapshot } from '../sim/accounts'
 import { updateMarkets } from '../sim/market'
 import { bodyPopulation } from '../sim/bodyStats'
-import { completeValues, resources, techs } from '../sim/core'
+import { completeValues, techs } from '../sim/core'
 import { upgradeResearchSave } from '../sim/researchSave'
 import { equipKilns, migrateSettlements, renewBookings } from '../sim/migrate'
-import { createWorld, step, stats, intervene } from '../sim'
+import { createWorld, step, intervene } from '../sim'
 import type { World } from '../sim/types'
 import { grid } from '../orbit'
 import type { Sample, Policy, Request, Response, Save } from './types'
@@ -157,68 +147,23 @@ function frame(reset = false) {
   lastSentDay = w.day
   frameTime = performance.now()
 }
-function baseCounts() {
-  return Object.fromEntries(
-    Object.values(w.bases).map((b) => [b.id, Math.round(b.population)]),
-  )
-}
 function sample(after = false) {
-  const closing = !after && w.accountsDay === w.day
-  const point = {
-    closing,
-    mix: closing ? industrySnapshot(w) : undefined,
-    cpi: closing ? cpiSnapshot(w) : undefined,
-    day: w.day + (after ? 0.00001 : 0),
-    gdp: gdpSnapshot(w),
-    realGdp: gdpSnapshot(w, 'real'),
-    fiscal: fiscalSnapshot(w),
-    labor: laborSnapshot(w),
-    research: closing ? researchSnapshot(w) : undefined,
-    trade: !after && w.accountsDay === w.day ? tradeSnapshot(w) : undefined,
-    basePopulation: baseCounts(),
-    population: bodyPopulation(w),
-    freight: freight(w),
-    prices: Object.fromEntries(
-      Object.entries(w.markets ?? {}).map(([key, m]) => [
-        key,
-        resources.map((r) => m.prices[r]),
-      ]),
-    ),
-    data: Object.fromEntries(
-      Object.keys(w.factions)
-        .filter((id) => !w.factions[id].mergedInto)
-        .map((id) => [id, stats(w, id)]),
-    ),
-  }
-  if (series.at(-1)?.day === point.day) series.pop()
-  series.push(point)
+  recordSample(w, series, after)
 }
 function month() {
   // Calendar months can miss a 30-day closing or duplicate its trade totals.
   if (w.accountsDay !== w.day) return
-  if (closings.length >= 12) closings.shift()
-  closings.push(captureClosing(w))
   average = undefined
-  sample()
-  const year = (day: number) =>
-    new Date(946728000000 + day * 86400000).getUTCFullYear()
-  if (year(w.day) !== year(w.day - 30)) {
-    let lastYear = -Infinity
-    series = series.filter((s) => {
-      if (s.day > w.day - 3653) return true
-      if (s.closing === false) return false
-      const y = year(s.day)
-      if (y === lastYear) return false
-      lastYear = y
-      return true
-    })
-  }
+  series = recordClosing(w, series, closings)
 }
 function tick() {
   const now = performance.now()
   credit +=
     (Math.min(250, now - last) * [0, 1 / 24, 7, 30, 180, 0][speed]) / 1000
   last = now
+  // ブラウザは連続する setTimeout(0) を4 ms以上空ける。最高速では1回の計算を
+  // 長くして、その待ち時間の割合を減らす。操作への応答は最大でこの時間だけ遅れる。
+  const budget = speed === 5 ? 28 : 12
   let n = 0
   while (speed === 5 || credit >= 1) {
     const before = w.chronicle.length
@@ -237,7 +182,7 @@ function tick() {
       frame()
       break
     }
-    if (++n % 8 === 0 && performance.now() - now >= 12) break
+    if (++n % 8 === 0 && performance.now() - now >= budget) break
   }
   if (
     (w.day !== lastSentDay && performance.now() - frameTime >= 94) ||
@@ -301,7 +246,7 @@ onmessage = (e: MessageEvent<Request>) => {
         const last = series.at(-1)
         if (last && last.day >= w.day) {
           last.population ??= bodyPopulation(w)
-          last.basePopulation ??= baseCounts()
+          last.basePopulation ??= baseCounts(w)
         } else sample()
       }
       frame(true)

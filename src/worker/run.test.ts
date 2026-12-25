@@ -2,7 +2,7 @@ import { it, expect, vi } from 'vitest'
 import type { Request, Response } from './types'
 // Preserve daily simulation, snapshot and accounting behavior. Inject only
 // the journal notifications consumed by the speed policy. The 200-year
-// traffic suite verifies that both events also occur autonomously.
+// `npm run simulate` reports whether both events also occur autonomously.
 vi.mock('../sim', async (importOriginal) => {
   const sim = await importOriginal<typeof import('../sim')>()
   return {

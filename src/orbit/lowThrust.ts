@@ -9,6 +9,7 @@ import {
 } from './kepler'
 import { boost, cruise, thrustLimit, type Drive } from './drive'
 import type { Route } from './index'
+import { Memo } from './cache'
 
 export const solarExclusionAU = 0.1
 export type Knot = { t: number; p: Vec3; v: Vec3 }
@@ -215,6 +216,7 @@ export function cruisePosition(c: Cruise, elapsed: number): Vec3 {
   )
 }
 
+const references = new Memo<Route | null>(128)
 export function verifyCruise(r: Route) {
   const c = r.cruise
   if (
@@ -225,13 +227,16 @@ export function verifyCruise(r: Route) {
     c.fuel > 0.6
   )
     return false
-  const check = solveCruise(
-    r.from,
-    r.to,
-    r.depart,
-    r.arrive - r.depart,
-    c.level,
-  )
+  // Every quote on this booking repeats the same integration. Keep a private
+  // copy, never handed to a ship, so an altered route cannot match itself.
+  const days = r.arrive - r.depart
+  const key = [r.from, r.to, r.depart, days, c.level].join('/')
+  let check = references.get(key)
+  if (check === undefined)
+    check = references.set(
+      key,
+      solveCruise(r.from, r.to, r.depart, days, c.level),
+    )
   if (
     !check ||
     check.dv !== r.dv ||
@@ -289,13 +294,8 @@ function screen(
   }
   return { depart, days, dv }
 }
-const cache = new Map<string, Proposal[]>()
-const solutions = new Map<string, Route | null>()
-function bounded<T>(m: Map<string, T>, key: string, value: T, max: number) {
-  if (m.size >= max) m.delete(m.keys().next().value!)
-  m.set(key, value)
-  return value
-}
+const cache = new Memo<Proposal[]>(512)
+const solutions = new Memo<Route | null>(64)
 function proposals(
   from: string,
   to: string,
@@ -317,7 +317,7 @@ function proposals(
     )
     if (offer) rows.push(offer)
   }
-  return bounded(cache, key, rows, 1024)
+  return cache.set(key, rows)
 }
 
 // Compare normalized propellant + vessel occupancy against the fastest
@@ -370,14 +370,12 @@ export function freightRoute(
   }
   if (!best) return fast
   const key = [from, to, best.depart, best.days, level].join('/')
-  const route = solutions.has(key)
-    ? solutions.get(key)
-    : bounded(
-        solutions,
-        key,
-        solveCruise(from, to, best.depart, best.days, level),
-        128,
-      )
+  let route = solutions.get(key)
+  if (route === undefined)
+    route = solutions.set(
+      key,
+      solveCruise(from, to, best.depart, best.days, level),
+    )
   if (
     !route ||
     route.dv > maxDv ||

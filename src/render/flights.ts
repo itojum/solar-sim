@@ -22,8 +22,18 @@ type Sample = {
 }
 type Trace = { samples: Sample[]; host?: string }
 const paths = new Map<string, Trace>()
+// 同じ世界を描き直す間は航路オブジェクトが変わらない。文字列キーの組み立ては
+// Workerから新しい世界が届いたときだけにする。
+const known = new WeakMap<Route, Trace>()
 
 function trace(route: Route): Trace {
+  const seen = known.get(route)
+  if (seen) return seen
+  const path = resolve(route)
+  known.set(route, path)
+  return path
+}
+function resolve(route: Route): Trace {
   const { depart, arrive, r1, v1, from, to } = route
   const key = [
     from,
@@ -69,7 +79,8 @@ function trace(route: Route): Trace {
     } else samples.push(b)
   }
   append(samples[0], end, 0)
-  if (paths.size >= 192) paths.delete(paths.keys().next().value!)
+  // 長期の世界では100隻以上が同時に航行する。
+  if (paths.size >= 512) paths.delete(paths.keys().next().value!)
   const path = { samples, host }
   paths.set(key, path)
   return path
@@ -151,6 +162,7 @@ function stroke(
   end: number,
   color: string,
   width: number,
+  view: { width: number; height: number },
 ) {
   if (end <= start) return
   c.strokeStyle = color
@@ -158,8 +170,8 @@ function stroke(
   c.beginPath()
   const left = -10,
     top = -10,
-    right = c.canvas.clientWidth + 10,
-    bottom = c.canvas.clientHeight + 10
+    right = view.width + 10,
+    bottom = view.height + 10
   let connected = false
   for (let i = start; i < end; i++) {
     const [x, y] = points[i],
@@ -217,6 +229,8 @@ export function routes(
       s.id === tracked || (visible && s.route && s.route.from !== s.route.to),
   )
   ships.sort((a, b) => Number(a.id === tracked) - Number(b.id === tracked))
+  // 要素の寸法を読むとレイアウト計算が走る。1回の描画で1度だけ読む。
+  const view = { width: c.canvas.clientWidth, height: c.canvas.clientHeight }
   c.save()
   c.setLineDash([])
   for (const ship of ships) {
@@ -237,13 +251,21 @@ export function routes(
       heading = Math.atan2(last[1] - first[1], last[0] - first[0])
       ;[x, y] = pending ? parked(r.from, day, project, relative) : here
       c.globalAlpha = focus || hot ? 1 : tracked ? 0.28 : pending ? 0.35 : 0.9
-      if (focus) stroke(c, points, 0, points.length - 1, '#030c1e', 6)
-      stroke(c, points, 0, index, color, focus ? 3.4 : 2)
+      if (focus) stroke(c, points, 0, points.length - 1, '#030c1e', 6, view)
+      stroke(c, points, 0, index, color, focus ? 3.4 : 2, view)
       // Starting a dash pattern at a moving ship shifts every dash on every
       // frame. A dim continuous course remains stable through pan and zoom.
       const opacity = c.globalAlpha
       c.globalAlpha = opacity * (focus || hot ? 0.58 : 0.48)
-      stroke(c, points, index, points.length - 1, color, focus ? 1.8 : 1.15)
+      stroke(
+        c,
+        points,
+        index,
+        points.length - 1,
+        color,
+        focus ? 1.8 : 1.15,
+        view,
+      )
       c.globalAlpha = opacity
       if (focus || hot) {
         const end = points[points.length - 1]
@@ -262,12 +284,7 @@ export function routes(
       }
       if (pending && !focus && !hot) continue
     } else [x, y] = parked(ship.bodyId, day, project, relative)
-    if (
-      x < -20 ||
-      x > c.canvas.clientWidth + 20 ||
-      y < -20 ||
-      y > c.canvas.clientHeight + 20
-    )
+    if (x < -20 || x > view.width + 20 || y < -20 || y > view.height + 20)
       continue
     markers.push({
       id,
@@ -321,7 +338,7 @@ export function routes(
           const width = c.measureText(label).width + 20
           const dx = Math.max(
             width / 2 + 5 - x,
-            Math.min(0, c.canvas.clientWidth - 5 - x - width / 2),
+            Math.min(0, view.width - 5 - x - width / 2),
           )
           const dy = y < 115 ? 41 : -41
           c.strokeStyle = color

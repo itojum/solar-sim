@@ -6,13 +6,68 @@
 
 | 目的 | コマンド |
 |---|---|
-| 軌道、気象、経済、再現性、Workerの試験 | `npm test` |
-| 6つのシードを200年ずつ | `VITE_SIM_BATCH=1 npm test -- src/sim/batch` |
+| 軌道、気象、経済、再現性、Worker、組み合わせの試験 | `npm test` |
+| 介入と拠点の組み合わせを広く検査（500通り） | `VITE_PROPERTY_RUNS=500 VITE_PROPERTY_SEED=7 npx vitest run src/sim/properties` |
+| 200年の歴史と統計（計算を変えたとき） | `npm run -s simulate` |
 | 400年間の人口、地球外の生産・発送、戦争 | `VITE_CENTURIES=1 VITE_SEED=2026 npx vitest run src/sim/centuries.test.ts --silent=false` |
 | 1000年規模の居住、住宅、備蓄、輸入 | `VITE_MILLENNIUM=1 VITE_SEED=2026 npx vitest run src/sim/centuries.test.ts --silent=false` |
 | 2400年1月1日時点の物流の構成 | `VITE_FREIGHT=1 VITE_SEED=2026 npx vitest run src/sim/freight.test.ts --silent=false` |
 
 長期試験は日を飛ばさずに計算し、100年ごとの値を出力する。1つのシードの結果は一例であり、統計的な予測ではない。
+
+通常の試験は、数十年かけて現れる変化を見ない。計算を変えたときは `npm run simulate` も実行する。構成の理由と所要時間は[試験と描画の高速化](performance.md)を参照。
+
+### 長期の統計（`npm run simulate`）
+
+画面を使わずに複数のシードを並列に計算し、統計をJSON Linesで標準出力に書く。経過、所要時間、時間の内訳は標準エラーに出る。計算を変える前後で保存し、`diff` で比べる。同じ計算なら出力は完全に一致する。
+
+```bash
+npm run -s simulate > before.jsonl
+```
+
+| 指定 | 内容 | 既定値 |
+|---|---|---|
+| `--seeds 2026,0,1`（1つなら `--seed 7` も可） | 計算するシード | `2026,0,1` |
+| `--years 200` | 計算する年数。`--from` では再開してからの年数 | 200（`--from` では20） |
+| `--every 20` | 統計とセーブの間隔（年） | 20 |
+| `--from saves/seed1-140.json.gz` | 途中のセーブから再開する | なし |
+
+| `type` | 内容 |
+|---|---|
+| `period` | 期間ごとの統計。人口、国家・拠点数、GDP、失業率、債務、技術、航行、出来事など |
+| `problem` | 計算の不具合とみなす異常。対象と、最初に見つかった年（360日ごとに検査）。`before` は直前のセーブ |
+| `summary` | 異常の件数、起きなかった出来事や航行（`missing`）、航行の合計 |
+
+- 異常が1件でもあれば終了コード1になる。条件は `src/sim/longRun.ts` の `violations`（在庫・人口・損傷の範囲、債務と投資家の保有額の一致、開戦と講和の件数、世界人口40億〜160億人など）。
+- `missing` は失敗にしない。独立や戦争などが全シードで消えたときは、歴史が単調になっていないか調べる。
+- `tech` は国家の最小・平均・最大。`beyondEarth` は地球を発着しない航行。`trips`、`events`、`deficitPct`、`restructurings`、`peakDebtToTrendPct`、`peakShips` は期間内、ほかは期末の値。
+
+#### 気になる年を画面で見る
+
+期間の終わりごとに、世界を `saves/seed<シード>-<経過年>.json.gz` に書き出す（場所は `period` の `save`）。アプリと同じ統計の履歴も含む。
+
+1. ログの160年目に違和感があれば、その期間の始まりである `seed1-140.json.gz` を、アプリの保存画面の「ファイルから読み込む」で開いて再生する。
+2. 起きた年を絞るときは、そこから細かい間隔で計算する。
+
+```bash
+npm run -s simulate -- --from saves/seed1-140.json.gz --years 20 --every 1
+```
+
+- 0年目から計算するたびに、前回のセーブを消す。`--from` では消さずに追加し、同じ年のセーブは上書きする。
+- `saves/` はgitの管理外。既定の3シード・200年で約150MBになる。
+- 同じコードなら、再開した続きは通しで計算した結果と一致する（`longRun.test.ts`）。別の版のコードで作ったセーブから再開すると警告を出す。その結果は、0年目から計算した歴史とは一致しない。
+
+#### 時間の内訳
+
+期間ごとの所要時間と、時間のかかった処理・ファイル・関数を標準エラーに出し、詳しい値を `saves/timing.json` に書く。実行のたびに変わるため、`diff` で比べる標準出力には含めない。
+
+- 「処理」は、1日分の計算（`step`）が直接呼ぶ関数ごとの合計。呼び出し先の時間を含む。世界の生成、メモリの回収、統計・検査・保存は分けて示す。
+- 「ファイル」と「関数」は、それ自身の実行時間だけで、呼び出し先を含まない。
+- V8のCPUプロファイラが2ミリ秒ごとに記録した実行位置からの推定で、割合の小さい項目は誤差が大きい（`scripts/profile.mjs`）。
+
+### 自動実行（CI）
+
+PRを作ったときと、PRのあるブランチにpushしたときに、GitHub Actionsが `npm run lint`、`npm run build`、`npm test` を順に実行する（`.github/workflows/ci.yml`、Node.js 22）。同じPRに続けてpushすると、古い実行を止める。`npm run simulate` は含まないので、計算を変えたときは手元で実行する。lintは警告だけでは失敗しない。配信用のCloudflareのビルドとは別に動く。
 
 段階ごとの確認項目は[実装計画](technology-roadmap.md)、観察画面の照合手順は[経済と観測](observation.md)を参照。
 

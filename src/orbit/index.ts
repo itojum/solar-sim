@@ -16,6 +16,7 @@ import {
   type Cruise,
 } from './lowThrust'
 import { lambert, crossesSun, propagate } from './universal'
+import { Memo } from './cache'
 
 export {
   position,
@@ -140,18 +141,12 @@ const shortRows = [0, 1, 2, 3, 4, 5, 7, 9, 13, 19, 29, 41, 59]
 const longRows = [1, 3, 5, 7, 11, 16, 22, 28, 33, 39, 46, 55]
 
 type Column = { solve: ReturnType<typeof departure>; offers: (Route | null)[] }
-const columns = new Map<string, Column>()
-const charts = new Map<string, Grid>()
-function remember<T>(
-  cache: Map<string, T>,
-  key: string,
-  value: T,
-  max: number,
-) {
-  if (cache.size >= max) cache.delete(cache.keys().next().value!)
-  cache.set(key, value)
-  return value
-}
+const columns = new Memo<Column>(4096)
+const plans = new Memo<Route | null>(4096)
+const charts = new Memo<Grid>(4)
+const windows = new Memo<{ window: LaunchWindow | null; durations: number[] }>(
+  4096,
+)
 
 // Keep a fixed departure lattice so overlapping future searches share solutions.
 // Store negative results too. Several thousand columns can be active within
@@ -160,13 +155,20 @@ function column(from: string, to: string, date: number) {
   const key = from + '/' + to + '/' + date
   return (
     columns.get(key) ??
-    remember<Column>(
-      columns,
-      key,
-      { solve: departure(from, to, date), offers: [] },
-      8192,
-    )
+    columns.set(key, { solve: departure(from, to, date), offers: [] })
   )
+}
+
+function searchWindow(from: string, to: string) {
+  const key = from + '/' + to
+  const saved = windows.get(key)
+  if (saved) return saved
+  const window = windowFor(from, to)
+  const rows = !window ? [] : window.local ? shortRows : longRows
+  return windows.set(key, {
+    window,
+    durations: rows.map((row) => flightDays(window!, row)),
+  })
 }
 
 /** Earliest feasible coarse-grid arrival. maxDv and Route.dv are km/s. */
@@ -176,10 +178,23 @@ export function plan(
   day: number,
   maxDv: number,
 ): Route | null {
-  const w = windowFor(from, to)
-  if (!w || !(maxDv > 0)) return null
-  const rows = w.local ? shortRows : longRows
-  const durations = rows.map((row) => flightDays(w, row))
+  if (!(maxDv > 0)) return null
+  // The same leg is quoted for several cargoes on the same day.
+  const key = from + '/' + to + '/' + day + '/' + maxDv
+  let best = plans.get(key)
+  if (best === undefined) best = plans.set(key, search(from, to, day, maxDv))
+  // A caller may adjust a ship's route without modifying cached offers.
+  return best ? { ...best, r1: [...best.r1], v1: [...best.v1] } : null
+}
+
+function search(
+  from: string,
+  to: string,
+  day: number,
+  maxDv: number,
+): Route | null {
+  const { window: w, durations } = searchWindow(from, to)
+  if (!w) return null
   const step = w.local ? 1 : w.step * 2
   const horizon = nextDeparture(day, w.step) + (n - 2) * w.step
   let best: Route | null = null
@@ -206,8 +221,7 @@ export function plan(
       break
     }
   }
-  // A caller may adjust a ship's route without modifying cached offers.
-  return best ? { ...best, r1: [...best.r1], v1: [...best.v1] } : null
+  return best
 }
 
 /** Row-major porkchop surface. Columns are J2000 departure days, rows flight days.
@@ -231,7 +245,7 @@ export function grid(from: string, to: string, day: number): Grid {
       dv[row * n + col] = solve(days)?.dv ?? Infinity
     })
   })
-  return remember(charts, key, { depart, duration, dv }, 8)
+  return charts.set(key, { depart, duration, dv })
 }
 
 // Detail panel only. Invert the same monotone intersection test used by
