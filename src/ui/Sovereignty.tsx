@@ -40,11 +40,14 @@ export function Sovereignty({ w, f, goNation, send }: Props) {
     return (
       <section className="ctBox sovereignty">
         <h3>
-          合併済み <time>{f.mergedAt != null && date(f.mergedAt)}</time>
+          {f.extinct ? '消滅' : '合併済み'}{' '}
+          <time>{f.mergedAt != null && date(f.mergedAt)}</time>
         </h3>
-        <div>合併先　{link(successor)}</div>
+        <div>
+          {f.extinct ? '継承国' : '合併先'}　{link(successor)}
+        </div>
         <p>
-          この国の統治は終了しました。合併以前の出来事は「歴史」で確認できます。
+          この国の統治は終了しました。以前の出来事は「歴史」で確認できます。
         </p>
       </section>
     )
@@ -93,7 +96,7 @@ export function Sovereignty({ w, f, goNation, send }: Props) {
         <span>{master ? '属国' : subjects.length ? '宗主国' : '独立国'}</span>
       </h3>
       {!!annexed.length && (
-        <div className="svRow">合併した国 {annexed.map(link)}</div>
+        <div className="svRow">合併・継承した国 {annexed.map(link)}</div>
       )}
       {master && (
         <div className="svRow">

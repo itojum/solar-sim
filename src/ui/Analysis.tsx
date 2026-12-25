@@ -267,7 +267,7 @@ function Statistics({
               {Object.values(w.factions).map((f) => (
                 <option key={f.id} value={f.id}>
                   {f.name}
-                  {f.mergedInto ? '（合併済）' : ''}
+                  {f.extinct ? '（消滅）' : f.mergedInto ? '（合併済）' : ''}
                 </option>
               ))}
             </Combo>

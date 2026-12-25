@@ -6,7 +6,11 @@ import { seedAgeStructure, demographicMonth } from './demography'
 import { researchCapacity, selectProject } from './technology'
 import { observeEconomy, traceMovement } from './observation'
 import { reviewRecovery } from './industrialPolicy'
-import { updateBilateralTrade, reviewSovereignty } from './sovereignty'
+import {
+  dissolveStates,
+  updateBilateralTrade,
+  reviewSovereignty,
+} from './sovereignty'
 import { seedFreighters, advanceYards } from './shipyard'
 import { calibrateOpening } from './calibration'
 import { initializeAccounts, productionMonth, closeAccounts } from './accounts'
@@ -165,6 +169,7 @@ export function step(w: World) {
     reviewPolicies(w)
     conflicts(w)
     reviewSovereignty(w)
+    dissolveStates(w)
     generations(w)
   }
   // Freeze the planning boundary so a same-day secession cannot take
