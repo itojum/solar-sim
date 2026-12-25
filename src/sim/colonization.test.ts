@@ -105,7 +105,9 @@ it.each([2026, 77])(
     // The AI must revisit the decision in the next quarter. Construction
     // can then wait for solvent yards, skilled crews and an orbital window.
     let reviewDue = 0
-    let deadline = w.day + 7305
+    // How soon anyone first sails depends on the history of the seed. This
+    // only bounds the search; the case itself starts with the lost landing.
+    let deadline = w.day + 40 * 365.25
     while (w.day < deadline) {
       const count = w.chronicle.length
       step(w)

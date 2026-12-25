@@ -1,3 +1,5 @@
+import { traitTerm } from './glossary'
+import { axes, axisKeys, type Axis } from '../data/values'
 import { Demography } from './Demography'
 import { creditAmount } from './credits'
 import { Biography, Priorities } from './Observation'
@@ -77,6 +79,56 @@ function Place({
       {children ?? names[body]}
       <ArrowUpRight />
     </button>
+  )
+}
+// Opposed traits face each other across the middle. The bar grows toward
+// the side the nation leans to; its length is the distance from neutral.
+function ValueAxis({
+  axis,
+  value,
+  color,
+}: {
+  axis: Axis
+  value: number
+  color: string
+}) {
+  const { low, high } = axes[axis]
+  const v = Math.min(100, Math.max(0, value)),
+    lean = Math.round(Math.abs(v - 50) * 2)
+  const side = v < 50 ? low : high
+  return (
+    <div className="ctAxis">
+      <span
+        data-trait
+        data-term={traitTerm(low)}
+        tabIndex={0}
+        className={v < 50 ? 'on' : ''}
+      >
+        {low}
+      </span>
+      <span
+        className="ctAxisTrack"
+        role="img"
+        aria-label={lean ? side + '寄り ' + lean : low + 'と' + high + 'の中間'}
+      >
+        <i
+          style={{
+            background: color,
+            left: Math.min(50, v) + '%',
+            width: Math.abs(v - 50) + '%',
+          }}
+        />
+      </span>
+      <span
+        data-trait
+        data-term={traitTerm(high)}
+        tabIndex={0}
+        className={v > 50 ? 'on' : ''}
+      >
+        {high}
+      </span>
+      <b>{lean || '中間'}</b>
+    </div>
   )
 }
 function Meter({
@@ -161,12 +213,6 @@ function Overview({ w, f, bases, goNation, goBody, goPage }: Profile) {
     .filter((p) => p?.factionId === f.id && p.died === undefined)
   const living = bases.filter(active)
   const children = Object.values(w.factions).filter((c) => c.parentId === f.id)
-  const traits = [
-    ['拡張', f.values.expansion],
-    ['交易', f.values.trade],
-    ['軍事', f.values.military],
-    ['自治', f.values.autonomy],
-  ] as const
   const currentWars = w.wars.filter(
     (v) => v.attacker === f.id || v.defender === f.id,
   )
@@ -248,6 +294,14 @@ function Overview({ w, f, bases, goNation, goBody, goPage }: Profile) {
               <dd>{f.policy ?? stance(f)}</dd>
             </div>
             <div>
+              <dt>政体</dt>
+              <dd>{f.government?.name ?? '—'}</dd>
+            </div>
+            <div>
+              <dt>財政路線</dt>
+              <dd>{f.course?.name ?? '初回決算前'}</dd>
+            </div>
+            <div>
               <dt>軍事状況</dt>
               <dd>{currentWars.length ? '交戦中' : '平時'}</dd>
             </div>
@@ -273,12 +327,11 @@ function Overview({ w, f, bases, goNation, goBody, goPage }: Profile) {
         </section>
         <section className="ctBox">
           <h3>国家の価値観</h3>
-          {traits.map(([label, value]) => (
-            <div key={label} className="ctScale">
-              <span>{label}</span>
-              <Meter value={value} color={f.color} />
-              <b>{Math.round(value)}</b>
-            </div>
+          <p className="ctNote">
+            中央から離れた側の性質が強く、その国が選べる政策を決めます。
+          </p>
+          {axisKeys.map((k) => (
+            <ValueAxis key={k} axis={k} value={f.values[k]} color={f.color} />
           ))}
           <h3 className="ctPeople">
             主要人物

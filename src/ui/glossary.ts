@@ -1,6 +1,10 @@
+import { axes } from '../data/values'
 // Display labels are resolved once when the view mounts. Keep definitions
 // independent of the changing values in cells, charts and simulation frames.
 export const definitions: Record<string, string> = {
+  政体: '国の決め方の仕組みです。民主制は3〜5年ごと、寡頭制は5〜8年、一党制は5年、軍事政権は1〜8年、君主制は君主の在位中、同じ財政路線を続けます。強い不満が続くと別の政体に移ることがあります。',
+  財政路線:
+    '国庫の使い道の基本方針です。価値観で選べる路線が決まり、政体ごとの任期で選び直します。成績の良し悪しでは選びません。',
   医療普及率:
     '必要な医療のうち、実際に利用できた量の割合です。受診した人数の割合とは異なります。',
   費用による未受診:
@@ -65,8 +69,10 @@ export const definitions: Record<string, string> = {
     '営業赤字が途切れず続いた決算回数。赤字が長引き運転資金が尽きると、減産や閉鎖の要因になります。',
   名目GDP:
     'その期の価格で生産額から中間投入を引いた付加価値。輸入品は国内生産に含みません。',
-  信用収縮: '貸倒れで銀行の自己資本が減り、借り入れが難しくなる状態。貸出金利が上がり、深刻な場合は新規融資が止まります。',
-  産業集積: '同じ地域での継続生産と部材供給の蓄積。増えると加工費が下がり、生産能力が上がります。低稼働が続くと失われます。',
+  信用収縮:
+    '貸倒れで銀行の自己資本が減り、借り入れが難しくなる状態。貸出金利が上がり、深刻な場合は新規融資が止まります。',
+  産業集積:
+    '同じ地域での継続生産と部材供給の蓄積。増えると加工費が下がり、生産能力が上がります。低稼働が続くと失われます。',
   実質GDP:
     '物価の変化を除いた付加価値。製品と中間投入は品質を調整し、財と8種のサービスを共通の基準価格で評価し、研究・大学支出は拠点の消費者物価指数で調整します。',
   GDPデフレーター:
@@ -135,6 +141,13 @@ export const definitions: Record<string, string> = {
     '30日ごとの決算値を365.2425日分に換算した金額。直近1年平均は原則12期（360日）の決算を平均します。',
 }
 const terms = Object.keys(definitions)
+// Traits are everyday words that also occur in unrelated headings. They are
+// explained only where the axis itself asks for it, never by matching text.
+export const traitTerm = (name: string) => name + '（価値観）'
+for (const { low, high, lowText, highText } of Object.values(axes)) {
+  definitions[traitTerm(low)] = lowText
+  definitions[traitTerm(high)] = highText
+}
 export function termFor(label: string) {
   if (!label || label.length > 37) return
   if (label === 'CPI') return '消費者物価指数'

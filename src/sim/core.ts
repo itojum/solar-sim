@@ -1,3 +1,4 @@
+import { draw, openRegimes } from './government'
 import data from '../data/economy.json'
 import names from '../data/civilizations.json'
 import type {
@@ -46,7 +47,7 @@ export function clamp(n: number, hi = 100, lo = 0) {
   return n < lo ? lo : n > hi ? hi : n
 }
 // Mulberry32, with all generator state in the serialized world.
-export function roll(w: World) {
+export function roll(w: Pick<World, 'rngState'>) {
   let t = (w.rngState = (w.rngState + 0x6d2b79f5) >>> 0)
   t = Math.imul(t ^ (t >>> 15), t | 1)
   t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
@@ -62,6 +63,37 @@ export function traits(w: World): Values {
     trade: value(),
     military: value(),
     autonomy: value(),
+    ...outlook(w.rngState),
+  }
+}
+// These four came after the first saves. They use a stream of their own,
+// so the four older values and every later event keep their sequence.
+function outlook(state: number) {
+  const own = { rngState: (state ^ 0x5bd1e995) >>> 0 }
+  const value = () => Math.round(15 + roll(own) * 80)
+  return {
+    welfare: value(),
+    science: value(),
+    caution: value(),
+    control: value(),
+  }
+}
+function firstRule(values: Values, state: number, since: number) {
+  const name = draw(
+    openRegimes(values),
+    roll({ rngState: (state ^ 0x2545f491) >>> 0 }),
+  )
+  return { name, since }
+}
+// Give nations of an old save the missing part of their character. It follows
+// from the seed and the nation alone, so every load gives the same answer.
+export function completeValues(w: World) {
+  for (const id in w.factions) {
+    const f = w.factions[id]
+    const state = (w.seed + 0x9e3779b9 * (Number(id.slice(1)) + 1)) >>> 0
+    if (f.values.control === undefined)
+      f.values = { ...f.values, ...outlook(state) }
+    f.government ??= firstRule(f.values, state, f.founded)
   }
 }
 export function record(
@@ -103,6 +135,7 @@ export function newFaction(
     tech: parent ? { ...parent.tech } : baseline(),
     truce: 0,
     bonuses: {},
+    government: firstRule(values, w.rngState, w.day),
   }
   if (parent) f.parentId = parent.id
   for (const key in w.factions)

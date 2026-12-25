@@ -1,3 +1,4 @@
+import { axisKeys } from '../data/values'
 import { owned } from './technology'
 import { clamp, record, relationKey, techs, START_DAY, YEAR } from './core'
 import { refresh } from './economy'
@@ -88,13 +89,9 @@ export function dependency(w: World, subjectId: string, overlordId: string) {
   const economic = share * Math.min(1, exposure / 5)
   const x = a.values,
     y = b.values
-  const affinity =
-    100 -
-    (Math.abs(x.expansion - y.expansion) +
-      Math.abs(x.trade - y.trade) +
-      Math.abs(x.military - y.military) +
-      Math.abs(x.autonomy - y.autonomy)) /
-      4
+  let distance = 0
+  for (const k of axisKeys) distance += Math.abs(x[k] - y[k])
+  const affinity = 100 - distance / axisKeys.length
   const trust = w.relations[relationKey(a.id, b.id)] ?? 0
   const scale = clamp(
     Math.log2(Math.max(1, b.accounts?.gdp ?? 0) / gdp) * 3,

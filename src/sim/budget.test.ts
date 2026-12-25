@@ -1,4 +1,6 @@
 import { expect, it } from 'vitest'
+import { axisKeys } from '../data/values'
+import { programmes, type Doctrine, type Programme } from './doctrine'
 import { closeBudget, fiscalRoom, type Budget } from './budget'
 import { createWorld, step } from './index'
 
@@ -20,25 +22,35 @@ function close(years: number, change?: (x: ReturnType<typeof closed>) => void) {
   return { ...x, opening, now: x.f.budget! }
 }
 
-it('counts only cash beyond debt and a buffer of its own spending as spare', () => {
+const adopt = (name: Doctrine) => (x: ReturnType<typeof closed>) => {
+  x.f.government = { name: '民主制', since: x.w.day }
+  // Stand exactly where the course is open, with the rest in the middle.
+  for (const k of axisKeys) x.f.values[k] = 50
+  const { above, below }: Programme = programmes[name]
+  Object.assign(x.f.values, above, below)
+  x.f.course = { name, since: x.w.day, until: x.w.day + 3000 }
+}
+
+it('releases only cash beyond debt and the months a course keeps in hand', () => {
   const last = { reserves: 100, debt: 0, spending: 120, trend: 1000 } as Budget
-  expect(fiscalRoom(undefined, 0, false)).toBe(0)
-  // Three months of spending stay in hand; the rest is spread over ten years.
-  expect(fiscalRoom(last, 0, false)).toBeCloseTo((100 - 30) / 10)
-  expect(fiscalRoom({ ...last, debt: 50 }, 0, false)).toBeCloseTo(2)
-  expect(fiscalRoom({ ...last, debt: 90 }, 0, false)).toBe(0)
-  expect(fiscalRoom(last, 100, false)).toBeLessThan(fiscalRoom(last, 0, false))
-  expect(fiscalRoom(last, 0, true)).toBeLessThan(fiscalRoom(last, 0, false))
+  const course = { months: 3, draw: 0.1 }
+  expect(fiscalRoom(undefined, course, false)).toBe(0)
+  expect(fiscalRoom(last, course, false)).toBeCloseTo((100 - 30) / 10)
+  expect(fiscalRoom({ ...last, debt: 50 }, course, false)).toBeCloseTo(2)
+  expect(fiscalRoom({ ...last, debt: 90 }, course, false)).toBe(0)
+  expect(fiscalRoom(last, { ...course, months: 9 }, false)).toBeCloseTo(1)
+  expect(fiscalRoom(last, { ...course, draw: 0 }, false)).toBe(0)
+  expect(fiscalRoom(last, course, true)).toBeCloseTo(1)
   // A hoard from an old save is limited by what ministries can carry out.
-  expect(fiscalRoom({ ...last, reserves: 1e6 }, 0, false)).toBeCloseTo(100)
+  expect(fiscalRoom({ ...last, reserves: 1e6 }, course, false)).toBeCloseTo(100)
 })
 
 it('uses idle cash for more programmes and lower income tax without inventing money', () => {
-  const lean = close(0.05),
-    rich = close(3)
+  const lean = close(0.05, adopt('福祉国家')),
+    rich = close(3, adopt('福祉国家'))
   expect(rich.now.spending).toBeGreaterThan(lean.now.spending)
   expect(rich.now.social).toBeGreaterThan(lean.now.social)
-  expect(rich.now.finance!.policy).toBe('余剰活用')
+  expect(rich.now.finance!.policy).toBe('福祉国家')
   // The balance is an outlay of existing cash, not a new bond issue.
   expect(rich.now.finance!.issued).toBe(0)
   expect(rich.now.reserves).toBeLessThan(
@@ -46,16 +58,21 @@ it('uses idle cash for more programmes and lower income tax without inventing mo
   )
 })
 
-it('lets national values divide spare cash between tax cuts and spending', () => {
-  const at = (trade: number) =>
-    close(3, ({ f }) => {
-      f.values.trade = trade
-    }).now.spending
-  expect(at(0)).toBeGreaterThan(at(100))
+it('spends the same treasury differently under each course', () => {
+  const at = (name: Doctrine) => close(3, adopt(name)).now
+  const plain = at('均衡財政')
+  expect(at('小さな政府').spending).toBeLessThan(at('国土開発').spending)
+  expect(at('軍備増強').defense).toBeGreaterThan(plain.defense)
+  expect(at('福祉国家').social).toBeGreaterThan(plain.social)
+  expect(at('国土開発').infrastructure).toBeGreaterThan(plain.infrastructure)
+  expect(at('技術立国').researchLimit).toBeGreaterThanOrEqual(
+    plain.researchLimit!,
+  )
 })
 
 it('moves the income tax at most one point per quarterly review', () => {
   const x = closed()
+  adopt('小さな政府')(x)
   const rates = [x.b.nextIncomeRate!]
   for (let i = 0; i < 360; i++) {
     x.f.budget!.reserves = x.f.budget!.trend * 3

@@ -1,3 +1,4 @@
+import { overthrow } from './doctrine'
 import { insight, nextNode } from './technology'
 import { changeSovereignty } from './sovereignty'
 import { usableCapacity } from './habitat'
@@ -135,6 +136,7 @@ export function intervene(w: World, cmd: Command) {
         break
       case 'coup':
         f.values = traits(w)
+        overthrow(w, f)
         for (const x of Object.values(w.bases))
           if (x.ownerId === f.id && !x.unmanned) x.unrest = clamp(x.unrest + 20)
         result = '政変、統治方針が一変'

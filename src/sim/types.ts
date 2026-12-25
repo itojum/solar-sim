@@ -21,10 +21,7 @@ export type Tech =
   | 'medicine'
   | 'shipbuilding'
   | 'navigation'
-export type Values = Record<
-  'expansion' | 'trade' | 'military' | 'autonomy',
-  number
->
+export type Values = Record<import('../data/values').Axis, number>
 export type Faction = {
   bank?: import('./credit').Bank
   insurance?: import('./insurance').Insurance
@@ -59,6 +56,8 @@ export type Faction = {
     pressure: number
   }
   budget?: Budget
+  course?: import('./doctrine').FiscalCourse
+  government?: import('./government').Government
   accounts?: Accounts
   id: Id
   name: string

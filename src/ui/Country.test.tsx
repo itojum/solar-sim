@@ -1,3 +1,5 @@
+import { definitions, termFor, traitTerm } from './glossary'
+import { axes } from '../data/values'
 import { expect, it } from 'vitest'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { createWorld, step } from '../sim'
@@ -35,6 +37,25 @@ it('renders each country report for the requested country without changing the w
     expect(html).not.toMatch(/undefined|NaN|Infinity/)
   }
   expect(w).toEqual(before)
+})
+
+it('shows each value as two opposed traits leaning to one side', () => {
+  const props = profile()
+  const f = props.save.world.factions[props.id]
+  f.values.military = 20
+  f.values.welfare = 80
+  f.values.science = 50
+  const html = renderToStaticMarkup(<Country {...props} page="基本情報" />)
+  for (const x of Object.values(axes)) {
+    expect(html).toContain(x.low)
+    expect(html).toContain(x.high)
+  }
+  expect(html).toContain('平和寄り 60')
+  expect(html).toContain('福祉寄り 60')
+  expect(html).toContain('伝統と科学の中間')
+  expect(definitions[traitTerm('軍事')]).toBeTruthy()
+  // Unrelated headings must not borrow the explanation of a trait.
+  expect(termFor('軍事状況')).toBeUndefined()
 })
 
 it('reports a siege and applies the same nation selection on both sides of the conflict', () => {

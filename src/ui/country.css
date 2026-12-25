@@ -114,6 +114,54 @@
   gap: 10px;
   padding: 5px 0;
 }
+.ctNote {
+  margin: 0 0 6px;
+  font-size: 11px;
+  opacity: 0.7;
+}
+.ctAxis {
+  display: grid;
+  grid-template-columns: 64px 1fr 40px 36px;
+  align-items: center;
+  gap: 10px;
+  padding: 5px 0;
+}
+.ctAxis > span:first-child {
+  text-align: right;
+}
+.ctAxis > span[data-term] {
+  opacity: 0.6;
+  white-space: nowrap;
+}
+.ctAxis > span.on {
+  opacity: 1;
+}
+.ctAxis b {
+  text-align: right;
+  font-weight: 500;
+}
+.ctAxisTrack {
+  position: relative;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--an-line, #8883);
+}
+.ctAxisTrack::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: -3px;
+  width: 1px;
+  height: 12px;
+  background: currentColor;
+  opacity: 0.6;
+}
+.ctAxisTrack i {
+  position: absolute;
+  top: 0;
+  height: 100%;
+  border-radius: 3px;
+}
 .ctScale.long {
   grid-template-columns: 102px 1fr 60px;
 }

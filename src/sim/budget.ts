@@ -1,3 +1,4 @@
+import { reviewCourse, reviewGovernment } from './doctrine'
 import { award, releaseWarrants, procurementShare } from './procurement'
 import { renewInsurance } from './insurance'
 import { totalStudies } from '../data/technology'
@@ -46,22 +47,20 @@ export type Budget = Partial<SubjectFlows> & {
 }
 
 const dt = 30 / YEAR
-// Medium-term plans spread idle cash over a decade. Ministries cannot expand
-// programmes faster than they can hire and order, whatever the balance.
-const planningYears = 10
+// Ministries cannot expand programmes faster than they can hire and order,
+// whatever the balance.
 const absorption = 0.1
-// What a finance ministry considers spare: cash left after redeeming every
-// outstanding bond and keeping some months of its own spending in hand.
-// Self-reliant states keep more, and a war calls for a deeper buffer.
+// Cash the current course releases this year: what is left after every bond
+// and the months of spending this government insists on keeping in hand.
 export function fiscalRoom(
   last: Budget | undefined,
-  autonomy: number,
+  course: { months: number; draw: number },
   war: boolean,
 ) {
   if (!last) return 0
-  const months = 3 + 0.03 * autonomy + (war ? 6 : 0)
+  const months = course.months + (war ? 6 : 0)
   const idle = last.reserves - last.debt - (last.spending * months) / 12
-  return Math.min(Math.max(0, idle) / planningYears, absorption * last.trend)
+  return Math.min(Math.max(0, idle) * course.draw, absorption * last.trend)
 }
 const weight = (b: Base) =>
   b.unmanned ? 0 : b.population + 0.8 * (b.labor?.unemployed ?? 0)
@@ -221,10 +220,11 @@ export function closeBudget(w: World) {
     // costs change both the spending mix and the next period's tax policy.
     const service = auction.interest / Math.max(1, receipts)
     const fragile = !!last?.stress || finance.scar > 0.012
-    // Market-minded governments hand spare cash back as lower income tax;
-    // the others fund more of the programmes they already prefer.
-    const room = fragile ? 0 : fiscalRoom(last, f.values.autonomy, war)
-    const taxCut = room * (0.25 + 0.005 * f.values.trade)
+    reviewGovernment(w, f, homes)
+    const course = reviewCourse(w, f)
+    const room = fragile ? 0 : fiscalRoom(last, course, war)
+    const taxCut = room * course.cut
+    const borrowing = fragile ? 0 : course.deficit * trend
     const nextIncomeRate =
       (w.day - START_DAY) % 90 === 0 && last
         ? nextRate(
@@ -248,15 +248,15 @@ export function closeBudget(w: World) {
     const stance =
       0.005 +
       0.00017 * f.values.military +
-      0.00013 * f.values.autonomy +
+      0.00013 * f.values.welfare +
       0.00009 * f.values.expansion -
-      0.00008 * f.values.trade
+      0.00008 * f.values.caution
     const cut =
       0.036 * leverage +
       0.065 * Math.max(0, leverage - 0.85) +
       0.045 * Math.max(0, service - 0.15) +
       (fragile ? 0.025 : 0)
-    const regular = receipts * 0.65 + revenue * 0.35 + room - taxCut
+    const regular = receipts * 0.65 + revenue * 0.35 + room - taxCut + borrowing
     const envelope = Math.max(
       0.035 * g,
       regular + g * (stance - cut + (war ? 0.045 : 0)) + relief,
@@ -264,17 +264,20 @@ export function closeBudget(w: World) {
     // Research institutions pay their employees and purchase supplies before
     // the auction. Only the amount used becomes a binding liability. The
     // unspent appropriation remains available to the treasury.
-    const defenseWeight = 0.12 + 0.0018 * f.values.military + (war ? 0.45 : 0)
+    const defenseWeight =
+      course.defense * (0.12 + 0.0018 * f.values.military) + (war ? 0.45 : 0)
     const frontier = f.knowledge
       ? Object.values(f.knowledge.count).reduce((s, n) => s + n - 1, 0) /
         totalStudies
       : 0
-    const researchWeight = 0.13 + 0.001 * f.values.trade + 0.12 * frontier
+    const researchWeight =
+      course.research * (0.13 + 0.001 * f.values.science + 0.12 * frontier)
     const socialWeight =
       recipients > 0
-        ? 0.36 + 0.0016 * f.values.autonomy + unemployment * 0.65
+        ? course.social * (0.36 + 0.0016 * f.values.welfare) +
+          unemployment * 0.65
         : 0
-    const capitalWeight = 0.14 + 0.001 * f.values.expansion
+    const capitalWeight = course.works * (0.14 + 0.001 * f.values.expansion)
     const available = Math.max(0, envelope - subsidy - outbound - payouts)
     const researchLimit = Math.min(
       (available * researchWeight) /
@@ -302,9 +305,7 @@ export function closeBudget(w: World) {
             ? '財政再建'
             : relief > 0.001 * trend
               ? '景気対策'
-              : room > 0.005 * trend
-                ? '余剰活用'
-                : '平常'
+              : f.course!.name
     finance.stimulus = planned > 0 ? relief * (executed / planned) : 0
     const infrastructureWeight =
       capitalWeight + (finance.stimulus / Math.max(1, trend)) * 6
