@@ -13,34 +13,39 @@ import {
   type Navigation,
 } from './navigation'
 import Analysis from './Analysis'
+import { PageSize, pageSize } from './Pages'
 const noop = () => {}
 const world = createWorld(54)
-function render(nav: Navigation) {
+function render(nav: Navigation, rows = pageSize) {
   return renderToStaticMarkup(
-    <Analysis
-      save={{ world, version: 1, series: [] }}
-      nav={nav}
-      navigate={noop}
-      jump={noop}
-      send={noop}
-      openBase={noop}
-      openShip={noop}
-    />,
+    <PageSize.Provider value={rows}>
+      <Analysis
+        save={{ world, version: 1, series: [] }}
+        nav={nav}
+        navigate={noop}
+        jump={noop}
+        send={noop}
+        openBase={noop}
+        openShip={noop}
+      />
+    </PageSize.Provider>,
   )
 }
 it('splits world indicators and historical charts into distinct destinations', () => {
   const summary = render(start),
     charts = render(switchView(start, false))
   expect(summary).toContain('世界統計を開く')
-  expect(summary).toContain('国家別構成')
+  expect(summary).not.toContain('国家別構成')
+  const shares = render(visit(start, { part: '国別・天体別' }))
+  expect(shares).toContain('国家別構成')
   expect(summary).not.toContain('人口の推移（人）')
   expect(summary).not.toContain('グラフ期間')
   expect(charts).toContain('グラフ期間')
   expect(charts).toContain('人口の推移（人）')
-  expect(charts).toContain('GDPの推移（年換算・Cr）')
+  expect(charts).not.toContain('GDPの推移（年換算・Cr）')
   expect(charts).not.toContain('国家・天体ランキング')
   expect(charts).not.toContain('国家別構成')
-  expect(summary).toContain('国家・天体ランキング')
+  expect(summary).toContain('一覧・順位')
   expect(charts).not.toContain('世界統計を開く')
 })
 it('preserves scope, period, selected subject and specific chart when changing views', () => {
@@ -98,8 +103,8 @@ it('identifies merged nations in the selected country control', () => {
 it('keeps negotiation actions in diplomacy and leaves only the national profile in overview', () => {
   const nation = visit(start, { section: '国別統計', nation: 'f1' })
   const profile = render(nation)
-  expect(profile).toContain('外交を開く')
   expect(profile).toContain('主要人物')
+  expect(render(visit(nation, { part: '政治' }))).toContain('外交を開く')
   expect(profile).not.toContain('属国化を要求')
   expect(profile).not.toContain('主権と属国')
   const diplomacy = render(visit(nation, { page: '外交' }))
@@ -115,7 +120,7 @@ it('displays physical conditions and live sites separately from planetary compar
   const body = visit(start, { section: '天体統計', body: 'earth' })
   const overview = render(body)
   expect(overview).toContain('主要拠点')
-  expect(overview).toContain('表面重力')
+  expect(render(visit(body, { page: '天体環境' }))).toContain('表面重力')
   expect(overview).toContain('船舶の動き')
   expect(overview).toContain('太陽系全体に占める地球の割合')
   const population = render(visit(body, { page: '人口' }))
@@ -139,12 +144,12 @@ it('provides a dedicated facilities page in each local statistical scope', () =>
     })
     expect(render(destination)).toContain('bizBoard')
     const economy = render(visit(destination, { page: '経済' }))
-    expect(economy).toContain('laborSummary')
-    expect(economy).toContain('失業率')
+    const jobs = render(visit(destination, { page: '経済', part: '雇用' }))
+    expect(jobs).toContain('laborSummary')
     expect(economy).not.toMatch(/産業別付加価値|国家別の比較/)
-    expect(economy.indexOf('acctKPIs')).toBeLessThan(
-      economy.indexOf('laborSummary'),
-    )
+    expect(economy).toContain('acctKPIs')
+    expect(economy).not.toContain('laborSummary')
+    expect(jobs).not.toContain('acctKPIs')
     const profile = switchView(destination, false)
     expect(switchView(profile, true).current).toEqual(destination.current)
     const labor = render(visit(profile, { page: '雇用・賃金推移' }))
@@ -176,6 +181,7 @@ it('retains the selected nation and each subject when opening another scope or m
   expect(switchView(wages, true).current).toEqual({
     ...nation.current,
     page: '経済',
+    part: '雇用',
   })
   const next = visit(wages, { nation: 'f3' })
   expect(switchView(next, true).current.nation).toBe('f3')
@@ -192,23 +198,20 @@ it('separates item-level ledgers from economic comparisons', () => {
   const graph = render(visit(country, { page: 'GDP推移' }))
   expect(economic).not.toContain('品目別需給')
   expect(render(visit(country, { page: '資源' }))).toContain('残り日数')
-  expect(graph).toContain('GDPデフレーター')
-  expect(graph).toContain('物価指数の推移')
   expect(graph).not.toContain('acctKPIs')
   expect(economic).toContain('GDPデフレーター')
   expect(graph).not.toContain('品目別需給')
   expect(graph).toContain('名目・実質GDPの推移')
   expect(economic).not.toContain('主権と属国')
-  expect(render(visit(country, { page: '貿易・関税' }))).toContain(
-    '関税と経済制裁',
-  )
+  const partners = { page: '貿易・関税', part: '相手国' }
+  expect(render(visit(country, partners))).toContain('貿易のある国')
   expect(render(visit(country, { page: '貿易推移' }))).not.toContain(
-    '関税と経済制裁',
+    '貿易のある国',
   )
 })
 
 it('indexes uninhabited worlds and every nation in detail mode', () => {
-  const planets = render(visit(start, { page: '天体一覧' }))
+  const planets = render(visit(start, { page: '天体一覧' }), 50)
   expect(planets).toContain('カロン')
   expect(planets).toContain('準惑星')
   expect(planets).toContain('海王星')

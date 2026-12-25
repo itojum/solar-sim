@@ -325,7 +325,7 @@
 .analysisBody {
   display: grid;
   flex: 1;
-  grid-template-columns: 196px minmax(0, 1fr);
+  grid-template-columns: 172px minmax(0, 1fr);
   min-height: 0;
 }
 .analysis .analysisNav {
@@ -338,25 +338,16 @@
 }
 .analysis .analysisNav nav {
   display: grid;
-  gap: 12px;
+  gap: 2px;
   width: auto;
   padding: 0;
 }
-.analysis .analysisNav nav > div {
-  display: grid;
-}
-.analysis .analysisNav nav span {
-  padding: 0 11px 3px;
-  font-size: 12px;
-  letter-spacing: 0.04em;
-  color: #8ba1b9;
-}
 .analysis .analysisNav nav button {
   justify-content: flex-start;
-  padding: 5px 11px;
+  padding: 8px 11px;
   border-radius: 6px;
   border-left: 3px solid transparent;
-  font-size: 14px;
+  font-size: 15px;
   line-height: 1.55;
   text-align: left;
   color: #d3dfec;
@@ -383,8 +374,8 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 8px 20px;
-  min-height: 62px;
-  padding: 8px 24px;
+  min-height: 54px;
+  padding: 6px 24px;
   border-bottom: 1px solid #1f3145;
   background: #0b1726;
 }
@@ -451,13 +442,36 @@
 }
 .analysis .analysisContent {
   flex: 1;
-  padding: 18px 24px 0;
+  padding: 14px 24px 0;
 }
-.reportBasis {
-  margin: -8px 0 16px;
-  font-size: 13px;
-  line-height: 1.6;
-  color: var(--an-muted);
+.analysis .subTabs {
+  display: flex;
+  flex: none;
+  gap: 2px;
+  padding: 0 24px;
+  overflow-x: auto;
+  border-bottom: 1px solid #1f3145;
+  background: #0b1726;
+}
+.analysis .subTabs button {
+  flex: none;
+  padding: 8px 14px;
+  border: 0;
+  border-bottom: 3px solid transparent;
+  background: none;
+  font-size: 15px;
+  color: #b9cadb;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.analysis .subTabs button:hover {
+  color: #fff;
+  background: #12263a;
+}
+.analysis .subTabs button[aria-pressed='true'] {
+  border-bottom-color: var(--an-active);
+  color: #fff;
+  font-weight: 600;
 }
 .srOnly {
   position: absolute;
@@ -495,15 +509,8 @@
   }
   .analysis .analysisNav nav {
     display: flex;
-    gap: 14px;
+    gap: 2px;
     width: max-content;
-  }
-  .analysis .analysisNav nav > div {
-    display: flex;
-    align-items: center;
-  }
-  .analysis .analysisNav nav span {
-    padding: 0 6px 0 0;
   }
   .analysis .analysisNav nav button {
     border-left: 0;
@@ -514,6 +521,7 @@
     border-bottom-color: var(--an-active);
   }
   .analysis .analysisScope,
+  .analysis .subTabs,
   .analysis .subjectBar {
     padding-inline: 14px;
   }

@@ -112,7 +112,7 @@ export function EventLine({
     <button
       className="event"
       onClick={() => jump(e)}
-      title="この出来事の場所を見る"
+      title={label ?? eventText(e.text)}
       data-grouped={label ? true : undefined}
     >
       <time>{date(e.day)}</time>

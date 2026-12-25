@@ -25,7 +25,7 @@ it('renders each country report for the requested country without changing the w
   w.relations[relationKey(f.id, 'f0')] = -81
   const before = structuredClone(w)
   const cases = [
-    ['基本情報', f.name, '主要人物', w.bases[f.capitalId].name],
+    ['基本情報', f.name, '国家の価値観', w.bases[f.capitalId].name],
     ['領土', w.bases[f.capitalId].name, '首都', '地球'],
     ['軍事', '総合軍事力', '遠征艦隊', '国内の軍需備蓄'],
     ['外交', w.factions.f0.name, '全面禁輸', '-81'],
@@ -109,9 +109,9 @@ it('separates the controlled treasury and tariff views without repeating navigat
     expect(html).not.toMatch(/undefined|NaN|Infinity/)
   }
   expect(balance).toContain('歳入・歳出の推移')
-  expect(balance).not.toContain('関税と経済制裁')
+  expect(balance).not.toContain('finTrade')
   expect(duties).not.toContain('歳入内訳')
-  expect(duties).toContain('関税と経済制裁')
+  expect(duties).toContain('finTrade')
   expect(duties).toContain(world.factions.f0.name)
 })
 
@@ -123,6 +123,6 @@ it('distinguishes the overlord from customs unions on the diplomatic page', () =
     <Country {...props} page="外交" goPage={() => {}} />,
   )
   expect(html).toContain('宗主国・属国 1か国')
-  expect(html).toContain('優遇貿易協定')
+  expect(html).not.toContain('優遇貿易協定 0か国')
   expect(html).toContain('協定の評価と品目別関税')
 })

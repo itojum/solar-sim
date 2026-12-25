@@ -11,7 +11,6 @@
 .bizHeading strong,
 .bizBar,
 .bizFilters,
-.bizPages,
 .bizName,
 .an .bizBoard th button {
   display: flex;
@@ -75,8 +74,7 @@
   flex-wrap: wrap;
   gap: 3px;
 }
-.bizFilters button,
-.bizPages button {
+.bizFilters button {
   padding: 6px 10px;
   border-radius: 5px;
   font-size: 13px;
@@ -128,14 +126,6 @@
 }
 .bizBoard [data-tone='red'] {
   color: #ff998f;
-}
-.bizPages button {
-  background: #182e44;
-  color: #9dddfa;
-  padding: 6px;
-}
-.bizBoard .an-scroll {
-  max-height: 430px;
 }
 .an .bizBoard :is(th, td) {
   text-align: left;
@@ -402,4 +392,20 @@
 }
 .bizBar > label .combo {
   width: 160px;
+}
+.an .bizBoard:not(.bizDetail) tbody td {
+  padding-block: 4px;
+  line-height: 1.35;
+}
+.an .bizBoard .bizBar .combo {
+  white-space: nowrap;
+}
+@media (max-width: 1360px) {
+  .an .bizBoard:not(.bizDetail) :is(th, td) {
+    padding-inline: 6px;
+  }
+  .an .bizBoard:not(.bizDetail) .bizReason {
+    min-width: 0;
+    white-space: normal;
+  }
 }

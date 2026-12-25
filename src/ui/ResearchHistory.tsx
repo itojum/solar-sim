@@ -58,6 +58,14 @@ const healthNotes = [
   '直近360日間の死亡を年換算し、決算時人口1,000人あたりで示します。封鎖と欠乏による死亡を含みます。',
   '2026年の年齢構成を基準にそろえた年間死亡率です。',
 ]
+// Every move leaves one settlement and reaches another. Summed over the whole
+// system both sides are the same people, apart from those still in transit.
+const worldwide = (labels: string[]) =>
+  labels.flatMap((label, i) =>
+    label === '純移動' || label === '転出'
+      ? []
+      : [{ i, label: label === '転入' ? '移動者数' : label }],
+  )
 type HistoryProps = {
   health?: boolean
   population?: boolean
@@ -102,11 +110,15 @@ function MetricHistory({
   scope,
   id,
 }: HistoryProps) {
-  const labels = health
-    ? healthLabels
-    : population
-      ? populationLabels
-      : researchLabels
+  const choices =
+    population && scope === 'world'
+      ? worldwide(populationLabels)
+      : (health
+          ? healthLabels
+          : population
+            ? populationLabels
+            : researchLabels
+        ).map((label, i) => ({ i, label }))
   const note = health
     ? healthNotes
     : population
@@ -115,15 +127,18 @@ function MetricHistory({
           '転入から転出を引いた人数。',
           '出生数。',
           '封鎖・欠乏による死亡を含む死亡数。',
-          '入植・避難を含む到着人数。',
-          '観光を除く出発人数。',
+          scope === 'world'
+            ? '拠点間を移動して到着した人数。入植・避難・国内の移動を含みます。'
+            : '入植・避難を含む到着人数。国内・天体内の拠点間の移動も含みます。',
+          '観光を除く出発人数。国内・天体内の拠点間の移動も含みます。',
           '総人口に占める高齢者の割合。',
           '現在の年齢別死亡率が続くと仮定した出生時の平均余命。拠点ごとの推計を人口で加重平均します。',
           '健康に生活できる年数の推計。各拠点の推計を人口で加重平均します。',
           '各地の年齢構成を同一の基準に揃えた年間死亡率（千人あたり）。',
         ]
       : researchNotes
-  const [metric, choose] = useState(0)
+  const [choice, choose] = useState(0)
+  const { i: metric, label: title } = choices[choice]
   const percentage = population ? metric === 6 : metric !== 0
   const rows = useMemo(
     () =>
@@ -148,9 +163,9 @@ function MetricHistory({
       days: rows.map((r) => r.day),
       lines: [
         {
-          key: labels[metric],
-          name: labels[metric],
-          label: labels[metric],
+          key: title,
+          name: title,
+          label: title,
           color: '#61dcff',
           values: rows.map((row) =>
             health && metric === 6 && row.day - START_DAY < 360
@@ -160,7 +175,7 @@ function MetricHistory({
         },
       ],
     }),
-    [rows, metric, health, labels],
+    [rows, metric, health, title],
   )
   const format = (x?: number | null) =>
     x == null
@@ -182,7 +197,11 @@ function MetricHistory({
   return (
     <section className="rs">
       <div className="an-tools chartTools">
-        <MetricPicker labels={labels} value={metric} onChange={choose} />
+        <MetricPicker
+          labels={choices.map((c) => c.label)}
+          value={choice}
+          onChange={choose}
+        />
         {health && scope === 'world' && (
           <a
             className="sampleReport"
@@ -195,7 +214,7 @@ function MetricHistory({
         )}
       </div>
       <LineChart
-        title={labels[metric] + 'の推移'}
+        title={title + 'の推移'}
         unit={
           suffix === '‰'
             ? '1,000人あたり（‰）'

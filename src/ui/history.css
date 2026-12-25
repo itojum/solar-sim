@@ -13,6 +13,16 @@
   text-overflow: clip;
   line-height: 1.55;
 }
+/* The strip below the map shows one line per entry. The full text is on hover
+   and in the chronicle. */
+.events button.event > div {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.events .event[data-grouped] > div::after {
+  content: none;
+}
 .event[data-grouped] > div::after {
   content: '　内訳 ›';
   color: #6edfff;

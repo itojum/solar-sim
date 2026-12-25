@@ -3,7 +3,7 @@ import { Expectations } from './Living'
 import { livingStandard } from '../sim/living'
 import type { Base } from '../sim/types'
 import { strata } from '../sim/households'
-import { headcount, percentPoints } from './credits'
+import { headcount } from './credits'
 import { pay, laborMetrics, laborTotals } from './businessData'
 const keys = [
   'wages',
@@ -33,7 +33,6 @@ export function HouseholdPanel({
     durables: 0,
   }))
   let total = 0,
-    poor = 0,
     gini = 0,
     duration = 0
   for (const b of bases) {
@@ -41,7 +40,6 @@ export function HouseholdPanel({
     if (!h || b.unmanned || b.status === 'abandoned' || !b.population) continue
     const residents = h.groups.reduce((n, g) => n + g.population, 0)
     total += residents
-    poor += h.poverty * residents
     gini += h.inequality * residents
     duration += h.duration * (b.labor?.unemployed ?? h.groups[2].population)
     h.groups.forEach((g, i) => {
@@ -70,9 +68,6 @@ export function HouseholdPanel({
           </span>
         )}
         <span>
-          貧困率 <b>{percentPoints((100 * poor) / total, true)}</b>
-        </span>
-        <span>
           拠点内ジニ係数 <b>{(gini / total).toFixed(3)}</b>
         </span>
         <span>
@@ -87,12 +82,9 @@ export function HouseholdPanel({
         </span>
       </div>
       <Expectations needs={livingStandard(bases)?.needs} />
-      <p className="an-note">
-        基準量を100%とし、技術の進歩と都市化（人口規模・住宅開発）に応じて、衣料品・加工食品・家庭用品・サービスの要求量が最大150%まで増えます。購入量は予算と供給に左右されます。要求量は最新決算の値です。
-      </p>
-      <p className="an-note">
-        家計の区分は給付と購入を決める期首に固定します。採用・解雇後の人数は上の雇用集計に反映し、家計の区分は次の期首に更新します。
-      </p>
+      <Note title="要求量と家計区分の数え方">
+        基準量を100%とし、技術の進歩と都市化（人口規模・住宅開発）に応じて、衣料品・加工食品・家庭用品・サービスの要求量が最大150%まで増えます。購入量は予算と供給に左右されます。要求量は最新決算の値です。家計の区分は給付と購入を決める期首に固定します。採用・解雇後の人数は上の雇用集計に反映し、家計の区分は次の期首に更新します。
+      </Note>
       <div className="houseScroll">
         <table>
           <thead>

@@ -1,4 +1,5 @@
-import { enterprises } from '../sim/factories'
+import { Part } from './Part'
+import { openFacilities } from './businessData'
 import { Living } from './Living'
 import { Combo } from './Combo'
 import { useMemo, useState } from 'react'
@@ -7,14 +8,12 @@ import { headcount } from './credits'
 import {
   Globe2,
   X,
-  Gauge,
   ArrowUpRight,
   MapPin,
   UsersRound,
   Rocket,
   Boxes,
 } from 'lucide-react'
-import { environments } from '../data/environments'
 import { conditions } from '../sim/environment'
 import { resources, resourceNames } from '../sim/core'
 import { populationRows } from './populationRows'
@@ -220,58 +219,54 @@ export function BodyStats({
   const summary = bodySummary(w, body)
   if (page === '資源')
     return (
-      <div className="bs">
-        <div className="bs-tables bs-stock">
-          <section>
-            <h3>
-              <Boxes />
-              資源備蓄
-            </h3>
-            {resources.map((r) => {
-              const Icon = goods[r],
-                n = summary.stock[r],
-                capacity = summary.capacity[r],
-                net = summary.balance[r]
-              return (
-                <div className="bs-row" key={r}>
-                  <Icon size={16} color={colors[r]} />
-                  {resourceNames[r]}
-                  <span className="an-track">
-                    <span
-                      style={{
-                        background: colors[r],
-                        width:
-                          (capacity ? Math.min(100, (100 * n) / capacity) : 0) +
-                          '%',
-                      }}
-                    />
-                  </span>
-                  <b title={exact(n) + ' / ' + exact(capacity)}>{real(n)}</b>
-                  <small className={net < 0 ? 'loss' : ''}>
-                    {net > 0 ? '+' : ''}
-                    {real(net)} / 日
-                  </small>
-                </div>
-              )
-            })}
-            <small>
-              バーは保管容量に対する備蓄率。日次収支は生産と消費の差です。輸送・維持・建設への支出は含みません。
-            </small>
-          </section>
+      <Part name="備蓄">
+        <div className="bs">
+          <div className="bs-tables bs-stock">
+            <section>
+              <h3>
+                <Boxes />
+                資源備蓄
+              </h3>
+              {resources.map((r) => {
+                const Icon = goods[r],
+                  n = summary.stock[r],
+                  capacity = summary.capacity[r],
+                  net = summary.balance[r]
+                return (
+                  <div className="bs-row" key={r}>
+                    <Icon size={16} color={colors[r]} />
+                    <span className="bs-name">{resourceNames[r]}</span>
+                    <span className="an-track">
+                      <span
+                        style={{
+                          background: colors[r],
+                          width:
+                            (capacity
+                              ? Math.min(100, (100 * n) / capacity)
+                              : 0) + '%',
+                        }}
+                      />
+                    </span>
+                    <b title={exact(n) + ' / ' + exact(capacity)}>{real(n)}</b>
+                    <small className={net < 0 ? 'loss' : ''}>
+                      {net > 0 ? '+' : ''}
+                      {real(net)} / 日
+                    </small>
+                  </div>
+                )
+              })}
+              <small>
+                バーは保管容量に対する備蓄率。日次収支は生産と消費の差です。輸送・維持・建設への支出は含みません。
+              </small>
+            </section>
+          </div>
         </div>
-      </div>
+      </Part>
     )
   const { bases, residents, production, visitors, traffic: t } = summary
   const sites = bases.slice().sort((a, b) => b.population - a.population)
-  const env = environments[body],
-    req = conditions[body]
+  const req = conditions[body]
   const owners = new Set(bases.map((b) => b.ownerId))
-  const medium = {
-    rock: '岩石',
-    ice: '氷と岩石',
-    gas: 'ガス',
-    plasma: 'プラズマ',
-  }
   return (
     <div className="bs">
       <div className="bs-overview">
@@ -315,40 +310,10 @@ export function BodyStats({
       <div className="bs-tables bs-current">
         <section>
           <h3>
-            <Gauge />
-            現地環境
-          </h3>
-          <div className="bs-row">
-            構成<b>{medium[env.medium]}</b>
-          </div>
-          <div className="bs-row">
-            {req.ground ? '表面重力' : '基準面の重力'}
-            <b>{env.gravity} m/s²</b>
-          </div>
-          <div className="bs-row">
-            温度の目安<b>{env.temp} °C</b>
-          </div>
-          {req.ground && (
-            <div className="bs-row">
-              気圧<b>{env.pressure ? env.pressure + ' bar' : 'ほぼ真空'}</b>
-            </div>
-          )}
-          <div className="bs-row">
-            放射線リスク<b>{env.radiation} / 5</b>
-          </div>
-          {req.ground && (
-            <div className="bs-row">
-              地質活動<b>{env.activity} / 5</b>
-            </div>
-          )}
-          <small>放射線と地質活動はゲーム内の相対評価です。</small>
-        </section>
-        <section>
-          <h3>
             <MapPin />
             主要拠点
           </h3>
-          {sites.slice(0, 5).map((b) => (
+          {sites.slice(0, 3).map((b) => (
             <button
               className="bs-site"
               key={b.id}
@@ -385,9 +350,7 @@ export function BodyStats({
           )}
           {!!sites.length && goPage && (
             <button className="bs-more" onClick={() => goPage('施設')}>
-              現存施設{' '}
-              {sites.reduce((sum, b) => sum + enterprises(b).length, 0)} 件{' '}
-              <ArrowUpRight size={14} />
+              現存施設 {openFacilities(w, sites)} 件 <ArrowUpRight size={14} />
             </button>
           )}
           {!!sites.length && goPage && (

@@ -1,3 +1,4 @@
+import { usePages } from './Pages'
 import { fuelPort } from '../sim/depot'
 import { tree } from '../data/technology'
 import { creditAmount as fmt, percentPoints } from './credits'
@@ -6,7 +7,6 @@ import { useMemo, useState, type ReactNode } from 'react'
 import {
   ChevronRight,
   ArrowUpRight,
-  ChevronLeft,
   Route,
   Factory,
   Ship as ShipIcon,
@@ -192,36 +192,13 @@ function Sheet<T>({
   empty: string
   cells: (row: T) => ReactNode
 }) {
-  const [page, set] = useState(0)
-  const size = 10,
-    max = Math.max(0, Math.ceil(rows.length / size) - 1),
-    current = Math.min(page, max)
+  const { rows: shown, pager } = usePages(rows, title)
   return (
     <section>
       <div className="an-tools">
         <strong>{title}</strong>
         <small>{rows.length}件</small>
-        {max > 0 && (
-          <div className="sbPager">
-            <button
-              aria-label={title + 'の前へ'}
-              disabled={current === 0}
-              className="an-action"
-              onClick={() => set(current - 1)}
-            >
-              <ChevronLeft size={14} />
-            </button>
-            {current + 1} / {max + 1}
-            <button
-              aria-label={title + 'の次へ'}
-              disabled={current === max}
-              className="an-action"
-              onClick={() => set(current + 1)}
-            >
-              <ChevronRight size={14} />
-            </button>
-          </div>
-        )}
+        {pager}
       </div>
       {rows.length ? (
         <div className="an-scroll">
@@ -234,11 +211,9 @@ function Sheet<T>({
               </tr>
             </thead>
             <tbody>
-              {rows
-                .slice(size * current, size * (current + 1))
-                .map((row, i) => (
-                  <tr key={i}>{cells(row)}</tr>
-                ))}
+              {shown.map((row, i) => (
+                <tr key={i}>{cells(row)}</tr>
+              ))}
             </tbody>
           </table>
         </div>
@@ -249,15 +224,20 @@ function Sheet<T>({
   )
 }
 
-export function SupplyBoard({ w, goBase, goNation, openShip }: Props) {
+export function SupplyBoard({
+  w,
+  goBase,
+  goNation,
+  openShip,
+  initial = '定期航路',
+}: Props & { initial?: string }) {
   const rate = w.usdPerCr ?? 1
   const [owner, selectNation] = useState('')
   const [location, selectBody] = useState('')
-  const [view, setView] = useState('全体')
+  const [view, setView] = useState(initial)
   const [item, selectItem] = useState('')
   const { lines, idle, active, yards, orders, special, moves, countries } =
     useMemo(() => summarize(w, owner, location), [w, owner, location])
-  const all = view === '全体'
   const validBodies = useMemo(
     () => new Set(Object.values(w.bases).map((b) => b.bodyId)),
     [w],
@@ -326,7 +306,6 @@ export function SupplyBoard({ w, goBase, goNation, openShip }: Props) {
   return (
     <div className="supplyBoard">
       <div className="an-tools">
-        <strong>定期航路・造船</strong>
         <Combo
           value={owner}
           aria-label="関係国"
@@ -353,17 +332,18 @@ export function SupplyBoard({ w, goBase, goNation, openShip }: Props) {
               </option>
             ))}
         </Combo>
-        <button
-          className="an-action"
-          onClick={() => {
-            selectNation('')
-            selectBody('')
-            selectItem('')
-            setView('全体')
-          }}
-        >
-          全体に戻す
-        </button>
+        {(owner || location) && (
+          <button
+            className="an-action"
+            onClick={() => {
+              selectNation('')
+              selectBody('')
+              selectItem('')
+            }}
+          >
+            絞り込みを解除
+          </button>
+        )}
         <time>{date(w.day)}</time>
       </div>
       <div className="sbKeys">
@@ -394,8 +374,7 @@ export function SupplyBoard({ w, goBase, goNation, openShip }: Props) {
           <button
             key={label}
             aria-pressed={view === label}
-            title={view === label ? '全項目を表示' : label + 'だけを表示'}
-            onClick={() => setView(view === label ? '全体' : label)}
+            onClick={() => setView(label)}
           >
             <span>
               <Icon size={16} />
@@ -406,11 +385,8 @@ export function SupplyBoard({ w, goBase, goNation, openShip }: Props) {
           </button>
         ))}
       </div>
-      <p className="an-note">
-        上の項目を選ぶと一覧を絞り込めます。保有船は所有国と母港、定期航路・貨物船の建造・回航は両端の国と天体で検索します。船名を選ぶとゲーム画面で追跡できます。
-      </p>
       <div key={owner + '|' + location}>
-        {(all || view === '定期航路') && (
+        {view === '定期航路' && (
           <>
             {!!lines.length && (
               <div className="sbCargo">
@@ -505,7 +481,7 @@ export function SupplyBoard({ w, goBase, goNation, openShip }: Props) {
             )}
           </>
         )}
-        {(all || view === '保有船') && (
+        {view === '保有船' && (
           <>
             <Sheet
               title="国別の貨物船在庫"
@@ -625,7 +601,7 @@ export function SupplyBoard({ w, goBase, goNation, openShip }: Props) {
             />
           </>
         )}
-        {(all || view === '造船所') && (
+        {view === '造船所' && (
           <>
             <Sheet
               title="燃料デポと配船"
@@ -726,7 +702,7 @@ export function SupplyBoard({ w, goBase, goNation, openShip }: Props) {
             />
           </>
         )}
-        {(all || view === '建造') && (
+        {view === '建造' && (
           <>
             <Sheet
               title="貨物船の建造待ち・建造中"
@@ -818,7 +794,7 @@ export function SupplyBoard({ w, goBase, goNation, openShip }: Props) {
             />
           </>
         )}
-        {(all || view === '回航') && (
+        {view === '回航' && (
           <Sheet
             title="購入・配備のための回航"
             rows={moves}

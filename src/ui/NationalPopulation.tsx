@@ -67,6 +67,10 @@ export function NationalPopulation({ save }: { save: Save }) {
   )
   const factions = save.world.factions
   const list = useMemo(() => Object.values(factions), [factions])
+  const current = useMemo(
+    () => list.filter((f) => !f.mergedInto).map((f) => f.id),
+    [list],
+  )
   const ids = useMemo(
     () =>
       selected ??
@@ -76,6 +80,7 @@ export function NationalPopulation({ save }: { save: Save }) {
         .map((f) => f.id),
     [list, selected],
   )
+  const everyone = selected?.join() === current.join()
   const point = rows[hover ?? -1] ?? rows.at(-1)
   const format = (n?: number) =>
     n == null
@@ -105,14 +110,16 @@ export function NationalPopulation({ save }: { save: Save }) {
           <button aria-pressed={!selected} onClick={() => pick(undefined)}>
             初期国
           </button>
-          <button
-            onClick={() =>
-              pick(list.filter((f) => !f.mergedInto).map((f) => f.id))
-            }
-          >
+          <button aria-pressed={everyone} onClick={() => pick(current)}>
             現存国
           </button>
-          <button onClick={() => pick([])}>選択解除</button>
+          <button
+            aria-pressed={!!selected && !everyone}
+            title="凡例の国名で選びます"
+            onClick={() => pick([])}
+          >
+            選んだ国
+          </button>
         </div>
       </div>
       <LineChart

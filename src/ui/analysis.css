@@ -19,8 +19,8 @@
 }
 .an-tools {
   flex-wrap: wrap;
-  gap: 14px;
-  margin-bottom: 20px;
+  gap: 10px 14px;
+  margin-bottom: 12px;
   color: var(--an-muted);
 }
 .an-tools > span:last-child,
@@ -192,7 +192,7 @@
 }
 .an th,
 .an td {
-  padding: 13px 15px;
+  padding: 9px 13px;
   border-bottom: 1px solid #203046;
 }
 .an th {
@@ -478,4 +478,11 @@
 .an table .figure {
   text-align: right;
   font-variant-numeric: tabular-nums;
+}
+/* Ten two-line rows have to fit under the page heading. */
+.an
+  :is(.bizBoard, .acctItems, .acctAgreements, .acctTransactions, .freightLog)
+  td {
+  padding-block: 4px;
+  line-height: 1.4;
 }

@@ -321,7 +321,12 @@ function App() {
           </time>
         )}
       </div>
-      <div className="speeds" role="group" aria-label="時間操作">
+      <div
+        className="speeds"
+        role="group"
+        aria-label="時間操作"
+        data-running={!!speed}
+      >
         <button
           className="play"
           aria-label={speed ? '一時停止' : '再生'}

@@ -9,6 +9,7 @@ import type { Save } from '../worker/types'
 import { date, amount } from './common'
 import { headcount, percentPoints } from './credits'
 import { laborMetrics, laborTotals, pay } from './businessData'
+import { Part } from './Part'
 import './laborStats.css'
 
 const lines = {
@@ -158,77 +159,89 @@ export function LaborStats({ save, bases, id, part }: Props) {
   return (
     <div className="laborStats">
       {part !== 'statistics' && (
-        <div className="an-tools">
-          <strong>
-            <BriefcaseBusiness size={18} />
-            雇用・賃金
-          </strong>
-          <span>
-            {current && world.accountsDay != null
-              ? date(world.accountsDay) + ' 決算'
-              : current
-                ? '直近の雇用状況'
-                : vacant
-                  ? '有人拠点なし'
-                  : '未集計 ・ 次の決算後に表示'}
-          </span>
-        </div>
+        <Part name="雇用">
+          <div className="an-tools">
+            <strong>
+              <BriefcaseBusiness size={18} />
+              雇用・賃金
+            </strong>
+            <span>
+              {current && world.accountsDay != null
+                ? date(world.accountsDay) + ' 決算'
+                : current
+                  ? '直近の雇用状況'
+                  : vacant
+                    ? '有人拠点なし'
+                    : '未集計 ・ 次の決算後に表示'}
+            </span>
+          </div>
+          <div className="laborSummary">
+            {(
+              [
+                'force',
+                'employed',
+                'unemployed',
+                'paidWorkers',
+                'wage',
+                'net',
+                'payroll',
+              ] as const
+            ).map((key) => {
+              const value = current?.[key]
+              return (
+                <div key={key}>
+                  <span>
+                    {lines[key][0]}
+                    {key === 'payroll' && '（30日）'}
+                  </span>
+                  <b
+                    style={{ color: lines[key][1] }}
+                    title={
+                      value != null &&
+                      [
+                        'employed',
+                        'force',
+                        'unemployed',
+                        'paidWorkers',
+                      ].includes(key)
+                        ? headcount(value, true)
+                        : undefined
+                    }
+                  >
+                    {format(value, key)}
+                  </b>
+                </div>
+              )
+            })}
+          </div>
+          {current && (
+            <Note>
+              雇用者数と失業者数は採用・解雇を反映した人数です。失業率は失業者数を労働人口で割り、人数は集計後に整数に丸めます。平均表示では各期の人数を平均します。平均月給は給与総額を給与受取人数で割った金額、手取りは所得税と医療保険料を差し引いた額です。
+              {!!current.unemployed &&
+                current.unemployment != null &&
+                current.unemployment < 0.01 && (
+                  <strong>
+                    {' '}
+                    労働人口 {headcount(
+                      current.force,
+                      true,
+                    )} のうち失業者は {headcount(current.unemployed, true)}
+                    。求人が十分な拠点では、ほぼ全員が採用されることがあります。
+                  </strong>
+                )}
+            </Note>
+          )}
+        </Part>
       )}
       {part !== 'statistics' && (
-        <div className="laborSummary">
-          {(
-            [
-              'force',
-              'employed',
-              'unemployed',
-              'unemployment',
-              'paidWorkers',
-              'wage',
-              'net',
-              'payroll',
-            ] as const
-          ).map((key) => {
-            const value = current?.[key]
-            return (
-              <div key={key}>
-                <span>
-                  {lines[key][0]}
-                  {key === 'payroll' && '（30日）'}
-                </span>
-                <b
-                  style={{ color: lines[key][1] }}
-                  title={
-                    value != null &&
-                    ['employed', 'force', 'unemployed', 'paidWorkers'].includes(
-                      key,
-                    )
-                      ? headcount(value, true)
-                      : undefined
-                  }
-                >
-                  {format(value, key)}
-                </b>
-              </div>
-            )
-          })}
-        </div>
+        <Part name="家計">
+          {bases.some((b) => b.households && !b.unmanned) ? (
+            <HouseholdPanel bases={bases} rate={rate} />
+          ) : (
+            <p className="an-note">家計の決算はまだありません。</p>
+          )}
+        </Part>
       )}
-      {part !== 'statistics' && current && (
-        <Note>
-          雇用者数と失業者数は採用・解雇を反映した人数です。失業率は失業者数を労働人口で割り、人数は集計後に整数に丸めます。平均表示では各期の人数を平均します。
-          {!!current.unemployed &&
-            current.unemployment != null &&
-            current.unemployment < 0.01 && (
-              <strong>
-                {' '}
-                労働人口 {headcount(current.force, true)} のうち失業者は{' '}
-                {headcount(current.unemployed, true)}
-                。求人が十分な拠点では、ほぼ全員が採用されることがあります。
-              </strong>
-            )}
-        </Note>
-      )}
-      {part !== 'statistics' && <HouseholdPanel bases={bases} rate={rate} />}
       {part !== 'detail' && (!vacant || points.length > 0) && (
         <section className="laborTrends">
           <div className="an-tools chartTools">
@@ -249,11 +262,12 @@ export function LaborStats({ save, bases, id, part }: Props) {
           <LaborChart points={points} group={group} key={view} />
         </section>
       )}
-      <Note>
-        平均月給は給与総額を給与受取人数で割った金額です。手取りは所得税と医療保険料を差し引いた額です。給与受取人数の記録がないときは雇用者数を使います。
-        {part !== 'detail' &&
-          '実質月給は各拠点の消費者物価指数で調整します。転職者数は同じ拠点の施設間で内定後に移った人数です。国別の推移には各記録時点の領有拠点を使います。記録がない期間は表示しません。'}
-      </Note>
+      {part !== 'detail' && (
+        <Note>
+          平均月給は給与総額を給与受取人数で割った金額です。手取りは所得税と医療保険料を差し引いた額です。給与受取人数の記録がないときは雇用者数を使います。
+          実質月給は各拠点の消費者物価指数で調整します。転職者数は同じ拠点の施設間で内定後に移った人数です。国別の推移には各記録時点の領有拠点を使います。記録がない期間は表示しません。
+        </Note>
+      )}
     </div>
   )
 }

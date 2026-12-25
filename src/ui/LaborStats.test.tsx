@@ -44,7 +44,7 @@ it('sums payroll and jobs before computing average wages and unemployment, exclu
     '雇用者数',
     '120 人',
     '90 人',
-    '25.00%',
+    '25.0%',
     '0.2 Cr',
     '所得の購買力',
     '35点',

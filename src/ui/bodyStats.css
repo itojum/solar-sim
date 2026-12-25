@@ -186,7 +186,7 @@
 }
 .bs-tables.bs-current {
   margin-top: 18px;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 16px;
 }
 .bs-current section {
@@ -256,4 +256,27 @@
 }
 .bs-series button:disabled {
   opacity: 1;
+}
+/* Fixed name and value columns keep every bar on the same start and end. */
+.bs-stock .bs-row > svg,
+.bs-stock .bs-name {
+  flex: none;
+}
+.bs-stock .bs-name {
+  width: 6em;
+}
+.bs-stock .bs-row > .an-track {
+  flex: 1;
+  min-width: 0;
+}
+.bs-stock .bs-row > b {
+  flex: none;
+  width: 6em;
+  margin: 0;
+  text-align: right;
+}
+.bs-stock .bs-row > small {
+  flex: none;
+  width: 8.5em;
+  text-align: right;
 }

@@ -51,6 +51,9 @@ import {
 } from './accountData'
 import type { Save } from '../worker/types'
 import { date } from './common'
+import { usePages } from './Pages'
+import { Part } from './Part'
+import { MetricPicker } from './MetricPicker'
 import './accounts.css'
 
 type Props = {
@@ -254,51 +257,68 @@ function Ranking({
         ? a.name.localeCompare(b.name, 'ja')
         : ranks[sort][1](a) - ranks[sort][1](b)),
   )
+  const { rows: visible, pager } = usePages(
+    list,
+    scopes[scope],
+    sort + '/' + desc,
+  )
   return (
-    <div className="an-scroll acctRanking">
-      <table>
-        <thead>
-          <tr>
-            {[scopes[scope], ...ranks.map(([s]) => s)].map((label, i) => (
-              <th
-                key={label}
-                aria-sort={
-                  sort === i - 1 ? (desc ? 'descending' : 'ascending') : 'none'
-                }
-              >
-                <button
-                  onClick={() => {
-                    set(i - 1)
-                    direction(sort === i - 1 ? !desc : i > 0)
-                  }}
+    <>
+      <div className="an-tools">
+        <span>年換算・Cr</span>
+        {pager}
+      </div>
+      <div className="an-scroll acctRanking">
+        <table>
+          <thead>
+            <tr>
+              {[scopes[scope], ...ranks.map(([s]) => s)].map((label, i) => (
+                <th
+                  key={label}
+                  aria-sort={
+                    sort === i - 1
+                      ? desc
+                        ? 'descending'
+                        : 'ascending'
+                      : 'none'
+                  }
                 >
-                  {label}
-                  {sortMark(sort === i - 1, desc)}
-                </button>
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {list.map((row) => (
-            <tr
-              className={row.id === active.id ? 'an-current' : ''}
-              onClick={() => choose(row.id)}
-              key={row.id}
-            >
-              <td>
-                <button aria-pressed={row.id === active.id}>{row.name}</button>
-              </td>
-              {ranks.map(([name, get]) => (
-                <td key={name} title={precise(get(row) * rate)}>
-                  {fmt(get(row) * rate)}
-                </td>
+                  <button
+                    onClick={() => {
+                      set(i - 1)
+                      direction(sort === i - 1 ? !desc : i > 0)
+                    }}
+                  >
+                    {label}
+                    {sortMark(sort === i - 1, desc)}
+                  </button>
+                </th>
               ))}
             </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+          </thead>
+          <tbody>
+            {visible.map((row) => (
+              <tr
+                className={row.id === active.id ? 'an-current' : ''}
+                onClick={() => choose(row.id)}
+                key={row.id}
+              >
+                <td>
+                  <button aria-pressed={row.id === active.id}>
+                    {row.name}
+                  </button>
+                </td>
+                {ranks.map(([name, get]) => (
+                  <td key={name} title={precise(get(row) * rate)}>
+                    {fmt(get(row) * rate)}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </>
   )
 }
 
@@ -356,6 +376,7 @@ function Products({
   const filtered = items.filter(
     (p) => (!group || p.group === group) && p.name.includes(query.trim()),
   )
+  const { rows: visible, pager } = usePages(filtered, '品目', group + query)
   return (
     <>
       <div className="an-tools">
@@ -382,6 +403,7 @@ function Products({
         <span>
           {filtered.length} / {items.length} 品目
         </span>
+        {pager}
       </div>
       <div className="an-scroll acctItems acctGoods">
         <table aria-label="資源・加工品の在庫と需給">
@@ -418,7 +440,7 @@ function Products({
             </tr>
           </thead>
           <tbody>
-            {filtered.map((p) => {
+            {visible.map((p) => {
               const days =
                 ready && p.used > 0 ? (30 * p.stock) / p.used : undefined
               const stock = p.count ? p.stock : undefined
@@ -911,6 +933,7 @@ export function ProductCosts({
         p.group.includes(query.trim()) ||
         labels[p.id].includes(query.trim())),
   )
+  const { rows: shown, pager } = usePages(visible, '品目', mode + query)
   return (
     <div className="nationalAccounts acctCosts">
       <div className="an-tools">
@@ -943,10 +966,8 @@ export function ProductCosts({
         <span>
           {visible.length} / {rows.length} 品目　Cr / 単位
         </span>
+        {pager}
       </div>
-      <p className="an-note">
-        品目を選ぶと生産国の割合と拠点別の費用を確認できます。累積輸送費は在庫原価のうち、最後の輸送で支払った直接分と、原材料などに含まれる間接分の合計です。
-      </p>
       <div className="an-scroll acctItems">
         <table>
           <thead>
@@ -967,7 +988,7 @@ export function ProductCosts({
             </tr>
           </thead>
           <tbody>
-            {visible.map((p) => (
+            {shown.map((p) => (
               <tr key={p.id} onClick={() => pick(p.id)}>
                 <td>
                   <button>
@@ -1045,7 +1066,7 @@ export function ProductCosts({
         )}
       </div>
       <Note>
-        在庫原価には仕入代金・関税や製造費が含まれます。在庫原価は在庫量で、販売単価と製造原価は1期あたりの生産量で重み付けしています。生産量がゼロの品目は拠点の単純平均です。単位利益は販売単価から製造原価を引いた目安です。採算割れや材料不足で生産を停止することがあります。在庫や記録がない欄は「―」です。
+        累積輸送費は在庫原価のうち、最後の輸送で支払った直接分と、原材料などに含まれる間接分の合計です。在庫原価には仕入代金・関税や製造費が含まれます。在庫原価は在庫量で、販売単価と製造原価は1期あたりの生産量で重み付けしています。生産量がゼロの品目は拠点の単純平均です。単位利益は販売単価から製造原価を引いた目安です。採算割れや材料不足で生産を停止することがあります。在庫や記録がない欄は「―」です。
       </Note>
     </div>
   )
@@ -1152,7 +1173,6 @@ export function TradeSummary({ world: w, scope, id }: TradeScope) {
           ['輸出額', a?.exports],
           ['輸入額', a?.imports],
           ['貿易収支', a ? a.exports - a.imports : undefined],
-          ['輸入関税', a?.customs],
         ].map(([label, value]) => (
           <div
             key={label}
@@ -1166,20 +1186,14 @@ export function TradeSummary({ world: w, scope, id }: TradeScope) {
           </div>
         ))}
       </div>
-      <p className="an-note">
-        <strong>貿易収支 ＝ 輸出額 − 輸入額</strong>
-        。貿易総額は輸出額と輸入額の合計です。輸出代金は売り手が受け取り、輸入関税は政府の歳入になります。財政収支は政府の歳入から歳出を引いた額です。
-      </p>
     </section>
   )
 }
 
-const perPage = 15
 function Agreements({ world: w, scope, id }: TradeScope) {
   const rows = useMemo(() => regionalAgreements(w, scope, id), [w, scope, id])
   const [status, filter] = useState('')
   const [query, search] = useState('')
-  const [offset, move] = useState(0)
   const nation = (key: string) => w.factions[key]?.name ?? key
   const base = (key: string) => w.bases[key]?.name ?? key
   const money = cash(w.usdPerCr)
@@ -1197,8 +1211,7 @@ function Agreements({ world: w, scope, id }: TradeScope) {
           a.reason,
         ].some((v) => v?.includes(text))),
   )
-  const max = Math.max(0, Math.ceil(visible.length / perPage) - 1)
-  const page = Math.min(offset, max)
+  const { rows: shown, pager } = usePages(visible, '契約', status + text)
   return (
     <section className="acctAgreements">
       <div className="an-tools">
@@ -1214,7 +1227,6 @@ function Agreements({ world: w, scope, id }: TradeScope) {
                 value={query}
                 onChange={(e) => {
                   search(e.target.value)
-                  move(0)
                 }}
               />
             </label>
@@ -1223,7 +1235,6 @@ function Agreements({ world: w, scope, id }: TradeScope) {
               aria-label="契約の状態"
               onChange={(e) => {
                 filter(e.target.value)
-                move(0)
               }}
             >
               <option value="">すべての状態</option>
@@ -1236,33 +1247,13 @@ function Agreements({ world: w, scope, id }: TradeScope) {
             <span>
               {visible.length} / {rows.length} 件
             </span>
-            {max > 0 && (
-              <span>
-                <button
-                  className="an-action"
-                  aria-label="契約の前のページ"
-                  disabled={!page}
-                  onClick={() => move(page - 1)}
-                >
-                  <ChevronLeft size={14} />
-                </button>
-                {page + 1} / {max + 1}
-                <button
-                  className="an-action"
-                  aria-label="契約の次のページ"
-                  disabled={page === max}
-                  onClick={() => move(page + 1)}
-                >
-                  <ChevronRight size={14} />
-                </button>
-              </span>
-            )}
+            {pager}
           </>
         )}
       </div>
       {visible.length > 0 ? (
         <>
-          <div className="an-scroll" key={[status, text, page].join('/')}>
+          <div className="an-scroll" key={status + text}>
             <table aria-label="供給契約一覧">
               <thead>
                 <tr>
@@ -1282,52 +1273,48 @@ function Agreements({ world: w, scope, id }: TradeScope) {
                 </tr>
               </thead>
               <tbody>
-                {visible
-                  .slice(page * perPage, (page + 1) * perPage)
-                  .map(([key, a]) => (
-                    <tr key={key}>
-                      <td>
-                        {products[a.item]?.name}
-                        <small data-contract={a.state}>{a.state}</small>
-                      </td>
-                      <td>
-                        {base(a.from)} → {base(a.to)}
-                        <small>
-                          {nation(a.seller)} → {nation(a.buyer)}
-                        </small>
-                      </td>
-                      <td>
-                        {fmt(a.quantity)}
-                        <small>{a.interval} 日ごと</small>
-                      </td>
-                      <td>
-                        {money(a.unitPrice)}
-                        <small>Cr / 単位</small>
-                      </td>
-                      <td>
-                        {fmt(a.delivered)} / {fmt(a.ordered)}
-                        <small>
-                          納入率{' '}
-                          {a.ordered > 0
-                            ? percent(a.delivered / a.ordered)
-                            : '―'}
-                        </small>
-                      </td>
-                      <td>{fmt(a.inTransit)}</td>
-                      <td>
-                        {a.state === '終了' ? '―' : date(a.next)}
-                        <small>見送り {a.misses} 回</small>
-                      </td>
-                      <td title={'契約開始 ' + date(a.start)}>
-                        {date(a.ended ?? a.expires)}
-                        <small>
-                          {a.state === '終了' ? '終了' : '満期'} ・ 更新{' '}
-                          {a.renewals} 回
-                        </small>
-                      </td>
-                      <td>{a.reason}</td>
-                    </tr>
-                  ))}
+                {shown.map(([key, a]) => (
+                  <tr key={key}>
+                    <td>
+                      {products[a.item]?.name}
+                      <small data-contract={a.state}>{a.state}</small>
+                    </td>
+                    <td>
+                      {base(a.from)} → {base(a.to)}
+                      <small>
+                        {nation(a.seller)} → {nation(a.buyer)}
+                      </small>
+                    </td>
+                    <td>
+                      {fmt(a.quantity)}
+                      <small>{a.interval} 日ごと</small>
+                    </td>
+                    <td>
+                      {money(a.unitPrice)}
+                      <small>Cr / 単位</small>
+                    </td>
+                    <td>
+                      {fmt(a.delivered)} / {fmt(a.ordered)}
+                      <small>
+                        納入率{' '}
+                        {a.ordered > 0 ? percent(a.delivered / a.ordered) : '―'}
+                      </small>
+                    </td>
+                    <td>{fmt(a.inTransit)}</td>
+                    <td>
+                      {a.state === '終了' ? '―' : date(a.next)}
+                      <small>見送り {a.misses} 回</small>
+                    </td>
+                    <td title={'契約開始 ' + date(a.start)}>
+                      {date(a.ended ?? a.expires)}
+                      <small>
+                        {a.state === '終了' ? '終了' : '満期'} ・ 更新{' '}
+                        {a.renewals} 回
+                      </small>
+                    </td>
+                    <td>{a.reason}</td>
+                  </tr>
+                ))}
               </tbody>
             </table>
           </div>
@@ -1360,97 +1347,113 @@ function Transactions({
   const money = cash(w.usdPerCr)
   const { totals, recent } = partners(w, scope, id)
   const name = (key: string) => w.factions[key]?.name ?? key
+  const nations = usePages(
+    [...totals].sort((a, b) => name(a[0]).localeCompare(name(b[0]), 'ja')),
+    '取引相手国',
+  )
+  const list = usePages(recent, '取引')
   if (!recent.length)
-    return <p className="an-note">直近の国際取引に該当する記録はありません。</p>
+    return (
+      <Part name={scope === 'nation' ? '取引' : ['相手国', '取引']}>
+        <p className="an-note">直近の国際取引に該当する記録はありません。</p>
+      </Part>
+    )
   return (
     <>
-      <p className="an-note">
-        全体で保持している直近の国際取引から抽出した{recent.length}
-        件の実額（Cr）です。販売額・購入額には輸送費が含まれます。請求額は販売額に関税を加えた金額で、到着単価は請求額を数量で割った値です。
-      </p>
-      <div className="an-scroll acctPartners">
-        <table>
-          <thead>
-            <tr>
-              <th>取引相手国</th>
-              <th>販売額</th>
-              <th>購入額</th>
-              <th>差額</th>
-            </tr>
-          </thead>
-          <tbody>
-            {totals.map(([key, t]) => (
-              <tr key={key}>
-                <td>
-                  <button className="an-action" onClick={() => goNation(key)}>
-                    {name(key)}
-                  </button>
-                </td>
-                <td>{money(t.sales)}</td>
-                <td>{money(t.orders)}</td>
-                <td>{money(t.sales - t.orders)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      <div className="an-scroll acctItems">
-        <table>
-          <thead>
-            <tr>
-              {[
-                '決済日',
-                '売り手',
-                '買い手',
-                '品目',
-                '数量',
-                '到着単価（関税込）',
-                'うち輸送費',
-                '販売額',
-                '関税',
-                '請求額',
-                '売り手の利益',
-              ].map((h) => (
-                <th key={h}>{h}</th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {recent.map((d, i) => {
-              const bill = d.value + (d.tariff ?? 0)
-              return (
-                <tr key={i}>
-                  <td>{date(d.day)}</td>
-                  <td>
-                    {name(d.seller)}
-                    <small>{w.bases[d.from]?.name}</small>
-                  </td>
-                  <td>
-                    {name(d.buyer)}
-                    <small>{w.bases[d.to]?.name}</small>
-                  </td>
-                  <td>{products[d.item]?.name}</td>
-                  <td>{fmt(d.quantity)}</td>
-                  <td className="acctPrice">
-                    {money(d.quantity > 0 ? bill / d.quantity : undefined)}
-                  </td>
-                  <td>
-                    {money(
-                      d.quantity > 0 && d.freight != null
-                        ? d.freight / d.quantity
-                        : undefined,
-                    )}
-                  </td>
-                  <td>{money(d.value)}</td>
-                  <td>{money(d.tariff)}</td>
-                  <td>{money(bill)}</td>
-                  <td>{money(d.profit)}</td>
+      {scope !== 'nation' && (
+        <Part name="相手国">
+          {nations.pager}
+          <div className="an-scroll acctPartners">
+            <table>
+              <thead>
+                <tr>
+                  <th>取引相手国</th>
+                  <th>販売額</th>
+                  <th>購入額</th>
+                  <th>差額</th>
                 </tr>
-              )
-            })}
-          </tbody>
-        </table>
-      </div>
+              </thead>
+              <tbody>
+                {nations.rows.map(([key, t]) => (
+                  <tr key={key}>
+                    <td>
+                      <button
+                        className="an-action"
+                        onClick={() => goNation(key)}
+                      >
+                        {name(key)}
+                      </button>
+                    </td>
+                    <td>{money(t.sales)}</td>
+                    <td>{money(t.orders)}</td>
+                    <td>{money(t.sales - t.orders)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </Part>
+      )}
+      <Part name="取引">
+        {list.pager}
+        <div className="an-scroll acctItems">
+          <table>
+            <thead>
+              <tr>
+                {[
+                  '決済日',
+                  '売り手',
+                  '買い手',
+                  '品目',
+                  '数量',
+                  '到着単価（関税込）',
+                  'うち輸送費',
+                  '販売額',
+                  '関税',
+                  '請求額',
+                  '売り手の利益',
+                ].map((h) => (
+                  <th key={h}>{h}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {list.rows.map((d, i) => {
+                const bill = d.value + (d.tariff ?? 0)
+                return (
+                  <tr key={i}>
+                    <td>{date(d.day)}</td>
+                    <td>
+                      {name(d.seller)}
+                      <small>{w.bases[d.from]?.name}</small>
+                    </td>
+                    <td>
+                      {name(d.buyer)}
+                      <small>{w.bases[d.to]?.name}</small>
+                    </td>
+                    <td>{products[d.item]?.name}</td>
+                    <td>{fmt(d.quantity)}</td>
+                    <td className="acctPrice">
+                      {money(d.quantity > 0 ? bill / d.quantity : undefined)}
+                    </td>
+                    <td>
+                      {money(
+                        d.quantity > 0 && d.freight != null
+                          ? d.freight / d.quantity
+                          : undefined,
+                      )}
+                    </td>
+                    <td>{money(d.value)}</td>
+                    <td>{money(d.tariff)}</td>
+                    <td>{money(bill)}</td>
+                    <td>{money(d.profit)}</td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+        </div>
+      </Part>
     </>
   )
 }
@@ -1474,6 +1477,7 @@ export function Accounts({
   const rate = w.usdPerCr ?? 1
   const money = cash(rate)
   const [tab, setTab] = useState(0)
+  const [chart, setChart] = useState(0)
   const rows = useMemo(
     () =>
       entities(w, scope, id).filter(
@@ -1581,11 +1585,20 @@ export function Accounts({
       <TradeTrend save={save} row={active} />
     ) : (
       <div className="an nationalAccounts">
-        <Trend points={points} />
-        <div className="acctIndicatorPair">
-          <Trend kind="prices" points={metrics.prices} />
-          <Trend kind="change" points={metrics.change} />
+        <div className="an-tools chartTools">
+          <MetricPicker
+            labels={['GDP', '物価指数', '成長率・インフレ率']}
+            value={chart}
+            onChange={setChart}
+          />
         </div>
+        {chart === 0 ? (
+          <Trend points={points} />
+        ) : chart === 1 ? (
+          <Trend kind="prices" points={metrics.prices} />
+        ) : (
+          <Trend kind="change" points={metrics.change} />
+        )}
         <Note>
           名目GDPは各地の決算価格で評価します。実質GDPは財の品質を調整して財・サービスを基準価格で評価し、大学・研究所の支出には各拠点のCPIを使います。
           {recentNote}
@@ -1597,44 +1610,49 @@ export function Accounts({
     return (
       <div className="an nationalAccounts">
         {!externalTradeSummary && (
-          <TradeSummary world={w} scope={scope} id={id} />
+          <Part name="収支">
+            <TradeSummary world={w} scope={scope} id={id} />
+          </Part>
         )}
-        <Agreements world={w} scope={scope} id={id} />
+        <Part name="供給契約">
+          <Agreements world={w} scope={scope} id={id} />
+        </Part>
         {w.tradeRecord && (
-          <section>
-            <h3>国際取引の累計</h3>
-            <p className="an-note">
-              {date(w.tradeRecord.since)}{' '}
-              から現在までに成立した取引の実額です。国内輸送や無償の補給は輸出入に含みません。
-            </p>
-            <table>
-              <thead>
-                <tr>
-                  <th>区分</th>
-                  <th>成立件数</th>
-                  <th>累計額（Cr）</th>
-                  <th>最終取引日</th>
-                </tr>
-              </thead>
-              <tbody>
-                {(
-                  [
-                    ['輸入', w.tradeRecord.imports[id]],
-                    ['輸出', w.tradeRecord.exports[id]],
-                  ] as const
-                ).map(([label, row]) => (
-                  <tr key={label}>
-                    <td>{label}</td>
-                    <td>{(row?.count ?? 0).toLocaleString('ja-JP')} 件</td>
-                    <td>{money(row?.amount ?? 0)}</td>
-                    <td>{row ? date(row.last) : '記録なし'}</td>
+          <Part name="収支">
+            <section>
+              <h3>国際取引の累計</h3>
+              <p className="an-note">
+                {date(w.tradeRecord.since)}{' '}
+                から現在までに成立した取引の実額です。国内輸送や無償の補給は輸出入に含みません。
+              </p>
+              <table>
+                <thead>
+                  <tr>
+                    <th>区分</th>
+                    <th>成立件数</th>
+                    <th>累計額（Cr）</th>
+                    <th>最終取引日</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </section>
+                </thead>
+                <tbody>
+                  {(
+                    [
+                      ['輸入', w.tradeRecord.imports[id]],
+                      ['輸出', w.tradeRecord.exports[id]],
+                    ] as const
+                  ).map(([label, row]) => (
+                    <tr key={label}>
+                      <td>{label}</td>
+                      <td>{(row?.count ?? 0).toLocaleString('ja-JP')} 件</td>
+                      <td>{money(row?.amount ?? 0)}</td>
+                      <td>{row ? date(row.last) : '記録なし'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </section>
+          </Part>
         )}
-        <h3>直近の国際取引</h3>
         <Transactions w={w} scope={scope} id={id} goNation={goNation} />
       </div>
     )
@@ -1643,133 +1661,128 @@ export function Accounts({
     <div className="an nationalAccounts">
       {series && (
         <>
-          <div className="an-tools acctBasis">
-            <span>
-              {a?.residents == null ? '現在人口' : '決算時人口'}{' '}
-              <b>{headcount(residents(active))}</b>
-            </span>
-            <span>
-              金額はCr・年換算
-              {w.accountsDay === START_DAY && '（初期推計）'}
-            </span>
-            {scope === 'base' && (
-              <button className="an-action" onClick={() => openBase(active.id)}>
-                拠点を見る
-              </button>
-            )}
-          </div>
-          <div className="acctKPIs acctHeadline">
-            {(
-              [
-                ['名目GDP', money(a?.gdp), 'Cr / 年'],
-                ['実質GDP', money(a?.real), 'Cr / 年'],
-                ['1人当たり名目GDP', money(perPerson(active)), 'Cr / 人・年'],
+          <Part name="概況">
+            <div className="an-tools acctBasis">
+              <span>
+                {a?.residents == null ? '現在人口' : '決算時人口'}{' '}
+                <b>{headcount(residents(active))}</b>
+              </span>
+              <span>
+                金額はCr・年換算
+                {w.accountsDay === START_DAY && '（初期推計）'}
+              </span>
+              {scope === 'base' && (
+                <button
+                  className="an-action"
+                  onClick={() => openBase(active.id)}
+                >
+                  拠点を見る
+                </button>
+              )}
+            </div>
+            <div className="acctKPIs acctHeadline">
+              {(
                 [
-                  '貿易収支（輸出 − 輸入）',
-                  money(a ? a.exports - a.imports : undefined),
-                  'Cr / 年',
-                ],
-              ] as const
-            ).map(([title, value, unit]) => (
-              <div key={title}>
-                <span>{title}</span>
-                <b>
-                  {value} <small>{unit}</small>
-                </b>
-              </div>
-            ))}
-          </div>
-          <div className="acctKPIs acctMinor">
-            {[
-              [
-                '名目成長率・前年比',
-                series.nominalGrowth == null
-                  ? '未集計'
-                  : percent(series.nominalGrowth),
-              ],
-              [
-                '実質成長率・前年比',
-                series.growth == null ? '未集計' : percent(series.growth),
-              ],
-              [
-                'インフレ率（CPI）・前年比',
-                series.inflation == null ? '未集計' : percent(series.inflation),
-              ],
-              ['消費者物価指数（CPI）', fmt(series.cpi ?? undefined)],
-              ['GDPデフレーター', fmt(series.deflator)],
-              [
-                '1人当たり実質GDP',
-                money(
-                  a && residents(active)
-                    ? a.real / residents(active)!
-                    : undefined,
-                ) + ' Cr',
-              ],
-              ['対外依存度', percent(tradeRatio(a))],
-              ['太陽系の名目GDP', money(globalGDP) + ' Cr'],
-              [
-                '名目GDPシェア',
-                percent(
-                  a && globalGDP != null && globalGDP > 0
-                    ? a.gdp / globalGDP
-                    : undefined,
-                ),
-              ],
-            ].map(([title, value]) => (
-              <div key={title}>
-                <span>{title}</span>
-                <b>{value}</b>
-              </div>
-            ))}
-          </div>
-          <Note>
-            {averaged ? annualNote : recentNote} GDPデフレーターの前年比{' '}
-            <strong>{percent(series.deflatorGrowth)}</strong>{' '}
-            は名目・実質成長率から求めます。インフレ率は家計が購入する10品目のCPIで測ります。
-          </Note>
-          {bank && (
-            <section>
-              <h3>
-                民間投資と銀行　
-                <span data-term="信用収縮" tabIndex={0}>
-                  {bank.crisis ? '信用収縮中' : '通常融資'}
-                </span>
-              </h3>
-              <div className="acctKPIs">
-                {[
-                  ['預金残高', money(bank.deposits)],
-                  ['機関投資家からの借入', money(bank.funding ?? 0)],
-                  ['自己資本', money(bank.equity)],
-                  ['国内融資残高', money(bank.loans)],
+                  ['名目GDP', money(a?.gdp), 'Cr / 年'],
+                  ['実質GDP', money(a?.real), 'Cr / 年'],
+                  ['1人当たり名目GDP', money(perPerson(active)), 'Cr / 人・年'],
                   [
-                    'うち住宅ローン',
-                    money(
-                      bank.book.reduce(
-                        (sum, l) => sum + (l.home ? l.balance : 0),
-                        0,
-                      ),
-                    ),
+                    '貿易収支（輸出 − 輸入）',
+                    money(a ? a.exports - a.imports : undefined),
+                    'Cr / 年',
                   ],
-                  ['貸出金利・年率', percent(bank.rate)],
-                  ['海外出資残高', money(bank.foreign)],
-                  ['出資収益', money(bank.returns)],
-                  ['国内設備投資', money(bank.investment)],
-                  ['貸倒償却', money(bank.writeOff)],
-                ].map(([label, value]) => (
-                  <div key={label}>
-                    <span>{label}</span>
-                    <b>{value}</b>
-                  </div>
-                ))}
-              </div>
-              <p className="an-note">
-                金額はCr。残高と金利は直近の銀行決算時点です。設備投資は銀行融資を使った増設の総額で、出資収益・貸倒償却とともに直近90日分です。信用収縮中は新規の融資を停止します。
-              </p>
-            </section>
-          )}
+                ] as const
+              ).map(([title, value, unit]) => (
+                <div key={title}>
+                  <span>{title}</span>
+                  <b>
+                    {value} <small>{unit}</small>
+                  </b>
+                </div>
+              ))}
+            </div>
+            <div className="acctKPIs acctMinor">
+              {[
+                [
+                  '名目成長率・前年比',
+                  series.nominalGrowth == null
+                    ? '未集計'
+                    : percent(series.nominalGrowth),
+                ],
+                ['消費者物価指数（CPI）', fmt(series.cpi ?? undefined)],
+                ['GDPデフレーター', fmt(series.deflator)],
+                [
+                  '1人当たり実質GDP',
+                  money(
+                    a && residents(active)
+                      ? a.real / residents(active)!
+                      : undefined,
+                  ) + ' Cr',
+                ],
+                ['対外依存度', percent(tradeRatio(a))],
+                [
+                  '名目GDPシェア',
+                  percent(
+                    a && globalGDP != null && globalGDP > 0
+                      ? a.gdp / globalGDP
+                      : undefined,
+                  ),
+                ],
+              ].map(([title, value]) => (
+                <div key={title}>
+                  <span>{title}</span>
+                  <b>{value}</b>
+                </div>
+              ))}
+            </div>
+            <Note>
+              {averaged ? annualNote : recentNote} GDPデフレーターの前年比{' '}
+              <strong>{percent(series.deflatorGrowth)}</strong>{' '}
+              は名目・実質成長率から求めます。インフレ率は家計が購入する10品目のCPIで測ります。
+            </Note>
+          </Part>
+          <Part name="投資・銀行">
+            {!bank && scope === 'nation' && (
+              <p className="an-note">銀行の決算はまだありません。</p>
+            )}
+            {bank && (
+              <section>
+                <h3>民間投資と銀行</h3>
+                <div className="acctKPIs">
+                  {[
+                    ['預金残高', money(bank.deposits)],
+                    ['機関投資家からの借入', money(bank.funding ?? 0)],
+                    ['自己資本', money(bank.equity)],
+                    ['国内融資残高', money(bank.loans)],
+                    [
+                      'うち住宅ローン',
+                      money(
+                        bank.book.reduce(
+                          (sum, l) => sum + (l.home ? l.balance : 0),
+                          0,
+                        ),
+                      ),
+                    ],
+                    ['貸出金利・年率', percent(bank.rate)],
+                    ['海外出資残高', money(bank.foreign)],
+                    ['出資収益', money(bank.returns)],
+                    ['国内設備投資', money(bank.investment)],
+                    ['貸倒償却', money(bank.writeOff)],
+                  ].map(([label, value]) => (
+                    <div key={label}>
+                      <span>{label}</span>
+                      <b>{value}</b>
+                    </div>
+                  ))}
+                </div>
+                <p className="an-note">
+                  金額はCr。残高と金利は直近の銀行決算時点です。設備投資は銀行融資を使った増設の総額で、出資収益・貸倒償却とともに直近90日分です。信用収縮中は新規の融資を停止します。
+                </p>
+              </section>
+            )}
+          </Part>
           {scope !== 'nation' && (
-            <>
-              <h3>{scopes[scope]}別の比較（年換算 Cr）</h3>
+            <Part name="比較">
               <Ranking
                 rate={rate}
                 rows={rows}
@@ -1777,29 +1790,30 @@ export function Accounts({
                 scope={scope}
                 choose={choose}
               />
-            </>
+            </Part>
           )}
           {!part && <Trend points={points} />}
-          <div className="acctLedger">
-            {[
-              ['生産額', a?.gross],
-              ['中間投入額', a?.intermediate],
-              ['輸出額', a?.exports],
-              ['輸入額', a?.imports],
-              ['販売利益', a?.profit],
-              ['輸入関税', a?.customs],
-            ].map(([label, value]) => (
-              <span key={label}>
-                {label} <b>{money(value as number | undefined)}</b>
-              </span>
-            ))}
-          </div>
-          <details className="an-note">
-            <summary>集計方法と単位</summary>
-            1期（30日）あたりの生産額から中間投入額を引き、年換算します。名目は各地の決算価格で評価します。実質は財に共通の基準価格（新規ゲームでは2026年初回決算の地球価格、従来のセーブでは旧基準）を使い、8種のサービスは開始時の共通単価で提供量を評価し、研究・大学支出は拠点のCPIで調整します。GDPデフレーターは名目÷実質×100で、100未満なら実質が名目を上回ります。1人当たりの値には決算時の居住人口を使い、旧記録で不明な場合は活動中の拠点の現在人口を使います。
-            {priceNote}
-            対外依存度は輸出額と輸入額の合計を名目GDPで割った値です。輸出入は国境を越えた取引に限り、販売利益には国内取引も含みます。集計前や比較できない値は「―」または「未集計」で示します。
-          </details>
+          <Part name="概況">
+            <div className="acctLedger">
+              {[
+                ['生産額', a?.gross],
+                ['中間投入額', a?.intermediate],
+                ['輸出額', a?.exports],
+                ['輸入額', a?.imports],
+                ['販売利益', a?.profit],
+              ].map(([label, value]) => (
+                <span key={label}>
+                  {label} <b>{money(value as number | undefined)}</b>
+                </span>
+              ))}
+            </div>
+            <details className="an-note">
+              <summary>集計方法と単位</summary>
+              1期（30日）あたりの生産額から中間投入額を引き、年換算します。名目は各地の決算価格で評価します。実質は財に共通の基準価格（新規ゲームでは2026年初回決算の地球価格、従来のセーブでは旧基準）を使い、8種のサービスは開始時の共通単価で提供量を評価し、研究・大学支出は拠点のCPIで調整します。GDPデフレーターは名目÷実質×100で、100未満なら実質が名目を上回ります。1人当たりの値には決算時の居住人口を使い、旧記録で不明な場合は活動中の拠点の現在人口を使います。
+              {priceNote}
+              対外依存度は輸出額と輸入額の合計を名目GDPで割った値です。輸出入は国境を越えた取引に限り、販売利益には国内取引も含みます。集計前や比較できない値は「―」または「未集計」で示します。
+            </details>
+          </Part>
         </>
       )}
     </div>

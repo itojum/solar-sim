@@ -1,5 +1,7 @@
+import { usePages } from './Pages'
+import { Part } from './Part'
 import { Note } from './Note'
-import { ProductCosts, ProductView } from './Accounts'
+import { ProductView } from './Accounts'
 import { products, retention } from '../sim/products'
 import { useMemo, useState } from 'react'
 import { LineChart, type Line } from './LineChart'
@@ -76,6 +78,7 @@ export function Markets({ save, body, openBase, openShip }: Props) {
   const transactions = w.transactions?.filter(
     (t) => t.from === body || t.to === body,
   )
+  const deals = usePages([...(transactions ?? [])].reverse(), '取引履歴')
   const m = markets[body]
   const bases = useMemo(
     () =>
@@ -84,158 +87,166 @@ export function Markets({ save, body, openBase, openShip }: Props) {
       ),
     [w, body],
   )
-  if (!m) return <p className="an-note">取引可能な市場がありません。</p>
   const ships = Object.values(w.ships).filter(
     (s) =>
       (s.quote || s.contract) &&
       s.route &&
       (s.route.from === body || s.route.to === body),
   )
+  const voyages = usePages(ships, '交易便')
+  if (!m) return <p className="an-note">取引可能な市場がありません。</p>
   return (
     <ProductView key={body} world={w} bases={bases} openBase={openBase}>
       {(pick) => (
         <div className="markets">
-          <div className="an-tools">
-            <strong>基礎5品目の市場</strong>
-            <span>30日ごとに更新　／　単価は Cr（ゲーム内通貨）</span>
-            <time>{date(m.day)}</time>
-          </div>
-          <div className="an-scroll">
-            <table>
-              <thead>
-                <tr>
-                  <th>資源</th>
-                  <th>単価</th>
-                  <th>うち輸送費</th>
-                  <th>供給原価</th>
-                  <th>供給見込</th>
-                  <th>需要見込</th>
-                  <th>地球比</th>
-                </tr>
-              </thead>
-              <tbody>
-                {resources.map((k) => {
-                  const Icon = goods[k],
-                    earth = markets.earth?.prices[k],
-                    freight =
-                      m.freight?.[k] == null ? undefined : m.freight[k] * rate
-                  return (
-                    <tr key={k} onClick={() => pick(resources.indexOf(k))}>
-                      <td>
-                        <button>
-                          <Icon size={15} color={colors[k]} />{' '}
-                          {resourceNames[k]}
-                        </button>
-                      </td>
-                      <td>{unitCredits(m.prices[k], rate)}</td>
-                      <td>{freight == null ? '―' : unitCredits(freight, 1)}</td>
-                      <td>
-                        {m.unitCost?.[k] == null || !m.demand[k] || !m.supply[k]
-                          ? '―'
-                          : unitCredits(m.unitCost[k], rate)}
-                      </td>
-                      <td>{fmt(m.supply[k])}</td>
-                      <td>{fmt(m.demand[k])}</td>
-                      <td>
-                        {earth ? (m.prices[k] / earth).toFixed(2) + ' 倍' : '—'}
-                      </td>
-                    </tr>
-                  )
-                })}
-              </tbody>
-            </table>
-          </div>
-          <Note>
-            資源を選ぶと生産国の割合と原価の内訳を表示します。価格の推移は「統計」から確認できます。供給原価は利用可能な在庫と今後90日間の余剰生産分を合わせた平均原価です。市場では供給原価と基準単価をもとに需給や競争を反映し、直接輸送費を一度だけ加えます。需要は目標備蓄と90日分の不足から算出します。
-          </Note>
-          <ProductCosts bases={bases} pick={pick} rate={rate} />
-          <h3>
-            {names[body]}発着の交易便　<span>予定利益</span>
-          </h3>
-          {ships.length ? (
-            <table>
-              <thead>
-                <tr>
-                  {[
-                    '船名',
-                    '航路',
-                    '品目',
-                    '仕入',
-                    '運航・償却等',
-                    '売上予想',
-                    '利益予想（Cr）',
-                  ].map((h) => (
-                    <th key={h}>{h}</th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {ships.map((s) => {
-                  const c = s.contract
-                  const revenue = c
-                    ? c.quantity *
-                      c.unitPrice *
-                      retention(c.item, s.route!.arrive - s.route!.depart)
-                    : 0
-                  const q = c
-                    ? {
-                        procurement: c.procurement ?? 0,
-                        cost: c.cost,
-                        revenue,
-                        net: revenue - c.cost,
-                      }
-                    : s.quote!
-                  const item = c
-                    ? products[c.item].name
-                    : resourceNames[s.quote!.resource]
-                  return (
-                    <tr key={s.id} onClick={() => openShip(s.id)}>
-                      <td>
-                        <button>{s.name}</button>
-                      </td>
-                      <td>
-                        {names[s.route!.from]} → {names[s.route!.to]}
-                      </td>
-                      <td>{item}</td>
-                      <td>{fmt(q.procurement * rate)}</td>
-                      <td>{fmt((q.cost - q.procurement) * rate)}</td>
-                      <td>{fmt(q.revenue * rate)}</td>
-                      <td>{signed(q.net * rate)}</td>
-                    </tr>
-                  )
-                })}
-              </tbody>
-            </table>
-          ) : (
-            <p className="an-note">
-              現在、出航待ち・航行中の交易便はありません。
-            </p>
-          )}
-          <h3>
-            取引履歴　<span>基礎5品目の交易便・直近40件</span>
-          </h3>
-          {transactions?.length ? (
-            <table>
-              <thead>
-                <tr>
-                  {[
-                    '精算日',
-                    '勢力',
-                    '航路',
-                    '品目',
-                    '受取量',
-                    '予定利益',
-                    '確定損益（Cr）',
-                  ].map((h) => (
-                    <th key={h}>{h}</th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {transactions
-                  .slice()
-                  .reverse()
-                  .map((t, i) => (
+          <Part name="相場">
+            <div className="an-tools">
+              <strong>基礎5品目の市場</strong>
+              <span>30日ごとに更新　／　単価は Cr（ゲーム内通貨）</span>
+              <time>{date(m.day)}</time>
+            </div>
+            <div className="an-scroll">
+              <table>
+                <thead>
+                  <tr>
+                    <th>資源</th>
+                    <th>単価</th>
+                    <th>うち輸送費</th>
+                    <th>供給原価</th>
+                    <th>供給見込</th>
+                    <th>需要見込</th>
+                    <th>地球比</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {resources.map((k) => {
+                    const Icon = goods[k],
+                      earth = markets.earth?.prices[k],
+                      freight =
+                        m.freight?.[k] == null ? undefined : m.freight[k] * rate
+                    return (
+                      <tr key={k} onClick={() => pick(resources.indexOf(k))}>
+                        <td>
+                          <button>
+                            <Icon size={15} color={colors[k]} />{' '}
+                            {resourceNames[k]}
+                          </button>
+                        </td>
+                        <td>{unitCredits(m.prices[k], rate)}</td>
+                        <td>
+                          {freight == null ? '―' : unitCredits(freight, 1)}
+                        </td>
+                        <td>
+                          {m.unitCost?.[k] == null ||
+                          !m.demand[k] ||
+                          !m.supply[k]
+                            ? '―'
+                            : unitCredits(m.unitCost[k], rate)}
+                        </td>
+                        <td>{fmt(m.supply[k])}</td>
+                        <td>{fmt(m.demand[k])}</td>
+                        <td>
+                          {earth
+                            ? (m.prices[k] / earth).toFixed(2) + ' 倍'
+                            : '—'}
+                        </td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+            </div>
+            <Note>
+              資源を選ぶと生産国の割合と原価の内訳を表示します。品目全体の原価と採算は「資源」、価格の推移は「統計」にあります。供給原価は利用可能な在庫と今後90日間の余剰生産分を合わせた平均原価です。市場では供給原価と基準単価をもとに需給や競争を反映し、直接輸送費を一度だけ加えます。需要は目標備蓄と90日分の不足から算出します。
+            </Note>
+          </Part>
+          <Part name="交易便">
+            <h3>
+              {names[body]}発着の交易便　<span>予定利益</span>
+            </h3>
+            {voyages.pager}
+            {ships.length ? (
+              <table>
+                <thead>
+                  <tr>
+                    {[
+                      '船名',
+                      '航路',
+                      '品目',
+                      '仕入',
+                      '運航・償却等',
+                      '売上予想',
+                      '利益予想（Cr）',
+                    ].map((h) => (
+                      <th key={h}>{h}</th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {voyages.rows.map((s) => {
+                    const c = s.contract
+                    const revenue = c
+                      ? c.quantity *
+                        c.unitPrice *
+                        retention(c.item, s.route!.arrive - s.route!.depart)
+                      : 0
+                    const q = c
+                      ? {
+                          procurement: c.procurement ?? 0,
+                          cost: c.cost,
+                          revenue,
+                          net: revenue - c.cost,
+                        }
+                      : s.quote!
+                    const item = c
+                      ? products[c.item].name
+                      : resourceNames[s.quote!.resource]
+                    return (
+                      <tr key={s.id} onClick={() => openShip(s.id)}>
+                        <td>
+                          <button>{s.name}</button>
+                        </td>
+                        <td>
+                          {names[s.route!.from]} → {names[s.route!.to]}
+                        </td>
+                        <td>{item}</td>
+                        <td>{fmt(q.procurement * rate)}</td>
+                        <td>{fmt((q.cost - q.procurement) * rate)}</td>
+                        <td>{fmt(q.revenue * rate)}</td>
+                        <td>{signed(q.net * rate)}</td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+            ) : (
+              <p className="an-note">
+                現在、出航待ち・航行中の交易便はありません。
+              </p>
+            )}
+            <h3>
+              取引履歴　<span>基礎5品目の交易便・直近40件</span>
+            </h3>
+            {deals.pager}
+            {transactions?.length ? (
+              <table>
+                <thead>
+                  <tr>
+                    {[
+                      '精算日',
+                      '勢力',
+                      '航路',
+                      '品目',
+                      '受取量',
+                      '予定利益',
+                      '確定損益（Cr）',
+                    ].map((h) => (
+                      <th key={h}>{h}</th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {deals.rows.map((t, i) => (
                     <tr key={i}>
                       <td>{date(t.day)}</td>
                       <td>
@@ -250,13 +261,14 @@ export function Markets({ save, body, openBase, openShip }: Props) {
                       <td>{signed(t.net * rate)}</td>
                     </tr>
                   ))}
-              </tbody>
-            </table>
-          ) : (
-            <p className="an-note">
-              取引が完了すると、出航時の予想と到着時の損益を比較できます。
-            </p>
-          )}
+                </tbody>
+              </table>
+            ) : (
+              <p className="an-note">
+                取引が完了すると、出航時の予想と到着時の損益を比較できます。
+              </p>
+            )}
+          </Part>
         </div>
       )}
     </ProductView>

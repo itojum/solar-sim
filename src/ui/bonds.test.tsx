@@ -26,7 +26,6 @@ it('shows credit risk, issuance, original lenders, maturity, relief and tax deci
     '国債と金融',
     '信用プレミアム',
     '3.1%',
-    '企業補助金',
     '金融機関',
     '家計',
     'うち借換',

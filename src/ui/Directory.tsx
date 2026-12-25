@@ -1,3 +1,4 @@
+import { usePages } from './Pages'
 import { asteroids } from '../data/asteroids'
 import { ArrowUpRight } from 'lucide-react'
 import { parentOf } from '../data/moons'
@@ -33,6 +34,7 @@ export function Directory({ w, byBody, inspect, goBase }: Props) {
   const keys = [...(byBody ? planets : Object.keys(w.factions))].sort(
     (a, b) => (product(b) ?? 0) - (product(a) ?? 0) || people(b) - people(a),
   )
+  const { rows: shown, pager } = usePages(keys, byBody ? '天体' : '国', byBody)
   const headings = byBody
     ? [
         '天体',
@@ -55,94 +57,102 @@ export function Directory({ w, byBody, inspect, goBase }: Props) {
         '拠点',
       ]
   return (
-    <div className="an-scroll">
-      <table className="subjectDirectory">
-        <thead>
-          <tr>
-            {headings.map((h) => (
-              <th key={h} className={/（|数/.test(h) ? 'figure' : undefined}>
-                {h}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {keys.map((key) => {
-            const f = w.factions[key],
-              central = parentOf(key)
-            const rows = groups.get(key)
-            const status = byBody
-              ? central
-                ? '衛星'
-                : key === 'sun'
-                  ? '恒星'
-                  : asteroids[key]
-                    ? '小惑星'
-                    : key === 'pluto'
-                      ? '準惑星'
-                      : '惑星'
-              : f.mergedInto
-                ? '合併済み'
-                : f.overlordId
-                  ? '属国'
-                  : '独立国'
-            return (
-              <tr key={key}>
-                <td>
-                  <button className="an-action" onClick={() => inspect(key)}>
-                    {byBody ? (
-                      <>
-                        <i style={{ backgroundImage: thumbnail(key) }} />
-                        {names[key]}
-                      </>
+    <>
+      {pager}
+      <div className="an-scroll">
+        <table className="subjectDirectory">
+          <thead>
+            <tr>
+              {headings.map((h) => (
+                <th key={h} className={/（|数/.test(h) ? 'figure' : undefined}>
+                  {h}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {shown.map((key) => {
+              const f = w.factions[key],
+                central = parentOf(key)
+              const rows = groups.get(key)
+              const status = byBody
+                ? central
+                  ? '衛星'
+                  : key === 'sun'
+                    ? '恒星'
+                    : asteroids[key]
+                      ? '小惑星'
+                      : key === 'pluto'
+                        ? '準惑星'
+                        : '惑星'
+                : f.mergedInto
+                  ? '合併済み'
+                  : f.overlordId
+                    ? '属国'
+                    : '独立国'
+              return (
+                <tr key={key}>
+                  <td>
+                    <button className="an-action" onClick={() => inspect(key)}>
+                      {byBody ? (
+                        <>
+                          <i style={{ backgroundImage: thumbnail(key) }} />
+                          {names[key]}
+                        </>
+                      ) : (
+                        <FlagName f={f} />
+                      )}
+                      <ArrowUpRight size={14} />
+                    </button>
+                  </td>
+                  <td className="figure">
+                    {rows ? compactAmount(people(key)) : '―'}
+                  </td>
+                  <td className="figure">
+                    {product(key) == null || !rows
+                      ? '―'
+                      : creditAmount(product(key)! * (w.usdPerCr ?? 1))}
+                  </td>
+                  <td className="figure">{rows?.length ?? 0}</td>
+                  <td>{status}</td>
+                  <td>
+                    {byBody
+                      ? key === 'sun'
+                        ? '—'
+                        : names[central ?? 'sun']
+                      : date(f.founded)}
+                  </td>
+                  <td>
+                    {byBody
+                      ? environments[key].temp + ' °C'
+                      : f.mergedInto
+                        ? '—'
+                        : (w.bases[f.capitalId]?.name ?? '—')}
+                  </td>
+                  <td>
+                    {rows ? (
+                      <div className="regionLinks">
+                        {rows.slice(0, 3).map((b) => (
+                          <button key={b.id} onClick={() => goBase(b.id)}>
+                            {b.name}
+                          </button>
+                        ))}
+                        {rows.length > 3 && (
+                          <button onClick={() => inspect(key)}>
+                            ほか{rows.length - 3}
+                          </button>
+                        )}
+                      </div>
                     ) : (
-                      <FlagName f={f} />
+                      'なし'
                     )}
-                    <ArrowUpRight size={14} />
-                  </button>
-                </td>
-                <td className="figure">
-                  {rows ? compactAmount(people(key)) : '―'}
-                </td>
-                <td className="figure">
-                  {product(key) == null || !rows
-                    ? '―'
-                    : creditAmount(product(key)! * (w.usdPerCr ?? 1))}
-                </td>
-                <td className="figure">{rows?.length ?? 0}</td>
-                <td>{status}</td>
-                <td>
-                  {byBody
-                    ? key === 'sun'
-                      ? '—'
-                      : names[central ?? 'sun']
-                    : date(f.founded)}
-                </td>
-                <td>
-                  {byBody
-                    ? environments[key].temp + ' °C'
-                    : f.mergedInto
-                      ? '—'
-                      : (w.bases[f.capitalId]?.name ?? '—')}
-                </td>
-                <td>
-                  {rows ? (
-                    <div className="regionLinks">
-                      {rows.map((b) => (
-                        <button key={b.id} onClick={() => goBase(b.id)}>
-                          {b.name}
-                        </button>
-                      ))}
-                    </div>
-                  ) : (
-                    'なし'
-                  )}
-                </td>
-              </tr>
-            )
-          })}
-        </tbody>
-      </table>
-    </div>
+                  </td>
+                </tr>
+              )
+            })}
+          </tbody>
+        </table>
+      </div>
+    </>
   )
 }

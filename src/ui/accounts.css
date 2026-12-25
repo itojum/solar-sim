@@ -41,9 +41,6 @@
   height: clamp(260px, 45vh, 570px);
   margin-bottom: 0;
 }
-.nationalAccounts .acctRanking {
-  max-height: 244px;
-}
 .nationalAccounts .acctLedger {
   border-block: 1px solid var(--an-stroke);
   margin-top: 15px;
@@ -79,11 +76,7 @@
   display: block;
   color: var(--an-muted);
 }
-.nationalAccounts .acctItems {
-  max-height: 63vh;
-}
 .nationalAccounts .acctPartners {
-  max-height: 210px;
   margin-bottom: 20px;
 }
 .nationalAccounts .acctItems tbody tr:hover {
@@ -97,9 +90,6 @@
 }
 .acctCosts .an-tools {
   margin-bottom: 8px;
-}
-.acctCosts .acctItems {
-  max-height: 46vh;
 }
 .acctCosts .acctItems :is(th, td):nth-child(2) {
   text-align: right;
@@ -186,7 +176,7 @@
   overflow: hidden;
 }
 .nationalAccounts .acctKPIs.acctTradeKPIs {
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 .nationalAccounts .acctKPIs > div {
   padding: 11px 15px;
@@ -224,9 +214,6 @@
 }
 .nationalAccounts .acctAgreements {
   margin-top: 18px;
-}
-.nationalAccounts .acctAgreements .an-scroll {
-  max-height: 48vh;
 }
 .nationalAccounts .acctAgreements td:nth-child(2),
 .nationalAccounts .acctAgreements th:nth-child(2),
@@ -270,7 +257,7 @@
 }
 @container (min-width:1370px) {
   .nationalAccounts .acctKPIs:not(.acctTradeKPIs) {
-    grid-template-columns: repeat(6, minmax(0, 1fr));
+    grid-template-columns: repeat(5, minmax(0, 1fr));
   }
   .nationalAccounts .acctKPIs > div {
     padding-inline: 10px;

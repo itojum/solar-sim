@@ -17,9 +17,6 @@
   font-size: 1.44rem;
   margin-top: 4px;
 }
-.freightLog {
-  max-height: 45vh;
-}
 .freightLog th {
   position: sticky;
   top: 0;
@@ -36,4 +33,16 @@
 }
 .freightLog th {
   min-width: 5.5em;
+}
+.an .freightLog :is(th, td) {
+  padding-inline: 7px;
+}
+@media (max-width: 1360px) {
+  .an .freightLog :is(th, td) {
+    padding-inline: 4px;
+    font-size: 13px;
+  }
+  .an .freightLog th {
+    min-width: 0;
+  }
 }

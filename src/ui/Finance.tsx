@@ -19,9 +19,12 @@ import {
   emergencyDuty,
 } from '../sim/tariff'
 import { products } from '../sim/products'
-import { YEAR } from '../sim/core'
+import { YEAR, relationKey } from '../sim/core'
 import { date, FlagName } from './common'
 import { creditAmount as fmt } from './credits'
+import { usePages } from './Pages'
+import { Part } from './Part'
+import { partners as tradeTotals, regionalAgreements } from './accountData'
 import { FiscalContext } from './FiscalContext'
 import './finance.css'
 
@@ -306,27 +309,6 @@ export function BudgetPies({ f, rate = 1 }: { f: Faction; rate?: number }) {
   )
 }
 
-function Items({
-  title,
-  rows,
-  b,
-}: {
-  title: string
-  rows: [string, MoneyField][]
-  b?: Budget
-}) {
-  return (
-    <section>
-      <h3>{title}</h3>
-      {rows.map(([label, k]) => (
-        <div key={k}>
-          {label}
-          <b title={b ? precise(b[k] ?? 0) : ''}>{b ? fmt(b[k] ?? 0) : '—'}</b>
-        </div>
-      ))}
-    </section>
-  )
-}
 function DutyReview({ w, f, item }: { w: World; f: Faction; item: number }) {
   const d = f.duties
   const rate = w.usdPerCr ?? 1
@@ -488,6 +470,26 @@ function PartnerRate({
   )
 }
 
+// Countries trade when goods changed hands recently, a contract is running or
+// the last treaty review saw any volume. The rest would only be blank rows.
+export function tradingPartners(w: World, f: Faction, nations: Faction[]) {
+  const others = nations.filter((n) => n.id !== f.id && !n.mergedInto)
+  const deals = new Map(tradeTotals(w, 'nation', f.id).totals)
+  const contracted = new Set(
+    regionalAgreements(w, 'nation', f.id).flatMap(([, a]) =>
+      a.state === '終了' ? [] : [a.seller, a.buyer],
+    ),
+  )
+  const partners = others
+    .filter(
+      (n) =>
+        deals.has(n.id) ||
+        contracted.has(n.id) ||
+        (w.treaties?.[relationKey(f.id, n.id)]?.sides[f.id]?.share ?? 0) > 0,
+    )
+    .sort((a, b) => a.name.localeCompare(b.name, 'ja'))
+  return { all: others.length, partners, deals }
+}
 function PartnerTariffs({
   w,
   f,
@@ -501,30 +503,38 @@ function PartnerTariffs({
   item: number
   goNation?: (id: string) => void
 }) {
-  const partners = nations.filter((n) => n.id !== f.id && !n.mergedInto)
+  const { all, partners, deals } = useMemo(
+    () => tradingPartners(w, f, nations),
+    [w, f, nations],
+  )
+  const { rows, pager } = usePages(partners, '相手国', f.id)
   const rate = w.usdPerCr ?? 1
   return (
     <>
       <div className="dutyPeriod">
-        <strong>相手国別の最終税率 ・ {products[item].name}</strong>
+        <strong>貿易のある国 {partners.length} か国</strong>
+        {all > partners.length && (
+          <span>ほか {all - partners.length} か国は取引なし</span>
+        )}
         {w.treatyDay !== undefined && <span>協定審査 {date(w.treatyDay)}</span>}
+        {pager}
       </div>
-      <p className="an-note">
-        輸入国が到着時に徴収します。優遇貿易協定は選定品目の税率を半減し、自由貿易協定は保護品目を除き無税です。関税同盟の域内と宗主国・属国間は無税です。表の税率には一時的な緊急関税も含みます。
-      </p>
       <div className="an-scroll">
         <table className="finTreaties">
           <thead>
             <tr>
               <th>相手国・方針</th>
-              <th>自国の貿易収支</th>
+              <th>輸出（直近の取引）</th>
+              <th>輸入（直近の取引）</th>
+              <th>貿易収支（審査期間）</th>
               <th>通商関係・協定の理由</th>
               <th>自国の輸入税率</th>
               <th>相手国の輸入税率</th>
             </tr>
           </thead>
           <tbody>
-            {partners.map((n) => {
+            {rows.map((n) => {
+              const deal = deals.get(n.id)
               const incoming = treatyInfo(w, n.id, f.id, item)
               const outgoing = treatyInfo(w, f.id, n.id, item)
               const state = regime(w, n.id, f.id)
@@ -543,6 +553,11 @@ function PartnerTariffs({
                     )}
                     <small>{n.policy ?? stance(n)}</small>
                   </td>
+                  {[deal?.sales, deal?.orders].map((v, i) => (
+                    <td key={i} title={v ? precise(v * rate) + ' Cr' : ''}>
+                      {v ? fmt(v * rate) + ' Cr' : '—'}
+                    </td>
+                  ))}
                   <td>
                     {incoming && incoming.periods > 0 ? (
                       <>
@@ -600,14 +615,14 @@ function PartnerTariffs({
             })}
             {!partners.length && (
               <tr>
-                <td colSpan={5}>対象となる相手国がありません。</td>
+                <td colSpan={7}>貿易のある国はありません。</td>
               </tr>
             )}
           </tbody>
         </table>
       </div>
       <Note>
-        90日ごとに両国が協定の利点を評価します。貿易収支は審査期間中に自国が相手国へ輸出した額から輸入額を引いた全品目の合計です。制裁や戦略物資の輸出規制によって、追加課税や禁輸が生じます。
+        国名順です。直近の取引、有効な供給契約、審査期間中の貿易のいずれかがある国を表示します。輸出・輸入は保持している直近の国際取引の実額です。関税は輸入国が到着時に徴収します。優遇貿易協定は選定品目の税率を半減し、自由貿易協定は保護品目を除き無税です。関税同盟の域内と宗主国・属国間は無税です。表の税率には一時的な緊急関税も含みます。90日ごとに両国が協定の利点を評価します。貿易収支は審査期間中に自国が相手国へ輸出した額から輸入額を引いた全品目の合計です。制裁や戦略物資の輸出規制によって、追加課税や禁輸が生じます。
       </Note>
     </>
   )
@@ -630,7 +645,7 @@ export function Finance({
   goNation,
 }: FinanceProps) {
   const w = save.world,
-    nations = Object.values(w.factions),
+    nations = useMemo(() => Object.values(w.factions), [w]),
     fallbackId = nations[0].id
   const [selected, setId] = useState(fallbackId),
     [view, change] = useState(0),
@@ -665,13 +680,28 @@ export function Finance({
     }
     return rows
   }, [save, id, budget, years, w, mode, view, part, rate])
+  const picker = (
+    <div className="an-tools">
+      <label>
+        品目
+        <Combo
+          aria-label="関税の品目"
+          value={item}
+          onChange={(e) => pick(+e.target.value)}
+        >
+          {products.map((x, i) => (
+            <option key={i} value={i}>
+              {x.name}
+            </option>
+          ))}
+        </Combo>
+      </label>
+    </div>
+  )
   return (
     <div className="fin">
-      <div className="an-tools">
-        {part !== 'statistics' && (
-          <strong>{mode === '貿易' ? '通商方針' : '国家財政'}</strong>
-        )}
-        {country === undefined ? (
+      {country === undefined ? (
+        <div className="an-tools">
           <Combo
             value={f.id}
             onChange={(e) => setId(e.target.value)}
@@ -683,35 +713,22 @@ export function Finance({
               </option>
             ))}
           </Combo>
-        ) : null}
-        {part !== 'statistics' && (
-          <span>
-            {mode === '貿易' ? '' : '通商方針　'}
-            {f.policy ?? stance(f)}
-          </span>
-        )}
-        {part !== 'statistics' && (
-          <time>
-            {w.accountsDay === undefined || !b
-              ? '初回決算前'
-              : date(w.accountsDay) + ' 決算'}
-          </time>
-        )}
-      </div>
+        </div>
+      ) : null}
       {mode !== '貿易' && (
         <>
           {part !== 'statistics' && (
-            <>
+            <Part name="収支">
               <div className="finHead">
-                {[0, 1, 2, 4].map((i) => (
+                {[2, 4].map((i) => (
                   <div key={i}>
                     <span>{metrics[i]}</span>
                     <strong
                       style={{
                         color:
-                          i === 2 && b && b.balance < 0
+                          b && (i === 2 ? b.balance < 0 : b.debt > 0)
                             ? palette[4]
-                            : palette[i],
+                            : palette[2],
                       }}
                     >
                       {b ? fmt(b[fiscalKeys[i]]) : '—'}
@@ -724,7 +741,7 @@ export function Finance({
                 <strong>財政収支 ＝ 歳入 − 歳出</strong>
                 。税収・医療保険料・政府間の受取額から、社会保障や医療保険給付、軍備、政府間の支払いなどを引いた額です。輸出額と輸入額の差は貿易収支に表れます。貿易が黒字でも、政府の支出が歳入を上回れば財政は赤字です。
               </Note>
-            </>
+            </Part>
           )}
           {part !== 'detail' && (
             <div className="finPanel">
@@ -753,65 +770,44 @@ export function Finance({
           )}
           {part !== 'statistics' && (
             <>
-              <FiscalContext faction={f} rate={rate} />
-              {budget?.finance && (
-                <BondReport
-                  budget={budget}
-                  rate={rate}
-                  day={w.accountsDay ?? w.day}
-                />
-              )}
-              <div className="finColumns">
-                <Items
-                  b={b}
-                  title="歳入内訳（Cr / 年）"
-                  rows={budgetRows(b, true)}
-                />
-                <Items
-                  b={b}
-                  title="歳出内訳（Cr / 年）"
-                  rows={budgetRows(b, false)}
-                />
-                <section>
-                  <h3>財政指標</h3>
-                  <div>
-                    政府債務 / GDP
-                    <b>
-                      {b && f.accounts && f.accounts.gdp > 0
-                        ? precise((b.debt / (f.accounts.gdp * rate)) * 100) +
-                          '%'
-                        : '—'}
-                    </b>
-                  </div>
-                  <div>
-                    準備金（Cr）<b>{b ? fmt(b.reserves) : '—'}</b>
-                  </div>
-                  <div>
-                    1期あたりの関税（Cr）
-                    <b>{b ? precise((b.customs * 30) / YEAR) : '—'}</b>
-                  </div>
-                  <div>
-                    今回の債務減免（Cr）<b>{b ? precise(b.writeOff) : '—'}</b>
-                  </div>
-                  <div>
-                    参考・貿易収支（Cr / 年）
-                    <b>
-                      {f.accounts
-                        ? fmt((f.accounts.exports - f.accounts.imports) * rate)
-                        : '—'}
-                    </b>
-                  </div>
-                </section>
-              </div>
-              <Note>
-                歳入・歳出・収支は選択期間の年換算です。債務と準備金は決算時の残高です。政府は満期の到来に備えて、国債残高とは別に準備金を確保します。
-                {b?.investmentIncome
-                  ? '宗主国のインフラ投資は全額を工事費に充て、自由に使える財源には含めません。'
-                  : ''}
-                法人税は黒字の施設ごとに営業利益の
-                {corporateRate * 100}
-                ％を徴収します。歳出は税収の推移、景気、政府債務、戦争の有無から決めます。債務再編による元本減免は収入に含みません。
-              </Note>
+              <Part name="国債・金融">
+                {budget?.finance ? (
+                  <BondReport
+                    budget={budget}
+                    rate={rate}
+                    day={w.accountsDay ?? w.day}
+                  />
+                ) : (
+                  <p className="an-note">国債の記録はまだありません。</p>
+                )}
+              </Part>
+              <Part name="指標">
+                <FiscalContext faction={f} rate={rate} />
+                <div className="finColumns">
+                  <section>
+                    <h3>財政指標</h3>
+                    <div>
+                      準備金（Cr）<b>{b ? fmt(b.reserves) : '—'}</b>
+                    </div>
+                    <div>
+                      1期あたりの関税（Cr）
+                      <b>{b ? precise((b.customs * 30) / YEAR) : '—'}</b>
+                    </div>
+                    <div>
+                      今回の債務減免（Cr）<b>{b ? precise(b.writeOff) : '—'}</b>
+                    </div>
+                  </section>
+                </div>
+                <Note>
+                  歳入・歳出・収支は選択期間の年換算です。債務と準備金は決算時の残高です。政府は満期の到来に備えて、国債残高とは別に準備金を確保します。
+                  {b?.investmentIncome
+                    ? '宗主国のインフラ投資は全額を工事費に充て、自由に使える財源には含めません。'
+                    : ''}
+                  法人税は黒字の施設ごとに営業利益の
+                  {corporateRate * 100}
+                  ％を徴収します。歳出は税収の推移、景気、政府債務、戦争の有無から決めます。債務再編による元本減免は収入に含みません。
+                </Note>
+              </Part>
             </>
           )}
         </>
@@ -819,58 +815,57 @@ export function Finance({
       {mode !== '財政' && part !== 'statistics' && (
         <>
           {mode === '貿易' && (
-            <div className="finTrade">
-              <span>
-                関税収入 <b>{b ? fmt(b.customs) + ' Cr / 年' : '—'}</b>
-              </span>
-              <span>
-                実効関税率{' '}
-                <b>
-                  {f.accounts && f.accounts.imports > 0
-                    ? precise((100 * f.accounts.customs) / f.accounts.imports) +
-                      '%'
-                    : '輸入なし'}
-                </b>
-              </span>
-              <span>
-                関税同盟{' '}
-                <b>
-                  {nations
-                    .filter(
-                      (n) =>
-                        n !== f &&
-                        !n.mergedInto &&
-                        regime(w, n.id, f.id) === '関税同盟',
-                    )
-                    .map((n) => n.name)
-                    .join('、') || 'なし'}
-                </b>
-              </span>
-            </div>
+            <Part name="収支">
+              <div className="finTrade">
+                <span>
+                  通商方針 <b>{f.policy ?? stance(f)}</b>
+                </span>
+                <span>
+                  関税収入 <b>{b ? fmt(b.customs) + ' Cr / 年' : '—'}</b>
+                </span>
+                <span>
+                  <span title="集計期間の関税収入を輸入額で割った値">
+                    実効関税率
+                  </span>{' '}
+                  <b>
+                    {f.accounts && f.accounts.imports > 0
+                      ? precise(
+                          (100 * f.accounts.customs) / f.accounts.imports,
+                        ) + '%'
+                      : '輸入なし'}
+                  </b>
+                </span>
+                <span>
+                  関税同盟{' '}
+                  <b>
+                    {nations
+                      .filter(
+                        (n) =>
+                          n !== f &&
+                          !n.mergedInto &&
+                          regime(w, n.id, f.id) === '関税同盟',
+                      )
+                      .map((n) => n.name)
+                      .join('、') || 'なし'}
+                  </b>
+                </span>
+              </div>
+            </Part>
           )}
-          <div className="an-tools">
-            <strong>関税と経済制裁</strong>
-            <Combo
-              aria-label="関税の品目"
-              value={item}
-              onChange={(e) => pick(+e.target.value)}
-            >
-              {products.map((x, i) => (
-                <option key={i} value={i}>
-                  {x.name}
-                </option>
-              ))}
-            </Combo>
-            <span>実効関税率は選択期間の関税収入を輸入額で割った値です。</span>
-          </div>
-          <DutyReview w={w} f={f} item={item} />
-          <PartnerTariffs
-            w={w}
-            f={f}
-            nations={nations}
-            item={item}
-            goNation={goNation}
-          />
+          <Part name="相手国">
+            {picker}
+            <PartnerTariffs
+              w={w}
+              f={f}
+              nations={nations}
+              item={item}
+              goNation={goNation}
+            />
+          </Part>
+          <Part name="関税の根拠">
+            {picker}
+            <DutyReview w={w} f={f} item={item} />
+          </Part>
         </>
       )}
     </div>

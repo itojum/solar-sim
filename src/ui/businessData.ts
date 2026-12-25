@@ -199,3 +199,7 @@ export function retained(entry?: Business) {
     ? 0
     : Math.max(0, entry.workers - entry.openings)
 }
+
+// Closed plants stay on the books as records, never in a count of facilities.
+export const openFacilities = (w: World, bases: Base[]) =>
+  enterpriseLedger(w, bases).rows.filter((r) => r.state !== '閉鎖').length

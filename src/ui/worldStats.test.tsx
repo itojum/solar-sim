@@ -4,17 +4,20 @@ import { createWorld, step } from '../sim'
 import { gdpSnapshot } from '../sim/accounts'
 import { bodyPopulation } from '../sim/bodyStats'
 import type { Save } from '../worker/types'
-import { WorldStats } from './WorldStats'
+import { IndustryMix, WorldStats } from './WorldStats'
+import { PageSize } from './Pages'
 
 function page(save: Save, page: string, years = 0) {
   const html = renderToStaticMarkup(
-    <WorldStats
-      save={save}
-      years={years}
-      page={page}
-      goNation={() => {}}
-      goBody={() => {}}
-    />,
+    <PageSize.Provider value={40}>
+      <WorldStats
+        save={save}
+        years={years}
+        page={page}
+        goNation={() => {}}
+        goBody={() => {}}
+      />
+    </PageSize.Provider>,
   )
   expect(html).not.toMatch(/NaN|undefined|Infinity/)
   return html
@@ -63,8 +66,7 @@ it('calculates growth against a year outside the chart interval and keeps gaps i
   }
   const html = page(save, '全体像', 1)
   for (const delta of ['+100%', '+25%', '+10%']) expect(html).toContain(delta)
-  expect(page(save, '人口・GDP推移', 1)).toContain('30日ごとにGDPを集計')
-  expect(html).toContain('128.00兆 Cr')
+  expect(html).toContain('128兆 Cr')
   expect(html).toContain('1人当たり名目GDP')
   expect(html).toContain('IMFの2026年世界名目GDP推計')
   const production = page(save, '生産・貿易')
@@ -99,7 +101,7 @@ it('shows the calibrated starting amount while keeping the first month of transa
   const world = createWorld(17),
     save: Save = { world, version: 1, series: [] }
   const html = page(save, '全体像')
-  expect(html).toContain('128.00兆 Cr')
+  expect(html).toContain('128兆 Cr')
   expect(html).toContain('国家別構成')
   expect(page(save, '生産・貿易')).toContain('開始時の推計')
 })
@@ -137,7 +139,9 @@ it('shows the industry estimates from the last closing in the all-years view', (
     ],
   }
   const html = page(save, '人口・GDP推移')
-  expect(html).toContain('産業別の実質付加価値構成')
-  expect(html).toContain('情報通信 7.0%')
-  expect(html).toContain('economy42.html')
+  expect(html).not.toContain('economy42.html')
+  const mix = renderToStaticMarkup(<IndustryMix save={save} years={0} />)
+  expect(mix).toContain('産業別の実質付加価値構成')
+  expect(mix).toContain('情報通信 7.0%')
+  expect(mix).toContain('economy42.html')
 })

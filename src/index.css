@@ -1267,10 +1267,17 @@ main .event {
   font-size: 0.86rem;
 }
 .interveneButton {
-  width: 100%;
-  margin: 0;
-  justify-content: center;
-  color: #d9e6f4;
+  width: max-content;
+  margin: 0 0 0 auto;
+  padding: 3px 8px;
+  border-color: transparent;
+  background: none;
+  font-size: 0.86rem;
+  color: #9db1c7;
+}
+.interveneButton svg {
+  width: 15px;
+  height: 15px;
 }
 .factionCard {
   display: grid;
@@ -1357,4 +1364,12 @@ main .event {
   .speeds button small {
     display: none;
   }
+}
+
+/* While time stands still the chosen speed is only a setting, so it dims. */
+.speeds[data-running='false'] button:not(.play) {
+  opacity: 0.45;
+}
+.speeds[data-running='false'] button:not(.play):is(:hover, :focus-visible) {
+  opacity: 1;
 }
