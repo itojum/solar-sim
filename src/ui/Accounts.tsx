@@ -1777,8 +1777,18 @@ export function Accounts({
               <div className="acctKPIs">
                 {[
                   ['預金残高', money(bank.deposits)],
+                  ['機関投資家からの借入', money(bank.funding ?? 0)],
                   ['自己資本', money(bank.equity)],
                   ['国内融資残高', money(bank.loans)],
+                  [
+                    'うち住宅ローン',
+                    money(
+                      bank.book.reduce(
+                        (sum, l) => sum + (l.home ? l.balance : 0),
+                        0,
+                      ),
+                    ),
+                  ],
                   ['貸出金利・年率', percent(bank.rate)],
                   ['海外出資残高', money(bank.foreign)],
                   ['出資収益', money(bank.returns)],

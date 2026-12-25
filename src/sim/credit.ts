@@ -11,6 +11,8 @@ import type { Base, World, Faction } from './types'
 
 type Loan = {
   bridge?: boolean
+  // Owed by the residents of the site rather than by a firm.
+  home?: boolean
   base: string
   name: string
   balance: number
@@ -25,6 +27,8 @@ type Loan = {
 }
 export type Bank = {
   deposits: number
+  // Borrowed from the institutions that also buy the national debt.
+  funding?: number
   equity: number
   loans: number
   foreign: number
@@ -39,6 +43,7 @@ export type Bank = {
 }
 export const openBank = (): Bank => ({
   deposits: 0,
+  funding: 0,
   equity: 0,
   loans: 0,
   foreign: 0,
@@ -52,6 +57,69 @@ export const openBank = (): Bank => ({
   cash: 0,
 })
 const quarter = 90 / YEAR
+const mortgageYears = 20
+export const homeLoan = '住宅ローン'
+
+// Pension funds, insurers and other institutions hold cash that buys the
+// national debt. What a year of bond auctions cannot absorb is lent to banks.
+const pool = (f: Faction) => f.budget?.finance
+function wholesale(f: Faction) {
+  const p = pool(f)
+  return p ? Math.max(0, p.cash - 0.15 * f.budget!.trend) : 0
+}
+// New lending a bank can carry: cash it holds or can borrow, up to seven
+// times its own capital.
+export function lendingRoom(f: Faction) {
+  const bank = f.bank!
+  return Math.max(
+    0,
+    Math.min(
+      bank.cash - 0.22 * bank.deposits + wholesale(f),
+      bank.equity * 7 - bank.loans,
+    ),
+  )
+}
+// No single firm may owe more than a quarter of the bank's capital, so that
+// one failure cannot take the bank with it.
+function firmLimit(f: Faction) {
+  return Math.min(lendingRoom(f), 0.25 * f.bank!.equity)
+}
+// Every loan pays out cash that already exists, first the bank's own.
+function lend(f: Faction, amount: number) {
+  const bank = f.bank!
+  const gap = Math.min(
+    wholesale(f),
+    Math.max(0, amount - Math.max(0, bank.cash - 0.22 * bank.deposits)),
+  )
+  if (gap > 0) {
+    pool(f)!.cash -= gap
+    bank.cash += gap
+    bank.funding = (bank.funding ?? 0) + gap
+  }
+  bank.cash -= amount
+  bank.loans += amount
+}
+// Interest is due each quarter. Cash beyond the deposit buffer repays the
+// most expensive source first.
+function refinance(f: Faction) {
+  const bank = f.bank!,
+    p = pool(f)
+  if (!bank.funding || !p) return
+  const interest = Math.min(
+    bank.cash,
+    bank.equity,
+    bank.funding * p.baseRate * quarter,
+  )
+  bank.cash -= interest
+  bank.equity -= interest
+  const repaid = Math.min(
+    bank.funding,
+    Math.max(0, bank.cash - 0.25 * bank.deposits),
+  )
+  bank.cash -= repaid
+  bank.funding -= repaid
+  p.cash += interest + repaid
+}
 
 // The national mutual fund pools term deposits and loss-bearing shares.
 // Contributions are net of each household's liquid emergency buffer.
@@ -66,7 +134,7 @@ function subscriptions(f: Faction, savers: Savers) {
   const release = Math.min(spare * 0.25, bank.deposits)
   const dividend = Math.min(
     spare - release,
-    Math.max(0, bank.equity - bank.deposits * 0.25),
+    Math.max(0, bank.equity - Math.max(bank.deposits * 0.25, bank.loans * 0.2)),
   )
   let shares = 0
   for (const { g } of savers.entries) shares += g.fundUnits?.[f.id] ?? 0
@@ -100,15 +168,43 @@ function subscriptions(f: Faction, savers: Savers) {
   }
 }
 
+// Residents repay a mortgage from what exceeds two months of spending.
+function repayHomes(b: Base | undefined, l: Loan, bank: Bank) {
+  const groups = b?.status === 'abandoned' ? undefined : b?.households?.groups
+  if (!groups) return false
+  let free = 0
+  for (const g of groups) free += Math.max(0, g.savings - 2 * g.spent)
+  const interest = l.balance * l.rate * quarter
+  const due =
+    interest +
+    Math.min(l.balance, (l.principal / (mortgageYears * 4)) * (1 + l.missed))
+  const paid = Math.min(free, due)
+  if (paid > 0)
+    for (const g of groups)
+      g.savings -= (Math.max(0, g.savings - 2 * g.spent) * paid) / free
+  l.balance -= Math.max(0, paid - interest)
+  bank.cash += paid
+  l.missed = paid + 1e-9 < due ? l.missed + 1 : 0
+  return l.missed < 4
+}
+
 function service(w: World, f: Faction) {
   const bank = f.bank!
-  const opening = bank.loans
+  const capital = bank.equity
   let count = 0
   bank.loans = 0
   for (const l of bank.book) {
     const b = w.bases[l.base],
       x = b?.businesses?.[l.name]
     l.age++
+    if (l.home) {
+      if (!repayHomes(b, l, bank)) bank.writeOff += l.balance
+      else if (l.balance > 1e-9) {
+        bank.loans += l.balance
+        bank.book[count++] = l
+      }
+      continue
+    }
     if (!x || b.status === 'abandoned' || x.state === '閉鎖') {
       bank.writeOff += l.balance
       continue
@@ -171,13 +267,19 @@ function service(w: World, f: Faction) {
   }
   bank.book.length = count
   const assets = bank.cash + bank.loans
-  // Loss waterfall: shareholder equity first, then uninsured deposits.
+  // Loss waterfall: shareholder equity first, then institutions, then
+  // uninsured deposits.
   bank.deposits = Math.min(bank.deposits, assets)
-  bank.equity = assets - bank.deposits
-  const losses = opening ? bank.writeOff / opening : 0
+  bank.funding = Math.min(bank.funding ?? 0, assets - bank.deposits)
+  bank.equity = assets - bank.deposits - bank.funding
+  // A loss matters by how much of the bank's own capital it destroys. One
+  // failed borrower in a small book is not a national credit crisis.
+  const losses = bank.writeOff
+    ? Math.min(1, bank.writeOff / Math.max(1e-9, capital))
+    : 0
   const distressed =
     assets > 0 ? Math.max(0, 1 - bank.equity / (assets * 0.1)) : 0
-  bank.stress = clamp(bank.stress * 0.78 + losses * 2 + distressed * 0.22, 1)
+  bank.stress = clamp(bank.stress * 0.78 + losses + distressed * 0.22, 1)
   const crisis = bank.stress > (bank.crisis ? 0.22 : 0.6)
   if (crisis !== bank.crisis && !f.mergedInto)
     record(
@@ -190,6 +292,7 @@ function service(w: World, f: Faction) {
       [f.id],
     )
   bank.crisis = crisis
+  refinance(f)
   bank.rate = clamp(
     (f.budget?.finance?.rate ?? 0.02) + 0.024 + bank.stress * 0.15,
     0.3,
@@ -204,8 +307,10 @@ function successor(w: World, id: string) {
 
 // Working-capital credit has a shorter term than equipment finance. After a
 // year of wage defaults unsecured claims face liquidation or reorganisation.
-export function workout(w: World, b: Base, bank: Bank) {
+export function workout(w: World, b: Base) {
   if (b.status === 'abandoned') return
+  const f = w.factions[b.ownerId],
+    bank = f.bank!
   for (const name in b.businesses) {
     const x = b.businesses[name]
     if (!x.arrears) continue
@@ -217,25 +322,19 @@ export function workout(w: World, b: Base, bank: Bank) {
     if (age < 12) {
       if (
         !age ||
-        age > 3 ||
         bank.crisis ||
         b.blockade ||
         !x.revenue ||
         x.revenue < 0.72 * (x.cost ?? 0)
       )
         continue
-      const cash = Math.min(
-        bank.cash - 0.25 * bank.deposits,
-        bank.equity * 7 - bank.loans,
-      )
-      const amount = Math.min(x.arrears, 0.4 * x.revenue)
+      const amount = Math.min(x.arrears, 0.4 * x.revenue, firmLimit(f))
       if (
-        cash < amount ||
+        amount < 0.5 * x.arrears ||
         bank.book.some((l) => l.base === b.id && l.name === name)
       )
         continue
-      bank.cash -= amount
-      bank.loans += amount
+      lend(f, amount)
       x.reserves += amount
       bank.book.push({
         name,
@@ -303,9 +402,7 @@ function extend(
     (b.maintenancePaid ?? 1) < 1
   )
     return
-  const room =
-    Math.min(bank.cash - 0.22 * bank.deposits, bank.equity * 7 - bank.loans) *
-    (1 - bank.stress)
+  const room = firmLimit(f) * (1 - bank.stress)
   if (room <= 0) return
   let target = '',
     best = 0,
@@ -443,8 +540,7 @@ function extend(
     parent.bank!.foreign += stake
   }
   const principal = amount * 0.45
-  bank.cash -= principal
-  bank.loans += principal
+  lend(f, principal)
   bank.investment += amount
   bank.book.push({
     name: target,
@@ -466,6 +562,49 @@ function extend(
   return true
 }
 
+// One running mortgage per site and bank. New homes add to it.
+function mortgage(b: Base, f: Faction) {
+  const bank = f.bank!,
+    groups = b.households?.groups
+  const old = bank.book.find((l) => l.home && l.base === b.id)
+  let income = 0
+  for (const g of groups ?? [])
+    income += Math.max(0, g.wages + g.support + g.benefits + g.dividends)
+  // Interest and repayment together may take a tenth of income.
+  const limit =
+    old?.missed || bank.crisis
+      ? 0
+      : Math.max(
+          0,
+          (0.1 * income * YEAR) / 30 / (bank.rate + 1 / mortgageYears) -
+            (old?.balance ?? 0),
+        )
+  const borrowed = buildHomes(
+    b,
+    f,
+    Math.min(limit, lendingRoom(f) * (1 - bank.stress)),
+  )
+  if (!borrowed) return
+  lend(f, borrowed)
+  if (old) {
+    old.rate =
+      (old.rate * old.balance + bank.rate * borrowed) / (old.balance + borrowed)
+    old.balance += borrowed
+    old.principal = old.balance
+  } else
+    bank.book.push({
+      home: true,
+      name: homeLoan,
+      base: b.id,
+      principal: borrowed,
+      balance: borrowed,
+      rate: bank.rate,
+      missed: 0,
+      stake: 0,
+      age: 0,
+    })
+}
+
 export function creditMonth(w: World) {
   if ((w.day - START_DAY) % 90 !== 0) return
   const countries = Object.values(w.factions)
@@ -480,6 +619,8 @@ export function creditMonth(w: World) {
         from = f.bank!
       to.cash += from.cash
       to.deposits += from.deposits
+      to.equity += from.equity
+      to.funding = (to.funding ?? 0) + (from.funding ?? 0)
       to.book.push(...from.book)
       to.loans += from.loans
       f.bank = openBank()
@@ -522,9 +663,9 @@ export function creditMonth(w: World) {
   for (const id in w.bases) {
     const b = w.bases[id]
     if (!savers[b.ownerId] || b.status === 'abandoned') continue
-    workout(w, b, w.factions[b.ownerId].bank!)
+    workout(w, b)
     const funded = accounts.get(id) ?? new Set<string>()
-    buildHomes(b, w.factions[b.ownerId])
+    mortgage(b, w.factions[b.ownerId])
     if (b.unmanned || !b.population || !b.plant || b.blockade) continue
     let profit = 0,
       revenue = 0

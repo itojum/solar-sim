@@ -138,7 +138,9 @@ export function buyEquipment(b: Base, amount: number) {
   return true
 }
 
-export function buildHomes(b: Base, f: Faction) {
+// Residents pay from surplus savings and borrow what is missing, up to four
+// times their own payment. Returns the amount the bank must pay out.
+export function buildHomes(b: Base, f: Faction, credit = 0) {
   if (
     !b.households ||
     !b.plant ||
@@ -162,15 +164,21 @@ export function buildHomes(b: Base, f: Faction) {
     plan.costFactor *
     (b.kind === 'city' ? 1.2 : 12) *
     (b.plant.price[1] * 0.6 + b.plant.price[2] * 0.4)
-  const seats = Math.min(plan.added, Math.floor((surplus * 0.025) / cost))
+  const own = surplus * 0.025
+  const seats = Math.min(
+    plan.added,
+    Math.floor((own + Math.min(credit, own * 4)) / cost),
+  )
   if (!seats) return
   const paid = seats * cost
   if (!buyEquipment(b, paid)) return
-  for (const g of groups) g.savings -= (free(g) * paid) / surplus
+  const cash = Math.min(own, paid)
+  for (const g of groups) g.savings -= (free(g) * cash) / surplus
   b.capacity += seats
   b.housingProjects = (b.housingProjects ?? 0) + seats / plan.added
   const a = ledger(b)
   a.housing += paid
   a.stock += paid
   a.pending += paid
+  return paid - cash
 }
