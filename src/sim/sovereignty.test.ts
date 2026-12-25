@@ -3,12 +3,14 @@ import { expect, it } from 'vitest'
 import {
   canMerge,
   dependency,
+  dissolveStates,
   reviewSovereignty,
   updateBilateralTrade,
 } from './sovereignty'
 import { coldWorld, intervene, step, relationKey } from './index'
 import { closeAccounts, bookSale } from './accounts'
 import { closeBudget } from './budget'
+import { abandon } from './stability'
 import { declareWar, conflicts } from './politics'
 import { arrivals } from './logistics'
 import { tariff } from './tariff'
@@ -189,4 +191,43 @@ it('selects voluntary subjects and can integrate them after sustained alignment'
     JSON.parse(JSON.stringify(clone)),
   )
   expect(w.commands).toHaveLength(0)
+})
+
+it('ends a country without residents and passes all it owned and owed to one heir', () => {
+  const w = coldWorld(2026),
+    a = w.factions.f1,
+    b = w.factions.f0
+  closeAccounts(w)
+  closeBudget(w)
+  a.parentId = b.id
+  const base = w.bases[a.capitalId]
+  dissolveStates(w)
+  expect(a.mergedInto).toBeUndefined()
+  abandon(w, base, '試験')
+  const money = () =>
+    Object.values(w.factions).reduce(
+      (n, f) => n + (f.budget?.reserves ?? 0) + (f.budget?.finance?.cash ?? 0),
+      0,
+    )
+  const debt = () =>
+    Object.values(w.factions).reduce((n, f) => n + (f.budget?.debt ?? 0), 0)
+  const before = [money(), debt()]
+  // Citizens still under way keep the state alive.
+  w.ships.s = { ownerId: a.id, passengers: 5 } as never
+  dissolveStates(w)
+  expect(a.extinct).toBeUndefined()
+  delete w.ships.s
+  dissolveStates(w)
+  expect(a).toMatchObject({ extinct: true, mergedInto: b.id })
+  expect(base.ownerId).toBe(b.id)
+  expect(money()).toBeCloseTo(before[0], 3)
+  expect(debt()).toBeCloseTo(before[1], 3)
+  const n = w.chronicle.length
+  dissolveStates(w)
+  expect(w.chronicle).toHaveLength(n)
+  // The dead state no longer reports.
+  closeAccounts(w)
+  closeBudget(w)
+  expect(a.budget).toBeUndefined()
+  expect(a.accounts).toBeUndefined()
 })

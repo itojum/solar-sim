@@ -886,16 +886,19 @@ export function Country({
         <section className="ctBox">
           <h3>
             <FlagName f={f} />
-            合併済み{f.mergedAt != null && <time>{date(f.mergedAt)}</time>}
+            {f.extinct ? '消滅' : '合併済み'}
+            {f.mergedAt != null && <time>{date(f.mergedAt)}</time>}
           </h3>
           <p>
-            この国は
+            {f.extinct ? '' : 'この国は'}
             {successor ? <Nation f={successor} go={goNation} /> : '他国'}
-            に合併されました。
+            {f.extinct
+              ? 'が領有権・資産・債務を継承しました。住民がいなくなり、国家は消滅しました。'
+              : 'に合併されました。'}
           </p>
           {goPage && (
             <button className="ctLink" onClick={() => goPage('歴史')}>
-              合併前の歴史を開く <ArrowUpRight />
+              {f.extinct ? '消滅前' : '合併前'}の歴史を開く <ArrowUpRight />
             </button>
           )}
         </section>
