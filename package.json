@@ -9,7 +9,7 @@
     "lint": "oxlint",
     "preview": "vite preview",
     "test": "vitest run",
-    "test:unit": "vitest run --project unit --project isolated"
+    "simulate": "node scripts/simulate.mjs"
   },
   "dependencies": {
     "lucide-react": "^1.96.0",

@@ -6,21 +6,40 @@
 
 | 目的 | コマンド |
 |---|---|
-| 軌道、気象、経済、再現性、Workerの試験と、シード2026の200年 | `npm test` |
-| 上から200年の試験を除いたもの（開発中の確認用） | `npm run test:unit` |
+| 軌道、気象、経済、再現性、Worker、組み合わせの試験 | `npm test` |
 | 介入と拠点の組み合わせを広く検査（500通り） | `VITE_PROPERTY_RUNS=500 VITE_PROPERTY_SEED=7 npx vitest run src/sim/properties` |
-| 6つのシードを200年ずつ（計算を変えたとき） | `VITE_SIM_BATCH=1 npm test -- src/sim/batch` |
+| 200年の歴史と統計（計算を変えたとき） | `npm run -s simulate` |
 | 400年間の人口、地球外の生産・発送、戦争 | `VITE_CENTURIES=1 VITE_SEED=2026 npx vitest run src/sim/centuries.test.ts --silent=false` |
 | 1000年規模の居住、住宅、備蓄、輸入 | `VITE_MILLENNIUM=1 VITE_SEED=2026 npx vitest run src/sim/centuries.test.ts --silent=false` |
 | 2400年1月1日時点の物流の構成 | `VITE_FREIGHT=1 VITE_SEED=2026 npx vitest run src/sim/freight.test.ts --silent=false` |
 
 長期試験は日を飛ばさずに計算し、100年ごとの値を出力する。1つのシードの結果は一例であり、統計的な予測ではない。
 
-通常の試験で長期計算するシードは2026だけなので、別のシードでだけ起きる異常は見つからない。計算を変えたときは6シードの試験も実行する。構成の理由と所要時間は[試験と描画の高速化](performance.md)を参照。
+通常の試験は、数十年かけて現れる変化を見ない。計算を変えたときは `npm run simulate` も実行する。構成の理由と所要時間は[試験と描画の高速化](performance.md)を参照。
+
+### 長期の統計（`npm run simulate`）
+
+画面を使わずに複数のシードを並列に計算し、統計をJSON Linesで標準出力に書く。経過と所要時間は標準エラーに出る。計算を変える前後で保存し、`diff` で比べる。同じ計算なら出力は完全に一致する。
+
+```bash
+npm run -s simulate > before.jsonl
+```
+
+指定できる項目は `--seeds 2026,0,1`、`--years 200`、`--every 20`（いずれも既定値）。例: `npm run -s simulate -- --seeds 7 --years 50 --every 10`。
+
+| `type` | 内容 |
+|---|---|
+| `period` | 期間ごとの統計。人口、国家・拠点数、GDP、失業率、債務、技術、航行、出来事など |
+| `problem` | 計算の不具合とみなす異常。対象と、最初に見つかった年（360日ごとに検査） |
+| `summary` | 異常の件数、起きなかった出来事や航行（`missing`）、航行の合計 |
+
+- 異常が1件でもあれば終了コード1になる。条件は `src/sim/longRun.ts` の `violations`（在庫・人口・損傷の範囲、債務と投資家の保有額の一致、開戦と講和の件数、世界人口40億〜160億人など）。
+- `missing` は失敗にしない。独立や戦争などが全シードで消えたときは、歴史が単調になっていないか調べる。
+- `tech` は国家の最小・平均・最大。`beyondEarth` は地球を発着しない航行。`trips`、`events`、`deficitPct`、`restructurings`、`peakDebtToTrendPct`、`peakShips` は期間内、ほかは期末の値。
 
 ### 自動実行（CI）
 
-PRを作ったときと、PRのあるブランチにpushしたときに、GitHub Actionsが `npm run lint`、`npm run build`、`npm run test:unit` を順に実行する（`.github/workflows/ci.yml`、Node.js 22）。同じPRに続けてpushすると、古い実行を止める。200年の試験は含まないので、計算を変えたときは手元で `npm test` を実行する。lintは警告だけでは失敗しない。配信用のCloudflareのビルドとは別に動く。
+PRを作ったときと、PRのあるブランチにpushしたときに、GitHub Actionsが `npm run lint`、`npm run build`、`npm test` を順に実行する（`.github/workflows/ci.yml`、Node.js 22）。同じPRに続けてpushすると、古い実行を止める。`npm run simulate` は含まないので、計算を変えたときは手元で実行する。lintは警告だけでは失敗しない。配信用のCloudflareのビルドとは別に動く。
 
 段階ごとの確認項目は[実装計画](technology-roadmap.md)、観察画面の照合手順は[経済と観測](observation.md)を参照。
 

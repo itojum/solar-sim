@@ -1,7 +1,6 @@
 import { expect, it } from 'vitest'
 import { createWorld, step } from './index'
 
-// 200年分の検証は batch-<シード>.test.ts で並列に行う。
 // 合計が同じでも独立や併合の時期は異なりうるため、決算ごとの国家数の推移を
 // 比べる。推移が分かれた時点で違いは確定するので、そこで止める。
 it('gives different seeds different political histories', () => {

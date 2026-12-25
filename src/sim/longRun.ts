@@ -1,0 +1,246 @@
+import {
+  createWorld,
+  resources,
+  step,
+  techs,
+  START_DAY,
+  type World,
+} from './index'
+import { YEAR } from './core'
+import { worldCpi } from './cpi'
+import { livingStandard } from './living'
+
+// 画面を使わずに長期の歴史を計算し、期間ごとの統計と異常を返す。
+// `npm run simulate`（scripts/simulate.mjs）から使う。
+// 出力は同じシードなら毎回同じになる。所要時間など実行ごとに変わる値は含めない。
+export type Row = Record<string, unknown> & { type: string; seed: number }
+
+const sum = (list: number[]) => list.reduce((a, b) => a + b, 0)
+const pct = (part: number, whole: number) =>
+  whole ? Math.round((1000 * part) / whole) / 10 : null
+const settled = (w: World) =>
+  Object.values(w.bases).filter((b) => !b.unmanned && b.status !== 'abandoned')
+const sovereign = (w: World) =>
+  Object.values(w.factions).filter((f) => !f.mergedInto)
+
+// どの歴史でも成り立つはずの条件。破れたら計算の不具合とみなす。
+export function violations(w: World): string[] {
+  const found: string[] = []
+  const need = (ok: boolean, text: string) => {
+    if (!ok) found.push(text)
+  }
+  // NaNはどの比較でも偽になるため、範囲の検査で同時に見つかる。
+  const within = (n: number, low: number, high: number, text: string) =>
+    need(n >= low && n <= high, text + ' = ' + n)
+  for (const b of Object.values(w.bases)) {
+    const at = b.id + ' ' + b.name + ' '
+    if (b.unmanned || b.status === 'abandoned')
+      within(b.population, 0, 0, at + '無人拠点の人口')
+    else within(b.population, Number.MIN_VALUE, 5e9, at + '人口')
+    within(b.damage, 0, 1, at + '損傷')
+    need(Number.isFinite(b.weather.temp), at + '気温が有限でない')
+    need(b.bodyId !== 'io' || !!b.unmanned, at + 'イオに有人拠点')
+    need(
+      !['jupiter', 'saturn', 'uranus', 'neptune'].includes(b.bodyId),
+      at + '巨大惑星の本体に拠点',
+    )
+    for (const r of resources)
+      within(b.stock[r], 0, b.reserves[r] * 1.01, at + '在庫 ' + r)
+  }
+  for (const f of sovereign(w)) {
+    const budget = f.budget
+    if (!budget) continue
+    const at = f.id + ' ' + f.name + ' '
+    within(budget.debt, 0, Number.MAX_VALUE, at + '債務')
+    within(budget.reserves, 0, Number.MAX_VALUE, at + '準備金')
+    if (!budget.finance) continue
+    within(
+      Math.abs(sum(budget.finance.principal) - budget.debt),
+      0,
+      1e-8 * Math.max(1, budget.debt),
+      at + '債務と投資家の保有額の差',
+    )
+  }
+  const count = (kind: string) =>
+    w.chronicle.filter((e) => e.kind === kind).length
+  const wars = count('war') - count('peace')
+  need(
+    wars === w.wars.length,
+    '開戦と講和の差 ' + wars + ' が戦争中の件数 ' + w.wars.length + ' と違う',
+  )
+  // 生産力や出生の調整が大きく外れたことを示す範囲。
+  within(sum(settled(w).map((b) => b.population)), 4e9, 16e9, '世界人口')
+  return found
+}
+
+export function simulate(
+  seed: number,
+  years: number,
+  every: number,
+  emit: (row: Row) => void,
+  world = createWorld(seed),
+) {
+  const w = world
+  const total = Math.round(years * YEAR)
+  const known = new Set<string>()
+  const totals: Record<string, number> = {}
+  const kinds = new Set<string>()
+  let problems = 0
+  const fresh = () => ({
+    reports: 0,
+    deficits: 0,
+    restructurings: 0,
+    peakDebt: 0,
+    peakShips: 0,
+    trips: {} as Record<string, number>,
+    beyondEarth: {} as Record<string, number>,
+    event: w.chronicle.length,
+  })
+  let period = fresh()
+  const legs = new Set<string>()
+
+  function check(year: number) {
+    for (const text of violations(w)) {
+      // 同じ対象の同じ異常は、最初に起きた年だけ知らせる。
+      const key = text.replace(/ = .*/, '')
+      if (known.has(key)) continue
+      known.add(key)
+      problems++
+      emit({ type: 'problem', seed, year, text })
+    }
+  }
+  function observe() {
+    if (w.accountsDay === w.day)
+      for (const { budget } of sovereign(w)) {
+        if (!budget) continue
+        period.reports++
+        if (budget.balance < 0) period.deficits++
+        if (budget.writeOff > 0) period.restructurings++
+        if (budget.trend > 0)
+          period.peakDebt = Math.max(
+            period.peakDebt,
+            budget.debt / budget.trend,
+          )
+      }
+    let active = 0
+    for (const id in w.ships) {
+      const s = w.ships[id],
+        r = s.route
+      if (!r || w.day < r.depart || r.from === r.to) continue
+      active++
+      const key = id + '-' + r.depart
+      if (legs.has(key)) continue
+      legs.add(key)
+      const type =
+        s.travel ??
+        (s.returning ? 'militaryReturn' : s.trade ? 'trade' : s.kind)
+      period.trips[type] = (period.trips[type] ?? 0) + 1
+      if (r.from !== 'earth' && r.to !== 'earth')
+        period.beyondEarth[type] = (period.beyondEarth[type] ?? 0) + 1
+    }
+    period.peakShips = Math.max(period.peakShips, active)
+  }
+  function report(year: number) {
+    const all = Object.values(w.bases),
+      homes = settled(w),
+      states = sovereign(w)
+    const people = (list: typeof all) =>
+      Math.round(sum(list.map((b) => b.population)))
+    const gdp = sum(states.map((f) => f.accounts?.gdp ?? 0))
+    const force = sum(homes.map((b) => b.labor?.force ?? 0))
+    const idle = sum(homes.map((b) => b.labor?.unemployed ?? 0))
+    const events: Record<string, number> = {}
+    for (const e of w.chronicle.slice(period.event)) {
+      events[e.kind] = (events[e.kind] ?? 0) + 1
+      kinds.add(e.kind)
+    }
+    for (const [name, list] of [
+      ['trips', period.trips],
+      ['beyondEarth', period.beyondEarth],
+    ] as const)
+      for (const type in list)
+        totals[name + '.' + type] =
+          (totals[name + '.' + type] ?? 0) + list[type]
+    emit({
+      type: 'period',
+      seed,
+      year,
+      population: people(homes),
+      offEarth: people(homes.filter((b) => b.bodyId !== 'earth')),
+      largestOffEarth: people(
+        homes
+          .filter((b) => b.bodyId !== 'earth')
+          .sort((a, b) => b.population - a.population)
+          .slice(0, 1),
+      ),
+      countries: states.length,
+      bases: homes.length,
+      stable: homes.filter((b) => b.status === 'stable').length,
+      mines: all.filter((b) => b.unmanned && b.status !== 'abandoned').length,
+      abandoned: all.filter((b) => b.status === 'abandoned').length,
+      bodies: new Set(homes.map((b) => b.bodyId)).size,
+      // 画面と同じく、内部の単位をCr（基準時の1米ドル相当）に直す。
+      gdpCr: Math.round(gdp * (w.usdPerCr ?? 1)),
+      realGdpCr: Math.round(
+        sum(states.map((f) => f.accounts?.real ?? 0)) * (w.usdPerCr ?? 1),
+      ),
+      cpi: round(worldCpi(w)),
+      living: round(livingStandard(homes)?.score),
+      unemploymentPct: pct(idle, force),
+      debtPct: pct(sum(states.map((f) => f.budget?.debt ?? 0)), gdp),
+      peakDebtToTrendPct: pct(period.peakDebt, 1),
+      deficitPct: pct(period.deficits, period.reports),
+      restructurings: period.restructurings,
+      tech: Object.fromEntries(
+        techs.map((t) => {
+          const levels = states.map((f) => f.tech[t])
+          return [
+            t,
+            [
+              round(Math.min(...levels)),
+              round(sum(levels) / levels.length),
+              round(Math.max(...levels)),
+            ],
+          ]
+        }),
+      ),
+      peakShips: period.peakShips,
+      trips: period.trips,
+      beyondEarth: period.beyondEarth,
+      wars: w.wars.length,
+      events,
+    })
+    period = fresh()
+  }
+
+  const checkEvery = 360
+  for (let day = 1; day <= total; day++) {
+    step(w)
+    observe()
+    const year = Math.round(((w.day - START_DAY) / YEAR) * 100) / 100
+    if (day % checkEvery === 0 || day === total) check(year)
+    // 端数の期間も最後に出力する。
+    if (
+      day === total ||
+      Math.floor(day / (every * YEAR)) > Math.floor((day - 1) / (every * YEAR))
+    )
+      report(year)
+  }
+
+  // 起きなくても不具合とは限らない。調整で歴史が単調になった兆候として知らせる。
+  const missing = [
+    ...['colony', 'independence', 'war', 'blockade', 'peace'].filter(
+      (k) => !kinds.has(k),
+    ),
+    ...[
+      'trips.return',
+      'trips.migration',
+      'trips.militaryReturn',
+      'beyondEarth.trade',
+    ].filter((k) => !totals[k]),
+  ]
+  emit({ type: 'summary', seed, years, problems, missing, totals })
+  return problems
+}
+const round = (n: number | null | undefined) =>
+  n == null || !Number.isFinite(n) ? null : Math.round(n * 100) / 100

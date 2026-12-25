@@ -7,7 +7,7 @@ import type { Command, World } from './types'
 
 // 200年を計算しなくても届くよう、開拓の進んだ状態を直接作る。その上で介入を
 // 任意の順に重ね、どの歴史でも成り立つ条件だけを確かめる。長期の変化そのもの
-// （独立、戦争、人口の推移など）は traffic.test.ts で確かめる。
+// （独立、戦争、人口の推移など）は `npm run simulate` で確かめる。
 const pick = fc.nat({ max: 999 })
 const site = fc.record({
   owner: pick,
