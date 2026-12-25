@@ -93,9 +93,11 @@ function choose(b: Base, f: Faction, day: number, repairs = false) {
     const scarcity = Math.max(0, 1 - p.stock[i] / Math.max(1e-6, p.target[i]))
     const demand = p.target[i] > 0 || p.used[i] > 0 ? 1 : 0.2
     const closed = b.businesses?.[name]?.closedDay
+    // Investors wait a year after a failure, unless the shortage it left
+    // behind has already doubled the price.
     if (
       closed !== undefined &&
-      (day - closed < 360 ||
+      ((day - closed < 360 && p.price[i] < 2 * updateProductionCost(b, f, i)) ||
         !scarcity ||
         inputs < 1 ||
         !p.target[i] ||
@@ -140,15 +142,21 @@ function choose(b: Base, f: Faction, day: number, repairs = false) {
   }
   return project
 }
+// Expected monthly margin on the sales open to a new plant.
+function earnings(b: Base, f: Faction, project: FactoryProject) {
+  const p = b.plant!,
+    i = factoryItems(project.name)[0]
+  const sales = Math.min(installed(b) * normal[i], p.forecast?.[i] ?? 0)
+  return sales * (p.price[i] - updateProductionCost(b, f, i))
+}
 // Banks want the building paid back out of the sales the plant can expect
 // here, within the ten years for which they lend. Other plants depend on
 // shareholders and public works.
 function bankable(b: Base, f: Faction, project: FactoryProject) {
-  const p = b.plant!,
-    i = factoryItems(project.name)[0]
-  const sales = Math.min(installed(b) * normal[i], p.forecast?.[i] ?? 0)
-  const margin = p.price[i] - updateProductionCost(b, f, i)
-  return 120 * sales * margin >= siteUnits(project) * p.price[material]
+  return (
+    120 * earnings(b, f, project) >=
+    siteUnits(project) * b.plant!.price[material]
+  )
 }
 export function design(b: Base, name: string) {
   // A larger line costs more, and so does a site that is already built up.
@@ -213,9 +221,13 @@ export function developFactories(w: World, b: Base, f: Faction) {
 export function buildFactory(w: World, b: Base, f: Faction) {
   const projects = b.factoryProjects
   if (!projects?.length || !b.plant) return
-  // Scarce material goes first to the site that needs least to open.
-  const left = (x: FactoryProject) => siteUnits(x) * (1 - x.progress / x.months)
-  const queue = projects.slice().sort((x, y) => left(x) - left(y))
+  // The site that earns most on the material it still needs outbids the others.
+  const bid = new Map<FactoryProject, number>()
+  for (const x of projects) {
+    const left = siteUnits(x) * (1 - x.progress / x.months)
+    bid.set(x, earnings(b, f, x) / Math.max(1e-9, left))
+  }
+  const queue = projects.slice().sort((x, y) => bid.get(y)! - bid.get(x)!)
   for (const project of queue) {
     if (factoryDelay(b, f, project)) continue
     const { name, months } = project

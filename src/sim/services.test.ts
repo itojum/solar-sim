@@ -130,6 +130,22 @@ it('covers payroll and supplies at normal staffing', () => {
     expect(m.price).toBeGreaterThan(0)
   }
 })
+it('passes a wage rise on before it falls due, but lowers prices slowly', () => {
+  const b = staffed()
+  for (let i = 0; i < 60; i++) prepareServices(b)
+  const x = b.businesses!.介護,
+    m = b.serviceMarket!.介護
+  const before = m.price
+  x.wage! *= 1.5
+  prepareServices(b)
+  const { output } = serviceWork(b, '介護', b.labor!.reference, x.hours!)
+  expect(1 - 0.12 - x.wage! / output).toBeGreaterThan(-1e-9)
+  const raised = m.price
+  expect(raised).toBeGreaterThan(before * 1.2)
+  x.wage! /= 1.5
+  prepareServices(b)
+  expect(m.price).toBeGreaterThan(before + 0.7 * (raised - before))
+})
 it('keeps finite prices where nobody is able to work', () => {
   const b = staffed()
   for (const name of services)

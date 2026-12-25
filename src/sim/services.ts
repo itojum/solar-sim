@@ -152,10 +152,11 @@ export function prepareServices(b: Base) {
     // A site with no one of working age has no shifts to go by.
     const hours = b.businesses?.[name]?.hours || 40
     const seats = visits(b, name, m.quality, hours)
-    const price =
-      ((wage || baseWage * cpi) / seats / (1 - supplies)) *
-      (1 + markup + 0.15 * backlog)
-    m.price = m.price ? 0.8 * m.price + 0.2 * price : price
+    const cost = (wage || baseWage * cpi) / seats / (1 - supplies)
+    const price = cost * (1 + markup + 0.15 * backlog)
+    // Pay is known in advance, so nobody quotes below cost. Otherwise a
+    // round of wage rises would leave every provider unable to pay it.
+    m.price = m.price ? Math.max(cost, 0.8 * m.price + 0.2 * price) : price
     m.need = pop * bases[i]
     const residual = m.price * m.need * (i === 0 ? 1 - guarantee : 1)
     total += residual

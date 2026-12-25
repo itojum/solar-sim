@@ -220,3 +220,27 @@ it('sells material for home repairs, paid from savings, unless it is dear', () =
   p.price[material] *= 2
   expect(homeRepairs(b)).toBe(0)
 })
+it('sells scarce material to the site that earns most on it', () => {
+  const w = world(),
+    b = w.bases.b0,
+    f = w.factions[b.ownerId],
+    p = b.plant!
+  const other = factoryFor(32)!
+  b.factories = b.factories!.filter((name) => name !== kiln && name !== other)
+  const site = (name: string, units: number) => ({
+    ...design(b, name),
+    units,
+    months: 10,
+  })
+  // The household goods plant needs less, but material is what buyers miss.
+  b.factoryProjects = [site(other, 900), site(kiln, 1000)]
+  p.price[material] = 20 * p.productionCost![material]
+  p.price[32] = 1.1 * p.productionCost![32]
+  b.businesses!.農場.reserves = 1e15
+  p.stock[material] = 20
+  buildFactory(w, b, f)
+  const [rest, first] = b.factoryProjects
+  expect(first.name).toBe(kiln)
+  expect(first.progress).toBeGreaterThan(0)
+  expect(rest.progress).toBe(0)
+})
