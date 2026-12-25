@@ -96,7 +96,7 @@ export function Sovereignty({ w, f, goNation, send }: Props) {
         <span>{master ? '属国' : subjects.length ? '宗主国' : '独立国'}</span>
       </h3>
       {!!annexed.length && (
-        <div className="svRow"> 合併・継承した国 {annexed.map(link)}</div>
+        <div className="svRow">合併・継承した国 {annexed.map(link)}</div>
       )}
       {master && (
         <div className="svRow">

@@ -5,12 +5,14 @@ import { material } from './materialId'
 import { move } from './migration'
 import { spendNational } from './national'
 import { costForLeg } from './shipCosts'
+import { basicDemand } from './planning'
 import { products } from './products'
 import type { Base, World } from './types'
 
 // The founding complement, and the usual six-month tour of duty in orbit.
 export const stationCrew = 12
 const tour = 6
+const food = 3
 const oxygen = 5
 // Same respiration per resident as the founding capsule's reserve.
 const breath = 0.08 / 1000
@@ -36,7 +38,7 @@ function homePort(w: World, station: Base) {
 }
 
 // Nobody is born on a station and no merchant calls there. Once a month a
-// ferry relieves part of the crew and brings oxygen and spare parts. The
+// ferry relieves part of the crew and brings food, oxygen and spare parts. The
 // residents, goods and propellant all leave the city; the treasury pays the
 // makers. Without a ferry the crew ages, dies and finally leaves the station
 // empty.
@@ -66,23 +68,35 @@ export function serveStations(w: World) {
       c.oxygenReserve,
     )
     const parts = wanted(material, repairUnits(b, f), b.plant.stock[material])
+    // Galley stores: a resident's meals until the ferry after next.
+    const larder = Math.min(
+      b.reserves.food,
+      spareMonths * basicDemand(b, food, 0),
+    )
+    const meals = Math.min(home.stock.food, Math.max(0, larder - b.stock.food))
     const price = (i: number) => from.salePrice?.[i] || from.price[i]
-    const bill = air * price(oxygen) + parts * price(material)
+    const bill =
+      air * price(oxygen) + parts * price(material) + meals * price(food)
     const route = transfer(w, home.bodyId, b.bodyId, f)
     if (!route || f.budget.reserves < bill) continue
     const cost = costForLeg(f, route, 'cargo', {
       reused: true,
       passengers: joining,
       payloadMass:
-        air * products[oxygen].mass + parts * products[material].mass,
+        air * products[oxygen].mass +
+        parts * products[material].mass +
+        meals * products[food].mass,
       port: home,
     })
     if (!spendNational(w, f.id, cost, home)) continue
+    home.stock.food -= meals
+    b.stock.food += meals
     for (const [i, units] of [
+      [food, meals],
       [oxygen, air],
       [material, parts],
     ]) {
-      from.stock[i] -= units
+      from.stock[i] = Math.max(0, from.stock[i] - units)
       if (home.enterpriseStock) home.enterpriseStock.shipped[i] += units
     }
     c.oxygenReserve += air

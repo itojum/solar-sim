@@ -247,7 +247,10 @@ export function ordersFor(b: Base, domestic: Float64Array, people: number) {
     optional = 0
   for (let i = 0; i < 5; i++) {
     const fraction = retail[i]
-    const consumption = Math.max(0, p.used[i] - p.inputs[i])
+    const consumption = Math.max(
+      0,
+      p.used[i] - p.inputs[i] - (p.spoiled?.[i] ?? 0),
+    )
     unpaid[i] = fraction ? consumption : 0
     bill += unpaid[i] * p.price[i]
   }
