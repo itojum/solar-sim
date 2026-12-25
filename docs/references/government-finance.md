@@ -118,4 +118,4 @@
 
 関連コード: `src/sim/budget.ts`、`src/sim/tax.ts`、`src/sim/bonds.ts`、`src/sim/subsidies.ts`、`src/sim/insurance.ts`、`src/sim/subjectFinance.ts`、`src/sim/procurement.ts`
 
-実装メモ: [国庫の余力と造船所の再建](../fiscal43.md)、[医療保険の決算](../health-insurance.md)、[投資と企業再建](../finance42.md)、[調達](../procurement42.md)
+実装メモ: [国庫の余力と造船所の再建](../fiscal43.md)、[医療保険の決算](../health-insurance.md)、[投資と企業再建](../finance42.md)、[調達](../procurement42.md)、[試走で見つかった課題の修正](../issues51.md)

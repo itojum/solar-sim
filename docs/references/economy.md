@@ -145,4 +145,4 @@ CPIは開始時の地球を100とし、10品目の購入量を固定して計算
 
 関連コード: `src/sim/accounts.ts`、`src/sim/nationalAccounts.ts`、`src/sim/cpi.ts`、`src/sim/households.ts`、`src/sim/services.ts`、`src/sim/labor.ts`、`src/sim/credit.ts`、`src/sim/institutions.ts`
 
-実装メモ: [第42版の経済モデル](../economy42.md)、[家計とサービスの品質](../needs42.md)、[投資と企業再建](../finance42.md)、[8種のサービス](../services8.md)、[技能要件と雇用維持](../employment.md)、[雇用移動と勤務時間](../job-mobility.md)
+実装メモ: [第42版の経済モデル](../economy42.md)、[家計とサービスの品質](../needs42.md)、[投資と企業再建](../finance42.md)、[8種のサービス](../services8.md)、[技能要件と雇用維持](../employment.md)、[雇用移動と勤務時間](../job-mobility.md)、[試走で見つかった課題の修正](../issues51.md)
