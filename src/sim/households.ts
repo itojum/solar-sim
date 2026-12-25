@@ -381,6 +381,29 @@ export function ordersFor(b: Base, domestic: Float64Array, people: number) {
   b.serviceDemand = service
 }
 
+// Incomes inside a stratum are assumed lognormal. A log deviation of 0.5 gives
+// a Gini of 0.28 within a stratum; with the gaps between strata, a country
+// comes near the 0.3 usual in rich countries. It is an assumption about
+// spread, not a target for the poverty rate.
+const spread = 0.5
+// Zelen and Severo's approximation of the normal distribution, within 1e-7.
+function normal(x: number) {
+  const t = 1 / (1 + 0.2316419 * Math.abs(x))
+  const tail =
+    ((((1.330274429 * t - 1.821255978) * t + 1.781477937) * t - 0.356563782) *
+      t +
+      0.31938153) *
+    t *
+    Math.exp((-x * x) / 2) *
+    0.3989422804
+  return x < 0 ? tail : 1 - tail
+}
+export function poorShare(mean: number, floor: number) {
+  if (!(floor > 0)) return 0
+  if (!(mean > 0)) return 1
+  return normal(Math.log(floor / mean) / spread + spread / 2)
+}
+
 export function settleHouseholds(b: Base) {
   const h = b.households,
     l = b.labor,
@@ -479,7 +502,7 @@ export function settleHouseholds(b: Base) {
     received.push(income)
     const share = g.population / b.population
     mean += share * income
-    if (income < floor) poverty += share
+    poverty += share * poorShare(income, floor)
     const purchasing = unit(income / desiredIncome)
     power += share * purchasing
     const realized = g.population
