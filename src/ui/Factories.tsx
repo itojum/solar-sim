@@ -183,7 +183,7 @@ export function FactoryProfile({ b, f }: Site) {
         <span>
           造船所{' '}
           <b>
-            {dockStatus(b, f)} ・ 実効Lv.{amount(p.shipyards)}
+            {dockStatus(b, f)} ・ 建造能力 {p.shipyards.toFixed(2)}
           </b>
         </span>
       </div>
@@ -307,7 +307,7 @@ export function RegionalFacilities({
                       <td>{pct(b.maintenancePaid)}</td>
                       <td>
                         {dockStatus(b, f)}
-                        <small>実効Lv.{amount(p.shipyards)}</small>
+                        <small>建造能力 {p.shipyards.toFixed(2)}</small>
                       </td>
                     </>
                   )}

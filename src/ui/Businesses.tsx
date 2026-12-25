@@ -518,7 +518,7 @@ export function BusinessDetail({
           </span>
           {yard && (
             <span>
-              実効レベル <b>{quantity(summary.shipyards)}</b>
+              建造能力 <b>{summary.shipyards.toFixed(2)}</b>
             </span>
           )}
           {outputs
