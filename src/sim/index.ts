@@ -2,6 +2,7 @@ import { auditBudgets } from './nationalAccounts'
 import { creditMonth } from './credit'
 import { captureInputs } from './quality'
 import { migrate } from './migration'
+import { serveStations } from './station'
 import { seedAgeStructure, demographicMonth } from './demography'
 import { researchCapacity, selectProject } from './technology'
 import { observeEconomy, traceMovement } from './observation'
@@ -160,6 +161,7 @@ export function step(w: World) {
     auditBudgets(w)
     creditMonth(w)
     migrate(w)
+    serveStations(w)
     for (const id in w.bases) demographicMonth(w.bases[id])
     observeEconomy(w)
     reviewPolicies(w)
