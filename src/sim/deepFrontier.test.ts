@@ -1,3 +1,4 @@
+import { fundSettlers } from './siteFixture'
 import { expect, it } from 'vitest'
 import { coldWorld, createWorld, stats, START_DAY } from './index'
 import { bodySummary } from './bodyStats'
@@ -85,6 +86,7 @@ it('pays for an actual transfer to a separate orbital settlement without duplica
   const w = coldWorld(2026),
     p = w.bases.b0,
     f = w.factions[p.ownerId]
+  fundSettlers(f, p)
   const before = stats(w, f.id)[0],
     earth = bodySummary(w, 'earth').residents
   expect(buildRing(w, f, [p])).toBe(false)

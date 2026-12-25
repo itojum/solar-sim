@@ -23,6 +23,7 @@ const flows = [
   'defense',
   'research',
   'infrastructure',
+  'settlement',
   'social',
   'subsidy',
   'interest',

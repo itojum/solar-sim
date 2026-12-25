@@ -2,6 +2,7 @@ import { expect, it } from 'vitest'
 import { createWorld, resources, techs } from './index'
 import { found, refresh } from './economy'
 import { nextInvestment, operateFacilities } from './facilities'
+import { buildMonth, supplySite } from './siteFixture'
 import {
   cityShare,
   habitatLimit,
@@ -121,7 +122,8 @@ it('clips the additional rooms of a partially funded legacy expansion to availab
   b.construction.spentMonths = b.construction.months - 1
   const limit = habitatLimit(b, f)
   b.capacity = limit - 3
-  operateFacilities(w, b, f)
+  supplySite(b)
+  buildMonth(w, b, f)
   expect(b.lastInvestment?.capacityAdded).toBe(3)
   expect(b.capacity).toBe(limit)
 })

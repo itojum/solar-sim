@@ -28,6 +28,8 @@ export type Faction = {
   prospects?: Record<string, number>
   researchFreezeUntil?: number
   landingReview?: number
+  // Expeditions bought since the last budget, already paid by the treasury.
+  settlementBill?: number
   expansionReview?: number
   monitor?: import('./observation').Monitor
   subsidyBudget?: {
@@ -112,6 +114,8 @@ export type Business = {
   subsidy?: number
   grant?: { paid?: number; reason: string; rate: number; request: number }
   reinvested?: number
+  // Paid-in capital held by the institutional investors of each country.
+  outside?: Record<string, number>
   investor?: string
   expansion?: number
   hours?: number
@@ -158,6 +162,10 @@ export type Base = {
   externalCapital?: number
   households?: import('./households').Households
   incomeRate?: number
+  publicPay?: number
+  pension?: number
+  // Cash position of the site's importers, negative while goods are unsold.
+  merchants?: number
   transfer?: number
   subsidy?: number
   dividends?: number
@@ -188,10 +196,12 @@ export type Base = {
   factoryProject?: {
     investor?: string
     investment?: number
+    outside?: Record<string, number>
     name: string
     months: number
     progress: number
     cost: Goods
+    units?: number
   }
   recovery?: boolean
   shipOrders?: import('./shipyard').ShipOrder[]
@@ -216,13 +226,20 @@ export type Base = {
     day: number
     name: string
     cost: Goods
+    units?: number
     industryAdded?: number
     capacityAdded: number
   }
   housingProjects?: number
+  buildMethod?: number
+  // Building material brought by the settlers. Theirs to use, never for sale.
+  kit?: number
+  fundDividends?: Record<string, number>
+  suspended?: Base['construction']
   construction?: {
     name: string
     cost: Goods
+    units?: number
     industryAdded?: number
     capacityAdded: number
     target: number
@@ -271,6 +288,7 @@ export type Base = {
 }
 export type Ship = {
   foundingTech?: Record<Tech, number>
+  kit?: number
   cover?: { base: string; limit: number; premium: number }
   ring?: import('./frontier').Ring
   credentials?: {
@@ -403,6 +421,8 @@ export type World = {
   deals?: Deal[]
   unposted?: Deal[]
   sectorRates?: number[]
+  // Set once older colonies have received building material for a kiln.
+  kits?: boolean
   basePrices?: number[]
   serviceBasePrices?: number[]
   accountsDay?: number

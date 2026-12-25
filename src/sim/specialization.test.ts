@@ -3,7 +3,8 @@ import { coldWorld, resources, techs } from './index'
 import { found, refresh } from './economy'
 import { manufacture, products, productionRestriction } from './products'
 import { automatedYard, shipyardLevel, shipyardRequirement } from './industry'
-import { nextInvestment, operateFacilities } from './facilities'
+import { nextInvestment } from './facilities'
+import { buildMonth, supplySite } from './siteFixture'
 
 function port(body: string, people: number) {
   const w = coldWorld(2026),
@@ -95,11 +96,12 @@ it('constructs a staffed yard through paid installments after local services mat
   expect(shipyardRequirement(b, f)).toBeUndefined()
   const order = nextInvestment(b, f)!
   expect(order.name).toBe('造船所')
+  supplySite(b)
   for (let i = 0; i < order.months; i++) {
     expect(shipyardLevel(b)).toBe(0)
-    operateFacilities(w, b, f)
+    buildMonth(w, b, f)
   }
-  expect(b.stock.metal).toBeLessThan(b.reserves.metal - order.cost.metal)
+  expect(b.plant!.publicOrders).toBeGreaterThan(0)
   expect(shipyardLevel(b)).toBe(1)
   b.damage = 0.35
   expect(shipyardLevel(b)).toBe(0)
@@ -123,7 +125,8 @@ it('requires dedicated automation and heavier construction at an unmanned mine',
   const order = nextInvestment(b, f)!
   expect(order.name).toBe(automatedYard)
   expect(order.months).toBeGreaterThan(24)
-  for (let i = 0; i < order.months; i++) operateFacilities(w, b, f)
+  supplySite(b)
+  for (let i = 0; i < order.months; i++) buildMonth(w, b, f)
   expect(shipyardLevel(b)).toBe(1)
   expect(productionRestriction(b, f, 35)).toContain('宇宙機工場')
   b.factories!.push('宇宙機工場')

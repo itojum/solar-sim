@@ -15,7 +15,8 @@ it('limits public purchases to the correct appropriation, with no orders without
   award(b, 50, 120)
   demand[33] = demand[37] = 1000
   governmentBids(p, demand)
-  expect(demand[33] * p.price[33]).toBeCloseTo(84)
+  // Construction takes at most three quarters of the civil appropriation.
+  expect(demand[33] * p.price[33]).toBeCloseTo(63)
   expect(demand[37] * p.price[37]).toBeCloseTo(35)
 })
 it('records only actual deliveries, separates capital goods and releases unspent funds', () => {

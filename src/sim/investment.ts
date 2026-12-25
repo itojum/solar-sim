@@ -1,10 +1,11 @@
 import { install } from './capital'
-import { drawCapital } from './sales'
-import { empty } from './core'
-import { record, resources } from './core'
+import { material } from './materialId'
+import { jobUnits, takeMaterial } from './building'
+import { subscribe } from './equity'
+import { record } from './core'
 import { factoryItems } from './factories'
 import { installed } from './industry'
-import type { Base, Business, World } from './types'
+import type { Base, Business, Faction, World } from './types'
 
 // Finance is local to the site. Buyers cannot spend wage arrears, government
 // subsidies or the cash buffer needed for their own working shifts.
@@ -66,9 +67,7 @@ type Project = NonNullable<Base['factoryProject']>
 export function fundEntry(b: Base, project: Project) {
   // A construction project is paid in real material installments. A private
   // sponsor can also capitalize the entrant with cash from retained earnings.
-  const prices = b.plant!.unitCost ?? b.plant!.price
-  const capital =
-    resources.reduce((v, r, i) => v + prices[i] * project.cost[r], 0) * 0.025
+  const capital = jobUnits(project) * b.plant!.price[material] * 0.025
   const bid = investor(b, capital, project.name)
   if (!bid) return
   invest(bid.x, capital)
@@ -76,9 +75,16 @@ export function fundEntry(b: Base, project: Project) {
   project.investment = capital
 }
 
-export function commission(b: Base, project: Project) {
+// Funds that own part of the building also supply the first working capital.
+export function commission(w: World, b: Base, f: Faction, project: Project) {
   const books = (b.businesses ??= {})
-  const capital = project.investment ?? 0
+  const seed = subscribe(
+    w,
+    f,
+    0.25 * jobUnits(project) * b.plant!.price[material],
+    project.outside,
+  )
+  const capital = (project.investment ?? 0) + seed.paid
   const old = books[project.name]
   // New entrants receive only their committed cash. A public works project
   // without a private sponsor is financed in kind from the local stores.
@@ -93,6 +99,7 @@ export function commission(b: Base, project: Project) {
       ? project.investor + 'の出資で新規参入'
       : '現地の設備・資材で新規参入',
     arrears: old?.arrears ?? 0,
+    ...(seed.held && { outside: seed.held }),
   }
 }
 
@@ -111,16 +118,9 @@ export function expandPlant(b: Base) {
     return
   const p = b.plant,
     scale = installed(b)
-  const metal = scale * 0.04,
-    energy = scale * 0.08
-  if (
-    b.stock.metal - metal < 0.6 * b.reserves.metal ||
-    b.stock.energy - energy < 0.6 * b.reserves.energy
-  )
-    return
-  const materials =
-    metal * (p.unitCost?.[1] ?? p.price[1]) +
-    energy * (p.unitCost?.[2] ?? p.price[2])
+  const units = scale * 0.019
+  if (p.stock[material] < units) return
+  const materials = units * p.price[material]
   let best = 0,
     target: Business | undefined,
     investment = 0
@@ -141,7 +141,7 @@ export function expandPlant(b: Base) {
   }
   if (!target) return
   invest(target, investment)
-  drawCapital(b, { ...empty(), metal, energy }, 1, 1, true)
+  takeMaterial(b, units)
   install(b, target, investment, 0.05)
   target.reason = '受注に応じ内部留保で増設'
 }

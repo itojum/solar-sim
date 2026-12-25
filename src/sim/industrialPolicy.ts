@@ -1,17 +1,20 @@
 import { dismiss } from './employment'
 import { installment } from './construction'
-import data from '../data/economy.json'
 import { record, resources, START_DAY } from './core'
 import { settleBusiness } from './business'
 import { installed } from './industry'
 import { updateProductionCost } from './costing'
-import { sellOutput, drawCapital } from './sales'
+import { sellOutput } from './sales'
+import { material } from './materialId'
+import { buyMaterial, isDone, jobUnits } from './building'
+import { materialBills, settleInvoices } from './invoices'
 import { acquire, commission, expandPlant, fundEntry } from './investment'
 import {
   factoryItems,
   factoryFor,
   factorySlots,
   registerFactories,
+  kiln,
 } from './factories'
 import {
   normal,
@@ -43,6 +46,7 @@ export function reviewRecovery(w: World, f: Faction, homes: Base[]) {
   for (const b of homes) b.recovery = active
 }
 function choose(b: Base, f: Faction, day: number) {
+  if (b.kit && !b.factories!.includes(kiln)) return design(b, kiln)
   const p = b.plant!
   let best = 0,
     choice = ''
@@ -97,8 +101,10 @@ function choose(b: Base, f: Faction, day: number) {
       choice = name
     }
   }
-  if (!choice) return
-  const scale = 1 + b.factories!.length * 0.12
+  if (choice) return design(b, choice)
+}
+export function design(b: Base, name: string) {
+  const scale = 1 + (b.factories?.length ?? 0) * 0.12
   const cost = {
     metal: b.reserves.metal * 0.12 * scale,
     energy: b.reserves.energy * 0.075 * scale,
@@ -106,7 +112,7 @@ function choose(b: Base, f: Faction, day: number) {
     fuel: b.reserves.fuel * 0.03 * scale,
     food: 0,
   }
-  return { name: choice, months: Math.ceil(12 * scale), progress: 0, cost }
+  return { name, months: Math.ceil(12 * scale), progress: 0, cost }
 }
 export function factoryDelay(
   b: Base,
@@ -120,21 +126,16 @@ export function factoryDelay(
   if (
     b.unrest >= 65 ||
     b.status === 'declining' ||
-    (!b.unmanned && b.kind === 'colony' && b.status !== 'stable')
+    (!b.unmanned &&
+      b.kind === 'colony' &&
+      b.status !== 'stable' &&
+      !(b.kit && !b.factories?.includes(kiln)))
   )
     return '拠点の安定化待ち'
   if ((b.factories?.length ?? 0) >= factorySlots(b, f))
     return '工場の建設枠が不足'
-  if (project) {
-    const work = installment(b, project.months, project.progress)
-    for (const r of resources)
-      if (
-        project.cost[r] &&
-        b.stock[r] - (project.cost[r] * work) / project.months <
-          b.reserves[r] * (b.recovery ? 0.55 : 0.45)
-      )
-        return data.resources[r].name + 'の備蓄不足'
-  }
+  if (project && b.plant && !b.kit && !(b.plant.stock[material] > 0))
+    return '建材の入荷待ち'
 }
 export function developFactories(w: World, b: Base, f: Faction) {
   registerFactories(b, f)
@@ -142,16 +143,21 @@ export function developFactories(w: World, b: Base, f: Faction) {
   const project: Base['factoryProject'] =
     b.factoryProject ?? choose(b, f, w.day)
   if (!project) return
-  const { name, months, cost } = project
-  if (!b.factoryProject && factoryDelay(b, f, project)) return
+  project.units = jobUnits(project)
   if (!b.factoryProject) fundEntry(b, project)
-  const work = installment(b, months, project.progress)
-  drawCapital(b, cost, months, work)
   b.factoryProject = project
-  project.progress += work
-  if (project.progress < months - 1e-9) return
+}
+export function buildFactory(w: World, b: Base, f: Faction) {
+  const project = b.factoryProject
+  if (!project || !b.plant || factoryDelay(b, f)) return
+  const { name, months } = project
+  const work = installment(b, months, project.progress)
+  project.progress +=
+    work *
+    buyMaterial(w, b, f, { factory: name }, (jobUnits(project) * work) / months)
+  if (!isDone(project.progress, months)) return
   b.factories!.push(name)
-  commission(b, project)
+  commission(w, b, f, project)
   delete b.factoryProject
   record(
     w,
@@ -175,6 +181,7 @@ export function reviewFactories(
   const p = b.plant!,
     names = b.factories!
   const scale = installed(b)
+  const bills = materialBills(b)
   for (let k = names.length - 1; k >= 0; k--) {
     const name = names[k]
     const rate = b.businesses?.[name]?.rate ?? 1
@@ -207,7 +214,19 @@ export function reviewFactories(
     }
     const shop = b.businesses?.[name]
     if (opportunity && shop) acquire(w, b, name, shop)
-    const profit = sales.revenue - sales.cost - fixed * (0.3 + 0.7 * rate)
+    const booked = sales.cost + fixed * (0.3 + 0.7 * rate)
+    const profit =
+      sales.revenue -
+      booked -
+      (shop && shop.state !== '閉鎖'
+        ? settleInvoices(
+            b,
+            bills[name],
+            booked,
+            sales.stockChange,
+            shop.payroll ?? 0,
+          )
+        : 0)
     const business = settleBusiness(
       w,
       b,

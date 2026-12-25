@@ -220,6 +220,7 @@ export function abandon(w: World, b: Base, reason: string) {
   b.stock = empty()
   b.maintenance = empty()
   delete b.construction
+  delete b.suspended
   delete b.maintenancePaid
   b.unrest = b.identity = 0
   // Political identity belongs to the country, not a specific port. Keep

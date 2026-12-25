@@ -50,6 +50,7 @@ it('respects liquidity and essential priority, credits benefits once, preserves 
   expect(b.serviceDemand).toBe(0)
   expect(b.households!.extra).toBe(0)
   expect(b.households!.basics).toBe(0)
+  b.publicPay = 0
   b.transfer = 100
   prepareHouseholds(b, domestic)
   expect(g.reduce((n, x) => n + x.savings, 0)).toBeCloseTo(100)

@@ -45,6 +45,8 @@ it('carries energy and upstream freight through silicon, chips, electronics and 
   const before = costBreakdown(b, f, 26)
   b.stock.energy = 20
   receiveCost(b, 2, 20, 50, 10, 8)
+  // Buyers pay the posted price, whatever the lot once cost its owner.
+  p.price[2] = 50
   for (const i of [8, 21, 24, 26]) {
     const breakdown = costBreakdown(b, f, i)
     const {

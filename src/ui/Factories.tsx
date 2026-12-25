@@ -1,3 +1,4 @@
+import { jobUnits } from '../sim/building'
 import { SupplyCycle } from './ProductionMethod'
 import { workRate, tightness } from '../sim/construction'
 import { useState } from 'react'
@@ -5,7 +6,6 @@ import { Factory, Construction, ChevronRight } from 'lucide-react'
 import { factorySlots } from '../sim/factories'
 import { factoryDelay } from '../sim/industrialPolicy'
 import { products, productionRestriction } from '../sim/products'
-import { resources, resourceNames } from '../sim/core'
 import type { Base, Faction, World } from '../sim/types'
 import { itemCondition, facilityFor } from './factoryView'
 import { industrySummary, shipyardRequirement } from '../sim/industry'
@@ -65,7 +65,7 @@ function Project({
     ) : compact ? (
       '計画なし'
     ) : null
-  const { name, months, cost } = project
+  const { name, months } = project
   const progress =
     'spentMonths' in project ? project.spentMonths : project.progress
   return (
@@ -97,14 +97,7 @@ function Project({
       )}
       {!compact && (
         <div className="factoryMaterials">
-          必要資材の総量（1期30日）
-          {resources
-            .filter((r) => cost[r] > 0)
-            .map((r) => (
-              <span key={r}>
-                {resourceNames[r]} <b>{amount(cost[r])}</b>
-              </span>
-            ))}
+          必要な建材 <b>{amount(jobUnits(project))}</b>
         </div>
       )}
     </div>

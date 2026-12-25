@@ -1,3 +1,4 @@
+import { fundSettlers } from './siteFixture'
 import { expect, it } from 'vitest'
 import { coldWorld, createWorld, intervene, resources, stats } from './index'
 import { bodies, techs } from './core'
@@ -35,6 +36,7 @@ it('funds a real expedition from an independent port with a small population and
   b.facilities.push({ type: '造船所', level: 1 })
   manufacture(b, f, b.plant!, false)
   expect(launch()).toBeUndefined()
+  fundSettlers(f, b)
   // The independent port has replenished the dock by importing parts.
   for (const i of shipParts) b.plant!.stock[i] = b.plant!.target[i]
   const before = { ...b.stock }
@@ -127,6 +129,7 @@ it('keeps damage and facility history on an actual resettlement landing', () => 
   b.facilities[3].level = 4
   abandon(w, b, '退避')
   w.day += 800
+  fundSettlers(f, w.bases.b0)
   for (let i = 0; i < 300 && !Object.keys(w.ships).length; i++)
     expand(w, f, [w.bases.b0, b])
   const s = Object.values(w.ships)[0]

@@ -3,11 +3,15 @@ import { createWorld, resources, techs } from './index'
 import { found } from './economy'
 import { factoryFor, factorySlots, registerFactories } from './factories'
 import {
+  buildFactory,
   developFactories,
   factoryDelay,
   reviewRecovery,
 } from './industrialPolicy'
 import { manufacture } from './products'
+import { supplySite } from './siteFixture'
+import { jobUnits } from './building'
+import { material } from './materialId'
 function setup() {
   const w = createWorld(2026),
     f = w.factions.f0
@@ -29,20 +33,26 @@ it('requires physical industrial plants even on a populous high-tech world', () 
 })
 it('pays installments, holds on shortage, commissions once and retains the project across saves', () => {
   const { w, b, f } = setup()
-  const start = b.stock.metal
-  developFactories(w, b, f)
+  supplySite(b)
+  b.plant!.stock[material] = 5000
+  b.factories = []
+  const month = (x: typeof b) => {
+    developFactories(w, x, f)
+    buildFactory(w, x, f)
+  }
+  month(b)
   const project = b.factoryProject!
   expect(project.progress).toBe(1)
   expect(b.factories).toEqual([])
-  const held = b.stock.metal
-  b.stock.metal = 0
-  expect(factoryDelay(b, f)).toContain('金属')
-  developFactories(w, b, f)
+  const held = b.plant!.stock[material]
+  b.plant!.stock[material] = 0
+  expect(factoryDelay(b, f)).toContain('建材')
+  month(b)
   expect(project.progress).toBe(1)
-  b.stock.metal = held
+  b.plant!.stock[material] = held
   const copy = JSON.parse(JSON.stringify(b))
-  for (let m = 1; m < project.months; m++) developFactories(w, copy, f)
-  expect(copy.stock.metal).toBeCloseTo(start - project.cost.metal)
+  for (let m = 1; m < project.months; m++) month(copy)
+  expect(copy.plant.stock[material]).toBeCloseTo(5000 - jobUnits(project))
   expect(copy.factories).toEqual([project.name])
   expect(copy.factoryProject).toBeUndefined()
 })

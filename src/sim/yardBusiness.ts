@@ -1,3 +1,4 @@
+import { materialBills, settleInvoices } from './invoices'
 import { investor, invest } from './investment'
 import { hasParts, rebuildMass } from './dockParts'
 import { methodTech } from './methods'
@@ -90,13 +91,19 @@ export function yardWork(b: Base, cost: number, delivered = true) {
 // Special missions pay at commissioning. Exclude voyage fuel, provisions
 // and passengers. Their measured metal bill includes the assembly discount.
 export function missionWork(b: Base, metal: number) {
+  yardWork(b, missionCost(b, metal))
+}
+// What a customer of the yard is charged, on the same terms as a freighter.
+export const missionPrice = (b: Base, metal: number) =>
+  1.08 * missionCost(b, metal)
+function missionCost(b: Base, metal: number) {
   const p = b.plant!
   const prices = p.unitCost ?? p.price
   const parts = hullParts(metal)
   let cost = metal * prices[1]
   for (let j = 0; j < shipParts.length; j++)
     cost += parts[j] * prices[shipParts[j]]
-  yardWork(b, cost)
+  return cost
 }
 
 export function reviewYard(
@@ -123,7 +130,8 @@ export function reviewYard(
   // Component invoices include suppliers' labor. Only the dock's own
   // assembly wages belong to this order ledger.
   const cost = (a?.cost ?? 0) + fixed + (shop?.payroll ?? 0)
-  const profit = revenue - cost
+  const profit =
+    revenue - cost - settleInvoices(b, materialBills(b).造船所, fixed, 0, 0)
   const result = settleBusiness(
     w,
     b,

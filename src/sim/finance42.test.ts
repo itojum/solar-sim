@@ -44,15 +44,15 @@ it('values plant once, restores its worn portion and excludes paid replacements 
 })
 it('extends a single funded short-term loan and settles the claim at the following closing', () => {
   const { w, b, shop } = fixture()
-  const bank = openBank()
+  const bank = (w.factions[b.ownerId].bank = openBank())
   bank.cash = 40
   bank.equity = 10
   bank.deposits = 30
   shop.profit = -2
   settleCash(b, shop)
   expect(shop.delinquent).toBe(1)
-  workout(w, b, bank)
-  workout(w, b, bank)
+  workout(w, b)
+  workout(w, b)
   expect(bank.book).toHaveLength(1)
   expect(bank.cash + bank.loans).toBe(40)
   expect(shop.reserves).toBe(2)
@@ -73,7 +73,7 @@ it('liquidates a persistently insolvent manufacturer and distinguishes unpaid lo
   })
   const assets = () => b.households!.groups.reduce((v, g) => v + g.savings, 0)
   const before = assets()
-  workout(w, b, openBank())
+  workout(w, b)
   expect(shop.state).toBe('閉鎖')
   expect(shop.workers).toBe(0)
   expect(shop.writtenOffWages).toBe(10)

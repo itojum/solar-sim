@@ -1,3 +1,4 @@
+import { material } from './materialId'
 import { it, expect } from 'vitest'
 import { coldWorld } from './index'
 import { settleCash } from './business'
@@ -94,7 +95,8 @@ it('spends retained funds on plant extensions, rescues and venture capital once'
   recruit(b, 1)
   const x = b.businesses!.食品工場
   Object.assign(x, { capacity: 1000, reserves: 1000, profit: 300 })
-  const before = b.stock.metal
+  p.stock[material] = 1000
+  const before = p.stock[material]
   p.made[31] = 2
   p.target[31] = 100
   p.stock[31] = 1
@@ -102,7 +104,7 @@ it('spends retained funds on plant extensions, rescues and venture capital once'
   p.price[31] = 5
   expandPlant(b)
   expect(x.expansion).toBeCloseTo(0.05)
-  expect(b.stock.metal).toBeLessThan(before)
+  expect(p.stock[material]).toBeLessThan(before)
   expect(x.reserves + x.reinvested!).toBeCloseTo(1000)
   const project: NonNullable<typeof b.factoryProject> = {
     name: '医薬品工場',
@@ -113,7 +115,9 @@ it('spends retained funds on plant extensions, rescues and venture capital once'
   const savings = x.reserves
   fundEntry(b, project)
   expect(project.investor).toBe('食品工場')
-  commission(b, project)
+  // No fund has money to spare here, so the sponsor is the only owner.
+  delete w.factions[b.ownerId].budget
+  commission(w, b, w.factions[b.ownerId], project)
   const target = b.businesses!.医薬品工場
   expect(target.reserves + x.reserves).toBeCloseTo(savings)
   Object.assign(target, {

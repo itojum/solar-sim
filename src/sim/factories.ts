@@ -22,6 +22,7 @@ const lines: Record<string, number[]> = {
   核燃料工場: [39],
 }
 const names = Object.keys(lines)
+export const kiln = '建材工場'
 const lookup: string[] = []
 for (const name of names) for (const i of lines[name]) lookup[i] = name
 export function factoryFor(i: number): string | undefined {

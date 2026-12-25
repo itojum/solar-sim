@@ -33,6 +33,7 @@ it('keeps payroll, freezes hiring and reduces excess staff only through attritio
 it('turns closure into immediate unemployment without clawing back earned wages or firing twice', () => {
   const w = createWorld(77),
     b = w.bases.b0
+  Object.assign(b.businesses!.造船所, { state: '稼働', rate: 1, losses: 0 })
   recruit(b, 1)
   const x = b.businesses!.造船所,
     l = b.labor!

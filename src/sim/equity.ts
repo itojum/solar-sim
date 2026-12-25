@@ -1,0 +1,97 @@
+import { relationKey } from './core'
+import { marketAccess } from './tradeAccess'
+import type { Base, Business, Faction, World } from './types'
+
+// Pension funds and insurers hold cash for the national debt. Beyond a year
+// of bond auctions they look for returns, and buy shares in local industry.
+export function idleFunds(f: Faction) {
+  const p = f.budget?.finance
+  return p ? Math.max(0, p.cash - 0.15 * f.budget!.trend) : 0
+}
+// A fund buys abroad only where its country trades and is on good terms.
+function welcome(w: World, home: Faction, host: Faction) {
+  return (
+    (w.relations[relationKey(home.id, host.id)] ?? 0) >= 20 &&
+    marketAccess(w, home.id, host.id) !== '全面禁輸' &&
+    !w.wars.some(
+      (r) =>
+        (r.attacker === home.id && r.defender === host.id) ||
+        (r.defender === home.id && r.attacker === host.id),
+    )
+  )
+}
+// Funds were built up to about a year of national income. What coupons and
+// dividends add beyond that belongs to their members, paid over ten years.
+export function pensions(f: Faction, years: number) {
+  const p = f.budget?.finance
+  if (!p) return 0
+  const paid = Math.max(0, p.cash - 0.95 * f.budget!.trend) * (years / 10)
+  p.cash -= paid
+  return paid
+}
+export type Holdings = Record<string, number>
+// Shares in one project, sold first to the country's own funds and then to
+// the friendly country with the most idle money. Each fund puts only a small
+// part of its portfolio into a single holding in a month.
+export function subscribe(
+  w: World,
+  f: Faction,
+  wanted: number,
+  holdings: Holdings | undefined,
+) {
+  let left = wanted,
+    held = holdings
+  const buy = (home: Faction) => {
+    const amount = Math.min(left, 0.02 * idleFunds(home))
+    if (!(amount > 0)) return
+    home.budget!.finance!.cash -= amount
+    held ??= {}
+    held[home.id] = (held[home.id] ?? 0) + amount
+    left -= amount
+  }
+  if (!(wanted > 0)) return { paid: 0, held }
+  buy(f)
+  if (left > 1e-9 * wanted) {
+    let best: Faction | undefined,
+      most = 0
+    for (const id in w.factions) {
+      const other = w.factions[id]
+      if (other === f || other.mergedInto) continue
+      const idle = idleFunds(other)
+      if (idle > most && welcome(w, other, f)) {
+        most = idle
+        best = other
+      }
+    }
+    if (best) buy(best)
+  }
+  return { paid: wanted - left, held }
+}
+// Owners' own capital is measured by the working capital the firm targets.
+export function outsideShare(x: Business) {
+  let held = 0
+  for (const id in x.outside) held += x.outside[id]
+  return held > 0 ? held / (held + 0.65 * (x.capacity ?? 0)) : 0
+}
+// Split a dividend between the owners and each country's funds.
+export function payOwners(b: Base, x: Business, dividend: number) {
+  const outside = dividend * outsideShare(x)
+  b.dividends = (b.dividends ?? 0) + dividend - outside
+  if (!(outside > 0)) return
+  let held = 0
+  for (const id in x.outside) held += x.outside[id]
+  const due = (b.fundDividends ??= {})
+  for (const id in x.outside)
+    due[id] = (due[id] ?? 0) + (outside * x.outside[id]) / held
+}
+export function payFunds(w: World, b: Base) {
+  if (!b.fundDividends) return
+  for (const id in b.fundDividends) {
+    let f = w.factions[id]
+    while (f?.mergedInto) f = w.factions[f.mergedInto]
+    const p = f?.budget?.finance
+    if (p) p.cash += b.fundDividends[id]
+    else b.dividends = (b.dividends ?? 0) + b.fundDividends[id]
+  }
+  delete b.fundDividends
+}

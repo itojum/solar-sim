@@ -5,7 +5,8 @@ import data from '../data/economy.json'
 import { basicDemand } from './planning'
 import { economy, found, refresh } from './economy'
 import { industrySummary, shipyardLevel } from './industry'
-import { nextInvestment, operateFacilities } from './facilities'
+import { nextInvestment } from './facilities'
+import { buildMonth, supplySite } from './siteFixture'
 
 it('keeps installed plant through a workforce loss and runs it with automation', () => {
   const w = createWorld(12),
@@ -42,17 +43,18 @@ it('installs new lines and upgrades lunar yards through paid projects', () => {
   for (const x of Object.values(b.equipment!)) Object.assign(x.levels, f.tech)
   for (const v of b.facilities) v.level = 4
   b.facilities.push({ type: '造船所', level: 1 })
+  supplySite(b)
   const before = b.industry!
   const quote = nextInvestment(b, f)!
   expect(quote.industryAdded).toBeGreaterThan(0)
-  for (let i = 0; i < quote.months; i++) operateFacilities(w, b, f)
+  for (let i = 0; i < quote.months; i++) buildMonth(w, b, f)
   expect(b.industry).toBeCloseTo(before + quote.industryAdded!)
-  expect(b.stock.metal).toBeLessThan(0.82 * b.reserves.metal - quote.cost.metal)
+  expect(b.plant!.publicOrders).toBeGreaterThan(0)
   refresh(b, f)
   for (const r of resources) b.stock[r] = b.reserves[r]
   const yard = nextInvestment(b, f)!
   expect(yard.name).toContain('造船所')
-  for (let i = 0; i < yard.months; i++) operateFacilities(w, b, f)
+  for (let i = 0; i < yard.months; i++) buildMonth(w, b, f)
   expect(shipyardLevel(b)).toBe(2)
   b.blockade = 'f1'
   expect(shipyardLevel(b)).toBe(0)

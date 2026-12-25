@@ -24,7 +24,10 @@ import { creditAmount as fmt } from './credits'
 import { FiscalContext } from './FiscalContext'
 import './finance.css'
 
-type MoneyField = Exclude<keyof Budget, 'finance' | 'stress' | 'nextIncomeRate'>
+type MoneyField = Exclude<
+  keyof Budget,
+  'finance' | 'stress' | 'nextIncomeRate' | 'uptake'
+>
 const metrics = [
   '歳入',
   '歳出',
@@ -210,6 +213,7 @@ const spendingRows: [string, MoneyField][] = [
   ['軍備', 'defense'],
   ['研究開発', 'research'],
   ['インフラ', 'infrastructure'],
+  ['移民事業', 'settlement'],
   ['利払い', 'interest'],
   ['企業補助金', 'subsidy'],
 ]
@@ -333,7 +337,12 @@ function displayBudget(b: Budget | undefined, rate: number) {
   if (!b || rate === 1) return b
   const scaled = { ...b }
   for (const k of Object.keys(scaled) as (keyof Budget)[])
-    if (k !== 'stress' && k !== 'finance' && k !== 'nextIncomeRate')
+    if (
+      k !== 'stress' &&
+      k !== 'finance' &&
+      k !== 'nextIncomeRate' &&
+      k !== 'uptake'
+    )
       scaled[k] = (b[k] ?? 0) * rate
   return scaled
 }

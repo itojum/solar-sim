@@ -6,6 +6,7 @@ import type { Goods, Base, Faction, Ship, Tech } from '../sim/types'
 import { resources, resourceNames, techs, techNames } from '../sim/core'
 import { tree, missing, nextNode } from '../sim/technology'
 import { monthlyMaintenance, nextInvestment } from '../sim/facilities'
+import { jobUnits } from '../sim/building'
 import { unitCredits, amount, goods, colors, date } from './common'
 import './development.css'
 
@@ -223,7 +224,10 @@ export function FacilityCost({ b, f }: { b: Base; f: Faction }) {
               {tightness(b.labor) > 0 ? ' ・ 人手不足' : ''}
               {b.externalCapital ? ' ・ 投資設備あり' : ''}
             </p>
-            <Cost cost={next.cost} />
+            <p>
+              必要な建材 <b>{quantity(jobUnits(next))}</b>
+              {b.kit ? '（入植時の持ち込み ' + quantity(b.kit) + '）' : ''}
+            </p>
           </>
         )}
         {last && (
@@ -231,7 +235,13 @@ export function FacilityCost({ b, f }: { b: Base; f: Faction }) {
             <p>
               直近の完成 ・ {last.name}（{date(last.day)}）
             </p>
-            <Cost cost={last.cost} />
+            {last.units !== undefined ? (
+              <p>
+                使った建材 <b>{quantity(last.units)}</b>
+              </p>
+            ) : (
+              <Cost cost={last.cost} />
+            )}
           </>
         )}
       </section>

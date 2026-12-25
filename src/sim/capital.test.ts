@@ -3,6 +3,7 @@ import { createWorld, step } from './index'
 import { install, depreciate, buildHomes } from './capital'
 import { creditMonth, openBank } from './credit'
 import { START_DAY } from './core'
+import { material } from './materialId'
 
 function site() {
   const w = createWorld(2026)
@@ -43,10 +44,10 @@ it('finances housing from actual surplus within the existing land limit', () => 
   b.capacity = b.population
   const initial = b.capacity
   groups[0].savings = 1e9
-  b.stock.metal = 0
+  b.plant!.stock[material] = 0
   buildHomes(b, f)
   expect(b.capacity).toBe(initial)
-  b.stock.metal = b.stock.energy = 1e12
+  b.plant!.stock[material] = 1e12
   const before = cash()
   buildHomes(b, f)
   expect(b.capacity).toBeGreaterThan(initial)
