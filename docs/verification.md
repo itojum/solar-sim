@@ -20,7 +20,7 @@
 
 ### 自動実行（CI）
 
-どのブランチでも、pushするとGitHub Actionsが `npm run lint`、`npm run build`、`npm run test:unit` を順に実行する（`.github/workflows/ci.yml`、Node.js 22）。同じブランチに続けてpushすると、`main` 以外では古い実行を止める。200年の試験は含まないので、計算を変えたときは手元で `npm test` を実行する。lintは警告だけでは失敗しない。配信用のCloudflareのビルドとは別に動く。
+PRを作ったときと、PRのあるブランチにpushしたときに、GitHub Actionsが `npm run lint`、`npm run build`、`npm run test:unit` を順に実行する（`.github/workflows/ci.yml`、Node.js 22）。同じPRに続けてpushすると、古い実行を止める。200年の試験は含まないので、計算を変えたときは手元で `npm test` を実行する。lintは警告だけでは失敗しない。配信用のCloudflareのビルドとは別に動く。
 
 段階ごとの確認項目は[実装計画](technology-roadmap.md)、観察画面の照合手順は[経済と観測](observation.md)を参照。
 

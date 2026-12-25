@@ -1,17 +1,15 @@
 name: CI
 
-# PRのないブランチでも確認できるよう、すべてのブランチへのpushで実行する。
-on:
-  push:
-    branches: ['**']
+# PRを作ったときと、PRのあるブランチにpushしたときだけ実行する。
+on: pull_request
 
 permissions:
   contents: read
 
-# 同じブランチに続けてpushしたら、古い実行を止める。mainは最後まで実行する。
+# 同じPRに続けてpushしたら、古い実行を止める。
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+  cancel-in-progress: true
 
 jobs:
   check:
