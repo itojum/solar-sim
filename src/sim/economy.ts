@@ -419,7 +419,7 @@ export function economy(b: Base, day: number) {
   b.shortages += hungry + Number(!s.metal) + Number(!s.fuel)
   const before = b.population
   b.population = Math.max(
-    b.kind === 'colony' ? 0 : 8,
+    0,
     b.population +
       b.growth -
       hungry * (b.kind === 'colony' ? 0.00047 : 0.00016) * b.population,
