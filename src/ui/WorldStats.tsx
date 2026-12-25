@@ -702,7 +702,7 @@ function Overview(props: View & { charts: boolean }) {
             <IndustryMix save={save} years={years} />
           ))}
         <Note>
-          人口は軌道拠点を含む居住者数です。GDPは30日分の付加価値を年換算します。実質額は財と8種のサービスを共通の基準価格で、研究・大学支出を各拠点のCPIで評価します。人口は約1年前の記録と比較します。
+          人口は軌道拠点を含む居住者数です。GDPは30日分の付加価値を年換算します。実質額は財と8種のサービスを世界の前年の平均価格で（連鎖方式）、研究・大学支出を各拠点のCPIで評価します。人口は約1年前の記録と比較します。
           {props.averaged ? annualNote : recentNote}
           {priceNote}
           {baseNote}
