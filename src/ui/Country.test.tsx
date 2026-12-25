@@ -104,7 +104,6 @@ it('separates the controlled treasury and tariff views without repeating navigat
   const balance = renderToStaticMarkup(<Finance {...props} mode="財政" />)
   const duties = renderToStaticMarkup(<Finance {...props} mode="貿易" />)
   for (const html of [balance, duties]) {
-    expect(html).toContain(world.factions[id].name)
     expect(html).not.toContain('財政を表示する国')
     expect(html).not.toContain('全期間')
     expect(html).not.toMatch(/undefined|NaN|Infinity/)

@@ -1,9 +1,9 @@
-import { useMarkers } from './graphMarkers'
 import { enterprises } from '../sim/factories'
 import { Living } from './Living'
 import { Combo } from './Combo'
-import { useEffect, useMemo, useRef, useState } from 'react'
-import uPlot from 'uplot'
+import { useMemo, useState } from 'react'
+import { LineChart, type Line } from './LineChart'
+import { headcount } from './credits'
 import {
   Globe2,
   X,
@@ -60,77 +60,21 @@ function Population({ save, body }: { save: Save; body: string }) {
   }, [rows])
   const [ids, setIds] = useState([body])
   const [index, select] = useState<number>()
-  const chart = useRef<HTMLDivElement>(null)
   const value = rows[index ?? rows.length - 1] ?? rows.at(-1)!
-  const historyPlugins = useMarkers()
-  useEffect(() => {
-    const node = chart.current
-    if (!node) return
-    select(undefined)
-    const axis = {
-      stroke: '#a6b9cf',
-      font: '12px sans-serif',
-      ticks: { show: false },
-      grid: { stroke: '#21354a', width: 1 },
-    }
-    const size = () => ({ width: node.clientWidth, height: node.clientHeight })
-    const plot = new uPlot(
-      {
-        plugins: historyPlugins,
-        ...size(),
-        scales: {
-          x: { time: false },
-          y: {
-            range: (_, lo, hi) =>
-              hi === 0 ? [0, 1] : uPlot.rangeNum(lo, hi, 0.1, true),
-          },
-        },
-        legend: { show: false },
-        cursor: { drag: { x: false, y: false }, points: { size: 7 } },
-        axes: [
-          {
-            ...axis,
-            space: 108,
-            values: (_, days) =>
-              days.map((d, i) =>
-                i && date(days[i - 1]) === date(d) ? '' : date(d),
-              ),
-          },
-          {
-            ...axis,
-            size: 112,
-            space: 42,
-            values: (_, values) => {
-              const compact = values.map(amount)
-              if (new Set(compact).size === values.length) return compact
-              return values.map((v) => (Number.isInteger(v) ? exact(v) : ''))
-            },
-          },
-        ],
-        series: [
-          {},
-          ...ids.map((id, i) => ({
-            label: names[id],
-            stroke: ink(i),
-            width: 2,
-            points: { show: rows.length < 4, size: 5 },
-          })),
-        ],
-        hooks: { setCursor: [(p) => select(p.cursor.idx ?? undefined)] },
-      },
-      [
-        rows.map((r) => r.day),
-        ...ids.map((id) => rows.map((row) => row.population[id] ?? 0)),
-      ],
-      node,
-    )
-    const observer = new ResizeObserver(() => plot.setSize(size()))
-    observer.observe(node)
-    return () => {
-      observer.disconnect()
-      plot.destroy()
-    }
-  }, [historyPlugins, rows, ids])
+  const { days, lines } = useMemo(
+    () => ({
+      days: rows.map((r) => r.day),
+      lines: ids.map<Line>((id, i) => ({
+        key: id,
+        name: names[id],
+        label: names[id],
+        color: ink(i),
+        emphasis: ids.length > 1 ? (id === body ? 'main' : 'other') : undefined,
+        values: rows.map((row) => row.population[id] ?? 0),
+      })),
+    }),
+    [rows, ids, body],
+  )
   const offEarth = settled.filter((id) => id !== 'earth')
   const historyGap = save.series.length > 0 && !save.series[0].population
   return (
@@ -138,7 +82,7 @@ function Population({ save, body }: { save: Save; body: string }) {
       <div className="an-tools">
         <strong>
           <UsersRound />
-          居住人口の推移
+          比較する天体
         </strong>
         <Combo
           aria-label="比較する天体を追加"
@@ -181,39 +125,39 @@ function Population({ save, body }: { save: Save; body: string }) {
             地球を除く
           </button>
         </div>
-        <time>{date(value.day)}</time>
       </div>
       <div className="bs-plot">
-        {rows.length > 1 ? (
-          <div
-            className="an-chart"
-            ref={chart}
-            aria-label="天体別の居住人口推移"
-          />
-        ) : (
-          <div className="bs-placeholder">
-            現在の居住人口を表示しています。次の人口記録から推移を確認できます。
-          </div>
-        )}
-        <div className="bs-series" aria-label="比較中の天体">
-          {ids.map((id, i) => (
-            <button
-              key={id}
-              disabled={ids.length === 1}
-              title={
-                ids.length === 1
-                  ? '天体を追加して比較'
-                  : names[id] + 'を比較から外す'
-              }
-              onClick={() => setIds(ids.filter((x) => x !== id))}
-            >
-              <i style={{ backgroundColor: ink(i) }} />
-              {names[id]}
-              <b>{exact(value.population[id] ?? 0)}人</b>
-              {ids.length > 1 && <X size={15} />}
-            </button>
-          ))}
-        </div>
+        <LineChart
+          title="居住人口の推移"
+          unit="人"
+          days={days}
+          lines={lines}
+          format={headcount}
+          integer
+          onHover={select}
+          waiting="現在の居住人口を表示しています。次の人口記録から推移を確認できます。"
+          legend={
+            <div className="bs-series" aria-label="比較中の天体">
+              {ids.map((id, i) => (
+                <button
+                  key={id}
+                  disabled={ids.length === 1}
+                  title={
+                    ids.length === 1
+                      ? '天体を追加して比較'
+                      : names[id] + 'を比較から外す'
+                  }
+                  onClick={() => setIds(ids.filter((x) => x !== id))}
+                >
+                  <i style={{ backgroundColor: ink(i) }} />
+                  {names[id]}
+                  <b>{exact(value.population[id] ?? 0)}人</b>
+                  {ids.length > 1 && <X size={15} />}
+                </button>
+              ))}
+            </div>
+          }
+        />
       </div>
       <small>
         軌道上の拠点を含む居住者を集計。訪問者と船内の乗客は含みません。

@@ -4,6 +4,7 @@ import { parentOf } from '../data/moons'
 import { environments } from '../data/environments'
 import type { Base, World } from '../sim/types'
 import { date, FlagName, names, planets } from './common'
+import { compactAmount, creditAmount } from './credits'
 import { thumbnail } from './Satellites'
 
 type Props = {
@@ -24,17 +25,44 @@ export function Directory({ w, byBody, inspect, goBase }: Props) {
     rows.push(b)
     groups.set(key, rows)
   }
-  const keys = byBody ? planets : Object.keys(w.factions)
+  const people = (key: string) =>
+    (groups.get(key) ?? []).reduce((n, b) => n + b.population, 0)
+  const product = (key: string) =>
+    (byBody ? w.bodyAccounts?.[key] : w.factions[key]?.accounts)?.gdp
+  // Settled places lead; the rest keep their order from the Sun.
+  const keys = [...(byBody ? planets : Object.keys(w.factions))].sort(
+    (a, b) => (product(b) ?? 0) - (product(a) ?? 0) || people(b) - people(a),
+  )
   const headings = byBody
-    ? ['天体', '分類', '中心天体', '温度の目安', '拠点']
-    : ['国', '成立', '状況', '首都', '拠点']
+    ? [
+        '天体',
+        '居住人口（人）',
+        '名目GDP（Cr / 年）',
+        '拠点数',
+        '分類',
+        '中心天体',
+        '温度の目安',
+        '拠点',
+      ]
+    : [
+        '国',
+        '居住人口（人）',
+        '名目GDP（Cr / 年）',
+        '拠点数',
+        '状況',
+        '成立',
+        '首都',
+        '拠点',
+      ]
   return (
     <div className="an-scroll">
       <table className="subjectDirectory">
         <thead>
           <tr>
             {headings.map((h) => (
-              <th key={h}>{h}</th>
+              <th key={h} className={/（|数/.test(h) ? 'figure' : undefined}>
+                {h}
+              </th>
             ))}
           </tr>
         </thead>
@@ -73,13 +101,22 @@ export function Directory({ w, byBody, inspect, goBase }: Props) {
                     <ArrowUpRight size={14} />
                   </button>
                 </td>
-                <td>{byBody ? status : date(f.founded)}</td>
+                <td className="figure">
+                  {rows ? compactAmount(people(key)) : '―'}
+                </td>
+                <td className="figure">
+                  {product(key) == null || !rows
+                    ? '―'
+                    : creditAmount(product(key)! * (w.usdPerCr ?? 1))}
+                </td>
+                <td className="figure">{rows?.length ?? 0}</td>
+                <td>{status}</td>
                 <td>
                   {byBody
                     ? key === 'sun'
                       ? '—'
                       : names[central ?? 'sun']
-                    : status}
+                    : date(f.founded)}
                 </td>
                 <td>
                   {byBody

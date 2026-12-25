@@ -1,6 +1,11 @@
 import { Producers } from './Producers'
-import { useMarkers } from './graphMarkers'
-import { creditAmount as fmt, percentPoints, headcount } from './credits'
+import { Note } from './Note'
+import {
+  creditAmount as fmt,
+  percentPoints,
+  headcount,
+  remaining,
+} from './credits'
 import { supplyStatus } from './supplyStatus'
 import './supplyStatus.css'
 import { annualNote, recentNote, priceNote } from './indicators'
@@ -13,12 +18,10 @@ import {
   type ReactNode,
   useLayoutEffect,
   useMemo,
-  useEffect,
   useRef,
   useState,
 } from 'react'
-import uPlot from 'uplot'
-import 'uplot/dist/uPlot.min.css'
+import { LineChart, type Line } from './LineChart'
 import {
   ChevronLeft,
   ChevronRight,
@@ -119,98 +122,43 @@ function Trend({
         : trade
           ? '輸出入・貿易収支の推移（年換算 Cr）'
           : '名目・実質GDPの推移（年換算 Cr）'
-  const ready = useMemo(
-    () => points.filter((p) => p.value.some((n) => n != null)).length > 1,
-    [points],
+  const { days, lines } = useMemo(
+    () => ({
+      days: points.map((p) => p.day),
+      lines: labels.map<Line>((label, i) => ({
+        key: label,
+        name: label,
+        label,
+        color: palette[i],
+        values: points.map((p) => p.value[i]),
+      })),
+    }),
+    [points, labels],
   )
-
-  const ref = useRef<HTMLDivElement>(null)
-  const [hover, setHover] = useState<number>()
-  const point = points[hover ?? -1] ?? points.at(-1)
-  const historyPlugins = useMarkers()
-  useEffect(() => {
-    const node = ref.current
-    if (!node) return
-    setHover(undefined)
-    const size = () => ({ width: node.clientWidth, height: node.clientHeight })
-    const axis = {
-      stroke: '#a8b9ca',
-      font: '12px sans-serif',
-      ticks: { show: false },
-      grid: { stroke: '#243549', width: 1 },
-    }
-    const plot = new uPlot(
-      {
-        plugins: historyPlugins,
-        ...size(),
-        scales: { x: { time: false } },
-        legend: { show: false },
-        cursor: { drag: { x: false, y: false }, points: { size: 6 } },
-        axes: [
-          { ...axis, space: 105, values: (_, xs) => xs.map((d) => date(d)) },
-          {
-            ...axis,
-            size: 84,
-            space: 40,
-            values: (_, ys) => ys.map((v) => fmt(v)),
-          },
-        ],
-        series: [
-          {},
-          ...labels.map((label, i) => ({
-            label,
-            stroke: palette[i],
-            width: 2,
-            points: { show: points.length < 4, size: 5 },
-          })),
-        ],
-        hooks: { setCursor: [(p) => setHover(p.cursor.idx ?? undefined)] },
-      },
-      [
-        points.map((p) => p.day),
-        ...labels.map((_, i) => points.map((p) => p.value[i])),
-      ],
-      node,
-    )
-    const observer = new ResizeObserver(() => plot.setSize(size()))
-    observer.observe(node)
-    return () => {
-      observer.disconnect()
-      plot.destroy()
-    }
-  }, [historyPlugins, points, labels])
+  const money = !kind
   return (
-    <section className="acctTrend">
-      <div>
-        <b>{title}</b>
-        {point && (
-          <>
-            <time>{date(point.day)}</time>
-            {labels.map((label, i) => (
-              <span key={label} style={{ color: palette[i] }}>
-                ━ {label} {fmt(point.value[i] ?? undefined)}
-                {kind === 'change' && point.value[i] != null ? '%' : ''}
-              </span>
-            ))}
-          </>
-        )}
-      </div>
-      {ready ? (
-        <div className="an-chart" ref={ref} aria-label={title} />
-      ) : (
-        <p className="an-note">
-          {kind === 'prices'
-            ? '物価の記録が2回分そろうと推移を表示します。'
-            : kind === 'change'
-              ? '前年と比較できる決算が2回分そろうと推移を表示します。'
-              : trade
-                ? '貿易の記録が2回分そろうと推移を表示します。'
-                : point
-                  ? '次の集計以降、名目・実質GDPの推移を表示します。'
-                  : '30日間の生産と取引を集計した後にGDPを表示します。'}
-        </p>
-      )}
-    </section>
+    <LineChart
+      className="acctTrend"
+      title={title}
+      days={days}
+      lines={lines}
+      format={(n) => fmt(n) + (kind === 'change' ? '%' : money ? ' Cr' : '')}
+      suffix={kind === 'change' ? '%' : ''}
+      points={kind === 'change'}
+      close={kind === 'prices'}
+      gap={kind === 'change' ? '1年前の決算がなく比較できません' : undefined}
+      waiting={
+        kind === 'prices'
+          ? '物価の記録が2回分そろうと推移を表示します。'
+          : kind === 'change'
+            ? '前年と比較できる決算が2回分そろうと推移を表示します。'
+            : trade
+              ? '貿易の記録が2回分そろうと推移を表示します。'
+              : points.length
+                ? '次の集計以降、名目・実質GDPの推移を表示します。'
+                : '30日間の生産と取引を集計した後にGDPを表示します。'
+      }
+    />
   )
 }
 
@@ -265,10 +213,10 @@ function TradeTrend({ save, row }: { save: Save; row: Entry }) {
         </button>
       </div>
       <Trend trade points={smooth && enabled ? averaged : points} />
-      <p className="an-note">
+      <Note>
         貿易収支 ＝ 輸出額 −
         輸入額。納品した30日間の取引を年換算するため、大口の到着前後で振れます。12期移動平均では連続した360日分を使い、年次に間引いた期間は除きます。13回目の決算から切り替えられます。
-      </p>
+      </Note>
     </div>
   )
 }
@@ -435,33 +383,37 @@ function Products({
           {filtered.length} / {items.length} 品目
         </span>
       </div>
-      <p className="an-note">
-        在庫は現在の保有量です。生産・消費は1期（30日）あたりの数量、予測需要と生産計画は最新の30日分です。残り日数は在庫量を実績消費量で割って30日を掛けた値です。消費が少なければ長期になり、ゼロなら「―」です。予測需要は注文の成立や実際の購入を保証しません。
-        生産・輸入がともにゼロの品目には、予測需要が最大の拠点の現状を表示します。輸入額には国内調達・輸送中の貨物を含みません。品目を選ぶと生産国の割合や補充条件、不足の影響を確認できます。
-      </p>
       <div className="an-scroll acctItems acctGoods">
         <table aria-label="資源・加工品の在庫と需給">
           <thead>
             <tr>
               <th>品目</th>
-              <th>在庫量</th>
-              <th>残り日数</th>
-              <th>生産量</th>
               <th>
-                消費量<small>うち中間投入</small>
+                在庫量<small>単位</small>
+              </th>
+              <th>
+                残り日数<small>在庫 ÷ 消費</small>
+              </th>
+              <th>
+                生産量<small>単位 / 30日</small>
+              </th>
+              <th>
+                消費量<small>単位 / 30日 ・ 下段は中間投入</small>
               </th>
               <th className="acctOutlook">
-                予測需要<small>うち契約受注</small>
+                予測需要<small>単位 / 30日 ・ 下段は契約受注</small>
               </th>
-              <th className="acctOutlook">生産計画</th>
-              <th>
-                域内単価<small>うち輸送費</small>
-              </th>
-              <th>
-                輸出額<small>年換算</small>
+              <th className="acctOutlook">
+                生産計画<small>単位 / 30日</small>
               </th>
               <th>
-                輸入額<small>年換算</small>
+                域内単価<small>Cr / 単位 ・ 下段は輸送費</small>
+              </th>
+              <th>
+                輸出額<small>Cr / 年</small>
+              </th>
+              <th>
+                輸入額<small>Cr / 年</small>
               </th>
             </tr>
           </thead>
@@ -494,7 +446,7 @@ function Products({
                     }
                     title={precise(days)}
                   >
-                    {days == null ? '―' : fmt(days) + '日'}
+                    {remaining(days)}
                   </td>
                   <td title={ready ? precise(p.made) : undefined}>
                     {fmt(ready ? p.made : undefined)}
@@ -536,9 +488,11 @@ function Products({
           <p className="an-note">この条件に合う品目はありません。</p>
         )}
       </div>
-      <p className="an-note">
+      <Note title="各列の意味と計算方法">
+        在庫は現在の保有量です。生産・消費は1期（30日）あたりの数量、予測需要と生産計画は最新の30日分です。残り日数は在庫量を実績消費量で割って30日を掛けた値です。消費が少なければ長期になり、ゼロなら「―」です。予測需要は注文の成立や実際の購入を保証しません。
+        生産・輸入がともにゼロの品目には、予測需要が最大の拠点の現状を表示します。輸入額には国内調達・輸送中の貨物を含みません。品目を選ぶと生産国の割合や補充条件、不足の影響を確認できます。
         予測需要は人口や設備から見込んだ需要を70％、消費の推移を30％として、契約出荷や必要な部材を加えた量です。生産計画は在庫や設備の状況を反映します。域内単価とそのうちの輸送費は目標在庫量で重み付けした平均額（Cr）です。品目名から拠点別の在庫・原価・採算を確認できます。
-      </p>
+      </Note>
     </>
   )
 }
@@ -643,7 +597,7 @@ function UnitCost({
           残り日数{' '}
           <b>
             {world.accountsDay !== START_DAY && p.used[item] > 0
-              ? fmt((30 * stock) / p.used[item]) + '日'
+              ? remaining((30 * stock) / p.used[item])
               : '―'}
           </b>
         </span>
@@ -685,9 +639,11 @@ function UnitCost({
           </div>
           <div>
             最新30日の消費で{' '}
-            {signal.days == null ? '算出不可' : fmt(signal.days) + '日分'}
+            {signal.days == null ? '算出不可' : remaining(signal.days) + '分'}
             　／　予測需要で{' '}
-            {signal.horizon == null ? '算出不可' : fmt(signal.horizon) + '日分'}
+            {signal.horizon == null
+              ? '算出不可'
+              : remaining(signal.horizon) + '分'}
             。
             {signal.slow
               ? '実績消費が在庫に対して少ないため、日数が長くなっています。'
@@ -1088,9 +1044,9 @@ export function ProductCosts({
           <p className="an-note">条件に合う品目はありません。</p>
         )}
       </div>
-      <p className="an-note">
+      <Note>
         在庫原価には仕入代金・関税や製造費が含まれます。在庫原価は在庫量で、販売単価と製造原価は1期あたりの生産量で重み付けしています。生産量がゼロの品目は拠点の単純平均です。単位利益は販売単価から製造原価を引いた目安です。採算割れや材料不足で生産を停止することがあります。在庫や記録がない欄は「―」です。
-      </p>
+      </Note>
     </div>
   )
 }
@@ -1630,11 +1586,11 @@ export function Accounts({
           <Trend kind="prices" points={metrics.prices} />
           <Trend kind="change" points={metrics.change} />
         </div>
-        <p className="an-note">
+        <Note>
           名目GDPは各地の決算価格で評価します。実質GDPは財の品質を調整して財・サービスを基準価格で評価し、大学・研究所の支出には各拠点のCPIを使います。
           {recentNote}
           {priceNote}
-        </p>
+        </Note>
       </div>
     )
   if (trade)
@@ -1687,32 +1643,44 @@ export function Accounts({
     <div className="an nationalAccounts">
       {series && (
         <>
-          <div className="an-tools">
-            <strong>{active.name}</strong>
+          <div className="an-tools acctBasis">
+            <span>
+              {a?.residents == null ? '現在人口' : '決算時人口'}{' '}
+              <b>{headcount(residents(active))}</b>
+            </span>
+            <span>
+              金額はCr・年換算
+              {w.accountsDay === START_DAY && '（初期推計）'}
+            </span>
             {scope === 'base' && (
               <button className="an-action" onClick={() => openBase(active.id)}>
                 拠点を見る
               </button>
             )}
-            <span>
-              {a?.residents == null ? '現在人口' : '決算時人口'}　
-              {headcount(residents(active))}
-            </span>
-            <span>
-              年換算額（Cr）
-              {w.accountsDay !== undefined && (
-                <time>
-                  {date(w.accountsDay)}{' '}
-                  {w.accountsDay === START_DAY ? '初期推計' : '集計'}
-                </time>
-              )}
-            </span>
           </div>
-          <div className="acctKPIs">
+          <div className="acctKPIs acctHeadline">
+            {(
+              [
+                ['名目GDP', money(a?.gdp), 'Cr / 年'],
+                ['実質GDP', money(a?.real), 'Cr / 年'],
+                ['1人当たり名目GDP', money(perPerson(active)), 'Cr / 人・年'],
+                [
+                  '貿易収支（輸出 − 輸入）',
+                  money(a ? a.exports - a.imports : undefined),
+                  'Cr / 年',
+                ],
+              ] as const
+            ).map(([title, value, unit]) => (
+              <div key={title}>
+                <span>{title}</span>
+                <b>
+                  {value} <small>{unit}</small>
+                </b>
+              </div>
+            ))}
+          </div>
+          <div className="acctKPIs acctMinor">
             {[
-              ['名目GDP', money(a?.gdp)],
-              ['実質GDP', money(a?.real)],
-              ['GDPデフレーター', fmt(series.deflator)],
               [
                 '名目成長率・前年比',
                 series.nominalGrowth == null
@@ -1728,21 +1696,17 @@ export function Accounts({
                 series.inflation == null ? '未集計' : percent(series.inflation),
               ],
               ['消費者物価指数（CPI）', fmt(series.cpi ?? undefined)],
-              ['1人当たり名目GDP', money(perPerson(active))],
+              ['GDPデフレーター', fmt(series.deflator)],
               [
                 '1人当たり実質GDP',
                 money(
                   a && residents(active)
                     ? a.real / residents(active)!
                     : undefined,
-                ),
-              ],
-              [
-                '貿易収支（輸出 − 輸入）',
-                money(a ? a.exports - a.imports : undefined),
+                ) + ' Cr',
               ],
               ['対外依存度', percent(tradeRatio(a))],
-              ['太陽系の名目GDP', money(globalGDP)],
+              ['太陽系の名目GDP', money(globalGDP) + ' Cr'],
               [
                 '名目GDPシェア',
                 percent(
@@ -1753,16 +1717,16 @@ export function Accounts({
               ],
             ].map(([title, value]) => (
               <div key={title}>
-                {title}
+                <span>{title}</span>
                 <b>{value}</b>
               </div>
             ))}
           </div>
-          <p className="an-note">
+          <Note>
             {averaged ? annualNote : recentNote} GDPデフレーターの前年比{' '}
             <strong>{percent(series.deflatorGrowth)}</strong>{' '}
             は名目・実質成長率から求めます。インフレ率は家計が購入する10品目のCPIで測ります。
-          </p>
+          </Note>
           {bank && (
             <section>
               <h3>
@@ -1793,7 +1757,7 @@ export function Accounts({
                   ['貸倒償却', money(bank.writeOff)],
                 ].map(([label, value]) => (
                   <div key={label}>
-                    {label}
+                    <span>{label}</span>
                     <b>{value}</b>
                   </div>
                 ))}

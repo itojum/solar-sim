@@ -176,7 +176,8 @@ export function staffing(entry?: Business) {
   const target = entry?.openings ?? entry?.jobs
   return target && entry?.workers != null ? entry.workers / target : undefined
 }
-export { creditAmount as pay } from './credits'
+// Pay never reads as nothing: a very low wage is still a wage.
+export { fineAmount as pay } from './credits'
 
 export const laborTypes = [
   '全区分',

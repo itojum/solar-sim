@@ -1,3 +1,4 @@
+import { Note } from './Note'
 import { creditAmount, percentPoints } from './credits'
 import { useState } from 'react'
 import type { World } from '../sim/types'
@@ -195,9 +196,9 @@ export function FreightReport({ w }: { w: World }) {
           ))}
         </tbody>
       </table>
-      <p className="an-note">
+      <Note>
         重量・容積は品目ごとの相対単位です。船の建造・回航と母港の在庫は「定期航路・造船」で確認できます。復路も同じ船の上限が適用されます。帰港した船は同じ母港で再利用できます。船体は発着と航行日数、消費Δvに応じて劣化します。建造時の造船技術、航法技術、母港が負担する整備費で劣化が緩やかになります。健全度が下がると整備に必要な金属と電力が増え、近距離でも安全に往復できなくなると退役します。
-      </p>
+      </Note>
     </>
   )
 }

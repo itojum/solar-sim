@@ -83,7 +83,7 @@
   gap: 6px;
   color: #bccfe4;
 }
-.bizFilters button[aria-pressed='true'] {
+.bizFilters button[aria-pressed="true"] {
   color: #ecfbff;
   border: 1px solid #2f637f;
   padding: 5px 9px;
@@ -97,20 +97,20 @@
 .bizBoard [data-status] {
   --state-color: #99abc3;
 }
-.bizBadge[data-status='稼働'],
-.bizBoard [data-status='稼働'] {
+.bizBadge[data-status="稼働"],
+.bizBoard [data-status="稼働"] {
   --state-color: #76dfb6;
 }
-.bizBadge[data-status='減産'],
-.bizBoard [data-status='減産'] {
+.bizBadge[data-status="減産"],
+.bizBoard [data-status="減産"] {
   --state-color: #f7cb76;
 }
-.bizBadge[data-status='休止'],
-.bizBoard [data-status='休止'] {
+.bizBadge[data-status="休止"],
+.bizBoard [data-status="休止"] {
   --state-color: #ff9b74;
 }
-.bizBadge[data-status='閉鎖'],
-.bizBoard [data-status='閉鎖'] {
+.bizBadge[data-status="閉鎖"],
+.bizBoard [data-status="閉鎖"] {
   --state-color: #fd8899;
 }
 .an .bizBadge {
@@ -123,10 +123,10 @@
   display: inline-flex;
   line-height: 1.35;
 }
-.bizBoard [data-tone='green'] {
+.bizBoard [data-tone="green"] {
   color: #7fe1b9;
 }
-.bizBoard [data-tone='red'] {
+.bizBoard [data-tone="red"] {
   color: #ff998f;
 }
 .bizPages button {
@@ -153,7 +153,7 @@
   margin-left: auto;
   color: var(--an-muted);
 }
-.an .bizBoard th[aria-sort]:not([aria-sort='none']) button {
+.an .bizBoard th[aria-sort]:not([aria-sort="none"]) button {
   color: var(--an-active);
 }
 .an .bizBoard tbody tr:has(button) {
@@ -337,7 +337,7 @@
   font-size: 12px;
   white-space: nowrap;
 }
-.bizTalent[data-specialist='true'] {
+.bizTalent[data-specialist="true"] {
   color: #c8bcff;
   background: #a184ff18;
   padding: 2px 6px;
@@ -360,4 +360,46 @@
 }
 .bizHiring .bizStaff + .bizStaff {
   margin-top: 8px;
+}
+
+.bizBar {
+  padding: 9px 12px;
+  border: 1px solid var(--an-stroke);
+  border-radius: 7px;
+  background: #0b1929;
+}
+.bizBar label {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.bizBar .combo {
+  min-height: 34px;
+  font-size: 14px;
+}
+.bizBar .bizCount {
+  margin-left: auto;
+}
+.bizCount b {
+  font-size: 16px;
+  color: #f0f7ff;
+}
+.bizBar label,
+.bizCount {
+  white-space: nowrap;
+}
+.bizBar .combo {
+  width: auto;
+  max-width: 190px;
+}
+.bizBar .bizLaborFilter {
+  width: auto;
+  min-width: 0;
+  margin: 0;
+}
+.bizBar > label {
+  flex: none;
+}
+.bizBar > label .combo {
+  width: 160px;
 }

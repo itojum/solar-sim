@@ -295,7 +295,7 @@ it('distinguishes specialist requirements from paid headcount during a shutdown'
     dismissed: 0,
   })
   const list = renderToStaticMarkup(<Businesses world={world} bases={[b]} />)
-  for (const label of ['人材区分', '高度人材が必要', '一般人材のみ'])
+  for (const label of ['人材区分', '高度人材 ', '一般人材のみ'])
     expect(list).toContain(label)
   const row = enterpriseLedger(world, [b]).rows.find(
     (r) => r.name === '造船所',

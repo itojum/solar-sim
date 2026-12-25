@@ -1,3 +1,4 @@
+import { Note } from './Note'
 import { Expectations } from './Living'
 import { livingStandard } from '../sim/living'
 import type { Base } from '../sim/types'
@@ -141,9 +142,9 @@ export function HouseholdPanel({
           </tbody>
         </table>
       </div>
-      <p className="an-note">
+      <Note>
         期首の預貯金と給付から必需品を優先して購入します。決算で受け取った賃金と配当は次期から使えます。預貯金は国債を除いた最新残高です。貧困率は物価連動の最低生活費に所得が届かない層の人口比、ジニ係数は各拠点内の4層の所得格差を人口で加重平均した値です。
-      </p>
+      </Note>
     </section>
   )
 }

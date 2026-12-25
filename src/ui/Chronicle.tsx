@@ -256,9 +256,9 @@ export function Chronicle({
           ))}
         </div>
         <span>
-          {count.toLocaleString()} 件
+          出来事 {count.toLocaleString()}件
           {groups.length < count
-            ? ' ・ ' + groups.length.toLocaleString() + '行'
+            ? 'を' + groups.length.toLocaleString() + '行にまとめて表示'
             : ''}
         </span>
       </div>

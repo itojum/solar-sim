@@ -3,13 +3,11 @@ import { Demography } from './Demography'
 import { Frontier } from './Frontier'
 import { AdvancedPower } from './AdvancedPower'
 import { Institutions } from './Institutions'
-import { useMarkers } from './graphMarkers'
 import { Movement } from './Observation'
-import { creditAmount } from './credits'
+import { creditAmount, headcount } from './credits'
 import { Living } from './Living'
-import { useEffect, useMemo, useRef, useState } from 'react'
-import uPlot from 'uplot'
-import 'uplot/dist/uPlot.min.css'
+import { useMemo } from 'react'
+import { LineChart } from './LineChart'
 import {
   ArrowUpRight,
   CloudSun,
@@ -404,8 +402,6 @@ export function Settlement({
 }
 
 export function BasePopulation({ save, base }: Subject) {
-  const el = useRef<HTMLDivElement>(null)
-  const [cursor, hover] = useState<number>()
   const points = useMemo(() => {
     const samples: { day: number; population: number }[] = []
     for (const s of save.series) {
@@ -425,102 +421,32 @@ export function BasePopulation({ save, base }: Subject) {
     })
     return samples
   }, [save, base])
-  const shown = points[cursor ?? -1] ?? points.at(-1)!
-  const historyPlugins = useMarkers()
-  useEffect(() => {
-    const node = el.current
-    if (!node) return
-    hover(undefined)
-    const size = () => ({ width: node.clientWidth, height: node.clientHeight })
-    const axis = {
-      stroke: '#a6b9cf',
-      font: '12px sans-serif',
-      ticks: { show: false },
-      grid: { stroke: '#21354a', width: 1 },
-    }
-    const plot = new uPlot(
-      {
-        plugins: historyPlugins,
-        ...size(),
-        legend: { show: false },
-        scales: {
-          x: { time: false },
-          y: {
-            range: (_, lo, hi) =>
-              hi === 0 ? [0, 1] : uPlot.rangeNum(lo, hi, 0.08, true),
-          },
+  const { days, lines } = useMemo(
+    () => ({
+      days: points.map((p) => p.day),
+      lines: [
+        {
+          key: 'population',
+          name: '居住人口',
+          label: '居住人口',
+          color: '#5bd9ff',
+          values: points.map((p) => p.population),
         },
-        axes: [
-          {
-            ...axis,
-            space: 105,
-            values: (_, days) =>
-              days.map((d, i) =>
-                i && date(days[i - 1]) === date(d) ? '' : date(d),
-              ),
-          },
-          {
-            ...axis,
-            size: 115,
-            space: 42,
-            values: (_, ys) =>
-              ys.map((y) => (Number.isInteger(y) ? exact(y) : '')),
-          },
-        ],
-        series: [
-          {},
-          {
-            label: '居住人口',
-            width: 2,
-            stroke: '#5bd9ff',
-            fill: '#5bd9ff10',
-            points: { show: points.length < 4, size: 6 },
-          },
-        ],
-        cursor: { drag: { x: false, y: false }, points: { size: 7 } },
-        hooks: { setCursor: [(p) => hover(p.cursor.idx ?? undefined)] },
-      },
-      [points.map((p) => p.day), points.map((p) => p.population)],
-      node,
-    )
-    const observer = new ResizeObserver(() => plot.setSize(size()))
-    observer.observe(node)
-    return () => {
-      observer.disconnect()
-      plot.destroy()
-    }
-  }, [historyPlugins, points])
+      ],
+    }),
+    [points],
+  )
   return (
     <section className="settlement">
-      <div className="an-tools">
-        <strong>{base.name}の人口推移</strong>
-        <span>
-          {date(shown.day)}　{exact(shown.population)} 人
-        </span>
-      </div>
-      {points.length > 1 ? (
-        <div
-          className="an-chart"
-          aria-label={base.name + 'の居住人口'}
-          ref={el}
-        />
-      ) : (
-        <p className="an-note">2回目の記録から推移を表示します。</p>
-      )}
-      <div className="an-stocks">
-        <div>
-          <span>期間内の増減</span>
-          <b>
-            {points.length < 2
-              ? '―'
-              : exact(base.population - points[0].population) + ' 人'}
-          </b>
-        </div>
-        <div>
-          <span>記録開始</span>
-          <b>{date(points[0].day)}</b>
-        </div>
-      </div>
+      <LineChart
+        title="人口の推移"
+        unit="人"
+        days={days}
+        lines={lines}
+        format={headcount}
+        integer
+        waiting="2回目の記録から推移を表示します。"
+      />
       <p className="an-note">
         訪問者と船内の乗客は含みません。過去のセーブに拠点別人口の記録がない期間は表示しません。
       </p>

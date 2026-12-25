@@ -1,9 +1,10 @@
-import { useMarkers } from './graphMarkers'
+import { Note } from './Note'
 import { corporateRate } from '../sim/tax'
 import type { Faction, World } from '../sim/types'
 import { Combo } from './Combo'
-import { useState, useRef, useEffect, useMemo } from 'react'
-import uPlot from 'uplot'
+import { useState, useMemo } from 'react'
+import { MetricPicker } from './MetricPicker'
+import { LineChart, type Line } from './LineChart'
 import type { Save } from '../worker/types'
 import { term } from '../sim/bonds'
 import { fiscalKeys, fiscalValues, type Budget } from '../sim/budget'
@@ -96,108 +97,42 @@ const titles = [
   '宗主国・属国からの受取',
   '宗主国・属国への支払',
 ]
-const precise = (x: number) =>
-  x !== 0 && Math.abs(x) < 0.01
-    ? x.toPrecision(3)
-    : x.toLocaleString('ja-JP', { maximumFractionDigits: 2 })
+const precise = (x: number) => fmt(x)
 type Point = { day: number; v: number[] }
 function History({ points, view }: { points: Point[]; view: number }) {
-  const ref = useRef<HTMLDivElement>(null)
-  const [index, hover] = useState<number>()
-  const selected = points[index ?? -1] ?? points.at(-1)
-  const fields = views[view]
-  const historyPlugins = useMarkers()
-  useEffect(() => {
-    const node = ref.current
-    if (!node || points.length < 2) return
-    const size = () => ({ width: node.clientWidth, height: node.clientHeight })
-    const axis = {
-      stroke: '#a0b4ca',
-      grid: { stroke: '#21364d' },
-      ticks: { show: false },
-      font: '11px sans-serif',
-    }
-    const plot = new uPlot(
-      {
-        plugins: historyPlugins,
-        ...size(),
-        legend: { show: false },
-        cursor: { drag: { x: false, y: false } },
-        scales: {
-          x: { time: false },
-          y: {
-            range: (_, lo, hi) =>
-              lo === 0 && hi === 0
-                ? [-1, 1]
-                : uPlot.rangeNum(Math.min(0, lo), Math.max(0, hi), 0.12, true),
-          },
-        },
-        axes: [
-          { ...axis, space: 100, values: (_, x) => x.map((n) => date(n)) },
-          {
-            ...axis,
-            size: 105,
-            space: 44,
-            values: (_, y) =>
-              y.map((n) => (view === 7 ? precise(n) + '%' : fmt(n))),
-          },
-        ],
-        series: [
-          {},
-          ...fields.map((i) => ({
-            label: metrics[i],
-            stroke: palette[i],
-            width: 2,
-            fill: palette[i] + '0c',
-            points: { show: points.length < 6, size: 5 },
-          })),
-        ],
-        hooks: { setCursor: [(p) => hover(p.cursor.idx ?? undefined)] },
-      },
-      [
-        points.map((p) => p.day),
-        ...fields.map((i) => points.map((p) => p.v[i])),
-      ],
-      node,
-    )
-    const observer = new ResizeObserver(() => plot.setSize(size()))
-    observer.observe(node)
-    return () => {
-      observer.disconnect()
-      plot.destroy()
-    }
-  }, [historyPlugins, points, fields, view])
+  const { days, lines } = useMemo(
+    () => ({
+      days: points.map((p) => p.day),
+      lines: views[view].map<Line>((i) => ({
+        key: metrics[i],
+        name: metrics[i],
+        label: metrics[i],
+        color: palette[i],
+        values: points.map((p) => p.v[i]),
+      })),
+    }),
+    [points, view],
+  )
+  const rate = view === 7
   return (
-    <>
-      <div className="finKey">
-        <time>{selected && date(selected.day)}</time>
-        {fields.map((i) => (
-          <span key={i} style={{ color: palette[i] }}>
-            ━ {metrics[i]}　{selected ? precise(selected.v[i]) : '—'}
-          </span>
-        ))}
-        <small>
-          {view === 7
-            ? '% / 年'
-            : view === 3
-              ? 'Cr'
-              : view === 6 || view === 8
-                ? 'Cr / 30日'
-                : 'Cr / 年'}
-        </small>
-      </div>
-      {points.length >= 2 ? (
-        <div
-          className="finPlot"
-          ref={ref}
-          aria-label={titles[view] + 'の推移'}
-        />
-      ) : (
-        <div className="finWaiting">
-          30日ごとに決算します。2回目の決算から推移を確認できます。
-        </div>
-      )}
-    </>
+    <LineChart
+      title={titles[view] + 'の推移'}
+      unit={
+        rate
+          ? '% / 年'
+          : view === 3
+            ? 'Cr'
+            : view === 6 || view === 8
+              ? 'Cr / 30日'
+              : 'Cr / 年'
+      }
+      days={days}
+      lines={lines}
+      format={(n) => fmt(n) + (rate ? '%' : ' Cr')}
+      suffix={rate ? '%' : ''}
+      points={rate}
+      waiting="30日ごとに決算します。2回目の決算から推移を確認できます。"
+    />
   )
 }
 const incomeRows: [string, MoneyField][] = [
@@ -513,9 +448,9 @@ function DutyReview({ w, f, item }: { w: World; f: Faction; item: number }) {
           </span>
         </div>
       )}
-      <p className="an-note">
+      <Note>
         90日ごとに直近最大12期を調べ、貿易赤字の対GDP比が0～8％の範囲で大きいほど産業保護を強めます。輸入依存度が高く国内で代替できる品目は増税、国内供給が足りない品目は減税の対象です。補正の変動は原則1回で最大3ポイント、通常税率は0～55％で必需品は5％が上限です。
-      </p>
+      </Note>
     </section>
   )
 }
@@ -671,9 +606,9 @@ function PartnerTariffs({
           </tbody>
         </table>
       </div>
-      <p className="an-note">
+      <Note>
         90日ごとに両国が協定の利点を評価します。貿易収支は審査期間中に自国が相手国へ輸出した額から輸入額を引いた全品目の合計です。制裁や戦略物資の輸出規制によって、追加課税や禁輸が生じます。
-      </p>
+      </Note>
     </>
   )
 }
@@ -733,7 +668,9 @@ export function Finance({
   return (
     <div className="fin">
       <div className="an-tools">
-        <strong>{mode === '貿易' ? '通商方針' : '国家財政'}</strong>
+        {part !== 'statistics' && (
+          <strong>{mode === '貿易' ? '通商方針' : '国家財政'}</strong>
+        )}
         {country === undefined ? (
           <Combo
             value={f.id}
@@ -746,20 +683,20 @@ export function Finance({
               </option>
             ))}
           </Combo>
-        ) : (
-          <FlagName f={f} />
-        )}
+        ) : null}
         {part !== 'statistics' && (
           <span>
             {mode === '貿易' ? '' : '通商方針　'}
             {f.policy ?? stance(f)}
           </span>
         )}
-        <time>
-          {w.accountsDay === undefined || !b
-            ? '初回決算前'
-            : date(w.accountsDay) + ' 決算'}
-        </time>
+        {part !== 'statistics' && (
+          <time>
+            {w.accountsDay === undefined || !b
+              ? '初回決算前'
+              : date(w.accountsDay) + ' 決算'}
+          </time>
+        )}
       </div>
       {mode !== '貿易' && (
         <>
@@ -768,7 +705,7 @@ export function Finance({
               <div className="finHead">
                 {[0, 1, 2, 4].map((i) => (
                   <div key={i}>
-                    {metrics[i]}
+                    <span>{metrics[i]}</span>
                     <strong
                       style={{
                         color:
@@ -783,26 +720,16 @@ export function Finance({
                   </div>
                 ))}
               </div>
-              <p className="an-note">
+              <Note>
                 <strong>財政収支 ＝ 歳入 − 歳出</strong>
                 。税収・医療保険料・政府間の受取額から、社会保障や医療保険給付、軍備、政府間の支払いなどを引いた額です。輸出額と輸入額の差は貿易収支に表れます。貿易が黒字でも、政府の支出が歳入を上回れば財政は赤字です。
-              </p>
+              </Note>
             </>
           )}
           {part !== 'detail' && (
             <div className="finPanel">
               <div className="an-tools">
-                <div className="an-switch">
-                  {titles.map((t, i) => (
-                    <button
-                      key={i}
-                      onClick={() => change(i)}
-                      aria-pressed={i === view}
-                    >
-                      {t}
-                    </button>
-                  ))}
-                </div>
+                <MetricPicker labels={titles} value={view} onChange={change} />
                 {period === undefined && (
                   <div className="an-switch">
                     {[10, 50, 0].map((y) => (
@@ -876,7 +803,7 @@ export function Finance({
                   </div>
                 </section>
               </div>
-              <p className="an-note">
+              <Note>
                 歳入・歳出・収支は選択期間の年換算です。債務と準備金は決算時の残高です。政府は満期の到来に備えて、国債残高とは別に準備金を確保します。
                 {b?.investmentIncome
                   ? '宗主国のインフラ投資は全額を工事費に充て、自由に使える財源には含めません。'
@@ -884,7 +811,7 @@ export function Finance({
                 法人税は黒字の施設ごとに営業利益の
                 {corporateRate * 100}
                 ％を徴収します。歳出は税収の推移、景気、政府債務、戦争の有無から決めます。債務再編による元本減免は収入に含みません。
-              </p>
+              </Note>
             </>
           )}
         </>

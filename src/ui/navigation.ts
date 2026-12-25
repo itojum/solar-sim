@@ -129,6 +129,53 @@ const counterpart: Record<string, string> = {
   市場: '市場価格推移',
   市場価格推移: '市場',
 }
+// The side list reads in topics. Order inside a topic follows the page list.
+const topics: Partial<
+  Record<Section, readonly (readonly [string, readonly string[]])[]>
+> = {
+  世界統計: [
+    ['概要', ['全体像', '国家一覧', '天体一覧', '国家・天体ランキング']],
+    ['経済', ['生産・貿易', '雇用・賃金']],
+    ['暮らし', ['サービス', '医療・健康']],
+    ['対外・技術', ['技術・軍事', '紛争・独立']],
+  ],
+  国別統計: [
+    ['概要', ['基本情報', '領土', '主要人物', '歴史']],
+    ['経済', ['経済', '財政', '貿易・関税', '施設', '資源', '天体別']],
+    ['暮らし', ['サービス', '医療・健康']],
+    ['対外・技術', ['外交', '軍事', '技術']],
+  ],
+  天体統計: [
+    ['概要', ['基本情報', '天体環境', '拠点', '国別', '歴史']],
+    ['経済', ['経済', '市場', '貿易', '施設', '資源']],
+    ['暮らし', ['サービス', '医療・健康']],
+    ['比較', ['衛星比較']],
+  ],
+  拠点別統計: [
+    ['概要', ['基本情報', '歴史']],
+    ['経済', ['経済', '貿易', '施設', '資源']],
+    ['暮らし', ['サービス', '医療・健康']],
+  ],
+}
+const chartTopics = [
+  ['人口・健康', ['人口・GDP推移', '人口', '人口動態', '医療・健康推移']],
+  [
+    '経済',
+    ['GDP推移', '雇用・賃金推移', '財政推移', '貿易推移', '市場価格推移'],
+  ],
+  ['技術', ['研究・設備推移']],
+] as const
+export function pageGroups(section: Section, detail: boolean) {
+  const pages = detail ? detailPages(section) : statisticsPages(section)
+  const groups = detail ? topics[section] : chartTopics
+  if (!groups) return [{ name: '項目', pages }]
+  return groups
+    .map(([name, keys]) => ({
+      name: name as string,
+      pages: (keys as readonly string[]).filter((k) => pages.includes(k)),
+    }))
+    .filter((g) => g.pages.length)
+}
 export type Subject = keyof typeof dataPages
 export const isSubject = (section: Section): section is Subject =>
   section in dataPages

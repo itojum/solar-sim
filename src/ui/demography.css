@@ -15,6 +15,12 @@
   flex-wrap: wrap;
   gap: 10px;
 }
+.census header {
+  height: auto;
+  padding: 0;
+  border: 0;
+  background: none;
+}
 .census header strong {
   font-size: 16px;
   color: #ecf6ff;
@@ -55,10 +61,10 @@
   margin: 6px 0;
   color: #e6f3ff;
 }
-.censusGrid b[data-negative='false'] {
+.censusGrid b[data-negative="false"] {
   color: #7cdebc;
 }
-.censusGrid b[data-negative='true'] {
+.censusGrid b[data-negative="true"] {
   color: #ff9286;
 }
 .census p,

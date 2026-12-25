@@ -1,8 +1,8 @@
-import { useMarkers } from './graphMarkers'
+import { Note } from './Note'
 import { HouseholdPanel } from './HouseholdPanel'
-import { useMemo, useState, useRef, useEffect } from 'react'
-import uPlot from 'uplot'
-import 'uplot/dist/uPlot.min.css'
+import { useMemo, useState } from 'react'
+import { MetricPicker } from './MetricPicker'
+import { LineChart, type Line } from './LineChart'
 import { BriefcaseBusiness } from 'lucide-react'
 import type { Base } from '../sim/types'
 import type { Save } from '../worker/types'
@@ -69,103 +69,38 @@ function LaborChart({
   points: Point[]
   group: (typeof groups)[number]
 }) {
-  const ref = useRef<HTMLDivElement>(null)
-  const [cursor, hover] = useState<number>()
-  const at = points[cursor ?? -1] ?? points.at(-1)
-  const count = useMemo(
-    () =>
-      points.reduce((n, point) => n + Number(point[group.keys[0]] != null), 0),
+  const { days, lines: drawn } = useMemo(
+    () => ({
+      days: points.map((p) => p.day),
+      lines: group.keys.map<Line>((key) => ({
+        key,
+        name: lines[key][0],
+        label: lines[key][0],
+        color: lines[key][1],
+        values: points.map((p) => p[key]),
+      })),
+    }),
     [points, group],
   )
-  const historyPlugins = useMarkers()
-  useEffect(() => {
-    const node = ref.current
-    if (!node || count < 2) return
-    const size = () => ({
-      width: Math.max(1, node.clientWidth),
-      height: Math.max(1, node.clientHeight),
-    })
-    const axis = {
-      stroke: '#a5b8cd',
-      grid: { stroke: '#20364b' },
-      ticks: { show: false },
-      font: '11px sans-serif',
-    }
-    const plot = new uPlot(
-      {
-        plugins: historyPlugins,
-        ...size(),
-        legend: { show: false },
-        cursor: { drag: { x: false, y: false } },
-        scales: {
-          x: { time: false },
-          y: {
-            range: (_, min, max) =>
-              max === 0
-                ? [0, 1]
-                : uPlot.rangeNum(Math.min(0, min), max, 0.1, true),
-          },
-        },
-        axes: [
-          { ...axis, space: 108, values: (_, xs) => xs.map((n) => date(n)) },
-          {
-            ...axis,
-            space: 43,
-            size: 104,
-            values: (_, ys) =>
-              ys.map((n) => (Math.abs(n) >= 1e4 ? amount(n) : pay(n))),
-          },
-        ],
-        series: [
-          {},
-          ...group.keys.map((key) => ({
-            label: lines[key][0],
-            stroke: lines[key][1],
-            width: 2,
-            fill: lines[key][1] + '0b',
-            points: { show: count < 6, size: 5 },
-          })),
-        ],
-        hooks: { setCursor: [(p) => hover(p.cursor.idx ?? undefined)] },
-      },
-      [
-        points.map((p) => p.day),
-        ...group.keys.map((k) => points.map((p) => p[k])),
-      ],
-      node,
-    )
-    const observer = new ResizeObserver(() => plot.setSize(size()))
-    observer.observe(node)
-    return () => {
-      observer.disconnect()
-      plot.destroy()
-    }
-  }, [historyPlugins, points, group, count])
+  const rate = group.keys[0] === 'unemployment'
+  const people = group.unit.startsWith('人')
+  const counted = points.some((p) => p[group.keys[0]] != null)
   return (
-    <>
-      <div className="laborLegend">
-        <time>{at ? date(at.day) : '集計前'}</time>
-        {group.keys.map((k) => (
-          <span key={k} style={{ color: lines[k][1] }}>
-            ━ {lines[k][0]}　{format(at?.[k], k)}
-          </span>
-        ))}
-        <small>{group.unit}</small>
-      </div>
-      {count >= 2 ? (
-        <div
-          ref={ref}
-          className="laborGraph"
-          aria-label={group.name + 'の推移'}
-        />
-      ) : (
-        <p className="laborWaiting">
-          {count === 0 && points.length > 0
-            ? 'この指標の計算に必要な人数がいません。'
-            : '30日ごとに集計し、2回目の記録から推移を表示します。'}
-        </p>
-      )}
-    </>
+    <LineChart
+      title={group.name + 'の推移'}
+      unit={group.unit}
+      days={days}
+      lines={drawn}
+      format={(n) => format(n, group.keys[0])}
+      suffix={rate ? '%' : ''}
+      points={rate}
+      integer={people}
+      waiting={
+        !counted && points.length > 0
+          ? 'この指標の計算に必要な人数がいません。'
+          : '30日ごとに集計し、2回目の記録から推移を表示します。'
+      }
+    />
   )
 }
 
@@ -222,31 +157,23 @@ export function LaborStats({ save, bases, id, part }: Props) {
   const group = groups[view]
   return (
     <div className="laborStats">
-      <div className="an-tools">
-        <strong>
-          <BriefcaseBusiness size={18} />
-          雇用・賃金
-        </strong>
-        {part === 'statistics' && (
-          <a
-            className="sampleReport"
-            target="_blank"
-            rel="noopener"
-            href="/reports/labor38.html"
-          >
-            世界の労働市場と経済成長を200年間比較 ↗
-          </a>
-        )}
-        <span>
-          {current && world.accountsDay != null
-            ? date(world.accountsDay) + ' 決算'
-            : current
-              ? '直近の雇用状況'
-              : vacant
-                ? '有人拠点なし'
-                : '未集計 ・ 次の決算後に表示'}
-        </span>
-      </div>
+      {part !== 'statistics' && (
+        <div className="an-tools">
+          <strong>
+            <BriefcaseBusiness size={18} />
+            雇用・賃金
+          </strong>
+          <span>
+            {current && world.accountsDay != null
+              ? date(world.accountsDay) + ' 決算'
+              : current
+                ? '直近の雇用状況'
+                : vacant
+                  ? '有人拠点なし'
+                  : '未集計 ・ 次の決算後に表示'}
+          </span>
+        </div>
+      )}
       {part !== 'statistics' && (
         <div className="laborSummary">
           {(
@@ -287,7 +214,7 @@ export function LaborStats({ save, bases, id, part }: Props) {
         </div>
       )}
       {part !== 'statistics' && current && (
-        <p className="an-note">
+        <Note>
           雇用者数と失業者数は採用・解雇を反映した人数です。失業率は失業者数を労働人口で割り、人数は集計後に整数に丸めます。平均表示では各期の人数を平均します。
           {!!current.unemployed &&
             current.unemployment != null &&
@@ -299,30 +226,34 @@ export function LaborStats({ save, bases, id, part }: Props) {
                 。求人が十分な拠点では、ほぼ全員が採用されることがあります。
               </strong>
             )}
-        </p>
+        </Note>
       )}
       {part !== 'statistics' && <HouseholdPanel bases={bases} rate={rate} />}
       {part !== 'detail' && (!vacant || points.length > 0) && (
         <section className="laborTrends">
-          <div className="an-switch">
-            {groups.map(({ name }, i) => (
-              <button
-                key={name}
-                aria-pressed={view === i}
-                onClick={() => pick(i)}
-              >
-                {name}
-              </button>
-            ))}
+          <div className="an-tools chartTools">
+            <MetricPicker
+              labels={groups.map((g) => g.name)}
+              value={view}
+              onChange={pick}
+            />
+            <a
+              className="sampleReport"
+              target="_blank"
+              rel="noopener"
+              href="/reports/labor38.html"
+            >
+              世界の労働市場と経済成長を200年間比較 ↗
+            </a>
           </div>
           <LaborChart points={points} group={group} key={view} />
         </section>
       )}
-      <p className="an-note">
+      <Note>
         平均月給は給与総額を給与受取人数で割った金額です。手取りは所得税と医療保険料を差し引いた額です。給与受取人数の記録がないときは雇用者数を使います。
         {part !== 'detail' &&
           '実質月給は各拠点の消費者物価指数で調整します。転職者数は同じ拠点の施設間で内定後に移った人数です。国別の推移には各記録時点の領有拠点を使います。記録がない期間は表示しません。'}
-      </p>
+      </Note>
     </div>
   )
 }

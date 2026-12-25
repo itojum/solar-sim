@@ -2,7 +2,7 @@ import { cameraKeys, renderClock, zoomGestures } from './close/motion'
 import { satelliteDistance } from './satelliteScale'
 import { moons, childrenOf, parentOf } from '../data/moons'
 import { kmAU } from './physical'
-import { annotate, diskRadius } from './physical'
+import { annotate, diskRadius, landmarks } from './physical'
 import { camera, compressedRadius, type View, type Point } from './projection'
 import { routes, projectedPath } from './flights'
 export { compressedRadius } from './projection'
@@ -618,12 +618,16 @@ export function mountSystem(
         factor * zoom,
       )
     else
-      for (const { x, y, id, r } of bodies.reverse()) {
+      for (const { x, y, id, r } of bodies
+        .reverse()
+        .sort(
+          (a, b) => Number(b.id === selected) - Number(a.id === selected),
+        )) {
         if (x < -5 || y < -5 || x > width + 5 || y > height + 5) continue
 
         const active = id === selected
         if (
-          (!layers.labels && !active && id !== hover) ||
+          (!layers.labels && !active && id !== hover && !landmarks.has(id)) ||
           (id === 'moon' && zoom < 1.6 && !active && hover !== id)
         )
           continue
@@ -636,6 +640,7 @@ export function mountSystem(
         let ly = y + r + (active ? 31 : 18)
         if (((id === 'neptune' && ly > 56) || ly > height - 12) && y > r + 29)
           ly = y - r - 17
+        let clear = false
         for (let i = 0; i < 6; i++) {
           if (
             occupied.every(
@@ -646,10 +651,14 @@ export function mountSystem(
                 Math.abs(x - p.x) > p.r * (p.id === 'saturn' ? 2 : 1) + 20 ||
                 Math.abs(ly - p.y) > p.r + 6,
             )
-          )
+          ) {
+            clear = true
             break
+          }
           ly = i === 0 ? y - r - 19 : ly - 22
         }
+        // An unasked name gives way instead of stacking on its neighbours.
+        if (!clear && !layers.labels && !active && id !== hover) continue
         occupied.push([x, ly])
         if (active) {
           ctx.fillStyle = '#092637ef'

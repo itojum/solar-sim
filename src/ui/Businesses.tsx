@@ -22,7 +22,7 @@ import { corporateRate } from '../sim/tax'
 import { shipParts, industrySummary } from '../sim/industry'
 import { processRecipe, products, productionRestriction } from '../sim/products'
 import { date, names, amount } from './common'
-import { headcount, percentPoints, creditAmount } from './credits'
+import { headcount, percentPoints, creditAmount, fineAmount } from './credits'
 import { Combo } from './Combo'
 import { FactoryProfile, RegionalFacilities } from './Factories'
 import {
@@ -593,7 +593,9 @@ export function BusinessDetail({
                       </td>
                       <td className="bizMaterials">
                         {processRecipe(b, i)
-                          .map(([j, n]) => products[j].name + ' ' + quantity(n))
+                          .map(
+                            ([j, n]) => products[j].name + ' ' + fineAmount(n),
+                          )
                           .join('、') || '―'}
                       </td>
                     </tr>
@@ -770,64 +772,14 @@ export function Businesses({
               サービス業　<b>{ledger.services} 件</b>
             </span>
           )}
-          {!!types.length && (
-            <Combo
-              value={kind}
-              aria-label="施設の種類"
-              onChange={(e) => {
-                select(e.target.value)
-                setLabor('全区分')
-                choose('すべて')
-                move(0)
-              }}
-            >
-              <option value="">すべての施設</option>
-              {types.map((name) => (
-                <option key={name} value={name}>
-                  {name}
-                </option>
-              ))}
-            </Combo>
-          )}
         </div>
         {!ledger.rows.length ? (
           <p className="an-note">設置済みの施設や閉鎖記録はありません。</p>
         ) : (
           <>
-            <div
-              className="bizFilters bizLaborFilter"
-              role="group"
-              aria-label="人材区分"
-            >
-              <span>人材区分</span>
-              {laborTypes.map((label) => {
-                const count =
-                  label === '全区分'
-                    ? matching.length
-                    : matching.filter(
-                        (row) => laborType(row.base, row.name) === label,
-                      ).length
-                if (label === '無人施設' && !count && labor !== label)
-                  return null
-                return (
-                  <button
-                    key={label}
-                    aria-pressed={labor === label}
-                    onClick={() => {
-                      setLabor(label)
-                      choose('すべて')
-                      move(0)
-                    }}
-                  >
-                    {label}
-                    <b>{count}</b>
-                  </button>
-                )
-              })}
-            </div>
             <div className="bizTotals">
               <div>
-                現存施設<b>{ofType.length - totals.closed} 件</b>
+                現存施設（閉鎖を除く）<b>{ofType.length - totals.closed} 件</b>
               </div>
               <div>
                 平均稼働率<b>{percent(totals.rate)}</b>
@@ -846,29 +798,93 @@ export function Businesses({
               </div>
             </div>
             <div className="bizBar">
-              <div className="bizFilters" role="group" aria-label="施設の状態">
-                {states.map((s) => {
-                  const count =
-                    s === 'すべて'
-                      ? ofType.length
-                      : ofType.filter((row) => row.state === s).length
-                  if (s === '未集計' && !count) return null
-                  return (
-                    <button
-                      key={s}
-                      data-status={s}
-                      aria-pressed={state === s}
-                      onClick={() => {
-                        choose(s)
-                        move(0)
-                      }}
-                    >
-                      {s}
-                      <b>{count}</b>
-                    </button>
-                  )
-                })}
-              </div>
+              <label>
+                <span>施設</span>
+                <Combo
+                  value={kind}
+                  aria-label="施設の種類"
+                  onChange={(e) => {
+                    select(e.target.value)
+                    setLabor('全区分')
+                    choose('すべて')
+                    move(0)
+                  }}
+                >
+                  <option value="">すべての施設</option>
+                  {types.map((name) => (
+                    <option key={name} value={name}>
+                      {name}
+                    </option>
+                  ))}
+                </Combo>
+              </label>
+              <label className="bizLaborFilter">
+                <span>人材区分</span>
+                <Combo
+                  value={labor}
+                  aria-label="人材区分"
+                  onChange={(e) => {
+                    setLabor(e.target.value as typeof labor)
+                    choose('すべて')
+                    move(0)
+                  }}
+                >
+                  {laborTypes.map((label) => (
+                    <option key={label} value={label}>
+                      {label}（
+                      {label === '全区分'
+                        ? matching.length
+                        : matching.filter(
+                            (row) => laborType(row.base, row.name) === label,
+                          ).length}
+                      件）
+                    </option>
+                  ))}
+                </Combo>
+              </label>
+              <label>
+                <span>状態</span>
+                <Combo
+                  value={state}
+                  aria-label="施設の状態"
+                  onChange={(e) => {
+                    choose(e.target.value)
+                    move(0)
+                  }}
+                >
+                  {states.map((s) => (
+                    <option key={s} value={s}>
+                      {s}（
+                      {s === 'すべて'
+                        ? ofType.length
+                        : ofType.filter((row) => row.state === s).length}
+                      件）
+                    </option>
+                  ))}
+                </Combo>
+              </label>
+              <span className="bizCount">
+                <b>{rows.length}件</b>を表示
+                {state === 'すべて' && totals.closed > 0 && (
+                  <>
+                    （現存{ofType.length - totals.closed}＋閉鎖記録
+                    {totals.closed}）
+                  </>
+                )}
+              </span>
+              {(kind || labor !== '全区分' || state !== 'すべて') && (
+                <button
+                  className="an-action"
+                  onClick={() => {
+                    select('')
+                    setLabor('全区分')
+                    choose('すべて')
+                    move(0)
+                  }}
+                >
+                  絞り込みを解除
+                </button>
+              )}
               {max > 0 && (
                 <div className="bizPages">
                   <button

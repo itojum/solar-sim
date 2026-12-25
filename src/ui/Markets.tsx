@@ -1,8 +1,8 @@
-import { useMarkers } from './graphMarkers'
+import { Note } from './Note'
 import { ProductCosts, ProductView } from './Accounts'
 import { products, retention } from '../sim/products'
-import { useEffect, useRef, useMemo, useState } from 'react'
-import uPlot from 'uplot'
+import { useMemo, useState } from 'react'
+import { LineChart, type Line } from './LineChart'
 import { resources, resourceNames } from '../sim/core'
 import type { Resource } from '../sim/types'
 import type { Save } from '../worker/types'
@@ -25,69 +25,42 @@ function PriceHistory({
   body: string
   r: Resource
 }) {
-  const ref = useRef<HTMLDivElement>(null)
-  const day = save.world.markets?.[body]?.day
-  const historyPlugins = useMarkers()
-  useEffect(() => {
-    const node = ref.current
-    if (!node) return
-    const money = (n?: number) =>
-      n == null ? null : n * (save.world.usdPerCr ?? 1)
+  const { world, series } = save
+  const day = world.markets?.[body]?.day
+  const { days, lines } = useMemo(() => {
+    const rate = world.usdPerCr ?? 1
+    const money = (n?: number) => (n == null ? null : n * rate)
     const i = resources.indexOf(r)
     const ids = body === 'earth' ? [body] : [body, 'earth']
-    const points = save.series.filter((s) => s.prices?.[body] && s.day < day!)
+    const points =
+      day == null ? [] : series.filter((s) => s.prices?.[body] && s.day < day)
     const days = points.map((s) => s.day)
-    if (day !== undefined) days.push(day)
-    if (days.length < 2) {
-      node.textContent = '次回の市況更新から価格推移を表示します。'
-      return
-    }
-    node.textContent = ''
-    const axis = {
-      stroke: '#99adc5',
-      ticks: { show: false },
-      grid: { stroke: '#21364b' },
-      font: '11px sans-serif',
-    }
-    const size = () => ({ width: node.clientWidth, height: node.clientHeight })
-    const plot = new uPlot(
-      {
-        plugins: historyPlugins,
-        ...size(),
-        legend: { show: false },
-        scales: { x: { time: false } },
-        axes: [
-          { ...axis, space: 110, values: (_, xs) => xs.map((x) => date(x)) },
-          { ...axis, size: 100 },
-        ],
-        series: [
-          {},
-          ...ids.map((id, k) => ({
-            label: names[id],
-            stroke: k ? '#91a7c0' : colors[r],
-            width: 2,
-            points: { show: days.length < 4 },
-          })),
-        ],
-      },
-      [
-        days,
-        ...ids.map((id) => [
+    if (day != null) days.push(day)
+    return {
+      days,
+      lines: ids.map<Line>((id, k) => ({
+        key: id,
+        name: names[id],
+        label: names[id] + (k ? '（比較）' : ''),
+        color: k ? '#91a7c0' : colors[r],
+        emphasis: ids.length > 1 ? (k ? 'other' : 'main') : undefined,
+        values: [
           ...points.map((s) => money(s.prices?.[id]?.[i])),
-          money(save.world.markets?.[id]?.prices[r]),
-        ]),
-      ],
-      node,
-    )
-    const observer = new ResizeObserver(() => plot.setSize(size()))
-    observer.observe(node)
-    return () => {
-      observer.disconnect()
-      plot.destroy()
+          money(world.markets?.[id]?.prices[r]),
+        ],
+      })),
     }
-  }, [historyPlugins, body, save, r, day])
+  }, [world, series, body, r, day])
   return (
-    <div className="marketPlot" ref={ref} aria-label="現地の資源価格推移" />
+    <LineChart
+      title={resourceNames[r] + 'の単価推移'}
+      unit="Cr / 単位"
+      days={days}
+      lines={lines}
+      format={(n) => fmt(n) + ' Cr'}
+      close
+      waiting="次回の市況更新から価格推移を表示します。"
+    />
   )
 }
 type Props = {
@@ -155,13 +128,7 @@ export function Markets({ save, body, openBase, openShip }: Props) {
                         </button>
                       </td>
                       <td>{unitCredits(m.prices[k], rate)}</td>
-                      <td>
-                        {freight == null
-                          ? '―'
-                          : freight > 0 && freight < 0.01
-                            ? freight.toPrecision(2)
-                            : unitCredits(freight, 1)}
-                      </td>
+                      <td>{freight == null ? '―' : unitCredits(freight, 1)}</td>
                       <td>
                         {m.unitCost?.[k] == null || !m.demand[k] || !m.supply[k]
                           ? '―'
@@ -178,9 +145,9 @@ export function Markets({ save, body, openBase, openShip }: Props) {
               </tbody>
             </table>
           </div>
-          <p className="an-note">
+          <Note>
             資源を選ぶと生産国の割合と原価の内訳を表示します。価格の推移は「統計」から確認できます。供給原価は利用可能な在庫と今後90日間の余剰生産分を合わせた平均原価です。市場では供給原価と基準単価をもとに需給や競争を反映し、直接輸送費を一度だけ加えます。需要は目標備蓄と90日分の不足から算出します。
-          </p>
+          </Note>
           <ProductCosts bases={bases} pick={pick} rate={rate} />
           <h3>
             {names[body]}発着の交易便　<span>予定利益</span>
@@ -312,10 +279,7 @@ export function MarketHistory({ save, body }: Pick<Props, 'save' | 'body'>) {
           ))}
         </div>
       </div>
-      <section className="marketTrend">
-        <strong>{resourceNames[r]}の単価推移（Cr）</strong>
-        <span style={{ color: colors[r] }}>━ {names[body]}</span>
-        {body !== 'earth' && markets.earth && <span>━ 地球</span>}
+      <section className="marketTrend" aria-label="現地の資源価格推移">
         <PriceHistory save={save} body={body} r={r} />
       </section>
     </>

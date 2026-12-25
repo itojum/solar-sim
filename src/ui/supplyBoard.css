@@ -19,7 +19,7 @@
   text-align: left;
   justify-content: stretch;
 }
-.supplyBoard .sbKeys button:is(:hover, [aria-pressed='true']) {
+.supplyBoard .sbKeys button:is(:hover, [aria-pressed="true"]) {
   border-color: var(--an-active);
   background: #16314a;
 }

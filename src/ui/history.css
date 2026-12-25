@@ -14,7 +14,7 @@
   line-height: 1.55;
 }
 .event[data-grouped] > div::after {
-  content: '　内訳 ›';
+  content: "　内訳 ›";
   color: #6edfff;
   font-size: 0.9em;
   white-space: nowrap;
@@ -117,4 +117,41 @@
   .journalList button.event > div {
     grid-column: 1/-1;
   }
+}
+
+/* The marks belong to every chart below: one slim row above them. */
+.plotLegend {
+  justify-content: flex-end;
+  padding-bottom: 8px;
+  margin-top: -6px;
+  font-size: 13px;
+}
+.stateSwitch {
+  gap: 9px;
+  font-size: 13px;
+  color: #d9e6f4;
+}
+.stateSwitch i {
+  position: relative;
+  width: 30px;
+  height: 17px;
+  border-radius: 9px;
+  background: #35485e;
+}
+.stateSwitch i:after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  background: #dbe6f2;
+  transition: translate 0.14s;
+}
+.stateSwitch[aria-checked="true"] i {
+  background: #2c8db0;
+}
+.stateSwitch[aria-checked="true"] i:after {
+  translate: 13px 0;
 }

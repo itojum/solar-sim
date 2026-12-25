@@ -111,8 +111,10 @@ it('preserves the selected historical scope even when ownership changes, without
     expect(page('f0')).toContain(v)
   expect(page('f0')).not.toContain('1,001 人')
   expect(page('earth')).toContain('1,001 人')
-  expect(page('b0')).not.toContain('労働人口・雇用の推移')
-  expect(pay(0.0000000123)).not.toBe('0')
+  // The base has no records of its own before this closing.
+  expect(page('b0')).toContain('30日ごとに')
+  expect(pay(0.0000123)).not.toBe('0')
+  expect(pay(0.0000000123)).toBe('0')
 })
 it('renders actual labor snapshots for countries, bodies and bases', () => {
   const world = createWorld(72)

@@ -147,7 +147,7 @@
   background: var(--an-line, #8883);
 }
 .ctAxisTrack::after {
-  content: '';
+  content: "";
   position: absolute;
   left: 50%;
   top: -3px;
@@ -239,7 +239,7 @@
   border-radius: 3px;
 }
 .ctRelation > span::after {
-  content: '';
+  content: "";
   position: absolute;
   left: 50%;
   top: -3px;

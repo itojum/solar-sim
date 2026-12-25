@@ -25,6 +25,18 @@ export const diskRadius = (id: string, pxAU: number) =>
   (radius[id] / kmAU) * pxAU
 import type { Marker } from './picking'
 const tau = 2 * Math.PI
+// Named without asking, wherever the name does not cover another one.
+export const landmarks = new Set([
+  'sun',
+  'mercury',
+  'venus',
+  'earth',
+  'mars',
+  'jupiter',
+  'saturn',
+  'uranus',
+  'neptune',
+])
 const tones: Record<string, string> = {
   ...Object.fromEntries(Object.entries(moons).map(([id, m]) => [id, m.color])),
   sun: '#ffcc71',
@@ -144,7 +156,7 @@ export function annotate(
   for (const m of list) {
     const { x, y, id, r } = m
     const active = id === selected || id === hover
-    if (!labels && !active) continue
+    if (!labels && !active && !landmarks.has(id)) continue
     const tiny = r < 3,
       icon = tiny && width > 550
     const color = active ? '#5edeff' : tones[id]
@@ -194,7 +206,7 @@ export function annotate(
       }
       if (best <= dist + 22) break
     }
-    if (best > 9000) continue
+    if (best > 9000 || (!labels && !active && best >= 1000)) continue
     occupied.push({ x: X, y: Y, w })
     const dir = Math.atan2(Y - y, X - x)
     c.strokeStyle = active ? color : color + '99'

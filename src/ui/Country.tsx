@@ -5,6 +5,7 @@ import { creditAmount } from './credits'
 import { Biography, Priorities } from './Observation'
 import { enterprises } from '../sim/factories'
 import { Living } from './Living'
+import { Note } from './Note'
 import { useState, type ReactNode } from 'react'
 import {
   ArrowUpRight,
@@ -777,7 +778,7 @@ function Diplomacy({ w, f, goNation, goBody, goPage }: Profile) {
             <tr>
               {[
                 '相手国',
-                '外交関係',
+                '友好度（−100〜＋100）',
                 '通商関係',
                 '技術交流',
                 '相手国の通商方針',
@@ -832,9 +833,9 @@ function Diplomacy({ w, f, goNation, goBody, goPage }: Profile) {
           </tbody>
         </table>
       </div>
-      <p className="an-note">
+      <Note title="外交関係と技術交流の見方">
         外交関係は−100から＋100の範囲です。中央の目盛りは中立を表します。通商協定があり関係が＋50以上で共同研究、自由貿易以上で＋72以上なら防衛研究も対象になります。
-      </p>
+      </Note>
       <Recent
         title="最近の外交"
         w={w}
@@ -915,9 +916,6 @@ export function Country({
             : Overview
   return (
     <div className="ctReport">
-      {page === '外交' && (
-        <Sovereignty key={f.id} w={w} f={f} goNation={goNation} send={send} />
-      )}
       {!f.mergedInto && (
         <View
           w={w}
@@ -927,6 +925,9 @@ export function Country({
           goNation={goNation}
           goPage={goPage}
         />
+      )}
+      {page === '外交' && (
+        <Sovereignty key={f.id} w={w} f={f} goNation={goNation} send={send} />
       )}
     </div>
   )

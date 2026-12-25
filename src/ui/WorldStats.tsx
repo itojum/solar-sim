@@ -1,11 +1,11 @@
+import { Note } from './Note'
 import { industryNames } from '../data/industries'
-import { useMarkers } from './graphMarkers'
 import { LaborStats } from './LaborStats'
 import { Living } from './Living'
 import { Combo } from './Combo'
-import { useEffect, useMemo, useRef, useState } from 'react'
-import uPlot from 'uplot'
-import 'uplot/dist/uPlot.min.css'
+import { useMemo, useState } from 'react'
+import { LineChart, type Line } from './LineChart'
+import { creditAmount, fineAmount, headcount, percentPoints } from './credits'
 import {
   ChevronRight,
   Orbit,
@@ -23,7 +23,7 @@ import { worldCpi } from '../sim/cpi'
 import { annualNote, recentNote, indicatorsFor, priceNote } from './indicators'
 import { stats } from '../sim/economy'
 import { entities, productSummary } from './accountData'
-import { amount, date, events, FlagName, names, planets } from './common'
+import { date, events, FlagName, names, planets } from './common'
 import './worldStats.css'
 
 type Props = {
@@ -39,25 +39,12 @@ const cyan = '#60dafa',
   gold = '#ffbd73',
   green = '#65e2b7',
   pink = '#fa907e'
-const format = new Intl.NumberFormat('ja-JP', { maximumFractionDigits: 3 })
 const baseNote =
   'IMFの2026年世界名目GDP推計を基に、開始時の地球のGDPを約128.00兆Crに設定しています。'
-const tiny = new Intl.NumberFormat('ja-JP', { maximumSignificantDigits: 4 })
-const precise = (n: number) =>
-  Math.abs(n) < 1 ? tiny.format(n) : format.format(n)
-const compact = (v: number | null | undefined) =>
-  v == null
-    ? '―'
-    : Math.abs(v) >= 1e16
-      ? (v / 1e16).toFixed(2) + '京'
-      : Math.abs(v) >= 1e12
-        ? (v / 1e12).toFixed(2) + '兆'
-        : Math.abs(v) < 1000
-          ? precise(v)
-          : amount(v)
-const exact = (v: number | null | undefined) => (v == null ? '―' : precise(v))
+const compact = creditAmount
+const exact = fineAmount
 const pct = (v: number | null | undefined) =>
-  v == null ? '―' : (v > 0 ? '+' : '') + exact(v) + '%'
+  v == null ? '―' : (v >= 0.005 ? '+' : '') + percentPoints(v)
 const cutoff = (w: World, years: number) =>
   years ? w.day - years * YEAR : -Infinity
 const sum = (record?: Record<string, number>, offEarth = false) => {
@@ -71,12 +58,23 @@ const growth = (n: number | null, p?: number | null) =>
 
 // Retain a lookback before the visible interval. A moving index keeps annual
 // comparisons linear, including sparse years and intervention-day samples.
-function history(save: Save, years: number, offEarth: boolean) {
+// Charts stop at the last closing, the date of the GDP and price lines beside
+// them; the overview reads the present day.
+function history(
+  save: Save,
+  years: number,
+  offEarth: boolean,
+  closing = false,
+) {
   const w = save.world,
     start = cutoff(w, years)
   const rows: { day: number; pop: number | null; deltaPop: number | null }[] =
     []
   let prev = 0
+  const end =
+    closing && w.accountsDay != null && w.accountsDay > START_DAY
+      ? w.accountsDay
+      : w.day
   function append(day: number, pop: number | null) {
     if (day <= (rows.at(-1)?.day ?? -Infinity)) return
     const target = day - YEAR
@@ -90,7 +88,7 @@ function history(save: Save, years: number, offEarth: boolean) {
     rows.push({ day, pop, deltaPop: growth(pop, prior?.pop) })
   }
   for (const s of save.series) {
-    if (s.day < start - YEAR - 32 || s.day >= w.day) continue
+    if (s.day < start - YEAR - 32 || s.day > end || s.day >= w.day) continue
     const residents =
       sum(s.population, offEarth) ??
       (!offEarth && Object.keys(s.data).length
@@ -98,11 +96,17 @@ function history(save: Save, years: number, offEarth: boolean) {
         : null)
     append(s.day, residents)
   }
-  append(w.day, sum(bodyPopulation(w), offEarth))
+  if (end >= w.day || !rows.length)
+    append(w.day, sum(bodyPopulation(w), offEarth))
   return rows.filter((r) => r.day >= start)
 }
 const percentage = (n?: number) => (n == null ? null : 100 * n)
-function economics(save: Save, years: number, off: boolean, averaged: boolean) {
+export function economics(
+  save: Save,
+  years: number,
+  off: boolean,
+  averaged: boolean,
+) {
   const w = save.world,
     rate = w.usdPerCr ?? 1
   let nominal = 0,
@@ -232,123 +236,52 @@ function Graph({
   title: string
   rate: boolean
 }) {
-  const node = useRef<HTMLDivElement>(null)
-  const [hover, select] = useState<number>()
-  const point: Row | undefined = rows[hover ?? -1] ?? rows.at(-1)
-  const ready = useMemo(
-    () =>
-      rows.filter((r) => lines.some(([field]) => r[field] != null)).length > 1,
+  const { days, drawn } = useMemo(
+    () => ({
+      days: rows.map((r) => r.day),
+      drawn: lines.map<Line>(([field, label, color]) => ({
+        key: field,
+        name: label,
+        label,
+        color,
+        values: rows.map((r) => r[field] ?? null),
+      })),
+    }),
     [rows, lines],
   )
-  const historyPlugins = useMarkers()
-  useEffect(() => {
-    const el = node.current
-    if (!el || !ready) return
-    const axis = {
-      stroke: '#a7bed3',
-      font: '12px sans-serif',
-      ticks: { show: false },
-      grid: { stroke: '#25384c', width: 1 },
-    }
-    const size = () => ({ width: el.clientWidth, height: el.clientHeight })
-    const plot = new uPlot(
-      {
-        plugins: historyPlugins,
-        ...size(),
-        legend: { show: false },
-        scales: { x: { time: false } },
-        axes: [
-          { ...axis, space: 98, values: (_, xs) => xs.map((x) => date(x)) },
-          {
-            ...axis,
-            size: 98,
-            space: 44,
-            values: (_, ys) => {
-              const strings = ys.map((y) =>
-                rate ? exact(y) + '%' : compact(y),
-              )
-              if (new Set(strings).size === ys.length) return strings
-              const max = Math.max(...ys.map(Math.abs))
-              const scale =
-                max >= 1e12 ? 1e12 : max >= 1e8 ? 1e8 : max >= 1e4 ? 1e4 : 1
-              const suffix = rate
-                ? '%'
-                : scale === 1e12
-                  ? '兆'
-                  : scale === 1e8
-                    ? '億'
-                    : scale === 1e4
-                      ? '万'
-                      : ''
-              return ys.map((y) => Number((y / scale).toPrecision(9)) + suffix)
-            },
-          },
-        ],
-        cursor: { drag: { x: false, y: false }, points: { size: 6 } },
-        series: [
-          {},
-          ...lines.map(([, label, stroke]) => ({
-            label,
-            stroke,
-            width: 2,
-            points: { show: rows.length < 5, size: 5 },
-          })),
-        ],
-        hooks: { setCursor: [(p) => select(p.cursor.idx ?? undefined)] },
-      },
-      [
-        rows.map((r) => r.day),
-        ...lines.map(([field]) => rows.map((r) => r[field] ?? null)),
-      ],
-      el,
-    )
-    const observer = new ResizeObserver(() => plot.setSize(size()))
-    observer.observe(el)
-    return () => {
-      observer.disconnect()
-      plot.destroy()
-    }
-  }, [historyPlugins, rows, lines, rate, ready])
+  const people = lines === population,
+    index = lines === prices
   return (
-    <section className="wsGraph">
-      <div className="wsHeading">
-        <b>{title}</b>
-        {point && <time>{date(point.day)}</time>}
-      </div>
-      <div className="wsLegend">
-        {lines.map(([field, label, c]) => (
-          <span key={field} style={{ color: c }}>
-            {label}{' '}
-            <strong>
-              {!point
-                ? '―'
-                : rate
-                  ? pct(point[field])
-                  : point[field] == null
-                    ? '―'
-                    : exact(point[field])}
-            </strong>
-          </span>
-        ))}
-      </div>
-      {ready ? (
-        <div ref={node} className="an-chart" aria-label={title} />
-      ) : (
-        <div className="wsWaiting">
-          <small>
-            {rate
-              ? '約1年前と比較できる記録が2点そろうと推移を表示します。'
-              : lines === tradeLines
-                ? '30日ごとに国際貿易額を集計し、2点目から推移を表示します。'
-                : lines === economy
-                  ? '30日ごとにGDPを集計し、2点目から推移を表示します。'
-                  : lines === prices
-                    ? '物価の記録が2回分そろうと推移を表示します。'
-                    : '次の記録から人口の変化を表示します。'}
-          </small>
-        </div>
-      )}
-    </section>
+    <LineChart
+      title={title}
+      days={days}
+      lines={drawn}
+      format={(n) =>
+        rate
+          ? pct(n)
+          : people
+            ? headcount(n)
+            : index
+              ? exact(n)
+              : compact(n) + ' Cr'
+      }
+      suffix={rate ? '%' : ''}
+      points={rate}
+      integer={people}
+      close={index}
+      gap={rate ? '1年前の記録がなく比較できません' : undefined}
+      waiting={
+        rate
+          ? '約1年前と比較できる記録が2点そろうと推移を表示します。'
+          : lines === tradeLines
+            ? '30日ごとに国際貿易額を集計し、2点目から推移を表示します。'
+            : lines === economy
+              ? '30日ごとにGDPを集計し、2点目から推移を表示します。'
+              : lines === prices
+                ? '物価の記録が2回分そろうと推移を表示します。'
+                : '次の記録から人口の変化を表示します。'
+      }
+    />
   )
 }
 type Scope = 'nation' | 'body'
@@ -579,7 +512,10 @@ function Overview(props: View & { charts: boolean }) {
     w = save.world
   const [off, without] = useState(false),
     [rate, asRate] = useState(false)
-  const rows = useMemo(() => history(save, years, off), [save, years, off])
+  const rows = useMemo(
+    () => history(save, years, off, charts),
+    [save, years, off, charts],
+  )
   const macro = useMemo(
     () => economics(save, charts ? years : 2, off, !!props.averaged),
     [save, charts, years, off, props.averaged],
@@ -626,7 +562,7 @@ function Overview(props: View & { charts: boolean }) {
             ))}
           </div>
         )}
-        <time>{date(w.day)}</time>
+        {!charts && <time>{date(w.day)} 現在</time>}
       </div>
       {!charts && <Living bases={bases} rate={w.usdPerCr ?? 1} />}
       {!charts && (
@@ -744,12 +680,12 @@ function Overview(props: View & { charts: boolean }) {
         )
       )}
       {charts && !off && <IndustryMix save={save} years={years} />}
-      <p className="an-note">
+      <Note>
         人口は軌道拠点を含む居住者数です。GDPは30日分の付加価値を年換算します。実質額は財と8種のサービスを共通の基準価格で、研究・大学支出を各拠点のCPIで評価します。人口は約1年前の記録と比較します。
         {props.averaged ? annualNote : recentNote}
         {priceNote}
         {baseNote}
-      </p>
+      </Note>
       {charts ? null : !off ? (
         <div className="wsPair">
           <Leaderboard
@@ -1229,9 +1165,9 @@ function TradeHistory({ save, years }: View) {
         rate={false}
         title="国際貿易額の推移（年換算・Cr）"
       />
-      <p className="an-note">
+      <Note>
         各天体の国際輸出額を合計します。輸入額や関税は加算せず、1回の取引を一度だけ数えます。
-      </p>
+      </Note>
     </>
   )
 }

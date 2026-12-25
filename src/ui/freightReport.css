@@ -31,3 +31,9 @@
 .freightLog .loss {
   color: #ffa590;
 }
+.freightLog table {
+  height: auto;
+}
+.freightLog th {
+  min-width: 5.5em;
+}

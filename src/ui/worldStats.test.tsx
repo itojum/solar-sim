@@ -123,7 +123,7 @@ it('computes GDP per resident at closing and counts each export once in displaye
     ],
   }
   expect(page(save, '全体像')).toContain('0.0125 Cr')
-  expect(page(save, '貿易推移')).toContain('<strong>32</strong>')
+  expect(page(save, '貿易推移')).toContain('>32 Cr</b>')
 })
 it('shows the industry estimates from the last closing in the all-years view', () => {
   const world = createWorld(2026)

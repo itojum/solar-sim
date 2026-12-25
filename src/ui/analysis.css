@@ -1,6 +1,6 @@
 .an {
   --an-stroke: #24364c;
-  --an-muted: #98acc2;
+  --an-muted: #adbfd3;
   --an-active: #5bd9ff;
   color: #eef6ff;
   font-size: 14px;
@@ -57,7 +57,7 @@
   border-radius: 5px;
   line-height: 1.35;
 }
-.an-switch button[aria-pressed='true'],
+.an-switch button[aria-pressed="true"],
 .an .an-action {
   background: #173448;
   color: var(--an-active);
@@ -117,7 +117,7 @@
   border-radius: 0;
   border-bottom: 1px solid #1d2c3f;
 }
-.an-ranking button[aria-pressed='false'] {
+.an-ranking button[aria-pressed="false"] {
   opacity: 0.4;
 }
 .an-ranking button:disabled {
@@ -381,7 +381,7 @@
 .analysisNav nav button {
   color: #a8bdd2;
 }
-.analysisNav nav button[aria-pressed='true'] {
+.analysisNav nav button[aria-pressed="true"] {
   background: #1a394e;
   color: #78e2ff;
   font-weight: 600;
@@ -418,4 +418,64 @@
 }
 .regionLinks button:hover {
   background: #20455e;
+}
+
+.noteBox {
+  margin: 14px 0;
+}
+.noteBox > summary {
+  width: max-content;
+  padding: 3px 0;
+  font-size: 13px;
+}
+.noteBox > div {
+  max-width: 92ch;
+  padding: 6px 0 2px;
+  line-height: 1.85;
+}
+.metricPicker .combo {
+  min-width: 190px;
+}
+.an .chartTools {
+  gap: 10px 16px;
+  margin-bottom: 12px;
+}
+.keyLine {
+  flex: none;
+  width: 18px;
+  height: 4px;
+  border-radius: 2px;
+}
+.an-trendLegend {
+  align-items: center;
+  max-height: 132px;
+  margin: 8px 0 4px;
+  overflow: auto;
+}
+.an-trendLegend > span {
+  width: 100%;
+  font-size: 13px;
+  color: var(--an-muted);
+}
+.an-trendLegend button {
+  gap: 9px;
+  padding: 5px 11px;
+}
+.an-trendLegend button[data-main] {
+  border: 2px solid var(--an-active);
+  background: #17384e;
+}
+.an-trendLegend em {
+  padding: 0 6px;
+  border-radius: 4px;
+  background: var(--an-active);
+  color: #06202e;
+  font-size: 12px;
+  font-style: normal;
+  font-weight: 700;
+}
+
+.an table .figure {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
 }

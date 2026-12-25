@@ -45,6 +45,10 @@ const labels = {
   owners: '植民地の勢力色',
   belt: '小惑星帯',
 }
+// How much simulated time one real second covers.
+const paces = ['', '1時間', '7日', '30日', '180日', '最高速']
+const pace = (speed: number) =>
+  speed === 5 ? '最高速' : '1秒で' + paces[speed]
 const titles = {
   analysis: '統計',
   settings: '設定',
@@ -316,32 +320,26 @@ function App() {
         >
           {speed ? <Pause fill="currentColor" /> : <Play fill="currentColor" />}
         </button>
+        <small>1秒で</small>
         {[1, 2, 3, 4, 5].map((i) => (
           <button
             key={i}
             aria-pressed={speed === i}
+            aria-label={'速度' + i + '、' + pace(i)}
             className={i === preset ? 'active' : ''}
             onClick={() => rate(i)}
-            title={
-              [
-                '',
-                '1時間 / 秒',
-                '7日 / 秒',
-                '30日 / 秒',
-                '180日 / 秒',
-                '最高速',
-              ][i]
-            }
+            title={'速度' + i + '（' + i + 'キー）: ' + pace(i)}
           >
             {i}
+            <small>{paces[i]}</small>
           </button>
         ))}
       </div>
-      <span className="status">
+      <span className="status" data-running={!!speed} role="status">
         {speed ? (
           <>
             <ChevronsRight size={17} />
-            {['', '1時間/秒', '7日/秒', '30日/秒', '180日/秒', '最高速'][speed]}
+            進行中
           </>
         ) : (
           <>
@@ -389,6 +387,7 @@ function App() {
           </button>
           <button title="設定" onClick={() => open('settings')}>
             <Settings />
+            <span>設定</span>
           </button>
         </nav>
       </header>
@@ -509,6 +508,7 @@ function App() {
               onClick={() => open('analysis', { section: '歴史' })}
             >
               <Maximize2 />
+              すべて見る
             </button>
           </div>
           {!collapsed && (
@@ -569,7 +569,7 @@ function App() {
                     className="dashboardStamp"
                     title="表示データは自動更新されます"
                   >
-                    {snap ? date(snap.world.day) + ' 集計' : '集計中'}
+                    {snap ? '表示 ' + date(snap.world.day) : '読込中'}
                   </small>
                 </>
               ) : (

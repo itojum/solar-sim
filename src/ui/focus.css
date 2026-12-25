@@ -29,8 +29,8 @@ button.bodyFocus {
   border-radius: 3px;
   padding: 1px 4px;
 }
-.bodyFocus[aria-pressed='true'],
-.framing .followBody[aria-pressed='true'] {
+.bodyFocus[aria-pressed="true"],
+.framing .followBody[aria-pressed="true"] {
   color: var(--accent);
   background: #103247;
   box-shadow: inset 0 0 0 1px #2d6078;

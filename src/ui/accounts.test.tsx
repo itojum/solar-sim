@@ -28,10 +28,10 @@ test('all commodities visible on day one before GDP is available', () => {
     />,
   )
   expect(html).toContain('1期（30日）')
-  expect(html).toContain('<th>在庫量</th>')
+  expect(html).toContain('<th>在庫量<small>単位</small></th>')
   for (const label of [
     '残り日数',
-    'うち契約受注',
+    '契約受注',
     '予測需要',
     '生産計画',
     '原価・採算',
@@ -376,7 +376,7 @@ test('places current economic and international ledgers in detail and historical
   expect(detail).not.toContain('名目・実質GDPの推移')
   const financial = render('statistics', false)
   expect(financial).toContain('名目・実質GDPの推移（年換算 Cr）')
-  expect(financial).toContain('名目GDP 0.0642')
+  expect(financial).toMatch(/名目GDP[^]*?0\.06 Cr/)
   expect(financial).not.toMatch(/品目別需給|acctKPIs/)
   expect(financial).toContain('GDPデフレーター')
   expect(financial).toContain('物価指数の推移')
@@ -388,7 +388,7 @@ test('places current economic and international ledgers in detail and historical
   const history = render('statistics', true)
   expect(history).not.toMatch(/直近の国際取引|国際取引の累計/)
   expect(history).toContain('輸出入・貿易収支の推移（年換算 Cr）')
-  expect(history).toContain('貿易収支 -100')
+  expect(history).toMatch(/貿易収支<[^]*?-100 Cr/)
   expect(history).toContain('an-chart')
   for (const page of [detail, financial, trade, history])
     expect(page).not.toMatch(/米ドル|NaN|undefined|Infinity/)
@@ -449,7 +449,7 @@ test('inventory consolidates active forecasts without treating contract demand a
       openBase={() => {}}
     />,
   )
-  for (const v of ['45日', '&lt;0.0001', '2,000京', '契約受注', '原価・採算'])
+  for (const v of ['45日', '2,000京', '契約受注', '原価・採算'])
     expect(html).toContain(v)
   expect(html).not.toMatch(/NaN|undefined|Infinity|0\.00000000/)
   const details = renderToStaticMarkup(

@@ -237,3 +237,23 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* Chosen bodies sit in one line above the plot. */
+.bs-plot {
+  display: block;
+}
+.bs-series {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 16px;
+  max-height: none;
+}
+.bs-series button {
+  width: auto;
+  gap: 8px;
+  padding: 4px 6px;
+  border: 0;
+}
+.bs-series button:disabled {
+  opacity: 1;
+}

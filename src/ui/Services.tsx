@@ -1,3 +1,4 @@
+import { Note } from './Note'
 import type { Base, World } from '../sim/types'
 import { services } from '../sim/services'
 import { techs, techNames } from '../sim/core'
@@ -101,9 +102,9 @@ export function Services({ bases, w }: { bases: Base[]; w: World }) {
           </table>
         </div>
       )}
-      <p>
+      <Note>
         待機には費用を負担できない分も含みます。情報通信は国内の遠隔提供で利用量が現地の供給能力を超える場合があります。必要量のうち家計が購入を希望する分が注文です。充足率は利用量を必要量で割った値です。各拠点の雇用や収支は「施設」で確認できます。
-      </p>
+      </Note>
     </section>
   )
 }

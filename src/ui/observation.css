@@ -92,7 +92,7 @@ aside .scopeSwitch {
   cursor: pointer;
   font-size: 13px;
 }
-.scopeSwitch [aria-pressed='true'] {
+.scopeSwitch [aria-pressed="true"] {
   color: #7ce0ff;
   background: #15384c;
   border-radius: 4px;
