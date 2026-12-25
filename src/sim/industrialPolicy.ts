@@ -157,7 +157,7 @@ export function buildFactory(w: World, b: Base, f: Faction) {
     buyMaterial(b, f, { factory: name }, (jobUnits(project) * work) / months)
   if (!isDone(project.progress, months)) return
   b.factories!.push(name)
-  commission(b, project)
+  commission(b, f, project)
   delete b.factoryProject
   record(
     w,

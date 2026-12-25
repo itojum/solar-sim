@@ -14,6 +14,15 @@ function market() {
   for (const c of [a, b]) {
     recruit(c, 1)
     c.labor!.unemployed = 0
+    // Mines open with spare capacity. Start this market from a healthy one.
+    const mine = c.businesses!.採掘場
+    Object.assign(mine, {
+      losses: 0,
+      rate: 1,
+      state: '稼働',
+      jobs: mine.workers,
+      openings: mine.workers,
+    })
     const p = c.plant!
     for (const i of items) {
       p.available![i] = 100

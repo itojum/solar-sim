@@ -1,4 +1,7 @@
 import { expect, it } from 'vitest'
+import { commission } from './investment'
+import { outsideShare, payFunds } from './equity'
+import { settleCash } from './business'
 import { buyMaterial, jobUnits, materialUnits } from './building'
 import { material } from './materialId'
 import { materialBills } from './invoices'
@@ -105,4 +108,47 @@ it('gives old colonies without a kiln one kit made from their own stores', () =>
   const kit = site.kit
   equipKilns(w)
   expect(site.kit).toBe(kit)
+})
+
+it('returns dividends to the funds that paid for a factory', () => {
+  const w = world(),
+    b = w.bases.b0,
+    f = w.factions[b.ownerId]
+  for (let i = 0; i < 30; i++) step(w)
+  const p = b.plant!,
+    funds = f.budget!.finance!
+  funds.cash = 100 * f.budget!.trend
+  p.stock[material] = 1e6
+  p.buildGrant = 0
+  for (const x of Object.values(b.businesses!)) x.reserves = 0
+  const project = (b.factoryProject = {
+    name: '医薬品工場',
+    months: 10,
+    progress: 0,
+    cost: { water: 1, food: 0, metal: 1, energy: 1, fuel: 1 },
+  } as NonNullable<typeof b.factoryProject>)
+  const cash = funds.cash
+  if (f.bank) f.bank.crisis = true
+  expect(buyMaterial(b, f, { factory: project.name }, 10)).toBeCloseTo(1)
+  expect(project.outside).toBeGreaterThan(0)
+  expect(cash - funds.cash).toBeCloseTo(project.outside!, 3)
+  const before = funds.cash
+  commission(b, f, project)
+  const x = b.businesses!.医薬品工場
+  expect(before - funds.cash).toBeCloseTo(x.reserves, 3)
+  expect(x.outside).toBeCloseTo(project.outside! + x.reserves, 3)
+  // A year of good profits: owners and funds divide what is paid out.
+  Object.assign(x, { capacity: 10, profit: 1000, reserves: 10, payroll: 0 })
+  b.dividends = 0
+  settleCash(b, x)
+  const share = outsideShare(x)
+  expect(share).toBeGreaterThan(0)
+  expect(b.fundDividends! / (b.fundDividends! + b.dividends!)).toBeCloseTo(
+    share,
+  )
+  const held = funds.cash,
+    due = b.fundDividends!
+  payFunds(b, f)
+  expect(funds.cash - held).toBeCloseTo(due, 3)
+  expect(b.fundDividends).toBeUndefined()
 })

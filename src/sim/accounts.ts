@@ -1,3 +1,4 @@
+import { payFunds } from './equity'
 import { remit, settleMerchants } from './invoices'
 import { reconcile, type Audit } from './nationalAccounts'
 import { blend, realUnits } from './quality'
@@ -334,6 +335,7 @@ export function productionMonth(w: World) {
     settleBasics(b, owner)
     reviewServices(b, true)
     settleMerchants(b)
+    payFunds(b, owner)
     remit(w, b)
   }
   for (const b of active) {

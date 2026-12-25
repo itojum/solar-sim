@@ -1,3 +1,4 @@
+import { idleFunds } from './equity'
 import { START_DAY, YEAR, clamp, record, relationKey } from './core'
 import { install, depreciate, buildHomes } from './capital'
 import type { Household as Group } from './households'
@@ -65,10 +66,6 @@ export const homeLoan = '住宅ローン'
 // Pension funds, insurers and other institutions hold cash that buys the
 // national debt. What a year of bond auctions cannot absorb is lent to banks.
 const pool = (f: Faction) => f.budget?.finance
-function wholesale(f: Faction) {
-  const p = pool(f)
-  return p ? Math.max(0, p.cash - 0.15 * f.budget!.trend) : 0
-}
 // New lending a bank can carry: cash it holds or can borrow, up to seven
 // times its own capital.
 export function lendingRoom(f: Faction) {
@@ -76,7 +73,7 @@ export function lendingRoom(f: Faction) {
   return Math.max(
     0,
     Math.min(
-      bank.cash - 0.22 * bank.deposits + wholesale(f),
+      bank.cash - 0.22 * bank.deposits + idleFunds(f),
       bank.equity * 7 - bank.loans,
     ),
   )
@@ -90,7 +87,7 @@ function firmLimit(f: Faction) {
 function lend(f: Faction, amount: number) {
   const bank = f.bank!
   const gap = Math.min(
-    wholesale(f),
+    idleFunds(f),
     Math.max(0, amount - Math.max(0, bank.cash - 0.22 * bank.deposits)),
   )
   if (gap > 0) {

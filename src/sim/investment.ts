@@ -1,10 +1,11 @@
 import { install } from './capital'
 import { material } from './materialId'
 import { jobUnits, takeMaterial } from './building'
+import { subscribe } from './equity'
 import { record } from './core'
 import { factoryItems } from './factories'
 import { installed } from './industry'
-import type { Base, Business, World } from './types'
+import type { Base, Business, Faction, World } from './types'
 
 // Finance is local to the site. Buyers cannot spend wage arrears, government
 // subsidies or the cash buffer needed for their own working shifts.
@@ -74,9 +75,12 @@ export function fundEntry(b: Base, project: Project) {
   project.investment = capital
 }
 
-export function commission(b: Base, project: Project) {
+// Funds that own part of the building also supply the first working capital.
+export function commission(b: Base, f: Faction, project: Project) {
   const books = (b.businesses ??= {})
-  const capital = project.investment ?? 0
+  const seed = subscribe(f, 0.25 * jobUnits(project) * b.plant!.price[material])
+  const outside = (project.outside ?? 0) + seed
+  const capital = (project.investment ?? 0) + seed
   const old = books[project.name]
   // New entrants receive only their committed cash. A public works project
   // without a private sponsor is financed in kind from the local stores.
@@ -91,6 +95,7 @@ export function commission(b: Base, project: Project) {
       ? project.investor + 'の出資で新規参入'
       : '現地の設備・資材で新規参入',
     arrears: old?.arrears ?? 0,
+    ...(outside > 0 && { outside }),
   }
 }
 

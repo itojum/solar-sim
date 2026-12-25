@@ -5,6 +5,7 @@ import {
   homeCredit,
   projectCredit,
 } from './credit'
+import { subscribe } from './equity'
 import { material } from './materialId'
 import type { Base, Business, Faction, Goods } from './types'
 
@@ -87,7 +88,8 @@ export function buyMaterial(
     Math.min(p.buildGrant ?? 0, (a?.works ?? 0) - (a?.civil ?? 0)),
   )
   let own = 0,
-    loan = 0
+    loan = 0,
+    shares = 0
   if ('homes' in client) {
     const groups = b.households?.groups ?? []
     const free = (g: (typeof groups)[number]) =>
@@ -116,15 +118,30 @@ export function buyMaterial(
         x.reinvested = (x.reinvested ?? 0) + paid
       }
     if (loan > 0) borrowForProject(b, f, name, loan)
+    // Funds buy shares in a factory about to open or a firm that earns.
+    const x = b.businesses?.[name]
+    if (opening) {
+      shares = subscribe(f, bill - own - loan)
+      const project = b.factoryProject!
+      if (shares > 0) project.outside = (project.outside ?? 0) + shares
+    } else if (
+      x &&
+      x.state !== '閉鎖' &&
+      !x.arrears &&
+      (x.earningsTrend ?? 0) > 0
+    ) {
+      shares = subscribe(f, bill - own - loan)
+      if (shares > 0) x.outside = (x.outside ?? 0) + shares
+    }
   }
-  const grant = Math.min(room, bill - own - loan)
+  const grant = Math.min(room, bill - own - loan - shares)
   if (grant > 0) {
     a!.civil = (a!.civil ?? 0) + grant
     p.buildGrant! -= grant
     p.publicOrders = (p.publicOrders ?? 0) + grant
   }
-  p.privateOrders = (p.privateOrders ?? 0) + own + loan
-  const bought = (own + loan + grant) / price
+  p.privateOrders = (p.privateOrders ?? 0) + own + loan + shares
+  const bought = (own + loan + shares + grant) / price
   p.stock[material] = Math.max(0, p.stock[material] - bought)
   p.used[material] += bought
   return (brought + bought) / units

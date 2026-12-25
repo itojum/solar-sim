@@ -17,3 +17,8 @@ export function buildMonth(w: World, b: Base, f: Faction) {
   buildFactory(w, b, f)
   build(w, b, f)
 }
+// A treasury and a port that can pay for and equip any expedition.
+export function fundSettlers(f: Faction, b: Base) {
+  f.budget = { ...f.budget, reserves: 1e18 } as NonNullable<Faction['budget']>
+  b.plant!.stock[material] = 1e12
+}

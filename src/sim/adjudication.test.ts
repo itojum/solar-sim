@@ -1,3 +1,4 @@
+import { fundSettlers } from './siteFixture'
 import { reviewBasics, settleBasics } from './basicFacilities'
 import { recruit } from './labor'
 import { expand } from './logistics'
@@ -65,6 +66,7 @@ it('reconsiders an accepted expansion plan once after a dock has hired a crew', 
   const w = createWorld(2026),
     b = w.bases.b0,
     f = w.factions.f0
+  fundSettlers(f, b)
   recruit(b, 1)
   const yard = b.businesses!.造船所
   Object.assign(yard, {

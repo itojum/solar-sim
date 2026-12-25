@@ -1,3 +1,4 @@
+import { fundSettlers } from './siteFixture'
 import { retention, manufacture } from './products'
 import { shipParts } from './industry'
 import { updateColony } from './stability'
@@ -155,6 +156,7 @@ it('launches settlers and expeditions from a colony and returns survivors after 
   manufacture(colony, f, colony.plant!, false)
   for (const i of shipParts)
     colony.plant!.stock[i] = colony.plant!.target[i] * 2
+  fundSettlers(f, colony)
   const homes = [w.bases.b0, colony]
   w.bases.b0.blockade = 'f2'
   for (let i = 0; i < 500 && !Object.keys(w.ships).length; i++)

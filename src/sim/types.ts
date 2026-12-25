@@ -114,6 +114,8 @@ export type Business = {
   subsidy?: number
   grant?: { paid?: number; reason: string; rate: number; request: number }
   reinvested?: number
+  // Paid-in capital held by institutional investors.
+  outside?: number
   investor?: string
   expansion?: number
   hours?: number
@@ -193,6 +195,7 @@ export type Base = {
   factoryProject?: {
     investor?: string
     investment?: number
+    outside?: number
     name: string
     months: number
     progress: number
@@ -230,6 +233,7 @@ export type Base = {
   buildMethod?: number
   // Building material brought by the settlers. Theirs to use, never for sale.
   kit?: number
+  fundDividends?: number
   suspended?: Base['construction']
   construction?: {
     name: string

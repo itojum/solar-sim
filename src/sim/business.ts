@@ -1,3 +1,4 @@
+import { outsideShare } from './equity'
 import { dismiss } from './employment'
 import { corporateTax, incomeRate } from './tax'
 import { record } from './core'
@@ -29,7 +30,11 @@ export function settleCash(b: Base, x: Business) {
     Math.min(left - 0.65 * x.capacity!, 0.25 * Math.max(0, x.profit)),
   )
   x.reserves = left - dividend
-  if (dividend) b.dividends = (b.dividends ?? 0) + dividend
+  if (dividend) {
+    const outside = dividend * outsideShare(x)
+    b.dividends = (b.dividends ?? 0) + dividend - outside
+    if (outside) b.fundDividends = (b.fundDividends ?? 0) + outside
+  }
   if (!due) {
     if (x.arrears) x.delinquent = (x.delinquent ?? 0) + 1
     return
