@@ -209,6 +209,12 @@ export function FacilityCost({ b, f }: { b: Base; f: Faction }) {
         </strong>
         <p>維持に必要な資源（30日分）</p>
         <Cost cost={b.maintenance ?? monthlyMaintenance(b, f)} />
+        {b.repairs && (
+          <p>
+            修繕に使う建材（30日分） <b>{quantity(b.repairs.due)}</b> ・ 充足率{' '}
+            {Math.round((100 * b.repairs.used) / b.repairs.due)}%
+          </p>
+        )}
         {next && (
           <>
             <p>

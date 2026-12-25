@@ -1,12 +1,6 @@
 import { expect, it } from 'vitest'
 import { coldWorld, createWorld, step } from './index'
-import {
-  buyMaterial,
-  homeRepairs,
-  jobUnits,
-  repairHomes,
-  standing,
-} from './building'
+import { homeRepairs, jobUnits, repairHomes, standing } from './building'
 import { settleBusiness } from './business'
 import { settlerKit } from './colonization'
 import { YEAR } from './core'
@@ -31,7 +25,7 @@ import { chargeHomes } from './invoices'
 import { dome } from './habitat'
 import { recruit } from './labor'
 import { material } from './materialId'
-import { earthBlock, manufacture, products } from './products'
+import { products } from './products'
 import type { Business } from './types'
 
 const seeded = createWorld(2026)
@@ -249,58 +243,4 @@ it('sells scarce material to the site that earns most on it', () => {
   expect(first.name).toBe(kiln)
   expect(first.progress).toBeGreaterThan(0)
   expect(rest.progress).toBe(0)
-})
-it('presses poor blocks slowly from local soil when a kiln has no ingredients', () => {
-  const run = (bare: boolean) => {
-    const w = world(),
-      b = w.bases.b0,
-      f = w.factions[b.ownerId],
-      p = b.plant!
-    b.buildMethod = 0
-    b.academy!.engineers *= 2
-    recruit(b, f.tech.automation)
-    b.stock = { ...b.reserves }
-    b.businesses![kiln].reserves = 1e15
-    p.price[material] = 3 * p.productionCost![material]
-    p.stock[material] = 0
-    delete p.quality
-    for (const i of [15, 17, 18]) p.stock[i] = bare ? 0 : 1e12
-    if (bare) {
-      b.factories = [kiln]
-      // Sintered blocks would still do with ore metal alone.
-      b.stock.metal = 0
-      for (const i of [15, 17, 18]) p.made[i] = 0
-    }
-    manufacture(b, f, p, false)
-    return p
-  }
-  const full = run(false),
-    bare = run(true)
-  expect(full.made[material]).toBeCloseTo(full.plan![material])
-  expect(bare.made[material] / bare.plan![material]).toBeCloseTo(
-    earthBlock.yield,
-  )
-  expect(bare.quality![material]).toBe(earthBlock.grade)
-  expect(bare.outputGrade![material]).toBe(earthBlock.grade)
-  expect(bare.inputs[15]).toBe(0)
-  expect(bare.stock[material]).toBeCloseTo(bare.made[material])
-})
-it('needs more of a weak material for the same work', () => {
-  const w = world(),
-    b = w.bases.b0,
-    f = w.factions[b.ownerId],
-    p = b.plant!
-  b.businesses!.農場.reserves = 1e15
-  const used = (quality: number) => {
-    const c = structuredClone(b)
-    c.plant!.quality = Array(products.length).fill(quality)
-    c.plant!.stock[material] = 1e6
-    c.factoryProjects = [design(c, kiln)]
-    expect(buyMaterial(w, c, f, { factory: kiln }, 100)).toBeCloseTo(1)
-    return 1e6 - c.plant!.stock[material]
-  }
-  expect(p.stock[material]).toBeGreaterThan(0)
-  expect(used(1)).toBeCloseTo(100)
-  expect(used(1.4)).toBeCloseTo(100)
-  expect(used(0.5)).toBeCloseTo(200)
 })

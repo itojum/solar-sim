@@ -1,7 +1,7 @@
 import { governmentBids } from './procurement'
 import { material } from './materialId'
-import { homeRepairs, roughness } from './building'
-import { materialOrders } from './facilities'
+import { homeRepairs } from './building'
+import { materialOrders, repairUnits } from './facilities'
 import { compileMethod, learnCluster, replacementDesk } from './process'
 import { produceGrade } from './quality'
 import { staffingRatio } from './automation'
@@ -513,14 +513,6 @@ export const buildMethods: {
     ],
   },
 ]
-// Without ingredients the crew presses blocks out of local soil. They are slow
-// to make, weak, and take nothing but some power.
-export const earthBlock = {
-  name: '土ブロック',
-  yield: 0.1,
-  grade: 0.5,
-  power: 0.5,
-}
 const buildRecipes = buildMethods.map((m) =>
   Array.from({ length: 6 }, (_, level) => ({
     recipe: compileMethod(m.recipe, level, material),
@@ -638,7 +630,7 @@ function forecast(b: Base, f: Faction, lines: number, init: boolean) {
   publicBid.fill(0)
   const yards = shipyardLevel(b)
   replacements.order(b, lines)
-  const works = init ? 0 : materialOrders(b) * roughness(p)
+  const works = init ? 0 : materialOrders(b)
   if (!init) chooseBuildMethod(b, f)
   const arms = (0.45 + f.values.military / 90) * (b.blockade ? 2.4 : 1)
   for (let i = 5; i < 40; i++) {
@@ -684,7 +676,7 @@ function forecast(b: Base, f: Faction, lines: number, init: boolean) {
   for (let i = 5; i < 40; i++) orders[i] += publicBid[i]
   wanted.set(orders)
   wanted[material] += works
-  if (!init) wanted[material] += homeRepairs(b)
+  if (!init) wanted[material] += homeRepairs(b) + repairUnits(b, f)
   if (init || (b.grid?.tech && b.grid.tech >= 3))
     wanted[39] += Math.max(0, b.normalEnergy * 0.0008 - (b.grid?.nuclear ?? 0))
   // Shipbuilders reserve components for actual hull orders. Only routine
@@ -758,42 +750,6 @@ function limitPurchases(b: Base, p: Plant) {
     if (cost > cash)
       for (const i of items) allocation.quantity[i] *= cash / cost
   }
-}
-
-// The share of the month's plan that lacked ingredients or the cash for them
-// leaves a crew idle. It makes a tenth as many blocks instead.
-function pressBlocks(b: Base, p: Plant, plan: number) {
-  const i = material,
-    idle = plan - p.made[i]
-  if (!(idle > 1e-9 * plan)) return
-  const n = Math.min(idle * earthBlock.yield, supply[2] / earthBlock.power)
-  if (!(n > 0)) return
-  const power = n * earthBlock.power
-  supply[2] -= power
-  p.stock[2] = Math.max(0, p.stock[2] - power)
-  p.used[2] += power
-  p.inputs[2] += power
-  p.inputLots!.push(i, 2, power)
-  const made = p.made[i]
-  const mean = p.outputGrade?.[i] ?? 1
-  produceGrade(b, p, i, n, earthBlock.grade)
-  // Report the average of the month's output, not of the last lot.
-  p.outputGrade![i] =
-    (made * (made > 0 ? mean : 0) + n * earthBlock.grade) / (made + n)
-  // Wages are settled against actual output at the sale. Here only the
-  // ingredients differ from the usual quote.
-  let bill = 0
-  for (const [r, amount] of active[i].recipe) bill += amount * p.price[r]
-  const usual = p.productionCost![i]
-  p.productionCost![i] = Math.max(
-    0.001,
-    usual -
-      (Math.max(0, bill - earthBlock.power * p.price[2]) * n) / (made + n),
-  )
-  mixProduction(p, i, p.stock[i], n)
-  p.stock[i] += n
-  p.made[i] += n
-  p.halted![i] = false
 }
 
 // A monthly plan uses last month's posted prices. Inputs physically leave
@@ -1003,7 +959,6 @@ export function manufacture(
     const i = factoryItems(name)[0]
     if (i >= firstFactory) learnCluster(b, name, i, normal[i], active, lines)
   }
-  if (enabled[material]) pressBlocks(b, p, plans[material])
   // Emergency electrolysis draws from the drinking-water reserve when
   // commercial plants cannot bid for inputs. Use only idle line capacity
   // and produce just the unmet respiration order, never export stock.

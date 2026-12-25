@@ -2,6 +2,7 @@ import { chargeHomes, materialBills, settleInvoices } from './invoices'
 import { recordSales, sellOutput } from './sales'
 import { basicItems } from './basicCatalog'
 import { resources } from './core'
+import { material } from './materialId'
 import { refresh } from './economy'
 import { equipmentUpkeep, maintenanceUnits } from './facilities'
 import { settleCash } from './business'
@@ -57,7 +58,9 @@ export function reviewBasics(w: World, b: Base, f: Faction, deferred = false) {
     for (let i = 0; i < resources.length; i++)
       paid += b.maintenance[resources[i]] * (p.unitCost?.[i] ?? p.price[i])
   const perUnit =
-    (paid * (b.maintenancePaid ?? 1)) / Math.max(1e-6, maintenanceUnits(b))
+    (paid * (b.maintenancePaid ?? 1) +
+      (b.repairs?.used ?? 0) * p.price[material]) /
+    Math.max(1e-6, maintenanceUnits(b))
   for (let j = 0; j < b.facilities.length; j++) {
     const site = b.facilities[j]
     if (j === 5 || !site) continue // Dry docks have their own order ledger.

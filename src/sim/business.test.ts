@@ -33,8 +33,8 @@ it('uses reserves to absorb short losses, then cuts physical output, maintenance
   expect(close(-10).state).toBe('減産')
   recruit(b, f.tech.automation)
   expect(first.workers).toBeLessThan(first.jobs!)
-  expect(monthlyMaintenance(b, f).metal).toBeLessThan(
-    monthlyMaintenance(full, f).metal,
+  expect(monthlyMaintenance(b, f).energy).toBeLessThan(
+    monthlyMaintenance(full, f).energy,
   )
   manufacture(b, f, p, false)
   manufacture(full, f, full.plant!, false)

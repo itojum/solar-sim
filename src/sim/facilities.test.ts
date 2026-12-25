@@ -1,7 +1,12 @@
 import { expect, it } from 'vitest'
 import { createWorld, resources } from './index'
 import { found, refresh } from './economy'
-import { monthlyMaintenance, nextInvestment } from './facilities'
+import {
+  monthlyMaintenance,
+  nextInvestment,
+  repairSites,
+  repairUnits,
+} from './facilities'
 import { buildMonth, supplySite } from './siteFixture'
 import { jobUnits } from './building'
 import { material } from './materialId'
@@ -50,7 +55,7 @@ it('funds equipment in installments and pauses construction during an input shor
   expect(b.facilities[quote.target].level).toBe(level + 1)
   expect(b.construction).toBeUndefined()
   expect(b.lastInvestment?.cost).toEqual(quote.cost)
-  expect(monthlyMaintenance(b, f).metal).toBeGreaterThan(due.metal)
+  expect(monthlyMaintenance(b, f).energy).toBeGreaterThan(due.energy)
 })
 
 it('reduces output when maintenance fails and uses automation to reduce overhead', () => {
@@ -59,14 +64,30 @@ it('reduces output when maintenance fails and uses automation to reduce overhead
   const lowTech = monthlyMaintenance(b, f)
   f.tech.automation = 5
   for (const line of Object.values(b.equipment!)) line.levels.automation = 5
-  expect(monthlyMaintenance(b, f).metal).toBeLessThan(lowTech.metal)
-  b.stock.metal = 0
+  expect(monthlyMaintenance(b, f).energy).toBeLessThan(lowTech.energy)
+  b.stock.water = 0
   pay()
   refresh(b, f)
   expect(b.maintenancePaid).toBe(0)
   expect(b.damage).toBeGreaterThan(0)
   expect(b.production).toBeLessThan(before)
   expect(b.construction).toBeUndefined()
+})
+
+it('mends the site with material and lets it wear out over forty years without', () => {
+  const { b, f } = outpost()
+  const p = b.plant!
+  b.damage = 0
+  const due = repairUnits(b, f)
+  expect(due).toBeGreaterThan(0)
+  p.stock[material] = 3 * due
+  repairSites(b, f)
+  expect(p.stock[material]).toBeCloseTo(2 * due)
+  expect(b.repairs).toEqual({ due, used: due })
+  expect(b.damage).toBe(0)
+  p.stock[material] = 0
+  for (let i = 0; i < 240; i++) repairSites(b, f)
+  expect(b.damage).toBeCloseTo(0.5)
 })
 
 it('expands a full habitat repeatedly through local investment and restarts family formation', () => {

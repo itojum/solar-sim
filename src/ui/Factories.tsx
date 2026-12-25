@@ -180,6 +180,11 @@ export function FactoryProfile({ b, f }: Site) {
         <span>
           維持費の充足率 <b>{pct(b.maintenancePaid)}</b>
         </span>
+        {b.repairs && (
+          <span>
+            修繕用建材の充足率 <b>{pct(b.repairs.used / b.repairs.due)}</b>
+          </span>
+        )}
         <span>
           造船所{' '}
           <b>

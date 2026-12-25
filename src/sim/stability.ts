@@ -229,6 +229,7 @@ export function abandon(w: World, b: Base, reason: string) {
   delete b.construction
   delete b.suspended
   delete b.maintenancePaid
+  delete b.repairs
   b.unrest = b.identity = 0
   // Political identity belongs to the country, not a specific port. Keep
   // its archive and allow resettlement even if no residents are left.

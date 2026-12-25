@@ -3,7 +3,7 @@ import { remit, settleMerchants } from './invoices'
 import { reconcile, type Audit } from './nationalAccounts'
 import { blend, realUnits } from './quality'
 import { localTech } from './localTech'
-import { build } from './facilities'
+import { build, repairSites } from './facilities'
 import { repairHomes } from './building'
 import { buildFactory } from './industrialPolicy'
 import { develop, climateMonth } from './projects'
@@ -317,6 +317,7 @@ export function productionMonth(w: World) {
       false,
       b.blockade ? 0 : Math.max(0, (rivals[b.bodyId] ?? 1) - 1),
     )
+    repairSites(b, owner)
     build(w, b, owner)
     buildFactory(w, b, owner)
     repairHomes(b)

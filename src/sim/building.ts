@@ -7,7 +7,6 @@ import {
 } from './credit'
 import { subscribe } from './equity'
 import { material } from './materialId'
-import type { Plant } from './accounts'
 import type { Base, Business, Faction, Goods, World } from './types'
 
 // Reference prices of the five raw goods and of construction material.
@@ -76,11 +75,6 @@ export function takeMaterial(b: Base, units: number) {
   return true
 }
 
-// Weak material has to be laid on thicker. Good material saves nothing, since
-// the designs do not count on it.
-export const roughness = (p?: Plant) =>
-  1 / Math.min(1, p?.quality?.[material] ?? 1)
-
 // Buy this month's material at the port. The owner pays from spare cash and
 // a loan; the public works appropriation covers what is left of it. The work
 // advances by the share that was both in stock and paid for.
@@ -98,8 +92,7 @@ export function buyMaterial(
     b.kit! -= brought
     if (!(b.kit! > 1e-9)) delete b.kit
   }
-  const rough = roughness(p)
-  const wanted = (units - brought) * rough
+  const wanted = units - brought
   const price = p.salePrice?.[material] || p.price[material]
   const bill = Math.min(wanted, p.stock[material]) * price
   if (!(bill > 0)) return units > 0 ? brought / units : 0
@@ -166,7 +159,7 @@ export function buyMaterial(
   const bought = (own + loan + shares + grant) / price
   p.stock[material] = Math.max(0, p.stock[material] - bought)
   p.used[material] += bought
-  return (brought + bought / rough) / units
+  return (brought + bought) / units
 }
 
 // Material in one city dwelling, per resident. Half a century of wear takes
@@ -180,7 +173,7 @@ export function homeRepairs(b: Base) {
   const cost = p.productionCost?.[material]
   if (!cost) return 0
   const dear = p.price[material] / cost
-  return ((b.population * dwelling) / 600) * clamp(2 - dear, 1) * roughness(p)
+  return ((b.population * dwelling) / 600) * clamp(2 - dear, 1)
 }
 // Residents pay out of savings beyond one month of spending. Building sites
 // have been served by then.

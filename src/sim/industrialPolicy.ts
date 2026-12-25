@@ -3,7 +3,7 @@ import { installment } from './construction'
 import { record, resources, START_DAY } from './core'
 import { settleBusiness } from './business'
 import { installed } from './industry'
-import { earthBlockCost, updateProductionCost } from './costing'
+import { updateProductionCost } from './costing'
 import { sellOutput } from './sales'
 import { material } from './materialId'
 import {
@@ -13,7 +13,6 @@ import {
   jobUnits,
   siteUnits,
   standing,
-  roughness,
 } from './building'
 import { materialBills, settleInvoices } from './invoices'
 import {
@@ -65,9 +64,6 @@ export function reviewRecovery(w: World, f: Faction, homes: Base[]) {
   f.recovering = active
   for (const b of homes) b.recovery = active
 }
-// Material is dear enough to pay for a kiln that has nothing but local soil.
-const worksBare = (b: Base, f: Faction) =>
-  b.stock.energy > 0 && b.plant!.price[material] > 1.1 * earthBlockCost(b, f)
 // While the sites already open wait for material, nobody starts a new building.
 // Repairing an empty one takes far less and can still go ahead.
 function choose(b: Base, f: Faction, day: number, repairs = false) {
@@ -88,14 +84,12 @@ function choose(b: Base, f: Faction, day: number, repairs = false) {
     )
       continue
     const recipe = processRecipe(b, i)
-    const bare = i === material && worksBare(b, f)
-    const inputs = bare
-      ? 1
-      : recipe.reduce(
-          (n, [j]) =>
-            n + Number(j < 5 ? b.stock[resources[j]] > 0 : p.stock[j] > 0),
-          0,
-        ) / recipe.length
+    const inputs =
+      recipe.reduce(
+        (n, [j]) =>
+          n + Number(j < 5 ? b.stock[resources[j]] > 0 : p.stock[j] > 0),
+        0,
+      ) / recipe.length
     const scarcity = Math.max(0, 1 - p.stock[i] / Math.max(1e-6, p.target[i]))
     const demand = p.target[i] > 0 || p.used[i] > 0 ? 1 : 0.2
     const closed = b.businesses?.[name]?.closedDay
@@ -216,8 +210,7 @@ export function developFactories(w: World, b: Base, f: Faction) {
   // Investors sign up one new plant a month, as long as the port can supply
   // the sites already open.
   const short =
-    projects.length > 0 &&
-    b.plant.stock[material] < materialOrders(b) * roughness(b.plant)
+    projects.length > 0 && b.plant.stock[material] < materialOrders(b)
   const project: FactoryProject | undefined = choose(b, f, w.day, short)
   if (!project) return
   project.units = jobUnits(project)
@@ -310,8 +303,7 @@ export function reviewFactories(
         p.price[i] > cost * 1.1 &&
         b.stock.energy > 0 &&
         b.damage < 0.65 &&
-        (recipe.every(([j]) => p.stock[j] > 0) ||
-          (i === material && worksBare(b, f)))
+        recipe.every(([j]) => p.stock[j] > 0)
       )
         opportunity = true
       if (b.recovery && i >= 34 && i <= 36 && target > stock) critical = true
