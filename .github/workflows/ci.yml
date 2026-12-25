@@ -24,9 +24,9 @@ jobs:
       - run: npm ci
       - run: npm run lint
       - run: npm run build
-      - run: npm test -- --project='!history'
+      - run: npm test -- --project=unit
 
-  # 長く進行する重い試験（vitest.config.tsのhistory）。checkと並列に実行する。
+  # 長く進行する重い試験と分離が必要な試験（vitest.config.tsのunit以外）。checkと並列に実行する。
   history:
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -37,4 +37,4 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: npm test -- --project=history
+      - run: npm test -- --project='!unit'

@@ -71,8 +71,8 @@ PRを作ったときと、PRのあるブランチにpushしたときに、GitHub
 
 | ジョブ | 内容 |
 |---|---|
-| `check` | `npm run lint`、`npm run build`、`history` 以外の試験 |
-| `history` | 数年から数十年を進める重い試験（`vitest.config.ts` の `history` に列挙したファイル） |
+| `check` | `npm run lint`、`npm run build`、軽い試験（`vitest.config.ts` の `unit`） |
+| `history` | `unit` 以外の試験。数年から数十年を進める重い試験（`history` に列挙したファイル）と、モックを使うため分離して実行する試験（`isolated`） |
 
 2つを合わせると `npm test` の全件になる。手元の `npm test` はこれまでどおり全件を実行する。長く進行する試験ファイルを加えたら、`history` に追加する。
 
