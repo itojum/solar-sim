@@ -1,4 +1,4 @@
-import { jobUnits } from '../sim/building'
+import { siteUnits } from '../sim/building'
 import { SupplyCycle } from './ProductionMethod'
 import { workRate, tightness } from '../sim/construction'
 import { useState } from 'react'
@@ -97,7 +97,12 @@ function Project({
     >
       <div>
         <Construction size={16} />
-        <b>{name}</b> {delay ? '工事中断' : '建設中'}{' '}
+        <b>{name}</b>{' '}
+        {delay
+          ? '工事中断'
+          : 'standing' in project && project.standing
+            ? '再開準備中'
+            : '建設中'}{' '}
         <span>
           {+progress.toFixed(2)} / {amount(months)} 期
         </span>
@@ -118,7 +123,7 @@ function Project({
       )}
       {!compact && (
         <div className="factoryMaterials">
-          必要な建材 <b>{amount(jobUnits(project))}</b>
+          必要な建材 <b>{amount(siteUnits(project))}</b>
         </div>
       )}
     </div>

@@ -1,6 +1,7 @@
 import { specialistShare } from '../sim/employment'
 import type { Base, Business, World } from '../sim/types'
 import { academic } from '../sim/labs'
+import { extensions } from '../sim/capital'
 import { isService } from '../sim/services'
 import { enterprises, factorySlots, landUsed } from '../sim/factories'
 
@@ -13,17 +14,17 @@ export type Office = {
   entry?: Business
   state: Business['state'] | '未集計'
 }
-// Lv. is the size of an operation. A line that its owner has enlarged by half
-// is 1.5; public works multiply that by the grade of the building.
+// Every operation opens at Lv.1 and gains one with each extension, whether
+// public works or its owner pays for it. Worn out equipment lowers it again.
 export function facilityLevel(b: Base, name: string) {
   const site =
     name === '造船所'
       ? b.facilities[5]
       : b.facilities.find((v) => v.type === name)
-  return (site ? site.level : 1) * (1 + (b.businesses?.[name]?.expansion ?? 0))
+  if (site?.level === 0) return 0
+  return (site?.level ?? 1) + extensions(b.businesses?.[name])
 }
-// Whole levels only; a level is shown once it has been reached.
-export const levelText = (level: number) => 'Lv.' + Math.floor(level + 1e-9)
+export const levelText = (level: number) => 'Lv.' + level
 export type SortKey =
   | 'rate'
   | 'profit'

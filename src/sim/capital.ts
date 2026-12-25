@@ -33,6 +33,14 @@ function ledger(b: Base) {
 
 // This subledger covers added capacity. Existing facilities are separately
 // maintained in kind. Working cash and saleable inventory remain liquid assets.
+// One extension adds this share of the opening equipment. Later ones cost
+// more for the same line, see below.
+export const extension = 0.05
+// Extensions still in service. Wear takes them away again.
+export const extensions = (x?: Business) => {
+  const e = x?.expansion ?? 0
+  return Math.round((e + (e * e) / 2) / extension)
+}
 export function install(
   b: Base,
   x: Business,
@@ -80,7 +88,12 @@ export function replacement(b: Base, x: Business, amount: number) {
   const net = amount - repair
   if (net <= 0) return
   const pending = a.pending
-  install(b, x, net, Math.min(0.05, net / Math.max(1, x.originalBase ?? 0)))
+  install(
+    b,
+    x,
+    net,
+    Math.min(extension, net / Math.max(1, x.originalBase ?? 0)),
+  )
   a.pending = pending
 }
 export function depreciate(b: Base) {

@@ -1,6 +1,6 @@
 import { idleFunds } from './equity'
 import { START_DAY, YEAR, clamp, record, relationKey } from './core'
-import { install, depreciate, buildHomes } from './capital'
+import { install, depreciate, buildHomes, extension } from './capital'
 import type { Household as Group } from './households'
 type Household = Group & { fundUnits?: Record<string, number> }
 import type { Service } from './services'
@@ -237,7 +237,7 @@ function service(w: World, f: Faction) {
     if (l.missed >= 4) {
       bank.writeOff += l.balance
       l.balance = 0
-      if (!l.bridge) x.expansion = Math.max(0, (x.expansion ?? 0) - 0.04)
+      if (!l.bridge) x.expansion = Math.max(0, (x.expansion ?? 0) - extension)
       x.reason = l.bridge ? '運転資金の返済不能' : '返済不能で増設設備を償却'
       continue
     }
@@ -443,7 +443,7 @@ function extend(
       (x.revenue ?? 0) / Math.max(1e-9, x.turnoverTrend ?? x.revenue ?? 0) - 1,
       1,
     )
-    const cost = x.capacity * (0.15 + 0.1 * (x.expansion ?? 0))
+    const cost = x.capacity * (0.1875 + 0.125 * (x.expansion ?? 0))
     if (room < cost * 0.45 || x.reserves < cost * 0.55 + 0.2 * x.capacity)
       continue
 
@@ -573,7 +573,7 @@ function extend(
   })
   funded.add(target)
   invest(x, amount - stake - principal)
-  install(b, x, amount, 0.04, !!b.serviceMarket?.[target as Service])
+  install(b, x, amount, extension, !!b.serviceMarket?.[target as Service])
   x.reason = foreign ? '海外出資と銀行融資で増設' : '内部留保と銀行融資で増設'
   return true
 }

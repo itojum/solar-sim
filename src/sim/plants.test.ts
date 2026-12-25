@@ -1,8 +1,9 @@
 import { expect, it } from 'vitest'
 import { coldWorld, createWorld, step } from './index'
-import { jobUnits } from './building'
+import { jobUnits, standing } from './building'
 import { settleBusiness } from './business'
 import { settlerKit } from './colonization'
+import { YEAR } from './core'
 import { found } from './economy'
 import {
   facilityName,
@@ -13,13 +14,19 @@ import {
   plantSize,
 } from './factories'
 import { materialOrders } from './facilities'
-import { design, developFactories } from './industrialPolicy'
+import {
+  buildFactory,
+  clearRuins,
+  design,
+  developFactories,
+} from './industrialPolicy'
 import { fundOrders } from './investment'
 import { chargeHomes } from './invoices'
 import { dome } from './habitat'
 import { recruit } from './labor'
 import { material } from './materialId'
 import { products } from './products'
+import type { Business } from './types'
 
 const seeded = createWorld(2026)
 const world = () => structuredClone(seeded)
@@ -57,6 +64,51 @@ it('starts several plants side by side only while material covers them', () => {
   b.plant!.stock[material] = materialOrders(b) * 0.5
   developFactories(w, b, f)
   expect(b.factoryProjects).toHaveLength(2)
+})
+it('reopens a closed plant for the material its building has lost', () => {
+  const w = world(),
+    b = w.bases.b0,
+    f = w.factions[b.ownerId]
+  const full = jobUnits(design(b, kiln))
+  const closed = (years: number, converted = false) =>
+    standing(
+      { state: '閉鎖', closedDay: w.day - years * YEAR, converted } as Business,
+      w.day,
+    )
+  expect(closed(0)).toBe(1)
+  expect(closed(10)).toBeCloseTo(0.75)
+  expect(closed(60)).toBe(0)
+  expect(closed(1, true)).toBe(0)
+  b.factories = b.factories!.filter((name) => name !== kiln)
+  b.factoryProjects = [
+    { ...design(b, kiln), units: full, months: 1, standing: closed(4) },
+  ]
+  const p = b.plant!
+  b.businesses!.農場 = {
+    ...b.businesses!.農場,
+    state: '稼働',
+    arrears: 0,
+    reserves: 1e15,
+  }
+  // Nothing opens without material, however good the building.
+  p.stock[material] = 0
+  buildFactory(w, b, f)
+  expect(b.factories).not.toContain(kiln)
+  p.stock[material] = full
+  // A busy town takes more than one month over a month's work.
+  for (let i = 0; i < 9; i++) buildFactory(w, b, f)
+  expect(b.factories).toContain(kiln)
+  expect((full - p.stock[material]) / full).toBeCloseTo(0.1)
+})
+it('clears a ruin and its books away', () => {
+  const w = world(),
+    b = w.bases.b0
+  const shop = b.businesses![kiln]
+  Object.assign(shop, { state: '閉鎖', closedDay: w.day - 39 * YEAR })
+  clearRuins(b, w.day)
+  expect(b.businesses).toHaveProperty(kiln)
+  clearRuins(b, w.day + 2 * YEAR)
+  expect(b.businesses).not.toHaveProperty(kiln)
 })
 it('gives settlers enough material to finish their first plant', () => {
   const w = world(),

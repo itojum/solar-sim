@@ -1,4 +1,4 @@
-import { resources } from './core'
+import { resources, YEAR } from './core'
 import {
   borrowForHomes,
   borrowForProject,
@@ -37,6 +37,19 @@ export function convertStores(b: Base, units: number) {
 type Job = { cost: Goods; units?: number }
 // Projects saved by older versions carry only the raw design.
 export const jobUnits = (job: Job) => job.units ?? materialUnits(job.cost)
+
+// A bankrupt plant leaves its building behind. It decays from the day it
+// closes and is a ruin after forty years. Whoever reopens it has to buy
+// material for the decayed share.
+const lifetime = 40 * YEAR
+export const isRuin = (x: Business, day: number) =>
+  x.state === '閉鎖' && day - (x.closedDay ?? day) >= lifetime
+export function standing(x: Business | undefined, day: number) {
+  if (x?.state !== '閉鎖' || x.converted || x.closedDay === undefined) return 0
+  return Math.max(0, 1 - (day - x.closedDay) / lifetime)
+}
+export const siteUnits = (job: Job & { standing?: number }) =>
+  jobUnits(job) * (1 - (job.standing ?? 0))
 
 // Who will own the finished work: residents, the firm that opens in a new
 // factory, or the firm that runs a utility. A district belongs to the public.

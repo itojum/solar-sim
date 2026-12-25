@@ -1,6 +1,7 @@
 import { it, expect } from 'vitest'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { createWorld } from '../sim'
+import { extension, install } from '../sim/capital'
 import { factorySlots } from '../sim/factories'
 import { products } from '../sim/products'
 import { shipParts } from '../sim/industry'
@@ -347,12 +348,15 @@ it('states the size of every operation as one level', () => {
   const [plant] = b.factories!
   const farm = b.facilities[3]
   farm.level = 4
-  books[plant] = { ...books[plant], state: '稼働', expansion: 0.5 }
-  books[farm.type] = { ...books[farm.type], state: '稼働', expansion: 0.25 }
-  const rows = enterpriseLedger(world, [b]).rows
-  const row = (name: string) => rows.find((x) => x.name === name)!
-  expect(row(plant)).toMatchObject({ level: 1.5, site: false })
-  expect(row(farm.type)).toMatchObject({ level: 5, site: true })
-  expect(levelText(1.96)).toBe('Lv.1')
-  expect(levelText(2)).toBe('Lv.2')
+  books[plant] = { ...books[plant], state: '稼働', expansion: 0 }
+  books[farm.type] = { ...books[farm.type], state: '稼働' }
+  const level = (name: string) =>
+    enterpriseLedger(world, [b]).rows.find((x) => x.name === name)!.level
+  expect(level(plant)).toBe(1)
+  for (let n = 1; n < 30; n++) {
+    for (const name of [plant, farm.type]) install(b, books[name], 1, extension)
+    expect(level(plant)).toBe(1 + n)
+  }
+  expect(level(farm.type)).toBe(4 + 29)
+  expect(levelText(12)).toBe('Lv.12')
 })

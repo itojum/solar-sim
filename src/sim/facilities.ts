@@ -2,7 +2,13 @@ import data from '../data/economy.json'
 import { localTech } from './localTech'
 import { installedTech } from './methods'
 import { installment, maintainWorks } from './construction'
-import { buyMaterial, isDone, jobUnits, type Client } from './building'
+import {
+  buyMaterial,
+  isDone,
+  jobUnits,
+  siteUnits,
+  type Client,
+} from './building'
 import { shouldRebuildYard } from './yardBusiness'
 import { developFactories } from './industrialPolicy'
 import { kiln, plantSize } from './factories'
@@ -335,7 +341,7 @@ export function materialOrders(b: Base) {
   if (c)
     units += (jobUnits(c) * installment(b, c.months, c.spentMonths)) / c.months
   for (const n of b.factoryProjects ?? [])
-    units += (jobUnits(n) * installment(b, n.months, n.progress)) / n.months
+    units += (siteUnits(n) * installment(b, n.months, n.progress)) / n.months
   return Math.max(0, units - (b.kit ?? 0))
 }
 

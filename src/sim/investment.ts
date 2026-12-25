@@ -1,4 +1,4 @@
-import { install } from './capital'
+import { extension, install } from './capital'
 import { material } from './materialId'
 import { jobUnits, takeMaterial } from './building'
 import { outsideCapital, subscribe } from './equity'
@@ -167,7 +167,7 @@ export function expandPlant(b: Base) {
   if (!target) return
   invest(target, investment)
   takeMaterial(b, units)
-  install(b, target, investment, 0.05)
+  install(b, target, investment, extension)
   target.reason = '受注に応じ内部留保で増設'
 }
 

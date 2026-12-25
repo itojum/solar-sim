@@ -139,6 +139,8 @@ export type Business = {
   state: '稼働' | '減産' | '休止' | '閉鎖'
   reason: string
   closedDay?: number
+  // The building went to another trade when this one closed.
+  converted?: boolean
 }
 export type FactoryProject = {
   // No bank will lend for it; shareholders and public works pay.
@@ -151,6 +153,8 @@ export type FactoryProject = {
   progress: number
   cost: Goods
   units?: number
+  // Share of a closed plant's building that can still be used.
+  standing?: number
 }
 export type Base = {
   capital?: import('./capital').Capital
