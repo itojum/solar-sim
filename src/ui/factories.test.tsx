@@ -9,8 +9,7 @@ import { facilityFor, itemCondition, installation } from './factoryView'
 import { Settlement } from './Settlement'
 import { Markets } from './Markets'
 import { CostPage } from './Accounts'
-import { amount, date } from './common'
-import { materialUnits } from '../sim/building'
+import { date } from './common'
 import type { Save } from '../worker/types'
 const noop = () => {}
 function setup() {
@@ -90,8 +89,7 @@ it('reports the construction bill, available slots, recovery policy and cumulati
     '造船所',
     '1 件',
     landUsed(b).toFixed(1) + ' / ' + factorySlots(b, f),
-    '必要な建材',
-    amount(materialUnits({ ...empty(), metal: 720, energy: 400 })),
+    '必要な建材 <b>51.7</b>',
     '2 / 15 期',
     '復旧優先',
     '180日',
