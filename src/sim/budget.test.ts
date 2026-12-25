@@ -84,3 +84,21 @@ it('moves the income tax at most one point per quarterly review', () => {
   expect(rates.at(-1)!).toBeLessThan(rates[0])
   expect(rates.at(-1)!).toBeGreaterThanOrEqual(0)
 })
+
+it('pays for a tax cut out of the treasury instead of cutting programmes', () => {
+  // A year of quarterly steps has taken the rate from 19% down to 15%.
+  const lowered = (rate: number) => (x: ReturnType<typeof closed>) => {
+    adopt('小さな政府')(x)
+    x.b.nextIncomeRate = rate
+  }
+  const x = close(3, lowered(0.15)),
+    y = close(3, lowered(0.19))
+  // Procurement is booked on delivery, so only part of it shows at once.
+  const forgone = 0.04 * x.now.taxablePayroll!
+  expect(x.now.spending - y.now.spending).toBeGreaterThan(0.5 * forgone)
+  expect(x.now.spending - y.now.spending).toBeLessThanOrEqual(forgone)
+  // Without idle cash the cut is not covered.
+  const a = close(0.02, lowered(0.15)),
+    b = close(0.02, lowered(0.19))
+  expect(a.now.spending).toBeCloseTo(b.now.spending, 3)
+})

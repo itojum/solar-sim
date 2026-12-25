@@ -75,24 +75,24 @@ function follow(prior: number | undefined, done = 0, cap = 0) {
 }
 const weight = (b: Base) =>
   b.unmanned ? 0 : b.population + 0.8 * (b.labor?.unemployed ?? 0)
-function nextRate(
-  current: number,
+// The income tax a government would set without a cut paid from savings.
+function regularRate(
   leverage: number,
   service: number,
   unemployment: number,
   stress: number,
-  giveback: number,
 ) {
-  const need =
-    stress || leverage > 1.1 || service > 0.25
-      ? 0.27
-      : leverage > 0.86 || service > 0.19
-        ? 0.225
-        : unemployment > 0.12 && leverage < 0.65
-          ? 0.18
-          : leverage < 0.35 && service < 0.06
-            ? 0.19
-            : incomeRate
+  return stress || leverage > 1.1 || service > 0.25
+    ? 0.27
+    : leverage > 0.86 || service > 0.19
+      ? 0.225
+      : unemployment > 0.12 && leverage < 0.65
+        ? 0.18
+        : leverage < 0.35 && service < 0.06
+          ? 0.19
+          : incomeRate
+}
+function nextRate(current: number, need: number, giveback: number) {
   const target = Math.max(0, need - giveback)
   return current + clamp(target - current, 0.01, -0.01)
 }
@@ -236,16 +236,16 @@ export function closeBudget(w: World) {
     const room = fragile ? 0 : fiscalRoom(last, course, war)
     const taxCut = room * course.cut
     const borrowing = fragile ? 0 : course.deficit * trend
+    const need = regularRate(leverage, service, unemployment, last?.stress ?? 0)
+    // Revenue already given up to a cut. The treasury covers it, so that
+    // programmes are not cut along with the taxes.
+    const forgone = Math.min(
+      taxCut,
+      Math.max(0, need - current) * taxablePayroll,
+    )
     const nextIncomeRate =
       (w.day - START_DAY) % 90 === 0 && last
-        ? nextRate(
-            current,
-            leverage,
-            service,
-            unemployment,
-            last.stress,
-            taxCut / Math.max(1, taxablePayroll),
-          )
+        ? nextRate(current, need, taxCut / Math.max(1, taxablePayroll))
         : current
     const slowdown = clamp(1 - g / Math.max(1, trend), 0.2)
     const relief =
@@ -267,7 +267,8 @@ export function closeBudget(w: World) {
       0.065 * Math.max(0, leverage - 0.85) +
       0.045 * Math.max(0, service - 0.15) +
       (fragile ? 0.025 : 0)
-    const regular = receipts * 0.65 + revenue * 0.35 + room - taxCut + borrowing
+    const regular =
+      receipts * 0.65 + revenue * 0.35 + room - taxCut + forgone + borrowing
     const envelope = Math.max(
       0.035 * g,
       regular + g * (stance - cut + (war ? 0.045 : 0)) + relief,
