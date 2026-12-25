@@ -16,6 +16,12 @@
 - 同時に複数の配信が始まった場合は、進行中のものを止めずに順番に実行する。待機中の古い配信は新しいものに置き換わる。
 - `/reports/*.html` は拡張子のないURLへ転送される（Cloudflareの既定動作）。
 
+## CloudflareのGit連携
+
+Cloudflare側のGit連携（Workers Builds）も同じWorkerに接続されており、PRのブランチでは `npm run build` のあとに `npx wrangler preview` を実行する。このコマンドには `wrangler.jsonc` の `previews` 項目が必要で、内容は空でよい。
+
+Git連携が `main` の配信も行う設定なら、GitHub Actionsと合わせて同じ内容を二重に配信する。どちらか一方を無効にする。
+
 ## 初回の準備
 
 GitHubリポジトリの Settings → Secrets and variables → Actions に、次の2つを登録する。未登録の間、配信は失敗する。
