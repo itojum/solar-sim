@@ -23,7 +23,10 @@ export function lifeReserves(b: Base) {
 
 function basicServices(b: Base) {
   return (
-    b.facilities[2].level >= 2 && b.facilities[b.unmanned ? 1 : 3].level >= 2
+    b.facilities[2].level >= 2 &&
+    (b.unmanned
+      ? b.facilities[1].level >= 2
+      : b.facilities[3].level >= 2 && (b.habitat?.level ?? 0) >= 2)
   )
 }
 
@@ -126,8 +129,12 @@ function ready(b: Base, service: Service, issues?: string[]) {
     issues?.push('発電設備Lv.2')
     ok = false
   }
-  if (!b.unmanned && b.facilities[3].level < (tourism ? 3 : 2)) {
+  if (!b.unmanned && (b.habitat?.level ?? 0) < (tourism ? 3 : 2)) {
     issues?.push(tourism ? '居住ドームLv.3' : '居住ドームLv.2')
+    ok = false
+  }
+  if (!b.unmanned && b.facilities[3].level < 2) {
+    issues?.push('農場Lv.2')
     ok = false
   }
   if (tourism && b.facilities[0].level < 2) {
@@ -278,7 +285,8 @@ export function updateColony(w: World, b: Base) {
   const previous = b.status
   const f = w.factions[b.ownerId]
   const services =
-    b.facilities[2].level + b.facilities[b.unmanned ? 1 : 3].level
+    b.facilities[2].level +
+    (b.unmanned ? b.facilities[1].level : (b.habitat?.level ?? 0))
   const capacity =
     30 +
     Math.min(28, services * 4) +

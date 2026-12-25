@@ -353,12 +353,22 @@ export function Archive({
       {failed && (
         <em>保存領域を開けません。ブラウザの設定を確認してください。</em>
       )}
+      {files?.some((file) => file && !file.world.plants) && (
+        <p>
+          旧版の保存は、施設の構成が今の版と違うため読み込めません。保存すると上書きされます。
+        </p>
+      )}
       {files?.map((file, i) => (
         <div className="slot" key={i}>
           <div>
             {i ? 'スロット ' + i : '自動保存'}
             <small>
-              {file ? date(file.world.day) + ' ／ ' + file.world.seed : '空き'}
+              {file
+                ? date(file.world.day) +
+                  ' ／ ' +
+                  file.world.seed +
+                  (file.world.plants ? '' : '（旧版）')
+                : '空き'}
             </small>
           </div>
           {i > 0 && (
@@ -372,7 +382,7 @@ export function Archive({
           )}
           <button
             className="outline"
-            disabled={!file}
+            disabled={!file?.world.plants}
             onClick={() => ask('l' + i, () => load(file!.world.seed, file))}
           >
             <Upload />

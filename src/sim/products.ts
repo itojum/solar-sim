@@ -1,5 +1,6 @@
 import { governmentBids } from './procurement'
 import { material } from './materialId'
+import { homeRepairs } from './building'
 import { materialOrders } from './facilities'
 import { compileMethod, learnCluster, replacementDesk } from './process'
 import { produceGrade } from './quality'
@@ -9,8 +10,14 @@ import { recoverOxygen, breathe } from './localSupply'
 import { priority, attainable } from './households'
 import { basicDemand, forecastUse, localQuote } from './planning'
 import { laborEfficiency } from './staffingFactor'
-import { basicName, basicRate, basicSlot } from './basicCatalog'
-import { factoryFor, factoryItems } from './factories'
+import {
+  facilityName,
+  factoryFor,
+  factoryItems,
+  firstFactory,
+  firstPlant,
+  plantRate,
+} from './factories'
 import { createAllocation } from './allocation'
 import { spoilDock } from './dockParts'
 import { initializeCosts, mixProduction, updateProductionCost } from './costing'
@@ -390,17 +397,17 @@ export function productionRestriction(
 ): string | undefined {
   const reason = siteRestriction(b, f, i)
   if (reason) return reason
-  if (i < 15 && !basicRate(b, i)) {
-    const name = basicName(b, i)
+  const name = facilityName(b, i)!
+  if (i < firstPlant && !plantRate(b, i)) {
     if (b.businesses?.[name]?.state === '閉鎖') return name + 'が閉鎖中'
     if (b.businesses?.[name]?.state === '休止') return name + 'が休止中'
     return name + 'の操業要員不足'
   }
-  const name = factoryFor(i)
-  if (name && !b.factories?.includes(name)) return name + 'が必要'
-  if (name && b.businesses?.[name]?.state === '休止') return name + 'が休止中'
-  if (name && !laborEfficiency(b, name)) return name + 'の操業要員不足'
-  if (name && (b.damage >= 0.65 || b.stock.energy <= 0))
+  if (i < firstPlant) return
+  if (!b.factories?.includes(name)) return name + 'が必要'
+  if (b.businesses?.[name]?.state === '休止') return name + 'が休止中'
+  if (!laborEfficiency(b, name)) return name + 'の操業要員不足'
+  if (i >= firstFactory && (b.damage >= 0.65 || b.stock.energy <= 0))
     return '工場の修復・電力供給が必要'
 }
 export function siteRestriction(
@@ -412,21 +419,23 @@ export function siteRestriction(
   if (b.ring && (i === 0 || i === 1 || (i >= 6 && i <= 14)))
     return '軌道上に天然資源なし'
   if (b.unmanned && i === 3) return '無人採掘基地は食料生産不可'
-  if (i < 15) {
-    const facility = b.facilities[basicSlot(i)]
-    if (!facility?.level || facility.type !== basicName(b, i))
-      return basicName(b, i) + 'が必要'
-    if (b.damage >= 1) return '施設の修復が必要'
+  if (i < firstPlant) {
+    const facility = b.facilities[i]
+    if (!facility?.level || facility.type !== facilityName(b, i))
+      return facilityName(b, i) + 'が必要'
   }
-  if (i < 5) return
+  if (i < firstFactory && b.damage >= 1) return '施設の修復が必要'
+  if (i < firstPlant) return
   if (b.kind === 'station')
     return i === 5 ? undefined : '軌道ステーションに製造設備なし'
   if (b.kind === 'city' && b.bodyId === 'earth') {
     if (regionalGaps[regionOf(b.id) % 5].includes(i))
-      return i <= 14 ? '域内に採算の取れる鉱床なし' : '域内に専用の生産設備なし'
+      return i < firstFactory
+        ? '域内に採算の取れる鉱床なし'
+        : '域内に専用の生産設備なし'
     return
   }
-  const t = methodTech(b, i < 15 ? basicName(b, i) : (factoryFor(i) ?? ''), f)
+  const t = methodTech(b, facilityName(b, i)!, f)
   if (b.unmanned && i >= 18 && i !== material && (i < 34 || i > 36))
     return '有人の生産設備が必要'
   if (i > 5 && i <= 14) {
@@ -604,7 +613,7 @@ function advantage(b: Base, f: Faction, i: number, region: number) {
 }
 
 function productivity(b: Base, f: Faction, i: number) {
-  const t = methodTech(b, i < 15 ? basicName(b, i) : (factoryFor(i) ?? ''), f)
+  const t = methodTech(b, facilityName(b, i)!, f)
   if (i <= 14) return t.mining
   if (i === 28) return t.medicine
   if (i === 21 || i === 24 || i === 36) return t.navigation
@@ -667,6 +676,7 @@ function forecast(b: Base, f: Faction, lines: number, init: boolean) {
   for (let i = 5; i < 40; i++) orders[i] += publicBid[i]
   wanted.set(orders)
   wanted[material] += works
+  if (!init) wanted[material] += homeRepairs(b)
   if (init || (b.grid?.tech && b.grid.tech >= 3))
     wanted[39] += Math.max(0, b.normalEnergy * 0.0008 - (b.grid?.nuclear ?? 0))
   // Shipbuilders reserve components for actual hull orders. Only routine
@@ -680,6 +690,7 @@ function forecast(b: Base, f: Faction, lines: number, init: boolean) {
     const p = b.plant!
     for (const i of factoryItems(name)) {
       if (
+        i < firstFactory ||
         !orders[i] ||
         p.price[i] <= 1.1 * (p.productionCost?.[i] ?? Infinity) ||
         siteRestriction(b, f, i)
@@ -876,17 +887,12 @@ export function manufacture(
     const location = advantage(b, f, i, region)
     const tech = 0.93 + 0.15 * productivity(b, f, i)
     const commercial = paused ? 0 : clamp(0.9 + 0.52 * margin, 1.34, 0.16)
-    const factory = factoryFor(i)
-    const rate =
-      i < 15
-        ? basicRate(b, i)
-        : factory
-          ? (b.businesses?.[factory]?.rate ?? 1) * laborEfficiency(b, factory)
-          : 1
+    const factory = factoryFor(i)!
+    const rate = plantRate(b, i)
     // Automatic changeovers and night shifts increase the ceiling, never
     // the forecast itself. Materials and firm orders still constrain output.
     const savedHours =
-      factory && i >= 15
+      i >= firstFactory
         ? 1 - staffingRatio(factory, methodAutomation(b, factory, 1))
         : 0
     const throughput =
@@ -898,7 +904,7 @@ export function manufacture(
       rate *
       (1 + 0.8 * savedHours) *
       (1 + 0.35 * (h?.spillover ?? 0)) *
-      (1 + 0.25 * (factory ? (b.equipment?.[factory]?.cluster ?? 0) : 0))
+      (1 + 0.25 * (b.equipment?.[factory]?.cluster ?? 0))
     // Product IDs are in recipe order. A downstream line can use material
     // already in stock plus upstream capacity, excluding protected dock lots.
     // These marginal ceilings do not allocate stock or alter actual orders.
@@ -949,15 +955,17 @@ export function manufacture(
     p.stock[i] += made
     allocation.supply(b, p, i)
   }
-  for (const name of b.factories ?? [])
-    learnCluster(b, name, factoryItems(name), normal, active, lines)
+  for (const name of b.factories ?? []) {
+    const i = factoryItems(name)[0]
+    if (i >= firstFactory) learnCluster(b, name, i, normal[i], active, lines)
+  }
   // Emergency electrolysis draws from the drinking-water reserve when
   // commercial plants cannot bid for inputs. Use only idle line capacity
   // and produce just the unmet respiration order, never export stock.
   if (b.cycles && !b.unmanned && enabled[5] && orders[5] > p.stock[5]) {
     const lifeCapacity = Math.max(
       0,
-      capacity * basicRate(b, 5) * 0.15 - p.made[5],
+      capacity * plantRate(b, 5) * 0.15 - p.made[5],
     )
     let breatheNow = Math.min(lifeCapacity, orders[5] - p.stock[5])
     for (const [id, quantity] of products[5].recipe)

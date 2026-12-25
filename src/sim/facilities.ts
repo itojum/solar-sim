@@ -2,10 +2,16 @@ import data from '../data/economy.json'
 import { localTech } from './localTech'
 import { installedTech } from './methods'
 import { installment, maintainWorks } from './construction'
-import { buyMaterial, isDone, jobUnits, type Client } from './building'
+import {
+  buyMaterial,
+  isDone,
+  jobUnits,
+  siteUnits,
+  type Client,
+} from './building'
 import { shouldRebuildYard } from './yardBusiness'
 import { developFactories } from './industrialPolicy'
-import { kiln } from './factories'
+import { kiln, plantSize } from './factories'
 import { clamp, empty, record, resources } from './core'
 import {
   automatedYard,
@@ -14,6 +20,9 @@ import {
   shipyardRequirement,
 } from './industry'
 import { conditions } from './environment'
+import { basicRate, publicLevel } from './basicCatalog'
+import { landWait } from './projects'
+import { supportLimits } from './support'
 import { cityShare, habitatLimit, housingExpansion } from './habitat'
 import type { Base, Faction, Goods, World } from './types'
 
@@ -54,7 +63,12 @@ function automation(b: Base, f: Faction) {
 
 export function factoryUpkeep(b: Base, name: string) {
   const x = b.businesses?.[name]
-  return 0.15 * (1 + (x?.expansion ?? 0)) * (0.3 + 0.7 * (x?.rate ?? 1))
+  return (
+    0.15 *
+    plantSize(name) *
+    (1 + (x?.expansion ?? 0)) *
+    (0.3 + 0.7 * (x?.rate ?? 1))
+  )
 }
 export function maintenanceUnits(b: Base) {
   let units = 0.35 * (b.industryProjects ?? 0)
@@ -63,6 +77,7 @@ export function maintenanceUnits(b: Base) {
     units += equipmentUpkeep(b, i)
   }
   if (!b.unmanned) {
+    units += homeUpkeep * (b.habitat?.level ?? 0)
     // Idle rooms still require heat, pressure checks and coolant. Bound the
     // ratio so legacy saves with very large nominal capacities remain usable.
     units += Math.min(5, b.capacity / Math.max(1, b.population))
@@ -70,13 +85,17 @@ export function maintenanceUnits(b: Base) {
   return units
 }
 
+// Growing beds and homes were one structure in earlier versions. Each now
+// needs half of its upkeep.
+const homeUpkeep = 0.5
 // Standing maintenance keeps idle facilities viable. A working dry dock
-// and an orbital tether both require more upkeep than a production line.
+// requires more upkeep than a production line.
 export function equipmentUpkeep(b: Base, i: number) {
   const equipment = b.facilities[i]
   if (!equipment?.level) return 0
   const name = i === 5 ? '造船所' : equipment.type
-  const scale = i === 6 ? 6 : i === 5 ? (b.unmanned ? 6 : 3) : 1
+  const scale =
+    i === 5 ? (b.unmanned ? 6 : 3) : i === 3 && !b.unmanned ? 1 - homeUpkeep : 1
   return (
     equipment.level * scale * (0.3 + 0.7 * (b.businesses?.[name]?.rate ?? 1))
   )
@@ -96,6 +115,15 @@ export function monthlyMaintenance(b: Base, f: Faction): Goods {
 }
 
 const priorities = [2, 3, 1, 0, 4]
+// Up to here a town builds ahead of need. Beyond it, only for a good that runs
+// short and only where the land can still carry more.
+const mature = 5
+function hasRoom(b: Base, f: Faction, i: number) {
+  const r = resources[i]
+  if (r !== 'food' && r !== 'water' && r !== 'energy') return true
+  const limit = supportLimits(b, f)[r] * basicRate(b, i) * (1 - b.damage)
+  return (b.plant?.plan?.[i] ?? 0) / 30 < 0.99 * limit
+}
 
 function plan(b: Base, f: Faction) {
   const levels = b.facilities
@@ -111,6 +139,8 @@ function plan(b: Base, f: Faction) {
   for (const i of priorities) {
     if (i === 3 && b.unmanned) continue
     if (levels[i].level < 2) return i
+    // Homes come right after the farm that feeds them.
+    if (i === 3 && b.habitat && b.habitat.level < 2) return -4
   }
   // Add parallel habitat blocks as the previous ones fill up. Life support
   // and food for the new residents must be backed by stocks at the site.
@@ -132,38 +162,31 @@ function plan(b: Base, f: Faction) {
       (levels[1].level >= 3 && levels[2].level >= 3))
   )
     return -2
-  if (
-    b.bodyId === 'moon' &&
-    levels[5]?.level &&
-    levels[5].level < localTech(b, f).shipbuilding &&
-    (!b.businesses?.造船所 || b.businesses.造船所.profit > 0)
-  )
-    return -3
 
   // Invest first in the process with the lowest local supply coverage.
   let score = -Infinity,
     best: number | undefined
   for (const i of priorities) {
     const r = resources[i]
-    if (levels[i].level >= 5 || (b.unmanned && i === 3)) continue
-    const need =
-      (-b.balance[r] / b.reserves[r]) * (b.kind === 'city' ? 270 : 960) +
-      0.38 * (5 - levels[i].level)
+    if (b.unmanned && i === 3) continue
+    const shortage =
+      (-b.balance[r] / b.reserves[r]) * (b.kind === 'city' ? 270 : 960)
+    if (levels[i].level >= mature && !(shortage > 0 && hasRoom(b, f, i)))
+      continue
+    const need = shortage + 0.38 * (mature - levels[i].level)
     if (need > score) {
       score = need
       best = i
     }
   }
+  if (
+    b.habitat &&
+    (b.habitat.level < mature
+      ? 0.38 * (mature - b.habitat.level) > score
+      : best === undefined && b.works?.reason === landWait)
+  )
+    best = -4
   if (levels.length === 5 && !shipyardRequirement(b, f)) return 5
-  if (b.kind !== 'station' && !b.unmanned && b.population >= 1000) {
-    if (
-      levels.length === 6 &&
-      localTech(b, f).propulsion >= 4 &&
-      localTech(b, f).shipbuilding >= 4 &&
-      best === undefined
-    )
-      return 6
-  }
   return best
 }
 
@@ -196,10 +219,6 @@ export function nextInvestment(b: Base, f: Faction): Investment | undefined {
       18,
     )
     months = 15
-  } else if (target === -3) {
-    name = '月面造船所 Lv.' + (b.facilities[5].level + 1)
-    cost = bill(b, effort, 175, 96, 52, 22)
-    months = 18
   } else if (target === -1) {
     const housing = housingExpansion(b, f)
     if (!housing) return
@@ -215,20 +234,21 @@ export function nextInvestment(b: Base, f: Faction): Investment | undefined {
         housing.costFactor,
     )
     months = 18
+  } else if (target === -4) {
+    const level = b.habitat!.level + 1
+    name = b.habitat!.type + ' Lv.' + publicLevel(b, level)
+    cost = bill(b, effort * 0.6 * level, 34, 15, 8, 4)
+    months = Math.ceil(0.6 * level * 2.5)
   } else if (target === 5) {
     name = b.unmanned ? automatedYard : '造船所'
     cost = b.unmanned
       ? bill(b, effort, 480, 285, 142, 65)
       : bill(b, effort, 210, 110, 68, 35)
     months = b.unmanned ? 42 : 24
-  } else if (target === 6) {
-    name = '軌道エレベーター'
-    cost = bill(b, effort, 940, 370, 210, 95)
-    months = 90
   } else {
     const level = b.facilities[target].level + 1
-    const weight = [0.85, 1.1, 1, 1.2, 0.95][target]
-    name = b.facilities[target].type + ' Lv.' + level
+    const weight = [0.85, 1.1, 1, b.unmanned ? 1.2 : 0.6, 0.95][target]
+    name = b.facilities[target].type + ' Lv.' + publicLevel(b, level)
     cost = bill(b, effort * weight * level, 34, 15, 8, 4)
     months = Math.ceil(weight * level * 2.5)
   }
@@ -304,12 +324,11 @@ export function operateFacilities(w: World, b: Base, f: Faction) {
 // Material ordered for the projects under way this month.
 export function materialOrders(b: Base) {
   let units = 0
-  const c = b.construction,
-    n = b.factoryProject
+  const c = b.construction
   if (c)
     units += (jobUnits(c) * installment(b, c.months, c.spentMonths)) / c.months
-  if (n)
-    units += (jobUnits(n) * installment(b, n.months, n.progress)) / n.months
+  for (const n of b.factoryProjects ?? [])
+    units += (siteUnits(n) * installment(b, n.months, n.progress)) / n.months
   return Math.max(0, units - (b.kit ?? 0))
 }
 
@@ -327,15 +346,16 @@ export function build(w: World, b: Base, f: Faction) {
   )
     return
   // Settlers put up their kiln first. It supplies every later project.
-  if (b.kit && b.factoryProject?.name === kiln) return
+  if (b.kit && b.factoryProjects?.some((project) => project.name === kiln))
+    return
   const { name, cost, target, capacityAdded, months } = project
   const work = installment(b, months, project.spentMonths)
   const client: Client =
-    target === -1
+    target === -1 || target === -4
       ? { homes: true }
       : target === -2
         ? { district: true }
-        : { utility: b.facilities[target === -3 ? 5 : target]?.type ?? name }
+        : { utility: b.facilities[target]?.type ?? name }
   project.spentMonths +=
     work * buyMaterial(w, b, f, client, (jobUnits(project) * work) / months)
   if (!isDone(project.spentMonths, months)) return
@@ -351,14 +371,14 @@ export function build(w: World, b: Base, f: Faction) {
   if (target === -2) {
     b.industry = installed(b) + (project.industryAdded ?? 0)
     b.industryProjects = (b.industryProjects ?? 0) + 1
-  } else if (target === -3) {
-    b.facilities[5].level++
   } else if (target === -1) {
     b.capacity += capacityAdded
     b.housingProjects = (b.housingProjects ?? 0) + 1
+  } else if (target === -4) {
+    b.habitat!.level++
+    return
   } else if (target < 5) {
-    const facility = b.facilities[target]
-    facility.level = Math.min(5, facility.level + 1)
+    b.facilities[target].level++
     return
   } else if (target === 5) {
     b.facilities[5] = { type: name, level: 1 }

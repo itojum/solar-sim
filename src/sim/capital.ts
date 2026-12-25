@@ -1,6 +1,7 @@
+import { extension } from './basicCatalog'
 import type { Base, Business, Faction } from './types'
 import { material } from './materialId'
-import { takeMaterial } from './building'
+import { dwelling, takeMaterial } from './building'
 import { housingExpansion } from './habitat'
 
 export type Capital = {
@@ -33,6 +34,11 @@ function ledger(b: Base) {
 
 // This subledger covers added capacity. Existing facilities are separately
 // maintained in kind. Working cash and saleable inventory remain liquid assets.
+// Extensions still in service. Wear takes them away again.
+export const extensions = (x?: Business) => {
+  const e = x?.expansion ?? 0
+  return Math.round((e + (e * e) / 2) / extension)
+}
 export function install(
   b: Base,
   x: Business,
@@ -80,7 +86,12 @@ export function replacement(b: Base, x: Business, amount: number) {
   const net = amount - repair
   if (net <= 0) return
   const pending = a.pending
-  install(b, x, net, Math.min(0.05, net / Math.max(1, x.originalBase ?? 0)))
+  install(
+    b,
+    x,
+    net,
+    Math.min(extension, net / Math.max(1, x.originalBase ?? 0)),
+  )
   a.pending = pending
 }
 export function depreciate(b: Base) {
@@ -147,7 +158,7 @@ export function buildHomes(b: Base, f: Faction, credit = 0) {
   for (const g of groups) surplus += free(g)
   const cost =
     plan.costFactor *
-    (b.kind === 'city' ? 0.265 : 2.65) *
+    (b.kind === 'city' ? dwelling : 10 * dwelling) *
     b.plant.price[material]
   const own = surplus * 0.025
   const seats = Math.min(

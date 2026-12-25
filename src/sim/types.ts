@@ -139,6 +139,22 @@ export type Business = {
   state: '稼働' | '減産' | '休止' | '閉鎖'
   reason: string
   closedDay?: number
+  // The building went to another trade when this one closed.
+  converted?: boolean
+}
+export type FactoryProject = {
+  // No bank will lend for it; shareholders and public works pay.
+  unbanked?: boolean
+  investor?: string
+  investment?: number
+  outside?: Record<string, number>
+  name: string
+  months: number
+  progress: number
+  cost: Goods
+  units?: number
+  // Share of a closed plant's building that can still be used.
+  standing?: number
 }
 export type Base = {
   capital?: import('./capital').Capital
@@ -193,16 +209,8 @@ export type Base = {
   dockParts?: number[]
   recycling?: { count: number; metal: number; last: number; reason: string }
   factories?: string[]
-  factoryProject?: {
-    investor?: string
-    investment?: number
-    outside?: Record<string, number>
-    name: string
-    months: number
-    progress: number
-    cost: Goods
-    units?: number
-  }
+  // Separate investors build separate plants side by side.
+  factoryProjects?: FactoryProject[]
   recovery?: boolean
   shipOrders?: import('./shipyard').ShipOrder[]
   buildUntil?: number
@@ -273,6 +281,8 @@ export type Base = {
   population: number
   stock: Goods
   facilities: { type: string; level: number }[]
+  // Homes belong to the residents, not to a firm. None at robotic sites.
+  habitat?: { type: string; level: number }
   unrest: number
   movementStage?: string
   lastMovement?: number
@@ -423,6 +433,8 @@ export type World = {
   sectorRates?: number[]
   // Set once older colonies have received building material for a kiln.
   kits?: boolean
+  // Every product has a plant of its own.
+  plants?: boolean
   basePrices?: number[]
   serviceBasePrices?: number[]
   accountsDay?: number

@@ -1,3 +1,6 @@
+import type { Business } from './types'
+import { extension } from './basicCatalog'
+import { install } from './capital'
 import { it, expect } from 'vitest'
 import { createWorld, resources } from './index'
 import { usage } from './households'
@@ -33,7 +36,7 @@ it('keeps installed plant through a workforce loss and runs it with automation',
   expect(b.meter!.made[1]).toBeCloseTo(0)
 })
 
-it('installs new lines and upgrades lunar yards through paid projects', () => {
+it('installs new lines through paid projects and enlarges yards like any other firm', () => {
   const w = createWorld(12),
     f = w.factions.f0
   f.tech.automation = f.tech.shipbuilding = 4
@@ -42,6 +45,7 @@ it('installs new lines and upgrades lunar yards through paid projects', () => {
   Object.assign(b.local!.levels, f.tech)
   for (const x of Object.values(b.equipment!)) Object.assign(x.levels, f.tech)
   for (const v of b.facilities) v.level = 4
+  b.habitat!.level = 4
   b.facilities.push({ type: '造船所', level: 1 })
   supplySite(b)
   const before = b.industry!
@@ -52,10 +56,17 @@ it('installs new lines and upgrades lunar yards through paid projects', () => {
   expect(b.plant!.publicOrders).toBeGreaterThan(0)
   refresh(b, f)
   for (const r of resources) b.stock[r] = b.reserves[r]
-  const yard = nextInvestment(b, f)!
-  expect(yard.name).toContain('造船所')
-  for (let i = 0; i < yard.months; i++) buildMonth(w, b, f)
-  expect(shipyardLevel(b)).toBe(2)
+  const firm = ((b.businesses ??= {}).造船所 = {
+    rate: 1,
+    state: '稼働',
+    reserves: 0,
+    profit: 0,
+    losses: 0,
+    reason: '',
+  } as Business)
+  const alone = shipyardLevel(b)
+  install(b, firm, 1, extension)
+  expect(shipyardLevel(b) / alone).toBeCloseTo(1 + extension)
   b.blockade = 'f1'
   expect(shipyardLevel(b)).toBe(0)
 })

@@ -68,9 +68,13 @@ export function subscribe(
   return { paid: wanted - left, held }
 }
 // Owners' own capital is measured by the working capital the firm targets.
-export function outsideShare(x: Business) {
+export function outsideCapital(x: Business) {
   let held = 0
   for (const id in x.outside) held += x.outside[id]
+  return held
+}
+export function outsideShare(x: Business) {
+  const held = outsideCapital(x)
   return held > 0 ? held / (held + 0.65 * (x.capacity ?? 0)) : 0
 }
 // Split a dividend between the owners and each country's funds.
@@ -78,8 +82,7 @@ export function payOwners(b: Base, x: Business, dividend: number) {
   const outside = dividend * outsideShare(x)
   b.dividends = (b.dividends ?? 0) + dividend - outside
   if (!(outside > 0)) return
-  let held = 0
-  for (const id in x.outside) held += x.outside[id]
+  const held = outsideCapital(x)
   const due = (b.fundDividends ??= {})
   for (const id in x.outside)
     due[id] = (due[id] ?? 0) + (outside * x.outside[id]) / held

@@ -1,7 +1,6 @@
 import { asteroids } from '../data/asteroids'
 import { environments, type Environment } from '../data/environments'
-import { bodies } from './core'
-import type { Faction, World } from './types'
+import type { Faction } from './types'
 
 // Engineering thresholds are game tuning values. Fleet range and launch
 // windows are checked separately by the actual route solver.
@@ -74,27 +73,4 @@ export function settlement(
   )
     return 'mine'
   return 'blocked'
-}
-
-// Orbital elevators require propulsion and shipbuilding tier 4 and a
-// developed industrial base. Completed habitat expansions demonstrate
-// that further terrain can be built on. The surveys survive evacuation.
-export function siteLimit(w: Pick<World, 'bases'>, bodyId: string) {
-  const natural = bodies[bodyId]?.slots ?? 0
-  if (natural < 2 || conditions[bodyId].capacityRatio < 0.5) return natural
-  const maxExtra = natural >= 5 ? 2 : 1
-  let extra = 0
-  for (const id in w.bases) {
-    const b = w.bases[id]
-    if (
-      b.bodyId === bodyId &&
-      !b.ring &&
-      !b.unmanned &&
-      (b.housingProjects ?? 0) > 0 &&
-      b.facilities[6]?.level >= 1
-    ) {
-      if (++extra === maxExtra) break
-    }
-  }
-  return natural + extra
 }

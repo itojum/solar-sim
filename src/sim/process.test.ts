@@ -26,7 +26,7 @@ it('charges only actual equipment deliveries and protects payroll', () => {
   const w = createWorld(2026)
   for (let day = 0; day < 30; day++) step(w)
   const b = w.bases.b0
-  const name = '冶金工場'
+  const name = '製鋼所'
   const shop = b.businesses![name]
   b.factories = [name]
   b.equipment![name].levels.automation = 5
@@ -46,9 +46,9 @@ it('learning by doing rewards local suppliers, then decays when production stops
   const w = createWorld(2026)
   for (let day = 0; day < 30; day++) step(w)
   const b = w.bases.b0
-  const name = '冶金工場'
+  const name = '製鋼所'
   const gear = b.equipment![name]
-  const train = () => learnCluster(b, name, [15], normal, products, 1000)
+  const train = () => learnCluster(b, name, 15, normal[15], products, 1000)
   const made = b.plant!.made
   gear.cluster = 0
   made[15] = 1000

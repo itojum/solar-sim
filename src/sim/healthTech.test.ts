@@ -11,7 +11,8 @@ it('keeps clinical treatments local and caches by commissioned generation', () =
     gear = b.equipment!
   const start = healthTech(b, f)
   f.tech.medicine = 5
-  gear.居住ドーム.levels.medicine = 5
+  b.habitat!.level = 5
+  f.tech.life = 5
   const hygiene = healthTech(b, f)
   expect(hygiene.sanitation).toBeGreaterThan(start.sanitation)
   expect(hygiene.treatment).toBe(start.treatment)

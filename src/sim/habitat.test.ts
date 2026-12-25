@@ -19,6 +19,7 @@ function advanced() {
   b.status = 'stable'
   b.stability = 95
   for (const x of b.facilities) x.level = 5
+  b.habitat!.level = 5
   return { w, f, b }
 }
 

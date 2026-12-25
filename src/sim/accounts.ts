@@ -4,6 +4,7 @@ import { reconcile, type Audit } from './nationalAccounts'
 import { blend, realUnits } from './quality'
 import { localTech } from './localTech'
 import { build } from './facilities'
+import { repairHomes } from './building'
 import { buildFactory } from './industrialPolicy'
 import { develop, climateMonth } from './projects'
 import { initializeAcademy, fundAcademies, settleAcademy } from './labs'
@@ -318,6 +319,7 @@ export function productionMonth(w: World) {
     )
     build(w, b, owner)
     buildFactory(w, b, owner)
+    repairHomes(b)
     develop(w, b, owner)
     settleAcademy(b, owner.knowledge?.count.automation)
     reviewFactories(w, b, owner, pending)

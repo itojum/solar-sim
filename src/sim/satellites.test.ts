@@ -98,6 +98,7 @@ it('ships real goods in both directions between consenting colonies', () => {
       { ...home.parked!.pop()!, engine: 5, home: port.id, bodyId: port.bodyId },
     ]
     for (const process of port.facilities) process.level = 3
+    if (port.habitat) port.habitat.level = 3
   }
   for (let m = 0; m < 84; m++) {
     w.day += 30
@@ -146,6 +147,7 @@ it('launches settlers and expeditions from a colony and returns survivors after 
   const colony = found(w, f, 'colony', 'ganymede', '前線基地', 1000000)
   const target = found(w, w.factions.f1, 'colony', 'callisto', '衛星都市', 5000)
   for (const process of colony.facilities) process.level = 3
+  colony.habitat!.level = 3
   for (let m = 0; m < 84; m++) {
     w.day += 30
     updateColony(w, colony)

@@ -1,12 +1,12 @@
-import { jobUnits } from '../sim/building'
+import { siteUnits } from '../sim/building'
 import { SupplyCycle } from './ProductionMethod'
 import { workRate, tightness } from '../sim/construction'
 import { useState } from 'react'
 import { Factory, Construction, ChevronRight } from 'lucide-react'
-import { factorySlots } from '../sim/factories'
+import { factorySlots, landUsed } from '../sim/factories'
 import { factoryDelay } from '../sim/industrialPolicy'
 import { products, productionRestriction } from '../sim/products'
-import type { Base, Faction, World } from '../sim/types'
+import type { Base, Faction, FactoryProject, World } from '../sim/types'
 import { itemCondition, facilityFor } from './factoryView'
 import { industrySummary, shipyardRequirement } from '../sim/industry'
 import { date } from './common'
@@ -19,7 +19,10 @@ function FactoryCount({ b, f }: Site) {
   const slots = factorySlots(b, f)
   return (
     <span className="factoryCount">
-      {b.factories?.length ?? '―'} / {slots} 枠
+      {b.factories?.length ?? '―'} 件
+      <small>
+        敷地 {landUsed(b).toFixed(1)} / {slots}
+      </small>
     </span>
   )
 }
@@ -48,14 +51,32 @@ function Recycling({ b, compact = false }: { b: Base; compact?: boolean }) {
     </div>
   )
 }
+function Projects({ b, f, compact }: Site & { compact?: boolean }) {
+  const projects = b.factoryProjects ?? []
+  if (!projects.length) return <Project b={b} f={f} compact={compact} />
+  return (
+    <>
+      {projects.map((project) => (
+        <Project
+          key={project.name}
+          b={b}
+          f={f}
+          compact={compact}
+          project={project}
+        />
+      ))}
+    </>
+  )
+}
 function Project({
   b,
   f,
   compact = false,
   basic = false,
-}: Site & { compact?: boolean; basic?: boolean }) {
-  const project = basic ? b.construction : b.factoryProject
-  const delay = basic ? undefined : factoryDelay(b, f)
+  project: plant,
+}: Site & { compact?: boolean; basic?: boolean; project?: FactoryProject }) {
+  const project = basic ? b.construction : plant
+  const delay = basic ? undefined : factoryDelay(b, f, plant)
   if (!project)
     return delay ? (
       <span className="factoryLimit">
@@ -76,7 +97,12 @@ function Project({
     >
       <div>
         <Construction size={16} />
-        <b>{name}</b> {delay ? '工事中断' : '建設中'}{' '}
+        <b>{name}</b>{' '}
+        {delay
+          ? '工事中断'
+          : 'standing' in project && project.standing
+            ? '再開準備中'
+            : '建設中'}{' '}
         <span>
           {+progress.toFixed(2)} / {amount(months)} 期
         </span>
@@ -97,7 +123,7 @@ function Project({
       )}
       {!compact && (
         <div className="factoryMaterials">
-          必要な建材 <b>{amount(jobUnits(project))}</b>
+          必要な建材 <b>{amount(siteUnits(project))}</b>
         </div>
       )}
     </div>
@@ -157,13 +183,13 @@ export function FactoryProfile({ b, f }: Site) {
         <span>
           造船所{' '}
           <b>
-            {dockStatus(b, f)} ・ 実効Lv.{amount(p.shipyards)}
+            {dockStatus(b, f)} ・ 建造能力 {p.shipyards.toFixed(2)}
           </b>
         </span>
       </div>
       <SupplyCycle b={b} />
       {b.construction && <Project b={b} f={f} basic />}
-      <Project b={b} f={f} />
+      <Projects b={b} f={f} />
       <Recycling b={b} />
       <p className="an-note">
         設備能力は人口1,000人分の生産設備を1とする指数です。{recoveryNote}
@@ -208,7 +234,8 @@ export function RegionalFacilities({
         <span>
           建設中・中断中　
           {active.reduce(
-            (n, b) => n + Number(!!b.factoryProject) + Number(!!b.construction),
+            (n, b) =>
+              n + (b.factoryProjects?.length ?? 0) + Number(!!b.construction),
             0,
           )}{' '}
           件
@@ -224,7 +251,7 @@ export function RegionalFacilities({
                 '産業政策',
                 ...(item == null
                   ? [
-                      '専用工場',
+                      '工場・鉱山',
                       '設備能力',
                       '設備稼働率',
                       '自動化率',
@@ -280,7 +307,7 @@ export function RegionalFacilities({
                       <td>{pct(b.maintenancePaid)}</td>
                       <td>
                         {dockStatus(b, f)}
-                        <small>実効Lv.{amount(p.shipyards)}</small>
+                        <small>建造能力 {p.shipyards.toFixed(2)}</small>
                       </td>
                     </>
                   )}
@@ -288,8 +315,8 @@ export function RegionalFacilities({
                     <SupplyCycle b={b} />
                     {b.construction && <Project b={b} f={f} compact basic />}
                     {(!b.construction ||
-                      b.factoryProject ||
-                      factoryDelay(b, f)) && <Project b={b} f={f} compact />}
+                      b.factoryProjects?.length ||
+                      factoryDelay(b, f)) && <Projects b={b} f={f} compact />}
                   </td>
                   {recycled && (
                     <td>

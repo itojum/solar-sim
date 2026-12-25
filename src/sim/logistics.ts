@@ -34,7 +34,7 @@ import {
 import { canExport, revive } from './stability'
 import { costForLeg, canLoad, load } from './shipCosts'
 import { canTrade, spendNational } from './national'
-import { conditions, settlement, siteLimit } from './environment'
+import { conditions, settlement } from './environment'
 import { plan, position, velocity, systemOf, type Route } from '../orbit'
 import names from '../data/civilizations.json'
 import type { World, Faction, Base, Ship, Goods } from './types'
@@ -258,15 +258,8 @@ export function expand(w: World, f: Faction, homes: Base[]) {
     const count = occupied[bodyId] ?? 0
     const mode = settlement(bodyId, f)
     if (mode === 'blocked') continue
-    // Marginal terrain needs climate control and a surveyed, habitable
-    // site. A construction ship in transit holds its claim immediately.
-    if (
-      count >= natural &&
-      (mode !== 'colony' ||
-        f.tech.terraform < 4 ||
-        count >= siteLimit(w, bodyId))
-    )
-      continue
+    // A construction ship in transit holds its claim immediately.
+    if (count >= natural) continue
     options.push(bodyId)
   }
   const deserted = homes.find(

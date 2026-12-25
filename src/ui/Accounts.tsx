@@ -573,10 +573,8 @@ function UnitCost({
   const name = products[item].name
   const factory = facilityFor(b, item)
   const business = factory ? b.businesses?.[factory] : undefined
-  const delay =
-    factory && b.factoryProject?.name === factory
-      ? factoryDelay(b, f)
-      : undefined
+  const project = b.factoryProjects?.find((x) => x.name === factory)
+  const delay = project ? factoryDelay(b, f, project) : undefined
   const price = p.price[item],
     manufacturing = p.productionCost?.[item]
   const direct = p.freight?.[item]
@@ -630,12 +628,11 @@ function UnitCost({
             設置状況 <b>{installation(b, factory, f)}</b>
           </span>
         )}
-        {factory && b.factoryProject?.name === factory && (
+        {project && (
           <span>
             建設進捗{' '}
             <b>
-              {fmt(b.factoryProject.progress)} / {fmt(b.factoryProject.months)}{' '}
-              期
+              {fmt(project.progress)} / {fmt(project.months)} 期
             </b>
           </span>
         )}

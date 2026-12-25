@@ -6,7 +6,7 @@ it('keeps detailed industrial ledgers out of live frames but preserves them for 
   const world = createWorld(2026)
   for (let day = 0; day < 30; day++) step(world)
   const original = structuredClone(world.bases.b0.businesses)
-  expect(original?.冶金工場).toBeDefined()
+  expect(original?.製鋼所).toBeDefined()
   const queue: Response[] = []
   vi.stubGlobal('postMessage', (msg: Response) =>
     queue.push(structuredClone(msg)),

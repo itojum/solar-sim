@@ -681,7 +681,7 @@ export function SupplyBoard({ w, goBase, goNation, openShip }: Props) {
                 '拠点',
                 '造船所',
                 '施設の状態',
-                '実効レベル',
+                '建造能力',
                 '建造・整備 / 枠',
                 '稼働状況・必要条件',
                 '維持費充足率',

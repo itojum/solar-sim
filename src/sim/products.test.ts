@@ -96,6 +96,10 @@ it('varies domestic industrial clusters, specializes in local resources, and rep
   const lunar = found(w, f, 'colony', 'moon', '月', 10000)
   for (const base of [titan, lunar]) {
     for (const r of resources) base.stock[r] = base.reserves[r]
+    // Both have the plant; only Titan has the deposit.
+    base.factories = ['炭化水素採取場']
+    base.supplyOrders = Array(40).fill(0)
+    base.supplyOrders[14] = 1
   }
   const copy = JSON.parse(JSON.stringify(w))
   for (let i = 0; i < 3; i++) {
@@ -103,7 +107,8 @@ it('varies domestic industrial clusters, specializes in local resources, and rep
     productionMonth(copy)
   }
   expect(copy.bases[b.id].plant).toEqual(p)
-  expect(titan.plant!.made[14]).toBeGreaterThan(lunar.plant!.made[14])
+  // Compare what is in store: a plant that has filled its orders stops.
+  expect(titan.plant!.stock[14]).toBeGreaterThan(lunar.plant!.stock[14] + 1)
   const prices = Object.values(w.bases)
     .filter((x) => x.kind === 'city')
     .map((x) => x.plant!.price[28])

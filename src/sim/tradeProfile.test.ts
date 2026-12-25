@@ -64,7 +64,7 @@ describe('quarterly country trade profile', () => {
     expect(score().unemployment).toBeCloseTo(0.15)
     b.status = 'abandoned'
     a.labor!.unemployed = 0
-    const shop = a.businesses!.冶金工場
+    const shop = a.businesses!.製鋼所
     p.price[15] = 30
     Object.assign(shop, { jobs: 100, workers: 25, openings: 100, rate: 1 })
     expect(score().pressure[15]).toBe(0)

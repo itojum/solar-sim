@@ -1,32 +1,40 @@
 import { specialistShare } from '../sim/employment'
 import type { Base, Business, World } from '../sim/types'
 import { academic } from '../sim/labs'
+import { extensions } from '../sim/capital'
+import { publicLevel } from '../sim/basicCatalog'
 import { isService } from '../sim/services'
-import { enterprises, factorySlots } from '../sim/factories'
+import { enterprises, factorySlots, landUsed } from '../sim/factories'
 
 export type Office = {
   base: Base
   name: string
   level?: number
+  // Holds one of the numbered sites, as opposed to a plant or a service.
+  site: boolean
   entry?: Business
   state: Business['state'] | '未集計'
 }
-export type SortKey =
-  | 'rate'
-  | 'profit'
-  | 'reserves'
-  | 'losses'
-  | 'workers'
-  | 'tax'
-  | 'level'
-  | 'wage'
-  | 'payroll'
+// Every operation opens at Lv.1 and gains one with each extension, whether
+// public works or its owner pays for it. Worn out equipment lowers it again.
+export function facilityLevel(b: Base, name: string) {
+  const i =
+    name === '造船所' ? 5 : b.facilities.findIndex((v) => v.type === name)
+  const grade = b.facilities[i]?.level
+  if (grade === 0) return 0
+  // Docks open at grade 1 everywhere.
+  const base = grade === undefined ? 1 : i < 5 ? publicLevel(b, grade) : grade
+  return base + extensions(b.businesses?.[name])
+}
+export const levelText = (level: number) => 'Lv.' + level
+export type SortKey = 'rate' | 'profit' | 'reserves' | 'workers' | 'level'
 
 // A closure is a historical record only. It cannot occupy a slot or
 // contribute its final cash balance to current operating totals.
 export function enterpriseLedger(w: World, bases: Base[]) {
   const rows: Office[] = []
   let slots = 0,
+    land = 0,
     docks = 0,
     factories = 0,
     basics = 0,
@@ -36,6 +44,7 @@ export function enterpriseLedger(w: World, bases: Base[]) {
     const active = b.status !== 'abandoned'
     if (active) {
       slots += factorySlots(b, w.factions[b.ownerId])
+      land += landUsed(b)
       if (b.kind !== 'station') docks++
     }
     const names = new Set(active ? enterprises(b) : [])
@@ -54,15 +63,14 @@ export function enterpriseLedger(w: World, bases: Base[]) {
         else if (b.factories?.includes(name)) factories++
         else basics++
       }
+      const level =
+        state !== '閉鎖' ? facilityLevel(b, name) || undefined : undefined
       const site =
-        name === '造船所'
-          ? b.facilities[5]
-          : b.facilities.find((v) => v.type === name)
-      const level = state !== '閉鎖' && site?.level ? site.level : undefined
-      rows.push({ base: b, name, level, entry, state })
+        name === '造船所' || b.facilities.some((v) => v.type === name)
+      rows.push({ base: b, name, level, site, entry, state })
     }
   }
-  return { rows, slots, docks, factories, yards, basics, services }
+  return { rows, slots, land, docks, factories, yards, basics, services }
 }
 export function performanceTotals(rows: Office[]) {
   let profit = 0,

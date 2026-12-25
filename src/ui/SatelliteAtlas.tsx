@@ -1,4 +1,3 @@
-import { siteLimit } from '../sim/environment'
 import { Combo } from './Combo'
 import { useMemo, useState } from 'react'
 import { ArrowDown, ArrowUp, ChevronsUpDown, Orbit } from 'lucide-react'
@@ -235,7 +234,7 @@ export function SatelliteAtlas({ w, initial = '', inspect }: Props) {
                         {modes[tech]}
                       </td>
                       <td>
-                        {sites.length} / {siteLimit(w, id)}
+                        {sites.length} / {bodies[id].slots}
                       </td>
                       <td>{amount(pop)}</td>
                       {resources.map((key, k) => {

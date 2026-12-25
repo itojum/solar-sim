@@ -43,7 +43,8 @@ export function bodySummary(w: World, id: string) {
       )
     balance.energy += b.energyDelta ?? 0
     balance.food += b.foodDelta ?? 0
-    for (const f of b.facilities) {
+    const sites = b.habitat ? b.facilities.concat(b.habitat) : b.facilities
+    for (const f of sites) {
       const current = facilities.get(f.type) ?? { count: 0, levels: 0 }
       current.count++
       current.levels += f.level

@@ -23,10 +23,7 @@ function district(id: string) {
   const req = conditions[id]
   if (!radius || !body.slots || !req.ground || req.life > 5)
     return { core: 0, outer: 0 }
-  const sites =
-    body.slots +
-    (body.slots < 2 || req.capacityRatio < 0.5 ? 0 : body.slots >= 5 ? 2 : 1)
-  const area = (4 * Math.PI * radius * radius) / sites
+  const area = (4 * Math.PI * radius * radius) / body.slots
   // A compact prefabricated core (at most one km²). Further development
   // can enclose about 0.2% of the district at 8,000 people per built km².
   const core = Math.min(1, 0.004 * area) * 8000
@@ -96,6 +93,7 @@ export function usableCapacity(b: Base, f: Faction) {
   return Math.min(b.capacity + (b.works?.ringSeats ?? 0), habitatLimit(b, f))
 }
 
+export const dome = '居住ドーム'
 export function housingExpansion(b: Base, f: Faction) {
   if (b.ring) return
   const limit = habitatLimit(b, f) - (b.works?.ringSeats ?? 0)

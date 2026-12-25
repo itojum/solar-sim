@@ -1,5 +1,5 @@
 import { YEAR, resources } from './core'
-import { factoryItems } from './factories'
+import { factoryItems, lifeSupport } from './factories'
 import { basicItems } from './basicCatalog'
 import type { World, Base, Faction, Business } from './types'
 
@@ -36,11 +36,15 @@ export type Purpose =
   'public' | 'strategic' | 'frontier' | 'jobs' | 'industry' | 'recovery'
 const strategic = new Set([
   '造船所',
+  '半導体工場',
   '電子部品工場',
-  '宇宙機工場',
-  '軍需工場',
+  '推進器工場',
+  '船体部材工場',
+  '航法装置工場',
+  '兵器工場',
+  '弾薬工場',
   '核燃料工場',
-  '生命維持設備工場',
+  '生命維持装置工場',
 ])
 // One claim per operating site. Overlapping mandates fund only the strongest
 // eligible claim, never several payments against the same loss.
@@ -63,12 +67,15 @@ function apply(b: Base, f: Faction, name: string, slot: number, pool: Pool) {
           : losses <= 24
             ? 0.2
             : 0
-  const vital = !b.unmanned && (slot === 0 || slot === 2 || slot === 3)
+  const air = lifeSupport(b, name)
+  const vital = air || (!b.unmanned && (slot === 0 || slot === 2 || slot === 3))
   const infra = slot >= 0 && slot !== 5 && !basicItems(name).length
   const resource = resources[slot]
   const cover = resource
     ? b.stock[resource] / Math.max(1e-6, b.reserves[resource])
-    : 1
+    : air && b.plant
+      ? b.plant.stock[5] / Math.max(1e-6, b.plant.target[5])
+      : 1
   const danger =
     vital && (cover < 0.35 || (b.basicCoverage ?? 1) < 0.85 || !!b.blockade)
   const frontier = b.status === 'settling' || b.status === 'recovering'

@@ -30,7 +30,6 @@ it('applies each workplace fill ratio, with automation buffering partial staffin
   shop.workers = 50
   refresh(b, f)
   expect(basicRate(b, 0)).toBeCloseTo(0.5)
-  expect(basicRate(b, 5)).toBeCloseTo(0.5)
   const partial = industrySummary(b, f).output
   expect(partial.water).toBeCloseTo(full.water / 2)
   expect(partial.food).toBeCloseTo(full.food)
@@ -69,7 +68,7 @@ it('reconciles all allocated wages to actual gross payroll, also for idle and mu
   p.made[5] = 200
   p.made[15] = 400
   p.made[16] = 20
-  const names = ['浄水施設', '冶金工場', '医薬品工場']
+  const names = ['浄水施設', '製鋼所', '医薬品工場']
   const free = structuredClone(b)
   for (const name of names) {
     const shop = b.businesses![name]

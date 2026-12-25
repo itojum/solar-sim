@@ -253,7 +253,8 @@ export function conflicts(w: World) {
       0,
       ship.strength - defence * (0.017 + roll(w) * 0.034),
     )
-    const inhabited = !target.unmanned && target.status !== 'abandoned' && target.population > 0
+    const inhabited =
+      !target.unmanned && target.status !== 'abandoned' && target.population > 0
     if (inhabited) target.unrest = clamp(target.unrest + 1.5)
     // A single spaceport blockade cannot disable every inland district at once.
     const exposed =

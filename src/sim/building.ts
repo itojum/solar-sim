@@ -1,4 +1,4 @@
-import { resources } from './core'
+import { clamp, resources, YEAR } from './core'
 import {
   borrowForHomes,
   borrowForProject,
@@ -37,6 +37,19 @@ export function convertStores(b: Base, units: number) {
 type Job = { cost: Goods; units?: number }
 // Projects saved by older versions carry only the raw design.
 export const jobUnits = (job: Job) => job.units ?? materialUnits(job.cost)
+
+// A bankrupt plant leaves its building behind. It decays from the day it
+// closes and is a ruin after forty years. Whoever reopens it has to buy
+// material for the decayed share.
+const lifetime = 40 * YEAR
+export const isRuin = (x: Business, day: number) =>
+  x.state === '閉鎖' && day - (x.closedDay ?? day) >= lifetime
+export function standing(x: Business | undefined, day: number) {
+  if (x?.state !== '閉鎖' || x.converted || x.closedDay === undefined) return 0
+  return Math.max(0, 1 - (day - x.closedDay) / lifetime)
+}
+export const siteUnits = (job: Job & { standing?: number }) =>
+  jobUnits(job) * (1 - (job.standing ?? 0))
 
 // Who will own the finished work: residents, the firm that opens in a new
 // factory, or the firm that runs a utility. A district belongs to the public.
@@ -104,7 +117,11 @@ export function buyMaterial(
   } else if (!('district' in client)) {
     const opening = 'factory' in client
     const name = opening ? client.factory : client.utility
-    loan = Math.min(0.6 * bill, projectCredit(b, f, name, opening))
+    const project = opening
+      ? b.factoryProjects?.find((project) => project.name === name)
+      : undefined
+    if (!project?.unbanked)
+      loan = Math.min(0.6 * bill, projectCredit(b, f, name, opening))
     // Local firms with idle cash put up the equity of a new factory.
     const owners: Business[] = []
     for (const key in b.businesses)
@@ -122,7 +139,7 @@ export function buyMaterial(
     // Funds buy shares in a factory about to open or a firm that earns.
     const x = b.businesses?.[name]
     const holder = opening
-      ? b.factoryProject
+      ? project
       : x && x.state !== '閉鎖' && !x.arrears && (x.earningsTrend ?? 0) > 0
         ? x
         : undefined
@@ -143,4 +160,38 @@ export function buyMaterial(
   p.stock[material] = Math.max(0, p.stock[material] - bought)
   p.used[material] += bought
   return (brought + bought) / units
+}
+
+// Material in one city dwelling, per resident. Half a century of wear takes
+// all of it, so owners replace a 600th every month. Domes have their own
+// upkeep bill. While material is dear they skip repairs, and
+// do not catch up later.
+export const dwelling = 0.265
+export function homeRepairs(b: Base) {
+  const p = b.plant
+  if (b.kind !== 'city' || !p || !b.households || b.blockade) return 0
+  const cost = p.productionCost?.[material]
+  if (!cost) return 0
+  const dear = p.price[material] / cost
+  return ((b.population * dwelling) / 600) * clamp(2 - dear, 1)
+}
+// Residents pay out of savings beyond one month of spending. Building sites
+// have been served by then.
+export function repairHomes(b: Base) {
+  const p = b.plant
+  const units = Math.min(homeRepairs(b), p?.stock[material] ?? 0)
+  if (!p || !(units > 0)) return
+  const price = p.salePrice?.[material] || p.price[material]
+  const groups = b.households!.groups
+  const free = (g: (typeof groups)[number]) =>
+    0.1 * Math.max(0, g.savings - g.spent)
+  let savings = 0
+  for (const g of groups) savings += free(g)
+  const paid = Math.min(units * price, savings)
+  if (!(paid > 0)) return
+  for (const g of groups) g.savings -= (free(g) * paid) / savings
+  const bought = Math.min(p.stock[material], paid / price)
+  p.stock[material] -= bought
+  p.used[material] += bought
+  p.privateOrders = (p.privateOrders ?? 0) + paid
 }

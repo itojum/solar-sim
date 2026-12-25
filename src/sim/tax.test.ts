@@ -8,11 +8,11 @@ it('taxes each profitable facility exactly once, ignoring GDP, losses and histor
   const w = coldWorld(2026),
     b = w.bases.b0,
     f = w.factions[b.ownerId]
-  const x = settleBusiness(w, b, '冶金工場', 100, 10, false, false)
+  const x = settleBusiness(w, b, '製鋼所', 100, 10, false, false)
   expect(x.reserves).toBeCloseTo(120 + 80)
   settleBusiness(w, b, '食品工場', -60, 10, false, false)
   settleBusiness(w, b, '造船所', 25, 10, false, false)
-  settleBusiness(w, b, '化学工場', 800, 10, false, false).state = '閉鎖'
+  settleBusiness(w, b, '化学薬品工場', 800, 10, false, false).state = '閉鎖'
   closeBudget(w)
   expect(f.budget!.corporate).toBeCloseTo((25 * YEAR) / 30)
   expect(b.businesses!.食品工場.tax).toBe(0)

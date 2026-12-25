@@ -28,6 +28,7 @@ import { FactoryProfile, RegionalFacilities } from './Factories'
 import {
   enterpriseLedger,
   laborType,
+  levelText,
   laborTypes,
   retained,
   performanceTotals,
@@ -56,13 +57,9 @@ const tone = (v?: number) =>
 const headers = {
   level: 'Lv.',
   workers: '雇用 / 定員',
-  wage: '募集月給',
-  payroll: '給与費',
   rate: '稼働率',
   profit: '月間営業損益',
-  tax: '法人税',
   reserves: '内部留保',
-  losses: '連続不採算',
 }
 const states = ['すべて', '稼働', '減産', '休止', '閉鎖', '未集計'] as const
 const perPage = 15
@@ -233,7 +230,7 @@ export function BusinessDetail({
     ? serviceWork(b, name, b.labor?.reference ?? 0, e?.hours ?? 40).demand
     : 0
   const expenses = (e?.cost ?? 0) + (e?.stockChange ?? 0)
-  const service = name === '軌道エレベーター' ? '軌道輸送' : '保管・整備'
+  const service = '保管・整備'
   for (const i of outputs) for (const [j] of processRecipe(b, i)) inputs.add(j)
   if (b.cycles) {
     if (name === b.facilities[3]?.type && !b.unmanned) {
@@ -258,7 +255,7 @@ export function BusinessDetail({
         </button>
         <strong>
           {name}
-          {row.level != null && ' Lv.' + row.level}
+          {row.level != null && ' ' + levelText(row.level)}
         </strong>
         <span>
           {b.name} ・ {names[b.bodyId]} ・ {world.factions[b.ownerId]?.name}
@@ -361,11 +358,9 @@ export function BusinessDetail({
                 ? '受注見込みと週の労働時間から定員を決めます。'
                 : yard
                   ? '造船所は基本2人に受注残1件ごとに8人、直近の売上または再開見積もりがあればさらに8人を加え、施設レベルと自動化に応じた人員比率を掛けます。'
-                  : b.facilities[6]?.type === name
-                    ? '工業力と自動化水準で決まり、上限は60人です。'
-                    : b.factories?.includes(name)
-                      ? '加工工場は工業力と製品ごとの標準生産額から算出し、自動化が進むほど少なくなります。'
-                      : '基礎施設は工業力、業種別の標準人員、施設レベルで決まり、自動化が進むほど少なくなります。'}
+                  : b.factories?.includes(name)
+                    ? '工場と鉱山は工業力と品目の標準生産額から算出し、自動化が進むほど少なくなります。'
+                    : '基礎施設は工業力、業種別の標準人員、施設レベルで決まり、自動化が進むほど少なくなります。'}
             人手不足なら労働時間を延ばし、失業が増えたときは短縮します。週32〜44時間が目安で、労働安全制度のある拠点では上限が42時間です。短いシフトでは同じ仕事をより多くの人で分担し、月給は労働時間に応じて変わります。
           </>
         )}
@@ -479,11 +474,6 @@ export function BusinessDetail({
             出資元 <b>{e.investor}</b>
           </span>
         )}
-        {!!e?.expansion && (
-          <span>
-            増設による能力増 <b>+{percent(e.expansion)}</b>
-          </span>
-        )}
       </div>
       <p className="bizCause">
         {e?.reason || '初回集計待ち'}　
@@ -505,9 +495,7 @@ export function BusinessDetail({
               '運営に必要な給与と電力・電子部品の費用を政府から受け取ります。大学の教育で一般労働者から熟練工、技術者、研究者へ資格を取得できます。'}
             {!school && !yard && !localService && !outputs.length && (
               <>
-                {name === '軌道エレベーター'
-                  ? '地表と軌道を結ぶ輸送施設です。居住区の拡張実績があると、天体によっては新たな入植枠が開きます。'
-                  : '物資を保管する施設です。'}
+                物資を保管する施設です。
                 共用施設は売上を計上せず、設備費は維持費のみです。
               </>
             )}
@@ -516,7 +504,7 @@ export function BusinessDetail({
           </>
         )}
       </p>
-      {state !== '閉鎖' && row.level != null && (
+      {state !== '閉鎖' && row.site && (
         <div className="factoryCapacity">
           <span>
             用途{' '}
@@ -530,7 +518,7 @@ export function BusinessDetail({
           </span>
           {yard && (
             <span>
-              実効レベル <b>{quantity(summary.shipyards)}</b>
+              建造能力 <b>{summary.shipyards.toFixed(2)}</b>
             </span>
           )}
           {outputs
@@ -760,9 +748,15 @@ export function Businesses({
             基礎施設　<b>{ledger.basics} 件</b>
           </span>
           <span>
-            専用工場　
+            工場・鉱山　<b>{ledger.factories} 件</b>
+          </span>
+          <span>
+            <span data-term="工場の敷地" tabIndex={0}>
+              工場の敷地
+            </span>
+            　
             <b>
-              {ledger.factories} / {ledger.slots} 枠
+              {ledger.land.toFixed(1)} / {ledger.slots}
             </b>
           </span>
           <span>
@@ -932,7 +926,11 @@ export function Businesses({
                               move(0)
                             }}
                           >
-                            {headers[k]}
+                            {k === 'level' ? (
+                              <span data-term="施設のLv.">{headers[k]}</span>
+                            ) : (
+                              headers[k]
+                            )}
                             <Icon size={13} />
                           </button>
                         </th>
@@ -944,13 +942,9 @@ export function Businesses({
                 <tbody>
                   {rows
                     .slice(page * perPage, (page + 1) * perPage)
-                    .map(({ base: b, name, entry, state, level }) => {
+                    .map(({ base: b, name, entry, state, level, site }) => {
                       const dock = name === '造船所'
-                      const Icon = dock
-                        ? Ship
-                        : level != null
-                          ? Warehouse
-                          : Factory
+                      const Icon = dock ? Ship : site ? Warehouse : Factory
                       return (
                         <tr key={b.id + '|' + name}>
                           <td>
@@ -973,10 +967,7 @@ export function Businesses({
                                     ? '地域サービス'
                                     : factoryItems(name)
                                         .map((i) => products[i].name)
-                                        .join('・') ||
-                                      (name === '軌道エレベーター'
-                                        ? '軌道輸送'
-                                        : '保管・整備')}
+                                        .join('・') || '保管・整備'}
                             </small>
                           </td>
                           {multiple && (
@@ -1004,35 +995,10 @@ export function Businesses({
                               <small>{date(entry.closedDay)}</small>
                             )}
                           </td>
-                          <td>{level ?? '―'}</td>
+                          <td>{level != null ? levelText(level) : '―'}</td>
                           <td>
                             <Staff entry={entry} />
-                            {retained(entry) > 0 && (
-                              <small className="bizProtected">
-                                {employmentProtected(b) ? '雇用保護・' : ''}
-                                必要数超過 {headcount(retained(entry))}
-                              </small>
-                            )}
-                            <small>定員充足率 {fullStaffing(entry)}</small>
-                            {entry?.openings != null &&
-                              entry.openings !== entry.jobs && (
-                                <small>
-                                  必要 {headcount(entry.openings)} ・
-                                  必要人員充足率 {percent(staffing(entry))}
-                                </small>
-                              )}
-                            <small>
-                              {entry?.method ?? '―'}
-                              {!!entry?.hours &&
-                                ' ・ 週' + entry.hours + '時間'}
-                            </small>
                           </td>
-                          <td>
-                            {entry?.jobs === 0 || entry?.wage == null
-                              ? '―'
-                              : pay(entry.wage * rate) + ' Cr'}
-                          </td>
-                          <td>{money(entry?.payroll)}</td>
                           <td>
                             {percent(entry?.rate)}
                             {entry && (
@@ -1055,15 +1021,6 @@ export function Businesses({
                           </td>
                           <td
                             title={
-                              entry?.tax == null
-                                ? undefined
-                                : (entry.tax * rate).toLocaleString('ja-JP')
-                            }
-                          >
-                            {money(entry?.tax)}
-                          </td>
-                          <td
-                            title={
                               entry
                                 ? (entry.reserves * rate).toLocaleString(
                                     'ja-JP',
@@ -1074,7 +1031,6 @@ export function Businesses({
                             {money(entry?.reserves)}
                             <ReserveBar rate={rate} entry={entry} />
                           </td>
-                          <td>{entry ? entry.losses + ' か月' : '―'}</td>
                           <td className="bizReason">
                             {entry?.reason || (entry ? '―' : '初回集計待ち')}
                             {!!entry?.reinvested && (
@@ -1091,7 +1047,7 @@ export function Businesses({
               )}
             </div>
             <p className="an-note">
-              雇用人数・全稼働時の定員・操業に必要な人員は最新値です。施設名を選ぶと、売上・費用と主要投入材を確認できます。月給は現在の募集額です。給与費・営業損益・法人税は決算期間の30日分です。上の合計と平均は選択した施設の種類と人材区分に該当する現存施設のみを対象とし、未集計の値を除きます。閉鎖した施設は枠を使いません。
+              雇用人数と全稼働時の定員は最新値です。施設名を選ぶと、売上・費用、給与、法人税、主要投入材を確認できます。営業損益は決算期間の30日分です。上の合計と平均は選択した施設の種類と人材区分に該当する現存施設のみを対象とし、未集計の値を除きます。閉鎖した施設は敷地を使いません。
             </p>
           </>
         )}

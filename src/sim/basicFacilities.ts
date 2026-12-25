@@ -1,4 +1,4 @@
-import { materialBills, settleInvoices } from './invoices'
+import { chargeHomes, materialBills, settleInvoices } from './invoices'
 import { recordSales, sellOutput } from './sales'
 import { basicItems } from './basicCatalog'
 import { resources } from './core'
@@ -51,6 +51,7 @@ export function reviewBasics(w: World, b: Base, f: Faction, deferred = false) {
   if (!p || b.status === 'abandoned') return
   const books = (b.businesses ??= {})
   const bills = materialBills(b)
+  chargeHomes(b, bills)
   let paid = 0
   if (b.maintenance)
     for (let i = 0; i < resources.length; i++)
@@ -116,22 +117,7 @@ export function settleBasics(b: Base, f: Faction) {
     x.losses = x.profit < 0 ? x.losses + 1 : 0
     const r = resources[j]
     const cover = r ? b.stock[r] / Math.max(1, b.reserves[r]) : 1
-    // A full bulk metal bin does not imply that all ores are in surplus.
-    let missing = false
-    const p = b.plant
-    if (p)
-      for (const i of basicItems(site.type)) {
-        if (i >= 5 && p.target[i] > 0 && p.stock[i] < 0.6 * p.target[i]) {
-          missing = true
-          break
-        }
-      }
-    schedule(
-      x,
-      missing ? 0.66 : cover,
-      j === 0 || j === 2 || j === 3,
-      infrastructure,
-    )
+    schedule(x, cover, j === 0 || j === 2 || j === 3, infrastructure)
     if (before !== x.rate) changed = true
   }
   if (changed) refresh(b, f)

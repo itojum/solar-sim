@@ -124,8 +124,14 @@ it('allows civilian trade after peace and enforces wartime and strategic control
   expect(tariff(w, a.id, b.id, 3)).toBe(Infinity)
   w.relations[key] = 90
   w.wars.push({
-    shipId: 's0', attacker: a.id, defender: b.id, targetId: 'b1',
-    started: w.day, supply: 10, siege: 0, cause: 'test',
+    shipId: 's0',
+    attacker: a.id,
+    defender: b.id,
+    targetId: 'b1',
+    started: w.day,
+    supply: 10,
+    siege: 0,
+    cause: 'test',
   })
   expect(canTrade(w, b.id, a.id)).toBe(false)
   expect(tariff(w, a.id, b.id, 3)).toBe(Infinity)
@@ -135,8 +141,14 @@ it('limits diplomatic restraint to substantial reciprocal deliveries', () => {
   const { w, a, b, key, review } = fixture()
   for (const f of [a, b]) {
     f.duties = {
-      day: w.day, gdp: 10000, balance: 0, periods: 12,
-      dependency: [], capacity: [], demand: [], adjustment: [],
+      day: w.day,
+      gdp: 10000,
+      balance: 0,
+      periods: 12,
+      dependency: [],
+      capacity: [],
+      demand: [],
+      adjustment: [],
     }
   }
   review()

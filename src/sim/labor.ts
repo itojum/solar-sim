@@ -2,7 +2,7 @@ import { consumerIndex } from './cpi'
 import { staffingRatio, productivityPremium } from './automation'
 import { specialistShare, employmentProtected } from './employment'
 import { resources } from './core'
-import { basicItems } from './basicCatalog'
+import { basicItems, siteScale } from './basicCatalog'
 import { academic, academicVacancies, resizeAcademy, workforce } from './labs'
 import { methodAutomation } from './methods'
 import { tightness } from './construction'
@@ -15,7 +15,7 @@ import { isService, serviceWork, prepareServices } from './services'
 const baseWage = 0.15
 // Separate local services now hire their own workforce. These positions
 // describe direct utility operation only, per thousand people served.
-const utilityJobs = [32, 38, 37, 92, 16]
+const utilityJobs = [31.6, 34.9, 37, 92, 15.1]
 const limits = (x: number, min: number, max: number) =>
   Math.max(min, Math.min(max, x))
 export { workforce }
@@ -60,13 +60,9 @@ function vacancies(b: Base, name: string, automation: number) {
       staffingRatio(name, automation)
     )
   }
-  if (slot === 6) return Math.min(60, scale * 2)
   if (slot >= 0)
     return (
-      scale *
-      (slot === 1 ? 0.8 : 0.9) *
-      utilityJobs[slot] *
-      (1 + 0.025 * (b.facilities[slot].level - (b.kind === 'city' ? 3 : 1)))
+      scale * (slot === 1 ? 0.8 : 0.9) * utilityJobs[slot] * siteScale(b, slot)
     )
   let value = catalogWork[name]
   if (value === undefined) {
@@ -132,6 +128,29 @@ function clearMarket(bids: Bid[], available: number, few: number) {
       }
     }
     break
+  }
+}
+
+// Divide scarce specialists among vacancies in proportion to the pay offered,
+// as the general market does. Bids are cut to the posts they can staff.
+function ration(bids: Bid[], pool: number, need: (bid: Bid) => number) {
+  let rest = bids.filter((bid) => bid.left * need(bid) > 0)
+  let total = 0
+  for (const bid of rest) total += bid.left * need(bid)
+  if (total <= pool) return
+  while (rest.length) {
+    let weight = 0
+    for (const bid of rest) weight += bid.weight * bid.left * need(bid)
+    const price = weight ? Math.max(0, pool) / weight : 0
+    const short = rest.filter((bid) => price * bid.weight < 1)
+    if (short.length === rest.length) {
+      for (const bid of rest)
+        bid.left = Math.ceil(bid.left * price * bid.weight)
+      return
+    }
+    for (const bid of rest)
+      if (price * bid.weight >= 1) pool -= bid.left * need(bid)
+    rest = short
   }
 }
 
@@ -471,16 +490,27 @@ export function recruit(b: Base, automation: number) {
   // Incumbents have first claim. Excess personnel stay on payroll but
   // cannot operate a more advanced line without the necessary qualifications.
   if (kept > force) {
-    let excess = kept - force
-    for (const bid of bids) {
-      const drop = Math.min(excess, bid.retained)
-      bid.retained -= drop
+    // Every workplace loses the same share. Taking them in order would empty
+    // the first plants on the list to the last hand.
+    const excess = kept - force
+    let left = excess
+    const leave = (bid: Bid, n: number) => {
+      bid.retained -= n
       bid.shop.workers = bid.retained
-      bid.shop.departures! += drop
-      kept -= drop
-      excess -= drop
-      if (!excess) break
+      bid.shop.departures! += n
+      left -= n
     }
+    for (const bid of bids)
+      leave(bid, Math.floor((bid.retained * excess) / kept))
+    for (const bid of bids) {
+      if (!left) break
+      leave(bid, Math.min(left, bid.retained, 1))
+    }
+    for (const bid of bids) {
+      if (!left) break
+      leave(bid, Math.min(left, bid.retained))
+    }
+    kept = force
   }
   const a = b.academy
   let engineers = a?.engineers ?? 0,
@@ -512,6 +542,24 @@ export function recruit(b: Base, automation: number) {
     if (trained < bid.retained) bid.shop.trainedLimit = trained
     skilled -= Math.floor((trained * bid.qualification) / 20)
   }
+  // Far more posts are advertised than can be filled in a month. Employers
+  // compete for the free specialists by pay; none can reserve them all.
+  const open = credentialed.filter(
+    (bid) => bid.shop.trainedLimit == null && bid.shop.openings! > few,
+  )
+  const share = (bid: Bid) =>
+    Math.max(bid.shareRequired, bid.qualification / 160)
+  ration(
+    open.filter((bid) => bid.school),
+    scientists,
+    share,
+  )
+  ration(
+    open.filter((bid) => !bid.school),
+    engineers,
+    share,
+  )
+  ration(open, skilled, (bid) => bid.qualification / 20)
   for (const bid of credentialed) {
     const ratio = Math.max(bid.shareRequired, bid.qualification / 160)
     if (bid.shop.trainedLimit != null) {

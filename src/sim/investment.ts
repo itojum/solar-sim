@@ -1,11 +1,13 @@
 import { install } from './capital'
+import { extension } from './basicCatalog'
 import { material } from './materialId'
 import { jobUnits, takeMaterial } from './building'
-import { subscribe } from './equity'
+import { outsideCapital, subscribe } from './equity'
+import { borrowForProject, projectCredit } from './credit'
 import { record } from './core'
 import { factoryItems } from './factories'
 import { installed } from './industry'
-import type { Base, Business, Faction, World } from './types'
+import type { Base, Business, Faction, World, FactoryProject } from './types'
 
 // Finance is local to the site. Buyers cannot spend wage arrears, government
 // subsidies or the cash buffer needed for their own working shifts.
@@ -29,6 +31,30 @@ export function investor(b: Base, needed: number, except: string) {
 export function invest(x: Business, amount: number) {
   x.reserves -= amount
   x.reinvested = (x.reinvested ?? 0) + amount
+}
+
+// A plant with orders in hand but no cash cannot buy its first batch of
+// materials. The bank lends to firms that have been earning; funds take the risk on
+// the others, until they own the whole of its working capital.
+export function fundOrders(
+  w: World,
+  b: Base,
+  f: Faction,
+  name: string,
+  x: Business,
+  materials: number,
+) {
+  const cash = Math.max(0, x.reserves) + (x.revenue ?? 0)
+  const wanted = Math.min(
+    materials - cash,
+    (x.capacity ?? 0) - outsideCapital(x),
+  )
+  if (!(wanted > 0.05 * materials)) return
+  const loan = Math.min(0.6 * wanted, projectCredit(b, f, name, false))
+  if (loan > 0) borrowForProject(b, f, name, loan, 16)
+  const sale = subscribe(w, f, wanted - loan, x.outside)
+  if (sale.held) x.outside = sale.held
+  x.reserves += loan + sale.paid
 }
 
 // Distressed but viable operations may be bought out before liquidation.
@@ -63,7 +89,7 @@ export function acquire(w: World, b: Base, name: string, x: Business) {
   return true
 }
 
-type Project = NonNullable<Base['factoryProject']>
+type Project = FactoryProject
 export function fundEntry(b: Base, project: Project) {
   // A construction project is paid in real material installments. A private
   // sponsor can also capitalize the entrant with cash from retained earnings.
@@ -142,7 +168,7 @@ export function expandPlant(b: Base) {
   if (!target) return
   invest(target, investment)
   takeMaterial(b, units)
-  install(b, target, investment, 0.05)
+  install(b, target, investment, extension)
   target.reason = '受注に応じ内部留保で増設'
 }
 

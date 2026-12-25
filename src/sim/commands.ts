@@ -49,7 +49,7 @@ export function intervene(w: World, cmd: Command) {
           )
         b.stock[r] = b.reserves[r]
         const facility = b.facilities[resources.indexOf(r)]
-        facility.level = Math.min(5, facility.level + 1)
+        facility.level = facility.level + 1
         b.unrest = clamp(b.unrest - 12)
         result = resourceNames[r] + 'を発見、備蓄が満杯に'
         break

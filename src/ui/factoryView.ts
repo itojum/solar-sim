@@ -1,12 +1,11 @@
-import { basicName } from '../sim/basicCatalog'
-import { factoryFor } from '../sim/factories'
+import { facilityName } from '../sim/factories'
 import { factoryDelay } from '../sim/industrialPolicy'
 import { products, productionRestriction } from '../sim/products'
 import type { Base, Faction } from '../sim/types'
 
 export function facilityFor(b: Base, i: number) {
   if (i === 3 && b.unmanned) return undefined
-  return factoryFor(i) ?? basicName(b, i)
+  return facilityName(b, i)
 }
 
 export function installation(b: Base, name?: string, f?: Faction) {
@@ -15,8 +14,8 @@ export function installation(b: Base, name?: string, f?: Faction) {
     return '設置済み'
   if (b.construction?.name === name) return '建設中'
   if (b.factories?.includes(name)) return '設置済み'
-  if (b.factoryProject?.name === name)
-    return f && factoryDelay(b, f) ? '工事中断' : '建設中'
+  const project = b.factoryProjects?.find((x) => x.name === name)
+  if (project) return f && factoryDelay(b, f, project) ? '工事中断' : '建設中'
   if (b.businesses?.[name]?.state === '閉鎖') return '閉鎖'
   return b.factories ? '未設置' : '未記録'
 }

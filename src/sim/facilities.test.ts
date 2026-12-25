@@ -74,6 +74,7 @@ it('expands a full habitat repeatedly through local investment and restarts fami
   b.status = 'stable'
   b.stability = 90
   for (const v of b.facilities) v.level = 5
+  b.habitat!.level = 5
   for (let cycle = 1; cycle <= 2; cycle++) {
     b.population = b.capacity
     refresh(b, f)

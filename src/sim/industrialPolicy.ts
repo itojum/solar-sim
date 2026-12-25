@@ -6,13 +6,31 @@ import { installed } from './industry'
 import { updateProductionCost } from './costing'
 import { sellOutput } from './sales'
 import { material } from './materialId'
-import { buyMaterial, isDone, jobUnits } from './building'
+import {
+  buyMaterial,
+  isDone,
+  isRuin,
+  jobUnits,
+  siteUnits,
+  standing,
+} from './building'
 import { materialBills, settleInvoices } from './invoices'
-import { acquire, commission, expandPlant, fundEntry } from './investment'
+import {
+  acquire,
+  commission,
+  expandPlant,
+  fundEntry,
+  fundOrders,
+} from './investment'
 import {
   factoryItems,
   factoryFor,
-  factorySlots,
+  firstFactory,
+  firstPlant,
+  hasLand,
+  landUsed,
+  lifeSupport,
+  plantSize,
   registerFactories,
   kiln,
 } from './factories'
@@ -23,7 +41,8 @@ import {
   processRecipe,
   siteRestriction,
 } from './products'
-import type { Base, Faction, World } from './types'
+import { materialOrders } from './facilities'
+import type { Base, Faction, FactoryProject, World } from './types'
 
 export function reviewRecovery(w: World, f: Faction, homes: Base[]) {
   const idle = w.day - (f.lastFreightDay ?? f.founded)
@@ -45,14 +64,24 @@ export function reviewRecovery(w: World, f: Faction, homes: Base[]) {
   f.recovering = active
   for (const b of homes) b.recovery = active
 }
-function choose(b: Base, f: Faction, day: number) {
-  if (b.kit && !b.factories!.includes(kiln)) return design(b, kiln)
+// While the sites already open wait for material, nobody starts a new building.
+// Repairing an empty one takes far less and can still go ahead.
+function choose(b: Base, f: Faction, day: number, repairs = false) {
+  const planned = b.factoryProjects ?? []
+  if (b.kit && !b.factories!.includes(kiln))
+    return planned.length || repairs ? undefined : design(b, kiln)
   const p = b.plant!
   let best = 0,
     choice = ''
-  for (let i = 15; i < products.length; i++) {
-    const name = factoryFor(i)
-    if (!name || b.factories!.includes(name) || siteRestriction(b, f, i))
+  for (let i = firstPlant; i < products.length; i++) {
+    const name = factoryFor(i)!
+    if (
+      b.factories!.includes(name) ||
+      planned.some((project) => project.name === name) ||
+      !hasLand(b, f, name, planned) ||
+      siteRestriction(b, f, i) ||
+      (repairs && !standing(b.businesses?.[name], day))
+    )
       continue
     const recipe = processRecipe(b, i)
     const inputs =
@@ -82,7 +111,7 @@ function choose(b: Base, f: Faction, day: number) {
           j >= 5 &&
           !p.stock[j] &&
           !p.made[j] &&
-          (j >= 15 || productionRestriction(b, f, j)),
+          (j >= firstFactory || productionRestriction(b, f, j)),
       )
     )
       continue
@@ -101,10 +130,29 @@ function choose(b: Base, f: Faction, day: number) {
       choice = name
     }
   }
-  if (choice) return design(b, choice)
+  if (!choice) return
+  const project: FactoryProject = design(b, choice)
+  // Refitting an empty building takes a quarter of the time of a new one.
+  const share = standing(b.businesses?.[choice], day)
+  if (share) {
+    project.standing = share
+    project.months = Math.ceil(project.months * (1 - 0.75 * share))
+  }
+  return project
+}
+// Banks want the building paid back out of the sales the plant can expect
+// here, within the ten years for which they lend. Other plants depend on
+// shareholders and public works.
+function bankable(b: Base, f: Faction, project: FactoryProject) {
+  const p = b.plant!,
+    i = factoryItems(project.name)[0]
+  const sales = Math.min(installed(b) * normal[i], p.forecast?.[i] ?? 0)
+  const margin = p.price[i] - updateProductionCost(b, f, i)
+  return 120 * sales * margin >= siteUnits(project) * p.price[material]
 }
 export function design(b: Base, name: string) {
-  const scale = 1 + (b.factories?.length ?? 0) * 0.12
+  // A larger line costs more, and so does a site that is already built up.
+  const scale = plantSize(name) * (1 + landUsed(b) * 0.12)
   const cost = {
     metal: b.reserves.metal * 0.12 * scale,
     energy: b.reserves.energy * 0.075 * scale,
@@ -117,7 +165,7 @@ export function design(b: Base, name: string) {
 export function factoryDelay(
   b: Base,
   f: Faction,
-  project = b.factoryProject,
+  project?: FactoryProject,
 ): string | undefined {
   if (b.status === 'abandoned') return '放棄された拠点'
   if (b.blockade) return '封鎖中'
@@ -132,44 +180,71 @@ export function factoryDelay(
       !(b.kit && !b.factories?.includes(kiln)))
   )
     return '拠点の安定化待ち'
-  if ((b.factories?.length ?? 0) >= factorySlots(b, f))
-    return '工場の建設枠が不足'
+  if (project && !hasLand(b, f, project.name)) return '工場の建設枠が不足'
   if (project && b.plant && !b.kit && !(b.plant.stock[material] > 0))
     return '建材の入荷待ち'
 }
+// Ruins are cleared away together with their books.
+export function clearRuins(b: Base, day: number) {
+  for (const name in b.businesses)
+    if (
+      isRuin(b.businesses[name], day) &&
+      factoryItems(name)[0] >= firstPlant &&
+      !b.factoryProjects?.some((project) => project.name === name)
+    )
+      delete b.businesses[name]
+}
 export function developFactories(w: World, b: Base, f: Faction) {
+  clearRuins(b, w.day)
   registerFactories(b, f)
   if (!b.plant || factoryDelay(b, f)) return
-  const project: Base['factoryProject'] =
-    b.factoryProject ?? choose(b, f, w.day)
+  const projects = (b.factoryProjects ??= [])
+  // Investors sign up one new plant a month, as long as the port can supply
+  // the sites already open.
+  const short =
+    projects.length > 0 && b.plant.stock[material] < materialOrders(b)
+  const project: FactoryProject | undefined = choose(b, f, w.day, short)
   if (!project) return
   project.units = jobUnits(project)
-  if (!b.factoryProject) fundEntry(b, project)
-  b.factoryProject = project
+  if (!bankable(b, f, project)) project.unbanked = true
+  fundEntry(b, project)
+  projects.push(project)
 }
 export function buildFactory(w: World, b: Base, f: Faction) {
-  const project = b.factoryProject
-  if (!project || !b.plant || factoryDelay(b, f)) return
-  const { name, months } = project
-  const work = installment(b, months, project.progress)
-  project.progress +=
-    work *
-    buyMaterial(w, b, f, { factory: name }, (jobUnits(project) * work) / months)
-  if (!isDone(project.progress, months)) return
-  b.factories!.push(name)
-  commission(w, b, f, project)
-  delete b.factoryProject
-  record(
-    w,
-    'development',
-    b.name +
-      'で' +
-      name +
-      'が完成' +
-      (project.investor ? '（' + project.investor + 'が出資）' : ''),
-    [f.id, b.id],
-    b.bodyId,
-  )
+  const projects = b.factoryProjects
+  if (!projects?.length || !b.plant) return
+  // Scarce material goes first to the site that needs least to open.
+  const left = (x: FactoryProject) => siteUnits(x) * (1 - x.progress / x.months)
+  const queue = projects.slice().sort((x, y) => left(x) - left(y))
+  for (const project of queue) {
+    if (factoryDelay(b, f, project)) continue
+    const { name, months } = project
+    const work = installment(b, months, project.progress)
+    project.progress +=
+      work *
+      buyMaterial(
+        w,
+        b,
+        f,
+        { factory: name },
+        (siteUnits(project) * work) / months,
+      )
+    if (!isDone(project.progress, months)) continue
+    b.factories!.push(name)
+    commission(w, b, f, project)
+    projects.splice(projects.indexOf(project), 1)
+    record(
+      w,
+      'development',
+      b.name +
+        'で' +
+        name +
+        (project.standing ? 'が再開' : 'が完成') +
+        (project.investor ? '（' + project.investor + 'が出資）' : ''),
+      [f.id, b.id],
+      b.bodyId,
+    )
+  }
 }
 
 export function reviewFactories(
@@ -187,8 +262,10 @@ export function reviewFactories(
     const rate = b.businesses?.[name]?.rate ?? 1
     const sales = sellOutput(b, name, factoryItems(name))
     let fixed = 0,
+      materials = 0,
+      wanted = false,
       opportunity = false,
-      critical = false
+      critical = lifeSupport(b, name)
     for (const i of factoryItems(name)) {
       const item = products[i]
       fixed +=
@@ -201,19 +278,28 @@ export function reviewFactories(
       const cost = rate ? p.productionCost![i] : updateProductionCost(b, f, i)
       const stock = p.stock[i],
         target = p.target[i]
+      let inputs = 0
+      const recipe = processRecipe(b, i)
+      for (const [j, n] of recipe) inputs += n * p.price[j]
+      if (target > stock && p.price[i] > inputs * 1.05) {
+        wanted = true
+        materials += inputs * Math.min(scale * normal[i], target - stock)
+      }
       if (
         !rate &&
         target > stock &&
         p.price[i] > cost * 1.1 &&
         b.stock.energy > 0 &&
         b.damage < 0.65 &&
-        processRecipe(b, i).every(([j]) => p.stock[j] > 0)
+        recipe.every(([j]) => p.stock[j] > 0)
       )
         opportunity = true
       if (b.recovery && i >= 34 && i <= 36 && target > stock) critical = true
     }
     const shop = b.businesses?.[name]
     if (opportunity && shop) acquire(w, b, name, shop)
+    if (shop && shop.state !== '閉鎖' && (rate ? wanted : opportunity))
+      fundOrders(w, b, f, name, shop, materials)
     const booked = sales.cost + fixed * (0.3 + 0.7 * rate)
     const profit =
       sales.revenue -
@@ -237,6 +323,7 @@ export function reviewFactories(
       critical,
       sales,
       pending,
+      wanted,
     )
     business.cost = sales.revenue - profit
     const finish = () => {
@@ -261,8 +348,7 @@ function reinvest(w: World, b: Base, f: Faction) {
     expandPlant(b)
     // Convert a persistently idle private plant to a viable alternative.
     // Its floor space is reused, but conversion still consumes installments.
-    if (b.factoryProject || !names.length || b.blockade || b.damage > 0.25)
-      return
+    if (!names.length || b.blockade || b.damage > 0.25) return
     const idle = names.find((name) => {
       const x = b.businesses![name]
       return (
@@ -270,20 +356,21 @@ function reinvest(w: World, b: Base, f: Faction) {
       )
     })
     if (!idle) return
-    const project: Base['factoryProject'] = choose(b, f, w.day)
+    const project: FactoryProject | undefined = choose(b, f, w.day)
     if (!project) return
     const old = b.businesses![idle]
     names.splice(names.indexOf(idle), 1)
     dismiss(b, old)
     old.state = '閉鎖'
     old.closedDay = w.day
+    old.converted = true
     old.reason = project.name + 'へ業種転換'
     project.investor = idle
     project.investment = old.reserves
     old.reserves = 0
     project.months = Math.ceil(project.months * 0.65)
     for (const r of resources) project.cost[r] *= 0.65
-    b.factoryProject = project
+    ;(b.factoryProjects ??= []).push(project)
     record(
       w,
       'development',

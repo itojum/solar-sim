@@ -8,7 +8,7 @@ import { manufacture, productionRestriction } from './products'
 import { monthlyMaintenance } from './facilities'
 import { initializeAccounts } from './accounts'
 
-const name = '冶金工場'
+const name = '製鋼所'
 function fixture() {
   const w = coldWorld(2026),
     b = w.bases.b0,
@@ -76,7 +76,7 @@ it('values landed inputs, writes down excess stock and frees the slot after prol
     w.chronicle.filter((e) => e.text.includes(name + 'が採算悪化')),
   ).toHaveLength(1)
   developFactories(w, b, f)
-  expect(b.factoryProject?.name).not.toBe(name)
+  expect(b.factoryProjects?.map((x) => x.name) ?? []).not.toContain(name)
   expect(f.budget?.reserves).toEqual(funds)
   const saved = JSON.parse(JSON.stringify(w))
   initializeAccounts(saved)

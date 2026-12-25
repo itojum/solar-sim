@@ -18,7 +18,10 @@ it('counts residents separately from visitors, stocks and facilities by body', (
     Math.round(bases.reduce((sum, b) => sum + b.population, 0)),
   )
   expect(earth.units).toBe(
-    bases.reduce((sum, b) => sum + b.facilities.length, 0),
+    bases.reduce(
+      (sum, b) => sum + b.facilities.length + Number(!!b.habitat),
+      0,
+    ),
   )
   expect(earth.stock.fuel).toBeCloseTo(
     bases.reduce((sum, b) => sum + b.stock.fuel, 0),
