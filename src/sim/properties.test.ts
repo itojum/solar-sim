@@ -40,8 +40,13 @@ const action = fc.record({
   detail: pick,
   days: fc.integer({ min: 0, max: 45 }),
 })
+// 世界の生成は進行より重い。通常は6つのシードを使い回し、範囲を広げるときは
+// 任意のシードから作る。
+const wide = import.meta.env.VITE_PROPERTY_RUNS !== undefined
 const scenario = fc.record({
-  seed: fc.nat({ max: 100_000 }),
+  seed: wide
+    ? fc.nat({ max: 100_000 })
+    : fc.constantFrom(0, 1, 42, 77, 2026, 9),
   tech: fc.integer({ min: 1, max: 5 }),
   sites: fc.array(site, { maxLength: 5 }),
   actions: fc.array(action, { minLength: 1, maxLength: 8 }),

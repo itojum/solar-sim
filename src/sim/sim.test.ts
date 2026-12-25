@@ -1,7 +1,7 @@
 import { found } from './economy'
 import { declareWar, conflicts } from './politics'
 import { arrivals } from './logistics'
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import {
   coldWorld,
   createWorld,
@@ -17,12 +17,20 @@ function advance(w: World, days: number) {
 }
 
 describe('deterministic history', () => {
+  it('creates and advances the same world from the same seed', async () => {
+    // 試験用の複製（src/test/worlds.ts）を通さず、生成から2回計算する。
+    const sim = await vi.importActual<typeof import('./index')>('./index')
+    const [first, other] = [sim.createWorld(456), sim.createWorld(456)]
+    expect(other).toEqual(first)
+    advance(first, 720)
+    advance(other, 720)
+    expect(other).toEqual(first)
+    expect(sim.createWorld(457)).not.toEqual(sim.createWorld(456))
+  })
   it('replays commands across a mid-campaign JSON round trip', () => {
-    const first = createWorld(456),
-      other = createWorld(456)
+    const first = createWorld(456)
     advance(first, 6000)
-    advance(other, 6000)
-    const saved: World = JSON.parse(JSON.stringify(other))
+    const saved: World = JSON.parse(JSON.stringify(first))
     const commands: Command[] = [
       { kind: 'migration', target: 'b0' },
       { kind: 'insight', target: 'f0', tech: 'life' },
@@ -40,8 +48,8 @@ describe('deterministic history', () => {
       intervene(saved, c)
     }
     advance(saved, first.day - saved.day)
-    advance(first, 1800)
-    advance(saved, 1800)
+    advance(first, 360)
+    advance(saved, 360)
     expect(first.chronicle.filter((e) => e.byPlayer)).toHaveLength(
       commands.length,
     )

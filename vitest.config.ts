@@ -31,6 +31,7 @@ class LongestFirst extends BaseSequencer {
 export default defineConfig({
   plugins: [react()],
   test: {
+    setupFiles: ['src/test/worlds.ts'],
     // 既定はコア数−1。シードの比較で全枠を占めないよう、全コアを使う。
     maxWorkers: availableParallelism(),
     sequence: { sequencer: LongestFirst },
