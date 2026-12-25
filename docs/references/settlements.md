@@ -159,4 +159,4 @@
 
 関連コード: `src/sim/strategy.ts`、`src/sim/colonization.ts`、`src/sim/stability.ts`、`src/sim/habitat.ts`、`src/sim/facilities.ts`、`src/sim/frontier.ts`、`src/sim/logistics.ts`
 
-実装メモ: [小惑星開発と回転居住区](../frontier.md)、[植民地の技術移転](../localTech.md)
+実装メモ: [小惑星開発と回転居住区](../frontier.md)、[植民地の技術移転](../localTech.md)、[軌道ステーションの連絡便](../station-ferry.md)
