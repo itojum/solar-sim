@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import { createWorld, step } from './index'
-import { economy } from './economy'
+import { economy, refresh } from './economy'
 import { products } from './products'
 import { foodDays, foodDecay, foodOutlook, storageDecay } from './spoilage'
 
@@ -73,4 +73,15 @@ it('estimates how long a store lasts when the oldest food is eaten first', () =>
   expect(foodOutlook(1000, 2, 0)).toEqual({ days: 500, lost: 0 })
   expect(foodOutlook(0, 2, 0.0025).days).toBe(0)
   expect(foodOutlook(1000, 0, 0.0025)).toEqual({ days: Infinity, lost: 1000 })
+})
+
+it('plans the food store for the residents present, not for empty seats', () => {
+  const w = createWorld(2026),
+    b = w.bases.b0,
+    f = w.factions[b.ownerId]
+  refresh(b, f)
+  const full = b.reserves.food
+  b.population /= 2
+  refresh(b, f)
+  expect(b.reserves.food).toBeCloseTo(full / 2, -3)
 })

@@ -223,8 +223,11 @@ export function refresh(b: Base, f: Faction, opening?: number[]) {
       1,
       Math.max(
         need,
-        (b.unmanned ? miningDemand[r] / 100 : data.resources[r].demand) *
-          installed(b),
+        // Food would rot waiting for residents who are not there.
+        r === 'food'
+          ? 0
+          : (b.unmanned ? miningDemand[r] / 100 : data.resources[r].demand) *
+              installed(b),
       ) * days,
     )
     const plant = b.plant
