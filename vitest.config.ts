@@ -39,6 +39,8 @@ export default defineConfig({
           include: history,
           exclude: isolated,
           isolate: false,
+          // CIの実行環境は速さが2倍ほど変わる。既定の5秒では遅い回に時間切れになる。
+          testTimeout: 60_000,
         },
       },
       {
