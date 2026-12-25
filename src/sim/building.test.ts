@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import { commission } from './investment'
-import { outsideShare, payFunds } from './equity'
+import { outsideShare, payFunds, subscribe } from './equity'
 import { settleCash } from './business'
 import { buyMaterial, jobUnits, materialUnits } from './building'
 import { material } from './materialId'
@@ -8,7 +8,7 @@ import { materialBills } from './invoices'
 import { equipKilns } from './migrate'
 import { design } from './industrialPolicy'
 import { kiln } from './factories'
-import { createWorld, step } from './index'
+import { createWorld, relationKey, step } from './index'
 import { buildMonth, supplySite } from './siteFixture'
 
 const seeded = createWorld(2026)
@@ -21,14 +21,14 @@ it('uses the material the settlers brought before it pays for any', () => {
   supplySite(b)
   b.kit = 10
   const stock = b.plant!.stock[material]
-  expect(buyMaterial(b, f, { district: true }, 4)).toBe(1)
+  expect(buyMaterial(w, b, f, { district: true }, 4)).toBe(1)
   expect(b.kit).toBeCloseTo(6)
   expect(b.plant!.stock[material]).toBe(stock)
   expect(b.plant!.publicOrders ?? 0).toBe(
     seeded.bases.b0.plant!.publicOrders ?? 0,
   )
   b.plant!.stock[material] = 0
-  expect(buyMaterial(b, f, { district: true }, 12)).toBeCloseTo(0.5)
+  expect(buyMaterial(w, b, f, { district: true }, 12)).toBeCloseTo(0.5)
   expect(b.kit).toBeUndefined()
 })
 
@@ -38,7 +38,7 @@ it('stops work that nobody can pay for', () => {
     f = w.factions[b.ownerId]
   b.plant!.stock[material] = 1e6
   b.plant!.buildGrant = 0
-  expect(buyMaterial(b, f, { district: true }, 10)).toBe(0)
+  expect(buyMaterial(w, b, f, { district: true }, 10)).toBe(0)
   expect(b.plant!.stock[material]).toBe(1e6)
 })
 
@@ -129,26 +129,46 @@ it('returns dividends to the funds that paid for a factory', () => {
   } as NonNullable<typeof b.factoryProject>)
   const cash = funds.cash
   if (f.bank) f.bank.crisis = true
-  expect(buyMaterial(b, f, { factory: project.name }, 10)).toBeCloseTo(1)
-  expect(project.outside).toBeGreaterThan(0)
-  expect(cash - funds.cash).toBeCloseTo(project.outside!, 3)
+  expect(buyMaterial(w, b, f, { factory: project.name }, 10)).toBeCloseTo(1)
+  expect(project.outside![f.id]).toBeGreaterThan(0)
+  expect(cash - funds.cash).toBeCloseTo(project.outside![f.id], 3)
   const before = funds.cash
-  commission(b, f, project)
+  commission(w, b, f, project)
   const x = b.businesses!.医薬品工場
   expect(before - funds.cash).toBeCloseTo(x.reserves, 3)
-  expect(x.outside).toBeCloseTo(project.outside! + x.reserves, 3)
+  expect(x.outside![f.id]).toBeCloseTo(cash - funds.cash, 3)
   // A year of good profits: owners and funds divide what is paid out.
   Object.assign(x, { capacity: 10, profit: 1000, reserves: 10, payroll: 0 })
   b.dividends = 0
   settleCash(b, x)
   const share = outsideShare(x)
   expect(share).toBeGreaterThan(0)
-  expect(b.fundDividends! / (b.fundDividends! + b.dividends!)).toBeCloseTo(
-    share,
-  )
+  expect(
+    b.fundDividends![f.id] / (b.fundDividends![f.id] + b.dividends!),
+  ).toBeCloseTo(share)
   const held = funds.cash,
-    due = b.fundDividends!
-  payFunds(b, f)
+    due = b.fundDividends![f.id]
+  payFunds(w, b)
   expect(funds.cash - held).toBeCloseTo(due, 3)
   expect(b.fundDividends).toBeUndefined()
+})
+
+it('brings in money from a friendly country when the own funds are empty', () => {
+  const w = world(),
+    b = w.bases.b0,
+    f = w.factions[b.ownerId],
+    other = Object.values(w.factions).find((x) => x !== f)!
+  for (let i = 0; i < 30; i++) step(w)
+  for (const x of Object.values(w.factions)) x.budget!.finance!.cash = 0
+  const funds = other.budget!.finance!
+  funds.cash = 100 * other.budget!.trend
+  const key = relationKey(f.id, other.id),
+    cash = funds.cash
+  w.relations[key] = 0
+  expect(subscribe(w, f, 10, undefined).paid).toBe(0)
+  w.relations[key] = 60
+  const sale = subscribe(w, f, 10, undefined)
+  expect(sale.paid).toBeCloseTo(10)
+  expect(sale.held).toEqual({ [other.id]: 10 })
+  expect(cash - funds.cash).toBeCloseTo(10, 3)
 })

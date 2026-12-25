@@ -7,7 +7,7 @@ import {
 } from './credit'
 import { subscribe } from './equity'
 import { material } from './materialId'
-import type { Base, Business, Faction, Goods } from './types'
+import type { Base, Business, Faction, Goods, World } from './types'
 
 // Reference prices of the five raw goods and of construction material.
 // Designs are drawn up in raw goods; the site orders finished material of
@@ -66,6 +66,7 @@ export function takeMaterial(b: Base, units: number) {
 // a loan; the public works appropriation covers what is left of it. The work
 // advances by the share that was both in stock and paid for.
 export function buyMaterial(
+  w: World,
   b: Base,
   f: Faction,
   client: Client,
@@ -120,18 +121,15 @@ export function buyMaterial(
     if (loan > 0) borrowForProject(b, f, name, loan)
     // Funds buy shares in a factory about to open or a firm that earns.
     const x = b.businesses?.[name]
-    if (opening) {
-      shares = subscribe(f, bill - own - loan)
-      const project = b.factoryProject!
-      if (shares > 0) project.outside = (project.outside ?? 0) + shares
-    } else if (
-      x &&
-      x.state !== '閉鎖' &&
-      !x.arrears &&
-      (x.earningsTrend ?? 0) > 0
-    ) {
-      shares = subscribe(f, bill - own - loan)
-      if (shares > 0) x.outside = (x.outside ?? 0) + shares
+    const holder = opening
+      ? b.factoryProject
+      : x && x.state !== '閉鎖' && !x.arrears && (x.earningsTrend ?? 0) > 0
+        ? x
+        : undefined
+    if (holder) {
+      const sale = subscribe(w, f, bill - own - loan, holder.outside)
+      shares = sale.paid
+      if (sale.held) holder.outside = sale.held
     }
   }
   const grant = Math.min(room, bill - own - loan - shares)

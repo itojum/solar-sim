@@ -154,10 +154,10 @@ export function buildFactory(w: World, b: Base, f: Faction) {
   const work = installment(b, months, project.progress)
   project.progress +=
     work *
-    buyMaterial(b, f, { factory: name }, (jobUnits(project) * work) / months)
+    buyMaterial(w, b, f, { factory: name }, (jobUnits(project) * work) / months)
   if (!isDone(project.progress, months)) return
   b.factories!.push(name)
-  commission(b, f, project)
+  commission(w, b, f, project)
   delete b.factoryProject
   record(
     w,

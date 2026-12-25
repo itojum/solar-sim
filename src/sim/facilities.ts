@@ -337,7 +337,7 @@ export function build(w: World, b: Base, f: Faction) {
         ? { district: true }
         : { utility: b.facilities[target === -3 ? 5 : target]?.type ?? name }
   project.spentMonths +=
-    work * buyMaterial(b, f, client, (jobUnits(project) * work) / months)
+    work * buyMaterial(w, b, f, client, (jobUnits(project) * work) / months)
   if (!isDone(project.spentMonths, months)) return
   delete b.construction
   b.lastInvestment = {

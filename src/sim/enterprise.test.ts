@@ -117,7 +117,7 @@ it('spends retained funds on plant extensions, rescues and venture capital once'
   expect(project.investor).toBe('食品工場')
   // No fund has money to spare here, so the sponsor is the only owner.
   delete w.factions[b.ownerId].budget
-  commission(b, w.factions[b.ownerId], project)
+  commission(w, b, w.factions[b.ownerId], project)
   const target = b.businesses!.医薬品工場
   expect(target.reserves + x.reserves).toBeCloseTo(savings)
   Object.assign(target, {

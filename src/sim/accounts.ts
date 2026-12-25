@@ -335,7 +335,7 @@ export function productionMonth(w: World) {
     settleBasics(b, owner)
     reviewServices(b, true)
     settleMerchants(b)
-    payFunds(b, owner)
+    payFunds(w, b)
     remit(w, b)
   }
   for (const b of active) {

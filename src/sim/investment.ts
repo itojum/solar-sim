@@ -76,11 +76,15 @@ export function fundEntry(b: Base, project: Project) {
 }
 
 // Funds that own part of the building also supply the first working capital.
-export function commission(b: Base, f: Faction, project: Project) {
+export function commission(w: World, b: Base, f: Faction, project: Project) {
   const books = (b.businesses ??= {})
-  const seed = subscribe(f, 0.25 * jobUnits(project) * b.plant!.price[material])
-  const outside = (project.outside ?? 0) + seed
-  const capital = (project.investment ?? 0) + seed
+  const seed = subscribe(
+    w,
+    f,
+    0.25 * jobUnits(project) * b.plant!.price[material],
+    project.outside,
+  )
+  const capital = (project.investment ?? 0) + seed.paid
   const old = books[project.name]
   // New entrants receive only their committed cash. A public works project
   // without a private sponsor is financed in kind from the local stores.
@@ -95,7 +99,7 @@ export function commission(b: Base, f: Faction, project: Project) {
       ? project.investor + 'の出資で新規参入'
       : '現地の設備・資材で新規参入',
     arrears: old?.arrears ?? 0,
-    ...(outside > 0 && { outside }),
+    ...(seed.held && { outside: seed.held }),
   }
 }
 

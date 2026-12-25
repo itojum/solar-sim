@@ -146,8 +146,8 @@
 | 工事 | 代金を払う順番 |
 |---|---|
 | 住宅 | 家計の余剰貯蓄、[住宅ローン](economy.md#銀行と投資)、公共事業費 |
-| 工場 | 銀行の設備融資（費用の60%まで）、同じ拠点の企業の余剰資金、公共事業費 |
-| 基礎施設・造船所など | 銀行の設備融資（費用の60%まで）、その施設の余剰資金、公共事業費 |
+| 工場 | 銀行の設備融資（費用の60%まで）、同じ拠点の企業の余剰資金、[機関投資家の出資](economy.md#銀行と投資)、公共事業費 |
+| 基礎施設・造船所など | 銀行の設備融資（費用の60%まで）、その施設の余剰資金、黒字なら機関投資家の出資、公共事業費 |
 | 工業区の拡張 | 公共事業費 |
 
 - 公共事業費は、[インフラ予算](government-finance.md#歳出)のうち拠点に割り当てられた調達費から出る。
@@ -191,6 +191,6 @@
 
 加圧ドームや軌道発電などの建設は[大規模事業](technology.md#大規模事業)を参照。
 
-関連コード: `src/sim/products.ts`、`src/sim/building.ts`、`src/sim/invoices.ts`、`src/sim/factories.ts`、`src/sim/process.ts`、`src/sim/planning.ts`、`src/sim/business.ts`、`src/sim/capital.ts`、`src/sim/grid.ts`
+関連コード: `src/sim/products.ts`、`src/sim/building.ts`、`src/sim/invoices.ts`、`src/sim/equity.ts`、`src/sim/factories.ts`、`src/sim/process.ts`、`src/sim/planning.ts`、`src/sim/business.ts`、`src/sim/capital.ts`、`src/sim/grid.ts`
 
 実装メモ: [生産方式と産業集積](../process40.md)、[基礎資源の需要](../basic-demand41.md)、[設備投資](../capital41.md)、[電力網と環境事業](../energy-projects.md)
