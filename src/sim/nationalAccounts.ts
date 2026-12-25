@@ -3,6 +3,7 @@ import { partsAtHand } from './dockParts'
 import { START_DAY, YEAR, resources } from './core'
 import { consumerIndex } from './cpi'
 import { facilityName } from './factories'
+import type { realPrices } from './chain'
 import type { World } from './types'
 const group = [7, 7, 7, 8, 6, 5, 10, 9]
 const industry = Array.from({ length: 40 }, (_, i) =>
@@ -64,9 +65,7 @@ export type Audit = ReturnType<typeof ledger>
 const consumed = new Float64Array(40)
 // Attribute input lots to the facility that used them, at the same valuation
 // as double deflation. No opening weights or sector multipliers.
-export function reconcile(w: World) {
-  const prices = w.basePrices!,
-    base = w.serviceBasePrices!
+export function reconcile(w: World, prices: ReturnType<typeof realPrices>) {
   for (const id in w.bases) {
     const b = w.bases[id],
       p = b.plant,
@@ -94,19 +93,20 @@ export function reconcile(w: World) {
           i = lots[j + 1],
           n = lots[j + 2]
         consumed[i] += n
-        v[industry[out]] -= n * (p.inputGrade?.[i] ?? 1) * prices[i]
+        v[industry[out]] -= n * (p.inputGrade?.[i] ?? 1) * prices.input[i]
         const x = books?.[facilityName(b, out)!]
         if (x) x.valueAdded! -= n * p.price[i]
       }
     for (let i = 0; i < 40; i++) {
       const n = p.made[i]
-      v[industry[i]] += n * (p.outputGrade?.[i] ?? 1) * prices[i]
+      v[industry[i]] += n * (p.outputGrade?.[i] ?? 1) * prices.output[i]
       const x = books?.[facilityName(b, i)!]
       if (x) x.valueAdded! += n * p.price[i]
       // Academy energy and apparatus, institutional consumption and old saves.
       const unassigned = p.inputs[i] - consumed[i]
       const education = i === 2 || i === 24
-      v[education ? 8 : 11] -= unassigned * (p.inputGrade?.[i] ?? 1) * prices[i]
+      v[education ? 8 : 11] -=
+        unassigned * (p.inputGrade?.[i] ?? 1) * prices.input[i]
       const user = books?.[education ? '研究所' : '共用設備']
       if (user) user.valueAdded! -= unassigned * p.price[i]
       // Parts in the dock's warehouse are still inventory until a hull uses them.
@@ -121,13 +121,15 @@ export function reconcile(w: World) {
         const name = services[i],
           m = b.serviceMarket[name]
         v[group[i]] +=
-          (m.served - m.remoteIn + m.remoteOut) * (m.quality ?? 1) * base[i]
+          (m.served - m.remoteIn + m.remoteOut) *
+          (m.quality ?? 1) *
+          prices.service[i]
         const x = books?.[name]
         if (x)
           x.valueAdded! += (m.served - m.remoteIn) * m.price + m.remoteIncome
       }
     const research = b.academy?.spent ?? 0
-    v[8] += (research * 100) / (consumerIndex(b) || 100)
+    v[8] += (prices.research * research * 100) / (consumerIndex(b) || 100)
     const lab = books?.研究所,
       uni = books?.大学
     if (lab) lab.valueAdded! += research - (uni?.revenue ?? 0)
