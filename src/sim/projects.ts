@@ -6,6 +6,7 @@ import { workRate } from './construction'
 import type { Base, Faction, World } from './types'
 
 import { projects, type Project } from '../data/engineering'
+export const landWait = '居住区の拡張・用地確保待ち'
 export type Climate = {
   oxygen: number
   nitrogen: number
@@ -308,7 +309,7 @@ export function develop(w: World, b: Base, f: Faction) {
     !remote &&
     surface + (job === 'global' ? 3 : job === 'local' ? 2 : 1) > area
   ) {
-    x.reason = '居住区の拡張・用地確保待ち'
+    x.reason = landWait
     return
   }
   const work = Math.min(

@@ -26,7 +26,6 @@ const professional: Record<string, number> = {
   太陽電池工場: 0.1,
   精密機械工場: 0.08,
   ロボット工場: 0.08,
-  軌道エレベーター: 0.18,
 }
 export const specialistShare = (name: string, b?: Base) => {
   if (b && name === '医療')

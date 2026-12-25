@@ -1,4 +1,5 @@
-import { extension, install } from './capital'
+import { install } from './capital'
+import { extension } from './basicCatalog'
 import { material } from './materialId'
 import { jobUnits, takeMaterial } from './building'
 import { outsideCapital, subscribe } from './equity'

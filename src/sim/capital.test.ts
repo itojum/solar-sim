@@ -76,8 +76,8 @@ it('allows a service to compete for domestic savings and checks physical deliver
   f.bank = openBank()
   w.day = START_DAY + 90
   creditMonth(w)
-  expect(f.bank.loans).toBeCloseTo(15 * 0.45)
-  expect(x.expansion).toBeCloseTo(0.04)
-  expect(b.capital!.pending).toBeCloseTo(15)
+  expect(f.bank.loans).toBeCloseTo(18.75 * 0.45)
+  expect(x.expansion).toBeCloseTo(0.05)
+  expect(b.capital!.pending).toBeCloseTo(18.75)
   expect(g.savings).toBeLessThan(1e7)
 })

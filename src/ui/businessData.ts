@@ -2,6 +2,7 @@ import { specialistShare } from '../sim/employment'
 import type { Base, Business, World } from '../sim/types'
 import { academic } from '../sim/labs'
 import { extensions } from '../sim/capital'
+import { publicLevel } from '../sim/basicCatalog'
 import { isService } from '../sim/services'
 import { enterprises, factorySlots, landUsed } from '../sim/factories'
 
@@ -17,24 +18,16 @@ export type Office = {
 // Every operation opens at Lv.1 and gains one with each extension, whether
 // public works or its owner pays for it. Worn out equipment lowers it again.
 export function facilityLevel(b: Base, name: string) {
-  const site =
-    name === '造船所'
-      ? b.facilities[5]
-      : b.facilities.find((v) => v.type === name)
-  if (site?.level === 0) return 0
-  return (site?.level ?? 1) + extensions(b.businesses?.[name])
+  const i =
+    name === '造船所' ? 5 : b.facilities.findIndex((v) => v.type === name)
+  const grade = b.facilities[i]?.level
+  if (grade === 0) return 0
+  // Docks open at grade 1 everywhere.
+  const base = grade === undefined ? 1 : i < 5 ? publicLevel(b, grade) : grade
+  return base + extensions(b.businesses?.[name])
 }
 export const levelText = (level: number) => 'Lv.' + level
-export type SortKey =
-  | 'rate'
-  | 'profit'
-  | 'reserves'
-  | 'losses'
-  | 'workers'
-  | 'tax'
-  | 'level'
-  | 'wage'
-  | 'payroll'
+export type SortKey = 'rate' | 'profit' | 'reserves' | 'workers' | 'level'
 
 // A closure is a historical record only. It cannot occupy a slot or
 // contribute its final cash balance to current operating totals.

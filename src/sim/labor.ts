@@ -2,7 +2,7 @@ import { consumerIndex } from './cpi'
 import { staffingRatio, productivityPremium } from './automation'
 import { specialistShare, employmentProtected } from './employment'
 import { resources } from './core'
-import { basicItems } from './basicCatalog'
+import { basicItems, siteScale } from './basicCatalog'
 import { academic, academicVacancies, resizeAcademy, workforce } from './labs'
 import { methodAutomation } from './methods'
 import { tightness } from './construction'
@@ -60,13 +60,9 @@ function vacancies(b: Base, name: string, automation: number) {
       staffingRatio(name, automation)
     )
   }
-  if (slot === 6) return Math.min(60, scale * 2)
   if (slot >= 0)
     return (
-      scale *
-      (slot === 1 ? 0.8 : 0.9) *
-      utilityJobs[slot] *
-      (1 + 0.025 * (b.facilities[slot].level - (b.kind === 'city' ? 3 : 1)))
+      scale * (slot === 1 ? 0.8 : 0.9) * utilityJobs[slot] * siteScale(b, slot)
     )
   let value = catalogWork[name]
   if (value === undefined) {

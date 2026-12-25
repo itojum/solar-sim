@@ -1,3 +1,4 @@
+import { extension } from './basicCatalog'
 import type { Base, Business, Faction } from './types'
 import { material } from './materialId'
 import { dwelling, takeMaterial } from './building'
@@ -33,9 +34,6 @@ function ledger(b: Base) {
 
 // This subledger covers added capacity. Existing facilities are separately
 // maintained in kind. Working cash and saleable inventory remain liquid assets.
-// One extension adds this share of the opening equipment. Later ones cost
-// more for the same line, see below.
-export const extension = 0.05
 // Extensions still in service. Wear takes them away again.
 export const extensions = (x?: Business) => {
   const e = x?.expansion ?? 0

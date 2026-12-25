@@ -87,9 +87,8 @@ it('reduces shifts in a glut, keeps life support running and resumes when suppli
   expect(industrySummary(b, f).output.metal).toBeGreaterThan(0)
 })
 
-it('retains after-tax profit only and books common infrastructure upkeep without charging stocks again', () => {
+it('retains after-tax profit only without charging stocks again', () => {
   const { w, b, f, p } = city()
-  b.facilities.push({ type: '軌道エレベーター', level: 1 })
   b.maintenance = monthlyMaintenance(b, f)
   const before = { ...b.stock }
   reviewBasics(w, b, f)
@@ -102,10 +101,6 @@ it('retains after-tax profit only and books common infrastructure upkeep without
   reviewBasics(w, b, f)
   expect(x.profit).toBeGreaterThan(0)
   expect(x.reserves).toBeCloseTo(saved + x.profit - corporateTax(x.profit))
-  const lift = b.businesses!.軌道エレベーター
-  expect(lift.cost).toBeGreaterThan(0)
-  expect(lift.revenue).toBe(0)
-  expect(lift.profit).toBe(-lift.cost!)
   expect(b.stock).toEqual(before)
 })
 

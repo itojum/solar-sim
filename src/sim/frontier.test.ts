@@ -1,10 +1,9 @@
 import { fundSettlers } from './siteFixture'
 import { expect, it } from 'vitest'
 import { coldWorld, createWorld, intervene, resources, stats } from './index'
-import { bodies, techs } from './core'
+import { techs } from './core'
 import { shipParts } from './industry'
 import { manufacture } from './products'
-import { siteLimit } from './environment'
 import { economy, found } from './economy'
 import { abandon, canExport } from './stability'
 import { secede } from './politics'
@@ -99,27 +98,6 @@ it('records relocation and zero residents without losing the historical faction'
   intervene(w, { kind: 'migration', target: port.id })
   expect(stats(w, f.id)[0]).toBeGreaterThan(0)
   expect(w.factions[f.id]).toBe(f)
-})
-
-it('unlocks a bounded number of marginal sites with engineering milestones on suitable bodies', () => {
-  const { w, b, f } = independence()
-  const natural = bodies.ganymede.slots
-  b.housingProjects = 3
-  expect(siteLimit(w, b.bodyId)).toBe(natural)
-  b.facilities.push(
-    { type: '造船所', level: 1 },
-    { type: '軌道エレベーター', level: 1 },
-  )
-  expect(siteLimit(w, b.bodyId)).toBe(natural + 1)
-  const second = found(w, f, 'colony', 'ganymede', '副港', 4000)
-  second.housingProjects = 4
-  second.facilities = structuredClone(b.facilities)
-  expect(siteLimit(w, b.bodyId)).toBe(natural + 1)
-  abandon(w, b, '退避')
-  expect(siteLimit(w, b.bodyId)).toBe(natural + 1)
-  second.bodyId = 'phobos'
-  expect(siteLimit(w, 'phobos')).toBe(bodies.phobos.slots)
-  expect(siteLimit(w, 'jupiter')).toBe(0)
 })
 
 it('keeps damage and facility history on an actual resettlement landing', () => {

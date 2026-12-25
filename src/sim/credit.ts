@@ -1,6 +1,7 @@
 import { idleFunds } from './equity'
 import { START_DAY, YEAR, clamp, record, relationKey } from './core'
-import { install, depreciate, buildHomes, extension } from './capital'
+import { install, depreciate, buildHomes } from './capital'
+import { extension } from './basicCatalog'
 import type { Household as Group } from './households'
 type Household = Group & { fundUnits?: Record<string, number> }
 import type { Service } from './services'

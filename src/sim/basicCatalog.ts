@@ -38,3 +38,12 @@ export function basicRate(b: Base, i: number) {
   if (shop.state === '休止' || shop.state === '閉鎖') return 0
   return Math.min(1, Math.max(0, shop.rate)) * laborEfficiency(b, facility.type)
 }
+
+// Public works enlarge a site by the same share as an owner's extension does,
+// in equipment and in jobs. Cities are laid out at grade 3, colonies at 1.
+// People read that opening size as Lv.1.
+export const extension = 0.05
+const opening = (b: Base) => (b.kind === 'city' ? 3 : 1)
+export const publicLevel = (b: Base, grade: number) => grade - opening(b) + 1
+export const siteScale = (b: Base, i: number) =>
+  1 + extension * ((b.facilities[i]?.level ?? 0) - opening(b))

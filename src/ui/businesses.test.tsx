@@ -1,7 +1,8 @@
 import { it, expect } from 'vitest'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { createWorld } from '../sim'
-import { extension, install } from '../sim/capital'
+import { extension } from '../sim/basicCatalog'
+import { install } from '../sim/capital'
 import { factorySlots } from '../sim/factories'
 import { products } from '../sim/products'
 import { shipParts } from '../sim/industry'
@@ -101,7 +102,6 @@ it('counts active docks separately, keeps historical closures and excludes missi
       .map((r) => r.name),
   ).toEqual(['医薬品工場', '食品工場', '造船所', '製鋼所'])
   expect(sortedOffices(ledger.rows, 'rate', false)[0].name).toBe('製鋼所')
-  expect(sortedOffices(ledger.rows, 'losses', false)[0].name).toBe('医薬品工場')
   b.unmanned = true
   b.facilities[5] = { type: '自動造船所', level: 1 }
   expect(enterpriseLedger(world, [b]).yards).toBe(1)
@@ -125,9 +125,7 @@ it('shows staffing, methods, reserve gauges and closure reasons on the sortable 
     '+35 Cr',
     '25%',
     '内部留保の充足率',
-    '半自動化',
     '22 / 25 人',
-    '連続不採算',
     '運転資金不足で休止',
     '赤字継続・内部留保の枯渇',
     date(world.day - 20),
@@ -184,7 +182,6 @@ it('keeps unreported legacy facilities distinct from zero-profit sites', () => {
 })
 it('separates basic facilities and orbital transport from factory and dock slots', () => {
   const { world, b } = fixture()
-  b.facilities[6] = { type: '軌道エレベーター', level: 1 }
   b.facilities[1].level = 8
   b.businesses![b.facilities[1].type] = {
     ...b.businesses!.製鋼所,
@@ -192,27 +189,17 @@ it('separates basic facilities and orbital transport from factory and dock slots
     tax: 20,
   }
   const ledger = enterpriseLedger(world, [b])
-  expect(ledger).toMatchObject({ basics: 6, yards: 1, factories: 3 })
+  expect(ledger).toMatchObject({ basics: 5, yards: 1, factories: 3 })
   expect(performanceTotals(ledger.rows).tax).toBe(32)
-  const ore = sortedOffices(ledger.rows, 'tax', false)[0]
+  const ore = ledger.rows.find((row) => row.name === b.facilities[1].type)!
   expect(ore.name).toBe(b.facilities[1].type)
   expect(sortedOffices(ledger.rows, 'level', false)[0].name).toBe(ore.name)
   const mining = renderToStaticMarkup(
     <BusinessDetail world={world} row={ore} back={noop} />,
   )
-  for (const text of ['Lv.8', '金属の生産 / 日', '20 Cr', '+80 Cr'])
+  for (const text of ['Lv.6', '金属の生産 / 日', '20 Cr', '+80 Cr'])
     expect(mining).toContain(text)
-  const lift = renderToStaticMarkup(
-    <BusinessDetail
-      world={world}
-      row={ledger.rows.find((row) => row.name === '軌道エレベーター')!}
-      back={noop}
-    />,
-  )
-  expect(lift).toContain('軌道輸送')
-  expect(lift).toContain('維持費のみ')
   expect(mining).toContain('自家消費')
-  expect(lift).not.toMatch(/生産品と採算|主要投入材|NaN|undefined/)
 })
 it('shows current advertised pay, staffing against required positions and the last payroll independently', () => {
   const { b, world } = fixture()
@@ -224,7 +211,9 @@ it('shows current advertised pay, staffing against required positions and the la
     openings: 20,
     payroll: 70,
   })
-  const row = sortedOffices(enterpriseLedger(world, [b]).rows, 'wage', false)[0]
+  const row = enterpriseLedger(world, [b]).rows.find(
+    (x) => x.name === '製鋼所',
+  )!
   const html = renderToStaticMarkup(
     <BusinessDetail world={world} row={row} back={noop} />,
   )
@@ -241,15 +230,9 @@ it('shows current advertised pay, staffing against required positions and the la
   ])
     expect(html).toContain(t)
   const table = renderToStaticMarkup(<Businesses world={world} bases={[b]} />)
-  for (const t of [
-    '募集月給',
-    '135 Cr',
-    '定員充足率 72%',
-    '必要人員充足率 90%',
-    '給与費',
-    '7.00億 Cr',
-  ])
-    expect(table).toContain(t)
+  expect(table).toContain('18 / 25 人')
+  // These belong to the page of the facility, not to the list.
+  expect(table).not.toMatch(/募集月給|定員充足率|給与費|連続不採算|超過/)
 })
 
 it('shows one selected-period facility subsidy total in detail without exposing internal allocation rules', () => {
@@ -312,12 +295,7 @@ it('distinguishes specialist requirements from paid headcount during a shutdown'
     dismissed: 0,
   })
   const list = renderToStaticMarkup(<Businesses world={world} bases={[b]} />)
-  for (const label of [
-    '人材区分',
-    '高度人材が必要',
-    '一般人材のみ',
-    '必要数超過 20 人',
-  ])
+  for (const label of ['人材区分', '高度人材が必要', '一般人材のみ'])
     expect(list).toContain(label)
   const row = enterpriseLedger(world, [b]).rows.find(
     (r) => r.name === '造船所',
@@ -357,6 +335,7 @@ it('states the size of every operation as one level', () => {
     for (const name of [plant, farm.type]) install(b, books[name], 1, extension)
     expect(level(plant)).toBe(1 + n)
   }
-  expect(level(farm.type)).toBe(4 + 29)
+  // A city's utilities open at grade 3, which reads as Lv.1.
+  expect(level(farm.type)).toBe(2 + 29)
   expect(levelText(12)).toBe('Lv.12')
 })

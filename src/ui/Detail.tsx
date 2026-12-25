@@ -1,9 +1,9 @@
+import { publicLevel } from '../sim/basicCatalog'
 import { asteroids } from '../data/asteroids'
 import { Movement, Biography } from './Observation'
 import { creditAmount } from './credits'
 import { factoryDelay } from '../sim/industrialPolicy'
 import { factorySlots, landUsed, enterprises } from '../sim/factories'
-import { siteLimit } from '../sim/environment'
 import { Combo } from './Combo'
 import { Technology, TechPage, FacilityCost } from './Costs'
 import { ChartNoAxesCombined, LayoutDashboard } from 'lucide-react'
@@ -326,7 +326,7 @@ function BasePage({
             <div className="pair">
               住居
               <b>
-                {b.habitat.type} Lv.{b.habitat.level}
+                {b.habitat.type} Lv.{publicLevel(b, b.habitat.level)}
               </b>
             </div>
           )}
@@ -739,7 +739,7 @@ export function Detail({
                       '太陽からの距離',
                       Math.hypot(...position(body, w.day)).toFixed(2) + ' AU',
                     ],
-                    ['開拓枠', siteLimit(w, body)],
+                    ['開拓枠', bodies[body]?.slots ?? 0],
                   ]}
                 />
               )}

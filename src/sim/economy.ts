@@ -7,7 +7,7 @@ import { initializeMethods, installedTech, reviewMethods } from './methods'
 import { planSupply, operateSupply } from './localSupply'
 import { usage } from './households'
 import { reconcileWorkforce } from './labor'
-import { basicRate } from './basicCatalog'
+import { basicRate, siteScale } from './basicCatalog'
 import { supportLimits, familyFormation } from './support'
 import { dome, habitatLimit, usableCapacity } from './habitat'
 import { mixProduction } from './costing'
@@ -207,8 +207,7 @@ export function refresh(b: Base, f: Faction, opening?: number[]) {
       industry *
       processYield(b, f, r) *
       generation *
-      (1 +
-        ((b.facilities[i]?.level ?? 0) - (city ? 3 : 1)) * 0.09 +
+      (siteScale(b, i) +
         (tech - 1) * 0.055 +
         (!city && r === 'food' ? farm.terraform * 0.04 : 0))
     const rated =
