@@ -9,7 +9,7 @@ import { usage } from './households'
 import { reconcileWorkforce } from './labor'
 import { basicRate } from './basicCatalog'
 import { supportLimits, familyFormation } from './support'
-import { habitatLimit, usableCapacity } from './habitat'
+import { dome, habitatLimit, usableCapacity } from './habitat'
 import { mixProduction } from './costing'
 import { initializePlant } from './accounts'
 import { canGrow, initStability } from './stability'
@@ -83,6 +83,7 @@ export function found(
       level: kind === 'city' ? 3 : 1,
     })),
   }
+  if (!unmanned) b.habitat = { type: dome, level: kind === 'city' ? 3 : 1 }
   if (kind === 'colony') equipColony(b, foundingTech ?? owner.tech)
   if (ring) {
     b.ring = ring

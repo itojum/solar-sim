@@ -2,7 +2,7 @@ import { asteroids } from '../data/asteroids'
 import { Movement, Biography } from './Observation'
 import { creditAmount } from './credits'
 import { factoryDelay } from '../sim/industrialPolicy'
-import { factorySlots, enterprises } from '../sim/factories'
+import { factorySlots, landUsed, enterprises } from '../sim/factories'
 import { siteLimit } from '../sim/environment'
 import { Combo } from './Combo'
 import { Technology, TechPage, FacilityCost } from './Costs'
@@ -322,11 +322,25 @@ function BasePage({
               {b.facilities.filter((v, i) => i !== 5 && v.level > 0).length} 件
             </b>
           </div>
+          {b.habitat && (
+            <div className="pair">
+              住居
+              <b>
+                {b.habitat.type} Lv.{b.habitat.level}
+              </b>
+            </div>
+          )}
           <div className="pair">
-            専用工場
+            工場・鉱山
+            <b>{b.factories?.length ?? '―'} 件</b>
+          </div>
+          <div className="pair">
+            <span data-term="工場の敷地" tabIndex={0}>
+              工場の敷地
+            </span>
             <b>
-              {b.factories?.length ?? '―'} /{' '}
-              {factorySlots(b, w.factions[b.ownerId])} 枠
+              {landUsed(b).toFixed(1)} /{' '}
+              {factorySlots(b, w.factions[b.ownerId])}
             </b>
           </div>
           {b.kind !== 'station' && (
@@ -335,15 +349,17 @@ function BasePage({
               <b>{Number(enterprises(b).includes('造船所'))} / 1 枠</b>
             </div>
           )}
-          {b.factoryProject && (
-            <div className="pair">
-              {factoryDelay(b, w.factions[b.ownerId]) ? '工事中断' : '建設中'}
+          {b.factoryProjects?.map((project) => (
+            <div className="pair" key={project.name}>
+              {factoryDelay(b, w.factions[b.ownerId], project)
+                ? '工事中断'
+                : '建設中'}
               <b>
-                {b.factoryProject.name}　{+b.factoryProject.progress.toFixed(2)}{' '}
-                / {b.factoryProject.months} 期
+                {project.name}　{+project.progress.toFixed(2)} /{' '}
+                {project.months} 期
               </b>
             </div>
-          )}
+          ))}
           {b.recovery && (
             <div className="pair">
               復旧政策<b>造船部材を優先</b>

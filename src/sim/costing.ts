@@ -1,7 +1,6 @@
 import { localTech } from './localTech'
 import { methodAutomation } from './methods'
-import { basicSlot, basicName } from './basicCatalog'
-import { factoryFor, factoryItems } from './factories'
+import { facilityName, factoryItems } from './factories'
 import { installed } from './industry'
 import data from '../data/economy.json'
 import type { Plant } from './accounts'
@@ -195,9 +194,9 @@ export function costBreakdown(b: Base, f: Faction, i: number) {
       power * (p?.embeddedFreight?.[2] ?? 0) +
       nutrient * (p?.embeddedFreight?.[20] ?? 0)
   }
-  const level = b.facilities[i < 15 ? basicSlot(i) : 1]?.level ?? 1
+  const level = b.facilities[i < 5 ? i : 1]?.level ?? 1
   const machinery = 1 + 0.055 * (level - 1)
-  const name = i < 15 ? basicName(b, i) : factoryFor(i)
+  const name = facilityName(b, i)
   const automation = methodAutomation(
     b,
     name ?? '',

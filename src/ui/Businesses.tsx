@@ -364,7 +364,7 @@ export function BusinessDetail({
                   : b.facilities[6]?.type === name
                     ? '工業力と自動化水準で決まり、上限は60人です。'
                     : b.factories?.includes(name)
-                      ? '加工工場は工業力と製品ごとの標準生産額から算出し、自動化が進むほど少なくなります。'
+                      ? '工場と鉱山は工業力と品目の標準生産額から算出し、自動化が進むほど少なくなります。'
                       : '基礎施設は工業力、業種別の標準人員、施設レベルで決まり、自動化が進むほど少なくなります。'}
             人手不足なら労働時間を延ばし、失業が増えたときは短縮します。週32〜44時間が目安で、労働安全制度のある拠点では上限が42時間です。短いシフトでは同じ仕事をより多くの人で分担し、月給は労働時間に応じて変わります。
           </>
@@ -760,9 +760,15 @@ export function Businesses({
             基礎施設　<b>{ledger.basics} 件</b>
           </span>
           <span>
-            専用工場　
+            工場・鉱山　<b>{ledger.factories} 件</b>
+          </span>
+          <span>
+            <span data-term="工場の敷地" tabIndex={0}>
+              工場の敷地
+            </span>
+            　
             <b>
-              {ledger.factories} / {ledger.slots} 枠
+              {ledger.land.toFixed(1)} / {ledger.slots}
             </b>
           </span>
           <span>

@@ -1,6 +1,5 @@
-import { basicName } from './basicCatalog'
 import { resources } from './core'
-import { factoryFor } from './factories'
+import { facilityName } from './factories'
 import { products, processRecipe, siteRestriction } from './products'
 import { canExport } from './stability'
 import type { Base, Business, Faction, World } from './types'
@@ -83,7 +82,7 @@ function accumulate(
   if (!p || b.status === 'evacuating') return
   const exporting = canExport(w, b)
   for (let i = 0; i < products.length; i++) {
-    const name = i < 15 ? basicName(b, i) : factoryFor(i)
+    const name = facilityName(b, i)
     const shop = name ? b.businesses?.[name] : undefined
     const room = p.available?.[i] ?? p.made[i]
     const current = i < 5 ? b.stock[resources[i]] : p.stock[i]

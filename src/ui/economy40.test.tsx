@@ -22,7 +22,7 @@ test('shows bank reporting period, lot grades and per-capita durable assets in d
         openBase={() => {}}
       />
       <HouseholdPanel bases={[b]} rate={world.usdPerCr!} />
-      <ProductionMethod b={b} f={f} name="消費財工場" rate={world.usdPerCr!} />
+      <ProductionMethod b={b} f={f} name="縫製工場" rate={world.usdPerCr!} />
     </>,
   )
   for (const label of [

@@ -1,4 +1,5 @@
 import { replacement } from './capital'
+import { plantSize } from './factories'
 import type { Base, Business } from './types'
 
 export const processLabels = [
@@ -34,29 +35,24 @@ export function compileMethod(
 export function learnCluster(
   b: Base,
   name: string,
-  items: readonly number[],
-  rates: Float64Array,
+  i: number,
+  rate: number,
   catalog: { recipe: Recipe }[],
   lines: number,
 ) {
   const gear = b.equipment?.[name]
   const p = b.plant
   if (!gear || !p) return
-  let output = 0,
-    nominal = 0,
-    links = 0,
+  const output = p.made[i]
+  let links = 0,
     local = 0
-  for (const i of items) {
-    nominal += rates[i] * lines
-    if (!(p.made[i] > 0)) continue
-    output += p.made[i]
+  if (output > 0)
     for (const [j, amount] of catalog[i].recipe) {
       if (j < 5) continue
       links++
-      local += Math.min(1, p.made[j] / (p.made[i] * amount))
+      local += Math.min(1, p.made[j] / (output * amount))
     }
-  }
-  const depth = Math.min(1, output / Math.max(1e-6, 1.25 * nominal))
+  const depth = Math.min(1, output / Math.max(1e-6, 1.25 * rate * lines))
   const supply = links ? local / links : 0
   const target =
     depth * (0.45 + 0.35 * supply + 0.2 * Math.min(1, lines / 1500))
@@ -95,6 +91,8 @@ export function replacementDesk() {
     }
     let total = 0
     const names = b.factories ?? []
+    let size = 0
+    for (const name of names) size += plantSize(name)
     for (let j = 0; j < names.length; j++) {
       const x = b.businesses?.[names[j]]
       const level = b.equipment?.[names[j]]?.levels.automation ?? 1
@@ -106,7 +104,12 @@ export function replacementDesk() {
         level > 1
           ? Math.min(
               0.018 * spare,
-              (0.08 * lines * (level - 1) * (x?.rate ?? 0)) / names.length,
+              (0.08 *
+                lines *
+                (level - 1) *
+                (x?.rate ?? 0) *
+                plantSize(names[j])) /
+                size,
             )
           : 0
       total += firms[j]

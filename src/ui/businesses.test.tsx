@@ -18,7 +18,7 @@ function fixture() {
   const world = createWorld(17)
   world.usdPerCr = 1
   const b = world.bases.b0
-  b.factories = ['冶金工場', '食品工場', '化学工場']
+  b.factories = ['製鋼所', '食品工場', '化学薬品工場']
   b.facilities[5] = { type: '造船所', level: 2 }
   const example: Business = {
     rate: 1,
@@ -36,7 +36,7 @@ function fixture() {
     method: '半自動化',
   }
   b.businesses = {
-    冶金工場: example,
+    製鋼所: example,
     食品工場: {
       ...example,
       tax: 0,
@@ -97,8 +97,8 @@ it('counts active docks separately, keeps historical closures and excludes missi
     sortedOffices(ledger.rows, 'profit', true)
       .filter((r) => r.entry)
       .map((r) => r.name),
-  ).toEqual(['医薬品工場', '食品工場', '造船所', '冶金工場'])
-  expect(sortedOffices(ledger.rows, 'rate', false)[0].name).toBe('冶金工場')
+  ).toEqual(['医薬品工場', '食品工場', '造船所', '製鋼所'])
+  expect(sortedOffices(ledger.rows, 'rate', false)[0].name).toBe('製鋼所')
   expect(sortedOffices(ledger.rows, 'losses', false)[0].name).toBe('医薬品工場')
   b.unmanned = true
   b.facilities[5] = { type: '自動造船所', level: 1 }
@@ -146,7 +146,7 @@ it('separates output and input economics from the list and handles assembly inpu
         back={noop}
       />,
     )
-  const factory = show('冶金工場')
+  const factory = show('製鋼所')
   for (const t of [
     '施設一覧に戻る',
     '法人税',
@@ -159,7 +159,6 @@ it('separates output and input economics from the list and handles assembly inpu
     '主要投入材',
     '1単位当たりの投入材',
     products[15].name,
-    products[16].name,
     products[products[15].recipe[0][0]].name,
   ])
     expect(factory).toContain(t)
@@ -186,7 +185,7 @@ it('separates basic facilities and orbital transport from factory and dock slots
   b.facilities[6] = { type: '軌道エレベーター', level: 1 }
   b.facilities[1].level = 8
   b.businesses![b.facilities[1].type] = {
-    ...b.businesses!.冶金工場,
+    ...b.businesses!.製鋼所,
     profit: 100,
     tax: 20,
   }
@@ -202,7 +201,6 @@ it('separates basic facilities and orbital transport from factory and dock slots
   for (const text of [
     'Lv.8',
     '金属の生産 / 日',
-    products[7].name,
     '20 Cr',
     '+80 Cr',
   ])
@@ -222,7 +220,7 @@ it('separates basic facilities and orbital transport from factory and dock slots
 it('shows current advertised pay, staffing against required positions and the last payroll independently', () => {
   const { b, world } = fixture()
   world.usdPerCr = 10000000
-  Object.assign(b.businesses!.冶金工場, {
+  Object.assign(b.businesses!.製鋼所, {
     wage: 0.0000135,
     workers: 18,
     jobs: 25,
@@ -267,7 +265,7 @@ it('shows one selected-period facility subsidy total in detail without exposing 
     opening: false,
   }
   const facility: Business = (b.businesses!.浄水施設 = {
-    ...b.businesses!.冶金工場,
+    ...b.businesses!.製鋼所,
     grant: {
       reason: '生活必需品の供給維持・国の予算上限',
       rate: 0.56,

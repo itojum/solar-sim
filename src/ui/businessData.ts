@@ -2,7 +2,7 @@ import { specialistShare } from '../sim/employment'
 import type { Base, Business, World } from '../sim/types'
 import { academic } from '../sim/labs'
 import { isService } from '../sim/services'
-import { enterprises, factorySlots } from '../sim/factories'
+import { enterprises, factorySlots, landUsed } from '../sim/factories'
 
 export type Office = {
   base: Base
@@ -27,6 +27,7 @@ export type SortKey =
 export function enterpriseLedger(w: World, bases: Base[]) {
   const rows: Office[] = []
   let slots = 0,
+    land = 0,
     docks = 0,
     factories = 0,
     basics = 0,
@@ -36,6 +37,7 @@ export function enterpriseLedger(w: World, bases: Base[]) {
     const active = b.status !== 'abandoned'
     if (active) {
       slots += factorySlots(b, w.factions[b.ownerId])
+      land += landUsed(b)
       if (b.kind !== 'station') docks++
     }
     const names = new Set(active ? enterprises(b) : [])
@@ -62,7 +64,7 @@ export function enterpriseLedger(w: World, bases: Base[]) {
       rows.push({ base: b, name, level, entry, state })
     }
   }
-  return { rows, slots, docks, factories, yards, basics, services }
+  return { rows, slots, land, docks, factories, yards, basics, services }
 }
 export function performanceTotals(rows: Office[]) {
   let profit = 0,

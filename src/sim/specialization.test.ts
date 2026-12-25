@@ -17,6 +17,7 @@ function port(body: string, people: number) {
   b.status = 'stable'
   b.stability = 95
   for (const facility of b.facilities) facility.level = 4
+  if (b.habitat) b.habitat.level = 4
   for (const r of resources) b.stock[r] = b.reserves[r]
   refresh(b, f)
   return { w, b, f, p: b.plant! }
@@ -43,8 +44,8 @@ it('supports every commodity somewhere on Earth while every region imports some 
 it('requires local deposits for extraction while a processor can draw from imported stock', () => {
   const { b, f, p } = port('moon', 9000)
   expect(productionRestriction(b, f, 14)).toBeDefined()
-  expect(productionRestriction(b, f, 18)).toContain('化学工場')
-  b.factories!.push('化学工場')
+  expect(productionRestriction(b, f, 18)).toContain('樹脂工場')
+  b.factories!.push('樹脂工場')
   expect(productionRestriction(b, f, 18)).toBeUndefined()
   // A real downstream contract creates a bid for the imported feedstock.
   b.supplyOrders = Array(40).fill(0)
@@ -62,6 +63,7 @@ it('requires local deposits for extraction while a processor can draw from impor
   expect(p.stock[14] + p.used[14]).toBeCloseTo(10)
   expect(p.price.every(Number.isFinite)).toBe(true)
   const titan = port('titan', 9000)
+  titan.b.factories!.push('炭化水素採取場')
   titan.b.supplyOrders = Array(40).fill(0)
   titan.b.supplyOrders[14] = 1
   manufacture(titan.b, titan.f, titan.p, false)
@@ -80,10 +82,10 @@ it('requires workforce, plant, and technology separately for advanced manufactur
   expect(p.made[21]).toBe(0)
   expect(p.halted![21]).toBe(true)
   b.local!.levels.automation = f.tech.automation = 5
-  expect(productionRestriction(b, f, 21)).toContain('電子部品工場')
-  b.factories!.push('電子部品工場')
+  expect(productionRestriction(b, f, 21)).toContain('半導体工場')
+  b.factories!.push('半導体工場')
   expect(productionRestriction(b, f, 21)).toBeUndefined()
-  p.stock[11] = p.stock[19] = 100
+  p.stock[8] = p.stock[11] = p.stock[19] = 100
   manufacture(b, f, p, false)
   expect(p.made[21]).toBeGreaterThan(0)
 })
@@ -105,8 +107,8 @@ it('constructs a staffed yard through paid installments after local services mat
   expect(shipyardLevel(b)).toBe(1)
   b.damage = 0.35
   expect(shipyardLevel(b)).toBe(0)
-  expect(productionRestriction(b, f, 35)).toContain('宇宙機工場')
-  b.factories = ['宇宙機工場']
+  expect(productionRestriction(b, f, 35)).toContain('船体部材工場')
+  b.factories = ['船体部材工場']
   expect(productionRestriction(b, f, 35)).toBeUndefined()
 })
 it('requires dedicated automation and heavier construction at an unmanned mine', () => {
@@ -128,8 +130,8 @@ it('requires dedicated automation and heavier construction at an unmanned mine',
   supplySite(b)
   for (let i = 0; i < order.months; i++) buildMonth(w, b, f)
   expect(shipyardLevel(b)).toBe(1)
-  expect(productionRestriction(b, f, 35)).toContain('宇宙機工場')
-  b.factories!.push('宇宙機工場')
+  expect(productionRestriction(b, f, 35)).toContain('船体部材工場')
+  b.factories!.push('船体部材工場')
   expect(productionRestriction(b, f, 35)).toBeUndefined()
   expect(productionRestriction(b, f, 28)).toContain('有人')
   expect(b.population).toBe(0)

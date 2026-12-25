@@ -106,7 +106,7 @@ it('spends retained funds on plant extensions, rescues and venture capital once'
   expect(x.expansion).toBeCloseTo(0.05)
   expect(p.stock[material]).toBeLessThan(before)
   expect(x.reserves + x.reinvested!).toBeCloseTo(1000)
-  const project: NonNullable<typeof b.factoryProject> = {
+  const project: NonNullable<typeof b.factoryProjects>[number] = {
     name: '医薬品工場',
     months: 10,
     progress: 0,
@@ -187,7 +187,7 @@ it('expenses idle payroll when rounding leaves a subnormal spacecraft output', (
   const b = coldWorld(1).bases.b0,
     p = b.plant!
   b.businesses = {
-    宇宙機工場: {
+    船体部材工場: {
       payroll: 18,
       profit: 0,
       reserves: 0,
@@ -201,7 +201,7 @@ it('expenses idle payroll when rounding leaves a subnormal spacecraft output', (
   p.made[35] = 7.89734e-319
   p.productionCost![35] = 8.3
   p.used[35] = 0
-  const sale = sellOutput(b, '宇宙機工場', [35])
+  const sale = sellOutput(b, '船体部材工場', [35])
   expect(sale).toMatchObject({
     inventory: 0,
     cost: 18,

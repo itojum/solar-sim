@@ -303,8 +303,7 @@ export function develop(w: World, b: Base, f: Faction) {
     return
   }
   const surface = m.dome + 2 * m.local + 3 * m.global
-  const area =
-    8 + 4 * (b.facilities[3]?.level ?? 1) + Math.floor(Math.log2(1 + n))
+  const area = 8 + 4 * (b.habitat?.level ?? 1) + Math.floor(Math.log2(1 + n))
   if (
     !remote &&
     surface + (job === 'global' ? 3 : job === 'local' ? 2 : 1) > area

@@ -1,5 +1,5 @@
-import { basicName } from './basicCatalog'
-import { factoryFor } from './factories'
+import { facilityName } from './factories'
+import { dome } from './habitat'
 import { resources } from './core'
 import { equipmentUpkeep, factoryUpkeep, maintenanceUnits } from './facilities'
 import { refiningInput } from './industry'
@@ -29,8 +29,8 @@ function meteredBills(b: Base, i: number, total: number, add: Add) {
       add(name, share)
       left -= share
     }
-    // Empty rooms and common areas belong to the housing operator.
-    add(b.facilities[3].type, Math.max(0, left))
+    // Homes and common areas belong to the residents.
+    add(b.habitat?.type ?? b.facilities[3].type, Math.max(0, left))
   }
   const c = b.cycles,
     g = b.grid
@@ -57,10 +57,10 @@ function meteredBills(b: Base, i: number, total: number, add: Add) {
   let sum = 0
   for (const n of needs) sum += n
   const rest = total - upkeep
-  if (!(sum > 0)) add(basicName(b, 1)!, rest)
+  if (!(sum > 0)) add(facilityName(b, 1)!, rest)
   else
     for (let j = 0; j < 5; j++)
-      if (needs[j]) add(basicName(b, j)!, (rest * needs[j]) / sum)
+      if (needs[j]) add(facilityName(b, j)!, (rest * needs[j]) / sum)
 }
 type Add = (name: string, units: number) => void
 
@@ -80,7 +80,7 @@ export function materialBills(b: Base) {
       meteredBills(b, item, lots[k + 2], add)
       continue
     }
-    const name = out < 15 ? basicName(b, out) : factoryFor(out)
+    const name = facilityName(b, out)
     if (name) add(name, lots[k + 2])
   }
   return bills
@@ -99,6 +99,20 @@ export function settleInvoices(
   const other = cost + stockChange - payroll - (goods ?? 0)
   payLocals(b, Math.max(0, other))
   return Math.max(0, -other)
+}
+// Upkeep of the homes is paid out of residents' deposits, and out of rents
+// and fees not yet handed to them if those run short.
+export function chargeHomes(b: Base, bills: Record<string, number>) {
+  const due = bills[dome] ?? 0
+  const groups = b.households?.groups
+  if (!due || !groups) return
+  let savings = 0
+  for (const g of groups) savings += Math.max(0, g.savings)
+  const paid = Math.min(due, savings)
+  if (paid > 0)
+    for (const g of groups)
+      g.savings -= (paid * Math.max(0, g.savings)) / savings
+  if (due > paid) b.dividends = Math.max(0, (b.dividends ?? 0) - due + paid)
 }
 export function payLocals(b: Base, amount: number) {
   if (amount > 0) b.dividends = (b.dividends ?? 0) + amount

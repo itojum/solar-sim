@@ -54,7 +54,7 @@ export function weather(b: Base, day: number) {
         18 * season * latitude +
         9 * heat -
         4 * w.cloud +
-        0.7 * ((b.facilities[3]?.level ?? 0) - 2),
+        0.7 * ((b.habitat?.level ?? 0) - 2),
     )
     w.precipitation = clamp((w.cloud - 0.67) * 3, 1)
     const storm = w.precipitation > 0.9 && heat > 0.25

@@ -66,7 +66,7 @@ it('finishes a project saved before material had a unit count', () => {
     b = w.bases.b0,
     f = w.factions[b.ownerId]
   const cost = { water: 1, metal: 20, energy: 9, food: 0, fuel: 2 }
-  delete b.factoryProject
+  delete b.factoryProjects
   b.construction = {
     name: '浄水施設 Lv.3',
     target: 0,
@@ -121,12 +121,13 @@ it('returns dividends to the funds that paid for a factory', () => {
   p.stock[material] = 1e6
   p.buildGrant = 0
   for (const x of Object.values(b.businesses!)) x.reserves = 0
-  const project = (b.factoryProject = {
+  const project: NonNullable<typeof b.factoryProjects>[number] = {
     name: '医薬品工場',
     months: 10,
     progress: 0,
     cost: { water: 1, food: 0, metal: 1, energy: 1, fuel: 1 },
-  } as NonNullable<typeof b.factoryProject>)
+  }
+  b.factoryProjects = [project]
   const cash = funds.cash
   if (f.bank) f.bank.crisis = true
   expect(buyMaterial(w, b, f, { factory: project.name }, 10)).toBeCloseTo(1)

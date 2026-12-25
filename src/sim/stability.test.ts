@@ -65,7 +65,7 @@ it('looks at current facilities and supply instead of elapsed years', () => {
   expect(canTour(w, b)).toBe(false)
   b.founded = w.day
   b.secureMonths = 0
-  b.facilities[2].level = b.facilities[3].level = 2
+  b.facilities[2].level = b.facilities[3].level = b.habitat!.level = 2
   updateColony(w, b)
   refresh(b, f)
   expect(canGrow(b)).toBe(true)
@@ -74,7 +74,7 @@ it('looks at current facilities and supply instead of elapsed years', () => {
   b.facilities[1].level = 2
   expect(canExport(w, b)).toBe(true)
   expect(canTour(w, b)).toBe(false)
-  b.facilities[3].level = 3
+  b.habitat!.level = 3
   b.facilities[0].level = 2
   b.stability = 90
   expect(canTour(w, b)).toBe(true)
@@ -151,7 +151,7 @@ it('preserves abandoned sites and restarts the settlement period on intervention
   expect(b.damage).toBeLessThan(1)
   expect(b.damage).toBeGreaterThan(0)
   expect(canGrow(b)).toBe(false)
-  b.facilities[2].level = b.facilities[3].level = 2
+  b.facilities[2].level = b.facilities[3].level = b.habitat!.level = 2
   for (let i = 0; i < 26; i++) {
     for (let day = 1; day <= 30; day++) economy(b, w.day + day)
     review(1)
@@ -163,7 +163,7 @@ it('migrates a pre-stability save once, retaining settlement age and RNG', () =>
   delete b.status
   delete b.stability
   b.founded -= 3000
-  b.facilities[2].level = b.facilities[3].level = 2
+  b.facilities[2].level = b.facilities[3].level = b.habitat!.level = 2
   const state = w.rngState
   migrateSettlements(w)
   expect(b.status).toBe('stable')

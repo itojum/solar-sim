@@ -11,7 +11,7 @@ it('values installed production and intact imported lots separately from consume
   p.quality = undefined
   const reference = consumerIndex(b)
   p.stock[32] = 3
-  b.equipment!.消費財工場.levels.automation = 5
+  b.equipment!.家庭用品工場.levels.automation = 5
   expect(grade(b, 32)).toBeGreaterThan(1)
   expect(consumerIndex(b)).toBe(reference)
   produceGrade(b, p, 32, 1)

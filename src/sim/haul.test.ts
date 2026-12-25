@@ -101,6 +101,7 @@ it('sells profitable return cargo on the actual carrier with only incremental fu
   b.status = 'stable'
   b.stability = 100
   for (const facility of b.facilities) facility.level = 3
+  b.habitat!.level = 3
   b.balance.water = 100
   b.plant!.stock[28] = 100000
   b.plant!.price[28] = 10

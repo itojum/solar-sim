@@ -104,7 +104,11 @@ export function buyMaterial(
   } else if (!('district' in client)) {
     const opening = 'factory' in client
     const name = opening ? client.factory : client.utility
-    loan = Math.min(0.6 * bill, projectCredit(b, f, name, opening))
+    const project = opening
+      ? b.factoryProjects?.find((project) => project.name === name)
+      : undefined
+    if (!project?.unbanked)
+      loan = Math.min(0.6 * bill, projectCredit(b, f, name, opening))
     // Local firms with idle cash put up the equity of a new factory.
     const owners: Business[] = []
     for (const key in b.businesses)
@@ -122,7 +126,7 @@ export function buyMaterial(
     // Funds buy shares in a factory about to open or a firm that earns.
     const x = b.businesses?.[name]
     const holder = opening
-      ? b.factoryProject
+      ? project
       : x && x.state !== '閉鎖' && !x.arrears && (x.earningsTrend ?? 0) > 0
         ? x
         : undefined

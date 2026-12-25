@@ -62,6 +62,8 @@ export function settleBusiness(
   protectedOrder: boolean,
   sales?: ReturnType<typeof sellOutput>,
   pending?: Array<() => void>,
+  // Orders are waiting at a price that covers more than the materials.
+  wanted = false,
 ): Business {
   const books = (b.businesses ??= {})
   const unit = Math.max(0.000001, overhead)
@@ -110,6 +112,11 @@ export function settleBusiness(
     } else if (profit >= 0) {
       x.rate = Math.min(1, x.rate + 0.15)
       x.reason = x.rate === 1 ? '採算確保' : '黒字転換で増産'
+    } else if (wanted) {
+      // Buyers are waiting and each unit earns more than its materials cost.
+      // Shorter shifts would only spread the same wages over fewer goods.
+      x.rate = Math.min(1, x.rate + 0.15)
+      x.reason = '受注があり操業を維持'
     } else if (x.losses >= 3) {
       x.rate = Math.max(0.2, x.rate - 0.15)
       if (x.losses >= 9 && x.reserves <= unit * 6) x.rate = 0

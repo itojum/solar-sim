@@ -96,6 +96,7 @@ export function usableCapacity(b: Base, f: Faction) {
   return Math.min(b.capacity + (b.works?.ringSeats ?? 0), habitatLimit(b, f))
 }
 
+export const dome = '居住ドーム'
 export function housingExpansion(b: Base, f: Faction) {
   if (b.ring) return
   const limit = habitatLimit(b, f) - (b.works?.ringSeats ?? 0)

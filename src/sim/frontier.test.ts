@@ -16,6 +16,7 @@ function independence() {
   for (const t of techs) parent.tech[t] = 5
   const b = found(w, parent, 'colony', 'ganymede', '新港', 3500)
   for (const facility of b.facilities) facility.level = 4
+  b.habitat!.level = 4
   b.status = 'stable'
   b.stability = 90
   b.identity = b.unrest = 90

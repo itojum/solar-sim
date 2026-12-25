@@ -2,8 +2,7 @@ import { services } from './services'
 import { partsAtHand } from './dockParts'
 import { START_DAY, YEAR, resources } from './core'
 import { consumerIndex } from './cpi'
-import { basicName } from './basicCatalog'
-import { factoryFor } from './factories'
+import { facilityName } from './factories'
 import type { World } from './types'
 const group = [7, 7, 7, 8, 6, 5, 10, 9]
 const industry = Array.from({ length: 40 }, (_, i) =>
@@ -96,13 +95,13 @@ export function reconcile(w: World) {
           n = lots[j + 2]
         consumed[i] += n
         v[industry[out]] -= n * (p.inputGrade?.[i] ?? 1) * prices[i]
-        const x = books?.[out < 15 ? basicName(b, out) : factoryFor(out)!]
+        const x = books?.[facilityName(b, out)!]
         if (x) x.valueAdded! -= n * p.price[i]
       }
     for (let i = 0; i < 40; i++) {
       const n = p.made[i]
       v[industry[i]] += n * (p.outputGrade?.[i] ?? 1) * prices[i]
-      const x = books?.[i < 15 ? basicName(b, i) : factoryFor(i)!]
+      const x = books?.[facilityName(b, i)!]
       if (x) x.valueAdded! += n * p.price[i]
       // Academy energy and apparatus, institutional consumption and old saves.
       const unassigned = p.inputs[i] - consumed[i]

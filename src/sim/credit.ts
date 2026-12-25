@@ -6,7 +6,7 @@ type Household = Group & { fundUnits?: Record<string, number> }
 import type { Service } from './services'
 import { material } from './materialId'
 import { takeMaterial } from './building'
-import { factoryItems } from './factories'
+import { factoryItems, lifeSupport } from './factories'
 import { close, dischargeWages } from './business'
 import { marketAccess } from './tradeAccess'
 import { investor, invest } from './investment'
@@ -14,6 +14,8 @@ import type { Base, World, Faction } from './types'
 
 type Loan = {
   bridge?: boolean
+  // Quarters to repay, four years unless agreed otherwise.
+  term?: number
   // Owed by the residents of the site rather than by a firm.
   home?: boolean
   base: string
@@ -205,7 +207,11 @@ function service(w: World, f: Faction) {
       continue
     }
     // Repayment starts when the factory opens.
-    if (b && b.status !== 'abandoned' && b.factoryProject?.name === l.name) {
+    if (
+      b &&
+      b.status !== 'abandoned' &&
+      b.factoryProjects?.some((project) => project.name === l.name)
+    ) {
       bank.loans += l.balance
       bank.book[count++] = l
       continue
@@ -221,7 +227,7 @@ function service(w: World, f: Faction) {
     const paid = Math.min(free, interest)
     const due = Math.min(
       l.balance,
-      (l.principal / (l.bridge ? 4 : 16)) * (1 + l.missed),
+      (l.principal / (l.bridge ? 4 : (l.term ?? 16))) * (1 + l.missed),
     )
     const principal = Math.min(free - paid, due)
     x.reserves -= principal + paid
@@ -366,7 +372,12 @@ export function workout(w: World, b: Base) {
       x.reserves += proceeds
       x.investor = buyer.name
     }
-    if (slot >= 0 && x.reserves < x.arrears && x.losses >= 9) {
+    if (
+      slot >= 0 &&
+      !lifeSupport(b, name) &&
+      x.reserves < x.arrears &&
+      x.losses >= 9
+    ) {
       b.factories!.splice(slot, 1)
       close(w, b, name, x)
       if (b.enterpriseStock)
@@ -580,6 +591,7 @@ function advance(f: Faction, find: (l: Loan) => boolean, fresh: Loan) {
     (old.rate * old.balance + fresh.rate * fresh.balance) /
     (old.balance + fresh.balance)
   old.balance += fresh.balance
+  if (fresh.term) old.term = Math.max(old.term ?? 16, fresh.term)
   old.principal = old.balance
 }
 const contract = (b: Base, bank: Bank, name: string, amount: number): Loan => ({
@@ -640,12 +652,13 @@ export function borrowForProject(
   f: Faction,
   name: string,
   amount: number,
+  // Buildings and heavy equipment are financed over ten years.
+  term: number | undefined = 40,
 ) {
-  advance(
-    f,
-    (l) => !l.home && l.base === b.id && l.name === name,
-    contract(b, f.bank!, name, amount),
-  )
+  advance(f, (l) => !l.home && l.base === b.id && l.name === name, {
+    ...contract(b, f.bank!, name, amount),
+    term,
+  })
 }
 
 export function creditMonth(w: World) {

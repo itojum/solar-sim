@@ -2,7 +2,7 @@ import { expect, it } from 'vitest'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { createWorld } from '../sim'
 import { empty } from '../sim/core'
-import { factoryFor, factorySlots } from '../sim/factories'
+import { factoryFor, factorySlots, landUsed } from '../sim/factories'
 import { Businesses } from './Businesses'
 import { enterpriseLedger } from './businessData'
 import { facilityFor, itemCondition, installation } from './factoryView'
@@ -23,12 +23,14 @@ function setup() {
   b.stock = { ...b.reserves }
   b.plant!.made[15] = 28
   b.plant!.made[16] = 12
-  b.factoryProject = {
-    name: factoryFor(35)!,
-    progress: 2,
-    months: 15,
-    cost: { ...empty(), metal: 720, energy: 400 },
-  }
+  b.factoryProjects = [
+    {
+      name: factoryFor(35)!,
+      progress: 2,
+      months: 15,
+      cost: { ...empty(), metal: 720, energy: 400 },
+    },
+  ]
   b.recovery = true
   b.recycling = {
     count: 3,
@@ -38,9 +40,9 @@ function setup() {
   }
   return { save, world, b, f, factory }
 }
-it('counts each shared plant once while distinguishing present restrictions from actual prior production', () => {
+it('counts each plant once while distinguishing present restrictions from actual prior production', () => {
   const { world, b, f, factory } = setup()
-  expect(factory).toBe(factoryFor(16))
+  expect(factory).not.toBe(factoryFor(16))
   expect(
     enterpriseLedger(world, [b]).rows.filter((r) => r.name === factory),
   ).toHaveLength(1)
@@ -86,7 +88,8 @@ it('reports the construction bill, available slots, recovery policy and cumulati
     '自動化率',
     '維持費の充足率',
     '造船所',
-    '1 / ' + factorySlots(b, f) + ' 枠',
+    '1 件',
+    landUsed(b).toFixed(1) + ' / ' + factorySlots(b, f),
     '必要な建材',
     amount(materialUnits({ ...empty(), metal: 720, energy: 400 })),
     '2 / 15 期',

@@ -28,7 +28,7 @@
     },
     "food": {
       "name": "食料",
-      "facility": "居住ドーム",
+      "facility": "農場",
       "output": 1.08,
       "demand": 1.15,
       "initial": 0.98

@@ -31,7 +31,8 @@ export function healthTech(b: Base, f: Faction): HealthTech {
   const med = hospital?.medicine ?? 1
   const automation = hospital?.automation ?? 1
   const water = (gear?.浄水施設 ?? gear?.冷却水再生装置)?.levels.life ?? 1
-  const habitat = gear?.居住ドーム?.levels.life ?? 1
+  // Air handling and shielding are built into the homes themselves.
+  const habitat = Math.max(1, Math.min(local.life, b.habitat?.level ?? 1))
   const knowledge = local.medicine
   const key =
     (((knowledge * 5 + water) * 5 + habitat) * 5 + med) * 5 + automation

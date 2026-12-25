@@ -42,6 +42,7 @@ it('installs new lines and upgrades lunar yards through paid projects', () => {
   Object.assign(b.local!.levels, f.tech)
   for (const x of Object.values(b.equipment!)) Object.assign(x.levels, f.tech)
   for (const v of b.facilities) v.level = 4
+  b.habitat!.level = 4
   b.facilities.push({ type: '造船所', level: 1 })
   supplySite(b)
   const before = b.industry!

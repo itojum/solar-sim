@@ -63,7 +63,7 @@ function usable(f: Faction, domestic: Domestic) {
 function projectWeight(b: Base) {
   if (b.status === 'evacuating' || b.status === 'abandoned' || b.blockade)
     return 0
-  const project = b.construction || b.factoryProject
+  const project = b.construction || b.factoryProjects?.[0]
   return (
     (1 + Math.log1p(Math.max(0, b.population) / 1000) * 0.1) *
     (1 + 8 * b.damage + (project ? 4 : 0))
