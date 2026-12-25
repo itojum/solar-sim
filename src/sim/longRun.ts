@@ -9,6 +9,8 @@ import {
 import { YEAR } from './core'
 import { worldCpi } from './cpi'
 import { livingStandard } from './living'
+import { recordClosing, recordSample } from '../worker/series'
+import type { Save } from '../worker/types'
 
 // 画面を使わずに長期の歴史を計算し、期間ごとの統計と異常を返す。
 // `npm run simulate`（scripts/simulate.mjs）から使う。
@@ -20,6 +22,8 @@ const pct = (part: number, whole: number) =>
   whole ? Math.round((1000 * part) / whole) / 10 : null
 const settled = (w: World) =>
   Object.values(w.bases).filter((b) => !b.unmanned && b.status !== 'abandoned')
+const elapsed = (w: World) =>
+  Math.round(((w.day - START_DAY) / YEAR) * 100) / 100
 const sovereign = (w: World) =>
   Object.values(w.factions).filter((f) => !f.mergedInto)
 
@@ -74,14 +78,24 @@ export function violations(w: World): string[] {
 }
 
 export function simulate(
-  seed: number,
+  start: number | Save,
   years: number,
   every: number,
   emit: (row: Row) => void,
-  world = createWorld(seed),
+  // 期間の終わりの世界を、アプリで開ける形で保存し、その場所を返す。
+  store?: (save: Save, year: number) => string,
 ) {
-  const w = world
-  const total = Math.round(years * YEAR)
+  const resumed = typeof start === 'number' ? undefined : start
+  const w = resumed?.world ?? createWorld(start as number)
+  const seed = w.seed
+  let series = resumed?.series ?? []
+  const closings = resumed?.closings ?? []
+  if (!series.length) recordSample(w, series)
+  const first = Math.round(w.day - START_DAY)
+  // n年目は、n×365.2425日を過ぎた最初の日。再開しても同じ日に終わるよう、
+  // 開始時からの通算で数える。
+  const total = Math.ceil((elapsed(w) + years) * YEAR)
+  let saved: string | undefined
   const known = new Set<string>()
   const totals: Record<string, number> = {}
   const kinds = new Set<string>()
@@ -98,6 +112,12 @@ export function simulate(
   })
   let period = fresh()
   const legs = new Set<string>()
+  // 再開時に飛行中の船は、前の期間に数えた便なので含めない。
+  if (resumed)
+    for (const id in w.ships) {
+      const r = w.ships[id].route
+      if (r && w.day >= r.depart) legs.add(id + '-' + r.depart)
+    }
 
   function check(year: number) {
     for (const text of violations(w)) {
@@ -106,7 +126,8 @@ export function simulate(
       if (known.has(key)) continue
       known.add(key)
       problems++
-      emit({ type: 'problem', seed, year, text })
+      // `before` は、異常が起きる前の最後のセーブ。
+      emit({ type: 'problem', seed, year, text, before: saved })
     }
   }
   function observe() {
@@ -161,10 +182,22 @@ export function simulate(
       for (const type in list)
         totals[name + '.' + type] =
           (totals[name + '.' + type] ?? 0) + list[type]
+    saved = store?.(
+      {
+        version: 3,
+        techFields: techs.length,
+        fraction: 0,
+        world: w,
+        series,
+        closings,
+      },
+      year,
+    )
     emit({
       type: 'period',
       seed,
       year,
+      save: saved,
       population: people(homes),
       offEarth: people(homes.filter((b) => b.bodyId !== 'earth')),
       largestOffEarth: people(
@@ -214,10 +247,11 @@ export function simulate(
   }
 
   const checkEvery = 360
-  for (let day = 1; day <= total; day++) {
+  for (let day = first + 1; day <= total; day++) {
     step(w)
+    if (w.accountsDay === w.day) series = recordClosing(w, series, closings)
     observe()
-    const year = Math.round(((w.day - START_DAY) / YEAR) * 100) / 100
+    const year = elapsed(w)
     if (day % checkEvery === 0 || day === total) check(year)
     // 端数の期間も最後に出力する。
     if (

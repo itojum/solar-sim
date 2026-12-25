@@ -14,7 +14,7 @@ import type { Command, World, Tech, Resource, EventKind } from '../sim/types'
 import { roles, resources, resourceNames, techs, techNames } from '../sim/core'
 import type { Policy, Save as FileWorld } from '../worker/types'
 import { date, names, events } from './common'
-import { slot } from './storage'
+import { readSave, slot } from './storage'
 const actions = [
   [
     ['discovery', '資源の発見'],
@@ -335,7 +335,8 @@ export function Archive({
       String(crypto.getRandomValues(new Uint32Array(1))[0]),
     ),
     [check, confirm] = useState(''),
-    [failed, error] = useState(false)
+    [failed, error] = useState(false),
+    [picked, pick] = useState<{ name: string; save?: FileWorld }>()
   useEffect(() => {
     Promise.all([0, 1, 2, 3].map((id) => slot(id)))
       .then(setFiles)
@@ -393,6 +394,43 @@ export function Archive({
       <p>
         このブラウザに保存します。進行中は約1分ごとに自動保存します。世界を切り替えると未保存の進行は失われます。
       </p>
+      <div className="rule" />
+      <h3>ファイルから読み込む</h3>
+      <label>
+        セーブファイル（.json.gz、.json）
+        <input
+          type="file"
+          accept=".gz,.json"
+          onChange={(e) => {
+            const file = e.target.files?.[0]
+            pick(undefined)
+            confirm('')
+            if (file)
+              readSave(file)
+                .then((save) => pick({ name: file.name, save }))
+                .catch(() => pick({ name: file.name }))
+          }}
+        />
+      </label>
+      {picked && !picked.save && (
+        <em>{picked.name}は、この版で読み込めるセーブではありません。</em>
+      )}
+      {picked?.save && (
+        <button
+          className="outline"
+          onClick={() =>
+            ask('file', () => load(picked.save!.world.seed, picked.save))
+          }
+        >
+          <Upload />
+          {check === 'file'
+            ? '切替確定'
+            : date(picked.save.world.day) +
+              ' ／ シード ' +
+              picked.save.world.seed +
+              ' を読込'}
+        </button>
+      )}
       <div className="rule" />
       <h3>新しい世界</h3>
       <label>

@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest'
 import { createWorld } from './index'
+import type { Save } from '../worker/types'
 import { simulate, violations, type Row } from './longRun'
 
 it('reports identical statistics for the same seed without false alarms', () => {
@@ -12,6 +13,31 @@ it('reports identical statistics for the same seed without false alarms', () => 
   expect(rows.map((r) => r.type)).toEqual(['period', 'period', 'summary'])
   expect(rows[1]).toMatchObject({ year: 2, abandoned: 0 })
   expect(run()).toEqual(rows)
+})
+it('continues the same statistics and world from a saved period', () => {
+  const copy = (value: Save): Save => JSON.parse(JSON.stringify(value))
+  const run = (start: number | Save, years: number) => {
+    const rows: Row[] = []
+    const saves: Save[] = []
+    simulate(
+      start,
+      years,
+      1,
+      (row) => rows.push(row),
+      (save, year) => {
+        saves.push(copy(save))
+        return 'year ' + year
+      },
+    )
+    return { rows: rows.filter((r) => r.type === 'period'), saves }
+  }
+  const full = run(77, 3)
+  // 読み込んだセーブは計算で書き換わるため、複製から再開する。
+  const rest = run(copy(full.saves[0]), 2)
+  expect(rest.rows).toEqual(full.rows.slice(1))
+  expect(rest.saves[1]).toEqual(full.saves[2])
+  // アプリの統計画面で、開始時からの推移を見られる。
+  expect(full.saves[2].series.length).toBeGreaterThan(30)
 })
 it.each<[string, (w: ReturnType<typeof createWorld>) => void]>([
   ['在庫', (w) => (w.bases.b0.stock.fuel = -1)],

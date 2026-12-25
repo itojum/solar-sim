@@ -33,6 +33,8 @@ export type Save = {
   version: 1 | 2 | 3
   techFields?: number
   fraction?: number
+  // `npm run simulate` が書き出したときの、計算コードの識別子。
+  code?: string
   world: World
   series: Sample[]
 }
