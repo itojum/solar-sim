@@ -8,9 +8,21 @@ export type Office = {
   base: Base
   name: string
   level?: number
+  // Holds one of the numbered sites, as opposed to a plant or a service.
+  site: boolean
   entry?: Business
   state: Business['state'] | '未集計'
 }
+// Lv. is the size of an operation. A line that its owner has enlarged by half
+// is 1.5; public works multiply that by the grade of the building.
+export function facilityLevel(b: Base, name: string) {
+  const site =
+    name === '造船所'
+      ? b.facilities[5]
+      : b.facilities.find((v) => v.type === name)
+  return (site ? site.level : 1) * (1 + (b.businesses?.[name]?.expansion ?? 0))
+}
+export const levelText = (level: number) => 'Lv.' + Number(level.toFixed(1))
 export type SortKey =
   | 'rate'
   | 'profit'
@@ -56,12 +68,11 @@ export function enterpriseLedger(w: World, bases: Base[]) {
         else if (b.factories?.includes(name)) factories++
         else basics++
       }
+      const level =
+        state !== '閉鎖' ? facilityLevel(b, name) || undefined : undefined
       const site =
-        name === '造船所'
-          ? b.facilities[5]
-          : b.facilities.find((v) => v.type === name)
-      const level = state !== '閉鎖' && site?.level ? site.level : undefined
-      rows.push({ base: b, name, level, entry, state })
+        name === '造船所' || b.facilities.some((v) => v.type === name)
+      rows.push({ base: b, name, level, site, entry, state })
     }
   }
   return { rows, slots, land, docks, factories, yards, basics, services }

@@ -8,6 +8,7 @@ import type { Business } from '../sim/types'
 import { Businesses, BusinessDetail } from './Businesses'
 import {
   enterpriseLedger,
+  levelText,
   performanceTotals,
   sortedOffices,
 } from './businessData'
@@ -344,4 +345,19 @@ it('distinguishes specialist requirements from paid headcount during a shutdown'
   expect(closed).not.toContain('雇用保護')
   b.unmanned = true
   expect(details()).not.toContain('高度人材の雇用 / 必要数')
+})
+it('states the size of every operation as one level', () => {
+  const { world, b } = fixture()
+  const books = b.businesses!
+  const [plant] = b.factories!
+  const farm = b.facilities[3]
+  farm.level = 4
+  books[plant] = { ...books[plant], state: '稼働', expansion: 0.5 }
+  books[farm.type] = { ...books[farm.type], state: '稼働', expansion: 0.25 }
+  const rows = enterpriseLedger(world, [b]).rows
+  const row = (name: string) => rows.find((x) => x.name === name)!
+  expect(row(plant)).toMatchObject({ level: 1.5, site: false })
+  expect(row(farm.type)).toMatchObject({ level: 5, site: true })
+  expect(levelText(1.04)).toBe('Lv.1')
+  expect(levelText(1.5)).toBe('Lv.1.5')
 })

@@ -28,6 +28,7 @@ import { FactoryProfile, RegionalFacilities } from './Factories'
 import {
   enterpriseLedger,
   laborType,
+  levelText,
   laborTypes,
   retained,
   performanceTotals,
@@ -54,7 +55,7 @@ const fullStaffing = (e?: Business) =>
 const tone = (v?: number) =>
   v == null || v === 0 ? undefined : v > 0 ? 'green' : 'red'
 const headers = {
-  level: '施設Lv.・増設',
+  level: 'Lv.',
   workers: '雇用 / 定員',
   wage: '募集月給',
   payroll: '給与費',
@@ -258,7 +259,7 @@ export function BusinessDetail({
         </button>
         <strong>
           {name}
-          {row.level != null && ' Lv.' + row.level}
+          {row.level != null && ' ' + levelText(row.level)}
         </strong>
         <span>
           {b.name} ・ {names[b.bodyId]} ・ {world.factions[b.ownerId]?.name}
@@ -479,11 +480,6 @@ export function BusinessDetail({
             出資元 <b>{e.investor}</b>
           </span>
         )}
-        {!!e?.expansion && (
-          <span>
-            増設による能力増 <b>+{percent(e.expansion)}</b>
-          </span>
-        )}
       </div>
       <p className="bizCause">
         {e?.reason || '初回集計待ち'}　
@@ -516,7 +512,7 @@ export function BusinessDetail({
           </>
         )}
       </p>
-      {state !== '閉鎖' && row.level != null && (
+      {state !== '閉鎖' && row.site && (
         <div className="factoryCapacity">
           <span>
             用途{' '}
@@ -939,9 +935,7 @@ export function Businesses({
                             }}
                           >
                             {k === 'level' ? (
-                              <span data-term={headers.level}>
-                                {headers[k]}
-                              </span>
+                              <span data-term="施設のLv.">{headers[k]}</span>
                             ) : (
                               headers[k]
                             )}
@@ -956,13 +950,9 @@ export function Businesses({
                 <tbody>
                   {rows
                     .slice(page * perPage, (page + 1) * perPage)
-                    .map(({ base: b, name, entry, state, level }) => {
+                    .map(({ base: b, name, entry, state, level, site }) => {
                       const dock = name === '造船所'
-                      const Icon = dock
-                        ? Ship
-                        : level != null
-                          ? Warehouse
-                          : Factory
+                      const Icon = dock ? Ship : site ? Warehouse : Factory
                       return (
                         <tr key={b.id + '|' + name}>
                           <td>
@@ -1016,13 +1006,7 @@ export function Businesses({
                               <small>{date(entry.closedDay)}</small>
                             )}
                           </td>
-                          <td>
-                            {level != null
-                              ? 'Lv.' + level
-                              : state !== '閉鎖' && entry
-                                ? '増設 ' + percent(entry.expansion ?? 0)
-                                : '―'}
-                          </td>
+                          <td>{level != null ? levelText(level) : '―'}</td>
                           <td>
                             <Staff entry={entry} />
                             {retained(entry) > 0 && (
