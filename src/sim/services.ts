@@ -47,6 +47,11 @@ const unitPrice = Object.fromEntries(
   services.map((name, i) => [name, standardServicePrices[i]]),
 )
 const group = new Set<string>(services)
+// Opening pay per worker, before the first closing has set a wage.
+const baseWage = 0.15
+// Share of revenue spent on supplies, and the margin that pays for renewal.
+const supplies = 0.12
+const markup = 0.03
 export function isService(name: string): name is Service {
   return group.has(name)
 }
@@ -124,8 +129,6 @@ export function prepareServices(b: Base) {
     })
     const backlog = m.orders ? Math.max(0, 1 - m.served / m.orders) : 0
     const wage = b.businesses?.[name]?.wage
-    const premium =
-      wage && b.labor?.reference ? Math.min(2, wage / b.labor.reference) : 1
     const automation = methodAutomation(b, name, 1)
     const field = i < 3 ? 'medicine' : 'navigation'
     const installed = b.equipment?.[name]?.levels
@@ -144,13 +147,14 @@ export function prepareServices(b: Base) {
         1 +
         (0.35 * expansion) / (1 + expansion))
     m.quality = 1 + upgrade
+    // Recover pay at normal staffing and the 12% spent on supplies. Goods
+    // prices matter only through wages. Idle or missing staff do not count.
+    // A site with no one of working age has no shifts to go by.
+    const hours = b.businesses?.[name]?.hours || 40
+    const seats = visits(b, name, m.quality, hours)
     const price =
-      (1 + 0.28 * upgrade) *
-      (name === '医療' ? 1 - 0.19 * medicalEfficiency(b) : 1) *
-      standardServicePrices[i] *
-      (1 - 0.45 * (1 - staffingRatio(name, automation))) *
-      cpi *
-      (0.84 + 0.16 * premium + 0.12 * backlog)
+      ((wage || baseWage * cpi) / seats / (1 - supplies)) *
+      (1 + markup + 0.15 * backlog)
     m.price = m.price ? 0.8 * m.price + 0.2 * price : price
     m.need = pop * bases[i]
     const residual = m.price * m.need * (i === 0 ? 1 - guarantee : 1)
@@ -200,6 +204,22 @@ export function prepareServices(b: Base) {
     m.orders = m.need * (covered + (1 - covered) * (floor + (1 - floor) * rest))
   }
 }
+// Standard visits one full-time worker delivers in a period.
+function visits(b: Base, name: Service, quality: number, hours: number) {
+  const complexity = 1 + 0.37 * Math.log(quality)
+  const specialist =
+    name === '医療' || name === '介護' ? 'medicine' : 'navigation'
+  const skill = (b.equipment?.[name]?.levels[specialist] ?? 1) - 1
+  return (
+    ((((((baseWage / unitPrice[name]) * 1.29 * hours) / 40) *
+      (name === '医療' ? 1 + 0.52 * medicalEfficiency(b) : 1 + 0.025 * skill)) /
+      staffingRatio(name, methodAutomation(b, name, 1))) *
+      retrofitRate(b, name) *
+      (1 + (b.businesses?.[name]?.expansion ?? 0)) *
+      (1 + 0.4 * (b.households?.spillover ?? 0))) /
+    complexity
+  )
+}
 export function serviceWork(
   b: Base,
   name: Service,
@@ -208,26 +228,10 @@ export function serviceWork(
 ) {
   const m = b.serviceMarket?.[name]
   const demand = m ? m.orders * m.price + m.remoteIncome : 0
-  const complexity = 1 + 0.37 * Math.log(m?.quality ?? 1)
-  const specialist =
-    name === '医療' || name === '介護' ? 'medicine' : 'navigation'
-  const skill = (b.equipment?.[name]?.levels[specialist] ?? 1) - 1
-  const output =
-    // Convert a physical caseload to local revenue using the same unit
-    // price as orders. A change of prices alone cannot create capacity.
-    (((Math.max(
-      1e-9,
-      ((m?.price ? (0.15 * m.price) / unitPrice[name] : reference) *
-        1.29 *
-        hours) /
-        40,
-    ) *
-      (name === '医療' ? 1 + 0.52 * medicalEfficiency(b) : 1 + 0.025 * skill)) /
-      staffingRatio(name, methodAutomation(b, name, 1))) *
-      retrofitRate(b, name) *
-      (1 + (b.businesses?.[name]?.expansion ?? 0)) *
-      (1 + 0.4 * (b.households?.spillover ?? 0))) /
-    complexity
+  // Convert a physical caseload to local revenue using the same unit price
+  // as orders. A change of prices alone cannot create capacity.
+  const price = m?.price || (reference * unitPrice[name]) / baseWage
+  const output = Math.max(1e-9, price * visits(b, name, m?.quality ?? 1, hours))
   return { demand, output }
 }
 function allocate(b: Base) {
@@ -394,7 +398,7 @@ export function reviewServices(b: Base, planned = false) {
     const m = b.serviceMarket[name]
     const revenue = (m.served - m.remoteIn) * m.price + m.remoteIncome
     const demand = m.orders * m.price + m.remoteIncome
-    const cost = (x.payroll ?? 0) + 0.12 * revenue
+    const cost = (x.payroll ?? 0) + supplies * revenue
     x.capacity = Math.max(0.00001, Math.max(cost, demand) * 5)
     if (x.newHire) {
       x.reserves = 0
@@ -402,7 +406,7 @@ export function reviewServices(b: Base, planned = false) {
     }
     x.revenue = revenue
     x.cost = cost
-    payLocals(b, 0.12 * revenue)
+    payLocals(b, supplies * revenue)
     x.profit = revenue - cost
     settleCash(b, x)
     x.losses = x.profit < 0 ? x.losses + 1 : 0
