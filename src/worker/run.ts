@@ -19,7 +19,7 @@ import { fiscalSnapshot } from '../sim/budget'
 import { freight } from '../sim/freight'
 import { updateMarkets } from '../sim/market'
 import { bodyPopulation } from '../sim/bodyStats'
-import { resources, techs } from '../sim/core'
+import { completeValues, resources, techs } from '../sim/core'
 import { upgradeResearchSave } from '../sim/researchSave'
 import { migrateSettlements, renewBookings } from '../sim/migrate'
 import { createWorld, step, stats, intervene } from '../sim'
@@ -280,6 +280,7 @@ onmessage = (e: MessageEvent<Request>) => {
         // A legacy partner was selected on trust alone and has no negotiated terms.
         if (!w.treaties)
           for (const f of Object.values(w.factions)) delete f.customsPartner
+        completeValues(w)
         migrateSettlements(w)
         if (m.save.version !== 3) upgradeResearchSave(w, m.save.version)
         if (!w.markets) updateMarkets(w)

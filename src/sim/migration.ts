@@ -132,7 +132,7 @@ function crossBorder(w: World, from: Base, to: Base, invitation: number) {
       0.32 * invitation +
       relation * 0.003 +
       host.values.trade * 0.002 +
-      host.values.autonomy * 0.001 -
+      host.values.welfare * 0.001 -
       host.values.military * 0.001,
     0.98,
     0.08,

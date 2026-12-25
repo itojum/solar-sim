@@ -14,7 +14,7 @@ export type Insurance = {
 
 export function initialInsurance(f: Faction): Insurance {
   return {
-    coverage: 0.62 + 0.0028 * f.values.autonomy,
+    coverage: 0.62 + 0.0028 * f.values.welfare,
     benefit: 0.76 - 0.0017 * f.values.military,
     rate: 0.043,
     premiums: 0,
@@ -49,7 +49,7 @@ export function renewInsurance(
     1,
   )
   const coverage = clamp(
-    0.69 + f.values.autonomy * 0.0024 + pressure * 0.24 - strain * 0.22,
+    0.69 + f.values.welfare * 0.0024 + pressure * 0.24 - strain * 0.22,
     1,
     0.35,
   )

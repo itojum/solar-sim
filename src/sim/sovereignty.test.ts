@@ -1,3 +1,4 @@
+import { axisKeys } from '../data/values'
 import { expect, it } from 'vitest'
 import {
   canMerge,
@@ -69,8 +70,10 @@ it('bases a demand on real closed trade, accepts consent and prevents war in eit
 it('allows rejection based on local values and records the intervention without changing sovereignty', () => {
   const { w, a, b, key, request } = concentrate()
   w.relations[key] = 0
-  a.values = { autonomy: 100, trade: 100, expansion: 100, military: 100 }
-  b.values = { autonomy: 0, trade: 0, expansion: 0, military: 0 }
+  for (const k of axisKeys) {
+    a.values[k] = 100
+    b.values[k] = 0
+  }
   const score = dependency(w, a.id, b.id)
   expect(score.canRequest).toBe(true)
   expect(score.acceptance).toBeLessThan(60)

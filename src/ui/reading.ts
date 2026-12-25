@@ -91,6 +91,7 @@ export function installReading(root: HTMLElement) {
       return
     }
     if (
+      el.hasAttribute('data-trait') ||
       el.closest('button,a,input,select,.combo') ||
       el.parentElement?.closest('[data-term]') ||
       el.querySelector('button,input,select,a,[data-term]')

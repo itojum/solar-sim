@@ -1,3 +1,4 @@
+import { axisKeys } from '../data/values'
 import { expect, it } from 'vitest'
 import { coldWorld } from './index'
 import { closeBudget, mergeBudget, fiscalSnapshot } from './budget'
@@ -33,7 +34,7 @@ function country() {
     },
   }
   const shop = b.businesses.製造業
-  f.values = { trade: 50, military: 50, expansion: 50, autonomy: 50 }
+  for (const k of axisKeys) f.values[k] = 50
   function close() {
     w.day += 30
     // No plant tick here. Settle each previous award in full so unfilled
