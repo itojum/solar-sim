@@ -22,7 +22,8 @@ export function facilityLevel(b: Base, name: string) {
       : b.facilities.find((v) => v.type === name)
   return (site ? site.level : 1) * (1 + (b.businesses?.[name]?.expansion ?? 0))
 }
-export const levelText = (level: number) => 'Lv.' + Number(level.toFixed(1))
+// Whole levels only; a level is shown once it has been reached.
+export const levelText = (level: number) => 'Lv.' + Math.floor(level + 1e-9)
 export type SortKey =
   | 'rate'
   | 'profit'

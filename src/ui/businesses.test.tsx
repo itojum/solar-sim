@@ -199,12 +199,7 @@ it('separates basic facilities and orbital transport from factory and dock slots
   const mining = renderToStaticMarkup(
     <BusinessDetail world={world} row={ore} back={noop} />,
   )
-  for (const text of [
-    'Lv.8',
-    '金属の生産 / 日',
-    '20 Cr',
-    '+80 Cr',
-  ])
+  for (const text of ['Lv.8', '金属の生産 / 日', '20 Cr', '+80 Cr'])
     expect(mining).toContain(text)
   const lift = renderToStaticMarkup(
     <BusinessDetail
@@ -358,6 +353,6 @@ it('states the size of every operation as one level', () => {
   const row = (name: string) => rows.find((x) => x.name === name)!
   expect(row(plant)).toMatchObject({ level: 1.5, site: false })
   expect(row(farm.type)).toMatchObject({ level: 5, site: true })
-  expect(levelText(1.04)).toBe('Lv.1')
-  expect(levelText(1.5)).toBe('Lv.1.5')
+  expect(levelText(1.96)).toBe('Lv.1')
+  expect(levelText(2)).toBe('Lv.2')
 })
