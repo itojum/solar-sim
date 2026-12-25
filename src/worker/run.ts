@@ -16,7 +16,9 @@ import { createWorld, step, intervene } from '../sim'
 import type { World } from '../sim/types'
 import { grid } from '../orbit'
 import type { Sample, Policy, Request, Response, Save } from './types'
+import { listSlots, readSlot, writeSave } from './store'
 let lastSentDay = 0,
+  loading = 0,
   w: World,
   series: Sample[] = [],
   sent = 0,
@@ -204,52 +206,79 @@ function change(s: number) {
   frame()
   if (speed) tick()
 }
+function begin(seed: number, save?: Save) {
+  clearTimeout(timer)
+  speed = 0
+  credit = save?.fraction ?? 0
+  w = save?.world ?? createWorld(seed)
+  if (save) {
+    // Legacy points predate newly introduced technologies. Every
+    // historical faction starts with one level per newly added field.
+    const fields =
+      save.techFields ??
+      Object.keys(Object.values(w.factions)[0]?.tech ?? {}).length
+    const added = techs.length - fields
+    if (added > 0)
+      for (const point of save.series)
+        for (const values of Object.values(point.data)) values[2] += added
+    // A legacy partner was selected on trust alone and has no negotiated terms.
+    if (!w.treaties)
+      for (const f of Object.values(w.factions)) delete f.customsPartner
+    completeValues(w)
+    migrateSettlements(w)
+    if (save.version !== 3) upgradeResearchSave(w, save.version)
+    if (!w.markets) updateMarkets(w)
+    initializeAccounts(w)
+    equipKilns(w)
+    const opening = restoreCalibration(w, createWorld)
+    const first = save.series[0]
+    if (opening && first?.day === opening.day) {
+      first.gdp ??= gdpSnapshot(opening)
+      first.realGdp ??= gdpSnapshot(opening, 'real')
+    }
+    if (save.fraction === undefined) renewBookings(w)
+  }
+  closings = save?.closings?.slice(-12) ?? []
+  average = undefined
+  series = save?.series ?? []
+  if (!series.at(-1)?.population || !series.at(-1)?.basePopulation) {
+    const last = series.at(-1)
+    if (last && last.day >= w.day) {
+      last.population ??= bodyPopulation(w)
+      last.basePopulation ??= baseCounts(w)
+    } else sample()
+  }
+  frame(true)
+}
 onmessage = (e: MessageEvent<Request>) => {
   const m = e.data
   switch (m.type) {
     case 'start':
-      clearTimeout(timer)
-      speed = 0
-      credit = m.save?.fraction ?? 0
-      w = m.save?.world ?? createWorld(m.seed)
-      if (m.save) {
-        // Legacy points predate newly introduced technologies. Every
-        // historical faction starts with one level per newly added field.
-        const fields =
-          m.save.techFields ??
-          Object.keys(Object.values(w.factions)[0]?.tech ?? {}).length
-        const added = techs.length - fields
-        if (added > 0)
-          for (const point of m.save.series)
-            for (const values of Object.values(point.data)) values[2] += added
-        // A legacy partner was selected on trust alone and has no negotiated terms.
-        if (!w.treaties)
-          for (const f of Object.values(w.factions)) delete f.customsPartner
-        completeValues(w)
-        migrateSettlements(w)
-        if (m.save.version !== 3) upgradeResearchSave(w, m.save.version)
-        if (!w.markets) updateMarkets(w)
-        initializeAccounts(w)
-        equipKilns(w)
-        const opening = restoreCalibration(w, createWorld)
-        const first = m.save.series[0]
-        if (opening && first?.day === opening.day) {
-          first.gdp ??= gdpSnapshot(opening)
-          first.realGdp ??= gdpSnapshot(opening, 'real')
-        }
-        if (m.save.fraction === undefined) renewBookings(w)
-      }
-      closings = m.save?.closings?.slice(-12) ?? []
-      average = undefined
-      series = m.save?.series ?? []
-      if (!series.at(-1)?.population || !series.at(-1)?.basePopulation) {
-        const last = series.at(-1)
-        if (last && last.day >= w.day) {
-          last.population ??= bodyPopulation(w)
-          last.basePopulation ??= baseCounts(w)
-        } else sample()
-      }
-      frame(true)
+      loading++
+      begin(m.seed, m.save)
+      break
+    case 'load': {
+      const turn = ++loading
+      readSlot(m.slot)
+        .then((save) => {
+          // 読み込みを待つ間に、別の世界へ切り替えた。
+          if (turn !== loading) return
+          if (!save?.world.plants) throw new Error('unsupported save')
+          const resume = speed
+          begin(save.world.seed, save)
+          change(resume)
+          send({ type: 'loaded', success: true })
+        })
+        .catch(() => {
+          if (turn === loading) send({ type: 'loaded', success: false })
+        })
+      break
+    }
+    case 'slots':
+      listSlots().then(
+        (heads) => send({ type: 'slots', heads }),
+        () => send({ type: 'slots' }),
+      )
       break
     case 'speed':
       change(m.speed)
@@ -266,7 +295,10 @@ onmessage = (e: MessageEvent<Request>) => {
       frame()
       break
     case 'save':
-      send({ type: 'save', save: { ...snapshot(), closings }, slot: m.slot })
+      writeSave(m.slot, { ...snapshot(), closings }).then(
+        () => send({ type: 'saved', slot: m.slot, success: true }),
+        () => send({ type: 'saved', slot: m.slot, success: false }),
+      )
       break
     case 'analysis':
       send({

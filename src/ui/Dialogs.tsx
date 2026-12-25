@@ -1,5 +1,5 @@
 import { Combo } from './Combo'
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import {
   Sparkles,
   Save,
@@ -12,9 +12,14 @@ import {
 } from 'lucide-react'
 import type { Command, World, Tech, Resource, EventKind } from '../sim/types'
 import { roles, resources, resourceNames, techs, techNames } from '../sim/core'
-import type { Policy, Save as FileWorld } from '../worker/types'
+import type {
+  Policy,
+  Request,
+  Save as FileWorld,
+  SlotHead,
+} from '../worker/types'
 import { date, names, events } from './common'
-import { readSave, slot } from './storage'
+import { readSave } from './storage'
 const actions = [
   [
     ['discovery', '資源の発見'],
@@ -323,25 +328,21 @@ export function Settings({
 }
 export function Archive({
   w,
+  slots,
   save,
   load,
 }: {
   w: World
+  // undefined は一覧の読み込み中、null は保存領域を開けない。
+  slots: (SlotHead | undefined)[] | null | undefined
   save: (n: number) => void
-  load: (seed: number, s?: FileWorld) => void
+  load: (source: Extract<Request, { type: 'start' | 'load' }>) => void
 }) {
-  const [files, setFiles] = useState<(FileWorld | undefined)[]>(),
-    [seed, setSeed] = useState(
+  const [seed, setSeed] = useState(
       String(crypto.getRandomValues(new Uint32Array(1))[0]),
     ),
     [check, confirm] = useState(''),
-    [failed, error] = useState(false),
     [picked, pick] = useState<{ name: string; save?: FileWorld }>()
-  useEffect(() => {
-    Promise.all([0, 1, 2, 3].map((id) => slot(id)))
-      .then(setFiles)
-      .catch(() => error(true))
-  }, [])
   function ask(s: string, action: () => void) {
     if (check === s) action()
     else confirm(s)
@@ -351,24 +352,24 @@ export function Archive({
       <p>
         現在の世界　{date(w.day)}　シード {w.seed}
       </p>
-      {failed && (
+      {slots === null && (
         <em>保存領域を開けません。ブラウザの設定を確認してください。</em>
       )}
-      {files?.some((file) => file && !file.world.plants) && (
+      {slots?.some((file) => file && !file.readable) && (
         <p>
           旧版の保存は、施設の構成が今の版と違うため読み込めません。保存すると上書きされます。
         </p>
       )}
-      {files?.map((file, i) => (
+      {slots?.map((file, i) => (
         <div className="slot" key={i}>
           <div>
             {i ? 'スロット ' + i : '自動保存'}
             <small>
               {file
-                ? date(file.world.day) +
+                ? date(file.day) +
                   ' ／ ' +
-                  file.world.seed +
-                  (file.world.plants ? '' : '（旧版）')
+                  file.seed +
+                  (file.readable ? '' : '（旧版）')
                 : '空き'}
             </small>
           </div>
@@ -383,8 +384,8 @@ export function Archive({
           )}
           <button
             className="outline"
-            disabled={!file?.world.plants}
-            onClick={() => ask('l' + i, () => load(file!.world.seed, file))}
+            disabled={!file?.readable}
+            onClick={() => ask('l' + i, () => load({ type: 'load', slot: i }))}
           >
             <Upload />
             {check === 'l' + i ? '切替確定' : '読込'}
@@ -419,7 +420,13 @@ export function Archive({
         <button
           className="outline"
           onClick={() =>
-            ask('file', () => load(picked.save!.world.seed, picked.save))
+            ask('file', () =>
+              load({
+                type: 'start',
+                seed: picked.save!.world.seed,
+                save: picked.save,
+              }),
+            )
           }
         >
           <Upload />
@@ -454,7 +461,7 @@ export function Archive({
           !Number.isInteger(+seed) ||
           +seed > 4294967295
         }
-        onClick={() => ask('new', () => load(+seed))}
+        onClick={() => ask('new', () => load({ type: 'start', seed: +seed }))}
       >
         <Plus />
         {check === 'new' ? '新しい世界に切り替える' : '2026年から始める'}

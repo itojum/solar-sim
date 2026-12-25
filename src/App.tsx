@@ -20,10 +20,14 @@ import {
   ChevronsRight,
 } from 'lucide-react'
 import type { HistoryEvent, World } from './sim/types'
-import type { Request, Response, Save as Snapshot } from './worker/types'
+import type {
+  Request,
+  Response,
+  Save as Snapshot,
+  SlotHead,
+} from './worker/types'
 import type { Grid } from './orbit'
 import type { Layers } from './render/system'
-import { slot } from './ui/storage'
 import { RecentChronicle } from './ui/Chronicle'
 import { liveTail } from './worker/history'
 import { date } from './ui/common'
@@ -61,7 +65,9 @@ function App() {
   const [dialog, show] = useState<Dialog>(),
     [navigation, navigate] = useState(start),
     [snap, setSnap] = useState<Snapshot>(),
-    [grid, setGrid] = useState<Grid>()
+    [grid, setGrid] = useState<Grid>(),
+    // null は保存領域を開けないことを示す。
+    [slots, setSlots] = useState<(SlotHead | undefined)[] | null>()
   const [mode, setMode] = useState<Mode>('system'),
     [body, setBody] = useState('earth'),
     [focused, setFocused] = useState(false),
@@ -114,13 +120,13 @@ function App() {
         speedRef.current = r.speed
         setSpeed(r.speed)
         if (r.speed) setPreset(r.speed)
-      } else if (r.type === 'save') {
-        slot(r.slot, r.save)
-          .then(() => {
-            if (r.slot) toast('スロット ' + r.slot + ' に保存しました')
-          })
-          .catch(() => toast('保存に失敗しました'))
-      } else if (r.type === 'grid') setGrid(r.grid)
+      } else if (r.type === 'saved') {
+        if (!r.success) toast('保存に失敗しました')
+        else if (r.slot) toast('スロット ' + r.slot + ' に保存しました')
+      } else if (r.type === 'loaded')
+        toast(r.success ? '世界を読み込みました' : '保存を読み込めませんでした')
+      else if (r.type === 'slots') setSlots(r.heads ?? null)
+      else if (r.type === 'grid') setGrid(r.grid)
       else if (r.type === 'applied')
         toast(
           r.success
@@ -163,6 +169,10 @@ function App() {
   function open(d: Dialog, target?: Partial<Place>) {
     show(d)
     toggle(false)
+    if (d === 'archive') {
+      setSlots(undefined)
+      send({ type: 'slots' })
+    }
     if (d === 'analysis') {
       selectedOnMap.current = null
       if (target) navigate((n) => visit(n, target))
@@ -626,22 +636,28 @@ function App() {
             {dialog === 'archive' && (
               <Archive
                 w={w}
+                slots={slots}
                 save={(slot) => {
                   send({ type: 'save', slot })
                   close()
                 }}
-                load={(seed, save) => {
-                  send({ type: 'start', seed, save })
-                  rate(speed)
+                load={(source) => {
+                  send(source)
+                  // 枠の読込では、Workerが読み終えてから速度を引き継ぐ。
+                  if (source.type === 'start') {
+                    rate(speed)
+                    toast(
+                      source.save
+                        ? '世界を読み込みました'
+                        : '新しい世界を開始しました',
+                    )
+                  }
                   close()
                   setShip('')
                   setFocused(false)
                   choose('earth', false)
                   setMode('system')
                   filterBy(0)
-                  toast(
-                    save ? '世界を読み込みました' : '新しい世界を開始しました',
-                  )
                 }}
               />
             )}

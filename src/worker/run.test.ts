@@ -1,5 +1,13 @@
 import { it, expect, vi } from 'vitest'
-import type { Request, Response } from './types'
+import type { Request, Response, Save } from './types'
+const stored = vi.hoisted(() => ({ save: undefined as Save | undefined }))
+// 保存領域の代わりに、書き込む内容をその場で受け取る。完了は store.test.ts で確かめる。
+vi.mock('./store', () => ({
+  writeSave(_: number, save: Save) {
+    stored.save = JSON.parse(JSON.stringify(save))
+    return new Promise(() => {})
+  },
+}))
 // Preserve daily simulation, snapshot and accounting behavior. Inject only
 // the journal notifications consumed by the speed policy. The 200-year
 // `npm run simulate` reports whether both events also occur autonomously.
@@ -66,9 +74,7 @@ it('runs in daily steps at max speed, stops on war and returns ordered snapshots
     expect(world.commands.length).toBe(3)
     expect(world.bases.b0.households?.groups).toHaveLength(4)
     dispatch({ type: 'save', slot: 0 })
-    const full = messages.at(-1)
-    if (full?.type !== 'save') throw Error('missing save')
-    const lots = full.save.world.factions.f0.budget!.finance!.lots
+    const lots = stored.save!.world.factions.f0.budget!.finance!.lots
     const compact = world.factions.f0.budget!.finance!.lots
     expect(lots.length).toBeGreaterThan(0)
     expect(compact).toHaveLength(lots.length)

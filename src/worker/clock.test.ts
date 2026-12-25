@@ -1,5 +1,13 @@
 import { it, expect, vi } from 'vitest'
-import type { Request, Response } from './types'
+import type { Request, Response, Save } from './types'
+const stored = vi.hoisted(() => ({ save: undefined as Save | undefined }))
+// 保存領域の代わりに、書き込む内容をその場で受け取る。完了は store.test.ts で確かめる。
+vi.mock('./store', () => ({
+  writeSave(_: number, save: Save) {
+    stored.save = JSON.parse(JSON.stringify(save))
+    return new Promise(() => {})
+  },
+}))
 
 it('runs speed 1 at one hour per second, pauses and saves the fraction while stepping only whole days', async () => {
   vi.useFakeTimers()
@@ -26,10 +34,10 @@ it('runs speed 1 at one hour per second, pauses and saves the fraction while ste
     expect(pause.world.day).toEqual(day)
     expect(pause.renderDay).toBeCloseTo(day + 0.5, 4)
     vi.advanceTimersByTime(5000)
-    const saved = send({ type: 'save', slot: 0 })
-    if (saved.type !== 'save') throw Error('save')
-    expect(saved.save.fraction).toBeCloseTo(0.5, 4)
-    send({ type: 'start', seed: 5, save: saved.save })
+    send({ type: 'save', slot: 0 })
+    const saved = stored.save!
+    expect(saved.fraction).toBeCloseTo(0.5, 4)
+    send({ type: 'start', seed: 5, save: saved })
     send({ type: 'speed', speed: 1 })
     vi.advanceTimersByTime(12015)
     const resumed = send({ type: 'speed', speed: 0 })
