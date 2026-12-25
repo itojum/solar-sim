@@ -53,9 +53,14 @@ export function blend(
   values[i] = n ? values[i] + (q - values[i]) * (incoming / (n + incoming)) : q
 }
 
-export function produceGrade(b: Base, p: Plant, i: number, made: number) {
+export function produceGrade(
+  b: Base,
+  p: Plant,
+  i: number,
+  made: number,
+  q = grade(b, i),
+) {
   if (i < 15) return
-  const q = grade(b, i)
   if (q !== 1 || p.outputGrade)
     (p.outputGrade ??= Array(p.stock.length).fill(1))[i] = q
   blend(p, i, p.stock[i], made, q)

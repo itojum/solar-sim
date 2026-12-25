@@ -5,7 +5,8 @@ import { installed } from './industry'
 import data from '../data/economy.json'
 import type { Plant } from './accounts'
 import { clamp, resources, bodies } from './core'
-import { normal, products, processRecipe } from './products'
+import { earthBlock, normal, products, processRecipe } from './products'
+import { material } from './materialId'
 import { recordFreight, diluteFreight } from './landed'
 import type { Base, Faction } from './types'
 
@@ -240,6 +241,15 @@ export function costBreakdown(b: Base, f: Faction, i: number) {
   }
 }
 
+// What a unit would cost if the kiln had to do without ingredients. A closed
+// plant has no payroll, so it reckons with ordinary wages.
+export function earthBlockCost(b: Base, f: Faction) {
+  const q = costBreakdown(b, f, material)
+  const labor = q.labor || products[material].price * 0.069
+  const work = labor + q.maintenance + q.depreciation + q.processing
+  const power = b.plant?.price[2] ?? products[2].price
+  return work / earthBlock.yield + earthBlock.power * power
+}
 export function updateProductionCost(b: Base, f: Faction, i: number) {
   const p = b.plant!
   const quote = costBreakdown(b, f, i)
