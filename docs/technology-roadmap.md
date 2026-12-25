@@ -162,7 +162,7 @@
 - [Victoria 3 Wiki — Technology](https://vic3.paradoxwikis.com/Technology)
 - [Victoria 3 Wiki — Production method](https://vic3.paradoxwikis.com/Production_method)
 - [Victoria 3 Wiki — Profession](https://vic3.paradoxwikis.com/Profession)
-- [既存の実行方法と設計境界](../README.md)
+- [既存の実行方法](../README.md)と[設計境界](references/architecture.md)
 
 ## 第1〜4段階の実装メモ
 
