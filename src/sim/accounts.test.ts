@@ -60,7 +60,12 @@ it('adds GDP from the same base ledgers, and reconciles debt and reserves every 
         a = f.accounts!
       expect(a.gdp).toBeCloseTo(a.gross - a.intermediate, 3)
       net[f.id] = (net[f.id] ?? 0) + ((b.revenue - b.spending) * 30) / YEAR
-      expect(b.reserves - b.debt).toBeCloseTo(net[f.id], 3)
+      // A settler ship can be ordered after the closing. Its bill is already
+      // paid and enters next month's spending.
+      expect(b.reserves + (f.settlementBill ?? 0) - b.debt).toBeCloseTo(
+        net[f.id],
+        3,
+      )
     }
     for (const key of ['real', 'gdp'] as const) {
       const { nation, body, base } = gdpSnapshot(w, key)!

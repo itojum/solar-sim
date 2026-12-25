@@ -24,6 +24,7 @@ import {
 import { operateFacilities, starterCapacity } from './facilities'
 import { miningDemand, miningFacilities, mine } from './mining'
 import { localWeather, weather } from './weather'
+import { foodDays, foodDecay } from './spoilage'
 import data from '../data/economy.json'
 import type { Base, World, Faction } from './types'
 import { empty, resources, clamp, bodies, roll, YEAR, techs } from './core'
@@ -125,6 +126,7 @@ export function refresh(b: Base, f: Faction, opening?: number[]) {
     return
   }
   planSupply(b, f)
+  b.foodDecay = foodDecay(b, f)
   const cycle = b.cycles
   const farm = installedTech(b, 3, f)
   const output = b.ring ? [0, 0, 1.15, 0.7, 0] : bodies[b.bodyId].yield
@@ -216,13 +218,16 @@ export function refresh(b: Base, f: Faction, opening?: number[]) {
         : potentialOutput
     // Reduce shifts when storage fills. Leave headroom for monthly
     // maintenance, local contracts, variable weather and spot exports.
-    const days = city ? 270 : 960
+    const days = r === 'food' ? foodDays(b, f) : city ? 270 : 960
     b.reserves[r] = Math.max(
       1,
       Math.max(
         need,
-        (b.unmanned ? miningDemand[r] / 100 : data.resources[r].demand) *
-          installed(b),
+        // Food would rot waiting for residents who are not there.
+        r === 'food'
+          ? 0
+          : (b.unmanned ? miningDemand[r] / 100 : data.resources[r].demand) *
+              installed(b),
       ) * days,
     )
     const plant = b.plant
@@ -327,7 +332,10 @@ export function economy(b: Base, day: number) {
   s.water = clamp(s.water + v.water, r.water)
   if (!b.unmanned && !idle) s.metal = clamp(s.metal + v.metal, r.metal)
   s.energy = clamp(s.energy + v.energy + b.energyDelta, r.energy)
-  s.food = clamp(s.food + v.food + b.foodDelta, r.food)
+  // A smaller target stops new storage. Food already in store only decays.
+  s.food = clamp(s.food + v.food + b.foodDelta, Math.max(food, r.food))
+  const spoiled = s.food * (b.foodDecay ?? 0)
+  s.food -= spoiled
   s.fuel = clamp(s.fuel + v.fuel, r.fuel)
   const mineUse = b.unmanned ? mine(b, 1 - idle) : undefined
   // Inventory change plus actual consumption gives realized output. Exclude
@@ -380,10 +388,12 @@ export function economy(b: Base, day: number) {
       m,
       3,
       s.food - food,
-      Math.max(0, (demand?.food ?? householdFood) - famine),
+      // Decay leaves the store like a delivery, but nobody eats or buys it.
+      Math.max(0, (demand?.food ?? householdFood) - famine) + spoiled,
       0,
       b.unmanned,
     )
+    if (spoiled > 0) m.spoiled = (m.spoiled ?? 0) + spoiled
     meterFlow(
       b.plant,
       fuel,

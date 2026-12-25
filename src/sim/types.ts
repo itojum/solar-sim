@@ -221,6 +221,8 @@ export type Base = {
   parked?: ParkedHull[]
   plant?: Plant
   meter?: Meter
+  // Share of the food store lost to decay each day, reviewed monthly.
+  foodDecay?: number
   accounts?: Accounts
   welfare?: number
   basicCoverage?: number

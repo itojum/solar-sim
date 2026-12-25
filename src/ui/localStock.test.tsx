@@ -30,3 +30,18 @@ it('shows only the selected country on the selected body, including its own loca
   expect(other).not.toContain('<strong>51</strong>')
   expect(other).not.toContain(w.factions.f2.name)
 })
+it('shows how long the stored food lasts and how much of it decays', () => {
+  const w = createWorld(2026)
+  const html = renderToStaticMarkup(
+    <LocalStock w={w} body="earth" id="f0" select={() => {}} />,
+  )
+  expect(html).toMatch(/使い切るまで約\d+日（その間に\d+%が腐敗）/)
+  expect(html).not.toMatch(/NaN|Infinity|undefined/)
+  for (const b of Object.values(w.bases))
+    if (b.ownerId === 'f0') b.stock.food = 0
+  expect(
+    renderToStaticMarkup(
+      <LocalStock w={w} body="earth" id="f0" select={() => {}} />,
+    ),
+  ).not.toContain('食料の期限')
+})
