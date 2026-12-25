@@ -18,6 +18,10 @@
 
 通常の試験で長期計算するシードは2026だけなので、別のシードでだけ起きる異常は見つからない。計算を変えたときは6シードの試験も実行する。構成の理由と所要時間は[試験と描画の高速化](performance.md)を参照。
 
+### 自動実行（CI）
+
+どのブランチでも、pushするとGitHub Actionsが `npm run lint`、`npm run build`、`npm test` を順に実行する（`.github/workflows/ci.yml`、Node.js 22）。同じブランチに続けてpushすると、`main` 以外では古い実行を止める。lintは警告だけでは失敗しない。配信用のCloudflareのビルドとは別に動く。
+
 段階ごとの確認項目は[実装計画](technology-roadmap.md)、観察画面の照合手順は[経済と観測](observation.md)を参照。
 
 ## 測定記録

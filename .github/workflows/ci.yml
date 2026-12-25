@@ -1,0 +1,29 @@
+name: CI
+
+# PRのないブランチでも確認できるよう、すべてのブランチへのpushで実行する。
+on:
+  push:
+    branches: ['**']
+
+permissions:
+  contents: read
+
+# 同じブランチに続けてpushしたら、古い実行を止める。mainは最後まで実行する。
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run build
+      - run: npm test
