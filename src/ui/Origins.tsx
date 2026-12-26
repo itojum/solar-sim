@@ -14,17 +14,44 @@ const pct = (p: number) =>
 
 type Row = ReturnType<typeof consumedFrom>['rows'][number]
 
-// The countries that resold a producer's goods, as shares of its row.
+// The countries that resold a producer's goods, largest first. Traces too small
+// to print would only hide the routes that matter.
+const routes = (row: Row) => row.via.filter((v) => v.qty / row.qty >= 0.001)
+
+// One line however many there are. The panel under the pie lists them all.
 function Via({ row, own }: { row: Row; own: boolean }) {
-  // Traces too small to print would only hide the routes that matter.
-  const via = row.via.filter((v) => v.qty / row.qty >= 0.001)
+  const via = routes(row)
   if (!via.length) return row.qty > 0 && !own ? '直接' : '―'
-  const parts = via.map((v) => v.f.name + ' ' + pct(v.qty / row.qty))
   return (
-    <span title={parts.join('、')}>
-      {parts.slice(0, 2).join('、')}
-      {parts.length > 2 && 'ほか' + (parts.length - 2) + 'か国'}
+    <span className="originVia">
+      <span>{via[0].f.name}</span>
+      <b>{pct(via[0].qty / row.qty)}</b>
+      {via.length > 1 && <small>ほか{via.length - 1}か国</small>}
     </span>
+  )
+}
+
+function Routes({ row }: { row: Row }) {
+  const via = routes(row)
+  const direct = row.qty - row.via.reduce((n, v) => n + v.qty, 0)
+  return (
+    <>
+      <strong>{row.f.name}の品の経由国</strong>
+      <ul>
+        {via.map((v) => (
+          <li key={v.f.id}>
+            <span>{v.f.name}</span>
+            <b>{pct(v.qty / row.qty)}</b>
+          </li>
+        ))}
+        {direct / row.qty >= 0.001 && (
+          <li>
+            <span>経由なし</span>
+            <b>{pct(direct / row.qty)}</b>
+          </li>
+        )}
+      </ul>
+    </>
   )
 }
 
@@ -167,6 +194,15 @@ export function Origins({
               </tbody>
             </table>
           </div>
+          {ranked.some((r) => routes(r).length > 0) && (
+            <div className="originRoutes" aria-live="polite">
+              {active && routes(active).length > 0 ? (
+                <Routes row={active} />
+              ) : (
+                <small>生産国の行を選ぶと、経由国の内訳を表示します。</small>
+              )}
+            </div>
+          )}
         </div>
       )}
       <p className="an-note">

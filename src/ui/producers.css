@@ -77,7 +77,47 @@
 .producerRows.originRows tr td:last-child {
   color: #9ab4cb;
   font-weight: 400;
-  white-space: normal;
+}
+.originGrid .originRows {
+  grid-area: 1 / 2 / span 2;
+  min-width: 0;
+}
+.originGrid {
+  grid-template-rows: auto 1fr;
+}
+/* Long names give way first, so a row never grows taller. */
+.originVia {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+  white-space: nowrap;
+}
+.originVia span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 15em;
+}
+.originVia b {
+  font-weight: 400;
+}
+.originRoutes {
+  color: #9ab4cb;
+  font-size: 13px;
+}
+.originRoutes ul {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+}
+.originRoutes li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 3px 0;
+}
+.originRoutes li b {
+  color: #edfbff;
+  font-weight: 400;
 }
 .producerRows.originRows tr td:nth-child(4) {
   color: #74dffb;
@@ -90,5 +130,22 @@
 @media (max-width: 780px) {
   .producerGrid {
     grid-template-columns: 1fr;
+  }
+}
+@media (max-width: 1200px) {
+  .originGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .originGrid .originRows {
+    grid-area: auto;
+    overflow-x: auto;
+  }
+}
+@media (max-width: 780px) {
+  .originVia span {
+    max-width: 5em;
+  }
+  .originVia small {
+    display: none;
   }
 }

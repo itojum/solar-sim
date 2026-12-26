@@ -42,7 +42,7 @@ it('ranks the producers of what a country consumed and always lists the country 
   expect(mixed).toContain('直接')
   // The country it was bought from, when that is not the producer.
   const resold = show({ [first]: 0.2, [first + '>' + second]: 0.6 })
-  expect(resold).toContain(w.factions[second].name + ' 75.0%')
+  expect(resold).toContain(w.factions[second].name + '</span><b>75.0%</b>')
   // Still listed on another page, or when everything was imported.
   expect(show({ [first]: 0.7, [a.ownerId]: 0.3 }, 1).match(own)![0]).toContain(
     '<td>2</td>',
