@@ -38,6 +38,8 @@ import {
 } from './factories'
 import {
   normal,
+  operatingAnchor,
+  stockPressure,
   products,
   productionRestriction,
   processRecipe,
@@ -66,8 +68,33 @@ export function reviewRecovery(w: World, f: Faction, homes: Base[]) {
   f.recovering = active
   for (const b of homes) b.recovery = active
 }
-const fixedShare = 0.012
-
+// Use the same overhead as the operating accounts. A shortage can raise
+// the quote without attracting enough monthly sales to keep a line open.
+function fullOverhead(scale: number, i: number, expansion: number) {
+  return scale * normal[i] * products[i].price * 0.012 * (1 + expansion)
+}
+function coversOverhead(b: Base, i: number, cost: number) {
+  const p = b.plant!
+  const scale = installed(b)
+  // Once local production refills the bins, the next unit replaces
+  // locally made stock. Do not extrapolate the shortage or import freight.
+  const normalPrice =
+    operatingAnchor(products[i].price, cost, cost) * stockPressure(1, 0)
+  const price = Math.min(p.price[i] - (p.freight?.[i] ?? 0), normalPrice)
+  // Count actual use and orders first. Stock-outs hide some demand, so
+  // test the unproven part at the pilot fraction used for input bids.
+  const forecast = p.forecast?.[i] ?? 0
+  const observed =
+    (p.useTrend?.[i] ?? 0) +
+    (b.supplyOrders?.[i] ?? 0) +
+    (p.inquiries?.[i] ?? 0)
+  const sales = Math.min(
+    scale * normal[i],
+    forecast,
+    observed + 0.15 * Math.max(0, forecast - observed),
+  )
+  return sales * (price - cost) >= fullOverhead(scale, i, 0)
+}
 // While the sites already open wait for material, nobody starts a new building.
 // Repairing an empty one takes far less and can still go ahead.
 function choose(b: Base, f: Faction, day: number, repairs = false) {
@@ -102,25 +129,19 @@ function choose(b: Base, f: Faction, day: number, repairs = false) {
     // Quoting also posts the cost, so ask only when a decision needs it.
     let quoted: number | undefined
     const cost = () => (quoted ??= updateProductionCost(b, f, i))
-    // A brief price spike after a closure is not evidence of enough
-    // recurring orders to cover a whole line's fixed cost.
-    if (closed !== undefined) {
-      if (
-        day - closed < 360 ||
+    // A temporary shortage cannot shorten the twelve-period wait.
+    if (
+      closed !== undefined &&
+      (day - closed < 360 ||
         !scarcity ||
         inputs < 1 ||
         !p.target[i] ||
-        p.price[i] < cost() * 1.1
-      )
-        continue
-      const volume = installed(b) * normal[i]
-      const sales = Math.min(volume, p.forecast?.[i] ?? 0)
-      if (
-        sales * (p.price[i] - cost()) <
-        volume * products[i].price * fixedShare
-      )
-        continue
-    }
+        p.price[i] < cost() * 1.1 ||
+        (!lifeSupport(b, name) &&
+          !(b.recovery && i >= 34 && i <= 36) &&
+          !coversOverhead(b, i, cost())))
+    )
+      continue
     // Import-only ingredients must have arrived at least once. Local
     // extraction or an existing supplier can back the first start-up order.
     if (
@@ -299,13 +320,7 @@ export function reviewFactories(
       opportunity = false,
       critical = lifeSupport(b, name)
     for (const i of factoryItems(name)) {
-      const item = products[i]
-      fixed +=
-        scale *
-        normal[i] *
-        item.price *
-        fixedShare *
-        (1 + (b.businesses?.[name]?.expansion ?? 0))
+      fixed += fullOverhead(scale, i, b.businesses?.[name]?.expansion ?? 0)
       if (siteRestriction(b, f, i)) continue
       const cost = rate ? p.productionCost![i] : updateProductionCost(b, f, i)
       const stock = p.stock[i],

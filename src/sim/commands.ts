@@ -47,15 +47,18 @@ export function intervene(w: World, cmd: Command) {
             w,
             b.unmanned ? resources.filter((r) => r !== 'food') : resources,
           )
-        b.stock[r] = b.reserves[r]
         const facility = b.facilities[resources.indexOf(r)]
         facility.level = facility.level + 1
+        refresh(b, w.factions[b.ownerId])
+        b.stock[r] = Math.max(b.stock[r], b.reserves[r])
         b.unrest = clamp(b.unrest - 12)
         result = resourceNames[r] + 'を発見、備蓄が満杯に'
         break
       }
       case 'accident': {
-        const facility = pick(w, b.facilities)
+        const active = b.facilities.filter((site) => site.level > 0)
+        if (!active.length) return
+        const facility = pick(w, active)
         facility.level = Math.max(1, facility.level - 1)
         b.damage = clamp(b.damage + (b.institutions?.safety ? 0.28 : 0.39), 1)
         for (const r of resources) b.stock[r] *= 0.44

@@ -244,32 +244,40 @@ it('sells scarce material to the site that earns most on it', () => {
   expect(first.progress).toBeGreaterThan(0)
   expect(rest.progress).toBe(0)
 })
-
-it('requires twelve periods and enough sales to cover fixed costs after closure', () => {
+it('requires twelve periods and enough sales to cover overhead even after a price spike', () => {
   const w = world(),
     b = w.bases.b0,
     f = w.factions[b.ownerId],
     p = b.plant!
-  const name = factoryFor(15)!
-  b.factories = []
+  const i = material
+  b.factories = products
+    .slice(5)
+    .map((_, j) => factoryFor(j + 5)!)
+    .filter((n) => n !== kiln)
   b.factoryProjects = []
-  const shop = b.businesses![name]
-  Object.assign(shop, { state: '閉鎖', closedDay: w.day })
-  p.stock.fill(1e6)
-  p.stock[15] = 0
-  p.target.fill(0)
-  p.target[15] = 1e6
-  p.price.fill(0.01)
-  p.price[15] = 1e5
-  p.forecast![15] = 1e6
-  w.day += 359
+  b.businesses![kiln] = {
+    ...b.businesses![kiln],
+    state: '閉鎖',
+    closedDay: w.day - 359,
+  }
+  p.stock.fill(100)
+  p.stock[i] = 1
+  p.target[i] = 100
+  p.price[i] = 1e6
+  p.forecast![i] = 1e9
+  p.useTrend![i] = 1e9
   developFactories(w, b, f)
-  expect(b.factoryProjects.some((x) => x.name === name)).toBe(false)
+  expect(b.factoryProjects).toHaveLength(0)
   w.day++
-  p.forecast![15] = 1e-9
+  p.forecast![i] = 0
   developFactories(w, b, f)
-  expect(b.factoryProjects.some((x) => x.name === name)).toBe(false)
-  p.forecast![15] = 1e6
+  expect(b.factoryProjects).toHaveLength(0)
+  p.forecast![i] = 1
+  p.useTrend![i] = 0
   developFactories(w, b, f)
-  expect(b.factoryProjects.some((x) => x.name === name)).toBe(true)
+  expect(b.factoryProjects).toHaveLength(0)
+  p.forecast![i] = 1e9
+  p.useTrend![i] = 1e9
+  developFactories(w, b, f)
+  expect(b.factoryProjects[0]?.name).toBe(kiln)
 })

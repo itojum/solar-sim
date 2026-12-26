@@ -793,6 +793,13 @@ function limitPurchases(b: Base, p: Plant) {
   }
 }
 
+// Price of an operating line, before stock pressure and competition.
+export function operatingAnchor(base: number, cost: number, basis: number) {
+  return 0.28 * base + 0.48 * cost + 0.24 * basis
+}
+export function stockPressure(stockRatio: number, shortage: number) {
+  return clamp(1.82 / (0.4 + stockRatio) + 1.5 * shortage, 5, 0.38)
+}
 // A monthly plan uses last month's posted prices. Inputs physically leave
 // inventory before the next process sees it. No intermediate is sold twice.
 export function manufacture(
@@ -1112,9 +1119,9 @@ export function manufacture(
     const direct = Math.min(embedded, p.stockFreight?.[i] ?? embedded)
     const basis = Math.max(0, p.unitCost![i] - direct)
     const anchor = enabled[i]
-      ? 0.28 * base + 0.48 * p.productionCost![i] + 0.24 * basis
+      ? operatingAnchor(base, p.productionCost![i], basis)
       : 0.45 * base + 0.55 * basis
-    const pressure = clamp(1.82 / (0.4 + stockRatio) + 1.5 * shortage, 5, 0.38)
+    const pressure = stockPressure(stockRatio, shortage)
     const quoteAt = (pressure: number) =>
       clamp(
         (anchor * pressure) / (1 + 0.018 * Math.min(rivals, 10)),
@@ -1128,7 +1135,7 @@ export function manufacture(
     const kept = p.target[i] - exportStore(b, i)
     if (abroad > 0 && quote > abroad && kept < p.target[i]) {
       const ratio = kept > 0 ? p.stock[i] / kept : 1
-      const own = quoteAt(clamp(1.82 / (0.4 + ratio) + 1.5 * shortage, 5, 0.38))
+      const own = quoteAt(stockPressure(ratio, shortage))
       quote = Math.max(own, abroad)
     }
     // Smooth scarcity only. Replace the previous freight component instead
