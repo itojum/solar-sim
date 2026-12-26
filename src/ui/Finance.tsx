@@ -1,9 +1,10 @@
-import { useMarkers } from './graphMarkers'
+import { Note } from './Note'
 import { corporateRate } from '../sim/tax'
 import type { Faction, World } from '../sim/types'
 import { Combo } from './Combo'
-import { useState, useRef, useEffect, useMemo } from 'react'
-import uPlot from 'uplot'
+import { useState, useMemo } from 'react'
+import { MetricPicker } from './MetricPicker'
+import { LineChart, type Line } from './LineChart'
 import type { Save } from '../worker/types'
 import { term } from '../sim/bonds'
 import { fiscalKeys, fiscalValues, type Budget } from '../sim/budget'
@@ -18,9 +19,12 @@ import {
   emergencyDuty,
 } from '../sim/tariff'
 import { products } from '../sim/products'
-import { YEAR } from '../sim/core'
+import { YEAR, relationKey } from '../sim/core'
 import { date, FlagName } from './common'
 import { creditAmount as fmt } from './credits'
+import { usePages } from './Pages'
+import { Part } from './Part'
+import { partners as tradeTotals, regionalAgreements } from './accountData'
 import { FiscalContext } from './FiscalContext'
 import './finance.css'
 
@@ -96,108 +100,42 @@ const titles = [
   '宗主国・属国からの受取',
   '宗主国・属国への支払',
 ]
-const precise = (x: number) =>
-  x !== 0 && Math.abs(x) < 0.01
-    ? x.toPrecision(3)
-    : x.toLocaleString('ja-JP', { maximumFractionDigits: 2 })
+const precise = (x: number) => fmt(x)
 type Point = { day: number; v: number[] }
 function History({ points, view }: { points: Point[]; view: number }) {
-  const ref = useRef<HTMLDivElement>(null)
-  const [index, hover] = useState<number>()
-  const selected = points[index ?? -1] ?? points.at(-1)
-  const fields = views[view]
-  const historyPlugins = useMarkers()
-  useEffect(() => {
-    const node = ref.current
-    if (!node || points.length < 2) return
-    const size = () => ({ width: node.clientWidth, height: node.clientHeight })
-    const axis = {
-      stroke: '#a0b4ca',
-      grid: { stroke: '#21364d' },
-      ticks: { show: false },
-      font: '11px sans-serif',
-    }
-    const plot = new uPlot(
-      {
-        plugins: historyPlugins,
-        ...size(),
-        legend: { show: false },
-        cursor: { drag: { x: false, y: false } },
-        scales: {
-          x: { time: false },
-          y: {
-            range: (_, lo, hi) =>
-              lo === 0 && hi === 0
-                ? [-1, 1]
-                : uPlot.rangeNum(Math.min(0, lo), Math.max(0, hi), 0.12, true),
-          },
-        },
-        axes: [
-          { ...axis, space: 100, values: (_, x) => x.map((n) => date(n)) },
-          {
-            ...axis,
-            size: 105,
-            space: 44,
-            values: (_, y) =>
-              y.map((n) => (view === 7 ? precise(n) + '%' : fmt(n))),
-          },
-        ],
-        series: [
-          {},
-          ...fields.map((i) => ({
-            label: metrics[i],
-            stroke: palette[i],
-            width: 2,
-            fill: palette[i] + '0c',
-            points: { show: points.length < 6, size: 5 },
-          })),
-        ],
-        hooks: { setCursor: [(p) => hover(p.cursor.idx ?? undefined)] },
-      },
-      [
-        points.map((p) => p.day),
-        ...fields.map((i) => points.map((p) => p.v[i])),
-      ],
-      node,
-    )
-    const observer = new ResizeObserver(() => plot.setSize(size()))
-    observer.observe(node)
-    return () => {
-      observer.disconnect()
-      plot.destroy()
-    }
-  }, [historyPlugins, points, fields, view])
+  const { days, lines } = useMemo(
+    () => ({
+      days: points.map((p) => p.day),
+      lines: views[view].map<Line>((i) => ({
+        key: metrics[i],
+        name: metrics[i],
+        label: metrics[i],
+        color: palette[i],
+        values: points.map((p) => p.v[i]),
+      })),
+    }),
+    [points, view],
+  )
+  const rate = view === 7
   return (
-    <>
-      <div className="finKey">
-        <time>{selected && date(selected.day)}</time>
-        {fields.map((i) => (
-          <span key={i} style={{ color: palette[i] }}>
-            ━ {metrics[i]}　{selected ? precise(selected.v[i]) : '—'}
-          </span>
-        ))}
-        <small>
-          {view === 7
-            ? '% / 年'
-            : view === 3
-              ? 'Cr'
-              : view === 6 || view === 8
-                ? 'Cr / 30日'
-                : 'Cr / 年'}
-        </small>
-      </div>
-      {points.length >= 2 ? (
-        <div
-          className="finPlot"
-          ref={ref}
-          aria-label={titles[view] + 'の推移'}
-        />
-      ) : (
-        <div className="finWaiting">
-          30日ごとに決算します。2回目の決算から推移を確認できます。
-        </div>
-      )}
-    </>
+    <LineChart
+      title={titles[view] + 'の推移'}
+      unit={
+        rate
+          ? '% / 年'
+          : view === 3
+            ? 'Cr'
+            : view === 6 || view === 8
+              ? 'Cr / 30日'
+              : 'Cr / 年'
+      }
+      days={days}
+      lines={lines}
+      format={(n) => fmt(n) + (rate ? '%' : ' Cr')}
+      suffix={rate ? '%' : ''}
+      points={rate}
+      waiting="30日ごとに決算します。2回目の決算から推移を確認できます。"
+    />
   )
 }
 const incomeRows: [string, MoneyField][] = [
@@ -371,27 +309,6 @@ export function BudgetPies({ f, rate = 1 }: { f: Faction; rate?: number }) {
   )
 }
 
-function Items({
-  title,
-  rows,
-  b,
-}: {
-  title: string
-  rows: [string, MoneyField][]
-  b?: Budget
-}) {
-  return (
-    <section>
-      <h3>{title}</h3>
-      {rows.map(([label, k]) => (
-        <div key={k}>
-          {label}
-          <b title={b ? precise(b[k] ?? 0) : ''}>{b ? fmt(b[k] ?? 0) : '—'}</b>
-        </div>
-      ))}
-    </section>
-  )
-}
 function DutyReview({ w, f, item }: { w: World; f: Faction; item: number }) {
   const d = f.duties
   const rate = w.usdPerCr ?? 1
@@ -513,9 +430,9 @@ function DutyReview({ w, f, item }: { w: World; f: Faction; item: number }) {
           </span>
         </div>
       )}
-      <p className="an-note">
+      <Note>
         90日ごとに直近最大12期を調べ、貿易赤字の対GDP比が0～8％の範囲で大きいほど産業保護を強めます。輸入依存度が高く国内で代替できる品目は増税、国内供給が足りない品目は減税の対象です。補正の変動は原則1回で最大3ポイント、通常税率は0～55％で必需品は5％が上限です。
-      </p>
+      </Note>
     </section>
   )
 }
@@ -553,6 +470,26 @@ function PartnerRate({
   )
 }
 
+// Countries trade when goods changed hands recently, a contract is running or
+// the last treaty review saw any volume. The rest would only be blank rows.
+export function tradingPartners(w: World, f: Faction, nations: Faction[]) {
+  const others = nations.filter((n) => n.id !== f.id && !n.mergedInto)
+  const deals = new Map(tradeTotals(w, 'nation', f.id).totals)
+  const contracted = new Set(
+    regionalAgreements(w, 'nation', f.id).flatMap(([, a]) =>
+      a.state === '終了' ? [] : [a.seller, a.buyer],
+    ),
+  )
+  const partners = others
+    .filter(
+      (n) =>
+        deals.has(n.id) ||
+        contracted.has(n.id) ||
+        (w.treaties?.[relationKey(f.id, n.id)]?.sides[f.id]?.share ?? 0) > 0,
+    )
+    .sort((a, b) => a.name.localeCompare(b.name, 'ja'))
+  return { all: others.length, partners, deals }
+}
 function PartnerTariffs({
   w,
   f,
@@ -566,30 +503,38 @@ function PartnerTariffs({
   item: number
   goNation?: (id: string) => void
 }) {
-  const partners = nations.filter((n) => n.id !== f.id && !n.mergedInto)
+  const { all, partners, deals } = useMemo(
+    () => tradingPartners(w, f, nations),
+    [w, f, nations],
+  )
+  const { rows, pager } = usePages(partners, '相手国', f.id)
   const rate = w.usdPerCr ?? 1
   return (
     <>
       <div className="dutyPeriod">
-        <strong>相手国別の最終税率 ・ {products[item].name}</strong>
+        <strong>貿易のある国 {partners.length} か国</strong>
+        {all > partners.length && (
+          <span>ほか {all - partners.length} か国は取引なし</span>
+        )}
         {w.treatyDay !== undefined && <span>協定審査 {date(w.treatyDay)}</span>}
+        {pager}
       </div>
-      <p className="an-note">
-        輸入国が到着時に徴収します。優遇貿易協定は選定品目の税率を半減し、自由貿易協定は保護品目を除き無税です。関税同盟の域内と宗主国・属国間は無税です。表の税率には一時的な緊急関税も含みます。
-      </p>
       <div className="an-scroll">
         <table className="finTreaties">
           <thead>
             <tr>
               <th>相手国・方針</th>
-              <th>自国の貿易収支</th>
+              <th>輸出（直近の取引）</th>
+              <th>輸入（直近の取引）</th>
+              <th>貿易収支（審査期間）</th>
               <th>通商関係・協定の理由</th>
               <th>自国の輸入税率</th>
               <th>相手国の輸入税率</th>
             </tr>
           </thead>
           <tbody>
-            {partners.map((n) => {
+            {rows.map((n) => {
+              const deal = deals.get(n.id)
               const incoming = treatyInfo(w, n.id, f.id, item)
               const outgoing = treatyInfo(w, f.id, n.id, item)
               const state = regime(w, n.id, f.id)
@@ -608,6 +553,11 @@ function PartnerTariffs({
                     )}
                     <small>{n.policy ?? stance(n)}</small>
                   </td>
+                  {[deal?.sales, deal?.orders].map((v, i) => (
+                    <td key={i} title={v ? precise(v * rate) + ' Cr' : ''}>
+                      {v ? fmt(v * rate) + ' Cr' : '—'}
+                    </td>
+                  ))}
                   <td>
                     {incoming && incoming.periods > 0 ? (
                       <>
@@ -665,15 +615,15 @@ function PartnerTariffs({
             })}
             {!partners.length && (
               <tr>
-                <td colSpan={5}>対象となる相手国がありません。</td>
+                <td colSpan={7}>貿易のある国はありません。</td>
               </tr>
             )}
           </tbody>
         </table>
       </div>
-      <p className="an-note">
-        90日ごとに両国が協定の利点を評価します。貿易収支は審査期間中に自国が相手国へ輸出した額から輸入額を引いた全品目の合計です。制裁や戦略物資の輸出規制によって、追加課税や禁輸が生じます。
-      </p>
+      <Note>
+        国名順です。直近の取引、有効な供給契約、審査期間中の貿易のいずれかがある国を表示します。輸出・輸入は保持している直近の国際取引の実額です。関税は輸入国が到着時に徴収します。優遇貿易協定は選定品目の税率を半減し、自由貿易協定は保護品目を除き無税です。関税同盟の域内と宗主国・属国間は無税です。表の税率には一時的な緊急関税も含みます。90日ごとに両国が協定の利点を評価します。貿易収支は審査期間中に自国が相手国へ輸出した額から輸入額を引いた全品目の合計です。制裁や戦略物資の輸出規制によって、追加課税や禁輸が生じます。
+      </Note>
     </>
   )
 }
@@ -695,7 +645,7 @@ export function Finance({
   goNation,
 }: FinanceProps) {
   const w = save.world,
-    nations = Object.values(w.factions),
+    nations = useMemo(() => Object.values(w.factions), [w]),
     fallbackId = nations[0].id
   const [selected, setId] = useState(fallbackId),
     [view, change] = useState(0),
@@ -730,11 +680,28 @@ export function Finance({
     }
     return rows
   }, [save, id, budget, years, w, mode, view, part, rate])
+  const picker = (
+    <div className="an-tools">
+      <label>
+        品目
+        <Combo
+          aria-label="関税の品目"
+          value={item}
+          onChange={(e) => pick(+e.target.value)}
+        >
+          {products.map((x, i) => (
+            <option key={i} value={i}>
+              {x.name}
+            </option>
+          ))}
+        </Combo>
+      </label>
+    </div>
+  )
   return (
     <div className="fin">
-      <div className="an-tools">
-        <strong>{mode === '貿易' ? '通商方針' : '国家財政'}</strong>
-        {country === undefined ? (
+      {country === undefined ? (
+        <div className="an-tools">
           <Combo
             value={f.id}
             onChange={(e) => setId(e.target.value)}
@@ -746,35 +713,22 @@ export function Finance({
               </option>
             ))}
           </Combo>
-        ) : (
-          <FlagName f={f} />
-        )}
-        {part !== 'statistics' && (
-          <span>
-            {mode === '貿易' ? '' : '通商方針　'}
-            {f.policy ?? stance(f)}
-          </span>
-        )}
-        <time>
-          {w.accountsDay === undefined || !b
-            ? '初回決算前'
-            : date(w.accountsDay) + ' 決算'}
-        </time>
-      </div>
+        </div>
+      ) : null}
       {mode !== '貿易' && (
         <>
           {part !== 'statistics' && (
-            <>
+            <Part name="収支">
               <div className="finHead">
-                {[0, 1, 2, 4].map((i) => (
+                {[2, 4].map((i) => (
                   <div key={i}>
-                    {metrics[i]}
+                    <span>{metrics[i]}</span>
                     <strong
                       style={{
                         color:
-                          i === 2 && b && b.balance < 0
+                          b && (i === 2 ? b.balance < 0 : b.debt > 0)
                             ? palette[4]
-                            : palette[i],
+                            : palette[2],
                       }}
                     >
                       {b ? fmt(b[fiscalKeys[i]]) : '—'}
@@ -783,26 +737,16 @@ export function Finance({
                   </div>
                 ))}
               </div>
-              <p className="an-note">
+              <Note>
                 <strong>財政収支 ＝ 歳入 − 歳出</strong>
                 。税収・医療保険料・政府間の受取額から、社会保障や医療保険給付、軍備、政府間の支払いなどを引いた額です。輸出額と輸入額の差は貿易収支に表れます。貿易が黒字でも、政府の支出が歳入を上回れば財政は赤字です。
-              </p>
-            </>
+              </Note>
+            </Part>
           )}
           {part !== 'detail' && (
             <div className="finPanel">
               <div className="an-tools">
-                <div className="an-switch">
-                  {titles.map((t, i) => (
-                    <button
-                      key={i}
-                      onClick={() => change(i)}
-                      aria-pressed={i === view}
-                    >
-                      {t}
-                    </button>
-                  ))}
-                </div>
+                <MetricPicker labels={titles} value={view} onChange={change} />
                 {period === undefined && (
                   <div className="an-switch">
                     {[10, 50, 0].map((y) => (
@@ -826,65 +770,44 @@ export function Finance({
           )}
           {part !== 'statistics' && (
             <>
-              <FiscalContext faction={f} rate={rate} />
-              {budget?.finance && (
-                <BondReport
-                  budget={budget}
-                  rate={rate}
-                  day={w.accountsDay ?? w.day}
-                />
-              )}
-              <div className="finColumns">
-                <Items
-                  b={b}
-                  title="歳入内訳（Cr / 年）"
-                  rows={budgetRows(b, true)}
-                />
-                <Items
-                  b={b}
-                  title="歳出内訳（Cr / 年）"
-                  rows={budgetRows(b, false)}
-                />
-                <section>
-                  <h3>財政指標</h3>
-                  <div>
-                    政府債務 / GDP
-                    <b>
-                      {b && f.accounts && f.accounts.gdp > 0
-                        ? precise((b.debt / (f.accounts.gdp * rate)) * 100) +
-                          '%'
-                        : '—'}
-                    </b>
-                  </div>
-                  <div>
-                    準備金（Cr）<b>{b ? fmt(b.reserves) : '—'}</b>
-                  </div>
-                  <div>
-                    1期あたりの関税（Cr）
-                    <b>{b ? precise((b.customs * 30) / YEAR) : '—'}</b>
-                  </div>
-                  <div>
-                    今回の債務減免（Cr）<b>{b ? precise(b.writeOff) : '—'}</b>
-                  </div>
-                  <div>
-                    参考・貿易収支（Cr / 年）
-                    <b>
-                      {f.accounts
-                        ? fmt((f.accounts.exports - f.accounts.imports) * rate)
-                        : '—'}
-                    </b>
-                  </div>
-                </section>
-              </div>
-              <p className="an-note">
-                歳入・歳出・収支は選択期間の年換算です。債務と準備金は決算時の残高です。政府は満期の到来に備えて、国債残高とは別に準備金を確保します。
-                {b?.investmentIncome
-                  ? '宗主国のインフラ投資は全額を工事費に充て、自由に使える財源には含めません。'
-                  : ''}
-                法人税は黒字の施設ごとに営業利益の
-                {corporateRate * 100}
-                ％を徴収します。歳出は税収の推移、景気、政府債務、戦争の有無から決めます。債務再編による元本減免は収入に含みません。
-              </p>
+              <Part name="国債・金融">
+                {budget?.finance ? (
+                  <BondReport
+                    budget={budget}
+                    rate={rate}
+                    day={w.accountsDay ?? w.day}
+                  />
+                ) : (
+                  <p className="an-note">国債の記録はまだありません。</p>
+                )}
+              </Part>
+              <Part name="指標">
+                <FiscalContext faction={f} rate={rate} />
+                <div className="finColumns">
+                  <section>
+                    <h3>財政指標</h3>
+                    <div>
+                      準備金（Cr）<b>{b ? fmt(b.reserves) : '—'}</b>
+                    </div>
+                    <div>
+                      1期あたりの関税（Cr）
+                      <b>{b ? precise((b.customs * 30) / YEAR) : '—'}</b>
+                    </div>
+                    <div>
+                      今回の債務減免（Cr）<b>{b ? precise(b.writeOff) : '—'}</b>
+                    </div>
+                  </section>
+                </div>
+                <Note>
+                  歳入・歳出・収支は選択期間の年換算です。債務と準備金は決算時の残高です。政府は満期の到来に備えて、国債残高とは別に準備金を確保します。
+                  {b?.investmentIncome
+                    ? '宗主国のインフラ投資は全額を工事費に充て、自由に使える財源には含めません。'
+                    : ''}
+                  法人税は黒字の施設ごとに営業利益の
+                  {corporateRate * 100}
+                  ％を徴収します。歳出は税収の推移、景気、政府債務、戦争の有無から決めます。債務再編による元本減免は収入に含みません。
+                </Note>
+              </Part>
             </>
           )}
         </>
@@ -892,58 +815,57 @@ export function Finance({
       {mode !== '財政' && part !== 'statistics' && (
         <>
           {mode === '貿易' && (
-            <div className="finTrade">
-              <span>
-                関税収入 <b>{b ? fmt(b.customs) + ' Cr / 年' : '—'}</b>
-              </span>
-              <span>
-                実効関税率{' '}
-                <b>
-                  {f.accounts && f.accounts.imports > 0
-                    ? precise((100 * f.accounts.customs) / f.accounts.imports) +
-                      '%'
-                    : '輸入なし'}
-                </b>
-              </span>
-              <span>
-                関税同盟{' '}
-                <b>
-                  {nations
-                    .filter(
-                      (n) =>
-                        n !== f &&
-                        !n.mergedInto &&
-                        regime(w, n.id, f.id) === '関税同盟',
-                    )
-                    .map((n) => n.name)
-                    .join('、') || 'なし'}
-                </b>
-              </span>
-            </div>
+            <Part name="収支">
+              <div className="finTrade">
+                <span>
+                  通商方針 <b>{f.policy ?? stance(f)}</b>
+                </span>
+                <span>
+                  関税収入 <b>{b ? fmt(b.customs) + ' Cr / 年' : '—'}</b>
+                </span>
+                <span>
+                  <span title="集計期間の関税収入を輸入額で割った値">
+                    実効関税率
+                  </span>{' '}
+                  <b>
+                    {f.accounts && f.accounts.imports > 0
+                      ? precise(
+                          (100 * f.accounts.customs) / f.accounts.imports,
+                        ) + '%'
+                      : '輸入なし'}
+                  </b>
+                </span>
+                <span>
+                  関税同盟{' '}
+                  <b>
+                    {nations
+                      .filter(
+                        (n) =>
+                          n !== f &&
+                          !n.mergedInto &&
+                          regime(w, n.id, f.id) === '関税同盟',
+                      )
+                      .map((n) => n.name)
+                      .join('、') || 'なし'}
+                  </b>
+                </span>
+              </div>
+            </Part>
           )}
-          <div className="an-tools">
-            <strong>関税と経済制裁</strong>
-            <Combo
-              aria-label="関税の品目"
-              value={item}
-              onChange={(e) => pick(+e.target.value)}
-            >
-              {products.map((x, i) => (
-                <option key={i} value={i}>
-                  {x.name}
-                </option>
-              ))}
-            </Combo>
-            <span>実効関税率は選択期間の関税収入を輸入額で割った値です。</span>
-          </div>
-          <DutyReview w={w} f={f} item={item} />
-          <PartnerTariffs
-            w={w}
-            f={f}
-            nations={nations}
-            item={item}
-            goNation={goNation}
-          />
+          <Part name="相手国">
+            {picker}
+            <PartnerTariffs
+              w={w}
+              f={f}
+              nations={nations}
+              item={item}
+              goNation={goNation}
+            />
+          </Part>
+          <Part name="関税の根拠">
+            {picker}
+            <DutyReview w={w} f={f} item={item} />
+          </Part>
         </>
       )}
     </div>

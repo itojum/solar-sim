@@ -6,6 +6,7 @@ import { tradeQuote } from '../sim/market'
 import { bodySummary } from '../sim/bodyStats'
 import { products, productionRestriction } from '../sim/products'
 import type { World, Ship } from '../sim/types'
+import { creditAmount } from './credits'
 import { FleetCost } from './Costs'
 import { FreightReport } from './FreightReport'
 import { SupplyBoard } from './SupplyBoard'
@@ -14,9 +15,19 @@ import { CostPage } from './Accounts'
 import { sections } from './navigation'
 const noop = () => {}
 const render = (w: World) =>
-  renderToStaticMarkup(
-    <SupplyBoard w={w} goBase={noop} goNation={noop} openShip={noop} />,
-  )
+  ['定期航路', '保有船', '造船所', '建造', '回航']
+    .map((initial) =>
+      renderToStaticMarkup(
+        <SupplyBoard
+          w={w}
+          goBase={noop}
+          goNation={noop}
+          openShip={noop}
+          initial={initial}
+        />,
+      ),
+    )
+    .join('')
 it('lets a new or old world inspect shipyard availability before any orders', () => {
   const w = createWorld(17)
   delete w.lines
@@ -145,14 +156,10 @@ it('distinguishes a parked hull, an order, repositioning, mission construction a
   const estimate = renderToStaticMarkup(
     <FleetCost ship={w.ships.trade} rate={w.usdPerCr} />,
   )
-  const format = new Intl.NumberFormat('ja-JP', {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  })
   expect(estimate).toContain(
-    format.format(quote.buyPrice * 10) +
+    creditAmount(quote.buyPrice * 10) +
       ' → ' +
-      format.format(quote.sellPrice * 10) +
+      creditAmount(quote.sellPrice * 10) +
       ' Cr',
   )
   for (const value of [
@@ -161,10 +168,7 @@ it('distinguishes a parked hull, an order, repositioning, mission construction a
     quote.wages,
     quote.insurance,
   ]) {
-    expect(estimate).toContain(
-      (value * 10).toLocaleString('ja-JP', { maximumFractionDigits: 2 }) +
-        ' Cr',
-    )
+    expect(estimate).toContain(creditAmount(value * 10) + ' Cr')
   }
   expect(render(w)).toContain('水運輸船')
   expect(render(w)).toContain('運航中')

@@ -1,0 +1,37 @@
+.pager {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: max-content;
+  margin: 0 0 8px auto;
+  font-size: 14px;
+  color: var(--an-muted, #a0b5cc);
+  white-space: nowrap;
+}
+.pager b {
+  font-weight: 600;
+  color: #e6f0fb;
+}
+.pager button {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border: 1px solid #2b425b;
+  border-radius: 5px;
+  background: #10233a;
+  color: #cfe3f7;
+  cursor: pointer;
+}
+.pager button:not(:disabled):hover {
+  border-color: #5bd9ff;
+}
+.pager button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.an-tools > .pager,
+.wsHeading > .pager,
+.bizBar > .pager {
+  margin: 0 0 0 auto;
+}

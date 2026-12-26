@@ -76,6 +76,13 @@ const radii: Record<string, number> = {
   neptune: 24622,
   pluto: 1188,
 }
+// Rods burnt per unit of reactor output, and the part of a colony's rated
+// output that a fission reactor can carry.
+const reactorCost = 0.000018
+const reactorShare = 0.75
+export const usesRods = (tech: number) => tech >= 3 && tech < 5
+export const reactorCore = (rated: number, days: number) =>
+  rated * reactorShare * reactorCost * days
 export function prepareGrid(b: Base, tech: number) {
   const g: Grid = (b.grid ??= {
     tech,
@@ -182,7 +189,6 @@ export function dispatchGrid(b: Base, day: number) {
   const solar = rated * solarShare * panels + orbital
   // Reservoir fuel is metered before refinery allocation. Nuclear fuel is
   // delivered at the last monthly closing and consumed only when dispatched.
-  const reactorCost = 0.000018
   // The late fusion design isolates deuterium from water. Only the
   // separated fraction is consumed. Terrestrial generators and fission
   // plants retain their own fuel chains.
@@ -194,7 +200,7 @@ export function dispatchGrid(b: Base, day: number) {
       )
     : Math.min(
         g.nuclear / reactorCost,
-        rated * (g.tech >= 3 ? (city ? 0.32 : 0.75) : 0),
+        rated * (g.tech >= 3 ? (city ? 0.32 : reactorShare) : 0),
       )
   g.feed = fusion ? reactor * 0.00015 : 0
   b.stock.water -= g.feed
