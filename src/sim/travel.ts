@@ -1,3 +1,4 @@
+import { boardSavings, landSavings } from './baggage'
 import { serviceAccess } from './services'
 import { localTech } from './localTech'
 import { appeal } from './migration'
@@ -30,7 +31,7 @@ function openPort(target: Base) {
 
 // A change of owner, a declaration of war, or a blockade can revoke admission in transit.
 // Repatriation only requires an open home port, irrespective of the new government.
-function admits(w: World, ownerId: string, target: Base, trip: Trip) {
+export function admits(w: World, ownerId: string, target: Base, trip: Trip) {
   if (
     (trip === 'tour' ? !canTour(w, target) : !canAcceptResidents(w, target)) ||
     !openPort(target) ||
@@ -50,7 +51,7 @@ function admits(w: World, ownerId: string, target: Base, trip: Trip) {
   )
 }
 
-function vacancies(w: World, target: Base) {
+export function vacancies(w: World, target: Base) {
   let free =
     usableCapacity(target, w.factions[target.ownerId]) -
     target.population -
@@ -167,8 +168,13 @@ export function bookTrip(
 
 // Guests stay associated with their passenger manifest. visitors is an occupancy
 // counter, never a second population. Transfers do not create or delete people.
-function disembark(w: World, s: Ship, b: Base) {
+function disembark(w: World, s: Ship, b: Base, leg = 0) {
   if (b.status === 'abandoned') revive(w, b)
+  landSavings(b, s)
+  // The liner itself belongs to its home port and flies back empty.
+  const home = w.bases[s.originId!]
+  if (s.berths && home?.liners)
+    home.liners.away.push({ day: w.day + leg, seats: s.berths })
   b.population += s.passengers
   if (
     b.demography &&
@@ -266,7 +272,10 @@ export function advanceTravel(w: World) {
     }
     const actors = [s.ownerId, target.ownerId, target.id, home.id]
     if (s.travel === 'migration') {
-      disembark(w, s, target)
+      const { passengers } = s
+      disembark(w, s, target, route.arrive - route.depart)
+      // Regular sailings are news only where they change the town.
+      if (s.berths && passengers < 0.02 * target.population) continue
       record(
         w,
         'migration',
@@ -342,6 +351,7 @@ export function evacuate(w: World, origin: Base) {
   s.travel = 'migration'
   s.evacuation = true
   s.name = s.name.replace('輸送船', '避難船')
+  boardSavings(origin, s)
   origin.escapeSeats = (origin.escapeSeats ?? Math.floor(origin.population)) - n
   boardSkills(origin, s)
   origin.population -= n
@@ -374,7 +384,7 @@ export function scheduleTravel(w: World, f: Faction, homes: Base[]) {
   if ((phase - 1) % interval !== 0) return
   for (const id in w.ships) {
     const s = w.ships[id]
-    if (s.travel && s.ownerId === f.id) return
+    if (s.travel && !s.berths && s.ownerId === f.id) return
   }
   const trip: Trip = Math.floor(phase / interval) % 2 ? 'migration' : 'tour'
   const ports = homes.filter(
@@ -399,7 +409,9 @@ export function scheduleTravel(w: World, f: Faction, homes: Base[]) {
         (b.visitors ?? 0) <
         2 ||
       b.stock.food <= 0 ||
-      b.stock.water <= 0
+      b.stock.water <= 0 ||
+      // Emigrants to other worlds book with a passenger line.
+      (trip === 'migration' && b.bodyId !== origin.bodyId)
     )
       continue
     // Same-body surface migration is cleared monthly without a vessel.

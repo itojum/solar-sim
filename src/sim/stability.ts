@@ -227,6 +227,7 @@ export function abandon(w: World, b: Base, reason: string) {
   b.stock = empty()
   b.maintenance = empty()
   delete b.construction
+  delete b.homesite
   delete b.suspended
   delete b.maintenancePaid
   delete b.repairs

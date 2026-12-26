@@ -89,12 +89,37 @@ export function buyExpedition(
   equipment: [item: number, units: number][],
   origin: Base,
 ): boolean {
-  const f = w.factions[id],
-    p = origin.plant
-  if (!f.budget || !p || equipment.some(([i, n]) => p.stock[i] < n))
-    return false
+  const f = w.factions[id]
+  const quote = quoteStores(
+    w,
+    id,
+    goods,
+    hullMetal,
+    yardPrice,
+    equipment,
+    origin,
+  )
+  if (!f.budget || !quote || f.budget.reserves < quote.bill) return false
+  quote.take()
+  f.budget.reserves -= quote.bill
+  f.settlementBill = (f.settlementBill ?? 0) + quote.bill
+  return true
+}
+// Market price of the stores for a voyage. The buyer pays the bill and then
+// takes delivery on the same day.
+export function quoteStores(
+  w: World,
+  id: string,
+  goods: Goods,
+  hullMetal: number,
+  yardPrice: number,
+  equipment: [item: number, units: number][],
+  origin: Base,
+) {
+  const p = origin.plant
+  if (!p || equipment.some(([i, n]) => p.stock[i] < n)) return
   const list = draws(w, id, goods, origin)
-  if (!list) return false
+  if (!list) return
   const price = (b: Base, i: number) =>
     b.plant?.salePrice?.[i] || b.plant?.price[i] || 0
   let bill = yardPrice,
@@ -105,15 +130,15 @@ export function buyExpedition(
     metal -= own
     bill += (units - own) * price(b, i)
   }
-  if (!Number.isFinite(bill) || f.budget.reserves < bill) return false
-  for (const { b, i, units } of list) {
-    b.stock[resources[i]] -= units
-    if (b.enterpriseStock) b.enterpriseStock.shipped[i] += units
+  if (!Number.isFinite(bill)) return
+  const take = () => {
+    for (const { b, i, units } of list) {
+      b.stock[resources[i]] -= units
+      if (b.enterpriseStock) b.enterpriseStock.shipped[i] += units
+    }
+    for (const [i, n] of equipment) takeStock(origin, i, n)
   }
-  for (const [i, n] of equipment) takeStock(origin, i, n)
-  f.budget.reserves -= bill
-  f.settlementBill = (f.settlementBill ?? 0) + bill
-  return true
+  return { bill, take }
 }
 
 // Check permission at dispatch and arrival. A destination can change hands in transit.

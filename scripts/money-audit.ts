@@ -21,8 +21,11 @@ function cash() {
   }
   for (const b of Object.values(w.bases)) {
     for (const g of b.households?.groups ?? []) o.家計 += g.savings
+    o.企業 += b.liners?.cash ?? 0
     for (const name in b.businesses) o.企業 += b.businesses[name].reserves
   }
+  for (const s of Object.values(w.ships))
+    for (const n of s.savings ?? []) o.家計 += n
   return o
 }
 const total = (o: ReturnType<typeof cash>) =>

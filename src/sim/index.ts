@@ -31,6 +31,7 @@ import {
 import { found, economy, upgrade, research } from './economy'
 import { arrivals, expand, resupply } from './logistics'
 import { advanceTravel, scheduleTravel } from './travel'
+import { emigrate } from './emigration'
 import { exchange } from './trade'
 import { conflicts, diplomacy, generations, secede } from './politics'
 import { reviewFrontier } from './frontier'
@@ -195,5 +196,6 @@ export function step(w: World) {
     expand(w, f, current)
     diplomacy(w, f, current)
     scheduleTravel(w, f, current)
+    emigrate(w, f, current)
   }
 }

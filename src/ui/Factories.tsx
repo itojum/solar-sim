@@ -91,6 +91,7 @@ export function buildingPlans(w: World, bases: Base[]): Plan[] {
         ...(b.construction
           ? [plan(b.construction, b.construction.spentMonths)]
           : []),
+        ...(b.homesite ? [plan(b.homesite, b.homesite.spentMonths)] : []),
         ...(b.factoryProjects ?? []).map((p) =>
           plan(p, p.progress, factoryDelay(b, f, p), !!p.standing),
         ),

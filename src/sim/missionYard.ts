@@ -1,6 +1,6 @@
 import { methodTech } from './methods'
 import { missionWork, quoteYard } from './yardBusiness'
-import { takeParts } from './dockParts'
+import { hasParts, takeParts } from './dockParts'
 import { canBuild } from './shipyard'
 import type { Base, World, Faction } from './types'
 
@@ -31,7 +31,20 @@ export function commission(
   ready: number,
   pay: () => boolean,
 ) {
-  if (!canBuild(b, mass) || !pay()) return false
+  return canBuild(b, mass) && lay(b, mass, ready, pay)
+}
+// Liners are built one after another in the mission berth. A freighter on
+// the other slip does not turn their customer away.
+export function commissionLiner(
+  b: Base,
+  mass: number,
+  ready: number,
+  pay: () => boolean,
+) {
+  return mass > 0 && !!b.plant && hasParts(b, mass) && lay(b, mass, ready, pay)
+}
+function lay(b: Base, mass: number, ready: number, pay: () => boolean) {
+  if (!pay()) return false
   takeParts(b, mass)
   missionWork(b, mass)
   b.buildUntil = ready
