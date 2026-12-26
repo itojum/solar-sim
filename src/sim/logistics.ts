@@ -9,6 +9,7 @@ import { boardSkills, landSkills } from './labs'
 import { colonyYard, readyDay } from './missionYard'
 import { requestFreighter, receiveHull } from './shipyard'
 import { finishLeg } from './freightHistory'
+import { cancelVoyage, dockHull, reportDeserted, waitsForHome } from './recall'
 import { loadRatio, cargoSize, fitCargo } from './freighter'
 import {
   available,
@@ -18,7 +19,6 @@ import {
   atDepot,
   retryDepot,
   turnAround,
-  parkHull,
 } from './haul'
 import { products, retention } from './products'
 import { receiveCost } from './costing'
@@ -743,7 +743,9 @@ export function arrivals(w: World) {
       retryDepot(w, s)
       continue
     }
-    if (s.travel || !r || r.arrive > w.day) continue
+    if (s.travel || !r) continue
+    if (r.depart >= w.day && cancelVoyage(w, s)) continue
+    if (r.arrive > w.day || waitsForHome(w, s)) continue
     s.bodyId = r.to
     if (s.delivery) {
       receiveHull(w, s)
@@ -778,6 +780,7 @@ export function arrivals(w: World) {
       delete s.route
       continue
     }
+    reportDeserted(w, s)
     settleParcels(w, s, true)
     if (s.kind === 'colony') settle(w, s, r)
     else if (s.contract) settleContract(w, s, true)
@@ -793,7 +796,7 @@ export function arrivals(w: World) {
         if (back.waitingFuel == null && !back.returnRoute) loadBackhaul(w, back)
         continue
       }
-      parkHull(w, s)
+      dockHull(w, s)
     }
     delete w.ships[id]
   }
