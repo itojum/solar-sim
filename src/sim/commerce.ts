@@ -1,3 +1,4 @@
+import { cargoDaysBound } from '../orbit'
 import { baseIndex } from './baseIndex'
 import { reviewNow } from './rotation'
 import { shortlist } from './shortlist'
@@ -511,16 +512,8 @@ function clearMarket(w: World, ground: Agreement[], cycle: number) {
   }
 }
 
-// How much of an order to put on a voyage that arrives in this many days.
-function lot(
-  w: World,
-  order: Offer,
-  days: number,
-  pending: number,
-  budget: number,
-) {
-  const { from, to, item } = order
-  const f = w.factions[from.ownerId]
+// Simultaneous constraints: unfilled orders and space at the receiving port.
+function outlook({ to, item }: Offer, pending: number) {
   // Goods that replace the port's own output make it produce less. Until then
   // the ship is under way, so count on what it would replace meanwhile.
   const own = displaced(to, item)
@@ -533,12 +526,28 @@ function lot(
         ? Math.max(0, to.plant.used[item] - to.plant.made[item] + own)
         : Math.max(to.plant.used[item], to.plant.made[item])
       : to.plant.used[item] - to.plant.made[item]
-  // Net withdrawals continue during the outbound trip. Never count the
-  // same shipment twice or ship surplus that the destination will produce.
-  const forecast = shortage(to, item, pending) + (net * days) / 30
+  return {
+    net,
+    gap: shortage(to, item, pending),
+    space: goal + own - stock(to, item),
+  }
+}
+
+// How much of an order to put on a voyage that arrives in this many days.
+function lot(
+  w: World,
+  order: Offer,
+  days: number,
+  pending: number,
+  budget: number,
+  { net, gap, space } = outlook(order, pending),
+) {
+  const { from, to, item } = order
+  const f = w.factions[from.ownerId]
+  const forecast = gap + (net * days) / 30
   // What the store can take, the seller spare and the shipper finance.
   const most = Math.min(
-    goal + own - stock(to, item) + (net * days) / 30 - pending,
+    space + (net * days) / 30 - pending,
     maxQuantity(f, item),
     surplus(from, item),
     budget / Math.max(0.001, askPrice(from, item)),
@@ -658,11 +667,20 @@ function shipOrder(
 ): Contract | Pick<Waiting, 'filled' | 'days'> | false {
   const { from, to, item } = order
   const f = w.factions[from.ownerId]
+  const demand = outlook(order, pending)
+  // Both constraints are monotone in elapsed days. Preserve the arithmetic
+  // order in lot(), including the separate deduction of pending cargo.
+  const { net, gap, space } = demand
+  if (net < 0 || gap <= 0 || space <= pending) {
+    const days = cargoDaysBound(from.bodyId, to.bodyId, w.day, net > 0)
+    const draw = (net * days) / 30
+    if (gap + draw <= 0 || space + draw - pending <= 0) return false
+  }
   const r = cargoRoute(w, from, to)
   if (!r) return false
   const days = r.arrive - w.day
   const terms = agreement(w, from, to, item)
-  const want = lot(w, order, days, pending, budget)
+  const want = lot(w, order, days, pending, budget, demand)
   if (!(want > 0)) return false
   const filled = loadRatio(productSize(item, want), hulls[0])
   if (!sailing && filled < 1 && patience(days) && !urgent(to, item, pending))

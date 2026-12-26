@@ -312,6 +312,23 @@ function screen(
   }
   return { depart, days, dv }
 }
+const cruiseFactors = [1, 1.55, 2.1]
+const cruiseInterval = 90
+const departureCount = 3
+function firstCruise(day: number) {
+  return Math.ceil((day - 0.5) / cruiseInterval) * cruiseInterval + 0.5
+}
+
+// Include every departure and duration tested below, even if a particular
+// engine would reject the trajectory. No ephemeris or integration needed.
+export function lastCruiseArrival(day: number, transfer: number) {
+  return (
+    firstCruise(day) +
+    (departureCount - 1) * cruiseInterval +
+    Math.round(transfer * cruiseFactors[cruiseFactors.length - 1])
+  )
+}
+
 const cache = new Memo<Proposal[]>(512)
 const solutions = new Memo<Route | null>(64)
 function proposals(
@@ -327,7 +344,7 @@ function proposals(
   const rows: Proposal[] = []
   const r = position(from, depart),
     origin = velocity(from, depart)
-  for (const factor of [1, 1.55, 2.1]) {
+  for (const factor of cruiseFactors) {
     const offer = screen(
       r,
       origin,
@@ -370,7 +387,7 @@ export function freightRoute(
     return (fuel + launchRatio) / (1 - fuel - d.mass / 1000) + delay
   }
   const budget = fast ? cost(fast.dv, fast.arrive, base) : Infinity
-  const start = Math.ceil((day - 0.5) / 90) * 90 + 0.5
+  const start = firstCruise(day)
   const transfer = (Math.PI * ((a + b) / 2) ** 1.5) / sqrtMu
   if (
     transfer > maxSteps * stepDays(a, b) ||
@@ -379,7 +396,8 @@ export function freightRoute(
     return fast
   let best: Proposal | undefined,
     score = budget
-  for (const depart of [start, start + 90, start + 180]) {
+  for (let i = 0; i < departureCount; i++) {
+    const depart = start + i * cruiseInterval
     for (const q of proposals(from, to, depart, level, transfer)) {
       if (q.days > maxSteps * stepDays(a, b) || q.dv > maxDv * 1.03) continue
       const price = cost(q.dv, q.depart + q.days, kit) + 0.06

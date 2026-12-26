@@ -28,7 +28,7 @@ import { canTrade } from './national'
 import { launch } from './logistics'
 import { canLoad, load } from './shipCosts'
 import { surplusRate, shortage, separation } from './strategy'
-import type { Route } from '../orbit'
+import { cargoDaysBound, type Route } from '../orbit'
 
 type Offer = { resource: Resource; score: number; cargo: Goods }
 
@@ -135,15 +135,19 @@ function quote(
   book?: ReturnType<typeof resourceBook>,
 ) {
   const f = w.factions[origin.ownerId]
-  const route = cargoRoute(w, origin, target)
-  if (!route) return
   const r = order.resource
   const { pending, locked } = exposure(w, origin, target, r, book)
-  const room =
-    target.reserves[r] -
-    target.stock[r] -
-    pending -
-    surplusRate(target, r, false) * (route.arrive - w.day)
+  const space = target.reserves[r] - target.stock[r] - pending
+  const rate = surplusRate(target, r, false)
+  // A consuming port has most room at the latest possible arrival. A
+  // producer has most at the earliest. Never select a slower flight to fit.
+  if (space <= 0 || rate > 0) {
+    const days = cargoDaysBound(origin.bodyId, target.bodyId, w.day, rate < 0)
+    if (space - rate * days <= 0) return
+  }
+  const route = cargoRoute(w, origin, target)
+  if (!route) return
+  const room = space - rate * (route.arrive - w.day)
   const terms = agreement(w, origin, target, resources.indexOf(r))
   // A tug carries gangue as well as the recoverable metal. Only the metal
   // crosses the market ledger; the full rock mass occupies the hold.
