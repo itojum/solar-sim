@@ -44,6 +44,8 @@ export type Faction = {
   overlordId?: Id
   subjectSince?: number
   mergedInto?: Id
+  // The merger was the succession of a country that lost its last residents.
+  extinct?: boolean
   mergedAt?: number
   bilateral?: Record<Id, number>
   safeguards?: Record<number, import('./safeguard').Safeguard>
