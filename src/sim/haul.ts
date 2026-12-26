@@ -1,3 +1,4 @@
+import { baseIndex } from './baseIndex'
 import { staffingRatio } from './automation'
 import { localFaction } from './localTech'
 import { freightRoute, verifyCruise } from '../orbit/lowThrust'
@@ -312,11 +313,9 @@ export function roundTrip(
   let via: { port: Base; hop: Route; home: Route } | undefined
   if (route.from !== route.to && !isLocal(route.from, route.to)) {
     let best: Base | undefined
-    for (const id in w.bases) {
-      const b = w.bases[id]
+    for (const b of baseIndex(w).byOwner.get(from.ownerId) ?? []) {
       if (
         !b.depot?.free ||
-        b.ownerId !== from.ownerId ||
         b.bodyId === route.to ||
         !isLocal(route.to, b.bodyId) ||
         !fuelPort(b)
@@ -611,11 +610,9 @@ function tryRefuel(w: World, s: Ship) {
     helper = undefined
     if (need && s.waitingFuel != null && w.day - s.waitingFuel >= 30) {
       const rescue = { ...extra, fuel: need.fuel }
-      for (const id in w.bases) {
-        const b = w.bases[id]
+      for (const b of baseIndex(w).byBody.get(s.bodyId) ?? []) {
         if (
           b === port ||
-          b.bodyId !== s.bodyId ||
           b.ownerId !== s.ownerId ||
           !fuelPort(b) ||
           b.kind !== port.kind

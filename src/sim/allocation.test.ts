@@ -35,7 +35,7 @@ function split(medicinePrice: number, medicineStock: number, recovery = false) {
   a.quantity[28] = 1 / 0.46
   a.quantity[38] = 1 / 0.46
   const before = p.stock.slice()
-  a.plan(b, p, products, supply)
+  a.plan(b, p, products, supply, [28, 38])
   expect(p.stock).toEqual(before)
   const medical = a.release(28, p, products[28].recipe, supply) * 0.46
   p.stock[19] -= medical
@@ -61,7 +61,7 @@ it('does not reserve shared inputs for an infeasible order', () => {
   p.stock[19] = 1
   p.stock[15] = 0
   a.quantity[28] = a.quantity[38] = 1 / 0.46
-  a.plan(b, p, products, supply)
+  a.plan(b, p, products, supply, [28, 38])
   expect(a.release(28, p, products[28].recipe, supply) * 0.46).toBeCloseTo(1)
   expect(a.release(38, p, products[38].recipe, supply)).toBe(0)
 })
@@ -159,4 +159,19 @@ it('stocks one small hull for a closed dock while an inquiry is open and sells i
     expect(dockHeld(b, i)).toBe(0)
     expect(p.stock[i]).toBeCloseTo(100)
   }
+})
+
+it('clears production but ages imported stock after a factory disappears', () => {
+  const w = createWorld(2026)
+  const b = w.bases.b0
+  const p = b.plant!
+  b.factories = []
+  p.stock[28] = 100
+  p.available![28] = 100
+  p.made[28] = 100
+  manufacture(b, w.factions[b.ownerId], p, false)
+  expect(p.made[28]).toBe(0)
+  expect(p.available![28]).toBe(0)
+  expect(p.halted![28]).toBe(true)
+  expect(p.spoiled![28]).toBeGreaterThan(0)
 })

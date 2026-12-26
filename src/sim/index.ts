@@ -1,3 +1,4 @@
+import { baseIndex } from './baseIndex'
 import { reviewCycle, reviewNow } from './rotation'
 import { withShipIds } from './shipIds'
 import { surveyExports } from './exports'
@@ -159,15 +160,13 @@ export function step(w: World) {
   tradeCalendar(w)
   reviewClosures(w)
   const yards: Base[] = []
-  let count = 0
-  for (const id in w.bases) {
-    const b = w.bases[id]
-    count++
+  const bases = baseIndex(w).all
+  for (const b of bases) {
     economy(b, w.day)
     if (b.shipOrders?.length) yards.push(b)
   }
   if (yards.length) advanceYards(w, yards)
-  withShipIds(w, () => finishDay(w, slot, reviewCycle(count)), slot)
+  withShipIds(w, () => finishDay(w, slot, reviewCycle(bases.length)), slot)
 }
 
 function finishDay(w: World, slot: number, cycle: number) {
@@ -191,7 +190,7 @@ function finishDay(w: World, slot: number, cycle: number) {
     creditMonth(w)
     migrate(w)
     serveStations(w)
-    for (const id in w.bases) demographicMonth(w.bases[id])
+    for (const b of baseIndex(w).all) demographicMonth(b)
     observeEconomy(w)
     reviewPolicies(w)
     conflicts(w)
@@ -207,11 +206,7 @@ function finishDay(w: World, slot: number, cycle: number) {
     const id = 'f' + i
     const f = w.factions[id]
     if (f.mergedInto) continue
-    const homes = []
-    for (const key in w.bases) {
-      const base = w.bases[key]
-      if (base.ownerId === id) homes.push(base)
-    }
+    const homes = baseIndex(w).byOwner.get(id) ?? []
     reviewRecovery(w, f, homes)
     research(w, f, homes)
     reviewFrontier(w, f, homes)

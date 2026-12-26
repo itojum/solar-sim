@@ -1,3 +1,4 @@
+import { invalidateBases } from './baseIndex'
 import { axisKeys } from '../data/values'
 import { owned } from './technology'
 import { clamp, record, relationKey, techs, START_DAY, YEAR } from './core'
@@ -193,6 +194,7 @@ function absorb(w: World, old: Faction, heir: Faction) {
     heir.bonuses[p.role] = (heir.bonuses[p.role] ?? 0) + 1
   }
   old.bonuses = {}
+  invalidateBases(w)
   for (const b of Object.values(w.bases)) {
     b.ownerId = inherit(b.ownerId)
     for (const h of b.parked ?? []) h.ownerId = inherit(h.ownerId)

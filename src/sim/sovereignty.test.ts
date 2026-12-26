@@ -1,3 +1,4 @@
+import { baseIndex } from './baseIndex'
 import { axisKeys } from '../data/values'
 import { expect, it } from 'vitest'
 import {
@@ -148,8 +149,11 @@ it('transfers assets, liabilities, crews and open commitments once and retains h
   }
   const oldDeal = w.deals!.at(-1)!
   const prior = a.accounts!.gdp + b.accounts!.gdp
+  expect(baseIndex(w).byOwner.get(a.id)).toContain(home)
   merge()
   expect(w.factions[a.id].mergedInto).toBe(b.id)
+  expect(baseIndex(w).byOwner.has(a.id)).toBe(false)
+  expect(baseIndex(w).byOwner.get(b.id)).toContain(home)
   expect(a.accounts).toBeUndefined()
   expect(a.budget).toBeUndefined()
   expect(b.budget!.debt).toBe(145)

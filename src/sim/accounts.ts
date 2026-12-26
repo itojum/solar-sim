@@ -1,3 +1,4 @@
+import { baseIndex } from './baseIndex'
 import { reviewNow } from './rotation'
 import { traceOrigins } from './origins'
 import { coverInventoryPayroll } from './credit'
@@ -325,13 +326,13 @@ export function productionMonth(w: World, cycle = 1) {
   const rivals: Record<string, number> = {}
   const active: Base[] = []
   const pending: Array<() => void> = []
-  for (const id in w.bases) {
-    const b = w.bases[id]
-    if (!b.blockade && b.status !== 'abandoned')
-      rivals[b.bodyId] = (rivals[b.bodyId] ?? 0) + 1
+  const { all, byBody } = baseIndex(w)
+  for (const [body, sites] of byBody) {
+    let count = 0
+    for (const b of sites) if (!b.blockade && b.status !== 'abandoned') count++
+    rivals[body] = count
   }
-  for (const id in w.bases) {
-    const b = w.bases[id]
+  for (const b of all) {
     if (b.status === 'abandoned') {
       if (b.works) {
         b.works.condition = Math.max(0, b.works.condition - 0.005)

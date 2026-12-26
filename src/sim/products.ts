@@ -596,11 +596,12 @@ export function processRecipe(b: Base, i: number) {
     ? buildRecipes[b.buildMethod ?? 0][level].recipe
     : generations[level][i].recipe
 }
-function requirements(orders: Float64Array, enabled?: Uint8Array) {
-  for (let i = 39; i >= 5; i--) {
+const catalogue = Array.from({ length: products.length - 5 }, (_, i) => i + 5)
+function requirements(orders: Float64Array, lines: number[] = catalogue) {
+  for (let j = lines.length - 1; j >= 0; j--) {
+    const i = lines[j]
     // Buy an unavailable component as a finished import. The seller,
     // not this port, is responsible for its upstream ingredients.
-    if (enabled && !enabled[i]) continue
     const recipe = active[i].recipe
     for (let k = 0; k < recipe.length; k++)
       orders[recipe[k][0]] += orders[i] * recipe[k][1]
@@ -611,6 +612,8 @@ export const normal = requirements(capital.map((v, i) => v + domestic[i]))
 
 // Scratch space is completely overwritten on each synchronous invocation.
 // Only the supplied Plant and Base carry state between months or saves.
+const installedLines = new Uint8Array(products.length)
+const running: number[] = []
 const allocation = createAllocation()
 const replacements = replacementDesk()
 const orders = new Float64Array(40),
@@ -677,17 +680,24 @@ function forecast(b: Base, f: Faction, lines: number, init: boolean) {
   replacements.order(b, lines, products[26].price, init ? undefined : f)
   const works = init ? 0 : materialOrders(b)
   if (!init) chooseBuildMethod(b, f)
+  // Rebuild from installed sites, then screen in recipe order. A new
+  // technology or a reopened business can change eligibility each month.
+  installedLines.fill(0)
+  for (const name of b.factories ?? [])
+    for (const i of factoryItems(name)) installedLines[i] = 1
+  running.length = 0
   const arms = (0.45 + f.values.military / 90) * (b.blockade ? 2.4 : 1)
   for (let i = 5; i < 40; i++) {
     // No need to diagnose the site for a line that was never installed.
     const name = factoryFor(i)!
     rates[i] = 0
     enabled[i] =
-      b.factories?.includes(name) &&
+      installedLines[i] &&
       !siteRestriction(b, f, i) &&
       !operatingRestriction(b, i, name, rates)
         ? 1
         : 0
+    if (enabled[i]) running.push(i)
     let demand = capital[i] * lines
     if (i < 15) {
       const work = diggingAt(b, i)
@@ -787,11 +797,11 @@ function forecast(b: Base, f: Faction, lines: number, init: boolean) {
   if (!init && p.prospects)
     for (const key in p.prospects) {
       const i = Number(key)
-      if (enabled[i] || b.factories?.includes(factoryFor(i)!)) continue
+      if (installedLines[i]) continue
       for (const [j, n] of active[i].recipe)
         if (j >= 5 && !p.stock[j]) wanted[j] += 0.15 * n * p.prospects[i].volume
     }
-  requirements(wanted, enabled)
+  requirements(wanted, running)
   commitments.fill(0)
   const inquiries = init ? undefined : p.inquiries
   if (b.supplyOrders || inquiries) {
@@ -799,7 +809,7 @@ function forecast(b: Base, f: Faction, lines: number, init: boolean) {
       commitments[i] =
         Math.max(0, b.supplyOrders?.[i] ?? 0) + (inquiries?.[i] ?? 0)
     // Finished-goods contracts also require inputs from every local stage.
-    requirements(commitments, enabled)
+    requirements(commitments, running)
   }
 }
 
@@ -946,32 +956,30 @@ export function manufacture(
     operatingUnits(b, f) * (1 - b.damage) * (b.blockade ? 0.55 : 1)
   const storage = storageDecay(b, f)
   const spare = 0.2 + f.values.trade * 0.005
-  for (let i = 5; i < 40; i++) {
-    const product = products[i],
-      target = p.target[i]
-    available[i] = 0
-    if (init) {
-      p.halted![i] = !enabled[i]
-    } else {
-      // Cold storage slows deterioration. A heavily overfilled warehouse
-      // cannot extend the same protection to its spillover.
-      const decay = product.spoilage * storage
+  available.fill(0, 5)
+  p.halted!.fill(true, 5)
+  if (!init) {
+    allocation.quantity.fill(0, 5)
+    const losses = (p.spoiled ??= Array(40).fill(0))
+    losses.fill(0, 5)
+    // Imported goods and the dock's private stores age even without a line.
+    for (let i = 5; i < products.length; i++) {
       const stored = p.stock[i]
+      if (!stored && !b.dockParts) continue
+      const decay = products[i].spoilage * storage
+      if (!decay) continue
       const spoiled = Math.min(
         stored,
-        decay * (stored + Math.max(0, stored - 2 * target)),
+        decay * (stored + Math.max(0, stored - 2 * p.target[i])),
       )
       p.stock[i] -= spoiled
       p.used[i] += spoiled
-      // The dock's purchase was already posted as use. Its ageing is a loss
-      // of owned goods, not new demand on the port.
-      ;(p.spoiled ??= Array(40).fill(0))[i] = spoiled + spoilDock(b, i, decay)
-      allocation.quantity[i] = 0
+      losses[i] = spoiled + spoilDock(b, i, decay)
     }
-    if (!enabled[i]) {
-      p.halted![i] = true
-      continue
-    }
+  }
+  for (const i of running) {
+    const target = p.target[i]
+    if (init) p.halted![i] = false
     // Forecast with last month's acquisition costs and current bids. The
     // actual cost is posted after upstream purchases have been mixed in.
     const cost = Math.max(0.001, p.productionCost![i])
@@ -1029,9 +1037,8 @@ export function manufacture(
   }
   if (init) return
   limitPurchases(b, p)
-  allocation.plan(b, p, active, supply)
-  for (let i = 5; i < 40; i++) {
-    if (!enabled[i]) continue
+  allocation.plan(b, p, active, supply, running)
+  for (const i of running) {
     updateProductionCost(b, f, i)
     const recipe = active[i].recipe
     const made = allocation.release(i, p, recipe, supply)
