@@ -2,7 +2,13 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Search, X } from 'lucide-react'
 import type { HistoryEvent, World } from '../sim/types'
-import { eventText, summary, timeline, type Batch } from '../worker/history'
+import {
+  eventText,
+  routineOperation,
+  summary,
+  timeline,
+  type Batch,
+} from '../worker/history'
 import { Combo } from './Combo'
 import { Pager } from './Pages'
 import { date, events, EventLine, names, planets } from './common'
@@ -124,6 +130,7 @@ export function Chronicle({
   location,
 }: { w: World; actor?: string; location?: string } & Jump) {
   const [kind, setKind] = useState('')
+  const [showRoutine, setShowRoutine] = useState(false)
   const [body, setBody] = useState('')
   const [query, setQuery] = useState('')
   const [page, setPage] = useState(0)
@@ -145,9 +152,16 @@ export function Chronicle({
           ),
     [w.chronicle, needle, body, actor, location],
   )
+  const overview = !kind && !needle && visible.length > 10
+  const highlights = useMemo(
+    () => (overview ? visible.filter((e) => !routineOperation(e)) : visible),
+    [visible, overview],
+  )
+  const hidden = visible.length - highlights.length
+  const entries = showRoutine || !highlights.length ? visible : highlights
   const groups = useMemo(
-    () => timeline(visible, kind, compact),
-    [visible, kind, compact],
+    () => timeline(entries, kind, compact),
+    [entries, kind, compact],
   )
   const count = useMemo(
     () => groups.reduce((sum, g) => sum + g.entries.length, 0),
@@ -243,6 +257,19 @@ export function Chronicle({
             move={setPage}
           />
         </div>
+      )}
+      {hidden > 0 && highlights.length > 0 && (
+        <label className="an-note">
+          <input
+            type="checkbox"
+            checked={showRoutine}
+            onChange={(e) => {
+              setShowRoutine(e.target.checked)
+              setPage(0)
+            }}
+          />
+          施設の閉鎖・再開と船の回航（{hidden.toLocaleString()}件）も表示
+        </label>
       )}
       {compact && kind === 'important' && (
         <p className="an-note">
