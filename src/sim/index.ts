@@ -158,7 +158,11 @@ export function step(w: World) {
   const yards: Base[] = []
   const bases = baseIndex(w).all
   for (const b of bases) {
-    economy(b, w.day)
+    economy(
+      b,
+      w.day,
+      w.wars.length > 0 && w.wars.some((war) => war.targetId === b.id),
+    )
     if (b.shipOrders?.length) yards.push(b)
   }
   if (yards.length) advanceYards(w, yards)

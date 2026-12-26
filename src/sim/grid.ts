@@ -86,6 +86,9 @@ const radii: Record<string, number> = {
 // Rods burnt per unit of reactor output, and the part of a colony's rated
 // output that a fission reactor can carry.
 const reactorCost = 0.000018
+export function reactorFuel(b: Base, g: Grid) {
+  return g.tech === 5 && b.kind !== 'city' ? 0 : g.reactor * reactorCost
+}
 const reactorShare = 0.75
 export const usesRods = (tech: number) => tech >= 3 && tech < 5
 export const reactorCore = (rated: number, days: number) =>
