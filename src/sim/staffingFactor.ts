@@ -1,3 +1,4 @@
+import { pitShare } from './pitLines'
 import { methodAutomation, retrofitRate } from './methods'
 import type { Base } from './types'
 
@@ -8,7 +9,7 @@ export function laborEfficiency(b: Base, name: string) {
   const condition = x?.originalBase
     ? 0.85 + (0.15 * (x.capitalBase ?? 0)) / x.originalBase
     : 1
-  const lines = (condition + (x?.expansion ?? 0)) * retrofitRate(b, name)
+  const lines = (condition + (x?.expansion ?? 0) + pitShare(b, x)) * retrofitRate(b, name)
   if (!b.labor || b.unmanned) return lines
   if (!x) return 0
   if (!x.openings || !x.workers) return 0

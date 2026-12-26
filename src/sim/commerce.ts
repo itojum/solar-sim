@@ -21,6 +21,7 @@ import {
   localFreight,
   type Port,
   depletion,
+  displaced,
 } from './portQuotes'
 import { renewResource } from './trade'
 import {
@@ -438,7 +439,11 @@ function lot(
   const forecast = shortage(to, item, pending) + (net * days) / 30
   // What the store can take, the seller spare and the shipper finance.
   const most = Math.min(
-    to.plant.target[item] - stock(to, item) + (net * days) / 30 - pending,
+    to.plant.target[item] +
+      displaced(to, item) -
+      stock(to, item) +
+      (net * days) / 30 -
+      pending,
     maxQuantity(f, item),
     surplus(from, item),
     budget / Math.max(0.001, askPrice(from, item)),
@@ -847,7 +852,10 @@ function settle(
     const days = s.route ? s.route.arrive - s.route.depart : 0
     received = Math.min(
       c.quantity * retention(c.item, days),
-      Math.max(0, to.plant.target[c.item] - stock(to, c.item)),
+      Math.max(
+        0,
+        to.plant.target[c.item] + displaced(to, c.item) - stock(to, c.item),
+      ),
     )
     add(to, c.item, received)
     if (c.item < 5 && received > 0 && s.route) {

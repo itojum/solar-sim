@@ -1,3 +1,4 @@
+import { mined } from './ore'
 import { exportStore } from './exports'
 import { resources } from './core'
 import { products } from './products'
@@ -45,9 +46,22 @@ export function surplus(b: Port, i: number) {
 // on idle stock. An expected incoming shipment covers the same order.
 export function shortage(b: Port, i: number, pending = 0) {
   const goal = storeGoal(b, i)
-  const replenish = Math.min(goal - stock(b, i), b.plant.used[i])
+  const replenish = Math.min(
+    goal + displaced(b, i) - stock(b, i),
+    b.plant.used[i],
+  )
   return Math.min(0.22 * goal, Math.max(depletion(b, i), replenish)) - pending
 }
+// Ore from elsewhere may take the place of what a port digs itself. It then bids
+// no more than its own cost (see bidPrice), so it only changes over for a
+// cheaper delivery. The extra stock makes its own mine dig less next month.
+export function displaced(b: Port, i: number) {
+  return i >= 5 && mined.includes(i) && stock(b, i) >= safe * b.plant.target[i]
+    ? b.plant.made[i]
+    : 0
+}
+// Share of the wanted store below which a port pays the market price.
+const safe = 0.68
 function storeGoal(b: Port, i: number) {
   return i < 5
     ? Math.min(b.reserves[resources[i]], b.plant.target[i])
@@ -56,7 +70,7 @@ function storeGoal(b: Port, i: number) {
 // What a store lacks to be safe. Unlike the replenishment of current use,
 // this shrinks with every delivery, so it cannot be ordered twice.
 export function depletion(b: Port, i: number) {
-  return 0.68 * storeGoal(b, i) - stock(b, i)
+  return safe * storeGoal(b, i) - stock(b, i)
 }
 
 // Set the invoice between delivered cost and the buyer's local replacement
@@ -80,7 +94,7 @@ export function bidPrice(b: Port, i: number) {
   )
   // A replenishment order is optional. Prefer a working local line when
   // delivered imports would cost more than replacing consumption ourselves.
-  if (stock(b, i) >= 0.68 * b.plant.target[i] && b.plant.made[i] > 0)
+  if (stock(b, i) >= safe * b.plant.target[i] && b.plant.made[i] > 0)
     return Math.min(bid, b.plant.productionCost?.[i] ?? bid)
   return bid
 }

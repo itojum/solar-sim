@@ -1,3 +1,4 @@
+import { pitShare } from '../sim/pitLines'
 import { dockHeld, dockTarget } from '../sim/dockParts'
 import { employmentProtected, specialistShare } from '../sim/employment'
 import { Term } from './Research'
@@ -161,6 +162,15 @@ function Hiring({ row }: { row: Office }) {
               name="雇用保護"
               tip="地球の都市圏と、人口10万人・教育水準60%以上の安定した植民地が対象です。減産・休止時は新規採用を絞り、毎期約1.2%の自然退職と自発的な転職で調整します。倒産時は全員が職を失います。"
             />
+          </span>
+        )}
+        {!closed && e?.pit && (
+          <span>
+            <Term
+              name="輸出区画"
+              tip="ほかの天体への輸出のために、町向けの設備とは別に開いた採掘場です。倍率は、町向けの元の設備を1とした規模です。輸出の注文と採算に応じて増え、摩耗で毎年約6%減ります。"
+            />{' '}
+            <b>町向けの{pitShare(b, e).toFixed(1)}倍</b>
           </span>
         )}
         {!closed && e?.robots && (

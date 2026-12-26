@@ -15,6 +15,8 @@ import { investor, invest } from './investment'
 import type { Base, Business, World, Faction } from './types'
 
 type Loan = {
+  // For export pits, which go to the bank if the firm cannot pay.
+  pit?: boolean
   // Advanced against goods at sea and repaid when the buyer pays.
   cargo?: boolean
   bridge?: boolean
@@ -248,8 +250,14 @@ function service(w: World, f: Faction) {
     l.missed = principal + paid + 1e-9 < interest + due ? l.missed + 1 : 0
     if (l.missed >= 4) {
       bank.writeOff += l.balance
+      if (l.pit && x.pit) {
+        const left = Math.max(0, 1 - l.balance / Math.max(1e-9, x.pit.value))
+        x.pit.units *= left
+        x.pit.value *= left
+      }
       l.balance = 0
-      if (!l.bridge) x.expansion = Math.max(0, (x.expansion ?? 0) - extension)
+      if (!l.bridge && !l.pit)
+        x.expansion = Math.max(0, (x.expansion ?? 0) - extension)
       x.reason = l.bridge ? '運転資金の返済不能' : '返済不能で増設設備を償却'
       continue
     }
@@ -354,7 +362,9 @@ export function workout(w: World, b: Base) {
       const amount = Math.min(x.arrears, 0.4 * x.revenue, firmLimit(f))
       if (
         amount < 0.5 * x.arrears ||
-        bank.book.some((l) => !l.cargo && l.base === b.id && l.name === name)
+        bank.book.some(
+          (l) => !l.cargo && !l.pit && l.base === b.id && l.name === name,
+        )
       )
         continue
       lend(f, amount)
@@ -652,10 +662,31 @@ export function projectCredit(
   )
     return 0
   const old = bank.book.find(
-    (l) => !l.home && !l.cargo && l.base === b.id && l.name === name,
+    (l) => !l.home && !l.cargo && !l.pit && l.base === b.id && l.name === name,
   )
   if (old && (old.bridge || old.missed)) return 0
   return Math.max(0, firmLimit(f) * (1 - bank.stress) - (old?.balance ?? 0))
+}
+const ownPit = (b: Base, name: string) => (l: Loan) =>
+  !!l.pit && l.base === b.id && l.name === name
+export function pitCredit(b: Base, f: Faction, name: string) {
+  const bank = f.bank
+  if (!bank || bank.crisis) return 0
+  const old = bank.book.find(ownPit(b, name))
+  if (old?.missed) return 0
+  return Math.max(0, firmLimit(f) * (1 - bank.stress) - (old?.balance ?? 0))
+}
+export function borrowForPit(
+  b: Base,
+  f: Faction,
+  name: string,
+  amount: number,
+) {
+  advance(f, ownPit(b, name), {
+    ...contract(b, f.bank!, name, amount),
+    term: 40,
+    pit: true,
+  })
 }
 export function borrowForProject(
   b: Base,
@@ -665,10 +696,14 @@ export function borrowForProject(
   // Buildings and heavy equipment are financed over ten years.
   term: number | undefined = 40,
 ) {
-  advance(f, (l) => !l.home && !l.cargo && l.base === b.id && l.name === name, {
-    ...contract(b, f.bank!, name, amount),
-    term,
-  })
+  advance(
+    f,
+    (l) => !l.home && !l.cargo && !l.pit && l.base === b.id && l.name === name,
+    {
+      ...contract(b, f.bank!, name, amount),
+      term,
+    },
+  )
 }
 
 // A buyer on another body pays when the ship arrives, months after the maker
@@ -689,7 +724,8 @@ export function advanceCargo(
   for (const i of factoryItems(name))
     afloat += (b.plant?.afloat?.[i] ?? 0) * cargoShare(b, i)
   if (!(afloat > 0) && !x.advanced) return
-  const mine = (l: Loan) => !!l.cargo && l.base === b.id && l.name === name
+  const mine = (l: Loan) =>
+    !!l.cargo && l.base === b.id && l.name === name
   const old = bank.book.find(mine)
   let balance = old?.balance ?? 0
   const limit = cargoCover * afloat

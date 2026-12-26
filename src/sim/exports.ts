@@ -1,8 +1,10 @@
+import { growPit } from './pits'
+import { plantLines } from './pitLines'
 import { clamp, resources } from './core'
 import { factoryFor } from './factories'
 import { installed } from './industry'
 import { mined } from './ore'
-import { bidPrice, depletion, open, type Port } from './portQuotes'
+import { bidPrice, depletion, open, shortage, type Port } from './portQuotes'
 import { normal, products, siteRestriction } from './products'
 import { canExport } from './stability'
 import { separation } from './strategy'
@@ -23,6 +25,23 @@ export const cargoMonths = 3
 // in 300-year runs cost about 0.5 to 3. Only used to decide whom to ask.
 export function roughFreight(from: string, to: string, i: number) {
   return products[i].mass * (0.5 + 0.35 * separation(from, to))
+}
+
+type Buyer = {
+  port: Port
+  gap: number
+  flow: number
+  bid: number
+  own: number
+  ownCost: number
+  // Capacity of all mines that could serve it.
+  rivals: number
+}
+type Miner = {
+  from: Port
+  name: string
+  rated: number
+  sales: { buyer: Buyer; flow: number; net: number }[]
 }
 
 // Stock kept for merchants, on top of what the town needs for itself.
@@ -67,36 +86,78 @@ export function surveyExports(w: World) {
     b.plant.netback?.fill(0)
   }
   for (const i of items) {
-    const buyers: { port: Port; gap: number; bid: number }[] = []
+    const buyers: Buyer[] = []
     for (const port of ports) {
-      const gap = depletion(port, i)
-      if (gap > 0) buyers.push({ port, gap, bid: bidPrice(port, i) })
+      const gap = shortage(port, i)
+      if (!(gap > 0)) continue
+      const { used, made, price, productionCost } = port.plant
+      buyers.push({
+        port,
+        gap,
+        // What the port buys month after month, and its empty store in a year.
+        flow:
+          Math.max(0, used[i] - made[i]) + Math.max(0, depletion(port, i)) / 12,
+        bid: bidPrice(port, i),
+        // What it digs at a higher cost than that of the delivered ore.
+        own: Math.min(made[i], used[i]),
+        ownCost: Math.min(price[i], productionCost?.[i] ?? price[i]),
+        rivals: 0,
+      })
     }
     if (!buyers.length) continue
+    const miners: Miner[] = []
     for (const from of ports) {
       if (from.ring || !canExport(w, from)) continue
       let best = 0,
         gap = 0
-      for (const { port, gap: short, bid } of buyers) {
+      const sales: Miner['sales'] = []
+      for (const buyer of buyers) {
+        const { port, bid } = buyer
         if (port.bodyId === from.bodyId) continue
-        const net =
-          bid / (1 + tariff(w, from.ownerId, port.ownerId, i)) / caution -
-          roughFreight(from.bodyId, port.bodyId, i)
+        const duty = (1 + tariff(w, from.ownerId, port.ownerId, i)) * caution
+        const freight = roughFreight(from.bodyId, port.bodyId, i)
+        const net = bid / duty - freight
         const cost = from.plant.productionCost?.[i] ?? products[i].price
         if (!(net > cost)) continue
-        gap += short
+        gap += buyer.gap
+        const later = buyer.ownCost / duty - freight
+        const own = later > cost ? buyer.own : 0
+        const flow = buyer.flow + own
+        if (flow > 0)
+          sales.push({
+            buyer,
+            flow,
+            net: (buyer.flow * net + own * later) / flow,
+          })
         best = Math.max(best, net)
       }
       const f = w.factions[from.ownerId]
       if (!gap || siteRestriction(from, f, i)) continue
       // Ask for a little more than the present mine can dig, so that a paying
       // one has a reason to grow. Contracts already signed are counted apart.
-      const mine = from.businesses?.[factoryFor(i)!]
-      const rated = installed(from) * normal[i] * (1 + (mine?.expansion ?? 0))
+      const name = factoryFor(i)!
       const p = from.plant
+      // Automation and shifts can lift a working mine well above its size.
+      const rated = Math.max(
+        installed(from) * normal[i] * plantLines(from, from.businesses?.[name]),
+        p.available?.[i] ?? 0,
+      )
       const orders = (p.inquiries ??= Array<number>(15).fill(0))
       orders[i] = clamp(1.5 * rated - (from.supplyOrders?.[i] ?? 0), gap)
       ;(p.netback ??= Array<number>(15).fill(0))[i] = best
+      for (const { buyer } of sales) buyer.rivals += rated
+      miners.push({ from, name, rated, sales })
+    }
+    // All of them see the same shortage, so none may count on more than its part.
+    for (const { from, name, rated, sales } of miners) {
+      let room = 0,
+        value = 0
+      for (const { buyer, flow, net } of sales) {
+        const part = (flow * rated) / buyer.rivals
+        room += part
+        value += part * net
+      }
+      if (room > 0) growPit(w, from, i, name, room, value / room)
     }
   }
 }

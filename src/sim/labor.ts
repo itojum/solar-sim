@@ -1,3 +1,4 @@
+import { plantLines } from './pitLines'
 import { consumerIndex } from './cpi'
 import { staffingRatio, productivityPremium } from './automation'
 import { robotShare } from './robots'
@@ -457,8 +458,7 @@ export function recruit(b: Base, automation: number) {
             : Math.max(
                 1,
                 Math.round(
-                  ((vacancies(b, name, level) * 40) / hours) *
-                    (1 + (x.expansion ?? 0)),
+                  ((vacancies(b, name, level) * 40) / hours) * plantLines(b, x),
                 ),
               )
         : 0

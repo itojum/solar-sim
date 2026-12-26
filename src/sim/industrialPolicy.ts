@@ -1,3 +1,4 @@
+import { pitShare, plantLines } from './pitLines'
 import { advanceCargo } from './credit'
 import { dismiss } from './employment'
 import { installment } from './construction'
@@ -296,7 +297,7 @@ export function reviewFactories(
         normal[i] *
         item.price *
         0.012 *
-        (1 + (b.businesses?.[name]?.expansion ?? 0))
+        plantLines(b, b.businesses?.[name])
       if (siteRestriction(b, f, i)) continue
       const cost = rate ? p.productionCost![i] : updateProductionCost(b, f, i)
       const stock = p.stock[i],
@@ -306,7 +307,12 @@ export function reviewFactories(
       for (const [j, n] of recipe) inputs += n * p.price[j]
       if (target > stock && p.price[i] > inputs * 1.05) {
         wanted = true
-        materials += inputs * Math.min(scale * normal[i], target - stock)
+        materials +=
+          inputs *
+          Math.min(
+            scale * (1 + pitShare(b, b.businesses?.[name])) * normal[i],
+            target - stock,
+          )
         // Automated lines take in more than the size of the town suggests.
         batch +=
           inputs *
