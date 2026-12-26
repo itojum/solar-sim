@@ -3,8 +3,9 @@ import { axes, axisKeys, type Axis } from '../data/values'
 import { Demography } from './Demography'
 import { creditAmount } from './credits'
 import { Biography, Priorities } from './Observation'
-import { enterprises } from '../sim/factories'
+import { openFacilities } from './businessData'
 import { Living } from './Living'
+import { Note } from './Note'
 import { useState, type ReactNode } from 'react'
 import {
   ArrowUpRight,
@@ -14,10 +15,7 @@ import {
   UsersRound,
   Globe2,
   Microscope,
-  Radar,
-  Scale,
   Landmark,
-  Handshake,
   Rocket,
 } from 'lucide-react'
 import { Sovereignty } from './Sovereignty'
@@ -30,6 +28,8 @@ import { statusNames } from '../sim/stability'
 import { Research } from './Research'
 import { tree, knowledgeLink } from '../sim/technology'
 import { amount, date, names, FlagName, events } from './common'
+import { usePages } from './Pages'
+import { Part } from './Part'
 import './country.css'
 
 type LinkTo = (id: string) => void
@@ -178,7 +178,7 @@ function Recent({
   title: string
 }) {
   const rows = []
-  for (let i = w.chronicle.length - 1; i >= 0 && rows.length < 6; i--) {
+  for (let i = w.chronicle.length - 1; i >= 0 && rows.length < 3; i--) {
     const e = w.chronicle[i]
     if (!types.includes(e.kind) || !e.actors.includes(f.id)) continue
     const [label, Icon, color] = events[e.kind]
@@ -203,14 +203,8 @@ function Recent({
 }
 
 function Overview({ w, f, bases, goNation, goBody, goPage }: Profile) {
-  const [person, select] = useState('')
-  if (person && w.people[person]?.factionId === f.id)
-    return <Biography p={w.people[person]} w={w} back={() => select('')} />
   const capital = w.bases[f.capitalId]
   const [population, , tech, military] = stats(w, f.id)
-  const leaders = w.activePeople
-    .map((id) => w.people[id])
-    .filter((p) => p?.factionId === f.id && p.died === undefined)
   const living = bases.filter(active)
   const children = Object.values(w.factions).filter((c) => c.parentId === f.id)
   const currentWars = w.wars.filter(
@@ -218,184 +212,163 @@ function Overview({ w, f, bases, goNation, goBody, goPage }: Profile) {
   )
   return (
     <>
-      <Metrics
-        rows={[
-          [UsersRound, '居住人口', amount(population) + '人'],
-          [Landmark, '名目GDP / 年', money(w, f.accounts?.gdp)],
-          [Microscope, '技術水準', tech + ' / ' + techs.length * 5],
-          [Shield, '総合軍事力', military],
-        ]}
-      />
-      <Priorities f={f} />
-      <Living bases={bases} rate={w.usdPerCr ?? 1} />
-      <Demography w={w} bases={living} />
-      <div className="ctSplit">
-        <section className="ctBox">
-          <h3>
-            <FlagName f={f} />
-            {goPage && (
-              <button className="ctLink" onClick={() => goPage('外交')}>
-                外交を開く <ArrowUpRight />
-              </button>
-            )}
-          </h3>
-          <dl>
-            <div>
-              <dt>成立</dt>
-              <dd>{date(f.founded)}</dd>
-            </div>
-            <div>
-              <dt>首都</dt>
-              <dd>
-                {capital ? (
-                  <Place body={capital.bodyId} go={goBody}>
-                    {capital.name} ・ {names[capital.bodyId]}
-                  </Place>
-                ) : (
-                  '—'
-                )}
-              </dd>
-            </div>
-            <div>
-              <dt>領土</dt>
-              <dd>
-                {new Set(living.map((b) => b.bodyId)).size}天体 ・{' '}
-                {living.length}拠点
-              </dd>
-            </div>
-            <div>
-              <dt>現存施設</dt>
-              <dd>
-                <button
-                  className="ctLink"
-                  disabled={!goPage}
-                  onClick={() => goPage?.('施設')}
-                >
-                  {living.reduce((n, b) => n + enterprises(b).length, 0)} 件{' '}
-                  <ArrowUpRight />
+      <Part name="概況">
+        <Metrics
+          rows={[
+            [UsersRound, '居住人口', amount(population) + '人'],
+            [Landmark, '名目GDP / 年', money(w, f.accounts?.gdp)],
+            [Microscope, '技術水準', tech + ' / ' + techs.length * 5],
+            [Shield, '総合軍事力', military],
+          ]}
+        />
+        <Priorities f={f} />
+        <Living bases={bases} rate={w.usdPerCr ?? 1} />
+      </Part>
+      <Part name="人口">
+        {population ? (
+          <Demography w={w} bases={living} />
+        ) : (
+          <p className="an-note">居住者のいる拠点はありません。</p>
+        )}
+      </Part>
+      <Part name="政治">
+        <div className="ctSplit">
+          <section className="ctBox">
+            <h3>
+              <FlagName f={f} />
+              {goPage && (
+                <button className="ctLink" onClick={() => goPage('外交')}>
+                  外交を開く <ArrowUpRight />
                 </button>
-              </dd>
-            </div>
-            <div>
-              <dt>財政収支 / 年</dt>
-              <dd>
-                <button
-                  className="ctLink"
-                  disabled={!goPage}
-                  onClick={() => goPage?.('財政')}
-                >
-                  {f.budget ? money(w, f.budget.balance) : '初回決算前'}{' '}
-                  <ArrowUpRight />
-                </button>
-              </dd>
-            </div>
-            <div>
-              <dt>通商方針</dt>
-              <dd>{f.policy ?? stance(f)}</dd>
-            </div>
-            <div>
-              <dt>政体</dt>
-              <dd>{f.government?.name ?? '—'}</dd>
-            </div>
-            <div>
-              <dt>財政路線</dt>
-              <dd>{f.course?.name ?? '初回決算前'}</dd>
-            </div>
-            <div>
-              <dt>軍事状況</dt>
-              <dd>{currentWars.length ? '交戦中' : '平時'}</dd>
-            </div>
-            {f.parentId && w.factions[f.parentId] && (
+              )}
+            </h3>
+            <dl>
               <div>
-                <dt>独立元</dt>
+                <dt>成立</dt>
+                <dd>{date(f.founded)}</dd>
+              </div>
+              <div>
+                <dt>首都</dt>
                 <dd>
-                  <Nation f={w.factions[f.parentId]} go={goNation} />
+                  {capital ? (
+                    <Place body={capital.bodyId} go={goBody}>
+                      {capital.name} ・ {names[capital.bodyId]}
+                    </Place>
+                  ) : (
+                    '—'
+                  )}
                 </dd>
               </div>
-            )}
-            {children.length > 0 && (
               <div>
-                <dt>独立した国</dt>
+                <dt>領土</dt>
                 <dd>
-                  {children.map((c) => (
-                    <Nation key={c.id} f={c} go={goNation} />
-                  ))}
+                  {new Set(living.map((b) => b.bodyId)).size}天体 ・{' '}
+                  {living.length}拠点
                 </dd>
               </div>
-            )}
-          </dl>
-        </section>
-        <section className="ctBox">
-          <h3>国家の価値観</h3>
-          <p className="ctNote">
-            中央から離れた側の性質が強く、その国が選べる政策を決めます。
-          </p>
-          {axisKeys.map((k) => (
-            <ValueAxis key={k} axis={k} value={f.values[k]} color={f.color} />
-          ))}
-          <h3 className="ctPeople">
-            主要人物
-            {goPage && (
-              <button className="ctLink" onClick={() => goPage('主要人物')}>
-                人物一覧 <ArrowUpRight />
-              </button>
-            )}
-          </h3>
-          {leaders.length ? (
-            leaders.slice(0, 3).map((p) => (
-              <button
-                className="ctPerson"
-                key={p.id}
-                onClick={() => select(p.id)}
-              >
-                <span>{p.role}</span>
-                {p.name}
-                <small>{Math.floor((w.day - p.born) / YEAR)}歳</small>
-              </button>
-            ))
-          ) : (
-            <span className="ctMuted">現在、該当者はいません。</span>
-          )}
-        </section>
-      </div>
+              <div>
+                <dt>現存施設</dt>
+                <dd>
+                  <button
+                    className="ctLink"
+                    disabled={!goPage}
+                    onClick={() => goPage?.('施設')}
+                  >
+                    {openFacilities(w, living)} 件 <ArrowUpRight />
+                  </button>
+                </dd>
+              </div>
+              <div>
+                <dt>財政収支 / 年</dt>
+                <dd>
+                  <button
+                    className="ctLink"
+                    disabled={!goPage}
+                    onClick={() => goPage?.('財政')}
+                  >
+                    {f.budget ? money(w, f.budget.balance) : '初回決算前'}{' '}
+                    <ArrowUpRight />
+                  </button>
+                </dd>
+              </div>
+              <div>
+                <dt>通商方針</dt>
+                <dd>{f.policy ?? stance(f)}</dd>
+              </div>
+              <div>
+                <dt>政体</dt>
+                <dd>{f.government?.name ?? '—'}</dd>
+              </div>
+              <div>
+                <dt>財政路線</dt>
+                <dd>{f.course?.name ?? '初回決算前'}</dd>
+              </div>
+              <div>
+                <dt>軍事状況</dt>
+                <dd>{currentWars.length ? '交戦中' : '平時'}</dd>
+              </div>
+              {f.parentId && w.factions[f.parentId] && (
+                <div>
+                  <dt>独立元</dt>
+                  <dd>
+                    <Nation f={w.factions[f.parentId]} go={goNation} />
+                  </dd>
+                </div>
+              )}
+              {children.length > 0 && (
+                <div>
+                  <dt>独立した国</dt>
+                  <dd>
+                    {children.map((c) => (
+                      <Nation key={c.id} f={c} go={goNation} />
+                    ))}
+                  </dd>
+                </div>
+              )}
+            </dl>
+          </section>
+          <section className="ctBox">
+            <h3 title="中央から離れた側の性質が強く、その国が選べる政策を決めます。">
+              国家の価値観
+            </h3>
+            {axisKeys.map((k) => (
+              <ValueAxis key={k} axis={k} value={f.values[k]} color={f.color} />
+            ))}
+          </section>
+        </div>
+      </Part>
     </>
   )
 }
 
 function People({ w, f }: Pick<Profile, 'w' | 'f'>) {
   const [archive, setArchive] = useState(false)
-  const [page, move] = useState(0)
   const [person, select] = useState('')
-  if (person && w.people[person]?.factionId === f.id)
-    return <Biography p={w.people[person]} w={w} back={() => select('')} />
   const all = archive
     ? Object.values(w.people)
     : w.activePeople.map((id) => w.people[id])
   const people = all
     .filter((p) => p?.factionId === f.id && (p.died != null) === archive)
     .sort((a, b) => (b.died ?? b.born) - (a.died ?? a.born))
-  const count = Math.max(1, Math.ceil(people.length / 40))
-  const current = Math.min(page, count - 1)
+  const { rows, pager } = usePages(people, '人物', archive)
+  if (person && w.people[person]?.factionId === f.id)
+    return <Biography p={w.people[person]} w={w} back={() => select('')} />
   return (
     <>
       <div className="an-tools">
-        <strong>主要人物</strong>
-        <FlagName f={f} />
         <div className="an-switch">
           {['現役', '物故者・引退者'].map((name, i) => (
             <button
               key={name}
               aria-pressed={Boolean(i) === archive}
-              onClick={() => {
-                setArchive(Boolean(i))
-                move(0)
-              }}
+              onClick={() => setArchive(Boolean(i))}
             >
               {name}
             </button>
           ))}
         </div>
         <span>{people.length.toLocaleString('ja-JP')}人</span>
+        {pager}
       </div>
       {people.length ? (
         <div className="an-scroll">
@@ -414,7 +387,7 @@ function People({ w, f }: Pick<Profile, 'w' | 'f'>) {
               </tr>
             </thead>
             <tbody>
-              {people.slice(current * 40, current * 40 + 40).map((p) => (
+              {rows.map((p) => (
                 <tr key={p.id}>
                   <td>
                     <button className="watchLink" onClick={() => select(p.id)}>
@@ -433,25 +406,6 @@ function People({ w, f }: Pick<Profile, 'w' | 'f'>) {
       ) : (
         <p className="an-note">該当する人物の記録がありません。</p>
       )}
-      {count > 1 && (
-        <div className="an-tools">
-          <button
-            className="an-action"
-            disabled={current === 0}
-            onClick={() => move(current - 1)}
-          >
-            前へ
-          </button>
-          {current + 1} / {count}
-          <button
-            className="an-action"
-            disabled={current + 1 === count}
-            onClick={() => move(current + 1)}
-          >
-            次へ
-          </button>
-        </div>
-      )}
     </>
   )
 }
@@ -467,6 +421,7 @@ function Territory({ f, bases, goBody }: Profile) {
       Number(active(b)) - Number(active(a)) ||
       b.population - a.population,
   )
+  const { rows, pager } = usePages(sorted, '領土')
   return (
     <>
       <Metrics
@@ -481,6 +436,7 @@ function Territory({ f, bases, goBody }: Profile) {
           ],
         ]}
       />
+      {pager}
       <div className="an-scroll">
         <table>
           <thead>
@@ -492,16 +448,16 @@ function Territory({ f, bases, goBody }: Profile) {
                 '現況',
                 '人口',
                 '収容力',
-                '安定度',
-                '不満',
-                '独自性',
+                '安定度 / 100',
+                '不満 / 100',
+                '独自性 / 100',
               ].map((t) => (
                 <th key={t}>{t}</th>
               ))}
             </tr>
           </thead>
           <tbody>
-            {sorted.map((b) => (
+            {rows.map((b) => (
               <tr key={b.id} onClick={() => goBody(b.bodyId)}>
                 <td>
                   <button>
@@ -549,9 +505,6 @@ function Territory({ f, bases, goBody }: Profile) {
         </table>
       </div>
       {!bases.length && <p className="an-note">領有する拠点はありません。</p>}
-      <p className="an-note">
-        放棄した拠点は稼働拠点と収容力の集計から除きます。天体名を選ぶと、その天体の詳細を確認できます。
-      </p>
     </>
   )
 }
@@ -561,13 +514,13 @@ function Military({ w, f, bases, goNation, goBody }: Profile) {
     (s) => s.ownerId === f.id && s.kind === 'warship',
   )
   const wars = w.wars.filter((v) => v.attacker === f.id || v.defender === f.id)
+  const { rows, pager } = usePages(ships, '遠征艦隊')
   return (
     <>
       <Metrics
         rows={[
           [Shield, '総合軍事力', power(w, f)],
           [Rocket, '派遣中の艦隊', ships.length],
-          [Radar, '交戦中', wars.length + '件'],
           [Landmark, '国防費 / 年', money(w, f.budget?.defense)],
         ]}
       />
@@ -618,6 +571,7 @@ function Military({ w, f, bases, goNation, goBody }: Profile) {
       })}
       <section className="ctBox">
         <h3>遠征艦隊</h3>
+        {pager}
         {ships.length ? (
           <div className="an-scroll">
             <table>
@@ -636,7 +590,7 @@ function Military({ w, f, bases, goNation, goBody }: Profile) {
                 </tr>
               </thead>
               <tbody>
-                {ships.map((s) => {
+                {rows.map((s) => {
                   const id =
                     s.route?.to ?? w.bases[s.targetId ?? '']?.bodyId ?? s.bodyId
                   return (
@@ -730,37 +684,22 @@ function Diplomacy({ w, f, goNation, goBody, goPage }: Profile) {
       ),
     }))
     .sort((a, b) => b.relation - a.relation)
+  const { rows, pager } = usePages(others, '相手国', f.id)
+  // One line for the pacts that exist; six cards of zeros say nothing.
+  const pacts = [
+    '自由貿易協定',
+    '関税同盟',
+    '優遇貿易協定',
+    '宗主国・属国',
+    '全面禁輸',
+  ].flatMap((name) => {
+    const count = others.filter((r) => r.state === name).length
+    return count ? [name + ' ' + count + 'か国'] : []
+  })
   return (
     <>
-      <Metrics
-        rows={[
-          [
-            Handshake,
-            '自由貿易協定',
-            others.filter((r) => r.state === '自由貿易協定').length + 'か国',
-          ],
-          [
-            Scale,
-            '関税同盟',
-            others.filter((r) => r.state === '関税同盟').length + 'か国',
-          ],
-          [
-            Shield,
-            '全面禁輸',
-            others.filter((r) => r.state === '全面禁輸').length + 'か国',
-          ],
-          [Radar, '交戦相手', others.filter((r) => r.war).length + 'か国'],
-        ]}
-      />
-      <div className="ctTreatySummary">
-        <span>
-          優遇貿易協定 {others.filter((r) => r.state === '優遇貿易協定').length}
-          か国
-        </span>
-        <span>
-          宗主国・属国 {others.filter((r) => r.state === '宗主国・属国').length}
-          か国
-        </span>
+      <div className="an-tools">
+        <span>{pacts.join('　') || '締結中の協定はありません'}</span>
         {goPage && (
           <button
             type="button"
@@ -770,6 +709,7 @@ function Diplomacy({ w, f, goNation, goBody, goPage }: Profile) {
             協定の評価と品目別関税 <ArrowUpRight />
           </button>
         )}
+        {pager}
       </div>
       <div className="an-scroll">
         <table>
@@ -777,7 +717,7 @@ function Diplomacy({ w, f, goNation, goBody, goPage }: Profile) {
             <tr>
               {[
                 '相手国',
-                '外交関係',
+                '友好度（−100〜＋100）',
                 '通商関係',
                 '技術交流',
                 '相手国の通商方針',
@@ -788,7 +728,7 @@ function Diplomacy({ w, f, goNation, goBody, goPage }: Profile) {
             </tr>
           </thead>
           <tbody>
-            {others.map(({ other, relation, state, war }) => (
+            {rows.map(({ other, relation, state, war }) => (
               <tr key={other.id}>
                 <td>
                   <Nation f={other} go={goNation} />
@@ -832,9 +772,9 @@ function Diplomacy({ w, f, goNation, goBody, goPage }: Profile) {
           </tbody>
         </table>
       </div>
-      <p className="an-note">
+      <Note title="外交関係と技術交流の見方">
         外交関係は−100から＋100の範囲です。中央の目盛りは中立を表します。通商協定があり関係が＋50以上で共同研究、自由貿易以上で＋72以上なら防衛研究も対象になります。
-      </p>
+      </Note>
       <Recent
         title="最近の外交"
         w={w}
@@ -850,13 +790,15 @@ function Technology({ w, f, bases, goBody }: Profile) {
   return (
     <>
       <Research key={f.id} w={w} f={f} bases={bases} />
-      <Recent
-        w={w}
-        f={f}
-        goBody={goBody}
-        title="最近の研究成果"
-        types={['tech']}
-      />
+      <Part name="研究状況">
+        <Recent
+          w={w}
+          f={f}
+          goBody={goBody}
+          title="最近の研究成果"
+          types={['tech']}
+        />
+      </Part>
     </>
   )
 }
@@ -918,9 +860,6 @@ export function Country({
             : Overview
   return (
     <div className="ctReport">
-      {page === '外交' && (
-        <Sovereignty key={f.id} w={w} f={f} goNation={goNation} send={send} />
-      )}
       {!f.mergedInto && (
         <View
           w={w}
@@ -930,6 +869,9 @@ export function Country({
           goNation={goNation}
           goPage={goPage}
         />
+      )}
+      {page === '外交' && (
+        <Sovereignty key={f.id} w={w} f={f} goNation={goNation} send={send} />
       )}
     </div>
   )

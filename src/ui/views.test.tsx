@@ -112,6 +112,7 @@ it('separates market results from facility records on the selected body', async 
           section: '天体統計',
           body: 'moon',
           page,
+          part: page === '市場' ? '交易便' : undefined,
         })}
         navigate={noop}
         save={{ version: 1, world: w, series: [] }}

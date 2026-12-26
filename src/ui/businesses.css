@@ -11,7 +11,6 @@
 .bizHeading strong,
 .bizBar,
 .bizFilters,
-.bizPages,
 .bizName,
 .an .bizBoard th button {
   display: flex;
@@ -75,8 +74,7 @@
   flex-wrap: wrap;
   gap: 3px;
 }
-.bizFilters button,
-.bizPages button {
+.bizFilters button {
   padding: 6px 10px;
   border-radius: 5px;
   font-size: 13px;
@@ -128,14 +126,6 @@
 }
 .bizBoard [data-tone='red'] {
   color: #ff998f;
-}
-.bizPages button {
-  background: #182e44;
-  color: #9dddfa;
-  padding: 6px;
-}
-.bizBoard .an-scroll {
-  max-height: 430px;
 }
 .an .bizBoard :is(th, td) {
   text-align: left;
@@ -360,4 +350,62 @@
 }
 .bizHiring .bizStaff + .bizStaff {
   margin-top: 8px;
+}
+
+.bizBar {
+  padding: 9px 12px;
+  border: 1px solid var(--an-stroke);
+  border-radius: 7px;
+  background: #0b1929;
+}
+.bizBar label {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.bizBar .combo {
+  min-height: 34px;
+  font-size: 14px;
+}
+.bizBar .bizCount {
+  margin-left: auto;
+}
+.bizCount b {
+  font-size: 16px;
+  color: #f0f7ff;
+}
+.bizBar label,
+.bizCount {
+  white-space: nowrap;
+}
+.bizBar .combo {
+  width: auto;
+  max-width: 190px;
+}
+.bizBar .bizLaborFilter {
+  width: auto;
+  min-width: 0;
+  margin: 0;
+}
+.bizBar > label {
+  flex: none;
+}
+.bizBar > label .combo {
+  width: 160px;
+}
+.an .bizBoard:not(.bizDetail) tbody td {
+  padding-block: 4px;
+  line-height: 1.35;
+}
+.an .bizBoard .bizBar .combo {
+  white-space: nowrap;
+}
+@media (max-width: 1360px) {
+  .an .bizBoard:not(.bizDetail) :is(th, td) {
+    padding-inline: 6px;
+  }
+  .an .bizBoard:not(.bizDetail) .bizReason {
+    min-width: 0;
+    white-space: normal;
+  }
 }

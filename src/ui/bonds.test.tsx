@@ -26,7 +26,6 @@ it('shows credit risk, issuance, original lenders, maturity, relief and tax deci
     '国債と金融',
     '信用プレミアム',
     '3.1%',
-    '企業補助金',
     '金融機関',
     '家計',
     'うち借換',
@@ -42,6 +41,6 @@ it('shows credit risk, issuance, original lenders, maturity, relief and tax deci
   expect(detail).not.toMatch(/undefined|NaN|Infinity|米ドル/)
   expect(t.cash).toBe(179)
   const graphs = render('statistics')
-  expect(graphs).toContain('国債発行・借換')
+  expect(graphs).toContain('歳入・歳出の推移')
   expect(graphs).not.toContain('投資家別の国債保有')
 })

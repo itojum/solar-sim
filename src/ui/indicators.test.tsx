@@ -1,3 +1,4 @@
+import { briefing } from './briefing'
 import { expect, it } from 'vitest'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { START_DAY, createWorld } from '../sim'
@@ -100,19 +101,26 @@ it('shows consistent CPI, price changes and GDP growth in four scopes', () => {
       />,
     ),
   )
-  for (const html of views) {
+  for (const [i, html] of views.entries()) {
     for (const word of [
       '名目成長率',
       '実質成長率',
-      'インフレ率',
       'GDPデフレーター',
       '消費者物価指数',
       '35%',
-      '15%',
-      '10%',
-      '24期',
     ])
-      expect(html).toContain(word)
+      expect(html, word + i).toContain(word)
     expect(html).not.toMatch(/undefined|NaN|Infinity/)
   }
+  // Growth and inflation lead the page once, above its cards.
+  const values = briefing({
+    save,
+    section: '国別統計',
+    page: '経済',
+    part: '概況',
+    id: 'f0',
+    bases: [],
+    averaged: true,
+  }).map((x) => x.value)
+  expect(values).toEqual(expect.arrayContaining(['+15%', '+10%']))
 })

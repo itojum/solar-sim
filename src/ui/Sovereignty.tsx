@@ -76,6 +76,9 @@ export function Sovereignty({ w, f, goNation, send }: Props) {
       : a === 'vassalize' && !d?.canRequest
         ? d?.reason
         : ''
+  // Say who acts on whom: the reader may only be looking at this country.
+  const sentence = (a: Action) =>
+    lord.name + 'から' + subject.name + 'へ「' + verbs[a] + '」…'
   function control(a: Action) {
     return (
       <button
@@ -83,7 +86,7 @@ export function Sovereignty({ w, f, goNation, send }: Props) {
         disabled={!send || !!blocked(a)}
         onClick={() => confirm({ action: a, target: subject.id })}
       >
-        {verbs[a]}
+        {sentence(a)}
       </button>
     )
   }
@@ -196,7 +199,14 @@ export function Sovereignty({ w, f, goNation, send }: Props) {
               平時に経済依存度40%以上で要求でき、受諾評価60点以上で成立します。友好度や価値観の一致で受諾評価は上がり、自治志向が強いと下がります。戦争で属国を持たない独立国の首都を攻略すると、講和時に属国化できます。
             </p>
           )}
-          <div className="svRow">
+          <div className="svOrders">
+            <div>
+              <strong>介入</strong>
+              <span>
+                あなたが{lord.name}
+                に行動を促します。次の画面で確認するまで実行しません。
+              </span>
+            </div>
             <span className="svReason">
               {isSubject
                 ? d.mergeReason || '合併可能'
@@ -248,7 +258,7 @@ export function Sovereignty({ w, f, goNation, send }: Props) {
                     confirm(undefined)
                   }}
                 >
-                  実行する
+                  介入を実行
                 </button>
               </div>
             </div>

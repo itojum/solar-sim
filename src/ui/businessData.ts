@@ -176,7 +176,8 @@ export function staffing(entry?: Business) {
   const target = entry?.openings ?? entry?.jobs
   return target && entry?.workers != null ? entry.workers / target : undefined
 }
-export { creditAmount as pay } from './credits'
+// Pay never reads as nothing: a very low wage is still a wage.
+export { fineAmount as pay } from './credits'
 
 export const laborTypes = [
   '全区分',
@@ -198,3 +199,7 @@ export function retained(entry?: Business) {
     ? 0
     : Math.max(0, entry.workers - entry.openings)
 }
+
+// Closed plants stay on the books as records, never in a count of facilities.
+export const openFacilities = (w: World, bases: Base[]) =>
+  enterpriseLedger(w, bases).rows.filter((r) => r.state !== '閉鎖').length
