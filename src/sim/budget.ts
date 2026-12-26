@@ -77,6 +77,13 @@ function follow(prior: number | undefined, done = 0, cap = 0) {
 }
 const weight = (b: Base) =>
   b.unmanned ? 0 : b.population + 0.8 * (b.labor?.unemployed ?? 0)
+// Annual cost of replacing half the local reference wage above 6% joblessness.
+// Evaluate each settlement before aggregation: a large city can hide a slump.
+function incomeSupport(b: Base) {
+  const l = b.labor
+  if (b.unmanned || !l || !b.population) return 0
+  return (Math.max(0, l.unemployed - 0.06 * l.force) * l.reference * 0.5) / dt
+}
 // The income tax a government would set without a cut paid from savings.
 function regularRate(
   leverage: number,
@@ -124,6 +131,7 @@ export function closeBudget(w: World) {
       allocation = 0,
       subsidy = 0,
       recipients = 0,
+      support = 0,
       force = 0,
       jobless = 0
     for (const b of homes) {
@@ -131,6 +139,7 @@ export function closeBudget(w: World) {
       allocation += (b.academy?.allowance ?? 0) / dt
       subsidy += (b.subsidy ?? 0) / dt
       recipients += weight(b)
+      support += incomeSupport(b)
       if (b.unmanned || !b.labor) continue
       premiums += (b.insurance?.premiums ?? 0) / dt
       payouts += (b.insurance?.payouts ?? 0) / dt
@@ -180,6 +189,7 @@ export function closeBudget(w: World) {
       allocation,
       subsidy,
       recipients,
+      support,
       unemployment,
       corporate,
       consumption,
@@ -214,6 +224,7 @@ export function closeBudget(w: World) {
       allocation,
       subsidy,
       recipients,
+      support,
       unemployment,
       corporate,
       consumption,
@@ -250,14 +261,12 @@ export function closeBudget(w: World) {
         ? nextRate(current, need, taxCut / Math.max(1, taxablePayroll))
         : current
     const slowdown = clamp(1 - g / Math.max(1, trend), 0.2)
-    const relief =
-      fragile || leverage >= 1.05
-        ? 0
-        : trend *
-          clamp(
-            0.065 * slowdown + 0.04 * Math.max(0, unemployment - 0.06),
-            0.012,
-          )
+    const canRespond = !fragile && leverage < 1.05
+    const relief = canRespond
+      ? Math.min(0.012 * trend, 0.065 * slowdown * trend + support)
+      : 0
+    // Reassign existing programme funds above the cap, never spend them twice.
+    const targeted = canRespond ? Math.min(support, relief + room - taxCut) : 0
     const stance =
       0.005 +
       0.00017 * f.values.military +
@@ -325,19 +334,24 @@ export function closeBudget(w: World) {
           ? '戦時支出'
           : fragile || leverage > 0.9 || service > 0.22
             ? '財政再建'
-            : relief > 0.001 * trend
+            : Math.max(relief, targeted) > 0.001 * trend
               ? '景気対策'
               : f.course!.name
-    finance.stimulus = planned > 0 ? relief * (executed / planned) : 0
+    const fill = planned > 0 ? executed / planned : 0
+    const directed = Math.min(planned, targeted) * fill
+    finance.stimulus = Math.min(planned, Math.max(relief, targeted)) * fill
     const infrastructureWeight =
-      capitalWeight + (finance.stimulus / Math.max(1, trend)) * 6
+      capitalWeight + ((finance.stimulus - directed) / Math.max(1, trend)) * 6
     const unit =
-      executed / (defenseWeight + infrastructureWeight + socialWeight)
-    const social = unit * socialWeight
+      (executed - directed) /
+      (defenseWeight + infrastructureWeight + socialWeight)
+    const social = unit * socialWeight + directed
     if (recipients > 0)
       for (const b of homes) {
         const share = dt * (weight(b) / recipients)
-        b.transfer = social * share
+        b.transfer =
+          unit * socialWeight * share +
+          (directed ? directed * dt * (incomeSupport(b) / support) : 0)
         // Soldiers, administrators and site staff are paid wages.
         b.publicPay =
           (unit * defenseWeight + unit * infrastructureWeight) *
