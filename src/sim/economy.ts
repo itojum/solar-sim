@@ -1,3 +1,4 @@
+import { batchDays, resumeBatch } from './operationBatch'
 import { invalidateBases } from './baseIndex'
 import { diggingAt } from './ore'
 import { equipColony, localTech } from './localTech'
@@ -131,6 +132,7 @@ export function found(...site: Parameters<typeof outline>) {
 // Rates are corrected every 30 days and whenever a facility, owner or population changes.
 // In daily updates each stock is actual inventory, limited by available storage.
 export function refresh(b: Base, f: Faction, opening?: number[]) {
+  b.operationBatch = undefined
   const available = opening ?? b.plant?.available
   if (b.labor) reconcileWorkforce(b)
   if (b.status === 'abandoned') {
@@ -317,7 +319,8 @@ function limitRefining(b: Base, available: number[]) {
   }
 }
 // Fixed keys avoid polymorphic property accesses in the innermost loop (~12M per 200y).
-export function economy(b: Base, day: number) {
+export function economy(b: Base, day: number, underAttack = false) {
+  if (underAttack || b.status === 'abandoned') b.operationBatch = undefined
   weather(b, day)
   if (b.status === 'abandoned') return
   const s = b.stock,
@@ -328,17 +331,30 @@ export function economy(b: Base, day: number) {
     energy = s.energy,
     food = s.food,
     fuel = s.fuel
-  dispatchGrid(b, day)
-  const idle = 1 - dailyLoad(b)
+  const plan = b.operationBatch
+  const light = b.energyDelta
+  const charge = b.grid?.charge
+  const reuse = plan && resumeBatch(b, day, plan)
+  if (!reuse) dispatchGrid(b, day)
+  const idle = reuse ? 0 : 1 - dailyLoad(b)
   const cycle = b.cycles
   const scale = Math.max(0.02, b.population / 1000)
   const needs = data.resources
-  const householdWater = b.unmanned
-    ? miningDemand.water
-    : needs.water.demand * scale * usage(b, 0)
-  const householdEnergy = needs.energy.demand * scale * usage(b, 2)
-  const householdFood = needs.food.demand * scale * usage(b, 3)
-  if (cycle) operateSupply(b, cycle, 1 - idle, householdWater)
+  const householdWater = reuse
+    ? plan.waterDemand
+    : b.unmanned
+      ? miningDemand.water
+      : needs.water.demand * scale * usage(b, 0)
+  const householdEnergy = reuse
+    ? plan.powerDemand
+    : needs.energy.demand * scale * usage(b, 2)
+  const householdFood = reuse
+    ? plan.foodDemand
+    : needs.food.demand * scale * usage(b, 3)
+  const householdFuel = reuse
+    ? plan.fuelDemand
+    : needs.fuel.demand * scale * usage(b, 4)
+  if (cycle && !reuse) operateSupply(b, cycle, 1 - idle, householdWater)
   if (idle && b.industrialInputs) {
     const cost = b.industrialInputs
     s.water += idle * cost.water
@@ -438,7 +454,7 @@ export function economy(b: Base, day: number) {
       s.fuel - fuel,
       Math.max(
         0,
-        (demand?.fuel ?? needs.fuel.demand * scale * usage(b, 4)) -
+        (demand?.fuel ?? householdFuel) -
           Math.max(
             0,
             -(fuel - (b.grid?.fuel ?? 0) + v.fuel + idle * (cost?.fuel ?? 0)),
@@ -448,6 +464,57 @@ export function economy(b: Base, day: number) {
       b.unmanned,
     )
   }
+  // Keep the next shift only when even the uncapped costs fit in the
+  // remaining stores. A delivery or departure breaks the stock snapshot.
+  const days =
+    underAttack || idle || b.grid?.charge !== charge || (cycle?.load ?? 1) !== 1
+      ? 1
+      : reuse
+        ? plan.until - day + 1
+        : batchDays(b, day)
+  if (
+    days > 1 &&
+    !dry &&
+    !outage &&
+    !missing &&
+    b.grid &&
+    s.water >
+      (b.industrialInputs?.water ?? 0) +
+        b.grid.feed +
+        (cycle?.waterInput ?? 0) +
+        householdWater &&
+    s.energy >
+      Math.max(b.industrialInputs?.energy ?? 0, -v.energy - b.energyDelta) +
+        (cycle?.powerInput ?? 0) &&
+    s.fuel > b.grid.fuel + (b.industrialInputs?.fuel ?? 0)
+  ) {
+    const next = reuse
+      ? plan
+      : {
+          until: day + days - 1,
+          daylight: b.weather.daylight,
+          light,
+          energy: b.energyDelta,
+          food: b.foodDelta,
+          waterDemand: householdWater,
+          powerDemand: householdEnergy,
+          foodDemand: householdFood,
+          fuelDemand: householdFuel,
+          water: 0,
+          power: 0,
+          fuel: 0,
+          meals: 0,
+          population: 0,
+          next: 0,
+        }
+    next.next = day + 1
+    next.water = s.water
+    next.power = s.energy
+    next.fuel = s.fuel
+    next.meals = s.food
+    next.population = b.population
+    b.operationBatch = next
+  } else b.operationBatch = undefined
   if (b.unmanned) return
   const hungry =
     clamp(dry / Math.max(1e-9, householdWater), 1) +
@@ -470,6 +537,7 @@ export function economy(b: Base, day: number) {
       b.growth -
       hungry * (b.kind === 'colony' ? 0.00047 : 0.00016) * b.population,
   )
+  if (b.operationBatch) b.operationBatch.population = b.population
   const d = b.demography
   if (d) {
     d.births += d.dailyBirth

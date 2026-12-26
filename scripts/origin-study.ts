@@ -5,11 +5,26 @@ import { costBreakdown } from '../src/sim/costing'
 import { processRecipe, products } from '../src/sim/products'
 import { factoryFor } from '../src/sim/factories'
 import type { World } from '../src/sim/types'
+import { processedInput } from '../src/sim/portQuotes'
 
 function study(w: World) {
   const towns = Object.values(w.bases).filter(
     (b) => b.plant && b.status !== 'abandoned',
   )
+  // Compare the same basket in saves from either version. Ignore ties.
+  const cities = towns.filter((b) => b.bodyId === 'earth')
+  const leaders = products.flatMap(({ name }, i) => {
+    if (!processedInput(i)) return []
+    const ranked = cities
+      .filter((b) => b.plant!.made[i] > 0)
+      .sort((a, b) => b.plant!.made[i] - a.plant!.made[i])
+    const [first, second] = ranked
+    const leader =
+      first && first.plant!.made[i] !== second?.plant?.made[i]
+        ? first
+        : undefined
+    return [{ name, city: leader?.name, id: leader?.id }]
+  })
   const nations = Object.values(w.factions)
     .filter((f) => !f.mergedInto && f.accounts)
     .sort((a, b) => b.accounts!.real - a.accounts!.real)
@@ -91,6 +106,7 @@ function study(w: World) {
   }
   return {
     seed: w.seed,
+    leaders,
     day: w.day,
     earth: region(true),
     space: region(false),
