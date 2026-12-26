@@ -140,6 +140,7 @@ it('keeps up a slip for its ships, not for the city around it', () => {
   expect(equipmentUpkeep(b, 5)).toBeCloseTo(4 * one)
 })
 
+// 20都市の世界を2つ進め、全状態を照合する。CIで5秒を超えることがある。
 it('restores slips, backlog and hails from a save and continues identically', () => {
   const w = createWorld(0)
   for (let i = 0; i < 400; i++) step(w)
@@ -156,7 +157,7 @@ it('restores slips, backlog and hails from a save and continues identically', ()
   // set again, so only the order of the keys may differ.
   const saved = (x: typeof w) => JSON.parse(JSON.stringify(x)) as typeof w
   expect(saved(copy)).toEqual(saved(w))
-})
+}, 15_000)
 
 it('retires surplus slips sooner under distress while preserving mission capacity', () => {
   const { w, b, f } = fixture()
