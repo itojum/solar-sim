@@ -1,3 +1,4 @@
+import { diggingAt } from './ore'
 import { facilityName } from './factories'
 import { dome } from './habitat'
 import { resources } from './core'
@@ -60,7 +61,7 @@ function meteredBills(
   const usable = g ? g.solar + g.firm : 0
   const needs = [0, 0, 0, 0, 0]
   if (i === 0) {
-    needs[1] = 0.012 * p.made[1]
+    needs[1] = 0.012 * diggingAt(b, 1) * p.made[1]
     if (c) {
       needs[3] = c.farmWater * p.made[3]
       needs[4] = c.fuelWater * p.made[4]
@@ -74,7 +75,7 @@ function meteredBills(
       needs[4] = c.fuelPower * p.made[4]
     }
   } else if (i === 4) {
-    needs[1] = 0.008 * p.made[1]
+    needs[1] = 0.008 * diggingAt(b, 1) * p.made[1]
     if (g && usable > 0) needs[2] = (g.fuel / usable) * p.made[2]
   }
   let sum = 0

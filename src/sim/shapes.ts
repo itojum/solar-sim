@@ -54,6 +54,7 @@ export function layOutBusiness(x: Business): Business {
     originalBase: x.originalBase,
     investor: x.investor,
     outside: x.outside,
+    robots: x.robots,
     newHire: x.newHire,
     closedDay: x.closedDay,
     converted: x.converted,

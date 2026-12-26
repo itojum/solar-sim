@@ -107,6 +107,7 @@ it('buys a settlers’ ship from a foreign yard and pays its treasury', () => {
   expect(received).toBeGreaterThan(0)
   expect(paid).toBeGreaterThan(received)
   expect(paid).toBeCloseTo(f.settlementBill! - bills, 4)
+  expect(seller.yardReceipts).toBeCloseTo(received, 4)
   expect(yard.stock.metal).toBeLessThan(metal)
   expect(yard.buildUntil).toBe(booking!.ready)
   expect(origin.buildUntil).toBeUndefined()

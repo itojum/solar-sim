@@ -22,6 +22,8 @@ import type { Base, World } from './types'
 
 export type Budget = Partial<SubjectFlows> & {
   revenue: number
+  // Ships built for other states
+  yardSales?: number
   income: number
   taxablePayroll?: number
   corporate: number
@@ -356,6 +358,9 @@ export function closeBudget(w: World) {
     // Expeditions were paid at departure. Here they only enter the accounts.
     const settlement = (f.settlementBill ?? 0) / dt
     delete f.settlementBill
+    // Paid in at the order, like the bill above on the buyer's side.
+    const yardSales = (f.yardReceipts ?? 0) / dt
+    delete f.yardReceipts
     const actual =
       spending - arms - works + defense + infrastructure + settlement
     f.budget = {
@@ -367,7 +372,8 @@ export function closeBudget(w: World) {
       corporate,
       consumption,
       customs,
-      revenue: revenue + flows.investmentIncome,
+      yardSales,
+      revenue: revenue + flows.investmentIncome + yardSales,
       defense,
       research,
       researchLimit:
@@ -381,7 +387,7 @@ export function closeBudget(w: World) {
       subsidy,
       interest: auction.interest,
       spending: actual + flows.externalWorks,
-      balance: revenue - actual,
+      balance: revenue + yardSales - actual,
       trend,
       writeOff,
       stress,
@@ -441,6 +447,7 @@ export function mergeBudget(a: Budget, b: Budget, day: number) {
   a.payouts = (a.payouts ?? 0) + (b.payouts ?? 0)
   a.subsidy = (a.subsidy ?? 0) + (b.subsidy ?? 0)
   a.settlement = (a.settlement ?? 0) + (b.settlement ?? 0)
+  a.yardSales = (a.yardSales ?? 0) + (b.yardSales ?? 0)
   a.nextIncomeRate = nextIncomeRate
   a.finance = finance
 }

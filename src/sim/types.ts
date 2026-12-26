@@ -30,6 +30,8 @@ export type Faction = {
   landingReview?: number
   // Expeditions bought since the last budget, already paid by the treasury.
   settlementBill?: number
+  // Ships built for other states since the last budget, already in the treasury.
+  yardReceipts?: number
   expansionReview?: number
   monitor?: import('./observation').Monitor
   subsidyBudget?: {
@@ -121,6 +123,9 @@ export type Business = {
   // Paid-in capital held by the institutional investors of each country.
   outside?: Record<string, number>
   investor?: string
+  // Work cells bought to cover posts nobody fills: units in service, book value,
+  // and the fraction of posts they cover.
+  robots?: { units: number; value: number; share: number }
   expansion?: number
   hours?: number
   disbursed?: number
@@ -348,6 +353,8 @@ export type Ship = {
   // that go back to the home port
   savings?: number[]
   fare?: number
+  // Who paid that fare. Absent on ships of older saves.
+  fareShares?: import('./fareShares').Shares
   berths?: number
   travel?: 'migration' | 'tour' | 'return'
   stayUntil?: number
@@ -464,6 +471,8 @@ export type World = {
   plants?: boolean
   // Merchants are paid for exports that no local maker booked.
   exportsPaid?: boolean
+  // Output of each mined product since mining began, by body, in game units.
+  extraction?: Record<string, number[]>
   basePrices?: number[]
   serviceBasePrices?: number[]
   // Price basis and running totals of the chain-linked real GDP

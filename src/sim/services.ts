@@ -216,6 +216,7 @@ function visits(b: Base, name: Service, quality: number, hours: number) {
       (name === '医療' ? 1 + 0.52 * medicalEfficiency(b) : 1 + 0.025 * skill)) /
       staffingRatio(name, methodAutomation(b, name, 1))) *
       retrofitRate(b, name) *
+      (1 / (1 - (b.businesses?.[name]?.robots?.share ?? 0))) *
       (1 + (b.businesses?.[name]?.expansion ?? 0)) *
       (1 + 0.4 * (b.households?.spillover ?? 0))) /
     complexity

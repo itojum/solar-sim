@@ -1,3 +1,4 @@
+import { diggingAt } from './ore'
 import { governmentBids } from './procurement'
 import { material } from './materialId'
 import { homeRepairs } from './building'
@@ -545,8 +546,20 @@ const generations = Array.from({ length: 6 }, (_, level) =>
   products.map((item, i) => ({ recipe: compileMethod(item.recipe, level, i) })),
 )
 const active = generations[1].slice()
+// Poorer ore takes more power, fuel and water. Written over for each site.
+const digs = products
+  .slice(0, 15)
+  .map((item) => ({
+    recipe: item.recipe.map(([r, n]) => [r, n] as [number, number]),
+  }))
+function digRecipe(b: Base, i: number) {
+  const work = diggingAt(b, i)
+  return work === 1
+    ? products[i].recipe
+    : products[i].recipe.map(([r, n]) => [r, n * work] as [number, number])
+}
 export function processRecipe(b: Base, i: number) {
-  if (i < 15) return products[i].recipe
+  if (i < 15) return digRecipe(b, i)
   const level = methodAutomation(b, factoryFor(i)!, 1)
   return i === material
     ? buildRecipes[b.buildMethod ?? 0][level].recipe
@@ -629,13 +642,19 @@ function forecast(b: Base, f: Faction, lines: number, init: boolean) {
   const p = b.plant!
   publicBid.fill(0)
   const yards = shipyardLevel(b)
-  replacements.order(b, lines)
+  replacements.order(b, lines, products[26].price, init ? undefined : f)
   const works = init ? 0 : materialOrders(b)
   if (!init) chooseBuildMethod(b, f)
   const arms = (0.45 + f.values.military / 90) * (b.blockade ? 2.4 : 1)
   for (let i = 5; i < 40; i++) {
     enabled[i] = productionRestriction(b, f, i) ? 0 : 1
     let demand = capital[i] * lines
+    if (i < 15) {
+      const work = diggingAt(b, i)
+      for (let k = 0; k < digs[i].recipe.length; k++)
+        digs[i].recipe[k][1] = products[i].recipe[k][1] * work
+      active[i] = digs[i]
+    }
     if (b.unmanned && (i === 20 || i === 27 || i === 37 || i === 38)) demand = 0
     if (i >= 15)
       active[i] =
@@ -675,6 +694,15 @@ function forecast(b: Base, f: Faction, lines: number, init: boolean) {
   }
   for (let i = 5; i < 40; i++) orders[i] += publicBid[i]
   wanted.set(orders)
+  // Firms that would buy robots at a normal price, but not at a port that has
+  // none, still give traders a reason to bring some.
+  if (p.robotBid !== undefined) delete p.robotBid
+  const queue = replacements.waiting()
+  if (!init && queue.units) {
+    // The port bids what most of its customers can pay.
+    if (queue.units > wanted[26]) p.robotBid = queue.worth
+    wanted[26] += queue.units
+  }
   wanted[material] += works
   if (!init) wanted[material] += homeRepairs(b) + repairUnits(b, f)
   if (init || (b.grid?.tech && b.grid.tech >= 3))
@@ -903,6 +931,7 @@ export function manufacture(
       commercial *
       rate *
       (1 + 0.8 * savedHours) *
+      (i < 15 ? 1 / diggingAt(b, i) : 1) *
       (1 + 0.35 * (h?.spillover ?? 0)) *
       (1 + 0.25 * (b.equipment?.[factory]?.cluster ?? 0))
     // Product IDs are in recipe order. A downstream line can use material
@@ -1074,7 +1103,11 @@ export function manufacture(
       (p.freight ??= Array(products.length).fill(0))[i] = unit
     p.price[i] =
       localQuote(exFreight, quote, shortage > 0.15 || stockRatio < 0.15) + unit
+    // Robots already in store go to the firms waiting for them, though never
+    // below cost. Holding out for more would leave them on the shelf.
+    if (i === 26 && p.robotBid !== undefined && p.stock[i] > 0)
+      p.price[i] = Math.min(p.price[i], Math.max(p.unitCost![i], p.robotBid))
   }
-  replacements.settle(b)
+  replacements.settle(b, f)
   p.welfare = needs ? clamp(served / needs, 1) : 1
 }

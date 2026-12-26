@@ -35,6 +35,7 @@ const flows = [
   'taxablePayroll',
 ] as const
 const transfers = [
+  'yardSales',
   'tributeIncome',
   'grantIncome',
   'investmentIncome',

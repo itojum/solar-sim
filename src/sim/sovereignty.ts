@@ -255,6 +255,10 @@ function absorb(w: World, old: Faction, heir: Faction) {
     heir.settlementBill = (heir.settlementBill ?? 0) + old.settlementBill
     delete old.settlementBill
   }
+  if (old.yardReceipts) {
+    heir.yardReceipts = (heir.yardReceipts ?? 0) + old.yardReceipts
+    delete old.yardReceipts
+  }
   old.mergedAt = w.day
 }
 

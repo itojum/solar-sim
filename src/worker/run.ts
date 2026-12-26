@@ -15,6 +15,7 @@ import { upgradeResearchSave } from '../sim/researchSave'
 import {
   dropUnpaidExports,
   equipKilns,
+  estimateDeposits,
   migrateSettlements,
   renewBookings,
 } from '../sim/migrate'
@@ -250,6 +251,7 @@ function begin(seed: number, save?: Save) {
     initializeAccounts(w)
     equipKilns(w)
     dropUnpaidExports(w)
+    estimateDeposits(w)
     const opening = restoreCalibration(w, createWorld)
     const first = save.series[0]
     if (opening && first?.day === opening.day) {
