@@ -683,10 +683,13 @@ function unload(w: World, s: Ship, route: Route) {
     )
       continue
     if (r === 'food' && !s.trade && !s.quote && !s.contract) {
-      // Relief and settler ships carry preserved food.
+      // Settlers keep their entire nonperishable supply. Only relief tops up to target.
       if (b.unmanned) continue
       initializePlant(w, b)
-      const units = Math.min(s.cargo.food, pantryRoom(b))
+      const units =
+        s.kind === 'colony'
+          ? s.cargo.food
+          : Math.min(s.cargo.food, pantryRoom(b))
       if (!(units > 0)) continue
       b.plant!.stock[rations] += units
       flows.food += units
