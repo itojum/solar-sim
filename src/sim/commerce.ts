@@ -48,6 +48,9 @@ import type { Goods, Ship, World } from './types'
 import { voyageRisk } from './voyage'
 
 export type Contract = {
+  // Goods and voyage supplies at the port's prices on the day of departure.
+  goodsCr?: number
+  materialsCr?: number
   sharedCr?: number
   item: number
   quantity: number
@@ -413,6 +416,7 @@ function shipOrder(w: World, order: Offer, pending: number, budget: number) {
         : '運航資材不足',
     )
   let expenses = plan.crewCr + plan.depotCr
+  let materials = plan.depotCr
   for (let i = 0; i < 5; i++) {
     const res = resources[i]
     if (
@@ -421,6 +425,7 @@ function shipOrder(w: World, order: Offer, pending: number, budget: number) {
     )
       return false
     expenses += cost[res] * (from.plant.unitCost?.[i] ?? from.plant.price[i])
+    materials += cost[res] * from.plant.price[i]
   }
   const preview: Ship = {
     kind: 'cargo',
@@ -454,6 +459,7 @@ function shipOrder(w: World, order: Offer, pending: number, budget: number) {
   )
   if (!contract || contract.cost > budget)
     return hold(from, w.day, !contract ? '運賃込みで採算割れ' : '信用枠不足')
+  contract.materialsCr = materials
   load(from, none, cost)
   for (let i = 0; i < 5; i++) from.plant.stock[i] = from.stock[resources[i]]
   add(from, item, -quantity)
@@ -511,6 +517,7 @@ function makeContract(
     cost: procurement + expenses,
     quality: from.plant.quality?.[item] ?? 1,
     procurement,
+    goodsCr: from.plant.price[item] * quantity,
     unitCost,
     embeddedFreight,
     upstreamFreightCr: embeddedFreight * quantity,
@@ -595,6 +602,10 @@ export function loadBackhaul(w: World, ship: Ship) {
   if (!best) return
   const { contract, cost } = best,
     { item, quantity } = contract
+  contract.materialsCr = resources.reduce(
+    (sum, r, i) => sum + cost[r] * from.plant.price[i],
+    0,
+  )
   load(from, empty(), cost)
   for (let i = 0; i < 5; i++) from.plant.stock[i] = from.stock[resources[i]]
   add(from, item, -quantity)
@@ -648,5 +659,9 @@ export function settleContract(w: World, s: Ship, success: boolean): void {
     c.upstreamFreightCr,
     c.sharedCr ? { owner: s.ownerId, amount: c.sharedCr } : undefined,
     c.quality ?? 1,
+    c.goodsCr ?? c.procurement ?? c.cost,
+    // Contracts signed before materials were recorded: charge every expense.
+    c.materialsCr ??
+      Math.max(0, c.cost - (c.procurement ?? c.cost) - (c.sharedCr ?? 0)),
   )
 }

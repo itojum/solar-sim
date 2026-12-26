@@ -23,6 +23,8 @@ function estimate(source: Accounts): Accounts {
     sectors: source.sectors,
     gross: source.gross,
     intermediate: source.intermediate,
+    tradeOutput: source.tradeOutput ?? 0,
+    tradeInputs: source.tradeInputs ?? 0,
     customs: 0,
     imports: 0,
     exports: 0,
@@ -65,7 +67,14 @@ export function calibrateOpening(w: World, coldStep?: (w: World) => void) {
     return
   }
   const sums: Record<string, Accounts> = {}
-  const fields = ['gross', 'intermediate', 'gdp', 'real'] as const
+  const fields = [
+    'gross',
+    'intermediate',
+    'gdp',
+    'real',
+    'tradeOutput',
+    'tradeInputs',
+  ] as const
 
   const sites = Object.values(sim.bases)
   for (let period = 0; period < 24; period++) {
@@ -98,9 +107,11 @@ export function calibrateOpening(w: World, coldStep?: (w: World) => void) {
         gdp: 0,
         intermediate: 0,
         real: 0,
+        tradeOutput: 0,
+        tradeInputs: 0,
         sectors: Array(12).fill(0),
       })
-      for (const key of fields) sum[key] += a[key] / 12
+      for (const key of fields) sum[key] = sum[key]! + (a[key] ?? 0) / 12
       if (a.sectors)
         for (let i = 0; i < 12; i++) sum.sectors![i] += a.sectors[i] / 12
     }
@@ -115,7 +126,7 @@ export function calibrateOpening(w: World, coldStep?: (w: World) => void) {
   for (const b of sites) {
     b.accounts = sums[b.id]
     for (const a of [total, sim.factions[b.ownerId].accounts!]) {
-      for (const k of fields) a[k] += b.accounts[k]
+      for (const k of fields) a[k] = a[k]! + b.accounts[k]!
       for (let i = 0; i < 12; i++) a.sectors![i] += b.accounts.sectors![i]
     }
     const target = w.bases[b.id]
