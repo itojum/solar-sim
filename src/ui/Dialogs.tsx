@@ -313,7 +313,9 @@ export function Settings({
         </a>
         。南半球の黒い範囲は未観測域です。
         <br />
-        天体テクスチャ　
+        宇宙背景　オリジナルのCSS（MIT）
+        <br />
+        天体テクスチャ（冥王星を除く）　
         <a href="https://www.solarsystemscope.com/textures/" target="_blank">
           Solar System Scope
         </a>
