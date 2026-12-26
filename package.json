@@ -15,7 +15,8 @@
     "preview": "vite preview",
     "test": "vitest run",
     "simulate": "node scripts/simulate.mjs",
-    "cost": "node scripts/cost.mjs"
+    "cost": "node scripts/cost.mjs",
+    "bench": "node scripts/bench.mjs"
   },
   "dependencies": {
     "lucide-react": "^1.96.0",
