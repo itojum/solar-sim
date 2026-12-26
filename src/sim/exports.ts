@@ -1,3 +1,4 @@
+import { shortlist, marketLimit } from './shortlist'
 import { surveyProcessing } from './processing'
 import { growPit } from './pits'
 import { plantLines } from './pitLines'
@@ -103,6 +104,7 @@ export function surveyExports(w: World) {
     b.plant.netback?.fill(0, 0, firstFactory)
   }
   surveyProcessing(w, ports, incoming, roughFreight, caution)
+  const sources = ports.filter((b) => !b.ring && canExport(w, b))
   for (const i of raw) {
     const buyers: Buyer[] = []
     for (const port of ports) {
@@ -123,19 +125,21 @@ export function surveyExports(w: World) {
       })
     }
     if (!buyers.length) continue
+    if (buyers.length > marketLimit) buyers.sort((a, b) => b.bid - a.bid)
     const miners: Miner[] = []
-    for (const from of ports) {
-      if (from.ring || !canExport(w, from)) continue
+    for (const from of sources) {
+      const f = w.factions[from.ownerId]
+      if (siteRestriction(from, f, i)) continue
+      const cost = from.plant.productionCost?.[i] ?? products[i].price
       let best = 0,
         gap = 0
       const sales: Miner['sales'] = []
-      for (const buyer of buyers) {
+      for (const buyer of shortlist(buyers, w.day, from.id)) {
         const { port, bid } = buyer
-        if (port.bodyId === from.bodyId) continue
+        if (port.bodyId === from.bodyId || bid / caution <= cost) continue
         const duty = (1 + tariff(w, from.ownerId, port.ownerId, i)) * caution
         const freight = roughFreight(from.bodyId, port.bodyId, i)
         const net = bid / duty - freight
-        const cost = from.plant.productionCost?.[i] ?? products[i].price
         if (!(net > cost)) continue
         gap += buyer.gap
         const later = buyer.ownCost / duty - freight
@@ -149,8 +153,7 @@ export function surveyExports(w: World) {
           })
         best = Math.max(best, net)
       }
-      const f = w.factions[from.ownerId]
-      if (!gap || siteRestriction(from, f, i)) continue
+      if (!gap) continue
       // Ask for a little more than the present mine can dig, so that a paying
       // one has a reason to grow. Contracts already signed are counted apart.
       const name = facilityName(from, i)!
