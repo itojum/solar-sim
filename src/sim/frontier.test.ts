@@ -1,3 +1,4 @@
+import { pantry } from './spoilage'
 import { fundSettlers } from './siteFixture'
 import { expect, it } from 'vitest'
 import { coldWorld, createWorld, intervene, resources, stats } from './index'
@@ -114,8 +115,13 @@ it('keeps damage and facility history on an actual resettlement landing', () => 
   const s = Object.values(w.ships)[0]
   expect(s.targetId).toBe(b.id)
   s.colonyChance = 1
+  const route = s.route!.from + '|' + s.route!.to
+  const before = w.flows[route]?.food ?? 0
+  s.cargo.food = 2 * b.reserves.food
   w.day = s.route!.arrive
   arrivals(w)
+  expect(w.flows[route].food - before).toBeCloseTo(s.cargo.food)
+  expect(pantry(b)).toBeGreaterThanOrEqual(s.cargo.food)
   expect(b.damage).toBe(0.72)
   expect(b.facilities[3].level).toBe(4)
   expect(b.population).toBe(s.passengers)
