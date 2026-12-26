@@ -127,16 +127,16 @@ for (const t of techs)
     const peers = paths[t].filter((x) => x.era === n.era)
     stage[n.id] = n.era + peers.indexOf(n) / peers.length
   }
-// Nations keep their fields level. Interest doubles for every half generation
-// a field lies behind the average and halves for every half it is ahead, so
-// a preference decides the order of studies and never abandons the rest.
+// Nations keep their fields level. Within a generation of the leading field,
+// need and character decide. Interest in a field further behind doubles for
+// every half generation, so a preference never abandons the rest.
 function balance(f: Faction) {
   const reached = techs.map((t) => {
     const n = nextNode(f, t)
     return n ? stage[n.id] : 6
   })
-  const mean = reached.reduce((a, x) => a + x, 0) / techs.length
-  return techs.map((_, i) => 4 ** (mean - reached[i]))
+  const lead = Math.max(...reached)
+  return reached.map((x) => 4 ** Math.max(0, lead - 1 - x))
 }
 function priorities(w: World, f: Faction, homes: Base[]) {
   let power = 0,
@@ -200,6 +200,9 @@ function priorities(w: World, f: Faction, homes: Base[]) {
   }
   return weights
 }
+// Interest added by the time only the design is left. Studies bring nothing
+// until then, so a generation once begun is usually carried through.
+const finishing = 2.4
 export function selectProject(w: World, f: Faction, homes: Base[]) {
   const k = initKnowledge(f),
     weights = priorities(w, f, homes)
@@ -212,7 +215,7 @@ export function selectProject(w: World, f: Faction, homes: Base[]) {
     if (!n || missing(f, t).length) continue
     const value =
       (weights[t].weight +
-        n.step * (1.17 / designStep) +
+        n.step * (finishing / designStep) +
         (k.partial[n.id] ?? 0)) /
       (studyCost(k, n) * (1 + hesitation * (n.era - 2)))
     if (value > max) {

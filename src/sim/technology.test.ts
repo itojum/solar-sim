@@ -189,7 +189,7 @@ it('keeps every field level even for the most one-sided nations', () => {
         expect(
           Math.max(...reached) - Math.min(...reached),
           key + value,
-        ).toBeLessThanOrEqual(1)
+        ).toBeLessThanOrEqual(2)
         if (Math.min(...reached) === 5) break
       }
     }
