@@ -79,6 +79,6 @@ export function wearRobots(x: Business, wear: number, shock: number) {
   const lost = r.value * (1 - left)
   r.units *= left
   r.value *= left
-  if (r.units < 1e-6) delete x.robots
+  if (r.units < 1e-6) x.robots = undefined
   return lost
 }
