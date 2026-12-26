@@ -1,3 +1,4 @@
+import { advanceCargo } from './credit'
 import { dismiss } from './employment'
 import { installment } from './construction'
 import { record, resources, START_DAY } from './core'
@@ -319,6 +320,7 @@ export function reviewFactories(
     }
     const shop = b.businesses?.[name]
     if (opportunity && shop && acquire(w, b, name, shop)) resold = true
+    if (shop) advanceCargo(b, f, name, shop, rate ? materials : 0)
     if (shop && shop.state !== '閉鎖' && (rate ? wanted : opportunity))
       fundOrders(w, b, f, name, shop, materials)
     const booked = sales.cost + fixed * (0.3 + 0.7 * rate)

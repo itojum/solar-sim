@@ -226,6 +226,8 @@ Lvは施設の規模を表す。どの施設も1で始まり、増設1回ごと�
 
 在庫が目標より少なく、価格が材料費を5%以上上回る施設には、注文が入っているとみなす。原料を買う現金が足りなければ、固定費36か月分を上限に、銀行（6割まで）と[機関投資家](economy.md#銀行と投資)から調達する。
 
+積荷を他の港へ送った施設は、代金が届くまでの賃金と原料を[積荷の前貸し](economy.md#銀行と投資)で賄う。
+
 内部留保は固定費12か月分から始まり、36か月分を上限とする。超えた分は配当に回る。
 
 | 段階 | 条件 |
@@ -284,6 +286,6 @@ Lvは施設の規模を表す。どの施設も1で始まり、増設1回ごと�
 
 加圧ドームや軌道発電などの建設は[大規模事業](technology.md#大規模事業)を参照。
 
-関連コード: `src/sim/products.ts`、`src/sim/ore.ts`、`src/sim/building.ts`、`src/sim/invoices.ts`、`src/sim/equity.ts`、`src/sim/factories.ts`、`src/sim/process.ts`、`src/sim/planning.ts`、`src/sim/business.ts`、`src/sim/capital.ts`、`src/sim/grid.ts`
+関連コード: `src/sim/products.ts`、`src/sim/ore.ts`、`src/sim/exports.ts`、`src/sim/building.ts`、`src/sim/invoices.ts`、`src/sim/equity.ts`、`src/sim/factories.ts`、`src/sim/process.ts`、`src/sim/planning.ts`、`src/sim/business.ts`、`src/sim/capital.ts`、`src/sim/grid.ts`
 
-実装メモ: [鉱石の質の低下](../ore54.md)、[生産方式と産業集積](../process40.md)、[基礎資源の需要](../basic-demand41.md)、[設備投資](../capital41.md)、[設備更新の期間](../retrofit-scale.md)、[電力網と環境事業](../energy-projects.md)
+実装メモ: [輸出向けの採掘](../exports55.md)、[鉱石の質の低下](../ore54.md)、[生産方式と産業集積](../process40.md)、[基礎資源の需要](../basic-demand41.md)、[設備投資](../capital41.md)、[設備更新の期間](../retrofit-scale.md)、[電力網と環境事業](../energy-projects.md)
