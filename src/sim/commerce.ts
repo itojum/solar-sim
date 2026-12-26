@@ -1,3 +1,4 @@
+import { reviewNow } from './rotation'
 import { shortlist } from './shortlist'
 import { shipIds } from './shipIds'
 import { efficiencyGrade } from '../data/efficiency'
@@ -27,7 +28,7 @@ import {
   depletion,
   displaced,
 } from './portQuotes'
-import { renewResource } from './trade'
+import { renewResource, resourceBook } from './trade'
 import {
   survey,
   lineDemand,
@@ -56,7 +57,7 @@ import { cargoRoute, assignFreighter, roundTrip, marginalCost } from './haul'
 import { hulls, loadRatio, maxQuantity, productSize } from './freighter'
 import { tariff } from './tariff'
 import { bookSale } from './accounts'
-import { empty, resources, YEAR } from './core'
+import { empty, resources, YEAR, START_DAY } from './core'
 import { launch } from './logistics'
 import { products, retention } from './products'
 import { canLoad, combine, costForLeg, load } from './shipCosts'
@@ -152,14 +153,14 @@ function localSale(
 }
 
 // Bound trajectory searches by port capacity. A port may supply more than one item without ordering it twice.
-export function commerce(w: World): void {
+export function commerce(w: World, cycle = 1): void {
   for (const id in w.bases) fillDepot(w, w.bases[id])
   const ground = dueAgreements(w)
-  clearMarket(w, ground)
+  clearMarket(w, ground, cycle)
   ordersByPort(w)
   planFleets(w)
 }
-function clearMarket(w: World, ground: Agreement[]) {
+function clearMarket(w: World, ground: Agreement[], cycle: number) {
   const ports: Port[] = []
   const sellers: Port[] = []
   const incoming = new Map<string, Float64Array>()
@@ -168,7 +169,8 @@ function clearMarket(w: World, ground: Agreement[]) {
   const hullsDue: IncomingHulls = new Map()
   const due = reviewLines(w)
   clearQuays(w)
-  for (const l of due) if (l.item < 5 && !renewResource(w, l)) defer(w, l)
+  const book = resourceBook()
+  for (const l of due) if (l.item < 5 && !renewResource(w, l, book)) defer(w, l)
   const lock = (owner: string, cost: number) =>
     locked.set(owner, (locked.get(owner) ?? 0) + cost)
   const expect = (port: string, item: number, quantity: number) => {
@@ -316,6 +318,12 @@ function clearMarket(w: World, ground: Agreement[]) {
   for (const port of ports) if (handlingRoom(w, port) > 0) room.add(port)
   // Reuse one quote per seller and the same regional books across all 40
   // products. Sort on the quoted number, avoiding map reads per comparison.
+  // Existing lines and local sales remain monthly. Advance the distant
+  // survey clock once per review to avoid aliasing with a 2/3-month cycle.
+  const buyers = new Set(ports.filter((b) => reviewNow(b, w.day, cycle)))
+  const period = Math.floor(w.day / (30 * cycle))
+  const reviewDay =
+    START_DAY + 30 * Math.floor((w.day - START_DAY) / (30 * cycle))
   const quotes = sellers.map((from) => ({
     from,
     ask: 0,
@@ -370,11 +378,15 @@ function clearMarket(w: World, ground: Agreement[]) {
           }
         }
       // Dedicated basic-resource routes are quoted separately by trade.ts.
-      if (i < 5 || !(need > 0) || !room.has(to)) continue
+      if (i < 5 || !(need > 0) || !room.has(to) || !buyers.has(to)) continue
       let best: Offer | undefined
       let checked = 0
       const offerBid = bidPrice(to, i)
-      for (const { from, ask, surveyed } of shortlist(shipping, w.day, to.id)) {
+      for (const { from, ask, surveyed } of shortlist(
+        shipping,
+        reviewDay,
+        to.id,
+      )) {
         if (ask >= offerBid || checked >= 3) break
         if (
           from === to ||
@@ -383,7 +395,7 @@ function clearMarket(w: World, ground: Agreement[]) {
           continue
         let due = surveyed.get(to)
         if (due === undefined) {
-          due = survey(w, from, to)
+          due = survey(w, from, to, period)
           surveyed.set(to, due)
         }
         if (!due || w.lines?.[lineKey(from, to, i)]) continue

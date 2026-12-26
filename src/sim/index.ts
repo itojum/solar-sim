@@ -1,3 +1,4 @@
+import { reviewCycle, reviewNow } from './rotation'
 import { withShipIds } from './shipIds'
 import { surveyExports } from './exports'
 import { openDeposits } from './ore'
@@ -27,7 +28,7 @@ import { commerce } from './commerce'
 import { updateMarkets } from './market'
 import { checkVoyages } from './voyage'
 import { updateColony } from './stability'
-import type { World } from './types'
+import type { Base, World } from './types'
 import { regions, type RegionId } from '../data/regions'
 import { addPerson, newFaction, roles, START_DAY, record, pick } from './core'
 import { found, economy, upgrade, research } from './economy'
@@ -157,24 +158,31 @@ export function step(w: World) {
   const slot = (w.day - START_DAY) % 30
   tradeCalendar(w)
   reviewClosures(w)
-  for (const id in w.bases) economy(w.bases[id], w.day)
-  advanceYards(w)
-  withShipIds(w, () => finishDay(w, slot))
+  const yards: Base[] = []
+  let count = 0
+  for (const id in w.bases) {
+    const b = w.bases[id]
+    count++
+    economy(b, w.day)
+    if (b.shipOrders?.length) yards.push(b)
+  }
+  if (yards.length) advanceYards(w, yards)
+  withShipIds(w, () => finishDay(w, slot, reviewCycle(count)), slot)
 }
 
-function finishDay(w: World, slot: number) {
+function finishDay(w: World, slot: number, cycle: number) {
   const { ports, passengers } = checkVoyages(w)
   arrivals(w, ports)
   advanceTravel(w, passengers)
   if (!slot) {
     updateMarkets(w)
-    productionMonth(w)
+    productionMonth(w, cycle)
     for (const id in w.bases) {
       const b = w.bases[id]
       institutions(w, b, w.factions[b.ownerId])
       if (b.plant) captureInputs(b.plant)
     }
-    commerce(w)
+    commerce(w, cycle)
     surveyExports(w)
     updateBilateralTrade(w)
     closeAccounts(w)
@@ -209,7 +217,7 @@ function finishDay(w: World, slot: number) {
     reviewFrontier(w, f, homes)
     for (const b of homes) {
       updateColony(w, b)
-      upgrade(w, b, f)
+      upgrade(w, b, f, reviewNow(b, w.day, cycle))
       traceMovement(w, b, f)
       secede(w, b, f)
       resupply(w, b)

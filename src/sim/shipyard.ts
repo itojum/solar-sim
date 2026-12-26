@@ -531,10 +531,9 @@ export function requestFreighter(
   )
 }
 
-export function advanceYards(w: World) {
-  for (const id in w.bases) {
-    const b = w.bases[id],
-      queue = b.shipOrders
+export function advanceYards(w: World, yards = Object.values(w.bases)) {
+  for (const b of yards) {
+    const queue = b.shipOrders
     if (!queue?.length) continue
     const slots = yardCapacity(b),
       open = yardCapacity(b, w.day)

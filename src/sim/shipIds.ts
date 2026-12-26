@@ -1,29 +1,88 @@
 import type { Ship, World } from './types'
 
-// Enumerate the fleet once per synchronous step, after the yards have worked.
-// Keep IDs in launch order. A ship can disappear or change into its return
-// leg during arrivals, so readers must look up the live entry on each visit.
-const daily = new WeakMap<World['ships'], string[]>()
+// Rebuild after every closing (ownership and military routes may change),
+// on load, or on discontinuous time. Only already checked, uninterrupted
+// legs can sleep. Every other ID stays in launch order for daily port work.
+type Schedule = {
+  day: number
+  ids: string[]
+  awake: string[]
+  freight: Set<string>
+}
+const schedules = new WeakMap<World['ships'], Schedule>()
+const daily = new WeakMap<World['ships'], Schedule>()
 
-export function withShipIds(w: World, run: () => void) {
+function schedule(w: World, slot?: number): Schedule {
+  const ids = Object.keys(w.ships)
+  const freight = new Set<string>()
+  if (slot === undefined) return { day: w.day, ids, awake: ids, freight }
+  const closing = w.day + ((30 - slot) % 30)
+  const awake = []
+  for (const id of ids) {
+    const s = w.ships[id],
+      r = s.route
+    if (
+      !r ||
+      !s.checkedLeg ||
+      r.depart + 1 >= w.day ||
+      r.arrive <= closing ||
+      s.waitingFuel != null ||
+      (s.failureDay !== undefined && s.failureDay <= closing)
+    ) {
+      awake.push(id)
+    } else if (
+      s.kind === 'cargo' &&
+      !s.travel &&
+      !s.delivery &&
+      r.from !== r.to
+    ) {
+      freight.add(s.ownerId)
+    }
+  }
+  return { day: w.day, ids, awake, freight }
+}
+
+export function withShipIds(w: World, run: () => void, slot?: number) {
   const ships = w.ships
-  daily.set(ships, Object.keys(ships))
+  const old = schedules.get(ships)
+  const plan =
+    old && slot !== undefined && slot !== 1 && old.day === w.day - 1
+      ? old
+      : schedule(w, slot)
+  plan.day = w.day
+  schedules.delete(ships)
+  daily.set(ships, plan)
   try {
     run()
+    if (slot) schedules.set(ships, plan)
   } finally {
     daily.delete(ships)
   }
 }
 
-// Standalone calls (including UI queries) always see the current fleet.
-export function shipIds(w: World): readonly string[] {
-  return daily.get(w.ships) ?? Object.keys(w.ships)
+export function voyageIds(w: World) {
+  const plan = daily.get(w.ships)
+  if (!plan) return Object.keys(w.ships)
+  for (const id of plan.freight) {
+    const owner = w.factions[id]
+    if (owner) owner.lastFreightDay = w.day
+  }
+  return plan.awake
 }
 
-// Both launches and ferry deliveries use fresh serial IDs. Turning around
-// replaces an existing entry under the same ID and needs no new slot.
+// A ship can disappear or turn around under the same ID. Readers always
+// look up the current entry, even when querying the complete manifest.
+export function shipIds(w: World): readonly string[] {
+  return daily.get(w.ships)?.ids ?? Object.keys(w.ships)
+}
+
+// Yard deliveries can launch before the day's voyage checks.
 export function addShip(w: World, ship: Ship) {
   w.ships[ship.id] = ship
-  daily.get(w.ships)?.push(ship.id)
+  const plan = daily.get(w.ships) ?? schedules.get(w.ships)
+  if (plan) {
+    plan.ids.push(ship.id)
+    if (plan.awake !== plan.ids) plan.awake.push(ship.id)
+  }
   return ship
 }

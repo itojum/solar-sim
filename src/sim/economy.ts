@@ -500,9 +500,9 @@ function meterFlow(
   m.used[i] += used
   m.inputs[i] += industrial ? used : input
 }
-export function upgrade(w: World, b: Base, f: Faction) {
+export function upgrade(w: World, b: Base, f: Faction, review = true) {
   if (b.status === 'abandoned') return
-  operateFacilities(w, b, f)
+  operateFacilities(w, b, f, review)
   reviewMethods(w, b, f)
   if (b.unmanned) {
     refresh(b, f)

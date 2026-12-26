@@ -270,6 +270,43 @@ function prospects(b: Base, name: string, x: Business) {
   return best
 }
 
+// Hold the last negotiated rates between reviews. Headcount and payroll
+// are current flows, never copy last month's disbursements or transfers.
+export function renewShifts(b: Base, automation: number) {
+  const l = b.labor,
+    books = b.businesses
+  if (
+    !l ||
+    !books ||
+    l.automation !== automation ||
+    (b.academy?.active && (!books.研究所 || !books.大学)) ||
+    b.yardActivity?.recruiting != null ||
+    Math.abs(workforce(b) - l.force) > l.force * 0.05
+  )
+    return recruit(b, automation)
+  reconcileWorkforce(b)
+  prepareServices(b)
+  let payroll = 0
+  for (const name in books) {
+    const x = books[name]
+    x.hired = x.departures = x.dismissed = x.reinvested = 0
+    const n = x.workers ?? 0
+    if (n && academic(name) && b.academy) {
+      const cap = b.academy.allowance * (name === '研究所' ? 0.65 : 0.35) * 0.87
+      if (n * x.wage! > cap) {
+        x.hours! *= cap / (n * x.wage!)
+        x.wage = cap / n
+      }
+    }
+    x.disbursed = x.payroll = n * (x.wage ?? 0)
+    payroll += x.payroll
+  }
+  l.switches = 0
+  l.contractedWorkers = l.paidWorkers = l.employed
+  l.payroll = payroll
+  l.incomeTax = payroll * (b.incomeRate ?? incomeRate)
+}
+
 export function recruit(b: Base, automation: number) {
   const force = workforce(b),
     books = (b.businesses ??= {})

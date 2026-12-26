@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest'
 import { createWorld } from './index'
 import { empty } from './core'
-import { shipIds, withShipIds } from './shipIds'
+import { shipIds, voyageIds, withShipIds } from './shipIds'
 import { advanceTravel, reservedBeds } from './travel'
 import { arrivals, launch, transfer } from './logistics'
 import { checkVoyages, voyageRisk } from './voyage'
@@ -134,4 +134,48 @@ it('updates a legacy pending Sun-crossing booking before departure', () => {
   renewBookings(w)
   expect(w.ships[s.id]).toBeDefined()
   expect(isRouteSafe(s.route)).toBe(true)
+})
+
+it('keeps transit in manifests, wakes for losses and rebuilds at closing', () => {
+  const { w, b, f, r, s } = scenario()
+  w.day++
+  s.checkedLeg = r.from + '/' + r.to + '/' + r.depart
+  r.arrive = w.day + 31
+  w.ships.risk = { ...s, id: 'risk', failureDay: w.day + 10 }
+  w.ships.due = { ...s, id: 'due', route: { ...r, arrive: w.day + 29 } }
+  withShipIds(
+    w,
+    () => {
+      expect(voyageIds(w)).toEqual(['risk', 'due'])
+      expect(shipIds(w)).toContain(s.id)
+      expect(f.lastFreightDay).toBe(w.day)
+    },
+    1,
+  )
+  const ferry = launch(w, 'cargo', f, b, r, b.id, empty())
+  w.day++
+  withShipIds(
+    w,
+    () => {
+      expect(voyageIds(w)).toEqual(['risk', 'due', ferry.id])
+      expect(shipIds(w)).toEqual(Object.keys(w.ships))
+    },
+    2,
+  )
+  w.day += 28
+  withShipIds(
+    w,
+    () => {
+      expect(voyageIds(w)).not.toContain(s.id)
+    },
+    0,
+  )
+  w.day++
+  withShipIds(
+    w,
+    () => {
+      expect(voyageIds(w)).toContain(s.id)
+    },
+    1,
+  )
 })

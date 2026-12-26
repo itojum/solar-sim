@@ -9,16 +9,23 @@ import type { Base } from './types'
 export function irradiance(au: number, cosine = 1) {
   return (1361 * Math.max(0, cosine)) / (au * au)
 }
+// Surface temperatures are whole Celsius degrees, bounded to 550 K.
+// Avoid two fourth powers per settlement per day without rounding the flux.
+const fourth = Float64Array.from({ length: 551 }, (_, k) => k ** 4)
+const surfaceFourth = Float64Array.from(
+  { length: 551 },
+  (_, k) => Math.max(3, k * 0.72) ** 4,
+)
 export function rejection(
   area: number,
   kelvin: number,
   emissivity: number,
   sink: number,
 ) {
-  return Math.max(
-    0,
-    (area * emissivity * 5.670374419e-8 * (kelvin ** 4 - sink ** 4)) / 1e6,
-  )
+  return radiated(area, emissivity, kelvin ** 4 - sink ** 4)
+}
+function radiated(area: number, emissivity: number, difference: number) {
+  return Math.max(0, (area * emissivity * 5.670374419e-8 * difference) / 1e6)
 }
 export type BufferStore = {
   charge: number
@@ -221,11 +228,13 @@ export function dispatchGrid(b: Base, day: number) {
   const baseload =
     renewable + Math.min(fueled, Math.max(0, g.fuel - combustion / 3.4) / 0.005)
   b.stock.fuel -= g.fuel
-  const sink = city
+  const kelvin = Math.max(0, Math.min(550, 273 + b.weather.temp))
+  const ambient = city
     ? 0
-    : Math.max(3, Math.min(550, 273 + b.weather.temp) * 0.72)
+    : (surfaceFourth[kelvin] ?? Math.max(3, kelvin * 0.72) ** 4)
+  const radiator = fourth[g.temperature] ?? g.temperature ** 4
   g.heatMW =
-    rejection(g.area, g.temperature, g.emissivity, sink) *
+    radiated(g.area, g.emissivity, radiator - ambient) *
     g.maintenance *
     (1 - b.damage)
   // Earth additionally rejects heat through atmospheric convection.
