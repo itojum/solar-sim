@@ -117,7 +117,10 @@ export function conversionSections(staff: number, level: number, branch: Tech) {
 const sectionMonths = (branch: Tech, level: number) =>
   branch === 'automation' ? Math.max(2, level - 3) : level < 3 ? 2 : level + 1
 export function retrofitRate(b: Base, name: string) {
-  const job = b.equipment?.[name]?.trial
+  return equipmentRate(b.equipment?.[name])
+}
+export function equipmentRate(gear?: Equipment) {
+  const job = gear?.trial
   // Pilot lines run in parallel, then only one section at a time is offline.
   if (!job) return 1
   const stopped = job.pilot && job.done < 1 ? 0.03 : 0.16
