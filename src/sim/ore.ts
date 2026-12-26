@@ -5,20 +5,20 @@ import type { Base, World } from './types'
 // how much has been taken per square kilometre, never whose ground it is.
 //
 // Annual needs of the 8.2 billion people of 2026 in game units, rounded, and the
-// number of such years that a land area equal to the Earth's can supply before a
-// tonne of product takes twice the ore. Copper: about 23 Mt a year against 5 Gt
-// left in known and undiscovered deposits and 0.7 Gt already mined (USGS).
-// The other lives are scenario assumptions of the same order. Silica and air
-// are treated as unlimited.
+// number of such years after which a tonne of product takes twice the ore of
+// untouched ground, on a land area equal to the Earth's. That point is where all
+// ore worth mining at today's prices has gone. Copper: 0.98 Gt of reserves and
+// 0.7 Gt already mined, at 23 Mt a year (USGS). The other lives are scenario
+// assumptions of the same order. Silica and air are treated as unlimited.
 const fields: Record<number, { yearly: number; years: number }> = {
-  1: { yearly: 1.7e8, years: 300 },
-  7: { yearly: 4e6, years: 300 },
-  9: { yearly: 6.4e6, years: 250 },
-  10: { yearly: 3.2e6, years: 200 },
-  11: { yearly: 1.3e6, years: 300 },
-  12: { yearly: 1.6e6, years: 1000 },
-  13: { yearly: 7e5, years: 150 },
-  14: { yearly: 2.3e7, years: 150 },
+  1: { yearly: 1.7e8, years: 100 },
+  7: { yearly: 4e6, years: 150 },
+  9: { yearly: 6.4e6, years: 70 },
+  10: { yearly: 3.2e6, years: 100 },
+  11: { yearly: 1.3e6, years: 250 },
+  12: { yearly: 1.6e6, years: 300 },
+  13: { yearly: 7e5, years: 100 },
+  14: { yearly: 2.3e7, years: 80 },
 }
 export const mined = Object.keys(fields).map(Number)
 // Mining before 2026, in years of the same output. Copper: 0.7 Gt at 23 Mt a year.

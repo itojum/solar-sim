@@ -122,6 +122,8 @@ export type Business = {
   reinvested?: number
   // Paid-in capital held by the institutional investors of each country.
   outside?: Record<string, number>
+  // Owed to the bank until the buyers of goods at sea pay.
+  advanced?: number
   investor?: string
   // Work cells bought to cover posts nobody fills: units in service, book value,
   // and the fraction of posts they cover.
