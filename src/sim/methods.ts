@@ -1,10 +1,11 @@
+import { eraOf, maxLevel } from '../data/technology'
 import { staffingRatio } from './automation'
 import { localTech, reviewLocal } from './localTech'
 import { sponsorYard } from './investment'
 // Ownership of a blueprint is national; plant and machinery remain at the site,
 // including after independence, occupation and repopulation.
 import type { Base, Business, Faction, Tech, World } from './types'
-import { START_DAY, record, techNames } from './core'
+import { START_DAY, record, levelName } from './core'
 import { workRate } from './construction'
 import { layOutEquipment } from './shapes'
 import { enterprises, factoryItems } from './factories'
@@ -104,15 +105,19 @@ export function installedTech(b: Base, slot: number, f: Faction) {
 // convert, and the gap between large and small sites widens.
 const sectionStaff = 3000
 export function conversionSections(staff: number, level: number) {
-  return Math.max(1, (staff / sectionStaff) ** (0.3 + 0.05 * level))
+  return Math.max(
+    1,
+    (staff / sectionStaff) ** (0.3 + 0.05 * Math.min(level, 6)),
+  )
 }
-const sectionMonths = (level: number) => (level < 3 ? 2 : level + 1)
+const sectionMonths = (branch: Tech, level: number) =>
+  branch === 'automation' ? Math.max(2, level - 3) : level < 3 ? 2 : level + 1
 export function retrofitRate(b: Base, name: string) {
   const job = b.equipment?.[name]?.trial
   // Pilot lines run in parallel, then only one section at a time is offline.
   if (!job) return 1
   const stopped = job.pilot && job.done < 1 ? 0.03 : 0.16
-  return 1 - (stopped * sectionMonths(job.level)) / job.duration
+  return 1 - (stopped * sectionMonths(job.branch, job.level)) / job.duration
 }
 export function methodAdoption(b: Base, branch: Tech, requiredLevel: number) {
   let total = 0,
@@ -222,15 +227,16 @@ function quote(
     const level = x.levels[branch] + 1
     if (known[branch] < level) continue
     const robotic = branch === 'automation'
-    const pilot = level >= 3
-    const months = sectionMonths(level)
+    const era = eraOf(branch, level)
+    const pilot = era >= 3
+    const months = sectionMonths(branch, level)
     const sections = conversionSections(
       b.unmanned ? 0 : (s.workers ?? 0),
       level,
     )
     const duration = months * sections
-    const metal = value * (0.008 + 0.001 * level) * sections
-    const power = metal * (robotic ? 3 + 0.35 * (level - 2) : 1.8)
+    const metal = value * (0.008 + 0.001 * era) * sections
+    const power = metal * (robotic ? 3 + 0.35 * (era - 2) : 1.8)
     const cost = (metal * metalPrice + power * powerPrice) / n
     const maintenance = (0.08 * cost) / sections
     const breakage = 0.16 * months * Math.max(0, profit / n)
@@ -289,7 +295,9 @@ function delay(b: Base, s: Business, r: Retrofit, share: number) {
     return '封鎖解除・設備保守待ち'
   if (!b.unmanned) {
     const qualified = b.academy?.engineers ?? 0
-    const needed = Math.ceil((s.jobs ?? 0) * 0.02 * (r.level - 1))
+    const needed = Math.ceil(
+      (s.jobs ?? 0) * 0.02 * (eraOf(r.branch, r.level) - 1),
+    )
     if (!s.workers || qualified < needed) return '技術者・操業要員不足'
   }
   if (b.stock.energy < r.power * share + 0.22 * b.reserves.energy)
@@ -321,7 +329,10 @@ export function reviewMethods(w: World, b: Base, f: Faction) {
     const x = (gear[name] ??= fresh(b, f))
     // Fully modern machinery cannot bid for another generation. Retire
     // its quote inputs to bound late-game save size and monthly work.
-    if (!x.trial && methodGroups(name).every((t) => x.levels[t] === 5)) {
+    if (
+      !x.trial &&
+      methodGroups(name).every((t) => x.levels[t] === maxLevel(t))
+    ) {
       if (b.methodHistory?.[name]) delete b.methodHistory[name]
       x.samples = x.head = 0
       x.offer = undefined
@@ -400,9 +411,7 @@ export function reviewMethods(w: World, b: Base, f: Faction) {
           'の' +
           name +
           'で' +
-          techNames[r.branch] +
-          ' Lv.' +
-          r.level +
+          levelName(r.branch, r.level) +
           'の設備が稼働',
         [b.ownerId, b.id],
         b.bodyId,

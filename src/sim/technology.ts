@@ -8,6 +8,9 @@ import {
   tree,
   type Node,
   type Track,
+  eraOf,
+  levelIn,
+  maxLevel,
 } from '../data/technology'
 export { tree }
 type Levels = Faction['tech']
@@ -67,22 +70,23 @@ export function inheritKnowledge(child: Faction, b: Base, parent: Faction) {
 export function missing(f: Faction, t: Tech) {
   const k = f.knowledge,
     level = k ? owned(k, t) : f.tech[t]
-  return tree[t].needs.filter((x) => (k ? owned(k, x) : f.tech[x]) < level)
+  const era = eraOf(t, Math.min(level + 1, maxLevel(t))) - 1
+  return tree[t].needs.filter(
+    (x) => (k ? owned(k, x) : f.tech[x]) < levelIn(x, era),
+  )
 }
 export function nextNode(f: Faction, t: Tech): Node | undefined {
   return paths[t][f.knowledge?.count[t] ?? completed(f.tech[t])]
 }
 const costFactor = [1, 1, 1, 1.65, 3.4, 6.5]
 export function studyCost(k: Knowledge, node: Node) {
-  if (node.tier <= 2) return node.cost
+  if (node.era <= 2) return node.cost
   let behind = 0
-  for (const t of techs)
-    behind += Math.max(0, completed(node.tier - 1) - k.count[t])
-  return (
-    node.cost *
-    costFactor[node.tier] *
-    (1 + behind / (techs.length * (node.tier - 2) * stepsPerTier))
-  )
+  for (const t of techs) {
+    const expected = completed(levelIn(t, node.era - 1))
+    behind += Math.max(0, expected - k.count[t]) / (expected - 1)
+  }
+  return node.cost * costFactor[node.era] * (1 + behind / techs.length)
 }
 function priorities(w: World, f: Faction, homes: Base[]) {
   let power = 0,
@@ -150,7 +154,7 @@ export function selectProject(w: World, f: Faction, homes: Base[]) {
     if (!n || missing(f, t).length) continue
     const value =
       (weights[t][0] + n.step * (1.17 / designStep) + (k.partial[n.id] ?? 0)) /
-      (studyCost(k, n) * (1 + 0.23 * (n.tier - 2)))
+      (studyCost(k, n) * (1 + 0.23 * (n.era - 2)))
     if (value > max) {
       max = value
       best = t
@@ -184,7 +188,7 @@ function complete(w: World, f: Faction, t: Tech) {
 }
 export function insight(w: World, f: Faction, t: Tech) {
   const k = initKnowledge(f)
-  if (owned(k, t) >= 5) return false
+  if (owned(k, t) >= maxLevel(t)) return false
   const next = nextNode(f, t)!
   delete k.partial[next.id]
   k.count[t] = completed(next.tier) - 1
@@ -279,7 +283,7 @@ function maintain(w: World, f: Faction, head: number) {
       techs.some(
         (branch) =>
           tree[branch].needs.includes(key) &&
-          k.count[branch] > completed(last.tier),
+          levelIn(key, paths[branch][k.count[branch] - 1].era - 1) >= last.tier,
       )
     )
       continue
@@ -334,7 +338,7 @@ export function researchCapacity(f: Faction, homes: Base[]) {
   const potential =
     (Math.log10(1 + effective) / 6) * (1 + 0.12 * (f.bonuses['発明家'] ?? 0))
   k.capacity = 0.5 + education * 1.15
-  const tier = (f.project && nextNode(f, f.project)?.tier) || 2
+  const tier = (f.project && nextNode(f, f.project)?.era) || 2
   const req = requirements(tier)
   const coverage = head
     ? Math.min(
@@ -359,7 +363,7 @@ export function research(w: World, f: Faction, homes: Base[]) {
   for (const t of techs) {
     if (k.proof[t] !== undefined && k.rate > 0) {
       const proof = (k.proof[t] = k.proof[t]! + Math.min(1, k.rate * 2))
-      if (proof >= 2 + owned(k, t)) {
+      if (proof >= 2 + eraOf(t, owned(k, t))) {
         f.tech[t] = owned(k, t)
         delete k.proof[t]
       }

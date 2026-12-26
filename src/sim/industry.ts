@@ -1,3 +1,8 @@
+import {
+  efficiencyGrade,
+  efficiencyLabel,
+  matchingEfficiency,
+} from '../data/efficiency'
 import { diggingAt } from './ore'
 import { localTech } from './localTech'
 import { installedTech } from './methods'
@@ -27,7 +32,7 @@ function automatic(b: Base, f: Faction) {
     : Math.min(
         0.96,
         0.1 +
-          ((installedTech(b, 1, f).automation ?? 1) - 1) * 0.2 +
+          (efficiencyGrade(installedTech(b, 1, f).automation ?? 1) - 1) * 0.2 +
           (moons[b.bodyId]?.parent === 'jupiter' ? 0.05 : 0),
       )
 }
@@ -113,8 +118,11 @@ export function shipyardRequirement(b: Base, f: Faction): string | undefined {
   if (b.kind === 'city') return
   if (b.status !== 'stable') return '拠点の安定'
   if (b.unmanned) {
-    if (localTech(b, f).automation < 5 || localTech(b, f).shipbuilding < 5)
-      return '自動化と造船がともにLv.5'
+    if (
+      localTech(b, f).automation < matchingEfficiency[5] ||
+      localTech(b, f).shipbuilding < 5
+    )
+      return efficiencyLabel(matchingEfficiency[5]) + '・造船Lv.5'
     if (installed(b) < 100) return '工業力100以上'
     if (b.facilities[1].level < 4 || b.facilities[2].level < 4)
       return '採掘と発電がともにLv.4以上'
@@ -155,7 +163,7 @@ export function processYield(b: Base, f: Faction, r: Resource) {
   }
   if (moons[b.bodyId]?.parent === 'jupiter')
     return r === 'metal'
-      ? 1 + 0.12 * (installedTech(b, 1, f).automation ?? 1)
+      ? 1 + 0.12 * efficiencyGrade(installedTech(b, 1, f).automation ?? 1)
       : r === 'water' && b.bodyId !== 'io'
         ? 1.16
         : 1
@@ -229,7 +237,7 @@ export function industrialExpansion(b: Base, f: Faction) {
     local *
     (1.04 +
       (room < 0.83
-        ? ((installedTech(b, 1, f).automation ?? 1) - 1) * scale
+        ? (efficiencyGrade(installedTech(b, 1, f).automation ?? 1) - 1) * scale
         : 0))
   return demand > n * 1.04 ? Math.min(n * 0.35, demand - n) : 0
 }

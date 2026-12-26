@@ -1,3 +1,4 @@
+import { efficiencyGrade } from '../data/efficiency'
 import { environments } from '../data/environments'
 import type { Base, Faction } from './types'
 import type { Demography } from './demography'
@@ -51,7 +52,10 @@ export function mortality(
   const nutrition = 1 - clamp(b.basicCoverage ?? 1, 1)
   const pollution = industry * (1 - 0.15 * (tech.energy - 1))
   const injury =
-    0.00009 * industry * (1 - 0.17 * (tech.automation - 1)) * (1 + b.damage * 3)
+    0.00009 *
+    industry *
+    (1 - 0.17 * (efficiencyGrade(tech.automation) - 1)) *
+    (1 + b.damage * 3)
   // Public measures help even without a visit. Treatment requires local
   // equipment, visits and medication. Medicines cannot replace a consultation.
   const access = clinic * (0.58 + 0.42 * clamp(drugs, 1))

@@ -1,3 +1,9 @@
+import {
+  efficiencyGrade,
+  efficiencyLabel,
+  matchingEfficiency,
+  maxEfficiency,
+} from '../data/efficiency'
 import { diggingAt } from './ore'
 import { governmentBids } from './procurement'
 import { material } from './materialId'
@@ -5,7 +11,7 @@ import { homeRepairs } from './building'
 import { materialOrders, repairUnits } from './facilities'
 import { compileMethod, learnCluster, replacementDesk } from './process'
 import { produceGrade } from './quality'
-import { staffingRatio } from './automation'
+import { throughputFactor } from './automation'
 import { methodTech, installedTech, methodAutomation } from './methods'
 import { recoverOxygen, breathe } from './localSupply'
 import { priority, attainable } from './households'
@@ -450,8 +456,10 @@ export function siteRestriction(
   }
   if (installed(b) < lineSize[i]) return lineReason[i]
   if (b.population < workforce[i]) return crewReason[i]
-  if ((i === 21 || i === 26) && t.automation < 4) return '自動化Lv.4以上が必要'
-  if ((i === 24 || i === 25) && t.automation < 3) return '自動化Lv.3以上が必要'
+  if ((i === 21 || i === 26) && t.automation < matchingEfficiency[4])
+    return efficiencyLabel(matchingEfficiency[4]) + '以上が必要'
+  if ((i === 24 || i === 25) && t.automation < matchingEfficiency[3])
+    return efficiencyLabel(matchingEfficiency[3]) + '以上が必要'
   if ((i === 22 || i === 23) && t.energy < 2) return '発電・蓄電Lv.2以上が必要'
   if (i === 27 && t.life < 2) return '生命維持Lv.2以上が必要'
   if (i === 28 && t.medicine < 3) return '宇宙医学Lv.3以上が必要'
@@ -515,7 +523,7 @@ export const buildMethods: {
   },
 ]
 const buildRecipes = buildMethods.map((m) =>
-  Array.from({ length: 6 }, (_, level) => ({
+  Array.from({ length: maxEfficiency + 1 }, (_, level) => ({
     recipe: compileMethod(m.recipe, level, material),
   })),
 )
@@ -542,16 +550,14 @@ function chooseBuildMethod(b: Base, f: Faction) {
   }
   if (best !== now) b.buildMethod = best
 }
-const generations = Array.from({ length: 6 }, (_, level) =>
+const generations = Array.from({ length: maxEfficiency + 1 }, (_, level) =>
   products.map((item, i) => ({ recipe: compileMethod(item.recipe, level, i) })),
 )
 const active = generations[1].slice()
 // Poorer ore takes more power, fuel and water. Written over for each site.
-const digs = products
-  .slice(0, 15)
-  .map((item) => ({
-    recipe: item.recipe.map(([r, n]) => [r, n] as [number, number]),
-  }))
+const digs = products.slice(0, 15).map((item) => ({
+  recipe: item.recipe.map(([r, n]) => [r, n] as [number, number]),
+}))
 function digRecipe(b: Base, i: number) {
   const work = diggingAt(b, i)
   return work === 1
@@ -634,7 +640,7 @@ function productivity(b: Base, f: Faction, i: number) {
   if (i === 37 || i === 38) return t.weapons
   if (i === 34 || i === 35) return t.shipbuilding
   if (i === 22 || i === 23 || i === 39) return t.energy
-  return t.automation
+  return efficiencyGrade(t.automation)
 }
 
 const publicBid = new Float64Array(40)
@@ -919,10 +925,10 @@ export function manufacture(
     const rate = plantRate(b, i)
     // Automatic changeovers and night shifts increase the ceiling, never
     // the forecast itself. Materials and firm orders still constrain output.
-    const savedHours =
+    const nightRate =
       i >= firstFactory
-        ? 1 - staffingRatio(factory, methodAutomation(b, factory, 1))
-        : 0
+        ? throughputFactor(factory, methodAutomation(b, factory, 1))
+        : 1
     const throughput =
       capacity *
       normal[i] *
@@ -930,7 +936,7 @@ export function manufacture(
       location *
       commercial *
       rate *
-      (1 + 0.8 * savedHours) *
+      nightRate *
       (i < 15 ? 1 / diggingAt(b, i) : 1) *
       (1 + 0.35 * (h?.spillover ?? 0)) *
       (1 + 0.25 * (b.equipment?.[factory]?.cluster ?? 0))

@@ -1,3 +1,4 @@
+import { efficiencyGrade, matchingEfficiency } from '../data/efficiency'
 import data from '../data/economy.json'
 import { localTech } from './localTech'
 import { installedTech } from './methods'
@@ -61,7 +62,10 @@ function bill(
 }
 
 function automation(b: Base, f: Faction) {
-  return 1 / (1 + ((installedTech(b, 1, f).automation ?? 1) - 1) * 0.085)
+  return (
+    1 /
+    (1 + (efficiencyGrade(installedTech(b, 1, f).automation ?? 1) - 1) * 0.085)
+  )
 }
 
 export function factoryUpkeep(b: Base, name: string) {
@@ -308,7 +312,10 @@ export function nextInvestment(b: Base, f: Faction): Investment | undefined {
   let industryAdded = 0
   if (target === -2) {
     industryAdded = industrialExpansion(b, f)
-    name = localTech(b, f).automation >= 3 ? '自動工場の増設' : '工業区の拡張'
+    name =
+      localTech(b, f).automation >= matchingEfficiency[3]
+        ? '自動工場の増設'
+        : '工業区の拡張'
     cost = bill(
       b,
       effort * (0.4 + (2 * industryAdded) / installed(b)),

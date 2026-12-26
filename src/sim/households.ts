@@ -1,3 +1,4 @@
+import { efficiencyGrade } from '../data/efficiency'
 import { consumerIndex, retail } from './cpi'
 import { consumptionRate } from './tax'
 import type { Base, Faction } from './types'
@@ -164,7 +165,8 @@ export function diffuse(b: Base, h: Households) {
   for (const name in b.equipment) {
     const jobs = b.businesses?.[name]?.workers ?? 0
     if (!jobs) continue
-    knowledge += jobs * (b.equipment[name].levels.automation - 1)
+    knowledge +=
+      jobs * (efficiencyGrade(b.equipment[name].levels.automation) - 1)
     workers += jobs
   }
   const frontier =

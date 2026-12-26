@@ -1,3 +1,4 @@
+import { maxEfficiency } from '../data/efficiency'
 import { describe, expect, it } from 'vitest'
 import { createWorld, step } from './index'
 import { staffingRatio } from './automation'
@@ -43,13 +44,13 @@ describe('robots', () => {
   })
 
   it('never staffs a line below the next generation', () => {
-    for (let level = 2; level < 5; level++) {
+    for (let level = 2; level < maxEfficiency; level++) {
       const left =
         staffingRatio('農場', level) * (1 - robotLimit('農場', level))
       expect(left).toBeLessThan(staffingRatio('農場', level))
       expect(left).toBeGreaterThan(staffingRatio('農場', level + 1))
     }
-    expect(robotLimit('農場', 5)).toBe(0)
+    expect(robotLimit('農場', maxEfficiency)).toBe(0)
     const { b, x } = town()
     installRobots(x, 1e9, 1)
     expect(robotShare(b, '農場', x, 1000)).toBe(robotLimit('農場', 4))

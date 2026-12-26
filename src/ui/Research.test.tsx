@@ -10,8 +10,8 @@ it('shows unique tech IDs and branch counts, selected research, costs and the ap
   const w = createWorld(2026)
   const f = w.factions.f1
   const before = structuredClone(f)
-  expect(new Set(nodes.map((n) => n.id)).size).toBe(250)
-  expect(new Set(nodes.map((n) => n.title)).size).toBe(250)
+  expect(new Set(nodes.map((n) => n.id)).size).toBe(280)
+  expect(new Set(nodes.map((n) => n.title)).size).toBe(280)
   const html = renderToStaticMarkup(
     <Research w={w} f={f} bases={[w.bases[f.capitalId]]} />,
   )

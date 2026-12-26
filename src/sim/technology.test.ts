@@ -7,7 +7,7 @@ import {
   selectProject,
   studyCost,
 } from './technology'
-import { nodes } from '../data/technology'
+import { nodes, maxLevel, totalStudies } from '../data/technology'
 import { upgradeResearchSave } from './researchSave'
 import { relationKey } from './core'
 import { it, expect } from 'vitest'
@@ -19,7 +19,7 @@ it('can research all ten branches without skipping supporting technologies', () 
     f = w.factions.f0,
     home = w.bases[f.capitalId]
   const k = f.knowledge!
-  for (let i = 0; i < 240; i++) {
+  for (let i = 0; i < totalStudies; i++) {
     f.research = 1
     const old = { ...k.count }
     const t = f.project!
@@ -27,9 +27,9 @@ it('can research all ten branches without skipping supporting technologies', () 
     research(w, f, [home])
     expect(k.count[t]).toBe(old[t] + 1)
   }
-  expect(techs.every((t) => k.levels[t] === 5)).toBe(true)
+  expect(techs.every((t) => k.levels[t] === maxLevel(t))).toBe(true)
   for (let i = 0; i < 10; i++) research(w, f, [home])
-  expect(techs.every((t) => f.tech[t] === 5)).toBe(true)
+  expect(techs.every((t) => f.tech[t] === maxLevel(t))).toBe(true)
 })
 it('retains legacy research, caps migration at available beds and stops labs without power', () => {
   const w = createWorld(22),
@@ -59,7 +59,7 @@ it('prioritizes power shortages and keeps discoveries separate from installed eq
   insight(w, f, 'propulsion')
   expect(f.knowledge!.levels.propulsion).toBe(before + 1)
   expect(f.tech.propulsion).toBe(before)
-  expect(nodes).toHaveLength(250)
+  expect(nodes).toHaveLength(280)
 })
 it('preserves partial research when loading a previous generation save', () => {
   const w = createWorld(2026),

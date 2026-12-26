@@ -1,4 +1,4 @@
-import { processLabels } from '../sim/process'
+import { efficiencyLabel } from '../data/efficiency'
 import { grade } from '../sim/quality'
 import { factoryItems } from '../sim/factories'
 import { buildMethods, products } from '../sim/products'
@@ -42,7 +42,7 @@ export function ProductionMethod({
         <>
           <div className="methodQuote">
             <span>
-              生産方式　<b>{processLabels[x?.levels.automation ?? 1]}</b>
+              操業の<b>{efficiencyLabel(x?.levels.automation ?? 1)}</b>
             </span>
             {factoryItems(name).includes(material) && (
               <span>

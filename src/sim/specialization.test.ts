@@ -77,7 +77,7 @@ it('requires workforce, plant, and technology separately for advanced manufactur
   expect(productionRestriction(b, f, 21)).toContain('人口')
   b.population = 30000
   b.local!.levels.automation = f.tech.automation = 2
-  expect(productionRestriction(b, f, 21)).toContain('自動化')
+  expect(productionRestriction(b, f, 21)).toContain('効率レベルⅤ')
   manufacture(b, f, p, false)
   expect(p.made[21]).toBe(0)
   expect(p.halted![21]).toBe(true)
@@ -118,9 +118,9 @@ it('requires dedicated automation and heavier construction at an unmanned mine',
   expect(shipyardRequirement(b, f)).toContain('自動造船所')
   b.facilities.pop()
   b.local!.levels.automation = f.tech.automation = 4
-  expect(shipyardRequirement(b, f)).toContain('自動化')
+  expect(shipyardRequirement(b, f)).toContain('効率レベルⅧ')
   expect(nextInvestment(b, f)?.target).not.toBe(5)
-  b.local!.levels.automation = f.tech.automation = 5
+  b.local!.levels.automation = f.tech.automation = 8
   b.stock.energy = b.reserves.energy * 0.6
   expect(shipyardRequirement(b, f)).toContain('65%')
   b.stock.energy = b.reserves.energy

@@ -1,3 +1,4 @@
+import { efficiencyGrade } from '../data/efficiency'
 import { diggingAt } from './ore'
 import { localTech } from './localTech'
 import { methodAutomation } from './methods'
@@ -216,11 +217,13 @@ export function costBreakdown(b: Base, f: Faction, i: number) {
   const rate = name ? payrollRate(b, name) : undefined
   const labor =
     rate === undefined
-      ? (factor * (b.unmanned ? 0.012 : 0.069)) / (1 + 0.18 * (automation - 1))
+      ? (factor * (b.unmanned ? 0.012 : 0.069)) /
+        (1 + 0.18 * (efficiencyGrade(automation) - 1))
       : rate * item.price * (i < 15 ? diggingAt(b, i) : 1)
   const maintenance =
     factor * 0.031 * (1 + 2 * b.damage + (1 - (b.maintenancePaid ?? 1)))
-  const depreciation = factor * 0.034 * (1 + 0.05 * (automation - 1))
+  const depreciation =
+    factor * 0.034 * (1 + 0.05 * (efficiencyGrade(automation) - 1))
   const cluster = name && i >= 15 ? (b.equipment?.[name]?.cluster ?? 0) : 0
   const processing =
     factor * (item.hazard ? 0.041 : 0.027) * (1 - 0.35 * cluster)

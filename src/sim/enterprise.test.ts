@@ -1,3 +1,4 @@
+import { maxEfficiency } from '../data/efficiency'
 import { material } from './materialId'
 import { it, expect } from 'vitest'
 import { coldWorld } from './index'
@@ -68,11 +69,11 @@ it('restricts service sales to both cleared household orders and actual labor ca
   expect(old.hours).toBe(40)
   const headcount = old.jobs!
   b.labor!.unemployment = 0.25
-  recruit(b, 5)
+  recruit(b, maxEfficiency)
   expect(old.hours).toBe(32)
-  // Water automation cuts hours required by 80%. A shorter 32-hour
+  // Water automation cuts hours required by 95%. A shorter 32-hour
   // workweek requires 25% more staff than 40 hours at the same technology.
-  expect(Math.abs(old.jobs! - (headcount * 0.2 * 40) / 32)).toBeLessThan(1)
+  expect(Math.abs(old.jobs! - (headcount * 0.05 * 40) / 32)).toBeLessThan(1)
   const teams = services.map((name) => b.businesses![name])
   expect(teams.every((t) => t.workers! > 0)).toBe(true)
   teams[0].workers = 0

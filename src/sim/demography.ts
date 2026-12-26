@@ -1,3 +1,4 @@
+import { efficiencyGrade } from '../data/efficiency'
 import { clamp, YEAR } from './core'
 import type { Base, Faction } from './types'
 import { ageMonth, initializeAges, mortality } from './mortality'
@@ -91,7 +92,7 @@ function development(b: Base, f: Faction) {
   const tech = localTech(b, f)
   return clamp(
     ((b.academy?.education ?? 0.52) - 0.52) * 0.64 +
-      0.12 * (tech.automation - 1) +
+      0.12 * (efficiencyGrade(tech.automation) - 1) +
       0.07 * (tech.medicine - 1),
     1,
   )

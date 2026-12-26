@@ -7,7 +7,7 @@ const prevention = [0, 0, 0.21, 0.46, 0.76, 1]
 const clinical = [0, 0, 0.135, 0.395, 0.715, 1]
 const lifeExtension = [0, 0, 0.015, 0.105, 0.405, 1]
 const shielding = [0, 0, 0.15, 0.55, 0.88, 1]
-const digital = [0, 0, 0.25, 0.52, 0.78, 1]
+const digital = [0, 0, 0.19, 0.38, 0.58, 0.78, 0.83, 0.88, 0.92, 0.96, 1]
 export function medicalEfficiency(b: Base) {
   const gear = b.equipment?.医療?.levels
   return (
@@ -21,7 +21,7 @@ export type HealthTech = Readonly<{
   longevity: number
   adaptation: number
 }>
-// Five bounded inputs, at most 3125 immutable combinations across all worlds.
+// Five bounded inputs, at most 6250 immutable combinations across all worlds.
 // No per-base state to serialise or invalidate on annexation / retrofit.
 const cache: (HealthTech | undefined)[] = []
 export function healthTech(b: Base, f: Faction): HealthTech {
@@ -35,7 +35,7 @@ export function healthTech(b: Base, f: Faction): HealthTech {
   const habitat = Math.max(1, Math.min(local.life, b.habitat?.level ?? 1))
   const knowledge = local.medicine
   const key =
-    (((knowledge * 5 + water) * 5 + habitat) * 5 + med) * 5 + automation
+    (((knowledge * 5 + water) * 5 + habitat) * 5 + med) * 11 + automation
   return (cache[key] ??= Object.freeze({
     sanitation:
       0.5 * prevention[knowledge] +

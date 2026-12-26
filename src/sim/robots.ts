@@ -1,3 +1,4 @@
+import { maxEfficiency } from '../data/efficiency'
 import { betweenRatio } from './automation'
 import { methodAutomation } from './methods'
 import type { Base, Business } from './types'
@@ -18,7 +19,7 @@ const pace = 1 / 24
 // halfway to the staffing of the next generation.
 const limits = new Map<string, number>()
 export function robotLimit(name: string, level: number) {
-  if (level < 2 || level >= 5) return 0
+  if (level < 2 || level >= maxEfficiency) return 0
   const key = name + level
   let limit = limits.get(key)
   if (limit === undefined) {

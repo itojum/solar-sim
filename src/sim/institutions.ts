@@ -1,3 +1,4 @@
+import { efficiencyGrade, matchingEfficiency } from '../data/efficiency'
 import { localTech } from './localTech'
 import type { Base, Faction, World, Ship } from './types'
 import { record, clamp } from './core'
@@ -237,7 +238,7 @@ export function institutions(w: World, b: Base, f: Faction) {
   )
   a.ai = 0
   a.computing = 0
-  if (localTech(b, f).automation >= 3 && capacity > 0) {
+  if (localTech(b, f).automation >= matchingEfficiency[3] && capacity > 0) {
     const units = Math.max(
       0,
       Math.min(
@@ -247,7 +248,7 @@ export function institutions(w: World, b: Base, f: Faction) {
       ),
     )
     a.ai =
-      ((localTech(b, f).automation - 2) * units) /
+      (((efficiencyGrade(localTech(b, f).automation) - 1) / 1.5) * units) /
       Math.max(1, school.force * 0.002)
     a.computing = units
     for (const i of [2, 24]) {

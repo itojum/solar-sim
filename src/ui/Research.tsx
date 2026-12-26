@@ -95,7 +95,7 @@ export function Research({
   const sum = (key: 'researchers' | 'power' | 'faculty') =>
     bases.reduce((a, b) => a + (b.academy?.[key] ?? 0), 0)
   const stage = tree[focus.field].levels[focus.tier - 1]
-  const era = picked ?? focus.tier - 1
+  const era = picked ?? focus.era - 1
   // Stays on the finished study until the next monthly review.
   const aid = k.aid?.node === active?.id ? k.aid : undefined
   const applicants = new Set<string>()
@@ -128,11 +128,11 @@ export function Research({
       n.title +
       tree[n.field].levels[n.tier - 1] +
       n.track +
-      eras[n.tier - 1] +
+      eras[n.era - 1] +
       tags[n.field]
     ).includes(queryText)
   const finished = techs.every((t) => !nextNode(f, t))
-  const req = requirements(focus.tier)
+  const req = requirements(focus.era)
   const workforce = Object.values(w.bases).reduce(
     (n, b) => n + (b.ownerId === f.id ? (b.academy?.force ?? 0) : 0),
     0,
@@ -316,7 +316,7 @@ export function Research({
               if (!queryText && era !== i) return null
               const list = nodes.filter(
                 (n) =>
-                  n.tier === i + 1 &&
+                  n.era === i + 1 &&
                   (queryText ? findNode(n) : n.track === track),
               )
               if (!list.length) return null
@@ -360,7 +360,7 @@ export function Research({
           </article>
           <section className="ctBox rsInspector" aria-label="研究項目の詳細">
             <small>
-              {focus.track}　/　{techNames[focus.field]}　/　時代 {focus.tier}
+              {focus.track}　/　{techNames[focus.field]}　/　時代 {focus.era}
             </small>
             <h3>{focus.title}</h3>
             <p>
@@ -392,7 +392,7 @@ export function Research({
                 .map(link)}
             </div>
             <p>
-              {focus.tier > 2 && (
+              {focus.era > 2 && (
                 <>
                   最大効率の目安　研究者 {headcount(workforce * req.labs)} ·
                   教員 {headcount(workforce * req.faculty)} · 年{' '}
@@ -411,7 +411,7 @@ export function Research({
             {k.proof[focus.field] != null &&
               owned(k, focus.field) === focus.tier && (
                 <progress
-                  max={focus.tier + 2}
+                  max={focus.era + 2}
                   value={k.proof[focus.field]}
                   aria-label="標準化試験の進捗"
                 />

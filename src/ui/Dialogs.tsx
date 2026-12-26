@@ -11,7 +11,7 @@ import {
   Plus,
 } from 'lucide-react'
 import type { Command, World, Tech, Resource, EventKind } from '../sim/types'
-import { roles, resources, resourceNames, techs, techNames } from '../sim/core'
+import { roles, resources, resourceNames, techs, levelName } from '../sim/core'
 import type {
   Policy,
   Request,
@@ -214,7 +214,7 @@ export function Intervention({
             >
               {techs.map((r) => (
                 <option value={r} key={r}>
-                  {techNames[r]}　Lv. {w.factions[f].tech[r]}
+                  {levelName(r, w.factions[f].tech[r])}
                 </option>
               ))}
             </Combo>

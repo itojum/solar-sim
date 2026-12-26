@@ -1,3 +1,4 @@
+import { efficiencyGrade } from '../data/efficiency'
 import { localTech } from './localTech'
 import { localQuote } from './planning'
 import { acceptOrder } from './agreements'
@@ -271,7 +272,7 @@ export function freightExpenses(
     local.food * consumed.food
   const wages =
     ((days + wait * 0.15) * (0.03 + 0.0002 * quantity)) /
-    (localTech(origin, f).automation ?? 1)
+    efficiencyGrade(localTech(origin, f).automation ?? 1)
   const premium =
     0.006 +
     0.012 *

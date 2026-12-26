@@ -1,3 +1,4 @@
+import { efficiencyLabel, efficiencyNumeral } from '../data/efficiency'
 import { draw, openRegimes } from './government'
 import data from '../data/economy.json'
 import names from '../data/civilizations.json'
@@ -28,12 +29,17 @@ export const techNames = {
   weapons: '兵器',
   terraform: '環境工学',
   energy: '発電・蓄電',
-  automation: '自動化',
+  automation: '効率レベル',
   medicine: '宇宙医学',
   shipbuilding: '造船',
   navigation: '航法',
 }
 export const techs = Object.keys(techNames) as Tech[]
+// Efficiency is shown by its numeral alone, other fields as "推進 Lv.3".
+export const levelMark = (t: Tech, level: number) =>
+  t === 'automation' ? efficiencyNumeral(level) : 'Lv.' + level
+export const levelName = (t: Tech, level: number) =>
+  t === 'automation' ? efficiencyLabel(level) : techNames[t] + ' Lv.' + level
 export const baseline = () =>
   Object.fromEntries(techs.map((t) => [t, 1])) as Record<Tech, number>
 export const roles = ['指導者', '発明家', '提督', '独立運動家']

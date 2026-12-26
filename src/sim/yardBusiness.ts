@@ -1,3 +1,4 @@
+import { efficiencyGrade } from '../data/efficiency'
 import { materialBills, settleInvoices } from './invoices'
 import { investor, invest } from './investment'
 import { hasParts, rebuildMass } from './dockParts'
@@ -151,7 +152,7 @@ export function reviewYard(
   // automation reduces staffing needs; damage raises idle maintenance.
   const overhead =
     (0.55 * dock.level * (1 + b.damage)) /
-    (1 + 0.1 * (methodTech(b, '造船所', f).automation - 1))
+    (1 + 0.1 * (efficiencyGrade(methodTech(b, '造船所', f).automation) - 1))
   const fixed = overhead * (0.2 + 0.8 * (shop?.rate ?? 1))
   const revenue = a?.sales ?? 0
   // Component invoices include suppliers' labor. Only the dock's own
