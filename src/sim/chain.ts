@@ -10,7 +10,7 @@ import type { Base, World } from './types'
 // a single country's prices do not pile up in its series.
 export type Chain = {
   // Average prices of the previous twelve closings: 40 outputs, 40 inputs,
-  // 8 services and research.
+  // 8 services, research and trade.
   price: number[]
   // Opening-price value of one unit of money at those prices.
   factor: number
@@ -22,17 +22,26 @@ export type Chain = {
 const goods = 40,
   service = 2 * goods,
   research = service + services.length,
-  size = research + 1
+  trade = research + 1,
+  size = trade + 1
+export const tradeIndex = trade
 const zeros = () => Array<number>(size).fill(0)
 
 export function chainOf(w: World): Chain {
-  return (w.chain ??= {
-    price: [...w.basePrices!, ...w.basePrices!, ...w.serviceBasePrices!, 1],
+  const c = (w.chain ??= {
+    price: [...w.basePrices!, ...w.basePrices!, ...w.serviceBasePrices!, 1, 1],
     factor: 1,
     months: 0,
     volume: zeros(),
     value: zeros(),
   })
+  // Saves from before trade was recorded. It enters at the opening price level.
+  if (c.price.length < size) {
+    c.price.push(1 / c.factor)
+    c.volume.push(0)
+    c.value.push(0)
+  }
+  return c
 }
 // Opening-price value of one unit of each good, service and research.
 export function realPrices(w: World) {
@@ -43,6 +52,7 @@ export function realPrices(w: World) {
     input: real.slice(goods, service),
     service: real.slice(service, research),
     research: real[research],
+    trade: real[trade],
   }
 }
 

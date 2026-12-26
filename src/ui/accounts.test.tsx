@@ -397,6 +397,7 @@ test('period production and intermediate costs use realized transaction amounts 
   const w = createWorld(37)
   const b = w.bases.b0,
     p = b.plant!
+  delete b.accounts
   p.made.fill(0)
   p.inputs.fill(0)
   p.made[0] = 10

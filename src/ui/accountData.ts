@@ -161,6 +161,12 @@ export function productSummary(bases: Base[], ledger?: Ledger) {
     0,
   )
   if (service) groups.set('サービス', { gross: service, cost: 0 })
+  const trade = (key: 'tradeOutput' | 'tradeInputs') =>
+    ledger?.[key] ?? bases.reduce((s, b) => s + (b.accounts?.[key] ?? 0), 0)
+  const margin = trade('tradeOutput'),
+    supplies = trade('tradeInputs')
+  if (margin || supplies)
+    groups.set('商業・運輸', { gross: margin, cost: supplies })
   if (shared) groups.set('共通投入', { gross: 0, cost: shared })
   const industry = Array.from(groups, ([name, { gross, cost }]) => ({
     name,
