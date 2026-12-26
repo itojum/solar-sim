@@ -1,3 +1,4 @@
+import { addShip } from './shipIds'
 import { methodTech } from './methods'
 import { engineLimit, onboard, hold } from './depot'
 import type { Route } from '../orbit'
@@ -227,7 +228,7 @@ function ferry(w: World, from: Base, to: Base, h: ParkedHull, stress = 0) {
         u.maintenanceCr + cost.metal * marketPrices(w, from.bodyId).metal,
     },
   }
-  w.ships[id] = {
+  const ship = addShip(w, {
     id,
     name: h.className + '「' + h.hullId + '」',
     kind: 'cargo',
@@ -245,7 +246,7 @@ function ferry(w: World, from: Base, to: Base, h: ParkedHull, stress = 0) {
     dvLeft: dvLimit(vessel) - route.dv,
     purpose: buyer === seller ? '配備のため回航' : '購入船を回航',
     delivery: { hull, buyer: buyer.id, priceCr },
-  }
+  })
   record(
     w,
     'launch',
@@ -260,7 +261,7 @@ function ferry(w: World, from: Base, to: Base, h: ParkedHull, stress = 0) {
     [buyer.id, from.id, to.id, id],
     from.bodyId,
   )
-  return w.ships[id]
+  return ship
 }
 
 export function receiveHull(w: World, s: Ship) {
