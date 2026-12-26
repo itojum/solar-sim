@@ -127,6 +127,8 @@ PRを作ったときと、PRのあるブランチにpushしたときに、GitHub
 
 同じPRに続けてpushすると、古い実行を止める。`npm run simulate` は含まないので、計算を変えたときは手元で実行する。lintは警告だけでは失敗しない。配信用のCloudflareのビルドとは別に動く。
 
+2026-12-26に、CIとBenchの `actions/checkout` と `actions/setup-node` をv6からv7へ上げた。v7で変わったフォークPRの取得制限（`pull_request_target`、`workflow_run`）と `NODE_AUTH_TOKEN` の扱いは、どちらも使っていないため影響しない。npmのパッケージは同日時点ですべて最新だった。Node.jsは22のまま。
+
 段階ごとの確認項目は[実装計画](technology-roadmap.md)、観察画面の照合手順は[経済と観測](observation.md)を参照。
 
 ## 測定記録
