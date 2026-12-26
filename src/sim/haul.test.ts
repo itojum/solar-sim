@@ -11,7 +11,7 @@ import {
   wearForLeg,
 } from './freighter'
 import { arrivals, transfer } from './logistics'
-import { parkHull, roundTrip } from './haul'
+import { moorings, parkHull, roundTrip } from './haul'
 import { products, retention } from './products'
 import { checkVoyages } from './voyage'
 import { empty, YEAR } from './core'
@@ -237,13 +237,15 @@ it('bounds berths and refuses to park foreign or unarrived ships', () => {
   returning.bodyId = returning.route!.to
   parkHull(w, { ...returning, ownerId: 'f1' })
   expect(a.parked).toBeUndefined()
-  for (let i = 0; i < 10; i++)
+  const room = moorings(a)
+  expect(room).toBeGreaterThanOrEqual(8)
+  for (let i = 0; i < room + 3; i++)
     parkHull(w, {
       ...returning,
       freighter: { ...returning.freighter!, hullId: 'trial' + i },
     })
-  expect(a.parked).toHaveLength(8)
-  expect(new Set(a.parked?.map((h) => h.hullId)).size).toBe(8)
+  expect(a.parked).toHaveLength(room)
+  expect(new Set(a.parked?.map((h) => h.hullId)).size).toBe(room)
 })
 
 it('increases wear with flight time and burns, and mitigates it with paid upkeep and technology', () => {

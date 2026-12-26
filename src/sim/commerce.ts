@@ -29,6 +29,7 @@ import {
   recordShipment,
   defer,
   lineKey,
+  berths,
   handlingRoom,
   reserveHandling,
 } from './lines'
@@ -177,16 +178,15 @@ function clearMarket(w: World, ground: Agreement[]) {
       )
   }
   const attempted = new Set<string>()
-  const awaiting = new Set<string>()
-  for (const b of ports)
-    for (const order of b.shipOrders ?? []) awaiting.add(order.targetId)
-  for (const id in w.ships) {
-    const s = w.ships[id]
-    if (s.delivery && s.targetId) awaiting.add(s.targetId)
-  }
+  // Ports without a hull at the quay ask the yards for a few cargoes a month.
+  // Every further quote would only search trajectories no ship can fly.
+  const asked = new Map<string, number>()
+  const stranded = (b: Port) =>
+    !b.parked?.length &&
+    (asked.get(b.id) ?? 0) >= Math.max(1, Math.floor(berths(b) / 4))
   const send = (offer: Offer) => {
     const { from, to, item } = offer
-    if (!from.parked?.length && awaiting.has(from.id)) return false
+    if (stranded(from)) return false
     const key = lineKey(from, to, item)
     if (
       attempted.has(key) ||
@@ -200,7 +200,8 @@ function clearMarket(w: World, ground: Agreement[]) {
     if (!(budget > 0)) return false
     const result = shipOrder(w, offer, pending, budget)
     if (!result) {
-      if (!from.parked?.length) awaiting.add(from.id)
+      if (!from.parked?.length)
+        asked.set(from.id, (asked.get(from.id) ?? 0) + 1)
       return false
     }
     locked.set(from.ownerId, (locked.get(from.ownerId) ?? 0) + result.cost)
@@ -321,8 +322,10 @@ function clearMarket(w: World, ground: Agreement[]) {
           (from.plant.available?.[i] ?? 0) - (from.plant.plan?.[i] ?? 0),
         )
         const complement = Math.min(quantity, localGap, underused) / quantity
+        // A cargo that has to wait for a hull is worth less than one that sails.
+        const ready = from.parked?.length ? 1 : 0.5
         const value =
-          (quantity * (netBid - ask) * (1 + 0.4 * complement)) /
+          (ready * quantity * (netBid - ask) * (1 + 0.4 * complement)) /
           (1 +
             separation(from.bodyId, to.bodyId) * (0.2 + products[i].mass / bid))
         if (value > (best?.score ?? 0))
@@ -339,7 +342,8 @@ function clearMarket(w: World, ground: Agreement[]) {
     const tries = searches.get(id) ?? 0
     if (
       tries >= 2 * handlingRoom(w, offer.to) ||
-      handlingRoom(w, offer.from) <= 0
+      handlingRoom(w, offer.from) <= 0 ||
+      stranded(offer.from)
     )
       continue
     searches.set(id, tries + 1)
@@ -382,7 +386,13 @@ function shipOrder(w: World, order: Offer, pending: number, budget: number) {
       plan = roundTrip(w, from, to, r, productSize(item, quantity))
     }
     if (!plan) {
-      requestFreighter(w, from, productSize(item, want), r)
+      const bid =
+        matchGrade(from, to, item, bidPrice(to, item)) /
+        (1 + tariff(w, from.ownerId, to.ownerId, item))
+      const gain =
+        want *
+        (bid * retention(item, r.arrive - r.depart) - askPrice(from, item))
+      requestFreighter(w, from, productSize(item, want), r, gain)
       return false
     }
   }

@@ -92,6 +92,7 @@ export function buildingPlans(w: World, bases: Base[]): Plan[] {
           ? [plan(b.construction, b.construction.spentMonths)]
           : []),
         ...(b.homesite ? [plan(b.homesite, b.homesite.spentMonths)] : []),
+        ...(b.slipway ? [plan(b.slipway, b.slipway.spentMonths)] : []),
         ...(b.factoryProjects ?? []).map((p) =>
           plan(p, p.progress, factoryDelay(b, f, p), !!p.standing),
         ),
@@ -243,7 +244,7 @@ export function FactoryProfile({ b, f }: Site) {
         <span>
           造船所{' '}
           <b>
-            {dockStatus(b, f)} ・ 建造能力 {p.shipyards.toFixed(2)}
+            {dockStatus(b, f)} ・ 船台 {b.facilities[5]?.level ?? 0}本
           </b>
         </span>
       </div>
@@ -362,7 +363,7 @@ export function RegionalFacilities({
                       <td>{pct(b.maintenancePaid)}</td>
                       <td>
                         {dockStatus(b, f)}
-                        <small>建造能力 {p.shipyards.toFixed(2)}</small>
+                        <small>船台 {b.facilities[5]?.level ?? 0}本</small>
                       </td>
                     </>
                   )}

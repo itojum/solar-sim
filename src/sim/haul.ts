@@ -26,6 +26,7 @@ import {
 } from './freighter'
 import { transfer } from './logistics'
 import { shipyardLevel } from './industry'
+import { berths } from './lines'
 import { yardWork } from './yardBusiness'
 import { marketPrices } from './market'
 import { costForLeg, combine, escapeSpeed } from './shipCosts'
@@ -45,7 +46,8 @@ function value(goods: Goods, prices: Goods) {
   return n
 }
 
-export const MAX_IDLE = 8
+// Moorings for hulls between voyages.
+export const moorings = (b: Base) => Math.max(8, berths(b))
 
 // Ask for the quickest transfer the local fleet can actually fly. Only
 // fall back to the national design envelope for a new construction bid.
@@ -234,9 +236,10 @@ export function berth(w: World, b: Base, incoming: ParkedHull) {
   }
   const pool = (b.parked ??= [])
   pool.push(incoming)
-  if (pool.length > MAX_IDLE) {
+  const limit = moorings(b)
+  if (pool.length > limit) {
     pool.sort((a, b) => (a.usage?.wear ?? 0) - (b.usage?.wear ?? 0))
-    while (pool.length > MAX_IDLE) recycleHull(w, b, pool.pop()!, '係留枠超過')
+    while (pool.length > limit) recycleHull(w, b, pool.pop()!, '係留枠超過')
   }
 }
 

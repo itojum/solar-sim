@@ -55,8 +55,7 @@ function vacancies(b: Base, name: string, automation: number) {
       (b.shipOrders?.length ?? 0) +
       (b.yardActivity?.sales || b.yardActivity?.recruiting != null ? 1 : 0)
     return (
-      (2 + backlog * 8) *
-      (b.facilities[5]?.level ?? 1) *
+      (2 * (b.facilities[5]?.level ?? 1) + backlog * 8) *
       staffingRatio(name, automation)
     )
   }

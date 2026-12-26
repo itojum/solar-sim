@@ -3,7 +3,7 @@ import { census } from './demography'
 import { asteroids } from '../data/asteroids'
 import { nearbyYards, newRing, prospect } from './frontier'
 import { boardSkills, landSkills } from './labs'
-import { readyDay } from './missionYard'
+import { colonyYard, readyDay } from './missionYard'
 import { requestFreighter, receiveHull } from './shipyard'
 import { finishLeg } from './freightHistory'
 import { loadRatio, cargoSize, fitCargo } from './freighter'
@@ -135,7 +135,8 @@ function portsFor(
     (b) =>
       b.ownerId === f.id &&
       canExport(w, b) &&
-      readyDay(w, b, f, military ? 'warship' : 'colony') !== undefined &&
+      (military ? readyDay(w, b, f, 'warship') : colonyYard(w, b, f)) !==
+        undefined &&
       canStage(b) &&
       (military ||
         !b.local ||
@@ -177,7 +178,7 @@ export function buildRing(w: World, f: Faction, homes: Base[]) {
     const body = systemOf(p.bodyId)
     const demand = nearbyYards(homes, body)
     if (demand < 0.5 || homes.some((b) => b.bodyId === body && b.ring)) continue
-    const ready = readyDay(w, p, f, 'colony')
+    const ready = colonyYard(w, p, f)?.ready
     if (!ready) continue
     const route = transfer({ day: ready }, p.bodyId, body, localFaction(p, f))
     if (!route) continue
@@ -195,7 +196,7 @@ export function buildRing(w: World, f: Faction, homes: Base[]) {
     const ship = launch(w, 'colony', f, p, route, undefined, expedition.cost)
     ship.unmanned = false
     ship.ring = ring
-    ship.readyDay = ready
+    ship.readyDay = expedition.ready
     ship.purpose = '回転居住区の建設'
     ship.passengers = crew
     ship.cargo = expedition.cargo
@@ -293,7 +294,7 @@ export function expand(w: World, f: Faction, homes: Base[]) {
     if (proposal.score <= 0) break
     for (const origin of portsFor(w, f, ready, proposal.to, false)) {
       const route = transfer(
-        { day: readyDay(w, origin, f, 'colony')! },
+        { day: colonyYard(w, origin, f)!.ready },
         origin.bodyId,
         proposal.to,
         localFaction(origin, f),
@@ -333,7 +334,7 @@ export function expand(w: World, f: Faction, homes: Base[]) {
         origin === mission.origin
           ? mission.route
           : transfer(
-              { day: readyDay(w, origin, f, 'colony')! },
+              { day: colonyYard(w, origin, f)!.ready },
               origin.bodyId,
               dest,
               localFaction(origin, f),
@@ -375,7 +376,7 @@ export function expand(w: World, f: Faction, homes: Base[]) {
         resettle?.id,
         expedition.cost,
       )
-      ship.readyDay = origin.buildUntil
+      ship.readyDay = expedition.ready
       ship.purpose = purpose
       ship.passengers = passengers
       ship.cargo = expedition.cargo

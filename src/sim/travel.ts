@@ -51,21 +51,31 @@ export function admits(w: World, ownerId: string, target: Base, trip: Trip) {
   )
 }
 
-export function vacancies(w: World, target: Base) {
-  let free =
-    usableCapacity(target, w.factions[target.ownerId]) -
-    target.population -
-    (target.visitors ?? 0)
+// Beds spoken for by travellers, per town. One pass over the fleet serves
+// every town compared on the same day.
+export function reservedBeds(w: World) {
+  const beds: Record<string, number> = {}
   for (const id in w.ships) {
     const ship = w.ships[id]
     if (!ship.travel) continue
     // Guests occupy a bed at the host and retain a place at home.
-    if (ship.originId === target.id && ship.travel !== 'migration')
-      free -= ship.passengers
-    if (ship.targetId === target.id && ship.route && ship.travel !== 'return')
-      free -= ship.passengers
+    if (ship.originId && ship.travel !== 'migration')
+      beds[ship.originId] = (beds[ship.originId] ?? 0) + ship.passengers
+    if (ship.targetId && ship.route && ship.travel !== 'return')
+      beds[ship.targetId] = (beds[ship.targetId] ?? 0) + ship.passengers
   }
-  return Math.max(0, Math.floor(free))
+  return beds
+}
+export function vacancies(w: World, target: Base, beds = reservedBeds(w)) {
+  return Math.max(
+    0,
+    Math.floor(
+      usableCapacity(target, w.factions[target.ownerId]) -
+        target.population -
+        (target.visitors ?? 0) -
+        (beds[target.id] ?? 0),
+    ),
+  )
 }
 
 export function bookTrip(

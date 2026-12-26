@@ -244,6 +244,14 @@ export function FacilityCost({ b, f }: { b: Base; f: Faction }) {
             必要な建材 <b>{quantity(siteUnits(b.homesite))}</b>
           </p>
         )}
+        {b.slipway && (
+          <p>
+            並行する造船所の工事 ・ 船台 ＋{b.slipway.slips}本
+            <br />
+            {+b.slipway.spentMonths.toFixed(2)} / {b.slipway.months} 期 ・
+            必要な建材 <b>{quantity(siteUnits(b.slipway))}</b>
+          </p>
+        )}
         {last && (
           <>
             <p>

@@ -11,7 +11,7 @@ import { boardSavings } from './baggage'
 import { combine, costForLeg } from './shipCosts'
 import { subscribe, type Holdings } from './equity'
 import { missionPrice } from './yardBusiness'
-import { admits, vacancies } from './travel'
+import { admits, reservedBeds, vacancies } from './travel'
 import { refresh } from './economy'
 import type { Route } from '../orbit'
 import type { Base, Faction, World } from './types'
@@ -229,6 +229,7 @@ export function emigrate(w: World, f: Faction, homes: Base[]) {
     if (s.travel === 'migration' && s.route && s.targetId)
       inbound[s.targetId] = (inbound[s.targetId] ?? 0) + s.passengers
   }
+  const beds = reservedBeds(w)
   for (const id in w.bases) {
     const b = w.bases[id]
     if (b.kind === 'station' || !admits(w, f.id, b, 'migration')) continue
@@ -238,7 +239,7 @@ export function emigrate(w: World, f: Faction, homes: Base[]) {
     hosts.push({
       b,
       appeal: attraction(w, b),
-      free: vacancies(w, b),
+      free: vacancies(w, b, beds),
       intake,
     })
   }

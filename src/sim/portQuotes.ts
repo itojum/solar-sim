@@ -21,9 +21,19 @@ export function stock(b: Port, i: number) {
 export function surplus(b: Port, i: number) {
   const goal = b.plant.target[i]
   if (!(goal > 0)) return 0
-  const strategic = i === 13 || i >= 34
+  const strategic = i === 13 || i >= 37
+  // A yard elsewhere wants a handful of ship parts out of a great city's
+  // thousands. Scarcity is for the price to settle, down to two fifths.
+  const parts = i >= 34 && i <= 36
   const floor =
-    goal * (strategic ? 0.95 : i <= 5 || i === 27 || i === 28 ? 0.8 : 0.7)
+    goal *
+    (strategic
+      ? 0.95
+      : parts
+        ? 0.4
+        : i <= 5 || i === 27 || i === 28
+          ? 0.8
+          : 0.7)
   const planned = Math.max(0, b.plant.used[i] - b.plant.made[i])
   return Math.min(stock(b, i) - Math.max(floor, planned), 0.18 * goal)
 }

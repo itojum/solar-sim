@@ -19,6 +19,7 @@ import {
   installed,
   industrialExpansion,
   shipyardRequirement,
+  slipTonnes,
 } from './industry'
 import { conditions } from './environment'
 import { material } from './materialId'
@@ -98,8 +99,17 @@ export function equipmentUpkeep(b: Base, i: number) {
   const name = i === 5 ? '造船所' : equipment.type
   const scale =
     i === 5 ? (b.unmanned ? 6 : 3) : i === 3 && !b.unmanned ? 1 - homeUpkeep : 1
+  // The other plants grow with the town and so does their upkeep. A slip is
+  // kept up for the ships it can build.
+  const size =
+    i === 5
+      ? Math.min(1, slipTonnes(b) / Math.max(1e-9, 250 * installed(b)))
+      : 1
   return (
-    equipment.level * scale * (0.3 + 0.7 * (b.businesses?.[name]?.rate ?? 1))
+    equipment.level *
+    scale *
+    size *
+    (0.3 + 0.7 * (b.businesses?.[name]?.rate ?? 1))
   )
 }
 
@@ -184,6 +194,35 @@ function homeProject(b: Base, f: Faction): Investment | undefined {
     months: 18,
     spentMonths: 0,
     capacityAdded: added,
+    industryAdded: 0,
+  }
+}
+
+// Another slip is built for the ships it will hold: one unit of finished
+// material for every six tonnes of hull. Growth is limited to a quarter at a
+// time.
+const slipUnits = (b: Base) => slipTonnes(b) / 6
+export function nextSlip(b: Base): Investment | undefined {
+  if (b.slipway) return b.slipway
+  const dock = b.facilities[5],
+    shop = b.businesses?.造船所
+  if (
+    !dock?.level ||
+    b.unmanned ||
+    shop?.state !== '稼働' ||
+    (b.yardActivity?.backlog ?? 0) < 0.6
+  )
+    return
+  const slips = Math.max(1, Math.floor(dock.level / 4))
+  return {
+    name: '船台の増設',
+    target: 5,
+    cost: empty(),
+    units: slips * slipUnits(b),
+    slips,
+    months: 12,
+    spentMonths: 0,
+    capacityAdded: 0,
     industryAdded: 0,
   }
 }
@@ -360,6 +399,8 @@ export function operateFacilities(w: World, b: Base, f: Faction) {
   developFactories(w, b, f)
   const homes = nextHomes(b, f)
   if (homes) b.homesite = { ...homes, units: jobUnits(homes) }
+  const slip = nextSlip(b)
+  if (slip) b.slipway = slip
   const project = nextInvestment(b, f)
   if (!project) return
   project.units = jobUnits(project)
@@ -372,7 +413,7 @@ export function operateFacilities(w: World, b: Base, f: Faction) {
 // Material ordered for the projects under way this month.
 export function materialOrders(b: Base) {
   let units = 0
-  for (const c of [b.construction, b.homesite])
+  for (const c of [b.construction, b.homesite, b.slipway])
     if (c)
       units +=
         (jobUnits(c) * installment(b, c.months, c.spentMonths)) / c.months
@@ -396,16 +437,21 @@ export function build(w: World, b: Base, f: Faction) {
   if (b.kit && b.factoryProjects?.some((project) => project.name === kiln))
     return
   advance(w, b, f, 'homesite')
+  advance(w, b, f, 'slipway')
   advance(w, b, f, 'construction')
 }
 function advance(
   w: World,
   b: Base,
   f: Faction,
-  slot: 'construction' | 'homesite',
+  slot: 'construction' | 'homesite' | 'slipway',
 ) {
   const project = b[slot]
   if (!project) return
+  if (slot === 'slipway' && !b.facilities[5]?.level) {
+    delete b.slipway
+    return
+  }
   const { name, cost, target, capacityAdded, months } = project
   const work = installment(b, months, project.spentMonths)
   const client: Client =
@@ -413,7 +459,12 @@ function advance(
       ? { homes: true }
       : target === -2
         ? { district: true }
-        : { utility: b.facilities[target]?.type ?? name }
+        : {
+            utility:
+              slot === 'slipway'
+                ? '造船所'
+                : (b.facilities[target]?.type ?? name),
+          }
   project.spentMonths +=
     work * buyMaterial(w, b, f, client, (jobUnits(project) * work) / months)
   if (!isDone(project.spentMonths, months)) return
@@ -434,6 +485,9 @@ function advance(
     b.housingProjects = (b.housingProjects ?? 0) + 1
   } else if (target === -4) {
     b.habitat!.level++
+    return
+  } else if (project.slips) {
+    b.facilities[5].level += project.slips
     return
   } else if (target < 5) {
     b.facilities[target].level++

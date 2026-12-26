@@ -88,20 +88,30 @@ export function buyExpedition(
   yardPrice: number,
   equipment: [item: number, units: number][],
   origin: Base,
+  yard = origin,
 ): boolean {
   const f = w.factions[id]
+  // A yard in another town builds with its own metal, already in its price.
+  const away = yard !== origin
+  if (away && yard.stock.metal - hullMetal < 0.15 * yard.reserves.metal)
+    return false
   const quote = quoteStores(
     w,
     id,
-    goods,
-    hullMetal,
+    away ? { ...goods, metal: Math.max(0, goods.metal - hullMetal) } : goods,
+    away ? 0 : hullMetal,
     yardPrice,
     equipment,
     origin,
   )
+  const seller = w.factions[yard.ownerId]
   if (!f.budget || !quote || f.budget.reserves < quote.bill) return false
+  if (seller !== f && !seller.budget) return false
   quote.take()
+  if (away) yard.stock.metal -= hullMetal
   f.budget.reserves -= quote.bill
+  // As with a freighter sold abroad, the price passes between the treasuries.
+  if (seller !== f) seller.budget!.reserves += yardPrice
   f.settlementBill = (f.settlementBill ?? 0) + quote.bill
   return true
 }

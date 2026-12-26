@@ -16,11 +16,11 @@ import {
   canServe,
   retireSpent,
   recycleHull,
-  MAX_IDLE,
+  moorings,
 } from './haul'
 import { shipyardLevel, yardPotential, hullParts, shipParts } from './industry'
 import { hasParts, takeParts } from './dockParts'
-import { quoteYard, yardWork } from './yardBusiness'
+import { quoteYard, turnAway, yardWork } from './yardBusiness'
 import { transfer } from './logistics'
 import { marketPrices } from './market'
 import { products } from './products'
@@ -48,8 +48,11 @@ export type ShipOrder = HullDelivery & {
   parts: ReturnType<typeof hullParts>
 }
 
-export function yardCapacity(port: Base) {
-  return Math.ceil(shipyardLevel(port))
+// Freighters that can be on the slips at once. A special mission takes one.
+export function yardCapacity(port: Base, day?: number) {
+  if (!(shipyardLevel(port) > 0)) return 0
+  const mission = day !== undefined && (port.buildUntil ?? 0) > day ? 1 : 0
+  return port.facilities[5].level - mission
 }
 export function yardDays(port: Base, mass: number) {
   return Math.ceil(
@@ -295,18 +298,23 @@ function startBuild(
   size: Size,
   stress: number,
   minDV: number,
+  gain?: number,
 ) {
-  if (
-    (b.buildUntil ?? 0) > w.day ||
-    !allowed(w, b, target) ||
-    !quoteYard(w, b) ||
-    (b.shipOrders?.length ?? 0) >= yardCapacity(b)
-  )
+  if (!allowed(w, b, target) || !quoteYard(w, b)) return false
+  if ((b.shipOrders?.length ?? 0) >= yardCapacity(b, w.day)) {
+    turnAway(b)
     return false
+  }
   const designPlan = design(w, b, size)
   if (!designPlan) return false
   const { cost, hull, parts } = designPlan
   if (engineLimit(hull.engine ?? 1) < minDV) return false
+  // Nobody lays down a hull that this trade would not pay for. Half of the
+  // margin is left for fuel, crew and the months without cargo.
+  if (gain !== undefined && stress > 0) {
+    const { wearRate } = servicePlan(hull.usage!.buildTech, 0, 1, 1)
+    if ((0.5 * gain) / (stress * wearRate) < hull.assetCr) return false
+  }
   if (!canServe(target, w.factions[target.ownerId], hull, stress)) return false
   if (!canBuild(b, hull.hullMass) || !canLoad(b, empty(), cost, 0.15))
     return false
@@ -350,6 +358,7 @@ export function requestFreighter(
   port: Base,
   size: Size,
   route?: Route,
+  gain?: number,
 ): boolean {
   if (
     !ready(port) ||
@@ -370,7 +379,12 @@ export function requestFreighter(
     minimumDV = Math.max(route.cruise ? 0 : route.dv, back.dv)
     stress = wearForLeg(route, 1) + wearForLeg(back, 1)
   }
-  let count = 0
+  // Every cargo left on the quay today counts once. Hulls on order or on their
+  // way home are set against them before another one is ordered.
+  if (port.hails?.day !== w.day) port.hails = { day: w.day, count: 0 }
+  const hails = ++port.hails.count
+  let count = 0,
+    due = 0
   let obsolete: ParkedHull | undefined
   for (const h of port.parked ?? []) {
     count++
@@ -386,39 +400,37 @@ export function requestFreighter(
   }
   for (const id in w.ships) {
     const s = w.ships[id]
-    if (s.delivery && s.targetId === port.id)
-      return hold(port, w.day, '配備船の到着待ち')
-    if (s.freighter?.home === port.id && s.ownerId === port.ownerId) {
-      count++
+    if (s.delivery && s.targetId === port.id) due++
+    else if (s.freighter?.home === port.id && s.ownerId === port.ownerId) {
       if (
         s.returnRoute &&
         s.returnRoute.arrive <= w.day + 30 &&
         loadRatio(size, s.freighter) <= 1 + 1e-10
       )
-        return false
+        due++
     }
   }
+  if (due >= hails) return hold(port, w.day, '配備船の到着待ち')
   if (route && beginOverhaul(w, port, size, minimumDV, stress)) return true
-  if (count > MAX_IDLE || (count === MAX_IDLE && !obsolete)) return false
+  const limit = moorings(port)
+  if (count > limit || (count === limit && !obsolete)) return false
   for (const id in w.bases)
-    if (
-      w.bases[id].shipOrders?.some(
-        (o) => o.targetId === port.id && o.buyer === port.ownerId,
-      )
-    )
-      return hold(port, w.day, busyReason(w.bases[id]))
+    for (const o of w.bases[id].shipOrders ?? [])
+      if (o.targetId === port.id && o.buyer === port.ownerId && ++due >= hails)
+        return hold(port, w.day, busyReason(w.bases[id]))
   // Keep serviceable short-haul vessels until a replacement has actually
   // been funded. A failed request must never consume a hull or its value.
   function committed() {
     hold(port, w.day, '建造・回航待ち')
-    if (count === MAX_IDLE && obsolete && port.parked) {
+    if (count === limit && obsolete && port.parked) {
       port.parked.splice(port.parked.indexOf(obsolete), 1)
       if (!port.parked.length) delete port.parked
       recycleHull(w, port, obsolete, '老朽船の更新')
     }
     return true
   }
-  if (startBuild(w, port, port, size, stress, minimumDV)) return committed()
+  if (startBuild(w, port, port, size, stress, minimumDV, gain))
+    return committed()
   const alternatives: { b: Base; rank: number }[] = []
   let closed: Base | undefined
   for (const id in w.bases) {
@@ -433,7 +445,8 @@ export function requestFreighter(
     if (
       !(
         (b.parked?.length ?? 0) > 1 ||
-        Math.ceil(yardPotential(b)) > (b.shipOrders?.length ?? 0)
+        (yardPotential(b) > 0 &&
+          b.facilities[5].level > (b.shipOrders?.length ?? 0))
       ) ||
       !allowed(w, b, port)
     )
@@ -462,7 +475,8 @@ export function requestFreighter(
         return committed()
       }
     }
-    if (startBuild(w, b, port, size, stress, minimumDV)) return committed()
+    if (startBuild(w, b, port, size, stress, minimumDV, gain))
+      return committed()
   }
   // A mine without its own slip can also signal demand back to its home yard.
   if (
@@ -489,7 +503,8 @@ export function advanceYards(w: World) {
     const b = w.bases[id],
       queue = b.shipOrders
     if (!queue?.length) continue
-    const slots = yardCapacity(b)
+    const slots = yardCapacity(b),
+      open = yardCapacity(b, w.day)
     for (let i = queue.length - 1; i >= 0; i--) {
       const o = queue[i]
       if (o.hull.ownerId !== b.ownerId || b.status === 'abandoned') {
@@ -510,7 +525,7 @@ export function advanceYards(w: World) {
         continue
       }
       delete o.stoppedSince
-      if ((b.buildUntil ?? 0) > w.day) continue
+      if (i >= open) continue
       if (++o.progress < o.days) continue
       queue.splice(i, 1)
       if (o.service) {
@@ -545,10 +560,9 @@ export function beginOverhaul(
 ) {
   if (
     !b.parked?.length ||
-    (b.buildUntil ?? 0) > w.day ||
     !ready(b) ||
     !b.plant ||
-    (b.shipOrders?.length ?? 0) >= yardCapacity(b) ||
+    (b.shipOrders?.length ?? 0) >= yardCapacity(b, w.day) ||
     b.shipOrders?.some((o) => o.service)
   )
     return false
