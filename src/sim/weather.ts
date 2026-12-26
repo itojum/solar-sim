@@ -4,21 +4,15 @@ import { moons } from '../data/moons'
 import { clamp, YEAR, START_DAY } from './core'
 import type { Base, Weather } from './types'
 
-const cities = [
-  [35.7, 139.7],
-  [34, -118],
-  [50, 15],
-  [-23, -46],
-  [30, 31],
-  [19, 73],
-  [-37, 145],
-  [-1, 37],
-]
 const tau = Math.PI * 2
-export function localWeather(kind: Base['kind'], index: number): Weather {
+export function localWeather(
+  kind: Base['kind'],
+  index: number,
+  coordinates?: [number, number],
+): Weather {
   const [lat, lon] =
     kind === 'city'
-      ? cities[index]
+      ? (coordinates ?? [0, 0])
       : kind === 'station'
         ? [0, 0]
         : [((index * 47) % 131) - 65, ((index * 137) % 360) - 180]

@@ -3,6 +3,7 @@ import { Producers } from './Producers'
 import { Note } from './Note'
 import {
   creditAmount as fmt,
+  fineAmount,
   percentPoints,
   headcount,
   remaining,
@@ -1702,7 +1703,11 @@ export function Accounts({
                 [
                   ['名目GDP', money(a?.gdp), 'Cr / 年'],
                   ['実質GDP', money(a?.real), 'Cr / 年'],
-                  ['1人当たり名目GDP', money(perPerson(active)), 'Cr / 人・年'],
+                  [
+                    '1人当たり名目GDP',
+                    fineAmount((perPerson(active) ?? NaN) * rate),
+                    'Cr / 人・年',
+                  ],
                   [
                     '貿易収支（輸出 − 輸入）',
                     money(a ? a.exports - a.imports : undefined),

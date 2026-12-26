@@ -1,3 +1,4 @@
+import { regionOf } from '../data/regions'
 import { traitTerm } from './glossary'
 import { axes, axisKeys, type Axis } from '../data/values'
 import { Demography } from './Demography'
@@ -21,7 +22,7 @@ import {
 import { Sovereignty } from './Sovereignty'
 import type { Request, Save } from '../worker/types'
 import type { Base, Faction, World, EventKind } from '../sim/types'
-import { YEAR, techs, relationKey, dvLimit } from '../sim/core'
+import { YEAR, techs, techNames, relationKey, dvLimit } from '../sim/core'
 import { stats, power } from '../sim/economy'
 import { regime, stance } from '../sim/tariff'
 import { statusNames } from '../sim/stability'
@@ -203,6 +204,7 @@ function Recent({
 }
 
 function Overview({ w, f, bases, goNation, goBody, goPage }: Profile) {
+  const region = regionOf(f)
   const capital = w.bases[f.capitalId]
   const [population, , tech, military] = stats(w, f.id)
   const living = bases.filter(active)
@@ -259,6 +261,12 @@ function Overview({ w, f, bases, goNation, goBody, goPage }: Profile) {
                   )}
                 </dd>
               </div>
+              {region && (
+                <div>
+                  <dt>地域重点</dt>
+                  <dd>{region.focus.map((t) => techNames[t]).join('・')}</dd>
+                </div>
+              )}
               <div>
                 <dt>領土</dt>
                 <dd>

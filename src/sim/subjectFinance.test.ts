@@ -25,8 +25,12 @@ it('posts matching transfers and immediately installs paid works once, stopping 
   expect(a.foreignInvestment).toBeGreaterThan(0)
   expect(a.foreignInvestment).toBe(b.investmentIncome)
   expect(b.externalWorks).toBe(b.investmentIncome)
-  expect(w.bases.b1.externalInvestment).toBeCloseTo(dt * b.externalWorks!)
-  expect(w.bases.b1.externalCapital).toBe(w.bases.b1.externalInvestment)
+  const sites = Object.values(w.bases).filter((site) => site.ownerId === s.id)
+  expect(
+    sites.reduce((sum, site) => sum + (site.externalInvestment ?? 0), 0),
+  ).toBeCloseTo(dt * b.externalWorks!)
+  for (const site of sites)
+    expect(site.externalCapital).toBe(site.externalInvestment)
   for (const t of [a, b]) {
     expect(t.balance).toBeCloseTo(t.revenue - t.spending)
     expect(t.reserves - t.debt).toBeCloseTo(t.balance * dt)

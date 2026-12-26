@@ -1,3 +1,4 @@
+import { initializeAges } from './mortality'
 import { it, expect } from 'vitest'
 import { createWorld, step } from './index'
 import {
@@ -19,10 +20,12 @@ it('models natural decline without famine and allows a young population to grow'
     elder: 0.37,
     transition: 1,
   })
+  initializeAges(d)
   planPopulation(b, f, 0.12, 0.8, 1, 0.008)
   expect(b.growth).toBeLessThan(0)
   expect(participation(b)).toBeLessThan(0.48)
   Object.assign(d, { young: 0.3, adult: 0.35, mature: 0.27, elder: 0.08 })
+  initializeAges(d)
   planPopulation(b, f, 0.4, 0.8, 1, 0.008)
   expect(b.growth).toBeGreaterThan(0)
 })

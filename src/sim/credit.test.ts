@@ -35,7 +35,8 @@ it('absorbs closed plant losses with equity then deposits and restricts lending'
   const bank = openBank()
   w.factions.f0.bank = bank
   const b = w.bases.b0
-  delete b.households
+  for (const site of Object.values(w.bases))
+    if (site.ownerId === b.ownerId) delete site.households
   bank.cash = 40
   bank.loans = 60
   bank.deposits = 90
@@ -104,6 +105,9 @@ function lender() {
   for (let i = 0; i < 30; i++) step(w)
   const f = w.factions.f0
   const b = w.bases[f.capitalId]
+  // Only the test households participate in this mortgage market.
+  for (const site of Object.values(w.bases))
+    if (site.ownerId === f.id && site !== b) delete site.households
   const bank = (f.bank = openBank())
   const money = () => {
     let sum = f.budget!.finance!.cash + bank.cash

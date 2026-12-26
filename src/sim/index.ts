@@ -25,16 +25,8 @@ import { updateMarkets } from './market'
 import { checkVoyages } from './voyage'
 import { updateColony } from './stability'
 import type { World } from './types'
-import names from '../data/civilizations.json'
-import {
-  addPerson,
-  newFaction,
-  roll,
-  roles,
-  START_DAY,
-  record,
-  pick,
-} from './core'
+import { regions, type RegionId } from '../data/regions'
+import { addPerson, newFaction, roles, START_DAY, record, pick } from './core'
 import { found, economy, upgrade, research } from './economy'
 import { arrivals, expand, resupply } from './logistics'
 import { advanceTravel, scheduleTravel } from './travel'
@@ -87,25 +79,20 @@ function initialize(seed: number, cold: boolean): World {
     pantries: true,
     extraction: openDeposits(),
   }
-  const count = 5 + Math.floor(roll(w) * 4)
-  const roots = [...names.roots],
-    cities = [...names.cities]
-  const weights = Array.from({ length: count }, () => 0.65 + roll(w) * 0.7)
-  const total = weights.reduce((a, b) => a + b, 0)
-  let people = 8_200_000_000
-  for (let i = 0; i < count; i++) {
-    const pop =
-      i === count - 1
-        ? people
-        : Math.round((8_200_000_000 * weights[i]) / total)
-    people -= pop
-    const name =
-      roots.splice(Math.floor(roll(w) * roots.length), 1)[0] + names.suffixes[i]
-    const f = newFaction(w, name, 'b' + i, names.colors[i])
+  const countries = (Object.keys(regions) as RegionId[]).map((name, i) => {
+    const f = newFaction(w, name, 'b' + i, regions[name].color)
+    f.region = name
     addPerson(w, f, pick(w, roles.slice(0, 3)))
-    const city =
-      cities.splice(Math.floor(roll(w) * cities.length), 1)[0] + '都市圏'
-    found(w, f, 'city', 'earth', city, pop)
+    return f
+  })
+  // Capitals first. Reverse the second pass so each nation has both
+  // industrial portfolios (registerFactories uses the site's parity).
+  for (const slot of [0, 1]) {
+    for (const f of slot ? [...countries].reverse() : countries) {
+      const region = regions[f.region!]
+      const population = region.millions * (slot ? 400_000 : 600_000)
+      found(w, f, 'city', 'earth', region.cities[slot], population)
+    }
   }
   seedAgeStructure(Object.values(w.bases), seed)
   const station = found(
@@ -119,7 +106,7 @@ function initialize(seed: number, cold: boolean): World {
   record(
     w,
     'start',
-    '地球上に' + count + 'つの勢力が共存。総人口は82億人',
+    '地球上に' + countries.length + 'の地域国家が共存。総人口は82億人',
     Object.keys(w.factions),
     'earth',
   )

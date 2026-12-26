@@ -81,12 +81,13 @@ it('taxes delivered household goods independently of investment, unconsumed inve
   for (let d = 0; d < 30; d++) step(w)
   const f = w.factions.f1,
     b = w.bases.b1
-  const value = b.plant!.household!
+  const sites = Object.values(w.bases).filter((site) => site.ownerId === f.id)
+  const value = sites.reduce((sum, site) => sum + site.plant!.household!, 0)
   expect(value).toBeGreaterThan(0)
   expect(f.accounts!.household).toBeCloseTo((value * YEAR) / 30)
   expect(f.budget!.consumption).toBeCloseTo(((value * YEAR) / 30) * 0.065)
   const p = b.plant!
-  p.household = 0
+  for (const site of sites) site.plant!.household = 0
   p.made[35] += 1000
   closeAccounts(w)
   closeBudget(w)

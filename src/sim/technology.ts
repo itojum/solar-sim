@@ -1,3 +1,4 @@
+import { regionOf } from '../data/regions'
 import { axes, type Axis } from '../data/values'
 import type { Base, Faction, Tech, Values, World } from './types'
 import { record, relationKey, techs, techNames } from './core'
@@ -189,13 +190,19 @@ function priorities(w: World, f: Faction, homes: Base[]) {
     shipbuilding: [1.3, loss, '輸送需要と造船費'],
   }
   const weights = {} as Record<Tech, { weight: number; reason: string }>
+  const focus = regionOf(f)?.focus
   const level = balance(f)
   for (const [i, t] of techs.entries()) {
     const [standing, urgent, reason] = needs[t]
     const { factor, trait } = researchTaste(f.values, t)
+    const priority = focus?.includes(t)
     weights[t] = {
-      weight: standing * factor * level[i] + urgent,
-      reason: reason + 'を優先' + (trait && '（' + trait + 'の国柄）'),
+      weight: standing * factor * level[i] * (priority ? 1.4 : 1) + urgent,
+      reason:
+        (priority ? '地域重点・' : '') +
+        reason +
+        'を優先' +
+        (trait && '（' + trait + 'の国柄）'),
     }
   }
   return weights

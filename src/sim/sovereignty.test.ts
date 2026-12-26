@@ -204,6 +204,10 @@ it('ends a country without residents and passes all it owned and owed to one hei
   dissolveStates(w)
   expect(a.mergedInto).toBeUndefined()
   abandon(w, base, '試験')
+  dissolveStates(w)
+  expect(a.extinct).toBeUndefined()
+  for (const site of Object.values(w.bases))
+    if (site.ownerId === a.id && site !== base) abandon(w, site, '試験')
   const money = () =>
     Object.values(w.factions).reduce(
       (n, f) => n + (f.budget?.reserves ?? 0) + (f.budget?.finance?.cash ?? 0),

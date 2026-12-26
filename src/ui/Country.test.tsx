@@ -25,11 +25,18 @@ it('renders each country report for the requested country without changing the w
   w.relations[relationKey(f.id, 'f0')] = -81
   const before = structuredClone(w)
   const cases = [
-    ['基本情報', f.name, '国家の価値観', w.bases[f.capitalId].name],
+    [
+      '基本情報',
+      f.name,
+      '国家の価値観',
+      '地域重点',
+      '環境工学・採掘',
+      w.bases[f.capitalId].name,
+    ],
     ['領土', w.bases[f.capitalId].name, '首都', '地球'],
     ['軍事', '総合軍事力', '遠征艦隊', '国内の軍需備蓄'],
     ['外交', w.factions.f0.name, '全面禁輸', '-81'],
-    ['技術', '化学ロケット', '核熱推進', '42%'],
+    ['技術', '地域重点', '環境工学・採掘', '化学ロケット', '核熱推進', '42%'],
   ]
   for (const [page, ...labels] of cases) {
     const html = renderToStaticMarkup(<Country {...props} page={page} />)

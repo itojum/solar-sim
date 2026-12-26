@@ -1,3 +1,4 @@
+import { regionOf } from '../data/regions'
 import { foodCover, pantryRoom } from './spoilage'
 import { material, rations } from './materialId'
 import { initializePlant } from './accounts'
@@ -108,7 +109,7 @@ export function launch(
   const name =
     (unmanned ? '無人建設船' : hulls[kind]) +
     '「' +
-    pick(w, names.settlements) +
+    pick(w, regionOf(f)?.settlements ?? names.settlements) +
     '」'
   const ship: Ship = {
     id,
@@ -640,11 +641,14 @@ function settle(w: World, s: Ship, route: Route) {
   }
   const used = new Set(Object.values(w.bases).map((b) => b.name))
   const suffix = s.ring ? '軌道居住区' : s.unmanned ? '無人採掘基地' : '基地'
-  const roots = names.settlements.filter((n) => !used.has(n + suffix))
-  const name =
+  const pool = regionOf(f)?.settlements ?? names.settlements
+  const roots = pool.filter((n) => !used.has(n + suffix))
+  const baseName =
     (roots.length
       ? pick(w, roots)
-      : bodyNames[route.to] + '・' + pick(w, names.settlements)) + suffix
+      : bodyNames[route.to] + '・' + pick(w, pool)) + suffix
+  let name = baseName
+  for (let i = 2; used.has(name); i++) name = baseName + '第' + i + '区'
   const b = found(
     w,
     f,

@@ -1,0 +1,281 @@
+import type { Resource, Tech } from '../sim/types'
+
+// Scenario weights in millions. Each city represents a wider catchment.
+export type City = {
+  name: string
+  coordinates: [number, number]
+  specialty: Resource
+}
+type Region = {
+  color: string
+  millions: number
+  cities: [City, City]
+  focus: [Tech, Tech]
+  settlements: string[]
+  // Keep given names and surnames in the same language group.
+  people: [string[], string[]][]
+  familyFirst?: boolean
+}
+export const regions = {
+  北アメリカ: {
+    color: '#54d9ff',
+    millions: 610,
+    cities: [
+      { name: 'ニューヨーク', coordinates: [40.7, -74], specialty: 'energy' },
+      { name: 'メキシコシティ', coordinates: [19.4, -99.1], specialty: 'food' },
+    ],
+    focus: ['propulsion', 'navigation'],
+    settlements: [
+      'ホライゾン',
+      'オーロラ',
+      'リバティ',
+      'エスペランサ',
+      'エストレージャ',
+      'シエラ',
+    ],
+    people: [
+      [
+        ['マヤ', 'ジェームズ', 'エミリー', 'ノア'],
+        ['カーター', 'ブルックス', 'モーガン', 'チェン'],
+      ],
+      [
+        ['ルシア', 'ディエゴ', 'アナ'],
+        ['ロペス', 'ラミレス', 'ガルシア'],
+      ],
+    ],
+  },
+  南アメリカ: {
+    color: '#56e8b3',
+    millions: 440,
+    cities: [
+      { name: 'サンパウロ', coordinates: [-23.6, -46.6], specialty: 'food' },
+      {
+        name: 'ブエノスアイレス',
+        coordinates: [-34.6, -58.4],
+        specialty: 'metal',
+      },
+    ],
+    focus: ['terraform', 'mining'],
+    settlements: [
+      'アルヴォラーダ',
+      'クルゼイロ・ド・スル',
+      'イパネマ',
+      'アンデス',
+      'ルス・デル・スール',
+      'パタゴニア',
+    ],
+    people: [
+      [
+        ['ジョアン', 'ベアトリス', 'ルーカス'],
+        ['シウバ', 'ソウザ', 'ペレイラ'],
+      ],
+      [
+        ['ソフィア', 'マテオ', 'エレナ'],
+        ['ロハス', 'フェルナンデス', 'バルガス'],
+      ],
+    ],
+  },
+  ヨーロッパ: {
+    color: '#b194ff',
+    millions: 610,
+    cities: [
+      { name: 'パリ', coordinates: [48.9, 2.4], specialty: 'energy' },
+      { name: 'ベルリン', coordinates: [52.5, 13.4], specialty: 'metal' },
+    ],
+    focus: ['navigation', 'energy'],
+    settlements: [
+      'エトワール',
+      'リュミエール',
+      'モルゲンロート',
+      'シュテルン',
+      'アストラ',
+      'アルバ',
+    ],
+    people: [
+      [
+        ['クレール', 'ルイ', 'カミーユ'],
+        ['モロー', 'デュボワ', 'ローラン'],
+      ],
+      [
+        ['ハンナ', 'フェリックス', 'レオン'],
+        ['ウェーバー', 'シュミット', 'ミュラー'],
+      ],
+    ],
+  },
+  中東: {
+    color: '#ffbd57',
+    millions: 400,
+    cities: [
+      { name: 'リヤド', coordinates: [24.7, 46.7], specialty: 'fuel' },
+      { name: 'ドバイ', coordinates: [25.2, 55.3], specialty: 'water' },
+    ],
+    focus: ['energy', 'life'],
+    settlements: [
+      'ヌール',
+      'アマル',
+      'ヒラール',
+      'ナジュム',
+      'サラーム',
+      'シュルーク',
+    ],
+    people: [
+      [
+        ['ライラ', 'オマル', 'マリアム', 'ハサン', 'ヌーラ'],
+        ['アル＝ハルビ', 'アル＝マンスーリ', 'ハッダード', 'アル＝ナイミ'],
+      ],
+    ],
+  },
+  アフリカ: {
+    color: '#ff8e5a',
+    millions: 1500,
+    cities: [
+      { name: 'ラゴス', coordinates: [6.5, 3.4], specialty: 'metal' },
+      { name: 'ナイロビ', coordinates: [-1.3, 36.8], specialty: 'food' },
+    ],
+    focus: ['life', 'energy'],
+    settlements: [
+      'ウモジャ',
+      'アマニ',
+      'ニーオタ',
+      'トゥマイニ',
+      'イレティ',
+      'アヨ',
+    ],
+    people: [
+      [
+        ['アデオラ', 'ボラ', 'トゥンデ'],
+        ['アデバヨ', 'オグンレイェ', 'アデイェミ'],
+      ],
+      [
+        ['ワンジク', 'カマウ', 'ニェリ'],
+        ['ムワンギ', 'キマニ', 'カリウキ'],
+      ],
+    ],
+  },
+  インド: {
+    color: '#ffe16e',
+    millions: 2050,
+    cities: [
+      { name: 'ニューデリー', coordinates: [28.6, 77.2], specialty: 'food' },
+      { name: 'ムンバイ', coordinates: [19.1, 72.9], specialty: 'energy' },
+    ],
+    focus: ['medicine', 'propulsion'],
+    settlements: [
+      'アーカーシュ',
+      'プラカーシュ',
+      'チャンドラ',
+      'スーリヤ',
+      'ウシャー',
+      'ターラー',
+    ],
+    people: [
+      [
+        ['プリヤ', 'アルジュン', 'アニタ', 'ローハン', 'ミーラ'],
+        ['シャルマ', 'パテル', 'デーシュムク', 'グプタ', 'シン'],
+      ],
+    ],
+  },
+  ロシア: {
+    color: '#6b93ff',
+    millions: 145,
+    cities: [
+      { name: 'モスクワ', coordinates: [55.8, 37.6], specialty: 'fuel' },
+      {
+        name: 'サンクトペテルブルク',
+        coordinates: [59.9, 30.3],
+        specialty: 'metal',
+      },
+    ],
+    focus: ['propulsion', 'life'],
+    settlements: [
+      'ズヴェズダ',
+      'ヴォスホート',
+      'ミール',
+      'ナジェージダ',
+      'スプートニク',
+      'ザリャー',
+    ],
+    people: [
+      [
+        ['イワン', 'アレクセイ', 'ミハイル'],
+        ['ペトロフ', 'ソコロフ', 'モロゾフ'],
+      ],
+      [
+        ['アンナ', 'エレーナ', 'イリーナ'],
+        ['ペトロワ', 'ソコロワ', 'モロゾワ'],
+      ],
+    ],
+  },
+  中国: {
+    color: '#ff767e',
+    millions: 2250,
+    cities: [
+      { name: '北京', coordinates: [39.9, 116.4], specialty: 'metal' },
+      { name: '上海', coordinates: [31.2, 121.5], specialty: 'energy' },
+    ],
+    focus: ['shipbuilding', 'energy'],
+    settlements: ['天河', '玉兎', '長風', '星海', '昆侖', '凌雲'],
+    familyFirst: true,
+    people: [
+      [
+        ['宇航', '静', '浩然', '雨欣', '明', '若曦'],
+        ['王', '陳', '張', '李', '劉', '林'],
+      ],
+    ],
+  },
+  日本: {
+    color: '#e996e4',
+    millions: 125,
+    cities: [
+      { name: '東京', coordinates: [35.7, 139.7], specialty: 'energy' },
+      { name: '大阪', coordinates: [34.7, 135.5], specialty: 'water' },
+    ],
+    focus: ['automation', 'shipbuilding'],
+    settlements: [
+      'あかつき',
+      'かぐや',
+      'みらい',
+      'やまと',
+      'しらぬい',
+      'はやぶさ',
+    ],
+    familyFirst: true,
+    people: [
+      [
+        ['遥', '翔太', '美咲', '蓮', '明日香', '悠人'],
+        ['佐藤', '田中', '高橋', '山本', '鈴木', '小林'],
+      ],
+    ],
+  },
+  オセアニア: {
+    color: '#58dbc9',
+    millions: 70,
+    cities: [
+      { name: 'シドニー', coordinates: [-33.9, 151.2], specialty: 'metal' },
+      { name: 'オークランド', coordinates: [-36.9, 174.8], specialty: 'water' },
+    ],
+    focus: ['mining', 'navigation'],
+    settlements: [
+      'サザンクロス',
+      'コーラル',
+      'ワトル',
+      'アオテアロア',
+      'モアナ',
+      'マタリキ',
+    ],
+    people: [
+      [
+        ['グレース', 'オリバー', 'アメリア'],
+        ['ウィルソン', 'テイラー', 'キャンベル'],
+      ],
+      [
+        ['アロハ', 'タネ', 'マイア'],
+        ['ランギ', 'タマティ', 'テ・ランギ'],
+      ],
+    ],
+  },
+} satisfies Record<string, Region>
+export type RegionId = keyof typeof regions
+export function regionOf(f: { region?: RegionId }): Region | undefined {
+  return f.region ? regions[f.region] : undefined
+}
