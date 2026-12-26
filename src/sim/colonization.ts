@@ -2,7 +2,7 @@ import { pantry } from './spoilage'
 import { localTech } from './localTech'
 import { outline } from './economy'
 import { jobUnits } from './building'
-import { nextInvestment } from './facilities'
+import { monthlyRepairBill, nextInvestment } from './facilities'
 import { basicServices } from './stability'
 import { reactorCore, usesRods } from './grid'
 import { colonyYard, commission } from './missionYard'
@@ -64,6 +64,7 @@ export function fundExpedition(
   route: Route,
   passengers: number,
   ringMass = 0,
+  destination?: Base,
 ) {
   const booking = colonyYard(w, origin, f)
   if (!booking || route.depart < booking.ready) return null
@@ -76,7 +77,13 @@ export function fundExpedition(
   if (outlook && !outlook.viable) return null
   const core = outlook?.core || undefined
   const kit = settlerKit(passengers) + (outlook?.works ?? 0)
-  const equipment: [number, number][] = [[material, kit]]
+  // Supply a damaged site through the seven reviews before evacuation.
+  // Buy and carry the parts even when the town cannot yet produce them.
+  const repairCargo =
+    destination && destination.damage >= 0.62
+      ? 7 * monthlyRepairBill(destination, f)
+      : 0
+  const equipment: [number, number][] = [[material, kit + repairCargo]]
   if (core) equipment.push([rods, core])
   const freight = equipment.reduce((n, [i, x]) => n + x * products[i].mass, 0)
   for (const days of [840, 600, 360]) {
@@ -127,6 +134,7 @@ export function fundExpedition(
       cargo,
       cost,
       kit,
+      repairCargo,
       core,
       colonyChance: successProbability(f, origin, route, days),
     }

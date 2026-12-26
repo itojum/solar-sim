@@ -127,7 +127,10 @@ const upkeepScale = (b: Base, f: Faction) =>
 // Buildings and machines are mended with finished material. Like a design, the
 // list is drawn up in metal and converted on order.
 export function repairUnits(b: Base, f: Faction) {
-  if (b.status === 'abandoned') return 0
+  return b.status === 'abandoned' ? 0 : monthlyRepairBill(b, f)
+}
+// Estimate work before a deserted site has reopened.
+export function monthlyRepairBill(b: Base, f: Faction) {
   return materialUnits(bill(b, upkeepScale(b, f), 0.105, 0, 0, 0))
 }
 // A structure nobody mends lasts as long as one that stands empty.

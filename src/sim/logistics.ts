@@ -1,5 +1,5 @@
 import { foodCover, pantryRoom } from './spoilage'
-import { rations } from './materialId'
+import { material, rations } from './materialId'
 import { initializePlant } from './accounts'
 import { localFaction, localTech } from './localTech'
 import { census } from './demography'
@@ -360,14 +360,30 @@ export function expand(w: World, f: Faction, homes: Base[]) {
       // The planned complement is an ambition. When the yard lacks parts or
       // the nation lacks supplies for it, tender a smaller ship before
       // giving the voyage up.
-      let expedition = fundExpedition(w, f, origin, route, passengers)
+      let expedition = fundExpedition(
+        w,
+        f,
+        origin,
+        route,
+        passengers,
+        0,
+        resettle,
+      )
       for (
         let cut = 0;
         cut < 3 && !expedition && passengers / 2 >= pioneerCrew;
         cut++
       ) {
         passengers = Math.floor(passengers / 2)
-        expedition = fundExpedition(w, f, origin, route, passengers)
+        expedition = fundExpedition(
+          w,
+          f,
+          origin,
+          route,
+          passengers,
+          0,
+          resettle,
+        )
       }
       if (!expedition) continue
       const ship = launch(
@@ -384,6 +400,7 @@ export function expand(w: World, f: Faction, homes: Base[]) {
       ship.passengers = passengers
       ship.cargo = expedition.cargo
       ship.kit = expedition.kit
+      if (expedition.repairCargo) ship.repairCargo = expedition.repairCargo
       if (expedition.core) ship.core = expedition.core
       ship.colonyChance = expedition.colonyChance
       boardSkills(origin, ship)
@@ -599,6 +616,10 @@ function settle(w: World, s: Ship, route: Route) {
     landSkills(w, existing, s)
     if (s.kit) existing.kit = (existing.kit ?? 0) + s.kit
     refresh(existing, w.factions[existing.ownerId])
+    if (s.repairCargo) {
+      initializePlant(w, existing)
+      existing.plant!.stock[material] += s.repairCargo
+    }
     unload(w, s, route)
     record(
       w,
