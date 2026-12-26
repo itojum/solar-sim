@@ -1,0 +1,56 @@
+name: Bench
+
+# mainと指定したブランチの計算時間を、同じマシンで比べる。手動で実行する。
+# 読み方は docs/verification.md を参照。
+run-name: Bench trial 200
+
+on:
+  push:
+    branches: [claude/keen-archimedes-juit3g]
+
+permissions:
+  contents: read
+
+jobs:
+  bench:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        # 10年は1台で全シードを順に、200年はシードごとに1台で測る。
+        seeds: ${{ fromJSON(format('200' == '200' && '[{0}]' || '["{0}"]', '2026,0,1,3')) }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          ref: main
+          path: bench/base
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          ref: claude/keen-archimedes-juit3g
+          path: bench/head
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: 計算時間を比べる
+        shell: bash
+        env:
+          BRANCH: claude/keen-archimedes-juit3g
+          SEEDS: ${{ matrix.seeds }}
+          YEARS: '200'
+        run: |
+          options=(--rounds 5)
+          if [ "$YEARS" = 200 ]; then options=(--rounds 1 --together); fi
+          {
+            echo "main $(git -C bench/base rev-parse --short HEAD) → $BRANCH $(git -C bench/head rev-parse --short HEAD)"
+            echo
+            node scripts/bench.mjs --base bench/base --head bench/head \
+              --seeds "$SEEDS" --years "$YEARS" "${options[@]}"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
