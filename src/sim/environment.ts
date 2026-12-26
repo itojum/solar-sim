@@ -1,6 +1,6 @@
 import { asteroids } from '../data/asteroids'
 import { environments, type Environment } from '../data/environments'
-import type { Faction } from './types'
+import type { TechSource } from './types'
 
 // Engineering thresholds are game tuning values. Fleet range and launch
 // windows are checked separately by the actual route solver.
@@ -56,7 +56,7 @@ export const conditions = Object.fromEntries(
 )
 export function settlement(
   id: string,
-  f: Faction,
+  f: TechSource,
 ): 'colony' | 'mine' | 'blocked' {
   const req = conditions[id]
   if (asteroids[id])

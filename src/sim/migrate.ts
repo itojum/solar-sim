@@ -202,7 +202,8 @@ export function migrateSettlements(w: World) {
 // must clear the same exclusion zone as newly planned journeys.
 export function renewBookings(w: World) {
   for (const s of Object.values(w.ships)) {
-    const f = onboard(w.factions[s.ownerId], s.engine)
+    const owner = w.factions[s.ownerId]
+    const f = onboard(owner, s.engine)
     const route = s.route
     if (route && route.depart > w.day && !isRouteSafe(route)) {
       const replacement = plan(route.from, route.to, w.day, dvLimit(f))
@@ -225,7 +226,7 @@ export function renewBookings(w: World) {
           : Object.values(w.bases).find(
               (b) => b.ownerId === s.ownerId && b.bodyId === route.from,
             )
-        const port = origin ?? w.bases[f.capitalId]
+        const port = origin ?? w.bases[owner.capitalId]
         if (s.passengers && port.status === 'abandoned') revive(w, port)
         port.population += s.passengers
         landSkills(w, port, s)
@@ -238,7 +239,7 @@ export function renewBookings(w: World) {
           record(
             w,
             'peace',
-            f.name + 'が遠征計画を取りやめ停戦',
+            owner.name + 'が遠征計画を取りやめ停戦',
             [war.attacker, war.defender],
             route.from,
           )
