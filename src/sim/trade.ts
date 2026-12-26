@@ -52,8 +52,7 @@ function offer(
   const remote = marketPrices(w, dest.bodyId)
   for (let i = 0; i < resources.length; i++) {
     const r = resources[i]
-    if (item !== undefined ? item !== i : w.lines?.[lineKey(source, dest, i)])
-      continue
+    if (item !== undefined && item !== i) continue
     if (r === 'energy' || (r === 'food' && dest.unmanned)) continue
     const surplus =
       source.stock[r] -
@@ -62,6 +61,8 @@ function offer(
       continue
     const deficit = shortage(dest, r)
     if (deficit < 0.04) continue
+    // Only a viable spot offer needs to look up the route's contract key.
+    if (item === undefined && w.lines?.[lineKey(source, dest, i)]) continue
     const bid = remote[r] / (1 + tariff(w, source.ownerId, dest.ownerId, i))
     if (local[r] >= bid) continue
     const quantity = Math.min(

@@ -10,14 +10,20 @@ export type Origins = { stock: number[]; mix: Mix[] }
 
 const least = 0.0005
 
-function add(pool: Mix, share: Mix | undefined, quantity: number) {
-  if (!(quantity > 0)) return
+// Opening stock and the first delivery start with an empty pool. Only
+// subsequent lots need a lookup of the previous amount for each producer.
+function blend(share: Mix | undefined, quantity: number, pool?: Mix): Mix {
+  const result: Mix = pool ?? {}
+  if (!(quantity > 0)) return result
   let sum = 0
   for (const id in share) sum += share[id]
-  if (!(sum > 0)) pool[''] = (pool[''] ?? 0) + quantity
+  if (!(sum > 0)) result[''] = (result[''] ?? 0) + quantity
+  else if (!pool)
+    for (const id in share) result[id] = (quantity * share[id]) / sum
   else
     for (const id in share)
-      pool[id] = (pool[id] ?? 0) + (quantity * share[id]) / sum
+      result[id] = (result[id] ?? 0) + (quantity * share[id]) / sum
+  return result
 }
 
 // Crossing a border, goods take on the seller as the country they came through.
@@ -33,15 +39,17 @@ function resold(mix: Mix | undefined, seller: string) {
   return next
 }
 
+// The pool is private to this closing. Once all deliveries have been
+// applied it can become the saved mix without copying its dynamic keys.
 function shares(pool: Mix): Mix {
   let sum = 0
   for (const id in pool) sum += pool[id]
-  const mix: Mix = {}
   for (const id in pool) {
     const share = Math.round((1e4 * pool[id]) / sum) / 1e4
-    if (share >= least) mix[id] = share
+    if (share >= least) pool[id] = share
+    else delete pool[id]
   }
-  return mix
+  return pool
 }
 
 // Called once per closing, before the invoices of the period are cleared.
@@ -66,8 +74,7 @@ export function traceOrigins(w: World) {
         const made = p.made[i]
         // No quantity to blend. Keep the old shares unless a delivery arrives.
         if (!(before > 0 || made > 0)) return
-        const pool: Mix = {}
-        if (before > 0) add(pool, old?.mix[i], before)
+        const pool = blend(old?.mix[i], before)
         if (made > 0) pool[b.ownerId] = (pool[b.ownerId] ?? 0) + made
         return pool
       }),
@@ -87,7 +94,7 @@ export function traceOrigins(w: World) {
     arrivals.push([to, d.item, sent, d.quantity])
   }
   for (const [to, item, from, quantity] of arrivals)
-    add((to[item] ??= {}), from, quantity)
+    to[item] = blend(from, quantity, to[item])
   for (const [id, pool] of pools) {
     const p = w.bases[id].plant!
     const last = p.origins?.mix
@@ -115,8 +122,7 @@ export function consumedFrom(w: World, bases: readonly Base[], item: number) {
     if (b.status === 'abandoned' || !(used > 0) || !Number.isFinite(used))
       continue
     total += used
-    const made: Mix = {}
-    add(made, b.plant!.origins?.mix[item], used)
+    const made = blend(b.plant!.origins?.mix[item], used)
     for (const key in made) {
       const [maker, seller] = key.split('>').map(now)
       if (!w.factions[maker]) {

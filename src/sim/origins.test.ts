@@ -131,3 +131,21 @@ it('keeps the record through a save, resumes without one and leaves history alon
     for (const b of Object.values(x.bases)) delete b.plant?.origins
   expect(JSON.parse(JSON.stringify(old))).toEqual(JSON.parse(JSON.stringify(w)))
 })
+
+it('drops tiny shares only after combining lots and leaves the opening record intact', () => {
+  const { w, a, b, c } = trio()
+  const record = a.plant!.origins!
+  record.stock[item] = 9992
+  record.mix[item] = { [a.ownerId]: 1 }
+  b.plant!.made[item] = 5
+  c.plant!.made[item] = 3
+  sale(w, c.id, a.id, 3)
+  sale(w, b.id, a.id, 2)
+  sale(w, b.id, a.id, 3)
+  traceOrigins(w)
+  expect(a.plant!.origins!.mix[item]).toEqual({
+    [a.ownerId]: 0.9992,
+    [b.ownerId]: 0.0005,
+  })
+  expect(record.mix[item]).toEqual({ [a.ownerId]: 1 })
+})

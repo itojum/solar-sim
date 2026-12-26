@@ -26,6 +26,20 @@ export type Agreement = {
   fulfilledAtRenewal?: number
 }
 
+// The serialized ledger supports lookups by route. Iterate live references in
+// the same insertion order without re-enumerating its keys twice per auction.
+// A loaded world has a new ledger and rebuilds this index on first use.
+type Ledger = NonNullable<World['agreements']>
+const indexes = new WeakMap<Ledger, Map<string, Agreement>>()
+function entries(ledger: Ledger) {
+  let index = indexes.get(ledger)
+  if (!index) {
+    index = new Map(Object.entries(ledger))
+    indexes.set(ledger, index)
+  }
+  return index
+}
+
 const term = 360
 export function agreement(w: World, from: Base, to: Base, item: number) {
   const record = w.agreements?.[lineKey(from, to, item)]
@@ -51,12 +65,15 @@ export function placeOrder(
   item: number,
   quantity: number,
   price: number,
-  ship?: Pick<Ship, 'agreement'>,
+  shipment?: Pick<Ship, 'agreement'> | 'spot',
 ) {
   const key = lineKey(from, to, item)
-  const demand = lineDemand(to, item)
   const old = w.agreements?.[key]
-  if (!demand || !(price > 0 && quantity > 0) || old?.state === '終了') return
+  // An extra spot purchase cannot fulfil or reopen an existing contract.
+  if (old && (shipment === 'spot' || old.state === '終了')) return
+  const ship = shipment === 'spot' ? undefined : shipment
+  const demand = lineDemand(to, item)
+  if (!demand || !(price > 0 && quantity > 0)) return
   const interval = ship ? (w.lines?.[key]?.interval ?? 30) : 30
   const books = (w.agreements ??= {})
   const a = (books[key] ??= {
@@ -79,19 +96,8 @@ export function placeOrder(
     state: '有効',
     reason: '初回受注',
   })
-  if (a.reprice) {
-    a.unitPrice = price
-    a.renewals++
-    a.expires = w.day + term
-    a.fulfilledAtRenewal = a.delivered
-    a.quantity = Math.min(quantity, (demand * interval) / 30)
-    delete a.reprice
-  }
-  a.ordered += quantity
-  // A cargo larger than the agreed lot also covers the following ones.
-  a.next = w.day + Math.max(a.interval, interval)
-  a.state = '有効'
-  a.misses = 0
+  if (!old) indexes.get(books)?.set(key, a)
+  confirmOrder(w, a, quantity, price, demand, interval)
   if (ship) {
     a.inTransit += quantity
     ship.agreement = { key, start: a.start, quantity }
@@ -101,11 +107,49 @@ export function placeOrder(
       line.next = a.next
     }
     a.reason = '輸送中'
-  } else {
-    a.delivered += quantity
-    a.reason = '域内納入済み'
-  }
+  } else delivered(a, quantity)
 }
+
+function confirmOrder(
+  w: World,
+  a: Agreement,
+  quantity: number,
+  price: number,
+  demand: number,
+  interval: number,
+) {
+  if (a.reprice) {
+    a.unitPrice = price
+    a.renewals++
+    a.expires = w.day + term
+    delete a.reprice
+    a.fulfilledAtRenewal = a.delivered
+    a.quantity = Math.min(quantity, (demand * interval) / 30)
+  }
+  a.ordered += quantity
+  // A cargo larger than the agreed lot also covers the following ones.
+  a.next = w.day + Math.max(a.interval, interval)
+  a.state = '有効'
+  a.misses = 0
+}
+
+function delivered(a: Agreement, quantity: number) {
+  a.delivered += quantity
+  a.reason = '域内納入済み'
+}
+
+// A scheduled ground sale already has the validated contract in hand.
+export function fillLocalOrder(
+  w: World,
+  a: Agreement,
+  quantity: number,
+  price: number,
+) {
+  const demand = a.reprice ? lineDemand(w.bases[a.to], a.item) : 0
+  confirmOrder(w, a, quantity, price, demand, 30)
+  delivered(a, quantity)
+}
+
 export function acceptOrder(
   w: World,
   ship: Pick<Ship, 'agreement'>,
@@ -132,15 +176,18 @@ function end(w: World, key: string, a: Agreement, reason: string) {
 
 export function dueAgreements(w: World) {
   const local: Agreement[] = []
-  for (const key in w.agreements) {
-    const a = w.agreements[key]
-    const from = w.bases[a.from],
-      to = w.bases[a.to]
+  if (!w.agreements) return local
+  const index = entries(w.agreements)
+  for (const [key, a] of index) {
     if (a.state === '終了') {
-      if (!a.inTransit && w.day - (a.ended ?? a.expires) >= 90)
+      if (!a.inTransit && w.day - (a.ended ?? a.expires) >= 90) {
         delete w.agreements[key]
+        index.delete(key)
+      }
       continue
     }
+    const from = w.bases[a.from],
+      to = w.bases[a.to]
     if (
       !from ||
       !to ||
@@ -183,8 +230,8 @@ export function dueAgreements(w: World) {
 // Record future factory orders, never credits, output or virtual inventory.
 export function ordersByPort(w: World) {
   for (const id in w.bases) w.bases[id].supplyOrders?.fill(0)
-  for (const key in w.agreements) {
-    const a = w.agreements[key]
+  if (!w.agreements) return
+  for (const [key, a] of entries(w.agreements)) {
     if (a.state === '終了') continue
     const from = w.bases[a.from],
       to = w.bases[a.to]
