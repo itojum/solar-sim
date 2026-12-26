@@ -5,6 +5,8 @@ import {
   insight,
   nextNode,
   selectProject,
+  studyCost,
+  dropLicenses,
 } from './technology'
 import { nodes } from '../data/technology'
 import { upgradeResearchSave } from './researchSave'
@@ -71,34 +73,61 @@ it('preserves partial research when loading a previous generation save', () => {
   expect(f.research).toBeCloseTo(0.5)
   expect(w.bases.b0.equipment).toBeDefined()
 })
-it('limits spread to connected nations and balances paid licenses without losing knowledge on expiry', () => {
+it('speeds up only the subject under study, and only with a partner who knows it', () => {
   const w = createWorld(2026),
     f = w.factions.f0,
     g = w.factions.f1,
     b = w.bases.b0
   const k = initKnowledge(f)
-  insight(w, g, 'life')
-  f.project = 'propulsion'
+  f.project = 'life'
   f.research = 0
-  k.count.life = 6
-  const n = nextNode(f, 'life')!
-  k.partial[n.id] = 0.3
-  research(w, f, [b])
-  expect(k.partial[n.id]).toBe(0.3)
+  insight(w, g, 'life')
+  const month = () => {
+    const before = f.research
+    research(w, f, [b])
+    return (f.research - before) * studyCost(k, nextNode(f, 'life')!)
+  }
+  expect(month()).toBeCloseTo(k.rate)
+  expect(k.aid).toBeUndefined()
   f.overlordId = g.id
   w.relations[relationKey(f.id, g.id)] = 55
-  for (const a of [f, g])
-    a.budget = { reserves: 50, trend: 1000 } as NonNullable<typeof a.budget>
+  const partial = { ...k.partial },
+    count = { ...k.count },
+    levels = { ...k.levels }
+  expect(month()).toBeCloseTo(k.rate * (1 + k.aid!.bonus))
+  expect(k.aid).toMatchObject({ source: g.id, channel: '宗属交流' })
+  expect(k.aid!.bonus).toBeGreaterThan(0)
+  // Help never completes a study or opens a design by itself.
+  expect(k.count).toEqual(count)
+  expect(k.levels).toEqual(levels)
+  delete partial[nextNode(f, 'life')!.id]
+  expect(k.partial).toMatchObject(partial)
+  expect(Object.keys(k.partial)).toHaveLength(Object.keys(partial).length + 1)
+  f.project = 'propulsion'
   research(w, f, [b])
-  expect(k.licenses.life?.source).toBe(g.id)
-  expect(k.paid).toBeGreaterThan(0)
-  expect(k.paid).toBe(g.knowledge?.received)
-  expect(f.budget!.reserves + g.budget!.reserves).toBeCloseTo(100)
-  w.day += 1080
-  delete f.overlordId
-  research(w, f, [b])
-  expect(k.levels.life).toBe(1)
-  expect(k.count.life).toBe(6)
+  expect(k.aid).toBeUndefined()
+  // Without laboratories there is nothing to help.
+  f.project = 'life'
+  research(w, f, [])
+  expect(k.aid).toBeUndefined()
+})
+it('ends rented designs in old saves but keeps what was studied', () => {
+  const w = createWorld(2026),
+    k = initKnowledge(w.factions.f0) as ReturnType<typeof initKnowledge> &
+      Record<string, unknown>
+  const own = k.levels.life
+  k.levels.life = own + 1
+  k.partial['life-3-0'] = 0.4
+  Object.assign(k, {
+    licenses: { life: { source: 'f1', level: own + 1, until: 1e9, fee: 1 } },
+    spread: {},
+    paid: 1,
+    received: 0,
+  })
+  for (let i = 0; i < 2; i++) dropLicenses(w)
+  expect(k.levels.life).toBe(own)
+  expect(k.licenses).toBeUndefined()
+  expect(k.partial['life-3-0']).toBe(0.4)
 })
 
 it('preserves completed tiers and defers unfinished designs across the 170-node migration', () => {

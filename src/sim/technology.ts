@@ -4,19 +4,17 @@ import {
   designStep,
   stepsPerTier,
   totalStudies,
-  catalog,
   paths,
   tree,
-  tracks,
   type Node,
   type Track,
 } from '../data/technology'
 export { tree }
 type Levels = Faction['tech']
-type Diffusion = { node: string; source: string; channel: string; gain: number }
-type License = { source: string; level: number; until: number; fee: number }
+// Bonus is the share added to the country's own research speed.
+type Aid = { node: string; source: string; channel: string; bonus: number }
 export type Knowledge = {
-  // Completed study count on each path. Licenses never advance these counts.
+  // Completed study count on each path.
   support?: number
   shortfall?: number
   upkeep?: number
@@ -25,13 +23,10 @@ export type Knowledge = {
   count: Levels
   levels: Levels
   partial: Record<string, number>
-  spread: Partial<Record<Track, Diffusion>>
+  aid?: Aid
   reason: string
   rate: number
   capacity: number
-  licenses: Partial<Record<Tech, License>>
-  received: number
-  paid: number
   immigrants?: Record<string, number>
   proof: Partial<Record<Tech, number>>
 }
@@ -46,13 +41,9 @@ export function initKnowledge(f: Faction) {
     count,
     levels: { ...f.tech },
     partial: {},
-    spread: {},
-    licenses: {},
     reason: '研究課題を選定中',
     rate: 0,
     capacity: 0,
-    received: 0,
-    paid: 0,
     proof: {},
   }
   return (f.knowledge = k)
@@ -66,7 +57,7 @@ export function inheritKnowledge(child: Faction, b: Base, parent: Faction) {
         level,
         Math.min(parent.tech[t], b.equipment[name].levels[t]),
       )
-    // Carry local skills, but not foreign licensing contracts or unfinished work.
+    // Carry local skills, but not unfinished work.
     if (!b.equipment) level = parent.tech[t]
     child.tech[t] = k.levels[t] = level
     k.count[t] = completed(level)
@@ -149,6 +140,17 @@ function priorities(w: World, f: Faction, homes: Base[]) {
   }
   return weights
 }
+// Saves from when foreign designs could be rented. The rights lapse; machinery
+// already installed and studies partly learned from abroad stay.
+export function dropLicenses(w: World) {
+  for (const id in w.factions) {
+    const k = w.factions[id].knowledge as
+      (Knowledge & Record<string, unknown>) | undefined
+    if (!k?.licenses) continue
+    for (const t of techs) k.levels[t] = owned(k, t)
+    for (const key of ['licenses', 'spread', 'paid', 'received']) delete k[key]
+  }
+}
 export function selectProject(w: World, f: Faction, homes: Base[]) {
   const k = initKnowledge(f),
     weights = priorities(w, f, homes)
@@ -170,7 +172,7 @@ export function selectProject(w: World, f: Faction, homes: Base[]) {
     : '全研究を完了'
   return best
 }
-function complete(w: World, f: Faction, t: Tech, source?: string) {
+function complete(w: World, f: Faction, t: Tech) {
   const k = f.knowledge!,
     n = nextNode(f, t)
   if (!n) return
@@ -178,23 +180,16 @@ function complete(w: World, f: Faction, t: Tech, source?: string) {
   delete k.partial[n.id]
   if (n.step !== designStep) return
   k.levels[t] = n.tier
-  delete k.licenses[t]
   if (f.tech[t] < n.tier) k.proof[t] = 0
-  const first =
-    !source &&
-    !Object.values(w.factions).some(
-      (other) =>
-        other !== f && other.knowledge && owned(other.knowledge, t) >= n.tier,
-    )
+  const first = !Object.values(w.factions).some(
+    (other) =>
+      other !== f && other.knowledge && owned(other.knowledge, t) >= n.tier,
+  )
   record(
     w,
     'tech',
-    (first ? '世界初 ・ ' : '') +
-      f.name +
-      'が' +
-      n.title +
-      (source ? 'を' + w.factions[source].name + 'から習得' : 'を発見'),
-    source ? [f.id, source] : [f.id],
+    (first ? '世界初 ・ ' : '') + f.name + 'が' + n.title + 'を発見',
+    [f.id],
     w.bases[f.capitalId]?.bodyId,
   )
 }
@@ -235,95 +230,35 @@ export function knowledgeLink(
   if (trust >= 50 && treaty > 0) return '共同研究協定'
   if ((f.bilateral?.[id] ?? 0) > 1e-6) return '通商'
 }
-function diffusion(w: World, f: Faction, absorb: number) {
+// Partners who already know the subject under study make a country's own work
+// faster. Nothing is learned in fields it does not research itself, so the
+// date of each discovery still depends on its own laboratories and choices.
+const teaching: Record<string, number> = {
+  宗属交流: 0.9,
+  技術者移民: 0.8,
+  共同研究協定: 0.7,
+  共同防衛研究: 0.7,
+  通商: 0.38,
+}
+function findAid(w: World, f: Faction, n: Node, absorb: number) {
   const k = f.knowledge!
-  k.spread = {}
-  const eligible = techs.filter(
-    (t) => t !== f.project && nextNode(f, t) && !missing(f, t).length,
-  )
-  if (!eligible.length) return
-  // A node has the same cost for every exporting nation. Evaluate the
-  // prerequisite surcharge once per candidate rather than per partner.
-  const candidates = eligible.map((t) => {
-    const node = nextNode(f, t)!
-    return { t, node, cost: studyCost(k, node) }
-  })
+  let best: Aid | undefined
   for (const id in w.factions) {
     const other = w.factions[id]
     if (other === f || other.mergedInto) continue
-    const civil = knowledgeLink(w, f, other, '生産')
-    if (!civil) continue
-    const military = knowledgeLink(w, f, other, '軍事')
-    for (const { t, node: n, cost } of candidates) {
-      if ((other.knowledge?.count[t] ?? completed(other.tech[t])) <= k.count[t])
-        continue
-      const channel = n.track === '軍事' ? military : civil
-      if (!channel) continue
-      const gain =
-        (absorb *
-          (channel === '宗属交流'
-            ? 0.9
-            : channel === '技術者移民'
-              ? 0.8
-              : channel === '通商'
-                ? 0.38
-                : 0.7)) /
-        cost
-      if (gain > (k.spread[n.track]?.gain ?? 0))
-        k.spread[n.track] = { node: n.id, source: id, channel, gain }
-    }
+    const known =
+      other.knowledge?.count[n.field] ?? completed(other.tech[n.field])
+    if (known <= k.count[n.field]) continue
+    const channel = knowledgeLink(w, f, other, n.track)
+    if (!channel) continue
+    const bonus = absorb * teaching[channel]
+    if (bonus > (best?.bonus ?? 0))
+      best = { node: n.id, source: id, channel, bonus }
   }
-  for (const track of tracks) {
-    const item = k.spread[track]
-    if (!item) continue
-    const n = catalog[item.node],
-      t = n.field
-    const progress = (k.partial[n.id] = (k.partial[n.id] ?? 0) + item.gain)
-    if (progress >= 1) {
-      complete(w, f, t, item.source)
-      delete k.spread[track]
-      continue
-    }
-    // A term license can accelerate adoption while local staff finish learning.
-    const seller = w.factions[item.source],
-      a = f.budget,
-      b = seller.budget
-    if (
-      progress < 0.12 ||
-      n.step !== designStep ||
-      k.licenses[t] ||
-      !a ||
-      !b ||
-      item.channel === '通商'
-    )
-      continue
-    const fee = Math.max(0, a.trend) * 0.00012
-    if (fee <= 0 || a.reserves < fee * 5) continue
-    a.reserves -= fee
-    b.reserves += fee
-    k.paid += fee
-    initKnowledge(seller).received += fee
-    k.licenses[t] = {
-      source: seller.id,
-      level: n.tier,
-      until: w.day + 1080,
-      fee,
-    }
-    k.levels[t] = n.tier
-    record(
-      w,
-      'tech',
-      f.name +
-        'が' +
-        seller.name +
-        'から' +
-        n.title +
-        'の利用権を取得（1,080日）',
-      [f.id, seller.id],
-      w.bases[f.capitalId]?.bodyId,
-    )
-  }
+  return best
 }
+export const researchSpeed = (k: Knowledge) =>
+  k.rate * (1 + (k.aid?.bonus ?? 0))
 // Monthly capacity targets, in full-time staff per worker and Cr per period.
 export function requirements(tier: number) {
   const stage = Math.max(0, tier - 2)
@@ -366,7 +301,7 @@ function maintain(w: World, f: Faction, head: number) {
   const next = nextNode(f, t)
   if (next) delete k.partial[next.id]
   k.count[t]--
-  k.levels[t] = Math.max(owned(k, t), k.licenses[t]?.level ?? 1)
+  k.levels[t] = owned(k, t)
   f.tech[t] = Math.min(f.tech[t], owned(k, t))
   delete k.proof[t]
   k.shortfall = 120
@@ -428,19 +363,11 @@ export function research(w: World, f: Faction, homes: Base[]) {
   const { head, effective, education, potential } = researchCapacity(f, homes)
   const k = f.knowledge!
   maintain(w, f, head)
+  delete k.aid
   if ((f.researchFreezeUntil ?? 0) > w.day) {
     k.rate = 0
-    k.spread = {}
   }
   for (const t of techs) {
-    const license = k.licenses[t]
-    if (
-      license &&
-      (license.until <= w.day || w.factions[license.source]?.mergedInto)
-    ) {
-      delete k.licenses[t]
-      k.levels[t] = owned(k, t)
-    }
     if (k.proof[t] !== undefined && k.rate > 0) {
       const proof = (k.proof[t] = k.proof[t]! + Math.min(1, k.rate * 2))
       if (proof >= 2 + owned(k, t)) {
@@ -450,7 +377,6 @@ export function research(w: World, f: Faction, homes: Base[]) {
     }
   }
   if (!f.project && techs.every((x) => k.count[x] === paths[x].length)) {
-    k.spread = {}
     k.reason = '全研究を完了'
     f.research = 1
     return
@@ -485,9 +411,10 @@ export function research(w: World, f: Faction, homes: Base[]) {
   const t = f.project,
     n = nextNode(f, t)!
   if (head && effective && k.rate)
-    diffusion(
+    k.aid = findAid(
       w,
       f,
+      n,
       Math.min(
         1,
         (0.1 + education * 0.7 + Math.max(0, potential - k.capacity) * 0.55) *
@@ -495,7 +422,7 @@ export function research(w: World, f: Faction, homes: Base[]) {
       ),
     )
   if (!effective) return
-  f.research += k.rate / studyCost(k, n)
+  f.research += researchSpeed(k) / studyCost(k, n)
   k.partial[n.id] = f.research
   if (f.research >= 1) {
     const extra = (f.research - 1) * studyCost(k, n)

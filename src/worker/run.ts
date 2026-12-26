@@ -10,6 +10,7 @@ import { initializeAccounts, gdpSnapshot } from '../sim/accounts'
 import { updateMarkets } from '../sim/market'
 import { bodyPopulation } from '../sim/bodyStats'
 import { completeValues, techs } from '../sim/core'
+import { dropLicenses } from '../sim/technology'
 import { upgradeResearchSave } from '../sim/researchSave'
 import {
   dropUnpaidExports,
@@ -80,14 +81,12 @@ function frame(reset = false) {
           ...f,
           budget: f.budget ? { ...f.budget, finance: undefined } : undefined,
           accounts: f.accounts && lightweight(f.accounts),
-          // Live inspectors need only the active path; ledgers and licenses
+          // Live inspectors need only the active path; ledgers and trials
           // travel in the detailed analysis or persistent snapshot.
           knowledge: f.knowledge
             ? {
                 ...f.knowledge,
                 partial: {},
-                spread: {},
-                licenses: {},
                 proof: {},
                 immigrants: undefined,
               }
@@ -233,6 +232,7 @@ function begin(seed: number, save?: Save) {
     completeValues(w)
     migrateSettlements(w)
     if (save.version !== 3) upgradeResearchSave(w, save.version)
+    dropLicenses(w)
     if (!w.markets) updateMarkets(w)
     initializeAccounts(w)
     equipKilns(w)

@@ -14,7 +14,13 @@ import {
   type Track,
   type Node,
 } from '../data/technology'
-import { nextNode, owned, studyCost, requirements } from '../sim/technology'
+import {
+  nextNode,
+  owned,
+  studyCost,
+  requirements,
+  researchSpeed,
+} from '../sim/technology'
 import { methodAdoption, methodGroups } from '../sim/methods'
 import { techNames, techs } from '../sim/core'
 import type { World, Faction, Base } from '../sim/types'
@@ -81,18 +87,17 @@ export function Research({
       ? '習得済'
       : active?.id === n.id
         ? '重点研究'
-        : k.spread[n.track]?.node === n.id
-          ? '普及中'
-          : n.parents.every((p) => known(catalog[p]))
-            ? '研究可能'
-            : '前提待ち'
+        : n.parents.every((p) => known(catalog[p]))
+          ? '研究可能'
+          : '前提待ち'
   const price = (v?: number) =>
     v == null ? '—' : creditAmount(v * (w.usdPerCr ?? 1)) + ' Cr'
   const sum = (key: 'researchers' | 'power' | 'faculty') =>
     bases.reduce((a, b) => a + (b.academy?.[key] ?? 0), 0)
   const stage = tree[focus.field].levels[focus.tier - 1]
   const era = picked ?? focus.tier - 1
-  const license = k.licenses[focus.field]
+  // Stays on the finished study until the next monthly review.
+  const aid = k.aid?.node === active?.id ? k.aid : undefined
   const applicants = new Set<string>()
   const delays = new Map<string, number>()
   let operating = 0,
@@ -163,7 +168,7 @@ export function Research({
             <span>
               <Term
                 name="研究力 / 30日"
-                tip="研究所の人員・稼働・発明家から算出。教育水準による吸収上限を超えた研究力は技術普及を助けます。"
+                tip="研究所の人員・稼働・発明家から算出。教育水準による吸収上限を超えた研究力は、他国の支援の効果を高めます。"
               />
             </span>
             <b>
@@ -220,7 +225,9 @@ export function Research({
                   ? '完了見込 ' +
                     date(
                       w.day +
-                        Math.ceil(((1 - progress(active)) * cost) / k.rate) *
+                        Math.ceil(
+                          ((1 - progress(active)) * cost) / researchSpeed(k),
+                        ) *
                           30,
                     )
                   : '稼働研究者の確保または復旧待ち'}
@@ -229,28 +236,20 @@ export function Research({
           </div>
           <div>
             <Term
-              name="技術普及"
-              tip="他国との通商、人材交流、宗属関係から分野ごとに1件ずつ習得します。重点研究とは別に進みます。"
+              name="他国の支援"
+              tip="重点研究の内容を先に習得した国と、宗属関係、技術者の移民、研究協定、通商のいずれかがあると、自国の研究が速まります。最も効果の大きい1か国だけが対象です。"
             />
-            {tracks.map((g) => {
-              const s = k.spread[g]
-              return (
-                <div className="rsSpread" key={g}>
-                  <span>{g}</span>
-                  {s ? (
-                    <>
-                      {link(catalog[s.node])}
-                      <small>
-                        {w.factions[s.source]?.name} · {s.channel}
-                      </small>
-                      <b>{Math.floor(100 * progress(catalog[s.node]))}%</b>
-                    </>
-                  ) : (
-                    <small>交流先に該当研究なし</small>
-                  )}
-                </div>
-              )
-            })}
+            <div className="rsSpread">
+              {aid ? (
+                <>
+                  <span>{aid.channel}</span>
+                  {w.factions[aid.source]?.name}
+                  <b>研究速度 ＋{Math.round(100 * aid.bonus)}%</b>
+                </>
+              ) : (
+                <small>交流先に先行する国なし</small>
+              )}
+            </div>
           </div>
         </section>
       </Part>
@@ -295,7 +294,7 @@ export function Research({
           <article className="ctBox">
             <div className="rsKey">
               <span>● 習得済</span>
-              <span>◉ 研究・普及中</span>
+              <span>◉ 研究中</span>
               <span>○ 研究可能</span>
               <span>· 前提待ち</span>
             </div>
@@ -417,20 +416,12 @@ export function Research({
                   aria-label="標準化試験の進捗"
                 />
               )}
-            {license && license.level === focus.tier && (
-              <p>
-                供与国　{w.factions[license.source]?.name}　·　契約額{' '}
-                {price(license.fee)}
-              </p>
-            )}
             <p>
               {owned(k, focus.field) >= focus.tier
                 ? f.tech[focus.field] >= focus.tier
                   ? '実用化済み'
                   : '標準化試験中'
-                : license && license.level === focus.tier
-                  ? '利用許諾中 · ' + date(license.until) + ' まで'
-                  : '設計未取得'}
+                : '設計未取得'}
             </p>
             <Term
               name="設備導入率"
@@ -453,9 +444,6 @@ export function Research({
                   .join('、')}
               </p>
             )}
-            <p>
-              技術利用権の累計　支払 {price(k.paid)}　受取 {price(k.received)}
-            </p>
           </section>
         </div>
       </Part>
