@@ -1,12 +1,16 @@
 import { rations } from './materialId'
-import { it, expect } from 'vitest'
+import { it, expect, vi } from 'vitest'
+import * as haul from './haul'
+import { updateMarkets } from './market'
+import { renewResource } from './trade'
+import { empty } from './core'
 import { createWorld, resources, relationKey } from './index'
 import { commerce, settleContract } from './commerce'
 import { found } from './economy'
 import { arrivals, resupply } from './logistics'
 import { products, retention } from './products'
 import { tariff } from './tariff'
-import { berths, handlingRoom, survey } from './lines'
+import { berths, handlingRoom, lineKey, recordShipment, survey } from './lines'
 
 function setup(remote = false) {
   const w = createWorld(2026)
@@ -309,4 +313,59 @@ it('rebuilds offers when an unsupplied good becomes available off rotation', () 
   order(21)
   commerce(w, 6)
   expect(q.stock[21]).toBeGreaterThan(0)
+})
+
+it('screens pending water only if even the latest arrival has no room', ({
+  onTestFinished,
+}) => {
+  const { w, a, b, order } = setup(true)
+  order(0)
+  a.balance.water = 100
+  b.balance.water = -1
+  b.maintenance = empty()
+  b.reserves.water = 100
+  updateMarkets(w)
+  w.markets!.earth.prices.water = 1
+  w.markets!.moon.prices.water = 20
+  recordShipment(w, a, b, 0, 20, 1)
+  const line = w.lines![lineKey(a, b, 0)]
+  w.ships.pending = {
+    id: 'pending',
+    name: '輸送中',
+    ownerId: a.ownerId,
+    bodyId: a.bodyId,
+    targetId: b.id,
+    kind: 'cargo',
+    cargo: { ...empty(), water: 220 },
+    dvLeft: 0,
+    strength: 0,
+    passengers: 0,
+  }
+  const route = vi.spyOn(haul, 'cargoRoute').mockReturnValue(null)
+  onTestFinished(() => {
+    route.mockRestore()
+  })
+  expect(renewResource(w, line)).toBe(false)
+  expect(route).not.toHaveBeenCalled()
+  // A full warehouse today can still take delivery after local consumption.
+  w.ships.pending.cargo.water = 100
+  renewResource(w, line)
+  expect(route).toHaveBeenCalledOnce()
+})
+
+it('skips a new sailing if local production covers the gap before the first arrival', ({
+  onTestFinished,
+}) => {
+  const { w, q, order } = setup(true)
+  order(28)
+  q.made[28] = 30000
+  const route = vi.spyOn(haul, 'cargoRoute').mockReturnValue(null)
+  onTestFinished(() => {
+    route.mockRestore()
+  })
+  commerce(w)
+  expect(route).not.toHaveBeenCalled()
+  q.made[28] = 0
+  commerce(w)
+  expect(route).toHaveBeenCalledOnce()
 })
