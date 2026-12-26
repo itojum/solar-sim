@@ -6,8 +6,18 @@ type Index = {
   all: Base[]
   byOwner: Map<string, Base[]>
   byBody: Map<string, Base[]>
+  byRegion: Map<string, Base[]>
 }
 const indexes = new WeakMap<World['bases'], Index>()
+
+// Country and body identifiers are generated separately (f0, earth, ...).
+export function regionKey(ownerId: string, bodyId: string) {
+  return ownerId + '/' + bodyId
+}
+
+export function onSurface(b: Base) {
+  return b.kind !== 'station' && !b.ring
+}
 
 export function invalidateBases(w: World) {
   indexes.delete(w.bases)
@@ -19,7 +29,12 @@ export function baseIndex(w: World): Index {
   const all = Object.values(w.bases)
   const byOwner = new Map<string, Base[]>()
   const byBody = new Map<string, Base[]>()
+  const byRegion = new Map<string, Base[]>()
   for (const b of all) {
+    const key = regionKey(b.ownerId, b.bodyId)
+    const region = byRegion.get(key)
+    if (region) region.push(b)
+    else byRegion.set(key, [b])
     const homes = byOwner.get(b.ownerId)
     if (homes) homes.push(b)
     else byOwner.set(b.ownerId, [b])
@@ -27,7 +42,7 @@ export function baseIndex(w: World): Index {
     if (sites) sites.push(b)
     else byBody.set(b.bodyId, [b])
   }
-  const index = { all, byOwner, byBody }
+  const index = { all, byOwner, byBody, byRegion }
   indexes.set(w.bases, index)
   return index
 }
