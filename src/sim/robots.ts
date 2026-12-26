@@ -1,0 +1,84 @@
+import { betweenRatio } from './automation'
+import { methodAutomation } from './methods'
+import type { Base, Business } from './types'
+
+// One unit of product 26 is a work cell of about three arms, some 350,000 Cr
+// at the reference price. Running two shifts it covers five full-time posts.
+export const postsPerRobot = 5
+// Wear per closing, about eight years of service.
+export const robotWear = 0.01
+// Owners want the purchase price back in wages within four years.
+const payback = 48
+// Fraction of the unfilled posts equipped per closing. A line is refitted one
+// section at a time, and a brief gap in recruitment is not worth a robot.
+const pace = 1 / 24
+
+// More cells of the installed generation take over further routine tasks, but
+// not those that need the abilities of the next one. The limit is therefore
+// halfway to the staffing of the next generation.
+const limits = new Map<string, number>()
+export function robotLimit(name: string, level: number) {
+  if (level < 2 || level >= 5) return 0
+  const key = name + level
+  let limit = limits.get(key)
+  if (limit === undefined) {
+    limit = 1 - betweenRatio(name, level + 0.5) / betweenRatio(name, level)
+    limits.set(key, limit)
+  }
+  return limit
+}
+
+// Robots keep their own hours, so they stand in for more people when shifts
+// are short.
+const staffPerRobot = (x: Business) => (postsPerRobot * 40) / (x.hours || 40)
+
+// Fraction of the posts of a workplace covered by its robots.
+export function robotShare(
+  b: Base,
+  name: string,
+  x: Business,
+  posts: number,
+): number {
+  if (!x.robots || !(posts > 0)) return 0
+  return Math.min(
+    robotLimit(name, methodAutomation(b, name, 1)),
+    (x.robots.units * staffPerRobot(x)) / posts,
+  )
+}
+
+// Units a workplace would install this period at a price it can earn back.
+export function robotOrder(b: Base, name: string, x: Business) {
+  if (!x.openings || x.workers === undefined || x.arrears || !x.wage) return 0
+  const limit = robotLimit(name, methodAutomation(b, name, 1))
+  if (!limit) return 0
+  const units = x.robots?.units ?? 0
+  const posts = x.openings / (1 - (x.robots?.share ?? 0))
+  const room = (posts * limit) / staffPerRobot(x) - units
+  const missing = Math.max(0, x.openings - x.workers) / staffPerRobot(x)
+  return Math.max(0, Math.min(room, missing * pace) + units * robotWear)
+}
+// An empty post costs the firm what its staff earn for it beyond supplies,
+// which exceeds the wage in a business that turns customers away.
+export function robotWorth(x: Business) {
+  const earned = x.workers ? (x.profit + (x.payroll ?? 0)) / x.workers : 0
+  return staffPerRobot(x) * Math.max(x.wage ?? 0, earned) * payback
+}
+
+export function installRobots(x: Business, units: number, value: number) {
+  if (!(units > 0)) return
+  const r = (x.robots ??= { units: 0, value: 0, share: 0 })
+  r.units += units
+  r.value += value
+}
+
+// Returns the book value lost to age, poor upkeep, damage or closure.
+export function wearRobots(x: Business, wear: number, shock: number) {
+  const r = x.robots
+  if (!r) return 0
+  const left = x.state === '閉鎖' ? 0 : (1 - shock) * (1 - robotWear * wear)
+  const lost = r.value * (1 - left)
+  r.units *= left
+  r.value *= left
+  if (r.units < 1e-6) delete x.robots
+  return lost
+}

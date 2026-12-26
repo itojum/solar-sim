@@ -121,6 +121,9 @@ export type Business = {
   // Paid-in capital held by the institutional investors of each country.
   outside?: Record<string, number>
   investor?: string
+  // Work cells bought to cover posts nobody fills: units in service, book value,
+  // and the fraction of posts they cover.
+  robots?: { units: number; value: number; share: number }
   expansion?: number
   hours?: number
   disbursed?: number

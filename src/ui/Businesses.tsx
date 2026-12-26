@@ -33,6 +33,7 @@ import {
   laborType,
   levelText,
   laborTypes,
+  covered,
   retained,
   performanceTotals,
   sortedOffices,
@@ -160,6 +161,18 @@ function Hiring({ row }: { row: Office }) {
               name="雇用保護"
               tip="地球の都市圏と、人口10万人・教育水準60%以上の安定した植民地が対象です。減産・休止時は新規採用を絞り、毎期約1.2%の自然退職と自発的な転職で調整します。倒産時は全員が職を失います。"
             />
+          </span>
+        )}
+        {!closed && e?.robots && (
+          <span>
+            <Term
+              name="作業ロボット"
+              tip="埋まらない求人の仕事を任せるために、施設が自分の資金で買った設備です。人数は、肩代わりしている人員の数です。摩耗で毎期1%ほど減ります。"
+            />{' '}
+            <b>
+              {amount(Math.round(e.robots.units))}基（
+              {persons(Math.round(covered(e)))}分）
+            </b>
           </span>
         )}
         {extra > 0 && (

@@ -1,4 +1,5 @@
-import { replacement } from './capital'
+import { bookRobots, replacement } from './capital'
+import { installRobots, robotOrder, robotWorth } from './robots'
 import { plantSize } from './factories'
 import type { Base, Business } from './types'
 
@@ -78,11 +79,18 @@ export function replacementDesk() {
   ]
   const buyers: Business[] = []
   const bids: number[] = []
+  const owners: Business[] = []
+  const robots: number[] = []
+  let robotPrice = 0
   const firms = new Float64Array(40)
   const delivered = new Float64Array(40)
-  function order(b: Base, lines: number) {
+  // Robots wanted by firms that would buy once the price has come down.
+  let interest = 0,
+    offered = 0
+  function order(b: Base, lines: number, reference = Infinity) {
     const p = b.plant
-    buyers.length = bids.length = 0
+    buyers.length = bids.length = owners.length = robots.length = 0
+    interest = offered = 0
     budget.fill(0)
     delivered.fill(0)
     if (!p || !p.price[25]) {
@@ -127,9 +135,27 @@ export function replacementDesk() {
       budget[22] = (0.2 * data) / p.price[22]
       budget[24] = (0.3 * data) / p.price[24]
     }
+    robotPrice = p.price[26]
     let renewal = 0
     for (const name in b.businesses) {
       const x = b.businesses[name]
+      if (x.state !== '閉鎖' && x.reserves > (x.payroll ?? 0)) {
+        const wanted = robotOrder(b, name, x)
+        if (wanted > 0) {
+          const worth = robotWorth(x)
+          const cash = 0.1 * (x.reserves - (x.payroll ?? 0))
+          if (robotPrice <= worth) {
+            const units = Math.min(wanted, cash / robotPrice)
+            owners.push(x)
+            robots.push(units)
+            budget[26] += units
+          } else if (reference <= worth) {
+            const units = Math.min(wanted, cash / worth)
+            interest += units
+            offered += units * worth
+          }
+        }
+      }
       if (
         !x.revenue ||
         !x.workers ||
@@ -148,6 +174,10 @@ export function replacementDesk() {
     }
     for (const [i, weight] of shares)
       if (p.price[i] > 0) budget[i] += (renewal * weight) / p.price[i]
+  }
+  // How many robots wait for a lower price, and the mean price they are worth.
+  function waiting() {
+    return { units: interest, worth: interest ? offered / interest : 0 }
   }
   function settle(b: Base) {
     const names = b.factories ?? []
@@ -183,7 +213,15 @@ export function replacementDesk() {
       paid += cost
       replacement(b, x, cost)
     }
+    for (let j = 0; j < owners.length; j++) {
+      const units = robots[j] * delivered[26]
+      const cost = units * robotPrice
+      owners[j].reserves -= cost
+      paid += cost
+      installRobots(owners[j], units, cost)
+      bookRobots(b, cost)
+    }
     b.plant!.privateOrders = (b.plant!.privateOrders ?? 0) + paid
   }
-  return { order, settle, budget, delivered }
+  return { order, settle, budget, delivered, waiting }
 }

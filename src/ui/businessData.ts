@@ -192,6 +192,11 @@ export function laborType(b: Base, name: string) {
       ? '高度人材が必要'
       : '一般人材のみ'
 }
+// Full-time posts taken over by the robots a firm has bought.
+export function covered(entry?: Business) {
+  const share = entry?.robots?.share
+  return share && entry?.jobs ? (entry.jobs * share) / (1 - share) : 0
+}
 export function retained(entry?: Business) {
   return entry?.state === '閉鎖' ||
     entry?.workers == null ||

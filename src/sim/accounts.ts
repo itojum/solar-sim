@@ -64,6 +64,8 @@ export type Plant = {
   forecast?: number[]
   plan?: number[]
   useTrend?: number[]
+  // What waiting firms would pay for a robot, when they are most of its buyers.
+  robotBid?: number
   periodGross?: number[]
   periodInputs?: number[]
   household?: number
