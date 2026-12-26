@@ -1,3 +1,4 @@
+import { resizeAcademy } from './labs'
 import { it, expect } from 'vitest'
 import { coldWorld, createWorld, step } from './index'
 import { reconcileWorkforce, recruit } from './labor'
@@ -69,4 +70,25 @@ it('shares credentials across professional facilities and keeps general jobs acc
   expect(b.businesses!.医療.specialists).toBe(0)
   expect(b.businesses!.医療.hired).toBe(0)
   expect(b.businesses!.浄水施設.workers).toBeGreaterThan(0)
+})
+
+it('reconciles professional headcounts after population loss without cutting earned pay', () => {
+  const w = createWorld(2026)
+  const b = w.bases.b0
+  for (let i = 0; i < 30; i++) step(w)
+  const a = b.academy!
+  const l = b.labor!
+  const paid = l.payroll
+  const school = b.businesses!.大学.specialists
+  const total = () =>
+    Object.entries(b.businesses!).reduce(
+      (sum, [name, x]) =>
+        sum + (['大学', '研究所'].includes(name) ? 0 : (x.specialists ?? 0)),
+      0,
+    )
+  expect(total()).toBeGreaterThan(0)
+  resizeAcademy(b, Math.floor(a.force / 10))
+  expect(total()).toBe(a.engineers)
+  expect(b.businesses!.大学.specialists).toBe(school)
+  expect(l.payroll).toBe(paid)
 })

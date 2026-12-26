@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest'
 import { createWorld, step } from './index'
 import { depreciate, replacement } from './capital'
-import { openBank, workout } from './credit'
+import { coverInventoryPayroll, openBank, workout } from './credit'
 import { settleCash } from './business'
 import type { Business } from './types'
 
@@ -80,4 +80,27 @@ it('liquidates a persistently insolvent manufacturer and distinguishes unpaid lo
   expect(shop.arrears).toBe(0)
   expect(assets() - before).toBeCloseTo(2)
   expect(b.factories).toHaveLength(0)
+})
+
+it('finances only a profitable inventory gap before payday, once', () => {
+  const { w, b, shop } = fixture()
+  const f = w.factions[b.ownerId]
+  const bank = (f.bank = openBank())
+  Object.assign(bank, { cash: 40, equity: 10, deposits: 30 })
+  shop.stockChange = 6
+  coverInventoryPayroll(b, f)
+  expect(bank.book).toHaveLength(0)
+  shop.profit = 5
+  shop.subsidy = 2
+  coverInventoryPayroll(b, f)
+  expect(bank.book).toHaveLength(0)
+  shop.subsidy = 0
+  coverInventoryPayroll(b, f)
+  coverInventoryPayroll(b, f)
+  expect(shop.reserves).toBe(2)
+  expect(bank.book).toHaveLength(1)
+  expect(bank.cash + bank.loans).toBe(40)
+  settleCash(b, shop)
+  expect(shop.disbursed).toBe(4)
+  expect(shop.arrears ?? 0).toBe(0)
 })

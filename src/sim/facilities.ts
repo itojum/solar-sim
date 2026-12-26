@@ -218,6 +218,8 @@ export function nextSlip(b: Base): Investment | undefined {
     !dock?.level ||
     b.unmanned ||
     shop?.state !== '稼働' ||
+    shop.arrears ||
+    (shop.earningsTrend ?? shop.profit) <= 0 ||
     (b.yardActivity?.backlog ?? 0) < 0.6
   )
     return

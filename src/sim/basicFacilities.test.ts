@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest'
 import { coldWorld, resources, step } from './index'
 import { basicItems, basicRate } from './basicCatalog'
-import { reviewBasics } from './basicFacilities'
+import { reviewBasics, settleBasics } from './basicFacilities'
 import { economy, found, refresh } from './economy'
 import { industrySummary } from './industry'
 import { monthlyMaintenance } from './facilities'
@@ -115,4 +115,19 @@ it('maps automated extraction and warehouses without inventing food or crews', (
   expect(books.無人採掘場.revenue).toBeGreaterThan(0)
   expect(books.無人採掘場.workers).toBe(0)
   expect(b.plant!.made[3]).toBe(0)
+})
+
+it('reduces surplus mine shifts gradually and resumes full shifts on shortage', () => {
+  const { w, b, f, p } = city()
+  reviewBasics(w, b, f)
+  const x = b.businesses!.採掘場
+  Object.assign(x, { rate: 1, profit: -1, losses: 2, reserves: 100 })
+  b.stock.metal = b.reserves.metal * 0.9
+  p.plan![1] = 10
+  p.available![1] = 100
+  settleBasics(b, f)
+  expect(x.rate).toBeCloseTo(0.78)
+  b.stock.metal = b.reserves.metal * 0.5
+  settleBasics(b, f)
+  expect(x.rate).toBe(1)
 })

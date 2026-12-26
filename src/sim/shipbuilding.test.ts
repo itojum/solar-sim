@@ -37,6 +37,12 @@ it('adds a slip only while a working yard keeps turning customers away', () => {
   const slip = nextSlip(b)!
   expect(slip.slips).toBe(1)
   expect(slip.units).toBeGreaterThan(0)
+  shop.arrears = 1
+  expect(nextSlip(b)).toBeUndefined()
+  shop.arrears = 0
+  shop.earningsTrend = -1
+  expect(nextSlip(b)).toBeUndefined()
+  shop.earningsTrend = 1
   b.businesses!.造船所.state = '休止'
   expect(nextSlip(b)).toBeUndefined()
 })
@@ -150,4 +156,22 @@ it('restores slips, backlog and hails from a save and continues identically', ()
   // set again, so only the order of the keys may differ.
   const saved = (x: typeof w) => JSON.parse(JSON.stringify(x)) as typeof w
   expect(saved(copy)).toEqual(saved(w))
+})
+
+it('retires surplus slips sooner under distress while preserving mission capacity', () => {
+  const { w, b, f } = fixture()
+  reviewYard(w, b, f)
+  const dock = b.facilities[5]
+  dock.level = 8
+  Object.assign(b.businesses!.造船所, { delinquent: 3, earningsTrend: -1 })
+  b.yardActivity = { sales: 0, cost: 0, idle: 5 }
+  reviewYard(w, b, f)
+  expect(dock.level).toBe(6)
+  dock.level = 2
+  b.buildUntil = w.day + 30
+  b.shipOrders = [{} as NonNullable<typeof b.shipOrders>[number]]
+  b.yardActivity.idle = 5
+  Object.assign(b.businesses!.造船所, { delinquent: 3, earningsTrend: -1 })
+  reviewYard(w, b, f)
+  expect(dock.level).toBe(2)
 })

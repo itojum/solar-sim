@@ -1,4 +1,5 @@
 import { traceOrigins } from './origins'
+import { coverInventoryPayroll } from './credit'
 import { wearDeposits } from './ore'
 import { payFunds } from './equity'
 import { remit, settleMerchants } from './invoices'
@@ -383,6 +384,7 @@ export function productionMonth(w: World) {
   // Compare applications across all ports before any cash is disbursed.
   climateMonth(w)
   allocateSubsidies(w, active)
+  for (const b of active) coverInventoryPayroll(b, w.factions[b.ownerId])
   for (const finish of pending) finish()
   networkServices(active, w)
   for (const b of active) {

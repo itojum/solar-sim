@@ -75,6 +75,7 @@ function vacancies(b: Base, name: string, automation: number) {
   return scale * value * 1.55
 }
 type Bid = {
+  shiftWage?: number
   shareRequired: number
   retained: number
   school: boolean
@@ -483,6 +484,10 @@ export function recruit(b: Base, automation: number) {
     kept += x.workers
 
     bids.push({
+      shiftWage:
+        protectedJobs && industrial && (x.losses >= 3 || arrears)
+          ? target
+          : undefined,
       retained,
       school,
       shareRequired: specialistShare(name, b),
@@ -596,7 +601,7 @@ export function recruit(b: Base, automation: number) {
     employed = 0,
     openings = 0
   let missing = 0
-  for (const { shop: x, retained, shareRequired } of bids) {
+  for (const { shop: x, retained, shareRequired, shiftWage } of bids) {
     x.hired = x.workers! - retained
     x.specialists = Math.ceil(
       Math.min(x.workers!, x.trainedLimit ?? Infinity) * shareRequired,
@@ -610,6 +615,14 @@ export function recruit(b: Base, automation: number) {
         x.hours! *= ceiling / (x.workers * x.wage!)
         x.wage = ceiling / x.workers
       }
+    }
+    // Share the scheduled work among protected incumbents. Keep at least
+    // half-time for standby and use the full shift offer, not last month's
+    // already reduced pay. No extra hours are counted as production.
+    if (shiftWage !== undefined && x.workers! > x.openings!) {
+      const share = Math.max(0.5, x.openings! / x.workers!)
+      x.hours = hours * share
+      x.wage = shiftWage * share
     }
     x.payroll = x.workers! * x.wage!
     x.disbursed = x.payroll

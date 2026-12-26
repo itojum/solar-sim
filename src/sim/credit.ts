@@ -1,3 +1,4 @@
+import { corporateTax } from './tax'
 import { idleFunds, projectShare, subscribe } from './equity'
 import { START_DAY, YEAR, clamp, record, relationKey } from './core'
 import { install, depreciate, buildHomes } from './capital'
@@ -327,12 +328,74 @@ function successor(w: World, id: string) {
   return f
 }
 
+function bridgePayroll(
+  b: Base,
+  f: Faction,
+  name: string,
+  x: Business,
+  claim: number,
+) {
+  const bank = f.bank
+  if (
+    !bank ||
+    bank.crisis ||
+    b.blockade ||
+    !x.revenue ||
+    x.revenue < 0.72 * (x.cost ?? 0)
+  )
+    return
+  const amount = Math.min(claim, 0.4 * x.revenue, firmLimit(f))
+  if (
+    amount < 0.5 * claim ||
+    bank.book.some((l) => !l.cargo && l.base === b.id && l.name === name)
+  )
+    return
+  lend(f, amount)
+  x.reserves += amount
+  bank.book.push({
+    name,
+    base: b.id,
+    principal: amount,
+    balance: amount,
+    rate: bank.rate + 0.02,
+    age: 0,
+    missed: 0,
+    stake: 0,
+    bridge: true,
+  })
+  x.reason = x.arrears
+    ? '未払給与のため運転資金を調達'
+    : '在庫増による給与不足を融資で補填'
+}
+
+// Goods already produced can tie up the wages of an otherwise profitable
+// shift. Use the same credit check before the closing as for overdue wages.
+export function coverInventoryPayroll(b: Base, f: Faction) {
+  if (!f.bank || b.unmanned || b.blockade) return
+  for (const name in b.businesses) {
+    const x = b.businesses[name]
+    if (
+      !x.payroll ||
+      x.arrears ||
+      x.state === '閉鎖' ||
+      !(x.profit > 0) ||
+      !(x.stockChange && x.stockChange > 0)
+    )
+      continue
+    const need =
+      x.stockChange -
+      x.reserves -
+      (x.profit - corporateTax(x.profit)) -
+      (x.subsidy ?? 0)
+    if (need > 0) bridgePayroll(b, f, name, x, Math.min(need, x.payroll))
+  }
+}
+
 // Working-capital credit has a shorter term than equipment finance. After a
 // year of wage defaults unsecured claims face liquidation or reorganisation.
 export function workout(w: World, b: Base) {
   if (b.status === 'abandoned') return
-  const f = w.factions[b.ownerId],
-    bank = f.bank!
+  const f = w.factions[b.ownerId]
   for (const name in b.businesses) {
     const x = b.businesses[name]
     if (!x.arrears) continue
@@ -342,34 +405,7 @@ export function workout(w: World, b: Base) {
     }
     const age = x.delinquent ?? 0
     if (age < 12) {
-      if (
-        !age ||
-        bank.crisis ||
-        b.blockade ||
-        !x.revenue ||
-        x.revenue < 0.72 * (x.cost ?? 0)
-      )
-        continue
-      const amount = Math.min(x.arrears, 0.4 * x.revenue, firmLimit(f))
-      if (
-        amount < 0.5 * x.arrears ||
-        bank.book.some((l) => !l.cargo && l.base === b.id && l.name === name)
-      )
-        continue
-      lend(f, amount)
-      x.reserves += amount
-      bank.book.push({
-        name,
-        base: b.id,
-        principal: amount,
-        balance: amount,
-        rate: bank.rate + 0.02,
-        age: 0,
-        missed: 0,
-        stake: 0,
-        bridge: true,
-      })
-      x.reason = '未払給与のため運転資金を調達'
+      if (age) bridgePayroll(b, f, name, x, x.arrears)
       continue
     }
     const slot = b.factories?.indexOf(name) ?? -1
