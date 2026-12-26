@@ -8,6 +8,12 @@ import { appeal, crossBorder } from './migration'
 import { commissionLiner, readyDay } from './missionYard'
 import { quoteStores } from './national'
 import { boardSavings } from './baggage'
+import {
+  collectSponsors,
+  fareShares,
+  payingGroups,
+  sponsorable,
+} from './fareShares'
 import { combine, costForLeg } from './shipCosts'
 import { subscribe, type Holdings } from './equity'
 import { missionPrice } from './yardBusiness'
@@ -46,9 +52,6 @@ const smallestParty = 100
 const voyages = 120
 const service = 10800
 const margin = 1.1
-
-const savingsOf = (b: Base) =>
-  (b.households?.groups ?? []).reduce((n, g) => n + g.savings, 0)
 
 // How many newcomers a town can take in within a year. Vacant jobs allow
 // more, unemployment fewer. Beds are checked separately.
@@ -123,7 +126,8 @@ function order(w: World, f: Faction, b: Base, x: Line, wanted: number) {
   }
 }
 
-function sail(
+// Quote a voyage for n passengers, there and empty back.
+function voyage(
   w: World,
   f: Faction,
   b: Base,
@@ -154,36 +158,64 @@ function sail(
   const stores = combine(out, back)
   const quote = quoteStores(w, f.id, stores, 0, 0, [], b)
   if (!quote) return
-  const duration = route.arrive - route.depart
-  const worn = 1 / voyages + (2 * duration) / service
-  const fare = margin * (quote.bill + worn * n * x.berth)
-  // People travel on what they have saved. The host country may cover up to
-  // half for the workers it is short of.
-  const own = Math.min(fare, (0.75 * savingsOf(b) * n) / b.population)
-  const treasury = w.factions[host.ownerId].budget
-  const aid = Math.min(fare - own, 0.5 * fare, 0.01 * (treasury?.reserves ?? 0))
-  if (own + aid < fare * (1 - 1e-9)) return
-  if (aid > 0) {
-    treasury!.reserves -= aid
-    const g = w.factions[host.ownerId]
-    g.settlementBill = (g.settlementBill ?? 0) + aid
+  const worn = 1 / voyages + (2 * (route.arrive - route.depart)) / service
+  return {
+    stores,
+    quote,
+    worn,
+    fare: margin * (quote.bill + worn * n * x.berth),
   }
-  const ship = launch(w, 'cargo', f, b, route, host.id, stores)
-  ship.name = ship.name.replace('輸送船', '移住船')
-  ship.purpose = '民間の移民航路'
-  ship.travel = 'migration'
-  ship.passengers = n
-  ship.berths = n * Math.max(0, 1 - worn)
-  ship.fare = fare / n
-  boardSavings(b, ship, own)
-  x.cash += own + aid - quote.bill
-  quote.take()
-  x.seats -= n
-  x.sent += n
-  boardSkills(b, ship)
-  b.population -= n
-  if (b.demography) b.demography.outgoing += n
-  return ship
+}
+
+// The states, the firms at the destination and the migrants split the fare.
+// Whoever is short of money makes the party smaller, or keeps it in port.
+// Residents who want to go come from every income group alike.
+function sail(
+  w: World,
+  f: Faction,
+  b: Base,
+  x: Line,
+  host: Base,
+  route: Route,
+  planned: number,
+  wishing: number,
+) {
+  const g = w.factions[host.ownerId]
+  const shares = fareShares(f, g)
+  let n = planned
+  for (let cut = 0; cut < 4; cut++) {
+    const v = voyage(w, f, b, x, host, route, n)
+    if (!v) return
+    const { stores, quote, worn, fare } = v
+    const own = fare * shares.self
+    const payers = payingGroups(b, own / n)
+    const funded = sponsorable(f, host, g, fare, shares)
+    const most = Math.floor(Math.min(n * funded, wishing * payers.share))
+    if (most < n) {
+      // A smaller party pays a little more per head.
+      n = Math.min(most, Math.floor(0.98 * n))
+      if (n < smallestParty) return
+      continue
+    }
+    collectSponsors(f, host, g, fare, shares)
+    const ship = launch(w, 'cargo', f, b, route, host.id, stores)
+    ship.name = ship.name.replace('輸送船', '移住船')
+    ship.purpose = '民間の移民航路'
+    ship.travel = 'migration'
+    ship.passengers = n
+    ship.berths = n * Math.max(0, 1 - worn)
+    ship.fare = fare / n
+    ship.fareShares = shares
+    boardSavings(b, ship, own, payers.able)
+    x.cash += fare - quote.bill
+    quote.take()
+    x.seats -= n
+    x.sent += n
+    boardSkills(b, ship)
+    b.population -= n
+    if (b.demography) b.demography.outgoing += n
+    return ship
+  }
 }
 
 // Keep working capital of a quarter of the fleet's value and hand on the
@@ -268,8 +300,8 @@ export function emigrate(w: World, f: Faction, homes: Base[]) {
           yearlyWish *
           Math.exp(clamp((h.appeal - here) / wishSpread, 2, -4)) *
           access
-        const willing = Math.min(b.population * wish - x.sent, h.intake)
-        return { h, willing }
+        const wishing = b.population * wish - x.sent
+        return { h, wishing, willing: Math.min(wishing, h.intake) }
       })
       .filter((o) => o.willing >= smallestParty)
       .sort(
@@ -280,7 +312,7 @@ export function emigrate(w: World, f: Faction, homes: Base[]) {
     let tries = 0,
       sailed = false,
       short = 0
-    for (const { h, willing } of offers) {
+    for (const { h, wishing, willing } of offers) {
       if (willing > h.free)
         h.b.waiting = Math.max(h.b.waiting ?? 0, willing - h.free)
       const party = Math.floor(Math.min(willing, h.free))
@@ -298,11 +330,14 @@ export function emigrate(w: World, f: Faction, homes: Base[]) {
       const largest = Math.floor(
         1800 * (tech.shipbuilding ?? 1) * Math.sqrt(tech.life),
       )
-      let left = Math.floor(Math.min(party, x.seats))
+      let left = Math.floor(Math.min(party, x.seats)),
+        pool = wishing
       for (let i = 0; i < 6 && left >= smallestParty; i++) {
-        const n = Math.min(left, largest)
-        if (!sail(w, f, b, x, h.b, route, n)) break
+        const ship = sail(w, f, b, x, h.b, route, Math.min(left, largest), pool)
+        if (!ship) break
+        const n = ship.passengers
         sailed = true
+        pool -= n
         left -= n
         h.free -= n
         h.intake -= n
