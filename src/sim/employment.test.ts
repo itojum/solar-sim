@@ -1,7 +1,7 @@
 import { resizeAcademy } from './labs'
 import { it, expect } from 'vitest'
 import { coldWorld, createWorld, step } from './index'
-import { reconcileWorkforce, recruit } from './labor'
+import { reconcileWorkforce, recruit, renewShifts } from './labor'
 import { specialistShare, employmentProtected } from './employment'
 import { reviewClosures } from './business'
 import { laborEfficiency } from './staffingFactor'
@@ -54,6 +54,13 @@ it('turns closure into immediate unemployment without clawing back earned wages 
   expect(l.payroll).toBe(pay)
   reconcileWorkforce(b)
   expect(l.unemployed).toBe(unemployed + n)
+  // A month without recruitment must not erase the last closure.
+  const saved = JSON.parse(JSON.stringify(b)) as typeof b
+  renewShifts(saved, 1)
+  expect(saved.businesses!.造船所.dismissed).toBe(n)
+  expect(saved.businesses!.造船所.workers).toBe(0)
+  recruit(saved, 1)
+  expect(saved.businesses!.造船所.dismissed).toBe(n)
 })
 it('shares credentials across professional facilities and keeps general jobs accessible', () => {
   const w = createWorld(2026),

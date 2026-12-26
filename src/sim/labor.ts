@@ -289,7 +289,9 @@ export function renewShifts(b: Base, automation: number) {
   let payroll = 0
   for (const name in books) {
     const x = books[name]
-    x.hired = x.departures = x.dismissed = x.reinvested = 0
+    x.hired = x.departures = x.reinvested = 0
+    // As in recruit, keep the closure headcount for the facility record.
+    if (x.state !== '閉鎖') x.dismissed = 0
     const n = x.workers ?? 0
     if (n && academic(name) && b.academy) {
       const cap = b.academy.allowance * (name === '研究所' ? 0.65 : 0.35) * 0.87
