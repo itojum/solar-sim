@@ -1,5 +1,5 @@
 import { consign } from './sales'
-import { shipIds } from './shipIds'
+import { shipGroups, shipIds } from './shipIds'
 import { agreement, agreedPrice, placeOrder } from './agreements'
 import { requestFreighter } from './shipyard'
 import {
@@ -95,17 +95,18 @@ function exposure(
 ) {
   const ids = shipIds(w)
   if (!book) {
-    // An isolated spot quote only needs one commodity and one owner.
+    const groups = shipGroups(w)
     let pending = 0,
       locked = 0
-    for (const id of ids) {
+    for (const id of groups ? (groups.bound.get(target.id) ?? []) : ids) {
       const s = w.ships[id]
-      if (!s) continue
-      if (s.targetId === target.id && !s.travel) pending += s.cargo[r]
-      if (s.ownerId === origin.ownerId) {
-        locked += s.contract?.cost ?? s.quote?.cost ?? 0
-        if (s.parcels) for (const p of s.parcels) locked += p.contract.cost
-      }
+      if (s && s.targetId === target.id && !s.travel) pending += s.cargo[r]
+    }
+    for (const id of groups ? (groups.owner.get(origin.ownerId) ?? []) : ids) {
+      const s = w.ships[id]
+      if (!s || s.ownerId !== origin.ownerId) continue
+      locked += s.contract?.cost ?? s.quote?.cost ?? 0
+      if (s.parcels) for (const p of s.parcels) locked += p.contract.cost
     }
     return { pending, locked }
   }

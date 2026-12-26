@@ -8,6 +8,7 @@ type Schedule = {
   ids: string[]
   awake: string[]
   freight: Set<string>
+  groups?: Groups
 }
 const schedules = new WeakMap<World['ships'], Schedule>()
 const daily = new WeakMap<World['ships'], Schedule>()
@@ -50,6 +51,9 @@ export function withShipIds(w: World, run: () => void, slot?: number) {
       ? old
       : schedule(w, slot)
   plan.day = w.day
+  // Closing can redirect military ships and transfer whole fleets.
+  if (!slot) plan.groups = undefined
+  else plan.groups ??= groups()
   schedules.delete(ships)
   daily.set(ships, plan)
   try {
@@ -85,4 +89,51 @@ export function addShip(w: World, ship: Ship) {
     if (plan.awake !== plan.ids) plan.awake.push(ship.id)
   }
   return ship
+}
+
+// Only group IDs. Cargo, prices, owners and actual destinations are checked
+// on the live ship by each reader. Preserve launch order within each list.
+type Index = Map<string, string[]>
+function append(index: Index, key: string | undefined, id: string) {
+  if (!key) return
+  const list = index.get(key)
+  if (list) list.push(id)
+  else index.set(key, [id])
+}
+function groups() {
+  return {
+    read: 0,
+    owner: new Map<string, string[]>(),
+    bound: new Map<string, string[]>(),
+    hulls: new Map<string, string[]>(),
+    travelers: [] as string[],
+  }
+}
+type Groups = ReturnType<typeof groups>
+
+// A launch receives its manifest after addShip. Index it at the next query.
+// With no active schedule or on closing day the callers scan the live list.
+export function shipGroups(w: World) {
+  const plan = daily.get(w.ships)
+  const g = plan?.groups
+  if (!plan || !g) return
+  while (g.read < plan.ids.length) {
+    const id = plan.ids[g.read++]
+    const s = w.ships[id]
+    if (!s) continue
+    append(g.owner, s.ownerId, id)
+    if (s.travel) {
+      g.travelers.push(id)
+      continue
+    }
+    const dest = s.targetId,
+      home = s.freighter?.home
+    append(g.hulls, s.delivery ? dest : home, id)
+    append(g.bound, dest, id)
+    // turnAround reuses the ID. The return may call at a fuel depot first.
+    if (home && home !== dest) append(g.bound, home, id)
+    const depot = s.freighter?.refuel?.port
+    if (depot && depot !== home && depot !== dest) append(g.bound, depot, id)
+  }
+  return g
 }

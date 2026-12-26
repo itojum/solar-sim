@@ -1,5 +1,5 @@
 import { baseIndex } from './baseIndex'
-import { addShip } from './shipIds'
+import { addShip, shipGroups, shipIds } from './shipIds'
 import { methodTech } from './methods'
 import { engineLimit, onboard, hold } from './depot'
 import type { Route } from '../orbit'
@@ -429,14 +429,25 @@ export function requestFreighter(
     if (wear >= 0.7 && (!obsolete || wear > (obsolete.usage?.wear ?? 0)))
       obsolete = h
   }
-  const fleet = ahead ? undefined : incoming ? incoming.get(port.id) : w.ships
-  for (const id in fleet) {
-    if (due >= hails) break
-    const s = fleet[id]
-    if (s.delivery && s.targetId === port.id) due++
-    else if (s.freighter?.home === port.id && s.ownerId === port.ownerId) {
-      if (returnsSoon(s, w.day) && loadRatio(size, s.freighter) <= 1 + 1e-10)
-        due++
+  if (!ahead) {
+    const fleet = incoming ? incoming.get(port.id) : w.ships
+    const groups = incoming ? undefined : shipGroups(w)
+    const ids = incoming
+      ? fleet
+        ? Object.keys(fleet)
+        : []
+      : groups
+        ? (groups.hulls.get(port.id) ?? [])
+        : shipIds(w)
+    for (const id of ids) {
+      if (due >= hails) break
+      const s = fleet?.[id]
+      if (!s) continue
+      if (s.delivery && s.targetId === port.id) due++
+      else if (s.freighter?.home === port.id && s.ownerId === port.ownerId) {
+        if (returnsSoon(s, w.day) && loadRatio(size, s.freighter) <= 1 + 1e-10)
+          due++
+      }
     }
   }
   if (due >= hails) return hold(port, w.day, '配備船の到着待ち')
