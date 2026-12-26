@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest'
 import { createWorld, step } from './index'
-import { economy, refresh, residentsChanged, upgrade } from './economy'
+import { rations } from './materialId'
+import { economy, found, refresh, residentsChanged, upgrade } from './economy'
 import { productionMonth } from './accounts'
 import { resources } from './core'
 import { usage } from './households'
@@ -58,4 +59,34 @@ it('responds to a new water failure between closings without reopening the indus
   expect(p.plan![0]).toBe(0)
   refresh(b, w.factions[b.ownerId])
   expect(p.plan![0]).toBeGreaterThan(0)
+})
+
+it('keeps shifts when stored meals cover the shortage and reports a real food or power failure', () => {
+  const w = createWorld(2026)
+  const b = w.bases.b0
+  b.stock.food = 1
+  b.balance.food = -1e8
+  b.plant!.stock[rations] = 2e8
+  const hungry = structuredClone(b)
+  hungry.plant!.stock[rations] = 0
+  const dark = structuredClone(b)
+  dark.stock.energy = 1
+  dark.balance.energy = -1e8
+  expect(economy(b, w.day + 1)).toBe(false)
+  expect(b.plant!.stock[rations]).toBeLessThan(2e8)
+  expect(economy(hungry, w.day + 1)).toBe(true)
+  expect(economy(dark, w.day + 1)).toBe(true)
+})
+
+it('replans only the affected site after a sudden loss of capacity', () => {
+  const w = createWorld(2026)
+  const b = found(w, w.factions.f0, 'colony', 'io', '試験基地', 4000)
+  const unaffected = w.bases.b0.plant!.plan!.slice()
+  const before = b.plant!.plan!.slice()
+  b.climateSeed = 15872 // Lava flow on the next day.
+  step(w)
+  expect(b.damage).toBeGreaterThan(0.04)
+  expect(b.plant!.plan!.slice(0, 5)).not.toEqual(before.slice(0, 5))
+  expect(b.plant!.plan!.slice(5)).toEqual(before.slice(5))
+  expect(w.bases.b0.plant!.plan).toEqual(unaffected)
 })
