@@ -40,7 +40,15 @@ import { canTrade, spendNational } from './national'
 import { conditions, settlement } from './environment'
 import { plan, position, velocity, systemOf, type Route } from '../orbit'
 import names from '../data/civilizations.json'
-import type { World, Faction, Base, Ship, Goods, Resource } from './types'
+import type {
+  World,
+  Faction,
+  TechSource,
+  Base,
+  Ship,
+  Goods,
+  Resource,
+} from './types'
 import {
   resources,
   resourceNames,
@@ -61,7 +69,7 @@ export function transfer(
   w: Pick<World, 'day'>,
   from: string,
   to: string,
-  f: Faction,
+  f: TechSource,
 ) {
   if (from !== to) return plan(from, to, w.day, dvLimit(f))
   // A local shuttle shares its parent planet's heliocentric state.

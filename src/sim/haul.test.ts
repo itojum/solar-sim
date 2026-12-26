@@ -11,10 +11,10 @@ import {
   wearForLeg,
 } from './freighter'
 import { arrivals, transfer } from './logistics'
-import { moorings, parkHull, roundTrip } from './haul'
+import { available, moorings, parkHull, roundTrip } from './haul'
 import { products, retention } from './products'
 import { checkVoyages } from './voyage'
-import { empty, YEAR } from './core'
+import { baseline, empty, YEAR } from './core'
 import { advanceYards } from './shipyard'
 
 function dispatch() {
@@ -311,4 +311,55 @@ it('dismantles an exhausted freighter only once and recovers no more than the fr
   parkHull(w, returning)
   expect(a.recycling?.count).toBe(1)
   expect(a.stock.metal).toBe(a.reserves.metal - 1)
+})
+
+it('screens each hull by its engine, keeps ties in order and uses local navigation', () => {
+  const w = createWorld(2026)
+  const a = w.bases.b0
+  const f = w.factions[a.ownerId]
+  const b = found(w, f, 'colony', 'moon', '機関試験', 10000)
+  f.tech.propulsion = f.tech.navigation = 5
+  a.local = { levels: baseline(), progress: baseline() }
+  a.local.levels.propulsion = 3
+  const [first, second] = a.parked!
+  first.engine = 1
+  second.engine = 2
+  const out = { ...transfer(w, 'earth', 'moon', f)!, dv: 6 }
+  const back = {
+    ...transfer({ day: out.arrive + 1 }, 'moon', 'earth', f)!,
+    dv: 4,
+  }
+  const quote = () => roundTrip(w, a, b, out, { mass: 20, volume: 20 }, back)
+  const plan = quote()!
+  expect(plan.freighter.hullId).toBe(second.hullId)
+  expect(plan.freighter.engine).toBe(2)
+  expect(plan.freighter.service!.wearRate).toBe(
+    servicePlan(second.usage!.buildTech, 0, a.maintenancePaid ?? 1, 1).wearRate,
+  )
+  expect(f.tech.propulsion).toBe(5)
+  expect(a.local.levels.propulsion).toBe(3)
+  first.engine = 2
+  expect(quote()!.freighter.hullId).toBe(first.hullId)
+  back.dv = 11
+  expect(quote()).toBeNull()
+  second.engine = undefined
+  expect(quote()!.freighter.engine).toBe(3)
+})
+
+it('applies the minimum round-trip wear for each build level at the retirement boundary', () => {
+  const port = createWorld(2026).bases.b0
+  const hull = port.parked![0]
+  for (const build of [1, 5, 1]) {
+    hull.usage!.buildTech = build
+    const minimum =
+      2 *
+      wearForLeg(
+        { depart: 0, arrive: 1, dv: 0.8 },
+        servicePlan(build, 0, 1, 5).wearRate,
+      )
+    hull.usage!.wear = 1 - minimum
+    expect(available(port, hull)).toBe(false)
+    hull.usage!.wear -= 1e-9
+    expect(available(port, hull)).toBe(true)
+  }
 })

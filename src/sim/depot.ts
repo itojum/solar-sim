@@ -1,4 +1,4 @@
-import type { Base, Faction, Ship, World } from './types'
+import type { Base, TechSource, Ship, World } from './types'
 import { START_DAY, record } from './core'
 import type { Route } from '../orbit'
 import { engines } from '../data/economy.json'
@@ -26,10 +26,10 @@ export type Booking = {
   loaded?: boolean
 }
 export const engineLimit = (engine: number) => engines[engine - 1]
-export function onboard(f: Faction, engine?: number) {
+export function onboard(f: TechSource, engine?: number) {
   return !engine || engine === f.tech.propulsion
     ? f
-    : { ...f, tech: { ...f.tech, propulsion: engine } }
+    : { tech: { ...f.tech, propulsion: engine } }
 }
 
 export function migrateDocks(w: World) {

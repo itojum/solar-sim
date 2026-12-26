@@ -87,7 +87,7 @@ function value(w: World, b: Base, cost: Goods) {
 }
 function design(w: World, yard: Base, size: Size) {
   const owner = w.factions[yard.ownerId]
-  const f = { ...owner, tech: methodTech(yard, '造船所', owner) }
+  const f = { tech: methodTech(yard, '造船所', owner) }
   const tech = f.tech.shipbuilding ?? 1
   if (!hulls.some((h) => h.level <= tech && loadRatio(size, h) <= 1 + 1e-10))
     return

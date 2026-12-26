@@ -8,7 +8,7 @@ import { moons } from '../data/moons'
 import { environments } from '../data/environments'
 import type { Route } from '../orbit'
 import { empty, resources } from './core'
-import type { Base, Faction, Goods, Ship, World } from './types'
+import type { Base, TechSource, Goods, Ship, World } from './types'
 import { spendNational } from './national'
 
 type Manifest = {
@@ -61,7 +61,7 @@ export function escapeSpeed(body: string) {
 // with a staged launch equivalent. Surface lift is billed separately from
 // the heliocentric maneuver budget, which starts at the departure orbit.
 export function costForLeg(
-  f: Faction,
+  f: TechSource,
   r: Route,
   kind: Ship['kind'],
   m: Manifest = {},

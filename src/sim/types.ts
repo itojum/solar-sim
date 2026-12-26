@@ -80,6 +80,9 @@ export type Faction = {
   capitalId: Id
   bonuses: Record<string, number>
 }
+// Route planning needs technology levels, including those of a local port
+// or an installed engine, without copying the owner's other state.
+export type TechSource = Pick<Faction, 'tech'>
 export type Weather = {
   daylight?: number
   name: string
