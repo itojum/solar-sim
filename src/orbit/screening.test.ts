@@ -1,4 +1,5 @@
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
+import * as universal from './universal'
 import {
   cargoDaysBound,
   grid,
@@ -42,6 +43,22 @@ function reference(from: string, to: string, day: number) {
     return best
   }
 }
+
+it('avoids Lambert solves even when no feasible arrival can end the search early', ({
+  onTestFinished,
+}) => {
+  const day = 13123.5
+  const full = reference('earth', 'mars', day)
+  const solve = vi.spyOn(universal, 'lambert')
+  onTestFinished(() => {
+    solve.mockRestore()
+  })
+  expect(full(1)).toBeNull()
+  const unfiltered = solve.mock.calls.length
+  solve.mockClear()
+  expect(plan('earth', 'mars', day, 1)).toBeNull()
+  expect(solve.mock.calls.length).toBeLessThan(unfiltered)
+})
 
 it('matches the unfiltered lattice when faster engines reopen rejected cells', () => {
   const day = 12456.5
