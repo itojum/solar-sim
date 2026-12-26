@@ -30,7 +30,7 @@ import { berths } from './lines'
 import { yardWork } from './yardBusiness'
 import { marketPrices } from './market'
 import { costForLeg, combine, escapeSpeed } from './shipCosts'
-import type { Base, Faction, Goods, World, Ship } from './types'
+import type { Base, TechSource, Goods, World, Ship } from './types'
 
 export type FreightPlan = {
   freighter: Freighter
@@ -51,7 +51,7 @@ export const moorings = (b: Base) => Math.max(8, berths(b))
 
 // Ask for the quickest transfer the local fleet can actually fly. Only
 // fall back to the national design envelope for a new construction bid.
-function fleetEngine(b: Base, f: Faction) {
+function fleetEngine(b: Base, f: TechSource) {
   let top = 0
   for (const h of b.parked ?? []) {
     if (
@@ -102,13 +102,19 @@ export function operating(port: Base) {
 
 // Retire once even a fully serviced one-day shuttle each way would
 // exhaust the remaining structure. Longer missions are checked separately.
+const minWearByBuildTech = new Map<number, number>()
 export function available(port: Base, h: ParkedHull) {
-  const minWear =
-    2 *
-    wearForLeg(
-      { depart: 0, arrive: 1, dv: 0.8 },
-      servicePlan(h.usage?.buildTech ?? 1, 0, 1, 5).wearRate,
-    )
+  const level = h.usage?.buildTech ?? 1
+  let minWear = minWearByBuildTech.get(level)
+  if (minWear === undefined) {
+    minWear =
+      2 *
+      wearForLeg(
+        { depart: 0, arrive: 1, dv: 0.8 },
+        servicePlan(level, 0, 1, 5).wearRate,
+      )
+    minWearByBuildTech.set(level, minWear)
+  }
   return (
     h.ownerId === port.ownerId &&
     h.home === port.id &&
@@ -168,7 +174,16 @@ export function retireSpent(w: World, b: Base) {
 // Quoting and replacing vessels use the same round-trip fatigue threshold.
 export function canServe(
   port: Base,
-  f: Faction,
+  f: TechSource,
+  h: Pick<ParkedHull, 'usage'>,
+  stress: number,
+) {
+  return !!serviceForTrip(port, f, h, stress)
+}
+
+function serviceForTrip(
+  port: Base,
+  f: TechSource,
   h: Pick<ParkedHull, 'usage'>,
   stress: number,
 ) {
@@ -179,7 +194,7 @@ export function canServe(
     port.maintenancePaid ?? 1,
     f.tech.navigation ?? 1,
   )
-  return (usage?.wear ?? 0) + stress * service.wearRate < 1
+  if ((usage?.wear ?? 0) + stress * service.wearRate < 1) return service
 }
 
 export function parkHull(w: World, s: Ship) {
@@ -263,14 +278,28 @@ export function roundTrip(
   size: Load,
   previous?: Route,
 ): FreightPlan | null {
-  const f = localFaction(from, w.factions[from.ownerId])
   if (!from.parked?.length || !operating(from) || from.bodyId !== route.from)
     return null
+  const f = localFaction(from, w.factions[from.ownerId])
+  // Only search for the return and a depot if a ship can carry the load out.
+  // Keep the whole fleet for fleetEngine so the route choice stays unchanged.
+  const candidates = from.parked.filter(
+    (h) =>
+      loadRatio(size, h) <= 1 + 1e-10 &&
+      (route.cruise ||
+        route.dv <= engineLimit(h.engine || f.tech.propulsion)) &&
+      available(from, h),
+  )
+  if (!candidates.length) return null
   const local = fleetEngine(from, f)
   // Recompute from the actual endpoints before loading cargo or reserving fuel.
   if (
     route.cruise &&
-    (route.depart < w.day || route.to !== to.bodyId || !verifyCruise(route))
+    (route.depart < w.day ||
+      route.to !== to.bodyId ||
+      route.cruise.level > Math.min(f.tech.energy, f.tech.shipbuilding) ||
+      !verifyCruise(route) ||
+      route.dv > cruiseLimit(route.cruise.level))
   )
     return null
   const date = { day: route.arrive + 1 }
@@ -310,31 +339,38 @@ export function roundTrip(
     }
   }
   function quote(existing: ParkedHull, home: Route, port?: Base, hop?: Route) {
-    const carrier = onboard(f, existing.engine)
-    const max = dvLimit(carrier)
-    if (
-      route.cruise &&
-      route.cruise.level > Math.min(f.tech.energy, f.tech.shipbuilding)
-    )
-      return
-    if (
-      route.dv > (route.cruise ? cruiseLimit(route.cruise.level) : max) ||
-      home.dv > max ||
-      (hop?.dv ?? 0) > max
-    )
-      return
+    const engine = existing.engine || f.tech.propulsion
+    const max = engineLimit(engine)
+    if (home.dv > max || (hop?.dv ?? 0) > max) return
     const stress =
       wearForLeg(route, 1) +
       wearForLeg(home, 1) +
       (hop ? wearForLeg(hop, 1) : 0)
-    if (!canServe(from, carrier, existing, stress)) return
+    const service = serviceForTrip(from, f, existing, stress)
+    if (!service) return
+    const carrier = onboard(f, engine)
+    const reserve = costForLeg(carrier, home, 'cargo', {
+      hullMass: existing.hullMass,
+      upkeep: service.factor,
+      returning: true,
+      orbit: (port ?? to).kind === 'station' || !!(port ?? to).ring,
+    })
+    const usage = existing.usage
+      ? { ...existing.usage }
+      : {
+          days: 0,
+          dv: 0,
+          wear: 0,
+          buildTech: f.tech.shipbuilding ?? 1,
+          maintenanceCr: 0,
+        }
     const h: Freighter = {
-      engine: carrier.tech.propulsion,
+      engine,
       leg: 'outbound',
       home: from.id,
       mass: size.mass,
       volume: size.volume,
-      reserve: empty(),
+      reserve,
       returnCr: 0,
       className: existing.className,
       maxMass: existing.maxMass,
@@ -346,31 +382,10 @@ export function roundTrip(
       originYard: existing.originYard,
       builder: existing.builder,
       acquisition: existing.acquisition,
-
       voyage: existing.voyage + 1,
+      usage,
+      service,
     }
-    const usage = (h.usage = existing.usage
-      ? { ...existing.usage }
-      : {
-          days: 0,
-          dv: 0,
-          wear: 0,
-          buildTech: f.tech.shipbuilding ?? 1,
-          maintenanceCr: 0,
-        })
-    const service = (h.service = servicePlan(
-      usage.buildTech,
-      usage.wear,
-      from.maintenancePaid ?? 1,
-      f.tech.navigation ?? 1,
-    ))
-    const reserve = costForLeg(carrier, home, 'cargo', {
-      hullMass: h.hullMass,
-      upkeep: service.factor,
-      returning: true,
-      orbit: (port ?? to).kind === 'station' || !!(port ?? to).ring,
-    })
-    h.reserve = reserve
     let carried = reserve
     if (port) {
       const offer = quoteFuel(
@@ -460,8 +475,7 @@ export function roundTrip(
       best = total
     }
   }
-  for (const h of from.parked) {
-    if (!available(from, h) || loadRatio(size, h) > 1 + 1e-10) continue
+  for (const h of candidates) {
     consider(quote(h, back))
     if (
       to.depot?.free &&

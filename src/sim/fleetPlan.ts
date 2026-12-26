@@ -120,6 +120,7 @@ function orderAhead(w: World, from: Port, trades: Trade[], short: number) {
       productSize(best.item, best.quantity),
       route,
       most,
+      undefined,
       true,
     )
 }

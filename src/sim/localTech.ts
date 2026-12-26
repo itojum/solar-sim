@@ -1,15 +1,15 @@
 import { efficiencyGrade, matchingEfficiency } from '../data/efficiency'
 import { baseline, techs } from './core'
-import type { Base, Faction } from './types'
+import type { Base, Faction, TechSource } from './types'
 
 type Levels = Faction['tech']
 export type LocalKnowledge = { levels: Levels; progress: Levels }
 
-export function localTech(b: Base, f: Faction) {
+export function localTech(b: Base, f: TechSource) {
   return b.local?.levels ?? f.tech
 }
-export function localFaction(b: Base, f: Faction) {
-  return b.local ? { ...f, tech: b.local.levels } : f
+export function localFaction(b: Base, f: TechSource) {
+  return b.local ? { tech: b.local.levels } : f
 }
 
 // Founding kits carry field equipment and training, not a complete industrial base.

@@ -49,7 +49,7 @@ import {
   urgent,
   type Loading,
 } from './carrier'
-import { requestFreighter } from './shipyard'
+import { requestFreighter, trackHull, type IncomingHulls } from './shipyard'
 import { cargoRoute, assignFreighter, roundTrip, marginalCost } from './haul'
 import { hulls, loadRatio, maxQuantity, productSize } from './freighter'
 import { tariff } from './tariff'
@@ -163,6 +163,7 @@ function clearMarket(w: World, ground: Agreement[]) {
   const incoming = new Map<string, Float64Array>()
   const locked = new Map<string, number>()
   const loading = new Map() as Loading
+  const hullsDue: IncomingHulls = new Map()
   const due = reviewLines(w)
   clearQuays(w)
   for (const l of due) if (l.item < 5 && !renewResource(w, l)) defer(w, l)
@@ -178,6 +179,7 @@ function clearMarket(w: World, ground: Agreement[]) {
   }
   for (const id in w.ships) {
     const s = w.ships[id]
+    trackHull(hullsDue, s, w.day)
     if (s.quote) lock(s.ownerId, s.quote.cost)
     if (!s.targetId) continue
     if (s.route && s.route.depart >= w.day) board(loading, s)
@@ -256,7 +258,7 @@ function clearMarket(w: World, ground: Agreement[]) {
     if (!(budget > 0)) return false
     const result =
       joinVoyage(w, offer, pending, budget, loading) ||
-      shipOrder(w, offer, pending, budget, loading, sailing)
+      shipOrder(w, offer, pending, budget, loading, sailing, hullsDue)
     if (result && 'filled' in result) {
       const waiting = quays.get(route)
       const cargo = { offer, line, ...result }
@@ -305,9 +307,19 @@ function clearMarket(w: World, ground: Agreement[]) {
     defer(w, l)
   }
   const options: Offer[] = []
+  // No handling slots are booked between the regular sailings above and
+  // the dispatch loop below. Ground sales still change prices and stock.
+  const room = new Set<Port>()
+  for (const port of ports) if (handlingRoom(w, port) > 0) room.add(port)
   // Reuse one quote per seller and the same regional books across all 40
   // products. Sort on the quoted number, avoiding map reads per comparison.
-  const quotes = sellers.map((from) => ({ from, ask: 0 }))
+  const quotes = sellers.map((from) => ({
+    from,
+    ask: 0,
+    canShip: room.has(from),
+    // A survey depends on the ordered port pair and month, not the product.
+    surveyed: [] as boolean[],
+  }))
   const asks: typeof quotes = []
   const local = new Map<string, typeof quotes>()
   for (const seller of sellers)
@@ -323,7 +335,8 @@ function clearMarket(w: World, ground: Agreement[]) {
     if (!asks.length) continue
     asks.sort((a, b) => a.ask - b.ask)
     for (const quote of asks) local.get(quote.from.bodyId)!.push(quote)
-    for (const to of ports) {
+    for (let j = 0; j < ports.length; j++) {
+      const to = ports[j]
       const pending = incoming.get(to.id)?.[i] ?? 0
       let need = shortage(to, i, pending)
       const rest = unmet.get(to.id + ':' + i)
@@ -350,17 +363,17 @@ function clearMarket(w: World, ground: Agreement[]) {
           }
         }
       // Dedicated basic-resource routes are quoted separately by trade.ts.
-      if (i < 5 || handlingRoom(w, to) <= 0 || !(need > 0)) continue
+      if (i < 5 || !(need > 0) || !room.has(to)) continue
       let best: Offer | undefined
       let checked = 0
       const offerBid = bidPrice(to, i)
-      for (const { from, ask } of asks) {
+      for (const { from, ask, canShip, surveyed } of asks) {
         if (ask >= offerBid || checked >= 3) break
         if (
           from === to ||
           (from.bodyId === to.bodyId && !from.ring && !to.ring) ||
-          !survey(w, from, to) ||
-          handlingRoom(w, from) <= 0 ||
+          !canShip ||
+          !(surveyed[j] ??= survey(w, from, to)) ||
           w.lines?.[lineKey(from, to, i)]
         )
           continue
@@ -568,6 +581,7 @@ function shipOrder(
   budget: number,
   loading: Loading,
   sailing: boolean,
+  hullsDue: IncomingHulls,
 ): Contract | Pick<Waiting, 'filled' | 'days'> | false {
   const { from, to, item } = order
   const f = w.factions[from.ownerId]
@@ -598,7 +612,7 @@ function shipOrder(
       const gain =
         want *
         (bid * retention(item, r.arrive - r.depart) - askPrice(from, item))
-      requestFreighter(w, from, productSize(item, want), r, gain)
+      requestFreighter(w, from, productSize(item, want), r, gain, hullsDue)
       return false
     }
   }
@@ -664,6 +678,7 @@ function shipOrder(
   const ship = launch(w, 'cargo', f, from, r, to.id, cost)
   ship.trade = true
   assignFreighter(ship, plan, w)
+  trackHull(hullsDue, ship, w.day)
   ship.contract = contract
   const expected =
     quantity *

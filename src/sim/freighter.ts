@@ -1,7 +1,7 @@
 import type { Route } from '../orbit'
 import { empty, resources } from './core'
 import { products } from './products'
-import type { Faction, Goods } from './types'
+import type { Faction, TechSource, Goods } from './types'
 
 export type Usage = {
   days: number
@@ -118,7 +118,11 @@ export function fitCargo(
   for (const r of resources) fitted[r] = cargo[r] / scale
   return fitted
 }
-export function newFreighter(f: Faction, home: string, size: Size): Freighter {
+export function newFreighter(
+  f: TechSource,
+  home: string,
+  size: Size,
+): Freighter {
   const level = f.tech.shipbuilding ?? 1
   const hull = hulls.find(
     (h) => h.level <= level && loadRatio(size, h) <= 1 + 1e-10,

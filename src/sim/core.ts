@@ -6,6 +6,7 @@ import type {
   World,
   Goods,
   Faction,
+  TechSource,
   Resource,
   Tech,
   EventKind,
@@ -43,7 +44,7 @@ export const levelName = (t: Tech, level: number) =>
 export const baseline = () =>
   Object.fromEntries(techs.map((t) => [t, 1])) as Record<Tech, number>
 export const roles = ['指導者', '発明家', '提督', '独立運動家']
-export function dvLimit(f: Faction) {
+export function dvLimit(f: TechSource) {
   return data.engines[f.tech.propulsion - 1]
 }
 export function empty(): Goods {

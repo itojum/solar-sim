@@ -11,11 +11,16 @@ import {
   wearForLeg,
 } from './freighter'
 import { arrivals, transfer } from './logistics'
-import { moorings, parkHull, roundTrip } from './haul'
+import { available, moorings, parkHull, roundTrip } from './haul'
 import { products, retention } from './products'
 import { checkVoyages } from './voyage'
-import { empty, YEAR } from './core'
-import { advanceYards } from './shipyard'
+import { baseline, empty, YEAR } from './core'
+import {
+  advanceYards,
+  requestFreighter,
+  trackHull,
+  type IncomingHulls,
+} from './shipyard'
 
 function dispatch() {
   const w = coldWorld(2026)
@@ -63,6 +68,36 @@ it('caps mixed cargo on both dimensions and rejects impossible loads', () => {
   expect(loadRatio(size, newFreighter(f, 'b0', size))).toBeCloseTo(1)
   expect(() => newFreighter(f, 'b0', cargoSize(request))).toThrow(RangeError)
 })
+
+it.each([
+  [30, 350, 500, true],
+  [31, 350, 500, false],
+  [30, 351, 500, false],
+  [30, 350, 501, false],
+] as const)(
+  'matches a fleet scan for a return in %i days and cargo of %i mass, %i volume',
+  (days, mass, volume, waits) => {
+    const { w, a, s } = dispatch()
+    s.returnRoute!.arrive = w.day + days
+    s.freighter!.maxMass = 350
+    s.freighter!.maxVolume = 500
+    const copy = structuredClone(w)
+    const due: IncomingHulls = new Map()
+    trackHull(due, s, w.day)
+    // A second hail that day needs another ship, even when the first can wait.
+    for (let n = 1; n <= 2; n++) {
+      const size = { mass, volume }
+      expect(requestFreighter(w, a, size, undefined, undefined, due)).toBe(
+        requestFreighter(copy, copy.bases[a.id], size),
+      )
+      expect(a.hails?.count).toBe(n)
+      expect(a.shipOrders).toEqual(copy.bases[a.id].shipOrders)
+      expect(a.dispatchHold).toEqual(copy.bases[a.id].dispatchHold)
+      if (n === 1)
+        expect(a.dispatchHold?.reason === '配備船の到着待ち').toBe(waits)
+    }
+  },
+)
 
 it('prepays an empty return, keeps the same hull and never books a second purchase', () => {
   const { w, a, b, s, before } = dispatch()
@@ -311,4 +346,55 @@ it('dismantles an exhausted freighter only once and recovers no more than the fr
   parkHull(w, returning)
   expect(a.recycling?.count).toBe(1)
   expect(a.stock.metal).toBe(a.reserves.metal - 1)
+})
+
+it('screens each hull by its engine, keeps ties in order and uses local navigation', () => {
+  const w = createWorld(2026)
+  const a = w.bases.b0
+  const f = w.factions[a.ownerId]
+  const b = found(w, f, 'colony', 'moon', '機関試験', 10000)
+  f.tech.propulsion = f.tech.navigation = 5
+  a.local = { levels: baseline(), progress: baseline() }
+  a.local.levels.propulsion = 3
+  const [first, second] = a.parked!
+  first.engine = 1
+  second.engine = 2
+  const out = { ...transfer(w, 'earth', 'moon', f)!, dv: 6 }
+  const back = {
+    ...transfer({ day: out.arrive + 1 }, 'moon', 'earth', f)!,
+    dv: 4,
+  }
+  const quote = () => roundTrip(w, a, b, out, { mass: 20, volume: 20 }, back)
+  const plan = quote()!
+  expect(plan.freighter.hullId).toBe(second.hullId)
+  expect(plan.freighter.engine).toBe(2)
+  expect(plan.freighter.service!.wearRate).toBe(
+    servicePlan(second.usage!.buildTech, 0, a.maintenancePaid ?? 1, 1).wearRate,
+  )
+  expect(f.tech.propulsion).toBe(5)
+  expect(a.local.levels.propulsion).toBe(3)
+  first.engine = 2
+  expect(quote()!.freighter.hullId).toBe(first.hullId)
+  back.dv = 11
+  expect(quote()).toBeNull()
+  second.engine = undefined
+  expect(quote()!.freighter.engine).toBe(3)
+})
+
+it('applies the minimum round-trip wear for each build level at the retirement boundary', () => {
+  const port = createWorld(2026).bases.b0
+  const hull = port.parked![0]
+  for (const build of [1, 5, 1]) {
+    hull.usage!.buildTech = build
+    const minimum =
+      2 *
+      wearForLeg(
+        { depart: 0, arrive: 1, dv: 0.8 },
+        servicePlan(build, 0, 1, 5).wearRate,
+      )
+    hull.usage!.wear = 1 - minimum
+    expect(available(port, hull)).toBe(false)
+    hull.usage!.wear -= 1e-9
+    expect(available(port, hull)).toBe(true)
+  }
 })

@@ -11,7 +11,7 @@ npm ci
 npm run dev
 ```
 
-配信物は `npm run build` で `dist` に生成する。試験は `npm test` で実行する。セーブデータはブラウザ内に保存される。
+配信物は `npm run build` で `dist` に生成する。試験は `npm test` で実行する。mainとブランチの計算時間は、GitHub Actionsの[Bench](docs/verification.md#計算時間github-actionsのbench)で比べる。セーブデータはブラウザ内に保存される。
 
 ## 文書
 
