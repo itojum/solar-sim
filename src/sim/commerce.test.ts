@@ -224,6 +224,83 @@ it('charges duty to the buyer while blocking sanctioned product lines', () => {
   expect(sale.value + sale.tariff).toBeLessThan(q.price[28] * sale.quantity)
 })
 
+function replacement(remote = false) {
+  const ctx = setup(remote)
+  const { w, b, p, q, order } = ctx
+  const i = remote ? 21 : 15
+  order(i)
+  q.stock[i] = 1000
+  q.used[i] = q.made[i] = 100
+  q.productionCost = Array(products.length).fill(100)
+  if (!remote) p.price[i] = 2
+  const buyer = w.factions[b.ownerId]
+  // The opening policy has already been selected, independent of later value changes.
+  buyer.policy = '自由貿易'
+  function protect() {
+    buyer.safeguards = {
+      [i]: {
+        started: w.day,
+        until: w.day + 30,
+        reapplyAfter: w.day + 90,
+        rate: 0.12,
+        baseline: 1,
+        recent: 10,
+        outputBefore: 10,
+        outputNow: 1,
+      },
+    }
+  }
+  return { ...ctx, protect }
+}
+
+it.each([false, true])(
+  'chooses the cheapest delivered steel with emergency duty %s',
+  (active) => {
+    const { w, b, p, q, protect } = replacement()
+    const rival = w.bases.b2
+    delete rival.blockade
+    rival.ownerId = b.ownerId
+    rival.plant = structuredClone(p)
+    rival.plant.price[15] = 2.2
+    if (active) protect()
+    commerce(w)
+    expect(q.stock[15]).toBeCloseTo(1100)
+    expect(p.stock[15]).toBeCloseTo(active ? 1050 : 950)
+    expect(rival.plant.stock[15]).toBeCloseTo(active ? 950 : 1050)
+  },
+)
+
+it('resumes substitution when the extra duty expires', () => {
+  const { w, q, protect } = replacement()
+  q.productionCost![15] = 2.2
+  protect()
+  commerce(w)
+  expect(q.stock[15]).toBe(1000)
+  w.day += 30
+  commerce(w)
+  expect(q.stock[15]).toBeCloseTo(1100)
+})
+
+it.each([false, true])(
+  'rechecks optional imports on arrival with emergency duty %s',
+  (active) => {
+    const { w, a, b, q, protect } = replacement(true)
+    commerce(w)
+    const ship = Object.values(w.ships)[0]
+    const c = ship.contract!
+    expect(c.item).toBe(21)
+    expect(c.quantity).toBeGreaterThan(10)
+    w.day = ship.route!.arrive
+    q.stock[21] = 990
+    q.productionCost![21] =
+      c.unitPrice * (1 + tariff(w, a.ownerId, b.ownerId, 21)) * 1.01
+    if (active) protect()
+    settleContract(w, ship, true)
+    if (active) expect(q.stock[21]).toBeCloseTo(1000)
+    else expect(q.stock[21]).toBeGreaterThan(1000)
+  },
+)
+
 it('rebuilds offers when an unsupplied good becomes available off rotation', () => {
   const { w, p, q, order } = setup()
   order(21)

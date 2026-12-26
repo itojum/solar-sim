@@ -12,6 +12,7 @@ type Full<T> = { [K in keyof Required<T>]: T[K] }
 
 export function layOutBase(x: Base): Base {
   const full: Full<Base> = {
+    operationBatch: x.operationBatch,
     larder: x.larder,
     capital: x.capital,
     insurance: x.insurance,

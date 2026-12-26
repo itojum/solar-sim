@@ -138,6 +138,7 @@ function frame(reset = false) {
         compactFrame({
           ...b,
           plant: undefined,
+          operationBatch: undefined,
           larder: larder(b),
           institutions: undefined,
           demography: undefined,

@@ -329,3 +329,9 @@ Lvは施設の規模を表す。どの施設も1で始まり、増設1回ごと�
 関連コード: `src/sim/products.ts`、`src/sim/ore.ts`、`src/sim/exports.ts`、`src/sim/building.ts`、`src/sim/invoices.ts`、`src/sim/equity.ts`、`src/sim/factories.ts`、`src/sim/process.ts`、`src/sim/planning.ts`、`src/sim/business.ts`、`src/sim/capital.ts`、`src/sim/grid.ts`
 
 実装メモ: [輸出向けの採掘](../exports55.md)、[鉱石の質の低下](../ore54.md)、[生産方式と産業集積](../process40.md)、[基礎資源の需要](../basic-demand41.md)、[設備投資](../capital41.md)、[設備更新の期間](../retrofit-scale.md)、[電力網と環境事業](../energy-projects.md)、[食料の腐敗](../food-decay.md)
+
+### 安定時の複数日運転
+
+発電・資源循環・生活需要の一日分の運転条件を、通常3日、人口100万人以上7日、無人10日を上限にまとめて決める。初日は実際の天候・設備・在庫で計算し、全負荷で操業でき、蓄電残量が一日の前後で変わらない場合だけ翌日分を設定する。備蓄の目安は水・電力・燃料と有人拠点の生鮮食料が目標の35%以上。入植後360日未満、非安定の植民地、損傷、封鎖、戦争の標的では日次計算する。
+
+天候は毎日進む。昼夜の切替、初日から定格の8%を超える天候由来の発電・収穫の変化、距離の再計算、設備・人口計画の更新、運転に関わる在庫や人口の外部変化などで再計画する。範囲内の天候差と自然増減に伴う需要変化は次回まで近似する。燃料・核燃料・水・保存食、鉱床残量、倉庫上限、腐敗、供給不足と人口は毎日反映する。

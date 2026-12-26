@@ -53,21 +53,32 @@ export function shortage(b: Port, i: number, pending = 0) {
   )
   return Math.min(0.22 * goal, Math.max(depletion(b, i), replenish)) - pending
 }
-// Raw material from elsewhere may take the place of what a port digs itself. It then bids
-// no more than its own cost (see bidPrice), so it only changes over for a
-// cheaper delivery. The extra stock makes its own mine dig less next month.
+// Industrial inputs and construction/ship parts. Consumer goods, finished
+// machines, weapons and reactor fuel keep their ordinary shortage orders.
+export function processedInput(i: number) {
+  return (i >= 15 && i <= 25) || (i >= 33 && i <= 36)
+}
+
+// Optional imports only displace production used at home. Scrapped goods,
+// unpaid withdrawals and production for other ports do not warrant a bid.
 // Basic stores are normally full, above their target. They take a month more.
 export function displaced(b: Port, i: number) {
   const { made, target } = b.plant
-  if (!raw.includes(i) || !(made[i] > 0) || stock(b, i) < safe * target[i])
-    return 0
+  if (!(made[i] > 0) || stock(b, i) < safe * target[i]) return 0
+  if (processedInput(i)) {
+    const p = b.plant
+    if (!((p.productionCost?.[i] ?? 0) > 0)) return 0
+    const used = p.used[i] - (p.spoiled?.[i] ?? 0) - (p.unpaid?.[i] ?? 0)
+    return Math.max(0, Math.min(made[i], used))
+  }
+  if (!raw.includes(i)) return 0
   return (
     made[i] + (i < 5 ? Math.max(0, b.reserves[resources[i]] - target[i]) : 0)
   )
 }
 // Share of the wanted store below which a port pays the market price.
 const safe = 0.68
-function storeGoal(b: Port, i: number) {
+export function storeGoal(b: Port, i: number) {
   return i < 5
     ? Math.min(b.reserves[resources[i]], b.plant.target[i])
     : b.plant.target[i] - exportStore(b, i)
