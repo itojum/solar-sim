@@ -9,6 +9,7 @@
 | 軌道、気象、経済、再現性、Worker、組み合わせの試験 | `npm test` |
 | 介入と拠点の組み合わせを広く検査（500通り） | `VITE_PROPERTY_RUNS=500 VITE_PROPERTY_SEED=7 npx vitest run src/sim/properties` |
 | 200年の歴史と統計（計算を変えたとき） | `npm run -s simulate` |
+| 計算量の比較（速さを変えたとき） | `npm run -s cost` |
 | 400年間の人口、地球外の生産・発送、戦争 | `VITE_CENTURIES=1 VITE_SEED=2026 npx vitest run src/sim/centuries.test.ts --silent=false` |
 | 1000年規模の居住、住宅、備蓄、輸入 | `VITE_MILLENNIUM=1 VITE_SEED=2026 npx vitest run src/sim/centuries.test.ts --silent=false` |
 | 2400年1月1日時点の物流の構成 | `VITE_FREIGHT=1 VITE_SEED=2026 npx vitest run src/sim/freight.test.ts --silent=false` |
@@ -64,6 +65,24 @@ npm run -s simulate -- --from saves/seed1-140.json.gz --years 20 --every 1
 - 「処理」は、1日分の計算（`step`）が直接呼ぶ関数ごとの合計。呼び出し先の時間を含む。世界の生成、メモリの回収、統計・検査・保存は分けて示す。
 - 「ファイル」と「関数」は、それ自身の実行時間だけで、呼び出し先を含まない。
 - V8のCPUプロファイラが2ミリ秒ごとに記録した実行位置からの推定で、割合の小さい項目は誤差が大きい（`scripts/profile.mjs`）。
+
+### 計算量（`npm run cost`）
+
+所要時間は、同じ計算でも実行のたびに数%から1割ほど変わる。小さな改善は、毎回同じ値になる計算量で比べる。
+
+```bash
+npm run -s cost -- --from saves/seed2026-160.json.gz,saves/seed0-160.json.gz --years 3
+```
+
+| 指定 | 内容 | 既定値 |
+|---|---|---|
+| `--seeds 2026,0,1` | 0年目から計算するシード | `2026,0,1` |
+| `--from <セーブ>,<セーブ>` | 途中のセーブから計算する。`--seeds` とは同時に使えない | なし |
+| `--years 3` | 計算する年数 | 3 |
+
+- 値は、V8が数えたコードの各部分の実行回数と、その部分の文字数の積の合計（単位は100万）。統計と検査の計算を含む。1シードにつき1スレッドを使う。
+- 後半の世界ほど重いので、`npm run simulate` が残した同じセーブから、変更の前後を比べる。変更で歴史が変わる場合は、年数を短くして計算対象の差を抑える。
+- 文字数は処理の重さそのものではない。組み込み関数（三角関数など）の中、メモリの読み書きと回収、JITの最適化の効き方は含まない。**実際の速さは時間でも確かめる。**
 
 ### 自動実行（CI）
 

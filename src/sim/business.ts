@@ -4,6 +4,7 @@ import { corporateTax, incomeRate } from './tax'
 import { record } from './core'
 import { factoryItems } from './factories'
 import { recordSales, type sellOutput } from './sales'
+import { layOutBusiness } from './shapes'
 import type { Base, Business, World } from './types'
 
 // Accrue the full expense once. Cash wages come from current receipts after
@@ -67,18 +68,18 @@ export function settleBusiness(
 ): Business {
   const books = (b.businesses ??= {})
   const unit = Math.max(0.000001, overhead)
-  const x: Business = (books[name] ??= {
+  const x: Business = (books[name] ??= layOutBusiness({
     state: '稼働',
     rate: 1,
     profit: 0,
     reserves: unit * 12,
     losses: 0,
     reason: '',
-  })
+  }))
   if (x.state === '閉鎖') return x
   if (x.newHire) {
     x.reserves = unit * 12
-    delete x.newHire
+    x.newHire = undefined
   }
   x.subsidy = 0
   x.capacity = unit * 36

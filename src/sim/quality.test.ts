@@ -1,4 +1,5 @@
 import { expect, it } from 'vitest'
+import { layOutWorld } from './shapes'
 import { createWorld, step } from './index'
 import { consumerIndex } from './cpi'
 import { blend, grade, captureInputs, produceGrade, realUnits } from './quality'
@@ -29,6 +30,7 @@ it('resumes the same investment books and lot grades across serialization', () =
   const w = createWorld(2026)
   for (let i = 0; i < 182; i++) step(w)
   const save = JSON.parse(JSON.stringify(w))
+  layOutWorld(save) // As loading a save does.
   for (let i = 0; i < 95; i++) {
     step(w)
     step(save)

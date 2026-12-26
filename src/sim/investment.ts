@@ -7,6 +7,7 @@ import { borrowForProject, projectCredit } from './credit'
 import { record } from './core'
 import { factoryItems } from './factories'
 import { installed } from './industry'
+import { layOutBusiness } from './shapes'
 import type { Base, Business, Faction, World, FactoryProject } from './types'
 
 // Finance is local to the site. Buyers cannot spend wage arrears, government
@@ -114,7 +115,7 @@ export function commission(w: World, b: Base, f: Faction, project: Project) {
   const old = books[project.name]
   // New entrants receive only their committed cash. A public works project
   // without a private sponsor is financed in kind from the local stores.
-  books[project.name] = {
+  books[project.name] = layOutBusiness({
     rate: 1,
     state: '稼働',
     reserves: capital,
@@ -126,7 +127,7 @@ export function commission(w: World, b: Base, f: Faction, project: Project) {
       : '現地の設備・資材で新規参入',
     arrears: old?.arrears ?? 0,
     ...(seed.held && { outside: seed.held }),
-  }
+  })
 }
 
 // At most one extension per site and quarter. Additional production lines

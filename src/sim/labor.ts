@@ -6,6 +6,7 @@ import { basicItems, siteScale } from './basicCatalog'
 import { academic, academicVacancies, resizeAcademy, workforce } from './labs'
 import { methodAutomation } from './methods'
 import { tightness } from './construction'
+import { layOutBusiness } from './shapes'
 import type { Base, Business, World } from './types'
 import { enterprises, factoryItems } from './factories'
 import { normal, products } from './products'
@@ -323,7 +324,7 @@ export function recruit(b: Base, automation: number) {
     }
   }
   for (const name of active) {
-    const x: Business = (books[name] ??= {
+    const x: Business = (books[name] ??= layOutBusiness({
       state: '稼働',
       rate: 1,
       profit: 0,
@@ -331,7 +332,7 @@ export function recruit(b: Base, automation: number) {
       losses: 0,
       newHire: true,
       reason: '初回決算待ち',
-    })
+    }))
     const service = isService(name)
     const school = academic(name)
     const level = school
@@ -470,8 +471,7 @@ export function recruit(b: Base, automation: number) {
       )
     }
     if (x.state !== '閉鎖') x.dismissed = 0
-    // An undefined field would vanish from a save and return in another place.
-    if (x.trainedLimit !== undefined) delete x.trainedLimit
+    x.trainedLimit = undefined
     x.departures = prior - retained
     x.workers = retained
     kept += x.workers

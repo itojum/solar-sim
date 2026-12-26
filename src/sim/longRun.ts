@@ -1,3 +1,4 @@
+import { layOutWorld } from './shapes'
 import {
   createWorld,
   resources,
@@ -87,6 +88,7 @@ export function simulate(
 ) {
   const resumed = typeof start === 'number' ? undefined : start
   const w = resumed?.world ?? createWorld(start as number)
+  if (resumed) layOutWorld(w)
   const seed = w.seed
   let series = resumed?.series ?? []
   const closings = resumed?.closings ?? []

@@ -340,9 +340,10 @@ export function productionMonth(w: World) {
     repairHomes(b)
     develop(w, b, owner)
     settleAcademy(b, owner.knowledge?.count.automation)
-    reviewFactories(w, b, owner, pending)
-    reviewYard(w, b, owner, pending)
-    reviewBasics(w, b, owner, true)
+    // Rates change only once every closing is in, so one set of bills serves all.
+    const bills = reviewFactories(w, b, owner, pending)
+    reviewYard(w, b, owner, pending, bills)
+    reviewBasics(w, b, owner, true, bills)
     active.push(b)
   }
   // Compare applications across all ports before any cash is disbursed.

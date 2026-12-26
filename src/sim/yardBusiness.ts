@@ -111,6 +111,7 @@ export function reviewYard(
   b: Base,
   f: Faction,
   pending?: Array<() => void>,
+  bills?: Record<string, number>,
 ) {
   const dock = b.facilities[5]
   const a = b.yardActivity
@@ -131,7 +132,9 @@ export function reviewYard(
   // assembly wages belong to this order ledger.
   const cost = (a?.cost ?? 0) + fixed + (shop?.payroll ?? 0)
   const profit =
-    revenue - cost - settleInvoices(b, materialBills(b).造船所, fixed, 0, 0)
+    revenue -
+    cost -
+    settleInvoices(b, (bills ?? materialBills(b)).造船所, fixed, 0, 0)
   const result = settleBusiness(
     w,
     b,
