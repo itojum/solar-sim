@@ -1,3 +1,4 @@
+import { diggingAt } from './ore'
 import { localTech } from './localTech'
 import { installedTech } from './methods'
 import { usage } from './households'
@@ -180,7 +181,7 @@ export function operatingUnits(b: Base, f: Faction) {
 // planned input in net daily balances. dailyLoad corrects for supply shocks.
 export const refiningEnergy = 0.05
 export function refiningInput(b: Base) {
-  if (!b.deposit) return refiningEnergy
+  if (!b.deposit) return refiningEnergy * diggingAt(b, 1)
   return b.deposit.method === '現地精錬'
     ? 0.23
     : b.deposit.method === '鉱石曳航'
@@ -190,8 +191,8 @@ export function refiningInput(b: Base) {
 export function operatingInputs(b: Base, refined: number) {
   const cost = (b.industrialInputs ??= empty())
   cost.energy = refiningInput(b) * refined
-  cost.water = 0.012 * refined
-  cost.fuel = 0.008 * refined
+  cost.water = 0.012 * diggingAt(b, 1) * refined
+  cost.fuel = 0.008 * diggingAt(b, 1) * refined
   b.balance.energy -= cost.energy
   b.balance.water -= cost.water
   b.balance.fuel -= cost.fuel

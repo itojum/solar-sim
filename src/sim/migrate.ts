@@ -6,7 +6,8 @@ import { dvLimit, record, baseline, techs } from './core'
 import { revive } from './stability'
 import { initStability } from './stability'
 import { solveRoute, position, velocity, type Route } from '../orbit'
-import { bodyNames, empty, resources } from './core'
+import { bodyNames, empty, resources, START_DAY } from './core'
+import { mined, openDeposits, surveyDeposits } from './ore'
 import { refresh } from './economy'
 import { weather } from './weather'
 import { kiln, registerFactories, facilityName } from './factories'
@@ -88,6 +89,24 @@ export function dropUnpaidExports(w: World) {
       if (!maker || maker.state === '閉鎖') shipped[i] = 0
     }
   }
+}
+
+// Older saves kept no record of mining. Assume that every body has been worked at
+// today's rate since its first settlement, or since 2026 on the Earth.
+export function estimateDeposits(w: World) {
+  if (w.extraction) return
+  const books = (w.extraction = openDeposits()!)
+  const since: Record<string, number> = {}
+  for (const b of Object.values(w.bases))
+    if (b.bodyId !== 'earth')
+      since[b.bodyId] = Math.min(since[b.bodyId] ?? w.day, b.founded)
+  for (const b of Object.values(w.bases)) {
+    if (!b.plant || b.deposit || b.ring || b.kind === 'station') continue
+    const row = (books[b.bodyId] ??= Array<number>(15).fill(0))
+    const months = (w.day - (since[b.bodyId] ?? START_DAY)) / 30
+    for (const i of mined) row[i] += b.plant.made[i] * Math.max(0, months)
+  }
+  surveyDeposits(w)
 }
 
 export function migrateSettlements(w: World) {

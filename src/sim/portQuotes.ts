@@ -23,8 +23,9 @@ export function surplus(b: Port, i: number) {
   if (!(goal > 0)) return 0
   const strategic = i === 13 || i >= 37
   // A yard elsewhere wants a handful of ship parts out of a great city's
-  // thousands. Scarcity is for the price to settle, down to two fifths.
-  const parts = i >= 34 && i <= 36
+  // thousands. Scarcity is for the price to settle, down to two fifths. The
+  // same goes for robots, which are worth most where hands are short.
+  const parts = i === 26 || (i >= 34 && i <= 36)
   const floor =
     goal *
     (strategic
@@ -70,7 +71,10 @@ export function askPrice(b: Port, i: number) {
   return Math.max(price(b, i), b.plant.unitCost?.[i] ?? b.plant.price[i])
 }
 export function bidPrice(b: Port, i: number) {
-  const bid = price(b, i)
+  const bid = Math.min(
+    price(b, i),
+    i === 26 ? (b.plant.robotBid ?? Infinity) : Infinity,
+  )
   // A replenishment order is optional. Prefer a working local line when
   // delivered imports would cost more than replacing consumption ourselves.
   if (stock(b, i) >= 0.68 * b.plant.target[i] && b.plant.made[i] > 0)
