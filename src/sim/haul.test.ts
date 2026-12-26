@@ -15,7 +15,12 @@ import { available, moorings, parkHull, roundTrip } from './haul'
 import { products, retention } from './products'
 import { checkVoyages } from './voyage'
 import { baseline, empty, YEAR } from './core'
-import { advanceYards } from './shipyard'
+import {
+  advanceYards,
+  requestFreighter,
+  trackHull,
+  type IncomingHulls,
+} from './shipyard'
 
 function dispatch() {
   const w = coldWorld(2026)
@@ -63,6 +68,36 @@ it('caps mixed cargo on both dimensions and rejects impossible loads', () => {
   expect(loadRatio(size, newFreighter(f, 'b0', size))).toBeCloseTo(1)
   expect(() => newFreighter(f, 'b0', cargoSize(request))).toThrow(RangeError)
 })
+
+it.each([
+  [30, 350, 500, true],
+  [31, 350, 500, false],
+  [30, 351, 500, false],
+  [30, 350, 501, false],
+] as const)(
+  'matches a fleet scan for a return in %i days and cargo of %i mass, %i volume',
+  (days, mass, volume, waits) => {
+    const { w, a, s } = dispatch()
+    s.returnRoute!.arrive = w.day + days
+    s.freighter!.maxMass = 350
+    s.freighter!.maxVolume = 500
+    const copy = structuredClone(w)
+    const due: IncomingHulls = new Map()
+    trackHull(due, s, w.day)
+    // A second hail that day needs another ship, even when the first can wait.
+    for (let n = 1; n <= 2; n++) {
+      const size = { mass, volume }
+      expect(requestFreighter(w, a, size, undefined, undefined, due)).toBe(
+        requestFreighter(copy, copy.bases[a.id], size),
+      )
+      expect(a.hails?.count).toBe(n)
+      expect(a.shipOrders).toEqual(copy.bases[a.id].shipOrders)
+      expect(a.dispatchHold).toEqual(copy.bases[a.id].dispatchHold)
+      if (n === 1)
+        expect(a.dispatchHold?.reason === '配備船の到着待ち').toBe(waits)
+    }
+  },
+)
 
 it('prepays an empty return, keeps the same hull and never books a second purchase', () => {
   const { w, a, b, s, before } = dispatch()

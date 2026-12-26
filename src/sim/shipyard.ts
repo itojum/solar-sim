@@ -260,7 +260,7 @@ function ferry(w: World, from: Base, to: Base, h: ParkedHull, stress = 0) {
     [buyer.id, from.id, to.id, id],
     from.bodyId,
   )
-  return true
+  return w.ships[id]
 }
 
 export function receiveHull(w: World, s: Ship) {
@@ -353,12 +353,37 @@ function startBuild(
 function busyReason(port: Base) {
   return port.shipOrders?.some((o) => o.service) ? '整備待ち' : '建造待ち'
 }
+
+function returnsSoon(s: Ship, day: number) {
+  return s.returnRoute && s.returnRoute.arrive <= day + 30
+}
+
+// Built during the market's manifest scan, valid only until dispatch ends.
+// Keep the ships themselves so each hail can check the actual cargo size.
+export type IncomingHulls = Map<string, World['ships']>
+
+export function trackHull(incoming: IncomingHulls, s: Ship, day: number) {
+  const port = s.delivery
+    ? s.targetId
+    : returnsSoon(s, day)
+      ? s.freighter?.home
+      : undefined
+  if (!port) return
+  let ships = incoming.get(port)
+  if (!ships) {
+    ships = Object.create(null) as World['ships']
+    incoming.set(port, ships)
+  }
+  ships[s.id] = s
+}
+
 export function requestFreighter(
   w: World,
   port: Base,
   size: Size,
   route?: Route,
   gain?: number,
+  incoming?: IncomingHulls,
 ): boolean {
   if (
     !ready(port) ||
@@ -398,16 +423,13 @@ export function requestFreighter(
     if (wear >= 0.7 && (!obsolete || wear > (obsolete.usage?.wear ?? 0)))
       obsolete = h
   }
-  for (const id in w.ships) {
+  const fleet = incoming ? incoming.get(port.id) : w.ships
+  for (const id in fleet) {
     if (due >= hails) break
-    const s = w.ships[id]
+    const s = fleet[id]
     if (s.delivery && s.targetId === port.id) due++
     else if (s.freighter?.home === port.id && s.ownerId === port.ownerId) {
-      if (
-        s.returnRoute &&
-        s.returnRoute.arrive <= w.day + 30 &&
-        loadRatio(size, s.freighter) <= 1 + 1e-10
-      )
+      if (returnsSoon(s, w.day) && loadRatio(size, s.freighter) <= 1 + 1e-10)
         due++
     }
   }
@@ -471,7 +493,9 @@ export function requestFreighter(
             loadRatio(size, old) <= 1 + 1e-10,
         )
         .sort((a, b) => (a.usage?.wear ?? 0) - (b.usage?.wear ?? 0))[0]
-      if (h && ferry(w, b, port, h, stress)) {
+      const delivery = h && ferry(w, b, port, h, stress)
+      if (delivery) {
+        if (incoming) trackHull(incoming, delivery, w.day)
         b.parked.splice(b.parked.indexOf(h), 1)
         return committed()
       }

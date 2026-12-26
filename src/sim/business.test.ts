@@ -50,6 +50,33 @@ it('uses reserves to absorb short losses, then cuts physical output, maintenance
   expect(first.rate).toBe(1)
   expect(first.losses).toBe(0)
 })
+it('recomputes staffing and shifts for each production plan, including zero-rate lines', () => {
+  const { b, f, p, close } = fixture()
+  const shop = close(10)
+  recruit(b, f.tech.automation)
+  p.stock[15] = 0
+  const other = structuredClone(b)
+  shop.rate = 0
+  expect(productionRestriction(b, f, 15)).toBeUndefined()
+  manufacture(b, f, p, false)
+  expect(p.available![15]).toBe(0)
+  manufacture(other, f, other.plant!, false)
+  expect(other.plant!.available![15]).toBeGreaterThan(0)
+  shop.rate = 1
+  const workers = shop.workers
+  shop.workers = 0
+  expect(productionRestriction(b, f, 15)).toBe(name + 'の操業要員不足')
+  manufacture(b, f, p, false)
+  expect(p.available![15]).toBe(0)
+  shop.workers = workers
+  shop.state = '閉鎖'
+  expect(productionRestriction(b, f, 15)).toBeUndefined()
+  manufacture(b, f, p, false)
+  expect(p.available![15]).toBe(0)
+  shop.state = '休止'
+  expect(productionRestriction(b, f, 15)).toBe(name + 'が休止中')
+})
+
 it('values landed inputs, writes down excess stock and frees the slot after prolonged losses without rebuilding on the same terms', () => {
   const { w, b, f, p } = fixture()
   const funds = f.budget?.reserves
