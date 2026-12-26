@@ -52,7 +52,7 @@ function apply(b: Base, f: Faction, name: string, slot: number, pool: Pool) {
   const x = b.businesses?.[name]
   if (!x) return
   x.subsidy = 0
-  if (x.grant) delete x.grant
+  x.grant = undefined
   if (x.state === '閉鎖' || x.state === '休止' || !(x.profit < 0)) return
   const deficit = Math.max(0, -x.profit - 0.15 * x.reserves)
   if (!deficit) return

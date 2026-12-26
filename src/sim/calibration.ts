@@ -158,7 +158,7 @@ export function calibrateOpening(w: World, coldStep?: (w: World) => void) {
         x.departures =
           0
       x.revenue = x.cost = x.subsidy = x.tax = 0
-      delete x.closedDay
+      x.closedDay = undefined
       // The backcast has no banks or investors. Firms still in business open
       // with the working capital a new firm would have, not with its losses.
       if (x.state !== '閉鎖' && x.capacity) {
