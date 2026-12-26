@@ -42,7 +42,6 @@ it('exposes the selected country, fiscal graph, tax breakdown and import duties'
     '政府債務',
     '実効所得税率',
     '課税給与総額',
-    '関税収入',
     '輸入税率',
     '準備金',
     world.factions.f0.name,
@@ -83,13 +82,13 @@ it('separates current government accounts from their time series in credits', ()
   }
   world.usdPerCr = 5
   const b = world.factions.f0.budget!
-  b.revenue = 123.4
+  b.revenue = b.balance = 123.4
   const render = (part: 'detail' | 'statistics') =>
     renderToStaticMarkup(
       <Finance save={{ world, series, version: 1 }} mode="財政" part={part} />,
     )
   const detail = render('detail')
-  expect(detail).toContain('歳入内訳（Cr / 年）')
+  expect(detail).not.toContain('歳入内訳（Cr / 年）')
   expect(detail).toContain('人口と歳入の比較')
   expect(detail).toContain('617')
   expect(detail).not.toMatch(/finPlot|米ドル/)
@@ -145,11 +144,12 @@ it('shows product-level evidence, external customs coordination and final partne
     '37.5%',
     '平均内需の120%を生産可能',
     '原則1回で最大3ポイント',
-    '相手国別の最終税率',
-    '全面禁輸',
+    '貿易のある国',
   ])
     expect(html).toContain(label)
-  expect(html.match(/9\.5%/g)?.length).toBeGreaterThan(1)
+  // Nations without any trade stay off the list.
+  expect(html).not.toContain(blocked.name)
+  expect(html).not.toContain(other.name)
   const row = html
     .match(/<tr>.*?<\/tr>/g)
     ?.find((r) => r.includes(partner.name))
@@ -295,11 +295,11 @@ it('computes the effective rate from matched cash payroll and taxes, separately 
         rate={1}
       />,
     )
-  expect(render()).toContain('25.25%')
-  expect(render()).toContain('27.00%')
-  expect(render()).toContain('26.00%')
+  expect(render()).toContain('25.3%')
+  expect(render()).toContain('27.0%')
+  expect(render()).toContain('26.0%')
   first.ff0.pop()
-  expect(render()).not.toContain('25.25%')
+  expect(render()).not.toContain('25.3%')
 })
 
 it('separates transfer flows in finance and shows the matching partner in diplomacy', async () => {

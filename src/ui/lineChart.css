@@ -1,0 +1,128 @@
+.lineChart {
+  min-width: 0;
+  margin: 0 0 20px;
+  padding: 14px 18px 8px;
+  border: 1px solid var(--an-stroke);
+  border-radius: 9px;
+  background: #0a1625;
+}
+.lcHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 20px;
+}
+.lineChart h3 {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 600;
+  color: #f1f7ff;
+}
+.lineChart h3 em {
+  font-style: normal;
+  margin-right: 0.6em;
+  color: var(--an-active);
+}
+.lineChart h3 small {
+  margin-left: 0.9em;
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--an-muted);
+}
+.lcHead time {
+  font-size: 14px;
+  color: var(--an-muted);
+}
+.lcHead .lcPointed {
+  color: var(--an-active);
+}
+.lcLegend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 34px;
+  margin: 8px 0 4px;
+}
+.lcLegend > div {
+  display: grid;
+  line-height: 1.45;
+}
+.lcLegend span {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: #d3dfed;
+}
+.lcLegend i {
+  width: 20px;
+  height: 4px;
+  border-radius: 2px;
+}
+.lcLegend .lcValue {
+  font-size: 20px;
+  font-weight: 600;
+  color: #f3f8ff;
+}
+.lcLegend small {
+  font-size: 13px;
+  color: var(--an-muted);
+}
+.lcLegend small b {
+  color: #dce8f6;
+  font-weight: 600;
+}
+.lcBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 18px;
+  min-height: 32px;
+  font-size: 13px;
+  color: var(--an-muted);
+}
+.lcBar .an-switch {
+  margin-left: auto;
+}
+.lcBar .an-switch ~ .an-switch {
+  margin-left: 0;
+}
+.lcBar .an-switch button {
+  padding: 4px 11px;
+  font-size: 13px;
+}
+.lcRange b,
+.lcCut {
+  padding: 2px 9px;
+  border: 1px solid #7b6237;
+  border-radius: 5px;
+  background: #2c2418;
+  color: #ffd49a;
+  font-weight: 500;
+}
+.lcRange b {
+  margin-right: 9px;
+}
+.lineChart .an-chart {
+  height: clamp(220px, 36vh, 420px);
+  margin: 6px 0 4px;
+}
+.lcWaiting {
+  margin: 12px 0 14px;
+  padding: 26px 12px;
+  border-radius: 7px;
+  background: #0f1e30;
+  text-align: center;
+  color: #c3d1e2;
+}
+
+/* The chart brings its own frame. */
+.laborStats .laborTrends,
+.finPanel:has(> .lineChart) {
+  padding: 0;
+  border: 0;
+  background: none;
+}
+.lineChart .an-trendLegend {
+  max-height: none;
+}

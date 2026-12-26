@@ -1,9 +1,16 @@
 import { Markets } from './Markets'
+import { PageSize } from './Pages'
 import { test, expect } from 'vitest'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { createWorld, step } from '../sim'
 import { products } from '../sim/products'
-import { Accounts, CostPage, Industry, TradeSummary } from './Accounts'
+import {
+  Accounts,
+  CostPage,
+  Industry,
+  ProductCosts,
+  TradeSummary,
+} from './Accounts'
 import {
   productSummary,
   development,
@@ -17,21 +24,23 @@ import type { Save } from '../worker/types'
 test('all commodities visible on day one before GDP is available', () => {
   const world = createWorld(17)
   const html = renderToStaticMarkup(
-    <Accounts
-      inventory
-      save={{ world, series: [], version: 1 }}
-      scope="body"
-      id="earth"
-      choose={() => {}}
-      goNation={() => {}}
-      openBase={() => {}}
-    />,
+    <PageSize.Provider value={40}>
+      <Accounts
+        inventory
+        save={{ world, series: [], version: 1 }}
+        scope="body"
+        id="earth"
+        choose={() => {}}
+        goNation={() => {}}
+        openBase={() => {}}
+      />
+    </PageSize.Provider>,
   )
   expect(html).toContain('1期（30日）')
-  expect(html).toContain('<th>在庫量</th>')
+  expect(html).toContain('<th>在庫量<small>単位</small></th>')
   for (const label of [
     '残り日数',
-    'うち契約受注',
+    '契約受注',
     '予測需要',
     '生産計画',
     '原価・採算',
@@ -246,20 +255,11 @@ test('market drilldown shows all forty cost rows, stopped bases and current manu
   p.unitCost = products.map((i) => i.price)
   p.embeddedFreight = products.map(() => 0)
   const html = renderToStaticMarkup(
-    <Markets
-      save={{ world, series: [], version: 1 }}
-      body="earth"
-      openShip={() => {}}
-      openBase={() => {}}
-    />,
+    <PageSize.Provider value={40}>
+      <ProductCosts bases={[base]} pick={() => {}} rate={1} />
+    </PageSize.Provider>,
   )
-  for (const text of [
-    '原価・採算',
-    '在庫原価',
-    '累積輸送費',
-    'うち間接分',
-    '単位利益',
-  ])
+  for (const text of ['在庫原価', '累積輸送費', 'うち間接分', '単位利益'])
     expect(html).toContain(text)
   expect(html).not.toContain('製造原価の試算')
   const detail = renderToStaticMarkup(
@@ -311,7 +311,7 @@ test('shared costs show actual quantities and count each input only once', () =>
   ).not.toContain('共通投入の内訳')
 })
 
-test('distinguishes trade from public finances in every trade view', () => {
+test('states the balance of trade without the public finances in every trade view', () => {
   const world = createWorld(17)
   for (const [scope, id] of [
     ['body', 'earth'],
@@ -329,8 +329,8 @@ test('distinguishes trade from public finances in every trade view', () => {
         trade
       />,
     )
-    expect(html).toContain('貿易収支 ＝ 輸出額 − 輸入額')
-    expect(html).toContain('財政収支は政府の歳入から歳出を引いた額')
+    expect(html).toContain('貿易収支（年換算 Cr）')
+    expect(html).not.toMatch(/財政収支|関税収入/)
   }
 })
 test('places current economic and international ledgers in detail and historical GDP and trade in statistics', () => {
@@ -376,19 +376,17 @@ test('places current economic and international ledgers in detail and historical
   expect(detail).not.toContain('名目・実質GDPの推移')
   const financial = render('statistics', false)
   expect(financial).toContain('名目・実質GDPの推移（年換算 Cr）')
-  expect(financial).toContain('名目GDP 0.0642')
+  expect(financial).toMatch(/名目GDP[^]*?0\.0642 Cr/)
   expect(financial).not.toMatch(/品目別需給|acctKPIs/)
-  expect(financial).toContain('GDPデフレーター')
-  expect(financial).toContain('物価指数の推移')
-  expect(financial).toContain('成長率とインフレ率')
+  expect(financial).toContain('物価指数')
   const trade = render('detail', true)
-  expect(trade).toContain('直近の国際取引')
+  expect(trade).toContain('国際取引の累計')
   expect(trade).toContain('貿易収支（年換算 Cr）')
   expect(trade).not.toContain('輸出入・貿易収支の推移')
   const history = render('statistics', true)
   expect(history).not.toMatch(/直近の国際取引|国際取引の累計/)
   expect(history).toContain('輸出入・貿易収支の推移（年換算 Cr）')
-  expect(history).toContain('貿易収支 -100')
+  expect(history).toMatch(/貿易収支<[^]*?-100 Cr/)
   expect(history).toContain('an-chart')
   for (const page of [detail, financial, trade, history])
     expect(page).not.toMatch(/米ドル|NaN|undefined|Infinity/)
@@ -449,7 +447,7 @@ test('inventory consolidates active forecasts without treating contract demand a
       openBase={() => {}}
     />,
   )
-  for (const v of ['45日', '&lt;0.0001', '2,000京', '契約受注', '原価・採算'])
+  for (const v of ['45日', '2,000京', '契約受注', '原価・採算'])
     expect(html).toContain(v)
   expect(html).not.toMatch(/NaN|undefined|Infinity|0\.00000000/)
   const details = renderToStaticMarkup(

@@ -124,7 +124,6 @@
   color: var(--an-muted);
 }
 .worldStats .wsScroll {
-  max-height: 390px;
   overflow: auto;
 }
 .worldStats .wsScroll th {
@@ -151,7 +150,6 @@
   color: white;
 }
 .worldStats .wsHistory .wsScroll {
-  max-height: 235px;
   margin-bottom: 14px;
 }
 .worldStats .wsRecord {

@@ -1,0 +1,35 @@
+.brief {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 32px;
+  margin: 0 0 14px;
+  padding: 7px 14px;
+  border-radius: 6px;
+  background: #0e1d2e;
+}
+.brief > div {
+  display: flex;
+  align-items: baseline;
+  gap: 9px;
+  white-space: nowrap;
+}
+.brief dt {
+  font-size: 13px;
+  color: var(--an-muted);
+}
+.brief dd {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+.brief [data-level='good'] dd {
+  color: #5fdcab;
+}
+.brief [data-level='warn'] dd {
+  color: #ffc861;
+}
+.brief [data-level='bad'] dd {
+  color: #ff8378;
+}
