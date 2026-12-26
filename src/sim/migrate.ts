@@ -64,6 +64,17 @@ export function equipKilns(w: World) {
   }
 }
 
+// Early versions let nations settle on the giant planets themselves. A
+// habitat in orbit around one is legitimate and stays where it is.
+function claimsGiant(w: World) {
+  return (
+    Object.values(w.bases).some((b) => preferred[b.bodyId] && !b.ring) ||
+    Object.values(w.ships).some(
+      (s) => s.kind === 'colony' && !s.ring && s.route && preferred[s.route.to],
+    )
+  )
+}
+
 // Exports without a local maker were never cleared. Decades of them would
 // come in as one month's sales, so the old count is dropped once.
 export function dropUnpaidExports(w: World) {
@@ -81,6 +92,7 @@ export function dropUnpaidExports(w: World) {
 
 export function migrateSettlements(w: World) {
   const changed = new Set<string>()
+  const legacy = claimsGiant(w)
   for (const f of Object.values(w.factions))
     if (techs.some((t) => !f.tech[t])) {
       f.tech = { ...baseline(), ...f.tech }
@@ -104,7 +116,7 @@ export function migrateSettlements(w: World) {
       initStability(w, b)
       refresh(b, w.factions[b.ownerId])
     }
-    const moon = preferred[b.bodyId]
+    const moon = b.ring ? undefined : preferred[b.bodyId]
     if (!moon) continue
     const old = bodyNames[b.bodyId]
     b.bodyId = moon
@@ -117,6 +129,7 @@ export function migrateSettlements(w: World) {
     b.damage = damage
     b.climateSeed = climateSeed
   }
+  if (!legacy) return
   for (const s of Object.values(w.ships)) {
     s.bodyId = destination(s.bodyId)
     if (s.route) {

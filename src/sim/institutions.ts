@@ -97,7 +97,7 @@ function credit(w: World, b: Base, a: Institutions) {
     const x = shops[name]
     if (x.badDebt && x.profit > 0) {
       x.badDebt -= x.profit
-      if (!(x.badDebt > 0)) delete x.badDebt
+      if (!(x.badDebt > 0)) x.badDebt = undefined
     }
   }
   const loan = a.loan

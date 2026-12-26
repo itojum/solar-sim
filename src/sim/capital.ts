@@ -130,7 +130,7 @@ export function depreciate(b: Base) {
     a.depreciation += before - left
     x.expansion =
       before && left > 1e-10 ? ((x.expansion ?? 0) * left) / before : 0
-    if (!x.expansion) delete x.capital
+    if (!x.expansion) x.capital = undefined
   }
 }
 

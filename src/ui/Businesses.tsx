@@ -520,7 +520,7 @@ export function BusinessDetail({
           </span>
           {yard && (
             <span>
-              建造能力 <b>{summary.shipyards.toFixed(2)}</b>
+              船台の作業効率 <b>{summary.shipyards.toFixed(2)}</b>
             </span>
           )}
           {outputs

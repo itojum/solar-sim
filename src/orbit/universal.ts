@@ -50,7 +50,7 @@ export function lambert(
   const goal = days * sqrtMu
   // Time of flight increases between the hyperbolic branch and the first pole at 4π².
   // A local one-day flight near Neptune can have |z| < 10⁻⁸. Bound
-  // its small-angle root before bisection to retain relative precision.
+  // its small-angle root before solving to retain relative precision.
   // For z < 0, y <= y₀ + √2 A z / 8. For 0 <= z < 4π² use
   // sin(√z / 4) >= √z / (2π), and t >= A √y.
   const localBound = local && A > 0
@@ -62,8 +62,8 @@ export function lambert(
         )
       : 4 * Math.PI ** 2
   let y = 0
-  for (let i = 0; i < 64; i++) {
-    const z = i === 0 ? lo : (lo + hi) / 2
+  // Time of flight minus the goal. Leaves y at the value for this z.
+  const error = (z: number) => {
     const c = C(z),
       s = S(z)
     if (local) {
@@ -72,21 +72,70 @@ export function lambert(
       y = y0 + 2 * Math.SQRT2 * A * term
     } else y = a + b + (A * (z * s - 1)) / Math.sqrt(c)
     const t = y <= 0 ? 0 : Math.sqrt(y) * ((y * s) / (c * Math.sqrt(c)) + A)
-    if (Math.abs(t - goal) < 1e-12 * goal) {
-      const invG = sqrtMu / (A * Math.sqrt(y))
-      return {
-        v1: mix(r1, r2, (y / a - 1) * invG, invG),
-        v2: mix(r1, r2, -invG, (1 - y / b) * invG),
-      }
+    return t - goal
+  }
+  const tolerance = 1e-12 * goal
+  const solution = () => {
+    const invG = sqrtMu / (A * Math.sqrt(y))
+    return {
+      v1: mix(r1, r2, (y / a - 1) * invG, invG),
+      v2: mix(r1, r2, -invG, (1 - y / b) * invG),
     }
-    if (t < goal) lo = z
-    else {
+  }
+  let below = error(lo)
+  while (below >= tolerance) {
+    hi = lo
+    lo *= 4
+    if (lo < -16384) return null
+    below = error(lo)
+  }
+  if (Math.abs(below) < tolerance) return solution()
+  // The upper bound can sit on the pole, where the time is not finite.
+  // Bisect until both ends have a usable value.
+  let above = NaN
+  for (let i = 0; i < 64 && !(above > 0); i++) {
+    const z = (lo + hi) / 2,
+      e = error(z)
+    if (Math.abs(e) < tolerance) return solution()
+    if (e < 0) {
+      lo = z
+      below = e
+    } else {
       hi = z
-      if (z === lo) {
-        lo *= 4
-        i = -1
-        if (lo < -16384) return null
-      }
+      above = e
+    }
+  }
+  if (!(above > 0)) return null
+  // Chandrupatla's method: inverse quadratic interpolation where the last
+  // three points are well conditioned, bisection elsewhere. The root stays
+  // bracketed by z1 and z2; z1 is the latest point.
+  let z1 = hi,
+    e1 = above,
+    z2 = lo,
+    e2 = below,
+    step = 0.5
+  for (let i = 0; i < 64; i++) {
+    const z = z1 + step * (z2 - z1),
+      e = error(z)
+    if (Math.abs(e) < tolerance) return solution()
+    let z3 = z1,
+      e3 = e1
+    if (e > 0 !== e1 > 0) {
+      z3 = z2
+      e3 = e2
+      z2 = z1
+      e2 = e1
+    }
+    z1 = z
+    e1 = e
+    const x = (z1 - z2) / (z3 - z2),
+      p = (e1 - e2) / (e3 - e2)
+    step = 0.5
+    if (p * p < x && (1 - p) ** 2 < 1 - x) {
+      const next =
+        (e1 / (e2 - e1)) * (e3 / (e2 - e3)) +
+        ((z3 - z1) / (z2 - z1)) * (e1 / (e3 - e1)) * (e2 / (e3 - e2))
+      if (next > 0 && next < 1) step = next
     }
   }
   return null

@@ -1,3 +1,4 @@
+import { layOutWorld } from './shapes'
 import { expect, it } from 'vitest'
 import { gdpSnapshot } from './accounts'
 import { createWorld, step, START_DAY } from './index'
@@ -46,6 +47,8 @@ it.each([1, 2026, 0x7fffffff])(
 it('replays the first month after restoring the opening accounts from JSON', () => {
   const w = createWorld(17),
     ordinary = JSON.parse(JSON.stringify(w)) as typeof w
+  // Loading a save does the same before anything else.
+  layOutWorld(ordinary)
   restoreCalibration(ordinary, createWorld)
   for (let d = 0; d < 30; d++) {
     step(w)

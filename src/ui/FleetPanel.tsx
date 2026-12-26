@@ -399,6 +399,14 @@ function Selected({
           <b>{amount(ship.passengers)}人</b>
         </div>
       )}
+      {ship.fare != null && (
+        <div
+          className="pair"
+          title="片道の燃料・食料・整備と空船の帰路、船の償却、10%の利益を含みます。移住先の国が一部を補助することがあります。"
+        >
+          運賃（1人）<b>{creditAmount(ship.fare * rate)} Cr</b>
+        </div>
+      )}
       {ship.route && ship.kind !== 'colony' && w.day < ship.route.arrive && (
         <div
           className="pair"

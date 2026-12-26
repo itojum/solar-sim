@@ -75,10 +75,18 @@ export function yardPotential(b: Base) {
     (!b.unmanned && b.population < 1)
   )
     return 0
-  return dock.level * (b.maintenancePaid ?? 1) * (1 - b.damage)
+  return (b.maintenancePaid ?? 1) * (1 - b.damage)
 }
 
-// Capacity and lead times use the operating fraction, not a nominal slot.
+// Hull tonnage one slip is fitted out for. Beyond a small town it hardly grows
+// with the place around it: a ship is no larger beside a great city.
+export function slipTonnes(b: Base) {
+  const lines = installed(b)
+  return Math.min(250 * lines, 820 + 20 * lines, 12000)
+}
+
+// Condition and staffing of one slip. The level of the dock counts its slips,
+// which all work at this pace.
 export function shipyardLevel(b: Base) {
   const shop = b.businesses?.造船所
   if (shop?.state === '閉鎖' || shop?.state === '休止') return 0

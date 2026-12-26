@@ -13,6 +13,9 @@ const book = [
   'profit',
   'residents',
   'household',
+  // Append only: saved closings are read by position.
+  'tradeOutput',
+  'tradeInputs',
 ] as const
 const flows = [
   'income',

@@ -96,15 +96,18 @@ function choose(b: Base, f: Faction, day: number, repairs = false) {
     const scarcity = Math.max(0, 1 - p.stock[i] / Math.max(1e-6, p.target[i]))
     const demand = p.target[i] > 0 || p.used[i] > 0 ? 1 : 0.2
     const closed = b.businesses?.[name]?.closedDay
+    // Quoting also posts the cost, so ask only when a decision needs it.
+    let quoted: number | undefined
+    const cost = () => (quoted ??= updateProductionCost(b, f, i))
     // Investors wait a year after a failure, unless the shortage it left
     // behind has already doubled the price.
     if (
       closed !== undefined &&
-      ((day - closed < 360 && p.price[i] < 2 * updateProductionCost(b, f, i)) ||
+      ((day - closed < 360 && p.price[i] < 2 * cost()) ||
         !scarcity ||
         inputs < 1 ||
         !p.target[i] ||
-        p.price[i] < updateProductionCost(b, f, i) * 1.1)
+        p.price[i] < cost() * 1.1)
     )
       continue
     // Import-only ingredients must have arrived at least once. Local
@@ -120,7 +123,7 @@ function choose(b: Base, f: Faction, day: number, repairs = false) {
       )
     )
       continue
-    const expected = p.price[i] / Math.max(0.001, updateProductionCost(b, f, i))
+    const expected = p.price[i] / Math.max(0.001, cost())
     if (expected < 1.04 && !(b.recovery && i >= 34 && i <= 36)) continue
     if (demand < 1 && expected < 1.2) continue
     const score =
@@ -262,6 +265,8 @@ export function buildFactory(w: World, b: Base, f: Faction) {
   }
 }
 
+// Returns the material bills as they stand after the review, for the closings
+// that follow in the same month. A buyout changes one plant's share of upkeep.
 export function reviewFactories(
   w: World,
   b: Base,
@@ -272,6 +277,7 @@ export function reviewFactories(
     names = b.factories!
   const scale = installed(b)
   const bills = materialBills(b)
+  let resold = false
   for (let k = names.length - 1; k >= 0; k--) {
     const name = names[k]
     const rate = b.businesses?.[name]?.rate ?? 1
@@ -312,7 +318,7 @@ export function reviewFactories(
       if (b.recovery && i >= 34 && i <= 36 && target > stock) critical = true
     }
     const shop = b.businesses?.[name]
-    if (opportunity && shop) acquire(w, b, name, shop)
+    if (opportunity && shop && acquire(w, b, name, shop)) resold = true
     if (shop && shop.state !== '閉鎖' && (rate ? wanted : opportunity))
       fundOrders(w, b, f, name, shop, materials)
     const booked = sales.cost + fixed * (0.3 + 0.7 * rate)
@@ -354,8 +360,12 @@ export function reviewFactories(
     if (pending) pending.push(finish)
     else finish()
   }
-  if (pending) pending.push(() => reinvest(w, b, f))
-  else reinvest(w, b, f)
+  if (!pending) {
+    reinvest(w, b, f)
+    return
+  }
+  pending.push(() => reinvest(w, b, f))
+  return resold ? materialBills(b) : bills
 }
 function reinvest(w: World, b: Base, f: Faction) {
   const names = b.factories!

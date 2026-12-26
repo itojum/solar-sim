@@ -15,6 +15,8 @@ type Manifest = {
   payloadMass?: number
   reserve?: Goods
   port?: Base
+  // Where the hull is built, if not at the port itself
+  yard?: Base
   cargo?: Goods
   passengers?: number
   strength?: number
@@ -91,7 +93,9 @@ export function costForLeg(
   const service = m.returning || m.reused
   // Local prefabrication and recycling reduce the new material bill.
   const yard =
-    m.port && m.port.bodyId === r.from && !service ? shipyardLevel(m.port) : 0
+    m.port && m.port.bodyId === r.from && !service
+      ? shipyardLevel(m.yard ?? m.port)
+      : 0
   const hull = m.hullMass ?? hardware * construction
   const assembly = 1 - yard * (r.from === 'moon' ? 0.065 : 0.045)
   const people =

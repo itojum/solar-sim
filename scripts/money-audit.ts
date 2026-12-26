@@ -43,6 +43,7 @@ function cash() {
   }
   for (const b of Object.values(w.bases)) {
     for (const g of b.households?.groups ?? []) o.家計 += g.savings
+    o.企業 += b.liners?.cash ?? 0
     for (const name in b.businesses) o.企業 += b.businesses[name].reserves
     o.銀行 += b.institutions?.pool ?? 0
     // Benefits and public pay reach residents at the start of the next month.
@@ -57,6 +58,8 @@ function cash() {
     // or of the merchants.
     for (let i = 0; i < 40; i++) o.決済中 += shipped(b, i)
   }
+  for (const s of Object.values(w.ships))
+    for (const n of s.savings ?? []) o.家計 += n
   return o
 }
 const total = (o: ReturnType<typeof cash>) =>

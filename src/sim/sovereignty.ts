@@ -148,6 +148,9 @@ function combineAccounts(a: Accounts, b: Accounts) {
     'customs',
   ] as const)
     a[key] += b[key]
+  for (const key of ['tradeOutput', 'tradeInputs'] as const)
+    if (a[key] !== undefined || b[key] !== undefined)
+      a[key] = (a[key] ?? 0) + (b[key] ?? 0)
   for (const key of ['incoming', 'outgoing'] as const)
     for (let j = 0; j < b[key].length; j++)
       a[key][j] = (a[key][j] ?? 0) + b[key][j]

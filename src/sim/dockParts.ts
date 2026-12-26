@@ -1,5 +1,5 @@
 import { hullParts, shipParts } from './hull'
-import { automatedYard, installed } from './industry'
+import { automatedYard, slipTonnes } from './industry'
 import type { Plant } from './accounts'
 import type { Base } from './types'
 
@@ -14,7 +14,7 @@ export const rebuildMass = 12
 export function dockHeld(b: Base, i: number) {
   return b.dockParts?.[slot(i)] ?? 0
 }
-// What the dock wants on its shelves: a complete set for its own capacity.
+// What the dock wants on its shelves: a complete set for each of its slips.
 // A dismantled dock stocks one small hull, and only while someone inquires.
 export function dockTarget(b: Base, i: number) {
   const j = slot(i),
@@ -28,8 +28,7 @@ export function dockTarget(b: Base, i: number) {
     return 0
   if (!dock.level)
     return b.yardActivity?.quoted === undefined ? 0 : rebuildMass * unitParts[j]
-  const lines = installed(b)
-  return Math.min(250 * lines, 820 + 20 * lines, 12000) * unitParts[j]
+  return slipTonnes(b) * dock.level * unitParts[j]
 }
 export function dockShortage(b: Base, i: number) {
   return Math.max(0, dockTarget(b, i) - dockHeld(b, i))

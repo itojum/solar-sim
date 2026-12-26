@@ -15,10 +15,20 @@ export type YardActivity = {
   quoted?: number
   recruiting?: number
   financed?: number
+  // Orders refused this month for want of a slip, and their running average
+  refused?: number
+  backlog?: number
+  // Months in a row with a slip to spare
+  idle?: number
 }
 
 function activity(b: Base) {
   return (b.yardActivity ??= { sales: 0, cost: 0 })
+}
+
+export function turnAway(b: Base) {
+  const a = activity(b)
+  a.refused = (a.refused ?? 0) + 1
 }
 
 export function shouldRebuildYard(b: Base) {
@@ -106,16 +116,33 @@ function missionCost(b: Base, metal: number) {
   return cost
 }
 
+// Slips nobody has used for two years are given up, down to the last one.
+function reviewSlips(b: Base, a: YardActivity) {
+  const dock = b.facilities[5]
+  a.backlog =
+    0.85 * (a.backlog ?? 0) + 0.15 * Math.min(a.refused ?? 0, 3 * dock.level)
+  delete a.refused
+  if (a.backlog < 1e-3) delete a.backlog
+  const spare = dock.level > 1 && (b.shipOrders?.length ?? 0) < dock.level - 1
+  if (!spare) delete a.idle
+  else if ((a.idle = (a.idle ?? 0) + 1) >= 24) {
+    dock.level--
+    a.idle = 12
+  }
+}
+
 export function reviewYard(
   w: World,
   b: Base,
   f: Faction,
   pending?: Array<() => void>,
+  bills?: Record<string, number>,
 ) {
   const dock = b.facilities[5]
   const a = b.yardActivity
   if (a?.quoted !== undefined && w.day - a.quoted > 90) delete a.quoted
   if (!dock?.level || b.status === 'abandoned') return
+  if (a) reviewSlips(b, a)
   const shop = b.businesses?.造船所
   const committed = !!b.shipOrders?.length || (b.buildUntil ?? 0) > w.day
   const demand =
@@ -131,7 +158,9 @@ export function reviewYard(
   // assembly wages belong to this order ledger.
   const cost = (a?.cost ?? 0) + fixed + (shop?.payroll ?? 0)
   const profit =
-    revenue - cost - settleInvoices(b, materialBills(b).造船所, fixed, 0, 0)
+    revenue -
+    cost -
+    settleInvoices(b, (bills ?? materialBills(b)).造船所, fixed, 0, 0)
   const result = settleBusiness(
     w,
     b,
