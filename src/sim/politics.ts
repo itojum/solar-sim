@@ -5,7 +5,6 @@ import { commission, readyDay } from './missionYard'
 import { costForLeg, fundReturn } from './shipCosts'
 import { spendNational } from './national'
 import { dvLimit } from './core'
-import names from '../data/civilizations.json'
 import type { Base, Faction, World, Ship } from './types'
 import {
   newFaction,
@@ -23,21 +22,18 @@ import {
 import { power, refresh } from './economy'
 import { launch, transfer, deployment } from './logistics'
 
-function rebelName(w: World, f: Faction) {
-  const root = f.name.replace(
-    /(自治領|連邦|共和国|同盟|帝国|連合|共同体|王国|合衆国)$/,
-    '',
-  )
-  const i = Math.floor(roll(w) * root.length)
-  const sound = pick(
-    w,
-    names.sounds.filter((x) => x !== root[i]),
-  )
-  const name = root.slice(0, i) + sound + root.slice(i + 1)
-  for (const suffix of ['自治領', ...names.suffixes])
-    if (!Object.values(w.factions).some((x) => x.name === name + suffix))
-      return name + suffix
-  return name + Object.keys(w.factions).length + '自治領'
+function rebelName(w: World, b: Base) {
+  // Keep the settlement's spelling, including after a transfer of ownership.
+  const stem =
+    b.name.replace(/(軌道居住区|無人採掘基地|基地)(第[0-9]+区)?$/, '$2') ||
+    b.name
+  const used = new Set(Object.values(w.factions).map((f) => f.name))
+  const name = stem + '自治領'
+  if (!used.has(name)) return name
+  for (let n = 2; ; n++) {
+    const next = stem + '第' + n + '自治領'
+    if (!used.has(next)) return next
+  }
 }
 function rebelColor(w: World) {
   // Golden-angle hue spacing expressed in sRGB hex for use in both renderers.
@@ -65,7 +61,7 @@ export function secede(w: World, b: Base, f: Faction) {
     w.wars.some((x) => x.targetId === b.id)
   )
     return
-  const child = newFaction(w, rebelName(w, f), b.id, rebelColor(w), f)
+  const child = newFaction(w, rebelName(w, b), b.id, rebelColor(w), f)
   inheritKnowledge(child, b, f)
   w.relations[relationKey(child.id, f.id)] = -90
   b.ownerId = child.id

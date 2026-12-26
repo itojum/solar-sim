@@ -1,4 +1,3 @@
-import { regionOf } from '../data/regions'
 import { DriveTable } from './DriveTable'
 import { useContext, useState } from 'react'
 import {
@@ -60,7 +59,6 @@ export function Research({
   f: Faction
   bases: Base[]
 }) {
-  const region = regionOf(f)
   const k = f.knowledge
   const active = f.project && nextNode(f, f.project)
   const [selected, select] = useState<string>()
@@ -206,16 +204,6 @@ export function Research({
             />
             {(f.researchFreezeUntil ?? 0) > w.day && (
               <p>研究費を停止中　{date(f.researchFreezeUntil!)} まで</p>
-            )}
-            {region && (
-              <p>
-                <Term
-                  name="地域重点"
-                  tip="研究課題を選ぶ際、この2分野の通常の優先度を1.4倍にします。資源不足など緊急の課題は別に加算します。"
-                />
-                {'　'}
-                {region.focus.map((t) => techNames[t]).join('・')}
-              </p>
             )}
             <p>
               {k.reason}　研究体制の充足補正{' '}

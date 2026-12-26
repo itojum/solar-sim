@@ -402,8 +402,12 @@ export function reviewSovereignty(w: World) {
       }
       if (
         !score.mergeReason &&
-        score.acceptance >= 62 &&
-        a.values.autonomy < 70
+        // A large partner or a treaty's rising trust alone cannot justify
+        // giving up sovereignty. Recheck current trade and political consent.
+        score.economic >= 65 &&
+        score.affinity >= 75 &&
+        score.acceptance >= 75 &&
+        a.values.autonomy < 35
       ) {
         changeSovereignty(w, 'merge', a.id, b.id, 'ai')
         continue

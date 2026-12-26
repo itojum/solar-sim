@@ -1,10 +1,11 @@
 import { expect, it } from 'vitest'
 import { regionOf, regions } from '../data/regions'
-import { addPerson, newFaction, resources } from './core'
+import { addPerson, baseline, resources } from './core'
 import { createWorld, type World } from './index'
 import { arrivals, launch, transfer } from './logistics'
 import { migrateSettlements } from './migrate'
-import { selectProject } from './technology'
+import { secede } from './politics'
+import { research, selectProject } from './technology'
 
 it.each([2026, 0])(
   'opens ten regional economies with twenty cities for seed %i',
@@ -45,10 +46,7 @@ it.each([2026, 0])(
           ),
         ),
       ).toBe(true)
-      const project = selectProject(w, f, homes)!
-      expect(f.knowledge!.reason.includes('地域重点')).toBe(
-        region.focus.includes(project),
-      )
+      expect(f.tech).toEqual(baseline())
     }
     expect(gdp / w.bodyAccounts!.earth.gdp).toBeCloseTo(1, 12)
   },
@@ -66,7 +64,10 @@ it('keeps the founding language through settlement, independence and reload', ()
   arrivals(w)
   const b = Object.values(w.bases).find((x) => x.bodyId === 'moon')!
   expect(regions.日本.settlements.map((n) => n + '基地')).toContain(b.name)
-  const child = newFaction(w, '月自治領', b.id, '#ffffff', f)
+  Object.assign(b, { identity: 90, unrest: 90 })
+  secede(w, b, f)
+  const child = w.factions[b.ownerId]
+  expect(child.name).toBe(b.name.replace(/基地$/, '自治領'))
   const loaded: World = JSON.parse(JSON.stringify(w))
   expect(loaded.factions[child.id].region).toBe('日本')
   expect(addPerson(loaded, loaded.factions[child.id], '指導者')).toEqual(
@@ -83,4 +84,31 @@ it('keeps unassigned nations and their naming rules in old saves', () => {
   expect(f.name).toBe('旧連邦')
   expect(regionOf(f)).toBeUndefined()
   expect(addPerson(w, f, '提督').name).toContain('・')
+})
+
+it('applies identical project selection and research progress to every regional label', () => {
+  const w = createWorld(2026)
+  const f = w.factions.f0
+  const homes = Object.values(w.bases).filter((b) => b.ownerId === f.id)
+  const simulate = (region: typeof f.region) => {
+    const nation = structuredClone(f)
+    nation.region = region
+    nation.project = selectProject(w, nation, homes)
+    research(w, nation, homes)
+    return [nation.project, nation.research, nation.knowledge, nation.tech]
+  }
+  const standard = simulate(undefined)
+  for (const other of Object.values(w.factions))
+    expect(simulate(other.region)).toEqual(standard)
+})
+
+it('removes the obsolete focus explanation without losing saved work', () => {
+  const w = createWorld(0)
+  const f = w.factions.f0
+  const k = f.knowledge!
+  const reason = k.reason
+  const before = structuredClone(k)
+  k.reason = '地域重点・' + reason
+  migrateSettlements(w)
+  expect(k).toEqual(before)
 })

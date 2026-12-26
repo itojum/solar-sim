@@ -54,7 +54,7 @@ export function admits(w: World, ownerId: string, target: Base, trip: Trip) {
 
 // Beds spoken for by travellers, per town. One pass over the fleet serves
 // every town compared on the same day.
-export function reservedBeds(w: World) {
+export function reservedBeds(w: World, inbound?: Record<string, number>) {
   const beds: Record<string, number> = {}
   for (const id in w.ships) {
     const ship = w.ships[id]
@@ -62,8 +62,11 @@ export function reservedBeds(w: World) {
     // Guests occupy a bed at the host and retain a place at home.
     if (ship.originId && ship.travel !== 'migration')
       beds[ship.originId] = (beds[ship.originId] ?? 0) + ship.passengers
-    if (ship.targetId && ship.route && ship.travel !== 'return')
+    if (ship.targetId && ship.route && ship.travel !== 'return') {
       beds[ship.targetId] = (beds[ship.targetId] ?? 0) + ship.passengers
+      if (inbound && ship.travel === 'migration')
+        inbound[ship.targetId] = (inbound[ship.targetId] ?? 0) + ship.passengers
+    }
   }
   return beds
 }
