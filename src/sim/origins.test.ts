@@ -56,6 +56,22 @@ it('splits consumption by the country that made the goods, not the one that sold
     ],
     unknown: 0,
   })
+  const via = () =>
+    consumedFrom(w, [w.bases[c.id]], item).rows.map((r) =>
+      r.via.map((v) => [v.f.id, Number(v.qty.toFixed(1))]),
+    )
+  // All of A's goods came through B. B's own and C's own did not.
+  expect(via()).toEqual([[[b.ownerId, 28.1]], [], []])
+  // C sells some of them back to A, which sees its own goods through C.
+  w.unposted = []
+  b.plant!.made[item] = c.plant!.made[item] = 0
+  a.plant!.used[item] = 10
+  sale(w, c.id, a.id, 40)
+  traceOrigins(w)
+  const own = consumedFrom(w, [w.bases[a.id]], item).rows.find(
+    (r) => r.f.id === a.ownerId,
+  )!
+  expect(own.via.map((v) => v.f.id)).toEqual([c.ownerId])
   // After a merger the successor is shown as the producer.
   w.factions[a.ownerId].mergedInto = c.ownerId
   expect(split(w, c.id).of[0]).toEqual([c.ownerId, 0.813])

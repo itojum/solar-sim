@@ -2,8 +2,9 @@ import { products } from './products'
 import type { Base, World } from './types'
 
 // Which countries made the goods in a base's store, by product. Shares are
-// kept by country ID; '' is stock from before the record began. The record is
-// only shown to the user and never read by the simulation.
+// kept by the ID of the producer, followed by '>' and the seller if the goods
+// were bought from a third country. '' is stock from before the record began.
+// The record is only shown to the user and never read by the simulation.
 export type Mix = Record<string, number>
 export type Origins = { stock: number[]; mix: Mix[] }
 
@@ -17,6 +18,18 @@ function add(pool: Mix, share: Mix | undefined, quantity: number) {
   else
     for (const id in share)
       pool[id] = (pool[id] ?? 0) + (quantity * share[id]) / sum
+}
+
+// Crossing a border, goods take on the seller as the country they came through.
+// Only the last one is kept, so the number of entries stays small.
+function resold(mix: Mix | undefined, seller: string) {
+  const next: Mix = {}
+  for (const key in mix) {
+    const maker = key.split('>')[0]
+    const id = !maker || maker === seller ? maker : maker + '>' + seller
+    next[id] = (next[id] ?? 0) + mix[key]
+  }
+  return next
 }
 
 function shares(pool: Mix): Mix {
@@ -61,9 +74,10 @@ export function traceOrigins(w: World) {
     if (!to || !(d.quantity > 0) || d.from === d.to) continue
     const pool = pools.get(d.from)?.[d.item]
     const from = pool && Object.keys(pool).length ? { ...pool } : undefined
+    const mix = from ?? w.bases[d.from]?.plant?.origins?.mix[d.item]
     arrivals.push([
       to,
-      from ?? w.bases[d.from]?.plant?.origins?.mix[d.item],
+      d.seller === d.buyer ? mix : resold(mix, d.seller),
       d.quantity,
     ])
   }
@@ -81,28 +95,45 @@ export function traceOrigins(w: World) {
   }
 }
 
-// Splits the consumption of some bases by the country that made the goods.
-// A merged country counts as its successor.
+// Splits the consumption of some bases by the country that made the goods, and
+// names the countries that resold them. A merged country counts as its
+// successor.
 export function consumedFrom(w: World, bases: readonly Base[], item: number) {
-  const made: Mix = {}
-  let total = 0
+  const now = (id: string) => {
+    while (w.factions[id]?.mergedInto) id = w.factions[id].mergedInto!
+    return id
+  }
+  const makers: Record<string, { qty: number; via: Mix }> = {}
+  let total = 0,
+    unknown = 0
   for (const b of bases) {
     const used = b.plant?.used[item] ?? 0
     if (b.status === 'abandoned' || !(used > 0) || !Number.isFinite(used))
       continue
     total += used
+    const made: Mix = {}
     add(made, b.plant!.origins?.mix[item], used)
+    for (const key in made) {
+      const [maker, seller] = key.split('>').map(now)
+      if (!w.factions[maker]) {
+        unknown += made[key]
+        continue
+      }
+      const row = (makers[maker] ??= { qty: 0, via: {} })
+      row.qty += made[key]
+      if (w.factions[seller] && seller !== maker && seller !== b.ownerId)
+        row.via[seller] = (row.via[seller] ?? 0) + made[key]
+    }
   }
-  let unknown = 0
-  const countries: Mix = {}
-  for (const key in made) {
-    let id = key
-    while (w.factions[id]?.mergedInto) id = w.factions[id].mergedInto!
-    if (!w.factions[id]) unknown += made[key]
-    else countries[id] = (countries[id] ?? 0) + made[key]
-  }
-  const rows = Object.entries(countries)
-    .map(([id, qty]) => ({ f: w.factions[id], qty, share: qty / total }))
+  const rows = Object.entries(makers)
+    .map(([id, { qty, via }]) => ({
+      f: w.factions[id],
+      qty,
+      share: qty / total,
+      via: Object.entries(via)
+        .map(([seller, qty]) => ({ f: w.factions[seller], qty }))
+        .sort((a, b) => b.qty - a.qty),
+    }))
     .sort((a, b) => b.qty - a.qty)
   return { total, unknown, rows }
 }

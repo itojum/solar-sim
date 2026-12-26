@@ -12,6 +12,22 @@ const grey = '#5b6f83'
 const pct = (p: number) =>
   p === 0 ? '0%' : p < 0.0005 ? '0.1%未満' : (100 * p).toFixed(1) + '%'
 
+type Row = ReturnType<typeof consumedFrom>['rows'][number]
+
+// The countries that resold a producer's goods, as shares of its row.
+function Via({ row, own }: { row: Row; own: boolean }) {
+  // Traces too small to print would only hide the routes that matter.
+  const via = row.via.filter((v) => v.qty / row.qty >= 0.001)
+  if (!via.length) return row.qty > 0 && !own ? '直接' : '―'
+  const parts = via.map((v) => v.f.name + ' ' + pct(v.qty / row.qty))
+  return (
+    <span title={parts.join('、')}>
+      {parts.slice(0, 2).join('、')}
+      {parts.length > 2 && 'ほか' + (parts.length - 2) + 'か国'}
+    </span>
+  )
+}
+
 // Where the goods consumed by the viewed bases were made, by country.
 export function Origins({
   world,
@@ -35,19 +51,22 @@ export function Origins({
     () => consumedFrom(world, bases, item),
     [world, bases, item],
   )
-  const ranked: {
-    f: (typeof rows)[number]['f']
-    qty: number
-    share: number
-    rank?: number
-  }[] = rows.map((r, i) => ({ ...r, rank: i + 1 }))
+  const ranked: (Row & { rank?: number })[] = rows.map((r, i) => ({
+    ...r,
+    rank: i + 1,
+  }))
   const { rows: shown, pager } = usePages(ranked, '生産国', item)
   const own = nation ? world.factions[nation] : undefined
   const listed =
     own && !shown.some((r) => r.f.id === own.id)
       ? [
           ...shown,
-          ranked.find((r) => r.f.id === own.id) ?? { f: own, qty: 0, share: 0 },
+          ranked.find((r) => r.f.id === own.id) ?? {
+            f: own,
+            qty: 0,
+            share: 0,
+            via: [],
+          },
         ]
       : shown
   let pos = 0
@@ -103,7 +122,7 @@ export function Origins({
               <small>{active ? '構成比' : '消費量'}</small>
             </div>
           </div>
-          <div className="producerRows">
+          <div className="producerRows originRows">
             {pager}
             <table>
               <thead>
@@ -112,29 +131,37 @@ export function Origins({
                   <th>生産国</th>
                   <th>消費量</th>
                   <th>割合</th>
+                  <th>経由国</th>
                 </tr>
               </thead>
               <tbody>
-                {listed.map(({ f, qty, share, rank }) => (
-                  <tr
-                    key={f.id}
-                    className={f.id === nation ? 'producerOwn' : undefined}
-                    {...hover(f.id)}
-                  >
-                    <td>{rank ?? '―'}</td>
-                    <td>
-                      <FlagName f={f} />
-                    </td>
-                    <td>{fmt(qty)}</td>
-                    <td>{pct(share)}</td>
-                  </tr>
-                ))}
+                {listed.map((row) => {
+                  const { f, qty, share, rank } = row
+                  return (
+                    <tr
+                      key={f.id}
+                      className={f.id === nation ? 'producerOwn' : undefined}
+                      {...hover(f.id)}
+                    >
+                      <td>{rank ?? '―'}</td>
+                      <td>
+                        <FlagName f={f} />
+                      </td>
+                      <td>{fmt(qty)}</td>
+                      <td>{pct(share)}</td>
+                      <td>
+                        <Via row={row} own={f.id === nation} />
+                      </td>
+                    </tr>
+                  )
+                })}
                 {unknown > 0 && (
                   <tr>
                     <td>―</td>
                     <td style={{ color: grey }}>産地の記録なし</td>
                     <td>{fmt(unknown)}</td>
                     <td>{pct(unknown / total)}</td>
+                    <td>―</td>
                   </tr>
                 )}
               </tbody>
@@ -143,7 +170,7 @@ export function Origins({
         </div>
       )}
       <p className="an-note">
-        決算1期（30日）あたりの消費量を、その品目を作った国で分けます。工場などが原料に使った分と自国の生産を含みます。他国を経由して買った品目も、売り手ではなく作った国に数えます。割合は拠点の在庫の産地構成による推計です。「産地の記録なし」は、記録を始める前からあった在庫です。
+        決算1期（30日）あたりの消費量を、その品目を作った国で分けます。工場などが原料に使った分と自国の生産を含みます。他国を経由して買った品目も、作った国に数え、最後に売った国を「経由国」に示します。経由国の割合は、その生産国の品のうちの割合です。生産国の割合は拠点の在庫の産地構成による推計です。「産地の記録なし」は、記録を始める前からあった在庫です。
       </p>
     </section>
   )

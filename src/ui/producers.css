@@ -74,6 +74,15 @@
 .originGrid td:nth-child(2) {
   text-align: left;
 }
+.producerRows.originRows tr td:last-child {
+  color: #9ab4cb;
+  font-weight: 400;
+  white-space: normal;
+}
+.producerRows.originRows tr td:nth-child(4) {
+  color: #74dffb;
+  font-weight: 600;
+}
 .producerRows .producerOwn {
   background: #16344b;
   box-shadow: inset 3px 0 #74dffb;
