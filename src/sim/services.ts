@@ -1,3 +1,4 @@
+import { efficiencyGrade } from '../data/efficiency'
 import { payLocals } from './invoices'
 import { staffingRatio } from './automation'
 import { medicalEfficiency } from './healthTech'
@@ -129,7 +130,7 @@ export function prepareServices(b: Base) {
     })
     const backlog = m.orders ? Math.max(0, 1 - m.served / m.orders) : 0
     const wage = b.businesses?.[name]?.wage
-    const automation = methodAutomation(b, name, 1)
+    const automation = efficiencyGrade(methodAutomation(b, name, 1))
     const field = i < 3 ? 'medicine' : 'navigation'
     const installed = b.equipment?.[name]?.levels
     const technique =

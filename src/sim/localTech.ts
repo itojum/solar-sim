@@ -1,3 +1,4 @@
+import { efficiencyGrade, matchingEfficiency } from '../data/efficiency'
 import { baseline, techs } from './core'
 import type { Base, Faction } from './types'
 
@@ -26,7 +27,7 @@ export function equipColony(b: Base, source: Levels) {
       ? Math.max(1, source[t] - 1)
       : t === 'weapons' || t === 'shipbuilding'
         ? 1
-        : Math.min(2, source[t])
+        : Math.min(t === 'automation' ? matchingEfficiency[2] : 2, source[t])
   }
   b.local = { levels, progress }
 }
@@ -61,7 +62,9 @@ export function reviewLocal(b: Base, f: Faction) {
   for (const t of techs) {
     const gap = f.tech[t] - levels[t]
     if (gap <= 0) continue
-    progress[t] += (speed * (1 + 0.3 * (gap - 1))) / (4 + 4 * levels[t])
+    progress[t] +=
+      (speed * (1 + 0.3 * (gap - 1))) /
+      (t === 'automation' ? 3 * efficiencyGrade(levels[t]) : 4 + 4 * levels[t])
     if (progress[t] >= 1) {
       levels[t]++
       progress[t] = 0

@@ -1,3 +1,4 @@
+import { efficiencyGrade } from '../data/efficiency'
 import { methodAutomation, retrofitRate } from './methods'
 import type { Base } from './types'
 
@@ -22,6 +23,6 @@ export function laborEfficiency(b: Base, name: string) {
     (coverage +
       (1 - coverage) *
         0.15 *
-        (methodAutomation(b, name, b.labor.automation) - 1))
+        (efficiencyGrade(methodAutomation(b, name, b.labor.automation)) - 1))
   )
 }

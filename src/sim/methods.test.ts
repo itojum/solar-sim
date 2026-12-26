@@ -185,7 +185,7 @@ it('converts a large plant slowly at the same monthly cost, pauses without money
     z = start(large, 3e8)
   const quick = a.trial!,
     slow = z.trial!
-  const sections = conversionSections(3e8, 2)
+  const sections = conversionSections(3e8, 2, 'mining')
   expect(sections).toBeGreaterThan(15)
   expect(slow.duration).toBeCloseTo(quick.duration * sections)
   expect(slow.cost / slow.duration).toBeCloseTo(quick.cost / quick.duration)
@@ -208,9 +208,13 @@ it('converts a large plant slowly at the same monthly cost, pauses without money
   expect(months).toBeGreaterThan(15)
   // Every later generation takes longer, and more so for a large plant.
   for (let level = 3; level <= 5; level++) {
-    expect(conversionSections(3e8, level)).toBeGreaterThan(
-      2 * conversionSections(3e8, level - 1),
+    expect(conversionSections(3e8, level, 'automation')).toBeGreaterThan(
+      1.5 * conversionSections(3e8, level - 1, 'automation'),
     )
-    expect(conversionSections(40, level)).toBe(1)
+    expect(conversionSections(40, level, 'automation')).toBe(1)
+    // Equipment of a single field reaches large sites sooner.
+    expect(conversionSections(3e8, level, 'medicine')).toBeLessThan(
+      conversionSections(3e8, level, 'automation'),
+    )
   }
 })

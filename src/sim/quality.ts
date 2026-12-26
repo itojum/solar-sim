@@ -1,3 +1,4 @@
+import { efficiencyGrade } from '../data/efficiency'
 import type { Plant } from './accounts'
 import type { Base } from './types'
 import { factoryFor } from './factories'
@@ -14,7 +15,10 @@ export function grade(b: Base, i: number) {
   if (!gear || !name) return 1
   const fields = methodGroups(name)
   let improvement = 0
-  for (const k of fields) improvement += gear.levels[k] - 1
+  for (const k of fields)
+    improvement +=
+      (k === 'automation' ? efficiencyGrade(gear.levels[k]) : gear.levels[k]) -
+      1
   if (!improvement) return 1
   // Performance is embodied in newly produced lots only. A faster chip is
   // useful in a machine, but more fertilizer throughput isn't more food.

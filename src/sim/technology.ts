@@ -1,4 +1,5 @@
-import type { Base, Faction, Tech, World } from './types'
+import { axes, type Axis } from '../data/values'
+import type { Base, Faction, Tech, Values, World } from './types'
 import { record, relationKey, techs, techNames } from './core'
 import {
   designStep,
@@ -8,6 +9,9 @@ import {
   tree,
   type Node,
   type Track,
+  eraOf,
+  levelIn,
+  maxLevel,
 } from '../data/technology'
 export { tree }
 type Levels = Faction['tech']
@@ -67,22 +71,72 @@ export function inheritKnowledge(child: Faction, b: Base, parent: Faction) {
 export function missing(f: Faction, t: Tech) {
   const k = f.knowledge,
     level = k ? owned(k, t) : f.tech[t]
-  return tree[t].needs.filter((x) => (k ? owned(k, x) : f.tech[x]) < level)
+  const era = eraOf(t, Math.min(level + 1, maxLevel(t))) - 1
+  return tree[t].needs.filter(
+    (x) => (k ? owned(k, x) : f.tech[x]) < levelIn(x, era),
+  )
 }
 export function nextNode(f: Faction, t: Tech): Node | undefined {
   return paths[t][f.knowledge?.count[t] ?? completed(f.tech[t])]
 }
 const costFactor = [1, 1, 1, 1.65, 3.4, 6.5]
 export function studyCost(k: Knowledge, node: Node) {
-  if (node.tier <= 2) return node.cost
+  if (node.era <= 2) return node.cost
   let behind = 0
-  for (const t of techs)
-    behind += Math.max(0, completed(node.tier - 1) - k.count[t])
-  return (
-    node.cost *
-    costFactor[node.tier] *
-    (1 + behind / (techs.length * (node.tier - 2) * stepsPerTier))
-  )
+  for (const t of techs) {
+    const expected = completed(levelIn(t, node.era - 1))
+    behind += Math.max(0, expected - k.count[t]) / (expected - 1)
+  }
+  return node.cost * costFactor[node.era] * (1 + behind / techs.length)
+}
+// What each character likes to study, as shares of its leaning on the national
+// values. A minus sign means the opposite trait. Shares add up to one.
+const tastes: Record<Tech, Partial<Record<Axis, number>>> = {
+  propulsion: { expansion: 0.7, caution: -0.3 },
+  life: { welfare: 0.4, expansion: 0.3, caution: 0.3 },
+  mining: { trade: -0.6, expansion: 0.4 },
+  energy: { autonomy: 0.5, caution: 0.5 },
+  automation: { science: 0.6, welfare: -0.4 },
+  weapons: { military: 0.8, control: 0.2 },
+  medicine: { welfare: 0.8, expansion: -0.2 },
+  navigation: { trade: 0.6, caution: 0.4 },
+  terraform: { expansion: 0.8, caution: -0.2 },
+  shipbuilding: { trade: 0.6, military: 0.4 },
+}
+// Multiplier on interest in a field, from half to twice, and the trait that
+// raises it most. A balanced character has no preference.
+export function researchTaste(values: Values, t: Tech) {
+  let lean = 0,
+    most = 0,
+    trait = ''
+  for (const key in tastes[t]) {
+    const axis = key as Axis
+    const part = (tastes[t][axis]! * (values[axis] - 50)) / 50
+    lean += part
+    if (part > most) {
+      most = part
+      trait = axes[axis][values[axis] > 50 ? 'high' : 'low']
+    }
+  }
+  return { factor: 2 ** lean, trait: lean > 0.2 ? trait : '' }
+}
+// Generation each study has reached, counting the part of it already done.
+const stage: Record<string, number> = {}
+for (const t of techs)
+  for (const n of paths[t]) {
+    const peers = paths[t].filter((x) => x.era === n.era)
+    stage[n.id] = n.era + peers.indexOf(n) / peers.length
+  }
+// Nations keep their fields level. Within a generation of the leading field,
+// need and character decide. Interest in a field further behind doubles for
+// every half generation, so a preference never abandons the rest.
+function balance(f: Faction) {
+  const reached = techs.map((t) => {
+    const n = nextNode(f, t)
+    return n ? stage[n.id] : 6
+  })
+  const lead = Math.max(...reached)
+  return reached.map((x) => 4 ** Math.max(0, lead - 1 - x))
 }
 function priorities(w: World, f: Faction, homes: Base[]) {
   let power = 0,
@@ -113,51 +167,64 @@ function priorities(w: World, f: Faction, homes: Base[]) {
     if (!b.unmanned && b.bodyId !== 'earth') frontier = 1
     if (b.labor && b.labor.unemployment < 0.025) tight = 1
   }
-  const v = f.values,
-    war = w.wars.some((a) => a.attacker === f.id || a.defender === f.id)
-  const weights: Record<Tech, [number, string]> = {
-    propulsion: [1 + v.expansion / 80 + fuel, '航続性能と燃料費'],
-    life: [
-      0.8 + 2 * water + 0.8 * frontier + v.expansion / 115,
-      '水・食料の安定供給',
-    ],
-    mining: [1 + 2 * metal + v.expansion / 145, '原料調達と鉱石の自給'],
-    energy: [1 + 3 * power, '電力供給の安定化'],
-    automation: [0.6 + v.autonomy / 115 + tight * 0.65, '労働力の確保と省人化'],
-    weapons: [
-      v.military / 65 + (war ? 2 : 0),
-      war ? '交戦中の戦力確保' : '防衛力の強化',
-    ],
+  const war = w.wars.some((a) => a.attacker === f.id || a.defender === f.id)
+  // Standing interest, which character scales, then the present emergency,
+  // which weighs the same on every nation.
+  const needs: Record<Tech, [number, number, string]> = {
+    propulsion: [1.6, fuel, '航続性能と燃料費'],
+    life: [1.2 + 0.8 * frontier, 2 * water, '水・食料の安定供給'],
+    mining: [1.35, 2 * metal, '原料調達と鉱石の自給'],
+    energy: [1, 3 * power, '電力供給の安定化'],
+    automation: [1.05, tight * 0.65, '労働力の確保と省人化'],
+    weapons: [0.75, war ? 2 : 0, war ? '交戦中の戦力確保' : '防衛力の強化'],
     medicine: [
-      0.55 + frontier * 0.8 + loss + healthBurden / Math.max(1, residents),
+      0.55 + frontier * 0.8,
+      loss + healthBurden / Math.max(1, residents),
       healthBurden > residents * 0.5
         ? '高齢化・未受診への対応'
         : '住民の健康維持',
     ],
-    navigation: [0.7 + v.trade / 110 + fuel * 0.5, '航路の安全性と燃費'],
-    terraform: [0.7 + frontier + loss, '居住圏の拡大'],
-    shipbuilding: [0.7 + v.trade / 85 + loss, '輸送需要と造船費'],
+    navigation: [1.15, fuel * 0.5, '航路の安全性と燃費'],
+    terraform: [0.7 + frontier, loss, '居住圏の拡大'],
+    shipbuilding: [1.3, loss, '輸送需要と造船費'],
+  }
+  const weights = {} as Record<Tech, { weight: number; reason: string }>
+  const level = balance(f)
+  for (const [i, t] of techs.entries()) {
+    const [standing, urgent, reason] = needs[t]
+    const { factor, trait } = researchTaste(f.values, t)
+    weights[t] = {
+      weight: standing * factor * level[i] + urgent,
+      reason: reason + 'を優先' + (trait && '（' + trait + 'の国柄）'),
+    }
   }
   return weights
 }
+// Interest added by the time only the design is left. Studies bring nothing
+// until then, so a generation once begun is usually carried through.
+const finishing = 2.4
 export function selectProject(w: World, f: Faction, homes: Base[]) {
   const k = initKnowledge(f),
     weights = priorities(w, f, homes)
+  // Traditional nations wait longer before they turn to a new generation.
+  const hesitation = 0.23 + (50 - f.values.science) * 0.003
   let best: Tech | undefined,
     max = -1
   for (const t of techs) {
     const n = nextNode(f, t)
     if (!n || missing(f, t).length) continue
     const value =
-      (weights[t][0] + n.step * (1.17 / designStep) + (k.partial[n.id] ?? 0)) /
-      (studyCost(k, n) * (1 + 0.23 * (n.tier - 2)))
+      (weights[t].weight +
+        n.step * (finishing / designStep) +
+        (k.partial[n.id] ?? 0)) /
+      (studyCost(k, n) * (1 + hesitation * (n.era - 2)))
     if (value > max) {
       max = value
       best = t
     }
   }
   k.reason = best
-    ? weights[best][1] + 'を優先 · ' + techNames[best]
+    ? weights[best].reason + ' · ' + techNames[best]
     : '全研究を完了'
   return best
 }
@@ -184,7 +251,7 @@ function complete(w: World, f: Faction, t: Tech) {
 }
 export function insight(w: World, f: Faction, t: Tech) {
   const k = initKnowledge(f)
-  if (owned(k, t) >= 5) return false
+  if (owned(k, t) >= maxLevel(t)) return false
   const next = nextNode(f, t)!
   delete k.partial[next.id]
   k.count[t] = completed(next.tier) - 1
@@ -279,7 +346,7 @@ function maintain(w: World, f: Faction, head: number) {
       techs.some(
         (branch) =>
           tree[branch].needs.includes(key) &&
-          k.count[branch] > completed(last.tier),
+          levelIn(key, paths[branch][k.count[branch] - 1].era - 1) >= last.tier,
       )
     )
       continue
@@ -334,7 +401,7 @@ export function researchCapacity(f: Faction, homes: Base[]) {
   const potential =
     (Math.log10(1 + effective) / 6) * (1 + 0.12 * (f.bonuses['発明家'] ?? 0))
   k.capacity = 0.5 + education * 1.15
-  const tier = (f.project && nextNode(f, f.project)?.tier) || 2
+  const tier = (f.project && nextNode(f, f.project)?.era) || 2
   const req = requirements(tier)
   const coverage = head
     ? Math.min(
@@ -359,7 +426,7 @@ export function research(w: World, f: Faction, homes: Base[]) {
   for (const t of techs) {
     if (k.proof[t] !== undefined && k.rate > 0) {
       const proof = (k.proof[t] = k.proof[t]! + Math.min(1, k.rate * 2))
-      if (proof >= 2 + owned(k, t)) {
+      if (proof >= 2 + eraOf(t, owned(k, t))) {
         f.tech[t] = owned(k, t)
         delete k.proof[t]
       }

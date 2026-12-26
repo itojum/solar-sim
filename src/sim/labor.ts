@@ -1,3 +1,4 @@
+import { efficiencyGrade, efficiencyLabel } from '../data/efficiency'
 import { consumerIndex } from './cpi'
 import { staffingRatio, productivityPremium } from './automation'
 import { robotShare } from './robots'
@@ -226,7 +227,8 @@ export function retrain(b: Base) {
     if (!gap) continue
     need += gap * specialistShare(name, b)
     if (!isService(name))
-      technical += (gap * (methodAutomation(b, name, 1) - 1)) / 20
+      technical +=
+        (gap * (efficiencyGrade(methodAutomation(b, name, 1)) - 1)) / 20
   }
   if (!need && !technical) return
   const courses =
@@ -259,7 +261,7 @@ export function recruit(b: Base, automation: number) {
   for (const name in books) {
     const n = books[name].workers ?? 0
     if (!n) continue
-    trained += n * (methodAutomation(b, name, 1) - 1)
+    trained += n * (efficiencyGrade(methodAutomation(b, name, 1)) - 1)
     occupied += n
   }
   const adoption = trained / Math.max(1, occupied)
@@ -295,20 +297,14 @@ export function recruit(b: Base, automation: number) {
       40 +
         (safety ? 2 : 4) * tight -
         (1 - tight) * (0.5 * adoption + (b.institutions?.autonomy ? 1 : 0)) -
-        slack * (7 + 0.25 * (automation - 1)) -
+        slack * (7 + 0.25 * (efficiencyGrade(automation) - 1)) -
         sharing,
       32 - sharing,
       44,
     ),
   )
   const method = (automation: number) =>
-    b.unmanned
-      ? '無人自動化'
-      : automation >= 4
-        ? '高度自動化'
-        : automation >= 2
-          ? '半自動化'
-          : '機械生産'
+    (b.unmanned ? '無人・' : '') + efficiencyLabel(automation)
   const bids: Bid[] = []
   let kept = 0
   const protectedJobs = employmentProtected(b)

@@ -5,7 +5,7 @@ import { useState } from 'react'
 import { Gauge, Pickaxe } from 'lucide-react'
 import { environments } from '../data/environments'
 import { conditions, settlement } from '../sim/environment'
-import { techNames } from '../sim/core'
+import { techNames, levelMark } from '../sim/core'
 import { digWork, mined } from '../sim/ore'
 import { products } from '../sim/products'
 import { Term } from './Research'
@@ -130,7 +130,8 @@ export function Environment({ w, body }: { w: World; body: string }) {
                       : '#ffb275',
                 }}
               >
-                Lv. {f.tech[t]} / {(requirements as Record<string, number>)[t]}
+                {levelMark(t, f.tech[t])} /{' '}
+                {levelMark(t, (requirements as Record<string, number>)[t])}
               </b>
             </div>
           ))}

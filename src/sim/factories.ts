@@ -1,3 +1,4 @@
+import { efficiencyGrade, matchingEfficiency } from '../data/efficiency'
 import { localTech } from './localTech'
 import { laborEfficiency } from './staffingFactor'
 import { services } from './services'
@@ -93,11 +94,15 @@ export function landUsed(b: Base, planned: { name: string }[] = []) {
 export function factorySlots(b: Base, f: Faction) {
   if (b.kind === 'station') return 0
   if (b.kind === 'city') return 13
-  if (b.unmanned) return localTech(b, f).automation >= 5 ? 2 : 1
+  if (b.unmanned)
+    return localTech(b, f).automation >= matchingEfficiency[5] ? 2 : 1
   const scale = Math.min(installed(b), b.population / 500)
   return Math.min(
     8,
-    Math.floor(Math.log2(1 + scale * 2) + localTech(b, f).automation * 0.25),
+    Math.floor(
+      Math.log2(1 + scale * 2) +
+        efficiencyGrade(localTech(b, f).automation) * 0.25,
+    ),
   )
 }
 export const hasLand = (

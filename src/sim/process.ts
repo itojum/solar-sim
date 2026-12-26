@@ -1,17 +1,10 @@
+import { efficiencyGrade } from '../data/efficiency'
 import { bookRobots, replacement } from './capital'
 import { borrowForProject, projectCredit } from './credit'
 import { installRobots, robotOrder, robotWorth } from './robots'
 import { plantSize } from './factories'
 import type { Base, Business, Faction } from './types'
 
-export const processLabels = [
-  '',
-  '従来型',
-  '機械化',
-  '自動化',
-  'AI統合',
-  '自律生産',
-]
 type Recipe = [number, number][]
 // Better yields reduce scrap, while actuators, sensors and inference draw
 // more electricity. These tables are compiled once, never per closing.
@@ -21,14 +14,15 @@ export function compileMethod(
   item: number,
 ): Recipe {
   if (level <= 1 || item < 15) return recipe
-  const depth = (level - 1) / 4
+  const grade = efficiencyGrade(level)
+  const depth = (grade - 1) / 4
   const output = recipe.map(([id, units]): [number, number] => {
     if (id === 2) return [id, units * (1 + depth * 0.28)]
     if (id === 21 || id === 24) return [id, units * (1 + depth * 0.23)]
     return [id, units * (1 - depth * (id === 3 ? 0.02 : 0.09))]
   })
   // Automated diagnostics and sterile culture machinery for advanced drugs.
-  if (item === 28 && level >= 3) output.push([25, 0.006 * (level - 2)])
+  if (item === 28 && grade > 2) output.push([25, 0.006 * (grade - 2)])
   return output
 }
 
@@ -138,7 +132,9 @@ export function replacementDesk() {
     budget[25] = (0.35 * total) / p.price[25]
     budget[26] = (0.65 * total) / p.price[26]
     const net = b.businesses?.情報通信
-    const automation = b.equipment?.情報通信?.levels.automation ?? 1
+    const automation = efficiencyGrade(
+      b.equipment?.情報通信?.levels.automation ?? 1,
+    )
     if (net && net.state !== '閉鎖' && !net.arrears && automation > 1) {
       const data = Math.min(
         0.018 * Math.max(0, net.reserves - (net.payroll ?? 0)),

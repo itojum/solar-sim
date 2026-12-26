@@ -94,7 +94,7 @@ it('treats level-zero automatic docks as absent when qualifying reconstruction',
   const mine = found(w, f, 'colony', 'moon', '自動化区', 0)
   mine.status = 'stable'
   mine.facilities[5] = { type: automatedYard, level: 0 }
-  expect(shipyardRequirement(mine, f)).toMatch(/自動化/)
+  expect(shipyardRequirement(mine, f)).toMatch(/効率レベル/)
   expect(quoteYard(w, mine)).toBe(0)
   mine.facilities[5].level = 1
   reviewYard(w, mine, f)

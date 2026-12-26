@@ -6,7 +6,7 @@ import { moons, parentOf } from '../data/moons'
 import { environments } from '../data/environments'
 import { radius } from '../render/physical'
 import { settlement, conditions } from '../sim/environment'
-import { bodies, resourceNames, resources, techNames } from '../sim/core'
+import { bodies, resourceNames, resources, levelName } from '../sim/core'
 import type { World } from '../sim/types'
 import { amount, colors, names, planets } from './common'
 import { periodLabel, thumbnail } from './Satellites'
@@ -45,7 +45,7 @@ export function SatelliteAtlas({ w, initial = '', inspect }: Props) {
         tech = settlement(id, f)
       const missing = (['life', 'mining', 'terraform'] as const)
         .filter((t) => conditions[id][t] > f.tech[t])
-        .map((t) => techNames[t] + ' Lv.' + conditions[id][t])
+        .map((t) => levelName(t, conditions[id][t]))
         .join('、')
       const values = [
         names[id],

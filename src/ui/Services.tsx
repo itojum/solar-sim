@@ -1,7 +1,7 @@
 import { Note } from './Note'
 import type { Base, World } from '../sim/types'
 import { services } from '../sim/services'
-import { techs, techNames } from '../sim/core'
+import { techs, techNames, levelMark } from '../sim/core'
 import { creditAmount, headcount, percentPoints } from './credits'
 import './demography.css'
 
@@ -132,7 +132,7 @@ export function LocalLevels({ b, w }: { b: Base; w: World }) {
           <div key={t}>
             {techNames[t]}{' '}
             <b>
-              {local.levels[t]} / {f.tech[t]}
+              {levelMark(t, local.levels[t])} / {levelMark(t, f.tech[t])}
             </b>
             <progress
               aria-label={techNames[t] + 'の普及進捗'}

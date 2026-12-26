@@ -1,3 +1,4 @@
+import { efficiencyGrade } from '../data/efficiency'
 import { localTech, localFaction } from './localTech'
 import { hold, fillDepot, onboard } from './depot'
 import {
@@ -624,7 +625,7 @@ function shipOrder(
   const risk = voyageRisk(w, preview)
   expenses +=
     ((r.arrive - r.depart) * (0.03 + 0.0002 * quantity)) /
-      (localTech(from, f).automation ?? 1) +
+      efficiencyGrade(localTech(from, f).automation ?? 1) +
     (from.plant.price[item] * quantity * 0.06 * days) / YEAR
   const contract = makeContract(
     w,

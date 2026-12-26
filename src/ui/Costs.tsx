@@ -1,9 +1,17 @@
+import { eraOf, levelIn, maxLevel } from '../data/technology'
 import { creditAmount as quantity } from './credits'
 import { workRate, tightness } from '../sim/construction'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { industrySummary } from '../sim/industry'
 import type { Goods, Base, Faction, Ship, Tech } from '../sim/types'
-import { resources, resourceNames, techs, techNames } from '../sim/core'
+import {
+  resources,
+  resourceNames,
+  techs,
+  techNames,
+  levelMark,
+  levelName,
+} from '../sim/core'
 import { tree, missing, nextNode } from '../sim/technology'
 import { monthlyMaintenance, nextInvestment } from '../sim/facilities'
 import { siteUnits } from '../sim/building'
@@ -283,10 +291,11 @@ export function Technology({
       <h3>
         実用技術
         <span>
-          {techs.reduce((n, k) => n + f.tech[k], 0)} / {techs.length * 5}
+          {techs.reduce((n, k) => n + f.tech[k], 0)} /{' '}
+          {techs.reduce((n, k) => n + maxLevel(k), 0)}
         </span>
       </h3>
-      {t && f.tech[t] < 5 && (
+      {t && f.tech[t] < maxLevel(t) && (
         <div className="researchProject">
           研究中 ・ {nextNode(f, t)?.title}{' '}
           <b>{Math.min(100, Math.floor(f.research * 100))}%</b>
@@ -298,7 +307,8 @@ export function Technology({
         <button key={k} className="factionRow" onClick={() => inspect(k)}>
           {techNames[k]}{' '}
           <time>
-            Lv.{f.tech[k]}　{tree[k].levels[f.tech[k] - 1]}
+            {k === 'automation' ? '' : 'Lv.' + f.tech[k] + '　'}
+            {tree[k].levels[f.tech[k] - 1]}
           </time>
           <ChevronRight />
         </button>
@@ -326,12 +336,12 @@ export function TechPage({
       </button>
       <h3>
         {techNames[field]}
-        <span>Lv.{level}</span>
+        <span>{levelMark(field, level)}</span>
       </h3>
       <p>{item.effect}</p>
       {item.levels.map((label, i) => (
         <div className="pair" key={label}>
-          Lv.{i + 1}
+          {levelMark(field, i + 1)}
           <b
             style={{
               color:
@@ -347,17 +357,21 @@ export function TechPage({
           </b>
         </div>
       ))}
-      {level < 5 && (
+      {level < maxLevel(field) && (
         <p>
           次段階 ・ {item.levels[level]}
           <br />
           {req.length
             ? '必要技術 ・ ' +
-              req.map((j) => techNames[j] + ' Lv.' + level).join('、')
+              req
+                .map((j) =>
+                  levelName(j, levelIn(j, eraOf(field, level + 1) - 1)),
+                )
+                .join('、')
             : '研究条件を達成'}
         </p>
       )}
-      {f.project === field && level < 5 && (
+      {f.project === field && level < maxLevel(field) && (
         <div className="researchProject">
           研究中 ・ {Math.min(100, Math.floor(f.research * 100))}%
           <progress value={f.research} max={1} />

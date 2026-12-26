@@ -1,3 +1,5 @@
+import { axisKeys } from '../data/values'
+import type { Tech, Values } from './types'
 import {
   research,
   missing,
@@ -5,9 +7,10 @@ import {
   insight,
   nextNode,
   selectProject,
+  researchTaste,
   studyCost,
 } from './technology'
-import { nodes } from '../data/technology'
+import { nodes, eraOf, maxLevel, totalStudies } from '../data/technology'
 import { upgradeResearchSave } from './researchSave'
 import { relationKey } from './core'
 import { it, expect } from 'vitest'
@@ -19,7 +22,7 @@ it('can research all ten branches without skipping supporting technologies', () 
     f = w.factions.f0,
     home = w.bases[f.capitalId]
   const k = f.knowledge!
-  for (let i = 0; i < 240; i++) {
+  for (let i = 0; i < totalStudies; i++) {
     f.research = 1
     const old = { ...k.count }
     const t = f.project!
@@ -27,9 +30,9 @@ it('can research all ten branches without skipping supporting technologies', () 
     research(w, f, [home])
     expect(k.count[t]).toBe(old[t] + 1)
   }
-  expect(techs.every((t) => k.levels[t] === 5)).toBe(true)
+  expect(techs.every((t) => k.levels[t] === maxLevel(t))).toBe(true)
   for (let i = 0; i < 10; i++) research(w, f, [home])
-  expect(techs.every((t) => f.tech[t] === 5)).toBe(true)
+  expect(techs.every((t) => f.tech[t] === maxLevel(t))).toBe(true)
 })
 it('retains legacy research, caps migration at available beds and stops labs without power', () => {
   const w = createWorld(22),
@@ -59,7 +62,7 @@ it('prioritizes power shortages and keeps discoveries separate from installed eq
   insight(w, f, 'propulsion')
   expect(f.knowledge!.levels.propulsion).toBe(before + 1)
   expect(f.tech.propulsion).toBe(before)
-  expect(nodes).toHaveLength(250)
+  expect(nodes).toHaveLength(280)
 })
 it('preserves partial research when loading a previous generation save', () => {
   const w = createWorld(2026),
@@ -127,4 +130,67 @@ it('preserves completed tiers and defers unfinished designs across the 170-node 
   expect(f.research).toBe(0)
   expect(k.partial['life-3-3']).toBe(0.375)
   expect(f.tech.life).toBe(2)
+})
+it('lets the character of a nation decide which fields it studies first', () => {
+  const plain = Object.fromEntries(axisKeys.map((k) => [k, 50])) as Values
+  for (const t of techs)
+    expect(researchTaste(plain, t)).toEqual({ factor: 1, trait: '' })
+  // Average studies known per field while a nation works undisturbed. It
+  // tells which fields come first, although all are learned in the end.
+  const course = (change: Partial<Values>) => {
+    const w = createWorld(2026),
+      f = w.factions.f0,
+      home = w.bases[f.capitalId]
+    Object.assign(f.values, plain, change)
+    const seen = new Set<string>()
+    const count = {} as Record<Tech, number>
+    for (let i = 0; i < 110; i++) {
+      f.research = 1
+      research(w, f, [home])
+      seen.add(f.knowledge!.reason!)
+      for (const t of techs)
+        count[t] = (count[t] ?? 0) + f.knowledge!.count[t] / 110
+    }
+    return { count, reasons: [...seen].join() }
+  }
+  const settlers = course({ expansion: 95 }),
+    homebodies = course({ expansion: 5 }),
+    scholars = course({ science: 95, welfare: 10 }),
+    carers = course({ welfare: 95 }),
+    soldiers = course({ military: 95 })
+  expect(settlers.count.terraform).toBeGreaterThan(homebodies.count.terraform)
+  expect(settlers.count.propulsion).toBeGreaterThan(homebodies.count.propulsion)
+  expect(scholars.count.automation).toBeGreaterThan(carers.count.automation)
+  expect(carers.count.medicine).toBeGreaterThan(scholars.count.medicine)
+  expect(soldiers.count.weapons).toBeGreaterThan(carers.count.weapons)
+  expect(settlers.reasons).toContain('拡張の国柄')
+})
+it('keeps every field level even for the most one-sided nations', () => {
+  const w = createWorld(2026),
+    f = w.factions.f0,
+    home = w.bases[f.capitalId],
+    k = f.knowledge!
+  const generation = (t: Tech) => eraOf(t, k.levels[t])
+  for (const key of axisKeys)
+    for (const value of [0, 100]) {
+      for (const x of axisKeys) f.values[x] = 50
+      f.values[key] = value
+      for (const t of techs) {
+        k.count[t] = k.levels[t] = f.tech[t] = 1
+        delete k.proof[t]
+      }
+      k.partial = {}
+      delete f.project
+      f.project = selectProject(w, f, [home])
+      while (f.project) {
+        f.research = 1
+        research(w, f, [home])
+        const reached = techs.map(generation)
+        expect(
+          Math.max(...reached) - Math.min(...reached),
+          key + value,
+        ).toBeLessThanOrEqual(2)
+        if (Math.min(...reached) === 5) break
+      }
+    }
 })

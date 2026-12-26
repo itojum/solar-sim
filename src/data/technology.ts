@@ -1,8 +1,14 @@
 import type { Tech } from '../sim/types'
+import {
+  efficiencyEra,
+  efficiencyLabel,
+  matchingEfficiency,
+  maxEfficiency,
+} from './efficiency'
 type Branch = {
   needs: Tech[]
   effect: string
-  levels: [string, string, string, string, string]
+  levels: string[]
 }
 export const tree: Record<Tech, Branch> = {
   propulsion: {
@@ -68,18 +74,15 @@ export const tree: Record<Tech, Branch> = {
   },
   automation: {
     needs: ['navigation'],
-    effect: '建設と保守の負担を軽減',
-    levels: [
-      '産業ロボット',
-      '遠隔整備',
-      '自動組立',
-      '自律保守',
-      '無人製造ライン',
-    ],
+    effect: '少ない人員での操業、生産能力の向上、建設と保守の負担軽減',
+    levels: Array.from({ length: maxEfficiency }, (_, i) =>
+      efficiencyLabel(i + 1),
+    ),
   },
   medicine: {
     needs: ['life'],
-    effect: '予防医学で公衆衛生が向上。医療設備の更新で治療・効率・環境適応・老化抑制が向上',
+    effect:
+      '予防医学で公衆衛生が向上。医療設備の更新で治療・効率・環境適応・老化抑制が向上',
     levels: ['救急医療', '遠隔診断', '放射線医療', '低重力医療', '再生医療'],
   },
   shipbuilding: {
@@ -137,7 +140,12 @@ const studies: Record<Tech, string[]> = {
     '生遠隔操作 社高等教育 社専門資格',
     '生精密位置決め 生機械視覚 社職業転換教育',
     '軍故障診断 生保全ロボット 社予防保全規格',
-    '生適応制御 社自動化監査 社生涯教育',
+    '生適応制御 社省人化監査 社生涯教育',
+    '生工程自己診断 生群ロボット協調 社遠隔就労制度',
+    '生自律段取り替え 生需要連動操業 社無人操業免許',
+    '生設備自己修復 生自律工程設計 社技能継承記録',
+    '生工場自己拡張 生完全資源循環 社自律企業監督',
+    '生自己複製設備 生分子組立 社労働時間再設計',
   ],
   medicine: [
     '社遠隔診療網 社医療資格認証 軍救難医療',
@@ -160,7 +168,7 @@ const studies: Record<Tech, string[]> = {
 }
 // Two additional prerequisites for each generation. Prefix denotes track.
 // Persisted IDs 0,1,2,3 belong to the original three studies and the design.
-const additions: Record<Tech, [string, string, string, string]> = {
+const additions: Record<Tech, string[]> = {
   propulsion: [
     '生極低温流体移送 生炉心耐久試験',
     '生高温水素流路 生傾斜機能材料',
@@ -202,6 +210,11 @@ const additions: Record<Tech, [string, string, string, string]> = {
     '生組立誤差補正 生協働ロボット',
     '生設備状態推定 生交換部品自動搬送',
     '生無人品質検査 社自律設備責任制度',
+    '生触覚把持学習 軍制御系防護',
+    '生工程間自動物流 軍供給網冗長化',
+    '生微細欠陥修復 生自律保全計画',
+    '生無人試作検証 軍自律系監視',
+    '生原子精度計測 社所得分配制度',
   ],
   medicine: [
     '社予防医学 社AI診断支援',
@@ -239,6 +252,9 @@ export type Node = {
   title: string
   field: Tech
   tier: number
+  // Generation 1 to 5 in which the study belongs, equal to the tier except
+  // for efficiency, whose ten levels are spread over the five generations.
+  era: number
   step: number
   track: Track
   parents: string[]
@@ -246,6 +262,14 @@ export type Node = {
 }
 export const keyOf = (t: Tech, tier: number, step = designStep) =>
   t + '-' + tier + '-' + [0, 1, 2, 4, 5, 3][step]
+export const maxLevel = (t: Tech) => tree[t].levels.length
+export const eraOf = (t: Tech, level: number) =>
+  t === 'automation' ? efficiencyEra[level] : level
+// Level of a field that matches generation 1 to 5 of the others.
+export const levelIn = (t: Tech, era: number) =>
+  t === 'automation' ? matchingEfficiency[era] : era
+// Lab months of one study, before the surcharge of its generation.
+const efficiencyCost = [0, 0, 3.5, 4.5, 7, 9.5, 12, 15, 20, 25, 31]
 export const catalog: Record<string, Node> = {}
 export const paths = {} as Record<Tech, Node[]>
 for (const t of Object.keys(tree) as Tech[]) {
@@ -257,7 +281,7 @@ for (const t of Object.keys(tree) as Tech[]) {
       : t === 'life' || t === 'medicine' || t === 'terraform'
         ? '社会'
         : '生産'
-  for (let level = 1; level <= 5; level++) {
+  for (let level = 1; level <= maxLevel(t); level++) {
     const units =
       level === 1
         ? []
@@ -271,19 +295,30 @@ for (const t of Object.keys(tree) as Tech[]) {
           ? []
           : k
             ? [keyOf(t, level, k - 1)]
-            : [t, ...tree[t].needs].map((x) => keyOf(x, level - 1))
+            : [
+                keyOf(t, level - 1),
+                ...tree[t].needs.map((x) =>
+                  keyOf(x, levelIn(x, eraOf(t, level) - 1)),
+                ),
+              ]
       const node: Node = {
         id,
         title: k === designStep ? tree[t].levels[level - 1] : units[k].slice(1),
         field: t,
         tier: level,
+        era: eraOf(t, level),
         step: k,
         track:
           k === designStep
             ? field
             : tracks.find((a) => a.startsWith(units[k][0]))!,
         parents,
-        cost: level === 1 ? 0 : (level - 1) * (k === designStep ? 6 : 4),
+        cost:
+          level === 1
+            ? 0
+            : t === 'automation'
+              ? efficiencyCost[level] * (k === designStep ? 1.5 : 1)
+              : (level - 1) * (k === designStep ? 6 : 4),
       }
       catalog[id] = node
       path.push(node)
@@ -299,7 +334,8 @@ for (const n of nodes) {
     const parent = catalog[p]
     if (
       !parent ||
-      parent.tier * stepsPerTier + parent.step >= n.tier * stepsPerTier + n.step
+      parent.era * stepsPerTier + parent.step >=
+        n.era * stepsPerTier + n.step + (p.startsWith(n.field) ? 99 : 0)
     )
       throw Error('不正な前提 ' + p)
     ;(successors[p] ??= []).push(n)
