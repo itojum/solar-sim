@@ -7,7 +7,7 @@ import { materialOrders, repairUnits } from './facilities'
 import { compileMethod, learnCluster, replacementDesk } from './process'
 import { produceGrade } from './quality'
 import { staffingRatio } from './automation'
-import { methodTech, installedTech, methodAutomation } from './methods'
+import { methodTech, methodAutomation } from './methods'
 import { recoverOxygen, breathe } from './localSupply'
 import { priority, attainable } from './households'
 import { basicDemand, forecastUse, localQuote } from './planning'
@@ -22,6 +22,8 @@ import {
 } from './factories'
 import { createAllocation } from './allocation'
 import { spoilDock } from './dockParts'
+import { pantryDays, shelfLife, storageDecay } from './spoilage'
+import { rations } from './materialId'
 import { initializeCosts, mixProduction, updateProductionCost } from './costing'
 import type { Plant } from './accounts'
 import { resources, clamp } from './core'
@@ -92,9 +94,9 @@ function good(
               : 1)
   const spoilage =
     name === '食料'
-      ? 0.075
+      ? 30 / 365
       : name === '加工食品'
-        ? 0.036
+        ? 0
         : name === '医薬品'
           ? 0.018
           : gas
@@ -118,6 +120,8 @@ function good(
 }
 
 export function retention(i: number, days: number) {
+  // A load of food holds every age up to its shelf life.
+  if (i === 3) return Math.max(0, 1 - Math.max(0, days) / shelfLife)
   return (1 - products[i].spoilage) ** (Math.max(0, days) / 30)
 }
 
@@ -848,6 +852,9 @@ export function manufacture(
     const target = (p.target[i] =
       Math.max(local, enabled[i] ? normal[i] * lines * 0.12 : 0) * months +
       commitments[i] +
+      (i === rations && b.kind !== 'city' && !b.unmanned
+        ? (basicDemand(b, 3, 0) / 30) * pantryDays
+        : 0) +
       // Hold a full cargo for merchants, one month of which is ordered above.
       (cargoMonths - 1) * (init ? 0 : (p.inquiries?.[i] ?? 0)))
     plans[i] = init && enabled[i] ? estimates[i] : 0
@@ -855,7 +862,13 @@ export function manufacture(
       p.price[i] = product.price
       // Earth inherits installed stocks. A founding mission brings starter
       // consumables, not a fully stocked industrial distribution network.
-      p.stock[i] = target * (b.kind === 'city' ? 0.63 : domestic[i] ? 0.16 : 0)
+      p.stock[i] =
+        target *
+        (b.kind === 'city' || (i === rations && b.kind === 'station')
+          ? 0.63
+          : domestic[i]
+            ? 0.16
+            : 0)
     }
   }
   // A closed dock with a live inquiry bids for a starter lot. This
@@ -871,13 +884,14 @@ export function manufacture(
     }
   }
   if (!init) for (const m of [p.made, p.inputs, p.used]) m.fill(0, 5)
+  // Already taken from the store during the period
+  if (!init) p.used[rations] = p.rations ?? 0
   allocation.order(b, p, init)
   initializeCosts(p)
   offers(b, p, init)
   const capacity =
     operatingUnits(b, f) * (1 - b.damage) * (b.blockade ? 0.55 : 1)
-  const preservation = 1 / (1 + 0.17 * (installedTech(b, 0, f).life - 1))
-  const storage = (b.stock.energy > 0 ? preservation : 2) * (1 + b.damage)
+  const storage = storageDecay(b, f)
   const spare = 0.2 + f.values.trade * 0.005
   for (let i = 5; i < 40; i++) {
     const product = products[i],

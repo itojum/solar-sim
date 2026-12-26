@@ -51,7 +51,13 @@ export function violations(w: World): string[] {
       at + '巨大惑星の本体に地上拠点',
     )
     for (const r of resources)
-      within(b.stock[r], 0, b.reserves[r] * 1.01, at + '在庫 ' + r)
+      // Food above a lowered target stays until it is eaten or decays.
+      within(
+        b.stock[r],
+        0,
+        r === 'food' ? Number.MAX_VALUE : b.reserves[r] * 1.01,
+        at + '在庫 ' + r,
+      )
   }
   for (const f of sovereign(w)) {
     const budget = f.budget

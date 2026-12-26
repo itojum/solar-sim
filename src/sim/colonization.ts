@@ -1,3 +1,4 @@
+import { pantry } from './spoilage'
 import { localTech } from './localTech'
 import { outline } from './economy'
 import { jobUnits } from './building'
@@ -99,7 +100,9 @@ export function fundExpedition(
       origin.kind === 'colony' &&
       resources.some(
         (r) =>
-          origin.stock[r] - total[r] <
+          origin.stock[r] +
+            (r === 'food' ? pantry(origin) : 0) -
+            total[r] <
           origin.reserves[r] * (r === 'metal' || r === 'fuel' ? 0.15 : 0.25),
       )
     )
