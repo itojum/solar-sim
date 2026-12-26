@@ -4,6 +4,7 @@ import {
   matchingEfficiency,
   maxEfficiency,
 } from '../data/efficiency'
+import { cargoMonths, exportStore } from './exports'
 import { diggingAt } from './ore'
 import { governmentBids } from './procurement'
 import { material } from './materialId'
@@ -750,9 +751,11 @@ function forecast(b: Base, f: Faction, lines: number, init: boolean) {
     }
   requirements(wanted, enabled)
   commitments.fill(0)
-  if (b.supplyOrders) {
+  const inquiries = init ? undefined : p.inquiries
+  if (b.supplyOrders || inquiries) {
     for (let i = 0; i < 40; i++)
-      commitments[i] = Math.max(0, b.supplyOrders[i] ?? 0)
+      commitments[i] =
+        Math.max(0, b.supplyOrders?.[i] ?? 0) + (inquiries?.[i] ?? 0)
     // Finished-goods contracts also require inputs from every local stage.
     requirements(commitments, enabled)
   }
@@ -852,7 +855,9 @@ export function manufacture(
     // Build only one shipment of firm orders into the safety stock.
     const target = (p.target[i] =
       Math.max(local, enabled[i] ? normal[i] * lines * 0.12 : 0) * months +
-      commitments[i])
+      commitments[i] +
+      // Hold a full cargo for merchants, one month of which is ordered above.
+      (cargoMonths - 1) * (init ? 0 : (p.inquiries?.[i] ?? 0)))
     plans[i] = init && enabled[i] ? estimates[i] : 0
     if (init) {
       p.price[i] = product.price
@@ -1096,11 +1101,22 @@ export function manufacture(
       ? 0.28 * base + 0.48 * p.productionCost![i] + 0.24 * basis
       : 0.45 * base + 0.55 * basis
     const pressure = clamp(1.82 / (0.4 + stockRatio) + 1.5 * shortage, 5, 0.38)
-    const quote = clamp(
-      (anchor * pressure) / (1 + 0.018 * Math.min(rivals, 10)),
-      base * 16,
-      base * 0.1,
-    )
+    const quoteAt = (pressure: number) =>
+      clamp(
+        (anchor * pressure) / (1 + 0.018 * Math.min(rivals, 10)),
+        base * 16,
+        base * 0.1,
+      )
+    let quote = quoteAt(pressure)
+    // Merchants short of a cargo bid no more than it is worth to them abroad.
+    // Above that, only the town's own shortage can raise the price.
+    const abroad = p.netback?.[i] ?? 0
+    const kept = p.target[i] - exportStore(b, i)
+    if (abroad > 0 && quote > abroad && kept < p.target[i]) {
+      const ratio = kept > 0 ? p.stock[i] / kept : 1
+      const own = quoteAt(clamp(1.82 / (0.4 + ratio) + 1.5 * shortage, 5, 0.38))
+      quote = Math.max(own, abroad)
+    }
     // Smooth scarcity only. Replace the previous freight component instead
     // of adding it again at each monthly closing.
     const exFreight = p.price[i] - (p.freight?.[i] ?? 0)

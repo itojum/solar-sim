@@ -1,3 +1,4 @@
+import { exportStore } from './exports'
 import { resources } from './core'
 import { products } from './products'
 import type { Base } from './types'
@@ -19,8 +20,10 @@ export function stock(b: Port, i: number) {
 }
 // Keep enough stock for security needs and the next production cycle.
 export function surplus(b: Port, i: number) {
-  const goal = b.plant.target[i]
-  if (!(goal > 0)) return 0
+  // What merchants asked for is theirs to take.
+  const cargo = exportStore(b, i)
+  const goal = b.plant.target[i] - cargo
+  if (!(goal + cargo > 0)) return 0
   const strategic = i === 13 || i >= 37
   // A yard elsewhere wants a handful of ship parts out of a great city's
   // thousands. Scarcity is for the price to settle, down to two fifths. The
@@ -36,7 +39,7 @@ export function surplus(b: Port, i: number) {
           ? 0.8
           : 0.7)
   const planned = Math.max(0, b.plant.used[i] - b.plant.made[i])
-  return Math.min(stock(b, i) - Math.max(floor, planned), 0.18 * goal)
+  return Math.min(stock(b, i) - Math.max(floor, planned), 0.18 * goal + cargo)
 }
 // Replace consumption before a warehouse is depleted, but never speculate
 // on idle stock. An expected incoming shipment covers the same order.
@@ -48,7 +51,7 @@ export function shortage(b: Port, i: number, pending = 0) {
 function storeGoal(b: Port, i: number) {
   return i < 5
     ? Math.min(b.reserves[resources[i]], b.plant.target[i])
-    : b.plant.target[i]
+    : b.plant.target[i] - exportStore(b, i)
 }
 // What a store lacks to be safe. Unlike the replenishment of current use,
 // this shrinks with every delivery, so it cannot be ordered twice.

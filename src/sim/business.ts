@@ -25,10 +25,12 @@ export function settleCash(b: Base, x: Business) {
   const gap = Math.min(due, Math.max(0, -cash))
   const repayment = due > 0 ? Math.min(x.arrears ?? 0, Math.max(0, cash)) : 0
   const left = Math.max(0, cash - repayment)
+  // Owners are paid after what the bank advanced on cargoes at sea.
+  const spare = left - (x.advanced ?? 0)
   const dividend = Math.max(
     0,
-    left - x.capacity!,
-    Math.min(left - 0.65 * x.capacity!, 0.25 * Math.max(0, x.profit)),
+    spare - x.capacity!,
+    Math.min(spare - 0.65 * x.capacity!, 0.25 * Math.max(0, x.profit)),
   )
   x.reserves = left - dividend
   if (dividend) payOwners(b, x, dividend)

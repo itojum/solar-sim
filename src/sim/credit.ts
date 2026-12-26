@@ -11,9 +11,11 @@ import { factoryItems, lifeSupport } from './factories'
 import { close, dischargeWages } from './business'
 import { marketAccess } from './tradeAccess'
 import { investor, invest } from './investment'
-import type { Base, World, Faction } from './types'
+import type { Base, Business, World, Faction } from './types'
 
 type Loan = {
+  // Advanced against goods at sea and repaid when the buyer pays.
+  cargo?: boolean
   bridge?: boolean
   // Quarters to repay, four years unless agreed otherwise.
   term?: number
@@ -207,6 +209,14 @@ function service(w: World, f: Faction) {
       }
       continue
     }
+    if (l.cargo) {
+      if (!collectCargo(b, x, l, bank)) bank.writeOff += l.balance
+      else if (l.balance > 1e-9) {
+        bank.loans += l.balance
+        bank.book[count++] = l
+      }
+      continue
+    }
     // Repayment starts when the factory opens.
     if (
       b &&
@@ -343,7 +353,7 @@ export function workout(w: World, b: Base) {
       const amount = Math.min(x.arrears, 0.4 * x.revenue, firmLimit(f))
       if (
         amount < 0.5 * x.arrears ||
-        bank.book.some((l) => l.base === b.id && l.name === name)
+        bank.book.some((l) => !l.cargo && l.base === b.id && l.name === name)
       )
         continue
       lend(f, amount)
@@ -643,7 +653,7 @@ export function projectCredit(
   )
     return 0
   const old = bank.book.find(
-    (l) => !l.home && l.base === b.id && l.name === name,
+    (l) => !l.home && !l.cargo && l.base === b.id && l.name === name,
   )
   if (old && (old.bridge || old.missed)) return 0
   return Math.max(0, firmLimit(f) * (1 - bank.stress) - (old?.balance ?? 0))
@@ -656,10 +666,75 @@ export function borrowForProject(
   // Buildings and heavy equipment are financed over ten years.
   term: number | undefined = 40,
 ) {
-  advance(f, (l) => !l.home && l.base === b.id && l.name === name, {
+  advance(f, (l) => !l.home && !l.cargo && l.base === b.id && l.name === name, {
     ...contract(b, f.bank!, name, amount),
     term,
   })
+}
+
+// A buyer on another body pays when the ship arrives, months after the maker
+// has paid its workers. Banks advance part of the invoice meanwhile. Called
+// before each closing: receipts first bring the debt back to its cover, then
+// a firm short of cash for wages and materials may draw what is still free.
+const cargoCover = 0.7
+export function advanceCargo(
+  b: Base,
+  f: Faction,
+  name: string,
+  x: Business,
+  materials: number,
+) {
+  const bank = f.bank
+  if (!bank) return
+  let afloat = 0
+  for (const i of factoryItems(name)) afloat += b.plant?.afloat?.[i] ?? 0
+  if (!(afloat > 0) && !x.advanced) return
+  const mine = (l: Loan) => !!l.cargo && l.base === b.id && l.name === name
+  const old = bank.book.find(mine)
+  let balance = old?.balance ?? 0
+  const limit = cargoCover * afloat
+  if (old && balance > limit) {
+    const paid = Math.min(balance - limit, Math.max(0, x.reserves))
+    x.reserves -= paid
+    old.balance = balance -= paid
+    bank.cash += paid
+    bank.loans -= paid
+  }
+  const need =
+    (x.payroll ?? 0) + (x.arrears ?? 0) + materials - Math.max(0, x.reserves)
+  if (!bank.crisis && !b.blockade && !old?.missed && x.state !== '閉鎖') {
+    const amount = Math.min(
+      need,
+      limit - balance,
+      firmLimit(f) * (1 - bank.stress),
+    )
+    if (amount > 0) {
+      advance(f, mine, { ...contract(b, bank, name, amount), cargo: true })
+      x.reserves += amount
+      balance += amount
+    }
+  }
+  x.advanced = balance > 1e-9 ? balance : undefined
+}
+// Interest each quarter. Goods lost at sea leave a debt without cover, which
+// is written off after a year without repayment.
+function collectCargo(
+  b: Base | undefined,
+  x: Business | undefined,
+  l: Loan,
+  bank: Bank,
+) {
+  if (!b || !x || b.status === 'abandoned' || x.state === '閉鎖') return false
+  const interest = l.balance * l.rate * quarter
+  const paid = Math.min(Math.max(0, x.reserves), interest)
+  x.reserves -= paid
+  bank.cash += paid
+  let afloat = 0
+  for (const i of factoryItems(l.name)) afloat += b.plant?.afloat?.[i] ?? 0
+  l.missed = l.balance > cargoCover * afloat + 1e-9 ? l.missed + 1 : 0
+  if (l.missed < 4) return true
+  x.advanced = undefined
+  return false
 }
 
 export function creditMonth(w: World) {
