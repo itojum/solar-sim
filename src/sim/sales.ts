@@ -35,14 +35,17 @@ export function deliver(
   ;(s.landed ??= row())[i] += dispatched
   ;(s.paid ??= row())[i] += accepted
 }
-// Closed firms lose their goods, ashore and at sea, to the local merchants.
+// Closed firms lose their goods ashore to the local merchants. Cargoes at sea
+// remain theirs until they land (see settleEstate).
 export function forfeit(b: Base, items: readonly number[]) {
   const s = b.enterpriseStock
   if (!s) return
   for (const i of items) {
     s.quantity[i] = s.value[i] = 0
-    if (s.transit) s.transit[i] = s.transitValue![i] = 0
   }
+}
+export function hasCargo(b: Base, items: readonly number[]) {
+  return items.some((i) => (b.enterpriseStock?.transit?.[i] ?? 0) > 0)
 }
 // Share of the cargoes at sea that belongs to the local maker.
 export function cargoShare(b: Base, i: number) {
@@ -121,6 +124,7 @@ export function sellOutput(b: Base, name: string, items: readonly number[]) {
     inventory = 0,
     soldCost = 0,
     opening = 0,
+    transit = 0,
     writeOff = 0
   let madeCost = 0
   for (const i of items)
@@ -158,7 +162,7 @@ export function sellOutput(b: Base, name: string, items: readonly number[]) {
       revenue += cargo.sold * price
       soldCost += cargo.cost
     }
-    inventory += ledger.transitValue?.[i] ?? 0
+    transit += ledger.transitValue?.[i] ?? 0
     if (empty) {
       writeOff += cost + produced
       ledger.quantity[i] = ledger.value[i] = 0
@@ -183,10 +187,12 @@ export function sellOutput(b: Base, name: string, items: readonly number[]) {
     // Whatever the maker did not own belonged to the merchants.
     ledger.shipped[i] = Math.max(0, ledger.shipped[i] - sold)
   }
+  inventory += transit
   return {
     revenue,
     soldCost,
     inventory,
+    transit,
     stockChange: inventory - opening,
     cost: soldCost + writeOff + (active ? 0 : wages),
   }
@@ -197,4 +203,8 @@ export function recordSales(x: Business, sales: ReturnType<typeof sellOutput>) {
   x.soldCost = sales.soldCost
   x.inventory = sales.inventory
   x.stockChange = sales.stockChange
+  // Follows the largest cargo and forgets it over two years, so that the money
+  // is not paid out in the very month a ship lands.
+  const float = Math.max(sales.transit, (x.float ?? 0) * (1 - 1 / 24))
+  x.float = float > 1e-3 * (x.capacity ?? 0) ? float : undefined
 }

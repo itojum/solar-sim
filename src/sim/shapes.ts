@@ -56,6 +56,8 @@ export function layOutBusiness(x: Business): Business {
     outside: x.outside,
     raised: x.raised,
     advanced: x.advanced,
+    float: x.float,
+    wageClaim: x.wageClaim,
     robots: x.robots,
     pit: x.pit,
     newHire: x.newHire,

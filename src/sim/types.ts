@@ -127,6 +127,10 @@ export type Business = {
   raised?: number
   // Owed to the bank until the buyers of goods at sea pay.
   advanced?: number
+  // Cost of goods lately at sea: the cash a firm needs until buyers pay.
+  float?: number
+  // Wages a closed firm still owes, payable from its cargoes when they land.
+  wageClaim?: number
   investor?: string
   // Work cells bought to cover posts nobody fills: units in service, book value,
   // and the fraction of posts they cover.

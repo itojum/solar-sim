@@ -338,7 +338,7 @@ export function economy(b: Base, day: number) {
     s.fuel += idle * cost.fuel
     const lost = idle * (cost.energy / refiningInput(b))
     if (!b.unmanned) {
-      s.metal = clamp(s.metal + v.metal - lost, r.metal)
+      s.metal = clamp(s.metal + v.metal - lost, Math.max(metal, r.metal))
       b.production = Math.max(0, b.production - lost)
     }
   }
@@ -351,8 +351,11 @@ export function economy(b: Base, day: number) {
   const opened = pantry ? Math.min(missing, pantry[rations]) : 0
   if (opened) pantry![rations] -= opened
   const famine = missing - opened
-  s.water = clamp(s.water + v.water, r.water)
-  if (!b.unmanned && !idle) s.metal = clamp(s.metal + v.metal, r.metal)
+  // Imports may lift a store above its size. It is used up before the wells and
+  // mines go back to work.
+  s.water = clamp(s.water + v.water, Math.max(water - householdWater, r.water))
+  if (!b.unmanned && !idle)
+    s.metal = clamp(s.metal + v.metal, Math.max(metal, r.metal))
   s.energy = clamp(s.energy + v.energy + b.energyDelta, r.energy)
   // A smaller target stops new storage. Food already in store only decays.
   s.food = clamp(s.food + v.food + b.foodDelta, Math.max(food, r.food))

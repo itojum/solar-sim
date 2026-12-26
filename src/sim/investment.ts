@@ -128,7 +128,8 @@ export function commission(w: World, b: Base, f: Faction, project: Project) {
     reason: project.investor
       ? project.investor + 'の出資で新規参入'
       : '現地の設備・資材で新規参入',
-    arrears: old?.arrears ?? 0,
+    // Whoever reopens a plant takes over its cargoes and what it owes on them.
+    arrears: (old?.arrears ?? 0) + (old?.wageClaim ?? 0),
     ...(seed.held && { outside: seed.held }),
   })
 }

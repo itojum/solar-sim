@@ -3,7 +3,7 @@ import { dismiss } from './employment'
 import { corporateTax, incomeRate } from './tax'
 import { record } from './core'
 import { factoryItems } from './factories'
-import { forfeit, recordSales, type sellOutput } from './sales'
+import { forfeit, hasCargo, recordSales, type sellOutput } from './sales'
 import { layOutBusiness } from './shapes'
 import type { Base, Business, World } from './types'
 
@@ -24,9 +24,17 @@ export function settleCash(b: Base, x: Business) {
     (x.subsidy ?? 0)
   const gap = Math.min(due, Math.max(0, -cash))
   const repayment = due > 0 ? Math.min(x.arrears ?? 0, Math.max(0, cash)) : 0
-  const left = Math.max(0, cash - repayment)
-  // Owners are paid after what the bank advanced on cargoes at sea.
-  const spare = left - (x.advanced ?? 0)
+  let left = Math.max(0, cash - repayment)
+  if (!due && x.arrears) {
+    // Former workers are owed their wages even if nobody is on the payroll now.
+    const paid = payWages(b, Math.min(x.arrears, left))
+    left -= paid
+    x.arrears -= paid
+    if (x.arrears <= 1e-9) x.arrears = x.delinquent = 0
+  }
+  // Owners are paid after the cash that has to last until ships at sea land,
+  // and never out of what the bank advanced on them.
+  const spare = left - Math.max(x.advanced ?? 0, x.float ?? 0)
   const dividend = Math.max(
     0,
     spare - x.capacity!,
@@ -132,21 +140,28 @@ export function settleBusiness(
   return x
 }
 
+// Hand back wages to people who are no longer on the payroll.
+export function payWages(b: Base, amount: number) {
+  const groups = b.households?.groups
+  if (!(amount > 0) || !groups?.length) return 0
+  const recipient = groups[2]?.population ? groups[2] : groups[0]
+  recipient.savings += amount
+  return amount
+}
 // Liquidation proceeds are a priority claim, excluded from current production.
 export function dischargeWages(b: Base, x: Business) {
   const owed = x.arrears ?? 0
-  const groups = b.households?.groups
-  const paid = groups?.length ? Math.min(owed, x.reserves) : 0
-  if (paid && groups) {
-    const recipient = groups[2]?.population ? groups[2] : groups[0]
-    recipient.savings += paid
-    x.reserves -= paid
-  }
+  const paid = payWages(b, Math.min(owed, x.reserves))
+  x.reserves -= paid
   x.writtenOffWages = (x.writtenOffWages ?? 0) + owed - paid
   x.arrears = x.delinquent = 0
 }
 export function close(w: World, b: Base, name: string, x: Business) {
+  const before = x.writtenOffWages ?? 0
   if (x.arrears) dischargeWages(b, x)
+  // Its cargoes at sea are still to be paid for. The workers come first.
+  const unpaid = (x.writtenOffWages ?? 0) - before
+  if (unpaid > 0 && hasCargo(b, factoryItems(name))) x.wageClaim = unpaid
   const displaced = dismiss(b, x)
   x.closedDay = w.day
   x.state = '閉鎖'

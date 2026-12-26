@@ -1,6 +1,6 @@
 # 輸出向けの採掘
 
-宇宙に銅鉱山が根付かない問題の修正。仕様は[鉱石の引き合い](references/trade-and-logistics.md#鉱石の引き合い)と[積荷の前貸し](references/economy.md#銀行と投資)にある。
+宇宙に銅鉱山が根付かない問題の修正。仕様は[原材料の引き合い](references/trade-and-logistics.md#原材料の引き合い)と[積荷の前貸し](references/economy.md#銀行と投資)にある。
 
 ## 変更前の問題
 

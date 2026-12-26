@@ -1,9 +1,9 @@
 import { growPit } from './pits'
 import { plantLines } from './pitLines'
 import { clamp, resources } from './core'
-import { factoryFor } from './factories'
+import { facilityName, firstPlant } from './factories'
 import { installed } from './industry'
-import { mined } from './ore'
+import { raw } from './ore'
 import { bidPrice, depletion, open, shortage, type Port } from './portQuotes'
 import { normal, products, siteRestriction } from './products'
 import { canExport } from './stability'
@@ -11,11 +11,10 @@ import { separation } from './strategy'
 import { tariff } from './tariff'
 import type { World } from './types'
 
-// Merchants ask mining towns for ore that other bodies are short of. Without
+// Merchants ask mining towns for raw material that other bodies are short of. Without
 // this a town plans for its own few buyers, digs nothing to spare, and the first
 // cargo that would lead to a supply contract never exists. An inquiry is not a
 // sale: no money moves, and each voyage is still priced and refused on its own.
-const items = mined.filter((i) => i >= 5)
 // Merchants leave this margin for lost cargo, waiting and wrong estimates.
 const caution = 1.25
 // A town gathers this many months of output for one departure.
@@ -85,7 +84,7 @@ export function surveyExports(w: World) {
     b.plant.inquiries?.fill(0)
     b.plant.netback?.fill(0)
   }
-  for (const i of items) {
+  for (const i of raw) {
     const buyers: Buyer[] = []
     for (const port of ports) {
       const gap = shortage(port, i)
@@ -135,11 +134,15 @@ export function surveyExports(w: World) {
       if (!gap || siteRestriction(from, f, i)) continue
       // Ask for a little more than the present mine can dig, so that a paying
       // one has a reason to grow. Contracts already signed are counted apart.
-      const name = factoryFor(i)!
+      const name = facilityName(from, i)!
       const p = from.plant
       // Automation and shifts can lift a working mine well above its size.
       const rated = Math.max(
-        installed(from) * normal[i] * plantLines(from, from.businesses?.[name]),
+        i < firstPlant
+          ? 0
+          : installed(from) *
+              normal[i] *
+              plantLines(from, from.businesses?.[name]),
         p.available?.[i] ?? 0,
       )
       const orders = (p.inquiries ??= Array<number>(15).fill(0))
@@ -157,7 +160,9 @@ export function surveyExports(w: World) {
         room += part
         value += part * net
       }
-      if (room > 0) growPit(w, from, i, name, room, value / room)
+      // Basic facilities are enlarged as public works instead.
+      if (room > 0 && i >= firstPlant)
+        growPit(w, from, i, name, room, value / room)
     }
   }
 }

@@ -391,7 +391,7 @@ export function productionMonth(w: World) {
     const owner = w.factions[b.ownerId]
     settleBasics(b, owner)
     reviewServices(b, true)
-    settleMerchants(b)
+    settleMerchants(b, owner)
     payFunds(w, b)
     remit(w, b)
   }

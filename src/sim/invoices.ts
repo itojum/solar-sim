@@ -6,7 +6,8 @@ import { resources } from './core'
 import { equipmentUpkeep, factoryUpkeep, maintenanceUnits } from './facilities'
 import { refiningInput } from './industry'
 import { material } from './materialId'
-import type { Base, World } from './types'
+import { settleEstate } from './credit'
+import type { Base, Faction, World } from './types'
 
 // Upkeep units of each owner. They are the same for every good on one bill.
 type Weights = { total: number; names: string[]; units: number[] }
@@ -153,7 +154,7 @@ export function payLocals(b: Base, amount: number) {
 // They paid the supplier and the duty on arrival, so the account starts in
 // the red and residents share what remains once the goods have been sold.
 // Exports that no maker entered in its books were theirs as well.
-export function settleMerchants(b: Base) {
+export function settleMerchants(b: Base, f: Faction) {
   const p = b.plant!
   let sales = -(p.ownSales ?? 0)
   for (let i = 0; i < 40; i++)
@@ -171,8 +172,15 @@ export function settleMerchants(b: Base) {
   const s = b.enterpriseStock
   if (s?.loaded || s?.landed)
     for (let i = 0; i < 40; i++) {
-      // Goods without a local maker.
-      settleCargo(s, i, 0, 0)
+      // Goods without a local maker, or whose maker has closed meanwhile.
+      const cargo = settleCargo(s, i, 0, 0)
+      if (cargo?.cost || cargo?.sold) {
+        const name = facilityName(b, i)
+        const x = name ? b.businesses?.[name] : undefined
+        const amount = cargo.sold * (p.salePrice?.[i] || p.price[i])
+        if (x?.state === '閉鎖') settleEstate(b, f, name!, x, amount)
+        else sales += amount
+      }
       if (s.paid?.[i]) {
         sales += s.paid[i] * (p.salePrice?.[i] || p.price[i])
         s.paid[i] = 0
