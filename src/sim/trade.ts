@@ -1,3 +1,4 @@
+import { consign } from './sales'
 import { agreement, agreedPrice, placeOrder } from './agreements'
 import { requestFreighter } from './shipyard'
 import {
@@ -175,6 +176,11 @@ type Leg = {
 function dispatch(w: World, leg: Leg) {
   const { origin, target, route, cost, order } = leg
   load(origin, order.cargo, cost)
+  consign(
+    origin,
+    resources.indexOf(order.resource),
+    order.cargo[order.resource],
+  )
   const ship = launch(
     w,
     'cargo',

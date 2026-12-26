@@ -13,6 +13,8 @@ export type SupplyLine = {
   quantity: number
   trips: number
   profit: number
+  // Days a hull is away on this route, the return included. Absent in old saves.
+  cycle?: number
   next: number
   misses: number
   seller: string
@@ -55,6 +57,7 @@ export function recordShipment(
   item: number,
   quantity: number,
   profit: number,
+  cycle?: number,
 ) {
   const demand = lineDemand(b, item)
   const key = lineKey(a, b, item)
@@ -77,6 +80,7 @@ export function recordShipment(
     quantity,
     trips: (old?.trips ?? 0) + 1,
     profit,
+    cycle: cycle ?? old?.cycle,
     next: w.day + interval,
     misses: 0,
   }

@@ -95,6 +95,16 @@ export function replacement(b: Base, x: Business, amount: number) {
   )
   a.pending = pending
 }
+// Pits are private investment like an extension, but the land around a town does
+// not limit them.
+export function bookPit(b: Base, x: Business, units: number, value: number) {
+  const pit = (x.pit ??= { units: 0, value: 0 })
+  pit.units += units
+  pit.value += value
+  const a = ledger(b)
+  a.stock += value
+  a.pending += value
+}
 // Robots are booked at the price paid, beside the other replacements.
 export function bookRobots(b: Base, value: number) {
   const a = ledger(b)
@@ -116,6 +126,14 @@ export function depreciate(b: Base) {
     const aged = wearRobots(x, wear, shock)
     a.legacyWear += aged
     a.legacyStock += x.robots?.value ?? 0
+    if (x.pit) {
+      const left = x.state === '閉鎖' ? 0 : (1 - shock) * (1 - 0.015 * wear)
+      a.depreciation += x.pit.value * (1 - left)
+      x.pit.units *= left
+      x.pit.value *= left
+      a.stock += x.pit.value
+      if (!(x.pit.units > 1e-6)) x.pit = undefined
+    }
     const base = x.capitalBase ?? 0
     if (base) {
       const left =

@@ -1,3 +1,4 @@
+import { raw } from './ore'
 import { exportStore } from './exports'
 import { resources } from './core'
 import { products } from './products'
@@ -22,7 +23,8 @@ export function stock(b: Port, i: number) {
 export function surplus(b: Port, i: number) {
   // What merchants asked for is theirs to take.
   const cargo = exportStore(b, i)
-  const goal = b.plant.target[i] - cargo
+  // The five basic stores are not enlarged for them.
+  const goal = b.plant.target[i] - (i < 5 ? 0 : cargo)
   if (!(goal + cargo > 0)) return 0
   const strategic = i === 13 || i >= 37
   // A yard elsewhere wants a handful of ship parts out of a great city's
@@ -45,9 +47,26 @@ export function surplus(b: Port, i: number) {
 // on idle stock. An expected incoming shipment covers the same order.
 export function shortage(b: Port, i: number, pending = 0) {
   const goal = storeGoal(b, i)
-  const replenish = Math.min(goal - stock(b, i), b.plant.used[i])
+  const replenish = Math.min(
+    goal + displaced(b, i) - stock(b, i),
+    b.plant.used[i],
+  )
   return Math.min(0.22 * goal, Math.max(depletion(b, i), replenish)) - pending
 }
+// Raw material from elsewhere may take the place of what a port digs itself. It then bids
+// no more than its own cost (see bidPrice), so it only changes over for a
+// cheaper delivery. The extra stock makes its own mine dig less next month.
+// Basic stores are normally full, above their target. They take a month more.
+export function displaced(b: Port, i: number) {
+  const { made, target } = b.plant
+  if (!raw.includes(i) || !(made[i] > 0) || stock(b, i) < safe * target[i])
+    return 0
+  return (
+    made[i] + (i < 5 ? Math.max(0, b.reserves[resources[i]] - target[i]) : 0)
+  )
+}
+// Share of the wanted store below which a port pays the market price.
+const safe = 0.68
 function storeGoal(b: Port, i: number) {
   return i < 5
     ? Math.min(b.reserves[resources[i]], b.plant.target[i])
@@ -56,7 +75,7 @@ function storeGoal(b: Port, i: number) {
 // What a store lacks to be safe. Unlike the replenishment of current use,
 // this shrinks with every delivery, so it cannot be ordered twice.
 export function depletion(b: Port, i: number) {
-  return 0.68 * storeGoal(b, i) - stock(b, i)
+  return safe * storeGoal(b, i) - stock(b, i)
 }
 
 // Set the invoice between delivered cost and the buyer's local replacement
@@ -80,7 +99,7 @@ export function bidPrice(b: Port, i: number) {
   )
   // A replenishment order is optional. Prefer a working local line when
   // delivered imports would cost more than replacing consumption ourselves.
-  if (stock(b, i) >= 0.68 * b.plant.target[i] && b.plant.made[i] > 0)
+  if (stock(b, i) >= safe * b.plant.target[i] && b.plant.made[i] > 0)
     return Math.min(bid, b.plant.productionCost?.[i] ?? bid)
   return bid
 }

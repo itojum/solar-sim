@@ -359,6 +359,8 @@ export function requestFreighter(
   size: Size,
   route?: Route,
   gain?: number,
+  // Ordered for later voyages rather than for a cargo that is left behind.
+  ahead = false,
 ): boolean {
   if (
     !ready(port) ||
@@ -382,7 +384,8 @@ export function requestFreighter(
   // Every cargo left on the quay today counts once. Hulls on order or on their
   // way home are set against them before another one is ordered.
   if (port.hails?.day !== w.day) port.hails = { day: w.day, count: 0 }
-  const hails = ++port.hails.count
+  // The planner has already set the whole fleet against its needs.
+  const hails = ahead ? Infinity : ++port.hails.count
   let count = 0,
     due = 0
   let obsolete: ParkedHull | undefined
@@ -390,6 +393,7 @@ export function requestFreighter(
     count++
     const wear = h.usage?.wear ?? 0
     if (
+      !ahead &&
       loadRatio(size, h) <= 1 + 1e-10 &&
       engineLimit(h.engine ?? f.tech.propulsion) >= minimumDV &&
       (route ? canServe(port, f, h, stress) : wear < 0.7)
@@ -399,7 +403,7 @@ export function requestFreighter(
       obsolete = h
   }
   for (const id in w.ships) {
-    if (due >= hails) break
+    if (ahead || due >= hails) break
     const s = w.ships[id]
     if (s.delivery && s.targetId === port.id) due++
     else if (s.freighter?.home === port.id && s.ownerId === port.ownerId) {
