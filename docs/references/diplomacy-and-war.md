@@ -160,3 +160,5 @@
 各国で毎月0.6%の確率で登場し、寿命が来ると亡くなる。
 
 関連コード: `src/sim/tariff.ts`、`src/sim/dutyPolicy.ts`、`src/sim/safeguard.ts`、`src/sim/treaties.ts`、`src/sim/sovereignty.ts`、`src/sim/politics.ts`
+
+実装メモ: [住民のいない国の消滅](../dissolve-states.md)
