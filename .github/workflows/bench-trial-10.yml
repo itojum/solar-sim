@@ -46,7 +46,7 @@ jobs:
           SEEDS: ${{ matrix.seeds }}
           YEARS: '10'
         run: |
-          options=(--rounds 5)
+          options=(--rounds 3)
           if [ "$YEARS" = 200 ]; then options=(--rounds 1 --together); fi
           {
             echo "main $(git -C bench/base rev-parse --short HEAD) → $BRANCH $(git -C bench/head rev-parse --short HEAD)"
