@@ -3,6 +3,7 @@ import { amount } from './common'
 import { headcount, percentPoints } from './credits'
 import { recruitment } from '../sim/immigration'
 import { Term } from './Research'
+import { FareShares } from './FareShares'
 import './demography.css'
 
 export function populationTotals(bases: Base[]) {
@@ -234,6 +235,9 @@ export function Demography({ bases, w }: { bases: Base[]; w: World }) {
             <small>選択範囲への移住希望者。約1年で減衰</small>
           </div>
         </div>
+      )}
+      {bases.every((b) => b.ownerId === bases[0].ownerId) && (
+        <FareShares f={w.factions[bases[0].ownerId]} />
       )}
       {paths.length > 0 && (
         <div className="censusRoutes">

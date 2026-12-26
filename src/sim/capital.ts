@@ -1,3 +1,4 @@
+import { wearRobots } from './robots'
 import { extension } from './basicCatalog'
 import type { Base, Business, Faction } from './types'
 import { material } from './materialId'
@@ -94,6 +95,11 @@ export function replacement(b: Base, x: Business, amount: number) {
   )
   a.pending = pending
 }
+// Robots are booked at the price paid, beside the other replacements.
+export function bookRobots(b: Base, value: number) {
+  const a = ledger(b)
+  a.legacyStock = (a.legacyStock ?? 0) + value
+}
 export function depreciate(b: Base) {
   const a = ledger(b)
   const shock = Math.max(0, b.damage - a.damage)
@@ -107,6 +113,9 @@ export function depreciate(b: Base) {
     const x = b.businesses[key],
       c = x.capital
     if (x.state !== '閉鎖') seedBook(x)
+    const aged = wearRobots(x, wear, shock)
+    a.legacyWear += aged
+    a.legacyStock += x.robots?.value ?? 0
     const base = x.capitalBase ?? 0
     if (base) {
       const left =

@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { createWorld, relationKey, step, type World } from './index'
 import { found } from './economy'
 import { emigrate, yearlyIntake, type Line } from './emigration'
+import { fareReasons, fareShares } from './fareShares'
 import { build, operateFacilities } from './facilities'
 import { supplySite } from './siteFixture'
 import { advanceTravel } from './travel'
@@ -21,9 +22,12 @@ const people = (w: World) =>
   Object.values(w.ships).reduce((n, s) => n + s.passengers, 0)
 const purse = (b: Base) =>
   b.households!.groups.reduce((n, g) => n + g.savings, 0)
+const reserves = (b: Base) =>
+  Object.values(b.businesses!).reduce((n, x) => n + x.reserves, 0)
 const travellers = (w: World) =>
   Object.values(w.ships).filter((s) => s.berths !== undefined)
 
+const hiring = { state: '稼働', profit: 1, reserves: 1e7, arrears: 0 } as const
 // A town on the Moon with vacant jobs and spare beds, belonging to f0.
 let running: World | undefined
 function setup() {
@@ -43,6 +47,9 @@ function setup() {
     vacancyRate: 0.2,
     unemployment: 0,
   }
+  host.businesses = {
+    鉄鉱山: { ...structuredClone(home.businesses!.鉄鉱山), ...hiring },
+  }
   host.capacity = 80000
   host.status = 'stable'
   host.stability = 90
@@ -61,7 +68,8 @@ describe('passenger lines to other worlds', () => {
     const { w, f, home, host } = s
     const before = people(w),
       savings = purse(home),
-      treasury = f.budget!.reserves
+      treasury = f.budget!.reserves,
+      cash = reserves(host)
     emigrate(w, f, [home])
     const ships = travellers(w)
     expect(ships.length).toBeGreaterThan(0)
@@ -75,12 +83,15 @@ describe('passenger lines to other worlds', () => {
     )
     const fares = ships.reduce((a, x) => a + x.fare! * x.passengers, 0)
     // Every coin that left the port is on board or was paid as a fare. The
-    // host treasury adds what the savings do not cover, at most half.
+    // nation and the firms of the town add their shares.
+    const { state, host: taken, firms, self } = fareShares(f, f)
     const paid = savings - purse(home) - aboard
     const aid = treasury - f.budget!.reserves
-    expect((paid + aid) / fares).toBeCloseTo(1, 6)
-    expect(aid / fares).toBeLessThanOrEqual(0.5)
-    expect(aid / f.budget!.reserves).toBeLessThan(0.07)
+    const hired = cash - reserves(host)
+    expect(state + taken + firms + self).toBeCloseTo(1, 12)
+    expect(paid / fares).toBeCloseTo(self, 6)
+    expect(aid / fares).toBeCloseTo(state + taken, 4)
+    expect(hired / fares).toBeCloseTo(firms, 6)
     expect(f.settlementBill ?? 0).toBeCloseTo(aid, 0)
     expect(home.liners!.cash).toBeGreaterThan(0)
     expect(home.liners!.cash).toBeLessThan(fares)
@@ -178,6 +189,102 @@ describe('passenger lines to other worlds', () => {
     expect(home.buildUntil).toBeGreaterThan(w.day)
     const bill = x.berth * x.away[0].seats
     expect((before - funds() - x.cash) / bill).toBeCloseTo(1, 5)
+  })
+})
+
+describe('who pays the fare', () => {
+  // Every other condition is the same. Only the nation's character differs.
+  const plain = {
+    welfare: 50,
+    trade: 50,
+    expansion: 50,
+    caution: 50,
+    military: 50,
+    autonomy: 50,
+    science: 50,
+    control: 50,
+  }
+  function nation(values: Partial<typeof plain> = {}, course?: string) {
+    const f = structuredClone(s.f)
+    f.values = { ...plain, ...values }
+    f.course = {
+      name: (course ?? '均衡財政') as '均衡財政',
+      since: 0,
+      until: 1e9,
+    }
+    return f
+  }
+  it('follows the character of the nation and always adds up', () => {
+    const base = fareShares(nation(), nation())
+    const of = (values: Partial<typeof plain>, course?: string) => {
+      const f = nation(values, course)
+      const x = fareShares(f, f)
+      expect(x.state + x.host + x.firms + x.self).toBeCloseTo(1, 12)
+      return x
+    }
+    expect(of({ welfare: 90 }).state).toBeGreaterThan(base.state)
+    expect(of({ welfare: 10 }).self).toBeGreaterThan(base.self)
+    expect(of({ expansion: 90 }).state).toBeGreaterThan(base.state)
+    expect(of({ trade: 90 }).firms).toBeGreaterThan(base.firms)
+    expect(of({ caution: 90 }).state).toBeLessThan(base.state)
+    expect(of({}, '福祉国家').state).toBeGreaterThan(base.state)
+    // A course adds nothing to a character that already leans further.
+    expect(of({ welfare: 95 }, '福祉国家')).toEqual(of({ welfare: 95 }))
+    expect(fareReasons(nation())).toEqual([])
+    expect(fareReasons(nation({ trade: 90 }))).toHaveLength(1)
+  })
+  it('lets the receiving nation settle its side first', () => {
+    const trader = nation({ trade: 90 })
+    const a = fareShares(nation({ welfare: 90 }), trader)
+    const b = fareShares(nation({ welfare: 10 }), trader)
+    expect(a.host + a.firms).toBeCloseTo(b.host + b.firms, 12)
+    expect(a.self).toBeLessThan(b.self)
+  })
+  it('leaves the poor behind where migrants pay for themselves', () => {
+    const run = (welfare: number) => {
+      const { w, f, home } = setup()
+      f.values = { ...plain, welfare }
+      f.course = { name: '均衡財政', since: 0, until: 1e9 }
+      emigrate(w, f, [home])
+      const fare = travellers(w)[0].fare!
+      const rich = setup()
+      rich.f.values = f.values
+      rich.f.course = f.course
+      // Only a purse of 0.6 fares per head, except for the wealthy
+      rich.home.households!.groups.forEach((g, i) => {
+        g.savings = g.population * fare * (i === 1 ? 50 : 0.5)
+      })
+      emigrate(rich.w, rich.f, [rich.home])
+      return travellers(rich.w).map((x) => x.savings!.map((n) => n > 0))
+    }
+    const poor = run(100).flat()
+    expect(poor.filter(Boolean).length).toBeGreaterThan(1)
+    for (const purse of run(0))
+      expect(purse).toEqual([false, true, false, false])
+  })
+  it('shrinks or cancels the voyage of a payer without money', () => {
+    const { w, f, home, host } = s
+    const shop = host.businesses!.鉄鉱山
+    emigrate(w, f, [home])
+    const full = travellers(w).reduce((n, x) => n + x.passengers, 0)
+    const due = travellers(w).reduce(
+      (n, x) => n + x.fare! * x.passengers * x.fareShares!.firms,
+      0,
+    )
+    const poor = setup()
+    // A tenth of the cash covers a third of the first ship's share.
+    poor.host.businesses!.鉄鉱山.reserves =
+      (10 * due) / 3 / travellers(w).length
+    emigrate(poor.w, poor.f, [poor.home])
+    const few = travellers(poor.w)
+    expect(few.length).toBeGreaterThan(0)
+    expect(few.reduce((n, x) => n + x.passengers, 0)).toBeLessThan(full)
+    const none = setup()
+    none.host.businesses!.鉄鉱山.profit = -1
+    emigrate(none.w, none.f, [none.home])
+    expect(travellers(none.w)).toHaveLength(0)
+    expect(none.home.liners!.seats).toBe(3000)
+    expect(shop.reserves).toBeGreaterThan(0)
   })
 })
 

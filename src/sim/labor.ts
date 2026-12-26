@@ -1,5 +1,6 @@
 import { consumerIndex } from './cpi'
 import { staffingRatio, productivityPremium } from './automation'
+import { robotShare } from './robots'
 import { specialistShare, employmentProtected } from './employment'
 import { resources } from './core'
 import { basicItems, siteScale } from './basicCatalog'
@@ -438,6 +439,12 @@ export function recruit(b: Base, automation: number) {
                 ),
               )
         : 0
+    if (x.robots && !school) {
+      // Service output per worker already includes last period's robots.
+      const posts = tasks ? x.jobs / (1 - x.robots.share) : x.jobs
+      x.robots.share = robotShare(b, name, x, posts)
+      x.jobs = Math.round(posts * (1 - x.robots.share))
+    }
     x.openings =
       x.state === '休止'
         ? 0

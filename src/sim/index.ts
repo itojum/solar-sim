@@ -1,3 +1,4 @@
+import { openDeposits } from './ore'
 import { auditBudgets } from './nationalAccounts'
 import { creditMonth } from './credit'
 import { captureInputs } from './quality'
@@ -82,6 +83,7 @@ function initialize(seed: number, cold: boolean): World {
     kits: true,
     plants: true,
     exportsPaid: true,
+    extraction: openDeposits(),
   }
   const count = 5 + Math.floor(roll(w) * 4)
   const roots = [...names.roots],

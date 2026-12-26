@@ -1,3 +1,4 @@
+import { diggingAt } from './ore'
 import { equipColony, localTech } from './localTech'
 import { planPopulation } from './demography'
 import { asteroids } from '../data/asteroids'
@@ -8,8 +9,8 @@ import { planSupply, operateSupply } from './localSupply'
 import { usage } from './households'
 import { reconcileWorkforce } from './labor'
 import { basicRate, siteScale } from './basicCatalog'
-import { supportLimits, familyFormation } from './support'
-import { dome, habitatLimit, usableCapacity } from './habitat'
+import { supportLimits, birthReserve } from './support'
+import { dome, usableCapacity } from './habitat'
 import { mixProduction } from './costing'
 import { initializePlant } from './accounts'
 import { canGrow, initStability } from './stability'
@@ -142,8 +143,7 @@ export function refresh(b: Base, f: Faction, opening?: number[]) {
   let production = 0,
     potential = 0,
     refined = 0
-  // Deaths continue even where a family cannot safely raise a child. The
-  // starting rate of 18–25 per thousand falls with size and resource pressure.
+  // Deaths continue even where a family cannot safely raise a child.
   const capacity = usableCapacity(b, f)
   const limits = b.unmanned || station ? undefined : supportLimits(b, f)
   b.localLimits = limits
@@ -160,15 +160,17 @@ export function refresh(b: Base, f: Faction, opening?: number[]) {
         Math.max(0, 55 - (b.stability ?? 32)) * 0.00036 +
         b.damage * 0.024 +
         gravityPenalty(b)
-  const birthRate =
+  // Whether children can be raised safely here. How many are wanted depends on
+  // prosperity, by the same rule in cities and colonies.
+  const safety =
     !canGrow(b) || space <= 0
       ? 0
       : city
-        ? 0.008 + 0.009 * space
-        : (0.018 + 0.007 * clamp(((b.stability ?? 65) - 65) / 35, 1)) *
+        ? Math.min(1, space / 0.06)
+        : (0.85 + 0.15 * clamp(((b.stability ?? 65) - 65) / 35, 1)) *
           Math.min(1, space / 0.09) *
-          familyFormation(b, habitatLimit(b, f))
-  planPopulation(b, f, space, care, birthRate, attrition)
+          birthReserve(b)
+  planPopulation(b, f, space, care, safety, attrition)
   const industry = operatingUnits(b, f)
   const powerTech = installedTech(b, 2, f).energy ?? 1
   for (let i = 0; i < resources.length; i++) {
@@ -215,6 +217,7 @@ export function refresh(b: Base, f: Faction, opening?: number[]) {
       industry *
       processYield(b, f, r) *
       generation *
+      (r === 'metal' ? 1 / diggingAt(b, 1) : 1) *
       (siteScale(b, i) +
         (tech - 1) * 0.055 +
         (!city && r === 'food' ? farm.terraform * 0.04 : 0))
