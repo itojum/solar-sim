@@ -1,3 +1,4 @@
+import { wearDeposits } from './ore'
 import { payFunds } from './equity'
 import { remit, settleMerchants } from './invoices'
 import { reconcile, type Audit } from './nationalAccounts'
@@ -66,6 +67,8 @@ export type Plant = {
   useTrend?: number[]
   // What waiting firms would pay for a robot, when they are most of its buyers.
   robotBid?: number
+  // Work and energy per unit mined, 1 for the ground of the Earth in 2026.
+  digging?: number[]
   periodGross?: number[]
   periodInputs?: number[]
   household?: number
@@ -352,6 +355,8 @@ export function productionMonth(w: World) {
     reviewBasics(w, b, owner, true, bills)
     active.push(b)
   }
+  // Every bill of the month is in, so the ground can change for the next one.
+  wearDeposits(w)
   // Compare applications across all ports before any cash is disbursed.
   climateMonth(w)
   allocateSubsidies(w, active)

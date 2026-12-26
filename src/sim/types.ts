@@ -463,6 +463,8 @@ export type World = {
   plants?: boolean
   // Merchants are paid for exports that no local maker booked.
   exportsPaid?: boolean
+  // Output of each mined product since mining began, by body, in game units.
+  extraction?: Record<string, number[]>
   basePrices?: number[]
   serviceBasePrices?: number[]
   // Price basis and running totals of the chain-linked real GDP

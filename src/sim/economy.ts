@@ -1,3 +1,4 @@
+import { diggingAt } from './ore'
 import { equipColony, localTech } from './localTech'
 import { planPopulation } from './demography'
 import { asteroids } from '../data/asteroids'
@@ -215,6 +216,7 @@ export function refresh(b: Base, f: Faction, opening?: number[]) {
       industry *
       processYield(b, f, r) *
       generation *
+      (r === 'metal' ? 1 / diggingAt(b, 1) : 1) *
       (siteScale(b, i) +
         (tech - 1) * 0.055 +
         (!city && r === 'food' ? farm.terraform * 0.04 : 0))

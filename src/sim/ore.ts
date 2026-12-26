@@ -1,0 +1,90 @@
+import { moons } from '../data/moons'
+import type { Base, World } from './types'
+
+// Ground gets poorer as it is dug. One rule serves every body: what matters is
+// how much has been taken per square kilometre, never whose ground it is.
+//
+// Annual needs of the 8.2 billion people of 2026 in game units, rounded, and the
+// number of such years that a land area equal to the Earth's can supply before a
+// tonne of product takes twice the ore. Copper: about 23 Mt a year against 5 Gt
+// left in known and undiscovered deposits and 0.7 Gt already mined (USGS).
+// The other lives are scenario assumptions of the same order. Silica and air
+// are treated as unlimited.
+const fields: Record<number, { yearly: number; years: number }> = {
+  1: { yearly: 1.7e8, years: 300 },
+  7: { yearly: 4e6, years: 300 },
+  9: { yearly: 6.4e6, years: 250 },
+  10: { yearly: 3.2e6, years: 200 },
+  11: { yearly: 1.3e6, years: 300 },
+  12: { yearly: 1.6e6, years: 1000 },
+  13: { yearly: 7e5, years: 150 },
+  14: { yearly: 2.3e7, years: 150 },
+}
+export const mined = Object.keys(fields).map(Number)
+// Mining before 2026, in years of the same output. Copper: 0.7 Gt at 23 Mt a year.
+const past = 30
+const earthLand = 1.49e8
+// Mean radii in km. Gas giants have no ground to mine.
+const radii: Record<string, number> = {
+  mercury: 2439.7,
+  venus: 6051.8,
+  moon: 1737.4,
+  mars: 3389.5,
+  pluto: 1188.3,
+}
+function land(body: string) {
+  if (body === 'earth') return earthLand
+  const r = radii[body] ?? moons[body]?.radius
+  return r ? 4 * Math.PI * r * r : 0
+}
+export function openDeposits(): World['extraction'] {
+  const row = Array<number>(15).fill(0)
+  for (const i of mined) row[i] = past * fields[i].yearly
+  return { earth: row }
+}
+
+// Ore needed per tonne of product, against untouched ground.
+export function oreRatio(body: string, i: number, taken: number) {
+  const area = land(body),
+    f = fields[i]
+  if (!f || !area) return 1
+  return 1 + (taken * earthLand) / (area * f.yearly * f.years)
+}
+// Half of the work is digging and crushing ore, which grows with the ore. The
+// other half refines the metal, which does not. Recipes describe the Earth of 2026.
+export function digWork(body: string, i: number, taken: number) {
+  const f = fields[i]
+  if (!f || !land(body)) return 1
+  return 0.5 + (0.5 * oreRatio(body, i, taken)) / (1 + past / f.years)
+}
+// Hours, power, water and fuel per unit of output, 1 for the Earth of 2026.
+// Asteroid mines draw on a finite lode of their own instead.
+export function diggingAt(b: Base, i: number) {
+  return b.deposit ? 1 : (b.plant?.digging?.[i] ?? 1)
+}
+
+// Post the month's output, then set next month's work at every site. New sites
+// start from the state of the ground they stand on.
+export function wearDeposits(w: World) {
+  const books = (w.extraction ??= openDeposits()!)
+  for (const id in w.bases) {
+    const b = w.bases[id],
+      p = b.plant
+    if (!p || b.deposit || b.ring || b.kind === 'station') continue
+    const row = (books[b.bodyId] ??= Array<number>(15).fill(0))
+    for (const i of mined) row[i] += p.made[i]
+  }
+  surveyDeposits(w)
+}
+export function surveyDeposits(w: World) {
+  const work: Record<string, number[]> = {}
+  for (const id in w.bases) {
+    const b = w.bases[id],
+      p = b.plant
+    if (!p || b.deposit || b.ring || b.kind === 'station') continue
+    const row = (work[b.bodyId] ??= Array.from({ length: 15 }, (_, i) =>
+      digWork(b.bodyId, i, w.extraction?.[b.bodyId]?.[i] ?? 0),
+    ))
+    p.digging = row.slice()
+  }
+}

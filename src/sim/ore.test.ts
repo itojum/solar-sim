@@ -1,0 +1,69 @@
+import { expect, it } from 'vitest'
+import { moons } from '../data/moons'
+import { createWorld, step } from '.'
+import { costBreakdown } from './costing'
+import { estimateDeposits } from './migrate'
+import { digWork, mined, oreRatio, surveyDeposits } from './ore'
+import { processRecipe, products } from './products'
+
+const land = 1.49e8
+const area = (r: number) => 4 * Math.PI * r * r
+
+it('asks the same work of any body dug to the same depth', () => {
+  const density = 20
+  for (const i of mined) {
+    const earth = digWork('earth', i, density * land)
+    expect(digWork('mars', i, density * area(3389.5))).toBeCloseTo(earth, 10)
+    const r = moons.ganymede.radius
+    expect(digWork('ganymede', i, density * area(r))).toBeCloseTo(earth, 10)
+  }
+  // The same output exhausts a small body sooner.
+  expect(oreRatio('phobos', 1, 1e8)).toBeGreaterThan(oreRatio('mars', 1, 1e8))
+  expect(digWork('mars', 8, 1e12)).toBe(1)
+})
+
+it('starts from the ground of 2026 and gets harder with output', () => {
+  const w = createWorld(3)
+  for (const i of mined)
+    expect(digWork('earth', i, w.extraction!.earth[i])).toBeCloseTo(1, 10)
+  const before = structuredClone(w.extraction!.earth)
+  for (let i = 0; i < 90; i++) step(w)
+  const months = Object.values(w.bases).filter((b) => b.bodyId === 'earth')
+  const last = months.reduce((n, b) => n + b.plant!.made[1], 0)
+  const added = w.extraction!.earth[1] - before[1]
+  expect(added).toBeGreaterThan(2 * last)
+  expect(added).toBeLessThan(4 * last)
+  expect(months[0].plant!.digging![1]).toBeGreaterThan(1)
+})
+
+it('raises inputs and unit cost by the extra work', () => {
+  const w = createWorld(3)
+  for (let i = 0; i < 30; i++) step(w)
+  const b = Object.values(w.bases)[0]
+  const f = w.factions[b.ownerId]
+  surveyDeposits(w)
+  const cost = costBreakdown(b, f, 9)
+  w.extraction!.earth[9] *= 10
+  surveyDeposits(w)
+  const work = b.plant!.digging![9]
+  expect(work).toBeGreaterThan(1.3)
+  expect(processRecipe(b, 9)[0][1]).toBeCloseTo(
+    products[9].recipe[0][1] * work,
+    10,
+  )
+  expect(costBreakdown(b, f, 9).energy).toBeGreaterThan(cost.energy * 1.3)
+  expect(products[9].recipe[0][1]).toBe(1.8)
+})
+
+it('estimates the past of an older save once', () => {
+  const w = createWorld(3)
+  for (let i = 0; i < 360; i++) step(w)
+  const known = w.extraction!.earth[1]
+  delete w.extraction
+  estimateDeposits(w)
+  expect(w.extraction!.earth[1]).toBeGreaterThan(known * 0.97)
+  expect(w.extraction!.earth[1]).toBeLessThan(known * 1.03)
+  const copy = structuredClone(w.extraction)
+  estimateDeposits(w)
+  expect(w.extraction).toEqual(copy)
+})

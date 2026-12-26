@@ -2,11 +2,39 @@ import { asteroids } from '../data/asteroids'
 import { percentPoints } from './credits'
 import { Combo } from './Combo'
 import { useState } from 'react'
-import { Gauge } from 'lucide-react'
+import { Gauge, Pickaxe } from 'lucide-react'
 import { environments } from '../data/environments'
 import { conditions, settlement } from '../sim/environment'
 import { techNames } from '../sim/core'
+import { digWork, mined } from '../sim/ore'
+import { products } from '../sim/products'
+import { Term } from './Research'
 import type { World } from '../sim/types'
+
+// Work per unit mined on this body, against the Earth of 2026.
+function Digging({ w, body }: { w: World; body: string }) {
+  const taken = w.extraction?.[body]
+  const rows = mined.filter((i) => taken?.[i])
+  if (!taken || !rows.length) return null
+  return (
+    <>
+      <h3>
+        <Pickaxe />
+        採掘の手間
+        <Term
+          name="2026年の地球 = 1"
+          tip="同じ量を採るのに要る人手、設備、電力です。この天体でこれまでに掘った量が陸地の面積に対して多いほど、鉱石の質が下がって増えます。どの天体も同じ式です。"
+        />
+      </h3>
+      {rows.map((i) => (
+        <div className="pair" key={i}>
+          {products[i].name}
+          <b>× {digWork(body, i, taken[i]).toFixed(2)}</b>
+        </div>
+      ))}
+    </>
+  )
+}
 
 export function Environment({ w, body }: { w: World; body: string }) {
   const [country, setCountry] = useState('')
@@ -125,6 +153,7 @@ export function Environment({ w, body }: { w: World; body: string }) {
           )}
         </>
       )}
+      <Digging w={w} body={body} />
     </>
   )
 }
