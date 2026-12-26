@@ -5,6 +5,7 @@ import {
   settleHouseholds,
   ordersFor,
   aspirations,
+  poorShare,
 } from './households'
 import { domestic, manufacture } from './products'
 import { livingStandard } from './living'
@@ -134,4 +135,12 @@ it('averages only settled service coverage and keeps current requirements', () =
   const view = averagedWorld(w, summarize([old, first, captureClosing(w)]))
   expect(view.bases.b0.households!.serviceCoverage).toBeCloseTo(0.7)
   expect(view.bases.b0.households!.aspirations).toEqual(h.aspirations)
+})
+
+it('counts the poor inside a stratum whose average is above the line', () => {
+  expect(poorShare(1, 1)).toBeCloseTo(0.5987, 3)
+  expect(poorShare(2, 1)).toBeCloseTo(0.1279, 3)
+  expect(poorShare(5, 1)).toBeCloseTo(0.0015, 3)
+  expect(poorShare(0, 1)).toBe(1)
+  expect(poorShare(1, 0)).toBe(0)
 })

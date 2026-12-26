@@ -86,7 +86,9 @@ export function Directory({ w, byBody, inspect, goBase }: Props) {
                         ? '準惑星'
                         : '惑星'
                 : f.mergedInto
-                  ? '合併済み'
+                  ? f.extinct
+                    ? '消滅'
+                    : '合併済み'
                   : f.overlordId
                     ? '属国'
                     : '独立国'

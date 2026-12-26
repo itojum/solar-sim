@@ -130,6 +130,7 @@ export function payLocals(b: Base, amount: number) {
 // Goods that no local maker owns belong to the merchants who shipped them in.
 // They paid the supplier and the duty on arrival, so the account starts in
 // the red and residents share what remains once the goods have been sold.
+// Exports that no maker entered in its books were theirs as well.
 export function settleMerchants(b: Base) {
   const p = b.plant!
   let sales = -(p.ownSales ?? 0)
@@ -138,6 +139,13 @@ export function settleMerchants(b: Base) {
       Math.max(0, p.used[i] - (p.spoiled?.[i] ?? 0) - (p.unpaid?.[i] ?? 0)) *
       (p.salePrice?.[i] || p.price[i])
   p.ownSales = 0
+  const shipped = b.enterpriseStock?.shipped
+  if (shipped)
+    for (let i = 0; i < 40; i++) {
+      if (!shipped[i]) continue
+      sales += shipped[i] * (p.salePrice?.[i] || p.price[i])
+      shipped[i] = 0
+    }
   b.merchants = (b.merchants ?? 0) + Math.max(0, sales)
   if (b.merchants <= 0) return
   payLocals(b, b.merchants)

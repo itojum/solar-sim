@@ -64,7 +64,7 @@ export function intervene(w: World, cmd: Command) {
         break
       }
       case 'plague':
-        b.population = Math.max(8, b.population * 0.82)
+        b.population *= 0.82
         b.unrest = clamp(b.unrest + 22)
         result = '疫病が流行、人口が減少'
         break

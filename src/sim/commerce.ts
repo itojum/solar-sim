@@ -19,6 +19,7 @@ import {
   bidPrice,
   localFreight,
   type Port,
+  depletion,
 } from './portQuotes'
 import { renewResource } from './trade'
 import {
@@ -115,7 +116,10 @@ function localSale(
     transport * amount,
     (from.plant.embeddedFreight?.[i] ?? 0) * amount,
   )
-  placeOrder(w, from, to, i, amount, unitPrice)
+  // Purchases on top of a running contract are one-off spot sales. They neither
+  // fulfil its deliveries nor excuse a missed one.
+  if (terms || !agreement(w, from, to, i))
+    placeOrder(w, from, to, i, amount, unitPrice)
   return true
 }
 
@@ -156,18 +160,25 @@ function clearMarket(w: World, ground: Agreement[]) {
   }
   // Contracted local deliveries clear before open-market bids. Recheck
   // inventory and destination room after every delivery.
+  // What is left of this month's order after the contract deliveries. Topping
+  // up current use does not shrink as stock arrives, so without this the spot
+  // market would order the delivered lot a second time. A store that is still
+  // depleted may buy more than that.
+  const unmet = new Map<string, number>()
   for (const terms of ground) {
     const from = w.bases[terms.from],
       to = w.bases[terms.to],
       i = terms.item
     if (!open(from) || !open(to) || !canExport(w, from) || !lineDemand(to, i))
       continue
-    const qty = Math.min(
-      terms.quantity,
+    const slot = to.id + ':' + i
+    const wanted = Math.min(
+      unmet.get(slot) ?? Infinity,
       shortage(to, i, incoming.get(to.id)?.[i] ?? 0),
-      surplus(from, i),
     )
-    if (qty > 0)
+    const qty = Math.min(terms.quantity, wanted, surplus(from, i))
+    if (
+      qty > 0 &&
       localSale(
         w,
         from,
@@ -178,6 +189,8 @@ function clearMarket(w: World, ground: Agreement[]) {
           (1 + tariff(w, terms.seller, terms.buyer, i)),
         terms,
       )
+    )
+      unmet.set(slot, wanted - qty)
   }
   const attempted = new Set<string>()
   const awaiting = new Set<string>()
@@ -266,6 +279,9 @@ function clearMarket(w: World, ground: Agreement[]) {
     for (const to of ports) {
       const pending = incoming.get(to.id)?.[i] ?? 0
       let need = shortage(to, i, pending)
+      const rest = unmet.get(to.id + ':' + i)
+      if (rest != null)
+        need = Math.min(need, Math.max(rest, depletion(to, i) - pending))
       if (!(need > 0)) continue
       const bid = bidPrice(to, i)
       if (asks[0].ask >= bid) continue
@@ -275,7 +291,7 @@ function clearMarket(w: World, ground: Agreement[]) {
       if (nearby && !to.ring)
         for (const { from, ask } of nearby) {
           if (ask >= bid) break
-          if (from === to || from.ring || agreement(w, from, to, i)) continue
+          if (from === to || from.ring) continue
           const qty = Math.min(need, surplus(from, i))
           if (!(qty > 0)) continue
           const netBid =
