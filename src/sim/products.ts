@@ -752,7 +752,7 @@ function forecast(b: Base, f: Faction, lines: number, init: boolean) {
   wanted.set(orders)
   // Firms that would buy robots at a normal price, but not at a port that has
   // none, still give traders a reason to bring some.
-  if (p.robotBid !== undefined) p.robotBid = undefined
+  p.robotBid = undefined
   const queue = replacements.waiting()
   if (!init && queue.units) {
     // The port bids what most of its customers can pay.

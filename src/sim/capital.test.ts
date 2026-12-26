@@ -2,7 +2,7 @@ import { expect, it } from 'vitest'
 import { createWorld, step } from './index'
 import { install, depreciate, buildHomes } from './capital'
 import { creditMonth, openBank } from './credit'
-import { START_DAY } from './core'
+import { START_DAY, relationKey } from './core'
 import { material } from './materialId'
 
 function site() {
@@ -90,6 +90,8 @@ it.each([0, 1000])(
     const { w, b, f } = site()
     w.factions = { [f.id]: f }
     w.bases = { [b.id]: b }
+    // Isolate the institutional fallback from domestic household bids.
+    delete b.households
     const x = b.businesses!.医療
     b.businesses = { 医療: x }
     Object.assign(x, {
@@ -121,3 +123,92 @@ it.each([0, 1000])(
     )
   },
 )
+
+function competition() {
+  const { w, b, f } = site()
+  const other = w.bases.b1,
+    host = w.factions[other.ownerId]
+  w.factions = { [f.id]: f, [host.id]: host }
+  w.bases = { [b.id]: b, [other.id]: other }
+  const key = relationKey(f.id, host.id)
+  w.relations[key] = 100
+  w.wars = []
+  f.values.trade = 90
+  other.bodyId = 'moon'
+  for (const base of [b, other]) {
+    const owner = w.factions[base.ownerId]
+    owner.bank = { ...openBank(), cash: 1000, equity: 1000 }
+    owner.budget!.finance!.cash = 0
+    owner.budget!.finance!.rate = 0.02
+    for (const g of base.households!.groups) g.savings = 0
+    base.unrest = base.damage = 0
+    base.capacity = base.population * 2
+    base.plant!.stock[material] = 1e6
+    const profit = base === b ? 11 : 20
+    base.businesses = {
+      医療: {
+        state: '稼働',
+        reason: '',
+        losses: 0,
+        rate: 1,
+        capacity: 100,
+        profit,
+        earningsTrend: profit,
+        reserves: 28,
+      },
+    }
+    Object.assign(base.serviceMarket!.医療, {
+      orders: 100,
+      served: 80,
+      price: 1,
+    })
+  }
+  const investor = b.households!.groups[0]
+  investor.savings = 400
+  investor.spent = investor.reserveTarget = 0
+  w.day = START_DAY + 90
+  return { w, b, f, other, host, investor, key }
+}
+
+it.each(['high yield', 'distrust', 'war', 'no materials'])(
+  'compares a domestic and interplanetary stake under %s',
+  (mode) => {
+    const { w, b, f, other, host, investor, key } = competition()
+    if (mode === 'distrust') w.relations[key] = 25
+    if (mode === 'war')
+      w.wars.push({
+        attacker: f.id,
+        defender: host.id,
+      } as (typeof w.wars)[number])
+    if (mode === 'no materials') other.plant!.stock[material] = 0
+    creditMonth(w)
+    const abroad = mode === 'high yield'
+    const winner = abroad ? host : f,
+      loser = abroad ? f : host
+    expect(winner.bank!.book).toHaveLength(1)
+    expect(loser.bank!.book).toHaveLength(0)
+    expect(winner.bank!.book[0]).toMatchObject({
+      site: b.id,
+      group: 0,
+      stake: 3.75,
+      foreign: f.id,
+    })
+    expect(investor.savings).toBeCloseTo(396.25)
+    expect(f.bank!.foreign).toBeCloseTo(abroad ? 3.75 : 0)
+    const shop = (abroad ? other : b).businesses!.医療
+    expect(shop.outside).toBeUndefined()
+    expect(28 - shop.reserves + winner.bank!.loans + 3.75).toBeCloseTo(18.75)
+    const saved = JSON.parse(JSON.stringify(w)) as typeof w
+    saved.day += 90
+    creditMonth(saved)
+    expect(saved.factions[f.id].bank!.returns).toBeGreaterThan(0)
+  },
+)
+
+it('preserves the emergency buffer when neither expansion can raise a full stake', () => {
+  const { w, f, host, investor } = competition()
+  investor.reserveTarget = 398
+  creditMonth(w)
+  expect(investor.savings).toBe(400)
+  expect(f.bank!.investment + host.bank!.investment).toBe(0)
+})

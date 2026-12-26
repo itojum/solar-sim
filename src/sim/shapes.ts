@@ -1,13 +1,13 @@
 import type { Equipment } from './methods'
-import type { Plant } from './accounts'
 import { invalidateBases } from './baseIndex'
+import type { Plant } from './accounts'
 import type { Base, Business, World } from './types'
 
-// Daily updates and monthly closings repeatedly access these records. V8 reads
-// a field quickly only while the objects at that place have the same layout,
-// i.e. the same fields added in the same order and none deleted. The records
-// are therefore laid out in full, and an absent value is undefined. JSON drops
-// those, so a save does not change, but a loaded one has to be laid out again.
+// Keep the records read by daily operations and monthly closings in a common
+// layout so V8 can use direct field access. Clear optional fields by assigning
+// undefined. Only delete entries in variable-length dictionaries within them.
+// JSON omits undefined, so rebuild the layout on load. Field order in older
+// saves may differ. Full makes missing fields a compile-time error.
 type Full<T> = { [K in keyof Required<T>]: T[K] }
 
 export function layOutBase(x: Base): Base {
@@ -261,6 +261,7 @@ function relay<T extends object>(
     book[name] = Object.assign(lay(book[name]), book[name])
 }
 export function layOutWorld(w: World) {
+  // The base table survives, but its indexed objects are about to change.
   invalidateBases(w)
   relay(w.bases, layOutBase)
   for (const id in w.bases) {
