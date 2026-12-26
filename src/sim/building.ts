@@ -92,7 +92,7 @@ export function buyMaterial(
   const brought = Math.min(units, b.kit ?? 0)
   if (brought > 0) {
     b.kit! -= brought
-    if (!(b.kit! > 1e-9)) delete b.kit
+    if (!(b.kit! > 1e-9)) b.kit = undefined
   }
   const wanted = units - brought
   const price = p.salePrice?.[material] || p.price[material]

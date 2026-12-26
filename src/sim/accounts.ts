@@ -1,3 +1,4 @@
+import { layOutPlant } from './shapes'
 import { baseIndex } from './baseIndex'
 import { reviewNow } from './rotation'
 import { traceOrigins } from './origins'
@@ -195,7 +196,7 @@ export function initializePlant(w: World, b: Base) {
     b.meter ??= meter()
     return
   }
-  const p: Plant = {
+  const p = layOutPlant({
     consumerBase: w.cpiBase,
     freight: line(),
     stock: line(),
@@ -205,7 +206,7 @@ export function initializePlant(w: World, b: Base) {
     used: line(),
     inputs: line(),
     welfare: 1,
-  }
+  })
   b.plant = p
   b.meter = meter()
   basic(w, b, p)
@@ -341,13 +342,13 @@ function produce(w: World, cycle: number) {
         b.works.condition = Math.max(0, b.works.condition - 0.005)
         b.works.orbitalMW = b.works.ringSeats = b.works.localControl = 0
       }
-      delete b.plant
-      delete b.meter
-      delete b.households
-      delete b.enterpriseStock
-      delete b.serviceSales
-      delete b.serviceMarket
-      delete b.serviceDemand
+      b.plant = undefined
+      b.meter = undefined
+      b.households = undefined
+      b.enterpriseStock = undefined
+      b.serviceSales = undefined
+      b.serviceMarket = undefined
+      b.serviceDemand = undefined
       continue
     }
     initializePlant(w, b)

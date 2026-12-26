@@ -79,7 +79,7 @@ function migrate(b: Base, old: string, name: Service) {
 }
 export function prepareServices(b: Base) {
   if (!b.population || b.unmanned || b.status === 'abandoned') {
-    delete b.serviceMarket
+    b.serviceMarket = undefined
     return
   }
   if (!b.serviceMarket) {
@@ -247,7 +247,7 @@ function allocate(b: Base) {
     !b.labor ||
     !b.businesses
   ) {
-    delete b.serviceMarket
+    b.serviceMarket = undefined
     return
   }
   for (const name of services) {

@@ -32,7 +32,7 @@ export function releaseWarrants(w: World) {
         treasury.reserves - ((a.civil ?? 0) + (a.delivered ?? 0)),
       )
     }
-    delete p.warrant
+    p.warrant = undefined
   }
   return paid
 }

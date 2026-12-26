@@ -185,8 +185,8 @@ export function prepareHouseholds(
   b.serviceDemand = 0
   b.serviceSales = b.dividends = b.subsidy = 0
   if (b.unmanned || b.population <= 0 || !b.plant) {
-    delete b.insurance
-    delete b.households
+    b.insurance = undefined
+    b.households = undefined
     return
   }
   const fresh = !b.households
