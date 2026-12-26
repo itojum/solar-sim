@@ -97,10 +97,22 @@ export function methodTech(b: Base, name: string, f: Faction) {
 export function installedTech(b: Base, slot: number, f: Faction) {
   return methodTech(b, slot === 5 ? '造船所' : b.facilities[slot]?.type, f)
 }
+// A plant is converted one section at a time while the others keep running.
+// Larger sites have more interdependent sections, so the work and its bill
+// grow with staff while any one month costs and stops no more than before.
+// Later generations tie more of the plant together: each takes longer to
+// convert, and the gap between large and small sites widens.
+const sectionStaff = 3000
+export function conversionSections(staff: number, level: number) {
+  return Math.max(1, (staff / sectionStaff) ** (0.15 + 0.07 * level))
+}
+const sectionMonths = (level: number) => (level < 3 ? 2 : level + 1)
 export function retrofitRate(b: Base, name: string) {
   const job = b.equipment?.[name]?.trial
   // Pilot lines run in parallel, then only one section at a time is offline.
-  return !job ? 1 : job.pilot && job.done < 1 ? 0.97 : 0.84
+  if (!job) return 1
+  const stopped = job.pilot && job.done < 1 ? 0.03 : 0.16
+  return 1 - (stopped * sectionMonths(job.level)) / job.duration
 }
 export function methodAdoption(b: Base, branch: Tech, requiredLevel: number) {
   let total = 0,
@@ -211,15 +223,20 @@ function quote(
     if (known[branch] < level) continue
     const robotic = branch === 'automation'
     const pilot = level >= 3
-    const duration = 1 + Math.ceil(level / 2) + Number(pilot)
-    const metal = value * (0.008 + 0.001 * level)
+    const months = sectionMonths(level)
+    const sections = conversionSections(
+      b.unmanned ? 0 : (s.workers ?? 0),
+      level,
+    )
+    const duration = months * sections
+    const metal = value * (0.008 + 0.001 * level) * sections
     const power = metal * (robotic ? 3 + 0.35 * (level - 2) : 1.8)
     const cost = (metal * metalPrice + power * powerPrice) / n
-    const maintenance = 0.08 * cost
-    const breakage = 0.16 * duration * Math.max(0, profit / n)
+    const maintenance = (0.08 * cost) / sections
+    const breakage = 0.16 * months * Math.max(0, profit / n)
     const shortage = Math.min(value, orders / n)
     // Only unfilled positions or hours released through attrition are
-    // recoverable within the 36-period investment horizon.
+    // recoverable within the investment horizon.
     const vacant = s.openings
       ? Math.max(0, 1 - (s.workers ?? 0) / s.openings)
       : 0
@@ -243,7 +260,8 @@ function quote(
       premium +
       (0.07 + Math.max(-0.04, Math.min(0.1, margin))) * shortage -
       maintenance
-    const net = improvement * 36 - cost - breakage
+    // Plant that takes decades to convert is also kept in use for longer.
+    const net = improvement * (36 + duration) - cost - breakage
     if (net > gain) {
       gain = net
       best = {
@@ -261,12 +279,12 @@ function quote(
   }
   x.offer = best
   if (!best) return '利用できる技術を導入済み'
-  if (gain <= 0) return '改修・休業費を36期以内に回収できない'
+  if (gain <= 0) return '改修・休業費を回収できる見込みがない'
 
   return ''
 }
 
-function delay(b: Base, s: Business, r: Retrofit, paid = false) {
+function delay(b: Base, s: Business, r: Retrofit, share: number) {
   if (b.blockade || b.damage > 0.3 || (b.maintenancePaid ?? 1) < 0.8)
     return '封鎖解除・設備保守待ち'
   if (!b.unmanned) {
@@ -274,9 +292,9 @@ function delay(b: Base, s: Business, r: Retrofit, paid = false) {
     const needed = Math.ceil((s.jobs ?? 0) * 0.02 * (r.level - 1))
     if (!s.workers || qualified < needed) return '技術者・操業要員不足'
   }
-  if (b.stock.energy < (paid ? 0 : r.power) + 0.22 * b.reserves.energy)
+  if (b.stock.energy < r.power * share + 0.22 * b.reserves.energy)
     return '操業電力の確保待ち'
-  if (b.stock.metal < (paid ? 0 : r.metal) + 0.15 * b.reserves.metal)
+  if (b.stock.metal < r.metal * share + 0.15 * b.reserves.metal)
     return '交換部材の調達待ち'
   return ''
 }
@@ -330,42 +348,40 @@ export function reviewMethods(w: World, b: Base, f: Faction) {
         x.reason = '国家実証の完了待ち'
         continue
       }
-      if (
-        dockOrder &&
-        !b.blockade &&
-        b.damage < 0.3 &&
-        b.stock.energy > 0.22 * b.reserves.energy &&
-        b.stock.metal > 0.15 * b.reserves.metal &&
-        (s.reserves < r.cost || (s.arrears ?? 0) > 0 || !s.workers) &&
-        (s.arrears ?? 0) < (s.capacity ?? 0) * 2
-      )
-        sponsorYard(b, s, r.cost)
-      if ((s.arrears ?? 0) > 0 || s.reserves < r.cost) {
-        x.reason = '未払賃金の解消・内部留保の確保待ち'
-        continue
-      }
-      x.reason = delay(b, s, r)
-      if (x.reason) continue
-      // Pay for and receive equipment once. Intermediate supplies and
-      // depreciation are covered in the ordinary maintenance bill.
-      b.stock.metal -= r.metal
-      b.stock.energy -= r.power
-      if (b.enterpriseStock) {
-        b.enterpriseStock.shipped[1] += r.metal
-        b.enterpriseStock.shipped[2] += r.power
-      }
-      s.reserves -= r.cost
-      s.reinvested = (s.reinvested ?? 0) + r.cost
-      x.trial = r
-      x.offer = undefined
-      x.reason = r.pilot ? '実証試験中' : '設備改修中'
+    }
+    // Equipment is bought section by section. Work without money, materials or
+    // staff pauses and later resumes from the same point.
+    const step = Math.min(workRate(b), r.duration - r.done)
+    const share = step / r.duration
+    const bill = r.cost * share
+    if (
+      dockOrder &&
+      !b.blockade &&
+      b.damage < 0.3 &&
+      b.stock.energy > 0.22 * b.reserves.energy &&
+      b.stock.metal > 0.15 * b.reserves.metal &&
+      (s.reserves < bill || (s.arrears ?? 0) > 0 || !s.workers) &&
+      (s.arrears ?? 0) < (s.capacity ?? 0) * 2
+    )
+      sponsorYard(b, s, bill)
+    if ((s.arrears ?? 0) > 0 || s.reserves < bill) {
+      x.reason = '未払賃金の解消・内部留保の確保待ち'
       continue
     }
-    // The capital goods are already on site. Do not charge them again.
-    x.reason = delay(b, s, r, true)
+    x.reason = delay(b, s, r, share)
     if (x.reason) continue
-    r.done += workRate(b)
-    if (r.done < r.duration) {
+    b.stock.metal -= r.metal * share
+    b.stock.energy -= r.power * share
+    if (b.enterpriseStock) {
+      b.enterpriseStock.shipped[1] += r.metal * share
+      b.enterpriseStock.shipped[2] += r.power * share
+    }
+    s.reserves -= bill
+    s.reinvested = (s.reinvested ?? 0) + bill
+    x.trial = r
+    x.offer = undefined
+    r.done += step
+    if (r.duration - r.done > 1e-9) {
       x.reason = r.pilot && r.done < 1 ? '実証試験中' : '設備改修中'
       continue
     }

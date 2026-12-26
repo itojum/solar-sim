@@ -21,7 +21,7 @@ it('shows unique tech IDs and branch counts, selected research, costs and the ap
     '設備導入率',
     '前提技術',
     '完了見込',
-    '技術普及',
+    '他国の支援',
     '必要研究力',
   ])
     expect(html).toContain(label)

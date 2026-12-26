@@ -86,14 +86,12 @@ function frame(reset = false) {
           ...f,
           budget: f.budget ? { ...f.budget, finance: undefined } : undefined,
           accounts: f.accounts && lightweight(f.accounts),
-          // Live inspectors need only the active path; ledgers and licenses
+          // Live inspectors need only the active path; ledgers and trials
           // travel in the detailed analysis or persistent snapshot.
           knowledge: f.knowledge
             ? {
                 ...f.knowledge,
                 partial: {},
-                spread: {},
-                licenses: {},
                 proof: {},
                 immigrants: undefined,
               }
