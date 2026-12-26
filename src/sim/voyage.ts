@@ -4,7 +4,7 @@ import { cruiseLimit } from '../orbit/drive'
 import { reportLoss, underwriting } from './institutions'
 import { engineLimit, releaseFuel } from './depot'
 import { finishLeg } from './freightHistory'
-import { settleContract } from './commerce'
+import { settleContract, settleParcels } from './commerce'
 import { settleTrade } from './market'
 import {
   bodyNames,
@@ -106,6 +106,7 @@ function loseShip(w: World, s: Ship) {
     )
   }
   if (home) landSavings(home, s)
+  settleParcels(w, s, false)
   if (s.contract) settleContract(w, s, false)
   settleTrade(w, s)
   if (s.freighter) finishLeg(w, s, false)

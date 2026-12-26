@@ -1,5 +1,6 @@
 import { larder } from '../sim/spoilage'
 import { liveTail } from './history'
+import { pathSender } from './flightPaths'
 import type { Accounts } from '../sim/accounts'
 import { summarize, type Closing, type PeriodReport } from './periods'
 import { baseCounts, recordClosing, recordSample } from './series'
@@ -16,6 +17,7 @@ import {
   dropUnpaidExports,
   equipKilns,
   stockPantries,
+  estimateDeposits,
   migrateSettlements,
   renewBookings,
 } from '../sim/migrate'
@@ -72,10 +74,13 @@ function ladder(t: Book) {
   }
   return view
 }
+const sendPaths = pathSender()
 function frame(reset = false) {
+  const { ships, paths } = sendPaths(w.ships, reset)
   // Only ship incremental events and living people. Long histories stay here.
   const world = {
     ...w,
+    ships,
     factions: Object.fromEntries(
       Object.entries(w.factions).map(([id, f]) => [
         id,
@@ -83,14 +88,12 @@ function frame(reset = false) {
           ...f,
           budget: f.budget ? { ...f.budget, finance: undefined } : undefined,
           accounts: f.accounts && lightweight(f.accounts),
-          // Live inspectors need only the active path; ledgers and licenses
+          // Live inspectors need only the active path; ledgers and trials
           // travel in the detailed analysis or persistent snapshot.
           knowledge: f.knowledge
             ? {
                 ...f.knowledge,
                 partial: {},
-                spread: {},
-                licenses: {},
                 proof: {},
                 immigrants: undefined,
               }
@@ -155,7 +158,14 @@ function frame(reset = false) {
     chronicle: reset ? liveTail(w.chronicle) : w.chronicle.slice(sent),
   }
   sent = w.chronicle.length
-  send({ type: 'frame', world, speed, reset, renderDay: w.day + (credit % 1) })
+  send({
+    type: 'frame',
+    world,
+    paths,
+    speed,
+    reset,
+    renderDay: w.day + (credit % 1),
+  })
   lastSentDay = w.day
   frameTime = performance.now()
 }
@@ -243,6 +253,7 @@ function begin(seed: number, save?: Save) {
     equipKilns(w)
     dropUnpaidExports(w)
     stockPantries(w)
+    estimateDeposits(w)
     const opening = restoreCalibration(w, createWorld)
     const first = save.series[0]
     if (opening && first?.day === opening.day) {

@@ -47,6 +47,8 @@ function sourcing(w: World, b: Port, i: number) {
     const s = w.ships[id]
     if (s.targetId !== b.id || s.kind !== 'cargo' || s.travel || s.delivery)
       continue
+    for (const p of s.parcels ?? [])
+      if (p.contract.item === i) pending += p.contract.quantity
     pending +=
       i < 5
         ? s.cargo[resources[i]]

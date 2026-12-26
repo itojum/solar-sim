@@ -1313,7 +1313,8 @@ function Fleet({ w, openShip }: Snapshot & Pick<Props, 'openShip'>) {
               const details = s.contract
                 ? products[s.contract.item].name +
                   ' ' +
-                  number(s.contract.quantity)
+                  number(s.contract.quantity) +
+                  (s.parcels ? ` ほか${s.parcels.length}件` : '')
                 : s.travel
                   ? amount(s.passengers) + '人'
                   : s.kind === 'cargo'

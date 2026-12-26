@@ -27,6 +27,14 @@ export function staffingRatio(name: string, level: number) {
   return 1 - (1 - (floor[name] ?? 0.28)) * penetration[level]
 }
 
+// Staffing between two generations.
+export function betweenRatio(name: string, level: number) {
+  const low = Math.floor(level),
+    part = level - low
+  const ratio = staffingRatio(name, low)
+  return part ? ratio + part * (staffingRatio(name, low + 1) - ratio) : ratio
+}
+
 // Reuse the same productivity premium across bids without fractional powers
 // for every facility and closing. The default row covers all processing plants.
 const premium: Record<string, number[]> = Object.create(null)

@@ -25,7 +25,7 @@ export function upgradeResearchSave(w: World, version: 1 | 2 = 1) {
             f.research = 0
           }
         }
-        k.spread = {}
+        delete k.aid
       }
       continue
     }

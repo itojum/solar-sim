@@ -1,5 +1,5 @@
-import { localTech } from './localTech'
-import { hold, fillDepot } from './depot'
+import { localTech, localFaction } from './localTech'
+import { hold, fillDepot, onboard } from './depot'
 import {
   agreement,
   agreedPrice,
@@ -33,19 +33,30 @@ import {
   berths,
   handlingRoom,
   reserveHandling,
+  postpone,
+  type SupplyLine,
 } from './lines'
+import {
+  board,
+  clearQuays,
+  routeKey,
+  patience,
+  sails,
+  urgent,
+  type Loading,
+} from './carrier'
 import { requestFreighter } from './shipyard'
 import { cargoRoute, assignFreighter, roundTrip, marginalCost } from './haul'
-import { loadRatio, maxQuantity, productSize } from './freighter'
+import { hulls, loadRatio, maxQuantity, productSize } from './freighter'
 import { tariff } from './tariff'
 import { bookSale } from './accounts'
 import { empty, resources, YEAR } from './core'
 import { launch } from './logistics'
 import { products, retention } from './products'
-import { canLoad, load } from './shipCosts'
+import { canLoad, combine, costForLeg, load } from './shipCosts'
 import { canExport } from './stability'
 import { separation } from './strategy'
-import type { Goods, Ship, World } from './types'
+import type { Base, Goods, Ship, World } from './types'
 import { voyageRisk } from './voyage'
 
 export type Contract = {
@@ -66,6 +77,16 @@ export type Contract = {
   upstreamFreightCr?: number
 }
 
+// A consignment that joined a voyage already booked for other cargo.
+export type Parcel = { contract: Contract; agreement?: Ship['agreement'] }
+
+type Waiting = {
+  offer: Offer
+  line?: SupplyLine
+  // Share of the smallest hull
+  filled: number
+  days: number
+}
 type Offer = {
   from: Port
   to: Port
@@ -136,22 +157,34 @@ function clearMarket(w: World, ground: Agreement[]) {
   const sellers: Port[] = []
   const incoming = new Map<string, Float64Array>()
   const locked = new Map<string, number>()
+  const loading = new Map() as Loading
   const due = reviewLines(w)
+  clearQuays(w)
   for (const l of due) if (l.item < 5 && !renewResource(w, l)) defer(w, l)
-  for (const id in w.ships) {
-    const s = w.ships[id]
-
-    if (s.quote)
-      locked.set(s.ownerId, (locked.get(s.ownerId) ?? 0) + s.quote.cost)
-    if (!s.contract || !s.targetId) continue
-    const c = s.contract
-    let manifest = incoming.get(s.targetId)
+  const lock = (owner: string, cost: number) =>
+    locked.set(owner, (locked.get(owner) ?? 0) + cost)
+  const expect = (port: string, item: number, quantity: number) => {
+    let manifest = incoming.get(port)
     if (!manifest) {
       manifest = new Float64Array(products.length)
-      incoming.set(s.targetId, manifest)
+      incoming.set(port, manifest)
     }
-    manifest[c.item] += c.quantity
-    locked.set(s.ownerId, (locked.get(s.ownerId) ?? 0) + c.cost)
+    manifest[item] += quantity
+  }
+  for (const id in w.ships) {
+    const s = w.ships[id]
+    if (s.quote) lock(s.ownerId, s.quote.cost)
+    if (!s.targetId) continue
+    if (s.route && s.route.depart >= w.day) board(loading, s)
+    if (s.contract) {
+      expect(s.targetId, s.contract.item, s.contract.quantity)
+      lock(s.ownerId, s.contract.cost)
+    }
+    if (s.parcels)
+      for (const { contract: c } of s.parcels) {
+        expect(s.targetId, c.item, c.quantity)
+        lock(s.ownerId, c.cost)
+      }
   }
   for (const id in w.bases) {
     const b = w.bases[id]
@@ -200,12 +233,14 @@ function clearMarket(w: World, ground: Agreement[]) {
   const stranded = (b: Port) =>
     !b.parked?.length &&
     (asked.get(b.id) ?? 0) >= Math.max(1, Math.floor(berths(b) / 4))
-  const send = (offer: Offer) => {
+  const quays = new Map<string, Waiting[]>()
+  const send = (offer: Offer, line?: SupplyLine, sailing = false) => {
     const { from, to, item } = offer
-    if (stranded(from)) return false
+    const route = routeKey(from, to)
+    if (stranded(from) && !loading.has(route)) return false
     const key = lineKey(from, to, item)
     if (
-      attempted.has(key) ||
+      (attempted.has(key) && !sailing) ||
       handlingRoom(w, from) <= 0 ||
       handlingRoom(w, to) <= 0
     )
@@ -214,19 +249,23 @@ function clearMarket(w: World, ground: Agreement[]) {
     const pending = incoming.get(to.id)?.[item] ?? 0
     const budget = credit(w, from) - (locked.get(from.ownerId) ?? 0)
     if (!(budget > 0)) return false
-    const result = shipOrder(w, offer, pending, budget)
+    const result =
+      joinVoyage(w, offer, pending, budget, loading) ||
+      shipOrder(w, offer, pending, budget, loading, sailing)
+    if (result && 'filled' in result) {
+      const waiting = quays.get(route)
+      const cargo = { offer, line, ...result }
+      if (waiting) waiting.push(cargo)
+      else quays.set(route, [cargo])
+      return true
+    }
     if (!result) {
       if (!from.parked?.length)
         asked.set(from.id, (asked.get(from.id) ?? 0) + 1)
       return false
     }
-    locked.set(from.ownerId, (locked.get(from.ownerId) ?? 0) + result.cost)
-    let manifest = incoming.get(to.id)
-    if (!manifest) {
-      manifest = new Float64Array(products.length)
-      incoming.set(to.id, manifest)
-    }
-    manifest[item] += result.quantity
+    lock(from.ownerId, result.cost)
+    expect(to.id, item, result.quantity)
     reserveHandling(w, from)
     reserveHandling(w, to)
     return true
@@ -246,18 +285,20 @@ function clearMarket(w: World, ground: Agreement[]) {
       bidPrice(to, item) >
         askPrice(from, item) *
           (1 + tariff(w, from.ownerId, to.ownerId, item)) &&
-      send({
-        from,
-        to,
-        item,
-        score: 0,
-        quantity: maxQuantity(w.factions[from.ownerId], item),
-      })
+      send(
+        {
+          from,
+          to,
+          item,
+          score: 0,
+          quantity: maxQuantity(w.factions[from.ownerId], item),
+        },
+        l,
+      )
     )
       continue
     defer(w, l)
   }
-  if (!sellers.length || ports.length < 2) return
   const options: Offer[] = []
   // Reuse one quote per seller and the same regional books across all 40
   // products. Sort on the quoted number, avoiding map reads per comparison.
@@ -362,37 +403,166 @@ function clearMarket(w: World, ground: Agreement[]) {
     if (
       tries >= 2 * handlingRoom(w, offer.to) ||
       handlingRoom(w, offer.from) <= 0 ||
-      stranded(offer.from)
+      (stranded(offer.from) && !loading.has(routeKey(offer.from, offer.to)))
     )
       continue
     searches.set(id, tries + 1)
     send(offer)
   }
+  for (const [route, cargoes] of quays) {
+    const filled = cargoes.reduce((n, c) => n + c.filled, 0)
+    // Urgent or bulky cargo may have opened a ship for the route meanwhile.
+    if (sails(w, route, filled, cargoes[0].days, loading.has(route))) {
+      // The largest consignment decides which hull is taken.
+      cargoes.sort((a, b) => b.filled - a.filled)
+      for (const { offer, line } of cargoes)
+        if (!send(offer, line, true) && line) defer(w, line)
+    } else for (const { line } of cargoes) if (line) postpone(w, line)
+  }
 }
 
-function shipOrder(w: World, order: Offer, pending: number, budget: number) {
+// How much of an order to put on a voyage that arrives in this many days.
+function lot(
+  w: World,
+  order: Offer,
+  days: number,
+  pending: number,
+  budget: number,
+) {
+  const { from, to, item } = order
+  const f = w.factions[from.ownerId]
+  const net = to.plant.used[item] - to.plant.made[item]
+  // Net withdrawals continue during the outbound trip. Never count the
+  // same shipment twice or ship surplus that the destination will produce.
+  const forecast = shortage(to, item, pending) + (net * days) / 30
+  // What the store can take, the seller spare and the shipper finance.
+  const most = Math.min(
+    to.plant.target[item] - stock(to, item) + (net * days) / 30 - pending,
+    maxQuantity(f, item),
+    surplus(from, item),
+    budget / Math.max(0.001, askPrice(from, item)),
+  )
+  const want = Math.min(
+    agreement(w, from, to, item)?.quantity ?? Infinity,
+    Math.max(order.quantity, (net * days) / 30),
+    Math.max(0, forecast),
+    most,
+  )
+  if (!(want > 0)) return 0
+  // A voyage costs the same however little it carries. Orders too small to
+  // fill the smallest hull are brought forward until the store is full,
+  // instead of sending a nearly empty ship every month.
+  return Math.max(want, Math.min(most, maxQuantity(f, item, hulls[0])))
+}
+
+// Put a consignment into the free hold of a ship that is still loading for
+// the same port. The voyage is already paid for by its main cargo, so the
+// parcel bears only the propellant for its own mass.
+function joinVoyage(
+  w: World,
+  order: Offer,
+  pending: number,
+  budget: number,
+  loading: Loading,
+) {
+  const { from, to, item } = order
+  const f = w.factions[from.ownerId]
+  for (const ship of loading.get(routeKey(from, to)) ?? []) {
+    const h = ship.freighter!,
+      r = ship.route!
+    if (ship.ownerId !== from.ownerId) continue
+    const quantity = lot(w, order, r.arrive - w.day, pending, budget)
+    if (!(quantity > 0)) return false
+    const size = productSize(item, quantity)
+    const mass = h.mass + size.mass,
+      volume = h.volume + size.volume
+    if (loadRatio({ mass, volume }, h) > 1) continue
+    const carrier = onboard(localFaction(from, f), h.engine)
+    const burn = (payloadMass: number) =>
+      costForLeg(carrier, r, 'cargo', {
+        port: from,
+        orbit: !!from.ring,
+        hullMass: h.hullMass,
+        payloadMass,
+        reused: true,
+        upkeep: h.service?.factor,
+      })
+    const cost = burn(mass),
+      base = burn(h.mass)
+    let expenses = 0,
+      materials = 0,
+      short = false
+    for (let i = 0; i < 5; i++) {
+      const res = resources[i]
+      cost[res] = Math.max(0, cost[res] - base[res])
+      if (
+        cost[res] > 0 &&
+        from.stock[res] - cost[res] < 0.22 * from.reserves[res]
+      )
+        short = true
+      expenses += cost[res] * (from.plant.unitCost?.[i] ?? from.plant.price[i])
+      materials += cost[res] * from.plant.price[i]
+    }
+    if (short) return false
+    expenses +=
+      (from.plant.price[item] * quantity * 0.06 * (r.arrive - w.day)) / YEAR
+    const days = r.arrive - r.depart
+    const risk = voyageRisk(w, ship)
+    const contract = makeContract(
+      w,
+      from,
+      to,
+      item,
+      quantity,
+      expenses,
+      days,
+      risk,
+      agreement(w, from, to, item),
+    )
+    if (!contract || contract.cost > budget) return false
+    contract.materialsCr = materials
+    load(from, empty(), cost)
+    for (let i = 0; i < 5; i++) from.plant.stock[i] = from.stock[resources[i]]
+    add(from, item, -quantity)
+    h.mass = mass
+    h.volume = volume
+    if (ship.cost) ship.cost = combine(ship.cost, cost)
+    const parcel: Parcel = { contract }
+    ;(ship.parcels ??= []).push(parcel)
+    recordShipment(
+      w,
+      from,
+      to,
+      item,
+      quantity,
+      quantity * contract.unitPrice * retention(item, days) * (1 - risk) -
+        contract.cost,
+    )
+    placeOrder(w, from, to, item, quantity, contract.unitPrice, parcel)
+    return contract
+  }
+  return false
+}
+
+function shipOrder(
+  w: World,
+  order: Offer,
+  pending: number,
+  budget: number,
+  loading: Loading,
+  sailing: boolean,
+): Contract | Pick<Waiting, 'filled' | 'days'> | false {
   const { from, to, item } = order
   const f = w.factions[from.ownerId]
   const r = cargoRoute(w, from, to)
   if (!r) return false
   const days = r.arrive - w.day
-  const net = to.plant.used[item] - to.plant.made[item]
-  // Net withdrawals continue during the outbound trip. Never count the
-  // same shipment twice or ship surplus that the destination will produce.
-  const target = to.plant.target[item]
-  const forecast = shortage(to, item, pending) + (net * days) / 30
-  const room = target - stock(to, item) + (net * days) / 30 - pending
   const terms = agreement(w, from, to, item)
-  const want = Math.min(
-    terms?.quantity ?? Infinity,
-    Math.max(order.quantity, (net * days) / 30),
-    Math.max(0, forecast),
-    room,
-    maxQuantity(f, item),
-    surplus(from, item),
-    budget / Math.max(0.001, askPrice(from, item)),
-  )
+  const want = lot(w, order, days, pending, budget)
   if (!(want > 0)) return false
+  const filled = loadRatio(productSize(item, want), hulls[0])
+  if (!sailing && filled < 1 && patience(days) && !urgent(to, item, pending))
+    return { filled, days }
   let quantity = want
   let plan = roundTrip(w, from, to, r, productSize(item, quantity))
   if (!plan) {
@@ -490,6 +660,7 @@ function shipOrder(w: World, order: Offer, pending: number, budget: number) {
     ((w.lines?.[lineKey(from, to, item)]?.trips ?? 0) > 1
       ? 'の定期輸送'
       : 'の輸出')
+  board(loading, ship)
   return contract
 }
 
@@ -535,6 +706,18 @@ function makeContract(
   }
 }
 
+function inbound(w: World, to: Base) {
+  const pending = new Float64Array(products.length)
+  for (const id in w.ships) {
+    const other = w.ships[id]
+    if (other.targetId !== to.id) continue
+    if (other.contract) pending[other.contract.item] += other.contract.quantity
+    if (other.parcels)
+      for (const { contract: c } of other.parcels) pending[c.item] += c.quantity
+  }
+  return pending
+}
+
 // On arrival the returning hull and its empty burn are already paid. Tender
 // only spare capacity, at the marginal freight cost of a loaded return.
 export function loadBackhaul(w: World, ship: Ship) {
@@ -553,21 +736,20 @@ export function loadBackhaul(w: World, ship: Ship) {
   const owner = w.factions[ship.ownerId]
   const days = r.arrive - r.depart
   const risk = voyageRisk(w, ship)
-  const pending = new Float64Array(products.length)
-  for (const id in w.ships) {
-    const other = w.ships[id]
-    if (other.contract && other.targetId === to.id)
-      pending[other.contract.item] += other.contract.quantity
-  }
+  // Most ports have nothing to offer. Look through the fleet only once a
+  // good is wanted before counting what is on its way.
+  let expected: Float64Array | undefined
   let best: { contract: Contract; cost: Goods; net: number } | undefined
   for (let i = 0; i < products.length; i++) {
     if (i === 2 || (i === 3 && to.unmanned)) continue
     const excess = surplus(from, i)
     if (!(excess > 0)) continue
     const made = Math.max(0, to.plant.made[i] - to.plant.used[i])
+    if (!(shortage(to, i) > 0) || price(from, i) >= price(to, i)) continue
+    const pending = (expected ??= inbound(w, to))
     const need = shortage(to, i, pending[i]) - (made * (r.arrive - w.day)) / 30
     const quantity = Math.min(excess, need, maxQuantity(owner, i, h))
-    if (!(quantity > 0) || price(from, i) >= price(to, i)) continue
+    if (!(quantity > 0)) continue
     const cost = marginalCost(w, ship, from, productSize(i, quantity))
     const manifest = empty()
     if (i < 5) manifest[resources[i]] = quantity
@@ -628,10 +810,26 @@ export function loadBackhaul(w: World, ship: Ship) {
   ship.purpose = products[item].name + 'の復路輸送'
 }
 
+// Parcels settle before the main cargo, whose invoice closes the voyage.
+export function settleParcels(w: World, s: Ship, success: boolean) {
+  const { parcels } = s
+  if (!parcels) return
+  delete s.parcels
+  for (const p of parcels) settle(w, s, p.contract, p, success)
+}
 export function settleContract(w: World, s: Ship, success: boolean): void {
   const c = s.contract
   if (!c) return
   delete s.contract
+  settle(w, s, c, s, success)
+}
+function settle(
+  w: World,
+  s: Ship,
+  c: Contract,
+  order: Pick<Ship, 'agreement'>,
+  success: boolean,
+) {
   const seller = c.seller ?? s.ownerId
   const from = w.bases[s.originId!],
     to = w.bases[s.targetId!]
@@ -653,8 +851,8 @@ export function settleContract(w: World, s: Ship, success: boolean): void {
       flows[resources[c.item]] += received
     }
   }
-  const fixed = !!s.agreement
-  acceptOrder(w, s, received)
+  const fixed = !!order.agreement
+  acceptOrder(w, order, received)
   const limit =
     (to.plant?.price[c.item] ?? 0) / (1 + tariff(w, seller, to.ownerId, c.item))
   bookSale(

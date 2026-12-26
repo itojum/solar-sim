@@ -22,7 +22,7 @@ import {
 } from './haul'
 import { products, retention } from './products'
 import { receiveCost } from './costing'
-import { settleContract, loadBackhaul } from './commerce'
+import { settleContract, settleParcels, loadBackhaul } from './commerce'
 import { tariff } from './tariff'
 import { freightExpenses, marketPrices, settleTrade } from './market'
 import {
@@ -778,6 +778,7 @@ export function arrivals(w: World) {
       delete s.route
       continue
     }
+    settleParcels(w, s, true)
     if (s.kind === 'colony') settle(w, s, r)
     else if (s.contract) settleContract(w, s, true)
     else if (s.freighter?.leg !== 'empty') unload(w, s, r)

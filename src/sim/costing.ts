@@ -1,3 +1,4 @@
+import { diggingAt } from './ore'
 import { localTech } from './localTech'
 import { methodAutomation } from './methods'
 import { facilityName, factoryItems } from './factories'
@@ -134,7 +135,11 @@ export function payrollVariance(b: Base, name: string) {
   let charged = 0
   if (rate && b.plant)
     for (const i of factoryItems(name))
-      charged += rate * products[i].price * b.plant.made[i]
+      charged +=
+        rate *
+        products[i].price *
+        b.plant.made[i] *
+        (i < 15 ? diggingAt(b, i) : 1)
   return shop.payroll - charged
 }
 
@@ -149,12 +154,13 @@ export function costBreakdown(b: Base, f: Faction, i: number) {
   const p = b.plant
   const item = products[i]
   const recipe = i === 1 ? refining : processRecipe(b, i)
+  const work = i === 1 ? diggingAt(b, 1) : 1
   let materials = 0,
     energy = 0,
     freight = 0
   for (let k = 0; k < recipe.length; k++) {
     const r = recipe[k][0],
-      qty = recipe[k][1]
+      qty = recipe[k][1] * work
     // A buyer pays the posted price, whatever the lot once cost its owner.
     const unit = p?.price[r] ?? products[r].price
     if (r === 2) energy += unit * qty
@@ -203,13 +209,15 @@ export function costBreakdown(b: Base, f: Faction, i: number) {
     localTech(b, f).automation ?? 1,
   )
   const resource = i < 5 ? clamp(bodies[b.bodyId]?.yield[i] ?? 1, 2, 0.3) : 1
+  // Each unit from poorer ground occupies the same crew and machines for longer.
   const factor =
-    (item.price * (i < 5 ? 1.35 : 1)) / (machinery * Math.sqrt(resource))
+    (item.price * (i < 5 ? 1.35 : 1) * (i < 15 ? diggingAt(b, i) : 1)) /
+    (machinery * Math.sqrt(resource))
   const rate = name ? payrollRate(b, name) : undefined
   const labor =
     rate === undefined
       ? (factor * (b.unmanned ? 0.012 : 0.069)) / (1 + 0.18 * (automation - 1))
-      : rate * item.price
+      : rate * item.price * (i < 15 ? diggingAt(b, i) : 1)
   const maintenance =
     factor * 0.031 * (1 + 2 * b.damage + (1 - (b.maintenancePaid ?? 1)))
   const depreciation = factor * 0.034 * (1 + 0.05 * (automation - 1))
