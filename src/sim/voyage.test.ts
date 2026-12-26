@@ -1,6 +1,8 @@
 import { expect, it } from 'vitest'
 import { createWorld } from './index'
-import { advanceTravel } from './travel'
+import { empty } from './core'
+import { shipIds, withShipIds } from './shipIds'
+import { advanceTravel, reservedBeds } from './travel'
 import { arrivals, launch, transfer } from './logistics'
 import { checkVoyages, voyageRisk } from './voyage'
 
@@ -13,6 +15,28 @@ function scenario() {
   w.day = r.depart + 1
   return { w, b, f, r, s }
 }
+it('counts same-day departures, return legs and arrivals in live bed reservations', () => {
+  const { w, b, f, r, s } = scenario()
+  s.travel = 'tour'
+  s.passengers = 3
+  withShipIds(w, () => {
+    const ids = shipIds(w)
+    expect(ids).toEqual([s.id])
+    const migrant = launch(w, 'cargo', f, b, r, 'b1', empty())
+    migrant.travel = 'migration'
+    migrant.passengers = 5
+    expect(ids).toEqual([s.id, migrant.id])
+    const inbound = {}
+    expect(reservedBeds(w, inbound)).toEqual({ b0: 3, b1: 8 })
+    expect(inbound).toEqual({ b1: 5 })
+    w.ships[s.id] = { ...s, travel: 'return', targetId: b.id }
+    expect(reservedBeds(w)).toEqual({ b0: 3, b1: 5 })
+    delete w.ships[s.id]
+    expect(reservedBeds(w)).toEqual({ b1: 5 })
+  })
+  expect(shipIds(w)).toEqual(Object.keys(w.ships))
+})
+
 it('uses fuel margin, damage, flight length and technology, and draws once per leg', () => {
   const { w, b, f, r, s } = scenario()
   const initial = voyageRisk(w, s)
