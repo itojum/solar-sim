@@ -44,6 +44,8 @@ export type Faction = {
   overlordId?: Id
   subjectSince?: number
   mergedInto?: Id
+  // The merger was the succession of a country that lost its last residents.
+  extinct?: boolean
   mergedAt?: number
   bilateral?: Record<Id, number>
   safeguards?: Record<number, import('./safeguard').Safeguard>
@@ -95,6 +97,8 @@ export type ColonyStatus =
 export type Business = {
   valueAdded?: number
   delinquent?: number
+  // Development loans written off, less the profits earned since.
+  badDebt?: number
   writtenOffWages?: number
   capitalBase?: number
   originalBase?: number
@@ -439,6 +443,8 @@ export type World = {
   kits?: boolean
   // Every product has a plant of its own.
   plants?: boolean
+  // Merchants are paid for exports that no local maker booked.
+  exportsPaid?: boolean
   basePrices?: number[]
   serviceBasePrices?: number[]
   // Price basis and running totals of the chain-linked real GDP

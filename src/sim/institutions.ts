@@ -92,6 +92,14 @@ export function reportLoss(w: World, s: Ship) {
 }
 function credit(w: World, b: Base, a: Institutions) {
   const shops = b.businesses!
+  // Later profits restore the record of a firm that once failed to repay.
+  for (const name in shops) {
+    const x = shops[name]
+    if (x.badDebt && x.profit > 0) {
+      x.badDebt -= x.profit
+      if (!(x.badDebt > 0)) delete x.badDebt
+    }
+  }
   const loan = a.loan
   if (loan) {
     const x = shops[loan.borrower],
@@ -112,6 +120,7 @@ function credit(w: World, b: Base, a: Institutions) {
       if (loan.missed < 12 && loan.months < 60) return
     }
     a.defaults += loan.balance
+    if (x) x.badDebt = (x.badDebt ?? 0) + loan.balance
     record(
       w,
       'crisis',
@@ -142,6 +151,7 @@ function credit(w: World, b: Base, a: Institutions) {
       name === '金融・保険' ||
       !x.capacity ||
       x.arrears ||
+      x.badDebt ||
       x.state !== '減産' ||
       x.losses > 5 ||
       x.reserves >= x.capacity * 0.3

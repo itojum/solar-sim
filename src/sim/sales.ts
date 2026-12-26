@@ -49,7 +49,7 @@ export function sellOutput(b: Base, name: string, items: readonly number[]) {
     const value = cost - loss + produced
     if (units === 0 || units <= value / Number.MAX_VALUE) {
       writeOff += cost + produced
-      ledger.quantity[i] = ledger.value[i] = ledger.shipped[i] = 0
+      ledger.quantity[i] = ledger.value[i] = 0
       continue
     }
     const average = value / units
@@ -73,7 +73,8 @@ export function sellOutput(b: Base, name: string, items: readonly number[]) {
     inventory += held * average
     ledger.quantity[i] = held
     ledger.value[i] = held * average
-    ledger.shipped[i] = 0
+    // Whatever the maker did not own belonged to the merchants.
+    ledger.shipped[i] = Math.max(0, ledger.shipped[i] - sold)
   }
   return {
     revenue,
