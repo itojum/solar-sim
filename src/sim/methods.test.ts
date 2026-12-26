@@ -209,7 +209,7 @@ it('converts a large plant slowly at the same monthly cost, pauses without money
   // Every later generation takes longer, and more so for a large plant.
   for (let level = 3; level <= 5; level++) {
     expect(conversionSections(3e8, level)).toBeGreaterThan(
-      2 * conversionSections(3e8, level - 1),
+      1.5 * conversionSections(3e8, level - 1),
     )
     expect(conversionSections(40, level)).toBe(1)
   }

@@ -104,7 +104,7 @@ export function installedTech(b: Base, slot: number, f: Faction) {
 // convert, and the gap between large and small sites widens.
 const sectionStaff = 3000
 export function conversionSections(staff: number, level: number) {
-  return Math.max(1, (staff / sectionStaff) ** (0.15 + 0.07 * level))
+  return Math.max(1, (staff / sectionStaff) ** (0.3 + 0.05 * level))
 }
 const sectionMonths = (level: number) => (level < 3 ? 2 : level + 1)
 export function retrofitRate(b: Base, name: string) {
