@@ -12,8 +12,9 @@ import {
   wearForLeg,
 } from './freighter'
 import { arrivals, transfer } from './logistics'
-import { available, moorings, parkHull, roundTrip } from './haul'
+import { available, moorings, parkHull, roundTrip, turnAround } from './haul'
 import { products, retention } from './products'
+import { shipGroups, withShipIds } from './shipIds'
 import { checkVoyages } from './voyage'
 import { baseline, empty, YEAR } from './core'
 import {
@@ -60,6 +61,43 @@ function dispatch() {
   const s = Object.values(w.ships)[0]
   return { w, a, b, s, before }
 }
+
+it('keeps the same hull visible on its return, then rebuilds after closing', () => {
+  const { w, a, b, s } = dispatch()
+  withShipIds(
+    w,
+    () => {
+      const g = shipGroups(w)!
+      expect(g.bound.get(b.id)).toEqual([s.id])
+      expect(g.hulls.get(a.id)).toEqual([s.id])
+      const back = turnAround(w, s)!
+      expect(back.targetId).toBe(a.id)
+      expect(shipGroups(w)?.bound.get(a.id)).toEqual([back.id])
+      expect(w.ships[back.id]).toBe(back)
+    },
+    29,
+  )
+  w.day++
+  withShipIds(
+    w,
+    () => {
+      expect(shipGroups(w)).toBeUndefined()
+      w.ships[s.id].ownerId = b.ownerId
+    },
+    0,
+  )
+  w.day++
+  withShipIds(
+    w,
+    () => {
+      const g = shipGroups(w)!
+      expect(g.bound.get(a.id)).toEqual([s.id])
+      expect(g.bound.has(b.id)).toBe(false)
+      expect(g.owner.get(b.ownerId)).toEqual([s.id])
+    },
+    1,
+  )
+})
 
 it('caps mixed cargo on both dimensions and rejects impossible loads', () => {
   const w = createWorld(812),
