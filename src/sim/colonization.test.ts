@@ -42,8 +42,11 @@ it('charges a finite national budget and lowers odds when less food can be sent'
     expect(expedition.cargo[r]).toBeGreaterThan(0)
   }
   w.day = origin.buildUntil!
-  origin.stock.food = 5000
-  origin.plant!.stock[rations] = 0
+  for (const site of Object.values(w.bases)) {
+    if (site.ownerId !== f.id) continue
+    site.stock.food = site === origin ? 5000 : 0
+    site.plant!.stock[rations] = 0
+  }
   const limited = fundExpedition(w, f, origin, nextWindow(), 10000)!
   expect(limited.cargo.food).toBeLessThan(expedition.cargo.food)
   expect(limited.colonyChance).toBeLessThan(expedition.colonyChance)
