@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest'
 import { coldWorld, relationKey, resources } from './index'
+import { YEAR } from './core'
 import { found } from './economy'
 import { closeAccounts } from './accounts'
 import { closeBudget } from './budget'
@@ -97,6 +98,20 @@ function purchase() {
   buyer.budget!.reserves = 1000
   return { w, yard, buyer, seller, target }
 }
+it('accounts for a foreign freighter on both sides exactly once', () => {
+  const { w, target, buyer, seller } = purchase()
+  expect(requestFreighter(w, target, medium)).toBe(true)
+  const price = Object.values(w.ships)[0].delivery!.priceCr
+  expect(price).toBeGreaterThan(0)
+  expect(buyer.settlementBill).toBe(price)
+  expect(seller.yardReceipts).toBe(price)
+  for (const amount of [price, 0]) {
+    closeBudget(w)
+    expect(buyer.budget!.settlement).toBeCloseTo((amount * YEAR) / 30)
+    expect(seller.budget!.yardSales).toBeCloseTo((amount * YEAR) / 30)
+  }
+})
+
 it('includes a newly purchased ferry in the current market before the next hail', () => {
   const { w, target } = purchase()
   const due: IncomingHulls = new Map()
