@@ -244,7 +244,7 @@ it('sells scarce material to the site that earns most on it', () => {
   expect(first.progress).toBeGreaterThan(0)
   expect(rest.progress).toBe(0)
 })
-it('requires enough forecast sales to cover overhead even after a price spike', () => {
+it('requires twelve periods and enough sales to cover overhead even after a price spike', () => {
   const w = world(),
     b = w.bases.b0,
     f = w.factions[b.ownerId],
@@ -258,12 +258,17 @@ it('requires enough forecast sales to cover overhead even after a price spike', 
   b.businesses![kiln] = {
     ...b.businesses![kiln],
     state: '閉鎖',
-    closedDay: w.day - 30,
+    closedDay: w.day - 359,
   }
   p.stock.fill(100)
   p.stock[i] = 1
   p.target[i] = 100
   p.price[i] = 1e6
+  p.forecast![i] = 1e9
+  p.useTrend![i] = 1e9
+  developFactories(w, b, f)
+  expect(b.factoryProjects).toHaveLength(0)
+  w.day++
   p.forecast![i] = 0
   developFactories(w, b, f)
   expect(b.factoryProjects).toHaveLength(0)

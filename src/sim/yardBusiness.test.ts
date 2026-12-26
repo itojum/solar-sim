@@ -124,3 +124,11 @@ it('requires a physical component supply to rebuild after a bid', () => {
   b.plant!.stock[35] = 5
   expect(shouldRebuildYard(b)).toBe(true)
 })
+
+it('posts dock upkeep above the fixed allowance in both costs and profit', () => {
+  const { w, b, f } = fixture()
+  reviewYard(w, b, f, undefined, { 造船所: 123 })
+  const dock = b.businesses!.造船所
+  expect(dock.cost).toBeCloseTo(123 + (dock.payroll ?? 0))
+  expect(dock.profit).toBeCloseTo(dock.revenue! - dock.cost!)
+})

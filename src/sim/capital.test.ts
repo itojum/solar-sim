@@ -81,3 +81,41 @@ it('allows a service to compete for domestic savings and checks physical deliver
   expect(b.capital!.pending).toBeCloseTo(18.75)
   expect(g.savings).toBeLessThan(1e7)
 })
+
+it.each([0, 1000])(
+  'only covers an expansion gap out of available institutional cash (%i)',
+  (idle) => {
+    const { w, b, f } = site()
+    w.factions = { [f.id]: f }
+    w.bases = { [b.id]: b }
+    const x = b.businesses!.医療
+    b.businesses = { 医療: x }
+    Object.assign(x, {
+      capacity: 100,
+      profit: 20,
+      earningsTrend: 20,
+      reserves: 28,
+      rate: 1,
+      state: '稼働',
+      arrears: 0,
+      subsidy: 0,
+      expansion: 0,
+      outside: undefined,
+    })
+    Object.assign(b.serviceMarket!.医療, { orders: 100, served: 80, price: 1 })
+    b.plant!.stock[material] = 1e12
+    f.bank = { ...openBank(), equity: 1000, cash: 1000 }
+    const funds = f.budget!.finance!
+    const start = (funds.cash = 0.15 * f.budget!.trend + idle)
+    w.day = START_DAY + 90
+    creditMonth(w)
+    const price = 18.75
+    const stake = idle ? price * 0.55 - 8 : 0
+    expect(start - funds.cash).toBeCloseTo(stake, 5)
+    expect(x.outside?.[f.id] ?? 0).toBeCloseTo(stake)
+    expect(x.reserves).toBeCloseTo(idle ? 20 : 28)
+    expect(f.bank.loans + stake + (28 - x.reserves)).toBeCloseTo(
+      idle ? price : 0,
+    )
+  },
+)

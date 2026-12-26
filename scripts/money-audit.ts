@@ -1,6 +1,7 @@
 // Cash held by households, firms, treasuries, banks and funds, reconciled with
 // every receipt that has no payer and every payment that has no recipient.
 // Usage: see docs/money-audit.md
+import { cash } from './cash'
 import { readFileSync } from 'node:fs'
 import { gunzipSync } from 'node:zlib'
 import { createWorld, step } from '../src/sim/index'
@@ -28,41 +29,6 @@ dropUnpaidExports(w)
 estimateDeposits(w)
 for (let d = 0; d < Number(skip) * YEAR; d++) step(w)
 
-const shipped = (b: Base, i: number) =>
-  (b.enterpriseStock?.shipped[i] ?? 0) * (b.plant?.price[i] ?? 0)
-
-// Money already earned but not yet in anyone's account counts as well, so a
-// payment that takes a month to arrive does not look like a loss.
-function cash() {
-  const o = { 家計: 0, 企業: 0, 国庫: 0, 銀行: 0, 機関投資家: 0, 決済中: 0 }
-  for (const f of Object.values(w.factions)) {
-    if (f.mergedInto || !f.budget) continue
-    o.国庫 += f.budget.reserves
-    o.銀行 += f.bank?.cash ?? 0
-    o.機関投資家 +=
-      (f.budget.finance?.cash ?? 0) + (f.budget.finance?.escrow ?? 0)
-  }
-  for (const b of Object.values(w.bases)) {
-    for (const g of b.households?.groups ?? []) o.家計 += g.savings
-    o.企業 += b.liners?.cash ?? 0
-    for (const name in b.businesses) o.企業 += b.businesses[name].reserves
-    o.銀行 += b.institutions?.pool ?? 0
-    // Benefits and public pay reach residents at the start of the next month.
-    o.決済中 += (b.transfer ?? 0) + (b.publicPay ?? 0) + (b.pension ?? 0)
-    // Merchants paid their suppliers before selling the goods.
-    o.決済中 += b.merchants ?? 0
-    const p = b.plant
-    if (!p) continue
-    // The treasury settles delivered orders at the next closing.
-    o.決済中 -= (p.warrant?.delivered ?? 0) + (p.warrant?.civil ?? 0)
-    // Goods shipped after the closing enter next month's sales of their maker,
-    // or of the merchants.
-    for (let i = 0; i < 40; i++) o.決済中 += shipped(b, i)
-  }
-  for (const s of Object.values(w.ships))
-    for (const n of s.savings ?? []) o.家計 += n
-  return o
-}
 const total = (o: ReturnType<typeof cash>) =>
   Object.values(o).reduce((a, n) => a + n, 0)
 
@@ -83,7 +49,7 @@ const yardOverhead = (b: Base) => {
 }
 const dt = 30 / YEAR
 let gdp = 0
-const start = cash()
+const start = cash(w)
 let closed = w.accountsDay
 
 function month() {
@@ -142,7 +108,7 @@ for (let n = 0; n < Number(span);) {
     if (!f.mergedInto && f.accounts) gdp += f.accounts.gdp * dt
   month()
 }
-const end = cash()
+const end = cash(w)
 const pct = (n: number) => ((100 * n) / gdp).toFixed(2).padStart(7) + '%'
 console.log(source, '期数', span, '（GDP比、期間平均）')
 for (const k of Object.keys(start) as (keyof typeof start)[])

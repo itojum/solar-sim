@@ -157,16 +157,16 @@ export function reviewYard(
   const revenue = a?.sales ?? 0
   // Component invoices include suppliers' labor. Only the dock's own
   // assembly wages belong to this order ledger.
-  const cost = (a?.cost ?? 0) + fixed + (shop?.payroll ?? 0)
-  const profit =
-    revenue -
-    cost -
+  const cost =
+    (a?.cost ?? 0) +
+    fixed +
+    (shop?.payroll ?? 0) +
     settleInvoices(b, (bills ?? materialBills(b)).造船所, fixed, 0, 0)
   const result = settleBusiness(
     w,
     b,
     '造船所',
-    profit,
+    revenue - cost,
     overhead,
     demand,
     committed,

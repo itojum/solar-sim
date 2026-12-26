@@ -463,8 +463,12 @@ export function recruit(b: Base, automation: number) {
     let recruitmentLimit = x.openings
     if (arrears >= 3 && !school) {
       const emergency =
-        slot !== undefined ||
-        name === '造船所' ||
+        (slot !== undefined &&
+          (slot !== 1 || b.stock.metal < 0.76 * b.reserves.metal)) ||
+        (name === '造船所' &&
+          (b.shipOrders?.length ||
+            b.yardActivity?.recruiting != null ||
+            b.yardActivity?.sales)) ||
         name === '医療' ||
         name === '教育・職業訓練'
       recruitmentLimit = Math.min(

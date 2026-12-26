@@ -26,14 +26,18 @@ it('starts from the ground of 2026 and gets harder with output', () => {
   const w = createWorld(3)
   for (const i of mined)
     expect(digWork('earth', i, w.extraction!.earth[i])).toBeCloseTo(1, 10)
-  const before = structuredClone(w.extraction!.earth)
-  for (let i = 0; i < 90; i++) step(w)
-  const months = Object.values(w.bases).filter((b) => b.bodyId === 'earth')
-  const last = months.reduce((n, b) => n + b.plant!.made[1], 0)
-  const added = w.extraction!.earth[1] - before[1]
-  expect(added).toBeGreaterThan(2 * last)
-  expect(added).toBeLessThan(4 * last)
-  expect(months[0].plant!.digging![1]).toBeGreaterThan(1)
+  const before = w.extraction!.earth[1]
+  const cities = Object.values(w.bases).filter((b) => b.kind === 'city')
+  // Output can change sharply as mines adjust staffing. Count each closing
+  // instead of extrapolating from the third month.
+  let output = 0
+  for (let month = 0; month < 3; month++) {
+    for (let i = 0; i < 30; i++) step(w)
+    for (const b of cities) output += b.plant!.made[1]
+    expect(w.extraction!.earth[1] - before).toBeCloseTo(output, 4)
+  }
+  expect(output).toBeGreaterThan(0)
+  expect(cities[0].plant!.digging![1]).toBeGreaterThan(1)
 })
 
 it('raises inputs and unit cost by the extra work', () => {

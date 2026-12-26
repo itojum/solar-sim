@@ -2,6 +2,7 @@ import { expect, it } from 'vitest'
 import { axisKeys } from '../data/values'
 import { programmes, type Doctrine, type Programme } from './doctrine'
 import { closeBudget, fiscalRoom, type Budget } from './budget'
+import { YEAR } from './core'
 import { createWorld, step } from './index'
 
 function closed() {
@@ -101,4 +102,51 @@ it('pays for a tax cut out of the treasury instead of cutting programmes', () =>
   const a = close(0.02, lowered(0.15)),
     b = close(0.02, lowered(0.19))
   expect(a.now.spending).toBeCloseTo(b.now.spending, 3)
+})
+
+it('funds a local jobs shortfall even when national unemployment is below 6%', () => {
+  const { w, now } = close(3, (x) => {
+    adopt('均衡財政')(x)
+    const { b0, b1 } = x.w.bases
+    x.f.accounts!.gdp = x.b.trend
+    b1.ownerId = b0.ownerId
+    b1.population = 2000
+    Object.assign(b0.labor!, { unemployed: 0, unemployment: 0 })
+    Object.assign(b1.labor!, {
+      force: 1000,
+      unemployed: 200,
+      unemployment: 0.2,
+      reference: 0.2,
+    })
+  })
+  const { b0, b1 } = w.bases
+  const dt = 30 / YEAR
+  const aid = 0.5 * 0.2 * (200 - 60)
+  const weight = b1.population + 0.8 * 200
+  expect(now.finance!.stimulus * dt).toBeCloseTo(aid)
+  expect(b1.transfer!).toBeCloseTo(
+    aid + (b0.transfer! / b0.population) * weight,
+  )
+  const transfers = Object.values(w.bases)
+    .filter((b) => b.ownerId === b0.ownerId)
+    .reduce((total, b) => total + b.transfer!, 0)
+  expect(transfers).toBeCloseTo(now.social * dt)
+})
+
+it('redirects only available programme cash above the cap and protects tax cuts', () => {
+  const slump = (name: Doctrine, stress = 0) =>
+    close(3, (x) => {
+      adopt(name)(x)
+      x.b.stress = stress
+      const l = x.w.bases.b0.labor!
+      l.unemployed = l.force / 2
+      l.unemployment = 0.5
+    }).now
+  const welfare = slump('福祉国家')
+  const small = slump('小さな政府')
+  expect(small.finance!.stimulus).toBeCloseTo(0.012 * small.trend)
+  expect(welfare.finance!.stimulus).toBeGreaterThan(0.012 * welfare.trend)
+  expect(welfare.finance!.stimulus).toBeLessThanOrEqual(0.112 * welfare.trend)
+  expect(welfare.social).toBeGreaterThanOrEqual(welfare.finance!.stimulus)
+  expect(slump('福祉国家', 1).finance!.stimulus).toBe(0)
 })

@@ -129,11 +129,10 @@ function choose(b: Base, f: Faction, day: number, repairs = false) {
     // Quoting also posts the cost, so ask only when a decision needs it.
     let quoted: number | undefined
     const cost = () => (quoted ??= updateProductionCost(b, f, i))
-    // Investors wait a year after a failure, unless the shortage it left
-    // behind has already doubled the price.
+    // A temporary shortage cannot shorten the twelve-period wait.
     if (
       closed !== undefined &&
-      ((day - closed < 360 && p.price[i] < 2 * cost()) ||
+      (day - closed < 360 ||
         !scarcity ||
         inputs < 1 ||
         !p.target[i] ||

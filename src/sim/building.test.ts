@@ -177,15 +177,17 @@ it('brings in money from a friendly country when the own funds are empty', () =>
   expect(cash - funds.cash).toBeCloseTo(10, 3)
 })
 
-it('pays members what the funds gain beyond their endowment', () => {
+it('retains three years of auctions and distributes idle funds to members', () => {
   const w = world(),
     f = w.factions[w.bases.b0.ownerId]
   for (let i = 0; i < 30; i++) step(w)
   const funds = f.budget!.finance!,
     trend = f.budget!.trend
-  funds.cash = 0.9 * trend
+  funds.cash = 0.45 * trend
   expect(pensions(f, 1)).toBe(0)
+  funds.cash = 0.95 * trend
+  expect(pensions(f, 1) / trend).toBeCloseTo(0.025)
   funds.cash = 1.95 * trend
-  expect(pensions(f, 1) / trend).toBeCloseTo(0.1)
-  expect(funds.cash / trend).toBeCloseTo(1.85)
+  expect(pensions(f, 1) / trend).toBeCloseTo(0.125)
+  expect(funds.cash / trend).toBeCloseTo(1.825)
 })

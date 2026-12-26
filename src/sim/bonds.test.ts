@@ -64,14 +64,21 @@ it('pays every investor from the same ledger that funds the auction and keeps re
   expect(first.subsidy! * dt).toBeCloseTo(1)
   expect(b.transfer).toBeCloseTo(first.social * dt)
   const balances = [sum(groups.map((g) => g.savings)), shop.reserves, t.cash]
-  prior.forEach((n, i) => expect(n - balances[i]).toBeCloseTo(t.purchases[i]))
+  expect(b.pension).toBeGreaterThan(0)
+  prior.forEach((n, i) =>
+    expect(n - balances[i]).toBeCloseTo(
+      t.purchases[i] + (i === 2 ? b.pension! : 0),
+    ),
+  )
   const second = close(),
     next = second.finance!
   expect(second.interest).toBeCloseTo(first.debt * t.rate)
   expect(sum(next.coupons)).toBeCloseTo(second.interest * dt)
   ;[sum(groups.map((g) => g.savings)), shop.reserves, next.cash].forEach(
     (n, i) => {
-      expect(n - balances[i]).toBeCloseTo(next.coupons[i] - next.purchases[i])
+      expect(n - balances[i]).toBeCloseTo(
+        next.coupons[i] - next.purchases[i] - (i === 2 ? b.pension! : 0),
+      )
     },
   )
   expect(fiscalSnapshot(w)!.f0[11]).toBeCloseTo(next.rate * 100)

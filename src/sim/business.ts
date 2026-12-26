@@ -27,10 +27,17 @@ export function settleCash(b: Base, x: Business) {
   const left = Math.max(0, cash - repayment)
   // Owners are paid after what the bank advanced on cargoes at sea.
   const spare = left - (x.advanced ?? 0)
+  // Keep one shift's payroll ahead of dividends, including unpaid claims
+  // at an idle site whose former workers are awaiting settlement.
   const dividend = Math.max(
     0,
-    spare - x.capacity!,
-    Math.min(spare - 0.65 * x.capacity!, 0.25 * Math.max(0, x.profit)),
+    Math.min(
+      spare - due - ((x.arrears ?? 0) - repayment),
+      Math.max(
+        spare - x.capacity!,
+        Math.min(spare - 0.65 * x.capacity!, 0.25 * Math.max(0, x.profit)),
+      ),
+    ),
   )
   x.reserves = left - dividend
   if (dividend) payOwners(b, x, dividend)
