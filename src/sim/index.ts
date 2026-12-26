@@ -1,3 +1,4 @@
+import { surveyExports } from './exports'
 import { openDeposits } from './ore'
 import { auditBudgets } from './nationalAccounts'
 import { creditMonth } from './credit'
@@ -164,6 +165,7 @@ export function step(w: World) {
       if (b.plant) captureInputs(b.plant)
     }
     commerce(w)
+    surveyExports(w)
     updateBilateralTrade(w)
     closeAccounts(w)
     closeBudget(w)
