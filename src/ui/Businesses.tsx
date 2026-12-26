@@ -22,9 +22,12 @@ import { corporateRate } from '../sim/tax'
 import { shipParts, industrySummary } from '../sim/industry'
 import { processRecipe, products, productionRestriction } from '../sim/products'
 import { date, names, amount } from './common'
-import { headcount, percentPoints, creditAmount } from './credits'
+import { headcount, percentPoints, creditAmount, fineAmount } from './credits'
 import { Combo } from './Combo'
-import { FactoryProfile, RegionalFacilities } from './Factories'
+import { BuildingPlans, FactoryProfile, RegionalFacilities } from './Factories'
+import { Part } from './Part'
+import { Note } from './Note'
+import { usePages } from './Pages'
 import {
   enterpriseLedger,
   laborType,
@@ -62,7 +65,6 @@ const headers = {
   reserves: '内部留保',
 }
 const states = ['すべて', '稼働', '減産', '休止', '閉鎖', '未集計'] as const
-const perPage = 15
 export function BusinessState({ entry }: { entry?: Business }) {
   return (
     <span
@@ -593,7 +595,9 @@ export function BusinessDetail({
                       </td>
                       <td className="bizMaterials">
                         {processRecipe(b, i)
-                          .map(([j, n]) => products[j].name + ' ' + quantity(n))
+                          .map(
+                            ([j, n]) => products[j].name + ' ' + fineAmount(n),
+                          )
                           .join('、') || '―'}
                       </td>
                     </tr>
@@ -671,7 +675,6 @@ export function Businesses({
     key: 'profit',
     asc: false,
   })
-  const [offset, move] = useState(0)
   const ledger = useMemo(() => enterpriseLedger(world, bases), [world, bases])
   const types = [...new Set(ledger.rows.map((row) => row.name))]
   const matching = kind
@@ -687,8 +690,15 @@ export function Businesses({
     order.key,
     order.asc,
   )
-  const max = Math.max(0, Math.ceil(rows.length / perPage) - 1)
-  const page = Math.min(offset, max)
+  const {
+    rows: visible,
+    page,
+    pager,
+  } = usePages(
+    rows,
+    '施設',
+    [order.key, order.asc, state, kind, labor].join('/'),
+  )
   const multiple = bases.length > 1 || !!openBase
   const [focus, setFocus] = useState<{ id: string; name: string }>()
   const current =
@@ -738,327 +748,312 @@ export function Businesses({
     )
   return (
     <div ref={panel}>
-      <section className="bizBoard" aria-label="施設の経営状況">
-        <div className="bizHeading">
-          <strong>
-            <Factory size={18} />
-            施設一覧
-          </strong>
-          <span>
-            基礎施設　<b>{ledger.basics} 件</b>
-          </span>
-          <span>
-            工場・鉱山　<b>{ledger.factories} 件</b>
-          </span>
-          <span>
-            <span data-term="工場の敷地" tabIndex={0}>
-              工場の敷地
-            </span>
-            　
-            <b>
-              {ledger.land.toFixed(1)} / {ledger.slots}
-            </b>
-          </span>
-          <span>
-            専用ドック　
-            <b>
-              {ledger.yards} / {ledger.docks} 枠
-            </b>
-          </span>
-          {ledger.services > 0 && (
+      <Part name="施設一覧">
+        <section className="bizBoard" aria-label="施設の経営状況">
+          <div className="bizHeading">
+            <strong>
+              <Factory size={18} />
+              施設一覧
+            </strong>
             <span>
-              サービス業　<b>{ledger.services} 件</b>
+              <span data-term="工場の敷地" tabIndex={0}>
+                工場の敷地
+              </span>
+              　
+              <b>
+                {ledger.land.toFixed(1)} / {ledger.slots}
+              </b>
             </span>
-          )}
-          {!!types.length && (
-            <Combo
-              value={kind}
-              aria-label="施設の種類"
-              onChange={(e) => {
-                select(e.target.value)
-                setLabor('全区分')
-                choose('すべて')
-                move(0)
-              }}
-            >
-              <option value="">すべての施設</option>
-              {types.map((name) => (
-                <option key={name} value={name}>
-                  {name}
-                </option>
-              ))}
-            </Combo>
-          )}
-        </div>
-        {!ledger.rows.length ? (
-          <p className="an-note">設置済みの施設や閉鎖記録はありません。</p>
-        ) : (
-          <>
-            <div
-              className="bizFilters bizLaborFilter"
-              role="group"
-              aria-label="人材区分"
-            >
-              <span>人材区分</span>
-              {laborTypes.map((label) => {
-                const count =
-                  label === '全区分'
-                    ? matching.length
-                    : matching.filter(
-                        (row) => laborType(row.base, row.name) === label,
-                      ).length
-                if (label === '無人施設' && !count && labor !== label)
-                  return null
-                return (
-                  <button
-                    key={label}
-                    aria-pressed={labor === label}
-                    onClick={() => {
-                      setLabor(label)
+            <span>
+              専用ドック　
+              <b>
+                {ledger.yards} / {ledger.docks} 枠
+              </b>
+            </span>
+          </div>
+          {!ledger.rows.length ? (
+            <p className="an-note">設置済みの施設や閉鎖記録はありません。</p>
+          ) : (
+            <>
+              <div className="bizTotals">
+                <div>
+                  現存施設（閉鎖を除く）
+                  <b>{ofType.length - totals.closed} 件</b>
+                </div>
+                <div>
+                  平均稼働率<b>{percent(totals.rate)}</b>
+                </div>
+                <div>
+                  月間営業損益
+                  <b data-tone={tone(totals.profit)}>
+                    {money(totals.profit, true)}
+                  </b>
+                </div>
+                <div>
+                  法人税（30日）<b>{money(totals.tax)}</b>
+                </div>
+                <div>
+                  内部留保<b>{money(totals.reserves)}</b>
+                </div>
+              </div>
+              <div className="bizBar">
+                <label>
+                  <span>施設</span>
+                  <Combo
+                    value={kind}
+                    aria-label="施設の種類"
+                    onChange={(e) => {
+                      select(e.target.value)
+                      setLabor('全区分')
                       choose('すべて')
-                      move(0)
                     }}
                   >
-                    {label}
-                    <b>{count}</b>
-                  </button>
-                )
-              })}
-            </div>
-            <div className="bizTotals">
-              <div>
-                現存施設<b>{ofType.length - totals.closed} 件</b>
-              </div>
-              <div>
-                平均稼働率<b>{percent(totals.rate)}</b>
-              </div>
-              <div>
-                月間営業損益
-                <b data-tone={tone(totals.profit)}>
-                  {money(totals.profit, true)}
-                </b>
-              </div>
-              <div>
-                法人税（30日）<b>{money(totals.tax)}</b>
-              </div>
-              <div>
-                内部留保<b>{money(totals.reserves)}</b>
-              </div>
-            </div>
-            <div className="bizBar">
-              <div className="bizFilters" role="group" aria-label="施設の状態">
-                {states.map((s) => {
-                  const count =
-                    s === 'すべて'
-                      ? ofType.length
-                      : ofType.filter((row) => row.state === s).length
-                  if (s === '未集計' && !count) return null
-                  return (
-                    <button
-                      key={s}
-                      data-status={s}
-                      aria-pressed={state === s}
-                      onClick={() => {
-                        choose(s)
-                        move(0)
-                      }}
-                    >
-                      {s}
-                      <b>{count}</b>
-                    </button>
-                  )
-                })}
-              </div>
-              {max > 0 && (
-                <div className="bizPages">
-                  <button
-                    aria-label="施設の前のページ"
-                    disabled={page === 0}
-                    onClick={() => move(page - 1)}
+                    <option value="">すべての施設</option>
+                    {types.map((name) => (
+                      <option key={name} value={name}>
+                        {name}
+                      </option>
+                    ))}
+                  </Combo>
+                </label>
+                <label className="bizLaborFilter">
+                  <span>人材区分</span>
+                  <Combo
+                    value={labor}
+                    aria-label="人材区分"
+                    onChange={(e) => {
+                      setLabor(e.target.value as typeof labor)
+                      choose('すべて')
+                    }}
                   >
-                    <ChevronLeft size={15} />
-                  </button>
-                  {page + 1} / {max + 1}
-                  <button
-                    aria-label="施設の次のページ"
-                    disabled={page === max}
-                    onClick={() => move(page + 1)}
+                    {laborTypes.map((label) => (
+                      <option key={label} value={label}>
+                        {label}（
+                        {label === '全区分'
+                          ? matching.length
+                          : matching.filter(
+                              (row) => laborType(row.base, row.name) === label,
+                            ).length}
+                        件）
+                      </option>
+                    ))}
+                  </Combo>
+                </label>
+                <label>
+                  <span>状態</span>
+                  <Combo
+                    value={state}
+                    aria-label="施設の状態"
+                    onChange={(e) => {
+                      choose(e.target.value)
+                    }}
                   >
-                    <ChevronRight size={15} />
+                    {states.map((s) => (
+                      <option key={s} value={s}>
+                        {s}（
+                        {s === 'すべて'
+                          ? ofType.length
+                          : ofType.filter((row) => row.state === s).length}
+                        件）
+                      </option>
+                    ))}
+                  </Combo>
+                </label>
+                <span className="bizCount">
+                  <b>{rows.length}件</b>を表示
+                  {state === 'すべて' && totals.closed > 0 && (
+                    <>（閉鎖{totals.closed}件を含む）</>
+                  )}
+                </span>
+                {(kind || labor !== '全区分' || state !== 'すべて') && (
+                  <button
+                    className="an-action"
+                    onClick={() => {
+                      select('')
+                      setLabor('全区分')
+                      choose('すべて')
+                    }}
+                  >
+                    絞り込みを解除
                   </button>
-                </div>
-              )}
-            </div>
-            <div
-              className="an-scroll"
-              key={[order.key, order.asc, state, page, kind, labor].join('/')}
-            >
-              <table aria-label="施設の採算と稼働">
-                <thead>
-                  <tr>
-                    <th>施設・生産品</th>
-                    {multiple && <th>拠点</th>}
-                    <th>状態</th>
-                    {(Object.keys(headers) as SortKey[]).map((k) => {
-                      const Icon =
-                        order.key !== k
-                          ? ArrowDownUp
-                          : order.asc
-                            ? ChevronUp
-                            : ChevronDown
-                      return (
-                        <th
-                          key={k}
-                          aria-sort={
-                            order.key !== k
-                              ? 'none'
-                              : order.asc
-                                ? 'ascending'
-                                : 'descending'
-                          }
-                        >
-                          <button
-                            onClick={() => {
-                              sort({
-                                key: k,
-                                asc: order.key === k && !order.asc,
-                              })
-                              move(0)
-                            }}
+                )}
+                {pager}
+              </div>
+              <div
+                className="an-scroll"
+                key={[order.key, order.asc, state, page, kind, labor].join('/')}
+              >
+                <table aria-label="施設の採算と稼働">
+                  <thead>
+                    <tr>
+                      <th>施設・生産品</th>
+                      {multiple && <th>拠点</th>}
+                      <th>状態</th>
+                      {(Object.keys(headers) as SortKey[]).map((k) => {
+                        const Icon =
+                          order.key !== k
+                            ? ArrowDownUp
+                            : order.asc
+                              ? ChevronUp
+                              : ChevronDown
+                        return (
+                          <th
+                            key={k}
+                            aria-sort={
+                              order.key !== k
+                                ? 'none'
+                                : order.asc
+                                  ? 'ascending'
+                                  : 'descending'
+                            }
                           >
-                            {k === 'level' ? (
-                              <span data-term="施設のLv.">{headers[k]}</span>
-                            ) : (
-                              headers[k]
-                            )}
-                            <Icon size={13} />
-                          </button>
-                        </th>
-                      )
-                    })}
-                    <th>状態・閉鎖の理由</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {rows
-                    .slice(page * perPage, (page + 1) * perPage)
-                    .map(({ base: b, name, entry, state, level, site }) => {
-                      const dock = name === '造船所'
-                      const Icon = dock ? Ship : site ? Warehouse : Factory
-                      return (
-                        <tr key={b.id + '|' + name}>
-                          <td>
                             <button
-                              className="bizName"
-                              onClick={() => show({ id: b.id, name })}
+                              onClick={() => {
+                                sort({
+                                  key: k,
+                                  asc: order.key === k && !order.asc,
+                                })
+                              }}
                             >
-                              <Icon size={16} />
-                              {name}
-                              <ChevronRight size={14} />
-                            </button>
-                            <small>
-                              {dock
-                                ? b.unmanned
-                                  ? '自動造船所'
-                                  : '艦船の建造'
-                                : academic(name)
-                                  ? '研究・高等教育'
-                                  : isService(name)
-                                    ? '地域サービス'
-                                    : factoryItems(name)
-                                        .map((i) => products[i].name)
-                                        .join('・') || '保管・整備'}
-                            </small>
-                          </td>
-                          {multiple && (
-                            <td>
-                              {openBase ? (
-                                <button onClick={() => openBase(b.id)}>
-                                  {b.name}
-                                  <ChevronRight size={13} />
-                                </button>
+                              {k === 'level' ? (
+                                <span data-term="施設のLv.">{headers[k]}</span>
                               ) : (
-                                b.name
+                                headers[k]
                               )}
+                              <Icon size={13} />
+                            </button>
+                          </th>
+                        )
+                      })}
+                      <th>状態・閉鎖の理由</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {visible.map(
+                      ({ base: b, name, entry, state, level, site }) => {
+                        const dock = name === '造船所'
+                        const Icon = dock ? Ship : site ? Warehouse : Factory
+                        return (
+                          <tr key={b.id + '|' + name}>
+                            <td>
+                              <button
+                                className="bizName"
+                                onClick={() => show({ id: b.id, name })}
+                              >
+                                <Icon size={16} />
+                                {name}
+                                <ChevronRight size={14} />
+                              </button>
                               <small>
-                                {names[b.bodyId]} ・{' '}
-                                {world.factions[b.ownerId]?.name}
+                                {dock
+                                  ? b.unmanned
+                                    ? '自動造船所'
+                                    : '艦船の建造'
+                                  : academic(name)
+                                    ? '研究・高等教育'
+                                    : isService(name)
+                                      ? '地域サービス'
+                                      : factoryItems(name)
+                                          .map((i) => products[i].name)
+                                          .join('・') || '保管・整備'}
                               </small>
                             </td>
-                          )}
-                          <td>
-                            <BusinessState entry={entry} />
-                            <small>
-                              <LaborBadge base={b} name={name} />
-                            </small>
-                            {state === '閉鎖' && entry?.closedDay != null && (
-                              <small>{date(entry.closedDay)}</small>
+                            {multiple && (
+                              <td>
+                                {openBase ? (
+                                  <button onClick={() => openBase(b.id)}>
+                                    {b.name}
+                                    <ChevronRight size={13} />
+                                  </button>
+                                ) : (
+                                  b.name
+                                )}
+                                <small>
+                                  {names[b.bodyId]} ・{' '}
+                                  {world.factions[b.ownerId]?.name}
+                                </small>
+                              </td>
                             )}
-                          </td>
-                          <td>{level != null ? levelText(level) : '―'}</td>
-                          <td>
-                            <Staff entry={entry} />
-                          </td>
-                          <td>
-                            {percent(entry?.rate)}
-                            {entry && (
-                              <div className="bizMeter" data-status={state}>
-                                <div
-                                  style={{ width: 100 * entry.rate + '%' }}
-                                />
-                              </div>
-                            )}
-                          </td>
-                          <td
-                            data-tone={tone(entry?.profit)}
-                            title={
-                              entry
-                                ? (entry.profit * rate).toLocaleString('ja-JP')
-                                : undefined
-                            }
-                          >
-                            {money(entry?.profit, true)}
-                          </td>
-                          <td
-                            title={
-                              entry
-                                ? (entry.reserves * rate).toLocaleString(
-                                    'ja-JP',
-                                  )
-                                : undefined
-                            }
-                          >
-                            {money(entry?.reserves)}
-                            <ReserveBar rate={rate} entry={entry} />
-                          </td>
-                          <td className="bizReason">
-                            {entry?.reason || (entry ? '―' : '初回集計待ち')}
-                            {!!entry?.reinvested && (
-                              <small>再投資 {money(entry.reinvested)}</small>
-                            )}
-                          </td>
-                        </tr>
-                      )
-                    })}
-                </tbody>
-              </table>
-              {!rows.length && (
-                <p className="an-note">この状態の施設はありません。</p>
-              )}
-            </div>
-            <p className="an-note">
-              雇用人数と全稼働時の定員は最新値です。施設名を選ぶと、売上・費用、給与、法人税、主要投入材を確認できます。営業損益は決算期間の30日分です。上の合計と平均は選択した施設の種類と人材区分に該当する現存施設のみを対象とし、未集計の値を除きます。閉鎖した施設は敷地を使いません。
-            </p>
-          </>
-        )}
-      </section>
-      {bases.length === 1 && bases[0].status !== 'abandoned' ? (
-        <FactoryProfile b={bases[0]} f={world.factions[bases[0].ownerId]} />
-      ) : (
-        openBase && (
+                            <td>
+                              <BusinessState entry={entry} />
+                              <small>
+                                <LaborBadge base={b} name={name} />
+                              </small>
+                              {state === '閉鎖' && entry?.closedDay != null && (
+                                <small>{date(entry.closedDay)}</small>
+                              )}
+                            </td>
+                            <td>{level != null ? levelText(level) : '―'}</td>
+                            <td>
+                              <Staff entry={entry} />
+                            </td>
+                            <td>
+                              {percent(entry?.rate)}
+                              {entry && (
+                                <div className="bizMeter" data-status={state}>
+                                  <div
+                                    style={{ width: 100 * entry.rate + '%' }}
+                                  />
+                                </div>
+                              )}
+                            </td>
+                            <td
+                              data-tone={tone(entry?.profit)}
+                              title={
+                                entry
+                                  ? (entry.profit * rate).toLocaleString(
+                                      'ja-JP',
+                                    )
+                                  : undefined
+                              }
+                            >
+                              {money(entry?.profit, true)}
+                            </td>
+                            <td
+                              title={
+                                entry
+                                  ? (entry.reserves * rate).toLocaleString(
+                                      'ja-JP',
+                                    )
+                                  : undefined
+                              }
+                            >
+                              {money(entry?.reserves)}
+                              <ReserveBar rate={rate} entry={entry} />
+                            </td>
+                            <td className="bizReason">
+                              {entry?.reason || (entry ? '―' : '初回集計待ち')}
+                              {!!entry?.reinvested && (
+                                <small>再投資 {money(entry.reinvested)}</small>
+                              )}
+                            </td>
+                          </tr>
+                        )
+                      },
+                    )}
+                  </tbody>
+                </table>
+                {!rows.length && (
+                  <p className="an-note">この状態の施設はありません。</p>
+                )}
+              </div>
+              <Note>
+                雇用人数と全稼働時の定員は最新値です。施設名を選ぶと、売上・費用、給与、法人税、主要投入材を確認できます。営業損益は決算期間の30日分です。上の合計と平均は選択した施設の種類と人材区分に該当する現存施設のみを対象とし、未集計の値を除きます。閉鎖した施設は敷地を使いません。
+              </Note>
+            </>
+          )}
+        </section>
+      </Part>
+      <Part name="設備">
+        {bases.length === 1 && bases[0].status !== 'abandoned' ? (
+          <FactoryProfile b={bases[0]} f={world.factions[bases[0].ownerId]} />
+        ) : (
           <RegionalFacilities w={world} bases={bases} openBase={openBase} />
-        )
-      )}
+        )}
+      </Part>
+      <Part name="建設計画">
+        <BuildingPlans w={world} bases={bases} openBase={openBase} />
+      </Part>
     </div>
   )
 }

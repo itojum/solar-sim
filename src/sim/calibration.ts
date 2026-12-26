@@ -86,6 +86,8 @@ export function calibrateOpening(w: World, coldStep?: (w: World) => void) {
     for (const b of sites) if (b.plant) captureInputs(b.plant)
     commerce(sim)
     closeAccounts(sim)
+    // The whole rehearsal is one base year, so no links are made in it.
+    delete sim.chain
     closeBudget(sim)
     if (period < 12) continue
     for (const b of sites) {

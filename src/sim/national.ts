@@ -1,8 +1,7 @@
 import { marketAccess } from './tradeAccess'
 import { canExport } from './stability'
 import { empty, resources } from './core'
-import { takeMaterial } from './building'
-import { material } from './materialId'
+import { takeStock } from './building'
 import type { Goods, Base, World } from './types'
 
 // Ownership is read at transaction time, so independence transfers inventory
@@ -79,7 +78,7 @@ export function spendNational(
 }
 
 // Settlement is a state undertaking. The treasury buys the stores, the ship
-// and the building material, so their makers are paid like by any customer.
+// and the equipment, so their makers are paid like by any customer.
 // The yard's price already contains the metal of the hull it buys itself.
 export function buyExpedition(
   w: World,
@@ -87,18 +86,20 @@ export function buyExpedition(
   goods: Goods,
   hullMetal: number,
   yardPrice: number,
-  kit: number,
+  equipment: [item: number, units: number][],
   origin: Base,
 ): boolean {
   const f = w.factions[id],
     p = origin.plant
-  if (!f.budget || !p || p.stock[material] < kit) return false
+  if (!f.budget || !p || equipment.some(([i, n]) => p.stock[i] < n))
+    return false
   const list = draws(w, id, goods, origin)
   if (!list) return false
   const price = (b: Base, i: number) =>
     b.plant?.salePrice?.[i] || b.plant?.price[i] || 0
-  let bill = yardPrice + kit * price(origin, material),
+  let bill = yardPrice,
     metal = hullMetal
+  for (const [i, n] of equipment) bill += n * price(origin, i)
   for (const { b, i, units } of list) {
     const own = i === 1 ? Math.min(metal, units) : 0
     metal -= own
@@ -109,7 +110,7 @@ export function buyExpedition(
     b.stock[resources[i]] -= units
     if (b.enterpriseStock) b.enterpriseStock.shipped[i] += units
   }
-  takeMaterial(origin, kit)
+  for (const [i, n] of equipment) takeStock(origin, i, n)
   f.budget.reserves -= bill
   f.settlementBill = (f.settlementBill ?? 0) + bill
   return true

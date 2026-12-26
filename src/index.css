@@ -7,7 +7,7 @@
   color: #f1f6ff;
   background: #060a12;
   --panel: #0b1320;
-  --muted: #96a9c1;
+  --muted: #aabcd1;
   --edge: #223044;
   --accent: #61dbff;
   --light: #c6d5e8;
@@ -202,16 +202,6 @@ header nav button {
   color: #d6e3f3;
   background: #101b2b;
   border: 1px solid #29374b;
-}
-header nav button:last-child {
-  background: none;
-  border: 0;
-  padding: 0 6px;
-  margin-left: 4px;
-}
-header nav button:last-child svg {
-  width: 21px;
-  height: 21px;
 }
 .map,
 .scene,
@@ -489,7 +479,7 @@ h3 > span:not(.flag) {
 }
 .stockrow {
   display: grid;
-  grid-template-columns: 98px minmax(40px, 1fr) 74px;
+  grid-template-columns: 108px minmax(40px, 1fr) 74px;
   gap: 10px;
   align-items: center;
   font-size: 0.88rem;
@@ -1234,4 +1224,152 @@ h3 > span:not(.flag) {
 .form input[type='file'] {
   width: 300px;
   min-width: 0;
+}
+
+/* Time controls name the real pace beside each number. */
+.speeds > small {
+  padding: 0 3px 0 7px;
+  font-size: 0.75rem;
+  color: #b4c5d8;
+}
+.speeds button:not(.play) {
+  display: grid;
+  gap: 0;
+  width: 47px;
+  height: 36px;
+  line-height: 1.1;
+}
+.speeds button small {
+  font-size: 0.72rem;
+  font-weight: 500;
+  color: inherit;
+}
+.status {
+  min-width: 72px;
+  font-weight: 600;
+  color: #ffcf8d;
+}
+.status[data-running='true'] {
+  color: #74e6b8;
+}
+main .event {
+  grid-template-columns: 106px 86px minmax(0, 1fr) 20px;
+}
+.eventGo {
+  align-self: center;
+  color: #7f9bb8;
+}
+.event:hover .eventGo {
+  color: var(--accent);
+}
+.logBar > button:last-child {
+  gap: 6px;
+  font-size: 0.86rem;
+}
+.interveneButton {
+  width: max-content;
+  margin: 0 0 0 auto;
+  padding: 3px 8px;
+  border-color: transparent;
+  background: none;
+  font-size: 0.86rem;
+  color: #9db1c7;
+}
+.interveneButton svg {
+  width: 15px;
+  height: 15px;
+}
+.factionCard {
+  display: grid;
+  grid-template-columns: auto 1fr 15px;
+  gap: 1px 10px;
+  padding: 9px 0;
+  text-align: left;
+  border-bottom: 1px solid #1c2b3e;
+  border-radius: 0;
+}
+.factionCard time {
+  justify-self: end;
+  font-size: 0.84rem;
+}
+.factionCard > small {
+  grid-column: 1 / -1;
+  display: flex;
+  gap: 16px;
+  padding-left: 25px;
+}
+.factionCard small b {
+  font-weight: 600;
+  color: #eaf2fb;
+}
+.traitList > div {
+  display: grid;
+  grid-template-columns: 4.6em minmax(40px, 1fr) 3em 8em;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 0;
+  font-size: 0.84rem;
+  color: var(--muted);
+}
+.traitList > div > span:first-child {
+  text-align: right;
+}
+.traitList .on {
+  font-weight: 600;
+  color: #eff6ff;
+}
+.traitList > div > i {
+  position: relative;
+  height: 6px;
+  border-radius: 3px;
+  background: #1c2e43;
+}
+.traitList i i {
+  position: absolute;
+  height: 100%;
+  border-radius: 3px;
+}
+.traitList b {
+  text-align: right;
+  font-weight: 500;
+  white-space: nowrap;
+  color: #dbe7f5;
+}
+@media (max-width: 1320px) {
+  .speeds > small {
+    display: none;
+  }
+  .speeds button:not(.play) {
+    width: 42px;
+  }
+  header .status {
+    min-width: 0;
+  }
+  header nav button:nth-child(n + 3) svg {
+    display: none;
+  }
+}
+@media (max-width: 1080px) {
+  header nav button svg {
+    display: none;
+  }
+}
+@media (max-width: 1080px) {
+  header nav button span {
+    display: inline;
+  }
+  .speeds button:not(.play) {
+    width: 34px;
+  }
+  .speeds button small {
+    display: none;
+  }
+}
+
+/* While time stands still the chosen speed is only a setting, so it dims. */
+.speeds[data-running='false'] button:not(.play) {
+  opacity: 0.45;
+}
+.speeds[data-running='false'] button:not(.play):is(:hover, :focus-visible) {
+  opacity: 1;
 }
