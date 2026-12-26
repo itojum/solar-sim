@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest'
 import { createWorld, resources, techs } from './index'
 import { found, refresh } from './economy'
-import { nextInvestment, operateFacilities } from './facilities'
+import { nextHomes, nextInvestment, operateFacilities } from './facilities'
 import { buildMonth, supplySite } from './siteFixture'
 import {
   cityShare,
@@ -76,7 +76,7 @@ it('raises the price per additional bed and bounds centuries of repeated investm
     b.population = b.capacity = Math.floor(limit * fraction)
     refresh(b, f)
     for (const r of resources) b.stock[r] = b.reserves[r]
-    const quote = nextInvestment(b, f)!
+    const quote = nextHomes(b, f)!
     expect(quote.target).toBe(-1)
     return quote.cost.metal / quote.capacityAdded
   }
@@ -91,13 +91,14 @@ it('raises the price per additional bed and bounds centuries of repeated investm
   }
   expect(b.capacity).toBe(limit)
   b.population = limit
+  expect(nextHomes(b, f)).toBeUndefined()
   expect(nextInvestment(b, f)?.target).not.toBe(-1)
 })
 
 it('retires only vacant excess capacity from a trillion-person save and stops a stale expansion', () => {
   const { w, b, f } = advanced()
   b.population = b.capacity
-  b.construction = nextInvestment(b, f)!
+  b.construction = nextHomes(b, f)!
   expect(b.construction.target).toBe(-1)
   b.construction.spentMonths = b.construction.months - 1
   b.construction.capacityAdded = 1e11
@@ -119,7 +120,7 @@ it('retires only vacant excess capacity from a trillion-person save and stops a 
 it('clips the additional rooms of a partially funded legacy expansion to available land', () => {
   const { w, b, f } = advanced()
   b.population = b.capacity
-  b.construction = nextInvestment(b, f)!
+  b.construction = nextHomes(b, f)!
   b.construction.spentMonths = b.construction.months - 1
   const limit = habitatLimit(b, f)
   b.capacity = limit - 3

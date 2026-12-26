@@ -19,6 +19,7 @@ import {
   installed,
   industrialExpansion,
   shipyardRequirement,
+  slipTonnes,
 } from './industry'
 import { conditions } from './environment'
 import { material } from './materialId'
@@ -98,8 +99,17 @@ export function equipmentUpkeep(b: Base, i: number) {
   const name = i === 5 ? '造船所' : equipment.type
   const scale =
     i === 5 ? (b.unmanned ? 6 : 3) : i === 3 && !b.unmanned ? 1 - homeUpkeep : 1
+  // The other plants grow with the town and so does their upkeep. A slip is
+  // kept up for the ships it can build.
+  const size =
+    i === 5
+      ? Math.min(1, slipTonnes(b) / Math.max(1e-9, 250 * installed(b)))
+      : 1
   return (
-    equipment.level * scale * (0.3 + 0.7 * (b.businesses?.[name]?.rate ?? 1))
+    equipment.level *
+    scale *
+    size *
+    (0.3 + 0.7 * (b.businesses?.[name]?.rate ?? 1))
   )
 }
 
@@ -144,6 +154,85 @@ function hasRoom(b: Base, f: Faction, i: number) {
   return (b.plant?.plan?.[i] ?? 0) / 30 < 0.99 * limit
 }
 
+function needsHomes(b: Base, f: Faction) {
+  return (
+    !b.unmanned &&
+    b.population + (b.visitors ?? 0) + (b.waiting ?? 0) >= b.capacity * 0.85 &&
+    b.stock.food > b.reserves.food * 0.45 &&
+    b.stock.water > b.reserves.water * 0.45 &&
+    b.stock.energy > b.reserves.energy * 0.45 &&
+    (b.kind !== 'colony' || b.status === 'stable') &&
+    b.capacity + 1 <= habitatLimit(b, f)
+  )
+}
+// One contract may cover up to four blocks when people are waiting for beds.
+// Material and price rise in proportion, the time does not.
+const blocks = 4
+function homeProject(b: Base, f: Faction): Investment | undefined {
+  const housing = housingExpansion(b, f)
+  if (!housing) return
+  const room = Math.floor(
+    habitatLimit(b, f) - (b.works?.ringSeats ?? 0) - b.capacity,
+  )
+  const added = Math.min(
+    room,
+    Math.ceil(clamp(b.waiting ?? 0, blocks * housing.added, housing.added)),
+  )
+  const scale = automation(b, f) * housing.costFactor * (added / housing.added)
+  const cost = bill(b, scale, 165, 72, 40, 28)
+  cost.metal = Math.max(
+    cost.metal,
+    data.resources.metal.demand *
+      Math.max(0.02, b.population / 1000) *
+      165 *
+      scale,
+  )
+  return {
+    name: b.kind === 'city' ? '住宅地区の拡張' : '居住区の増設',
+    target: -1,
+    cost,
+    months: 18,
+    spentMonths: 0,
+    capacityAdded: added,
+    industryAdded: 0,
+  }
+}
+
+// Another slip is built for the ships it will hold: one unit of finished
+// material for every six tonnes of hull. Growth is limited to a quarter at a
+// time.
+const slipUnits = (b: Base) => slipTonnes(b) / 6
+export function nextSlip(b: Base): Investment | undefined {
+  if (b.slipway) return b.slipway
+  const dock = b.facilities[5],
+    shop = b.businesses?.造船所
+  if (
+    !dock?.level ||
+    b.unmanned ||
+    shop?.state !== '稼働' ||
+    (b.yardActivity?.backlog ?? 0) < 0.6
+  )
+    return
+  const slips = Math.max(1, Math.floor(dock.level / 4))
+  return {
+    name: '船台の増設',
+    target: 5,
+    cost: empty(),
+    units: slips * slipUnits(b),
+    slips,
+    months: 12,
+    spentMonths: 0,
+    capacityAdded: 0,
+    industryAdded: 0,
+  }
+}
+
+// The housing contract of a colony, under way or due next.
+export function nextHomes(b: Base, f: Faction): Investment | undefined {
+  if (b.homesite) return b.homesite
+  if (b.kind === 'colony' && needsHomes(b, f)) return homeProject(b, f)
+}
+
 function plan(b: Base, f: Faction) {
   const levels = b.facilities
   if (
@@ -163,16 +252,7 @@ function plan(b: Base, f: Faction) {
   }
   // Add parallel habitat blocks as the previous ones fill up. Life support
   // and food for the new residents must be backed by stocks at the site.
-  if (
-    !b.unmanned &&
-    b.population + (b.visitors ?? 0) >= b.capacity * 0.85 &&
-    b.stock.food > b.reserves.food * 0.45 &&
-    b.stock.water > b.reserves.water * 0.45 &&
-    b.stock.energy > b.reserves.energy * 0.45 &&
-    (b.kind !== 'colony' || b.status === 'stable') &&
-    b.capacity + 1 <= habitatLimit(b, f)
-  )
-    return -1
+  if (b.kind !== 'colony' && needsHomes(b, f)) return -1
 
   const additional = industrialExpansion(b, f)
   if (
@@ -222,10 +302,10 @@ export function nextInvestment(b: Base, f: Faction): Investment | undefined {
   } else if (b.suspended && !waiting) return b.suspended
   const target = plan(b, f)
   if (target === undefined) return
+  if (target === -1) return homeProject(b, f)
   const effort = automation(b, f)
   let name: string, cost: Goods, months: number
-  let capacityAdded = 0,
-    industryAdded = 0
+  let industryAdded = 0
   if (target === -2) {
     industryAdded = industrialExpansion(b, f)
     name = localTech(b, f).automation >= 3 ? '自動工場の増設' : '工業区の拡張'
@@ -238,21 +318,6 @@ export function nextInvestment(b: Base, f: Faction): Investment | undefined {
       18,
     )
     months = 15
-  } else if (target === -1) {
-    const housing = housingExpansion(b, f)
-    if (!housing) return
-    capacityAdded = housing.added
-    name = b.kind === 'city' ? '住宅地区の拡張' : '居住区の増設'
-    cost = bill(b, effort * housing.costFactor, 165, 72, 40, 28)
-    cost.metal = Math.max(
-      cost.metal,
-      data.resources.metal.demand *
-        Math.max(0.02, b.population / 1000) *
-        165 *
-        effort *
-        housing.costFactor,
-    )
-    months = 18
   } else if (target === -4) {
     const level = b.habitat!.level + 1
     name = b.habitat!.type + ' Lv.' + publicLevel(b, level)
@@ -277,7 +342,7 @@ export function nextInvestment(b: Base, f: Faction): Investment | undefined {
     cost,
     months,
     spentMonths: 0,
-    capacityAdded,
+    capacityAdded: 0,
     industryAdded,
   }
 }
@@ -297,10 +362,11 @@ export function operateFacilities(w: World, b: Base, f: Faction) {
     }
     // Revalidate existing quotes as well as new plans. Previously paid
     // installments stay spent, even if part of the site is unusable.
-    const pending = b.construction
-    if (pending?.target === -1) {
+    for (const slot of ['construction', 'homesite'] as const) {
+      const pending = b[slot]
+      if (pending?.target !== -1) continue
       const room = Math.floor(limit - b.capacity)
-      if (room <= 0) delete b.construction
+      if (room <= 0) delete b[slot]
       else pending.capacityAdded = Math.min(room, pending.capacityAdded)
     }
   }
@@ -331,6 +397,10 @@ export function operateFacilities(w: World, b: Base, f: Faction) {
   )
     return
   developFactories(w, b, f)
+  const homes = nextHomes(b, f)
+  if (homes) b.homesite = { ...homes, units: jobUnits(homes) }
+  const slip = nextSlip(b)
+  if (slip) b.slipway = slip
   const project = nextInvestment(b, f)
   if (!project) return
   project.units = jobUnits(project)
@@ -343,9 +413,10 @@ export function operateFacilities(w: World, b: Base, f: Faction) {
 // Material ordered for the projects under way this month.
 export function materialOrders(b: Base) {
   let units = 0
-  const c = b.construction
-  if (c)
-    units += (jobUnits(c) * installment(b, c.months, c.spentMonths)) / c.months
+  for (const c of [b.construction, b.homesite, b.slipway])
+    if (c)
+      units +=
+        (jobUnits(c) * installment(b, c.months, c.spentMonths)) / c.months
   for (const n of b.factoryProjects ?? [])
     units += (siteUnits(n) * installment(b, n.months, n.progress)) / n.months
   return Math.max(0, units - (b.kit ?? 0))
@@ -353,9 +424,7 @@ export function materialOrders(b: Base) {
 
 // Runs after the monthly market, when makers have delivered to the port.
 export function build(w: World, b: Base, f: Faction) {
-  const project = b.construction
   if (
-    !project ||
     b.blockade ||
     b.damage > 0.25 ||
     b.unrest >= 65 ||
@@ -367,6 +436,22 @@ export function build(w: World, b: Base, f: Faction) {
   // Settlers put up their kiln first. It supplies every later project.
   if (b.kit && b.factoryProjects?.some((project) => project.name === kiln))
     return
+  advance(w, b, f, 'homesite')
+  advance(w, b, f, 'slipway')
+  advance(w, b, f, 'construction')
+}
+function advance(
+  w: World,
+  b: Base,
+  f: Faction,
+  slot: 'construction' | 'homesite' | 'slipway',
+) {
+  const project = b[slot]
+  if (!project) return
+  if (slot === 'slipway' && !b.facilities[5]?.level) {
+    delete b.slipway
+    return
+  }
   const { name, cost, target, capacityAdded, months } = project
   const work = installment(b, months, project.spentMonths)
   const client: Client =
@@ -374,11 +459,16 @@ export function build(w: World, b: Base, f: Faction) {
       ? { homes: true }
       : target === -2
         ? { district: true }
-        : { utility: b.facilities[target]?.type ?? name }
+        : {
+            utility:
+              slot === 'slipway'
+                ? '造船所'
+                : (b.facilities[target]?.type ?? name),
+          }
   project.spentMonths +=
     work * buyMaterial(w, b, f, client, (jobUnits(project) * work) / months)
   if (!isDone(project.spentMonths, months)) return
-  delete b.construction
+  delete b[slot]
   b.lastInvestment = {
     day: w.day,
     name,
@@ -395,6 +485,9 @@ export function build(w: World, b: Base, f: Faction) {
     b.housingProjects = (b.housingProjects ?? 0) + 1
   } else if (target === -4) {
     b.habitat!.level++
+    return
+  } else if (project.slips) {
+    b.facilities[5].level += project.slips
     return
   } else if (target < 5) {
     b.facilities[target].level++

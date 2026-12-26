@@ -8,11 +8,12 @@ import {
   requestFreighter,
   advanceYards,
   canBuild,
+  yardCapacity,
   yardDays,
   receiveHull,
 } from './shipyard'
 import { arrivals, transfer } from './logistics'
-import { roundTrip } from './haul'
+import { moorings, roundTrip } from './haul'
 import { checkVoyages } from './voyage'
 
 const medium = { mass: 350, volume: 500 }
@@ -55,8 +56,14 @@ it('requires a working slip and paid parts even before the first cargo quote', (
     expect(p.used[id]).toBe(order.parts[j])
   })
   expect(order.days).toBeGreaterThan(1)
+  // A second slip builds a second ship. It does not hurry the first.
   dock.level = 2
-  expect(yardDays(a, order.hull.hullMass)).toBeLessThan(order.days)
+  expect(yardDays(a, order.hull.hullMass)).toBe(order.days)
+  expect(yardCapacity(a)).toBe(2)
+  expect(canBuild(a, 22)).toBe(true)
+  a.buildUntil = w.day + 1
+  expect(yardCapacity(a, w.day)).toBe(1)
+  delete a.buildUntil
   dock.level = 1
   a.blockade = 'f2'
   w.day++
@@ -108,7 +115,10 @@ it('moves money and an actual hull, never supplying a distant unmanned port befo
   expect(cash - buyer.budget!.reserves).toBeCloseTo(d.priceCr)
   expect(seller.budget!.reserves - receipts).toBeCloseTo(d.priceCr)
   expect(yard.stock.fuel).toBeLessThan(fuel)
+  // The same cargo, still waiting the next day, is not a second order.
+  w.day++
   expect(requestFreighter(w, target, medium)).toBe(false)
+  expect(Object.keys(w.ships)).toHaveLength(1)
   receiveHull(w, s)
   expect(target.parked).toBeUndefined()
   const route = transfer(w, target.bodyId, yard.bodyId, buyer)!
@@ -197,7 +207,8 @@ it('renews an aging full fleet at 2500 without scrapping a hull on an unfunded r
   const mine = found(w, f, 'colony', 'moon', '鉱山', 1000)
   for (const b of Object.values(w.bases)) if (b !== a) b.blockade = 'f1'
   const initial = a.parked![0]
-  a.parked = Array.from({ length: 8 }, (_, i) => ({
+  const full = moorings(a)
+  a.parked = Array.from({ length: full }, (_, i) => ({
     ...initial,
     hullId: 'worn' + i,
     usage: { ...initial.usage!, buildTech: 5, wear: 0.985 },
@@ -210,11 +221,11 @@ it('renews an aging full fleet at 2500 without scrapping a hull on an unfunded r
   delete a.dockParts
   p.stock[35] = 0
   expect(requestFreighter(w, a, medium, route)).toBe(false)
-  expect(a.parked).toHaveLength(8)
+  expect(a.parked).toHaveLength(full)
   expect(a.recycling).toBeUndefined()
   p.stock[35] = old
   expect(requestFreighter(w, a, medium, route)).toBe(true)
-  expect(a.parked).toHaveLength(7)
+  expect(a.parked).toHaveLength(full - 1)
   const order = a.shipOrders![0]
   expect(a.recycling!.metal).toBeGreaterThan(0)
   expect(a.recycling!.metal).toBeLessThanOrEqual(initial.hullMass / 2)
@@ -228,7 +239,7 @@ it('renews an aging full fleet at 2500 without scrapping a hull on an unfunded r
     w.day++
     advanceYards(w)
   }
-  expect(a.parked).toHaveLength(8)
+  expect(a.parked).toHaveLength(full)
   const r = transfer(w, 'earth', 'moon', f)!
   expect(roundTrip(w, a, mine, r, medium)?.freighter.hullId).toBe(
     order.hull.hullId,

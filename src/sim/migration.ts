@@ -111,7 +111,12 @@ function reason(source: Site, target: Site, hiring: number) {
     ? '求人の多さ'
     : '生活・居住条件の差'
 }
-function crossBorder(w: World, from: Base, to: Base, invitation: number) {
+export function crossBorder(
+  w: World,
+  from: Base,
+  to: Base,
+  invitation: number,
+) {
   const a = from.ownerId,
     b = to.ownerId
   if (a === b) return 1
@@ -138,7 +143,7 @@ function crossBorder(w: World, from: Base, to: Base, invitation: number) {
     0.08,
   )
 }
-function move(w: World, a: Base, b: Base, n: number) {
+export function move(w: World, a: Base, b: Base, n: number) {
   const group: Pick<
     Ship,
     'kind' | 'passengers' | 'credentials' | 'originId' | 'travel'

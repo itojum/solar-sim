@@ -236,6 +236,22 @@ export function FacilityCost({ b, f }: { b: Base; f: Faction }) {
             </p>
           </>
         )}
+        {b.homesite && (
+          <p>
+            並行する住宅工事 ・ {b.homesite.name} ＋
+            {amount(b.homesite.capacityAdded)}人<br />
+            {+b.homesite.spentMonths.toFixed(2)} / {b.homesite.months} 期 ・
+            必要な建材 <b>{quantity(siteUnits(b.homesite))}</b>
+          </p>
+        )}
+        {b.slipway && (
+          <p>
+            並行する造船所の工事 ・ 船台 ＋{b.slipway.slips}本
+            <br />
+            {+b.slipway.spentMonths.toFixed(2)} / {b.slipway.months} 期 ・
+            必要な建材 <b>{quantity(siteUnits(b.slipway))}</b>
+          </p>
+        )}
         {last && (
           <>
             <p>

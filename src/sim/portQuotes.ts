@@ -21,24 +21,38 @@ export function stock(b: Port, i: number) {
 export function surplus(b: Port, i: number) {
   const goal = b.plant.target[i]
   if (!(goal > 0)) return 0
-  const strategic = i === 13 || i >= 34
+  const strategic = i === 13 || i >= 37
+  // A yard elsewhere wants a handful of ship parts out of a great city's
+  // thousands. Scarcity is for the price to settle, down to two fifths.
+  const parts = i >= 34 && i <= 36
   const floor =
-    goal * (strategic ? 0.95 : i <= 5 || i === 27 || i === 28 ? 0.8 : 0.7)
+    goal *
+    (strategic
+      ? 0.95
+      : parts
+        ? 0.4
+        : i <= 5 || i === 27 || i === 28
+          ? 0.8
+          : 0.7)
   const planned = Math.max(0, b.plant.used[i] - b.plant.made[i])
   return Math.min(stock(b, i) - Math.max(floor, planned), 0.18 * goal)
 }
 // Replace consumption before a warehouse is depleted, but never speculate
 // on idle stock. An expected incoming shipment covers the same order.
 export function shortage(b: Port, i: number, pending = 0) {
-  const goal =
-    i < 5
-      ? Math.min(b.reserves[resources[i]], b.plant.target[i])
-      : b.plant.target[i]
-  const held = stock(b, i)
-  const replenish = Math.min(goal - held, b.plant.used[i])
-  return (
-    Math.min(0.22 * goal, Math.max(goal * 0.68 - held, replenish)) - pending
-  )
+  const goal = storeGoal(b, i)
+  const replenish = Math.min(goal - stock(b, i), b.plant.used[i])
+  return Math.min(0.22 * goal, Math.max(depletion(b, i), replenish)) - pending
+}
+function storeGoal(b: Port, i: number) {
+  return i < 5
+    ? Math.min(b.reserves[resources[i]], b.plant.target[i])
+    : b.plant.target[i]
+}
+// What a store lacks to be safe. Unlike the replenishment of current use,
+// this shrinks with every delivery, so it cannot be ordered twice.
+export function depletion(b: Port, i: number) {
+  return 0.68 * storeGoal(b, i) - stock(b, i)
 }
 
 // Set the invoice between delivered cost and the buyer's local replacement

@@ -290,7 +290,7 @@ export function develop(w: World, b: Base, f: Faction) {
   if (
     !b.ring &&
     remote &&
-    (b.shipOrders?.length ?? 0) >= Math.ceil(shipyardLevel(b))
+    (!shipyardLevel(b) || (b.shipOrders?.length ?? 0) >= b.facilities[5].level)
   ) {
     x.reason = '軌道へ搬出する造船所が必要'
     return

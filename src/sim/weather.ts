@@ -191,6 +191,9 @@ export function weather(b: Base, day: number) {
   ) {
     const thermal = Math.max(0, Math.abs(w.temp - 15) - 90) * 0.00007
     b.damage = clamp(b.damage + (conditions[id].exposure + thermal) / YEAR, 1)
+  } else if (b.status === 'abandoned' && !b.unmanned) {
+    // An empty station or city wears out like a closed plant.
+    b.damage = clamp(b.damage + 1 / (40 * YEAR), 1)
   } else if (!b.blockade && b.damage > 0 && b.stock.energy > 0) {
     // The monthly maintenance bill scales with damage and pays for extra
     // repairs. A returning crew must restore the site over time.

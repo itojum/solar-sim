@@ -5,10 +5,10 @@ import { readFileSync } from 'node:fs'
 import { gunzipSync } from 'node:zlib'
 import { createWorld, step } from '../src/sim/index'
 import { YEAR } from '../src/sim/core'
-import { facilityName } from '../src/sim/factories'
 import { dome } from '../src/sim/habitat'
 import { materialBills } from '../src/sim/invoices'
 import { methodTech } from '../src/sim/methods'
+import { dropUnpaidExports } from '../src/sim/migrate'
 import { services } from '../src/sim/services'
 import { consumptionRate } from '../src/sim/tax'
 import type { Base, World } from '../src/sim/types'
@@ -23,13 +23,10 @@ function load(): World {
   return saved.world ?? saved
 }
 const w = load()
+// Saves from before merchants were paid for such exports hold old shipments.
+dropUnpaidExports(w)
 for (let d = 0; d < Number(skip) * YEAR; d++) step(w)
 
-// Whether a local firm will enter the shipments of this product in its books.
-function maker(b: Base, i: number) {
-  const x = b.businesses?.[facilityName(b, i) ?? '']
-  return !!x && x.state !== '閉鎖'
-}
 const shipped = (b: Base, i: number) =>
   (b.enterpriseStock?.shipped[i] ?? 0) * (b.plant?.price[i] ?? 0)
 
@@ -46,6 +43,7 @@ function cash() {
   }
   for (const b of Object.values(w.bases)) {
     for (const g of b.households?.groups ?? []) o.家計 += g.savings
+    o.企業 += b.liners?.cash ?? 0
     for (const name in b.businesses) o.企業 += b.businesses[name].reserves
     o.銀行 += b.institutions?.pool ?? 0
     // Benefits and public pay reach residents at the start of the next month.
@@ -56,9 +54,12 @@ function cash() {
     if (!p) continue
     // The treasury settles delivered orders at the next closing.
     o.決済中 -= (p.warrant?.delivered ?? 0) + (p.warrant?.civil ?? 0)
-    // Goods shipped after the closing enter the maker's next month's sales.
-    for (let i = 0; i < 40; i++) if (maker(b, i)) o.決済中 += shipped(b, i)
+    // Goods shipped after the closing enter next month's sales of their maker,
+    // or of the merchants.
+    for (let i = 0; i < 40; i++) o.決済中 += shipped(b, i)
   }
+  for (const s of Object.values(w.ships))
+    for (const n of s.savings ?? []) o.家計 += n
   return o
 }
 const total = (o: ReturnType<typeof cash>) =>
@@ -83,25 +84,6 @@ const dt = 30 / YEAR
 let gdp = 0
 const start = cash()
 let closed = w.accountsDay
-// Units shipped by ports where no firm makes the product. Nobody ever books
-// them as sales, so the count only grows.
-const orphans = new Map<string, number>()
-function reexports(record: boolean) {
-  for (const b of Object.values(w.bases))
-    for (let i = 0; i < 40; i++) {
-      const key = b.id + ':' + i
-      const units = b.enterpriseStock?.shipped[i] ?? 0
-      if (maker(b, i) || !units) {
-        orphans.delete(key)
-        continue
-      }
-      const added = units - (orphans.get(key) ?? 0)
-      if (record && added > 0)
-        post('作り手のない輸出', 0, added * (b.plant?.price[i] ?? 0))
-      orphans.set(key, units)
-    }
-}
-reexports(false)
 
 function month() {
   for (const b of Object.values(w.bases)) {
@@ -158,7 +140,6 @@ for (let n = 0; n < Number(span);) {
   for (const f of Object.values(w.factions))
     if (!f.mergedInto && f.accounts) gdp += f.accounts.gdp * dt
   month()
-  reexports(true)
 }
 const end = cash()
 const pct = (n: number) => ((100 * n) / gdp).toFixed(2).padStart(7) + '%'

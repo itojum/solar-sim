@@ -44,6 +44,8 @@ export type Faction = {
   overlordId?: Id
   subjectSince?: number
   mergedInto?: Id
+  // The merger was the succession of a country that lost its last residents.
+  extinct?: boolean
   mergedAt?: number
   bilateral?: Record<Id, number>
   safeguards?: Record<number, import('./safeguard').Safeguard>
@@ -95,6 +97,8 @@ export type ColonyStatus =
 export type Business = {
   valueAdded?: number
   delinquent?: number
+  // Development loans written off, less the profits earned since.
+  badDebt?: number
   writtenOffWages?: number
   capitalBase?: number
   originalBase?: number
@@ -174,6 +178,8 @@ export type Base = {
   cycles?: import('./localSupply').Cycles
   depot?: import('./depot').FuelDepot
   dispatchHold?: { day: number; reason: string }
+  // Cargoes left without a ship on that day
+  hails?: { day: number; count: number }
   externalInvestment?: number
   externalCapital?: number
   households?: import('./households').Households
@@ -243,6 +249,13 @@ export type Base = {
     capacityAdded: number
   }
   housingProjects?: number
+  // Homes are built alongside the public works at a colony.
+  homesite?: Base['construction']
+  // More slips for the dock, built beside the other works
+  slipway?: Base['construction']
+  // Emigrants from other worlds who found no bed. Fades within a year.
+  waiting?: number
+  liners?: import('./emigration').Line
   buildMethod?: number
   // Building material brought by the settlers. Theirs to use, never for sale.
   kit?: number
@@ -254,6 +267,7 @@ export type Base = {
     units?: number
     industryAdded?: number
     capacityAdded: number
+    slips?: number
     target: number
     spentMonths: number
     months: number
@@ -330,6 +344,11 @@ export type Ship = {
   risk?: number
   checkedLeg?: string
   evacuation?: boolean
+  // Emigrants' household savings by group, fare per head and the berths
+  // that go back to the home port
+  savings?: number[]
+  fare?: number
+  berths?: number
   travel?: 'migration' | 'tour' | 'return'
   stayUntil?: number
   returnRoute?: Route
@@ -441,6 +460,8 @@ export type World = {
   kits?: boolean
   // Every product has a plant of its own.
   plants?: boolean
+  // Merchants are paid for exports that no local maker booked.
+  exportsPaid?: boolean
   basePrices?: number[]
   serviceBasePrices?: number[]
   // Price basis and running totals of the chain-linked real GDP

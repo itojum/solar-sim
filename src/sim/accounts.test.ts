@@ -10,7 +10,7 @@ import {
 } from './accounts'
 import { closeBudget, fiscalSnapshot } from './budget'
 
-it('credits the importing treasury once and keeps sales out of gross value added', () => {
+it('credits the importing treasury once and adds only the margin on sales to value added', () => {
   const w = createWorld(23),
     seller = w.bases.b0,
     buyer = w.bases.b1
@@ -25,7 +25,9 @@ it('credits the importing treasury once and keeps sales out of gross value added
     b = w.factions.f1.budget!
   expect(a.imports).toBeCloseTo((1200 * YEAR) / 30)
   expect(a.imports).toBe(w.factions.f0.accounts!.exports)
-  expect(a.gdp).toBe(0)
+  // The buyer gains the local price over the invoice and the duty, not 1200.
+  const margin = 100 * buyer.plant!.price[21] - 1200 * (1 + rate)
+  expect(a.gdp).toBeCloseTo((margin * YEAR) / 30)
   expect(b.customs).toBeCloseTo(a.imports * rate)
   expect((b.customs * 30) / YEAR).toBeCloseTo(w.deals![0].tariff)
   // The receipt enters the treasury once; whatever leaves it is recorded.
@@ -60,8 +62,8 @@ it('adds GDP from the same base ledgers, and reconciles debt and reserves every 
         a = f.accounts!
       expect(a.gdp).toBeCloseTo(a.gross - a.intermediate, 3)
       net[f.id] = (net[f.id] ?? 0) + ((b.revenue - b.spending) * 30) / YEAR
-      // A settler ship can be ordered after the closing. Its bill is already
-      // paid and enters next month's spending.
+      // The station ferry leaves after the closing. Its bill is already paid
+      // and enters next month's spending.
       expect(b.reserves + (f.settlementBill ?? 0) - b.debt).toBeCloseTo(
         net[f.id],
         3,

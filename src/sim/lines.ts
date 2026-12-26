@@ -31,13 +31,15 @@ export function berths(b: Base) {
     b.damage >= 0.7
   )
     return 0
+  const scale = b.industry ?? 0
+  // Quays, cranes and pads grow with the town, though more slowly than it.
+  const quays = Math.max(
+    1 + Math.log10(1 + scale) + Math.min(1, b.facilities[5]?.level ?? 0),
+    (scale / 10) ** 0.3,
+  )
   return Math.max(
     1,
-    Math.floor(
-      (1 + Math.log10(1 + (b.industry ?? 0)) + (b.facilities[5]?.level ?? 0)) *
-        (1 - b.damage) *
-        (b.maintenancePaid ?? 1),
-    ),
+    Math.floor(quays * (1 - b.damage) * (b.maintenancePaid ?? 1)),
   )
 }
 export function lineDemand(b: Base, item: number) {

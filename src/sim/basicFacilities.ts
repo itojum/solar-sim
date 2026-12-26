@@ -7,6 +7,7 @@ import { refresh } from './economy'
 import { equipmentUpkeep, maintenanceUnits } from './facilities'
 import { settleCash } from './business'
 import { allocateSubsidies } from './subsidies'
+import { layOutBusiness } from './shapes'
 import type { Base, Business, Faction, World } from './types'
 
 // Basic utilities are also a strategic service. Keep installed capacity
@@ -46,12 +47,18 @@ function schedule(
 
 // Public-service support is posted separately from revenue and capped by
 // the cost of the service. Count it once in the national budget.
-export function reviewBasics(w: World, b: Base, f: Faction, deferred = false) {
+export function reviewBasics(
+  w: World,
+  b: Base,
+  f: Faction,
+  deferred = false,
+  posted?: Record<string, number>,
+) {
   b.subsidy = 0
   const p = b.plant
   if (!p || b.status === 'abandoned') return
   const books = (b.businesses ??= {})
-  const bills = materialBills(b)
+  const bills = posted ?? materialBills(b)
   chargeHomes(b, bills)
   let paid = 0
   if (b.maintenance)
@@ -79,14 +86,14 @@ export function reviewBasics(w: World, b: Base, f: Faction, deferred = false) {
       allocated * (infrastructure ? 1 : 0.3) +
       (j === 3 ? (p.nutrientBill ?? 0) : 0)
     const unit = Math.max(0.000001, allocated + cost * 0.025)
-    const x: Business = (books[name] ??= {
+    const x: Business = (books[name] ??= layOutBusiness({
       state: '稼働',
       rate: 1,
       profit: 0,
       reserves: 12 * unit,
       losses: 0,
       reason: '',
-    })
+    }))
     // An explicit decommissioning is not an economic pause.
     if (x.state === '閉鎖') continue
     recordSales(x, sales)
@@ -96,7 +103,7 @@ export function reviewBasics(w: World, b: Base, f: Faction, deferred = false) {
     x.profit = revenue - x.cost
     if (x.newHire) {
       x.reserves = unit * 12 + 3 * (x.payroll ?? 0)
-      delete x.newHire
+      x.newHire = undefined
     }
     x.capacity = 36 * unit + 3 * (x.payroll ?? 0)
     x.subsidy = 0

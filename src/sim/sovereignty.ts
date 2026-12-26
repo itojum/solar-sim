@@ -148,6 +148,9 @@ function combineAccounts(a: Accounts, b: Accounts) {
     'customs',
   ] as const)
     a[key] += b[key]
+  for (const key of ['tradeOutput', 'tradeInputs'] as const)
+    if (a[key] !== undefined || b[key] !== undefined)
+      a[key] = (a[key] ?? 0) + (b[key] ?? 0)
   for (const key of ['incoming', 'outgoing'] as const)
     for (let j = 0; j < b[key].length; j++)
       a[key][j] = (a[key][j] ?? 0) + b[key][j]
@@ -322,6 +325,61 @@ export function changeSovereignty(
     manual,
   )
   return true
+}
+
+// A state without residents cannot tax, borrow or be governed. Its archive
+// stays, and whatever it still owns or owes passes to one successor: the
+// overlord, else the country it seceded from, else its closest friend.
+function successor(w: World, f: Faction, landed: Set<string>) {
+  const open = (id?: string) => {
+    let x = id ? w.factions[id] : undefined
+    while (x?.mergedInto) x = w.factions[x.mergedInto]
+    return x && landed.has(x.id) && !atWar(w, x.id) ? x : undefined
+  }
+  const near = open(f.overlordId) ?? open(f.parentId)
+  if (near) return near
+  let best: Faction | undefined,
+    trust = -Infinity
+  for (const id of landed) {
+    const relation = w.relations[relationKey(f.id, id)] ?? 0
+    if (relation > trust && !atWar(w, id)) {
+      trust = relation
+      best = w.factions[id]
+    }
+  }
+  return best
+}
+export function dissolveStates(w: World) {
+  const landed = new Set<string>()
+  for (const id in w.bases) {
+    const b = w.bases[id]
+    if (b.population >= 1 && b.status !== 'abandoned') landed.add(b.ownerId)
+  }
+  const alive = new Set(landed)
+  // Settlers and evacuees under way are still its citizens. A party stranded
+  // in a foreign port with no home to pay the way back is left to the heir.
+  for (const id in w.ships) {
+    const s = w.ships[id]
+    if (s.route && s.passengers >= 1) alive.add(s.ownerId)
+  }
+  for (const id in w.factions) {
+    const f = w.factions[id]
+    if (f.mergedInto || alive.has(id) || atWar(w, id)) continue
+    const heir = successor(w, f, landed)
+    if (!heir) continue
+    absorb(w, f, heir)
+    f.extinct = true
+    record(
+      w,
+      'diplomacy',
+      f.name +
+        'は住民を失って消滅し、' +
+        heir.name +
+        'が領有権・資産・債務を継承',
+      [f.id, heir.id],
+      w.bases[f.capitalId]?.bodyId,
+    )
+  }
 }
 
 export function reviewSovereignty(w: World) {

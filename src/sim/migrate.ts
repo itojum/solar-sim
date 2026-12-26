@@ -9,7 +9,7 @@ import { solveRoute, position, velocity, type Route } from '../orbit'
 import { bodyNames, empty, resources } from './core'
 import { refresh } from './economy'
 import { weather } from './weather'
-import { kiln, registerFactories } from './factories'
+import { kiln, registerFactories, facilityName } from './factories'
 import { convertStores, materialUnits } from './building'
 import { design } from './industrialPolicy'
 import type { World } from './types'
@@ -64,8 +64,35 @@ export function equipKilns(w: World) {
   }
 }
 
+// Early versions let nations settle on the giant planets themselves. A
+// habitat in orbit around one is legitimate and stays where it is.
+function claimsGiant(w: World) {
+  return (
+    Object.values(w.bases).some((b) => preferred[b.bodyId] && !b.ring) ||
+    Object.values(w.ships).some(
+      (s) => s.kind === 'colony' && !s.ring && s.route && preferred[s.route.to],
+    )
+  )
+}
+
+// Exports without a local maker were never cleared. Decades of them would
+// come in as one month's sales, so the old count is dropped once.
+export function dropUnpaidExports(w: World) {
+  if (w.exportsPaid) return
+  w.exportsPaid = true
+  for (const b of Object.values(w.bases)) {
+    const shipped = b.enterpriseStock?.shipped
+    if (!shipped) continue
+    for (let i = 0; i < shipped.length; i++) {
+      const maker = b.businesses?.[facilityName(b, i) ?? '']
+      if (!maker || maker.state === '閉鎖') shipped[i] = 0
+    }
+  }
+}
+
 export function migrateSettlements(w: World) {
   const changed = new Set<string>()
+  const legacy = claimsGiant(w)
   for (const f of Object.values(w.factions))
     if (techs.some((t) => !f.tech[t])) {
       f.tech = { ...baseline(), ...f.tech }
@@ -89,7 +116,7 @@ export function migrateSettlements(w: World) {
       initStability(w, b)
       refresh(b, w.factions[b.ownerId])
     }
-    const moon = preferred[b.bodyId]
+    const moon = b.ring ? undefined : preferred[b.bodyId]
     if (!moon) continue
     const old = bodyNames[b.bodyId]
     b.bodyId = moon
@@ -102,6 +129,7 @@ export function migrateSettlements(w: World) {
     b.damage = damage
     b.climateSeed = climateSeed
   }
+  if (!legacy) return
   for (const s of Object.values(w.ships)) {
     s.bodyId = destination(s.bodyId)
     if (s.route) {

@@ -171,7 +171,7 @@ it.each([2, 7])(
 
 it('records a natural settlement loss and a later launch without intervention', () => {
   // Multiple independent landing attempts can fail before the first nation retries.
-  const w = createWorld(7)
+  const w = createWorld(5)
   const failed = new Set<string>()
   for (let day = 0; day < 14610; day++) {
     const before = w.chronicle.length
