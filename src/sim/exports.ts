@@ -108,6 +108,7 @@ export function surveyExports(w: World) {
   for (const i of raw) {
     const buyers: Buyer[] = []
     for (const port of ports) {
+      if (port.plant.target[i] <= 0) continue
       const gap = shortage(port, i)
       if (!(gap > 0)) continue
       const { used, made, price, productionCost } = port.plant
@@ -137,8 +138,9 @@ export function surveyExports(w: World) {
       for (const buyer of shortlist(buyers, w.day, from.id)) {
         const { port, bid } = buyer
         if (port.bodyId === from.bodyId || bid / caution <= cost) continue
-        const duty = (1 + tariff(w, from.ownerId, port.ownerId, i)) * caution
         const freight = roughFreight(from.bodyId, port.bodyId, i)
+        if (bid / caution - freight <= cost) continue
+        const duty = (1 + tariff(w, from.ownerId, port.ownerId, i)) * caution
         const net = bid / duty - freight
         if (!(net > cost)) continue
         gap += buyer.gap

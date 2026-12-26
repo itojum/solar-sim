@@ -67,7 +67,7 @@ export function traceOrigins(w: World) {
         // No quantity to blend. Keep the old shares unless a delivery arrives.
         if (!(before > 0 || made > 0)) return
         const pool: Mix = {}
-        add(pool, old?.mix[i], before)
+        if (before > 0) add(pool, old?.mix[i], before)
         if (made > 0) pool[b.ownerId] = (pool[b.ownerId] ?? 0) + made
         return pool
       }),
@@ -78,7 +78,8 @@ export function traceOrigins(w: World) {
   const arrivals: [Pools, number, Mix | undefined, number][] = []
   for (const d of w.unposted ?? []) {
     const to = pools.get(d.to)
-    if (!to || !(d.quantity > 0) || d.from === d.to) continue
+    if (!to || !(d.quantity > 0) || d.from === d.to || !products[d.item])
+      continue
     const pool = pools.get(d.from)?.[d.item]
     const mix = pool ?? w.bases[d.from]?.plant?.origins?.mix[d.item]
     const sent =

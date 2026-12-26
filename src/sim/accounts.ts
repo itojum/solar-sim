@@ -2,7 +2,7 @@ import { layOutPlant } from './shapes'
 import { baseIndex } from './baseIndex'
 import { reviewNow } from './rotation'
 import { traceOrigins } from './origins'
-import { coverInventoryPayroll } from './credit'
+import { coverInventoryPayroll, withLoanIndex } from './credit'
 import { deliver } from './sales'
 import { wearDeposits } from './ore'
 import { payFunds } from './equity'
@@ -323,6 +323,9 @@ function accumulate(
   }
 }
 export function productionMonth(w: World, cycle = 1) {
+  withLoanIndex(() => produce(w, cycle))
+}
+function produce(w: World, cycle: number) {
   fundAcademies(w)
   const rivals: Record<string, number> = {}
   const active: Base[] = []
@@ -499,6 +502,7 @@ export function closeAccounts(w: World) {
     if (!p) continue
     recordVolumes(w, b)
     for (let i = 0; i < products.length; i++) {
+      if (p.made[i] === 0 && p.inputs[i] === 0) continue
       a.real += realValue(p, i, prices.output, prices.input) * annual
       a.gross += p.price[i] * p.made[i] * annual
       a.intermediate += p.price[i] * p.inputs[i] * annual

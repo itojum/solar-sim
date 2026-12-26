@@ -70,10 +70,45 @@ export function emergencyDuty(w: World, f: Faction, item: number) {
   const shared = partner && safeguard(w, partner, item)
   return shared && shared.rate > (local?.rate ?? 0) ? shared : local
 }
+// The monthly auction and the following export survey share one diplomatic
+// snapshot. Seller -> buyer is directional even when both use the same treaty.
+type Schedule = { key: string; status: string; rates: number[] }
+let auction:
+  { world: World; bySeller: Map<string, Map<string, Schedule>> } | undefined
+export function withTariffBook(w: World, run: () => void) {
+  const previous = auction
+  auction = { world: w, bySeller: new Map() }
+  try {
+    run()
+  } finally {
+    auction = previous
+  }
+}
+
 export function tariff(w: World, seller: string, buyer: string, item: number) {
   if (seller === buyer) return 0
+  if (auction?.world === w) {
+    let buyers = auction.bySeller.get(seller)
+    if (!buyers) auction.bySeller.set(seller, (buyers = new Map()))
+    let row = buyers.get(buyer)
+    if (!row) {
+      const key = relationKey(seller, buyer)
+      row = { key, status: regime(w, seller, buyer, key), rates: [] }
+      buyers.set(buyer, row)
+    }
+    return (row.rates[item] ??= itemRate(w, buyer, item, row.key, row.status))
+  }
   const key = relationKey(seller, buyer)
-  const status = regime(w, seller, buyer, key)
+  return itemRate(w, buyer, item, key, regime(w, seller, buyer, key))
+}
+
+function itemRate(
+  w: World,
+  buyer: string,
+  item: number,
+  key: string,
+  status: string,
+) {
   if (status === '国内' || status === '宗主国・属国' || status === '関税同盟')
     return 0
   if (status === '全面禁輸') return Infinity

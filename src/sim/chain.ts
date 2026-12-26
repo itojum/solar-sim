@@ -64,6 +64,7 @@ export function recordVolumes(w: World, b: Base) {
     c.value[i] += value
   }
   for (let i = 0; i < goods; i++) {
+    if (p.made[i] === 0 && p.inputs[i] === 0) continue
     add(i, p.made[i] * (p.outputGrade?.[i] ?? 1), p.made[i] * p.price[i])
     add(
       goods + i,

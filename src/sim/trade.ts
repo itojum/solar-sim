@@ -55,13 +55,15 @@ function offer(
     if (item !== undefined ? item !== i : w.lines?.[lineKey(source, dest, i)])
       continue
     if (r === 'energy' || (r === 'food' && dest.unmanned)) continue
-    const bid = remote[r] / (1 + tariff(w, source.ownerId, dest.ownerId, i))
     const surplus =
       source.stock[r] -
       (0.7 + 0.22 * (source.institutions?.risk ?? 0)) * source.reserves[r]
-    if (surplus <= 0 || surplusRate(source, r) <= 0 || local[r] >= bid) continue
+    if (surplus <= 0 || surplusRate(source, r) <= 0 || local[r] >= remote[r])
+      continue
     const deficit = shortage(dest, r)
     if (deficit < 0.04) continue
+    const bid = remote[r] / (1 + tariff(w, source.ownerId, dest.ownerId, i))
+    if (local[r] >= bid) continue
     const quantity = Math.min(
       surplus,
       0.12 * source.reserves[r],
