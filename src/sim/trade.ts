@@ -1,4 +1,5 @@
 import { consign } from './sales'
+import { shipIds } from './shipIds'
 import { agreement, agreedPrice, placeOrder } from './agreements'
 import { requestFreighter } from './shipyard'
 import {
@@ -80,8 +81,9 @@ function quote(w: World, origin: Base, target: Base, order: Offer) {
   const r = order.resource
   let pending = 0,
     locked = 0
-  for (const id in w.ships) {
+  for (const id of shipIds(w)) {
     const s = w.ships[id]
+    if (!s) continue
     if (s.targetId === target.id && !s.travel) pending += s.cargo[r]
     if (s.ownerId === origin.ownerId) {
       locked += s.contract?.cost ?? s.quote?.cost ?? 0

@@ -37,13 +37,13 @@ function summarize({ nodes, samples, timeDeltas }, map) {
   function visit(node, parent, phase) {
     const module = origin(node.callFrame)
     const name = node.callFrame.functionName || '(無名)'
-    // stepが直接呼ぶ関数を1つの処理とみなす。その外側は統計と保存。
+    // stepと日次処理の後半が直接呼ぶ関数を1つの処理とみなす。その外側は統計と保存。
     if (name === 'simulate') phase = '統計・検査・保存'
     else if (parent === 'simulate' && name === 'createWorld')
       phase = '世界の生成'
     else if (phase !== '世界の生成') {
-      if (name === 'step' && phase) phase = 'step自身'
-      else if (parent === 'step') phase = name
+      if ((name === 'step' || name === 'finishDay') && phase) phase = 'step自身'
+      else if (parent === 'step' || parent === 'finishDay') phase = name
     }
     if (name === '(garbage collector)') phase = 'メモリの回収'
     if (phase && node.ms) {

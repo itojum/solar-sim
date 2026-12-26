@@ -1,3 +1,4 @@
+import { shipIds } from './shipIds'
 import { efficiencyGrade } from '../data/efficiency'
 import { planFleets } from './fleetPlan'
 import { consign } from './sales'
@@ -177,8 +178,9 @@ function clearMarket(w: World, ground: Agreement[]) {
     }
     manifest[item] += quantity
   }
-  for (const id in w.ships) {
+  for (const id of shipIds(w)) {
     const s = w.ships[id]
+    if (!s) continue
     trackHull(hullsDue, s, w.day)
     if (s.quote) lock(s.ownerId, s.quote.cost)
     if (!s.targetId) continue
@@ -749,9 +751,9 @@ function makeContract(
 
 function inbound(w: World, to: Base) {
   const pending = new Float64Array(products.length)
-  for (const id in w.ships) {
+  for (const id of shipIds(w)) {
     const other = w.ships[id]
-    if (other.targetId !== to.id) continue
+    if (other?.targetId !== to.id) continue
     if (other.contract) pending[other.contract.item] += other.contract.quantity
     if (other.parcels)
       for (const { contract: c } of other.parcels) pending[c.item] += c.quantity
