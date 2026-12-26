@@ -629,7 +629,7 @@ function forecast(b: Base, f: Faction, lines: number, init: boolean) {
   const p = b.plant!
   publicBid.fill(0)
   const yards = shipyardLevel(b)
-  replacements.order(b, lines, products[26].price)
+  replacements.order(b, lines, products[26].price, init ? undefined : f)
   const works = init ? 0 : materialOrders(b)
   if (!init) chooseBuildMethod(b, f)
   const arms = (0.45 + f.values.military / 90) * (b.blockade ? 2.4 : 1)
@@ -682,7 +682,7 @@ function forecast(b: Base, f: Faction, lines: number, init: boolean) {
   if (!init && queue.units) {
     // The port bids what most of its customers can pay.
     if (queue.units > wanted[26]) p.robotBid = queue.worth
-    wanted[26] += 0.35 * queue.units
+    wanted[26] += queue.units
   }
   wanted[material] += works
   if (!init) wanted[material] += homeRepairs(b) + repairUnits(b, f)
@@ -1088,6 +1088,6 @@ export function manufacture(
     if (i === 26 && p.robotBid !== undefined && p.stock[i] > 0)
       p.price[i] = Math.min(p.price[i], Math.max(p.unitCost![i], p.robotBid))
   }
-  replacements.settle(b)
+  replacements.settle(b, f)
   p.welfare = needs ? clamp(served / needs, 1) : 1
 }

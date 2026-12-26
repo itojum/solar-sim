@@ -123,3 +123,40 @@ it('sells robots for unfilled posts at a price the firm can earn back, and only 
   expect(desk.waiting().units).toBeGreaterThan(0)
   expect(desk.waiting().worth).toBeCloseTo(72)
 })
+
+it('lends up to 45% of the price of robots on the terms of other equipment', () => {
+  const w = createWorld(2026)
+  for (let d = 0; d < 100; d++) step(w)
+  const b = w.bases.b0,
+    f = w.factions[b.ownerId],
+    desk = replacementDesk()
+  for (const x of Object.values(b.businesses!)) x.workers = x.openings
+  b.factories = []
+  const x = b.businesses!.農場
+  b.equipment!.農場.levels.automation = 4
+  Object.assign(x, {
+    openings: 120000,
+    workers: 60000,
+    hours: 40,
+    wage: 0.3,
+    payroll: 18000,
+    profit: 0,
+    arrears: 0,
+    reserves: 18000 + 110000,
+    earningsTrend: 1,
+  })
+  f.bank!.book = f.bank!.book.filter((l) => l.base !== b.id)
+  Object.assign(f.bank!, { equity: 1e9, stress: 0, loans: 0 })
+  f.bank!.crisis = false
+  b.plant!.price[26] = 50
+  desk.order(b, 100, 34, f)
+  // 11,000 of its own and 9,000 borrowed.
+  expect(desk.budget[26]).toBeCloseTo(400)
+  desk.delivered[26] = 0.5
+  desk.settle(b, f)
+  expect(x.robots!.units).toBeCloseTo(200)
+  expect(x.reserves).toBeCloseTo(18000 + 110000 - 5500)
+  const loan = f.bank!.book.find((l) => l.base === b.id && l.name === '農場')!
+  expect(loan.balance).toBeCloseTo(4500)
+  expect(loan.term).toBe(16)
+})

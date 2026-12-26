@@ -1,7 +1,8 @@
 import { bookRobots, replacement } from './capital'
+import { borrowForProject, projectCredit } from './credit'
 import { installRobots, robotOrder, robotWorth } from './robots'
 import { plantSize } from './factories'
-import type { Base, Business } from './types'
+import type { Base, Business, Faction } from './types'
 
 export const processLabels = [
   '',
@@ -81,15 +82,27 @@ export function replacementDesk() {
   const bids: number[] = []
   const owners: Business[] = []
   const robots: number[] = []
+  const loans: number[] = []
+  const trades: string[] = []
   let robotPrice = 0
   const firms = new Float64Array(40)
   const delivered = new Float64Array(40)
   // Robots wanted by firms that would buy once the price has come down.
   let interest = 0,
     offered = 0
-  function order(b: Base, lines: number, reference = Infinity) {
+  // Banks finance robots on the terms of any other equipment: up to 45% of the
+  // price, repaid over the four years in which the robots earn it back.
+  function finance(b: Base, f: Faction | undefined, name: string, x: Business) {
+    const cash = 0.1 * (x.reserves - (x.payroll ?? 0))
+    const loan = f
+      ? Math.min((cash * 45) / 55, projectCredit(b, f, name, false))
+      : 0
+    return { cash, loan }
+  }
+  function order(b: Base, lines: number, reference = Infinity, f?: Faction) {
     const p = b.plant
     buyers.length = bids.length = owners.length = robots.length = 0
+    loans.length = trades.length = 0
     interest = offered = 0
     budget.fill(0)
     delivered.fill(0)
@@ -143,14 +156,17 @@ export function replacementDesk() {
         const wanted = robotOrder(b, name, x)
         if (wanted > 0) {
           const worth = robotWorth(x)
-          const cash = 0.1 * (x.reserves - (x.payroll ?? 0))
+          const { cash, loan } = finance(b, f, name, x)
+          const funds = cash + loan
           if (robotPrice <= worth) {
-            const units = Math.min(wanted, cash / robotPrice)
+            const units = Math.min(wanted, funds / robotPrice)
             owners.push(x)
             robots.push(units)
+            loans.push(loan / funds)
+            trades.push(name)
             budget[26] += units
           } else if (reference <= worth) {
-            const units = Math.min(wanted, cash / worth)
+            const units = Math.min(wanted, funds / worth)
             interest += units
             offered += units * worth
           }
@@ -179,7 +195,7 @@ export function replacementDesk() {
   function waiting() {
     return { units: interest, worth: interest ? offered / interest : 0 }
   }
-  function settle(b: Base) {
+  function settle(b: Base, f?: Faction) {
     const names = b.factories ?? []
     let paid = 0
     for (let j = 0; j < names.length; j++) {
@@ -216,7 +232,13 @@ export function replacementDesk() {
     for (let j = 0; j < owners.length; j++) {
       const units = robots[j] * delivered[26]
       const cost = units * robotPrice
-      owners[j].reserves -= cost
+      // Loans granted earlier today have used up part of the bank's room.
+      const loan =
+        f && loans[j] > 0
+          ? Math.min(cost * loans[j], projectCredit(b, f, trades[j], false))
+          : 0
+      if (f && loan > 0) borrowForProject(b, f, trades[j], loan, 16)
+      owners[j].reserves += loan - cost
       paid += cost
       installRobots(owners[j], units, cost)
       bookRobots(b, cost)
