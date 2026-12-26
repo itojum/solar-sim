@@ -184,3 +184,17 @@
   accent-color: #58cee8;
   margin-top: 9px;
 }
+.fareShares {
+  margin: 18px 0;
+}
+.fareShares dl {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 26px;
+  margin: 8px 0;
+}
+.fareShares dd {
+  margin: 2px 0 0;
+  color: #74dffb;
+  font-variant-numeric: tabular-nums;
+}

@@ -41,17 +41,13 @@ export function supportLimits(b: Base, f: Faction) {
   }
 }
 
-// Larger settlements approach replacement fertility. A dwindling buffer
-// discourages new births before the settlement has to ration daily supplies.
-export function familyFormation(b: Base, limit: number) {
-  const pressure = b.population / Math.max(1, limit)
+// A dwindling buffer discourages new births before the settlement has to
+// ration daily supplies.
+export function birthReserve(b: Base) {
   const reserve = Math.min(
     foodCover(b),
     b.stock.water / b.reserves.water,
     b.stock.energy / b.reserves.energy,
   )
-  return (
-    clamp((reserve - 0.2) / 0.2, 1) /
-    (1 + 1.4 * Math.sqrt(pressure) + 0.38 * Math.sqrt(b.population / 1e6))
-  )
+  return clamp((reserve - 0.2) / 0.2, 1)
 }

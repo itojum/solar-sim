@@ -2,11 +2,15 @@ import type { Base, Ship } from './types'
 
 // Emigrants take their share of the household savings on board, less what
 // they pay for the voyage. Call before the passengers leave the census.
-export function boardSavings(b: Base, s: Ship, fare = 0) {
+// With able, they come only from these income groups, in equal proportion.
+export function boardSavings(b: Base, s: Ship, fare = 0, able?: boolean[]) {
   const groups = b.households?.groups
   if (!groups || !b.population) return
-  const share = Math.min(1, s.passengers / b.population)
-  const purse = groups.map((g) => g.savings * share)
+  let people = b.population
+  if (able)
+    people = groups.reduce((n, g, i) => n + (able[i] ? g.population : 0), 0)
+  const share = people > 0 ? Math.min(1, s.passengers / people) : 0
+  const purse = groups.map((g, i) => (!able || able[i] ? g.savings * share : 0))
   const total = purse.reduce((n, x) => n + x, 0)
   if (!(total > 0)) return
   for (let i = 0; i < groups.length; i++)

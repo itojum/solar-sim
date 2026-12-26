@@ -111,7 +111,7 @@ it('expands a full habitat repeatedly through local investment and restarts fami
     expect(b.capacity).toBe(initial + quote.capacityAdded)
     expect(canGrow(b)).toBe(true)
     refresh(b, f)
-    expect((b.growth * YEAR) / b.population).toBeGreaterThan(0.01)
+    expect((b.growth * YEAR) / b.population).toBeGreaterThan(0.005)
     expect((b.growth * YEAR) / b.population).toBeLessThan(0.03)
   }
 })

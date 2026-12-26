@@ -350,6 +350,8 @@ export type Ship = {
   // that go back to the home port
   savings?: number[]
   fare?: number
+  // Who paid that fare. Absent on ships of older saves.
+  fareShares?: import('./fareShares').Shares
   berths?: number
   travel?: 'migration' | 'tour' | 'return'
   stayUntil?: number

@@ -51,6 +51,11 @@ export type Households = {
   basicScale: number
   realized: number
   income: number
+  // Monthly transfers and pensions paid out, then average income and social
+  // benefits per resident as multiples of the poverty line.
+  aid?: number
+  means?: number
+  support?: number
 }
 const group = (): Household => ({
   population: 0,
@@ -231,6 +236,7 @@ export function prepareHouseholds(
     if (i === retired) g.benefits += b.pension ?? 0
     g.savings += g.benefits
   }
+  h.aid = (b.transfer ?? 0) + (b.pension ?? 0)
   b.transfer = b.publicPay = b.pension = 0
   ordersFor(b, domestic, (b.population + (b.visitors ?? 0)) / 1000)
 }
@@ -533,6 +539,11 @@ export function settleHouseholds(b: Base) {
         (groups[i].population / b.population) *
         (groups[j].population / b.population)
   h.income = power
+  h.means = mean / floor
+  h.support =
+    ((h.aid ?? 0) + (b.insurance?.payouts ?? 0)) /
+    Math.max(1, b.population) /
+    floor
   h.inequality = mean ? unit(variance / mean) : 0
   h.poverty = poverty
   h.duration =
