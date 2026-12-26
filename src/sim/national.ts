@@ -111,7 +111,10 @@ export function buyExpedition(
   if (away) yard.stock.metal -= hullMetal
   f.budget.reserves -= quote.bill
   // As with a freighter sold abroad, the price passes between the treasuries.
-  if (seller !== f) seller.budget!.reserves += yardPrice
+  if (seller !== f) {
+    seller.budget!.reserves += yardPrice
+    seller.yardReceipts = (seller.yardReceipts ?? 0) + yardPrice
+  }
   f.settlementBill = (f.settlementBill ?? 0) + quote.bill
   return true
 }

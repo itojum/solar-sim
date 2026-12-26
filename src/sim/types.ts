@@ -30,6 +30,8 @@ export type Faction = {
   landingReview?: number
   // Expeditions bought since the last budget, already paid by the treasury.
   settlementBill?: number
+  // Ships built for other states since the last budget, already in the treasury.
+  yardReceipts?: number
   expansionReview?: number
   monitor?: import('./observation').Monitor
   subsidyBudget?: {

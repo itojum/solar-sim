@@ -160,6 +160,7 @@ const receipts: [string, MoneyField][] = [
   ['上納金収入', 'tributeIncome'],
   ['交付金収入', 'grantIncome'],
   ['インフラ投資受入', 'investmentIncome'],
+  ['開拓船の売上', 'yardSales'],
 ]
 const payments: [string, MoneyField][] = [
   ['上納金支払', 'tribute'],

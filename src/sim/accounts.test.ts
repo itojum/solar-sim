@@ -51,35 +51,40 @@ it('respects domestic trade, trade agreements, export controls and embargoes', (
   w.relations[k] = -60
   expect(tariff(w, 'f0', 'f1', 3)).toBe(Infinity)
 })
-it('adds GDP from the same base ledgers, and reconciles debt and reserves every period', () => {
-  const w = createWorld(2026)
-  const net: Record<string, number> = {}
-  for (let i = 1; i <= 720; i++) {
-    step(w)
-    if (i % 30) continue
-    for (const f of Object.values(w.factions)) {
-      const b = f.budget!,
-        a = f.accounts!
-      expect(a.gdp).toBeCloseTo(a.gross - a.intermediate, 3)
-      net[f.id] = (net[f.id] ?? 0) + ((b.revenue - b.spending) * 30) / YEAR
-      // The station ferry leaves after the closing. Its bill is already paid
-      // and enters next month's spending.
-      expect(b.reserves + (f.settlementBill ?? 0) - b.debt).toBeCloseTo(
-        net[f.id],
-        3,
-      )
+// In seed 3 a state builds an expedition ship for another one.
+it.each([2026, 3])(
+  'adds GDP from the same base ledgers, and reconciles debt and reserves every period (seed %i)',
+  (seed) => {
+    const w = createWorld(seed)
+    const net: Record<string, number> = {}
+    for (let i = 1; i <= 720; i++) {
+      step(w)
+      if (i % 30) continue
+      for (const f of Object.values(w.factions)) {
+        const b = f.budget!,
+          a = f.accounts!
+        expect(a.gdp).toBeCloseTo(a.gross - a.intermediate, 3)
+        net[f.id] = (net[f.id] ?? 0) + ((b.revenue - b.spending) * 30) / YEAR
+        // The station ferry leaves after the closing. Its bill is already paid
+        // and enters next month's spending. Ship sales enter the revenue likewise.
+        expect(
+          b.reserves + (f.settlementBill ?? 0) - (f.yardReceipts ?? 0) - b.debt,
+        ).toBeCloseTo(net[f.id], 3)
+      }
+      for (const key of ['real', 'gdp'] as const) {
+        const { nation, body, base } = gdpSnapshot(w, key)!
+        const total = (m: Record<string, number>) =>
+          Object.values(m).reduce((x, y) => x + y, 0)
+        expect(total(nation)).toBeCloseTo(total(body), 3)
+        expect(total(nation)).toBeCloseTo(total(base), 3)
+      }
     }
-    for (const key of ['real', 'gdp'] as const) {
-      const { nation, body, base } = gdpSnapshot(w, key)!
-      const total = (m: Record<string, number>) =>
-        Object.values(m).reduce((x, y) => x + y, 0)
-      expect(total(nation)).toBeCloseTo(total(body), 3)
-      expect(total(nation)).toBeCloseTo(total(base), 3)
-    }
-  }
-  expect(w.deals!.length).toBeGreaterThan(0)
-  expect(w.deals!.some((d) => d.tariff > 0 && d.seller !== d.buyer)).toBe(true)
-})
+    expect(w.deals!.length).toBeGreaterThan(0)
+    expect(w.deals!.some((d) => d.tariff > 0 && d.seller !== d.buyer)).toBe(
+      true,
+    )
+  },
+)
 it('initializes old inventories once without overwriting saved accounts', () => {
   const w = createWorld(1),
     b = w.bases.b0
