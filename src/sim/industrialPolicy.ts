@@ -66,6 +66,8 @@ export function reviewRecovery(w: World, f: Faction, homes: Base[]) {
   f.recovering = active
   for (const b of homes) b.recovery = active
 }
+const fixedShare = 0.012
+
 // While the sites already open wait for material, nobody starts a new building.
 // Repairing an empty one takes far less and can still go ahead.
 function choose(b: Base, f: Faction, day: number, repairs = false) {
@@ -100,17 +102,25 @@ function choose(b: Base, f: Faction, day: number, repairs = false) {
     // Quoting also posts the cost, so ask only when a decision needs it.
     let quoted: number | undefined
     const cost = () => (quoted ??= updateProductionCost(b, f, i))
-    // Investors wait a year after a failure, unless the shortage it left
-    // behind has already doubled the price.
-    if (
-      closed !== undefined &&
-      ((day - closed < 360 && p.price[i] < 2 * cost()) ||
+    // A brief price spike after a closure is not evidence of enough
+    // recurring orders to cover a whole line's fixed cost.
+    if (closed !== undefined) {
+      if (
+        day - closed < 360 ||
         !scarcity ||
         inputs < 1 ||
         !p.target[i] ||
-        p.price[i] < cost() * 1.1)
-    )
-      continue
+        p.price[i] < cost() * 1.1
+      )
+        continue
+      const volume = installed(b) * normal[i]
+      const sales = Math.min(volume, p.forecast?.[i] ?? 0)
+      if (
+        sales * (p.price[i] - cost()) <
+        volume * products[i].price * fixedShare
+      )
+        continue
+    }
     // Import-only ingredients must have arrived at least once. Local
     // extraction or an existing supplier can back the first start-up order.
     if (
@@ -294,7 +304,7 @@ export function reviewFactories(
         scale *
         normal[i] *
         item.price *
-        0.012 *
+        fixedShare *
         (1 + (b.businesses?.[name]?.expansion ?? 0))
       if (siteRestriction(b, f, i)) continue
       const cost = rate ? p.productionCost![i] : updateProductionCost(b, f, i)

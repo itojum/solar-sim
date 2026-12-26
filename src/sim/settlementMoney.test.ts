@@ -93,3 +93,35 @@ it('taxes delivered household goods independently of investment, unconsumed inve
   expect(f.accounts!.gdp).toBeGreaterThan(0)
   expect(f.budget!.consumption).toBe(0)
 })
+
+it('reserves the next payroll and idle employees’ claims before paying dividends', () => {
+  const b = coldWorld(2026).bases.b0
+  recruit(b, 1)
+  const x = b.businesses!.採掘場
+  Object.assign(x, { reserves: 50, capacity: 5, payroll: 20, profit: 0 })
+  settleCash(b, x)
+  expect(x.reserves).toBe(20)
+  x.payroll = 0
+  x.arrears = 12
+  settleCash(b, x)
+  expect(x.reserves).toBe(12)
+  expect(x.arrears).toBe(12)
+})
+
+it('limits unpaid mine and yard recruitment to shortages and actual inquiries', () => {
+  const b = coldWorld(2026).bases.b0
+  recruit(b, 1)
+  const mine = b.businesses!.採掘場
+  const yard = b.businesses!.造船所
+  for (const shop of [mine, yard])
+    Object.assign(shop, { workers: 0, delinquent: 3, arrears: 10 })
+  b.stock.metal = b.reserves.metal
+  recruit(b, 1)
+  expect(mine.hired).toBe(0)
+  expect(yard.hired).toBe(0)
+  b.stock.metal *= 0.5
+  b.yardActivity = { cost: 0, sales: 0, recruiting: 10 }
+  recruit(b, 1)
+  expect(mine.hired).toBeGreaterThan(0)
+  expect(yard.hired).toBeGreaterThan(0)
+})

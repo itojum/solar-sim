@@ -244,3 +244,32 @@ it('sells scarce material to the site that earns most on it', () => {
   expect(first.progress).toBeGreaterThan(0)
   expect(rest.progress).toBe(0)
 })
+
+it('requires twelve periods and enough sales to cover fixed costs after closure', () => {
+  const w = world(),
+    b = w.bases.b0,
+    f = w.factions[b.ownerId],
+    p = b.plant!
+  const name = factoryFor(15)!
+  b.factories = []
+  b.factoryProjects = []
+  const shop = b.businesses![name]
+  Object.assign(shop, { state: '閉鎖', closedDay: w.day })
+  p.stock.fill(1e6)
+  p.stock[15] = 0
+  p.target.fill(0)
+  p.target[15] = 1e6
+  p.price.fill(0.01)
+  p.price[15] = 1e5
+  p.forecast![15] = 1e6
+  w.day += 359
+  developFactories(w, b, f)
+  expect(b.factoryProjects.some((x) => x.name === name)).toBe(false)
+  w.day++
+  p.forecast![15] = 1e-9
+  developFactories(w, b, f)
+  expect(b.factoryProjects.some((x) => x.name === name)).toBe(false)
+  p.forecast![15] = 1e6
+  developFactories(w, b, f)
+  expect(b.factoryProjects.some((x) => x.name === name)).toBe(true)
+})
