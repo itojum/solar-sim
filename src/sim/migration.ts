@@ -143,7 +143,7 @@ export function crossBorder(
     0.08,
   )
 }
-function move(w: World, a: Base, b: Base, n: number) {
+export function move(w: World, a: Base, b: Base, n: number) {
   const group: Pick<
     Ship,
     'kind' | 'passengers' | 'credentials' | 'originId' | 'travel'

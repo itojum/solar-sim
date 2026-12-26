@@ -40,15 +40,19 @@ export function surplus(b: Port, i: number) {
 // Replace consumption before a warehouse is depleted, but never speculate
 // on idle stock. An expected incoming shipment covers the same order.
 export function shortage(b: Port, i: number, pending = 0) {
-  const goal =
-    i < 5
-      ? Math.min(b.reserves[resources[i]], b.plant.target[i])
-      : b.plant.target[i]
-  const held = stock(b, i)
-  const replenish = Math.min(goal - held, b.plant.used[i])
-  return (
-    Math.min(0.22 * goal, Math.max(goal * 0.68 - held, replenish)) - pending
-  )
+  const goal = storeGoal(b, i)
+  const replenish = Math.min(goal - stock(b, i), b.plant.used[i])
+  return Math.min(0.22 * goal, Math.max(depletion(b, i), replenish)) - pending
+}
+function storeGoal(b: Port, i: number) {
+  return i < 5
+    ? Math.min(b.reserves[resources[i]], b.plant.target[i])
+    : b.plant.target[i]
+}
+// What a store lacks to be safe. Unlike the replenishment of current use,
+// this shrinks with every delivery, so it cannot be ordered twice.
+export function depletion(b: Port, i: number) {
+  return 0.68 * storeGoal(b, i) - stock(b, i)
 }
 
 // Set the invoice between delivered cost and the buyer's local replacement

@@ -203,6 +203,13 @@ export function abandon(w: World, b: Base, reason: string) {
   if (b.cycles) {
     b.cycles.oxygenReserve = b.cycles.oxygenUsed = b.cycles.oxygenReturned = 0
   }
+  // Deposits nobody is left to claim fall to the state.
+  const estate = (b.households?.groups ?? []).reduce(
+    (sum, g) => sum + g.savings,
+    0,
+  )
+  const treasury = w.factions[b.ownerId].budget
+  if (treasury) treasury.reserves += estate
   delete b.demography
   delete b.academy
   delete b.labor
@@ -266,7 +273,11 @@ export function abandon(w: World, b: Base, reason: string) {
 // Recovery requires a continuous run of well-supplied months; a single delivery
 // cannot erase damage, lift a blockade or immediately restart births.
 export function updateColony(w: World, b: Base) {
-  if (b.kind !== 'colony' || b.status === 'abandoned') return
+  if (b.status === 'abandoned') return
+  if (b.kind !== 'colony') {
+    if (b.population < 1) abandon(w, b, '常住者の不在')
+    return
+  }
   initStability(w, b)
   if (!b.unmanned && b.population < 1) {
     abandon(w, b, '全住民の退避')

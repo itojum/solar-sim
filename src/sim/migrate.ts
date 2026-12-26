@@ -9,7 +9,7 @@ import { solveRoute, position, velocity, type Route } from '../orbit'
 import { bodyNames, empty, resources } from './core'
 import { refresh } from './economy'
 import { weather } from './weather'
-import { kiln, registerFactories } from './factories'
+import { kiln, registerFactories, facilityName } from './factories'
 import { convertStores, materialUnits } from './building'
 import { design } from './industrialPolicy'
 import type { World } from './types'
@@ -73,6 +73,21 @@ function claimsGiant(w: World) {
       (s) => s.kind === 'colony' && !s.ring && s.route && preferred[s.route.to],
     )
   )
+}
+
+// Exports without a local maker were never cleared. Decades of them would
+// come in as one month's sales, so the old count is dropped once.
+export function dropUnpaidExports(w: World) {
+  if (w.exportsPaid) return
+  w.exportsPaid = true
+  for (const b of Object.values(w.bases)) {
+    const shipped = b.enterpriseStock?.shipped
+    if (!shipped) continue
+    for (let i = 0; i < shipped.length; i++) {
+      const maker = b.businesses?.[facilityName(b, i) ?? '']
+      if (!maker || maker.state === '閉鎖') shipped[i] = 0
+    }
+  }
 }
 
 export function migrateSettlements(w: World) {
