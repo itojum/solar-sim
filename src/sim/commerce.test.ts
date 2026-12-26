@@ -299,3 +299,14 @@ it.each([false, true])(
     else expect(q.stock[21]).toBeGreaterThan(1000)
   },
 )
+
+it('rebuilds offers when an unsupplied good becomes available off rotation', () => {
+  const { w, p, q, order } = setup()
+  order(21)
+  p.stock[21] = 0
+  commerce(w, 6)
+  expect(q.stock[21]).toBe(0)
+  order(21)
+  commerce(w, 6)
+  expect(q.stock[21]).toBeGreaterThan(0)
+})

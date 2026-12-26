@@ -1,3 +1,4 @@
+import { baseIndex } from './baseIndex'
 import { localTech } from './localTech'
 import { environments } from '../data/environments'
 import { record, resources } from './core'
@@ -393,10 +394,8 @@ export function climateMonth(w: World) {
     c.nitrogen *= 1 - escape
     c.water *= 1 - escape * 1.6
     c.warming *= 0.999
-    for (const id in w.bases) {
-      const b = w.bases[id]
-      if (b.bodyId === body && !b.ring && b.kind === 'colony')
-        b.climate = { ...c }
+    for (const b of baseIndex(w).byBody.get(body) ?? []) {
+      if (!b.ring && b.kind === 'colony') b.climate = { ...c }
     }
   }
 }

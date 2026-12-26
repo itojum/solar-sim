@@ -1,3 +1,4 @@
+import { invalidateBases } from './baseIndex'
 import { equipColony } from './localTech'
 import { onboard, releaseFuel } from './depot'
 import { landSkills } from './labs'
@@ -188,6 +189,7 @@ export function migrateSettlements(w: World) {
     if (!moon) continue
     const old = bodyNames[b.bodyId]
     b.bodyId = moon
+    invalidateBases(w)
     b.name = b.name.includes(old)
       ? b.name.replaceAll(old, bodyNames[moon])
       : bodyNames[moon] + '・' + b.name

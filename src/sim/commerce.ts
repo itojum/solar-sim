@@ -1,3 +1,4 @@
+import { baseIndex } from './baseIndex'
 import { reviewNow } from './rotation'
 import { shortlist } from './shortlist'
 import { shipIds } from './shipIds'
@@ -178,7 +179,7 @@ function localSale(
 
 // Bound trajectory searches by port capacity. A port may supply more than one item without ordering it twice.
 export function commerce(w: World, cycle = 1): void {
-  for (const id in w.bases) fillDepot(w, w.bases[id])
+  for (const b of baseIndex(w).all) fillDepot(w, b)
   const ground = dueAgreements(w)
   clearMarket(w, ground, cycle)
   ordersByPort(w)
@@ -222,8 +223,7 @@ function clearMarket(w: World, ground: Agreement[], cycle: number) {
         lock(s.ownerId, c.cost)
       }
   }
-  for (const id in w.bases) {
-    const b = w.bases[id]
+  for (const b of baseIndex(w).all) {
     if (!open(b)) continue
     ports.push(b)
     if (canExport(w, b)) sellers.push(b)
@@ -344,7 +344,6 @@ function clearMarket(w: World, ground: Agreement[], cycle: number) {
   // products. Sort on the quoted number, avoiding map reads per comparison.
   // Existing lines and local sales remain monthly. Advance the distant
   // survey clock once per review to avoid aliasing with a 2/3-month cycle.
-  const buyers = new Set(ports.filter((b) => reviewNow(b, w.day, cycle)))
   const period = Math.floor(w.day / (30 * cycle))
   const reviewDay =
     START_DAY + 30 * Math.floor((w.day - START_DAY) / (30 * cycle))
@@ -355,30 +354,46 @@ function clearMarket(w: World, ground: Agreement[], cycle: number) {
     // A survey depends on the ordered port pair and month, not the product.
     surveyed: new Map<Port, boolean>(),
   }))
-  const asks: typeof quotes = []
+  // The book lives only between scheduled deliveries and dispatch. Products
+  // clear independently. Keep seller and buyer order for ties and local sales.
+  const offersByItem = products.map((): typeof quotes => [])
+  for (const quote of quotes) {
+    const from = quote.from
+    for (let i = 0; i < products.length; i++)
+      if (stock(from, i) > 0 && surplus(from, i) > 0)
+        offersByItem[i].push(quote)
+  }
   const shipping: typeof quotes = []
   const local = new Map<string, typeof quotes>()
   for (const seller of sellers)
-    if (!local.has(seller.bodyId)) local.set(seller.bodyId, [])
+    if (!seller.ring && !local.has(seller.bodyId)) local.set(seller.bodyId, [])
+  const buyers = ports.map((to) => ({
+    to,
+    nearby: to.ring ? undefined : local.get(to.bodyId),
+    canShip: room.has(to) && reviewNow(to, w.day, cycle),
+    manifest: incoming.get(to.id),
+  }))
   for (let i = 0; i < products.length; i++) {
-    asks.length = 0
-    for (const list of local.values()) list.length = 0
-    for (const quote of quotes)
-      if (surplus(quote.from, i) > 0) {
-        quote.ask = askPrice(quote.from, i)
-        asks.push(quote)
-      }
+    const asks = offersByItem[i]
     if (!asks.length) continue
+    for (const list of local.values()) list.length = 0
+    for (const quote of asks) quote.ask = askPrice(quote.from, i)
     asks.sort((a, b) => a.ask - b.ask)
     shipping.length = 0
     for (const quote of asks) {
       if (!quote.from.ring) local.get(quote.from.bodyId)!.push(quote)
       if (i >= 5 && quote.canShip) shipping.push(quote)
     }
-    for (const to of ports) {
-      const pending = incoming.get(to.id)?.[i] ?? 0
+    for (const { to, nearby, canShip, manifest } of buyers) {
+      const remote = canShip && shipping.length > 0
+      if (
+        !remote &&
+        (!nearby?.length || (nearby.length === 1 && nearby[0].from === to))
+      )
+        continue
+      const pending = manifest?.[i] ?? 0
       let need = shortage(to, i, pending)
-      const rest = unmet.get(to.id + ':' + i)
+      const rest = unmet.size ? unmet.get(to.id + ':' + i) : undefined
       if (rest != null)
         need = Math.min(need, Math.max(rest, depletion(to, i) - pending))
       if (!(need > 0)) continue
@@ -386,8 +401,7 @@ function clearMarket(w: World, ground: Agreement[], cycle: number) {
       if (asks[0].ask >= bid) continue
       // Short-haul ground deliveries settle immediately. Avoid a second
       // order at the shortage premium once the reserve has been restored.
-      const nearby = local.get(to.bodyId)
-      if (nearby && !to.ring) {
+      if (nearby) {
         const compare = processedInput(i) && displaced(to, i) > 0
         const candidates = shortlist(nearby, w.day, to.id)
         const sellers = compare
@@ -411,7 +425,7 @@ function clearMarket(w: World, ground: Agreement[], cycle: number) {
         }
       }
       // Dedicated basic-resource routes are quoted separately by trade.ts.
-      if (i < 5 || !(need > 0) || !room.has(to) || !buyers.has(to)) continue
+      if (!remote || !(need > 0)) continue
       let best: Offer | undefined
       let checked = 0
       const offerBid = bidPrice(to, i)
