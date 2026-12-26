@@ -75,9 +75,11 @@ export type Plant = {
   robotBid?: number
   // Work and energy per unit mined, 1 for the ground of the Earth in 2026.
   digging?: number[]
-  // Ore that merchants would ship to other bodies, per 30 days, and the best
-  // price in Cr per unit that is left for the port after duty and freight.
+  // Goods merchants would ship to other bodies, per 30 days, and the
+  // price left after duty and freight (weighted mean for processed goods).
   inquiries?: number[]
+  // Possible sales of a factory not yet built. Never warehouse orders.
+  prospects?: Record<number, { volume: number; price: number }>
   netback?: number[]
   // Goods sent to other ports and not yet paid for, in Cr at the local price
   // on departure.

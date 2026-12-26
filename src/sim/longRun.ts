@@ -194,6 +194,7 @@ export function simulate(
     saved = store?.(
       {
         version: 3,
+        preserveAccounts: true,
         techFields: techs.length,
         fraction: 0,
         world: w,

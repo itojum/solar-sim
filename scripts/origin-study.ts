@@ -1,0 +1,96 @@
+// Build with rolldown as described in docs/origin-processing.md.
+import { readFileSync } from 'node:fs'
+import { gunzipSync } from 'node:zlib'
+import { costBreakdown } from '../src/sim/costing'
+import { products } from '../src/sim/products'
+import { factoryFor } from '../src/sim/factories'
+import type { World } from '../src/sim/types'
+
+function study(w: World) {
+  const towns = Object.values(w.bases).filter(
+    (b) => b.plant && b.status !== 'abandoned',
+  )
+  const nations = Object.values(w.factions)
+    .filter((f) => !f.mergedInto && f.accounts)
+    .sort((a, b) => b.accounts!.real - a.accounts!.real)
+  const largest = (earth: boolean) =>
+    nations.find((f) => (w.bases[f.capitalId]?.bodyId === 'earth') === earth)
+  const earth = largest(true),
+    space = largest(false)
+  const total = towns.reduce((n, b) => n + (b.accounts?.real ?? 0), 0)
+  function region(onEarth: boolean) {
+    const homes = towns.filter((b) => (b.bodyId === 'earth') === onEarth)
+    const goods = products.slice(15, 26).map(({ name }, k) => {
+      const i = k + 15
+      let volume = 0,
+        cost = 0,
+        materials = 0,
+        energy = 0,
+        labor = 0,
+        freight = 0,
+        sites = 0,
+        quotes = 0,
+        activeQuotes = 0,
+        prospects = 0,
+        building = 0,
+        net = 0
+      for (const b of homes) {
+        const p = b.plant!,
+          n = p.made[i]
+        if (p.prospects?.[i]) prospects++
+        if (
+          b.factoryProjects?.some((project) => project.name === factoryFor(i))
+        )
+          building++
+        const inquiry = p.inquiries?.[i] ?? 0
+        if (inquiry > 0) {
+          quotes++
+          if (b.factories?.includes(factoryFor(i)!)) activeQuotes++
+          net += inquiry
+        }
+        if (!(n > 0)) continue
+        sites++
+        const c = costBreakdown(b, w.factions[b.ownerId], i)
+        volume += n
+        cost += n * c.total
+        materials += n * c.materials
+        energy += n * c.energy
+        labor += n * c.labor
+        freight += n * c.freight
+      }
+      const average = (v: number) => (volume ? v / volume : null)
+      return {
+        name,
+        volume,
+        sites,
+        quotes,
+        activeQuotes,
+        prospects,
+        building,
+        inquiry: net,
+        cost: average(cost),
+        materials: average(materials),
+        energy: average(energy),
+        labor: average(labor),
+        freight: average(freight),
+      }
+    })
+    return {
+      share: homes.reduce((n, b) => n + (b.accounts?.real ?? 0), 0) / total,
+      goods,
+    }
+  }
+  return {
+    seed: w.seed,
+    day: w.day,
+    earth: region(true),
+    space: region(false),
+    earthLeader: earth?.name,
+    spaceLeader: space?.name,
+    ratio: earth && space ? space.accounts!.real / earth.accounts!.real : null,
+  }
+}
+for (const file of process.argv.slice(2)) {
+  const { world } = JSON.parse(gunzipSync(readFileSync(file)))
+  console.log(JSON.stringify({ file, ...study(world) }))
+}

@@ -47,6 +47,7 @@ function snapshot(): Save {
     world: w,
     fraction: credit % 1,
     version: 3,
+    preserveAccounts: true,
     techFields: techs.length,
     series,
   }
@@ -250,7 +251,7 @@ function begin(seed: number, save?: Save) {
     migrateSettlements(w)
     if (save.version !== 3) upgradeResearchSave(w, save.version)
     if (!w.markets) updateMarkets(w)
-    initializeAccounts(w)
+    if (!save.preserveAccounts) initializeAccounts(w)
     equipKilns(w)
     dropUnpaidExports(w)
     bookCargoes(w)

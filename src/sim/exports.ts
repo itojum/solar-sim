@@ -1,7 +1,8 @@
+import { surveyProcessing } from './processing'
 import { growPit } from './pits'
 import { plantLines } from './pitLines'
 import { clamp, resources } from './core'
-import { facilityName, firstPlant } from './factories'
+import { facilityName, firstFactory, firstPlant } from './factories'
 import { installed } from './industry'
 import { raw } from './ore'
 import { bidPrice, depletion, open, shortage, type Port } from './portQuotes'
@@ -55,10 +56,21 @@ function countAfloat(w: World) {
     const p = w.bases[port]?.plant
     if (p) (p.afloat ??= Array<number>(40).fill(0))[item] += value
   }
+  const incoming = new Map<string, number[]>()
+  function expect(port: string, item: number, n: number) {
+    let loads = incoming.get(port)
+    if (!loads) incoming.set(port, (loads = Array(40).fill(0)))
+    loads[item] += n
+  }
   for (const id in w.ships) {
     const s = w.ships[id],
       port = s.originId,
       q = s.quote
+    if (s.targetId) {
+      if (s.contract) expect(s.targetId, s.contract.item, s.contract.quantity)
+      for (const { contract: c } of s.parcels ?? [])
+        expect(s.targetId, c.item, c.quantity)
+    }
     if (!port) continue
     if (s.contract) count(port, s.contract.item, s.contract.goodsCr ?? 0)
     if (q)
@@ -71,19 +83,26 @@ function countAfloat(w: World) {
       for (const { contract: c } of s.parcels)
         count(port, c.item, c.goodsCr ?? 0)
   }
+  return incoming
 }
 
 // Run after the market has cleared. Next month's production reads the result.
 export function surveyExports(w: World) {
-  countAfloat(w)
+  const incoming = countAfloat(w)
   const ports: Port[] = []
   for (const id in w.bases) {
     const b = w.bases[id]
-    if (!open(b)) continue
+    if (b.plant?.prospects) delete b.plant.prospects
+    if (!open(b)) {
+      b.plant?.inquiries?.fill(0, firstFactory)
+      b.plant?.netback?.fill(0, firstFactory)
+      continue
+    }
     ports.push(b)
-    b.plant.inquiries?.fill(0)
-    b.plant.netback?.fill(0)
+    b.plant.inquiries?.fill(0, 0, firstFactory)
+    b.plant.netback?.fill(0, 0, firstFactory)
   }
+  surveyProcessing(w, ports, incoming, roughFreight, caution)
   for (const i of raw) {
     const buyers: Buyer[] = []
     for (const port of ports) {
@@ -145,9 +164,9 @@ export function surveyExports(w: World) {
               plantLines(from, from.businesses?.[name]),
         p.available?.[i] ?? 0,
       )
-      const orders = (p.inquiries ??= Array<number>(15).fill(0))
+      const orders = (p.inquiries ??= Array<number>(40).fill(0))
       orders[i] = clamp(1.5 * rated - (from.supplyOrders?.[i] ?? 0), gap)
-      ;(p.netback ??= Array<number>(15).fill(0))[i] = best
+      ;(p.netback ??= Array<number>(40).fill(0))[i] = best
       for (const { buyer } of sales) buyer.rivals += rated
       miners.push({ from, name, rated, sales })
     }

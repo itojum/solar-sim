@@ -1,3 +1,4 @@
+import { fullOverhead } from './processing'
 import { pitShare, plantLines } from './pitLines'
 import { advanceCargo } from './credit'
 import { dismiss } from './employment'
@@ -71,9 +72,6 @@ export function reviewRecovery(w: World, f: Faction, homes: Base[]) {
 }
 // Use the same overhead as the operating accounts. A shortage can raise
 // the quote without attracting enough monthly sales to keep a line open.
-function fullOverhead(scale: number, i: number, expansion: number) {
-  return scale * normal[i] * products[i].price * 0.012 * (1 + expansion)
-}
 function coversOverhead(b: Base, i: number, cost: number) {
   const p = b.plant!
   const scale = installed(b)
@@ -94,7 +92,7 @@ function coversOverhead(b: Base, i: number, cost: number) {
     forecast,
     observed + 0.15 * Math.max(0, forecast - observed),
   )
-  return sales * (price - cost) >= fullOverhead(scale, i, 0)
+  return sales * (price - cost) >= fullOverhead(scale, i)
 }
 // While the sites already open wait for material, nobody starts a new building.
 // Repairing an empty one takes far less and can still go ahead.
@@ -130,15 +128,22 @@ function choose(b: Base, f: Faction, day: number, repairs = false) {
     // Quoting also posts the cost, so ask only when a decision needs it.
     let quoted: number | undefined
     const cost = () => (quoted ??= updateProductionCost(b, f, i))
+    const prospect = p.prospects?.[i]
+    const exportMargin = prospect
+      ? prospect.volume * (prospect.price - cost()) -
+        fullOverhead(installed(b), i)
+      : 0
+    const abroad = exportMargin > 0
     // A temporary shortage cannot shorten the twelve-period wait.
     if (
       closed !== undefined &&
       (day - closed < 360 ||
-        !scarcity ||
+        (!scarcity && !abroad) ||
         inputs < 1 ||
-        !p.target[i] ||
-        p.price[i] < cost() * 1.1 ||
-        (!lifeSupport(b, name) &&
+        (!p.target[i] && !abroad) ||
+        Math.max(p.price[i], abroad ? prospect!.price : 0) < cost() * 1.1 ||
+        (!abroad &&
+          !lifeSupport(b, name) &&
           !(b.recovery && i >= 34 && i <= 36) &&
           !coversOverhead(b, i, cost())))
     )
@@ -156,12 +161,17 @@ function choose(b: Base, f: Faction, day: number, repairs = false) {
       )
     )
       continue
-    const expected = p.price[i] / Math.max(0.001, cost())
+    // Spread a small export opportunity over the whole line. A very high
+    // price for a handful of units must not crowd out local production.
+    const exportPrice = abroad
+      ? cost() + exportMargin / (installed(b) * normal[i])
+      : 0
+    const expected = Math.max(p.price[i], exportPrice) / Math.max(0.001, cost())
     if (expected < 1.04 && !(b.recovery && i >= 34 && i <= 36)) continue
-    if (demand < 1 && expected < 1.2) continue
+    if (!abroad && demand < 1 && expected < 1.2) continue
     const score =
       (1 + ((Number(b.id.slice(1)) * 17 + i * 13) % 23) / 50) *
-        demand *
+        (abroad ? 1 : demand) *
         (0.3 + inputs) *
         (1 + scarcity) *
         Math.min(4, expected) +
@@ -186,7 +196,15 @@ function earnings(b: Base, f: Faction, project: FactoryProject) {
   const p = b.plant!,
     i = factoryItems(project.name)[0]
   const sales = Math.min(installed(b) * normal[i], p.forecast?.[i] ?? 0)
-  return sales * (p.price[i] - updateProductionCost(b, f, i))
+  const cost = updateProductionCost(b, f, i)
+  const local = sales * (p.price[i] - cost)
+  const abroad = p.prospects?.[i]
+  return abroad
+    ? Math.max(
+        local,
+        abroad.volume * (abroad.price - cost) - fullOverhead(installed(b), i),
+      )
+    : local
 }
 // Banks want the building paid back out of the sales the plant can expect
 // here, within the ten years for which they lend. Other plants depend on
@@ -322,13 +340,7 @@ export function reviewFactories(
       opportunity = false,
       critical = lifeSupport(b, name)
     for (const i of factoryItems(name)) {
-      const item = products[i]
-      fixed +=
-        scale *
-        normal[i] *
-        item.price *
-        0.012 *
-        plantLines(b, b.businesses?.[name])
+      fixed += fullOverhead(scale, i, plantLines(b, b.businesses?.[name]))
       if (siteRestriction(b, f, i)) continue
       const cost = rate ? p.productionCost![i] : updateProductionCost(b, f, i)
       const stock = p.stock[i],
