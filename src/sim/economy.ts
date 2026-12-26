@@ -1,3 +1,4 @@
+import { invalidateBases } from './baseIndex'
 import { diggingAt } from './ore'
 import { equipColony, localTech } from './localTech'
 import { planPopulation } from './demography'
@@ -116,6 +117,7 @@ export function found(...site: Parameters<typeof outline>) {
   if (unmanned) b.stock.food = 0
   if (kind === 'city') refresh(b, owner, openingCapacity)
   w.bases[id] = b
+  invalidateBases(w)
   initializePlant(w, b)
   if (owner.knowledge) initializeMethods(b, owner)
   // Founding rates are computed before the opening stock and plant exist.

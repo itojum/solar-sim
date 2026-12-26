@@ -1,3 +1,4 @@
+import { baseIndex } from './baseIndex'
 import { addShip } from './shipIds'
 import { methodTech } from './methods'
 import { engineLimit, onboard, hold } from './depot'
@@ -442,10 +443,11 @@ export function requestFreighter(
   if (route && beginOverhaul(w, port, size, minimumDV, stress)) return true
   const limit = moorings(port)
   if (count > limit || (count === limit && !obsolete)) return false
-  for (const id in w.bases)
-    for (const o of w.bases[id].shipOrders ?? [])
+  const sites = baseIndex(w).all
+  for (const site of sites)
+    for (const o of site.shipOrders ?? [])
       if (o.targetId === port.id && o.buyer === port.ownerId && ++due >= hails)
-        return hold(port, w.day, busyReason(w.bases[id]))
+        return hold(port, w.day, busyReason(site))
   // Keep serviceable short-haul vessels until a replacement has actually
   // been funded. A failed request must never consume a hull or its value.
   function committed() {
@@ -461,8 +463,7 @@ export function requestFreighter(
     return committed()
   const alternatives: { b: Base; rank: number }[] = []
   let closed: Base | undefined
-  for (const id in w.bases) {
-    const b = w.bases[id]
+  for (const b of sites) {
     if (b === port || !ready(b)) continue
     if (
       !closed &&

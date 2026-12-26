@@ -1,0 +1,33 @@
+import type { Base, World } from './types'
+
+// Only membership is cached. Population, blockade and status are read live.
+// Replacing the table on load gives the restored world its own index.
+type Index = {
+  all: Base[]
+  byOwner: Map<string, Base[]>
+  byBody: Map<string, Base[]>
+}
+const indexes = new WeakMap<World['bases'], Index>()
+
+export function invalidateBases(w: World) {
+  indexes.delete(w.bases)
+}
+
+export function baseIndex(w: World): Index {
+  const cached = indexes.get(w.bases)
+  if (cached) return cached
+  const all = Object.values(w.bases)
+  const byOwner = new Map<string, Base[]>()
+  const byBody = new Map<string, Base[]>()
+  for (const b of all) {
+    const homes = byOwner.get(b.ownerId)
+    if (homes) homes.push(b)
+    else byOwner.set(b.ownerId, [b])
+    const sites = byBody.get(b.bodyId)
+    if (sites) sites.push(b)
+    else byBody.set(b.bodyId, [b])
+  }
+  const index = { all, byOwner, byBody }
+  indexes.set(w.bases, index)
+  return index
+}

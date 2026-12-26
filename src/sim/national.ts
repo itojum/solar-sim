@@ -1,3 +1,4 @@
+import { baseIndex } from './baseIndex'
 import { marketAccess } from './tradeAccess'
 import { canExport } from './stability'
 import { empty, resources } from './core'
@@ -34,10 +35,8 @@ function draws(
   const rescue = origin.status === 'evacuating'
   const depots: Base[] = []
   const available = empty()
-  for (const key in w.bases) {
-    const b = w.bases[key]
+  for (const b of baseIndex(w).byOwner.get(id) ?? []) {
     if (
-      b.ownerId !== id ||
       b.blockade ||
       (!rescue &&
         (b.bodyId !== origin.bodyId ||
