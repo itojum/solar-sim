@@ -126,7 +126,7 @@ export function fundAcademies(w: World) {
     const b = w.bases[id]
     const force = workforce(b)
     if (!force) {
-      delete b.academy
+      b.academy = undefined
       continue
     }
     initializeAcademy(b)

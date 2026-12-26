@@ -100,5 +100,5 @@ export function payFunds(w: World, b: Base) {
     if (p) p.cash += b.fundDividends[id]
     else b.dividends = (b.dividends ?? 0) + b.fundDividends[id]
   }
-  delete b.fundDividends
+  b.fundDividends = undefined
 }

@@ -139,7 +139,7 @@ export function repairSites(b: Base, f: Faction) {
   const p = b.plant
   const due = repairUnits(b, f)
   if (!p || !(due > 0)) {
-    delete b.repairs
+    b.repairs = undefined
     return
   }
   const used = Math.min(due, p.stock[material])
@@ -382,7 +382,7 @@ export function operateFacilities(
       const pending = b[slot]
       if (pending?.target !== -1) continue
       const room = Math.floor(limit - b.capacity)
-      if (room <= 0) delete b[slot]
+      if (room <= 0) b[slot] = undefined
       else pending.capacityAdded = Math.min(room, pending.capacityAdded)
     }
   }
@@ -421,7 +421,7 @@ export function operateFacilities(
   const project = nextInvestment(b, f)
   if (!project) return
   project.units = jobUnits(project)
-  if (project === b.suspended) delete b.suspended
+  if (project === b.suspended) b.suspended = undefined
   else if (b.construction && b.construction !== project)
     b.suspended = b.construction
   b.construction = project
@@ -466,7 +466,7 @@ function advance(
   const project = b[slot]
   if (!project) return
   if (slot === 'slipway' && !b.facilities[5]?.level) {
-    delete b.slipway
+    b.slipway = undefined
     return
   }
   const { name, cost, target, capacityAdded, months } = project
@@ -485,7 +485,7 @@ function advance(
   project.spentMonths +=
     work * buyMaterial(w, b, f, client, (jobUnits(project) * work) / months)
   if (!isDone(project.spentMonths, months)) return
-  delete b[slot]
+  b[slot] = undefined
   b.lastInvestment = {
     day: w.day,
     name,
@@ -512,7 +512,7 @@ function advance(
   } else if (target === 5) {
     b.facilities[5] = { type: name, level: 1 }
     if (b.businesses) delete b.businesses.造船所
-    delete b.yardActivity
+    b.yardActivity = undefined
   } else b.facilities.push({ type: name, level: 1 })
   record(
     w,

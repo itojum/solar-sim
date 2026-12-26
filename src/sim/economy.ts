@@ -1,3 +1,4 @@
+import { layOutBase } from './shapes'
 import { batchDays, resumeBatch } from './operationBatch'
 import { invalidateBases } from './baseIndex'
 import { diggingAt } from './ore'
@@ -49,7 +50,7 @@ export function outline(
   const unmanned = kind === 'colony' && population === 0
   const id = 'b' + Object.keys(w.bases).length
   const index = Number(id.slice(1))
-  const b: Base = {
+  const b = layOutBase({
     id,
     escapeSeats: kind === 'colony' ? population : undefined,
     earthShare: kind === 'city' ? population / 8_200_000_000 : undefined,
@@ -89,7 +90,7 @@ export function outline(
       type: unmanned ? miningFacilities[i] : data.resources[r].facility,
       level: kind === 'city' ? 3 : 1,
     })),
-  }
+  })
   if (!unmanned) b.habitat = { type: dome, level: kind === 'city' ? 3 : 1 }
   if (kind === 'colony') equipColony(b, foundingTech ?? owner.tech)
   if (ring) {

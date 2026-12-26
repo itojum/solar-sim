@@ -169,7 +169,7 @@ export function retireSpent(w: World, b: Base) {
     pool.splice(i, 1)
     recycleHull(w, b, h, '耐用限界')
   }
-  if (!pool.length) delete b.parked
+  if (!pool.length) b.parked = undefined
 }
 
 // Quoting and replacing vessels use the same round-trip fatigue threshold.
@@ -499,7 +499,7 @@ export function assignFreighter(ship: Ship, plan: FreightPlan, w: World) {
   }
   const route = ship.route!
   reserveFuel(w, h.refuel)
-  delete port.dispatchHold
+  port.dispatchHold = undefined
   ship.engine = h.engine
   ship.dvLeft =
     (route.cruise
@@ -508,7 +508,7 @@ export function assignFreighter(ship: Ship, plan: FreightPlan, w: World) {
     ship.route!.dv
   const left = pool.filter((old) => old.hullId !== h.hullId)
   if (left.length) port.parked = left
-  else delete port.parked
+  else port.parked = undefined
   if (shipyardLevel(port)) yardWork(port, h.service?.materialsCr ?? 0)
   ship.freighter = { ...h }
   ship.returnRoute = plan.returnRoute

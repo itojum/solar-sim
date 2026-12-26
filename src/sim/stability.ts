@@ -185,22 +185,22 @@ export function initStability(_w: World, b: Base) {
 }
 
 export function revive(w: World, b: Base) {
-  delete b.basicCoverage
-  delete b.escapeSeats
+  b.basicCoverage = undefined
+  b.escapeSeats = undefined
   b.settledAt = w.day
   b.stability = 28
   b.status = 'recovering'
   b.unrest = 12
   b.identity = 0
   b.shortages = b.criticalMonths = b.secureMonths = 0
-  delete b.abandonedAt
+  b.abandonedAt = undefined
 }
 
 export function abandon(w: World, b: Base, reason: string) {
   if (b.status === 'abandoned') return
   b.abandonedAt = w.day
   b.status = 'abandoned'
-  delete b.methodHistory
+  b.methodHistory = undefined
   if (b.cycles) {
     b.cycles.oxygenReserve = b.cycles.oxygenUsed = b.cycles.oxygenReturned = 0
   }
@@ -211,15 +211,15 @@ export function abandon(w: World, b: Base, reason: string) {
   )
   const treasury = w.factions[b.ownerId].budget
   if (treasury) treasury.reserves += estate
-  delete b.demography
-  delete b.academy
-  delete b.labor
-  delete b.households
-  delete b.transfer
-  delete b.enterpriseStock
-  delete b.serviceSales
-  delete b.serviceMarket
-  delete b.serviceDemand
+  b.demography = undefined
+  b.academy = undefined
+  b.labor = undefined
+  b.households = undefined
+  b.transfer = undefined
+  b.enterpriseStock = undefined
+  b.serviceSales = undefined
+  b.serviceMarket = undefined
+  b.serviceDemand = undefined
   for (const x of Object.values(b.businesses ?? {}))
     x.workers = x.jobs = x.payroll = x.openings = 0
   b.stability = 0
@@ -234,12 +234,12 @@ export function abandon(w: World, b: Base, reason: string) {
   b.balance = empty()
   b.stock = empty()
   b.maintenance = empty()
-  delete b.construction
-  delete b.homesite
-  delete b.slipway
-  delete b.suspended
-  delete b.maintenancePaid
-  delete b.repairs
+  b.construction = undefined
+  b.homesite = undefined
+  b.slipway = undefined
+  b.suspended = undefined
+  b.maintenancePaid = undefined
+  b.repairs = undefined
   b.unrest = b.identity = 0
   // Political identity belongs to the country, not a specific port. Keep
   // its archive and allow resettlement even if no residents are left.

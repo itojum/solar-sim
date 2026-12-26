@@ -454,7 +454,7 @@ export function requestFreighter(
     hold(port, w.day, '建造・回航待ち')
     if (count === limit && obsolete && port.parked) {
       port.parked.splice(port.parked.indexOf(obsolete), 1)
-      if (!port.parked.length) delete port.parked
+      if (!port.parked.length) port.parked = undefined
       recycleHull(w, port, obsolete, '老朽船の更新')
     }
     return true
@@ -573,7 +573,7 @@ export function advanceYards(w: World, yards = Object.values(w.bases)) {
       if (!dest || dest.ownerId !== o.buyer || !ferry(w, b, dest, o.hull))
         berth(w, b, o.hull)
     }
-    if (!queue.length) delete b.shipOrders
+    if (!queue.length) b.shipOrders = undefined
   }
 }
 
