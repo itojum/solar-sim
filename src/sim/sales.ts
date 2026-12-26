@@ -1,6 +1,107 @@
 import { payrollVariance } from './costing'
 import type { Base, Business } from './types'
 
+export type EnterpriseStock = {
+  // The makers' own unsold output in the port, and its cost.
+  quantity: number[]
+  value: number[]
+  // Goods taken from the store and paid for on the spot.
+  shipped: number[]
+  // Goods put aboard since the last closing, and those whose voyage ended,
+  // with the part that the buyers accepted and pay for.
+  loaded?: number[]
+  landed?: number[]
+  paid?: number[]
+  // Everything on its way to a buyer, and the makers' share of it at cost.
+  aboard?: number[]
+  transit?: number[]
+  transitValue?: number[]
+}
+const row = () => Array<number>(40).fill(0)
+
+// Goods leave the port with the ship but are paid for at the other end.
+export function consign(b: Base, i: number, quantity: number) {
+  if (b.enterpriseStock) (b.enterpriseStock.loaded ??= row())[i] += quantity
+}
+// A voyage ended with this much accepted out of what was put aboard.
+export function deliver(
+  b: Base,
+  i: number,
+  dispatched: number,
+  accepted: number,
+) {
+  const s = b.enterpriseStock
+  if (!s) return
+  ;(s.landed ??= row())[i] += dispatched
+  ;(s.paid ??= row())[i] += accepted
+}
+// Closed firms lose their goods ashore to the local merchants. Cargoes at sea
+// remain theirs until they land (see settleEstate).
+export function forfeit(b: Base, items: readonly number[]) {
+  const s = b.enterpriseStock
+  if (!s) return
+  for (const i of items) {
+    s.quantity[i] = s.value[i] = 0
+  }
+}
+export function hasCargo(b: Base, items: readonly number[]) {
+  return items.some((i) => (b.enterpriseStock?.transit?.[i] ?? 0) > 0)
+}
+// Share of the cargoes at sea that belongs to the local maker.
+export function cargoShare(b: Base, i: number) {
+  const all = b.enterpriseStock?.aboard?.[i] ?? 0
+  return all > 0 ? Math.min(1, b.enterpriseStock!.transit![i] / all) : 0
+}
+
+// Move the month's departures and arrivals through the books. The maker owns
+// what it could supply; the rest of a cargo is the merchants'. Returns what
+// buyers paid the maker for, and what all goods of the maker that landed cost.
+export function settleCargo(
+  s: EnterpriseStock,
+  i: number,
+  own: number,
+  average: number,
+) {
+  const loaded = s.loaded?.[i] ?? 0,
+    landed = s.landed?.[i] ?? 0
+  if (!loaded && !landed) return
+  const aboard = (s.aboard ??= row()),
+    transit = (s.transit ??= row()),
+    value = (s.transitValue ??= row())
+  const sent = Math.min(own, loaded)
+  aboard[i] += loaded
+  transit[i] += sent
+  value[i] += sent * average
+  if (loaded) s.loaded![i] = 0
+  let sold = 0,
+    cost = 0
+  if (landed) {
+    const paid = s.paid![i]
+    // Ships that left before these records settle from the stock ashore.
+    const known = Math.min(landed, aboard[i])
+    const part = aboard[i] > 0 ? known / aboard[i] : 0
+    const units = transit[i] * part
+    const share = known > 0 ? Math.min(1, units / known) : 0
+    cost = value[i] * part
+    sold = paid * (known / landed) * share
+    if (known < landed) {
+      const old = paid * (1 - known / landed)
+      s.shipped[i] += old
+      s.paid![i] -= old
+    }
+    if (part >= 1 - 1e-12) aboard[i] = transit[i] = value[i] = 0
+    else {
+      aboard[i] -= known
+      transit[i] -= units
+      value[i] -= cost
+    }
+    // The merchants collect what is left.
+    s.paid![i] = Math.max(0, s.paid![i] - sold)
+    s.landed![i] = 0
+  }
+  return { sent, sold, cost }
+}
+
 // Below the smallest normal double a unit price can overflow even for
 // ordinary payroll. Treat subnormal output as idle machine residue.
 const minNormal = 2 ** -1022
@@ -15,14 +116,15 @@ function output(n: number) {
 export function sellOutput(b: Base, name: string, items: readonly number[]) {
   const p = b.plant!
   const ledger = (b.enterpriseStock ??= {
-    quantity: Array(p.stock.length).fill(0),
-    value: Array(p.stock.length).fill(0),
-    shipped: Array(p.stock.length).fill(0),
+    quantity: row(),
+    value: row(),
+    shipped: row(),
   })
   let revenue = 0,
     inventory = 0,
     soldCost = 0,
     opening = 0,
+    transit = 0,
     writeOff = 0
   let madeCost = 0
   for (const i of items)
@@ -35,7 +137,7 @@ export function sellOutput(b: Base, name: string, items: readonly number[]) {
   for (const i of items) {
     const prior = ledger.quantity[i]
     const cost = ledger.value[i]
-    opening += cost
+    opening += cost + (ledger.transitValue?.[i] ?? 0)
     const spoilage = Math.min(prior, p.spoiled?.[i] ?? 0)
     const loss =
       prior > 0 && prior < minNormal
@@ -47,24 +149,33 @@ export function sellOutput(b: Base, name: string, items: readonly number[]) {
     const produced =
       output(p.made[i]) * (p.productionCost?.[i] ?? p.price[i]) * adjustment
     const value = cost - loss + produced
-    if (units === 0 || units <= value / Number.MAX_VALUE) {
+    const price = p.salePrice?.[i] || p.price[i]
+    const empty = units === 0 || units <= value / Number.MAX_VALUE
+    const average = empty ? 0 : value / units
+    const local = Math.max(
+      0,
+      p.used[i] - (p.spoiled?.[i] ?? 0) - (p.unpaid?.[i] ?? 0),
+    )
+    const spoken = Math.min(units, local + ledger.shipped[i])
+    const cargo = settleCargo(ledger, i, empty ? 0 : units - spoken, average)
+    if (cargo) {
+      revenue += cargo.sold * price
+      soldCost += cargo.cost
+    }
+    transit += ledger.transitValue?.[i] ?? 0
+    if (empty) {
       writeOff += cost + produced
       ledger.quantity[i] = ledger.value[i] = 0
       continue
     }
-    const average = value / units
-    const sold = Math.min(
-      units,
-      Math.max(0, p.used[i] - (p.spoiled?.[i] ?? 0) - (p.unpaid?.[i] ?? 0)) +
-        ledger.shipped[i],
-    )
+    const sent = cargo?.sent ?? 0
+    const sold = Math.min(units - sent, local + ledger.shipped[i])
     const held = Math.max(
       0,
-      Math.min(p.stock[i], units - sold - (p.unpaid?.[i] ?? 0)),
+      Math.min(p.stock[i], units - sent - sold - (p.unpaid?.[i] ?? 0)),
     )
     // Destruction and unmetered withdrawals do not earn revenue.
-    writeOff += loss + Math.max(0, units - sold - held) * average
-    const price = p.salePrice?.[i] || p.price[i]
+    writeOff += loss + Math.max(0, units - sent - sold - held) * average
     revenue += sold * price
     // Deliveries within the port; the rest was shipped to other buyers.
     p.ownSales =
@@ -76,10 +187,12 @@ export function sellOutput(b: Base, name: string, items: readonly number[]) {
     // Whatever the maker did not own belonged to the merchants.
     ledger.shipped[i] = Math.max(0, ledger.shipped[i] - sold)
   }
+  inventory += transit
   return {
     revenue,
     soldCost,
     inventory,
+    transit,
     stockChange: inventory - opening,
     cost: soldCost + writeOff + (active ? 0 : wages),
   }
@@ -90,4 +203,8 @@ export function recordSales(x: Business, sales: ReturnType<typeof sellOutput>) {
   x.soldCost = sales.soldCost
   x.inventory = sales.inventory
   x.stockChange = sales.stockChange
+  // Follows the largest cargo and forgets it over two years, so that the money
+  // is not paid out in the very month a ship lands.
+  const float = Math.max(sales.transit, (x.float ?? 0) * (1 - 1 / 24))
+  x.float = float > 1e-3 * (x.capacity ?? 0) ? float : undefined
 }

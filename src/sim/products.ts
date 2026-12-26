@@ -782,6 +782,15 @@ function forecast(b: Base, f: Faction, lines: number, init: boolean) {
       const pilot = Math.min(orders[i] - p.stock[i], normal[i] * lines) * 0.15
       for (const [j, n] of active[i].recipe) wanted[j] += n * pilot
     }
+  // A missing factory has no usage history. Let a viable export prospect
+  // seek the same pilot lot as a restart, without buying the finished good.
+  if (!init && p.prospects)
+    for (const key in p.prospects) {
+      const i = Number(key)
+      if (enabled[i] || b.factories?.includes(factoryFor(i)!)) continue
+      for (const [j, n] of active[i].recipe)
+        if (j >= 5 && !p.stock[j]) wanted[j] += 0.15 * n * p.prospects[i].volume
+    }
   requirements(wanted, enabled)
   commitments.fill(0)
   const inquiries = init ? undefined : p.inquiries

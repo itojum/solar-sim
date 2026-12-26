@@ -93,6 +93,31 @@ export function dropUnpaidExports(w: World) {
   }
 }
 
+// Makers used to write their goods off when a ship left. Give the cargoes that
+// are still under way back to them. Their cost has been charged already.
+export function bookCargoes(w: World) {
+  if (w.cargoBooks) return
+  w.cargoBooks = true
+  const enter = (id: string | undefined, i: number, quantity: number) => {
+    const b = w.bases[id ?? '']
+    const s = b?.enterpriseStock
+    if (!s || !(quantity > 0)) return
+    s.aboard ??= Array(40).fill(0)
+    s.transit ??= Array(40).fill(0)
+    s.transitValue ??= Array(40).fill(0)
+    s.aboard![i] += quantity
+    const maker = b.businesses?.[facilityName(b, i) ?? '']
+    if (maker && maker.state !== '閉鎖') s.transit![i] += quantity
+  }
+  for (const s of Object.values(w.ships)) {
+    if (s.contract) enter(s.originId, s.contract.item, s.contract.quantity)
+    if (s.quote)
+      enter(s.originId, resources.indexOf(s.quote.resource), s.quote.quantity)
+    for (const p of s.parcels ?? [])
+      enter(s.originId, p.contract.item, p.contract.quantity)
+  }
+}
+
 // Older worlds held up to three years of food that never spoiled. Keep the
 // wanted store fresh: more would be a glut that cuts prices and harvests for
 // years. Outside the cities the rest becomes preserved food.

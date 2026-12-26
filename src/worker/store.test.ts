@@ -1,3 +1,5 @@
+import { found } from '../sim/economy'
+import { revive } from '../sim/stability'
 import 'fake-indexeddb/auto'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { createWorld, step } from '../sim'
@@ -161,4 +163,30 @@ it('reports a storage failure instead of staying silent', async () => {
   })
   send({ type: 'slots' })
   expect(await reply('slots')).toEqual({ type: 'slots' })
+})
+
+it('preserves a reopened settlement awaiting its first market closing across a save and reload', async () => {
+  const { send, reply } = await start()
+  const save = make(0, 30)
+  const w = save.world
+  const town = found(w, w.factions.f0, 'colony', 'moon', '再入植', 1000)
+  town.status = 'abandoned'
+  delete town.plant
+  delete town.meter
+  revive(w, town)
+  save.preserveAccounts = true
+  const direct = structuredClone(w)
+  send({ type: 'start', seed: 0, save: json(save) })
+  send({ type: 'save', slot: 1 })
+  await reply('saved')
+  const { readSlot } = await import('./store')
+  const restored = (await readSlot(1))!
+  expect(restored.preserveAccounts).toBe(true)
+  expect(restored.world.bases[town.id].plant).toBeUndefined()
+  for (let day = 0; day < 60; day++) {
+    step(direct)
+    step(restored.world)
+  }
+  expect(restored.world.bases[town.id].plant).toBeDefined()
+  expect(json(restored.world)).toEqual(json(direct))
 })
