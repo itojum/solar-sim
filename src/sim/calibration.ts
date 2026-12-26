@@ -82,7 +82,7 @@ export function calibrateOpening(w: World, coldStep?: (w: World) => void) {
     for (const b of sites)
       if (b.kind === 'city') {
         operateFacilities(sim, b, sim.factions[b.ownerId])
-        refresh(b, sim.factions[b.ownerId])
+        if (!period) refresh(b, sim.factions[b.ownerId])
       }
     for (let i = 0; i < 30; i++) {
       sim.day++

@@ -18,7 +18,7 @@ import { combine, costForLeg } from './shipCosts'
 import { subscribe, type Holdings } from './equity'
 import { missionPrice } from './yardBusiness'
 import { admits, reservedBeds, vacancies } from './travel'
-import { refresh } from './economy'
+import { residentsChanged } from './economy'
 import type { Route } from '../orbit'
 import type { Base, Faction, World } from './types'
 
@@ -344,7 +344,7 @@ export function emigrate(w: World, f: Faction, homes: Base[]) {
         h.intake -= n
       }
     }
-    if (sailed) refresh(b, f)
+    if (sailed) residentsChanged(b, f)
     let fleet = x.seats
     for (const a of x.away) fleet += a.seats
     if (short - fleet >= smallestParty)

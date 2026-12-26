@@ -453,7 +453,7 @@ function produce(w: World, cycle: number) {
   networkServices(active, w)
   for (const b of active) {
     const owner = w.factions[b.ownerId]
-    if (!joint.has(b)) settleBasics(b, owner)
+    if (!joint.has(b)) settleBasics(b, owner, false)
     reviewServices(b, true)
     settleMerchants(b, owner)
     payFunds(w, b)

@@ -69,7 +69,7 @@ import {
   roll,
   relationKey,
 } from './core'
-import { found, refresh } from './economy'
+import { found, refresh, residentsChanged } from './economy'
 import { fundExpedition, landingFailed, mineOutlook } from './colonization'
 
 export function transfer(
@@ -222,7 +222,7 @@ export function buildRing(w: World, f: Faction, homes: Base[]) {
     boardSkills(p, ship)
     p.population -= crew
     census(p).outgoing += crew
-    refresh(p, f)
+    residentsChanged(p, f)
     record(
       w,
       'launch',
@@ -426,7 +426,7 @@ export function expand(w: World, f: Faction, homes: Base[]) {
       boardSkills(origin, ship)
       origin.population -= ship.passengers
       if (ship.passengers) census(origin).outgoing += ship.passengers
-      refresh(origin, f)
+      residentsChanged(origin, f)
       record(
         w,
         'launch',
@@ -632,12 +632,14 @@ function settle(w: World, s: Ship, route: Route) {
   const f = w.factions[s.ownerId]
   const existing = s.targetId ? w.bases[s.targetId] : undefined
   if (existing) {
-    if (existing.status === 'abandoned') revive(w, existing)
+    const reopening = existing.status === 'abandoned'
+    if (reopening) revive(w, existing)
     existing.population += s.passengers
     if (s.passengers) census(existing).incoming += s.passengers
     landSkills(w, existing, s)
     if (s.kit) existing.kit = (existing.kit ?? 0) + s.kit
-    refresh(existing, w.factions[existing.ownerId])
+    if (reopening) refresh(existing, w.factions[existing.ownerId])
+    else residentsChanged(existing, w.factions[existing.ownerId])
     if (s.repairCargo) {
       initializePlant(w, existing)
       existing.plant!.stock[material] += s.repairCargo
