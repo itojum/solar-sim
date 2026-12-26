@@ -1,3 +1,4 @@
+import { layOutWorld } from './shapes'
 import {
   createWorld,
   resources,
@@ -45,8 +46,9 @@ export function violations(w: World): string[] {
     need(Number.isFinite(b.weather.temp), at + '気温が有限でない')
     need(b.bodyId !== 'io' || !!b.unmanned, at + 'イオに有人拠点')
     need(
-      !['jupiter', 'saturn', 'uranus', 'neptune'].includes(b.bodyId),
-      at + '巨大惑星の本体に拠点',
+      !!b.ring ||
+        !['jupiter', 'saturn', 'uranus', 'neptune'].includes(b.bodyId),
+      at + '巨大惑星の本体に地上拠点',
     )
     for (const r of resources)
       within(b.stock[r], 0, b.reserves[r] * 1.01, at + '在庫 ' + r)
@@ -87,6 +89,7 @@ export function simulate(
 ) {
   const resumed = typeof start === 'number' ? undefined : start
   const w = resumed?.world ?? createWorld(start as number)
+  if (resumed) layOutWorld(w)
   const seed = w.seed
   let series = resumed?.series ?? []
   const closings = resumed?.closings ?? []

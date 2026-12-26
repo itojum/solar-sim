@@ -6,6 +6,7 @@ import { sponsorYard } from './investment'
 import type { Base, Business, Faction, Tech, World } from './types'
 import { START_DAY, record, techNames } from './core'
 import { workRate } from './construction'
+import { layOutEquipment } from './shapes'
 import { enterprises, factoryItems } from './factories'
 
 type Levels = Faction['tech']
@@ -136,12 +137,12 @@ export function methodAdoption(b: Base, branch: Tech, requiredLevel: number) {
   return { total, operating }
 }
 function fresh(b: Base, f: Faction): Equipment {
-  return {
+  return layOutEquipment({
     levels: { ...localTech(b, f) },
     reason: '新設設備・決算待ち',
     samples: 0,
     head: 0,
-  }
+  })
 }
 export function initializeMethods(b: Base, f: Faction) {
   const gear = (b.equipment ??= {})
@@ -378,7 +379,7 @@ export function reviewMethods(w: World, b: Base, f: Faction) {
     s.reserves -= bill
     s.reinvested = (s.reinvested ?? 0) + bill
     x.trial = r
-    delete x.offer
+    x.offer = undefined
     r.done += step
     if (r.duration - r.done > 1e-9) {
       x.reason = r.pilot && r.done < 1 ? '実証試験中' : '設備改修中'
@@ -387,7 +388,7 @@ export function reviewMethods(w: World, b: Base, f: Faction) {
     x.levels[r.branch] = r.level
     x.commissioned = w.day
     x.reason = '設備更新完了'
-    delete x.trial
+    x.trial = undefined
     if (
       r.branch === 'shipbuilding' ||
       (name === '浄水施設' && r.branch === 'life' && b.kind === 'colony')

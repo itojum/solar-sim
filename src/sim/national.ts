@@ -88,13 +88,48 @@ export function buyExpedition(
   yardPrice: number,
   equipment: [item: number, units: number][],
   origin: Base,
+  yard = origin,
 ): boolean {
-  const f = w.factions[id],
-    p = origin.plant
-  if (!f.budget || !p || equipment.some(([i, n]) => p.stock[i] < n))
+  const f = w.factions[id]
+  // A yard in another town builds with its own metal, already in its price.
+  const away = yard !== origin
+  if (away && yard.stock.metal - hullMetal < 0.15 * yard.reserves.metal)
     return false
+  const quote = quoteStores(
+    w,
+    id,
+    away ? { ...goods, metal: Math.max(0, goods.metal - hullMetal) } : goods,
+    away ? 0 : hullMetal,
+    yardPrice,
+    equipment,
+    origin,
+  )
+  const seller = w.factions[yard.ownerId]
+  if (!f.budget || !quote || f.budget.reserves < quote.bill) return false
+  if (seller !== f && !seller.budget) return false
+  quote.take()
+  if (away) yard.stock.metal -= hullMetal
+  f.budget.reserves -= quote.bill
+  // As with a freighter sold abroad, the price passes between the treasuries.
+  if (seller !== f) seller.budget!.reserves += yardPrice
+  f.settlementBill = (f.settlementBill ?? 0) + quote.bill
+  return true
+}
+// Market price of the stores for a voyage. The buyer pays the bill and then
+// takes delivery on the same day.
+export function quoteStores(
+  w: World,
+  id: string,
+  goods: Goods,
+  hullMetal: number,
+  yardPrice: number,
+  equipment: [item: number, units: number][],
+  origin: Base,
+) {
+  const p = origin.plant
+  if (!p || equipment.some(([i, n]) => p.stock[i] < n)) return
   const list = draws(w, id, goods, origin)
-  if (!list) return false
+  if (!list) return
   const price = (b: Base, i: number) =>
     b.plant?.salePrice?.[i] || b.plant?.price[i] || 0
   let bill = yardPrice,
@@ -105,15 +140,15 @@ export function buyExpedition(
     metal -= own
     bill += (units - own) * price(b, i)
   }
-  if (!Number.isFinite(bill) || f.budget.reserves < bill) return false
-  for (const { b, i, units } of list) {
-    b.stock[resources[i]] -= units
-    if (b.enterpriseStock) b.enterpriseStock.shipped[i] += units
+  if (!Number.isFinite(bill)) return
+  const take = () => {
+    for (const { b, i, units } of list) {
+      b.stock[resources[i]] -= units
+      if (b.enterpriseStock) b.enterpriseStock.shipped[i] += units
+    }
+    for (const [i, n] of equipment) takeStock(origin, i, n)
   }
-  for (const [i, n] of equipment) takeStock(origin, i, n)
-  f.budget.reserves -= bill
-  f.settlementBill = (f.settlementBill ?? 0) + bill
-  return true
+  return { bill, take }
 }
 
 // Check permission at dispatch and arrival. A destination can change hands in transit.

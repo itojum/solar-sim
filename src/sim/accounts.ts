@@ -186,7 +186,11 @@ export function initializePlant(w: World, b: Base) {
   for (let i = 0; i < products.length; i++) updateProductionCost(b, f, i)
 }
 export function initializeAccounts(w: World) {
-  for (const f of Object.values(w.factions)) f.lastFreightDay ??= w.day
+  // Only a save from before this record lacks it everywhere. A country that
+  // split off since and has shipped nothing yet must stay without one.
+  const nations = Object.values(w.factions)
+  if (nations.every((f) => f.lastFreightDay === undefined))
+    for (const f of nations) f.lastFreightDay = w.day
   w.tradeRecord ??= { since: w.day, imports: {}, exports: {} }
   for (const b of Object.values(w.bases)) initializePlant(w, b)
 }
@@ -340,9 +344,10 @@ export function productionMonth(w: World) {
     repairHomes(b)
     develop(w, b, owner)
     settleAcademy(b, owner.knowledge?.count.automation)
-    reviewFactories(w, b, owner, pending)
-    reviewYard(w, b, owner, pending)
-    reviewBasics(w, b, owner, true)
+    // Rates change only once every closing is in, so one set of bills serves all.
+    const bills = reviewFactories(w, b, owner, pending)
+    reviewYard(w, b, owner, pending, bills)
+    reviewBasics(w, b, owner, true, bills)
     active.push(b)
   }
   // Compare applications across all ports before any cash is disbursed.
