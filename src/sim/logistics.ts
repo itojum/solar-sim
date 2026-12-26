@@ -759,10 +759,11 @@ function unload(w: World, s: Ship, route: Route) {
     w.relations[key] = Math.min(100, w.relations[key] + 1)
   }
 }
-export function arrivals(w: World) {
-  for (const id in w.ships) {
-    const s = w.ships[id],
-      r = s.route
+export function arrivals(w: World, ids = Object.keys(w.ships)) {
+  for (const id of ids) {
+    const s = w.ships[id]
+    if (!s) continue
+    const r = s.route
     if (s.waitingFuel != null) {
       retryDepot(w, s)
       continue

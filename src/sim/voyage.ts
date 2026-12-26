@@ -114,9 +114,17 @@ function loseShip(w: World, s: Ship) {
   delete w.ships[s.id]
 }
 export function checkVoyages(w: World) {
+  // 出発前・出発当日・到着日以降と寄港中の船だけを後続の処理に渡す。
+  // 遭難で船が消えることがあるので、処理の直前にIDで引き直す。
+  const ports: string[] = []
+  const passengers: string[] = []
   for (const id in w.ships) {
     const s = w.ships[id],
       r = s.route
+    if (!r || w.day <= r.depart || w.day >= r.arrive || s.waitingFuel != null) {
+      if (s.waitingFuel != null || (!s.travel && r)) ports.push(id)
+      if (s.travel) passengers.push(id)
+    }
     // Observe even one-day lunar legs without another fleet or faction scan.
     if (
       r &&
@@ -146,4 +154,5 @@ export function checkVoyages(w: World) {
     }
     if (s.failureDay !== undefined && w.day >= s.failureDay) loseShip(w, s)
   }
+  return { ports, passengers }
 }

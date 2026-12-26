@@ -223,9 +223,10 @@ function returnHome(w: World, s: Ship, host: Base, home: Base) {
   delete s.returnRoute
 }
 
-export function advanceTravel(w: World) {
-  for (const id in w.ships) {
+export function advanceTravel(w: World, ids = Object.keys(w.ships)) {
+  for (const id of ids) {
     const s = w.ships[id]
+    if (!s) continue
     if (!s.travel) continue
     const route = s.route
     if (route && route.depart < w.day && w.day < route.arrive) continue

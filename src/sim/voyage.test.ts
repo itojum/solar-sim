@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest'
 import { createWorld } from './index'
-import { launch, transfer } from './logistics'
+import { advanceTravel } from './travel'
+import { arrivals, launch, transfer } from './logistics'
 import { checkVoyages, voyageRisk } from './voyage'
 
 function scenario() {
@@ -29,6 +30,28 @@ it('uses fuel margin, damage, flight length and technology, and draws once per l
   checkVoyages(clone)
   expect(clone.rngState).toBe(rng)
 })
+it('queues port work in fleet order and skips ships in transit', () => {
+  const { w, r, s } = scenario()
+  r.arrive = w.day + 10
+  s.checkedLeg = r.from + '/' + r.to + '/' + r.depart
+  const departing = { ...r, depart: w.day }
+  const arriving = { ...r, arrive: w.day }
+  w.ships = {
+    cargo: { ...s, id: 'cargo' },
+    tour: { ...s, id: 'tour', travel: 'tour' },
+    fuel: { ...s, id: 'fuel', waitingFuel: w.day, route: undefined },
+    board: { ...s, id: 'board', travel: 'tour', route: departing },
+    load: { ...s, id: 'load', route: departing },
+    visit: { ...s, id: 'visit', travel: 'tour', route: undefined },
+    unload: { ...s, id: 'unload', route: arriving },
+    land: { ...s, id: 'land', travel: 'return', route: arriving },
+  }
+  expect(checkVoyages(w)).toEqual({
+    ports: ['fuel', 'load', 'unload'],
+    passengers: ['board', 'visit', 'land'],
+  })
+})
+
 it.each(['cargo', 'migration', 'tour', 'return', 'warship'] as const)(
   'resolves a %s lost in flight before unloading',
   (kind) => {
@@ -50,9 +73,11 @@ it.each(['cargo', 'migration', 'tour', 'return', 'warship'] as const)(
       s.passengers = 25
     }
     s.checkedLeg = r.from + '/' + r.to + '/' + r.depart
-    s.failureDay = w.day
+    s.failureDay = r.arrive = w.day
     const before = w.bases.b1.stock.food
-    checkVoyages(w)
+    const { ports, passengers } = checkVoyages(w)
+    arrivals(w, ports)
+    advanceTravel(w, passengers)
     expect(w.ships[s.id]).toBeUndefined()
     expect(w.wars).toHaveLength(0)
     expect(w.bases.b1.stock.food).toBe(before)
