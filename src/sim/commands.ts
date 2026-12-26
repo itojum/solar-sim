@@ -47,9 +47,10 @@ export function intervene(w: World, cmd: Command) {
             w,
             b.unmanned ? resources.filter((r) => r !== 'food') : resources,
           )
-        b.stock[r] = b.reserves[r]
         const facility = b.facilities[resources.indexOf(r)]
         facility.level = facility.level + 1
+        refresh(b, w.factions[b.ownerId])
+        b.stock[r] = Math.max(b.stock[r], b.reserves[r])
         b.unrest = clamp(b.unrest - 12)
         result = resourceNames[r] + 'を発見、備蓄が満杯に'
         break

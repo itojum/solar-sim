@@ -101,4 +101,6 @@
 | 二国間 | 友好・敵対 | 関係を95または−100にする |
 | 二国間 | 属国化の要求・合併・解放 | [外交と戦争](diplomacy-and-war.md#主権)の条件に従う |
 
+資源の発見では、施設を増設した後の備蓄目標まで補充する。すでに目標を超えている食料はそのまま残す。
+
 関連コード: `src/sim/index.ts`、`src/sim/core.ts`、`src/sim/commands.ts`、`src/sim/calibration.ts`
