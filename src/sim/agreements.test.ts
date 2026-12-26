@@ -77,6 +77,19 @@ it('sells more than the contract to a partner that is still short, without touch
   expect(terms.misses).toBe(1)
   expect(terms.delivered).toBe(delivered + quantity)
 })
+it('refills a depleted store beyond a contract that already covers the monthly order', () => {
+  const { w, p, q, i, terms } = pair()
+  terms.quantity = 0.22 * q.target[i]
+  q.stock[i] = 0
+  q.used[i] = 0.3 * q.target[i]
+  p.stock[i] = p.target[i] = 10 * q.target[i]
+  q.price[i] = 80
+  q.productionCost![i] = 80
+  w.day = terms.next
+  commerce(w)
+  expect(q.stock[i]).toBeGreaterThan(terms.quantity * 1.5)
+  expect(q.stock[i]).toBeLessThanOrEqual(0.68 * q.target[i])
+})
 it('does not create supply, ship at a loss or retain a cancelled order', () => {
   const { w, a, p, q, i, terms } = pair()
   const before = q.stock[i]

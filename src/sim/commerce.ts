@@ -19,6 +19,7 @@ import {
   bidPrice,
   localFreight,
   type Port,
+  depletion,
 } from './portQuotes'
 import { renewResource } from './trade'
 import {
@@ -156,9 +157,10 @@ function clearMarket(w: World, ground: Agreement[]) {
   }
   // Contracted local deliveries clear before open-market bids. Recheck
   // inventory and destination room after every delivery.
-  // What each port still wants this month after its contract deliveries.
-  // Topping up current use does not shrink as stock arrives, so without this
-  // the spot market would order the delivered lot a second time.
+  // What is left of this month's order after the contract deliveries. Topping
+  // up current use does not shrink as stock arrives, so without this the spot
+  // market would order the delivered lot a second time. A store that is still
+  // depleted may buy more than that.
   const unmet = new Map<string, number>()
   for (const terms of ground) {
     const from = w.bases[terms.from],
@@ -273,10 +275,10 @@ function clearMarket(w: World, ground: Agreement[]) {
     for (const quote of asks) local.get(quote.from.bodyId)!.push(quote)
     for (const to of ports) {
       const pending = incoming.get(to.id)?.[i] ?? 0
-      let need = Math.min(
-        unmet.get(to.id + ':' + i) ?? Infinity,
-        shortage(to, i, pending),
-      )
+      let need = shortage(to, i, pending)
+      const rest = unmet.get(to.id + ':' + i)
+      if (rest != null)
+        need = Math.min(need, Math.max(rest, depletion(to, i) - pending))
       if (!(need > 0)) continue
       const bid = bidPrice(to, i)
       if (asks[0].ask >= bid) continue
