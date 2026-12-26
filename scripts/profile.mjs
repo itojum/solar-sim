@@ -44,6 +44,12 @@ function summarize({ nodes, samples, timeDeltas }, map) {
     else if (phase !== '世界の生成') {
       if ((name === 'step' || name === 'finishDay') && phase) phase = 'step自身'
       else if (parent === 'step' || parent === 'finishDay') phase = name
+      // 関税表を共有しても、市場と輸出照会の時間は個別に追う。
+      else if (
+        phase === 'withTariffBook' &&
+        (name === 'commerce' || name === 'surveyExports')
+      )
+        phase = name
     }
     if (name === '(garbage collector)') phase = 'メモリの回収'
     if (phase && node.ms) {
