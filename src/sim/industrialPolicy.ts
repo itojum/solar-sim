@@ -66,6 +66,17 @@ export function reviewRecovery(w: World, f: Faction, homes: Base[]) {
   f.recovering = active
   for (const b of homes) b.recovery = active
 }
+// Use the same overhead as the operating accounts. A shortage can raise
+// the quote without attracting enough monthly sales to keep a line open.
+function fullOverhead(scale: number, i: number, expansion: number) {
+  return scale * normal[i] * products[i].price * 0.012 * (1 + expansion)
+}
+function coversOverhead(b: Base, i: number, cost: number) {
+  const p = b.plant!
+  const scale = installed(b)
+  const sales = Math.min(scale * normal[i], p.forecast?.[i] ?? 0)
+  return sales * (p.price[i] - cost) >= fullOverhead(scale, i, 0)
+}
 // While the sites already open wait for material, nobody starts a new building.
 // Repairing an empty one takes far less and can still go ahead.
 function choose(b: Base, f: Faction, day: number, repairs = false) {
@@ -108,7 +119,10 @@ function choose(b: Base, f: Faction, day: number, repairs = false) {
         !scarcity ||
         inputs < 1 ||
         !p.target[i] ||
-        p.price[i] < cost() * 1.1)
+        p.price[i] < cost() * 1.1 ||
+        (!lifeSupport(b, name) &&
+          !(b.recovery && i >= 34 && i <= 36) &&
+          !coversOverhead(b, i, cost())))
     )
       continue
     // Import-only ingredients must have arrived at least once. Local
@@ -289,13 +303,7 @@ export function reviewFactories(
       opportunity = false,
       critical = lifeSupport(b, name)
     for (const i of factoryItems(name)) {
-      const item = products[i]
-      fixed +=
-        scale *
-        normal[i] *
-        item.price *
-        0.012 *
-        (1 + (b.businesses?.[name]?.expansion ?? 0))
+      fixed += fullOverhead(scale, i, b.businesses?.[name]?.expansion ?? 0)
       if (siteRestriction(b, f, i)) continue
       const cost = rate ? p.productionCost![i] : updateProductionCost(b, f, i)
       const stock = p.stock[i],
