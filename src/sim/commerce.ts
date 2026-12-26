@@ -1,3 +1,4 @@
+import { planFleets } from './fleetPlan'
 import { consign } from './sales'
 import { localTech, localFaction } from './localTech'
 import { hold, fillDepot, onboard } from './depot'
@@ -153,6 +154,7 @@ export function commerce(w: World): void {
   const ground = dueAgreements(w)
   clearMarket(w, ground)
   ordersByPort(w)
+  planFleets(w)
 }
 function clearMarket(w: World, ground: Agreement[]) {
   const ports: Port[] = []
@@ -433,7 +435,13 @@ function lot(
 ) {
   const { from, to, item } = order
   const f = w.factions[from.ownerId]
-  const net = to.plant.used[item] - to.plant.made[item]
+  // Goods that replace the port's own output make it produce less. Until then
+  // the ship is under way, so count on what it would replace meanwhile.
+  const own = displaced(to, item) > 0 ? to.plant.made[item] : 0
+  const net =
+    own > 0
+      ? Math.max(to.plant.used[item], own)
+      : to.plant.used[item] - to.plant.made[item]
   // Net withdrawals continue during the outbound trip. Never count the
   // same shipment twice or ship surplus that the destination will produce.
   const forecast = shortage(to, item, pending) + (net * days) / 30
@@ -544,6 +552,7 @@ function joinVoyage(
       quantity,
       quantity * contract.unitPrice * retention(item, days) * (1 - risk) -
         contract.cost,
+      ship.returnRoute && ship.returnRoute.arrive - r.depart,
     )
     placeOrder(w, from, to, item, quantity, contract.unitPrice, parcel)
     return contract
@@ -661,7 +670,15 @@ function shipOrder(
       retention(item, r.arrive - r.depart) *
       (1 - risk) -
     contract.cost
-  recordShipment(w, from, to, item, quantity, expected)
+  recordShipment(
+    w,
+    from,
+    to,
+    item,
+    quantity,
+    expected,
+    plan.returnRoute.arrive - r.depart,
+  )
   placeOrder(w, from, to, item, quantity, contract.unitPrice, ship)
   ship.purpose =
     products[item].name +
