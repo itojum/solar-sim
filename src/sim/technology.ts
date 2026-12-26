@@ -398,20 +398,27 @@ export function researchCapacity(f: Faction, homes: Base[]) {
     educated += a.force * a.education
   }
   const education = head ? educated / head : 0
-  const potential =
-    (Math.log10(1 + effective) / 6) * (1 + 0.12 * (f.bonuses['発明家'] ?? 0))
-  k.capacity = 0.5 + education * 1.15
   const tier = (f.project && nextNode(f, f.project)?.era) || 2
   const req = requirements(tier)
   const coverage = head
     ? Math.min(
-        1,
+        2,
         effective / (req.labs * head),
         faculty / (req.faculty * head),
         spent / (req.spending * head),
       )
     : 0
-  k.support = tier <= 2 ? 1 : Math.sqrt(Math.max(0, coverage))
+  // Large projects can run experiments in parallel, but only when all
+  // three inputs exceed the staffing and funding targets. At most two
+  // complete teams can share the work, with diminishing returns.
+  const teams = Math.sqrt(Math.max(0, coverage))
+  const parallel = 1 + Math.max(0, teams - 1) * Math.max(0, (tier - 3) / 2)
+  const potential =
+    (Math.log10(1 + effective) / 6) *
+    (1 + 0.12 * (f.bonuses['発明家'] ?? 0)) *
+    parallel
+  k.capacity = (0.5 + education * 1.15) * parallel
+  k.support = tier <= 2 ? 1 : Math.min(1, teams)
   k.rate = Math.min(k.capacity, potential) * k.support
   return { head, effective, education, potential }
 }

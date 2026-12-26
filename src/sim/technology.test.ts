@@ -2,6 +2,9 @@ import { axisKeys } from '../data/values'
 import type { Tech, Values } from './types'
 import {
   research,
+  completed,
+  requirements,
+  researchCapacity,
   missing,
   initKnowledge,
   insight,
@@ -193,4 +196,52 @@ it('keeps every field level even for the most one-sided nations', () => {
         if (Math.min(...reached) === 5) break
       }
     }
+})
+
+it('parallelizes advanced experiments only with researchers, faculty and actual funding', () => {
+  const w = createWorld(2026)
+  const f = w.factions.f0
+  const b = w.bases[f.capitalId]
+  const a = b.academy!
+  const k = f.knowledge!
+  f.project = 'life'
+  f.bonuses = {}
+  if (b.institutions) b.institutions.ai = 0
+  a.force = 500_000_000
+  a.uptime = 1
+  a.education = 1
+  const measure = (
+    tier: number,
+    labs: number,
+    faculty: number,
+    funding: number,
+  ) => {
+    k.count.life = completed(tier - 1)
+    const req = requirements(tier)
+    a.power = a.force * req.labs * labs
+    a.faculty = a.force * req.faculty * faculty
+    a.spent = a.force * req.spending * funding
+    const { potential } = researchCapacity(f, [b])
+    return { rate: k.rate, capacity: k.capacity, potential }
+  }
+  const single = measure(5, 2, 1, 1)
+  expect(single.rate).toBeCloseTo(Math.log10(1 + a.power) / 6)
+  expect(measure(5, 2, 2, 1)).toEqual(single)
+  expect(measure(5, 2, 1, 2)).toEqual(single)
+  expect(measure(5, 2, 2, 0.25).rate).toBeCloseTo(single.rate / 2)
+  const paired = measure(5, 2, 2, 2)
+  expect(paired.rate).toBeCloseTo(single.rate * Math.SQRT2)
+  expect(paired.rate).toBeLessThan(paired.capacity)
+  expect(measure(5, 2, 3, 3)).toEqual(paired)
+  expect(measure(4, 2, 2, 2).capacity).toBeCloseTo(
+    (single.capacity * (1 + Math.SQRT2)) / 2,
+  )
+  expect(measure(3, 2, 2, 2).capacity).toEqual(single.capacity)
+  a.education = 0.4
+  const capped = measure(5, 2, 2, 2)
+  expect(capped.rate).toEqual(capped.capacity)
+  expect(capped.potential).toBeGreaterThan(capped.rate)
+  expect(measure(5, 3, 3, 3).rate).toEqual(capped.rate)
+  b.stock.energy = 0
+  expect(measure(5, 2, 2, 2).rate).toBe(0)
 })
