@@ -1,4 +1,5 @@
 import { expect, it } from 'vitest'
+import { layOutWorld } from './shapes'
 import { chainOf, linkYear, realPrices } from './chain'
 import { createWorld, step } from './index'
 
@@ -41,6 +42,7 @@ it('stays additive across links and resumes from a save in mid-year', () => {
   for (let i = 0; i < 400; i++) step(w)
   expect(w.chain!.factor).not.toBe(1)
   const saved = JSON.parse(JSON.stringify(w)) as typeof w
+  layOutWorld(saved) // As loading a save does.
   for (let i = 0; i < 90; i++) {
     step(w)
     step(saved)

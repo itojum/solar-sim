@@ -404,7 +404,7 @@ export function reviewServices(b: Base, planned = false) {
     x.capacity = Math.max(0.00001, Math.max(cost, demand) * 5)
     if (x.newHire) {
       x.reserves = 0
-      delete x.newHire
+      x.newHire = undefined
     }
     x.revenue = revenue
     x.cost = cost

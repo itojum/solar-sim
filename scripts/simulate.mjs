@@ -1,16 +1,8 @@
 // 画面を使わずに長期の歴史を計算し、統計をJSON Linesで標準出力に書く。
 // 期間ごとの世界を saves/ に残し、アプリの保存画面か --from で開けるようにする。
 // 使い方と出力の読み方は docs/verification.md を参照。
-import { createHash } from 'node:crypto'
 import { readFileSync, writeFileSync } from 'node:fs'
-import {
-  mkdir,
-  mkdtemp,
-  readdir,
-  readFile,
-  rm,
-  writeFile,
-} from 'node:fs/promises'
+import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { availableParallelism } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -22,6 +14,7 @@ import {
   workerData,
 } from 'node:worker_threads'
 import { gunzipSync, gzipSync } from 'node:zlib'
+import { bundleSim } from './bundle.mjs'
 import { profile } from './profile.mjs'
 
 const root = fileURLToPath(new URL('..', import.meta.url))
@@ -106,27 +99,8 @@ async function main() {
     throw new Error('--years と --every は正の数で指定')
   if (values.from) await readFile(values.from)
 
-  const { build } = await import('vite')
-  // 実行中にソースを編集しても影響しないよう、開始時の内容を1つにまとめる。
-  const out = await mkdtemp(join(root, 'node_modules/.simulate-'))
+  const { out, bundle, code } = await bundleSim(root)
   try {
-    await build({
-      root,
-      configFile: false,
-      logLevel: 'error',
-      publicDir: false,
-      build: {
-        ssr: 'src/sim/longRun.ts',
-        outDir: out,
-        sourcemap: true,
-        rollupOptions: { output: { entryFileNames: 'sim.mjs' } },
-      },
-    })
-    const bundle = join(out, 'sim.mjs')
-    const code = createHash('sha256')
-      .update(await readFile(bundle))
-      .digest('hex')
-      .slice(0, 12)
     await mkdir(join(root, cache), { recursive: true })
     // 古い版のセーブと混ざらないよう、0年目から計算するたびに消す。
     // 再開では、読み込む元と同じ歴史のセーブを残す。

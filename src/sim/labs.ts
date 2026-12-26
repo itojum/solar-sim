@@ -276,7 +276,7 @@ export function settleAcademy(b: Base, automationStudies = 1) {
   a.uptime = use * (0.45 + 0.55 * supply)
   a.power = a.researchers * a.uptime * ((lab.hours ?? 40) / 40)
   for (const x of [lab, school]) {
-    delete x.newHire
+    x.newHire = undefined
     x.revenue = x.cost =
       (x.payroll ?? 0) +
       (staff

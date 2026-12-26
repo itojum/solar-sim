@@ -17,6 +17,7 @@ import {
   migrateSettlements,
   renewBookings,
 } from '../sim/migrate'
+import { layOutWorld } from '../sim/shapes'
 import { createWorld, step, intervene } from '../sim'
 import type { World } from '../sim/types'
 import { grid } from '../orbit'
@@ -218,6 +219,7 @@ function begin(seed: number, save?: Save) {
   credit = save?.fraction ?? 0
   w = save?.world ?? createWorld(seed)
   if (save) {
+    layOutWorld(w)
     // Legacy points predate newly introduced technologies. Every
     // historical faction starts with one level per newly added field.
     const fields =
