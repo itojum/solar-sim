@@ -145,5 +145,8 @@ it('restores slips, backlog and hails from a save and continues identically', ()
     step(w)
     step(copy)
   }
-  expect(JSON.stringify(copy)).toBe(JSON.stringify(w))
+  // A cleared optional field drops out of the save and is appended when it is
+  // set again, so only the order of the keys may differ.
+  const saved = (x: typeof w) => JSON.parse(JSON.stringify(x)) as typeof w
+  expect(saved(copy)).toEqual(saved(w))
 })
