@@ -1,4 +1,4 @@
-import { idleFunds } from './equity'
+import { idleFunds, projectShare, subscribe } from './equity'
 import { START_DAY, YEAR, clamp, record, relationKey } from './core'
 import { install, depreciate, buildHomes } from './capital'
 import { extension } from './basicCatalog'
@@ -431,7 +431,12 @@ function extend(
     return
   const room = firmLimit(f) * (1 - bank.stress)
   if (room <= 0) return
+  // Earmark bank funding first. The same cash cannot back both the
+  // loan and a purchase of shares in the expansion.
+  const liquid = Math.max(0, bank.cash - 0.22 * bank.deposits)
+  const idle = idleFunds(f)
   let target = '',
+    shortfall = 0,
     best = 0,
     amount = 0
   for (const name in b.businesses) {
@@ -455,7 +460,11 @@ function extend(
       1,
     )
     const cost = x.capacity * (0.1875 + 0.125 * (x.expansion ?? 0))
-    if (room < cost * 0.45 || x.reserves < cost * 0.55 + 0.2 * x.capacity)
+    const principal = cost * 0.45
+    if (room < principal) continue
+    const gap = Math.max(0, cost * 0.55 + 0.2 * x.capacity - x.reserves)
+    const available = idle - Math.max(0, principal - liquid)
+    if (gap > Math.min(cost * 0.2, projectShare * Math.max(0, available)))
       continue
 
     const market = b.serviceMarket?.[name as Service]
@@ -473,6 +482,7 @@ function extend(
       if (score > best) {
         best = score
         target = name
+        shortfall = gap
         amount = cost
       }
       continue
@@ -511,6 +521,7 @@ function extend(
       if (score > best) {
         best = score
         target = name
+        shortfall = gap
         amount = cost
       }
     }
@@ -583,9 +594,19 @@ function extend(
     group: sponsor?.index,
   })
   funded.add(target)
+  // An overseas sponsor already covers the entire eligible shortfall.
+  if (!foreign && shortfall > 0) {
+    const sale = subscribe(w, f, shortfall, x.outside)
+    x.outside = sale.held
+    stake = sale.paid
+  }
   invest(x, amount - stake - principal)
   install(b, x, amount, extension, !!b.serviceMarket?.[target as Service])
-  x.reason = foreign ? '海外出資と銀行融資で増設' : '内部留保と銀行融資で増設'
+  x.reason = foreign
+    ? '海外出資と銀行融資で増設'
+    : stake
+      ? '機関投資家の出資と銀行融資で増設'
+      : '内部留保と銀行融資で増設'
   return true
 }
 

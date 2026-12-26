@@ -20,15 +20,19 @@ function welcome(w: World, home: Faction, host: Faction) {
     )
   )
 }
-// Funds were built up to about a year of national income. What coupons and
-// dividends add beyond that belongs to their members, paid over ten years.
+// Keep three years of bond auctions liquid. Draw down idle endowment over
+// twenty years, and distribute gains above the initial endowment faster.
 export function pensions(f: Faction, years: number) {
   const p = f.budget?.finance
   if (!p) return 0
-  const paid = Math.max(0, p.cash - 0.95 * f.budget!.trend) * (years / 10)
+  const trend = f.budget!.trend
+  const surplus = Math.max(0, p.cash - 0.45 * trend)
+  const gains = Math.max(0, p.cash - 0.95 * trend)
+  const paid = Math.min(surplus, ((surplus + gains) * years) / 20)
   p.cash -= paid
   return paid
 }
+export const projectShare = 0.02
 export type Holdings = Record<string, number>
 // Shares in one project, sold first to the country's own funds and then to
 // the friendly country with the most idle money. Each fund puts only a small
@@ -42,7 +46,7 @@ export function subscribe(
   let left = wanted,
     held = holdings
   const buy = (home: Faction) => {
-    const amount = Math.min(left, 0.02 * idleFunds(home))
+    const amount = Math.min(left, projectShare * idleFunds(home))
     if (!(amount > 0)) return
     home.budget!.finance!.cash -= amount
     held ??= {}
