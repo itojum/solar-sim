@@ -1,3 +1,4 @@
+import { pantry } from './spoilage'
 import { asteroids } from '../data/asteroids'
 import { environments } from '../data/environments'
 import { orbitalRadius, systemOf } from '../orbit/kepler'
@@ -92,7 +93,7 @@ export function serviceRing(b: Base, homes: Base[]) {
   const paid = consume(b, { energy: power, metal: seats * 0.0004 })
   const fraction = Math.min(
     paid ? 1 : 0,
-    b.stock.food / Math.max(1, b.population * 0.035),
+    (b.stock.food + pantry(b)) / Math.max(1, b.population * 0.035),
     b.stock.water / Math.max(1, b.population * 0.054),
     b.maintenancePaid ?? 1,
     1 - b.damage,

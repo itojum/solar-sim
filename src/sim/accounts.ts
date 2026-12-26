@@ -35,6 +35,8 @@ import { domestic, manufacture, products } from './products'
 import type { Base, World, TradeTotal } from './types'
 
 export type Plant = {
+  // Preserved food eaten in place of missing meals, last period
+  rations?: number
   // Construction material the public works budget will pay for this month.
   buildGrant?: number
   ownSales?: number
@@ -88,6 +90,8 @@ export type Meter = {
   inputs: number[]
   // Food lost to decay since the last closing. Included in `used`.
   spoiled?: number
+  // Preserved food eaten in place of missing meals since the last closing
+  rations?: number
 }
 export type Accounts = {
   sectors?: number[]
@@ -334,6 +338,8 @@ export function productionMonth(w: World) {
     }
     ;(p.spoiled ??= line())[3] = counter.spoiled ?? 0
     counter.spoiled = 0
+    p.rations = counter.rations ?? 0
+    counter.rations = 0
     const owner = w.factions[b.ownerId]
     b.incomeRate = owner.budget?.nextIncomeRate ?? incomeRate
     prepareHouseholds(b, domestic, owner)

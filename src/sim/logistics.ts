@@ -1,3 +1,6 @@
+import { foodCover, pantryRoom } from './spoilage'
+import { rations } from './materialId'
+import { initializePlant } from './accounts'
 import { localFaction, localTech } from './localTech'
 import { census } from './demography'
 import { asteroids } from '../data/asteroids'
@@ -37,7 +40,7 @@ import { canTrade, spendNational } from './national'
 import { conditions, settlement } from './environment'
 import { plan, position, velocity, systemOf, type Route } from '../orbit'
 import names from '../data/civilizations.json'
-import type { World, Faction, Base, Ship, Goods } from './types'
+import type { World, Faction, Base, Ship, Goods, Resource } from './types'
 import {
   resources,
   resourceNames,
@@ -449,13 +452,16 @@ function reliefFreight(
   return fuel + depreciation + operations + wages + insurance
 }
 
+const filled = (b: Base, r: Resource) =>
+  r === 'food' ? foodCover(b) : b.stock[r] / b.reserves[r]
+
 export function resupply(w: World, b: Base) {
   if (b.blockade || b.status === 'abandoned') return
   const requested = resources.filter(
     (r) =>
       !(b.unmanned && r === 'food') &&
-      b.stock[r] < b.reserves[r] * 0.68 &&
-      (surplusRate(b, r, false) < 0 || b.stock[r] < b.reserves[r] * 0.25),
+      filled(b, r) < 0.68 &&
+      (surplusRate(b, r, false) < 0 || filled(b, r) < 0.25),
   )
   if (!requested.length) return
   for (const id in w.ships)
@@ -495,7 +501,8 @@ export function resupply(w: World, b: Base) {
       const surplus =
         o.stock[r] - o.reserves[r] * (o.kind === 'city' ? 0.52 : 0.7)
       if (surplus <= 0) continue
-      cargo[r] = Math.min(surplus, b.reserves[r] - b.stock[r])
+      const room = r === 'food' ? pantryRoom(b) : b.reserves[r] - b.stock[r]
+      cargo[r] = Math.min(surplus, room)
       const deficit = shortage(b, r)
       score += (deficit * cargo[r]) / (b.reserves[r] * (1 + rate))
       if (deficit > 0.85 && (r === 'water' || r === 'food' || r === 'energy'))
@@ -627,11 +634,14 @@ function settle(w: World, s: Ship, route: Route) {
   if (s.colonyChance !== undefined) {
     const flows = (w.flows[route.from + '|' + route.to] ??= empty())
     for (const r of resources) {
-      // Settlers bring more food than a settled base would keep. It is eaten
-      // or decays, but never thrown away on landing.
-      b.stock[r] =
-        r === 'food' ? s.cargo[r] : Math.min(s.cargo[r], b.reserves[r])
+      b.stock[r] = Math.min(s.cargo[r], b.reserves[r])
       flows[r] += b.stock[r]
+      // Settlers sail with preserved food. What fits the store counts as
+      // fresh food, the rest stays in the pantry.
+      if (r === 'food' && b.plant && !b.unmanned) {
+        b.plant.stock[rations] = s.cargo.food - b.stock.food
+        flows.food += b.plant.stock[rations]
+      }
     }
   }
   record(
@@ -672,6 +682,21 @@ function unload(w: World, s: Ship, route: Route) {
         !Number.isFinite(tariff(w, s.ownerId, b.ownerId, resources.indexOf(r))))
     )
       continue
+    if (r === 'food' && !s.trade && !s.quote && !s.contract) {
+      // Relief and settler ships carry preserved food.
+      if (b.unmanned) continue
+      initializePlant(w, b)
+      const units = Math.min(s.cargo.food, pantryRoom(b))
+      if (!(units > 0)) continue
+      b.plant!.stock[rations] += units
+      flows.food += units
+      delivered += units
+      if (receipts) {
+        receipts.food = units
+        mass += products[rations].mass * units
+      }
+      continue
+    }
     const received = Math.min(
       s.cargo[r] *
         (s.kind === 'cargo'
@@ -696,11 +721,12 @@ function unload(w: World, s: Ship, route: Route) {
     for (let i = 0; i < resources.length; i++) {
       const received = receipts[resources[i]]
       if (received > 0) {
-        const direct = (freight * received * products[i].mass) / mass
+        const item = i === 3 ? rations : i
+        const direct = (freight * received * products[item].mass) / mass
         const basis = s.reliefBasis?.[i]
         const value =
           basis?.value ?? received * marketPrices(w, route.from)[resources[i]]
-        receiveCost(b, i, received, value + direct, direct, basis?.freight)
+        receiveCost(b, item, received, value + direct, direct, basis?.freight)
       }
     }
   }

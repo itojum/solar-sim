@@ -12,6 +12,8 @@ import { weather } from './weather'
 import { kiln, registerFactories, facilityName } from './factories'
 import { convertStores, materialUnits } from './building'
 import { design } from './industrialPolicy'
+import { rations } from './materialId'
+import { foodUse, shelfLife } from './spoilage'
 import type { World } from './types'
 
 // Preserve IDs, inventories, ownership, founding dates and passengers. Each
@@ -86,6 +88,27 @@ export function dropUnpaidExports(w: World) {
     for (let i = 0; i < shipped.length; i++) {
       const maker = b.businesses?.[facilityName(b, i) ?? '']
       if (!maker || maker.state === '閉鎖') shipped[i] = 0
+    }
+  }
+}
+
+// Older worlds held up to three years of food that never spoiled. Keep a
+// year's use of it fresh. Outside the cities the rest becomes preserved food.
+export function stockPantries(w: World) {
+  if (w.pantries) return
+  w.pantries = true
+  for (const b of Object.values(w.bases)) {
+    if (b.unmanned || b.status === 'abandoned' || !b.plant) continue
+    const old = b.stock.food
+    const fresh = Math.min(old, Math.max(1, foodUse(b) * shelfLife))
+    if (!(old > fresh)) continue
+    b.stock.food = b.plant.stock[3] = fresh
+    if (b.kind !== 'city') b.plant.stock[rations] += old - fresh
+    // No loss for the farms, which did nothing wrong.
+    const ledger = b.enterpriseStock
+    if (ledger) {
+      ledger.quantity[3] *= fresh / old
+      ledger.value[3] *= fresh / old
     }
   }
 }

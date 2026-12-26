@@ -164,11 +164,15 @@ function LifeSupport({ save, base: b }: Subject) {
               const deficit = ratio != null && ratio < 1 - 1e-9
               const stock = b.stock[r]
               const Icon = goods[r]
-              const decay = r === 'food' ? (b.foodDecay ?? 0) : 0
               // Stored food runs out sooner than plain division suggests.
               const lasting = (daily: number) =>
                 daily > 0
-                  ? daysLeft(foodOutlook(stock, daily, decay).days, 1)
+                  ? daysLeft(
+                      r === 'food'
+                        ? foodOutlook(stock, daily).days
+                        : stock / daily,
+                      1,
+                    )
                   : '―'
               return (
                 <tr key={r}>
@@ -237,7 +241,7 @@ function LifeSupport({ save, base: b }: Subject) {
       <Note>
         {housing != null &&
           '実効定員は建設済みの住宅定員と持続可能な住宅容量の小さい方です。'}{' '}
-        現地生産上限は現在の条件での目安です。実生産と実消費は直近の集計期間の日平均です。腐敗した食料は実消費に含みません。自給率は現地生産量を必要量で割った値です。物資不足で実消費が減っても、必要量には現在の基礎需要と直近の工業投入量の合計を最低限見込みます。無人採掘は基礎需要を含む投入量と基礎需要の大きい方を使います。備蓄の残り日数は輸送が止まった場合に、必要量を何日分まかなえるかの試算です。
+        現地生産上限は現在の条件での目安です。実生産と実消費は直近の集計期間の日平均です。腐敗した食料と、不足時に食べた加工食品は、食料の実消費に含みません。食料の残り日数は、収穫から1年で腐るため最長365日です。自給率は現地生産量を必要量で割った値です。物資不足で実消費が減っても、必要量には現在の基礎需要と直近の工業投入量の合計を最低限見込みます。無人採掘は基礎需要を含む投入量と基礎需要の大きい方を使います。備蓄の残り日数は輸送が止まった場合に、必要量を何日分まかなえるかの試算です。
       </Note>
     </section>
   )

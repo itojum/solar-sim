@@ -15,7 +15,7 @@ import {
   readiness,
   ageYears,
 } from '../sim/stability'
-import { foodOutlook } from '../sim/spoilage'
+import { expired, foodOutlook, larder } from '../sim/spoilage'
 import { Environment } from './Environment'
 import { environments } from '../data/environments'
 import { moons, parentOf } from '../data/moons'
@@ -203,25 +203,30 @@ function ColonyHealth({ w, b }: { w: World; b: Base }) {
 function FoodLife({ items }: { items: Base[] }) {
   let stock = 0,
     rot = 0,
+    lost = 0,
+    kept = 0,
     use = 0
   for (const b of items) {
     if (b.unmanned) continue
     stock += b.stock.food
-    rot += b.stock.food * (b.foodDecay ?? 0)
-    use += Math.max(0, b.normalFood - b.balance.food)
+    const { kept: preserved, use: daily } = larder(b)
+    const outlook = foodOutlook(b.stock.food, daily)
+    rot += expired(b.stock.food, daily)
+    lost += outlook.lost
+    use += daily
+    kept += preserved
   }
   if (!(stock > 0)) return null
-  const { days, lost } = foodOutlook(stock, use, rot / stock)
+  const { days } = foodOutlook(stock, use)
   return (
     <small>
       <span data-term="食料の期限" tabIndex={0}>
         食料の期限
       </span>
-      ：
-      {Number.isFinite(days)
-        ? `使い切るまで約${Math.round(days).toLocaleString('ja-JP')}日（その間に${Math.round((100 * lost) / stock)}%が腐敗）`
-        : '消費なし'}
-      。現在は1日に {creditAmount(rot)} が腐敗
+      ： 約{Math.round(days)}日で使い切るか腐敗（
+      {Math.round((100 * lost) / stock)}%が腐敗）。現在は1日に{' '}
+      {creditAmount(rot)} が腐敗。腐らない加工食品は {creditAmount(kept)}
+      {use > 0 && `（約${Math.round(kept / use)}日分）`}
     </small>
   )
 }

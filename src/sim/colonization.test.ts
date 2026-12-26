@@ -1,3 +1,4 @@
+import { rations } from './materialId'
 import { it, expect } from 'vitest'
 import { coldWorld, createWorld, step, resources, bodyNames } from './index'
 import { readyDay } from './missionYard'
@@ -42,6 +43,7 @@ it('charges a finite national budget and lowers odds when less food can be sent'
   }
   w.day = origin.buildUntil!
   origin.stock.food = 5000
+  origin.plant!.stock[rations] = 0
   const limited = fundExpedition(w, f, origin, nextWindow(), 10000)!
   expect(limited.cargo.food).toBeLessThan(expedition.cargo.food)
   expect(limited.colonyChance).toBeLessThan(expedition.colonyChance)
@@ -105,7 +107,13 @@ it('releases failed claims, records incidents, and only unloads on successful ar
   const base = w.bases['b' + start]
   expect(base.population).toBe(s.passengers)
   expect(base.kit).toBe(s.kit)
-  expect(base.stock).toEqual(s.cargo)
+  // A month of the food is served fresh, the rest is preserved.
+  const kept = base.plant!.stock[rations]
+  expect(kept).toBeGreaterThan(0)
+  expect({ ...base.stock, food: base.stock.food + kept }).toEqual({
+    ...s.cargo,
+    food: expect.closeTo(s.cargo.food, 6),
+  })
 })
 
 // 2回目の船が3年以内に出るシードを選び、待つだけの計算を減らす。

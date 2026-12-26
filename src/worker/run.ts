@@ -1,3 +1,4 @@
+import { larder } from '../sim/spoilage'
 import { liveTail } from './history'
 import type { Accounts } from '../sim/accounts'
 import { summarize, type Closing, type PeriodReport } from './periods'
@@ -14,6 +15,7 @@ import { upgradeResearchSave } from '../sim/researchSave'
 import {
   dropUnpaidExports,
   equipKilns,
+  stockPantries,
   migrateSettlements,
   renewBookings,
 } from '../sim/migrate'
@@ -122,6 +124,7 @@ function frame(reset = false) {
         {
           ...b,
           plant: undefined,
+          larder: larder(b),
           institutions: undefined,
           demography: undefined,
           serviceMarket: undefined,
@@ -239,6 +242,7 @@ function begin(seed: number, save?: Save) {
     initializeAccounts(w)
     equipKilns(w)
     dropUnpaidExports(w)
+    stockPantries(w)
     const opening = restoreCalibration(w, createWorld)
     const first = save.series[0]
     if (opening && first?.day === opening.day) {

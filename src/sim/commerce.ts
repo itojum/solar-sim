@@ -511,6 +511,7 @@ function makeContract(
     matchGrade(from, to, item, bidPrice(to, item)) /
     (1 + tariff(w, from.ownerId, to.ownerId, item))
   const arrival = quantity * retention(item, days) * (1 - risk)
+  if (!(arrival > 0)) return
   const floor = (ask * quantity + expenses) / arrival
   const unitPrice = agreedPrice(terms, floor, bid)
   if (!unitPrice) return

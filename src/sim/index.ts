@@ -82,6 +82,7 @@ function initialize(seed: number, cold: boolean): World {
     kits: true,
     plants: true,
     exportsPaid: true,
+    pantries: true,
   }
   const count = 5 + Math.floor(roll(w) * 4)
   const roots = [...names.roots],

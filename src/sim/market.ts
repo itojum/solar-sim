@@ -65,9 +65,7 @@ function aggregate(m: Market, b: Base) {
     if (b.unmanned && r === 'food') continue
     const rate = surplusRate(b, r)
     if (!b.blockade) {
-      // Food that will rot in the meantime is not future supply.
-      const rotting = r === 'food' ? b.stock.food * (b.foodDecay ?? 0) : 0
-      const planned = 90 * Math.max(0, rate - rotting)
+      const planned = 90 * Math.max(0, rate)
       const i = resources.indexOf(r)
       const plant = b.plant
       m.supply[r] += b.stock[r] + planned

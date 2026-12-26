@@ -163,6 +163,8 @@ export type FactoryProject = {
   standing?: number
 }
 export type Base = {
+  // Live view only: frames carry this in place of the whole plant.
+  larder?: { kept: number; use: number }
   capital?: import('./capital').Capital
   insurance?: import('./insurance').Insurance
   local?: import('./localTech').LocalKnowledge
@@ -229,8 +231,6 @@ export type Base = {
   parked?: ParkedHull[]
   plant?: Plant
   meter?: Meter
-  // Share of the food store lost to decay each day, reviewed monthly.
-  foodDecay?: number
   accounts?: Accounts
   welfare?: number
   basicCoverage?: number
@@ -464,6 +464,8 @@ export type World = {
   plants?: boolean
   // Merchants are paid for exports that no local maker booked.
   exportsPaid?: boolean
+  // Food keeps for a month and the surplus of older saves is sorted out.
+  pantries?: boolean
   basePrices?: number[]
   serviceBasePrices?: number[]
   // Price basis and running totals of the chain-linked real GDP

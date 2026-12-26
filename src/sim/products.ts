@@ -20,7 +20,8 @@ import {
 } from './factories'
 import { createAllocation } from './allocation'
 import { spoilDock } from './dockParts'
-import { storageDecay } from './spoilage'
+import { pantryDays, shelfLife, storageDecay } from './spoilage'
+import { rations } from './materialId'
 import { initializeCosts, mixProduction, updateProductionCost } from './costing'
 import type { Plant } from './accounts'
 import { resources, clamp } from './core'
@@ -91,9 +92,9 @@ function good(
               : 1)
   const spoilage =
     name === '食料'
-      ? 0.075
+      ? 30 / 365
       : name === '加工食品'
-        ? 0.036
+        ? 0
         : name === '医薬品'
           ? 0.018
           : gas
@@ -117,6 +118,8 @@ function good(
 }
 
 export function retention(i: number, days: number) {
+  // A load of food holds every age up to its shelf life.
+  if (i === 3) return Math.max(0, 1 - Math.max(0, days) / shelfLife)
   return (1 - products[i].spoilage) ** (Math.max(0, days) / 30)
 }
 
@@ -800,12 +803,7 @@ export function manufacture(
   for (let i = 0; i < 5; i++) {
     const r = resources[i]
     estimates[i] =
-      forecastUse(
-        p,
-        i,
-        basicDemand(b, i, wanted[i]) + (init ? 0 : (p.spoiled?.[i] ?? 0)),
-        init,
-      ) + commitments[i]
+      forecastUse(p, i, basicDemand(b, i, wanted[i]), init) + commitments[i]
     if (init)
       plans[i] =
         30 *
@@ -824,13 +822,22 @@ export function manufacture(
     // Build only one shipment of firm orders into the safety stock.
     const target = (p.target[i] =
       Math.max(local, enabled[i] ? normal[i] * lines * 0.12 : 0) * months +
-      commitments[i])
+      commitments[i] +
+      (i === rations && b.kind !== 'city' && !b.unmanned
+        ? (basicDemand(b, 3, 0) / 30) * pantryDays
+        : 0))
     plans[i] = init && enabled[i] ? estimates[i] : 0
     if (init) {
       p.price[i] = product.price
       // Earth inherits installed stocks. A founding mission brings starter
       // consumables, not a fully stocked industrial distribution network.
-      p.stock[i] = target * (b.kind === 'city' ? 0.63 : domestic[i] ? 0.16 : 0)
+      p.stock[i] =
+        target *
+        (b.kind === 'city' || (i === rations && b.kind === 'station')
+          ? 0.63
+          : domestic[i]
+            ? 0.16
+            : 0)
     }
   }
   // A closed dock with a live inquiry bids for a starter lot. This
@@ -846,6 +853,8 @@ export function manufacture(
     }
   }
   if (!init) for (const m of [p.made, p.inputs, p.used]) m.fill(0, 5)
+  // Already taken from the store during the period
+  if (!init) p.used[rations] = p.rations ?? 0
   allocation.order(b, p, init)
   initializeCosts(p)
   offers(b, p, init)

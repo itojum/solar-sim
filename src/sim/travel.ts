@@ -1,3 +1,4 @@
+import { pantry } from './spoilage'
 import { boardSavings, landSavings } from './baggage'
 import { serviceAccess } from './services'
 import { localTech } from './localTech'
@@ -93,7 +94,7 @@ export function bookTrip(
     return
   if (
     origin.stock.fuel < origin.reserves.fuel * 0.025 ||
-    target.stock.food <= 0 ||
+    target.stock.food + pantry(target) <= 0 ||
     target.stock.water <= 0
   )
     return
@@ -418,7 +419,7 @@ export function scheduleTravel(w: World, f: Faction, homes: Base[]) {
         b.population -
         (b.visitors ?? 0) <
         2 ||
-      b.stock.food <= 0 ||
+      b.stock.food + pantry(b) <= 0 ||
       b.stock.water <= 0 ||
       // Emigrants to other worlds book with a passenger line.
       (trip === 'migration' && b.bodyId !== origin.bodyId)

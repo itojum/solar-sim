@@ -3,6 +3,7 @@ import { createWorld } from './index'
 import { arrivals, resupply } from './logistics'
 import { tradeQuote } from './market'
 import { products, retention } from './products'
+import { rations } from './materialId'
 import * as landed from './landed'
 
 afterEach(() => {
@@ -16,7 +17,7 @@ function relief(mixed = false) {
   for (const b of Object.values(w.bases))
     if (b !== dest && b !== source) b.blockade = 'f1'
   dest.stock = { ...dest.reserves, water: 0 }
-  if (mixed) dest.stock.food = 0
+  if (mixed) dest.stock.food = dest.plant!.stock[rations] = 0
   source.balance.food = source.balance.water = 100
   source.foodDelta = 0
   resupply(w, dest)
@@ -50,9 +51,10 @@ it('locks relief freight at dispatch without adding procurement to the delivered
 it('allocates the full paid freight by surviving mass after storage and spoilage', () => {
   const { w, ship, dest, receipts } = relief(true)
   dest.stock.water = dest.reserves.water - 1
-  const food =
-    ship.cargo.food * retention(3, ship.route!.arrive - ship.route!.depart)
-  const mass = products[0].mass + food * products[3].mass
+  // Relief food is preserved, so all of it arrives.
+  const { food } = ship.cargo
+  expect(food).toBeGreaterThan(0)
+  const mass = products[0].mass + food * products[rations].mass
   arrivals(w)
   expect(receipts).toHaveBeenCalledTimes(2)
   expect(receipts).toHaveBeenCalledWith(
@@ -63,9 +65,12 @@ it('allocates the full paid freight by surviving mass after storage and spoilage
   )
   expect(receipts).toHaveBeenCalledWith(
     dest,
-    3,
+    rations,
     food,
-    expect.closeTo((ship.freightCr! * food * products[3].mass) / mass, 8),
+    expect.closeTo(
+      (ship.freightCr! * food * products[rations].mass) / mass,
+      8,
+    ),
   )
 })
 it.each(['trade', 'blockade', 'full', 'legacy'])(

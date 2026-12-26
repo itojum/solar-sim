@@ -1,42 +1,54 @@
 import { installedTech } from './methods'
-import { products } from './products'
+import { rations } from './materialId'
 import type { Base, Faction } from './types'
 
 // Cold storage slows decay with life-support technology. Without power or in
-// a damaged store it speeds up. Shared by every perishable product.
-function cooled(b: Base, f: Faction) {
-  return 1 / (1 + 0.17 * (installedTech(b, 0, f).life - 1))
-}
+// a damaged store it speeds up. Shared by every perishable made in a factory.
 export function storageDecay(b: Base, f: Faction) {
-  return (b.stock.energy > 0 ? cooled(b, f) : 2) * (1 + b.damage)
+  const cooled = 1 / (1 + 0.17 * (installedTech(b, 0, f).life - 1))
+  return (b.stock.energy > 0 ? cooled : 2) * (1 + b.damage)
 }
 
-// Food is eaten and harvested daily, so its monthly rate is spread over 30
-// days. Reviewed with the other monthly rates, then applied by economy().
-export function foodDecay(b: Base, f: Faction) {
+// Food keeps for this many days after the harvest.
+export const shelfLife = 365
+// A base outside the big cities keeps this many days of preserved food for
+// the days on which its fresh food has run out.
+export const pantryDays = 30
+
+// The store is assumed to hold equal amounts of every age up to the shelf
+// life. Each day its oldest layer is due. Residents and food factories use
+// that first, and whatever they leave of it is thrown away. So a store
+// that is used up within the shelf life loses nothing, and a steady surplus
+// is lost in full.
+export const expired = (stock: number, use: number) =>
+  Math.min(stock, Math.max(0, stock / shelfLife - use))
+
+// Daily use of fresh food by residents and by the food factories.
+export function foodUse(b: Base) {
   if (b.unmanned) return 0
-  const month = Math.min(0.9, products[3].spoilage * storageDecay(b, f))
-  return 1 - (1 - month) ** (1 / 30)
+  const eaten = Math.max(0, b.normalFood - b.balance.food)
+  return eaten + (b.plant?.inputs[3] ?? 0) / 30
 }
 
-// Days of use worth keeping. Holding D days of food costs D x decay of a day's
-// use every day. Accept that loss up to a fifth of consumption in a city and
-// two fifths where the next supply ship can be years away. Better cold storage
-// therefore buys a longer reserve, never beyond the other basic goods.
-export function foodDays(b: Base, f: Faction) {
-  const city = b.kind === 'city'
-  const daily = (products[3].spoilage * cooled(b, f)) / 30
-  return Math.min(city ? 270 : 960, (city ? 0.2 : 0.4) / daily)
-}
-
-// Oldest food first: a store S eaten at `use` a day and decaying at rate k
-// follows S' = -kS - use when no new food arrives. The food still there on
-// the last day is the oldest that can be eaten at all.
-export function foodOutlook(stock: number, use: number, decay: number) {
+// How long the fresh food lasts without new harvests, and how much is lost.
+export function foodOutlook(stock: number, use: number) {
   if (!(stock > 0)) return { days: 0, lost: 0 }
-  if (!(use > 0)) return { days: Infinity, lost: decay > 0 ? stock : 0 }
-  const k = -Math.log1p(-decay)
-  if (!(k > 0)) return { days: stock / use, lost: 0 }
-  const days = Math.log1p((k * stock) / use) / k
-  return { days, lost: Math.max(0, stock - use * days) }
+  if (!(use > 0)) return { days: shelfLife, lost: stock }
+  return {
+    days: Math.min(shelfLife, stock / use),
+    lost: Math.max(0, stock - use * shelfLife),
+  }
 }
+
+export const pantry = (b: Base) => b.plant?.stock[rations] ?? 0
+// Preserved food and daily use of fresh food, for the inspector.
+export const larder = (b: Base) =>
+  b.larder ?? { kept: pantry(b), use: foodUse(b) }
+// Fresh and preserved food against the wanted store.
+export function foodCover(b: Base) {
+  if (b.unmanned) return 1
+  return Math.min(1, (b.stock.food + pantry(b)) / Math.max(1, b.reserves.food))
+}
+// Room for preserved food sent by a government, in units.
+export const pantryRoom = (b: Base) =>
+  Math.max(0, b.reserves.food - b.stock.food - pantry(b))

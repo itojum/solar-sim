@@ -1,3 +1,4 @@
+import { rations } from './materialId'
 import { it, expect } from 'vitest'
 import { createWorld, resources, relationKey } from './index'
 import { commerce, settleContract } from './commerce'
@@ -139,6 +140,7 @@ it('does not ship grid electricity even when shipping urgent food relief', () =>
   const { w, a, b, order } = setup(true)
   order(2)
   order(3)
+  b.plant!.stock[rations] = 0
   a.balance.food = a.balance.energy = 10000
   resupply(w, b)
   const ship = Object.values(w.ships)[0]

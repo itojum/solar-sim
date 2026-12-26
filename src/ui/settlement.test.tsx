@@ -147,8 +147,7 @@ it('distinguishes measured self-sufficiency and reserve duration from capacity l
   expect(html).toContain('30日合計 180">6</td>')
   expect(html).toContain('30日合計 240">8</td>')
   expect(html).toContain(
-    // 60 / 8 = 7.5 and 60 / 2 = 30 days, less what decays in the meantime.
-    '75%</td><td title="60">60</td><td>7.4日</td><td>29日</td>',
+    '75%</td><td title="60">60</td><td>7.5日</td><td>30日</td>',
   )
   expect(html).toContain('150%</td>')
   expect(html).toContain('減少なし')

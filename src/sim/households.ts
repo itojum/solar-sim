@@ -1,4 +1,5 @@
 import { consumerIndex, retail } from './cpi'
+import { rations } from './materialId'
 import { consumptionRate } from './tax'
 import type { Base, Faction } from './types'
 import { openInsurance } from './insurance'
@@ -254,6 +255,12 @@ export function ordersFor(b: Base, domestic: Float64Array, people: number) {
     unpaid[i] = fraction ? consumption : 0
     bill += unpaid[i] * p.price[i]
   }
+  // Preserved food eaten in an emergency is billed like the other basics.
+  if (p.rations || unpaid[rations]) {
+    while (unpaid.length <= rations) unpaid.push(0)
+    unpaid[rations] = p.rations ?? 0
+    bill += unpaid[rations] * p.price[rations]
+  }
   for (const i of basket) {
     const amount = domestic[i] * people * p.price[i]
     if (priority(i)) required += amount * attainable(b, i)
@@ -370,7 +377,7 @@ export function ordersFor(b: Base, domestic: Float64Array, people: number) {
     g.optional = goods + services + durable * price
   }
   const fill = bill > 0 ? unit(basicPaid / bill) : 1
-  for (let i = 0; i < 5; i++) unpaid[i] *= 1 - fill
+  for (let i = 0; i < unpaid.length; i++) unpaid[i] *= 1 - fill
   h.basicScale = Math.max(
     0.65,
     Math.min(1, h.basicScale * (0.65 + 0.35 * fill) + (fill > 0.98 ? 0.06 : 0)),
