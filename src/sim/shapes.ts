@@ -36,6 +36,7 @@ export function layOutBusiness(x: Business): Business {
     disbursed: x.disbursed,
     arrears: x.arrears,
     delinquent: x.delinquent,
+    badDebt: x.badDebt,
     writtenOffWages: x.writtenOffWages,
     earningsTrend: x.earningsTrend,
     turnoverTrend: x.turnoverTrend,

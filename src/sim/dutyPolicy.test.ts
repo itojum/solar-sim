@@ -26,6 +26,8 @@ function fixture() {
   function month(q: number) {
     w.day += 30
     for (const i of [15, 16]) bookSale(w, w.bases.b0, b, i, q, 1, 0)
+    // Sell at cost, so that GDP is the output of the plant alone.
+    for (const d of w.unposted!) d.landedCr = d.value + d.tariff
     closeAccounts(w)
     reviewPolicies(w)
   }

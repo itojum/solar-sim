@@ -26,6 +26,8 @@ function split(groups: number[]) {
 }
 const reference = split([0.31, 0.29, 0.28, 0.12])
 const migrant = split([0.18, 0.59, 0.2, 0.03])
+// Station crews are working adults, relieved in turns.
+const crew = split([0, 0.5, 0.5, 0])
 export function initializeAges(d: Demography) {
   d.ages = split([d.young, d.adult, d.mature, d.elder])
   return d.ages
@@ -145,7 +147,12 @@ export function ageMonth(b: Base, d: Demography) {
             alive,
             ages[i] * n * (30 / YEAR) * (h > 0 ? h / Math.expm1(5 * h) : 0.2),
           )
-    ages[i] = Math.max(0, alive - graduates + carry + migrant[i] * net)
+    // A relieved crew leaves at its own ages, not at those of its successors.
+    const moved =
+      b.kind === 'station'
+        ? crew[i] * d.incoming - ages[i] * d.outgoing
+        : migrant[i] * net
+    ages[i] = Math.max(0, alive - graduates + carry + moved)
     total += ages[i]
     carry = graduates
   }

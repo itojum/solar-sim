@@ -1,5 +1,5 @@
 import type { Base, World } from '../sim/types'
-import { creditAmount } from './credits'
+import { creditAmount, headcount } from './credits'
 import { date } from './common'
 export function Institutions({ w, b }: { w: World; b: Base }) {
   const a = b.institutions
@@ -20,17 +20,11 @@ export function Institutions({ w, b }: { w: World; b: Base }) {
       '遭難件数 / 港のリスク',
       a.losses + ' 件 / ' + (a.risk * 100).toFixed(1) + '%',
     ],
-    [
-      '再教育修了 / 費用累計',
-      a.graduates.toLocaleString('ja-JP') + ' 人 / ' + cash(a.tuition),
-    ],
+    ['再教育修了 / 費用累計', headcount(a.graduates) + ' / ' + cash(a.tuition)],
     [
       '再教育中',
       a.cohort
-        ? a.cohort.people.toLocaleString('ja-JP') +
-          ' 人 ・ ' +
-          date(a.cohort.due) +
-          ' 修了予定'
+        ? headcount(a.cohort.people) + ' ・ ' + date(a.cohort.due) + ' 修了予定'
         : 'なし',
     ],
     [

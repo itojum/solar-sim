@@ -40,9 +40,12 @@ it('prices local terms once, fulfills an actual recurrent order and renegotiates
   q.productionCost![i] = 80
   w.day = terms.next
   commerce(w)
-  expect(q.stock[i] - before).toBe(terms.quantity)
-  expect(supply - p.stock[i]).toBe(terms.quantity)
+  // One month's use in total: the contract lot, and the rest at spot.
+  expect(q.stock[i] - before).toBe(300)
+  expect(supply - p.stock[i]).toBe(300)
+  expect(terms.quantity).toBeLessThan(300)
   expect(terms.unitPrice).toBe(price)
+  expect(terms.delivered).toBe(300 + terms.quantity)
   expect(terms.delivered).toBe(terms.ordered)
   w.day = terms.expires
   commerce(w)
@@ -50,10 +53,48 @@ it('prices local terms once, fulfills an actual recurrent order and renegotiates
   expect(terms.expires).toBe(w.day + 360)
   expect(terms.unitPrice).toBeGreaterThan(price)
 })
+it('sells more than the contract to a partner that is still short, without touching the contract', () => {
+  const { w, p, q, i, terms } = pair()
+  q.stock[i] = 2000
+  p.stock[i] = 20000
+  const before = q.stock[i],
+    supply = p.stock[i],
+    { delivered, unitPrice, quantity } = terms
+  w.day = terms.next
+  commerce(w)
+  const bought = q.stock[i] - before
+  expect(bought).toBeGreaterThan(quantity)
+  expect(supply - p.stock[i]).toBeCloseTo(bought)
+  expect(terms).toMatchObject({ unitPrice, quantity })
+  expect(terms.delivered).toBe(delivered + quantity)
+  // The contract price no longer covers the cost. The extra lot still sells
+  // at the spot price, and the contract still counts a missed delivery.
+  p.price[i] = unitPrice + 1
+  q.stock[i] = 2000
+  w.day = terms.next
+  commerce(w)
+  expect(q.stock[i]).toBeGreaterThan(2000)
+  expect(terms.misses).toBe(1)
+  expect(terms.delivered).toBe(delivered + quantity)
+})
+it('refills a depleted store beyond a contract that already covers the monthly order', () => {
+  const { w, p, q, i, terms } = pair()
+  terms.quantity = 0.22 * q.target[i]
+  q.stock[i] = 0
+  q.used[i] = 0.3 * q.target[i]
+  p.stock[i] = p.target[i] = 10 * q.target[i]
+  q.price[i] = 80
+  q.productionCost![i] = 80
+  w.day = terms.next
+  commerce(w)
+  expect(q.stock[i]).toBeGreaterThan(terms.quantity * 1.5)
+  expect(q.stock[i]).toBeLessThanOrEqual(0.68 * q.target[i])
+})
 it('does not create supply, ship at a loss or retain a cancelled order', () => {
   const { w, a, p, q, i, terms } = pair()
   const before = q.stock[i]
-  p.price[i] = terms.unitPrice + 1
+  // Dearer than the buyer's bid, so neither the contract nor a spot sale pays.
+  p.price[i] = 100
   for (let n = 0; n < 6; n++) {
     w.day = terms.next
     commerce(w)

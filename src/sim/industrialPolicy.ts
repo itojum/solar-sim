@@ -5,6 +5,7 @@ import { settleBusiness } from './business'
 import { installed } from './industry'
 import { updateProductionCost } from './costing'
 import { sellOutput } from './sales'
+import { basicServices } from './stability'
 import { material } from './materialId'
 import {
   buyMaterial,
@@ -68,6 +69,8 @@ export function reviewRecovery(w: World, f: Faction, homes: Base[]) {
 // Repairing an empty one takes far less and can still go ahead.
 function choose(b: Base, f: Faction, day: number, repairs = false) {
   const planned = b.factoryProjects ?? []
+  // A robotic mine first secures its power and starts to export.
+  if (b.kit && b.unmanned && !basicServices(b)) return
   if (b.kit && !b.factories!.includes(kiln))
     return planned.length || repairs ? undefined : design(b, kiln)
   const p = b.plant!

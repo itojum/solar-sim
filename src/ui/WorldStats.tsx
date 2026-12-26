@@ -1,19 +1,17 @@
+import { Note } from './Note'
 import { industryNames } from '../data/industries'
-import { useMarkers } from './graphMarkers'
 import { LaborStats } from './LaborStats'
 import { Living } from './Living'
 import { Combo } from './Combo'
-import { useEffect, useMemo, useRef, useState } from 'react'
-import uPlot from 'uplot'
-import 'uplot/dist/uPlot.min.css'
+import { useMemo, useState } from 'react'
+import { LineChart, type Line } from './LineChart'
+import { creditAmount, fineAmount, headcount, percentPoints } from './credits'
 import {
   ChevronRight,
   Orbit,
   UsersRound,
   ChartNoAxesCombined,
-  Factory,
   Flag,
-  Swords,
 } from 'lucide-react'
 import type { Save } from '../worker/types'
 import type { World } from '../sim/types'
@@ -23,7 +21,10 @@ import { worldCpi } from '../sim/cpi'
 import { annualNote, recentNote, indicatorsFor, priceNote } from './indicators'
 import { stats } from '../sim/economy'
 import { entities, productSummary } from './accountData'
-import { amount, date, events, FlagName, names, planets } from './common'
+import { date, events, FlagName, names, planets } from './common'
+import { pageSize, usePages } from './Pages'
+import { Part } from './Part'
+import { MetricPicker } from './MetricPicker'
 import './worldStats.css'
 
 type Props = {
@@ -39,25 +40,12 @@ const cyan = '#60dafa',
   gold = '#ffbd73',
   green = '#65e2b7',
   pink = '#fa907e'
-const format = new Intl.NumberFormat('ja-JP', { maximumFractionDigits: 3 })
 const baseNote =
   'IMFの2026年世界名目GDP推計を基に、開始時の地球のGDPを約128.00兆Crに設定しています。'
-const tiny = new Intl.NumberFormat('ja-JP', { maximumSignificantDigits: 4 })
-const precise = (n: number) =>
-  Math.abs(n) < 1 ? tiny.format(n) : format.format(n)
-const compact = (v: number | null | undefined) =>
-  v == null
-    ? '―'
-    : Math.abs(v) >= 1e16
-      ? (v / 1e16).toFixed(2) + '京'
-      : Math.abs(v) >= 1e12
-        ? (v / 1e12).toFixed(2) + '兆'
-        : Math.abs(v) < 1000
-          ? precise(v)
-          : amount(v)
-const exact = (v: number | null | undefined) => (v == null ? '―' : precise(v))
+const compact = creditAmount
+const exact = fineAmount
 const pct = (v: number | null | undefined) =>
-  v == null ? '―' : (v > 0 ? '+' : '') + exact(v) + '%'
+  v == null ? '―' : (v >= 0.005 ? '+' : '') + percentPoints(v)
 const cutoff = (w: World, years: number) =>
   years ? w.day - years * YEAR : -Infinity
 const sum = (record?: Record<string, number>, offEarth = false) => {
@@ -71,12 +59,23 @@ const growth = (n: number | null, p?: number | null) =>
 
 // Retain a lookback before the visible interval. A moving index keeps annual
 // comparisons linear, including sparse years and intervention-day samples.
-function history(save: Save, years: number, offEarth: boolean) {
+// Charts stop at the last closing, the date of the GDP and price lines beside
+// them; the overview reads the present day.
+function history(
+  save: Save,
+  years: number,
+  offEarth: boolean,
+  closing = false,
+) {
   const w = save.world,
     start = cutoff(w, years)
   const rows: { day: number; pop: number | null; deltaPop: number | null }[] =
     []
   let prev = 0
+  const end =
+    closing && w.accountsDay != null && w.accountsDay > START_DAY
+      ? w.accountsDay
+      : w.day
   function append(day: number, pop: number | null) {
     if (day <= (rows.at(-1)?.day ?? -Infinity)) return
     const target = day - YEAR
@@ -90,7 +89,7 @@ function history(save: Save, years: number, offEarth: boolean) {
     rows.push({ day, pop, deltaPop: growth(pop, prior?.pop) })
   }
   for (const s of save.series) {
-    if (s.day < start - YEAR - 32 || s.day >= w.day) continue
+    if (s.day < start - YEAR - 32 || s.day > end || s.day >= w.day) continue
     const residents =
       sum(s.population, offEarth) ??
       (!offEarth && Object.keys(s.data).length
@@ -98,11 +97,17 @@ function history(save: Save, years: number, offEarth: boolean) {
         : null)
     append(s.day, residents)
   }
-  append(w.day, sum(bodyPopulation(w), offEarth))
+  if (end >= w.day || !rows.length)
+    append(w.day, sum(bodyPopulation(w), offEarth))
   return rows.filter((r) => r.day >= start)
 }
 const percentage = (n?: number) => (n == null ? null : 100 * n)
-function economics(save: Save, years: number, off: boolean, averaged: boolean) {
+export function economics(
+  save: Save,
+  years: number,
+  off: boolean,
+  averaged: boolean,
+) {
   const w = save.world,
     rate = w.usdPerCr ?? 1
   let nominal = 0,
@@ -232,123 +237,52 @@ function Graph({
   title: string
   rate: boolean
 }) {
-  const node = useRef<HTMLDivElement>(null)
-  const [hover, select] = useState<number>()
-  const point: Row | undefined = rows[hover ?? -1] ?? rows.at(-1)
-  const ready = useMemo(
-    () =>
-      rows.filter((r) => lines.some(([field]) => r[field] != null)).length > 1,
+  const { days, drawn } = useMemo(
+    () => ({
+      days: rows.map((r) => r.day),
+      drawn: lines.map<Line>(([field, label, color]) => ({
+        key: field,
+        name: label,
+        label,
+        color,
+        values: rows.map((r) => r[field] ?? null),
+      })),
+    }),
     [rows, lines],
   )
-  const historyPlugins = useMarkers()
-  useEffect(() => {
-    const el = node.current
-    if (!el || !ready) return
-    const axis = {
-      stroke: '#a7bed3',
-      font: '12px sans-serif',
-      ticks: { show: false },
-      grid: { stroke: '#25384c', width: 1 },
-    }
-    const size = () => ({ width: el.clientWidth, height: el.clientHeight })
-    const plot = new uPlot(
-      {
-        plugins: historyPlugins,
-        ...size(),
-        legend: { show: false },
-        scales: { x: { time: false } },
-        axes: [
-          { ...axis, space: 98, values: (_, xs) => xs.map((x) => date(x)) },
-          {
-            ...axis,
-            size: 98,
-            space: 44,
-            values: (_, ys) => {
-              const strings = ys.map((y) =>
-                rate ? exact(y) + '%' : compact(y),
-              )
-              if (new Set(strings).size === ys.length) return strings
-              const max = Math.max(...ys.map(Math.abs))
-              const scale =
-                max >= 1e12 ? 1e12 : max >= 1e8 ? 1e8 : max >= 1e4 ? 1e4 : 1
-              const suffix = rate
-                ? '%'
-                : scale === 1e12
-                  ? '兆'
-                  : scale === 1e8
-                    ? '億'
-                    : scale === 1e4
-                      ? '万'
-                      : ''
-              return ys.map((y) => Number((y / scale).toPrecision(9)) + suffix)
-            },
-          },
-        ],
-        cursor: { drag: { x: false, y: false }, points: { size: 6 } },
-        series: [
-          {},
-          ...lines.map(([, label, stroke]) => ({
-            label,
-            stroke,
-            width: 2,
-            points: { show: rows.length < 5, size: 5 },
-          })),
-        ],
-        hooks: { setCursor: [(p) => select(p.cursor.idx ?? undefined)] },
-      },
-      [
-        rows.map((r) => r.day),
-        ...lines.map(([field]) => rows.map((r) => r[field] ?? null)),
-      ],
-      el,
-    )
-    const observer = new ResizeObserver(() => plot.setSize(size()))
-    observer.observe(el)
-    return () => {
-      observer.disconnect()
-      plot.destroy()
-    }
-  }, [historyPlugins, rows, lines, rate, ready])
+  const people = lines === population,
+    index = lines === prices
   return (
-    <section className="wsGraph">
-      <div className="wsHeading">
-        <b>{title}</b>
-        {point && <time>{date(point.day)}</time>}
-      </div>
-      <div className="wsLegend">
-        {lines.map(([field, label, c]) => (
-          <span key={field} style={{ color: c }}>
-            {label}{' '}
-            <strong>
-              {!point
-                ? '―'
-                : rate
-                  ? pct(point[field])
-                  : point[field] == null
-                    ? '―'
-                    : exact(point[field])}
-            </strong>
-          </span>
-        ))}
-      </div>
-      {ready ? (
-        <div ref={node} className="an-chart" aria-label={title} />
-      ) : (
-        <div className="wsWaiting">
-          <small>
-            {rate
-              ? '約1年前と比較できる記録が2点そろうと推移を表示します。'
-              : lines === tradeLines
-                ? '30日ごとに国際貿易額を集計し、2点目から推移を表示します。'
-                : lines === economy
-                  ? '30日ごとにGDPを集計し、2点目から推移を表示します。'
-                  : lines === prices
-                    ? '物価の記録が2回分そろうと推移を表示します。'
-                    : '次の記録から人口の変化を表示します。'}
-          </small>
-        </div>
-      )}
-    </section>
+    <LineChart
+      title={title}
+      days={days}
+      lines={drawn}
+      format={(n) =>
+        rate
+          ? pct(n)
+          : people
+            ? headcount(n)
+            : index
+              ? exact(n)
+              : compact(n) + ' Cr'
+      }
+      suffix={rate ? '%' : ''}
+      points={rate}
+      integer={people}
+      close={index}
+      gap={rate ? '1年前の記録がなく比較できません' : undefined}
+      waiting={
+        rate
+          ? '約1年前と比較できる記録が2点そろうと推移を表示します。'
+          : lines === tradeLines
+            ? '30日ごとに国際貿易額を集計し、2点目から推移を表示します。'
+            : lines === economy
+              ? '30日ごとにGDPを集計し、2点目から推移を表示します。'
+              : lines === prices
+                ? '物価の記録が2回分そろうと推移を表示します。'
+                : '次の記録から人口の変化を表示します。'
+      }
+    />
   )
 }
 type Scope = 'nation' | 'body'
@@ -410,7 +344,12 @@ function Leaderboard({
       b.population - a.population,
   )
   const peak = Math.max(1e-12, ...rows.map((r) => Math.abs(r[field] ?? 0)))
-  const selected = short ? sorted.slice(0, 5) : sorted
+  const {
+    rows: paged,
+    page,
+    pager,
+  } = usePages(sorted, (nation ? '国家' : '天体') + 'の順位', index)
+  const selected = short ? sorted.slice(0, 5) : paged
   const unit =
     index === 0 ? '人' : index === 4 ? '拠点' : index === 5 ? ' / 日' : ' Cr'
   return (
@@ -419,9 +358,7 @@ function Leaderboard({
         <b>
           {nation ? '国家' : '天体'}別 {labels[index]}
         </b>
-        <span>
-          {short ? '上位' + selected.length + '件' : '全' + rows.length + '件'}
-        </span>
+        {short ? <span>上位{selected.length}件</span> : pager}
       </div>
       {!rows.some((row) => row[field] != null) && (
         <p className="an-note">この指標は初回のGDP集計後に表示します。</p>
@@ -433,7 +370,7 @@ function Leaderboard({
             key={row.id}
             onClick={() => (nation ? goNation : goBody)(row.id)}
           >
-            <small>{value == null ? '―' : i + 1}</small>
+            <small>{value == null ? '―' : page * pageSize + i + 1}</small>
             {nation ? (
               <FlagName f={w.factions[row.id]} />
             ) : (
@@ -465,7 +402,7 @@ function Leaderboard({
     </section>
   )
 }
-function IndustryMix({ save, years }: { save: Save; years: number }) {
+export function IndustryMix({ save, years }: { save: Save; years: number }) {
   const start = cutoff(save.world, years)
   const points = save.series.filter((s) => s.mix && s.day >= start)
   const colors = [
@@ -573,13 +510,18 @@ function IndustryMix({ save, years }: { save: Save; years: number }) {
   )
 }
 
+const overviewCharts = ['人口', 'GDP', '物価指数', 'インフレ率', '産業別の構成']
 function Overview(props: View & { charts: boolean }) {
   const { save, charts } = props,
     years = charts ? props.years : 1,
     w = save.world
   const [off, without] = useState(false),
-    [rate, asRate] = useState(false)
-  const rows = useMemo(() => history(save, years, off), [save, years, off])
+    [rate, asRate] = useState(false),
+    [chart, setChart] = useState(0)
+  const rows = useMemo(
+    () => history(save, years, off, charts),
+    [save, years, off, charts],
+  )
   const macro = useMemo(
     () => economics(save, charts ? years : 2, off, !!props.averaged),
     [save, charts, years, off, props.averaged],
@@ -602,6 +544,13 @@ function Overview(props: View & { charts: boolean }) {
   return (
     <>
       <div className="an-tools">
+        {charts && (
+          <MetricPicker
+            labels={overviewCharts}
+            value={chart}
+            onChange={setChart}
+          />
+        )}
         <div className="an-switch">
           {['太陽系全体', '地球を除く'].map((t, i) => (
             <button
@@ -613,7 +562,7 @@ function Overview(props: View & { charts: boolean }) {
             </button>
           ))}
         </div>
-        {charts && (
+        {charts && chart < 2 && (
           <div className="an-switch">
             {['実数', '前年比'].map((t, i) => (
               <button
@@ -626,152 +575,171 @@ function Overview(props: View & { charts: boolean }) {
             ))}
           </div>
         )}
-        <time>{date(w.day)}</time>
+        {!charts && <time>{date(w.day)} 現在</time>}
       </div>
-      {!charts && <Living bases={bases} rate={w.usdPerCr ?? 1} />}
-      {!charts && (
-        <div className="wsTiles wsPeople">
-          {(
-            [
-              [UsersRound, '居住人口', compact(now.pop) + ' 人', now.deltaPop],
+      <Part name={charts ? '' : '概況'}>
+        {!charts && <Living bases={bases} rate={w.usdPerCr ?? 1} />}
+        {!charts && (
+          <div className="wsTiles wsPeople">
+            {(
               [
-                ChartNoAxesCombined,
-                '名目GDP',
-                compact(now.gdp) + ' Cr',
-                now.deltaGDP == null
-                  ? '名目成長率 未集計'
-                  : '名目成長率 ' + pct(now.deltaGDP),
-              ],
-              [
-                ChartNoAxesCombined,
-                '実質GDP',
-                compact(now.real) + ' Cr',
-                now.deltaReal == null
-                  ? '実質成長率 未集計'
-                  : '実質成長率 ' + pct(now.deltaReal),
-              ],
-              [
-                UsersRound,
-                '1人当たり名目GDP',
-                denominator && now.gdp != null
-                  ? exact(now.gdp / denominator) + ' Cr'
-                  : '―',
-                '年換算',
-              ],
-              [Orbit, '稼働拠点', bases.length + ' 拠点', bodies + ' 天体'],
-              [
-                Flag,
-                '拠点保有国',
-                nations + ' か国',
-                off ? '地球外' : '太陽系全体',
-              ],
-            ] as const
-          ).map(([Icon, title, value, change]) => (
-            <div key={title}>
-              <span>
-                <Icon size={15} />
-                {title}
-              </span>
-              <b>{value}</b>
-              <small
-                style={{
-                  color:
-                    typeof change === 'number'
-                      ? change < 0
-                        ? pink
-                        : green
-                      : undefined,
-                }}
-              >
-                {typeof change === 'string' ? change : '前年比 ' + pct(change)}
-              </small>
+                [
+                  UsersRound,
+                  '居住人口',
+                  compact(now.pop) + ' 人',
+                  now.deltaPop,
+                ],
+                [
+                  ChartNoAxesCombined,
+                  '名目GDP',
+                  compact(now.gdp) + ' Cr',
+                  now.deltaGDP == null
+                    ? '名目成長率 未集計'
+                    : '名目成長率 ' + pct(now.deltaGDP),
+                ],
+                [
+                  ChartNoAxesCombined,
+                  '実質GDP',
+                  compact(now.real) + ' Cr',
+                  now.deltaReal == null
+                    ? '実質成長率 未集計'
+                    : '実質成長率 ' + pct(now.deltaReal),
+                ],
+                [
+                  UsersRound,
+                  '1人当たり名目GDP',
+                  denominator && now.gdp != null
+                    ? exact(now.gdp / denominator) + ' Cr'
+                    : '―',
+                  '年換算',
+                ],
+                [Orbit, '稼働拠点', bases.length + ' 拠点', bodies + ' 天体'],
+                [
+                  Flag,
+                  '拠点保有国',
+                  nations + ' か国',
+                  off ? '地球外' : '太陽系全体',
+                ],
+              ] as const
+            ).map(([Icon, title, value, change]) => (
+              <div key={title}>
+                <span>
+                  <Icon size={15} />
+                  {title}
+                </span>
+                <b>{value}</b>
+                <small
+                  style={{
+                    color:
+                      typeof change === 'number'
+                        ? change < 0
+                          ? pink
+                          : green
+                        : undefined,
+                  }}
+                >
+                  {typeof change === 'string'
+                    ? change
+                    : '前年比 ' + pct(change)}
+                </small>
+              </div>
+            ))}
+          </div>
+        )}
+        {!charts && (
+          <div className="wsTiles wsPrices">
+            <div>
+              <span>消費者物価指数（CPI）</span>
+              <b>{compact(now.cpi)}</b>
+              <small>2026年の地球＝100</small>
             </div>
-          ))}
-        </div>
-      )}
-      {!charts && (
-        <div className="wsTiles wsPrices">
-          <div>
-            <span>消費者物価指数（CPI）</span>
-            <b>{compact(now.cpi)}</b>
-            <small>2026年の地球＝100</small>
+            <div>
+              <span>GDPデフレーター</span>
+              <b>{compact(now.deflator)}</b>
+              <small>名目GDP ÷ 実質GDP × 100</small>
+            </div>
           </div>
-          <div>
-            <span>インフレ率</span>
-            <b>{now.inflation == null ? '未集計' : pct(now.inflation)}</b>
-            <small>CPIの前年比</small>
-          </div>
-          <div>
-            <span>GDPデフレーター</span>
-            <b>{compact(now.deflator)}</b>
-            <small>名目GDP ÷ 実質GDP × 100</small>
-          </div>
-        </div>
-      )}
-      {charts ? (
-        <div className="wsPair" key={[off, rate, years].join('-')}>
+        )}
+        {charts && chart === 0 && (
           <Graph
             rows={rows}
             rate={rate}
             lines={rate ? popChange : population}
             title={rate ? '人口増加率（前年比）' : '人口の推移（人）'}
           />
+        )}
+        {charts && chart === 1 && (
           <Graph
             rows={macro.rows}
             rate={rate}
             lines={rate ? gdpChange : economy}
             title={rate ? 'GDP成長率（前年比）' : 'GDPの推移（年換算・Cr）'}
           />
+        )}
+        {charts && chart === 2 && (
           <Graph
             rows={macro.rows}
             rate={false}
             lines={prices}
             title="物価指数（2026年＝100）"
           />
+        )}
+        {charts && chart === 3 && (
           <Graph
             rows={macro.rows}
             rate={true}
             lines={inflation}
             title="インフレ率（前年比）"
           />
-        </div>
-      ) : (
-        !off && (
-          <div className="wsPair wsOverviewShares">
-            <Shares w={w} goNation={props.goNation} nominal={false} />
-            <Shares w={w} goNation={props.goNation} nominal />
-          </div>
-        )
-      )}
-      {charts && !off && <IndustryMix save={save} years={years} />}
-      <p className="an-note">
-        人口は軌道拠点を含む居住者数です。GDPは30日分の付加価値を年換算します。実質額は財と8種のサービスを共通の基準価格で、研究・大学支出を各拠点のCPIで評価します。人口は約1年前の記録と比較します。
-        {props.averaged ? annualNote : recentNote}
-        {priceNote}
-        {baseNote}
-      </p>
-      {charts ? null : !off ? (
-        <div className="wsPair">
-          <Leaderboard
-            {...props}
-            scope="nation"
-            index={now.gdp == null ? 0 : 1}
-            short
-          />
-          <Leaderboard {...props} scope="body" index={0} short />
-        </div>
-      ) : (
-        <div className="wsBodyLinks">
-          {Array.from(new Set(bases.map((b) => b.bodyId)), (id) => (
-            <button
-              key={id}
-              className="an-action"
-              onClick={() => props.goBody(id)}
-            >
-              {names[id]} <ChevronRight size={14} />
-            </button>
+        )}
+        {charts &&
+          chart === 4 &&
+          (off ? (
+            <p className="an-note">
+              産業構成は太陽系全体の記録だけがあります。
+            </p>
+          ) : (
+            <IndustryMix save={save} years={years} />
           ))}
-        </div>
+        <Note>
+          人口は軌道拠点を含む居住者数です。GDPは30日分の付加価値を年換算します。実質額は財と8種のサービスを世界の前年の平均価格で（連鎖方式）、研究・大学支出と商業・運輸の付加価値を各拠点のCPIで評価します。人口は約1年前の記録と比較します。
+          {props.averaged ? annualNote : recentNote}
+          {priceNote}
+          {baseNote}
+        </Note>
+      </Part>
+      {!charts && (
+        <Part name="国別・天体別">
+          {!off && (
+            <div className="wsPair wsOverviewShares">
+              <Shares w={w} goNation={props.goNation} nominal={false} />
+              <Shares w={w} goNation={props.goNation} nominal />
+            </div>
+          )}
+          {!off ? (
+            <div className="wsPair">
+              <Leaderboard
+                {...props}
+                scope="nation"
+                index={now.gdp == null ? 0 : 1}
+                short
+              />
+              <Leaderboard {...props} scope="body" index={0} short />
+            </div>
+          ) : (
+            <div className="wsBodyLinks">
+              {Array.from(new Set(bases.map((b) => b.bodyId)), (id) => (
+                <button
+                  key={id}
+                  className="an-action"
+                  onClick={() => props.goBody(id)}
+                >
+                  {names[id]} <ChevronRight size={14} />
+                </button>
+              ))}
+            </div>
+          )}
+        </Part>
       )}
     </>
   )
@@ -795,7 +763,6 @@ function Rankings(props: View) {
             ))}
           </Combo>
         </label>
-        <span>行を選択すると対象の詳細を開きます</span>
       </div>
       <div className="wsPair">
         <Leaderboard {...props} scope="nation" index={index} />
@@ -830,6 +797,13 @@ function Production(props: View) {
     }
     return { ...summary, turnover, gross, customs, added }
   }, [w])
+  const industries = usePages(industry, '産業')
+  const value = (p: (typeof items)[number]) => (trade ? p.exports : p.gross)
+  const goods = usePages(
+    [...items].sort((a, b) => value(b) - value(a)),
+    '品目',
+    trade,
+  )
   if (w.accountsDay === undefined || w.accountsDay === START_DAY)
     return (
       <>
@@ -848,18 +822,9 @@ function Production(props: View) {
         </div>
       </>
     )
-  const value = (p: (typeof items)[number]) => (trade ? p.exports : p.gross)
-  const sorted = [...items].sort((a, b) => value(b) - value(a))
-  const max = value(sorted[0]) || 1
+  const max = Math.max(...items.map(value)) || 1
   return (
     <>
-      <div className="an-tools">
-        <strong>
-          <Factory size={17} /> 太陽系の生産と国際貿易
-        </strong>
-        <span>選択期間・年換算額（Cr）</span>
-        <time>{date(w.accountsDay)} 集計</time>
-      </div>
       <div className="wsTiles">
         {[
           ['総生産額', gross],
@@ -869,7 +834,7 @@ function Production(props: View) {
           ['関税収入', customs],
         ].map(([title, n]) => (
           <div key={title}>
-            <span>{title}</span>
+            <span>{title}（年換算 Cr）</span>
             <b>{money(Number(n))}</b>
           </div>
         ))}
@@ -878,6 +843,7 @@ function Production(props: View) {
         <section>
           <div className="wsHeading">
             <b>産業別の生産額と付加価値</b>
+            {industries.pager}
           </div>
           <div className="an-scroll wsScroll">
             <table>
@@ -890,7 +856,7 @@ function Production(props: View) {
                 </tr>
               </thead>
               <tbody>
-                {industry.map((g) => (
+                {industries.rows.map((g) => (
                   <tr key={g.name}>
                     <td>{g.name}</td>
                     <td>{money(g.gross)}</td>
@@ -918,6 +884,7 @@ function Production(props: View) {
                 </button>
               ))}
             </div>
+            {goods.pager}
           </div>
           <div className="an-scroll wsScroll">
             <table>
@@ -930,7 +897,7 @@ function Production(props: View) {
                 </tr>
               </thead>
               <tbody>
-                {sorted.map((p) => (
+                {goods.rows.map((p) => (
                   <tr key={p.id}>
                     <td>{p.name}</td>
                     <td>
@@ -952,13 +919,9 @@ function Production(props: View) {
           </div>
         </section>
       </div>
-      <p className="an-note">
-        生産と貿易の内訳はゲーム内通貨（Cr）で表示しています。国際貿易額は各国の輸出額の合計です。輸入額と関税は加算せず、同じ取引を1回だけ数えます。
-      </p>
-      <div className="wsPair">
-        <Leaderboard {...props} scope="nation" index={6} short />
-        <Leaderboard {...props} scope="body" index={6} short />
-      </div>
+      <Note>
+        国際貿易額は各国の輸出額の合計です。輸入額と関税は加算せず、同じ取引を1回だけ数えます。国・天体別の順位は「一覧・順位」にあります。
+      </Note>
     </>
   )
 }
@@ -971,7 +934,6 @@ function Relations({
 }: View & { detail: boolean }) {
   const w = save.world
   const [filter, pick] = useState('all')
-  const [page, move] = useState(0)
   const entries = useMemo(() => {
     const start = cutoff(w, years)
     return w.chronicle
@@ -994,9 +956,9 @@ function Relations({
         .sort((a, b) => b.metrics[2] - a.metrics[2]),
     [w],
   )
-  const size = 24,
-    last = Math.max(0, Math.ceil(rows.length / size) - 1)
-  const current = Math.min(last, page)
+  const records = usePages(rows, '記録', filter)
+  const nations = usePages(factions, '国家')
+  const wars = usePages(w.wars, '戦争')
   const nation = (id: string) =>
     w.factions[id] && (
       <button onClick={() => goNation(id)}>
@@ -1007,17 +969,7 @@ function Relations({
     <>
       {detail && (
         <>
-          <div className="an-tools">
-            <strong>
-              <Swords size={17} /> 紛争と独立
-            </strong>
-            <span>{years ? '直近' + years + '年間' : '全期間'}の記録</span>
-          </div>
           <div className="wsTiles">
-            <div>
-              <span>交戦中</span>
-              <b style={{ color: pink }}>{w.wars.length} 件</b>
-            </div>
             {(['war', 'peace', 'capture', 'independence'] as const).map(
               (kind) => (
                 <div key={kind}>
@@ -1029,6 +981,7 @@ function Relations({
           </div>
         </>
       )}
+      {detail && wars.pager}
       {detail && w.wars.length > 0 && (
         <div className="an-scroll">
           <table>
@@ -1044,7 +997,7 @@ function Relations({
               </tr>
             </thead>
             <tbody>
-              {w.wars.map((s) => {
+              {wars.rows.map((s) => {
                 const b = w.bases[s.targetId]
                 return (
                   <tr key={s.shipId}>
@@ -1075,10 +1028,7 @@ function Relations({
             <Combo
               aria-label="出来事の種類"
               value={filter}
-              onChange={(e) => {
-                pick(e.target.value)
-                move(0)
-              }}
+              onChange={(e) => pick(e.target.value)}
             >
               <option value="all">すべて</option>
               {(
@@ -1089,12 +1039,13 @@ function Relations({
                 </option>
               ))}
             </Combo>
+            {records.pager}
           </div>
-          <div className="wsScroll">
+          <div>
             {rows.length === 0 && (
               <p className="an-note">指定期間の記録はありません。</p>
             )}
-            {rows.slice(current * size, (current + 1) * size).map((e, i) => (
+            {records.rows.map((e, i) => (
               <div className="wsRecord" key={i}>
                 <time>{date(e.day)}</time>
                 <span style={{ color: events[e.kind][2] }}>
@@ -1109,25 +1060,6 @@ function Relations({
               </div>
             ))}
           </div>
-          {last > 0 && (
-            <div className="an-tools">
-              <button
-                className="an-action"
-                disabled={!current}
-                onClick={() => move(current - 1)}
-              >
-                前へ
-              </button>
-              {current + 1} / {last + 1}
-              <button
-                className="an-action"
-                disabled={current >= last}
-                onClick={() => move(current + 1)}
-              >
-                次へ
-              </button>
-            </div>
-          )}
         </section>
       )}
       {!detail && (
@@ -1135,6 +1067,7 @@ function Relations({
           <div className="wsHeading">
             <b>技術水準と軍事力</b>
             <span>各分野の最高レベルは5</span>
+            {nations.pager}
           </div>
           <div className="an-scroll wsScroll">
             <table className="wsTech">
@@ -1149,7 +1082,7 @@ function Relations({
                 </tr>
               </thead>
               <tbody>
-                {factions.map(({ f, metrics }) => (
+                {nations.rows.map(({ f, metrics }) => (
                   <tr key={f.id}>
                     <td>{nation(f.id)}</td>
                     <td>
@@ -1229,9 +1162,9 @@ function TradeHistory({ save, years }: View) {
         rate={false}
         title="国際貿易額の推移（年換算・Cr）"
       />
-      <p className="an-note">
+      <Note>
         各天体の国際輸出額を合計します。輸入額や関税は加算せず、1回の取引を一度だけ数えます。
-      </p>
+      </Note>
     </>
   )
 }

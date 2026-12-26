@@ -107,6 +107,50 @@ it('funds credit, limits retraining to available workers and writes off a failed
   expect(a.defaults).toBeGreaterThan(0)
   expect(a.graduates).toBe(20)
 })
+it('does not lend again to a firm that defaulted until its profits cover the loss', () => {
+  const w = createWorld(2026),
+    b = w.bases.b0,
+    f = w.factions.f0
+  const base = {
+    state: '稼働' as const,
+    rate: 1,
+    profit: 100,
+    reserves: 1e6,
+    losses: 0,
+    reason: '',
+    workers: 1,
+    capacity: 1,
+  }
+  const plant = {
+    ...base,
+    state: '減産' as '減産' | '閉鎖',
+    profit: -1,
+    reserves: 0,
+    capacity: 1e4,
+    losses: 1,
+  }
+  delete b.institutions
+  b.businesses = { '金融・保険': base, 工場: plant }
+  const a = accounts(b)
+  institutions(w, b, f)
+  const lent = a.loan!.balance
+  // Closing with the loan outstanding writes it off.
+  plant.state = '閉鎖'
+  institutions(w, b, f)
+  expect(a.loan).toBeUndefined()
+  expect(b.businesses.工場.badDebt).toBe(lent)
+  plant.state = '減産'
+  plant.reserves = 0
+  institutions(w, b, f)
+  expect(a.loan).toBeUndefined()
+  // Earning back less than the loss is not enough.
+  plant.profit = 0.6 * lent
+  institutions(w, b, f)
+  expect(a.loan).toBeUndefined()
+  institutions(w, b, f)
+  expect(b.businesses.工場.badDebt).toBeUndefined()
+  expect(a.loan?.borrower).toBe('工場')
+})
 it('holds the research appropriation at zero through annual closings and restores autonomous funding', () => {
   const w = createWorld(2026),
     f = w.factions.f0

@@ -1,0 +1,120 @@
+import { services } from './services'
+import { consumerIndex } from './cpi'
+import type { Base, World } from './types'
+
+// Annual chain-linked volumes (Laspeyres). A year's quantities are valued at
+// the world's average prices of the year before, then linked to the opening
+// level. A fixed basket would keep giving an industry the weight it had
+// centuries ago, however cheap its output has become since.
+// Prices are common to all countries. Figures stay additive, and the swings of
+// a single country's prices do not pile up in its series.
+export type Chain = {
+  // Average prices of the previous twelve closings: 40 outputs, 40 inputs,
+  // 8 services, research and trade.
+  price: number[]
+  // Opening-price value of one unit of money at those prices.
+  factor: number
+  months: number
+  // This year's quality-adjusted quantities, and what they were worth.
+  volume: number[]
+  value: number[]
+}
+const goods = 40,
+  service = 2 * goods,
+  research = service + services.length,
+  trade = research + 1,
+  size = trade + 1
+export const tradeIndex = trade
+const zeros = () => Array<number>(size).fill(0)
+
+export function chainOf(w: World): Chain {
+  const c = (w.chain ??= {
+    price: [...w.basePrices!, ...w.basePrices!, ...w.serviceBasePrices!, 1, 1],
+    factor: 1,
+    months: 0,
+    volume: zeros(),
+    value: zeros(),
+  })
+  // Saves from before trade was recorded. It enters at the opening price level.
+  if (c.price.length < size) {
+    c.price.push(1 / c.factor)
+    c.volume.push(0)
+    c.value.push(0)
+  }
+  return c
+}
+// Opening-price value of one unit of each good, service and research.
+export function realPrices(w: World) {
+  const { price, factor } = chainOf(w)
+  const real = price.map((v) => v * factor)
+  return {
+    output: real.slice(0, goods),
+    input: real.slice(goods, service),
+    service: real.slice(service, research),
+    research: real[research],
+    trade: real[trade],
+  }
+}
+
+export function recordVolumes(w: World, b: Base) {
+  const c = chainOf(w),
+    p = b.plant!
+  const add = (i: number, volume: number, value: number) => {
+    c.volume[i] += volume
+    c.value[i] += value
+  }
+  for (let i = 0; i < goods; i++) {
+    add(i, p.made[i] * (p.outputGrade?.[i] ?? 1), p.made[i] * p.price[i])
+    add(
+      goods + i,
+      p.inputs[i] * (p.inputGrade?.[i] ?? 1),
+      p.inputs[i] * p.price[i],
+    )
+  }
+  if (b.serviceMarket)
+    for (let i = 0; i < services.length; i++) {
+      const m = b.serviceMarket[services[i]]
+      add(
+        service + i,
+        (m.served - m.remoteIn + m.remoteOut) * (m.quality ?? 1),
+        (m.served - m.remoteIn) * m.price + m.remoteIncome,
+      )
+    }
+  const spent = b.academy?.spent ?? 0
+  add(research, (spent * 100) / (consumerIndex(b) || 100), spent)
+}
+
+// After twelve closings, move to the average prices of the year just ended.
+// The new factor values that year the same as the old prices did, so the
+// series has no step.
+export function linkYear(w: World) {
+  const c = w.chain
+  if (!c || ++c.months < 12) return
+  let real = 0,
+    nominal = 0,
+    used = 0,
+    bought = 0
+  for (let i = 0; i < size; i++) {
+    const volume = c.volume[i] * c.price[i] * c.factor
+    if (i >= goods && i < service) {
+      used += volume
+      bought += c.value[i]
+    } else {
+      real += volume
+      nominal += c.value[i]
+    }
+  }
+  const link = (real - used) / (nominal - bought)
+  if (link > 0 && Number.isFinite(link)) {
+    for (let i = 0; i < size; i++)
+      c.price[i] =
+        c.volume[i] > 0 && c.value[i] > 0
+          ? c.value[i] / c.volume[i]
+          : // Not traded this year. Its price moves with the general level.
+            (c.price[i] * c.factor) / link
+    c.factor = link
+  }
+  c.months = 0
+  c.volume = zeros()
+  c.value = zeros()
+}

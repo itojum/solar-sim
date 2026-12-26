@@ -1,3 +1,4 @@
+import { usePages } from './Pages'
 import { creditAmount, headcount, percentPoints } from './credits'
 import { names } from './common'
 import type { Base, World } from '../sim/types'
@@ -32,49 +33,54 @@ export function Regions({
           (w.usdPerCr ?? 1),
       ),
   })).sort((a, b) => b.pop - a.pop)
+  const { rows: shown, pager } = usePages(rows, byBody ? '天体' : '国')
   if (!rows.length) return <p className="an-note">稼働中の拠点がありません。</p>
   return (
-    <div className="an-scroll">
-      <table>
-        <thead>
-          <tr>
-            {[
-              byBody ? '天体' : '国名',
-              '居住人口',
-              '人口比率',
-              '名目GDP（Cr）',
-              '実質GDP（Cr）',
-              '稼働拠点',
-            ].map((k) => (
-              <th key={k}>{k}</th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map(({ id, list, pop, credits }) => (
-            <tr key={id}>
-              <td>
-                <button className="an-action" onClick={() => inspect(id)}>
-                  {byBody ? names[id] : w.factions[id].name}
-                </button>
-              </td>
-              <td>{headcount(pop)}</td>
-              <td>{total ? percentPoints((100 * pop) / total) : '―'}</td>
-              <td>{credits('gdp')}</td>
-              <td>{credits('real')}</td>
-              <td>
-                <div className="regionLinks">
-                  {list.map((b) => (
-                    <button key={b.id} onClick={() => goBase(b.id)}>
-                      {b.name}
-                    </button>
-                  ))}
-                </div>
-              </td>
+    <>
+      {pager}
+      <div className="an-scroll">
+        <table>
+          <thead>
+            <tr>
+              {[
+                byBody ? '天体' : '国名',
+                '居住人口',
+                '人口比率',
+                '名目GDP（Cr）',
+                '実質GDP（Cr）',
+                '稼働拠点',
+              ].map((k) => (
+                <th key={k}>{k}</th>
+              ))}
             </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+          </thead>
+          <tbody>
+            {shown.map(({ id, list, pop, credits }) => (
+              <tr key={id}>
+                <td>
+                  <button className="an-action" onClick={() => inspect(id)}>
+                    {byBody ? names[id] : w.factions[id].name}
+                  </button>
+                </td>
+                <td>{headcount(pop)}</td>
+                <td>{total ? percentPoints((100 * pop) / total) : '―'}</td>
+                <td>{credits('gdp')}</td>
+                <td>{credits('real')}</td>
+                <td>
+                  <div className="regionLinks">
+                    {list.slice(0, 4).map((b) => (
+                      <button key={b.id} onClick={() => goBase(b.id)}>
+                        {b.name}
+                      </button>
+                    ))}
+                    {list.length > 4 && <span>ほか{list.length - 4}</span>}
+                  </div>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </>
   )
 }

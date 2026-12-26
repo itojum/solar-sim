@@ -21,7 +21,7 @@ export function lifeReserves(b: Base) {
   )
 }
 
-function basicServices(b: Base) {
+export function basicServices(b: Base) {
   return (
     b.facilities[2].level >= 2 &&
     (b.unmanned
@@ -203,6 +203,13 @@ export function abandon(w: World, b: Base, reason: string) {
   if (b.cycles) {
     b.cycles.oxygenReserve = b.cycles.oxygenUsed = b.cycles.oxygenReturned = 0
   }
+  // Deposits nobody is left to claim fall to the state.
+  const estate = (b.households?.groups ?? []).reduce(
+    (sum, g) => sum + g.savings,
+    0,
+  )
+  const treasury = w.factions[b.ownerId].budget
+  if (treasury) treasury.reserves += estate
   delete b.demography
   delete b.academy
   delete b.labor
@@ -264,7 +271,11 @@ export function abandon(w: World, b: Base, reason: string) {
 // Recovery requires a continuous run of well-supplied months; a single delivery
 // cannot erase damage, lift a blockade or immediately restart births.
 export function updateColony(w: World, b: Base) {
-  if (b.kind !== 'colony' || b.status === 'abandoned') return
+  if (b.status === 'abandoned') return
+  if (b.kind !== 'colony') {
+    if (b.population < 1) abandon(w, b, '常住者の不在')
+    return
+  }
   initStability(w, b)
   if (!b.unmanned && b.population < 1) {
     abandon(w, b, '全住民の退避')
@@ -306,13 +317,12 @@ export function updateColony(w: World, b: Base) {
   // A distant colony can have a long period without deliveries; severe losses
   // require persistent failure of essential supplies rather than one bad month.
   if (
-    !b.unmanned &&
     b.criticalMonths >= 18 &&
     b.population <= 20000 * localTech(b, f).life &&
     b.stability < 13 &&
     (reserve === 0 || b.damage > 0.95)
   ) {
-    abandon(w, b, '生命維持設備の停止')
+    abandon(w, b, b.unmanned ? '採掘設備の停止' : '生命維持設備の停止')
     return
   }
   if (!b.unmanned && b.criticalMonths >= 7 && b.stability < 32)

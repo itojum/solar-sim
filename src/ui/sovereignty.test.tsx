@@ -57,6 +57,6 @@ it('shows the active ruler, waiting period, and successor even after a save roun
   expect(html(f.id)).toContain('合併可能')
   intervene(w, { kind: 'merge', target: a.id, other: f.id })
   expect(html(a.id)).toContain('合併済み')
-  expect(html(f.id)).toContain('合併した国')
+  expect(html(f.id)).toContain('合併・継承した国')
   expect(html(a.id)).not.toContain('属国化を要求')
 })
