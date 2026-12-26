@@ -11,7 +11,12 @@ import { updateMarkets } from '../sim/market'
 import { bodyPopulation } from '../sim/bodyStats'
 import { completeValues, techs } from '../sim/core'
 import { upgradeResearchSave } from '../sim/researchSave'
-import { equipKilns, migrateSettlements, renewBookings } from '../sim/migrate'
+import {
+  dropUnpaidExports,
+  equipKilns,
+  migrateSettlements,
+  renewBookings,
+} from '../sim/migrate'
 import { createWorld, step, intervene } from '../sim'
 import type { World } from '../sim/types'
 import { grid } from '../orbit'
@@ -230,6 +235,7 @@ function begin(seed: number, save?: Save) {
     if (!w.markets) updateMarkets(w)
     initializeAccounts(w)
     equipKilns(w)
+    dropUnpaidExports(w)
     const opening = restoreCalibration(w, createWorld)
     const first = save.series[0]
     if (opening && first?.day === opening.day) {

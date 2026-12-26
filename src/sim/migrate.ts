@@ -9,7 +9,7 @@ import { solveRoute, position, velocity, type Route } from '../orbit'
 import { bodyNames, empty, resources } from './core'
 import { refresh } from './economy'
 import { weather } from './weather'
-import { kiln, registerFactories } from './factories'
+import { kiln, registerFactories, facilityName } from './factories'
 import { convertStores, materialUnits } from './building'
 import { design } from './industrialPolicy'
 import type { World } from './types'
@@ -61,6 +61,21 @@ export function equipKilns(w: World) {
     registerFactories(b, w.factions[b.ownerId])
     if (!b.factories!.includes(kiln))
       b.kit = convertStores(b, 1.03 * materialUnits(design(b, kiln).cost))
+  }
+}
+
+// Exports without a local maker were never cleared. Decades of them would
+// come in as one month's sales, so the old count is dropped once.
+export function dropUnpaidExports(w: World) {
+  if (w.exportsPaid) return
+  w.exportsPaid = true
+  for (const b of Object.values(w.bases)) {
+    const shipped = b.enterpriseStock?.shipped
+    if (!shipped) continue
+    for (let i = 0; i < shipped.length; i++) {
+      const maker = b.businesses?.[facilityName(b, i) ?? '']
+      if (!maker || maker.state === '閉鎖') shipped[i] = 0
+    }
   }
 }
 
