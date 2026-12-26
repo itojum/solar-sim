@@ -16,6 +16,7 @@ import {
 import { arrivals, transfer } from './logistics'
 import { moorings, roundTrip } from './haul'
 import { checkVoyages } from './voyage'
+import { shipIds, withShipIds } from './shipIds'
 
 const medium = { mass: 350, volume: 500 }
 function local() {
@@ -99,12 +100,15 @@ function purchase() {
 it('includes a newly purchased ferry in the current market before the next hail', () => {
   const { w, target } = purchase()
   const due: IncomingHulls = new Map()
-  expect(requestFreighter(w, target, medium, undefined, undefined, due)).toBe(
-    true,
-  )
-  const ferry = Object.values(w.ships)[0]
-  expect(due.get(target.id)?.[ferry.id]).toBe(ferry)
-  expect(due.has(ferry.originId!)).toBe(false)
+  withShipIds(w, () => {
+    expect(requestFreighter(w, target, medium, undefined, undefined, due)).toBe(
+      true,
+    )
+    const ferry = Object.values(w.ships)[0]
+    expect(shipIds(w)).toEqual([ferry.id])
+    expect(due.get(target.id)?.[ferry.id]).toBe(ferry)
+    expect(due.has(ferry.originId!)).toBe(false)
+  })
 })
 
 it('moves money and an actual hull, never supplying a distant unmanned port before arrival', () => {

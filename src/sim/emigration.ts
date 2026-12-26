@@ -256,12 +256,7 @@ export function emigrate(w: World, f: Faction, homes: Base[]) {
   if (!ports.length) return
   let hosts: { b: Base; appeal: number; free: number; intake: number }[] = []
   const inbound: Record<string, number> = {}
-  for (const id in w.ships) {
-    const s = w.ships[id]
-    if (s.travel === 'migration' && s.route && s.targetId)
-      inbound[s.targetId] = (inbound[s.targetId] ?? 0) + s.passengers
-  }
-  const beds = reservedBeds(w)
+  const beds = reservedBeds(w, inbound)
   for (const id in w.bases) {
     const b = w.bases[id]
     if (b.kind === 'station' || !admits(w, f.id, b, 'migration')) continue
