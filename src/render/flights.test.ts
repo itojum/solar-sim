@@ -80,3 +80,55 @@ it('keeps the remaining course continuous and faint as the ship moves between sa
     expect(strokes[1].width).toBeLessThan(strokes[0].width)
   }
 })
+
+it.each(['mars', 'moon'])(
+  'keeps the path and marker accurate across cached frames to %s',
+  (to) => {
+    const w = createWorld(2026)
+    const route = plan('earth', to, w.day, to === 'moon' ? 5 : 75)!
+    launch(w, 'cargo', w.factions.f0, w.bases.b0, route)
+    const cache = new WeakMap()
+    let calls = 0
+    const project = ([x, y]: Vec3): Point => {
+      calls++
+      return [300 + x * 100, 300 + y * 100]
+    }
+    function draw(phase: number, cached: boolean) {
+      calls = 0
+      const lines: Point[] = []
+      const context = {
+        canvas: { clientWidth: 600, clientHeight: 600 },
+        save() {},
+        restore() {},
+        beginPath() {},
+        setLineDash() {},
+        stroke() {},
+        moveTo(...p: Point) {
+          lines.push(p)
+        },
+        lineTo(...p: Point) {
+          lines.push(p)
+        },
+      }
+      const markers = routes(
+        context as unknown as CanvasRenderingContext2D,
+        w,
+        '',
+        '',
+        project,
+        project,
+        true,
+        route.depart + (route.arrive - route.depart) * phase,
+        cached ? cache : undefined,
+      )
+      return { lines, positions: markers.map(({ x, y }) => [x, y]) }
+    }
+    for (const phase of [0, 0.314159, 0.43, 1, 0.5]) {
+      const expected = draw(phase, false)
+      expect(expected.lines.length).toBeGreaterThan(30)
+      expect(draw(phase, true)).toEqual(expected)
+      if (to === 'moon') expect(calls).toBeGreaterThan(30)
+      else if (phase !== 0) expect(calls).toBeLessThanOrEqual(1)
+    }
+  },
+)
