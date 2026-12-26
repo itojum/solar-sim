@@ -2,7 +2,15 @@ import { useMemo, useState, type ReactNode } from 'react'
 import type { HistoryEvent, World } from '../sim/types'
 import { topics, type Topic } from '../worker/history'
 import { HistoryDialog } from './Chronicle'
-import { markers, Markers, noMarkers, graphEvents } from './graphMarkers'
+import {
+  markers,
+  markLimit,
+  Markers,
+  noMarkers,
+  graphEvents,
+} from './graphMarkers'
+const none: ReturnType<typeof graphEvents> = { points: [], omitted: 0 }
+
 export function GraphEvents({
   w,
   years,
@@ -20,8 +28,8 @@ export function GraphEvents({
 }) {
   const [popup, setPopup] = useState<HistoryEvent[]>()
   const [hidden, hide] = useState(false)
-  const points = useMemo(
-    () => (enabled ? graphEvents(w, years, subject) : []),
+  const { points, omitted } = useMemo(
+    () => (enabled ? graphEvents(w, years, subject) : none),
     [enabled, w, years, subject],
   )
   const plugins = useMemo(
@@ -54,6 +62,8 @@ export function GraphEvents({
               <span>
                 印を押すと記録を表示。数字は件数
                 {kinds.has('intervention') ? '、破線は介入日' : ''}。
+                {omitted > 0 &&
+                  `重要な${markLimit}件だけを表示（ほか${omitted.toLocaleString('ja-JP')}件は年表）。`}
               </span>
             </>
           )}

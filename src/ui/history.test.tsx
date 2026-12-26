@@ -131,7 +131,8 @@ it('places accessible markers in the selected period and retains every clustered
   w.day = START_DAY + 1000
   const war = event('war', '軍事衝突', 801)
   const manual = event('intervention', '命令', 802)
-  const warning = event('crisis', '経済警戒', 990)
+  const warning = event('crisis', '経済警戒', 980)
+  const split = event('independence', '独立', 990)
   w.chronicle = [
     event('peace', '停戦'),
     { ...war, actors: ['f1'] },
@@ -139,9 +140,12 @@ it('places accessible markers in the selected period and retains every clustered
     manual,
     event('crisis', '遭難', 850),
     warning,
+    split,
   ]
-  const points = graphEvents(w, 1, 'f0')
-  expect(points.map((p) => p.e)).toEqual([war, manual, warning])
+  const { points, omitted } = graphEvents(w, 1, 'f0')
+  // A recurring warning is left to the chronicle.
+  expect(points.map((p) => p.e)).toEqual([war, manual, split])
+  expect(omitted).toBe(0)
   const marks = clusters(points, START_DAY + 800, w.day, 600)
   expect(marks).toHaveLength(2)
   expect(marks[0]).toMatchObject({
@@ -149,7 +153,7 @@ it('places accessible markers in the selected period and retains every clustered
     topic: 'intervention',
     entries: [war, manual],
   })
-  expect(marks[1].topic).toBe('economic')
+  expect(marks[1].topic).toBe('sovereignty')
   const html = renderToStaticMarkup(
     <GraphEvents enabled w={w} years={1} jump={noop}>
       推移
@@ -157,5 +161,52 @@ it('places accessible markers in the selected period and retains every clustered
   )
   expect(html).toContain('破線は介入日')
   expect(html).toContain('戦争')
-  expect(html).toContain('経済')
+  expect(html).toContain('主権')
+  expect(html).not.toContain('経済')
+})
+
+it('marks only the most important turning points of the shown period', () => {
+  const w = createWorld(228)
+  w.day = START_DAY + 2000
+  const wars = Array.from({ length: 14 }, (_, i) =>
+    event('war', '開戦' + i, 1000 + i * 10),
+  )
+  const split = event('independence', '独立', 900)
+  const merged = event('diplomacy', 'AがBを合併し、領土を継承', 950)
+  const manual = event('intervention', '命令', 910)
+  const routine = [
+    event('colony', '基地を建設', 1500),
+    event('development', '独立運動の兆し', 1510),
+    event('diplomacy', 'AとBが優遇貿易協定を締結', 1520),
+    event('crisis', '火星の開拓が失敗', 1530),
+    event('blockade', '封鎖', 1540),
+  ]
+  w.chronicle = [split, manual, merged, ...wars, ...routine]
+  const all = graphEvents(w, 0, 'f0')
+  // Old but decisive events outrank recent wars; interventions always stay.
+  expect(all.points.map((p) => p.e)).toEqual([
+    split,
+    manual,
+    merged,
+    ...wars.slice(4),
+  ])
+  // Four wars and the new settlement. The rest is not a candidate.
+  expect(all.omitted).toBe(5)
+  const html = renderToStaticMarkup(
+    <GraphEvents enabled w={w} years={0} subject="f0" jump={noop}>
+      推移
+    </GraphEvents>,
+  )
+  expect(html).toContain('ほか5件は年表')
+
+  // A war of its country counts for a base, a settlement elsewhere does not.
+  w.chronicle = [
+    event('war', '開戦', 1000),
+    { ...event('colony', '月に基地を建設', 1100), bodyId: 'moon' },
+    { ...event('colony', '再入植', 1200), actors: ['f0', 'b0'] },
+  ]
+  expect(graphEvents(w, 0, 'b0').points.map((p) => p.e)).toEqual([
+    w.chronicle[0],
+    w.chronicle[2],
+  ])
 })
