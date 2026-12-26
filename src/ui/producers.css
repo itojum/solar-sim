@@ -47,10 +47,6 @@
   overflow-wrap: anywhere;
   max-width: 142px;
 }
-.producerRows {
-  max-height: 280px;
-  overflow: auto;
-}
 .producerRows i {
   display: inline-block;
   width: 10px;

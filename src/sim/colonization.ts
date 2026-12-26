@@ -1,4 +1,9 @@
 import { localTech } from './localTech'
+import { outline } from './economy'
+import { jobUnits } from './building'
+import { nextInvestment } from './facilities'
+import { basicServices } from './stability'
+import { reactorCore, usesRods } from './grid'
 import { commission, readyDay } from './missionYard'
 import { satelliteHazards } from './satellites'
 import { settlement } from './environment'
@@ -21,6 +26,34 @@ import { kiln, plantSize } from './factories'
 export const settlerKit = (passengers: number) =>
   plantSize(kiln) * (passengers ? 0.0095 * passengers : 1100)
 
+// A reactor is loaded once for the working life of the buildings around it.
+// Nobody would send a freighter for the few rods it burns in a year.
+const coreLife = 40 * YEAR
+const rods = 39
+// What a robotic mine on this body would run on. Power cannot be shipped in, so
+// a site is only worth a mission if it can power itself and digs up more metal
+// than its machines wear out. Coolant and fuel can follow by freighter.
+export function mineOutlook(
+  w: World,
+  f: Faction,
+  bodyId: string,
+  tech: Faction['tech'],
+) {
+  const { b } = outline(w, f, 'colony', bodyId, '', 0, 0, undefined, tech)
+  const viable = b.balance.energy >= 0 && b.balance.metal >= 0
+  const core = usesRods(localTech(b, f).energy)
+    ? reactorCore(b.normalEnergy, coreLife)
+    : 0
+  // Material to bring the plant up to the level at which it can export.
+  let works = 0
+  while (!basicServices(b)) {
+    const project = nextInvestment(b, f)!
+    works += jobUnits(project)
+    b.facilities[project.target].level++
+  }
+  return { viable, core, works }
+}
+
 // The expedition is committed at authorization, before a ship may have to wait for
 // a launch window. Transit supplies and the ship's own hardware are not unloaded.
 export function fundExpedition(
@@ -35,7 +68,15 @@ export function fundExpedition(
   if (!ready || route.depart < ready) return null
   const robotic = passengers === 0
   const units = passengers / 1000
-  const kit = settlerKit(passengers)
+  const outlook = robotic
+    ? mineOutlook(w, f, route.to, localTech(origin, f))
+    : undefined
+  if (outlook && !outlook.viable) return null
+  const core = outlook?.core || undefined
+  const kit = settlerKit(passengers) + (outlook?.works ?? 0)
+  const equipment: [number, number][] = [[material, kit]]
+  if (core) equipment.push([rods, core])
+  const freight = equipment.reduce((n, [i, x]) => n + x * products[i].mass, 0)
   for (const days of [840, 600, 360]) {
     const cargo = empty()
     for (const r of resources)
@@ -43,7 +84,7 @@ export function fundExpedition(
         days * (robotic ? miningDemand[r] : units * data.resources[r].demand)
     const cost = costForLeg(f, route, 'colony', {
       cargo,
-      payloadMass: payload(cargo) + kit * products[material].mass,
+      payloadMass: payload(cargo) + freight,
       passengers,
       port: origin,
       orbit: !!origin.ring || origin.kind === 'station',
@@ -69,7 +110,7 @@ export function fundExpedition(
           total,
           cost.metal,
           missionPrice(origin, cost.metal),
-          kit,
+          equipment,
           origin,
         ),
       )
@@ -79,6 +120,7 @@ export function fundExpedition(
       cargo,
       cost,
       kit,
+      core,
       colonyChance: successProbability(f, origin, route, days),
     }
   }

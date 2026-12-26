@@ -102,6 +102,7 @@ function frame(reset = false) {
       ]),
     ),
     basePrices: undefined,
+    chain: undefined,
     bodyAccounts:
       w.bodyAccounts &&
       Object.fromEntries(

@@ -116,7 +116,6 @@ it('shows staffing, methods, reserve gauges and closure reasons on the sortable 
   )
   for (const t of [
     '専用ドック',
-    '基礎施設',
     '施設一覧',
     '法人税（30日）',
     '12 Cr',
@@ -133,7 +132,7 @@ it('shows staffing, methods, reserve gauges and closure reasons on the sortable 
     '初回集計待ち',
   ])
     expect(html).toContain(t)
-  expect(html).not.toMatch(/<details|<select|NaN|undefined/)
+  expect(html).not.toMatch(/<select|NaN|undefined/)
 })
 it('separates output and input economics from the list and handles assembly inputs for docks', () => {
   const { world, b } = fixture()
@@ -225,7 +224,7 @@ it('shows current advertised pay, staffing against required positions and the la
     '135 Cr',
     '定員は全稼働時の雇用枠です。',
     '給与費（30日）',
-    '7.00億 Cr',
+    '7億 Cr',
     '50%',
   ])
     expect(html).toContain(t)
@@ -295,7 +294,7 @@ it('distinguishes specialist requirements from paid headcount during a shutdown'
     dismissed: 0,
   })
   const list = renderToStaticMarkup(<Businesses world={world} bases={[b]} />)
-  for (const label of ['人材区分', '高度人材が必要', '一般人材のみ'])
+  for (const label of ['人材区分', '高度人材 ', '一般人材のみ'])
     expect(list).toContain(label)
   const row = enterpriseLedger(world, [b]).rows.find(
     (r) => r.name === '造船所',

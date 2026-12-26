@@ -31,6 +31,8 @@ type Props = {
   'aria-labelledby'?: string
   'aria-describedby'?: string
   inline?: boolean
+  // Shown while closed when the choice itself is already on screen.
+  closedLabel?: string
   icon?: (value: string) => ReactNode
 }
 
@@ -63,6 +65,7 @@ export function Combo({
   style,
   inline = false,
   icon,
+  closedLabel,
   ...aria
 }: Props) {
   const listId = useId()
@@ -243,7 +246,7 @@ export function Combo({
         // Let the actual selected label determine the field's size. A
         // single-line input cannot wrap, so draw its closed value separately.
         <span aria-hidden="true" className="comboSizer">
-          {selected?.label || placeholder}
+          {(open ? '' : closedLabel) || selected?.label || placeholder}
         </span>
       )}
       <input
@@ -266,7 +269,7 @@ export function Combo({
         autoFocus={inline}
         disabled={disabled}
         placeholder={placeholder}
-        value={open ? query : (selected?.label ?? '')}
+        value={open ? query : (closedLabel ?? selected?.label ?? '')}
         onFocus={show}
         onClick={show}
         onBlur={() => {

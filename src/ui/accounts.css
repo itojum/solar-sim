@@ -8,12 +8,10 @@
   font-weight: 500;
   margin-top: 3px;
 }
-.nationalAccounts .acctKPIs div:first-child b,
 .nationalAccounts .acctTrend span,
 .nationalAccounts .acctPrice {
   color: #65dbff;
 }
-.nationalAccounts .acctKPIs div:nth-child(2) b,
 .nationalAccounts .acctTrend span:last-child {
   color: #ffc574;
 }
@@ -42,9 +40,6 @@
 .nationalAccounts .an-chart {
   height: clamp(260px, 45vh, 570px);
   margin-bottom: 0;
-}
-.nationalAccounts .acctRanking {
-  max-height: 244px;
 }
 .nationalAccounts .acctLedger {
   border-block: 1px solid var(--an-stroke);
@@ -81,11 +76,7 @@
   display: block;
   color: var(--an-muted);
 }
-.nationalAccounts .acctItems {
-  max-height: 63vh;
-}
 .nationalAccounts .acctPartners {
-  max-height: 210px;
   margin-bottom: 20px;
 }
 .nationalAccounts .acctItems tbody tr:hover {
@@ -99,9 +90,6 @@
 }
 .acctCosts .an-tools {
   margin-bottom: 8px;
-}
-.acctCosts .acctItems {
-  max-height: 46vh;
 }
 .acctCosts .acctItems :is(th, td):nth-child(2) {
   text-align: right;
@@ -188,7 +176,7 @@
   overflow: hidden;
 }
 .nationalAccounts .acctKPIs.acctTradeKPIs {
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 .nationalAccounts .acctKPIs > div {
   padding: 11px 15px;
@@ -226,9 +214,6 @@
 }
 .nationalAccounts .acctAgreements {
   margin-top: 18px;
-}
-.nationalAccounts .acctAgreements .an-scroll {
-  max-height: 48vh;
 }
 .nationalAccounts .acctAgreements td:nth-child(2),
 .nationalAccounts .acctAgreements th:nth-child(2),
@@ -272,7 +257,7 @@
 }
 @container (min-width:1370px) {
   .nationalAccounts .acctKPIs:not(.acctTradeKPIs) {
-    grid-template-columns: repeat(6, minmax(0, 1fr));
+    grid-template-columns: repeat(5, minmax(0, 1fr));
   }
   .nationalAccounts .acctKPIs > div {
     padding-inline: 10px;
@@ -330,4 +315,56 @@
 }
 .nationalAccounts .acctIndicatorPair > section {
   min-width: 0;
+}
+
+.an .acctKPIs {
+  gap: 0;
+  border: 1px solid var(--an-stroke);
+  background: #0b1929;
+  overflow: hidden;
+}
+.an .acctKPIs > div {
+  margin: 0 -1px -1px 0;
+  border-right: 1px solid var(--an-stroke);
+  border-bottom: 1px solid var(--an-stroke);
+  background: none;
+}
+.an .acctKPIs b {
+  color: #f1f7ff;
+}
+.an.nationalAccounts .acctKPIs.acctHeadline {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin-bottom: 12px;
+  background: #0f2236;
+}
+.an .acctHeadline b {
+  font-size: clamp(20px, 1.8vw, 28px);
+  font-weight: 600;
+}
+.an .acctHeadline small {
+  font-size: 13px;
+}
+.an.nationalAccounts .acctKPIs.acctMinor {
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+}
+.an .acctMinor > div {
+  padding: 9px 15px;
+}
+.an .acctMinor b {
+  font-size: 16px;
+  font-weight: 500;
+}
+.acctBasis b {
+  font-weight: 600;
+  color: #edf5ff;
+}
+.acctIndicatorPair {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 430px), 1fr));
+  gap: 0 16px;
+}
+@media (max-width: 1100px) {
+  .an.nationalAccounts .acctKPIs.acctHeadline {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }

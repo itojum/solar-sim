@@ -58,7 +58,7 @@ it('keeps historical research spending and staff under the original owner', () =
     const html = renderToStaticMarkup(
       <ResearchHistory save={save} scope={scope} id={id} />,
     )
-    expect(html).toContain('研究費対GDP比')
+    expect(html).toContain('研究者数の推移')
     expect(html).not.toMatch(/undefined|NaN|Infinity/)
   }
 })

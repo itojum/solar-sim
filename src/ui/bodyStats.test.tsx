@@ -50,12 +50,17 @@ it('never invents pre-migration observations and preserves same-day changes', ()
 })
 it('shows a linked body even without previous records', () => {
   const noop = () => {}
-  const html = ['基本情報', '人口', '資源']
-    .map((page) =>
+  const html = [['基本情報'], ['天体環境'], ['人口'], ['資源', '備蓄']]
+    .map(([page, part]) =>
       renderToStaticMarkup(
         <Analysis
           save={{ version: 1, world: createWorld(2026), series: [] }}
-          nav={visit(start, { section: '天体統計', page, body: 'europa' })}
+          nav={visit(start, {
+            section: '天体統計',
+            page,
+            part,
+            body: 'europa',
+          })}
           navigate={noop}
           inspectBody={noop}
           jump={noop}
@@ -70,8 +75,7 @@ it('shows a linked body even without previous records', () => {
     'エウロパのみ',
     '地球を除く',
     '資源備蓄',
-    '現地環境',
-    '有人居住に必要な技術',
+    '環境と技術',
     '船舶の動き',
     '天体を見る',
   ])

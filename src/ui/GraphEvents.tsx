@@ -34,11 +34,13 @@ export function GraphEvents({
       {!!points.length && (
         <div className="plotLegend">
           <button
-            className="an-action"
-            aria-pressed={!hidden}
+            className="stateSwitch"
+            role="switch"
+            aria-checked={!hidden}
             onClick={() => hide(!hidden)}
           >
-            {hidden ? '転換点を表示' : '転換点を隠す'}
+            <i aria-hidden="true" />
+            転換点の印: {hidden ? '非表示' : '表示中'}
           </button>
           {!hidden && (
             <>
@@ -50,7 +52,7 @@ export function GraphEvents({
                   </span>
                 ))}
               <span>
-                印を選ぶと記録を表示。数字は件数
+                印を押すと記録を表示。数字は件数
                 {kinds.has('intervention') ? '、破線は介入日' : ''}。
               </span>
             </>
