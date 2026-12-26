@@ -83,6 +83,7 @@ export function Scene({
     }
   }, [picker])
   const [loading, load] = useState(false)
+  const [help, setHelp] = useState(false)
   const [rotateDrag, setRotateDrag] = useState(false)
   const [view, setView] = useState<View>('oblique'),
     [real, setReal] = useState(true)
@@ -312,12 +313,28 @@ export function Scene({
               className={'freeLook' + (rotateDrag ? ' active' : '')}
               aria-pressed={rotateDrag}
               aria-describedby="camera-help"
-              onClick={() => setRotateDrag(!rotateDrag)}
+              onPointerEnter={(e) => {
+                if (e.pointerType === 'mouse') setHelp(true)
+              }}
+              onPointerLeave={() => setHelp(false)}
+              onFocus={(e) => {
+                if (e.currentTarget.matches(':focus-visible')) setHelp(true)
+              }}
+              onBlur={() => setHelp(false)}
+              onClick={() => {
+                setHelp(false)
+                setRotateDrag(!rotateDrag)
+              }}
             >
               <Rotate3D size={16} />
               回転
             </button>
-            <div role="tooltip" id="camera-help" className="cameraHelp glass">
+            <div
+              role="tooltip"
+              id="camera-help"
+              className="cameraHelp glass"
+              hidden={!help}
+            >
               <span>右ドラッグで自由に回転</span>
               <span>「回転」がオンの間は左ドラッグでも回転</span>
               <span>

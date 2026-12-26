@@ -301,6 +301,8 @@ export type Base = {
 export type Ship = {
   foundingTech?: Record<Tech, number>
   kit?: number
+  // Rods for the reactor of a robotic mine
+  core?: number
   cover?: { base: string; limit: number; premium: number }
   ring?: import('./frontier').Ring
   credentials?: {
@@ -439,6 +441,8 @@ export type World = {
   plants?: boolean
   basePrices?: number[]
   serviceBasePrices?: number[]
+  // Price basis and running totals of the chain-linked real GDP
+  chain?: import('./chain').Chain
   accountsDay?: number
   seed: number
   rngState: number

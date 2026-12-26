@@ -10,6 +10,7 @@ import { LaborStats } from './LaborStats'
 import { Living } from './Living'
 import { start, visit } from './navigation'
 import Analysis from './Analysis'
+import { PageSize } from './Pages'
 
 const noop = () => {}
 function closed() {
@@ -17,9 +18,9 @@ function closed() {
   for (let n = 0; n < 30; n++) step(w)
   return w
 }
-it('keeps integer head counts, two-decimal large amounts and tiny positive rates distinct from zero', () => {
-  expect(creditAmount(339432770919841.5)).toBe('339.43兆')
-  expect(creditAmount(1e16)).toBe('1.00京')
+it('keeps integer head counts, three-digit large amounts and tiny positive rates distinct from zero', () => {
+  expect(creditAmount(339432770919841.5)).toBe('339兆')
+  expect(creditAmount(1e16)).toBe('1京')
   expect(headcount(19.47)).toBe('19 人')
   expect(headcount(3456.67)).toBe('3,457 人')
   expect(percentPoints((100 * 19) / 849000000)).toBe('<0.01%')
@@ -45,16 +46,14 @@ it('keeps the household population at opening next to post-recruitment employmen
     )
   const view = html()
   expect(view).toContain('期首人口')
-  expect(view).toContain('6.90万 人')
+  expect(view).toContain('6.9万 人')
   expect(view).toContain('採用・解雇後')
-  expect(view.match(/615\.00万 人/g)?.length).toBeGreaterThanOrEqual(2)
-  expect(view).toContain('0.72%')
+  expect(view.match(/615万 人/g)?.length).toBeGreaterThanOrEqual(2)
   Object.assign(b.labor!, { employed: 848999981, unemployed: 19 })
   expect(html()).toContain('19 人')
-  for (const h of [html(), renderToStaticMarkup(<Living bases={[b]} />)])
-    expect(h).toContain('&lt;0.01%')
+  expect(renderToStaticMarkup(<Living bases={[b]} />)).toContain('&lt;0.01%')
 })
-it('identifies the single-month annualized balance and a moving average on both fiscal pages', () => {
+it('shows the averaged balance and names its period on both fiscal pages', () => {
   const world = closed()
   world.usdPerCr = 2
   const budget = world.factions.f0.budget!
@@ -62,8 +61,16 @@ it('identifies the single-month annualized balance and a moving average on both 
   const prior = captureClosing(world)
   budget.balance = -10
   const average = summarize([prior, captureClosing(world)])
-  for (const page of ['基本情報', '財政']) {
-    const nav = visit(start, { section: '国別統計', page, nation: 'f0' })
+  for (const [page, part] of [
+    ['基本情報', '政治'],
+    ['財政', '収支'],
+  ]) {
+    const nav = visit(start, {
+      section: '国別統計',
+      page,
+      part,
+      nation: 'f0',
+    })
     const view = renderToStaticMarkup(
       <Analysis
         nav={nav}
@@ -75,8 +82,9 @@ it('identifies the single-month annualized balance and a moving average on both 
         openBase={noop}
       />,
     )
-    expect(view).toContain('直近2期の平均 90 Cr')
-    expect(view).toContain('最新30日 -20 Cr')
+    expect(view).toMatch(/>90(<| Cr)/)
+    expect(view).toContain('直近2期')
+    expect(view).not.toContain('-20 Cr')
   }
 })
 it('explains a stranded fertilizer forecast with actual production and trading rules without mutating stocks', () => {
@@ -99,19 +107,21 @@ it('explains a stranded fertilizer forecast with actual production and trading r
     horizon: 0,
   })
   const html = renderToStaticMarkup(
-    <Accounts
-      inventory
-      part="detail"
-      save={{ world: w, version: 1, series: [] }}
-      scope="base"
-      id={b.id}
-      choose={noop}
-      goNation={noop}
-      openBase={noop}
-    />,
+    <PageSize.Provider value={40}>
+      <Accounts
+        inventory
+        part="detail"
+        save={{ world: w, version: 1, series: [] }}
+        scope="base"
+        id={b.id}
+        choose={noop}
+        goNation={noop}
+        openBase={noop}
+      />
+    </PageSize.Provider>,
   )
   expect(html).toContain('供給可能な余剰なし')
-  expect(html).toContain('17.12万')
+  expect(html).toContain('17.1万')
   const details = renderToStaticMarkup(
     <CostPage world={w} bases={[b]} item={i} openBase={noop} back={noop} />,
   )

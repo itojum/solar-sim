@@ -44,8 +44,8 @@ it('does not treat time before construction as zero production', () => {
   const report = summarize([{}, { plant: [4, 22] }, { plant: [6, 10] }])
   expect(report.mean.plant).toEqual([5, 16])
 })
-it('bounds tiny decimal labels while preserving the sign and exact zeros', () => {
+it('shows amounts that round away as a plain zero', () => {
   expect(creditAmount(0)).toBe('0')
-  expect(creditAmount(3e-250)).toBe('<0.0001')
-  expect(creditAmount(-1e-245)).toBe('>−0.0001')
+  expect(creditAmount(3e-250)).toBe('0')
+  expect(creditAmount(-1e-245)).toBe('0')
 })

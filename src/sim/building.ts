@@ -66,14 +66,16 @@ const spare = (x: Business) =>
     ? 0.25 * Math.max(0, x.reserves - 0.45 * (x.capacity ?? 0))
     : 0
 
-export function takeMaterial(b: Base, units: number) {
+export function takeStock(b: Base, item: number, units: number) {
   const p = b.plant!
-  if (p.stock[material] < units) return false
-  p.stock[material] -= units
+  if (p.stock[item] < units) return false
+  p.stock[item] -= units
   // Bought outside the monthly market. The maker books it at the next sale.
-  if (b.enterpriseStock) b.enterpriseStock.shipped[material] += units
+  if (b.enterpriseStock) b.enterpriseStock.shipped[item] += units
   return true
 }
+export const takeMaterial = (b: Base, units: number) =>
+  takeStock(b, material, units)
 
 // Buy this month's material at the port. The owner pays from spare cash and
 // a loan; the public works appropriation covers what is left of it. The work
