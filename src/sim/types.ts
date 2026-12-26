@@ -457,6 +457,8 @@ export type Command = {
 }
 export type TradeTotal = { count: number; amount: number; last: number }
 export type World = {
+  researchSteps?: number
+  randomNations?: boolean
   hearings?: Record<string, { baseId: Id; name: string }[]>
   cpiBase?: number
   agreements?: Record<string, import('./agreements').Agreement>

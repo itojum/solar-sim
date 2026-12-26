@@ -1,4 +1,4 @@
-import type { Resource } from '../sim/types'
+import type { Resource, Tech } from '../sim/types'
 
 // Scenario weights in millions. Each city represents a wider catchment.
 export type City = {
@@ -9,6 +9,8 @@ export type City = {
 type Region = {
   color: string
   millions: number
+  // One installed second-generation design and studies in another field.
+  opening: [Tech, Tech, number]
   cities: [City, City]
   settlements: string[]
   // Keep given names and surnames in the same language group.
@@ -19,6 +21,7 @@ export const regions = {
   北アメリカ: {
     color: '#54d9ff',
     millions: 740,
+    opening: ['navigation', 'propulsion', 4],
     cities: [
       { name: 'ニューヨーク', coordinates: [40.7, -74], specialty: 'energy' },
       { name: 'メキシコシティ', coordinates: [19.4, -99.1], specialty: 'food' },
@@ -45,6 +48,7 @@ export const regions = {
   南アメリカ: {
     color: '#56e8b3',
     millions: 530,
+    opening: ['terraform', 'mining', 1],
     cities: [
       { name: 'サンパウロ', coordinates: [-23.6, -46.6], specialty: 'food' },
       {
@@ -75,6 +79,7 @@ export const regions = {
   ヨーロッパ: {
     color: '#b194ff',
     millions: 740,
+    opening: ['energy', 'navigation', 3],
     cities: [
       { name: 'パリ', coordinates: [48.9, 2.4], specialty: 'energy' },
       { name: 'ベルリン', coordinates: [52.5, 13.4], specialty: 'metal' },
@@ -101,6 +106,7 @@ export const regions = {
   中東: {
     color: '#ffbd57',
     millions: 490,
+    opening: ['life', 'energy', 2],
     cities: [
       { name: 'リヤド', coordinates: [24.7, 46.7], specialty: 'fuel' },
       { name: 'ドバイ', coordinates: [25.2, 55.3], specialty: 'water' },
@@ -123,6 +129,7 @@ export const regions = {
   アフリカ: {
     color: '#ff8e5a',
     millions: 1820,
+    opening: ['mining', 'life', 1],
     cities: [
       { name: 'ラゴス', coordinates: [6.5, 3.4], specialty: 'metal' },
       { name: 'ナイロビ', coordinates: [-1.3, 36.8], specialty: 'food' },
@@ -149,6 +156,7 @@ export const regions = {
   インド: {
     color: '#ffe16e',
     millions: 1770,
+    opening: ['medicine', 'propulsion', 2],
     cities: [
       { name: 'ニューデリー', coordinates: [28.6, 77.2], specialty: 'food' },
       { name: 'ムンバイ', coordinates: [19.1, 72.9], specialty: 'energy' },
@@ -171,6 +179,7 @@ export const regions = {
   ロシア: {
     color: '#6b93ff',
     millions: 180,
+    opening: ['mining', 'propulsion', 3],
     cities: [
       { name: 'モスクワ', coordinates: [55.8, 37.6], specialty: 'fuel' },
       {
@@ -201,6 +210,7 @@ export const regions = {
   中国: {
     color: '#ff767e',
     millions: 1720,
+    opening: ['shipbuilding', 'energy', 3],
     cities: [
       { name: '北京', coordinates: [39.9, 116.4], specialty: 'metal' },
       { name: '上海', coordinates: [31.2, 121.5], specialty: 'energy' },
@@ -217,6 +227,7 @@ export const regions = {
   日本: {
     color: '#e996e4',
     millions: 150,
+    opening: ['automation', 'shipbuilding', 5],
     cities: [
       { name: '東京', coordinates: [35.7, 139.7], specialty: 'energy' },
       { name: '大阪', coordinates: [34.7, 135.5], specialty: 'water' },
@@ -240,6 +251,7 @@ export const regions = {
   オセアニア: {
     color: '#58dbc9',
     millions: 60,
+    opening: ['mining', 'navigation', 2],
     cities: [
       { name: 'シドニー', coordinates: [-33.9, 151.2], specialty: 'metal' },
       { name: 'オークランド', coordinates: [-36.9, 174.8], specialty: 'water' },

@@ -25,7 +25,8 @@ it('can research all ten branches without skipping supporting technologies', () 
     f = w.factions.f0,
     home = w.bases[f.capitalId]
   const k = f.knowledge!
-  for (let i = 0; i < totalStudies; i++) {
+  const remaining = totalStudies - techs.reduce((n, t) => n + k.count[t] - 1, 0)
+  for (let i = 0; i < remaining; i++) {
     f.research = 1
     const old = { ...k.count }
     const t = f.project!
@@ -51,9 +52,18 @@ it('retains legacy research, caps migration at available beds and stops labs wit
   intervene(w, { kind: 'migration', target: b.id })
   expect(b.population).toBe(b.capacity - 5)
   const before = f.research
+  const project = f.project!
+  const node = nextNode(f, project)!
+  const counts = { ...f.knowledge!.count }
   b.stock.energy = 0
   research(w, f, [b])
-  expect(f.research).toBe(before)
+  expect(f.knowledge!.rate).toBe(0)
+  expect(f.knowledge!.count).toEqual(counts)
+  // A blackout may switch to energy research, saving the original work.
+  if (f.project !== project) {
+    expect(f.knowledge!.partial[node.id]).toBe(before)
+    expect(f.research).toBe(0)
+  } else expect(f.research).toBe(before)
 })
 it('prioritizes power shortages and keeps discoveries separate from installed equipment', () => {
   const w = createWorld(2026),
@@ -65,7 +75,7 @@ it('prioritizes power shortages and keeps discoveries separate from installed eq
   insight(w, f, 'propulsion')
   expect(f.knowledge!.levels.propulsion).toBe(before + 1)
   expect(f.tech.propulsion).toBe(before)
-  expect(nodes).toHaveLength(280)
+  expect(nodes).toHaveLength(325)
 })
 it('preserves partial research when loading a previous generation save', () => {
   const w = createWorld(2026),
@@ -127,8 +137,8 @@ it('preserves completed tiers and defers unfinished designs across the 170-node 
   k.count.energy = 17
   f.tech.energy = k.levels.energy = 5
   upgradeResearchSave(w, 2)
-  expect(k.count.life).toBe(10)
-  expect(k.count.energy).toBe(25)
+  expect(k.count.life).toBe(11)
+  expect(k.count.energy).toBe(29)
   expect(nextNode(f, 'life')?.id).toBe('life-3-4')
   expect(f.research).toBe(0)
   expect(k.partial['life-3-3']).toBe(0.375)
@@ -244,4 +254,28 @@ it('parallelizes advanced experiments only with researchers, faculty and actual 
   expect(measure(5, 3, 3, 3).rate).toEqual(capped.rate)
   b.stock.energy = 0
   expect(measure(5, 2, 2, 2).rate).toBe(0)
+})
+
+it('keeps finished designs and defers design progress once when loading the 280-node tree', () => {
+  const w = createWorld(2026)
+  delete w.researchSteps
+  for (const f of Object.values(w.factions)) {
+    const k = f.knowledge!
+    for (const t of techs) k.count[t] = 1 + 6 * (k.levels[t] - 1)
+  }
+  const f = w.factions.f0,
+    k = f.knowledge!
+  f.project = 'life'
+  f.research = 0.625
+  k.count.life = 6
+  k.count.automation = 55
+  k.levels.automation = f.tech.automation = 10
+  upgradeResearchSave(w, 3)
+  expect(k.count.automation).toBe(completed(10))
+  expect(nextNode(f, 'life')?.id).toBe('life-2-6')
+  expect(f.research).toBe(0)
+  expect(k.partial['life-2-3']).toBe(0.625)
+  const copy = structuredClone(k)
+  upgradeResearchSave(w, 3)
+  expect(k).toEqual(copy)
 })

@@ -1,11 +1,11 @@
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import { regionOf, regions } from '../data/regions'
 import { addPerson, baseline, resources } from './core'
 import { createWorld, type World } from './index'
 import { arrivals, launch, transfer } from './logistics'
 import { migrateSettlements } from './migrate'
 import { secede } from './politics'
-import { research, selectProject } from './technology'
+import { completed, research, selectProject } from './technology'
 
 it.each([2026, 0])(
   'opens ten regional economies with twenty cities for seed %i',
@@ -46,7 +46,13 @@ it.each([2026, 0])(
           ),
         ),
       ).toBe(true)
-      expect(f.tech).toEqual(baseline())
+      const [installed, field, studies] = region.opening
+      expect(f.tech).toEqual({ ...baseline(), [installed]: 2 })
+      expect(f.knowledge!.count).toEqual({
+        ...baseline(),
+        [installed]: completed(2),
+        [field]: 1 + studies,
+      })
     }
     expect(gdp / w.bodyAccounts!.earth.gdp).toBeCloseTo(1, 12)
   },
@@ -112,3 +118,30 @@ it('removes the obsolete focus explanation without losing saved work', () => {
   migrateSettlements(w)
   expect(k).toEqual(before)
 })
+
+it('reproduces fictional countries and redistributes the full set of starting technologies', async () => {
+  const sim = await vi.importActual<typeof import('./index')>('./index')
+  const rows = (world: World) =>
+    Object.values(world.factions).map((f) => [
+      f.name,
+      JSON.stringify(f.knowledge!.count),
+    ])
+  const initial = rows(createWorld(2026))
+  const random = rows(sim.createWorld(2026, true))
+  expect(random).toEqual(rows(sim.createWorld(2026, true)))
+  expect(random).not.toEqual(rows(sim.createWorld(0, true)))
+  expect(new Set(random.map(([name]) => name)).size).toBe(10)
+  const profiles = (list: string[][]) => list.map(([, profile]) => profile)
+  expect(profiles(random)).not.toEqual(profiles(initial))
+  expect(profiles(random).sort()).toEqual(profiles(initial).sort())
+  expect(
+    new Set(
+      profiles(random).map((p) =>
+        Object.values(JSON.parse(p) as Record<string, number>).reduce(
+          (a, b) => a + b,
+          0,
+        ),
+      ),
+    ).size,
+  ).toBeGreaterThan(1)
+}, 30000)

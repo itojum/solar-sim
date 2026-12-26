@@ -22,7 +22,7 @@ import {
   researchSpeed,
 } from '../sim/technology'
 import { methodAdoption, methodGroups } from '../sim/methods'
-import { techNames, techs } from '../sim/core'
+import { START_DAY, techNames, techs } from '../sim/core'
 import type { World, Faction, Base } from '../sim/types'
 import { date } from './common'
 import { creditAmount, headcount, percentPoints } from './credits'
@@ -184,6 +184,23 @@ export function Research({
             <small>発明家 {f.bonuses['発明家'] ?? 0} 人</small>
           </div>
         </div>
+        {w.day === START_DAY && (
+          <p className="an-note">
+            開始時の技術　
+            {techs
+              .filter((t) => f.tech[t] > 1)
+              .map((t) => tree[t].levels[f.tech[t] - 1])
+              .join('・') || '基本設計のみ'}
+            {techs.map((t) => {
+              const studied = (k.count[t] - 1) % stepsPerTier
+              return studied ? (
+                <span key={t}>
+                  　{techNames[t]}の前提研究 {studied} / {designStep}
+                </span>
+              ) : null
+            })}
+          </p>
+        )}
         <section className="ctBox rsFocus">
           <div>
             <span>重点研究　{active && techNames[active.field]}</span>

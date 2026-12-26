@@ -226,11 +226,11 @@ function change(s: number) {
   frame()
   if (speed) tick()
 }
-function begin(seed: number, save?: Save) {
+function begin(seed: number, save?: Save, randomNations = false) {
   clearTimeout(timer)
   speed = 0
   credit = save?.fraction ?? 0
-  w = save?.world ?? createWorld(seed)
+  w = save?.world ?? createWorld(seed, randomNations)
   if (save) {
     layOutWorld(w)
     // Legacy points predate newly introduced technologies. Every
@@ -247,7 +247,7 @@ function begin(seed: number, save?: Save) {
       for (const f of Object.values(w.factions)) delete f.customsPartner
     completeValues(w)
     migrateSettlements(w)
-    if (save.version !== 3) upgradeResearchSave(w, save.version)
+    upgradeResearchSave(w, save.version)
     if (!w.markets) updateMarkets(w)
     initializeAccounts(w)
     equipKilns(w)
@@ -279,7 +279,7 @@ onmessage = (e: MessageEvent<Request>) => {
   switch (m.type) {
     case 'start':
       loading++
-      begin(m.seed, m.save)
+      begin(m.seed, m.save, m.randomNations)
       break
     case 'load': {
       const turn = ++loading

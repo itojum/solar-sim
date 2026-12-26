@@ -6,7 +6,9 @@ import { captureInputs } from './quality'
 import { migrate } from './migration'
 import { serveStations } from './station'
 import { seedAgeStructure, demographicMonth } from './demography'
-import { researchCapacity, selectProject } from './technology'
+import names from '../data/civilizations.json'
+import { stepsPerTier } from '../data/technology'
+import { initKnowledge, researchCapacity, selectProject } from './technology'
 import { observeEconomy, traceMovement } from './observation'
 import { reviewRecovery } from './industrialPolicy'
 import {
@@ -50,17 +52,19 @@ export {
   relationKey,
 } from './core'
 
-export function createWorld(seed: number) {
-  return initialize(seed, false)
+export function createWorld(seed: number, randomNations = false) {
+  return initialize(seed, false, randomNations)
 }
 // Cold fixtures exercise first hiring, construction and settlement in isolation.
 export function coldWorld(seed: number) {
   return initialize(seed, true)
 }
-function initialize(seed: number, cold: boolean): World {
+function initialize(seed: number, cold: boolean, randomNations = false): World {
   const w: World = {
     day: START_DAY,
     seed,
+    researchSteps: stepsPerTier,
+    randomNations,
     rngState: seed >>> 0,
     factions: {},
     bases: {},
@@ -79,9 +83,22 @@ function initialize(seed: number, cold: boolean): World {
     pantries: true,
     extraction: openDeposits(),
   }
-  const countries = (Object.keys(regions) as RegionId[]).map((name, i) => {
-    const f = newFaction(w, name, 'b' + i, regions[name].color)
-    f.region = name
+  const ids = Object.keys(regions) as RegionId[]
+  const roots = [...names.roots],
+    openings = [...ids]
+  function draw<T>(pool: T[]) {
+    const item = pick(w, pool)
+    pool.splice(pool.indexOf(item), 1)
+    return item
+  }
+  const countries = ids.map((region, i) => {
+    const name = randomNations ? draw(roots) + pick(w, names.suffixes) : region
+    const [installed, field, studies] =
+      regions[randomNations ? draw(openings) : region].opening
+    const f = newFaction(w, name, 'b' + i, regions[region].color)
+    f.region = region
+    f.tech[installed] = 2
+    initKnowledge(f).count[field] += studies
     addPerson(w, f, pick(w, roles.slice(0, 3)))
     return f
   })
