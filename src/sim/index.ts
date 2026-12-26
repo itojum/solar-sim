@@ -1,3 +1,4 @@
+import { groundArrivals } from './ground'
 import { baseIndex } from './baseIndex'
 import { reviewCycle, reviewNow } from './rotation'
 import { withShipIds } from './shipIds'
@@ -158,6 +159,7 @@ export function step(w: World) {
   w.day++
   const slot = (w.day - START_DAY) % 30
   tradeCalendar(w)
+  groundArrivals(w)
   reviewClosures(w)
   const yards: Base[] = []
   const bases = baseIndex(w).all

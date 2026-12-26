@@ -1,3 +1,4 @@
+import { departureMix, type Mix } from './origins'
 import { baseIndex } from './baseIndex'
 import { efficiencyGrade } from '../data/efficiency'
 import { localTech } from './localTech'
@@ -23,6 +24,7 @@ export interface Market {
   demand: Goods
 }
 export interface TradeQuote {
+  origins?: Mix
   upstreamFreightCr?: number
   resource: Resource
   quantity: number
@@ -173,6 +175,7 @@ export function tradeQuote(
   return {
     upstreamFreightCr: (origin.plant?.embeddedFreight?.[item] ?? 0) * quantity,
     resource,
+    origins: departureMix(origin, item),
     quantity,
     buyPrice,
     localPrice: local[resource],
@@ -231,6 +234,7 @@ export function settleTrade(w: World, ship: Ship, received = 0) {
       q.quantity * (q.localPrice ?? q.buyPrice),
       q.fuel + q.depreciation + q.operations,
       q.quantity,
+      q.origins,
     )
   else f.tradeProfit = (f.tradeProfit ?? 0) + net
   const transactions = (w.transactions ??= [])

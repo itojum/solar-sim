@@ -52,6 +52,21 @@ function shares(pool: Mix): Mix {
   return pool
 }
 
+// Freeze the origin mix at loading. A voyage can outlive the source stock
+// or even the country that sold it. Do not mutate the port's saved record.
+export function departureMix(b: Base, item: number): Mix | undefined {
+  const p = b.plant
+  if (!p) return
+  const old = p.origins
+  const before =
+    old?.stock[item] ?? Math.max(0, p.stock[item] + p.used[item] - p.made[item])
+  const made = p.made[item]
+  if (!(made > 0)) return old?.mix[item] ? { ...old.mix[item] } : {}
+  const pool = blend(old?.mix[item], before)
+  pool[b.ownerId] = (pool[b.ownerId] ?? 0) + made
+  return shares(pool)
+}
+
 // Called once per closing, before the invoices of the period are cleared.
 // Goods of one kind mix in the store: what was there, what the base made and
 // what arrived. Deliveries carry the mix of the port that sent them, so a
@@ -88,7 +103,8 @@ export function traceOrigins(w: World) {
     if (!to || !(d.quantity > 0) || d.from === d.to || !products[d.item])
       continue
     const pool = pools.get(d.from)?.[d.item]
-    const mix = pool ?? w.bases[d.from]?.plant?.origins?.mix[d.item]
+    const mix =
+      d.origins ?? pool ?? w.bases[d.from]?.plant?.origins?.mix[d.item]
     const sent =
       d.seller !== d.buyer ? resold(mix, d.seller) : pool ? { ...pool } : mix
     arrivals.push([to, d.item, sent, d.quantity])

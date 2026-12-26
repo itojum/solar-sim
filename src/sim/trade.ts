@@ -1,3 +1,5 @@
+import { released, shipResale, merchantOffer } from './resale'
+import { exportable } from './regionalPolicy'
 import { consign } from './sales'
 import { shipIds } from './shipIds'
 import { agreement, agreedPrice, placeOrder } from './agreements'
@@ -54,10 +56,19 @@ function offer(
     const r = resources[i]
     if (item !== undefined && item !== i) continue
     if (r === 'energy' || (r === 'food' && dest.unmanned)) continue
-    const surplus =
+    const surplus = released(
+      w,
+      source,
+      i,
       source.stock[r] -
-      (0.7 + 0.22 * (source.institutions?.risk ?? 0)) * source.reserves[r]
-    if (surplus <= 0 || surplusRate(source, r) <= 0 || local[r] >= remote[r])
+        (0.7 + 0.22 * (source.institutions?.risk ?? 0)) * source.reserves[r],
+    )
+    const merchant = merchantOffer(w, source, i)
+    if (
+      surplus <= 0 ||
+      (merchant <= 0 && surplusRate(source, r) <= 0) ||
+      local[r] >= remote[r]
+    )
       continue
     const deficit = shortage(dest, r)
     if (deficit < 0.04) continue
@@ -66,7 +77,8 @@ function offer(
     const bid = remote[r] / (1 + tariff(w, source.ownerId, dest.ownerId, i))
     if (local[r] >= bid) continue
     const quantity = Math.min(
-      surplus,
+      merchant > 0 && surplusRate(source, r) <= 0 ? merchant : Infinity,
+      item === undefined ? exportable(w, source, dest, i, surplus) : surplus,
       0.12 * source.reserves[r],
       Math.min(deficit, 0.16) * dest.reserves[r],
     )
@@ -228,6 +240,12 @@ type Leg = {
 function dispatch(w: World, leg: Leg) {
   const { origin, target, route, cost, order } = leg
   load(origin, order.cargo, cost)
+  shipResale(
+    w,
+    origin,
+    resources.indexOf(order.resource),
+    order.cargo[order.resource],
+  )
   consign(
     origin,
     resources.indexOf(order.resource),
