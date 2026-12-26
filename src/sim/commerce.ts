@@ -1,3 +1,4 @@
+import { shortlist } from './shortlist'
 import { shipIds } from './shipIds'
 import { efficiencyGrade } from '../data/efficiency'
 import { planFleets } from './fleetPlan'
@@ -320,9 +321,10 @@ function clearMarket(w: World, ground: Agreement[]) {
     ask: 0,
     canShip: room.has(from),
     // A survey depends on the ordered port pair and month, not the product.
-    surveyed: [] as boolean[],
+    surveyed: new Map<Port, boolean>(),
   }))
   const asks: typeof quotes = []
+  const shipping: typeof quotes = []
   const local = new Map<string, typeof quotes>()
   for (const seller of sellers)
     if (!local.has(seller.bodyId)) local.set(seller.bodyId, [])
@@ -336,9 +338,12 @@ function clearMarket(w: World, ground: Agreement[]) {
       }
     if (!asks.length) continue
     asks.sort((a, b) => a.ask - b.ask)
-    for (const quote of asks) local.get(quote.from.bodyId)!.push(quote)
-    for (let j = 0; j < ports.length; j++) {
-      const to = ports[j]
+    shipping.length = 0
+    for (const quote of asks) {
+      if (!quote.from.ring) local.get(quote.from.bodyId)!.push(quote)
+      if (i >= 5 && quote.canShip) shipping.push(quote)
+    }
+    for (const to of ports) {
       const pending = incoming.get(to.id)?.[i] ?? 0
       let need = shortage(to, i, pending)
       const rest = unmet.get(to.id + ':' + i)
@@ -351,9 +356,9 @@ function clearMarket(w: World, ground: Agreement[]) {
       // order at the shortage premium once the reserve has been restored.
       const nearby = local.get(to.bodyId)
       if (nearby && !to.ring)
-        for (const { from, ask } of nearby) {
+        for (const { from, ask } of shortlist(nearby, w.day, to.id)) {
           if (ask >= bid) break
-          if (from === to || from.ring) continue
+          if (from === to) continue
           const qty = Math.min(need, surplus(from, i))
           if (!(qty > 0)) continue
           const netBid =
@@ -369,16 +374,19 @@ function clearMarket(w: World, ground: Agreement[]) {
       let best: Offer | undefined
       let checked = 0
       const offerBid = bidPrice(to, i)
-      for (const { from, ask, canShip, surveyed } of asks) {
+      for (const { from, ask, surveyed } of shortlist(shipping, w.day, to.id)) {
         if (ask >= offerBid || checked >= 3) break
         if (
           from === to ||
-          (from.bodyId === to.bodyId && !from.ring && !to.ring) ||
-          !canShip ||
-          !(surveyed[j] ??= survey(w, from, to)) ||
-          w.lines?.[lineKey(from, to, i)]
+          (from.bodyId === to.bodyId && !from.ring && !to.ring)
         )
           continue
+        let due = surveyed.get(to)
+        if (due === undefined) {
+          due = survey(w, from, to)
+          surveyed.set(to, due)
+        }
+        if (!due || w.lines?.[lineKey(from, to, i)]) continue
         const netBid =
           matchGrade(from, to, i, offerBid) /
           (1 + tariff(w, from.ownerId, to.ownerId, i))
