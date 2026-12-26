@@ -90,7 +90,7 @@ it('varies initial city ages while conserving each global cohort and participati
     }
     for (const b of cities) expect(participation(b)).toBeCloseTo(0.48, 10)
   }
-}, 15_000)
+})
 
 it('restores legacy census shares and resolves mortality among older cohorts', () => {
   const w = createWorld(2026),

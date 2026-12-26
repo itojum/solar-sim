@@ -99,7 +99,6 @@ async function start() {
   return { messages, send, reply }
 }
 
-// 20都市の世界を2つ進め、全状態を照合する。CIで5秒を超えることがある。
 it.each([false, true])(
   'saves and reloads a slot inside the worker, keeps the speed and continues the same history (random nations %s)',
   async (randomNations) => {
@@ -134,7 +133,6 @@ it.each([false, true])(
     }
     expect(json(resumed)).toEqual(json(direct))
   },
-  15_000,
 )
 
 it('keeps the current world when a slot is empty or another world starts first', async () => {
