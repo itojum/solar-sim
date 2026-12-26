@@ -1,3 +1,4 @@
+import { traceOrigins } from './origins'
 import { wearDeposits } from './ore'
 import { payFunds } from './equity'
 import { remit, settleMerchants } from './invoices'
@@ -53,6 +54,7 @@ export type Plant = {
   }
   nutrientBill?: number
   openingStock?: number[]
+  origins?: import('./origins').Origins
   quality?: number[]
   outputGrade?: number[]
   inputGrade?: number[]
@@ -546,6 +548,7 @@ export function closeAccounts(w: World) {
   linkYear(w)
   postCpi(w)
   collectTradePeriod(w)
+  traceOrigins(w)
   w.unposted = []
 }
 export function gdpSnapshot(w: World, key: 'gdp' | 'real' = 'gdp') {

@@ -1,3 +1,4 @@
+import { Origins } from './Origins'
 import { Producers } from './Producers'
 import { Note } from './Note'
 import {
@@ -1478,6 +1479,7 @@ export function Accounts({
   const money = cash(rate)
   const [tab, setTab] = useState(0)
   const [chart, setChart] = useState(0)
+  const [consumed, setConsumed] = useState(0)
   const rows = useMemo(
     () =>
       entities(w, scope, id).filter(
@@ -1552,7 +1554,7 @@ export function Accounts({
             <div className="an-tools">
               <strong>{active.name}の資源・加工品</strong>
               <div className="an-switch">
-                {['品目別需給', '原価・採算'].map((name, i) => (
+                {['品目別需給', '原価・採算', '消費の生産国'].map((name, i) => (
                   <button
                     key={name}
                     aria-pressed={tab === i}
@@ -1572,8 +1574,23 @@ export function Accounts({
                 items={summary.items}
                 ready={!!a && w.accountsDay !== START_DAY}
               />
-            ) : (
+            ) : tab === 1 ? (
               <ProductCosts rate={rate} bases={active.bases} pick={pick} />
+            ) : (
+              <Origins
+                world={w}
+                bases={active.bases}
+                place={active.name}
+                item={consumed}
+                pick={setConsumed}
+                nation={
+                  scope === 'nation'
+                    ? id
+                    : scope === 'base'
+                      ? w.bases[id]?.ownerId
+                      : undefined
+                }
+              />
             )}
           </div>
         )}

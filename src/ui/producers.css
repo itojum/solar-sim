@@ -63,6 +63,21 @@
   color: #74dffb;
   font-weight: 600;
 }
+.originGrid {
+  align-items: start;
+}
+.originGrid th:first-child,
+.originGrid td:first-child {
+  width: 64px;
+}
+.originGrid th:nth-child(2),
+.originGrid td:nth-child(2) {
+  text-align: left;
+}
+.producerRows .producerOwn {
+  background: #16344b;
+  box-shadow: inset 3px 0 #74dffb;
+}
 @media (max-width: 780px) {
   .producerGrid {
     grid-template-columns: 1fr;
