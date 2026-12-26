@@ -144,17 +144,21 @@ it('pays wages and the bank out of cargoes that land after a closure', () => {
   expect(s.transit[copper]).toBe(0)
 })
 
-it('lets every raw material be replaced, but not power, food or fuel', () => {
+it('limits substitution to raw materials and industrial inputs', () => {
   const { b } = town()
   const p = b.plant
   for (let i = 0; i < 40; i++) {
-    p.made[i] = 10
+    p.used[i] = p.made[i] = 10
     p.stock[i] = p.target[i]
   }
   Object.assign(b.stock, b.reserves)
+  p.productionCost = Array(40).fill(10)
+  p.spoiled = p.unpaid = undefined
   const open = p.made.flatMap((_, i) => (displaced(b, i) > 0 ? [i] : []))
-  expect(open).toEqual([0, 1, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14])
-  p.used[1] = 10
+  expect(open).toEqual([
+    0, 1, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23,
+    24, 25, 33, 34, 35, 36,
+  ])
   expect(shortage(b, 1)).toBeCloseTo(10, 8)
 })
 
@@ -174,4 +178,21 @@ it('uses up imported water and metal before its own works go on', () => {
   expect(b.stock.metal).toBeLessThanOrEqual(metal)
   expect(b.stock.metal).toBeGreaterThan(b.reserves.metal)
   expect(b.meter.made[1]).toBeLessThan(1e-6 * metal)
+})
+
+it('replaces only paid local use above safe stock and deducts incoming orders', () => {
+  const { b } = town()
+  const p = b.plant
+  p.target[15] = p.stock[15] = 1000
+  p.made[15] = 10
+  p.used[15] = 8
+  p.spoiled = Array(40).fill(2)
+  p.unpaid = Array(40).fill(1)
+  p.productionCost = undefined
+  expect(displaced(b, 15)).toBe(0)
+  p.productionCost = Array(40).fill(10)
+  expect(displaced(b, 15)).toBe(5)
+  expect(shortage(b, 15, 3)).toBe(2)
+  p.stock[15] = 679
+  expect(displaced(b, 15)).toBe(0)
 })

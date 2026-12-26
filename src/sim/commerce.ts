@@ -25,6 +25,8 @@ import {
   type Port,
   depletion,
   displaced,
+  processedInput,
+  storeGoal,
 } from './portQuotes'
 import { renewResource } from './trade'
 import {
@@ -113,6 +115,28 @@ function matchGrade(from: Port, to: Port, i: number, bid: number) {
   return target > 1
     ? bid * Math.min(1, (from.plant.quality?.[i] ?? 1) / target)
     : bid
+}
+
+// Rank spot alternatives by the buyer's invoice for equal performance.
+// The auction still checks every lot against the remaining order and stock.
+function deliveredOrder<T extends { from: Port; ask: number }>(
+  w: World,
+  to: Port,
+  i: number,
+  nearby: T[],
+) {
+  const ranked = []
+  for (const quote of nearby) {
+    const { from, ask } = quote
+    if (from === to || from.ring) continue
+    const landed =
+      (ask + localFreight(from, to, i, ask)) *
+      (1 + tariff(w, from.ownerId, to.ownerId, i))
+    const grade = matchGrade(from, to, i, 1)
+    if (grade > 0 && Number.isFinite(landed))
+      ranked.push({ quote, cost: landed / grade })
+  }
+  return ranked.sort((a, b) => a.cost - b.cost).map((entry) => entry.quote)
 }
 
 function localSale(
@@ -350,9 +374,14 @@ function clearMarket(w: World, ground: Agreement[]) {
       // Short-haul ground deliveries settle immediately. Avoid a second
       // order at the shortage premium once the reserve has been restored.
       const nearby = local.get(to.bodyId)
-      if (nearby && !to.ring)
-        for (const { from, ask } of nearby) {
-          if (ask >= bid) break
+      if (nearby && !to.ring) {
+        const compare = processedInput(i) && displaced(to, i) > 0
+        const sellers = compare ? deliveredOrder(w, to, i, nearby) : nearby
+        for (const { from, ask } of sellers) {
+          if (ask >= bid) {
+            if (compare) continue
+            break
+          }
           if (from === to || from.ring) continue
           const qty = Math.min(need, surplus(from, i))
           if (!(qty > 0)) continue
@@ -364,6 +393,7 @@ function clearMarket(w: World, ground: Agreement[]) {
             if (!(need > 0)) break
           }
         }
+      }
       // Dedicated basic-resource routes are quoted separately by trade.ts.
       if (i < 5 || !(need > 0) || !room.has(to)) continue
       let best: Offer | undefined
@@ -453,21 +483,22 @@ function lot(
   const f = w.factions[from.ownerId]
   // Goods that replace the port's own output make it produce less. Until then
   // the ship is under way, so count on what it would replace meanwhile.
-  const own = displaced(to, item) > 0 ? to.plant.made[item] : 0
+  const own = displaced(to, item)
+  const goal = processedInput(item)
+    ? storeGoal(to, item)
+    : to.plant.target[item]
   const net =
     own > 0
-      ? Math.max(to.plant.used[item], own)
+      ? processedInput(item)
+        ? Math.max(0, to.plant.used[item] - to.plant.made[item] + own)
+        : Math.max(to.plant.used[item], to.plant.made[item])
       : to.plant.used[item] - to.plant.made[item]
   // Net withdrawals continue during the outbound trip. Never count the
   // same shipment twice or ship surplus that the destination will produce.
   const forecast = shortage(to, item, pending) + (net * days) / 30
   // What the store can take, the seller spare and the shipper finance.
   const most = Math.min(
-    to.plant.target[item] +
-      displaced(to, item) -
-      stock(to, item) +
-      (net * days) / 30 -
-      pending,
+    goal + own - stock(to, item) + (net * days) / 30 - pending,
     maxQuantity(f, item),
     surplus(from, item),
     budget / Math.max(0.001, askPrice(from, item)),
@@ -885,12 +916,22 @@ function settle(
     Number.isFinite(tariff(w, seller, c.buyer, c.item))
   ) {
     const days = s.route ? s.route.arrive - s.route.depart : 0
+    // A new duty or a cheaper local process during the voyage can remove
+    // the case for substitution. Normal replenishment remains possible.
+    let extra = displaced(to, c.item)
+    if (
+      extra > 0 &&
+      processedInput(c.item) &&
+      c.unitPrice * (1 + tariff(w, seller, c.buyer, c.item)) >=
+        to.plant.productionCost![c.item]
+    )
+      extra = 0
+    const goal = processedInput(c.item)
+      ? storeGoal(to, c.item)
+      : to.plant.target[c.item]
     received = Math.min(
       c.quantity * retention(c.item, days),
-      Math.max(
-        0,
-        to.plant.target[c.item] + displaced(to, c.item) - stock(to, c.item),
-      ),
+      Math.max(0, goal + extra - stock(to, c.item)),
     )
     add(to, c.item, received)
     if (c.item < 5 && received > 0 && s.route) {
