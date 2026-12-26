@@ -17,10 +17,12 @@ async function measure(bundle) {
   const { createWorld, step } = await import(pathToFileURL(bundle).href)
   process.on('message', ({ seed, days }) => {
     const world = createWorld(seed)
-    const start = process.cpuUsage()
+    const start = process.cpuUsage(), t0 = process.threadCpuUsage(), w0 = performance.now()
     for (let i = 0; i < days; i++) step(world)
     const { user, system } = process.cpuUsage(start)
+    const t1 = process.threadCpuUsage(t0), wall = performance.now() - w0
     process.send({
+      thread: (t1.user + t1.system) / 1000, wall,
       ms: (user + system) / 1000,
       bases: Object.keys(world.bases).length,
       ships: Object.keys(world.ships).length,
@@ -68,7 +70,7 @@ async function main() {
       // 同じ向きにずれるので、往復ごとに作り直す。
       const pair = []
       for (const bundle of bundles) {
-        const child = fork(fileURLToPath(import.meta.url), [bundle])
+        const child = fork(fileURLToPath(import.meta.url), [bundle], { execArgv: (process.env.BENCH_FLAGS ?? '').split(' ').filter(Boolean) })
         children.add(child)
         await reply(child)
         pair.push(child)
@@ -93,6 +95,7 @@ async function main() {
           for (const side of (i + j) % 2 ? [1, 0] : [0, 1])
             result[side] = await run(side, row.seed)
         row.pairs.push(result)
+        console.error('RAW ' + JSON.stringify([row.seed, i, ...result.map((r) => [r.ms, r.thread, r.wall].map(Math.round))]))
         console.error(
           `seed ${row.seed} ${i + 1}/${rounds} ${percent(result[1].ms / result[0].ms)}`,
         )
