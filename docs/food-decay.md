@@ -26,5 +26,5 @@
 
 ## 保存
 
-`World.pantries`、`Plant.rations`、`Meter.rations`、`Meter.spoiled` を加えた。旧版の保存では、読込時に一度だけ1年分を超える食料を整理する。都市では取り除き、ほかの拠点では加工食品に替える。農場の損失にはしない。
+`World.pantries`、`Plant.rations`、`Meter.rations`、`Meter.spoiled` を加えた。旧版の保存では、読込時に一度だけ備蓄の目標を超える食料を整理する。都市では取り除き、ほかの拠点では加工食品に替える。農場の損失にはしない。
 

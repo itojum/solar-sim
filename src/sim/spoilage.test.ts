@@ -11,6 +11,7 @@ import {
   foodUse,
   pantryRoom,
   shelfLife,
+  storeDays,
 } from './spoilage'
 
 function city() {
@@ -113,7 +114,7 @@ it('sorts out the stores of worlds saved before food spoiled', () => {
   const saved: World = JSON.parse(JSON.stringify(w))
   stockPantries(saved)
   const [a, c] = [saved.bases.b0, saved.bases[colony.id]]
-  expect(a.stock.food).toBeLessThanOrEqual(foodUse(a) * shelfLife * 1.001)
+  expect(a.stock.food).toBeLessThanOrEqual(foodUse(a) * storeDays(a) * 1.001)
   expect(c.stock.food + c.plant!.stock[rations]).toBeCloseTo(old, 3)
   const again = JSON.stringify(saved)
   stockPantries(saved)

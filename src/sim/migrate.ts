@@ -14,7 +14,7 @@ import { kiln, registerFactories, facilityName } from './factories'
 import { convertStores, materialUnits } from './building'
 import { design } from './industrialPolicy'
 import { rations } from './materialId'
-import { foodUse, shelfLife } from './spoilage'
+import { foodUse, storeDays } from './spoilage'
 import type { World } from './types'
 
 // Preserve IDs, inventories, ownership, founding dates and passengers. Each
@@ -93,15 +93,16 @@ export function dropUnpaidExports(w: World) {
   }
 }
 
-// Older worlds held up to three years of food that never spoiled. Keep a
-// year's use of it fresh. Outside the cities the rest becomes preserved food.
+// Older worlds held up to three years of food that never spoiled. Keep the
+// wanted store fresh: more would be a glut that cuts prices and harvests for
+// years. Outside the cities the rest becomes preserved food.
 export function stockPantries(w: World) {
   if (w.pantries) return
   w.pantries = true
   for (const b of Object.values(w.bases)) {
     if (b.unmanned || b.status === 'abandoned' || !b.plant) continue
     const old = b.stock.food
-    const fresh = Math.min(old, Math.max(1, foodUse(b) * shelfLife))
+    const fresh = Math.min(old, Math.max(1, foodUse(b) * storeDays(b)))
     if (!(old > fresh)) continue
     b.stock.food = b.plant.stock[3] = fresh
     if (b.kind !== 'city') b.plant.stock[rations] += old - fresh

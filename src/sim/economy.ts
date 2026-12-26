@@ -25,7 +25,7 @@ import {
 import { operateFacilities, starterCapacity } from './facilities'
 import { miningDemand, miningFacilities, mine } from './mining'
 import { localWeather, weather } from './weather'
-import { expired, shelfLife } from './spoilage'
+import { expired, storeDays } from './spoilage'
 import { rations } from './materialId'
 import data from '../data/economy.json'
 import type { Base, World, Faction } from './types'
@@ -239,12 +239,12 @@ export function refresh(b: Base, f: Faction, opening?: number[]) {
       ) * days,
     )
     const plant = b.plant
-    // Food rots, so keep no more than residents and food factories use within
-    // its shelf life. Empty homes do not eat.
+    // Food rots, so count what residents and food factories use now.
+    // Empty homes do not eat.
     if (r === 'food' && !b.unmanned)
       b.reserves[r] = Math.max(
         1,
-        (need + (plant?.inputs[i] ?? 0) / 30) * Math.min(days, shelfLife),
+        (need + (plant?.inputs[i] ?? 0) / 30) * storeDays(b),
       )
     const forecast = Math.max(need, (plant?.forecast?.[i] ?? 0) / 30)
     const dispatch =

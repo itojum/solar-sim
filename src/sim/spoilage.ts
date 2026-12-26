@@ -11,6 +11,8 @@ export function storageDecay(b: Base, f: Faction) {
 
 // Food keeps for this many days after the harvest.
 export const shelfLife = 365
+// Days of present use that a base tries to keep in store as fresh food.
+export const storeDays = (b: Base) => (b.kind === 'city' ? 270 : shelfLife)
 // A base outside the big cities keeps this many days of preserved food for
 // the days on which its fresh food has run out.
 export const pantryDays = 30
