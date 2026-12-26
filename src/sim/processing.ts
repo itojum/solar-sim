@@ -1,0 +1,125 @@
+import { costBreakdown } from './costing'
+import { factoryFor, firstFactory, hasLand } from './factories'
+import { installed } from './industry'
+import { raw } from './ore'
+import { bidPrice, shortage, type Port } from './portQuotes'
+import { normal, products, processRecipe, siteRestriction } from './products'
+import { canExport } from './stability'
+import { tariff } from './tariff'
+import type { World } from './types'
+
+// Primary materials, chemicals and industrial components, before final goods.
+// Water and energy alone do not make a town a source of mineral inputs.
+const lastComponent = 25
+
+export function fullOverhead(scale: number, i: number, lines = 1) {
+  return scale * normal[i] * products[i].price * 0.012 * lines
+}
+
+function localFeed(b: Port, i: number) {
+  let volume = 0
+  for (const [j, units] of processRecipe(b, i))
+    if (j !== 0 && raw.includes(j) && units > 0)
+      volume = Math.max(volume, b.plant.made[j] / units)
+  return volume
+}
+
+type Offer = {
+  from: Port
+  capacity: number
+  cost: number
+  orders: number
+  value: number
+}
+
+// Allocate a buyer's shortage only once across rival production sites.
+// No sales are booked and no stock changes hands until an actual delivery.
+export function surveyProcessing(
+  w: World,
+  ports: Port[],
+  incoming: Map<string, number[]>,
+  freight: (from: string, to: string, i: number) => number,
+  caution: number,
+) {
+  const sources = ports.filter((b) => canExport(w, b))
+  for (let i = firstFactory; i <= lastComponent; i++) {
+    const name = factoryFor(i)!
+    const buyers = []
+    for (const port of ports) {
+      const gap = shortage(port, i, incoming.get(port.id)?.[i] ?? 0)
+      // The previous export buffer is part of target and must still be
+      // subtracted by shortage() before replacing the old inquiry.
+      if (port.plant.inquiries?.[i]) port.plant.inquiries[i] = 0
+      if (port.plant.netback?.[i]) port.plant.netback[i] = 0
+      if (gap > 0) buyers.push({ port, gap, bid: bidPrice(port, i) })
+    }
+    if (!buyers.length) continue
+    const offers: Offer[] = []
+    for (const from of sources) {
+      const p = from.plant,
+        f = w.factions[from.ownerId]
+      const feed = localFeed(from, i)
+      if (!(feed > 0) || siteRestriction(from, f, i)) continue
+      const built = from.factories?.includes(name)
+      if (
+        !built &&
+        !from.factoryProjects?.some((job) => job.name === name) &&
+        !hasLand(from, f, name, from.factoryProjects)
+      )
+        continue
+      const capacity =
+        Math.min(
+          feed,
+          Math.max(installed(from) * normal[i], p.available?.[i] ?? 0),
+        ) - (from.supplyOrders?.[i] ?? 0)
+      if (!(capacity > 0)) continue
+      // A missing factory has no current production quote. Price its actual
+      // recipe without posting a fictitious valuation to the plant ledger.
+      const cost = costBreakdown(from, f, i).total
+      offers.push({ from, capacity, cost, orders: 0, value: 0 })
+    }
+    for (const { port, gap, bid } of buyers) {
+      let room = 0
+      const eligible = []
+      for (const offer of offers) {
+        const { from, capacity, orders, cost } = offer
+        if (
+          from.bodyId === port.bodyId ||
+          orders >= capacity ||
+          bid <= caution * cost
+        )
+          continue
+        const net =
+          bid / ((1 + tariff(w, from.ownerId, port.ownerId, i)) * caution) -
+          freight(from.bodyId, port.bodyId, i)
+        if (net <= cost) continue
+        const free = capacity - orders
+        eligible.push({ offer, free, net })
+        room += free
+      }
+      for (const { offer, free, net } of eligible) {
+        const quantity = free * Math.min(1, gap / room)
+        offer.orders += quantity
+        offer.value += quantity * net
+      }
+    }
+    for (const { from, orders, value, cost } of offers) {
+      if (!(orders > 0)) continue
+      const p = from.plant
+      if (!from.factories?.includes(name)) {
+        // A candidate cannot promise inventory. Test the export margin alone
+        // against the fixed costs of a normal line before seeking ingredients.
+        const output = installed(from) * normal[i]
+        const price = value / orders
+        const margin =
+          Math.min(orders, output) * (price - cost) -
+          fullOverhead(installed(from), i)
+        if (margin > 0)
+          (p.prospects ??= {})[i] = { volume: Math.min(output, orders), price }
+        continue
+      }
+      ;(p.inquiries ??= Array(40).fill(0))[i] = orders
+      ;(p.netback ??= Array(40).fill(0))[i] = value / orders
+    }
+  }
+}

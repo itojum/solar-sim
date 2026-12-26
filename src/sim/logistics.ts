@@ -1,4 +1,5 @@
 import { regionOf } from '../data/regions'
+import { addShip, shipIds } from './shipIds'
 import { foodCover, pantryRoom } from './spoilage'
 import { material, rations } from './materialId'
 import { initializePlant } from './accounts'
@@ -130,8 +131,7 @@ export function launch(
     targetId,
     originId: origin.id,
   }
-  w.ships[id] = ship
-  return ship
+  return addShip(w, ship)
 }
 // A developed colony can stage expeditions on the same terms as the capital.
 // Rank nearby systems and well-provisioned ports before solving a transfer.
@@ -240,9 +240,9 @@ export function expand(w: World, f: Faction, homes: Base[]) {
   if (roll(w) > chance && !retry && !reassess) return
   // Count claims once, including missions still waiting to launch.
   const occupied: Record<string, number> = Object.create(null)
-  for (const id in w.ships) {
+  for (const id of shipIds(w)) {
     const ship = w.ships[id]
-    if (ship.kind !== 'colony') continue
+    if (ship?.kind !== 'colony') continue
     if (ship.ownerId === f.id) return
     const to = ship.route?.to
     // A recovery mission reuses an existing slot.
@@ -490,14 +490,16 @@ export function resupply(w: World, b: Base) {
       (surplusRate(b, r, false) < 0 || filled(b, r) < 0.25),
   )
   if (!requested.length) return
-  for (const id in w.ships)
+  for (const id of shipIds(w)) {
+    const ship = w.ships[id]
     if (
-      !w.ships[id].travel &&
-      !w.ships[id].trade &&
-      w.ships[id].targetId === b.id &&
-      w.ships[id].kind === 'cargo'
+      ship?.kind === 'cargo' &&
+      !ship.travel &&
+      !ship.trade &&
+      ship.targetId === b.id
     )
       return
+  }
   const choices: {
     source: Base
     load: Goods

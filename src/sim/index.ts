@@ -1,3 +1,4 @@
+import { withShipIds } from './shipIds'
 import { surveyExports } from './exports'
 import { openDeposits } from './ore'
 import { auditBudgets } from './nationalAccounts'
@@ -80,6 +81,7 @@ function initialize(seed: number, cold: boolean, randomNations = false): World {
     kits: true,
     plants: true,
     exportsPaid: true,
+    cargoBooks: true,
     pantries: true,
     extraction: openDeposits(),
   }
@@ -157,6 +159,10 @@ export function step(w: World) {
   reviewClosures(w)
   for (const id in w.bases) economy(w.bases[id], w.day)
   advanceYards(w)
+  withShipIds(w, () => finishDay(w, slot))
+}
+
+function finishDay(w: World, slot: number) {
   const { ports, passengers } = checkVoyages(w)
   arrivals(w, ports)
   advanceTravel(w, passengers)

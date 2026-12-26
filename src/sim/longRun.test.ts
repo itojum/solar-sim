@@ -1,5 +1,10 @@
 import { expect, it } from 'vitest'
+import { solveRoute } from '../orbit'
 import { createWorld } from './index'
+import { empty, YEAR } from './core'
+import { found } from './economy'
+import { newFreighter } from './freighter'
+import { launch } from './logistics'
 import type { Save } from '../worker/types'
 import { simulate, violations, type Row } from './longRun'
 
@@ -39,6 +44,26 @@ it('continues the same statistics and world from a saved period', () => {
   // アプリの統計画面で、開始時からの推移を見られる。
   expect(full.saves[2].series.length).toBeGreaterThan(30)
 })
+it('skips a resumed outbound leg and counts the return with the same ship ID once', () => {
+  const world = createWorld(2026)
+  const home = world.bases.b0
+  const owner = world.factions[home.ownerId]
+  const port = found(world, owner, 'colony', 'moon', '月面港', 1000)
+  const out = solveRoute('earth', 'moon', world.day, 2)!
+  const ship = launch(world, 'cargo', owner, home, out, port.id, empty())
+  ship.trade = true
+  ship.freighter = newFreighter(owner, home.id, { mass: 0, volume: 0 })
+  ship.returnRoute = solveRoute('moon', 'earth', world.day + 3, 7)!
+  const rows: Row[] = []
+  const save: Save = { version: 3, world, series: [] }
+  simulate(save, 6 / YEAR, 2 / YEAR, (row) => {
+    if (row.type === 'period') rows.push(row)
+  })
+  expect(world.ships[ship.id].route).toEqual(ship.returnRoute)
+  expect(rows.map((row) => row.trips)).toEqual([{}, { trade: 1 }, {}])
+  expect(rows.map((row) => row.peakShips)).toEqual([1, 1, 1])
+})
+
 it.each<[string, (w: ReturnType<typeof createWorld>) => void]>([
   ['在庫', (w) => (w.bases.b0.stock.fuel = -1)],
   ['人口', (w) => (w.bases.b0.population = NaN)],

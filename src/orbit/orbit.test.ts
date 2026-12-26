@@ -4,12 +4,16 @@ import {
   propagate,
   grid,
   plan,
+  solveRoute,
+  velocity,
   lambert,
   isLocal,
   elementsAt,
   orbitPath,
   type Vec3,
 } from './index'
+import { kmPerSec } from './kepler'
+
 const epoch = 9496.5
 function distance(a: Vec3, b: Vec3) {
   return Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2])
@@ -139,6 +143,25 @@ describe('Solar transfers', () => {
       expect(
         distance(propagate(route.r1, route.v1, dt), position(to, route.arrive)),
       ).toBeLessThan(1e-8)
+    }
+  })
+
+  it('matches uncached endpoints for fractional dates, slot collisions and edited routes', () => {
+    const days = 190
+    for (const day of [epoch, epoch, epoch + 0.25, epoch + 1024, epoch]) {
+      const a = position('earth', day)
+      const b = position('mars', day + days)
+      const { v1, v2 } = lambert(a, b, days)!
+      const route = solveRoute('earth', 'mars', day, days)!
+      expect(route.r1).toEqual(a)
+      expect(route.v1).toEqual(v1)
+      expect(route.dv).toBeCloseTo(
+        (distance(v1, velocity('earth', day)) +
+          distance(v2, velocity('mars', day + days))) *
+          kmPerSec,
+        11,
+      )
+      route.r1[0] = 0
     }
   })
 

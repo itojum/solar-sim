@@ -124,15 +124,20 @@ export function simulate(
     event: w.chronicle.length,
   })
   let period = fresh()
-  const legs = new Set<string>()
+  // 船IDは再発行されず、同じIDの復路や給油後の区間は前の便より後に出る。
+  // 毎日文字列を組み立てず、船ごとに最後に数えた区間の出発日を覚える。
+  const countedDeparture = new Map<string, number>()
   // 再開時に飛行中の船は、前の期間に数えた便なので含めない。
   if (resumed)
     for (const id in w.ships) {
       const r = w.ships[id].route
-      if (r && w.day >= r.depart) legs.add(id + '-' + r.depart)
+      if (r && w.day >= r.depart) countedDeparture.set(id, r.depart)
     }
 
   function check(year: number) {
+    // 消えた船の記録は定期検査でまとめて捨てる。寄港中はIDが残る。
+    for (const id of countedDeparture.keys())
+      if (!w.ships[id]) countedDeparture.delete(id)
     for (const text of violations(w)) {
       // 同じ対象の同じ異常は、最初に起きた年だけ知らせる。
       const key = text.replace(/ = .*/, '')
@@ -162,9 +167,8 @@ export function simulate(
         r = s.route
       if (!r || w.day < r.depart || r.from === r.to) continue
       active++
-      const key = id + '-' + r.depart
-      if (legs.has(key)) continue
-      legs.add(key)
+      if (countedDeparture.get(id) === r.depart) continue
+      countedDeparture.set(id, r.depart)
       const type =
         s.travel ??
         (s.returning ? 'militaryReturn' : s.trade ? 'trade' : s.kind)
@@ -198,6 +202,7 @@ export function simulate(
     saved = store?.(
       {
         version: 3,
+        preserveAccounts: true,
         techFields: techs.length,
         fraction: 0,
         world: w,

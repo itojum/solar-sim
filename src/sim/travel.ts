@@ -1,3 +1,4 @@
+import { shipIds } from './shipIds'
 import { pantry } from './spoilage'
 import { boardSavings, landSavings } from './baggage'
 import { serviceAccess } from './services'
@@ -56,9 +57,9 @@ export function admits(w: World, ownerId: string, target: Base, trip: Trip) {
 // every town compared on the same day.
 export function reservedBeds(w: World, inbound?: Record<string, number>) {
   const beds: Record<string, number> = {}
-  for (const id in w.ships) {
+  for (const id of shipIds(w)) {
     const ship = w.ships[id]
-    if (!ship.travel) continue
+    if (!ship?.travel) continue
     // Guests occupy a bed at the host and retain a place at home.
     if (ship.originId && ship.travel !== 'migration')
       beds[ship.originId] = (beds[ship.originId] ?? 0) + ship.passengers
@@ -397,9 +398,9 @@ export function scheduleTravel(w: World, f: Faction, homes: Base[]) {
   const phase = month + Number(f.id.slice(1)) * 5
   const interval = f.values.trade > 65 ? 15 : 19
   if ((phase - 1) % interval !== 0) return
-  for (const id in w.ships) {
+  for (const id of shipIds(w)) {
     const s = w.ships[id]
-    if (s.travel && !s.berths && s.ownerId === f.id) return
+    if (s?.travel && !s.berths && s.ownerId === f.id) return
   }
   const trip: Trip = Math.floor(phase / interval) % 2 ? 'migration' : 'tour'
   const ports = homes.filter(

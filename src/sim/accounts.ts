@@ -1,5 +1,6 @@
 import { traceOrigins } from './origins'
 import { coverInventoryPayroll } from './credit'
+import { deliver } from './sales'
 import { wearDeposits } from './ore'
 import { payFunds } from './equity'
 import { remit, settleMerchants } from './invoices'
@@ -74,9 +75,11 @@ export type Plant = {
   robotBid?: number
   // Work and energy per unit mined, 1 for the ground of the Earth in 2026.
   digging?: number[]
-  // Ore that merchants would ship to other bodies, per 30 days, and the best
-  // price in Cr per unit that is left for the port after duty and freight.
+  // Goods merchants would ship to other bodies, per 30 days, and the
+  // price left after duty and freight (weighted mean for processed goods).
   inquiries?: number[]
+  // Possible sales of a factory not yet built. Never warehouse orders.
+  prospects?: Record<number, { volume: number; price: number }>
   netback?: number[]
   // Goods sent to other ports and not yet paid for, in Cr at the local price
   // on departure.
@@ -236,10 +239,13 @@ export function bookSale(
   quality = from.plant?.quality?.[item] ?? 1,
   goodsCr = quantity * (from.plant?.price[item] ?? unitPrice),
   materialsCr = 0,
+  // Put aboard a ship earlier. Sales within a body change hands at once.
+  dispatched = 0,
 ) {
   const rate = tariff(w, seller, to.ownerId, item)
   if (!Number.isFinite(rate)) quantity = 0
-  if (from.enterpriseStock && quantity > 0)
+  if (dispatched > 0) deliver(from, item, dispatched, quantity)
+  else if (from.enterpriseStock && quantity > 0)
     from.enterpriseStock.shipped[item] += quantity
   const value = quantity * unitPrice
   const d = {
@@ -391,7 +397,7 @@ export function productionMonth(w: World) {
     const owner = w.factions[b.ownerId]
     settleBasics(b, owner)
     reviewServices(b, true)
-    settleMerchants(b)
+    settleMerchants(b, owner)
     payFunds(w, b)
     remit(w, b)
   }

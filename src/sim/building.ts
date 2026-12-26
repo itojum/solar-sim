@@ -97,7 +97,9 @@ export function buyMaterial(
   const wanted = units - brought
   const price = p.salePrice?.[material] || p.price[material]
   const bill = Math.min(wanted, p.stock[material]) * price
-  if (!(bill > 0)) return units > 0 ? brought / units : 0
+  // A plant closed only lately is still intact and needs no material to open.
+  if (!(units > 0)) return 1
+  if (!(bill > 0)) return brought / units
   const a = p.warrant
   const room = Math.max(
     0,

@@ -1,7 +1,7 @@
 import type { Base, World } from '../src/sim/types'
 
 const shipped = (b: Base, i: number) =>
-  (b.enterpriseStock?.shipped[i] ?? 0) * (b.plant?.price[i] ?? 0)
+  ((b.enterpriseStock?.shipped[i] ?? 0) + (b.enterpriseStock?.paid?.[i] ?? 0)) * (b.plant?.price[i] ?? 0)
 
 // Money already earned but not yet in anyone's account counts as well, so a
 // payment that takes a month to arrive does not look like a loss.

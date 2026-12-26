@@ -83,18 +83,41 @@ function dv(a: Vec3, b: Vec3) {
   )
 }
 
+// Different departure columns often reach the same body at the same time.
+// Use the low bits of the day only to pick a slot, never to round the date.
+// Velocity needs two more positions, so wait until the transfer is viable.
+type Endpoint = { day: number; r: Vec3; v?: Vec3 }
+const endpoints = new Map<string, Endpoint[]>()
+function endpoint(body: string, day: number) {
+  let dates = endpoints.get(body)
+  if (!dates) {
+    dates = []
+    endpoints.set(body, dates)
+  }
+  const slot = Math.floor(day) & 1023
+  const saved = dates[slot]
+  if (saved?.day === day) return saved
+  const sample: Endpoint = { day, r: position(body, day) }
+  dates[slot] = sample
+  return sample
+}
+
 function departure(from: string, to: string, depart: number) {
-  const r1 = position(from, depart),
-    origin = velocity(from, depart)
+  const start = endpoint(from, depart)
+  // A route can be edited by the caller. Keep cached vectors private.
+  const r1: Vec3 = [...start.r]
+  const origin = (start.v ??= velocity(from, depart))
   const local = isLocal(from, to)
   return (days: number): Route | null => {
     const arrive = depart + days
-    const r2 = position(to, arrive)
+    const end = endpoint(to, arrive)
+    const r2 = end.r
     const solution = lambert(r1, r2, days, local)
     if (!solution) return null
     const { v1, v2 } = solution
     if (crossesSun(r1, v1, r2, v2, local, solarExclusionAU)) return null
-    const cost = dv(v1, origin) + dv(v2, velocity(to, arrive))
+    const destination = (end.v ??= velocity(to, arrive))
+    const cost = dv(v1, origin) + dv(v2, destination)
     if (!Number.isFinite(cost)) return null
     return { from, to, depart, arrive, r1, v1, dv: cost }
   }

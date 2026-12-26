@@ -1,3 +1,4 @@
+import { addShip } from './shipIds'
 import { methodTech } from './methods'
 import { engineLimit, onboard, hold } from './depot'
 import type { Route } from '../orbit'
@@ -227,7 +228,7 @@ function ferry(w: World, from: Base, to: Base, h: ParkedHull, stress = 0) {
         u.maintenanceCr + cost.metal * marketPrices(w, from.bodyId).metal,
     },
   }
-  w.ships[id] = {
+  const ship = addShip(w, {
     id,
     name: h.className + '「' + h.hullId + '」',
     kind: 'cargo',
@@ -245,7 +246,7 @@ function ferry(w: World, from: Base, to: Base, h: ParkedHull, stress = 0) {
     dvLeft: dvLimit(vessel) - route.dv,
     purpose: buyer === seller ? '配備のため回航' : '購入船を回航',
     delivery: { hull, buyer: buyer.id, priceCr },
-  }
+  })
   record(
     w,
     'launch',
@@ -260,7 +261,7 @@ function ferry(w: World, from: Base, to: Base, h: ParkedHull, stress = 0) {
     [buyer.id, from.id, to.id, id],
     from.bodyId,
   )
-  return w.ships[id]
+  return ship
 }
 
 export function receiveHull(w: World, s: Ship) {
@@ -384,6 +385,8 @@ export function requestFreighter(
   route?: Route,
   gain?: number,
   incoming?: IncomingHulls,
+  // Future voyages already take account of the port's available fleet.
+  ahead = false,
 ): boolean {
   if (
     !ready(port) ||
@@ -407,7 +410,8 @@ export function requestFreighter(
   // Every cargo left on the quay today counts once. Hulls on order or on their
   // way home are set against them before another one is ordered.
   if (port.hails?.day !== w.day) port.hails = { day: w.day, count: 0 }
-  const hails = ++port.hails.count
+  // The planner has already set the whole fleet against its needs.
+  const hails = ahead ? Infinity : ++port.hails.count
   let count = 0,
     due = 0
   let obsolete: ParkedHull | undefined
@@ -415,6 +419,7 @@ export function requestFreighter(
     count++
     const wear = h.usage?.wear ?? 0
     if (
+      !ahead &&
       loadRatio(size, h) <= 1 + 1e-10 &&
       engineLimit(h.engine ?? f.tech.propulsion) >= minimumDV &&
       (route ? canServe(port, f, h, stress) : wear < 0.7)
@@ -423,7 +428,7 @@ export function requestFreighter(
     if (wear >= 0.7 && (!obsolete || wear > (obsolete.usage?.wear ?? 0)))
       obsolete = h
   }
-  const fleet = incoming ? incoming.get(port.id) : w.ships
+  const fleet = ahead ? undefined : incoming ? incoming.get(port.id) : w.ships
   for (const id in fleet) {
     if (due >= hails) break
     const s = fleet[id]

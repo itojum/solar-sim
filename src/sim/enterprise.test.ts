@@ -1,9 +1,11 @@
 import { maxEfficiency } from '../data/efficiency'
+import { buyMaterial } from './building'
 import { material } from './materialId'
 import { it, expect } from 'vitest'
 import { coldWorld } from './index'
 import { settleCash } from './business'
-import { recordSales, sellOutput } from './sales'
+import { cargoShare, consign, deliver, recordSales, sellOutput } from './sales'
+import { bookCargoes } from './migrate'
 import { recruit } from './labor'
 import { reviewServices, services } from './services'
 import { acquire, expandPlant, fundEntry, commission } from './investment'
@@ -210,4 +212,114 @@ it('expenses idle payroll when rounding leaves a subnormal spacecraft output', (
     revenue: 0,
   })
   expect(b.enterpriseStock!.value[35]).toBe(0)
+})
+
+it('keeps goods at sea in the books until the buyer accepts them', () => {
+  const b = coldWorld(17).bases.b0,
+    p = b.plant!,
+    i = 31
+  p.used[i] = 0
+  p.made[i] = 10
+  p.stock[i] = 10
+  p.price[i] = 8
+  p.productionCost![i] = 4
+  sellOutput(b, '食品工場', [i])
+  // Eight leave on a ship; the port keeps two.
+  consign(b, i, 8)
+  p.made[i] = 0
+  p.stock[i] = 2
+  expect(sellOutput(b, '食品工場', [i])).toMatchObject({
+    revenue: 0,
+    soldCost: 0,
+    inventory: 40,
+    stockChange: 0,
+    cost: 0,
+  })
+  expect(cargoShare(b, i)).toBe(1)
+  // Two spoil on the way. The cost of all eight is charged on arrival.
+  deliver(b, i, 8, 6)
+  expect(sellOutput(b, '食品工場', [i])).toMatchObject({
+    revenue: 48,
+    soldCost: 32,
+    inventory: 8,
+    stockChange: -32,
+  })
+  expect(sellOutput(b, '食品工場', [i]).revenue).toBe(0)
+})
+
+it('splits a cargo between the maker and the merchants', () => {
+  const b = coldWorld(17).bases.b0,
+    p = b.plant!,
+    i = 31
+  p.used[i] = 0
+  p.made[i] = 5
+  p.stock[i] = 0
+  p.price[i] = 8
+  p.productionCost![i] = 4
+  b.enterpriseStock = undefined
+  p.made[i] = 0
+  sellOutput(b, '食品工場', [i])
+  p.made[i] = 5
+  consign(b, i, 10)
+  sellOutput(b, '食品工場', [i])
+  p.made[i] = 0
+  expect(cargoShare(b, i)).toBe(0.5)
+  deliver(b, i, 10, 10)
+  expect(sellOutput(b, '食品工場', [i]).revenue).toBe(40)
+  // The other half waits for the merchants.
+  expect(b.enterpriseStock!.paid![i]).toBe(5)
+})
+
+it('returns cargoes under way in older saves to their makers once', () => {
+  const w = coldWorld(17),
+    b = w.bases.b0,
+    i = 31
+  b.plant!.used[i] = b.plant!.made[i] = 0
+  sellOutput(b, '食品工場', [i])
+  delete w.cargoBooks
+  b.businesses = {
+    食品工場: {
+      state: '稼働',
+      profit: 0,
+      rate: 1,
+      losses: 0,
+      reserves: 0,
+      reason: '',
+    },
+  }
+  w.ships.test = {
+    originId: 'b0',
+    contract: { item: i, quantity: 7 },
+  } as never
+  bookCargoes(w)
+  bookCargoes(w)
+  expect(b.enterpriseStock!.aboard![i]).toBe(7)
+  expect(cargoShare(b, i)).toBe(1)
+})
+
+it('reopens a plant that needs no repairs', () => {
+  const w = coldWorld(17),
+    b = w.bases.b0
+  expect(
+    buyMaterial(w, b, w.factions[b.ownerId], { factory: '食品工場' }, 0),
+  ).toBe(1)
+})
+
+it('bids for workers on promised orders when nobody is left to run a mine', () => {
+  const wage = (orders: boolean) => {
+    const b = coldWorld(17).bases.b0,
+      p = b.plant!,
+      i = 31
+    recruit(b, 0)
+    const x = b.businesses!.食品工場
+    Object.assign(x, { workers: 0, profit: -1e6, reserves: 1e6, revenue: 0 })
+    delete x.earningsTrend
+    p.price[i] = 8
+    p.productionCost![i] = 4
+    p.target[i] = 100
+    p.stock[i] = orders ? 0 : 100
+    recruit(b, 0)
+    return x.wage!
+  }
+  expect(wage(true)).toBeGreaterThan(wage(false))
 })

@@ -232,6 +232,7 @@ export function settleTrade(w: World, ship: Ship, received = 0) {
       undefined,
       q.quantity * (q.localPrice ?? q.buyPrice),
       q.fuel + q.depreciation + q.operations,
+      q.quantity,
     )
   else f.tradeProfit = (f.tradeProfit ?? 0) + net
   const transactions = (w.transactions ??= [])

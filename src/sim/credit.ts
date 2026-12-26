@@ -1,5 +1,6 @@
 import { corporateTax } from './tax'
-import { idleFunds, projectShare, subscribe } from './equity'
+import { idleFunds, payOwners, projectShare, subscribe } from './equity'
+import { forfeit, cargoShare, hasCargo } from './sales'
 import { START_DAY, YEAR, clamp, record, relationKey } from './core'
 import { install, depreciate, buildHomes } from './capital'
 import { extension } from './basicCatalog'
@@ -9,12 +10,14 @@ import type { Service } from './services'
 import { material } from './materialId'
 import { takeMaterial } from './building'
 import { factoryItems, lifeSupport } from './factories'
-import { close, dischargeWages } from './business'
+import { close, dischargeWages, payWages } from './business'
 import { marketAccess } from './tradeAccess'
 import { investor, invest } from './investment'
 import type { Base, Business, World, Faction } from './types'
 
 type Loan = {
+  // For export pits, which go to the bank if the firm cannot pay.
+  pit?: boolean
   // Advanced against goods at sea and repaid when the buyer pays.
   cargo?: boolean
   bridge?: boolean
@@ -248,8 +251,14 @@ function service(w: World, f: Faction) {
     l.missed = principal + paid + 1e-9 < interest + due ? l.missed + 1 : 0
     if (l.missed >= 4) {
       bank.writeOff += l.balance
+      if (l.pit && x.pit) {
+        const left = Math.max(0, 1 - l.balance / Math.max(1e-9, x.pit.value))
+        x.pit.units *= left
+        x.pit.value *= left
+      }
       l.balance = 0
-      if (!l.bridge) x.expansion = Math.max(0, (x.expansion ?? 0) - extension)
+      if (!l.bridge && !l.pit)
+        x.expansion = Math.max(0, (x.expansion ?? 0) - extension)
       x.reason = l.bridge ? '運転資金の返済不能' : '返済不能で増設設備を償却'
       continue
     }
@@ -347,7 +356,7 @@ function bridgePayroll(
   const amount = Math.min(claim, 0.4 * x.revenue, firmLimit(f))
   if (
     amount < 0.5 * claim ||
-    bank.book.some((l) => !l.cargo && l.base === b.id && l.name === name)
+    bank.book.some((l) => !l.cargo && !l.pit && l.base === b.id && l.name === name)
   )
     return
   lend(f, amount)
@@ -427,9 +436,7 @@ export function workout(w: World, b: Base) {
     ) {
       b.factories!.splice(slot, 1)
       close(w, b, name, x)
-      if (b.enterpriseStock)
-        for (const i of factoryItems(name))
-          b.enterpriseStock.quantity[i] = b.enterpriseStock.value[i] = 0
+      forfeit(b, factoryItems(name))
       x.inventory = 0
     } else {
       // Essential utilities remain in service through a change of operator.
@@ -710,10 +717,31 @@ export function projectCredit(
   )
     return 0
   const old = bank.book.find(
-    (l) => !l.home && !l.cargo && l.base === b.id && l.name === name,
+    (l) => !l.home && !l.cargo && !l.pit && l.base === b.id && l.name === name,
   )
   if (old && (old.bridge || old.missed)) return 0
   return Math.max(0, firmLimit(f) * (1 - bank.stress) - (old?.balance ?? 0))
+}
+const ownPit = (b: Base, name: string) => (l: Loan) =>
+  !!l.pit && l.base === b.id && l.name === name
+export function pitCredit(b: Base, f: Faction, name: string) {
+  const bank = f.bank
+  if (!bank || bank.crisis) return 0
+  const old = bank.book.find(ownPit(b, name))
+  if (old?.missed) return 0
+  return Math.max(0, firmLimit(f) * (1 - bank.stress) - (old?.balance ?? 0))
+}
+export function borrowForPit(
+  b: Base,
+  f: Faction,
+  name: string,
+  amount: number,
+) {
+  advance(f, ownPit(b, name), {
+    ...contract(b, f.bank!, name, amount),
+    term: 40,
+    pit: true,
+  })
 }
 export function borrowForProject(
   b: Base,
@@ -723,17 +751,35 @@ export function borrowForProject(
   // Buildings and heavy equipment are financed over ten years.
   term: number | undefined = 40,
 ) {
-  advance(f, (l) => !l.home && !l.cargo && l.base === b.id && l.name === name, {
-    ...contract(b, f.bank!, name, amount),
-    term,
-  })
+  advance(
+    f,
+    (l) => !l.home && !l.cargo && !l.pit && l.base === b.id && l.name === name,
+    {
+      ...contract(b, f.bank!, name, amount),
+      term,
+    },
+  )
 }
 
 // A buyer on another body pays when the ship arrives, months after the maker
 // has paid its workers. Banks advance part of the invoice meanwhile. Called
 // before each closing: receipts first bring the debt back to its cover, then
 // a firm short of cash for wages and materials may draw what is still free.
+// Goods in the port that merchants have ordered count too, at a lower rate.
 const cargoCover = 0.7
+const quayCover = 0.5
+function collateral(b: Base, name: string) {
+  const p = b.plant,
+    held = b.enterpriseStock?.quantity
+  let cover = 0
+  for (const i of factoryItems(name)) {
+    cover += cargoCover * (p?.afloat?.[i] ?? 0) * cargoShare(b, i)
+    if (!p || !held) continue
+    const orders = (b.supplyOrders?.[i] ?? 0) + (p.inquiries?.[i] ?? 0)
+    cover += quayCover * Math.min(held[i], p.stock[i], orders) * p.price[i]
+  }
+  return cover
+}
 export function advanceCargo(
   b: Base,
   f: Faction,
@@ -743,15 +789,17 @@ export function advanceCargo(
 ) {
   const bank = f.bank
   if (!bank) return
-  let afloat = 0
-  for (const i of factoryItems(name)) afloat += b.plant?.afloat?.[i] ?? 0
-  if (!(afloat > 0) && !x.advanced) return
-  const mine = (l: Loan) => !!l.cargo && l.base === b.id && l.name === name
+  const limit = collateral(b, name)
+  if (!(limit > 0) && !x.advanced) return
+  const mine = (l: Loan) => !!l.cargo && !l.pit && l.base === b.id && l.name === name
   const old = bank.book.find(mine)
   let balance = old?.balance ?? 0
-  const limit = cargoCover * afloat
   if (old && balance > limit) {
-    const paid = Math.min(balance - limit, Math.max(0, x.reserves))
+    // Orders come and go. This month's wages are not called in for them.
+    const paid = Math.min(
+      balance - limit,
+      Math.max(0, x.reserves - (x.payroll ?? 0)),
+    )
     x.reserves -= paid
     old.balance = balance -= paid
     bank.cash += paid
@@ -775,20 +823,50 @@ export function advanceCargo(
 }
 // Interest each quarter. Goods lost at sea leave a debt without cover, which
 // is written off after a year without repayment.
+// Buyers have paid for a cargo of a firm that closed while it was at sea. Unpaid
+// wages come first, then the bank's advance. The owners keep the rest.
+export function settleEstate(
+  b: Base,
+  f: Faction,
+  name: string,
+  x: Business,
+  amount: number,
+) {
+  const wages = payWages(b, Math.min(amount, x.wageClaim ?? 0))
+  if (wages) {
+    x.writtenOffWages = Math.max(0, (x.writtenOffWages ?? 0) - wages)
+    const left = x.wageClaim! - wages
+    x.wageClaim = left > 1e-9 ? left : undefined
+  }
+  const bank = f.bank
+  const loan = bank?.book.find(
+    (l) => l.cargo && l.base === b.id && l.name === name,
+  )
+  const debt = loan ? Math.min(amount - wages, loan.balance) : 0
+  if (loan && debt > 0) {
+    loan.balance -= debt
+    bank!.cash += debt
+    bank!.loans -= debt
+    x.advanced = loan.balance > 1e-9 ? loan.balance : undefined
+  }
+  const rest = amount - wages - debt
+  if (rest > 0) payOwners(b, x, rest)
+  if (!hasCargo(b, factoryItems(name))) x.wageClaim = undefined
+}
 function collectCargo(
   b: Base | undefined,
   x: Business | undefined,
   l: Loan,
   bank: Bank,
 ) {
-  if (!b || !x || b.status === 'abandoned' || x.state === '閉鎖') return false
+  if (!b || !x || b.status === 'abandoned') return false
+  // The bank waits for the cargoes of a closed firm.
+  if (x.state === '閉鎖' && !hasCargo(b, factoryItems(l.name))) return false
   const interest = l.balance * l.rate * quarter
   const paid = Math.min(Math.max(0, x.reserves), interest)
   x.reserves -= paid
   bank.cash += paid
-  let afloat = 0
-  for (const i of factoryItems(l.name)) afloat += b.plant?.afloat?.[i] ?? 0
-  l.missed = l.balance > cargoCover * afloat + 1e-9 ? l.missed + 1 : 0
+  l.missed = l.balance > collateral(b, l.name) + 1e-9 ? l.missed + 1 : 0
   if (l.missed < 4) return true
   x.advanced = undefined
   return false
