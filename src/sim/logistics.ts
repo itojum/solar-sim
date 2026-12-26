@@ -24,7 +24,12 @@ import {
 } from './haul'
 import { products, retention } from './products'
 import { receiveCost } from './costing'
-import { settleContract, settleParcels, loadBackhaul } from './commerce'
+import {
+  settleContract,
+  settleParcels,
+  loadBackhaul,
+  type BackhaulBatch,
+} from './commerce'
 import { tariff } from './tariff'
 import { freightExpenses, marketPrices, settleTrade } from './market'
 import {
@@ -774,6 +779,7 @@ function unload(w: World, s: Ship, route: Route) {
   }
 }
 export function arrivals(w: World, ids = Object.keys(w.ships)) {
+  const batch: BackhaulBatch = {}
   for (const id of ids) {
     const s = w.ships[id]
     if (!s) continue
@@ -827,12 +833,13 @@ export function arrivals(w: World, ids = Object.keys(w.ships)) {
     if (s.freighter) {
       finishLeg(w, s, true)
       if (atDepot(w, s)) {
-        if (s.waitingFuel == null) loadBackhaul(w, s)
+        if (s.waitingFuel == null) loadBackhaul(w, s, batch)
         continue
       }
       const back = turnAround(w, s)
       if (back) {
-        if (back.waitingFuel == null && !back.returnRoute) loadBackhaul(w, back)
+        if (back.waitingFuel == null && !back.returnRoute)
+          loadBackhaul(w, back, batch)
         continue
       }
       dockHull(w, s)

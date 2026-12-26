@@ -1,3 +1,4 @@
+import { shortlist, marketLimit } from './shortlist'
 import { costBreakdown } from './costing'
 import { factoryFor, firstFactory, hasLand } from './factories'
 import { installed } from './industry'
@@ -78,10 +79,11 @@ export function surveyProcessing(
       const cost = costBreakdown(from, f, i).total
       offers.push({ from, capacity, cost, orders: 0, value: 0 })
     }
+    if (offers.length > marketLimit) offers.sort((a, b) => a.cost - b.cost)
     for (const { port, gap, bid } of buyers) {
       let room = 0
       const eligible = []
-      for (const offer of offers) {
+      for (const offer of shortlist(offers, w.day, port.id)) {
         const { from, capacity, orders, cost } = offer
         if (
           from.bodyId === port.bodyId ||
