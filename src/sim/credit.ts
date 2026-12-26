@@ -54,6 +54,36 @@ export type Bank = {
   book: Loan[]
   cash: number
 }
+// During production the bank only appends loans. Keep references (balances
+// change on every settlement), in the same order as the national ledger.
+// Discard the index before quarterly write-offs, mergers or a save reload.
+type Branches = { read: number; sites: Map<string, Loan[]> }
+let branches: Map<Bank, Branches> | undefined
+export function withLoanIndex(run: () => void) {
+  const previous = branches
+  branches = new Map()
+  try {
+    run()
+  } finally {
+    branches = previous
+  }
+}
+
+function localLoans(bank: Bank, base: string) {
+  const book = bank.book
+  // For a handful of contracts, a linear scan beats building a second table.
+  if (!branches || book.length <= 24) return book
+  let index = branches.get(bank)
+  if (!index) branches.set(bank, (index = { read: 0, sites: new Map() }))
+  while (index.read < book.length) {
+    const loan = book[index.read++]
+    const list = index.sites.get(loan.base)
+    if (list) list.push(loan)
+    else index.sites.set(loan.base, [loan])
+  }
+  return index.sites.get(base) ?? []
+}
+
 export const openBank = (): Bank => ({
   deposits: 0,
   funding: 0,
@@ -358,7 +388,7 @@ function bridgePayroll(
   const amount = Math.min(claim, 0.4 * x.revenue, firmLimit(f))
   if (
     amount < 0.5 * claim ||
-    bank.book.some(
+    localLoans(bank, b.id).some(
       (l) => !l.cargo && !l.pit && l.base === b.id && l.name === name,
     )
   )
@@ -637,7 +667,7 @@ function commitExpansion(w: World, project: Proposal, sponsor?: Saver) {
 // One running loan per borrower at a site. New instalments add to it.
 function advance(f: Faction, find: (l: Loan) => boolean, fresh: Loan) {
   const bank = f.bank!,
-    old = bank.book.find(find)
+    old = localLoans(bank, fresh.base).find(find)
   lend(f, fresh.balance)
   if (!old) {
     bank.book.push(fresh)
@@ -665,7 +695,7 @@ const contract = (b: Base, bank: Bank, name: string, amount: number): Loan => ({
 export function homeCredit(b: Base, f: Faction) {
   const bank = f.bank
   if (!bank || bank.crisis) return 0
-  const old = bank.book.find((l) => l.home && l.base === b.id)
+  const old = localLoans(bank, b.id).find((l) => l.home && l.base === b.id)
   if (old?.missed) return 0
   let income = 0
   for (const g of b.households?.groups ?? [])
@@ -697,7 +727,7 @@ export function projectCredit(
     (!x || x.state === '閉鎖' || x.arrears || !((x.earningsTrend ?? 0) > 0))
   )
     return 0
-  const old = bank.book.find(
+  const old = localLoans(bank, b.id).find(
     (l) => !l.home && !l.cargo && !l.pit && l.base === b.id && l.name === name,
   )
   if (old && (old.bridge || old.missed)) return 0
@@ -708,7 +738,7 @@ const ownPit = (b: Base, name: string) => (l: Loan) =>
 export function pitCredit(b: Base, f: Faction, name: string) {
   const bank = f.bank
   if (!bank || bank.crisis) return 0
-  const old = bank.book.find(ownPit(b, name))
+  const old = localLoans(bank, b.id).find(ownPit(b, name))
   if (old?.missed) return 0
   return Math.max(0, firmLimit(f) * (1 - bank.stress) - (old?.balance ?? 0))
 }
@@ -774,7 +804,7 @@ export function advanceCargo(
   if (!(limit > 0) && !x.advanced) return
   const mine = (l: Loan) =>
     !!l.cargo && !l.pit && l.base === b.id && l.name === name
-  const old = bank.book.find(mine)
+  const old = localLoans(bank, b.id).find(mine)
   let balance = old?.balance ?? 0
   if (old && balance > limit) {
     // Orders come and go. This month's wages are not called in for them.

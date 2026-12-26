@@ -385,6 +385,9 @@ function clearMarket(w: World, ground: Agreement[], cycle: number) {
       if (i >= 5 && quote.canShip) shipping.push(quote)
     }
     for (const { to, nearby, canShip, manifest } of buyers) {
+      // A bid cannot exceed 22% of the local target, even before
+      // subtracting export buffers and incoming shipments.
+      if (to.plant.target[i] <= 0) continue
       const remote = canShip && shipping.length > 0
       if (
         !remote &&
@@ -873,6 +876,7 @@ export function loadBackhaul(w: World, ship: Ship, batch: BackhaulBatch = {}) {
   let best: { contract: Contract; cost: Goods; net: number } | undefined
   for (let i = 0; i < products.length; i++) {
     if (i === 2 || (i === 3 && to.unmanned)) continue
+    if (to.plant.target[i] <= 0 || stock(from, i) <= 0) continue
     const excess = surplus(from, i)
     if (!(excess > 0)) continue
     const made = Math.max(0, to.plant.made[i] - to.plant.used[i])

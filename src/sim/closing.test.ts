@@ -1,0 +1,80 @@
+import { expect, it } from 'vitest'
+import { createWorld } from './index'
+import { relationKey } from './core'
+import {
+  borrowForProject,
+  openBank,
+  projectCredit,
+  withLoanIndex,
+} from './credit'
+import { tariff, withTariffBook } from './tariff'
+import { manufacture } from './products'
+import { factoryFor } from './factories'
+
+it('keeps loans local, live and in ledger order across the indexing threshold', () => {
+  const w = createWorld(2026)
+  const { b0, b1 } = w.bases
+  const f = w.factions[b0.ownerId]
+  const bank = (f.bank = openBank())
+  bank.cash = bank.equity = 4000
+  const shop = '試験工場'
+  withLoanIndex(() => {
+    for (let i = 0; i < 24; i++) borrowForProject(b1, f, '工場' + i, 1)
+    expect(projectCredit(b0, f, shop, true)).toBe(1000)
+    borrowForProject(b1, f, shop, 5)
+    expect(projectCredit(b0, f, shop, true)).toBe(1000)
+    borrowForProject(b0, f, shop, 60)
+    borrowForProject(b0, f, shop, 40)
+    expect(bank.book).toHaveLength(26)
+    expect(projectCredit(b1, f, shop, true)).toBe(995)
+    expect(projectCredit(b0, f, shop, true)).toBe(900)
+    bank.book[25].missed = 1
+    expect(projectCredit(b0, f, shop, true)).toBe(0)
+  })
+  // A write-off between closings can replace a row without changing length.
+  bank.book[25] = { ...bank.book[25], name: '別の工場' }
+  withLoanIndex(() => expect(projectCredit(b0, f, shop, true)).toBe(1000))
+})
+
+it('shares only directional, item-specific duties within a single auction', () => {
+  const w = createWorld(2026)
+  const key = relationKey('f0', 'f1')
+  w.relations[key] = 20
+  w.factions.f0.policy = '自由貿易'
+  w.factions.f1.policy = '産業保護'
+  const forward = tariff(w, 'f0', 'f1', 16)
+  const reverse = tariff(w, 'f1', 'f0', 16)
+  expect(forward).not.toBe(reverse)
+  const other = structuredClone(w)
+  other.relations[key] = -90
+  withTariffBook(w, () => {
+    for (let i = 0; i < 2; i++) {
+      expect(tariff(w, 'f0', 'f1', 16)).toBe(forward)
+      expect(tariff(w, 'f1', 'f0', 16)).toBe(reverse)
+      expect(tariff(w, 'f0', 'f1', 37)).toBe(Infinity)
+      expect(tariff(other, 'f0', 'f1', 16)).toBe(Infinity)
+    }
+  })
+  w.relations[key] = -90
+  expect(tariff(w, 'f0', 'f1', 16)).toBe(Infinity)
+  withTariffBook(w, () => expect(tariff(w, 'f0', 'f1', 16)).toBe(Infinity))
+})
+
+it('clears idle capacity and allows the line to resume when prices recover', () => {
+  const w = createWorld(2026)
+  const b = w.bases.b0
+  const f = w.factions[b.ownerId]
+  const p = b.plant!
+  const i = 26
+  expect(b.factories).toContain(factoryFor(i))
+  p.available![i] = p.plan![i] = 99
+  p.price[i] = p.productionCost![i] * 0.01
+  manufacture(b, f, p, false)
+  expect(p.available![i]).toBe(0)
+  expect(p.plan![i]).toBe(0)
+  expect(p.halted![i]).toBe(true)
+  expect(p.made[i]).toBe(0)
+  p.price[i] = p.productionCost![i] * 2
+  manufacture(b, f, p, false)
+  expect(p.available![i]).toBeGreaterThan(0)
+})

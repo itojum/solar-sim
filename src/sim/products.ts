@@ -600,6 +600,7 @@ const catalogue = Array.from({ length: products.length - 5 }, (_, i) => i + 5)
 function requirements(orders: Float64Array, lines: number[] = catalogue) {
   for (let j = lines.length - 1; j >= 0; j--) {
     const i = lines[j]
+    if (orders[i] === 0) continue
     // Buy an unavailable component as a finished import. The seller,
     // not this port, is responsible for its upstream ingredients.
     const recipe = active[i].recipe
@@ -699,20 +700,25 @@ function forecast(b: Base, f: Faction, lines: number, init: boolean) {
         : 0
     if (enabled[i]) running.push(i)
     let demand = capital[i] * lines
-    if (i < 15) {
+    // Inactive lines have no allocation. Only an installed workshop, a
+    // closed firm considering a restart or a new export inquiry needs a recipe.
+    if (i < 15 && (installedLines[i] || p.prospects?.[i])) {
       const work = diggingAt(b, i)
       for (let k = 0; k < digs[i].recipe.length; k++)
         digs[i].recipe[k][1] = products[i].recipe[k][1] * work
       active[i] = digs[i]
     }
     if (b.unmanned && (i === 20 || i === 27 || i === 37 || i === 38)) demand = 0
-    if (i >= 15)
+    if (
+      i >= 15 &&
+      (installedLines[i] ||
+        b.businesses?.[name]?.state === '閉鎖' ||
+        p.prospects?.[i])
+    )
       active[i] =
         i === material
-          ? buildRecipes[b.buildMethod ?? 0][
-              methodAutomation(b, factoryFor(i)!, 1)
-            ]
-          : generations[methodAutomation(b, factoryFor(i)!, 1)][i]
+          ? buildRecipes[b.buildMethod ?? 0][methodAutomation(b, name, 1)]
+          : generations[methodAutomation(b, name, 1)][i]
     if (i === 26) demand *= 0.85
 
     if (i === 27 && b.bodyId !== 'earth') demand *= 1.8
@@ -990,6 +996,8 @@ export function manufacture(
     // discounts idle the line until scarcity or lower costs revive it.
     const paused =
       margin < -0.7 || (margin < -0.28 && p.stock[i] >= 0.6 * target)
+    // The line remains in the costing and learning passes below.
+    if (paused && !init) continue
     const location = advantage(b, f, i, region)
     const tech = 0.93 + 0.15 * productivity(b, f, i)
     const commercial = paused ? 0 : clamp(0.9 + 0.52 * margin, 1.34, 0.16)

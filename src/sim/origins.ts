@@ -48,7 +48,7 @@ function shares(pool: Mix): Mix {
 // what arrived. Deliveries carry the mix of the port that sent them, so a
 // reseller does not count as the producer.
 export function traceOrigins(w: World) {
-  const pools = new Map<string, Mix[]>()
+  const pools = new Map<string, (Mix | undefined)[]>()
   for (const id in w.bases) {
     const b = w.bases[id],
       p = b.plant
@@ -57,21 +57,27 @@ export function traceOrigins(w: World) {
     pools.set(
       id,
       products.map((_, i) => {
-        const pool: Mix = {}
         // Without a record, today's stock is of unknown origin.
         const before = old
           ? old.stock[i]
           : Math.max(0, p.stock[i] + p.used[i] - p.made[i])
-        add(pool, old?.mix[i], before)
-        add(pool, { [b.ownerId]: 1 }, p.made[i])
+        const made = p.made[i]
+        if (!(before > 0 || made > 0)) return
+        const pool: Mix = {}
+        if (before > 0) add(pool, old?.mix[i], before)
+        if (made > 0) pool[b.ownerId] = (pool[b.ownerId] ?? 0) + made
         return pool
       }),
     )
   }
   const arrivals: [Mix, Mix | undefined, number][] = []
   for (const d of w.unposted ?? []) {
-    const to = pools.get(d.to)?.[d.item]
-    if (!to || !(d.quantity > 0) || d.from === d.to) continue
+    const port = pools.get(d.to)
+    if (!port || !(d.quantity > 0) || d.from === d.to || !products[d.item])
+      continue
+    // An inbound lot may be the first activity of an otherwise idle row.
+    // Keep the outbound mix independent of all same-period arrivals.
+    const to = (port[d.item] ??= {})
     const pool = pools.get(d.from)?.[d.item]
     const from = pool && Object.keys(pool).length ? { ...pool } : undefined
     const mix = from ?? w.bases[d.from]?.plant?.origins?.mix[d.item]
@@ -88,9 +94,7 @@ export function traceOrigins(w: World) {
     p.origins = {
       stock: p.stock.map((n) => Math.max(0, n)),
       // An empty store keeps the last mix for what is used later.
-      mix: pool.map((x, i) =>
-        Object.keys(x).length ? shares(x) : (last?.[i] ?? {}),
-      ),
+      mix: pool.map((x, i) => (x ? shares(x) : (last?.[i] ?? {}))),
     }
   }
 }
