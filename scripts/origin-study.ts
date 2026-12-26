@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs'
 import { gunzipSync } from 'node:zlib'
 import { costBreakdown } from '../src/sim/costing'
-import { products } from '../src/sim/products'
+import { processRecipe, products } from '../src/sim/products'
 import { factoryFor } from '../src/sim/factories'
 import type { World } from '../src/sim/types'
 
@@ -22,6 +22,7 @@ function study(w: World) {
     const homes = towns.filter((b) => (b.bodyId === 'earth') === onEarth)
     const goods = products.slice(15, 26).map(({ name }, k) => {
       const i = k + 15
+      const missing: Record<string, number> = {}
       let volume = 0,
         cost = 0,
         materials = 0,
@@ -30,7 +31,7 @@ function study(w: World) {
         freight = 0,
         sites = 0,
         quotes = 0,
-        activeQuotes = 0,
+        shortOfInputs = 0,
         prospects = 0,
         building = 0,
         net = 0
@@ -45,8 +46,15 @@ function study(w: World) {
         const inquiry = p.inquiries?.[i] ?? 0
         if (inquiry > 0) {
           quotes++
-          if (b.factories?.includes(factoryFor(i)!)) activeQuotes++
           net += inquiry
+        }
+        if (inquiry > 0 || p.prospects?.[i]) {
+          const absent = processRecipe(b, i).filter(([j]) => p.stock[j] <= 0)
+          if (absent.length) shortOfInputs++
+          for (const [j] of absent) {
+            const key = products[j].name
+            missing[key] = (missing[key] ?? 0) + 1
+          }
         }
         if (!(n > 0)) continue
         sites++
@@ -64,7 +72,8 @@ function study(w: World) {
         volume,
         sites,
         quotes,
-        activeQuotes,
+        shortOfInputs,
+        missing,
         prospects,
         building,
         inquiry: net,
