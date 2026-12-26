@@ -117,18 +117,28 @@ function missionCost(b: Base, metal: number) {
   return cost
 }
 
-// Slips nobody has used for two years are given up, down to the last one.
-function reviewSlips(b: Base, a: YardActivity) {
+// A distressed yard can release spare slips before the usual two years.
+function reviewSlips(b: Base, a: YardActivity, day: number) {
   const dock = b.facilities[5]
   a.backlog =
     0.85 * (a.backlog ?? 0) + 0.15 * Math.min(a.refused ?? 0, 3 * dock.level)
   delete a.refused
   if (a.backlog < 1e-3) delete a.backlog
-  const spare = dock.level > 1 && (b.shipOrders?.length ?? 0) < dock.level - 1
+  const busy = (b.shipOrders?.length ?? 0) + Number((b.buildUntil ?? 0) > day)
+  const shop = b.businesses?.造船所
+  const distressed =
+    (shop?.delinquent ?? 0) >= 3 && (shop?.earningsTrend ?? 0) < 0
+  const spare = dock.level > 1 && busy < dock.level - (distressed ? 0 : 1)
   if (!spare) delete a.idle
-  else if ((a.idle = (a.idle ?? 0) + 1) >= 24) {
-    dock.level--
-    a.idle = 12
+  else if ((a.idle = (a.idle ?? 0) + 1) >= (distressed ? 6 : 24)) {
+    // Cancel only unused capacity, at most one expansion tranche at a time.
+    dock.level -= distressed
+      ? Math.min(
+          dock.level - Math.max(1, busy),
+          Math.max(1, Math.floor(dock.level / 4)),
+        )
+      : 1
+    a.idle = distressed ? 0 : 12
   }
 }
 
@@ -143,7 +153,7 @@ export function reviewYard(
   const a = b.yardActivity
   if (a?.quoted !== undefined && w.day - a.quoted > 90) delete a.quoted
   if (!dock?.level || b.status === 'abandoned') return
-  if (a) reviewSlips(b, a)
+  if (a) reviewSlips(b, a, w.day)
   const shop = b.businesses?.造船所
   const committed = !!b.shipOrders?.length || (b.buildUntil ?? 0) > w.day
   const demand =

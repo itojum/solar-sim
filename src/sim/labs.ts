@@ -68,6 +68,27 @@ export function initializeAcademy(b: Base) {
   b.academy = a
 }
 
+// Current headcounts can fall between hiring rounds. Reconcile the reported
+// assignments without changing the hours or pay already earned this period.
+// Academic staff use the separate scientist pool.
+function reconcileSpecialists(b: Base, engineers: number) {
+  const firms = b.businesses
+  if (!firms) return
+  let assigned = 0
+  for (const name in firms)
+    if (name !== '大学' && name !== '研究所')
+      assigned += firms[name].specialists ?? 0
+  if (assigned <= engineers) return
+  for (const name in firms) {
+    const x = firms[name]
+    if (!x.specialists || name === '大学' || name === '研究所') continue
+    const count = Math.round((x.specialists * engineers) / assigned)
+    assigned -= x.specialists
+    engineers -= count
+    x.specialists = count
+  }
+}
+
 export function resizeAcademy(b: Base, force: number) {
   const a = b.academy
   if (!a || force === a.force) return
@@ -91,6 +112,7 @@ export function resizeAcademy(b: Base, force: number) {
     )
     a.power = Math.min(a.power, a.researchers)
     a.seats = Math.min(a.seats, Math.floor(force * 0.04))
+    reconcileSpecialists(b, a.engineers)
   }
   a.force = force
   a.education = education(a)
@@ -301,7 +323,9 @@ export function settleAcademy(b: Base, automationStudies = 1) {
   for (const threshold of trainingThresholds)
     if (automationStudies >= threshold) bonus++
   apprenticeships(b)
+  const before = a.engineers
   train(a, 1 + bonus * 0.12)
+  if (a.engineers < before) reconcileSpecialists(b, a.engineers)
 }
 
 // Move each cohort immediately before removing passengers from the census.
@@ -328,6 +352,7 @@ export function boardSkills(
   s.credentials = { skilled, engineers, scientists, source: b.ownerId }
   a.skilled -= skilled
   a.engineers -= engineers
+  if (engineers) reconcileSpecialists(b, a.engineers)
   a.scientists -= scientists
   a.force = remaining
   a.faculty = Math.min(a.scientists, a.faculty)

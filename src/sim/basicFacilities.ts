@@ -128,6 +128,26 @@ export function settleBasics(b: Base, f: Faction) {
     const r = resources[j]
     const cover = r ? b.stock[r] / Math.max(1, b.reserves[r]) : 1
     schedule(x, cover, j === 0 || j === 2 || j === 3, infrastructure)
+    // The plan and available capacity already include last period's shifts.
+    // Keep a fifth in reserve for unplanned deliveries. Scarcity and an
+    // outright suspension still take precedence over this adjustment.
+    if (
+      j === 1 &&
+      !b.unmanned &&
+      x.rate &&
+      before &&
+      cover >= 0.76 &&
+      (x.losses >= 3 || x.arrears) &&
+      b.plant?.available?.[j] &&
+      b.plant.plan
+    ) {
+      const target = (1.2 * before * b.plant.plan[j]) / b.plant.available[j]
+      if (target < x.rate && x.rate > 0.2) {
+        x.rate = Math.max(0.2, before - 0.22, target)
+        x.state = '減産'
+        x.reason = '金属の出荷見込みに合わせて減産'
+      }
+    }
     if (before !== x.rate) changed = true
   }
   if (changed) refresh(b, f)

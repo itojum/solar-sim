@@ -268,7 +268,13 @@ export function refresh(b: Base, f: Faction, opening?: number[]) {
     // A plant schedules shifts against the requested dispatch. Idle capacity
     // cannot substitute for a missing workshop or its suspended workforce.
     const rate = basicRate(b, i)
-    const made = Math.min(rated * shifts, dispatch) * rate * (1 - b.damage)
+    // A mine on shorter shifts can still fill small orders in full.
+    // Apply staffing to capacity only, never to the customer's order twice.
+    const made =
+      (r === 'metal' && !b.unmanned
+        ? Math.min(rated * shifts * rate, dispatch)
+        : Math.min(rated * shifts, dispatch) * rate) *
+      (1 - b.damage)
     // A full store reduces dispatch but does not remove the installed line.
     if (available) available[i] = 30 * rated * shifts * rate * (1 - b.damage)
     if (plant?.plan) plant.plan[i] = 30 * made

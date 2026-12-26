@@ -125,3 +125,16 @@ it('limits unpaid mine and yard recruitment to shortages and actual inquiries', 
   expect(mine.hired).toBeGreaterThan(0)
   expect(yard.hired).toBeGreaterThan(0)
 })
+
+it('shares reduced shifts among protected mine workers without compounding hours', () => {
+  const b = coldWorld(2026).bases.b0
+  recruit(b, 1)
+  const x = b.businesses!.採掘場
+  Object.assign(x, { losses: 3, state: '休止', rate: 0 })
+  for (let i = 0; i < 2; i++) {
+    recruit(b, 1)
+    expect(x.workers).toBeGreaterThan(0)
+    expect(x.hours).toBe(b.businesses!.浄水施設.hours! / 2)
+    expect(x.payroll).toBeCloseTo(x.workers! * x.wage!)
+  }
+})
