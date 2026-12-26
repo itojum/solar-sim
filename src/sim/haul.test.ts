@@ -6,6 +6,7 @@ import {
   loadRatio,
   fitCargo,
   cargoSize,
+  maxQuantity,
   newFreighter,
   servicePlan,
   wearForLeg,
@@ -131,7 +132,7 @@ it('prepays an empty return, keeps the same hull and never books a second purcha
   expect(a.stock).toEqual(paid)
 })
 
-it('sells profitable return cargo on the actual carrier with only incremental fuel', () => {
+function backhaul() {
   const { w, a, b, s } = dispatch()
   b.status = 'stable'
   b.stability = 100
@@ -143,9 +144,40 @@ it('sells profitable return cargo on the actual carrier with only incremental fu
   b.plant!.unitCost![28] = 6
   a.plant!.stock[28] = 0
   a.plant!.price[28] = 40
+  w.day = s.route!.arrive
+  return { w, a, b, s }
+}
+
+it('includes earlier returns and mixed cargo when several freighters turn around together', () => {
+  const { w, a, s } = backhaul()
+  const capacity = maxQuantity(w.factions[s.ownerId], 28, s.freighter!)
+  const demand = capacity * 1.5 + 7
+  a.plant!.stock[28] = 0.68 * a.plant!.target[28] - demand
+  const ids = [s.id, 'second', 'third']
+  for (const id of ids.slice(1)) w.ships[id] = { ...structuredClone(s), id }
+  // This ship is still in transit and has the same item in two consignments.
+  const cargo = { ...s.contract!, item: 28, quantity: 4 }
+  w.ships.due = {
+    ...s,
+    id: 'due',
+    route: s.returnRoute,
+    targetId: a.id,
+    contract: cargo,
+    parcels: [{ contract: { ...cargo, quantity: 3 } }],
+  }
+  const separate = structuredClone(w)
+  for (const id of ids) arrivals(separate, [id])
+  arrivals(w, ids)
+  expect(w.ships).toEqual(separate.ships)
+  expect(w.ships[s.id].contract!.quantity).toBeCloseTo(capacity)
+  expect(w.ships.second.contract!.quantity).toBeCloseTo(capacity / 2)
+  expect(w.ships.third.contract).toBeUndefined()
+})
+
+it('sells profitable return cargo on the actual carrier with only incremental fuel', () => {
+  const { w, a, b, s } = backhaul()
   const fuel = b.stock.fuel,
     metal = b.stock.metal
-  w.day = s.route!.arrive
   arrivals(w)
   const back = w.ships[s.id]
   expect(back.freighter!.leg).toBe('backhaul')

@@ -724,9 +724,30 @@ function makeContract(
   }
 }
 
-function inbound(w: World, to: Base) {
-  const pending = new Float64Array(products.length)
+// Only arrivals in the same pass may share this index. A freighter that
+// unloads today can take a new contract for home under its original ID.
+// Reserve its place in both lists now to preserve fleet summation order.
+function cargoDestinations(w: World) {
+  const ports: Record<string, string[]> = Object.create(null)
   for (const id of shipIds(w)) {
+    const ship = w.ships[id]
+    if (!ship) continue
+    const target = ship.targetId
+    if (target) (ports[target] ??= []).push(id)
+    const home = ship.freighter?.home
+    if (home && home !== target && ship.route && ship.route.arrive <= w.day)
+      (ports[home] ??= []).push(id)
+  }
+  return ports
+}
+
+export type BackhaulBatch = { ports?: ReturnType<typeof cargoDestinations> }
+
+function inbound(w: World, to: Base, batch: BackhaulBatch) {
+  const ports = (batch.ports ??= cargoDestinations(w))
+  const pending = new Float64Array(products.length)
+  for (const id of ports[to.id] ?? []) {
+    // Earlier arrivals may have delivered, cancelled or replaced a manifest.
     const other = w.ships[id]
     if (other?.targetId !== to.id) continue
     if (other.contract) pending[other.contract.item] += other.contract.quantity
@@ -738,7 +759,7 @@ function inbound(w: World, to: Base) {
 
 // On arrival the returning hull and its empty burn are already paid. Tender
 // only spare capacity, at the marginal freight cost of a loaded return.
-export function loadBackhaul(w: World, ship: Ship) {
+export function loadBackhaul(w: World, ship: Ship, batch: BackhaulBatch = {}) {
   const h = ship.freighter,
     r = ship.route
   if (h?.leg !== 'empty' || !r) return
@@ -754,8 +775,7 @@ export function loadBackhaul(w: World, ship: Ship) {
   const owner = w.factions[ship.ownerId]
   const days = r.arrive - r.depart
   const risk = voyageRisk(w, ship)
-  // Most ports have nothing to offer. Look through the fleet only once a
-  // good is wanted before counting what is on its way.
+  // Build the shared index only if there is actually a good to quote.
   let expected: Float64Array | undefined
   let best: { contract: Contract; cost: Goods; net: number } | undefined
   for (let i = 0; i < products.length; i++) {
@@ -764,7 +784,7 @@ export function loadBackhaul(w: World, ship: Ship) {
     if (!(excess > 0)) continue
     const made = Math.max(0, to.plant.made[i] - to.plant.used[i])
     if (!(shortage(to, i) > 0) || price(from, i) >= price(to, i)) continue
-    const pending = (expected ??= inbound(w, to))
+    const pending = (expected ??= inbound(w, to, batch))
     const need = shortage(to, i, pending[i]) - (made * (r.arrive - w.day)) / 30
     const quantity = Math.min(excess, need, maxQuantity(owner, i, h))
     if (!(quantity > 0)) continue
