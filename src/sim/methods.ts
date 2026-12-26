@@ -102,13 +102,16 @@ export function installedTech(b: Base, slot: number, f: Faction) {
 // Larger sites have more interdependent sections, so the work and its bill
 // grow with staff while any one month costs and stops no more than before.
 // Later generations tie more of the plant together: each takes longer to
-// convert, and the gap between large and small sites widens.
+// convert, and the gap between large and small sites widens. Running with
+// fewer people changes how the whole site works, so efficiency spreads through
+// large sites more slowly than new equipment for a single field.
 const sectionStaff = 3000
-export function conversionSections(staff: number, level: number) {
-  return Math.max(
-    1,
-    (staff / sectionStaff) ** (0.3 + 0.05 * Math.min(level, 6)),
-  )
+export function conversionSections(staff: number, level: number, branch: Tech) {
+  const growth =
+    branch === 'automation'
+      ? 0.3 + 0.05 * Math.min(level, 6)
+      : 0.15 + 0.07 * level
+  return Math.max(1, (staff / sectionStaff) ** growth)
 }
 const sectionMonths = (branch: Tech, level: number) =>
   branch === 'automation' ? Math.max(2, level - 3) : level < 3 ? 2 : level + 1
@@ -233,6 +236,7 @@ function quote(
     const sections = conversionSections(
       b.unmanned ? 0 : (s.workers ?? 0),
       level,
+      branch,
     )
     const duration = months * sections
     const metal = value * (0.008 + 0.001 * era) * sections
