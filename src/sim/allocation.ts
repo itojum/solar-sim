@@ -35,12 +35,18 @@ export function createAllocation() {
     }
   }
 
-  function plan(b: Base, p: Plant, items: Item[], supply: Float64Array) {
+  function plan(
+    b: Base,
+    p: Plant,
+    items: Item[],
+    supply: Float64Array,
+    lines: number[],
+  ) {
     required.fill(0)
     weighted.fill(0)
     // Screen out orders which cannot use even their full allocation. This
     // keeps an absent imported intermediate from locking up grid power.
-    for (let i = 5; i < items.length; i++) {
+    for (const i of lines) {
       let n = quantity[i]
       if (!(n > 0)) continue
       const recipe = items[i].recipe
@@ -56,7 +62,8 @@ export function createAllocation() {
     }
     // Bid for each physical ingredient. Downstream orders transmit part
     // of their scarcity premium to producers of intermediate goods.
-    for (let i = items.length - 1; i >= 5; i--) {
+    for (let k = lines.length - 1; k >= 0; k--) {
+      const i = lines[k]
       const n = quantity[i]
       if (!(n > 0)) continue
       const gap = p.target[i] > 0 ? clamp(1 - p.stock[i] / p.target[i], 1) : 0

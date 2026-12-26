@@ -1,3 +1,4 @@
+import { baseIndex, invalidateBases } from './baseIndex'
 import { onboard } from './depot'
 import { inheritKnowledge } from './technology'
 import { changeSovereignty } from './sovereignty'
@@ -69,6 +70,7 @@ export function secede(w: World, b: Base, f: Faction) {
   inheritKnowledge(child, b, f)
   w.relations[relationKey(child.id, f.id)] = -90
   b.ownerId = child.id
+  invalidateBases(w)
   b.identity = 0
   b.unrest = 14
   refresh(b, child)
@@ -107,11 +109,8 @@ export function diplomacy(w: World, f: Faction, homes: Base[]) {
   if (!others.length) return
   const other = pick(w, others)
   const key = relationKey(f.id, other.id)
-  const targets = Object.values(w.bases).filter(
-    (x) =>
-      x.ownerId === other.id &&
-      x.status !== 'abandoned' &&
-      x.status !== 'evacuating',
+  const targets = (baseIndex(w).byOwner.get(other.id) ?? []).filter(
+    (x) => x.status !== 'abandoned' && x.status !== 'evacuating',
   )
   if (!targets.length) return
   const frontier = targets.filter((x) => x.kind === 'colony')
@@ -273,6 +272,7 @@ export function conflicts(w: World) {
       target.id !== d.capitalId
     ) {
       target.ownerId = a.id
+      invalidateBases(w)
       target.identity = inhabited ? 24 : 0
       target.unrest = inhabited ? 42 : 0
       record(
@@ -324,7 +324,9 @@ export function generations(w: World) {
     if (f.mergedInto) continue
     if (
       roll(w) < 0.006 &&
-      Object.values(w.bases).some((b) => b.ownerId === id && b.population >= 1)
+      baseIndex(w)
+        .byOwner.get(id)
+        ?.some((b) => b.population >= 1)
     ) {
       const p = addPerson(w, f, pick(w, roles))
       record(

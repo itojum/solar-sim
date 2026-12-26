@@ -1,3 +1,4 @@
+import { baseIndex } from './baseIndex'
 import { efficiencyGrade } from '../data/efficiency'
 import { localTech } from './localTech'
 import { localQuote } from './planning'
@@ -126,8 +127,7 @@ function price(m: Market, id: string, previous?: Market) {
 // its reserve target and its projected operating shortfall or surplus.
 export function updateMarkets(w: World): void {
   const markets: Record<string, Market> = {}
-  for (const id in w.bases) {
-    const b = w.bases[id]
+  for (const b of baseIndex(w).all) {
     if (b.status === 'abandoned') continue
     aggregate((markets[b.bodyId] ??= blank(w.day)), b)
   }
@@ -140,10 +140,8 @@ export function marketPrices(w: World, bodyId: string): Goods {
   // A new settlement may open between two postings. Querying it from the UI
   // must never mutate the simulation or change the clearing date.
   const m = blank(w.day)
-  for (const id in w.bases) {
-    const b = w.bases[id]
-    if (b.bodyId === bodyId && b.status !== 'abandoned') aggregate(m, b)
-  }
+  for (const b of baseIndex(w).byBody.get(bodyId) ?? [])
+    if (b.status !== 'abandoned') aggregate(m, b)
   return price(m, bodyId)
 }
 

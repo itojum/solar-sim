@@ -223,3 +223,14 @@ it('charges duty to the buyer while blocking sanctioned product lines', () => {
   expect(sale.profit).toBeGreaterThan(0)
   expect(sale.value + sale.tariff).toBeLessThan(q.price[28] * sale.quantity)
 })
+
+it('rebuilds offers when an unsupplied good becomes available off rotation', () => {
+  const { w, p, q, order } = setup()
+  order(21)
+  p.stock[21] = 0
+  commerce(w, 6)
+  expect(q.stock[21]).toBe(0)
+  order(21)
+  commerce(w, 6)
+  expect(q.stock[21]).toBeGreaterThan(0)
+})
