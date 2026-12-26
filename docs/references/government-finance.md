@@ -17,6 +17,8 @@
 | 社会保険料 | 給与総額の0.2〜10.5%。初期4.3% |
 | 上納金・交付金 | 属国または宗主国から受け取る |
 
+減税で減った税収は国庫の現金で補い、歳出は減らさない。
+
 所得税率は、債務や利払いが重いと上がり、失業率が高く債務に余裕があると下がる。[財政路線](#財政路線)が減税を選び、[国庫の余力](#国庫の余力)があれば、減税に回す分だけ目標がさらに下がる。下限は0%。
 
 ## 歳出
@@ -116,4 +118,4 @@
 
 関連コード: `src/sim/budget.ts`、`src/sim/tax.ts`、`src/sim/bonds.ts`、`src/sim/subsidies.ts`、`src/sim/insurance.ts`、`src/sim/subjectFinance.ts`、`src/sim/procurement.ts`
 
-実装メモ: [国庫の余力と造船所の再建](../fiscal43.md)、[医療保険の決算](../health-insurance.md)、[投資と企業再建](../finance42.md)、[調達](../procurement42.md)
+実装メモ: [国庫の余力と造船所の再建](../fiscal43.md)、[医療保険の決算](../health-insurance.md)、[投資と企業再建](../finance42.md)、[調達](../procurement42.md)、[減税と歳出](../tax-cut-spending.md)
