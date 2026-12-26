@@ -1,4 +1,5 @@
 import { efficiencyGrade, matchingEfficiency } from '../data/efficiency'
+import { foodCover } from './spoilage'
 import data from '../data/economy.json'
 import { localTech } from './localTech'
 import { installedTech } from './methods'
@@ -162,7 +163,7 @@ function needsHomes(b: Base, f: Faction) {
   return (
     !b.unmanned &&
     b.population + (b.visitors ?? 0) + (b.waiting ?? 0) >= b.capacity * 0.85 &&
-    b.stock.food > b.reserves.food * 0.45 &&
+    foodCover(b) > 0.45 &&
     b.stock.water > b.reserves.water * 0.45 &&
     b.stock.energy > b.reserves.energy * 0.45 &&
     (b.kind !== 'colony' || b.status === 'stable') &&

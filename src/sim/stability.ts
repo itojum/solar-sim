@@ -1,3 +1,4 @@
+import { foodCover } from './spoilage'
 import { localTech } from './localTech'
 import type { Base, ColonyStatus, World } from './types'
 import { YEAR, clamp, record, empty, resources } from './core'
@@ -17,7 +18,7 @@ export function lifeReserves(b: Base) {
   return Math.min(
     b.stock.water / Math.max(1, b.reserves.water),
     b.stock.energy / Math.max(1, b.reserves.energy),
-    b.unmanned ? 1 : b.stock.food / Math.max(1, b.reserves.food),
+    foodCover(b),
   )
 }
 

@@ -2,6 +2,8 @@ import { marketAccess } from './tradeAccess'
 import { canExport } from './stability'
 import { empty, resources } from './core'
 import { takeStock } from './building'
+import { rations } from './materialId'
+import { pantry } from './spoilage'
 import type { Goods, Base, World } from './types'
 
 // Ownership is read at transaction time, so independence transfers inventory
@@ -47,6 +49,8 @@ function draws(
     if (b === origin) depots.unshift(b)
     else depots.push(b)
     for (const r of resources) available[r] += b.stock[r]
+    // Meals on board may as well come from preserved food.
+    available.food += pantry(b)
   }
   for (const r of resources) {
     const n = cost[r] ?? 0
@@ -61,8 +65,18 @@ function draws(
       if (units > 0) list.push({ b, i, units })
       left -= units
     }
+    if (i === 3)
+      for (const b of depots) {
+        const units = Math.min(left, pantry(b))
+        if (units > 0) list.push({ b, i: rations, units })
+        left -= units
+      }
   }
   return list
+}
+function withdraw({ b, i, units }: Draw) {
+  if (i === rations) b.plant!.stock[i] -= units
+  else b.stock[resources[i]] -= units
 }
 
 export function spendNational(
@@ -73,7 +87,7 @@ export function spendNational(
 ): boolean {
   const list = draws(w, id, cost, origin)
   if (!list) return false
-  for (const { b, i, units } of list) b.stock[resources[i]] -= units
+  list.forEach(withdraw)
   return true
 }
 
@@ -145,9 +159,10 @@ export function quoteStores(
   }
   if (!Number.isFinite(bill)) return
   const take = () => {
-    for (const { b, i, units } of list) {
-      b.stock[resources[i]] -= units
-      if (b.enterpriseStock) b.enterpriseStock.shipped[i] += units
+    for (const x of list) {
+      withdraw(x)
+      const ledger = x.b.enterpriseStock
+      if (ledger) ledger.shipped[x.i] += x.units
     }
     for (const [i, n] of equipment) takeStock(origin, i, n)
   }

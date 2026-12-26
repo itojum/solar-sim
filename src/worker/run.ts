@@ -1,3 +1,4 @@
+import { larder } from '../sim/spoilage'
 import { liveTail } from './history'
 import { pathSender } from './flightPaths'
 import type { Accounts } from '../sim/accounts'
@@ -15,6 +16,7 @@ import { upgradeResearchSave } from '../sim/researchSave'
 import {
   dropUnpaidExports,
   equipKilns,
+  stockPantries,
   estimateDeposits,
   migrateSettlements,
   renewBookings,
@@ -125,6 +127,7 @@ function frame(reset = false) {
         {
           ...b,
           plant: undefined,
+          larder: larder(b),
           institutions: undefined,
           demography: undefined,
           serviceMarket: undefined,
@@ -249,6 +252,7 @@ function begin(seed: number, save?: Save) {
     initializeAccounts(w)
     equipKilns(w)
     dropUnpaidExports(w)
+    stockPantries(w)
     estimateDeposits(w)
     const opening = restoreCalibration(w, createWorld)
     const first = save.series[0]

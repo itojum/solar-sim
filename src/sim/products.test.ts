@@ -74,7 +74,7 @@ it('records each physical input once, keeps legacy balances and reconciles gross
     expect(p.stock[i]).toBeCloseTo(before[r] - needed[i], 5)
   }
   expect(p.made[0]).toBe(14)
-  expect(p.used[0] - p.inputs[0]).toBe(3)
+  expect(p.used[0] - p.inputs[0]).toBeCloseTo(3, 9)
   expect(p.made[26]).toBeGreaterThan(0)
 })
 

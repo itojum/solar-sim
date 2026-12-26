@@ -1,3 +1,4 @@
+import { rations } from './materialId'
 import { fundSettlers } from './siteFixture'
 import { expect, it } from 'vitest'
 import { coldWorld, createWorld, stats, START_DAY } from './index'
@@ -118,6 +119,7 @@ it('pays for expansion near a working dock and loses usable capacity under outag
   const r = newRing(500, p.id, 4)
   const b = found(w, f, 'colony', 'earth', '軌道区', 420, 1, r)
   b.status = 'stable'
+  b.plant!.stock[rations] = b.plant!.target[rations]
   const start = b.capacity
   serviceRing(b, [b])
   expect(b.capacity).toBe(start)

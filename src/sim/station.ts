@@ -1,7 +1,7 @@
 import { refresh } from './economy'
 import { repairUnits } from './facilities'
 import { transfer } from './logistics'
-import { material } from './materialId'
+import { material, rations } from './materialId'
 import { move } from './migration'
 import { spendNational } from './national'
 import { costForLeg } from './shipCosts'
@@ -69,14 +69,14 @@ export function serveStations(w: World) {
     )
     const parts = wanted(material, repairUnits(b, f), b.plant.stock[material])
     // Galley stores: a resident's meals until the ferry after next.
-    const larder = Math.min(
-      b.reserves.food,
-      spareMonths * basicDemand(b, food, 0),
+    const meals = wanted(
+      rations,
+      basicDemand(b, food, 0),
+      b.stock.food + b.plant.stock[rations],
     )
-    const meals = Math.min(home.stock.food, Math.max(0, larder - b.stock.food))
     const price = (i: number) => from.salePrice?.[i] || from.price[i]
     const bill =
-      air * price(oxygen) + parts * price(material) + meals * price(food)
+      air * price(oxygen) + parts * price(material) + meals * price(rations)
     const route = transfer(w, home.bodyId, b.bodyId, f)
     if (!route || f.budget.reserves < bill) continue
     const cost = costForLeg(f, route, 'cargo', {
@@ -85,14 +85,12 @@ export function serveStations(w: World) {
       payloadMass:
         air * products[oxygen].mass +
         parts * products[material].mass +
-        meals * products[food].mass,
+        meals * products[rations].mass,
       port: home,
     })
     if (!spendNational(w, f.id, cost, home)) continue
-    home.stock.food -= meals
-    b.stock.food += meals
     for (const [i, units] of [
-      [food, meals],
+      [rations, meals],
       [oxygen, air],
       [material, parts],
     ]) {
@@ -101,6 +99,7 @@ export function serveStations(w: World) {
     }
     c.oxygenReserve += air
     b.plant.stock[material] += parts
+    b.plant.stock[rations] += meals
     f.budget.reserves -= bill
     f.settlementBill = (f.settlementBill ?? 0) + bill
     move(w, b, home, leaving)

@@ -168,6 +168,8 @@ export type FactoryProject = {
   standing?: number
 }
 export type Base = {
+  // Live view only: frames carry this in place of the whole plant.
+  larder?: { kept: number; use: number }
   capital?: import('./capital').Capital
   insurance?: import('./insurance').Insurance
   local?: import('./localTech').LocalKnowledge
@@ -473,6 +475,8 @@ export type World = {
   plants?: boolean
   // Merchants are paid for exports that no local maker booked.
   exportsPaid?: boolean
+  // Food keeps for a year and the surplus of older saves is sorted out.
+  pantries?: boolean
   // Output of each mined product since mining began, by body, in game units.
   extraction?: Record<string, number[]>
   basePrices?: number[]
