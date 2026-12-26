@@ -92,7 +92,7 @@ export function cargoRoute(w: World, a: Base, b: Base, urgent = false) {
   )
 }
 
-function operating(port: Base) {
+export function operating(port: Base) {
   return (
     !port.blockade &&
     port.status !== 'abandoned' &&
@@ -204,27 +204,36 @@ export function parkHull(w: World, s: Ship) {
     s.route.to !== b.bodyId
   )
     return
-  const berthHull: ParkedHull = {
+  const hull = hullAtRest(s, b)
+  delete s.freighter
+  berth(w, b, hull)
+}
+
+// The hull of a freighter, moored at a port.
+export function hullAtRest(
+  s: Ship,
+  port: Base,
+  usage = completedUsage(s.freighter!, s.route!),
+): ParkedHull {
+  const h = s.freighter!
+  return {
     ownerId: s.ownerId,
-    bodyId: b.bodyId,
-    home: b.id,
+    bodyId: port.bodyId,
+    home: port.id,
     engine: h.engine,
-    usage: completedUsage(h, s.route),
-    hullId: h.hullId,
-    voyage: h.voyage,
-    built: h.built,
+    usage,
+    hullId: h.hullId!,
+    voyage: h.voyage!,
+    built: h.built!,
     originYard: h.originYard,
     builder: h.builder,
     acquisition: h.acquisition,
-
     assetCr: h.assetCr,
     className: h.className,
     maxMass: h.maxMass,
     maxVolume: h.maxVolume,
     hullMass: h.hullMass,
   }
-  delete s.freighter
-  berth(w, b, berthHull)
 }
 
 export function berth(w: World, b: Base, incoming: ParkedHull) {
