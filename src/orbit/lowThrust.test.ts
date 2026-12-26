@@ -43,6 +43,28 @@ it('rejects power, cooling, propellant, solar clearance and rendezvous violation
   route.cruise!.samples.at(-1)!.v[0] += 0.001
   expect(isRouteSafe(route)).toBe(false)
 })
+it('keeps both midpoint evaluations and isolates commands across guidance curves', () => {
+  const times: number[] = []
+  const state = integrate(
+    position('earth', 9720.5),
+    velocity('earth', 9720.5),
+    2,
+    2,
+    cruise[0],
+    (time) => {
+      times.push(time)
+      return [0, 0, 0]
+    },
+  )
+  expect(state).not.toBeNull()
+  expect(times).toEqual([0, 0.5, 0.5, 1, 1, 1.5, 1.5, 2])
+  const original = transfer(1)
+  const expected = structuredClone(original)
+  original.cruise!.samples[0].p[0] = 42
+  transfer(0.5)
+  expect(transfer(1)).toEqual(expected)
+})
+
 it('converges towards the moving port as the step is halved without snapping the endpoint', () => {
   let error = Infinity
   for (const step of [2, 1, 0.5]) {
