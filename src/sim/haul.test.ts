@@ -174,6 +174,29 @@ it('includes earlier returns and mixed cargo when several freighters turn around
   expect(w.ships.third.contract).toBeUndefined()
 })
 
+it('drops an undelivered contract before the next return is priced', () => {
+  const { w, a, b, s } = backhaul()
+  const demand = 20
+  a.plant!.stock[28] = 0.68 * a.plant!.target[28] - demand
+  // The goods are still expected when the first carrier arrives, but the
+  // buyer no longer owns the port and the intervening delivery falls through.
+  w.ships.due = {
+    ...s,
+    id: 'due',
+    route: { ...s.returnRoute!, depart: w.day - 1, arrive: w.day },
+    originId: b.id,
+    targetId: a.id,
+    freighter: undefined,
+    contract: { ...s.contract!, item: 28, quantity: demand, buyer: b.ownerId },
+  }
+  w.ships.second = { ...structuredClone(s), id: 'second' }
+  arrivals(w, [s.id, 'due', 'second'])
+  expect(w.ships[s.id].contract).toBeUndefined()
+  expect(w.ships.due).toBeUndefined()
+  expect(w.ships.second.contract?.item).toBe(28)
+  expect(w.ships.second.contract?.quantity).toBeCloseTo(demand)
+})
+
 it('sells profitable return cargo on the actual carrier with only incremental fuel', () => {
   const { w, a, b, s } = backhaul()
   const fuel = b.stock.fuel,
