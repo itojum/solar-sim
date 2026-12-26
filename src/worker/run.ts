@@ -76,6 +76,15 @@ function ladder(t: Book) {
   }
   return view
 }
+// Unlike JSON, structured clone also transmits keys with undefined values.
+// Leave the complete records in the simulation and omit empty slots on the wire.
+function compactFrame<T extends object>(view: T): T {
+  const result = {} as T
+  for (const key in view) {
+    if (view[key] !== undefined) result[key] = view[key]
+  }
+  return result
+}
 const sendPaths = pathSender()
 function frame(reset = false) {
   const { ships, paths } = sendPaths(w.ships, reset)
@@ -126,7 +135,7 @@ function frame(reset = false) {
     bases: Object.fromEntries(
       Object.entries(w.bases).map(([k, b]) => [
         k,
-        {
+        compactFrame({
           ...b,
           plant: undefined,
           larder: larder(b),
@@ -152,7 +161,7 @@ function frame(reset = false) {
           shipOrders: undefined,
           meter: undefined,
           accounts: b.accounts && lightweight(b.accounts),
-        },
+        }),
       ]),
     ),
     people: Object.fromEntries(w.activePeople.map((k) => [k, w.people[k]])),
