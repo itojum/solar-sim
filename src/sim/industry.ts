@@ -55,6 +55,8 @@ function specialty(b: Base) {
 }
 
 export const automatedYard = '自動造船所'
+// Smallest population that can staff a dry dock.
+export const dockCrew = 2000
 export { shipParts, hullParts } from './hull'
 
 // A dry dock requires actual launch infrastructure. An elevator, warehouse
@@ -116,7 +118,7 @@ export function shipyardRequirement(b: Base, f: Faction): string | undefined {
       return '金属と電力の備蓄各65%以上'
   } else {
     if (localTech(b, f).shipbuilding < 2) return '造船Lv.2以上'
-    if (b.population < 2000) return '造船要員に人口2,000人以上'
+    if (b.population < dockCrew) return '造船要員に人口2,000人以上'
     if (installed(b) < 2) return '工業力2以上'
     if (b.facilities[1].level < 3 || b.facilities[2].level < 3)
       return '採掘と発電がともにLv.3以上'

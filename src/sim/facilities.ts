@@ -16,6 +16,7 @@ import { kiln, plantSize } from './factories'
 import { clamp, empty, record, resources } from './core'
 import {
   automatedYard,
+  dockCrew,
   installed,
   industrialExpansion,
   shipyardRequirement,
@@ -90,6 +91,11 @@ export function maintenanceUnits(b: Base) {
 // Growing beds and homes were one structure in earlier versions. Each now
 // needs half of its upkeep.
 const homeUpkeep = 0.5
+// Upkeep is drawn up for a whole town, so it grows with the population. A dry
+// dock does not: it has a dozen workers and builds one ship at a time in any
+// city. Its bill stops at that of the smallest town that can staff one.
+const dockShare = (b: Base) =>
+  b.unmanned ? 1 : Math.min(1, dockCrew / Math.max(1, b.population))
 // Standing maintenance keeps idle facilities viable. A working dry dock
 // requires more upkeep than a production line.
 export function equipmentUpkeep(b: Base, i: number) {
@@ -97,7 +103,11 @@ export function equipmentUpkeep(b: Base, i: number) {
   if (!equipment?.level) return 0
   const name = i === 5 ? '造船所' : equipment.type
   const scale =
-    i === 5 ? (b.unmanned ? 6 : 3) : i === 3 && !b.unmanned ? 1 - homeUpkeep : 1
+    i === 5
+      ? (b.unmanned ? 6 : 3) * dockShare(b)
+      : i === 3 && !b.unmanned
+        ? 1 - homeUpkeep
+        : 1
   return (
     equipment.level * scale * (0.3 + 0.7 * (b.businesses?.[name]?.rate ?? 1))
   )
