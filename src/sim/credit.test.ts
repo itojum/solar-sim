@@ -62,7 +62,8 @@ it('absorbs closed plant losses with equity then deposits and restricts lending'
 it('pays foreign participation out of actual retained cash and respects war', () => {
   const w = createWorld(2026)
   for (let i = 0; i < 30; i++) step(w)
-  for (const site of Object.values(w.bases)) site.factories = []
+  // No new domestic stakes should contribute to this legacy loan test.
+  for (const site of Object.values(w.bases)) site.blockade = 'f0'
   const bank = openBank()
   w.factions.f0.bank = bank
   const b = w.bases.b0
