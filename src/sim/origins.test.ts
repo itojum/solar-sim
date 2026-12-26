@@ -77,6 +77,31 @@ it('splits consumption by the country that made the goods, not the one that sold
   expect(split(w, c.id).of[0]).toEqual([c.ownerId, 0.813])
 })
 
+it('keeps outbound origins separate from same-period arrivals at an empty store', () => {
+  const { w, a, b, c } = trio()
+  c.ownerId = b.ownerId
+  a.plant!.made[item] = 10
+  b.plant!.origins!.mix[item] = { [c.ownerId]: 1 }
+  sale(w, a.id, b.id, 10)
+  sale(w, b.id, c.id, 5)
+  traceOrigins(w)
+  const received = { [a.ownerId]: 1 }
+  expect(b.plant!.origins!.mix[item]).toEqual(received)
+  expect(c.plant!.origins!.mix[item]).toEqual({ [b.ownerId]: 1 })
+
+  // With stock on hand, an outbound domestic shipment must also see a snapshot.
+  w.unposted = []
+  b.plant!.made[item] = 5
+  sale(w, a.id, b.id, 10)
+  sale(w, b.id, c.id, 5)
+  traceOrigins(w)
+  expect(b.plant!.origins!.mix[item]).toEqual({
+    [b.ownerId]: 0.3333,
+    [a.ownerId]: 0.6667,
+  })
+  expect(c.plant!.origins!.mix[item]).toEqual({ [b.ownerId]: 1 })
+})
+
 it('reports stock from before the record as unknown', () => {
   const { w, a } = trio()
   delete a.plant!.origins

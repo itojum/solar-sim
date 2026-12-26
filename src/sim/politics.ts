@@ -288,7 +288,7 @@ export function conflicts(w: World) {
       [a.id, d.id, target.id],
       target.bodyId,
     )
-    delete target.blockade
+    target.blockade = undefined
     refresh(target, w.factions[target.ownerId])
     a.truce = d.truce = w.day + YEAR * 4
     w.relations[relationKey(a.id, d.id)] = -12

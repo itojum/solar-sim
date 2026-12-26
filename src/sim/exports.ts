@@ -93,7 +93,7 @@ export function surveyExports(w: World) {
   const ports: Port[] = []
   for (const id in w.bases) {
     const b = w.bases[id]
-    if (b.plant?.prospects) delete b.plant.prospects
+    if (b.plant?.prospects) b.plant.prospects = undefined
     if (!open(b)) {
       b.plant?.inquiries?.fill(0, firstFactory)
       b.plant?.netback?.fill(0, firstFactory)

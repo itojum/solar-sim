@@ -17,7 +17,7 @@ export function installWorks(b: Base) {
 export function maintainWorks(b: Base) {
   if (!b.externalCapital) return
   const value = b.externalCapital * 0.99
-  if (value < 1e-10) delete b.externalCapital
+  if (value < 1e-10) b.externalCapital = undefined
   else b.externalCapital = value
   if (b.damage > 0 && !b.blockade && b.maintenancePaid === 1)
     b.damage = Math.max(0, b.damage - 0.012 * support(b))

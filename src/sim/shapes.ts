@@ -1,12 +1,182 @@
 import type { Equipment } from './methods'
-import type { Business, World } from './types'
+import type { Plant } from './accounts'
+import { invalidateBases } from './baseIndex'
+import type { Base, Business, World } from './types'
 
-// Monthly closings visit every firm and its machines dozens of times. V8 reads
+// Daily updates and monthly closings repeatedly access these records. V8 reads
 // a field quickly only while the objects at that place have the same layout,
-// i.e. the same fields added in the same order and none deleted. Both records
+// i.e. the same fields added in the same order and none deleted. The records
 // are therefore laid out in full, and an absent value is undefined. JSON drops
 // those, so a save does not change, but a loaded one has to be laid out again.
 type Full<T> = { [K in keyof Required<T>]: T[K] }
+
+export function layOutBase(x: Base): Base {
+  const full: Full<Base> = {
+    larder: x.larder,
+    capital: x.capital,
+    insurance: x.insurance,
+    local: x.local,
+    serviceMarket: x.serviceMarket,
+    demography: x.demography,
+    institutions: x.institutions,
+    ring: x.ring,
+    deposit: x.deposit,
+    grid: x.grid,
+    works: x.works,
+    climate: x.climate,
+    academy: x.academy,
+    equipment: x.equipment,
+    methodHistory: x.methodHistory,
+    cycles: x.cycles,
+    depot: x.depot,
+    dispatchHold: x.dispatchHold,
+    hails: x.hails,
+    externalInvestment: x.externalInvestment,
+    externalCapital: x.externalCapital,
+    households: x.households,
+    incomeRate: x.incomeRate,
+    publicPay: x.publicPay,
+    pension: x.pension,
+    merchants: x.merchants,
+    transfer: x.transfer,
+    subsidy: x.subsidy,
+    dividends: x.dividends,
+    serviceDemand: x.serviceDemand,
+    serviceSales: x.serviceSales,
+    enterpriseStock: x.enterpriseStock,
+    supplyOrders: x.supplyOrders,
+    labor: x.labor,
+    businesses: x.businesses,
+    yardActivity: x.yardActivity,
+    dockParts: x.dockParts,
+    recycling: x.recycling,
+    factories: x.factories,
+    factoryProjects: x.factoryProjects,
+    recovery: x.recovery,
+    shipOrders: x.shipOrders,
+    buildUntil: x.buildUntil,
+    handling: x.handling,
+    escapeSeats: x.escapeSeats,
+    localLimits: x.localLimits,
+    earthShare: x.earthShare,
+    parked: x.parked,
+    plant: x.plant,
+    meter: x.meter,
+    accounts: x.accounts,
+    welfare: x.welfare,
+    basicCoverage: x.basicCoverage,
+    industry: x.industry,
+    industrialInputs: x.industrialInputs,
+    utilization: x.utilization,
+    industryProjects: x.industryProjects,
+    maintenance: x.maintenance,
+    maintenancePaid: x.maintenancePaid,
+    repairs: x.repairs,
+    lastInvestment: x.lastInvestment,
+    housingProjects: x.housingProjects,
+    homesite: x.homesite,
+    slipway: x.slipway,
+    waiting: x.waiting,
+    liners: x.liners,
+    buildMethod: x.buildMethod,
+    kit: x.kit,
+    fundDividends: x.fundDividends,
+    suspended: x.suspended,
+    construction: x.construction,
+    status: x.status,
+    stability: x.stability,
+    settledAt: x.settledAt,
+    criticalMonths: x.criticalMonths,
+    abandonedAt: x.abandonedAt,
+    secureMonths: x.secureMonths,
+    visitors: x.visitors,
+    tradeAfter: x.tradeAfter,
+    unmanned: x.unmanned,
+    weather: x.weather,
+    damage: x.damage,
+    climateSeed: x.climateSeed,
+    normalFood: x.normalFood,
+    normalEnergy: x.normalEnergy,
+    energyDelta: x.energyDelta,
+    foodDelta: x.foodDelta,
+    normalProduction: x.normalProduction,
+    cooling: x.cooling,
+    id: x.id,
+    name: x.name,
+    bodyId: x.bodyId,
+    ownerId: x.ownerId,
+    kind: x.kind,
+    founded: x.founded,
+    population: x.population,
+    stock: x.stock,
+    facilities: x.facilities,
+    habitat: x.habitat,
+    unrest: x.unrest,
+    movementStage: x.movementStage,
+    lastMovement: x.lastMovement,
+    identity: x.identity,
+    production: x.production,
+    blockade: x.blockade,
+    capacity: x.capacity,
+    distance: x.distance,
+    balance: x.balance,
+    reserves: x.reserves,
+    growth: x.growth,
+    shortages: x.shortages,
+  }
+  return full
+}
+
+export function layOutPlant(x: Plant): Plant {
+  const full: Full<Plant> = {
+    rations: x.rations,
+    buildGrant: x.buildGrant,
+    ownSales: x.ownSales,
+    inputLots: x.inputLots,
+    publicOrders: x.publicOrders,
+    privateOrders: x.privateOrders,
+    warrant: x.warrant,
+    nutrientBill: x.nutrientBill,
+    openingStock: x.openingStock,
+    origins: x.origins,
+    quality: x.quality,
+    outputGrade: x.outputGrade,
+    inputGrade: x.inputGrade,
+    consumerBase: x.consumerBase,
+    unpaid: x.unpaid,
+    salePrice: x.salePrice,
+    essentialPaid: x.essentialPaid,
+    spoiled: x.spoiled,
+    available: x.available,
+    forecast: x.forecast,
+    plan: x.plan,
+    useTrend: x.useTrend,
+    robotBid: x.robotBid,
+    digging: x.digging,
+    inquiries: x.inquiries,
+    prospects: x.prospects,
+    netback: x.netback,
+    afloat: x.afloat,
+    periodGross: x.periodGross,
+    periodInputs: x.periodInputs,
+    household: x.household,
+    unitCost: x.unitCost,
+    embeddedFreight: x.embeddedFreight,
+    productionCost: x.productionCost,
+    productionFreight: x.productionFreight,
+    halted: x.halted,
+    freight: x.freight,
+    stockFreight: x.stockFreight,
+    stock: x.stock,
+    price: x.price,
+    target: x.target,
+    made: x.made,
+    used: x.used,
+    inputs: x.inputs,
+    welfare: x.welfare,
+  }
+  return full
+}
 
 export function layOutBusiness(x: Business): Business {
   const full: Full<Business> = {
@@ -90,8 +260,12 @@ function relay<T extends object>(
     book[name] = Object.assign(lay(book[name]), book[name])
 }
 export function layOutWorld(w: World) {
+  invalidateBases(w)
+  relay(w.bases, layOutBase)
   for (const id in w.bases) {
-    relay(w.bases[id].businesses, layOutBusiness)
-    relay(w.bases[id].equipment, layOutEquipment)
+    const b = w.bases[id]
+    if (b.plant) b.plant = Object.assign(layOutPlant(b.plant), b.plant)
+    relay(b.businesses, layOutBusiness)
+    relay(b.equipment, layOutEquipment)
   }
 }

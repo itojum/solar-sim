@@ -25,7 +25,8 @@ function add(pool: Mix, share: Mix | undefined, quantity: number) {
 function resold(mix: Mix | undefined, seller: string) {
   const next: Mix = {}
   for (const key in mix) {
-    const maker = key.split('>')[0]
+    const separator = key.indexOf('>')
+    const maker = separator < 0 ? key : key.slice(0, separator)
     const id = !maker || maker === seller ? maker : maker + '>' + seller
     next[id] = (next[id] ?? 0) + mix[key]
   }
@@ -48,7 +49,8 @@ function shares(pool: Mix): Mix {
 // what arrived. Deliveries carry the mix of the port that sent them, so a
 // reseller does not count as the producer.
 export function traceOrigins(w: World) {
-  const pools = new Map<string, Mix[]>()
+  type Pools = (Mix | undefined)[]
+  const pools = new Map<string, Pools>()
   for (const id in w.bases) {
     const b = w.bases[id],
       p = b.plant
@@ -57,40 +59,41 @@ export function traceOrigins(w: World) {
     pools.set(
       id,
       products.map((_, i) => {
-        const pool: Mix = {}
         // Without a record, today's stock is of unknown origin.
         const before = old
           ? old.stock[i]
           : Math.max(0, p.stock[i] + p.used[i] - p.made[i])
+        const made = p.made[i]
+        // No quantity to blend. Keep the old shares unless a delivery arrives.
+        if (!(before > 0 || made > 0)) return
+        const pool: Mix = {}
         add(pool, old?.mix[i], before)
-        add(pool, { [b.ownerId]: 1 }, p.made[i])
+        if (made > 0) pool[b.ownerId] = (pool[b.ownerId] ?? 0) + made
         return pool
       }),
     )
   }
-  const arrivals: [Mix, Mix | undefined, number][] = []
+  // Freeze all outbound mixes before applying any imports. A cross-border
+  // sale already gets its own copy when the seller is recorded.
+  const arrivals: [Pools, number, Mix | undefined, number][] = []
   for (const d of w.unposted ?? []) {
-    const to = pools.get(d.to)?.[d.item]
+    const to = pools.get(d.to)
     if (!to || !(d.quantity > 0) || d.from === d.to) continue
     const pool = pools.get(d.from)?.[d.item]
-    const from = pool && Object.keys(pool).length ? { ...pool } : undefined
-    const mix = from ?? w.bases[d.from]?.plant?.origins?.mix[d.item]
-    arrivals.push([
-      to,
-      d.seller === d.buyer ? mix : resold(mix, d.seller),
-      d.quantity,
-    ])
+    const mix = pool ?? w.bases[d.from]?.plant?.origins?.mix[d.item]
+    const sent =
+      d.seller !== d.buyer ? resold(mix, d.seller) : pool ? { ...pool } : mix
+    arrivals.push([to, d.item, sent, d.quantity])
   }
-  for (const [to, from, quantity] of arrivals) add(to, from, quantity)
+  for (const [to, item, from, quantity] of arrivals)
+    add((to[item] ??= {}), from, quantity)
   for (const [id, pool] of pools) {
     const p = w.bases[id].plant!
     const last = p.origins?.mix
     p.origins = {
       stock: p.stock.map((n) => Math.max(0, n)),
       // An empty store keeps the last mix for what is used later.
-      mix: pool.map((x, i) =>
-        Object.keys(x).length ? shares(x) : (last?.[i] ?? {}),
-      ),
+      mix: pool.map((x, i) => (x ? shares(x) : (last?.[i] ?? {}))),
     }
   }
 }
