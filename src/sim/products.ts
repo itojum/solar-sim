@@ -17,6 +17,7 @@ import { methodTech, methodAutomation } from './methods'
 import { recoverOxygen, breathe } from './localSupply'
 import { priority, attainable } from './households'
 import { basicDemand, forecastUse, localQuote } from './planning'
+import { basicRate } from './basicCatalog'
 import { laborEfficiency } from './staffingFactor'
 import {
   facilityName,
@@ -24,7 +25,6 @@ import {
   factoryItems,
   firstFactory,
   firstPlant,
-  plantRate,
 } from './factories'
 import { createAllocation } from './allocation'
 import { spoilDock } from './dockParts'
@@ -410,18 +410,38 @@ export function productionRestriction(
   const reason = siteRestriction(b, f, i)
   if (reason) return reason
   const name = facilityName(b, i)!
-  if (i < firstPlant && !plantRate(b, i)) {
+  if (i < firstPlant && !basicRate(b, i)) {
     if (b.businesses?.[name]?.state === '閉鎖') return name + 'が閉鎖中'
     if (b.businesses?.[name]?.state === '休止') return name + 'が休止中'
     return name + 'の操業要員不足'
   }
   if (i < firstPlant) return
   if (!b.factories?.includes(name)) return name + 'が必要'
-  if (b.businesses?.[name]?.state === '休止') return name + 'が休止中'
-  if (!laborEfficiency(b, name)) return name + 'の操業要員不足'
+  return operatingRestriction(b, i, name)
+}
+
+// A staffed line can have a zero operating rate and still plan its inputs.
+// Only manufacture needs the rate, the UI only needs the reason.
+function operatingRestriction(
+  b: Base,
+  i: number,
+  name: string,
+  rates?: Float64Array,
+): string | undefined {
+  const shop = b.businesses?.[name]
+  if (shop?.state === '休止') return name + 'が休止中'
+  const efficiency = laborEfficiency(b, name)
+  if (!efficiency) return name + 'の操業要員不足'
   if (i >= firstFactory && (b.damage >= 0.65 || b.stock.energy <= 0))
     return '工場の修復・電力供給が必要'
+  if (rates)
+    rates[i] = !shop
+      ? 1
+      : shop.state === '閉鎖'
+        ? 0
+        : Math.min(1, Math.max(0, shop.rate)) * efficiency
 }
+
 export function siteRestriction(
   b: Base,
   f: Faction,
@@ -597,6 +617,7 @@ const orders = new Float64Array(40),
   wanted = new Float64Array(40),
   commitments = new Float64Array(40),
   enabled = new Uint8Array(40),
+  rates = new Float64Array(40),
   supply = new Float64Array(5)
 function regionOf(id: string) {
   let code = 0
@@ -658,7 +679,15 @@ function forecast(b: Base, f: Faction, lines: number, init: boolean) {
   if (!init) chooseBuildMethod(b, f)
   const arms = (0.45 + f.values.military / 90) * (b.blockade ? 2.4 : 1)
   for (let i = 5; i < 40; i++) {
-    enabled[i] = productionRestriction(b, f, i) ? 0 : 1
+    // No need to diagnose the site for a line that was never installed.
+    const name = factoryFor(i)!
+    rates[i] = 0
+    enabled[i] =
+      b.factories?.includes(name) &&
+      !siteRestriction(b, f, i) &&
+      !operatingRestriction(b, i, name, rates)
+        ? 1
+        : 0
     let demand = capital[i] * lines
     if (i < 15) {
       const work = diggingAt(b, i)
@@ -948,7 +977,7 @@ export function manufacture(
     const tech = 0.93 + 0.15 * productivity(b, f, i)
     const commercial = paused ? 0 : clamp(0.9 + 0.52 * margin, 1.34, 0.16)
     const factory = factoryFor(i)!
-    const rate = plantRate(b, i)
+    const rate = rates[i]
     // Automatic changeovers and night shifts increase the ceiling, never
     // the forecast itself. Materials and firm orders still constrain output.
     const nightRate =
@@ -1024,10 +1053,7 @@ export function manufacture(
   // commercial plants cannot bid for inputs. Use only idle line capacity
   // and produce just the unmet respiration order, never export stock.
   if (b.cycles && !b.unmanned && enabled[5] && orders[5] > p.stock[5]) {
-    const lifeCapacity = Math.max(
-      0,
-      capacity * plantRate(b, 5) * 0.15 - p.made[5],
-    )
+    const lifeCapacity = Math.max(0, capacity * rates[5] * 0.15 - p.made[5])
     let breatheNow = Math.min(lifeCapacity, orders[5] - p.stock[5])
     for (const [id, quantity] of products[5].recipe)
       breatheNow = Math.min(

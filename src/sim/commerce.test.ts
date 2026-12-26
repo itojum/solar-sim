@@ -6,6 +6,7 @@ import { found } from './economy'
 import { arrivals, resupply } from './logistics'
 import { products, retention } from './products'
 import { tariff } from './tariff'
+import { berths, handlingRoom, survey } from './lines'
 
 function setup(remote = false) {
   const w = createWorld(2026)
@@ -67,6 +68,67 @@ it('clears basic and processed goods on Earth without double-counting inventory'
   expect(b.stock.water).toBe(q.stock[0])
   expect(a.stock.energy).toBe(p.stock[2])
   expect(Object.keys(w.ships)).toHaveLength(0)
+})
+
+it('keeps ground sales open when both ports have exhausted handling slots', () => {
+  const { w, a, b, q, order } = setup()
+  for (const port of [a, b]) port.handling = { day: w.day, count: berths(port) }
+  order(21)
+  commerce(w)
+  expect(q.stock[21]).toBeGreaterThan(0)
+  expect(handlingRoom(w, a)).toBe(0)
+  expect(handlingRoom(w, b)).toBe(0)
+})
+
+it('rechecks the last handling slot between dispatches and resets it next month', () => {
+  const { w, a, b, order } = setup(true)
+  order(21)
+  order(28)
+  a.handling = { day: w.day, count: berths(a) - 1 }
+  commerce(w)
+  expect(handlingRoom(w, a)).toBe(0)
+  expect(b.handling?.count).toBe(1)
+  w.day += 30
+  expect(handlingRoom(w, a)).toBe(berths(a))
+  commerce(w)
+  expect(a.handling).toEqual({ day: w.day, count: 2 })
+  expect(b.handling).toEqual(a.handling)
+})
+
+it('checks a distant route again in the next survey period', () => {
+  const { w, a, b, p, q, order } = setup(true)
+  b.bodyId = 'mars'
+  const f = w.factions[a.ownerId]
+  f.tech.propulsion = f.tech.navigation = 5
+  for (const hull of a.parked!) hull.engine = 5
+  for (const item of [21, 28]) {
+    p.target[item] = q.target[item] = 4000
+    order(item)
+  }
+  w.day += 30
+  expect(survey(w, a, b)).toBe(false)
+  for (let month = 0; month < 8 && !survey(w, a, b); month++) {
+    commerce(w)
+    expect(Object.keys(w.ships)).toHaveLength(0)
+    w.day += 30
+  }
+  commerce(w)
+  expect(Object.keys(w.ships)).toHaveLength(1)
+})
+
+it('counts a ship just dispatched this month before ordering another hull', () => {
+  const { w, a, p, q, order } = setup(true)
+  a.parked!.length = 1
+  for (const item of [21, 28]) {
+    p.target[item] = q.target[item] = 10000
+    order(item)
+  }
+  commerce(w)
+  const [ship] = Object.values(w.ships)
+  expect(ship.returnRoute!.arrive).toBeLessThanOrEqual(w.day + 30)
+  expect(a.hails?.count).toBe(1)
+  expect(a.dispatchHold?.reason).toBe('配備船の到着待ち')
+  expect(a.shipOrders).toBeUndefined()
 })
 
 it('respects embargoes, blocked ports and unprofitable prices', () => {

@@ -1,8 +1,7 @@
 import { efficiencyGrade, matchingEfficiency } from '../data/efficiency'
 import { localTech } from './localTech'
-import { laborEfficiency } from './staffingFactor'
 import { services } from './services'
-import { basicItems, basicName, basicRate } from './basicCatalog'
+import { basicItems, basicName } from './basicCatalog'
 import { installed } from './industry'
 import { normal, products, siteRestriction } from './products'
 import type { Base, Faction } from './types'
@@ -115,16 +114,6 @@ export const hasLand = (
 /** Residents off Earth breathe what this plant makes. It cannot be let go. */
 export function lifeSupport(b: Base, name: string) {
   return name === oxygen && !b.unmanned && b.bodyId !== 'earth'
-}
-// Operating rate of the plant for product i, zero if there is none.
-export function plantRate(b: Base, i: number) {
-  if (i < firstPlant) return basicRate(b, i)
-  const name = names[i - firstPlant]
-  if (b.status === 'abandoned' || !b.factories?.includes(name)) return 0
-  const shop = b.businesses?.[name]
-  if (!shop) return 1
-  if (shop.state === '休止' || shop.state === '閉鎖') return 0
-  return Math.min(1, Math.max(0, shop.rate)) * laborEfficiency(b, name)
 }
 
 export function registerFactories(b: Base, f: Faction) {

@@ -11,6 +11,7 @@ import {
   yardCapacity,
   yardDays,
   receiveHull,
+  type IncomingHulls,
 } from './shipyard'
 import { arrivals, transfer } from './logistics'
 import { moorings, roundTrip } from './haul'
@@ -95,6 +96,17 @@ function purchase() {
   buyer.budget!.reserves = 1000
   return { w, yard, buyer, seller, target }
 }
+it('includes a newly purchased ferry in the current market before the next hail', () => {
+  const { w, target } = purchase()
+  const due: IncomingHulls = new Map()
+  expect(requestFreighter(w, target, medium, undefined, undefined, due)).toBe(
+    true,
+  )
+  const ferry = Object.values(w.ships)[0]
+  expect(due.get(target.id)?.[ferry.id]).toBe(ferry)
+  expect(due.has(ferry.originId!)).toBe(false)
+})
+
 it('moves money and an actual hull, never supplying a distant unmanned port before arrival', () => {
   const { w, yard, buyer, seller, target } = purchase()
   const id = yard.parked![0].hullId
