@@ -10,6 +10,7 @@
 | 介入と拠点の組み合わせを広く検査（500通り） | `VITE_PROPERTY_RUNS=500 VITE_PROPERTY_SEED=7 npx vitest run src/sim/properties` |
 | 200年の歴史と統計（計算を変えたとき） | `npm run -s simulate` |
 | 計算量の比較（速さを変えたとき） | `npm run -s cost` |
+| 計算時間の比較（mainとブランチ） | GitHub Actionsの `Bench`（[使い方](#計算時間github-actionsのbench)） |
 | 400年間の人口、地球外の生産・発送、戦争 | `VITE_CENTURIES=1 VITE_SEED=2026 npx vitest run src/sim/centuries.test.ts --silent=false` |
 | 1000年規模の居住、住宅、備蓄、輸入 | `VITE_MILLENNIUM=1 VITE_SEED=2026 npx vitest run src/sim/centuries.test.ts --silent=false` |
 | 2400年1月1日時点の物流の構成 | `VITE_FREIGHT=1 VITE_SEED=2026 npx vitest run src/sim/freight.test.ts --silent=false` |
@@ -86,6 +87,32 @@ npm run -s cost -- --from saves/seed2026-160.json.gz,saves/seed0-160.json.gz --y
 - 後半の世界ほど重いので、`npm run simulate` が残した同じセーブから、変更の前後を比べる。変更で歴史が変わる場合は、年数を短くして計算対象の差を抑える。
 - 文字数は処理の重さそのものではない。組み込み関数（三角関数など）の中、メモリの読み書きと回収、JITの最適化の効き方は含まない。**実際の速さは時間でも確かめる。**
 
+### 計算時間（GitHub Actionsの`Bench`）
+
+手元やAgentの環境は性能がまちまちなので、計算時間の比較はGitHub Actionsで行う（`.github/workflows/bench.yml`）。GitHubのランナーもCPUは毎回変わるため、秒数を過去の実行と比べない。**同じマシンで測ったmainとブランチの差だけを使う。**
+
+Actions画面の「Bench」→「Run workflow」か、次のコマンドで始める。ブランチは先にpushしておく。
+
+```bash
+gh api -X POST repos/itojum/solar-sim/actions/workflows/bench.yml/dispatches \
+  -f ref=main -f 'inputs[branch]=<ブランチ>' -f 'inputs[seeds]=2026,0,1,3' -f 'inputs[years]=10'
+```
+
+| 入力 | 内容 | 既定値 |
+|---|---|---|
+| `branch` | mainと比べるブランチ | なし（必須） |
+| `seeds` | シード。カンマ区切りで4つまでにする | `2026,0,1,3` |
+| `years` | `10` は1台で、両版を交互に3回ずつ測る。`200` はシードごとに1台を使い、両版を同時に1回測る | `10` |
+
+結果の表は実行の概要欄とジョブのログに出る。
+
+- 差はCPU時間の「変更後 ÷ main」で、プラスは変更後が遅い。世界の生成、統計、検査、保存、描画は含まない。版ごとに別のプロセスで計算し、10年では測定前に1回ずつ空回しする。
+- **10年は見出しの差が±5%以内なら「差は確認できない」と報告する。** 同じコード同士でも、見出しで最大3.3%、シード別で最大7.0%の差が出た（[測定記録](#benchの誤差)）。小さな差は `200` か `npm run cost` で確かめる。
+- 10年で測れるのは序盤の軽い世界だけ。後半にだけ効く変更は `200` で確かめる。
+- 「歴史」が「変化」なら計算の結果が違う。拠点数や船数が変わると、時間の差にはコードの速さと世界の大きさの両方が含まれる。
+
+手元でも、比較元を別のフォルダに用意すれば `npm run -s bench -- --base <フォルダ>` で動く。値は参考にとどめる。
+
 ### 自動実行（CI）
 
 PRを作ったときと、PRのあるブランチにpushしたときに、GitHub Actionsが次の2つのジョブを並列に実行する（`.github/workflows/ci.yml`、Node.js 22）。
@@ -102,6 +129,20 @@ PRを作ったときと、PRのあるブランチにpushしたときに、GitHub
 段階ごとの確認項目は[実装計画](technology-roadmap.md)、観察画面の照合手順は[経済と観測](observation.md)を参照。
 
 ## 測定記録
+
+### Benchの誤差
+
+2026-12-26に、`src/` が同じ2つのコミットを標準ランナー（4コア、Node.js 22.24.0）で比べた。差は本来0%になる。
+
+| 年数 | 回数 | 見出しの差 | シード別の差 | 全体の時間 |
+|---|---:|---:|---:|---:|
+| 10 | 3 | −0.9% | −7.0%〜+2.5% | 54秒 |
+| 10 | 5 | −1.3% | −5.1%〜+2.3% | 89秒 |
+| 10 | 5 | +3.3% | +2.3%〜+3.7% | 95秒 |
+| 10 | 5 | −1.9% | −6.0%〜+2.3% | 96秒 |
+| 200 | 1 | （シードごとに別の実行） | −1.8%〜+1.6% | 2分51秒 |
+
+5回ずつは試走で、採用したのは3回ずつ。200年は1度しか試していないため、誤差の幅は目安。CPUは実行ごとにAMDとIntelの複数の型番に変わり、同じ計算の秒数も実行によって違った。
 
 ### 住宅モデルの変更
 

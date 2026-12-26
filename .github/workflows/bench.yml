@@ -17,9 +17,9 @@ on:
         type: string
       years:
         description: 年数（10は交互に3往復、200は同時に1回）
-        default: "10"
+        default: '10'
         type: choice
-        options: ["10", "200"]
+        options: ['10', '200']
 
 permissions:
   contents: read
