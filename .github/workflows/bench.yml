@@ -34,20 +34,20 @@ jobs:
         # 10年は1台で全シードを順に、200年はシードごとに1台で測る。
         seeds: ${{ fromJSON(format(inputs.years == '200' && '[{0}]' || '["{0}"]', inputs.seeds)) }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           ref: main
           path: bench/base
           persist-credentials: false
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.branch }}
           path: bench/head
           persist-credentials: false
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
