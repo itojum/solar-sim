@@ -6,6 +6,11 @@
   font-size: 16px;
   color: #f1f6ff;
   background: #060a12;
+  --star-field:
+    radial-gradient(circle, #e4f5ff99 0.6px, transparent 1px) 9px 13px / 113px 127px,
+    radial-gradient(circle, #b1d7ff70 0.5px, transparent 1px) 41px 7px / 71px 83px,
+    radial-gradient(circle, #cedfff40 0.6px, transparent 1px) 17px 31px / 47px 59px,
+    radial-gradient(ellipse at 25% 70%, #0c1b32, #030813 70%);
   --panel: #0b1320;
   --muted: #aabcd1;
   --edge: #223044;
@@ -216,7 +221,7 @@ header nav button {
 .scene {
   background:
     linear-gradient(#02081725, #030c1b15),
-    url(/space.jpg) center/cover;
+    var(--star-field);
 }
 .space {
   cursor: grab;

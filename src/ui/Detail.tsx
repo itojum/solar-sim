@@ -584,8 +584,8 @@ export function Detail({
             moons[body] || asteroids[body]
               ? 'linear-gradient(90deg,#0c1829 3%,#0c1929af 46%,transparent 90%),' +
                 thumbnail(body)
-              : 'linear-gradient(90deg,#0c1829 1%,#0c1929b5 32%,transparent 82%),url(/' +
-                (body === 'earth' ? 'earth' : 'small/' + body) +
+              : 'linear-gradient(90deg,#0c1829 1%,#0c1929b5 32%,transparent 82%),url(/small/' +
+                body +
                 '.jpg)',
         }}
       >
