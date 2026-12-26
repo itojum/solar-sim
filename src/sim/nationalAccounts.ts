@@ -99,16 +99,20 @@ export function reconcile(w: World, prices: ReturnType<typeof realPrices>) {
       }
     for (let i = 0; i < 40; i++) {
       const n = p.made[i]
-      v[industry[i]] += n * (p.outputGrade?.[i] ?? 1) * prices.output[i]
-      const x = books?.[facilityName(b, i)!]
-      if (x) x.valueAdded! += n * p.price[i]
+      if (n !== 0) {
+        v[industry[i]] += n * (p.outputGrade?.[i] ?? 1) * prices.output[i]
+        const x = books?.[facilityName(b, i)!]
+        if (x) x.valueAdded! += n * p.price[i]
+      }
       // Academy energy and apparatus, institutional consumption and old saves.
       const unassigned = p.inputs[i] - consumed[i]
-      const education = i === 2 || i === 24
-      v[education ? 8 : 11] -=
-        unassigned * (p.inputGrade?.[i] ?? 1) * prices.input[i]
-      const user = books?.[education ? '研究所' : '共用設備']
-      if (user) user.valueAdded! -= unassigned * p.price[i]
+      if (unassigned !== 0) {
+        const education = i === 2 || i === 24
+        v[education ? 8 : 11] -=
+          unassigned * (p.inputGrade?.[i] ?? 1) * prices.input[i]
+        const user = books?.[education ? '研究所' : '共用設備']
+        if (user) user.valueAdded! -= unassigned * p.price[i]
+      }
       // Parts in the dock's warehouse are still inventory until a hull uses them.
       const held = i < 5 ? b.stock[resources[i]] : partsAtHand(b, i)
       d.inventory += (held - stocks[i]) * p.price[i] * annual
