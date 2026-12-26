@@ -116,11 +116,13 @@ it('meters only residential withdrawals plus operating inputs and separately pla
   const m = b.meter!
   m.used.fill(0)
   m.inputs.fill(0)
+  m.spoiled = 0
   expect(basicDemand(b, 1, 32)).toBeCloseTo(32 + (b.maintenance?.metal ?? 0))
   economy(b, w.day + 1)
   for (let i = 0; i < 5; i++) {
     const expected = people * data.resources[resources[i]].demand * usage(b, i)
-    expect(m.used[i] - m.inputs[i]).toBeCloseTo(expected)
+    const lost = i === 3 ? m.spoiled! : 0
+    expect(m.used[i] - m.inputs[i] - lost).toBeCloseTo(expected)
   }
   expect(m.used[1]).toBe(0)
 })

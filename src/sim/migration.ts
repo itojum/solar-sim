@@ -1,3 +1,4 @@
+import { foodCover } from './spoilage'
 import { consumerIndex } from './cpi'
 import { serviceAccess } from './services'
 import { clamp, record, relationKey, START_DAY } from './core'
@@ -70,7 +71,7 @@ function profile(w: World, b: Base) {
     clamp(1 - 3 * unemp, 1)
   const supply = Math.min(
     b.stock.water / b.reserves.water,
-    b.stock.food / b.reserves.food,
+    foodCover(b),
     b.stock.energy / b.reserves.energy,
   )
   const beds =

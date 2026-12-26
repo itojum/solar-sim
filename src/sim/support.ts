@@ -1,3 +1,4 @@
+import { foodCover } from './spoilage'
 import { installedTech } from './methods'
 import type { Base, Faction } from './types'
 import { bodies, clamp } from './core'
@@ -44,7 +45,7 @@ export function supportLimits(b: Base, f: Faction) {
 // ration daily supplies.
 export function birthReserve(b: Base) {
   const reserve = Math.min(
-    b.stock.food / b.reserves.food,
+    foodCover(b),
     b.stock.water / b.reserves.water,
     b.stock.energy / b.reserves.energy,
   )

@@ -1,3 +1,4 @@
+import { pantry } from './spoilage'
 import { environments } from '../data/environments'
 import { systemOf, type Route } from '../orbit'
 import { orbitalRadius } from '../orbit/kepler'
@@ -16,12 +17,13 @@ export function surplusRate(b: Base, r: Resource, today = true) {
 // losses, capped at a complete store. Avoid treating absent mine food as a need.
 export function shortage(b: Base, r: Resource, days = YEAR) {
   if (r === 'food' && b.unmanned) return 0
+  const held = b.stock[r] + (r === 'food' ? pantry(b) : 0)
   return Math.min(
     1,
     Math.max(
       0,
       1 -
-        (b.stock[r] + Math.min(0, surplusRate(b, r, false)) * days) /
+        (held + Math.min(0, surplusRate(b, r, false)) * days) /
           Math.max(1, b.reserves[r] * (1 + 0.2 * (b.institutions?.risk ?? 0))),
     ),
   )
