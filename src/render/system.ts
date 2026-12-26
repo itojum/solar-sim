@@ -4,7 +4,7 @@ import { moons, childrenOf, parentOf } from '../data/moons'
 import { kmAU } from './physical'
 import { annotate, diskRadius } from './physical'
 import { camera, compressedRadius, type View, type Point } from './projection'
-import { routes, projectedPath } from './flights'
+import { routes, projectedPath, type FlightProjectionCache } from './flights'
 export { compressedRadius } from './projection'
 import { position, orbitPath, isLocal, systemOf, type Vec3 } from '../orbit'
 import type { Ship, World } from '../sim/types'
@@ -93,6 +93,7 @@ export function mountSystem(
     fit = false,
     follow = false,
     frameBody = false
+  let flightCache: FlightProjectionCache = new WeakMap()
   let cameraKey = '',
     epoch = -Infinity
   const lines = new Map<string, Vec3[]>()
@@ -367,6 +368,10 @@ export function mountSystem(
       tilt,
       deltaX,
       deltaY,
+      originX,
+      originY,
+      dockX,
+      dockY,
       selected,
       layers.orbits,
       layers.belt,
@@ -374,6 +379,7 @@ export function mountSystem(
     ].join('/')
     if (cameraKey !== key) {
       cameraKey = key
+      flightCache = new WeakMap()
       if (
         background.width !== canvas.width ||
         background.height !== canvas.height
@@ -471,6 +477,7 @@ export function mountSystem(
       relative,
       layers.ships,
       day,
+      flightCache,
     )
     const bodies = localBodies
       .map((id) => {

@@ -125,13 +125,28 @@ function parked(
   return parent ? relative(p, day, parent) : project(p)
 }
 
+// カメラごとに保持し、航路のサンプルが破棄されたら投影結果も解放する。
+export type FlightProjectionCache = WeakMap<Sample[], Point[]>
+
 function projected(
   route: Route,
   day: number,
   project: Projection,
   relative: Relative,
+  cache?: FlightProjectionCache,
 ) {
   const { samples, host, index, after, time, now } = split(route, day)
+  // 衛星間の航路は親天体と一緒に動く。惑星間でも現在位置は毎回挿入する。
+  if (cache && !host) {
+    let fixed = cache.get(samples)
+    if (!fixed) {
+      fixed = samples.map((s) => project(s.p))
+      cache.set(samples, fixed)
+    }
+    const points =
+      after === index ? fixed.toSpliced(index, 0, project(now)) : fixed
+    return { points, index }
+  }
   const points = samples.map((s) =>
     host ? relative(s.p, s.day, host, s.origin) : project(s.p),
   )
@@ -216,6 +231,7 @@ export function routes(
   relative: Relative,
   visible: boolean,
   day = w.day,
+  cache?: FlightProjectionCache,
 ) {
   const markers: {
     x: number
@@ -244,7 +260,7 @@ export function routes(
       y: number,
       heading = 0
     if (r) {
-      const { points, index } = projected(r, day, project, relative)
+      const { points, index } = projected(r, day, project, relative, cache)
       const here = points[index]
       const first = points[Math.max(0, index - 1)],
         last = points[Math.min(points.length - 1, index + 1)]
