@@ -2,6 +2,11 @@
   "name": "solar-sim",
   "private": true,
   "version": "0.0.0",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/itojum/solar-sim.git"
+  },
   "type": "module",
   "scripts": {
     "dev": "vite",
