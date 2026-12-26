@@ -244,6 +244,28 @@ export function retrain(b: Base) {
   a.skilled += general - graduate
   a.engineers += graduate
 }
+// A plant without hands makes nothing, so its books show a loss and it could
+// never offer the wage that would bring them back. With money to pay the first
+// month and orders waiting it bids on the margin those orders promise.
+function prospects(b: Base, name: string, x: Business) {
+  const p = b.plant
+  if (
+    !p?.productionCost ||
+    x.revenue ||
+    !(x.profit < 0) ||
+    !(x.reserves > 0) ||
+    !x.openings ||
+    (x.workers ?? 0) > 0.5 * x.openings ||
+    !b.factories?.includes(name)
+  )
+    return
+  let best: number | undefined
+  for (const i of factoryItems(name))
+    if (p.target[i] > p.stock[i] && p.price[i] > p.productionCost[i])
+      best = Math.max(best ?? 0, 1 - p.productionCost[i] / p.price[i])
+  return best
+}
+
 export function recruit(b: Base, automation: number) {
   const force = workforce(b),
     books = (b.businesses ??= {})
@@ -347,8 +369,9 @@ export function recruit(b: Base, automation: number) {
     const prior = prev ? (x.workers ?? 0) : 0
     const shortage =
       prev && x.openings ? Math.max(0, 1 - prior / x.openings) : 0
+    const promise = prev && prospects(b, name, x)
     const margin = limits(
-      x.profit / Math.max(0.001, x.revenue ?? 0, x.cost ?? 0),
+      promise ?? x.profit / Math.max(0.001, x.revenue ?? 0, x.cost ?? 0),
       -1,
       1,
     )
@@ -383,7 +406,7 @@ export function recruit(b: Base, automation: number) {
     // generated revenue. Use several closings of cash earnings to separate
     // prolonged losses from a one-off purchase. Keep service pricing separate.
     const industrial = !school && !service
-    const trend = x.earningsTrend ?? x.profit
+    const trend = promise ?? x.earningsTrend ?? x.profit
     const pressure =
       industrial && trend < 0
         ? -trend /

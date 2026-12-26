@@ -13,6 +13,7 @@ import { bodyPopulation } from '../sim/bodyStats'
 import { completeValues, techs } from '../sim/core'
 import { upgradeResearchSave } from '../sim/researchSave'
 import {
+  bookCargoes,
   dropUnpaidExports,
   equipKilns,
   estimateDeposits,
@@ -249,6 +250,7 @@ function begin(seed: number, save?: Save) {
     initializeAccounts(w)
     equipKilns(w)
     dropUnpaidExports(w)
+    bookCargoes(w)
     estimateDeposits(w)
     const opening = restoreCalibration(w, createWorld)
     const first = save.series[0]

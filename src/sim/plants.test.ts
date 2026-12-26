@@ -157,6 +157,7 @@ it('raises working capital for orders out of money that already exists', () => {
   const x = b.businesses!.製鋼所
   Object.assign(x, { reserves: 0, revenue: 0, capacity: 100 })
   delete x.outside
+  delete x.raised
   const before = Object.values(w.factions).reduce(
     (n, y) => n + (y.budget?.finance?.cash ?? 0),
     0,

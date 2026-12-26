@@ -1,3 +1,4 @@
+import { settleCargo } from './sales'
 import { diggingAt } from './ore'
 import { facilityName } from './factories'
 import { dome } from './habitat'
@@ -166,6 +167,16 @@ export function settleMerchants(b: Base) {
       if (!shipped[i]) continue
       sales += shipped[i] * (p.salePrice?.[i] || p.price[i])
       shipped[i] = 0
+    }
+  const s = b.enterpriseStock
+  if (s?.loaded || s?.landed)
+    for (let i = 0; i < 40; i++) {
+      // Goods without a local maker.
+      settleCargo(s, i, 0, 0)
+      if (s.paid?.[i]) {
+        sales += s.paid[i] * (p.salePrice?.[i] || p.price[i])
+        s.paid[i] = 0
+      }
     }
   b.merchants = (b.merchants ?? 0) + Math.max(0, sales)
   if (b.merchants <= 0) return

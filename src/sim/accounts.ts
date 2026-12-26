@@ -1,3 +1,4 @@
+import { deliver } from './sales'
 import { wearDeposits } from './ore'
 import { payFunds } from './equity'
 import { remit, settleMerchants } from './invoices'
@@ -223,10 +224,13 @@ export function bookSale(
   quality = from.plant?.quality?.[item] ?? 1,
   goodsCr = quantity * (from.plant?.price[item] ?? unitPrice),
   materialsCr = 0,
+  // Put aboard a ship earlier. Sales within a body change hands at once.
+  dispatched = 0,
 ) {
   const rate = tariff(w, seller, to.ownerId, item)
   if (!Number.isFinite(rate)) quantity = 0
-  if (from.enterpriseStock && quantity > 0)
+  if (dispatched > 0) deliver(from, item, dispatched, quantity)
+  else if (from.enterpriseStock && quantity > 0)
     from.enterpriseStock.shipped[item] += quantity
   const value = quantity * unitPrice
   const d = {

@@ -8,7 +8,11 @@ import { YEAR } from '../src/sim/core'
 import { dome } from '../src/sim/habitat'
 import { materialBills } from '../src/sim/invoices'
 import { methodTech } from '../src/sim/methods'
-import { dropUnpaidExports, estimateDeposits } from '../src/sim/migrate'
+import {
+  bookCargoes,
+  dropUnpaidExports,
+  estimateDeposits,
+} from '../src/sim/migrate'
 import { services } from '../src/sim/services'
 import { consumptionRate } from '../src/sim/tax'
 import type { Base, World } from '../src/sim/types'
@@ -25,11 +29,13 @@ function load(): World {
 const w = load()
 // Saves from before merchants were paid for such exports hold old shipments.
 dropUnpaidExports(w)
+bookCargoes(w)
 estimateDeposits(w)
 for (let d = 0; d < Number(skip) * YEAR; d++) step(w)
 
 const shipped = (b: Base, i: number) =>
-  (b.enterpriseStock?.shipped[i] ?? 0) * (b.plant?.price[i] ?? 0)
+  ((b.enterpriseStock?.shipped[i] ?? 0) + (b.enterpriseStock?.paid?.[i] ?? 0)) *
+  (b.plant?.price[i] ?? 0)
 
 // Money already earned but not yet in anyone's account counts as well, so a
 // payment that takes a month to arrive does not look like a loss.

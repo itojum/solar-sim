@@ -1,3 +1,4 @@
+import { consign } from './sales'
 import { localTech, localFaction } from './localTech'
 import { hold, fillDepot, onboard } from './depot'
 import {
@@ -524,6 +525,7 @@ function joinVoyage(
     load(from, empty(), cost)
     for (let i = 0; i < 5; i++) from.plant.stock[i] = from.stock[resources[i]]
     add(from, item, -quantity)
+    consign(from, item, quantity)
     h.mass = mass
     h.volume = volume
     if (ship.cost) ship.cost = combine(ship.cost, cost)
@@ -643,6 +645,7 @@ function shipOrder(
   load(from, none, cost)
   for (let i = 0; i < 5; i++) from.plant.stock[i] = from.stock[resources[i]]
   add(from, item, -quantity)
+  consign(from, item, quantity)
   const ship = launch(w, 'cargo', f, from, r, to.id, cost)
   ship.trade = true
   assignFreighter(ship, plan, w)
@@ -801,6 +804,7 @@ export function loadBackhaul(w: World, ship: Ship) {
   load(from, empty(), cost)
   for (let i = 0; i < 5; i++) from.plant.stock[i] = from.stock[resources[i]]
   add(from, item, -quantity)
+  consign(from, item, quantity)
   if (item < 5) ship.cargo[resources[item]] = quantity
   ship.freighter = { ...h, leg: 'backhaul', ...productSize(item, quantity) }
   ship.contract = contract
@@ -871,5 +875,6 @@ function settle(
     // Contracts signed before materials were recorded: charge every expense.
     c.materialsCr ??
       Math.max(0, c.cost - (c.procurement ?? c.cost) - (c.sharedCr ?? 0)),
+    c.quantity,
   )
 }

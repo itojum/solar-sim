@@ -1,3 +1,4 @@
+import { forfeit, cargoShare } from './sales'
 import { idleFunds } from './equity'
 import { START_DAY, YEAR, clamp, record, relationKey } from './core'
 import { install, depreciate, buildHomes } from './capital'
@@ -391,9 +392,7 @@ export function workout(w: World, b: Base) {
     ) {
       b.factories!.splice(slot, 1)
       close(w, b, name, x)
-      if (b.enterpriseStock)
-        for (const i of factoryItems(name))
-          b.enterpriseStock.quantity[i] = b.enterpriseStock.value[i] = 0
+      forfeit(b, factoryItems(name))
       x.inventory = 0
     } else {
       // Essential utilities remain in service through a change of operator.
@@ -687,7 +686,8 @@ export function advanceCargo(
   const bank = f.bank
   if (!bank) return
   let afloat = 0
-  for (const i of factoryItems(name)) afloat += b.plant?.afloat?.[i] ?? 0
+  for (const i of factoryItems(name))
+    afloat += (b.plant?.afloat?.[i] ?? 0) * cargoShare(b, i)
   if (!(afloat > 0) && !x.advanced) return
   const mine = (l: Loan) => !!l.cargo && l.base === b.id && l.name === name
   const old = bank.book.find(mine)
@@ -730,7 +730,8 @@ function collectCargo(
   x.reserves -= paid
   bank.cash += paid
   let afloat = 0
-  for (const i of factoryItems(l.name)) afloat += b.plant?.afloat?.[i] ?? 0
+  for (const i of factoryItems(l.name))
+    afloat += (b.plant?.afloat?.[i] ?? 0) * cargoShare(b, i)
   l.missed = l.balance > cargoCover * afloat + 1e-9 ? l.missed + 1 : 0
   if (l.missed < 4) return true
   x.advanced = undefined

@@ -1,3 +1,4 @@
+import type { EnterpriseStock } from './sales'
 import type { TradePeriod, DutyReview } from './dutyPolicy'
 import type { Freighter, ParkedHull } from './freighter'
 import type { Policy } from './tariff'
@@ -122,6 +123,8 @@ export type Business = {
   reinvested?: number
   // Paid-in capital held by the institutional investors of each country.
   outside?: Record<string, number>
+  // Working capital raised for orders since the firm last had enough of its own.
+  raised?: number
   // Owed to the bank until the buyers of goods at sea pay.
   advanced?: number
   investor?: string
@@ -200,7 +203,7 @@ export type Base = {
   dividends?: number
   serviceDemand?: number
   serviceSales?: number
-  enterpriseStock?: { quantity: number[]; value: number[]; shipped: number[] }
+  enterpriseStock?: EnterpriseStock
   supplyOrders?: number[]
   labor?: {
     switches?: number
@@ -473,6 +476,8 @@ export type World = {
   plants?: boolean
   // Merchants are paid for exports that no local maker booked.
   exportsPaid?: boolean
+  // Makers keep goods at sea in their books. Older saves are converted once.
+  cargoBooks?: boolean
   // Output of each mined product since mining began, by body, in game units.
   extraction?: Record<string, number[]>
   basePrices?: number[]

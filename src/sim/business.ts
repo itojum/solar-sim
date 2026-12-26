@@ -3,7 +3,7 @@ import { dismiss } from './employment'
 import { corporateTax, incomeRate } from './tax'
 import { record } from './core'
 import { factoryItems } from './factories'
-import { recordSales, type sellOutput } from './sales'
+import { forfeit, recordSales, type sellOutput } from './sales'
 import { layOutBusiness } from './shapes'
 import type { Base, Business, World } from './types'
 
@@ -190,10 +190,7 @@ export function reviewClosures(w: World) {
       const k = b.factories?.indexOf(name) ?? -1
       if (k < 0) continue
       b.factories!.splice(k, 1)
-      if (b.enterpriseStock)
-        for (const i of factoryItems(name)) {
-          b.enterpriseStock.quantity[i] = b.enterpriseStock.value[i] = 0
-        }
+      forfeit(b, factoryItems(name))
       x.inventory = 0
     }
     close(w, b, name, x)

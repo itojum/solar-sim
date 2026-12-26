@@ -2,7 +2,7 @@ import { install } from './capital'
 import { extension } from './basicCatalog'
 import { material } from './materialId'
 import { jobUnits, takeMaterial } from './building'
-import { outsideCapital, subscribe } from './equity'
+import { subscribe } from './equity'
 import { borrowForProject, projectCredit } from './credit'
 import { record } from './core'
 import { factoryItems } from './factories'
@@ -36,7 +36,7 @@ export function invest(x: Business, amount: number) {
 
 // A plant with orders in hand but no cash cannot buy its first batch of
 // materials. The bank lends to firms that have been earning; funds take the risk on
-// the others, until they own the whole of its working capital.
+// the others, until its whole working capital has been raised once.
 export function fundOrders(
   w: World,
   b: Base,
@@ -45,17 +45,20 @@ export function fundOrders(
   x: Business,
   materials: number,
 ) {
-  const cash = Math.max(0, x.reserves) + (x.revenue ?? 0)
-  const wanted = Math.min(
-    materials - cash,
-    (x.capacity ?? 0) - outsideCapital(x),
-  )
+  const own = Math.max(0, x.reserves)
+  const cash = own + (x.revenue ?? 0)
+  const capacity = x.capacity ?? 0
+  // Only a firm that has earned its keep may turn to investors again.
+  if (x.raised && x.profit > 0 && own >= 0.65 * capacity) x.raised = undefined
+  // Shares that paid for the building are not working capital.
+  const wanted = Math.min(materials - cash, capacity - (x.raised ?? 0))
   if (!(wanted > 0.05 * materials)) return
   const loan = Math.min(0.6 * wanted, projectCredit(b, f, name, false))
   if (loan > 0) borrowForProject(b, f, name, loan, 16)
   const sale = subscribe(w, f, wanted - loan, x.outside)
   if (sale.held) x.outside = sale.held
   x.reserves += loan + sale.paid
+  x.raised = (x.raised ?? 0) + loan + sale.paid
 }
 
 // Distressed but viable operations may be bought out before liquidation.

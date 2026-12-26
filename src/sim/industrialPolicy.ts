@@ -5,7 +5,7 @@ import { record, resources, START_DAY } from './core'
 import { settleBusiness } from './business'
 import { installed } from './industry'
 import { updateProductionCost } from './costing'
-import { sellOutput } from './sales'
+import { forfeit, sellOutput } from './sales'
 import { basicServices } from './stability'
 import { material } from './materialId'
 import {
@@ -285,6 +285,7 @@ export function reviewFactories(
     const sales = sellOutput(b, name, factoryItems(name))
     let fixed = 0,
       materials = 0,
+      batch = 0,
       wanted = false,
       opportunity = false,
       critical = lifeSupport(b, name)
@@ -306,7 +307,16 @@ export function reviewFactories(
       if (target > stock && p.price[i] > inputs * 1.05) {
         wanted = true
         materials += inputs * Math.min(scale * normal[i], target - stock)
+        // Automated lines take in more than the size of the town suggests.
+        batch +=
+          inputs *
+          Math.min(
+            Math.max(scale * normal[i], p.available?.[i] ?? 0),
+            target - stock,
+          )
       }
+      // The bill for what this month's output took in is still to be paid.
+      batch += inputs * p.made[i]
       if (
         !rate &&
         target > stock &&
@@ -320,7 +330,7 @@ export function reviewFactories(
     }
     const shop = b.businesses?.[name]
     if (opportunity && shop && acquire(w, b, name, shop)) resold = true
-    if (shop) advanceCargo(b, f, name, shop, rate ? materials : 0)
+    if (shop) advanceCargo(b, f, name, shop, rate ? batch : 0)
     if (shop && shop.state !== '閉鎖' && (rate ? wanted : opportunity))
       fundOrders(w, b, f, name, shop, materials)
     const booked = sales.cost + fixed * (0.3 + 0.7 * rate)
@@ -352,10 +362,7 @@ export function reviewFactories(
     const finish = () => {
       if (business.state === '閉鎖') {
         names.splice(k, 1)
-        for (const i of factoryItems(name)) {
-          const ledger = b.enterpriseStock!
-          ledger.quantity[i] = ledger.value[i] = 0
-        }
+        forfeit(b, factoryItems(name))
         business.inventory = 0
       }
     }
