@@ -47,7 +47,10 @@ export function surveyProcessing(
     const name = factoryFor(i)!
     const buyers = []
     for (const port of ports) {
-      const gap = shortage(port, i, incoming.get(port.id)?.[i] ?? 0)
+      const gap =
+        port.plant.target[i] > 0
+          ? shortage(port, i, incoming.get(port.id)?.[i] ?? 0)
+          : 0
       // The previous export buffer is part of target and must still be
       // subtracted by shortage() before replacing the old inquiry.
       if (port.plant.inquiries?.[i]) port.plant.inquiries[i] = 0
@@ -91,9 +94,12 @@ export function surveyProcessing(
           bid <= caution * cost
         )
           continue
+        // Duties never raise the seller's net proceeds.
+        const shipping = freight(from.bodyId, port.bodyId, i)
+        if (bid / caution - shipping <= cost) continue
         const net =
           bid / ((1 + tariff(w, from.ownerId, port.ownerId, i)) * caution) -
-          freight(from.bodyId, port.bodyId, i)
+          shipping
         if (net <= cost) continue
         const free = capacity - orders
         eligible.push({ offer, free, net })

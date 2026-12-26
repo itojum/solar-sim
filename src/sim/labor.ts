@@ -1,4 +1,3 @@
-import { economyScale } from './economyScale'
 import { efficiencyGrade, efficiencyLabel } from '../data/efficiency'
 import { plantLines } from './pitLines'
 import { consumerIndex } from './cpi'
@@ -312,7 +311,7 @@ export function recruit(b: Base, automation: number) {
   const force = workforce(b),
     books = (b.businesses ??= {})
   resizeAcademy(b, force)
-  if (!b.unmanned) retrain(b)
+  retrain(b)
   const prev = b.labor
   const tight = tightness(prev)
   const premium = 0.09 * tight
@@ -391,16 +390,6 @@ export function recruit(b: Base, automation: number) {
       newHire: true,
       reason: '初回決算待ち',
     }))
-    // Keep equipment and accounts for the automatic plant. No wage bids,
-    // credential matching or fictitious vacancies at a site without people.
-    if (b.unmanned) {
-      x.departures = x.workers ?? 0
-      x.workers = x.hired = x.openings = x.jobs = x.specialists = 0
-      x.wage = x.hours = x.payroll = x.disbursed = x.reinvested = 0
-      x.trainedLimit = undefined
-      x.method = method(methodAutomation(b, name, automation))
-      continue
-    }
     const service = isService(name)
     const school = academic(name)
     const level = school
@@ -667,9 +656,7 @@ export function recruit(b: Base, automation: number) {
     skilled -= Math.floor((bid.left * bid.qualification) / 20)
   }
   clearMarket(bids, force - kept, few)
-  // A small labour pool clears vacancies locally; employed workers do
-  // not enter a second auction for transfers between firms.
-  const switches = kept && economyScale(b) !== 'outpost' ? matchOffers(bids) : 0
+  const switches = kept ? matchOffers(bids) : 0
   let payroll = 0,
     employed = 0,
     openings = 0

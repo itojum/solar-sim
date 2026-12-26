@@ -21,7 +21,7 @@ import { seedFreighters, advanceYards } from './shipyard'
 import { calibrateOpening } from './calibration'
 import { initializeAccounts, productionMonth, closeAccounts } from './accounts'
 import { closeBudget } from './budget'
-import { reviewPolicies, tradeCalendar } from './tariff'
+import { reviewPolicies, tradeCalendar, withTariffBook } from './tariff'
 import { reviewClosures } from './business'
 import { commerce } from './commerce'
 import { updateMarkets } from './market'
@@ -181,8 +181,10 @@ function finishDay(w: World, slot: number, cycle: number) {
       institutions(w, b, w.factions[b.ownerId])
       if (b.plant) captureInputs(b.plant)
     }
-    commerce(w, cycle)
-    surveyExports(w)
+    withTariffBook(w, () => {
+      commerce(w, cycle)
+      surveyExports(w)
+    })
     updateBilateralTrade(w)
     closeAccounts(w)
     closeBudget(w)

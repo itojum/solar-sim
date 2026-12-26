@@ -1,4 +1,3 @@
-import { economyScale } from './economyScale'
 import { fullOverhead } from './processing'
 import { pitShare, plantLines } from './pitLines'
 import { advanceCargo } from './credit'
@@ -106,27 +105,7 @@ function choose(b: Base, f: Faction, day: number, repairs = false) {
   const p = b.plant!
   let best = 0,
     choice = ''
-  const scale = economyScale(b)
   for (let i = firstPlant; i < products.length; i++) {
-    // Smaller settlements invest against real orders, local consumption
-    // and export prospects. Existing works and repairs always continue.
-    if (
-      !repairs &&
-      i >= firstFactory &&
-      i !== material &&
-      !(i >= 34 && i <= 36)
-    ) {
-      if (scale === 'mine' && i >= 18) continue
-      if (
-        (scale === 'outpost' || scale === 'town') &&
-        !p.prospects?.[i] &&
-        !b.supplyOrders?.[i] &&
-        !(p.used[i] > 0) &&
-        !(p.target[i] > p.stock[i]) &&
-        !b.businesses?.[factoryFor(i)!]
-      )
-        continue
-    }
     const name = factoryFor(i)!
     if (
       b.factories!.includes(name) ||

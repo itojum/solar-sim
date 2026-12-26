@@ -1,4 +1,3 @@
-import { economyScale } from './economyScale'
 import { efficiencyGrade } from '../data/efficiency'
 import { consumerIndex, retail } from './cpi'
 import { rations } from './materialId'
@@ -276,63 +275,6 @@ export function ordersFor(b: Base, domestic: Float64Array, people: number) {
     else if (i !== 32) optional += amount * target
   }
   const cpi = consumerIndex(b) / 100
-  if (economyScale(b) === 'outpost') {
-    // Pool the shopping list, not deposits. Each stratum funds its own
-    // essentials first. Goods and services settle against actual deliveries.
-    let basics = 0,
-      vital = 0,
-      goods = 0,
-      services = 0,
-      durable = 0
-    for (const g of h.groups) {
-      const share = g.population / b.population
-      const cash = g.savings / tax
-      const basic = Math.min(cash, bill * share)
-      const priority = Math.min(cash - basic, required * share)
-      const free = Math.max(0, cash - basic - priority)
-      const reserve = (bill + required) * share
-      const budget = 0.1 * free + 0.4 * Math.max(0, free - reserve)
-      const retail = Math.min(share * optional, budget * 0.45)
-      const equipment = Math.max(
-        0,
-        domestic[32] * people * share * usefulLife - (g.durables ?? 0),
-      )
-      g.durableOrder =
-        p.price[32] > 0
-          ? Math.min(equipment * 0.11, (budget * 0.15) / p.price[32])
-          : 0
-      const appliances = g.durableOrder * p.price[32]
-      g.serviceOrder = Math.min(
-        budget - retail - appliances,
-        g.population * cpi * servicePerResident * target,
-      )
-      g.reserveTarget = reserve * tax
-      g.leisure = 1
-      g.essential = basic + priority
-      g.optional = retail + appliances + g.serviceOrder
-      basics += basic
-      vital += priority
-      goods += retail
-      durable += g.durableOrder
-      services += g.serviceOrder
-    }
-    h.clothingOrder = h.preparedOrder = undefined
-    finishOrders(
-      b,
-      h,
-      unpaid,
-      { bill, required, optional },
-      {
-        basicPaid: basics,
-        essentialPaid: vital,
-        optionalPaid: goods,
-        service: services,
-        durableOrder: durable,
-        leisureOrders: services,
-      },
-    )
-    return
-  }
   // Compare price per unit of utility to the standard basket. Substitutes
   // are discretionary purchases only. Clothing and food retain separate floors.
   const appeal = (id: number, benchmark: number) =>
@@ -442,47 +384,6 @@ export function ordersFor(b: Base, domestic: Float64Array, people: number) {
     g.essential = basic + vital
     g.optional = goods + services + durable * price
   }
-  finishOrders(
-    b,
-    h,
-    unpaid,
-    { bill, required, optional },
-    {
-      basicPaid,
-      essentialPaid,
-      optionalPaid,
-      service,
-      durableOrder,
-      leisureOrders,
-    },
-  )
-}
-
-function finishOrders(
-  b: Base,
-  h: Households,
-  unpaid: number[],
-  {
-    bill,
-    required,
-    optional,
-  }: { bill: number; required: number; optional: number },
-  {
-    basicPaid,
-    essentialPaid,
-    optionalPaid,
-    service,
-    durableOrder,
-    leisureOrders,
-  }: {
-    basicPaid: number
-    essentialPaid: number
-    optionalPaid: number
-    service: number
-    durableOrder: number
-    leisureOrders: number
-  },
-) {
   const fill = bill > 0 ? unit(basicPaid / bill) : 1
   for (let i = 0; i < unpaid.length; i++) unpaid[i] *= 1 - fill
   h.basicScale = Math.max(
