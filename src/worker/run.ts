@@ -246,7 +246,7 @@ function begin(seed: number, save?: Save) {
         for (const values of Object.values(point.data)) values[2] += added
     // A legacy partner was selected on trust alone and has no negotiated terms.
     if (!w.treaties)
-      for (const f of Object.values(w.factions)) delete f.customsPartner
+      for (const f of Object.values(w.factions)) f.customsPartner = undefined
     completeValues(w)
     migrateSettlements(w)
     if (save.version !== 3) upgradeResearchSave(w, save.version)

@@ -1,3 +1,4 @@
+import { layOutFaction } from './shapes'
 import { efficiencyLabel, efficiencyNumeral } from '../data/efficiency'
 import { draw, openRegimes } from './government'
 import data from '../data/economy.json'
@@ -131,7 +132,7 @@ export function newFaction(
             (k === 'autonomy' ? 20 : 0),
         ),
       )
-  const f: Faction = {
+  const f = layOutFaction({
     id,
     name,
     capitalId,
@@ -143,7 +144,7 @@ export function newFaction(
     truce: 0,
     bonuses: {},
     government: firstRule(values, w.rngState, w.day),
-  }
+  })
   if (parent) f.parentId = parent.id
   for (const key in w.factions)
     w.relations[relationKey(id, key)] = Math.round(roll(w) * 90 - 35)

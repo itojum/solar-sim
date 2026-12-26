@@ -1,7 +1,10 @@
 import type { Equipment } from './methods'
 import { invalidateBases } from './baseIndex'
 import type { Plant } from './accounts'
-import type { Base, Business, World } from './types'
+import type { Demography } from './demography'
+import type { Institutions } from './institutions'
+import type { Knowledge } from './technology'
+import type { Base, Business, Faction, World } from './types'
 
 // Keep the records read by daily operations and monthly closings in a common
 // layout so V8 can use direct field access. Clear optional fields by assigning
@@ -9,6 +12,129 @@ import type { Base, Business, World } from './types'
 // JSON omits undefined, so rebuild the layout on load. Field order in older
 // saves may differ. Full makes missing fields a compile-time error.
 type Full<T> = { [K in keyof Required<T>]: T[K] }
+
+export function layOutFaction(x: Faction): Faction {
+  const full: Full<Faction> = {
+    bank: x.bank,
+    insurance: x.insurance,
+    prospects: x.prospects,
+    researchFreezeUntil: x.researchFreezeUntil,
+    landingReview: x.landingReview,
+    settlementBill: x.settlementBill,
+    yardReceipts: x.yardReceipts,
+    expansionReview: x.expansionReview,
+    monitor: x.monitor,
+    subsidyBudget: x.subsidyBudget,
+    lastFreightDay: x.lastFreightDay,
+    recovering: x.recovering,
+    overlordId: x.overlordId,
+    subjectSince: x.subjectSince,
+    mergedInto: x.mergedInto,
+    extinct: x.extinct,
+    mergedAt: x.mergedAt,
+    bilateral: x.bilateral,
+    safeguards: x.safeguards,
+    customsPartner: x.customsPartner,
+    tradeWindow: x.tradeWindow,
+    duties: x.duties,
+    policy: x.policy,
+    tradeCabinet: x.tradeCabinet,
+    budget: x.budget,
+    course: x.course,
+    government: x.government,
+    accounts: x.accounts,
+    id: x.id,
+    name: x.name,
+    color: x.color,
+    parentId: x.parentId,
+    founded: x.founded,
+    values: x.values,
+    tech: x.tech,
+    knowledge: x.knowledge,
+    tradeProfit: x.tradeProfit,
+    project: x.project,
+    research: x.research,
+    truce: x.truce,
+    capitalId: x.capitalId,
+    bonuses: x.bonuses,
+  }
+  return full
+}
+
+export function layOutKnowledge(x: Knowledge): Knowledge {
+  const full: Full<Knowledge> = {
+    support: x.support,
+    shortfall: x.shortfall,
+    upkeep: x.upkeep,
+    lost: x.lost,
+    peakFunding: x.peakFunding,
+    count: x.count,
+    levels: x.levels,
+    partial: x.partial,
+    aid: x.aid,
+    reason: x.reason,
+    rate: x.rate,
+    capacity: x.capacity,
+    immigrants: x.immigrants,
+    proof: x.proof,
+  }
+  return full
+}
+
+export function layOutDemography(x: Demography): Demography {
+  const full: Full<Demography> = {
+    groundMove: x.groundMove,
+    ages: x.ages,
+    hazards: x.hazards,
+    lifeExpectancy: x.lifeExpectancy,
+    healthyLife: x.healthyLife,
+    laborPressure: x.laborPressure,
+    seniorParticipation: x.seniorParticipation,
+    standardMortality: x.standardMortality,
+    young: x.young,
+    adult: x.adult,
+    mature: x.mature,
+    elder: x.elder,
+    dailyBirth: x.dailyBirth,
+    dailyDeath: x.dailyDeath,
+    dailyWar: x.dailyWar,
+    incoming: x.incoming,
+    outgoing: x.outgoing,
+    births: x.births,
+    deaths: x.deaths,
+    war: x.war,
+    crisis: x.crisis,
+    recent: x.recent,
+    trend: x.trend,
+    stress: x.stress,
+    transition: x.transition,
+    prosperity: x.prosperity,
+    strain: x.strain,
+  }
+  return full
+}
+
+export function layOutInstitutions(x: Institutions): Institutions {
+  const full: Full<Institutions> = {
+    risk: x.risk,
+    pool: x.pool,
+    premiums: x.premiums,
+    claims: x.claims,
+    losses: x.losses,
+    loan: x.loan,
+    defaults: x.defaults,
+    repaid: x.repaid,
+    cohort: x.cohort,
+    graduates: x.graduates,
+    tuition: x.tuition,
+    ai: x.ai,
+    safety: x.safety,
+    autonomy: x.autonomy,
+    computing: x.computing,
+    ready: x.ready,
+  }
+  return full
+}
 
 export function layOutBase(x: Base): Base {
   const full: Full<Base> = {
@@ -261,11 +387,24 @@ function relay<T extends object>(
     book[name] = Object.assign(lay(book[name]), book[name])
 }
 export function layOutWorld(w: World) {
+  relay(w.factions, layOutFaction)
+  for (const id in w.factions) {
+    const f = w.factions[id]
+    if (f.knowledge)
+      f.knowledge = Object.assign(layOutKnowledge(f.knowledge), f.knowledge)
+  }
   // The base table survives, but its indexed objects are about to change.
   invalidateBases(w)
   relay(w.bases, layOutBase)
   for (const id in w.bases) {
     const b = w.bases[id]
+    if (b.demography)
+      b.demography = Object.assign(layOutDemography(b.demography), b.demography)
+    if (b.institutions)
+      b.institutions = Object.assign(
+        layOutInstitutions(b.institutions),
+        b.institutions,
+      )
     if (b.plant) b.plant = Object.assign(layOutPlant(b.plant), b.plant)
     relay(b.businesses, layOutBusiness)
     relay(b.equipment, layOutEquipment)

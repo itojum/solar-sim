@@ -238,9 +238,9 @@ export function expand(w: World, f: Faction, homes: Base[]) {
   // An order requiring a new shift is reviewed once after hiring. A
   // second independent expansion lottery would cancel most real inquiries.
   const reassess = f.landingReview !== undefined && w.day >= f.landingReview
-  if (reassess) delete f.landingReview
+  if (reassess) f.landingReview = undefined
   const retry = f.expansionReview !== undefined && w.day === f.expansionReview
-  delete f.expansionReview
+  f.expansionReview = undefined
   if (roll(w) > chance && !retry && !reassess) return
   // Count claims once, including missions still waiting to launch.
   const occupied: Record<string, number> = Object.create(null)

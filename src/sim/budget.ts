@@ -371,10 +371,10 @@ export function closeBudget(w: World) {
     const infrastructure = works * (1 - hold) + (paid[id]?.works ?? 0) / dt
     // Expeditions were paid at departure. Here they only enter the accounts.
     const settlement = (f.settlementBill ?? 0) / dt
-    delete f.settlementBill
+    f.settlementBill = undefined
     // Paid in at the order, like the bill above on the buyer's side.
     const yardSales = (f.yardReceipts ?? 0) / dt
-    delete f.yardReceipts
+    f.yardReceipts = undefined
     const actual =
       spending - arms - works + defense + infrastructure + settlement
     f.budget = {

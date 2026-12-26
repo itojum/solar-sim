@@ -1,3 +1,4 @@
+import { layOutKnowledge } from './shapes'
 import { axes, type Axis } from '../data/values'
 import type { Base, Faction, Tech, Values, World } from './types'
 import { record, relationKey, techs, techNames } from './core'
@@ -41,7 +42,7 @@ export function initKnowledge(f: Faction) {
   if (f.knowledge) return f.knowledge
   const count = { ...f.tech }
   for (const t of techs) count[t] = completed(f.tech[t])
-  const k: Knowledge = {
+  const k = layOutKnowledge({
     count,
     levels: { ...f.tech },
     partial: {},
@@ -49,7 +50,7 @@ export function initKnowledge(f: Faction) {
     rate: 0,
     capacity: 0,
     proof: {},
-  }
+  })
   return (f.knowledge = k)
 }
 export function inheritKnowledge(child: Faction, b: Base, parent: Faction) {
@@ -257,7 +258,7 @@ export function insight(w: World, f: Faction, t: Tech) {
   k.count[t] = completed(next.tier) - 1
   complete(w, f, t)
   if (f.project === t) {
-    delete f.project
+    f.project = undefined
     f.research = 0
   }
   return true
@@ -363,7 +364,7 @@ function maintain(w: World, f: Faction, head: number) {
   k.shortfall = 120
   k.lost = (k.lost ?? 0) + 1
   if (f.project === t || !f.project || missing(f, f.project).length) {
-    delete f.project
+    f.project = undefined
     f.research = 0
   }
   record(
@@ -426,7 +427,7 @@ export function research(w: World, f: Faction, homes: Base[]) {
   const { head, effective, education, potential } = researchCapacity(f, homes)
   const k = f.knowledge!
   maintain(w, f, head)
-  delete k.aid
+  k.aid = undefined
   if ((f.researchFreezeUntil ?? 0) > w.day) {
     k.rate = 0
   }
