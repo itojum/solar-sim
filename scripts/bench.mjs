@@ -17,12 +17,10 @@ async function measure(bundle) {
   const { createWorld, step } = await import(pathToFileURL(bundle).href)
   process.on('message', ({ seed, days }) => {
     const world = createWorld(seed)
-    const start = process.cpuUsage(), t0 = process.threadCpuUsage(), w0 = performance.now()
+    const start = process.cpuUsage()
     for (let i = 0; i < days; i++) step(world)
     const { user, system } = process.cpuUsage(start)
-    const t1 = process.threadCpuUsage(t0), wall = performance.now() - w0
     process.send({
-      thread: (t1.user + t1.system) / 1000, wall,
       ms: (user + system) / 1000,
       bases: Object.keys(world.bases).length,
       ships: Object.keys(world.ships).length,
@@ -70,7 +68,10 @@ async function main() {
       // 同じ向きにずれるので、往復ごとに作り直す。
       const pair = []
       for (const bundle of bundles) {
-        const child = fork(fileURLToPath(import.meta.url), [bundle], { execArgv: (process.env.BENCH_FLAGS ?? '').split(' ').filter(Boolean) })
+        // 最適化とメモリの回収を裏のスレッドで行うと、そのCPU時間が毎回変わる。
+        const child = fork(fileURLToPath(import.meta.url), [bundle], {
+          execArgv: ['--single-threaded'],
+        })
         children.add(child)
         await reply(child)
         pair.push(child)
@@ -83,7 +84,7 @@ async function main() {
       // 最適化が効く前の遅い1回を、測定に含めない。
       if (!values.together)
         for (const side of [0, 1])
-          await run(side, seeds[0], Math.min(days, 3652))
+          await run(side, seeds[0], Math.min(days, 1096))
 
       for (const [j, row] of rows.entries()) {
         const result = []
@@ -95,7 +96,6 @@ async function main() {
           for (const side of (i + j) % 2 ? [1, 0] : [0, 1])
             result[side] = await run(side, row.seed)
         row.pairs.push(result)
-        console.error('RAW ' + JSON.stringify([row.seed, i, ...result.map((r) => [r.ms, r.thread, r.wall].map(Math.round))]))
         console.error(
           `seed ${row.seed} ${i + 1}/${rounds} ${percent(result[1].ms / result[0].ms)}`,
         )
