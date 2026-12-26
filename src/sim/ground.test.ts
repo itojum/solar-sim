@@ -4,7 +4,7 @@ import { groundMarket, groundArrivals } from './ground'
 import { invalidateBases } from './baseIndex'
 import { placeOrder, dueAgreements } from './agreements'
 import { tariff } from './tariff'
-import { localFreight } from './portQuotes'
+import { localFreight, type Port } from './portQuotes'
 import { products } from './products'
 
 const item = 15
@@ -125,4 +125,49 @@ it('restores the same monthly market across a JSON save', () => {
   expect(JSON.parse(JSON.stringify(saved))).toEqual(
     JSON.parse(JSON.stringify(w)),
   )
+})
+
+it('reverses the distribution when the export net falls to 80 Cr', () => {
+  const { w, source, local, foreign } = setup()
+  const freight = localFreight(source, foreign, item, 60)
+  foreign.plant!.price[item] =
+    (80 * 2 - 60 + freight) *
+    (1 + tariff(w, source.ownerId, foreign.ownerId, item))
+  clear(w)
+  expect(local.plant!.stock[item]).toBeCloseTo(80)
+  expect(foreign.plant!.stock[item]).toBeCloseTo(20)
+  expect(w.ground!.flows[local.id].curtailed[item]).toBe(0)
+  expect(w.unposted!.reduce((n, d) => n + d.value - d.freight!, 0)).toBeCloseTo(
+    80 * 90 + 20 * 80,
+  )
+})
+
+it('keeps lone surface demand for ships without admitting a synthetic ground delivery', () => {
+  const { w, source, local, foreign } = setup()
+  foreign.bodyId = 'moon'
+  invalidateBases(w)
+  const orders = clear(w)
+  const flow = w.ground!.flows[foreign.id]
+  expect(flow.ordered[item]).toBeCloseTo(70)
+  expect(flow.unmet[item]).toBeCloseTo(70)
+  expect(orders.get(foreign as Port)![item]).toBeCloseTo(70)
+  expect(foreign.plant!.stock[item]).toBe(0)
+  expect(source.plant!.stock[item] + local.plant!.stock[item]).toBeCloseTo(100)
+})
+
+it('does not take payment from a successor when the destination changes owner in transit', () => {
+  const { w, local, foreign } = setup()
+  local.blockade = 'closed'
+  foreign.damage = 0.8
+  clear(w)
+  foreign.ownerId = local.ownerId
+  invalidateBases(w)
+  w.day = w.ground!.transit[0].arrive
+  groundArrivals(w)
+  expect(w.ground!.transit).toHaveLength(0)
+  expect(foreign.plant!.stock[item]).toBe(0)
+  expect(w.unposted).toHaveLength(1)
+  expect(w.unposted![0].profit).toBeLessThan(0)
+  expect(w.unposted![0].value).toBe(0)
+  expect(Object.values(w.agreements!)[0].inTransit).toBe(0)
 })

@@ -346,35 +346,35 @@ function clearMarket(w: World, ground: Agreement[], cycle: number) {
   const period = Math.floor(w.day / (30 * cycle))
   const reviewDay =
     START_DAY + 30 * Math.floor((w.day - START_DAY) / (30 * cycle))
-  const quotes = sellers.map((from) => ({
-    from,
-    ask: 0,
-    canShip: room.has(from),
+  type Seller = {
+    from: Port
+    ask: number
+    free?: number
     // A survey depends on the ordered port pair and month, not the product.
-    surveyed: new Map<Port, boolean>(),
-  }))
-  // Snapshot eligible sellers before ground matching. Loading rechecks
-  // remaining quantities and excludes receipts from the same clearing.
-  const offersByItem = products.map((): typeof quotes => [])
-  for (const quote of quotes) {
-    const from = quote.from
-    for (let i = 5; i < products.length; i++)
-      if (stock(from, i) > 0 && shippingStock(w, from, i) > 0)
-        offersByItem[i].push(quote)
+    surveyed: Map<Port, boolean>
+  }
+  // Snapshot eligible sellers before ground matching. A port with no
+  // handling room cannot enter either list until the following clearing.
+  // Keep insertion order for equal prices and track single-surface books
+  // during the same pass to skip unnecessary trajectory comparisons.
+  const offersByItem = products.map((): Seller[] => [])
+  const direct = products.map((): Seller[] => [])
+  const singleSurface: (string | undefined)[] = []
+  for (const from of sellers) {
+    if (!room.has(from)) continue
+    const quote: Seller = { from, ask: 0, free: undefined, surveyed: new Map() }
+    for (let i = 5; i < products.length; i++) {
+      if (!(stock(from, i) > 0 && shippingStock(w, from, i) > 0)) continue
+      offersByItem[i].push(quote)
+      if (!from.parked?.length) continue
+      if (!direct[i].length && !from.ring) singleSurface[i] = from.bodyId
+      else if (from.ring || singleSurface[i] !== from.bodyId)
+        singleSurface[i] = undefined
+      direct[i].push(quote)
+    }
   }
   const searches = new Map<string, number>()
-  const direct = products.map((): typeof quotes => [])
-  for (let i = 5; i < products.length; i++)
-    for (const quote of offersByItem[i])
-      if (quote.canShip && quote.from.parked?.length) direct[i].push(quote)
-  // Fast path for a commodity whose eligible ships are all berthed
-  // on one surface. Its local buyers need no interplanetary comparison.
-  const singleSurface = direct.map((list) =>
-    list.length &&
-    list.every(({ from }) => !from.ring && from.bodyId === list[0].from.bodyId)
-      ? list[0].from.bodyId
-      : undefined,
-  )
+  const candidatesForGround: { offer: Offer; estimate: number }[] = []
   const reviewing = new Set(
     ports.filter((to) => room.has(to) && reviewNow(to, w.day, cycle)),
   )
@@ -389,17 +389,19 @@ function clearMarket(w: World, ground: Agreement[], cycle: number) {
       !direct[i].length ||
       singleSurface[i] === to.bodyId ||
       !reviewing.has(to) ||
-      handlingRoom(w, to) <= 0
+      (searches.get(to.id) ?? 0) >= 2 * handlingRoom(w, to)
     )
       return 0
     const bid = bidPrice(to, i)
-    const candidates: { offer: Offer; estimate: number }[] = []
+    const candidates = candidatesForGround
+    candidates.length = 0
     for (const quote of direct[i]) {
       const from = quote.from
       if (from.bodyId === to.bodyId && !from.ring && !to.ring) continue
-      if (!from.parked?.length || handlingRoom(w, from) <= 0) continue
+      if (!from.parked?.length) continue
       const ask = askPrice(from, i)
-      if (ask >= Math.min(maxLanded, bid)) continue
+      if (ask >= Math.min(maxLanded, bid) || handlingRoom(w, from) <= 0)
+        continue
       // Only a guaranteed lower bound may rule out a route. The negotiated
       // spot price is midway between the delivered floor and the buyer's bid.
       const grade = matchGrade(from, to, i, 1)
@@ -417,9 +419,10 @@ function clearMarket(w: World, ground: Agreement[], cycle: number) {
         continue
       candidates.push({
         offer: { from, to, item: i, quantity, score: 0, maxLanded },
-        estimate: shippingEstimate(w, from, to, i, ask),
+        estimate: shippingEstimate(w, from, to, i, ask, gross),
       })
     }
+    if (!candidates.length) return 0
     candidates.sort(
       (a, b) =>
         a.estimate - b.estimate || (a.offer.from.id < b.offer.from.id ? -1 : 1),
@@ -442,8 +445,6 @@ function clearMarket(w: World, ground: Agreement[], cycle: number) {
     resaleOrders,
     trySpace,
   )
-  const shipping: typeof quotes = []
-
   const buyers = Array.from(reviewing).map((to) => ({
     to,
     manifest: incoming.get(to.id),
@@ -453,16 +454,18 @@ function clearMarket(w: World, ground: Agreement[], cycle: number) {
   for (let i = 5; i < products.length; i++) {
     const asks = offersByItem[i]
     if (!asks.length) continue
-    for (const quote of asks) quote.ask = askPrice(quote.from, i)
-    asks.sort((a, b) => a.ask - b.ask)
-    shipping.length = 0
+    // Ground matching is complete. Stock cannot move between candidate
+    // evaluations here. Compute free quantity lazily once per port/item.
+    // Actual dispatch always rechecks it after all prior bookings.
     for (const quote of asks) {
-      if (quote.canShip) shipping.push(quote)
+      quote.ask = askPrice(quote.from, i)
+      quote.free = undefined
     }
-    if (!shipping.length) continue
+    asks.sort((a, b) => a.ask - b.ask)
     for (const { to, manifest, remaining, resale } of buyers) {
       const merchant = resale?.get(i)
-      if (!merchant && to.plant.target[i] <= 0) continue
+      if (!merchant && (to.plant.target[i] <= 0 || remaining?.[i] === 0))
+        continue
       const pending = manifest?.[i] ?? 0
       const need = merchant
         ? merchant.quantity
@@ -471,11 +474,8 @@ function clearMarket(w: World, ground: Agreement[], cycle: number) {
       const bid = merchant?.bid ?? bidPrice(to, i)
       if (asks[0].ask >= bid) continue
       let candidates: { offer: Offer; estimate: number }[] | undefined
-      for (const { from, ask, surveyed } of shortlist(
-        shipping,
-        reviewDay,
-        to.id,
-      )) {
+      for (const quote of shortlist(asks, reviewDay, to.id)) {
+        const { from, ask, surveyed } = quote
         if (ask >= bid) break
         if (
           from === to ||
@@ -491,14 +491,19 @@ function clearMarket(w: World, ground: Agreement[], cycle: number) {
         if (!due) continue
         const key = lineKey(from, to, i)
         if (w.lines?.[key] || attempted.has(key)) continue
-        const netBid =
-          matchGrade(from, to, i, bid) /
-          (1 + tariff(w, from.ownerId, to.ownerId, i))
+        const gross = 1 + tariff(w, from.ownerId, to.ownerId, i)
+        const netBid = matchGrade(from, to, i, bid) / gross
         if (!(netBid > ask)) continue
         // A giant warehouse cannot ship its entire inventory in one launch.
         const quantity = Math.min(
           need,
-          exportable(w, from, to, i, shippingStock(w, from, i)),
+          exportable(
+            w,
+            from,
+            to,
+            i,
+            (quote.free ??= shippingStock(w, from, i)),
+          ),
           maxQuantity(w.factions[from.ownerId], i),
         )
         if (!(quantity > 0)) continue
@@ -519,7 +524,7 @@ function clearMarket(w: World, ground: Agreement[], cycle: number) {
           (ready * quantity * (netBid - ask) * (1 + 0.4 * complement)) /
           (1 +
             separation(from.bodyId, to.bodyId) * (0.2 + products[i].mass / bid))
-        const estimate = shippingEstimate(w, from, to, i, ask)
+        const estimate = shippingEstimate(w, from, to, i, ask, gross)
         const offer = {
           from,
           to,
