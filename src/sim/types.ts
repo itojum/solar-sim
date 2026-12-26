@@ -443,6 +443,8 @@ export type World = {
   kits?: boolean
   // Every product has a plant of its own.
   plants?: boolean
+  // Merchants are paid for exports that no local maker booked.
+  exportsPaid?: boolean
   basePrices?: number[]
   serviceBasePrices?: number[]
   // Price basis and running totals of the chain-linked real GDP
