@@ -74,22 +74,69 @@ function offer(
   return best
 }
 
-function quote(w: World, origin: Base, target: Base, order: Offer) {
+// Only valid during a run of resource renewals: ships may be appended,
+// but there are no arrivals, changes of owner or additional parcels yet.
+export function resourceBook() {
+  return {
+    read: 0,
+    cargo: new Map<string, Goods>(),
+    locked: new Map<string, number>(),
+  }
+}
+
+function exposure(
+  w: World,
+  origin: Base,
+  target: Base,
+  r: Resource,
+  book?: ReturnType<typeof resourceBook>,
+) {
+  const ids = shipIds(w)
+  if (!book) {
+    // An isolated spot quote only needs one commodity and one owner.
+    let pending = 0,
+      locked = 0
+    for (const id of ids) {
+      const s = w.ships[id]
+      if (!s) continue
+      if (s.targetId === target.id && !s.travel) pending += s.cargo[r]
+      if (s.ownerId === origin.ownerId) {
+        locked += s.contract?.cost ?? s.quote?.cost ?? 0
+        if (s.parcels) for (const p of s.parcels) locked += p.contract.cost
+      }
+    }
+    return { pending, locked }
+  }
+  while (book.read < ids.length) {
+    const s = w.ships[ids[book.read++]]
+    if (!s) continue
+    if (s.targetId && !s.travel) {
+      let goods = book.cargo.get(s.targetId)
+      if (!goods) book.cargo.set(s.targetId, (goods = empty()))
+      for (const item of resources) goods[item] += s.cargo[item]
+    }
+    let cost = book.locked.get(s.ownerId) ?? 0
+    cost += s.contract?.cost ?? s.quote?.cost ?? 0
+    if (s.parcels) for (const p of s.parcels) cost += p.contract.cost
+    book.locked.set(s.ownerId, cost)
+  }
+  const pending = book.cargo.get(target.id)?.[r] ?? 0
+  const locked = book.locked.get(origin.ownerId) ?? 0
+  return { pending, locked }
+}
+
+function quote(
+  w: World,
+  origin: Base,
+  target: Base,
+  order: Offer,
+  book?: ReturnType<typeof resourceBook>,
+) {
   const f = w.factions[origin.ownerId]
   const route = cargoRoute(w, origin, target)
   if (!route) return
   const r = order.resource
-  let pending = 0,
-    locked = 0
-  for (const id of shipIds(w)) {
-    const s = w.ships[id]
-    if (!s) continue
-    if (s.targetId === target.id && !s.travel) pending += s.cargo[r]
-    if (s.ownerId === origin.ownerId) {
-      locked += s.contract?.cost ?? s.quote?.cost ?? 0
-      if (s.parcels) for (const p of s.parcels) locked += p.contract.cost
-    }
-  }
+  const { pending, locked } = exposure(w, origin, target, r, book)
   const room =
     target.reserves[r] -
     target.stock[r] -
@@ -304,7 +351,11 @@ export function exchange(w: World, b: Base) {
     selectExchange(w, b, true)
 }
 
-export function renewResource(w: World, line: SupplyLine) {
+export function renewResource(
+  w: World,
+  line: SupplyLine,
+  book = resourceBook(),
+) {
   const a = w.bases[line.from],
     b = w.bases[line.to]
   if (
@@ -315,7 +366,7 @@ export function renewResource(w: World, line: SupplyLine) {
     return false
   const order = offer(w, a, b, line.item)
   if (!order) return false
-  const leg = quote(w, a, b, order)
+  const leg = quote(w, a, b, order, book)
   if (!leg || !canLoad(a, leg.order.cargo, leg.cost, 0.1)) return false
   dispatch(w, leg)
   return true
