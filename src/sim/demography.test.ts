@@ -19,11 +19,11 @@ it('models natural decline without famine and allows a young population to grow'
     elder: 0.37,
     transition: 1,
   })
-  planPopulation(b, f, 0.12, 0.8, 0.01, 0.008)
+  planPopulation(b, f, 0.12, 0.8, 1, 0.008)
   expect(b.growth).toBeLessThan(0)
   expect(participation(b)).toBeLessThan(0.48)
   Object.assign(d, { young: 0.3, adult: 0.35, mature: 0.27, elder: 0.08 })
-  planPopulation(b, f, 0.4, 0.8, 0.01, 0.008)
+  planPopulation(b, f, 0.4, 0.8, 1, 0.008)
   expect(b.growth).toBeGreaterThan(0)
 })
 it('ages once per closing and retains only twelve periods of flows', () => {
@@ -96,18 +96,18 @@ it('restores legacy census shares and resolves mortality among older cohorts', (
     d = census(b)
   delete d.ages
   delete d.hazards
-  planPopulation(b, f, 0.3, 1, 0.01, 0.008)
+  planPopulation(b, f, 0.3, 1, 1, 0.008)
   expect(d.ages).toHaveLength(21)
   expect(d.ages!.slice(13).reduce((a, b) => a + b, 0)).toBeCloseTo(d.elder, 12)
   const ages = d.ages!
   ages.fill(0)
   ages[13] = 1
-  planPopulation(b, f, 0.3, 1, 0.01, 0.008)
+  planPopulation(b, f, 0.3, 1, 1, 0.008)
   const younger = d.dailyDeath,
     standard = d.standardMortality
   ages[13] = 0
   ages[19] = 1
-  planPopulation(b, f, 0.3, 1, 0.01, 0.008)
+  planPopulation(b, f, 0.3, 1, 1, 0.008)
   expect(d.dailyDeath).toBeGreaterThan(younger * 5)
   expect(d.standardMortality).toBe(standard)
   expect(d.lifeExpectancy).toBeGreaterThan(d.healthyLife!)
@@ -134,7 +134,7 @@ it('connects local medical capacity to life tables and unmet care to families', 
   const plan = () => {
     d.transition = 0.5
     d.stress = 0.2
-    planPopulation(b, f, 0.3, 0.64, 0.01, 0.008)
+    planPopulation(b, f, 0.3, 0.64, 1, 0.008)
   }
   plan()
   const life = d.lifeExpectancy!,
@@ -161,7 +161,7 @@ it('uses local medicine and penalizes radiation, damage and poor nutrition', () 
   f.tech.medicine = 5
   b.local = { levels: { ...f.tech, medicine: 1 }, progress: { ...f.tech } }
   const rate = () => {
-    planPopulation(b, f, 0.3, 1, 0.01, 0.008)
+    planPopulation(b, f, 0.3, 1, 1, 0.008)
     return d.standardMortality!
   }
   const low = rate()
@@ -206,4 +206,66 @@ it('expands senior labour supply gradually only as healthy life and hiring oppor
   expect(tight.force).toBeGreaterThan(quiet.force)
   expect(quiet.force).toBeGreaterThan(poor.force)
   expect(poor.after).toBe(0)
+})
+
+it('lowers births with prosperity by the same rule in cities and colonies', () => {
+  const w = createWorld(2026)
+  for (let i = 0; i < 31; i++) step(w)
+  const b = w.bases.b0,
+    f = w.factions[b.ownerId],
+    d = census(b)
+  const births = (prosperity: number) => {
+    d.prosperity = prosperity
+    d.strain = 1
+    planPopulation(b, f, 0.2, 1, 1, 0.008)
+    return (40 * d.dailyBirth * 365.25) / (b.population * d.adult)
+  }
+  for (const kind of ['city', 'colony'] as const) {
+    b.kind = kind
+    const poor = births(0),
+      rich = births(1)
+    expect(poor).toBeGreaterThan(rich)
+    // Families stay close to replacement even where life is best.
+    expect(rich).toBeGreaterThan(1.9)
+    expect(rich).toBeLessThan(2.3)
+    expect(poor).toBeLessThan(2.8)
+  }
+  const city = ((b.kind = 'city'), births(0.6))
+  b.kind = 'colony'
+  expect(births(0.6)).toBeCloseTo(city, 10)
+})
+it('postpones births in a crisis but raises them under lasting poverty', () => {
+  const w = createWorld(2026)
+  for (let i = 0; i < 31; i++) step(w)
+  const b = w.bases.b0,
+    f = w.factions[b.ownerId],
+    d = b.demography!
+  const rate = () => {
+    planPopulation(b, f, 0.2, 1, 1, 0.008)
+    planPopulation(b, f, 0.2, 1, 1, 0.008)
+    return d.dailyBirth / (b.population * d.adult)
+  }
+  const before = rate()
+  b.labor!.unemployment = 0.4
+  b.households!.means = 1
+  b.households!.support = 0
+  expect(rate()).toBeLessThan(before)
+  for (let i = 0; i < 600; i++) demographicMonth(b)
+  expect(rate()).toBeGreaterThan(before)
+})
+it('starts the long averages of an older save at the current values', () => {
+  const w = createWorld(2026)
+  for (let i = 0; i < 31; i++) step(w)
+  const b = w.bases.b0,
+    d = b.demography!
+  delete d.prosperity
+  delete d.strain
+  delete b.households!.means
+  delete b.households!.support
+  delete b.households!.aid
+  for (let i = 0; i < 31; i++) step(w)
+  expect(d.prosperity).toBeGreaterThan(0)
+  expect(d.strain).toBeGreaterThanOrEqual(0)
+  expect(b.households!.means).toBeGreaterThan(1)
+  expect(d.dailyBirth).toBeGreaterThan(0)
 })

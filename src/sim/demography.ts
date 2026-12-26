@@ -30,6 +30,9 @@ export type Demography = {
   trend: number[]
   stress: number
   transition: number
+  // Ten-year averages of prosperity and of the current burden on families.
+  prosperity?: number
+  strain?: number
 }
 export function census(b: Base): Demography {
   return (b.demography ??= {
@@ -84,12 +87,40 @@ export function participation(b: Base) {
       : 0.48
   return clamp(base + (d?.seniorParticipation ?? 0), 0.6, 0.3)
 }
+function development(b: Base, f: Faction) {
+  const tech = localTech(b, f)
+  return clamp(
+    ((b.academy?.education ?? 0.52) - 0.52) * 0.64 +
+      0.12 * (tech.automation - 1) +
+      0.07 * (tech.medicine - 1),
+    1,
+  )
+}
+// How well off residents are, from 0 to 1. Technology also raises incomes, so
+// the parts are averaged instead of each lowering births on its own.
+function prosperity(b: Base, d: Demography) {
+  const h = b.households
+  // Average income at the poverty line counts as 0, six times it as 1.
+  // Benefits worth a whole poverty line count as 1.
+  const living = clamp(((h?.means ?? 3.5) - 1) / 5, 1)
+  const support = clamp(h?.support ?? 0.5, 1)
+  return 0.5 * d.transition + 0.25 * living + 0.25 * support
+}
+// Yearly births per resident aged 20–39. Multiply by 40 for the total
+// fertility rate, since half are women and the bracket spans 20 years.
+function perAdult(b: Base, d: Demography, wealth: number, space: number) {
+  // Childcare and free homes ease the decline of a rich society.
+  const relief = 0.25 * serviceAccess(b, '保育') + 0.25 * clamp(space / 0.32, 1)
+  // Families wait out a crisis, but get used to lasting poverty.
+  const shock = Math.max(0, d.stress - (d.strain ?? d.stress))
+  return 0.064 - 0.024 * wealth * (1 - relief) - 0.014 * shock
+}
 export function planPopulation(
   b: Base,
   f: Faction,
   space: number,
   drugAvailability: number,
-  birthRate: number,
+  safety: number,
   attrition: number,
 ) {
   if (b.unmanned || b.status === 'abandoned') {
@@ -97,39 +128,17 @@ export function planPopulation(
     return
   }
   const d = census(b)
-  if (b.kind === 'city') {
-    // Smaller families become more common as schooling and urban costs rise.
-    // Available housing and stronger employment allow the rate to recover.
-    const burden = clamp(
-      1.5 * (b.labor?.unemployment ?? 0) +
-        (b.households?.hardship ?? 0) * 0.4 +
-        b.unrest * 0.003 +
-        0.8 * (1 - (b.basicCoverage ?? 1)),
-      1,
-    )
-    const tech = localTech(b, f)
-    const progress = clamp(
-      ((b.academy?.education ?? 0.52) - 0.52) * 0.64 +
-        0.12 * (tech.automation - 1) +
-        0.07 * (tech.medicine - 1),
-      1,
-    )
-    const housing = clamp(space / 0.32, 1.5)
-    const perAdult =
-      0.003 * (1 - d.transition) +
-      0.053 -
-      0.003 * (1 - serviceAccess(b, '保育')) +
-      0.01 * housing -
-      0.01 * d.transition -
-      0.01 * (1 - Math.min(1, housing)) -
-      0.014 * d.stress
-    birthRate =
-      birthRate > 0
-        ? Math.max(0, d.adult * perAdult * Math.min(1, space / 0.06))
-        : 0
-    d.stress = burden
-    d.transition = progress
-  }
+  d.transition = development(b, f)
+  const burden = clamp(
+    1.5 * (b.labor?.unemployment ?? 0) +
+      (b.households?.hardship ?? 0) * 0.4 +
+      b.unrest * 0.003 +
+      0.8 * (1 - (b.basicCoverage ?? 1)),
+    1,
+  )
+  const birthRate =
+    d.adult * safety * perAdult(b, d, d.prosperity ?? prosperity(b, d), space)
+  d.stress = burden
   attrition = mortality(b, f, d, drugAvailability, attrition)
   d.dailyBirth =
     (b.population * birthRate * (1 + 0.012 * (f.bonuses['指導者'] || 0))) / YEAR
@@ -150,6 +159,9 @@ export function demographicMonth(b: Base) {
   // Cohort shares are normalized to the actual census. Losses from shortages
   // are age-neutral. A move carries more early-career adults than retirees.
   ageMonth(b, d)
+  const now = prosperity(b, d)
+  d.prosperity = (d.prosperity ?? now) + (now - (d.prosperity ?? now)) / 120
+  d.strain = (d.strain ?? d.stress) + (d.stress - (d.strain ?? d.stress)) / 120
   reviewParticipation(b, d)
   d.births = d.deaths = d.war = d.crisis = d.incoming = d.outgoing = 0
 }
