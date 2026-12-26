@@ -118,6 +118,13 @@ export const eventText = (text: string) =>
     (_, n: string) => count(Number(n.replaceAll(',', ''))) + '人',
   )
 
+export function routineOperation(e: Event) {
+  const label = routine(e)
+  return (
+    label === '施設の閉鎖' || label === '施設の再開' || label === '船舶の回航'
+  )
+}
+
 function routine(e: Event) {
   if (intervention(e)) return
   const t = e.text
@@ -154,6 +161,7 @@ function routine(e: Event) {
     case 'development':
       if (t.includes('収容力')) return '収容力の増加'
       if (t.includes('閉鎖')) return '施設の閉鎖'
+      if (t.includes('が再開')) return '施設の再開'
       if (t.includes('稼働を開始')) return '施設の稼働開始'
       if (t.includes('増設')) return '施設の増設'
       if (t.includes('帰投')) return '帰投'

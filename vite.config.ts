@@ -4,6 +4,8 @@ import { defineConfig } from 'vite'
 
 // https://vite.dev/config/
 export default defineConfig({
+  // 配信物に含まれるライブラリの著作権表示を同梱する。
+  build: { license: { fileName: 'third-party-licenses.md' } },
   plugins: [
     react(),
     {

@@ -22,11 +22,15 @@ npm run dev
 - [第42版の経済モデルと検証結果](docs/economy42.md)　最新版の変更点
 - [実装計画](docs/technology-roadmap.md)　研究・産業・宇宙開発の計画
 - [長期安定化の計画](docs/long-run-plan.md)　500年の試走で見つかった課題と改善の順序
+- [ライセンスと素材の権利](docs/licensing.md)　適用範囲、素材ごとの条件
 - 版ごとの実装メモは `docs/` 直下にある
 
 ## 出典
 
 - https://ssd.jpl.nasa.gov/planets/approx_pos.html
-- Solar System Scope, https://www.solarsystemscope.com/textures/ （CC BY 4.0 https://creativecommons.org/licenses/by/4.0/ ）。天体のテクスチャは縮小と陰影加工を施して利用。
-- 冥王星の軌道は JPL Standish, Tables 8.10.3–4。地図は NASA / JHUAPL / SwRI [PIA11707](https://science.nasa.gov/photojournal/pluto-color-map/)。南半球の黒い範囲は未観測域。
+- 冥王星の軌道は JPL Standish, Tables 8.10.3–4。
 - 半径は [JPL Planetary Physical Parameters](https://ssd.jpl.nasa.gov/planets/phys_par.html) と IAU 公称太陽半径。自転は向きと速度の差を見やすく圧縮しており、特定の日時の面の向きは再現しない。
+
+## ライセンス
+
+コードと文書は [MIT License](LICENSE)。画像はMITの対象外で、出典と条件は[ライセンスと素材の権利](docs/licensing.md)にまとめている。
