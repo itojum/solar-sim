@@ -153,9 +153,9 @@ export function step(w: World) {
   reviewClosures(w)
   for (const id in w.bases) economy(w.bases[id], w.day)
   advanceYards(w)
-  checkVoyages(w)
-  arrivals(w)
-  advanceTravel(w)
+  const { ports, passengers } = checkVoyages(w)
+  arrivals(w, ports)
+  advanceTravel(w, passengers)
   if (!slot) {
     updateMarkets(w)
     productionMonth(w)
