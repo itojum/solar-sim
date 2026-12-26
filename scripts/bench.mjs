@@ -12,6 +12,28 @@ import { parseArgs } from 'node:util'
 if (process.send) await measure(process.argv[2])
 else await main()
 
+function hash(world) {
+  return createHash('sha256').update(JSON.stringify(world)).digest('hex')
+}
+
+// 拠点と生産台帳のフィールド順だけが変わった場合を区別する。
+// 拠点間の順序、配列、その他の辞書の列挙順はシミュレーションに影響しうるので保つ。
+function layoutHash(world) {
+  const ordered = (record) =>
+    Object.fromEntries(
+      Object.keys(record)
+        .sort()
+        .map((key) => [key, record[key]]),
+    )
+  const bases = { ...world.bases }
+  for (const [id, b] of Object.entries(world.bases)) {
+    const site = ordered(b)
+    if (b.plant) site.plant = ordered(b.plant)
+    bases[id] = site
+  }
+  return hash({ ...world, bases })
+}
+
 // メモリの状態が混ざらないよう、版ごとに別のプロセスで計算する。
 async function measure(bundle) {
   const { createWorld, step } = await import(pathToFileURL(bundle).href)
@@ -24,7 +46,8 @@ async function measure(bundle) {
       ms: (user + system) / 1000,
       bases: Object.keys(world.bases).length,
       ships: Object.keys(world.ships).length,
-      hash: createHash('sha256').update(JSON.stringify(world)).digest('hex'),
+      hash: hash(world),
+      layoutHash: layoutHash(world),
     })
   })
   process.send('ready')
@@ -173,7 +196,11 @@ function report(rows, { years, rounds, together }) {
       `${percent(Math.min(...ratios))}〜${percent(Math.max(...ratios))}`,
       change(a.bases, b.bases),
       change(a.ships, b.ships),
-      a.hash === b.hash ? '同じ' : '変化',
+      a.hash === b.hash
+        ? '同じ'
+        : a.layoutHash === b.layoutHash
+          ? '項目順のみ'
+          : '変化',
     ].join(' | ')} |`
   })
   const mean = Math.exp(
