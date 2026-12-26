@@ -54,7 +54,23 @@
 
 ## 研究
 
-- 各国は重点研究を1つ選ぶ。資源不足、戦争、高齢化、価値観などから必要な分野を決める。
+- 各国は重点研究を1つ選ぶ。[価値観](overview.md#国家の価値観)に合う分野を好み、好みの強さは0.25〜4倍。資源不足、戦争、高齢化などの緊急時は、どの国も必要な分野を急ぐ。
+- 好む分野が前提待ちのときは、前提の研究を先に進める。
+- 科学寄りの国は新しい時代の研究に早く移り、伝統寄りの国は遅い。
+
+| 分野 | 好む国柄（影響の大きい順） |
+|---|---|
+| 推進 | 拡張、挑戦 |
+| 生命維持 | 福祉、拡張、慎重 |
+| 採掘 | 保護、拡張 |
+| 兵器 | 軍事、統制 |
+| 環境工学 | 拡張、挑戦 |
+| 発電・蓄電 | 自治、慎重 |
+| 効率レベル | 科学、自己責任 |
+| 宇宙医学 | 福祉、定住 |
+| 造船 | 交易、軍事 |
+| 航法 | 交易、慎重 |
+
 - 研究の速さは、研究者、大学の教員、教育、電力、電子部品、実際に使った研究費で決まる。発明家とAI設備も力を加える。
 - 途中で電力不足や戦争が起きると、急ぎの分野へ切り替えることがある。進捗は残る。
 
@@ -137,4 +153,4 @@
 
 関連コード: `src/data/technology.ts`、`src/data/engineering.ts`、`src/sim/technology.ts`、`src/sim/localTech.ts`、`src/sim/methods.ts`、`src/sim/projects.ts`
 
-実装メモ: [250技術](../technology-250.md)、[研究の維持](../markets-research-institutions.md)、[植民地の技術移転](../localTech.md)、[効率レベル](../efficiency-levels.md)、[他国の支援](../research-aid.md)、[環境事業](../energy-projects.md)
+実装メモ: [250技術](../technology-250.md)、[研究の維持](../markets-research-institutions.md)、[植民地の技術移転](../localTech.md)、[効率レベル](../efficiency-levels.md)、[国柄と研究](../research-character.md)、[他国の支援](../research-aid.md)、[環境事業](../energy-projects.md)

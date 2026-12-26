@@ -1,4 +1,5 @@
-import type { Base, Faction, Tech, World } from './types'
+import { axes, type Axis } from '../data/values'
+import type { Base, Faction, Tech, Values, World } from './types'
 import { record, relationKey, techs, techNames } from './core'
 import {
   designStep,
@@ -88,6 +89,37 @@ export function studyCost(k: Knowledge, node: Node) {
   }
   return node.cost * costFactor[node.era] * (1 + behind / techs.length)
 }
+// What each character likes to study, as shares of its leaning on the national
+// values. A minus sign means the opposite trait. Shares add up to one.
+const tastes: Record<Tech, Partial<Record<Axis, number>>> = {
+  propulsion: { expansion: 0.7, caution: -0.3 },
+  life: { welfare: 0.4, expansion: 0.3, caution: 0.3 },
+  mining: { trade: -0.6, expansion: 0.4 },
+  energy: { autonomy: 0.5, caution: 0.5 },
+  automation: { science: 0.6, welfare: -0.4 },
+  weapons: { military: 0.8, control: 0.2 },
+  medicine: { welfare: 0.8, expansion: -0.2 },
+  navigation: { trade: 0.6, caution: 0.4 },
+  terraform: { expansion: 0.8, caution: -0.2 },
+  shipbuilding: { trade: 0.6, military: 0.4 },
+}
+// Multiplier on interest in a field, from a quarter to four times, and the
+// trait that raises it most. A balanced character has no preference.
+export function researchTaste(values: Values, t: Tech) {
+  let lean = 0,
+    most = 0,
+    trait = ''
+  for (const key in tastes[t]) {
+    const axis = key as Axis
+    const part = (tastes[t][axis]! * (values[axis] - 50)) / 50
+    lean += part
+    if (part > most) {
+      most = part
+      trait = axes[axis][values[axis] > 50 ? 'high' : 'low']
+    }
+  }
+  return { factor: 4 ** lean, trait: lean > 0.2 ? trait : '' }
+}
 function priorities(w: World, f: Faction, homes: Base[]) {
   let power = 0,
     water = 0,
@@ -117,51 +149,85 @@ function priorities(w: World, f: Faction, homes: Base[]) {
     if (!b.unmanned && b.bodyId !== 'earth') frontier = 1
     if (b.labor && b.labor.unemployment < 0.025) tight = 1
   }
-  const v = f.values,
-    war = w.wars.some((a) => a.attacker === f.id || a.defender === f.id)
-  const weights: Record<Tech, [number, string]> = {
-    propulsion: [1 + v.expansion / 80 + fuel, '航続性能と燃料費'],
-    life: [
-      0.8 + 2 * water + 0.8 * frontier + v.expansion / 115,
-      '水・食料の安定供給',
-    ],
-    mining: [1 + 2 * metal + v.expansion / 145, '原料調達と鉱石の自給'],
-    energy: [1 + 3 * power, '電力供給の安定化'],
-    automation: [0.6 + v.autonomy / 115 + tight * 0.65, '労働力の確保と省人化'],
-    weapons: [
-      v.military / 65 + (war ? 2 : 0),
-      war ? '交戦中の戦力確保' : '防衛力の強化',
-    ],
+  const war = w.wars.some((a) => a.attacker === f.id || a.defender === f.id)
+  // Standing interest, which character scales, then the present emergency,
+  // which weighs the same on every nation.
+  const needs: Record<Tech, [number, number, string]> = {
+    propulsion: [1.6, fuel, '航続性能と燃料費'],
+    life: [1.2 + 0.8 * frontier, 2 * water, '水・食料の安定供給'],
+    mining: [1.35, 2 * metal, '原料調達と鉱石の自給'],
+    energy: [1, 3 * power, '電力供給の安定化'],
+    automation: [1.05, tight * 0.65, '労働力の確保と省人化'],
+    weapons: [0.75, war ? 2 : 0, war ? '交戦中の戦力確保' : '防衛力の強化'],
     medicine: [
-      0.55 + frontier * 0.8 + loss + healthBurden / Math.max(1, residents),
+      0.55 + frontier * 0.8,
+      loss + healthBurden / Math.max(1, residents),
       healthBurden > residents * 0.5
         ? '高齢化・未受診への対応'
         : '住民の健康維持',
     ],
-    navigation: [0.7 + v.trade / 110 + fuel * 0.5, '航路の安全性と燃費'],
-    terraform: [0.7 + frontier + loss, '居住圏の拡大'],
-    shipbuilding: [0.7 + v.trade / 85 + loss, '輸送需要と造船費'],
+    navigation: [1.15, fuel * 0.5, '航路の安全性と燃費'],
+    terraform: [0.7 + frontier, loss, '居住圏の拡大'],
+    shipbuilding: [1.3, loss, '輸送需要と造船費'],
+  }
+  const weights = {} as Record<Tech, { weight: number; reason: string }>
+  for (const t of techs) {
+    const [standing, urgent, reason] = needs[t]
+    const { factor, trait } = researchTaste(f.values, t)
+    weights[t] = {
+      weight: standing * factor + urgent,
+      reason: reason + 'を優先' + (trait && '（' + trait + 'の国柄）'),
+    }
   }
   return weights
+}
+// A field that waits for others passes its weight on to them, so a nation also
+// studies what its goal depends on. Requirements always lie at a lower
+// generation, which ends the search.
+function passOn(
+  f: Faction,
+  goal: Tech,
+  weight: number,
+  reason: string,
+  weights: Record<Tech, { weight: number; reason: string }>,
+) {
+  for (const t of missing(f, goal)) {
+    if (weights[t].weight >= weight) continue
+    weights[t] = { weight, reason }
+    passOn(f, t, weight, reason, weights)
+  }
 }
 export function selectProject(w: World, f: Faction, homes: Base[]) {
   const k = initKnowledge(f),
     weights = priorities(w, f, homes)
+  for (const [t, x] of techs.map((t) => [t, weights[t]] as const))
+    if (nextNode(f, t))
+      passOn(
+        f,
+        t,
+        x.weight,
+        x.reason.replace('を優先', 'に必要な' + techNames[t] + 'の前提を優先'),
+        weights,
+      )
+  // Traditional nations wait longer before they turn to a new generation.
+  const hesitation = 0.23 + (50 - f.values.science) * 0.003
   let best: Tech | undefined,
     max = -1
   for (const t of techs) {
     const n = nextNode(f, t)
     if (!n || missing(f, t).length) continue
     const value =
-      (weights[t][0] + n.step * (1.17 / designStep) + (k.partial[n.id] ?? 0)) /
-      (studyCost(k, n) * (1 + 0.23 * (n.era - 2)))
+      (weights[t].weight +
+        n.step * (1.17 / designStep) +
+        (k.partial[n.id] ?? 0)) /
+      (studyCost(k, n) * (1 + hesitation * (n.era - 2)))
     if (value > max) {
       max = value
       best = t
     }
   }
   k.reason = best
-    ? weights[best][1] + 'を優先 · ' + techNames[best]
+    ? weights[best].reason + ' · ' + techNames[best]
     : '全研究を完了'
   return best
 }

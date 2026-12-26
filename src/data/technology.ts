@@ -269,7 +269,7 @@ export const eraOf = (t: Tech, level: number) =>
 export const levelIn = (t: Tech, era: number) =>
   t === 'automation' ? matchingEfficiency[era] : era
 // Lab months of one study, before the surcharge of its generation.
-const efficiencyCost = [0, 0, 4, 6, 13, 12, 17, 15, 20, 25, 31]
+const efficiencyCost = [0, 0, 4, 6, 13, 12, 13, 15, 20, 25, 31]
 export const catalog: Record<string, Node> = {}
 export const paths = {} as Record<Tech, Node[]>
 for (const t of Object.keys(tree) as Tech[]) {

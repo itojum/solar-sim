@@ -1,3 +1,5 @@
+import { axisKeys } from '../data/values'
+import type { Tech, Values } from './types'
 import {
   research,
   missing,
@@ -5,6 +7,7 @@ import {
   insight,
   nextNode,
   selectProject,
+  researchTaste,
   studyCost,
 } from './technology'
 import { nodes, maxLevel, totalStudies } from '../data/technology'
@@ -127,4 +130,51 @@ it('preserves completed tiers and defers unfinished designs across the 170-node 
   expect(f.research).toBe(0)
   expect(k.partial['life-3-3']).toBe(0.375)
   expect(f.tech.life).toBe(2)
+})
+it('lets the character of a nation decide which fields it studies first', () => {
+  const plain = Object.fromEntries(axisKeys.map((k) => [k, 50])) as Values
+  for (const t of techs)
+    expect(researchTaste(plain, t)).toEqual({ factor: 1, trait: '' })
+  // Average studies known per field while a nation works undisturbed. It
+  // tells which fields come first, although all are learned in the end.
+  const course = (change: Partial<Values>) => {
+    const w = createWorld(2026),
+      f = w.factions.f0,
+      home = w.bases[f.capitalId]
+    Object.assign(f.values, plain, change)
+    const seen = new Set<string>()
+    const count = {} as Record<Tech, number>
+    for (let i = 0; i < 110; i++) {
+      f.research = 1
+      research(w, f, [home])
+      seen.add(f.knowledge!.reason!)
+      for (const t of techs)
+        count[t] = (count[t] ?? 0) + f.knowledge!.count[t] / 110
+    }
+    return { count, reasons: [...seen].join() }
+  }
+  const settlers = course({ expansion: 95 }),
+    homebodies = course({ expansion: 5 }),
+    scholars = course({ science: 95, welfare: 10 }),
+    carers = course({ welfare: 95 }),
+    soldiers = course({ military: 95 })
+  expect(settlers.count.terraform).toBeGreaterThan(homebodies.count.terraform)
+  expect(settlers.count.propulsion).toBeGreaterThan(homebodies.count.propulsion)
+  expect(scholars.count.automation).toBeGreaterThan(carers.count.automation)
+  expect(carers.count.medicine).toBeGreaterThan(scholars.count.medicine)
+  expect(soldiers.count.weapons).toBeGreaterThan(carers.count.weapons)
+  expect(settlers.reasons).toContain('拡張の国柄')
+})
+it('studies what a preferred field depends on', () => {
+  const w = createWorld(2026),
+    f = w.factions.f0,
+    home = w.bases[f.capitalId],
+    k = f.knowledge!
+  for (const key of axisKeys) f.values[key] = 50
+  f.values.military = f.values.control = 100
+  // Weapons wait for navigation, which the nation would not choose itself.
+  while (missing(f, 'weapons').length === 0) insight(w, f, 'weapons')
+  const t = selectProject(w, f, [home])!
+  expect(missing(f, 'weapons')).toContain(t)
+  expect(k.reason).toContain('兵器の前提')
 })
