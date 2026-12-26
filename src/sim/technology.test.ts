@@ -6,7 +6,6 @@ import {
   nextNode,
   selectProject,
   studyCost,
-  dropLicenses,
 } from './technology'
 import { nodes } from '../data/technology'
 import { upgradeResearchSave } from './researchSave'
@@ -111,25 +110,6 @@ it('speeds up only the subject under study, and only with a partner who knows it
   research(w, f, [])
   expect(k.aid).toBeUndefined()
 })
-it('ends rented designs in old saves but keeps what was studied', () => {
-  const w = createWorld(2026),
-    k = initKnowledge(w.factions.f0) as ReturnType<typeof initKnowledge> &
-      Record<string, unknown>
-  const own = k.levels.life
-  k.levels.life = own + 1
-  k.partial['life-3-0'] = 0.4
-  Object.assign(k, {
-    licenses: { life: { source: 'f1', level: own + 1, until: 1e9, fee: 1 } },
-    spread: {},
-    paid: 1,
-    received: 0,
-  })
-  for (let i = 0; i < 2; i++) dropLicenses(w)
-  expect(k.levels.life).toBe(own)
-  expect(k.licenses).toBeUndefined()
-  expect(k.partial['life-3-0']).toBe(0.4)
-})
-
 it('preserves completed tiers and defers unfinished designs across the 170-node migration', () => {
   const w = createWorld(2026),
     f = w.factions.f0,

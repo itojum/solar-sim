@@ -92,7 +92,10 @@ export function ProductionMethod({
             </label>
           )}
           <span>
-            投資額 <b>{creditAmount(proposal.cost * rate)} Cr</b>
+            投資総額 <b>{creditAmount(proposal.cost * rate)} Cr</b>
+          </span>
+          <span>
+            標準工期 <b>{Math.ceil(proposal.duration)}期</b>
           </span>
           <span>
             採算差 / 30日{' '}

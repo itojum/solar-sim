@@ -10,7 +10,6 @@ import { initializeAccounts, gdpSnapshot } from '../sim/accounts'
 import { updateMarkets } from '../sim/market'
 import { bodyPopulation } from '../sim/bodyStats'
 import { completeValues, techs } from '../sim/core'
-import { dropLicenses } from '../sim/technology'
 import { upgradeResearchSave } from '../sim/researchSave'
 import {
   dropUnpaidExports,
@@ -232,7 +231,6 @@ function begin(seed: number, save?: Save) {
     completeValues(w)
     migrateSettlements(w)
     if (save.version !== 3) upgradeResearchSave(w, save.version)
-    dropLicenses(w)
     if (!w.markets) updateMarkets(w)
     initializeAccounts(w)
     equipKilns(w)

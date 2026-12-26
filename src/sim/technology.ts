@@ -140,17 +140,6 @@ function priorities(w: World, f: Faction, homes: Base[]) {
   }
   return weights
 }
-// Saves from when foreign designs could be rented. The rights lapse; machinery
-// already installed and studies partly learned from abroad stay.
-export function dropLicenses(w: World) {
-  for (const id in w.factions) {
-    const k = w.factions[id].knowledge as
-      (Knowledge & Record<string, unknown>) | undefined
-    if (!k?.licenses) continue
-    for (const t of techs) k.levels[t] = owned(k, t)
-    for (const key of ['licenses', 'spread', 'paid', 'received']) delete k[key]
-  }
-}
 export function selectProject(w: World, f: Faction, homes: Base[]) {
   const k = initKnowledge(f),
     weights = priorities(w, f, homes)
