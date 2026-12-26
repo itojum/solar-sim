@@ -5,6 +5,7 @@ import {
   grid,
   plan,
   lambert,
+  isLocal,
   elementsAt,
   orbitPath,
   type Vec3,
@@ -106,6 +107,28 @@ describe('Solar transfers', () => {
       expect(distance(propagate(r2, v2, -days), r1)).toBeLessThan(1e-8)
     }
     expect(lambert([1, 0, 0], [-1, 0, 0], 200)).toBeNull()
+  })
+
+  it('reaches the target on fast, slow, long-arc and local transfers', () => {
+    const legs: [string, string, number[]][] = [
+      ['earth', 'mars', [30, 90, 200, 400, 700]],
+      ['mars', 'vesta', [60, 300, 900]],
+      ['earth', 'jupiter', [150, 600, 1500]],
+      ['neptune', 'earth', [900, 4000]],
+      ['earth', 'moon', [1, 3, 10, 40]],
+      ['titania', 'miranda', [1, 5, 30]],
+    ]
+    for (const [from, to, durations] of legs)
+      for (let start = epoch; start < epoch + 1200; start += 97)
+        for (const days of durations) {
+          const r1 = position(from, start),
+            r2 = position(to, start + days)
+          const solution = lambert(r1, r2, days, isLocal(from, to))
+          expect(solution, `${from} ${to} ${start} ${days}`).not.toBeNull()
+          expect(distance(propagate(r1, solution!.v1, days), r2)).toBeLessThan(
+            1e-7,
+          )
+        }
   })
 
   it('handles the lunar and outer-system timescales', () => {
