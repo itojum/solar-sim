@@ -52,7 +52,7 @@ import {
   relationKey,
 } from './core'
 import { found, refresh } from './economy'
-import { fundExpedition, landingFailed } from './colonization'
+import { fundExpedition, landingFailed, mineOutlook } from './colonization'
 
 export function transfer(
   w: Pick<World, 'day'>,
@@ -260,6 +260,7 @@ export function expand(w: World, f: Faction, homes: Base[]) {
     if (mode === 'blocked') continue
     // A construction ship in transit holds its claim immediately.
     if (count >= natural) continue
+    if (mode === 'mine' && !mineOutlook(w, f, bodyId, f.tech).viable) continue
     options.push(bodyId)
   }
   const deserted = homes.find(
@@ -379,6 +380,7 @@ export function expand(w: World, f: Faction, homes: Base[]) {
       ship.passengers = passengers
       ship.cargo = expedition.cargo
       ship.kit = expedition.kit
+      if (expedition.core) ship.core = expedition.core
       ship.colonyChance = expedition.colonyChance
       boardSkills(origin, ship)
       origin.population -= ship.passengers
@@ -619,6 +621,7 @@ function settle(w: World, s: Ship, route: Route) {
   )
   landSkills(w, b, s, true)
   if (s.kit) b.kit = s.kit
+  if (s.core) b.grid!.nuclear += s.core
   if (s.passengers) census(b).incoming += s.passengers
   if (s.colonyChance !== undefined) {
     const flows = (w.flows[route.from + '|' + route.to] ??= empty())

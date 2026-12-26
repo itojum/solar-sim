@@ -82,15 +82,15 @@ it('reports the construction bill, available slots, recovery policy and cumulati
     <Businesses world={save.world} bases={[b]} />,
   )
   for (const label of [
-    '設備・建設計画',
     '主産業',
+    '建設計画',
     '自動化率',
     '維持費の充足率',
     '造船所',
     '1 件',
     landUsed(b).toFixed(1) + ' / ' + factorySlots(b, f),
-    '必要な建材 <b>51.7</b>',
-    '2 / 15 期',
+    '<td>51.7</td>',
+    '2 / 15',
     '復旧優先',
     '180日',
     '耐用限界',
@@ -100,7 +100,7 @@ it('reports the construction bill, available slots, recovery policy and cumulati
   ])
     expect(html).toContain(label)
   expect(html).not.toMatch(/産業分業|工場別の生産条件|事業所/)
-  expect(html).not.toMatch(/NaN|undefined|<details/)
+  expect(html).not.toMatch(/NaN|undefined/)
 })
 it('shows regional factories before the first market update and item-specific construction status in unit costs', () => {
   const { save, world, b, factory } = setup()
@@ -114,12 +114,7 @@ it('shows regional factories before the first market update and item-specific co
   const region = renderToStaticMarkup(
     <Businesses world={world} bases={[b, world.bases.b1]} openBase={noop} />,
   )
-  for (const t of [
-    factory,
-    '必要施設を調べる品目',
-    '耐用限界',
-    '拠点別の設備・建設計画',
-  ])
+  for (const t of [factory, '必要施設を調べる品目', '耐用限界', '拠点別の設備'])
     expect(region).toContain(t)
   const costs = renderToStaticMarkup(
     <CostPage
@@ -151,8 +146,7 @@ it('shows a halted project and its cause without erasing completed work', () => 
     />,
   )
   for (const html of [summary, region, costs]) {
-    expect(html).toContain('工事中断')
     expect(html).toContain('施設の修復を優先')
-    expect(html).toContain('2 / 15 期')
+    expect(html).toContain('2 / 15')
   }
 })

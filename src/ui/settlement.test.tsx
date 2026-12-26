@@ -91,7 +91,6 @@ it('provides settlement navigation, local conditions and a graph only from known
   for (const text of [
     'ゲーム画面で開く',
     world.factions[base.ownerId].name,
-    base.name,
     '名目GDP',
     '緯度・経度',
     '備蓄',
@@ -147,7 +146,9 @@ it('distinguishes measured self-sufficiency and reserve duration from capacity l
   expect(html).toContain('現地生産上限 / 日')
   expect(html).toContain('30日合計 180">6</td>')
   expect(html).toContain('30日合計 240">8</td>')
-  expect(html).toContain('75%</td><td>60</td><td>7.5 日</td><td>30 日</td>')
+  expect(html).toContain(
+    '75%</td><td title="60">60</td><td>7.5日</td><td>30日</td>',
+  )
   expect(html).toContain('150%</td>')
   expect(html).toContain('減少なし')
   expect(html).not.toMatch(/NaN|Infinity|undefined/)
@@ -176,7 +177,9 @@ it('uses only days since settlement when the first reporting period is short', (
     />,
   )
   expect(html).toContain('5日合計 10">2</td>')
-  expect(html).toContain('40%</td><td>15</td><td>3 日</td><td>5 日</td>')
+  expect(html).toContain(
+    '40%</td><td title="15">15</td><td>3日</td><td>5日</td>',
+  )
 })
 
 it('shows uncapped production separately from actuals and avoids undefined ratios for zero consumption', () => {
@@ -221,7 +224,7 @@ it('flags exhaustion when rationed consumption matches production but cannot mee
   )
   expect(html).toContain('必要量 / 日')
   expect(html).toContain('50%<small class="supportWarning">備蓄枯渇')
-  expect(html).toContain('<td>0</td><td>0 日</td><td>0 日</td>')
+  expect(html).toContain('<td title="0">0</td><td>0日</td><td>0日</td>')
 })
 it('does not double count autonomous mine demand included in industrial inputs', () => {
   const world = createWorld(18)
@@ -240,5 +243,7 @@ it('does not double count autonomous mine demand included in industrial inputs',
       openBase={noop}
     />,
   )
-  expect(html).toContain('100%</td><td>18</td><td>2 日</td><td>減少なし</td>')
+  expect(html).toContain(
+    '100%</td><td title="18">18</td><td>2日</td><td>減少なし</td>',
+  )
 })

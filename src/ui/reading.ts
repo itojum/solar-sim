@@ -120,6 +120,13 @@ export function installReading(root: HTMLElement) {
     el.querySelectorAll<HTMLElement>(candidates).forEach(mark)
   }
   const observer = new MutationObserver((records) => {
+    // A page can change beneath a resting pointer. The tip goes with the page.
+    if (
+      current &&
+      current !== document.activeElement &&
+      !current.matches(':hover')
+    )
+      hide()
     for (const change of records) {
       if (change.type === 'characterData') {
         const el = change.target.parentElement

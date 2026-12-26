@@ -1,3 +1,4 @@
+import { usePages } from './Pages'
 import { useState } from 'react'
 import type { Base, World } from '../sim/types'
 import { products } from '../sim/products'
@@ -44,6 +45,7 @@ export function Producers({
     local ? bases : Object.values(world.bases),
     item,
   )
+  const { rows: shown, pager } = usePages(rows, '生産国', item + '/' + local)
   let pos = 0
   const stops = rows.map(({ f, share }) => {
     const start = pos
@@ -111,6 +113,7 @@ export function Producers({
             </div>
           </div>
           <div className="producerRows">
+            {pager}
             <table>
               <thead>
                 <tr>
@@ -120,7 +123,7 @@ export function Producers({
                 </tr>
               </thead>
               <tbody>
-                {rows.map(({ f, qty, share }) => (
+                {shown.map(({ f, qty, share }) => (
                   <tr
                     key={f.id}
                     tabIndex={0}

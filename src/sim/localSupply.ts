@@ -67,9 +67,8 @@ export function planSupply(b: Base, f: Faction) {
   const yieldFactors = bodies[b.bodyId].yield
   const operable =
     Math.min(1, basicRate(b, 0)) * (1 - b.damage) * (b.maintenancePaid ?? 1)
-  c.waterRecovery = b.unmanned
-    ? 0
-    : [0, 0, 0.28, 0.48, 0.64, 0.78][water.life] * operable
+  // Domestic waste water, or the coolant of a robotic mine.
+  c.waterRecovery = [0, 0, 0.28, 0.48, 0.64, 0.78][water.life] * operable
   c.oxygenRecovery = b.unmanned
     ? 0
     : [0, 0, 0, 0.3, 0.55, 0.75][water.life] * operable
