@@ -56,43 +56,51 @@ async function main() {
 
   const root = fileURLToPath(new URL('..', import.meta.url))
   const out = await mkdtemp(join(root, 'node_modules/.bench-'))
-  const children = []
+  const children = new Set()
   try {
-    const start = async (name, dir) => {
-      const bundle = await bundleStep(resolve(dir), join(out, name))
-      const child = fork(fileURLToPath(import.meta.url), [bundle])
-      children.push(child)
-      await reply(child)
-      return (seed, length = days) => {
-        const result = reply(child)
-        child.send({ seed, days: length })
+    const bundles = [
+      await bundleStep(resolve(values.base), join(out, 'base')),
+      await bundleStep(resolve(values.head), join(out, 'head')),
+    ]
+    const rows = seeds.map((seed) => ({ seed, pairs: [] }))
+    for (let i = 0; i < rounds; i++) {
+      // 同じ計算でもプロセスごとに速さの癖が違う。使い回すと全部の回が
+      // 同じ向きにずれるので、往復ごとに作り直す。
+      const pair = []
+      for (const bundle of bundles) {
+        const child = fork(fileURLToPath(import.meta.url), [bundle])
+        children.add(child)
+        await reply(child)
+        pair.push(child)
+      }
+      const run = (side, seed, length = days) => {
+        const result = reply(pair[side])
+        pair[side].send({ seed, days: length })
         return result
       }
-    }
-    const base = await start('base', values.base)
-    const head = await start('head', values.head)
-    // 最適化が効く前の遅い1回を、測定に含めない。
-    if (!values.together)
-      for (const run of [base, head]) await run(seeds[0], Math.min(days, 3652))
+      // 最適化が効く前の遅い1回を、測定に含めない。
+      if (!values.together)
+        for (const side of [0, 1])
+          await run(side, seeds[0], Math.min(days, 3652))
 
-    const rows = []
-    for (const seed of seeds) {
-      const pairs = []
-      for (let i = 0; i < rounds; i++) {
-        let a, b
+      for (const [j, row] of rows.entries()) {
+        const result = []
         if (values.together)
-          [a, b] = await Promise.all([base(seed), head(seed)])
-        else if (i % 2) {
-          b = await head(seed)
-          a = await base(seed)
-        } else {
-          a = await base(seed)
-          b = await head(seed)
-        }
-        pairs.push([a, b])
-        console.error(`seed ${seed} ${i + 1}/${rounds} ${percent(b.ms / a.ms)}`)
+          result.push(
+            ...(await Promise.all([run(0, row.seed), run(1, row.seed)])),
+          )
+        else
+          for (const side of (i + j) % 2 ? [1, 0] : [0, 1])
+            result[side] = await run(side, row.seed)
+        row.pairs.push(result)
+        console.error(
+          `seed ${row.seed} ${i + 1}/${rounds} ${percent(result[1].ms / result[0].ms)}`,
+        )
       }
-      rows.push({ seed, pairs })
+      for (const child of pair) {
+        child.kill()
+        children.delete(child)
+      }
     }
     console.log(report(rows, { years, rounds, together: values.together }))
   } finally {
