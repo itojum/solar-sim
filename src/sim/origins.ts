@@ -1,0 +1,139 @@
+import { products } from './products'
+import type { Base, World } from './types'
+
+// Which countries made the goods in a base's store, by product. Shares are
+// kept by the ID of the producer, followed by '>' and the seller if the goods
+// were bought from a third country. '' is stock from before the record began.
+// The record is only shown to the user and never read by the simulation.
+export type Mix = Record<string, number>
+export type Origins = { stock: number[]; mix: Mix[] }
+
+const least = 0.0005
+
+function add(pool: Mix, share: Mix | undefined, quantity: number) {
+  if (!(quantity > 0)) return
+  let sum = 0
+  for (const id in share) sum += share[id]
+  if (!(sum > 0)) pool[''] = (pool[''] ?? 0) + quantity
+  else
+    for (const id in share)
+      pool[id] = (pool[id] ?? 0) + (quantity * share[id]) / sum
+}
+
+// Crossing a border, goods take on the seller as the country they came through.
+// Only the last one is kept, so the number of entries stays small.
+function resold(mix: Mix | undefined, seller: string) {
+  const next: Mix = {}
+  for (const key in mix) {
+    const maker = key.split('>')[0]
+    const id = !maker || maker === seller ? maker : maker + '>' + seller
+    next[id] = (next[id] ?? 0) + mix[key]
+  }
+  return next
+}
+
+function shares(pool: Mix): Mix {
+  let sum = 0
+  for (const id in pool) sum += pool[id]
+  const mix: Mix = {}
+  for (const id in pool) {
+    const share = Math.round((1e4 * pool[id]) / sum) / 1e4
+    if (share >= least) mix[id] = share
+  }
+  return mix
+}
+
+// Called once per closing, before the invoices of the period are cleared.
+// Goods of one kind mix in the store: what was there, what the base made and
+// what arrived. Deliveries carry the mix of the port that sent them, so a
+// reseller does not count as the producer.
+export function traceOrigins(w: World) {
+  const pools = new Map<string, Mix[]>()
+  for (const id in w.bases) {
+    const b = w.bases[id],
+      p = b.plant
+    if (!p || b.status === 'abandoned') continue
+    const old = p.origins
+    pools.set(
+      id,
+      products.map((_, i) => {
+        const pool: Mix = {}
+        // Without a record, today's stock is of unknown origin.
+        const before = old
+          ? old.stock[i]
+          : Math.max(0, p.stock[i] + p.used[i] - p.made[i])
+        add(pool, old?.mix[i], before)
+        add(pool, { [b.ownerId]: 1 }, p.made[i])
+        return pool
+      }),
+    )
+  }
+  const arrivals: [Mix, Mix | undefined, number][] = []
+  for (const d of w.unposted ?? []) {
+    const to = pools.get(d.to)?.[d.item]
+    if (!to || !(d.quantity > 0) || d.from === d.to) continue
+    const pool = pools.get(d.from)?.[d.item]
+    const from = pool && Object.keys(pool).length ? { ...pool } : undefined
+    const mix = from ?? w.bases[d.from]?.plant?.origins?.mix[d.item]
+    arrivals.push([
+      to,
+      d.seller === d.buyer ? mix : resold(mix, d.seller),
+      d.quantity,
+    ])
+  }
+  for (const [to, from, quantity] of arrivals) add(to, from, quantity)
+  for (const [id, pool] of pools) {
+    const p = w.bases[id].plant!
+    const last = p.origins?.mix
+    p.origins = {
+      stock: p.stock.map((n) => Math.max(0, n)),
+      // An empty store keeps the last mix for what is used later.
+      mix: pool.map((x, i) =>
+        Object.keys(x).length ? shares(x) : (last?.[i] ?? {}),
+      ),
+    }
+  }
+}
+
+// Splits the consumption of some bases by the country that made the goods, and
+// names the countries that resold them. A merged country counts as its
+// successor.
+export function consumedFrom(w: World, bases: readonly Base[], item: number) {
+  const now = (id: string) => {
+    while (w.factions[id]?.mergedInto) id = w.factions[id].mergedInto!
+    return id
+  }
+  const makers: Record<string, { qty: number; via: Mix }> = {}
+  let total = 0,
+    unknown = 0
+  for (const b of bases) {
+    const used = b.plant?.used[item] ?? 0
+    if (b.status === 'abandoned' || !(used > 0) || !Number.isFinite(used))
+      continue
+    total += used
+    const made: Mix = {}
+    add(made, b.plant!.origins?.mix[item], used)
+    for (const key in made) {
+      const [maker, seller] = key.split('>').map(now)
+      if (!w.factions[maker]) {
+        unknown += made[key]
+        continue
+      }
+      const row = (makers[maker] ??= { qty: 0, via: {} })
+      row.qty += made[key]
+      if (w.factions[seller] && seller !== maker && seller !== b.ownerId)
+        row.via[seller] = (row.via[seller] ?? 0) + made[key]
+    }
+  }
+  const rows = Object.entries(makers)
+    .map(([id, { qty, via }]) => ({
+      f: w.factions[id],
+      qty,
+      share: qty / total,
+      via: Object.entries(via)
+        .map(([seller, qty]) => ({ f: w.factions[seller], qty }))
+        .sort((a, b) => b.qty - a.qty),
+    }))
+    .sort((a, b) => b.qty - a.qty)
+  return { total, unknown, rows }
+}

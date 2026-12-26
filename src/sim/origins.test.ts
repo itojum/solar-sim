@@ -1,0 +1,108 @@
+import { expect, it } from 'vitest'
+import { createWorld, step } from './index'
+import { consumedFrom, traceOrigins } from './origins'
+import type { World } from './types'
+
+const item = 21
+function trio() {
+  const w = createWorld(2026),
+    [a, b, c] = Object.values(w.bases).filter(
+      (x, i, all) => all.findIndex((y) => y.ownerId === x.ownerId) === i,
+    )
+  for (const x of Object.values(w.bases)) {
+    delete x.plant!.origins
+    x.plant!.stock[item] = x.plant!.made[item] = x.plant!.used[item] = 0
+  }
+  w.unposted = []
+  traceOrigins(w)
+  return { w, a, b, c }
+}
+const sale = (w: World, from: string, to: string, quantity: number) => {
+  const deal = {
+    from,
+    to,
+    item,
+    quantity,
+    seller: w.bases[from].ownerId,
+    buyer: w.bases[to].ownerId,
+  }
+  w.unposted!.push(deal as NonNullable<World['unposted']>[number])
+}
+const split = (w: World, id: string) => {
+  const { rows, unknown } = consumedFrom(w, [w.bases[id]], item)
+  return { of: rows.map((r) => [r.f.id, Number(r.share.toFixed(3))]), unknown }
+}
+
+it('splits consumption by the country that made the goods, not the one that sold them', () => {
+  const { w, a, b, c } = trio()
+  // A makes the goods and B buys them.
+  a.plant!.made[item] = 100
+  b.plant!.stock[item] = 60
+  sale(w, a.id, b.id, 60)
+  traceOrigins(w)
+  // B adds 20 of its own to the 60 and sells to C, which makes 20 itself.
+  w.unposted = []
+  a.plant!.made[item] = 0
+  b.plant!.made[item] = 20
+  c.plant!.made[item] = 20
+  c.plant!.used[item] = 50
+  sale(w, b.id, c.id, 60)
+  traceOrigins(w)
+  expect(split(w, c.id)).toEqual({
+    of: [
+      [a.ownerId, 0.563],
+      [c.ownerId, 0.25],
+      [b.ownerId, 0.188],
+    ],
+    unknown: 0,
+  })
+  const via = () =>
+    consumedFrom(w, [w.bases[c.id]], item).rows.map((r) =>
+      r.via.map((v) => [v.f.id, Number(v.qty.toFixed(1))]),
+    )
+  // All of A's goods came through B. B's own and C's own did not.
+  expect(via()).toEqual([[[b.ownerId, 28.1]], [], []])
+  // C sells some of them back to A, which sees its own goods through C.
+  w.unposted = []
+  b.plant!.made[item] = c.plant!.made[item] = 0
+  a.plant!.used[item] = 10
+  sale(w, c.id, a.id, 40)
+  traceOrigins(w)
+  const own = consumedFrom(w, [w.bases[a.id]], item).rows.find(
+    (r) => r.f.id === a.ownerId,
+  )!
+  expect(own.via.map((v) => v.f.id)).toEqual([c.ownerId])
+  // After a merger the successor is shown as the producer.
+  w.factions[a.ownerId].mergedInto = c.ownerId
+  expect(split(w, c.id).of[0]).toEqual([c.ownerId, 0.813])
+})
+
+it('reports stock from before the record as unknown', () => {
+  const { w, a } = trio()
+  delete a.plant!.origins
+  a.plant!.stock[item] = 90
+  a.plant!.used[item] = 40
+  a.plant!.made[item] = 30
+  traceOrigins(w)
+  const { total, unknown, rows } = consumedFrom(w, [a], item)
+  expect(total).toBe(40)
+  expect(rows[0].f.id).toBe(a.ownerId)
+  expect(rows[0].qty + unknown).toBeCloseTo(40)
+  expect(unknown / total).toBeCloseTo(100 / 130, 3)
+})
+
+it('keeps the record through a save, resumes without one and leaves history alone', () => {
+  const w = createWorld(7)
+  for (let d = 0; d < 65; d++) step(w)
+  const loaded = JSON.parse(JSON.stringify(w)) as World
+  const old = JSON.parse(JSON.stringify(w)) as World
+  for (const b of Object.values(old.bases)) delete b.plant?.origins
+  for (let d = 0; d < 60; d++) for (const x of [w, loaded, old]) step(x)
+  expect(JSON.parse(JSON.stringify(loaded))).toEqual(
+    JSON.parse(JSON.stringify(w)),
+  )
+  expect(Object.values(old.bases).some((b) => b.plant?.origins)).toBe(true)
+  for (const x of [w, old])
+    for (const b of Object.values(x.bases)) delete b.plant?.origins
+  expect(JSON.parse(JSON.stringify(old))).toEqual(JSON.parse(JSON.stringify(w)))
+})
