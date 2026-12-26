@@ -50,6 +50,7 @@ import { YEAR, START_DAY } from '../sim/core'
 import { products } from '../sim/products'
 import { Accounts, TradeSummary } from './Accounts'
 import { Regions } from './Regional'
+import { RegionalMarket } from './RegionalMarket'
 import { Settlement, BasePopulation } from './Settlement'
 import { Finance, BudgetPies } from './Finance'
 import { freight, breakdown } from '../sim/freight'
@@ -147,6 +148,7 @@ function Statistics({
       '生産・貿易',
       '国家・天体ランキング',
       '天体別',
+      '地域市場',
       '国別',
       '貿易・関税',
       '貿易',
@@ -624,8 +626,26 @@ function Statistics({
                         <Regions
                           w={w}
                           bases={relevant()}
+                          market={(key) =>
+                            go({
+                              section: '国別統計',
+                              page: '地域市場',
+                              nation: national ? nation : key,
+                              body: national ? key : body,
+                            })
+                          }
                           byBody={national}
                           inspect={national ? goBody : goNation}
+                          goBase={goBase}
+                        />
+                      )}
+                      {(page === '地域市場' || page === '地域市場の推移') && (
+                        <RegionalMarket
+                          save={detail ? save : period}
+                          nation={nation}
+                          body={body}
+                          history={!detail}
+                          goBody={(body) => go({ body })}
                           goBase={goBase}
                         />
                       )}

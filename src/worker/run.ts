@@ -6,7 +6,7 @@ import { summarize, type Closing, type PeriodReport } from './periods'
 import { baseCounts, recordClosing, recordSample } from './series'
 let closings: Closing[] = []
 let average: PeriodReport | undefined
-import { incremental } from './live'
+import { analysisPacket } from './live'
 import { restoreCalibration } from '../sim/calibration'
 import { initializeAccounts, gdpSnapshot } from '../sim/accounts'
 import { updateMarkets } from '../sim/market'
@@ -127,6 +127,9 @@ function frame(reset = false) {
       ),
     treaties: undefined,
     deals: undefined,
+    ground: undefined,
+    resale: undefined,
+    regionalPolicy: undefined,
     lines: undefined,
     agreements: undefined,
     tradeRecord: undefined,
@@ -340,9 +343,10 @@ onmessage = (e: MessageEvent<Request>) => {
     case 'analysis':
       send({
         type: 'analysis',
-        ...incremental(
+        ...analysisPacket(
           {
             ...snapshot(),
+            regionDetail: m.regionDetail,
             world: {
               ...w,
               // Forecast inputs stay in the worker; views only need the decisions.

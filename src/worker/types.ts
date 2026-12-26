@@ -8,6 +8,8 @@ type GDP = {
   body: Record<string, number>
 }
 export type Sample = {
+  // Rolling means by sovereign and body at closing. Older samples predate this.
+  regions?: Record<string, number[]>
   mix?: number[]
   research?: Record<string, import('../sim/researchHistory').ResearchPoint>
   cpi?: Record<string, number>
@@ -28,6 +30,8 @@ export type Sample = {
   population?: Record<string, number>
 }
 export type Save = {
+  // Only set on analysis responses, never required for persistent saves.
+  regionDetail?: string
   closings?: import('./periods').Closing[]
   average?: import('./periods').PeriodReport
   version: 1 | 2 | 3
@@ -51,7 +55,7 @@ export type Request =
   | { type: 'save'; slot: number }
   | { type: 'load'; slot: number }
   | { type: 'slots' }
-  | { type: 'analysis'; from?: import('./live').Cursor }
+  | { type: 'analysis'; from?: import('./live').Cursor; regionDetail?: string }
 export type Response =
   | { type: 'applied'; success: boolean }
   | {
