@@ -178,6 +178,8 @@ export type Base = {
   cycles?: import('./localSupply').Cycles
   depot?: import('./depot').FuelDepot
   dispatchHold?: { day: number; reason: string }
+  // Cargoes left without a ship on that day
+  hails?: { day: number; count: number }
   externalInvestment?: number
   externalCapital?: number
   households?: import('./households').Households
@@ -245,6 +247,13 @@ export type Base = {
     capacityAdded: number
   }
   housingProjects?: number
+  // Homes are built alongside the public works at a colony.
+  homesite?: Base['construction']
+  // More slips for the dock, built beside the other works
+  slipway?: Base['construction']
+  // Emigrants from other worlds who found no bed. Fades within a year.
+  waiting?: number
+  liners?: import('./emigration').Line
   buildMethod?: number
   // Building material brought by the settlers. Theirs to use, never for sale.
   kit?: number
@@ -256,6 +265,7 @@ export type Base = {
     units?: number
     industryAdded?: number
     capacityAdded: number
+    slips?: number
     target: number
     spentMonths: number
     months: number
@@ -332,6 +342,11 @@ export type Ship = {
   risk?: number
   checkedLeg?: string
   evacuation?: boolean
+  // Emigrants' household savings by group, fare per head and the berths
+  // that go back to the home port
+  savings?: number[]
+  fare?: number
+  berths?: number
   travel?: 'migration' | 'tour' | 'return'
   stayUntil?: number
   returnRoute?: Route

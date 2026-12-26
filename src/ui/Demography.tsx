@@ -1,4 +1,5 @@
 import type { Base, World } from '../sim/types'
+import { amount } from './common'
 import { headcount, percentPoints } from './credits'
 import { recruitment } from '../sim/immigration'
 import { Term } from './Research'
@@ -27,6 +28,20 @@ export function populationTotals(bases: Base[]) {
     population,
   }
 }
+// Passenger lines whose home port is in view, and people waiting for a bed.
+function passengerLines(bases: Base[]) {
+  let seats = 0,
+    ports = 0,
+    waiting = 0
+  for (const b of bases) {
+    waiting += b.waiting ?? 0
+    if (!b.liners) continue
+    const fleet = b.liners.away.reduce((n, a) => n + a.seats, b.liners.seats)
+    if (fleet >= 1) ports++
+    seats += fleet
+  }
+  return { seats, ports, waiting }
+}
 export function Demography({ bases, w }: { bases: Base[]; w: World }) {
   const { ages, flow, periods, population } = populationTotals(bases)
   if (!population) return null
@@ -47,6 +62,12 @@ export function Demography({ bases, w }: { bases: Base[]; w: World }) {
     })
     .sort((a, b) => b.people - a.people)
   const city = (b: Base) => w.factions[b.ownerId].name + '・' + b.name
+  const lines = passengerLines(bases)
+  let aboard = 0
+  for (const id in w.ships) {
+    const s = w.ships[id]
+    if (s.berths !== undefined && ids.has(s.originId!)) aboard += s.passengers
+  }
   const cohorts = Array<number>(21).fill(0)
   let life = 0,
     healthy = 0,
@@ -187,6 +208,30 @@ export function Demography({ bases, w }: { bases: Base[]; w: World }) {
             />
             <b>{((100 * invitation) / total).toFixed(1)} / 100</b>
             <small>現地の募集の強さを人口で加重平均</small>
+          </div>
+        </div>
+      )}
+      {(lines.seats >= 1 || aboard > 0 || lines.waiting >= 1) && (
+        <div className="censusGrid">
+          <div>
+            <Term
+              name="移民航路の座席"
+              tip="ほかの天体へ移住者を運ぶ民間の客船の定員です。船は投資家の出資で造り、繰り返し使います。建造中と帰路の船を含みます。"
+            />
+            <b>{amount(lines.seats)}席</b>
+            <small>{lines.ports}か所の港の合計</small>
+          </div>
+          <div>
+            乗船中の移住者 <b>{count(aboard)}</b>
+            <small>選択範囲の港から他の天体へ。出航待ちを含む</small>
+          </div>
+          <div>
+            <Term
+              name="住居待ち"
+              tip="受け入れ先に仕事はあっても、住居の空きがないために出発を見合わせた移住希望者です。住宅工事の規模を決める材料になります。"
+            />
+            <b>{count(lines.waiting)}</b>
+            <small>選択範囲への移住希望者。約1年で減衰</small>
           </div>
         </div>
       )}

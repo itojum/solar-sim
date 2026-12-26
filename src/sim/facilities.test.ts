@@ -102,9 +102,11 @@ it('expands a full habitat repeatedly through local investment and restarts fami
     for (const r of resources) b.stock[r] = b.reserves[r]
     const initial = b.capacity
     expect(canGrow(b)).toBe(false)
-    const quote = nextInvestment(b, f)!
+    // Homes have a building site of their own at a colony.
+    pay()
+    const quote = b.homesite!
     expect(quote.capacityAdded).toBeGreaterThan(0)
-    for (let i = 0; i < quote.months; i++) pay()
+    for (let i = 1; i < quote.months; i++) pay()
     expect(b.housingProjects).toBe(cycle)
     expect(b.capacity).toBe(initial + quote.capacityAdded)
     expect(canGrow(b)).toBe(true)

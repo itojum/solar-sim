@@ -657,8 +657,8 @@ export function SupplyBoard({
                 '拠点',
                 '造船所',
                 '施設の状態',
-                '建造能力',
-                '建造・整備 / 枠',
+                '船台の作業効率',
+                '建造・整備 / 船台数',
                 '稼働状況・必要条件',
                 '維持費充足率',
                 '損傷率',
@@ -680,6 +680,7 @@ export function SupplyBoard({
                   <td>{fmt(level)}</td>
                   <td>
                     {b.shipOrders?.length ?? 0} / {capacity}
+                    {b.slipway && <small>{b.slipway.slips}本を増設中</small>}
                   </td>
                   <td className={!capacity && reason ? 'sbWarn' : 'sbGood'}>
                     {b.businesses?.造船所?.state === '閉鎖'

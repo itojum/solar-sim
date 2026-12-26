@@ -1,3 +1,4 @@
+import { landSavings } from './baggage'
 import { localTech } from './localTech'
 import { cruiseLimit } from '../orbit/drive'
 import { reportLoss, underwriting } from './institutions'
@@ -104,6 +105,7 @@ function loseShip(w: World, s: Ship) {
       r.to,
     )
   }
+  if (home) landSavings(home, s)
   if (s.contract) settleContract(w, s, false)
   settleTrade(w, s)
   if (s.freighter) finishLeg(w, s, false)

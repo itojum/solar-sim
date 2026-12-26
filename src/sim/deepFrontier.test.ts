@@ -13,6 +13,7 @@ import {
   extractionPlan,
   gravityPenalty,
 } from './frontier'
+import { migrateSettlements } from './migrate'
 import { settlement } from './environment'
 import { found, refresh } from './economy'
 import { habitatLimit } from './habitat'
@@ -134,4 +135,20 @@ it('pays for expansion near a working dock and loses usable capacity under outag
   expect(gravityPenalty(b)).toBeGreaterThan(0)
   refresh(b, f)
   expect(b.population).toBe(420)
+})
+
+it('leaves a habitat in orbit around a giant where it is when a save is loaded', () => {
+  const w = coldWorld(2026),
+    f = w.factions.f0
+  const b = found(w, f, 'colony', 'jupiter', '木星軌道居住区', 1000)
+  b.ring = newRing(2000, w.bases.b0.id, 4)
+  const saved = JSON.stringify(w)
+  const copy = JSON.parse(saved) as typeof w
+  migrateSettlements(copy)
+  expect(copy.bases[b.id].bodyId).toBe('jupiter')
+  expect(copy.bases[b.id].name).toBe(b.name)
+  // A claim on the planet itself dates from an early version and moves.
+  delete copy.bases[b.id].ring
+  migrateSettlements(copy)
+  expect(copy.bases[b.id].bodyId).toBe('ganymede')
 })

@@ -4,7 +4,7 @@ import { jobUnits } from './building'
 import { nextInvestment } from './facilities'
 import { basicServices } from './stability'
 import { reactorCore, usesRods } from './grid'
-import { commission, readyDay } from './missionYard'
+import { colonyYard, commission } from './missionYard'
 import { satelliteHazards } from './satellites'
 import { settlement } from './environment'
 import { miningDemand } from './mining'
@@ -64,8 +64,9 @@ export function fundExpedition(
   passengers: number,
   ringMass = 0,
 ) {
-  const ready = readyDay(w, origin, f, 'colony')
-  if (!ready || route.depart < ready) return null
+  const booking = colonyYard(w, origin, f)
+  if (!booking || route.depart < booking.ready) return null
+  const { yard, ready } = booking
   const robotic = passengers === 0
   const units = passengers / 1000
   const outlook = robotic
@@ -87,6 +88,7 @@ export function fundExpedition(
       payloadMass: payload(cargo) + freight,
       passengers,
       port: origin,
+      yard,
       orbit: !!origin.ring || origin.kind === 'station',
       hullMass: ringMass ? ringMass + 480 + passengers : undefined,
     })
@@ -103,20 +105,22 @@ export function fundExpedition(
     )
       continue
     if (
-      !commission(origin, cost.metal, ready, () =>
+      !commission(yard, cost.metal, ready, () =>
         buyExpedition(
           w,
           f.id,
           total,
           cost.metal,
-          missionPrice(origin, cost.metal),
+          missionPrice(yard, cost.metal),
           equipment,
           origin,
+          yard,
         ),
       )
     )
       continue
     return {
+      ready,
       cargo,
       cost,
       kit,
