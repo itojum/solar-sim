@@ -10,7 +10,7 @@ import {
   researchTaste,
   studyCost,
 } from './technology'
-import { nodes, maxLevel, totalStudies } from '../data/technology'
+import { nodes, eraOf, maxLevel, totalStudies } from '../data/technology'
 import { upgradeResearchSave } from './researchSave'
 import { relationKey } from './core'
 import { it, expect } from 'vitest'
@@ -165,16 +165,32 @@ it('lets the character of a nation decide which fields it studies first', () => 
   expect(soldiers.count.weapons).toBeGreaterThan(carers.count.weapons)
   expect(settlers.reasons).toContain('拡張の国柄')
 })
-it('studies what a preferred field depends on', () => {
+it('keeps every field level even for the most one-sided nations', () => {
   const w = createWorld(2026),
     f = w.factions.f0,
     home = w.bases[f.capitalId],
     k = f.knowledge!
-  for (const key of axisKeys) f.values[key] = 50
-  f.values.military = f.values.control = 100
-  // Weapons wait for navigation, which the nation would not choose itself.
-  while (missing(f, 'weapons').length === 0) insight(w, f, 'weapons')
-  const t = selectProject(w, f, [home])!
-  expect(missing(f, 'weapons')).toContain(t)
-  expect(k.reason).toContain('兵器の前提')
+  const generation = (t: Tech) => eraOf(t, k.levels[t])
+  for (const key of axisKeys)
+    for (const value of [0, 100]) {
+      for (const x of axisKeys) f.values[x] = 50
+      f.values[key] = value
+      for (const t of techs) {
+        k.count[t] = k.levels[t] = f.tech[t] = 1
+        delete k.proof[t]
+      }
+      k.partial = {}
+      delete f.project
+      f.project = selectProject(w, f, [home])
+      while (f.project) {
+        f.research = 1
+        research(w, f, [home])
+        const reached = techs.map(generation)
+        expect(
+          Math.max(...reached) - Math.min(...reached),
+          key + value,
+        ).toBeLessThanOrEqual(1)
+        if (Math.min(...reached) === 5) break
+      }
+    }
 })

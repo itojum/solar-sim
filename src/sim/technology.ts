@@ -103,8 +103,8 @@ const tastes: Record<Tech, Partial<Record<Axis, number>>> = {
   terraform: { expansion: 0.8, caution: -0.2 },
   shipbuilding: { trade: 0.6, military: 0.4 },
 }
-// Multiplier on interest in a field, from a quarter to four times, and the
-// trait that raises it most. A balanced character has no preference.
+// Multiplier on interest in a field, from half to twice, and the trait that
+// raises it most. A balanced character has no preference.
 export function researchTaste(values: Values, t: Tech) {
   let lean = 0,
     most = 0,
@@ -118,7 +118,25 @@ export function researchTaste(values: Values, t: Tech) {
       trait = axes[axis][values[axis] > 50 ? 'high' : 'low']
     }
   }
-  return { factor: 4 ** lean, trait: lean > 0.2 ? trait : '' }
+  return { factor: 2 ** lean, trait: lean > 0.2 ? trait : '' }
+}
+// Generation each study has reached, counting the part of it already done.
+const stage: Record<string, number> = {}
+for (const t of techs)
+  for (const n of paths[t]) {
+    const peers = paths[t].filter((x) => x.era === n.era)
+    stage[n.id] = n.era + peers.indexOf(n) / peers.length
+  }
+// Nations keep their fields level. Interest doubles for every half generation
+// a field lies behind the average and halves for every half it is ahead, so
+// a preference decides the order of studies and never abandons the rest.
+function balance(f: Faction) {
+  const reached = techs.map((t) => {
+    const n = nextNode(f, t)
+    return n ? stage[n.id] : 6
+  })
+  const mean = reached.reduce((a, x) => a + x, 0) / techs.length
+  return techs.map((_, i) => 4 ** (mean - reached[i]))
 }
 function priorities(w: World, f: Faction, homes: Base[]) {
   let power = 0,
@@ -171,44 +189,20 @@ function priorities(w: World, f: Faction, homes: Base[]) {
     shipbuilding: [1.3, loss, '輸送需要と造船費'],
   }
   const weights = {} as Record<Tech, { weight: number; reason: string }>
-  for (const t of techs) {
+  const level = balance(f)
+  for (const [i, t] of techs.entries()) {
     const [standing, urgent, reason] = needs[t]
     const { factor, trait } = researchTaste(f.values, t)
     weights[t] = {
-      weight: standing * factor + urgent,
+      weight: standing * factor * level[i] + urgent,
       reason: reason + 'を優先' + (trait && '（' + trait + 'の国柄）'),
     }
   }
   return weights
 }
-// A field that waits for others passes its weight on to them, so a nation also
-// studies what its goal depends on. Requirements always lie at a lower
-// generation, which ends the search.
-function passOn(
-  f: Faction,
-  goal: Tech,
-  weight: number,
-  reason: string,
-  weights: Record<Tech, { weight: number; reason: string }>,
-) {
-  for (const t of missing(f, goal)) {
-    if (weights[t].weight >= weight) continue
-    weights[t] = { weight, reason }
-    passOn(f, t, weight, reason, weights)
-  }
-}
 export function selectProject(w: World, f: Faction, homes: Base[]) {
   const k = initKnowledge(f),
     weights = priorities(w, f, homes)
-  for (const [t, x] of techs.map((t) => [t, weights[t]] as const))
-    if (nextNode(f, t))
-      passOn(
-        f,
-        t,
-        x.weight,
-        x.reason.replace('を優先', 'に必要な' + techNames[t] + 'の前提を優先'),
-        weights,
-      )
   // Traditional nations wait longer before they turn to a new generation.
   const hesitation = 0.23 + (50 - f.values.science) * 0.003
   let best: Tech | undefined,
