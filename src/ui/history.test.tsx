@@ -126,6 +126,38 @@ it('groups routine traffic by year, preserves the original reason, and formats p
   expect(html).toContain('計27人')
 })
 
+it('keeps major events and player actions visible amid frequent operations', () => {
+  const w = createWorld(224)
+  const closed = event(
+    'development',
+    '都市の製鋼所が採算悪化で閉鎖。15人が失業',
+  )
+  const reopened = event('development', '都市で製鋼所が再開（農場が出資）')
+  const ferry = event('launch', '地球から月へ貨物船を回航')
+  const operations = Array(4).fill([closed, reopened, ferry]).flat()
+  const manual = { ...ferry, text: '指示で船を回航', byPlayer: true }
+  w.chronicle = [event('war', '宣戦布告'), manual, ...operations]
+  const html = renderToStaticMarkup(<Chronicle w={w} jump={noop} />)
+  expect(html).toContain('宣戦布告')
+  expect(html).toContain(manual.text)
+  expect(html).toContain('（12件）も表示')
+  expect(html).toContain('出来事 2件')
+  for (const e of [closed, reopened, ferry]) expect(html).not.toContain(e.text)
+
+  w.chronicle = operations
+  const onlyRoutine = renderToStaticMarkup(<Chronicle w={w} jump={noop} />)
+  expect(onlyRoutine).toContain('施設の再開 4件')
+  expect(onlyRoutine).toContain('出来事 12件')
+  expect(timeline(operations, 'development', false)).toHaveLength(8)
+  expect(
+    timeline(
+      [...operations, event('development', reopened.text, 366)],
+      '',
+      true,
+    ),
+  ).toHaveLength(4)
+})
+
 it('places accessible markers in the selected period and retains every clustered record, including manual commands', () => {
   const w = createWorld(228)
   w.day = START_DAY + 1000
