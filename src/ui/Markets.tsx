@@ -185,19 +185,24 @@ export function Markets({ save, body, openBase, openShip }: Props) {
                 <tbody>
                   {voyages.rows.map((s) => {
                     const c = s.contract
-                    const revenue = c
-                      ? c.quantity *
-                        c.unitPrice *
-                        retention(c.item, s.route!.arrive - s.route!.depart)
-                      : 0
-                    const q = c
-                      ? {
-                          procurement: c.procurement ?? 0,
-                          cost: c.cost,
-                          revenue,
-                          net: revenue - c.cost,
-                        }
-                      : s.quote!
+                    const parcels = (s.parcels ?? []).map((p) => p.contract)
+                    // Everything in the hold, the parcels included
+                    const q = {
+                      procurement: s.quote?.procurement ?? 0,
+                      cost: s.quote?.cost ?? 0,
+                      revenue: s.quote?.revenue ?? 0,
+                      net: s.quote?.net ?? 0,
+                    }
+                    for (const x of c ? [c, ...parcels] : parcels) {
+                      const revenue =
+                        x.quantity *
+                        x.unitPrice *
+                        retention(x.item, s.route!.arrive - s.route!.depart)
+                      q.procurement += x.procurement ?? 0
+                      q.cost += x.cost
+                      q.revenue += revenue
+                      q.net += revenue - x.cost
+                    }
                     const item = c
                       ? products[c.item].name
                       : resourceNames[s.quote!.resource]
@@ -209,7 +214,10 @@ export function Markets({ save, body, openBase, openShip }: Props) {
                         <td>
                           {names[s.route!.from]} → {names[s.route!.to]}
                         </td>
-                        <td>{item}</td>
+                        <td>
+                          {item}
+                          {!!parcels.length && ` ほか${parcels.length}件`}
+                        </td>
                         <td>{fmt(q.procurement * rate)}</td>
                         <td>{fmt((q.cost - q.procurement) * rate)}</td>
                         <td>{fmt(q.revenue * rate)}</td>

@@ -1,4 +1,5 @@
 import { liveTail } from './history'
+import { pathSender } from './flightPaths'
 import type { Accounts } from '../sim/accounts'
 import { summarize, type Closing, type PeriodReport } from './periods'
 import { baseCounts, recordClosing, recordSample } from './series'
@@ -70,10 +71,13 @@ function ladder(t: Book) {
   }
   return view
 }
+const sendPaths = pathSender()
 function frame(reset = false) {
+  const { ships, paths } = sendPaths(w.ships, reset)
   // Only ship incremental events and living people. Long histories stay here.
   const world = {
     ...w,
+    ships,
     factions: Object.fromEntries(
       Object.entries(w.factions).map(([id, f]) => [
         id,
@@ -152,7 +156,14 @@ function frame(reset = false) {
     chronicle: reset ? liveTail(w.chronicle) : w.chronicle.slice(sent),
   }
   sent = w.chronicle.length
-  send({ type: 'frame', world, speed, reset, renderDay: w.day + (credit % 1) })
+  send({
+    type: 'frame',
+    world,
+    paths,
+    speed,
+    reset,
+    renderDay: w.day + (credit % 1),
+  })
   lastSentDay = w.day
   frameTime = performance.now()
 }

@@ -204,9 +204,10 @@ function absorb(w: World, old: Faction, heir: Faction) {
   }
   for (const s of Object.values(w.ships)) {
     s.ownerId = inherit(s.ownerId)
-    if (s.contract) {
-      s.contract.buyer = inherit(s.contract.buyer)
-      if (s.contract.seller) s.contract.seller = inherit(s.contract.seller)
+    for (const c of [s.contract, ...(s.parcels ?? []).map((p) => p.contract)]) {
+      if (!c) continue
+      c.buyer = inherit(c.buyer)
+      if (c.seller) c.seller = inherit(c.seller)
     }
     if (s.delivery) {
       s.delivery.buyer = inherit(s.delivery.buyer)

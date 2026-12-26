@@ -82,8 +82,10 @@ function quote(w: World, origin: Base, target: Base, order: Offer) {
   for (const id in w.ships) {
     const s = w.ships[id]
     if (s.targetId === target.id && !s.travel) pending += s.cargo[r]
-    if (s.ownerId === origin.ownerId)
+    if (s.ownerId === origin.ownerId) {
       locked += s.contract?.cost ?? s.quote?.cost ?? 0
+      if (s.parcels) for (const p of s.parcels) locked += p.contract.cost
+    }
   }
   const room =
     target.reserves[r] -

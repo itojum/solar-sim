@@ -52,7 +52,7 @@ it('rejects a high auction spread if local production is cheaper or seller costs
   commerce(w)
   expect(q.stock[21]).toBe(8400)
 })
-it('reserves the ordered item without blocking other profitable cargoes in flight', () => {
+it('reserves the ordered item and loads another profitable cargo on the same ship', () => {
   const { w, q } = setup(true)
   commerce(w)
   commerce(w)
@@ -60,7 +60,10 @@ it('reserves the ordered item without blocking other profitable cargoes in fligh
   q.made[28] = q.used[28] = 400
   commerce(w)
   const ships = Object.values(w.ships)
-  expect(ships.map((s) => s.contract?.item)).toEqual([21, 28])
+  expect(ships.map((s) => s.contract?.item)).toEqual([21])
+  expect(ships[0].parcels?.map((p) => p.contract.item)).toEqual([28])
+  const parcel = ships[0].parcels![0].contract
+  expect(parcel.cost).toBeLessThan(parcel.unitPrice * parcel.quantity)
   for (const ship of ships) {
     expect(loadRatio(ship.freighter!, ship.freighter!)).toBeLessThanOrEqual(1)
     expect(ship.contract!.cost).toBeLessThan(

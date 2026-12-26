@@ -1,3 +1,4 @@
+import { layOutWorld } from './shapes'
 import { expect, it } from 'vitest'
 import { coldWorld, createWorld, relationKey, step } from './index'
 import { hasParts } from './dockParts'
@@ -141,6 +142,7 @@ it('restores slips, backlog and hails from a save and continues identically', ()
   b.yardActivity = { sales: 0, cost: 0, refused: 2, backlog: 0.9 }
   b.hails = { day: w.day, count: 2 }
   const copy = JSON.parse(JSON.stringify(w)) as typeof w
+  layOutWorld(copy)
   for (let i = 0; i < 400; i++) {
     step(w)
     step(copy)
