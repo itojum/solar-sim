@@ -95,6 +95,8 @@ export type ColonyStatus =
 export type Business = {
   valueAdded?: number
   delinquent?: number
+  // Development loans written off, less the profits earned since.
+  badDebt?: number
   writtenOffWages?: number
   capitalBase?: number
   originalBase?: number
