@@ -444,17 +444,21 @@ export function Archive({
       )}
       <div className="rule" />
       <h3>新しい世界</h3>
-      <label>
-        <input
-          type="checkbox"
-          checked={randomNations}
-          onChange={(e) => {
-            setRandomNations(e.target.checked)
-            confirm('')
-          }}
-        />
-        ランダム国家
-      </label>
+      <div className="choices" role="group" aria-label="国家の生成方法">
+        {['地域国家', 'ランダム国家'].map((label, i) => (
+          <button
+            key={label}
+            className={randomNations === (i === 1) ? 'picked' : ''}
+            aria-pressed={randomNations === (i === 1)}
+            onClick={() => {
+              setRandomNations(i === 1)
+              confirm('')
+            }}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
       <p>
         {randomNations
           ? '架空の国名と初期技術の組み合わせをシードで決めます。都市と命名文化は各地域に残ります。'

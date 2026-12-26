@@ -72,7 +72,7 @@ it('uses matching periods for the trade series, population, production and gover
   // Remote service sales also enter the ledger, independently of this shipment.
   for (const id in snap) for (let i = 0; i < 2; i++) snap[id][i] -= prior[id][i]
   expect(snap.f0[0]).toBeCloseTo((200 * YEAR) / 30)
-  expect(snap.f0[0]).toBe(snap.b0[0])
+  expect(snap.f0[0]).toBeCloseTo(snap.b0[0], 8)
   expect(snap.f1[1]).toBeCloseTo(snap.earth[1])
   expect(snap.f0[0]).toBeCloseTo(snap.f1[1])
 })

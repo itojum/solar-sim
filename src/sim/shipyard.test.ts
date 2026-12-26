@@ -220,6 +220,7 @@ it('renews an aging full fleet at 2500 without scrapping a hull on an unfunded r
     f = w.factions[a.ownerId]
   w.day = 182621.5
   f.tech.propulsion = f.tech.shipbuilding = f.tech.navigation = 5
+  a.equipment!.造船所.levels = { ...f.tech }
   const mine = found(w, f, 'colony', 'moon', '鉱山', 1000)
   for (const b of Object.values(w.bases)) if (b !== a) b.blockade = 'f1'
   const initial = a.parked![0]

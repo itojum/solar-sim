@@ -71,11 +71,12 @@ it('restricts service sales to both cleared household orders and actual labor ca
   expect(old.hours).toBe(40)
   const headcount = old.jobs!
   b.labor!.unemployment = 0.25
+  b.equipment!.浄水施設.levels.automation = maxEfficiency
   recruit(b, maxEfficiency)
-  expect(old.hours).toBe(32)
-  // Water automation cuts hours required by 95%. A shorter 32-hour
-  // workweek requires 25% more staff than 40 hours at the same technology.
-  expect(Math.abs(old.jobs! - (headcount * 0.05 * 40) / 32)).toBeLessThan(1)
+  expect(old.hours).toBe(30)
+  // Water automation cuts hours required by 95%. A shorter 30-hour
+  // workweek requires one third more staff than 40 hours at the same technology.
+  expect(Math.abs(old.jobs! - (headcount * 0.05 * 40) / 30)).toBeLessThan(1)
   const teams = services.map((name) => b.businesses![name])
   expect(teams.every((t) => t.workers! > 0)).toBe(true)
   teams[0].workers = 0
