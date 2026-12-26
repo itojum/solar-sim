@@ -31,6 +31,7 @@ type Loan = {
   principal: number
   rate: number
   missed: number
+  // Historical save key: the sponsoring country, now also domestic.
   foreign?: string
   site?: string
   group?: number
@@ -263,7 +264,7 @@ function service(w: World, f: Faction) {
       continue
     }
     bank.loans += l.balance
-    // Overseas participation receives a finite profit share, never
+    // Household participation receives a finite profit share, never
     // guaranteed redemption. It is outside the domestic bank balance sheet.
     if (l.foreign && l.stake > 0) {
       const owner = successor(w, l.foreign)
@@ -281,7 +282,8 @@ function service(w: World, f: Faction) {
             (r.attacker === owner.id && r.defender === b.ownerId) ||
             (r.defender === owner.id && r.attacker === b.ownerId),
         ) &&
-        (w.relations[relationKey(owner.id, b.ownerId)] ?? 0) >= 0
+        (owner.id === b.ownerId ||
+          (w.relations[relationKey(owner.id, b.ownerId)] ?? 0) >= 0)
       ) {
         const amount = Math.min(
           Math.max(0, free - principal - paid),
@@ -293,7 +295,7 @@ function service(w: World, f: Faction) {
         owner.bank!.returns += amount
       }
       if (l.age >= 20) l.stake = 0
-      else owner.bank!.foreign += l.stake
+      else if (owner.id !== b.ownerId) owner.bank!.foreign += l.stake
     }
     if (l.balance > 0 || l.stake > 0) bank.book[count++] = l
   }
@@ -356,7 +358,9 @@ function bridgePayroll(
   const amount = Math.min(claim, 0.4 * x.revenue, firmLimit(f))
   if (
     amount < 0.5 * claim ||
-    bank.book.some((l) => !l.cargo && !l.pit && l.base === b.id && l.name === name)
+    bank.book.some(
+      (l) => !l.cargo && !l.pit && l.base === b.id && l.name === name,
+    )
   )
     return
   lend(f, amount)
@@ -449,13 +453,7 @@ export function workout(w: World, b: Base) {
   }
 }
 
-function extend(
-  w: World,
-  b: Base,
-  sources: Faction[],
-  savers: Record<string, Savers>,
-  funded: Set<string>,
-) {
+function proposal(w: World, b: Base, funded: Set<string>) {
   const f = w.factions[b.ownerId],
     bank = f.bank!,
     p = b.plant
@@ -474,10 +472,6 @@ function extend(
     return
   const room = firmLimit(f) * (1 - bank.stress)
   if (room <= 0) return
-  // Earmark bank funding first. The same cash cannot back both the
-  // loan and a purchase of shares in the expansion.
-  const liquid = Math.max(0, bank.cash - 0.22 * bank.deposits)
-  const idle = idleFunds(f)
   let target = '',
     shortfall = 0,
     best = 0,
@@ -506,8 +500,7 @@ function extend(
     const principal = cost * 0.45
     if (room < principal) continue
     const gap = Math.max(0, cost * 0.55 + 0.2 * x.capacity - x.reserves)
-    const available = idle - Math.max(0, principal - liquid)
-    if (gap > Math.min(cost * 0.2, projectShare * Math.max(0, available)))
+    if (gap > cost * 0.2 || p.stock[material] < cost / p.price[material])
       continue
 
     const market = b.serviceMarket?.[name as Service]
@@ -570,57 +563,43 @@ function extend(
     }
   }
   if (!target) return
-  if (!takeMaterial(b, amount / b.plant!.price[material])) return
-  let sponsor: Savers['entries'][number] | undefined
-  const x = b.businesses![target]
-  let foreign: string | undefined,
-    stake = 0,
-    appeal = 0
-  for (const other of sources) {
-    if (other.id === f.id || other.bank!.crisis) continue
-    const trust = w.relations[relationKey(other.id, f.id)] ?? 0
-    if (
-      trust < 20 ||
-      marketAccess(w, other.id, f.id) === '全面禁輸' ||
-      w.wars.some(
-        (r) =>
-          (r.attacker === other.id && r.defender === f.id) ||
-          (r.defender === other.id && r.attacker === f.id),
-      )
-    )
-      continue
-    let richest: Savers['entries'][number] | undefined
-    for (const investor of savers[other.id].entries) {
-      const g = investor.g
-      if (
-        g.savings - 2 * g.spent >= amount * 0.2 &&
-        g.savings * 0.01 >= amount * 0.2 &&
-        (!richest || richest.g.savings < g.savings)
-      )
-        richest = investor
-    }
-    if (!richest) continue
-    const distanceRisk =
-      b.bodyId === w.bases[other.capitalId]?.bodyId ? 0 : 0.035
-    const score =
-      best -
-      0.06 -
-      (100 - trust) / 400 +
-      other.values.trade / 1000 -
-      distanceRisk
-    if (score > appeal) {
-      foreign = other.id
-      sponsor = richest
-      appeal = score
-    }
-  }
-  if (foreign) {
-    const parent = w.factions[foreign]
-    stake = amount * 0.2
-    sponsor!.g.savings -= stake
-    parent.bank!.foreign += stake
-  }
+  const x = b.businesses[target]
+  const expected =
+    0.4 * x.profit + 0.6 * (x.earningsTrend ?? x.profit) - (x.subsidy ?? 0)
+  // Participation expires after twenty quarters without principal repayment.
+  // A household can earn at most 9% of its stake or 2.5% of profit per quarter.
+  const payout = Math.min(0.09, (0.025 * expected) / (0.2 * amount))
+  const yieldRate = Math.min(
+    best,
+    (payout - 1 / 20) / quarter - bank.rate - b.unrest / 500,
+  )
+  return { b, f, target, amount, shortfall, funded, yieldRate }
+}
+
+type Proposal = NonNullable<ReturnType<typeof proposal>>
+type Saver = Savers['entries'][number]
+
+function commitExpansion(w: World, project: Proposal, sponsor?: Saver) {
+  const { b, f, target, amount, shortfall, funded } = project
+  const x = b.businesses![target],
+    bank = f.bank!
   const principal = amount * 0.45
+  // Other sites may have drawn on the same bank since the offer.
+  if (firmLimit(f) * (1 - bank.stress) < principal) return false
+  if (!sponsor && shortfall > 0) {
+    const liquid = Math.max(0, bank.cash - 0.22 * bank.deposits)
+    const available = idleFunds(f) - Math.max(0, principal - liquid)
+    if (shortfall > projectShare * Math.max(0, available)) return false
+  }
+  if (!takeMaterial(b, amount / b.plant!.price[material])) return false
+  const foreign = sponsor && w.bases[sponsor.site].ownerId
+  let stake = 0
+  if (sponsor && foreign) {
+    stake = amount * 0.2
+    sponsor.g.savings -= stake
+    sponsor.free -= stake
+    if (foreign !== f.id) w.factions[foreign].bank!.foreign += stake
+  }
   lend(f, principal)
   bank.investment += amount
   bank.book.push({
@@ -637,7 +616,7 @@ function extend(
     group: sponsor?.index,
   })
   funded.add(target)
-  // An overseas sponsor already covers the entire eligible shortfall.
+  // A household sponsor already covers the entire eligible shortfall.
   if (!foreign && shortfall > 0) {
     const sale = subscribe(w, f, shortfall, x.outside)
     x.outside = sale.held
@@ -646,7 +625,9 @@ function extend(
   invest(x, amount - stake - principal)
   install(b, x, amount, extension, !!b.serviceMarket?.[target as Service])
   x.reason = foreign
-    ? '海外出資と銀行融資で増設'
+    ? foreign === f.id
+      ? '国内家計の出資と銀行融資で増設'
+      : '海外出資と銀行融資で増設'
     : stake
       ? '機関投資家の出資と銀行融資で増設'
       : '内部留保と銀行融資で増設'
@@ -791,7 +772,8 @@ export function advanceCargo(
   if (!bank) return
   const limit = collateral(b, name)
   if (!(limit > 0) && !x.advanced) return
-  const mine = (l: Loan) => !!l.cargo && !l.pit && l.base === b.id && l.name === name
+  const mine = (l: Loan) =>
+    !!l.cargo && !l.pit && l.base === b.id && l.name === name
   const old = bank.book.find(mine)
   let balance = old?.balance ?? 0
   if (old && balance > limit) {
@@ -952,13 +934,79 @@ export function creditMonth(w: World) {
     sites.push({ b, rank, funded, done: false })
   }
   sites.sort((a, b) => b.rank - a.rank)
+  // A single quarterly envelope, after bank subscriptions and emergency savings.
+  for (const pool of Object.values(savers))
+    for (const entry of pool.entries) {
+      const g = entry.g
+      entry.free = Math.min(
+        0.01 * g.savings,
+        g.savings - Math.max(2 * g.spent, g.reserveTarget ?? 0),
+      )
+    }
   for (let round = 0; round < 4; round++) {
-    let any = false
+    const projects = []
     for (const site of sites) {
       if (site.done) continue
-      if (extend(w, site.b, active, savers, site.funded)) any = true
+      const project = proposal(w, site.b, site.funded)
+      if (project) projects.push(project)
       else site.done = true
     }
-    if (!any) break
+    const financed = new Set<Proposal>()
+    for (const { project, sponsor } of investmentBids(w, projects, savers)) {
+      if (financed.has(project) || sponsor.free < project.amount * 0.2) continue
+      if (commitExpansion(w, project, sponsor)) financed.add(project)
+    }
+    // An unsubscribed proposal must not block a smaller self-financed
+    // expansion at the same site. Exclusions last only this quarter.
+    for (const project of projects) {
+      if (!financed.has(project) && !commitExpansion(w, project))
+        project.funded.add(project.target)
+    }
+    if (!projects.length) break
   }
+}
+
+function investmentBids(
+  w: World,
+  projects: Proposal[],
+  savers: Record<string, Savers>,
+) {
+  const bids = []
+  for (const project of projects) {
+    const { b, f, amount, yieldRate } = project
+    if (yieldRate <= b.damage) continue
+    for (const id in savers) {
+      const home = w.factions[id]
+      if (home.bank!.crisis) continue
+      let risk = b.damage
+      if (id !== f.id) {
+        const trust = w.relations[relationKey(id, f.id)] ?? 0
+        if (
+          trust < 20 ||
+          marketAccess(w, id, f.id) === '全面禁輸' ||
+          w.wars.some(
+            (r) =>
+              (r.attacker === id && r.defender === f.id) ||
+              (r.defender === id && r.attacker === f.id),
+          )
+        )
+          continue
+        risk += Math.max(
+          0,
+          0.06 + (100 - trust) / 400 - home.values.trade / 1000,
+        )
+      }
+      for (const sponsor of savers[id].entries) {
+        if (sponsor.free < amount * 0.2) continue
+        const score =
+          yieldRate -
+          risk -
+          (w.bases[sponsor.site].bodyId === b.bodyId ? 0 : 0.035)
+        if (score > 0) bids.push({ project, sponsor, score })
+      }
+    }
+  }
+  return bids.sort(
+    (a, b) => b.score - a.score || b.sponsor.free - a.sponsor.free,
+  )
 }
