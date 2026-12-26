@@ -1,3 +1,4 @@
+import { economyScale } from './economyScale'
 import { efficiencyGrade } from '../data/efficiency'
 import { payLocals } from './invoices'
 import { staffingRatio } from './automation'
@@ -106,6 +107,8 @@ export function prepareServices(b: Base) {
   ]
   // Paid premium tiers compete for the same resources as ordinary orders.
   // Use a smooth willingness to pay beyond the basic service basket.
+  const scale = economyScale(b)
+  const standard = scale === 'outpost'
   const disposable = Math.max(
     0,
     (b.serviceDemand ?? 0) / Math.max(1e-9, pop * cpi * 0.022),
@@ -130,6 +133,22 @@ export function prepareServices(b: Base) {
     })
     const backlog = m.orders ? Math.max(0, 1 - m.served / m.orders) : 0
     const wage = b.businesses?.[name]?.wage
+    if (standard) {
+      // Quote one standard visit. Capacity and actual payments still use
+      // the staff, hours, insurance and cash available this month.
+      m.quality = 1
+      const hours = b.businesses?.[name]?.hours || 40
+      m.price =
+        ((wage || baseWage * cpi) /
+          visits(b, name, 1, hours) /
+          (1 - supplies)) *
+        (1 + markup)
+      m.need = pop * bases[i]
+      const residual = m.price * m.need * (i === 0 ? 1 - guarantee : 1)
+      total += residual
+      if (i < 3) essential += residual
+      continue
+    }
     const automation = efficiencyGrade(methodAutomation(b, name, 1))
     const field = i < 3 ? 'medicine' : 'navigation'
     const installed = b.equipment?.[name]?.levels
@@ -167,7 +186,7 @@ export function prepareServices(b: Base) {
   // communication and other needs. Release surplus to the remaining basket.
   // Spend surplus on discretionary services only. Orders are constrained
   // by cash and by a finite appetite even when automated providers cut prices.
-  if ((b.serviceDemand ?? 0) > total) {
+  if (scale === 'city' && (b.serviceDemand ?? 0) > total) {
     const surplus = (b.serviceDemand ?? 0) - total
     // Extra demand shifts toward affordable services with available places.
     // Baseline education, healthcare and child care are never substituted.
