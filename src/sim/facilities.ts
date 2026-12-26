@@ -360,7 +360,12 @@ export function nextInvestment(b: Base, f: Faction): Investment | undefined {
 
 // Existing equipment takes priority over expansion. Pay each resource in
 // proportion to the work possible with the scarcest input, once each month.
-export function operateFacilities(w: World, b: Base, f: Faction) {
+export function operateFacilities(
+  w: World,
+  b: Base,
+  f: Faction,
+  review = true,
+) {
   if (b.status === 'abandoned') return
   if (!b.unmanned) {
     if (b.kind === 'city') b.earthShare ??= cityShare(b)
@@ -407,6 +412,7 @@ export function operateFacilities(w: World, b: Base, f: Faction) {
     b.status === 'declining'
   )
     return
+  if (!review) return
   developFactories(w, b, f)
   const homes = nextHomes(b, f)
   if (homes) b.homesite = { ...homes, units: jobUnits(homes) }

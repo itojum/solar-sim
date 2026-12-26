@@ -1,4 +1,4 @@
-import { shipIds } from './shipIds'
+import { voyageIds } from './shipIds'
 import { landSavings } from './baggage'
 import { localTech } from './localTech'
 import { cruiseLimit } from '../orbit/drive'
@@ -119,7 +119,7 @@ export function checkVoyages(w: World) {
   // 遭難で船が消えることがあるので、処理の直前にIDで引き直す。
   const ports: string[] = []
   const passengers: string[] = []
-  for (const id of shipIds(w)) {
+  for (const id of voyageIds(w)) {
     const s = w.ships[id]
     if (!s) continue
     const r = s.route

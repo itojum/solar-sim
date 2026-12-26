@@ -1,3 +1,4 @@
+import { reviewNow } from './rotation'
 import { traceOrigins } from './origins'
 import { coverInventoryPayroll } from './credit'
 import { deliver } from './sales'
@@ -27,7 +28,7 @@ import { consumerIndex, postCpi } from './cpi'
 import { collectTradePeriod } from './dutyPolicy'
 import { reviewBasics, settleBasics } from './basicFacilities'
 import { allocateSubsidies } from './subsidies'
-import { recruit } from './labor'
+import { recruit, renewShifts } from './labor'
 import { refresh } from './economy'
 import { reviewFactories } from './industrialPolicy'
 import { reviewYard } from './yardBusiness'
@@ -319,7 +320,7 @@ function accumulate(
     row.last = day
   }
 }
-export function productionMonth(w: World) {
+export function productionMonth(w: World, cycle = 1) {
   fundAcademies(w)
   const rivals: Record<string, number> = {}
   const active: Base[] = []
@@ -364,7 +365,9 @@ export function productionMonth(w: World) {
     const owner = w.factions[b.ownerId]
     b.incomeRate = owner.budget?.nextIncomeRate ?? incomeRate
     prepareHouseholds(b, domestic, owner)
-    recruit(b, localTech(b, owner).automation)
+    const automation = localTech(b, owner).automation
+    if (reviewNow(b, w.day, cycle)) recruit(b, automation)
+    else renewShifts(b, automation)
     for (let i = 0; i < 5; i++) updateProductionCost(b, owner, i)
     manufacture(
       b,
