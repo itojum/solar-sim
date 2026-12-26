@@ -1,0 +1,187 @@
+// 2つの版の計算時間を同じマシンで比べ、結果をMarkdownで標準出力に書く。
+// 使い方と読み方は docs/verification.md を参照。
+import { fork } from "node:child_process";
+import { createHash } from "node:crypto";
+import { once } from "node:events";
+import { mkdtemp, rm } from "node:fs/promises";
+import { cpus } from "node:os";
+import { join, resolve } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { parseArgs } from "node:util";
+
+if (process.send) await measure(process.argv[2]);
+else await main();
+
+// メモリの状態が混ざらないよう、版ごとに別のプロセスで計算する。
+async function measure(bundle) {
+  const { createWorld, step } = await import(pathToFileURL(bundle).href);
+  process.on("message", ({ seed, days }) => {
+    const world = createWorld(seed);
+    const start = process.cpuUsage();
+    for (let i = 0; i < days; i++) step(world);
+    const { user, system } = process.cpuUsage(start);
+    process.send({
+      ms: (user + system) / 1000,
+      bases: Object.keys(world.bases).length,
+      ships: Object.keys(world.ships).length,
+      hash: createHash("sha256").update(JSON.stringify(world)).digest("hex"),
+    });
+  });
+  process.send("ready");
+}
+
+async function main() {
+  const { values } = parseArgs({
+    options: {
+      base: { type: "string" },
+      head: { type: "string", default: "." },
+      seeds: { type: "string", default: "2026,0,1,3" },
+      years: { type: "string", default: "10" },
+      rounds: { type: "string", default: "5" },
+      together: { type: "boolean", default: false },
+    },
+  });
+  if (!values.base) throw new Error("--base に比較元のフォルダを指定");
+  const seeds = values.seeds
+    .split(",")
+    .map((s) => (s.trim() ? Number(s) : NaN));
+  const years = Number(values.years);
+  const rounds = Number(values.rounds);
+  if (
+    new Set(seeds).size !== seeds.length ||
+    !seeds.every((n) => Number.isInteger(n) && n >= 0 && n <= 4294967295)
+  )
+    throw new Error("--seeds は重複のない0〜4294967295の整数で指定");
+  if (!(years > 0) || !Number.isInteger(rounds) || rounds < 1)
+    throw new Error("--years は正の数、--rounds は1以上の整数で指定");
+  const days = Math.round(years * 365.25);
+
+  const root = fileURLToPath(new URL("..", import.meta.url));
+  const out = await mkdtemp(join(root, "node_modules/.bench-"));
+  const children = [];
+  try {
+    const start = async (name, dir) => {
+      const bundle = await bundleStep(resolve(dir), join(out, name));
+      const child = fork(fileURLToPath(import.meta.url), [bundle]);
+      children.push(child);
+      await reply(child);
+      return (seed, length = days) => {
+        const result = reply(child);
+        child.send({ seed, days: length });
+        return result;
+      };
+    };
+    const base = await start("base", values.base);
+    const head = await start("head", values.head);
+    // 最適化が効く前の遅い1回を、測定に含めない。
+    if (!values.together)
+      for (const run of [base, head]) await run(seeds[0], Math.min(days, 3652));
+
+    const rows = [];
+    for (const seed of seeds) {
+      const pairs = [];
+      for (let i = 0; i < rounds; i++) {
+        let a, b;
+        if (values.together)
+          [a, b] = await Promise.all([base(seed), head(seed)]);
+        else if (i % 2) {
+          b = await head(seed);
+          a = await base(seed);
+        } else {
+          a = await base(seed);
+          b = await head(seed);
+        }
+        pairs.push([a, b]);
+        console.error(
+          `seed ${seed} ${i + 1}/${rounds} ${percent(b.ms / a.ms)}`,
+        );
+      }
+      rows.push({ seed, pairs });
+    }
+    console.log(report(rows, { years, rounds, together: values.together }));
+  } finally {
+    for (const child of children) child.kill();
+    await rm(out, { recursive: true, force: true });
+  }
+}
+
+async function reply(child) {
+  const stop = new AbortController();
+  const { signal } = stop;
+  try {
+    return await Promise.race([
+      once(child, "message", { signal }).then(([message]) => message),
+      once(child, "exit", { signal }).then(([code]) => {
+        throw new Error("計算のプロセスが終了した（終了コード " + code + "）");
+      }),
+    ]);
+  } finally {
+    stop.abort();
+  }
+}
+
+async function bundleStep(dir, outDir) {
+  const { build } = await import("vite");
+  await build({
+    root: dir,
+    configFile: false,
+    logLevel: "error",
+    publicDir: false,
+    build: {
+      ssr: "src/sim/index.ts",
+      outDir,
+      rollupOptions: { output: { entryFileNames: "sim.mjs" } },
+    },
+  });
+  return join(outDir, "sim.mjs");
+}
+
+function median(list) {
+  const sorted = [...list].sort((a, b) => a - b);
+  const middle = sorted.length >> 1;
+  return sorted.length % 2
+    ? sorted[middle]
+    : (sorted[middle - 1] + sorted[middle]) / 2;
+}
+
+function percent(ratio) {
+  const value = (ratio - 1) * 100;
+  return (value < 0 ? "−" : "+") + Math.abs(value).toFixed(1) + "%";
+}
+
+function report(rows, { years, rounds, together }) {
+  const seconds = (list) => (median(list.map((r) => r.ms)) / 1000).toFixed(2);
+  const change = (a, b) => (a === b ? `${a}` : `${a} → ${b}`);
+  const medians = [];
+  const lines = rows.map(({ seed, pairs }) => {
+    const ratios = pairs.map(([a, b]) => b.ms / a.ms);
+    const ratio = median(ratios);
+    medians.push(ratio);
+    const [a, b] = pairs[0];
+    return `| ${[
+      seed,
+      seconds(pairs.map((p) => p[0])),
+      seconds(pairs.map((p) => p[1])),
+      `**${percent(ratio)}**`,
+      `${percent(Math.min(...ratios))}〜${percent(Math.max(...ratios))}`,
+      change(a.bases, b.bases),
+      change(a.ships, b.ships),
+      a.hash === b.hash ? "同じ" : "変化",
+    ].join(" | ")} |`;
+  });
+  const mean = Math.exp(
+    medians.reduce((sum, r) => sum + Math.log(r), 0) / medians.length,
+  );
+  return [
+    `### ${years}年の計算時間: ${percent(mean)}`,
+    "",
+    "| シード | 比較元（秒） | 変更後（秒） | 差 | 各回の差の範囲 | 拠点数 | 船数 | 歴史 |",
+    "|---|---:|---:|---:|---:|---:|---:|---|",
+    ...lines,
+    "",
+    `CPU時間、${together ? "両版を同時に" : "両版を交互に"}${rounds}回ずつ。` +
+      "プラスは変更後が遅い。秒と差は中央値、見出しはシードごとの差の幾何平均。",
+    "",
+    `${cpus()[0]?.model.trim()}（${cpus().length}コア）、Node.js ${process.version}`,
+  ].join("\n");
+}
