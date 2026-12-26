@@ -267,7 +267,12 @@ it('requires enough forecast sales to cover overhead even after a price spike', 
   p.forecast![i] = 0
   developFactories(w, b, f)
   expect(b.factoryProjects).toHaveLength(0)
-  p.forecast![i] = 100
+  p.forecast![i] = 1
+  p.useTrend![i] = 0
+  developFactories(w, b, f)
+  expect(b.factoryProjects).toHaveLength(0)
+  p.forecast![i] = 1e9
+  p.useTrend![i] = 1e9
   developFactories(w, b, f)
   expect(b.factoryProjects[0]?.name).toBe(kiln)
 })

@@ -38,6 +38,8 @@ import {
 } from './factories'
 import {
   normal,
+  operatingAnchor,
+  stockPressure,
   products,
   productionRestriction,
   processRecipe,
@@ -74,8 +76,24 @@ function fullOverhead(scale: number, i: number, expansion: number) {
 function coversOverhead(b: Base, i: number, cost: number) {
   const p = b.plant!
   const scale = installed(b)
-  const sales = Math.min(scale * normal[i], p.forecast?.[i] ?? 0)
-  return sales * (p.price[i] - cost) >= fullOverhead(scale, i, 0)
+  // Once local production refills the bins, the next unit replaces
+  // locally made stock. Do not extrapolate the shortage or import freight.
+  const normalPrice =
+    operatingAnchor(products[i].price, cost, cost) * stockPressure(1, 0)
+  const price = Math.min(p.price[i] - (p.freight?.[i] ?? 0), normalPrice)
+  // Count actual use and orders first. Stock-outs hide some demand, so
+  // test the unproven part at the pilot fraction used for input bids.
+  const forecast = p.forecast?.[i] ?? 0
+  const observed =
+    (p.useTrend?.[i] ?? 0) +
+    (b.supplyOrders?.[i] ?? 0) +
+    (p.inquiries?.[i] ?? 0)
+  const sales = Math.min(
+    scale * normal[i],
+    forecast,
+    observed + 0.15 * Math.max(0, forecast - observed),
+  )
+  return sales * (price - cost) >= fullOverhead(scale, i, 0)
 }
 // While the sites already open wait for material, nobody starts a new building.
 // Repairing an empty one takes far less and can still go ahead.
