@@ -1,6 +1,7 @@
+import { usePages } from './Pages'
 import { Combo } from './Combo'
 import { useMemo, useState } from 'react'
-import { ArrowDown, ArrowUp, ChevronsUpDown, Orbit } from 'lucide-react'
+import { ArrowDown, ArrowUp, ChevronsUpDown } from 'lucide-react'
 import { moons, parentOf } from '../data/moons'
 import { environments } from '../data/environments'
 import { radius } from '../render/physical'
@@ -75,15 +76,17 @@ export function SatelliteAtlas({ w, initial = '', inspect }: Props) {
           : l - Number(r))
       )
     })
+  const { rows: shown, pager } = usePages(
+    visible,
+    '衛星',
+    [host, mode, sort.col, sort.sign].join('/'),
+  )
   const maxRadius = Math.max(1, ...visible.map((x) => radius[x.id]))
   const [hover, highlight] = useState('')
   const focus = visible.find((x) => x.id === hover)
   return (
     <section className="atlas">
       <div className="an-tools">
-        <strong>
-          <Orbit size={18} /> 衛星比較
-        </strong>
         <label>
           惑星圏
           <Combo value={host} onChange={(e) => filter(e.target.value)}>
@@ -119,6 +122,7 @@ export function SatelliteAtlas({ w, initial = '', inspect }: Props) {
         <span>
           {visible.length} / {ids.length} 衛星
         </span>
+        {pager}
       </div>
       {visible.length ? (
         <>
@@ -201,63 +205,61 @@ export function SatelliteAtlas({ w, initial = '', inspect }: Props) {
                 </tr>
               </thead>
               <tbody>
-                {visible.map(
-                  ({ id, parent, sites, pop, env, tech, missing }) => (
-                    <tr
-                      key={id}
-                      className={id === hover ? 'an-current' : ''}
-                      onClick={() => inspect?.(id)}
-                    >
-                      <td>
-                        <button>
-                          <i style={{ backgroundImage: thumbnail(id) }} />
-                          {names[id]}
-                        </button>
-                      </td>
-                      <td>{names[parent]}</td>
-                      <td>
-                        {(radius[id] * 2).toLocaleString('ja-JP', {
-                          maximumFractionDigits: 1,
-                        })}
-                      </td>
-                      <td>{periodLabel(id)}</td>
-                      <td>{env.temp}</td>
-                      <td>{env.gravity}</td>
-                      <td
-                        className={'tech-' + tech}
-                        title={
-                          missing
-                            ? '有人居住に不足　' + missing
-                            : '有人居住の環境条件を満たしています'
-                        }
-                      >
-                        {modes[tech]}
-                      </td>
-                      <td>
-                        {sites.length} / {bodies[id].slots}
-                      </td>
-                      <td>{amount(pop)}</td>
-                      {resources.map((key, k) => {
-                        const rate = bodies[id].yield[k]
-                        return (
-                          <td
-                            key={key}
-                            style={{
-                              background:
-                                'linear-gradient(90deg,' +
-                                colors[key] +
-                                '35 ' +
-                                Math.min(rate * 50, 100) +
-                                '%,transparent 0) bottom left / 100% 4px no-repeat',
-                            }}
-                          >
-                            {rate.toFixed(2)}
-                          </td>
-                        )
+                {shown.map(({ id, parent, sites, pop, env, tech, missing }) => (
+                  <tr
+                    key={id}
+                    className={id === hover ? 'an-current' : ''}
+                    onClick={() => inspect?.(id)}
+                  >
+                    <td>
+                      <button>
+                        <i style={{ backgroundImage: thumbnail(id) }} />
+                        {names[id]}
+                      </button>
+                    </td>
+                    <td>{names[parent]}</td>
+                    <td>
+                      {(radius[id] * 2).toLocaleString('ja-JP', {
+                        maximumFractionDigits: 1,
                       })}
-                    </tr>
-                  ),
-                )}
+                    </td>
+                    <td>{periodLabel(id)}</td>
+                    <td>{env.temp}</td>
+                    <td>{env.gravity}</td>
+                    <td
+                      className={'tech-' + tech}
+                      title={
+                        missing
+                          ? '有人居住に不足　' + missing
+                          : '有人居住の環境条件を満たしています'
+                      }
+                    >
+                      {modes[tech]}
+                    </td>
+                    <td>
+                      {sites.length} / {bodies[id].slots}
+                    </td>
+                    <td>{amount(pop)}</td>
+                    {resources.map((key, k) => {
+                      const rate = bodies[id].yield[k]
+                      return (
+                        <td
+                          key={key}
+                          style={{
+                            background:
+                              'linear-gradient(90deg,' +
+                              colors[key] +
+                              '35 ' +
+                              Math.min(rate * 50, 100) +
+                              '%,transparent 0) bottom left / 100% 4px no-repeat',
+                          }}
+                        >
+                          {rate.toFixed(2)}
+                        </td>
+                      )
+                    })}
+                  </tr>
+                ))}
               </tbody>
             </table>
           </div>

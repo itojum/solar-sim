@@ -29,6 +29,7 @@ import {
   Crown,
   Feather,
   Compass,
+  ChevronRight,
 } from 'lucide-react'
 import type { HistoryEvent, World, Faction } from '../sim/types'
 import { bodyNames } from '../sim/core'
@@ -44,9 +45,8 @@ const unitPrice = new Intl.NumberFormat('ja-JP', {
 })
 export function unitCredits(value: number, rate: number) {
   const n = value * rate
-  return Math.abs(n) >= 10000 || (n !== 0 && Math.abs(n) < 0.01)
-    ? creditAmount(n)
-    : unitPrice.format(n)
+  if (Math.abs(n) < 0.005) return '0'
+  return Math.abs(n) >= 1000 ? creditAmount(n) : unitPrice.format(n)
 }
 export const amount = compactAmount
 export const names = bodyNames
@@ -112,6 +112,7 @@ export function EventLine({
     <button
       className="event"
       onClick={() => jump(e)}
+      title={label ?? eventText(e.text)}
       data-grouped={label ? true : undefined}
     >
       <time>{date(e.day)}</time>
@@ -120,6 +121,7 @@ export function EventLine({
         {tag}
       </span>
       <div>{label ?? eventText(e.text)}</div>
+      <ChevronRight size={15} className="eventGo" aria-hidden="true" />
     </button>
   )
 }

@@ -4,42 +4,12 @@ import { Search, X } from 'lucide-react'
 import type { HistoryEvent, World } from '../sim/types'
 import { eventText, summary, timeline, type Batch } from '../worker/history'
 import { Combo } from './Combo'
+import { Pager } from './Pages'
 import { date, events, EventLine, names, planets } from './common'
 import './history.css'
 
 type Jump = { jump: (e: HistoryEvent) => void }
-const size = 60
-
-function Pager({
-  page,
-  count,
-  setPage,
-}: {
-  page: number
-  count: number
-  setPage: (v: number) => void
-}) {
-  if (count <= size) return null
-  return (
-    <div className="an-tools an-pages">
-      <button
-        className="an-action"
-        disabled={!page}
-        onClick={() => setPage(page - 1)}
-      >
-        前のページ
-      </button>
-      {page + 1} / {Math.ceil(count / size)}
-      <button
-        className="an-action"
-        disabled={(page + 1) * size >= count}
-        onClick={() => setPage(page + 1)}
-      >
-        次のページ
-      </button>
-    </div>
-  )
-}
+const size = 12
 
 export function HistoryDialog({
   title,
@@ -89,9 +59,11 @@ export function HistoryDialog({
         ))}
       </div>
       <Pager
+        label={title}
         page={page}
+        size={size}
         count={entries.length}
-        setPage={(n) => {
+        move={(n) => {
           scroll.current?.scrollTo(0, 0)
           setPage(n)
         }}
@@ -181,7 +153,8 @@ export function Chronicle({
     () => groups.reduce((sum, g) => sum + g.entries.length, 0),
     [groups],
   )
-  const list = useRef<HTMLDivElement>(null)
+  // A handful of entries needs no filters.
+  const few = !kind && !body && !needle && visible.length <= 10
   const current = Math.min(
     page,
     Math.max(0, Math.ceil(groups.length / size) - 1),
@@ -189,79 +162,88 @@ export function Chronicle({
 
   return (
     <>
-      <div className="an-tools">
-        <Combo
-          aria-label="出来事の種類"
-          value={kind}
-          onChange={(e) => {
-            setKind(e.target.value)
-            setPage(0)
-          }}
-        >
-          <option value="">すべての出来事</option>
-          <option value="important">重要</option>
-          <option value="conflict">戦争・講和</option>
-          <option value="sovereignty">独立・主権</option>
-          <option value="settlement">開拓の成否</option>
-          <option value="treaty">貿易協定</option>
-          <option value="economic">経済警戒・財政危機</option>
-          {Object.entries(events).map(([id, [name]]) => (
-            <option key={id} value={id}>
-              {name}
-            </option>
-          ))}
-        </Combo>
-        {!location && (
+      {!few && (
+        <div className="an-tools">
           <Combo
-            aria-label="天体"
-            value={body}
+            aria-label="出来事の種類"
+            value={kind}
             onChange={(e) => {
-              setBody(e.target.value)
+              setKind(e.target.value)
               setPage(0)
             }}
           >
-            <option value="">すべての天体</option>
-            {planets.map((id) => (
+            <option value="">すべての出来事</option>
+            <option value="important">重要</option>
+            <option value="conflict">戦争・講和</option>
+            <option value="sovereignty">独立・主権</option>
+            <option value="settlement">開拓の成否</option>
+            <option value="treaty">貿易協定</option>
+            <option value="economic">経済警戒・財政危機</option>
+            {Object.entries(events).map(([id, [name]]) => (
               <option key={id} value={id}>
-                {names[id]}
+                {name}
               </option>
             ))}
           </Combo>
-        )}
-        <label>
-          <Search size={16} />
-          <input
-            type="search"
-            aria-label="年表を検索"
-            placeholder="内容・日付を検索"
-            value={query}
-            onChange={(e) => {
-              setQuery(e.target.value)
-              setPage(0)
-            }}
-          />
-        </label>
-        <div className="an-switch" aria-label="記録のまとめ方">
-          {['年ごとに集約', '1件ずつ'].map((label, i) => (
-            <button
-              key={label}
-              aria-pressed={compact === (i === 0)}
-              onClick={() => {
-                setCompact(i === 0)
+          {!location && (
+            <Combo
+              aria-label="天体"
+              value={body}
+              onChange={(e) => {
+                setBody(e.target.value)
                 setPage(0)
               }}
             >
-              {label}
-            </button>
-          ))}
+              <option value="">すべての天体</option>
+              {planets.map((id) => (
+                <option key={id} value={id}>
+                  {names[id]}
+                </option>
+              ))}
+            </Combo>
+          )}
+          <label>
+            <Search size={16} />
+            <input
+              type="search"
+              aria-label="年表を検索"
+              placeholder="内容・日付を検索"
+              value={query}
+              onChange={(e) => {
+                setQuery(e.target.value)
+                setPage(0)
+              }}
+            />
+          </label>
+          <div className="an-switch" aria-label="記録のまとめ方">
+            {['年ごとに集約', '1件ずつ'].map((label, i) => (
+              <button
+                key={label}
+                aria-pressed={compact === (i === 0)}
+                onClick={() => {
+                  setCompact(i === 0)
+                  setPage(0)
+                }}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          <span>
+            出来事 {count.toLocaleString()}件
+            {groups.length < count
+              ? 'を' + groups.length.toLocaleString() + '行にまとめて表示'
+              : ''}
+          </span>
+          <Pager
+            label="年表"
+            page={current}
+            size={size}
+            count={groups.length}
+            move={setPage}
+          />
         </div>
-        <span>
-          {count.toLocaleString()} 件
-          {groups.length < count
-            ? ' ・ ' + groups.length.toLocaleString() + '行'
-            : ''}
-        </span>
-      </div>
+      )}
       {compact && kind === 'important' && (
         <p className="an-note">
           戦争・独立・開拓を優先表示します。日付順で見るには「1件ずつ」を選んでください。
@@ -270,20 +252,12 @@ export function Chronicle({
       {!groups.length && (
         <p className="an-empty">条件に一致する出来事がありません。</p>
       )}
-      <div ref={list} className="journalList">
+      <div className="journalList">
         <BatchRows
           jump={jump}
           groups={groups.slice(current * size, (current + 1) * size)}
         />
       </div>
-      <Pager
-        page={current}
-        count={groups.length}
-        setPage={(n) => {
-          setPage(n)
-          list.current?.scrollIntoView({ block: 'start' })
-        }}
-      />
     </>
   )
 }

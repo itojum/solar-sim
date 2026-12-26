@@ -1,6 +1,7 @@
 import type { Base, World } from '../sim/types'
 import { healthTech, type HealthTech } from '../sim/healthTech'
 import { creditAmount, headcount, percentPoints } from './credits'
+import { Part } from './Part'
 import './demography.css'
 
 const indicators = [
@@ -78,7 +79,7 @@ export function Health({ bases, w }: { bases: Base[]; w: World }) {
     )
   const money = (x: number) => creditAmount(x * (w.usdPerCr ?? 1)) + ' Cr'
   const years = (x: number) =>
-    observed ? (x / observed).toFixed(2) + ' 歳' : '―'
+    observed ? (x / observed).toFixed(1) + ' 歳' : '―'
   const parts = [
     ['医療普及率', served, '#55d9c4'],
     ['費用による未受診', Math.max(0, need - orders), '#eebb72'],
@@ -86,116 +87,115 @@ export function Health({ bases, w }: { bases: Base[]; w: World }) {
   ] as const
   return (
     <>
-      <section className="census">
-        <header>
-          <strong>医療・健康</strong>
-          <span>最新決算・30日間　居住人口 {headcount(residents)}</span>
-        </header>
-        <div className="ageStrip" aria-hidden>
-          {parts.map(([name, amt, color]) => (
-            <i
-              key={name}
-              style={{ background: color, width: (100 * amt) / need + '%' }}
-            />
-          ))}
-        </div>
-        <div className="ageLabels">
-          {parts.map(([name, amt, color]) => (
-            <div key={name}>
-              <span>
-                <i style={{ background: color }} />
-                {name}
-              </span>
-              <b>{percent(amt, need)}</b>
-            </div>
-          ))}
-        </div>
-        <p>
-          必要な医療の総量を100%として、利用できた分と受診できなかった分を示します。年齢や生活状況に応じて1人あたりの必要量が変化します。
-        </p>
-        <div className="censusGrid">
-          <div>
-            <span>平均寿命</span>
-            <b>{years(life)}</b>
-            <small>健康寿命　{years(healthy)}</small>
-          </div>
-          <div>
-            <span>医療施設の従業員</span>
-            <b>{headcount(workers)}</b>
-            <small>うち高度人材　{headcount(specialists)}</small>
-          </div>
-          <div>
-            <span>供給能力 / 必要量</span>
-            <b>{percent(capacity, need)}</b>
-            <small>余力のある拠点と不足する拠点を合算</small>
-          </div>
-        </div>
-      </section>
-      <section className="census">
-        <header>
-          <strong>医療保険と家計</strong>
-          <span>当期の適用条件と実績・30日間</span>
-        </header>
-        <div className="censusGrid">
-          <div>
-            <span>保障対象率</span>
-            <b>{percent(covered, residents)}</b>
-            <small>推定対象人口　{headcount(covered)}</small>
-          </div>
-          <div>
-            <span>医療保障率</span>
-            <b>{percent(benefit, covered)}</b>
-            <small>対象者が必要とする医療のうち保障する割合</small>
-          </div>
-          <div>
-            <span>医療保険料率</span>
-            <b>{percent(rate, residents)}</b>
-            <small>給与に対する保険料率</small>
-          </div>
-        </div>
-        <div className="censusGrid">
-          <div>
-            <span>医療費総額</span>
-            <b>{money(cost)}</b>
-            <small>自己負担　{money(Math.max(0, cost - payouts))}</small>
-          </div>
-          <div>
-            <span>医療保険給付</span>
-            <b>{money(payouts)}</b>
-            <small>医療費に占める割合　{percent(payouts, cost)}</small>
-          </div>
-          <div>
-            <span>医療保険料</span>
-            <b>{money(premiums)}</b>
-            <small>徴収額 − 給付額　{money(premiums - payouts)}</small>
-          </div>
-        </div>
-        <p>
-          保険給付は実際の診療分だけ支払い、保険料との差額は国の財政収支に反映されます。医療保障率は対象人口、保険料率は居住人口で加重平均します。
-        </p>
-      </section>
-      <section className="census">
-        <header>
-          <strong>現地の医療技術</strong>
-          <span>初期技術を0、最先端を100とした人口加重平均</span>
-        </header>
-        <div className="localLevels">
-          {indicators.map(([, name], i) => (
-            <div key={name}>
-              <span>{name}</span>
-              <b>{((100 * levels[i]) / residents).toFixed(1)}</b>
-              <progress
-                aria-label={name}
-                max={1}
-                value={levels[i] / residents}
+      <Part name="医療">
+        <section className="census">
+          <header>
+            <strong>医療・健康</strong>
+            <span>最新決算・30日間　居住人口 {headcount(residents)}</span>
+          </header>
+          <div className="ageStrip" aria-hidden>
+            {parts.map(([name, amt, color]) => (
+              <i
+                key={name}
+                style={{ background: color, width: (100 * amt) / need + '%' }}
               />
+            ))}
+          </div>
+          <div className="ageLabels">
+            {parts.map(([name, amt, color]) => (
+              <div key={name}>
+                <span>
+                  <i style={{ background: color }} />
+                  {name}
+                </span>
+                <b>{percent(amt, need)}</b>
+              </div>
+            ))}
+          </div>
+          <p>
+            必要な医療の総量を100%として、利用できた分と受診できなかった分を示します。年齢や生活状況に応じて1人あたりの必要量が変化します。
+          </p>
+          <div className="censusGrid">
+            <div>
+              <span>平均寿命</span>
+              <b>{years(life)}</b>
+              <small>健康寿命　{years(healthy)}</small>
             </div>
-          ))}
-        </div>
-        <p>
-          研究成果の現地への普及や設備の更新で技術が進みます。高度な治療の効果は医療の利用状況や医薬品の供給にも左右されます。
-        </p>
-      </section>
+            <div>
+              <span>医療施設の従業員</span>
+              <b>{headcount(workers)}</b>
+              <small>うち高度人材　{headcount(specialists)}</small>
+            </div>
+          </div>
+        </section>
+      </Part>
+      <Part name="医療保険・技術">
+        <section className="census">
+          <header>
+            <strong>医療保険と家計</strong>
+            <span>当期の適用条件と実績・30日間</span>
+          </header>
+          <div className="censusGrid">
+            <div>
+              <span>保障対象率</span>
+              <b>{percent(covered, residents)}</b>
+              <small>推定対象人口　{headcount(covered)}</small>
+            </div>
+            <div>
+              <span>医療保障率</span>
+              <b>{percent(benefit, covered)}</b>
+              <small>対象者が必要とする医療のうち保障する割合</small>
+            </div>
+            <div>
+              <span>医療保険料率</span>
+              <b>{percent(rate, residents)}</b>
+              <small>給与に対する保険料率</small>
+            </div>
+          </div>
+          <div className="censusGrid">
+            <div>
+              <span>医療費総額</span>
+              <b>{money(cost)}</b>
+              <small>自己負担　{money(Math.max(0, cost - payouts))}</small>
+            </div>
+            <div>
+              <span>医療保険給付</span>
+              <b>{money(payouts)}</b>
+              <small>医療費に占める割合　{percent(payouts, cost)}</small>
+            </div>
+            <div>
+              <span>医療保険料</span>
+              <b>{money(premiums)}</b>
+              <small>徴収額 − 給付額　{money(premiums - payouts)}</small>
+            </div>
+          </div>
+          <p>
+            保険給付は実際の診療分だけ支払い、保険料との差額は国の財政収支に反映されます。医療保障率は対象人口、保険料率は居住人口で加重平均します。
+          </p>
+        </section>
+        <section className="census">
+          <header>
+            <strong>現地の医療技術</strong>
+            <span>初期技術を0、最先端を100とした人口加重平均</span>
+          </header>
+          <div className="localLevels">
+            {indicators.map(([, name], i) => (
+              <div key={name}>
+                <span>{name}</span>
+                <b>{((100 * levels[i]) / residents).toFixed(1)}</b>
+                <progress
+                  aria-label={name}
+                  max={1}
+                  value={levels[i] / residents}
+                />
+              </div>
+            ))}
+          </div>
+          <p>
+            研究成果の現地への普及や設備の更新で技術が進みます。高度な治療の効果は医療の利用状況や医薬品の供給にも左右されます。
+          </p>
+        </section>
+      </Part>
     </>
   )
 }

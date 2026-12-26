@@ -1,3 +1,4 @@
+import { Note } from './Note'
 import { livingStandard } from '../sim/living'
 import type { Base } from '../sim/types'
 import { laborMetrics, laborTotals, pay } from './businessData'
@@ -67,11 +68,11 @@ export function Living({ bases, rate = 1 }: { bases: Base[]; rate?: number }) {
           雇用・賃金は未集計です。次回の決算後に表示します。
         </p>
       )}
-      <p>
+      <Note title="生活水準の計算方法">
         生活水準は水・食料・電力35点、生活物資20点、サービス5点、住居10点、設備10点、所得20点で、居住人口で加重平均します。所得は就業状況別に手取り賃金・配当・給付・家族内移転を合算し、物価と生活上の要求を考慮した購買力で評価します。生活必需品には実際の購入額も反映します。無人拠点は除きます。
         {!earned &&
           '所得を計算できない場合は、生活必需品・生活物資・住居の充足度で補います。'}
-      </p>
+      </Note>
     </section>
   )
 }
