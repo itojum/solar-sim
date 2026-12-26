@@ -56,6 +56,7 @@ import {
   prepareRegionalHouseholds,
   settleRegionalHouseholds,
 } from './regionalHouseholds'
+import { reserveMaterials } from './regionalMaterials'
 import { prepareRegionalFirms, reviewRegionalFirms } from './regionalFirms'
 import type { Base, World, TradeTotal } from './types'
 
@@ -426,12 +427,16 @@ function produce(w: World, cycle: number) {
       d,
     )
     if (d) distributeProduction(d)
+    const settleMaterials = d && reserveMaterials(d, owner)
     for (const b of sites) {
       if (d) learnLocalProduction(b)
       repairSites(b, owner)
       build(w, b, owner)
       buildFactory(w, b, owner)
       repairHomes(b)
+    }
+    settleMaterials?.()
+    for (const b of sites) {
       develop(w, b, owner)
       settleAcademy(b, owner.knowledge?.count.automation)
     }
