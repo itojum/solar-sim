@@ -1,3 +1,4 @@
+import { borrower } from './firmBranches'
 import { install } from './capital'
 import { extension } from './basicCatalog'
 import { material } from './materialId'
@@ -53,8 +54,9 @@ export function fundOrders(
   // Shares that paid for the building are not working capital.
   const wanted = Math.min(materials - cash, capacity - (x.raised ?? 0))
   if (!(wanted > 0.05 * materials)) return
-  const loan = Math.min(0.6 * wanted, projectCredit(b, f, name, false))
-  if (loan > 0) borrowForProject(b, f, name, loan, 16)
+  const site = borrower(b, name)
+  const loan = Math.min(0.6 * wanted, projectCredit(site, f, name, false))
+  if (loan > 0) borrowForProject(site, f, name, loan, 16)
   const sale = subscribe(w, f, wanted - loan, x.outside)
   if (sale.held) x.outside = sale.held
   x.reserves += loan + sale.paid

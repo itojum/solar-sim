@@ -69,7 +69,9 @@ it('orders hulls before a cargo is left behind, and no more than it needs', () =
   own.stock[copper] = 0
   own.target[copper] = 1000
   from.plant.price[copper] = 1
-  // The nearest spare hull is sent over from another port.
+  // Local construction takes priority when the yard has parts. Disable
+  // its slips to exercise the transfer of the nearest spare hull.
+  from.facilities[5].level = 0
   delete from.parked
   for (const id in w.bases) delete w.bases[id].shipOrders
   for (const id in w.ships) delete w.ships[id]
@@ -80,6 +82,7 @@ it('orders hulls before a cargo is left behind, and no more than it needs', () =
   w.lines = { [lineKey(from, moon, copper)]: l }
   planFleets(w)
   expect(coming()).toHaveLength(1)
+  expect(coming()[0].targetId).toBe(from.id)
   // Hulls on their way here are set against the need.
   coming()[0].delivery!.hull.maxMass = 1e6
   w.day += 30
