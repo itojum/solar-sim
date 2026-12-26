@@ -12,6 +12,26 @@ import { parseArgs } from 'node:util'
 if (process.send) await measure(process.argv[2])
 else await main()
 
+// Keep the original byte comparison. Separately detect changes confined to
+// the field order of Base and Plant, without sorting IDs or nested ledgers.
+function layoutHash(world) {
+  const sorted = (record) =>
+    Object.fromEntries(
+      Object.keys(record)
+        .sort()
+        .map((key) => [key, record[key]]),
+    )
+  const bases = {}
+  for (const [id, b] of Object.entries(world.bases)) {
+    const copy = sorted(b)
+    if (b.plant) copy.plant = sorted(b.plant)
+    bases[id] = copy
+  }
+  return createHash('sha256')
+    .update(JSON.stringify({ ...world, bases }))
+    .digest('hex')
+}
+
 // メモリの状態が混ざらないよう、版ごとに別のプロセスで計算する。
 async function measure(bundle) {
   const { createWorld, step } = await import(pathToFileURL(bundle).href)
@@ -24,6 +44,7 @@ async function measure(bundle) {
       ms: (user + system) / 1000,
       bases: Object.keys(world.bases).length,
       ships: Object.keys(world.ships).length,
+      layoutHash: layoutHash(world),
       hash: createHash('sha256').update(JSON.stringify(world)).digest('hex'),
     })
   })
@@ -173,7 +194,11 @@ function report(rows, { years, rounds, together }) {
       `${percent(Math.min(...ratios))}〜${percent(Math.max(...ratios))}`,
       change(a.bases, b.bases),
       change(a.ships, b.ships),
-      a.hash === b.hash ? '同じ' : '変化',
+      a.hash === b.hash
+        ? '同じ'
+        : a.layoutHash === b.layoutHash
+          ? '拠点・生産の属性順のみ'
+          : '変化',
     ].join(' | ')} |`
   })
   const mean = Math.exp(
