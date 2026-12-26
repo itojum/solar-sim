@@ -21,6 +21,9 @@ const fields: Record<number, { yearly: number; years: number }> = {
   14: { yearly: 2.3e7, years: 80 },
 }
 export const mined = Object.keys(fields).map(Number)
+// Everything taken from the ground, the ice or the air: water, metal, gases and
+// minerals. Power, food and fuel are made from these or grown.
+export const raw = [0, 1, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]
 // Mining before 2026, in years of the same output. Copper: 0.7 Gt at 23 Mt a year.
 const past = 30
 const earthLand = 1.49e8

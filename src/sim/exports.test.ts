@@ -1,3 +1,4 @@
+import { sellOutput } from './sales'
 import { expect, it } from 'vitest'
 import { advanceCargo, creditMonth, openBank } from './credit'
 import { START_DAY } from './core'
@@ -56,6 +57,12 @@ function shipped(w: World, town: Port, goodsCr: number) {
     contract: { item: copper, goodsCr: goodsCr * 0.6 },
     parcels: [{ contract: { item: copper, goodsCr: goodsCr * 0.4 } }],
   } as unknown as Ship
+  // The mine dug all of it.
+  sellOutput(town, '銅鉱山', [copper])
+  const books = town.enterpriseStock!
+  books.aboard = Array(40).fill(0)
+  books.transit = Array(40).fill(0)
+  books.aboard[copper] = books.transit[copper] = 100
   surveyExports(w)
 }
 

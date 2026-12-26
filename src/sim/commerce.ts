@@ -1,5 +1,7 @@
 import { shipIds } from './shipIds'
 import { efficiencyGrade } from '../data/efficiency'
+import { planFleets } from './fleetPlan'
+import { consign } from './sales'
 import { localTech, localFaction } from './localTech'
 import { hold, fillDepot, onboard } from './depot'
 import {
@@ -22,6 +24,7 @@ import {
   localFreight,
   type Port,
   depletion,
+  displaced,
 } from './portQuotes'
 import { renewResource } from './trade'
 import {
@@ -153,6 +156,7 @@ export function commerce(w: World): void {
   const ground = dueAgreements(w)
   clearMarket(w, ground)
   ordersByPort(w)
+  planFleets(w)
 }
 function clearMarket(w: World, ground: Agreement[]) {
   const ports: Port[] = []
@@ -447,13 +451,23 @@ function lot(
 ) {
   const { from, to, item } = order
   const f = w.factions[from.ownerId]
-  const net = to.plant.used[item] - to.plant.made[item]
+  // Goods that replace the port's own output make it produce less. Until then
+  // the ship is under way, so count on what it would replace meanwhile.
+  const own = displaced(to, item) > 0 ? to.plant.made[item] : 0
+  const net =
+    own > 0
+      ? Math.max(to.plant.used[item], own)
+      : to.plant.used[item] - to.plant.made[item]
   // Net withdrawals continue during the outbound trip. Never count the
   // same shipment twice or ship surplus that the destination will produce.
   const forecast = shortage(to, item, pending) + (net * days) / 30
   // What the store can take, the seller spare and the shipper finance.
   const most = Math.min(
-    to.plant.target[item] - stock(to, item) + (net * days) / 30 - pending,
+    to.plant.target[item] +
+      displaced(to, item) -
+      stock(to, item) +
+      (net * days) / 30 -
+      pending,
     maxQuantity(f, item),
     surplus(from, item),
     budget / Math.max(0.001, askPrice(from, item)),
@@ -540,6 +554,7 @@ function joinVoyage(
     load(from, empty(), cost)
     for (let i = 0; i < 5; i++) from.plant.stock[i] = from.stock[resources[i]]
     add(from, item, -quantity)
+    consign(from, item, quantity)
     h.mass = mass
     h.volume = volume
     if (ship.cost) ship.cost = combine(ship.cost, cost)
@@ -553,6 +568,7 @@ function joinVoyage(
       quantity,
       quantity * contract.unitPrice * retention(item, days) * (1 - risk) -
         contract.cost,
+      ship.returnRoute && ship.returnRoute.arrive - r.depart,
     )
     placeOrder(w, from, to, item, quantity, contract.unitPrice, parcel)
     return contract
@@ -660,6 +676,7 @@ function shipOrder(
   load(from, none, cost)
   for (let i = 0; i < 5; i++) from.plant.stock[i] = from.stock[resources[i]]
   add(from, item, -quantity)
+  consign(from, item, quantity)
   const ship = launch(w, 'cargo', f, from, r, to.id, cost)
   ship.trade = true
   assignFreighter(ship, plan, w)
@@ -671,7 +688,15 @@ function shipOrder(
       retention(item, r.arrive - r.depart) *
       (1 - risk) -
     contract.cost
-  recordShipment(w, from, to, item, quantity, expected)
+  recordShipment(
+    w,
+    from,
+    to,
+    item,
+    quantity,
+    expected,
+    plan.returnRoute.arrive - r.depart,
+  )
   placeOrder(w, from, to, item, quantity, contract.unitPrice, ship)
   ship.purpose =
     products[item].name +
@@ -820,6 +845,7 @@ export function loadBackhaul(w: World, ship: Ship) {
   load(from, empty(), cost)
   for (let i = 0; i < 5; i++) from.plant.stock[i] = from.stock[resources[i]]
   add(from, item, -quantity)
+  consign(from, item, quantity)
   if (item < 5) ship.cargo[resources[item]] = quantity
   ship.freighter = { ...h, leg: 'backhaul', ...productSize(item, quantity) }
   ship.contract = contract
@@ -861,7 +887,10 @@ function settle(
     const days = s.route ? s.route.arrive - s.route.depart : 0
     received = Math.min(
       c.quantity * retention(c.item, days),
-      Math.max(0, to.plant.target[c.item] - stock(to, c.item)),
+      Math.max(
+        0,
+        to.plant.target[c.item] + displaced(to, c.item) - stock(to, c.item),
+      ),
     )
     add(to, c.item, received)
     if (c.item < 5 && received > 0 && s.route) {
@@ -890,5 +919,6 @@ function settle(
     // Contracts signed before materials were recorded: charge every expense.
     c.materialsCr ??
       Math.max(0, c.cost - (c.procurement ?? c.cost) - (c.sharedCr ?? 0)),
+    c.quantity,
   )
 }

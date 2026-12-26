@@ -1,4 +1,5 @@
 import { efficiencyGrade, matchingEfficiency } from '../data/efficiency'
+import { plantLines } from './pitLines'
 import { foodCover } from './spoilage'
 import data from '../data/economy.json'
 import { localTech } from './localTech'
@@ -72,10 +73,7 @@ function automation(b: Base, f: Faction) {
 export function factoryUpkeep(b: Base, name: string) {
   const x = b.businesses?.[name]
   return (
-    0.15 *
-    plantSize(name) *
-    (1 + (x?.expansion ?? 0)) *
-    (0.3 + 0.7 * (x?.rate ?? 1))
+    0.15 * plantSize(name) * plantLines(b, x) * (0.3 + 0.7 * (x?.rate ?? 1))
   )
 }
 export function maintenanceUnits(b: Base) {

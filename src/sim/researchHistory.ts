@@ -1,3 +1,4 @@
+import { plantLines } from './pitLines'
 import type { World } from './types'
 import { methodGroups, retrofitRate } from './methods'
 import { YEAR } from './core'
@@ -40,7 +41,7 @@ export function researchSnapshot(w: World) {
     for (const name in b.equipment) {
       const shop = b.businesses?.[name]
       if (!shop || shop.state === '閉鎖') continue
-      const units = (b.industry ?? 1) * (1 + (shop.expansion ?? 0))
+      const units = (b.industry ?? 1) * plantLines(b, shop)
       capacity += units
       const levels = b.equipment[name].levels
       if (

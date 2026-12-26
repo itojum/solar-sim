@@ -1,4 +1,5 @@
 import { efficiencyGrade } from '../data/efficiency'
+import { plantLines } from './pitLines'
 import { diggingAt } from './ore'
 import { localTech } from './localTech'
 import { methodAutomation } from './methods'
@@ -121,7 +122,7 @@ function payrollRate(b: Base, name: string) {
   const basis =
     payrollBase(name) *
     installed(b) *
-    (1 + (shop.expansion ?? 0)) *
+    plantLines(b, shop) *
     Math.max(0.1, shop.rate)
   return basis > 0 ? shop.payroll / basis : 0
 }

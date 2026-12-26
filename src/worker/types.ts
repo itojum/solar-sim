@@ -31,6 +31,8 @@ export type Save = {
   closings?: import('./periods').Closing[]
   average?: import('./periods').PeriodReport
   version: 1 | 2 | 3
+  // A missing plant in a current save can be awaiting its first closing.
+  preserveAccounts?: boolean
   techFields?: number
   fraction?: number
   // `npm run simulate` が書き出したときの、計算コードの識別子。
