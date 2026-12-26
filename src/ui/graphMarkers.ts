@@ -17,29 +17,71 @@ export const useMarkers = () => useContext(Markers)
 
 type Point = { e: HistoryEvent; topic: Topic }
 
+// At most this many turning points are marked in the shown period.
+export const markLimit = 12
+
+// How much an event changes the course of a country. Recurring notices, such
+// as economic warnings, treaty changes and signs of unrest, stay in the
+// chronicle and get no mark.
+export function importance(e: HistoryEvent) {
+  const t = e.text
+  switch (e.kind) {
+    case 'independence':
+    case 'capture':
+      return 3
+    case 'war':
+      return 2
+    case 'peace':
+    case 'colony':
+      return 1
+    case 'crisis':
+      if (/債務を再編|財政危機/.test(t)) return 2
+      return /放棄された/.test(t) ? 1 : 0
+    case 'diplomacy':
+    case 'intervention':
+      if (turningPoint(e) === 'sovereignty') return 3
+      return t.includes('再入植') ? 1 : 0
+    default:
+      return 0
+  }
+}
+
 export function graphEvents(w: World, years: number, subject?: string) {
   const start = years ? w.day - years * YEAR : -Infinity
   const local = subject ? w.bases[subject] : undefined
-  const points: Point[] = []
+  const manual: Point[] = []
+  const found: (Point & { weight: number })[] = []
   for (let i = w.chronicle.length - 1; i >= 0; i--) {
     const e = w.chronicle[i]
     if (e.day < start) break
-    const topic = intervention(e) ? 'intervention' : turningPoint(e)
-    if (!topic) continue
-    if (
-      subject &&
-      topic !== 'intervention' &&
-      e.bodyId !== subject &&
-      !e.actors.includes(subject) &&
-      !(
-        local &&
-        (local.bodyId === e.bodyId || e.actors.includes(local.ownerId))
-      )
-    )
+    if (intervention(e)) {
+      manual.push({ e, topic: 'intervention' })
       continue
-    points.push({ e, topic })
+    }
+    const topic = turningPoint(e)
+    let weight = topic ? importance(e) : 0
+    if (!topic || !weight) continue
+    if (subject && e.bodyId !== subject && !e.actors.includes(subject)) {
+      // What happens nearby or to its country matters less to a base.
+      if (
+        !local ||
+        (local.bodyId !== e.bodyId && !e.actors.includes(local.ownerId))
+      )
+        continue
+      weight--
+      if (!weight) continue
+    }
+    found.push({ e, topic, weight })
   }
-  return points.reverse()
+  // The most important ones, and the latest among equals.
+  const shown = found
+    .toSorted((a, b) => b.weight - a.weight || b.e.day - a.e.day)
+    .slice(0, markLimit)
+  const points = [...manual, ...shown.map(({ e, topic }) => ({ e, topic }))]
+  return {
+    points: points.sort((a, b) => a.e.day - b.e.day),
+    omitted: found.length - shown.length,
+  }
 }
 
 const priority: Record<Topic, number> = {
