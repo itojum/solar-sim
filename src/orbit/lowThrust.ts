@@ -63,7 +63,12 @@ function guidance(x: Vec3, v: Vec3, y: Vec3, w: Vec3, days: number) {
     days,
   )
   const height = spline(x[2], y[2], v[2], w[2], days)
+  // The RK4 midpoint is visited twice. Only the command is independent
+  // of the changing position and mass, and only on this guidance curve.
+  let lastTime = NaN
+  let command: Vec3
   return (t: number): Vec3 => {
+    if (t === lastTime) return command
     const [r, dr, ddr] = radius(t),
       [theta, o, do2] = angle(t),
       [z, , ddz] = height(t)
@@ -72,8 +77,27 @@ function guidance(x: Vec3, v: Vec3, y: Vec3, w: Vec3, days: number) {
       g = -mu / (r * r + z * z) ** 1.5
     const radial = ddr - r * (o * o + g),
       tangent = 2 * dr * o + r * do2
-    return [radial * c - tangent * s, radial * s + tangent * c, ddz - z * g]
+    lastTime = t
+    command = [radial * c - tangent * s, radial * s + tangent * c, ddz - z * g]
+    return command
   }
+}
+
+// Preserve the pairwise sums of the four RK stages without allocating
+// three intermediate vectors for each position and velocity update.
+function rkStep(
+  x: Vec3,
+  a: Vec3,
+  b: Vec3,
+  c: Vec3,
+  d: Vec3,
+  scale: number,
+): Vec3 {
+  return [
+    x[0] + scale * (a[0] + d[0] + 2 * (b[0] + c[0])),
+    x[1] + scale * (a[1] + d[1] + 2 * (b[1] + c[1])),
+    x[2] + scale * (a[2] + d[2] + 2 * (b[2] + c[2])),
+  ]
 }
 
 // RK4. State in AU, days and kg. F = m a and dm/dt = -F / v_exhaust.
@@ -125,8 +149,8 @@ export function integrate(
     // Also bound the gap between sampled points near the exclusion zone.
     if (closest <= solarExclusionAU + (h * Math.max(norm(u), norm(vd))) / 2)
       return null
-    p = plus(p, plus(plus(u, vd, 1), plus(vb, vc, 1), 2), h / 6)
-    u = plus(u, plus(plus(a.a, e.a, 1), plus(b.a, c.a, 1), 2), h / 6)
+    p = rkStep(p, u, vb, vc, vd, h / 6)
+    u = rkStep(u, a.a, b.a, c.a, e.a, h / 6)
     m -= (h * (a.loss + 2 * b.loss + 2 * c.loss + e.loss)) / 6
   }
   samples.push({ t: days, p, v: u })
@@ -265,21 +289,15 @@ export function verifyCruise(r: Route) {
 // estimate first. Never use the estimate as an accepted trajectory.
 type Proposal = { depart: number; days: number; dv: number }
 function screen(
-  from: string,
+  r: Vec3,
+  origin: Vec3,
   to: string,
   depart: number,
   days: number,
   d: Drive,
 ) {
-  const r = position(from, depart),
-    y = position(to, depart + days)
-  const steer = guidance(
-    r,
-    velocity(from, depart),
-    y,
-    velocity(to, depart + days),
-    days,
-  )
+  const y = position(to, depart + days)
+  const steer = guidance(r, origin, y, velocity(to, depart + days), days)
   let dv = 0
   for (let i = 0; i <= 12; i++) {
     const a = norm(steer((days * i) / 12)) * kmPerSec
@@ -307,9 +325,12 @@ function proposals(
   const saved = cache.get(key)
   if (saved) return saved
   const rows: Proposal[] = []
+  const r = position(from, depart),
+    origin = velocity(from, depart)
   for (const factor of [1, 1.55, 2.1]) {
     const offer = screen(
-      from,
+      r,
+      origin,
       to,
       depart,
       Math.round(transfer * factor),
