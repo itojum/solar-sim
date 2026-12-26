@@ -47,6 +47,7 @@ import {
   relationKey,
   bodies,
 } from '../sim/core'
+import { axes, axisKeys } from '../data/values'
 import { names, planets, amount, goods, colors, FlagName } from './common'
 import { elementsAt, position, orbitalPeriod } from '../orbit'
 import { FleetPanel } from './FleetPanel'
@@ -529,7 +530,7 @@ export function Detail({
           </Combo>
         </div>
         <div className="asideFoot">
-          <button className="primary" onClick={intervene}>
+          <button className="outline interveneButton" onClick={intervene}>
             <Sparkles size={19} />
             介入する
           </button>
@@ -658,7 +659,7 @@ export function Detail({
         {tab === 0 && showAccounts && (
           <button className="openStats" onClick={showAccounts}>
             <ChartNoAxesCombined />
-            天体GDP　
+            天体GDP{' '}
             {w.bodyAccounts?.[body]
               ? creditAmount(w.bodyAccounts[body].gdp * (w.usdPerCr ?? 1)) +
                 ' Cr / 年'
@@ -848,22 +849,54 @@ export function Detail({
             <>
               <h3>
                 <Flag />
-                勢力一覧
+                勢力一覧<span>名目GDPの大きい順</span>
               </h3>
               {Object.values(w.factions)
                 .filter((x) => !x.mergedInto)
-                .map((x) => (
+                .map((x) => ({
+                  x,
+                  bases: Object.values(w.bases).filter(
+                    (b) => b.ownerId === x.id && b.status !== 'abandoned',
+                  ),
+                  gdp: x.accounts?.gdp,
+                  war: w.wars.some(
+                    (a) => a.attacker === x.id || a.defender === x.id,
+                  ),
+                }))
+                .sort((a, b) => (b.gdp ?? 0) - (a.gdp ?? 0))
+                .map(({ x, bases, gdp, war }) => (
                   <button
                     key={x.id}
                     onClick={() => findFaction(x.id)}
-                    className="factionRow"
+                    className="factionRow factionCard"
                   >
                     <FlagName f={x} />
                     <time>
+                      {war && <em>交戦中 ・ </em>}
                       {x.overlordId ? '属国 ・ ' : ''}
-                      {names[w.bases[x.capitalId].bodyId]}
+                      首都 {names[w.bases[x.capitalId].bodyId]}
                     </time>
                     <ChevronRight />
+                    <small>
+                      <span>
+                        人口{' '}
+                        <b>
+                          {amount(bases.reduce((n, b) => n + b.population, 0))}
+                          人
+                        </b>
+                      </span>
+                      <span>
+                        GDP{' '}
+                        <b>
+                          {gdp == null
+                            ? '集計前'
+                            : creditAmount(gdp * (w.usdPerCr ?? 1)) + ' Cr/年'}
+                        </b>
+                      </span>
+                      <span>
+                        拠点 <b>{bases.length}</b>
+                      </span>
+                    </small>
                   </button>
                 ))}
             </>
@@ -895,12 +928,41 @@ export function Detail({
                   <ChevronRight />
                 </button>
               )}
-              <Stats
-                data={Object.values(f.values).map((v, i) => [
-                  ['拡張', '交易', '軍事', '自治'][i],
-                  v.toFixed(0),
-                ])}
-              />
+              <h3>
+                国の気質<span>中間からの傾き（最大100）</span>
+              </h3>
+              <div className="traitList">
+                {axisKeys.map((key) => {
+                  const v = f.values[key]
+                  const lean = Math.round(Math.abs(v - 50) * 2)
+                  return (
+                    <div key={key}>
+                      <span className={v < 50 && lean ? 'on' : ''}>
+                        {axes[key].low}
+                      </span>
+                      <i aria-hidden="true">
+                        <i
+                          style={{
+                            background: f.color,
+                            left: Math.min(50, v) + '%',
+                            width: Math.abs(v - 50) + '%',
+                          }}
+                        />
+                      </i>
+                      <span className={v > 50 && lean ? 'on' : ''}>
+                        {axes[key].high}
+                      </span>
+                      <b>
+                        {lean
+                          ? (v < 50 ? axes[key].low : axes[key].high) +
+                            '寄り ' +
+                            lean
+                          : '中間'}
+                      </b>
+                    </div>
+                  )
+                })}
+              </div>
               <div className="pair">
                 国家GDP（最新30日）
                 <b>
@@ -955,7 +1017,7 @@ export function Detail({
               )}
               <h3>
                 <Network />
-                外交関係
+                外交関係<span>友好度（−100〜+100）</span>
               </h3>
               {Object.values(w.factions)
                 .filter((x) => x !== f && !x.mergedInto)
@@ -973,7 +1035,20 @@ export function Detail({
                           [a.attacker, a.defender].includes(f.id),
                       )
                         ? '交戦中'
-                        : w.relations[relationKey(f.id, x.id)]?.toFixed(0)}
+                        : (() => {
+                            const v = Math.round(
+                              w.relations[relationKey(f.id, x.id)] ?? 0,
+                            )
+                            return (
+                              (v >= 40
+                                ? '友好 '
+                                : v <= -40
+                                  ? '険悪 '
+                                  : '中立 ') +
+                              (v > 0 ? '+' : v < 0 ? '−' : '') +
+                              Math.abs(v)
+                            )
+                          })()}
                     </time>
                   </button>
                 ))}
@@ -992,7 +1067,7 @@ export function Detail({
         {tab === 4 && <Elements body={body} day={w.day} />}
       </div>
       <div className="asideFoot">
-        <button className="primary" onClick={intervene}>
+        <button className="outline interveneButton" onClick={intervene}>
           <Sparkles size={19} />
           介入する
         </button>

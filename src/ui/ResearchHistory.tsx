@@ -1,6 +1,7 @@
 import { NationalPopulation } from './NationalPopulation'
-import { useRef, useState, useMemo, useEffect } from 'react'
-import uPlot from 'uplot'
+import { useState, useMemo } from 'react'
+import { LineChart } from './LineChart'
+import { MetricPicker } from './MetricPicker'
 import type { Save } from '../worker/types'
 import { START_DAY } from '../sim/core'
 import {
@@ -8,9 +9,7 @@ import {
   populationFlows,
   healthFlows,
 } from '../sim/researchHistory'
-import { date } from './common'
 import { headcount, percentPoints } from './credits'
-import { useMarkers } from './graphMarkers'
 import './research.css'
 
 const researchLabels = [
@@ -19,6 +18,18 @@ const researchLabels = [
   '新方式の稼働率',
   '使用した財の輸送費率',
   '輸入額対GDP比',
+]
+const populationLabels = [
+  '自然増減',
+  '純移動',
+  '出生',
+  '死亡',
+  '転入',
+  '転出',
+  '65歳以上の割合',
+  '平均寿命',
+  '健康寿命',
+  '年齢調整死亡率',
 ]
 const researchNotes = [
   '研究所の実雇用人数。大学教員は含みません。',
@@ -47,6 +58,14 @@ const healthNotes = [
   '直近360日間の死亡を年換算し、決算時人口1,000人あたりで示します。封鎖と欠乏による死亡を含みます。',
   '2026年の年齢構成を基準にそろえた年間死亡率です。',
 ]
+// Every move leaves one settlement and reaches another. Summed over the whole
+// system both sides are the same people, apart from those still in transit.
+const worldwide = (labels: string[]) =>
+  labels.flatMap((label, i) =>
+    label === '純移動' || label === '転出'
+      ? []
+      : [{ i, label: label === '転入' ? '移動者数' : label }],
+  )
 type HistoryProps = {
   health?: boolean
   population?: boolean
@@ -91,22 +110,15 @@ function MetricHistory({
   scope,
   id,
 }: HistoryProps) {
-  const labels = health
-    ? healthLabels
-    : population
-      ? [
-          '自然増減',
-          '純移動',
-          '出生',
-          '死亡',
-          '転入',
-          '転出',
-          '65歳以上の割合',
-          '平均寿命',
-          '健康寿命',
-          '年齢調整死亡率',
-        ]
-      : researchLabels
+  const choices =
+    population && scope === 'world'
+      ? worldwide(populationLabels)
+      : (health
+          ? healthLabels
+          : population
+            ? populationLabels
+            : researchLabels
+        ).map((label, i) => ({ i, label }))
   const note = health
     ? healthNotes
     : population
@@ -115,19 +127,19 @@ function MetricHistory({
           '転入から転出を引いた人数。',
           '出生数。',
           '封鎖・欠乏による死亡を含む死亡数。',
-          '入植・避難を含む到着人数。',
-          '観光を除く出発人数。',
+          scope === 'world'
+            ? '拠点間を移動して到着した人数。入植・避難・国内の移動を含みます。'
+            : '入植・避難を含む到着人数。国内・天体内の拠点間の移動も含みます。',
+          '観光を除く出発人数。国内・天体内の拠点間の移動も含みます。',
           '総人口に占める高齢者の割合。',
           '現在の年齢別死亡率が続くと仮定した出生時の平均余命。拠点ごとの推計を人口で加重平均します。',
           '健康に生活できる年数の推計。各拠点の推計を人口で加重平均します。',
           '各地の年齢構成を同一の基準に揃えた年間死亡率（千人あたり）。',
         ]
       : researchNotes
-  const [metric, choose] = useState(0)
+  const [choice, choose] = useState(0)
+  const { i: metric, label: title } = choices[choice]
   const percentage = population ? metric === 6 : metric !== 0
-  const [hover, set] = useState<number>()
-  const el = useRef<HTMLDivElement>(null)
-  const plugins = useMarkers()
   const rows = useMemo(
     () =>
       save.series.flatMap((s) =>
@@ -146,11 +158,25 @@ function MetricHistory({
       ),
     [save.series, scope, id, population, health],
   )
-  const value = (row?: (typeof rows)[number]) =>
-    health && metric === 6 && row && row.day - START_DAY < 360
-      ? null
-      : (row?.values[metric] ?? null)
-  const at = rows[hover ?? -1] ?? rows.at(-1)
+  const { days, lines } = useMemo(
+    () => ({
+      days: rows.map((r) => r.day),
+      lines: [
+        {
+          key: title,
+          name: title,
+          label: title,
+          color: '#61dcff',
+          values: rows.map((row) =>
+            health && metric === 6 && row.day - START_DAY < 360
+              ? null
+              : (row.values[metric] ?? null),
+          ),
+        },
+      ],
+    }),
+    [rows, metric, health, title],
+  )
   const format = (x?: number | null) =>
     x == null
       ? '—'
@@ -163,55 +189,19 @@ function MetricHistory({
           : percentage
             ? percentPoints(x)
             : headcount(x)
-  useEffect(() => {
-    const root = el.current
-    if (!root || rows.length < 2) return
-    const size = () => ({ width: Math.max(20, root.clientWidth), height: 300 })
-    const axis = { stroke: '#95adc0', grid: { stroke: '#20364b' } }
-    const chart = new uPlot(
-      {
-        ...size(),
-        plugins,
-        legend: { show: false },
-        scales: { x: { time: false } },
-        axes: [
-          { ...axis, space: 112, values: (_, xs) => xs.map((x) => date(x)) },
-          {
-            ...axis,
-            size: 90,
-            values: (_, ys) => ys.map((x) => format(x)),
-          },
-        ],
-        series: [
-          {},
-          {
-            label: labels[metric],
-            stroke: '#61dcff',
-            fill: '#61dcff12',
-            width: 2,
-            points: { show: rows.length < 12 },
-          },
-        ],
-        hooks: { setCursor: [(p) => set(p.cursor.idx ?? undefined)] },
-      },
-      [rows.map((r) => r.day), rows.map(value)],
-      root,
-    )
-    const watcher = new ResizeObserver(() => chart.setSize(size()))
-    watcher.observe(root)
-    return () => {
-      watcher.disconnect()
-      chart.destroy()
-    }
-  }, [rows, metric, plugins, percentage, population, health])
+  const years = health
+    ? metric === 4 || metric === 5
+    : population && (metric === 7 || metric === 8)
+  const mille = health ? metric > 5 : population && metric === 9
+  const suffix = mille ? '‰' : years ? '年' : health || percentage ? '%' : ''
   return (
-    <section className="rs ctBox">
-      <nav>
-        {labels.map((x, i) => (
-          <button key={x} aria-pressed={i === metric} onClick={() => choose(i)}>
-            {x}
-          </button>
-        ))}
+    <section className="rs">
+      <div className="an-tools chartTools">
+        <MetricPicker
+          labels={choices.map((c) => c.label)}
+          value={choice}
+          onChange={choose}
+        />
         {health && scope === 'world' && (
           <a
             className="sampleReport"
@@ -222,15 +212,26 @@ function MetricHistory({
             医療改定前後の200年間を比較 ↗
           </a>
         )}
-      </nav>
-      <h3>
-        {labels[metric]}　{format(value(at))} <time>{at && date(at.day)}</time>
-      </h3>
-      {rows.length < 2 ? (
-        <p>決算2期分の記録が揃うとグラフを表示します。</p>
-      ) : (
-        <div ref={el} />
-      )}
+      </div>
+      <LineChart
+        title={title + 'の推移'}
+        unit={
+          suffix === '‰'
+            ? '1,000人あたり（‰）'
+            : suffix || (population ? '人 / 直近12期' : '人')
+        }
+        days={days}
+        lines={lines}
+        format={format}
+        suffix={suffix}
+        integer={!suffix}
+        points={suffix === '%'}
+        close={years || mille}
+        gap={
+          health && metric === 6 ? '最初の12期は算出に足りません' : undefined
+        }
+        waiting="決算2期分の記録が揃うとグラフを表示します。"
+      />
       <small>
         {note[metric]} {health && metric < 4 && '各決算の直近30日分です。'}
         {health && metric === 6 && '最初の12期がそろうまで表示されません。'}

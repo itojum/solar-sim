@@ -1,7 +1,8 @@
 import { payFunds } from './equity'
 import { remit, settleMerchants } from './invoices'
 import { reconcile, type Audit } from './nationalAccounts'
-import { blend, realUnits } from './quality'
+import { linkYear, realPrices, recordVolumes } from './chain'
+import { blend, realUnits, realValue } from './quality'
 import { localTech } from './localTech'
 import { build, repairSites } from './facilities'
 import { repairHomes } from './building'
@@ -372,7 +373,7 @@ function benchmarkServices(w: World) {
     return units > 0 ? value / units : standardServicePrices[i]
   })
 }
-export function serviceVolume(b: Base, prices: number[]) {
+export function serviceVolume(b: Base, prices: number[], research = 1) {
   const market = b.serviceMarket
   let volume = 0
   if (market)
@@ -381,7 +382,10 @@ export function serviceVolume(b: Base, prices: number[]) {
       volume +=
         (m.served - m.remoteIn + m.remoteOut) * (m.quality ?? 1) * prices[i]
     }
-  return volume + ((b.academy?.spent ?? 0) * 100) / (consumerIndex(b) || 100)
+  return (
+    volume +
+    (research * (b.academy?.spent ?? 0) * 100) / (consumerIndex(b) || 100)
+  )
 }
 export function closeAccounts(w: World) {
   const servicePrices = (w.serviceBasePrices ??= w.basePrices
@@ -424,6 +428,7 @@ export function closeAccounts(w: World) {
   }
   w.accountsDay = w.day
   w.bodyAccounts = {}
+  const prices = realPrices(w)
   for (const f of Object.values(w.factions))
     if (!f.mergedInto) f.accounts = blank()
   for (const b of Object.values(w.bases)) {
@@ -436,14 +441,15 @@ export function closeAccounts(w: World) {
     f.residents! += a.residents
     body.residents! += a.residents
     if (!p) continue
+    recordVolumes(w, b)
     for (let i = 0; i < products.length; i++) {
-      a.real += w.basePrices[i] * realUnits(p, i) * annual
+      a.real += realValue(p, i, prices.output, prices.input) * annual
       a.gross += p.price[i] * p.made[i] * annual
       a.intermediate += p.price[i] * p.inputs[i] * annual
     }
     const services = (serviceOutput(b) + (b.academy?.spent ?? 0)) * annual
     a.gross += services
-    a.real += serviceVolume(b, servicePrices) * annual
+    a.real += serviceVolume(b, prices.service, prices.research) * annual
     a.household = b.unmanned ? 0 : (p.household ?? 0) * annual
     if (b.serviceMarket)
       for (const name of sectors) {
@@ -494,7 +500,8 @@ export function closeAccounts(w: World) {
         a.incoming[d.item] += value
       }
   }
-  reconcile(w)
+  reconcile(w, prices)
+  linkYear(w)
   postCpi(w)
   collectTradePeriod(w)
   w.unposted = []

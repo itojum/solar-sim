@@ -116,8 +116,12 @@ it('groups routine traffic by year, preserves the original reason, and formats p
   const w = createWorld(224)
   w.chronicle = records
   const html = renderToStaticMarkup(<Chronicle w={w} jump={noop} />)
-  expect(html).toContain('年ごとに集約')
-  expect(html).toContain('1件ずつ')
+  // Eight entries need no filters.
+  expect(html).not.toContain('年ごとに集約')
+  w.chronicle = [...records, ...records]
+  const longer = renderToStaticMarkup(<Chronicle w={w} jump={noop} />)
+  expect(longer).toContain('年ごとに集約')
+  expect(longer).toContain('1件ずつ')
   expect(html).toContain('国内減産')
   expect(html).toContain('計27人')
 })

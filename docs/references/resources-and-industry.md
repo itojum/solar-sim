@@ -251,4 +251,4 @@ Lvは施設の規模を表す。どの施設も1で始まり、増設1回ごと�
 
 関連コード: `src/sim/products.ts`、`src/sim/building.ts`、`src/sim/invoices.ts`、`src/sim/equity.ts`、`src/sim/factories.ts`、`src/sim/process.ts`、`src/sim/planning.ts`、`src/sim/business.ts`、`src/sim/capital.ts`、`src/sim/grid.ts`
 
-実装メモ: [生産方式と産業集積](../process40.md)、[基礎資源の需要](../basic-demand41.md)、[設備投資](../capital41.md)、[電力網と環境事業](../energy-projects.md)
+実装メモ: [生産方式と産業集積](../process40.md)、[基礎資源の需要](../basic-demand41.md)、[設備投資](../capital41.md)、[電力網と環境事業](../energy-projects.md)、[食料の腐敗](../food-decay.md)

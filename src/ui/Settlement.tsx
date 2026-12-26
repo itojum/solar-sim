@@ -3,13 +3,11 @@ import { Demography } from './Demography'
 import { Frontier } from './Frontier'
 import { AdvancedPower } from './AdvancedPower'
 import { Institutions } from './Institutions'
-import { useMarkers } from './graphMarkers'
 import { Movement } from './Observation'
-import { creditAmount } from './credits'
+import { creditAmount, headcount, percentPoints } from './credits'
 import { Living } from './Living'
-import { useEffect, useMemo, useRef, useState } from 'react'
-import uPlot from 'uplot'
-import 'uplot/dist/uPlot.min.css'
+import { useMemo } from 'react'
+import { LineChart } from './LineChart'
 import {
   ArrowUpRight,
   CloudSun,
@@ -25,17 +23,17 @@ import { supportLimits } from '../sim/support'
 import { foodOutlook } from '../sim/spoilage'
 import { START_DAY, resources, resourceNames } from '../sim/core'
 import { statusNames, canExport, canGrow, canTour } from '../sim/stability'
-import { amount, colors, date, FlagName, goods, names } from './common'
+import { colors, date, FlagName, goods, names } from './common'
+import { Part } from './Part'
+import { Note } from './Note'
+import { fineAmount, remaining } from './credits'
 import './settlement.css'
 
 type Subject = { save: Save; base: Base }
 type Go = (id: string) => void
 const exact = (n: number) => Math.round(n).toLocaleString('ja-JP')
-const quantity = (n: number) =>
-  Math.abs(n) < 100
-    ? n.toLocaleString('ja-JP', { maximumFractionDigits: 2 })
-    : amount(n)
-const pct = (n: number) => Number((n * 100).toFixed(1)) + '%'
+const quantity = creditAmount
+const pct = (n: number) => percentPoints(n * 100)
 const kind = (b: Base) =>
   b.kind === 'city'
     ? '都市圏'
@@ -60,15 +58,9 @@ function Values({ rows }: { rows: [string, string | number][] }) {
   )
 }
 const essential = ['food', 'water', 'energy'] as const
-const flowFormat = new Intl.NumberFormat('ja-JP', { maximumFractionDigits: 3 })
-const flow = (n: number) =>
-  n > 0 && n < 0.001 ? '0.001未満' : flowFormat.format(n)
-const daysLeft = (stock: number, daily: number) => {
-  if (!(daily > 0)) return '―'
-  const days = stock / daily
-  if (days > 0 && days < 0.1) return '0.1日未満'
-  return (Math.round(days * 10) / 10).toLocaleString('ja-JP') + ' 日'
-}
+const daysLeft = (stock: number, daily: number) =>
+  daily > 0 ? remaining(stock / daily) : '―'
+const flow = fineAmount
 
 function LifeSupport({ save, base: b }: Subject) {
   const w = save.world,
@@ -102,16 +94,17 @@ function LifeSupport({ save, base: b }: Subject) {
       {housing != null && (
         <div className="housing">
           <span>
-            住宅の定員 <b>{exact(b.capacity)} 人</b>
+            住宅の定員 <b title={exact(b.capacity)}>{headcount(b.capacity)}</b>
           </span>
           <span>
-            実効定員 <b>{exact(usableCapacity(b, f))} 人</b>
+            実効定員{' '}
+            <b title={exact(usableCapacity(b, f))}>
+              {headcount(usableCapacity(b, f))}
+            </b>
           </span>
           <span>
             持続可能な住宅容量の目安{' '}
-            <b>
-              {Number.isFinite(housing) ? exact(housing) + ' 人' : '上限なし'}
-            </b>
+            <b>{Number.isFinite(housing) ? headcount(housing) : '上限なし'}</b>
           </span>
           {Number.isFinite(housing) && housing > 0 && (
             <span>
@@ -226,7 +219,7 @@ function LifeSupport({ save, base: b }: Subject) {
                       <small className="supportWarning">備蓄枯渇</small>
                     )}
                   </td>
-                  <td>{flow(stock)}</td>
+                  <td title={exact(stock)}>{flow(stock)}</td>
                   <td>{needs == null ? '―' : lasting(needs)}</td>
                   <td>
                     {ratio == null || production == null || needs == null
@@ -241,11 +234,11 @@ function LifeSupport({ save, base: b }: Subject) {
           </tbody>
         </table>
       </div>
-      <p className="an-note">
+      <Note>
         {housing != null &&
           '実効定員は建設済みの住宅定員と持続可能な住宅容量の小さい方です。'}{' '}
-        現地生産上限は現在の条件での目安です。実生産と実消費は直近の集計期間の日平均です。腐敗した食料は実消費に含みません。自給率は現地生産量を必要量で割った値です。物資不足で実消費が減っても、必要量には現在の基礎需要と直近の工業投入量の合計を最低限見込みます。無人採掘は基礎需要を含む投入量と基礎需要の大きい方を使います。備蓄の残り日数は輸送が止まった場合に、必要量を何日分まかなえるかの試算です。食料は、今の腐敗の速さも見込みます。
-      </p>
+        現地生産上限は現在の条件での目安です。実生産と実消費は直近の集計期間の日平均です。腐敗した食料は実消費に含みません。自給率は現地生産量を必要量で割った値です。物資不足で実消費が減っても、必要量には現在の基礎需要と直近の工業投入量の合計を最低限見込みます。無人採掘は基礎需要を含む投入量と基礎需要の大きい方を使います。備蓄の残り日数は輸送が止まった場合に、必要量を何日分まかなえるかの試算です。
+      </Note>
     </section>
   )
 }
@@ -273,148 +266,157 @@ export function Settlement({
   const credits = b.accounts ? b.accounts.gdp * (w.usdPerCr ?? 1) : undefined
   return (
     <div className="settlement">
-      <div className="an-tools">
-        <strong>{b.name}</strong>
-        <span>
-          {type} ・ {state}
-        </span>
-        {b.blockade && <em>封鎖中</em>}
-        {active && b.recovery && (
-          <span className="factoryRecover">物流復旧中 ・ 造船部材優先</span>
-        )}
-        <button className="an-action" onClick={() => goBody(b.bodyId)}>
-          <Orbit size={16} />
-          {names[b.bodyId]}
-        </button>
-        <button className="an-action" onClick={() => goNation(f.id)}>
-          <FlagName f={f} />
-        </button>
-        {goFacilities && (
-          <button className="an-action" onClick={goFacilities}>
-            <Factory size={16} />
-            施設一覧
+      <Part name="概況">
+        <div className="an-tools">
+          <span>
+            {type} ・ {state}
+          </span>
+          {b.blockade && <em>封鎖中</em>}
+          {active && b.recovery && (
+            <span className="factoryRecover">物流復旧中 ・ 造船部材優先</span>
+          )}
+          <button className="an-action" onClick={() => goBody(b.bodyId)}>
+            <Orbit size={16} />
+            {names[b.bodyId]}
           </button>
+          <button className="an-action" onClick={() => goNation(f.id)}>
+            <FlagName f={f} />
+          </button>
+          {goFacilities && (
+            <button className="an-action" onClick={goFacilities}>
+              <Factory size={16} />
+              施設一覧
+            </button>
+          )}
+          <button className="an-action" onClick={() => openBase(b.id)}>
+            <ArrowUpRight size={16} />
+            ゲーム画面で開く
+          </button>
+        </div>
+        <div className="an-stocks">
+          <div>
+            <span>居住人口</span>
+            <b title={exact(b.population)}>{headcount(b.population)}</b>
+          </div>
+          <div>
+            <span>名目GDP（年換算）</span>
+            <b
+              title={
+                credits == null
+                  ? ''
+                  : credits.toLocaleString('ja-JP', {
+                      maximumSignificantDigits: 9,
+                    }) + ' Cr'
+              }
+            >
+              {credits == null ? '―' : creditAmount(credits) + ' Cr'}
+            </b>
+          </div>
+          <div>
+            <span>生産量 / 日</span>
+            <b>{quantity(b.production)}</b>
+          </div>
+          <div>
+            <span>損傷率</span>
+            <b style={{ color: b.damage > 0.01 ? '#ff9881' : undefined }}>
+              {pct(b.damage)}
+            </b>
+          </div>
+          <div>
+            <span>設備稼働率</span>
+            <b>{pct(p.utilization)}</b>
+          </div>
+        </div>
+        <Movement w={w} b={b} />
+        <Living bases={[b]} rate={w.usdPerCr ?? 1} />
+      </Part>
+      <Part name="人口">
+        {b.population && active ? (
+          <Demography w={w} bases={[b]} />
+        ) : (
+          <p className="an-note">居住者はいません。</p>
         )}
-        <button className="an-action" onClick={() => openBase(b.id)}>
-          <ArrowUpRight size={16} />
-          ゲーム画面で開く
-        </button>
-      </div>
-      <div className="an-stocks">
-        <div>
-          <span>居住人口</span>
-          <b>{exact(b.population)} 人</b>
-        </div>
-        <div>
-          <span>名目GDP（年換算）</span>
-          <b
-            title={
-              credits == null
-                ? ''
-                : credits.toLocaleString('ja-JP', {
-                    maximumSignificantDigits: 9,
-                  }) + ' Cr'
-            }
-          >
-            {credits == null ? '―' : creditAmount(credits) + ' Cr'}
-          </b>
-        </div>
-        <div>
-          <span>生産量 / 日</span>
-          <b>{quantity(b.production)}</b>
-        </div>
-        <div>
-          <span>損傷率</span>
-          <b style={{ color: b.damage > 0.01 ? '#ff9881' : undefined }}>
-            {pct(b.damage)}
-          </b>
-        </div>
-        <div>
-          <span>設備稼働率</span>
-          <b>{pct(p.utilization)}</b>
-        </div>
-      </div>
-      <Movement w={w} b={b} />
-      <Living bases={[b]} rate={w.usdPerCr ?? 1} />
-      <Demography w={w} bases={[b]} />
-      <LocalLevels w={w} b={b} />
-      <LifeSupport save={save} base={b} />
-      <AdvancedPower w={w} b={b} />
-      <Frontier w={w} b={b} />
-      <Institutions w={w} b={b} />
-      <div className="settlementGrid">
-        <section>
-          <h3>
-            <UsersRound />
-            居住環境
-          </h3>
-          <Values
-            rows={[
-              ['設立日', date(b.founded)],
+      </Part>
+      <Part name="生活維持">
+        <LifeSupport save={save} base={b} />
+        <AdvancedPower w={w} b={b} />
+        <Frontier w={w} b={b} />
+      </Part>
+      <Part name="環境・制度">
+        <div className="settlementGrid">
+          <section>
+            <h3>
+              <UsersRound />
+              居住環境
+            </h3>
+            <Values
+              rows={[
+                ['設立日', date(b.founded)],
 
-              ['訪問者', exact(b.visitors ?? 0) + ' 人'],
-              ['不満', quantity(b.unrest) + ' / 100'],
-              ['独自性', quantity(b.identity) + ' / 100'],
-              [
-                '生活物資の充足率',
-                b.unmanned || b.welfare == null ? '―' : pct(b.welfare),
-              ],
-            ]}
-          />
-          {b.kind === 'colony' && (
-            <Values
-              rows={[
+                ['訪問者', headcount(b.visitors ?? 0)],
+                ['不満', quantity(b.unrest) + ' / 100'],
+                ['独自性', quantity(b.identity) + ' / 100'],
                 [
-                  '安定度',
-                  b.stability == null
-                    ? '評価中'
-                    : quantity(b.stability) + ' / 100',
-                ],
-                [
-                  '出生',
-                  b.unmanned ? '対象外' : canGrow(b) ? '可能' : '停止中',
-                ],
-                ['輸出', canExport(w, b) ? '可能' : '停止中'],
-                [
-                  '観光受入',
-                  b.unmanned ? '対象外' : canTour(w, b) ? '可能' : '停止中',
+                  '生活物資の充足率',
+                  b.unmanned || b.welfare == null ? '―' : pct(b.welfare),
                 ],
               ]}
             />
-          )}
-        </section>
-        <section>
-          <h3>
-            <CloudSun />
-            天候と位置
-          </h3>
-          {sky ? (
-            <Values
-              rows={[
-                ['天候', sky.name],
-                ['気温', sky.temp.toFixed(1) + ' ℃'],
-                [b.bodyId === 'mars' ? '砂塵' : '雲量', pct(sky.cloud)],
-                ['降水強度', pct(sky.precipitation)],
-                [
-                  '緯度・経度',
-                  sky.lat.toFixed(1) + '° / ' + sky.lon.toFixed(1) + '°',
-                ],
-                ['発電への影響 / 日', quantity(b.energyDelta)],
-                ['食料への影響 / 日', quantity(b.foodDelta)],
-              ]}
-            />
-          ) : (
-            <p className="an-note">気象記録がありません。</p>
-          )}
-        </section>
-      </div>
+            {b.kind === 'colony' && (
+              <Values
+                rows={[
+                  [
+                    '安定度',
+                    b.stability == null
+                      ? '評価中'
+                      : quantity(b.stability) + ' / 100',
+                  ],
+                  [
+                    '出生',
+                    b.unmanned ? '対象外' : canGrow(b) ? '可能' : '停止中',
+                  ],
+                  ['輸出', canExport(w, b) ? '可能' : '停止中'],
+                  [
+                    '観光受入',
+                    b.unmanned ? '対象外' : canTour(w, b) ? '可能' : '停止中',
+                  ],
+                ]}
+              />
+            )}
+          </section>
+          <section>
+            <h3>
+              <CloudSun />
+              天候と位置
+            </h3>
+            {sky ? (
+              <Values
+                rows={[
+                  ['天候', sky.name],
+                  ['気温', sky.temp.toFixed(1) + ' ℃'],
+                  [b.bodyId === 'mars' ? '砂塵' : '雲量', pct(sky.cloud)],
+                  ['降水強度', pct(sky.precipitation)],
+                  [
+                    '緯度・経度',
+                    sky.lat.toFixed(1) + '° / ' + sky.lon.toFixed(1) + '°',
+                  ],
+                  ['発電への影響 / 日', quantity(b.energyDelta)],
+                  ['食料への影響 / 日', quantity(b.foodDelta)],
+                ]}
+              />
+            ) : (
+              <p className="an-note">気象記録がありません。</p>
+            )}
+          </section>
+        </div>
+        <LocalLevels w={w} b={b} />
+        <Institutions w={w} b={b} />
+      </Part>
     </div>
   )
 }
 
 export function BasePopulation({ save, base }: Subject) {
-  const el = useRef<HTMLDivElement>(null)
-  const [cursor, hover] = useState<number>()
   const points = useMemo(() => {
     const samples: { day: number; population: number }[] = []
     for (const s of save.series) {
@@ -434,102 +436,32 @@ export function BasePopulation({ save, base }: Subject) {
     })
     return samples
   }, [save, base])
-  const shown = points[cursor ?? -1] ?? points.at(-1)!
-  const historyPlugins = useMarkers()
-  useEffect(() => {
-    const node = el.current
-    if (!node) return
-    hover(undefined)
-    const size = () => ({ width: node.clientWidth, height: node.clientHeight })
-    const axis = {
-      stroke: '#a6b9cf',
-      font: '12px sans-serif',
-      ticks: { show: false },
-      grid: { stroke: '#21354a', width: 1 },
-    }
-    const plot = new uPlot(
-      {
-        plugins: historyPlugins,
-        ...size(),
-        legend: { show: false },
-        scales: {
-          x: { time: false },
-          y: {
-            range: (_, lo, hi) =>
-              hi === 0 ? [0, 1] : uPlot.rangeNum(lo, hi, 0.08, true),
-          },
+  const { days, lines } = useMemo(
+    () => ({
+      days: points.map((p) => p.day),
+      lines: [
+        {
+          key: 'population',
+          name: '居住人口',
+          label: '居住人口',
+          color: '#5bd9ff',
+          values: points.map((p) => p.population),
         },
-        axes: [
-          {
-            ...axis,
-            space: 105,
-            values: (_, days) =>
-              days.map((d, i) =>
-                i && date(days[i - 1]) === date(d) ? '' : date(d),
-              ),
-          },
-          {
-            ...axis,
-            size: 115,
-            space: 42,
-            values: (_, ys) =>
-              ys.map((y) => (Number.isInteger(y) ? exact(y) : '')),
-          },
-        ],
-        series: [
-          {},
-          {
-            label: '居住人口',
-            width: 2,
-            stroke: '#5bd9ff',
-            fill: '#5bd9ff10',
-            points: { show: points.length < 4, size: 6 },
-          },
-        ],
-        cursor: { drag: { x: false, y: false }, points: { size: 7 } },
-        hooks: { setCursor: [(p) => hover(p.cursor.idx ?? undefined)] },
-      },
-      [points.map((p) => p.day), points.map((p) => p.population)],
-      node,
-    )
-    const observer = new ResizeObserver(() => plot.setSize(size()))
-    observer.observe(node)
-    return () => {
-      observer.disconnect()
-      plot.destroy()
-    }
-  }, [historyPlugins, points])
+      ],
+    }),
+    [points],
+  )
   return (
     <section className="settlement">
-      <div className="an-tools">
-        <strong>{base.name}の人口推移</strong>
-        <span>
-          {date(shown.day)}　{exact(shown.population)} 人
-        </span>
-      </div>
-      {points.length > 1 ? (
-        <div
-          className="an-chart"
-          aria-label={base.name + 'の居住人口'}
-          ref={el}
-        />
-      ) : (
-        <p className="an-note">2回目の記録から推移を表示します。</p>
-      )}
-      <div className="an-stocks">
-        <div>
-          <span>期間内の増減</span>
-          <b>
-            {points.length < 2
-              ? '―'
-              : exact(base.population - points[0].population) + ' 人'}
-          </b>
-        </div>
-        <div>
-          <span>記録開始</span>
-          <b>{date(points[0].day)}</b>
-        </div>
-      </div>
+      <LineChart
+        title="人口の推移"
+        unit="人"
+        days={days}
+        lines={lines}
+        format={headcount}
+        integer
+        waiting="2回目の記録から推移を表示します。"
+      />
       <p className="an-note">
         訪問者と船内の乗客は含みません。過去のセーブに拠点別人口の記録がない期間は表示しません。
       </p>

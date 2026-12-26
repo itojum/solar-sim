@@ -29,7 +29,9 @@ import data from '../data/economy.json'
 import type { Base, World, Faction } from './types'
 import { empty, resources, clamp, bodies, roll, YEAR, techs } from './core'
 
-export function found(
+// The site as it stands on landing day, before stores and a plant are set up.
+// It is not part of the world yet, so planners can use it as a forecast.
+export function outline(
   w: World,
   owner: Faction,
   kind: Base['kind'],
@@ -94,6 +96,12 @@ export function found(
   if (kind === 'city') b.facilities.push({ type: '造船所', level: 1 })
   const openingCapacity = Array<number>(resources.length).fill(0)
   refresh(b, owner, openingCapacity)
+  return { b, openingCapacity }
+}
+export function found(...site: Parameters<typeof outline>) {
+  const [w, owner, kind] = site
+  const { b, openingCapacity } = outline(...site)
+  const { id, unmanned } = b
   weather(b, w.day)
   for (const r of resources)
     b.stock[r] =
@@ -310,7 +318,9 @@ export function economy(b: Base, day: number) {
   const cycle = b.cycles
   const scale = Math.max(0.02, b.population / 1000)
   const needs = data.resources
-  const householdWater = needs.water.demand * scale * usage(b, 0)
+  const householdWater = b.unmanned
+    ? miningDemand.water
+    : needs.water.demand * scale * usage(b, 0)
   const householdEnergy = needs.energy.demand * scale * usage(b, 2)
   const householdFood = needs.food.demand * scale * usage(b, 3)
   if (cycle) operateSupply(b, cycle, 1 - idle, householdWater)

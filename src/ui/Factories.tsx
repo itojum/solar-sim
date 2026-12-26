@@ -1,6 +1,6 @@
 import { siteUnits } from '../sim/building'
 import { SupplyCycle } from './ProductionMethod'
-import { workRate, tightness } from '../sim/construction'
+import { workRate } from '../sim/construction'
 import { useState } from 'react'
 import { Factory, Construction, ChevronRight } from 'lucide-react'
 import { factorySlots, landUsed } from '../sim/factories'
@@ -11,6 +11,7 @@ import { itemCondition, facilityFor } from './factoryView'
 import { industrySummary, shipyardRequirement } from '../sim/industry'
 import { date } from './common'
 import { Combo } from './Combo'
+import { usePages } from './Pages'
 import './factories.css'
 
 import { creditAmount as amount, percentPoints } from './credits'
@@ -51,82 +52,135 @@ function Recycling({ b, compact = false }: { b: Base; compact?: boolean }) {
     </div>
   )
 }
-function Projects({ b, f, compact }: Site & { compact?: boolean }) {
-  const projects = b.factoryProjects ?? []
-  if (!projects.length) return <Project b={b} f={f} compact={compact} />
-  return (
-    <>
-      {projects.map((project) => (
-        <Project
-          key={project.name}
-          b={b}
-          f={f}
-          compact={compact}
-          project={project}
-        />
-      ))}
-    </>
-  )
+type Plan = {
+  b: Base
+  f: Faction
+  name: string
+  spent: number
+  months: number
+  units: number
+  pace: number
+  delay?: string
+  resuming: boolean
 }
-function Project({
-  b,
-  f,
-  compact = false,
-  basic = false,
-  project: plant,
-}: Site & { compact?: boolean; basic?: boolean; project?: FactoryProject }) {
-  const project = basic ? b.construction : plant
-  const delay = basic ? undefined : factoryDelay(b, f, plant)
-  if (!project)
-    return delay ? (
-      <span className="factoryLimit">
-        {compact ? '' : '新設条件 ・ '}
-        {delay}
-      </span>
-    ) : compact ? (
-      '計画なし'
-    ) : null
-  const { name, months } = project
-  const progress =
-    'spentMonths' in project ? project.spentMonths : project.progress
+// Each site is a row of its own. A settlement with six sites never becomes
+// one tall row that hides the others.
+export function buildingPlans(w: World, bases: Base[]): Plan[] {
+  return bases
+    .filter((b) => b.status !== 'abandoned')
+    .flatMap((b) => {
+      const f = w.factions[b.ownerId]
+      const pace = workRate(b)
+      const plan = (
+        job: NonNullable<Base['construction']> | FactoryProject,
+        spent: number,
+        delay?: string,
+        resuming = false,
+      ): Plan => ({
+        b,
+        f,
+        name: job.name,
+        spent,
+        months: job.months,
+        units: siteUnits(job),
+        pace,
+        delay,
+        resuming,
+      })
+      return [
+        ...(b.construction
+          ? [plan(b.construction, b.construction.spentMonths)]
+          : []),
+        ...(b.factoryProjects ?? []).map((p) =>
+          plan(p, p.progress, factoryDelay(b, f, p), !!p.standing),
+        ),
+      ]
+    })
+    .sort(
+      (a, b) =>
+        Number(!!b.delay) - Number(!!a.delay) ||
+        b.spent / b.months - a.spent / a.months,
+    )
+}
+export function BuildingPlans({
+  w,
+  bases,
+  openBase,
+}: {
+  w: World
+  bases: Base[]
+  openBase?: (id: string) => void
+}) {
+  const plans = buildingPlans(w, bases)
+  const { rows, pager } = usePages(plans, '建設計画')
+  const local = bases.length === 1
   return (
-    <div
-      className={
-        compact ? 'factoryProgress compactProgress' : 'factoryProgress'
-      }
-    >
-      <div>
-        <Construction size={16} />
-        <b>{name}</b>{' '}
-        {delay
-          ? '工事中断'
-          : 'standing' in project && project.standing
-            ? '再開準備中'
-            : '建設中'}{' '}
-        <span>
-          {+progress.toFixed(2)} / {amount(months)} 期
-        </span>
+    <section className="factoryView">
+      <div className="an-tools">
+        <strong>
+          <Construction size={18} />
+          建設計画
+        </strong>
+        <span>{plans.length} 件</span>
+        {pager}
       </div>
-      <progress
-        value={progress}
-        max={Math.max(1, months)}
-        aria-label={name + 'の建設進捗'}
-      />
-      {delay ? (
-        <div className="factoryRecover">{delay}</div>
+      {!plans.length ? (
+        <p className="an-note">進行中の建設計画はありません。</p>
       ) : (
-        <small>
-          工事速度 {Math.round(100 * workRate(b))}%
-          {tightness(b.labor) > 0 ? ' ・ 人手不足' : ''}
-          {b.externalCapital ? ' ・ 投資設備あり' : ''}
-        </small>
-      )}
-      {!compact && (
-        <div className="factoryMaterials">
-          必要な建材 <b>{amount(siteUnits(project))}</b>
+        <div className="an-scroll">
+          <table aria-label="建設計画">
+            <thead>
+              <tr>
+                {[
+                  '計画',
+                  ...(local ? [] : ['拠点']),
+                  '状況',
+                  '進捗（期）',
+                  '工事速度',
+                  '必要な建材',
+                ].map((t) => (
+                  <th key={t}>{t}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((p, i) => (
+                <tr key={p.b.id + p.name + i}>
+                  <td>{p.name}</td>
+                  {!local && (
+                    <td>
+                      {openBase ? (
+                        <button onClick={() => openBase(p.b.id)}>
+                          {p.b.name}
+                          <ChevronRight size={14} />
+                        </button>
+                      ) : (
+                        p.b.name
+                      )}
+                    </td>
+                  )}
+                  <td className={p.delay ? 'factoryRecover' : ''}>
+                    {p.delay ?? (p.resuming ? '再開準備中' : '建設中')}
+                  </td>
+                  <td>
+                    <span className="planProgress">
+                      <progress
+                        value={p.spent}
+                        max={Math.max(1, p.months)}
+                        aria-label={p.name + 'の建設進捗'}
+                      />
+                      {amount(p.spent)} / {amount(p.months)}
+                    </span>
+                  </td>
+                  <td>{p.delay ? '―' : Math.round(100 * p.pace) + '%'}</td>
+                  <td>{amount(p.units)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </div>
       )}
-    </div>
+    </section>
   )
 }
 
@@ -151,7 +205,7 @@ export function FactoryProfile({ b, f }: Site) {
       <div className="an-tools">
         <strong>
           <Factory size={18} />
-          設備・建設計画
+          設備
         </strong>
         <span>
           主産業　<b>{p.specialty}</b>
@@ -193,8 +247,6 @@ export function FactoryProfile({ b, f }: Site) {
         </span>
       </div>
       <SupplyCycle b={b} />
-      {b.construction && <Project b={b} f={f} basic />}
-      <Projects b={b} f={f} />
       <Recycling b={b} />
       <p className="an-note">
         設備能力は人口1,000人分の生産設備を1とする指数です。{recoveryNote}
@@ -210,45 +262,38 @@ export function RegionalFacilities({
 }: {
   w: World
   bases: Base[]
-  openBase: (id: string) => void
+  openBase?: (id: string) => void
 }) {
   const [selection, pick] = useState('')
   const item = selection === '' ? undefined : Number(selection)
   const recycled = bases.some((b) => b.recycling?.count)
   const active = bases.filter((b) => b.status !== 'abandoned')
+  const { rows, pager } = usePages(active, '拠点別の設備', selection)
   if (!active.length) return null
   return (
     <section className="factoryView">
       <div className="an-tools">
         <strong>
           <Factory size={18} />
-          拠点別の設備・建設計画
+          拠点別の設備
         </strong>
         <Combo
           value={selection}
           aria-label="必要施設を調べる品目"
           onChange={(e) => pick(e.target.value)}
         >
-          <option value="">設備・建設計画</option>
+          <option value="">設備の概要</option>
           {products.map((p, i) => (
             <option key={i} value={i} data-search={facilityFor(active[0], i)}>
               {p.name}
             </option>
           ))}
         </Combo>
-        <span>
-          建設中・中断中　
-          {active.reduce(
-            (n, b) =>
-              n + (b.factoryProjects?.length ?? 0) + Number(!!b.construction),
-            0,
-          )}{' '}
-          件
-        </span>
         <span>復旧優先　{active.filter((b) => b.recovery).length} 拠点</span>
+        {pager}
       </div>
       <div className="an-scroll" key={selection}>
-        <table aria-label="拠点別の設備と建設計画">
+        <table aria-label="拠点別の設備">
           <thead>
             <tr>
               {[
@@ -264,7 +309,7 @@ export function RegionalFacilities({
                       '造船所の状態',
                     ]
                   : ['必要施設', '設置状況', '現在の生産条件', '直近の生産量']),
-                '建設進捗・新設条件',
+                '新設の制約',
                 ...(recycled ? ['船体の再資源化'] : []),
               ].map((t) => (
                 <th key={t}>{t}</th>
@@ -272,17 +317,21 @@ export function RegionalFacilities({
             </tr>
           </thead>
           <tbody>
-            {active.map((b) => {
+            {rows.map((b) => {
               const f = w.factions[b.ownerId]
               const row = item == null ? undefined : itemCondition(b, f, item)
               const p = industrySummary(b, f)
               return (
                 <tr key={b.id}>
                   <td>
-                    <button onClick={() => openBase(b.id)}>
-                      {b.name}
-                      <ChevronRight size={14} />
-                    </button>
+                    {openBase ? (
+                      <button onClick={() => openBase(b.id)}>
+                        {b.name}
+                        <ChevronRight size={14} />
+                      </button>
+                    ) : (
+                      b.name
+                    )}
                     <small>{p.specialty}</small>
                   </td>
                   <td>
@@ -316,13 +365,7 @@ export function RegionalFacilities({
                       </td>
                     </>
                   )}
-                  <td>
-                    <SupplyCycle b={b} />
-                    {b.construction && <Project b={b} f={f} compact basic />}
-                    {(!b.construction ||
-                      b.factoryProjects?.length ||
-                      factoryDelay(b, f)) && <Projects b={b} f={f} compact />}
-                  </td>
+                  <td>{factoryDelay(b, f) ?? 'なし'}</td>
                   {recycled && (
                     <td>
                       <Recycling b={b} compact />
