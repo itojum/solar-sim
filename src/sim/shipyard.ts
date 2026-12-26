@@ -399,6 +399,7 @@ export function requestFreighter(
       obsolete = h
   }
   for (const id in w.ships) {
+    if (due >= hails) break
     const s = w.ships[id]
     if (s.delivery && s.targetId === port.id) due++
     else if (s.freighter?.home === port.id && s.ownerId === port.ownerId) {

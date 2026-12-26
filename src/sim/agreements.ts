@@ -51,7 +51,7 @@ export function placeOrder(
   item: number,
   quantity: number,
   price: number,
-  ship?: Ship,
+  ship?: Pick<Ship, 'agreement'>,
 ) {
   const key = lineKey(from, to, item)
   const demand = lineDemand(to, item)
@@ -88,7 +88,8 @@ export function placeOrder(
     delete a.reprice
   }
   a.ordered += quantity
-  a.next = w.day + a.interval
+  // A cargo larger than the agreed lot also covers the following ones.
+  a.next = w.day + Math.max(a.interval, interval)
   a.state = '有効'
   a.misses = 0
   if (ship) {
@@ -105,7 +106,11 @@ export function placeOrder(
     a.reason = '域内納入済み'
   }
 }
-export function acceptOrder(w: World, ship: Ship, received: number) {
+export function acceptOrder(
+  w: World,
+  ship: Pick<Ship, 'agreement'>,
+  received: number,
+) {
   const tag = ship.agreement
   if (!tag) return
   delete ship.agreement

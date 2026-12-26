@@ -111,6 +111,15 @@ export function defer(w: World, l: SupplyLine) {
   l.misses++
   l.next = w.day + Math.min(90, 30 * l.misses)
 }
+// Cargo that waits for the next sailing is reviewed again in a month. The
+// buyer has not let the contract down.
+export function postpone(w: World, l: SupplyLine) {
+  const key = l.from + '|' + l.to + '|' + l.item
+  if (w.lines?.[key] !== l) return
+  l.next = w.day + 30
+  const terms = w.agreements?.[key]
+  if (terms) terms.next = l.next
+}
 // Private working capital: cash and trade credit against value added.
 // Account for funds already tied up until cargo is delivered.
 export function credit(w: World, b: Base) {

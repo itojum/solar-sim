@@ -30,6 +30,7 @@ import type { Grid } from './orbit'
 import type { Layers } from './render/system'
 import { RecentChronicle } from './ui/Chronicle'
 import { liveTail } from './worker/history'
+import { pathReceiver } from './worker/flightPaths'
 import { date } from './ui/common'
 import { Scene, type Mode } from './ui/Scene'
 import { Detail } from './ui/Detail'
@@ -100,11 +101,15 @@ function App() {
     toastTimer.current = setTimeout(() => notify(''), 3600)
   }
   useEffect(() => {
+    const receivePaths = pathReceiver()
     worker.onmessage = ({ data: r }: MessageEvent<Response>) => {
       if (r.type === 'clock') return setRenderDay(r.renderDay)
       if (r.type === 'frame') {
         setRenderDay(r.renderDay)
-        const w = r.world
+        const w = {
+          ...r.world,
+          ships: receivePaths(r.world.ships, r.paths, r.reset),
+        }
         liveDay.current = w.day
         if (r.reset) {
           selectedOnMap.current = null

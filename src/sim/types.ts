@@ -339,6 +339,8 @@ export type Ship = {
   freighter?: Freighter
   freightCr?: number
   contract?: Contract
+  // Small consignments sharing the hold with the main cargo
+  parcels?: import('./commerce').Parcel[]
   cost?: Goods
   returnCost?: Goods
   quote?: TradeQuote
@@ -450,6 +452,8 @@ export type World = {
   cpiBase?: number
   agreements?: Record<string, import('./agreements').Agreement>
   lines?: Record<string, import('./lines').SupplyLine>
+  // Day since which small cargo has been waiting, by route
+  quays?: Record<string, number>
   tradeRecord?: {
     since: number
     imports: Record<string, TradeTotal>

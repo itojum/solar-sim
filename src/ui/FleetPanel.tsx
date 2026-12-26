@@ -384,6 +384,18 @@ function Selected({
           </div>
         </>
       )}
+      {ship.parcels?.map(({ contract: c }, i) => (
+        <div
+          key={i}
+          className="fp-line"
+          title="同じ拠点へ向かう小口を同じ船にまとめた荷。単価は1単位あたりのCr。"
+        >
+          混載　{products[c.item].name}
+          <b>
+            {creditAmount(c.quantity)}（{unitCredits(c.unitPrice, rate)} Cr）
+          </b>
+        </div>
+      ))}
       {ship.kind === 'cargo' &&
         !ship.travel &&
         resources

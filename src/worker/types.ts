@@ -55,6 +55,8 @@ export type Response =
   | {
       type: 'frame'
       world: World
+      // Points left out of the routes in `world`
+      paths: import('./flightPaths').FlightPaths
       speed: number
       reset: boolean
       renderDay: number

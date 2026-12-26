@@ -54,9 +54,10 @@ export function underwriting(w: World, s: Ship) {
     x = b?.businesses?.[carrier]
   if (!x || b.ownerId !== s.ownerId || x.arrears || x.state === '閉鎖') return
   const a = accounts(b)
-  const value =
+  let value =
     (s.contract?.procurement ?? s.quote?.procurement ?? 0) +
     (s.freightCr ?? 0) * 0.25
+  if (s.parcels) for (const p of s.parcels) value += p.contract.procurement ?? 0
   const rate = Math.min(0.35, 0.008 + 1.25 * (s.risk ?? 0) + 0.16 * a.risk)
   const coverable = Math.min(
     1,
