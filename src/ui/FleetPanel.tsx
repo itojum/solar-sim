@@ -1,3 +1,4 @@
+import { splitText } from './FareShares'
 import { boost, cruise } from '../orbit/drive'
 import { creditAmount } from './credits'
 import { Combo } from './Combo'
@@ -402,9 +403,14 @@ function Selected({
       {ship.fare != null && (
         <div
           className="pair"
-          title="片道の燃料・食料・整備と空船の帰路、船の償却、10%の利益を含みます。移住先の国が一部を補助することがあります。"
+          title="片道の燃料・食料・整備と空船の帰路、船の償却、10%の利益を含みます。国、受け入れ先の企業、本人で分担します。"
         >
           運賃（1人）<b>{creditAmount(ship.fare * rate)} Cr</b>
+        </div>
+      )}
+      {ship.fareShares && (
+        <div className="pair">
+          運賃の分担<b>{splitText(ship.fareShares)}</b>
         </div>
       )}
       {ship.route && ship.kind !== 'colony' && w.day < ship.route.arrive && (
