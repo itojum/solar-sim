@@ -467,3 +467,15 @@ it('can buy for an active sea order without speculative demand', () => {
   buyForExport(w)
   expect(from.oreLots?.[9]?.quantity).toBeCloseTo(0.36)
 })
+
+it('reconciles a local sale after closing before the next export survey', () => {
+  const { w, from, x, bank } = warehouse()
+  buyForExport(w)
+  from.plant!.stock[9] = 4
+  from.enterpriseStock!.shipped[9] = 6
+  from.merchants = 60
+  buyForExport(w)
+  expect(from.oreLots?.[9]).toMatchObject({ quantity: 4, borrowed: 40 })
+  expect(bank.loans).toBe(40)
+  expect(x.reserves).toBe(100)
+})

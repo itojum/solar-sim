@@ -109,6 +109,9 @@ export function buyForExport(w: World) {
   }
   for (const id in w.bases) {
     const b = w.bases[id]
+    // The ground market runs after the production close. Reconcile goods
+    // it removed before checking whether there is room for a new lot.
+    if (b.oreLots) reviewOreLots(w, b)
     if (!b.enterpriseStock || !open(b) || !canExport(w, b)) continue
     const p = b.plant,
       f = w.factions[b.ownerId]
