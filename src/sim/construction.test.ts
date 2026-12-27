@@ -11,6 +11,8 @@ import { material } from './materialId'
 it('raises wage offers under sustained hiring pressure and slows a fully staffed market only when labour is tight', () => {
   const w = createWorld(2026),
     b = w.bases.b0
+  // Isolate labour pressure from delivery delays in the initial economy.
+  b.infrastructure!.coverage = 1
   recruit(b, 1)
   b.labor!.unemployment = 0
   b.labor!.vacancyRate = 0.18
