@@ -1,3 +1,4 @@
+import { recoveredMetal } from './orbitalService'
 import { baseIndex } from './baseIndex'
 import { addShip, shipGroups, shipIds } from './shipIds'
 import { methodTech } from './methods'
@@ -107,6 +108,8 @@ function design(w: World, yard: Base, size: Size) {
     fuel: 0,
     food: 0,
   }
+  const recovered = yard.orbitalLink ? recoveredMetal(yard, cost.metal) : 0
+  cost.metal -= recovered
   const parts = hullParts(hullMass)
   let assetCr = value(w, yard, cost)
   for (let i = 0; i < parts.length; i++) {
@@ -131,7 +134,7 @@ function design(w: World, yard: Base, size: Size) {
     voyage: 0,
     usage: { buildTech: tech, dv: 0, wear: 0, days: 0, maintenanceCr: 0 },
   }
-  return { cost, parts, hull }
+  return { cost, parts, hull, recovered }
 }
 
 // Two civilian hulls at each founding yard predate the simulation. They never
@@ -346,6 +349,7 @@ function startBuild(
   const days = yardDays(b, hull.hullMass)
   takeParts(b, hull.hullMass)
   load(b, empty(), cost)
+  if (b.orbitalLink) b.orbitalLink.hullMetal += designPlan.recovered
   hull.hullId = 'H-' + w.serial++
   ;(b.shipOrders ??= []).push({
     hull,

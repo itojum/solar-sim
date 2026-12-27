@@ -23,6 +23,7 @@ export type OperationBatch = {
 
 export function batchDays(b: Base, day: number) {
   if (
+    b.orbitalLink?.crew ||
     !b.grid ||
     b.blockade ||
     b.damage > 0 ||
@@ -43,6 +44,7 @@ export function resumeBatch(b: Base, day: number, plan: OperationBatch) {
   const g = b.grid,
     s = b.stock
   if (
+    b.orbitalLink?.crew ||
     !g ||
     day !== plan.next ||
     day > plan.until ||
