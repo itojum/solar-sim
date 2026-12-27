@@ -1,3 +1,4 @@
+import { relationKey } from './core'
 import { expect, it } from 'vitest'
 import { createWorld } from './index'
 import { workout } from './credit'
@@ -14,6 +15,13 @@ import type { Business } from './types'
 function setup(key?: string) {
   const w = createWorld(42),
     b = w.bases.b0
+  // Isolate the legacy single-sponsor cases from the new funding sources.
+  w.bases = { [b.id]: b }
+  const host = w.factions[b.ownerId]
+  host.bank = undefined
+  host.bilateral = {}
+  if (host.budget?.finance) host.budget.finance.cash = 0
+  for (const group of b.households!.groups) group.reserveTarget = 1e15
   const name = key ?? b.facilities[3].type
   const x: Business = {
     state: '休止',
@@ -142,4 +150,38 @@ it('reports prolonged wage default even after a return to profit', () => {
   workout(w, b)
   expect(x.reason).toBe('賃金未払いの長期化・再建資金の調達失敗')
   expect(w.chronicle.at(-1)?.text).toContain(x.reason)
+})
+
+it('keeps an incomplete rescue unspent and accepts friendly foreign funds when the gap closes', () => {
+  const { w, b, x, owner } = setup()
+  const host = w.factions[b.ownerId]
+  const ally = w.factions.f1
+  Object.assign(ally, { budget: { trend: 1000, finance: { cash: 650 } } })
+  const fund = ally.budget!.finance!
+  fund.cash = 0.15 * ally.budget!.trend + 500
+  const before = fund.cash
+  host.bilateral = { [ally.id]: 5 }
+  const key = relationKey(host.id, ally.id)
+  w.relations[key] = 50
+  owner.reserves = 11
+  x.losses = 0
+  workout(w, b)
+  expect(owner.reserves).toBe(11)
+  expect(fund.cash).toBe(before)
+  expect(x.outside).toBeUndefined()
+  owner.reserves = 12
+  w.relations[key] = -50
+  workout(w, b)
+  expect(owner.reserves).toBe(12)
+  w.relations[key] = 50
+  workout(w, b)
+  expect(x.turnaround?.funding).toMatchObject({
+    privateCapital: 3,
+    foreign: 10,
+  })
+  expect(owner.reserves).toBe(9)
+  expect(fund.cash).toBeCloseTo(before - 10)
+  expect(x.outside?.[ally.id]).toBeCloseTo(10)
+  expect(x.arrears).toBe(0)
+  expect(x.reserves).toBeCloseTo(3)
 })

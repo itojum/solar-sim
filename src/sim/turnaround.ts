@@ -1,3 +1,4 @@
+import { financeRecovery } from './recovery'
 import { officeWork } from './businessOffice'
 import { basicItems } from './basicCatalog'
 import { close, repayArrears } from './business'
@@ -109,27 +110,39 @@ export function reviewBusiness(w: World, b: Base, name: string, x: Business) {
     amount > 0 && expected * 36 >= amount && !b.blockade && b.damage < 0.65
   if (viable && !entry && x.turnaround && w.day - x.turnaround.day < 360) return
   const bid = viable && investor(b, amount, name)
-  if (bid) {
-    const kind = entry
-      ? '新規参入'
-      : x.investor === bid.name || (!x.investor && x.state !== '休止')
-        ? '追加出資'
-        : '事業買収'
-    invest(bid.x, amount)
+  const funding =
+    viable && !bid
+      ? financeRecovery(w, b, name, x, amount, expected)
+      : undefined
+  if (bid || funding) {
+    const sponsor = bid
+      ? bid.name
+      : funding?.loan === amount
+        ? '銀行'
+        : '再建団'
+    const kind =
+      funding?.loan === amount && !entry
+        ? '再生融資'
+        : entry
+          ? '新規参入'
+          : x.investor === sponsor || (!x.investor && x.state !== '休止')
+            ? '追加出資'
+            : '事業買収'
+    if (bid) invest(bid.x, amount)
     x.reserves += amount
     repayArrears(b, x)
-    x.turnaround = { kind, day: w.day, amount, expected }
-    x.investor = bid.name
+    x.turnaround = { kind, day: w.day, amount, expected, funding }
+    if (funding?.loan !== amount) x.investor = sponsor
     x.newHire = false
     x.losses = 0
     x.closedDay = undefined
     x.rate = Math.max(x.rate, 0.35)
     x.state = x.rate < 1 ? '減産' : '稼働'
-    x.reason = bid.name + 'が' + kind
+    x.reason = sponsor + 'が' + kind
     record(
       w,
       'development',
-      b.name + 'の' + name + 'に' + bid.name + 'が' + kind,
+      b.name + 'の' + name + 'に' + sponsor + 'が' + kind,
       [b.ownerId, b.id],
       b.bodyId,
     )

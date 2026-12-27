@@ -9,7 +9,7 @@ export function idleFunds(f: Faction) {
   return p ? Math.max(0, p.cash - 0.15 * f.budget!.trend) : 0
 }
 // A fund buys abroad only where its country trades and is on good terms.
-function welcome(w: World, home: Faction, host: Faction) {
+export function welcome(w: World, home: Faction, host: Faction) {
   return (
     (w.relations[relationKey(home.id, host.id)] ?? 0) >= 20 &&
     marketAccess(w, home.id, host.id) !== '全面禁輸' &&

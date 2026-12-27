@@ -151,7 +151,13 @@ export type Business = {
   wageClaim?: number
   investor?: string
   turnaround?: {
-    kind: '追加出資' | '事業買収' | '破産清算' | '新規参入'
+    kind: '追加出資' | '事業買収' | '破産清算' | '新規参入' | '再生融資'
+    funding?: {
+      privateCapital: number
+      loan: number
+      domestic: number
+      foreign: number
+    }
     day: number
     amount: number
     expected?: number
