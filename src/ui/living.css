@@ -1,6 +1,6 @@
 .living {
   display: grid;
-  grid-template-columns: 1.1fr repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 12px 22px;
   align-items: center;
   background: linear-gradient(105deg, #102b38, #0e1b2b 65%);

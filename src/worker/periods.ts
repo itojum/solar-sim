@@ -58,6 +58,7 @@ const cohort = [
   'population',
   'standard',
 ] as const
+const amenities = ['care', 'goods', 'leisure'] as const
 const social = [
   'poverty',
   'inequality',
@@ -176,6 +177,8 @@ export function captureClosing(w: World) {
     if (b.academy) rows['academy' + id] = pick(b.academy, academy)
     if (b.households) {
       rows['hh' + id] = pick(b.households, social)
+      if (b.households.amenities)
+        rows['amenities' + id] = pick(b.households.amenities, amenities)
       if (b.households.serviceCoverage != null)
         rows['serviceCoverage' + id] = [b.households.serviceCoverage]
       b.households.groups.forEach(
@@ -281,6 +284,9 @@ export function averagedWorld(w: World, { mean: r }: PeriodReport): World {
     if (b.households) {
       b.households = {
         ...patch(b.households, social, r['hh' + id]),
+        amenities:
+          b.households.amenities &&
+          patch(b.households.amenities, amenities, r['amenities' + id]),
         serviceCoverage:
           r['serviceCoverage' + id]?.[0] ?? b.households.serviceCoverage,
         groups: b.households.groups.map((g, i) =>
