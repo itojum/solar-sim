@@ -21,6 +21,7 @@ npm run dev
 - [Cloudflareへの配信](docs/deployment.md)　配信の設定と制約
 - [第42版の経済モデルと検証結果](docs/economy42.md)　最新版の変更点
 - [実装計画](docs/technology-roadmap.md)　研究・産業・宇宙開発の計画
+- [職業・教育・産業の拡張計画](docs/occupation-economy-plan.md)　転職、地域インフラ、所得階層と性能目標
 - [長期安定化の計画](docs/long-run-plan.md)　500年の試走で見つかった課題と改善の順序
 - [ライセンスと素材の権利](docs/licensing.md)　適用範囲、素材ごとの条件
 - 版ごとの実装メモは `docs/` 直下にある
