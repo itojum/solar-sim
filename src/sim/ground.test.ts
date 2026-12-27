@@ -4,6 +4,7 @@ import { groundMarket, groundArrivals } from './ground'
 import { invalidateBases } from './baseIndex'
 import { placeOrder, dueAgreements } from './agreements'
 import { tariff } from './tariff'
+import { reviewSupply } from './regionalPolicy'
 import { localFreight, type Port } from './portQuotes'
 import { products } from './products'
 
@@ -70,6 +71,34 @@ it('exports for a higher net return even when a domestic plant goes short', () =
     expect(net).toBeCloseTo(70 * 110 + 30 * 90)
   }
 })
+it('trades off a profitable new export against restoring domestic supply after an actual shortage', () => {
+  const { w, source, local, foreign } = setup()
+  // The supplier itself has no replenishment order.
+  source.plant!.target[item] = 100
+  // Replay the same new orders and stocks next month, without carrying
+  // any already negotiated contracts into this comparison.
+  const next = structuredClone(w)
+  function net(world: typeof w) {
+    return world.unposted!.reduce(
+      (sum, d) => sum + d.value - (d.freight ?? 0),
+      0,
+    )
+  }
+  clear(w)
+  next.day += 30
+  next.ground = structuredClone(w.ground!)
+  reviewSupply(next)
+  const policy = next.regionalPolicy!.byOwner[source.ownerId]
+  expect(policy.shortage[item]).toBeCloseTo(50 / 80)
+  expect(policy.restricted[item]).toBe(true)
+  clear(next)
+  expect(next.bases[foreign.id].plant!.stock[item]).toBe(0)
+  expect(next.bases[local.id].plant!.stock[item]).toBeCloseTo(80)
+  expect(next.bases[source.id].plant!.stock[item]).toBeCloseTo(20)
+  expect(next.ground!.flows[local.id].curtailed[item]).toBe(0)
+  expect(net(w) - net(next)).toBeCloseTo(70 * 110 - 50 * 90)
+})
+
 it('honours committed domestic quantities before the spot auction', () => {
   const { w, source, local, foreign } = setup()
   placeOrder(w, source, local, item, 80, 75)

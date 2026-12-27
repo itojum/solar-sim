@@ -44,6 +44,10 @@ npm run -s simulate > before.jsonl
 - `missing` は失敗にしない。独立や戦争などが全シードで消えたときは、歴史が単調になっていないか調べる。
 - `tech` は国家の最小・平均・最大。`beyondEarth` は地球を発着しない航行。`trips`、`events`、`deficitPct`、`restructurings`、`peakDebtToTrendPct`、`peakShips` は期間内、ほかは期末の値。
 
+#### 地域市場の記録を調べる
+
+`node scripts/market-audit.mjs saves/seed2026-{20,100,200}.json.gz` で既存セーブの加工品在庫、地上の受注量と未納量、補助金の上限と内訳を確認する。出力はセーブごとに1行のJSON。休止からの復帰は同じシードの前の入力と比較するので古い順に指定する。[地域市場の検証](regional-verification.md)に各指標の定義と実測値を掲載した。
+
 #### 気になる年を画面で見る
 
 期間の終わりごとに、世界を `saves/seed<シード>-<経過年>.json.gz` に書き出す（場所は `period` の `save`）。アプリと同じ統計の履歴も含む。
