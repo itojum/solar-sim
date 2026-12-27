@@ -1,16 +1,22 @@
 import { empty, resources } from './core'
+import { baseIndex, regionKey } from './baseIndex'
+import type { Plant } from './accounts'
 import { installed } from './industry'
 import { layOutBase, layOutPlant } from './shapes'
 import { materialOrders } from './facilities'
 import { rations as preservedFood } from './materialId'
-import type { Base } from './types'
+import type { Base, World } from './types'
 
-// This book exists only between the start and end of a monthly closing.
-// The saved balances remain the individual interests in the common store.
-// A change of sovereignty needs no transfer from a second inventory.
+// The ledger is derived from the cities. Retain the working book, never
+// another source of inventory or cash in the saved world.
 export type District = {
   sites: Base[]
   market: Base
+  weight: Float64Array
+  installed: Float64Array
+  largest: Float64Array
+  repairs: number[]
+  homes: number[]
   openingStock: number[]
   exposed: number[]
   oxygen: number
@@ -24,10 +30,18 @@ export type District = {
 export const minimumStock = 0.45
 const row = () => Array<number>(40).fill(0)
 
-// Sum quantities, not quotes. Inherited city lots and shipments arriving
-// between closings carry their own acquisition cost, freight and quality.
-function opening(sites: Base[], population: number) {
-  const p = layOutPlant({
+// Membership arrays belong to a world's base index. A new index on load,
+// transfer or founding also retires its ledgers. Check eligibility again
+// each month since a blockade need not change ownership.
+const books = new WeakMap<Base[], District>()
+
+function newDistrict(sites: Base[]): District {
+  const market = layOutBase(sites[0])
+  inherited ??= (Object.keys(market) as (keyof Base)[]).filter(
+    (k) => k !== 'plant' && k !== 'supplyOrders',
+  )
+  market.supplyOrders = row()
+  market.plant = layOutPlant({
     price: row(),
     stock: row(),
     made: row(),
@@ -45,12 +59,87 @@ function opening(sites: Base[], population: number) {
     netback: row(),
     spoiled: row(),
     halted: Array(40).fill(false),
-    welfare: 0,
-    rations: 0,
     consumerBase: sites[0].plant!.consumerBase,
     digging: sites[0].plant!.digging,
+    plan: row(),
+    available: row(),
+    forecast: row(),
+    salePrice: row(),
+    unpaid: Array(5).fill(0),
+    inputLots: [],
+    welfare: 0,
+    rations: 0,
   })
-  const weight = new Float64Array(40)
+  return {
+    sites: sites.slice(),
+    market,
+    openingStock: row(),
+    exposed: [0, 0, 0, 0, 0],
+    oxygen: 0,
+    weight: new Float64Array(40),
+    installed: new Float64Array(40),
+    largest: new Float64Array(40),
+    capacity: new Float64Array(40),
+    rates: new Float64Array(40),
+    output: sites.map(() => new Float64Array(40)),
+    works: Array(sites.length).fill(0),
+    repairs: Array(sites.length).fill(0),
+    homes: Array(sites.length).fill(0),
+    worksTotal: 0,
+  }
+}
+
+// Use the same record shapes for the market and for a city. Refresh even
+// absent optional properties (e.g. a dock removed since the last closing).
+function copyFields<T>(target: T, source: T, keys: readonly (keyof T)[]) {
+  for (const key of keys) target[key] = source[key]
+}
+let inherited: (keyof Base)[] | undefined
+
+// Opening quantities and quotes always come from today's individual lots.
+// Monthly arrays belong exclusively to this ledger. In particular never
+// clear a city's digging, prospects, warrant or quality arrays in place.
+function resetPlant(p: Plant, first: Plant) {
+  p.stock.fill(0)
+  p.price.fill(0)
+  p.made.fill(0)
+  p.used.fill(0)
+  p.inputs.fill(0)
+  p.target.fill(0)
+  p.useTrend!.fill(0)
+  p.unitCost!.fill(0)
+  p.productionCost!.fill(0)
+  p.productionFreight!.fill(0)
+  p.embeddedFreight!.fill(0)
+  p.stockFreight!.fill(0)
+  p.freight!.fill(0)
+  p.inquiries!.fill(0)
+  p.netback!.fill(0)
+  p.spoiled!.fill(0)
+  p.halted!.fill(false)
+  p.welfare = p.rations = 0
+  p.consumerBase = first.consumerBase
+  p.digging = first.digging
+  p.warrant = p.prospects = undefined
+  p.quality = p.outputGrade = p.inputGrade = undefined
+  p.household = p.essentialPaid = p.robotBid = undefined
+  p.nutrientBill = p.privateOrders = p.publicOrders = p.buildGrant = undefined
+  p.ownSales = p.afloat = p.origins = p.openingStock = undefined
+  p.periodGross = p.periodInputs = undefined
+  if (p.inputLots) p.inputLots.length = 0
+  p.plan?.fill(0)
+  p.available?.fill(0)
+  p.unpaid?.fill(0)
+  p.forecast?.fill(0)
+  p.salePrice?.fill(0)
+}
+
+function opening(
+  sites: Base[],
+  population: number,
+  p: Plant,
+  weight: Float64Array,
+) {
   for (const b of sites) {
     const q = b.plant!,
       share = b.population / population
@@ -102,7 +191,6 @@ function opening(sites: Base[], population: number) {
   }
   for (let i = 0; i < 40; i++)
     if (p.inquiries![i]) p.netback![i] /= p.inquiries![i]
-  return p
 }
 
 export function regionalLabor(m: Base, sites: Base[]) {
@@ -130,14 +218,34 @@ export function regionalLabor(m: Base, sites: Base[]) {
   l.unemployment = l.force ? l.unemployed / l.force : 0
 }
 
-export function openDistrict(sites: Base[]): District {
+export function openDistrict(sites: Base[], world?: World): District {
   const first = sites[0]
+  const region =
+    world &&
+    baseIndex(world).byRegion.get(regionKey(first.ownerId, first.bodyId))
+  let d = region && books.get(region)
+  if (
+    !d ||
+    sites.length !== d.sites.length ||
+    sites.some((b, i) => b !== d!.sites[i])
+  ) {
+    d = newDistrict(sites)
+    if (region) books.set(region, d)
+  } else {
+    const m = d.market
+    copyFields(m, first, inherited!)
+    resetPlant(m.plant!, first.plant!)
+    m.supplyOrders!.fill(0)
+    d.weight.fill(0)
+    d.capacity.fill(0)
+    d.rates.fill(0)
+    for (const share of d.output) share.fill(0)
+    d.exposed.fill(0)
+  }
+  const m = d.market
   const population = sites.reduce((n, b) => n + b.population, 0)
-  // layOutBase returns a fresh record. Only mutable market ledgers
-  // need replacing, without first spreading the entire city into another.
-  const m = layOutBase(first)
   m.population = population
-  m.plant = opening(sites, population)
+  opening(sites, population, m.plant!, d.weight)
   m.equipment = {}
   m.facilities = first.facilities.map((x) => ({ type: x.type, level: 0 }))
   m.stock = empty()
@@ -149,14 +257,13 @@ export function openDistrict(sites: Base[]): District {
   m.normalEnergy = m.capacity = m.merchants = m.dividends = 0
   m.households = m.insurance = m.businesses = m.capital = m.labor = undefined
   m.dockParts = m.enterpriseStock = undefined
-  m.supplyOrders = row()
   if (first.cycles)
     m.cycles = { ...first.cycles, oxygenReserve: 0, oxygenUsed: 0 }
   if (first.grid) m.grid = { ...first.grid }
   // Save the holders' opening balances before manufacture draws any
   // material. The five basic stores are kept directly on the city.
-  const openingStock = m.plant.stock.slice()
-  const exposed = [0, 0, 0, 0, 0]
+  const { openingStock, exposed } = d
+  for (let i = 5; i < 40; i++) openingStock[i] = m.plant!.stock[i]
   let oxygen = 0
   const names = new Set<string>()
   for (const b of sites) {
@@ -196,19 +303,13 @@ export function openDistrict(sites: Base[]): District {
   }
   for (let i = 0; i < 5; i++) openingStock[i] = m.stock[resources[i]]
   m.factories = [...names]
-  const works = sites.map(materialOrders)
-  return {
-    sites,
-    market: m,
-    openingStock,
-    exposed,
-    oxygen,
-    capacity: new Float64Array(40),
-    rates: new Float64Array(40),
-    output: sites.map(() => new Float64Array(40)),
-    works,
-    worksTotal: works.reduce((a, b) => a + b, 0),
+  d.oxygen = oxygen
+  d.worksTotal = 0
+  for (let j = 0; j < sites.length; j++) {
+    d.works[j] = materialOrders(sites[j])
+    d.worksTotal += d.works[j]
   }
+  return d
 }
 
 // Attribute output and charges to the workshops that ran, withdrawals to

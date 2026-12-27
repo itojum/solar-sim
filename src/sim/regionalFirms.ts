@@ -10,10 +10,13 @@ import { incomeRate } from './tax'
 import { dome } from './habitat'
 import { isService } from './services'
 import {
+  branchRegister,
   openBranches,
   regionalBranches,
   type Branch,
   type Branches,
+  type Listing,
+  type Register,
 } from './firmBranches'
 import type { Base, Business, World } from './types'
 
@@ -130,27 +133,70 @@ function combine(list: Branch[]) {
   })
 }
 
-export function prepareRegionalFirms(market: Base, sites: Base[]) {
+// A closure reserves its original place in the book even when a live
+// branch elsewhere supplies the figures. Only wholly closed firms use
+// the first estate for forecasts.
+function registerBranches(sites: Base[]): Register {
+  const workplaces: Listing[] = []
   const byName: Branches = Object.create(null)
-  const books: Record<string, Business> = {}
+  const estates: Record<string, Business> = {}
   for (const site of sites) {
     const weight = installed(site)
     for (const name in site.businesses) {
       const shop = site.businesses[name]
-      if (shop.state === '閉鎖') {
-        // Reserve the original place in the closing order. A live branch
-        // may still supersede this estate, so defer the forecast copy.
-        books[name] ??= shop
-        continue
-      }
-      ;(byName[name] ??= []).push({ site, shop, weight })
+      const closed = shop.state === '閉鎖'
+      const part = { site, name, shop, weight, closed }
+      workplaces.push(part)
+      if (closed) estates[name] ??= shop
+      else (byName[name] ??= []).push(part)
     }
   }
-  for (const name in books)
-    if (!byName[name]) books[name] = layOutBusiness(books[name])
-  for (const name in byName) books[name] = combine(byName[name])
+  const books = { ...estates }
+  for (const name in byName) books[name] = byName[name][0].shop
+  return { workplaces, byName, books, order: Object.keys(books), estates }
+}
+
+// Membership, closure and enumeration order affect both the borrower
+// and the order of payments. The prior combined weights were normalized,
+// so restore this month's real capacity even when the list is unchanged.
+function refreshBranches(register: Register, sites: Base[]) {
+  const { workplaces, books, order } = register
+  let i = 0
+  for (const site of sites) {
+    const weight = installed(site)
+    for (const name in site.businesses) {
+      const part = workplaces[i++]
+      const shop = site.businesses[name]
+      if (
+        !part ||
+        part.site !== site ||
+        part.name !== name ||
+        part.shop !== shop ||
+        part.closed !== (shop.state === '閉鎖')
+      )
+        return false
+      part.weight = weight
+    }
+  }
+  if (i !== workplaces.length) return false
+  // Basic facilities may have added or removed a ledger at settlement.
+  i = 0
+  for (const name in books) if (order[i++] !== name) return false
+  return i === order.length
+}
+
+export function prepareRegionalFirms(market: Base, sites: Base[]) {
+  let register = branchRegister(market)
+  if (!register || !refreshBranches(register, sites)) {
+    register = registerBranches(sites)
+    openBranches(market, register)
+  }
+  const { books, order, byName, estates } = register
+  for (const name of order) {
+    const list = byName[name]
+    books[name] = list ? combine(list) : layOutBusiness(estates[name])
+  }
   market.businesses = books
-  openBranches(market, byName)
 }
 
 function postBranches(name: string, pooled: Business, sites: Branch[]) {

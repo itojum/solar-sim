@@ -401,7 +401,7 @@ function produce(w: World, cycle: number) {
     active.push(b)
   }
   for (const sites of areas) {
-    const d = sites.length > 1 ? openDistrict(sites) : undefined
+    const d = sites.length > 1 ? openDistrict(sites, w) : undefined
     const market = d?.market ?? sites[0]
     const owner = w.factions[market.ownerId]
     if (d) prepareRegionalHouseholds(market, sites, owner)

@@ -10,7 +10,7 @@ import {
 import { domestic } from './products'
 import type { Base, Faction } from './types'
 
-// The market exists only inside one closing. A city keeps its residents,
+// Household balances are pooled for one closing. A city keeps its residents,
 // public entitlements, deposits and claims on lenders through any change of
 // ownership. Each income group places one order against the pooled balance.
 export function prepareRegionalHouseholds(

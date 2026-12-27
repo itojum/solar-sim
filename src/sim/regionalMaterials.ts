@@ -9,8 +9,9 @@ import type { Faction } from './types'
 // A share is a spending limit. A cancelled or unfunded project takes nothing.
 export function reserveMaterials(d: District, f: Faction) {
   const { sites, works, worksTotal } = d
-  const repairs = sites.map((b) => repairUnits(b, f))
-  const homes = sites.map(homeRepairs)
+  const { repairs, homes } = d
+  for (let i = 0; i < sites.length; i++) repairs[i] = repairUnits(sites[i], f)
+  for (let i = 0; i < sites.length; i++) homes[i] = homeRepairs(sites[i])
   let stock = 0,
     due = 0,
     housing = 0,
