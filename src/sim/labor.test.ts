@@ -55,7 +55,10 @@ it('caps employment after a population shock and excludes visitors and robots', 
   b.population = 351
   b.visitors = 5000
   reconcileWorkforce(b)
-  expect(b.labor!.employed).toBe(168)
+  const { adult, mature } = b.demography!
+  expect(b.labor!.employed).toBe(
+    Math.floor((351 * 0.48 * (adult + mature)) / 0.57),
+  )
   b.unmanned = true
   expect(workforce(b)).toBe(0)
   recruit(b, 5)

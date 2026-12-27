@@ -9,7 +9,7 @@ import { creditMonth } from './credit'
 import { captureInputs } from './quality'
 import { migrate } from './migration'
 import { serveStations } from './station'
-import { seedAgeStructure, demographicMonth } from './demography'
+import { demographicMonth } from './demography'
 import names from '../data/civilizations.json'
 import { stepsPerTier } from '../data/technology'
 import { initKnowledge, researchCapacity, selectProject } from './technology'
@@ -116,7 +116,6 @@ function initialize(seed: number, cold: boolean, randomNations = false): World {
       found(w, f, 'city', 'earth', region.cities[slot], population)
     }
   }
-  seedAgeStructure(Object.values(w.bases), seed)
   const station = found(
     w,
     w.factions.f0,
