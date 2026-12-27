@@ -1,3 +1,4 @@
+import { impediment, reviewsRequired, supportMonths } from './independence'
 import { record } from './core'
 import type { TradePeriod } from './dutyPolicy'
 import type { World, Faction, Base } from './types'
@@ -10,20 +11,20 @@ export const influence: Record<string, string> = {
     '不満の目標値を7点上げ、独自性が育つ拠点で年あたり約0.6点の上昇を追加',
 }
 export function movement(w: World, b: Base, f: Faction) {
-  if (
-    b.kind !== 'colony' ||
-    b.unmanned ||
-    !b.population ||
-    b.status === 'abandoned'
-  )
-    return
-  if (f.capitalId === b.id) return ['首都', '首都は独立判定の対象外です。']
-  if (b.status === 'evacuating' || w.wars.some((x) => x.targetId === b.id))
-    return ['判定保留', '退避や軍事侵攻が終わるまで独立判定を保留します。']
-  if (b.identity >= 69 && b.unrest >= 57)
-    return ['独立目前', '次の拠点判定まで条件を維持すると独立します。']
+  const reason = impediment(w, b, f)
+  if (reason === '対象外') return
+  if (reason === '首都') return ['首都', '首都は独立判定の対象外です。']
+  if (reason === '退避・封鎖・侵攻の終了')
+    return ['判定保留', reason + 'まで独立判定を保留します。']
+  if (!reason) {
+    const months = supportMonths(w, b)
+    return [
+      months === reviewsRequired - 1 ? '独立目前' : '独立要求',
+      `独立条件を連続${months}期満たしています。${reviewsRequired}期連続で独立します。`,
+    ]
+  }
   if (b.identity >= 60 && b.unrest >= 48)
-    return ['自治交渉の機運', '独自性69以上かつ不満57以上で独立します。']
+    return ['自治交渉の機運', '独立には' + reason + 'が必要です。']
   if (b.identity >= 45 && b.unrest >= 35)
     return [
       '独立運動の兆し',
