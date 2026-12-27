@@ -1,3 +1,4 @@
+import { retryStudies } from './retryStudy'
 import { boardMigrants, endMigration } from './movementHistory'
 import { continueDelivery } from './secondPort'
 import { regionOf } from '../data/regions'
@@ -385,6 +386,13 @@ export function expand(w: World, f: Faction, homes: Base[]) {
             berths!,
           )
       if (!isMine && passengers < pioneerCrew) continue
+      const study = isMine ? undefined : retryStudies.get(w)
+      const before = f.settlementBill ?? 0
+      const plan = resettle
+        ? study?.plan(f, origin, route, resettle, passengers)
+        : undefined
+      if (plan === null) continue
+      if (plan) passengers = plan.passengers
       // The planned complement is an ambition. When the yard lacks parts or
       // the nation lacks supplies for it, tender a smaller ship before
       // giving the voyage up.
@@ -396,10 +404,11 @@ export function expand(w: World, f: Faction, homes: Base[]) {
         passengers,
         0,
         resettle,
+        plan,
       )
       for (
         let cut = 0;
-        cut < 3 && !expedition && passengers / 2 >= pioneerCrew;
+        cut < 3 && !plan && !expedition && passengers / 2 >= pioneerCrew;
         cut++
       ) {
         passengers = Math.floor(passengers / 2)
@@ -432,6 +441,7 @@ export function expand(w: World, f: Faction, homes: Base[]) {
       if (expedition.repairCargo) ship.repairCargo = expedition.repairCargo
       if (expedition.core) ship.core = expedition.core
       ship.colonyChance = expedition.colonyChance
+      study?.dispatch(ship, (f.settlementBill ?? 0) - before, plan)
       boardSkills(origin, ship)
       origin.population -= ship.passengers
       if (ship.passengers) census(origin).outgoing += ship.passengers
@@ -636,7 +646,10 @@ export function resupply(w: World, b: Base) {
 }
 
 function settle(w: World, s: Ship, route: Route) {
-  if (landingFailed(w, s, route)) return endMigration(w, s)
+  if (landingFailed(w, s, route)) {
+    retryStudies.get(w)?.land(s)
+    return endMigration(w, s)
+  }
   const f = w.factions[s.ownerId]
   const existing = s.targetId ? w.bases[s.targetId] : undefined
   if (existing) {
@@ -654,6 +667,7 @@ function settle(w: World, s: Ship, route: Route) {
       existing.plant!.stock[material] += s.repairCargo
     }
     unload(w, s, route)
+    retryStudies.get(w)?.land(s, existing)
     record(
       w,
       'colony',
@@ -684,6 +698,7 @@ function settle(w: World, s: Ship, route: Route) {
     s.ring,
     s.foundingTech,
   )
+  retryStudies.get(w)?.land(s, b)
   endMigration(w, s, b)
   landSkills(w, b, s, true)
   if (s.kit) b.kit = s.kit

@@ -102,6 +102,7 @@ export function buyExpedition(
   equipment: [item: number, units: number][],
   origin: Base,
   yard = origin,
+  estimate?: (price: number) => void,
 ): boolean {
   const f = w.factions[id]
   // A yard in another town builds with its own metal, already in its price.
@@ -120,6 +121,10 @@ export function buyExpedition(
   const seller = w.factions[yard.ownerId]
   if (!f.budget || !quote || f.budget.reserves < quote.bill) return false
   if (seller !== f && !seller.budget) return false
+  if (estimate) {
+    estimate(quote.bill)
+    return true
+  }
   quote.take()
   if (away) yard.stock.metal -= hullMetal
   f.budget.reserves -= quote.bill

@@ -1,3 +1,5 @@
+import type { RetryPlan } from './retryStudy'
+import { canBuild } from './shipyard'
 import { pantry } from './spoilage'
 import { localTech } from './localTech'
 import { outline } from './economy'
@@ -65,6 +67,8 @@ export function fundExpedition(
   passengers: number,
   ringMass = 0,
   destination?: Base,
+  plan?: RetryPlan,
+  estimate?: (price: number) => void,
 ) {
   const booking = colonyYard(w, origin, f)
   if (!booking || route.depart < booking.ready) return null
@@ -80,9 +84,10 @@ export function fundExpedition(
   // Supply a damaged site through the seven reviews before evacuation.
   // Buy and carry the parts even when the town cannot yet produce them.
   const repairCargo =
-    destination && destination.damage >= 0.62
+    (plan?.parts ?? 0) +
+    (destination && destination.damage >= 0.62
       ? 7 * monthlyRepairBill(destination, f)
-      : 0
+      : 0)
   const equipment: [number, number][] = [[material, kit + repairCargo]]
   if (core) equipment.push([rods, core])
   const freight = equipment.reduce((n, [i, x]) => n + x * products[i].mass, 0)
@@ -91,6 +96,7 @@ export function fundExpedition(
     for (const r of resources)
       cargo[r] =
         days * (robotic ? miningDemand[r] : units * data.resources[r].demand)
+    cargo.food += (plan?.foodDays ?? 0) * units * data.resources.food.demand
     const cost = costForLeg(f, route, 'colony', {
       cargo,
       payloadMass: payload(cargo) + freight,
@@ -107,28 +113,28 @@ export function fundExpedition(
       origin.kind === 'colony' &&
       resources.some(
         (r) =>
-          origin.stock[r] +
-            (r === 'food' ? pantry(origin) : 0) -
-            total[r] <
+          origin.stock[r] + (r === 'food' ? pantry(origin) : 0) - total[r] <
           origin.reserves[r] * (r === 'metal' || r === 'fuel' ? 0.15 : 0.25),
       )
     )
       continue
-    if (
-      !commission(yard, cost.metal, ready, () =>
-        buyExpedition(
-          w,
-          f.id,
-          total,
-          cost.metal,
-          missionPrice(yard, cost.metal),
-          equipment,
-          origin,
-          yard,
-        ),
+    const pay = () =>
+      buyExpedition(
+        w,
+        f.id,
+        total,
+        cost.metal,
+        missionPrice(yard, cost.metal),
+        equipment,
+        origin,
+        yard,
+        estimate,
       )
-    )
+    if (estimate) {
+      if (canBuild(yard, cost.metal) && pay()) return null
       continue
+    }
+    if (!commission(yard, cost.metal, ready, pay)) continue
     return {
       ready,
       cargo,

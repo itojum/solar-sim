@@ -1,3 +1,4 @@
+import { retryStudies } from './retryStudy'
 import { foodCover } from './spoilage'
 import { localTech } from './localTech'
 import type { Base, ColonyStatus, World } from './types'
@@ -198,6 +199,7 @@ export function revive(w: World, b: Base) {
 
 export function abandon(w: World, b: Base, reason: string) {
   if (b.status === 'abandoned') return
+  retryStudies.get(w)?.withdraw(b)
   b.abandonedAt = w.day
   b.status = 'abandoned'
   b.methodHistory = undefined

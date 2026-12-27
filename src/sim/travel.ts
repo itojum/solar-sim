@@ -1,3 +1,4 @@
+import { retryStudies } from './retryStudy'
 import { boardMigrants, endMigration } from './movementHistory'
 import { shipGroups, shipIds } from './shipIds'
 import { pantry } from './spoilage'
@@ -379,6 +380,7 @@ export function evacuate(w: World, origin: Base) {
   boardMigrants(w, s)
   s.name = s.name.replace('輸送船', '避難船')
   boardSavings(origin, s)
+  retryStudies.get(w)?.evacuate(origin, n)
   origin.escapeSeats = (origin.escapeSeats ?? Math.floor(origin.population)) - n
   boardSkills(origin, s)
   origin.population -= n
