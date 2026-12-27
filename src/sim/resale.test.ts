@@ -1,4 +1,5 @@
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
+import * as duties from './tariff'
 import { coldWorld, relationKey } from './index'
 import { tariff } from './tariff'
 import { departureMix, traceOrigins } from './origins'
@@ -81,6 +82,24 @@ it('bids to resell goods with no local use, within available credit and storage,
   ).toBeUndefined()
   w.relations[relationKey(b.ownerId, c.ownerId)] = -99
   expect(planResale(w, ports, new Map()).get(b)?.get(item)).toBeUndefined()
+})
+
+it('skips duty checks when free shipment cannot clear the resale margin', () => {
+  const { w, a, b, c } = setup()
+  const ports = [a, b, c]
+  // The destination bids more than the source asks, but a trader needs
+  // the loss allowance and storage as well, even at zero duty.
+  c.plant.price[item] = 6
+  const lookup = vi.spyOn(duties, 'tariff')
+  try {
+    expect(planResale(w, ports, new Map()).get(b)?.get(item)).toBeUndefined()
+    expect(lookup).not.toHaveBeenCalledWith(w, b.ownerId, c.ownerId, item)
+    c.plant.price[item] = 1000
+    expect(planResale(w, ports, new Map()).get(b)?.get(item)).toBeDefined()
+    expect(lookup).toHaveBeenCalledWith(w, b.ownerId, c.ownerId, item)
+  } finally {
+    lookup.mockRestore()
+  }
 })
 
 function dispatch(
