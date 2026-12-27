@@ -16,6 +16,7 @@ function fixture() {
       site.blockade = 'test'
       continue
     }
+    site.merchants = 1e6
     const p = (site.plant = {
       price: row(),
       target: row(),

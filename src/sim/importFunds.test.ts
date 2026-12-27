@@ -1,0 +1,64 @@
+import { expect, it } from 'vitest'
+import { coldWorld } from './index'
+import { openBank, collectPurchase } from './credit'
+import {
+  fundImport,
+  hold,
+  importRoom,
+  release,
+  type Escrow,
+} from './importFunds'
+import type { Business, Ship } from './types'
+
+it('draws actual bank cash once across desks and repays the recorded balance', () => {
+  const w = coldWorld(0)
+  const a = w.bases.b0,
+    b = w.bases.b19
+  expect(a.ownerId).toBe(b.ownerId)
+  const f = w.factions[a.ownerId]
+  const bank = (f.bank = openBank())
+  bank.cash = 60
+  bank.equity = 400
+  a.merchants = 10
+  b.merchants = 0
+  a.businesses = {
+    商社: { state: '稼働', reserves: 30, payroll: 15, arrears: 5 } as Business,
+  }
+  expect(importRoom(w, a)).toBe(80)
+  expect(fundImport(w, a, 80)).toBe(true)
+  const order: Escrow = {}
+  hold(a, order, 80)
+  expect(a.merchants).toBe(0)
+  expect(a.businesses.商社.reserves).toBe(20)
+  expect(bank.cash).toBe(0)
+  expect(bank.loans).toBe(60)
+  expect(bank.book[0]).toMatchObject({ base: a.id, balance: 60, merchant: 0 })
+  expect(fundImport(w, b, 1)).toBe(false)
+  expect(fundImport(w, a, 1)).toBe(false)
+  release(a, order)
+  release(a, order)
+  collectPurchase(a, bank)
+  expect(a.merchants).toBe(20)
+  expect(bank.cash).toBe(60)
+  expect(bank.loans).toBe(0)
+})
+
+it('waits for unfunded old cargo to settle and carries negative cash forward', () => {
+  const w = coldWorld(0),
+    b = w.bases.b0
+  b.merchants = 50
+  w.ships.old = {
+    targetId: b.id,
+    contract: { quantity: 5, unitPrice: 10 },
+  } as Ship
+  expect(importRoom(w, b)).toBe(0)
+  expect(fundImport(w, b, 25)).toBe(false)
+  delete w.ships.old
+  expect(importRoom(w, b)).toBe(50)
+  b.merchants = -40
+  const bank = (w.factions[b.ownerId].bank = openBank())
+  bank.cash = bank.equity = 1000
+  expect(fundImport(w, b, 10)).toBe(false)
+  expect(b.merchants).toBe(-40)
+  expect(bank.loans).toBe(0)
+})

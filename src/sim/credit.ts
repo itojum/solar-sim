@@ -967,7 +967,12 @@ export function purchaseRoom(f: Faction, b: Base) {
     Math.min(lendingRoom(f) * (1 - bank.stress), cap - (old?.balance ?? 0)),
   )
 }
-export function financePurchase(f: Faction, b: Base, amount: number) {
+export function financePurchase(
+  f: Faction,
+  b: Base,
+  amount: number,
+  due = false,
+) {
   if (!(amount > 0)) return true
   const bank = f.bank
   if (!bank || amount > purchaseRoom(f, b)) return false
@@ -978,11 +983,11 @@ export function financePurchase(f: Faction, b: Base, amount: number) {
   if (old) {
     old.balance += amount
     old.principal += amount
-    old.merchant! += amount
+    if (!due) old.merchant! += amount
   } else
     bank.book.push({
       ...contract(b, bank, '港の商社', amount),
-      merchant: amount,
+      merchant: due ? 0 : amount,
     })
   return true
 }

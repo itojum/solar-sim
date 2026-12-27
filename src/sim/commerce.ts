@@ -1,3 +1,4 @@
+import { importRoom, release } from './importFunds'
 import { quoteStop, reserveStop } from './secondPort'
 import { OrderBook, type PortOrders } from './orderBook'
 import { departureMix } from './origins'
@@ -20,7 +21,7 @@ import { planFleets } from './fleetPlan'
 import {
   releasePurchase,
   closePurchase,
-  loadPayment,
+  fundShipment,
   clearPayment,
   type PaymentTerms,
 } from './prepayments'
@@ -101,6 +102,7 @@ export type Contract = {
   prepaid?: number
   resale?: boolean
   importCr?: number
+  escrow?: number
   origins?: Record<string, number>
   // Goods and voyage supplies at the port's prices on the day of departure.
   goodsCr?: number
@@ -134,7 +136,6 @@ type Waiting = {
   days: number
 }
 type Offer = {
-  buyerRoom?: number
   // A competing ground quote, inclusive of delivery, quality and customs.
   maxLanded?: number
   resale?: { quantity: number; bid: number; outlet: string }
@@ -275,6 +276,8 @@ function clearMarket(
   const quays = new Map<string, Waiting[]>()
   const send = (offer: Offer, line?: SupplyLine, sailing = false) => {
     const { from, to, item } = offer
+    if (!importRoom(w, to) && !agreement(w, from, to, item)?.deposit)
+      return false
     const route = routeKey(from, to)
     if (stranded(from) && !loading.has(route)) return false
     const key = lineKey(from, to, item)
@@ -300,7 +303,6 @@ function clearMarket(
       if (!(offer.quantity > 0)) return false
     }
     const prior = agreement(w, from, to, item)?.deposit ?? 0
-    offer.buyerRoom = Math.max(0, credit(w, to) - (locked.get(to.ownerId) ?? 0))
     const result =
       joinVoyage(w, offer, pending, budget, loading) ||
       shipOrder(w, offer, pending, budget, loading, sailing, hullsDue)
@@ -795,16 +797,7 @@ function joinVoyage(
       order.maxLanded,
     )
     if (!contract || contract.cost > budget) return false
-    if (
-      !loadPayment(
-        w,
-        from,
-        to,
-        contract,
-        agreement(w, from, to, item),
-        order.buyerRoom ?? 0,
-      )
-    )
+    if (!fundShipment(w, from, to, contract, agreement(w, from, to, item)))
       return false
     contract.materialsCr = materials
     load(from, empty(), cost)
@@ -902,7 +895,7 @@ function joinSecondPort(
   if (
     !contract ||
     contract.cost > budget ||
-    !loadPayment(w, from, to, contract, terms, order.buyerRoom ?? 0)
+    !fundShipment(w, from, to, contract, terms)
   )
     return
   contract.materialsCr = materials
@@ -1043,8 +1036,7 @@ function shipOrder(
   )
   if (!contract || contract.cost > budget)
     return hold(from, w.day, !contract ? '運賃込みで採算割れ' : '信用枠不足')
-  if (!loadPayment(w, from, to, contract, terms, order.buyerRoom ?? 0))
-    return false
+  if (!fundShipment(w, from, to, contract, terms)) return false
   contract.materialsCr = materials
   load(from, none, cost)
   for (let i = 0; i < 5; i++) from.plant.stock[i] = from.stock[resources[i]]
@@ -1260,7 +1252,7 @@ export function loadBackhaul(w: World, ship: Ship, batch: BackhaulBatch = {}) {
     if (net > (best?.net ?? 0)) best = { contract, cost, net }
   }
   if (!best) return
-  if (!loadPayment(w, from, to, best.contract, undefined, 0, true)) return
+  if (!fundShipment(w, from, to, best.contract, undefined, true)) return
   const { contract, cost } = best,
     { item, quantity } = contract
   contract.materialsCr = resources.reduce(
@@ -1334,7 +1326,12 @@ function settle(
       ? (c.importCr ?? 0) /
         (c.unitPrice * (1 + tariff(w, seller, c.buyer, c.item)))
       : Math.max(0, goal + extra - stock(to, c.item))
-    received = Math.min(c.quantity * retention(c.item, days), room)
+    const funded =
+      c.escrow === undefined
+        ? Infinity
+        : (c.escrow + (c.prepaid ?? 0)) /
+          (c.unitPrice * (1 + tariff(w, seller, c.buyer, c.item)))
+    received = Math.min(c.quantity * retention(c.item, days), room, funded)
     add(to, c.item, received)
     if (c.item < 5 && received > 0 && s.route) {
       const flows = (w.flows[s.route.from + '|' + s.route.to] ??= empty())
@@ -1343,8 +1340,9 @@ function settle(
   }
   const fixed = !!order.agreement || !!c.prepaid
   const prior = from.merchants ?? 0
+  release(to, c)
   if (c.purchase) releasePurchase(from, to, c)
-  else clearPayment(from, to, c, received)
+  else clearPayment(from, to, c)
   acceptOrder(w, order, received)
   const limit =
     (to.plant?.price[c.item] ?? 0) / (1 + tariff(w, seller, to.ownerId, c.item))

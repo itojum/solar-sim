@@ -104,6 +104,7 @@ it('cannot export parts that already belong to the dock', () => {
   const i = 24,
     p = b.plant!,
     q = a.plant!
+  a.merchants = 1e7
   const lot = dockTarget(b, i)
   p.target[i] = q.target[i] = lot * 0.5
   b.dockParts = [0, 0, 0, lot]

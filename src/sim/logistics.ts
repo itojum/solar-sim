@@ -707,6 +707,7 @@ function unload(w: World, s: Ship, route: Route) {
     !b ||
     b.status === 'abandoned' ||
     b.blockade ||
+    (s.quote?.buyer && s.quote.buyer !== b.ownerId) ||
     !canTrade(w, s.ownerId, b.ownerId)
   ) {
     settleTrade(w, s)
@@ -748,7 +749,15 @@ function unload(w: World, s: Ship, route: Route) {
       }
       continue
     }
+    const q = s.quote
+    const funded =
+      q?.resource === r && q.escrow !== undefined
+        ? q.escrow /
+          (q.sellPrice *
+            (1 + tariff(w, s.ownerId, b.ownerId, resources.indexOf(r))))
+        : Infinity
     const received = Math.min(
+      funded,
       s.cargo[r] *
         (s.kind === 'cargo'
           ? retention(resources.indexOf(r), route.arrive - route.depart)

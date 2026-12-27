@@ -12,6 +12,7 @@ function pair(space = false) {
     b = space
       ? found(w, w.factions.f1, 'colony', 'moon', '月面基地', 50000)
       : w.bases.b1
+  b.merchants = 1e10
   for (const x of Object.values(w.bases))
     if (x !== a && x !== b) x.blockade = 'f0'
   w.relations[relationKey(a.ownerId, b.ownerId)] = 95

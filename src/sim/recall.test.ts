@@ -14,6 +14,7 @@ function booked(items = [21, 28]) {
   const w = createWorld(2026),
     a = w.bases.b0 as Port,
     b = found(w, w.factions.f1, 'colony', 'moon', '月面都市', 50000) as Port
+  b.merchants = 1e7
   for (const x of Object.values(w.bases))
     if (x !== a && x !== b) x.blockade = 'f0'
   w.relations[relationKey(a.ownerId, b.ownerId)] = 90

@@ -208,6 +208,7 @@ it('does not levy import duty on a domestic shipment to the Moon', () => {
 
 it('buys on Earth for resale and waits a period before shipping to a lunar buyer', () => {
   const { w, a, b, c } = setup()
+  b.merchants = c.merchants = 1e7
   c.bodyId = 'moon'
   invalidateBases(w)
   a.plant.stock[item] = a.plant.target[item] = 100
@@ -239,6 +240,7 @@ it('buys on Earth for resale and waits a period before shipping to a lunar buyer
 
 it('chooses a cheaper direct voyage over ground supply only when a ship can actually deliver', () => {
   const { w, a, b, c } = setup()
+  b.merchants = c.merchants = 1e7
   b.bodyId = c.bodyId = 'moon'
   invalidateBases(w)
   b.plant.stock[item] = b.plant.target[item] = 5000
@@ -259,6 +261,7 @@ it('chooses a cheaper direct voyage over ground supply only when a ship can actu
 
 it('orders a speculative cargo from another body only once and pays on receipt', () => {
   const { w, a, b, c } = setup()
+  b.merchants = c.merchants = 1e7
   b.bodyId = c.bodyId = 'moon'
   invalidateBases(w)
   // Remove direct capacity for the downstream buyer, preserving its demand.
@@ -268,7 +271,7 @@ it('orders a speculative cargo from another body only once and pays on receipt',
   expect(ship?.originId).toBe(a.id)
   expect(ship.targetId).toBe(b.id)
   expect(b.plant.stock[item]).toBe(0)
-  expect(b.merchants).toBe(0)
+  expect(b.merchants).toBeCloseTo(1e7 - ship.contract!.escrow!)
   expect(w.resale?.[b.id]).toBeUndefined()
   const quantity = ship.contract!.quantity
   const bill = ship.contract!.importCr!
@@ -279,11 +282,12 @@ it('orders a speculative cargo from another body only once and pays on receipt',
   w.day = ship.route!.arrive
   arrivals(w)
   expect(b.plant.stock[item]).toBeCloseTo(quantity)
-  expect(b.merchants).toBeCloseTo(-bill)
+  expect(b.merchants).toBeCloseTo(1e7 - bill)
 })
 
 it('retries a voyage over 30 days for demand left after ground allocation', () => {
   const { w, a, b, c } = setup()
+  b.merchants = c.merchants = 1e7
   b.bodyId = c.bodyId = 'moon'
   invalidateBases(w)
   b.plant.stock[item] = b.plant.target[item] = 1000

@@ -1,3 +1,5 @@
+import { fundImport, hold } from './importFunds'
+import { tariff } from './tariff'
 import { merchantFlow } from './merchantOffice'
 import type { Agreement } from './agreements'
 import type { Contract } from './commerce'
@@ -118,6 +120,7 @@ export function reserveLot(w: World, a: Agreement, room: number) {
   const terms = paymentTerms(w, from, to, a.item, a)
   const amount = (terms.deposit / 100) * a.quantity * a.unitPrice
   if (!(amount > 0 && amount <= room)) return undefined
+  if (!fundImport(w, to, amount)) return undefined
   transfer(from, to, a.item, amount)
   a.payment = terms
   a.deposit = amount
@@ -237,20 +240,30 @@ export function loadPayment(
   return true
 }
 
-// Reverse the advance before bookSale posts the invoice exactly once.
-// The merchant settles the spread between contract and producer prices.
-export function clearPayment(
+// Commit the whole landed bill, net of a deposit already paid. Only the
+// unadvanced part remains in escrow until inspection.
+export function fundShipment(
+  w: World,
   from: Base,
   to: Base,
   c: Contract,
-  accepted: number,
+  a?: Agreement,
+  backhaul = false,
 ) {
+  const bill =
+    c.quantity * c.unitPrice * (1 + tariff(w, from.ownerId, to.ownerId, c.item))
+  const prior = a?.deposit ?? 0
+  if (!fundImport(w, to, Math.max(0, bill - prior))) return false
+  if (!loadPayment(w, from, to, c, a, Infinity, backhaul)) return false
+  if (a?.deposit) cancelDeposit(w, a)
+  hold(to, c, bill - (c.prepaid ?? 0))
+  return true
+}
+
+// Undo the advance once. bookSale handles both sides of the spread.
+export function clearPayment(from: Base, to: Base, c: Contract) {
   if (!c.prepaid) return
   transfer(from, to, c.item, -c.prepaid)
-  const spread =
-    accepted * (c.unitPrice - (from.plant?.price[c.item] ?? c.unitPrice))
-  from.merchants = (from.merchants ?? 0) + spread
-  to.merchants = (to.merchants ?? 0) - spread
   c.prepaid = undefined
 }
 
