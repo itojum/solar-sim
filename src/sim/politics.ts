@@ -1,3 +1,4 @@
+import { diplomaticInterval } from './calendar'
 import { impediment, reviewsRequired, supportMonths } from './independence'
 import { baseIndex, invalidateBases } from './baseIndex'
 import { onboard } from './depot'
@@ -95,8 +96,12 @@ export function diplomacy(w: World, f: Faction, homes: Base[]) {
     !canFight(w, f)
   )
     return
+  const interval = diplomaticInterval(w.day, f, homes)
+  if (!interval) return
   const shortage = homes.some((b) => b.unrest > 42)
-  if (roll(w) > 0.21 / Math.max(4, Object.keys(w.factions).length)) return
+  const monthly = 0.21 / Math.max(4, Object.keys(w.factions).length)
+  if (roll(w) > (interval === 1 ? monthly : 1 - (1 - monthly) ** interval))
+    return
   const others = Object.values(w.factions).filter(
     (x) =>
       x !== f &&

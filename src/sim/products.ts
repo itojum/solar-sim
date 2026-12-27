@@ -18,7 +18,13 @@ import { throughputFactor } from './automation'
 import { methodTech, methodAutomation } from './methods'
 import { recoverOxygen, breathe } from './localSupply'
 import { priority, attainable } from './households'
-import { basicDemand, forecastUse, localQuote } from './planning'
+import {
+  basicDemand,
+  forecastUse,
+  localQuote,
+  productionSchedule,
+  scheduledDemand,
+} from './planning'
 import { basicRate } from './basicCatalog'
 import { laborEfficiency } from './staffingFactor'
 import {
@@ -941,6 +947,7 @@ export function manufacture(
   init: boolean,
   rivals = 0,
   district?: District,
+  day?: number,
 ): void {
   const available = (p.available ??= Array<number>(products.length).fill(0))
   if (b.status === 'abandoned') {
@@ -975,6 +982,10 @@ export function manufacture(
   }
   if (!init && b.cycles) retailOrders[5] = recoverOxygen(b, retailOrders[5])
   forecast(b, f, lines, init, district)
+  const schedule =
+    !init && day !== undefined
+      ? productionSchedule(district?.sites ?? [b], day)
+      : undefined
   const estimates = (p.forecast ??= Array(products.length).fill(0))
   const plans = (p.plan ??= Array(products.length).fill(0))
   for (let i = 0; i < 5; i++) {
@@ -994,7 +1005,8 @@ export function manufacture(
   for (let i = 5; i < 40; i++) {
     const product = products[i]
     const months = product.spoilage > 0.01 ? 2 : product.hazard ? 3 : 4
-    const local = forecastUse(p, i, wanted[i], init)
+    const current = forecastUse(p, i, wanted[i], init)
+    const local = schedule ? scheduledDemand(schedule, p, i, current) : current
     estimates[i] = local + commitments[i]
     // Build only one shipment of firm orders into the safety stock.
     const target = (p.target[i] =

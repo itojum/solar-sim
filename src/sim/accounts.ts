@@ -446,6 +446,7 @@ function produce(w: World, cycle: number) {
       false,
       market.blockade ? 0 : Math.max(0, (rivals[market.bodyId] ?? 1) - 1),
       d,
+      w.day,
     )
     if (d) distributeProduction(d)
     const settleMaterials = d && reserveMaterials(d, owner)

@@ -105,7 +105,7 @@ it('lets export margins support entry without stocking goods for a factory that 
   expect(p.prospects?.[glass]).toBeUndefined()
 })
 
-it('shares one shortage across at most 16 processors and rotates access', () => {
+it('lets every competitive processor bid at once without multiplying demand', () => {
   const { w, buyer, source } = market()
   const suppliers = Array.from({ length: 40 }, (_, index) => {
     const b = structuredClone(source)
@@ -119,7 +119,7 @@ it('shares one shortage across at most 16 processors and rotates access', () => 
   for (let month = 0; month < 32; month++) {
     surveyExports(w)
     const selected = suppliers.filter((b) => b.plant.inquiries?.[glass])
-    expect(selected).toHaveLength(16)
+    expect(selected).toHaveLength(suppliers.length)
     const total = selected.reduce(
       (sum, b) => sum + b.plant.inquiries![glass],
       0,

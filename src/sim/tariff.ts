@@ -237,7 +237,9 @@ export function reviewPolicies(w: World) {
     }
     assessDuties(w, f, capacity[f.id], standardTariff, () => ceiling)
   }
-  if (w.day > START_DAY) negotiate(w, members)
+  // Keep quarterly tariff evidence. Reopen negotiations early in wartime.
+  if (w.day > START_DAY && ((w.day - START_DAY) % 180 === 0 || w.wars.length))
+    negotiate(w, members)
 }
 
 // Quarterly evidence, but national calendars for decisions and real-time

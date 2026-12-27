@@ -1,5 +1,5 @@
 import { usage } from './households'
-import { clamp, resources } from './core'
+import { START_DAY, clamp, resources } from './core'
 import { miningDemand } from './mining'
 import data from '../data/economy.json'
 import type { Base } from './types'
@@ -50,4 +50,71 @@ export function basicDemand(b: Base, i: number, recipe: number) {
     (b.maintenance?.[r] ?? 0) +
     recipe
   )
+}
+
+// The local component of a production target can stand for a quarter.
+// Contract volumes, actual orders, prices and physical capacity still clear
+// every month. Keep the plan on the first real site, never a pooled ledger.
+export type ProductionSchedule = {
+  owner: string
+  members: string
+  day: number
+  local: number[]
+  price: number[]
+}
+
+export function productionSchedule(sites: Base[], day: number) {
+  const lead = sites[0]
+  const members = sites.map((b) => b.id).join('|')
+  let schedule = lead.productionSchedule
+  const urgent = sites.some(
+    (b) =>
+      b.blockade ||
+      b.damage >= 0.25 ||
+      b.status === 'declining' ||
+      b.status === 'evacuating' ||
+      b.status === 'recovering' ||
+      b.status === 'settling' ||
+      day - b.founded < 360,
+  )
+  if (
+    !schedule ||
+    schedule.owner !== lead.ownerId ||
+    schedule.members !== members ||
+    day - schedule.day >= 90 ||
+    urgent ||
+    (day > schedule.day &&
+      (Math.floor((day - START_DAY) / 30) + Number(lead.id.slice(1))) % 3 === 0)
+  ) {
+    schedule = lead.productionSchedule = {
+      owner: lead.ownerId,
+      members,
+      day,
+      local: [],
+      price: [],
+    }
+  }
+  return schedule
+}
+
+export function scheduledDemand(
+  plan: ProductionSchedule,
+  p: Plant,
+  i: number,
+  local: number,
+) {
+  const prior = plan.local[i],
+    price = plan.price[i]
+  if (
+    prior === undefined ||
+    Math.abs(local - prior) > 0.25 * prior ||
+    Math.abs(p.price[i] - price) > 0.2 * price ||
+    p.stock[i] < 0.25 * p.target[i] ||
+    p.stock[i] > 2 * p.target[i] ||
+    p.halted?.[i]
+  ) {
+    plan.price[i] = p.price[i]
+    return (plan.local[i] = local)
+  }
+  return prior
 }

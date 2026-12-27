@@ -145,6 +145,7 @@ export function layOutInstitutions(x: Institutions): Institutions {
 
 export function layOutBase(x: Base): Base {
   const full: Full<Base> = {
+    productionSchedule: x.productionSchedule,
     operationBatch: x.operationBatch,
     larder: x.larder,
     capital: x.capital,

@@ -7,7 +7,8 @@ import { buyForExport } from './warehouse'
 import { surveyExports } from './exports'
 import { openDeposits } from './ore'
 import { auditBudgets } from './nationalAccounts'
-import { creditMonth } from './credit'
+import { localClosing } from './calendar'
+import { creditMonth, workout } from './credit'
 import { captureInputs } from './quality'
 import { migrate } from './migration'
 import { serveStations } from './station'
@@ -162,6 +163,7 @@ export function step(w: World) {
   tradeCalendar(w)
   groundArrivals(w)
   reviewClosures(w)
+  const elapsed = w.day - START_DAY
   const yards: Base[] = []
   const bases = baseIndex(w).all
   for (const b of bases) {
@@ -171,6 +173,11 @@ export function step(w: World) {
       w.wars.length > 0 && w.wars.some((war) => war.targetId === b.id),
     )
     if (slot && emergency) refresh(b, w.factions[b.ownerId])
+    if (localClosing(b, elapsed) && b.status !== 'abandoned') {
+      institutions(w, b, w.factions[b.ownerId])
+      demographicMonth(b)
+      if (elapsed >= 90 && elapsed % 90 < 30) workout(w, b)
+    }
     if (b.shipOrders?.length) yards.push(b)
   }
   if (yards.length) advanceYards(w, yards)
@@ -187,7 +194,6 @@ function finishDay(w: World, slot: number, cycle: number) {
     productionMonth(w, cycle)
     for (const id in w.bases) {
       const b = w.bases[id]
-      institutions(w, b, w.factions[b.ownerId])
       if (b.plant) captureInputs(b.plant)
     }
     withTariffBook(w, () => {
@@ -202,7 +208,6 @@ function finishDay(w: World, slot: number, cycle: number) {
     creditMonth(w)
     migrate(w)
     serveStations(w)
-    for (const b of baseIndex(w).all) demographicMonth(b)
     observeEconomy(w)
     reviewPolicies(w)
     conflicts(w)

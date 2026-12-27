@@ -556,7 +556,7 @@ function clearMarket(
       const bid = merchant?.bid ?? row.bid(i)
       if (asks[0].ask >= bid) continue
       let candidates: Candidate[] | undefined
-      for (const quote of shortlist(asks, reviewDay, to.id)) {
+      for (const quote of asks) {
         const { from, ask, surveyed } = quote
         if (ask >= bid) break
         if (
@@ -618,7 +618,8 @@ function clearMarket(
       }
       if (candidates) {
         rank(candidates)
-        options.push(candidates)
+        // Cut the list only after cheap eligibility and delivered-price checks.
+        options.push(shortlist(candidates, reviewDay, to.id))
       }
     }
   }

@@ -143,7 +143,8 @@ it('connects local medical capacity to life tables and unmet care to families', 
     b = w.bases.b0,
     f = w.factions[b.ownerId],
     d = census(b)
-  for (let i = 0; i < 30; i++) step(w)
+  // The first local census at b0 follows the first market closing.
+  for (let i = 0; i < 31; i++) step(w)
   const market = b.serviceMarket!
   f.tech.medicine = 5
   for (const name of ['医療', '介護', '保育'] as const) {

@@ -1300,7 +1300,6 @@ export function creditMonth(w: World) {
   for (const id in w.bases) {
     const b = w.bases[id]
     if (!savers[b.ownerId] || b.status === 'abandoned') continue
-    workout(w, b)
     const funded = accounts.get(id) ?? new Set<string>()
     const owner = w.factions[b.ownerId]
     const borrowed = buildHomes(b, owner, homeCredit(b, owner))

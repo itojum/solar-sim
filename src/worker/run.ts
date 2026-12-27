@@ -11,7 +11,7 @@ import { restoreCalibration } from '../sim/calibration'
 import { initializeAccounts, gdpSnapshot } from '../sim/accounts'
 import { updateMarkets } from '../sim/market'
 import { bodyPopulation } from '../sim/bodyStats'
-import { completeValues, techs } from '../sim/core'
+import { START_DAY, completeValues, techs } from '../sim/core'
 import { upgradeResearchSave } from '../sim/researchSave'
 import {
   bookCargoes,
@@ -203,6 +203,9 @@ function tick() {
   const budget = speed === 5 ? 28 : 12
   let n = 0
   while (speed === 5 || credit >= 1) {
+    // Give pending input a turn on either side of the indivisible clearing.
+    const closing = (w.day + 1 - START_DAY) % 30 === 0
+    if (closing && n && performance.now() - now >= budget / 2) break
     const before = w.chronicle.length
     step(w)
     month()
@@ -219,7 +222,8 @@ function tick() {
       frame()
       break
     }
-    if (++n % 8 === 0 && performance.now() - now >= budget) break
+    n++
+    if ((closing || n % 8 === 0) && performance.now() - now >= budget) break
   }
   if (
     (w.day !== lastSentDay && performance.now() - frameTime >= 94) ||

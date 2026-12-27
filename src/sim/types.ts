@@ -194,6 +194,7 @@ export type FactoryProject = {
   standing?: number
 }
 export type Base = {
+  productionSchedule?: import('./planning').ProductionSchedule
   operationBatch?: import('./operationBatch').OperationBatch
   // Live view only: frames carry this in place of the whole plant.
   larder?: { kept: number; use: number }

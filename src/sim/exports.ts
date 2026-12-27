@@ -1,5 +1,5 @@
 import { OrderBook, type PortOrders } from './orderBook'
-import { shortlist, marketLimit } from './shortlist'
+import { marketLimit } from './shortlist'
 import { surveyProcessing } from './processing'
 import { growPit } from './pits'
 import { plantLines } from './pitLines'
@@ -139,7 +139,7 @@ export function surveyExports(w: World, book = new OrderBook()) {
       let best = 0,
         gap = 0
       const sales: Miner['sales'] = []
-      for (const buyer of shortlist(buyers, w.day, from.id)) {
+      for (const buyer of buyers) {
         const { port, bid } = buyer
         if (port.bodyId === from.bodyId || bid / caution <= cost) continue
         const freight = roughFreight(from.bodyId, port.bodyId, i)
