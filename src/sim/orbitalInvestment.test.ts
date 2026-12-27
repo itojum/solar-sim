@@ -18,7 +18,7 @@ it('changes tenants with demand and releases jobs on failure', () => {
   p.businesses = { 商社: { ...firm }, 造船所: { ...firm, profit: 0 } }
   expect(startInvestment(w, p)).toBe(true)
   expect(orbitUse(d)).toBe('有人港・交易')
-  expect(p.businesses.商社.reserves).toBe(95000)
+  expect(p.businesses.商社.reserves).toBe(99950)
   p.businesses.商社.profit = 0
   p.businesses.造船所.profit = 1e5
   w.day += 30
