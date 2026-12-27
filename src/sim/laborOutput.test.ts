@@ -20,7 +20,7 @@ function city() {
   return { w, b, f, p: b.plant! }
 }
 
-it('applies each workplace fill ratio, with automation buffering partial staffing', () => {
+it('applies each workplace fill ratio, without a second automation bonus after hiring', () => {
   const { b, f } = city()
   const shop = b.businesses!.浄水施設
   // Make the line capacity-constrained even with full staffing.
@@ -38,7 +38,7 @@ it('applies each workplace fill ratio, with automation buffering partial staffin
   b.labor!.automation = 5
   b.equipment!.浄水施設.levels.automation = 5
   refresh(b, f)
-  expect(industrySummary(b, f).output.water).toBeGreaterThan(partial.water)
+  expect(industrySummary(b, f).output.water).toBeCloseTo(partial.water)
   shop.workers = 0
   refresh(b, f)
   expect(industrySummary(b, f).output.water).toBe(0)

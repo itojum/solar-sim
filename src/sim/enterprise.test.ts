@@ -98,7 +98,12 @@ it('spends retained funds on plant extensions, rescues and venture capital once'
   b.factories = ['食品工場']
   recruit(b, 1)
   const x = b.businesses!.食品工場
-  Object.assign(x, { capacity: 1000, reserves: 1000, profit: 300 })
+  Object.assign(x, {
+    capacity: 1000,
+    reserves: 1000,
+    profit: 300,
+    payroll: 100,
+  })
   p.stock[material] = 1000
   const before = p.stock[material]
   p.made[31] = 2
@@ -106,6 +111,10 @@ it('spends retained funds on plant extensions, rescues and venture capital once'
   p.stock[31] = 1
   p.productionCost![31] = 1
   p.price[31] = 5
+  // First quote cannot repay the extension within 120 periods.
+  expandPlant(b)
+  expect(p.stock[material]).toBe(before)
+  p.made[31] = 20
   expandPlant(b)
   expect(x.expansion).toBeCloseTo(0.05)
   expect(p.stock[material]).toBeLessThan(before)

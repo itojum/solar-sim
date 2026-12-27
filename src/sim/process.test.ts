@@ -98,6 +98,16 @@ it('sells robots for unfilled posts at a price the firm can earn back, and only 
   const x = b.businesses!.農場
   b.equipment!.農場.levels.automation = 4
   Object.assign(x, {
+    // Isolate the order from operating buffers inherited from the city.
+    capacity: 40000,
+    subsidy: 0,
+    wageClaim: 0,
+    advanced: 0,
+    float: 0,
+    customerFunds: 0,
+    merchantDue: 0,
+    state: '稼働',
+    robots: undefined,
     openings: 120000,
     workers: 60000,
     hours: 40,
@@ -135,6 +145,16 @@ it('lends up to 45% of the price of robots on the terms of other equipment', () 
   const x = b.businesses!.農場
   b.equipment!.農場.levels.automation = 4
   Object.assign(x, {
+    // Isolate the order from operating buffers inherited from the city.
+    capacity: 40000,
+    subsidy: 0,
+    wageClaim: 0,
+    advanced: 0,
+    float: 0,
+    customerFunds: 0,
+    merchantDue: 0,
+    state: '稼働',
+    robots: undefined,
     openings: 120000,
     workers: 60000,
     hours: 40,
