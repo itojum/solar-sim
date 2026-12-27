@@ -166,7 +166,7 @@ export function redistributeEmptyGroups(h: Households, closing: boolean) {
       }
     }
     src.savings = 0
-    src.fundUnits = undefined
+    delete src.fundUnits
     if (closing) {
       src.capitalIncome = src.dividends = src.wages = src.support = 0
       src.spent = src.essential = src.optional = src.serviceOrder = 0
