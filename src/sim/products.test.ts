@@ -1,4 +1,8 @@
-import { expect, it } from 'vitest'
+import { initializeMethods } from './methods'
+import { expect, it, vi } from 'vitest'
+import * as costing from './costing'
+import { factoryFor } from './factories'
+import { grade } from './quality'
 import { initializePlant, productionMonth } from './accounts'
 import { createWorld, resources } from './index'
 import { found } from './economy'
@@ -12,6 +16,36 @@ function home() {
   const p = b.plant!
   return { w, b, f, p }
 }
+
+it('uses the current plant and equipment for costs and quality after switching sites', () => {
+  const { b, f } = home()
+  const other = structuredClone(b)
+  other.id = 'second'
+  initializeMethods(other, f)
+  for (const gear of Object.values(other.equipment!)) gear.levels.automation = 2
+  const update = costing.updateProductionCost
+  const spy = vi
+    .spyOn(costing, 'updateProductionCost')
+    .mockImplementation((site, owner, i, line) => {
+      const name = factoryFor(i)!
+      expect(line?.shop).toBe(site.businesses?.[name])
+      expect(line?.gear).toBe(site.equipment?.[name])
+      expect(costing.costBreakdown(site, owner, i, line)).toEqual(
+        costing.costBreakdown(site, owner, i),
+      )
+      expect(grade(site, i, line)).toBe(grade(site, i))
+      return update(site, owner, i, line)
+    })
+  try {
+    for (const site of [b, other, b]) {
+      spy.mockClear()
+      manufacture(site, f, site.plant!, false)
+      expect(spy).toHaveBeenCalled()
+    }
+  } finally {
+    spy.mockRestore()
+  }
+})
 
 it('keeps the 40 cargo types in dependency order with physical shipment properties', () => {
   expect(products).toHaveLength(40)

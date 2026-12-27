@@ -1,4 +1,5 @@
 import { efficiencyGrade } from '../data/efficiency'
+import type { ProductionLine } from './products'
 import type { Plant } from './accounts'
 import type { Base } from './types'
 import { factoryFor } from './factories'
@@ -9,9 +10,9 @@ import { methodGroups } from './methods'
 const progress: number[][] = []
 // Performance per physical unit, relative to an opening model. Equipment must
 // actually be installed. Standard commodities are traded by weight/energy.
-export function grade(b: Base, i: number) {
+export function grade(b: Base, i: number, line?: ProductionLine) {
   const name = factoryFor(i)
-  const gear = name && b.equipment?.[name]
+  const gear = line ? line.gear : name && b.equipment?.[name]
   if (!gear || !name) return 1
   const fields = methodGroups(name)
   let improvement = 0
@@ -35,7 +36,7 @@ export function grade(b: Base, i: number) {
   const row = (progress[i] ??= [])
   const increment = (row[improvement] ??=
     (1 + gain) ** (improvement / fields.length) - 1)
-  const expansion = b.businesses?.[name]?.expansion ?? 0
+  const expansion = (line ? line.shop : b.businesses?.[name])?.expansion ?? 0
   const implementation = (1 - b.damage) * (b.maintenancePaid ?? 1)
   const experience =
     (b.households?.spillover ?? 0) * 0.32 + (expansion / (1 + expansion)) * 0.18
@@ -57,9 +58,15 @@ export function blend(
   values[i] = n ? values[i] + (q - values[i]) * (incoming / (n + incoming)) : q
 }
 
-export function produceGrade(b: Base, p: Plant, i: number, made: number) {
+export function produceGrade(
+  b: Base,
+  p: Plant,
+  i: number,
+  made: number,
+  line?: ProductionLine,
+) {
   if (i < 15) return
-  const q = grade(b, i)
+  const q = grade(b, i, line)
   if (q !== 1 || p.outputGrade)
     (p.outputGrade ??= Array(p.stock.length).fill(1))[i] = q
   blend(p, i, p.stock[i], made, q)

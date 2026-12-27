@@ -35,7 +35,9 @@ import { rations } from './materialId'
 import { initializeCosts, mixProduction, updateProductionCost } from './costing'
 import type { Plant } from './accounts'
 import { resources, clamp } from './core'
-import type { Base, Faction } from './types'
+import type { Base, Business, Faction } from './types'
+import type { Equipment } from './methods'
+import { localTech } from './localTech'
 import {
   hullParts,
   installed,
@@ -429,10 +431,11 @@ function operatingRestriction(
   i: number,
   name: string,
   rates?: Float64Array,
+  line?: ProductionLine,
 ): string | undefined {
-  const shop = b.businesses?.[name]
+  const shop = line ? line.shop : b.businesses?.[name]
   if (shop?.state === '休止') return name + 'が休止中'
-  const efficiency = laborEfficiency(b, name)
+  const efficiency = laborEfficiency(b, name, line)
   if (!efficiency) return name + 'の操業要員不足'
   if (i >= firstFactory && (b.damage >= 0.65 || b.stock.energy <= 0))
     return '工場の修復・電力供給が必要'
@@ -448,6 +451,7 @@ export function siteRestriction(
   b: Base,
   f: Faction,
   i: number,
+  levels?: Faction['tech'],
 ): string | undefined {
   if (b.status === 'abandoned') return '放棄された拠点'
   if (b.ring && (i === 0 || i === 1 || (i >= 6 && i <= 14)))
@@ -469,7 +473,7 @@ export function siteRestriction(
         : '域内に専用の生産設備なし'
     return
   }
-  const t = methodTech(b, facilityName(b, i)!, f)
+  const t = levels ?? methodTech(b, facilityName(b, i)!, f)
   if (b.unmanned && i >= 18 && i !== material && (i < 34 || i > 36))
     return '有人の生産設備が必要'
   if (i > 5 && i <= 14) {
@@ -580,7 +584,19 @@ function chooseBuildMethod(b: Base, f: Faction) {
 const generations = Array.from({ length: maxEfficiency + 1 }, (_, level) =>
   products.map((item, i) => ({ recipe: compileMethod(item.recipe, level, i) })),
 )
-const active = generations[1].slice()
+// Temporary references for one synchronous manufacture call. Keep the
+// recipe in the same row so allocation and costing use the same inputs.
+// A missing shop/gear is also a lookup result, not a reason to look it up again.
+export type ProductionLine = {
+  shop: Business | undefined
+  gear: Equipment | undefined
+  recipe: [number, number][]
+}
+const active: ProductionLine[] = generations[1].map(({ recipe }) => ({
+  shop: undefined,
+  gear: undefined,
+  recipe,
+}))
 // Poorer ore takes more power, fuel and water. Written over for each site.
 const digs = products.slice(0, 15).map((item) => ({
   recipe: item.recipe.map(([r, n]) => [r, n] as [number, number]),
@@ -663,8 +679,7 @@ function advantage(b: Base, f: Faction, i: number, region: number) {
     : 0.8 + f.values.trade * 0.005
 }
 
-function productivity(b: Base, f: Faction, i: number) {
-  const t = methodTech(b, facilityName(b, i)!, f)
+function productivity(t: Faction['tech'], i: number) {
   if (i <= 14) return t.mining
   if (i === 28) return t.medicine
   if (i === 21 || i === 24 || i === 36) return t.navigation
@@ -694,7 +709,7 @@ export function regionalCapacity(d: District, f: Faction) {
         const n =
           effective *
           advantage(b, f, i, region) *
-          (0.93 + 0.15 * productivity(b, f, i)) *
+          (0.93 + 0.15 * productivity(methodTech(b, name, f), i)) *
           (i >= firstFactory
             ? throughputFactor(name, methodAutomation(b, name, 1))
             : 1) *
@@ -744,6 +759,11 @@ function forecast(
   for (let i = 5; i < 40; i++) {
     // No need to diagnose the site for a line that was never installed.
     const name = factoryFor(i)!
+    const line = active[i]
+    line.shop = b.businesses?.[name]
+    const prepare =
+      installedLines[i] || line.shop?.state === '閉鎖' || p.prospects?.[i]
+    line.gear = prepare ? b.equipment?.[name] : undefined
     rates[i] = 0
     if (district) {
       enabled[i] = district.capacity[i] > 0 ? 1 : 0
@@ -751,8 +771,8 @@ function forecast(
     } else
       enabled[i] =
         installedLines[i] &&
-        !siteRestriction(b, f, i) &&
-        !operatingRestriction(b, i, name, rates)
+        !siteRestriction(b, f, i, line.gear?.levels ?? localTech(b, f)) &&
+        !operatingRestriction(b, i, name, rates, line)
           ? 1
           : 0
     if (enabled[i]) running.push(i)
@@ -763,19 +783,16 @@ function forecast(
       const work = diggingAt(b, i)
       for (let k = 0; k < digs[i].recipe.length; k++)
         digs[i].recipe[k][1] = products[i].recipe[k][1] * work
-      active[i] = digs[i]
+      line.recipe = digs[i].recipe
     }
     if (b.unmanned && (i === 20 || i === 27 || i === 37 || i === 38)) demand = 0
-    if (
-      i >= 15 &&
-      (installedLines[i] ||
-        b.businesses?.[name]?.state === '閉鎖' ||
-        p.prospects?.[i])
-    )
-      active[i] =
+    if (i >= 15 && prepare) {
+      const level = line.gear?.levels.automation ?? 1
+      line.recipe =
         i === material
-          ? buildRecipes[b.buildMethod ?? 0][methodAutomation(b, name, 1)]
-          : generations[methodAutomation(b, name, 1)][i]
+          ? buildRecipes[b.buildMethod ?? 0][level].recipe
+          : generations[level][i].recipe
+    }
     if (i === 26) demand *= 0.85
 
     if (i === 27 && b.bodyId !== 'earth') demand *= 1.8
@@ -850,7 +867,7 @@ function forecast(
   if (!init && b.businesses)
     for (let i = 15; i < 40; i++) {
       if (!orders[i] || enabled[i] || p.stock[i] >= orders[i]) continue
-      const shop = b.businesses[factoryFor(i)!]
+      const shop = active[i].shop
       if (
         shop?.state !== '閉鎖' ||
         p.price[i] <= 1.1 * (p.productionCost?.[i] ?? Infinity) ||
@@ -1066,7 +1083,10 @@ export function manufacture(
     // The line remains in the costing and learning passes below.
     if (paused && !init) continue
     const location = advantage(b, f, i, region)
-    const tech = district ? 1 : 0.93 + 0.15 * productivity(b, f, i)
+    const gear = active[i].gear
+    const tech = district
+      ? 1
+      : 0.93 + 0.15 * productivity(gear?.levels ?? localTech(b, f), i)
     const commercial = paused ? 0 : clamp(0.9 + 0.52 * margin, 1.34, 0.16)
     const factory = factoryFor(i)!
     const rate = rates[i]
@@ -1074,7 +1094,7 @@ export function manufacture(
     // the forecast itself. Materials and firm orders still constrain output.
     const nightRate =
       !district && i >= firstFactory
-        ? throughputFactor(factory, methodAutomation(b, factory, 1))
+        ? throughputFactor(factory, gear?.levels.automation ?? 1)
         : 1
     const throughput = district
       ? district.capacity[i] *
@@ -1091,7 +1111,7 @@ export function manufacture(
         nightRate *
         (i < 15 ? 1 / diggingAt(b, i) : 1) *
         (1 + 0.35 * (h?.spillover ?? 0)) *
-        (1 + 0.25 * (b.equipment?.[factory]?.cluster ?? 0))
+        (1 + 0.25 * (gear?.cluster ?? 0))
     // Product IDs are in recipe order. A downstream line can use material
     // already in stock plus upstream capacity, excluding protected dock lots.
     // These marginal ceilings do not allocate stock or alter actual orders.
@@ -1119,7 +1139,7 @@ export function manufacture(
   limitPurchases(b, p)
   allocation.plan(b, p, active, supply, running)
   for (const i of running) {
-    updateProductionCost(b, f, i)
+    updateProductionCost(b, f, i, active[i])
     const recipe = active[i].recipe
     const made = allocation.release(i, p, recipe, supply)
     if (!(made > 0)) {
@@ -1135,7 +1155,7 @@ export function manufacture(
       p.inputs[r] += qty
       lots.push(i, r, qty)
     }
-    produceGrade(b, p, i, made)
+    produceGrade(b, p, i, made, active[i])
     mixProduction(p, i, p.stock[i], made)
     p.made[i] = made
     p.stock[i] += made
