@@ -100,6 +100,20 @@ it('separates the controlled treasury and tariff views without repeating navigat
         data: {},
       })
   }
+  // Pagination needs five partners regardless of the simulated trade volume.
+  const ports = Object.values(world.bases)
+  const from = ports.find((b) => b.ownerId === id)!
+  const buyers = [...new Set(ports.map((b) => b.ownerId))]
+    .filter((owner) => owner !== id)
+    .slice(0, 5)
+  world.deals = buyers.map((buyer) => ({
+    ...world.deals![0],
+    from: from.id,
+    seller: id,
+    to: ports.find((b) => b.ownerId === buyer)!.id,
+    buyer,
+    value: 100,
+  }))
   const props = { save, id, goNation, years: 0 }
   const balance = renderToStaticMarkup(<Finance {...props} mode="財政" />)
   const duties = renderToStaticMarkup(<Finance {...props} mode="貿易" />)
