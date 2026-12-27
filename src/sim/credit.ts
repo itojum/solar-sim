@@ -650,6 +650,8 @@ export function workout(w: World, b: Base) {
       if (x.turnaround?.kind === '破産清算') reviewBusiness(w, b, name, x)
       continue
     }
+    if (x.liquidationDeferred !== undefined && !x.arrears && !x.losses)
+      x.liquidationDeferred = undefined
     if (x.arrears) {
       const age = x.delinquent ?? 0
       if (age < 12) {

@@ -119,6 +119,9 @@ export type Business = {
   originalBase?: number
   earningsTrend?: number
   turnoverTrend?: number
+  // Physical units per closing, kept with the equipment during a shutdown.
+  recentOutput?: number
+  liquidationDeferred?: number
   capital?: import('./capital').EquipmentStock
   trainedLimit?: number
   specialists?: number

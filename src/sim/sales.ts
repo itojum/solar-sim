@@ -150,6 +150,14 @@ export function sellOutput(b: Base, name: string, items: readonly number[]) {
 
 function localOutput(b: Base, name: string, items: readonly number[]) {
   const p = b.plant!
+  // Each site has one product per line. Record local production before
+  // regional consolidation, so a subsidiary cannot inherit the whole group.
+  const shop = b.businesses?.[name]
+  if (shop && items.length === 1 && shop.state !== '閉鎖') {
+    const made = output(p.made[items[0]])
+    if (made > 0)
+      shop.recentOutput = Math.max(made, (shop.recentOutput ?? 0) * 0.9)
+  }
   const ledger = (b.enterpriseStock ??= {
     quantity: row(),
     value: row(),

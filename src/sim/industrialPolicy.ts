@@ -72,9 +72,15 @@ export function reviewRecovery(w: World, f: Faction, homes: Base[]) {
   f.recovering = active
   for (const b of homes) b.recovery = active
 }
+// Refit only the surviving share of the old line. Current demand still
+// limits sales, whether the previous owner exported or sold locally.
+function refitCapacity(b: Base, i: number, share: number) {
+  const shop = b.businesses?.[factoryFor(i)!]
+  return Math.max(installed(b) * normal[i], share * (shop?.recentOutput ?? 0))
+}
 // Use the same overhead as the operating accounts. A shortage can raise
 // the quote without attracting enough monthly sales to keep a line open.
-function coversOverhead(b: Base, i: number, cost: number) {
+function coversOverhead(b: Base, i: number, cost: number, share: number) {
   const p = b.plant!
   const scale = installed(b)
   // Once local production refills the bins, the next unit replaces
@@ -90,7 +96,7 @@ function coversOverhead(b: Base, i: number, cost: number) {
     (b.supplyOrders?.[i] ?? 0) +
     (p.inquiries?.[i] ?? 0)
   const sales = Math.min(
-    scale * normal[i],
+    refitCapacity(b, i, share),
     forecast,
     observed + 0.15 * Math.max(0, forecast - observed),
   )
@@ -146,7 +152,7 @@ function choose(b: Base, f: Faction, day: number, repairs = false) {
         Math.max(p.price[i], abroad ? prospect!.price : 0) < cost() * 1.1 ||
         (!abroad &&
           !(b.recovery && i >= 34 && i <= 36) &&
-          !coversOverhead(b, i, cost())))
+          !coversOverhead(b, i, cost(), standing(b.businesses?.[name], day))))
     )
       continue
     // Import-only ingredients must have arrived at least once. Local
@@ -196,7 +202,10 @@ function choose(b: Base, f: Faction, day: number, repairs = false) {
 function earnings(b: Base, f: Faction, project: FactoryProject) {
   const p = b.plant!,
     i = factoryItems(project.name)[0]
-  const sales = Math.min(installed(b) * normal[i], p.forecast?.[i] ?? 0)
+  const sales = Math.min(
+    refitCapacity(b, i, project.standing ?? 0),
+    p.forecast?.[i] ?? 0,
+  )
   const cost = updateProductionCost(b, f, i)
   const local = sales * (p.price[i] - cost)
   const abroad = p.prospects?.[i]
