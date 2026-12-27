@@ -191,7 +191,7 @@ it('reduces nominal inquiry capacity with ore quality without discounting actual
 })
 
 it('pays for an export line from free cash before raising debt or outside shares', () => {
-  const { town, w, x, bank } = pair(15)
+  const { w, x, bank } = pair(15)
   x.reserves = 1e9
   const before = x.reserves
   surveyExports(w)
@@ -208,4 +208,24 @@ it('does not spend customer deposits on export equipment', () => {
   expect(x.pit!.value).toBeGreaterThan(0)
   expect(x.reserves).toBe(1e8)
   expect(town.plant.stock[material]).toBeLessThan(1e12)
+})
+
+it('converts an old pit only once across JSON saves, without charging for it again', () => {
+  const { town, x } = pair(15)
+  x.pit = { units: 2 * installed(town), value: 1000 }
+  delete town.capital
+  const old = JSON.parse(JSON.stringify(town)) as Port
+  expect(plantLines(old, old.businesses![mine])).toBeCloseTo(3)
+  depreciate(old)
+  expect(old.capital!.pending).toBe(0)
+  const resumed = JSON.parse(JSON.stringify(old)) as Port
+  depreciate(old)
+  depreciate(resumed)
+  const shop = resumed.businesses![mine]
+  expect(plantLines(resumed, shop)).toBeCloseTo(
+    plantLines(old, old.businesses![mine]),
+  )
+  expect(plantLines(resumed, shop)).toBeLessThan(3)
+  expect(shop.pit!.value).toBeCloseTo(500 * (plantLines(resumed, shop) - 1))
+  expect(resumed.capital!.pending).toBe(0)
 })
