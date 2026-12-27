@@ -64,3 +64,20 @@ it('reprices collateral on a rate shock and can only recover funded bids', () =>
   for (const g of b.households!.groups) g.savings = 0
   expect(auctionHomes(b, 100)).toBe(0)
 })
+
+it('bases opening rent on local payroll per resident with a floor and ceiling', () => {
+  const { b, f } = setup()
+  b.labor!.reference = 1
+  b.capacity = b.population / 0.9
+  b.infrastructure!.coverage = 1
+  for (const [earnings, expected] of [
+    [0, 0.036],
+    [1, 0.18],
+    [4, 0.45],
+  ]) {
+    Reflect.deleteProperty(b, 'housing')
+    b.labor!.payroll = earnings * b.population
+    settleHousing(b, f, false)
+    expect(b.housing?.rent).toBeCloseTo(expected)
+  }
+})
