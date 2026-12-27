@@ -579,12 +579,6 @@ export function closeAccounts(w: World) {
         a.exports += (m.exports ?? 0) * annual
         a.imports += (m.imports ?? 0) * annual
       }
-    // Regional valuation is confined to domestic production. Invoices and
-    // transport margins below are already denominated in common currency.
-    if (b.regionalValuation !== undefined) {
-      a.gross *= b.regionalValuation
-      a.intermediate *= b.regionalValuation
-    }
     a.gdp = a.gross - a.intermediate
     for (const aggregate of [f, body]) {
       aggregate.exports += a.exports
