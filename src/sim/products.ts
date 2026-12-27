@@ -32,7 +32,12 @@ import { createAllocation } from './allocation'
 import { spoilDock } from './dockParts'
 import { pantryDays, shelfLife, storageDecay } from './spoilage'
 import { rations } from './materialId'
-import { initializeCosts, mixProduction, updateProductionCost } from './costing'
+import {
+  costBreakdown,
+  initializeCosts,
+  mixProduction,
+  updateProductionCost,
+} from './costing'
 import type { Plant } from './accounts'
 import { resources, clamp } from './core'
 import type { Base, Business, Faction } from './types'
@@ -614,6 +619,21 @@ export function processRecipe(b: Base, i: number) {
     ? buildRecipes[b.buildMethod ?? 0][level].recipe
     : generations[level][i].recipe
 }
+// Finance only what the port could actually process with today's stores.
+// This is a quote, not a reservation. The production auction still rations inputs.
+export function batchQuote(b: Base, i: number, quantity: number) {
+  const p = b.plant!
+  const recipe = processRecipe(b, i)
+  let inputs = 0
+  for (const [j, n] of recipe) {
+    if (!(n > 0)) continue
+    const r = resources[j]
+    const free = j < 5 ? b.stock[r] - minimumStock * b.reserves[r] : p.stock[j]
+    quantity = Math.min(quantity, Math.max(0, free) / n)
+    inputs += p.price[j] * n
+  }
+  return { recipe, quantity, inputs }
+}
 const catalogue = Array.from({ length: products.length - 5 }, (_, i) => i + 5)
 function requirements(orders: Float64Array, lines: number[] = catalogue) {
   for (let j = lines.length - 1; j >= 0; j--) {
@@ -877,14 +897,18 @@ function forecast(
       const pilot = Math.min(orders[i] - p.stock[i], normal[i] * lines) * 0.15
       for (const [j, n] of active[i].recipe) wanted[j] += n * pilot
     }
-  // A missing factory has no usage history. Let a viable export prospect
-  // seek the same pilot lot as a restart, without buying the finished good.
+  // Pool pilot lots by ingredient at this port. A larger prospective
+  // margin can carry more inventory, up to half a month's export volume.
+  // The normal order book subtracts stores and cargo already in transit.
   if (!init && p.prospects)
     for (const key in p.prospects) {
       const i = Number(key)
       if (installedLines[i]) continue
-      for (const [j, n] of active[i].recipe)
-        if (j >= 5 && !p.stock[j]) wanted[j] += 0.15 * n * p.prospects[i].volume
+      const { price, volume } = p.prospects[i]
+      const cost = costBreakdown(b, f, i, active[i]).total
+      if (!(price > cost)) continue
+      const pilot = volume * clamp(1 - cost / price, 0.5, 0.15)
+      for (const [j, n] of active[i].recipe) if (j >= 5) wanted[j] += n * pilot
     }
   requirements(wanted, running)
   commitments.fill(0)

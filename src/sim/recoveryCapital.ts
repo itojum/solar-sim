@@ -1,3 +1,5 @@
+import { facilityName, factoryFor, firstFactory } from './factories'
+import { batchQuote } from './products'
 import { baseIndex } from './baseIndex'
 import { projectShare } from './equity'
 import { invest } from './investment'
@@ -20,20 +22,7 @@ export function localCapital(w: World, b: Base, name: string, wanted: number) {
       // Branches of the same regional firm cannot subscribe to themselves.
       if ((key === name && site.bodyId === b.bodyId) || key === '商社') continue
       const x = site.businesses[key]
-      if (
-        x.state !== '稼働' ||
-        x.profit <= 0 ||
-        x.arrears ||
-        x.subsidy ||
-        x.wageClaim
-      )
-        continue
-      const free =
-        x.reserves -
-        Math.max(0.45 * (x.capacity ?? 0), x.payroll ?? 0) -
-        (x.customerFunds ?? 0) -
-        (x.merchantDue ?? 0) -
-        Math.max(x.advanced ?? 0, x.float ?? 0)
+      const free = spareCapital(x)
       if (free > 0)
         offers.push({
           site: site.id,
@@ -76,12 +65,87 @@ export function localCapital(w: World, b: Base, name: string, wanted: number) {
       if (typeof owner === 'number')
         home.households!.groups[owner].savings -= amount
       else invest(home.businesses![owner], amount)
-      const shares = (x.recoveryShares ??= [])
-      const old = shares.find((s) => s.site === site && s.owner === owner)
-      if (old) old.amount += amount
-      else shares.push(share)
+      issue(x, share)
     }
     offers.length = 0
   }
   return { paid, commit }
+}
+
+function spareCapital(x: Business) {
+  if (
+    x.state !== '稼働' ||
+    x.profit <= 0 ||
+    x.arrears ||
+    x.subsidy ||
+    x.wageClaim
+  )
+    return 0
+  return (
+    x.reserves -
+    Math.max(0.45 * (x.capacity ?? 0), x.payroll ?? 0) -
+    (x.customerFunds ?? 0) -
+    (x.merchantDue ?? 0) -
+    Math.max(x.advanced ?? 0, x.float ?? 0)
+  )
+}
+function issue(x: Business, share: RecoveryShare) {
+  const shares = (x.recoveryShares ??= [])
+  const old = shares.find(
+    (s) => s.site === share.site && s.owner === share.owner,
+  )
+  if (old) old.amount += share.amount
+  else shares.push(share)
+}
+
+// Before regional pooling, a profitable local supplier can finance a batch
+// at the plant that uses its output. Inquiries justify risk capital only.
+export function fundProcessing(b: Base) {
+  const p = b.plant
+  if (
+    !p?.inquiries ||
+    !p.netback ||
+    b.blockade ||
+    b.unmanned ||
+    b.status === 'evacuating'
+  )
+    return
+  for (let i = firstFactory; i <= 25; i++) {
+    const order = p.inquiries[i]
+    if (!(order > 0)) continue
+    const x = b.businesses?.[factoryFor(i)!]
+    if (
+      !x ||
+      !x.rate ||
+      x.state === '閉鎖' ||
+      x.arrears ||
+      x.badDebt ||
+      x.subsidy
+    )
+      continue
+    const cost = p.productionCost?.[i]
+    const bid = p.netback[i]
+    if (!cost || !(bid > cost)) continue
+    const { recipe, quantity, inputs } = batchQuote(b, i, order)
+    if (!(quantity > 0 && bid > inputs)) continue
+    let need = Math.min(
+      (x.capacity ?? 0) - (x.raised ?? 0),
+      quantity * inputs - Math.max(0, x.reserves) - (x.revenue ?? 0),
+    )
+    if (!(need > 0)) continue
+    for (const [j] of recipe) {
+      if (j !== 1 && j < 5) continue
+      const name = facilityName(b, j)
+      const supplier = name && b.businesses?.[name]
+      if (!supplier || !name || !(p.made[j] > 0)) continue
+      const paid = Math.min(need, projectShare * spareCapital(supplier))
+      if (!(paid > 0)) continue
+      invest(supplier, paid)
+      issue(x, { site: b.id, owner: name, amount: paid })
+      x.reserves += paid
+      x.raised = (x.raised ?? 0) + paid
+      need -= paid
+      if (!(need > 0)) break
+    }
+  }
 }

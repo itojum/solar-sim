@@ -149,3 +149,43 @@ it('loses the unpaid part of a pit when its loan fails', () => {
   // 60% is left, less a quarter's wear.
   expect(x.pit!.units).toBeCloseTo(2 * 0.6 * 0.985, 2)
 })
+
+it('scales a busy export pit against recent paid purchases, never a stale agreement', () => {
+  const fixture = pair(15)
+  const { town, w, x } = fixture
+  const output = town.plant.available![copper]
+  x.turnoverTrend = 12 * output
+  town.mineAgreements = {
+    [copper]: {
+      seller: town.ownerId,
+      price: 12,
+      monthly: output,
+      last: w.day - 30,
+      expires: w.day + 300,
+    },
+  }
+  const expired = structuredClone(w)
+  expired.bases[town.id].mineAgreements![copper].last = w.day - 120
+  surveyExports(w)
+  surveyExports(expired)
+  const other = expired.bases[town.id]
+  const size = plantLines(town, x)
+  expect(size).toBeGreaterThan(1 + 1 / 24)
+  expect(size).toBeLessThanOrEqual(1 + 1 / 6 + 1e-9)
+  expect(plantLines(other, other.businesses![mine])).toBeCloseTo(1 + 1 / 24)
+})
+
+it('reduces nominal inquiry capacity with ore quality without discounting actual capacity twice', () => {
+  const { w, town, city } = pair(15)
+  const p = town.plant
+  const nominal = installed(town) * normal[copper]
+  city.plant.target[copper] = 1e10
+  city.plant.stock[copper] = 0
+  p.digging![copper] = 4
+  p.available![copper] = nominal / 8
+  surveyExports(w)
+  expect(p.inquiries![copper]).toBeCloseTo((1.5 * nominal) / 4)
+  p.available![copper] = nominal / 2
+  surveyExports(w)
+  expect(p.inquiries![copper]).toBeCloseTo((1.5 * nominal) / 2)
+})

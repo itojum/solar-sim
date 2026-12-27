@@ -15,7 +15,7 @@ import type { World } from './types'
 // line of a pit takes the material, hands, robots, power, fuel and upkeep of a
 // line in the town.
 
-// Largest growth of a mine in a month: about one and a half times in a year.
+// Without a purchase history the mine can only add a pilot pit.
 const pace = 1 / 24
 // Part of the port's building material that a pit may buy in a month.
 const share = 0.25
@@ -36,22 +36,37 @@ export function growPit(
   const p = b.plant,
     f = w.factions[b.ownerId],
     x = b.businesses?.[name]
+  if (!x) return
+  const rated = p.available?.[i] ?? 0
+  const cost = p.productionCost?.[i] ?? products[i].price
+  // A merchant who actually paid for ore in the last loading cycle can
+  // underwrite a larger expansion. Never count the inquiry as a receipt.
+  const deal = b.mineAgreements?.[i]
+  const pricePaid = Math.min(deal?.price ?? 0, netback)
+  const repeat =
+    deal &&
+    deal.seller === b.ownerId &&
+    deal.expires > w.day &&
+    deal.last !== undefined &&
+    w.day - deal.last <= 90 &&
+    pricePaid > cost &&
+    deal.monthly >= rated / 2 &&
+    (x.turnoverTrend ?? 0) >= (rated * deal.price) / 2
+  const trend = x.earningsTrend ?? 0
   if (
-    !x ||
     b.unmanned ||
     b.blockade ||
     b.damage > 0.1 ||
     (b.maintenancePaid ?? 1) < 1 ||
     b.status === 'declining' ||
     b.status === 'evacuating' ||
-    x.state !== '稼働' ||
-    x.rate < 1 ||
+    (x.state !== '稼働' && !(repeat && x.state === '減産')) ||
+    x.rate < (repeat ? 0.8 : 1) ||
     x.arrears ||
-    !((x.earningsTrend ?? 0) > 0) ||
+    (!repeat && !(trend > 0)) ||
     !((x.workers ?? 0) >= 0.8 * (x.openings ?? 0))
   )
     return
-  const rated = p.available?.[i] ?? 0
   // Only a mine that is busy and whose ore is carried away has a reason to grow.
   // One held back by power, fuel or staff has a small ceiling and little margin.
   if (
@@ -67,10 +82,13 @@ export function growPit(
   // Material for one standard line, at the cost of a new mine in this town.
   const perLine = jobUnits(design(b, name)) / scale
   const price = p.price[material]
-  const cost = p.productionCost?.[i] ?? products[i].price
-  if (!(payback * output * (netback - cost) >= perLine * price)) return
+  const margin = output * ((repeat ? pricePaid : netback) - cost)
+  // Charge each additional line the recent operating deficit per line,
+  // including when the bank can finance only part of the requested pit.
+  if (!(payback * (margin + Math.min(0, trend) / lines) >= perLine * price))
+    return
   const added = Math.min(
-    lines * pace,
+    lines * (repeat ? 1 / 6 : pace),
     (room - rated) / output,
     (share * p.stock[material]) / perLine,
   )

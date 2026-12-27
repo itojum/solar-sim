@@ -6,7 +6,7 @@ import { plantLines } from './pitLines'
 import { clamp, resources } from './core'
 import { facilityName, firstFactory, firstPlant } from './factories'
 import { installed } from './industry'
-import { raw } from './ore'
+import { diggingAt, raw } from './ore'
 import { depletion, open, type Port } from './portQuotes'
 import { normal, products, siteRestriction } from './products'
 import { canExport } from './stability'
@@ -168,9 +168,10 @@ export function surveyExports(w: World, book = new OrderBook()) {
       const rated = Math.max(
         i < firstPlant
           ? 0
-          : installed(from) *
+          : (installed(from) *
               normal[i] *
-              plantLines(from, from.businesses?.[name]),
+              plantLines(from, from.businesses?.[name])) /
+              diggingAt(from, i),
         p.available?.[i] ?? 0,
       )
       const orders = (p.inquiries ??= Array<number>(40).fill(0))

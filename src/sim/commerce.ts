@@ -744,8 +744,18 @@ function joinVoyage(
     const h = ship.freighter!,
       r = ship.route!
     if (ship.ownerId !== from.ownerId) continue
-    const quantity = lot(w, order, r.arrive - w.day, pending, budget)
+    let quantity = lot(w, order, r.arrive - w.day, pending, budget)
     if (!(quantity > 0)) return false
+    // Split industrial supplies across departures instead of rejecting a
+    // whole lot when only part fits. The unfilled balance remains demand.
+    if (!order.resale && (processedInput(item) || (item >= 5 && item < 15))) {
+      const free = maxQuantity(f, item, {
+        maxMass: h.maxMass - h.mass,
+        maxVolume: h.maxVolume - h.volume,
+      })
+      if (!(free > 1e-9)) continue
+      if (quantity > free) quantity = free * (1 - 1e-12)
+    }
     const size = productSize(item, quantity)
     const mass = h.mass + size.mass,
       volume = h.volume + size.volume

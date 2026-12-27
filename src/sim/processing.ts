@@ -2,7 +2,6 @@ import { shortlist, marketLimit } from './shortlist'
 import { costBreakdown } from './costing'
 import { factoryFor, firstFactory, hasLand } from './factories'
 import { installed } from './industry'
-import { raw } from './ore'
 import type { Port } from './portQuotes'
 import type { PortOrders } from './orderBook'
 import { normal, products, processRecipe, siteRestriction } from './products'
@@ -21,7 +20,7 @@ export function fullOverhead(scale: number, i: number, lines = 1) {
 function localFeed(b: Port, i: number) {
   let volume = 0
   for (const [j, units] of processRecipe(b, i))
-    if (j !== 0 && raw.includes(j) && units > 0)
+    if ((j === 1 || j >= 5) && units > 0)
       volume = Math.max(volume, b.plant.made[j] / units)
   return volume
 }

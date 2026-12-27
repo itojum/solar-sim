@@ -539,3 +539,53 @@ it('keeps crisis advances within confirmed receipts and proven earnings', () => 
   expect(bank.loans).toBeCloseTo(30)
   expect(x.reserves).toBeCloseTo(50)
 })
+
+it('increases the advance only for profitable contracts with inputs, net of the deposit', () => {
+  function draw(missing: boolean, price: number, deposit: number) {
+    const { w, b, f, bank } = voyage(30)
+    const i = 15
+    w.ships = {}
+    b.businesses!.製鋼所 = layOutBusiness({
+      state: '稼働',
+      rate: 1,
+      profit: 0,
+      reserves: 0,
+      losses: 0,
+      reason: '',
+      payroll: 10000,
+    })
+    b.supplyOrders![i] = 100
+    b.plant.price.fill(1)
+    b.plant.price[i] = price
+    b.plant.productionCost![i] = 3
+    b.plant.stock[7] = missing ? 0 : 1000
+    b.stock.energy = b.reserves.energy
+    b.stock.metal = b.reserves.metal
+    w.lines = {
+      line: { from: b.id, to: 'b1', cycle: 60 },
+    } as unknown as typeof w.lines
+    w.agreements = {
+      line: {
+        from: b.id,
+        to: 'b1',
+        item: i,
+        state: '有効',
+        quantity: 100,
+        interval: 30,
+        unitPrice: price,
+        expires: w.day + 360,
+        next: w.day + 30,
+        seller: b.ownerId,
+        buyer: w.bases.b1.ownerId,
+        deposit,
+      },
+    } as unknown as typeof w.agreements
+    withLoanIndex(() => fundUntilPayment(b, f), w)
+    expect(bank.cash + bank.loans).toBeCloseTo(1e6)
+    return bank.loans
+  }
+  expect(draw(true, 4, 0)).toBeCloseTo(100)
+  expect(draw(false, 3, 0)).toBeCloseTo(75)
+  expect(draw(false, 4, 0)).toBeGreaterThan(100)
+  expect(draw(false, 4, 400)).toBe(0)
+})

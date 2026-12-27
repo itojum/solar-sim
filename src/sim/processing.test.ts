@@ -1,3 +1,5 @@
+import { methodTech } from './methods'
+import { fundProcessing } from './recoveryCapital'
 import { expect, it } from 'vitest'
 import { createWorld, step } from './index'
 import { surveyExports } from './exports'
@@ -129,4 +131,68 @@ it('shares one shortage across at most 16 processors and rotates access', () => 
     w.day += 30
   }
   expect(seen.size).toBe(suppliers.length)
+})
+
+it('can export solar panels from a site making glass, without credit for imported glass alone', () => {
+  const { w, buyer, source } = market()
+  const i = 23
+  methodTech(source, factoryFor(i)!, w.factions[source.ownerId]).energy = 3
+  const p = source.plant
+  source.factories!.push(factoryFor(i)!)
+  source.supplyOrders = undefined
+  buyer.plant.target[i] = 1000
+  buyer.plant.stock[i] = 0
+  buyer.plant.price[i] = 10000
+  p.stock[17] = 1000
+  p.made[17] = p.made[21] = p.made[16] = 0
+  surveyExports(w)
+  expect(p.inquiries?.[i] ?? 0).toBe(0)
+  p.made[17] = 1000
+  surveyExports(w)
+  expect(p.inquiries![i]).toBeGreaterThan(0)
+})
+
+it('funds a viable local batch from supplier surplus and records an equal claim', () => {
+  const { source } = market()
+  const p = source.plant
+  p.price.fill(1)
+  p.inquiries = Array(40).fill(0)
+  p.netback = Array(40).fill(0)
+  p.inquiries![glass] = 100
+  p.productionCost![glass] = 2
+  p.netback![glass] = 1
+  source.stock.energy = source.reserves.energy = 10000
+  const active = {
+    state: '稼働' as const,
+    rate: 1,
+    capacity: 20,
+    profit: 1,
+    reserves: 109,
+    losses: 0,
+    reason: '',
+  }
+  source.businesses = {
+    ケイ石鉱山: { ...active },
+    [name]: { ...active, reserves: 0 },
+  }
+  const seller = source.businesses['ケイ石鉱山'],
+    buyer = source.businesses[name]
+  fundProcessing(source)
+  expect(buyer.reserves).toBe(0)
+  p.netback![glass] = 5
+  seller.arrears = 1
+  fundProcessing(source)
+  expect(buyer.reserves).toBe(0)
+  seller.arrears = 0
+  p.stock[silica] = 0
+  fundProcessing(source)
+  expect(buyer.reserves).toBe(0)
+  p.stock[silica] = 100
+  fundProcessing(source)
+  expect(buyer.reserves).toBeCloseTo(2)
+  expect(buyer.raised).toBeCloseTo(2)
+  expect(seller.reserves).toBeCloseTo(107)
+  expect(buyer.recoveryShares).toEqual([
+    { site: source.id, owner: 'ケイ石鉱山', amount: 2 },
+  ])
 })

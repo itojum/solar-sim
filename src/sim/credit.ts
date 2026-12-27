@@ -1,5 +1,5 @@
 import { paymentPlan, type Payment } from './paymentPlan'
-import { processRecipe } from './products'
+import { batchQuote, processRecipe } from './products'
 import { exportStore } from './exports'
 import { productionAreas } from './baseIndex'
 import { borrower } from './firmBranches'
@@ -1148,7 +1148,51 @@ export function turnoverLimit(x: Business) {
   return (monthly * months) / (1 + (x.delinquent ?? 0))
 }
 
-function collateral(b: Base, name: string, port = payments?.get(b)) {
+// Only the portion of a confirmed order with all inputs already on site
+// can earn the higher advance. The two tranches share a single credit line.
+function orderCover(
+  b: Base,
+  i: number,
+  order: Payment,
+  stock: number,
+  deposit: number,
+  rate: number,
+) {
+  const p = b.plant!
+  const price = Math.min(order.price, p.price[i])
+  const open = Math.max(0, order.ordered - stock)
+  const unpaid = Math.max(0, open * price - deposit)
+  const base = 0.25 * unpaid
+  if (
+    !unpaid ||
+    i < 15 ||
+    !(
+      price >
+      (p.productionCost?.[i] ?? Infinity) * (1 + (rate * order.days) / YEAR)
+    )
+  )
+    return base
+  const { quantity: ready, inputs } = batchQuote(b, i, open)
+  if (!(price > inputs)) return base
+  // Replace the ordinary advance on the fundable portion. Deposits already
+  // covering these materials are not a second source of collateral.
+  const eligible = Math.max(0, ready * price - deposit)
+  return (
+    base +
+    Math.max(
+      0,
+      Math.min(quayCover * eligible, ready * inputs - deposit) -
+        0.25 * eligible,
+    )
+  )
+}
+
+function collateral(
+  b: Base,
+  name: string,
+  rate: number,
+  port = payments?.get(b),
+) {
   const p = b.plant,
     held = b.enterpriseStock?.quantity
   let cover = 0
@@ -1169,15 +1213,15 @@ function collateral(b: Base, name: string, port = payments?.get(b)) {
     cover += quayCover * Math.max(0, stocked - deposit)
     if (stock > 0 || receipt?.ordered || (atSea > 0 && cargoShare(b, i)))
       exporting = true
-    // Unproduced contracted units qualify at half the quay advance rate.
     if (receipt?.ordered)
-      cover +=
-        0.25 *
-        Math.max(
-          0,
-          (receipt.ordered - stock) * Math.min(receipt.price, p.price[i]) -
-            Math.max(0, deposit - stocked),
-        )
+      cover += orderCover(
+        b,
+        i,
+        receipt,
+        stock,
+        Math.max(0, deposit - stocked),
+        rate,
+      )
   }
   const x = b.businesses?.[name]
   return cover + (exporting && x ? turnoverLimit(x) : 0)
@@ -1219,7 +1263,7 @@ export function advanceCargo(
 ) {
   const bank = f.bank
   if (!bank) return
-  const limit = collateral(b, name)
+  const limit = collateral(b, name, bank.rate)
   if (!(limit > 0) && !x.advanced) return
   const mine = (l: Loan) =>
     !!l.cargo && !l.pit && l.base === b.id && l.name === name
@@ -1359,7 +1403,9 @@ function collectCargo(
   // Allow an invoice still covered by goods to settle on arrival.
   const short = paid + 1e-9 < interest
   l.missed =
-    short && l.balance > collateral(b, l.name, port) + 1e-9 ? l.missed + 1 : 0
+    short && l.balance > collateral(b, l.name, bank.rate, port) + 1e-9
+      ? l.missed + 1
+      : 0
   if (l.missed < 4) return true
   x.advanced = undefined
   return false
