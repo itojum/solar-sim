@@ -1,3 +1,4 @@
+import { officeSystems, workstations, toolsAt } from '../sim/workstations'
 import { efficiencyLabel } from '../data/efficiency'
 import { grade } from '../sim/quality'
 import { factoryItems } from '../sim/factories'
@@ -38,6 +39,24 @@ export function ProductionMethod({
           <small>最終更新 {date(x.commissioned)}</small>
         )}
       </div>
+      {x?.tools != null && (
+        <div className="methodQuote">
+          <span>
+            作業設備　
+            <b>
+              {
+                (b.factories?.includes(name) ? workstations : officeSystems)[
+                  x.tools
+                ]
+              }
+            </b>
+          </span>
+          <span>
+            {b.factories?.includes(name) ? '加工能力' : '業務処理能力'}
+            （標準比）　<b>{Math.round(100 * toolsAt(b, name))}%</b>
+          </span>
+        </div>
+      )}
       {b.factories?.includes(name) && (
         <>
           <div className="methodQuote">

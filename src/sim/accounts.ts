@@ -153,6 +153,11 @@ export type Accounts = {
   gross: number
   intermediate: number
   // Commerce and transport, included in the two totals above.
+  // Provider-side value added. Knowledge services are a subset.
+  services?: number
+  knowledge?: number
+  businessServices?: number
+  serviceGross?: number
   tradeOutput?: number
   tradeInputs?: number
   exports: number
@@ -185,6 +190,10 @@ export type Deal = {
 const line = (): number[] => Array(products.length).fill(0)
 const blank = (): Accounts => ({
   residents: 0,
+  services: 0,
+  knowledge: 0,
+  businessServices: 0,
+  serviceGross: 0,
   household: 0,
   real: 0,
   customs: 0,
@@ -500,8 +509,8 @@ function benchmarkServices(w: World) {
       const b = w.bases[id],
         m = b.serviceMarket?.[name]
       if (!m || b.bodyId !== 'earth' || b.status === 'abandoned') continue
-      units += m.served
-      value += m.price * m.served
+      units += (m.served - m.remoteIn + m.remoteOut) * (m.quality ?? 1)
+      value += m.price * (m.served - m.remoteIn) + m.remoteIncome
     }
     return units > 0 ? value / units : standardServicePrices[i]
   })
@@ -582,6 +591,7 @@ export function closeAccounts(w: World) {
       a.intermediate += p.price[i] * p.inputs[i] * annual
     }
     const services = (serviceOutput(b) + (b.academy?.spent ?? 0)) * annual
+    a.serviceGross = services
     a.gross += services
     a.real += serviceVolume(b, prices.service, prices.research) * annual
     a.household = b.unmanned ? 0 : (p.household ?? 0) * annual
@@ -592,7 +602,13 @@ export function closeAccounts(w: World) {
         a.imports += (m.imports ?? 0) * annual
       }
     a.gdp = a.gross - a.intermediate
+    // Local contractors sell to manufacturers. The two legs net to zero.
+    a.businessServices = (b.contractServices ?? 0) * annual
+    a.gross += a.businessServices
+    a.intermediate += a.businessServices
     for (const aggregate of [f, body]) {
+      aggregate.serviceGross! += services
+      aggregate.businessServices! += a.businessServices
       aggregate.exports += a.exports
       aggregate.imports += a.imports
       aggregate.household! += a.household

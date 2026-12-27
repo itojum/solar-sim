@@ -152,15 +152,24 @@ export function productSummary(bases: Base[], ledger?: Ledger) {
     g.cost += item.cost
     groups.set(item.group, g)
   }
-  const service = bases.reduce(
-    (s, b) =>
-      s +
-      (b.status !== 'abandoned'
-        ? ((b.serviceSales ?? 0) + (b.academy?.spent ?? 0)) * annual
-        : 0),
-    0,
-  )
+  const service =
+    ledger?.serviceGross ??
+    bases.reduce(
+      (s, b) =>
+        s +
+        (b.status !== 'abandoned'
+          ? ((b.serviceSales ?? 0) + (b.academy?.spent ?? 0)) * annual
+          : 0),
+      0,
+    )
   if (service) groups.set('サービス', { gross: service, cost: 0 })
+  const contracts =
+    ledger?.businessServices ??
+    bases.reduce((s, b) => s + (b.contractServices ?? 0) * annual, 0)
+  if (contracts) {
+    groups.set('企業向けサービス', { gross: contracts, cost: 0 })
+    groups.set('製造業の外注費', { gross: 0, cost: contracts })
+  }
   const trade = (key: 'tradeOutput' | 'tradeInputs') =>
     ledger?.[key] ?? bases.reduce((s, b) => s + (b.accounts?.[key] ?? 0), 0)
   const margin = trade('tradeOutput'),

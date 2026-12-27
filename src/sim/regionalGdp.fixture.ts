@@ -1,4 +1,4 @@
-import type { RegionId } from './regions'
+import type { RegionId } from '../data/regions'
 
 // IMF WEO NGDPD 2026, million current USD. See docs/regional-gdp127.md.
 export const regionalGdp = {

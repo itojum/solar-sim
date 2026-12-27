@@ -15,6 +15,7 @@ it('averages the last 12 closings, not deposits, debt, current inventory or plan
   const b = w.bases.b0,
     f = w.factions.f0
   for (let i = 1; i <= 13; i++) {
+    f.accounts!.services = i * 20
     f.accounts!.exports = i * 100
     f.accounts!.outgoing[3] = i * 100
     f.budget!.income = i * 10
@@ -29,6 +30,11 @@ it('averages the last 12 closings, not deposits, debt, current inventory or plan
   const mean = summarize(JSON.parse(JSON.stringify(rows.slice(-12))))
   const avg = averagedWorld(w, mean)
   expect(avg.factions.f0.accounts?.exports).toBe(750)
+  expect(avg.factions.f0.accounts?.services).toBe(150)
+  rows[1].af0.length = 12
+  expect(
+    averagedWorld(w, summarize(rows.slice(-12))).factions.f0.accounts?.services,
+  ).toBeUndefined()
   expect(avg.factions.f0.accounts?.outgoing[3]).toBe(750)
   expect(avg.factions.f0.budget?.income).toBe(75)
   expect(avg.factions.f0.budget?.debt).toBe(13000)

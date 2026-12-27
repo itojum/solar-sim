@@ -19,6 +19,10 @@ const book = [
   // Append only: saved closings are read by position.
   'tradeOutput',
   'tradeInputs',
+  'services',
+  'knowledge',
+  'businessServices',
+  'serviceGross',
 ] as const
 const flows = [
   'income',
@@ -217,9 +221,12 @@ export function summarize(closes: Closing[]): PeriodReport {
         continue
       }
       if (!row) break
-      // Older saves lack the payroll denominator. Never mix a partial
+      // Older saves lack sector detail or the payroll denominator. Never mix a partial
       // payroll window with a full period of tax receipts.
-      if (key[0] === 'f' && !key.includes(':') && row.length < sums.length)
+      if (
+        (key[0] === 'a' || (key[0] === 'f' && !key.includes(':'))) &&
+        row.length < sums.length
+      )
         sums.length = row.length
       n++
       for (let j = 0; j < sums.length; j++) sums[j] += row[j] ?? 0
@@ -233,6 +240,14 @@ export function averagedWorld(w: World, { mean: r }: PeriodReport): World {
   function ledger(id: string, a: Accounts): Accounts {
     return {
       ...patch(a, book, r['a' + id]),
+      ...(r['a' + id]?.length < book.length
+        ? {
+            services: undefined,
+            knowledge: undefined,
+            businessServices: undefined,
+            serviceGross: undefined,
+          }
+        : {}),
       cpi: r['c' + id]?.[0] ?? a.cpi,
       incoming: r['i' + id] ?? a.incoming,
       outgoing: r['o' + id] ?? a.outgoing,

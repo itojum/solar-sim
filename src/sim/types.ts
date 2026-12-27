@@ -221,6 +221,7 @@ export type Base = {
   transfer?: number
   subsidy?: number
   dividends?: number
+  contractServices?: number
   serviceDemand?: number
   serviceSales?: number
   enterpriseStock?: EnterpriseStock

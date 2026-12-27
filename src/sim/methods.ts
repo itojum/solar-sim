@@ -9,7 +9,8 @@ import type { Base, Business, Faction, Tech, World } from './types'
 import { START_DAY, record, levelName } from './core'
 import { workRate } from './construction'
 import { layOutEquipment } from './shapes'
-import { enterprises, factoryItems } from './factories'
+import type { ToolLevel } from './workstations'
+import { enterprises, factoryItems, firstFactory } from './factories'
 
 type Levels = Faction['tech']
 type Retrofit = {
@@ -24,6 +25,7 @@ type Retrofit = {
   pilot: boolean
 }
 export type Equipment = {
+  tools?: ToolLevel
   cluster?: number
   levels: Levels
   reason: string
@@ -163,6 +165,26 @@ export function initializeMethods(b: Base, f: Faction) {
     gear[name] ??= fresh(b, f)
   }
 }
+const offices = new Set([
+  '情報通信',
+  '金融・保険',
+  '教育・職業訓練',
+  '商業・生活支援',
+  '旅客・観光',
+])
+const processing = (name: string) => factoryItems(name)[0] >= firstFactory
+
+export function installOpeningTools(
+  b: Base,
+  f: Faction,
+  [machines, systems]: [ToolLevel, ToolLevel],
+) {
+  const gear = (b.equipment ??= {})
+  for (const name of b.factories ?? [])
+    if (processing(name)) (gear[name] ??= fresh(b, f)).tools = machines
+  for (const name of offices) (gear[name] ??= fresh(b, f)).tools = systems
+}
+
 function remember(x: Equipment, s: Business, b: Base, name: string) {
   const h = ((b.methodHistory ??= {})[name] ??= [])
   if (!h.length) x.head = x.samples = 0
@@ -405,6 +427,11 @@ export function reviewMethods(w: World, b: Base, f: Faction) {
       continue
     }
     x.levels[r.branch] = r.level
+    // A completed controls retrofit replaces one generation of older tools.
+    if (r.branch === 'automation' && (processing(name) || offices.has(name))) {
+      x.tools ??= 2
+      if (x.tools < 5) x.tools++
+    }
     x.commissioned = w.day
     x.reason = '設備更新完了'
     x.trial = undefined

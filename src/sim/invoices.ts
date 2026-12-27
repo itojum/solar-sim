@@ -127,8 +127,13 @@ export function settleInvoices(
   cost: number,
   stockChange: number,
   payroll: number,
+  contractedOverhead = 0,
 ) {
   const other = cost + stockChange - payroll - (goods ?? 0)
+  // Only the paid portion of non-material, non-payroll overhead is outsourced.
+  if (contractedOverhead > 0 && other > 0)
+    b.contractServices =
+      (b.contractServices ?? 0) + Math.min(other, contractedOverhead)
   payLocals(b, Math.max(0, other))
   return Math.max(0, -other)
 }

@@ -58,6 +58,7 @@ function record(a: Accounts, output: number, inputs: number, real: number) {
   a.gross += output * annual
   a.intermediate += inputs * annual
   a.gdp += (output - inputs) * annual
+  a.services = (a.services ?? 0) + (output - inputs) * annual
   a.real += real * annual
   a.tradeOutput = (a.tradeOutput ?? 0) + output * annual
   a.tradeInputs = (a.tradeInputs ?? 0) + inputs * annual

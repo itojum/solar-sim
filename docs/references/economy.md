@@ -220,3 +220,7 @@ CPIは開始時の地球を100とし、10品目の購入量を固定して計算
 関連コード: `src/sim/accounts.ts`、`src/sim/nationalAccounts.ts`、`src/sim/cpi.ts`、`src/sim/households.ts`、`src/sim/services.ts`、`src/sim/labor.ts`、`src/sim/credit.ts`、`src/sim/institutions.ts`
 
 実装メモ: [第42版の経済モデル](../economy42.md)、[家計とサービスの品質](../needs42.md)、[投資と企業再建](../finance42.md)、[8種のサービス](../services8.md)、[技能要件と雇用維持](../employment.md)、[雇用移動と勤務時間](../job-mobility.md)、[貧困率](../poverty-rate.md)
+
+### 地域の設備とサービス付加価値
+
+[地域別の試算と前提](../regional-gdp127.md)。地域別GDPは各施設の生産と実際の価格から集計する。サービス業の名目GDP比には遠隔提供を含む提供地の売上、研究の付加価値、商業・運輸の純マージン、製造業からの外注を含む。外注は同額を工場の中間投入にも計上する。情報通信・金融・教育研究の比率は内数で、分母は同じ名目GDP。品質調整した実質数量による産業構成とは異なる。

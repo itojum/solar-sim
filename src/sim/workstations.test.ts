@@ -1,0 +1,151 @@
+import { it, expect } from 'vitest'
+import { createWorld, step } from './index'
+import { closeAccounts } from './accounts'
+import { regions } from '../data/regions'
+import { regionalGdp, coveredGdp } from './regionalGdp.fixture'
+import { toolsAt } from './workstations'
+import { laborEfficiency } from './staffingFactor'
+import { prepareServices } from './services'
+import { reviewMethods } from './methods'
+
+it.each([2026, 0])(
+  'improves on population shares without pinning GDP to forecasts (%i)',
+  (seed) => {
+    const w = createWorld(seed)
+    for (const day of [0, 30]) {
+      if (day) for (let i = 0; i < day; i++) step(w)
+      let error = 0,
+        populationError = 0
+      for (const f of Object.values(w.factions)) {
+        const target = regionalGdp[f.region!] / coveredGdp
+        const a = f.accounts!
+        expect(a.gdp).toBeCloseTo(a.gross - a.intermediate, 3)
+        error += Math.abs(a.gdp / w.bodyAccounts!.earth.gdp - target)
+        populationError += Math.abs(regions[f.region!].millions / 8200 - target)
+      }
+      expect(error).toBeLessThan(populationError)
+    }
+  },
+)
+
+it('requires staff and electricity and cannot revalue completed production', () => {
+  const w = createWorld(2026),
+    b = w.bases.b0
+  const name = '製鋼所'
+  const gear = b.equipment![name],
+    shop = b.businesses![name]
+  Object.assign(shop, { workers: 100, openings: 100, trainedLimit: 100 })
+  b.stock.energy = 1
+  b.maintenancePaid = 1
+  const full = laborEfficiency(b, name)
+  expect(toolsAt(b, name)).toBeGreaterThan(1)
+  b.stock.energy = 0
+  expect(toolsAt(b, name)).toBe(1)
+  b.stock.energy = 1
+  delete gear.tools
+  expect(laborEfficiency(b, name)).toBeLessThan(full)
+  shop.workers = 0
+  expect(laborEfficiency(b, name)).toBe(0)
+  // Same prices, quantities and completed service orders, different machinery.
+  b.plant!.made[15] = 100
+  const other = structuredClone(w)
+  other.bases.b0.equipment![name].tools = 5
+  closeAccounts(w)
+  closeAccounts(other)
+  expect(b.accounts!.gdp).toBe(other.bases.b0.accounts!.gdp)
+})
+
+it('requires paying customers for premium services and keeps local tools on ownership changes', () => {
+  const w = createWorld(0)
+  const b = w.bases.b0
+  const before = toolsAt(b, '情報通信')
+  b.ownerId = 'f4'
+  expect(toolsAt(b, '情報通信')).toBe(before)
+  b.serviceDemand = 0
+  prepareServices(b)
+  expect(b.serviceMarket!.情報通信.quality).toBe(1)
+  b.serviceDemand = b.population
+  prepareServices(b)
+  const quality = b.serviceMarket!.情報通信.quality!
+  delete b.equipment!.情報通信.tools
+  prepareServices(b)
+  expect(b.serviceMarket!.情報通信.quality).toBeLessThan(quality)
+})
+
+it('modernises older equipment only after a funded automation retrofit', () => {
+  const w = createWorld(0),
+    b = w.bases.b4,
+    f = w.factions[b.ownerId]
+  const x = b.equipment!.製鋼所,
+    shop = b.businesses!.製鋼所
+  const old = x.tools!
+  Object.assign(shop, {
+    workers: 10,
+    jobs: 10,
+    arrears: 0,
+    rate: 1,
+    state: '稼働',
+    reserves: 100,
+  })
+  x.trial = {
+    branch: 'automation',
+    level: 2,
+    cost: 2,
+    metal: 1,
+    power: 1,
+    improvement: 1,
+    duration: 1,
+    done: 0,
+    pilot: false,
+  }
+  b.stock.energy = 0
+  reviewMethods(w, b, f)
+  expect(x.tools).toBe(old)
+  b.stock.energy = b.reserves.energy
+  b.stock.metal = b.reserves.metal
+  b.maintenancePaid = 1
+  for (let i = 0; i < 5 && x.trial; i++) reviewMethods(w, b, f)
+  expect(x.tools).toBe(old + 1)
+  expect(shop.reserves).toBeCloseTo(98)
+})
+
+it('keeps the common opening equipment for random nations', () => {
+  const w = createWorld(0, true)
+  expect(
+    Object.values(w.bases).every((b) =>
+      Object.values(b.equipment ?? {}).every((x) => x.tools == null),
+    ),
+  ).toBe(true)
+})
+
+it('records contractor purchases on both sides without adding GDP', () => {
+  const w = createWorld(2026)
+  const earth = w.bodyAccounts!.earth
+  const nations = Object.values(w.factions)
+  expect(nations.reduce((n, f) => n + f.accounts!.services!, 0)).toBeCloseTo(
+    earth.services!,
+    3,
+  )
+  for (const f of nations) {
+    const a = f.accounts!
+    if (['北アメリカ', 'ヨーロッパ', '日本'].includes(f.region!)) {
+      expect(a.services!).toBeGreaterThan(a.gdp * 0.5)
+      expect(a.knowledge!).toBeGreaterThan(0)
+      expect(a.knowledge!).toBeLessThan(a.services!)
+    }
+  }
+  expect(earth.businessServices!).toBeGreaterThan(0)
+  for (let i = 0; i < 30; i++) step(w)
+  const b = w.bases.b0
+  b.contractServices = 0
+  const copy = structuredClone(w)
+  copy.bases.b0.contractServices = 30
+  closeAccounts(w)
+  closeAccounts(copy)
+  const a = b.accounts!,
+    other = copy.bases.b0.accounts!
+  expect(other.gdp).toBe(a.gdp)
+  expect(other.real).toBe(a.real)
+  for (const key of ['gross', 'intermediate', 'services'] as const)
+    expect(other[key]! - a[key]!).toBeCloseTo(other.businessServices!, 3)
+})

@@ -1,3 +1,4 @@
+import { toolsAt } from './workstations'
 import { efficiencyGrade } from '../data/efficiency'
 import { plantLines } from './pitLines'
 import { diggingAt } from './ore'
@@ -121,6 +122,7 @@ function payrollRate(b: Base, name: string, line?: ProductionLine) {
   if (!shop.payroll) return 0
   const basis =
     payrollBase(name) *
+    toolsAt(b, name) *
     installed(b) *
     plantLines(b, shop) *
     Math.max(0.1, shop.rate)

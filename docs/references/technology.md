@@ -181,3 +181,7 @@
 関連コード: `src/data/technology.ts`、`src/data/engineering.ts`、`src/sim/technology.ts`、`src/sim/localTech.ts`、`src/sim/methods.ts`、`src/sim/projects.ts`
 
 実装メモ: [250技術](../technology-250.md)、[研究の維持](../markets-research-institutions.md)、[植民地の技術移転](../localTech.md)、[効率レベル](../efficiency-levels.md)、[国柄と研究](../research-character.md)、[他国の支援](../research-aid.md)、[環境事業](../energy-projects.md)
+
+### 作業設備の世代
+
+地域シナリオでは加工機と業務システムの初期世代が異なる。研究水準とは別に各施設が保持し、自動化改修の完了で1段階ずつ更新する。高度な機能には電力と保守が必要。加工機は作業者の生産力、業務システムは対応件数や需要に応じた品質に作用する。[世代と対象業種](../regional-gdp127.md)。

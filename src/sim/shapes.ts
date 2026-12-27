@@ -178,6 +178,7 @@ export function layOutBase(x: Base): Base {
     transfer: x.transfer,
     subsidy: x.subsidy,
     dividends: x.dividends,
+    contractServices: x.contractServices,
     serviceDemand: x.serviceDemand,
     serviceSales: x.serviceSales,
     enterpriseStock: x.enterpriseStock,
@@ -386,6 +387,7 @@ export function layOutEquipment(x: Equipment): Equipment {
     trial: x.trial,
     offer: x.offer,
     commissioned: x.commissioned,
+    tools: x.tools,
     cluster: x.cluster,
   }
   return full

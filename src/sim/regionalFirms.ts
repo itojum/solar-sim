@@ -347,6 +347,7 @@ export function reviewRegionalFirms(
     }
     for (const b of sites) {
       const fraction = b.population / market.population
+      b.contractServices = (market.contractServices ?? 0) * fraction
       b.dividends = (b.dividends ?? 0) + (market.dividends ?? 0) * fraction
       if (deposits && b.households)
         for (let j = 0; j < deposits.length; j++) {

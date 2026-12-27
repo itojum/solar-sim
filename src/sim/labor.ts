@@ -1,3 +1,4 @@
+import { toolsAt } from './workstations'
 import { efficiencyGrade, efficiencyLabel } from '../data/efficiency'
 import { plantLines } from './pitLines'
 import { consumerIndex } from './cpi'
@@ -479,7 +480,15 @@ export function recruit(b: Base, automation: number) {
     const headroom = 1 / (1 + 5 * pressure)
     const gains = 1 + improvement * headroom * (1 + 0.45 * Math.max(0, margin))
     const bidding = Math.max(0, margin) * Math.min(1, 2 * shortage)
+    // Operators compete on what the installed machines can deliver.
+    // Offices can bid for premium work only if households ordered it.
+    const tools = toolsAt(b, name)
+    const scope =
+      service && tools > 1
+        ? Math.min(tools, b.serviceMarket?.[name]?.quality ?? 1)
+        : tools
     const target =
+      (1 + (scope - 1) * headroom) *
       gains *
       (1 + urgency * 0.8 * headroom + 0.18 * queue) *
       reference *

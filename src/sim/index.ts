@@ -1,3 +1,4 @@
+import { installOpeningTools } from './methods'
 import { groundArrivals } from './ground'
 import { baseIndex } from './baseIndex'
 import { reviewCycle, reviewNow } from './rotation'
@@ -114,7 +115,8 @@ function initialize(seed: number, cold: boolean, randomNations = false): World {
     for (const f of slot ? [...countries].reverse() : countries) {
       const region = regions[f.region!]
       const population = region.millions * (slot ? 400_000 : 600_000)
-      found(w, f, 'city', 'earth', region.cities[slot], population)
+      const b = found(w, f, 'city', 'earth', region.cities[slot], population)
+      if (!randomNations && !cold) installOpeningTools(b, f, region.tools)
     }
   }
   const station = found(

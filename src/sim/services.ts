@@ -1,3 +1,4 @@
+import { toolsAt } from './workstations'
 import { efficiencyGrade } from '../data/efficiency'
 import { payLocals } from './invoices'
 import { staffingRatio } from './automation'
@@ -161,7 +162,9 @@ export function prepareServices(b: Base) {
       ((1 + qualityGain[i]) ** proficiency -
         1 +
         (0.35 * expansion) / (1 + expansion))
-    m.quality = 1 + upgrade
+    // Above standard, networked systems support richer tasks. Older
+    // systems need more staff time per ordinary visit (see visits).
+    m.quality = (1 + upgrade) * (1 + takeUp * Math.max(0, toolsAt(b, name) - 1))
     // Recover pay at normal staffing and the 12% spent on supplies. Goods
     // prices matter only through wages. Idle or missing staff do not count.
     // A site with no one of working age has no shifts to go by.
@@ -227,13 +230,16 @@ function visits(b: Base, name: Service, quality: number, hours: number) {
     name === '医療' || name === '介護' ? 'medicine' : 'navigation'
   const skill = (b.equipment?.[name]?.levels[specialist] ?? 1) - 1
   return (
-    ((((((baseWage / unitPrice[name]) * 1.29 * hours) / 40) *
-      (name === '医療' ? 1 + 0.52 * medicalEfficiency(b) : 1 + 0.025 * skill)) /
-      staffingRatio(name, methodAutomation(b, name, 1))) *
-      retrofitRate(b, name) *
-      (1 / (1 - (b.businesses?.[name]?.robots?.share ?? 0))) *
-      (1 + (b.businesses?.[name]?.expansion ?? 0)) *
-      (1 + 0.4 * (b.households?.spillover ?? 0))) /
+    (Math.min(1, toolsAt(b, name)) *
+      ((((((baseWage / unitPrice[name]) * 1.29 * hours) / 40) *
+        (name === '医療'
+          ? 1 + 0.52 * medicalEfficiency(b)
+          : 1 + 0.025 * skill)) /
+        staffingRatio(name, methodAutomation(b, name, 1))) *
+        retrofitRate(b, name) *
+        (1 / (1 - (b.businesses?.[name]?.robots?.share ?? 0))) *
+        (1 + (b.businesses?.[name]?.expansion ?? 0)) *
+        (1 + 0.4 * (b.households?.spillover ?? 0)))) /
     complexity
   )
 }

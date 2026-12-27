@@ -1,3 +1,4 @@
+import { toolsAt } from './workstations'
 import { efficiencyGrade } from '../data/efficiency'
 import { pitShare } from './pitLines'
 import { equipmentRate } from './methods'
@@ -22,6 +23,7 @@ export function laborEfficiency(b: Base, name: string, line?: ProductionLine) {
     Math.min(x.workers, x.trainedLimit ?? Infinity) / x.openings,
   )
   return (
+    toolsAt(b, name) *
     lines *
     (1 + 0.025 * (b.institutions?.ai ?? 0)) *
     (coverage +
