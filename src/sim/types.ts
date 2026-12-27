@@ -287,6 +287,7 @@ export type Base = {
   escapeSeats?: number
   localLimits?: { water: number; food: number; energy: number }
   earthShare?: number
+  cityFocus?: string
   parked?: ParkedHull[]
   plant?: Plant
   meter?: Meter

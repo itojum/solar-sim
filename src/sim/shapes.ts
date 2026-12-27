@@ -201,6 +201,7 @@ export function layOutBase(x: Base): Base {
     escapeSeats: x.escapeSeats,
     localLimits: x.localLimits,
     earthShare: x.earthShare,
+    cityFocus: x.cityFocus,
     parked: x.parked,
     plant: x.plant,
     meter: x.meter,

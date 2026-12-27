@@ -1,4 +1,4 @@
-import { regions, type RegionId } from './regions'
+import { populationShares, regions, type RegionId } from './regions'
 
 // Scenario percentages before centering, not observations. Ages 40–64
 // account for the remainder of each region's population.
@@ -31,8 +31,10 @@ const correction = [31, 29, 12].map(
 export function openingAges(region: RegionId, capital: boolean) {
   const profile = profiles[region]
   const young = (profile[0] + correction[0]) / 100
-  // More early-career workers in the capital. The two cities have 60:40 weights.
-  const adult = (profile[1] + correction[1] + (capital ? 2 : -3)) / 100
+  // Offset the capital's two-point premium across all other residents.
+  const share = populationShares[regions[region].cities.length][0]
+  const shift = capital ? 2 : (-2 * share) / (100 - share)
+  const adult = (profile[1] + correction[1] + shift) / 100
   const elder = (profile[2] + correction[2]) / 100
   return { young, adult, mature: 1 - young - adult - elder, elder }
 }
