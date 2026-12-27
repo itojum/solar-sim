@@ -5,7 +5,7 @@ import { reviewClosures } from './business'
 import { prepareRegionalFirms, reviewRegionalFirms } from './regionalFirms'
 import { openDistrict } from './regionalProduction'
 import { allocateSubsidies } from './subsidies'
-import { borrower } from './firmBranches'
+import { borrower, firmBranches } from './firmBranches'
 import { replacementDesk } from './process'
 import type { Business } from './types'
 
@@ -141,6 +141,68 @@ it('preserves the closing order and isolates forecasts for wholly closed firms',
   books.銅鉱山.reserves = 0
   expect(a.businesses!.銅鉱山.reserves).toBe(9)
   expect(b.businesses!.銅鉱山.reserves).toBe(4)
+})
+
+it('reuses the register but rereads operating capacity, cash and settlements', () => {
+  const { a, b, name, aShop, bShop, market, open } = pair()
+  open()
+  const books = market.businesses!
+  const list = firmBranches(market, name)!
+  const prior = books[name]
+  prior.grant = { reason: '一時支援', rate: 0.5, request: 550 }
+  prior.reserves = 2000
+  market.businesses = undefined
+  expect(firmBranches(market, name)).toBeUndefined()
+  a.industry = 1
+  b.industry = 3
+  aShop.reserves = 15
+  bShop.reserves = 22
+  bShop.state = '休止'
+  bShop.rate = 0
+  open()
+  expect(market.businesses).toBe(books)
+  expect(firmBranches(market, name)).toBe(list)
+  expect(list.map((x) => x.weight)).toEqual([0.25, 0.75])
+  expect(books[name]).not.toBe(prior)
+  expect(books[name].grant).toBeUndefined()
+  expect(books[name].reserves).toBe(37)
+  expect(books[name].rate).toBe(0.25)
+})
+
+it('matches a fresh register after changes in membership, closing order and estate ownership', () => {
+  const { a, b, name, aShop, bShop, market, open } = pair()
+  open()
+  function compare(sites: (typeof a)[]) {
+    const fresh = openDistrict(sites).market
+    prepareRegionalFirms(fresh, sites)
+    prepareRegionalFirms(market, sites)
+    expect(JSON.stringify(market.businesses)).toBe(
+      JSON.stringify(fresh.businesses),
+    )
+    expect(firmBranches(market, name)?.map((x) => x.site.id)).toEqual(
+      firmBranches(fresh, name)?.map((x) => x.site.id),
+    )
+  }
+  a.businesses!.食品工場 = { ...aShop, reserves: 1 }
+  compare([a, b])
+  aShop.state = '閉鎖'
+  aShop.reserves = 500
+  bShop.reserves = 9
+  compare([a, b])
+  expect(borrower(market, name)).toBe(b)
+  bShop.state = '閉鎖'
+  compare([a, b])
+  compare([b, a])
+  expect(market.businesses![name].reserves).toBe(9)
+  b.businesses![name] = { ...bShop, state: '稼働', reserves: 42 }
+  compare([b, a])
+  expect(market.businesses![name].reserves).toBe(42)
+  market.businesses!.発電所 = { ...aShop }
+  delete market.businesses![name]
+  compare([b, a])
+  delete a.businesses!.食品工場
+  compare([b])
+  expect(Object.keys(market.businesses!)).toEqual([name])
 })
 
 it('holds a single insolvency hearing date for all workplaces of the business', () => {

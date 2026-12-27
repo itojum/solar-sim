@@ -110,3 +110,67 @@ it('regroups owners, isolates blockades and reproduces a closing across a save',
     JSON.parse(JSON.stringify(copy)),
   )
 })
+
+it('reopens the same ledger and takes balances from the current lots', () => {
+  const w = coldWorld(2026)
+  const [a, b] = surfaceStores(w, 'f0', 'earth')
+  const sites = [a, b]
+  const d = openDistrict(sites, w)
+  const p = d.market.plant!
+  const prices = p.price
+  const plan = p.plan
+  const residentStock = a.plant!.stock[7]
+  p.stock[7] = 0
+  p.warrant = { owner: 'other', works: 44, arms: 12 }
+  p.prospects = { 7: { volume: 1, price: 900000 } }
+  p.quality = Array(40).fill(4)
+  p.plan![7] = 90
+  p.available![15] = 100
+  p.inputLots!.push(16, 7, 32)
+  d.rates[12] = 4
+  d.output[0][11] = 1
+  d.capacity[17] = 42
+  d.market.supplyOrders![15] = 523
+  d.market.merchants = -400
+  expect(a.plant!.stock[7]).toBe(residentStock)
+  b.plant!.stock[7] += 38
+  a.merchants = 1200
+  b.damage = 0.2
+  a.plant!.consumerBase = 120
+  const before = JSON.stringify(w)
+  const next = openDistrict([a, b], w)
+  expect(next).toBe(d)
+  expect(next.market.plant).toBe(p)
+  expect(next.market.plant!.price).toBe(prices)
+  expect(next.market.plant!.plan).toBe(plan)
+  expect(next).toEqual(openDistrict(sites))
+  expect(JSON.stringify(w)).toBe(before)
+})
+
+it('isolates ledgers by world, site order and regional membership', () => {
+  const w = coldWorld(2026)
+  const [a, b] = surfaceStores(w, 'f0', 'earth')
+  const d = openDistrict([a, b], w)
+  const copy = structuredClone(w)
+  const separate = openDistrict([copy.bases[a.id], copy.bases[b.id]], copy)
+  expect(separate.market).not.toBe(d.market)
+  const changed = openDistrict([b, a], w)
+  expect(changed).not.toBe(d)
+  expect(changed.market.id).toBe(b.id)
+  invalidateBases(w)
+  expect(openDistrict([b, a], w)).not.toBe(changed)
+})
+
+it('agrees with a new ledger every month across a blockade and reopening', () => {
+  const normal = coldWorld(2026)
+  const fresh = structuredClone(normal)
+  for (let month = 0; month < 5; month++) {
+    for (const w of [normal, fresh]) {
+      if (month === 2) w.bases.b19.blockade = 'war'
+      if (month === 3) w.bases.b19.blockade = undefined
+      if (w === fresh) invalidateBases(w)
+      for (let day = 0; day < 30; day++) step(w)
+    }
+    expect(JSON.stringify(normal) === JSON.stringify(fresh)).toBe(true)
+  }
+})

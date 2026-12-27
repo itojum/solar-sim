@@ -1,16 +1,29 @@
 import type { Base, Business } from './types'
 
-// These references exist only while an aggregate production desk is open.
 // The actual workplace remains the borrower and the custodian of its goods.
 export type Branch = { site: Base; shop: Business; weight: number }
 export type Branches = Record<string, Branch[]>
-const branches = new WeakMap<Base, Branches>()
+export type Listing = Branch & { name: string; closed: boolean }
+export type Register = {
+  workplaces: Listing[]
+  byName: Branches
+  books: Record<string, Business>
+  order: string[]
+  estates: Record<string, Business>
+}
+const registers = new WeakMap<Base, Register>()
 
-export function openBranches(market: Base, byName: Branches) {
-  branches.set(market, byName)
+export function openBranches(market: Base, register: Register) {
+  registers.set(market, register)
+}
+export function branchRegister(market: Base) {
+  return registers.get(market)
 }
 export function regionalBranches(market: Base) {
-  return branches.get(market)
+  const register = registers.get(market)
+  return register && market.businesses === register.books
+    ? register.byName
+    : undefined
 }
 export function firmBranches(market: Base, name: string) {
   return regionalBranches(market)?.[name]

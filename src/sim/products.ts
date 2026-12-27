@@ -679,8 +679,8 @@ function productivity(b: Base, f: Faction, i: number) {
 // the recipe contributes throughput. The largest contributor supplies the
 // representative recipe and unit cost for the shared order.
 export function regionalCapacity(d: District, f: Faction) {
-  const installed = new Float64Array(40)
-  const largest = new Float64Array(40)
+  const installed = d.installed.fill(0)
+  const largest = d.largest.fill(0)
   const { market, sites, capacity, output } = d
   for (let j = 0; j < sites.length; j++) {
     const b = sites[j]
