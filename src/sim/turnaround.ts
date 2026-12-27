@@ -43,13 +43,19 @@ function outlook(b: Base, name: string, x: Business) {
       : (p.productionCost?.[i] ?? p.unitCost?.[i])
     if (!cost || p.price[i] <= cost * 1.1) continue
     const demand = Math.max(
-      p.used[i],
+      p.used[i] - (p.spoiled?.[i] ?? 0) - (p.unpaid?.[i] ?? 0),
+      p.useTrend?.[i] ?? 0,
       p.forecast?.[i] ?? 0,
       (p.target[i] - p.stock[i]) / 3,
     )
     const volume = Math.min(
       demand,
-      Math.max(p.available?.[i] ?? 0, installed(b) * normal[i]),
+      Math.max(
+        p.available?.[i] ?? 0,
+        installed(b) * normal[i],
+        x.recentOutput ?? 0,
+        p.made[i],
+      ),
     )
     margin += volume * (p.price[i] - cost)
   }
@@ -131,6 +137,7 @@ export function reviewBusiness(w: World, b: Base, name: string, x: Business) {
     if (bid) invest(bid.x, amount)
     x.reserves += amount
     repayArrears(b, x)
+    x.liquidationDeferred = undefined
     x.turnaround = { kind, day: w.day, amount, expected, funding }
     if (funding?.loan !== amount) x.investor = sponsor
     x.newHire = false
@@ -150,6 +157,21 @@ export function reviewBusiness(w: World, b: Base, name: string, x: Business) {
     if (entry || (x.losses < 9 && (x.delinquent ?? 0) < 24)) return
     if (yard && (b.shipOrders?.length || (b.buildUntil ?? 0) > w.day)) return
     if (x.customerFunds || x.merchantDue || x.advanced) return
+    // A closing that paid down back wages from receipts can bridge one
+    // quarterly review. No new money, and no renewal while still distressed.
+    if (
+      x.liquidationDeferred === undefined &&
+      (x.delinquent ?? 0) < 24 &&
+      (x.arrears ?? 0) > 0 &&
+      (x.disbursed ?? 0) > (x.payroll ?? 0) &&
+      expected > 0 &&
+      !b.blockade &&
+      b.damage < 0.65
+    ) {
+      x.liquidationDeferred = w.day
+      x.reason = '未払い賃金の返済が進み、次の四半期まで清算猶予'
+      return
+    }
     const trigger =
       (x.delinquent ?? 0) >= 24 ? '賃金未払いの長期化' : '赤字継続'
     const cause = viable
