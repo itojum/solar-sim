@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { snapshot, statisticsReport } from './bench-stats.mjs'
+import { closingStats, snapshot, statisticsReport } from './bench-stats.mjs'
 
 test('isolates inhabited sites and sovereign accounts and preserves gross deficits', () => {
   const site = {
@@ -57,4 +57,98 @@ test('isolates inhabited sites and sovereign accounts and preserves gross defici
   )
   assert.match(statisticsReport(0, [row], [empty]), /商社 \| 12 → 0/)
   assert.match(statisticsReport(0, [empty], [row]), /moon \| 0 → 20/)
+})
+
+test('excludes opening, duplicate and stale accounts and uses available periods only', () => {
+  const world = {
+    day: 9496.5,
+    accountsDay: 9496.5,
+    usdPerCr: 2,
+    factions: { a: { accounts: { real: 10, exports: 4 } } },
+    bases: { b: { businesses: { 工場: { arrears: 2 } } } },
+  }
+  const stats = closingStats(world.day)
+  stats.observe(world)
+  assert.equal(stats.recent(), null)
+  assert.equal(stats.all(), null)
+  world.day += 30
+  world.accountsDay = world.day
+  const before = structuredClone(world)
+  stats.observe(world)
+  stats.observe(world)
+  assert.deepEqual(world, before)
+  world.day++
+  stats.observe(world)
+  assert.deepEqual(stats.recent(), {
+    startDay: 30,
+    endDay: 30,
+    count: 1,
+    realGdp: 20,
+    exports: 8,
+    wageArrears: 4,
+  })
+  world.day += 29
+  world.accountsDay = world.day
+  world.bases.b.businesses.工場.arrears = 0
+  stats.observe(world)
+  assert.deepEqual(stats.all(), {
+    startDay: 30,
+    endDay: 60,
+    count: 2,
+    realGdp: 20,
+    exports: 8,
+    wageArrears: 2,
+  })
+  assert.deepEqual(stats.all(), stats.recent())
+})
+
+test('retains point values and averages a late wage spike without rounding each closing', () => {
+  const stats = closingStats(0)
+  const site = {
+    bodyId: 'earth',
+    population: 1,
+    stock: { food: 1 },
+    reserves: { food: 1 },
+    businesses: { 工場: { arrears: 0 } },
+  }
+  const nation = { accounts: { real: 3e12, exports: 0 } }
+  const world = {
+    bases: {
+      a: site,
+      b: { ...site, unmanned: true },
+      c: { ...site, status: 'abandoned' },
+    },
+    factions: { a: nation, b: { ...nation, mergedInto: 'a' } },
+    chronicle: [],
+  }
+  let first
+  for (let i = 1; i <= 13; i++) {
+    world.accountsDay = world.day = 30 * i
+    site.businesses.工場.arrears = i === 13 ? 12e12 : 0
+    nation.accounts.exports = i === 1 ? 13e12 : 123456789.125
+    stats.observe(world)
+    if (i === 1) first = stats.recent()
+  }
+  const point = snapshot(world, 200)
+  assert.equal(first.exports, 13e12)
+  assert.equal(point.wageArrears, 12e12)
+  point.recentMean = stats.recent()
+  point.allMean = stats.all()
+  assert.deepEqual(point.recentMean, {
+    startDay: 60,
+    endDay: 390,
+    count: 12,
+    realGdp: 3e12,
+    exports: 123456789.125,
+    wageArrears: 1e12,
+  })
+  assert.equal(point.allMean.exports, (13e12 + 12 * 123456789.125) / 13)
+  assert.equal(point.allMean.wageArrears, 12e12 / 13)
+  const report = statisticsReport(
+    2026,
+    [point],
+    [{ ...point, recentMean: null }],
+  )
+  assert.match(report, /直近12決算 \| 60〜390 → — \| 12 → 0/)
+  assert.match(report, /全決算期 \| 30〜390 \| 13 \| 3.000 \| 1.000 \| 0.923/)
 })

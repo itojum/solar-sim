@@ -1,6 +1,6 @@
 // 2つの版の計算時間を同じマシンで比べ、結果をMarkdownで標準出力に書く。
 // 使い方と読み方は docs/verification.md を参照。
-import { snapshot, statisticsReport } from './bench-stats.mjs'
+import { closingStats, snapshot, statisticsReport } from './bench-stats.mjs'
 import { writeFile } from 'node:fs/promises'
 import { fork } from 'node:child_process'
 import { createHash } from 'node:crypto'
@@ -54,17 +54,29 @@ async function measure(bundle) {
     let elapsed = 0,
       day = 0
     const samples = []
-    function advance(end) {
-      const start = process.cpuUsage()
-      for (; day < end; day++) step(world)
+    const closings = statistics ? closingStats(world.day) : null
+    function advance(end, tracker) {
+      let start = process.cpuUsage()
+      for (; day < end; day++) {
+        step(world)
+        if (tracker && world.accountsDay === world.day) {
+          const cpu = process.cpuUsage(start)
+          elapsed += cpu.user + cpu.system
+          tracker.observe(world)
+          start = process.cpuUsage()
+        }
+      }
       const { user, system } = process.cpuUsage(start)
       elapsed += user + system
     }
     if (statistics) {
       // Match simulate's sampling dates. Preserve Bench's original final day.
       for (let year = 20; year <= 200; year += 20) {
-        advance(Math.ceil(year * 365.2425))
-        samples.push(snapshot(world, year, bodyNames))
+        advance(Math.ceil(year * 365.2425), closings)
+        const row = snapshot(world, year, bodyNames)
+        row.recentMean = closings.recent()
+        if (year === 200) row.allMean = closings.all()
+        samples.push(row)
       }
     }
     advance(days)
