@@ -519,10 +519,21 @@ export function recruit(b: Base, automation: number) {
         : b.factories?.includes(name)
           ? 1.12
           : 1
-    const medical = name === '医療' ? b.serviceMarket?.医療 : undefined
+    const medical =
+      name === '医療' || name === '介護' || name === '保育'
+        ? b.serviceMarket?.[name]
+        : undefined
     const queue = medical?.orders
       ? Math.max(0, 1 - medical.served / medical.orders)
       : 0
+    // When appointments go unfilled, compete for staff at the local going rate.
+    const outside =
+      medical && prev?.employed
+        ? Math.max(
+            0,
+            Math.min(3 * reference, prev.payroll / prev.employed) - reference,
+          )
+        : 0
     const installed = school
       ? 1
       : service
@@ -546,8 +557,8 @@ export function recruit(b: Base, automation: number) {
     const bidding = Math.max(0, margin) * Math.min(1, 2 * shortage)
     const target =
       gains *
-      (1 + 0.18 * queue) *
-      reference *
+      (1 + 0.3 * queue) *
+      (reference + queue * outside) *
       (hours / 40) *
       skill *
       (1 + 0.07 * (level - 1) * headroom) *

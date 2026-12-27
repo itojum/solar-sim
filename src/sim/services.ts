@@ -1,3 +1,4 @@
+import { serviceProductivity } from './serviceProductivity'
 import { localClients, remoteClients, type ClientFlow } from './clientServices'
 import { clearOffices, remoteRate } from './businessOffice'
 import { efficiencyGrade } from '../data/efficiency'
@@ -172,7 +173,19 @@ export function prepareServices(b: Base) {
     const hours = b.businesses?.[name]?.hours || 40
     const seats = visits(b, name, m.quality, hours)
     const cost = (wage || baseWage * cpi) / seats / (1 - supplies)
-    const price = cost * (1 + markup + 0.15 * backlog)
+    // Personal services cannot recruit remotely. A premium is only affordable
+    // where there is disposable income and pay exceeds the indexed wage.
+    const localPremium =
+      name === '医療' ||
+      name === '介護' ||
+      name === '保育' ||
+      name === '商業・生活支援' ||
+      name === '旅客・観光'
+        ? 0.1 *
+          takeUp *
+          Math.max(0, Math.min(2, (wage ?? 0) / (baseWage * cpi) - 1))
+        : 0
+    const price = cost * (1 + markup + 0.15 * backlog + localPremium)
     // Pay is known in advance, so nobody quotes below cost. Otherwise a
     // round of wage rises would leave every provider unable to pay it.
     m.price = m.price ? Math.max(cost, 0.8 * m.price + 0.2 * price) : price
@@ -238,7 +251,7 @@ function visits(b: Base, name: Service, quality: number, hours: number) {
       retrofitRate(b, name) *
       (1 / (1 - (b.businesses?.[name]?.robots?.share ?? 0))) *
       (1 + (b.businesses?.[name]?.expansion ?? 0)) *
-      (0.95 + 0.05 * (b.businesses?.[name]?.serviceCoverage ?? 1)) *
+      serviceProductivity(b.businesses?.[name]?.serviceCoverage) *
       (1 + 0.4 * (b.households?.spillover ?? 0))) /
     complexity
   )
