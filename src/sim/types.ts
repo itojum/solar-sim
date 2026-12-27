@@ -342,6 +342,7 @@ export type Base = {
   // Homes belong to the residents, not to a firm. None at robotic sites.
   habitat?: { type: string; level: number }
   unrest: number
+  independence?: { owner: string; day: number; months: number }
   movementStage?: string
   lastMovement?: number
   identity: number

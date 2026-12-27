@@ -92,6 +92,9 @@ it('keeps the founding language through settlement, independence and reload', ()
   const b = Object.values(w.bases).find((x) => x.bodyId === 'moon')!
   expect(regions.日本.settlements.map((n) => n + '基地')).toContain(b.name)
   Object.assign(b, { identity: 90, unrest: 90 })
+  b.population = 100000
+  b.status = 'stable'
+  b.independence = { owner: f.id, day: w.day - 30, months: 11 }
   secede(w, b, f)
   const child = w.factions[b.ownerId]
   expect(child.name).toBe(b.name.replace(/基地$/, '自治領'))

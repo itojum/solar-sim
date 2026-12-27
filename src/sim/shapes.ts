@@ -251,6 +251,7 @@ export function layOutBase(x: Base): Base {
     facilities: x.facilities,
     habitat: x.habitat,
     unrest: x.unrest,
+    independence: x.independence,
     movementStage: x.movementStage,
     lastMovement: x.lastMovement,
     identity: x.identity,

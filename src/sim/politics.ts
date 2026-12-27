@@ -1,3 +1,4 @@
+import { impediment, reviewsRequired, supportMonths } from './independence'
 import { baseIndex, invalidateBases } from './baseIndex'
 import { onboard } from './depot'
 import { inheritKnowledge } from './technology'
@@ -51,17 +52,18 @@ function rebelColor(w: World) {
   )
 }
 export function secede(w: World, b: Base, f: Faction) {
-  if (
-    b.status === 'abandoned' ||
-    b.status === 'evacuating' ||
-    b.unmanned ||
-    b.kind !== 'colony' ||
-    f.capitalId === b.id ||
-    b.identity < 69 ||
-    b.unrest < 57 ||
-    w.wars.some((x) => x.targetId === b.id)
-  )
+  if (impediment(w, b, f)) {
+    b.independence = undefined
     return
+  }
+  const last = b.independence
+  if (last?.owner === f.id && w.day - last.day < 30) return
+  const months = supportMonths(w, b) + 1
+  if (months < reviewsRequired) {
+    b.independence = { owner: f.id, day: w.day, months }
+    return
+  }
+  b.independence = undefined
   const child = newFaction(w, rebelName(w, b), b.id, rebelColor(w), f)
   inheritKnowledge(child, b, f)
   w.relations[relationKey(child.id, f.id)] = -90
