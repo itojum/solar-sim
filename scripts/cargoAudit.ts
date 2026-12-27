@@ -287,7 +287,7 @@ export function study(w: World, unrestricted = false) {
       const valid = items.flatMap((r) => (r.fill === null ? [] : [r.fill]))
       return {
         unrestricted,
-        periods: period(),
+        periods: Math.floor((w.day - START_DAY) / 30),
         stages,
         wages: wages.counts,
         items,

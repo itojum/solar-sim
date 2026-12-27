@@ -24,7 +24,7 @@ try {
     publicDir: false,
     logLevel: 'error',
     build: {
-      ssr: 'scripts/cargo-study.ts',
+      ssr: 'scripts/cargoAudit.ts',
       outDir: out,
       rollupOptions: { output: { entryFileNames: 'study.mjs' } },
     },
@@ -35,8 +35,7 @@ try {
   const w = createWorld(seed)
   const audit = study(w, values.unrestricted)
   const start = process.cpuUsage()
-  for (let i = 0; i < Math.floor((years * 365.2425) / 30) * 30; i++)
-    audit.step()
+  for (let i = 0; i < Math.round(years * 365.25); i++) audit.step()
   const { user, system } = process.cpuUsage(start)
   const { cohorts, ...report } = audit.report()
   const result = {

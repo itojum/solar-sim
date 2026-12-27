@@ -1478,8 +1478,7 @@ export function advanceCargo(
       0.25 * bank.equity - balance,
       firmLimit(f) * (1 - bank.stress),
     )
-    if (need > Math.max(0, amount) + 1e-9)
-      audit?.shortage(b, name)
+    if (need > Math.max(0, amount) + 1e-9) audit?.shortage(b, name)
     if (amount > 0) {
       const loan = advance(f, mine, {
         ...contract(b, bank, name, amount),
