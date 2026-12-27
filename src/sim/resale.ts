@@ -103,7 +103,7 @@ export function released(w: World, b: Base, i: number, free: number) {
   const lot = w.resale?.[b.id]?.[i]
   const fresh = Math.max(
     newArrivals(w, b.id, i),
-    lot?.received === month(w) ? lot.fresh : 0,
+    lot && lot.received === month(w) ? lot.fresh : 0,
   )
   return fresh > 0
     ? Math.max(0, Math.min(free, stock(b as Port, i) - fresh))
@@ -166,16 +166,13 @@ export function shippingEstimate(
   to: Port,
   i: number,
   ask: number,
+  gross = 1 + tariff(w, from.ownerId, to.ownerId, i),
 ) {
   const grade = Math.min(
     1,
     (from.plant.quality?.[i] ?? 1) / Math.max(1, to.plant.quality?.[i] ?? 1),
   )
-  return (
-    ((ask + roughFreight(from.bodyId, to.bodyId, i)) *
-      (1 + tariff(w, from.ownerId, to.ownerId, i))) /
-    grade
-  )
+  return ((ask + roughFreight(from.bodyId, to.bodyId, i)) * gross) / grade
 }
 
 // Forecast the resale of stock, not a through-route. A buyer's present bid
@@ -197,7 +194,7 @@ function resaleValue(
   return (afterDuty * retention(i, 30)) / 1.25 - freight - storage(i)
 }
 
-type Desk = { port: Port; capacity: number }
+type Desk = { port: Port; capacity: number; manifest?: Float64Array }
 type Orders = Map<Port, Map<number, ResaleBid>>
 
 export function planResale(
@@ -213,9 +210,13 @@ export function planResale(
   // Merchants in one country share the existing working-capital limit.
   // Reserve one small hold of storage per operational berth. Both capacity
   // and credit are encumbered while purchases are in transit.
-  const desks = new Map<string, Desk>()
+  const desks: Desk[] = []
+  let anyRoom = false
   const funds = new Map<string, number>()
   for (const b of ports) {
+    // A closed exporter can still bid for imports or set a price floor.
+    const desk: Desk = { port: b, capacity: 0, manifest: incoming.get(b.id) }
+    desks.push(desk)
     if (!canExport(w, b)) continue
     if (!funds.has(b.ownerId))
       funds.set(b.ownerId, credit(w, b) - (locked.get(b.ownerId) ?? 0))
@@ -226,30 +227,32 @@ export function planResale(
       capacity -= resaleSpace(i, holdings[i].quantity)
     }
     funds.set(b.ownerId, funds.get(b.ownerId)! + Math.min(0, b.merchants ?? 0))
-    if (capacity > 0) desks.set(b.id, { port: b, capacity })
+    if (capacity > 0) {
+      desk.capacity = capacity
+      anyRoom = true
+    }
   }
-  if (!desks.size) return orders
-  function reserve(id: string, i: number, quantity: number, invoice: number) {
-    const desk = desks.get(id)
-    if (!desk) return
-    const owner = desk.port.ownerId
-    desk.capacity -= resaleSpace(i, quantity)
-    funds.set(owner, funds.get(owner)! - invoice)
-  }
+  if (!anyRoom) return orders
   // A single best unmet order per commodity, never all triples of source,
   // trader and outlet. Allocate the prospective volume only once, to the
   // merchant with the highest viable bid. No inventory or money moves yet.
-  const list = Array.from(desks.values()).sort((a, b) =>
-    a.port.id < b.port.id ? -1 : 1,
-  )
+  // Resolve ties in a fixed order. Capacity and credit remain live, but
+  // no stock moves here, so each port's shortage/surplus is read once.
+  desks.sort((a, b) => (a.port.id < b.port.id ? -1 : 1))
+  const candidates: Desk[] = []
   for (let i = 0; i < products.length; i++) {
     if (i === 2) continue // Grid power is not storable cargo.
     let outlet: Port | undefined,
       demand = 0,
       price = 0,
       floor = Infinity
-    for (const b of ports) {
-      const wanted = shortage(b, i, incoming.get(b.id)?.[i] ?? 0)
+    candidates.length = 0
+    for (const desk of desks) {
+      const b = desk.port
+      const pending = desk.manifest?.[i] ?? 0
+      // A zero target cannot generate a replenishment order. A warehouse
+      // carrying no stock cannot supply the market.
+      const wanted = b.plant.target[i] > 0 ? shortage(b, i, pending) : 0
       if (wanted > 0) {
         const bid = bidPrice(b, i)
         if (bid > price || (bid === price && outlet && b.id < outlet.id)) {
@@ -258,23 +261,18 @@ export function planResale(
           price = bid
         }
       }
-      if (surplus(b, i) > 0) floor = Math.min(floor, askPrice(b, i))
+      if (stock(b, i) > 0 && surplus(b, i) > 0)
+        floor = Math.min(floor, askPrice(b, i))
+      else if (desk.capacity > 0 && !pending && !(wanted > 0))
+        candidates.push(desk)
     }
     if (!outlet || floor >= price) continue
     let best: Desk | undefined,
       ceiling = floor,
       volume = 0
-    for (const desk of list) {
+    for (const desk of candidates) {
       const { port: b, capacity } = desk
-      if (
-        b === outlet ||
-        capacity <= 0 ||
-        incoming.get(b.id)?.[i] ||
-        shortage(b, i) > 0 ||
-        merchantOffer(w, b, i) > 0 ||
-        surplus(b, i) > 0
-      )
-        continue
+      if (merchantOffer(w, b, i) > 0) continue
       const available = funds.get(b.ownerId)!
       if (!(available > 0)) continue
       const bid = resaleValue(w, b, outlet, i, price)
@@ -295,7 +293,8 @@ export function planResale(
     let entries = orders.get(b)
     if (!entries) orders.set(b, (entries = new Map()))
     entries.set(i, { quantity: volume, bid: ceiling, outlet: outlet.id })
-    reserve(b.id, i, volume, ceiling * volume)
+    best.capacity -= resaleSpace(i, volume)
+    funds.set(b.ownerId, funds.get(b.ownerId)! - ceiling * volume)
   }
   return orders
 }

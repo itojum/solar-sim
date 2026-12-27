@@ -165,7 +165,11 @@ type Depot = {
   sent: number
   received: number
   service: number
-  processing: Float64Array
+  processing?: Float64Array
+  order?: Request
+  offer?: Supply
+  share: number
+  bids: Float64Array
   available: boolean
 }
 type Supply = {
@@ -240,6 +244,8 @@ function quote(
   )
     return
   const freight = localFreight(from, to, i, ask)
+  // Grade, duties and spoilage can only narrow this gap.
+  if (ask + freight >= order.bid) return
   const target = to.plant.quality?.[i] ?? 1
   const grade =
     target > 1 ? Math.min(1, (from.plant.quality?.[i] ?? 1) / target) : 1
@@ -270,12 +276,13 @@ function quote(
 function allocate(orders: Request[], trade: (q: Quote) => void) {
   const bids: Quote[] = []
   for (const o of orders)
-    o.choices.sort(
-      (a, b) =>
-        a.landed - b.landed ||
-        a.days - b.days ||
-        stable(a.supply.depot.b.id, b.supply.depot.b.id),
-    )
+    if (o.choices.length > 1)
+      o.choices.sort(
+        (a, b) =>
+          a.landed - b.landed ||
+          a.days - b.days ||
+          stable(a.supply.depot.b.id, b.supply.depot.b.id),
+      )
   for (;;) {
     bids.length = 0
     for (const o of orders) {
@@ -345,7 +352,11 @@ export function groundMarket(
         sent: capacity,
         received: capacity,
         service,
-        processing: processingValue(b),
+        bids: new Float64Array(products.length),
+        order: undefined,
+        offer: undefined,
+        processing: undefined,
+        share: 1,
         available: canExport(w, b),
       }
       nodes.set(b.id, depot)
@@ -362,7 +373,9 @@ export function groundMarket(
           Math.max(0, shortage(b, i, depot.pending?.[i] ?? 0))
         if (!(order > 0)) continue
         depot.flow.ordered[i] = order
-        total += order * (trade?.bid ?? bidPrice(b, i))
+        const bid = trade?.bid ?? bidPrice(b, i)
+        depot.bids[i] = bid
+        total += order * bid
       }
       demand.set(b.ownerId, (demand.get(b.ownerId) ?? 0) + total)
       const list = bodies.get(b.bodyId)
@@ -386,53 +399,65 @@ export function groundMarket(
       remaining.set(b, [])
     }
   }
-  for (const [owner, total] of demand)
-    demand.set(owner, total > funds.get(owner)! ? funds.get(owner)! / total : 1)
-  // Agreements draw on the same claims and credit as spot transactions.
-  // A stable precedence also covers shuffled dictionaries in legacy saves.
-  contracts.sort(
-    (a, b) => a.start - b.start || stable(a.from, b.from) || stable(a.to, b.to),
-  )
+  // Only two or more surface ports can trade by land. Singletons still
+  // contribute to national credit, demand, industrial losses and ship orders.
+  const markets: Depot[][] = []
+  for (const sites of bodies.values()) {
+    if (sites.length === 1) {
+      const site = sites[0]
+      site.flow.unmet = site.flow.ordered.slice()
+      const outstanding = remaining.get(site.b)!
+      for (let i = 0; i < products.length; i++)
+        if (site.flow.ordered[i] > 0) outstanding[i] = site.flow.ordered[i]
+      continue
+    }
+    markets.push(sites)
+    for (const depot of sites) {
+      const id = depot.b.ownerId,
+        total = demand.get(id)!,
+        cash = funds.get(id)!
+      depot.share = total > cash ? cash / total : 1
+      if (depot.available) depot.processing = processingValue(depot.b)
+    }
+  }
   const due = products.map((): Agreement[] => [])
   for (const a of contracts) due[a.item].push(a)
-  const offers = new Map<Depot, Supply>()
-  const requests = new Map<Depot, Request>()
   for (let i = 0; i < products.length; i++) {
     const mass = products[i].mass
-    offers.clear()
-    requests.clear()
-    for (const depot of nodes.values()) {
-      const { b, flow } = depot
-      const p = b.plant
-      const resale = resales.get(b)?.get(i)
-      const owned = merchantOffer(w, b, i)
-      if (!(p.target[i] > 0 || resale || owned > 0)) continue
-      const left = flow.ordered[i]
-      if (left > 0) {
-        const bid = resale?.bid ?? bidPrice(b, i)
-        const share = demand.get(b.ownerId)!
-        requests.set(depot, {
-          budget: share < 1 ? share * left * bid : Infinity,
+    // Keep the price and remaining quantities with each depot while the
+    // current product is on the market. No per-product map rebuild.
+    for (const sites of markets)
+      for (const depot of sites) {
+        depot.order = depot.offer = undefined
+        const { b, flow, share } = depot
+        const left = flow.ordered[i]
+        if (left > 0) {
+          const bid = depot.bids[i]
+          depot.order = {
+            budget: share < 1 ? share * left * bid : Infinity,
+            depot,
+            left,
+            resale: resales.get(b)?.get(i),
+            bid,
+            choices: [],
+            next: 0,
+          }
+        }
+        if (!depot.available || !(stock(b, i) > 0)) continue
+        const owned = merchantOffer(w, b, i)
+        if (!(b.plant.target[i] > 0 || owned > 0 || resales.get(b)?.has(i)))
+          continue
+        const free = released(w, b, i, Math.max(owned, freeStock(b, i)))
+        if (!(free > 0)) continue
+        const keep = Math.min(free, b.plant.inputs[i])
+        depot.offer = {
           depot,
-          left,
-          resale,
-          bid,
-          choices: [],
-          next: 0,
-        })
+          left: free,
+          ask: askPrice(b, i),
+          keep,
+          use: depot.processing![i],
+        }
       }
-      if (!depot.available || !(stock(b, i) > 0)) continue
-      const free = released(w, b, i, Math.max(owned, freeStock(b, i)))
-      if (!(free > 0)) continue
-      const keep = Math.min(free, p.inputs[i])
-      offers.set(depot, {
-        depot,
-        left: free,
-        ask: askPrice(b, i),
-        keep,
-        use: depot.processing[i],
-      })
-    }
 
     function trade(q: Quote, terms?: Agreement) {
       const { order, supply, price, days, freight } = q
@@ -557,13 +582,19 @@ export function groundMarket(
       }
     }
 
+    // Sorting only within the commodity preserves contract precedence.
+    if (due[i].length > 1)
+      due[i].sort(
+        (a, b) =>
+          a.start - b.start || stable(a.from, b.from) || stable(a.to, b.to),
+      )
     for (const a of due[i]) {
       const from = nodes.get(a.from),
         to = nodes.get(a.to)
       if (!from || !to || from.b.bodyId !== to.b.bodyId || !lineDemand(to.b, i))
         continue
-      const source = offers.get(from),
-        order = requests.get(to)
+      const source = from.offer,
+        order = to.order
       if (!source || !order || order.resale || !(order.left > 0)) continue
       const q = quote(w, source, order, i, a)
       if (q) {
@@ -582,13 +613,12 @@ export function groundMarket(
       }
     }
 
-    for (const sites of bodies.values()) {
-      if (sites.length < 2) continue
+    for (const sites of markets) {
       const orders: Request[] = []
       const sellers: Supply[] = []
       for (const site of sites) {
-        const req = requests.get(site),
-          offer = offers.get(site)
+        const req = site.order,
+          offer = site.offer
         if (req && req.left > 0) orders.push(req)
         if (offer && offer.left > 0) sellers.push(offer)
       }
@@ -607,14 +637,14 @@ export function groundMarket(
           prior.bid === order.bid &&
           prior.depot.service === order.depot.service &&
           prior.depot.b.plant.quality?.[i] === b.plant.quality?.[i] &&
-          !offers.has(order.depot) &&
+          !order.depot.offer &&
           !order.resale
         ) {
           for (const prev of prior.choices)
             order.choices.push({ ...prev, order })
           continue
         }
-        prior = order.resale || offers.has(order.depot) ? undefined : order
+        prior = order.resale || order.depot.offer ? undefined : order
         for (const seller of sellers) {
           if (seller.ask >= order.bid) break
           if (seller.keep >= seller.left && seller.use >= order.bid) continue
@@ -631,11 +661,14 @@ export function groundMarket(
         }
       allocate(orders, trade)
     }
-    for (const [depot, order] of requests) {
-      remaining.get(depot.b)![i] = order.left
-      depot.flow.unmet[i] = order.left
-    }
-    for (const { b, flow } of nodes.values()) {
+    for (const depot of nodes.values()) {
+      const order = depot.order
+      if (order) {
+        remaining.get(depot.b)![i] = order.left
+        depot.flow.unmet[i] = order.left
+      }
+      const { b, flow } = depot
+      if (!(b.plant.inputs[i] > 0)) continue
       const need = Math.max(0, Math.min(b.plant.inputs[i], storeGoal(b, i)))
       const gap = Math.max(
         0,
