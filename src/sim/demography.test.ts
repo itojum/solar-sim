@@ -65,7 +65,7 @@ it('records migration separately from births and deaths and survives save/resume
   expect(d).toEqual(copy.bases.b0.demography)
 })
 
-it('varies initial city ages while conserving each global cohort and participation', () => {
+it('varies regional age profiles while conserving global cohorts and participation', () => {
   for (const seed of [0, 77, 2026]) {
     const cities = Object.values(createWorld(seed).bases).filter(
       (b) => b.kind === 'city',
@@ -88,7 +88,22 @@ it('varies initial city ages while conserving each global cohort and participati
         ) / 8.2e9,
       ).toBeCloseTo(share, 10)
     }
-    for (const b of cities) expect(participation(b)).toBeCloseTo(0.48, 10)
+    expect(
+      cities.reduce((n, b) => n + b.population * participation(b), 0) / 8.2e9,
+    ).toBeCloseTo(0.48, 10)
+    for (const b of cities) {
+      const d = census(b)
+      expect(d.ages).toHaveLength(21)
+      expect(d.ages!.every((n) => n > 0)).toBe(true)
+      expect(d.ages!.slice(4, 8).reduce((a, n) => a + n, 0)).toBeCloseTo(
+        d.adult,
+        12,
+      )
+      expect(d.ages!.slice(13).reduce((a, n) => a + n, 0)).toBeCloseTo(
+        d.elder,
+        12,
+      )
+    }
   }
 })
 

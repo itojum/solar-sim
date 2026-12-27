@@ -10,7 +10,7 @@ import { creditMonth } from './credit'
 import { captureInputs } from './quality'
 import { migrate } from './migration'
 import { serveStations } from './station'
-import { seedAgeStructure, demographicMonth } from './demography'
+import { demographicMonth } from './demography'
 import names from '../data/civilizations.json'
 import { stepsPerTier } from '../data/technology'
 import { initKnowledge, researchCapacity, selectProject } from './technology'
@@ -103,7 +103,7 @@ function initialize(seed: number, cold: boolean, randomNations = false): World {
       regions[randomNations ? draw(openings) : region].opening
     const f = newFaction(w, name, 'b' + i, regions[region].color)
     f.region = region
-    f.tech[installed] = 2
+    for (const design of installed) f.tech[design] = 2
     initKnowledge(f).count[field] += studies
     addPerson(w, f, pick(w, roles.slice(0, 3)))
     return f
@@ -117,7 +117,6 @@ function initialize(seed: number, cold: boolean, randomNations = false): World {
       found(w, f, 'city', 'earth', region.cities[slot], population)
     }
   }
-  seedAgeStructure(Object.values(w.bases), seed)
   const station = found(
     w,
     w.factions.f0,

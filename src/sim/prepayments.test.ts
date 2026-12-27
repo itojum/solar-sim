@@ -577,3 +577,22 @@ it('applies one loading advance across two dated purchases before collecting the
   expect(bank.loans).toBeCloseTo(0)
   expect(x.reserves).toBe(100)
 })
+
+it('returns the advance for merchant cargo to the second port on cancellation', () => {
+  const { w, from, to, c, x, bank, ship, a } = warehouse()
+  const first = Object.values(w.bases).find((b) => b !== from && b !== to)!
+  const before = first.merchants
+  buyForExport(w)
+  expect(loadPayment(w, from, to, c, a, 100)).toBe(true)
+  ship.targetId = first.id
+  ship.contract = undefined
+  ship.parcels = [
+    { contract: c, stop: { targetId: to.id, route: ship.route! } },
+  ]
+  expect(to.merchants).toBe(-70)
+  cancelOrders(w, ship, from)
+  expect(first.merchants).toBe(before)
+  expect(to.merchants).toBe(0)
+  expect(x.reserves).toBe(100)
+  expect(bank.book[0].merchant).toBe(0)
+})

@@ -40,7 +40,12 @@ export function paymentPlan(w: World) {
     if (!b || !s.route || !(s.route.arrive > w.day)) continue
     const days = s.route.arrive - w.day
     if (s.contract) invoice(b, s.contract, days)
-    for (const parcel of s.parcels ?? []) invoice(b, parcel.contract, days)
+    for (const parcel of s.parcels ?? [])
+      invoice(
+        b,
+        parcel.contract,
+        parcel.stop ? parcel.stop.route.arrive - w.day : days,
+      )
   }
   for (const key in w.lines) {
     const a = w.agreements?.[key],

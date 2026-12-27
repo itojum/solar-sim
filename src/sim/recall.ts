@@ -38,7 +38,10 @@ export function cancelOrders(w: World, s: Ship, origin: Base) {
     if (a && a.start === tag.start) cancelDeposit(w, a)
     const c = order.contract
     if (c?.prepaid) {
-      const to = w.bases[s.targetId!] ?? w.bases[w.factions[c.buyer].capitalId]
+      const to =
+        w.bases[
+          ('stop' in order ? order.stop?.targetId : undefined) ?? s.targetId!
+        ] ?? w.bases[w.factions[c.buyer].capitalId]
       if (c.purchase) releasePurchase(origin, to, c)
       else clearPayment(origin, to, c, 0)
     }
@@ -54,6 +57,7 @@ export function cancelVoyage(w: World, s: Ship) {
     target = s.targetId ? w.bases[s.targetId] : undefined,
     origin = s.originId ? w.bases[s.originId] : undefined
   if (
+    s.contract?.loadedDay != null ||
     h?.leg !== 'outbound' ||
     !s.route ||
     s.route.depart < w.day ||
@@ -97,7 +101,10 @@ export function reportDeserted(w: World, s: Ship) {
       s.name +
       'が' +
       (target?.name ?? bodyNames[s.route!.to]) +
-      'に到着したが、拠点は放棄されていた。積荷を失い、空荷で帰投する',
+      'に到着したが、拠点は放棄されていた。' +
+      (s.parcels?.some((p) => p.stop)
+        ? '次の港へ向かう'
+        : '積荷を失い、空荷で帰投する'),
     [s.ownerId, s.id, ...(target ? [target.id] : [])],
     s.route!.to,
   )

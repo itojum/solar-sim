@@ -104,10 +104,13 @@ function summarize(w: World, country: string, body: string) {
     if (!s.originId || !s.targetId || s.delivery) continue
     const item =
       s.contract?.item ?? (s.quote ? resources.indexOf(s.quote.resource) : -1)
-    const items = (s.parcels ?? []).map((p) => p.contract.item)
-    if (item >= 0) items.push(item)
-    for (const i of new Set(items)) {
-      const key = lineKey(s.originId, s.targetId, i)
+    const keys = new Set<string>()
+    for (const p of s.parcels ?? [])
+      keys.add(
+        lineKey(s.originId, p.stop?.targetId ?? s.targetId, p.contract.item),
+      )
+    if (item >= 0) keys.add(lineKey(s.originId, s.targetId, item))
+    for (const key of keys) {
       const list = matches.get(key) ?? []
       list.push(s)
       matches.set(key, list)

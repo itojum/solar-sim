@@ -70,8 +70,8 @@ function countAfloat(w: World) {
       q = s.quote
     if (s.targetId) {
       if (s.contract) expect(s.targetId, s.contract.item, s.contract.quantity)
-      for (const { contract: c } of s.parcels ?? [])
-        expect(s.targetId, c.item, c.quantity)
+      for (const { contract: c, stop } of s.parcels ?? [])
+        expect(stop?.targetId ?? s.targetId, c.item, c.quantity)
     }
     if (!port) continue
     if (s.contract) count(port, s.contract.item, s.contract.goodsCr ?? 0)
