@@ -2,6 +2,7 @@ import type { Base, Business } from './types'
 // Share of posts requiring an engineer or equivalent professional credential.
 // Universities and labs draw separately from the scientists pool in labs.ts.
 const professional: Record<string, number> = {
+  オフィス: 0.2,
   大学: 1,
   研究所: 1,
   医療: 0.34,

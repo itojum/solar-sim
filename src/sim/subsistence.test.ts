@@ -1,0 +1,133 @@
+import { expect, it } from 'vitest'
+import { createWorld, step } from './index'
+import { YEAR } from './core'
+import { closeAccounts } from './accounts'
+import { closeOccupations } from './occupations'
+import { reconcileWorkforce, renewShifts } from './labor'
+import { assignPlots, harvest } from './subsistence'
+import { layOutWorld } from './shapes'
+import { rations } from './materialId'
+
+function distress(seed = 2026) {
+  const w = createWorld(seed)
+  const b = w.bases.b0
+  for (const x of Object.values(b.businesses!)) x.workers = 0
+  reconcileWorkforce(b)
+  b.stock.water = 1e6
+  b.damage = 0
+  b.localLimits!.food = b.normalFood + 10
+  b.balance.food = 0
+  b.households!.realized = 0.5
+  b.households!.duration = 6
+  return { w, b, l: b.labor! }
+}
+
+it('reserves only idle land, releases growers before payroll and respects physical limits', () => {
+  const { b, l } = distress()
+  const pay = l.paidWorkers
+  assignPlots(b)
+  closeOccupations(b)
+  expect(l.growers).toBe(Math.floor(10 / 0.001725))
+  expect(l.paidWorkers).toBe(pay)
+  expect(l.employed + l.unemployed).toBe(l.force)
+  expect(b.occupations!.employed[0]).toBe(l.growers)
+  expect(b.occupations!.wages[0]).toBe(0)
+  assignPlots(b)
+  expect(l.employed).toBe(l.growers)
+  b.stock.water = 0
+  expect(harvest(b, 10)).toBe(0)
+  renewShifts(b, l.automation)
+  expect(l.employed).toBe(0)
+  expect(l.paidWorkers).toBe(0)
+  b.stock.water = 1
+  b.localLimits!.food = b.normalFood
+  assignPlots(b)
+  expect(l.employed).toBe(0)
+  b.localLimits!.food += 10
+  b.kind = 'station'
+  assignPlots(b)
+  expect(l.employed).toBe(0)
+})
+
+it('responds to shortages after allowing for preserved food even at low unemployment', () => {
+  const { b, l } = distress()
+  Object.assign(l, {
+    force: 1000,
+    employed: 950,
+    unemployed: 50,
+    unemployment: 0.05,
+  })
+  b.households!.realized = 1
+  b.stock.food = 0
+  b.balance.food = -0.01
+  b.plant!.stock[rations] = 1
+  assignPlots(b)
+  expect(l.employed).toBe(950)
+  b.plant!.stock[rations] = 0
+  assignPlots(b)
+  expect(l.growers).toBe(6)
+  expect(l.employed).toBe(956)
+})
+
+it('posts one harvest to GDP and consumption without cash, inventory or receivable changes', () => {
+  const { w, b } = distress()
+  const p = b.plant!
+  p.unpaid = p.made.map((_, i) => (i === 3 ? 10 : 0))
+  closeAccounts(w)
+  expect(b.occupations!.inKind).toBe(0)
+  const cash = p.household,
+    stock = b.stock.food,
+    sales = b.businesses!.農場.revenue
+  const before = b.accounts!,
+    made = p.made[3],
+    used = p.used[3]
+  const claims = w.factions[b.ownerId].accounts!.audit!.receivables
+  b.foodDelta = 0
+  expect(harvest(b, 3)).toBe(3)
+  closeAccounts(w)
+  closeAccounts(w)
+  const value = 3 * p.price[3]
+  expect(p.made[3]).toBeCloseTo(made + 3)
+  expect(p.used[3]).toBeCloseTo(used + 3)
+  expect(b.accounts!.gdp - before.gdp).toBeCloseTo((value * YEAR) / 30, 0)
+  expect(b.accounts!.household! - before.household!).toBeCloseTo(
+    (value * YEAR) / 30,
+    0,
+  )
+  expect(b.occupations!.inKind).toBe(value)
+  expect(p.household).toBe(cash)
+  expect(b.stock.food).toBe(stock)
+  expect(b.businesses!.農場.revenue).toBe(sales)
+  expect(w.factions[b.ownerId].accounts!.audit!.receivables).toBe(claims)
+})
+
+it.each([2026, 0])(
+  'preserves actual daily harvest across a mid-month save (%i)',
+  (seed) => {
+    const { w, b } = distress(seed)
+    b.localLimits!.food += b.normalFood
+    assignPlots(b)
+    step(w)
+    expect(b.meter!.homeFood).toBeGreaterThan(0)
+    const copy = JSON.parse(JSON.stringify(w))
+    layOutWorld(copy)
+    for (let day = 1; day < 30; day++) {
+      step(w)
+      step(copy)
+    }
+    expect(b.plant!.homeFood).toBeGreaterThan(0)
+    expect(copy.bases.b0.plant.homeFood).toBe(b.plant!.homeFood)
+    expect(copy.bases.b0.occupations).toEqual(b.occupations)
+  },
+)
+
+it('scales take-up with unmet needs and duration without targeting unemployment', () => {
+  const { b, l } = distress()
+  b.localLimits!.food += l.force
+  b.households!.duration = 3
+  assignPlots(b)
+  expect(l.growers).toBe(Math.floor(l.force / 4))
+  b.households!.realized = 1
+  assignPlots(b)
+  expect(l.growers).toBe(0)
+})

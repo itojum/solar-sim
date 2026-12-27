@@ -102,7 +102,14 @@ export type ColonyStatus =
   | 'evacuating'
   | 'abandoned'
   | 'recovering'
+// Number identifies a household group, string identifies a business at the site.
+export type RecoveryShare = {
+  site: string
+  owner: number | string
+  amount: number
+}
 export type Business = {
+  recoveryShares?: RecoveryShare[]
   valueAdded?: number
   delinquent?: number
   // Development loans written off, less the profits earned since.
@@ -143,6 +150,18 @@ export type Business = {
   // Wages a closed firm still owes, payable from its cargoes when they land.
   wageClaim?: number
   investor?: string
+  turnaround?: {
+    kind: '追加出資' | '事業買収' | '破産清算' | '新規参入' | '再生融資'
+    funding?: {
+      privateCapital: number
+      loan: number
+      domestic: number
+      foreign: number
+    }
+    day: number
+    amount: number
+    expected?: number
+  }
   // Work cells bought to cover posts nobody fills: units in service, book value,
   // and the fraction of posts they cover.
   robots?: { units: number; value: number; share: number }
@@ -202,6 +221,9 @@ export type Base = {
   grid?: import('./grid').Grid
   works?: import('./projects').Works
   climate?: import('./projects').Climate
+  occupations?: import('./occupations').OccupationBook
+  businessOffice?: import('./businessOffice').BusinessOffice
+  infrastructure?: import('./infrastructure').Infrastructure
   academy?: import('./labs').Academy
   equipment?: Record<string, import('./methods').Equipment>
   methodHistory?: Record<string, number[]>
@@ -225,7 +247,6 @@ export type Base = {
   transfer?: number
   subsidy?: number
   dividends?: number
-  contractServices?: number
   serviceDemand?: number
   serviceSales?: number
   enterpriseStock?: EnterpriseStock
@@ -233,6 +254,7 @@ export type Base = {
   labor?: {
     switches?: number
     searching?: number
+    growers?: number
     contractedWorkers?: number
     // Display only. Null if the averaging window includes a legacy closing.
     periodFarmWorkers?: number | null
@@ -296,6 +318,7 @@ export type Base = {
   buildMethod?: number
   // Building material brought by the settlers. Theirs to use, never for sale.
   kit?: number
+  recoveryDividends?: RecoveryShare[]
   fundDividends?: Record<string, number>
   suspended?: Base['construction']
   construction?: {
@@ -339,6 +362,7 @@ export type Base = {
   // Homes belong to the residents, not to a firm. None at robotic sites.
   habitat?: { type: string; level: number }
   unrest: number
+  independence?: { owner: string; day: number; months: number }
   movementStage?: string
   lastMovement?: number
   identity: number
@@ -387,6 +411,7 @@ export type Ship = {
   evacuation?: boolean
   // Emigrants' household savings by group, fare per head and the berths
   // that go back to the home port
+  fundUnits?: (Record<string, number> | null)[]
   savings?: number[]
   fare?: number
   // Who paid that fare. Absent on ships of older saves.

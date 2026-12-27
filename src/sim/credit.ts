@@ -5,19 +5,19 @@ import { productionAreas } from './baseIndex'
 import { borrower } from './firmBranches'
 import { corporateTax } from './tax'
 import { idleFunds, payOwners, projectShare, subscribe } from './equity'
-import { forfeit, cargoShare, hasCargo } from './sales'
+import { cargoShare, hasCargo } from './sales'
 import { START_DAY, YEAR, clamp, record, relationKey } from './core'
 import { install, depreciate, buildHomes } from './capital'
 import { extension } from './basicCatalog'
-import type { Household as Group } from './households'
-type Household = Group & { fundUnits?: Record<string, number> }
+import type { Household } from './households'
 import type { Service } from './services'
 import { material } from './materialId'
 import { takeMaterial } from './building'
 import { factoryFor, factoryItems } from './factories'
-import { close, dischargeWages, payWages, repayArrears } from './business'
+import { dischargeWages, payWages } from './business'
 import { marketAccess } from './tradeAccess'
-import { investor, invest } from './investment'
+import { reviewBusiness } from './turnaround'
+import { invest } from './investment'
 import type { Base, Business, World, Faction } from './types'
 
 type Loan = {
@@ -240,6 +240,7 @@ function payParticipants(w: World, owner: Faction, loan: Loan, amount: number) {
     const g = b?.households?.groups[loan.group ?? 1]
     if (!g || b.ownerId !== owner.id) return 0
     g.savings += value
+    g.capitalIncome = (g.capitalIncome ?? 0) + value
     return value
   }
   if (!loan.participants) return pay(loan.site, amount)
@@ -249,9 +250,50 @@ function payParticipants(w: World, owner: Faction, loan: Loan, amount: number) {
   return paid
 }
 
-function subscriptions(f: Faction, savers: Savers) {
+// Subscription eligibility follows residence, but funds already purchased
+// still belong to migrants, including passengers between ports.
+type Holder = Pick<Household, 'savings' | 'fundUnits' | 'capitalIncome'>
+function paySubscriptions(
+  w: World,
+  active: Faction[],
+  savers: Record<string, Savers>,
+) {
+  const holders: Record<string, Holder[]> = {}
+  const aboard: { holder: Holder; purse: number[]; group: number }[] = []
+  function register(g: Holder) {
+    const units = g.fundUnits
+    if (!units) return
+    for (const id of Object.keys(units)) {
+      if (!w.factions[id]?.mergedInto) continue
+      const next = successor(w, id).id
+      units[next] = (units[next] ?? 0) + units[id]
+      delete units[id]
+    }
+    for (const id in units) if (units[id]) (holders[id] ??= []).push(g)
+  }
+  for (const id in w.bases) {
+    const b = w.bases[id]
+    if (b.households && b.status !== 'abandoned')
+      for (const g of b.households.groups) register(g)
+  }
+  for (const id in w.ships) {
+    const s = w.ships[id]
+    if (!s.fundUnits || !s.savings) continue
+    for (let i = 0; i < s.fundUnits.length; i++) {
+      const units = s.fundUnits[i]
+      if (!units) continue
+      const holder = { savings: 0, fundUnits: units }
+      register(holder)
+      aboard.push({ holder, purse: s.savings, group: i })
+    }
+  }
+  for (const f of active) subscriptions(f, savers[f.id], holders[f.id] ?? [])
+  for (const { holder, purse, group } of aboard) purse[group] += holder.savings
+}
+
+function subscriptions(f: Faction, savers: Savers, holders: Holder[]) {
   const bank = f.bank!
-  if (!savers.entries.length) return
+  if (!savers.entries.length && !holders.length) return
   const spare = Math.max(0, bank.cash - 0.25 * bank.deposits)
   const release = Math.min(spare * 0.25, bank.deposits)
   const dividend = Math.min(
@@ -259,15 +301,16 @@ function subscriptions(f: Faction, savers: Savers) {
     Math.max(0, bank.equity - Math.max(bank.deposits * 0.25, bank.loans * 0.2)),
   )
   let shares = 0
-  for (const { g } of savers.entries) shares += g.fundUnits?.[f.id] ?? 0
+  for (const g of holders) shares += g.fundUnits?.[f.id] ?? 0
   if (shares > 0) {
     bank.cash -= release + dividend
     bank.deposits -= release
     bank.equity -= dividend
-    for (const { g } of savers.entries) {
+    for (const g of holders) {
       const units = g.fundUnits?.[f.id] ?? 0
       if (!units) continue
       g.savings += ((release + dividend) * units) / shares
+      g.capitalIncome = (g.capitalIncome ?? 0) + (dividend * units) / shares
       g.fundUnits![f.id] = (units / shares) * (bank.deposits + bank.equity)
     }
   }
@@ -302,8 +345,12 @@ function repayHomes(b: Base | undefined, l: Loan, bank: Bank) {
     Math.min(l.balance, (l.principal / (mortgageYears * 4)) * (1 + l.missed))
   const paid = Math.min(free, due)
   if (paid > 0)
-    for (const g of groups)
-      g.savings -= (Math.max(0, g.savings - 2 * g.spent) * paid) / free
+    for (const g of groups) {
+      const surplus = Math.max(0, g.savings - 2 * g.spent)
+      g.savings -= (surplus * paid) / free
+      g.capitalIncome =
+        (g.capitalIncome ?? 0) - (surplus * Math.min(interest, paid)) / free
+    }
   l.balance -= Math.max(0, paid - interest)
   bank.cash += paid
   l.missed = paid + 1e-9 < due ? l.missed + 1 : 0
@@ -597,39 +644,20 @@ export function workout(w: World, b: Base) {
   if (b.status === 'abandoned') return
   const f = w.factions[b.ownerId]
   for (const name in b.businesses) {
-    if (name === '商社') continue // Uses the port cash account and purchase loan.
     const x = b.businesses[name]
-    if (!x.arrears) continue
     if (x.state === '閉鎖') {
-      dischargeWages(b, x)
+      if (x.arrears) dischargeWages(b, x)
+      if (x.turnaround?.kind === '破産清算') reviewBusiness(w, b, name, x)
       continue
     }
-    const age = x.delinquent ?? 0
-    if (age < 12) {
-      if (age) bridgePayroll(b, f, name, x, x.arrears)
-      continue
-    }
-    const slot = b.factories?.indexOf(name) ?? -1
-    const buyer = investor(b, Math.max(1e-6, 0.2 * x.arrears), name)
-    if (buyer && !x.investor) {
-      const proceeds = Math.min(
-        buyer.x.reserves - 0.45 * (buyer.x.capacity ?? 0),
-        x.arrears + 0.1 * (x.capacity ?? 0),
-      )
-      invest(buyer.x, proceeds)
-      x.reserves += proceeds
-      x.investor = buyer.name
-    }
-    if (slot >= 0 && x.reserves < x.arrears && x.losses >= 9) {
-      b.factories!.splice(slot, 1)
-      close(w, b, name, x)
-      forfeit(b, factoryItems(name))
-      x.inventory = 0
-    } else {
-      // A recapitalisation is not a liquidation. Unpaid claims survive.
-      repayArrears(b, x)
-      x.reason = x.arrears ? '再建中・未払給与を繰越' : '再建で未払給与を完済'
-    }
+    if (x.arrears) {
+      const age = x.delinquent ?? 0
+      if (age < 12) {
+        if (age && name !== '商社') bridgePayroll(b, f, name, x, x.arrears)
+        continue
+      }
+    } else if (x.losses < 24 || x.reserves > 0) continue
+    reviewBusiness(w, b, name, x)
   }
 }
 
@@ -841,6 +869,79 @@ const contract = (b: Base, bank: Bank, name: string, amount: number): Loan => ({
   stake: 0,
   age: 0,
 })
+// Quote a three-year working-capital loan. The caller assembles the
+// remaining equity before drawing it and credits the borrower only once.
+export function recoveryLoan(
+  w: World,
+  b: Base,
+  name: string,
+  wanted: number,
+  expected: number,
+): { paid: number; commit: () => void } {
+  const f = w.factions[b.ownerId]
+  const bank = f?.bank
+  const decline = { paid: 0, commit() {} }
+  if (
+    !bank ||
+    bank.crisis ||
+    f.mergedInto ||
+    !b.businesses?.[name] ||
+    b.blockade ||
+    b.damage >= 0.65 ||
+    b.status === 'abandoned' ||
+    b.unmanned ||
+    !b.population ||
+    !Number.isFinite(wanted) ||
+    !Number.isFinite(expected) ||
+    wanted <= 0 ||
+    expected <= 0
+  )
+    return decline
+
+  let exposure = 0
+  let available = 3 * (expected - corporateTax(expected))
+  for (const l of localLoans(bank, b.id)) {
+    if (l.base !== b.id || l.name !== name || !l.balance) continue
+    if (l.bridge || l.missed || l.overdue) return decline
+    exposure += l.balance
+    available -= l.balance * l.rate * quarter
+    // Cargo is repaid on delivery, not out of quarterly earnings.
+    if (!l.cargo) available -= Math.min(l.balance, l.principal / (l.term ?? 16))
+  }
+  const term = 12
+  const rate = bank.rate + 0.02
+  const paid = Math.min(
+    wanted,
+    lendingRoom(f) * (1 - bank.stress),
+    0.25 * bank.equity - exposure,
+    available / (1 / term + rate * quarter),
+  )
+  if (!(paid > 1e-9)) return decline
+  let drawn = false
+  return {
+    paid,
+    commit() {
+      if (drawn) return
+      // Two proposals may have been quoted against the same bank balance.
+      if (
+        w.factions[b.ownerId] !== f ||
+        f.bank !== bank ||
+        bank.rate + 0.02 !== rate ||
+        recoveryLoan(w, b, name, wanted, expected).paid < paid
+      )
+        throw new Error('再生融資の実行前に与信条件が変わりました')
+      drawn = true
+      lend(f, paid)
+      bank.book.push({
+        ...contract(b, bank, name, paid),
+        bridge: true,
+        term,
+        rate,
+      })
+    },
+  }
+}
+
 // One revolving line per port. A voyage falling due cannot call another
 // voyage's principal. Only unpaid amounts after arrival age into default.
 export function purchaseRoom(f: Faction, b: Base) {
@@ -974,11 +1075,14 @@ export function projectCredit(
     (!x || x.state === '閉鎖' || x.arrears || !((x.earningsTrend ?? 0) > 0))
   )
     return 0
-  const old = localLoans(bank, b.id).find(
-    (l) => !l.home && !l.cargo && !l.pit && l.base === b.id && l.name === name,
-  )
-  if (old && (old.bridge || old.missed)) return 0
-  return Math.max(0, firmLimit(f) * (1 - bank.stress) - (old?.balance ?? 0))
+  let outstanding = 0
+  for (const l of localLoans(bank, b.id)) {
+    if (l.home || l.cargo || l.pit || l.base !== b.id || l.name !== name)
+      continue
+    if (l.bridge || l.missed) return 0
+    outstanding += l.balance
+  }
+  return Math.max(0, firmLimit(f) * (1 - bank.stress) - outstanding)
 }
 const ownPit = (b: Base, name: string) => (l: Loan) =>
   !!l.pit && l.base === b.id && l.name === name
@@ -1302,7 +1406,7 @@ export function creditMonth(w: World) {
     const pool = savers[sites[0].ownerId]
     if (pool) regionalSavings(sites, pool)
   }
-  for (const f of active) subscriptions(f, savers[f.id])
+  paySubscriptions(w, active, savers)
   // Index existing commitments once per quarter instead of scanning every
   // loan for every potential project in each round.
   const accounts = new Map<string, Set<string>>()
@@ -1318,9 +1422,12 @@ export function creditMonth(w: World) {
   for (const id in w.bases) {
     const b = w.bases[id]
     if (!savers[b.ownerId] || b.status === 'abandoned') continue
-    workout(w, b)
     const funded = accounts.get(id) ?? new Set<string>()
     const owner = w.factions[b.ownerId]
+    const book = owner.bank!.book
+    const prior = book.length
+    workout(w, b)
+    for (let i = prior; i < book.length; i++) funded.add(book[i].name)
     const borrowed = buildHomes(b, owner, homeCredit(b, owner))
     if (borrowed) borrowForHomes(b, owner, borrowed)
     if (b.unmanned || !b.population || !b.plant || b.blockade) continue

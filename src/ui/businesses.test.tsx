@@ -1,6 +1,6 @@
 import { it, expect } from 'vitest'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { createWorld } from '../sim'
+import { createWorld, step } from '../sim'
 import { extension } from '../sim/basicCatalog'
 import { install } from '../sim/capital'
 import { factorySlots } from '../sim/factories'
@@ -21,6 +21,8 @@ function fixture() {
   const world = createWorld(17)
   world.usdPerCr = 1
   const b = world.bases.b0
+  // The fixture replaces every employer, including outstanding office orders.
+  b.businessOffice = undefined
   b.factories = ['製鋼所', '食品工場', '化学薬品工場']
   b.facilities[5] = { type: '造船所', level: 2 }
   const example: Business = {
@@ -402,4 +404,21 @@ it('shows merchant activity, payroll and borrowing separately from the mine', ()
     '商社口座',
   ])
     expect(html).toContain(label)
+})
+
+it('keeps office contracts separate from merchant accounts and household services', () => {
+  const world = createWorld(2026)
+  for (let d = 0; d < 30; d++) step(world)
+  const b = Object.values(world.bases).find(
+    (base) => (base.businessOffice?.sales ?? 0) > 0,
+  )!
+  const ledger = enterpriseLedger(world, [b])
+  const row = ledger.rows.find((r) => r.name === 'オフィス')!
+  expect(row.entry!.revenue).toBe(b.businessOffice!.sales)
+  const html = renderToStaticMarkup(
+    <BusinessDetail world={world} row={row} back={noop} />,
+  )
+  expect(html).toContain('遠隔受託額')
+  expect(html).toContain('法律・会計・設計・広告')
+  expect(html).not.toMatch(/商社口座|家計からの受注|物資を保管する施設|NaN/)
 })

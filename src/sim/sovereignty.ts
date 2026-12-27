@@ -154,8 +154,6 @@ function combineAccounts(a: Accounts, b: Accounts) {
     'tradeInputs',
     'services',
     'knowledge',
-    'businessServices',
-    'serviceGross',
   ] as const)
     if (a[key] !== undefined || b[key] !== undefined)
       a[key] = (a[key] ?? 0) + (b[key] ?? 0)

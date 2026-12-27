@@ -41,7 +41,13 @@ export function berths(b: Base) {
   )
   return Math.max(
     1,
-    Math.floor(quays * (1 - b.damage) * (b.maintenancePaid ?? 1)),
+    Math.floor(
+      quays *
+        Math.min(
+          (1 - b.damage) * (b.maintenancePaid ?? 1),
+          0.5 + 0.5 * (b.infrastructure?.coverage ?? 1),
+        ),
+    ),
   )
 }
 export function lineDemand(b: Base, item: number) {

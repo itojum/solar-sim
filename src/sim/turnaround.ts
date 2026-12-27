@@ -1,0 +1,174 @@
+import { financeRecovery } from './recovery'
+import { officeWork } from './businessOffice'
+import { basicItems } from './basicCatalog'
+import { close, repayArrears } from './business'
+import { record } from './core'
+import { factoryItems } from './factories'
+import { installed } from './industry'
+import { invest, investor } from './investment'
+import { normal } from './products'
+import { forfeit, hasCargo } from './sales'
+import { isService, serviceWork, supplies } from './services'
+import type { Base, Business, World } from './types'
+
+// Monthly operating surplus in Cr. An idle line has no current receipts:
+// price the demand it can serve, without booking a sale or a future grant.
+function outlook(b: Base, name: string, x: Business) {
+  const wage = x.wage || b.labor?.reference || 0
+  if (name === '商社') {
+    const row = b.office?.last
+    return row
+      ? row.sales -
+          row.purchases -
+          row.imports -
+          b.office!.posts * (wage + 0.015)
+      : 0
+  }
+  if (name === 'オフィス' || isService(name)) {
+    if (!wage) return 0
+    const { demand, output } =
+      name === 'オフィス'
+        ? officeWork(b, wage, x.hours || 40)
+        : serviceWork(b, name, wage, x.hours || 40)
+    return demand * (1 - supplies) - Math.ceil(demand / output) * wage
+  }
+  const p = b.plant
+  const items = factoryItems(name)
+  if (!items.length || !p)
+    return Math.min(x.profit, x.earningsTrend ?? x.profit)
+  let margin = 0
+  for (const i of items) {
+    const cost = basicItems(name).length
+      ? p.unitCost?.[i]
+      : (p.productionCost?.[i] ?? p.unitCost?.[i])
+    if (!cost || p.price[i] <= cost * 1.1) continue
+    const demand = Math.max(
+      p.used[i],
+      p.forecast?.[i] ?? 0,
+      (p.target[i] - p.stock[i]) / 3,
+    )
+    const volume = Math.min(
+      demand,
+      Math.max(p.available?.[i] ?? 0, installed(b) * normal[i]),
+    )
+    margin += volume * (p.price[i] - cost)
+  }
+  return margin
+}
+
+export function reviewBusiness(w: World, b: Base, name: string, x: Business) {
+  const slot = b.factories?.indexOf(name) ?? -1
+  const basic = basicItems(name)[0]
+  const yard = name === '造船所'
+  const entry = x.state === '閉鎖'
+  // Public institutions and shared infrastructure have no commercial market.
+  if (
+    slot < 0 &&
+    basic === undefined &&
+    !yard &&
+    name !== 'オフィス' &&
+    !isService(name) &&
+    name !== '商社'
+  ) {
+    repayArrears(b, x)
+    return
+  }
+  if (entry) {
+    // Dismantled factories and docks need their normal construction project.
+    if (
+      yard ||
+      x.converted ||
+      (basic === undefined &&
+        !isService(name) &&
+        name !== '商社' &&
+        name !== 'オフィス') ||
+      w.day - (x.closedDay ?? w.day) < 90 ||
+      hasCargo(b, factoryItems(name)) ||
+      x.wageClaim
+    )
+      return
+    if (
+      basic !== undefined &&
+      (!b.facilities[basic]?.level || b.facilities[basic].type !== name)
+    )
+      return
+  } else {
+    repayArrears(b, x)
+    if (!x.arrears && x.losses < 24) return
+  }
+  const expected = outlook(b, name, x)
+  const buffer = Math.max(
+    x.payroll ?? 0,
+    (x.capacity ?? 0) / 12,
+    (x.cost ?? 0) / 3,
+    name === '商社'
+      ? (b.office?.posts ?? 0) * (x.wage || b.labor?.reference || 0)
+      : 0,
+  )
+  const amount = (x.arrears ?? 0) + buffer - x.reserves
+  const viable =
+    amount > 0 && expected * 36 >= amount && !b.blockade && b.damage < 0.65
+  if (viable && !entry && x.turnaround && w.day - x.turnaround.day < 360) return
+  const bid = viable && investor(b, amount, name)
+  const funding =
+    viable && !bid
+      ? financeRecovery(w, b, name, x, amount, expected)
+      : undefined
+  if (bid || funding) {
+    const sponsor = bid
+      ? bid.name
+      : funding?.loan === amount
+        ? '銀行'
+        : '再建団'
+    const kind =
+      funding?.loan === amount && !entry
+        ? '再生融資'
+        : entry
+          ? '新規参入'
+          : x.investor === sponsor || (!x.investor && x.state !== '休止')
+            ? '追加出資'
+            : '事業買収'
+    if (bid) invest(bid.x, amount)
+    x.reserves += amount
+    repayArrears(b, x)
+    x.turnaround = { kind, day: w.day, amount, expected, funding }
+    if (funding?.loan !== amount) x.investor = sponsor
+    x.newHire = false
+    x.losses = 0
+    x.closedDay = undefined
+    x.rate = Math.max(x.rate, 0.35)
+    x.state = x.rate < 1 ? '減産' : '稼働'
+    x.reason = sponsor + 'が' + kind
+    record(
+      w,
+      'development',
+      b.name + 'の' + name + 'に' + sponsor + 'が' + kind,
+      [b.ownerId, b.id],
+      b.bodyId,
+    )
+  } else {
+    if (entry || (x.losses < 9 && (x.delinquent ?? 0) < 24)) return
+    if (yard && (b.shipOrders?.length || (b.buildUntil ?? 0) > w.day)) return
+    if (x.customerFunds || x.merchantDue || x.advanced) return
+    const trigger =
+      (x.delinquent ?? 0) >= 24 ? '賃金未払いの長期化' : '赤字継続'
+    const cause = viable
+      ? '再建資金の調達失敗'
+      : b.blockade || b.damage >= 0.65
+        ? '封鎖・設備被害で再建困難'
+        : '再建採算不足'
+    close(w, b, name, x, trigger + '・' + cause)
+    if (slot >= 0) b.factories!.splice(slot, 1)
+    if (yard && b.facilities[5]) b.facilities[5].level = 0
+    forfeit(b, factoryItems(name))
+    x.inventory = x.rate = x.payroll = x.profit = 0
+    x.earningsTrend =
+      x.turnoverTrend =
+      x.raised =
+      x.outside =
+      x.investor =
+        undefined
+    x.turnaround = { kind: '破産清算', day: w.day, amount: 0, expected }
+  }
+  if (basic !== undefined) b.operationBatch = undefined
+}

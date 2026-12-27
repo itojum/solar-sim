@@ -58,7 +58,13 @@ export function enterpriseLedger(w: World, bases: Base[]) {
       const entry = b.businesses?.[name],
         state = entry?.state ?? '未集計'
       if (state !== '閉鎖') {
-        if (name === '商社' || isService(name) || academic(name)) services++
+        if (
+          name === '商社' ||
+          name === 'オフィス' ||
+          isService(name) ||
+          academic(name)
+        )
+          services++
         else if (name === '造船所') yards++
         else if (b.factories?.includes(name)) factories++
         else basics++

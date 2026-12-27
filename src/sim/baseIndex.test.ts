@@ -16,6 +16,9 @@ it('refreshes ordered membership on founding, independence and restore', () => {
   b.status = 'stable'
   b.stability = 90
   b.identity = b.unrest = 90
+  b.population = 100000
+  b.status = 'stable'
+  b.independence = { owner: parent.id, day: w.day - 30, months: 11 }
   secede(w, b, parent)
   expect(b.ownerId).not.toBe(parent.id)
   expect(surfaceStores(w, parent.id, b.bodyId)).not.toContain(b)

@@ -59,6 +59,9 @@ it('distinguishes early unrest from actionable independence and a blocked vote',
   expect(w.chronicle.at(-1)?.text).toContain('自治交渉')
   b.identity = 69
   b.unrest = 57
+  b.status = 'stable'
+  expect(movement(w, b, f)?.[0]).toBe('独立要求')
+  b.independence = { owner: f.id, day: w.day, months: 11 }
   expect(movement(w, b, f)?.[0]).toBe('独立目前')
   b.status = 'evacuating'
   expect(movement(w, b, f)?.[0]).toBe('判定保留')

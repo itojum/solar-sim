@@ -26,8 +26,6 @@ function estimate(source: Accounts): Accounts {
     intermediate: source.intermediate,
     services: source.services,
     knowledge: source.knowledge,
-    businessServices: source.businessServices,
-    serviceGross: source.serviceGross,
     tradeOutput: source.tradeOutput ?? 0,
     tradeInputs: source.tradeInputs ?? 0,
     customs: 0,
@@ -79,8 +77,6 @@ export function calibrateOpening(w: World, coldStep?: (w: World) => void) {
     'real',
     'services',
     'knowledge',
-    'businessServices',
-    'serviceGross',
     'tradeOutput',
     'tradeInputs',
   ] as const
@@ -119,8 +115,6 @@ export function calibrateOpening(w: World, coldStep?: (w: World) => void) {
         real: 0,
         services: 0,
         knowledge: 0,
-        businessServices: 0,
-        serviceGross: 0,
         tradeOutput: 0,
         tradeInputs: 0,
         sectors: Array(12).fill(0),
@@ -157,11 +151,34 @@ export function calibrateOpening(w: World, coldStep?: (w: World) => void) {
     p.forecast = b.plant.forecast
     p.unitCost = b.plant.unitCost
     p.target = b.plant.target
+    target.occupations = b.occupations
     target.households = b.households
     target.labor = b.labor
     if (target.labor) target.labor.payroll = target.labor.incomeTax = 0
     target.businesses = b.businesses
     target.enterpriseStock = b.enterpriseStock
+    if (b.businessOffice)
+      target.businessOffice = {
+        ...b.businessOffice,
+        remoteSales: 0,
+        remotePurchases: 0,
+        sales: 0,
+        purchases: 0,
+        imports: 0,
+        exports: 0,
+        inputVolume: 0,
+        outputVolume: 0,
+      }
+    if (b.infrastructure)
+      target.infrastructure = {
+        ...b.infrastructure,
+        settled: false,
+        publicCost: 0,
+        privateCost: 0,
+        publicUnits: 0,
+        privateUnits: 0,
+        investment: 0,
+      }
     target.serviceMarket = b.serviceMarket
     if (target.serviceMarket)
       for (const m of Object.values(target.serviceMarket)) {

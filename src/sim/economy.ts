@@ -1,4 +1,5 @@
 import { layOutBase } from './shapes'
+import { harvest } from './subsistence'
 import { batchDays, resumeBatch } from './operationBatch'
 import { invalidateBases } from './baseIndex'
 import { diggingAt } from './ore'
@@ -29,7 +30,7 @@ import {
 import { operateFacilities, starterCapacity } from './facilities'
 import { miningDemand, miningFacilities, mine } from './mining'
 import { localWeather, weather } from './weather'
-import { expired, storeDays } from './spoilage'
+import { expired, localShelfLife, storeDays } from './spoilage'
 import { rations } from './materialId'
 import data from '../data/economy.json'
 import type { Base, World, Faction } from './types'
@@ -393,7 +394,11 @@ export function economy(b: Base, day: number, underAttack = false) {
   // Measure unserved demand before clipping stocks to zero.
   const dry = Math.max(0, -(s.water + v.water))
   const outage = Math.max(0, -(s.energy + v.energy + b.energyDelta))
-  const missing = Math.max(0, -(s.food + v.food + b.foodDelta))
+  // Families eat their own harvest first. Only the remaining need draws
+  // from the store or enters commercial invoices.
+  const home = b.labor?.growers ? harvest(b, householdFood) : 0
+  const netFood = s.food + v.food + b.foodDelta + home
+  const missing = Math.max(0, -netFood)
   // Preserved food replaces the missing meals while it lasts.
   const pantry = b.unmanned ? undefined : b.plant?.stock
   const opened = pantry ? Math.min(missing, pantry[rations]) : 0
@@ -406,10 +411,10 @@ export function economy(b: Base, day: number, underAttack = false) {
     s.metal = clamp(s.metal + v.metal, Math.max(metal, r.metal))
   s.energy = clamp(s.energy + v.energy + b.energyDelta, r.energy)
   // A smaller target stops new storage. Food already in store only decays.
-  s.food = clamp(s.food + v.food + b.foodDelta, Math.max(food, r.food))
-  const eaten = b.unmanned ? 0 : Math.max(0, householdFood - missing)
+  s.food = clamp(netFood, Math.max(food, r.food))
+  const eaten = b.unmanned ? 0 : Math.max(0, householdFood - home - missing)
   const use = eaten + (b.plant?.inputs[3] ?? 0) / 30
-  const spoiled = b.unmanned ? 0 : expired(s.food, use)
+  const spoiled = b.unmanned ? 0 : expired(s.food, use, localShelfLife(b))
   s.food = Math.max(0, s.food - spoiled)
   s.fuel = clamp(s.fuel + v.fuel, r.fuel)
   const mineUse = b.unmanned ? mine(b, 1 - idle) : undefined
@@ -464,7 +469,7 @@ export function economy(b: Base, day: number, underAttack = false) {
       3,
       s.food - food,
       // Decay leaves the store like a delivery, but nobody eats or buys it.
-      Math.max(0, (demand?.food ?? householdFood) - missing) + spoiled,
+      Math.max(0, (demand?.food ?? householdFood - home) - missing) + spoiled,
       0,
       b.unmanned,
     )

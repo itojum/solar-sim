@@ -134,20 +134,20 @@ it('records contractor purchases on both sides without adding GDP', () => {
       expect(a.knowledge!).toBeLessThan(a.services!)
     }
   }
-  expect(earth.businessServices!).toBeGreaterThan(0)
   for (let i = 0; i < 30; i++) step(w)
   const b = w.bases.b0
-  b.contractServices = 0
   const copy = structuredClone(w)
-  copy.bases.b0.contractServices = 30
+  const office = copy.bases.b0.businessOffice!
+  office.sales += 30
+  office.purchases += 30
   closeAccounts(w)
   closeAccounts(copy)
   const a = b.accounts!,
     other = copy.bases.b0.accounts!
-  expect(other.gdp).toBe(a.gdp)
+  expect(other.gdp).toBeCloseTo(a.gdp, 3)
   expect(other.real).toBe(a.real)
   for (const key of ['gross', 'intermediate', 'services'] as const)
-    expect(other[key]! - a[key]!).toBeCloseTo(other.businessServices!, 3)
+    expect(other[key]! - a[key]!).toBeCloseTo(365.2425, 3)
 })
 
 it.each([2026, 0])(

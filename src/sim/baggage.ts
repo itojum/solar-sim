@@ -1,4 +1,17 @@
 import type { Base, Ship } from './types'
+import { newHouseholds, type Household } from './households'
+
+type Account = Pick<Household, 'fundUnits'>
+export function moveFundUnits(src: Account, dst: Account, fraction: number) {
+  if (!src.fundUnits || !(fraction > 0)) return
+  for (const id in src.fundUnits) {
+    const amount = src.fundUnits[id] * Math.min(1, fraction)
+    if (!amount) continue
+    src.fundUnits[id] -= amount
+    const units = (dst.fundUnits ??= {})
+    units[id] = (units[id] ?? 0) + amount
+  }
+}
 
 // Emigrants take their share of the household savings on board, less what
 // they pay for the voyage. Call before the passengers leave the census.
@@ -12,10 +25,17 @@ export function boardSavings(b: Base, s: Ship, fare = 0, able?: boolean[]) {
   const share = people > 0 ? Math.min(1, s.passengers / people) : 0
   const purse = groups.map((g, i) => (!able || able[i] ? g.savings * share : 0))
   const total = purse.reduce((n, x) => n + x, 0)
-  if (!(total > 0)) return
+  for (let i = 0; i < groups.length; i++) {
+    if (!groups[i].fundUnits || (able && !able[i])) continue
+    const claim: Account = {}
+    moveFundUnits(groups[i], claim, share)
+    if (claim.fundUnits)
+      (s.fundUnits ??= Array(groups.length).fill(null))[i] = claim.fundUnits
+  }
+  if (!(total > 0) && !s.fundUnits) return
   for (let i = 0; i < groups.length; i++)
     groups[i].savings = Math.max(0, groups[i].savings - purse[i])
-  const kept = Math.max(0, 1 - fare / total)
+  const kept = total > 0 ? Math.max(0, 1 - fare / total) : 0
   s.savings = purse.map((x) => x * kept)
 }
 // Paid in where the passengers disembark. After a wreck the heirs at the
@@ -24,11 +44,13 @@ export function landSavings(b: Base, s: Ship) {
   const purse = s.savings
   delete s.savings
   if (!purse) return
-  const groups = b.households?.groups
-  if (!groups) {
-    // The first monthly closing hands this to the residents.
-    b.dividends = (b.dividends ?? 0) + purse.reduce((n, x) => n + x, 0)
-    return
+  // Reopened sites can have no household ledger yet. Deposits brought in
+  // are opening balances, not profits from the receiving port.
+  const groups = (b.households ??= newHouseholds()).groups
+  for (let i = 0; i < groups.length; i++) {
+    groups[i].savings += purse[i]
+    const units = s.fundUnits?.[i]
+    if (units) moveFundUnits({ fundUnits: units }, groups[i], 1)
   }
-  for (let i = 0; i < groups.length; i++) groups[i].savings += purse[i]
+  delete s.fundUnits
 }

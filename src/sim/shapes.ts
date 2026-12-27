@@ -1,3 +1,4 @@
+import { closeOccupations } from './occupations'
 import type { Equipment } from './methods'
 import { invalidateBases } from './baseIndex'
 import type { Plant } from './accounts'
@@ -158,6 +159,9 @@ export function layOutBase(x: Base): Base {
     grid: x.grid,
     works: x.works,
     climate: x.climate,
+    occupations: x.occupations,
+    businessOffice: x.businessOffice,
+    infrastructure: x.infrastructure,
     academy: x.academy,
     equipment: x.equipment,
     methodHistory: x.methodHistory,
@@ -179,7 +183,6 @@ export function layOutBase(x: Base): Base {
     transfer: x.transfer,
     subsidy: x.subsidy,
     dividends: x.dividends,
-    contractServices: x.contractServices,
     serviceDemand: x.serviceDemand,
     serviceSales: x.serviceSales,
     enterpriseStock: x.enterpriseStock,
@@ -220,6 +223,7 @@ export function layOutBase(x: Base): Base {
     liners: x.liners,
     buildMethod: x.buildMethod,
     kit: x.kit,
+    recoveryDividends: x.recoveryDividends,
     fundDividends: x.fundDividends,
     suspended: x.suspended,
     construction: x.construction,
@@ -252,6 +256,7 @@ export function layOutBase(x: Base): Base {
     facilities: x.facilities,
     habitat: x.habitat,
     unrest: x.unrest,
+    independence: x.independence,
     movementStage: x.movementStage,
     lastMovement: x.lastMovement,
     identity: x.identity,
@@ -283,6 +288,7 @@ export function layOutPlant(x: Plant): Plant {
     outputGrade: x.outputGrade,
     inputGrade: x.inputGrade,
     consumerBase: x.consumerBase,
+    homeFood: x.homeFood,
     unpaid: x.unpaid,
     salePrice: x.salePrice,
     essentialPaid: x.essentialPaid,
@@ -297,6 +303,7 @@ export function layOutPlant(x: Plant): Plant {
     prospects: x.prospects,
     netback: x.netback,
     afloat: x.afloat,
+    periodServices: x.periodServices,
     periodGross: x.periodGross,
     periodInputs: x.periodInputs,
     household: x.household,
@@ -366,6 +373,8 @@ export function layOutBusiness(x: Business): Business {
     capitalBase: x.capitalBase,
     originalBase: x.originalBase,
     investor: x.investor,
+    turnaround: x.turnaround,
+    recoveryShares: x.recoveryShares,
     outside: x.outside,
     raised: x.raised,
     customerFunds: x.customerFunds,
@@ -427,5 +436,6 @@ export function layOutWorld(w: World) {
     if (b.plant) b.plant = Object.assign(layOutPlant(b.plant), b.plant)
     relay(b.businesses, layOutBusiness)
     relay(b.equipment, layOutEquipment)
+    if (!b.occupations && b.labor) closeOccupations(b)
   }
 }

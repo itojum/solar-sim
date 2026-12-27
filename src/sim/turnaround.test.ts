@@ -1,0 +1,187 @@
+import { relationKey } from './core'
+import { expect, it } from 'vitest'
+import { createWorld } from './index'
+import { workout } from './credit'
+import { investor } from './investment'
+import {
+  merchantFlow,
+  payOffice,
+  planOffice,
+  procurementShare,
+} from './merchantOffice'
+import { reviewServices } from './services'
+import type { Business } from './types'
+
+function setup(key?: string) {
+  const w = createWorld(42),
+    b = w.bases.b0
+  // Isolate the legacy single-sponsor cases from the new funding sources.
+  w.bases = { [b.id]: b }
+  const host = w.factions[b.ownerId]
+  host.bank = undefined
+  host.bilateral = {}
+  if (host.budget?.finance) host.budget.finance.cash = 0
+  for (const group of b.households!.groups) group.reserveTarget = 1e15
+  const name = key ?? b.facilities[3].type
+  const x: Business = {
+    state: '休止',
+    rate: 0,
+    profit: -1,
+    losses: 12,
+    reason: '',
+    reserves: 2,
+    arrears: 12,
+    delinquent: 12,
+    capacity: 36,
+    workers: 0,
+    investor: '出資者',
+  }
+  const owner: Business = {
+    state: '稼働',
+    rate: 1,
+    profit: 5,
+    losses: 0,
+    reason: '',
+    reserves: 100,
+    capacity: 20,
+  }
+  b.businesses = { [name]: x, 出資者: owner }
+  const p = b.plant!
+  p.price[3] = 10
+  p.unitCost![3] = 1
+  p.used[3] = 5
+  p.available![3] = 5
+  const savings = () => b.households!.groups.reduce((s, g) => s + g.savings, 0)
+  return { w, b, x, name, p, owner, savings }
+}
+
+it('funds the full wage gap and working buffer, without creating workers or repeat payments', () => {
+  const { w, b, x, owner, savings } = setup()
+  const before = savings()
+  workout(w, b)
+  expect(x.turnaround).toMatchObject({ kind: '追加出資', amount: 13 })
+  expect(x).toMatchObject({
+    state: '減産',
+    workers: 0,
+    arrears: 0,
+    reserves: 3,
+    delinquent: 0,
+  })
+  expect(savings() - before).toBeCloseTo(12)
+  expect(owner.reserves + x.reserves).toBe(90)
+  Object.assign(x, { arrears: 12, delinquent: 12, losses: 12 })
+  w.day += 90
+  workout(w, b)
+  expect(owner.reserves).toBe(87)
+  expect(x.arrears).toBe(9)
+  w.day += 270
+  workout(w, b)
+  expect(x.arrears).toBe(0)
+})
+it('transfers an insolvent business to a new sponsor and protects committed cash', () => {
+  const { w, b, x, name, owner } = setup()
+  Object.assign(owner, { customerFunds: 30, merchantDue: 30, advanced: 20 })
+  expect(investor(b, 13, name)).toBeUndefined()
+  x.investor = '旧出資者'
+  owner.advanced = 0
+  workout(w, b)
+  expect(x.investor).toBe('出資者')
+  expect(x.turnaround?.kind).toBe('事業買収')
+})
+it('liquidates even a farm when returns cannot cover the gap, and requires a viable funded entrant', () => {
+  const { w, b, x, p, owner, savings } = setup()
+  const before = savings()
+  p.price[3] = 1.11
+  p.used[3] = 0.001
+  p.target[3] = 0
+  if (p.forecast) p.forecast[3] = 0
+  workout(w, b)
+  expect(x.turnaround?.kind).toBe('破産清算')
+  expect(x.writtenOffWages).toBe(10)
+  expect(savings() - before).toBeCloseTo(2)
+  p.price[3] = 10
+  p.used[3] = 5
+  workout(w, b)
+  expect(x.state).toBe('閉鎖')
+  w.day += 90
+  owner.profit = 0
+  workout(w, b)
+  expect(x.state).toBe('閉鎖')
+  owner.profit = 5
+  workout(w, b)
+  expect(x.turnaround?.kind).toBe('新規参入')
+  expect(x.workers).toBe(0)
+  expect(x.writtenOffWages).toBe(10)
+  expect(owner.reserves + x.reserves).toBe(100)
+})
+it('keeps closed service providers out of monthly settlement', () => {
+  const { w, b, x } = setup('医療')
+  b.serviceMarket = undefined
+  workout(w, b)
+  expect(x.state).toBe('閉鎖')
+  reviewServices(b)
+  expect(x.state).toBe('閉鎖')
+})
+it('requires a profitable trading desk to fund re-entry and spends its buffer only once', () => {
+  const { w, b, x, owner } = setup('商社')
+  x.wage = 1
+  workout(w, b)
+  merchantFlow(b).exports = 15
+  planOffice(b, w.day)
+  expect(x.state).toBe('閉鎖')
+  expect(procurementShare(b)).toBe(0)
+  payOffice(b, 10)
+  w.day += 90
+  workout(w, b)
+  expect(x.turnaround?.kind).toBe('新規参入')
+  b.merchants = 0
+  x.payroll = 4
+  payOffice(b, 0)
+  expect(x.arrears).toBe(1)
+  expect(x.reserves).toBe(0)
+  expect(b.merchants).toBe(0)
+  expect(owner.reserves).toBe(97)
+})
+
+it('reports prolonged wage default even after a return to profit', () => {
+  const { w, b, x, owner } = setup()
+  Object.assign(x, { delinquent: 26, losses: 0, profit: 1 })
+  owner.profit = 0
+  workout(w, b)
+  expect(x.reason).toBe('賃金未払いの長期化・再建資金の調達失敗')
+  expect(w.chronicle.at(-1)?.text).toContain(x.reason)
+})
+
+it('keeps an incomplete rescue unspent and accepts friendly foreign funds when the gap closes', () => {
+  const { w, b, x, owner } = setup()
+  const host = w.factions[b.ownerId]
+  const ally = w.factions.f1
+  Object.assign(ally, { budget: { trend: 1000, finance: { cash: 650 } } })
+  const fund = ally.budget!.finance!
+  fund.cash = 0.15 * ally.budget!.trend + 500
+  const before = fund.cash
+  host.bilateral = { [ally.id]: 5 }
+  const key = relationKey(host.id, ally.id)
+  w.relations[key] = 50
+  owner.reserves = 11
+  x.losses = 0
+  workout(w, b)
+  expect(owner.reserves).toBe(11)
+  expect(fund.cash).toBe(before)
+  expect(x.outside).toBeUndefined()
+  owner.reserves = 12
+  w.relations[key] = -50
+  workout(w, b)
+  expect(owner.reserves).toBe(12)
+  w.relations[key] = 50
+  workout(w, b)
+  expect(x.turnaround?.funding).toMatchObject({
+    privateCapital: 3,
+    foreign: 10,
+  })
+  expect(owner.reserves).toBe(9)
+  expect(fund.cash).toBeCloseTo(before - 10)
+  expect(x.outside?.[ally.id]).toBeCloseTo(10)
+  expect(x.arrears).toBe(0)
+  expect(x.reserves).toBeCloseTo(3)
+})

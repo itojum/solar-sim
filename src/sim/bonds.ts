@@ -81,7 +81,7 @@ function credit(w: World, key: string, amount: number, book: Treasury) {
       const h = b.households?.groups[Number(name)]
       if (h) {
         h.savings += amount
-        return
+        return h
       }
     } else {
       const x = b.businesses?.[name]
@@ -276,6 +276,10 @@ export function clearAuction(
   const repayment = book.maturity ? repaid / book.maturity : 0
   const coupon = due ? book.paid / due : 0
   const sales: Lot = { due: w.day + term, rate: book.rate, claims: {} }
+  const householdClaims: {
+    group: import('./households').Household
+    principal: number
+  }[] = []
   const overdue: Lot = { due: w.day + 30, rate: 0, claims: {} }
   for (const key in investors) {
     const a = investors[key],
@@ -288,13 +292,20 @@ export function clearAuction(
       Math.max(0, a.coupon - pay) + Math.max(0, a.maturing - roll - redeem)
     if (buy || roll) sales.claims[key] = buy + roll
     if (arrears > 1e-12 * Math.max(1, a.held)) overdue.claims[key] = arrears
-    book.principal[i] +=
+    const principal =
       a.held - a.maturing + buy + roll + (overdue.claims[key] ?? 0)
+    book.principal[i] += principal
     book.purchases[i] += buy + roll
     book.coupons[i] += pay
     book.redeemed[i] += redeem
     const flow = pay + redeem - buy
-    if (flow) credit(w, key, flow, book)
+    if (flow || i === 0) {
+      const group = credit(w, key, flow, book)
+      if (group) {
+        group.capitalIncome = (group.capitalIncome ?? 0) + pay
+        householdClaims.push({ group, principal })
+      }
+    }
   }
   if (book.advance) {
     overdue.claims.bank = (overdue.claims.bank ?? 0) + book.advance
@@ -317,11 +328,12 @@ export function clearAuction(
       [f.id],
       location,
     )
-  let writeOff = 0
+  let writeOff = 0,
+    keep = 1
   if (stress >= 12 && debt > 0) {
     const target = Math.min(debt * 0.7, trend * 1.2)
     writeOff = debt - target
-    const keep = target / debt
+    keep = target / debt
     for (const lot of book.lots)
       for (const key of holders(lot)) lot.claims[key] *= keep
     for (let i = 0; i < 3; i++) {
@@ -343,6 +355,8 @@ export function clearAuction(
       location,
     )
   }
+  for (const { group, principal } of householdClaims)
+    group.bonds = (group.bonds ?? 0) + principal * keep
   return { debt, reserves, spending, executed, stress, writeOff }
 }
 

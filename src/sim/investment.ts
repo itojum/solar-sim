@@ -17,10 +17,15 @@ export function investor(b: Base, needed: number, except: string) {
   let best = 0,
     name = ''
   for (const key in b.businesses) {
-    if (key === except) continue
+    if (key === except || key === '商社') continue
     const x = b.businesses[key]
     if (x.state !== '稼働' || x.profit <= 0 || x.arrears || x.subsidy) continue
-    const free = x.reserves - (x.capacity ?? 0) * 0.45
+    const free =
+      x.reserves -
+      (x.capacity ?? 0) * 0.45 -
+      (x.customerFunds ?? 0) -
+      (x.merchantDue ?? 0) -
+      (x.advanced ?? 0)
     if (free >= needed && free > best) {
       best = free
       name = key
@@ -68,7 +73,10 @@ export function fundOrders(
 // credited until the next actual shift.
 export function acquire(w: World, b: Base, name: string, x: Business) {
   if (
-    x.investor ||
+    x.arrears ||
+    (x.turnaround &&
+      x.turnaround.kind !== '新規参入' &&
+      w.day - x.turnaround.day < 360) ||
     x.state !== '休止' ||
     x.losses < 12 ||
     x.reserves > 0 ||
@@ -81,6 +89,7 @@ export function acquire(w: World, b: Base, name: string, x: Business) {
   invest(bid.x, amount)
   x.reserves += amount
   x.investor = bid.name
+  x.turnaround = { kind: '事業買収', day: w.day, amount }
   x.losses = 0
   x.rate = 0.5
   x.state = '減産'
@@ -127,6 +136,8 @@ export function commission(w: World, b: Base, f: Faction, project: Project) {
     profit: 0,
     losses: 0,
     investor: project.investor,
+    writtenOffWages: old?.writtenOffWages,
+    turnaround: { kind: '新規参入', day: w.day, amount: capital },
     reason: project.investor
       ? project.investor + 'の出資で新規参入'
       : '現地の設備・資材で新規参入',

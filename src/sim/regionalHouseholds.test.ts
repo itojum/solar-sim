@@ -44,8 +44,10 @@ function fixture() {
   return { a, b, sites, market, prepare }
 }
 
-const sum = (b: Base, name: keyof Household) =>
-  b.households!.groups.reduce((total, g) => total + (g[name] ?? 0), 0)
+const sum = (
+  b: Base,
+  name: keyof Omit<Household, 'fundUnits' | 'incomeRecord'>,
+) => b.households!.groups.reduce((total, g) => total + (g[name] ?? 0), 0)
 
 it('pools purchasing power but retains each city’s deposits and public entitlements', () => {
   const { a, b, market, prepare } = fixture()

@@ -1,4 +1,5 @@
 import { toolsAt } from './workstations'
+import { clearOffices, remoteRate } from './businessOffice'
 import { efficiencyGrade } from '../data/efficiency'
 import { payLocals } from './invoices'
 import { staffingRatio } from './automation'
@@ -52,7 +53,7 @@ const group = new Set<string>(services)
 // Opening pay per worker, before the first closing has set a wage.
 const baseWage = 0.15
 // Share of revenue spent on supplies, and the margin that pays for renewal.
-const supplies = 0.12
+export const supplies = 0.12
 const markup = 0.03
 export function isService(name: string): name is Service {
   return group.has(name)
@@ -321,9 +322,14 @@ export function networkServices(bases: Base[], w?: World) {
       hosts = suppliers.get(b.ownerId)
     if (!m || !hosts || b.blockade || b.stock.energy <= 0) continue
     while (hosts.length && m.orders - m.served > 1e-6) {
-      const server = hosts[hosts.length - 1].serviceMarket!.情報通信
-      const extra = server.capacity - server.served - server.remoteOut
+      const host = hosts[hosts.length - 1]
+      const server = host.serviceMarket!.情報通信
+      const rate = w ? remoteRate(host, b, w.day) : 1
+      const extra =
+        Math.max(0, server.capacity - server.served - server.remoteOut) * rate
       const n = Math.min(extra, m.orders - m.served)
+      // Time spent waiting for a reply cannot be sold again to foreign clients.
+      server.capacity -= n / rate - n
       const amount = n * m.price
       server.remoteOut += n
       server.remoteIncome += amount
@@ -335,7 +341,10 @@ export function networkServices(bases: Base[], w?: World) {
       if (extra <= n) hosts.pop()
     }
   }
-  if (w) for (const name of tradable) matchForeign(w, bases, name)
+  if (w) {
+    for (const name of tradable) matchForeign(w, bases, name)
+    clearOffices(w, bases, supplies)
+  }
 }
 const tradable = ['情報通信', '教育・職業訓練', '金融・保険'] as const
 
@@ -384,10 +393,12 @@ function matchForeign(
       const access = marketAccess(w, host.base.ownerId, b.ownerId)
       if (access === '全面禁輸' || access === '経済制裁') continue
       const x = host.base.serviceMarket![name]
-      const n = Math.min(host.available, need)
+      const rate = remoteRate(host.base, b, w.day)
+      const n = Math.min(host.available * rate, need)
       // Settle at the order price already reserved by the customer.
       const amount = n * m.price
-      host.available -= n
+      host.available -= n / rate
+      x.capacity -= n / rate - n
       need -= n
       x.remoteOut += n
       x.remoteIncome += amount
@@ -419,7 +430,7 @@ export function reviewServices(b: Base, planned = false) {
   if (!b.serviceMarket || !b.businesses) return
   for (const name of services) {
     const x = b.businesses[name]
-    if (!x) continue
+    if (!x || x.state === '閉鎖') continue
     const m = b.serviceMarket[name]
     const revenue = (m.served - m.remoteIn) * m.price + m.remoteIncome
     const demand = m.orders * m.price + m.remoteIncome

@@ -76,7 +76,8 @@ it('extends the chain of an older save at the opening price level', () => {
   const c = w.chain!
   for (const list of [c.price, c.volume, c.value]) list.length = tradeIndex
   expect(realPrices(w).trade).toBeCloseTo(1)
-  expect(chainOf(w).volume).toHaveLength(tradeIndex + 1)
+  expect(realPrices(w).infrastructure).toBeCloseTo(0.004, 6)
+  expect(chainOf(w).volume).toHaveLength(tradeIndex + 2)
   for (let i = 0; i < 30; i++) step(w)
   for (const f of Object.values(w.factions))
     expect(Number.isFinite(f.accounts!.real)).toBe(true)

@@ -5,7 +5,7 @@ import { coldWorld, createWorld, intervene, resources, stats } from './index'
 import { techs } from './core'
 import { shipParts } from './industry'
 import { manufacture } from './products'
-import { economy, found } from './economy'
+import { economy, found, refresh } from './economy'
 import { abandon, canExport } from './stability'
 import { secede } from './politics'
 import { arrivals, expand } from './logistics'
@@ -20,8 +20,14 @@ function independence() {
   b.status = 'stable'
   b.stability = 90
   b.identity = b.unrest = 90
+  b.population = 100000
+  b.status = 'stable'
+  b.independence = { owner: parent.id, day: w.day - 30, months: 11 }
   secede(w, b, parent)
   const f = w.factions[b.ownerId]
+  // A previously independent port has lost most of its inhabitants.
+  b.population = 3500
+  refresh(b, f)
   return { w, b, f }
 }
 it('funds a real expedition from an independent port with a small population and adequate stocks', () => {

@@ -1,3 +1,6 @@
+import { prepareInfrastructure, infrastructurePrice } from './infrastructure'
+import { assignPlots } from './subsistence'
+import { closeOccupations, schoolYear } from './occupations'
 import { merchantFlow } from './merchantOffice'
 import { reviewOreLots } from './warehouse'
 import { layOutPlant } from './shapes'
@@ -38,14 +41,14 @@ import { consumerIndex, postCpi } from './cpi'
 import { collectTradePeriod } from './dutyPolicy'
 import { reviewBasics, settleBasics } from './basicFacilities'
 import { allocateSubsidies } from './subsidies'
-import { recruit, renewShifts } from './labor'
+import { accumulateTraining, recruit, renewShifts } from './labor'
 import { refresh } from './economy'
 import { reviewFactories } from './industrialPolicy'
 import { reviewYard } from './yardBusiness'
 import { registerFactories } from './factories'
 import { initializeCosts, receiveCost, updateProductionCost } from './costing'
 import { tariff } from './tariff'
-import { resources, YEAR } from './core'
+import { resources, YEAR, START_DAY } from './core'
 import {
   domestic,
   manufacture,
@@ -68,6 +71,13 @@ import { prepareRegionalFirms, reviewRegionalFirms } from './regionalFirms'
 import type { Base, World, TradeTotal } from './types'
 
 export type Plant = {
+  periodServices?: {
+    household: number
+    officeSales: number
+    officePurchases: number
+    publicCost: number
+    privateCost: number
+  }
   // Preserved food eaten in place of missing meals, last period
   rations?: number
   // Construction material the public works budget will pay for this month.
@@ -90,6 +100,7 @@ export type Plant = {
   outputGrade?: number[]
   inputGrade?: number[]
   consumerBase?: number
+  homeFood?: number
   unpaid?: number[]
   salePrice?: number[]
   essentialPaid?: number
@@ -132,6 +143,7 @@ export type Plant = {
   welfare: number
 }
 export type Meter = {
+  homeFood?: number
   made: number[]
   used: number[]
   inputs: number[]
@@ -153,12 +165,10 @@ export type Accounts = {
   gdp: number
   gross: number
   intermediate: number
-  // Commerce and transport, included in the two totals above.
   // Provider-side value added. Knowledge services are a subset.
   services?: number
   knowledge?: number
-  businessServices?: number
-  serviceGross?: number
+  // Commerce and transport, included in the two totals above.
   tradeOutput?: number
   tradeInputs?: number
   exports: number
@@ -193,8 +203,6 @@ const blank = (): Accounts => ({
   residents: 0,
   services: 0,
   knowledge: 0,
-  businessServices: 0,
-  serviceGross: 0,
   household: 0,
   real: 0,
   customs: 0,
@@ -400,6 +408,7 @@ function produce(w: World, cycle: number) {
         b.works.condition = Math.max(0, b.works.condition - 0.005)
         b.works.orbitalMW = b.works.ringSeats = b.works.localControl = 0
       }
+      b.occupations = undefined
       b.plant = undefined
       b.meter = undefined
       b.households = undefined
@@ -424,6 +433,7 @@ function produce(w: World, cycle: number) {
     }
     ;(p.spoiled ??= line())[3] = counter.spoiled ?? 0
     counter.spoiled = 0
+    p.homeFood = 0
     p.rations = counter.rations ?? 0
     counter.rations = 0
     b.incomeRate = w.factions[b.ownerId].budget?.nextIncomeRate ?? incomeRate
@@ -437,6 +447,7 @@ function produce(w: World, cycle: number) {
     else prepareHouseholds(market, domestic, owner)
     for (const b of sites) {
       const automation = localTech(b, owner).automation
+      accumulateTraining(b, (w.day - START_DAY) % 90 === 0)
       if (reviewNow(b, w.day, cycle)) recruit(b, automation)
       else renewShifts(b, automation)
       fundUntilPayment(b, owner)
@@ -460,6 +471,7 @@ function produce(w: World, cycle: number) {
     const settleMaterials = d && reserveMaterials(d, owner)
     for (const b of sites) {
       if (d) learnLocalProduction(b)
+      prepareInfrastructure(b)
       repairSites(b, owner)
       build(w, b, owner)
       buildFactory(w, b, owner)
@@ -556,7 +568,9 @@ export function closeAccounts(w: World) {
         serviceDifference +=
           serviceOutput(b) +
           (b.academy?.spent ?? 0) -
-          serviceVolume(b, servicePrices)
+          serviceVolume(b, servicePrices) +
+          (b.infrastructure?.publicCost ?? 0) -
+          (b.infrastructure?.publicUnits ?? 0) * infrastructurePrice
         for (let i = 0; i < price.length; i++) {
           const units = realUnits(p, i)
           net[i] += units
@@ -591,6 +605,18 @@ export function closeAccounts(w: World) {
     f.residents! += a.residents
     body.residents! += a.residents
     if (!p) continue
+    // The commercial ledger has settled. Only now add own-account goods to
+    // the product rows used for GDP, chain volumes and household consumption.
+    const home = b.meter?.homeFood
+    if (home) {
+      p.homeFood = home
+      p.made[3] += home
+      p.used[3] += home
+      b.meter!.homeFood = 0
+    }
+    assignPlots(b)
+    closeOccupations(b)
+    if ((w.day - START_DAY) % 360 === 0) schoolYear(b)
     recordVolumes(w, b)
     for (let i = 0; i < products.length; i++) {
       if (p.made[i] === 0 && p.inputs[i] === 0) continue
@@ -599,24 +625,34 @@ export function closeAccounts(w: World) {
       a.intermediate += p.price[i] * p.inputs[i] * annual
     }
     const services = (serviceOutput(b) + (b.academy?.spent ?? 0)) * annual
-    a.serviceGross = services
     a.gross += services
     a.real += serviceVolume(b, prices.service, prices.research) * annual
-    a.household = b.unmanned ? 0 : (p.household ?? 0) * annual
+    a.household = b.unmanned
+      ? 0
+      : ((p.household ?? 0) + (b.occupations?.inKind ?? 0)) * annual
     if (b.serviceMarket)
       for (const name of sectors) {
         const m = b.serviceMarket[name]
         a.exports += (m.exports ?? 0) * annual
         a.imports += (m.imports ?? 0) * annual
       }
+    const office = b.businessOffice,
+      infra = b.infrastructure
+    if (office) {
+      a.gross += office.sales * annual
+      a.intermediate += office.purchases * annual
+      a.real +=
+        (office.outputVolume - office.inputVolume) * prices.trade * annual
+      a.exports += office.exports * annual
+      a.imports += office.imports * annual
+    }
+    if (infra) {
+      a.gross += (infra.publicCost + infra.privateCost) * annual
+      a.intermediate += infra.privateCost * annual
+      a.real += infra.publicUnits * prices.infrastructure * annual
+    }
     a.gdp = a.gross - a.intermediate
-    // Local contractors sell to manufacturers. The two legs net to zero.
-    a.businessServices = (b.contractServices ?? 0) * annual
-    a.gross += a.businessServices
-    a.intermediate += a.businessServices
     for (const aggregate of [f, body]) {
-      aggregate.serviceGross! += services
-      aggregate.businessServices! += a.businessServices
       aggregate.exports += a.exports
       aggregate.imports += a.imports
       aggregate.household! += a.household

@@ -1,3 +1,4 @@
+import { openOfficeBook } from './businessOffice'
 import { START_DAY } from './core'
 import { settleBasics, reviewBasics } from './basicFacilities'
 import { reinvest, reviewFactories } from './industrialPolicy'
@@ -52,6 +53,7 @@ function combine(list: Branch[]) {
     advanced: number | undefined,
     pit: Business['pit'],
     robots: Business['robots'],
+    recoveryShares: Business['recoveryShares'],
     outside: Business['outside']
   let size = 0,
     full = true
@@ -97,6 +99,9 @@ function combine(list: Branch[]) {
       robots.value += x.robots.value
       robots.share += x.robots.share * weight
     }
+    // Pool the dividend calculation only. The issuing branch keeps the
+    // actual register, so its liquidation cannot wipe out another's shares.
+    if (x.recoveryShares) (recoveryShares ??= []).push(...x.recoveryShares)
     for (const id in x.outside) {
       const held = (outside ??= {})
       held[id] = (held[id] ?? 0) + x.outside[id]
@@ -134,6 +139,7 @@ function combine(list: Branch[]) {
     advanced,
     pit,
     robots,
+    recoveryShares,
     outside,
     wage: workers ? payroll / workers : undefined,
   })
@@ -253,7 +259,7 @@ function postBranches(name: string, pooled: Business, sites: Branch[]) {
     shop.earningsTrend = (pooled.earningsTrend ?? pooled.profit) * weight
     shop.turnoverTrend = (pooled.turnoverTrend ?? 0) * weight
     shop.raised = pooled.raised ? pooled.raised * weight : undefined
-    shop.investor = pooled.investor
+    if (!shop.turnaround) shop.investor = pooled.investor
     const subsidy = (pooled.subsidy ?? 0) * weight
     shop.subsidy = subsidy
     site.subsidy = (site.subsidy ?? 0) + subsidy
@@ -302,9 +308,11 @@ export function reviewRegionalFirms(
   const owner = w.factions[market.ownerId]
   const bills: Record<string, number> = {}
   market.repairs = { due: 0, used: 0 }
+  market.recoveryDividends = undefined
   market.fundDividends = undefined
   market.dividends = 0
   for (const b of sites) {
+    openOfficeBook(b)
     b.subsidy = 0
     market.repairs.used += b.repairs?.used ?? 0
     const local = materialBills(b)
@@ -329,12 +337,19 @@ export function reviewRegionalFirms(
   reviewBasics(w, market, owner, true, bills)
   pending.push(() => {
     settleBasics(market, owner, false)
+    // Wait for every regional firm's cash to be posted before crediting
+    // any investor branch, or the subsequent posting can overwrite it.
+    if (market.recoveryDividends) {
+      ;(sites[0].recoveryDividends ??= []).push(...market.recoveryDividends)
+      market.recoveryDividends = undefined
+    }
     payFunds(w, market)
     for (const name in market.businesses) {
       const branches = byName?.[name]
       if (!branches) continue
       const x = market.businesses[name]
       if (
+        name === 'オフィス' ||
         name === '商社' ||
         isService(name) ||
         name === '大学' ||
@@ -352,7 +367,6 @@ export function reviewRegionalFirms(
     }
     for (const b of sites) {
       const fraction = b.population / market.population
-      b.contractServices = (market.contractServices ?? 0) * fraction
       b.dividends = (b.dividends ?? 0) + (market.dividends ?? 0) * fraction
       if (deposits && b.households)
         for (let j = 0; j < deposits.length; j++) {

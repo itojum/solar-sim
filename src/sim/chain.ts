@@ -1,3 +1,4 @@
+import { infrastructurePrice } from './infrastructure'
 import { services } from './services'
 import { consumerIndex } from './cpi'
 import type { Base, World } from './types'
@@ -10,7 +11,7 @@ import type { Base, World } from './types'
 // a single country's prices do not pile up in its series.
 export type Chain = {
   // Average prices of the previous twelve closings: 40 outputs, 40 inputs,
-  // 8 services, research and trade.
+  // 8 services, research, trade and local infrastructure.
   price: number[]
   // Opening-price value of one unit of money at those prices.
   factor: number
@@ -23,21 +24,30 @@ const goods = 40,
   service = 2 * goods,
   research = service + services.length,
   trade = research + 1,
-  size = trade + 1
+  infrastructure = trade + 1,
+  size = infrastructure + 1
 export const tradeIndex = trade
 const zeros = () => Array<number>(size).fill(0)
 
 export function chainOf(w: World): Chain {
   const c = (w.chain ??= {
-    price: [...w.basePrices!, ...w.basePrices!, ...w.serviceBasePrices!, 1, 1],
+    price: [
+      ...w.basePrices!,
+      ...w.basePrices!,
+      ...w.serviceBasePrices!,
+      1,
+      1,
+      infrastructurePrice,
+    ],
     factor: 1,
     months: 0,
     volume: zeros(),
     value: zeros(),
   })
-  // Saves from before trade was recorded. It enters at the opening price level.
-  if (c.price.length < size) {
-    c.price.push(1 / c.factor)
+  // Older saves may lack one or both of the last two industries.
+  while (c.price.length < size) {
+    const initial = c.price.length === infrastructure ? infrastructurePrice : 1
+    c.price.push(initial / c.factor)
     c.volume.push(0)
     c.value.push(0)
   }
@@ -53,6 +63,7 @@ export function realPrices(w: World) {
     service: real.slice(service, research),
     research: real[research],
     trade: real[trade],
+    infrastructure: real[infrastructure],
   }
 }
 
@@ -81,6 +92,9 @@ export function recordVolumes(w: World, b: Base) {
         (m.served - m.remoteIn) * m.price + m.remoteIncome,
       )
     }
+  // Private slots are intermediate purchases at the same local price.
+  const x = b.infrastructure
+  if (x) add(infrastructure, x.publicUnits, x.publicCost)
   const spent = b.academy?.spent ?? 0
   add(research, (spent * 100) / (consumerIndex(b) || 100), spent)
 }

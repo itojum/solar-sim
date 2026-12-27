@@ -171,3 +171,40 @@ it('holds the research appropriation at zero through annual closings and restore
     'restoreResearch',
   ])
 })
+
+it.each([
+  { stale: 80, parts: 0, units: 0 },
+  { stale: 160, parts: 0, units: 0 },
+  { stale: 1, parts: 1, units: 50 },
+  { stale: 160, parts: 0.1, units: 10 },
+])(
+  'uses live energy when the previous closing held $stale and parts are $parts',
+  ({ stale, parts, units }) => {
+    const w = createWorld(0)
+    for (let day = 0; day < 30; day++) step(w)
+    const b = w.bases.b0
+    const f = w.factions[b.ownerId]
+    const p = b.plant!
+    f.tech.automation = 5
+    b.businesses!['情報通信'].workers = 100
+    Object.assign(b.academy!, { engineers: 100, force: 50000 })
+    b.reserves.energy = 450
+    b.stock.energy = 100
+    p.stock[2] = stale
+    p.stock[24] = parts
+    const inputs = p.inputs.slice()
+    const used = p.used.slice()
+
+    institutions(w, b, f)
+
+    expect(accounts(b).computing).toBe(units)
+    expect(b.stock.energy).toBe(100 - units * 0.2)
+    expect(p.stock[2]).toBe(b.stock.energy)
+    expect(p.stock[24]).toBeCloseTo(parts - units * 0.01)
+    for (const i of [2, 24]) {
+      const amount = units * (i === 2 ? 0.2 : 0.01)
+      expect(p.inputs[i] - inputs[i]).toBeCloseTo(amount)
+      expect(p.used[i] - used[i]).toBeCloseTo(amount)
+    }
+  },
+)
