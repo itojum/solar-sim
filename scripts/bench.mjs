@@ -1,5 +1,7 @@
 // 2つの版の計算時間を同じマシンで比べ、結果をMarkdownで標準出力に書く。
 // 使い方と読み方は docs/verification.md を参照。
+import { snapshot, statisticsReport } from './bench-stats.mjs'
+import { writeFile } from 'node:fs/promises'
 import { fork } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { once } from 'node:events'
@@ -44,22 +46,31 @@ function layoutHash(world) {
 
 // メモリの状態が混ざらないよう、版ごとに別のプロセスで計算する。
 async function measure(bundle) {
-  const { createWorld, step } = await import(pathToFileURL(bundle).href)
-  process.on('message', ({ seed, days }) => {
+  const { createWorld, step, bodyNames } = await import(
+    pathToFileURL(bundle).href
+  )
+  process.on('message', ({ seed, days, statistics }) => {
     const world = createWorld(seed)
-    const start = process.cpuUsage()
-    for (let i = 0; i < days; i++) step(world)
-    const { user, system } = process.cpuUsage(start)
+    let elapsed = 0,
+      day = 0
+    const samples = []
+    function advance(end) {
+      const start = process.cpuUsage()
+      for (; day < end; day++) step(world)
+      const { user, system } = process.cpuUsage(start)
+      elapsed += user + system
+    }
+    if (statistics) {
+      // Match simulate's sampling dates. Preserve Bench's original final day.
+      for (let year = 20; year <= 200; year += 20) {
+        advance(Math.ceil(year * 365.2425))
+        samples.push(snapshot(world, year, bodyNames))
+      }
+    }
+    advance(days)
     process.send({
-      ms: (user + system) / 1000,
-      real: (
-        (Object.values(world.factions).reduce(
-          (sum, f) => sum + (f.mergedInto ? 0 : (f.accounts?.real ?? 0)),
-          0,
-        ) *
-          (world.usdPerCr ?? 1)) /
-        1e12
-      ).toFixed(2),
+      samples,
+      ms: elapsed / 1000,
       bases: Object.keys(world.bases).length,
       ships: Object.keys(world.ships).length,
       hash: hash(world),
@@ -76,6 +87,7 @@ async function main() {
       head: { type: 'string', default: '.' },
       seeds: { type: 'string', default: '2026,0,1,3' },
       years: { type: 'string', default: '10' },
+      output: { type: 'string' },
       rounds: { type: 'string', default: '3' },
       together: { type: 'boolean', default: false },
     },
@@ -117,7 +129,11 @@ async function main() {
       }
       const run = (side, seed, length = days) => {
         const result = reply(pair[side])
-        pair[side].send({ seed, days: length })
+        pair[side].send({
+          seed,
+          days: length,
+          statistics: years === 200 && length === days && i === 0,
+        })
         return result
       }
       // 最適化が効く前の遅い1回を、測定に含めない。
@@ -145,6 +161,17 @@ async function main() {
       }
     }
     console.log(report(rows, { years, rounds, together: values.together }))
+    if (years === 200) {
+      const stats = rows.map(({ seed, pairs }) => ({
+        seed,
+        base: pairs[0][0].samples,
+        head: pairs[0][1].samples,
+      }))
+      for (const { seed, base, head } of stats)
+        console.log('\n' + statisticsReport(seed, base, head))
+      if (values.output)
+        await writeFile(values.output, JSON.stringify(stats, null, 2))
+    }
   } finally {
     for (const child of children) child.kill()
     await rm(out, { recursive: true, force: true })
@@ -212,7 +239,6 @@ function report(rows, { years, rounds, together }) {
       `${percent(Math.min(...ratios))}〜${percent(Math.max(...ratios))}`,
       change(a.bases, b.bases),
       change(a.ships, b.ships),
-      change(a.real, b.real),
       a.hash === b.hash
         ? '同じ'
         : a.layoutHash === b.layoutHash
@@ -226,8 +252,8 @@ function report(rows, { years, rounds, together }) {
   return [
     `### ${years}年の計算時間: ${percent(mean)}`,
     '',
-    '| シード | 比較元（秒） | 変更後（秒） | 差 | 各回の差の範囲 | 拠点数 | 船数 | 世界実質GDP（兆Cr） | 歴史 |',
-    '|---|---:|---:|---:|---:|---:|---:|---:|---|',
+    '| シード | 比較元（秒） | 変更後（秒） | 差 | 各回の差の範囲 | 拠点数 | 船数 | 歴史 |',
+    '|---|---:|---:|---:|---:|---:|---:|---|',
     ...lines,
     '',
     `CPU時間、${together ? '両版を同時に' : '両版を交互に'}${rounds}回ずつ。` +
