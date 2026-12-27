@@ -5,6 +5,7 @@ import type { Base, World } from './types'
 // A fresh ledger for one closing. Prefer scheduled receipts to estimates.
 // Amounts already in transit and unfilled orders are separate collateral.
 export type Payment = {
+  deposit?: number
   waiting?: boolean
   days: number
   afloat: number
@@ -29,7 +30,7 @@ export function paymentPlan(w: World) {
       (c.seller && c.seller !== b.ownerId)
     )
       return
-    entry(b, c.item, days).afloat += c.goodsCr
+    entry(b, c.item, days).afloat += Math.max(0, c.goodsCr - (c.prepaid ?? 0))
   }
   for (const id in w.ships) {
     const s = w.ships[id]
@@ -69,6 +70,7 @@ export function paymentPlan(w: World) {
       row.ordered + (30 * a.quantity) / a.interval,
     )
     row.price = Math.min(row.price, a.unitPrice)
+    if (a.deposit) row.deposit = (row.deposit ?? 0) + a.deposit
   }
   // A merchant inquiry has no guaranteed departure or invoice. Budget one
   // loading cycle and one provisional leg unless a known route gives a date.

@@ -16,6 +16,7 @@ import { shortlist } from './shortlist'
 import { shipIds } from './shipIds'
 import { efficiencyGrade } from '../data/efficiency'
 import { planFleets } from './fleetPlan'
+import { loadPayment, clearPayment } from './prepayments'
 import { consign } from './sales'
 import { localTech, localFaction } from './localTech'
 import { hold, fillDepot, onboard } from './depot'
@@ -80,6 +81,7 @@ import type { Base, Goods, Ship, World } from './types'
 import { voyageRisk } from './voyage'
 
 export type Contract = {
+  prepaid?: number
   resale?: boolean
   importCr?: number
   origins?: Record<string, number>
@@ -111,6 +113,7 @@ type Waiting = {
   days: number
 }
 type Offer = {
+  buyerRoom?: number
   // A competing ground quote, inclusive of delivery, quality and customs.
   maxLanded?: number
   resale?: { quantity: number; bid: number; outlet: string }
@@ -142,8 +145,8 @@ export function commerce(w: World, cycle = 1) {
   reviewSupply(w)
   const ground = dueAgreements(w)
   const orders = OrderBook.begin(w)
-  clearMarket(w, ground, cycle, orders)
-  ordersByPort(w)
+  const locked = clearMarket(w, ground, cycle, orders)
+  ordersByPort(w, locked)
   planFleets(w)
   return orders
 }
@@ -176,6 +179,10 @@ function clearMarket(
   for (const l of due) if (l.item < 5 && !renewResource(w, l, book)) defer(w, l)
   const lock = (owner: string, cost: number) =>
     locked.set(owner, (locked.get(owner) ?? 0) + cost)
+  for (const key in w.agreements) {
+    const a = w.agreements[key]
+    if (a.deposit) lock(a.buyer, a.deposit)
+  }
   const expect = (port: string, item: number, quantity: number) => {
     let manifest = incoming.get(port)
     if (!manifest) {
@@ -203,6 +210,7 @@ function clearMarket(
       expect(s.targetId, s.contract.item, s.contract.quantity)
       lock(s.ownerId, s.contract.cost)
       const c = s.contract
+      if (c.prepaid) lock(c.buyer, c.prepaid)
       if (c.resale)
         pendingResale(s.targetId, c.buyer, c.item, c.quantity, c.importCr ?? 0)
     }
@@ -210,6 +218,7 @@ function clearMarket(
       for (const { contract: c } of s.parcels) {
         expect(s.targetId, c.item, c.quantity)
         lock(s.ownerId, c.cost)
+        if (c.prepaid) lock(c.buyer, c.prepaid)
         if (c.resale)
           pendingResale(
             s.targetId,
@@ -272,6 +281,8 @@ function clearMarket(
       if (from.ownerId === to.ownerId) budget -= offer.quantity * ceiling
       if (!(offer.quantity > 0)) return false
     }
+    const prior = agreement(w, from, to, item)?.deposit ?? 0
+    offer.buyerRoom = Math.max(0, credit(w, to) - (locked.get(to.ownerId) ?? 0))
     const result =
       joinVoyage(w, offer, pending, budget, loading) ||
       shipOrder(w, offer, pending, budget, loading, sailing, hullsDue)
@@ -288,6 +299,8 @@ function clearMarket(
       return false
     }
     if (offer.maxLanded !== undefined) attempted.add(key)
+    if (result.prepaid && offer.maxLanded === undefined)
+      lock(to.ownerId, result.prepaid - prior)
     lock(from.ownerId, result.cost)
     if (result.resale)
       pendingResale(
@@ -344,7 +357,7 @@ function clearMarket(
     ports.every((b) => !b.ring && b.bodyId === ports[0].bodyId)
   ) {
     groundMarket(w, ground, incoming, locked, resaleOrders, undefined, orders)
-    return
+    return locked
   }
   type Candidate = {
     offer: Offer
@@ -617,6 +630,7 @@ function clearMarket(
         if (!send(offer, line, true) && line) defer(w, line)
     } else for (const { line } of cargoes) if (line) postpone(w, line)
   }
+  return locked
 }
 
 function shippingStock(w: World, from: Port, item: number, row?: PortOrders) {
@@ -762,6 +776,16 @@ function joinVoyage(
       order.maxLanded,
     )
     if (!contract || contract.cost > budget) return false
+    if (
+      !loadPayment(
+        from,
+        to,
+        contract,
+        agreement(w, from, to, item),
+        order.buyerRoom ?? 0,
+      )
+    )
+      return false
     contract.materialsCr = materials
     load(from, empty(), cost)
     for (let i = 0; i < 5; i++) from.plant.stock[i] = from.stock[resources[i]]
@@ -890,6 +914,8 @@ function shipOrder(
   )
   if (!contract || contract.cost > budget)
     return hold(from, w.day, !contract ? '運賃込みで採算割れ' : '信用枠不足')
+  if (!loadPayment(from, to, contract, terms, order.buyerRoom ?? 0))
+    return false
   contract.materialsCr = materials
   load(from, none, cost)
   for (let i = 0; i < 5; i++) from.plant.stock[i] = from.stock[resources[i]]
@@ -1167,7 +1193,8 @@ function settle(
       flows[resources[c.item]] += received
     }
   }
-  const fixed = !!order.agreement
+  const fixed = !!order.agreement || !!c.prepaid
+  clearPayment(from, to, c, received)
   acceptOrder(w, order, received)
   const limit =
     (to.plant?.price[c.item] ?? 0) / (1 + tariff(w, seller, to.ownerId, c.item))

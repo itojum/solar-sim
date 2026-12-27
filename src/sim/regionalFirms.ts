@@ -30,6 +30,8 @@ function combine(list: Branch[]) {
     payroll = 0,
     earningsTrend = 0,
     turnoverTrend = 0,
+    customerFunds = 0,
+    merchantDue = 0,
     workers = 0,
     openings = 0,
     trainedLimit = 0,
@@ -63,6 +65,8 @@ function combine(list: Branch[]) {
     if (x.rate !== 1) full = false
     losses = Math.min(losses, x.losses)
     reserves += x.reserves
+    customerFunds += x.customerFunds ?? 0
+    merchantDue += x.merchantDue ?? 0
     if (!x.newHire) newHire = undefined
     if (x.revenue !== undefined) revenue = (revenue ?? 0) + x.revenue
     cost += x.cost ?? 0
@@ -114,6 +118,8 @@ function combine(list: Branch[]) {
     payroll,
     earningsTrend,
     turnoverTrend,
+    customerFunds: customerFunds || undefined,
+    merchantDue: merchantDue || undefined,
     workers,
     openings,
     trainedLimit,

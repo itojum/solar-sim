@@ -882,15 +882,21 @@ function collateral(b: Base, name: string, port = payments?.get(b)) {
     // orders already specify the quantity included in the stock target.
     const orders = (b.supplyOrders?.[i] ?? 0) + exportStore(b, i)
     const stock = Math.max(0, Math.min(held?.[i] ?? 0, p.stock[i], orders))
-    cover += quayCover * stock * p.price[i]
+    // The prepaid portion of an order cannot also secure a bank draw.
+    const deposit = receipt?.deposit ?? 0
+    const stocked = stock * p.price[i]
+    cover += quayCover * Math.max(0, stocked - deposit)
     if (stock > 0 || receipt?.ordered || (atSea > 0 && cargoShare(b, i)))
       exporting = true
     // Unproduced contracted units qualify at half the quay advance rate.
     if (receipt?.ordered)
       cover +=
         0.25 *
-        Math.max(0, receipt.ordered - stock) *
-        Math.min(receipt.price, p.price[i])
+        Math.max(
+          0,
+          (receipt.ordered - stock) * Math.min(receipt.price, p.price[i]) -
+            Math.max(0, deposit - stocked),
+        )
   }
   const x = b.businesses?.[name]
   return cover + (exporting && x ? turnoverLimit(x) : 0)
@@ -942,7 +948,13 @@ export function advanceCargo(
     // Recover excess principal only after current and overdue wages.
     const paid = Math.min(
       balance - limit,
-      Math.max(0, x.reserves - (x.payroll ?? 0) - (x.arrears ?? 0)),
+      Math.max(
+        0,
+        x.reserves -
+          (x.payroll ?? 0) -
+          (x.arrears ?? 0) -
+          (x.customerFunds ?? 0),
+      ),
     )
     x.reserves -= paid
     old.balance = balance -= paid

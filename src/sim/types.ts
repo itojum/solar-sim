@@ -129,6 +129,9 @@ export type Business = {
   outside?: Record<string, number>
   // Working capital raised for orders since the firm last had enough of its own.
   raised?: number
+  // Unearned customer cash, and refunds covered by the port's merchants.
+  customerFunds?: number
+  merchantDue?: number
   // Owed to the bank until the buyers of goods at sea pay.
   advanced?: number
   // Cost of goods lately at sea: the cash a firm needs until buyers pay.
