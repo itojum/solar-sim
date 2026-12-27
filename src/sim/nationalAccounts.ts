@@ -81,7 +81,7 @@ export function reconcile(w: World, prices: ReturnType<typeof realPrices>) {
     const books = b.businesses
     for (const name in books) {
       const x = books[name]
-      x.valueAdded = -(x.clientCost ?? 0)
+      x.valueAdded = 0 - (x.clientCost ?? 0)
       if (x.state === '閉鎖') continue
       d.payroll += (x.payroll ?? 0) * annual
       d.commercial += x.profit * annual

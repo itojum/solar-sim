@@ -177,7 +177,7 @@ export function calibrateOpening(w: World, coldStep?: (w: World) => void) {
     target.serviceMarket = b.serviceMarket
     if (target.serviceMarket)
       for (const m of Object.values(target.serviceMarket)) {
-        m.clients = undefined
+        delete m.clients
         m.served =
           m.remoteIn =
           m.remoteOut =
