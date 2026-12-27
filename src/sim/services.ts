@@ -1,3 +1,4 @@
+import { serviceProductivity } from './serviceProductivity'
 import { localClients, remoteClients, type ClientFlow } from './clientServices'
 import { clearOffices, remoteRate } from './businessOffice'
 import { efficiencyGrade } from '../data/efficiency'
@@ -250,7 +251,7 @@ function visits(b: Base, name: Service, quality: number, hours: number) {
       retrofitRate(b, name) *
       (1 / (1 - (b.businesses?.[name]?.robots?.share ?? 0))) *
       (1 + (b.businesses?.[name]?.expansion ?? 0)) *
-      (0.95 + 0.05 * (b.businesses?.[name]?.serviceCoverage ?? 1)) *
+      serviceProductivity(b.businesses?.[name]?.serviceCoverage) *
       (1 + 0.4 * (b.households?.spillover ?? 0))) /
     complexity
   )
