@@ -1,4 +1,5 @@
 import { createWorld as initial, step as advance, type World } from '../src/sim'
+import { foodCover } from '../src/sim/spoilage'
 export { bodyNames } from '../src/sim'
 
 export type Memory = {
@@ -12,6 +13,7 @@ export function evolve(
   shortage: number,
   blocked: boolean,
   incoming: number,
+  legacy = false,
 ) {
   // One generation is 25 360-day years. Arrivals replace the same share
   // of residents' local experience without assigning a national trait.
@@ -19,15 +21,20 @@ export function evolve(
   const keep = 1 - mix
   m.newcomers = m.newcomers * (1 - 1 / 300) * keep + mix
   m.scarcity =
-    m.scarcity * keep * (1 - 1 / 300) + Math.min(1, shortage / 30) / 300
+    m.scarcity * keep * (1 - 1 / 300) +
+    (blocked && !legacy ? 0 : Math.min(1, shortage / 30)) / 300
   m.isolation = m.isolation * keep * (1 - 1 / 300) + Number(blocked) / 300
-  m.shift = 8 * (Math.min(1, m.scarcity + m.isolation) - m.newcomers)
+  // Arrivals dilute past experience, but do not vote against autonomy.
+  const exposure = Math.min(1, m.scarcity + m.isolation)
+  m.shift = legacy ? 8 * (exposure - m.newcomers) : 4 * exposure
 }
 
 function counters() {
   return {
     negotiations: 0,
-    independent: 0,
+    entries: {} as Record<string, number>,
+    recentReturns: 0,
+    negotiationPeriods: 0,
     previous: {} as Record<string, boolean>,
     moves: 0,
     moveDelta: 0,
@@ -41,12 +48,21 @@ function counters() {
 }
 let log = counters()
 type Model = World & {
-  experience?: { active: boolean; rows: Record<string, Memory> }
+  experience?: {
+    legacy?: boolean
+    active: boolean
+    rows: Record<string, Memory>
+  }
 }
 export function createWorld(seed: number, mode: string) {
   log = counters()
   const w: Model = initial(seed)
-  if (mode !== 'base') w.experience = { active: mode === 'trial', rows: {} }
+  if (mode !== 'base')
+    w.experience = {
+      active: mode !== 'observe',
+      legacy: mode === 'choice',
+      rows: {},
+    }
   return w
 }
 export function step(w: Model) {
@@ -67,7 +83,15 @@ export function step(w: Model) {
       continue
     }
     const now = b.movementStage === '自治交渉の機運'
-    if (now && !log.previous[b.id]) log.negotiations++
+    if (now) {
+      log.negotiationPeriods++
+      if (!log.previous[b.id]) {
+        log.negotiations++
+        if (log.period - (log.entries[b.id] ?? -Infinity) <= 12)
+          log.recentReturns++
+        log.entries[b.id] = log.period
+      }
+    }
     log.previous[b.id] = now
     if (!rows) continue
     const m = (rows[b.id] ??= {
@@ -80,11 +104,13 @@ export function step(w: Model) {
     const arrivals = b.demography?.recent.at(-1)?.[4] ?? 0
     evolve(
       m,
-      Number(b.stock.food <= 0) * 30 +
+      Number(w.experience?.legacy ? b.stock.food <= 0 : foodCover(b) <= 0) *
+        30 +
         Number(b.stock.metal <= 0) * 10 +
         Number(b.stock.fuel <= 0) * 10,
       !!b.blockade,
       arrivals / b.population,
+      w.experience?.legacy,
     )
     if (arrivals) {
       log.moves++
@@ -115,7 +141,8 @@ export function step(w: Model) {
           shifts.reduce((a, b) => a + (b - mean) ** 2, 0) / shifts.length,
         ),
         paired ? drift / paired : 0,
-        shifts.filter((x) => Math.abs(x) >= 7.9).length,
+        shifts.filter((x) => Math.abs(x) >= (w.experience?.legacy ? 7.9 : 3.95))
+          .length,
       ].map((x) => +x.toFixed(5)),
     )
   }
@@ -126,6 +153,9 @@ export function report(w: Model) {
     log
   return {
     negotiations,
+    distinct: Object.keys(log.entries).length,
+    recentReturns: log.recentReturns,
+    negotiationPeriods: log.negotiationPeriods,
     independent: Object.values(w.factions).filter((f) => f.parentId).length,
     moves,
     moveDelta: moveDelta / (moves || 1),
