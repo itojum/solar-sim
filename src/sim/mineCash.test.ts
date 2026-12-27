@@ -2,6 +2,7 @@ import { expect, it } from 'vitest'
 import { close, settleCash } from './business'
 import {
   advanceCargo,
+  creditMonth,
   openBank,
   fundUntilPayment,
   withLoanIndex,
@@ -471,4 +472,53 @@ it('requires actual export exposure, a sales history and a solvent lender', () =
   draw()
   advanceCargo(b, f, mine, x, 0)
   expect(bank.loans).toBe(0)
+})
+
+it('limits the outstanding export loan across repeated draws without recalling it on an equity drop', () => {
+  const { x, draw, bank } = waitingMine()
+  bank.equity = 1000
+  draw()
+  expect(x.advanced).toBe(250)
+  x.reserves = 0
+  draw()
+  expect(bank.loans).toBe(250)
+  bank.equity = 500
+  x.reserves = 200
+  draw()
+  expect(x.reserves).toBe(200)
+  expect(bank.loans).toBe(250)
+  expect(bank.book).toHaveLength(1)
+})
+
+it('protects overdue and current wages when the limit falls', () => {
+  const { b, f, x, draw, bank } = waitingMine()
+  draw()
+  const loan = bank.book[0]
+  x.turnoverTrend = 0
+  x.arrears = 40
+  x.reserves = 145
+  advanceCargo(b, f, mine, x, 0)
+  expect(x.reserves).toBe(140)
+  expect(loan.balance).toBe(465)
+})
+
+it('clears a missed payment on full interest even below the original credit limit', () => {
+  const { w, x, draw, bank } = waitingMine()
+  draw()
+  const loan = bank.book[0]
+  x.turnoverTrend = 0
+  w.day = START_DAY
+  x.reserves = 0
+  creditMonth(w)
+  expect(loan.missed).toBe(1)
+  w.day += 90
+  for (let n = 0; n < 4; n++) {
+    x.reserves = 100
+    creditMonth(w)
+    expect(loan.missed).toBe(0)
+    expect(x.reserves).toBeLessThan(100)
+    w.day += 90
+  }
+  expect(bank.book).toContain(loan)
+  expect(x.advanced).toBe(470)
 })
