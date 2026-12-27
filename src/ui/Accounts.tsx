@@ -1886,6 +1886,16 @@ export function Accounts({
                     ['自己資本', money(bank.equity)],
                     ['国内融資残高', money(bank.loans)],
                     [
+                      'うち商社の仕入れ融資',
+                      money(
+                        bank.book.reduce(
+                          (sum, l) =>
+                            sum + (l.merchant !== undefined ? l.balance : 0),
+                          0,
+                        ),
+                      ),
+                    ],
+                    [
                       'うち住宅ローン',
                       money(
                         bank.book.reduce(

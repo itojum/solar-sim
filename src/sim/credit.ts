@@ -26,6 +26,8 @@ type Loan = {
   // Advanced against goods at sea and repaid when the buyer pays.
   cargo?: boolean
   bridge?: boolean
+  // Principal still in transit. The rest of balance is due on delivered lots.
+  merchant?: number
   // Quarters to repay, four years unless agreed otherwise.
   term?: number
   // Owed by the residents of the site rather than by a firm.
@@ -313,6 +315,20 @@ function service(w: World, f: Faction, plan: ReturnType<typeof paymentPlan>) {
     const b = w.bases[l.base],
       x = b?.businesses?.[l.name]
     l.age++
+    if (l.merchant !== undefined) {
+      if (l.balance - l.merchant > 1e-8) {
+        if (++l.missed >= 4 || !b || b.status === 'abandoned') {
+          bank.writeOff += l.balance - l.merchant
+          l.balance = l.merchant
+          l.missed = 0
+        }
+      } else l.missed = 0
+      if (l.balance > 0) {
+        bank.loans += l.balance
+        bank.book[count++] = l
+      }
+      continue
+    }
     if (l.home) {
       if (!repayHomes(b, l, bank)) bank.writeOff += l.balance
       else if (l.balance > 1e-9) {
@@ -762,6 +778,81 @@ const contract = (b: Base, bank: Bank, name: string, amount: number): Loan => ({
   stake: 0,
   age: 0,
 })
+// One revolving line per port. A voyage falling due cannot call another
+// voyage's principal. Only unpaid amounts after arrival age into default.
+export function financePurchase(f: Faction, b: Base, amount: number) {
+  if (!(amount > 0)) return true
+  const bank = f.bank
+  if (!bank || bank.crisis || b.blockade) return false
+  const old = localLoans(bank, b.id).find(
+    (l) => l.base === b.id && l.merchant !== undefined,
+  )
+  if (
+    old?.missed ||
+    amount > lendingRoom(f) * (1 - bank.stress) ||
+    amount + (old?.balance ?? 0) > bank.equity * 0.25
+  )
+    return false
+  lend(f, amount)
+  if (old) {
+    old.balance += amount
+    old.principal += amount
+    old.merchant! += amount
+  } else
+    bank.book.push({
+      ...contract(b, bank, '港の商社', amount),
+      merchant: amount,
+    })
+  return true
+}
+
+export function collectPurchase(
+  b: Base,
+  bank: Bank,
+  principal = 0,
+  interest = 0,
+  receipt = 0,
+) {
+  const loan = localLoans(bank, b.id).find(
+    (l) => l.base === b.id && l.merchant !== undefined,
+  )
+  if (!loan) return
+  loan.merchant = Math.max(0, loan.merchant! - principal)
+  const available = Math.max(0, receipt, b.merchants ?? 0)
+  const paid = Math.min(available, Math.max(0, loan.balance - loan.merchant))
+  const fee = Math.min(interest, available - paid)
+  b.merchants = (b.merchants ?? 0) - paid - fee
+  bank.cash += paid + fee
+  bank.loans -= paid
+  loan.balance -= paid
+  if (loan.balance - loan.merchant <= 1e-8) loan.missed = 0
+}
+
+export function settlePurchaseLoan(
+  w: World,
+  b: Base,
+  seller: string,
+  amount: number,
+  day: number,
+  rate: number,
+  receipt: number,
+) {
+  const original = w.factions[seller].bank
+  const bank = original?.book.some(
+    (l) => l.base === b.id && l.merchant !== undefined,
+  )
+    ? original
+    : successor(w, seller).bank
+  if (bank)
+    collectPurchase(
+      b,
+      bank,
+      amount,
+      (amount * rate * (w.day - day)) / YEAR,
+      receipt,
+    )
+}
+
 // What residents may still borrow. Interest and repayment together may take
 // a tenth of their income.
 export function homeCredit(b: Base, f: Faction) {

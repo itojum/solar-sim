@@ -3,7 +3,11 @@ import { baseIndex, productionAreas } from './baseIndex'
 import { reviewNow } from './rotation'
 import { traceOrigins, type Mix } from './origins'
 import { receiveResale } from './resale'
-import { coverInventoryPayroll, fundUntilPayment, withLoanIndex } from './credit'
+import {
+  coverInventoryPayroll,
+  fundUntilPayment,
+  withLoanIndex,
+} from './credit'
 import { deliver } from './sales'
 import { wearDeposits } from './ore'
 import { reclaimDurables } from './scrap'
@@ -268,10 +272,13 @@ export function bookSale(
   dispatched = 0,
   origins?: Mix,
   resale?: boolean,
+  purchased?: boolean,
 ) {
   const rate = tariff(w, seller, to.ownerId, item)
   if (!Number.isFinite(rate)) quantity = 0
-  if (dispatched > 0) deliver(from, item, dispatched, quantity)
+  if (purchased) {
+    from.merchants = (from.merchants ?? 0) + quantity * unitPrice
+  } else if (dispatched > 0) deliver(from, item, dispatched, quantity)
   else if (from.enterpriseStock && quantity > 0)
     from.enterpriseStock.shipped[item] += quantity
   const value = quantity * unitPrice
@@ -299,7 +306,9 @@ export function bookSale(
   if (quantity > 0 && resale) {
     receiveResale(w, to, item, quantity, value + d.tariff)
     to.merchants = (to.merchants ?? 0) - value - d.tariff
-  } else if (quantity > 0)
+  } else if (quantity > 0 && purchased)
+    to.merchants = (to.merchants ?? 0) - value - d.tariff
+  else if (quantity > 0)
     to.merchants =
       (to.merchants ?? 0) -
       quantity * (from.plant?.price[item] ?? unitPrice) -

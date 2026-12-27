@@ -1,6 +1,7 @@
 import type { Agreement } from './agreements'
 import type { Contract } from './commerce'
-import { factoryFor } from './factories'
+import { financePurchase, settlePurchaseLoan } from './credit'
+import { factoryFor, mineProduct } from './factories'
 import { credit, lineDemand } from './lines'
 import type { Base, Business, World } from './types'
 
@@ -120,6 +121,84 @@ export function reserveLot(w: World, a: Agreement, room: number) {
   return amount
 }
 
+// Buy only the mine's own uncommitted stock. A deposit already paid to
+// the producer counts towards the price. Excess buyer funds stay in escrow.
+function buyOre(
+  w: World,
+  from: Base,
+  to: Base,
+  c: Contract,
+  x: Business,
+  paid: number,
+  a?: Agreement,
+) {
+  const stock = from.enterpriseStock!,
+    i = c.item
+  const held = stock.quantity[i]
+  const quantity = Math.min(
+    c.quantity,
+    Math.max(0, held - stock.shipped[i] - (stock.loaded?.[i] ?? 0)),
+  )
+  const value = quantity * from.plant!.price[i]
+  const prior = a?.deposit ?? 0
+  const cash = Math.min(
+    Math.max(0, from.merchants ?? 0),
+    Math.max(0, value - paid),
+  )
+  const borrowed = Math.max(0, value - paid - cash)
+  const f = w.factions[from.ownerId]
+  if (!financePurchase(f, from, borrowed)) return false
+  if (prior > value) transfer(from, to, i, value - prior)
+  const applied = Math.min(prior, value)
+  if (applied)
+    x.customerFunds = Math.max(0, (x.customerFunds ?? 0) - applied) || undefined
+  if (a) a.deposit = undefined
+  to.merchants = (to.merchants ?? 0) - paid + applied
+  from.merchants = (from.merchants ?? 0) - cash
+  if (quantity > 0) {
+    const cost = stock.value[i] * (quantity / held)
+    stock.value[i] -= cost
+    stock.quantity[i] -= quantity
+    x.reserves += value - applied
+    const sale = ((stock.purchases ??= {})[i] ??= { revenue: 0, cost: 0 })
+    sale.revenue += value
+    sale.cost += cost
+  }
+  c.purchase = {
+    value,
+    quantity,
+    borrowed,
+    day: w.day,
+    rate: f.bank?.rate ?? 0,
+  }
+  c.prepaid = paid || undefined
+  return true
+}
+
+// Merchant cargo is never delivered into the producer's sales ledger.
+// Undo the buyer's advance before billing accepted units at contract price.
+export function releasePurchase(from: Base, to: Base, c: Contract) {
+  if (!c.purchase || !c.prepaid) return
+  to.merchants = (to.merchants ?? 0) + c.prepaid
+  from.merchants = (from.merchants ?? 0) - Math.min(c.purchase.value, c.prepaid)
+  c.prepaid = undefined
+}
+export function closePurchase(w: World, from: Base, c: Contract, receipt = 0) {
+  const p = c.purchase
+  if (!p) return
+  if (p.borrowed)
+    settlePurchaseLoan(
+      w,
+      from,
+      c.seller ?? from.ownerId,
+      p.borrowed,
+      p.day,
+      p.rate,
+      receipt,
+    )
+  c.purchase = undefined
+}
+
 // A new route is signed at loading. On repeat voyages the deposit for the
 // next lot is already on the books. Reconcile differences in lot size here.
 export function loadPayment(
@@ -129,21 +208,23 @@ export function loadPayment(
   c: Contract,
   a: Agreement | undefined,
   room: number,
+  backhaul = false,
 ) {
   const x = producer(from, c.item)
-  if (
-    c.resale ||
-    !x ||
-    x.newHire ||
-    x.state === '閉鎖' ||
-    !lineDemand(to, c.item)
-  )
-    return true
+  if (c.resale || !x || x.newHire || x.state === '閉鎖') return true
+  const mine = !!from.enterpriseStock && mineProduct(c.item)
+  if (backhaul || !lineDemand(to, c.item))
+    return !mine || buyOre(w, from, to, c, x, 0, a)
   const terms = paymentTerms(w, from, to, c.item, a)
   const paid =
     ((terms.deposit + terms.loading) / 100) * c.quantity * c.unitPrice
   const change = paid - (a?.deposit ?? 0)
   if (change > room - (from.ownerId === to.ownerId ? c.cost : 0)) return false
+  if (mine) {
+    if (!buyOre(w, from, to, c, x, paid, a)) return false
+    c.payment = terms
+    return true
+  }
   transfer(from, to, c.item, change)
   if (a) a.deposit = undefined
   c.payment = terms

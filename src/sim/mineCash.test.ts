@@ -44,6 +44,7 @@ function town(shop: Partial<Business> = {}) {
   return { w, b, f, x, bank: f.bank, savings }
 }
 const sales = (transit: number) => ({
+  collected: 0,
   revenue: 0,
   soldCost: 0,
   inventory: transit,
@@ -338,7 +339,7 @@ it('finances unmade goods only for an active dated order and does not pledge sto
       buyer: w.bases.b1.ownerId,
     },
   } as unknown as typeof w.agreements
-  expect(paymentPlan(w).get(b)?.get(copper)?.days).toBe(90)
+  expect(paymentPlan(w).get(b)?.get(copper)?.days).toBe(30)
   w.agreements!.line.reprice = true
   draw()
   expect(x.advanced).toBeUndefined()
@@ -395,21 +396,21 @@ function waitingMine() {
   return t
 }
 
-it('bridges loading and transit on past sales without booking a sale', () => {
+it('bridges only the wait for merchant pickup on past sales without booking a sale', () => {
   const { w, b, x, bank, draw } = waitingMine()
   const before = x.revenue
-  expect(paymentPlan(w).get(b)?.get(copper)?.days).toBe(180)
+  expect(paymentPlan(w).get(b)?.get(copper)?.days).toBe(90)
   draw()
   draw()
-  expect(x.advanced).toBe(20 + 3 * 150)
-  expect(x.reserves).toBe(490)
+  expect(x.advanced).toBe(280)
+  expect(x.reserves).toBe(300)
   expect(x.revenue).toBe(before)
-  expect(bank.loans).toBe(470)
+  expect(bank.loans).toBe(280)
   expect(bank.book).toHaveLength(1)
-  expect(bank.cash).toBe(1e6 - 470)
+  expect(bank.cash).toBe(1e6 - 280)
 })
 
-it('uses the next sailing and recorded trip to limit a speculative draw', () => {
+it('uses the next sailing without the merchant voyage to limit a speculative draw', () => {
   const { w, b, x, draw } = waitingMine()
   w.lines = {
     line: {
@@ -430,8 +431,8 @@ it('uses the next sailing and recorded trip to limit a speculative draw', () => 
     },
   }
   draw()
-  expect(x.advanced).toBe(280)
-  expect(x.reserves).toBe(300)
+  expect(x.advanced).toBe(80)
+  expect(x.reserves).toBe(100)
 })
 
 it('reduces credit with losses and arrears and excludes impaired borrowers', () => {
@@ -499,7 +500,7 @@ it('protects overdue and current wages when the limit falls', () => {
   x.reserves = 145
   advanceCargo(b, f, mine, x, 0)
   expect(x.reserves).toBe(140)
-  expect(loan.balance).toBe(465)
+  expect(loan.balance).toBe(280 - 5)
 })
 
 it('clears a missed payment on full interest even below the original credit limit', () => {
@@ -520,5 +521,5 @@ it('clears a missed payment on full interest even below the original credit limi
     w.day += 90
   }
   expect(bank.book).toContain(loan)
-  expect(x.advanced).toBe(470)
+  expect(x.advanced).toBe(280)
 })

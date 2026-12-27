@@ -16,7 +16,13 @@ import { shortlist } from './shortlist'
 import { shipIds } from './shipIds'
 import { efficiencyGrade } from '../data/efficiency'
 import { planFleets } from './fleetPlan'
-import { loadPayment, clearPayment, type PaymentTerms } from './prepayments'
+import {
+  releasePurchase,
+  closePurchase,
+  loadPayment,
+  clearPayment,
+  type PaymentTerms,
+} from './prepayments'
 import { consign } from './sales'
 import { localTech, localFaction } from './localTech'
 import { hold, fillDepot, onboard } from './depot'
@@ -81,6 +87,13 @@ import type { Base, Goods, Ship, World } from './types'
 import { voyageRisk } from './voyage'
 
 export type Contract = {
+  purchase?: {
+    value: number
+    quantity: number
+    borrowed: number
+    day: number
+    rate: number
+  }
   payment?: PaymentTerms
   prepaid?: number
   resale?: boolean
@@ -793,7 +806,7 @@ function joinVoyage(
     for (let i = 0; i < 5; i++) from.plant.stock[i] = from.stock[resources[i]]
     add(from, item, -quantity)
     shipResale(w, from, item, quantity)
-    consign(from, item, quantity)
+    if (!contract.purchase) consign(from, item, quantity)
     h.mass = mass
     h.volume = volume
     if (ship.cost) ship.cost = combine(ship.cost, cost)
@@ -932,7 +945,7 @@ function shipOrder(
   for (let i = 0; i < 5; i++) from.plant.stock[i] = from.stock[resources[i]]
   add(from, item, -quantity)
   shipResale(w, from, item, quantity)
-  consign(from, item, quantity)
+  if (!contract.purchase) consign(from, item, quantity)
   const ship = launch(w, 'cargo', f, from, r, to.id, cost)
   ship.trade = true
   assignFreighter(ship, plan, w)
@@ -1137,6 +1150,7 @@ export function loadBackhaul(w: World, ship: Ship, batch: BackhaulBatch = {}) {
     if (net > (best?.net ?? 0)) best = { contract, cost, net }
   }
   if (!best) return
+  if (!loadPayment(w, from, to, best.contract, undefined, 0, true)) return
   const { contract, cost } = best,
     { item, quantity } = contract
   contract.materialsCr = resources.reduce(
@@ -1147,7 +1161,7 @@ export function loadBackhaul(w: World, ship: Ship, batch: BackhaulBatch = {}) {
   for (let i = 0; i < 5; i++) from.plant.stock[i] = from.stock[resources[i]]
   add(from, item, -quantity)
   shipResale(w, from, item, quantity)
-  consign(from, item, quantity)
+  if (!contract.purchase) consign(from, item, quantity)
   if (item < 5) ship.cargo[resources[item]] = quantity
   ship.freighter = { ...h, leg: 'backhaul', ...productSize(item, quantity) }
   ship.contract = contract
@@ -1214,7 +1228,9 @@ function settle(
     }
   }
   const fixed = !!order.agreement || !!c.prepaid
-  clearPayment(from, to, c, received)
+  const prior = from.merchants ?? 0
+  if (c.purchase) releasePurchase(from, to, c)
+  else clearPayment(from, to, c, received)
   acceptOrder(w, order, received)
   const limit =
     (to.plant?.price[c.item] ?? 0) / (1 + tariff(w, seller, to.ownerId, c.item))
@@ -1238,5 +1254,7 @@ function settle(
     c.quantity,
     c.origins,
     c.resale,
+    !!c.purchase,
   )
+  closePurchase(w, from, c, (from.merchants ?? 0) - prior)
 }
