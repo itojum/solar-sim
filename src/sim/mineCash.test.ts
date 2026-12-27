@@ -1,6 +1,12 @@
 import { expect, it } from 'vitest'
 import { close, settleCash } from './business'
-import { advanceCargo, openBank } from './credit'
+import {
+  advanceCargo,
+  openBank,
+  fundUntilPayment,
+  withLoanIndex,
+  repayCargo,
+} from './credit'
 import { START_DAY } from './core'
 import { economy } from './economy'
 import { createWorld, step } from './index'
@@ -8,7 +14,9 @@ import { settleMerchants } from './invoices'
 import { displaced, shortage, type Port } from './portQuotes'
 import { forfeit, recordSales } from './sales'
 import { layOutBusiness } from './shapes'
-import type { Business } from './types'
+import { reviewFactories } from './industrialPolicy'
+import { paymentPlan } from './paymentPlan'
+import type { Business, Ship } from './types'
 
 const copper = 9
 const mine = '銅鉱山'
@@ -224,4 +232,150 @@ it('caps quay advances at the lesser of producer stock and physical stock', () =
   expect(x.advanced).toBe(140)
   expect(cash - bank.cash).toBeCloseTo(140)
   expect(x.reserves).toBe(140)
+})
+
+function voyage(days: number) {
+  const t = town({ payroll: 100, reserves: 20 })
+  const { w, b, f } = t
+  const p = b.plant
+  p.inquiries = row()
+  b.supplyOrders = row()
+  p.used[copper] = p.made[copper] = 0
+  p.spoiled = p.unpaid = undefined
+  p.salePrice![copper] = 10
+  const ledger = {
+    quantity: row(),
+    value: row(),
+    shipped: row(),
+    landed: row(),
+    paid: row(),
+    aboard: row(),
+    transit: row(),
+    transitValue: row(),
+  }
+  b.enterpriseStock = ledger
+  ledger.aboard[copper] = ledger.transit[copper] = 100
+  ledger.transitValue[copper] = 500
+  w.ships = {
+    cargo: {
+      originId: b.id,
+      route: { arrive: w.day + days },
+      contract: { item: copper, goodsCr: 1000, seller: f.id },
+    } as Ship,
+  }
+  w.lines = {}
+  return {
+    ...t,
+    ledger,
+    draw: () => withLoanIndex(() => fundUntilPayment(b, f), w),
+  }
+}
+
+it.each([
+  [30, 80],
+  [31, 180],
+  [90, 280],
+  [300, 700],
+])('funds the gap to a delivery in %i days only once', (days, expected) => {
+  const { draw, x, bank } = voyage(days)
+  draw()
+  draw()
+  expect(x.advanced).toBe(expected)
+  expect(x.reserves).toBe(20 + expected)
+  expect(bank.loans).toBe(expected)
+  expect(bank.cash).toBe(1e6 - expected)
+  expect(bank.book).toHaveLength(1)
+})
+
+it('uses the earliest eligible parcel and rebuilds the schedule on reload', () => {
+  const { w, b, f, x, draw } = voyage(180)
+  w.ships.soon = {
+    originId: b.id,
+    route: { arrive: w.day + 55 },
+    parcels: [{ contract: { item: copper, goodsCr: 100 } }],
+  } as Ship
+  w.ships.resale = {
+    originId: b.id,
+    route: { arrive: w.day + 1 },
+    contract: { item: copper, goodsCr: 900, resale: true },
+  } as Ship
+  const saved = JSON.parse(JSON.stringify(w)) as typeof w
+  draw()
+  withLoanIndex(
+    () => fundUntilPayment(saved.bases[b.id], saved.factions[f.id]),
+    saved,
+  )
+  expect(x.advanced).toBe(180)
+  expect(saved.factions[f.id].bank!.book).toEqual(f.bank!.book)
+})
+
+it('finances unmade goods only for an active dated order and does not pledge stock twice', () => {
+  const { w, b, x, draw, ledger } = voyage(30)
+  w.ships = {}
+  x.payroll = 10000
+  x.reserves = 0
+  b.plant.price[copper] = 8
+  b.supplyOrders![copper] = 100
+  b.plant.stock[copper] = 40
+  ledger.quantity[copper] = 40
+  w.lines = {
+    line: { from: b.id, to: 'b1', cycle: 120 },
+  } as unknown as typeof w.lines
+  w.agreements = {
+    line: {
+      from: b.id,
+      to: 'b1',
+      item: copper,
+      state: '有効',
+      quantity: 100,
+      interval: 30,
+      unitPrice: 4,
+      expires: w.day + 360,
+      next: w.day + 30,
+      seller: b.ownerId,
+      buyer: w.bases.b1.ownerId,
+    },
+  } as unknown as typeof w.agreements
+  expect(paymentPlan(w).get(b)?.get(copper)?.days).toBe(90)
+  w.agreements!.line.reprice = true
+  draw()
+  expect(x.advanced).toBeUndefined()
+  w.agreements!.line.reprice = false
+  draw()
+  expect(x.advanced).toBe(40 * 8 * 0.5 + 60 * 4 * 0.25)
+})
+
+it('sweeps only accepted cargo revenue even if the remaining shipment covers the loan', () => {
+  const { w, b, x, f, draw, ledger, bank } = voyage(90)
+  draw()
+  b.factories = [mine]
+  x.reserves = 1e12
+  ledger.landed[copper] = 20
+  ledger.paid[copper] = 12
+  const pending: Array<() => void> = []
+  reviewFactories(w, b, f, pending, {})
+  for (const finish of pending) finish()
+  expect(x.revenue).toBe(120)
+  expect(x.advanced).toBe(160)
+  expect(bank.loans).toBe(160)
+  expect(bank.cash).toBe(1e6 - 160)
+  expect(ledger.transit[copper]).toBe(80)
+})
+
+it('protects wages and never collects more than cash or principal', () => {
+  const { b, x, f, draw, bank } = voyage(90)
+  draw()
+  x.reserves = 30
+  x.arrears = 10
+  repayCargo(b, f, mine, x, 500)
+  expect(bank.loans).toBe(280)
+  x.arrears = 0
+  repayCargo(b, f, mine, x, 500)
+  expect(x.reserves).toBe(0)
+  expect(bank.loans).toBe(250)
+  x.reserves = 1000
+  repayCargo(b, f, mine, x, 500)
+  expect(x.advanced).toBeUndefined()
+  expect(bank.cash).toBe(1e6)
+  expect(x.reserves).toBe(750)
 })

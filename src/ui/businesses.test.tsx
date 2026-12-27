@@ -107,7 +107,10 @@ it('counts active docks separately, keeps historical closures and excludes missi
   expect(enterpriseLedger(world, [b]).yards).toBe(1)
   b.facilities[5].level = 0
   b.businesses!.造船所.state = '閉鎖'
-  expect(enterpriseLedger(world, [b])).toMatchObject({ yards: 0, factories: 3 })
+  expect(enterpriseLedger(world, [b])).toMatchObject({
+    yards: 0,
+    factories: 3,
+  })
 })
 it('shows staffing, methods, reserve gauges and closure reasons on the sortable ledger', () => {
   const { world, b } = fixture()
@@ -136,6 +139,7 @@ it('shows staffing, methods, reserve gauges and closure reasons on the sortable 
 })
 it('separates output and input economics from the list and handles assembly inputs for docks', () => {
   const { world, b } = fixture()
+  b.businesses!.製鋼所.advanced = 321
   const rows = enterpriseLedger(world, [b]).rows
   const show = (name: string) =>
     renderToStaticMarkup(
@@ -147,6 +151,8 @@ it('separates output and input economics from the list and handles assembly inpu
     )
   const factory = show('製鋼所')
   for (const t of [
+    '輸出向け運転資金の借入残高',
+    '321 Cr',
     '施設一覧に戻る',
     '法人税',
     '12 Cr',
