@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import { gunzipSync } from 'node:zlib'
 
 for (const file of process.argv.slice(2)) {
-  const { world: w } = JSON.parse(gunzipSync(readFileSync(file))).world
+  const w = JSON.parse(gunzipSync(readFileSync(file))).world
   const sites = Object.values(w.bases).filter(
     (b) => b.status !== 'abandoned' && !b.unmanned,
   )

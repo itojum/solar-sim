@@ -439,6 +439,8 @@ function produce(w: World, cycle: number) {
     settleMaterials?.()
     for (const b of sites) {
       develop(w, b, owner)
+      // Charge recycling power before the local utility closes its sales.
+      reclaimDurables(b)
       settleAcademy(b, owner.knowledge?.count.automation)
     }
     if (d) reviewRegionalFirms(w, market, sites, pending)
@@ -472,7 +474,6 @@ function produce(w: World, cycle: number) {
     if (!district) settleHouseholds(b)
     else if (district.sites[0] === b)
       settleRegionalHouseholds(district.market, district.sites)
-    reclaimDurables(b)
     refresh(b, owner)
     b.welfare = p.welfare
   }

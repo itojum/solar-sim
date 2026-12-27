@@ -67,6 +67,11 @@ it('clears idle capacity and allows the line to resume when prices recover', () 
   const p = b.plant!
   const i = 26
   expect(b.factories).toContain(factoryFor(i))
+  // Isolate the price halt from suspensions during the initial settlement.
+  const shop = b.businesses![factoryFor(i)]
+  shop.state = '稼働'
+  shop.rate = 1
+  shop.openings = shop.workers
   p.available![i] = p.plan![i] = 99
   p.price[i] = p.productionCost![i] * 0.01
   manufacture(b, f, p, false)
