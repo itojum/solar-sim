@@ -16,7 +16,7 @@ import { shortlist } from './shortlist'
 import { shipIds } from './shipIds'
 import { efficiencyGrade } from '../data/efficiency'
 import { planFleets } from './fleetPlan'
-import { loadPayment, clearPayment } from './prepayments'
+import { loadPayment, clearPayment, type PaymentTerms } from './prepayments'
 import { consign } from './sales'
 import { localTech, localFaction } from './localTech'
 import { hold, fillDepot, onboard } from './depot'
@@ -81,6 +81,7 @@ import type { Base, Goods, Ship, World } from './types'
 import { voyageRisk } from './voyage'
 
 export type Contract = {
+  payment?: PaymentTerms
   prepaid?: number
   resale?: boolean
   importCr?: number
@@ -778,6 +779,7 @@ function joinVoyage(
     if (!contract || contract.cost > budget) return false
     if (
       !loadPayment(
+        w,
         from,
         to,
         contract,
@@ -809,7 +811,16 @@ function joinVoyage(
         ship.returnRoute && ship.returnRoute.arrive - r.depart,
       )
     if (!order.resale)
-      placeOrder(w, from, to, item, quantity, contract.unitPrice, parcel)
+      placeOrder(
+        w,
+        from,
+        to,
+        item,
+        quantity,
+        contract.unitPrice,
+        parcel,
+        contract.payment,
+      )
     return contract
   }
   return false
@@ -914,7 +925,7 @@ function shipOrder(
   )
   if (!contract || contract.cost > budget)
     return hold(from, w.day, !contract ? '運賃込みで採算割れ' : '信用枠不足')
-  if (!loadPayment(from, to, contract, terms, order.buyerRoom ?? 0))
+  if (!loadPayment(w, from, to, contract, terms, order.buyerRoom ?? 0))
     return false
   contract.materialsCr = materials
   load(from, none, cost)
@@ -944,7 +955,16 @@ function shipOrder(
       plan.returnRoute.arrive - r.depart,
     )
   if (!order.resale)
-    placeOrder(w, from, to, item, quantity, contract.unitPrice, ship)
+    placeOrder(
+      w,
+      from,
+      to,
+      item,
+      quantity,
+      contract.unitPrice,
+      ship,
+      contract.payment,
+    )
   ship.purpose =
     products[item].name +
     ((w.lines?.[lineKey(from, to, item)]?.trips ?? 0) > 1

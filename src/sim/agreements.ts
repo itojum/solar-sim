@@ -1,6 +1,6 @@
 import type { Base, Ship, World } from './types'
 import { tariff } from './tariff'
-import { cancelDeposit, reserveLot } from './prepayments'
+import { cancelDeposit, reserveLot, type PaymentTerms } from './prepayments'
 import { credit, lineDemand, lineKey } from './lines'
 
 export type Agreement = {
@@ -15,6 +15,7 @@ export type Agreement = {
   interval: number
   quantity: number
   unitPrice: number
+  payment?: PaymentTerms
   deposit?: number
   ordered: number
   delivered: number
@@ -68,6 +69,7 @@ export function placeOrder(
   quantity: number,
   price: number,
   shipment?: Pick<Ship, 'agreement'> | 'spot',
+  payment?: PaymentTerms,
 ) {
   const key = lineKey(from, to, item)
   const old = w.agreements?.[key]
@@ -99,6 +101,7 @@ export function placeOrder(
     reason: '初回受注',
   })
   if (!old) indexes.get(books)?.set(key, a)
+  if (payment || a.reprice) a.payment = payment
   confirmOrder(w, a, quantity, price, demand, interval)
   if (ship) {
     a.inTransit += quantity
