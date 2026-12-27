@@ -206,3 +206,20 @@ it('separates current local jobs from historical pay and uses only credits', () 
   expect(history).toContain('労働人口・雇用の推移')
   expect(history).not.toMatch(/laborSummary|<span>給与受取人数|米ドル/)
 })
+
+it('computes the farm share after summing employed people, including period averages', () => {
+  const world = createWorld(2026)
+  const bases = [world.bases.b0, world.bases.b1]
+  const save: Save = { world, version: 1, series: [] }
+  const page = () =>
+    renderToStaticMarkup(<LaborStats save={save} bases={bases} id="earth" />)
+  bases[0].labor = labor(120, 100, 5)
+  bases[1].labor = labor(350, 300, 10)
+  bases[0].businesses!.農場.workers = 50
+  bases[1].businesses!.農場.workers = 30
+  expect(page()).toMatch(/農業就業率<\/span><b>20(?:\.0+)?%/)
+  bases[0].labor!.periodFarmWorkers = 90
+  expect(page()).toMatch(/農業就業率<\/span><b>30(?:\.0+)?%/)
+  bases[1].labor!.periodFarmWorkers = null
+  expect(page()).toContain('農業就業率</span><b>―')
+})

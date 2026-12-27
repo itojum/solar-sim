@@ -234,6 +234,8 @@ export type Base = {
     switches?: number
     searching?: number
     contractedWorkers?: number
+    // Display only. Null if the averaging window includes a legacy closing.
+    periodFarmWorkers?: number | null
     paidWorkers?: number
     force: number
     employed: number

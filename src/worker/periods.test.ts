@@ -15,6 +15,7 @@ it('averages the last 12 closings, not deposits, debt, current inventory or plan
   const b = w.bases.b0,
     f = w.factions.f0
   for (let i = 1; i <= 13; i++) {
+    b.businesses!.農場.workers = i * 4
     f.accounts!.services = i * 20
     f.accounts!.exports = i * 100
     f.accounts!.outgoing[3] = i * 100
@@ -31,6 +32,12 @@ it('averages the last 12 closings, not deposits, debt, current inventory or plan
   const avg = averagedWorld(w, mean)
   expect(avg.factions.f0.accounts?.exports).toBe(750)
   expect(avg.factions.f0.accounts?.services).toBe(150)
+  expect(avg.bases.b0.labor?.periodFarmWorkers).toBe(30)
+  rows[1].lb0.pop()
+  expect(
+    averagedWorld(w, summarize(rows.slice(-12))).bases.b0.labor
+      ?.periodFarmWorkers,
+  ).toBeNull()
   rows[1].af0.length = 12
   expect(
     averagedWorld(w, summarize(rows.slice(-12))).factions.f0.accounts?.services,

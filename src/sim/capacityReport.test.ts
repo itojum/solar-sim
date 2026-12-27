@@ -49,6 +49,9 @@ it('estimates useful throughput even with full warehouses and limits it by real 
   p.stock[19] = 1e9
   p.price[28] = p.productionCost![28] * 1.2
   const shop = b.businesses!.医薬品工場
+  // The opening market can leave the local line idle. Test an operating line.
+  shop.state = '稼働'
+  shop.rate = 1
   shop.openings = shop.workers = 100
   function capacity() {
     const c = structuredClone(b)

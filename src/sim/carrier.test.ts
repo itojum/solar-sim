@@ -134,6 +134,8 @@ it('continues identically from a save with parcels and waiting cargo', () => {
 
 function twoPorts() {
   const { w, a, b } = market([21], 100)
+  // A separate shipment of food would obscure the two stops for item 21.
+  b.plant.stock[31] = b.plant.target[31]
   const c = found(
     w,
     w.factions.f2,

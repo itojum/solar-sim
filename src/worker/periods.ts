@@ -191,7 +191,11 @@ export function captureClosing(w: World) {
     }
     if (b.insurance)
       rows['insurance:' + id] = [b.insurance.premiums, b.insurance.payouts]
-    if (b.labor) rows['l' + id] = pick(b.labor, staff)
+    if (b.labor) {
+      const row = pick(b.labor, staff)
+      row.push(b.businesses?.農場?.workers ?? 0)
+      rows['l' + id] = row
+    }
     for (const name in b.businesses) {
       const x = b.businesses[name]
       if (x.state !== '閉鎖') rows[id + ':' + name] = pick(x, workshop)
@@ -224,7 +228,9 @@ export function summarize(closes: Closing[]): PeriodReport {
       // Older saves lack sector detail or the payroll denominator. Never mix a partial
       // payroll window with a full period of tax receipts.
       if (
-        (key[0] === 'a' || (key[0] === 'f' && !key.includes(':'))) &&
+        (key.startsWith('lb') ||
+          key[0] === 'a' ||
+          (key[0] === 'f' && !key.includes(':'))) &&
         row.length < sums.length
       )
         sums.length = row.length
@@ -318,6 +324,7 @@ export function averagedWorld(w: World, { mean: r }: PeriodReport): World {
       }
     if (b.labor) {
       const l = { ...patch(b.labor, staff, r['l' + id]) }
+      if (r['l' + id]) l.periodFarmWorkers = r['l' + id][staff.length] ?? null
       l.unemployment = l.force ? l.unemployed / l.force : 0
       b.labor = l
     }
