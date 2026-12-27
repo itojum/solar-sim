@@ -102,10 +102,12 @@ it('reduces shortage-driven wage premiums when the employer has persistent losse
   const b = site()
   const x = b.businesses!.浄水施設
   x.openings = 2 * x.workers!
-  x.turnoverTrend = 10
-  x.earningsTrend = -5
+  // Keep the payroll ceiling above both offers so the test isolates
+  // the effect of earnings, even in a city with millions of workers.
+  x.turnoverTrend = 3 * x.payroll!
+  x.earningsTrend = -0.5 * x.turnoverTrend
   const solvent = structuredClone(b)
-  solvent.businesses!.浄水施設.earningsTrend = 1
+  solvent.businesses!.浄水施設.earningsTrend = 0.1 * x.turnoverTrend
   recruit(b, 1)
   recruit(solvent, 1)
   expect(x.wage).toBeLessThan(solvent.businesses!.浄水施設.wage!)

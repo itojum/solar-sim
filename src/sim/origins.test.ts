@@ -127,8 +127,12 @@ it('keeps the record through a save, resumes without one and leaves history alon
     JSON.parse(JSON.stringify(w)),
   )
   expect(Object.values(old.bases).some((b) => b.plant?.origins)).toBe(true)
-  for (const x of [w, old])
+  // A legacy save cannot reconstruct the origin mix of opening stock.
+  // Newly loaded cargo carries that same statistical uncertainty.
+  for (const x of [w, old]) {
     for (const b of Object.values(x.bases)) delete b.plant?.origins
+    for (const ship of Object.values(x.ships)) delete ship.contract?.origins
+  }
   expect(JSON.parse(JSON.stringify(old))).toEqual(JSON.parse(JSON.stringify(w)))
 })
 

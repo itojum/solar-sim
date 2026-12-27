@@ -35,11 +35,12 @@ it('does not inflate the cost of living with unavailable processed food', () => 
     p = b.plant!
   p.stock[31] = 0
   p.price[31] = 100
+  // Recruiting changes the employment mix used by the next wage review.
+  const expensive = structuredClone(b)
+  expensive.plant!.price[31] = 10000
   recruit(b, 1)
-  const monthly = b.labor!.reference
-  p.price[31] = 10000
-  recruit(b, 1)
-  expect(b.labor!.reference).toBe(monthly)
+  recruit(expensive, 1)
+  expect(expensive.labor!.reference).toBe(b.labor!.reference)
 })
 it('uses matching periods for the trade series, population, production and government income', () => {
   const w = createWorld(2026)
