@@ -1,4 +1,5 @@
-import { operatorPremium, toolsAt } from './workstations'
+import { systemScope, operatorPremium, toolsAt } from './workstations'
+import { serviceProductivity } from './serviceProductivity'
 import { localClients, remoteClients, type ClientFlow } from './clientServices'
 import { clearOffices, remoteRate } from './businessOffice'
 import { efficiencyGrade } from '../data/efficiency'
@@ -168,18 +169,31 @@ export function prepareServices(b: Base) {
         (0.35 * expansion) / (1 + expansion))
     // Above standard, networked systems support richer tasks. Older
     // systems need more staff time per ordinary visit (see visits).
-    m.quality = (1 + upgrade) * (1 + takeUp * Math.max(0, toolsAt(b, name) - 1))
+    const tools = toolsAt(b, name)
+    m.quality = (1 + upgrade) * (1 + takeUp * (systemScope(tools) - 1))
     // Recover pay at normal staffing and the 12% spent on supplies. Goods
     // prices matter only through wages. Idle or missing staff do not count.
     // A site with no one of working age has no shifts to go by.
     const hours = b.businesses?.[name]?.hours || 40
     const seats = visits(b, name, m.quality, hours)
-    const scope = Math.min(toolsAt(b, name), m.quality)
+    const scope = tools < 1 ? tools : m.quality
     const cost =
       (wage || baseWage * cpi * operatorPremium(b, name, scope)) /
       seats /
       (1 - supplies)
-    const price = cost * (1 + markup + 0.15 * backlog)
+    // Personal services cannot recruit remotely. A premium is only affordable
+    // where there is disposable income and pay exceeds the indexed wage.
+    const localPremium =
+      name === '医療' ||
+      name === '介護' ||
+      name === '保育' ||
+      name === '商業・生活支援' ||
+      name === '旅客・観光'
+        ? 0.1 *
+          takeUp *
+          Math.max(0, Math.min(2, (wage ?? 0) / (baseWage * cpi) - 1))
+        : 0
+    const price = cost * (1 + markup + 0.15 * backlog + localPremium)
     // Pay is known in advance, so nobody quotes below cost. Otherwise a
     // round of wage rises would leave every provider unable to pay it.
     m.price = m.price ? Math.max(cost, 0.8 * m.price + 0.2 * price) : price
@@ -234,13 +248,13 @@ export function prepareServices(b: Base) {
 }
 // Standard visits one full-time worker delivers in a period.
 function visits(b: Base, name: Service, quality: number, hours: number) {
-  const complexity = 1 + 0.37 * Math.log(quality)
+  const complexity = 1 + 0.2 * Math.log(quality)
   const specialist =
     name === '医療' || name === '介護' ? 'medicine' : 'navigation'
   const skill = (b.equipment?.[name]?.levels[specialist] ?? 1) - 1
   return (
     (Math.min(1, toolsAt(b, name)) *
-      (0.95 + 0.05 * (b.businesses?.[name]?.serviceCoverage ?? 1)) *
+      serviceProductivity(b.businesses?.[name]?.serviceCoverage) *
       ((((((baseWage / unitPrice[name]) * 1.29 * hours) / 40) *
         (name === '医療'
           ? 1 + 0.52 * medicalEfficiency(b)

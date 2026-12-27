@@ -72,7 +72,9 @@ export function settleHousing(b: Base, f: Faction, quarter: boolean) {
     return
   }
   const wage = Math.max(0.001, b.labor.reference)
-  const normal = 0.05 * wage
+  // Rent is per resident. Use earnings per resident, including dependants.
+  const earnings = b.labor.payroll / b.population
+  const normal = 0.18 * Math.max(wage * 0.2, Math.min(wage * 2.5, earnings))
   const h: Housing = (b.housing ??= {
     rent: normal,
     price: normal * 160,

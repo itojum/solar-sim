@@ -28,7 +28,7 @@ export const farmTools = [
   '自動農機',
 ] as const
 export type ToolLevel = 0 | 1 | 2 | 3 | 4 | 5
-const farmOutput = [0.25, 1 / 3, 1, 2, 4, 8]
+const farmOutput = [0.16, 0.2, 1, 2, 4, 8]
 const output = [0.25, 0.5, 1, 1.5, 2.5, 4]
 export function toolsAt(b: Base, name: string) {
   const level = b.equipment?.[name]?.tools
@@ -57,4 +57,10 @@ export function operatorPremium(b: Base, name: string, scope: number) {
   if (scope <= 1) return scope
   const grade = efficiencyGrade(b.equipment?.[name]?.levels.automation ?? 1)
   return grade === 1 ? scope : scope ** (1 / grade)
+}
+
+// Networked tools combine tasks. Only the scope above the standard
+// workstation scales quadratically. Old tools still constrain throughput.
+export function systemScope(tools: number) {
+  return 1 + Math.max(0, tools - 1) ** 2
 }

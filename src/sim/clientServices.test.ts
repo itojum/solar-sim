@@ -1,3 +1,4 @@
+import { serviceProductivity } from './serviceProductivity'
 import { expect, it } from 'vitest'
 import { createWorld, step } from './index'
 import {
@@ -56,4 +57,11 @@ it('protects basic orders and releases unspent balances without creating funds',
   shop.reserves = 0
   reserveClients(b)
   expect(m.clients!.budget).toBe(0)
+})
+
+it('rewards fulfilled work without penalising unfunded orders or legacy saves', () => {
+  expect(serviceProductivity()).toBe(1)
+  expect(serviceProductivity(0)).toBe(1)
+  expect(serviceProductivity(0.5)).toBe(1.03)
+  expect(serviceProductivity(1)).toBe(1.06)
 })
