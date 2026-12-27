@@ -42,7 +42,7 @@ export function cityIndex(w: World) {
   for (const event of w.chronicle) {
     const label = subject(event)
     if (!label) continue
-    const row = { event, subject: label }
+    const row: Entry = { event, subject: label }
     let identified = false
     for (const id of event.actors) {
       if (!Object.hasOwn(w.bases, id)) continue
