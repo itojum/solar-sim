@@ -202,3 +202,7 @@ PRを作ったときと、PRのあるブランチにpushしたときに、GitHub
 - JSONの各断面に `recentMean`、200年の断面にはさらに `allMean` がある。各オブジェクトは `startDay`、`endDay`、`count`（期数）、`realGdp`、`exports`、`wageArrears`（金額はCr）。決算がない場合はオブジェクトの代わりに `null` を出力し、表の金額は「—」とする。
 - `scripts/bench.mjs` は決算日の進行後にCPU計測を一時停止し、`scripts/bench-stats.mjs` の集計器に渡す。決算日が重複した場合は1回だけ数え、全期の合計と直近12期だけを保持する。ゲーム本体・保存形式・10年計測の統計項目には変更がない。
 - `node --test scripts/bench-stats.test.mjs` で重複決算、12期未満、窓の入れ替え、最終期に集中した未払、表示・丸めを検証した。Node.js 24.22.3でシード0を390日進めると、集計あり・なしで世界のJSONが一致し、全13期と直近12期を取得できた。
+
+### 月・火星の人口要因
+
+200年Benchの Flows は月・火星ごとに毎決算の人口台帳（出生、通常死、戦死、危機死、転入、転出）を開始時から累積し20年ごとに両版を出力する。scripts/bench-stats.mjs が同じ決算行の再読を除外する。単位は人。初期人口、移動中の人口、放棄等で決算行が作られない変化は含まないため、人口差との残差も確認する。集計はCPU計測外。node --test scripts/bench-stats.test.mjs で行の重複除外と過去時点の保持を確認。
