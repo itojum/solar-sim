@@ -29,9 +29,26 @@ it('charges only actual equipment deliveries and protects payroll', () => {
   const name = '製鋼所'
   const shop = b.businesses![name]
   b.factories = [name]
+  b.businesses = { [name]: shop }
+  shop.workers = shop.openings
   b.equipment![name].levels.automation = 5
-  Object.assign(shop, { rate: 1, arrears: 0, payroll: 20, reserves: 120 })
+  Object.assign(shop, {
+    rate: 1,
+    state: '稼働',
+    arrears: 0,
+    wageClaim: 0,
+    subsidy: 0,
+    customerFunds: 100,
+    merchantDue: 0,
+    advanced: 0,
+    float: 0,
+    payroll: 20,
+    reserves: 120,
+  })
   const desk = replacementDesk()
+  desk.order(b, 1000)
+  expect(desk.budget[26]).toBe(0)
+  shop.customerFunds = 0
   desk.order(b, 1000)
   expect(desk.budget[26]).toBeGreaterThan(0)
   desk.delivered[26] = 0.5
