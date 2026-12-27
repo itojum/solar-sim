@@ -100,6 +100,22 @@ it('separates the controlled treasury and tariff views without repeating navigat
         data: {},
       })
   }
+  // Force a second page independently of the economy's choice of suppliers.
+  world.deals = Object.values(world.factions)
+    .filter((f) => f.id !== id)
+    .slice(0, 5)
+    .map((f) => ({
+      seller: f.id,
+      buyer: id,
+      from: f.capitalId,
+      to: world.factions[id].capitalId,
+      day: world.day,
+      item: 0,
+      quantity: 1,
+      value: 1,
+      profit: 0,
+      tariff: 0,
+    }))
   const props = { save, id, goNation, years: 0 }
   const balance = renderToStaticMarkup(<Finance {...props} mode="財政" />)
   const duties = renderToStaticMarkup(<Finance {...props} mode="貿易" />)
