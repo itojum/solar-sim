@@ -344,7 +344,7 @@ export type Ship = {
   repairCargo?: number
   cover?: { base: string; limit: number; premium: number }
   ring?: import('./frontier').Ring
-  pensionYears?: {years:number[]; origins: Record<string,number>}
+  pensionYears?: { years: number[]; origins: Record<string, number> }
   credentials?: {
     skilled: number
     engineers: number
