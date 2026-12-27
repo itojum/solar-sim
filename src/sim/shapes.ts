@@ -309,6 +309,7 @@ export function layOutPlant(x: Plant): Plant {
     household: x.household,
     unitCost: x.unitCost,
     embeddedFreight: x.embeddedFreight,
+    lastBasicCost: x.lastBasicCost,
     productionCost: x.productionCost,
     productionFreight: x.productionFreight,
     halted: x.halted,
