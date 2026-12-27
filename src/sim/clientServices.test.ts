@@ -1,3 +1,6 @@
+import { relationKey } from './core'
+import { serviceOrders } from './services'
+import { businessDebt, openBank } from './credit'
 import { serviceProductivity } from './serviceProductivity'
 import { expect, it } from 'vitest'
 import { createWorld, step } from './index'
@@ -6,6 +9,7 @@ import {
   reserveClients,
   settleClients,
   localClients,
+  remoteClients,
 } from './clientServices'
 
 it('matches corporate receipts with purchases in both money and provider volume', () => {
@@ -64,4 +68,124 @@ it('rewards fulfilled work without penalising unfunded orders or legacy saves', 
   expect(serviceProductivity(0)).toBe(1)
   expect(serviceProductivity(0.5)).toBe(1.03)
   expect(serviceProductivity(1)).toBe(1.06)
+})
+
+it('compares foreign bids by quality, books only delivered work and limits hiring on inquiries', () => {
+  const w = createWorld(2026)
+  const a = w.bases.b0,
+    b = w.bases.b1
+  const key = relationKey(a.ownerId, b.ownerId)
+  w.relations[key] = 80
+  for (const site of [a, b]) {
+    site.stock.energy = 1
+    Object.assign(site.serviceMarket!.情報通信, { need: 1, served: 1 })
+    Object.assign(site.serviceMarket!['金融・保険'], {
+      price: 1,
+      quality: 1,
+      orders: 0,
+      served: 0,
+      remoteOut: 0,
+      remoteIncome: 0,
+      capacity: 0,
+      imports: 0,
+      exports: 0,
+      clients: { budget: 0, sales: 0, bought: 0, received: 0, supplied: 0 },
+    })
+  }
+  const seller = a.serviceMarket!['金融・保険'],
+    buyer = b.serviceMarket!['金融・保険']
+  buyer.clients!.budget = 50
+  seller.price = 2
+  seller.capacity = 5
+  const clear = () => remoteClients(w, [b, a], '金融・保険')
+  clear()
+  expect(seller.clients!.sales).toBe(0)
+  seller.quality = 3
+  w.relations[key] = -100
+  clear()
+  expect(seller.clients!.inquiries).toBeUndefined()
+  expect(buyer.imports).toBe(0)
+  w.relations[key] = 80
+  clear()
+  expect(seller.clients!.inquiries).toBe(40)
+  expect(seller.clients!.foreignSales).toBe(10)
+  expect(buyer.clients!.received).toBe(15)
+  expect(seller.clients!.supplied).toBe(15)
+  expect(seller.capacity).toBe(0)
+  expect(seller.exports).toBe(10)
+  expect(buyer.imports).toBe(10)
+  expect(serviceOrders(seller)).toBeCloseTo(11.5)
+  expect(serviceOrders({ ...seller, clients: undefined })).toBe(0)
+})
+
+it('limits research licenses to active research, returns the excess, and pays no royalty twice', () => {
+  const b = createWorld(2026).bases.b0
+  const shop = b.businesses!.製鋼所
+  b.businesses = { 製鋼所: shop }
+  Object.assign(shop, {
+    workers: 10,
+    payroll: 1000,
+    turnoverTrend: 10000,
+    reserves: 10000,
+    newHire: false,
+    state: '稼働',
+  })
+  b.stock.energy = 10
+  b.equipment!.製鋼所.tools = 4
+  const book = reserveClients(b)!
+  const m = b.serviceMarket!['教育・職業訓練']
+  Object.assign(m, { price: 1, capacity: 1000, orders: 0, basic: 0 })
+  expect(m.clients!.budget).toBeGreaterThan(2)
+  Object.assign(b.academy!, { researchers: 0, spent: 2 })
+  localClients(b, '教育・職業訓練')
+  expect(m.clients!.sales).toBe(0)
+  b.academy!.researchers = 1
+  localClients(b, '教育・職業訓練')
+  localClients(b, '教育・職業訓練')
+  expect(m.clients!.sales).toBeCloseTo(2)
+  expect(m.clients!.bought).toBeCloseTo(2)
+  expect(b.academy!.spent).toBe(2)
+  b.businessOffice = undefined
+  settleClients(b, book)
+  expect(shop.clientCost).toBeCloseTo(2)
+  expect(shop.reserves).toBeCloseTo(9998)
+})
+
+it('charges only the local business for outstanding loan servicing and funds software from cash', () => {
+  const b = createWorld(2026).bases.b0
+  const bank = openBank()
+  const loan = {
+    base: b.id,
+    name: '製鋼所',
+    principal: 5000,
+    balance: 3000,
+    rate: 0.09,
+    missed: 0,
+    age: 0,
+  }
+  bank.book.push(loan, { ...loan, home: true }, { ...loan, base: 'other' })
+  const debt = businessDebt(bank, b.id)!
+  expect(debt.get('製鋼所')).toBe(3000)
+  const shop = b.businesses!.製鋼所
+  Object.assign(shop, {
+    newHire: false,
+    state: '稼働',
+    workers: 1,
+    payroll: 100,
+    reserves: 1e10,
+  })
+  b.businesses = { 製鋼所: shop }
+  const copy = structuredClone(b)
+  reserveClients(copy)
+  const book = reserveClients(b, debt)!
+  const m = b.serviceMarket!.情報通信
+  expect(
+    b.serviceMarket!['金融・保険'].clients!.budget -
+      copy.serviceMarket!['金融・保険'].clients!.budget,
+  ).toBeCloseTo(3)
+  expect(m.clients!.softwareBudget).toBeGreaterThan(0)
+  m.clients!.bought = m.clients!.budget / 2
+  settleClients(b, book)
+  expect(m.clients!.softwarePaid).toBeCloseTo(m.clients!.softwareBudget! / 2)
+  expect(loan.balance).toBe(3000)
 })

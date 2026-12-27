@@ -228,3 +228,21 @@ it('accepts food only when route costs fit the local bid', () => {
   expect(improved.bases[local.id].stock.food).toBeGreaterThan(0)
   expect(improved.bases[local.id].plant!.deliveries![3]!.share).toBe(1)
 })
+
+it('prefers better value among affordable offers but never exceeds the cash bid', () => {
+  const { w, source, local, foreign } = setup()
+  const p = local.plant!
+  p.stock[item] = 100
+  p.used[item] = p.inputs[item] = 0
+  p.price[item] = 70
+  p.quality = Array(40).fill(1)
+  p.quality[item] = 4
+  const expensive = structuredClone(w)
+  expensive.bases[local.id].plant!.price[item] = foreign.plant!.price[item] + 1
+  clear(w)
+  expect(p.stock[item]).toBeCloseTo(30)
+  expect(source.plant!.stock[item]).toBe(100)
+  clear(expensive)
+  expect(expensive.bases[local.id].plant!.stock[item]).toBe(100)
+  expect(expensive.bases[source.id].plant!.stock[item]).toBeCloseTo(30)
+})
