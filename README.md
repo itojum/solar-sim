@@ -4,7 +4,7 @@
 
 ## 起動
 
-Vite、React、TypeScript の静的 SPA。Node.js 22.12 以降を使用。
+Vite、React、TypeScript の静的 SPA。Node.js 22.12 以降を使用。CIと同じ環境で検証するには [`.nvmrc`](.nvmrc) の版を使用。
 
 ```sh
 npm ci

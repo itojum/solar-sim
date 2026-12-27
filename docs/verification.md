@@ -93,6 +93,12 @@ npm run -s cost -- --from saves/seed2026-160.json.gz,saves/seed0-160.json.gz --y
 - 後半の世界ほど重いので、`npm run simulate` が残した同じセーブから、変更の前後を比べる。変更で歴史が変わる場合は、年数を短くして計算対象の差を抑える。
 - 文字数は処理の重さそのものではない。組み込み関数（三角関数など）の中、メモリの読み書きと回収、JITの最適化の効き方は含まない。**実際の速さは時間でも確かめる。**
 
+### Node.jsのバージョン
+
+CIの両ジョブとBenchは、実行するワークフローの版に含まれる `.nvmrc` を `actions/setup-node` で読み込む。CodexのNode.js 24.22.3に合わせた。手元では `node -v` で一致を確認する。nvmを使う場合はリポジトリ直下で `nvm install` を実行すると指定版になる。
+
+同じコードとシードでも、Node.js 22と24ではべき乗の丸めの差が歴史に影響する。例えばmain 0bdf4ddのシード0で7305日後の月人口は22.24.0で289,013人、24.22.3で454,104人だった。過去の計測と比較する場合は同じNode.jsで比較元も再計測する。ゲームの計算式と保存形式は変更しない。
+
 ### 計算時間（GitHub Actionsの`Bench`）
 
 手元やAgentの環境は性能がまちまちなので、計算時間の比較はGitHub Actionsで行う（`.github/workflows/bench.yml`）。GitHubのランナーもCPUは毎回変わるため、秒数を過去の実行と比べない。**同じマシンで測った比較元とブランチの差だけを使う。**
@@ -123,7 +129,7 @@ gh api -X POST repos/itojum/solar-sim/actions/workflows/bench.yml/dispatches \
 
 ### 自動実行（CI）
 
-PRを作ったときと、PRのあるブランチにpushしたときに、GitHub Actionsが次の2つのジョブを並列に実行する（`.github/workflows/ci.yml`、Node.js 22）。
+PRを作ったときと、PRのあるブランチにpushしたときに、GitHub Actionsが次の2つのジョブを並列に実行する（`.github/workflows/ci.yml`、Node.jsは `.nvmrc` で指定）。
 
 | ジョブ | 内容 |
 |---|---|
@@ -134,7 +140,7 @@ PRを作ったときと、PRのあるブランチにpushしたときに、GitHub
 
 同じPRに続けてpushすると、古い実行を止める。`npm run simulate` は含まないので、計算を変えたときは手元で実行する。lintは警告だけでは失敗しない。配信用のCloudflareのビルドとは別に動く。
 
-2026-12-26に、CIとBenchの `actions/checkout` と `actions/setup-node` をv6からv7へ上げた。v7で変わったフォークPRの取得制限（`pull_request_target`、`workflow_run`）と `NODE_AUTH_TOKEN` の扱いは、どちらも使っていないため影響しない。npmのパッケージは同日時点ですべて最新だった。Node.jsは22のまま。
+2026-12-26に、CIとBenchの `actions/checkout` と `actions/setup-node` をv6からv7へ上げた。v7で変わったフォークPRの取得制限（`pull_request_target`、`workflow_run`）と `NODE_AUTH_TOKEN` の扱いは、どちらも使っていないため影響しない。npmのパッケージは同日時点ですべて最新だった。この時点のNode.jsは22だった。
 
 段階ごとの確認項目は[実装計画](technology-roadmap.md)、観察画面の照合手順は[経済と観測](observation.md)を参照。
 
