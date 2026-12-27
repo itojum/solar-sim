@@ -23,6 +23,7 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run lint
+      - run: node --test scripts/bench-stats.test.mjs
       - run: npm run build
       - run: npm test -- --project=unit
 
