@@ -1,3 +1,4 @@
+import { reviewOrbit, type OrbitHabitat } from './orbitalHabitat'
 import { empty, resources } from './core'
 import { localFaction } from './localTech'
 import { buyExpedition } from './national'
@@ -7,6 +8,8 @@ import { canExport } from './stability'
 import type { Base, Goods, World } from './types'
 
 export type OrbitalDepot = {
+  habitat?: OrbitHabitat
+  retired?: boolean
   builderId: string
   ownerId: string
   governorId: string
@@ -76,6 +79,7 @@ export function dispatchDepotShuttle(
   const d = w.orbitalDepots?.[port.id]
   if (
     !d ||
+    d.retired ||
     d.flight ||
     w.bases[port.id] !== port ||
     !accessible(port, d) ||
@@ -147,5 +151,6 @@ export function advanceOrbitalDepots(w: World) {
       d.stock.energy -= 2
       d.serviceUntil = w.day + 30
     }
+    if (d.habitat) reviewOrbit(w, d, port)
   }
 }
