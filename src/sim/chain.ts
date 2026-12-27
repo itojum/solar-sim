@@ -12,7 +12,7 @@ import type { Base, World } from './types'
 // a single country's prices do not pile up in its series.
 export type Chain = {
   // Average prices of the previous twelve closings: 40 outputs, 40 inputs,
-  // 8 services, research, trade and local infrastructure.
+  // 8 services, research, trade, local infrastructure and housing.
   price: number[]
   // Opening-price value of one unit of money at those prices.
   factor: number
@@ -28,7 +28,8 @@ const goods = 40,
   infrastructure = trade + 1,
   housing = infrastructure + 1,
   size = housing + 1
-export const tradeIndex = trade
+export const tradeIndex = trade,
+  infrastructureIndex = infrastructure
 const zeros = () => Array<number>(size).fill(0)
 
 export function chainOf(w: World): Chain {
