@@ -3,7 +3,7 @@ import { createWorld, step } from './index'
 import { closeAccounts } from './accounts'
 import { regions } from '../data/regions'
 import { regionalGdp, coveredGdp } from './regionalGdp.fixture'
-import { operatorPremium, toolsAt } from './workstations'
+import { operatorPremium, toolsAt, systemScope } from './workstations'
 import { laborEfficiency } from './staffingFactor'
 import { prepareServices } from './services'
 import { reviewMethods } from './methods'
@@ -176,6 +176,7 @@ it.each([2026, 0])(
 
 it('shares scarce qualifications between existing employers at the first close', () => {
   const w = createWorld(2026)
+  w.bases.b0.academy!.engineers = Math.floor(w.bases.b0.academy!.engineers / 2)
   for (let i = 0; i < 30; i++) step(w)
   const b = w.bases.b0
   const clinic = b.businesses!.医療
@@ -213,4 +214,16 @@ it('nets purchases within services and includes housing in service value added',
   expect(after.knowledge! - before.knowledge!).toBeCloseTo(365.2425, 3)
   expect(after.services! - before.services!).toBeCloseTo(730.485, 3)
   expect(after.gdp - before.gdp).toBeCloseTo(730.485, 3)
+})
+
+it('limits the scope of advanced services to the powered installation', () => {
+  const b = createWorld(2026).bases.b0
+  b.equipment!.情報通信.tools = 5
+  b.maintenancePaid = 1
+  b.damage = 0
+  b.stock.energy = 10
+  expect(systemScope(toolsAt(b, '情報通信'))).toBe(10)
+  b.stock.energy = 0
+  expect(systemScope(toolsAt(b, '情報通信'))).toBe(1)
+  expect(systemScope(0.25)).toBe(1)
 })
