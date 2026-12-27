@@ -99,7 +99,7 @@ export function calibrateOpening(w: World, coldStep?: (w: World) => void) {
     closeAccounts(sim)
     // The whole rehearsal is one base year, so no links are made in it.
     delete sim.chain
-    closeBudget(sim)
+    closeBudget(sim, false)
     if (period < 12) continue
     for (const b of sites) {
       const a = b.accounts!

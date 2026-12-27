@@ -15,6 +15,7 @@ import type { Base, Goods, Resource, Ship, World } from './types'
 export interface Market {
   // Fixed reference for same-day recalculation (save reloads, manual refresh).
   previousLocal?: Goods
+  referenceValue?: Goods
   unitCost?: Goods
   sellers?: Goods
   freight?: Goods
@@ -64,7 +65,7 @@ function blank(day: number): Market {
   }
 }
 
-function aggregate(m: Market, b: Base) {
+function aggregate(m: Market, b: Base, index: number) {
   for (const r of resources) {
     if (b.unmanned && r === 'food') continue
     const rate = surplusRate(b, r)
@@ -73,6 +74,8 @@ function aggregate(m: Market, b: Base) {
       const i = resources.indexOf(r)
       const plant = b.plant
       m.supply[r] += b.stock[r] + planned
+      const references = (m.referenceValue ??= empty())
+      references[r] += (b.stock[r] + planned) * index
       const unit = plant?.stockFreight?.[i] ?? 0
       if (unit) (m.freight ??= empty())[r] += unit * b.stock[r]
       // Accumulate net of freight already scheduled for a separate posting.
@@ -109,7 +112,10 @@ function price(m: Market, id: string, previous?: Market) {
     const leg = m.freight?.[r] ?? 0
     m.unitCost![r] = clean + leg
     const competition = 1 + 0.015 * clamp(m.sellers![r] - 1, 10)
-    const anchor = reference[r] * 0.65 + clean * 0.35
+    const base =
+      reference[r] *
+      (m.supply[r] && m.referenceValue ? m.referenceValue[r] / m.supply[r] : 1)
+    const anchor = base * 0.65 + clean * 0.35
     const scarcity = clamp(
       0.55 + (0.75 * ratio) / Math.sqrt(availability),
       8,
@@ -117,8 +123,8 @@ function price(m: Market, id: string, previous?: Market) {
     )
     const quote = clamp(
       (anchor * scarcity) / competition,
-      reference[r] * 16,
-      reference[r] * 0.1,
+      base * 16,
+      base * 0.1,
     )
     m.prices[r] = localQuote(m.previousLocal?.[r], quote, ratio > 2.5) + leg
   }
@@ -131,7 +137,11 @@ export function updateMarkets(w: World): void {
   const markets: Record<string, Market> = {}
   for (const b of baseIndex(w).all) {
     if (b.status === 'abandoned') continue
-    aggregate((markets[b.bodyId] ??= blank(w.day)), b)
+    aggregate(
+      (markets[b.bodyId] ??= blank(w.day)),
+      b,
+      w.factions[b.ownerId].priceTerms?.index ?? 1,
+    )
   }
   for (const id in markets) price(markets[id], id, w.markets?.[id])
   w.markets = markets
@@ -143,7 +153,8 @@ export function marketPrices(w: World, bodyId: string): Goods {
   // must never mutate the simulation or change the clearing date.
   const m = blank(w.day)
   for (const b of baseIndex(w).byBody.get(bodyId) ?? [])
-    if (b.status !== 'abandoned') aggregate(m, b)
+    if (b.status !== 'abandoned')
+      aggregate(m, b, w.factions[b.ownerId].priceTerms?.index ?? 1)
   return price(m, bodyId)
 }
 
