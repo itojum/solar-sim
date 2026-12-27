@@ -99,7 +99,7 @@ export function resourceBook() {
   }
 }
 
-function exposure(
+export function exposure(
   w: World,
   origin: Base,
   target: Base,
