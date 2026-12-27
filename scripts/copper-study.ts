@@ -9,9 +9,15 @@ function study(w: World) {
   layOutWorld(w)
   const year = Math.round((w.day - START_DAY) / YEAR)
   const end = w.day + Math.floor((year === 160 ? 10 : 5) * YEAR)
-  const r = {
-    seed: w.seed,
-    year,
+  const totals = () => ({
+    short: 0,
+    gap: 0,
+    carried: 0,
+    profitableGap: 0,
+    inTransitGap: 0,
+    orderedGap: 0,
+    inquiryGap: 0,
+    otherGap: 0,
     total: 0,
     closed: 0,
     running: 0,
@@ -25,7 +31,9 @@ function study(w: World) {
     stocked: 0,
     output: 0,
     afloat: 0,
-  }
+  })
+  const earth = totals()
+  const space = totals()
   while (w.day < end) {
     step(w)
     if (w.accountsDay !== w.day) continue
@@ -33,14 +41,8 @@ function study(w: World) {
       const x = b.businesses?.銅鉱山,
         p = b.plant,
         i = 9
-      if (
-        !x ||
-        !p ||
-        b.bodyId === 'earth' ||
-        b.population < 1e6 ||
-        b.status === 'abandoned'
-      )
-        continue
+      if (!x || !p || b.population < 1e6 || b.status === 'abandoned') continue
+      const r = b.bodyId === 'earth' ? earth : space
       r.total++
       if (x.state === '閉鎖') {
         r.closed++
@@ -55,7 +57,19 @@ function study(w: World) {
       r.output += p.made[i]
       if (x.state !== '稼働') continue
       r.running++
-      r.payroll += x.payroll ?? 0
+      const due = x.payroll ?? 0
+      r.payroll += due
+      // Disbursement can include repayments. Count only current wage gaps.
+      const gap = Math.max(0, due - (x.disbursed ?? due))
+      if (gap > 0) {
+        r.short++
+        r.gap += gap
+        if (x.profit > 0) r.profitableGap += gap
+        if ((p.afloat?.[i] ?? 0) > 0) r.inTransitGap += gap
+        else if ((b.supplyOrders?.[i] ?? 0) > 0) r.orderedGap += gap
+        else if ((p.inquiries?.[i] ?? 0) > 0) r.inquiryGap += gap
+        else r.otherGap += gap
+      } else if ((x.arrears ?? 0) > 0) r.carried++
       r.arrears += x.arrears ?? 0
       if ((x.arrears ?? 0) > 0) {
         r.unpaid++
@@ -65,7 +79,7 @@ function study(w: World) {
       }
     }
   }
-  return r
+  return { seed: w.seed, year, ...space, earth }
 }
 for (const file of process.argv.slice(2)) {
   const { world } = JSON.parse(gunzipSync(readFileSync(file)))
