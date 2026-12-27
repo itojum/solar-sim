@@ -753,7 +753,9 @@ function joinVoyage(
     if (!(quantity > 0)) return false
     // Split industrial supplies across departures instead of rejecting a
     // whole lot when only part fits. The unfilled balance remains demand.
-    if (!order.resale && (processedInput(item) || (item >= 5 && item < 15))) {
+    // Consumer staples can replace domestic output but still ship whole.
+    const divisible = (item >= 5 && item <= 26) || (item >= 33 && item <= 36)
+    if (!order.resale && divisible) {
       const free = maxQuantity(f, item, {
         maxMass: h.maxMass - h.mass,
         maxVolume: h.maxVolume - h.volume,
