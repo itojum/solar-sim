@@ -1,4 +1,5 @@
 import { it, expect } from 'vitest'
+import { settleHousing } from './housing'
 import { createWorld, step } from './index'
 import {
   closeIncomeAccounts,
@@ -174,4 +175,36 @@ it('pays the issuer’s dividends to holders abroad and in transit without treat
   const remaining = 100 - principal - dividends
   expect(ship.fundUnits![0]!.f0).toBeCloseTo(remaining * 0.4)
   expect(foreign.fundUnits.f0).toBeCloseTo(remaining * 0.6)
+})
+
+it('includes collected rent once in owner income without creating deposits', () => {
+  const w = createWorld(2026)
+  const b = w.bases.b0
+  const groups = b.households!.groups
+  w.day += 30
+  const deposits = () => groups.reduce((n, g) => n + g.savings, 0)
+  const cash = deposits()
+  groups[0].capitalIncome = 7
+  closeIncomeAccounts(w)
+  const initial = groups.map((g) => g.incomeRecord!.disposable)
+  settleHousing(b, w.factions[b.ownerId], false)
+  const rent = b.housing!.cash
+  expect(rent).toBeGreaterThan(0)
+  expect(b.housing!.imputed).toBeGreaterThan(0)
+  expect(deposits()).toBeCloseTo(cash, 4)
+  closeIncomeAccounts(w)
+  for (const [i, g] of groups.entries()) {
+    // The rent distribution is proportional to deposits after paying rent.
+    expect(g.incomeRecord!.disposable - initial[i]).toBeCloseTo(
+      (rent * g.savings) / cash,
+      5,
+    )
+  }
+  b.housing!.ownership = 1
+  settleHousing(b, w.factions[b.ownerId], false)
+  closeIncomeAccounts(w)
+  expect(sum(incomeSummary([b])!, 'disposable')).toBeCloseTo(
+    initial.reduce((a, x) => a + x, 0) + rent,
+    4,
+  )
 })
