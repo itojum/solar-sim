@@ -48,10 +48,10 @@ export function shortage(b: Store, i: number, pending = 0) {
   )
   return Math.min(0.22 * goal, Math.max(depletion(b, i), replenish)) - pending
 }
-// Industrial inputs and construction/ship parts. Consumer goods, finished
+// Industrial inputs, consumer staples and construction/ship parts. Finished
 // machines, weapons and reactor fuel keep their ordinary shortage orders.
 export function processedInput(i: number) {
-  return (i >= 15 && i <= 25) || (i >= 33 && i <= 36)
+  return (i >= 15 && i <= 25) || (i >= 28 && i <= 36)
 }
 
 // Optional imports only displace production used at home. Scrapped goods,
@@ -110,8 +110,13 @@ export function bidPrice(b: Store, i: number) {
   )
   // A replenishment order is optional. Prefer a working local line when
   // delivered imports would cost more than replacing consumption ourselves.
-  if (stock(b, i) >= safe * b.plant.target[i] && b.plant.made[i] > 0)
-    return Math.min(bid, b.plant.productionCost?.[i] ?? bid)
+  if (stock(b, i) >= safe * b.plant.target[i] && b.plant.made[i] > 0) {
+    const cost = b.plant.productionCost?.[i]
+    // Switching suppliers of everyday goods needs a delivered cost
+    // advantage. Emergency orders still pay the market bid.
+    if (cost && i >= 28 && i <= 32) return Math.min(bid, cost * 0.9)
+    return Math.min(bid, cost ?? bid)
+  }
   return bid
 }
 export function localFreight(from: Base, to: Base, i: number, ask: number) {
@@ -142,4 +147,13 @@ export function localFreight(from: Base, to: Base, i: number, ask: number) {
     0.008 * products[i].mass * haul +
     ask * (from.ownerId === to.ownerId ? 0.008 : 0.025)
   )
+}
+
+// Rank comparable lots by usable quality. The invoice must still fit the
+// unadjusted cash bid. Extra performance has diminishing value for users.
+export function relativeGrade(from: Port, to: Port, i: number) {
+  const ratio =
+    (from.plant.quality?.[i] ?? 1) / Math.max(1, to.plant.quality?.[i] ?? 1)
+  if (ratio <= 1 || i < 15 || i === 33 || i === 39) return Math.min(1, ratio)
+  return Math.min(1.5, Math.sqrt(ratio))
 }

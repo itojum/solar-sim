@@ -103,6 +103,15 @@ function localLoans(bank: Bank, base: string) {
   return index.sites.get(base) ?? []
 }
 
+export function businessDebt(bank: Bank | undefined, base: string) {
+  if (!bank?.book.length) return
+  const balances = new Map<string, number>()
+  for (const loan of localLoans(bank, base))
+    if (loan.base === base && !loan.home && loan.balance > 0)
+      balances.set(loan.name, (balances.get(loan.name) ?? 0) + loan.balance)
+  return balances
+}
+
 export const openBank = (): Bank => ({
   deposits: 0,
   funding: 0,
@@ -719,13 +728,19 @@ function proposal(w: World, b: Base, funded: Set<string>) {
       continue
 
     const market = b.serviceMarket?.[name as Service]
-    if (market?.orders) {
-      const unmet = clamp(1 - market.served / market.orders, 1)
+    const office = name === 'オフィス' ? b.businessOffice : undefined
+    if (market || office) {
+      const unmet = market
+        ? Math.max(0, market.orders - market.served) * market.price +
+          Math.min(
+            0.15 * (x.revenue ?? 0),
+            (market.clients?.inquiries ?? 0) * 0.25 +
+              (market.exports ?? 0) * 0.1,
+          )
+        : Math.max(0, office!.demand - office!.purchases) +
+          0.1 * office!.exports
       const score =
-        (Math.min(market.orders * market.price * unmet, 0.04 * expected) *
-          YEAR) /
-          30 /
-          cost -
+        (Math.min(unmet, 0.04 * expected) * YEAR) / 30 / cost -
         bank.rate -
         0.06 +
         growth * 0.12 -
@@ -838,7 +853,13 @@ function commitExpansion(w: World, project: Proposal, sponsor?: Saver) {
     stake = sale.paid
   }
   invest(x, amount - stake - principal)
-  install(b, x, amount, extension, !!b.serviceMarket?.[target as Service])
+  install(
+    b,
+    x,
+    amount,
+    extension,
+    target === 'オフィス' || !!b.serviceMarket?.[target as Service],
+  )
   x.reason = foreign
     ? foreign === f.id
       ? '国内家計の出資と銀行融資で増設'

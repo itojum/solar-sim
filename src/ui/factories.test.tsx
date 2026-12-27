@@ -1,3 +1,4 @@
+import { material } from '../sim/materialId'
 import { expect, it } from 'vitest'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { createWorld } from '../sim'
@@ -20,6 +21,8 @@ function setup() {
   const factory = factoryFor(15)!
   b.factories = [factory]
   b.stock = { ...b.reserves }
+  // The opening export auction can exhaust this city’s construction stock.
+  b.plant!.stock[material] = 10
   b.plant!.made[15] = 28
   b.plant!.made[16] = 12
   b.factoryProjects = [
@@ -52,6 +55,9 @@ it('counts each plant once while distinguishing present restrictions from actual
     state: '設置済み',
   })
   expect(itemCondition(b, f, 35).state).toBe('建設中')
+  b.plant!.stock[material] = 0
+  expect(itemCondition(b, f, 35).state).toBe('工事中断')
+  b.plant!.stock[material] = 10
   b.damage = 0.9
   expect(itemCondition(b, f, 15).reason).toBeTruthy()
   expect(

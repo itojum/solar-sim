@@ -37,6 +37,7 @@ import {
   type Agreement,
 } from './agreements'
 import {
+  relativeGrade,
   price,
   open,
   stock,
@@ -154,10 +155,7 @@ function add(b: Port, i: number, delta: number) {
 // Do not pay the price of a higher grade for lower performance.
 // Unadjusted bids remain an upper bound for early exits in the auction.
 function matchGrade(from: Port, to: Port, i: number, bid: number) {
-  const target = to.plant.quality?.[i] ?? 1
-  return target > 1
-    ? bid * Math.min(1, (from.plant.quality?.[i] ?? 1) / target)
-    : bid
+  return bid * Math.min(1, relativeGrade(from, to, i))
 }
 
 // Bound trajectory searches by port capacity. A port may supply more than one item without ordering it twice.
@@ -292,7 +290,8 @@ function clearMarket(
     if (!(budget > 0)) return false
     if (offer.resale || offer.maxLanded !== undefined) {
       const cash = credit(w, to) - (locked.get(to.ownerId) ?? 0)
-      const ceiling = offer.resale?.bid ?? offer.maxLanded!
+      const ceiling =
+        offer.resale?.bid ?? offer.maxLanded! * relativeGrade(from, to, item)
       // A domestic leg draws on the same credit line on both sides.
       const allowance = from.ownerId === to.ownerId ? cash / 2 : cash
       offer.quantity = Math.min(offer.quantity, allowance / ceiling)
@@ -473,13 +472,17 @@ function clearMarket(
       if (from.bodyId === to.bodyId && !from.ring && !to.ring) continue
       if (!from.parked?.length) continue
       const ask = quote.row.ask(i)
-      if (ask >= Math.min(maxLanded, bid) || handlingRoom(w, from) <= 0)
+      const grade = relativeGrade(from, to, i)
+      if (ask >= Math.min(maxLanded * grade, bid) || handlingRoom(w, from) <= 0)
         continue
       // Only a guaranteed lower bound may rule out a route. The negotiated
       // spot price is midway between the delivered floor and the buyer's bid.
-      const grade = matchGrade(from, to, i, 1)
       const gross = 1 + tariff(w, from.ownerId, to.ownerId, i)
-      if (!grade || ((ask * gross) / grade + bid) / 2 >= maxLanded) continue
+      if (
+        !grade ||
+        (ask * gross + bid * Math.min(1, grade)) / (2 * grade) >= maxLanded
+      )
+        continue
       const key = lineKey(from, to, i)
       if (w.lines?.[key] || attempted.has(key) || agreement(w, from, to, i))
         continue
@@ -1119,7 +1122,7 @@ function makeContract(
   if (
     maxLanded !== undefined &&
     unitPrice * (1 + tariff(w, from.ownerId, to.ownerId, item)) >=
-      maxLanded * matchGrade(from, to, item, 1)
+      maxLanded * relativeGrade(from, to, item)
   )
     return
   const unitCost = from.plant.unitCost?.[item] ?? from.plant.price[item]

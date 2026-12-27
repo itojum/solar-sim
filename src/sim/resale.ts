@@ -3,7 +3,7 @@ import { START_DAY } from './core'
 import { roughFreight } from './exports'
 import { hulls, maxQuantity } from './freighter'
 import { berths, credit } from './lines'
-import { localFreight, stock, type Port } from './portQuotes'
+import { relativeGrade, localFreight, stock, type Port } from './portQuotes'
 import { products, retention } from './products'
 import { canExport } from './stability'
 import { tariff } from './tariff'
@@ -161,10 +161,7 @@ export function shippingEstimate(
   ask: number,
   gross = 1 + tariff(w, from.ownerId, to.ownerId, i),
 ) {
-  const grade = Math.min(
-    1,
-    (from.plant.quality?.[i] ?? 1) / Math.max(1, to.plant.quality?.[i] ?? 1),
-  )
+  const grade = relativeGrade(from, to, i)
   return ((ask + roughFreight(from.bodyId, to.bodyId, i)) * gross) / grade
 }
 
