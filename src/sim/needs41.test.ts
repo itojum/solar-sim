@@ -23,6 +23,10 @@ it('settles foreign service sales exactly once and stops under embargo', () => {
   b.businesses!.情報通信.workers = 0
   const x = a.serviceMarket!.情報通信,
     y = b.serviceMarket!.情報通信
+  // Isolate household exports from the previous month's settled business orders.
+  for (const base of [a, b])
+    for (const market of Object.values(base.serviceMarket!))
+      delete market.clients
   x.price = y.price
   networkServices([a, b], w)
   expect(x.exports).toBeGreaterThan(0)

@@ -1,3 +1,4 @@
+import { housingOutput } from './housing'
 import { closeBudget } from './budget'
 import { it, expect } from 'vitest'
 import { coldWorld, createWorld, step } from './index'
@@ -84,7 +85,8 @@ it('taxes delivered household goods independently of investment, unconsumed inve
   const sites = Object.values(w.bases).filter((site) => site.ownerId === f.id)
   const value = sites.reduce((sum, site) => sum + site.plant!.household!, 0)
   expect(value).toBeGreaterThan(0)
-  expect(f.accounts!.household).toBeCloseTo((value * YEAR) / 30)
+  const rent = sites.reduce((s, b) => s + housingOutput(b), 0)
+  expect(f.accounts!.household).toBeCloseTo(((value + rent) * YEAR) / 30)
   expect(f.budget!.consumption).toBeCloseTo(((value * YEAR) / 30) * 0.065)
   const p = b.plant!
   for (const site of sites) site.plant!.household = 0
@@ -92,7 +94,7 @@ it('taxes delivered household goods independently of investment, unconsumed inve
   closeAccounts(w)
   closeBudget(w)
   expect(f.accounts!.gdp).toBeGreaterThan(0)
-  expect(f.budget!.consumption).toBe(0)
+  expect(f.budget!.consumption).toBeCloseTo(0, 6)
 })
 
 it('reserves the next payroll and idle employees’ claims before paying dividends', () => {

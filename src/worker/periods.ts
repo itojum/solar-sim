@@ -1,3 +1,5 @@
+import { housingOutput } from '../sim/housing'
+import { inputs } from '../sim/clientServices'
 import { serviceOutput } from '../sim/services'
 import type { World } from '../sim/types'
 import type { Accounts, Plant } from '../sim/accounts'
@@ -182,9 +184,10 @@ export function captureClosing(w: World) {
     localFlows.push(
       serviceOutput(b) - (b.serviceSales ?? 0),
       b.businessOffice?.sales ?? 0,
-      b.businessOffice?.purchases ?? 0,
+      (b.businessOffice?.purchases ?? 0) + inputs(b),
       b.infrastructure?.publicCost ?? 0,
       b.infrastructure?.privateCost ?? 0,
+      housingOutput(b),
     )
     rows['local' + id] = localFlows
     if (b.academy) rows['academy' + id] = pick(b.academy, academy)
@@ -315,6 +318,7 @@ export function averagedWorld(w: World, { mean: r }: PeriodReport): World {
           officePurchases = 0,
           publicCost = 0,
           privateCost = 0,
+          housing = 0,
         ] = flows.slice(local.length)
         p.periodServices = {
           household: flows[0] + net,
@@ -322,6 +326,7 @@ export function averagedWorld(w: World, { mean: r }: PeriodReport): World {
           officePurchases,
           publicCost,
           privateCost,
+          housing,
         }
       }
       b.plant = p

@@ -150,9 +150,12 @@ export function calibrateOpening(w: World, coldStep?: (w: World) => void) {
     p.price = b.plant.price
     p.forecast = b.plant.forecast
     p.unitCost = b.plant.unitCost
+    p.lastBasicCost = b.plant.lastBasicCost
     p.target = b.plant.target
     target.occupations = b.occupations
     target.households = b.households
+    if (b.housing)
+      target.housing = { ...b.housing, cash: 0, imputed: 0, units: 0 }
     target.labor = b.labor
     if (target.labor) target.labor.payroll = target.labor.incomeTax = 0
     target.businesses = b.businesses
@@ -182,6 +185,7 @@ export function calibrateOpening(w: World, coldStep?: (w: World) => void) {
     target.serviceMarket = b.serviceMarket
     if (target.serviceMarket)
       for (const m of Object.values(target.serviceMarket)) {
+        delete m.clients
         m.served =
           m.remoteIn =
           m.remoteOut =
@@ -193,6 +197,7 @@ export function calibrateOpening(w: World, coldStep?: (w: World) => void) {
       }
     for (const name in target.businesses) {
       const x = target.businesses[name]
+      x.clientCost = 0
       x.delinquent =
         x.arrears =
         x.profit =

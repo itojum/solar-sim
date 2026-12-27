@@ -1,3 +1,5 @@
+import { housingOutput } from './housing'
+import { inputs } from './clientServices'
 import { deductOfficeInputs } from './businessOffice'
 import { services } from './services'
 import { partsAtHand } from './dockParts'
@@ -82,7 +84,7 @@ export function reconcile(w: World, prices: ReturnType<typeof realPrices>) {
     const books = b.businesses
     for (const name in books) {
       const x = books[name]
-      x.valueAdded = 0
+      x.valueAdded = 0 - (x.clientCost ?? 0)
       if (x.state === '閉鎖') continue
       d.payroll += (x.payroll ?? 0) * annual
       d.commercial += x.profit * annual
@@ -129,21 +131,34 @@ export function reconcile(w: World, prices: ReturnType<typeof realPrices>) {
       for (let i = 0; i < services.length; i++) {
         const name = services[i],
           m = b.serviceMarket[name]
+        if (m.clients) {
+          v[group[i]] += m.clients.supplied * prices.service[i]
+          v[3] -= m.clients.received * prices.service[i]
+        }
         v[group[i]] +=
           (m.served - m.remoteIn + m.remoteOut) *
           (m.quality ?? 1) *
           prices.service[i]
-        const receipts = (m.served - m.remoteIn) * m.price + m.remoteIncome
-        if (group[i] === 6 || group[i] === 8 || group[i] === 9)
-          knowledge += receipts
-        else service += receipts
+        const receipts =
+          (m.served - m.remoteIn) * m.price +
+          m.remoteIncome +
+          (m.clients?.sales ?? 0)
+        const net = receipts - (books?.[name]?.clientCost ?? 0)
+        if (group[i] === 6 || group[i] === 8 || group[i] === 9) knowledge += net
+        else service += net
         const x = books?.[name]
         if (x) x.valueAdded! += receipts
       }
     const research = b.academy?.spent ?? 0
     knowledge += research
     a.knowledge = knowledge * annual
-    a.services = (service + knowledge + (b.businessOffice?.sales ?? 0)) * annual
+    a.services =
+      (service +
+        knowledge +
+        housingOutput(b) +
+        (b.businessOffice?.sales ?? 0) -
+        (books?.オフィス?.clientCost ?? 0)) *
+      annual
     for (const aggregate of [f, body]) {
       aggregate.knowledge! += a.knowledge
       aggregate.services! += a.services
@@ -162,11 +177,14 @@ export function reconcile(w: World, prices: ReturnType<typeof realPrices>) {
       deductOfficeInputs(b)
       v[5] += office.outputVolume * prices.trade
       v[3] -= office.inputVolume * prices.trade
-      if (books?.オフィス) books.オフィス.valueAdded = office.sales
+      if (books?.オフィス) books.オフィス.valueAdded! += office.sales
     }
     if (infra) v[11] += infra.publicUnits * prices.infrastructure
+    v[5] += (b.housing?.units ?? 0) * prices.housing
     let output =
-      research +
+      housingOutput(b) +
+      research -
+      inputs(b) +
       (infra?.publicCost ?? 0) +
       (office?.sales ?? 0) -
       (office?.purchases ?? 0)
@@ -175,7 +193,10 @@ export function reconcile(w: World, prices: ReturnType<typeof realPrices>) {
     if (b.serviceMarket)
       for (const name of services) {
         const m = b.serviceMarket[name]
-        output += (m.served - m.remoteIn) * m.price + m.remoteIncome
+        output +=
+          (m.served - m.remoteIn) * m.price +
+          m.remoteIncome +
+          (m.clients?.sales ?? 0)
       }
     d.operating += output * annual
     const country = (f.sectors ??= zeros()),

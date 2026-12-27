@@ -216,6 +216,7 @@ export function layOutBase(x: Base): Base {
     maintenancePaid: x.maintenancePaid,
     repairs: x.repairs,
     lastInvestment: x.lastInvestment,
+    housing: x.housing,
     housingProjects: x.housingProjects,
     homesite: x.homesite,
     slipway: x.slipway,
@@ -309,6 +310,7 @@ export function layOutPlant(x: Plant): Plant {
     household: x.household,
     unitCost: x.unitCost,
     embeddedFreight: x.embeddedFreight,
+    lastBasicCost: x.lastBasicCost,
     productionCost: x.productionCost,
     productionFreight: x.productionFreight,
     halted: x.halted,
@@ -327,6 +329,8 @@ export function layOutPlant(x: Plant): Plant {
 
 export function layOutBusiness(x: Business): Business {
   const full: Full<Business> = {
+    clientCost: x.clientCost,
+    serviceCoverage: x.serviceCoverage,
     state: x.state,
     rate: x.rate,
     profit: x.profit,

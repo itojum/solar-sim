@@ -47,6 +47,7 @@ it('retains legacy research, caps migration at available beds and stops labs wit
   migrateSettlements(w)
   expect(f.tech.energy).toBe(1)
   expect(f.tech.life).toBe(4)
+  b.infrastructure!.coverage = b.housing!.condition = 1
   b.capacity = b.population + 12
   b.visitors = 5
   intervene(w, { kind: 'migration', target: b.id })

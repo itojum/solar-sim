@@ -1,3 +1,4 @@
+import { auctionHomes, housingCredit } from './housing'
 import { paymentPlan, type Payment } from './paymentPlan'
 import { processRecipe } from './products'
 import { exportStore } from './exports'
@@ -436,8 +437,11 @@ function service(w: World, f: Faction, plan: ReturnType<typeof paymentPlan>) {
       continue
     }
     if (l.home) {
-      if (!repayHomes(b, l, bank)) bank.writeOff += l.balance
-      else if (l.balance > 1e-9) {
+      if (!repayHomes(b, l, bank)) {
+        const sale = auctionHomes(b, l.balance)
+        bank.cash += sale
+        bank.writeOff += l.balance - sale
+      } else if (l.balance > 1e-9) {
         bank.loans += l.balance
         bank.book[count++] = l
       }
@@ -1051,7 +1055,14 @@ export function homeCredit(b: Base, f: Faction) {
   const limit =
     (0.1 * income * YEAR) / 30 / (bank.rate + 1 / mortgageYears) -
     (old?.balance ?? 0)
-  return Math.max(0, Math.min(limit, lendingRoom(f) * (1 - bank.stress)))
+  return Math.max(
+    0,
+    Math.min(
+      limit,
+      housingCredit(b, old?.balance ?? 0),
+      lendingRoom(f) * (1 - bank.stress),
+    ),
+  )
 }
 export function borrowForHomes(b: Base, f: Faction, amount: number) {
   advance(f, (l) => !!l.home && l.base === b.id, {

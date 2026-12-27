@@ -20,6 +20,7 @@ export type BusinessOffice = {
   exports: number
   outputVolume: number
   inputVolume: number
+  extra?: number
   pending?: number
   requests?: Record<string, number>
 }
@@ -43,6 +44,7 @@ function blank(): BusinessOffice {
 // The regional pooling ledger never owns or settles these orders itself.
 export function openOfficeBook(b: Base) {
   if (b.businessOffice) {
+    b.businessOffice.extra = 0
     b.businessOffice.pending = 0
     b.businessOffice.requests = undefined
   }
@@ -126,8 +128,10 @@ export function clearOffices(w: World, bases: Base[], supplies: number) {
   for (const b of bases) {
     const pending = b.businessOffice?.pending
     if (pending == null) continue
+    const extra = b.businessOffice?.extra ?? 0
     const requests = b.businessOffice?.requests
     const o = (b.businessOffice = blank())
+    o.extra = extra
     o.requests = requests
     o.demand = pending
     const x = b.businesses?.オフィス
@@ -162,7 +166,7 @@ export function clearOffices(w: World, bases: Base[], supplies: number) {
       post(h.b, b, delivered)
     }
     // The unused allowance still goes to local contractors/rents as before.
-    payLocals(b, o.demand - o.purchases)
+    payLocals(b, (o.demand - o.purchases) * (1 - (o.extra ?? 0) / o.demand))
   }
   for (const b of staffed) {
     const x = b.businesses!.オフィス,

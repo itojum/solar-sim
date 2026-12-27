@@ -109,6 +109,8 @@ export type RecoveryShare = {
   amount: number
 }
 export type Business = {
+  clientCost?: number
+  serviceCoverage?: number
   recoveryShares?: RecoveryShare[]
   valueAdded?: number
   delinquent?: number
@@ -307,6 +309,7 @@ export type Base = {
     industryAdded?: number
     capacityAdded: number
   }
+  housing?: import('./housing').Housing
   housingProjects?: number
   // Homes are built alongside the public works at a colony.
   homesite?: Base['construction']

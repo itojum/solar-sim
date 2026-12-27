@@ -1,3 +1,4 @@
+import { housingOutput } from './housing'
 import { publicAssignments } from './occupations'
 import { renewPrices } from './priceTerms'
 import { worksWeight } from './regionalPolicy'
@@ -125,6 +126,7 @@ export function closeBudget(w: World, updatePrices = true) {
   function domestic(f: World['factions'][string]) {
     const homes = sites[f.id] ?? []
     const a = f.accounts!
+    let rent = 0
     let premiums = 0,
       payouts = 0,
       pressure = 0,
@@ -139,6 +141,7 @@ export function closeBudget(w: World, updatePrices = true) {
       force = 0,
       jobless = 0
     for (const b of homes) {
+      rent += housingOutput(b) / dt
       research += (b.academy?.spent ?? 0) / dt
       allocation += (b.academy?.allowance ?? 0) / dt
       subsidy += (b.subsidy ?? 0) / dt
@@ -158,7 +161,7 @@ export function closeBudget(w: World, updatePrices = true) {
     const unemployment = force ? jobless / force : 0
     if (updatePrices) renewPrices(f, unemployment)
     const corporate = taxes[f.id] ?? 0
-    const consumption = consumptionRate * (a.household ?? 0)
+    const consumption = consumptionRate * Math.max(0, (a.household ?? 0) - rent)
     const customs = a.customs
     const revenue = premiums + income + corporate + consumption + customs
     const last = f.budget
