@@ -22,6 +22,31 @@ import { reviewBusiness } from './turnaround'
 import { invest } from './investment'
 import type { Base, Business, World, Faction } from './types'
 
+// A synchronous study can observe individual draws before they are pooled.
+// Never retain diagnostics in a world, loan or save.
+export type CargoAudit = {
+  unrestricted: boolean
+  draw: (
+    loan: object,
+    b: Base,
+    name: string,
+    amount: number,
+    plan?: Map<number, Payment>,
+  ) => void
+  settle: (loan: object, amount: number, loss: boolean) => void
+  shortage: (b: Base, name: string) => void
+}
+let audit: CargoAudit | undefined
+export function withCargoAudit<T>(observer: CargoAudit, run: () => T): T {
+  const previous = audit
+  audit = observer
+  try {
+    return run()
+  } finally {
+    audit = previous
+  }
+}
+
 type Loan = {
   // For export pits, which go to the bank if the firm cannot pay.
   pit?: boolean
@@ -476,9 +501,10 @@ function service(w: World, f: Faction, plan: ReturnType<typeof paymentPlan>) {
       continue
     }
     if (l.cargo) {
-      if (!collectCargo(b, x, l, bank, b && plan.get(b)))
+      if (!collectCargo(b, x, l, bank, b && plan.get(b))) {
         bank.writeOff += l.balance
-      else if (l.balance > 1e-9) {
+        audit?.settle(l, l.balance, true)
+      } else if (l.balance > 1e-9) {
         bank.loans += l.balance
         bank.book[count++] = l
       }
@@ -917,7 +943,7 @@ function advance(f: Faction, find: (l: Loan) => boolean, fresh: Loan) {
   lend(f, fresh.balance)
   if (!old) {
     bank.book.push(fresh)
-    return
+    return fresh
   }
   old.rate =
     (old.rate * old.balance + fresh.rate * fresh.balance) /
@@ -925,6 +951,7 @@ function advance(f: Faction, find: (l: Loan) => boolean, fresh: Loan) {
   old.balance += fresh.balance
   if (fresh.term) old.term = Math.max(old.term ?? 16, fresh.term)
   old.principal = old.balance
+  return old
 }
 const contract = (b: Base, bank: Bank, name: string, amount: number): Loan => ({
   name,
@@ -1419,6 +1446,7 @@ export function advanceCargo(
     )
     x.reserves -= paid
     old.balance = balance -= paid
+    if (paid) audit?.settle(old, paid, false)
     bank.cash += paid
     bank.loans -= paid
   }
@@ -1443,15 +1471,21 @@ export function advanceCargo(
     }
     const amount = Math.min(
       need,
-      available - balance,
+      (audit?.unrestricted ? limit : available) - balance,
       emergency - balance,
       // Repeated draws share one exposure limit per workplace. A fall in
       // bank equity restricts new draws without accelerating existing debt.
       0.25 * bank.equity - balance,
       firmLimit(f) * (1 - bank.stress),
     )
+    if (need > Math.max(0, amount) + 1e-9)
+      audit?.shortage(b, name)
     if (amount > 0) {
-      advance(f, mine, { ...contract(b, bank, name, amount), cargo: true })
+      const loan = advance(f, mine, {
+        ...contract(b, bank, name, amount),
+        cargo: true,
+      })
+      audit?.draw(loan, b, name, amount, payments?.get(b))
       x.reserves += amount
       balance += amount
     }
@@ -1480,6 +1514,7 @@ export function settleEstate(
   const debt = loan ? Math.min(amount - wages, loan.balance) : 0
   if (loan && debt > 0) {
     loan.balance -= debt
+    audit?.settle(loan, debt, false)
     bank!.cash += debt
     bank!.loans -= debt
     x.advanced = loan.balance > 1e-9 ? loan.balance : undefined
@@ -1512,6 +1547,7 @@ export function repayCargo(
   const paid = Math.min(received, loan.balance, cash.reserves)
   cash.reserves -= paid
   loan.balance -= paid
+  if (paid) audit?.settle(loan, paid, false)
   bank.cash += paid
   bank.loans -= paid
   x.advanced = loan.balance > 1e-9 ? loan.balance : undefined
