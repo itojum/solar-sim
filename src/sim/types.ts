@@ -143,6 +143,12 @@ export type Business = {
   // Wages a closed firm still owes, payable from its cargoes when they land.
   wageClaim?: number
   investor?: string
+  turnaround?: {
+    kind: '追加出資' | '事業買収' | '破産清算' | '新規参入'
+    day: number
+    amount: number
+    expected?: number
+  }
   // Work cells bought to cover posts nobody fills: units in service, book value,
   // and the fraction of posts they cover.
   robots?: { units: number; value: number; share: number }

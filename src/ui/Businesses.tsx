@@ -623,6 +623,15 @@ export function BusinessDetail({
         <span>
           再投資・出資 <b>{money(e?.reinvested)}</b>
         </span>
+        {e?.turnaround && (
+          <span>
+            {date(e.turnaround.day)} {e.turnaround.kind}
+            {e.turnaround.amount > 0 && <b> {money(e.turnaround.amount)}</b>}
+            {e.turnaround.expected != null && (
+              <> （審査時の月間見込利益 {money(e.turnaround.expected)}）</>
+            )}
+          </span>
+        )}
         {e?.investor && (
           <span>
             出資元 <b>{e.investor}</b>

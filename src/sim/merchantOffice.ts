@@ -47,7 +47,7 @@ export function planOffice(b: Base, day: number) {
   }
   if (work > 0 || o.posts || Object.keys(b.oreLots ?? {}).length) {
     o.posts = Math.max(1, Math.ceil(work / 15))
-    if (x?.state === '閉鎖') {
+    if (x?.state === '閉鎖' && x.turnaround?.kind !== '破産清算') {
       x.state = '稼働'
       x.closedDay = undefined
       x.rate = 1
@@ -59,6 +59,7 @@ export function planOffice(b: Base, day: number) {
 // office can still handle urgent transactions; only scheduled buying slows.
 export function procurementShare(b: Base) {
   const x = b.businesses?.商社
+  if (x?.turnaround?.kind === '破産清算') return 0
   if (!b.office?.posts || !x?.jobs || b.unmanned) return 1
   return 0.25 + 0.75 * Math.min(1, (x.workers ?? 0) / x.jobs)
 }
@@ -74,7 +75,9 @@ export function payOffice(b: Base, sales: number) {
   const due = x.payroll ?? 0
   const owed = x.arrears ?? 0
   const cash = Math.max(0, b.merchants ?? 0)
-  const paid = Math.min(due + owed, cash)
+  const support = Math.min(x.reserves, Math.max(0, due + owed - cash))
+  x.reserves -= support
+  const paid = Math.min(due + owed, cash + support)
   x.disbursed = paid
   x.arrears = Math.max(0, due + owed - paid)
   x.delinquent = x.arrears ? (x.delinquent ?? 0) + 1 : 0
@@ -89,13 +92,14 @@ export function payOffice(b: Base, sales: number) {
       )
   }
   // Rent is a transfer to local owners, subordinate to back pay.
-  row.rent = Math.min(cash - paid, o.posts * 0.015)
-  b.merchants = (b.merchants ?? 0) - paid - row.rent
+  row.rent = Math.min(cash + support - paid, o.posts * 0.015)
+  b.merchants = (b.merchants ?? 0) + support - paid - row.rent
   if (row.rent) b.dividends = (b.dividends ?? 0) + row.rent
   x.newHire = false
   x.revenue = row.sales
   x.cost = row.purchases + row.imports + due + row.rent
   x.profit = x.revenue - x.cost
+  x.losses = x.profit < 0 ? x.losses + 1 : 0
   x.reason = '仕入れ・輸出入の契約と決済'
   x.method = '貿易事務'
 }
