@@ -266,8 +266,13 @@ export function clearRuins(b: Base, day: number) {
       isRuin(b.businesses[name], day) &&
       factoryItems(name)[0] >= firstPlant &&
       !b.factoryProjects?.some((project) => project.name === name)
-    )
+    ) {
+      // The port paid the customer at refund time. Only write down the
+      // remaining claim here, even if the merchant office is now closed.
+      const due = b.businesses[name].merchantDue ?? 0
+      if (due > 0) b.merchantRefundLoss = (b.merchantRefundLoss ?? 0) + due
       delete b.businesses[name]
+    }
 }
 export function developFactories(w: World, b: Base, f: Faction) {
   clearRuins(b, w.day)

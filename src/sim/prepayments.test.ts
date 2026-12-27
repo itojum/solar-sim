@@ -1,4 +1,5 @@
 import { commission } from './investment'
+import { clearRuins } from './industrialPolicy'
 import { buyForExport, reviewOreLots } from './warehouse'
 import { sellOutput } from './sales'
 import { settleCash } from './business'
@@ -695,13 +696,21 @@ it('passes a refund debt to the reopened plant without paying it twice', () => {
   dueAgreements(w)
   x.state = '閉鎖'
   x.wageClaim = 2
-  commission(w, from, w.factions[from.ownerId], {
+  x.closedDay = w.day - 41 * YEAR
+  const project = {
     name: '製鋼所',
     investment: 30,
     months: 1,
     progress: 1,
     cost: { food: 0, fuel: 0, energy: 0, water: 0, metal: 0 },
-  })
+  }
+  from.factoryProjects = [project]
+  clearRuins(from, w.day)
+  expect(from.merchantRefundLoss).toBeUndefined()
+  commission(w, from, w.factions[from.ownerId], project)
+  from.factoryProjects = []
+  clearRuins(from, w.day)
+  expect(from.merchantRefundLoss).toBeUndefined()
   const successor = from.businesses!.製鋼所
   expect(successor.merchantDue).toBe(25)
   expect(successor.arrears).toBe(2)
@@ -715,4 +724,64 @@ it('passes a refund debt to the reopened plant without paying it twice', () => {
   expect(successor.reserves).toBeCloseTo(cash - 25)
   expect(from.merchants).toBe(0)
   expect(successor.merchantDue).toBeUndefined()
+})
+
+it.each([0, 10, 25])(
+  'writes off only the unpaid guarantee after recovering %i',
+  (paid) => {
+    const { w, a, from, to, x } = pair()
+    ordersByPort(w)
+    x.reserves = 5
+    a.misses = 6
+    dueAgreements(w)
+    expect(x.merchantDue).toBe(25)
+    x.reserves = paid
+    repayMerchants(from, x, x)
+    x.state = '閉鎖'
+    x.closedDay = w.day
+    clearRuins(from, w.day + 39 * YEAR)
+    expect(from.merchantRefundLoss).toBeUndefined()
+    // Old saves have no loss counter. Load one before clearance.
+    const copy = structuredClone(w)
+    delete copy.bases[from.id].merchantRefundLoss
+    layOutWorld(copy)
+    const b = copy.bases[from.id]
+    const owner = copy.factions[b.ownerId]
+    const bank = (owner.bank = openBank())
+    const before = structuredClone({ bank, accounts: owner.accounts })
+    const cash = b.merchants
+    expect(cash).toBe(paid - 25)
+    const day = copy.day + 41 * YEAR
+    clearRuins(b, day)
+    expect(b.businesses!.製鋼所).toBeUndefined()
+    expect(25).toBe(paid + (b.merchantRefundLoss ?? 0))
+    if (paid === 25) expect(b.merchantRefundLoss).toBeUndefined()
+    expect(b.merchants).toBe(cash)
+    expect(copy.bases[to.id].merchants).toBe(1000)
+    expect({ bank, accounts: owner.accounts }).toEqual(before)
+    const loaded = structuredClone(copy)
+    layOutWorld(loaded)
+    const port = loaded.bases[b.id]
+    clearRuins(port, day + 30)
+    expect(port.merchantRefundLoss).toBe(b.merchantRefundLoss)
+    expect(port.merchants).toBe(cash)
+  },
+)
+
+it('adds multiple write-offs to the same port without clearing a living borrower', () => {
+  const { w, from, x } = pair()
+  from.merchantRefundLoss = 7
+  x.merchantDue = 3
+  for (const name of ['銅鉱山', '船体部材工場'])
+    from.businesses![name] = {
+      ...x,
+      state: '閉鎖',
+      closedDay: w.day - 41 * YEAR,
+      merchantDue: 4,
+    }
+  clearRuins(from, w.day)
+  clearRuins(from, w.day)
+  expect(from.merchantRefundLoss).toBe(15)
+  expect(from.businesses!.製鋼所.merchantDue).toBe(3)
+  expect(from.merchants).toBe(0)
 })
