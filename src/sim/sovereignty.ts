@@ -10,7 +10,23 @@ import { mergeBudget } from './budget'
 // A one-year exponential average of actual payments, annualized. Include
 // imports and exports and ignore failed contracts, open orders and tariffs.
 // The short public deal feed is truncated and cannot serve as the ledger.
+type Review = {
+  receipts(w: World): void
+  alternative(w: World, country: Faction, partner: string): boolean
+  decision(kind: string, source: string, country: Faction): void
+}
+let study: Review | undefined
+export function withReview(observer: Review, run: () => void) {
+  const old = study
+  try {
+    study = observer
+    run()
+  } finally {
+    study = old
+  }
+}
 export function updateBilateralTrade(w: World) {
+  study?.receipts(w)
   for (const id in w.factions) {
     const book = w.factions[id].bilateral
     if (!book) continue
@@ -284,6 +300,7 @@ export function changeSovereignty(
   let text = ''
   if (kind === 'liberate') {
     if (a.overlordId !== b.id) return false
+    study?.decision(kind, source, a)
     a.overlordId = undefined
     a.subjectSince = undefined
     text = b.name + 'の属国だった' + a.name + 'が主権を回復'
@@ -308,6 +325,7 @@ export function changeSovereignty(
         evaluation.acceptance +
         '点）'
     } else {
+      study?.decision(kind, source, a)
       a.overlordId = b.id
       a.subjectSince = w.day
       w.relations[key] = forced ? 12 : Math.max(65, evaluation.trust)
@@ -445,6 +463,7 @@ export function reviewSovereignty(w: World) {
         partner = id
       }
     }
+    if (a.parentId && study?.alternative(w, a, partner)) continue
     if (partner) changeSovereignty(w, 'vassalize', a.id, partner, 'ai')
   }
 }
