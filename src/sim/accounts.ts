@@ -1,3 +1,4 @@
+import { closeOccupations, schoolYear } from './occupations'
 import { merchantFlow } from './merchantOffice'
 import { reviewOreLots } from './warehouse'
 import { layOutPlant } from './shapes'
@@ -38,14 +39,14 @@ import { consumerIndex, postCpi } from './cpi'
 import { collectTradePeriod } from './dutyPolicy'
 import { reviewBasics, settleBasics } from './basicFacilities'
 import { allocateSubsidies } from './subsidies'
-import { recruit, renewShifts } from './labor'
+import { accumulateTraining, recruit, renewShifts } from './labor'
 import { refresh } from './economy'
 import { reviewFactories } from './industrialPolicy'
 import { reviewYard } from './yardBusiness'
 import { registerFactories } from './factories'
 import { initializeCosts, receiveCost, updateProductionCost } from './costing'
 import { tariff } from './tariff'
-import { resources, YEAR } from './core'
+import { resources, YEAR, START_DAY } from './core'
 import {
   domestic,
   manufacture,
@@ -391,6 +392,7 @@ function produce(w: World, cycle: number) {
         b.works.condition = Math.max(0, b.works.condition - 0.005)
         b.works.orbitalMW = b.works.ringSeats = b.works.localControl = 0
       }
+      b.occupations = undefined
       b.plant = undefined
       b.meter = undefined
       b.households = undefined
@@ -428,6 +430,7 @@ function produce(w: World, cycle: number) {
     else prepareHouseholds(market, domestic, owner)
     for (const b of sites) {
       const automation = localTech(b, owner).automation
+      accumulateTraining(b, (w.day - START_DAY) % 90 === 0)
       if (reviewNow(b, w.day, cycle)) recruit(b, automation)
       else renewShifts(b, automation)
       fundUntilPayment(b, owner)
@@ -582,6 +585,8 @@ export function closeAccounts(w: World) {
     f.residents! += a.residents
     body.residents! += a.residents
     if (!p) continue
+    closeOccupations(b)
+    if ((w.day - START_DAY) % 360 === 0) schoolYear(b)
     recordVolumes(w, b)
     for (let i = 0; i < products.length; i++) {
       if (p.made[i] === 0 && p.inputs[i] === 0) continue
@@ -592,7 +597,9 @@ export function closeAccounts(w: World) {
     const services = (serviceOutput(b) + (b.academy?.spent ?? 0)) * annual
     a.gross += services
     a.real += serviceVolume(b, prices.service, prices.research) * annual
-    a.household = b.unmanned ? 0 : (p.household ?? 0) * annual
+    a.household = b.unmanned
+      ? 0
+      : ((p.household ?? 0) + (b.occupations?.inKind ?? 0)) * annual
     if (b.serviceMarket)
       for (const name of sectors) {
         const m = b.serviceMarket[name]

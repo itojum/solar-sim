@@ -27,6 +27,7 @@
 | [資源と産業](resources-and-industry.md) | 40品目、工場、生産、施設の採算、電力 |
 | [貿易と物流](trade-and-logistics.md) | 市場価格、供給契約、定期航路、造船、物流の復旧 |
 | [家計・雇用・金融](economy.md) | GDP、物価、家計、サービス、賃金、銀行 |
+| [職業と教育](occupations.md) | 職種別人員、資格、採用と再訓練 |
 | [財政](government-finance.md) | 税、予算、国債、補助金、医療保険、属国との送金 |
 
 ### 国家と技術

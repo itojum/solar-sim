@@ -1,3 +1,4 @@
+import { publicAssignments } from './occupations'
 import { renewPrices } from './priceTerms'
 import { worksWeight } from './regionalPolicy'
 import { claimBooks, settlePensions } from './pension'
@@ -368,6 +369,11 @@ export function closeBudget(w: World, updatePrices = true) {
           (unit * defenseWeight + unit * infrastructureWeight) *
           share *
           (1 - procurementShare)
+        publicAssignments(
+          b,
+          b.publicPay,
+          defenseWeight / Math.max(1e-9, defenseWeight + infrastructureWeight),
+        )
         award(
           b,
           unit * defenseWeight * share,

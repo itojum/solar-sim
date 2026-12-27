@@ -1,3 +1,4 @@
+import { closeOccupations } from './occupations'
 import type { Equipment } from './methods'
 import { invalidateBases } from './baseIndex'
 import type { Plant } from './accounts'
@@ -158,6 +159,7 @@ export function layOutBase(x: Base): Base {
     grid: x.grid,
     works: x.works,
     climate: x.climate,
+    occupations: x.occupations,
     academy: x.academy,
     equipment: x.equipment,
     methodHistory: x.methodHistory,
@@ -427,5 +429,6 @@ export function layOutWorld(w: World) {
     if (b.plant) b.plant = Object.assign(layOutPlant(b.plant), b.plant)
     relay(b.businesses, layOutBusiness)
     relay(b.equipment, layOutEquipment)
+    if (!b.occupations && b.labor) closeOccupations(b)
   }
 }

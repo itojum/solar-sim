@@ -120,6 +120,7 @@ export function reconcile(w: World, prices: ReturnType<typeof realPrices>) {
       d.receivables += (p.unpaid?.[i] ?? 0) * p.price[i] * annual
       stocks[i] = held
     }
+    d.receivables -= (b.occupations?.inKind ?? 0) * annual
     if (b.serviceMarket)
       for (let i = 0; i < services.length; i++) {
         const name = services[i],
