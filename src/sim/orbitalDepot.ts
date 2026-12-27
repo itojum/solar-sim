@@ -1,3 +1,4 @@
+import { reviewInvestment, type OrbitInvestment } from './orbitalInvestment'
 import { reviewOrbit, type OrbitHabitat } from './orbitalHabitat'
 import { empty, resources } from './core'
 import { localFaction } from './localTech'
@@ -8,6 +9,7 @@ import { canExport } from './stability'
 import type { Base, Goods, World } from './types'
 
 export type OrbitalDepot = {
+  investment?: OrbitInvestment
   habitat?: OrbitHabitat
   retired?: boolean
   builderId: string
@@ -152,5 +154,6 @@ export function advanceOrbitalDepots(w: World) {
       d.serviceUntil = w.day + 30
     }
     if (d.habitat) reviewOrbit(w, d, port)
+    if (d.investment) reviewInvestment(w, d, port)
   }
 }
