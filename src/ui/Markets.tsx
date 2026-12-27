@@ -96,7 +96,12 @@ export function Markets({ save, body, openBase, openShip }: Props) {
     (s) =>
       (s.quote || s.contract) &&
       s.route &&
-      (s.route.from === body || s.route.to === body),
+      (s.route.from === body ||
+        s.route.to === body ||
+        s.parcels?.some((p) => p.stop?.route.to === body) ||
+        (s.contract?.loadedDay != null &&
+          s.originId &&
+          w.bases[s.originId]?.bodyId === body)),
   )
   const voyages = usePages(ships, '交易便')
   if (!m) return <p className="an-note">取引可能な市場がありません。</p>
