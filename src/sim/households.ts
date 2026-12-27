@@ -135,6 +135,45 @@ const months = [1.8, 3, 0.5, 1.25]
 export function usage(b: Base, i: number) {
   return retail[i] * (b.households?.basicScale ?? 1)
 }
+// A group with no remaining members cannot own liquid assets. Divide them
+// locally without changing the issuer of bank units or retitling contracts.
+export function redistributeEmptyGroups(h: Households, closing: boolean) {
+  for (const src of h.groups) {
+    if (src.population > 0) continue
+    let people = 0
+    for (const g of h.groups) people += g.population
+    if (!(people > 0)) return
+    for (const dst of h.groups) {
+      if (!(dst.population > 0)) continue
+      const share = dst.population / people
+      dst.savings += src.savings * share
+      for (const id in src.fundUnits) {
+        const units = (dst.fundUnits ??= {})
+        units[id] = (units[id] ?? 0) + src.fundUnits[id] * share
+      }
+      // Regional deliveries and contract payments can post after ordering.
+      if (closing) {
+        dst.capitalIncome =
+          (dst.capitalIncome ?? 0) + (src.capitalIncome ?? 0) * share
+        dst.dividends += src.dividends * share
+        dst.wages += src.wages * share
+        dst.support += src.support * share
+        dst.spent += src.spent * share
+        dst.essential += src.essential * share
+        dst.optional += src.optional * share
+        dst.serviceOrder =
+          (dst.serviceOrder ?? 0) + (src.serviceOrder ?? 0) * share
+      }
+    }
+    src.savings = 0
+    delete src.fundUnits
+    if (closing) {
+      src.capitalIncome = src.dividends = src.wages = src.support = 0
+      src.spent = src.essential = src.optional = src.serviceOrder = 0
+    }
+  }
+}
+
 function cohorts(b: Base, h: Households) {
   const force = Math.min(
     b.population,
@@ -214,6 +253,7 @@ export function openResidents(b: Base, owner?: Faction) {
   if (owner) openInsurance(b, owner)
   diffuse(b, h)
   cohorts(b, h)
+  redistributeEmptyGroups(h, false)
   const opening = fresh ? (consumerIndex(b) / 100) * openingEarnings(b) : 1
   const staff = h.groups[0].population + h.groups[1].population
   const pensionSupport = Math.min(
@@ -363,6 +403,11 @@ export function ordersFor(
     1 - (b.insurance?.coverage ?? 0) * (b.insurance?.benefit ?? 0)
   for (let i = 0; i < 4; i++) {
     const g = h.groups[i]
+    if (!g.population) {
+      g.essential = g.optional = g.durableOrder = g.serviceOrder = 0
+      g.reserveTarget = 0
+      continue
+    }
     const share = g.population / b.population
     const cash = g.savings / tax
     const basic = Math.min(cash, bill * share)
