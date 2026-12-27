@@ -1,3 +1,4 @@
+import { companyStats } from './company-stats.mjs'
 // Read just the three world totals at a closing. No history or trade scan.
 function closingValues(world) {
   const cr = world.usdPerCr ?? 1
@@ -163,6 +164,8 @@ export function snapshot(world, year, names = {}) {
         if (draw.late) row.overdueImports += draw.amount * cr
     }
   }
+  const firms = companyStats(world)
+  if (firms) row.firms = firms
   return row
 }
 
@@ -274,6 +277,15 @@ export function statisticsReport(seed, base, head) {
   return [
     '### シード ' + seed + ' の統計（比較元 → 変更後）',
     '金額は兆Cr。表示桁で同じ値は1つだけ表示。食料不足は目標の25%未満の有人拠点数。',
+    ...pairs
+      .filter(([, b]) => b.firms)
+      .map(
+        ([a, b]) =>
+          'Firms ' +
+          b.year +
+          ' ' +
+          JSON.stringify({ base: a.firms, head: b.firms }),
+      ),
     trend(metrics.slice(0, 6)),
     trend(metrics.slice(6, 12)),
     trend(metrics.slice(12, 17)),

@@ -448,7 +448,7 @@ function operatingRestriction(
       ? 1
       : shop.state === '閉鎖'
         ? 0
-        : Math.min(1, Math.max(0, shop.rate)) * efficiency
+        : Math.min(1, Math.max(0, shop.rate)) * efficiency * (b.plots?.[name]?.active ?? 1)
 }
 
 export function siteRestriction(

@@ -212,6 +212,7 @@ export type FactoryProject = {
   standing?: number
 }
 export type Base = {
+  plots?: Record<string, import('./plots').Workshop>
   operationBatch?: import('./operationBatch').OperationBatch
   // Live view only: frames carry this in place of the whole plant.
   larder?: { kept: number; use: number }
