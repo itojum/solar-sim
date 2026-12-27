@@ -1,11 +1,12 @@
 import type { Base } from './types'
 import { clamp } from './core'
-import { livingGoods } from './households'
+import { livingGoods, livingScore } from './households'
 
 // Descriptive index only. Each constituent already affects the economy,
 // so feeding this aggregate into growth or unrest would double count it.
 export function livingStandard(bases: Base[]) {
-  let residents = 0,
+  let score = 0,
+    residents = 0,
     essentials = 0,
     goods = 0,
     demand = 0,
@@ -20,30 +21,35 @@ export function livingStandard(bases: Base[]) {
     const n = b.population
     if (b.unmanned || b.status === 'abandoned' || !(n > 0)) continue
     residents += n
+    let pay = 0
     const l = b.labor
     // Household earning power is net real pay per participant. Use the
     // original basket weights until the first payroll has been settled.
-    if (b.households) income += n * b.households.income
+    if (b.households) pay = b.households.income
     else if (l && l.force) {
       const net =
         (l.payroll - l.incomeTax - (b.insurance?.premiums ?? 0)) /
         Math.max(1, l.contractedWorkers ?? l.paidWorkers ?? l.employed)
-      income += n * clamp(((1 - l.unemployment) * net) / l.reference, 1)
+      pay = clamp(((1 - l.unemployment) * net) / l.reference, 1)
     } else
-      income +=
-        n *
-        (0.5 * clamp(b.basicCoverage ?? 1, 1) +
-          0.25 * clamp(b.welfare ?? b.plant?.welfare ?? 1, 1) +
-          0.25 * clamp(b.capacity / (n + (b.visitors ?? 0)), 1))
+      pay =
+        0.5 * clamp(b.basicCoverage ?? 1, 1) +
+        0.25 * clamp(b.welfare ?? b.plant?.welfare ?? 1, 1) +
+        0.25 * clamp(b.capacity / (n + (b.visitors ?? 0)), 1)
 
-    essentials +=
-      n * (b.households?.realized ?? 1) * clamp(b.basicCoverage ?? 1, 1)
-    goods +=
-      n *
-      livingGoods(
-        b.welfare ?? b.plant?.welfare ?? 1,
-        b.households?.serviceCoverage,
-      )
+    const basic = (b.households?.realized ?? 1) * clamp(b.basicCoverage ?? 1, 1)
+    const basket = livingGoods(
+      b.welfare ?? b.plant?.welfare ?? 1,
+      b.households?.serviceCoverage,
+    )
+    const homes = clamp(b.capacity / (n + (b.visitors ?? 0)), 1)
+    const condition = clamp((1 - b.damage) * (b.maintenancePaid ?? 1), 1)
+    score += n * livingScore(basic, basket, homes, condition, pay)
+    income += n * pay
+    essentials += n * basic
+    goods += n * basket
+    housing += n * homes
+    equipment += n * condition
     const target = b.households?.aspirations
     if (target && b.households?.serviceCoverage != null) {
       covered += n
@@ -52,8 +58,6 @@ export function livingStandard(bases: Base[]) {
       tech += target.technology * n
       service += b.households.serviceCoverage * n
     }
-    housing += n * clamp(b.capacity / (n + (b.visitors ?? 0)), 1)
-    equipment += n * clamp((1 - b.damage) * (b.maintenancePaid ?? 1), 1)
   }
   if (!residents) return
   return {
@@ -65,13 +69,7 @@ export function livingStandard(bases: Base[]) {
           service: service / covered,
         }
       : undefined,
-    score:
-      (35 * essentials +
-        25 * goods +
-        10 * housing +
-        10 * equipment +
-        20 * income) /
-      residents,
+    score: score / residents,
     income: income / residents,
     essential: essentials / residents,
     goods: goods / residents,

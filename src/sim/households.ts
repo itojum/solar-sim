@@ -114,6 +114,30 @@ export function livingGoods(goodCoverage: number, serviceCoverage?: number) {
     ? goods
     : goods * 0.4 + 0.6 * unit(serviceCoverage)
 }
+// Essential access determines how much of the other amenities is usable.
+export function livingScore(
+  essential: number,
+  goods: number,
+  housing: number,
+  equipment: number,
+  income: number,
+) {
+  return (
+    essential * (35 + 25 * goods + 10 * housing + 10 * equipment + 20 * income)
+  )
+}
+function cohortScore(b: Base, realized: number, purchasing: number) {
+  return livingScore(
+    realized * unit(b.basicCoverage ?? 1),
+    livingGoods(
+      b.welfare ?? b.plant?.welfare ?? 1,
+      b.households?.serviceCoverage,
+    ),
+    unit(b.capacity / (b.population + (b.visitors ?? 0))),
+    unit((1 - b.damage) * (b.maintenancePaid ?? 1)),
+    purchasing,
+  )
+}
 const servicePerResident = 0.028
 const usefulLife = 96 // 30-day periods
 const initialStock = [7, 12, 4, 6]
@@ -488,7 +512,7 @@ export function netPayroll(b: Base) {
 export function settleHouseholds(
   b: Base,
   regionalPay?: number,
-  coverage = livingServices(b),
+  sites?: Base[],
 ) {
   const h = b.households,
     l = b.labor,
@@ -525,6 +549,20 @@ export function settleHouseholds(
   const floor = 0.03 * cpi
   const target = h.aspirations?.factor ?? 1
   const desiredIncome = floor * (1 + 0.65 * target)
+  let coverage = livingServices(b)
+  if (sites) {
+    let covered = 0,
+      residents = 0
+    for (const site of sites) {
+      const local = livingServices(site)
+      site.households!.serviceCoverage = local
+      if (local != null) {
+        covered += local * site.population
+        residents += site.population
+      }
+    }
+    if (residents) coverage = covered / residents
+  }
   // Keep the spending proxy only for settlements without visit records.
   h.serviceCoverage =
     coverage ??
@@ -532,7 +570,9 @@ export function settleHouseholds(
       (service + (b.insurance?.payouts ?? 0)) /
         (b.population * cpi * servicePerResident * target),
     )
-  const goods = livingGoods(p.welfare ?? b.welfare ?? 1, h.serviceCoverage)
+  if (sites)
+    for (const site of sites)
+      site.households!.serviceCoverage ??= h.serviceCoverage
   let poverty = 0,
     variance = 0,
     mean = 0,
@@ -591,12 +631,15 @@ export function settleHouseholds(
       ? unit(g.spent / (g.population * floor * tax))
       : 0
     h.realized += share * realized
-    g.standard =
-      20 * purchasing +
-      35 * realized * unit(b.basicCoverage ?? 1) +
-      25 * goods +
-      10 * unit(b.capacity / (b.population + (b.visitors ?? 0))) +
-      10 * unit((1 - b.damage) * (b.maintenancePaid ?? 1))
+    g.standard = cohortScore(b, realized, purchasing)
+    // A shared family budget does not move water or care between cities.
+    if (sites)
+      for (const site of sites)
+        site.households!.groups[i].standard = cohortScore(
+          site,
+          realized,
+          purchasing,
+        )
   }
   for (let i = 0; i < 4; i++)
     for (let j = 0; j < i; j++)

@@ -26,9 +26,13 @@ it('weights quality of life by actual residents and does not grade empty facilit
     damage: 1,
   }
   expect(livingStandard([a])?.score).toBe(100)
-  expect(livingStandard([a, b])?.score).toBeCloseTo(30.625)
+  expect(livingStandard([{ ...a, basicCoverage: 0 }])?.score).toBe(0)
+  expect(
+    livingStandard([{ ...a, basicCoverage: 0.5 }])!.score,
+  ).toBeLessThanOrEqual(50)
+  expect(livingStandard([a, b])?.score).toBeCloseTo(25)
   expect(livingStandard([{ ...b, unmanned: true }])).toBeUndefined()
-  expect(renderToStaticMarkup(<Living bases={[a, b]} />)).toContain('30.6')
+  expect(renderToStaticMarkup(<Living bases={[a, b]} />)).toContain('25.0')
 })
 it('shows the active ruler, waiting period, and successor even after a save round trip', () => {
   const w = createWorld(2026),
