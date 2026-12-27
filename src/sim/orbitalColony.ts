@@ -4,6 +4,7 @@ import { empty, record, resources } from './core'
 import { localTech } from './localTech'
 import {
   buildOrbitalDepot,
+  leavesGroundReserves,
   dispatchDepotShuttle,
   type OrbitalDepot,
 } from './orbitalDepot'
@@ -11,6 +12,7 @@ import { staffOrbit, retireOrbit } from './orbitalHabitat'
 import { connectOrbit } from './orbitalService'
 import { orbitalSite, orbitalDelivery } from './orbitalSites'
 import { distributeOrbit, orbitAccess } from './orbitalAccess'
+import { combine } from './shipCosts'
 import { canExport } from './stability'
 import type { Base, World, Goods } from './types'
 
@@ -121,9 +123,7 @@ export function planColonies(w: World) {
       !(net > 0) ||
       f.budget.reserves < cost + run * 12 ||
       customer(p)!.reserves < income ||
-      resources.some(
-        (r) => p.stock[r] - kit[r] - delivery.cost[r] < 0.2 * p.reserves[r],
-      )
+      !leavesGroundReserves(p, combine(kit, delivery.cost))
     )
       continue
     if (net > (bids.get(key)?.net ?? 0)) bids.set(key, { p, net })
@@ -232,12 +232,11 @@ function operate(w: World, d: OrbitalDepot) {
       food: Math.max(0, 0.12 * target - d.stock.food),
     }
     if (
-      ((d.stock.metal < 15 && expand) ||
-        d.stock.metal < 3 ||
-        d.stock.energy < 4 ||
-        d.stock.water < 0.12 * target ||
-        d.stock.food < 0.06 * target) &&
-      resources.every((r) => p.stock[r] - cargo[r] > 0.2 * p.reserves[r])
+      (d.stock.metal < 15 && expand) ||
+      d.stock.metal < 3 ||
+      d.stock.energy < 4 ||
+      d.stock.water < 0.12 * target ||
+      d.stock.food < 0.06 * target
     ) {
       const cash = budget.reserves,
         fuel = p.stock.fuel

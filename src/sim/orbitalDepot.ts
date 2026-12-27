@@ -26,6 +26,15 @@ export type OrbitalDepot = {
   flight?: { arrival: number; cargo: Goods; direction: 'up' | 'down' }
 }
 
+// Match the full birthReserve threshold for ground necessities. Check
+// the complete dispatch bill, including the launcher's own stores.
+export function leavesGroundReserves(port: Base, bill: Goods) {
+  return resources.every((r) => {
+    const floor = r === 'fuel' || r === 'metal' ? 0.2 : 0.4
+    return port.stock[r] - bill[r] >= floor * port.reserves[r]
+  })
+}
+
 // Pilot: one public platform per sponsoring port, local shuttles only.
 // Construction metal is incorporated into the structure. The rest is
 // a commissioning supply for two 30-day service periods.
@@ -131,6 +140,7 @@ export function dispatchDepotShuttle(
     )
     arrival = back.arrive
   }
+  if (d.colony && !leavesGroundReserves(port, bill)) return false
   if (!purchase(w, port, bill)) return false
   if (!up) for (const r of resources) d.stock[r] -= cargo[r]
   d.flight = { arrival, cargo: { ...cargo }, direction }
