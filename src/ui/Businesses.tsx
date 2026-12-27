@@ -652,6 +652,14 @@ export function BusinessDetail({
           <span>
             {date(e.turnaround.day)} {e.turnaround.kind}
             {e.turnaround.amount > 0 && <b> {money(e.turnaround.amount)}</b>}
+            {e.turnaround.funding && (
+              <>
+                （国内企業・家計 {money(e.turnaround.funding.privateCapital)}
+                、再生融資 {money(e.turnaround.funding.loan)}、国内基金{' '}
+                {money(e.turnaround.funding.domestic)}、海外基金{' '}
+                {money(e.turnaround.funding.foreign)}）
+              </>
+            )}
             {e.turnaround.expected != null && (
               <> （審査時の月間見込利益 {money(e.turnaround.expected)}）</>
             )}

@@ -182,7 +182,13 @@ export function dischargeWages(b: Base, x: Business) {
   x.writtenOffWages = (x.writtenOffWages ?? 0) + owed - paid
   x.arrears = x.delinquent = 0
 }
-export function close(w: World, b: Base, name: string, x: Business) {
+export function close(
+  w: World,
+  b: Base,
+  name: string,
+  x: Business,
+  reason = '赤字継続・内部留保の枯渇',
+) {
   const before = x.writtenOffWages ?? 0
   if (x.arrears) dischargeWages(b, x)
   // Its cargoes at sea are still to be paid for. The workers come first.
@@ -190,15 +196,18 @@ export function close(w: World, b: Base, name: string, x: Business) {
   if (unpaid > 0 && hasCargo(b, factoryItems(name))) x.wageClaim = unpaid
   const displaced = dismiss(b, x)
   x.closedDay = w.day
+  x.recoveryShares = undefined
   x.state = '閉鎖'
-  x.reason = '赤字継続・内部留保の枯渇'
+  x.reason = reason
   record(
     w,
     'development',
     b.name +
       'の' +
       name +
-      'が採算悪化で閉鎖' +
+      (reason.startsWith('赤字') ? 'が採算悪化で閉鎖（' : 'が閉鎖（') +
+      reason +
+      '）' +
       (displaced ? '。' + displaced + '人が失業' : ''),
     [b.ownerId, b.id],
     b.bodyId,

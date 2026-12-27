@@ -53,6 +53,7 @@ function combine(list: Branch[]) {
     advanced: number | undefined,
     pit: Business['pit'],
     robots: Business['robots'],
+    recoveryShares: Business['recoveryShares'],
     outside: Business['outside']
   let size = 0,
     full = true
@@ -98,6 +99,9 @@ function combine(list: Branch[]) {
       robots.value += x.robots.value
       robots.share += x.robots.share * weight
     }
+    // Pool the dividend calculation only. The issuing branch keeps the
+    // actual register, so its liquidation cannot wipe out another's shares.
+    if (x.recoveryShares) (recoveryShares ??= []).push(...x.recoveryShares)
     for (const id in x.outside) {
       const held = (outside ??= {})
       held[id] = (held[id] ?? 0) + x.outside[id]
@@ -135,6 +139,7 @@ function combine(list: Branch[]) {
     advanced,
     pit,
     robots,
+    recoveryShares,
     outside,
     wage: workers ? payroll / workers : undefined,
   })
@@ -303,6 +308,7 @@ export function reviewRegionalFirms(
   const owner = w.factions[market.ownerId]
   const bills: Record<string, number> = {}
   market.repairs = { due: 0, used: 0 }
+  market.recoveryDividends = undefined
   market.fundDividends = undefined
   market.dividends = 0
   for (const b of sites) {
@@ -331,6 +337,12 @@ export function reviewRegionalFirms(
   reviewBasics(w, market, owner, true, bills)
   pending.push(() => {
     settleBasics(market, owner, false)
+    // Wait for every regional firm's cash to be posted before crediting
+    // any investor branch, or the subsequent posting can overwrite it.
+    if (market.recoveryDividends) {
+      ;(sites[0].recoveryDividends ??= []).push(...market.recoveryDividends)
+      market.recoveryDividends = undefined
+    }
     payFunds(w, market)
     for (const name in market.businesses) {
       const branches = byName?.[name]

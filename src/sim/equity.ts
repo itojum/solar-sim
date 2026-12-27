@@ -9,7 +9,7 @@ export function idleFunds(f: Faction) {
   return p ? Math.max(0, p.cash - 0.15 * f.budget!.trend) : 0
 }
 // A fund buys abroad only where its country trades and is on good terms.
-function welcome(w: World, home: Faction, host: Faction) {
+export function welcome(w: World, home: Faction, host: Faction) {
   return (
     (w.relations[relationKey(home.id, host.id)] ?? 0) >= 20 &&
     marketAccess(w, home.id, host.id) !== '全面禁輸' &&
@@ -75,6 +75,8 @@ export function subscribe(
 export function outsideCapital(x: Business) {
   let held = 0
   for (const id in x.outside) held += x.outside[id]
+  if (x.recoveryShares)
+    for (const share of x.recoveryShares) held += share.amount
   return held
 }
 export function outsideShare(x: Business) {
@@ -87,11 +89,41 @@ export function payOwners(b: Base, x: Business, dividend: number) {
   b.dividends = (b.dividends ?? 0) + dividend - outside
   if (!(outside > 0)) return
   const held = outsideCapital(x)
+  if (x.recoveryShares) {
+    const due = (b.recoveryDividends ??= [])
+    for (const share of x.recoveryShares)
+      due.push({ ...share, amount: (outside * share.amount) / held })
+  }
+  if (!x.outside) return
   const due = (b.fundDividends ??= {})
   for (const id in x.outside)
     due[id] = (due[id] ?? 0) + (outside * x.outside[id]) / held
 }
 export function payFunds(w: World, b: Base) {
+  if (b.recoveryDividends) {
+    for (const { site, owner, amount } of b.recoveryDividends) {
+      const home = w.bases[site]
+      const recipient = home && home.status !== 'abandoned' ? home : undefined
+      if (typeof owner === 'number') {
+        const group = recipient?.households?.groups[owner]
+        if (group) {
+          group.savings += amount
+          group.capitalIncome = (group.capitalIncome ?? 0) + amount
+          continue
+        }
+      } else {
+        const firm = recipient?.businesses?.[owner]
+        if (firm && firm.state !== '閉鎖') {
+          firm.reserves += amount
+          continue
+        }
+      }
+      // On dissolution the original site's residents inherit the claim.
+      const estate = recipient ?? b
+      estate.dividends = (estate.dividends ?? 0) + amount
+    }
+    b.recoveryDividends = undefined
+  }
   if (!b.fundDividends) return
   for (const id in b.fundDividends) {
     let f = w.factions[id]

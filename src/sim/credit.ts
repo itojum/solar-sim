@@ -869,6 +869,79 @@ const contract = (b: Base, bank: Bank, name: string, amount: number): Loan => ({
   stake: 0,
   age: 0,
 })
+// Quote a three-year working-capital loan. The caller assembles the
+// remaining equity before drawing it and credits the borrower only once.
+export function recoveryLoan(
+  w: World,
+  b: Base,
+  name: string,
+  wanted: number,
+  expected: number,
+): { paid: number; commit: () => void } {
+  const f = w.factions[b.ownerId]
+  const bank = f?.bank
+  const decline = { paid: 0, commit() {} }
+  if (
+    !bank ||
+    bank.crisis ||
+    f.mergedInto ||
+    !b.businesses?.[name] ||
+    b.blockade ||
+    b.damage >= 0.65 ||
+    b.status === 'abandoned' ||
+    b.unmanned ||
+    !b.population ||
+    !Number.isFinite(wanted) ||
+    !Number.isFinite(expected) ||
+    wanted <= 0 ||
+    expected <= 0
+  )
+    return decline
+
+  let exposure = 0
+  let available = 3 * (expected - corporateTax(expected))
+  for (const l of localLoans(bank, b.id)) {
+    if (l.base !== b.id || l.name !== name || !l.balance) continue
+    if (l.bridge || l.missed || l.overdue) return decline
+    exposure += l.balance
+    available -= l.balance * l.rate * quarter
+    // Cargo is repaid on delivery, not out of quarterly earnings.
+    if (!l.cargo) available -= Math.min(l.balance, l.principal / (l.term ?? 16))
+  }
+  const term = 12
+  const rate = bank.rate + 0.02
+  const paid = Math.min(
+    wanted,
+    lendingRoom(f) * (1 - bank.stress),
+    0.25 * bank.equity - exposure,
+    available / (1 / term + rate * quarter),
+  )
+  if (!(paid > 1e-9)) return decline
+  let drawn = false
+  return {
+    paid,
+    commit() {
+      if (drawn) return
+      // Two proposals may have been quoted against the same bank balance.
+      if (
+        w.factions[b.ownerId] !== f ||
+        f.bank !== bank ||
+        bank.rate + 0.02 !== rate ||
+        recoveryLoan(w, b, name, wanted, expected).paid < paid
+      )
+        throw new Error('再生融資の実行前に与信条件が変わりました')
+      drawn = true
+      lend(f, paid)
+      bank.book.push({
+        ...contract(b, bank, name, paid),
+        bridge: true,
+        term,
+        rate,
+      })
+    },
+  }
+}
+
 // One revolving line per port. A voyage falling due cannot call another
 // voyage's principal. Only unpaid amounts after arrival age into default.
 export function purchaseRoom(f: Faction, b: Base) {
@@ -1002,11 +1075,14 @@ export function projectCredit(
     (!x || x.state === '閉鎖' || x.arrears || !((x.earningsTrend ?? 0) > 0))
   )
     return 0
-  const old = localLoans(bank, b.id).find(
-    (l) => !l.home && !l.cargo && !l.pit && l.base === b.id && l.name === name,
-  )
-  if (old && (old.bridge || old.missed)) return 0
-  return Math.max(0, firmLimit(f) * (1 - bank.stress) - (old?.balance ?? 0))
+  let outstanding = 0
+  for (const l of localLoans(bank, b.id)) {
+    if (l.home || l.cargo || l.pit || l.base !== b.id || l.name !== name)
+      continue
+    if (l.bridge || l.missed) return 0
+    outstanding += l.balance
+  }
+  return Math.max(0, firmLimit(f) * (1 - bank.stress) - outstanding)
 }
 const ownPit = (b: Base, name: string) => (l: Loan) =>
   !!l.pit && l.base === b.id && l.name === name
@@ -1346,9 +1422,12 @@ export function creditMonth(w: World) {
   for (const id in w.bases) {
     const b = w.bases[id]
     if (!savers[b.ownerId] || b.status === 'abandoned') continue
-    workout(w, b)
     const funded = accounts.get(id) ?? new Set<string>()
     const owner = w.factions[b.ownerId]
+    const book = owner.bank!.book
+    const prior = book.length
+    workout(w, b)
+    for (let i = prior; i < book.length; i++) funded.add(book[i].name)
     const borrowed = buildHomes(b, owner, homeCredit(b, owner))
     if (borrowed) borrowForHomes(b, owner, borrowed)
     if (b.unmanned || !b.population || !b.plant || b.blockade) continue
