@@ -1,3 +1,7 @@
+import { closeExternal, collectExternal } from './externalCredit'
+import { merchantFlow } from './merchantOffice'
+import { importRoom } from './importFunds'
+import type { Business, World } from './types'
 import { prepareInfrastructure } from './infrastructure'
 import { expect, it } from 'vitest'
 import { coldWorld, relationKey, step } from './index'
@@ -351,3 +355,119 @@ it('rechecks the producer price in transit and releases the unused invoice', () 
   expect(foreign.plant!.stock[item]).toBeCloseTo(2)
   expect(foreign.merchants).toBeCloseTo(100000 - d.value - d.tariff)
 })
+
+it('funds only the matched surface invoice and carries the same claim through save and repayment or default', () => {
+  const { w, source, local, foreign } = setup()
+  local.blockade = 'test'
+  source.businesses = {
+    商社: {
+      state: '稼働',
+      reserves: 5100,
+      payroll: 100,
+      profit: 20,
+      losses: 0,
+      cost: 10,
+    } as Business,
+  }
+  const desk = source.businesses.商社
+  merchantFlow(foreign)
+  foreign.office!.last = { ...foreign.office!.current, sales: 3200 }
+  foreign.merchants = 0
+  clear(w)
+  const d = w.unposted![0]
+  expect(d.value + d.tariff).toBeCloseTo(800)
+  expect(source.plant!.stock[item] + foreign.plant!.stock[item]).toBeCloseTo(
+    100,
+  )
+  expect(foreign.merchants).toBeCloseTo(0)
+  expect(desk.reserves).toBeCloseTo(4300)
+  const book = w.external!
+  const pair = book.pairs[source.ownerId + '|' + foreign.ownerId]
+  expect(book.debts[foreign.id]).toHaveLength(1)
+  expect(book.debts[foreign.id][0].balance).toBeCloseTo(pair.credit)
+  const loaded: World = JSON.parse(JSON.stringify(w))
+  for (const world of [w, loaded]) {
+    world.day += 90
+    const port = world.bases[foreign.id]
+    port.merchants = 300
+    expect(importRoom(world, port)).toBe(0)
+    collectExternal(world, port)
+    closeExternal(world)
+    expect(world.external!.debts[port.id][0].balance).toBeCloseTo(500)
+    expect(port.merchants).toBeCloseTo(0)
+  }
+  expect(loaded.external).toEqual(book)
+  const port = loaded.bases[foreign.id]
+  port.merchants = 600
+  collectExternal(loaded, port)
+  closeExternal(loaded)
+  expect(port.merchants).toBeCloseTo(100)
+  expect(loaded.bases[source.id].businesses!.商社.reserves).toBeCloseTo(5100)
+  expect(loaded.external!.debts[foreign.id]).toBeUndefined()
+  w.day += 270
+  closeExternal(w)
+  closeExternal(w)
+  expect(pair.loss).toBeCloseTo(500)
+  expect(desk.profit).toBeCloseTo(-480)
+  expect(desk.reserves).toBeCloseTo(4600)
+  expect(book.debts[foreign.id]).toBeUndefined()
+})
+
+it.each(['gift', 'loan', 'procurement', 'cash'] as const)(
+  'uses a real food lot and the proper payer for %s',
+  (kind) => {
+    const { w, source, local, foreign } = setup()
+    local.blockade = 'test'
+    const seller = w.factions[source.ownerId],
+      buyer = w.factions[foreign.ownerId]
+    w.relations[relationKey(source.ownerId, foreign.ownerId)] =
+      kind === 'loan' ? 30 : 90
+    const donor = kind === 'procurement' ? buyer : seller
+    donor.budget = {
+      reserves: 10000,
+      revenue: 120000,
+      spending: 1000,
+    } as import('./budget').Budget
+    for (const b of [source, foreign]) {
+      const p = b.plant!
+      p.target[item] = 0
+      p.stock[item] = 0
+      p.inputs[item] = p.used[item] = 0
+      p.target[3] = 1000
+      b.reserves.food = 1500
+      b.stock.food = p.stock[3] = b === source ? 1000 : 0
+      p.price[3] = b === source ? 1 : 8
+      p.used[3] = 100
+    }
+    foreign.merchants = kind === 'cash' ? 10000 : 0
+    clear(w)
+    const d = w.unposted![0]
+    expect(d.item).toBe(3)
+    expect(d.quantity).toBeGreaterThan(0)
+    expect(foreign.stock.food).toBeCloseTo(d.quantity)
+    expect(source.stock.food).toBeCloseTo(1000 - d.quantity)
+    if (kind === 'cash') {
+      expect(w.external).toBeUndefined()
+      expect(foreign.merchants).toBeCloseTo(10000 - d.value - d.tariff)
+      expect(donor.budget.reserves).toBe(10000)
+      return
+    }
+    const book = w.external!
+    const paid = d.value + d.tariff
+    expect(paid).toBeCloseTo(100)
+    expect(book.pairs[seller.id + '|' + buyer.id][kind]).toBeCloseTo(paid)
+    expect(donor.budget.reserves).toBeCloseTo(10000 - paid)
+    expect(foreign.merchants).toBeCloseTo(0)
+    if (kind === 'loan') {
+      expect(book.bills[seller.id]).toBeUndefined()
+      expect(book.debts[foreign.id][0].balance).toBeCloseTo(paid)
+      w.day += 180
+      foreign.merchants = paid
+      collectExternal(w, foreign)
+      closeExternal(w)
+      expect(donor.budget.reserves).toBeCloseTo(10000)
+      expect(foreign.merchants).toBeCloseTo(0)
+    } else expect(book.bills[donor.id]).toBeCloseTo(paid)
+    expect(book.debts[foreign.id]).toBeUndefined()
+  },
+)

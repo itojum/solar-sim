@@ -41,6 +41,7 @@ export type Budget = Partial<SubjectFlows> & {
   // Share of recent orders that suppliers were able to deliver.
   uptake?: { arms: number; works: number }
   settlement?: number
+  relief?: number
   social: number
   premiums?: number
   payouts?: number
@@ -397,8 +398,21 @@ export function closeBudget(w: World, updatePrices = true) {
     // Paid in at the order, like the bill above on the buyer's side.
     const yardSales = (f.yardReceipts ?? 0) / dt
     f.yardReceipts = undefined
+    // Procurement and gifts were paid at delivery. Public loans exchange
+    // cash for a receivable and are not transfer spending.
+    const foodRelief = (w.external?.bills[id] ?? 0) / dt
+    if (w.external) {
+      delete w.external.bills[id]
+      delete w.external.committed[id]
+    }
     const actual =
-      spending - arms - works + defense + infrastructure + settlement
+      spending -
+      arms -
+      works +
+      defense +
+      infrastructure +
+      settlement +
+      foodRelief
     f.budget = {
       ...flows,
       premiums,
@@ -419,6 +433,7 @@ export function closeBudget(w: World, updatePrices = true) {
       infrastructure,
       uptake,
       settlement,
+      relief: foodRelief,
       social,
       subsidy,
       interest: auction.interest,
@@ -480,6 +495,7 @@ export function mergeBudget(a: Budget, b: Budget, day: number) {
   a.premiums = (a.premiums ?? 0) + (b.premiums ?? 0)
   a.payouts = (a.payouts ?? 0) + (b.payouts ?? 0)
   a.subsidy = (a.subsidy ?? 0) + (b.subsidy ?? 0)
+  a.relief = (a.relief ?? 0) + (b.relief ?? 0)
   a.settlement = (a.settlement ?? 0) + (b.settlement ?? 0)
   a.yardSales = (a.yardSales ?? 0) + (b.yardSales ?? 0)
   a.nextIncomeRate = nextIncomeRate

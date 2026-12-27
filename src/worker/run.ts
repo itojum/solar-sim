@@ -134,6 +134,7 @@ function frame(reset = false) {
     lines: undefined,
     agreements: undefined,
     tradeRecord: undefined,
+    external: undefined,
     freightHistory: undefined,
     movementHistory: undefined,
     unposted: undefined,

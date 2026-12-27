@@ -1,3 +1,4 @@
+import { externalOffer, financeDelivery } from './externalCredit'
 import { exportLimit } from './exportFunds'
 import { importRoom, fundImport, hold, release } from './importFunds'
 import { OrderBook, type PortOrders } from './orderBook'
@@ -752,24 +753,42 @@ export function groundMarket(
           )
         return
       }
-      const amount = Math.min(
+      const volume = Math.min(
         free,
         order.left,
         exportLimit(from, i, price),
         limit,
-        Math.min(cash, terms ? Infinity : order.budget) / unit,
         terms?.quantity ?? Infinity,
         room,
       )
+      const ordinary = Math.max(
+        0,
+        Math.min(cash, terms ? Infinity : order.budget),
+      )
+      const offer =
+        days <= 30 &&
+        !order.resale &&
+        volume * unit > cash &&
+        from.ownerId !== to.ownerId
+          ? externalOffer(w, from, to, i, price)
+          : undefined
+      // Additional funds are tied to this invoice. Only spend this item's
+      // share of ordinary cash and never borrow the share reserved for others.
+      const extra = offer ? Math.min(offer.limit, volume * unit - cash) : 0
+      const amount = Math.min(volume, (ordinary + extra) / unit)
+      if (!(amount > 0)) return
       const arrive = w.day + Math.max(0, days - 30)
-      if (!(amount > 0) || !fundImport(w, to, amount * unit, arrive)) return
+      const bill = amount * unit
+      if (offer && bill > ordinary) {
+        if (!financeDelivery(w, from, to, bill, ordinary, offer)) return
+      } else if (!fundImport(w, to, bill, arrive)) return
       supply.left -= amount
       order.left -= amount
       if (!terms && i >= 5) {
         seller.region.inventory -= amount
         if (days <= 30) buyer.region.inventory += amount
       }
-      order.budget -= amount * unit
+      order.budget -= Math.min(ordinary, bill)
       seller.sent -= amount * mass
       buyer.received -= amount * mass
       if (from.ownerId !== to.ownerId) seller.flow.exports[i] += amount
