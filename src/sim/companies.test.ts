@@ -66,3 +66,17 @@ it('replays a company settlement once after save and restore', () => {
   expect(copy.companies).toEqual(w.companies)
   expect(copy.bases.b0.plots).toEqual(b.plots)
 })
+it('returns excess cash to the founder without bypassing fiscal closing', () => {
+  const { w, b, x } = fixture()
+  const f = spinOff(w, b, '製鋼所')!
+  const treasury = w.factions[b.ownerId].budget!.reserves
+  f.cash = 200
+  const before = x.reserves + f.cash
+  w.day += 30
+  closePlots(w)
+  closeCompanies(w)
+  expect(f.cash).toBeCloseTo(80)
+  expect(f.distributed).toBeGreaterThan(0)
+  expect(x.reserves + f.cash).toBeCloseTo(before)
+  expect(w.factions[b.ownerId].budget!.reserves).toBe(treasury)
+})
