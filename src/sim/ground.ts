@@ -35,6 +35,7 @@ import { tariff } from './tariff'
 import type { World } from './types'
 
 export type GroundFlow = {
+  entryMargin?: number
   ordered: number[]
   unmet: number[]
   alternate: number[]
@@ -736,6 +737,18 @@ export function groundMarket(
       const limit =
         mass > 0 ? Math.min(seller.sent, buyer.received) / mass : Infinity
       const room = i < 5 ? to.reserves[resources[i]] - stock(to, i) : Infinity
+      // A closed desk can receive a proposal but cannot place an order.
+      // Keep only the best available lot, never book a hypothetical sale.
+      if (to.businesses?.商社?.state === '閉鎖') {
+        const volume = Math.min(free, order.left, limit, room, to.plant.used[i])
+        const margin = Math.min(order.bid, to.plant.price[i]) - q.landed
+        if (volume > 0 && margin > 0)
+          buyer.flow.entryMargin = Math.max(
+            buyer.flow.entryMargin ?? 0,
+            volume * margin,
+          )
+        return
+      }
       const amount = Math.min(
         free,
         order.left,
@@ -744,7 +757,8 @@ export function groundMarket(
         terms?.quantity ?? Infinity,
         room,
       )
-      if (!(amount > 0) || !fundImport(w, to, amount * unit)) return
+      if (!(amount > 0) || !fundImport(w, to, amount * unit, w.day + days))
+        return
       supply.left -= amount
       order.left -= amount
       if (!terms && i >= 5) {

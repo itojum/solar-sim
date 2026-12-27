@@ -797,7 +797,17 @@ function joinVoyage(
       order.maxLanded,
     )
     if (!contract || contract.cost > budget) return false
-    if (!fundShipment(w, from, to, contract, agreement(w, from, to, item)))
+    if (
+      !fundShipment(
+        w,
+        from,
+        to,
+        contract,
+        agreement(w, from, to, item),
+        false,
+        r.arrive,
+      )
+    )
       return false
     contract.materialsCr = materials
     load(from, empty(), cost)
@@ -895,7 +905,7 @@ function joinSecondPort(
   if (
     !contract ||
     contract.cost > budget ||
-    !fundShipment(w, from, to, contract, terms)
+    !fundShipment(w, from, to, contract, terms, false, hop.arrive)
   )
     return
   contract.materialsCr = materials
@@ -1036,7 +1046,7 @@ function shipOrder(
   )
   if (!contract || contract.cost > budget)
     return hold(from, w.day, !contract ? '運賃込みで採算割れ' : '信用枠不足')
-  if (!fundShipment(w, from, to, contract, terms)) return false
+  if (!fundShipment(w, from, to, contract, terms, false, r.arrive)) return false
   contract.materialsCr = materials
   load(from, none, cost)
   for (let i = 0; i < 5; i++) from.plant.stock[i] = from.stock[resources[i]]
@@ -1252,7 +1262,8 @@ export function loadBackhaul(w: World, ship: Ship, batch: BackhaulBatch = {}) {
     if (net > (best?.net ?? 0)) best = { contract, cost, net }
   }
   if (!best) return
-  if (!fundShipment(w, from, to, best.contract, undefined, true)) return
+  if (!fundShipment(w, from, to, best.contract, undefined, true, r.arrive))
+    return
   const { contract, cost } = best,
     { item, quantity } = contract
   contract.materialsCr = resources.reduce(

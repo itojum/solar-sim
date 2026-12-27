@@ -6,7 +6,7 @@ import type { Contract } from './commerce'
 import { availableOre, payMine, takeOre, settleStored } from './warehouse'
 import { financePurchase, settlePurchaseLoan } from './credit'
 import { factoryFor, mineProduct } from './factories'
-import { credit, lineDemand } from './lines'
+import { credit, lineDemand, lineKey } from './lines'
 import type { Base, Business, World } from './types'
 
 function producer(b: Base, item: number) {
@@ -120,7 +120,8 @@ export function reserveLot(w: World, a: Agreement, room: number) {
   const terms = paymentTerms(w, from, to, a.item, a)
   const amount = (terms.deposit / 100) * a.quantity * a.unitPrice
   if (!(amount > 0 && amount <= room)) return undefined
-  if (!fundImport(w, to, amount)) return undefined
+  const voyage = w.lines?.[lineKey(from, to, a.item)]?.cycle ?? a.interval
+  if (!fundImport(w, to, amount, a.next + voyage)) return undefined
   transfer(from, to, a.item, amount)
   a.payment = terms
   a.deposit = amount
@@ -249,11 +250,12 @@ export function fundShipment(
   c: Contract,
   a?: Agreement,
   backhaul = false,
+  arrival = w.day,
 ) {
   const bill =
     c.quantity * c.unitPrice * (1 + tariff(w, from.ownerId, to.ownerId, c.item))
   const prior = a?.deposit ?? 0
-  if (!fundImport(w, to, Math.max(0, bill - prior))) return false
+  if (!fundImport(w, to, Math.max(0, bill - prior), arrival)) return false
   if (!loadPayment(w, from, to, c, a, Infinity, backhaul)) return false
   if (a?.deposit) cancelDeposit(w, a)
   hold(to, c, bill - (c.prepaid ?? 0))

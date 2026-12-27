@@ -361,14 +361,15 @@ function selectExchange(w: World, a: Base, allowSingle: boolean) {
     canLoad(a, single.order.cargo, single.cost, 0.1)
   ) {
     // A buyer can pay in credits even if it has no competitive return load.
-    if (!fundImport(w, single.target, single.invoice)) return
+    if (!fundImport(w, single.target, single.invoice, single.route.arrive))
+      return
     return [dispatch(w, single)] as const
   }
   if (!best) return
   const { first, second } = best
   if (
-    !fundImport(w, first.target, first.invoice) ||
-    !fundImport(w, second.target, second.invoice)
+    !fundImport(w, first.target, first.invoice, first.route.arrive) ||
+    !fundImport(w, second.target, second.invoice, second.route.arrive)
   )
     return
   const outbound = dispatch(w, first),
@@ -406,7 +407,7 @@ export function renewResource(
   if (!order) return false
   const leg = quote(w, a, b, order, book)
   if (!leg || !canLoad(a, leg.order.cargo, leg.cost, 0.1)) return false
-  if (!fundImport(w, leg.target, leg.invoice)) return false
+  if (!fundImport(w, leg.target, leg.invoice, leg.route.arrive)) return false
   dispatch(w, leg)
   return true
 }

@@ -28,6 +28,8 @@ type Loan = {
   bridge?: boolean
   // Principal in the warehouse or in transit. The rest of balance is due on delivered lots.
   merchant?: number
+  // Import draws share the port limit, but each due date ages independently.
+  imports?: { due: number; amount: number; late?: boolean }[]
   // Quarters to repay, four years unless agreed otherwise.
   term?: number
   // Owed by the residents of the site rather than by a firm.
@@ -421,11 +423,27 @@ function service(w: World, f: Faction, plan: ReturnType<typeof paymentPlan>) {
       x = b?.businesses?.[l.name]
     l.age++
     if (l.merchant !== undefined) {
-      if (l.balance - l.merchant > 1e-8) {
+      let protectedBalance = l.merchant
+      if (l.imports) {
+        let keep = 0
+        for (const draw of l.imports) {
+          if (draw.due <= w.day) draw.late = true
+          if (w.day >= draw.due + 270 || !b || b.status === 'abandoned') {
+            if (b) b.merchantCredit = undefined
+            bank.writeOff += draw.amount
+            l.balance -= draw.amount
+          } else {
+            protectedBalance += draw.amount
+            l.imports[keep++] = draw
+          }
+        }
+        l.imports.length = keep
+      }
+      if (l.balance - protectedBalance > 1e-8) {
         if (++l.missed >= 4 || !b || b.status === 'abandoned') {
           if (b) b.merchantCredit = undefined
-          bank.writeOff += l.balance - l.merchant
-          l.balance = l.merchant
+          bank.writeOff += l.balance - protectedBalance
+          l.balance = protectedBalance
           l.missed = 0
         }
       } else l.missed = 0
@@ -647,7 +665,8 @@ export function workout(w: World, b: Base) {
     const x = b.businesses[name]
     if (x.state === '閉鎖') {
       if (x.arrears) dischargeWages(b, x)
-      if (x.turnaround?.kind === '破産清算') reviewBusiness(w, b, name, x)
+      if (name === '商社' || x.turnaround?.kind === '破産清算')
+        reviewBusiness(w, b, name, x)
       continue
     }
     if (x.arrears) {
@@ -950,7 +969,7 @@ export function purchaseRoom(f: Faction, b: Base) {
   const old = localLoans(bank, b.id).find(
     (l) => l.base === b.id && l.merchant !== undefined,
   )
-  if (old?.missed) return 0
+  if (old?.missed || old?.imports?.[0]?.late) return 0
   const credit = b.merchantCredit
   let cap = bank.equity * 0.25
   if (bank.crisis) {
@@ -971,7 +990,7 @@ export function financePurchase(
   f: Faction,
   b: Base,
   amount: number,
-  due = false,
+  importDue?: number,
 ) {
   if (!(amount > 0)) return true
   const bank = f.bank
@@ -980,15 +999,24 @@ export function financePurchase(
     (l) => l.base === b.id && l.merchant !== undefined,
   )
   lend(f, amount)
+  const loan: Loan = old ?? {
+    ...contract(b, bank, '港の商社', amount),
+    merchant: 0,
+  }
   if (old) {
-    old.balance += amount
-    old.principal += amount
-    if (!due) old.merchant! += amount
-  } else
-    bank.book.push({
-      ...contract(b, bank, '港の商社', amount),
-      merchant: due ? 0 : amount,
-    })
+    loan.balance += amount
+    loan.principal += amount
+  } else bank.book.push(loan)
+  if (importDue === undefined) loan.merchant! += amount
+  else {
+    const draws = (loan.imports ??= [])
+    const draw = draws.find((d) => d.due === importDue)
+    if (draw) draw.amount += amount
+    else {
+      draws.push({ due: importDue, amount })
+      draws.sort((a, b) => a.due - b.due)
+    }
+  }
   return true
 }
 
@@ -1011,12 +1039,33 @@ export function collectPurchase(
   bank.cash += paid + fee
   bank.loans -= paid
   loan.balance -= paid
+  if (loan.balance === 0) loan.imports = undefined
+  if (loan.imports?.length && paid > 0) {
+    // Pay delivered export principal first, then earliest import maturity.
+    let excess =
+      loan.merchant +
+      loan.imports.reduce((sum, d) => sum + d.amount, 0) -
+      loan.balance
+    while (excess > 0 && loan.imports.length) {
+      const draw = loan.imports[0]
+      const used = Math.min(excess, draw.amount)
+      draw.amount -= used
+      excess -= used
+      if (!draw.amount) loan.imports.shift()
+    }
+  }
   if (paid > 0 && !loan.missed && loan.balance - loan.merchant <= 1e-8) {
     if (b.merchantCredit?.owner !== b.ownerId)
       b.merchantCredit = { owner: b.ownerId, repaid: 0 }
     b.merchantCredit.repaid += paid
   }
-  if (loan.balance - loan.merchant <= 1e-8) loan.missed = 0
+  if (
+    loan.balance -
+      loan.merchant -
+      (loan.imports?.reduce((s, d) => s + d.amount, 0) ?? 0) <=
+    1e-8
+  )
+    loan.missed = 0
 }
 
 export function settlePurchaseLoan(

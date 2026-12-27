@@ -1,4 +1,5 @@
 import { financePurchase, purchaseRoom } from './credit'
+import { START_DAY } from './core'
 import type { Base, World } from './types'
 
 // Only old saves can contain shipments with no escrow. During the transition
@@ -32,14 +33,22 @@ function legacyInvoice(w: World, b: Base) {
   return false
 }
 
-// The founding team may buy before a formal office exists. Insolvent desks
-// must clear their old overdraft from receipts or their own free reserves before taking new orders.
+// The deficit itself consumes credit. Allow a small first draw, and
+// refinance larger gaps only against demonstrated collections.
+function creditRoom(w: World, b: Base, net: number) {
+  const room = purchaseRoom(w.factions[b.ownerId], b)
+  if (net >= 0) return room
+  const repaid =
+    b.merchantCredit?.owner === b.ownerId ? b.merchantCredit.repaid : 0
+  const sales = Math.max(0, b.office?.last?.sales ?? 0)
+  return -net <= Math.max(room * 0.01, repaid, sales) ? room : 0
+}
 export function importRoom(w: World, b: Base) {
   const desk = b.businesses?.商社
   const cash = b.merchants ?? 0
   if (desk?.state === '閉鎖' || legacyInvoice(w, b)) return 0
   const net = cash + available(b)
-  return net < 0 ? 0 : net + purchaseRoom(w.factions[b.ownerId], b)
+  return Math.max(0, net + creditRoom(w, b, net))
 }
 
 function available(b: Base) {
@@ -49,11 +58,10 @@ function available(b: Base) {
 
 // Commit cash at the last decision point. Every other port sees the reduced
 // bank balance, even in a different market or transport mode on the same day.
-export function fundImport(w: World, b: Base, amount: number) {
+export function fundImport(w: World, b: Base, amount: number, arrival = w.day) {
   const cash = b.merchants ?? 0
   if (
     b.businesses?.商社?.state === '閉鎖' ||
-    cash + available(b) < 0 ||
     !Number.isFinite(amount) ||
     amount < 0 ||
     legacyInvoice(w, b)
@@ -62,7 +70,13 @@ export function fundImport(w: World, b: Base, amount: number) {
   if (amount <= cash) return true
   const own = Math.min(available(b), amount - cash)
   const loan = amount - cash - own
-  if (!financePurchase(w.factions[b.ownerId], b, loan, true)) return false
+  if (loan > 0) {
+    if (cash + own < 0 && loan > creditRoom(w, b, cash + own)) return false
+    const due =
+      START_DAY +
+      90 * (1 + Math.ceil((Math.max(w.day, arrival) - START_DAY) / 90))
+    if (!financePurchase(w.factions[b.ownerId], b, loan, due)) return false
+  }
   if (own) b.businesses!.商社.reserves -= own
   b.merchants = amount
   return true

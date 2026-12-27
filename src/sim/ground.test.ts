@@ -236,6 +236,7 @@ it('blocks an insolvent or closed buyer and permits a funded reopening', () => {
   foreign.businesses = { 商社: desk }
   clear(w)
   expect(foreign.plant!.stock[item]).toBe(0)
+  expect(w.ground!.flows[foreign.id].entryMargin).toBeGreaterThan(0)
   desk.state = '稼働'
   for (const cash of [-1, 0]) {
     foreign.merchants = cash

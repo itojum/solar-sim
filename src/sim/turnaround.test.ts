@@ -185,3 +185,33 @@ it('keeps an incomplete rescue unspent and accepts friendly foreign funds when t
   expect(x.arrears).toBe(0)
   expect(x.reserves).toBeCloseTo(3)
 })
+
+it('requires a current profitable quote and pays the deficit on re-entry', () => {
+  const { w, b, x, owner } = setup('商社')
+  x.wage = 1
+  workout(w, b)
+  b.merchants = -4
+  w.day += 90
+  w.ground = {
+    day: w.day - 30,
+    flows: {
+      [b.id]: {
+        entryMargin: 10,
+        ordered: [],
+        unmet: [],
+        alternate: [],
+        exports: [],
+        curtailed: [],
+      },
+    },
+    transit: [],
+  }
+  workout(w, b)
+  expect(x.state).toBe('閉鎖')
+  w.ground.day = w.day
+  workout(w, b)
+  expect(x.turnaround?.kind).toBe('新規参入')
+  expect(b.merchants).toBe(0)
+  expect(x.reserves).toBe(3)
+  expect(owner.reserves).toBe(93)
+})
