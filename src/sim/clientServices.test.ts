@@ -1,4 +1,4 @@
-import { relationKey } from './core'
+import { YEAR, relationKey } from './core'
 import { reviewServices, serviceOrders, supplies } from './services'
 import { businessDebt, openBank } from './credit'
 import { serviceProductivity } from './serviceProductivity'
@@ -68,6 +68,8 @@ it('rewards fulfilled work without penalising unfunded orders or legacy saves', 
   expect(serviceProductivity(0)).toBe(1)
   expect(serviceProductivity(0.5)).toBe(1.03)
   expect(serviceProductivity(1)).toBe(1.06)
+  expect(serviceProductivity(1, 5)).toBeCloseTo(1.09)
+  expect(serviceProductivity(0, 5)).toBe(1)
 })
 
 it('compares foreign bids by quality, books only delivered work and limits hiring on inquiries', () => {
@@ -116,6 +118,12 @@ it('compares foreign bids by quality, books only delivered work and limits hirin
   expect(buyer.imports).toBe(10)
   expect(serviceOrders(seller)).toBeCloseTo(11.5)
   expect(serviceOrders({ ...seller, clients: undefined })).toBe(0)
+  expect(serviceOrders(buyer)).toBeCloseTo(40)
+  expect(serviceOrders(buyer, 2)).toBeCloseTo(2)
+  expect(serviceOrders(buyer, 0)).toBe(0)
+  clear()
+  expect(seller.clients!.inquiries).toBe(80)
+  expect(seller.clients!.sales).toBe(10)
 })
 
 it('limits research licenses to active research, returns the excess, and pays no royalty twice', () => {
@@ -183,7 +191,7 @@ it('charges only the local business for outstanding loan servicing and funds sof
   expect(
     b.serviceMarket!['金融・保険'].clients!.budget -
       copy.serviceMarket!['金融・保険'].clients!.budget,
-  ).toBeCloseTo(3)
+  ).toBeCloseTo((3000 * 0.012 * 30) / YEAR)
   expect(m.clients!.softwareBudget).toBeGreaterThan(0)
   m.clients!.bought = m.clients!.budget / 2
   settleClients(b, book)

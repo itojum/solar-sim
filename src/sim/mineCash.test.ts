@@ -13,7 +13,7 @@ import { START_DAY } from './core'
 import { economy } from './economy'
 import { createWorld, step } from './index'
 import { settleMerchants } from './invoices'
-import { displaced, shortage, type Port } from './portQuotes'
+import { bidPrice, displaced, shortage, type Port } from './portQuotes'
 import { forfeit, recordSales } from './sales'
 import { layOutBusiness } from './shapes'
 import { reviewFactories } from './industrialPolicy'
@@ -173,6 +173,19 @@ it('limits substitution to basic goods, staples, raw materials and industrial in
     21, 22, 23, 24, 25, 28, 29, 30, 31, 32, 33, 34, 35, 36,
   ])
   for (let i = 0; i < 5; i++) expect(shortage(b, i)).toBeCloseTo(10, 8)
+})
+
+it('requires savings for switching staple suppliers but protects shortage orders', () => {
+  const { b } = town()
+  const p = b.plant
+  const i = 31
+  p.price[i] = 20
+  p.productionCost = Array(40).fill(10)
+  p.made[i] = 1
+  p.target[i] = p.stock[i] = 100
+  expect(bidPrice(b, i)).toBe(9)
+  p.stock[i] = 1
+  expect(bidPrice(b, i)).toBeGreaterThan(10)
 })
 
 it('uses up imported water and metal before its own works go on', () => {

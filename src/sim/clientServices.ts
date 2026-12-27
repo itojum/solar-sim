@@ -1,4 +1,5 @@
 import type { Base, Business, World } from './types'
+import { YEAR } from './core'
 import { corporateTax } from './tax'
 import { marketAccess } from './tradeAccess'
 import { orderOfficeWork, remoteRate } from './businessOffice'
@@ -59,8 +60,10 @@ export function reserveClients(
       name === '大学' ||
       name === '研究所' ||
       name === '商社'
-    )
+    ) {
+      x.serviceCoverage = undefined
       continue
+    }
     const scale = Math.max(0, x.payroll ?? 0)
     const level = b.equipment?.[name]?.levels.automation ?? 1
     const sales = Math.max(0, x.turnoverTrend ?? x.revenue ?? 0)
@@ -74,7 +77,7 @@ export function reserveClients(
     const software =
       name === '情報通信'
         ? 0
-        : scale * 0.004 * tools + (capital?.digital ?? 0) * 0.002
+        : scale * 0.003 * tools + (capital?.digital ?? 0) * 0.012 * (30 / YEAR)
     const it =
       name === '情報通信' ? 0 : scale * (0.015 + 0.005 * level) + software
     const license =
@@ -88,14 +91,15 @@ export function reserveClients(
     const bank =
       name === '金融・保険'
         ? 0
-        : sales * (0.006 + 0.004 * tools) +
-          assets * 0.0008 +
-          (debt?.get(name) ?? 0) * 0.001 +
-          Math.max(x.advanced ?? 0, x.float ?? 0) * 0.005
+        : sales * (0.004 + 0.002 * tools) +
+          (assets * 0.006 +
+            (debt?.get(name) ?? 0) * 0.012 +
+            Math.max(x.advanced ?? 0, x.float ?? 0) * 0.03) *
+            (30 / YEAR)
     const office =
       name === 'オフィス' || factoryItems(name)[0] >= firstFactory
         ? 0
-        : (x.workers * b.labor.reference * 0.012 + 0.003 * sales) /
+        : (x.workers * b.labor.reference * 0.012 + 0.0015 * sales) /
           (1 + 0.1 * (b.institutions?.ai ?? 0))
     const need = it + bank + office + license
     if (!(need > 0)) {

@@ -110,8 +110,13 @@ export function bidPrice(b: Store, i: number) {
   )
   // A replenishment order is optional. Prefer a working local line when
   // delivered imports would cost more than replacing consumption ourselves.
-  if (stock(b, i) >= safe * b.plant.target[i] && b.plant.made[i] > 0)
-    return Math.min(bid, b.plant.productionCost?.[i] ?? bid)
+  if (stock(b, i) >= safe * b.plant.target[i] && b.plant.made[i] > 0) {
+    const cost = b.plant.productionCost?.[i]
+    // Switching suppliers of everyday goods needs a delivered cost
+    // advantage. Emergency orders still pay the market bid.
+    if (cost && i >= 28 && i <= 32) return Math.min(bid, cost * 0.9)
+    return Math.min(bid, cost ?? bid)
+  }
   return bid
 }
 export function localFreight(from: Base, to: Base, i: number, ask: number) {

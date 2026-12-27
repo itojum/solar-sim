@@ -254,7 +254,10 @@ function visits(b: Base, name: Service, quality: number, hours: number) {
   const skill = (b.equipment?.[name]?.levels[specialist] ?? 1) - 1
   return (
     (Math.min(1, toolsAt(b, name)) *
-      serviceProductivity(b.businesses?.[name]?.serviceCoverage) *
+      serviceProductivity(
+        b.businesses?.[name]?.serviceCoverage,
+        b.equipment?.[name]?.tools,
+      ) *
       ((((((baseWage / unitPrice[name]) * 1.29 * hours) / 40) *
         (name === '医療'
           ? 1 + 0.52 * medicalEfficiency(b)
@@ -269,13 +272,26 @@ function visits(b: Base, name: Service, quality: number, hours: number) {
 }
 // Retain paid foreign orders and staff for a limited share of new leads.
 // Household remote income is tracked separately from corporate exports.
-export function serviceOrders(m: ServiceMarket[Service]) {
-  const booked =
-    m.orders * m.price +
-    m.remoteIncome +
-    (m.clients?.budget ?? 0) +
-    (m.clients?.foreignSales ?? 0)
-  return booked + Math.min(booked * 0.15, (m.clients?.inquiries ?? 0) * 0.25)
+export function serviceOrders(
+  m: ServiceMarket[Service],
+  licenseLimit = Infinity,
+) {
+  // A purchase filled elsewhere is not another vacancy here. Keep local
+  // and remote sales, plus only orders we could still fulfil ourselves.
+  const c = m.clients
+  const booked = m.orders * m.price + m.remoteIncome + (c?.sales ?? 0)
+  if (!c) return booked
+  const room = Math.max(0, licenseLimit - c.sales)
+  const unfilled = Math.min(room, Math.max(0, c.budget - c.bought))
+  const expected = booked + unfilled
+  return (
+    expected +
+    Math.min(expected * 0.15, (c.inquiries ?? 0) * 0.25, room - unfilled)
+  )
+}
+function licenseLimit(b: Base, name: Service) {
+  if (name !== '教育・職業訓練') return Infinity
+  return b.academy?.researchers ? (b.academy.spent ?? 0) : 0
 }
 export function serviceWork(
   b: Base,
@@ -284,7 +300,7 @@ export function serviceWork(
   hours: number,
 ) {
   const m = b.serviceMarket?.[name]
-  const demand = m ? serviceOrders(m) : 0
+  const demand = m ? serviceOrders(m, licenseLimit(b, name)) : 0
   // Convert a physical caseload to local revenue using the same unit price
   // as orders. A change of prices alone cannot create capacity.
   const price = m?.price || (reference * unitPrice[name]) / baseWage
@@ -436,7 +452,8 @@ function matchForeign(
       const x = host.base.serviceMarket![name]
       // A higher grade can cover more of the buyer's task, but contact
       // time cannot be compressed indefinitely. Pay only the reserved bill.
-      const tasks = Math.min(1.5, (x.quality ?? 1) / (m.quality ?? 1))
+      const ratio = (x.quality ?? 1) / (m.quality ?? 1)
+      const tasks = ratio <= 1 ? ratio : Math.min(1.5, Math.sqrt(ratio))
       if (host.ask > m.price * tasks) continue
       if (host.available <= 1e-6 || host.base.ownerId === b.ownerId) continue
       const access = marketAccess(w, host.base.ownerId, b.ownerId)
@@ -488,7 +505,7 @@ export function reviewServices(b: Base, planned = false) {
       (m.served - m.remoteIn) * m.price +
       m.remoteIncome +
       (m.clients?.sales ?? 0)
-    const demand = serviceOrders(m)
+    const demand = serviceOrders(m, licenseLimit(b, name))
     const cost =
       (x.payroll ?? 0) +
       supplies * revenue +
