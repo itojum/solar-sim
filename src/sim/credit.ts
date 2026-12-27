@@ -1373,6 +1373,11 @@ export function fundUntilPayment(b: Base, f: Faction) {
   }
 }
 
+// A small or unindexed loan book includes other ports' contracts.
+function ownCargo(b: Base, name: string) {
+  return (l: Loan) => !!l.cargo && !l.pit && l.base === b.id && l.name === name
+}
+
 export function advanceCargo(
   b: Base,
   f: Faction,
@@ -1385,8 +1390,7 @@ export function advanceCargo(
   if (!bank) return
   const limit = collateral(b, name, bank.rate)
   if (!(limit > 0) && !x.advanced) return
-  const mine = (l: Loan) =>
-    !!l.cargo && !l.pit && l.base === b.id && l.name === name
+  const mine = ownCargo(b, name)
   const old = localLoans(bank, b.id).find(mine)
   let balance = old?.balance ?? 0
   if (old && balance > limit) {
@@ -1460,9 +1464,7 @@ export function settleEstate(
     x.wageClaim = left > 1e-9 ? left : undefined
   }
   const bank = f.bank
-  const loan = bank?.book.find(
-    (l) => l.cargo && l.base === b.id && l.name === name,
-  )
+  const loan = bank?.book.find(ownCargo(b, name))
   const debt = loan ? Math.min(amount - wages, loan.balance) : 0
   if (loan && debt > 0) {
     loan.balance -= debt
@@ -1493,7 +1495,7 @@ export function repayCargo(
     !(cash.reserves > 0)
   )
     return
-  const loan = localLoans(bank, b.id).find((l) => l.cargo && l.name === name)
+  const loan = localLoans(bank, b.id).find(ownCargo(b, name))
   if (!loan) return
   const paid = Math.min(received, loan.balance, cash.reserves)
   cash.reserves -= paid

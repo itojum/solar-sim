@@ -602,3 +602,53 @@ it('increases the advance only for profitable contracts with inputs, net of the 
   expect(draw(false, 4, 0)).toBeGreaterThan(100)
   expect(draw(false, 4, 400)).toBe(0)
 })
+
+it.each([
+  [2, false, false],
+  [2, true, true],
+  [24, true, false],
+  [25, false, false],
+  [25, true, false],
+] as const)(
+  'repays only the shipping port with %i loans (index %s, local first %s)',
+  (size, indexed, localFirst) => {
+    const { b, x, f, draw, bank } = voyage(90)
+    draw()
+    const own = bank.book[0]
+    const other = { ...own, base: 'another-port', balance: 100 }
+    if (localFirst) bank.book.push(other)
+    else bank.book.unshift(other)
+    while (bank.book.length < size) bank.book.push({ ...other })
+    bank.loans += (size - 1) * 100
+    const total = bank.loans
+    const cash = { ...x, advanced: 380, reserves: 60 }
+    const pay = () => repayCargo(b, f, mine, cash, 40)
+    if (indexed) withLoanIndex(pay)
+    else pay()
+    expect(other.balance).toBe(100)
+    expect(own.balance).toBe(240)
+    expect(x.advanced).toBe(240)
+    expect(cash.advanced).toBe(340)
+    expect(cash.reserves).toBe(20)
+    expect(bank.loans).toBe(total - 40)
+    expect(bank.cash).toBe(1e6 - 240)
+  },
+)
+
+it('leaves cash and the loan book intact when the port has no matching cargo debt', () => {
+  const { b, x, f, draw, bank } = voyage(90)
+  draw()
+  const own = bank.book[0]
+  bank.book = [
+    { ...own, base: 'another-port' },
+    { ...own, cargo: false },
+    { ...own, name: '製鋼所' },
+  ]
+  bank.loans = 3 * own.balance
+  const before = structuredClone(bank)
+  const reserves = x.reserves
+  repayCargo(b, f, mine, x, 40)
+  expect(bank).toEqual(before)
+  expect(x.reserves).toBe(reserves)
+  expect(x.advanced).toBe(280)
+})
