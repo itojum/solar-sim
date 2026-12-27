@@ -566,8 +566,10 @@ test('uses provider-side service and infrastructure flows over the selected peri
   const b = w.bases.b0
   const closings = [1, 3].map((i) => {
     b.serviceSales = 10 * i
-    for (const m of Object.values(b.serviceMarket!))
+    for (const m of Object.values(b.serviceMarket!)) {
+      m.clients = undefined
       m.remoteIncome = m.remoteExpense = m.remoteIn = 0
+    }
     b.serviceMarket!.情報通信.remoteIncome = 2 * i
     b.academy!.spent = 0
     Object.assign(b.businessOffice!, { sales: 5 * i, purchases: 4 * i })
