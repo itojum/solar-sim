@@ -155,9 +155,13 @@ it('redirects only available programme cash above the cap and protects tax cuts'
     close(3, (x) => {
       adopt(name)(x)
       x.b.stress = stress
-      const l = x.w.bases.b0.labor!
-      l.unemployed = l.force / 2
-      l.unemployment = 0.5
+      // The cap applies to the national budget. A shock confined to
+      // one city need not exhaust it as regional productivity changes.
+      for (const site of Object.values(x.w.bases)) {
+        if (site.ownerId !== x.f.id || !site.labor) continue
+        site.labor.unemployed = site.labor.force / 2
+        site.labor.unemployment = 0.5
+      }
     }).now
   const welfare = slump('福祉国家')
   const small = slump('小さな政府')
