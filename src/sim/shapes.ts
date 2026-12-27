@@ -86,6 +86,10 @@ export function layOutDemography(x: Demography): Demography {
   const full: Full<Demography> = {
     groundMove: x.groundMove,
     ages: x.ages,
+    workYears: x.workYears,
+    pensionOrigins: x.pensionOrigins,
+    pensionClaim: x.pensionClaim,
+    pensionSupport: x.pensionSupport,
     hazards: x.hazards,
     lifeExpectancy: x.lifeExpectancy,
     healthyLife: x.healthyLife,
