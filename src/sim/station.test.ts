@@ -61,6 +61,9 @@ it('moves residents without creating or losing any', () => {
   advance(w, 2)
   const b = station(w)
   b.population = 5
+  // A crew-only rotation is free of supply charges. Request a real delivery.
+  b.cycles!.oxygenReserve = 0
+  w.bases.b0.plant!.stock[5] = 1
   const total = () =>
     Object.values(w.bases).reduce((sum, x) => sum + x.population, 0)
   const before = total(),
