@@ -4,7 +4,13 @@ import { createWorld, relationKey } from './index'
 import { bookSale, closeAccounts } from './accounts'
 import { negotiate } from './treaties'
 import { tradeProfiles } from './tradeProfile'
-import { regime, tariff, treatyInfo, ordinaryTariff } from './tariff'
+import {
+  regime,
+  tariff,
+  treatyInfo,
+  ordinaryTariff,
+  withTariffBook,
+} from './tariff'
 
 function fixture() {
   const w = createWorld(2026),
@@ -56,6 +62,26 @@ it('requires both sides to agree even when trust is high and only discounts sele
   negotiate(w, [a, b], profiles)
   expect(w.chronicle).toHaveLength(events)
 })
+it('keeps treaty preferences separate from the shared national duty', () => {
+  const { w, a, b, review } = fixture()
+  review(9)
+  const other = w.factions.f2
+  other.overlordId = undefined
+  w.relations[relationKey(b.id, other.id)] = 90
+  expect(regime(w, a.id, b.id)).toBe('自由貿易協定')
+  expect(regime(w, other.id, b.id)).toBe('通常通商')
+  const imported = tariff(w, other.id, b.id, 15)
+  expect(imported).toBeGreaterThan(0)
+  for (const sellers of [
+    [other, a],
+    [a, other],
+  ])
+    withTariffBook(w, () => {
+      for (const f of sellers)
+        expect(tariff(w, f.id, b.id, 15)).toBe(f === other ? imported : 0)
+    })
+})
+
 it('exempts nonprotected products under an FTA and integrates external duties only after sustained trust and trade', () => {
   const { w, a, b, profiles, key, review } = fixture()
   review(9)

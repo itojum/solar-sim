@@ -125,6 +125,24 @@ it('keeps a closed estate separate and registers borrowing against a live site',
   expect(aShop.reserves).toBe(100)
 })
 
+it('preserves the closing order and isolates forecasts for wholly closed firms', () => {
+  const { a, b, market, name, open, aShop, bShop } = pair()
+  a.businesses!.食品工場 = { ...aShop }
+  a.businesses!.銅鉱山 = { ...aShop, state: '閉鎖', reserves: 9 }
+  b.businesses!.銅鉱山 = { ...bShop, state: '閉鎖', reserves: 4 }
+  bShop.state = '閉鎖'
+  open()
+  // The second steelworks is closed. Its place in the closing order is
+  // retained even though the first, active steelworks supplies the figures.
+  const books = market.businesses!
+  expect(Object.keys(books)).toEqual(['銅鉱山', name, '食品工場'])
+  expect(books[name].state).toBe('稼働')
+  expect(books.銅鉱山.reserves).toBe(9)
+  books.銅鉱山.reserves = 0
+  expect(a.businesses!.銅鉱山.reserves).toBe(9)
+  expect(b.businesses!.銅鉱山.reserves).toBe(4)
+})
+
 it('holds a single insolvency hearing date for all workplaces of the business', () => {
   const { w, open, review, name, a, b, aShop, bShop } = pair()
   function idle(shop: Business) {

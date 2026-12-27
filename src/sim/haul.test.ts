@@ -436,6 +436,27 @@ it('screens each hull by its engine, keeps ties in order and uses local navigati
   expect(quote()!.freighter.engine).toBe(3)
 })
 
+it('retains the earliest equal hull but prices a less worn or lighter alternative', () => {
+  const w = coldWorld(2026)
+  const a = w.bases.b0
+  const f = w.factions[a.ownerId]
+  const b = found(w, f, 'colony', 'moon', '整備費比較', 10000)
+  const route = transfer(w, a.bodyId, b.bodyId, f)!
+  const first = a.parked![0]
+  const second = { ...structuredClone(first), hullId: 'alternative' }
+  a.parked = [first, second]
+  const plan = () => roundTrip(w, a, b, route, { mass: 20, volume: 20 })!
+  const tie = plan()
+  expect(tie.freighter.hullId).toBe(first.hullId)
+  second.usage!.wear = 0.35
+  expect(plan()).toEqual(tie)
+  first.usage!.wear = 0.4
+  expect(plan().freighter.hullId).toBe(second.hullId)
+  first.usage!.wear = second.usage!.wear = 0
+  second.hullMass *= 0.95
+  expect(plan().freighter.hullId).toBe(second.hullId)
+})
+
 it('applies the minimum round-trip wear for each build level at the retirement boundary', () => {
   const port = createWorld(2026).bases.b0
   const hull = port.parked![0]

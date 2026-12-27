@@ -5,6 +5,9 @@ import { products } from './products'
 import type { Base } from './types'
 export type Port = Base & { plant: NonNullable<Base['plant']> }
 
+// An order aggregated over several cities only needs these balances.
+type Store = Pick<Port, 'stock' | 'reserves' | 'plant'>
+
 // Shared by monthly matching and read-only, current-market diagnostics.
 export function open(b: Base): b is Port {
   return (
@@ -16,7 +19,7 @@ export function open(b: Base): b is Port {
   )
 }
 
-export function stock(b: Port, i: number) {
+export function stock(b: Store, i: number) {
   return i < 5 ? b.stock[resources[i]] : b.plant.stock[i]
 }
 // Keep enough stock for security needs and the next production cycle.
@@ -45,7 +48,7 @@ export function surplus(b: Port, i: number) {
 }
 // Replace consumption before a warehouse is depleted, but never speculate
 // on idle stock. An expected incoming shipment covers the same order.
-export function shortage(b: Port, i: number, pending = 0) {
+export function shortage(b: Store, i: number, pending = 0) {
   const goal = storeGoal(b, i)
   const replenish = Math.min(
     goal + displaced(b, i) - stock(b, i),
@@ -62,7 +65,7 @@ export function processedInput(i: number) {
 // Optional imports only displace production used at home. Scrapped goods,
 // unpaid withdrawals and production for other ports do not warrant a bid.
 // Basic stores are normally full, above their target. They take a month more.
-export function displaced(b: Port, i: number) {
+export function displaced(b: Store, i: number) {
   const { made, target } = b.plant
   if (!(made[i] > 0) || stock(b, i) < safe * target[i]) return 0
   if (processedInput(i)) {
@@ -78,14 +81,14 @@ export function displaced(b: Port, i: number) {
 }
 // Share of the wanted store below which a port pays the market price.
 const safe = 0.68
-export function storeGoal(b: Port, i: number) {
+export function storeGoal(b: Store, i: number) {
   return i < 5
     ? Math.min(b.reserves[resources[i]], b.plant.target[i])
     : b.plant.target[i] - exportStore(b, i)
 }
 // What a store lacks to be safe. Unlike the replenishment of current use,
 // this shrinks with every delivery, so it cannot be ordered twice.
-export function depletion(b: Port, i: number) {
+export function depletion(b: Store, i: number) {
   return safe * storeGoal(b, i) - stock(b, i)
 }
 
@@ -93,7 +96,7 @@ export function depletion(b: Port, i: number) {
 // price. Procurement reflects the opportunity cost of drawing down inventory.
 // The body price is shared by all districts for the five basic resources.
 // Draw the local bid from available inventory to expose intra-body deficits.
-export function price(b: Port, i: number) {
+export function price(b: Store, i: number) {
   const price = b.plant.price[i]
   if (i >= 5) return price
   const fill = stock(b, i) / Math.max(1, b.plant.target[i])
@@ -103,7 +106,7 @@ export function askPrice(b: Port, i: number) {
   // Do not plan a loss even when production costs exceed the local auction price.
   return Math.max(price(b, i), b.plant.unitCost?.[i] ?? b.plant.price[i])
 }
-export function bidPrice(b: Port, i: number) {
+export function bidPrice(b: Store, i: number) {
   const bid = Math.min(
     price(b, i),
     i === 26 ? (b.plant.robotBid ?? Infinity) : Infinity,

@@ -1,6 +1,7 @@
 // リポジトリ直下で node scripts/probe-markets.mjs saves/seed{2026,0,1}-{20,100,200}.json.gz
 // 各セーブの直後から360日、同じプロセスで順に計算する。速度は測らない。
 // Vite がシミュレーションを読み込む際だけ計数を挿入する。元のファイルは不変。
+import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { build } from 'vite'
@@ -15,6 +16,15 @@ const root = resolve('.')
 // 各印は一つの文かループ本体の先頭を表す。コードが変われば黙って0にせず失敗する。
 // 供給元と買い手があるとき、国外同士と地球内の内数、国の有向組の種類も記録する。
 const hooks = {
+  regionalFirms: [
+    ['function combine(list: Branch[]) {', 'pooledFirms'],
+    ['for (const part of list) {', 'pooledBranches'],
+  ],
+  labor: [
+    ['export function recruit(b: Base, automation: number) {', 'recruitments'],
+    ['if (employed > force) {', 'workforceCuts'],
+    ['Object.values(b.businesses)', 'workforceSorts'],
+  ],
   ground: [
     [
       'for (const seller of sellers) {',
@@ -43,6 +53,11 @@ const hooks = {
     ['const r = cargoRoute(w, from, to)', 'goodsRoutes', 'from, to'],
   ],
   resale: [
+    [
+      'const afterDuty = price / (1 + tariff(w, b.ownerId, outlet.ownerId, i))',
+      'resaleAssessments',
+      'b, outlet',
+    ],
     [
       'gross = 1 + tariff(w, from.ownerId, to.ownerId, i),\n) {',
       'shippingEstimates',
@@ -91,7 +106,14 @@ const hooks = {
       'tariffLookups',
     ],
     ['if (seller === buyer) return 0', 'foreignTariffLookups'],
-    ['buyers.set(buyer, row)', 'tariffPairCacheMisses'],
+    [
+      ['book.sellers.set(seller, row)', 'buyers.set(buyer, row)'],
+      'tariffPairCacheMisses',
+    ],
+    [
+      'ordinaryTariff(w, f, item) * concession(w, key, buyer, item, status)',
+      'dutyCalculations',
+    ],
   ],
   treaties: [
     ['for (const key of keys) {', 'treatyPairs'],
@@ -111,7 +133,18 @@ for (const list of Object.values(hooks)) {
       pairs: legs ? new Set() : null,
     })
 }
+// 月内に最初にこの組を照会した処理だけに、新規登録を帰属させる。
+let firstLookups
+let site
 function hit(name, a, b) {
+  if (name === 'tariffLookups') {
+    site = globalThis.__marketCaller
+    globalThis.__marketCaller = undefined
+  }
+  if (name === 'tariffPairCacheMisses') {
+    if (!site) throw Error('関税の呼出元を特定できません')
+    firstLookups[site] = (firstLookups[site] ?? 0) + 1
+  }
   const entry = counters.get(name)
   entry.all++
   if (!entry.pairs) return
@@ -134,23 +167,33 @@ const instrument = {
         source +
         "\nexport { layOutWorld } from './shapes'\nexport { upgradeResearchSave } from './researchSave'\n"
       )
-    if (!Object.hasOwn(hooks, file)) return
-    for (const [mark, name, legs] of hooks[file]) {
+    for (const [pattern, name, legs] of hooks[file] ?? []) {
+      // #120 のソースでも同じ印を一意に見つけられるようにする。
+      const matches = [pattern].flat().filter((m) => source.includes(m))
+      if (matches.length !== 1)
+        throw Error(file + '.ts で ' + name + ' を特定できません')
+      const mark = matches[0]
       const parts = source.split(mark)
       if (parts.length !== 2)
         throw Error(file + '.ts で ' + name + ' を特定できません')
-      source =
-        parts[0] +
-        mark +
-        '\n;globalThis.__marketHit("' +
-        name +
-        '"' +
-        (legs ? ',' + legs : '') +
-        ')\n' +
-        parts[1]
+      const call =
+        'globalThis.__marketHit("' + name + '"' + (legs ? ',' + legs : '') + ')'
+      // 給与順のソートは条件式の片側。式が実際に評価された時だけ数える。
+      const tagged =
+        name === 'workforceSorts'
+          ? '(' + call + ', ' + mark + ')'
+          : mark + '\n;' + call + '\n'
+      source = parts[0] + tagged + parts[1]
       transformed.add(name)
     }
-    return source
+    // 各関税照会の直前に呼出元を記録する。関税算出は同期処理で、
+    // tariff 内から別の関税照会を行うことはない。
+    if (source.includes('tariff(w,'))
+      return source.replaceAll(
+        'tariff(w,',
+        '(globalThis.__marketCaller = "' + file + '", tariff)(w,',
+      )
+    if (Object.hasOwn(hooks, file)) return source
   },
 }
 
@@ -199,6 +242,7 @@ try {
     layOutWorld(w)
     upgradeResearchSave(w, version)
     const start = snapshot(w)
+    firstLookups = {}
     for (const c of counters.values()) {
       c.all = c.foreign = c.earth = 0
       c.pairs?.clear()
@@ -225,10 +269,13 @@ try {
         start,
         end: snapshot(w),
         counts,
+        firstLookups,
+        worldHash: createHash('sha256').update(JSON.stringify(w)).digest('hex'),
       }),
     )
   }
 } finally {
+  delete globalThis.__marketCaller
   delete globalThis.__marketHit
   await rm(outDir, { recursive: true, force: true })
 }

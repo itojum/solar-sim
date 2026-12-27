@@ -474,14 +474,31 @@ export function roundTrip(
       best = total
     }
   }
-  for (const h of candidates) {
-    consider(quote(h, back))
-    if (
-      to.depot?.free &&
-      to.ownerId === from.ownerId &&
-      to.bodyId !== from.bodyId
+  // The incumbent has already tried every return option. For the same
+  // engine a lighter, less worn hull consumes no more supplies on any leg.
+  // Equal or better build tech also guarantees at least as much remaining
+  // range. Detours additionally price the asset at risk. Ties stay first.
+  function dominated(h: ParkedHull) {
+    const prior = chosen?.freighter
+    return (
+      prior &&
+      prior.engine === (h.engine || f.tech.propulsion) &&
+      prior.hullMass <= h.hullMass &&
+      prior.usage!.wear <= (h.usage?.wear ?? 0) &&
+      prior.usage!.buildTech >=
+        (h.usage?.buildTech ?? f.tech.shipbuilding ?? 1) &&
+      (!via || prior.assetCr <= h.assetCr)
     )
-      consider(quote(h, back, to))
+  }
+  const bunker =
+    to.depot?.free &&
+    to.ownerId === from.ownerId &&
+    to.bodyId !== from.bodyId &&
+    fuelPort(to)
+  for (const h of candidates) {
+    if (dominated(h)) continue
+    consider(quote(h, back))
+    if (bunker) consider(quote(h, back, to))
     if (via) consider(quote(h, via.home, via.port, via.hop))
   }
   return chosen

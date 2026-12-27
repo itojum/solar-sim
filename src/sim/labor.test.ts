@@ -61,6 +61,29 @@ it('caps employment after a population shock and excludes visitors and robots', 
   recruit(b, 5)
   expect(b.labor!.payroll).toBe(0)
 })
+it.each([1, 7])(
+  'keeps wage ties in hiring order when cutting %i posts',
+  (excess) => {
+    const b = coldWorld(2026).bases.b0
+    recruit(b, 1)
+    const job = b.businesses!.浄水施設
+    b.academy = undefined
+    b.demography = undefined
+    b.population = 200
+    const force = workforce(b)
+    b.labor!.employed = force + excess
+    b.businesses = {
+      first: { ...job, wage: 2, workers: force - 10 + excess },
+      second: { ...job, wage: 1, workers: 5 },
+      third: { ...job, wage: 1, workers: 5 },
+    }
+    reconcileWorkforce(b)
+    expect(b.labor!.employed).toBe(force)
+    expect(b.businesses.first.workers).toBe(force - 10 + excess)
+    expect(b.businesses.second.workers).toBe(Math.max(0, 5 - excess))
+    expect(b.businesses.third.workers).toBe(Math.min(5, 10 - excess))
+  },
+)
 it('posts payroll taxes once per owner and records historical employment', () => {
   const w = coldWorld(2026)
   initializeAccounts(w)
