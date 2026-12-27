@@ -167,8 +167,8 @@ export function payLocals(b: Base, amount: number) {
 }
 
 // Goods that no local maker owns belong to the merchants who shipped them in.
-// They paid the supplier and the duty on arrival, so the account starts in
-// the red and residents share what remains once the goods have been sold.
+// Their purchase and duty were funded at dispatch. After loan repayment,
+// residents share what remains once the goods have been sold.
 // Exports that no maker entered in its books were theirs as well.
 export function settleMerchants(b: Base, f: Faction) {
   const p = b.plant!
