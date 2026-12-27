@@ -1,3 +1,4 @@
+import { residentialCoverage } from './housing'
 import { ringSeats } from './frontier'
 import { installedTech } from './methods'
 import { environments } from '../data/environments'
@@ -88,14 +89,17 @@ export function habitatLimit(b: Base, f: Faction) {
 }
 
 export function usableCapacity(b: Base, f: Faction) {
-  return Math.min(b.capacity + (b.works?.ringSeats ?? 0), habitatLimit(b, f))
+  return Math.floor(
+    Math.min(b.capacity + (b.works?.ringSeats ?? 0), habitatLimit(b, f)) *
+      residentialCoverage(b),
+  )
 }
 
 export const dome = '居住ドーム'
 export function housingExpansion(b: Base, f: Faction) {
   if (b.ring) return
   const limit = habitatLimit(b, f) - (b.works?.ringSeats ?? 0)
-  const remaining = Math.floor(limit - b.capacity)
+  const remaining = Math.floor(limit - b.capacity - (b.housing?.pending ?? 0))
   if (remaining <= 0 || b.capacity <= 0) return
   const built = b.capacity / limit
   const gravity = b.kind === 'colony' ? conditions[b.bodyId].capacityRatio : 1

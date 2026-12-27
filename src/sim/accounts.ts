@@ -1,3 +1,9 @@
+import {
+  settleHousing,
+  finishHousing,
+  housingOutput,
+  baseRent,
+} from './housing'
 import { reserveClients, settleClients, inputs } from './clientServices'
 import { regionalPrice } from './regionalPrice'
 import { prepareInfrastructure, infrastructurePrice } from './infrastructure'
@@ -79,6 +85,7 @@ export type Plant = {
     officePurchases: number
     publicCost: number
     privateCost: number
+    housing?: number
   }
   // Preserved food eaten in place of missing meals, last period
   rations?: number
@@ -428,6 +435,7 @@ function produce(w: World, cycle: number) {
       b.serviceDemand = undefined
       continue
     }
+    finishHousing(b, w.factions[b.ownerId])
     initializePlant(w, b)
     const p = b.plant!,
       counter = b.meter!
@@ -534,6 +542,7 @@ function produce(w: World, cycle: number) {
     if (!district) settleHouseholds(b)
     else if (district.sites[0] === b)
       settleRegionalHouseholds(district.market, district.sites)
+    settleHousing(b, owner, (w.day - START_DAY) % 90 === 0)
     refresh(b, owner)
     b.welfare = p.welfare
   }
@@ -586,7 +595,10 @@ export function closeAccounts(w: World) {
         const p = b.plant
         if (!p || b.bodyId !== 'earth' || b.status === 'abandoned') continue
         serviceDifference +=
-          serviceOutput(b) +
+          serviceOutput(b) -
+          inputs(b) +
+          housingOutput(b) -
+          (b.housing?.units ?? 0) * baseRent +
           (b.academy?.spent ?? 0) -
           serviceVolume(b, servicePrices) +
           (b.infrastructure?.publicCost ?? 0) -
@@ -645,12 +657,14 @@ export function closeAccounts(w: World) {
       a.intermediate += p.price[i] * p.inputs[i] * annual
     }
     const services = (serviceOutput(b) + (b.academy?.spent ?? 0)) * annual
-    a.gross += services
+    const rent = housingOutput(b) * annual
+    a.gross += services + rent
+    a.real += (b.housing?.units ?? 0) * prices.housing * annual
     a.intermediate += inputs(b) * annual
     a.real += serviceVolume(b, prices.service, prices.research) * annual
     a.household = b.unmanned
       ? 0
-      : ((p.household ?? 0) + (b.occupations?.inKind ?? 0)) * annual
+      : ((p.household ?? 0) + (b.occupations?.inKind ?? 0)) * annual + rent
     if (b.serviceMarket)
       for (const name of sectors) {
         const m = b.serviceMarket[name]

@@ -262,6 +262,47 @@ export function BusinessDetail({
   const rate = world.usdPerCr ?? 1
   const money = priceLabel(rate)
   const { name, entry: e, base: b, state } = row
+  if (name === '住宅' && b.housing) {
+    const h = b.housing
+    return (
+      <section className="bizBoard bizDetail" aria-label="住宅の詳細">
+        <div className="bizHeading">
+          <button className="an-action" onClick={back}>
+            <ChevronLeft size={16} />
+            施設一覧に戻る
+          </button>
+          <strong>住宅</strong>
+          <span>{b.name}</span>
+        </div>
+        <div className="bizTotals">
+          <div>
+            定員<b>{b.capacity.toLocaleString('ja-JP')}人</b>
+          </div>
+          <div>
+            空室率<b>{percent(h.vacant)}</b>
+          </div>
+          <div>
+            家賃（1人・30日）<b>{money(h.rent)}</b>
+          </div>
+          <div>
+            住宅価格（1人分）<b>{money(h.price)}</b>
+          </div>
+          <div>
+            受取家賃（30日）<b>{money(h.cash)}</b>
+          </div>
+          <div>
+            帰属家賃（30日）<b>{money(h.imputed)}</b>
+          </div>
+          <div>
+            民間建設中<b>{h.pending.toLocaleString('ja-JP')}人分</b>
+          </div>
+        </div>
+        <p className="an-note">
+          居住サービスは家賃と持ち家の帰属家賃を合計します。帰属家賃と住宅の値上がりは現金収入に含めません。
+        </p>
+      </section>
+    )
+  }
   const p = b.plant
   const yard = name === '造船所'
   const inputs = new Set<number>()
@@ -1161,17 +1202,19 @@ export function Businesses({
                                   ? b.unmanned
                                     ? '自動造船所'
                                     : '艦船の建造'
-                                  : academic(name)
-                                    ? '研究・高等教育'
-                                    : name === 'オフィス'
-                                      ? '企業向けサービス'
-                                      : name === '商社'
-                                        ? '貿易事務'
-                                        : isService(name)
-                                          ? '地域サービス'
-                                          : factoryItems(name)
-                                              .map((i) => products[i].name)
-                                              .join('・') || '保管・整備'}
+                                  : name === '住宅'
+                                    ? '居住サービス'
+                                    : academic(name)
+                                      ? '研究・高等教育'
+                                      : name === 'オフィス'
+                                        ? '企業向けサービス'
+                                        : name === '商社'
+                                          ? '貿易事務'
+                                          : isService(name)
+                                            ? '地域サービス'
+                                            : factoryItems(name)
+                                                .map((i) => products[i].name)
+                                                .join('・') || '保管・整備'}
                               </small>
                             </td>
                             {multiple && (
@@ -1191,7 +1234,12 @@ export function Businesses({
                               </td>
                             )}
                             <td>
-                              <BusinessState entry={entry} />
+                              {name === '住宅' ? (
+                                '入居率 ' +
+                                percent(1 - (b.housing?.vacant ?? 0))
+                              ) : (
+                                <BusinessState entry={entry} />
+                              )}
                               <small>
                                 <LaborBadge base={b} name={name} />
                               </small>
@@ -1238,7 +1286,10 @@ export function Businesses({
                               <ReserveBar rate={rate} entry={entry} />
                             </td>
                             <td className="bizReason">
-                              {entry?.reason || (entry ? '―' : '初回集計待ち')}
+                              {name === '住宅'
+                                ? '家計保有'
+                                : entry?.reason ||
+                                  (entry ? '―' : '初回集計待ち')}
                               {!!entry?.reinvested && (
                                 <small>再投資 {money(entry.reinvested)}</small>
                               )}

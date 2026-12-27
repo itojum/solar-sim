@@ -1,3 +1,4 @@
+import { residentialCoverage } from './housing'
 import type { Base } from './types'
 import { clamp } from './core'
 import { serviceAccess, services } from './services'
@@ -81,8 +82,10 @@ export function settleAmenities(b: Base) {
 
 export function livingFactors(b: Base) {
   const housing =
-    quality(b.capacity / Math.max(1, b.population + (b.visitors ?? 0))) *
-    clamp(b.maintenancePaid ?? 1, 1)
+    quality(
+      ((b.capacity + (b.works?.ringSeats ?? 0)) * residentialCoverage(b)) /
+        Math.max(1, b.population + (b.visitors ?? 0)),
+    ) * clamp(b.maintenancePaid ?? 1, 1)
   const { care, goods, leisure } = b.households?.amenities ?? settleAmenities(b)
   const safety =
     clamp(1 - b.unrest / 100, 1) *

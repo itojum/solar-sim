@@ -48,6 +48,15 @@ export function enterpriseLedger(w: World, bases: Base[]) {
       if (b.kind !== 'station') docks++
     }
     const names = new Set(active ? enterprises(b) : [])
+    if (active && !b.unmanned && b.housing) {
+      services++
+      rows.push({
+        base: b,
+        name: '住宅',
+        site: false,
+        state: b.businesses ? '稼働' : '未集計',
+      })
+    }
     if (active && !b.businesses && !b.unmanned && b.academy?.seats) {
       names.add('大学')
       names.add('研究所')
