@@ -90,6 +90,20 @@ export function closeIncomeAccounts(w: World) {
     }
   }
 
+  // Read after resetting all recipients, including those at later sites.
+  for (const id in w.bases) {
+    const b = w.bases[id]
+    if (b.status === 'abandoned') continue
+    for (const name in b.businesses) {
+      const x = b.businesses[name]
+      if (!x.recoveryShares || x.state === '閉鎖') continue
+      for (const { site, owner, amount } of x.recoveryShares) {
+        if (typeof owner !== 'number') continue
+        const row = w.bases[site]?.households?.groups[owner]?.incomeRecord
+        if (row) row.stakes += amount
+      }
+    }
+  }
   for (const id in w.factions) {
     const loans = w.factions[id].bank?.book
     if (!loans) continue

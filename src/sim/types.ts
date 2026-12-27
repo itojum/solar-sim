@@ -102,7 +102,14 @@ export type ColonyStatus =
   | 'evacuating'
   | 'abandoned'
   | 'recovering'
+// Number identifies a household group, string identifies a business at the site.
+export type RecoveryShare = {
+  site: string
+  owner: number | string
+  amount: number
+}
 export type Business = {
+  recoveryShares?: RecoveryShare[]
   valueAdded?: number
   delinquent?: number
   // Development loans written off, less the profits earned since.
@@ -302,6 +309,7 @@ export type Base = {
   buildMethod?: number
   // Building material brought by the settlers. Theirs to use, never for sale.
   kit?: number
+  recoveryDividends?: RecoveryShare[]
   fundDividends?: Record<string, number>
   suspended?: Base['construction']
   construction?: {

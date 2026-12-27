@@ -196,6 +196,7 @@ export function close(
   if (unpaid > 0 && hasCargo(b, factoryItems(name))) x.wageClaim = unpaid
   const displaced = dismiss(b, x)
   x.closedDay = w.day
+  x.recoveryShares = undefined
   x.state = '閉鎖'
   x.reason = reason
   record(
