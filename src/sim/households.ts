@@ -41,6 +41,10 @@ export type Households = {
   leisure?: number
   durableOrder?: number
   durableBought?: number
+  // Worn-out local goods awaiting this closing’s recycling.
+  retiredGoods?: number
+  // Metal actually returned to this site during the latest 30-day closing.
+  recoveredMetal?: number
   groups: Household[]
   poverty: number
   inequality: number
@@ -129,6 +133,8 @@ function cohorts(b: Base, h: Households) {
   const working = Math.min(force, b.labor?.employed ?? force)
   const top = Math.floor(working * 0.2)
   const sizes = [working - top, top, force - working, b.population - force]
+  h.retiredGoods = 0
+  h.recoveredMetal = 0
   let freed = 0,
     usedGoods = 0,
     entrants = 0
@@ -154,7 +160,9 @@ function cohorts(b: Base, h: Households) {
     g.durables ??= b.kind === 'city' ? (sizes[i] * initialStock[i]) / 1000 : 0
     // Staggered obsolescence of the installed household stock. A change of
     // labour status transfers the item without a second sale.
-    g.durables = (g.durables + usedGoods * share) * (1 - 1 / usefulLife)
+    const installed = g.durables + usedGoods * share
+    g.durables = installed * (1 - 1 / usefulLife)
+    h.retiredGoods += installed - g.durables
     g.population = sizes[i]
   }
 }
@@ -198,6 +206,10 @@ export function openResidents(b: Base, owner?: Faction) {
   cohorts(b, h)
   const cpi = fresh ? consumerIndex(b) / 100 : 1
   const staff = h.groups[0].population + h.groups[1].population
+  const pensionSupport = Math.min(
+    b.transfer ?? 0,
+    b.demography?.pensionSupport ?? 0,
+  )
   const retired = h.groups[3].population > 0 ? 3 : 0
   const recipients =
     b.population * 0.25 +
@@ -214,13 +226,15 @@ export function openResidents(b: Base, owner?: Faction) {
       if (b.kind === 'city') g.wages = g.population * cpi * initialWages[i]
     }
     g.benefits =
-      ((b.transfer ?? 0) * g.population * (i === 2 ? 5 : i === 3 ? 2 : 0.25)) /
+      (((b.transfer ?? 0) - pensionSupport) *
+        g.population *
+        (i === 2 ? 5 : i === 3 ? 2 : 0.25)) /
       recipients
     // Public employees belong to the two working groups.
     if (i < 2 && staff)
       g.benefits += ((b.publicPay ?? 0) * g.population) / staff
     // Pensions go to those outside the labor force, if there are any.
-    if (i === retired) g.benefits += b.pension ?? 0
+    if (i === retired) g.benefits += (b.pension ?? 0) + pensionSupport
     g.savings += g.benefits
   }
   h.aid = (b.transfer ?? 0) + (b.pension ?? 0)

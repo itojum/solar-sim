@@ -6,6 +6,7 @@ import { receiveResale } from './resale'
 import { coverInventoryPayroll, withLoanIndex } from './credit'
 import { deliver } from './sales'
 import { wearDeposits } from './ore'
+import { reclaimDurables } from './scrap'
 import { payFunds } from './equity'
 import { remit, settleMerchants } from './invoices'
 import { reconcile, type Audit } from './nationalAccounts'
@@ -438,6 +439,8 @@ function produce(w: World, cycle: number) {
     settleMaterials?.()
     for (const b of sites) {
       develop(w, b, owner)
+      // Charge recycling power before the local utility closes its sales.
+      reclaimDurables(b)
       settleAcademy(b, owner.knowledge?.count.automation)
     }
     if (d) reviewRegionalFirms(w, market, sites, pending)

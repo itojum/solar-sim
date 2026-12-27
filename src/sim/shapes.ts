@@ -111,6 +111,11 @@ export function layOutDemography(x: Demography): Demography {
     transition: x.transition,
     prosperity: x.prosperity,
     strain: x.strain,
+    // First landing adds these in this order after JSON omits undefined keys.
+    workYears: x.workYears,
+    pensionOrigins: x.pensionOrigins,
+    pensionClaim: x.pensionClaim,
+    pensionSupport: x.pensionSupport,
   }
   return full
 }
@@ -197,6 +202,7 @@ export function layOutBase(x: Base): Base {
     industrialInputs: x.industrialInputs,
     utilization: x.utilization,
     industryProjects: x.industryProjects,
+    vintage: x.vintage,
     maintenance: x.maintenance,
     maintenancePaid: x.maintenancePaid,
     repairs: x.repairs,

@@ -257,6 +257,7 @@ export type Base = {
   industrialInputs?: Goods
   utilization?: number
   industryProjects?: number
+  vintage?: import('./vintage').Vintage
   maintenance?: Goods
   maintenancePaid?: number
   // Material needed and used last month to mend what stands at the site.
@@ -343,6 +344,7 @@ export type Ship = {
   repairCargo?: number
   cover?: { base: string; limit: number; premium: number }
   ring?: import('./frontier').Ring
+  pensionYears?: { years: number[]; origins: Record<string, number> }
   credentials?: {
     skilled: number
     engineers: number

@@ -1,3 +1,4 @@
+import { surveyBuildings, upkeepFactor } from './vintage'
 import { efficiencyGrade, matchingEfficiency } from '../data/efficiency'
 import { plantLines } from './pitLines'
 import { foodCover } from './spoilage'
@@ -77,16 +78,19 @@ export function factoryUpkeep(b: Base, name: string) {
   )
 }
 export function maintenanceUnits(b: Base) {
-  let units = 0.35 * (b.industryProjects ?? 0)
+  const v = b.vintage
+  let units = 0.35 * (b.industryProjects ?? 0) * upkeepFactor(v, v?.industry)
   for (const name of b.factories ?? []) units += factoryUpkeep(b, name)
   for (let i = 0; i < b.facilities.length; i++) {
     units += equipmentUpkeep(b, i)
   }
   if (!b.unmanned) {
-    units += homeUpkeep * (b.habitat?.level ?? 0)
+    units += homeUpkeep * (b.habitat?.level ?? 0) * upkeepFactor(v, v?.dome)
     // Idle rooms still require heat, pressure checks and coolant. Bound the
     // ratio so legacy saves with very large nominal capacities remain usable.
-    units += Math.min(5, b.capacity / Math.max(1, b.population))
+    units +=
+      Math.min(5, b.capacity / Math.max(1, b.population)) *
+      upkeepFactor(v, v?.housing)
   }
   return units
 }
@@ -110,6 +114,7 @@ export function equipmentUpkeep(b: Base, i: number) {
       : 1
   return (
     equipment.level *
+    upkeepFactor(b.vintage, b.vintage?.facilities[i]) *
     scale *
     size *
     (0.3 + 0.7 * (b.businesses?.[name]?.rate ?? 1))
@@ -386,6 +391,7 @@ export function operateFacilities(
       else pending.capacityAdded = Math.min(room, pending.capacityAdded)
     }
   }
+  surveyBuildings(b, w.day)
   const due = (b.maintenance = monthlyMaintenance(b, f))
   let paid = 1
   for (const r of resources) {

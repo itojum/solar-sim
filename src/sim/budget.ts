@@ -1,5 +1,5 @@
 import { worksWeight } from './regionalPolicy'
-import { pensions } from './equity'
+import { claimBooks, settlePensions } from './pension'
 import { reviewCourse, reviewGovernment } from './doctrine'
 import { award, releaseWarrants, procurementShare } from './procurement'
 import { renewInsurance } from './insurance'
@@ -112,6 +112,7 @@ function nextRate(current: number, need: number, giveback: number) {
 export function closeBudget(w: World) {
   const paid = releaseWarrants(w)
   const taxes = taxByOwner(w)
+  const claims = claimBooks(w)
   const sites: Record<string, Base[]> = {}
   for (const id in w.bases) {
     const b = w.bases[id]
@@ -232,6 +233,8 @@ export function closeBudget(w: World) {
       customs,
       flows,
     } = books[id]
+    const book = claims.get(f)
+    const pensionDue = book?.total ?? 0
     const revenue = books[id].revenue + flows.tributeIncome + flows.grantIncome
     const outbound = flows.tribute + flows.grants + flows.foreignInvestment
     const receipts = last?.finance
@@ -306,7 +309,8 @@ export function closeBudget(w: World) {
     const socialWeight =
       recipients > 0
         ? course.social * (0.36 + 0.0016 * f.values.welfare) +
-          unemployment * 0.65
+          unemployment * 0.65 +
+          Math.min(1, pensionDue / dt / Math.max(1, receipts))
         : 0
     const capitalWeight =
       course.works * (0.14 + 0.001 * f.values.expansion) * request(uptake.works)
@@ -417,11 +421,9 @@ export function closeBudget(w: World) {
       nextIncomeRate,
       finance,
     }
-    if (recipients > 0) {
-      const pension = pensions(f, dt)
-      if (pension)
-        for (const b of homes) b.pension = (pension * weight(b)) / recipients
-    }
+    settlePensions(f, book, homes, unit * socialWeight * dt, (b) =>
+      recipients ? weight(b) / recipients : 0,
+    )
     renewInsurance(
       f,
       pressure / Math.max(1, population),

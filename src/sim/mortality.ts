@@ -1,3 +1,4 @@
+import { earnYears } from './pension'
 import { efficiencyGrade } from '../data/efficiency'
 import { environments } from '../data/environments'
 import type { Base, Faction } from './types'
@@ -129,6 +130,8 @@ export function mortality(
 export function ageMonth(b: Base, d: Demography) {
   const ages = d.ages ?? initializeAges(d)
   const hazards = d.hazards ?? baseHazard
+  const years = earnYears(b, d)
+  let carriedYears = 0
   const net = d.incoming - d.outgoing
   const n = Math.max(1, b.population - net - d.births + d.deaths)
   let expected = 0
@@ -156,7 +159,12 @@ export function ageMonth(b: Base, d: Demography) {
       b.kind === 'station'
         ? crew[i] * d.incoming - ages[i] * d.outgoing
         : migrant[i] * net
-    ages[i] = Math.max(0, alive - graduates + carry + moved)
+    const retained = alive - graduates
+    const next = retained + carry
+    const graduatingYears = years[i]
+    years[i] = next > 0 ? (retained * years[i] + carriedYears) / next : years[i]
+    carriedYears = graduates * graduatingYears
+    ages[i] = Math.max(0, next + moved)
     total += ages[i]
     carry = graduates
   }

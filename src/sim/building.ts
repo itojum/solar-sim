@@ -1,3 +1,4 @@
+import { upkeepFactor } from './vintage'
 import { clamp, resources, YEAR } from './core'
 import {
   borrowForHomes,
@@ -177,7 +178,13 @@ export function homeRepairs(b: Base) {
   const cost = p.productionCost?.[material]
   if (!cost) return 0
   const dear = p.price[material] / cost
-  return ((b.population * dwelling) / 600) * clamp(2 - dear, 1)
+  // Vacant rooms still share the roof and utility connections.
+  const load = b.population + 0.2 * Math.max(0, b.capacity - b.population)
+  return (
+    ((load * dwelling) / 600) *
+    upkeepFactor(b.vintage, b.vintage?.housing) *
+    clamp(2 - dear, 1)
+  )
 }
 // Residents pay out of savings beyond one month of spending. Building sites
 // have been served by then.

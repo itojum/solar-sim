@@ -211,7 +211,10 @@ it('sells material for home repairs, paid from savings, unless it is dear', () =
   p.price[material] = p.productionCost![material]
   p.stock[material] = 1e12
   const units = homeRepairs(b)
-  expect(units).toBeCloseTo((b.population * 0.265) / 600)
+  expect(units).toBeCloseTo(
+    ((b.population + 0.2 * Math.max(0, b.capacity - b.population)) * 0.265) /
+      600,
+  )
   const before = savings(b)
   repairHomes(b)
   const bought = 1e12 - p.stock[material]

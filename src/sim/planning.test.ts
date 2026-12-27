@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { createWorld } from './index'
+import { coldWorld, createWorld } from './index'
 import { productionMonth } from './accounts'
 import { updateMarkets } from './market'
 import { products } from './products'
@@ -16,7 +16,7 @@ function forecast(w: ReturnType<typeof createWorld>, i: number) {
 }
 
 it('plans against one month of contracted shipments and the inputs of local stages', () => {
-  const w = createWorld(51),
+  const w = coldWorld(51),
     ordered = structuredClone(w)
   const b = ordered.bases.b0,
     i = 28
