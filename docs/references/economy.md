@@ -222,3 +222,7 @@ CPIは開始時の地球を100とし、10品目の購入量を固定して計算
 関連コード: `src/sim/accounts.ts`、`src/sim/nationalAccounts.ts`、`src/sim/cpi.ts`、`src/sim/households.ts`、`src/sim/services.ts`、`src/sim/labor.ts`、`src/sim/credit.ts`、`src/sim/institutions.ts`
 
 実装メモ: [第42版の経済モデル](../economy42.md)、[家計とサービスの品質](../needs42.md)、[投資と企業再建](../finance42.md)、[8種のサービス](../services8.md)、[技能要件と雇用維持](../employment.md)、[雇用移動と勤務時間](../job-mobility.md)、[貧困率](../poverty-rate.md)
+
+### 造船所の再募集
+
+帳簿上は稼働中でも、全員が離職して採用停止中の造船所は建造の見積依頼時に手元資金から元従業員へ支払う。なお滞納が残る場合、部材があり前回の見積時の出資から720日以上経っていれば、未払い分と運転資金を出資できる企業を探す。給与を全額支払えて初めて再募集できる。実際の採用前は建造できない。

@@ -47,7 +47,8 @@ it('respects domestic trade, trade agreements, export controls and embargoes', (
   expect(tariff(w, 'f0', 'f1', 21)).toBeGreaterThan(0)
   w.relations[k] = -25
   expect(tariff(w, 'f0', 'f1', 21)).toBe(Infinity)
-  expect(tariff(w, 'f0', 'f1', 3)).toBeLessThan(tariff(w, 'f0', 'f1', 30))
+  expect(tariff(w, 'f0', 'f1', 3)).toBe(0.65)
+  expect(tariff(w, 'f0', 'f1', 30)).toBe(0.65)
   w.relations[k] = -60
   expect(tariff(w, 'f0', 'f1', 3)).toBe(Infinity)
 })

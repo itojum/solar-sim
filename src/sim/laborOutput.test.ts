@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { coldWorld } from './index'
+import { coldWorld, createWorld } from './index'
 import { recruit, laborEfficiency } from './labor'
 import { basicRate } from './basicCatalog'
 import { reviewBasics } from './basicFacilities'
@@ -146,4 +146,44 @@ it('keeps automatic mines running without inventing local residents or wages', (
   expect(costBreakdown(mine, f, 1).labor).toBe(0)
   refresh(mine, f)
   expect(industrySummary(mine, f).output.metal).toBeGreaterThan(0)
+})
+
+it('requires real cash for past wages before a crewless open dock can recruit again', () => {
+  const w = createWorld(2026),
+    b = w.bases.b0,
+    p = b.plant!
+  const shop = b.businesses!.造船所
+  Object.assign(shop, {
+    workers: 0,
+    openings: 10,
+    rate: 1,
+    state: '稼働',
+    reserves: 0,
+    arrears: 10,
+    delinquent: 12,
+    capacity: 100,
+  })
+  const fund = b.businesses!.採掘場
+  b.businesses = { 造船所: shop, 採掘場: fund }
+  Object.assign(fund, {
+    profit: 1,
+    capacity: 100,
+    reserves: 0,
+    state: '稼働',
+    subsidy: 0,
+    arrears: 0,
+  })
+  p.stock.fill(1000)
+  const savings = () => b.households!.groups.reduce((v, g) => v + g.savings, 0)
+  const before = savings()
+  expect(quoteYard(w, b)).toBe(0)
+  expect(shop.arrears).toBe(10)
+  expect(b.yardActivity?.recruiting).toBeUndefined()
+  fund.reserves = 200
+  expect(quoteYard(w, b)).toBe(0)
+  expect(shop.delinquent).toBe(0)
+  expect(savings() - before).toBeCloseTo(10)
+  expect(fund.reserves + shop.reserves).toBe(190)
+  expect(b.yardActivity?.recruiting).toBe(w.day)
+  expect(shop.workers).toBe(0)
 })

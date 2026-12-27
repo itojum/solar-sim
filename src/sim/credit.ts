@@ -15,7 +15,7 @@ import type { Service } from './services'
 import { material } from './materialId'
 import { takeMaterial } from './building'
 import { factoryFor, factoryItems } from './factories'
-import { close, dischargeWages, payWages } from './business'
+import { close, dischargeWages, payWages, repayArrears } from './business'
 import { marketAccess } from './tradeAccess'
 import { investor, invest } from './investment'
 import type { Base, Business, World, Faction } from './types'
@@ -625,10 +625,7 @@ export function workout(w: World, b: Base) {
       x.inventory = 0
     } else {
       // A recapitalisation is not a liquidation. Unpaid claims survive.
-      const paid = payWages(b, Math.min(x.arrears, x.reserves))
-      x.reserves -= paid
-      x.arrears -= paid
-      if (x.arrears <= 1e-9) x.arrears = x.delinquent = 0
+      repayArrears(b, x)
       x.reason = x.arrears ? '再建中・未払給与を繰越' : '再建で未払給与を完済'
     }
   }
