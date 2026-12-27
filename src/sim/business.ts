@@ -1,3 +1,5 @@
+import { robotOrder, robotWorth } from './robots'
+import { investmentPlan } from './investmentCash'
 import { firmBranches } from './firmBranches'
 import { payOwners } from './equity'
 import { dismiss } from './employment'
@@ -10,7 +12,7 @@ import type { Base, Business, World } from './types'
 
 // Accrue the full expense once. Cash wages come from current receipts after
 // non-wage costs and opening reserves. Repayment never reduces profit twice.
-export function settleCash(b: Base, x: Business, collected = 0) {
+export function settleCash(b: Base, x: Business, collected = 0, plan = 0) {
   const due = x.payroll ?? 0
   x.earningsTrend = (x.earningsTrend ?? x.profit) * 0.85 + x.profit * 0.15
   x.turnoverTrend =
@@ -38,6 +40,7 @@ export function settleCash(b: Base, x: Business, collected = 0) {
   // and never out of what the bank advanced on them.
   const spare =
     left -
+    plan -
     (x.customerFunds ?? 0) -
     (x.merchantDue ?? 0) -
     Math.max(x.advanced ?? 0, x.float ?? 0)
@@ -108,7 +111,17 @@ export function settleBusiness(
   if (sales) recordSales(x, sales)
   const finish = () => {
     const prior = x.state
-    settleCash(b, x, sales?.collected)
+    let plan = 0
+    if (b.plant && x.profit > 0 && !x.subsidy && !x.arrears && !x.wageClaim) {
+      const i = factoryItems(name)[0]
+      if (i >= 5) {
+        plan = investmentPlan(b, x, i)
+        const price = b.plant.price[26]
+        if (price > 0 && price <= robotWorth(x))
+          plan += Math.min(robotOrder(b, name, x) * price, 0.1 * x.capacity!)
+      }
+    }
+    settleCash(b, x, sales?.collected, plan)
     x.losses = profit < 0 ? x.losses + 1 : 0
     if (protectedOrder) {
       x.rate = Math.min(1, x.rate + 0.35)

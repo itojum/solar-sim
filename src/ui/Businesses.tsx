@@ -1,5 +1,6 @@
 import { turnoverLimit } from '../sim/credit'
-import { pitShare } from '../sim/pitLines'
+import { automationRate } from '../sim/automation'
+import { plantLines } from '../sim/pitLines'
 import { dockHeld, dockTarget } from '../sim/dockParts'
 import { employmentProtected, specialistShare } from '../sim/employment'
 import { Term } from './Research'
@@ -165,13 +166,27 @@ function Hiring({ row }: { row: Office }) {
             />
           </span>
         )}
-        {!closed && e?.pit && (
+        {!closed && e && factoryItems(name)[0] >= 5 && (
           <span>
             <Term
-              name="輸出区画"
-              tip="ほかの天体への輸出のために、町向けの設備とは別に開いた採掘場です。倍率は、町向けの元の設備を1とした規模です。輸出の注文と採算に応じて増え、摩耗で毎年約6%減ります。"
+              name="設備量"
+              tip="元の設備を1とし、通常増設・更新による純増・輸出鉱区を合わせた規模です。摩耗と損傷で減少します。"
             />{' '}
-            <b>町向けの{pitShare(b, e).toFixed(1)}倍</b>
+            <b>{plantLines(b, e).toFixed(2)}倍</b>
+            {' ・ '}
+            <Term
+              name="自動化率"
+              tip="導入済みの方式と作業ロボットが肩代わりする標準作業時間の割合です。"
+            />{' '}
+            <b>
+              {percent(
+                automationRate(
+                  name,
+                  b.equipment?.[name]?.levels.automation ?? 1,
+                  e.robots?.share,
+                ),
+              )}
+            </b>
           </span>
         )}
         {!closed && e?.robots && (

@@ -1,3 +1,4 @@
+import { pitShare } from './pitLines'
 import { paymentPlan, type Payment } from './paymentPlan'
 import { batchQuote, processRecipe } from './products'
 import { exportStore } from './exports'
@@ -471,12 +472,32 @@ function service(w: World, f: Faction, plan: ReturnType<typeof paymentPlan>) {
       bank.writeOff += l.balance
       if (l.pit && x.pit) {
         const left = Math.max(0, 1 - l.balance / Math.max(1e-9, x.pit.value))
+        if (x.pit.pooled && b) {
+          x.expansion = Math.max(
+            0,
+            (x.expansion ?? 0) - pitShare(b, x) * (1 - left),
+          )
+          const c = x.capital
+          if (c) {
+            const total = c.structure + c.machines + c.digital + c.transport
+            const ratio = total
+              ? Math.max(0, 1 - (x.pit.value * (1 - left)) / total)
+              : 0
+            c.structure *= ratio
+            c.machines *= ratio
+            c.digital *= ratio
+            c.transport *= ratio
+          }
+        }
         x.pit.units *= left
         x.pit.value *= left
       }
       l.balance = 0
       if (!l.bridge && !l.pit)
-        x.expansion = Math.max(0, (x.expansion ?? 0) - extension)
+        x.expansion = Math.max(
+          b && x.pit?.pooled ? Math.min(x.expansion ?? 0, pitShare(b, x)) : 0,
+          (x.expansion ?? 0) - extension,
+        )
       x.reason = l.bridge ? '運転資金の返済不能' : '返済不能で増設設備を償却'
       continue
     }

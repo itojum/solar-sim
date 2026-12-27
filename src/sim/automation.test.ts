@@ -1,6 +1,6 @@
 import { it, expect } from 'vitest'
 import { createWorld, step } from './index'
-import { staffingRatio, throughputFactor } from './automation'
+import { staffingRatio, automationRate } from './automation'
 import { maxEfficiency } from '../data/efficiency'
 import { serviceVolume } from './accounts'
 import { serviceWork } from './services'
@@ -27,13 +27,11 @@ it('changes task hours only when equipment is installed, at sector specific rate
   expect(staffingRatio('製鋼所', 10) / staffingRatio('製鋼所', 9)).toBeCloseTo(
     step,
   )
-  expect(throughputFactor('製鋼所', 1)).toBe(1)
-  expect(throughputFactor('製鋼所', 5)).toBeCloseTo(1.33, 2)
-  expect(throughputFactor('製鋼所', maxEfficiency)).toBeCloseTo(4)
-  for (let lv = 2; lv <= maxEfficiency; lv++)
-    expect(throughputFactor('製鋼所', lv)).toBeGreaterThan(
-      throughputFactor('製鋼所', lv - 1),
-    )
+  expect(automationRate('製鋼所', 1)).toBe(0)
+  expect(automationRate('製鋼所', maxEfficiency)).toBeCloseTo(0.92)
+  expect(1 - automationRate('製鋼所', 5, 0.1)).toBeCloseTo(
+    staffingRatio('製鋼所', 5) * 0.9,
+  )
 })
 it('keeps real output and physical capacity unchanged for a pure price change', () => {
   const w = createWorld(2026)

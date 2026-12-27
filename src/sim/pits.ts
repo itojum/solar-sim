@@ -1,3 +1,5 @@
+import { investable } from './investmentCash'
+import { invest } from './investment'
 import { bookPit } from './capital'
 import { borrowForPit, pitCredit } from './credit'
 import { jobUnits, takeMaterial } from './building'
@@ -94,11 +96,13 @@ export function growPit(
   )
   const bill = added * perLine * price
   if (!(bill > 0)) return
-  const loan = Math.min(bankShare * bill, pitCredit(b, f, name))
+  const own = Math.min(bill, investable(x))
+  const loan = Math.min(bill - own, bankShare * bill, pitCredit(b, f, name))
   if (loan > 0) borrowForPit(b, f, name, loan)
-  const sale = subscribe(w, f, bill - loan, x.outside)
+  const sale = subscribe(w, f, bill - own - loan, x.outside)
   if (sale.held) x.outside = sale.held
-  const paid = loan + sale.paid
+  const paid = own + loan + sale.paid
+  if (own > 0) invest(x, own)
   if (!(paid > 0)) return
   takeMaterial(b, paid / price)
   bookPit(b, x, (added * paid) / bill, paid)

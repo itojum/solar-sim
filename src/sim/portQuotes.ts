@@ -33,7 +33,7 @@ export function surplus(b: Port, i: number) {
   // A yard elsewhere wants a handful of ship parts out of a great city's
   // thousands. Scarcity is for the price to settle, down to two fifths. The
   // same goes for robots, which are worth most where hands are short.
-  const parts = i === 26 || (i >= 34 && i <= 36)
+  const parts = i === 25 || i === 26 || (i >= 34 && i <= 36)
   const floor = goal * (strategic ? 0.95 : parts ? 0.4 : 0.7)
   const planned = Math.max(0, b.plant.used[i] - b.plant.made[i])
   return Math.min(stock(b, i) - Math.max(floor, planned), 0.18 * goal + cargo)
@@ -48,10 +48,10 @@ export function shortage(b: Store, i: number, pending = 0) {
   )
   return Math.min(0.22 * goal, Math.max(depletion(b, i), replenish)) - pending
 }
-// Industrial inputs and construction/ship parts. Consumer goods, finished
+// Industrial inputs and construction/ship parts. Consumer goods, other finished
 // machines, weapons and reactor fuel keep their ordinary shortage orders.
 export function processedInput(i: number) {
-  return (i >= 15 && i <= 25) || (i >= 33 && i <= 36)
+  return (i >= 15 && i <= 26) || (i >= 33 && i <= 36)
 }
 
 // Optional imports only displace production used at home. Scrapped goods,

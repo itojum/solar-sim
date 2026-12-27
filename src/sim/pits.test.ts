@@ -85,9 +85,9 @@ it('opens a pit for orders from abroad and pays for all of it', () => {
   expect(x.pit!.value / (bought * 6.7)).toBeCloseTo(1, 6)
   expect((before - bank.cash - funds()) / x.pit!.value).toBeCloseTo(1, 4)
   expect(bank.book.some((l) => l.pit && l.name === mine)).toBe(true)
-  // At most a 24th in a month, and none of it is an ordinary extension.
+  // At most a 24th in a month, recorded exactly once in the common equipment pool.
   expect(plantLines(town, x)).toBeLessThanOrEqual(1 + 1 / 24 + 1e-9)
-  expect(x.expansion ?? 0).toBe(0)
+  expect(x.expansion).toBeCloseTo(x.pit!.units / installed(town))
   expect(f.id).toBe(town.ownerId)
 })
 
@@ -119,8 +119,8 @@ it('works a pit with the same staffing as other lines and wears it out', () => {
   expect(laborEfficiency(town, mine) / base).toBeGreaterThan(2)
   expect(plantLines(town, x)).toBeCloseTo(3, 9)
   depreciate(town)
-  expect(x.pit!.value).toBeCloseTo(985, 6)
-  expect(plantLines(town, x)).toBeCloseTo(1 + 2 * 0.985, 9)
+  expect(x.pit!.value).toBeCloseTo(981.75, 6)
+  expect(plantLines(town, x)).toBeCloseTo(1 + 2 * 0.98175, 9)
   x.state = '閉鎖'
   depreciate(town)
   expect(x.pit).toBeUndefined()
@@ -147,7 +147,7 @@ it('loses the unpaid part of a pit when its loan fails', () => {
   creditMonth(w)
   expect(bank.book.some((l) => l.pit)).toBe(false)
   // 60% is left, less a quarter's wear.
-  expect(x.pit!.units).toBeCloseTo(2 * 0.6 * 0.985, 2)
+  expect(x.pit!.units).toBeCloseTo(2 * 0.6 * 0.98175, 2)
 })
 
 it('scales a busy export pit against recent paid purchases, never a stale agreement', () => {
@@ -188,4 +188,24 @@ it('reduces nominal inquiry capacity with ore quality without discounting actual
   p.available![copper] = nominal / 2
   surveyExports(w)
   expect(p.inquiries![copper]).toBeCloseTo((1.5 * nominal) / 2)
+})
+
+it('pays for an export line from free cash before raising debt or outside shares', () => {
+  const { town, w, x, bank } = pair(15)
+  x.reserves = 1e9
+  const before = x.reserves
+  surveyExports(w)
+  expect(x.pit!.value).toBeGreaterThan(0)
+  expect(before - x.reserves).toBeCloseTo(x.pit!.value, 4)
+  expect(bank.book.some((l) => l.pit)).toBe(false)
+  expect(x.outside).toBeUndefined()
+  expect(x.reinvested).toBeCloseTo(x.pit!.value)
+})
+it('does not spend customer deposits on export equipment', () => {
+  const { town, w, x } = pair(15)
+  x.reserves = x.customerFunds = 1e8
+  surveyExports(w)
+  expect(x.pit!.value).toBeGreaterThan(0)
+  expect(x.reserves).toBe(1e8)
+  expect(town.plant.stock[material]).toBeLessThan(1e12)
 })

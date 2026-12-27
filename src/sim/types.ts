@@ -170,7 +170,7 @@ export type Business = {
   robots?: { units: number; value: number; share: number }
   expansion?: number
   // Pits opened for export: standard lines as in Base.industry, and book value.
-  pit?: { units: number; value: number }
+  pit?: { units: number; value: number; pooled?: boolean }
   hours?: number
   disbursed?: number
   arrears?: number

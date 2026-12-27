@@ -4,7 +4,7 @@ import { operatorShare, desk } from './occupations'
 import { efficiencyGrade, efficiencyLabel } from '../data/efficiency'
 import { plantLines } from './pitLines'
 import { consumerIndex } from './cpi'
-import { staffingRatio, productivityPremium } from './automation'
+import { automationRate, productivityPremium } from './automation'
 import { robotShare } from './robots'
 import { specialistShare, employmentProtected, dispute } from './employment'
 import { siteScale } from './basicCatalog'
@@ -91,19 +91,16 @@ function basket(b: Base) {
 }
 // Catalogue recipes are immutable. Cache only this part, never staffing or demand.
 const catalogWork: Record<string, number> = Object.create(null)
-function vacancies(b: Base, name: string, automation: number) {
+function vacancies(b: Base, name: string) {
   if (name === '商社') return b.office?.posts ?? 0
   if (name === '造船所') {
     const backlog =
       (b.shipOrders?.length ?? 0) +
       (b.yardActivity?.sales || b.yardActivity?.recruiting != null ? 1 : 0)
-    return (
-      (2 * (b.facilities[5]?.level ?? 1) + backlog * 8) *
-      staffingRatio(name, automation)
-    )
+    return 2 * (b.facilities[5]?.level ?? 1) + backlog * 8
   }
   const lines = b.industry ?? b.population / 1000
-  const scale = lines * staffingRatio(name, automation)
+  const scale = lines
   for (let slot = 0; slot < b.facilities.length; slot++)
     if (b.facilities[slot].type === name)
       return (
@@ -586,24 +583,26 @@ export function recruit(b: Base, automation: number) {
       x.state = '稼働'
       x.rate = 1
     }
-    x.jobs =
-      force && x.state !== '閉鎖'
-        ? school
-          ? academicVacancies(b.academy!, name, x.wage)
-          : tasks
-            ? Math.round(tasks.demand / tasks.output)
-            : Math.max(
-                1,
-                Math.round(
-                  ((vacancies(b, name, level) * 40) / hours) * plantLines(b, x),
-                ),
-              )
-        : 0
-    if (x.robots && !school) {
+    if (!force || x.state === '閉鎖') x.jobs = 0
+    else if (school) x.jobs = academicVacancies(b.academy!, name, x.wage)
+    else if (tasks) {
       // Service output per worker already includes last period's robots.
-      const posts = tasks ? x.jobs / (1 - x.robots.share) : x.jobs
-      x.robots.share = robotShare(b, name, x, posts)
-      x.jobs = Math.round(posts * (1 - x.robots.share))
+      const posts =
+        Math.round(tasks.demand / tasks.output) / (1 - (x.robots?.share ?? 0))
+      if (x.robots) x.robots.share = robotShare(b, name, x, posts)
+      x.jobs = Math.round(posts * (1 - (x.robots?.share ?? 0)))
+    } else {
+      const posts = ((vacancies(b, name) * 40) / hours) * plantLines(b, x)
+      const installedLevel = name === '商社' ? 1 : level
+      if (x.robots)
+        x.robots.share = robotShare(
+          b,
+          name,
+          x,
+          posts * (1 - automationRate(name, installedLevel)),
+        )
+      const automated = automationRate(name, installedLevel, x.robots?.share)
+      x.jobs = Math.max(1, Math.round(posts * (1 - automated)))
     }
     x.openings =
       x.state === '休止'

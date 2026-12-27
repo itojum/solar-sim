@@ -1,3 +1,4 @@
+import { addedLines } from './pitLines'
 import { openOfficeBook } from './businessOffice'
 import { START_DAY } from './core'
 import { settleBasics, reviewBasics } from './basicFacilities'
@@ -82,14 +83,14 @@ function combine(list: Branch[]) {
     hours += (x.hours ?? 0) * weight
     capitalBase += x.capitalBase ?? 0
     originalBase += x.originalBase ?? 0
-    expansion += (x.expansion ?? 0) * weight
+    expansion += addedLines(part.site, x) * weight
     delinquent = Math.max(delinquent, x.delinquent ?? 0)
     arrears += x.arrears ?? 0
     if (x.raised) raised = (raised ?? 0) + x.raised
     if (x.float) float = (float ?? 0) + x.float
     if (x.advanced) advanced = (advanced ?? 0) + x.advanced
     if (x.pit) {
-      pit ??= { units: 0, value: 0 }
+      pit ??= { units: 0, value: 0, pooled: true }
       pit.units += x.pit.units
       pit.value += x.pit.value
     }

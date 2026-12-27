@@ -1,3 +1,4 @@
+import { investable } from './investmentCash'
 import { borrower, payFromBranches } from './firmBranches'
 import { efficiencyGrade } from '../data/efficiency'
 import { bookRobots, replacement } from './capital'
@@ -89,7 +90,7 @@ export function replacementDesk() {
   // Banks finance robots on the terms of any other equipment: up to 45% of the
   // price, repaid over the four years in which the robots earn it back.
   function finance(b: Base, f: Faction | undefined, name: string, x: Business) {
-    const cash = 0.1 * (x.reserves - (x.payroll ?? 0))
+    const cash = 0.1 * investable(x)
     const loan = f
       ? Math.min(
           (cash * 45) / 55,
@@ -164,14 +165,14 @@ export function replacementDesk() {
           const worth = robotWorth(x)
           const { cash, loan } = finance(b, f, name, x)
           const funds = cash + loan
-          if (robotPrice <= worth) {
+          if (funds > 0 && robotPrice <= worth) {
             const units = Math.min(wanted, funds / robotPrice)
             owners.push(x)
             robots.push(units)
             loans.push(loan / funds)
             trades.push(name)
             budget[26] += units
-          } else if (reference <= worth) {
+          } else if (funds > 0 && reference <= worth) {
             const units = Math.min(wanted, funds / worth)
             interest += units
             offered += units * worth
@@ -187,7 +188,7 @@ export function replacementDesk() {
         name === '大学'
       )
         continue
-      const available = x.reserves - (x.payroll ?? 0)
+      const available = investable(x)
       if (available <= 0) continue
       const bid = Math.min(0.09 * available, 0.13 * x.revenue)
       buyerNames.push(name)

@@ -14,7 +14,6 @@ import { homeRepairs } from './building'
 import { materialOrders, repairUnits } from './facilities'
 import { compileMethod, learnCluster, replacementDesk } from './process'
 import { produceGrade } from './quality'
-import { throughputFactor } from './automation'
 import { methodTech, methodAutomation } from './methods'
 import { recoverOxygen, breathe } from './localSupply'
 import { priority, attainable } from './households'
@@ -730,9 +729,6 @@ export function regionalCapacity(d: District, f: Faction) {
           effective *
           advantage(b, f, i, region) *
           (0.93 + 0.15 * productivity(methodTech(b, name, f), i)) *
-          (i >= firstFactory
-            ? throughputFactor(name, methodAutomation(b, name, 1))
-            : 1) *
           (1 + 0.25 * (b.equipment?.[name]?.cluster ?? 0))
         if (!(n > 0)) continue
         output[j][i] = n
@@ -1018,7 +1014,10 @@ export function manufacture(
   for (let i = 5; i < 40; i++) {
     const product = products[i]
     const months = product.spoilage > 0.01 ? 2 : product.hazard ? 3 : 4
-    const local = forecastUse(p, i, wanted[i], init)
+    const local = Math.max(
+      replacements.budget[i],
+      forecastUse(p, i, wanted[i], init),
+    )
     estimates[i] = local + commitments[i]
     // Build only one shipment of firm orders into the safety stock.
     const target = (p.target[i] =
@@ -1112,14 +1111,7 @@ export function manufacture(
       ? 1
       : 0.93 + 0.15 * productivity(gear?.levels ?? localTech(b, f), i)
     const commercial = paused ? 0 : clamp(0.9 + 0.52 * margin, 1.34, 0.16)
-    const factory = factoryFor(i)!
     const rate = rates[i]
-    // Automatic changeovers and night shifts increase the ceiling, never
-    // the forecast itself. Materials and firm orders still constrain output.
-    const nightRate =
-      !district && i >= firstFactory
-        ? throughputFactor(factory, gear?.levels.automation ?? 1)
-        : 1
     const throughput = district
       ? district.capacity[i] *
         normal[i] *
@@ -1132,7 +1124,6 @@ export function manufacture(
         location *
         commercial *
         rate *
-        nightRate *
         (i < 15 ? 1 / diggingAt(b, i) : 1) *
         (1 + 0.35 * (h?.spillover ?? 0)) *
         (1 + 0.25 * (gear?.cluster ?? 0))
