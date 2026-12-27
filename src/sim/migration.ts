@@ -5,7 +5,7 @@ import { clamp, record, relationKey, START_DAY } from './core'
 import { usableCapacity } from './habitat'
 import { boardSkills, landSkills } from './labs'
 import { livingStandard } from './living'
-import { refresh } from './economy'
+import { residentsChanged } from './economy'
 import type { World, Base, Ship } from './types'
 
 import { recruitment } from './immigration'
@@ -256,6 +256,6 @@ export function migrate(w: World) {
           b.bodyId,
         )
     }
-    for (const b of changed) refresh(b, w.factions[b.ownerId])
+    for (const b of changed) residentsChanged(b, w.factions[b.ownerId])
   }
 }

@@ -3,7 +3,8 @@ import { costBreakdown } from './costing'
 import { factoryFor, firstFactory, hasLand } from './factories'
 import { installed } from './industry'
 import { raw } from './ore'
-import { bidPrice, shortage, type Port } from './portQuotes'
+import type { Port } from './portQuotes'
+import type { PortOrders } from './orderBook'
 import { normal, products, processRecipe, siteRestriction } from './products'
 import { canExport } from './stability'
 import { tariff } from './tariff'
@@ -37,25 +38,27 @@ type Offer = {
 // No sales are booked and no stock changes hands until an actual delivery.
 export function surveyProcessing(
   w: World,
-  ports: Port[],
+  rows: PortOrders[],
   incoming: Map<string, number[]>,
   freight: (from: string, to: string, i: number) => number,
   caution: number,
 ) {
-  const sources = ports.filter((b) => canExport(w, b))
+  const sources: Port[] = []
+  for (const { port } of rows) if (canExport(w, port)) sources.push(port)
   for (let i = firstFactory; i <= lastComponent; i++) {
     const name = factoryFor(i)!
     const buyers = []
-    for (const port of ports) {
+    for (const row of rows) {
+      const port = row.port
       const gap =
         port.plant.target[i] > 0
-          ? shortage(port, i, incoming.get(port.id)?.[i] ?? 0)
+          ? row.wanted(i, incoming.get(port.id)?.[i] ?? 0)
           : 0
       // The previous export buffer is part of target and must still be
       // subtracted by shortage() before replacing the old inquiry.
       if (port.plant.inquiries?.[i]) port.plant.inquiries[i] = 0
       if (port.plant.netback?.[i]) port.plant.netback[i] = 0
-      if (gap > 0) buyers.push({ port, gap, bid: bidPrice(port, i) })
+      if (gap > 0) buyers.push({ port, gap, bid: row.bid(i) })
     }
     if (!buyers.length) continue
     const offers: Offer[] = []

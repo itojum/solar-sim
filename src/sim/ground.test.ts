@@ -1,0 +1,202 @@
+import { expect, it } from 'vitest'
+import { coldWorld, relationKey, step } from './index'
+import { groundMarket, groundArrivals } from './ground'
+import { invalidateBases } from './baseIndex'
+import { placeOrder, dueAgreements } from './agreements'
+import { tariff } from './tariff'
+import { reviewSupply } from './regionalPolicy'
+import { localFreight, type Port } from './portQuotes'
+import { products } from './products'
+
+const item = 15
+function setup() {
+  const w = coldWorld(2026)
+  const source = w.bases.b0,
+    local = w.bases.b19,
+    foreign = w.bases.b1
+  w.relations[relationKey(source.ownerId, foreign.ownerId)] = 100
+  for (const b of Object.values(w.bases)) {
+    if (b !== source && b !== local && b !== foreign) {
+      b.blockade = 'test'
+      continue
+    }
+    const line = () => Array<number>(products.length).fill(0)
+    b.plant = {
+      price: line(),
+      target: line(),
+      stock: line(),
+      inputs: line(),
+      used: line(),
+      made: line(),
+      welfare: 1,
+    }
+    b.plant.price[item] = 60
+    b.plant.target[item] = 1000
+    b.plant.stock[item] = 100
+  }
+  for (const [b, units, net] of [
+    [local, 80, 90],
+    [foreign, 70, 110],
+  ] as const) {
+    const p = b.plant!
+    p.used[item] = p.inputs[item] = units
+    p.stock[item] = 0
+    p.target[item] = units / 0.22
+    const transport = localFreight(source, b, item, 60)
+    const duty = tariff(w, source.ownerId, b.ownerId, item)
+    p.price[item] = (net * 2 - 60 + transport) * (1 + duty)
+  }
+  return { w, source, local, foreign }
+}
+const clear = (w: ReturnType<typeof coldWorld>) =>
+  groundMarket(w, dueAgreements(w), new Map(), new Map())
+
+it('exports for a higher net return even when a domestic plant goes short', () => {
+  const { w, source, local, foreign } = setup()
+  const copy = structuredClone(w)
+  copy.bases = Object.fromEntries(Object.entries(copy.bases).reverse())
+  invalidateBases(copy)
+  for (const world of [w, copy]) {
+    clear(world)
+    const stock = (id: string) => world.bases[id].plant!.stock[item]
+    expect(stock(source.id)).toBeCloseTo(0)
+    expect(stock(foreign.id)).toBeCloseTo(70)
+    expect(stock(local.id)).toBeCloseTo(30)
+    expect(world.ground!.flows[local.id].curtailed[item]).toBeCloseTo(50)
+    expect(world.ground!.flows[source.id].exports[item]).toBeCloseTo(70)
+    const net = world.unposted!.reduce(
+      (total, d) => total + d.value - (d.freight ?? 0),
+      0,
+    )
+    expect(net).toBeCloseTo(70 * 110 + 30 * 90)
+  }
+})
+it('trades off a profitable new export against restoring domestic supply after an actual shortage', () => {
+  const { w, source, local, foreign } = setup()
+  // The supplier itself has no replenishment order.
+  source.plant!.target[item] = 100
+  // Replay the same new orders and stocks next month, without carrying
+  // any already negotiated contracts into this comparison.
+  const next = structuredClone(w)
+  function net(world: typeof w) {
+    return world.unposted!.reduce(
+      (sum, d) => sum + d.value - (d.freight ?? 0),
+      0,
+    )
+  }
+  clear(w)
+  next.day += 30
+  next.ground = structuredClone(w.ground!)
+  reviewSupply(next)
+  const policy = next.regionalPolicy!.byOwner[source.ownerId]
+  expect(policy.shortage[item]).toBeCloseTo(50 / 80)
+  expect(policy.restricted[item]).toBe(true)
+  clear(next)
+  expect(next.bases[foreign.id].plant!.stock[item]).toBe(0)
+  expect(next.bases[local.id].plant!.stock[item]).toBeCloseTo(80)
+  expect(next.bases[source.id].plant!.stock[item]).toBeCloseTo(20)
+  expect(next.ground!.flows[local.id].curtailed[item]).toBe(0)
+  expect(net(w) - net(next)).toBeCloseTo(70 * 110 - 50 * 90)
+})
+
+it('honours committed domestic quantities before the spot auction', () => {
+  const { w, source, local, foreign } = setup()
+  placeOrder(w, source, local, item, 80, 75)
+  w.day += 30
+  clear(w)
+  expect(local.plant!.stock[item]).toBeCloseTo(80)
+  expect(foreign.plant!.stock[item]).toBeCloseTo(20)
+})
+it('uses a second source once, in order of delivered price, without buying the same lot twice', () => {
+  const { w, source, local, foreign } = setup()
+  const p = source.plant!
+  p.stock[item] = 30
+  const q = foreign.plant!
+  q.price[item] = 72
+  q.stock[item] = 150
+  q.target[item] = 100
+  q.used[item] = q.inputs[item] = 0
+  clear(w)
+  expect(local.plant!.stock[item]).toBeCloseTo(80)
+  expect(w.ground!.flows[local.id].alternate[item]).toBeCloseTo(50)
+  expect(q.stock[item]).toBeCloseTo(100)
+})
+it('keeps slow deliveries outside both stores and settles once upon receipt across a save', () => {
+  const { w, source, local, foreign } = setup()
+  local.blockade = 'closed'
+  foreign.damage = 0.8
+  clear(w)
+  const load = w.ground!.transit[0]
+  expect(load.arrive).toBeGreaterThan(w.day)
+  expect(foreign.plant!.stock[item]).toBe(0)
+  expect(source.plant!.stock[item] + load.items[0].quantity).toBeCloseTo(100)
+  const copy = JSON.parse(JSON.stringify(w)) as typeof w
+  for (const world of [w, copy]) {
+    world.day = load.arrive
+    groundArrivals(world)
+    groundArrivals(world)
+    expect(world.ground!.transit).toHaveLength(0)
+    expect(world.unposted).toHaveLength(1)
+    expect(world.bases[foreign.id].plant!.stock[item]).toBeCloseTo(70)
+  }
+  expect(JSON.parse(JSON.stringify(copy))).toEqual(
+    JSON.parse(JSON.stringify(w)),
+  )
+})
+it('restores the same monthly market across a JSON save', () => {
+  const w = coldWorld(2026)
+  for (let i = 0; i < 30; i++) step(w)
+  const saved = JSON.parse(JSON.stringify(w)) as typeof w
+  for (let i = 0; i < 31; i++) {
+    step(w)
+    step(saved)
+  }
+  expect(JSON.parse(JSON.stringify(saved))).toEqual(
+    JSON.parse(JSON.stringify(w)),
+  )
+})
+
+it('reverses the distribution when the export net falls to 80 Cr', () => {
+  const { w, source, local, foreign } = setup()
+  const freight = localFreight(source, foreign, item, 60)
+  foreign.plant!.price[item] =
+    (80 * 2 - 60 + freight) *
+    (1 + tariff(w, source.ownerId, foreign.ownerId, item))
+  clear(w)
+  expect(local.plant!.stock[item]).toBeCloseTo(80)
+  expect(foreign.plant!.stock[item]).toBeCloseTo(20)
+  expect(w.ground!.flows[local.id].curtailed[item]).toBe(0)
+  expect(w.unposted!.reduce((n, d) => n + d.value - d.freight!, 0)).toBeCloseTo(
+    80 * 90 + 20 * 80,
+  )
+})
+
+it('keeps lone surface demand for ships without admitting a synthetic ground delivery', () => {
+  const { w, source, local, foreign } = setup()
+  foreign.bodyId = 'moon'
+  invalidateBases(w)
+  const orders = clear(w)
+  const flow = w.ground!.flows[foreign.id]
+  expect(flow.ordered[item]).toBeCloseTo(70)
+  expect(flow.unmet[item]).toBeCloseTo(70)
+  expect(orders.get(foreign as Port)![item]).toBeCloseTo(70)
+  expect(foreign.plant!.stock[item]).toBe(0)
+  expect(source.plant!.stock[item] + local.plant!.stock[item]).toBeCloseTo(100)
+})
+
+it('does not take payment from a successor when the destination changes owner in transit', () => {
+  const { w, local, foreign } = setup()
+  local.blockade = 'closed'
+  foreign.damage = 0.8
+  clear(w)
+  foreign.ownerId = local.ownerId
+  invalidateBases(w)
+  w.day = w.ground!.transit[0].arrive
+  groundArrivals(w)
+  expect(w.ground!.transit).toHaveLength(0)
+  expect(foreign.plant!.stock[item]).toBe(0)
+  expect(w.unposted).toHaveLength(1)
+  expect(w.unposted![0].profit).toBeLessThan(0)
+  expect(w.unposted![0].value).toBe(0)
+  expect(Object.values(w.agreements!)[0].inTransit).toBe(0)
+})

@@ -41,7 +41,7 @@ export function outline(
   owner: Faction,
   kind: Base['kind'],
   bodyId: string,
-  name: string,
+  site: string | import('../data/regions').City,
   population: number,
   distance = 0,
   ring?: Ring,
@@ -50,11 +50,12 @@ export function outline(
   const unmanned = kind === 'colony' && population === 0
   const id = 'b' + Object.keys(w.bases).length
   const index = Number(id.slice(1))
+  const city = typeof site === 'string' ? undefined : site
   const b = layOutBase({
     id,
     escapeSeats: kind === 'colony' ? population : undefined,
     earthShare: kind === 'city' ? population / 8_200_000_000 : undefined,
-    weather: localWeather(kind, index),
+    weather: localWeather(kind, index, city?.coordinates),
     damage: 0,
     climateSeed: (Math.imul(index + 1, 2654435761) ^ w.seed) >>> 0 || 1,
     normalEnergy: 0,
@@ -66,7 +67,7 @@ export function outline(
     kind,
     unmanned,
     bodyId,
-    name,
+    name: typeof site === 'string' ? site : site.name,
     ownerId: owner.id,
     population: unmanned ? 0 : population,
     distance,
@@ -88,7 +89,7 @@ export function outline(
           : starterCapacity(bodyId, population),
     facilities: resources.map((r, i) => ({
       type: unmanned ? miningFacilities[i] : data.resources[r].facility,
-      level: kind === 'city' ? 3 : 1,
+      level: kind === 'city' ? (r === city?.specialty ? 5 : 3) : 1,
     })),
   })
   if (!unmanned) b.habitat = { type: dome, level: kind === 'city' ? 3 : 1 }
@@ -130,26 +131,9 @@ export function found(...site: Parameters<typeof outline>) {
   }
   return b
 }
-// Rates are corrected every 30 days and whenever a facility, owner or population changes.
-// In daily updates each stock is actual inventory, limited by available storage.
-export function refresh(b: Base, f: Faction, opening?: number[]) {
-  b.operationBatch = undefined
-  const available = opening ?? b.plant?.available
-  if (b.labor) reconcileWorkforce(b)
-  if (b.status === 'abandoned') {
-    available?.fill(0)
-    return
-  }
-  planSupply(b, f)
-  const cycle = b.cycles
-  const farm = installedTech(b, 3, f)
-  const output = b.ring ? [0, 0, 1.15, 0.7, 0] : bodies[b.bodyId].yield
-  const pop = Math.max(0.02, b.population / 1e3)
+function updatePopulation(b: Base, f: Faction) {
   const city = b.kind === 'city',
     station = b.kind === 'station'
-  let production = 0,
-    potential = 0,
-    refined = 0
   // Deaths continue even where a family cannot safely raise a child.
   const capacity = usableCapacity(b, f)
   const limits = b.unmanned || station ? undefined : supportLimits(b, f)
@@ -178,6 +162,51 @@ export function refresh(b: Base, f: Faction, opening?: number[]) {
           Math.min(1, space / 0.09) *
           birthReserve(b)
   planPopulation(b, f, space, care, safety, attrition)
+  return limits
+}
+
+// A passenger or a migrant changes today's local consumption and labor supply,
+// not the shifts already scheduled. Rebuild from gross output so repeated
+// arrivals do not accumulate rounding errors or charge refinery inputs twice.
+export function residentsChanged(b: Base, f: Faction) {
+  const plan = b.plant?.plan
+  if (!plan || b.status === 'abandoned' || b.status === 'evacuating')
+    return refresh(b, f)
+  if (b.unmanned) return
+  b.operationBatch = undefined
+  if (b.labor) reconcileWorkforce(b)
+  updatePopulation(b, f)
+  const pop = Math.max(0.02, b.population / 1000)
+  for (let i = 0; i < resources.length; i++) {
+    const r = resources[i]
+    b.balance[r] =
+      plan[i] / 30 -
+      pop * data.resources[r].demand * usage(b, i) -
+      (b.industrialInputs?.[r] ?? 0)
+  }
+}
+
+// Schedule a 30-day run at closing, on founding or after an exceptional event.
+// Daily operation meters actual output independently of the scheduled amount.
+export function refresh(b: Base, f: Faction, opening?: number[]) {
+  b.operationBatch = undefined
+  const available = opening ?? b.plant?.available
+  if (b.labor) reconcileWorkforce(b)
+  if (b.status === 'abandoned') {
+    available?.fill(0)
+    return
+  }
+  planSupply(b, f)
+  const cycle = b.cycles
+  const farm = installedTech(b, 3, f)
+  const output = b.ring ? [0, 0, 1.15, 0.7, 0] : bodies[b.bodyId].yield
+  const pop = Math.max(0.02, b.population / 1e3)
+  const city = b.kind === 'city',
+    station = b.kind === 'station'
+  let production = 0,
+    potential = 0,
+    refined = 0
+  const limits = updatePopulation(b, f)
   const industry = operatingUnits(b, f)
   const powerTech = installedTech(b, 2, f).energy ?? 1
   for (let i = 0; i < resources.length; i++) {
@@ -322,6 +351,7 @@ function limitRefining(b: Base, available: number[]) {
 // Fixed keys avoid polymorphic property accesses in the innermost loop (~12M per 200y).
 export function economy(b: Base, day: number, underAttack = false) {
   if (underAttack || b.status === 'abandoned') b.operationBatch = undefined
+  const damage = b.damage
   weather(b, day)
   if (b.status === 'abandoned') return
   const s = b.stock,
@@ -549,6 +579,15 @@ export function economy(b: Base, day: number, underAttack = false) {
     d.war += war
     d.crisis += loss - ordinary - war
   }
+  // Only signal a new failure. A sustained outage must not trigger a fresh
+  // schedule every day. Canned meals still count as served.
+  return (
+    b.damage - damage >= 0.04 ||
+    (!b.unmanned &&
+      ((water > 0 && dry > 0) ||
+        (energy > 0 && outage > 0) ||
+        (food > 0 && famine > 0)))
+  )
 }
 
 function meterFlow(
@@ -574,10 +613,7 @@ export function upgrade(w: World, b: Base, f: Faction, review = true) {
   if (b.status === 'abandoned') return
   operateFacilities(w, b, f, review)
   reviewMethods(w, b, f)
-  if (b.unmanned) {
-    refresh(b, f)
-    return
-  }
+  if (b.unmanned) return
   const years = (w.day - b.founded) / YEAR
   const isCapital = f.capitalId === b.id
   if (b.kind !== 'city' && !isCapital) {
@@ -610,7 +646,6 @@ export function upgrade(w: World, b: Base, f: Faction, review = true) {
     b.unrest + (grievances - b.unrest) * 0.025 + roll(w) * 0.45 - 0.225,
   )
   b.shortages = 0
-  refresh(b, f)
 }
 
 export { research } from './technology'

@@ -44,7 +44,8 @@ it('does not count missing labor, shutdowns, damage, or unavailable refinery inp
 it('estimates useful throughput even with full warehouses and limits it by real ingredients', () => {
   const { b, f, p } = city()
   b.stock = { ...b.reserves }
-  p.stock[28] = p.target[28] * 5
+  // The local forecast can differ from its share of the opening market.
+  p.stock[28] = 1e9
   p.stock[19] = 1e9
   p.price[28] = p.productionCost![28] * 1.2
   const shop = b.businesses!.医薬品工場

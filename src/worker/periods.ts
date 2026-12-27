@@ -1,6 +1,9 @@
 import type { World } from '../sim/types'
 import type { Accounts, Plant } from '../sim/accounts'
 import { resources } from '../sim/core'
+import { onSurface, regionKey } from '../sim/baseIndex'
+import { marketFields } from '../sim/regionalStats'
+import { products } from '../sim/products'
 
 const book = [
   'gdp',
@@ -125,6 +128,11 @@ function patch<T extends object>(
   })
   return copy
 }
+// Include ownership in the row key so an annexation starts a fresh window.
+function groundKey(b: World['bases'][string]) {
+  return 'ground:' + regionKey(b.ownerId, b.bodyId) + ':' + b.id
+}
+const inactive = Array<number>(products.length * marketFields.length).fill(0)
 export function captureClosing(w: World) {
   const rows: Closing = {}
   function capture(id: string, a?: Accounts) {
@@ -157,6 +165,13 @@ export function captureClosing(w: World) {
       p = b.plant
     if (b.status === 'abandoned') continue
     capture(id, b.accounts)
+    if (w.ground && onSurface(b)) {
+      const flow = w.ground.flows[id]
+      // A quiet closing contributes zero, not a gap in the average.
+      rows[groundKey(b)] = flow
+        ? marketFields.flatMap((k) => flow[k])
+        : inactive
+    }
     rows['local' + id] = pick(b, local)
     if (b.academy) rows['academy' + id] = pick(b.academy, academy)
     if (b.households) {
@@ -245,9 +260,18 @@ export function averagedWorld(w: World, { mean: r }: PeriodReport): World {
     for (const k of ['prices', 'unitCost', 'freight'] as const)
       if (m[k]) m[k] = patch(m[k], resources, r[k + id])
   }
+  const ground = w.ground && { ...w.ground, flows: { ...w.ground.flows } }
   for (const id in bases) {
     const b = (bases[id] = patch({ ...bases[id] }, local, r['local' + id]))
     if (b.accounts) b.accounts = ledger(id, b.accounts)
+    const row = ground && r[groundKey(b)]
+    if (ground && row) {
+      const flow = (ground.flows[id] = { ...ground.flows[id] })
+      const n = products.length
+      marketFields.forEach((k, i) => {
+        flow[k] = row.slice(i * n, (i + 1) * n)
+      })
+    }
     if (b.academy) b.academy = patch(b.academy, academy, r['academy' + id])
     if (b.plant) {
       const p: Plant = { ...b.plant }
@@ -283,5 +307,5 @@ export function averagedWorld(w: World, { mean: r }: PeriodReport): World {
           shops[name] = patch(shops[name], workshop, r[id + ':' + name])
     }
   }
-  return { ...w, factions, bases, markets, bodyAccounts }
+  return { ...w, factions, bases, markets, bodyAccounts, ground }
 }

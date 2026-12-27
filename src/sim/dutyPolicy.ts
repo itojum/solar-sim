@@ -1,3 +1,4 @@
+import { settleRelief } from './regionalPolicy'
 import { START_DAY, YEAR } from './core'
 import type { Faction, World } from './types'
 
@@ -25,6 +26,7 @@ export type DutyReview = {
 // Ledger flows are annualized, whereas plant and shipment units are per closing.
 export function collectTradePeriod(w: World) {
   if (w.day <= START_DAY || (w.day - START_DAY) % 30) return
+  settleRelief(w)
   const rows: Record<string, TradePeriod> = {}
   for (const f of Object.values(w.factions)) {
     const a = f.accounts
@@ -119,8 +121,13 @@ export function assessDuties(
     const spare = Math.max(0, capacity[i] - Math.max(made, need - imports))
     const replaceable = imports > 0 ? Math.min(1, spare / imports) : 0
     const shortage = need > 0 ? Math.max(0, 1 - capacity[i] / need) : 0
-    const target =
-      dependency[i] * (0.2 * pressure * replaceable - 0.85 * base * shortage)
+    // Installed capacity can hide a shortage when output was sold abroad.
+    // A shortage also warrants opening a first import route.
+    const unmet = w.regionalPolicy?.byOwner[f.id]?.shortage[i] ?? 0
+    const target = Math.min(
+      dependency[i] * (0.2 * pressure * replaceable - 0.85 * base * shortage),
+      unmet > 0 ? -0.85 * base * unmet : Infinity,
+    )
     const previous = f.duties?.adjustment[i] ?? 0
     const next = Math.max(previous - 0.03, Math.min(previous + 0.03, target))
     adjustment[i] = Math.max(-base, Math.min(limit(i) - base, next))

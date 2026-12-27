@@ -1,5 +1,7 @@
+import { released, shipResale, merchantOffer } from './resale'
+import { exportable } from './regionalPolicy'
 import { consign } from './sales'
-import { shipIds } from './shipIds'
+import { shipGroups, shipIds } from './shipIds'
 import { agreement, agreedPrice, placeOrder } from './agreements'
 import { requestFreighter } from './shipyard'
 import {
@@ -52,20 +54,31 @@ function offer(
   const remote = marketPrices(w, dest.bodyId)
   for (let i = 0; i < resources.length; i++) {
     const r = resources[i]
-    if (item !== undefined ? item !== i : w.lines?.[lineKey(source, dest, i)])
-      continue
+    if (item !== undefined && item !== i) continue
     if (r === 'energy' || (r === 'food' && dest.unmanned)) continue
-    const surplus =
+    const surplus = released(
+      w,
+      source,
+      i,
       source.stock[r] -
-      (0.7 + 0.22 * (source.institutions?.risk ?? 0)) * source.reserves[r]
-    if (surplus <= 0 || surplusRate(source, r) <= 0 || local[r] >= remote[r])
+        (0.7 + 0.22 * (source.institutions?.risk ?? 0)) * source.reserves[r],
+    )
+    const merchant = merchantOffer(w, source, i)
+    if (
+      surplus <= 0 ||
+      (merchant <= 0 && surplusRate(source, r) <= 0) ||
+      local[r] >= remote[r]
+    )
       continue
     const deficit = shortage(dest, r)
     if (deficit < 0.04) continue
+    // Only a viable spot offer needs to look up the route's contract key.
+    if (item === undefined && w.lines?.[lineKey(source, dest, i)]) continue
     const bid = remote[r] / (1 + tariff(w, source.ownerId, dest.ownerId, i))
     if (local[r] >= bid) continue
     const quantity = Math.min(
-      surplus,
+      merchant > 0 && surplusRate(source, r) <= 0 ? merchant : Infinity,
+      item === undefined ? exportable(w, source, dest, i, surplus) : surplus,
       0.12 * source.reserves[r],
       Math.min(deficit, 0.16) * dest.reserves[r],
     )
@@ -95,17 +108,18 @@ function exposure(
 ) {
   const ids = shipIds(w)
   if (!book) {
-    // An isolated spot quote only needs one commodity and one owner.
+    const groups = shipGroups(w)
     let pending = 0,
       locked = 0
-    for (const id of ids) {
+    for (const id of groups ? (groups.bound.get(target.id) ?? []) : ids) {
       const s = w.ships[id]
-      if (!s) continue
-      if (s.targetId === target.id && !s.travel) pending += s.cargo[r]
-      if (s.ownerId === origin.ownerId) {
-        locked += s.contract?.cost ?? s.quote?.cost ?? 0
-        if (s.parcels) for (const p of s.parcels) locked += p.contract.cost
-      }
+      if (s && s.targetId === target.id && !s.travel) pending += s.cargo[r]
+    }
+    for (const id of groups ? (groups.owner.get(origin.ownerId) ?? []) : ids) {
+      const s = w.ships[id]
+      if (!s || s.ownerId !== origin.ownerId) continue
+      locked += s.contract?.cost ?? s.quote?.cost ?? 0
+      if (s.parcels) for (const p of s.parcels) locked += p.contract.cost
     }
     return { pending, locked }
   }
@@ -227,6 +241,12 @@ type Leg = {
 function dispatch(w: World, leg: Leg) {
   const { origin, target, route, cost, order } = leg
   load(origin, order.cargo, cost)
+  shipResale(
+    w,
+    origin,
+    resources.indexOf(order.resource),
+    order.cargo[order.resource],
+  )
   consign(
     origin,
     resources.indexOf(order.resource),

@@ -50,15 +50,16 @@ export function rankFrontier(
   homes: Base[],
   destinations: string[],
   occupied: Record<string, number>,
+  priority?: number[],
 ) {
   const active = homes.filter(
     (b) => b.status !== 'abandoned' && b.status !== 'evacuating',
   )
   const sites = new Set(active.map((b) => systemOf(b.bodyId)))
   const staffed = active.filter(canStage)
-  const need = resources.map((r) =>
+  const need = resources.map((r, i) =>
     Math.max(
-      0,
+      priority?.[i] ?? 0,
       ...active.filter((b) => b.kind !== 'station').map((b) => shortage(b, r)),
     ),
   )

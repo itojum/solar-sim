@@ -3,7 +3,17 @@ import { createWorld } from './index'
 import { productionMonth } from './accounts'
 import { updateMarkets } from './market'
 import { products } from './products'
+import { surfaceStores } from './region'
 import { localQuote } from './planning'
+
+function region(w: ReturnType<typeof createWorld>) {
+  const b = w.bases.b0
+  return surfaceStores(w, b.ownerId, b.bodyId)
+}
+
+function forecast(w: ReturnType<typeof createWorld>, i: number) {
+  return region(w).reduce((n, b) => n + b.plant!.forecast![i], 0)
+}
 
 it('plans against one month of contracted shipments and the inputs of local stages', () => {
   const w = createWorld(51),
@@ -15,16 +25,15 @@ it('plans against one month of contracted shipments and the inputs of local stag
   b.supplyOrders![0] = 2500
   productionMonth(w)
   productionMonth(ordered)
-  const p = b.plant!,
-    normal = w.bases.b0.plant!
-  expect(p.forecast![i] - normal.forecast![i]).toBeCloseTo(1000)
-  expect(p.forecast![0] - normal.forecast![0]).toBeGreaterThanOrEqual(
+  const p = b.plant!
+  expect(forecast(ordered, i) - forecast(w, i)).toBeCloseTo(1000)
+  expect(forecast(ordered, 0) - forecast(w, 0)).toBeGreaterThanOrEqual(
     2500 - 1e-5,
   )
   for (const [input, n] of products[i].recipe)
-    expect(p.forecast![input] - normal.forecast![input]).toBeGreaterThanOrEqual(
-      1000 * n - 1e-5,
-    )
+    expect(
+      forecast(ordered, input) - forecast(w, input),
+    ).toBeGreaterThanOrEqual(1000 * n - 1e-5)
   for (let j = 0; j < 40; j++) {
     expect(p.plan![j]).toBeGreaterThanOrEqual(0)
     if (j >= 5) expect(p.made[j]).toBeLessThanOrEqual(p.plan![j] + 1e-8)
@@ -33,34 +42,39 @@ it('plans against one month of contracted shipments and the inputs of local stag
   delete without.bases.b0.supplyOrders
   productionMonth(ordered)
   productionMonth(without)
-  expect(
-    b.plant!.forecast![i] - without.bases.b0.plant!.forecast![i],
-  ).toBeCloseTo(1000)
+  expect(forecast(ordered, i) - forecast(without, i)).toBeCloseTo(1000)
 })
 
 it('retains consumption trends, responds to inventory and cannot produce from empty inputs', () => {
   const w = createWorld(51),
     high = structuredClone(w),
     fail = structuredClone(w)
-  const p = high.bases.b0.plant!,
-    i = 28,
-    before = p.forecast![i]
-  p.used[i] = before * 2
-  // Hold access to new deliveries constant while varying historical demand.
-  p.made[i] = w.bases.b0.plant!.made[i] = p.target[i]
-  p.stock[i] = 0
-  const b = fail.bases.b0
-  b.supplyOrders = Array(40).fill(1000)
-  b.plant!.stock.fill(0)
-  for (const r of ['water', 'metal', 'energy', 'food', 'fuel'] as const)
-    b.stock[r] = 0
+  const i = 28
+  // A shortage in one city can be filled by another member of the market.
+  for (const b of region(fail)) {
+    b.supplyOrders = Array(40).fill(1000)
+    b.plant!.stock.fill(0)
+    for (const r of ['water', 'metal', 'energy', 'food', 'fuel'] as const)
+      b.stock[r] = 0
+  }
+  for (const b of region(w)) {
+    const p = b.plant!,
+      q = high.bases[b.id].plant!
+    q.made[i] = p.made[i] = p.target[i]
+    q.stock[i] = 0
+  }
   productionMonth(w)
+  const before = forecast(w, i)
+  high.bases.b0.plant!.used[i] = before * 2
   productionMonth(high)
   productionMonth(fail)
-  expect(p.forecast![i]).toBeGreaterThan(w.bases.b0.plant!.forecast![i])
-  expect(p.forecast![i]).toBeLessThan(before * 2)
-  expect(p.plan![i]).toBeGreaterThanOrEqual(w.bases.b0.plant!.plan![i])
-  expect(b.plant!.made.every((n) => n === 0)).toBe(true)
+  expect(forecast(high, i)).toBeGreaterThan(before)
+  expect(forecast(high, i)).toBeLessThan(before * 2)
+  const plan = (world: typeof w) =>
+    region(world).reduce((n, b) => n + b.plant!.plan![i], 0)
+  expect(plan(high)).toBeGreaterThanOrEqual(plan(w))
+  for (const b of region(fail))
+    expect(b.plant!.made.every((n) => n === 0)).toBe(true)
 })
 
 it('limits monthly supplier price changes, keeps actual freight and same-day repricing idempotent', () => {

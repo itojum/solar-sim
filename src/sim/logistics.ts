@@ -1,3 +1,4 @@
+import { regionOf } from '../data/regions'
 import { addShip, shipIds } from './shipIds'
 import { foodCover, pantryRoom } from './spoilage'
 import { material, rations } from './materialId'
@@ -68,7 +69,7 @@ import {
   roll,
   relationKey,
 } from './core'
-import { found, refresh } from './economy'
+import { found, refresh, residentsChanged } from './economy'
 import { fundExpedition, landingFailed, mineOutlook } from './colonization'
 
 export function transfer(
@@ -114,7 +115,7 @@ export function launch(
   const name =
     (unmanned ? '無人建設船' : hulls[kind]) +
     '「' +
-    pick(w, names.settlements) +
+    pick(w, regionOf(f)?.settlements ?? names.settlements) +
     '」'
   const ship: Ship = {
     id,
@@ -221,7 +222,7 @@ export function buildRing(w: World, f: Faction, homes: Base[]) {
     boardSkills(p, ship)
     p.population -= crew
     census(p).outgoing += crew
-    refresh(p, f)
+    residentsChanged(p, f)
     record(
       w,
       'launch',
@@ -291,7 +292,13 @@ export function expand(w: World, f: Faction, homes: Base[]) {
   if (!options.length && !deserted) return
   const ready = homes.filter((b) => canStage(b) && canExport(w, b))
   if (!ready.length) return
-  const proposals = rankFrontier(f, homes, options, occupied)
+  const proposals = rankFrontier(
+    f,
+    homes,
+    options,
+    occupied,
+    w.regionalPolicy?.byOwner[f.id]?.priority,
+  )
   if (deserted)
     proposals.unshift({
       to: deserted.bodyId,
@@ -419,7 +426,7 @@ export function expand(w: World, f: Faction, homes: Base[]) {
       boardSkills(origin, ship)
       origin.population -= ship.passengers
       if (ship.passengers) census(origin).outgoing += ship.passengers
-      refresh(origin, f)
+      residentsChanged(origin, f)
       record(
         w,
         'launch',
@@ -625,12 +632,14 @@ function settle(w: World, s: Ship, route: Route) {
   const f = w.factions[s.ownerId]
   const existing = s.targetId ? w.bases[s.targetId] : undefined
   if (existing) {
-    if (existing.status === 'abandoned') revive(w, existing)
+    const reopening = existing.status === 'abandoned'
+    if (reopening) revive(w, existing)
     existing.population += s.passengers
     if (s.passengers) census(existing).incoming += s.passengers
     landSkills(w, existing, s)
     if (s.kit) existing.kit = (existing.kit ?? 0) + s.kit
-    refresh(existing, w.factions[existing.ownerId])
+    if (reopening) refresh(existing, w.factions[existing.ownerId])
+    else residentsChanged(existing, w.factions[existing.ownerId])
     if (s.repairCargo) {
       initializePlant(w, existing)
       existing.plant!.stock[material] += s.repairCargo
@@ -647,11 +656,14 @@ function settle(w: World, s: Ship, route: Route) {
   }
   const used = new Set(Object.values(w.bases).map((b) => b.name))
   const suffix = s.ring ? '軌道居住区' : s.unmanned ? '無人採掘基地' : '基地'
-  const roots = names.settlements.filter((n) => !used.has(n + suffix))
-  const name =
+  const pool = regionOf(f)?.settlements ?? names.settlements
+  const roots = pool.filter((n) => !used.has(n + suffix))
+  const baseName =
     (roots.length
       ? pick(w, roots)
-      : bodyNames[route.to] + '・' + pick(w, names.settlements)) + suffix
+      : bodyNames[route.to] + '・' + pick(w, pool)) + suffix
+  let name = baseName
+  for (let i = 2; used.has(name); i++) name = baseName + '第' + i + '区'
   const b = found(
     w,
     f,

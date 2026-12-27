@@ -162,11 +162,15 @@ export function estimateDeposits(w: World) {
 export function migrateSettlements(w: World) {
   const changed = new Set<string>()
   const legacy = claimsGiant(w)
-  for (const f of Object.values(w.factions))
+  for (const f of Object.values(w.factions)) {
+    // Keep ongoing projects and progress from the regional preview.
+    if (f.knowledge?.reason?.startsWith('地域重点・'))
+      f.knowledge.reason = f.knowledge.reason.slice('地域重点・'.length)
     if (techs.some((t) => !f.tech[t])) {
       f.tech = { ...baseline(), ...f.tech }
       changed.add(f.id)
     }
+  }
   for (const b of Object.values(w.bases)) {
     if (b.kind === 'colony' && !b.local) {
       // Legacy sites retain commissioned machines. Only upgrades need local training.

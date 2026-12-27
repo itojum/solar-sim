@@ -118,7 +118,7 @@ function missionCost(b: Base, metal: number) {
 }
 
 // A distressed yard can release spare slips before the usual two years.
-function reviewSlips(b: Base, a: YardActivity, day: number) {
+export function reviewSlips(b: Base, a: YardActivity, day: number) {
   const dock = b.facilities[5]
   a.backlog =
     0.85 * (a.backlog ?? 0) + 0.15 * Math.min(a.refused ?? 0, 3 * dock.level)
@@ -148,12 +148,13 @@ export function reviewYard(
   f: Faction,
   pending?: Array<() => void>,
   bills?: Record<string, number>,
+  inspected = false,
 ) {
   const dock = b.facilities[5]
   const a = b.yardActivity
   if (a?.quoted !== undefined && w.day - a.quoted > 90) delete a.quoted
   if (!dock?.level || b.status === 'abandoned') return
-  if (a) reviewSlips(b, a, w.day)
+  if (a && !inspected) reviewSlips(b, a, w.day)
   const shop = b.businesses?.造船所
   const committed = !!b.shipOrders?.length || (b.buildUntil ?? 0) > w.day
   const demand =

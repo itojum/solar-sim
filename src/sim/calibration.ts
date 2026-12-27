@@ -1,3 +1,4 @@
+import { groundArrivals } from './ground'
 import { dockHeld } from './dockParts'
 import { operateFacilities } from './facilities'
 import { commerce } from './commerce'
@@ -81,10 +82,11 @@ export function calibrateOpening(w: World, coldStep?: (w: World) => void) {
     for (const b of sites)
       if (b.kind === 'city') {
         operateFacilities(sim, b, sim.factions[b.ownerId])
-        refresh(b, sim.factions[b.ownerId])
+        if (!period) refresh(b, sim.factions[b.ownerId])
       }
     for (let i = 0; i < 30; i++) {
       sim.day++
+      groundArrivals(sim)
       for (const b of sites) {
         economy(b, sim.day)
         b.population = w.bases[b.id].population

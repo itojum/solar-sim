@@ -1,3 +1,5 @@
+import { productionAreas } from './baseIndex'
+import { borrower } from './firmBranches'
 import { corporateTax } from './tax'
 import { idleFunds, payOwners, projectShare, subscribe } from './equity'
 import { forfeit, cargoShare, hasCargo } from './sales'
@@ -34,6 +36,9 @@ type Loan = {
   // Historical save key: the sponsoring country, now also domestic.
   foreign?: string
   site?: string
+  // Each member's actual stake in this round. Older and sole-household
+  // stakes use the site field and need no additional ledger.
+  participants?: Record<string, number>
   group?: number
   stake: number
   age: number
@@ -162,10 +167,75 @@ function refinance(f: Faction) {
 
 // The national mutual fund pools term deposits and loss-bearing shares.
 // Contributions are net of each household's liquid emergency buffer.
-type Savers = {
-  entries: { g: Household; site: string; index: number; free: number }[]
-  total: number
+type Member = { g: Household; site: string; free: number }
+type Saver = { site: string; index: number; free: number; members: Member[] }
+type Savers = { entries: Member[]; funds: Saver[]; total: number }
+
+// Residents bid once per regional income group. Deposits, mortgages and
+// bank units belong to real households. Never pledge another city's buffer.
+function regionalSavings(sites: Base[], pool: Savers) {
+  const strata: Saver[] = []
+  for (const b of sites) {
+    const groups = b.households?.groups
+    if (!groups || !b.population) continue
+    for (let index = 0; index < groups.length; index++) {
+      const g = groups[index]
+      const free = Math.max(
+        0,
+        g.savings - Math.max(2 * g.spent, g.reserveTarget ?? 0),
+      )
+      const member = { g, site: b.id, free }
+      const fund = (strata[index] ??= {
+        site: b.id,
+        index,
+        free: 0,
+        members: [],
+      })
+      fund.members.push(member)
+      pool.entries.push(member)
+      pool.total += free
+    }
+  }
+  for (const fund of strata) pool.funds.push(fund)
 }
+
+// Investment shares are locked when the loan is originated. A later change
+// to the market's membership does not give the new members those claims.
+function subscribeHouseholds(sponsor: Saver, stake: number) {
+  const participants: Record<string, number> | undefined =
+    sponsor.members.length > 1 ? {} : undefined
+  const fraction = stake / sponsor.free
+  sponsor.free = 0
+  for (const member of sponsor.members) {
+    if (member.free <= 0) continue
+    const payment = participants ? member.free * fraction : stake
+    member.g.savings -= payment
+    member.free -= payment
+    sponsor.free += member.free
+    if (participants) participants[member.site] = payment
+  }
+  return participants
+}
+
+function payParticipants(w: World, owner: Faction, loan: Loan, amount: number) {
+  const pay = (id: string | undefined, value: number) => {
+    const source = id && w.bases[id]
+    const b =
+      source && source.ownerId === owner.id && source.households
+        ? source
+        : w.bases[owner.capitalId]
+    const g = b?.households?.groups[loan.group ?? 1]
+    if (!g || b.ownerId !== owner.id) return 0
+    g.savings += value
+    return value
+  }
+  if (!loan.participants) return pay(loan.site, amount)
+  let paid = 0
+  for (const id in loan.participants)
+    paid += pay(id, amount * (loan.participants[id] / loan.stake))
+  return paid
+}
+
 function subscriptions(f: Faction, savers: Savers) {
   const bank = f.bank!
   if (!savers.entries.length) return
@@ -298,14 +368,7 @@ function service(w: World, f: Faction) {
     // guaranteed redemption. It is outside the domestic bank balance sheet.
     if (l.foreign && l.stake > 0) {
       const owner = successor(w, l.foreign)
-      const site =
-        l.site && w.bases[l.site]?.ownerId === owner.id
-          ? l.site
-          : owner.capitalId
-      const g = w.bases[site]?.households?.groups[l.group ?? 1]
       if (
-        g &&
-        w.bases[site].ownerId === owner.id &&
         !x.arrears &&
         !w.wars.some(
           (r) =>
@@ -320,9 +383,9 @@ function service(w: World, f: Faction) {
           l.stake * 0.09,
           Math.max(0, x.profit) * 0.025,
         )
-        x.reserves -= amount
-        g.savings += amount
-        owner.bank!.returns += amount
+        const distributed = payParticipants(w, owner, l, amount)
+        x.reserves -= distributed
+        owner.bank!.returns += distributed
       }
       if (l.age >= 20) l.stake = 0
       else if (owner.id !== b.ownerId) owner.bank!.foreign += l.stake
@@ -430,7 +493,8 @@ export function coverInventoryPayroll(b: Base, f: Faction) {
       x.reserves -
       (x.profit - corporateTax(x.profit)) -
       (x.subsidy ?? 0)
-    if (need > 0) bridgePayroll(b, f, name, x, Math.min(need, x.payroll))
+    if (need > 0)
+      bridgePayroll(borrower(b, name), f, name, x, Math.min(need, x.payroll))
   }
 }
 
@@ -607,7 +671,6 @@ function proposal(w: World, b: Base, funded: Set<string>) {
 }
 
 type Proposal = NonNullable<ReturnType<typeof proposal>>
-type Saver = Savers['entries'][number]
 
 function commitExpansion(w: World, project: Proposal, sponsor?: Saver) {
   const { b, f, target, amount, shortfall, funded } = project
@@ -624,10 +687,10 @@ function commitExpansion(w: World, project: Proposal, sponsor?: Saver) {
   if (!takeMaterial(b, amount / b.plant!.price[material])) return false
   const foreign = sponsor && w.bases[sponsor.site].ownerId
   let stake = 0
+  let participants: Loan['participants']
   if (sponsor && foreign) {
     stake = amount * 0.2
-    sponsor.g.savings -= stake
-    sponsor.free -= stake
+    participants = subscribeHouseholds(sponsor, stake)
     if (foreign !== f.id) w.factions[foreign].bank!.foreign += stake
   }
   lend(f, principal)
@@ -643,6 +706,7 @@ function commitExpansion(w: World, project: Proposal, sponsor?: Saver) {
     stake,
     foreign,
     site: sponsor?.site,
+    participants,
     group: sponsor?.index,
   })
   funded.add(target)
@@ -908,23 +972,12 @@ export function creditMonth(w: World) {
   const savers: Record<string, Savers> = {}
   for (const f of active) {
     service(w, f)
-    savers[f.id] = { total: 0, entries: [] }
+    savers[f.id] = { total: 0, entries: [], funds: [] }
   }
-  for (const id in w.bases) {
-    const b = w.bases[id]
-    depreciate(b)
-    const groups = b.households?.groups
-    const pool = savers[b.ownerId]
-    if (!groups || !b.population || !pool) continue
-    for (let index = 0; index < groups.length; index++) {
-      const g = groups[index]
-      const free = Math.max(
-        0,
-        g.savings - Math.max(g.spent * 2, g.reserveTarget ?? 0),
-      )
-      pool.total += free
-      pool.entries.push({ g, site: id, index, free })
-    }
+  for (const id in w.bases) depreciate(w.bases[id])
+  for (const sites of productionAreas(w)) {
+    const pool = savers[sites[0].ownerId]
+    if (pool) regionalSavings(sites, pool)
   }
   for (const f of active) subscriptions(f, savers[f.id])
   // Index existing commitments once per quarter instead of scanning every
@@ -966,13 +1019,18 @@ export function creditMonth(w: World) {
   sites.sort((a, b) => b.rank - a.rank)
   // A single quarterly envelope, after bank subscriptions and emergency savings.
   for (const pool of Object.values(savers))
-    for (const entry of pool.entries) {
-      const g = entry.g
-      entry.free = Math.min(
-        0.01 * g.savings,
-        g.savings - Math.max(2 * g.spent, g.reserveTarget ?? 0),
-      )
-    }
+    for (const fund of pool.funds)
+      for (const entry of fund.members) {
+        const g = entry.g
+        entry.free = Math.max(
+          0,
+          Math.min(
+            0.01 * g.savings,
+            g.savings - Math.max(2 * g.spent, g.reserveTarget ?? 0),
+          ),
+        )
+        fund.free += entry.free
+      }
   for (let round = 0; round < 4; round++) {
     const projects = []
     for (const site of sites) {
@@ -1026,7 +1084,7 @@ function investmentBids(
           0.06 + (100 - trust) / 400 - home.values.trade / 1000,
         )
       }
-      for (const sponsor of savers[id].entries) {
+      for (const sponsor of savers[id].funds) {
         if (sponsor.free < amount * 0.2) continue
         const score =
           yieldRate -

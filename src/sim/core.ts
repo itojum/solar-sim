@@ -1,4 +1,5 @@
 import { layOutFaction } from './shapes'
+import { regionOf } from '../data/regions'
 import { efficiencyLabel, efficiencyNumeral } from '../data/efficiency'
 import { draw, openRegimes } from './government'
 import data from '../data/economy.json'
@@ -145,7 +146,10 @@ export function newFaction(
     bonuses: {},
     government: firstRule(values, w.rngState, w.day),
   })
-  if (parent) f.parentId = parent.id
+  if (parent) {
+    f.parentId = parent.id
+    if (parent.region) f.region = parent.region
+  }
   for (const key in w.factions)
     w.relations[relationKey(id, key)] = Math.round(roll(w) * 90 - 35)
   w.factions[id] = f
@@ -156,9 +160,15 @@ export function relationKey(a: string, b: string) {
 }
 export function addPerson(w: World, f: Faction, role: string) {
   const id = 'p' + w.serial++
+  const region = regionOf(f)
+  const [given, family] = region
+    ? pick(w, region.people)
+    : [names.given, names.family]
+  const first = pick(w, given),
+    last = pick(w, family)
   const p = (w.people[id] = {
     id,
-    name: pick(w, names.given) + '・' + pick(w, names.family),
+    name: region?.familyFirst ? last + first : first + '・' + last,
     role,
     factionId: f.id,
     born: w.day - Math.floor((28 + roll(w) * 30) * YEAR),

@@ -89,6 +89,7 @@ it('pays for an actual transfer to a separate orbital settlement without duplica
     p = w.bases.b0,
     f = w.factions[p.ownerId]
   fundSettlers(f, p)
+  const originPopulation = p.population
   const before = stats(w, f.id)[0],
     earth = bodySummary(w, 'earth').residents
   expect(buildRing(w, f, [p])).toBe(false)
@@ -99,7 +100,7 @@ it('pays for an actual transfer to a separate orbital settlement without duplica
   const s = Object.values(w.ships)[0]
   expect(s.ring).toBeDefined()
   expect(p.stock.metal).toBeLessThan(metal)
-  expect(s.passengers + p.population).toBe(before - 12)
+  expect(s.passengers + p.population).toBe(originPopulation)
   w.day = s.route!.arrive
   s.colonyChance = 1
   arrivals(w)

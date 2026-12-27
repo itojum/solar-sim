@@ -18,6 +18,8 @@ it('only loses knowledge after sustained withdrawal, allowing restoration withou
   k.levels.life = f.tech.life = 2
   k.count.energy = 7
   k.levels.energy = f.tech.energy = 2
+  const total = () => Object.values(k.count).reduce((a, c) => a + c)
+  const initial = total()
   const before = JSON.stringify(b.equipment)
   f.budget!.researchLimit = 0
   b.academy!.power = 0
@@ -29,7 +31,7 @@ it('only loses knowledge after sustained withdrawal, allowing restoration withou
   f.budget!.researchLimit = 0
   for (let i = 0; i < 181; i++) research(w, f, [b])
   expect(k.lost).toBe(1)
-  expect(Object.values(k.count).reduce((a, c) => a + c)).toBe(21)
+  expect(total()).toBe(initial - 1)
   expect(JSON.stringify(b.equipment)).toBe(before)
   expect(w.chronicle.at(-1)?.text).toContain('失伝')
   expect(requirements(5).faculty).toBeGreaterThan(requirements(3).faculty)

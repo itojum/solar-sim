@@ -1,5 +1,6 @@
 import { rations } from './materialId'
-import { it, expect } from 'vitest'
+import { it, expect, vi } from 'vitest'
+import * as resale from './resale'
 import { createWorld, resources, relationKey } from './index'
 import { commerce, settleContract } from './commerce'
 import { found } from './economy'
@@ -78,6 +79,21 @@ it('keeps ground sales open when both ports have exhausted handling slots', () =
   expect(q.stock[21]).toBeGreaterThan(0)
   expect(handlingRoom(w, a)).toBe(0)
   expect(handlingRoom(w, b)).toBe(0)
+})
+
+it('checks a lone supplier on a real flight without estimating its ranking', () => {
+  const { w, b, order } = setup(true)
+  order(21)
+  const estimate = vi.spyOn(resale, 'shippingEstimate')
+  try {
+    commerce(w)
+    expect(estimate).not.toHaveBeenCalled()
+    const ship = Object.values(w.ships).find((s) => s.targetId === b.id)
+    expect(ship?.contract?.item).toBe(21)
+    expect(ship?.freighter?.hullId).toBeTruthy()
+  } finally {
+    estimate.mockRestore()
+  }
 })
 
 it('rechecks the last handling slot between dispatches and resets it next month', () => {
@@ -234,7 +250,8 @@ function replacement(remote = false) {
   q.productionCost = Array(products.length).fill(100)
   if (!remote) p.price[i] = 2
   const buyer = w.factions[b.ownerId]
-  buyer.values.trade = 90
+  // The opening policy has already been selected, independent of later value changes.
+  buyer.policy = '自由貿易'
   function protect() {
     buyer.safeguards = {
       [i]: {

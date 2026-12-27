@@ -1,0 +1,69 @@
+import { expect, it } from 'vitest'
+import { coldWorld } from './index'
+import { material } from './materialId'
+import { repairSites, repairUnits } from './facilities'
+import { openDistrict } from './regionalProduction'
+import { reserveMaterials } from './regionalMaterials'
+import { productionAreas } from './baseIndex'
+
+function cities() {
+  const w = coldWorld(2026)
+  const f = w.factions.f0
+  const sites = productionAreas(w).find((group) => group.includes(w.bases.b0))!
+  const [a, b] = sites
+  for (const site of sites) {
+    site.plant!.used[material] = 0
+    site.plant!.stock[material] = 0
+  }
+  const due = repairUnits(a, f) + repairUnits(b, f)
+  expect(due).toBeGreaterThan(0)
+  return { w, f, a, b, due }
+}
+
+it('repairs a city without a material plant before construction, charging only the supplier for withdrawals', () => {
+  const { a, b, f, due } = cities()
+  b.plant!.stock[material] = due * 3
+  const d = openDistrict([a, b])
+  d.works[0] = d.worksTotal = due
+  const settle = reserveMaterials(d, f)!
+  for (const site of d.sites) repairSites(site, f)
+  // Construction has no funding, so the reserved material must stay put.
+  settle()
+  for (const site of d.sites) {
+    expect(site.repairs!.used).toBe(site.repairs!.due)
+    expect(site.damage).toBe(0)
+  }
+  expect(a.plant!.stock[material]).toBe(0)
+  expect(a.plant!.used[material]).toBe(0)
+  expect(b.plant!.stock[material]).toBeCloseTo(2 * due)
+  expect(b.plant!.used[material]).toBeCloseTo(due)
+})
+
+it.each([false, true])(
+  'shares an actual shortage by upkeep needs in either order (reversed %s)',
+  (reversed) => {
+    const { a, b, f, due } = cities()
+    b.plant!.stock[material] = due / 2
+    const d = openDistrict(reversed ? [b, a] : [a, b])
+    d.works[0] = d.worksTotal = due * 10
+    const settle = reserveMaterials(d, f)!
+    for (const site of d.sites) repairSites(site, f)
+    settle()
+    for (const site of d.sites) {
+      expect(site.repairs!.used / site.repairs!.due).toBeCloseTo(0.5)
+      expect(site.plant!.stock[material]).toBeCloseTo(0)
+    }
+    expect(b.plant!.used[material]).toBeCloseTo(due / 2)
+    expect(a.plant!.used[material]).toBe(0)
+  },
+)
+
+it('keeps a blockaded warehouse outside the repair pool', () => {
+  const { w, a, b, f, due } = cities()
+  b.blockade = 'f1'
+  b.plant!.stock[material] = due * 3
+  expect(productionAreas(w).find((s) => s.includes(a))).toEqual([a])
+  repairSites(a, f)
+  expect(a.damage).toBeGreaterThan(0)
+  expect(b.plant!.stock[material]).toBe(due * 3)
+})

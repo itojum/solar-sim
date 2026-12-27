@@ -15,6 +15,7 @@ type Full<T> = { [K in keyof Required<T>]: T[K] }
 
 export function layOutFaction(x: Faction): Faction {
   const full: Full<Faction> = {
+    region: x.region,
     bank: x.bank,
     insurance: x.insurance,
     prospects: x.prospects,

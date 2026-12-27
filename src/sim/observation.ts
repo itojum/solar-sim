@@ -1,4 +1,5 @@
 import { record } from './core'
+import type { TradePeriod } from './dutyPolicy'
 import type { World, Faction, Base } from './types'
 
 export const influence: Record<string, string> = {
@@ -81,6 +82,26 @@ export type Monitor = {
 const pct = (v: number) => (100 * v).toFixed(1) + '%'
 const avg = (a: Period[], k: keyof Period) =>
   a.reduce((s, r) => s + r[k], 0) / a.length
+// Closed supplier baskets are immutable. The next 11 observations reuse
+// the per-supplier sums, still adding periods and suppliers in ledger order.
+// A repeated closing or a reload creates new baskets.
+type Suppliers = NonNullable<TradePeriod['suppliers']>
+type Purchase = { id: string; value: number }
+const purchases = new WeakMap<Suppliers, Purchase[]>()
+function supplierTotals(suppliers: Suppliers) {
+  const known = purchases.get(suppliers)
+  if (known) return known
+  const sums: Purchase[] = []
+  for (const id in suppliers) {
+    let value = 0
+    const goods = suppliers[id]
+    for (const item in goods) value += goods[item]
+    sums.push({ id, value })
+  }
+  purchases.set(suppliers, sums)
+  return sums
+}
+
 // Only closing data is used. No changes to trade, RNG or the fiscal rules.
 export function observeEconomy(w: World) {
   for (const f of Object.values(w.factions)) {
@@ -119,9 +140,8 @@ export function observeEconomy(w: World) {
         out -= r.balance
         gdp += r.gdp
         if (r.balance < 0) red++
-        for (const id in r.suppliers) {
-          let value = 0
-          for (const item in r.suppliers[id]) value += r.suppliers[id][item]
+        if (!r.suppliers) continue
+        for (const { id, value } of supplierTotals(r.suppliers)) {
           totals[id] = (totals[id] ?? 0) + value
           amount += value
           if (totals[id] > top) {

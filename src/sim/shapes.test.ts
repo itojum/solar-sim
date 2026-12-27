@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest'
 import { baseIndex } from './baseIndex'
+import { newFaction } from './core'
 import { found } from './economy'
 import { createWorld, step } from './index'
 import { award, releaseWarrants } from './procurement'
@@ -100,6 +101,21 @@ it('keeps unknown fields and refreshes previously indexed references on load', (
   expect(restored.businesses![name]).toHaveProperty('legacy', 5)
   expect(restored).toHaveProperty('legacy', 6)
   expect(restored.plant).toHaveProperty('legacy', 7)
+})
+
+it('preserves the parent region and faction layout after independence and reload', () => {
+  const w = createWorld(2026)
+  const parent = w.factions.f0
+  const child = newFaction(w, '独立国', parent.capitalId, parent.color, parent)
+  expect(parent.region).toBeDefined()
+  expect(child.region).toBe(parent.region)
+  expect(Object.keys(child)).toEqual(Object.keys(parent))
+  const copy = JSON.parse(JSON.stringify(w)) as World
+  layOutWorld(copy)
+  const restored = copy.factions[child.id]
+  expect(restored.parentId).toBe(parent.id)
+  expect(restored.region).toBe(parent.region)
+  expect(Object.keys(restored)).toEqual(Object.keys(child))
 })
 
 it('preserves legacy fields when restoring national and local records', () => {

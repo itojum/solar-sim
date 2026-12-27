@@ -1,0 +1,956 @@
+import { OrderBook, type PortOrders } from './orderBook'
+import { exportable } from './regionalPolicy'
+import { released, merchantOffer, shipResale, type ResaleBid } from './resale'
+import { departureMix } from './origins'
+import type { Ship } from './types'
+
+import { onSurface, productionAreas } from './baseIndex'
+import { resources } from './core'
+import { bookSale } from './accounts'
+import {
+  acceptOrder,
+  agreedPrice,
+  agreement,
+  fillLocalOrder,
+  placeOrder,
+  type Agreement,
+} from './agreements'
+import { credit, lineDemand, lineKey } from './lines'
+import {
+  bidPrice,
+  depletion,
+  localFreight,
+  open,
+  shortage,
+  stock,
+  storeGoal,
+  surplus,
+  type Port,
+} from './portQuotes'
+import { canExport } from './stability'
+import { processRecipe, products, retention } from './products'
+import { consign } from './sales'
+import { tariff } from './tariff'
+import type { World } from './types'
+
+export type GroundFlow = {
+  ordered: number[]
+  unmet: number[]
+  alternate: number[]
+  exports: number[]
+  curtailed: number[]
+}
+type Parcel = {
+  item: number
+  quantity: number
+  invoice: number
+  price: number
+  shipping: number
+  cost: number
+  quality: number
+  upstream: number
+  goods: number
+  agreement?: Ship['agreement']
+  origins?: Record<string, number>
+  resale?: boolean
+}
+export type GroundLoad = {
+  from: string
+  to: string
+  seller: string
+  buyer: string
+  depart: number
+  arrive: number
+  items: Parcel[]
+}
+export type GroundState = {
+  day: number
+  flows: Record<string, GroundFlow>
+  transit: GroundLoad[]
+}
+
+const row = () => Array<number>(products.length).fill(0)
+function flow(): GroundFlow {
+  return {
+    ordered: row(),
+    unmet: row(),
+    alternate: row(),
+    exports: row(),
+    curtailed: row(),
+  }
+}
+
+function move(b: Port, i: number, delta: number) {
+  const next = stock(b, i) + delta
+  b.plant.stock[i] = next
+  if (i < 5) b.stock[resources[i]] = next
+}
+
+// The day of arrival, not the order date, determines whether the factory can
+// use the cargo. A blocked or captured destination cannot charge a new owner.
+export function groundArrivals(w: World) {
+  const state = w.ground
+  if (!state?.transit.length) return
+  const pending: GroundLoad[] = []
+  for (const load of state.transit) {
+    if (load.arrive > w.day) {
+      pending.push(load)
+      continue
+    }
+    const from = w.bases[load.from],
+      to = w.bases[load.to]
+    const deliverable =
+      from?.plant &&
+      to &&
+      open(to) &&
+      onSurface(to) &&
+      to.ownerId === load.buyer &&
+      from.ownerId === load.seller
+    for (const parcel of load.items) {
+      const {
+        item: i,
+        quantity,
+        price,
+        shipping,
+        cost,
+        goods,
+        upstream,
+        quality,
+      } = parcel
+      let received = 0
+      const rate = deliverable
+        ? tariff(w, load.seller, load.buyer, i)
+        : Infinity
+      if (deliverable && Number.isFinite(rate)) {
+        received = Math.min(
+          quantity * retention(i, load.arrive - load.depart),
+          parcel.invoice / (price * (1 + rate)),
+        )
+        if (i < 5)
+          received = Math.min(
+            received,
+            Math.max(0, to.reserves[resources[i]] - stock(to, i)),
+          )
+        move(to, i, received)
+      }
+      if (from && to)
+        bookSale(
+          w,
+          from,
+          to,
+          i,
+          received,
+          price,
+          cost,
+          load.seller,
+          shipping,
+          upstream,
+          undefined,
+          quality,
+          goods,
+          0,
+          quantity,
+          parcel.origins,
+          parcel.resale,
+        )
+      acceptOrder(w, parcel, received)
+    }
+  }
+  state.transit = pending
+}
+
+type Depot = {
+  row: PortOrders
+  region: Region
+  b: Port
+  flow: GroundFlow
+  pending?: Float64Array
+  sent: number
+  received: number
+  domesticDays: number
+  foreignDays: number
+  processing?: Float64Array
+  order?: Request
+  offer?: Supply
+  share: number
+  bids: Float64Array
+  available: boolean
+}
+type Supply = {
+  depot: Depot
+  left: number
+  // The first lot carries the regional total. Physical stock stays in left.
+  quantity: number
+  nextLot?: Supply
+  ask: number
+  use: number
+  keep: number
+}
+type Request = {
+  resale?: ResaleBid
+  budget: number
+  depot: Depot
+  left: number
+  quantity: number
+  nextLot?: Request
+  bid: number
+  choices: Quote[]
+  next: number
+}
+type Quote = {
+  supply: Supply
+  order: Request
+  days: number
+  freight: number
+  price: number
+  unit: number
+  landed: number
+  net: number
+}
+const stable = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0)
+
+// Marginal value of the ingredient in a working line. Production cost already
+// includes the ingredient, other inputs, energy, labour and conversion.
+function processingValue(b: Port) {
+  const value = new Float64Array(products.length)
+  const p = b.plant
+  if (p.productionCost)
+    for (let j = 5; j < products.length; j++) {
+      if (!(p.made[j] > 0 && p.productionCost[j] > 0)) continue
+      for (const [i, units] of processRecipe(b, j)) {
+        if (units > 0 && p.inputs[i] > 0)
+          value[i] = Math.max(
+            value[i],
+            p.price[i] + (p.price[j] - p.productionCost[j]) / units,
+          )
+      }
+    }
+  return value
+}
+
+// Basic life support, the medical store and strategic goods retain their
+// existing safety rules. Other industrial inputs compete with exports.
+export function freeStock(b: Port, i: number, sheet?: PortOrders) {
+  if ((i >= 6 && i <= 25 && i !== 13) || (i >= 33 && i <= 36) || i === 1)
+    return Math.max(0, stock(b, i))
+  return Math.max(0, sheet ? sheet.spare(i) : surplus(b, i))
+}
+
+function quote(
+  w: World,
+  supply: Supply,
+  order: Request,
+  i: number,
+  terms?: Agreement,
+): Quote | undefined {
+  const { ask, depot } = supply,
+    from = depot.b,
+    to = order.depot.b
+  if (
+    ask >= order.bid ||
+    !(supply.left > 0) ||
+    (!supply.nextLot && (from === to || from.id === order.resale?.outlet))
+  )
+    return
+  const freight = localFreight(from, to, i, ask)
+  // Grade, duties and spoilage can only narrow this gap.
+  if (ask + freight >= order.bid) return
+  const target = to.plant.quality?.[i] ?? 1
+  const grade =
+    target > 1 ? Math.min(1, (from.plant.quality?.[i] ?? 1) / target) : 1
+  const days =
+    from.ownerId === to.ownerId
+      ? Math.max(depot.domesticDays, order.depot.domesticDays)
+      : Math.max(depot.foreignDays, order.depot.foreignDays)
+  if (!Number.isFinite(days) || !(grade > 0)) return
+  const yieldRatio = days <= 30 ? 1 : retention(i, days - 30)
+  const floor = (ask + freight) / yieldRatio
+  const bid = order.bid * grade
+  // A duty can only lower the bid. Fixed contracts must also cover
+  // the floor and fit the pre-duty bid.
+  if (
+    !(floor < bid) ||
+    (terms &&
+      !terms.reprice &&
+      !(terms.unitPrice > floor && terms.unitPrice <= bid))
+  )
+    return
+  const gross = 1 + tariff(w, from.ownerId, to.ownerId, i)
+  const price = agreedPrice(terms, floor, bid / gross)
+  if (!(price > 0 && yieldRatio > 0)) return
+  const unit = price * gross
+  return {
+    supply,
+    order,
+    days,
+    freight,
+    price,
+    unit,
+    landed: unit / grade,
+    net: price * yieldRatio - freight,
+  }
+}
+
+// The negotiation unit is the country on this surface. Keep separate
+// price levels for different limits, grades and delivery dates (including
+// old saves and optional replacement orders). Throughput and ownership of
+// individual lots only matter when dispatching the winning quantity.
+type Region = {
+  sites: Depot[]
+  need: number
+  value: number
+  inventory: number
+  shared: boolean[]
+}
+
+// The regional stock target already includes every site's share. Applying
+// depletion separately to each building would ask for imports while an
+// equivalent lot was idle across town. Do not net prospective exports away:
+// only inventory already on hand and incoming commitments count here.
+function capOrders(region: Region, resale: Map<Port, Map<number, ResaleBid>>) {
+  const { sites } = region
+  const first = sites[0].b
+  const projection = {
+    stock: first.stock,
+    reserves: first.reserves,
+    plant: {
+      price: first.plant.price,
+      productionCost: first.plant.productionCost,
+      robotBid: first.plant.robotBid,
+      inputs: first.plant.inputs,
+      welfare: first.plant.welfare,
+      made: row(),
+      stock: row(),
+      used: row(),
+      target: row(),
+      inquiries: row(),
+      spoiled: row(),
+      unpaid: row(),
+    },
+  }
+  const p = projection.plant
+  items: for (let i = 5; i < products.length; i++) {
+    let total = 0,
+      pending = 0
+    for (const site of sites) {
+      const local = site.b.plant
+      // Merchants buy a specific lot for their own account. Legacy
+      // warehouses which still quote different prices remain distinct.
+      if (resale.get(site.b)?.has(i) || local.price[i] !== p.price[i])
+        continue items
+      total += site.flow.ordered[i]
+      pending += site.pending?.[i] ?? 0
+      p.made[i] += local.made[i]
+      p.stock[i] += local.stock[i]
+      p.target[i] += local.target[i]
+      p.used[i] += local.used[i]
+      p.spoiled[i] += local.spoiled?.[i] ?? 0
+      p.unpaid[i] += local.unpaid?.[i] ?? 0
+      p.inquiries[i] += local.inquiries?.[i] ?? 0
+    }
+    region.shared[i] = true
+    if (!(total > 0)) continue
+    const amount = Math.max(0, shortage(projection, i, pending))
+    const share = Math.min(1, amount / total)
+    const bid = bidPrice(projection, i)
+    for (const site of sites) {
+      site.flow.ordered[i] *= share
+      site.bids[i] = Math.min(site.bids[i], bid)
+    }
+  }
+}
+
+function sameTerms(a: Depot, b: Depot, i: number) {
+  return (
+    a.domesticDays === b.domesticDays &&
+    a.foreignDays === b.foreignDays &&
+    (a.b.plant.quality?.[i] ?? 1) === (b.b.plant.quality?.[i] ?? 1)
+  )
+}
+
+function pool(region: Region, i: number, orders: Request[], sellers: Supply[]) {
+  const firstOrder = orders.length,
+    firstSale = sellers.length
+  for (const site of region.sites) {
+    const order = site.order
+    if (order && order.left > 0 && site.received > 0) {
+      let head: Request | undefined
+      if (!order.resale)
+        for (let j = firstOrder; j < orders.length; j++) {
+          const prior = orders[j]
+          if (
+            !prior.resale &&
+            prior.bid === order.bid &&
+            sameTerms(prior.depot, site, i)
+          ) {
+            head = prior
+            break
+          }
+        }
+      if (head) {
+        head.quantity += order.left
+        order.nextLot = head.nextLot
+        head.nextLot = order
+      } else {
+        order.quantity = order.left
+        orders.push(order)
+      }
+    }
+    const offer = site.offer
+    if (!offer || !(offer.left > 0 && site.sent > 0)) continue
+    let head: Supply | undefined
+    for (let j = firstSale; j < sellers.length; j++) {
+      const prior = sellers[j]
+      if (prior.ask === offer.ask && sameTerms(prior.depot, site, i)) {
+        head = prior
+        break
+      }
+    }
+    if (head) {
+      head.quantity += offer.left
+      offer.nextLot = head.nextLot
+      head.nextLot = offer
+    } else {
+      offer.quantity = offer.left
+      sellers.push(offer)
+    }
+  }
+}
+
+function recordGap(flow: GroundFlow, i: number, gap: number) {
+  flow.curtailed[i] = gap
+  // Own inputs displaced by an export may have had no purchase order.
+  if (gap > flow.unmet[i]) {
+    flow.ordered[i] += gap - flow.unmet[i]
+    flow.unmet[i] = gap
+  }
+}
+
+// A shortage of a pooled industrial input only exists after considering all
+// surface inventories and inbound orders. Attribute it to actual users.
+function reportGaps(
+  region: Region,
+  i: number,
+  incoming: Map<string, Float64Array>,
+) {
+  if (i >= 5 && region.sites.length > 1) {
+    if (!(region.need > 0)) return
+    let missing = region.need
+    for (const { b } of region.sites)
+      missing -= stock(b, i) + (incoming.get(b.id)?.[i] ?? 0)
+    if (!(missing > 0)) return
+    // The machine which needs the input and the warehouse which ordered
+    // it can differ. Reassign open orders first so we only add the part
+    // of the loss which no existing regional order covered.
+    let uncovered = 0,
+      spare = 0
+    for (const { b, flow } of region.sites) {
+      const use = Math.max(0, Math.min(b.plant.inputs[i], storeGoal(b, i)))
+      const gap = missing * (use / region.need)
+      const difference = gap - flow.unmet[i]
+      if (difference > 0) uncovered += difference
+      else spare -= difference
+      recordGap(flow, i, gap)
+    }
+    if (uncovered > 0 && spare > 0) {
+      const transfer = Math.min(1, uncovered / spare)
+      for (const { flow } of region.sites) {
+        const moved = (flow.unmet[i] - flow.curtailed[i]) * transfer
+        flow.ordered[i] -= moved
+        flow.unmet[i] -= moved
+      }
+    }
+    return
+  }
+  for (const { b, flow } of region.sites) {
+    if (!(b.plant.inputs[i] > 0)) continue
+    const need = Math.min(b.plant.inputs[i], storeGoal(b, i))
+    const gap = need - stock(b, i) - (incoming.get(b.id)?.[i] ?? 0)
+    if (gap > 0) recordGap(flow, i, gap)
+  }
+}
+
+// Match each distinct bid against a regional price book. A rejected remainder
+// advances once through the book, without repricing or rebuilding the market.
+function allocate(
+  orders: Request[],
+  trade: (q: Quote, supply: Supply, order: Request) => void,
+) {
+  const bids: Quote[] = []
+  for (const o of orders)
+    if (o.choices.length > 1)
+      o.choices.sort(
+        (a, b) =>
+          a.landed - b.landed ||
+          a.days - b.days ||
+          stable(a.supply.depot.b.id, b.supply.depot.b.id),
+      )
+  for (;;) {
+    bids.length = 0
+    for (const o of orders) {
+      if (!(o.quantity > 0)) continue
+      while (o.next < o.choices.length) {
+        const q = o.choices[o.next++]
+        if (q.supply.quantity > 0) {
+          bids.push(q)
+          break
+        }
+      }
+    }
+    if (!bids.length) break
+    bids.sort(
+      (a, b) =>
+        b.net - a.net ||
+        a.days - b.days ||
+        stable(a.order.depot.b.id, b.order.depot.b.id),
+    )
+    for (const q of bids) {
+      // A clearance may span several origins and destinations. No city
+      // inspects the losing countries or rebuilds their price ladders.
+      if (!(q.supply.quantity > 0)) continue
+      for (
+        let order: Request | undefined = q.order;
+        order;
+        order = order.nextLot
+      ) {
+        if (!(order.left > 0)) continue
+        for (let lot: Supply | undefined = q.supply; lot; lot = lot.nextLot) {
+          if (
+            !(lot.left > 0) ||
+            lot.depot === order.depot ||
+            lot.depot.b.id === order.resale?.outlet
+          )
+            continue
+          const before = order.left
+          trade(q, lot, order)
+          const sold = before - order.left
+          q.order.quantity -= sold
+          q.supply.quantity -= sold
+          if (!(order.left > 0)) break
+        }
+      }
+    }
+  }
+}
+
+export function groundMarket(
+  w: World,
+  contracts: Agreement[],
+  incoming: Map<string, Float64Array>,
+  locked: Map<string, number>,
+  resales: Map<Port, Map<number, ResaleBid>> = new Map(),
+  trySpace?: (
+    to: Port,
+    i: number,
+    quantity: number,
+    maxLanded: number,
+  ) => number,
+  orders = new OrderBook(),
+) {
+  const state: GroundState = {
+    day: w.day,
+    flows: {},
+    transit: w.ground?.transit ?? [],
+  }
+  w.ground = state
+  const trucks = new Map<string, GroundLoad>()
+  const funds = new Map<string, number>()
+  const demand = new Map<string, number>()
+  const liquidity = new Map<string, number>()
+  const bodies = new Map<string, Region[]>()
+  const regions: Region[] = []
+  const nodes = new Map<string, Depot>()
+  const remaining = new Map<Port, number[]>()
+  for (const members of productionAreas(w)) {
+    const region: Region = {
+      sites: [],
+      need: 0,
+      value: 0,
+      inventory: 0,
+      shared: [],
+    }
+    for (const b of members) {
+      if (!open(b) || !onSurface(b)) continue
+      const service = Math.min(
+        1,
+        Math.max(0, (1 - b.damage) * (b.maintenancePaid ?? 1)),
+      )
+      // Monthly handling in product mass units. Installed depots carry at
+      // least a normal inventory turn when fully maintained.
+      let volume = 0
+      for (let i = 0; i < products.length; i++)
+        volume += products[i].mass * b.plant.target[i]
+      const capacity = service * Math.max(1, volume, b.population)
+      const depot: Depot = {
+        row: orders.at(b),
+        region,
+        b,
+        flow: (state.flows[b.id] = flow()),
+        pending: incoming.get(b.id),
+        sent: capacity,
+        received: capacity,
+        domesticDays: Math.ceil(3 / service),
+        foreignDays: Math.ceil(8 / service),
+        bids: new Float64Array(products.length),
+        order: undefined,
+        offer: undefined,
+        processing: undefined,
+        share: 1,
+        available: canExport(w, b),
+      }
+      nodes.set(b.id, depot)
+      // Price the entire initial shopping list before allocating credit.
+      // If all invoices would exceed cash, apportion it rather than spending
+      // it all on the first commodity in the catalogue.
+      const speculative = resales.get(b)
+      for (let i = 0; i < products.length; i++) {
+        const trade = speculative?.get(i)
+        if (!(b.plant.target[i] > 0 || trade)) continue
+        const order =
+          trade?.quantity ??
+          Math.max(0, depot.row.wanted(i, depot.pending?.[i] ?? 0))
+        if (!(order > 0)) continue
+        depot.flow.ordered[i] = order
+        const bid = trade?.bid ?? depot.row.bid(i)
+        depot.bids[i] = bid
+      }
+      region.sites.push(depot)
+      // Working cash available after wages, in addition to one national
+      // credit line. A large first order must not borrow against it twice.
+      let cash = 0
+      for (const key in b.businesses) {
+        const firm = b.businesses[key]
+        cash += Math.max(0, firm.reserves - (firm.payroll ?? 0))
+      }
+      liquidity.set(
+        b.ownerId,
+        (liquidity.get(b.ownerId) ?? credit(w, b)) + cash,
+      )
+      funds.set(
+        b.ownerId,
+        Math.max(0, liquidity.get(b.ownerId)! - (locked.get(b.ownerId) ?? 0)),
+      )
+      remaining.set(b, row())
+    }
+    if (!region.sites.length) continue
+    region.sites.sort((a, b) => stable(a.b.id, b.b.id))
+    if (region.sites.length > 1) capOrders(region, resales)
+    let total = 0
+    for (const site of region.sites)
+      for (let i = 0; i < products.length; i++)
+        total += site.flow.ordered[i] * site.bids[i]
+    const id = region.sites[0].b.ownerId
+    demand.set(id, (demand.get(id) ?? 0) + total)
+    regions.push(region)
+    const body = region.sites[0].b.bodyId
+    const list = bodies.get(body)
+    if (list) list.push(region)
+    else bodies.set(body, [region])
+  }
+  // Only two or more surface ports can trade by land. Singletons still
+  // contribute to national credit, demand, industrial losses and ship orders.
+  const markets: Region[][] = []
+  for (const book of bodies.values()) {
+    if (book.length === 1 && book[0].sites.length === 1) {
+      const site = book[0].sites[0]
+      site.flow.unmet = site.flow.ordered.slice()
+      const outstanding = remaining.get(site.b)!
+      for (let i = 0; i < products.length; i++)
+        if (site.flow.ordered[i] > 0) outstanding[i] = site.flow.ordered[i]
+      continue
+    }
+    markets.push(book)
+    book.sort((a, b) => stable(a.sites[0].b.ownerId, b.sites[0].b.ownerId))
+    for (const region of book)
+      for (const depot of region.sites) {
+        const id = depot.b.ownerId,
+          total = demand.get(id)!,
+          cash = funds.get(id)!
+        depot.share = total > cash ? cash / total : 1
+        if (depot.available || region.sites.length > 1)
+          depot.processing = processingValue(depot.b)
+      }
+  }
+  const due = products.map((): Agreement[] => [])
+  for (const a of contracts) due[a.item].push(a)
+  for (let i = 0; i < products.length; i++) {
+    const mass = products[i].mass
+    // Keep the price and remaining quantities with each depot while the
+    // current product is on the market. No per-product map rebuild.
+    for (const book of markets)
+      for (const region of book) {
+        region.need = region.value = 0
+        for (const depot of region.sites) {
+          depot.order = depot.offer = undefined
+          const { b, flow, share } = depot
+          if (i >= 5 && region.sites.length > 1 && b.plant.inputs[i] > 0) {
+            region.need += Math.max(
+              0,
+              Math.min(b.plant.inputs[i], storeGoal(b, i)),
+            )
+            region.value = Math.max(region.value, depot.processing![i])
+          }
+          const left = flow.ordered[i]
+          if (left > 0) {
+            const bid = depot.bids[i]
+            depot.order = {
+              budget: share < 1 ? share * left * bid : Infinity,
+              depot,
+              left,
+              quantity: 0,
+              resale: resales.get(b)?.get(i),
+              bid,
+              choices: [],
+              next: 0,
+            }
+          }
+          if (!depot.available || !(stock(b, i) > 0)) continue
+          const owned = merchantOffer(w, b, i)
+          if (!(b.plant.target[i] > 0 || owned > 0 || resales.get(b)?.has(i)))
+            continue
+          const free = released(
+            w,
+            b,
+            i,
+            Math.max(owned, freeStock(b, i, depot.row)),
+          )
+          if (!(free > 0)) continue
+          const keep = Math.min(free, b.plant.inputs[i])
+          depot.offer = {
+            depot,
+            left: free,
+            quantity: 0,
+            ask: depot.row.ask(i),
+            keep,
+            use: depot.processing![i],
+          }
+        }
+      }
+
+    function trade(
+      q: Quote,
+      supply: Supply,
+      order: Request,
+      terms?: Agreement,
+    ) {
+      const { price, days, freight, unit } = q
+      const seller = supply.depot,
+        buyer = order.depot,
+        from = seller.b,
+        to = buyer.b
+      const reserved = locked.get(to.ownerId) ?? 0
+      const cash = Math.min(
+        funds.get(to.ownerId)!,
+        liquidity.get(to.ownerId)! - reserved,
+      )
+      supply.left = Math.min(supply.left, released(w, from, i, stock(from, i)))
+      let free = supply.left
+      if (!terms && supply.use >= q.net) {
+        const region = seller.region
+        if (i >= 5 && region.sites.length > 1) {
+          if (buyer.region !== region)
+            free = Math.min(free, region.inventory - region.need)
+        } else free -= supply.keep
+      }
+      if (!terms) free = exportable(w, from, to, i, free)
+      const limit =
+        mass > 0 ? Math.min(seller.sent, buyer.received) / mass : Infinity
+      const room = i < 5 ? to.reserves[resources[i]] - stock(to, i) : Infinity
+      const amount = Math.min(
+        free,
+        order.left,
+        limit,
+        Math.min(cash, terms ? Infinity : order.budget) / unit,
+        terms?.quantity ?? Infinity,
+        room,
+      )
+      if (!(amount > 0)) return
+      supply.left -= amount
+      order.left -= amount
+      if (!terms && i >= 5) {
+        seller.region.inventory -= amount
+        if (days <= 30) buyer.region.inventory += amount
+      }
+      order.budget -= amount * unit
+      seller.sent -= amount * mass
+      buyer.received -= amount * mass
+      funds.set(to.ownerId, cash - amount * unit)
+      if (order.resale || days > 30)
+        locked.set(to.ownerId, reserved + amount * unit)
+      if (from.ownerId !== to.ownerId) seller.flow.exports[i] += amount
+      if (q.order.next > 1) buyer.flow.alternate[i] += amount
+      const p = from.plant
+      const shipping = amount * freight
+      const cost = (p.unitCost?.[i] ?? p.price[i]) * amount + shipping
+      const upstream = (p.embeddedFreight?.[i] ?? 0) * amount
+      const origins = days > 30 ? departureMix(from, i) : undefined
+      move(from, i, -amount)
+      shipResale(w, from, i, amount)
+      if (order.resale) order.resale.quantity = order.left
+      if (terms) fillLocalOrder(w, terms, amount, price)
+      else if (!order.resale) {
+        const old = agreement(w, from, to, i)
+        placeOrder(w, from, to, i, amount, price, 'spot')
+        if (!old) terms = agreement(w, from, to, i)
+      }
+      // Normal traffic completes within the 30-day accounting period.
+      if (days <= 30) {
+        move(to, i, amount)
+        bookSale(
+          w,
+          from,
+          to,
+          i,
+          amount,
+          price,
+          cost,
+          from.ownerId,
+          shipping,
+          upstream,
+          undefined,
+          undefined,
+          undefined,
+          0,
+          0,
+          undefined,
+          !!order.resale,
+        )
+      } else {
+        const arrive = w.day + days - 30
+        const key = from.id + '|' + to.id + '|' + arrive
+        let load = trucks.get(key)
+        if (!load) {
+          load = {
+            from: from.id,
+            to: to.id,
+            seller: from.ownerId,
+            buyer: to.ownerId,
+            depart: w.day,
+            arrive,
+            items: [],
+          }
+          trucks.set(key, load)
+          state.transit.push(load)
+        }
+        consign(from, i, amount)
+        let manifest = incoming.get(to.id)
+        if (!manifest)
+          incoming.set(to.id, (manifest = new Float64Array(products.length)))
+        manifest[i] += amount
+        const parcel: Parcel = {
+          origins,
+          resale: !!order.resale,
+          item: i,
+          quantity: amount,
+          price,
+          shipping,
+          upstream,
+          cost,
+          quality: p.quality?.[i] ?? 1,
+          goods: p.price[i] * amount,
+          invoice: amount * unit,
+        }
+        if (terms) {
+          terms.delivered -= amount
+          terms.inTransit += amount
+          terms.reason = '地上輸送中'
+          parcel.agreement = {
+            key: lineKey(from, to, i),
+            start: terms.start,
+            quantity: amount,
+          }
+        }
+        load.items.push(parcel)
+      }
+    }
+
+    // Sorting only within the commodity preserves contract precedence.
+    if (due[i].length > 1)
+      due[i].sort(
+        (a, b) =>
+          a.start - b.start || stable(a.from, b.from) || stable(a.to, b.to),
+      )
+    for (const a of due[i]) {
+      const from = nodes.get(a.from),
+        to = nodes.get(a.to)
+      if (!from || !to || from.b.bodyId !== to.b.bodyId || !lineDemand(to.b, i))
+        continue
+      const source = from.offer,
+        order = to.order
+      if (!source || !order || order.resale || !(order.left > 0)) continue
+      const q = quote(w, source, order, i, a)
+      if (q) {
+        const requested = order.left
+        trade(q, source, order, a)
+        if (order.left < requested) {
+          const rest = Math.min(
+            0.22 * storeGoal(to.b, i),
+            depletion(to.b, i) - (incoming.get(to.b.id)?.[i] ?? 0),
+          )
+          if (!to.region.shared[i] && rest > order.left) {
+            to.flow.ordered[i] += rest - order.left
+            order.left = rest
+          }
+        }
+      }
+    }
+
+    for (const book of markets) {
+      const orders: Request[] = []
+      const sellers: Supply[] = []
+      for (const region of book) {
+        // For a shared input the outside bid competes against the value
+        // of using it anywhere in the region. Reserve only the amount
+        // that is actually needed after honouring committed orders.
+        region.inventory = 0
+        if (i >= 5 && region.sites.length > 1) {
+          for (const site of region.sites) {
+            region.inventory += stock(site.b, i)
+            if (site.offer) site.offer.use = region.value
+          }
+        }
+        pool(region, i, orders, sellers)
+      }
+      if (!orders.length || !sellers.length) continue
+      sellers.sort((a, b) => a.ask - b.ask)
+      for (const order of orders) {
+        for (const seller of sellers) {
+          if (seller.ask >= order.bid) break
+          if (
+            seller.depot.region.sites.length === 1 &&
+            seller.keep >= seller.quantity &&
+            seller.use >= order.bid
+          )
+            continue
+          const q = quote(w, seller, order, i)
+          if (q) order.choices.push(q)
+        }
+      }
+      if (trySpace && i >= 5)
+        for (const order of orders) {
+          if (!order.choices.length || order.resale) continue
+          let ceiling = Infinity
+          for (const q of order.choices) ceiling = Math.min(ceiling, q.landed)
+          for (
+            let port: Request | undefined = order;
+            port;
+            port = port.nextLot
+          ) {
+            const sent = trySpace(port.depot.b, i, port.left, ceiling)
+            port.left -= sent
+            order.quantity -= sent
+          }
+        }
+      allocate(orders, trade)
+    }
+    for (const region of regions) {
+      for (const { order, b, flow } of region.sites) {
+        if (!order) continue
+        remaining.get(b)![i] = order.left
+        flow.unmet[i] = order.left
+      }
+      reportGaps(region, i, incoming)
+    }
+  }
+  return remaining
+}

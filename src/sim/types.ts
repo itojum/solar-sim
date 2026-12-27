@@ -24,6 +24,7 @@ export type Tech =
   | 'navigation'
 export type Values = Record<import('../data/values').Axis, number>
 export type Faction = {
+  region?: import('../data/regions').RegionId
   bank?: import('./credit').Bank
   insurance?: import('./insurance').Insurance
   prospects?: Record<string, number>
@@ -466,6 +467,11 @@ export type Command = {
 }
 export type TradeTotal = { count: number; amount: number; last: number }
 export type World = {
+  resale?: import('./resale').ResaleBook
+  ground?: import('./ground').GroundState
+  regionalPolicy?: import('./regionalPolicy').RegionalPolicy
+  researchSteps?: number
+  randomNations?: boolean
   hearings?: Record<string, { baseId: Id; name: string }[]>
   cpiBase?: number
   agreements?: Record<string, import('./agreements').Agreement>

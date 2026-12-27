@@ -1,7 +1,8 @@
 import { layOutPlant } from './shapes'
-import { baseIndex } from './baseIndex'
+import { baseIndex, productionAreas } from './baseIndex'
 import { reviewNow } from './rotation'
-import { traceOrigins } from './origins'
+import { traceOrigins, type Mix } from './origins'
+import { receiveResale } from './resale'
 import { coverInventoryPayroll, withLoanIndex } from './credit'
 import { deliver } from './sales'
 import { wearDeposits } from './ore'
@@ -38,7 +39,25 @@ import { registerFactories } from './factories'
 import { initializeCosts, receiveCost, updateProductionCost } from './costing'
 import { tariff } from './tariff'
 import { resources, YEAR } from './core'
-import { domestic, manufacture, products } from './products'
+import {
+  domestic,
+  manufacture,
+  products,
+  regionalCapacity,
+  learnLocalProduction,
+} from './products'
+import {
+  openDistrict,
+  regionalLabor,
+  distributeProduction,
+  type District,
+} from './regionalProduction'
+import {
+  prepareRegionalHouseholds,
+  settleRegionalHouseholds,
+} from './regionalHouseholds'
+import { reserveMaterials } from './regionalMaterials'
+import { prepareRegionalFirms, reviewRegionalFirms } from './regionalFirms'
 import type { Base, World, TradeTotal } from './types'
 
 export type Plant = {
@@ -137,6 +156,8 @@ export type Accounts = {
   incoming: number[]
 }
 export type Deal = {
+  origins?: Mix
+  resale?: boolean
   haulage?: { owner: string; amount: number }
   freight?: number
   tariff: number
@@ -244,6 +265,8 @@ export function bookSale(
   materialsCr = 0,
   // Put aboard a ship earlier. Sales within a body change hands at once.
   dispatched = 0,
+  origins?: Mix,
+  resale?: boolean,
 ) {
   const rate = tariff(w, seller, to.ownerId, item)
   if (!Number.isFinite(rate)) quantity = 0
@@ -252,6 +275,8 @@ export function bookSale(
     from.enterpriseStock.shipped[item] += quantity
   const value = quantity * unitPrice
   const d = {
+    origins,
+    resale,
     haulage,
     freight: Math.min(value, Math.max(0, shipping)),
     tariff: value ? value * rate : 0,
@@ -270,7 +295,10 @@ export function bookSale(
       ? quantity * to.plant.price[item]
       : value + (value && value * rate),
   }
-  if (quantity > 0)
+  if (quantity > 0 && resale) {
+    receiveResale(w, to, item, quantity, value + d.tariff)
+    to.merchants = (to.merchants ?? 0) - value - d.tariff
+  } else if (quantity > 0)
     to.merchants =
       (to.merchants ?? 0) -
       quantity * (from.plant?.price[item] ?? unitPrice) -
@@ -330,11 +358,13 @@ function produce(w: World, cycle: number) {
   const rivals: Record<string, number> = {}
   const active: Base[] = []
   const pending: Array<() => void> = []
-  const { all, byBody } = baseIndex(w)
-  for (const [body, sites] of byBody) {
-    let count = 0
-    for (const b of sites) if (!b.blockade && b.status !== 'abandoned') count++
-    rivals[body] = count
+  const areas = productionAreas(w)
+  const all = baseIndex(w).all
+  const employers: Base[] = []
+  const joint = new Map<Base, District>()
+  for (const sites of areas) {
+    const b = sites[0]
+    if (!b.blockade) rivals[b.bodyId] = (rivals[b.bodyId] ?? 0) + 1
   }
   for (const b of all) {
     if (b.status === 'abandoned') {
@@ -367,43 +397,68 @@ function produce(w: World, cycle: number) {
     counter.spoiled = 0
     p.rations = counter.rations ?? 0
     counter.rations = 0
-    const owner = w.factions[b.ownerId]
-    b.incomeRate = owner.budget?.nextIncomeRate ?? incomeRate
-    prepareHouseholds(b, domestic, owner)
-    const automation = localTech(b, owner).automation
-    if (reviewNow(b, w.day, cycle)) recruit(b, automation)
-    else renewShifts(b, automation)
-    for (let i = 0; i < 5; i++) updateProductionCost(b, owner, i)
-    manufacture(
-      b,
-      owner,
-      p,
-      false,
-      b.blockade ? 0 : Math.max(0, (rivals[b.bodyId] ?? 1) - 1),
-    )
-    repairSites(b, owner)
-    build(w, b, owner)
-    buildFactory(w, b, owner)
-    repairHomes(b)
-    develop(w, b, owner)
-    settleAcademy(b, owner.knowledge?.count.automation)
-    // Rates change only once every closing is in, so one set of bills serves all.
-    const bills = reviewFactories(w, b, owner, pending)
-    reviewYard(w, b, owner, pending, bills)
-    reviewBasics(w, b, owner, true, bills)
+    b.incomeRate = w.factions[b.ownerId].budget?.nextIncomeRate ?? incomeRate
     active.push(b)
+  }
+  for (const sites of areas) {
+    const d = sites.length > 1 ? openDistrict(sites, w) : undefined
+    const market = d?.market ?? sites[0]
+    const owner = w.factions[market.ownerId]
+    if (d) prepareRegionalHouseholds(market, sites, owner)
+    else prepareHouseholds(market, domestic, owner)
+    for (const b of sites) {
+      const automation = localTech(b, owner).automation
+      if (reviewNow(b, w.day, cycle)) recruit(b, automation)
+      else renewShifts(b, automation)
+      for (let i = 0; i < 5; i++) updateProductionCost(b, owner, i)
+    }
+    if (d) {
+      regionalLabor(market, sites)
+      prepareRegionalFirms(market, sites)
+      regionalCapacity(d, owner)
+      for (const b of sites) joint.set(b, d)
+    }
+    manufacture(
+      market,
+      owner,
+      market.plant!,
+      false,
+      market.blockade ? 0 : Math.max(0, (rivals[market.bodyId] ?? 1) - 1),
+      d,
+    )
+    if (d) distributeProduction(d)
+    const settleMaterials = d && reserveMaterials(d, owner)
+    for (const b of sites) {
+      if (d) learnLocalProduction(b)
+      repairSites(b, owner)
+      build(w, b, owner)
+      buildFactory(w, b, owner)
+      repairHomes(b)
+    }
+    settleMaterials?.()
+    for (const b of sites) {
+      develop(w, b, owner)
+      settleAcademy(b, owner.knowledge?.count.automation)
+    }
+    if (d) reviewRegionalFirms(w, market, sites, pending)
+    else {
+      const bills = reviewFactories(w, market, owner, pending)
+      reviewYard(w, market, owner, pending, bills)
+      reviewBasics(w, market, owner, true, bills)
+    }
+    employers.push(market)
   }
   // Every bill of the month is in, so the ground can change for the next one.
   wearDeposits(w)
   // Compare applications across all ports before any cash is disbursed.
   climateMonth(w)
-  allocateSubsidies(w, active)
-  for (const b of active) coverInventoryPayroll(b, w.factions[b.ownerId])
+  allocateSubsidies(w, employers)
+  for (const b of employers) coverInventoryPayroll(b, w.factions[b.ownerId])
   for (const finish of pending) finish()
   networkServices(active, w)
   for (const b of active) {
     const owner = w.factions[b.ownerId]
-    settleBasics(b, owner)
+    if (!joint.has(b)) settleBasics(b, owner, false)
     reviewServices(b, true)
     settleMerchants(b, owner)
     payFunds(w, b)
@@ -412,7 +467,10 @@ function produce(w: World, cycle: number) {
   for (const b of active) {
     const owner = w.factions[b.ownerId]
     const p = b.plant!
-    settleHouseholds(b)
+    const district = joint.get(b)
+    if (!district) settleHouseholds(b)
+    else if (district.sites[0] === b)
+      settleRegionalHouseholds(district.market, district.sites)
     refresh(b, owner)
     b.welfare = p.welfare
   }

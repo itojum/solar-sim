@@ -1,14 +1,18 @@
 name: Bench
 
-# mainと指定したブランチの計算時間を、同じマシンで比べる。手動で実行する。
+# 比較元と指定したブランチの計算時間を、同じマシンで比べる。手動で実行する。
 # 読み方は docs/verification.md を参照。
-run-name: Bench ${{ inputs.branch }}（${{ inputs.years }}年、シード ${{ inputs.seeds }}）
+run-name: Bench ${{ inputs.base }} → ${{ inputs.branch }}（${{ inputs.years }}年、シード ${{ inputs.seeds }}）
 
 on:
   workflow_dispatch:
     inputs:
+      base:
+        description: 比較元のブランチまたはコミットSHA
+        default: main
+        type: string
       branch:
-        description: mainと比べるブランチ
+        description: 比較対象のブランチ
         required: true
         type: string
       seeds:
@@ -39,7 +43,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v7
         with:
-          ref: main
+          ref: ${{ inputs.base }}
           path: bench/base
           persist-credentials: false
       - uses: actions/checkout@v7
@@ -55,6 +59,7 @@ jobs:
       - name: 計算時間を比べる
         shell: bash
         env:
+          BASE: ${{ inputs.base }}
           BRANCH: ${{ inputs.branch }}
           SEEDS: ${{ matrix.seeds }}
           YEARS: ${{ inputs.years }}
@@ -62,7 +67,7 @@ jobs:
           options=(--rounds 3)
           if [ "$YEARS" = 200 ]; then options=(--rounds 1 --together); fi
           {
-            echo "main $(git -C bench/base rev-parse --short HEAD) → $BRANCH $(git -C bench/head rev-parse --short HEAD)"
+            echo "$BASE $(git -C bench/base rev-parse --short HEAD) → $BRANCH $(git -C bench/head rev-parse --short HEAD)"
             echo
             node scripts/bench.mjs --base bench/base --head bench/head \
               --seeds "$SEEDS" --years "$YEARS" "${options[@]}"

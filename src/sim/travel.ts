@@ -1,4 +1,4 @@
-import { shipIds } from './shipIds'
+import { shipGroups, shipIds } from './shipIds'
 import { pantry } from './spoilage'
 import { boardSavings, landSavings } from './baggage'
 import { serviceAccess } from './services'
@@ -15,7 +15,7 @@ import { spendNational } from './national'
 import type { Base, Faction, Ship, World } from './types'
 import { START_DAY, YEAR, dvLimit, record, relationKey } from './core'
 import { launch, transfer } from './logistics'
-import { refresh } from './economy'
+import { refresh, residentsChanged } from './economy'
 import { isLocal } from '../orbit'
 
 type Trip = 'tour' | 'migration'
@@ -57,7 +57,7 @@ export function admits(w: World, ownerId: string, target: Base, trip: Trip) {
 // every town compared on the same day.
 export function reservedBeds(w: World, inbound?: Record<string, number>) {
   const beds: Record<string, number> = {}
-  for (const id of shipIds(w)) {
+  for (const id of shipGroups(w)?.travelers ?? shipIds(w)) {
     const ship = w.ships[id]
     if (!ship?.travel) continue
     // Guests occupy a bed at the host and retain a place at home.
@@ -177,7 +177,7 @@ export function bookTrip(
   boardSkills(origin, ship)
   origin.population -= n
   if (!tourist && origin.demography) origin.demography.outgoing += n
-  refresh(origin, owner)
+  residentsChanged(origin, owner)
   return ship
 }
 
@@ -198,7 +198,7 @@ function disembark(w: World, s: Ship, b: Base, leg = 0) {
   )
     b.demography.incoming += s.passengers
   landSkills(w, b, s)
-  refresh(b, w.factions[b.ownerId])
+  residentsChanged(b, w.factions[b.ownerId])
   delete w.ships[s.id]
 }
 
@@ -398,7 +398,7 @@ export function scheduleTravel(w: World, f: Faction, homes: Base[]) {
   const phase = month + Number(f.id.slice(1)) * 5
   const interval = f.values.trade > 65 ? 15 : 19
   if ((phase - 1) % interval !== 0) return
-  for (const id of shipIds(w)) {
+  for (const id of shipGroups(w)?.travelers ?? shipIds(w)) {
     const s = w.ships[id]
     if (s?.travel && !s.berths && s.ownerId === f.id) return
   }
