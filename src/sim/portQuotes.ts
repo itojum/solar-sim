@@ -66,7 +66,7 @@ export function displaced(b: Store, i: number) {
     const used = p.used[i] - (p.spoiled?.[i] ?? 0) - (p.unpaid?.[i] ?? 0)
     return Math.max(0, Math.min(made[i], used))
   }
-  if (!raw.includes(i)) return 0
+  if (i >= 5 && !raw.includes(i)) return 0
   return (
     made[i] + (i < 5 ? Math.max(0, b.reserves[resources[i]] - target[i]) : 0)
   )
@@ -86,11 +86,16 @@ export function depletion(b: Store, i: number) {
 
 // Set the invoice between delivered cost and the buyer's local replacement
 // price. Procurement reflects the opportunity cost of drawing down inventory.
-// The body price is shared by all districts for the five basic resources.
+// City quotes already reflect reserve pressure.
 // Draw the local bid from available inventory to expose intra-body deficits.
 export function price(b: Store, i: number) {
   const price = b.plant.price[i]
-  if (i >= 5) return price
+  if (
+    i >= 5 ||
+    b.plant.lastBasicCost?.[i] ||
+    (b.plant.deliveries?.[i]?.share && stock(b, i) > 0)
+  )
+    return price
   const fill = stock(b, i) / Math.max(1, b.plant.target[i])
   return price * (1 + Math.max(-0.25, Math.min(0.4, 0.8 - fill)))
 }
@@ -110,8 +115,31 @@ export function bidPrice(b: Store, i: number) {
   return bid
 }
 export function localFreight(from: Base, to: Base, i: number, ask: number) {
+  let haul = 1
+  if (i < 5) {
+    // Surface distance as a fraction of a half-circumference. Electricity
+    // uses the grid rather than local cargo handling.
+    const a = from.weather,
+      b = to.weather
+    const rad = Math.PI / 180
+    const chord =
+      Math.sin(((a.lat - b.lat) * rad) / 2) ** 2 +
+      Math.cos(a.lat * rad) *
+        Math.cos(b.lat * rad) *
+        Math.sin(((a.lon - b.lon) * rad) / 2) ** 2
+    const distance =
+      (2 * Math.asin(Math.sqrt(Math.min(1, Math.max(0, chord))))) / Math.PI
+    const access =
+      i === 2
+        ? 1
+        : Math.min(
+            from.infrastructure?.coverage ?? 1,
+            to.infrastructure?.coverage ?? 1,
+          )
+    haul += (4 * distance) / (0.5 + 0.5 * access)
+  }
   return (
-    0.008 * products[i].mass +
+    0.008 * products[i].mass * haul +
     ask * (from.ownerId === to.ownerId ? 0.008 : 0.025)
   )
 }

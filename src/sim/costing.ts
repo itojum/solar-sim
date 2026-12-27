@@ -47,6 +47,7 @@ export function receiveCost(
   totalCr: number,
   freightCr: number,
   upstreamFreightCr = 0,
+  delivered = true,
 ) {
   const p = b.plant
   if (
@@ -69,6 +70,13 @@ export function receiveCost(
     ? clamp(upstreamFreightCr, totalCr - direct)
     : 0
   const share = received / volume
+  if (i < 5 && (delivered || p.deliveries?.[i])) {
+    const rows = (p.deliveries ??= Array(5).fill(null))
+    const row = (rows[i] ??= { share: 0, net: 0 })
+    row.share = row.share * (1 - share) + (delivered ? share : 0)
+    row.net =
+      row.net * (1 - share) + (delivered ? (totalCr - direct) / volume : 0)
+  }
   p.unitCost![i] = p.unitCost![i] * (1 - share) + cost * share
   p.embeddedFreight![i] =
     p.embeddedFreight![i] * (1 - share) + (direct + upstream) / volume
@@ -84,6 +92,12 @@ export function mixProduction(
   made: number,
 ) {
   if (!(made > 0)) return
+  const imported = p.deliveries?.[i]
+  if (imported) {
+    const remaining = stock > 0 ? stock / (stock + made) : 0
+    imported.share *= remaining
+    imported.net *= remaining
+  }
   if (p.stockFreight?.[i]) diluteFreight(p.stockFreight, i, stock, made)
   if (
     !p.unitCost ||

@@ -139,6 +139,8 @@ export type Plant = {
   unitCost?: number[]
   embeddedFreight?: number[]
   lastBasicCost?: number[]
+  // Share of on-hand units and their invoice less direct freight per unit of total stock.
+  deliveries?: ({ share: number; net: number } | null)[]
   productionCost?: number[]
   productionFreight?: number[]
   halted?: boolean[]
@@ -233,24 +235,22 @@ const meter = (): Meter => ({
 const annual = YEAR / 30
 function basic(w: World, b: Base, p: Plant) {
   const market = w.markets?.[b.bodyId]
+  const index = w.factions[b.ownerId]?.priceTerms?.index ?? 1
   for (let i = 0; i < resources.length; i++) {
     const r = resources[i]
     const spot = market?.prices[r] ?? products[i].price
     const freight = market?.freight?.[r] ?? 0
-    const local = b.kind === 'city' && !!p.lastBasicCost?.[i]
+    const local =
+      !!p.lastBasicCost?.[i] || (!!b.stock[r] && !!p.deliveries?.[i]?.share)
     p.stock[i] = b.stock[r]
-    p.price[i] = local
-      ? regionalPrice(
-          p,
-          i,
-          spot,
-          (market?.unitCost?.[r] ?? spot) - freight,
-          freight,
-        )
-      : spot
-    if (market?.freight || p.freight)
-      (p.freight ??= line())[i] = local ? (p.stockFreight?.[i] ?? 0) : freight
     p.target[i] = b.reserves[r] * 0.75
+    p.price[i] = local ? regionalPrice(p, i, products[i].price * index) : spot
+    if (local || market?.freight || p.freight)
+      (p.freight ??= line())[i] = local
+        ? p.stock[i] > 0
+          ? (p.stockFreight?.[i] ?? 0)
+          : 0
+        : freight
   }
 }
 export function initializePlant(w: World, b: Base) {
@@ -476,8 +476,7 @@ function produce(w: World, cycle: number) {
       for (let i = 0; i < 5; i++) {
         const cost = updateProductionCost(b, owner, i)
         const p = b.plant!
-        if (b.kind === 'city' && p.made[i] > 0)
-          (p.lastBasicCost ??= [0, 0, 0, 0, 0])[i] = cost
+        if (p.made[i] > 0) (p.lastBasicCost ??= [0, 0, 0, 0, 0])[i] = cost
       }
     }
     if (d) {

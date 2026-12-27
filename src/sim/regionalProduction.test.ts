@@ -28,7 +28,7 @@ it('closes one factory and household book per market, with a separate station', 
       if (sites.length === 1) continue
       for (const b of sites) {
         const p = b.plant!
-        expect(p.price).toEqual(sites[0].plant!.price)
+        expect(p.price.slice(5)).toEqual(sites[0].plant!.price.slice(5))
         for (let i = 5; i < 40; i++) {
           if (p.made[i] > 0) {
             expect(b.factories).toContain(factoryFor(i))
@@ -60,6 +60,8 @@ it('charges a processor for another city’s raw material without duplicating ou
   store.stock.water = store.plant!.stock[0] = 20
   works.stock.water = works.plant!.stock[0] = 100
   store.plant!.stock[7] = 75
+  store.plant!.price[0] = 2
+  works.plant!.price[0] = 4
   const d = openDistrict(sites)
   const p = d.market.plant!
   p.stock[7] -= 25
@@ -75,6 +77,8 @@ it('charges a processor for another city’s raw material without duplicating ou
   p.forecast = p.made.slice()
   p.salePrice = p.price.slice()
   distributeProduction(d)
+  expect(store.plant!.price[0]).toBe(2)
+  expect(works.plant!.price[0]).toBe(4)
   expect(store.stock.water).toBe(20)
   expect(works.stock.water).toBe(95)
   expect(store.plant!.stock[7]).toBe(50)
