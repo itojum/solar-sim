@@ -210,6 +210,9 @@ function ferry(w: World, from: Base, to: Base, h: ParkedHull, stress = 0) {
       return false
     buyer.budget.reserves -= priceCr
     seller.budget.reserves += priceCr
+    // Cash moves now. Include both sides in the next fiscal closing once.
+    buyer.settlementBill = (buyer.settlementBill ?? 0) + priceCr
+    seller.yardReceipts = (seller.yardReceipts ?? 0) + priceCr
   }
   load(from, empty(), cost)
   const id = 's' + w.serial++

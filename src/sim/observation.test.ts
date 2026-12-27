@@ -63,3 +63,29 @@ it('distinguishes early unrest from actionable independence and a blocked vote',
   b.status = 'evacuating'
   expect(movement(w, b, f)?.[0]).toBe('判定保留')
 })
+
+it('uses the replacement basket after another closing and rebuilds supplier totals on load', () => {
+  const w = createWorld(2026)
+  for (let i = 0; i < 30; i++) step(w)
+  const f = w.factions.f0
+  f.tradeWindow = Array.from({ length: 12 }, (_, j) => ({
+    day: w.day + j * 30,
+    balance: 0,
+    gdp: 100,
+    incoming: [],
+    made: [],
+    used: [],
+    suppliers: { f1: { 1: 3, 2: 4 }, f2: { 1: 3 } },
+  }))
+  w.day += 360
+  observeEconomy(w)
+  const warning = () => f.monitor!.issues.find((x) => x.key === 'supplier')
+  expect(warning()?.detail).toContain('70.0%')
+  f.tradeWindow[11].suppliers = { f2: { 1: 10 } }
+  w.day += 30
+  const loaded = JSON.parse(JSON.stringify(w)) as typeof w
+  observeEconomy(w)
+  observeEconomy(loaded)
+  expect(warning()).toBeUndefined()
+  expect(f.monitor).toEqual(loaded.factions.f0.monitor)
+})

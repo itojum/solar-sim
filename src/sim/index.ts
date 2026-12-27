@@ -9,7 +9,9 @@ import { captureInputs } from './quality'
 import { migrate } from './migration'
 import { serveStations } from './station'
 import { seedAgeStructure, demographicMonth } from './demography'
-import { researchCapacity, selectProject } from './technology'
+import names from '../data/civilizations.json'
+import { stepsPerTier } from '../data/technology'
+import { initKnowledge, researchCapacity, selectProject } from './technology'
 import { observeEconomy, traceMovement } from './observation'
 import { reviewRecovery } from './industrialPolicy'
 import {
@@ -28,16 +30,8 @@ import { updateMarkets } from './market'
 import { checkVoyages } from './voyage'
 import { updateColony } from './stability'
 import type { Base, World } from './types'
-import names from '../data/civilizations.json'
-import {
-  addPerson,
-  newFaction,
-  roll,
-  roles,
-  START_DAY,
-  record,
-  pick,
-} from './core'
+import { regions, type RegionId } from '../data/regions'
+import { addPerson, newFaction, roles, START_DAY, record, pick } from './core'
 import { found, economy, upgrade, research } from './economy'
 import { arrivals, expand, resupply } from './logistics'
 import { advanceTravel, scheduleTravel } from './travel'
@@ -61,17 +55,19 @@ export {
   relationKey,
 } from './core'
 
-export function createWorld(seed: number) {
-  return initialize(seed, false)
+export function createWorld(seed: number, randomNations = false) {
+  return initialize(seed, false, randomNations)
 }
 // Cold fixtures exercise first hiring, construction and settlement in isolation.
 export function coldWorld(seed: number) {
   return initialize(seed, true)
 }
-function initialize(seed: number, cold: boolean): World {
+function initialize(seed: number, cold: boolean, randomNations = false): World {
   const w: World = {
     day: START_DAY,
     seed,
+    researchSteps: stepsPerTier,
+    randomNations,
     rngState: seed >>> 0,
     factions: {},
     bases: {},
@@ -91,25 +87,33 @@ function initialize(seed: number, cold: boolean): World {
     pantries: true,
     extraction: openDeposits(),
   }
-  const count = 5 + Math.floor(roll(w) * 4)
+  const ids = Object.keys(regions) as RegionId[]
   const roots = [...names.roots],
-    cities = [...names.cities]
-  const weights = Array.from({ length: count }, () => 0.65 + roll(w) * 0.7)
-  const total = weights.reduce((a, b) => a + b, 0)
-  let people = 8_200_000_000
-  for (let i = 0; i < count; i++) {
-    const pop =
-      i === count - 1
-        ? people
-        : Math.round((8_200_000_000 * weights[i]) / total)
-    people -= pop
-    const name =
-      roots.splice(Math.floor(roll(w) * roots.length), 1)[0] + names.suffixes[i]
-    const f = newFaction(w, name, 'b' + i, names.colors[i])
+    openings = [...ids]
+  function draw<T>(pool: T[]) {
+    const item = pick(w, pool)
+    pool.splice(pool.indexOf(item), 1)
+    return item
+  }
+  const countries = ids.map((region, i) => {
+    const name = randomNations ? draw(roots) + pick(w, names.suffixes) : region
+    const [installed, field, studies] =
+      regions[randomNations ? draw(openings) : region].opening
+    const f = newFaction(w, name, 'b' + i, regions[region].color)
+    f.region = region
+    f.tech[installed] = 2
+    initKnowledge(f).count[field] += studies
     addPerson(w, f, pick(w, roles.slice(0, 3)))
-    const city =
-      cities.splice(Math.floor(roll(w) * cities.length), 1)[0] + '都市圏'
-    found(w, f, 'city', 'earth', city, pop)
+    return f
+  })
+  // Capitals first. Reverse the second pass so each nation has both
+  // industrial portfolios (registerFactories uses the site's parity).
+  for (const slot of [0, 1]) {
+    for (const f of slot ? [...countries].reverse() : countries) {
+      const region = regions[f.region!]
+      const population = region.millions * (slot ? 400_000 : 600_000)
+      found(w, f, 'city', 'earth', region.cities[slot], population)
+    }
   }
   seedAgeStructure(Object.values(w.bases), seed)
   const station = found(
@@ -123,7 +127,7 @@ function initialize(seed: number, cold: boolean): World {
   record(
     w,
     'start',
-    '地球上に' + count + 'つの勢力が共存。総人口は82億人',
+    '地球上に' + countries.length + 'の地域国家が共存。総人口は82億人',
     Object.keys(w.factions),
     'earth',
   )

@@ -234,7 +234,8 @@ function replacement(remote = false) {
   q.productionCost = Array(products.length).fill(100)
   if (!remote) p.price[i] = 2
   const buyer = w.factions[b.ownerId]
-  buyer.values.trade = 90
+  // The opening policy has already been selected, independent of later value changes.
+  buyer.policy = '自由貿易'
   function protect() {
     buyer.safeguards = {
       [i]: {

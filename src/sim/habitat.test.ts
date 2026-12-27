@@ -26,6 +26,9 @@ function advanced() {
 it('shares terrestrial land across regions without creating new terrain with each housing project', () => {
   const { w } = advanced()
   const cities = Object.values(w.bases).filter((b) => b.kind === 'city')
+  for (const city of cities)
+    for (const gear of Object.values(city.equipment!))
+      gear.levels = { ...w.factions[city.ownerId].tech }
   const earth = cities.reduce(
     (sum, b) => sum + habitatLimit(b, w.factions[b.ownerId]),
     0,

@@ -77,6 +77,31 @@ it('splits consumption by the country that made the goods, not the one that sold
   expect(split(w, c.id).of[0]).toEqual([c.ownerId, 0.813])
 })
 
+it('keeps outbound origins separate from same-period arrivals at an empty store', () => {
+  const { w, a, b, c } = trio()
+  c.ownerId = b.ownerId
+  a.plant!.made[item] = 10
+  b.plant!.origins!.mix[item] = { [c.ownerId]: 1 }
+  sale(w, a.id, b.id, 10)
+  sale(w, b.id, c.id, 5)
+  traceOrigins(w)
+  const received = { [a.ownerId]: 1 }
+  expect(b.plant!.origins!.mix[item]).toEqual(received)
+  expect(c.plant!.origins!.mix[item]).toEqual({ [b.ownerId]: 1 })
+
+  // With stock on hand, an outbound domestic shipment must also see a snapshot.
+  w.unposted = []
+  b.plant!.made[item] = 5
+  sale(w, a.id, b.id, 10)
+  sale(w, b.id, c.id, 5)
+  traceOrigins(w)
+  expect(b.plant!.origins!.mix[item]).toEqual({
+    [b.ownerId]: 0.3333,
+    [a.ownerId]: 0.6667,
+  })
+  expect(c.plant!.origins!.mix[item]).toEqual({ [b.ownerId]: 1 })
+})
+
 it('reports stock from before the record as unknown', () => {
   const { w, a } = trio()
   delete a.plant!.origins
@@ -105,4 +130,22 @@ it('keeps the record through a save, resumes without one and leaves history alon
   for (const x of [w, old])
     for (const b of Object.values(x.bases)) delete b.plant?.origins
   expect(JSON.parse(JSON.stringify(old))).toEqual(JSON.parse(JSON.stringify(w)))
+})
+
+it('drops tiny shares only after combining lots and leaves the opening record intact', () => {
+  const { w, a, b, c } = trio()
+  const record = a.plant!.origins!
+  record.stock[item] = 9992
+  record.mix[item] = { [a.ownerId]: 1 }
+  b.plant!.made[item] = 5
+  c.plant!.made[item] = 3
+  sale(w, c.id, a.id, 3)
+  sale(w, b.id, a.id, 2)
+  sale(w, b.id, a.id, 3)
+  traceOrigins(w)
+  expect(a.plant!.origins!.mix[item]).toEqual({
+    [a.ownerId]: 0.9992,
+    [b.ownerId]: 0.0005,
+  })
+  expect(record.mix[item]).toEqual({ [a.ownerId]: 1 })
 })

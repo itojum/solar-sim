@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest'
 import { coldWorld, relationKey, resources } from './index'
+import { YEAR } from './core'
 import { found } from './economy'
 import { closeAccounts } from './accounts'
 import { closeBudget } from './budget'
@@ -97,6 +98,20 @@ function purchase() {
   buyer.budget!.reserves = 1000
   return { w, yard, buyer, seller, target }
 }
+it('accounts for a foreign freighter on both sides exactly once', () => {
+  const { w, target, buyer, seller } = purchase()
+  expect(requestFreighter(w, target, medium)).toBe(true)
+  const price = Object.values(w.ships)[0].delivery!.priceCr
+  expect(price).toBeGreaterThan(0)
+  expect(buyer.settlementBill).toBe(price)
+  expect(seller.yardReceipts).toBe(price)
+  for (const amount of [price, 0]) {
+    closeBudget(w)
+    expect(buyer.budget!.settlement).toBeCloseTo((amount * YEAR) / 30)
+    expect(seller.budget!.yardSales).toBeCloseTo((amount * YEAR) / 30)
+  }
+})
+
 it('includes a newly purchased ferry in the current market before the next hail', () => {
   const { w, target } = purchase()
   const due: IncomingHulls = new Map()
@@ -220,6 +235,7 @@ it('renews an aging full fleet at 2500 without scrapping a hull on an unfunded r
     f = w.factions[a.ownerId]
   w.day = 182621.5
   f.tech.propulsion = f.tech.shipbuilding = f.tech.navigation = 5
+  a.equipment!.造船所.levels = { ...f.tech }
   const mine = found(w, f, 'colony', 'moon', '鉱山', 1000)
   for (const b of Object.values(w.bases)) if (b !== a) b.blockade = 'f1'
   const initial = a.parked![0]

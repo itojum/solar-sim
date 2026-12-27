@@ -99,37 +99,41 @@ async function start() {
   return { messages, send, reply }
 }
 
-it('saves and reloads a slot inside the worker, keeps the speed and continues the same history', async () => {
-  const { messages, send, reply } = await start()
-  send({ type: 'start', seed: 6 })
-  send({ type: 'save', slot: 1 })
-  expect(await reply('saved')).toEqual({
-    type: 'saved',
-    slot: 1,
-    success: true,
-  })
-  send({ type: 'start', seed: 7 })
-  send({ type: 'speed', speed: 1 })
-  messages.length = 0
-  send({ type: 'load', slot: 1 })
-  try {
-    expect(await reply('loaded')).toEqual({ type: 'loaded', success: true })
-    const frame = messages.findLast((m) => m.type === 'frame')
-    if (frame?.type !== 'frame') throw Error('frame')
-    expect(frame.world.seed).toBe(6)
-    expect(frame.speed).toBe(1)
-  } finally {
-    send({ type: 'speed', speed: 0 })
-  }
-  const { readSlot } = await import('./store')
-  const direct = createWorld(6),
-    resumed = (await readSlot(1))!.world
-  for (let i = 0; i < 60; i++) {
-    step(direct)
-    step(resumed)
-  }
-  expect(json(resumed)).toEqual(json(direct))
-})
+it.each([false, true])(
+  'saves and reloads a slot inside the worker, keeps the speed and continues the same history (random nations %s)',
+  async (randomNations) => {
+    const { messages, send, reply } = await start()
+    send({ type: 'start', seed: 6, randomNations })
+    send({ type: 'save', slot: 1 })
+    expect(await reply('saved')).toEqual({
+      type: 'saved',
+      slot: 1,
+      success: true,
+    })
+    send({ type: 'start', seed: 7 })
+    send({ type: 'speed', speed: 1 })
+    messages.length = 0
+    send({ type: 'load', slot: 1 })
+    try {
+      expect(await reply('loaded')).toEqual({ type: 'loaded', success: true })
+      const frame = messages.findLast((m) => m.type === 'frame')
+      if (frame?.type !== 'frame') throw Error('frame')
+      expect(frame.world.seed).toBe(6)
+      expect(frame.world.randomNations).toBe(randomNations)
+      expect(frame.speed).toBe(1)
+    } finally {
+      send({ type: 'speed', speed: 0 })
+    }
+    const { readSlot } = await import('./store')
+    const direct = createWorld(6, randomNations),
+      resumed = (await readSlot(1))!.world
+    for (let i = 0; i < 60; i++) {
+      step(direct)
+      step(resumed)
+    }
+    expect(json(resumed)).toEqual(json(direct))
+  },
+)
 
 it('keeps the current world when a slot is empty or another world starts first', async () => {
   const { messages, send, reply } = await start()

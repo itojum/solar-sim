@@ -56,6 +56,8 @@ it('finances housing from actual surplus within the existing land limit', () => 
 
 it('allows a service to compete for domestic savings and checks physical delivery', () => {
   const { w, b, f } = site()
+  w.factions = { [f.id]: f }
+  w.bases = { [b.id]: b }
   const g = b.households!.groups[0]
   g.savings = 1e7
   g.reserveTarget = 0

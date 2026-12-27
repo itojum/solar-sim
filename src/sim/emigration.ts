@@ -257,8 +257,14 @@ export function emigrate(w: World, f: Faction, homes: Base[]) {
   let hosts: { b: Base; appeal: number; free: number; intake: number }[] = []
   const inbound: Record<string, number> = {}
   const beds = reservedBeds(w, inbound)
+  // Most countries initially operate only on Earth. Same-body moves are
+  // handled by migration, so skip these hosts before computing their appeal.
+  const localBody = ports.every((p) => p.bodyId === ports[0].bodyId)
+    ? ports[0].bodyId
+    : undefined
   for (const id in w.bases) {
     const b = w.bases[id]
+    if (b.bodyId === localBody) continue
     if (b.kind === 'station' || !admits(w, f.id, b, 'migration')) continue
     const intake =
       yearlyIntake(w, b) - (b.demography?.trend[4] ?? 0) - (inbound[id] ?? 0)

@@ -41,7 +41,7 @@ export function outline(
   owner: Faction,
   kind: Base['kind'],
   bodyId: string,
-  name: string,
+  site: string | import('../data/regions').City,
   population: number,
   distance = 0,
   ring?: Ring,
@@ -50,11 +50,12 @@ export function outline(
   const unmanned = kind === 'colony' && population === 0
   const id = 'b' + Object.keys(w.bases).length
   const index = Number(id.slice(1))
+  const city = typeof site === 'string' ? undefined : site
   const b = layOutBase({
     id,
     escapeSeats: kind === 'colony' ? population : undefined,
     earthShare: kind === 'city' ? population / 8_200_000_000 : undefined,
-    weather: localWeather(kind, index),
+    weather: localWeather(kind, index, city?.coordinates),
     damage: 0,
     climateSeed: (Math.imul(index + 1, 2654435761) ^ w.seed) >>> 0 || 1,
     normalEnergy: 0,
@@ -66,7 +67,7 @@ export function outline(
     kind,
     unmanned,
     bodyId,
-    name,
+    name: typeof site === 'string' ? site : site.name,
     ownerId: owner.id,
     population: unmanned ? 0 : population,
     distance,
@@ -88,7 +89,7 @@ export function outline(
           : starterCapacity(bodyId, population),
     facilities: resources.map((r, i) => ({
       type: unmanned ? miningFacilities[i] : data.resources[r].facility,
-      level: kind === 'city' ? 3 : 1,
+      level: kind === 'city' ? (r === city?.specialty ? 5 : 3) : 1,
     })),
   })
   if (!unmanned) b.habitat = { type: dome, level: kind === 'city' ? 3 : 1 }

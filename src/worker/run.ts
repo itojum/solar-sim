@@ -76,6 +76,15 @@ function ladder(t: Book) {
   }
   return view
 }
+// Unlike JSON, structured clone also transmits keys with undefined values.
+// Leave the complete records in the simulation and omit empty slots on the wire.
+function compactFrame<T extends object>(view: T): T {
+  const result = {} as T
+  for (const key in view) {
+    if (view[key] !== undefined) result[key] = view[key]
+  }
+  return result
+}
 const sendPaths = pathSender()
 function frame(reset = false) {
   const { ships, paths } = sendPaths(w.ships, reset)
@@ -126,9 +135,10 @@ function frame(reset = false) {
     bases: Object.fromEntries(
       Object.entries(w.bases).map(([k, b]) => [
         k,
-        {
+        compactFrame({
           ...b,
           plant: undefined,
+          operationBatch: undefined,
           larder: larder(b),
           institutions: undefined,
           demography: undefined,
@@ -152,7 +162,7 @@ function frame(reset = false) {
           shipOrders: undefined,
           meter: undefined,
           accounts: b.accounts && lightweight(b.accounts),
-        },
+        }),
       ]),
     ),
     people: Object.fromEntries(w.activePeople.map((k) => [k, w.people[k]])),
@@ -228,11 +238,11 @@ function change(s: number) {
   frame()
   if (speed) tick()
 }
-function begin(seed: number, save?: Save) {
+function begin(seed: number, save?: Save, randomNations = false) {
   clearTimeout(timer)
   speed = 0
   credit = save?.fraction ?? 0
-  w = save?.world ?? createWorld(seed)
+  w = save?.world ?? createWorld(seed, randomNations)
   if (save) {
     layOutWorld(w)
     // Legacy points predate newly introduced technologies. Every
@@ -249,7 +259,7 @@ function begin(seed: number, save?: Save) {
       for (const f of Object.values(w.factions)) delete f.customsPartner
     completeValues(w)
     migrateSettlements(w)
-    if (save.version !== 3) upgradeResearchSave(w, save.version)
+    upgradeResearchSave(w, save.version)
     if (!w.markets) updateMarkets(w)
     if (!save.preserveAccounts) initializeAccounts(w)
     equipKilns(w)
@@ -282,7 +292,7 @@ onmessage = (e: MessageEvent<Request>) => {
   switch (m.type) {
     case 'start':
       loading++
-      begin(m.seed, m.save)
+      begin(m.seed, m.save, m.randomNations)
       break
     case 'load': {
       const turn = ++loading

@@ -34,6 +34,7 @@ it('applies each workplace fill ratio, with automation buffering partial staffin
   expect(partial.water).toBeCloseTo(full.water / 2)
   expect(partial.food).toBeCloseTo(full.food)
   b.labor!.automation = 5
+  b.equipment!.浄水施設.levels.automation = 5
   refresh(b, f)
   expect(industrySummary(b, f).output.water).toBeGreaterThan(partial.water)
   shop.workers = 0
