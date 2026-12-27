@@ -1,12 +1,13 @@
 // Paid, opt-in counterfactual for surface settlements. No UI or gameplay default.
-import type { Base, Faction, World } from '../src/sim/types'
+import type { Base, World } from '../src/sim/types'
 import { YEAR } from '../src/sim/core'
 import { createWorld as initial, step as advance } from '../src/sim/index'
 import { fundExpedition } from '../src/sim/colonization'
 import { monthlyRepairBill } from '../src/sim/facilities'
 import { material } from '../src/sim/materialId'
-import { foodCover, pantry } from '../src/sim/spoilage'
-import { pioneerCrew } from '../src/sim/strategy'
+import { foodCover } from '../src/sim/spoilage'
+import { reactorCore, usesRods } from '../src/sim/grid'
+import { resources } from '../src/data/economy.json'
 import {
   retryStudies,
   type RetryPlan,
@@ -44,28 +45,27 @@ const counts = () => ({
   labour: 0,
   blockade: 0,
   unknown: 0,
-  stores: 0,
+  passengers: 0,
+  cores: 0,
+  fuel: 0,
+  water: 0,
   repairs: 0,
-  smaller: 0,
-  deferred: 0,
+  fallback: 0,
 })
 type Row = ReturnType<typeof counts>
 type Flight = { key: string; bill: number; parts: number; retry: boolean }
 type Stay = {
-  origin: string
   key: string
   start: number
   retry: boolean
-  price: number
 }
-type Memory = { signals: Signals; tech: number; price: number; supply: number }
 type Ledger = {
   trial: boolean
   rows: Record<string, Row>
   flights: Record<string, Flight>
   active: Record<string, Stay>
   visits: Record<string, { landed: number; withdrew: number }>
-  previous: Record<string, Memory>
+  previous: Record<string, Signals>
 }
 type StudyWorld = World & { retry214: Ledger }
 const perf = new WeakMap<World, { peakMs: number; reviews: number }>()
@@ -83,56 +83,46 @@ export function createWorld(seed: number, mode: string) {
   }
   return w
 }
-const tech = (f: Faction) => f.tech.life + f.tech.energy + f.tech.terraform
-const supply = (b: Base) =>
-  Math.min(
-    2,
-    (b.stock.food + pantry(b)) / Math.max(1, b.reserves.food),
-    b.stock.energy / Math.max(1, b.reserves.energy),
-    b.stock.water / Math.max(1, b.reserves.water),
-  )
 
-type Bid = RetryPlan & { score: number }
+type Quote = { price: number; days: number }
+// Preserve the regular complement, stores and review schedule. Only change the
+// manifest if a paid upgrade can help the installed equipment.
 export function choose(
   site: Base,
-  last: Memory,
+  last: Signals,
   passengers: number,
   bill: number,
-  wait: number,
-  improved: boolean,
-  quote: (p: RetryPlan) => number,
-): RetryPlan | null {
-  const s = last.signals
-  // Immediate overhaul uses the equivalent of a month's parts per percentage
-  // point repaired. Only material actually delivered can be consumed.
-  const parts =
-    site.damage >= 0.62 ? Math.ceil((site.damage - 0.55) * 100) * bill : 0
-  const smaller = Math.max(pioneerCrew, Math.floor(passengers / 2))
-  const plans: RetryPlan[] = [{ passengers }, { passengers, foodDays: 360 }]
-  if (parts) plans.push({ passengers, parts })
-  if (smaller < passengers) plans.push({ passengers: smaller })
-  // Cost per passenger plus the prior dispatch cost exposed to a repeat.
-  // The opportunity cost of waiting rises after the existing two-year pause.
-  let best: Bid | undefined
-  for (const p of plans) {
-    const price = quote(p)
-    if (!Number.isFinite(price)) continue
-    const exposure =
-      (s.supplies && !p.foodDays ? 0.4 : 0) +
-      (s.power && p.passengers === passengers ? 0.35 : 0) +
-      (s.damage && !p.parts ? 0.8 : 0) +
-      (s.labour && p.passengers < passengers ? 0.5 : 0)
-    const score =
-      price / p.passengers + last.price * exposure * (improved ? 0.5 : 1)
-    if (!best || score < best.score) best = { ...p, score }
+  quote: (p: RetryPlan) => Quote | undefined,
+): RetryPlan | undefined {
+  if (!last.power || !site.grid || !site.facilities[2]?.level) return
+  const { tech, nuclear } = site.grid
+  const demand = (passengers / 1000) * resources.energy.demand
+  // Seven reviews span the normal evacuation window. Account for rods already
+  // held by the grid or its owner. Combustion and fusion only need a bridge.
+  const core = usesRods(tech)
+    ? Math.max(
+        0,
+        reactorCore(demand, 210) - nuclear - (site.plant?.stock[39] ?? 0),
+      )
+    : 0
+  const fuel = tech === 2 ? (demand * 0.62 * 90) / 3.4 : 0
+  const water = tech === 5 ? demand * 90 * 0.00015 : 0
+  const parts = last.damage && site.damage >= 0.62 ? 7 * bill : 0
+  if (!(core || fuel || water || parts)) return
+  const base = quote({})
+  if (!base) return
+  const energy = { core, fuel, water }
+  const bids: RetryPlan[] = []
+  if (core || fuel || water) {
+    if (parts) bids.push({ ...energy, parts })
+    bids.push(energy)
   }
-  if (
-    !best ||
-    (!improved &&
-      best.score > last.price * (1.1 + Math.max(0, wait) / (4 * YEAR)))
-  )
-    return null
-  return best
+  if (parts) bids.push({ parts })
+  for (const bid of bids) {
+    const cost = quote(bid)
+    if (cost && cost.days >= base.days && cost.price <= base.price * 1.1)
+      return bid
+  }
 }
 
 export function observe(w: StudyWorld) {
@@ -148,32 +138,15 @@ export function observe(w: StudyWorld) {
       const row = (a.rows[key] ??= counts())
       timing.reviews++
       const choice = a.trial
-        ? choose(
-            b,
-            last,
-            n,
-            monthlyRepairBill(b, f),
-            w.day - (b.abandonedAt ?? w.day) - 730,
-            tech(f) > last.tech || supply(o) > last.supply + 0.1,
-            (p) => {
-              let price = Infinity
-              fundExpedition(
-                w,
-                f,
-                o,
-                route,
-                p.passengers,
-                0,
-                b,
-                p,
-                (x) => (price = x),
-              )
-              return price
-            },
-          )
+        ? choose(b, last, n, monthlyRepairBill(b, f), (p) => {
+            let result: Quote | undefined
+            fundExpedition(w, f, o, route, n, 0, b, p, (price, days) => {
+              result = { price, days }
+            })
+            return result
+          })
         : undefined
-      if (choice === null) row.deferred++
-      if (choice && choice.passengers < n) row.smaller++
+      if (a.trial && last.power && !choice) row.fallback++
       timing.peakMs = Math.max(timing.peakMs, performance.now() - t)
       return choice
     },
@@ -183,7 +156,10 @@ export function observe(w: StudyWorld) {
       row.missions++
       row.invested += bill
       if (plan?.parts) row.repairs++
-      if (plan?.foodDays) row.stores++
+      row.passengers += s.passengers
+      if (plan?.core) row.cores++
+      if (plan?.fuel) row.fuel++
+      if (plan?.water) row.water++
       a.flights[s.id] = {
         key,
         bill,
@@ -207,6 +183,7 @@ export function observe(w: StudyWorld) {
       const visits = (a.visits[b.id] ??= { landed: 0, withdrew: 0 })
       visits.landed++
       if (retry) row.reopened++
+      if (s.core && b.grid) b.grid.nuclear += s.core
       if (parts && b.plant) {
         const due = monthlyRepairBill(b, w.factions[b.ownerId])
         const used = Math.min(parts, b.plant.stock[material])
@@ -216,11 +193,9 @@ export function observe(w: StudyWorld) {
         }
       }
       a.active[b.id] = {
-        origin: s.originId!,
         key,
         start: w.day,
         retry,
-        price: bill / s.passengers,
       }
       delete a.previous[b.id]
     },
@@ -232,7 +207,7 @@ export function observe(w: StudyWorld) {
       const stay = a.active[b.id]
       if (!stay) return
       delete a.active[b.id]
-      const { key, start, retry, price } = stay
+      const { key, start, retry } = stay
       const row = a.rows[key]
       row.withdrawals++
       a.visits[b.id].withdrew++
@@ -242,14 +217,7 @@ export function observe(w: StudyWorld) {
       const signals = evidence(b)
       for (const k of Object.keys(signals) as (keyof Signals)[])
         if (signals[k]) row[k]++
-      const f = w.factions[b.ownerId]
-      const home = w.bases[stay.origin]
-      a.previous[b.id] = {
-        signals,
-        tech: tech(f),
-        price,
-        supply: home ? supply(home) : 0,
-      }
+      a.previous[b.id] = signals
     },
   }
   retryStudies.set(w, hooks)

@@ -388,11 +388,9 @@ export function expand(w: World, f: Faction, homes: Base[]) {
       if (!isMine && passengers < pioneerCrew) continue
       const study = isMine ? undefined : retryStudies.get(w)
       const before = f.settlementBill ?? 0
-      const plan = resettle
+      let plan = resettle
         ? study?.plan(f, origin, route, resettle, passengers)
         : undefined
-      if (plan === null) continue
-      if (plan) passengers = plan.passengers
       // The planned complement is an ambition. When the yard lacks parts or
       // the nation lacks supplies for it, tender a smaller ship before
       // giving the voyage up.
@@ -406,9 +404,21 @@ export function expand(w: World, f: Faction, homes: Base[]) {
         resettle,
         plan,
       )
+      if (plan && !expedition) {
+        plan = undefined
+        expedition = fundExpedition(
+          w,
+          f,
+          origin,
+          route,
+          passengers,
+          0,
+          resettle,
+        )
+      }
       for (
         let cut = 0;
-        cut < 3 && !plan && !expedition && passengers / 2 >= pioneerCrew;
+        cut < 3 && !expedition && passengers / 2 >= pioneerCrew;
         cut++
       ) {
         passengers = Math.floor(passengers / 2)

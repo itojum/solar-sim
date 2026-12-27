@@ -68,7 +68,7 @@ export function fundExpedition(
   ringMass = 0,
   destination?: Base,
   plan?: RetryPlan,
-  estimate?: (price: number) => void,
+  estimate?: (price: number, days: number) => void,
 ) {
   const booking = colonyYard(w, origin, f)
   if (!booking || route.depart < booking.ready) return null
@@ -79,7 +79,7 @@ export function fundExpedition(
     ? mineOutlook(w, f, route.to, localTech(origin, f))
     : undefined
   if (outlook && !outlook.viable) return null
-  const core = outlook?.core || undefined
+  const core = outlook?.core || plan?.core || undefined
   const kit = settlerKit(passengers) + (outlook?.works ?? 0)
   // Supply a damaged site through the seven reviews before evacuation.
   // Buy and carry the parts even when the town cannot yet produce them.
@@ -96,7 +96,8 @@ export function fundExpedition(
     for (const r of resources)
       cargo[r] =
         days * (robotic ? miningDemand[r] : units * data.resources[r].demand)
-    cargo.food += (plan?.foodDays ?? 0) * units * data.resources.food.demand
+    if (plan?.fuel) cargo.fuel += plan.fuel
+    if (plan?.water) cargo.water += plan.water
     const cost = costForLeg(f, route, 'colony', {
       cargo,
       payloadMass: payload(cargo) + freight,
@@ -128,7 +129,7 @@ export function fundExpedition(
         equipment,
         origin,
         yard,
-        estimate,
+        estimate && ((bill) => estimate(bill, days)),
       )
     if (estimate) {
       if (canBuild(yard, cost.metal) && pay()) return null

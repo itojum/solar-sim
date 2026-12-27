@@ -66,29 +66,53 @@ it('keeps launch failures separate from withdrawals and only the last observed c
   expect(w.retry214.flights).toEqual({})
   expect(w.retry214.active).toEqual({})
 })
-it('compares feasible per-person costs with delay and revisits a costly bid after conditions improve', () => {
+it('keeps the original manifest without evidence or a feasible quote for the same stores', () => {
   const { b } = fixture()
-  const last = { signals: evidence(b), price: 1, supply: 1, tech: 3 }
-  expect(choose(b, last, 1000, 1, 0, false, () => 1200)).toBeNull()
-  expect(choose(b, last, 1000, 1, 0, true, () => 1200)?.passengers).toBe(1000)
-  expect(choose(b, last, 1000, 1, 0, true, () => Infinity)).toBeNull()
-  last.signals.supplies = true
+  b.grid!.tech = 2
+  const last = evidence(b)
+  const base = { price: 100, days: 840 }
+  expect(choose(b, last, 1000, 1, () => base)).toBeUndefined()
+  last.power = true
+  expect(choose(b, last, 1000, 1, () => undefined)).toBeUndefined()
   expect(
-    choose(b, last, 1000, 1, 0, false, (p) => (p.foodDays ? 1050 : 1000))
-      ?.foodDays,
-  ).toBe(360)
-  last.signals.supplies = false
-  last.signals.power = true
+    choose(b, last, 1000, 1, (p) =>
+      p.fuel ? { price: 111, days: 840 } : base,
+    ),
+  ).toBeUndefined()
   expect(
-    choose(b, last, 1000, 1, 0, false, (p) => p.passengers)?.passengers,
-  ).toBe(500)
-  last.signals.labour = true
-  expect(choose(b, last, 1000, 1, 0, false, (p) => p.passengers)).toBeNull()
+    choose(b, last, 1000, 1, (p) => (p.fuel ? { price: 95, days: 600 } : base)),
+  ).toBeUndefined()
+  expect(
+    choose(b, last, 1000, 1, (p) => (p.fuel ? { price: 110, days: 840 } : base))
+      ?.fuel,
+  ).toBeGreaterThan(0)
+})
+it('matches the installed plant and credits existing reactor inventory', () => {
+  const { b } = fixture()
+  const last = { ...evidence(b), power: true }
+  const plan = () => choose(b, last, 1000, 1, () => ({ price: 1, days: 840 }))
+  b.grid!.tech = 1
+  expect(plan()).toBeUndefined()
+  b.grid!.tech = 3
+  b.plant!.stock[39] = 0
+  b.grid!.nuclear = 0
+  const rods = plan()!.core!
+  expect(rods).toBeGreaterThan(0)
+  b.plant!.stock[39] = rods / 2
+  expect(plan()?.core).toBeCloseTo(rods / 2)
+  b.grid!.nuclear = rods / 2
+  expect(plan()).toBeUndefined()
+  b.grid!.tech = 5
+  expect(plan()?.water).toBeGreaterThan(0)
 })
 it('buys and carries the overhaul only once and preserves the in-flight plan on resume', () => {
   const { w, b, s, study } = fixture()
   const f = w.factions.f0,
     o = w.bases.b0
+  b.stock.energy = 0
+  b.grid!.tech = 3
+  b.grid!.nuclear = 0
+  b.plant!.stock[39] = 0
   b.damage = 0.8
   study.dispatch(s, 1e12)
   study.land(s, b)
@@ -97,6 +121,7 @@ it('buys and carries the overhaul only once and preserves the in-flight plan on 
   fundSettlers(f, o)
   const stock = o.plant!.stock
   stock[material] = 1e6
+  stock[39] = 1e3
   const due = monthlyRepairBill(b, f)
   const before = f.settlementBill ?? 0
   for (
@@ -108,7 +133,9 @@ it('buys and carries the overhaul only once and preserves the in-flight plan on 
   const ship = Object.values(w.ships).find((x) => x.kind === 'colony')!
   expect(ship.targetId).toBe(b.id)
   const flight = w.retry214.flights[ship.id]
-  expect(flight.parts).toBeGreaterThan(0)
+  expect(flight.parts).toBeCloseTo(7 * due)
+  expect(ship.core).toBeGreaterThan(0)
+  expect(1e3 - stock[39]).toBeCloseTo(ship.core!)
   expect((f.settlementBill ?? 0) - before).toBeCloseTo(flight.bill)
   expect(1e6 - stock[material]).toBeCloseTo(ship.kit! + flight.parts + 7 * due)
   const existing = b.plant!.stock[material]
@@ -127,6 +154,7 @@ it('buys and carries the overhaul only once and preserves the in-flight plan on 
       Math.max(0, 0.8 - (0.01 * flight.parts) / actualDue),
     )
     expect(x.bases[b.id].plant.stock[material] - existing).toBeCloseTo(7 * due)
+    expect(x.bases[b.id].grid.nuclear).toBeCloseTo(ship.core!)
     expect(report(x).reopened).toBe(1)
   }
   expect(JSON.parse(JSON.stringify(w))).toEqual(

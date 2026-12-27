@@ -3,8 +3,9 @@ import type { Base, Faction, Ship, World } from './types'
 
 // Only installed for the individual world under study. No callbacks in saves.
 export type RetryPlan = {
-  passengers: number
-  foodDays?: number
+  core?: number
+  fuel?: number
+  water?: number
   parts?: number
 }
 export type RetryStudy = {
@@ -14,7 +15,7 @@ export type RetryStudy = {
     route: Route,
     site: Base,
     passengers: number,
-  ): RetryPlan | null | undefined
+  ): RetryPlan | undefined
   dispatch(s: Ship, bill: number, plan?: RetryPlan): void
   land(s: Ship, b?: Base): void
   evacuate(b: Base, passengers: number): void
