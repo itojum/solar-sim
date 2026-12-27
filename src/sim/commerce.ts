@@ -23,7 +23,7 @@ import { groundMarket } from './ground'
 import { baseIndex } from './baseIndex'
 import { reviewNow } from './rotation'
 import { shortlist } from './shortlist'
-import { shipIds } from './shipIds'
+import { payer, shipIds } from './shipIds'
 import { planFleets } from './fleetPlan'
 import {
   releasePurchase,
@@ -244,7 +244,7 @@ function clearMarket(
     if (s.route && s.route.depart >= w.day) board(loading, s)
     if (s.contract) {
       expect(s.targetId, s.contract.item, s.contract.quantity)
-      lock(s.contract.seller ?? s.ownerId, s.contract.cost)
+      lock(payer(s), s.contract.cost)
       const c = s.contract
       if (c.prepaid) lock(c.buyer, c.prepaid)
       if (c.resale)
@@ -268,7 +268,7 @@ function clearMarket(
   for (const s of w.lastMile ?? []) {
     const c = s.contract!
     expect(s.targetId!, c.item, c.quantity)
-    lock(c.seller ?? s.ownerId, c.cost)
+    lock(payer(s), c.cost)
     if (c.prepaid) lock(c.buyer, c.prepaid)
   }
   for (const load of w.ground?.transit ?? [])

@@ -1,3 +1,5 @@
+import { exposure, resourceBook } from './trade'
+import { withShipIds } from './shipIds'
 import { it, expect } from 'vitest'
 import { retention } from './products'
 import { coldWorld, relationKey } from './index'
@@ -180,6 +182,7 @@ it('finishes the outbound flight and retains a single unpaid invoice through the
   w.day = first.arrival
   arrivals(w, [s.id])
   expect(w.lastMile).toHaveLength(1)
+  expect(exposure(w, a, end, 'fuel', resourceBook()).locked).toBe(alt.cost)
   expect(w.ships[s.id].originId).toBe(b.id)
   expect(w.transshipments?.delivered).toBe(0)
   expect(b.plant.stock[21]).toBe(0)
@@ -237,4 +240,18 @@ it('charges each route using the actual loading port automation', () => {
   const unassisted = outboundLabor(a, f, route, 10)
   a.local.levels.automation = 5
   expect(outboundLabor(a, f, route, 10)).toBeCloseTo(unassisted / 4)
+})
+
+it('keeps credit with the seller on foreign hulls, with or without a ship index', () => {
+  const { w, a, hub, b, c, alt } = fixture()
+  expect(hub.ownerId).not.toBe(a.ownerId)
+  dispatchConnection(w, a, b, c, alt, new Map())
+  const verify = () => {
+    for (const book of [undefined, resourceBook()]) {
+      expect(exposure(w, a, b, 'fuel', book).locked).toBe(alt.cost)
+      expect(exposure(w, hub, b, 'fuel', book).locked).toBe(0)
+    }
+  }
+  verify()
+  withShipIds(w, verify, 1)
 })
