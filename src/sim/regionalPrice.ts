@@ -10,7 +10,7 @@ export function regionalPrice(p: Plant, i: number, reference: number) {
   const fill = p.target[i] > 0 ? stock / p.target[i] : 1
   const pressure = Math.max(0.75, 1 + (1 - fill) * (fill < 1 ? 1 : 0.25))
   const cost = Math.min(reference * 8, p.lastBasicCost?.[i] || reference)
-  const local = (0.75 * reference + 0.25 * cost) * pressure
+  const local = (0.5 * reference + 0.5 * cost) * pressure
   const quote = imported
     ? local * (1 - imported.share) + imported.net * Math.max(1, pressure)
     : local

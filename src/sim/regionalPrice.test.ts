@@ -35,3 +35,13 @@ it('weights accepted invoices by stock and charges the final leg once across clo
   mixProduction(p, 3, 0, 10)
   expect(p.deliveries![3]!.share).toBe(0)
 })
+
+it('uses production cost for 50% of the local quote at target stock', () => {
+  const p = coldWorld(0).bases.b0.plant!
+  p.target[3] = p.stock[3] = 100
+  p.price[3] = 0
+  p.lastBasicCost = [0, 0, 0, 2, 0]
+  expect(regionalPrice(p, 3, 10)).toBeCloseTo(6)
+  p.lastBasicCost = undefined
+  expect(regionalPrice(p, 3, 10)).toBeCloseTo(10)
+})

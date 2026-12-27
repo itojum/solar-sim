@@ -47,6 +47,18 @@ export function throughputAt(b: Base, name: string) {
   return name === '農場' ? 1 : toolsAt(b, name)
 }
 
+// Before the first payroll, infer prior earnings from the three kinds
+// of installed equipment. All processing lines start at the same level.
+// A missing sector contributes the standard productivity of one.
+export function openingEarnings(b: Base) {
+  if (b.kind !== 'city' || !b.equipment) return 1
+  const line = b.factories?.find((name) => b.equipment?.[name]?.tools != null)
+  const processing = line ? toolsAt(b, line) : 1
+  const farm = toolsAt(b, '農場')
+  const offices = toolsAt(b, '情報通信')
+  return (farm * offices * processing) ** 0.2
+}
+
 export function farmLaborRatio(level: ToolLevel) {
   return farmOutput[level] / farmOutput[Math.min(5, level + 1)]
 }

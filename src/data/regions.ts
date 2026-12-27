@@ -5,6 +5,7 @@ import type { Resource, Tech } from '../sim/types'
 export type City = {
   name: string
   coordinates: [number, number]
+  officeTools?: ToolLevel
   specialty: Resource
   focus: string
 }
@@ -90,7 +91,7 @@ export const regions = {
   南アメリカ: {
     color: '#56e8b3',
     millions: 530,
-    tools: [2, 2, 2],
+    tools: [3, 3, 3],
     opening: [['terraform'], 'mining', 1],
     cities: [
       {
@@ -196,7 +197,7 @@ export const regions = {
   中東: {
     color: '#ffbd57',
     millions: 490,
-    tools: [2, 2, 2],
+    tools: [3, 3, 2],
     opening: [['life'], 'energy', 2],
     cities: [
       {
@@ -207,6 +208,7 @@ export const regions = {
       },
       {
         name: 'ドバイ',
+        officeTools: 4,
         coordinates: [25.2, 55.3],
         specialty: 'water',
         focus: 'ガラス',
@@ -350,7 +352,7 @@ export const regions = {
   ロシア: {
     color: '#6b93ff',
     millions: 180,
-    tools: [3, 3, 3],
+    tools: [3, 4, 3],
     opening: [['mining', 'navigation'], 'propulsion', 3],
     cities: [
       {
@@ -399,18 +401,21 @@ export const regions = {
     cities: [
       {
         name: '北京',
+        officeTools: 4,
         coordinates: [39.9, 116.4],
         specialty: 'metal',
         focus: '鋼材',
       },
       {
         name: '上海',
+        officeTools: 4,
         coordinates: [31.2, 121.5],
         specialty: 'energy',
         focus: '電子部品',
       },
       {
         name: '深圳',
+        officeTools: 4,
         coordinates: [22.5, 114.1],
         specialty: 'energy',
         focus: '半導体',
@@ -440,7 +445,7 @@ export const regions = {
   日本: {
     color: '#e996e4',
     millions: 150,
-    tools: [5, 4, 4],
+    tools: [3, 5, 4],
     opening: [['automation', 'life', 'energy'], 'shipbuilding', 5],
     cities: [
       {
@@ -475,7 +480,7 @@ export const regions = {
   オセアニア: {
     color: '#58dbc9',
     millions: 60,
-    tools: [3, 4, 5],
+    tools: [4, 5, 5],
     opening: [['mining', 'terraform'], 'navigation', 2],
     cities: [
       {

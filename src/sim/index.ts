@@ -36,7 +36,12 @@ import { updateMarkets } from './market'
 import { checkVoyages } from './voyage'
 import { updateColony } from './stability'
 import type { Base, World } from './types'
-import { populationShares, regions, type RegionId } from '../data/regions'
+import {
+  populationShares,
+  regions,
+  type City,
+  type RegionId,
+} from '../data/regions'
 import { addPerson, newFaction, roles, START_DAY, record, pick } from './core'
 import { found, economy, refresh, upgrade, research } from './economy'
 import { arrivals, expand, resupply } from './logistics'
@@ -119,12 +124,15 @@ function initialize(seed: number, cold: boolean, randomNations = false): World {
   for (let slot = 0; slot < slots; slot++) {
     for (const f of slot === 1 ? reverse : countries) {
       const region = regions[f.region!]
-      const city = region.cities[slot]
+      const city: City | undefined = region.cities[slot]
       if (!city) continue
       const percent = populationShares[region.cities.length][slot]
       const population = region.millions * percent * 10_000
       const b = found(w, f, 'city', 'earth', city, population)
-      if (!randomNations && !cold) installOpeningTools(b, f, region.tools)
+      if (!randomNations && !cold) {
+        const [machines, offices, farm] = region.tools
+        installOpeningTools(b, f, [machines, city.officeTools ?? offices, farm])
+      }
     }
   }
   const station = found(
