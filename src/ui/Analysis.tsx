@@ -1,5 +1,6 @@
 import { countryLimit } from './countryLimit'
 import { useCountryComparison } from './CountryComparison'
+import { annualSeries,calendarYear } from '../worker/annual'
 import { techTotal } from './techLimits'
 import { creditAmount } from './credits'
 import { gdpSnapshot } from '../sim/accounts'
@@ -145,6 +146,7 @@ function Statistics({
   const { current, trail } = nav
   const { section, page, body, parent } = current
   const [smooth, setSmooth] = useState(true)
+  const detail = isDetail(current)
   const selectable =
     isDetail(current) &&
     [
@@ -166,7 +168,7 @@ function Statistics({
     ].includes(page)
   const count = liveSave.average?.count ?? 0
   const averaged = smooth && selectable
-  const save = useMemo(
+  const displayed = useMemo(
     () =>
       averaged && liveSave.average && count > 1
         ? {
@@ -176,9 +178,13 @@ function Statistics({
         : liveSave,
     [averaged, liveSave, count],
   )
+  const save = useMemo(() => detail ? displayed : {
+    ...displayed, annualView:true,series:annualSeries(displayed.series,displayed.world.day)
+  }, [displayed,detail])
+  const latest = save.series.at(-1)
   const w = save.world
   // A window longer than the record would draw the same chart as the whole.
-  const recorded = w.day - (save.series[0]?.day ?? w.day)
+  const recorded = w.day - (liveSave.series[0]?.day ?? w.day)
   const years = recorded > nav.years * YEAR ? nav.years : 0
   const nation =
     w.factions[current.nation]?.id ??
@@ -232,7 +238,6 @@ function Statistics({
             ? b.id === base
             : b.bodyId === body),
     )
-  const detail = isDetail(current)
   const part = detail ? 'detail' : 'statistics'
   const showChart = !detail
   const route = (key: Section) => navigate(switchSection(nav, key, nation))
@@ -580,6 +585,13 @@ function Statistics({
                       jump={jump}
                     >
                       <Brief signals={signals} />
+                      {showChart && <p className="an-note">
+                      暦年別 ・ {latest?.annual && calendarYear(latest.day)===calendarYear(w.day)
+                      ? <>{calendarYear(w.day)}年は{date(latest.annual.first)}〜{date(latest.day)}の決算{latest.annual.count}期分{!latest.annual.complete && '（途中集計）'}</>
+                      : '今年は決算前です。'}
+                      {' '}金額や件数は年内の合計、人数・残高・価格は最終決算時点です。
+                      {save.series.some(s=>s.annual?.legacy) && '旧記録で年計を復元できない期間は集計対象外です。'}
+                      </p>}
                       {(page === '研究・設備推移' ||
                         page === '人口動態' ||
                         page === '医療・健康推移') && (
@@ -848,7 +860,7 @@ function samples(save: Save, factions: Faction[]) {
     if (prev && s.day <= prev.day) rows.push({ ...s, day: prev.day + 0.00001 })
     else rows.push(s)
   }
-  if (!rows.length || rows.at(-1)!.day < world.day)
+  if (!rows.length || (!save.annualView && rows.at(-1)!.day < world.day))
     rows.push({
       day: world.day,
       gdp: gdpSnapshot(world),
@@ -930,7 +942,7 @@ function Comparison({ save, nation }: { save: Save; nation: string }) {
       <LineChart
         title={metrics[metric] + 'の推移'}
         unit={
-          ['人', '年換算 Cr', '段階（最大' + techTotal + '）', '戦力'][metric]
+          ['人', '年計 Cr', '段階（最大' + techTotal + '）', '戦力'][metric]
         }
         days={days}
         lines={lines}

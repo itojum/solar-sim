@@ -63,6 +63,20 @@ export function indicatorsFor(
   average = false,
   years = 0,
 ) {
+  if(save.annualView){
+    let last:Point|undefined
+    let complete=false
+    const points: ReturnType<typeof indicators>[]=[]
+    for(const s of save.series){
+      if(!s.annual)continue
+      const row={day:s.day,...read(s)}
+      const prior=complete && s.annual.complete && last && Math.abs(row.day-last.day-YEAR)<32 ? last : undefined
+      if(!years||s.day>=save.world.day-years*YEAR)points.push(indicators(row,prior))
+      last=row
+      complete=s.annual.complete
+    }
+    return {...(points.at(-1)??indicators({day:save.world.day,nominal:null,real:null,cpi:null})),points,prior:undefined}
+  }
   const close = save.world.accountsDay
   const first = years ? save.world.day - years * YEAR : -Infinity
   const rows: Point[] = []
@@ -71,7 +85,7 @@ export function indicatorsFor(
     for (const sample of save.series) {
       const day = sample.day
       if (
-        sample.closing === false ||
+        sample.annual || sample.closing === false ||
         day > close ||
         day < first - YEAR - 32 ||
         day <= (rows.at(-1)?.day ?? -Infinity)

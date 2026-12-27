@@ -1,3 +1,5 @@
+import {START_DAY} from '../sim/core'
+import {annualSeries,calendarYear} from './annual'
 import { gdpSnapshot, tradeSnapshot } from '../sim/accounts'
 import { bodyPopulation } from '../sim/bodyStats'
 import { fiscalSnapshot } from '../sim/budget'
@@ -64,10 +66,16 @@ export function recordClosing(
   // per historical year then represents twelve periods rather than one month.
   // Use each period's membership, even if a site has since changed hands.
   const regions = (point.regions = regionalSnapshot(w))
+  point.regionPeriod={}
+  point.movements={}
+  for(const id in w.bases){
+    const v=w.bases[id].demography?.recent.at(-1)
+    if(v)point.movements[id]=[v[0],v[1]+v[2]+v[3],v[4],v[5]]
+  }
   for (const id in regions) {
     const key = 'region:' + id
     const sum = regions[id]
-    closings.at(-1)![key] = sum.slice()
+    point.regionPeriod[id] = closings.at(-1)![key] = sum.slice()
     let n = 1
     for (let k = closings.length - 2; k >= 0; k--) {
       const row = closings[k][key]
@@ -77,16 +85,12 @@ export function recordClosing(
     }
     for (let i = 0; i < sum.length; i++) sum[i] /= n
   }
-  const year = (day: number) =>
-    new Date(946728000000 + day * 86400000).getUTCFullYear()
-  if (year(w.day) === year(w.day - 30)) return series
-  let lastYear = -Infinity
-  return series.filter((s) => {
-    if (s.day > w.day - 3653) return true
-    if (s.closing === false) return false
-    const y = year(s.day)
-    if (y === lastYear) return false
-    lastYear = y
-    return true
-  })
+  const year=calendarYear(w.day)
+  if(year===calendarYear(w.day-30))return series
+  // Compact only entire calendar years. Never split January from its year.
+  const split=series.findIndex(s=>calendarYear(s.day)>=year-10)
+  if(split<=0)return series
+  const old=series.slice(0,split)
+  const opening=old.filter(s=>s.day<=START_DAY)
+  return [...opening,...annualSeries(old,w.day),...series.slice(split)]
 }

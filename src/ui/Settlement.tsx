@@ -449,13 +449,13 @@ export function BasePopulation({ save, base }: Subject) {
       if (
         population == null ||
         s.day < base.founded ||
-        s.day >= save.world.day ||
+        (!save.annualView && s.day >= save.world.day) ||
         s.day <= (samples.at(-1)?.day ?? -Infinity)
       )
         continue
       samples.push({ day: s.day, population })
     }
-    samples.push({
+    if(!save.annualView || !samples.length)samples.push({
       day: save.world.day,
       population: Math.round(base.population),
     })

@@ -55,7 +55,7 @@ const healthNotes = [
   '居住者のうち、医療保障を受けられる人の割合です。',
   '現在の年齢別死亡率が続く場合の出生時余命です。各拠点の推計を人口で加重平均します。',
   '健康に過ごせる期間の推計です。各拠点の推計を人口で加重平均します。',
-  '直近360日間の死亡を年換算し、決算時人口1,000人あたりで示します。封鎖と欠乏による死亡を含みます。',
+  '年内の決算期間の死亡を年換算し、決算時人口1,000人あたりで示します。封鎖と欠乏による死亡を含みます。',
   '2026年の年齢構成を基準にそろえた年間死亡率です。',
 ]
 // Every move leaves one settlement and reaches another. Summed over the whole
@@ -218,7 +218,7 @@ function MetricHistory({
         unit={
           suffix === '‰'
             ? '1,000人あたり（‰）'
-            : suffix || (population ? '人 / 直近12期' : '人')
+            : suffix || (population ? '人 / 年' : '人')
         }
         days={days}
         lines={lines}
@@ -230,13 +230,13 @@ function MetricHistory({
         gap={
           health && metric === 6 ? '最初の12期は算出に足りません' : undefined
         }
-        waiting="決算2期分の記録が揃うとグラフを表示します。"
+        waiting="2年分の記録が揃うとグラフを表示します。"
       />
       <small>
-        {note[metric]} {health && metric < 4 && '各決算の直近30日分です。'}
+        {note[metric]} {health && metric < 4 && '受診状況は年内の合計から、加入率は最終決算から求めます。'}
         {health && metric === 6 && '最初の12期がそろうまで表示されません。'}
         {population && metric < 6
-          ? '直近12期（開始直後は経過した決算分）の合計。'
+          ? '年内の決算分の合計。'
           : ''}
         集計時点の所属で計算します。
       </small>

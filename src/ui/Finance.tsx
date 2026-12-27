@@ -126,16 +126,14 @@ function History({ points, view }: { points: Point[]; view: number }) {
           ? '% / 年'
           : view === 3
             ? 'Cr'
-            : view === 6 || view === 8
-              ? 'Cr / 30日'
-              : 'Cr / 年'
+            : 'Cr / 年'
       }
       days={days}
       lines={lines}
       format={(n) => fmt(n) + (rate ? '%' : ' Cr')}
       suffix={rate ? '%' : ''}
       points={rate}
-      waiting="30日ごとに決算します。2回目の決算から推移を確認できます。"
+      waiting="年ごとに集計します。2年目から推移を確認できます。"
     />
   )
 }
@@ -721,11 +719,11 @@ export function Finance({
         hasFields(v) &&
         s.day > (rows.at(-1)?.day ?? -Infinity) &&
         (!years || s.day >= w.day - YEAR * years) &&
-        s.day < (w.accountsDay ?? w.day)
+        (save.annualView || s.day < (w.accountsDay ?? w.day))
       )
         rows.push({ day: s.day, v: convert(v) })
     }
-    if (budget && w.accountsDay !== undefined) {
+    if (!save.annualView && budget && w.accountsDay !== undefined) {
       const v = fiscalValues(budget)
       if (hasFields(v)) rows.push({ day: w.accountsDay, v: convert(v) })
     }
