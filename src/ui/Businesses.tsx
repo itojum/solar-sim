@@ -449,6 +449,15 @@ export function BusinessDetail({
         </div>
       </div>
       <div className="bizStaff">
+        {!!e?.advanced && (
+          <span>
+            <Term
+              name="輸出向け運転資金の借入残高"
+              tip="次の入金までの給与・原料費などに充てる銀行借入です。積荷の代金を受け取ると、給与支払い後の残金から返済します。借入と元本返済は営業損益に含みません。"
+            />{' '}
+            <b>{money(e.advanced)}</b>
+          </span>
+        )}
         {b.businesses?.[name]?.valueAdded != null && (
           <span
             title="直近の生産額から中間投入額を控除。売れ残りも当期の生産に含みます。"

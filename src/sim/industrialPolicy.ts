@@ -1,7 +1,7 @@
 import { firmBranches } from './firmBranches'
 import { fullOverhead } from './processing'
 import { pitShare, plantLines } from './pitLines'
-import { advanceCargo } from './credit'
+import { advanceCargo, repayCargo } from './credit'
 import { dismiss } from './employment'
 import { installment } from './construction'
 import { record, resources, START_DAY } from './core'
@@ -394,12 +394,14 @@ export function reviewFactories(
       let advanced = 0
       for (const { site, shop: branch, weight } of branches) {
         const before = branch.reserves
-        advanceCargo(site, f, name, branch, rate ? batch * weight : 0)
+        if (!sales.receipts?.has(site))
+          advanceCargo(site, f, name, branch, rate ? batch * weight : 0)
         shop.reserves += branch.reserves - before
         advanced += branch.advanced ?? 0
       }
       shop.advanced = advanced || undefined
-    } else if (shop) advanceCargo(b, f, name, shop, rate ? batch : 0)
+    } else if (shop && !sales.receipts)
+      advanceCargo(b, f, name, shop, rate ? batch : 0)
     if (shop && shop.state !== '閉鎖' && (rate ? wanted : opportunity))
       fundOrders(w, b, f, name, shop, materials)
     const booked = sales.cost + fixed * (0.3 + 0.7 * rate)
@@ -429,6 +431,9 @@ export function reviewFactories(
     )
     business.cost = sales.revenue - profit
     const finish = () => {
+      if (sales.receipts)
+        for (const [site, received] of sales.receipts)
+          repayCargo(site, f, name, business, received)
       if (business.state === '閉鎖') {
         names.splice(k, 1)
         forfeit(b, factoryItems(name))

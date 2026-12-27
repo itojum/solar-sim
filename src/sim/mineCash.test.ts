@@ -38,6 +38,7 @@ const sales = (transit: number) => ({
   soldCost: 0,
   inventory: transit,
   transit,
+  receipts: undefined,
   stockChange: 0,
   cost: 0,
 })

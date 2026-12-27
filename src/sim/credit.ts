@@ -1,3 +1,5 @@
+import { paymentPlan, type Payment } from './paymentPlan'
+import { processRecipe } from './products'
 import { exportStore } from './exports'
 import { productionAreas } from './baseIndex'
 import { borrower } from './firmBranches'
@@ -12,7 +14,7 @@ type Household = Group & { fundUnits?: Record<string, number> }
 import type { Service } from './services'
 import { material } from './materialId'
 import { takeMaterial } from './building'
-import { factoryItems, lifeSupport } from './factories'
+import { factoryFor, factoryItems, lifeSupport } from './factories'
 import { close, dischargeWages, payWages } from './business'
 import { marketAccess } from './tradeAccess'
 import { investor, invest } from './investment'
@@ -65,12 +67,16 @@ export type Bank = {
 // Discard the index before quarterly write-offs, mergers or a save reload.
 type Branches = { read: number; sites: Map<string, Loan[]> }
 let branches: Map<Bank, Branches> | undefined
-export function withLoanIndex(run: () => void) {
+let payments: ReturnType<typeof paymentPlan> | undefined
+export function withLoanIndex(run: () => void, w?: World) {
+  const prior = payments
+  payments = w && paymentPlan(w)
   const previous = branches
   branches = new Map()
   try {
     run()
   } finally {
+    payments = prior
     branches = previous
   }
 }
@@ -298,7 +304,7 @@ function repayHomes(b: Base | undefined, l: Loan, bank: Bank) {
   return l.missed < 4
 }
 
-function service(w: World, f: Faction) {
+function service(w: World, f: Faction, plan: ReturnType<typeof paymentPlan>) {
   const bank = f.bank!
   const capital = bank.equity
   let count = 0
@@ -316,7 +322,8 @@ function service(w: World, f: Faction) {
       continue
     }
     if (l.cargo) {
-      if (!collectCargo(b, x, l, bank)) bank.writeOff += l.balance
+      if (!collectCargo(b, x, l, bank, b && plan.get(b)))
+        bank.writeOff += l.balance
       else if (l.balance > 1e-9) {
         bank.loans += l.balance
         bank.book[count++] = l
@@ -844,26 +851,63 @@ export function borrowForProject(
 // Goods in the port that merchants have ordered count too, at a lower rate.
 const cargoCover = 0.7
 const quayCover = 0.5
-function collateral(b: Base, name: string) {
+function collateral(b: Base, name: string, port = payments?.get(b)) {
   const p = b.plant,
     held = b.enterpriseStock?.quantity
   let cover = 0
   for (const i of factoryItems(name)) {
-    cover += cargoCover * (p?.afloat?.[i] ?? 0) * cargoShare(b, i)
-    if (!p || !held) continue
+    if (!p) continue
+    const receipt = port?.get(i)
+    const atSea =
+      payments || port ? (receipt?.afloat ?? 0) : (p.afloat?.[i] ?? 0)
+    cover += cargoCover * atSea * cargoShare(b, i)
     // A quoted monthly flow builds one cargo over several months. Firm
     // orders already specify the quantity included in the stock target.
     const orders = (b.supplyOrders?.[i] ?? 0) + exportStore(b, i)
-    cover += quayCover * Math.min(held[i], p.stock[i], orders) * p.price[i]
+    const stock = Math.max(0, Math.min(held?.[i] ?? 0, p.stock[i], orders))
+    cover += quayCover * stock * p.price[i]
+    // Unproduced contracted units qualify at half the quay advance rate.
+    if (receipt?.ordered)
+      cover +=
+        0.25 *
+        Math.max(0, receipt.ordered - stock) *
+        Math.min(receipt.price, p.price[i])
   }
   return cover
 }
+// Draw before production against dated invoices and active supply agreements.
+// Reassess the remaining gap each month, never add another full runway.
+export function fundUntilPayment(b: Base, f: Faction) {
+  const port = payments?.get(b),
+    p = b.plant
+  if (!port || !p || !f.bank || b.blockade || b.unmanned) return
+  for (const [i, row] of port) {
+    const name = factoryFor(i)
+    if (!name) continue
+    const x = b.businesses?.[name]
+    if (
+      !x ||
+      !x.rate ||
+      (x.state !== '稼働' && x.state !== '減産') ||
+      b.enterpriseStock?.paid?.[i]
+    )
+      continue
+    if (!row.ordered && !cargoShare(b, i)) continue
+    let cost = 0
+    for (const [input, qty] of processRecipe(b, i)) cost += qty * p.price[input]
+    const planned = Math.max(p.made[i], row.ordered)
+    const periods = Math.max(1, Math.ceil(row.days / 30))
+    advanceCargo(b, f, name, x, cost * planned, periods)
+  }
+}
+
 export function advanceCargo(
   b: Base,
   f: Faction,
   name: string,
   x: Business,
   materials: number,
+  periods = 1,
 ) {
   const bank = f.bank
   if (!bank) return
@@ -885,7 +929,9 @@ export function advanceCargo(
     bank.loans -= paid
   }
   const need =
-    (x.payroll ?? 0) + (x.arrears ?? 0) + materials - Math.max(0, x.reserves)
+    periods * ((x.payroll ?? 0) + materials) +
+    (x.arrears ?? 0) -
+    Math.max(0, x.reserves)
   if (!bank.crisis && !b.blockade && !old?.missed && x.state !== '閉鎖') {
     const amount = Math.min(
       need,
@@ -932,11 +978,43 @@ export function settleEstate(
   if (rest > 0) payOwners(b, x, rest)
   if (!hasCargo(b, factoryItems(name))) x.wageClaim = undefined
 }
+// Only accepted deliveries earn receipts. After wages, use the cash still
+// available to retire principal at the dispatch port, even on a busy line.
+export function repayCargo(
+  b: Base,
+  f: Faction,
+  name: string,
+  cash: Business,
+  received: number,
+) {
+  const bank = f.bank,
+    x = b.businesses?.[name]
+  if (
+    !bank ||
+    !x?.advanced ||
+    !(received > 0) ||
+    cash.arrears ||
+    !(cash.reserves > 0)
+  )
+    return
+  const loan = localLoans(bank, b.id).find((l) => l.cargo && l.name === name)
+  if (!loan) return
+  const paid = Math.min(received, loan.balance, cash.reserves)
+  cash.reserves -= paid
+  loan.balance -= paid
+  bank.cash += paid
+  bank.loans -= paid
+  x.advanced = loan.balance > 1e-9 ? loan.balance : undefined
+  if (cash !== x)
+    cash.advanced = Math.max(0, (cash.advanced ?? 0) - paid) || undefined
+}
+
 function collectCargo(
   b: Base | undefined,
   x: Business | undefined,
   l: Loan,
   bank: Bank,
+  port: Map<number, Payment> | undefined,
 ) {
   if (!b || !x || b.status === 'abandoned') return false
   // The bank waits for the cargoes of a closed firm.
@@ -945,7 +1023,7 @@ function collectCargo(
   const paid = Math.min(Math.max(0, x.reserves), interest)
   x.reserves -= paid
   bank.cash += paid
-  l.missed = l.balance > collateral(b, l.name) + 1e-9 ? l.missed + 1 : 0
+  l.missed = l.balance > collateral(b, l.name, port) + 1e-9 ? l.missed + 1 : 0
   if (l.missed < 4) return true
   x.advanced = undefined
   return false
@@ -972,9 +1050,10 @@ export function creditMonth(w: World) {
       f.bank = openBank()
     }
   }
+  const plan = paymentPlan(w)
   const savers: Record<string, Savers> = {}
   for (const f of active) {
-    service(w, f)
+    service(w, f, plan)
     savers[f.id] = { total: 0, entries: [], funds: [] }
   }
   for (const id in w.bases) depreciate(w.bases[id])
