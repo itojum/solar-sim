@@ -2,7 +2,8 @@
 // to all arms. Only the trial ledger owns the hypothetical cargo.
 import { createWorld as init, step as advance } from '../src/sim/index'
 import { empty, resources, YEAR } from '../src/sim/core'
-import { handlingRoom } from '../src/sim/lines'
+import { facilityName } from '../src/sim/factories'
+import { handlingRoom, type SupplyLine } from '../src/sim/lines'
 import { onSurface } from '../src/sim/baseIndex'
 import { productSize, type ParkedHull } from '../src/sim/freighter'
 import { canLoad } from '../src/sim/shipCosts'
@@ -40,6 +41,7 @@ type Order = {
   procurement: number
   stock: number
   daily: number
+  prepaid?: number
 }
 type Trip = {
   order: Order
@@ -51,6 +53,8 @@ type Trip = {
   storage: number
   ready: number
   stalled: number
+  opportunity?: number
+  returnDeparture?: number
 }
 
 function ledger(mode: Mode) {
@@ -69,6 +73,14 @@ function ledger(mode: Mode) {
     cancelled: 0,
     routed: 0,
     alternatives: 0,
+    lateReturn: 0,
+    supplyRisk: 0,
+    outbid: 0,
+    foregoneDirect: 0,
+    hullConflicts: 0,
+    opportunity: 0,
+    wageExposure: 0,
+    unsettled: 0,
     candidates: 0,
     maxCandidates: 0,
     ground: 0,
@@ -196,12 +208,70 @@ function revenue(t: Trip, arrive: number) {
 const margin = (t: Trip) => revenue(t, (t.second ?? t.first).arrive) - t.cost
 const edge = (a: string, b: string) => a + '|' + b
 
+// Compare the best competing sailing on each hull, never all possible
+// cargoes at once. SupplyLine.profit is the previous booking's expected
+// margin. Missed renewals dilute its value as in haul.roundTrip().
+function competingProfit(
+  lines: SupplyLine[] | undefined,
+  until: number,
+  to?: string,
+) {
+  let best = 0
+  for (const l of lines ?? []) {
+    if (l.cycle && l.next <= until && (!to || l.to === to))
+      best = Math.max(best, l.profit / (1 + l.misses))
+  }
+  return best
+}
+
+export function screen(
+  direct: Trip,
+  alt: Trip,
+  departures: Map<string, SupplyLine[]>,
+): number | 'lateReturn' | 'supplyRisk' | 'outbid' | 'foregoneDirect' {
+  const o = direct.order,
+    second = alt.second!
+  // The seller must get its original hull back by its normal return.
+  // A borrowed hull must be free before the next round of bookings, even
+  // when no next line is visible yet. Ground links do not take a ship.
+  if (
+    (alt.first.kind !== 'ground' && alt.first.release > direct.first.release) ||
+    (second.kind !== 'ground' && second.release > o.day + 30)
+  )
+    return 'lateReturn'
+  // Only use slack that the receiver's inventory can cover. No extra
+  // stock-out time and no deterioration of the buyer's accepted quantity.
+  const deadline =
+    o.daily > 0
+      ? Math.max(direct.first.arrive, o.day + o.stock / o.daily)
+      : direct.first.arrive
+  if (
+    second.arrive > deadline ||
+    revenue(alt, second.arrive) < revenue(direct, direct.first.arrive)
+  )
+    return 'supplyRisk'
+  const backhaul = competingProfit(
+    departures.get(o.to),
+    direct.returnDeparture ?? direct.first.arrive,
+    o.from,
+  )
+  const borrowed =
+    second.kind === 'ground'
+      ? 0
+      : competingProfit(departures.get(alt.hub!), second.release)
+  const opportunity = backhaul + borrowed
+  if (margin(alt) <= margin(direct)) return 'outbid'
+  if (margin(alt) - opportunity <= margin(direct)) return 'foregoneDirect'
+  return opportunity
+}
+
 function select(
   w: Trial,
   direct: Trip,
   from: Base,
   to: Base,
   lines: Map<string, number>,
+  departures: Map<string, SupplyLine[]>,
 ) {
   const s = w.relay,
     o = direct.order
@@ -263,7 +333,20 @@ function select(
     if (alt.cost > direct.cost + Math.max(0, importRoom(w, from) - extra))
       continue
     s.alternatives++
-    if (!best || margin(alt) > margin(best)) best = alt
+    if (s.mode === 'choice') {
+      const decision = screen(direct, alt, departures)
+      if (typeof decision === 'string') {
+        s[decision]++
+        continue
+      }
+      alt.opportunity = decision
+    }
+    if (
+      !best ||
+      margin(alt) - (alt.opportunity ?? 0) >
+        margin(best) - (best.opportunity ?? 0)
+    )
+      best = alt
   }
   const ms = performance.now() - start
   const clock = timing.get(s) ?? { totalMs: 0, peakMs: 0 }
@@ -271,10 +354,15 @@ function select(
   clock.peakMs = Math.max(clock.peakMs, ms)
   timing.set(s, clock)
   if (s.mode === 'forced') return best
-  return best && margin(best) > margin(direct) ? best : direct
+  return best ?? direct
 }
 
-function book(w: Trial, ship: Ship, lines: Map<string, number>) {
+function book(
+  w: Trial,
+  ship: Ship,
+  lines: Map<string, number>,
+  departures: Map<string, SupplyLine[]>,
+) {
   const s = w.relay,
     c = ship.contract!,
     h = ship.freighter!,
@@ -301,6 +389,7 @@ function book(w: Trial, ship: Ship, lines: Map<string, number>) {
     procurement: c.procurement,
     stock: b.plant.stock[c.item],
     daily: b.plant.used[c.item] / 30,
+    prepaid: c.prepaid,
   }
   s.orders++
   s.firstOrder[o.from] ??= w.day
@@ -318,6 +407,7 @@ function book(w: Trial, ship: Ship, lines: Map<string, number>) {
     repair: h.service?.materialsCr ?? 0,
   })
   direct.cost = c.cost
+  direct.returnDeparture = ship.returnRoute?.depart
   let chosen: Trip | undefined = direct
   if (s.mode !== 'base') {
     // Reconstitute the original ship and its supplies before dispatch.
@@ -331,16 +421,25 @@ function book(w: Trial, ship: Ship, lines: Map<string, number>) {
     }
     const stock = { ...a.stock }
     for (const r of resources) stock[r] += ship.cost?.[r] ?? 0
-    chosen = select(w, direct, { ...a, parked: [vessel], stock }, b, lines)
+    chosen = select(
+      w,
+      direct,
+      { ...a, parked: [vessel], stock },
+      b,
+      lines,
+      departures,
+    )
   }
   if (!chosen || s.reserved[chosen.first.vehicle]) {
-    // No feasible forced service. No loading, settlement or fictitious loss.
+    if (chosen) s.hullConflicts++
+    // Neither an unserved order nor a busy ship can settle a sale.
     exposure(s, o, Infinity, 0)
     s.cancelled++
     return
   }
   if (chosen.second) {
     s.routed++
+    s.opportunity += chosen.opportunity ?? 0
     s.reserved[chosen.first.vehicle] = chosen.first.release
     s.reserved[chosen.second.vehicle] = chosen.second.release
     s[chosen.first.kind]++
@@ -429,6 +528,9 @@ export function processArrivals(w: Trial) {
       if (
         replacement &&
         replacement.vehicle !== t.first.vehicle &&
+        (s.mode !== 'choice' ||
+          replacement.kind === 'ground' ||
+          replacement.release <= o.day + 30) &&
         (!s.reserved[replacement.vehicle] ||
           replacement.vehicle === next.vehicle)
       ) {
@@ -469,6 +571,29 @@ export function processArrivals(w: Trial) {
   })
 }
 
+// Upper bound only. Proceeds and wage arrears are compared at the same
+// producer, once per closing even if it has several outstanding invoices.
+export function exposureAtClosing(w: Trial) {
+  const s = w.relay
+  const unpaid = new Map<object, number>()
+  for (const t of s.pending) {
+    const o = t.order
+    const port = w.bases[o.from]
+    if (!port || port.ownerId !== o.seller) continue
+    const name = facilityName(port, o.item)
+    const firm = name && port.businesses?.[name]
+    const due = Math.max(
+      0,
+      revenue(t, Math.max(w.day, (t.second ?? t.first).arrive)) -
+        (o.prepaid ?? 0),
+    )
+    s.unsettled += due
+    if (!firm || !firm.arrears) continue
+    const covered = Math.min(due, firm.arrears - (unpaid.get(firm) ?? 0))
+    unpaid.set(firm, (unpaid.get(firm) ?? 0) + covered)
+    s.wageExposure += covered
+  }
+}
 export function step(w: Trial) {
   advance(w)
   processArrivals(w)
@@ -476,9 +601,13 @@ export function step(w: Trial) {
   const s = w.relay
   for (const k in s.reserved) if (s.reserved[k] <= w.day) delete s.reserved[k]
   const lines = new Map<string, number>()
+  const departures = new Map<string, SupplyLine[]>()
   if (s.mode !== 'base')
     for (const l of Object.values(w.lines ?? {})) {
       const key = edge(l.from, l.to)
+      let sailing = departures.get(l.from)
+      if (!sailing) departures.set(l.from, (sailing = []))
+      sailing.push(l)
       lines.set(key, Math.min(lines.get(key) ?? Infinity, l.next))
     }
   const active: Study['active'] = {}
@@ -496,9 +625,11 @@ export function step(w: Trial) {
       continue
     const key = ship.id + '/' + ship.route.depart
     active[key] = true
-    if (!s.active[key] && ship.route.depart >= w.day) book(w, ship, lines)
+    if (!s.active[key] && ship.route.depart >= w.day)
+      book(w, ship, lines, departures)
   }
   s.active = active
+  exposureAtClosing(w)
   for (const b of Object.values(w.bases))
     for (const x of Object.values(b.businesses ?? {}))
       s.arrears += x.arrears ?? 0
@@ -537,6 +668,8 @@ export function report(w: Trial) {
     p95: pct(0.95),
     sellersOffered: Object.keys(firstOrder).length,
     firstSellers: Object.keys(sellers).length,
+    meanWageExposureCr: (s.wageExposure * cr) / s.periods,
+    meanUnsettledCr: (s.unsettled * cr) / s.periods,
     meanArrearsCr: (s.arrears * cr) / s.periods,
     offEarth: Object.values(w.bases).reduce(
       (n, b) => n + (b.bodyId === 'earth' ? 0 : b.population),
