@@ -216,6 +216,7 @@ export function layOutBase(x: Base): Base {
     maintenancePaid: x.maintenancePaid,
     repairs: x.repairs,
     lastInvestment: x.lastInvestment,
+    housing: x.housing,
     housingProjects: x.housingProjects,
     homesite: x.homesite,
     slipway: x.slipway,

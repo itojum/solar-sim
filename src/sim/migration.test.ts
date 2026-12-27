@@ -61,6 +61,7 @@ it('keeps domestic migration open under hostile foreign relations and respects a
   migrate(w)
   expect(a.population).toBe(before)
   b.ownerId = a.ownerId
+  b.infrastructure!.coverage = b.housing!.condition = 1
   b.capacity = b.population + 13
   migrate(w)
   expect(b.demography!.incoming).toBe(13)

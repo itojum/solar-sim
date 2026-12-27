@@ -89,7 +89,13 @@ it('counts active docks separately, keeps historical closures and excludes missi
     yards: 1,
     docks: 1,
   })
-  expect(ledger.rows).toHaveLength(10)
+  expect(ledger.rows).toHaveLength(11)
+  const housing = ledger.rows.find((row) => row.name === '住宅')!
+  expect(
+    renderToStaticMarkup(
+      <BusinessDetail world={world} row={housing} back={noop} />,
+    ),
+  ).toContain('帰属家賃')
   expect(performanceTotals(ledger.rows)).toEqual({
     reported: 3,
     closed: 1,

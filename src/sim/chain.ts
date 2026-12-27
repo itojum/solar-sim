@@ -1,3 +1,4 @@
+import { baseRent, housingOutput } from './housing'
 import { infrastructurePrice } from './infrastructure'
 import { services } from './services'
 import { consumerIndex } from './cpi'
@@ -25,7 +26,8 @@ const goods = 40,
   research = service + services.length,
   trade = research + 1,
   infrastructure = trade + 1,
-  size = infrastructure + 1
+  housing = infrastructure + 1,
+  size = housing + 1
 export const tradeIndex = trade
 const zeros = () => Array<number>(size).fill(0)
 
@@ -38,6 +40,7 @@ export function chainOf(w: World): Chain {
       1,
       1,
       infrastructurePrice,
+      baseRent,
     ],
     factor: 1,
     months: 0,
@@ -46,7 +49,12 @@ export function chainOf(w: World): Chain {
   })
   // Older saves may lack one or both of the last two industries.
   while (c.price.length < size) {
-    const initial = c.price.length === infrastructure ? infrastructurePrice : 1
+    const initial =
+      c.price.length === infrastructure
+        ? infrastructurePrice
+        : c.price.length === housing
+          ? baseRent
+          : 1
     c.price.push(initial / c.factor)
     c.volume.push(0)
     c.value.push(0)
@@ -64,6 +72,7 @@ export function realPrices(w: World) {
     research: real[research],
     trade: real[trade],
     infrastructure: real[infrastructure],
+    housing: real[housing],
   }
 }
 
@@ -98,6 +107,7 @@ export function recordVolumes(w: World, b: Base) {
       )
     }
   // Private slots are intermediate purchases at the same local price.
+  if (b.housing) add(housing, b.housing.units, housingOutput(b))
   const x = b.infrastructure
   if (x) add(infrastructure, x.publicUnits, x.publicCost)
   const spent = b.academy?.spent ?? 0

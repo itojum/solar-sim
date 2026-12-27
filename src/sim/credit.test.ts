@@ -151,7 +151,8 @@ it('lends idle institutional cash without creating money and pays it back', () =
   creditMonth(w)
   const loan = bank.book.find((l) => l.home)!
   expect(loan.name).toBe(homeLoan)
-  expect(b.capacity).toBeGreaterThan(homes)
+  expect(b.capacity).toBe(homes)
+  expect(b.housing!.pending).toBeGreaterThan(0)
   // Residents and lenders together gave up what the builders were paid.
   expect(before - money()).toBeGreaterThan(loan.balance)
   expect(bank.loans).toBeCloseTo(loan.balance, 5)

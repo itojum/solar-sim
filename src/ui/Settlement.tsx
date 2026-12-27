@@ -74,6 +74,9 @@ function LifeSupport({ save, base: b }: Subject) {
     )
   const housing = b.unmanned ? null : habitatLimit(b, f)
   const limits = supportLimits(b, f)
+  const h = b.housing
+  const loan = f.bank?.book.find((x) => x.home && x.base === b.id)
+  const cr = (value: number) => fineAmount(value * (w.usdPerCr ?? 1)) + ' Cr'
   const end = w.accountsDay
   const days =
     end && end > START_DAY
@@ -97,6 +100,48 @@ function LifeSupport({ save, base: b }: Subject) {
           <span>
             住宅の定員 <b title={exact(b.capacity)}>{headcount(b.capacity)}</b>
           </span>
+          {h && (
+            <>
+              <span>
+                家賃（1人・30日） <b>{cr(h.rent)}</b>
+              </span>
+              <span>
+                住宅価格（1人分） <b>{cr(h.price)}</b>
+              </span>
+              <span>
+                空室率 <b>{pct(h.vacant)}</b>
+              </span>
+              <span>
+                基準月給に対する家賃 <b>{pct(h.burden)}</b>
+              </span>
+              <span>
+                持ち家率 <b>{pct(h.ownership)}</b>
+              </span>
+              <span>
+                帰属家賃（30日） <b>{cr(h.imputed)}</b>
+              </span>
+              <span>
+                民間建設中 <b>{headcount(h.pending)}人分</b>
+              </span>
+              <span>
+                住宅ローン残高 <b>{cr(loan?.balance ?? 0)}</b>
+              </span>
+              <span>
+                連続延滞 <b>{loan?.missed ?? 0}四半期</b>
+              </span>
+              <span>
+                過密人口{' '}
+                <b>
+                  {headcount(
+                    Math.max(
+                      0,
+                      b.population + (b.visitors ?? 0) - usableCapacity(b, f),
+                    ),
+                  )}
+                </b>
+              </span>
+            </>
+          )}
           {b.households?.recoveredMetal != null && (
             <span>
               家庭用品からの金属回収（直近30日）{' '}
@@ -261,7 +306,7 @@ function LifeSupport({ save, base: b }: Subject) {
       </div>
       <Note>
         {housing != null &&
-          '実効定員は建設済みの住宅定員と持続可能な住宅容量の小さい方です。'}{' '}
+          '実効定員には住宅と土地の上限、修繕状態、地域インフラの充足度が影響します。'}{' '}
         現地生産上限は現在の条件での目安です。実生産と実消費は直近の集計期間の日平均です。腐敗した食料と、不足時に食べた加工食品は、食料の実消費に含みません。食料の残り日数は、収穫から1年で腐るため最長365日です。自給率は現地生産量を必要量で割った値です。物資不足で実消費が減っても、必要量には現在の基礎需要と直近の工業投入量の合計を最低限見込みます。無人採掘は基礎需要を含む投入量と基礎需要の大きい方を使います。備蓄の残り日数は輸送が止まった場合に、必要量を何日分まかなえるかの試算です。
       </Note>
     </section>
@@ -442,6 +487,16 @@ export function Settlement({
 }
 
 export function BasePopulation({ save, base }: Subject) {
+  const homes = useMemo(
+    () =>
+      save.series.flatMap((s) => {
+        const h = s.housing?.[base.id]
+        return h && s.day >= base.founded
+          ? [{ day: s.day, rent: h[0], price: h[1], vacant: h[2] }]
+          : []
+      }),
+    [save, base],
+  )
   const points = useMemo(() => {
     const samples: { day: number; population: number }[] = []
     for (const s of save.series) {
@@ -488,6 +543,34 @@ export function BasePopulation({ save, base }: Subject) {
         integer
         waiting="2回目の記録から推移を表示します。"
       />
+      {homes.length > 0 &&
+        (['rent', 'price', 'vacant'] as const).map((key) => {
+          const label = {
+            rent: '家賃（1人・30日）',
+            price: '住宅価格（1人分）',
+            vacant: '空室率',
+          }[key]
+          const scale = key === 'vacant' ? 100 : (save.world.usdPerCr ?? 1)
+          return (
+            <LineChart
+              key={key}
+              title={label}
+              unit={key === 'vacant' ? '%' : 'Cr'}
+              days={homes.map((h) => h.day)}
+              lines={[
+                {
+                  key,
+                  name: label,
+                  label,
+                  color: '#5bd9ff',
+                  values: homes.map((h) => h[key] * scale),
+                },
+              ]}
+              format={quantity}
+              waiting="2回目の記録から推移を表示します。"
+            />
+          )
+        })}
       <p className="an-note">
         訪問者と船内の乗客は含みません。過去のセーブに拠点別人口の記録がない期間は表示しません。
       </p>

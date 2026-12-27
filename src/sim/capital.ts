@@ -1,3 +1,4 @@
+import { netYield } from './housing'
 import { wearRobots } from './robots'
 import { extension } from './basicCatalog'
 import type { Base, Business, Faction } from './types'
@@ -167,7 +168,14 @@ export function buildHomes(b: Base, f: Faction, credit = 0) {
   if (
     !b.households ||
     !b.plant ||
-    b.population < 0.84 * b.capacity ||
+    b.housing?.pending ||
+    b.construction?.capacityAdded ||
+    b.homesite?.capacityAdded ||
+    (b.population < 0.84 * b.capacity &&
+      (!b.housing ||
+        b.population < 0.65 * b.capacity ||
+        netYield(b.housing) + b.housing.expectation <=
+          (f.bank?.rate ?? 0.045))) ||
     !b.population ||
     b.damage > 0.1 ||
     b.blockade ||
@@ -198,7 +206,10 @@ export function buildHomes(b: Base, f: Faction, credit = 0) {
   if (!takeMaterial(b, paid / b.plant.price[material])) return
   const cash = Math.min(own, paid)
   for (const g of groups) g.savings -= (free(g) * cash) / surplus
-  b.capacity += seats
+  if (b.housing) {
+    b.housing.pending = seats
+    b.housing.months = b.kind === 'city' ? 6 : 9
+  } else b.capacity += seats
   b.housingProjects = (b.housingProjects ?? 0) + seats / plan.added
   const a = ledger(b)
   a.housing += paid

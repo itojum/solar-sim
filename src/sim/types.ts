@@ -307,6 +307,7 @@ export type Base = {
     industryAdded?: number
     capacityAdded: number
   }
+  housing?: import('./housing').Housing
   housingProjects?: number
   // Homes are built alongside the public works at a colony.
   homesite?: Base['construction']

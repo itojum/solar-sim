@@ -1,3 +1,4 @@
+import { housingOutput } from '../sim/housing'
 import { inputs } from '../sim/clientServices'
 import { serviceOutput } from '../sim/services'
 import { indicatorsFor } from './indicators'
@@ -90,6 +91,7 @@ export function productSummary(bases: Base[], ledger?: Ledger) {
   const required = new Float64Array(products.length)
   let shared = 0,
     service = 0,
+    housing = 0,
     officeSales = 0,
     officePurchases = 0,
     publicCost = 0,
@@ -98,6 +100,7 @@ export function productSummary(bases: Base[], ledger?: Ledger) {
     const plant = b.plant
     if (!plant || b.status === 'abandoned') continue
     const period = plant.periodServices
+    housing += (period?.housing ?? housingOutput(b)) * annual
     service +=
       ((period?.household ?? serviceOutput(b)) + (b.academy?.spent ?? 0)) *
       annual
@@ -172,6 +175,7 @@ export function productSummary(bases: Base[], ledger?: Ledger) {
     g.cost += item.cost
     groups.set(item.group, g)
   }
+  if (housing) groups.set('居住サービス', { gross: housing, cost: 0 })
   if (officeSales)
     groups.set('企業向けサービス', { gross: officeSales, cost: 0 })
   if (officePurchases)

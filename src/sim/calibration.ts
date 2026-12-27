@@ -148,6 +148,8 @@ export function calibrateOpening(w: World, coldStep?: (w: World) => void) {
     p.target = b.plant.target
     target.occupations = b.occupations
     target.households = b.households
+    if (b.housing)
+      target.housing = { ...b.housing, cash: 0, imputed: 0, units: 0 }
     target.labor = b.labor
     if (target.labor) target.labor.payroll = target.labor.incomeTax = 0
     target.businesses = b.businesses

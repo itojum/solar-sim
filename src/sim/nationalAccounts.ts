@@ -1,3 +1,4 @@
+import { housingOutput } from './housing'
 import { inputs } from './clientServices'
 import { deductOfficeInputs } from './businessOffice'
 import { services } from './services'
@@ -160,7 +161,9 @@ export function reconcile(w: World, prices: ReturnType<typeof realPrices>) {
       if (books?.オフィス) books.オフィス.valueAdded! += office.sales
     }
     if (infra) v[11] += infra.publicUnits * prices.infrastructure
+    v[5] += (b.housing?.units ?? 0) * prices.housing
     let output =
+      housingOutput(b) +
       research -
       inputs(b) +
       (infra?.publicCost ?? 0) +

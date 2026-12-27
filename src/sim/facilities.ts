@@ -183,7 +183,10 @@ function homeProject(b: Base, f: Faction): Investment | undefined {
   const housing = housingExpansion(b, f)
   if (!housing) return
   const room = Math.floor(
-    habitatLimit(b, f) - (b.works?.ringSeats ?? 0) - b.capacity,
+    habitatLimit(b, f) -
+      (b.works?.ringSeats ?? 0) -
+      b.capacity -
+      (b.housing?.pending ?? 0),
   )
   const added = Math.min(
     room,
@@ -386,7 +389,7 @@ export function operateFacilities(
     for (const slot of ['construction', 'homesite'] as const) {
       const pending = b[slot]
       if (pending?.target !== -1) continue
-      const room = Math.floor(limit - b.capacity)
+      const room = Math.floor(limit - b.capacity - (b.housing?.pending ?? 0))
       if (room <= 0) b[slot] = undefined
       else pending.capacityAdded = Math.min(room, pending.capacityAdded)
     }
