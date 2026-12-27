@@ -189,8 +189,8 @@ function finishDay(w: World, slot: number, cycle: number) {
       if (b.plant) captureInputs(b.plant)
     }
     withTariffBook(w, () => {
-      commerce(w, cycle)
-      surveyExports(w)
+      const orders = commerce(w, cycle)
+      surveyExports(w, orders)
     })
     updateBilateralTrade(w)
     closeAccounts(w)

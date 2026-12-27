@@ -16,6 +16,15 @@ const root = resolve('.')
 // 各印は一つの文かループ本体の先頭を表す。コードが変われば黙って0にせず失敗する。
 // 供給元と買い手があるとき、国外同士と地球内の内数、国の有向組の種類も記録する。
 const hooks = {
+  portQuotes: [
+    [
+      'export function shortage(b: Store, i: number, pending = 0) {',
+      'quantityChecks',
+    ],
+    ['export function surplus(b: Port, i: number) {', 'surplusChecks'],
+    ['export function askPrice(b: Port, i: number) {', 'askChecks'],
+    ['export function bidPrice(b: Store, i: number) {', 'bidChecks'],
+  ],
   regionalFirms: [
     ['function combine(list: Branch[]) {', 'pooledFirms'],
     ['for (const part of list) {', 'pooledBranches'],
@@ -43,7 +52,7 @@ const hooks = {
     ],
   ],
   commerce: [
-    ['export function commerce(w: World, cycle = 1): void {', 'closings'],
+    ['for (const b of baseIndex(w).all) fillDepot(w, b)', 'closings'],
     ['for (const quote of direct[i]) {', 'directCandidates', 'quote.from, to'],
     [
       'for (const quote of shortlist(asks, reviewDay, to.id)) {',

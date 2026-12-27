@@ -1,16 +1,9 @@
+import { OrderBook, type PortOrders } from './orderBook'
 import { START_DAY } from './core'
 import { roughFreight } from './exports'
 import { hulls, maxQuantity } from './freighter'
 import { berths, credit } from './lines'
-import {
-  askPrice,
-  bidPrice,
-  localFreight,
-  shortage,
-  stock,
-  surplus,
-  type Port,
-} from './portQuotes'
+import { localFreight, stock, type Port } from './portQuotes'
 import { products, retention } from './products'
 import { canExport } from './stability'
 import { tariff } from './tariff'
@@ -196,7 +189,12 @@ function resaleValue(
   return (afterDuty * kept) / 1.25 - freight - rent
 }
 
-type Desk = { port: Port; capacity: number; manifest?: Float64Array }
+type Desk = {
+  port: Port
+  row: PortOrders
+  capacity: number
+  manifest?: Float64Array
+}
 type Orders = Map<Port, Map<number, ResaleBid>>
 
 export function planResale(
@@ -205,6 +203,7 @@ export function planResale(
   incoming: Map<string, Float64Array>,
   locked = new Map<string, number>(),
   reserved = new Map<string, number>(),
+  book = new OrderBook(),
 ): Orders {
   carry(w)
   const orders: Orders = new Map()
@@ -217,7 +216,12 @@ export function planResale(
   const funds = new Map<string, number>()
   for (const b of ports) {
     // A closed exporter can still bid for imports or set a price floor.
-    const desk: Desk = { port: b, capacity: 0, manifest: incoming.get(b.id) }
+    const desk: Desk = {
+      port: b,
+      row: book.at(b),
+      capacity: 0,
+      manifest: incoming.get(b.id),
+    }
     desks.push(desk)
     if (!canExport(w, b)) continue
     if (!funds.has(b.ownerId))
@@ -254,17 +258,17 @@ export function planResale(
       const pending = desk.manifest?.[i] ?? 0
       // A zero target cannot generate a replenishment order. A warehouse
       // carrying no stock cannot supply the market.
-      const wanted = b.plant.target[i] > 0 ? shortage(b, i, pending) : 0
+      const wanted = b.plant.target[i] > 0 ? desk.row.wanted(i, pending) : 0
       if (wanted > 0) {
-        const bid = bidPrice(b, i)
+        const bid = desk.row.bid(i)
         if (bid > price || (bid === price && outlet && b.id < outlet.id)) {
           outlet = b
           demand = wanted
           price = bid
         }
       }
-      if (stock(b, i) > 0 && surplus(b, i) > 0)
-        floor = Math.min(floor, askPrice(b, i))
+      if (stock(b, i) > 0 && desk.row.spare(i) > 0)
+        floor = Math.min(floor, desk.row.ask(i))
       else if (desk.capacity > 0 && !pending && !(wanted > 0))
         candidates.push(desk)
     }
@@ -284,7 +288,7 @@ export function planResale(
       if (merchantOffer(w, b, i) > 0) continue
       const available = funds.get(b.ownerId)!
       if (!(available > 0)) continue
-      const ask = askPrice(b, i)
+      const ask = desk.row.ask(i)
       if (maximum <= ask) continue
       const bid = resaleValue(w, b, outlet, i, price, kept, rent)
       if (!(bid > ceiling && bid > ask)) continue
