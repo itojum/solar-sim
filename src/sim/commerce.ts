@@ -1,3 +1,10 @@
+import {
+  connection,
+  dispatchConnection,
+  relayTotals,
+  type Relay,
+  type RoadDelivery,
+} from './transshipment'
 import { exportLimit } from './exportFunds'
 import { importRoom, release } from './importFunds'
 import { quoteStop, reserveStop } from './secondPort'
@@ -91,6 +98,7 @@ import type { Base, Goods, Ship, World } from './types'
 import { voyageRisk } from './voyage'
 
 export type Contract = {
+  relay?: Relay
   purchase?: {
     stored?: import('./warehouse').OreLot
     value: number
@@ -231,7 +239,7 @@ function clearMarket(
     if (s.route && s.route.depart >= w.day) board(loading, s)
     if (s.contract) {
       expect(s.targetId, s.contract.item, s.contract.quantity)
-      lock(s.ownerId, s.contract.cost)
+      lock(s.contract.seller ?? s.ownerId, s.contract.cost)
       const c = s.contract
       if (c.prepaid) lock(c.buyer, c.prepaid)
       if (c.resale)
@@ -251,6 +259,12 @@ function clearMarket(
     if (!open(b)) continue
     ports.push(b)
     if (canExport(w, b)) sellers.push(b)
+  }
+  for (const s of w.lastMile ?? []) {
+    const c = s.contract!
+    expect(s.targetId!, c.item, c.quantity)
+    lock(c.seller ?? s.ownerId, c.cost)
+    if (c.prepaid) lock(c.buyer, c.prepaid)
   }
   for (const load of w.ground?.transit ?? [])
     for (const parcel of load.items) {
@@ -1062,7 +1076,63 @@ function shipOrder(
   )
   if (!contract || contract.cost > budget)
     return hold(from, w.day, !contract ? '運賃込みで採算割れ' : '信用枠不足')
-  if (!fundShipment(w, from, to, contract, terms, false, r.arrive)) return false
+  const via = connection(w, from, to, contract, r, plan, risk)
+  if (via) contract.cost = via.cost
+  if (
+    !fundShipment(
+      w,
+      from,
+      to,
+      contract,
+      terms,
+      false,
+      via?.second.arrival ?? r.arrive,
+    )
+  )
+    return false
+  if (via) {
+    add(from, item, -quantity)
+    shipResale(w, from, item, quantity)
+    if (!contract.purchase) consign(from, item, quantity)
+    const s = dispatchConnection(w, from, to, contract, via, hullsDue)
+    const expected =
+      quantity *
+        contract.unitPrice *
+        retention(item, via.second.arrival - via.first.departure) *
+        (1 - via.first.risk) *
+        (1 - via.second.risk) -
+      contract.cost
+    recordShipment(
+      w,
+      from,
+      to,
+      item,
+      quantity,
+      expected,
+      Math.max(
+        via.first.flight?.plan.returnRoute.arrive ?? 0,
+        via.second.flight?.plan.returnRoute.arrive ?? 0,
+      ) - w.day,
+    )
+    placeOrder(
+      w,
+      from,
+      to,
+      item,
+      quantity,
+      contract.unitPrice,
+      s,
+      contract.payment,
+    )
+    s.purpose =
+      products[item].name +
+      '・' +
+      via.hub.name +
+      'で積み替え（' +
+      contract.relay!.kind +
+      '）'
+    return contract
+  }
   contract.materialsCr = materials
   load(from, none, cost)
   for (let i = 0; i < 5; i++) from.plant.stock[i] = from.stock[resources[i]]
@@ -1310,7 +1380,11 @@ export function settleParcels(w: World, s: Ship, success: boolean) {
   }
   if (success) return parcels.find((p) => p.stop)
 }
-export function settleContract(w: World, s: Ship, success: boolean): void {
+export function settleContract(
+  w: World,
+  s: RoadDelivery,
+  success: boolean,
+): void {
   const c = s.contract
   if (!c) return
   delete s.contract
@@ -1318,7 +1392,7 @@ export function settleContract(w: World, s: Ship, success: boolean): void {
 }
 function settle(
   w: World,
-  s: Ship,
+  s: RoadDelivery,
   c: Contract,
   order: Pick<Ship, 'agreement'> & Pick<Parcel, 'stop'>,
   success: boolean,
@@ -1389,7 +1463,9 @@ function settle(
     seller,
     c.procurement === undefined ? 0 : c.cost - c.procurement,
     c.upstreamFreightCr,
-    c.sharedCr ? { owner: s.ownerId, amount: c.sharedCr } : undefined,
+    c.sharedCr
+      ? { owner: c.relay?.owner ?? s.ownerId, amount: c.sharedCr }
+      : undefined,
     c.quality ?? 1,
     c.goodsCr ?? c.procurement ?? c.cost,
     // Contracts signed before materials were recorded: charge every expense.
@@ -1400,5 +1476,12 @@ function settle(
     c.resale,
     !!c.purchase,
   )
+  if (c.relay) {
+    const t = relayTotals(w)
+    if (received > 0) t.delivered++
+    else t.lost++
+    t.profit += received * price - c.cost
+    t.days += w.day - c.loadedDay!
+  }
   closePurchase(w, from, c, (from.merchants ?? 0) - prior)
 }

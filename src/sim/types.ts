@@ -385,6 +385,8 @@ export type Base = {
   shortages: number
 }
 export type Ship = {
+  connects?: string
+  connection?: import('./transshipment').Connection
   foundingTech?: Record<Tech, number>
   kit?: number
   // Rods for the reactor of a robotic mine
@@ -518,6 +520,16 @@ export type Command = {
 }
 export type TradeTotal = { count: number; amount: number; last: number }
 export type World = {
+  lastMile?: import('./transshipment').RoadDelivery[]
+  transshipments?: {
+    started: number
+    ships: number
+    roadFirst: number
+    delivered: number
+    lost: number
+    profit: number
+    days: number
+  }
   external?: import('./externalCredit').ExternalCredit
   resale?: import('./resale').ResaleBook
   ground?: import('./ground').GroundState
