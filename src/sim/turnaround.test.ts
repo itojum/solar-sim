@@ -1,6 +1,10 @@
 import { relationKey } from './core'
 import { expect, it } from 'vitest'
 import { createWorld } from './index'
+import { limitPayrollGrowth } from './labor'
+import { reviewClosures } from './business'
+import { sellOutput } from './sales'
+import { layOutBusiness } from './shapes'
 import { workout } from './credit'
 import { investor } from './investment'
 import {
@@ -95,6 +99,7 @@ it('liquidates even a farm when returns cannot cover the gap, and requires a via
   p.used[3] = 0.001
   p.target[3] = 0
   if (p.forecast) p.forecast[3] = 0
+  if (p.useTrend) p.useTrend[3] = 0
   workout(w, b)
   expect(x.turnaround?.kind).toBe('破産清算')
   expect(x.writtenOffWages).toBe(10)
@@ -141,6 +146,86 @@ it('requires a profitable trading desk to fund re-entry and spends its buffer on
   expect(x.reserves).toBe(0)
   expect(b.merchants).toBe(0)
   expect(owner.reserves).toBe(97)
+})
+
+it('uses measured local output up to demand after suspension and a save round trip', () => {
+  const { w, b, x, p, name } = setup()
+  b.industry = 0.01
+  p.available![3] = 0
+  p.used[3] = 5
+  p.target[3] = 0
+  if (p.forecast) p.forecast[3] = 0
+  if (p.useTrend) p.useTrend[3] = 0
+  if (p.spoiled) p.spoiled[3] = 0
+  if (p.unpaid) p.unpaid[3] = 0
+  x.state = '稼働'
+  p.made[3] = 100
+  sellOutput(b, name, [3])
+  p.made[3] = 0
+  x.state = '休止'
+  sellOutput(b, name, [3])
+  const saved = layOutBusiness(JSON.parse(JSON.stringify(x)))
+  b.businesses![name] = saved
+  expect(saved.recentOutput).toBe(100)
+  workout(w, b)
+  expect(saved.turnaround?.expected).toBeCloseTo(45)
+  expect(saved.turnaround?.kind).toBe('追加出資')
+})
+
+it('allows one review for actual arrears repayment but never rolls it forward', () => {
+  const { w, b, x, owner } = setup()
+  owner.profit = 0
+  x.payroll = 10
+  x.disbursed = 14
+  workout(w, b)
+  expect(x.liquidationDeferred).toBe(w.day)
+  expect(x.arrears).toBe(10)
+  expect(x.state).toBe('休止')
+  expect(owner.reserves).toBe(100)
+  expect(
+    layOutBusiness(JSON.parse(JSON.stringify(x))).liquidationDeferred,
+  ).toBe(w.day)
+  w.day += 90
+  workout(w, b)
+  expect(x.state).toBe('閉鎖')
+})
+
+it('honors the grace period at an already scheduled factory hearing', () => {
+  const name = '製鋼所'
+  const { w, b, x } = setup(name)
+  b.factories = [name]
+  Object.assign(x, { liquidationDeferred: w.day, losses: 25, reserves: 0 })
+  for (const offset of [1, 90]) {
+    w.day = x.liquidationDeferred! + offset
+    w.hearings = { [w.day]: [{ baseId: b.id, name }] }
+    reviewClosures(w)
+    expect(x.state).toBe(offset === 1 ? '休止' : '閉鎖')
+  }
+})
+
+it('limits hiring and raises together without spending committed money or reducing existing pay', () => {
+  const { x } = setup()
+  Object.assign(x, {
+    openings: 20,
+    wage: 13,
+    turnoverTrend: 120,
+    reserves: 42,
+    customerFunds: 15,
+    advanced: 15,
+  })
+  limitPayrollGrowth(x, 10, 10)
+  expect(x.wage).toBe(12)
+  expect(x.openings).toBe(10)
+  x.turnoverTrend = 50
+  x.openings = 20
+  limitPayrollGrowth(x, 10, 10)
+  expect(x.wage).toBe(10)
+  expect(x.openings).toBe(10)
+  x.turnoverTrend = 200
+  x.openings = 20
+  limitPayrollGrowth(x, 10, 10)
+  expect(x.openings).toBe(20)
+  expect(x.reserves).toBe(42)
 })
 
 it('reports prolonged wage default even after a return to profit', () => {

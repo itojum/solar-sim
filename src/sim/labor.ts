@@ -19,6 +19,45 @@ import { normal, products } from './products'
 import { incomeRate } from './tax'
 import { isService, serviceWork, prepareServices } from './services'
 
+// Technical jobs describe capacity. Only limit raises and additional
+// offers, never dismiss incumbents or retroactively cut agreed pay here.
+export function limitPayrollGrowth(
+  x: Business,
+  prior: number,
+  oldWage: number,
+) {
+  const sales = x.turnoverTrend ?? x.revenue
+  if (
+    sales === undefined ||
+    prior <= 0 ||
+    oldWage <= 0 ||
+    !x.wage ||
+    !x.openings ||
+    x.newHire
+  )
+    return
+  const payroll = prior * oldWage
+  const free = Math.max(
+    0,
+    x.reserves -
+      (x.arrears ?? 0) -
+      (x.customerFunds ?? 0) -
+      (x.merchantDue ?? 0) -
+      (x.advanced ?? 0),
+  )
+  const budget = Math.max(
+    payroll,
+    Math.max(0, sales) + (x.subsidy ?? 0) + free / 3,
+  )
+  if (x.wage <= oldWage && x.openings <= prior) return
+  if (x.wage > oldWage) x.wage = Math.min(x.wage, budget / prior)
+  if (x.openings > prior)
+    x.openings = Math.min(
+      x.openings,
+      Math.max(prior, Math.floor(budget / x.wage)),
+    )
+}
+
 const baseWage = 0.15
 // Separate local services now hire their own workforce. These positions
 // describe direct utility operation only, per thousand people served.
@@ -534,7 +573,8 @@ export function recruit(b: Base, automation: number) {
         0.6,
         2.35,
       )
-    const speed = target > (x.wage ?? 0) ? 0.28 + 0.25 * bidding : 0.21
+    const oldWage = x.wage ?? 0
+    const speed = target > oldWage ? 0.28 + 0.25 * bidding : 0.21
     x.wage = force ? (x.wage ? x.wage + speed * (target - x.wage) : target) : 0
     x.method =
       name === 'オフィス'
@@ -581,6 +621,8 @@ export function recruit(b: Base, automation: number) {
           : !x.rate
             ? 0
             : Math.ceil(x.jobs * x.rate)
+    if (!school && prior > 0 && x.openings > 0)
+      limitPayrollGrowth(x, prior, oldWage)
     // Retirement and voluntary mobility accumulate even in a two-person firm.
     const arrears = x.delinquent ?? 0
     const quits = dispute(x, prior)
@@ -620,7 +662,7 @@ export function recruit(b: Base, automation: number) {
       office: desk.has(name),
       shiftWage:
         protectedJobs && industrial && (x.losses >= 3 || arrears)
-          ? target
+          ? Math.min(target, x.wage)
           : undefined,
       retained,
       school,

@@ -364,6 +364,8 @@ export function layOutBusiness(x: Business): Business {
     writtenOffWages: x.writtenOffWages,
     earningsTrend: x.earningsTrend,
     turnoverTrend: x.turnoverTrend,
+    recentOutput: x.recentOutput,
+    liquidationDeferred: x.liquidationDeferred,
     valueAdded: x.valueAdded,
     inventory: x.inventory,
     soldCost: x.soldCost,
