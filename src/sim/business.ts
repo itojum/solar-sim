@@ -133,7 +133,7 @@ export function settleBusiness(
               entries.push({ baseId: site.id, name })
           } else entries.push({ baseId: b.id, name })
           x.reason = '資金枯渇で閉鎖審査中'
-        } else close(w, b, name, x)
+        } else if (!deferred(w, x)) close(w, b, name, x)
         return
       }
     } else if (profit >= 0) {
@@ -213,6 +213,12 @@ export function close(
     b.bodyId,
   )
 }
+function deferred(w: World, x: Business) {
+  return (
+    x.liquidationDeferred !== undefined && w.day - x.liquidationDeferred < 90
+  )
+}
+
 export function reviewClosures(w: World) {
   const pending = w.hearings?.[w.day]
   if (!pending) return
@@ -224,6 +230,7 @@ export function reviewClosures(w: World) {
       !x ||
       b.status === 'abandoned' ||
       x.state !== '休止' ||
+      deferred(w, x) ||
       x.reserves > 0 ||
       x.losses < 24
     )
