@@ -291,7 +291,10 @@ function Statistics({
       : '最新の1期（30日）'
   const scopeValue = useMemo(
     () => ({
-      subject: global && page === '人口動態' ? '太陽系' : subject,
+      subject:
+        global && (page === '人口動態' || page === '品目別産出量')
+          ? '太陽系'
+          : subject,
       years,
     }),
     [subject, years, global, page],

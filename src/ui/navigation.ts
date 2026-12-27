@@ -80,6 +80,7 @@ const dataPages = {
     '人口動態',
     '医療・健康推移',
     '雇用・賃金推移',
+    '品目別産出量',
     '貿易推移',
     '研究・設備推移',
   ],
@@ -129,6 +130,7 @@ const counterpart: Record<string, string> = {
   '雇用・賃金推移': '経済',
   貿易: '貿易推移',
   '貿易・関税': '貿易推移',
+  '品目別産出量': '生産・貿易',
   '生産・貿易': '貿易推移',
   市場: '市場価格推移',
   市場価格推移: '市場',
@@ -429,6 +431,8 @@ export function switchView(nav: Navigation, detail: boolean) {
   const pages = detail ? details[section] : dataPages[section]
   // Both series share one detail page. Restore the series the user came from.
   if (current.page === '経済' && previous?.page === '雇用・賃金推移')
+    return visit(nav, { section, page: previous.page })
+  if (current.page === '生産・貿易' && previous?.page === '品目別産出量')
     return visit(nav, { section, page: previous.page })
   const paired =
     current.page === '貿易推移'
