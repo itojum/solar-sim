@@ -56,3 +56,35 @@ it('stays additive across links and resumes from a save in mid-year', () => {
       sum(Object.values(w.bodyAccounts!).map((a) => a.real)),
   ).toBeCloseTo(1, 8)
 })
+
+it.each([1, 0.8, 1.2])(
+  'keeps volume independent of a common price multiplier of %s across links',
+  (multiplier) => {
+    const w = createWorld(1)
+    delete w.chain
+    const c = chainOf(w)
+    c.price.fill(1)
+    for (let y = 1; y <= 4; y++) {
+      const price = multiplier ** y
+      const prices = realPrices(w)
+      let nominal = 0,
+        real = 0,
+        quantity = 0
+      for (let month = 0; month < 12; month++) {
+        const made = 100 * y + month,
+          used = 10 + month
+        c.volume[20] += made
+        c.value[20] += price * made
+        c.volume[40 + 2] += used
+        c.value[40 + 2] += price * used
+        nominal += price * (made - used)
+        quantity += made - used
+        real += prices.output[20] * made - prices.input[2] * used
+        linkYear(w)
+      }
+      expect(real).toBeCloseTo(quantity, 8)
+      expect((100 * nominal) / real).toBeCloseTo(100 * price, 8)
+      expect(c.factor * price).toBeCloseTo(1, 10)
+    }
+  },
+)
