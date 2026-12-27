@@ -1,3 +1,4 @@
+import { renewPrices } from './priceTerms'
 import { expect, it } from 'vitest'
 import { createWorld, step } from './index'
 import { restoreCalibration } from './calibration'
@@ -62,4 +63,48 @@ it('restores the reference from the original seed without rewriting historical p
   restoreCalibration(w, createWorld)
   expect(w.cpiBase).toBe(base)
   expect(w).toEqual(before)
+})
+
+it('updates future quotes independently without clamping realised inflation', () => {
+  const w = createWorld(2026)
+  const f = w.factions.f0
+  expect(f.priceTerms).toBeUndefined()
+  f.accounts!.cpi = 100
+  renewPrices(f, 0.03)
+  const start = f.priceTerms!.index
+  expect(start).toBeGreaterThan(1)
+  const review = (cpi: number, unemployment: number) => {
+    const local = structuredClone(f)
+    local.accounts!.cpi = cpi
+    renewPrices(local, unemployment)
+    expect(local.accounts!.cpi).toBe(cpi)
+    return local.priceTerms!.index
+  }
+  const stable = review(100, 0.03)
+  expect(review(80, 0.03)).toBeGreaterThan(stable)
+  expect(review(120, 0.03)).toBeLessThan(start)
+  expect(review(100, 0.2)).toBeLessThan(start)
+  expect(f.priceTerms!.index).toBe(start)
+})
+
+it('allows local supply shocks to move CPI in opposite directions at the same closing', () => {
+  const w = createWorld(2026)
+  const [a, b] = [
+    w.bases.b0,
+    Object.values(w.bases).find(
+      (site) => site.ownerId !== w.bases.b0.ownerId && site.plant,
+    )!,
+  ]
+  const changes = [a, b].map((site, i) => {
+    const country = w.factions[site.ownerId]
+    const before = country.accounts!.cpi!
+    renewPrices(country, 0.04)
+    site.plant!.price = site.plant!.price.map(
+      (price) => price * (i ? 0.6 : 1.4),
+    )
+    return () => country.accounts!.cpi! / before
+  })
+  closeAccounts(w)
+  expect(changes[0]()).toBeGreaterThan(1.2)
+  expect(changes[1]()).toBeLessThan(0.8)
 })
