@@ -7,7 +7,15 @@ type GDP = {
   base: Record<string, number>
   body: Record<string, number>
 }
+export type OutputRow = [
+  base: string,
+  owner: string,
+  body: string,
+  made: number[],
+]
 export type Sample = {
+  // Year to date, on the last recorded closing of each calendar year.
+  output?: OutputRow[]
   annual?: {
     first: number
     count: number

@@ -12,7 +12,7 @@ import { regionalSnapshot } from '../sim/regionalStats'
 import { researchSnapshot } from '../sim/researchHistory'
 import type { World } from '../sim/types'
 import { captureClosing, type Closing } from './periods'
-import type { Sample } from './types'
+import type { OutputRow, Sample } from './types'
 
 // 統計画面の履歴。アプリのWorkerと `npm run simulate` が同じ形で記録する。
 export function baseCounts(w: World) {
@@ -52,6 +52,39 @@ export function recordSample(w: World, series: Sample[], after = false) {
   series.push(point)
   return point
 }
+// Keep one cumulative snapshot per year. A new owner gets a separate row,
+// so moving or losing a site never rewrites production already booked.
+function recordOutput(w: World, series: Sample[], point: Sample) {
+  const totals = new Map<string, OutputRow>()
+  const previousDay = point.day - 30
+  if (
+    previousDay > START_DAY &&
+    calendarYear(previousDay) === calendarYear(point.day)
+  ) {
+    // Commands can insert extra samples between two closings.
+    const index = series.findLastIndex(
+      (s) => s.day === previousDay && s.closing,
+    )
+    const previous = series[index]
+    if (!previous?.output) return // Legacy or incomplete year.
+    for (const [id, owner, body, made] of previous.output)
+      totals.set([id, owner, body].join('@'), [id, owner, body, made.slice()])
+    series[index] = { ...previous }
+    delete series[index].output
+  }
+  for (const b of Object.values(w.bases)) {
+    if (b.status === 'abandoned' || !b.plant) continue
+    const { id, ownerId, bodyId, plant } = b
+    const key = [id, ownerId, bodyId].join('@')
+    const row = totals.get(key)
+    if (!row) totals.set(key, [id, ownerId, bodyId, plant.made.slice()])
+    else
+      for (let i = 0; i < plant.made.length; i++)
+        row[3][i] = (row[3][i] ?? 0) + plant.made[i]
+  }
+  point.output = [...totals.values()]
+}
+
 // 決算日に呼ぶ。直近10年より古い記録を年次に間引いた履歴を返す。
 export function recordClosing(
   w: World,
@@ -66,8 +99,10 @@ export function recordClosing(
   const regions = (point.regions = regionalSnapshot(w))
   point.regionPeriod = {}
   point.movements = {}
+  recordOutput(w, series, point)
   for (const id in w.bases) {
-    const v = w.bases[id].demography?.recent.at(-1)
+    const b = w.bases[id]
+    const v = b.demography?.recent.at(-1)
     if (v) point.movements[id] = [v[0], v[1] + v[2] + v[3], v[4], v[5]]
   }
   for (const id in regions) {

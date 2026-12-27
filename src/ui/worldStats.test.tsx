@@ -147,3 +147,29 @@ it('shows the industry estimates from the last closing in the all-years view', (
   expect(mix).toContain('情報通信 7.0%')
   expect(mix).toContain('economy42.html')
 })
+
+it('offers annual production by item and scope, omitting years with no production records', () => {
+  const world = createWorld(2026)
+  const first = world.day + 30
+  world.day = first + 360
+  const save: Save = {
+    world,
+    version: 3,
+    series: [
+      { day: first, data: {} },
+      { day: world.day, data: {}, output: [['b0', 'f0', 'earth', [25]]] },
+    ],
+  }
+  const html = page(save, '品目別産出量')
+  for (const text of [
+    '水の産出量の推移',
+    '世界全体',
+    '天体別',
+    '国別',
+    '拠点別',
+    '25 単位',
+    '空欄',
+  ])
+    expect(html).toContain(text)
+  expect(page(save, '品目別産出量', 0.5)).not.toContain('旧セーブ')
+})

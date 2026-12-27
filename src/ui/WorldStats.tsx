@@ -1,3 +1,4 @@
+import { OutputHistory } from './OutputHistory'
 import { GdpGap } from './GdpGap'
 import { techLimits, techTotal } from './techLimits'
 import { maxLevel } from '../data/technology'
@@ -1267,6 +1268,8 @@ export function WorldStats({ page, ...props }: Props) {
     <div className="worldStats">
       {page === '雇用・賃金' || page === '雇用・賃金推移' ? (
         <WorldLabor page={page} {...props} />
+      ) : page === '品目別産出量' ? (
+        <OutputHistory save={props.save} years={props.years} />
       ) : page === '貿易推移' ? (
         <TradeHistory {...props} />
       ) : page === '国家・天体ランキング' ? (
