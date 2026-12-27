@@ -129,6 +129,9 @@ it('awards one shortage route, counts real shipments, and revokes missed contrac
   ship()
   ship()
   reviewContracts(w)
+  expect(w.priority).toBeUndefined()
+  w.companyPriority = true
+  reviewContracts(w)
   const c = w.priority![to.ownerId]
   expect(priority(w, w.lines![c.key])).toBe(true)
   expect(c.sent).toBe(0)
@@ -139,10 +142,10 @@ it('awards one shortage route, counts real shipments, and revokes missed contrac
   expect(f.breaches).toBe(1)
   expect(w.priority![to.ownerId]).toBeUndefined()
   ship()
-  w.noPriority = true
+  w.companyPriority = false
   reviewContracts(w)
   expect(w.priority![to.ownerId]).toBeUndefined()
-  w.noPriority = false
+  w.companyPriority = true
   reviewContracts(w)
   for (let i = 0; i < 12; i++) ship()
   w.day += 360

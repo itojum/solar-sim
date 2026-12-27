@@ -40,9 +40,9 @@ export function reviewContracts(w: World) {
       !eligible(w, l, f) ||
       l.misses >= 2 ||
       w.day >= c.until ||
-      w.noPriority
+      !w.companyPriority
     ) {
-      if (f && !w.noPriority) {
+      if (f && w.companyPriority) {
         const ok = w.day >= c.until && c.sent >= c.minimum
         if (ok) f.fulfilled = (f.fulfilled ?? 0) + 1
         else f.breaches = (f.breaches ?? 0) + 1
@@ -58,7 +58,7 @@ export function reviewContracts(w: World) {
       delete book[buyer]
     }
   }
-  if (w.noPriority || (w.day - START_DAY) % 360) return
+  if (!w.companyPriority || (w.day - START_DAY) % 360) return
   const bids = new Map<string, { key: string; f: Company; score: number }>()
   for (const key in w.lines) {
     const l = w.lines[key]
@@ -111,7 +111,7 @@ export function priority(w: World, l: SupplyLine) {
   const c = w.priority?.[l.buyer]
   return (
     !!c &&
-    !w.noPriority &&
+    w.companyPriority &&
     w.day < c.until &&
     c.key === l.from + '|' + l.to + '|' + l.item
   )

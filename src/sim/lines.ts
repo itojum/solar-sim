@@ -70,7 +70,8 @@ export function recordShipment(
   const key = lineKey(a, b, item)
   const lines = (w.lines ??= {})
   const old = lines[key]
-  if (old && priority(w, old)) w.priority![old.buyer].sent += quantity
+  if (w.companyPriority && old && priority(w, old))
+    w.priority![old.buyer].sent += quantity
   if (!(demand > 0) || !(profit > 0)) return
   const interval = Math.max(
     30,
@@ -116,6 +117,8 @@ export function reviewLines(w: World) {
     }
     if (l.next <= w.day) due.push(l)
   }
+  if (!w.companyPriority)
+    return due.sort((a, b) => a.next - b.next || b.profit - a.profit)
   return due.sort(
     (a, b) =>
       Number(priority(w, b)) - Number(priority(w, a)) ||

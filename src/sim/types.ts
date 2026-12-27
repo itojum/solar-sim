@@ -525,7 +525,7 @@ export type World = {
   regionalPolicy?: import('./regionalPolicy').RegionalPolicy
   researchSteps?: number
   priority?: Record<string, import('./companyContracts').Priority>
-  noPriority?: boolean
+  companyPriority?: boolean
   companies?: Record<string, import('./companies').Company>
   nextCompany?: number
   companyDay?: number

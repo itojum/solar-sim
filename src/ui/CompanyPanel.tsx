@@ -57,7 +57,8 @@ export function CompanyPanel({
                 )}
                 <p>
                   本社資金 {cr(f.cash)} ・ 累計投資 {cr(f.invested)} ・ 純回収{' '}
-                  {cr(f.received)} ・ 管理費 {cr(f.fees)}
+                  {cr(f.received)} ・ 管理費 {cr(f.fees)} ・ 組合還元{' '}
+                  {cr(f.distributed ?? 0)}
                 </p>
                 <p>
                   {f.branches
@@ -74,10 +75,12 @@ export function CompanyPanel({
                     )
                     .join(' ／ ')}
                 </p>
-                <p>
-                  優先輸送契約　獲得 {f.awards ?? 0} ／ 履行 {f.fulfilled ?? 0}{' '}
-                  ／ 未達・解除 {f.breaches ?? 0}
-                </p>
+                {(world.companyPriority || !!f.awards) && (
+                  <p>
+                    優先輸送契約　獲得 {f.awards ?? 0} ／ 履行{' '}
+                    {f.fulfilled ?? 0} ／ 未達・解除 {f.breaches ?? 0}
+                  </p>
+                )}
                 {Object.values(world.priority ?? {})
                   .filter((c) => c.company === f.id)
                   .map((c) => (
