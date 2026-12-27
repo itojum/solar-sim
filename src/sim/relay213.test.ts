@@ -1,8 +1,9 @@
 import { it, expect } from 'vitest'
+import { retention } from './products'
 import { coldWorld, relationKey } from './index'
 import { found } from './economy'
 import { arrivals, transfer } from './logistics'
-import { roundTrip } from './haul'
+import { outboundLabor, roundTrip } from './haul'
 import { productSize } from './freighter'
 import { dispatchConnection, connection } from './transshipment'
 import type { Port } from './portQuotes'
@@ -86,12 +87,17 @@ it('commits the hub hull and fuel but settles the seller only at final acceptanc
       delivered: 1,
       lost: 0,
     })
-    expect(state.bases[b.id].plant!.stock[21]).toBe(1)
+    expect(state.bases[b.id].plant!.stock[21]).toBeCloseTo(
+      retention(21, state.day - c.loadedDay!),
+      10,
+    )
     expect(
       state.unposted?.filter((d) => d.from === a.id && d.to === b.id),
     ).toHaveLength(1)
   }
-  expect(JSON.stringify(resumed) === JSON.stringify(w)).toBe(true)
+  expect(JSON.parse(JSON.stringify(resumed))).toEqual(
+    JSON.parse(JSON.stringify(w)),
+  )
 })
 it('unwinds a blocked connection exactly once without restoring the lot at the hub', () => {
   const { w, a, b, c, alt, hub } = fixture()
@@ -115,4 +121,120 @@ it('rejects blocked and full hubs before dispatch', () => {
   delete hub.blockade
   hub.handling = { day: w.day, count: 1e9 }
   expect(connection(w, a, b, c, route, plan, 0)).toBeUndefined()
+})
+
+it('chooses a profitable connection but preserves an earlier supply deadline and a competing backhaul', () => {
+  const { w, a, b, c, leg, hub } = fixture()
+  const { route, plan } = leg(a, b, w.day).flight
+  c.item = 9
+  b.plant.used[9] = 3
+  b.plant.stock[9] = 100
+  c.cost = 1e6
+  const via = connection(w, a, b, c, route, plan, 0)
+  expect(via?.hub.id).toBe(hub.id)
+  for (let item = 0; item < 5; item++)
+    expect(connection(w, a, b, { ...c, item }, route, plan, 0)).toBeUndefined()
+  b.plant.stock[9] = 0
+  expect(connection(w, a, b, c, route, plan, 0)).toBeUndefined()
+  b.plant.stock[9] = 100
+  w.lines = {
+    return: {
+      from: b.id,
+      to: a.id,
+      item: 21,
+      start: w.day,
+      last: w.day,
+      interval: 30,
+      quantity: 1,
+      trips: 1,
+      profit: 1e7,
+      next: w.day,
+      misses: 0,
+      cycle: 10,
+      seller: b.ownerId,
+      buyer: a.ownerId,
+    },
+  }
+  expect(connection(w, a, b, c, route, plan, 0)).toBeUndefined()
+})
+
+it('finishes the outbound flight and retains a single unpaid invoice through the road leg', () => {
+  const { w, a, b, c, leg, alt } = fixture()
+  const end = found(w, w.factions.f1, 'colony', 'moon', '最終港', 20000) as Port
+  end.plant.target[21] = 10000
+  end.plant.stock[21] = 0
+  const first = leg(a, b, w.day)
+  const second = {
+    ...alt.first,
+    departure: first.arrival + 1,
+    arrival: first.arrival + 4,
+  }
+  const s = dispatchConnection(
+    w,
+    a,
+    end,
+    c,
+    { ...alt, hub: b, first, second },
+    new Map(),
+  )
+  w.day = first.arrival
+  arrivals(w, [s.id])
+  expect(w.lastMile).toHaveLength(1)
+  expect(w.ships[s.id].originId).toBe(b.id)
+  expect(w.transshipments?.delivered).toBe(0)
+  expect(b.plant.stock[21]).toBe(0)
+  const copy = JSON.parse(JSON.stringify(w)) as typeof w
+  copy.day = second.arrival
+  arrivals(copy, [])
+  arrivals(copy, [])
+  expect(copy.lastMile).toBeUndefined()
+  expect(copy.transshipments?.delivered).toBe(1)
+  expect(copy.bases[end.id].plant!.stock[21]).toBeGreaterThan(0)
+})
+
+it.each([false, true])(
+  'requires an actual handoff between different hulls (lost feeder %s)',
+  (lost) => {
+    const { w, a, b, c, leg, alt, hub } = fixture()
+    const first = leg(a, hub, w.day)
+    const second = leg(hub, b, first.arrival + 1)
+    const s = dispatchConnection(
+      w,
+      a,
+      b,
+      c,
+      { ...alt, first, second },
+      new Map(),
+    )
+    const feeder = Object.values(w.ships).find((f) => f.connects === s.id)!
+    expect(feeder.freighter!.hullId).not.toBe(s.freighter!.hullId)
+    if (lost) delete w.ships[feeder.id]
+    w.day = first.arrival
+    arrivals(w, [feeder.id])
+    expect(s.connection?.confirmed).toBe(!lost)
+    expect(hub.plant.stock[21]).toBe(0)
+    w.day = second.departure
+    arrivals(w, [s.id])
+    w.day = second.arrival
+    arrivals(w, [s.id])
+    expect(w.transshipments).toMatchObject({
+      ships: 1,
+      lost: lost ? 1 : 0,
+      delivered: lost ? 0 : 1,
+    })
+    expect(b.plant.stock[21]).toBeCloseTo(
+      lost ? 0 : retention(21, w.day - c.loadedDay!),
+      10,
+    )
+  },
+)
+
+it('charges each route using the actual loading port automation', () => {
+  const { w, a, b, leg } = fixture()
+  const { route } = leg(a, b, w.day).flight
+  const f = w.factions[a.ownerId]
+  a.local = { levels: { ...f.tech, automation: 1 }, progress: { ...f.tech } }
+  const unassisted = outboundLabor(a, f, route, 10)
+  a.local.levels.automation = 5
+  expect(outboundLabor(a, f, route, 10)).toBeCloseTo(unassisted / 4)
 })

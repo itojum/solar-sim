@@ -4,6 +4,7 @@ import { empty, resources, YEAR } from './core'
 import { productSize } from './freighter'
 import {
   roundTrip,
+  outboundLabor,
   type FreightPlan,
   berth,
   hullAtRest,
@@ -120,7 +121,7 @@ function quote(
     arrival: r.arrive,
     materials,
     risk,
-    cost: expenses + (r.arrive - r.depart) * (0.03 + 0.0002 * q),
+    cost: expenses + outboundLabor(a, f, r, q),
     flight: { route: r, plan: p },
   }
 }
@@ -159,7 +160,15 @@ export function connection(
   plan: FreightPlan,
   risk: number,
 ) {
-  if (c.resale || c.procurement == null || a.bodyId === b.bodyId) return
+  // Basic stores have their own trade path and cannot be debited as
+  // plant stock independently of the fuel and supplies loaded below.
+  if (
+    c.item < resources.length ||
+    c.resale ||
+    c.procurement == null ||
+    a.bodyId === b.bodyId
+  )
+    return
   const daily = b.plant.used[c.item] / 30
   const due =
     daily > 0

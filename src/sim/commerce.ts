@@ -24,7 +24,6 @@ import { baseIndex } from './baseIndex'
 import { reviewNow } from './rotation'
 import { shortlist } from './shortlist'
 import { shipIds } from './shipIds'
-import { efficiencyGrade } from '../data/efficiency'
 import { planFleets } from './fleetPlan'
 import {
   releasePurchase,
@@ -34,7 +33,7 @@ import {
   type PaymentTerms,
 } from './prepayments'
 import { consign } from './sales'
-import { localTech, localFaction } from './localTech'
+import { localFaction } from './localTech'
 import { hold, fillDepot, onboard } from './depot'
 import {
   agreement,
@@ -84,7 +83,13 @@ import {
   type Loading,
 } from './carrier'
 import { requestFreighter, trackHull, type IncomingHulls } from './shipyard'
-import { cargoRoute, assignFreighter, roundTrip, marginalCost } from './haul'
+import {
+  cargoRoute,
+  assignFreighter,
+  roundTrip,
+  marginalCost,
+  outboundLabor,
+} from './haul'
 import { hulls, loadRatio, maxQuantity, productSize } from './freighter'
 import { tariff } from './tariff'
 import { bookSale } from './accounts'
@@ -1058,8 +1063,7 @@ function shipOrder(
   }
   const risk = voyageRisk(w, preview)
   expenses +=
-    ((r.arrive - r.depart) * (0.03 + 0.0002 * quantity)) /
-      efficiencyGrade(localTech(from, f).automation ?? 1) +
+    outboundLabor(from, f, r, quantity) +
     (from.plant.price[item] * quantity * 0.06 * days) / YEAR
   const contract = makeContract(
     w,
