@@ -158,6 +158,7 @@ it('charges only the local business for outstanding loan servicing and funds sof
     base: b.id,
     name: '製鋼所',
     principal: 5000,
+    stake: 0,
     balance: 3000,
     rate: 0.09,
     missed: 0,
