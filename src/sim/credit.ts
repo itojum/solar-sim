@@ -14,8 +14,8 @@ type Household = Group & { fundUnits?: Record<string, number> }
 import type { Service } from './services'
 import { material } from './materialId'
 import { takeMaterial } from './building'
-import { factoryFor, factoryItems, lifeSupport } from './factories'
-import { close, dischargeWages, payWages } from './business'
+import { factoryFor, factoryItems } from './factories'
+import { close, dischargeWages, payWages, repayArrears } from './business'
 import { marketAccess } from './tradeAccess'
 import { investor, invest } from './investment'
 import type { Base, Business, World, Faction } from './types'
@@ -571,6 +571,7 @@ function bridgePayroll(
 export function coverInventoryPayroll(b: Base, f: Faction) {
   if (!f.bank || b.unmanned || b.blockade) return
   for (const name in b.businesses) {
+    if (name === '商社') continue // Uses the port cash account and purchase loan.
     const x = b.businesses[name]
     if (
       !x.payroll ||
@@ -596,6 +597,7 @@ export function workout(w: World, b: Base) {
   if (b.status === 'abandoned') return
   const f = w.factions[b.ownerId]
   for (const name in b.businesses) {
+    if (name === '商社') continue // Uses the port cash account and purchase loan.
     const x = b.businesses[name]
     if (!x.arrears) continue
     if (x.state === '閉鎖') {
@@ -618,23 +620,15 @@ export function workout(w: World, b: Base) {
       x.reserves += proceeds
       x.investor = buyer.name
     }
-    if (
-      slot >= 0 &&
-      !lifeSupport(b, name) &&
-      x.reserves < x.arrears &&
-      x.losses >= 9
-    ) {
+    if (slot >= 0 && x.reserves < x.arrears && x.losses >= 9) {
       b.factories!.splice(slot, 1)
       close(w, b, name, x)
       forfeit(b, factoryItems(name))
       x.inventory = 0
     } else {
-      // Essential utilities remain in service through a change of operator.
-      dischargeWages(b, x)
-      x.reason = '給与債権の整理と事業再建'
-      x.losses = 0
-      x.rate = Math.max(0.35, x.rate)
-      x.state = x.rate < 1 ? '減産' : '稼働'
+      // A recapitalisation is not a liquidation. Unpaid claims survive.
+      repayArrears(b, x)
+      x.reason = x.arrears ? '再建中・未払給与を繰越' : '再建で未払給与を完済'
     }
   }
 }
@@ -663,6 +657,7 @@ function proposal(w: World, b: Base, funded: Set<string>) {
     best = 0,
     amount = 0
   for (const name in b.businesses) {
+    if (name === '商社') continue // Uses the port cash account and purchase loan.
     const x = b.businesses?.[name]
     if (
       !x ||

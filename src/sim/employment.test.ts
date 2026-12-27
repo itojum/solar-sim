@@ -99,3 +99,38 @@ it('reconciles professional headcounts after population loss without cutting ear
   expect(b.businesses!.大学.specialists).toBe(school)
   expect(l.payroll).toBe(paid)
 })
+
+it('loses workers and working time even between reviews, then lifts the strike on payment', () => {
+  const b = coldWorld(42).bases.b0
+  recruit(b, 1)
+  const x = b.businesses!.浄水施設
+  const prior = x.workers!,
+    idle = b.labor!.unemployed
+  Object.assign(x, { arrears: x.payroll, delinquent: 3 })
+  renewShifts(b, 1)
+  expect(x.quits).toBe(Math.floor(prior * 0.06))
+  expect(x.workers).toBe(prior - x.quits!)
+  expect(b.labor!.unemployed).toBe(idle + x.quits!)
+  expect(x.payroll).toBeCloseTo(x.workers! * x.wage!)
+  const struck = laborEfficiency(b, '浄水施設')
+  x.arrears = x.delinquent = 0
+  renewShifts(b, 1)
+  expect(x.strike).toBe(0)
+  expect(x.quits).toBe(0)
+  expect(struck).toBeCloseTo(laborEfficiency(b, '浄水施設') * 0.6)
+})
+it('freezes recruitment even for a water shortage and releases persistent surplus staff', () => {
+  const b = coldWorld(42).bases.b0
+  recruit(b, 1)
+  const x = b.businesses!.浄水施設
+  b.stock.water = 0
+  Object.assign(x, { arrears: x.payroll, delinquent: 3 })
+  recruit(b, 1)
+  expect(x.hired).toBe(0)
+  expect(x.quits).toBeGreaterThan(0)
+  expect(b.labor!.searching).toBeGreaterThanOrEqual(x.quits!)
+  Object.assign(x, { rate: 0, state: '休止' })
+  recruit(b, 1)
+  expect(x.dismissed).toBeGreaterThan(0)
+  expect(x.workers).toBeGreaterThan(0)
+})

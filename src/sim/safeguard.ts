@@ -22,7 +22,6 @@ export function reviewDelay(w: World, f: Faction) {
   const id = Number(f.id.slice(1)) || 0
   return 1 + (((w.seed >>> 0) + id * 11) % 29)
 }
-const essential = (i: number) => i === 0 || i === 3 || i === 5 || i === 28
 
 // Read-only, including between quarterly reviews and when inspecting a save.
 export function safeguard(
@@ -31,14 +30,7 @@ export function safeguard(
   item: number,
 ): Safeguard | undefined {
   const s = f.safeguards?.[item]
-  if (
-    s &&
-    !s.expired &&
-    s.started <= w.day &&
-    w.day < s.until &&
-    !f.mergedInto &&
-    !essential(item)
-  )
+  if (s && !s.expired && s.started <= w.day && w.day < s.until && !f.mergedInto)
     return s
 }
 
@@ -151,7 +143,7 @@ export function reviewSafeguards(w: World, f: Faction) {
     if (rows[j].day !== closing - 30 * (11 - j)) return
 
   for (let item = 0; item < products.length; item++) {
-    if (essential(item) || f.safeguards?.[item]) continue
+    if (f.safeguards?.[item]) continue
     const s = assess(f, item, w.day)
     if (!s) continue
     ;(f.safeguards ??= {})[item] = s

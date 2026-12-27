@@ -34,15 +34,7 @@ export function surplus(b: Port, i: number) {
   // thousands. Scarcity is for the price to settle, down to two fifths. The
   // same goes for robots, which are worth most where hands are short.
   const parts = i === 26 || (i >= 34 && i <= 36)
-  const floor =
-    goal *
-    (strategic
-      ? 0.95
-      : parts
-        ? 0.4
-        : i <= 5 || i === 27 || i === 28
-          ? 0.8
-          : 0.7)
+  const floor = goal * (strategic ? 0.95 : parts ? 0.4 : 0.7)
   const planned = Math.max(0, b.plant.used[i] - b.plant.made[i])
   return Math.min(stock(b, i) - Math.max(floor, planned), 0.18 * goal + cargo)
 }

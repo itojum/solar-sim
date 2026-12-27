@@ -161,7 +161,7 @@ function Hiring({ row }: { row: Office }) {
           <span className="bizProtected">
             <Term
               name="雇用保護"
-              tip="地球の都市圏と、人口10万人・教育水準60%以上の安定した植民地が対象です。減産・休止時は新規採用を絞り、毎期約1.2%の自然退職と自発的な転職で調整します。倒産時は全員が職を失います。"
+              tip="地球の都市圏と、人口10万人・教育水準60%以上の安定した植民地が対象です。短期の減産では雇用を維持します。赤字または給与未払いが3期続くと採用審査ごとに余剰人員の4分の1を解雇します。倒産時は全員が職を失います。"
             />
           </span>
         )}
@@ -212,6 +212,29 @@ function Hiring({ row }: { row: Office }) {
                 {persons(e.dismissed)}
               </b>
             </span>
+            {!!e.quits && (
+              <span>
+                未払いによる自主退職 <b>{persons(e.quits)}</b>
+              </span>
+            )}
+            {!closed && !!e.strike && (
+              <span>
+                <Term
+                  name="ストライキ"
+                  tip="給与未払いによって停止した作業の割合です。在籍と契約給与は維持します。"
+                />{' '}
+                <b>{percent(e.strike)}</b>
+              </span>
+            )}
+            {!closed && b.labor?.searching != null && (
+              <span>
+                <Term
+                  name="拠点の再就職待ち"
+                  tip="失業者のうち、離職直後で次の募集を待っている人数です。在職中の転職は含みません。"
+                />{' '}
+                <b>{persons(b.labor.searching)}</b>
+              </span>
+            )}
             {!closed && b.labor?.switches != null && (
               <span>
                 <Term
@@ -245,6 +268,12 @@ export function BusinessDetail({
   const outputs = factoryItems(name)
   const supply = b.mineAgreements?.[outputs[0]]
   const stored = b.oreLots?.[outputs[0]]
+  const office = name === '商社' ? b.office?.last : undefined
+  const loan =
+    office &&
+    world.factions[b.ownerId].bank?.book.find(
+      (l) => l.base === b.id && l.merchant !== undefined,
+    )
   const credit = e && outputs.length ? turnoverLimit(e) : 0
   const summary = industrySummary(b, world.factions[b.ownerId])
   const wage = e?.jobs === 0 ? undefined : e?.wage
@@ -461,6 +490,45 @@ export function BusinessDetail({
             />{' '}
             <b>{money(credit)}</b>
           </span>
+        )}
+        {office && (
+          <>
+            <span>
+              鉱山仕入れ（月） <b>{money(office.purchases)}</b>
+            </span>
+            <span>
+              入荷原価・関税（月） <b>{money(office.imports)}</b>
+            </span>
+            <span>
+              輸出取扱額（月） <b>{money(office.exports)}</b>
+            </span>
+            <span>
+              売上（月） <b>{money(office.sales)}</b>
+            </span>
+            <span>
+              前受金純増減（月） <b>{money(office.advances)}</b>
+            </span>
+            <span>
+              事務所賃料（月） <b>{money(office.rent)}</b>
+            </span>
+            <span>
+              出荷待ち在庫{' '}
+              <b>
+                {money(
+                  Object.values(b.oreLots ?? {}).reduce(
+                    (n, l) => n + l.value,
+                    0,
+                  ),
+                )}
+              </b>
+            </span>
+            <span>
+              仕入れ借入残高 <b>{money(loan?.balance ?? 0)}</b>
+            </span>
+            <span>
+              商社口座 <b>{money(b.merchants ?? 0)}</b>
+            </span>
+          </>
         )}
         {supply && (
           <span>

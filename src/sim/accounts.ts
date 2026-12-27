@@ -1,3 +1,4 @@
+import { merchantFlow } from './merchantOffice'
 import { reviewOreLots } from './warehouse'
 import { layOutPlant } from './shapes'
 import { baseIndex, productionAreas } from './baseIndex'
@@ -313,6 +314,7 @@ export function bookSale(
       ? quantity * to.plant.price[item]
       : value + (value && value * rate),
   }
+  const before = to.merchants ?? 0
   if (quantity > 0 && resale) {
     receiveResale(w, to, item, quantity, value + d.tariff)
     to.merchants = (to.merchants ?? 0) - value - d.tariff
@@ -323,6 +325,12 @@ export function bookSale(
       (to.merchants ?? 0) -
       quantity * (from.plant?.price[item] ?? unitPrice) -
       d.tariff
+  if (quantity > 0) {
+    merchantFlow(to).imports += before - (to.merchants ?? 0)
+    const out = merchantFlow(from)
+    out.exports += value
+    if (purchased) out.sales += value
+  }
   if (to.plant && quantity > 0)
     blend(to.plant, item, to.plant.stock[item] - quantity, quantity, quality)
   if (quantity > 0)

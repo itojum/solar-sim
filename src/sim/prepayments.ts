@@ -1,3 +1,4 @@
+import { merchantFlow } from './merchantOffice'
 import type { Agreement } from './agreements'
 import type { Contract } from './commerce'
 import { availableOre, payMine, takeOre, settleStored } from './warehouse'
@@ -73,6 +74,7 @@ function transfer(from: Base, to: Base, item: number, amount: number) {
   const x = producer(from, item)
   to.merchants = (to.merchants ?? 0) - amount
   if (!x) {
+    merchantFlow(from).advances += amount
     from.merchants = (from.merchants ?? 0) + amount
     return
   }
@@ -153,6 +155,7 @@ function buyOre(
     x.customerFunds = Math.max(0, (x.customerFunds ?? 0) - applied) || undefined
   if (a) a.deposit = undefined
   to.merchants = (to.merchants ?? 0) - paid + applied
+  merchantFlow(from).advances += paid
   from.merchants = (from.merchants ?? 0) - cash
   if (quantity > 0 && x) payMine(from, x, i, quantity, value, applied)
   const stored = stocked > 0 ? takeOre(from, i, stocked) : undefined
@@ -179,6 +182,7 @@ function buyOre(
 // Undo the buyer's advance before billing accepted units at contract price.
 export function releasePurchase(from: Base, to: Base, c: Contract) {
   if (!c.purchase || !c.prepaid) return
+  merchantFlow(from).advances -= c.prepaid
   to.merchants = (to.merchants ?? 0) + c.prepaid
   from.merchants = (from.merchants ?? 0) - Math.min(c.purchase.value, c.prepaid)
   c.prepaid = undefined

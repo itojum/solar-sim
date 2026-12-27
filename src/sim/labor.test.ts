@@ -24,8 +24,9 @@ it('reallocates a finite local workforce to better wage offers', () => {
       expect(Number.isInteger(x.workers)).toBe(true)
       total += x.workers!
     }
-    expect(total).toBe(960)
-    expect(city.labor!.unemployed).toBe(0)
+    expect(total + city.labor!.unemployed).toBe(960)
+    expect(city.labor!.searching).toBeGreaterThan(0)
+    expect(city.labor!.unemployed).toBe(city.labor!.searching)
   }
   expect(b.businesses!.浄水施設.workers).toBeGreaterThan(
     other.businesses!.浄水施設.workers!,

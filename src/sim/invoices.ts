@@ -1,3 +1,4 @@
+import { payOffice } from './merchantOffice'
 import { settleCargo } from './sales'
 import { diggingAt } from './ore'
 import { facilityName } from './factories'
@@ -192,6 +193,7 @@ export function settleMerchants(b: Base, f: Faction) {
       }
     }
   b.merchants = (b.merchants ?? 0) + Math.max(0, sales)
+  payOffice(b, Math.max(0, sales))
   if (b.merchants <= 0) return
   if (f.bank) collectPurchase(b, f.bank)
   payLocals(b, b.merchants)

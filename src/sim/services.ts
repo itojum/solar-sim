@@ -277,6 +277,7 @@ function allocate(b: Base) {
     m.capacity =
       x && x.state !== '閉鎖'
         ? (Math.min(x.workers ?? 0, x.trainedLimit ?? Infinity) *
+            (1 - (x.strike ?? 0)) *
             output *
             (1 - b.damage)) /
           m.price

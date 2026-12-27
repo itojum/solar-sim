@@ -63,6 +63,7 @@ it('allows a service to compete for domestic savings and checks physical deliver
   g.reserveTarget = 0
   g.spent = 0
   const x = b.businesses!.医療
+  x.earningsTrend = 20
   b.businesses = { 医療: x }
   Object.assign(x, {
     capacity: 100,

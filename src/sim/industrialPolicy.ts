@@ -35,7 +35,6 @@ import {
   firstPlant,
   hasLand,
   landUsed,
-  lifeSupport,
   plantSize,
   registerFactories,
   kiln,
@@ -145,7 +144,6 @@ function choose(b: Base, f: Faction, day: number, repairs = false) {
         (!p.target[i] && !abroad) ||
         Math.max(p.price[i], abroad ? prospect!.price : 0) < cost() * 1.1 ||
         (!abroad &&
-          !lifeSupport(b, name) &&
           !(b.recovery && i >= 34 && i <= 36) &&
           !coversOverhead(b, i, cost())))
     )
@@ -345,7 +343,7 @@ export function reviewFactories(
       batch = 0,
       wanted = false,
       opportunity = false,
-      critical = lifeSupport(b, name)
+      critical = false
     for (const i of factoryItems(name)) {
       fixed += fullOverhead(scale, i, plantLines(b, b.businesses?.[name]))
       if (

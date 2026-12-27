@@ -90,6 +90,8 @@ it('lets export margins support entry without stocking goods for a factory that 
   surveyExports(w)
   expect(p.prospects?.[glass]?.volume).toBeGreaterThan(0)
   expect(p.inquiries?.[glass] ?? 0).toBe(0)
+  // Only glass has an export opportunity in this comparison.
+  p.prospects = { [glass]: p.prospects![glass] }
   const control = structuredClone(w)
   const other = control.bases[source.id]
   delete other.plant!.prospects

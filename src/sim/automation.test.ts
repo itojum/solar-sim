@@ -88,7 +88,8 @@ it('keeps the world finite when every workplace runs at the highest level', () =
     for (const x of Object.values(b.equipment ?? {}))
       x.levels.automation = maxEfficiency
   }
-  for (let i = 0; i < 400; i++) step(w)
+  // Inspect at a closing so even newly established sites have accounts.
+  for (let i = 0; i < 420; i++) step(w)
   for (const b of Object.values(w.bases)) {
     expect(Number.isFinite(b.accounts!.gdp)).toBe(true)
     expect(b.population).toBeGreaterThan(0)
