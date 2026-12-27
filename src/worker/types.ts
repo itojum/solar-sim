@@ -8,6 +8,15 @@ type GDP = {
   body: Record<string, number>
 }
 export type Sample = {
+  annual?: {
+    first: number
+    count: number
+    complete: boolean
+    legacy?: boolean
+    legacyFlows?: boolean
+  }
+  regionPeriod?: Record<string, number[]>
+  movements?: Record<string, [number, number, number, number]>
   // Rolling means by sovereign and body at closing. Older samples predate this.
   regions?: Record<string, number[]>
   mix?: number[]
@@ -30,6 +39,7 @@ export type Sample = {
   population?: Record<string, number>
 }
 export type Save = {
+  annualView?: boolean
   // Only set on analysis responses, never required for persistent saves.
   regionDetail?: string
   closings?: import('./periods').Closing[]

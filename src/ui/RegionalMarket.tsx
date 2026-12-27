@@ -27,7 +27,7 @@ function History({ save, id, body }: { save: Save; id: string; body: string }) {
       <LineChart
         title={names[body] + 'の' + metrics[metric] + '推移'}
         days={samples.map((s) => s.day)}
-        unit={metric < 2 ? '年換算・Cr' : '30日・基準価格換算・Cr'}
+        unit={metric < 2 ? '年計・Cr' : '年計・基準価格換算・Cr'}
         lines={columns.map((i, j) => ({
           key: String(i),
           name: indicators[i],
@@ -45,7 +45,7 @@ function History({ save, id, body }: { save: Save; id: string; body: string }) {
         }
       />
       <p className="an-note">
-        決算時の所属に基づく直近最大12期平均。10年より前は年1点です。地域の記録がない期間は空白になります。
+        決算時の所属に基づく年内の合計です。地域の記録がない期間は空白になります。
         {metric < 2
           ? '軌道拠点とサービスを含みます。'
           : '地上取引の品目別数量に共通の基準単価を掛けて合計した比較用の金額です。'}

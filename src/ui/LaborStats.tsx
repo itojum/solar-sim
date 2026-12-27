@@ -38,9 +38,9 @@ const groups: { name: string; keys: Metric[]; unit: string }[] = [
     keys: ['wage', 'net', 'realWage'],
     unit: 'Cr / 人・30日',
   },
-  { name: '転職者数', keys: ['switches'], unit: '人 / 30日' },
-  { name: '給与総額', keys: ['payroll'], unit: 'Cr / 30日' },
-  { name: '所得税', keys: ['incomeTax'], unit: 'Cr / 30日' },
+  { name: '転職者数', keys: ['switches'], unit: '人 / 年' },
+  { name: '給与総額', keys: ['payroll'], unit: 'Cr / 年' },
+  { name: '所得税', keys: ['incomeTax'], unit: 'Cr / 年' },
 ]
 type Point = ReturnType<typeof laborMetrics> & {
   day: number
@@ -99,7 +99,7 @@ function LaborChart({
       waiting={
         !counted && points.length > 0
           ? 'この指標の計算に必要な人数がいません。'
-          : '30日ごとに集計し、2回目の記録から推移を表示します。'
+          : '30日ごとに決算し、年別に集計します。2年目から推移を表示します。'
       }
     />
   )
@@ -264,7 +264,7 @@ export function LaborStats({ save, bases, id, part }: Props) {
       )}
       {part !== 'detail' && (
         <Note>
-          平均月給は給与総額を給与受取人数で割った金額です。手取りは所得税と医療保険料を差し引いた額です。給与受取人数の記録がないときは雇用者数を使います。
+          平均月給は年内の給与総額を各決算の給与受取人数の合計で割った金額です。手取りは所得税と医療保険料を差し引いた額です。給与受取人数の記録がないときは雇用者数を使います。
           実質月給は各拠点の消費者物価指数で調整します。転職者数は同じ拠点の施設間で内定後に移った人数です。国別の推移には各記録時点の領有拠点を使います。記録がない期間は表示しません。
         </Note>
       )}

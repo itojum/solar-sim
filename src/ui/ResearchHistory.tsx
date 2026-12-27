@@ -33,10 +33,10 @@ const populationLabels = [
 ]
 const researchNotes = [
   '研究所の実雇用人数。大学教員は含みません。',
-  '各拠点の研究所・大学の実支出を年換算し、名目GDPで割ります。',
+  '年内の研究所・大学の実支出を合計し、名目GDPで割ります。',
   '稼働能力全体のうち、初期世代から更新した設備で稼働中の割合。',
   '使用した財の評価額に対する、原料から引き継いだ輸送費の割合。',
-  '年換算した輸入額の名目GDPに対する比率。',
+  '年内の輸入総額の名目GDPに対する比率。',
 ]
 const healthLabels = [
   '医療普及率',
@@ -55,7 +55,7 @@ const healthNotes = [
   '居住者のうち、医療保障を受けられる人の割合です。',
   '現在の年齢別死亡率が続く場合の出生時余命です。各拠点の推計を人口で加重平均します。',
   '健康に過ごせる期間の推計です。各拠点の推計を人口で加重平均します。',
-  '直近360日間の死亡を年換算し、決算時人口1,000人あたりで示します。封鎖と欠乏による死亡を含みます。',
+  '年内の決算期間の死亡を年換算し、決算時人口1,000人あたりで示します。封鎖と欠乏による死亡を含みます。',
   '2026年の年齢構成を基準にそろえた年間死亡率です。',
 ]
 // Every move leaves one settlement and reaches another. Summed over the whole
@@ -147,6 +147,7 @@ function MetricHistory({
           ? [
               {
                 day: s.day,
+                missing: s.annual?.legacyFlows,
                 values: (health
                   ? healthFlows
                   : population
@@ -168,14 +169,16 @@ function MetricHistory({
           label: title,
           color: '#61dcff',
           values: rows.map((row) =>
-            health && metric === 6 && row.day - START_DAY < 360
+            (health && metric === 6 && row.day - START_DAY < 360) ||
+            (row.missing &&
+              ((population && metric < 6) || (health && metric === 6)))
               ? null
               : (row.values[metric] ?? null),
           ),
         },
       ],
     }),
-    [rows, metric, health, title],
+    [rows, metric, health, title, population],
   )
   const format = (x?: number | null) =>
     x == null
@@ -218,7 +221,7 @@ function MetricHistory({
         unit={
           suffix === '‰'
             ? '1,000人あたり（‰）'
-            : suffix || (population ? '人 / 直近12期' : '人')
+            : suffix || (population ? '人 / 年' : '人')
         }
         days={days}
         lines={lines}
@@ -230,14 +233,15 @@ function MetricHistory({
         gap={
           health && metric === 6 ? '最初の12期は算出に足りません' : undefined
         }
-        waiting="決算2期分の記録が揃うとグラフを表示します。"
+        waiting="2年分の記録が揃うとグラフを表示します。"
       />
       <small>
-        {note[metric]} {health && metric < 4 && '各決算の直近30日分です。'}
+        {note[metric]}{' '}
+        {health &&
+          metric < 4 &&
+          '受診状況は年内の合計から、加入率は最終決算から求めます。'}
         {health && metric === 6 && '最初の12期がそろうまで表示されません。'}
-        {population && metric < 6
-          ? '直近12期（開始直後は経過した決算分）の合計。'
-          : ''}
+        {population && metric < 6 ? '年内の決算分の合計。' : ''}
         集計時点の所属で計算します。
       </small>
     </section>

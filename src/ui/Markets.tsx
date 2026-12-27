@@ -34,10 +34,13 @@ function PriceHistory({
     const money = (n?: number) => (n == null ? null : n * rate)
     const i = resources.indexOf(r)
     const ids = body === 'earth' ? [body] : [body, 'earth']
-    const points =
-      day == null ? [] : series.filter((s) => s.prices?.[body] && s.day < day)
+    const points = save.annualView
+      ? series.filter((s) => s.prices?.[body])
+      : day == null
+        ? []
+        : series.filter((s) => s.prices?.[body] && s.day < day)
     const days = points.map((s) => s.day)
-    if (day != null) days.push(day)
+    if (!save.annualView && day != null) days.push(day)
     return {
       days,
       lines: ids.map<Line>((id, k) => ({
@@ -48,11 +51,13 @@ function PriceHistory({
         emphasis: ids.length > 1 ? (k ? 'other' : 'main') : undefined,
         values: [
           ...points.map((s) => money(s.prices?.[id]?.[i])),
-          money(world.markets?.[id]?.prices[r]),
+          ...(!save.annualView && day != null
+            ? [money(world.markets?.[id]?.prices[r])]
+            : []),
         ],
       })),
     }
-  }, [world, series, body, r, day])
+  }, [world, series, body, r, day, save.annualView])
   return (
     <LineChart
       title={resourceNames[r] + 'の単価推移'}
@@ -61,7 +66,7 @@ function PriceHistory({
       lines={lines}
       format={(n) => fmt(n) + ' Cr'}
       close
-      waiting="次回の市況更新から価格推移を表示します。"
+      waiting="2年分の市場記録から価格推移を表示します。"
     />
   )
 }

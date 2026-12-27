@@ -80,7 +80,7 @@ function history(
     closing && w.accountsDay != null && w.accountsDay > START_DAY
       ? w.accountsDay
       : w.day
-  function append(day: number, pop: number | null) {
+  function append(day: number, pop: number | null, complete = true) {
     if (day <= (rows.at(-1)?.day ?? -Infinity)) return
     const target = day - YEAR
     while (
@@ -90,18 +90,23 @@ function history(
       prev++
     const prior =
       rows[prev] && Math.abs(rows[prev].day - target) <= 32 ? rows[prev] : null
-    rows.push({ day, pop, deltaPop: growth(pop, prior?.pop) })
+    rows.push({ day, pop, deltaPop: complete ? growth(pop, prior?.pop) : null })
   }
   for (const s of save.series) {
-    if (s.day < start - YEAR - 32 || s.day > end || s.day >= w.day) continue
+    if (
+      s.day < start - YEAR - 32 ||
+      s.day > end ||
+      (!save.annualView && s.day >= w.day)
+    )
+      continue
     const residents =
       sum(s.population, offEarth) ??
       (!offEarth && Object.keys(s.data).length
         ? Object.values(s.data).reduce((n, v) => n + v[0], 0)
         : null)
-    append(s.day, residents)
+    append(s.day, residents, s.annual?.complete)
   }
-  if (end >= w.day || !rows.length)
+  if ((!save.annualView && end >= w.day) || !rows.length)
     append(w.day, sum(bodyPopulation(w), offEarth))
   return rows.filter((r) => r.day >= start)
 }
@@ -285,9 +290,9 @@ function Graph({
         rate
           ? '約1年前と比較できる記録が2点そろうと推移を表示します。'
           : lines === tradeLines
-            ? '30日ごとに国際貿易額を集計し、2点目から推移を表示します。'
+            ? '国際貿易額を年別に集計し、2年目から推移を表示します。'
             : lines === economy
-              ? '30日ごとにGDPを集計し、2点目から推移を表示します。'
+              ? 'GDPを年別に集計し、2年目から推移を表示します。'
               : lines === prices
                 ? '物価の記録が2回分そろうと推移を表示します。'
                 : '次の記録から人口の変化を表示します。'
@@ -472,7 +477,8 @@ export function IndustryMix({ save, years }: { save: Save; years: number }) {
         </a>
       </div>
       <p className="an-note">
-        太陽系全体・各決算時点。下の凡例は{date(last.day)}の構成比です。
+        太陽系全体・年内の実質GDPで加重平均。下の凡例は{date(last.day)}
+        の構成比です。
       </p>
       {rows.map((s) => (
         <div
@@ -689,7 +695,7 @@ function Overview(props: View & { charts: boolean }) {
             rows={macro.rows}
             rate={rate}
             lines={rate ? gdpChange : economy}
-            title={rate ? 'GDP成長率（前年比）' : 'GDPの推移（年換算・Cr）'}
+            title={rate ? 'GDP成長率（前年比）' : 'GDPの推移（年計・Cr）'}
           />
         )}
         {charts && chart === 1 && !rate && (
@@ -725,8 +731,16 @@ function Overview(props: View & { charts: boolean }) {
             <IndustryMix save={save} years={years} />
           ))}
         <Note>
-          人口は軌道拠点を含む居住者数です。GDPは30日分の付加価値を年換算します。実質額は財と8種のサービスを世界の前年の平均価格で（連鎖方式）、研究・大学支出と商業・運輸の付加価値を各拠点のCPIで評価します。人口は約1年前の記録と比較します。
-          {props.averaged ? annualNote : recentNote}
+          人口は軌道拠点を含む居住者数です。
+          {charts
+            ? 'GDPは年内の決算の付加価値を合計します。'
+            : 'GDPは30日分の付加価値を年換算します。'}
+          実質額は財と8種のサービスを世界の前年の平均価格で（連鎖方式）、研究・大学支出と商業・運輸の付加価値を各拠点のCPIで評価します。人口は約1年前の記録と比較します。
+          {charts
+            ? 'GDP・物価の前年比は集計済みの暦年同士で比較します。'
+            : props.averaged
+              ? annualNote
+              : recentNote}
           {priceNote}
           {baseNote}
         </Note>
@@ -1168,6 +1182,7 @@ function TradeHistory({ save, years }: View) {
       })
     }
     if (
+      !save.annualView &&
       w.bodyAccounts &&
       w.accountsDay != null &&
       w.accountsDay > START_DAY &&
@@ -1189,7 +1204,7 @@ function TradeHistory({ save, years }: View) {
         rows={rows}
         lines={tradeLines}
         rate={false}
-        title="国際貿易額の推移（年換算・Cr）"
+        title="国際貿易額の推移（年計・Cr）"
       />
       <Note>
         各天体の国際輸出額を合計します。輸入額や関税は加算せず、1回の取引を一度だけ数えます。

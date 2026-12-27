@@ -115,7 +115,7 @@ it('sends site ledgers only with the requested region and refreshes averages on 
   expect(world.ground.transit).toHaveLength(2)
 })
 
-it('keeps the rolling figure when older monthly samples are thinned to annual records', () => {
+it('keeps regional flows for the calendar year when compacting old monthly samples', () => {
   const w = createWorld(2026)
   const b = w.bases.b0
   const key = regionKey(b.ownerId, b.bodyId)
@@ -134,5 +134,7 @@ it('keeps the rolling figure when older monthly samples are thinned to annual re
     (s) => s.day >= yearStart(2032) && s.day < yearStart(2033),
   )
   expect(old).toHaveLength(1)
-  expect(old[0].regions![key][5]).toBeCloseTo(6.5 * products[0].price)
+  expect(old[0].regions![key][5]).toBeCloseTo(
+    (12 + 13 + 14 + 15) * products[0].price,
+  )
 })
