@@ -1,3 +1,4 @@
+import { OrbitalColony } from './OrbitalColony'
 import { LocalLevels } from './Services'
 import { Demography } from './Demography'
 import { Frontier } from './Frontier'
@@ -397,6 +398,7 @@ export function Settlement({
             <b>{pct(p.utilization)}</b>
           </div>
         </div>
+        <OrbitalColony w={w} b={b} />
         <Movement w={w} b={b} />
         <Living bases={[b]} rate={w.usdPerCr ?? 1} />
       </Part>

@@ -216,3 +216,7 @@
 関連コード: `src/App.tsx`、`src/ui/navigation.ts`、`src/ui/briefing.ts`、`src/ui/Pages.tsx`、`src/ui/Part.tsx`、`src/ui/credits.ts`、`src/ui/LineChart.tsx`、`src/sim/living.ts`、`src/sim/observation.ts`、`src/worker/periods.ts`
 
 実装メモ: [経済と観測](../observation.md)、[画面の読みやすさ](../ui-readability.md)
+
+## 軌道コロニーの確認
+
+天体の拠点一覧に建設港ごとの稼働状態を表示する。建設港の「詳細」→「概況」で軌道の人数・区画・在庫、累計の送電料・支出・資源節約量、補給便を確認できる。天体・国・世界の人口には軌道居住者を含め、建設港自体の人口とは別に表示する。

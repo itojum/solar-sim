@@ -1,6 +1,16 @@
 import { empty, resources } from './core'
 import type { World } from './types'
 
+export function orbitResidents(w: World, bodyId?: string, ownerId?: string) {
+  let count = 0
+  for (const id in w.orbitalDepots) {
+    const d = w.orbitalDepots[id]
+    if ((!bodyId || d.bodyId === bodyId) && (!ownerId || d.ownerId === ownerId))
+      count += d.habitat?.people ?? 0
+  }
+  return count
+}
+
 // Sparse records keep monthly polling independent of how many celestial
 // bodies exist. In a recorded sample a missing key means zero residents.
 export function bodyPopulation(world: World) {
@@ -9,6 +19,11 @@ export function bodyPopulation(world: World) {
     const b = world.bases[id]
     if (b.population > 0 && b.status !== 'abandoned')
       residents[b.bodyId] = (residents[b.bodyId] || 0) + b.population
+  }
+  for (const id in world.orbitalDepots) {
+    const d = world.orbitalDepots[id]
+    if (d.habitat?.people)
+      residents[d.bodyId] = (residents[d.bodyId] ?? 0) + d.habitat.people
   }
   for (const id in residents) residents[id] = Math.round(residents[id])
   return residents
@@ -22,7 +37,7 @@ export function bodySummary(w: World, id: string) {
   const stock = empty(),
     capacity = empty(),
     balance = empty()
-  let residents = 0,
+  let residents = orbitResidents(w, id),
     visitors = 0,
     production = 0,
     units = 0
@@ -94,12 +109,12 @@ export function bodySummary(w: World, id: string) {
 // Shares use the same aggregate game units as the production/flow views.
 // Only completed inter-body deliveries contribute to freight.
 export function systemShares(w: World, id: string) {
-  let people = 0,
+  let people = orbitResidents(w),
     production = 0,
     departures = 0,
     arrivals = 0,
     total = 0,
-    local = 0,
+    local = orbitResidents(w, id),
     output = 0
   for (const b of Object.values(w.bases)) {
     if (b.status === 'abandoned') continue
