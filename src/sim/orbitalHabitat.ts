@@ -74,11 +74,12 @@ export function staffOrbit(w: World, p: Base, offer: OrbitJobs) {
     f.budget.reserves < target * offer.wage
   )
     return false
-  const ring = newRing(
-    Math.max(target, old ? ringSeats(old.ring) : 0),
-    p.id,
-    tech.life,
-  )
+  const seats = Math.max(target, old ? ringSeats(old.ring) : 0)
+  const ring = newRing(seats, p.id, tech.life)
+  // Round material orders up to the next hundredth of a unit. In
+  // particular 30 * 0.36 / 0.36 would otherwise floor to 29 seats.
+  ring.structure = Math.ceil(seats * 48) / 100
+  ring.shielding = Math.ceil(seats * 36) / 100
   const cost = Math.max(
     0,
     ring.structure +

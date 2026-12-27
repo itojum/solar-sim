@@ -65,9 +65,9 @@ it('builds, pays from measured savings, expands, then returns people when the bu
   expect(d.habitat!.people).toBe(10)
   const copy = structuredClone(w)
   layOutWorld(copy)
-  for (const world of [w, copy]) for (let i = 0; i < 8; i++) month(world)
+  for (const world of [w, copy]) for (let i = 0; i < 18; i++) month(world)
   expect(d.colony!.sales).toBeGreaterThan(0)
-  expect(d.colony!.peak).toBeGreaterThan(10)
+  expect(d.colony!.peak).toBe(50)
   expect(copy.orbitalDepots).toEqual(w.orbitalDepots)
   expect(copy.bases.b0.orbitalLink).toEqual(p.orbitalLink)
   p.businesses!.太陽光パネル群.state = '閉鎖'
