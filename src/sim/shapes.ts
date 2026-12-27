@@ -86,10 +86,6 @@ export function layOutDemography(x: Demography): Demography {
   const full: Full<Demography> = {
     groundMove: x.groundMove,
     ages: x.ages,
-    workYears: x.workYears,
-    pensionOrigins: x.pensionOrigins,
-    pensionClaim: x.pensionClaim,
-    pensionSupport: x.pensionSupport,
     hazards: x.hazards,
     lifeExpectancy: x.lifeExpectancy,
     healthyLife: x.healthyLife,
@@ -115,6 +111,11 @@ export function layOutDemography(x: Demography): Demography {
     transition: x.transition,
     prosperity: x.prosperity,
     strain: x.strain,
+    // First landing adds these in this order after JSON omits undefined keys.
+    workYears: x.workYears,
+    pensionOrigins: x.pensionOrigins,
+    pensionClaim: x.pensionClaim,
+    pensionSupport: x.pensionSupport,
   }
   return full
 }
