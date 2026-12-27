@@ -268,6 +268,7 @@ export function BusinessDetail({
   const outputs = factoryItems(name)
   const supply = b.mineAgreements?.[outputs[0]]
   const stored = b.oreLots?.[outputs[0]]
+  const contracts = name === 'オフィス' ? b.businessOffice : undefined
   const office = name === '商社' ? b.office?.last : undefined
   const loan =
     office &&
@@ -412,7 +413,7 @@ export function BusinessDetail({
             定員は全稼働時の雇用枠です。
             {school
               ? '公的研究費、設備枠、現地の研究資格者数が大学と研究所の定員を制約します。'
-              : localService
+              : localService || contracts
                 ? '受注見込みと週の労働時間から定員を決めます。'
                 : yard
                   ? '造船所は基本2人に受注残1件ごとに8人、直近の売上または再開見積もりがあればさらに8人を加え、施設レベルと効率レベルに応じた人員比率を掛けます。'
@@ -490,6 +491,30 @@ export function BusinessDetail({
             />{' '}
             <b>{money(credit)}</b>
           </span>
+        )}
+        {contracts && (
+          <>
+            <span>
+              業務受託能力（直近30日） <b>{money(contracts.capacity)}</b>
+            </span>
+            <span>
+              域内受託額（直近30日）{' '}
+              <b>{money(contracts.sales - contracts.remoteSales)}</b>
+            </span>
+            <span>
+              遠隔受託額（直近30日） <b>{money(contracts.remoteSales)}</b>
+            </span>
+            <span>
+              うち海外売上（直近30日） <b>{money(contracts.exports)}</b>
+            </span>
+            <span>
+              拠点の製造業の発注額（直近30日） <b>{money(contracts.demand)}</b>
+            </span>
+            <span>
+              他拠点への外注額（直近30日）{' '}
+              <b>{money(contracts.remotePurchases)}</b>
+            </span>
+          </>
         )}
         {office && (
           <>
@@ -656,12 +681,19 @@ export function BusinessDetail({
               '家計から受けた注文のうち、人員と労働時間で提供できた分だけが売上になります。提供できなかったサービスは翌月に繰り越しません。'}
             {school &&
               '運営に必要な給与と電力・電子部品の費用を政府から受け取ります。大学の教育で一般労働者から熟練工、技術者、研究者へ資格を取得できます。'}
-            {!school && !yard && !localService && !outputs.length && (
-              <>
-                物資を保管する施設です。
-                共用施設は売上を計上せず、設備費は維持費のみです。
-              </>
-            )}
+            {name === 'オフィス' &&
+              '製造業から法律・会計・設計・広告などの業務を受託します。地元の注文に対応した後、通信環境と往復の通信時間に応じて他拠点の業務も引き受けます。'}
+            {!school &&
+              !yard &&
+              !localService &&
+              name !== 'オフィス' &&
+              name !== '商社' &&
+              !outputs.length && (
+                <>
+                  物資を保管する施設です。
+                  共用施設は売上を計上せず、設備費は維持費のみです。
+                </>
+              )}
             {!!outputs.length &&
               '自家消費分を含む引き渡し済みの販売分だけを計上します。未販売分は製造原価で保有し、販売時に平均原価で費用化します。廃棄・滅失は売上を生まず、費用になります。'}
           </>
@@ -1112,11 +1144,15 @@ export function Businesses({
                                     : '艦船の建造'
                                   : academic(name)
                                     ? '研究・高等教育'
-                                    : isService(name)
-                                      ? '地域サービス'
-                                      : factoryItems(name)
-                                          .map((i) => products[i].name)
-                                          .join('・') || '保管・整備'}
+                                    : name === 'オフィス'
+                                      ? '企業向けサービス'
+                                      : name === '商社'
+                                        ? '貿易事務'
+                                        : isService(name)
+                                          ? '地域サービス'
+                                          : factoryItems(name)
+                                              .map((i) => products[i].name)
+                                              .join('・') || '保管・整備'}
                               </small>
                             </td>
                             {multiple && (

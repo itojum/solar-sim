@@ -1,3 +1,4 @@
+import { deductOfficeInputs } from './businessOffice'
 import { services } from './services'
 import { partsAtHand } from './dockParts'
 import { START_DAY, YEAR, resources } from './core'
@@ -142,7 +143,20 @@ export function reconcile(w: World, prices: ReturnType<typeof realPrices>) {
     // Earned operating income is valued at production prices on all completed
     // lots, even when the firm's cash book still carries them at historical cost.
     // Unstaffed and common installations are included as well.
-    let output = research
+    const office = b.businessOffice,
+      infra = b.infrastructure
+    if (office) {
+      deductOfficeInputs(b)
+      v[5] += office.outputVolume * prices.trade
+      v[3] -= office.inputVolume * prices.trade
+      if (books?.オフィス) books.オフィス.valueAdded = office.sales
+    }
+    if (infra) v[11] += infra.publicUnits * prices.infrastructure
+    let output =
+      research +
+      (infra?.publicCost ?? 0) +
+      (office?.sales ?? 0) -
+      (office?.purchases ?? 0)
     for (let i = 0; i < 40; i++)
       output += (p.made[i] - p.inputs[i]) * p.price[i]
     if (b.serviceMarket)

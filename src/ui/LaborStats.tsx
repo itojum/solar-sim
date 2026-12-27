@@ -1,3 +1,4 @@
+import { InfrastructurePanel } from './InfrastructurePanel'
 import { OccupationPanel, OccupationHistory } from './OccupationPanel'
 import { Note } from './Note'
 import { HouseholdPanel } from './HouseholdPanel'
@@ -237,6 +238,7 @@ export function LaborStats({ save, bases, id, part }: Props) {
       {part !== 'statistics' && <OccupationPanel bases={bases} rate={rate} />}
       {part !== 'statistics' && (
         <Part name="家計">
+          <InfrastructurePanel bases={bases} rate={rate} />
           {bases.some((b) => b.households && !b.unmanned) ? (
             <HouseholdPanel bases={bases} rate={rate} />
           ) : (

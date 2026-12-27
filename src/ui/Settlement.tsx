@@ -20,7 +20,7 @@ import type { Save } from '../worker/types'
 import { industrialDemand, industrySummary } from '../sim/industry'
 import { habitatLimit, usableCapacity } from '../sim/habitat'
 import { supportLimits } from '../sim/support'
-import { foodOutlook } from '../sim/spoilage'
+import { foodOutlook, localShelfLife } from '../sim/spoilage'
 import { START_DAY, YEAR, resources, resourceNames } from '../sim/core'
 import { upkeepFactor } from '../sim/vintage'
 import { statusNames, canExport, canGrow, canTour } from '../sim/stability'
@@ -190,7 +190,7 @@ function LifeSupport({ save, base: b }: Subject) {
                 daily > 0
                   ? daysLeft(
                       r === 'food'
-                        ? foodOutlook(stock, daily).days
+                        ? foodOutlook(stock, daily, localShelfLife(b)).days
                         : stock / daily,
                       1,
                     )

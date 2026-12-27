@@ -1,3 +1,4 @@
+import { openOfficeBook } from './businessOffice'
 import { START_DAY } from './core'
 import { settleBasics, reviewBasics } from './basicFacilities'
 import { reinvest, reviewFactories } from './industrialPolicy'
@@ -305,6 +306,7 @@ export function reviewRegionalFirms(
   market.fundDividends = undefined
   market.dividends = 0
   for (const b of sites) {
+    openOfficeBook(b)
     b.subsidy = 0
     market.repairs.used += b.repairs?.used ?? 0
     const local = materialBills(b)
@@ -335,6 +337,7 @@ export function reviewRegionalFirms(
       if (!branches) continue
       const x = market.businesses[name]
       if (
+        name === 'オフィス' ||
         name === '商社' ||
         isService(name) ||
         name === '大学' ||

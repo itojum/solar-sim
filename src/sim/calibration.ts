@@ -151,6 +151,28 @@ export function calibrateOpening(w: World, coldStep?: (w: World) => void) {
     if (target.labor) target.labor.payroll = target.labor.incomeTax = 0
     target.businesses = b.businesses
     target.enterpriseStock = b.enterpriseStock
+    if (b.businessOffice)
+      target.businessOffice = {
+        ...b.businessOffice,
+        remoteSales: 0,
+        remotePurchases: 0,
+        sales: 0,
+        purchases: 0,
+        imports: 0,
+        exports: 0,
+        inputVolume: 0,
+        outputVolume: 0,
+      }
+    if (b.infrastructure)
+      target.infrastructure = {
+        ...b.infrastructure,
+        settled: false,
+        publicCost: 0,
+        privateCost: 0,
+        publicUnits: 0,
+        privateUnits: 0,
+        investment: 0,
+      }
     target.serviceMarket = b.serviceMarket
     if (target.serviceMarket)
       for (const m of Object.values(target.serviceMarket)) {
