@@ -30,18 +30,29 @@ export function populationTotals(bases: Base[]) {
   }
 }
 // Passenger lines whose home port is in view, and people waiting for a bed.
-function passengerLines(bases: Base[]) {
+function passengerLines(bases: Base[], w: World, ids: Set<string>) {
+  const sailing = new Map<string, number>()
+  let aboard = 0
+  for (const id in w.ships) {
+    const s = w.ships[id]
+    if (s.berths === undefined || !s.originId || !ids.has(s.originId)) continue
+    aboard += s.passengers
+    sailing.set(s.originId, (sailing.get(s.originId) ?? 0) + s.berths)
+  }
   let seats = 0,
     ports = 0,
     waiting = 0
   for (const b of bases) {
     waiting += b.waiting ?? 0
     if (!b.liners) continue
-    const fleet = b.liners.away.reduce((n, a) => n + a.seats, b.liners.seats)
+    const fleet = b.liners.away.reduce(
+      (n, a) => n + a.seats,
+      b.liners.seats + (sailing.get(b.id) ?? 0),
+    )
     if (fleet >= 1) ports++
     seats += fleet
   }
-  return { seats, ports, waiting }
+  return { seats, ports, waiting, aboard }
 }
 export function Demography({ bases, w }: { bases: Base[]; w: World }) {
   const { ages, flow, periods, population } = populationTotals(bases)
@@ -63,12 +74,8 @@ export function Demography({ bases, w }: { bases: Base[]; w: World }) {
     })
     .sort((a, b) => b.people - a.people)
   const city = (b: Base) => w.factions[b.ownerId].name + '・' + b.name
-  const lines = passengerLines(bases)
-  let aboard = 0
-  for (const id in w.ships) {
-    const s = w.ships[id]
-    if (s.berths !== undefined && ids.has(s.originId!)) aboard += s.passengers
-  }
+  const lines = passengerLines(bases, w, ids)
+  const { aboard } = lines
   const cohorts = Array<number>(21).fill(0)
   let life = 0,
     healthy = 0,
@@ -245,7 +252,7 @@ export function Demography({ bases, w }: { bases: Base[]; w: World }) {
           <div>
             <Term
               name="移民航路の座席"
-              tip="ほかの天体へ移住者を運ぶ民間の客船の定員です。船は投資家の出資で造り、繰り返し使います。建造中と帰路の船を含みます。"
+              tip="ほかの天体へ移住者を運ぶ民間の客船の定員です。船は投資家の出資で造り、繰り返し使います。建造中、出航待ち、航行中、帰路の船を含み、消耗分を差し引きます。"
             />
             <b>{amount(lines.seats)}席</b>
             <small>{lines.ports}か所の港の合計</small>
