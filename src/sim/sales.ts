@@ -114,6 +114,7 @@ function output(n: number) {
 // legacy public reserves remain in the physical store, never in this ledger.
 // Record the cost of the actual deliveries, not the value of this month's
 // output. Intermediate withdrawals and sales to exporters are deliveries too.
+type Receipts = Map<Base, number>
 export function sellOutput(b: Base, name: string, items: readonly number[]) {
   const branches = firmBranches(b, name)
   if (!branches) return localOutput(b, name, items)
@@ -124,12 +125,15 @@ export function sellOutput(b: Base, name: string, items: readonly number[]) {
     soldCost: 0,
     inventory: 0,
     transit: 0,
+    receipts: undefined as Receipts | undefined,
     stockChange: 0,
     cost: 0,
   }
   for (const { site, shop } of branches) {
     const sales = localOutput(site, name, items)
     recordSales(shop, sales)
+    if (sales.receipts)
+      (total.receipts ??= new Map()).set(site, sales.receipts.get(site)!)
     total.revenue += sales.revenue
     total.soldCost += sales.soldCost
     total.inventory += sales.inventory
@@ -153,6 +157,7 @@ function localOutput(b: Base, name: string, items: readonly number[]) {
     opening = 0,
     transit = 0,
     writeOff = 0
+  let received = 0
   let madeCost = 0
   for (const i of items)
     madeCost += output(p.made[i]) * (p.productionCost?.[i] ?? p.price[i])
@@ -187,6 +192,7 @@ function localOutput(b: Base, name: string, items: readonly number[]) {
     if (ledger.loaded?.[i] || ledger.landed?.[i]) {
       const spoken = Math.min(units, local + ledger.shipped[i])
       const cargo = settleCargo(ledger, i, empty ? 0 : units - spoken, average)!
+      received += cargo.sold * price
       revenue += cargo.sold * price
       soldCost += cargo.cost
       sent = cargo.sent
@@ -221,6 +227,7 @@ function localOutput(b: Base, name: string, items: readonly number[]) {
     soldCost,
     inventory,
     transit,
+    receipts: received > 0 ? new Map([[b, received]]) : undefined,
     stockChange: inventory - opening,
     cost: soldCost + writeOff + (active ? 0 : wages),
   }

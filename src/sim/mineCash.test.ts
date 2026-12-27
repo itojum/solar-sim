@@ -1,6 +1,14 @@
 import { expect, it } from 'vitest'
 import { close, settleCash } from './business'
-import { advanceCargo, openBank } from './credit'
+import {
+  advanceCargo,
+  creditMonth,
+  openBank,
+  fundUntilPayment,
+  withLoanIndex,
+  repayCargo,
+  turnoverLimit,
+} from './credit'
 import { START_DAY } from './core'
 import { economy } from './economy'
 import { createWorld, step } from './index'
@@ -8,7 +16,9 @@ import { settleMerchants } from './invoices'
 import { displaced, shortage, type Port } from './portQuotes'
 import { forfeit, recordSales } from './sales'
 import { layOutBusiness } from './shapes'
-import type { Business } from './types'
+import { reviewFactories } from './industrialPolicy'
+import { paymentPlan } from './paymentPlan'
+import type { Business, Ship } from './types'
 
 const copper = 9
 const mine = '銅鉱山'
@@ -38,6 +48,7 @@ const sales = (transit: number) => ({
   soldCost: 0,
   inventory: transit,
   transit,
+  receipts: undefined,
   stockChange: 0,
   cost: 0,
 })
@@ -82,7 +93,8 @@ it('lends on ordered goods at the quay, but not on goods nobody wants', () => {
   p.inquiries = Array(15).fill(0)
   advanceCargo(b, f, mine, x, 0)
   expect(x.reserves).toBe(0)
-  p.inquiries[copper] = 30
+  // Ten units per month make a thirty-unit shipment.
+  p.inquiries[copper] = 10
   advanceCargo(b, f, mine, x, 0)
   expect(x.reserves).toBeCloseTo(0.5 * 30 * 4, 8)
   // Orders that lapse do not take this month's wages away.
@@ -195,4 +207,318 @@ it('replaces only paid local use above safe stock and deducts incoming orders', 
   expect(shortage(b, 15, 3)).toBe(2)
   p.stock[15] = 679
   expect(displaced(b, 15)).toBe(0)
+})
+
+it('caps quay advances at the lesser of producer stock and physical stock', () => {
+  const { b, f, x, bank } = town({ payroll: 1e9 })
+  const p = b.plant
+  const held = row()
+  b.enterpriseStock = { quantity: held, value: row(), shipped: row() }
+  p.afloat = row()
+  p.inquiries = row()
+  b.supplyOrders = row()
+  p.price[copper] = 4
+  p.stock[copper] = 100
+  held[copper] = 70
+  b.supplyOrders[copper] = 5
+  p.inquiries[copper] = 10
+  const cash = bank.cash
+  advanceCargo(b, f, mine, x, 0)
+  expect(x.advanced).toBe(70)
+  p.inquiries[copper] = 100
+  p.stock[copper] = 50
+  advanceCargo(b, f, mine, x, 0)
+  expect(x.advanced).toBe(100)
+  p.stock[copper] = 100
+  advanceCargo(b, f, mine, x, 0)
+  expect(x.advanced).toBe(140)
+  expect(cash - bank.cash).toBeCloseTo(140)
+  expect(x.reserves).toBe(140)
+})
+
+function voyage(days: number) {
+  const t = town({ payroll: 100, reserves: 20 })
+  const { w, b, f } = t
+  const p = b.plant
+  p.inquiries = row()
+  b.supplyOrders = row()
+  p.used[copper] = p.made[copper] = 0
+  p.spoiled = p.unpaid = undefined
+  p.salePrice![copper] = 10
+  const ledger = {
+    quantity: row(),
+    value: row(),
+    shipped: row(),
+    landed: row(),
+    paid: row(),
+    aboard: row(),
+    transit: row(),
+    transitValue: row(),
+  }
+  b.enterpriseStock = ledger
+  ledger.aboard[copper] = ledger.transit[copper] = 100
+  ledger.transitValue[copper] = 500
+  w.ships = {
+    cargo: {
+      originId: b.id,
+      route: { arrive: w.day + days },
+      contract: { item: copper, goodsCr: 1000, seller: f.id },
+    } as Ship,
+  }
+  w.lines = {}
+  return {
+    ...t,
+    ledger,
+    draw: () => withLoanIndex(() => fundUntilPayment(b, f), w),
+  }
+}
+
+it.each([
+  [30, 80],
+  [31, 180],
+  [90, 280],
+  [300, 700],
+])('funds the gap to a delivery in %i days only once', (days, expected) => {
+  const { draw, x, bank } = voyage(days)
+  draw()
+  draw()
+  expect(x.advanced).toBe(expected)
+  expect(x.reserves).toBe(20 + expected)
+  expect(bank.loans).toBe(expected)
+  expect(bank.cash).toBe(1e6 - expected)
+  expect(bank.book).toHaveLength(1)
+})
+
+it('uses the earliest eligible parcel and rebuilds the schedule on reload', () => {
+  const { w, b, f, x, draw } = voyage(180)
+  w.ships.soon = {
+    originId: b.id,
+    route: { arrive: w.day + 55 },
+    parcels: [{ contract: { item: copper, goodsCr: 100 } }],
+  } as Ship
+  w.ships.resale = {
+    originId: b.id,
+    route: { arrive: w.day + 1 },
+    contract: { item: copper, goodsCr: 900, resale: true },
+  } as Ship
+  const saved = JSON.parse(JSON.stringify(w)) as typeof w
+  draw()
+  withLoanIndex(
+    () => fundUntilPayment(saved.bases[b.id], saved.factions[f.id]),
+    saved,
+  )
+  expect(x.advanced).toBe(180)
+  expect(saved.factions[f.id].bank!.book).toEqual(f.bank!.book)
+})
+
+it('finances unmade goods only for an active dated order and does not pledge stock twice', () => {
+  const { w, b, x, draw, ledger } = voyage(30)
+  w.ships = {}
+  x.payroll = 10000
+  x.reserves = 0
+  b.plant.price[copper] = 8
+  b.supplyOrders![copper] = 100
+  b.plant.stock[copper] = 40
+  ledger.quantity[copper] = 40
+  w.lines = {
+    line: { from: b.id, to: 'b1', cycle: 120 },
+  } as unknown as typeof w.lines
+  w.agreements = {
+    line: {
+      from: b.id,
+      to: 'b1',
+      item: copper,
+      state: '有効',
+      quantity: 100,
+      interval: 30,
+      unitPrice: 4,
+      expires: w.day + 360,
+      next: w.day + 30,
+      seller: b.ownerId,
+      buyer: w.bases.b1.ownerId,
+    },
+  } as unknown as typeof w.agreements
+  expect(paymentPlan(w).get(b)?.get(copper)?.days).toBe(90)
+  w.agreements!.line.reprice = true
+  draw()
+  expect(x.advanced).toBeUndefined()
+  w.agreements!.line.reprice = false
+  draw()
+  expect(x.advanced).toBe(40 * 8 * 0.5 + 60 * 4 * 0.25)
+})
+
+it('sweeps only accepted cargo revenue even if the remaining shipment covers the loan', () => {
+  const { w, b, x, f, draw, ledger, bank } = voyage(90)
+  draw()
+  b.factories = [mine]
+  x.reserves = 1e12
+  ledger.landed[copper] = 20
+  ledger.paid[copper] = 12
+  const pending: Array<() => void> = []
+  reviewFactories(w, b, f, pending, {})
+  for (const finish of pending) finish()
+  expect(x.revenue).toBe(120)
+  expect(x.advanced).toBe(160)
+  expect(bank.loans).toBe(160)
+  expect(bank.cash).toBe(1e6 - 160)
+  expect(ledger.transit[copper]).toBe(80)
+})
+
+it('protects wages and never collects more than cash or principal', () => {
+  const { b, x, f, draw, bank } = voyage(90)
+  draw()
+  x.reserves = 30
+  x.arrears = 10
+  repayCargo(b, f, mine, x, 500)
+  expect(bank.loans).toBe(280)
+  x.arrears = 0
+  repayCargo(b, f, mine, x, 500)
+  expect(x.reserves).toBe(0)
+  expect(bank.loans).toBe(250)
+  x.reserves = 1000
+  repayCargo(b, f, mine, x, 500)
+  expect(x.advanced).toBeUndefined()
+  expect(bank.cash).toBe(1e6)
+  expect(x.reserves).toBe(750)
+})
+
+function waitingMine() {
+  const t = voyage(60)
+  const { w, x, b, ledger } = t
+  w.ships = {}
+  ledger.transit[copper] = ledger.aboard[copper] = 0
+  ledger.quantity[copper] = b.plant.stock[copper] = 10
+  b.plant.price[copper] = 4
+  b.plant.inquiries![copper] = 5
+  x.turnoverTrend = 150
+  x.earningsTrend = 12
+  return t
+}
+
+it('bridges loading and transit on past sales without booking a sale', () => {
+  const { w, b, x, bank, draw } = waitingMine()
+  const before = x.revenue
+  expect(paymentPlan(w).get(b)?.get(copper)?.days).toBe(180)
+  draw()
+  draw()
+  expect(x.advanced).toBe(20 + 3 * 150)
+  expect(x.reserves).toBe(490)
+  expect(x.revenue).toBe(before)
+  expect(bank.loans).toBe(470)
+  expect(bank.book).toHaveLength(1)
+  expect(bank.cash).toBe(1e6 - 470)
+})
+
+it('uses the next sailing and recorded trip to limit a speculative draw', () => {
+  const { w, b, x, draw } = waitingMine()
+  w.lines = {
+    line: {
+      from: b.id,
+      to: 'b1',
+      item: copper,
+      start: w.day - 90,
+      last: w.day - 30,
+      interval: 60,
+      quantity: 10,
+      trips: 2,
+      profit: 1,
+      misses: 0,
+      cycle: 120,
+      next: w.day + 30,
+      seller: b.ownerId,
+      buyer: w.bases.b1.ownerId,
+    },
+  }
+  draw()
+  expect(x.advanced).toBe(280)
+  expect(x.reserves).toBe(300)
+})
+
+it('reduces credit with losses and arrears and excludes impaired borrowers', () => {
+  const { x, draw } = waitingMine()
+  expect(turnoverLimit(x)).toBe(450)
+  x.losses = 3
+  expect(turnoverLimit(x)).toBe(150)
+  x.delinquent = 1
+  expect(turnoverLimit(x)).toBe(75)
+  x.delinquent = 3
+  draw()
+  expect(x.advanced).toBeUndefined()
+  x.delinquent = 0
+  x.losses = 9
+  expect(turnoverLimit(x)).toBe(0)
+  x.losses = 0
+  x.badDebt = 10
+  draw()
+  expect(x.advanced).toBeUndefined()
+})
+
+it('requires actual export exposure, a sales history and a solvent lender', () => {
+  const { b, f, x, bank, draw, ledger } = waitingMine()
+  x.turnoverTrend = undefined
+  draw()
+  expect(x.advanced).toBeUndefined()
+  x.turnoverTrend = 150
+  bank.crisis = true
+  draw()
+  expect(x.advanced).toBeUndefined()
+  bank.crisis = false
+  ledger.quantity[copper] = 0
+  draw()
+  advanceCargo(b, f, mine, x, 0)
+  expect(x.advanced).toBeUndefined()
+  ledger.quantity[copper] = 10
+  b.plant.inquiries![copper] = 0
+  draw()
+  advanceCargo(b, f, mine, x, 0)
+  expect(bank.loans).toBe(0)
+})
+
+it('limits the outstanding export loan across repeated draws without recalling it on an equity drop', () => {
+  const { x, draw, bank } = waitingMine()
+  bank.equity = 1000
+  draw()
+  expect(x.advanced).toBe(250)
+  x.reserves = 0
+  draw()
+  expect(bank.loans).toBe(250)
+  bank.equity = 500
+  x.reserves = 200
+  draw()
+  expect(x.reserves).toBe(200)
+  expect(bank.loans).toBe(250)
+  expect(bank.book).toHaveLength(1)
+})
+
+it('protects overdue and current wages when the limit falls', () => {
+  const { b, f, x, draw, bank } = waitingMine()
+  draw()
+  const loan = bank.book[0]
+  x.turnoverTrend = 0
+  x.arrears = 40
+  x.reserves = 145
+  advanceCargo(b, f, mine, x, 0)
+  expect(x.reserves).toBe(140)
+  expect(loan.balance).toBe(465)
+})
+
+it('clears a missed payment on full interest even below the original credit limit', () => {
+  const { w, x, draw, bank } = waitingMine()
+  draw()
+  const loan = bank.book[0]
+  x.turnoverTrend = 0
+  w.day = START_DAY
+  x.reserves = 0
+  creditMonth(w)
+  expect(loan.missed).toBe(1)
+  w.day += 90
+  for (let n = 0; n < 4; n++) {
+    x.reserves = 100
+    creditMonth(w)
+    expect(loan.missed).toBe(0)
+    expect(x.reserves).toBeLessThan(100)
+    w.day += 90
+  }
+  expect(bank.book).toContain(loan)
+  expect(x.advanced).toBe(470)
 })

@@ -1,0 +1,111 @@
+import type { Contract } from './commerce'
+import { cargoMonths } from './exports'
+import type { Base, World } from './types'
+
+// A fresh ledger for one closing. Prefer scheduled receipts to estimates.
+// Amounts already in transit and unfilled orders are separate collateral.
+export type Payment = {
+  deposit?: number
+  waiting?: boolean
+  days: number
+  afloat: number
+  ordered: number
+  price: number
+}
+export function paymentPlan(w: World) {
+  const plan = new Map<Base, Map<number, Payment>>()
+  function entry(b: Base, i: number, days: number) {
+    let port = plan.get(b)
+    if (!port) plan.set(b, (port = new Map()))
+    let row = port.get(i)
+    if (!row)
+      port.set(i, (row = { days, afloat: 0, ordered: 0, price: Infinity }))
+    row.days = Math.min(row.days, days)
+    return row
+  }
+  function invoice(b: Base, c: Contract, days: number) {
+    if (
+      c.resale ||
+      !(c.goodsCr && c.goodsCr > 0) ||
+      (c.seller && c.seller !== b.ownerId)
+    )
+      return
+    entry(b, c.item, days).afloat += Math.max(0, c.goodsCr - (c.prepaid ?? 0))
+  }
+  for (const id in w.ships) {
+    const s = w.ships[id]
+    const b = s.originId && w.bases[s.originId]
+    if (!b || !s.route || !(s.route.arrive > w.day)) continue
+    const days = s.route.arrive - w.day
+    if (s.contract) invoice(b, s.contract, days)
+    for (const parcel of s.parcels ?? []) invoice(b, parcel.contract, days)
+  }
+  for (const key in w.lines) {
+    const a = w.agreements?.[key],
+      line = w.lines[key]
+    if (
+      !a ||
+      !line.cycle ||
+      a.state !== '有効' ||
+      a.reprice ||
+      a.expires < Math.max(w.day, a.next) ||
+      a.interval <= 0
+    )
+      continue
+    const b = w.bases[a.from],
+      buyer = w.bases[a.to]
+    if (
+      !b?.supplyOrders?.[a.item] ||
+      !buyer ||
+      buyer.blockade ||
+      buyer.status === 'abandoned' ||
+      a.seller !== b.ownerId ||
+      a.buyer !== buyer.ownerId
+    )
+      continue
+    // The last round trip is known, the next transfer window is not.
+    const row = entry(b, a.item, Math.max(0, a.next - w.day) + line.cycle / 2)
+    row.ordered = Math.min(
+      b.supplyOrders[a.item],
+      row.ordered + (30 * a.quantity) / a.interval,
+    )
+    row.price = Math.min(row.price, a.unitPrice)
+    if (a.deposit) row.deposit = (row.deposit ?? 0) + a.deposit
+  }
+  // A merchant inquiry has no guaranteed departure or invoice. Budget one
+  // loading cycle and one provisional leg unless a known route gives a date.
+  for (const id in w.bases) {
+    const b = w.bases[id],
+      p = b.plant,
+      held = b.enterpriseStock?.quantity
+    if (!p || !held || b.blockade || b.unmanned) continue
+    for (let i = 0; i < held.length; i++) {
+      if (
+        !(held[i] > 0 && p.stock[i] > 0) ||
+        !((p.inquiries?.[i] ?? 0) > 0 || (b.supplyOrders?.[i] ?? 0) > 0) ||
+        plan.get(b)?.has(i)
+      )
+        continue
+      entry(b, i, 2 * cargoMonths * 30).waiting = true
+    }
+  }
+  for (const key in w.lines) {
+    const line = w.lines[key],
+      b = w.bases[line.from],
+      buyer = w.bases[line.to],
+      row = plan.get(b)?.get(line.item)
+    if (
+      !row?.waiting ||
+      !line.cycle ||
+      !buyer ||
+      buyer.blockade ||
+      buyer.status === 'abandoned' ||
+      line.seller !== b.ownerId ||
+      line.buyer !== buyer.ownerId
+    )
+      continue
+    const days = Math.max(0, line.next - w.day) + line.cycle / 2
+    row.days = Math.min(row.days, days)
+  }
+  return plan
+}

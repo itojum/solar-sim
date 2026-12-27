@@ -3,7 +3,7 @@ import { baseIndex, productionAreas } from './baseIndex'
 import { reviewNow } from './rotation'
 import { traceOrigins, type Mix } from './origins'
 import { receiveResale } from './resale'
-import { coverInventoryPayroll, withLoanIndex } from './credit'
+import { coverInventoryPayroll, fundUntilPayment, withLoanIndex } from './credit'
 import { deliver } from './sales'
 import { wearDeposits } from './ore'
 import { reclaimDurables } from './scrap'
@@ -352,7 +352,7 @@ function accumulate(
   }
 }
 export function productionMonth(w: World, cycle = 1) {
-  withLoanIndex(() => produce(w, cycle))
+  withLoanIndex(() => produce(w, cycle), w)
 }
 function produce(w: World, cycle: number) {
   fundAcademies(w)
@@ -411,6 +411,7 @@ function produce(w: World, cycle: number) {
       const automation = localTech(b, owner).automation
       if (reviewNow(b, w.day, cycle)) recruit(b, automation)
       else renewShifts(b, automation)
+      fundUntilPayment(b, owner)
       for (let i = 0; i < 5; i++) updateProductionCost(b, owner, i)
     }
     if (d) {

@@ -35,7 +35,11 @@ export function settleCash(b: Base, x: Business) {
   }
   // Owners are paid after the cash that has to last until ships at sea land,
   // and never out of what the bank advanced on them.
-  const spare = left - Math.max(x.advanced ?? 0, x.float ?? 0)
+  const spare =
+    left -
+    (x.customerFunds ?? 0) -
+    (x.merchantDue ?? 0) -
+    Math.max(x.advanced ?? 0, x.float ?? 0)
   const dividend = Math.max(
     0,
     Math.min(

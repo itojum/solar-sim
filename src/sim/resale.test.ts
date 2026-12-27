@@ -1,4 +1,5 @@
 import { expect, it, vi } from 'vitest'
+import * as haul from './haul'
 import * as duties from './tariff'
 import { coldWorld, relationKey } from './index'
 import { tariff } from './tariff'
@@ -279,4 +280,35 @@ it('orders a speculative cargo from another body only once and pays on receipt',
   arrivals(w)
   expect(b.plant.stock[item]).toBeCloseTo(quantity)
   expect(b.merchants).toBeCloseTo(-bill)
+})
+
+it('retries a voyage over 30 days for demand left after ground allocation', () => {
+  const { w, a, b, c } = setup()
+  b.bodyId = c.bodyId = 'moon'
+  invalidateBases(w)
+  b.plant.stock[item] = b.plant.target[item] = 1000
+  b.plant.price[item] = b.plant.unitCost![item] = 550
+  const route = haul.cargoRoute
+  const lookup = vi
+    .spyOn(haul, 'cargoRoute')
+    .mockImplementation((world, from, to) => {
+      const leg = route(world, from, to)
+      return leg ? { ...leg, arrive: world.day + 31 } : leg
+    })
+  try {
+    commerce(w)
+    const attempts = lookup.mock.calls.filter(
+      ([, from, to]) => from === a && to === c,
+    )
+    expect(attempts.length).toBe(2)
+    const ships = Object.values(w.ships).filter(
+      (s) =>
+        s.originId === a.id && s.targetId === c.id && s.contract?.item === item,
+    )
+    expect(ships).toHaveLength(1)
+    expect(ships[0].route!.arrive).toBe(w.day + 31)
+    expect(c.plant.stock[item]).toBeGreaterThan(0)
+  } finally {
+    lookup.mockRestore()
+  }
 })

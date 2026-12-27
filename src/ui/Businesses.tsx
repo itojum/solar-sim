@@ -1,3 +1,4 @@
+import { turnoverLimit } from '../sim/credit'
 import { pitShare } from '../sim/pitLines'
 import { dockHeld, dockTarget } from '../sim/dockParts'
 import { employmentProtected, specialistShare } from '../sim/employment'
@@ -242,6 +243,7 @@ export function BusinessDetail({
   const yard = name === '造船所'
   const inputs = new Set<number>()
   const outputs = factoryItems(name)
+  const credit = e && outputs.length ? turnoverLimit(e) : 0
   const summary = industrySummary(b, world.factions[b.ownerId])
   const wage = e?.jobs === 0 ? undefined : e?.wage
   const afterTax = e?.tax != null ? e.profit - e.tax : undefined
@@ -449,6 +451,42 @@ export function BusinessDetail({
         </div>
       </div>
       <div className="bizStaff">
+        {credit > 0 && (
+          <span>
+            <Term
+              name="輸出向け信用枠の上限"
+              tip="月間売上の移動平均と採算・滞納状況から算出する無担保分の上限です。出荷待ちの自社在庫や輸送中の積荷などがあるときに使えます。実際の追加借入額は、既存の借入残高や銀行の貸出余力にも左右されます。"
+            />{' '}
+            <b>{money(credit)}</b>
+          </span>
+        )}
+        {!!e?.customerFunds && (
+          <span>
+            <Term
+              name="輸出の前受金"
+              tip="契約と出荷の時点で買い手から受け取った未精算の代金です。検収前は売上や配当に含めず、未納分は返金します。"
+            />{' '}
+            <b>{money(e.customerFunds)}</b>
+          </span>
+        )}
+        {!!e?.merchantDue && (
+          <span>
+            <Term
+              name="商社への未返済額"
+              tip="買い手への精算時に出荷港の商社が立て替えた金額です。賃金支払い後に返済します。"
+            />{' '}
+            <b>{money(e.merchantDue)}</b>
+          </span>
+        )}
+        {!!e?.advanced && (
+          <span>
+            <Term
+              name="輸出向け運転資金の借入残高"
+              tip="次の入金までの給与・原料費などに充てる銀行借入です。積荷の代金を受け取ると、給与支払い後の残金から返済します。借入と元本返済は営業損益に含みません。"
+            />{' '}
+            <b>{money(e.advanced)}</b>
+          </span>
+        )}
         {b.businesses?.[name]?.valueAdded != null && (
           <span
             title="直近の生産額から中間投入額を控除。売れ残りも当期の生産に含みます。"
