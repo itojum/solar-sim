@@ -32,7 +32,8 @@ export function appeal(b: Base, room: number, terms = opportunities(b)) {
   const l = b.labor,
     households = b.households
   return (
-    terms.living +
+    terms.living -
+    30 * (b.housing?.burden ?? 0) +
     terms.wages +
     12 * clamp(room * 4, 1) +
     25 * clamp((l?.vacancyRate ?? 0) * 6, 1) -

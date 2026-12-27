@@ -1,3 +1,4 @@
+import { importRoom, fundImport, hold, release } from './importFunds'
 import { OrderBook, type PortOrders } from './orderBook'
 import { exportable } from './regionalPolicy'
 import { released, merchantOffer, shipResale, type ResaleBid } from './resale'
@@ -15,8 +16,9 @@ import {
   placeOrder,
   type Agreement,
 } from './agreements'
-import { credit, lineDemand, lineKey } from './lines'
+import { lineDemand, lineKey } from './lines'
 import {
+  relativeGrade,
   bidPrice,
   depletion,
   localFreight,
@@ -34,6 +36,7 @@ import { tariff } from './tariff'
 import type { World } from './types'
 
 export type GroundFlow = {
+  entryMargin?: number
   ordered: number[]
   unmet: number[]
   alternate: number[]
@@ -41,6 +44,7 @@ export type GroundFlow = {
   curtailed: number[]
 }
 type Parcel = {
+  escrow?: number
   item: number
   quantity: number
   invoice: number
@@ -133,6 +137,7 @@ export function groundArrivals(w: World) {
           )
         move(to, i, received)
       }
+      if (to) release(to, parcel)
       if (from && to)
         bookSale(
           w,
@@ -255,9 +260,7 @@ function quote(
   const freight = localFreight(from, to, i, ask)
   // Grade, duties and spoilage can only narrow this gap.
   if (ask + freight >= order.bid) return
-  const target = to.plant.quality?.[i] ?? 1
-  const grade =
-    target > 1 ? Math.min(1, (from.plant.quality?.[i] ?? 1) / target) : 1
+  const grade = relativeGrade(from, to, i)
   const days =
     from.ownerId === to.ownerId
       ? Math.max(depot.domesticDays, order.depot.domesticDays)
@@ -265,7 +268,7 @@ function quote(
   if (!Number.isFinite(days) || !(grade > 0)) return
   const yieldRatio = days <= 30 ? 1 : retention(i, days - 30)
   const floor = (ask + freight) / yieldRatio
-  const bid = order.bid * grade
+  const bid = order.bid * Math.min(1, grade)
   // A duty can only lower the bid. Fixed contracts must also cover
   // the floor and fit the pre-duty bid.
   if (
@@ -361,6 +364,8 @@ function capOrders(region: Region, resale: Map<Port, Map<number, ResaleBid>>) {
 }
 
 function sameTerms(a: Depot, b: Depot, i: number) {
+  // Freight on basic goods depends on both endpoints, even at equal bids.
+  if (i < 5) return false
   return (
     a.domesticDays === b.domesticDays &&
     a.foreignDays === b.foreignDays &&
@@ -537,7 +542,7 @@ export function groundMarket(
   w: World,
   contracts: Agreement[],
   incoming: Map<string, Float64Array>,
-  locked: Map<string, number>,
+  _locked: Map<string, number>,
   resales: Map<Port, Map<number, ResaleBid>> = new Map(),
   trySpace?: (
     to: Port,
@@ -554,9 +559,6 @@ export function groundMarket(
   }
   w.ground = state
   const trucks = new Map<string, GroundLoad>()
-  const funds = new Map<string, number>()
-  const demand = new Map<string, number>()
-  const liquidity = new Map<string, number>()
   const bodies = new Map<string, Region[]>()
   const regions: Region[] = []
   const nodes = new Map<string, Depot>()
@@ -617,32 +619,18 @@ export function groundMarket(
         depot.bids[i] = bid
       }
       region.sites.push(depot)
-      // Working cash available after wages, in addition to one national
-      // credit line. A large first order must not borrow against it twice.
-      let cash = 0
-      for (const key in b.businesses) {
-        const firm = b.businesses[key]
-        cash += Math.max(0, firm.reserves - (firm.payroll ?? 0))
-      }
-      liquidity.set(
-        b.ownerId,
-        (liquidity.get(b.ownerId) ?? credit(w, b)) + cash,
-      )
-      funds.set(
-        b.ownerId,
-        Math.max(0, liquidity.get(b.ownerId)! - (locked.get(b.ownerId) ?? 0)),
-      )
       remaining.set(b, row())
     }
     if (!region.sites.length) continue
     region.sites.sort((a, b) => stable(a.b.id, b.b.id))
     if (region.sites.length > 1) capOrders(region, resales)
-    let total = 0
-    for (const site of region.sites)
+    for (const site of region.sites) {
+      let total = 0
       for (let i = 0; i < products.length; i++)
         total += site.flow.ordered[i] * site.bids[i]
-    const id = region.sites[0].b.ownerId
-    demand.set(id, (demand.get(id) ?? 0) + total)
+      const cash = importRoom(w, site.b)
+      site.share = total > cash ? cash / total : 1
+    }
     regions.push(region)
     const body = region.sites[0].b.bodyId
     const list = bodies.get(body)
@@ -650,7 +638,7 @@ export function groundMarket(
     else bodies.set(body, [region])
   }
   // Only two or more surface ports can trade by land. Singletons still
-  // contribute to national credit, demand, industrial losses and ship orders.
+  // contribute to demand, industrial losses and ship orders.
   const markets: Region[][] = []
   for (const book of bodies.values()) {
     if (book.length === 1 && book[0].sites.length === 1) {
@@ -665,10 +653,6 @@ export function groundMarket(
     book.sort((a, b) => stable(a.sites[0].b.ownerId, b.sites[0].b.ownerId))
     for (const region of book)
       for (const depot of region.sites) {
-        const id = depot.b.ownerId,
-          total = demand.get(id)!,
-          cash = funds.get(id)!
-        depot.share = total > cash ? cash / total : 1
         if (depot.available || region.sites.length > 1)
           depot.processing = processingValue(depot.b)
       }
@@ -740,11 +724,7 @@ export function groundMarket(
         buyer = order.depot,
         from = seller.b,
         to = buyer.b
-      const reserved = locked.get(to.ownerId) ?? 0
-      const cash = Math.min(
-        funds.get(to.ownerId)!,
-        liquidity.get(to.ownerId)! - reserved,
-      )
+      const cash = importRoom(w, to)
       supply.left = Math.min(supply.left, released(w, from, i, stock(from, i)))
       let free = supply.left
       if (!terms && supply.use >= q.net) {
@@ -758,6 +738,18 @@ export function groundMarket(
       const limit =
         mass > 0 ? Math.min(seller.sent, buyer.received) / mass : Infinity
       const room = i < 5 ? to.reserves[resources[i]] - stock(to, i) : Infinity
+      // A closed desk can receive a proposal but cannot place an order.
+      // Keep only the best available lot, never book a hypothetical sale.
+      if (to.businesses?.商社?.state === '閉鎖') {
+        const volume = Math.min(free, order.left, limit, room, to.plant.used[i])
+        const margin = Math.min(order.bid, to.plant.price[i]) - q.landed
+        if (volume > 0 && margin > 0)
+          buyer.flow.entryMargin = Math.max(
+            buyer.flow.entryMargin ?? 0,
+            volume * margin,
+          )
+        return
+      }
       const amount = Math.min(
         free,
         order.left,
@@ -766,7 +758,8 @@ export function groundMarket(
         terms?.quantity ?? Infinity,
         room,
       )
-      if (!(amount > 0)) return
+      const arrive = w.day + Math.max(0, days - 30)
+      if (!(amount > 0) || !fundImport(w, to, amount * unit, arrive)) return
       supply.left -= amount
       order.left -= amount
       if (!terms && i >= 5) {
@@ -776,9 +769,6 @@ export function groundMarket(
       order.budget -= amount * unit
       seller.sent -= amount * mass
       buyer.received -= amount * mass
-      funds.set(to.ownerId, cash - amount * unit)
-      if (order.resale || days > 30)
-        locked.set(to.ownerId, reserved + amount * unit)
       if (from.ownerId !== to.ownerId) seller.flow.exports[i] += amount
       if (q.order.next > 1) buyer.flow.alternate[i] += amount
       const p = from.plant
@@ -818,7 +808,6 @@ export function groundMarket(
           !!order.resale,
         )
       } else {
-        const arrive = w.day + days - 30
         const key = from.id + '|' + to.id + '|' + arrive
         let load = trucks.get(key)
         if (!load) {
@@ -862,6 +851,7 @@ export function groundMarket(
             quantity: amount,
           }
         }
+        hold(to, parcel, parcel.invoice)
         load.items.push(parcel)
       }
     }

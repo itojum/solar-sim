@@ -10,6 +10,7 @@ function setup(remote = false) {
   const b = remote
     ? found(w, w.factions.f1, 'colony', 'moon', '月面都市', 50000)
     : w.bases.b1
+  b.merchants = 1e10
   for (const x of Object.values(w.bases)) {
     if (x !== a && x !== b) x.blockade = 'f0'
   }

@@ -1,3 +1,11 @@
+import {
+  settleHousing,
+  finishHousing,
+  housingOutput,
+  baseRent,
+} from './housing'
+import { reserveClients, settleClients, inputs } from './clientServices'
+import { regionalPrice } from './regionalPrice'
 import { prepareInfrastructure, infrastructurePrice } from './infrastructure'
 import { assignPlots } from './subsistence'
 import { closeOccupations, schoolYear } from './occupations'
@@ -9,6 +17,7 @@ import { reviewNow } from './rotation'
 import { traceOrigins, type Mix } from './origins'
 import { receiveResale } from './resale'
 import {
+  businessDebt,
   coverInventoryPayroll,
   fundUntilPayment,
   withLoanIndex,
@@ -78,6 +87,7 @@ export type Plant = {
     officePurchases: number
     publicCost: number
     privateCost: number
+    housing?: number
   }
   // Preserved food eaten in place of missing meals, last period
   rations?: number
@@ -130,6 +140,9 @@ export type Plant = {
   household?: number
   unitCost?: number[]
   embeddedFreight?: number[]
+  lastBasicCost?: number[]
+  // Share of on-hand units and their invoice less direct freight per unit of total stock.
+  deliveries?: ({ share: number; net: number } | null)[]
   productionCost?: number[]
   productionFreight?: number[]
   halted?: boolean[]
@@ -166,6 +179,9 @@ export type Accounts = {
   gdp: number
   gross: number
   intermediate: number
+  // Provider-side value added. Knowledge services are a subset.
+  services?: number
+  knowledge?: number
   // Commerce and transport, included in the two totals above.
   tradeOutput?: number
   tradeInputs?: number
@@ -199,6 +215,8 @@ export type Deal = {
 const line = (): number[] => Array(products.length).fill(0)
 const blank = (): Accounts => ({
   residents: 0,
+  services: 0,
+  knowledge: 0,
   household: 0,
   real: 0,
   customs: 0,
@@ -219,13 +237,22 @@ const meter = (): Meter => ({
 const annual = YEAR / 30
 function basic(w: World, b: Base, p: Plant) {
   const market = w.markets?.[b.bodyId]
+  const index = w.factions[b.ownerId]?.priceTerms?.index ?? 1
   for (let i = 0; i < resources.length; i++) {
     const r = resources[i]
-    p.price[i] = market?.prices[r] ?? products[i].price
-    if (market?.freight || p.freight)
-      (p.freight ??= line())[i] = market?.freight?.[r] ?? 0
-    p.target[i] = b.reserves[r] * 0.75
+    const spot = market?.prices[r] ?? products[i].price
+    const freight = market?.freight?.[r] ?? 0
+    const local =
+      !!p.lastBasicCost?.[i] || (!!b.stock[r] && !!p.deliveries?.[i]?.share)
     p.stock[i] = b.stock[r]
+    p.target[i] = b.reserves[r] * 0.75
+    p.price[i] = local ? regionalPrice(p, i, products[i].price * index) : spot
+    if (local || market?.freight || p.freight)
+      (p.freight ??= line())[i] = local
+        ? p.stock[i] > 0
+          ? (p.stockFreight?.[i] ?? 0)
+          : 0
+        : freight
   }
 }
 export function initializePlant(w: World, b: Base) {
@@ -318,22 +345,20 @@ export function bookSale(
       ? quantity * to.plant.price[item]
       : value + (value && value * rate),
   }
-  const before = to.merchants ?? 0
-  if (quantity > 0 && resale) {
-    receiveResale(w, to, item, quantity, value + d.tariff)
-    to.merchants = (to.merchants ?? 0) - value - d.tariff
-  } else if (quantity > 0 && purchased)
-    to.merchants = (to.merchants ?? 0) - value - d.tariff
-  else if (quantity > 0)
-    to.merchants =
-      (to.merchants ?? 0) -
-      quantity * (from.plant?.price[item] ?? unitPrice) -
-      d.tariff
   if (quantity > 0) {
-    merchantFlow(to).imports += before - (to.merchants ?? 0)
+    const invoice = value + d.tariff
+    if (resale) receiveResale(w, to, item, quantity, invoice)
+    to.merchants = (to.merchants ?? 0) - invoice
+    merchantFlow(to).imports += invoice
+    // Producers receive their local sale price via sellOutput. Only the
+    // difference belongs to the exporting desk, including on a discount.
+    const local =
+      from.plant?.salePrice?.[item] || from.plant?.price[item] || unitPrice
+    const proceeds = purchased ? value : value - quantity * local
+    if (!purchased) from.merchants = (from.merchants ?? 0) + proceeds
     const out = merchantFlow(from)
     out.exports += value
-    if (purchased) out.sales += value
+    out.sales += proceeds
   }
   if (to.plant && quantity > 0)
     blend(to.plant, item, to.plant.stock[item] - quantity, quantity, quality)
@@ -415,6 +440,7 @@ function produce(w: World, cycle: number) {
       b.serviceDemand = undefined
       continue
     }
+    finishHousing(b, w.factions[b.ownerId])
     initializePlant(w, b)
     const p = b.plant!,
       counter = b.meter!
@@ -448,7 +474,11 @@ function produce(w: World, cycle: number) {
       else renewShifts(b, automation)
       fundUntilPayment(b, owner)
       fundProcessing(b)
-      for (let i = 0; i < 5; i++) updateProductionCost(b, owner, i)
+      for (let i = 0; i < 5; i++) {
+        const cost = updateProductionCost(b, owner, i)
+        const p = b.plant!
+        if (p.made[i] > 0) (p.lastBasicCost ??= [0, 0, 0, 0, 0])[i] = cost
+      }
     }
     if (d) {
       regionalLabor(market, sites)
@@ -496,10 +526,19 @@ function produce(w: World, cycle: number) {
   allocateSubsidies(w, employers)
   for (const b of employers) coverInventoryPayroll(b, w.factions[b.ownerId])
   for (const finish of pending) finish()
-  networkServices(active, w)
+  for (const b of active)
+    if (!joint.has(b)) settleBasics(b, w.factions[b.ownerId], false)
+  const books = active.map((b) =>
+    reserveClients(b, businessDebt(w.factions[b.ownerId].bank, b.id)),
+  )
+  networkServices(active, w, () => {
+    for (const [index, b] of active.entries()) {
+      const book = books[index]
+      if (book) settleClients(b, book, true)
+    }
+  })
   for (const b of active) {
     const owner = w.factions[b.ownerId]
-    if (!joint.has(b)) settleBasics(b, owner, false)
     reviewServices(b, true)
     reviewOreLots(w, b)
     settleMerchants(b, owner)
@@ -513,6 +552,7 @@ function produce(w: World, cycle: number) {
     if (!district) settleHouseholds(b)
     else if (district.sites[0] === b)
       settleRegionalHouseholds(district.market, district.sites)
+    settleHousing(b, owner, (w.day - START_DAY) % 90 === 0)
     refresh(b, owner)
     b.welfare = p.welfare
   }
@@ -526,8 +566,12 @@ function benchmarkServices(w: World) {
       const b = w.bases[id],
         m = b.serviceMarket?.[name]
       if (!m || b.bodyId !== 'earth' || b.status === 'abandoned') continue
-      units += m.served
-      value += m.price * m.served
+      units += (m.served - m.remoteIn + m.remoteOut) * (m.quality ?? 1)
+      value += m.price * (m.served - m.remoteIn) + m.remoteIncome
+      if (m.clients) {
+        units += m.clients.supplied
+        value += m.clients.sales
+      }
     }
     return units > 0 ? value / units : standardServicePrices[i]
   })
@@ -538,6 +582,8 @@ export function serviceVolume(b: Base, prices: number[], research = 1) {
   if (market)
     for (let i = 0; i < sectors.length; i++) {
       const m = market[sectors[i]]
+      if (m.clients)
+        volume += (m.clients.supplied - m.clients.received) * prices[i]
       volume +=
         (m.served - m.remoteIn + m.remoteOut) * (m.quality ?? 1) * prices[i]
     }
@@ -563,7 +609,10 @@ export function closeAccounts(w: World) {
         const p = b.plant
         if (!p || b.bodyId !== 'earth' || b.status === 'abandoned') continue
         serviceDifference +=
-          serviceOutput(b) +
+          serviceOutput(b) -
+          inputs(b) +
+          housingOutput(b) -
+          (b.housing?.units ?? 0) * baseRent +
           (b.academy?.spent ?? 0) -
           serviceVolume(b, servicePrices) +
           (b.infrastructure?.publicCost ?? 0) -
@@ -622,11 +671,14 @@ export function closeAccounts(w: World) {
       a.intermediate += p.price[i] * p.inputs[i] * annual
     }
     const services = (serviceOutput(b) + (b.academy?.spent ?? 0)) * annual
-    a.gross += services
+    const rent = housingOutput(b) * annual
+    a.gross += services + rent
+    a.real += (b.housing?.units ?? 0) * prices.housing * annual
+    a.intermediate += inputs(b) * annual
     a.real += serviceVolume(b, prices.service, prices.research) * annual
     a.household = b.unmanned
       ? 0
-      : ((p.household ?? 0) + (b.occupations?.inKind ?? 0)) * annual
+      : ((p.household ?? 0) + (b.occupations?.inKind ?? 0)) * annual + rent
     if (b.serviceMarket)
       for (const name of sectors) {
         const m = b.serviceMarket[name]

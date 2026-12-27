@@ -189,6 +189,8 @@ export function homeRepairs(b: Base) {
 // Residents pay out of savings beyond one month of spending. Building sites
 // have been served by then.
 export function repairHomes(b: Base) {
+  const homes = b.kind === 'city' ? b.housing : undefined
+  if (homes) homes.condition = Math.max(0.6, homes.condition - 1 / 600)
   const p = b.plant
   const units = Math.min(homeRepairs(b), p?.stock[material] ?? 0)
   if (!p || !(units > 0)) return
@@ -202,6 +204,17 @@ export function repairHomes(b: Base) {
   if (!(paid > 0)) return
   for (const g of groups) g.savings -= (free(g) * paid) / savings
   const bought = Math.min(p.stock[material], paid / price)
+  if (homes)
+    homes.condition = Math.min(
+      1,
+      homes.condition +
+        (1.25 * bought) /
+          (dwelling *
+            Math.max(
+              1,
+              b.population + 0.2 * Math.max(0, b.capacity - b.population),
+            )),
+    )
   p.stock[material] -= bought
   p.used[material] += bought
   p.privateOrders = (p.privateOrders ?? 0) + paid

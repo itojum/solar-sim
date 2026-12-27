@@ -109,6 +109,8 @@ export type RecoveryShare = {
   amount: number
 }
 export type Business = {
+  clientCost?: number
+  serviceCoverage?: number
   recoveryShares?: RecoveryShare[]
   valueAdded?: number
   delinquent?: number
@@ -259,6 +261,8 @@ export type Base = {
     searching?: number
     growers?: number
     contractedWorkers?: number
+    // Display only. Null if the averaging window includes a legacy closing.
+    periodFarmWorkers?: number | null
     paidWorkers?: number
     force: number
     employed: number
@@ -285,6 +289,7 @@ export type Base = {
   escapeSeats?: number
   localLimits?: { water: number; food: number; energy: number }
   earthShare?: number
+  cityFocus?: string
   parked?: ParkedHull[]
   plant?: Plant
   meter?: Meter
@@ -308,6 +313,7 @@ export type Base = {
     industryAdded?: number
     capacityAdded: number
   }
+  housing?: import('./housing').Housing
   housingProjects?: number
   // Homes are built alongside the public works at a colony.
   homesite?: Base['construction']

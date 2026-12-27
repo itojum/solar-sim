@@ -20,6 +20,7 @@ export type BusinessOffice = {
   exports: number
   outputVolume: number
   inputVolume: number
+  extra?: number
   pending?: number
   requests?: Record<string, number>
 }
@@ -43,6 +44,7 @@ function blank(): BusinessOffice {
 // The regional pooling ledger never owns or settles these orders itself.
 export function openOfficeBook(b: Base) {
   if (b.businessOffice) {
+    b.businessOffice.extra = 0
     b.businessOffice.pending = 0
     b.businessOffice.requests = undefined
   }
@@ -119,15 +121,22 @@ function post(provider: Base, client: Base, amount: number) {
   }
 }
 
-export function clearOffices(w: World, bases: Base[], supplies: number) {
+export function clearOffices(
+  w: World,
+  bases: Base[],
+  supplies: number,
+  beforeClosing?: () => void,
+) {
   const staffed: Base[] = []
   const hosts: { b: Base; spare: number }[] = []
   const clients: Base[] = []
   for (const b of bases) {
     const pending = b.businessOffice?.pending
     if (pending == null) continue
+    const extra = b.businessOffice?.extra ?? 0
     const requests = b.businessOffice?.requests
     const o = (b.businessOffice = blank())
+    o.extra = extra
     o.requests = requests
     o.demand = pending
     const x = b.businesses?.オフィス
@@ -162,8 +171,9 @@ export function clearOffices(w: World, bases: Base[], supplies: number) {
       post(h.b, b, delivered)
     }
     // The unused allowance still goes to local contractors/rents as before.
-    payLocals(b, o.demand - o.purchases)
+    payLocals(b, (o.demand - o.purchases) * (1 - (o.extra ?? 0) / o.demand))
   }
+  beforeClosing?.()
   for (const b of staffed) {
     const x = b.businesses!.オフィス,
       o = b.businessOffice!
@@ -171,7 +181,8 @@ export function clearOffices(w: World, bases: Base[], supplies: number) {
     const orders = o.demand + o.remoteSales
     x.newHire = undefined
     x.revenue = o.sales
-    x.cost = (x.payroll ?? 0) + expenses
+    x.cost =
+      (x.payroll ?? 0) + expenses + (beforeClosing ? (x.clientCost ?? 0) : 0)
     x.capacity = Math.max(0.00001, Math.max(orders, x.cost) * 5)
     x.profit = x.revenue - x.cost
     payLocals(b, expenses)

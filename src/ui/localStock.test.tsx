@@ -49,6 +49,7 @@ it('shows how long the stored food lasts and how much of it decays', () => {
 })
 it('shows preserved food in the live view, whose frames leave the plant out', () => {
   const w = createWorld(2026)
+  w.bases.b0.plant!.stock[31] = 1000000
   const view = () =>
     renderToStaticMarkup(
       <LocalStock w={w} body="earth" id="f0" select={() => {}} />,

@@ -1,5 +1,7 @@
 import { automationRate } from './automation'
 import { addedLines } from './pitLines'
+import { throughputAt } from './workstations'
+import { serviceProductivity } from './serviceProductivity'
 import { equipmentRate } from './methods'
 import type { ProductionLine } from './products'
 import type { Base } from './types'
@@ -29,7 +31,9 @@ export function laborEfficiency(b: Base, name: string, line?: ProductionLine) {
   )
   const utilization = coverage + Math.min(coverage, 1 - coverage) * automated
   return (
+    throughputAt(b, name) *
     lines *
+    serviceProductivity(x.serviceCoverage, gear?.tools) *
     (1 - (x.strike ?? 0)) *
     (1 + 0.025 * (b.institutions?.ai ?? 0)) *
     utilization

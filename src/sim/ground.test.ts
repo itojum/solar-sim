@@ -1,3 +1,4 @@
+import { prepareInfrastructure } from './infrastructure'
 import { expect, it } from 'vitest'
 import { coldWorld, relationKey, step } from './index'
 import { groundMarket, groundArrivals } from './ground'
@@ -21,6 +22,7 @@ function setup() {
       continue
     }
     const line = () => Array<number>(products.length).fill(0)
+    b.merchants = 100000
     b.plant = {
       price: line(),
       target: line(),
@@ -127,6 +129,8 @@ it('keeps slow deliveries outside both stores and settles once upon receipt acro
   foreign.damage = 0.8
   clear(w)
   const load = w.ground!.transit[0]
+  expect(foreign.merchants).toBeCloseTo(100000 - load.items[0].invoice)
+  foreign.businesses = { 商社: { state: '閉鎖' } as import('./types').Business }
   expect(load.arrive).toBeGreaterThan(w.day)
   expect(foreign.plant!.stock[item]).toBe(0)
   expect(source.plant!.stock[item] + load.items[0].quantity).toBeCloseTo(100)
@@ -137,6 +141,10 @@ it('keeps slow deliveries outside both stores and settles once upon receipt acro
     groundArrivals(world)
     expect(world.ground!.transit).toHaveLength(0)
     expect(world.unposted).toHaveLength(1)
+    const bill = world.unposted![0]
+    expect(world.bases[foreign.id].merchants).toBeCloseTo(
+      100000 - bill.value - bill.tariff,
+    )
     expect(world.bases[foreign.id].plant!.stock[item]).toBeCloseTo(70)
   }
   expect(JSON.parse(JSON.stringify(copy))).toEqual(
@@ -199,4 +207,91 @@ it('does not take payment from a successor when the destination changes owner in
   expect(w.unposted![0].profit).toBeLessThan(0)
   expect(w.unposted![0].value).toBe(0)
   expect(Object.values(w.agreements!)[0].inTransit).toBe(0)
+})
+
+it('accepts food only when route costs fit the local bid', () => {
+  const { w, source, local, foreign } = setup()
+  foreign.blockade = 'test'
+  for (const b of [source, local]) {
+    b.plant!.lastBasicCost = [0, 0, 0, 2, 0]
+    b.plant!.target[3] = 100
+    b.reserves.food = 150
+    b.stock.food = b.plant!.stock[3] = b === source ? 150 : 0
+    prepareInfrastructure(b)
+    b.infrastructure!.coverage = 1
+  }
+  source.plant!.price[3] = 2
+  const efficient = localFreight(source, local, 3, 2)
+  expect(efficient).toBeGreaterThan(localFreight(source, source, 3, 2))
+  local.infrastructure!.coverage = 0.25
+  const costly = localFreight(source, local, 3, 2)
+  expect(costly).toBeGreaterThan(efficient)
+  local.plant!.price[3] = 2 + (efficient + costly) / 2
+  const improved = structuredClone(w)
+  improved.bases[local.id].infrastructure!.coverage = 1
+  clear(w)
+  clear(improved)
+  expect(local.stock.food).toBe(0)
+  expect(improved.bases[local.id].stock.food).toBeGreaterThan(0)
+  expect(improved.bases[local.id].plant!.deliveries![3]!.share).toBe(1)
+})
+
+it.each([40, 150])(
+  'balances the landed invoice against a producer price of %i',
+  (producer) => {
+    const { w, source, local, foreign } = setup()
+    local.blockade = 'test'
+    const prices = (source.plant!.salePrice = Array(40).fill(0))
+    prices[item] = producer
+    const seller = source.merchants!,
+      buyer = foreign.merchants!
+    clear(w)
+    const [d] = w.unposted!
+    expect(d.freight).toBeGreaterThan(0)
+    expect(buyer - foreign.merchants!).toBeCloseTo(d.value + d.tariff)
+    expect(source.merchants! - seller).toBeCloseTo(
+      d.value - producer * d.quantity,
+    )
+    expect(foreign.office!.current.imports).toBeCloseTo(d.value + d.tariff)
+    expect(source.office!.current.exports).toBeCloseTo(d.value)
+  },
+)
+
+it('blocks an insolvent or closed buyer and permits a funded reopening', () => {
+  const { w, local, foreign } = setup()
+  local.blockade = 'test'
+  const desk = { state: '閉鎖', reserves: 0 } as import('./types').Business
+  foreign.businesses = { 商社: desk }
+  clear(w)
+  expect(foreign.plant!.stock[item]).toBe(0)
+  expect(w.ground!.flows[foreign.id].entryMargin).toBeGreaterThan(0)
+  desk.state = '稼働'
+  for (const cash of [-1, 0]) {
+    foreign.merchants = cash
+    w.factions[foreign.ownerId].tradeProfit = 1e12
+    clear(w)
+    expect(foreign.plant!.stock[item]).toBe(0)
+    expect(foreign.merchants).toBe(cash)
+  }
+  foreign.merchants = 100000
+  clear(w)
+  expect(foreign.plant!.stock[item]).toBeCloseTo(70)
+})
+
+it('prefers better value among affordable offers but never exceeds the cash bid', () => {
+  const { w, source, local, foreign } = setup()
+  const p = local.plant!
+  p.stock[item] = 100
+  p.used[item] = p.inputs[item] = 0
+  p.price[item] = 70
+  p.quality = Array(40).fill(1)
+  p.quality[item] = 4
+  const expensive = structuredClone(w)
+  expensive.bases[local.id].plant!.price[item] = foreign.plant!.price[item] + 1
+  clear(w)
+  expect(p.stock[item]).toBeCloseTo(30)
+  expect(source.plant!.stock[item]).toBe(100)
+  clear(expensive)
+  expect(expensive.bases[local.id].plant!.stock[item]).toBe(100)
+  expect(expensive.bases[source.id].plant!.stock[item]).toBeCloseTo(30)
 })

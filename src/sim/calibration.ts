@@ -24,6 +24,8 @@ function estimate(source: Accounts): Accounts {
     sectors: source.sectors,
     gross: source.gross,
     intermediate: source.intermediate,
+    services: source.services,
+    knowledge: source.knowledge,
     tradeOutput: source.tradeOutput ?? 0,
     tradeInputs: source.tradeInputs ?? 0,
     customs: 0,
@@ -73,6 +75,8 @@ export function calibrateOpening(w: World, coldStep?: (w: World) => void) {
     'intermediate',
     'gdp',
     'real',
+    'services',
+    'knowledge',
     'tradeOutput',
     'tradeInputs',
   ] as const
@@ -109,6 +113,8 @@ export function calibrateOpening(w: World, coldStep?: (w: World) => void) {
         gdp: 0,
         intermediate: 0,
         real: 0,
+        services: 0,
+        knowledge: 0,
         tradeOutput: 0,
         tradeInputs: 0,
         sectors: Array(12).fill(0),
@@ -144,9 +150,16 @@ export function calibrateOpening(w: World, coldStep?: (w: World) => void) {
     p.price = b.plant.price
     p.forecast = b.plant.forecast
     p.unitCost = b.plant.unitCost
+    p.lastBasicCost = b.plant.lastBasicCost
+    p.deliveries = b.plant.deliveries
+    p.stockFreight = b.plant.stockFreight
+    p.freight = b.plant.freight
+    p.embeddedFreight = b.plant.embeddedFreight
     p.target = b.plant.target
     target.occupations = b.occupations
     target.households = b.households
+    if (b.housing)
+      target.housing = { ...b.housing, cash: 0, imputed: 0, units: 0 }
     target.labor = b.labor
     if (target.labor) target.labor.payroll = target.labor.incomeTax = 0
     target.businesses = b.businesses
@@ -176,6 +189,7 @@ export function calibrateOpening(w: World, coldStep?: (w: World) => void) {
     target.serviceMarket = b.serviceMarket
     if (target.serviceMarket)
       for (const m of Object.values(target.serviceMarket)) {
+        delete m.clients
         m.served =
           m.remoteIn =
           m.remoteOut =
@@ -187,6 +201,7 @@ export function calibrateOpening(w: World, coldStep?: (w: World) => void) {
       }
     for (const name in target.businesses) {
       const x = target.businesses[name]
+      x.clientCost = 0
       x.delinquent =
         x.arrears =
         x.profit =

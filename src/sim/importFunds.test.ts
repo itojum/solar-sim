@@ -1,0 +1,172 @@
+import { expect, it } from 'vitest'
+import { coldWorld, createWorld } from './index'
+import { START_DAY } from './core'
+import { settleMerchants } from './invoices'
+import { merchantFlow } from './merchantOffice'
+import { openBank, collectPurchase, creditMonth } from './credit'
+import {
+  fundImport,
+  hold,
+  importRoom,
+  release,
+  type Escrow,
+} from './importFunds'
+import type { Business, Ship } from './types'
+
+it('draws actual bank cash once across desks and repays the recorded balance', () => {
+  const w = coldWorld(0)
+  const a = w.bases.b0,
+    b = w.bases.b19
+  expect(a.ownerId).toBe(b.ownerId)
+  const f = w.factions[a.ownerId]
+  const bank = (f.bank = openBank())
+  bank.cash = 60
+  bank.equity = 400
+  a.merchants = 10
+  b.merchants = 0
+  a.businesses = {
+    商社: { state: '稼働', reserves: 30, payroll: 15, arrears: 5 } as Business,
+  }
+  expect(importRoom(w, a)).toBe(80)
+  expect(fundImport(w, a, 80)).toBe(true)
+  const order: Escrow = {}
+  hold(a, order, 80)
+  expect(a.merchants).toBe(0)
+  expect(a.businesses.商社.reserves).toBe(20)
+  expect(bank.cash).toBe(0)
+  expect(bank.loans).toBe(60)
+  expect(bank.book[0]).toMatchObject({ base: a.id, balance: 60, merchant: 0 })
+  expect(fundImport(w, b, 1)).toBe(false)
+  expect(fundImport(w, a, 1)).toBe(false)
+  release(a, order)
+  release(a, order)
+  collectPurchase(a, bank)
+  expect(a.merchants).toBe(20)
+  expect(bank.cash).toBe(60)
+  expect(bank.loans).toBe(0)
+})
+
+it('waits for unfunded old cargo to settle and carries negative cash forward', () => {
+  const w = coldWorld(0),
+    b = w.bases.b0
+  b.merchants = 50
+  w.ships.old = {
+    targetId: b.id,
+    contract: { quantity: 5, unitPrice: 10 },
+  } as Ship
+  expect(importRoom(w, b)).toBe(0)
+  expect(fundImport(w, b, 25)).toBe(false)
+  delete w.ships.old
+  expect(importRoom(w, b)).toBe(50)
+  b.merchants = -40
+  const bank = (w.factions[b.ownerId].bank = openBank())
+  bank.cash = bank.equity = 1000
+  expect(fundImport(w, b, 10)).toBe(false)
+  expect(b.merchants).toBe(-40)
+  expect(bank.loans).toBe(0)
+})
+
+it('clears a prior deficit from free reserves before funding a new purchase', () => {
+  const w = coldWorld(0)
+  const b = w.bases.b0
+  b.merchants = -4
+  const desk = {
+    state: '稼働',
+    reserves: 13,
+    payroll: 8,
+    arrears: 2,
+  } as Business
+  b.businesses = { 商社: desk }
+  w.factions[b.ownerId].bank = openBank()
+  expect(importRoom(w, b)).toBe(0)
+  expect(fundImport(w, b, 1)).toBe(false)
+  expect(desk.reserves).toBe(13)
+  desk.reserves = 17
+  expect(importRoom(w, b)).toBe(3)
+  expect(fundImport(w, b, 3)).toBe(true)
+  expect(desk.reserves).toBe(10)
+  expect(b.merchants).toBe(3)
+})
+
+it('charges a refinance to the same bank and requires a record for larger deficits', () => {
+  const w = coldWorld(0),
+    b = w.bases.b0
+  const bank = (w.factions[b.ownerId].bank = openBank())
+  bank.cash = bank.equity = 400
+  b.merchants = -1
+  expect(importRoom(w, b)).toBe(99)
+  b.merchants = -10
+  expect(importRoom(w, b)).toBe(0)
+  b.merchantCredit = { owner: b.ownerId, repaid: 12 }
+  expect(importRoom(w, b)).toBe(90)
+  expect(fundImport(w, b, 91)).toBe(false)
+  expect(fundImport(w, b, 90)).toBe(true)
+  expect(b.merchants).toBe(90)
+  expect(bank.loans).toBe(100)
+  expect(bank.cash).toBe(300)
+})
+
+it('ages only the unpaid short lot while a longer shipment is at sea', () => {
+  const w = createWorld(0),
+    b = w.bases.b0
+  const bank = (w.factions[b.ownerId].bank = openBank())
+  bank.cash = bank.equity = 400
+  w.day = START_DAY
+  b.merchants = 0
+  expect(fundImport(w, b, 50, w.day + 540)).toBe(true)
+  hold(b, {}, 50)
+  expect(fundImport(w, b, 30)).toBe(true)
+  hold(b, {}, 30)
+  const line = bank.book[0]
+  expect(line.imports?.map((d) => d.due)).toEqual([
+    START_DAY + 90,
+    START_DAY + 630,
+  ])
+  b.merchants = 10
+  collectPurchase(b, bank)
+  expect(line.imports?.[0].amount).toBe(20)
+  for (let q = 1; q <= 4; q++) {
+    w.day = START_DAY + 90 * q
+    creditMonth(w)
+    if (q < 4) expect(line.imports?.[0].late).toBe(true)
+  }
+  expect(line.balance).toBe(50)
+  expect(line.imports).toEqual([{ due: START_DAY + 630, amount: 50 }])
+  expect(bank.writeOff).toBeCloseTo(20)
+})
+
+it('retains a quarter of the trading profit, capped by the monthly buffer', () => {
+  const w = createWorld(0),
+    b = w.bases.b0,
+    p = b.plant!
+  p.used.fill(0)
+  b.infrastructure = undefined
+  p.ownSales = 0
+  b.businesses = { 商社: { state: '稼働', reserves: 0, losses: 0 } as Business }
+  b.dividends = 0
+  for (const retained of [20, 30]) {
+    b.merchants = 80
+    const flow = merchantFlow(b)
+    flow.sales = 110
+    flow.imports = 30
+    settleMerchants(b, w.factions[b.ownerId])
+    expect(b.businesses.商社.reserves).toBe(retained)
+  }
+  expect(b.dividends).toBe(130)
+})
+
+it('undoes the first draw when the same bank cannot finance both legs', () => {
+  const w = coldWorld(0)
+  const a = w.bases.b0,
+    b = w.bases.b19
+  const bank = (w.factions[a.ownerId].bank = openBank())
+  bank.cash = 60
+  bank.equity = 400
+  a.merchants = 10
+  b.merchants = 0
+  const before = structuredClone(bank)
+  expect(fundImport(w, a, 60, w.day, () => fundImport(w, b, 20))).toBe(false)
+  expect(bank).toEqual(before)
+  expect(a.merchants).toBe(10)
+  expect(b.merchants).toBe(0)
+})

@@ -14,6 +14,7 @@ export type OutputRow = [
   made: number[],
 ]
 export type Sample = {
+  housing?: Record<string, [number, number, number]>
   // Year to date, on the last recorded closing of each calendar year.
   output?: OutputRow[]
   annual?: {

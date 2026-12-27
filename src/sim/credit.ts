@@ -1,4 +1,5 @@
 import { pitShare } from './pitLines'
+import { auctionHomes, housingCredit } from './housing'
 import { paymentPlan, type Payment } from './paymentPlan'
 import { batchQuote, processRecipe } from './products'
 import { exportStore } from './exports'
@@ -29,6 +30,8 @@ type Loan = {
   bridge?: boolean
   // Principal in the warehouse or in transit. The rest of balance is due on delivered lots.
   merchant?: number
+  // Import draws share the port limit, but each due date ages independently.
+  imports?: { due: number; amount: number; late?: boolean }[]
   // Quarters to repay, four years unless agreed otherwise.
   term?: number
   // Owed by the residents of the site rather than by a firm.
@@ -101,6 +104,15 @@ function localLoans(bank: Bank, base: string) {
     else index.sites.set(loan.base, [loan])
   }
   return index.sites.get(base) ?? []
+}
+
+export function businessDebt(bank: Bank | undefined, base: string) {
+  if (!bank?.book.length) return
+  const balances = new Map<string, number>()
+  for (const loan of localLoans(bank, base))
+    if (loan.base === base && !loan.home && loan.balance > 0)
+      balances.set(loan.name, (balances.get(loan.name) ?? 0) + loan.balance)
+  return balances
 }
 
 export const openBank = (): Bank => ({
@@ -422,11 +434,27 @@ function service(w: World, f: Faction, plan: ReturnType<typeof paymentPlan>) {
       x = b?.businesses?.[l.name]
     l.age++
     if (l.merchant !== undefined) {
-      if (l.balance - l.merchant > 1e-8) {
+      let protectedBalance = l.merchant
+      if (l.imports) {
+        let keep = 0
+        for (const draw of l.imports) {
+          if (draw.due <= w.day) draw.late = true
+          if (w.day >= draw.due + 270 || !b || b.status === 'abandoned') {
+            if (b) b.merchantCredit = undefined
+            bank.writeOff += draw.amount
+            l.balance -= draw.amount
+          } else {
+            protectedBalance += draw.amount
+            l.imports[keep++] = draw
+          }
+        }
+        l.imports.length = keep
+      }
+      if (l.balance - protectedBalance > 1e-8) {
         if (++l.missed >= 4 || !b || b.status === 'abandoned') {
           if (b) b.merchantCredit = undefined
-          bank.writeOff += l.balance - l.merchant
-          l.balance = l.merchant
+          bank.writeOff += l.balance - protectedBalance
+          l.balance = protectedBalance
           l.missed = 0
         }
       } else l.missed = 0
@@ -437,8 +465,11 @@ function service(w: World, f: Faction, plan: ReturnType<typeof paymentPlan>) {
       continue
     }
     if (l.home) {
-      if (!repayHomes(b, l, bank)) bank.writeOff += l.balance
-      else if (l.balance > 1e-9) {
+      if (!repayHomes(b, l, bank)) {
+        const sale = auctionHomes(b, l.balance)
+        bank.cash += sale
+        bank.writeOff += l.balance - sale
+      } else if (l.balance > 1e-9) {
         bank.loans += l.balance
         bank.book[count++] = l
       }
@@ -668,7 +699,8 @@ export function workout(w: World, b: Base) {
     const x = b.businesses[name]
     if (x.state === '閉鎖') {
       if (x.arrears) dischargeWages(b, x)
-      if (x.turnaround?.kind === '破産清算') reviewBusiness(w, b, name, x)
+      if (name === '商社' || x.turnaround?.kind === '破産清算')
+        reviewBusiness(w, b, name, x)
       continue
     }
     if (x.liquidationDeferred !== undefined && !x.arrears && !x.losses)
@@ -736,13 +768,19 @@ function proposal(w: World, b: Base, funded: Set<string>) {
       continue
 
     const market = b.serviceMarket?.[name as Service]
-    if (market?.orders) {
-      const unmet = clamp(1 - market.served / market.orders, 1)
+    const office = name === 'オフィス' ? b.businessOffice : undefined
+    if (market || office) {
+      const unmet = market
+        ? Math.max(0, market.orders - market.served) * market.price +
+          Math.min(
+            0.15 * (x.revenue ?? 0),
+            (market.clients?.inquiries ?? 0) * 0.25 +
+              (market.exports ?? 0) * 0.1,
+          )
+        : Math.max(0, office!.demand - office!.purchases) +
+          0.1 * office!.exports
       const score =
-        (Math.min(market.orders * market.price * unmet, 0.04 * expected) *
-          YEAR) /
-          30 /
-          cost -
+        (Math.min(unmet, 0.04 * expected) * YEAR) / 30 / cost -
         bank.rate -
         0.06 +
         growth * 0.12 -
@@ -855,7 +893,13 @@ function commitExpansion(w: World, project: Proposal, sponsor?: Saver) {
     stake = sale.paid
   }
   invest(x, amount - stake - principal)
-  install(b, x, amount, extension, !!b.serviceMarket?.[target as Service])
+  install(
+    b,
+    x,
+    amount,
+    extension,
+    target === 'オフィス' || !!b.serviceMarket?.[target as Service],
+  )
   x.reason = foreign
     ? foreign === f.id
       ? '国内家計の出資と銀行融資で増設'
@@ -973,7 +1017,7 @@ export function purchaseRoom(f: Faction, b: Base) {
   const old = localLoans(bank, b.id).find(
     (l) => l.base === b.id && l.merchant !== undefined,
   )
-  if (old?.missed) return 0
+  if (old?.missed || old?.imports?.[0]?.late) return 0
   const credit = b.merchantCredit
   let cap = bank.equity * 0.25
   if (bank.crisis) {
@@ -990,23 +1034,50 @@ export function purchaseRoom(f: Faction, b: Base) {
     Math.min(lendingRoom(f) * (1 - bank.stress), cap - (old?.balance ?? 0)),
   )
 }
-export function financePurchase(f: Faction, b: Base, amount: number) {
+export function financePurchase(
+  f: Faction,
+  b: Base,
+  amount: number,
+  importDue?: number,
+  confirm?: () => boolean,
+) {
   if (!(amount > 0)) return true
   const bank = f.bank
   if (!bank || amount > purchaseRoom(f, b)) return false
   const old = localLoans(bank, b.id).find(
     (l) => l.base === b.id && l.merchant !== undefined,
   )
-  lend(f, amount)
+  // Reserve liquidity before the counterparty draws from a possibly shared
+  // bank. A declined second leg must leave neither a loan nor new funding.
+  if (confirm) {
+    const { cash, loans, funding } = bank
+    const fund = pool(f)
+    const before = fund?.cash
+    lend(f, amount)
+    if (!confirm()) {
+      Object.assign(bank, { cash, loans, funding })
+      if (fund && before !== undefined) fund.cash = before
+      return false
+    }
+  } else lend(f, amount)
+  const loan: Loan = old ?? {
+    ...contract(b, bank, '港の商社', amount),
+    merchant: 0,
+  }
   if (old) {
-    old.balance += amount
-    old.principal += amount
-    old.merchant! += amount
-  } else
-    bank.book.push({
-      ...contract(b, bank, '港の商社', amount),
-      merchant: amount,
-    })
+    loan.balance += amount
+    loan.principal += amount
+  } else bank.book.push(loan)
+  if (importDue === undefined) loan.merchant! += amount
+  else {
+    const draws = (loan.imports ??= [])
+    const draw = draws.find((d) => d.due === importDue)
+    if (draw) draw.amount += amount
+    else {
+      draws.push({ due: importDue, amount })
+      draws.sort((a, b) => a.due - b.due)
+    }
+  }
   return true
 }
 
@@ -1029,12 +1100,33 @@ export function collectPurchase(
   bank.cash += paid + fee
   bank.loans -= paid
   loan.balance -= paid
+  if (loan.balance === 0) loan.imports = undefined
+  if (loan.imports?.length && paid > 0) {
+    // Pay delivered export principal first, then earliest import maturity.
+    let excess =
+      loan.merchant +
+      loan.imports.reduce((sum, d) => sum + d.amount, 0) -
+      loan.balance
+    while (excess > 0 && loan.imports.length) {
+      const draw = loan.imports[0]
+      const used = Math.min(excess, draw.amount)
+      draw.amount -= used
+      excess -= used
+      if (!draw.amount) loan.imports.shift()
+    }
+  }
   if (paid > 0 && !loan.missed && loan.balance - loan.merchant <= 1e-8) {
     if (b.merchantCredit?.owner !== b.ownerId)
       b.merchantCredit = { owner: b.ownerId, repaid: 0 }
     b.merchantCredit.repaid += paid
   }
-  if (loan.balance - loan.merchant <= 1e-8) loan.missed = 0
+  if (
+    loan.balance -
+      loan.merchant -
+      (loan.imports?.reduce((s, d) => s + d.amount, 0) ?? 0) <=
+    1e-8
+  )
+    loan.missed = 0
 }
 
 export function settlePurchaseLoan(
@@ -1074,7 +1166,14 @@ export function homeCredit(b: Base, f: Faction) {
   const limit =
     (0.1 * income * YEAR) / 30 / (bank.rate + 1 / mortgageYears) -
     (old?.balance ?? 0)
-  return Math.max(0, Math.min(limit, lendingRoom(f) * (1 - bank.stress)))
+  return Math.max(
+    0,
+    Math.min(
+      limit,
+      housingCredit(b, old?.balance ?? 0),
+      lendingRoom(f) * (1 - bank.stress),
+    ),
+  )
 }
 export function borrowForHomes(b: Base, f: Faction, amount: number) {
   advance(f, (l) => !!l.home && l.base === b.id, {

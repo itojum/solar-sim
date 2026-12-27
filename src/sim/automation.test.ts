@@ -3,7 +3,7 @@ import { createWorld, step } from './index'
 import { staffingRatio, automationRate } from './automation'
 import { maxEfficiency } from '../data/efficiency'
 import { serviceVolume } from './accounts'
-import { serviceWork } from './services'
+import { serviceWork, services } from './services'
 import { restoreCalibration } from './calibration'
 it('changes task hours only when equipment is installed, at sector specific rates', () => {
   for (const name of [
@@ -60,10 +60,21 @@ it('credits remote service volume once at its producing base', () => {
   const total = () =>
     serviceVolume(a, w.serviceBasePrices!) +
     serviceVolume(b, w.serviceBasePrices!)
+  // Reassign identical work, then compare different producer quality.
+  const seller = a.serviceMarket!.情報通信
+  const buyer = b.serviceMarket!.情報通信
+  buyer.quality = seller.quality
   const before = total()
   a.serviceMarket!.情報通信.remoteOut += 1000
   b.serviceMarket!.情報通信.remoteIn += 1000
   expect(total()).toBeCloseTo(before, 4)
+  seller.quality = 2
+  buyer.quality = 1
+  const changed = total()
+  seller.remoteOut += 1000
+  buyer.remoteIn += 1000
+  const unit = w.serviceBasePrices![services.indexOf('情報通信')]
+  expect(total() - changed).toBeCloseTo(1000 * unit, 4)
 })
 
 it('keeps the world finite when every workplace runs at the highest level', () => {

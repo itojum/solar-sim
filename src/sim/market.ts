@@ -1,3 +1,4 @@
+import { release } from './importFunds'
 import { departureMix, type Mix } from './origins'
 import { baseIndex } from './baseIndex'
 import { efficiencyGrade } from '../data/efficiency'
@@ -26,6 +27,8 @@ export interface Market {
   demand: Goods
 }
 export interface TradeQuote {
+  escrow?: number
+  buyer?: string
   origins?: Mix
   upstreamFreightCr?: number
   resource: Resource
@@ -224,6 +227,7 @@ export function settleTrade(w: World, ship: Ship, received = 0) {
   )
   const from = w.bases[ship.originId!],
     to = w.bases[ship.targetId!]
+  if (to) release(to, q)
   const item = resources.indexOf(q.resource)
   const rate = to ? tariff(w, f.id, to.ownerId, item) : 0
   const price =

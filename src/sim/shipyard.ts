@@ -134,12 +134,18 @@ function design(w: World, yard: Base, size: Size) {
   return { cost, parts, hull }
 }
 
-// These two civilian hulls per Earth city predate the simulation. They never
+// Two civilian hulls at each founding yard predate the simulation. They never
 // enter newly founded colonies or appear on save restoration.
 export function seedFreighters(w: World) {
   for (const id in w.bases) {
     const port = w.bases[id]
-    if (port.kind !== 'city' || port.bodyId !== 'earth' || port.parked) continue
+    if (
+      port.kind !== 'city' ||
+      port.bodyId !== 'earth' ||
+      !port.facilities[5]?.level ||
+      port.parked
+    )
+      continue
     const pair: ParkedHull[] = []
     for (let i = 0; i < 2; i++) {
       const h = design(w, port, { mass: 480, volume: 660 })!.hull

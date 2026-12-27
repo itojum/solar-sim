@@ -150,7 +150,7 @@ export function recycleHull(
   if (metal > 0) {
     b.stock.metal += metal
     if (b.plant) b.plant.stock[1] = b.stock.metal
-    receiveCost(b, 1, metal, 0, 0)
+    receiveCost(b, 1, metal, 0, 0, 0, false)
   }
   b.recycling = {
     count: (b.recycling?.count ?? 0) + 1,

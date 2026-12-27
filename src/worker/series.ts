@@ -36,6 +36,16 @@ export function recordSample(w: World, series: Sample[], after = false) {
     research: closing ? researchSnapshot(w) : undefined,
     trade: closing ? tradeSnapshot(w) : undefined,
     basePopulation: baseCounts(w),
+    housing: closing
+      ? Object.fromEntries(
+          Object.values(w.bases)
+            .filter((b) => b.housing && b.status !== 'abandoned')
+            .map((b) => [
+              b.id,
+              [b.housing!.rent, b.housing!.price, b.housing!.vacant],
+            ]),
+        )
+      : undefined,
     population: bodyPopulation(w),
     freight: freight(w),
     prices: Object.fromEntries(

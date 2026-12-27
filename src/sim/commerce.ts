@@ -1,3 +1,4 @@
+import { importRoom, release } from './importFunds'
 import { quoteStop, reserveStop } from './secondPort'
 import { OrderBook, type PortOrders } from './orderBook'
 import { departureMix } from './origins'
@@ -20,7 +21,7 @@ import { planFleets } from './fleetPlan'
 import {
   releasePurchase,
   closePurchase,
-  loadPayment,
+  fundShipment,
   clearPayment,
   type PaymentTerms,
 } from './prepayments'
@@ -37,6 +38,7 @@ import {
   type Agreement,
 } from './agreements'
 import {
+  relativeGrade,
   price,
   open,
   stock,
@@ -101,6 +103,7 @@ export type Contract = {
   prepaid?: number
   resale?: boolean
   importCr?: number
+  escrow?: number
   origins?: Record<string, number>
   // Goods and voyage supplies at the port's prices on the day of departure.
   goodsCr?: number
@@ -134,7 +137,6 @@ type Waiting = {
   days: number
 }
 type Offer = {
-  buyerRoom?: number
   // A competing ground quote, inclusive of delivery, quality and customs.
   maxLanded?: number
   resale?: { quantity: number; bid: number; outlet: string }
@@ -154,10 +156,7 @@ function add(b: Port, i: number, delta: number) {
 // Do not pay the price of a higher grade for lower performance.
 // Unadjusted bids remain an upper bound for early exits in the auction.
 function matchGrade(from: Port, to: Port, i: number, bid: number) {
-  const target = to.plant.quality?.[i] ?? 1
-  return target > 1
-    ? bid * Math.min(1, (from.plant.quality?.[i] ?? 1) / target)
-    : bid
+  return bid * Math.min(1, relativeGrade(from, to, i))
 }
 
 // Bound trajectory searches by port capacity. A port may supply more than one item without ordering it twice.
@@ -275,6 +274,8 @@ function clearMarket(
   const quays = new Map<string, Waiting[]>()
   const send = (offer: Offer, line?: SupplyLine, sailing = false) => {
     const { from, to, item } = offer
+    if (!importRoom(w, to) && !agreement(w, from, to, item)?.deposit)
+      return false
     const route = routeKey(from, to)
     if (stranded(from) && !loading.has(route)) return false
     const key = lineKey(from, to, item)
@@ -292,7 +293,8 @@ function clearMarket(
     if (!(budget > 0)) return false
     if (offer.resale || offer.maxLanded !== undefined) {
       const cash = credit(w, to) - (locked.get(to.ownerId) ?? 0)
-      const ceiling = offer.resale?.bid ?? offer.maxLanded!
+      const ceiling =
+        offer.resale?.bid ?? offer.maxLanded! * relativeGrade(from, to, item)
       // A domestic leg draws on the same credit line on both sides.
       const allowance = from.ownerId === to.ownerId ? cash / 2 : cash
       offer.quantity = Math.min(offer.quantity, allowance / ceiling)
@@ -300,7 +302,6 @@ function clearMarket(
       if (!(offer.quantity > 0)) return false
     }
     const prior = agreement(w, from, to, item)?.deposit ?? 0
-    offer.buyerRoom = Math.max(0, credit(w, to) - (locked.get(to.ownerId) ?? 0))
     const result =
       joinVoyage(w, offer, pending, budget, loading) ||
       shipOrder(w, offer, pending, budget, loading, sailing, hullsDue)
@@ -473,13 +474,17 @@ function clearMarket(
       if (from.bodyId === to.bodyId && !from.ring && !to.ring) continue
       if (!from.parked?.length) continue
       const ask = quote.row.ask(i)
-      if (ask >= Math.min(maxLanded, bid) || handlingRoom(w, from) <= 0)
+      const grade = relativeGrade(from, to, i)
+      if (ask >= Math.min(maxLanded * grade, bid) || handlingRoom(w, from) <= 0)
         continue
       // Only a guaranteed lower bound may rule out a route. The negotiated
       // spot price is midway between the delivered floor and the buyer's bid.
-      const grade = matchGrade(from, to, i, 1)
       const gross = 1 + tariff(w, from.ownerId, to.ownerId, i)
-      if (!grade || ((ask * gross) / grade + bid) / 2 >= maxLanded) continue
+      if (
+        !grade ||
+        (ask * gross + bid * Math.min(1, grade)) / (2 * grade) >= maxLanded
+      )
+        continue
       const key = lineKey(from, to, i)
       if (w.lines?.[key] || attempted.has(key) || agreement(w, from, to, i))
         continue
@@ -806,13 +811,14 @@ function joinVoyage(
     )
     if (!contract || contract.cost > budget) return false
     if (
-      !loadPayment(
+      !fundShipment(
         w,
         from,
         to,
         contract,
         agreement(w, from, to, item),
-        order.buyerRoom ?? 0,
+        false,
+        r.arrive,
       )
     )
       return false
@@ -912,7 +918,7 @@ function joinSecondPort(
   if (
     !contract ||
     contract.cost > budget ||
-    !loadPayment(w, from, to, contract, terms, order.buyerRoom ?? 0)
+    !fundShipment(w, from, to, contract, terms, false, hop.arrive)
   )
     return
   contract.materialsCr = materials
@@ -1053,8 +1059,7 @@ function shipOrder(
   )
   if (!contract || contract.cost > budget)
     return hold(from, w.day, !contract ? '運賃込みで採算割れ' : '信用枠不足')
-  if (!loadPayment(w, from, to, contract, terms, order.buyerRoom ?? 0))
-    return false
+  if (!fundShipment(w, from, to, contract, terms, false, r.arrive)) return false
   contract.materialsCr = materials
   load(from, none, cost)
   for (let i = 0; i < 5; i++) from.plant.stock[i] = from.stock[resources[i]]
@@ -1129,7 +1134,7 @@ function makeContract(
   if (
     maxLanded !== undefined &&
     unitPrice * (1 + tariff(w, from.ownerId, to.ownerId, item)) >=
-      maxLanded * matchGrade(from, to, item, 1)
+      maxLanded * relativeGrade(from, to, item)
   )
     return
   const unitCost = from.plant.unitCost?.[item] ?? from.plant.price[item]
@@ -1270,7 +1275,8 @@ export function loadBackhaul(w: World, ship: Ship, batch: BackhaulBatch = {}) {
     if (net > (best?.net ?? 0)) best = { contract, cost, net }
   }
   if (!best) return
-  if (!loadPayment(w, from, to, best.contract, undefined, 0, true)) return
+  if (!fundShipment(w, from, to, best.contract, undefined, true, r.arrive))
+    return
   const { contract, cost } = best,
     { item, quantity } = contract
   contract.materialsCr = resources.reduce(
@@ -1344,7 +1350,12 @@ function settle(
       ? (c.importCr ?? 0) /
         (c.unitPrice * (1 + tariff(w, seller, c.buyer, c.item)))
       : Math.max(0, goal + extra - stock(to, c.item))
-    received = Math.min(c.quantity * retention(c.item, days), room)
+    const funded =
+      c.escrow === undefined
+        ? Infinity
+        : (c.escrow + (c.prepaid ?? 0)) /
+          (c.unitPrice * (1 + tariff(w, seller, c.buyer, c.item)))
+    received = Math.min(c.quantity * retention(c.item, days), room, funded)
     add(to, c.item, received)
     if (c.item < 5 && received > 0 && s.route) {
       const flows = (w.flows[s.route.from + '|' + s.route.to] ??= empty())
@@ -1353,8 +1364,9 @@ function settle(
   }
   const fixed = !!order.agreement || !!c.prepaid
   const prior = from.merchants ?? 0
+  release(to, c)
   if (c.purchase) releasePurchase(from, to, c)
-  else clearPayment(from, to, c, received)
+  else clearPayment(from, to, c)
   acceptOrder(w, order, received)
   const limit =
     (to.plant?.price[c.item] ?? 0) / (1 + tariff(w, seller, to.ownerId, c.item))

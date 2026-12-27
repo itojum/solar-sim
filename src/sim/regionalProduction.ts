@@ -367,7 +367,7 @@ export function distributeProduction(d: District) {
     if (p.quality) q.quality ??= Array(40).fill(1)
     if (p.outputGrade) q.outputGrade ??= Array(40).fill(1)
     for (let i = 0; i < 40; i++) {
-      q.price[i] = p.price[i]
+      if (i >= 5) q.price[i] = p.price[i]
       trend[i] = p.useTrend![i] * share
       forecast[i] = p.forecast![i] * share
       unpaid[i] = (p.unpaid?.[i] ?? 0) * share

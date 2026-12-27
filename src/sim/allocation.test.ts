@@ -73,6 +73,8 @@ it('gives the dock its own parts, which no other workshop can use or spoil diffe
     p = b.plant!
   const f = w.factions[b.ownerId]
   for (const r of resources) b.stock[r] = b.reserves[r] * 0.3
+  // Measure baseline spoilage independently of initial infrastructure funding.
+  b.infrastructure!.coverage = 1
   delete b.dockParts
   for (const i of shipParts) p.stock[i] = dockTarget(b, i) * 0.95
   const before = p.stock.slice()
@@ -104,6 +106,7 @@ it('cannot export parts that already belong to the dock', () => {
   const i = 24,
     p = b.plant!,
     q = a.plant!
+  a.merchants = 1e7
   const lot = dockTarget(b, i)
   p.target[i] = q.target[i] = lot * 0.5
   b.dockParts = [0, 0, 0, lot]

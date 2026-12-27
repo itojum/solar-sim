@@ -1,5 +1,7 @@
 import { expect, it, vi } from 'vitest'
-import { regionOf, regions } from '../data/regions'
+import { populationShares, regionOf, regions } from '../data/regions'
+import { products } from './products'
+import { factoryFor } from './factories'
 import { addPerson, baseline, resources } from './core'
 import { createWorld, step, type World } from './index'
 import { arrivals, launch, transfer } from './logistics'
@@ -8,13 +10,13 @@ import { secede } from './politics'
 import { completed, research, selectProject } from './technology'
 
 it.each([2026, 0])(
-  'opens ten regional economies with twenty cities for seed %i',
+  'opens ten regional economies with forty cities for seed %i',
   (seed) => {
     const w = createWorld(seed)
     const bases = Object.values(w.bases)
     const cities = bases.filter((b) => b.kind === 'city')
-    expect(cities).toHaveLength(20)
-    expect(new Set(cities.map((b) => b.name)).size).toBe(20)
+    expect(cities).toHaveLength(40)
+    expect(new Set(cities.map((b) => b.name)).size).toBe(40)
     expect(cities.reduce((n, b) => n + b.population, 0)).toBe(8_200_000_000)
     const nations = Object.values(w.factions)
     expect(nations.map((f) => f.name)).toEqual(Object.keys(regions))
@@ -24,8 +26,22 @@ it.each([2026, 0])(
       const region = regionOf(f)!
       const homes = bases.filter((b) => b.ownerId === f.id)
       expect(w.bases[f.capitalId].name).toBe(region.cities[0].name)
+      const sites = homes.filter((b) => b.kind === 'city')
+      const shares = populationShares[regions[f.region!].cities.length]
+      expect(sites.map((b) => b.population)).toEqual(
+        shares.map((percent) => region.millions * percent * 10_000),
+      )
+      expect(sites.reduce((sum, b) => sum + b.industry!, 0)).toBe(
+        region.millions * 1000,
+      )
+      expect(sites.filter((b) => b.facilities[5]?.level)).toHaveLength(2)
+      expect(sites.flatMap((b) => b.parked ?? [])).toHaveLength(4)
       for (const city of region.cities) {
         const b = homes.find((b) => b.name === city.name)!
+        const item = products.findIndex((p) => p.name === city.focus)
+        expect(item).toBeGreaterThanOrEqual(5)
+        expect(b.cityFocus).toBe(city.focus)
+        expect(b.factories).toContain(factoryFor(item))
         expect([b.weather.lat, b.weather.lon]).toEqual(city.coordinates)
         expect(b.facilities[resources.indexOf(city.specialty)].level).toBe(5)
       }

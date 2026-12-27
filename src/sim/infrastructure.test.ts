@@ -7,7 +7,12 @@ import { releaseWarrants } from './procurement'
 import { workRate } from './construction'
 import { berths } from './lines'
 import { expired, foodOutlook, localShelfLife, storageDecay } from './spoilage'
-import { realPrices, recordVolumes, linkYear } from './chain'
+import {
+  infrastructureIndex,
+  realPrices,
+  recordVolumes,
+  linkYear,
+} from './chain'
 
 function setup() {
   const w = createWorld(2026)
@@ -109,11 +114,11 @@ it('chains only net public output and keeps private turnover out of growth', () 
   const opening = realPrices(w).infrastructure
   recordVolumes(w, b)
   const c = w.chain!
-  expect(c.volume.at(-1)).toBe(40)
-  expect(c.value.at(-1)).toBe(40)
+  expect(c.volume[infrastructureIndex]).toBe(40)
+  expect(c.value[infrastructureIndex]).toBe(40)
   c.months = 11
   linkYear(w)
-  expect(c.price.at(-1)).toBeCloseTo(x.price)
+  expect(c.price[infrastructureIndex]).toBeCloseTo(x.price)
   expect(opening).toBeGreaterThan(0)
 })
 

@@ -1,3 +1,4 @@
+import { material } from './materialId'
 import { expect, it } from 'vitest'
 import { createWorld, step } from './index'
 import {
@@ -141,6 +142,7 @@ it('lends idle institutional cash without creating money and pays it back', () =
     g.savings = g.spent * 3.02
     g.reserveTarget = g.savings
   }
+  b.plant!.stock[material] = 1e12
   // Leave the bank short, so that the mortgage needs outside funds.
   bank.deposits = bank.cash
   bank.cash *= 2
@@ -151,7 +153,8 @@ it('lends idle institutional cash without creating money and pays it back', () =
   creditMonth(w)
   const loan = bank.book.find((l) => l.home)!
   expect(loan.name).toBe(homeLoan)
-  expect(b.capacity).toBeGreaterThan(homes)
+  expect(b.capacity).toBe(homes)
+  expect(b.housing!.pending).toBeGreaterThan(0)
   // Residents and lenders together gave up what the builders were paid.
   expect(before - money()).toBeGreaterThan(loan.balance)
   expect(bank.loans).toBeCloseTo(loan.balance, 5)

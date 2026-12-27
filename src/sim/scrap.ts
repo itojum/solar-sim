@@ -30,7 +30,15 @@ export function reclaimDurables(b: Base) {
   p.used[2] += energy
   p.inputs[2] += energy
   ;(p.inputLots ??= []).push(1, 2, energy)
-  receiveCost(b, 1, metal, energy * (p.unitCost?.[2] ?? p.price[2]), 0)
+  receiveCost(
+    b,
+    1,
+    metal,
+    energy * (p.unitCost?.[2] ?? p.price[2]),
+    0,
+    0,
+    false,
+  )
   h.recoveredMetal = metal
   return metal
 }

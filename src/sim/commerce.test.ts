@@ -20,6 +20,7 @@ function setup(remote = false) {
   w.relations[relationKey(a.ownerId, b.ownerId)] = 90
   const line = (v: number) => Array<number>(products.length).fill(v)
   for (const port of [a, b]) {
+    port.merchants = 1e12
     port.plant = {
       price: products.map((p) => p.price),
       target: line(1000),
@@ -121,7 +122,8 @@ it('checks a distant route again in the next survey period', () => {
     p.target[item] = q.target[item] = 4000
     order(item)
   }
-  w.day += 30
+  // The survey phase depends on the colony ID, which follows all opening cities.
+  if (survey(w, a, b)) w.day += 30
   expect(survey(w, a, b)).toBe(false)
   for (let month = 0; month < 8 && !survey(w, a, b); month++) {
     commerce(w)

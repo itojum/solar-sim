@@ -1,3 +1,4 @@
+import { systemScope, operatorPremium, toolsAt } from './workstations'
 import { officeWork } from './businessOffice'
 import { releasePlots } from './subsistence'
 import { operatorShare, desk } from './occupations'
@@ -106,7 +107,7 @@ function vacancies(b: Base, name: string) {
       return (
         scale *
         (slot === 1 ? 0.8 : 0.9) *
-        utilityJobs[slot] *
+        (utilityJobs[slot] / (slot === 3 ? toolsAt(b, name) : 1)) *
         siteScale(b, slot)
       )
   let value = catalogWork[name]
@@ -516,10 +517,21 @@ export function recruit(b: Base, automation: number) {
         : b.factories?.includes(name)
           ? 1.12
           : 1
-    const medical = name === '医療' ? b.serviceMarket?.医療 : undefined
+    const medical =
+      name === '医療' || name === '介護' || name === '保育'
+        ? b.serviceMarket?.[name]
+        : undefined
     const queue = medical?.orders
       ? Math.max(0, 1 - medical.served / medical.orders)
       : 0
+    // When appointments go unfilled, compete for staff at the local going rate.
+    const outside =
+      medical && prev?.employed
+        ? Math.max(
+            0,
+            Math.min(3 * reference, prev.payroll / prev.employed) - reference,
+          )
+        : 0
     const installed = school
       ? 1
       : service
@@ -541,10 +553,20 @@ export function recruit(b: Base, automation: number) {
     const headroom = 1 / (1 + 5 * pressure)
     const gains = 1 + improvement * headroom * (1 + 0.45 * Math.max(0, margin))
     const bidding = Math.max(0, margin) * Math.min(1, 2 * shortage)
+    // Operators compete on what the installed machines can deliver.
+    // Offices can bid for premium work only if households ordered it.
+    // Farm wage offers absorb one third of the log change in area per worker.
+    const tools =
+      name === '農場' ? Math.cbrt(toolsAt(b, name)) : toolsAt(b, name)
+    const scope =
+      service && tools > 1
+        ? Math.min(systemScope(tools), b.serviceMarket?.[name]?.quality ?? 1)
+        : tools
     const target =
+      (1 + (operatorPremium(b, name, scope) - 1) * headroom) *
       gains *
-      (1 + 0.18 * queue) *
-      reference *
+      (1 + 0.3 * queue) *
+      (reference + queue * outside) *
       (hours / 40) *
       skill *
       (1 + 0.07 * (level - 1) * headroom) *
@@ -573,12 +595,9 @@ export function recruit(b: Base, automation: number) {
             ? '対人サービス'
             : method(level)
     if (school && x.state === '休止') x.state = '稼働'
-    const tasks =
-      name === 'オフィス'
-        ? officeWork(b, reference, hours)
-        : service
-          ? serviceWork(b, name, reference, hours)
-          : undefined
+    const visits = service ? serviceWork(b, name, reference, hours) : undefined
+    if (visits && tools > 1) x.wage = Math.min(x.wage, visits.wageBudget)
+    const tasks = name === 'オフィス' ? officeWork(b, reference, hours) : visits
     if (tasks && tasks.demand > 0 && x.state === '休止') {
       x.state = '稼働'
       x.rate = 1
@@ -710,12 +729,21 @@ export function recruit(b: Base, automation: number) {
       b.weight - a.weight,
   )
   // Non-academic specialties and automation share one engineering pool.
+  // If incumbents need more credentials than are available, share the
+  // shortage across workplaces before allocating new vacancies by wage.
+  let required = 0
+  for (const bid of credentialed)
+    if (!bid.school) required += Math.ceil(bid.retained * bid.credential)
   const open: Bid[] = []
   for (const bid of credentialed) {
     const ratio = bid.credential
     const reserved = Math.ceil(bid.retained * ratio)
     const available = Math.max(0, bid.school ? scientists : engineers)
-    const assigned = Math.min(available, reserved)
+    const assigned =
+      !bid.school && required > available
+        ? Math.floor((available * reserved) / required)
+        : Math.min(available, reserved)
+    if (!bid.school) required -= reserved
     if (bid.school) scientists -= assigned
     else engineers -= assigned
     const trained = Math.min(

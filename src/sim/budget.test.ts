@@ -47,8 +47,18 @@ it('releases only cash beyond debt and the months a course keeps in hand', () =>
 })
 
 it('uses idle cash for more programmes and lower income tax without inventing money', () => {
-  const lean = close(0.05, adopt('福祉国家')),
-    rich = close(3, adopt('福祉国家'))
+  const steady = (x: ReturnType<typeof closed>) => {
+    adopt('福祉国家')(x)
+    // Isolate cash policy from automatic relief for falling output or job losses.
+    x.b.trend = x.f.accounts!.gdp
+    for (const b of Object.values(x.w.bases))
+      if (b.ownerId === x.f.id && b.labor) {
+        b.labor.unemployed = 0
+        b.labor.unemployment = 0
+      }
+  }
+  const lean = close(0.05, steady),
+    rich = close(3, steady)
   expect(rich.now.spending).toBeGreaterThan(lean.now.spending)
   expect(rich.now.social).toBeGreaterThan(lean.now.social)
   expect(rich.now.finance!.policy).toBe('福祉国家')

@@ -30,7 +30,12 @@ import { material } from './materialId'
 import { basicRate, publicLevel } from './basicCatalog'
 import { landWait } from './projects'
 import { supportLimits } from './support'
-import { cityShare, habitatLimit, housingExpansion } from './habitat'
+import {
+  cityShare,
+  habitatLimit,
+  housingExpansion,
+  usableCapacity,
+} from './habitat'
 import type { Base, Faction, Goods, World } from './types'
 
 type Investment = NonNullable<Base['construction']>
@@ -168,7 +173,8 @@ function hasRoom(b: Base, f: Faction, i: number) {
 function needsHomes(b: Base, f: Faction) {
   return (
     !b.unmanned &&
-    b.population + (b.visitors ?? 0) + (b.waiting ?? 0) >= b.capacity * 0.85 &&
+    b.population + (b.visitors ?? 0) + (b.waiting ?? 0) >=
+      usableCapacity(b, f) * 0.85 &&
     foodCover(b) > 0.45 &&
     b.stock.water > b.reserves.water * 0.45 &&
     b.stock.energy > b.reserves.energy * 0.45 &&
@@ -183,7 +189,10 @@ function homeProject(b: Base, f: Faction): Investment | undefined {
   const housing = housingExpansion(b, f)
   if (!housing) return
   const room = Math.floor(
-    habitatLimit(b, f) - (b.works?.ringSeats ?? 0) - b.capacity,
+    habitatLimit(b, f) -
+      (b.works?.ringSeats ?? 0) -
+      b.capacity -
+      (b.housing?.pending ?? 0),
   )
   const added = Math.min(
     room,
@@ -386,7 +395,7 @@ export function operateFacilities(
     for (const slot of ['construction', 'homesite'] as const) {
       const pending = b[slot]
       if (pending?.target !== -1) continue
-      const room = Math.floor(limit - b.capacity)
+      const room = Math.floor(limit - b.capacity - (b.housing?.pending ?? 0))
       if (room <= 0) b[slot] = undefined
       else pending.capacityAdded = Math.min(room, pending.capacityAdded)
     }

@@ -51,10 +51,10 @@ export function shortage(b: Store, i: number, pending = 0) {
   const limit = (machinery(i) ? 0.25 : 0.22) * goal
   return Math.min(limit, Math.max(depletion(b, i), replenish)) - pending
 }
-// Industrial inputs and construction/ship parts. Consumer goods, other finished
-// machines, weapons and reactor fuel keep their ordinary shortage orders.
+// Industrial supplies including robots, consumer staples and ship parts.
+// Life support, weapons and reactor fuel use ordinary shortage orders.
 export function processedInput(i: number) {
-  return (i >= 15 && i <= 26) || (i >= 33 && i <= 36)
+  return (i >= 15 && i <= 26) || (i >= 28 && i <= 36)
 }
 
 // Optional imports only displace production used at home. Scrapped goods,
@@ -69,7 +69,7 @@ export function displaced(b: Store, i: number) {
     const used = p.used[i] - (p.spoiled?.[i] ?? 0) - (p.unpaid?.[i] ?? 0)
     return Math.max(0, Math.min(made[i], used))
   }
-  if (!raw.includes(i)) return 0
+  if (i >= 5 && !raw.includes(i)) return 0
   return (
     made[i] + (i < 5 ? Math.max(0, b.reserves[resources[i]] - target[i]) : 0)
   )
@@ -89,11 +89,16 @@ export function depletion(b: Store, i: number) {
 
 // Set the invoice between delivered cost and the buyer's local replacement
 // price. Procurement reflects the opportunity cost of drawing down inventory.
-// The body price is shared by all districts for the five basic resources.
+// City quotes already reflect reserve pressure.
 // Draw the local bid from available inventory to expose intra-body deficits.
 export function price(b: Store, i: number) {
   const price = b.plant.price[i]
-  if (i >= 5) return price
+  if (
+    i >= 5 ||
+    b.plant.lastBasicCost?.[i] ||
+    (b.plant.deliveries?.[i]?.share && stock(b, i) > 0)
+  )
+    return price
   const fill = stock(b, i) / Math.max(1, b.plant.target[i])
   return price * (1 + Math.max(-0.25, Math.min(0.4, 0.8 - fill)))
 }
@@ -108,13 +113,50 @@ export function bidPrice(b: Store, i: number) {
   )
   // A replenishment order is optional. Prefer a working local line when
   // delivered imports would cost more than replacing consumption ourselves.
-  if (stock(b, i) >= safe * b.plant.target[i] && b.plant.made[i] > 0)
-    return Math.min(bid, b.plant.productionCost?.[i] ?? bid)
+  if (stock(b, i) >= safe * b.plant.target[i] && b.plant.made[i] > 0) {
+    const cost = b.plant.productionCost?.[i]
+    // Switching suppliers of everyday goods needs a delivered cost
+    // advantage. Emergency orders still pay the market bid.
+    if (cost && i >= 28 && i <= 32) return Math.min(bid, cost * 0.9)
+    return Math.min(bid, cost ?? bid)
+  }
   return bid
 }
 export function localFreight(from: Base, to: Base, i: number, ask: number) {
+  let haul = 1
+  if (i < 5) {
+    // Surface distance as a fraction of a half-circumference. Electricity
+    // uses the grid rather than local cargo handling.
+    const a = from.weather,
+      b = to.weather
+    const rad = Math.PI / 180
+    const chord =
+      Math.sin(((a.lat - b.lat) * rad) / 2) ** 2 +
+      Math.cos(a.lat * rad) *
+        Math.cos(b.lat * rad) *
+        Math.sin(((a.lon - b.lon) * rad) / 2) ** 2
+    const distance =
+      (2 * Math.asin(Math.sqrt(Math.min(1, Math.max(0, chord))))) / Math.PI
+    const access =
+      i === 2
+        ? 1
+        : Math.min(
+            from.infrastructure?.coverage ?? 1,
+            to.infrastructure?.coverage ?? 1,
+          )
+    haul += (4 * distance) / (0.5 + 0.5 * access)
+  }
   return (
-    0.008 * products[i].mass +
+    0.008 * products[i].mass * haul +
     ask * (from.ownerId === to.ownerId ? 0.008 : 0.025)
   )
+}
+
+// Rank comparable lots by usable quality. The invoice must still fit the
+// unadjusted cash bid. Extra performance has diminishing value for users.
+export function relativeGrade(from: Port, to: Port, i: number) {
+  const ratio =
+    (from.plant.quality?.[i] ?? 1) / Math.max(1, to.plant.quality?.[i] ?? 1)
+  if (ratio <= 1 || i < 15 || i === 33 || i === 39) return Math.min(1, ratio)
+  return Math.min(1.5, Math.sqrt(ratio))
 }

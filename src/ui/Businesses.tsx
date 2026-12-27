@@ -277,6 +277,47 @@ export function BusinessDetail({
   const rate = world.usdPerCr ?? 1
   const money = priceLabel(rate)
   const { name, entry: e, base: b, state } = row
+  if (name === '住宅' && b.housing) {
+    const h = b.housing
+    return (
+      <section className="bizBoard bizDetail" aria-label="住宅の詳細">
+        <div className="bizHeading">
+          <button className="an-action" onClick={back}>
+            <ChevronLeft size={16} />
+            施設一覧に戻る
+          </button>
+          <strong>住宅</strong>
+          <span>{b.name}</span>
+        </div>
+        <div className="bizTotals">
+          <div>
+            定員<b>{b.capacity.toLocaleString('ja-JP')}人</b>
+          </div>
+          <div>
+            空室率<b>{percent(h.vacant)}</b>
+          </div>
+          <div>
+            家賃（1人・30日）<b>{money(h.rent)}</b>
+          </div>
+          <div>
+            住宅価格（1人分）<b>{money(h.price)}</b>
+          </div>
+          <div>
+            受取家賃（30日）<b>{money(h.cash)}</b>
+          </div>
+          <div>
+            帰属家賃（30日）<b>{money(h.imputed)}</b>
+          </div>
+          <div>
+            民間建設中<b>{h.pending.toLocaleString('ja-JP')}人分</b>
+          </div>
+        </div>
+        <p className="an-note">
+          居住サービスは家賃と持ち家の帰属家賃を合計します。帰属家賃と住宅の値上がりは現金収入に含めません。
+        </p>
+      </section>
+    )
+  }
   const p = b.plant
   const yard = name === '造船所'
   const inputs = new Set<number>()
@@ -328,7 +369,7 @@ export function BusinessDetail({
           施設一覧に戻る
         </button>
         <strong>
-          {name}
+          {name === 'オフィス' ? 'バックオフィス' : name}
           {row.level != null && ' ' + levelText(row.level)}
         </strong>
         <span>
@@ -507,6 +548,38 @@ export function BusinessDetail({
             <b>{money(credit)}</b>
           </span>
         )}
+        {!!e?.clientCost && (
+          <div>
+            企業向けサービス購入（直近30日） <b>{money(e.clientCost)}</b>
+          </div>
+        )}
+        {(name === '情報通信' ||
+          name === '金融・保険' ||
+          name === '教育・職業訓練') && (
+          <>
+            <span>
+              {name === '教育・職業訓練'
+                ? '研究成果の利用料収入'
+                : '企業向け売上'}
+              （直近30日）{' '}
+              <b>{money(b.serviceMarket?.[name]?.clients?.sales ?? 0)}</b>
+            </span>
+            <span>
+              うち海外売上（直近30日）{' '}
+              <b>
+                {money(b.serviceMarket?.[name]?.clients?.foreignSales ?? 0)}
+              </b>
+            </span>
+            <span>
+              <Term
+                name="海外の引き合い"
+                tip="海外企業の未充足の発注予算のうち、この施設が品質当たりの価格で最有力だった分です。次の採用と増設の参考に使います。売上には含みません。"
+              />
+              （直近30日）{' '}
+              <b>{money(b.serviceMarket?.[name]?.clients?.inquiries ?? 0)}</b>
+            </span>
+          </>
+        )}
         {contracts && (
           <>
             <span>
@@ -523,7 +596,7 @@ export function BusinessDetail({
               うち海外売上（直近30日） <b>{money(contracts.exports)}</b>
             </span>
             <span>
-              拠点の製造業の発注額（直近30日） <b>{money(contracts.demand)}</b>
+              拠点の企業の発注額（直近30日） <b>{money(contracts.demand)}</b>
             </span>
             <span>
               他拠点への外注額（直近30日）{' '}
@@ -705,7 +778,7 @@ export function BusinessDetail({
             {school &&
               '運営に必要な給与と電力・電子部品の費用を政府から受け取ります。大学の教育で一般労働者から熟練工、技術者、研究者へ資格を取得できます。'}
             {name === 'オフィス' &&
-              '製造業から法律・会計・設計・広告などの業務を受託します。地元の注文に対応した後、通信環境と往復の通信時間に応じて他拠点の業務も引き受けます。'}
+              '企業から経理・人事・総務・法務・経営管理などの業務を受託します。地元の注文に対応した後、通信環境と往復の通信時間に応じて他拠点の業務も引き受けます。'}
             {!school &&
               !yard &&
               !localService &&
@@ -1027,7 +1100,7 @@ export function Businesses({
                     <option value="">すべての施設</option>
                     {types.map((name) => (
                       <option key={name} value={name}>
-                        {name}
+                        {name === 'オフィス' ? 'バックオフィス' : name}
                       </option>
                     ))}
                   </Combo>
@@ -1157,7 +1230,7 @@ export function Businesses({
                                 onClick={() => show({ id: b.id, name })}
                               >
                                 <Icon size={16} />
-                                {name}
+                                {name === 'オフィス' ? 'バックオフィス' : name}
                                 <ChevronRight size={14} />
                               </button>
                               <small>
@@ -1165,17 +1238,19 @@ export function Businesses({
                                   ? b.unmanned
                                     ? '自動造船所'
                                     : '艦船の建造'
-                                  : academic(name)
-                                    ? '研究・高等教育'
-                                    : name === 'オフィス'
-                                      ? '企業向けサービス'
-                                      : name === '商社'
-                                        ? '貿易事務'
-                                        : isService(name)
-                                          ? '地域サービス'
-                                          : factoryItems(name)
-                                              .map((i) => products[i].name)
-                                              .join('・') || '保管・整備'}
+                                  : name === '住宅'
+                                    ? '居住サービス'
+                                    : academic(name)
+                                      ? '研究・高等教育'
+                                      : name === 'オフィス'
+                                        ? '企業向けサービス'
+                                        : name === '商社'
+                                          ? '貿易事務'
+                                          : isService(name)
+                                            ? '地域サービス'
+                                            : factoryItems(name)
+                                                .map((i) => products[i].name)
+                                                .join('・') || '保管・整備'}
                               </small>
                             </td>
                             {multiple && (
@@ -1195,7 +1270,12 @@ export function Businesses({
                               </td>
                             )}
                             <td>
-                              <BusinessState entry={entry} />
+                              {name === '住宅' ? (
+                                '入居率 ' +
+                                percent(1 - (b.housing?.vacant ?? 0))
+                              ) : (
+                                <BusinessState entry={entry} />
+                              )}
                               <small>
                                 <LaborBadge base={b} name={name} />
                               </small>
@@ -1242,7 +1322,10 @@ export function Businesses({
                               <ReserveBar rate={rate} entry={entry} />
                             </td>
                             <td className="bizReason">
-                              {entry?.reason || (entry ? '―' : '初回集計待ち')}
+                              {name === '住宅'
+                                ? '家計保有'
+                                : entry?.reason ||
+                                  (entry ? '―' : '初回集計待ち')}
                               {!!entry?.reinvested && (
                                 <small>再投資 {money(entry.reinvested)}</small>
                               )}

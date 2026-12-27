@@ -1,0 +1,217 @@
+// 同じ集計を両版の世界に適用する。単位は人数・件数・%・Cr。
+export function snapshot(world, year, names = {}) {
+  const cr = world.usdPerCr ?? 1
+  const bodies = Object.create(null)
+  const arrears = Object.create(null)
+  const body = (id) =>
+    (bodies[id] ??= {
+      name: names[id] ?? id,
+      population: 0,
+      inhabited: 0,
+      unmanned: 0,
+      abandoned: 0,
+      lifeSupportLosses: 0,
+      foodShortages: 0,
+    })
+  let force = 0,
+    unemployed = 0
+  const row = {
+    year,
+    population: 0,
+    offEarth: 0,
+    inhabited: 0,
+    abandoned: 0,
+    lifeSupportLosses: 0,
+    foodShortages: 0,
+    gdp: 0,
+    realGdp: 0,
+    imports: 0,
+    exports: 0,
+    goodsImports: 0,
+    wageArrears: 0,
+    merchantCash: 0,
+    merchantDeficit: 0,
+    closedDesks: 0,
+    merchantLoans: 0,
+    overdueImports: 0,
+    writeOff: 0,
+    bankCrises: 0,
+    bodies,
+    arrears,
+  }
+  for (const b of Object.values(world.bases)) {
+    const site = body(b.bodyId)
+    if (b.status === 'abandoned') {
+      site.abandoned++
+      row.abandoned++
+      continue
+    }
+    if (b.unmanned) {
+      site.unmanned++
+      continue
+    }
+    row.inhabited++
+    site.inhabited++
+    site.population += b.population
+    row.population += b.population
+    if (b.bodyId !== 'earth') row.offEarth += b.population
+    force += b.labor?.force ?? 0
+    unemployed += b.labor?.unemployed ?? 0
+    if (b.stock.food + (b.plant?.stock[31] ?? 0) < 0.25 * b.reserves.food) {
+      site.foodShortages++
+      row.foodShortages++
+    }
+    const cash = (b.merchants ?? 0) * cr
+    row.merchantCash += cash
+    row.merchantDeficit += Math.min(0, cash)
+    if (b.businesses?.商社?.state === '閉鎖') row.closedDesks++
+    for (const [name, firm] of Object.entries(b.businesses ?? {})) {
+      const due = (firm.arrears ?? 0) * cr
+      arrears[name] = (arrears[name] ?? 0) + due
+      row.wageArrears += due
+    }
+  }
+  row.unemploymentPct = force ? (100 * unemployed) / force : null
+  for (const event of world.chronicle) {
+    if (!event.text.includes('生命維持設備の停止により放棄')) continue
+    body(event.bodyId ?? '不明').lifeSupportLosses++
+    row.lifeSupportLosses++
+  }
+  for (const f of Object.values(world.factions)) {
+    if (f.mergedInto) continue
+    const a = f.accounts
+    row.gdp += (a?.gdp ?? 0) * cr
+    row.realGdp += (a?.real ?? 0) * cr
+    row.imports += (a?.imports ?? 0) * cr
+    row.exports += (a?.exports ?? 0) * cr
+    for (const period of f.tradeWindow ?? [])
+      for (const basket of Object.values(period.suppliers ?? {}))
+        for (const amount of Object.values(basket))
+          row.goodsImports += amount * cr
+    const bank = f.bank
+    if (!bank) continue
+    row.writeOff += bank.writeOff * cr
+    if (bank.crisis) row.bankCrises++
+    for (const loan of bank.book) {
+      if (loan.merchant === undefined) continue
+      row.merchantLoans += loan.balance * cr
+      for (const draw of loan.imports ?? [])
+        if (draw.late) row.overdueImports += draw.amount * cr
+    }
+  }
+  return row
+}
+
+const money = (n) => (n / 1e12).toFixed(3)
+const people = (n) => Math.round(n).toLocaleString('ja-JP')
+const change = (a, b, format = String) => {
+  const left = a === null ? '—' : format(a),
+    right = b === null ? '—' : format(b)
+  return left === right ? left : left + ' → ' + right
+}
+function table(header, rows) {
+  return [header, header.map(() => '---'), ...rows]
+    .map((row) => '| ' + row.join(' | ') + ' |')
+    .join('\n')
+}
+const label = (s) => s.replaceAll('|', '\\|').replace(/[\r\n]/g, ' ')
+export function statisticsReport(seed, base, head) {
+  const pairs = base.map((a, i) => [a, head[i]])
+  const metrics = [
+    ['人口', 'population', people],
+    ['地球外人口', 'offEarth', people],
+    ['有人拠点', 'inhabited'],
+    ['放棄中', 'abandoned'],
+    ['生命維持停止による放棄累計', 'lifeSupportLosses'],
+    ['食料不足', 'foodShortages'],
+    ['名目GDP', 'gdp', money],
+    ['実質GDP', 'realGdp', money],
+    ['失業率（%）', 'unemploymentPct', (n) => n.toFixed(2)],
+    ['輸入', 'imports', money],
+    ['輸出', 'exports', money],
+    ['商品輸入（12決算）', 'goodsImports', money],
+    ['給与未払', 'wageArrears', money],
+    ['商社残高', 'merchantCash', money],
+    ['商社の負残高のみ', 'merchantDeficit', money],
+    ['閉鎖商社', 'closedDesks'],
+    ['商社借入', 'merchantLoans', money],
+    ['輸入融資延滞', 'overdueImports', money],
+    ['銀行貸倒れ（四半期）', 'writeOff', money],
+    ['銀行危機国', 'bankCrises'],
+  ]
+  const trend = (columns) =>
+    table(
+      ['年', ...columns.map((c) => c[0])],
+      pairs.map(([a, b]) => [
+        a.year,
+        ...columns.map(([, k, fmt]) => change(a[k], b[k], fmt)),
+      ]),
+    )
+  const sites = [],
+    firms = []
+  for (const [a, b] of pairs) {
+    for (const id of new Set([
+      ...Object.keys(a.bodies),
+      ...Object.keys(b.bodies),
+    ])) {
+      const x = a.bodies[id],
+        y = b.bodies[id]
+      sites.push([
+        a.year,
+        label(y?.name ?? x.name),
+        ...[
+          'population',
+          'inhabited',
+          'unmanned',
+          'abandoned',
+          'lifeSupportLosses',
+          'foodShortages',
+        ].map((k) =>
+          change(
+            x?.[k] ?? 0,
+            y?.[k] ?? 0,
+            k === 'population' ? people : String,
+          ),
+        ),
+      ])
+    }
+    for (const key of new Set([
+      ...Object.keys(a.arrears),
+      ...Object.keys(b.arrears),
+    ])) {
+      const x = a.arrears[key] ?? 0,
+        y = b.arrears[key] ?? 0
+      if (x || y) firms.push([a.year, label(key), change(x, y, people)])
+    }
+  }
+  const detail = (title, content) =>
+    '<details><summary>' + title + '</summary>\n\n' + content + '\n\n</details>'
+  return [
+    '### シード ' + seed + ' の統計（比較元 → 変更後）',
+    '金額は兆Cr。表示桁で同じ値は1つだけ表示。食料不足は目標の25%未満の有人拠点数。',
+    trend(metrics.slice(0, 6)),
+    trend(metrics.slice(6, 12)),
+    trend(metrics.slice(12, 17)),
+    trend(metrics.slice(17)),
+    detail(
+      '天体別の推移',
+      table(
+        [
+          '年',
+          '天体',
+          '人口',
+          '有人',
+          '無人',
+          '放棄中',
+          '生命維持停止による放棄累計',
+          '食料不足',
+        ],
+        sites,
+      ),
+    ),
+    detail(
+      '業種別の給与未払（Cr、両版ゼロを除く）',
+      firms.length ? table(['年', '業種', '未払額'], firms) : '未払なし',
+    ),
+  ].join('\n\n')
+}

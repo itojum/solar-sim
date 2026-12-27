@@ -89,7 +89,13 @@ it('counts active docks separately, keeps historical closures and excludes missi
     yards: 1,
     docks: 1,
   })
-  expect(ledger.rows).toHaveLength(10)
+  expect(ledger.rows).toHaveLength(11)
+  const housing = ledger.rows.find((row) => row.name === '住宅')!
+  expect(
+    renderToStaticMarkup(
+      <BusinessDetail world={world} row={housing} back={noop} />,
+    ),
+  ).toContain('帰属家賃')
   expect(performanceTotals(ledger.rows)).toEqual({
     reported: 3,
     closed: 1,
@@ -419,6 +425,7 @@ it('keeps office contracts separate from merchant accounts and household service
     <BusinessDetail world={world} row={row} back={noop} />,
   )
   expect(html).toContain('遠隔受託額')
-  expect(html).toContain('法律・会計・設計・広告')
+  expect(html).toContain('バックオフィス')
+  expect(html).toContain('経理・人事・総務・法務・経営管理')
   expect(html).not.toMatch(/商社口座|家計からの受注|物資を保管する施設|NaN/)
 })

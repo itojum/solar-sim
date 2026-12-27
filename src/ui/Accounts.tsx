@@ -1850,6 +1850,22 @@ export function Accounts({
                       : undefined,
                   ) + ' Cr',
                 ],
+                [
+                  'サービス業の名目GDP比',
+                  percent(
+                    a && a.gdp > 0 && a.services != null
+                      ? a.services / a.gdp
+                      : undefined,
+                  ),
+                ],
+                [
+                  'うち情報通信・金融・教育研究の名目GDP比',
+                  percent(
+                    a && a.gdp > 0 && a.knowledge != null
+                      ? a.knowledge / a.gdp
+                      : undefined,
+                  ),
+                ],
                 ['対外依存度', percent(tradeRatio(a))],
                 [
                   '名目GDPシェア',
