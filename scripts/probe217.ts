@@ -5,6 +5,7 @@ import {
   type World,
   type War,
 } from '../src/sim'
+import { layOutWorld } from '../src/sim/shapes'
 import { buyMaterial } from '../src/sim/building'
 import { repairUnits } from '../src/sim/facilities'
 import { material } from '../src/sim/materialId'
@@ -17,6 +18,7 @@ type Claim = {
   recipient: string
   end: number
   remaining: number
+  floor?: number
 }
 type Model = World & { peaceStudy?: { mode: string; claims: Claim[] } }
 function snapshot(w: World, b: Base) {
@@ -45,6 +47,7 @@ type Episode = {
 }
 function counters() {
   return {
+    matched: {} as Record<string, ReturnType<typeof outcomes>>,
     events: [] as Episode[],
     open: {} as Record<string, Episode>,
     spent: 0,
@@ -77,7 +80,7 @@ export function transfer(from: Budget, to: Budget, claim: Claim, day: number) {
   claim.remaining -= amount
   return amount
 }
-export function rebuild(w: World, b: Base) {
+export function rebuild(w: World, b: Base, floor = 0) {
   const p = b.plant,
     f = w.factions[b.ownerId]
   if (
@@ -85,32 +88,39 @@ export function rebuild(w: World, b: Base) {
     p.warrant.owner !== b.ownerId ||
     !p.buildGrant ||
     b.kit ||
-    b.damage <= 0 ||
+    b.damage <= floor ||
     b.blockade ||
     !b.population ||
     b.status === 'abandoned'
   )
     return
-  const units = Math.min(1, b.damage / 0.012) * repairUnits(b, f)
-  if (!(units > 0 && p.stock[material] > 0)) return
+  const repair = Math.min(0.012, b.damage - floor)
+  const monthly = repairUnits(b, f)
+  const units = (repair / 0.012) * monthly
+  // Keep next month's routine maintenance ahead of extraordinary work.
+  const available = Math.min(units, p.stock[material] - monthly)
+  if (!(available > 0)) return
   const balance = p.buildGrant,
     orders = p.publicOrders ?? 0
-  const filled = buyMaterial(w, b, f, { district: true }, units)
+  const filled =
+    (buyMaterial(w, b, f, { district: true }, available) * available) / units
   const spent = balance - p.buildGrant,
     received = (p.publicOrders ?? 0) - orders
   if (Math.abs(spent - received) > 1e-6) throw Error('unmatched works order')
   log.spent += spent
   log.orders += received
-  b.damage = Math.max(0, b.damage - Math.min(0.012, b.damage) * filled)
+  b.damage = Math.max(floor, b.damage - repair * filled)
 }
-function review(w: Model) {
+export function review(w: Model) {
   const s = w.peaceStudy
-  if (!s) return
+  if (!s || s.mode === 'choice') return
   s.claims = s.claims.filter((c) => c.end >= w.day)
   for (const c of s.claims) {
+    // First payment at the next closing; 24 instalments at most.
+    if (w.day <= c.end - 720) continue
     const b = w.bases[c.id]
     if (s.mode === 'rebuild') {
-      if (b?.ownerId === c.host) rebuild(w, b)
+      if (b?.ownerId === c.host) rebuild(w, b, c.floor)
       continue
     }
     const a = w.factions[c.payer],
@@ -161,14 +171,23 @@ export function step(w: Model) {
     const won = a.siege >= 100
     const payer = won ? a.defender : a.attacker,
       recipient = won ? a.attacker : a.defender
-    w.peaceStudy?.claims.push({
+    if (!w.peaceStudy) continue
+    const claim = {
       id: b.id,
       host: b.ownerId,
       payer,
       recipient,
       end: w.day + 720,
+      floor: e?.before.damage ?? b.damage,
       remaining: Math.max(0, (w.factions[payer].budget?.revenue ?? 0) * 0.02),
-    })
+    }
+    if (w.peaceStudy.mode === 'choice') {
+      if (e) matched(w, e, claim)
+    } else {
+      if (w.peaceStudy.mode === 'rebuild')
+        w.peaceStudy.claims = w.peaceStudy.claims.filter((c) => c.id !== b.id)
+      w.peaceStudy.claims.push(claim)
+    }
   }
   if (w.accountsDay === w.day) {
     review(w)
@@ -179,16 +198,14 @@ export function step(w: Model) {
       const now = snapshot(w, b)
       if (
         e.restart === undefined &&
-        now.damage <= e.before.damage + 0.01 &&
-        now.jobs >= 0.95 * e.before.jobs &&
-        !b.blockade &&
-        now.pop > 0
+        w.day > e.peace.day &&
+        recovered(b, e.before)
       )
         e.restart = w.day - e.peace.day
       if (w.day - e.peace.day >= 720) e.after = now
     }
   }
-  if (log.events.length)
+  if (log.events.some((e) => !e.after))
     for (const ship of Object.values(w.ships)) {
       if (ship.evacuation && ship.route?.depart === w.day) {
         const e = log.events.findLast((x) => x.id === ship.originId && !x.after)
@@ -217,6 +234,7 @@ export function report(w: Model) {
       [0, 0, 0, 0, 0],
     )
   return {
+    matched: log.matched,
     wars: events.length,
     completed: completed.length,
     rewar,
@@ -235,4 +253,81 @@ export function report(w: Model) {
     example: completed.find((e) => e.name.includes('イパネマ')) ?? completed[0],
     peak,
   }
+}
+
+function outcomes() {
+  return {
+    n: 0,
+    restarted: 0,
+    totalDays: 0,
+    unrecoveredDays: 0,
+    damage: 0,
+    jobs: 0,
+    pop: 0,
+    debtCr: 0,
+    arrearsCr: 0,
+    evac: 0,
+    war: 0,
+    paidCr: 0,
+    active: 0,
+  }
+}
+// A separate run for matched comparisons. Only this settlement receives
+// treatment, so subsequent wars cannot select a different study population.
+function matched(w: Model, e: Episode, claim: Claim) {
+  const saved = JSON.stringify(w)
+  const parent = log
+  try {
+    for (const mode of ['base', 'rebuild', 'reparations']) {
+      const copy: Model = JSON.parse(saved)
+      layOutWorld(copy)
+      copy.peaceStudy = { mode, claims: mode === 'base' ? [] : [{ ...claim }] }
+      const row = (parent.matched[mode] ??= outcomes())
+      log = counters()
+      let restart: number | undefined
+      let war = false
+      for (let day = 1; day <= 720; day++) {
+        advance(copy)
+        if (copy.wars.some((a) => pair(a) === e.pair)) war = true
+        for (const s of Object.values(copy.ships))
+          if (
+            s.evacuation &&
+            s.originId === e.id &&
+            s.route?.depart === copy.day
+          )
+            row.evac += s.passengers ?? 0
+        if (copy.accountsDay !== copy.day) continue
+        review(copy)
+        const b = copy.bases[e.id]
+        if (restart === undefined && recovered(b, e.before)) restart = day
+      }
+      const b = copy.bases[e.id],
+        end = snapshot(copy, b),
+        cr = copy.usdPerCr ?? 1
+      row.n++
+      if (restart !== undefined) {
+        row.restarted++
+        row.totalDays += restart
+      }
+      row.unrecoveredDays += restart ?? 720
+      row.damage += end.damage
+      row.jobs += end.jobs
+      row.pop += end.pop
+      row.debtCr += end.debt * cr
+      row.arrearsCr += end.arrears * cr
+      row.war += Number(war)
+      row.paidCr += (log.spent + log.transferred) * cr
+      row.active += Number(log.spent + log.transferred > 0)
+    }
+  } finally {
+    log = parent
+  }
+}
+function recovered(b: Base, before: Scene) {
+  return (
+    b.damage <= before.damage + 0.01 &&
+    (b.labor?.employed ?? 0) >= before.jobs * 0.95 &&
+    !b.blockade &&
+    b.population > 0
+  )
 }
