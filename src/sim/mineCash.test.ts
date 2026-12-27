@@ -157,7 +157,7 @@ it('pays wages and the bank out of cargoes that land after a closure', () => {
   expect(s.transit[copper]).toBe(0)
 })
 
-it('limits substitution to raw materials and industrial inputs', () => {
+it('limits substitution to basic goods, raw materials and industrial inputs', () => {
   const { b } = town()
   const p = b.plant
   for (let i = 0; i < 40; i++) {
@@ -169,10 +169,10 @@ it('limits substitution to raw materials and industrial inputs', () => {
   p.spoiled = p.unpaid = undefined
   const open = p.made.flatMap((_, i) => (displaced(b, i) > 0 ? [i] : []))
   expect(open).toEqual([
-    0, 1, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23,
-    24, 25, 33, 34, 35, 36,
+    0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20,
+    21, 22, 23, 24, 25, 33, 34, 35, 36,
   ])
-  expect(shortage(b, 1)).toBeCloseTo(10, 8)
+  for (let i = 0; i < 5; i++) expect(shortage(b, i)).toBeCloseTo(10, 8)
 })
 
 it('uses up imported water and metal before its own works go on', () => {

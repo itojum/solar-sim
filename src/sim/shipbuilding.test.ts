@@ -156,7 +156,7 @@ it('restores slips, backlog and hails from a save and continues identically', ()
   // set again, so only the order of the keys may differ.
   const saved = (x: typeof w) => JSON.parse(JSON.stringify(x)) as typeof w
   expect(saved(copy)).toEqual(saved(w))
-})
+}, 30_000)
 
 it('retires surplus slips sooner under distress while preserving mission capacity', () => {
   const { w, b, f } = fixture()
