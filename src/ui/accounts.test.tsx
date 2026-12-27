@@ -580,7 +580,7 @@ test('uses provider-side service and infrastructure flows over the selected peri
   const annual = 365.2425 / 30
   expect(row('サービス').gross).toBeCloseTo(24 * annual)
   expect(row('企業向けサービス').added).toBeCloseTo(10 * annual)
-  expect(row('製造業の外注費').cost).toBeCloseTo(8 * annual)
+  expect(row('企業のサービス投入').cost).toBeCloseTo(8 * annual)
   expect(row('インフラ').cost).toBeCloseTo(6 * annual)
   expect(row('インフラ').added).toBeCloseTo(14 * annual)
   expect(base.infrastructure!.publicCost).toBe(21)

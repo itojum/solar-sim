@@ -313,7 +313,7 @@ export function BusinessDetail({
           施設一覧に戻る
         </button>
         <strong>
-          {name}
+          {name === 'オフィス' ? 'バックオフィス' : name}
           {row.level != null && ' ' + levelText(row.level)}
         </strong>
         <span>
@@ -492,6 +492,17 @@ export function BusinessDetail({
             <b>{money(credit)}</b>
           </span>
         )}
+        {!!e?.clientCost && (
+          <div>
+            企業向けサービス購入（直近30日） <b>{money(e.clientCost)}</b>
+          </div>
+        )}
+        {(name === '情報通信' || name === '金融・保険') && (
+          <div>
+            企業向け売上（直近30日）{' '}
+            <b>{money(b.serviceMarket?.[name]?.clients?.sales ?? 0)}</b>
+          </div>
+        )}
         {contracts && (
           <>
             <span>
@@ -508,7 +519,7 @@ export function BusinessDetail({
               うち海外売上（直近30日） <b>{money(contracts.exports)}</b>
             </span>
             <span>
-              拠点の製造業の発注額（直近30日） <b>{money(contracts.demand)}</b>
+              拠点の企業の発注額（直近30日） <b>{money(contracts.demand)}</b>
             </span>
             <span>
               他拠点への外注額（直近30日）{' '}
@@ -690,7 +701,7 @@ export function BusinessDetail({
             {school &&
               '運営に必要な給与と電力・電子部品の費用を政府から受け取ります。大学の教育で一般労働者から熟練工、技術者、研究者へ資格を取得できます。'}
             {name === 'オフィス' &&
-              '製造業から法律・会計・設計・広告などの業務を受託します。地元の注文に対応した後、通信環境と往復の通信時間に応じて他拠点の業務も引き受けます。'}
+              '企業から経理・人事・総務・法務・経営管理などの業務を受託します。地元の注文に対応した後、通信環境と往復の通信時間に応じて他拠点の業務も引き受けます。'}
             {!school &&
               !yard &&
               !localService &&
@@ -1012,7 +1023,7 @@ export function Businesses({
                     <option value="">すべての施設</option>
                     {types.map((name) => (
                       <option key={name} value={name}>
-                        {name}
+                        {name === 'オフィス' ? 'バックオフィス' : name}
                       </option>
                     ))}
                   </Combo>
@@ -1142,7 +1153,7 @@ export function Businesses({
                                 onClick={() => show({ id: b.id, name })}
                               >
                                 <Icon size={16} />
-                                {name}
+                                {name === 'オフィス' ? 'バックオフィス' : name}
                                 <ChevronRight size={14} />
                               </button>
                               <small>

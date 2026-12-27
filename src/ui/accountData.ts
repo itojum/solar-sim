@@ -1,3 +1,4 @@
+import { inputs } from '../sim/clientServices'
 import { serviceOutput } from '../sim/services'
 import { indicatorsFor } from './indicators'
 import { resources } from '../sim/core'
@@ -103,7 +104,8 @@ export function productSummary(bases: Base[], ledger?: Ledger) {
     officeSales +=
       (period?.officeSales ?? b.businessOffice?.sales ?? 0) * annual
     officePurchases +=
-      (period?.officePurchases ?? b.businessOffice?.purchases ?? 0) * annual
+      (period?.officePurchases ??
+        (b.businessOffice?.purchases ?? 0) + inputs(b)) * annual
     publicCost +=
       (period?.publicCost ?? b.infrastructure?.publicCost ?? 0) * annual
     privateCost +=
@@ -173,7 +175,7 @@ export function productSummary(bases: Base[], ledger?: Ledger) {
   if (officeSales)
     groups.set('企業向けサービス', { gross: officeSales, cost: 0 })
   if (officePurchases)
-    groups.set('製造業の外注費', { gross: 0, cost: officePurchases })
+    groups.set('企業のサービス投入', { gross: 0, cost: officePurchases })
   if (publicCost || privateCost)
     groups.set('インフラ', {
       gross: publicCost + privateCost,

@@ -328,6 +328,8 @@ export function layOutPlant(x: Plant): Plant {
 
 export function layOutBusiness(x: Business): Business {
   const full: Full<Business> = {
+    clientCost: x.clientCost,
+    serviceCoverage: x.serviceCoverage,
     state: x.state,
     rate: x.rate,
     profit: x.profit,

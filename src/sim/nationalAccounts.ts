@@ -1,3 +1,4 @@
+import { inputs } from './clientServices'
 import { deductOfficeInputs } from './businessOffice'
 import { services } from './services'
 import { partsAtHand } from './dockParts'
@@ -80,7 +81,7 @@ export function reconcile(w: World, prices: ReturnType<typeof realPrices>) {
     const books = b.businesses
     for (const name in books) {
       const x = books[name]
-      x.valueAdded = 0
+      x.valueAdded = -(x.clientCost ?? 0)
       if (x.state === '閉鎖') continue
       d.payroll += (x.payroll ?? 0) * annual
       d.commercial += x.profit * annual
@@ -126,13 +127,20 @@ export function reconcile(w: World, prices: ReturnType<typeof realPrices>) {
       for (let i = 0; i < services.length; i++) {
         const name = services[i],
           m = b.serviceMarket[name]
+        if (m.clients) {
+          v[group[i]] += m.clients.supplied * prices.service[i]
+          v[3] -= m.clients.received * prices.service[i]
+        }
         v[group[i]] +=
           (m.served - m.remoteIn + m.remoteOut) *
           (m.quality ?? 1) *
           prices.service[i]
         const x = books?.[name]
         if (x)
-          x.valueAdded! += (m.served - m.remoteIn) * m.price + m.remoteIncome
+          x.valueAdded! +=
+            (m.served - m.remoteIn) * m.price +
+            m.remoteIncome +
+            (m.clients?.sales ?? 0)
       }
     const research = b.academy?.spent ?? 0
     v[8] += (prices.research * research * 100) / (consumerIndex(b) || 100)
@@ -149,11 +157,12 @@ export function reconcile(w: World, prices: ReturnType<typeof realPrices>) {
       deductOfficeInputs(b)
       v[5] += office.outputVolume * prices.trade
       v[3] -= office.inputVolume * prices.trade
-      if (books?.オフィス) books.オフィス.valueAdded = office.sales
+      if (books?.オフィス) books.オフィス.valueAdded! += office.sales
     }
     if (infra) v[11] += infra.publicUnits * prices.infrastructure
     let output =
-      research +
+      research -
+      inputs(b) +
       (infra?.publicCost ?? 0) +
       (office?.sales ?? 0) -
       (office?.purchases ?? 0)
@@ -162,7 +171,10 @@ export function reconcile(w: World, prices: ReturnType<typeof realPrices>) {
     if (b.serviceMarket)
       for (const name of services) {
         const m = b.serviceMarket[name]
-        output += (m.served - m.remoteIn) * m.price + m.remoteIncome
+        output +=
+          (m.served - m.remoteIn) * m.price +
+          m.remoteIncome +
+          (m.clients?.sales ?? 0)
       }
     d.operating += output * annual
     const country = (f.sectors ??= zeros()),
