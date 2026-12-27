@@ -16,7 +16,7 @@ function hash(world) {
   return createHash('sha256').update(JSON.stringify(world)).digest('hex')
 }
 
-// 拠点と生産台帳のフィールド順だけが変わった場合を区別する。
+// 固定レイアウトのレコードでフィールド順だけが変わった場合を区別する。
 // 拠点間の順序、配列、その他の辞書の列挙順はシミュレーションに影響しうるので保つ。
 function layoutHash(world) {
   const ordered = (record) =>
@@ -29,9 +29,17 @@ function layoutHash(world) {
   for (const [id, b] of Object.entries(world.bases)) {
     const site = ordered(b)
     if (b.plant) site.plant = ordered(b.plant)
+    if (b.demography) site.demography = ordered(b.demography)
+    if (b.institutions) site.institutions = ordered(b.institutions)
     bases[id] = site
   }
-  return hash({ ...world, bases })
+  const factions = { ...world.factions }
+  for (const [id, f] of Object.entries(world.factions)) {
+    const nation = ordered(f)
+    if (f.knowledge) nation.knowledge = ordered(f.knowledge)
+    factions[id] = nation
+  }
+  return hash({ ...world, bases, factions })
 }
 
 // メモリの状態が混ざらないよう、版ごとに別のプロセスで計算する。

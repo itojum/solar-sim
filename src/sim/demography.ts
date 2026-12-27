@@ -1,3 +1,4 @@
+import { layOutDemography } from './shapes'
 import { efficiencyGrade } from '../data/efficiency'
 import { clamp, YEAR } from './core'
 import type { Base, Faction } from './types'
@@ -40,7 +41,7 @@ export type Demography = {
   strain?: number
 }
 export function census(b: Base): Demography {
-  return (b.demography ??= {
+  return (b.demography ??= layOutDemography({
     young: 0.31,
     adult: 0.29,
     mature: 0.28,
@@ -58,7 +59,7 @@ export function census(b: Base): Demography {
     trend: [],
     stress: 0,
     transition: 0,
-  })
+  }))
 }
 // Additional labour-force share of the resident population. At the opening
 // census the historical 48% calibration already covers existing senior work.

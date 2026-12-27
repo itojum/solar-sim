@@ -172,7 +172,7 @@ export function migrate(w: World) {
   const grouped = new Map<string, Base[]>()
   for (const id in w.bases) {
     const b = w.bases[id]
-    if (b.demography?.groundMove) delete b.demography.groundMove
+    if (b.demography?.groundMove) b.demography.groundMove = undefined
     if (
       b.unmanned ||
       b.blockade ||

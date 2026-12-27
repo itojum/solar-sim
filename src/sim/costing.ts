@@ -2,7 +2,7 @@ import { efficiencyGrade } from '../data/efficiency'
 import { plantLines } from './pitLines'
 import { diggingAt } from './ore'
 import { localTech } from './localTech'
-import { methodAutomation } from './methods'
+import type { ProductionLine } from './products'
 import { facilityName, factoryItems } from './factories'
 import { installed } from './industry'
 import data from '../data/economy.json'
@@ -115,8 +115,8 @@ function payrollBase(name: string) {
   return value
 }
 
-function payrollRate(b: Base, name: string) {
-  const shop = b.businesses?.[name]
+function payrollRate(b: Base, name: string, line?: ProductionLine) {
+  const shop = line ? line.shop : b.businesses?.[name]
   if (shop?.payroll === undefined) return
   if (!shop.payroll) return 0
   const basis =
@@ -152,10 +152,15 @@ const refining: [number, number][] = [
 ]
 // Existing plants pay for maintenance in actual goods. Allocation here is
 // analytical only. It must not remove the goods from inventory a second time.
-export function costBreakdown(b: Base, f: Faction, i: number) {
+export function costBreakdown(
+  b: Base,
+  f: Faction,
+  i: number,
+  line?: ProductionLine,
+) {
   const p = b.plant
   const item = products[i]
-  const recipe = i === 1 ? refining : processRecipe(b, i)
+  const recipe = i === 1 ? refining : (line?.recipe ?? processRecipe(b, i))
   const work = i === 1 ? diggingAt(b, 1) : 1
   let materials = 0,
     energy = 0,
@@ -205,17 +210,14 @@ export function costBreakdown(b: Base, f: Faction, i: number) {
   const level = b.facilities[i < 5 ? i : 1]?.level ?? 1
   const machinery = 1 + 0.055 * (level - 1)
   const name = facilityName(b, i)
-  const automation = methodAutomation(
-    b,
-    name ?? '',
-    localTech(b, f).automation ?? 1,
-  )
+  const gear = line ? line.gear : b.equipment?.[name ?? '']
+  const automation = gear?.levels.automation ?? localTech(b, f).automation ?? 1
   const resource = i < 5 ? clamp(bodies[b.bodyId]?.yield[i] ?? 1, 2, 0.3) : 1
   // Each unit from poorer ground occupies the same crew and machines for longer.
   const factor =
     (item.price * (i < 5 ? 1.35 : 1) * (i < 15 ? diggingAt(b, i) : 1)) /
     (machinery * Math.sqrt(resource))
-  const rate = name ? payrollRate(b, name) : undefined
+  const rate = name ? payrollRate(b, name, line) : undefined
   const labor =
     rate === undefined
       ? (factor * (b.unmanned ? 0.012 : 0.069)) /
@@ -225,7 +227,7 @@ export function costBreakdown(b: Base, f: Faction, i: number) {
     factor * 0.031 * (1 + 2 * b.damage + (1 - (b.maintenancePaid ?? 1)))
   const depreciation =
     factor * 0.034 * (1 + 0.05 * (efficiencyGrade(automation) - 1))
-  const cluster = name && i >= 15 ? (b.equipment?.[name]?.cluster ?? 0) : 0
+  const cluster = name && i >= 15 ? (gear?.cluster ?? 0) : 0
   const processing =
     factor * (item.hazard ? 0.041 : 0.027) * (1 - 0.35 * cluster)
   // Lost machine time and rejected batches burden each usable unit. Physical
@@ -252,9 +254,14 @@ export function costBreakdown(b: Base, f: Faction, i: number) {
   }
 }
 
-export function updateProductionCost(b: Base, f: Faction, i: number) {
+export function updateProductionCost(
+  b: Base,
+  f: Faction,
+  i: number,
+  line?: ProductionLine,
+) {
   const p = b.plant!
-  const quote = costBreakdown(b, f, i)
+  const quote = costBreakdown(b, f, i, line)
   const max = products[i].price * 1e6
   const total = (p.productionCost![i] = clamp(quote.total, max, 0.001))
   p.productionFreight![i] = clamp(quote.freight, total)

@@ -1,3 +1,4 @@
+import { layOutFaction } from './shapes'
 import { regionOf } from '../data/regions'
 import { efficiencyLabel, efficiencyNumeral } from '../data/efficiency'
 import { draw, openRegimes } from './government'
@@ -132,7 +133,7 @@ export function newFaction(
             (k === 'autonomy' ? 20 : 0),
         ),
       )
-  const f: Faction = {
+  const f = layOutFaction({
     id,
     name,
     capitalId,
@@ -144,7 +145,7 @@ export function newFaction(
     truce: 0,
     bonuses: {},
     government: firstRule(values, w.rngState, w.day),
-  }
+  })
   if (parent) {
     f.parentId = parent.id
     if (parent.region) f.region = parent.region
