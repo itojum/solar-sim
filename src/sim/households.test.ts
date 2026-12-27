@@ -131,12 +131,16 @@ it('averages only settled service coverage and keeps current requirements', () =
   const w = createWorld(93)
   for (let d = 0; d < 30; d++) step(w)
   const h = w.bases.b0.households!
+  delete h.amenities
   delete h.serviceCoverage
   const old = captureClosing(w)
+  h.amenities = { care: 0.3, goods: 0.6, leisure: 0.9 }
   h.serviceCoverage = 0.6
   const first = captureClosing(w)
+  h.amenities.care = 0.7
   h.serviceCoverage = 0.8
   const view = averagedWorld(w, summarize([old, first, captureClosing(w)]))
+  expect(view.bases.b0.households!.amenities!.care).toBeCloseTo(0.5)
   expect(view.bases.b0.households!.serviceCoverage).toBeCloseTo(0.7)
   expect(view.bases.b0.households!.aspirations).toEqual(h.aspirations)
 })

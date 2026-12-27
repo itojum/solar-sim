@@ -47,8 +47,11 @@ it('sums payroll and jobs before computing average wages and unemployment, exclu
     '25.0%',
     '0.2 Cr',
     '所得の購買力',
-    '35点',
-    '所得20点',
+    '加重幾何平均',
+    '医療・介護',
+    '消費の充実度',
+    '余暇',
+    '安全',
   ])
     expect(html).toContain(t)
 })

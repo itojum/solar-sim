@@ -1,3 +1,11 @@
+import {
+  settleAmenities,
+  livingFactors,
+  livingScore,
+  purchasingPower,
+  regularHours,
+} from './living'
+export { regularHours } from './living'
 import { livingServices } from './services'
 import { efficiencyGrade } from '../data/efficiency'
 import { consumerIndex, retail } from './cpi'
@@ -38,6 +46,7 @@ export type Households = {
   clothingOrder?: number
   preparedOrder?: number
   aspirations?: { technology: number; urban: number; factor: number }
+  amenities?: ReturnType<typeof settleAmenities>
   serviceCoverage?: number
   leisure?: number
   durableOrder?: number
@@ -107,36 +116,6 @@ export function aspirations(b: Base, owner: Faction) {
         0.2 * unit((b.housingProjects ?? 0) / 8),
     )
   return { technology, urban, factor: 1 + technology + urban }
-}
-export function livingGoods(goodCoverage: number, serviceCoverage?: number) {
-  const goods = unit(goodCoverage)
-  return serviceCoverage == null
-    ? goods
-    : goods * 0.4 + 0.6 * unit(serviceCoverage)
-}
-// Essential access determines how much of the other amenities is usable.
-export function livingScore(
-  essential: number,
-  goods: number,
-  housing: number,
-  equipment: number,
-  income: number,
-) {
-  return (
-    essential * (35 + 25 * goods + 10 * housing + 10 * equipment + 20 * income)
-  )
-}
-function cohortScore(b: Base, realized: number, purchasing: number) {
-  return livingScore(
-    realized * unit(b.basicCoverage ?? 1),
-    livingGoods(
-      b.welfare ?? b.plant?.welfare ?? 1,
-      b.households?.serviceCoverage,
-    ),
-    unit(b.capacity / (b.population + (b.visitors ?? 0))),
-    unit((1 - b.damage) * (b.maintenancePaid ?? 1)),
-    purchasing,
-  )
 }
 const servicePerResident = 0.028
 const usefulLife = 96 // 30-day periods
@@ -302,18 +281,6 @@ export function prepareHouseholds(
     (b.population + (b.visitors ?? 0)) / 1000,
     pooled?.hours,
   )
-}
-
-export function regularHours(b: Base) {
-  // All regular workplaces follow the same hours rule. Sample the previous
-  // closing once; grant-funded schools have a separate schedule.
-  if (b.businesses)
-    for (const name in b.businesses) {
-      const x = b.businesses[name]
-      if (x.workers && x.hours && name !== '研究所' && name !== '大学')
-        return x.hours
-    }
-  return 40
 }
 
 // Households spend only cleared deposits. Wages and dividends earned at the
@@ -573,6 +540,11 @@ export function settleHouseholds(
   if (sites)
     for (const site of sites)
       site.households!.serviceCoverage ??= h.serviceCoverage
+  h.amenities = settleAmenities(b)
+  if (sites)
+    for (const site of sites) site.households!.amenities = settleAmenities(site)
+  const shared = livingFactors(b)
+  const local = sites?.map(livingFactors)
   let poverty = 0,
     variance = 0,
     mean = 0,
@@ -625,18 +597,18 @@ export function settleHouseholds(
     const share = g.population / b.population
     mean += share * income
     poverty += share * poorShare(income, floor)
-    const purchasing = unit(income / desiredIncome)
+    const purchasing = purchasingPower(income / desiredIncome)
     power += share * purchasing
     const realized = g.population
       ? unit(g.spent / (g.population * floor * tax))
       : 0
     h.realized += share * realized
-    g.standard = cohortScore(b, realized, purchasing)
-    // A shared family budget does not move water or care between cities.
-    if (sites)
-      for (const site of sites)
-        site.households!.groups[i].standard = cohortScore(
-          site,
+    g.standard = livingScore(shared, realized, purchasing)
+    // Purchasing power is pooled. Amenities and shortages remain local.
+    if (sites && local)
+      for (let j = 0; j < sites.length; j++)
+        sites[j].households!.groups[i].standard = livingScore(
+          local[j],
           realized,
           purchasing,
         )

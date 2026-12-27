@@ -125,7 +125,9 @@ it('keeps local care shortfalls visible within a shared budget', () => {
   a.plant!.household = b.plant!.household = market.plant!.household / 2
   settleRegionalHouseholds(market, sites)
   expect(a.households!.serviceCoverage).toBe(1)
-  expect(b.households!.serviceCoverage).toBeLessThan(2 / 3)
+  expect(b.households!.serviceCoverage).toBeLessThan(1)
+  expect(b.households!.amenities!.care).toBe(0)
+  expect(a.households!.amenities!.care).toBeGreaterThan(0)
   expect(a.households!.groups[0].standard).toBeGreaterThan(
     b.households!.groups[0].standard,
   )

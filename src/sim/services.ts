@@ -60,8 +60,7 @@ export function serviceAccess(b: Base, name: Service) {
   const x = b.serviceMarket?.[name]
   return x?.need ? Math.min(1, x.served / x.need) : 1
 }
-// Ten points for all visits and five for access to essential care.
-// A surplus in another specialty cannot make up for a missed appointment.
+// Quantity coverage. Access to medicine and nursing is scored separately.
 export function livingServices(b: Base) {
   if (!b.serviceMarket) return
   let need = 0,
@@ -73,13 +72,7 @@ export function livingServices(b: Base) {
     served += Math.min(m.need, m.served)
   }
   if (!need) return
-  const total = served / need
-  const care = Math.min(
-    total,
-    serviceAccess(b, '医療'),
-    serviceAccess(b, '介護'),
-  )
-  return (2 * total + care) / 3
+  return served / need
 }
 // Legacy service firms remain intact under their primary successor. New
 // specialties bid for existing labor and cannot clone cash or equipment.
