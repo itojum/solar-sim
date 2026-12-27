@@ -190,6 +190,7 @@ export function Markets({ save, body, openBase, openShip }: Props) {
                 <tbody>
                   {voyages.rows.map((s) => {
                     const c = s.contract
+                    const next = s.parcels?.find((p) => p.stop)
                     const parcels = (s.parcels ?? []).map((p) => p.contract)
                     // Everything in the hold, the parcels included
                     const q = {
@@ -202,7 +203,13 @@ export function Markets({ save, body, openBase, openShip }: Props) {
                       const revenue =
                         x.quantity *
                         x.unitPrice *
-                        retention(x.item, s.route!.arrive - s.route!.depart)
+                        retention(
+                          x.item,
+                          (next?.contract === x
+                            ? next.stop!.route.arrive
+                            : s.route!.arrive) -
+                            (x.loadedDay ?? s.route!.depart),
+                        )
                       q.procurement += x.procurement ?? 0
                       q.cost += x.cost
                       q.revenue += revenue
@@ -218,6 +225,10 @@ export function Markets({ save, body, openBase, openShip }: Props) {
                         </td>
                         <td>
                           {names[s.route!.from]} → {names[s.route!.to]}
+                          {next?.stop &&
+                            ' → ' +
+                              (w.bases[next.stop.targetId]?.name ??
+                                names[next.stop.route.to])}
                         </td>
                         <td>
                           {item}

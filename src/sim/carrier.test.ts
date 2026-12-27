@@ -1,3 +1,8 @@
+import { checkVoyages } from './voyage'
+import { paymentPlan } from './paymentPlan'
+import { board } from './carrier'
+import { quoteStop } from './secondPort'
+import { arrivals } from './logistics'
 import { expect, it } from 'vitest'
 import { createWorld, relationKey, step } from './index'
 import { sails, urgent } from './carrier'
@@ -125,4 +130,128 @@ it('continues identically from a save with parcels and waiting cargo', () => {
     step(copy)
   }
   expect(JSON.stringify(copy)).toBe(JSON.stringify(w))
+})
+
+function twoPorts() {
+  const { w, a, b } = market([21], 100)
+  const c = found(
+    w,
+    w.factions.f2,
+    'colony',
+    'moon',
+    '月面第2都市',
+    50000,
+  ) as Port
+  w.relations[relationKey(a.ownerId, c.ownerId)] = 90
+  c.plant = structuredClone(b.plant)
+  const stock = a.plant.stock[21]
+  commerce(w)
+  const ships = Object.values(w.ships)
+  expect(ships).toHaveLength(1)
+  const ship = ships[0]
+  const next = ship.parcels?.find((p) => p.stop)
+  expect(next?.stop).toBeDefined()
+  expect(ship.contract!.quantity + next!.contract.quantity).toBeCloseTo(
+    stock - a.plant.stock[21],
+  )
+  return {
+    w,
+    ship,
+    first: w.bases[ship.targetId!] as Port,
+    second: w.bases[next!.stop!.targetId] as Port,
+  }
+}
+it('delivers one order at each port and retains the original seller across a save', () => {
+  const { w, ship, first, second } = twoPorts()
+  w.day = ship.route!.arrive
+  arrivals(w)
+  expect(first.plant.stock[21]).toBeGreaterThan(0)
+  expect(second.plant.stock[21]).toBe(0)
+  const saved: typeof w = JSON.parse(JSON.stringify(w))
+  layOutWorld(saved)
+  const onward = saved.ships[ship.id]
+  expect(onward.targetId).toBe(second.id)
+  expect(onward.originId).toBe('b0')
+  saved.day = onward.route!.arrive
+  arrivals(saved)
+  expect(saved.bases[second.id].plant!.stock[21]).toBeGreaterThan(0)
+  expect(saved.bases[first.id].plant!.stock[21]).toBe(first.plant.stock[21])
+  expect(saved.ships[ship.id].targetId).toBe('b0')
+})
+
+it('keeps each receivable open until its port, and loses only undelivered cargo', () => {
+  const { w, ship, first, second } = twoPorts()
+  const stop = ship.parcels![0].stop!
+  const origin = w.bases.b0
+  const row = () => paymentPlan(w).get(origin)?.get(21)
+  const key = (port: Port) => w.agreements!['b0|' + port.id + '|21'].inTransit
+  const pending = ship.parcels![0].contract
+  const outstanding = Math.max(0, pending.goodsCr! - (pending.prepaid ?? 0))
+  expect(row()!.days).toBe(ship.route!.arrive - w.day)
+  expect(key(second)).toBeGreaterThan(0)
+  w.day = ship.route!.arrive
+  arrivals(w)
+  expect(key(first)).toBe(0)
+  expect(key(second)).toBeGreaterThan(0)
+  expect(row()!.days).toBe(stop.route.arrive - w.day)
+  expect(row()!.afloat).toBeCloseTo(outstanding)
+  const delivered = first.plant.stock[21]
+  const r = ship.route!
+  ship.checkedLeg = r.from + '/' + r.to + '/' + r.depart
+  ship.failureDay = w.day = r.depart + 1
+  checkVoyages(w)
+  expect(w.ships[ship.id]).toBeUndefined()
+  expect(key(second)).toBe(0)
+  expect(first.plant.stock[21]).toBe(delivered)
+  expect(second.plant.stock[21]).toBe(0)
+})
+
+it('does not add a third port or search beyond the last three bookings', () => {
+  const { w, ship, second } = twoPorts()
+  const route = ship.route!
+  const home = w.bases.b0
+  expect(quoteStop(w, ship, home, second, route, 21, 1)).toBeUndefined()
+  const loading = new Map()
+  for (let i = 0; i < 5; i++)
+    board(loading, { ...ship, id: String(i), parcels: undefined })
+  expect(loading.get(home.id).map((s: typeof ship) => s.id)).toEqual([
+    '2',
+    '3',
+    '4',
+  ])
+  const single = { ...ship, parcels: undefined }
+  expect(
+    quoteStop(w, single, home, { ...second, bodyId: 'mars' }, route, 21, 1),
+  ).toBeUndefined()
+  expect(quoteStop(w, single, home, second, route, 21, 1e9)).toBeUndefined()
+  expect(
+    quoteStop(
+      w,
+      single,
+      home,
+      second,
+      { ...route, arrive: route.arrive - 31 },
+      21,
+      1,
+    ),
+  ).toBeUndefined()
+})
+
+it('refunds both buyers if the ship is lost before the first port', () => {
+  const { w, ship, first, second } = twoPorts()
+  const r = ship.route!
+  ship.checkedLeg = r.from + '/' + r.to + '/' + r.depart
+  ship.failureDay = w.day = r.depart + 1
+  const before = [first, second].map((b) => b.merchants ?? 0)
+  const prepaid = [ship.contract!, ship.parcels![0].contract].map(
+    (c) => c.prepaid ?? 0,
+  )
+  expect(prepaid[1]).toBeGreaterThan(0)
+  checkVoyages(w)
+  expect(w.ships[ship.id]).toBeUndefined()
+  for (const [i, b] of [first, second].entries()) {
+    expect(b.plant.stock[21]).toBe(0)
+    expect(w.agreements!['b0|' + b.id + '|21'].inTransit).toBe(0)
+    expect(b.merchants).toBeCloseTo(before[i] + prepaid[i])
+  }
 })

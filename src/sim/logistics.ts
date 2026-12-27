@@ -1,3 +1,4 @@
+import { continueDelivery } from './secondPort'
 import { regionOf } from '../data/regions'
 import { addShip, shipIds } from './shipIds'
 import { foodCover, pantryRoom } from './spoilage'
@@ -834,12 +835,16 @@ export function arrivals(w: World, ids = Object.keys(w.ships)) {
       continue
     }
     reportDeserted(w, s)
-    settleParcels(w, s, true)
+    const next = settleParcels(w, s, true)
     if (s.kind === 'colony') settle(w, s, r)
     else if (s.contract) settleContract(w, s, true)
     else if (s.freighter?.leg !== 'empty') unload(w, s, r)
     if (s.freighter) {
       finishLeg(w, s, true)
+      if (next) {
+        continueDelivery(w, s, next)
+        continue
+      }
       if (atDepot(w, s)) {
         if (s.waitingFuel == null) loadBackhaul(w, s, batch)
         continue

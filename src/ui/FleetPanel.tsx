@@ -384,13 +384,16 @@ function Selected({
           </div>
         </>
       )}
-      {ship.parcels?.map(({ contract: c }, i) => (
+      {ship.parcels?.map(({ contract: c, stop }, i) => (
         <div
           key={i}
           className="fp-line"
-          title="同じ拠点へ向かう小口を同じ船にまとめた荷。単価は1単位あたりのCr。"
+          title="同じ船にまとめた荷。単価は1単位あたりのCr。"
         >
-          混載　{products[c.item].name}
+          {stop
+            ? '2港目・' + (w.bases[stop.targetId]?.name ?? stop.targetId)
+            : '混載'}
+          　{products[c.item].name}
           <b>
             {creditAmount(c.quantity)}（{unitCredits(c.unitPrice, rate)} Cr）
           </b>
