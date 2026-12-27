@@ -1317,6 +1317,7 @@ function collateral(
     held = b.enterpriseStock?.quantity
   let cover = 0
   let exporting = false
+  let confirmed = false
   for (const i of factoryItems(name)) {
     if (!p) continue
     const receipt = port?.get(i)
@@ -1333,6 +1334,7 @@ function collateral(
     cover += quayCover * Math.max(0, stocked - deposit)
     if (stock > 0 || receipt?.ordered || (atSea > 0 && cargoShare(b, i)))
       exporting = true
+    if (receipt?.ordered || (atSea > 0 && cargoShare(b, i))) confirmed = true
     if (receipt?.ordered)
       cover += orderCover(
         b,
@@ -1344,7 +1346,17 @@ function collateral(
       )
   }
   const x = b.businesses?.[name]
-  return cover + (exporting && x ? turnoverLimit(x) : 0)
+  const line = exporting && x ? turnoverLimit(x) : 0
+  const limit = cover + line
+  if (confirmed || !line || !x) return { limit, available: limit }
+  // An inquiry has no due date. Scale only new unsecured advances,
+  // leaving existing principal and the quarterly default test unchanged.
+  const wageMonths = (x.arrears ?? 0) / Math.max(1e-9, x.payroll ?? 0)
+  return {
+    limit,
+    available:
+      cover + Math.min(line, (x.turnoverTrend ?? 0) * 1.5) / (1 + wageMonths),
+  }
 }
 // Draw before production against dated invoices and active supply agreements.
 // Reassess the remaining gap each month, never add another full runway.
@@ -1388,7 +1400,7 @@ export function advanceCargo(
 ) {
   const bank = f.bank
   if (!bank) return
-  const limit = collateral(b, name, bank.rate)
+  const { limit, available } = collateral(b, name, bank.rate)
   if (!(limit > 0) && !x.advanced) return
   const mine = ownCargo(b, name)
   const old = localLoans(bank, b.id).find(mine)
@@ -1431,8 +1443,8 @@ export function advanceCargo(
     }
     const amount = Math.min(
       need,
+      available - balance,
       emergency - balance,
-      limit - balance,
       // Repeated draws share one exposure limit per workplace. A fall in
       // bank equity restricts new draws without accelerating existing debt.
       0.25 * bank.equity - balance,
@@ -1525,7 +1537,7 @@ function collectCargo(
   // Allow an invoice still covered by goods to settle on arrival.
   const short = paid + 1e-9 < interest
   l.missed =
-    short && l.balance > collateral(b, l.name, bank.rate, port) + 1e-9
+    short && l.balance > collateral(b, l.name, bank.rate, port).limit + 1e-9
       ? l.missed + 1
       : 0
   if (l.missed < 4) return true
