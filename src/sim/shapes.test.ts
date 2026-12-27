@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest'
 import { baseIndex } from './baseIndex'
+import { newFaction } from './core'
 import { found } from './economy'
 import { createWorld, step } from './index'
 import { award, releaseWarrants } from './procurement'
@@ -11,9 +12,19 @@ function layouts(w: World) {
   const sites = new Set<string>(),
     plants = new Set<string>(),
     firms = new Set<string>(),
-    machines = new Set<string>()
+    machines = new Set<string>(),
+    factions = new Set<string>(),
+    knowledge = new Set<string>(),
+    demographics = new Set<string>(),
+    institutions = new Set<string>()
+  for (const f of Object.values(w.factions)) {
+    factions.add(Object.keys(f).join())
+    if (f.knowledge) knowledge.add(Object.keys(f.knowledge).join())
+  }
   for (const b of Object.values(w.bases)) {
     sites.add(Object.keys(b).join())
+    if (b.demography) demographics.add(Object.keys(b.demography).join())
+    if (b.institutions) institutions.add(Object.keys(b.institutions).join())
     if (b.plant) plants.add(Object.keys(b.plant).join())
     for (const x of Object.values(b.businesses ?? {}))
       firms.add(Object.keys(x).join())
@@ -25,12 +36,25 @@ function layouts(w: World) {
     plants: plants.size,
     firms: firms.size,
     machines: machines.size,
+    factions: factions.size,
+    knowledge: knowledge.size,
+    demographics: demographics.size,
+    institutions: institutions.size,
   }
 }
 
 it('keeps one layout per record type through closings and a reload', () => {
   const w = createWorld(3)
-  const expected = { sites: 1, plants: 1, firms: 1, machines: 1 }
+  const expected = {
+    sites: 1,
+    plants: 1,
+    firms: 1,
+    machines: 1,
+    factions: 1,
+    knowledge: 1,
+    demographics: 1,
+    institutions: 1,
+  }
   for (let day = 0; day < 720; day++) step(w)
   expect(layouts(w)).toEqual(expected)
 
@@ -77,4 +101,39 @@ it('keeps unknown fields and refreshes previously indexed references on load', (
   expect(restored.businesses![name]).toHaveProperty('legacy', 5)
   expect(restored).toHaveProperty('legacy', 6)
   expect(restored.plant).toHaveProperty('legacy', 7)
+})
+
+it('preserves the parent region and faction layout after independence and reload', () => {
+  const w = createWorld(2026)
+  const parent = w.factions.f0
+  const child = newFaction(w, '独立国', parent.capitalId, parent.color, parent)
+  expect(parent.region).toBeDefined()
+  expect(child.region).toBe(parent.region)
+  expect(Object.keys(child)).toEqual(Object.keys(parent))
+  const copy = JSON.parse(JSON.stringify(w)) as World
+  layOutWorld(copy)
+  const restored = copy.factions[child.id]
+  expect(restored.parentId).toBe(parent.id)
+  expect(restored.region).toBe(parent.region)
+  expect(Object.keys(restored)).toEqual(Object.keys(child))
+})
+
+it('preserves legacy fields when restoring national and local records', () => {
+  const w = createWorld(3)
+  for (let day = 0; day < 30; day++) step(w)
+  const b = w.bases.b0
+  const f = w.factions[b.ownerId]
+  Object.assign(f, { legacy: 1 })
+  Object.assign(f.knowledge!, { legacy: 2 })
+  Object.assign(b.demography!, { legacy: 3 })
+  Object.assign(b.institutions!, { legacy: 4 })
+  const copy = JSON.parse(JSON.stringify(w)) as World
+  layOutWorld(copy)
+  const nation = copy.factions[f.id]
+  const site = copy.bases[b.id]
+  expect(nation).toHaveProperty('legacy', 1)
+  expect(nation.knowledge).toHaveProperty('legacy', 2)
+  expect(site.demography).toHaveProperty('legacy', 3)
+  expect(site.institutions).toHaveProperty('legacy', 4)
+  expect(JSON.stringify(copy) === JSON.stringify(w)).toBe(true)
 })

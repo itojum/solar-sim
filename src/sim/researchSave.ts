@@ -28,7 +28,7 @@ export function upgradeResearchSave(w: World, version: 1 | 2 | 3 = 1) {
             f.research = 0
           }
         }
-        delete k.aid
+        k.aid = undefined
       }
       continue
     }

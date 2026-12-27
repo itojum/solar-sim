@@ -1,3 +1,4 @@
+import { layOutInstitutions } from './shapes'
 import { efficiencyGrade, matchingEfficiency } from '../data/efficiency'
 import { localTech } from './localTech'
 import type { Base, Faction, World, Ship } from './types'
@@ -29,7 +30,7 @@ export type Institutions = {
   ready: boolean
 }
 export function accounts(b: Base): Institutions {
-  return (b.institutions ??= {
+  return (b.institutions ??= layOutInstitutions({
     risk: 0,
     pool: 0,
     premiums: 0,
@@ -44,7 +45,7 @@ export function accounts(b: Base): Institutions {
     autonomy: false,
     computing: 0,
     ready: false,
-  })
+  }))
 }
 const carrier = '商業・生活支援'
 const trainer = '教育・職業訓練'
@@ -116,7 +117,7 @@ function credit(w: World, b: Base, a: Institutions) {
       loan.balance += interest - paid
       loan.missed = paid < due * 0.5 ? loan.missed + 1 : 0
       if (loan.balance < 1e-8) {
-        delete a.loan
+        a.loan = undefined
         return
       }
       if (loan.missed < 12 && loan.months < 60) return
@@ -135,7 +136,7 @@ function credit(w: World, b: Base, a: Institutions) {
       [b.ownerId, b.id],
       b.bodyId,
     )
-    delete a.loan
+    a.loan = undefined
     return
   }
   const bank = shops['金融・保険']
@@ -203,7 +204,7 @@ export function institutions(w: World, b: Base, f: Faction) {
     )
     school.skilled += count
     a.graduates += count
-    delete a.cohort
+    a.cohort = undefined
   }
   if (
     !a.cohort &&

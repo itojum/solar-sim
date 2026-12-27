@@ -111,7 +111,7 @@ export function negotiate(
   const coverage: Record<string, number> = {}
   const keys = new Set(Object.keys(w.treaties ?? {}))
   for (const f of members) {
-    delete f.customsPartner
+    f.customsPartner = undefined
     const buyers: Record<string, Basket> = {}
     flows[f.id] = buyers
     coverage[f.id] = 0

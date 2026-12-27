@@ -170,7 +170,7 @@ function absorb(w: World, old: Faction, heir: Faction) {
       a.levels[t] = Math.max(a.levels[t], owned(b, t))
       if (a.levels[t] > heir.tech[t]) a.proof[t] = 0
       if (heir.project === t) {
-        delete heir.project
+        heir.project = undefined
         heir.research = 0
       }
     }
@@ -178,15 +178,15 @@ function absorb(w: World, old: Faction, heir: Faction) {
   if (old.budget) {
     if (!heir.budget) heir.budget = old.budget
     else mergeBudget(heir.budget, old.budget, w.day)
-    delete old.budget
+    old.budget = undefined
   }
   if (old.accounts) {
     if (!heir.accounts) heir.accounts = old.accounts
     else combineAccounts(heir.accounts, old.accounts)
-    delete old.accounts
+    old.accounts = undefined
   }
   heir.tradeProfit = (heir.tradeProfit ?? 0) + (old.tradeProfit ?? 0)
-  delete old.tradeProfit
+  old.tradeProfit = undefined
   for (const id of w.activePeople) {
     const p = w.people[id]
     if (p.factionId !== old.id) continue
@@ -235,7 +235,7 @@ function absorb(w: World, old: Faction, heir: Faction) {
   const book = (heir.bilateral ??= {})
   delete book[old.id]
   for (const other of Object.values(w.factions)) {
-    if (other.customsPartner === old.id) delete other.customsPartner
+    if (other.customsPartner === old.id) other.customsPartner = undefined
     if (other === old || other === heir) continue
     if (other.overlordId === old.id) other.overlordId = heir.id
     if (old.bilateral?.[other.id])
@@ -246,20 +246,20 @@ function absorb(w: World, old: Faction, heir: Faction) {
       delete reverse[old.id]
     }
   }
-  delete old.tradeWindow
-  delete old.duties
-  delete old.bilateral
-  delete old.customsPartner
-  delete old.overlordId
-  delete old.subjectSince
+  old.tradeWindow = undefined
+  old.duties = undefined
+  old.bilateral = undefined
+  old.customsPartner = undefined
+  old.overlordId = undefined
+  old.subjectSince = undefined
   old.mergedInto = heir.id
   if (old.settlementBill) {
     heir.settlementBill = (heir.settlementBill ?? 0) + old.settlementBill
-    delete old.settlementBill
+    old.settlementBill = undefined
   }
   if (old.yardReceipts) {
     heir.yardReceipts = (heir.yardReceipts ?? 0) + old.yardReceipts
-    delete old.yardReceipts
+    old.yardReceipts = undefined
   }
   old.mergedAt = w.day
 }
@@ -279,8 +279,8 @@ export function changeSovereignty(
   let text = ''
   if (kind === 'liberate') {
     if (a.overlordId !== b.id) return false
-    delete a.overlordId
-    delete a.subjectSince
+    a.overlordId = undefined
+    a.subjectSince = undefined
     text = b.name + 'の属国だった' + a.name + 'が主権を回復'
   } else if (kind === 'merge') {
     if (!canMerge(w, a.id, b.id)) return false

@@ -134,7 +134,7 @@ export function intervene(w: World, cmd: Command) {
         result = '研究予算を20年間停止'
         break
       case 'restoreResearch':
-        delete f.researchFreezeUntil
+        f.researchFreezeUntil = undefined
         result = '研究予算の停止を解除。次回決算から再配分'
         break
       case 'coup':
