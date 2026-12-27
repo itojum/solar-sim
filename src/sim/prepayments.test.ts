@@ -546,3 +546,34 @@ it('caps unsent stock, reprices at renewal and ends when demand disappears', () 
   expect(from.mineAgreements?.[9]).toBeUndefined()
   expect(from.oreLots?.[9]?.value).toBe(93)
 })
+
+it('normalizes recurring orders by voyage interval and actual shipment size', () => {
+  const { w, from, a, key } = warehouse(0)
+  from.plant!.stock[9] = 40
+  ;(from.supplyOrders ??= Array(40).fill(0))[9] = 5
+  a.interval = 90
+  a.quantity = 15
+  w.lines![key].quantity = 6
+  buyForExport(w)
+  expect(from.mineAgreements?.[9]?.monthly).toBe(2)
+  w.day += 30
+  from.supplyOrders[9] = 1
+  buyForExport(w)
+  expect(from.mineAgreements?.[9]?.monthly).toBe(2)
+  expect(from.oreLots?.[9]?.quantity).toBe(3)
+})
+
+it('applies one loading advance across two dated purchases before collecting the balance', () => {
+  const { w, from, to, x, a, c, bank, ship } = warehouse(5)
+  from.plant!.target[9] = 15
+  buyForExport(w)
+  w.day += 30
+  buyForExport(w)
+  expect(loadPayment(w, from, to, c, a, 100)).toBe(true)
+  expect(c.purchase?.stored?.batches?.map((l) => l.borrowed)).toEqual([0, 30])
+  expect(bank.loans).toBeCloseTo(30)
+  expect(x.reserves).toBe(100)
+  settleContract(w, ship, true)
+  expect(bank.loans).toBeCloseTo(0)
+  expect(x.reserves).toBe(100)
+})

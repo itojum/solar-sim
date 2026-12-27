@@ -5,7 +5,6 @@ import { askPrice, open, surplus } from './portQuotes'
 import { canExport } from './stability'
 import type { Base, Business, World } from './types'
 
-// A subset of physical port stock, never an extra pile of goods.
 export type MineAgreement = {
   seller: string
   monthly: number
@@ -14,6 +13,7 @@ export type MineAgreement = {
   last?: number
 }
 
+// A subset of physical port stock, never an extra pile of goods.
 type Batch = {
   seller: string
   quantity: number
