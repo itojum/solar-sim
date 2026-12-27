@@ -208,6 +208,10 @@ it('ends a country without residents and passes all it owned and owed to one hei
   dissolveStates(w)
   expect(a.mergedInto).toBeUndefined()
   abandon(w, base, '試験')
+  dissolveStates(w)
+  expect(a.extinct).toBeUndefined()
+  for (const site of Object.values(w.bases))
+    if (site.ownerId === a.id && site !== base) abandon(w, site, '試験')
   const money = () =>
     Object.values(w.factions).reduce(
       (n, f) => n + (f.budget?.reserves ?? 0) + (f.budget?.finance?.cash ?? 0),
@@ -237,4 +241,20 @@ it('ends a country without residents and passes all it owned and owed to one hei
   closeBudget(w)
   expect(a.budget).toBeUndefined()
   expect(a.accounts).toBeUndefined()
+})
+
+it('does not automatically absorb an autonomous subject or one with diversified trade', () => {
+  const { w, a, b, request } = concentrate()
+  request()
+  w.day += 3960
+  a.values.autonomy = 45
+  expect(canMerge(w, a.id, b.id)).toBe(true)
+  reviewSovereignty(w)
+  expect(a.mergedInto).toBeUndefined()
+  a.values.autonomy = 15
+  a.bilateral!.f2 = a.bilateral![b.id]
+  w.day += 360
+  expect(dependency(w, a.id, b.id).acceptance).toBeGreaterThanOrEqual(75)
+  reviewSovereignty(w)
+  expect(a.mergedInto).toBeUndefined()
 })

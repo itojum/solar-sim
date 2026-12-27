@@ -1,4 +1,4 @@
-import { refresh } from './economy'
+import { residentsChanged } from './economy'
 import { repairUnits } from './facilities'
 import { transfer } from './logistics'
 import { material, rations } from './materialId'
@@ -104,7 +104,7 @@ export function serveStations(w: World) {
     f.settlementBill = (f.settlementBill ?? 0) + bill
     move(w, b, home, leaving)
     move(w, home, b, joining)
-    refresh(b, f)
-    refresh(home, f)
+    residentsChanged(b, f)
+    residentsChanged(home, f)
   }
 }

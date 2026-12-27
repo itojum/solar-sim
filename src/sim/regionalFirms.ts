@@ -1,0 +1,354 @@
+import { START_DAY } from './core'
+import { settleBasics, reviewBasics } from './basicFacilities'
+import { reinvest, reviewFactories } from './industrialPolicy'
+import { reviewSlips, reviewYard, type YardActivity } from './yardBusiness'
+import { chargeHomes, materialBills } from './invoices'
+import { payFunds } from './equity'
+import { installed } from './industry'
+import { layOutBusiness } from './shapes'
+import { incomeRate } from './tax'
+import { dome } from './habitat'
+import { isService } from './services'
+import {
+  branchRegister,
+  openBranches,
+  regionalBranches,
+  type Branch,
+  type Branches,
+  type Listing,
+  type Register,
+} from './firmBranches'
+import type { Base, Business, World } from './types'
+
+// Only working cash, the production decision and the operating account
+// are pooled. Buildings, employment contracts, equipment and loans retain
+// their workplace identifiers. Closed estates must never finance entrants.
+function combine(list: Branch[]) {
+  const first = list[0].shop
+  let cost = 0,
+    capacity = 0,
+    payroll = 0,
+    earningsTrend = 0,
+    turnoverTrend = 0,
+    workers = 0,
+    openings = 0,
+    trainedLimit = 0,
+    hours = 0,
+    capitalBase = 0,
+    originalBase = 0,
+    expansion = 0,
+    delinquent = 0,
+    arrears = 0
+  let profit = 0,
+    rate = 0,
+    losses = first.losses,
+    reserves = 0,
+    newHire = first.newHire
+  let revenue: number | undefined,
+    raised: number | undefined,
+    float: number | undefined,
+    advanced: number | undefined,
+    pit: Business['pit'],
+    robots: Business['robots'],
+    outside: Business['outside']
+  let size = 0,
+    full = true
+  for (const part of list) size += part.weight
+  for (const part of list) {
+    const x = part.shop
+    const weight = size > 0 ? part.weight / size : 1 / list.length
+    part.weight = weight
+    profit += x.profit
+    rate += x.rate * weight
+    if (x.rate !== 1) full = false
+    losses = Math.min(losses, x.losses)
+    reserves += x.reserves
+    if (!x.newHire) newHire = undefined
+    if (x.revenue !== undefined) revenue = (revenue ?? 0) + x.revenue
+    cost += x.cost ?? 0
+    capacity += x.capacity ?? 0
+    payroll += x.payroll ?? 0
+    earningsTrend += x.earningsTrend ?? x.profit
+    turnoverTrend += x.turnoverTrend ?? x.revenue ?? 0
+    workers += x.workers ?? 0
+    openings += x.openings ?? 0
+    trainedLimit += x.trainedLimit ?? x.openings ?? 0
+    hours += (x.hours ?? 0) * weight
+    capitalBase += x.capitalBase ?? 0
+    originalBase += x.originalBase ?? 0
+    expansion += (x.expansion ?? 0) * weight
+    delinquent = Math.max(delinquent, x.delinquent ?? 0)
+    arrears += x.arrears ?? 0
+    if (x.raised) raised = (raised ?? 0) + x.raised
+    if (x.float) float = (float ?? 0) + x.float
+    if (x.advanced) advanced = (advanced ?? 0) + x.advanced
+    if (x.pit) {
+      pit ??= { units: 0, value: 0 }
+      pit.units += x.pit.units
+      pit.value += x.pit.value
+    }
+    if (x.robots) {
+      robots ??= { units: 0, value: 0, share: 0 }
+      robots.units += x.robots.units
+      robots.value += x.robots.value
+      robots.share += x.robots.share * weight
+    }
+    for (const id in x.outside) {
+      const held = (outside ??= {})
+      held[id] = (held[id] ?? 0) + x.outside[id]
+    }
+  }
+  if (full) rate = 1
+  return layOutBusiness({
+    state: rate === 1 ? '稼働' : rate > 0 ? '減産' : '休止',
+    reason: first.reason,
+    investor: first.investor,
+    profit,
+    rate,
+    losses,
+    reserves,
+    newHire,
+    revenue,
+    cost,
+    capacity,
+    payroll,
+    earningsTrend,
+    turnoverTrend,
+    workers,
+    openings,
+    trainedLimit,
+    hours,
+    capitalBase,
+    originalBase,
+    expansion,
+    delinquent,
+    arrears,
+    raised,
+    float,
+    advanced,
+    pit,
+    robots,
+    outside,
+    wage: workers ? payroll / workers : undefined,
+  })
+}
+
+// A closure reserves its original place in the book even when a live
+// branch elsewhere supplies the figures. Only wholly closed firms use
+// the first estate for forecasts.
+function registerBranches(sites: Base[]): Register {
+  const workplaces: Listing[] = []
+  const byName: Branches = Object.create(null)
+  const estates: Record<string, Business> = {}
+  for (const site of sites) {
+    const weight = installed(site)
+    for (const name in site.businesses) {
+      const shop = site.businesses[name]
+      const closed = shop.state === '閉鎖'
+      const part = { site, name, shop, weight, closed }
+      workplaces.push(part)
+      if (closed) estates[name] ??= shop
+      else (byName[name] ??= []).push(part)
+    }
+  }
+  const books = { ...estates }
+  for (const name in byName) books[name] = byName[name][0].shop
+  return { workplaces, byName, books, order: Object.keys(books), estates }
+}
+
+// Membership, closure and enumeration order affect both the borrower
+// and the order of payments. The prior combined weights were normalized,
+// so restore this month's real capacity even when the list is unchanged.
+function refreshBranches(register: Register, sites: Base[]) {
+  const { workplaces, books, order } = register
+  let i = 0
+  for (const site of sites) {
+    const weight = installed(site)
+    for (const name in site.businesses) {
+      const part = workplaces[i++]
+      const shop = site.businesses[name]
+      if (
+        !part ||
+        part.site !== site ||
+        part.name !== name ||
+        part.shop !== shop ||
+        part.closed !== (shop.state === '閉鎖')
+      )
+        return false
+      part.weight = weight
+    }
+  }
+  if (i !== workplaces.length) return false
+  // Basic facilities may have added or removed a ledger at settlement.
+  i = 0
+  for (const name in books) if (order[i++] !== name) return false
+  return i === order.length
+}
+
+export function prepareRegionalFirms(market: Base, sites: Base[]) {
+  let register = branchRegister(market)
+  if (!register || !refreshBranches(register, sites)) {
+    register = registerBranches(sites)
+    openBranches(market, register)
+  }
+  const { books, order, byName, estates } = register
+  for (const name of order) {
+    const list = byName[name]
+    books[name] = list ? combine(list) : layOutBusiness(estates[name])
+  }
+  market.businesses = books
+}
+
+function postBranches(name: string, pooled: Business, sites: Branch[]) {
+  // The regional firm pays its employees first. An unpaid wage or a
+  // repayment belongs to the actual employee's workplace.
+  const paid = pooled.disbursed ?? pooled.payroll ?? 0
+  const due = pooled.payroll ?? 0
+  const repaid = Math.max(0, paid - due)
+  let prior = 0
+  if (repaid || !due) for (const { shop } of sites) prior += shop.arrears ?? 0
+  const extra = Math.max(0, due - paid)
+  for (const { site, shop, weight } of sites) {
+    const payroll = shop.payroll ?? 0
+    const unpaid = due ? extra * (payroll / due) : 0
+    const recovery = prior ? repaid * ((shop.arrears ?? 0) / prior) : 0
+    const l = site.labor
+    if (l && (unpaid || recovery)) {
+      l.payroll = Math.max(0, l.payroll - unpaid + recovery)
+      l.incomeTax = l.payroll * (site.incomeRate ?? incomeRate)
+      if (payroll && unpaid === payroll)
+        l.paidWorkers = Math.max(
+          0,
+          (l.paidWorkers ?? l.employed) - (shop.workers ?? 0),
+        )
+    }
+    shop.disbursed = payroll - unpaid + recovery
+    const arrears = shop.arrears ?? 0
+    shop.arrears = due
+      ? Math.max(0, arrears - recovery + unpaid)
+      : prior
+        ? (arrears / prior) * (pooled.arrears ?? 0)
+        : 0
+    shop.delinquent = shop.arrears ? pooled.delinquent : 0
+    shop.reserves = pooled.reserves * weight
+    // Sales and cargo remain on the local books that earned them. Allocate
+    // the pooled cost in the same proportions, so corporate tax on the sum
+    // of branch profits equals the tax deducted from the joint cash balance.
+    if (name === '造船所') shop.revenue = site.yardActivity?.sales ?? 0
+    const share = pooled.revenue ? (shop.revenue ?? 0) / pooled.revenue : weight
+    shop.cost = (pooled.cost ?? 0) * share
+    shop.profit = (shop.revenue ?? 0) - shop.cost
+    shop.capacity = (pooled.capacity ?? 0) * weight
+    shop.losses = pooled.losses
+    shop.newHire = pooled.newHire
+    shop.state = pooled.state
+    shop.reason = pooled.reason
+    shop.rate = pooled.rate
+    shop.earningsTrend = (pooled.earningsTrend ?? pooled.profit) * weight
+    shop.turnoverTrend = (pooled.turnoverTrend ?? 0) * weight
+    shop.raised = pooled.raised ? pooled.raised * weight : undefined
+    shop.investor = pooled.investor
+    const subsidy = (pooled.subsidy ?? 0) * weight
+    shop.subsidy = subsidy
+    site.subsidy = (site.subsidy ?? 0) + subsidy
+    for (const id in pooled.outside) {
+      ;(shop.outside ??= {})[id] = pooled.outside[id] * weight
+    }
+    if (name === '造船所' && site.yardActivity) {
+      site.yardActivity.sales = site.yardActivity.cost = 0
+      delete site.yardActivity.recruiting
+    }
+  }
+}
+
+function yardOrders(w: World, market: Base, sites: Base[]) {
+  const orders: YardActivity = { sales: 0, cost: 0 }
+  market.yardActivity = orders
+  market.shipOrders = []
+  market.buildUntil = 0
+  const dock = market.facilities[5]
+  if (!dock) return
+  dock.level = 0
+  for (const b of sites) {
+    const a = b.yardActivity
+    if (a?.quoted !== undefined && w.day - a.quoted > 90) delete a.quoted
+    if (!b.facilities[5]?.level) continue
+    if (b.shipOrders) market.shipOrders.push(...b.shipOrders)
+    market.buildUntil = Math.max(market.buildUntil, b.buildUntil ?? 0)
+    if (a) {
+      reviewSlips(b, a, w.day)
+      orders.sales += a.sales
+      orders.cost += a.cost
+      for (const key of ['quoted', 'recruiting'] as const)
+        if (a[key] !== undefined)
+          orders[key] = Math.max(orders[key] ?? -Infinity, a[key])
+    }
+    dock.level += b.facilities[5].level
+  }
+}
+
+export function reviewRegionalFirms(
+  w: World,
+  market: Base,
+  sites: Base[],
+  pending: Array<() => void>,
+) {
+  const owner = w.factions[market.ownerId]
+  const bills: Record<string, number> = {}
+  market.repairs = { due: 0, used: 0 }
+  market.fundDividends = undefined
+  market.dividends = 0
+  for (const b of sites) {
+    b.subsidy = 0
+    market.repairs.used += b.repairs?.used ?? 0
+    const local = materialBills(b)
+    chargeHomes(b, local)
+    for (const name in local)
+      if (name !== dome) bills[name] = (bills[name] ?? 0) + local[name]
+  }
+  yardOrders(w, market, sites)
+  // A local project or a physical replacement may already have consumed
+  // part of the month's cash since the production decision.
+  const byName = regionalBranches(market)
+  for (const name in market.businesses) {
+    const branches = byName?.[name]
+    if (!branches) continue
+    let remaining = 0
+    for (const { shop } of branches) remaining += shop.reserves
+    market.businesses[name].reserves = remaining
+  }
+  const deposits = market.households?.groups.map((g) => g.savings)
+  reviewFactories(w, market, owner, pending, bills)
+  reviewYard(w, market, owner, pending, bills, true)
+  reviewBasics(w, market, owner, true, bills)
+  pending.push(() => {
+    settleBasics(market, owner, false)
+    payFunds(w, market)
+    for (const name in market.businesses) {
+      const branches = byName?.[name]
+      if (!branches) continue
+      const x = market.businesses[name]
+      if (isService(name) || name === '大学' || name === '研究所') {
+        // Local investors may have participated in a buyout.
+        let previous = 0
+        for (const { shop } of branches) previous += shop.reserves
+        if (previous > 0 && previous !== x.reserves)
+          for (const { shop } of branches)
+            shop.reserves *= x.reserves / previous
+        continue
+      }
+      postBranches(name, x, branches)
+    }
+    for (const b of sites) {
+      const fraction = b.population / market.population
+      b.dividends = (b.dividends ?? 0) + (market.dividends ?? 0) * fraction
+      if (deposits && b.households)
+        for (let j = 0; j < deposits.length; j++) {
+          const recovered = market.households!.groups[j].savings - deposits[j]
+          if (recovered > 0)
+            b.households.groups[j].savings += recovered * fraction
+        }
+      if ((w.day - START_DAY) % 90 === 0) reinvest(w, b, owner)
+    }
+  })
+}

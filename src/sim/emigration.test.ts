@@ -56,6 +56,9 @@ function setup() {
   for (const x of [...host.facilities, host.habitat!]) x.level = 3
   for (const g of home.households!.groups) g.savings = Math.max(g.savings, 1e8)
   home.liners = line(3000)
+  // Keep voyage receipts and returning berths separate from new hull orders.
+  // The liner construction test opens this dock explicitly.
+  home.buildUntil = w.day + 1
   return { w, f, home, host }
 }
 let s: ReturnType<typeof setup>

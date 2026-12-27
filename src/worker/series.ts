@@ -7,6 +7,7 @@ import { stats } from '../sim/economy'
 import { freight } from '../sim/freight'
 import { laborSnapshot } from '../sim/labor'
 import { industrySnapshot } from '../sim/nationalAccounts'
+import { regionalSnapshot } from '../sim/regionalStats'
 import { researchSnapshot } from '../sim/researchHistory'
 import type { World } from '../sim/types'
 import { captureClosing, type Closing } from './periods'
@@ -48,6 +49,7 @@ export function recordSample(w: World, series: Sample[], after = false) {
   }
   if (series.at(-1)?.day === point.day) series.pop()
   series.push(point)
+  return point
 }
 // 決算日に呼ぶ。直近10年より古い記録を年次に間引いた履歴を返す。
 export function recordClosing(
@@ -57,7 +59,24 @@ export function recordClosing(
 ): Sample[] {
   if (closings.length >= 12) closings.shift()
   closings.push(captureClosing(w))
-  recordSample(w, series)
+  const point = recordSample(w, series)
+  // Store a trailing year of flows at every closing. The one retained point
+  // per historical year then represents twelve periods rather than one month.
+  // Use each period's membership, even if a site has since changed hands.
+  const regions = (point.regions = regionalSnapshot(w))
+  for (const id in regions) {
+    const key = 'region:' + id
+    const sum = regions[id]
+    closings.at(-1)![key] = sum.slice()
+    let n = 1
+    for (let k = closings.length - 2; k >= 0; k--) {
+      const row = closings[k][key]
+      if (!row || row.length !== sum.length) break
+      for (let i = 0; i < sum.length; i++) sum[i] += row[i]
+      n++
+    }
+    for (let i = 0; i < sum.length; i++) sum[i] /= n
+  }
   const year = (day: number) =>
     new Date(946728000000 + day * 86400000).getUTCFullYear()
   if (year(w.day) === year(w.day - 30)) return series

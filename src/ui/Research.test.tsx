@@ -10,14 +10,16 @@ it('shows unique tech IDs and branch counts, selected research, costs and the ap
   const w = createWorld(2026)
   const f = w.factions.f1
   const before = structuredClone(f)
-  expect(new Set(nodes.map((n) => n.id)).size).toBe(280)
-  expect(new Set(nodes.map((n) => n.title)).size).toBe(280)
+  expect(new Set(nodes.map((n) => n.id)).size).toBe(325)
+  expect(new Set(nodes.map((n) => n.title)).size).toBe(325)
   const html = renderToStaticMarkup(
     <Research w={w} f={f} bases={[w.bases[f.capitalId]]} />,
   )
   for (const label of [
     ...tracks,
     '重点研究',
+    '開始時の技術',
+    '加圧ドーム',
     '設備導入率',
     '前提技術',
     '完了見込',

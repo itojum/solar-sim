@@ -51,9 +51,6 @@ function basket(b: Base) {
 // Catalogue recipes are immutable. Cache only this part, never staffing or demand.
 const catalogWork: Record<string, number> = Object.create(null)
 function vacancies(b: Base, name: string, automation: number) {
-  const lines = b.industry ?? b.population / 1000
-  const slot = b.facilities.findIndex((site) => site.type === name)
-  const scale = lines * staffingRatio(name, automation)
   if (name === '造船所') {
     const backlog =
       (b.shipOrders?.length ?? 0) +
@@ -63,10 +60,16 @@ function vacancies(b: Base, name: string, automation: number) {
       staffingRatio(name, automation)
     )
   }
-  if (slot >= 0)
-    return (
-      scale * (slot === 1 ? 0.8 : 0.9) * utilityJobs[slot] * siteScale(b, slot)
-    )
+  const lines = b.industry ?? b.population / 1000
+  const scale = lines * staffingRatio(name, automation)
+  for (let slot = 0; slot < b.facilities.length; slot++)
+    if (b.facilities[slot].type === name)
+      return (
+        scale *
+        (slot === 1 ? 0.8 : 0.9) *
+        utilityJobs[slot] *
+        siteScale(b, slot)
+      )
   let value = catalogWork[name]
   if (value === undefined) {
     value = 0
@@ -78,6 +81,8 @@ function vacancies(b: Base, name: string, automation: number) {
 type Bid = {
   shiftWage?: number
   shareRequired: number
+  credential: number
+  training: number
   retained: number
   school: boolean
   qualification: number
@@ -90,14 +95,15 @@ type Bid = {
 // simultaneously. Cap each bid at its vacancies, then redistribute the excess.
 function clearMarket(bids: Bid[], available: number, few: number) {
   // A workshop looking for a handful of people finds them in a big city.
-  for (const bid of bids) {
-    if (!bid.left || bid.left > few || bid.left > available) continue
-    available -= bid.left
-    bid.shop.workers! += bid.left
-    bid.left = 0
-  }
   let demand = 0
-  for (const bid of bids) demand += bid.left
+  for (const bid of bids) {
+    if (bid.left && bid.left <= few && bid.left <= available) {
+      available -= bid.left
+      bid.shop.workers! += bid.left
+      bid.left = 0
+    }
+    demand += bid.left
+  }
   if (demand <= available) {
     for (const bid of bids) bid.shop.workers! += bid.left
     return
@@ -137,24 +143,41 @@ function clearMarket(bids: Bid[], available: number, few: number) {
 
 // Divide scarce specialists among vacancies in proportion to the pay offered,
 // as the general market does. Bids are cut to the posts they can staff.
-function ration(bids: Bid[], pool: number, need: (bid: Bid) => number) {
-  let rest = bids.filter((bid) => bid.left * need(bid) > 0)
+function ration(bids: Bid[], rest: Bid[], pool: number, schools?: boolean) {
+  rest.length = 0
   let total = 0
-  for (const bid of rest) total += bid.left * need(bid)
+  for (const bid of bids) {
+    if (schools !== undefined && bid.school !== schools) continue
+    const required =
+      bid.left * (schools === undefined ? bid.training : bid.credential)
+    if (!(required > 0)) continue
+    rest.push(bid)
+    total += required
+  }
   if (total <= pool) return
   while (rest.length) {
     let weight = 0
-    for (const bid of rest) weight += bid.weight * bid.left * need(bid)
+    for (const bid of rest)
+      weight +=
+        bid.weight *
+        bid.left *
+        (schools === undefined ? bid.training : bid.credential)
     const price = weight ? Math.max(0, pool) / weight : 0
-    const short = rest.filter((bid) => price * bid.weight < 1)
-    if (short.length === rest.length) {
+    // Keep the original order when removing filled posts. Both the next
+    // weight sum and tie-breaking on the last worker depend on that order.
+    let count = 0
+    for (const bid of rest) {
+      if (price * bid.weight < 1) rest[count++] = bid
+      else if (price * bid.weight >= 1)
+        pool -=
+          bid.left * (schools === undefined ? bid.training : bid.credential)
+    }
+    if (count === rest.length) {
       for (const bid of rest)
         bid.left = Math.ceil(bid.left * price * bid.weight)
       return
     }
-    for (const bid of rest)
-      if (price * bid.weight >= 1) pool -= bid.left * need(bid)
-    rest = short
+    rest.length = count
   }
 }
 
@@ -275,16 +298,17 @@ function prospects(b: Base, name: string, x: Business) {
 export function renewShifts(b: Base, automation: number) {
   const l = b.labor,
     books = b.businesses
+  const force = workforce(b)
   if (
     !l ||
     !books ||
     l.automation !== automation ||
     (b.academy?.active && (!books.研究所 || !books.大学)) ||
     b.yardActivity?.recruiting != null ||
-    Math.abs(workforce(b) - l.force) > l.force * 0.05
+    Math.abs(force - l.force) > l.force * 0.05
   )
     return recruit(b, automation)
-  reconcileWorkforce(b)
+  reconcileWorkforce(b, force)
   prepareServices(b)
   let payroll = 0
   for (const name in books) {
@@ -369,6 +393,7 @@ export function recruit(b: Base, automation: number) {
   const method = (automation: number) =>
     (b.unmanned ? '無人・' : '') + efficiencyLabel(automation)
   const bids: Bid[] = []
+  const credentialed: Bid[] = []
   let kept = 0
   const protectedJobs = employmentProtected(b)
   const scale = prev?.force ? Math.min(1, force / prev.force) : 1
@@ -545,20 +570,26 @@ export function recruit(b: Base, automation: number) {
     x.workers = retained
     kept += x.workers
 
-    bids.push({
+    const shareRequired = specialistShare(name, b)
+    const qualification = service ? 0 : level - 1
+    const bid: Bid = {
       shiftWage:
         protectedJobs && industrial && (x.losses >= 3 || arrears)
           ? target
           : undefined,
       retained,
       school,
-      shareRequired: specialistShare(name, b),
-      qualification: service ? 0 : level - 1,
+      shareRequired,
+      qualification,
+      credential: Math.max(shareRequired, qualification / 160),
+      training: qualification / 20,
       shop: x,
       left: Math.max(0, recruitmentLimit - x.workers),
       weight: x.wage * x.wage,
       share: 0,
-    })
+    }
+    bids.push(bid)
+    if (qualification || shareRequired) credentialed.push(bid)
   }
   // Incumbents have first claim. Excess personnel stay on payroll but
   // cannot operate a more advanced line without the necessary qualifications.
@@ -590,16 +621,15 @@ export function recruit(b: Base, automation: number) {
     skilled = a?.skilled ?? 0,
     scientists = a?.scientists ?? 0
   const few = force * 1e-5
-  const credentialed = bids
-    .filter((bid) => bid.qualification || bid.shareRequired)
-    .sort(
-      (a, b) =>
-        Number(b.shop.openings! <= few) - Number(a.shop.openings! <= few) ||
-        b.weight - a.weight,
-    )
+  credentialed.sort(
+    (a, b) =>
+      Number(b.shop.openings! <= few) - Number(a.shop.openings! <= few) ||
+      b.weight - a.weight,
+  )
   // Non-academic specialties and automation share one engineering pool.
+  const open: Bid[] = []
   for (const bid of credentialed) {
-    const ratio = Math.max(bid.shareRequired, bid.qualification / 160)
+    const ratio = bid.credential
     const reserved = Math.ceil(bid.retained * ratio)
     const available = Math.max(0, bid.school ? scientists : engineers)
     const assigned = Math.min(available, reserved)
@@ -613,28 +643,18 @@ export function recruit(b: Base, automation: number) {
       bid.retained,
     )
     if (trained < bid.retained) bid.shop.trainedLimit = trained
+    if (bid.shop.trainedLimit == null && bid.shop.openings! > few)
+      open.push(bid)
     skilled -= Math.floor((trained * bid.qualification) / 20)
   }
   // Far more posts are advertised than can be filled in a month. Employers
   // compete for the free specialists by pay; none can reserve them all.
-  const open = credentialed.filter(
-    (bid) => bid.shop.trainedLimit == null && bid.shop.openings! > few,
-  )
-  const share = (bid: Bid) =>
-    Math.max(bid.shareRequired, bid.qualification / 160)
-  ration(
-    open.filter((bid) => bid.school),
-    scientists,
-    share,
-  )
-  ration(
-    open.filter((bid) => !bid.school),
-    engineers,
-    share,
-  )
-  ration(open, skilled, (bid) => bid.qualification / 20)
+  const remaining: Bid[] = []
+  ration(open, remaining, scientists, true)
+  ration(open, remaining, engineers, false)
+  ration(open, remaining, skilled)
   for (const bid of credentialed) {
-    const ratio = Math.max(bid.shareRequired, bid.qualification / 160)
+    const ratio = bid.credential
     if (bid.shop.trainedLimit != null) {
       bid.left = 0
       continue
@@ -710,13 +730,16 @@ export { laborEfficiency } from './staffingFactor'
 
 // Wages and taxes refer to the just-settled period. Layoffs, departures
 // and loss of residents affect the current headcount, never earned wages.
-export function reconcileWorkforce(b: Base) {
+export function reconcileWorkforce(b: Base, force = workforce(b)) {
   const l = b.labor
   if (!l || !b.businesses) return
-  const force = workforce(b)
   resizeAcademy(b, force)
   const protect = employmentProtected(b)
   let employed = 0
+  // Most departures remove only a few workers. In that case the first
+  // lowest-paid job alone absorbs the change, just as in a stable wage sort.
+  let cheapest: Business | undefined
+  let ranked = true
   for (const key in b.businesses) {
     const x = b.businesses[key]
     if (x.state === '休止') x.openings = 0
@@ -725,13 +748,20 @@ export function reconcileWorkforce(b: Base) {
       x.workers = x.openings = 0
       if (x.state === '閉鎖') x.jobs = 0
     }
+    if (x.workers && l.employed > force) {
+      if (!Number.isFinite(x.wage)) ranked = false
+      else if (!cheapest || x.wage! < cheapest.wage!) cheapest = x
+    }
     employed += x.workers ?? 0
   }
   if (employed > force) {
     let excess = employed - force
-    const jobs = Object.values(b.businesses)
-      .filter((x) => x.workers)
-      .sort((a, b) => a.wage! - b.wage!)
+    const jobs =
+      ranked && cheapest && cheapest.workers! >= excess
+        ? [cheapest]
+        : Object.values(b.businesses)
+            .filter((x) => x.workers)
+            .sort((a, b) => a.wage! - b.wage!)
     for (const x of jobs) {
       const cut = Math.min(excess, x.workers!)
       x.specialists = x.workers

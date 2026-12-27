@@ -73,11 +73,11 @@ export function emergencyDuty(w: World, f: Faction, item: number) {
 // The monthly auction and the following export survey share one diplomatic
 // snapshot. Seller -> buyer is directional even when both use the same treaty.
 type Schedule = { key: string; status: string; rates: number[] }
-let auction:
-  { world: World; bySeller: Map<string, Map<string, Schedule>> } | undefined
+type Importer = { sellers: Map<string, Schedule>; ordinary: number[] }
+let auction: { world: World; importers: Map<string, Importer> } | undefined
 export function withTariffBook(w: World, run: () => void) {
   const previous = auction
-  auction = { world: w, bySeller: new Map() }
+  auction = { world: w, importers: new Map() }
   try {
     run()
   } finally {
@@ -88,15 +88,21 @@ export function withTariffBook(w: World, run: () => void) {
 export function tariff(w: World, seller: string, buyer: string, item: number) {
   if (seller === buyer) return 0
   if (auction?.world === w) {
-    let buyers = auction.bySeller.get(seller)
-    if (!buyers) auction.bySeller.set(seller, (buyers = new Map()))
-    let row = buyers.get(buyer)
+    let book = auction.importers.get(buyer)
+    if (!book) {
+      book = { sellers: new Map(), ordinary: [] }
+      auction.importers.set(buyer, book)
+    }
+    let row = book.sellers.get(seller)
     if (!row) {
       const key = relationKey(seller, buyer)
-      row = { key, status: regime(w, seller, buyer, key), rates: [] }
-      buyers.set(buyer, row)
+      const status = regime(w, seller, buyer, key)
+      // Non-preferential imports face the same national duty. Check
+      // bilateral restrictions before reading even a populated rate.
+      row = { key, status, rates: status === '通常通商' ? book.ordinary : [] }
+      book.sellers.set(seller, row)
     }
-    return (row.rates[item] ??= itemRate(w, buyer, item, row.key, row.status))
+    return itemRate(w, buyer, item, row.key, row.status, row.rates)
   }
   const key = relationKey(seller, buyer)
   return itemRate(w, buyer, item, key, regime(w, seller, buyer, key))
@@ -108,6 +114,7 @@ function itemRate(
   item: number,
   key: string,
   status: string,
+  rates?: number[],
 ) {
   if (status === '国内' || status === '宗主国・属国' || status === '関税同盟')
     return 0
@@ -116,10 +123,17 @@ function itemRate(
     return Infinity
   if (isStrategic(item) && (w.relations[key] ?? 0) < 15) return Infinity
   if (status === '経済制裁') return ceiling(item) === 0.05 ? 0.05 : 0.65
+  const cached = rates?.[item]
+  if (cached !== undefined) return cached
   const f = w.factions[buyer]
   const base =
     ordinaryTariff(w, f, item) * concession(w, key, buyer, item, status)
-  return Math.min(ceiling(item), base + (emergencyDuty(w, f, item)?.rate ?? 0))
+  const rate = Math.min(
+    ceiling(item),
+    base + (emergencyDuty(w, f, item)?.rate ?? 0),
+  )
+  if (rates) rates[item] = rate
+  return rate
 }
 export function treatyInfo(
   w: World,

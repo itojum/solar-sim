@@ -111,7 +111,9 @@ it('funds a local jobs shortfall even when national unemployment is below 6%', (
     x.f.accounts!.gdp = x.b.trend
     b1.ownerId = b0.ownerId
     b1.population = 2000
-    Object.assign(b0.labor!, { unemployed: 0, unemployment: 0 })
+    for (const site of Object.values(x.w.bases))
+      if (site.ownerId === b0.ownerId && site.labor)
+        Object.assign(site.labor, { unemployed: 0, unemployment: 0 })
     Object.assign(b1.labor!, {
       force: 1000,
       unemployed: 200,

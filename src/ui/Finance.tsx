@@ -151,7 +151,7 @@ const spendingRows: [string, MoneyField][] = [
   ['軍備', 'defense'],
   ['研究開発', 'research'],
   ['インフラ', 'infrastructure'],
-  ['移民事業', 'settlement'],
+  ['移民事業・船舶購入', 'settlement'],
   ['利払い', 'interest'],
   ['企業補助金', 'subsidy'],
 ]
@@ -160,7 +160,7 @@ const receipts: [string, MoneyField][] = [
   ['上納金収入', 'tributeIncome'],
   ['交付金収入', 'grantIncome'],
   ['インフラ投資受入', 'investmentIncome'],
-  ['開拓船の売上', 'yardSales'],
+  ['船舶の売上', 'yardSales'],
 ]
 const payments: [string, MoneyField][] = [
   ['上納金支払', 'tribute'],

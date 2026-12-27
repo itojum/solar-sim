@@ -1,3 +1,4 @@
+import { upgradeResearchSave } from './researchSave'
 import { layOutWorld } from './shapes'
 import {
   createWorld,
@@ -95,7 +96,10 @@ export function simulate(
 ) {
   const resumed = typeof start === 'number' ? undefined : start
   const w = resumed?.world ?? createWorld(start as number)
-  if (resumed) layOutWorld(w)
+  if (resumed) {
+    layOutWorld(w)
+    upgradeResearchSave(w, resumed.version)
+  }
   const seed = w.seed
   let series = resumed?.series ?? []
   const closings = resumed?.closings ?? []

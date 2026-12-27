@@ -18,7 +18,7 @@ import { combine, costForLeg } from './shipCosts'
 import { subscribe, type Holdings } from './equity'
 import { missionPrice } from './yardBusiness'
 import { admits, reservedBeds, vacancies } from './travel'
-import { refresh } from './economy'
+import { residentsChanged } from './economy'
 import type { Route } from '../orbit'
 import type { Base, Faction, World } from './types'
 
@@ -257,8 +257,14 @@ export function emigrate(w: World, f: Faction, homes: Base[]) {
   let hosts: { b: Base; appeal: number; free: number; intake: number }[] = []
   const inbound: Record<string, number> = {}
   const beds = reservedBeds(w, inbound)
+  // Most countries initially operate only on Earth. Same-body moves are
+  // handled by migration, so skip these hosts before computing their appeal.
+  const localBody = ports.every((p) => p.bodyId === ports[0].bodyId)
+    ? ports[0].bodyId
+    : undefined
   for (const id in w.bases) {
     const b = w.bases[id]
+    if (b.bodyId === localBody) continue
     if (b.kind === 'station' || !admits(w, f.id, b, 'migration')) continue
     const intake =
       yearlyIntake(w, b) - (b.demography?.trend[4] ?? 0) - (inbound[id] ?? 0)
@@ -338,7 +344,7 @@ export function emigrate(w: World, f: Faction, homes: Base[]) {
         h.intake -= n
       }
     }
-    if (sailed) refresh(b, f)
+    if (sailed) residentsChanged(b, f)
     let fleet = x.seats
     for (const a of x.away) fleet += a.seats
     if (short - fleet >= smallestParty)

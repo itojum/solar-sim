@@ -10,14 +10,20 @@ export type Origins = { stock: number[]; mix: Mix[] }
 
 const least = 0.0005
 
-function add(pool: Mix, share: Mix | undefined, quantity: number) {
-  if (!(quantity > 0)) return
+// Opening stock and the first delivery start with an empty pool. Only
+// subsequent lots need a lookup of the previous amount for each producer.
+function blend(share: Mix | undefined, quantity: number, pool?: Mix): Mix {
+  const result: Mix = pool ?? {}
+  if (!(quantity > 0)) return result
   let sum = 0
   for (const id in share) sum += share[id]
-  if (!(sum > 0)) pool[''] = (pool[''] ?? 0) + quantity
+  if (!(sum > 0)) result[''] = (result[''] ?? 0) + quantity
+  else if (!pool)
+    for (const id in share) result[id] = (quantity * share[id]) / sum
   else
     for (const id in share)
-      pool[id] = (pool[id] ?? 0) + (quantity * share[id]) / sum
+      result[id] = (result[id] ?? 0) + (quantity * share[id]) / sum
+  return result
 }
 
 // Crossing a border, goods take on the seller as the country they came through.
@@ -25,22 +31,40 @@ function add(pool: Mix, share: Mix | undefined, quantity: number) {
 function resold(mix: Mix | undefined, seller: string) {
   const next: Mix = {}
   for (const key in mix) {
-    const maker = key.split('>')[0]
+    const separator = key.indexOf('>')
+    const maker = separator < 0 ? key : key.slice(0, separator)
     const id = !maker || maker === seller ? maker : maker + '>' + seller
     next[id] = (next[id] ?? 0) + mix[key]
   }
   return next
 }
 
+// The pool is private to this closing. Once all deliveries have been
+// applied it can become the saved mix without copying its dynamic keys.
 function shares(pool: Mix): Mix {
   let sum = 0
   for (const id in pool) sum += pool[id]
-  const mix: Mix = {}
   for (const id in pool) {
     const share = Math.round((1e4 * pool[id]) / sum) / 1e4
-    if (share >= least) mix[id] = share
+    if (share >= least) pool[id] = share
+    else delete pool[id]
   }
-  return mix
+  return pool
+}
+
+// Freeze the origin mix at loading. A voyage can outlive the source stock
+// or even the country that sold it. Do not mutate the port's saved record.
+export function departureMix(b: Base, item: number): Mix | undefined {
+  const p = b.plant
+  if (!p) return
+  const old = p.origins
+  const before =
+    old?.stock[item] ?? Math.max(0, p.stock[item] + p.used[item] - p.made[item])
+  const made = p.made[item]
+  if (!(made > 0)) return old?.mix[item] ? { ...old.mix[item] } : {}
+  const pool = blend(old?.mix[item], before)
+  pool[b.ownerId] = (pool[b.ownerId] ?? 0) + made
+  return shares(pool)
 }
 
 // Called once per closing, before the invoices of the period are cleared.
@@ -48,7 +72,8 @@ function shares(pool: Mix): Mix {
 // what arrived. Deliveries carry the mix of the port that sent them, so a
 // reseller does not count as the producer.
 export function traceOrigins(w: World) {
-  const pools = new Map<string, (Mix | undefined)[]>()
+  type Pools = (Mix | undefined)[]
+  const pools = new Map<string, Pools>()
   for (const id in w.bases) {
     const b = w.bases[id],
       p = b.plant
@@ -62,32 +87,30 @@ export function traceOrigins(w: World) {
           ? old.stock[i]
           : Math.max(0, p.stock[i] + p.used[i] - p.made[i])
         const made = p.made[i]
+        // No quantity to blend. Keep the old shares unless a delivery arrives.
         if (!(before > 0 || made > 0)) return
-        const pool: Mix = {}
-        if (before > 0) add(pool, old?.mix[i], before)
+        const pool = blend(old?.mix[i], before)
         if (made > 0) pool[b.ownerId] = (pool[b.ownerId] ?? 0) + made
         return pool
       }),
     )
   }
-  const arrivals: [Mix, Mix | undefined, number][] = []
+  // Freeze all outbound mixes before applying any imports. A cross-border
+  // sale already gets its own copy when the seller is recorded.
+  const arrivals: [Pools, number, Mix | undefined, number][] = []
   for (const d of w.unposted ?? []) {
-    const port = pools.get(d.to)
-    if (!port || !(d.quantity > 0) || d.from === d.to || !products[d.item])
+    const to = pools.get(d.to)
+    if (!to || !(d.quantity > 0) || d.from === d.to || !products[d.item])
       continue
-    // An inbound lot may be the first activity of an otherwise idle row.
-    // Keep the outbound mix independent of all same-period arrivals.
-    const to = (port[d.item] ??= {})
     const pool = pools.get(d.from)?.[d.item]
-    const from = pool && Object.keys(pool).length ? { ...pool } : undefined
-    const mix = from ?? w.bases[d.from]?.plant?.origins?.mix[d.item]
-    arrivals.push([
-      to,
-      d.seller === d.buyer ? mix : resold(mix, d.seller),
-      d.quantity,
-    ])
+    const mix =
+      d.origins ?? pool ?? w.bases[d.from]?.plant?.origins?.mix[d.item]
+    const sent =
+      d.seller !== d.buyer ? resold(mix, d.seller) : pool ? { ...pool } : mix
+    arrivals.push([to, d.item, sent, d.quantity])
   }
-  for (const [to, from, quantity] of arrivals) add(to, from, quantity)
+  for (const [to, item, from, quantity] of arrivals)
+    to[item] = blend(from, quantity, to[item])
   for (const [id, pool] of pools) {
     const p = w.bases[id].plant!
     const last = p.origins?.mix
@@ -115,8 +138,7 @@ export function consumedFrom(w: World, bases: readonly Base[], item: number) {
     if (b.status === 'abandoned' || !(used > 0) || !Number.isFinite(used))
       continue
     total += used
-    const made: Mix = {}
-    add(made, b.plant!.origins?.mix[item], used)
+    const made = blend(b.plant!.origins?.mix[item], used)
     for (const key in made) {
       const [maker, seller] = key.split('>').map(now)
       if (!w.factions[maker]) {

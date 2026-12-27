@@ -1,3 +1,4 @@
+import { firmBranches } from './firmBranches'
 import { payrollVariance } from './costing'
 import type { Base, Business } from './types'
 
@@ -114,6 +115,32 @@ function output(n: number) {
 // Record the cost of the actual deliveries, not the value of this month's
 // output. Intermediate withdrawals and sales to exporters are deliveries too.
 export function sellOutput(b: Base, name: string, items: readonly number[]) {
+  const branches = firmBranches(b, name)
+  if (!branches) return localOutput(b, name, items)
+  // Liquidate physical inventory and cargoes at their dispatch port. Combine
+  // the proceeds, never the lots or their origin and loan records.
+  const total = {
+    revenue: 0,
+    soldCost: 0,
+    inventory: 0,
+    transit: 0,
+    stockChange: 0,
+    cost: 0,
+  }
+  for (const { site, shop } of branches) {
+    const sales = localOutput(site, name, items)
+    recordSales(shop, sales)
+    total.revenue += sales.revenue
+    total.soldCost += sales.soldCost
+    total.inventory += sales.inventory
+    total.transit += sales.transit
+    total.stockChange += sales.stockChange
+    total.cost += sales.cost
+  }
+  return total
+}
+
+function localOutput(b: Base, name: string, items: readonly number[]) {
   const p = b.plant!
   const ledger = (b.enterpriseStock ??= {
     quantity: row(),
@@ -145,9 +172,9 @@ export function sellOutput(b: Base, name: string, items: readonly number[]) {
         : prior > 0
           ? (cost * spoilage) / prior
           : 0
-    const units = output(Math.max(0, prior - spoilage + output(p.made[i])))
-    const produced =
-      output(p.made[i]) * (p.productionCost?.[i] ?? p.price[i]) * adjustment
+    const made = output(p.made[i])
+    const units = output(Math.max(0, prior - spoilage + made))
+    const produced = made * (p.productionCost?.[i] ?? p.price[i]) * adjustment
     const value = cost - loss + produced
     const price = p.salePrice?.[i] || p.price[i]
     const empty = units === 0 || units <= value / Number.MAX_VALUE
@@ -156,11 +183,13 @@ export function sellOutput(b: Base, name: string, items: readonly number[]) {
       0,
       p.used[i] - (p.spoiled?.[i] ?? 0) - (p.unpaid?.[i] ?? 0),
     )
-    const spoken = Math.min(units, local + ledger.shipped[i])
-    const cargo = settleCargo(ledger, i, empty ? 0 : units - spoken, average)
-    if (cargo) {
+    let sent = 0
+    if (ledger.loaded?.[i] || ledger.landed?.[i]) {
+      const spoken = Math.min(units, local + ledger.shipped[i])
+      const cargo = settleCargo(ledger, i, empty ? 0 : units - spoken, average)!
       revenue += cargo.sold * price
       soldCost += cargo.cost
+      sent = cargo.sent
     }
     transit += ledger.transitValue?.[i] ?? 0
     if (empty) {
@@ -168,7 +197,6 @@ export function sellOutput(b: Base, name: string, items: readonly number[]) {
       ledger.quantity[i] = ledger.value[i] = 0
       continue
     }
-    const sent = cargo?.sent ?? 0
     const sold = Math.min(units - sent, local + ledger.shipped[i])
     const held = Math.max(
       0,

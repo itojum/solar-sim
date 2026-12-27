@@ -15,7 +15,10 @@ it('funds research from the current workforce, posts real purchases and reconcil
       x = b.businesses!
     expect(a.spent).toBeLessThanOrEqual(a.allowance + 1e-6)
     expect(a.spent).toBeCloseTo(x.大学.revenue! + x.研究所.revenue!)
-    expect((a.spent * YEAR) / 30).toBeCloseTo(f.budget!.research)
+    const spent = Object.values(w.bases)
+      .filter((site) => site.ownerId === f.id)
+      .reduce((sum, site) => sum + (site.academy?.spent ?? 0), 0)
+    expect((spent * YEAR) / 30).toBeCloseTo(f.budget!.research)
     expect(a.faculty + a.researchers).toBeLessThanOrEqual(a.scientists)
     expect(a.skilled + a.engineers + a.scientists).toBeLessThanOrEqual(a.force)
     expect(a.spent).toBeGreaterThan(x.大学.payroll! + x.研究所.payroll!)

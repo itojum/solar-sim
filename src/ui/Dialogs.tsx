@@ -343,6 +343,7 @@ export function Archive({
   const [seed, setSeed] = useState(
       String(crypto.getRandomValues(new Uint32Array(1))[0]),
     ),
+    [randomNations, setRandomNations] = useState(false),
     [check, confirm] = useState(''),
     [picked, pick] = useState<{ name: string; save?: FileWorld }>()
   function ask(s: string, action: () => void) {
@@ -353,6 +354,7 @@ export function Archive({
     <div className="form">
       <p>
         現在の世界　{date(w.day)}　シード {w.seed}
+        {w.randomNations && '　ランダム国家'}
       </p>
       {slots === null && (
         <em>保存領域を開けません。ブラウザの設定を確認してください。</em>
@@ -442,6 +444,26 @@ export function Archive({
       )}
       <div className="rule" />
       <h3>新しい世界</h3>
+      <div className="choices" role="group" aria-label="国家の生成方法">
+        {['地域国家', 'ランダム国家'].map((label, i) => (
+          <button
+            key={label}
+            className={randomNations === (i === 1) ? 'picked' : ''}
+            aria-pressed={randomNations === (i === 1)}
+            onClick={() => {
+              setRandomNations(i === 1)
+              confirm('')
+            }}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      <p>
+        {randomNations
+          ? '架空の国名と初期技術の組み合わせをシードで決めます。都市と命名文化は各地域に残ります。'
+          : '10地域の国家で始めます。実用化済みの技術と基礎研究の量は地域ごとに異なります。'}
+      </p>
       <label>
         シード
         <input
@@ -463,7 +485,9 @@ export function Archive({
           !Number.isInteger(+seed) ||
           +seed > 4294967295
         }
-        onClick={() => ask('new', () => load({ type: 'start', seed: +seed }))}
+        onClick={() =>
+          ask('new', () => load({ type: 'start', seed: +seed, randomNations }))
+        }
       >
         <Plus />
         {check === 'new' ? '新しい世界に切り替える' : '2026年から始める'}

@@ -73,6 +73,7 @@ it('raises actual discretionary orders as technology and urbanisation advance, p
   const w = coldWorld(41)
   const start = w.bases.b0
   const owner = w.factions[start.ownerId]
+  for (const k of techs) owner.tech[k] = 1
   const frontier = { ...start, population: 1000, housingProjects: 0 }
   expect(aspirations(frontier, owner).factor).toBe(1)
   const city = aspirations(start, owner)

@@ -1,4 +1,5 @@
 import { expect, it } from 'vitest'
+import { dueAgreements, ordersByPort, placeOrder } from './agreements'
 import { createWorld, relationKey } from './index'
 import { commerce, settleContract } from './commerce'
 import { found } from './economy'
@@ -139,3 +140,37 @@ it.each([true, false])(
     expect(w.unposted!.at(-1)!.value).toBeCloseTo(terms.unitPrice * expected)
   },
 )
+
+it('retains ledger order when a lapsed contract is removed and signed again', () => {
+  const { w, a, b, i, terms, key } = pair()
+  // The first auction has already iterated the ledger. A subsequent route
+  // must be visible in the same order as in a fresh copy loaded from JSON.
+  const second = i + 1
+  b.plant!.used[second] = 100
+  placeOrder(w, a, b, second, 10, 20)
+  const secondKey = lineKey(a, b, second)
+  const other = w.agreements![secondKey]
+  terms.state = '終了'
+  terms.ended = w.day
+  w.day += 89
+  dueAgreements(w)
+  placeOrder(w, a, b, i, 15, 21, 'spot')
+  expect(w.agreements![key]).toBe(terms)
+  w.day++
+  dueAgreements(w)
+  expect(w.agreements![key]).toBeUndefined()
+  placeOrder(w, a, b, i, 15, 21, 'spot')
+  const replacement = w.agreements![key]
+  expect(replacement).not.toBe(terms)
+  w.day = replacement.next
+  const loaded = JSON.parse(JSON.stringify(w)) as typeof w
+  const due = dueAgreements(w)
+  expect(due.indexOf(other)).toBeGreaterThanOrEqual(0)
+  expect(due.indexOf(replacement)).toBeGreaterThan(due.indexOf(other))
+  expect(due).toEqual(dueAgreements(loaded))
+  ordersByPort(w)
+  ordersByPort(loaded)
+  expect(a.supplyOrders).toEqual(loaded.bases[a.id].supplyOrders)
+  expect(replacement.misses).toBe(1)
+  expect(terms.misses).toBe(0)
+})

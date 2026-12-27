@@ -1,3 +1,4 @@
+import { worksWeight } from './regionalPolicy'
 import { pensions } from './equity'
 import { reviewCourse, reviewGovernment } from './doctrine'
 import { award, releaseWarrants, procurementShare } from './procurement'
@@ -346,6 +347,10 @@ export function closeBudget(w: World) {
       (executed - directed) /
       (defenseWeight + infrastructureWeight + socialWeight)
     const social = unit * socialWeight + directed
+    const bidders = homes.reduce(
+      (sum, b) => sum + weight(b) * worksWeight(w, b),
+      0,
+    )
     if (recipients > 0)
       for (const b of homes) {
         const share = dt * (weight(b) / recipients)
@@ -360,7 +365,9 @@ export function closeBudget(w: World) {
         award(
           b,
           unit * defenseWeight * share,
-          unit * infrastructureWeight * share,
+          unit *
+            infrastructureWeight *
+            (dt * ((weight(b) * worksWeight(w, b)) / bidders)),
         )
       }
     // Escrow remains a treasury asset until the supplier actually delivers.
@@ -369,7 +376,7 @@ export function closeBudget(w: World) {
     const hold = recipients ? procurementShare : 0
     const defense = arms * (1 - hold) + (paid[id]?.arms ?? 0) / dt
     const infrastructure = works * (1 - hold) + (paid[id]?.works ?? 0) / dt
-    // Expeditions were paid at departure. Here they only enter the accounts.
+    // Expeditions and freighter purchases were paid at departure. Here they only enter the accounts.
     const settlement = (f.settlementBill ?? 0) / dt
     delete f.settlementBill
     // Paid in at the order, like the bill above on the buyer's side.

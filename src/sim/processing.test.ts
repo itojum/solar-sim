@@ -35,6 +35,11 @@ it('splits the actual shortage between processors without duplicating orders or 
   const { w, buyer, source, rival } = market()
   rival.bodyId = 'moon'
   rival.plant.made[silica] = 1e9
+  // Both processors have idle lines, independent of the opening market's
+  // contracts. Their combined capacity must cover the shortage under test.
+  rival.supplyOrders = undefined
+  for (const b of [source, rival])
+    (b.plant.available ??= Array(40).fill(0))[glass] = 1e6
   const gap = shortage(buyer, glass)
   const before = source.plant.stock.slice()
   surveyExports(w)
@@ -76,7 +81,8 @@ it('lets export margins support entry without stocking goods for a factory that 
   source.factoryProjects = []
   delete source.businesses![name]
   // Isolate entry from unrelated projects for the district.
-  p.price.fill(0.01, 15)
+  // Exclude competing mining investments as well as unrelated factories.
+  p.price.fill(0.01, 5)
   p.target[glass] = p.used[glass] = p.stock[glass] = 0
   p.forecast![glass] = 0
   buyer.plant.target[glass] = 1e10

@@ -10,10 +10,13 @@ const cache = globalThis as { testWorlds?: Map<string, World> }
 vi.mock('../sim/index', async (importOriginal) => {
   const sim = await importOriginal<typeof import('../sim/index')>()
   const worlds = (cache.testWorlds ??= new Map())
-  const reuse = (kind: string, make: (seed: number) => World) => {
-    return (seed: number) => {
-      const key = kind + seed
-      if (!worlds.has(key)) worlds.set(key, make(seed))
+  const reuse = (
+    kind: string,
+    make: (seed: number, randomNations?: boolean) => World,
+  ) => {
+    return (seed: number, randomNations = false) => {
+      const key = kind + seed + (randomNations ? '-random' : '')
+      if (!worlds.has(key)) worlds.set(key, make(seed, randomNations))
       return structuredClone(worlds.get(key)!)
     }
   }

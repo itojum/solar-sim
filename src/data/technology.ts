@@ -235,9 +235,77 @@ const additions: Record<Tech, string[]> = {
     '軍編隊時刻同期 社惑星間交通調整',
   ],
 }
-export const designStep = 5
+// Final validation before the design. Legacy node IDs remain unchanged.
+const validation: Record<Tech, string[]> = {
+  propulsion: [
+    '生炉心流動試験',
+    '生燃料要素熱疲労試験',
+    '軍緩衝板耐久試験',
+    '生プラズマ安定性試験',
+  ],
+  life: [
+    '生再生水の微量汚染検査',
+    '生酸素純度監視',
+    '生閉鎖系物質収支',
+    '社長期隔離衛生試験',
+  ],
+  mining: [
+    '生氷床試料の低温保管',
+    '生真空炉の熱収支',
+    '生遠隔機械の遅延補償',
+    '生採鉱群の経路調停',
+  ],
+  weapons: [
+    '軍識別信号の相互運用',
+    '軍電源負荷試験',
+    '軍光学系の熱変形補正',
+    '軍防衛網の通信途絶訓練',
+  ],
+  terraform: [
+    '生加圧区画の漏洩検査',
+    '生地下空洞の安定性評価',
+    '生放熱面の耐久試験',
+    '社気候介入の影響評価',
+  ],
+  energy: [
+    '生燃料電池の繰返し試験',
+    '生停止時の崩壊熱除去',
+    '生冷却材の腐食監視',
+    '生炉壁の中性子損傷評価',
+  ],
+  automation: [
+    '生非常停止試験',
+    '生協働作業の安全検証',
+    '生故障予測の精度評価',
+    '生無人工程の異常検知',
+    '生触覚センサー校正',
+    '生物流停止時の復旧試験',
+    '生自己修復の品質保証',
+    '生自律工程の再現性検証',
+    '社自己複製の安全監査',
+  ],
+  medicine: [
+    '社遠隔診療の臨床評価',
+    '社放射線防護の追跡調査',
+    '社重力変化への適応試験',
+    '社再生組織の安全性評価',
+  ],
+  shipbuilding: [
+    '生接合部の振動試験',
+    '生軌道上船体の気密検査',
+    '生現地材の破壊試験',
+    '生無人造船の完成検査',
+  ],
+  navigation: [
+    '軍光学機器の視野評価',
+    '軍誘導系の故障時運用',
+    '軍測位誤差の長期補正',
+    '軍分散測位の整合性検証',
+  ],
+}
+export const designStep = 6
 export const stepsPerTier = designStep + 1
-export const trainingThresholds = [3, 4, 10, 22]
+export const trainingThresholds = [3, 4, 11, 25]
 export const tracks = ['生産', '軍事', '社会'] as const
 export type Track = (typeof tracks)[number]
 export const eras = [
@@ -261,7 +329,7 @@ export type Node = {
   cost: number
 }
 export const keyOf = (t: Tech, tier: number, step = designStep) =>
-  t + '-' + tier + '-' + [0, 1, 2, 4, 5, 3][step]
+  t + '-' + tier + '-' + [0, 1, 2, 4, 5, 6, 3][step]
 export const maxLevel = (t: Tech) => tree[t].levels.length
 export const eraOf = (t: Tech, level: number) =>
   t === 'automation' ? efficiencyEra[level] : level
@@ -285,7 +353,9 @@ for (const t of Object.keys(tree) as Tech[]) {
     const units =
       level === 1
         ? []
-        : (studies[t][level - 2] + ' ' + additions[t][level - 2]).split(' ')
+        : [studies, additions, validation].flatMap((group) =>
+            group[t][level - 2].split(' '),
+          )
     if (level > 1 && units.length !== designStep)
       throw Error('研究定義の欠落 ' + t)
     for (let k = level === 1 ? designStep : 0; k < stepsPerTier; k++) {

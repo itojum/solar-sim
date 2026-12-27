@@ -114,7 +114,7 @@ export function reviewBasics(
   }
 }
 
-export function settleBasics(b: Base, f: Faction) {
+export function settleBasics(b: Base, f: Faction, updateSite = true) {
   let changed = false
   for (let j = 0; j < b.facilities.length; j++) {
     const site = b.facilities[j]
@@ -150,5 +150,5 @@ export function settleBasics(b: Base, f: Faction) {
     }
     if (before !== x.rate) changed = true
   }
-  if (changed) refresh(b, f)
+  if (changed && updateSite) refresh(b, f)
 }
