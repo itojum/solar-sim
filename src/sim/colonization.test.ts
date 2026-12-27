@@ -181,8 +181,8 @@ it.each([2, 7])(
 )
 
 it('records a natural settlement loss and a later launch without intervention', () => {
-  // Seed 0 has consecutive failed Indian landings on Mars, with a new launch in between.
-  const w = createWorld(0)
+  // Seed 1 exercises an unforced loss and retry on Node 22 and 24.
+  const w = createWorld(1)
   const failed = new Set<string>()
   for (let day = 0; day < 14610; day++) {
     const before = w.chronicle.length
