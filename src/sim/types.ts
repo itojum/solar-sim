@@ -519,6 +519,9 @@ export type Command = {
 }
 export type TradeTotal = { count: number; amount: number; last: number }
 export type World = {
+  companies?: Record<string, import('./companies').Company>
+  nextCompany?: number
+  companyDay?: number
   external?: import('./externalCredit').ExternalCredit
   resale?: import('./resale').ResaleBook
   ground?: import('./ground').GroundState
