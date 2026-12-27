@@ -65,7 +65,7 @@ it('builds, pays from measured savings, expands, then returns people when the bu
   expect(d.habitat!.people).toBe(10)
   const copy = structuredClone(w)
   layOutWorld(copy)
-  for (const world of [w, copy]) for (let i = 0; i < 18; i++) month(world)
+  for (const world of [w, copy]) for (let i = 0; i < 52; i++) month(world)
   expect(d.colony!.sales).toBeGreaterThan(0)
   expect(d.colony!.peak).toBe(50)
   expect(copy.orbitalDepots).toEqual(w.orbitalDepots)
@@ -76,4 +76,29 @@ it('builds, pays from measured savings, expands, then returns people when the bu
   expect(p.orbitalLink!.crew).toBe(0)
   expect(d.colony!.contractions).toBeGreaterThan(0)
   expect(p.population).toBe(pop)
+})
+
+it('caps metered payments even when peaking fuel prices spike', () => {
+  const w = ready(),
+    p = w.bases.b0
+  planColonies(w)
+  month(w)
+  month(w)
+  const a = w.orbitalDepots!.b0.colony!
+  const link = p.orbitalLink!
+  const buyer = p.businesses!.太陽光パネル群
+  p.plant!.price[4] = 1e6
+  link.gridFuel += 1e6
+  const cash = buyer.reserves
+  planColonies(w)
+  const paid = cash - buyer.reserves
+  expect(paid).toBeGreaterThan(0)
+  expect(paid).toBeLessThan(cash * 0.01)
+  expect(a.sales).toBeCloseTo(paid)
+  planColonies(w)
+  expect(buyer.reserves).toBe(cash - paid)
+  w.day = a.since + 1801
+  link.gridFuel += 1e6
+  planColonies(w)
+  expect(a.sales - paid).toBeCloseTo(paid - a.construction! / 60)
 })
