@@ -12,6 +12,7 @@ export function orbitStats(w) {
     evacuated: 0,
     gridFuel: 0,
     freightFuel: 0,
+    linerFuel: 0,
     hullMetal: 0,
     liftFuel: 0,
     trials: 0,
@@ -35,6 +36,7 @@ export function orbitStats(w) {
     s.evacuated += d.habitat?.evacuated ?? 0
     s.gridFuel += link?.gridFuel ?? 0
     s.freightFuel += link?.freightFuel ?? 0
+    s.linerFuel += link?.linerFuel ?? 0
     s.hullMetal += link?.hullMetal ?? 0
     s.liftFuel += a.propellant
     s.trials += a.trials ?? 0

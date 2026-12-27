@@ -1,3 +1,4 @@
+import { connectOrbit } from './orbitalService'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { createWorld, relationKey, step, type World } from './index'
 import { found } from './economy'
@@ -350,4 +351,22 @@ it('reads worlds saved before passenger lines existed', () => {
   }
   for (let i = 0; i < 60; i++) step(w)
   expect(Object.values(w.bases).some((b) => b.liners)).toBe(true)
+})
+
+it('prices guidance into actual migrant tickets once and retains the saved fuel', () => {
+  const plain = setup()
+  const { w, home, f } = s
+  const link = connectOrbit(home, 50, 5)
+  emigrate(plain.w, plain.f, [plain.home])
+  emigrate(w, f, [home])
+  const before = travellers(plain.w),
+    after = travellers(w)
+  expect(link.linerFuel).toBeGreaterThan(0)
+  expect(after.map((x) => x.passengers)).toEqual(
+    before.map((x) => x.passengers),
+  )
+  expect(after[0].fare!).toBeLessThan(before[0].fare!)
+  expect(home.stock.fuel - plain.home.stock.fuel).toBeCloseTo(link.linerFuel!)
+  expect(people(w)).toBe(people(plain.w))
+  expect(link.freightFuel).toBe(0)
 })

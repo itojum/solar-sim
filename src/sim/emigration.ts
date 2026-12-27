@@ -1,3 +1,4 @@
+import { flightSaving } from './orbitalService'
 import { boardMigrants } from './movementHistory'
 import { clamp, resources } from './core'
 import { usableCapacity } from './habitat'
@@ -156,12 +157,17 @@ function voyage(
       orbit: !!host.ring || host.kind === 'station',
     },
   )
+  // Guidance is local to departure. The empty return has no guarantee
+  // of a staffed station at the far end when it eventually leaves.
+  const guided = b.orbitalLink ? flightSaving(b, out.fuel) : 0
+  out.fuel -= guided
   const stores = combine(out, back)
   const quote = quoteStores(w, f.id, stores, 0, 0, [], b)
   if (!quote) return
   const worn = 1 / voyages + (2 * (route.arrive - route.depart)) / service
   return {
     stores,
+    guided,
     quote,
     worn,
     fare: margin * (quote.bill + worn * n * x.berth),
@@ -211,6 +217,10 @@ function sail(
     boardSavings(b, ship, own, payers.able)
     x.cash += fare - quote.bill
     quote.take()
+    if (v.guided && b.orbitalLink) {
+      const link = b.orbitalLink
+      link.linerFuel = (link.linerFuel ?? 0) + v.guided
+    }
     x.seats -= n
     x.sent += n
     boardSkills(b, ship)

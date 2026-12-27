@@ -8,6 +8,7 @@ export type OrbitalLink = {
   mw: number
   gridFuel: number
   freightFuel: number
+  linerFuel?: number
   hullMetal: number
 }
 

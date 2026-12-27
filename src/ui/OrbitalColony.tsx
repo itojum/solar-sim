@@ -24,6 +24,7 @@ export function OrbitalColony({ w, b }: { w: World; b: Base }) {
     ['給与未払い', cr(h?.arrears ?? 0)],
     ['発電燃料の節約', fineAmount(link?.gridFuel ?? 0)],
     ['貨物便の燃料節約', fineAmount(link?.freightFuel ?? 0)],
+    ['移住船の燃料節約', fineAmount(link?.linerFuel ?? 0)],
     ['輸送の消費燃料', fineAmount(a.propellant)],
     ['造船の金属節約', fineAmount(link?.hullMetal ?? 0)],
     ['建設・補給便', a.lifts + '便'],
