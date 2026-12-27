@@ -1,3 +1,4 @@
+import { GdpGap } from './GdpGap'
 import { Origins } from './Origins'
 import { Producers, shares } from './Producers'
 import { Note } from './Note'
@@ -1669,7 +1670,16 @@ export function Accounts({
           />
         </div>
         {chart === 0 ? (
-          <Trend points={points} />
+          <>
+            <Trend points={points} />
+            {series && (
+              <GdpGap
+                day={series.day}
+                deflator={series.deflator}
+                growth={series.deflatorGrowth}
+              />
+            )}
+          </>
         ) : chart === 1 ? (
           <Trend kind="prices" points={metrics.prices} />
         ) : (

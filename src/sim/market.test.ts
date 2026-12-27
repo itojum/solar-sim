@@ -89,3 +89,47 @@ it('keeps only the forty most recent settled orders', () => {
   expect(w.transactions).toHaveLength(40)
   expect(w.transactions?.[0].quantity).toBe(10)
 })
+
+it('weights renewed terms by local supply and still reprices water shortages', () => {
+  const w = createWorld(2026)
+  const f = w.factions.f0
+  const site = found(w, f, 'colony', 'moon', '月面港', 20000)
+  site.stock.water = site.reserves.water
+  updateMarkets(w)
+  const initial = marketPrices(w, 'moon').water
+  const earth = marketPrices(w, 'earth').water
+  f.priceTerms = { index: 1.5 }
+  updateMarkets(w)
+  const renewed = marketPrices(w, 'moon').water
+  expect(renewed).toBeGreaterThan(initial)
+  expect(marketPrices(w, 'earth').water).toBeGreaterThan(earth)
+  const market = w.markets!.earth
+  const weighted = market.referenceValue!.water / market.supply.water
+  expect(weighted).toBeGreaterThan(1)
+  expect(weighted).toBeLessThan(1.5)
+  site.stock.water = 0
+  updateMarkets(w)
+  expect(marketPrices(w, 'moon').water).toBeGreaterThan(renewed)
+  site.stock.water = 50 * site.reserves.water
+  updateMarkets(w)
+  expect(marketPrices(w, 'moon').water).toBeLessThan(initial)
+})
+
+it('keeps local prices when the last food stock runs out', () => {
+  const w = createWorld(2026)
+  const f = w.factions.f0
+  const site = found(w, f, 'colony', 'moon', '月面港', 7000)
+  site.balance.food = -10
+  site.foodDelta = 0
+  site.stock.food = 0
+  updateMarkets(w)
+  const opening = marketPrices(w, 'moon').food
+  f.priceTerms = { index: 6 }
+  updateMarkets(w)
+  expect(w.markets!.moon.supply.food).toBe(0)
+  const depleted = marketPrices(w, 'moon').food
+  expect(depleted).toBeCloseTo(6 * opening)
+  site.stock.food = 1
+  updateMarkets(w)
+  expect(marketPrices(w, 'moon').food).toBeLessThanOrEqual(depleted)
+})

@@ -360,10 +360,12 @@ export function recruit(b: Base, automation: number) {
   const benchmark = b.plant?.stock[31]
     ? limits(consumerIndex(b) / 100, 0.5, 4)
     : essentials
+  // When workers have alternatives, employers must share more of the
+  // productivity gains from equipment in local use to retain trained staff.
   const reference =
     baseWage *
     (0.55 * essentials + 0.45 * benchmark) *
-    (1 + 0.1 * adoption + 0.2 * (b.households?.spillover ?? 0))
+    (1 + (0.1 + 0.45 * tight) * adoption + 0.2 * (b.households?.spillover ?? 0))
   // Reducing shifts when employers cannot fill vacancies compounds the
   // mismatch. Use the portion of slack not covered by open positions.
   // Offers cannot all be matched this month. Use a saturating transition

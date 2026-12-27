@@ -1248,7 +1248,7 @@ export function manufacture(
           : affordability * (orders[i] > 0 ? purchased / orders[i] : 1))
       needs += weight
     }
-    const base = products[i].price
+    const base = products[i].price * (f.priceTerms?.index ?? 1)
     const stockRatio = p.target[i] > 0 ? p.stock[i] / p.target[i] : 1
     const shortage = orders[i] > 0 ? 1 - purchased / orders[i] : 0
     // Only remove the direct leg for separate posting. Upstream freight and

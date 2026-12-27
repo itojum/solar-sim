@@ -124,3 +124,26 @@ it('shows consistent CPI, price changes and GDP growth in four scopes', () => {
   }).map((x) => x.value)
   expect(values).toEqual(expect.arrayContaining(['+15%', '+10%']))
 })
+
+it('explains the current nominal gap separately from the change since last year', () => {
+  const save = ledger(false)
+  const render = () =>
+    renderToStaticMarkup(
+      <Accounts
+        save={save}
+        scope="nation"
+        id="f0"
+        part="statistics"
+        choose={() => {}}
+        goNation={() => {}}
+        openBase={() => {}}
+      />,
+    ).replace(/<[^>]+>/g, '')
+  save.world.factions.f0.accounts!.gdp = 92
+  expect(render()).toContain('GDPデフレーターは 80.00（前年比 -20%）')
+  expect(render()).toMatch(/実質GDPを 20%\s*下回ります/)
+  save.world.factions.f0.accounts!.gdp = 138
+  expect(render()).toMatch(/実質GDPを 20%\s*上回ります/)
+  save.world.factions.f0.accounts!.real = 0
+  expect(render()).not.toContain('決算のGDPデフレーター')
+})

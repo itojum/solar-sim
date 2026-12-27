@@ -1,3 +1,4 @@
+import { renewPrices } from './priceTerms'
 import { worksWeight } from './regionalPolicy'
 import { claimBooks, settlePensions } from './pension'
 import { reviewCourse, reviewGovernment } from './doctrine'
@@ -109,7 +110,7 @@ function nextRate(current: number, need: number, giveback: number) {
 
 // Flow figures are annualized at the same rate as GDP. Cash, auctions and
 // outstanding principal post only the elapsed 30 days, once per closing.
-export function closeBudget(w: World) {
+export function closeBudget(w: World, updatePrices = true) {
   const paid = releaseWarrants(w)
   const taxes = taxByOwner(w)
   const claims = claimBooks(w)
@@ -154,6 +155,7 @@ export function closeBudget(w: World) {
       jobless += b.labor.unemployed
     }
     const unemployment = force ? jobless / force : 0
+    if (updatePrices) renewPrices(f, unemployment)
     const corporate = taxes[f.id] ?? 0
     const consumption = consumptionRate * (a.household ?? 0)
     const customs = a.customs

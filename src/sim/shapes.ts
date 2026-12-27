@@ -40,6 +40,7 @@ export function layOutFaction(x: Faction): Faction {
     duties: x.duties,
     policy: x.policy,
     tradeCabinet: x.tradeCabinet,
+    priceTerms: x.priceTerms,
     budget: x.budget,
     course: x.course,
     government: x.government,

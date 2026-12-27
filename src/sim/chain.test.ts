@@ -56,3 +56,25 @@ it('stays additive across links and resumes from a save in mid-year', () => {
       sum(Object.values(w.bodyAccounts!).map((a) => a.real)),
   ).toBeCloseTo(1, 8)
 })
+
+it('separates a price change from growth in net volume across multiple links', () => {
+  for (const price of [1, 0.8, 1.2]) {
+    const { w, c } = year(0, 1, 0)
+    const input = realPrices(w).output.length + 1
+    for (const scale of [1, 2, 3]) {
+      const prices = realPrices(w)
+      c.months = 11
+      c.volume[20] = 100 * scale
+      c.volume[input] = 40 * scale
+      c.value[20] = c.volume[20] * price
+      c.value[input] = c.volume[input] * price
+      const nominal = c.value[20] - c.value[input]
+      const real =
+        c.volume[20] * prices.output[20] - c.volume[input] * prices.input[1]
+      expect(real).toBeCloseTo(60 * scale)
+      expect(nominal / real).toBeCloseTo(price)
+      expect(nominal - real).toBeCloseTo((price - 1) * 60 * scale)
+      linkYear(w)
+    }
+  }
+})
