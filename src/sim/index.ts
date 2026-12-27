@@ -1,3 +1,4 @@
+import { closeIncomeAccounts } from './incomeAssets'
 import { closeOccupations } from './occupations'
 import { planOffice } from './merchantOffice'
 import { groundArrivals } from './ground'
@@ -153,6 +154,7 @@ function initialize(seed: number, cold: boolean, randomNations = false): World {
   }
   calibrateOpening(w, cold ? step : undefined)
   for (const b of Object.values(w.bases)) closeOccupations(b)
+  closeIncomeAccounts(w)
   return w
 }
 
@@ -202,6 +204,7 @@ function finishDay(w: World, slot: number, cycle: number) {
     closeBudget(w)
     auditBudgets(w)
     creditMonth(w)
+    closeIncomeAccounts(w)
     migrate(w)
     serveStations(w)
     for (const b of baseIndex(w).all) demographicMonth(b)
