@@ -5,7 +5,7 @@ import { createWorld, step } from './index'
 import { surveyExports } from './exports'
 import { factoryFor } from './factories'
 import { developFactories } from './industrialPolicy'
-import { shortage, type Port } from './portQuotes'
+import { shortage, surplus, type Port } from './portQuotes'
 import type { Ship } from './types'
 
 const glass = 17,
@@ -195,4 +195,43 @@ it('funds a viable local batch from supplier surplus and records an equal claim'
   expect(buyer.recoveryShares).toEqual([
     { site: source.id, owner: 'ケイ石鉱山', amount: 2 },
   ])
+})
+
+it.each([25, 26])('trades one period of capital good %i, net of cargo and local use', (i) => {
+  const { source, buyer } = market()
+  const p = source.plant
+  p.target[i] = buyer.plant.target[i] = 400
+  p.stock[i] = 200
+  p.made[i] = p.used[i] = 0
+  if (p.inquiries) p.inquiries[i] = 0
+  if (buyer.plant.inquiries) buyer.plant.inquiries[i] = 0
+  buyer.plant.stock[i] = 0
+  expect(shortage(buyer, i, 30)).toBe(70)
+  expect(shortage(buyer, i, 100)).toBe(0)
+  expect(surplus(source, i)).toBe(100)
+  p.used[i] = 175
+  expect(surplus(source, i)).toBe(25)
+  p.stock[i] = 500
+  expect(surplus(source, i)).toBe(100)
+})
+
+it('accepts a working machinery line supplied by imported parts without creating stock', () => {
+  const { w, source, buyer, rival } = market()
+  rival.blockade = 'f0'
+  const p = source.plant
+  const item = 25
+  source.factories = [factoryFor(item)!]
+  methodTech(source, factoryFor(item)!, w.factions[source.ownerId]).automation = 5
+  p.made.fill(0)
+  p.stock[item] = 0
+  buyer.plant.target[item] = 10000
+  buyer.plant.stock[item] = 0
+  buyer.plant.price[item] = 10000
+  p.available![item] = 20
+  surveyExports(w)
+  expect(p.inquiries?.[item]).toBeCloseTo(20)
+  expect(p.stock[item]).toBe(0)
+  p.available![item] = 0
+  surveyExports(w)
+  expect(p.inquiries?.[item] ?? 0).toBe(0)
 })
