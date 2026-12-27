@@ -47,6 +47,9 @@ it('groups production at the closing owner without counting an orbital stock as 
   )
   a.ownerId = Object.keys(w.factions).find((k) => k !== owner)!
   invalidateBases(w)
+  // Other surface cities still report, but neither of the two flows belongs here.
+  expect(regionalSnapshot(w)[key].slice(4)).toEqual([0, 0, 0, 0, 0])
+  for (const site of surfaceStores(w, owner, 'earth')) site.kind = 'station'
   expect(regionalSnapshot(w)[key]).toHaveLength(4)
   expect(value[5]).toBe(50 * products[0].price)
 })

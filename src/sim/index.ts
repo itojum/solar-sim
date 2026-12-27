@@ -35,7 +35,7 @@ import { updateMarkets } from './market'
 import { checkVoyages } from './voyage'
 import { updateColony } from './stability'
 import type { Base, World } from './types'
-import { regions, type RegionId } from '../data/regions'
+import { populationShares, regions, type RegionId } from '../data/regions'
 import { addPerson, newFaction, roles, START_DAY, record, pick } from './core'
 import { found, economy, refresh, upgrade, research } from './economy'
 import { arrivals, expand, resupply } from './logistics'
@@ -113,11 +113,15 @@ function initialize(seed: number, cold: boolean, randomNations = false): World {
   })
   // Capitals first. Reverse the second pass so each nation has both
   // industrial portfolios (registerFactories uses the site's parity).
-  for (const slot of [0, 1]) {
-    for (const f of slot ? [...countries].reverse() : countries) {
+  const reverse = [...countries].reverse()
+  const slots = Math.max(...Object.values(regions).map((r) => r.cities.length))
+  for (let slot = 0; slot < slots; slot++) {
+    for (const f of slot === 1 ? reverse : countries) {
       const region = regions[f.region!]
-      const population = region.millions * (slot ? 400_000 : 600_000)
-      found(w, f, 'city', 'earth', region.cities[slot], population)
+      const city = region.cities[slot]
+      if (!city) continue
+      const percent = populationShares[region.cities.length][slot]
+      found(w, f, 'city', 'earth', city, region.millions * percent * 10_000)
     }
   }
   const station = found(

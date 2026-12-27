@@ -89,12 +89,9 @@ it('updates future quotes independently without clamping realised inflation', ()
 
 it('allows local supply shocks to move CPI in opposite directions at the same closing', () => {
   const w = createWorld(2026)
-  const [a, b] = [
-    w.bases.b0,
-    Object.values(w.bases).find(
-      (site) => site.ownerId !== w.bases.b0.ownerId && site.plant,
-    )!,
-  ]
+  // Use the two 60% capitals so a local 40% shock still moves the
+  // national basket by more than 20%.
+  const [a, b] = [w.bases.b8, w.bases.b9]
   const changes = [a, b].map((site, i) => {
     const country = w.factions[site.ownerId]
     const before = country.accounts!.cpi!
