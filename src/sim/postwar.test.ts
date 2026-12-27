@@ -1,3 +1,4 @@
+import { auditBudgets, parties } from './nationalAccounts'
 import { expect, it } from 'vitest'
 import {
   agreePeace,
@@ -169,4 +170,35 @@ it('continues an active settlement after save and load through a real closing', 
     JSON.parse(JSON.stringify(copy.postwar)),
   )
   expect(copy.factions.f0.budget.reserves).toBe(w.factions.f0.budget!.reserves)
+})
+it('records the same cross-border transfer in both ledgers without changing GDP by expenditure', () => {
+  const w = createWorld(2026)
+  for (let i = 0; i < 90; i++) step(w)
+  const a = w.factions.f0,
+    d = w.factions.f1
+  const payer = a.budget!
+  payer.reserves += payer.spending + payer.revenue
+  const before = [a, d].map((f) => f.accounts!.audit!.expenditure)
+  agreePeace(
+    w,
+    {
+      attacker: a.id,
+      defender: d.id,
+      targetId: 'b0',
+    } as War,
+    false,
+  )
+  w.day += 30
+  settlePeace(w)
+  auditBudgets(w)
+  const cross = (from: '政府' | '海外', to: '政府' | '海外') =>
+    parties.indexOf(from) * parties.length + parties.indexOf(to)
+  expect(payer.reparationsPaid).toBeGreaterThan(0)
+  expect(a.accounts!.audit!.payments[cross('政府', '海外')]).toBe(
+    payer.reparationsPaid,
+  )
+  expect(d.accounts!.audit!.payments[cross('海外', '政府')]).toBe(
+    payer.reparationsPaid,
+  )
+  expect([a, d].map((f) => f.accounts!.audit!.expenditure)).toEqual(before)
 })
