@@ -36,6 +36,10 @@ it('consumes real material against a funded civil order and never repeats damage
   rebuild(w, b)
   expect(b.damage).toBe(0.01)
   b.blockade = undefined
+  p.warrant!.owner = 'previous'
+  rebuild(w, b)
+  expect(b.damage).toBe(0.01)
+  p.warrant!.owner = b.ownerId
   rebuild(w, b)
   expect(b.damage).toBeLessThan(0.01)
   expect(p.stock[material]).toBeLessThan(1e5)

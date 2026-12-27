@@ -82,6 +82,7 @@ export function rebuild(w: World, b: Base) {
     f = w.factions[b.ownerId]
   if (
     !p?.warrant ||
+    p.warrant.owner !== b.ownerId ||
     !p.buildGrant ||
     b.kit ||
     b.damage <= 0 ||
