@@ -75,6 +75,7 @@ import {
   prepareRegionalHouseholds,
   settleRegionalHouseholds,
 } from './regionalHouseholds'
+import { fundProcessing } from './recoveryCapital'
 import { reserveMaterials } from './regionalMaterials'
 import { prepareRegionalFirms, reviewRegionalFirms } from './regionalFirms'
 import type { Base, World, TradeTotal } from './types'
@@ -472,6 +473,7 @@ function produce(w: World, cycle: number) {
       if (reviewNow(b, w.day, cycle)) recruit(b, automation)
       else renewShifts(b, automation)
       fundUntilPayment(b, owner)
+      fundProcessing(b)
       for (let i = 0; i < 5; i++) {
         const cost = updateProductionCost(b, owner, i)
         const p = b.plant!

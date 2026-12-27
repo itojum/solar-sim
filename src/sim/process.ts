@@ -1,3 +1,4 @@
+import { investable } from './investmentCash'
 import { borrower, payFromBranches } from './firmBranches'
 import { efficiencyGrade } from '../data/efficiency'
 import { bookRobots, replacement } from './capital'
@@ -89,7 +90,7 @@ export function replacementDesk() {
   // Banks finance robots on the terms of any other equipment: up to 45% of the
   // price, repaid over the four years in which the robots earn it back.
   function finance(b: Base, f: Faction | undefined, name: string, x: Business) {
-    const cash = 0.1 * (x.reserves - (x.payroll ?? 0))
+    const cash = 0.1 * investable(x, 'renewal')
     const loan = f
       ? Math.min(
           (cash * 45) / 55,
@@ -121,10 +122,7 @@ export function replacementDesk() {
     for (let j = 0; j < names.length; j++) {
       const x = b.businesses?.[names[j]]
       const level = b.equipment?.[names[j]]?.levels.automation ?? 1
-      const spare =
-        x && x.state !== '閉鎖' && !x.arrears
-          ? Math.max(0, x.reserves - (x.payroll ?? 0))
-          : 0
+      const spare = x ? investable(x, 'renewal') : 0
       firms[j] =
         level > 1
           ? Math.min(
@@ -147,7 +145,7 @@ export function replacementDesk() {
     )
     if (net && net.state !== '閉鎖' && !net.arrears && automation > 1) {
       const data = Math.min(
-        0.018 * Math.max(0, net.reserves - (net.payroll ?? 0)),
+        0.018 * investable(net, 'renewal'),
         0.07 * lines * (automation - 1) * net.rate,
       )
       budget[21] = (0.5 * data) / p.price[21]
@@ -164,14 +162,14 @@ export function replacementDesk() {
           const worth = robotWorth(x)
           const { cash, loan } = finance(b, f, name, x)
           const funds = cash + loan
-          if (robotPrice <= worth) {
+          if (funds > 0 && robotPrice <= worth) {
             const units = Math.min(wanted, funds / robotPrice)
             owners.push(x)
             robots.push(units)
             loans.push(loan / funds)
             trades.push(name)
             budget[26] += units
-          } else if (reference <= worth) {
+          } else if (funds > 0 && reference <= worth) {
             const units = Math.min(wanted, funds / worth)
             interest += units
             offered += units * worth
@@ -187,7 +185,7 @@ export function replacementDesk() {
         name === '大学'
       )
         continue
-      const available = x.reserves - (x.payroll ?? 0)
+      const available = investable(x, 'renewal')
       if (available <= 0) continue
       const bid = Math.min(0.09 * available, 0.13 * x.revenue)
       buyerNames.push(name)

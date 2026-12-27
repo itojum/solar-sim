@@ -1,6 +1,7 @@
+import { pitShare } from './pitLines'
 import { auctionHomes, housingCredit } from './housing'
 import { paymentPlan, type Payment } from './paymentPlan'
-import { processRecipe } from './products'
+import { batchQuote, processRecipe } from './products'
 import { exportStore } from './exports'
 import { productionAreas } from './baseIndex'
 import { borrower } from './firmBranches'
@@ -502,12 +503,32 @@ function service(w: World, f: Faction, plan: ReturnType<typeof paymentPlan>) {
       bank.writeOff += l.balance
       if (l.pit && x.pit) {
         const left = Math.max(0, 1 - l.balance / Math.max(1e-9, x.pit.value))
+        if (x.pit.pooled && b) {
+          x.expansion = Math.max(
+            0,
+            (x.expansion ?? 0) - pitShare(b, x) * (1 - left),
+          )
+          const c = x.capital
+          if (c) {
+            const total = c.structure + c.machines + c.digital + c.transport
+            const ratio = total
+              ? Math.max(0, 1 - (x.pit.value * (1 - left)) / total)
+              : 0
+            c.structure *= ratio
+            c.machines *= ratio
+            c.digital *= ratio
+            c.transport *= ratio
+          }
+        }
         x.pit.units *= left
         x.pit.value *= left
       }
       l.balance = 0
       if (!l.bridge && !l.pit)
-        x.expansion = Math.max(0, (x.expansion ?? 0) - extension)
+        x.expansion = Math.max(
+          b && x.pit?.pooled ? Math.min(x.expansion ?? 0, pitShare(b, x)) : 0,
+          (x.expansion ?? 0) - extension,
+        )
       x.reason = l.bridge ? '運転資金の返済不能' : '返済不能で増設設備を償却'
       continue
     }
@@ -1247,7 +1268,51 @@ export function turnoverLimit(x: Business) {
   return (monthly * months) / (1 + (x.delinquent ?? 0))
 }
 
-function collateral(b: Base, name: string, port = payments?.get(b)) {
+// Only the portion of a confirmed order with all inputs already on site
+// can earn the higher advance. The two tranches share a single credit line.
+function orderCover(
+  b: Base,
+  i: number,
+  order: Payment,
+  stock: number,
+  deposit: number,
+  rate: number,
+) {
+  const p = b.plant!
+  const price = Math.min(order.price, p.price[i])
+  const open = Math.max(0, order.ordered - stock)
+  const unpaid = Math.max(0, open * price - deposit)
+  const base = 0.25 * unpaid
+  if (
+    !unpaid ||
+    i < 15 ||
+    !(
+      price >
+      (p.productionCost?.[i] ?? Infinity) * (1 + (rate * order.days) / YEAR)
+    )
+  )
+    return base
+  const { quantity: ready, inputs } = batchQuote(b, i, open)
+  if (!(price > inputs)) return base
+  // Replace the ordinary advance on the fundable portion. Deposits already
+  // covering these materials are not a second source of collateral.
+  const eligible = Math.max(0, ready * price - deposit)
+  return (
+    base +
+    Math.max(
+      0,
+      Math.min(quayCover * eligible, ready * inputs - deposit) -
+        0.25 * eligible,
+    )
+  )
+}
+
+function collateral(
+  b: Base,
+  name: string,
+  rate: number,
+  port = payments?.get(b),
+) {
   const p = b.plant,
     held = b.enterpriseStock?.quantity
   let cover = 0
@@ -1268,15 +1333,15 @@ function collateral(b: Base, name: string, port = payments?.get(b)) {
     cover += quayCover * Math.max(0, stocked - deposit)
     if (stock > 0 || receipt?.ordered || (atSea > 0 && cargoShare(b, i)))
       exporting = true
-    // Unproduced contracted units qualify at half the quay advance rate.
     if (receipt?.ordered)
-      cover +=
-        0.25 *
-        Math.max(
-          0,
-          (receipt.ordered - stock) * Math.min(receipt.price, p.price[i]) -
-            Math.max(0, deposit - stocked),
-        )
+      cover += orderCover(
+        b,
+        i,
+        receipt,
+        stock,
+        Math.max(0, deposit - stocked),
+        rate,
+      )
   }
   const x = b.businesses?.[name]
   return cover + (exporting && x ? turnoverLimit(x) : 0)
@@ -1318,7 +1383,7 @@ export function advanceCargo(
 ) {
   const bank = f.bank
   if (!bank) return
-  const limit = collateral(b, name)
+  const limit = collateral(b, name, bank.rate)
   if (!(limit > 0) && !x.advanced) return
   const mine = (l: Loan) =>
     !!l.cargo && !l.pit && l.base === b.id && l.name === name
@@ -1458,7 +1523,9 @@ function collectCargo(
   // Allow an invoice still covered by goods to settle on arrival.
   const short = paid + 1e-9 < interest
   l.missed =
-    short && l.balance > collateral(b, l.name, port) + 1e-9 ? l.missed + 1 : 0
+    short && l.balance > collateral(b, l.name, bank.rate, port) + 1e-9
+      ? l.missed + 1
+      : 0
   if (l.missed < 4) return true
   x.advanced = undefined
   return false

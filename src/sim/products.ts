@@ -14,7 +14,6 @@ import { homeRepairs } from './building'
 import { materialOrders, repairUnits } from './facilities'
 import { compileMethod, learnCluster, replacementDesk } from './process'
 import { produceGrade } from './quality'
-import { throughputFactor } from './automation'
 import { methodTech, methodAutomation } from './methods'
 import { recoverOxygen, breathe } from './localSupply'
 import { priority, attainable } from './households'
@@ -32,7 +31,12 @@ import { createAllocation } from './allocation'
 import { spoilDock } from './dockParts'
 import { pantryDays, shelfLife, storageDecay } from './spoilage'
 import { rations } from './materialId'
-import { initializeCosts, mixProduction, updateProductionCost } from './costing'
+import {
+  costBreakdown,
+  initializeCosts,
+  mixProduction,
+  updateProductionCost,
+} from './costing'
 import type { Plant } from './accounts'
 import { resources, clamp } from './core'
 import type { Base, Business, Faction } from './types'
@@ -617,6 +621,21 @@ export function processRecipe(b: Base, i: number) {
     ? buildRecipes[b.buildMethod ?? 0][level].recipe
     : generations[level][i].recipe
 }
+// Finance only what the port could actually process with today's stores.
+// This is a quote, not a reservation. The production auction still rations inputs.
+export function batchQuote(b: Base, i: number, quantity: number) {
+  const p = b.plant!
+  const recipe = processRecipe(b, i)
+  let inputs = 0
+  for (const [j, n] of recipe) {
+    if (!(n > 0)) continue
+    const r = resources[j]
+    const free = j < 5 ? b.stock[r] - minimumStock * b.reserves[r] : p.stock[j]
+    quantity = Math.min(quantity, Math.max(0, free) / n)
+    inputs += p.price[j] * n
+  }
+  return { recipe, quantity, inputs }
+}
 const catalogue = Array.from({ length: products.length - 5 }, (_, i) => i + 5)
 function requirements(orders: Float64Array, lines: number[] = catalogue) {
   for (let j = lines.length - 1; j >= 0; j--) {
@@ -715,9 +734,6 @@ export function regionalCapacity(d: District, f: Faction) {
           effective *
           advantage(b, f, i, region) *
           (0.93 + 0.15 * productivity(methodTech(b, name, f), i)) *
-          (i >= firstFactory
-            ? throughputFactor(name, methodAutomation(b, name, 1))
-            : 1) *
           (1 + 0.25 * (b.equipment?.[name]?.cluster ?? 0))
         if (!(n > 0)) continue
         output[j][i] = n
@@ -882,14 +898,18 @@ function forecast(
       const pilot = Math.min(orders[i] - p.stock[i], normal[i] * lines) * 0.15
       for (const [j, n] of active[i].recipe) wanted[j] += n * pilot
     }
-  // A missing factory has no usage history. Let a viable export prospect
-  // seek the same pilot lot as a restart, without buying the finished good.
+  // Pool pilot lots by ingredient at this port. A larger prospective
+  // margin can carry more inventory, up to half a month's export volume.
+  // The normal order book subtracts stores and cargo already in transit.
   if (!init && p.prospects)
     for (const key in p.prospects) {
       const i = Number(key)
       if (installedLines[i]) continue
-      for (const [j, n] of active[i].recipe)
-        if (j >= 5 && !p.stock[j]) wanted[j] += 0.15 * n * p.prospects[i].volume
+      const { price, volume } = p.prospects[i]
+      const cost = costBreakdown(b, f, i, active[i]).total
+      if (!(price > cost)) continue
+      const pilot = volume * clamp(1 - cost / price, 0.5, 0.15)
+      for (const [j, n] of active[i].recipe) if (j >= 5) wanted[j] += n * pilot
     }
   requirements(wanted, running)
   commitments.fill(0)
@@ -999,7 +1019,10 @@ export function manufacture(
   for (let i = 5; i < 40; i++) {
     const product = products[i]
     const months = product.spoilage > 0.01 ? 2 : product.hazard ? 3 : 4
-    const local = forecastUse(p, i, wanted[i], init)
+    const local = Math.max(
+      replacements.budget[i],
+      forecastUse(p, i, wanted[i], init),
+    )
     estimates[i] = local + commitments[i]
     // Build only one shipment of firm orders into the safety stock.
     const target = (p.target[i] =
@@ -1093,14 +1116,7 @@ export function manufacture(
       ? 1
       : 0.93 + 0.15 * productivity(gear?.levels ?? localTech(b, f), i)
     const commercial = paused ? 0 : clamp(0.9 + 0.52 * margin, 1.34, 0.16)
-    const factory = factoryFor(i)!
     const rate = rates[i]
-    // Automatic changeovers and night shifts increase the ceiling, never
-    // the forecast itself. Materials and firm orders still constrain output.
-    const nightRate =
-      !district && i >= firstFactory
-        ? throughputFactor(factory, gear?.levels.automation ?? 1)
-        : 1
     const throughput = district
       ? district.capacity[i] *
         normal[i] *
@@ -1113,7 +1129,6 @@ export function manufacture(
         location *
         commercial *
         rate *
-        nightRate *
         (i < 15 ? 1 / diggingAt(b, i) : 1) *
         (1 + 0.35 * (h?.spillover ?? 0)) *
         (1 + 0.25 * (gear?.cluster ?? 0))
@@ -1134,7 +1149,8 @@ export function manufacture(
     const buffer = target * (1 + premium * spare * Math.min(2, location))
     const plan = Math.max(0, estimates[i] + (buffer - p.stock[i]) * 0.36)
     plans[i] = allocation.quantity[i] = Math.min(
-      plan * rate,
+      // More equipment raises supply, not orders.
+      plan * Math.min(1, rate),
       throughput,
       Math.max(0, target * 2.5 - p.stock[i]),
     )

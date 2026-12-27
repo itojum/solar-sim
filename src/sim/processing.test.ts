@@ -1,9 +1,11 @@
+import { methodTech } from './methods'
+import { fundProcessing } from './recoveryCapital'
 import { expect, it } from 'vitest'
 import { createWorld, step } from './index'
 import { surveyExports } from './exports'
 import { factoryFor } from './factories'
 import { developFactories } from './industrialPolicy'
-import { shortage, type Port } from './portQuotes'
+import { shortage, surplus, type Port } from './portQuotes'
 import type { Ship } from './types'
 
 const glass = 17,
@@ -129,4 +131,107 @@ it('shares one shortage across at most 16 processors and rotates access', () => 
     w.day += 30
   }
   expect(seen.size).toBe(suppliers.length)
+})
+
+it('can export solar panels from a site making glass, without credit for imported glass alone', () => {
+  const { w, buyer, source } = market()
+  const i = 23
+  methodTech(source, factoryFor(i)!, w.factions[source.ownerId]).energy = 3
+  const p = source.plant
+  source.factories!.push(factoryFor(i)!)
+  source.supplyOrders = undefined
+  buyer.plant.target[i] = 1000
+  buyer.plant.stock[i] = 0
+  buyer.plant.price[i] = 10000
+  p.stock[17] = 1000
+  p.made[17] = p.made[21] = p.made[16] = 0
+  surveyExports(w)
+  expect(p.inquiries?.[i] ?? 0).toBe(0)
+  p.made[17] = 1000
+  surveyExports(w)
+  expect(p.inquiries![i]).toBeGreaterThan(0)
+})
+
+it('funds a viable local batch from supplier surplus and records an equal claim', () => {
+  const { source } = market()
+  const p = source.plant
+  p.price.fill(1)
+  p.inquiries = Array(40).fill(0)
+  p.netback = Array(40).fill(0)
+  p.inquiries![glass] = 100
+  p.productionCost![glass] = 2
+  p.netback![glass] = 1
+  source.stock.energy = source.reserves.energy = 10000
+  const active = {
+    state: '稼働' as const,
+    rate: 1,
+    capacity: 20,
+    profit: 1,
+    reserves: 109,
+    losses: 0,
+    reason: '',
+  }
+  source.businesses = {
+    ケイ石鉱山: { ...active },
+    [name]: { ...active, reserves: 0 },
+  }
+  const seller = source.businesses['ケイ石鉱山'],
+    buyer = source.businesses[name]
+  fundProcessing(source)
+  expect(buyer.reserves).toBe(0)
+  p.netback![glass] = 5
+  seller.arrears = 1
+  fundProcessing(source)
+  expect(buyer.reserves).toBe(0)
+  seller.arrears = 0
+  p.stock[silica] = 0
+  fundProcessing(source)
+  expect(buyer.reserves).toBe(0)
+  p.stock[silica] = 100
+  fundProcessing(source)
+  expect(buyer.reserves).toBeCloseTo(2)
+  expect(buyer.raised).toBeCloseTo(2)
+  expect(seller.reserves).toBeCloseTo(107)
+  expect(buyer.recoveryShares).toEqual([
+    { site: source.id, owner: 'ケイ石鉱山', amount: 2 },
+  ])
+})
+
+it.each([25, 26])('trades one period of capital good %i, net of cargo and local use', (i) => {
+  const { source, buyer } = market()
+  const p = source.plant
+  p.target[i] = buyer.plant.target[i] = 400
+  p.stock[i] = 200
+  p.made[i] = p.used[i] = 0
+  if (p.inquiries) p.inquiries[i] = 0
+  if (buyer.plant.inquiries) buyer.plant.inquiries[i] = 0
+  buyer.plant.stock[i] = 0
+  expect(shortage(buyer, i, 30)).toBe(70)
+  expect(shortage(buyer, i, 100)).toBe(0)
+  expect(surplus(source, i)).toBe(100)
+  p.used[i] = 175
+  expect(surplus(source, i)).toBe(25)
+  p.stock[i] = 500
+  expect(surplus(source, i)).toBe(100)
+})
+
+it('accepts a working machinery line supplied by imported parts without creating stock', () => {
+  const { w, source, buyer, rival } = market()
+  rival.blockade = 'f0'
+  const p = source.plant
+  const item = 25
+  source.factories = [factoryFor(item)!]
+  methodTech(source, factoryFor(item)!, w.factions[source.ownerId]).automation = 5
+  p.made.fill(0)
+  p.stock[item] = 0
+  buyer.plant.target[item] = 10000
+  buyer.plant.stock[item] = 0
+  buyer.plant.price[item] = 10000
+  p.available![item] = 20
+  surveyExports(w)
+  expect(p.inquiries?.[item]).toBeCloseTo(20)
+  expect(p.stock[item]).toBe(0)
+  p.available![item] = 0
+  surveyExports(w)
+  expect(p.inquiries?.[item] ?? 0).toBe(0)
 })

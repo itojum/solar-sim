@@ -76,3 +76,32 @@ it('reserves the ordered item and loads another profitable cargo on the same shi
   expect(q.stock[21]).toBe(8400)
   expect(q.stock[28]).toBe(8400)
 })
+
+it.each([19, 25, 26])(
+  'splits industrial item %i to fit both remaining hold limits',
+  (i) => {
+    const { w, p, q } = setup(true)
+    commerce(w)
+    const ship = Object.values(w.ships)[0]
+    const h = ship.freighter!
+    h.maxMass = h.mass + 5
+    h.maxVolume = h.volume + 4
+    p.target[i] = q.target[i] = 10000
+    p.stock[i] = 11000
+    q.stock[i] = 8400
+    p.price[i] = 14
+    p.unitCost![i] = 12
+    q.price[i] = 46
+    q.productionCost![i] = 36
+    q.made[i] = q.used[i] = 400
+    commerce(w)
+    const lot = ship.parcels!.find(
+      (parcel) => parcel.contract.item === i,
+    )!.contract
+    expect(lot.quantity).toBeGreaterThan(0)
+    expect(lot.quantity).toBeLessThan(400)
+    expect(loadRatio(h, h)).toBeCloseTo(1)
+    expect(loadRatio(h, h)).toBeLessThanOrEqual(1)
+    expect(q.stock[i]).toBe(8400)
+  },
+)

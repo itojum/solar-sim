@@ -43,13 +43,10 @@ export function staffingRatio(name: string, level: number) {
   return (staffing[name] ?? staffing.加工)[level]
 }
 
-// Automatic changeovers and night shifts raise the ceiling of a factory. It
-// reaches a third more at level V and four times the opening rate at level X.
-const nights = 1 + 0.8 * (1 - staffing.加工[turning])
-export function throughputFactor(name: string, level: number) {
-  return level <= turning
-    ? 1 + 0.8 * (1 - staffingRatio(name, level))
-    : nights * (4 / nights) ** ((level - turning) / (maxEfficiency - turning))
+// Share of the original work performed by the installed equipment.
+// Robots cover only tasks left after the installed method.
+export function automationRate(name: string, level: number, robots = 0) {
+  return 1 - staffingRatio(name, level) * (1 - robots)
 }
 
 // Staffing between two generations.

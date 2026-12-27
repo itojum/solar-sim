@@ -2,7 +2,7 @@ import { openOfficeBook } from './businessOffice'
 import { repayMerchants } from './prepayments'
 import { firmBranches } from './firmBranches'
 import { fullOverhead } from './processing'
-import { pitShare, plantLines } from './pitLines'
+import { plantLines } from './pitLines'
 import { advanceCargo, repayCargo } from './credit'
 import { dismiss } from './employment'
 import { installment } from './construction'
@@ -373,7 +373,7 @@ export function reviewFactories(
         materials +=
           inputs *
           Math.min(
-            scale * (1 + pitShare(b, b.businesses?.[name])) * normal[i],
+            scale * plantLines(b, b.businesses?.[name]) * normal[i],
             target - stock,
           )
         // Automated lines take in more than the size of the town suggests.

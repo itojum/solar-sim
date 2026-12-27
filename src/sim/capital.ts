@@ -1,3 +1,4 @@
+import { pitShare, plantLines } from './pitLines'
 import { netYield } from './housing'
 import { wearRobots } from './robots'
 import { extension } from './basicCatalog'
@@ -39,7 +40,7 @@ function ledger(b: Base) {
 // Extensions still in service. Wear takes them away again.
 export const extensions = (x?: Business) => {
   const e = x?.expansion ?? 0
-  return Math.round((e + (e * e) / 2) / extension)
+  return Math.round(e / extension)
 }
 export function install(
   b: Base,
@@ -48,7 +49,19 @@ export function install(
   increment: number,
   service = false,
 ) {
+  poolLegacyPit(b, x)
   const a = ledger(b)
+  addEquipment(x, amount, increment, service)
+  a.stock += amount
+  a.pending += amount
+}
+
+function addEquipment(
+  x: Business,
+  amount: number,
+  lines: number,
+  service = false,
+) {
   const c = (x.capital ??= {
     structure: 0,
     machines: 0,
@@ -59,10 +72,14 @@ export function install(
   c.machines += amount * (service ? 0.2 : 0.45)
   c.digital += amount * (service ? 0.4 : 0.1)
   c.transport += amount * (service ? 0.1 : 0.15)
-  const previous = x.expansion ?? 0
-  x.expansion = previous + increment / (1 + previous)
-  a.stock += amount
-  a.pending += amount
+  x.expansion = (x.expansion ?? 0) + lines
+}
+
+// This is a transfer of opening balances, never a second investment.
+function poolLegacyPit(b: Base, x: Business) {
+  if (!x.pit || x.pit.pooled) return
+  addEquipment(x, x.pit.value, pitShare(b, x))
+  x.pit.pooled = true
 }
 
 // Opening structures and machines are valued once at 18 periods of activity.
@@ -92,19 +109,24 @@ export function replacement(b: Base, x: Business, amount: number) {
     b,
     x,
     net,
-    Math.min(extension, net / Math.max(1, x.originalBase ?? 0)),
+    // A replacement budget covers the entire installed plant. Adding a fixed
+    // fraction of the original works on every order rewards oversized sites.
+    Math.min(extension, net / Math.max(1, x.originalBase ?? 0)) /
+      plantLines(b, x),
   )
   a.pending = pending
 }
 // Pits are private investment like an extension, but the land around a town does
 // not limit them.
 export function bookPit(b: Base, x: Business, units: number, value: number) {
-  const pit = (x.pit ??= { units: 0, value: 0 })
+  const scale = Math.max(
+    0.02,
+    b.industry ?? (b.unmanned ? 100 : b.population / 1000),
+  )
+  install(b, x, value, units / scale)
+  const pit = (x.pit ??= { units: 0, value: 0, pooled: true })
   pit.units += units
   pit.value += value
-  const a = ledger(b)
-  a.stock += value
-  a.pending += value
 }
 // Robots are booked at the price paid, beside the other replacements.
 export function bookRobots(b: Base, value: number) {
@@ -121,20 +143,13 @@ export function depreciate(b: Base) {
   a.depreciation = loss
   a.legacyStock = a.legacyWear = 0
   for (const key in b.businesses) {
-    const x = b.businesses[key],
-      c = x.capital
+    const x = b.businesses[key]
+    poolLegacyPit(b, x)
+    const c = x.capital
     if (x.state !== '閉鎖') seedBook(x)
     const aged = wearRobots(x, wear, shock)
     a.legacyWear += aged
     a.legacyStock += x.robots?.value ?? 0
-    if (x.pit) {
-      const left = x.state === '閉鎖' ? 0 : (1 - shock) * (1 - 0.015 * wear)
-      a.depreciation += x.pit.value * (1 - left)
-      x.pit.units *= left
-      x.pit.value *= left
-      a.stock += x.pit.value
-      if (!(x.pit.units > 1e-6)) x.pit = undefined
-    }
     const base = x.capitalBase ?? 0
     if (base) {
       const left =
@@ -158,6 +173,12 @@ export function depreciate(b: Base) {
     a.depreciation += before - left
     x.expansion =
       before && left > 1e-10 ? ((x.expansion ?? 0) * left) / before : 0
+    if (x.pit) {
+      const fraction = before ? left / before : 0
+      x.pit.units *= fraction
+      x.pit.value *= fraction
+      if (x.pit.units <= 1e-6) x.pit = undefined
+    }
     if (!x.expansion) x.capital = undefined
   }
 }

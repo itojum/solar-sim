@@ -1,3 +1,4 @@
+import { automationRate } from './automation'
 import { expect, it } from 'vitest'
 import { coldWorld, createWorld } from './index'
 import { recruit, laborEfficiency } from './labor'
@@ -20,7 +21,7 @@ function city() {
   return { w, b, f, p: b.plant! }
 }
 
-it('applies each workplace fill ratio, with automation buffering partial staffing', () => {
+it('recovers only vacant work using the installed automation rate', () => {
   const { b, f } = city()
   const shop = b.businesses!.浄水施設
   // Make the line capacity-constrained even with full staffing.
@@ -38,7 +39,16 @@ it('applies each workplace fill ratio, with automation buffering partial staffin
   b.labor!.automation = 5
   b.equipment!.浄水施設.levels.automation = 5
   refresh(b, f)
-  expect(industrySummary(b, f).output.water).toBeGreaterThan(partial.water)
+  expect(industrySummary(b, f).output.water).toBeCloseTo(
+    partial.water * (1 + automationRate('浄水施設', 5)),
+  )
+  shop.workers = 100
+  expect(basicRate(b, 0)).toBeCloseTo(1)
+  shop.trainedLimit = 5
+  expect(basicRate(b, 0)).toBeLessThanOrEqual(0.1)
+  shop.trainedLimit = 0
+  expect(basicRate(b, 0)).toBe(0)
+  shop.trainedLimit = 100
   shop.workers = 0
   refresh(b, f)
   expect(industrySummary(b, f).output.water).toBe(0)
@@ -186,4 +196,40 @@ it('requires real cash for past wages before a crewless open dock can recruit ag
   expect(fund.reserves + shop.reserves).toBe(190)
   expect(b.yardActivity?.recruiting).toBe(w.day)
   expect(shop.workers).toBe(0)
+})
+
+it('shares crews across expanded lines while counting a pooled pit once', () => {
+  const { b, f } = city()
+  const other = structuredClone(b)
+  const shop = other.businesses!.医薬品工場
+  shop.expansion = 3
+  shop.pit = { units: other.industry!, value: 1, pooled: true }
+  recruit(b, f.tech.automation)
+  recruit(other, f.tech.automation)
+  const original = b.businesses!.医薬品工場
+  expect(original.jobs).toBeGreaterThan(1)
+  expect(Math.abs(shop.jobs! - 2 * original.jobs!)).toBeLessThanOrEqual(1)
+  for (const x of [shop, original]) {
+    x.openings = x.workers = x.trainedLimit = 100
+    x.capitalBase = x.originalBase = 100
+  }
+  expect(laborEfficiency(other, '医薬品工場')).toBeCloseTo(
+    4 * laborEfficiency(b, '医薬品工場'),
+  )
+})
+
+it('lets installed robots cover part of a vacancy but never run an empty shop', () => {
+  const { b } = city()
+  const x = b.businesses!.浄水施設
+  b.equipment!.浄水施設.levels.automation = 5
+  x.openings = x.trainedLimit = x.workers = 100
+  const full = laborEfficiency(b, '浄水施設')
+  x.robots = { share: 0.1, units: 2, value: 100 }
+  expect(laborEfficiency(b, '浄水施設')).toBe(full)
+  x.workers = 80
+  expect(laborEfficiency(b, '浄水施設')).toBeCloseTo(
+    full * (0.8 + 0.2 * automationRate('浄水施設', 5, 0.1)),
+  )
+  x.workers = 0
+  expect(laborEfficiency(b, '浄水施設')).toBe(0)
 })

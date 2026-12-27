@@ -2,7 +2,6 @@ import { shortlist, marketLimit } from './shortlist'
 import { costBreakdown } from './costing'
 import { factoryFor, firstFactory, hasLand } from './factories'
 import { installed } from './industry'
-import { raw } from './ore'
 import type { Port } from './portQuotes'
 import type { PortOrders } from './orderBook'
 import { normal, products, processRecipe, siteRestriction } from './products'
@@ -12,7 +11,7 @@ import type { World } from './types'
 
 // Primary materials, chemicals and industrial components, before final goods.
 // Water and energy alone do not make a town a source of mineral inputs.
-const lastComponent = 25
+const lastComponent = 26
 
 export function fullOverhead(scale: number, i: number, lines = 1) {
   return scale * normal[i] * products[i].price * 0.012 * lines
@@ -21,7 +20,7 @@ export function fullOverhead(scale: number, i: number, lines = 1) {
 function localFeed(b: Port, i: number) {
   let volume = 0
   for (const [j, units] of processRecipe(b, i))
-    if (j !== 0 && raw.includes(j) && units > 0)
+    if ((j === 1 || j >= 5) && units > 0)
       volume = Math.max(volume, b.plant.made[j] / units)
   return volume
 }
@@ -65,9 +64,14 @@ export function surveyProcessing(
     for (const from of sources) {
       const p = from.plant,
         f = w.factions[from.ownerId]
-      const feed = localFeed(from, i)
-      if (!(feed > 0) || siteRestriction(from, f, i)) continue
       const built = from.factories?.includes(name)
+      // A machinery workshop can use imported components. Its measured
+      // ceiling already accounts for ingredients and reserved inventory.
+      const feed = Math.max(
+        localFeed(from, i),
+        built && (i === 25 || i === 26) ? (p.available?.[i] ?? 0) : 0,
+      )
+      if (!(feed > 0) || siteRestriction(from, f, i)) continue
       if (
         !built &&
         !from.factoryProjects?.some((job) => job.name === name) &&

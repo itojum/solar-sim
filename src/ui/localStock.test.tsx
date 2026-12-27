@@ -1,3 +1,4 @@
+import { rations } from '../sim/materialId'
 import { expect, it } from 'vitest'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { LocalStock } from './Detail'
@@ -53,6 +54,10 @@ it('shows preserved food in the live view, whose frames leave the plant out', ()
     renderToStaticMarkup(
       <LocalStock w={w} body="earth" id="f0" select={() => {}} />,
     )
+  // The opening market may already have consumed its preserved food.
+  for (const b of Object.values(w.bases))
+    if (b.ownerId === 'f0' && b.bodyId === 'earth')
+      b.plant!.stock[rations] = 125
   const full = view()
   expect(full).not.toContain('加工食品は 0')
   for (const b of Object.values(w.bases)) {

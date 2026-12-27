@@ -1,3 +1,4 @@
+import { investable, investmentPlan } from './investmentCash'
 import { borrower } from './firmBranches'
 import { install } from './capital'
 import { extension } from './basicCatalog'
@@ -164,18 +165,20 @@ export function expandPlant(b: Base) {
     scale = installed(b)
   const units = scale * 0.019
   if (p.stock[material] < units) return
-  const materials = units * p.price[material]
   let best = 0,
     target: Business | undefined,
     investment = 0
   for (const name of b.factories ?? []) {
     const x = b.businesses[name]
     if (!x || x.profit <= 0 || x.arrears || x.rate < 1 || !x.capacity) continue
-    const cost = materials + x.capacity * (0.1 + (x.expansion ?? 0) * 0.15)
-    if (x.reserves < cost + 0.45 * x.capacity) continue
     for (const i of factoryItems(name)) {
+      const cost = investmentPlan(b, x, i)
+      if (!cost || investable(x) < cost) continue
       const shortage = p.target[i] - p.stock[i]
-      const score = shortage * (p.price[i] - (p.productionCost?.[i] ?? 0))
+      const score =
+        shortage *
+        (Math.max(p.price[i], p.inquiries?.[i] ? (p.netback?.[i] ?? 0) : 0) -
+          (p.productionCost?.[i] ?? 0))
       if (shortage > 0 && score > best && p.made[i] > 0) {
         best = score
         investment = cost
