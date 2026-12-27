@@ -1,0 +1,151 @@
+import { empty, resources } from './core'
+import { localFaction } from './localTech'
+import { buyExpedition } from './national'
+import { orbitalDelivery } from './orbitalSites'
+import { combine, costForLeg, payload } from './shipCosts'
+import { canExport } from './stability'
+import type { Base, Goods, World } from './types'
+
+export type OrbitalDepot = {
+  builderId: string
+  ownerId: string
+  governorId: string
+  bodyId: string
+  ready: number
+  stock: Goods
+  capacity: number
+  serviceUntil?: number
+  flight?: { arrival: number; cargo: Goods; direction: 'up' | 'down' }
+}
+
+// Pilot: one public platform per sponsoring port, local shuttles only.
+// Construction metal is incorporated into the structure. The rest is
+// a commissioning supply for two 30-day service periods.
+export function buildOrbitalDepot(w: World, port: Base) {
+  if (
+    w.bases[port.id] !== port ||
+    port.ring ||
+    port.kind === 'station' ||
+    w.orbitalDepots?.[port.id]
+  )
+    return
+  const kit = { ...empty(), metal: 102, energy: 4 }
+  const quote = orbitalDelivery(w, port, port.bodyId, kit)
+  if (!quote || !purchase(w, port, combine(kit, quote.cost))) return
+  const depots: Record<string, OrbitalDepot> = (w.orbitalDepots ??= {})
+  const depot: OrbitalDepot = {
+    builderId: port.id,
+    ownerId: port.ownerId,
+    governorId: port.ownerId,
+    bodyId: quote.site.bodyId,
+    ready: quote.route.arrive,
+    stock: empty(),
+    capacity: 100,
+    flight: {
+      arrival: quote.route.arrive,
+      cargo: { ...empty(), metal: 2, energy: 4 },
+      direction: 'up',
+    },
+  }
+  depots[port.id] = depot
+  return depot
+}
+
+function purchase(w: World, port: Base, goods: Goods) {
+  if (port.kind === 'colony' && !canExport(w, port)) return false
+  if (resources.some((r) => goods[r] > port.stock[r])) return false
+  return buyExpedition(w, port.ownerId, goods, 0, 0, [], port)
+}
+
+function accessible(port: Base | undefined, depot: OrbitalDepot) {
+  return (
+    port &&
+    !port.blockade &&
+    port.status !== 'abandoned' &&
+    port.ownerId === depot.ownerId &&
+    port.bodyId === depot.bodyId
+  )
+}
+
+export function dispatchDepotShuttle(
+  w: World,
+  port: Base,
+  direction: 'up' | 'down',
+  cargo: Goods,
+) {
+  const d = w.orbitalDepots?.[port.id]
+  if (
+    !d ||
+    d.flight ||
+    w.bases[port.id] !== port ||
+    !accessible(port, d) ||
+    resources.some((r) => !Number.isFinite(cargo[r]) || cargo[r] < 0) ||
+    !(payload(cargo) > 0)
+  )
+    return false
+  const up = direction === 'up'
+  if (up) {
+    // Always leave room for a restart, even after the last service period.
+    const full = combine(d.stock, cargo)
+    full.metal = Math.max(1, full.metal)
+    full.energy = Math.max(2, full.energy)
+    if (payload(full) > d.capacity) return false
+  } else if (
+    !d.serviceUntil ||
+    w.day >= d.serviceUntil ||
+    resources.some((r) => cargo[r] > d.stock[r])
+  )
+    return false
+
+  // The port launches a fresh shuttle even for pickup. On return the
+  // hull is reused and the leg starts in orbit.
+  const outbound = orbitalDelivery(w, port, d.bodyId, up ? cargo : empty())
+  if (!outbound) return false
+  let bill = outbound.cost
+  let arrival = outbound.route.arrive
+  if (up) bill = combine(bill, cargo)
+  else {
+    const duration = arrival - outbound.route.depart
+    const back = {
+      ...outbound.route,
+      depart: arrival,
+      arrive: arrival + duration,
+    }
+    bill = combine(
+      bill,
+      costForLeg(localFaction(port, w.factions[d.ownerId]), back, 'cargo', {
+        cargo,
+        orbit: true,
+        reused: true,
+      }),
+    )
+    arrival = back.arrive
+  }
+  if (!purchase(w, port, bill)) return false
+  if (!up) for (const r of resources) d.stock[r] -= cargo[r]
+  d.flight = { arrival, cargo: { ...cargo }, direction }
+  return true
+}
+
+export function advanceOrbitalDepots(w: World) {
+  for (const d of Object.values(w.orbitalDepots ?? {})) {
+    const port = w.bases[d.builderId]
+    const flight = d.flight
+    if (flight && w.day >= flight.arrival && accessible(port, d)) {
+      const stock = flight.direction === 'up' ? d.stock : port.stock
+      for (const r of resources) stock[r] += flight.cargo[r]
+      delete d.flight
+    }
+    // An unpowered depot may receive a restart kit but cannot release goods.
+    if (
+      w.day >= d.ready &&
+      (d.serviceUntil ?? 0) <= w.day &&
+      d.stock.metal >= 1 &&
+      d.stock.energy >= 2
+    ) {
+      d.stock.metal--
+      d.stock.energy -= 2
+      d.serviceUntil = w.day + 30
+    }
+  }
+}
