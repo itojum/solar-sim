@@ -137,7 +137,14 @@ export function reviewBusiness(w: World, b: Base, name: string, x: Business) {
     if (entry || (x.losses < 9 && (x.delinquent ?? 0) < 24)) return
     if (yard && (b.shipOrders?.length || (b.buildUntil ?? 0) > w.day)) return
     if (x.customerFunds || x.merchantDue || x.advanced) return
-    close(w, b, name, x)
+    const trigger =
+      (x.delinquent ?? 0) >= 24 ? '賃金未払いの長期化' : '赤字継続'
+    const cause = viable
+      ? '再建資金の調達失敗'
+      : b.blockade || b.damage >= 0.65
+        ? '封鎖・設備被害で再建困難'
+        : '再建採算不足'
+    close(w, b, name, x, trigger + '・' + cause)
     if (slot >= 0) b.factories!.splice(slot, 1)
     if (yard && b.facilities[5]) b.facilities[5].level = 0
     forfeit(b, factoryItems(name))

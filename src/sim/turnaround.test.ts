@@ -134,3 +134,12 @@ it('requires a profitable trading desk to fund re-entry and spends its buffer on
   expect(b.merchants).toBe(0)
   expect(owner.reserves).toBe(97)
 })
+
+it('reports prolonged wage default even after a return to profit', () => {
+  const { w, b, x, owner } = setup()
+  Object.assign(x, { delinquent: 26, losses: 0, profit: 1 })
+  owner.profit = 0
+  workout(w, b)
+  expect(x.reason).toBe('賃金未払いの長期化・再建資金の調達失敗')
+  expect(w.chronicle.at(-1)?.text).toContain(x.reason)
+})
