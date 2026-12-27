@@ -7,12 +7,14 @@ export function Regions({
   w,
   bases,
   byBody,
+  market,
   inspect,
   goBase,
 }: {
   w: World
   bases: Base[]
   byBody: boolean
+  market: (id: string) => void
   inspect: (id: string) => void
   goBase: (id: string) => void
 }) {
@@ -49,6 +51,7 @@ export function Regions({
                 '名目GDP（Cr）',
                 '実質GDP（Cr）',
                 '稼働拠点',
+                '地域市場',
               ].map((k) => (
                 <th key={k}>{k}</th>
               ))}
@@ -75,6 +78,18 @@ export function Regions({
                     ))}
                     {list.length > 4 && <span>ほか{list.length - 4}</span>}
                   </div>
+                </td>
+                <td>
+                  <button
+                    className="an-action"
+                    aria-label={
+                      (byBody ? names[id] : w.factions[id].name) +
+                      'の地域市場を開く'
+                    }
+                    onClick={() => market(id)}
+                  >
+                    市場を開く
+                  </button>
                 </td>
               </tr>
             ))}

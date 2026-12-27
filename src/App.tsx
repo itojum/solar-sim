@@ -1,4 +1,4 @@
-import { appendSnapshot, cursor } from './worker/live'
+import { appendSnapshot, currentRegion, cursor } from './worker/live'
 import { isDetail, start, visit, switchView, type Place } from './ui/navigation'
 import { initialPolicy } from './ui/policy'
 import { useState, useEffect, useRef, lazy, Suspense } from 'react'
@@ -190,21 +190,30 @@ function App() {
       send({ type: 'analysis' })
     }
   }
-  // Arm one request at a time. Only changed days require a new snapshot.
+  const regionDetail =
+    navigation.current.page === '地域市場' && snap
+      ? currentRegion(
+          snap.world,
+          navigation.current.nation,
+          fid,
+          navigation.current.body,
+        )
+      : undefined
+  // Arm one request at a time. Switching regions also needs the new ledger.
   // A pause flushes the last partial interval, including event auto-pauses.
   useEffect(() => {
     if (dialog !== 'analysis' || !snap) return
     const from = cursor(snap)
     function refresh() {
-      if (liveDay.current !== from.day) {
+      if (liveDay.current !== from.day || regionDetail !== from.regionDetail) {
         clearInterval(timer)
-        send({ type: 'analysis', from })
+        send({ type: 'analysis', from, regionDetail })
       }
     }
     const timer = setInterval(refresh, speed === 5 ? 1000 : 650)
-    if (!speed) refresh()
+    if (!speed || regionDetail !== from.regionDetail) refresh()
     return () => clearInterval(timer)
-  }, [dialog, snap, speed])
+  }, [dialog, snap, speed, regionDetail])
   function close() {
     show(undefined)
     setSnap(undefined)
