@@ -1,6 +1,11 @@
 import { expect, it } from 'vitest'
+import { facilityName } from './factories'
+import type { SupplyLine } from './lines'
+import type { Business } from './types'
 import {
   createWorld,
+  screen,
+  exposureAtClosing,
   processArrivals,
   report,
   step,
@@ -172,4 +177,87 @@ it('keeps real contracts, trading balances and history identical to the live eco
   expect(relay.routed + relay.cancelled).toEqual(relay.orders)
   expect(relay.routed).toBeGreaterThan(0)
   expect(JSON.stringify(actual) === JSON.stringify(base)).toBe(true)
+})
+
+function quotes() {
+  const { w, hub, b } = fixture()
+  const alt = w.relay.pending[0]
+  const direct = {
+    ...alt,
+    cost: 80,
+    hub: undefined,
+    second: undefined,
+    first: { ...alt.first, arrive: w.day + 5, release: w.day + 13 },
+    returnDeparture: w.day + 6,
+  }
+  return { w, hub, b, alt, direct }
+}
+it('requires both original and borrowed hulls to return for the next sale', () => {
+  const { alt, direct } = quotes()
+  const due = alt.order.day + 30
+  alt.first.release = direct.first.release
+  alt.second!.release = due
+  expect(screen(direct, alt, new Map())).toBe(0)
+  alt.first.release++
+  expect(screen(direct, alt, new Map())).toBe('lateReturn')
+  alt.first.release--
+  alt.second!.release++
+  expect(screen(direct, alt, new Map())).toBe('lateReturn')
+  alt.second!.kind = 'ground'
+  expect(screen(direct, alt, new Map())).toBe(0)
+})
+it('prices only the best competing confirmed sailing per vessel', () => {
+  const { w, hub, b, alt, direct } = quotes()
+  const line: SupplyLine = {
+    from: b.id,
+    to: alt.order.from,
+    item: 1,
+    start: w.day,
+    last: w.day,
+    interval: 30,
+    cycle: 30,
+    quantity: 1,
+    trips: 1,
+    profit: 8,
+    next: w.day + 6,
+    misses: 1,
+    seller: b.ownerId,
+    buyer: b.ownerId,
+  }
+  const departures = new Map([
+    [
+      b.id,
+      [line, { ...line, profit: 2 }, { ...line, next: w.day + 7, profit: 90 }],
+    ],
+    [hub.id, [{ ...line, from: hub.id, profit: 12 }]],
+  ])
+  // A 10 unit freight saving cannot displace 4 + 6 of other bookings.
+  expect(screen(direct, alt, departures)).toBe('foregoneDirect')
+  alt.cost--
+  expect(screen(direct, alt, departures)).toBe(10)
+  alt.cost = direct.cost
+  expect(screen(direct, alt, departures)).toBe('outbid')
+})
+it('avoids consuming beyond the receiver buffer or spoiling a perishable lot', () => {
+  const { alt, direct } = quotes()
+  alt.second!.arrive++
+  expect(screen(direct, alt, new Map())).toBe('supplyRisk')
+  alt.order.stock = 20
+  expect(screen(direct, alt, new Map())).toBe(0)
+  alt.order.item = 3
+  expect(screen(direct, alt, new Map())).toBe('supplyRisk')
+})
+it('bounds potential wage coverage by unpaid invoices and arrears at the producer', () => {
+  const { w, alt } = quotes()
+  const port = w.bases[alt.order.from]
+  const name = facilityName(port, alt.order.item)!
+  port.businesses = { [name]: { arrears: 30 } as Business }
+  alt.order.prepaid = 100
+  w.relay.pending.push(structuredClone(alt))
+  exposureAtClosing(w)
+  expect(w.relay.unsettled).toBe(40)
+  expect(w.relay.wageExposure).toBe(30)
+  port.ownerId = 'other'
+  exposureAtClosing(w)
+  expect(w.relay.wageExposure).toBe(30)
 })
