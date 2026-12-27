@@ -456,6 +456,7 @@ export type Person = {
   lifespan: number
 }
 export type War = {
+  prewarDamage?: number
   attacker: Id
   defender: Id
   targetId: Id
@@ -483,6 +484,7 @@ export type EventKind =
   | 'diplomacy'
   | 'crisis'
 export type HistoryEvent = {
+  peaceTotals?: { spent: number; paid: number }
   day: number
   kind: EventKind
   actors: Id[]
@@ -518,6 +520,7 @@ export type Command = {
 }
 export type TradeTotal = { count: number; amount: number; last: number }
 export type World = {
+  postwar?: import('./postwar').PeaceTerms[]
   external?: import('./externalCredit').ExternalCredit
   resale?: import('./resale').ResaleBook
   ground?: import('./ground').GroundState
