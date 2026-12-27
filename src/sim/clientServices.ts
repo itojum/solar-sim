@@ -1,4 +1,5 @@
 import type { Base, Business, World } from './types'
+import { corporateTax } from './tax'
 import { marketAccess } from './tradeAccess'
 import { orderOfficeWork, remoteRate } from './businessOffice'
 import { factoryItems, firstFactory } from './factories'
@@ -194,13 +195,27 @@ export function remoteClients(w: World, bases: Base[], k: Channel) {
       hosts.push({ base: b, cost: m.price / (m.quality ?? 1) })
     if (m.clients.budget - m.clients.bought > 1e-6) clients.push(b)
   }
-  if (!hosts.length) return
+  if (!hosts.length || !clients.length) return
   hosts.sort(
     (a, b) =>
       a.cost - b.cost ||
       (a.base.id < b.base.id ? -1 : a.base.id > b.base.id ? 1 : 0),
   )
-  for (const foreign of [false, true])
+  const local = new Map<string, typeof hosts>()
+  for (const host of hosts) {
+    const owner = host.base.ownerId
+    const list = local.get(owner)
+    if (list) list.push(host)
+    else local.set(owner, [host])
+  }
+  for (const foreign of [false, true]) {
+    // Keep sold-out suppliers for leads, never for actual orders.
+    const open = foreign
+      ? hosts.filter(({ base }) => {
+          const m = base.serviceMarket![k]
+          return m.capacity - m.served - m.remoteOut > 0
+        })
+      : []
     for (const b of clients) {
       const m = b.serviceMarket![k],
         flow = m.clients!
@@ -208,22 +223,31 @@ export function remoteClients(w: World, bases: Base[], k: Channel) {
       let budget =
         (flow.budget - flow.bought) *
         Math.min(1, net.served / Math.max(1, net.need))
+      if (budget <= 1e-6) continue
+      const limit = m.price / (m.quality ?? 1)
+      const eligible = (h: Base) => {
+        if (h.ownerId === b.ownerId) return false
+        const access = marketAccess(w, h.ownerId, b.ownerId)
+        return access !== '全面禁輸' && access !== '経済制裁'
+      }
       let prospect: ClientFlow | undefined
-      for (const { base: h, cost } of hosts) {
-        if (cost > m.price / (m.quality ?? 1)) break
-        if (budget <= 1e-6) break
-        if (h === b || foreign !== (h.ownerId !== b.ownerId)) continue
-        const seller = h.serviceMarket![k]
-
-        if (foreign) {
-          const access = marketAccess(w, h.ownerId, b.ownerId)
-          if (access === '全面禁輸' || access === '経済制裁') continue
+      if (foreign)
+        for (const { base: h, cost } of hosts) {
+          if (cost > limit) break
+          if (licensable(h, k) > 0 && eligible(h)) {
+            prospect = h.serviceMarket![k].clients
+            break
+          }
         }
-        if (foreign && !prospect && licensable(h, k) > 0)
-          prospect = seller.clients
-        const rate = remoteRate(h, b, w.day)
+      for (const { base: h, cost } of foreign
+        ? open
+        : (local.get(b.ownerId) ?? [])) {
+        if (cost > limit || budget <= 1e-6) break
+        if (h === b) continue
+        const seller = h.serviceMarket![k]
         const free = seller.capacity - seller.served - seller.remoteOut
-        if (free <= 0) continue
+        if (free <= 0 || (foreign && !eligible(h))) continue
+        const rate = remoteRate(h, b, w.day)
         const n = Math.min(free * rate, budget / seller.price, licensable(h, k))
         post(h, b, k, n, rate)
         budget -= n * seller.price
@@ -232,9 +256,10 @@ export function remoteClients(w: World, bases: Base[], k: Channel) {
       if (prospect && budget > 1e-6)
         prospect.inquiries = (prospect.inquiries ?? 0) + budget
     }
+  }
 }
 
-export function settleClients(b: Base, book: Book) {
+export function settleClients(b: Base, book: Book, closing = false) {
   const market = b.serviceMarket!
   const ratio = (k: Channel) => {
     const c = market[k].clients!
@@ -257,6 +282,22 @@ export function settleClients(b: Base, book: Book) {
     x.reserves += Math.max(0, t.data + t.finance + t.research + t.office - paid)
     x.clientCost = paid
     x.serviceCoverage = Math.min(1, paid / t.need)
+    if (
+      closing &&
+      (Object.hasOwn(market, t.name) ||
+        (t.name === 'オフィス' && b.businessOffice))
+    ) {
+      // Release the paid part too. The upcoming cash settlement deducts
+      // the full invoice through net profit, including this expense.
+      x.reserves += paid
+      continue
+    }
+    if (closing && paid > 0) {
+      // Production has closed. Reverse only the excess tax withheld on
+      // gross profit. The invoice itself was paid from the reservation.
+      x.reserves += corporateTax(x.profit) - corporateTax(x.profit - paid)
+      if (x.earningsTrend != null) x.earningsTrend -= 0.15 * paid
+    }
     x.cost = (x.cost ?? 0) + paid
     x.profit -= paid
   }

@@ -177,3 +177,5 @@ PRを作ったときと、PRのあるブランチにpushしたときに、GitHub
 - READMEにあった仕様を `docs/references/` へ移し、現在のコードの値と照合した。開拓枠の総数、サービスの業種数、主権画面の場所など、古い記述は改めた。
 - `npm run build` は成功。`npm test` は566件中565件が成功した。
 - 失敗した1件は `src/sim/traffic.test.ts` の「runs traffic beyond Earth with both passenger and military return legs」。変更前のコミット a201654 でも、同じ箇所で失敗する。
+
+Benchの比較表には計測終了時の世界実質GDP（独立国の実質GDP合計、兆Cr）も表示する。集計はCPU計測区間の外で行う。

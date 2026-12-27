@@ -52,6 +52,14 @@ async function measure(bundle) {
     const { user, system } = process.cpuUsage(start)
     process.send({
       ms: (user + system) / 1000,
+      real: (
+        (Object.values(world.factions).reduce(
+          (sum, f) => sum + (f.mergedInto ? 0 : (f.accounts?.real ?? 0)),
+          0,
+        ) *
+          (world.usdPerCr ?? 1)) /
+        1e12
+      ).toFixed(2),
       bases: Object.keys(world.bases).length,
       ships: Object.keys(world.ships).length,
       hash: hash(world),
@@ -204,6 +212,7 @@ function report(rows, { years, rounds, together }) {
       `${percent(Math.min(...ratios))}〜${percent(Math.max(...ratios))}`,
       change(a.bases, b.bases),
       change(a.ships, b.ships),
+      change(a.real, b.real),
       a.hash === b.hash
         ? '同じ'
         : a.layoutHash === b.layoutHash
@@ -217,8 +226,8 @@ function report(rows, { years, rounds, together }) {
   return [
     `### ${years}年の計算時間: ${percent(mean)}`,
     '',
-    '| シード | 比較元（秒） | 変更後（秒） | 差 | 各回の差の範囲 | 拠点数 | 船数 | 歴史 |',
-    '|---|---:|---:|---:|---:|---:|---:|---|',
+    '| シード | 比較元（秒） | 変更後（秒） | 差 | 各回の差の範囲 | 拠点数 | 船数 | 世界実質GDP（兆Cr） | 歴史 |',
+    '|---|---:|---:|---:|---:|---:|---:|---:|---|',
     ...lines,
     '',
     `CPU時間、${together ? '両版を同時に' : '両版を交互に'}${rounds}回ずつ。` +

@@ -344,7 +344,11 @@ function allocate(b: Base) {
   }
 }
 // Match domestic network capacity once, never selling a connection twice.
-export function networkServices(bases: Base[], w?: World) {
+export function networkServices(
+  bases: Base[],
+  w?: World,
+  beforeClosing?: () => void,
+) {
   const suppliers = new Map<string, Base[]>()
   for (const b of bases) {
     allocate(b)
@@ -384,7 +388,7 @@ export function networkServices(bases: Base[], w?: World) {
     remoteClients(w, bases, '情報通信')
     remoteClients(w, bases, '金融・保険')
     remoteClients(w, bases, '教育・職業訓練')
-    clearOffices(w, bases, supplies)
+    clearOffices(w, bases, supplies, beforeClosing)
   }
 }
 const tradable = ['情報通信', '教育・職業訓練', '金融・保険'] as const
@@ -485,7 +489,10 @@ export function reviewServices(b: Base, planned = false) {
       m.remoteIncome +
       (m.clients?.sales ?? 0)
     const demand = serviceOrders(m)
-    const cost = (x.payroll ?? 0) + supplies * revenue
+    const cost =
+      (x.payroll ?? 0) +
+      supplies * revenue +
+      (planned ? (x.clientCost ?? 0) : 0)
     x.capacity = Math.max(0.00001, Math.max(cost, demand) * 5)
     if (x.newHire) {
       x.reserves = 0

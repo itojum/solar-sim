@@ -121,7 +121,12 @@ function post(provider: Base, client: Base, amount: number) {
   }
 }
 
-export function clearOffices(w: World, bases: Base[], supplies: number) {
+export function clearOffices(
+  w: World,
+  bases: Base[],
+  supplies: number,
+  beforeClosing?: () => void,
+) {
   const staffed: Base[] = []
   const hosts: { b: Base; spare: number }[] = []
   const clients: Base[] = []
@@ -168,6 +173,7 @@ export function clearOffices(w: World, bases: Base[], supplies: number) {
     // The unused allowance still goes to local contractors/rents as before.
     payLocals(b, (o.demand - o.purchases) * (1 - (o.extra ?? 0) / o.demand))
   }
+  beforeClosing?.()
   for (const b of staffed) {
     const x = b.businesses!.オフィス,
       o = b.businessOffice!
@@ -175,7 +181,8 @@ export function clearOffices(w: World, bases: Base[], supplies: number) {
     const orders = o.demand + o.remoteSales
     x.newHire = undefined
     x.revenue = o.sales
-    x.cost = (x.payroll ?? 0) + expenses
+    x.cost =
+      (x.payroll ?? 0) + expenses + (beforeClosing ? (x.clientCost ?? 0) : 0)
     x.capacity = Math.max(0.00001, Math.max(orders, x.cost) * 5)
     x.profit = x.revenue - x.cost
     payLocals(b, expenses)
