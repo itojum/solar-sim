@@ -122,6 +122,7 @@ export function calibrateOpening(w: World, coldStep?: (w: World) => void) {
   // Only the regional scenario has a complete partition of the benchmark.
   const nations = Object.values(w.factions)
   if (
+    !w.randomNations &&
     nations.length === Object.keys(regionalGdp).length &&
     new Set(nations.map((f) => f.region)).size === nations.length &&
     nations.every((f) => f.region)
