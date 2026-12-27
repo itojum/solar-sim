@@ -348,13 +348,13 @@ it('writes off only the overdue portion while the second voyage is in flight', (
   expect(bank.book).toContain(loan)
 })
 
-function warehouse() {
+function warehouse(monthly = 10) {
   const data = oreLot()
   const { from } = data
   const p = from.plant!
   p.stock[9] = 10
-  p.target[9] = 12
-  ;(p.inquiries ??= Array(40).fill(0))[9] = 4
+  p.target[9] = 30
+  ;(p.inquiries ??= Array(40).fill(0))[9] = monthly
   ;(p.netback ??= Array(40).fill(0))[9] = 15
   ;(p.unitCost ??= Array(40).fill(0))[9] = 10
   return data
@@ -430,10 +430,10 @@ it('protects local needs, ignores unprofitable leads and limits purchases to ava
   buyForExport(w)
   expect(from.oreLots?.[9]).toBeUndefined()
   p.netback![9] = 15
-  p.target[9] = 32
+  p.target[9] = 50
   buyForExport(w)
   expect(from.oreLots?.[9]).toBeUndefined()
-  p.target[9] = 12
+  p.target[9] = 30
   bank.equity = 80
   buyForExport(w)
   expect(bank.loans).toBe(20)
@@ -478,4 +478,71 @@ it('reconciles a local sale after closing before the next export survey', () => 
   expect(from.oreLots?.[9]).toMatchObject({ quantity: 4, borrowed: 40 })
   expect(bank.loans).toBe(40)
   expect(x.reserves).toBe(100)
+})
+
+it('continues monthly deliveries while stock waits and a prior shipment is in flight', () => {
+  const { w, from, to, c, x, bank, ship } = warehouse(4)
+  const p = from.plant!
+  p.target[9] = 12
+  const start = w.day
+  buyForExport(w)
+  buyForExport(w)
+  expect(x.reserves).toBe(40)
+  w.day += 30
+  p.price[9] = 12
+  bank.rate = 0.08
+  buyForExport(w)
+  expect(x.reserves).toBe(80)
+  const copy = JSON.parse(JSON.stringify(w)) as typeof w
+  layOutWorld(copy)
+  expect(copy.bases[from.id].mineAgreements).toEqual(from.mineAgreements)
+  expect(copy.bases[from.id].oreLots).toEqual(from.oreLots)
+  c.quantity = 6
+  expect(loadPayment(w, from, to, c, undefined, 0, true)).toBe(true)
+  expect(c.purchase?.stored?.batches?.map((l) => [l.day, l.borrowed])).toEqual([
+    [start, 40],
+    [start + 30, 20],
+  ])
+  expect(from.oreLots?.[9]).toMatchObject({
+    quantity: 2,
+    borrowed: 20,
+    rate: 0.08,
+  })
+  p.stock[9] -= 6
+  w.day += 30
+  buyForExport(w)
+  expect(x.reserves).toBe(100)
+  expect(bank.loans).toBe(100)
+  settleContract(w, ship, true)
+  expect(bank.loans).toBeCloseTo(40)
+  expect(x.reserves).toBe(100)
+  w.day = start + 120
+  reviewOreLots(w, from)
+  expect(from.oreLots?.[9]?.borrowed).toBeCloseTo(20)
+  expect(bank.book[0].merchant).toBeCloseTo(20)
+})
+
+it('caps unsent stock, reprices at renewal and ends when demand disappears', () => {
+  const { w, from, x } = warehouse(2)
+  const p = from.plant!
+  p.target[9] = 6
+  from.merchants = 200
+  for (let i = 0; i < 4; i++) {
+    buyForExport(w)
+    w.day += 30
+  }
+  expect(x.reserves).toBe(60)
+  expect(from.oreLots?.[9]?.quantity).toBe(6)
+  w.day = from.mineAgreements![9].expires
+  p.price[9] = 11
+  p.inquiries![9] = 3
+  p.target[9] = 9
+  buyForExport(w)
+  expect(x.reserves).toBe(93)
+  expect(from.mineAgreements?.[9]).toMatchObject({ monthly: 3, price: 11 })
+  w.day += 30
+  p.inquiries![9] = 0
+  buyForExport(w)
+  expect(from.mineAgreements?.[9]).toBeUndefined()
+  expect(from.oreLots?.[9]?.value).toBe(93)
 })

@@ -841,25 +841,24 @@ export function settlePurchaseLoan(
   w: World,
   b: Base,
   seller: string,
-  amount: number,
-  day: number,
-  rate: number,
+  draws: { borrowed: number; day: number; rate: number }[],
   receipt: number,
 ) {
+  let principal = 0,
+    interest = 0
+  for (const draw of draws) {
+    principal += draw.borrowed
+    interest += (draw.borrowed * draw.rate * (w.day - draw.day)) / YEAR
+  }
+  // One receipt serves all principal before paying any interest.
+  if (!principal) return
   const original = w.factions[seller].bank
   const bank = original?.book.some(
     (l) => l.base === b.id && l.merchant !== undefined,
   )
     ? original
     : successor(w, seller).bank
-  if (bank)
-    collectPurchase(
-      b,
-      bank,
-      amount,
-      (amount * rate * (w.day - day)) / YEAR,
-      receipt,
-    )
+  if (bank) collectPurchase(b, bank, principal, interest, receipt)
 }
 
 // What residents may still borrow. Interest and repayment together may take

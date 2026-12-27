@@ -141,6 +141,9 @@ it('separates output and input economics from the list and handles assembly inpu
   const { world, b } = fixture()
   b.factories!.push('銅鉱山')
   b.businesses!.銅鉱山 = { ...b.businesses!.製鋼所 }
+  b.mineAgreements = {
+    9: { seller: b.ownerId, monthly: 4, price: 108, expires: world.day + 360 },
+  }
   b.oreLots = {
     9: {
       quantity: 4,
@@ -168,6 +171,7 @@ it('separates output and input economics from the list and handles assembly inpu
     )
   const factory = show('製鋼所')
   expect(factory).not.toContain('商社の出荷待ち在庫')
+  expect(show('銅鉱山')).toContain('商社への継続納品')
   expect(show('銅鉱山')).toContain('商社の出荷待ち在庫')
   expect(show('銅鉱山')).toContain('432 Cr')
   for (const t of [

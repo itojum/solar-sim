@@ -1,6 +1,6 @@
 import type { Agreement } from './agreements'
 import type { Contract } from './commerce'
-import { availableOre, payMine, takeOre } from './warehouse'
+import { availableOre, payMine, takeOre, settleStored } from './warehouse'
 import { financePurchase, settlePurchaseLoan } from './credit'
 import { factoryFor, mineProduct } from './factories'
 import { credit, lineDemand } from './lines'
@@ -160,19 +160,8 @@ function buyOre(
   // its warehouse debt first and keep the original date on the remainder.
   const advance = Math.min(stored?.value ?? 0, Math.max(0, paid - value))
   if (stored && advance > 0) {
-    const repay = Math.min(stored.borrowed, advance)
     from.merchants += advance
-    if (repay > 0)
-      settlePurchaseLoan(
-        w,
-        from,
-        stored.seller,
-        repay,
-        stored.day,
-        stored.rate,
-        advance,
-      )
-    stored.borrowed -= repay
+    settleStored(w, from, stored, advance, advance)
   }
   c.purchase = {
     stored,
@@ -198,27 +187,12 @@ export function closePurchase(w: World, from: Base, c: Contract, receipt = 0) {
   const p = c.purchase
   if (!p) return
   const lot = p.stored
-  if (lot?.borrowed) {
-    const before = from.merchants ?? 0
+  if (lot?.borrowed || p.borrowed)
     settlePurchaseLoan(
       w,
       from,
-      lot.seller,
-      lot.borrowed,
-      lot.day,
-      lot.rate,
-      receipt,
-    )
-    receipt -= before - (from.merchants ?? 0)
-  }
-  if (p.borrowed)
-    settlePurchaseLoan(
-      w,
-      from,
-      c.seller ?? from.ownerId,
-      p.borrowed,
-      p.day,
-      p.rate,
+      lot?.seller ?? c.seller ?? from.ownerId,
+      lot ? [...(lot.batches ?? [lot]), p] : [p],
       receipt,
     )
   c.purchase = undefined
