@@ -133,3 +133,18 @@ it('keeps local prices when the last food stock runs out', () => {
   updateMarkets(w)
   expect(marketPrices(w, 'moon').food).toBeLessThanOrEqual(depleted)
 })
+
+it('limits landed stock, flows and payment to the funded export quantity', () => {
+  const { w, target, route, q } = setup()
+  const home = w.bases.b0
+  home.merchants = 30
+  home.businesses = {}
+  w.day = route.arrive
+  const price = Math.min(q.sellPrice, marketPrices(w, 'moon').water)
+  home.plant!.salePrice = Array(40).fill(price + 10)
+  arrivals(w)
+  expect(target.stock.water).toBeCloseTo(3)
+  expect(w.flows['earth|moon'].water).toBeCloseTo(3)
+  expect(w.transactions?.at(-1)?.quantity).toBeCloseTo(3)
+  expect(home.merchants).toBeCloseTo(0)
+})

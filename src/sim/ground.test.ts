@@ -295,3 +295,59 @@ it('prefers better value among affordable offers but never exceeds the cash bid'
   expect(expensive.bases[local.id].plant!.stock[item]).toBe(100)
   expect(expensive.bases[source.id].plant!.stock[item]).toBeCloseTo(30)
 })
+
+it('limits the seller discount to cash and reserves after payroll and arrears', () => {
+  const { w, source, local, foreign } = setup()
+  local.blockade = 'test'
+  source.merchants = 100
+  const desk = {
+    state: '稼働',
+    reserves: 220,
+    payroll: 15,
+    arrears: 5,
+  } as import('./types').Business
+  source.businesses = { 商社: desk }
+  source.plant!.salePrice = Array(40).fill(0)
+  source.plant!.salePrice[item] = 150
+  clear(w)
+  const [d] = w.unposted!
+  expect(d.quantity).toBeGreaterThan(0)
+  expect(d.quantity).toBeLessThan(70)
+  expect(d.quantity * 150 - d.value).toBeCloseTo(300)
+  expect(source.merchants).toBeCloseTo(0)
+  expect(desk.reserves).toBeCloseTo(20)
+  expect(source.plant!.stock[item]).toBeCloseTo(100 - d.quantity)
+  expect(foreign.plant!.stock[item]).toBeCloseTo(d.quantity)
+  expect(foreign.merchants).toBeCloseTo(100000 - d.value - d.tariff)
+})
+
+it('does not ship or charge for an unfunded discount', () => {
+  const { w, source, local, foreign } = setup()
+  local.blockade = 'test'
+  source.merchants = 0
+  source.businesses = {}
+  source.plant!.salePrice = Array(40).fill(150)
+  clear(w)
+  expect(source.plant!.stock[item]).toBe(100)
+  expect(foreign.plant!.stock[item]).toBe(0)
+  expect(foreign.merchants).toBe(100000)
+  expect(source.merchants).toBe(0)
+})
+
+it('rechecks the producer price in transit and releases the unused invoice', () => {
+  const { w, source, local, foreign } = setup()
+  local.blockade = 'test'
+  foreign.damage = 0.8
+  clear(w)
+  const load = w.ground!.transit[0]
+  source.merchants = 20
+  source.businesses = {}
+  source.plant!.salePrice = Array(40).fill(load.items[0].price + 10)
+  w.day = load.arrive
+  groundArrivals(w)
+  const [d] = w.unposted!
+  expect(d.quantity).toBeCloseTo(2)
+  expect(source.merchants).toBeCloseTo(0)
+  expect(foreign.plant!.stock[item]).toBeCloseTo(2)
+  expect(foreign.merchants).toBeCloseTo(100000 - d.value - d.tariff)
+})

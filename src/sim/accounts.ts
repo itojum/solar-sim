@@ -1,3 +1,4 @@
+import { postExport } from './exportFunds'
 import {
   settleHousing,
   finishHousing,
@@ -351,10 +352,9 @@ export function bookSale(
     merchantFlow(to).imports += invoice
     // Producers receive their local sale price via sellOutput. Only the
     // difference belongs to the exporting desk, including on a discount.
-    const local =
-      from.plant?.salePrice?.[item] || from.plant?.price[item] || unitPrice
-    const proceeds = purchased ? value : value - quantity * local
-    if (!purchased) from.merchants = (from.merchants ?? 0) + proceeds
+    const proceeds = purchased
+      ? value
+      : postExport(from, item, unitPrice, quantity)
     const out = merchantFlow(from)
     out.exports += value
     out.sales += proceeds

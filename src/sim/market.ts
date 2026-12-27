@@ -1,3 +1,4 @@
+import { exportLimit } from './exportFunds'
 import { release } from './importFunds'
 import { departureMix, type Mix } from './origins'
 import { baseIndex } from './baseIndex'
@@ -214,30 +215,47 @@ export function tradeQuote(
   }
 }
 
-// Settlement happens once, just before removing the ship. Only received
-// quantities sell, at the arrival market. A lost order incurs all its costs.
-export function settleTrade(w: World, ship: Ship, received = 0) {
-  const q = ship.quote
-  if (!q || !ship.route) return
-  const f = w.factions[ship.ownerId]
-  const sold = Math.min(
-    q.quantity,
-    ship.cargo[q.resource],
-    Math.max(0, received),
-  )
+// Fix the arrival price before moving stock. Inventory costing and cash
+// settlement must use exactly the same accepted quantity.
+export function inspectTrade(w: World, ship: Ship, received: number) {
+  const q = ship.quote!
   const from = w.bases[ship.originId!],
     to = w.bases[ship.targetId!]
-  if (to) release(to, q)
   const item = resources.indexOf(q.resource)
-  const rate = to ? tariff(w, f.id, to.ownerId, item) : 0
+  const rate = to ? tariff(w, ship.ownerId, to.ownerId, item) : 0
   const price =
     ship.agreement && Number.isFinite(rate)
       ? q.sellPrice
       : Math.min(
           q.sellPrice,
-          marketPrices(w, ship.route.to)[q.resource] / (1 + rate),
+          marketPrices(w, ship.route!.to)[q.resource] / (1 + rate),
         )
-  acceptOrder(w, ship, Number.isFinite(rate) ? sold : 0)
+  const sold = Math.min(
+    from ? exportLimit(from, item, price) : Infinity,
+    Number.isFinite(rate) ? q.quantity : 0,
+    ship.cargo[q.resource],
+    Math.max(0, received),
+  )
+  return { sold, price }
+}
+
+// Settlement happens once, just before removing the ship. Only received
+// quantities sell, at the arrival market. A lost order incurs all its costs.
+export function settleTrade(
+  w: World,
+  ship: Ship,
+  received: number | ReturnType<typeof inspectTrade> = 0,
+) {
+  const q = ship.quote
+  if (!q || !ship.route) return
+  const f = w.factions[ship.ownerId]
+  const from = w.bases[ship.originId!],
+    to = w.bases[ship.targetId!]
+  if (to) release(to, q)
+  const item = resources.indexOf(q.resource)
+  const { sold, price } =
+    typeof received === 'number' ? inspectTrade(w, ship, received) : received
+  acceptOrder(w, ship, sold)
   const revenue = sold * price
   const net = revenue - q.cost
   if (from && to)
