@@ -32,7 +32,12 @@ import {
   type BackhaulBatch,
 } from './commerce'
 import { tariff } from './tariff'
-import { freightExpenses, marketPrices, settleTrade } from './market'
+import {
+  freightExpenses,
+  marketPrices,
+  inspectTrade,
+  settleTrade,
+} from './market'
 import {
   pioneerCrew,
   canStage,
@@ -718,8 +723,8 @@ function unload(w: World, s: Ship, route: Route) {
       ? s.freightCr
       : undefined
   const receipts = freight ? empty() : undefined
+  let inspection: ReturnType<typeof inspectTrade> | undefined
   let delivered = 0,
-    sold = 0,
     mass = 0
   const flows = (w.flows[route.from + '|' + route.to] ??= empty())
   for (const r of resources) {
@@ -756,7 +761,7 @@ function unload(w: World, s: Ship, route: Route) {
           (q.sellPrice *
             (1 + tariff(w, s.ownerId, b.ownerId, resources.indexOf(r))))
         : Infinity
-    const received = Math.min(
+    let received = Math.min(
       funded,
       s.cargo[r] *
         (s.kind === 'cargo'
@@ -764,6 +769,10 @@ function unload(w: World, s: Ship, route: Route) {
           : 1),
       Math.max(0, b.reserves[r] - b.stock[r]),
     )
+    if (q?.resource === r) {
+      inspection = inspectTrade(w, s, received)
+      received = inspection.sold
+    }
     b.stock[r] += received
     flows[r] += received
     delivered += received
@@ -771,9 +780,8 @@ function unload(w: World, s: Ship, route: Route) {
       receipts[r] = received
       mass += products[resources.indexOf(r)].mass * received
     }
-    if (s.quote?.resource === r) sold = received
   }
-  settleTrade(w, s, sold)
+  settleTrade(w, s, inspection)
   if (!delivered) return
   // Spoilage and storage limits raise the freight cost of the surviving
   // cargo. No charge is recorded for items that never entered storage.

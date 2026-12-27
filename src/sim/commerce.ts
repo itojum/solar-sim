@@ -1,3 +1,4 @@
+import { exportLimit } from './exportFunds'
 import { importRoom, release } from './importFunds'
 import { quoteStop, reserveStop } from './secondPort'
 import { OrderBook, type PortOrders } from './orderBook'
@@ -1358,27 +1359,32 @@ function settle(
         : (c.escrow + (c.prepaid ?? 0)) /
           (c.unitPrice * (1 + tariff(w, seller, c.buyer, c.item)))
     received = Math.min(c.quantity * retention(c.item, days), room, funded)
-    add(to, c.item, received)
-    if (c.item < 5 && received > 0 && s.route) {
-      const flows = (w.flows[s.route.from + '|' + s.route.to] ??= empty())
-      flows[resources[c.item]] += received
-    }
   }
   const fixed = !!order.agreement || !!c.prepaid
   const prior = from.merchants ?? 0
   release(to, c)
   if (c.purchase) releasePurchase(from, to, c)
   else clearPayment(from, to, c)
-  acceptOrder(w, order, received)
   const limit =
     (to.plant?.price[c.item] ?? 0) / (1 + tariff(w, seller, to.ownerId, c.item))
+  const price = fixed || c.resale ? c.unitPrice : Math.min(c.unitPrice, limit)
+  if (!c.purchase)
+    received = Math.min(received, exportLimit(from, c.item, price))
+  if (received > 0 && open(to)) {
+    add(to, c.item, received)
+    if (c.item < 5 && received > 0 && s.route) {
+      const flows = (w.flows[s.route.from + '|' + s.route.to] ??= empty())
+      flows[resources[c.item]] += received
+    }
+  }
+  acceptOrder(w, order, received)
   bookSale(
     w,
     from,
     to,
     c.item,
     received,
-    fixed || c.resale ? c.unitPrice : Math.min(c.unitPrice, limit),
+    price,
     c.cost,
     seller,
     c.procurement === undefined ? 0 : c.cost - c.procurement,

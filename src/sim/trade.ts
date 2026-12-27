@@ -1,3 +1,4 @@
+import { exportLimit } from './exportFunds'
 import { fundImport, hold, importRoom } from './importFunds'
 import { released, shipResale, merchantOffer } from './resale'
 import { exportable } from './regionalPolicy'
@@ -213,7 +214,12 @@ function quote(
     quantity *
     projection.sellPrice *
     (1 + tariff(w, origin.ownerId, target.ownerId, resources.indexOf(r)))
-  if (invoice > importRoom(w, target)) return
+  if (
+    accepted >
+      exportLimit(origin, resources.indexOf(r), projection.sellPrice) ||
+    invoice > importRoom(w, target)
+  )
+    return
   projection.revenue = projection.sellPrice * accepted
   projection.net = projection.revenue - projection.cost
   // Avoid turning two negative expected margins into a positive geometric mean.

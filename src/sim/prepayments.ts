@@ -1,3 +1,4 @@
+import { exportLimit } from './exportFunds'
 import { fundImport, hold } from './importFunds'
 import { tariff } from './tariff'
 import { merchantFlow } from './merchantOffice'
@@ -252,6 +253,11 @@ export function fundShipment(
   backhaul = false,
   arrival = w.day,
 ) {
+  if (
+    !mineProduct(c.item) &&
+    c.quantity > exportLimit(from, c.item, c.unitPrice)
+  )
+    return false
   const bill =
     c.quantity * c.unitPrice * (1 + tariff(w, from.ownerId, to.ownerId, c.item))
   const prior = a?.deposit ?? 0

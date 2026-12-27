@@ -51,7 +51,7 @@ export function importRoom(w: World, b: Base) {
   return Math.max(0, net + creditRoom(w, b, net))
 }
 
-function available(b: Base) {
+export function available(b: Base) {
   const x = b.businesses?.商社
   return x ? Math.max(0, x.reserves - (x.payroll ?? 0) - (x.arrears ?? 0)) : 0
 }

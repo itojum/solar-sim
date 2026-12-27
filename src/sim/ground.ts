@@ -1,3 +1,4 @@
+import { exportLimit } from './exportFunds'
 import { importRoom, fundImport, hold, release } from './importFunds'
 import { OrderBook, type PortOrders } from './orderBook'
 import { exportable } from './regionalPolicy'
@@ -128,6 +129,7 @@ export function groundArrivals(w: World) {
       if (deliverable && Number.isFinite(rate)) {
         received = Math.min(
           quantity * retention(i, load.arrive - load.depart),
+          exportLimit(from, i, price),
           parcel.invoice / (price * (1 + rate)),
         )
         if (i < 5)
@@ -753,6 +755,7 @@ export function groundMarket(
       const amount = Math.min(
         free,
         order.left,
+        exportLimit(from, i, price),
         limit,
         Math.min(cash, terms ? Infinity : order.budget) / unit,
         terms?.quantity ?? Infinity,
