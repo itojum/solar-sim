@@ -1,3 +1,4 @@
+import { GdpGap } from './GdpGap'
 import { techLimits, techTotal } from './techLimits'
 import { maxLevel } from '../data/technology'
 import { Note } from './Note'
@@ -145,7 +146,11 @@ export function economics(
     deltaReal: percentage(point.growth),
     inflation: percentage(point.inflation),
   })
-  return { latest: convert(report), rows: report.points.map(convert) }
+  return {
+    latest: convert(report),
+    rows: report.points.map(convert),
+    deflatorGrowth: report.deflatorGrowth,
+  }
 }
 type Row = { day: number } & Partial<
   ReturnType<typeof history>[number] &
@@ -685,6 +690,13 @@ function Overview(props: View & { charts: boolean }) {
             rate={rate}
             lines={rate ? gdpChange : economy}
             title={rate ? 'GDP成長率（前年比）' : 'GDPの推移（年換算・Cr）'}
+          />
+        )}
+        {charts && chart === 1 && !rate && (
+          <GdpGap
+            day={macro.latest.day}
+            deflator={macro.latest.deflator}
+            growth={macro.deflatorGrowth}
           />
         )}
         {charts && chart === 2 && (

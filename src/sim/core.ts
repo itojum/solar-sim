@@ -148,6 +148,7 @@ export function newFaction(
   })
   if (parent) {
     f.parentId = parent.id
+    if (parent.priceTerms) f.priceTerms = { index: parent.priceTerms.index }
     if (parent.region) f.region = parent.region
   }
   for (const key in w.factions)

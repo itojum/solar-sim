@@ -63,6 +63,7 @@ export type Faction = {
     reviews: number
     pressure: number
   }
+  priceTerms?: { index: number; cpi?: number }
   budget?: Budget
   course?: import('./doctrine').FiscalCourse
   government?: import('./government').Government
