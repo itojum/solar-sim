@@ -520,7 +520,6 @@ export type Command = {
 }
 export type TradeTotal = { count: number; amount: number; last: number }
 export type World = {
-  postwar?: import('./postwar').PeaceTerms[]
   external?: import('./externalCredit').ExternalCredit
   resale?: import('./resale').ResaleBook
   ground?: import('./ground').GroundState
@@ -574,6 +573,7 @@ export type World = {
   relations: Record<string, number>
   chronicle: HistoryEvent[]
   wars: War[]
+  postwar?: import('./postwar').PeaceTerms[]
   transactions?: {
     day: number
     owner: string
