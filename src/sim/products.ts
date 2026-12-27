@@ -932,13 +932,6 @@ export function operatingAnchor(base: number, cost: number, basis: number) {
 export function stockPressure(stockRatio: number, shortage: number) {
   return clamp(1.82 / (0.4 + stockRatio) + 1.5 * shortage, 5, 0.38)
 }
-// Keep a pilot lot for a new market. Once it is stocked, replenish only
-// at a pace supported by previous sales. Contracts and local use are separate.
-export function inquiryPlan(inquiry: number, stock: number, sales: number) {
-  const monthly = Math.min(inquiry, Math.max(0.15 * inquiry, sales))
-  return Math.min(monthly, Math.max(0, cargoMonths * monthly - stock))
-}
-
 // A monthly plan uses last month's posted prices. Inputs physically leave
 // inventory before the next process sees it. No intermediate is sold twice.
 export function manufacture(
@@ -1133,21 +1126,8 @@ export function manufacture(
     }
     available[i] = ceiling
     if (init) continue
-    const inquiry = p.inquiries?.[i] ?? 0
-    let plan: number
-    if (inquiry > 0) {
-      const localTarget = Math.max(0, target - cargoMonths * inquiry)
-      const buffer = localTarget * (1 + premium * spare * Math.min(2, location))
-      const sales =
-        (b.businesses?.[factory]?.turnoverTrend ?? 0) /
-        Math.max(0.001, p.price[i])
-      plan =
-        Math.max(0, estimates[i] - inquiry + (buffer - p.stock[i]) * 0.36) +
-        inquiryPlan(inquiry, Math.max(0, p.stock[i] - localTarget), sales)
-    } else {
-      const buffer = target * (1 + premium * spare * Math.min(2, location))
-      plan = Math.max(0, estimates[i] + (buffer - p.stock[i]) * 0.36)
-    }
+    const buffer = target * (1 + premium * spare * Math.min(2, location))
+    const plan = Math.max(0, estimates[i] + (buffer - p.stock[i]) * 0.36)
     plans[i] = allocation.quantity[i] = Math.min(
       plan * rate,
       throughput,

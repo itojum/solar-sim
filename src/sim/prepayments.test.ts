@@ -11,7 +11,6 @@ import {
 } from './prepayments'
 import { credit, lineKey, recordShipment } from './lines'
 import { openBank } from './credit'
-import { inquiryPlan } from './products'
 import { layOutBusiness, layOutWorld } from './shapes'
 import { paymentPlan } from './paymentPlan'
 import type { Ship } from './types'
@@ -183,14 +182,6 @@ it('refunds an expired order even after spending the advance, then reimburses th
   repayMerchants(from, x, x)
   expect(x.reserves).toBe(15)
   expect(from.merchants).toBe(0)
-})
-
-it('limits pilot batches by prior sales and remaining stock', () => {
-  expect(inquiryPlan(100, 0, 0)).toBe(15)
-  expect(inquiryPlan(100, 45, 0)).toBe(0)
-  expect(inquiryPlan(100, 0, 70)).toBe(70)
-  expect(inquiryPlan(100, 208, 70)).toBe(2)
-  expect(inquiryPlan(100, 0, 200)).toBe(100)
 })
 
 it('refunds the next deposit and both onboard lots before cancellation, even on repeat calls', () => {

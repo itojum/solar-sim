@@ -1,5 +1,4 @@
 import { repayMerchants } from './prepayments'
-import { exportStore } from './exports'
 import { firmBranches } from './firmBranches'
 import { fullOverhead } from './processing'
 import { pitShare, plantLines } from './pitLines'
@@ -360,22 +359,20 @@ export function reviewFactories(
       let inputs = 0
       const recipe = processRecipe(b, i)
       for (const [j, n] of recipe) inputs += n * p.price[j]
-      // An inquiry alone is not a firm order to run at full capacity.
-      const confirmed = target - exportStore(b, i)
-      if (confirmed > stock && p.price[i] > inputs * 1.05) {
+      if (target > stock && p.price[i] > inputs * 1.05) {
         wanted = true
         materials +=
           inputs *
           Math.min(
             scale * (1 + pitShare(b, b.businesses?.[name])) * normal[i],
-            confirmed - stock,
+            target - stock,
           )
         // Automated lines take in more than the size of the town suggests.
         batch +=
           inputs *
           Math.min(
             Math.max(scale * normal[i], p.available?.[i] ?? 0),
-            confirmed - stock,
+            target - stock,
           )
       }
       // The bill for what this month's output took in is still to be paid.
