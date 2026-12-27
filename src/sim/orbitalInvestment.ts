@@ -1,3 +1,4 @@
+import { orbitAccess, distributeOrbit } from './orbitalAccess'
 import { staffOrbit } from './orbitalHabitat'
 import type { OrbitalDepot } from './orbitalDepot'
 import type { Base, World } from './types'
@@ -78,6 +79,7 @@ export function reviewInvestment(w: World, d: OrbitalDepot, p: Base) {
     p.status === 'abandoned' ||
     p.blockade ||
     !f.budget ||
+    !orbitAccess(w, d, p.ownerId) ||
     (d.serviceUntil ?? 0) <= w.day ||
     d.habitat?.arrears
   )
@@ -141,8 +143,7 @@ export function reviewInvestment(w: World, d: OrbitalDepot, p: Base) {
     if (metal) a.installed.push(tenant)
     if (previous && previous !== tenant) a.conversions++
     if (!bid.public) {
-      p.businesses![tenant].reserves -= fee
-      f.budget.reserves += fee
+      distributeOrbit(w, d, fee, p.businesses![tenant])
     }
     a.receipts += fee
     a.committed += metal * p.plant!.price[1]

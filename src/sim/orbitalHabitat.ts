@@ -1,3 +1,4 @@
+import { orbitAccess } from './orbitalAccess'
 import { residentsChanged } from './economy'
 import { newRing, ringSeats, type Ring } from './frontier'
 import { localTech } from './localTech'
@@ -32,6 +33,7 @@ export function staffOrbit(w: World, p: Base, offer: OrbitJobs) {
     f = w.factions[p.ownerId]
   if (
     !d ||
+    !orbitAccess(w, d, p.ownerId) ||
     w.bases[p.id] !== p ||
     d.ownerId !== p.ownerId ||
     p.blockade ||
@@ -142,9 +144,13 @@ export function retireOrbit(w: World, p: Base) {
   const d = w.orbitalDepots?.[p.id]
   if (
     !d ||
+    !orbitAccess(w, d, p.ownerId) ||
     w.bases[p.id] !== p ||
     d.retired ||
     d.flight ||
+    (d.rights &&
+      (d.rights.shares['state/' + d.ownerId] < 100 ||
+        Object.keys(d.rights.escrow).length > 0)) ||
     d.habitat?.people ||
     p.blockade ||
     p.status === 'abandoned' ||

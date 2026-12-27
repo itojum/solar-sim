@@ -1,3 +1,4 @@
+import { orbitAccess, distributeOrbit, type OrbitRights } from './orbitalAccess'
 import { reviewInvestment, type OrbitInvestment } from './orbitalInvestment'
 import { reviewOrbit, type OrbitHabitat } from './orbitalHabitat'
 import { empty, resources } from './core'
@@ -9,6 +10,7 @@ import { canExport } from './stability'
 import type { Base, Goods, World } from './types'
 
 export type OrbitalDepot = {
+  rights?: OrbitRights
   investment?: OrbitInvestment
   habitat?: OrbitHabitat
   retired?: boolean
@@ -85,6 +87,7 @@ export function dispatchDepotShuttle(
     d.flight ||
     w.bases[port.id] !== port ||
     !accessible(port, d) ||
+    !orbitAccess(w, d, port.ownerId) ||
     resources.some((r) => !Number.isFinite(cargo[r]) || cargo[r] < 0) ||
     !(payload(cargo) > 0)
   )
@@ -136,8 +139,15 @@ export function dispatchDepotShuttle(
 export function advanceOrbitalDepots(w: World) {
   for (const d of Object.values(w.orbitalDepots ?? {})) {
     const port = w.bases[d.builderId]
+    if (d.rights && Object.keys(d.rights.escrow).length)
+      distributeOrbit(w, d, 0)
     const flight = d.flight
-    if (flight && w.day >= flight.arrival && accessible(port, d)) {
+    if (
+      flight &&
+      w.day >= flight.arrival &&
+      accessible(port, d) &&
+      orbitAccess(w, d, port.ownerId)
+    ) {
       const stock = flight.direction === 'up' ? d.stock : port.stock
       for (const r of resources) stock[r] += flight.cargo[r]
       delete d.flight
