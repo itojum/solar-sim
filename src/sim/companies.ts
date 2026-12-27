@@ -30,6 +30,9 @@ export type Company = {
   extensions?: number
   minorities?: number
   purchases: number
+  awards?: number
+  fulfilled?: number
+  breaches?: number
   closed?: number
   branches: BranchRight[]
   history: { day: number; text: string }[]

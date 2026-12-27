@@ -74,6 +74,19 @@ export function CompanyPanel({
                     )
                     .join(' ／ ')}
                 </p>
+                <p>
+                  優先輸送契約　獲得 {f.awards ?? 0} ／ 履行 {f.fulfilled ?? 0}{' '}
+                  ／ 未達・解除 {f.breaches ?? 0}
+                </p>
+                {Object.values(world.priority ?? {})
+                  .filter((c) => c.company === f.id)
+                  .map((c) => (
+                    <p key={c.key}>
+                      {world.bases[world.lines?.[c.key]?.to ?? '']?.name}向け　
+                      {fineAmount(c.sent)} / 最低 {fineAmount(c.minimum)} ・{' '}
+                      {date(c.until)}まで
+                    </p>
+                  ))}
                 <ol>
                   {f.history.map((a, i) => (
                     <li key={i}>

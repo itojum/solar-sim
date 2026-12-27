@@ -1,11 +1,12 @@
-import { closeCompanies } from './companies'
-import { closePlots } from './plots'
 import { redistributeEmptyGroups } from './households'
 import { installOpeningTools } from './methods'
 import { closeIncomeAccounts } from './incomeAssets'
 import { closeOccupations } from './occupations'
 import { planOffice } from './merchantOffice'
 import { groundArrivals } from './ground'
+import {reviewContracts} from './companyContracts'
+import { closeCompanies } from './companies'
+import { closePlots } from './plots'
 import { baseIndex } from './baseIndex'
 import { reviewCycle, reviewNow } from './rotation'
 import { withShipIds } from './shipIds'
@@ -225,6 +226,7 @@ function finishDay(w: World, slot: number, cycle: number) {
     creditMonth(w)
     closePlots(w)
     closeCompanies(w)
+    reviewContracts(w)
     for (const b of baseIndex(w).all)
       if (b.households) redistributeEmptyGroups(b.households, true)
     closeIncomeAccounts(w)

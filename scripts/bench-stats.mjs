@@ -1,4 +1,3 @@
-import { companyStats } from './company-stats.mjs'
 // Read just the three world totals at a closing. No history or trade scan.
 function closingValues(world) {
   const cr = world.usdPerCr ?? 1
@@ -17,6 +16,8 @@ function closingValues(world) {
   }
   return { realGdp, exports, wageArrears }
 }
+
+import { companyStats } from './company-stats.mjs'
 
 function mean(startDay, endDay, count, sum) {
   if (!count) return null
@@ -138,6 +139,8 @@ export function snapshot(world, year, names = {}) {
       arrears[name] = (arrears[name] ?? 0) + due
     }
   }
+  const firms = companyStats(world)
+  if (firms) row.firms = firms
   row.unemploymentPct = force ? (100 * unemployed) / force : null
   for (const event of world.chronicle) {
     if (!event.text.includes('生命維持設備の停止により放棄')) continue
@@ -164,8 +167,6 @@ export function snapshot(world, year, names = {}) {
         if (draw.late) row.overdueImports += draw.amount * cr
     }
   }
-  const firms = companyStats(world)
-  if (firms) row.firms = firms
   return row
 }
 
@@ -277,6 +278,10 @@ export function statisticsReport(seed, base, head) {
   return [
     '### シード ' + seed + ' の統計（比較元 → 変更後）',
     '金額は兆Cr。表示桁で同じ値は1つだけ表示。食料不足は目標の25%未満の有人拠点数。',
+    trend(metrics.slice(0, 6)),
+    trend(metrics.slice(6, 12)),
+    trend(metrics.slice(12, 17)),
+    trend(metrics.slice(17)),
     ...pairs
       .filter(([, b]) => b.firms)
       .map(
@@ -286,10 +291,13 @@ export function statisticsReport(seed, base, head) {
           ' ' +
           JSON.stringify({ base: a.firms, head: b.firms }),
       ),
-    trend(metrics.slice(0, 6)),
-    trend(metrics.slice(6, 12)),
-    trend(metrics.slice(12, 17)),
-    trend(metrics.slice(17)),
+    ...pairs
+      .filter(([, b]) => b.footprint)
+      .map(
+        ([a, b]) =>
+          'Footprint ' +
+          JSON.stringify({ base: a.footprint, head: b.footprint }),
+      ),
     ...(periods.length
       ? [
           '#### 世界の決算平均（兆Cr）',

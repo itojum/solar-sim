@@ -212,12 +212,12 @@ export type FactoryProject = {
   standing?: number
 }
 export type Base = {
-  plots?: Record<string, import('./plots').Workshop>
   operationBatch?: import('./operationBatch').OperationBatch
   // Live view only: frames carry this in place of the whole plant.
   larder?: { kept: number; use: number }
   capital?: import('./capital').Capital
   insurance?: import('./insurance').Insurance
+  plots?: Record<string, import('./plots').Workshop>
   local?: import('./localTech').LocalKnowledge
   serviceMarket?: import('./services').ServiceMarket
   demography?: import('./demography').Demography
@@ -519,14 +519,16 @@ export type Command = {
 }
 export type TradeTotal = { count: number; amount: number; last: number }
 export type World = {
-  companies?: Record<string, import('./companies').Company>
-  nextCompany?: number
-  companyDay?: number
   external?: import('./externalCredit').ExternalCredit
   resale?: import('./resale').ResaleBook
   ground?: import('./ground').GroundState
   regionalPolicy?: import('./regionalPolicy').RegionalPolicy
   researchSteps?: number
+  priority?: Record<string, import('./companyContracts').Priority>
+  noPriority?: boolean
+  companies?: Record<string, import('./companies').Company>
+  nextCompany?: number
+  companyDay?: number
   randomNations?: boolean
   hearings?: Record<string, { baseId: Id; name: string }[]>
   cpiBase?: number
