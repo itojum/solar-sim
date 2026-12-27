@@ -97,7 +97,7 @@ export function settleRegionalHouseholds(market: Base, sites: Base[]) {
   }
   for (let i = 0; i < pool.groups.length; i++)
     pool.groups[i].savings = deposits[i]
-  settleHouseholds(market, net)
+  settleHouseholds(market, net, sites)
 
   // Record consumption at the point of delivery. The members of each
   // stratum fund that bill in proportion to their existing deposits. Return
@@ -112,7 +112,6 @@ export function settleRegionalHouseholds(market: Base, sites: Base[]) {
     const equity = market.dividends ? (b.dividends ?? 0) / market.dividends : 0
     const purchases = sales ? b.plant!.household! / sales : 0
     h.durableOrder = h.durableBought = 0
-    h.serviceCoverage = pool.serviceCoverage
     h.income = pool.income
     h.inequality = pool.inequality
     h.means = pool.means
@@ -129,7 +128,6 @@ export function settleRegionalHouseholds(market: Base, sites: Base[]) {
       g.support = row.support * payShare
       g.dividends = row.dividends * equity
       g.spent = row.spent * purchases
-      g.standard = row.standard
       g.reserveTarget = row.reserveTarget! * members
       g.essential = row.essential * people
       g.optional = row.optional * people

@@ -60,6 +60,20 @@ export function serviceAccess(b: Base, name: Service) {
   const x = b.serviceMarket?.[name]
   return x?.need ? Math.min(1, x.served / x.need) : 1
 }
+// Quantity coverage. Access to medicine and nursing is scored separately.
+export function livingServices(b: Base) {
+  if (!b.serviceMarket) return
+  let need = 0,
+    served = 0
+  for (const name of services) {
+    const m = b.serviceMarket[name]
+    if (!m || !m.need) continue
+    need += m.need
+    served += Math.min(m.need, m.served)
+  }
+  if (!need) return
+  return served / need
+}
 // Legacy service firms remain intact under their primary successor. New
 // specialties bid for existing labor and cannot clone cash or equipment.
 function migrate(b: Base, old: string, name: Service) {
