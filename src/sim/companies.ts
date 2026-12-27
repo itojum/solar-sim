@@ -1,3 +1,4 @@
+import { growCompanies, type MonthlySample, type Stake } from './companyGrowth'
 import { record, START_DAY } from './core'
 import { investable } from './investmentCash'
 import { refreshCapacity, splitLot } from './plots'
@@ -21,6 +22,13 @@ export type Company = {
   invested: number
   received: number
   fees: number
+  score?: number
+  reason?: string
+  samples?: MonthlySample[]
+  stake?: Stake
+  lastIncome?: number
+  extensions?: number
+  minorities?: number
   purchases: number
   closed?: number
   branches: BranchRight[]
@@ -136,10 +144,12 @@ function settle(w: World, f: Company) {
   const h = w.bases[f.home],
     treasury = w.factions[f.country]?.budget
   const fee = Math.min(f.cash, f.capital * 0.001)
+  f.lastIncome = 0
   if (treasury) {
     f.cash -= fee
     treasury.reserves += fee
     f.fees += fee
+    f.lastIncome -= fee
   }
   for (let i = f.branches.length - 1; i >= 0; i--) {
     const r = f.branches[i],
@@ -166,6 +176,7 @@ function settle(w: World, f: Company) {
       x.reserves -= payment
       f.cash += payment
       f.received += payment
+      f.lastIncome += payment
     }
     if (!valid || l.result <= 0 || x?.arrears || f.cash <= 0) r.losses++
     else r.losses = 0
@@ -199,13 +210,21 @@ function settle(w: World, f: Company) {
 export function closeCompanies(w: World) {
   if (w.companyDay === w.day) return
   w.companyDay = w.day
+  const live: Company[] = []
   const counts: Record<string, number> = {}
   for (const id in w.companies) {
     const f = w.companies[id]
     if (f.closed) continue
     settle(w, f)
+    if (!f.closed) {
+      live.push(f)
+    } else {
+      delete f.samples
+      delete f.score
+    }
     if (!f.closed) counts[f.home] = (counts[f.home] ?? 0) + 1
   }
+  growCompanies(w, live)
   if ((w.day - START_DAY) % 360) return
   for (const id in w.bases) {
     if ((counts[id] ?? 0) >= 2) continue

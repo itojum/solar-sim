@@ -41,6 +41,21 @@ export function CompanyPanel({
                   創業地の{f.specialty}組合
                 </p>
                 <p>
+                  繁栄度{' '}
+                  {f.score == null
+                    ? '判定保留（12期・同業3社以上で比較）'
+                    : f.score + ' / 100 ・ ' + f.reason}
+                </p>
+                <p>
+                  増設 {f.extensions ?? 0}回 ／ 少数出資 {f.minorities ?? 0}件
+                </p>
+                {f.stake && (
+                  <p>
+                    無議決権の出資者 {f.stake.holder} ・ 払込 {cr(f.stake.paid)}{' '}
+                    ・ 累計配当 {cr(f.stake.dividends)}
+                  </p>
+                )}
+                <p>
                   本社資金 {cr(f.cash)} ・ 累計投資 {cr(f.invested)} ・ 純回収{' '}
                   {cr(f.received)} ・ 管理費 {cr(f.fees)}
                 </p>
