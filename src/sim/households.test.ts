@@ -114,6 +114,7 @@ it('scores the same income and services against higher expectations without movi
     high = structuredClone(low)
   high.households!.aspirations = { urban: 0.18, technology: 0.32, factor: 1.5 }
   for (const b of [low, high]) {
+    b.serviceMarket = undefined // Legacy settlement with no visit counts.
     b.serviceDemand = b.serviceSales = b.population * 0.012
     settleHouseholds(b)
   }

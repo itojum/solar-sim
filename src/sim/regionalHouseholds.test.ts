@@ -1,3 +1,4 @@
+import { prepareServices, services } from './services'
 import { expect, it } from 'vitest'
 import type { Base } from './types'
 import { coldWorld } from './index'
@@ -103,4 +104,23 @@ it('settles deposits, wages, insurance and delivered purchases once across membe
     'dividends',
   ] as const)
     expect(sum(a, key) + sum(b, key)).toBeCloseTo(sum(market, key))
+})
+
+it('keeps local care shortfalls visible within a shared budget', () => {
+  const { a, b, sites, market, prepare } = fixture()
+  prepare()
+  for (const site of sites) {
+    prepareServices(site)
+    for (const key of services) {
+      const m = site.serviceMarket![key]
+      m.served = m.need
+    }
+  }
+  b.serviceMarket!.医療.served = 0
+  settleRegionalHouseholds(market, sites)
+  expect(a.households!.serviceCoverage).toBe(1)
+  expect(b.households!.serviceCoverage).toBeLessThan(2 / 3)
+  expect(a.households!.groups[0].standard).toBeGreaterThan(
+    b.households!.groups[0].standard,
+  )
 })

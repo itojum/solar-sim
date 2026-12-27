@@ -138,6 +138,10 @@ export function planPopulation(
   const burden = clamp(
     1.5 * (b.labor?.unemployment ?? 0) +
       (b.households?.hardship ?? 0) * 0.4 +
+      // Missed visits add to family strain, especially where more
+      // residents rely on elder care. Long-run adaptation uses d.strain.
+      0.15 * (1 - serviceAccess(b, '医療')) +
+      0.15 * clamp(d.elder / 0.12, 1) * (1 - serviceAccess(b, '介護')) +
       b.unrest * 0.003 +
       0.8 * (1 - (b.basicCoverage ?? 1)),
     1,

@@ -1,3 +1,4 @@
+import { livingServices } from './services'
 import { efficiencyGrade } from '../data/efficiency'
 import { consumerIndex, retail } from './cpi'
 import { rations } from './materialId'
@@ -111,7 +112,7 @@ export function livingGoods(goodCoverage: number, serviceCoverage?: number) {
   const goods = unit(goodCoverage)
   return serviceCoverage == null
     ? goods
-    : goods * 0.8 + 0.2 * unit(serviceCoverage)
+    : goods * 0.4 + 0.6 * unit(serviceCoverage)
 }
 const servicePerResident = 0.028
 const usefulLife = 96 // 30-day periods
@@ -484,7 +485,11 @@ export function netPayroll(b: Base) {
   return afterTax - b.insurance.premiums
 }
 
-export function settleHouseholds(b: Base, regionalPay?: number) {
+export function settleHouseholds(
+  b: Base,
+  regionalPay?: number,
+  coverage = livingServices(b),
+) {
   const h = b.households,
     l = b.labor,
     p = b.plant
@@ -520,10 +525,13 @@ export function settleHouseholds(b: Base, regionalPay?: number) {
   const floor = 0.03 * cpi
   const target = h.aspirations?.factor ?? 1
   const desiredIncome = floor * (1 + 0.65 * target)
-  h.serviceCoverage = unit(
-    (service + (b.insurance?.payouts ?? 0)) /
-      (b.population * cpi * servicePerResident * target),
-  )
+  // Keep the spending proxy only for settlements without visit records.
+  h.serviceCoverage =
+    coverage ??
+    unit(
+      (service + (b.insurance?.payouts ?? 0)) /
+        (b.population * cpi * servicePerResident * target),
+    )
   const goods = livingGoods(p.welfare ?? b.welfare ?? 1, h.serviceCoverage)
   let poverty = 0,
     variance = 0,
