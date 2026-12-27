@@ -29,6 +29,7 @@ export type Company = {
   lastIncome?: number
   extensions?: number
   minorities?: number
+  distributed?: number
   purchases: number
   awards?: number
   fulfilled?: number
@@ -145,12 +146,17 @@ export function spinOff(w: World, b: Base, name: string) {
 }
 function settle(w: World, f: Company) {
   const h = w.bases[f.home],
-    treasury = w.factions[f.country]?.budget
+    origin = h?.businesses?.[f.specialty]
+  const payable =
+    origin &&
+    h.status !== 'abandoned' &&
+    origin.state !== '閉鎖' &&
+    allowed(w, f, h)
   const fee = Math.min(f.cash, f.capital * 0.001)
   f.lastIncome = 0
-  if (treasury) {
+  if (payable) {
     f.cash -= fee
-    treasury.reserves += fee
+    origin.reserves += fee
     f.fees += fee
     f.lastIncome -= fee
   }
@@ -199,13 +205,17 @@ function settle(w: World, f: Company) {
       refreshCapacity(p)
     }
   }
+  // Return excess cash to the founding cooperative, not to the treasury.
+  // If the creditor disappears the liquidation balance stays on the book.
+  if (payable) {
+    const amount = f.branches.length
+      ? Math.max(0, f.cash - 2 * f.capital)
+      : f.cash
+    origin.reserves += amount
+    f.cash -= amount
+    f.distributed = (f.distributed ?? 0) + amount
+  }
   if (!f.branches.length) {
-    const origin = h?.businesses?.[f.specialty]
-    if (origin && h.status !== 'abandoned' && origin.state !== '閉鎖')
-      origin.reserves += f.cash
-    else if (treasury) treasury.reserves += f.cash
-    else return
-    f.cash = 0
     f.closed = w.day
     note(w, f, h, '清算')
   }
