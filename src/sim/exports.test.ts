@@ -47,6 +47,9 @@ it('lets merchants take the cargo but not the stock of the town', () => {
   const { w, town } = pair()
   surveyExports(w)
   const cargo = exportStore(town, copper)
+  expect(cargo).toBeGreaterThan(0)
+  town.plant.used[copper] = 100
+  town.plant.made[copper] = 0
   town.plant.target[copper] = 100 + cargo
   town.plant.stock[copper] = 50
   expect(surplus(town, copper)).toBeLessThanOrEqual(0)
