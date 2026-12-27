@@ -563,6 +563,10 @@ function benchmarkServices(w: World) {
       if (!m || b.bodyId !== 'earth' || b.status === 'abandoned') continue
       units += (m.served - m.remoteIn + m.remoteOut) * (m.quality ?? 1)
       value += m.price * (m.served - m.remoteIn) + m.remoteIncome
+      if (m.clients) {
+        units += m.clients.supplied
+        value += m.clients.sales
+      }
     }
     return units > 0 ? value / units : standardServicePrices[i]
   })

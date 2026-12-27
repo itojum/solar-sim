@@ -194,3 +194,23 @@ it('shares equipment gains with automation without raising the productivity of o
   expect(operatorPremium(b, '情報通信', 4)).toBeCloseTo(Math.SQRT2)
   expect(operatorPremium(b, '情報通信', 0.5)).toBe(0.5)
 })
+
+it('nets purchases within services and includes housing in service value added', () => {
+  const w = createWorld(2026)
+  for (let i = 0; i < 30; i++) step(w)
+  const copy = structuredClone(w)
+  const b = copy.bases.b0
+  const c = b.serviceMarket!.情報通信.clients!
+  c.sales += 30
+  c.bought += 30
+  const buyer = b.businesses!.医療
+  buyer.clientCost = (buyer.clientCost ?? 0) + 30
+  b.housing!.imputed += 60
+  closeAccounts(w)
+  closeAccounts(copy)
+  const before = w.bases.b0.accounts!,
+    after = b.accounts!
+  expect(after.knowledge! - before.knowledge!).toBeCloseTo(365.2425, 3)
+  expect(after.services! - before.services!).toBeCloseTo(730.485, 3)
+  expect(after.gdp - before.gdp).toBeCloseTo(730.485, 3)
+})

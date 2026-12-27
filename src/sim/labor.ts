@@ -547,9 +547,9 @@ export function recruit(b: Base, automation: number) {
     const bidding = Math.max(0, margin) * Math.min(1, 2 * shortage)
     // Operators compete on what the installed machines can deliver.
     // Offices can bid for premium work only if households ordered it.
-    // Farm wages share half the log productivity gain with the operator.
+    // Farm wage offers absorb one third of the log change in area per worker.
     const tools =
-      name === '農場' ? Math.sqrt(toolsAt(b, name)) : toolsAt(b, name)
+      name === '農場' ? Math.cbrt(toolsAt(b, name)) : toolsAt(b, name)
     const scope =
       service && tools > 1
         ? Math.min(tools, b.serviceMarket?.[name]?.quality ?? 1)
