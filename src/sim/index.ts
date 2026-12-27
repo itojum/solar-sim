@@ -1,3 +1,4 @@
+import { redistributeEmptyGroups } from './households'
 import { installOpeningTools } from './methods'
 import { closeIncomeAccounts } from './incomeAssets'
 import { closeOccupations } from './occupations'
@@ -220,6 +221,8 @@ function finishDay(w: World, slot: number, cycle: number) {
     closeBudget(w)
     auditBudgets(w)
     creditMonth(w)
+    for (const b of baseIndex(w).all)
+      if (b.households) redistributeEmptyGroups(b.households, true)
     closeIncomeAccounts(w)
     migrate(w)
     serveStations(w)

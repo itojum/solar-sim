@@ -2,6 +2,7 @@ import { it, expect } from 'vitest'
 import { coldWorld, createWorld, step } from './index'
 import {
   prepareHouseholds,
+  redistributeEmptyGroups,
   settleHouseholds,
   ordersFor,
   aspirations,
@@ -151,4 +152,59 @@ it('counts the poor inside a stratum whose average is above the line', () => {
   expect(poorShare(5, 1)).toBeCloseTo(0.0015, 3)
   expect(poorShare(0, 1)).toBe(1)
   expect(poorShare(1, 0)).toBe(0)
+})
+
+it('moves idle deposits and bank shares without letting empty groups place orders', () => {
+  const b = createWorld(0).bases.b0
+  const h = b.households!
+  const empty = h.groups[2]
+  empty.population = 0
+  empty.savings = 100
+  empty.fundUnits = { f0: 47, f1: 53 }
+  empty.serviceOrder = empty.optional = 6
+  ordersFor(b, domestic, b.population / 1000)
+  expect(empty.serviceOrder).toBe(0)
+  expect(empty.optional).toBe(0)
+  expect(empty.durableOrder).toBe(0)
+  const totals = () =>
+    ['savings', 'f0', 'f1'].map((key) =>
+      h.groups.reduce(
+        (total, g) =>
+          total + (key === 'savings' ? g.savings : (g.fundUnits?.[key] ?? 0)),
+        0,
+      ),
+    )
+  const before = totals()
+  redistributeEmptyGroups(h, false)
+  expect(empty.savings).toBe(0)
+  expect(empty.fundUnits).toBeUndefined()
+  totals().forEach((v, i) => expect(v).toBeCloseTo(before[i], 5))
+  empty.capitalIncome = empty.savings = 12
+  empty.serviceOrder = empty.spent = 4
+  const spent = h.groups.reduce((n, g) => n + g.spent, 0)
+  redistributeEmptyGroups(h, true)
+  expect(empty.spent).toBe(0)
+  expect(empty.savings).toBe(0)
+  expect(totals()[0]).toBeCloseTo(before[0] + 12, 5)
+  expect(h.groups.reduce((n, g) => n + g.spent, 0)).toBeCloseTo(spent)
+})
+
+it('keeps unoccupied station groups out of consumption after a reload', () => {
+  const w = createWorld(0)
+  for (let i = 0; i < 210; i++) step(w)
+  const copy = JSON.parse(JSON.stringify(w))
+  for (let i = 0; i < 30; i++) {
+    step(w)
+    step(copy)
+  }
+  const groups = w.bases.b40.households!.groups
+  expect(copy.bases.b40.households.groups).toEqual(groups)
+  const vacant = groups.filter((g) => !g.population)
+  expect(vacant.length).toBeGreaterThan(0)
+  for (const g of vacant) {
+    expect(g.savings).toBe(0)
+    expect(g.serviceOrder).toBe(0)
+    expect(g.spent).toBe(0)
+    expect(g.fundUnits).toBeUndefined()
+  }
 })

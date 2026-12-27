@@ -1,3 +1,4 @@
+import { redistributeEmptyGroups } from './households'
 import { directMigration } from './movementHistory'
 import { moveFundUnits } from './baggage'
 import { foodCover } from './spoilage'
@@ -163,6 +164,7 @@ export function move(w: World, a: Base, b: Base, n: number) {
       dst.savings += cash
       moveFundUnits(src, dst, fraction)
     }
+    redistributeEmptyGroups(b.households, false)
   }
   directMigration(w, a, b, n)
   a.population -= n

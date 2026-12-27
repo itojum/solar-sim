@@ -1,5 +1,5 @@
 import type { Base, Ship } from './types'
-import { newHouseholds, type Household } from './households'
+import { newHouseholds, redistributeEmptyGroups, type Household } from './households'
 
 type Account = Pick<Household, 'fundUnits'>
 export function moveFundUnits(src: Account, dst: Account, fraction: number) {
@@ -52,5 +52,6 @@ export function landSavings(b: Base, s: Ship) {
     const units = s.fundUnits?.[i]
     if (units) moveFundUnits({ fundUnits: units }, groups[i], 1)
   }
+  redistributeEmptyGroups(b.households, false)
   delete s.fundUnits
 }
