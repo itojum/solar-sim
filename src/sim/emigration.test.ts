@@ -67,6 +67,30 @@ beforeEach(() => {
 })
 
 describe('passenger lines to other worlds', () => {
+  it('reserves working capital for occupied liners until they enter the return queue', () => {
+    const { w, f, home, host } = s
+    emigrate(w, f, [home])
+    const ships = travellers(w).filter((ship) => ship.originId === home.id)
+    const occupied = ships.reduce((n, ship) => n + ship.berths!, 0)
+    expect(occupied).toBeGreaterThan(0)
+    const line = home.liners!
+    host.blockade = 'test'
+    const reserve = ((line.seats + occupied) * line.berth) / 4
+    line.cash = reserve
+    emigrate(w, f, [home])
+    expect(line.cash).toBe(reserve)
+    line.cash += 120
+    emigrate(w, f, [home])
+    expect(line.cash).toBeCloseTo(reserve + 110, 8)
+    for (const ship of ships) {
+      delete w.ships[ship.id]
+      line.away.push({ day: w.day + 30, seats: ship.berths! })
+    }
+    line.cash = reserve + 120
+    emigrate(w, f, [home])
+    expect(line.cash).toBeCloseTo(reserve + 110, 8)
+  })
+
   it('sells berths to emigrants, who keep the rest of their savings', () => {
     const { w, f, home, host } = s
     const before = people(w),
