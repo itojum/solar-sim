@@ -1,3 +1,4 @@
+import { countryLimit } from './countryLimit'
 import { GdpGap } from './GdpGap'
 import { Origins } from './Origins'
 import { Producers, shares } from './Producers'
@@ -340,10 +341,12 @@ export function ProducerRanks({
   const { rows } = shares(world, bases, item)
   if (!rows.length) return <>生産なし</>
   const own = rows.findIndex(({ f }) => f.id === nation)
+  const limit = countryLimit(world)
+  const top = Math.min(3, limit - (own >= limit ? 1 : 0))
   return (
     <>
       {rows.map(({ f }, i) =>
-        i < 3 || i === own ? (
+        i < top || i === own ? (
           <small key={f.id}>
             {i + 1}位 {f.id === nation ? <b>{f.name}（自国）</b> : f.name}
           </small>
@@ -1408,6 +1411,8 @@ function Transactions({
   const nations = usePages(
     [...totals].sort((a, b) => name(a[0]).localeCompare(name(b[0]), 'ja')),
     '取引相手国',
+    '',
+    countryLimit(w),
   )
   const list = usePages(recent, '取引')
   if (!recent.length)

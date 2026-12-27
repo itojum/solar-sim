@@ -210,14 +210,16 @@ it('separates item-level ledgers from economic comparisons', () => {
   )
 })
 
-it('indexes uninhabited worlds and every nation in detail mode', () => {
+it('keeps country pages bounded independently of planet pages', () => {
   const planets = render(visit(start, { page: '天体一覧' }), 50)
   expect(planets).toContain('カロン')
   expect(planets).toContain('準惑星')
   expect(planets).toContain('海王星')
   const countries = render(visit(start, { page: '国家一覧' }))
-  for (const country of Object.values(world.factions))
-    expect(countries).toContain(country.name)
+  expect(countries).toContain('国の次のページ')
+  expect(
+    Object.values(world.factions).filter((f) => countries.includes(f.name)),
+  ).toHaveLength(4)
 })
 
 it('provides paired detail and time-series views at every scope', () => {

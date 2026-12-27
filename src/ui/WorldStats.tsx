@@ -3,6 +3,7 @@ import { techLimits, techTotal } from './techLimits'
 import { maxLevel } from '../data/technology'
 import { Note } from './Note'
 import { industryNames } from '../data/industries'
+import { countryLimit } from './countryLimit'
 import { LaborStats } from './LaborStats'
 import { Living } from './Living'
 import { Combo } from './Combo'
@@ -25,7 +26,7 @@ import { annualNote, recentNote, indicatorsFor, priceNote } from './indicators'
 import { stats } from '../sim/economy'
 import { entities, productSummary } from './accountData'
 import { date, events, FlagName, names, planets } from './common'
-import { pageSize, usePages } from './Pages'
+import { usePages } from './Pages'
 import { Part } from './Part'
 import { MetricPicker } from './MetricPicker'
 import './worldStats.css'
@@ -191,11 +192,13 @@ function Shares({
   if (total <= 0 || data.some((d) => d.value < 0)) return null
   let end = 0
   const stops: string[] = []
-  for (const { id, value } of data) {
+  const limit = countryLimit(w)
+  for (const { id, value } of data.slice(0, limit)) {
     const start = end
     end += (100 * value) / total
     stops.push(w.factions[id].color + ' ' + start + '% ' + end + '%')
   }
+  if (data.length > limit) stops.push('#5b6f83 ' + end + '% 100%')
   const ring = stops.join(',')
   return (
     <div className="wsShare">
@@ -210,18 +213,18 @@ function Shares({
         </span>
       </div>
       <div className="wsTop">
-        {data.slice(0, 4).map((d) => (
+        {data.slice(0, limit).map((d) => (
           <button key={d.id} onClick={() => goNation(d.id)}>
             <FlagName f={w.factions[d.id]} />
             <b>{((d.value / total) * 100).toFixed(1)}%</b>
           </button>
         ))}
-        {data.length > 4 && (
+        {data.length > limit && (
           <span>
             その他{' '}
             <b>
               {(
-                (100 * data.slice(4).reduce((v, d) => v + d.value, 0)) /
+                (100 * data.slice(limit).reduce((v, d) => v + d.value, 0)) /
                 total
               ).toFixed(1)}
               %
@@ -354,9 +357,15 @@ function Leaderboard({
   const {
     rows: paged,
     page,
+    size,
     pager,
-  } = usePages(sorted, (nation ? '国家' : '天体') + 'の順位', index)
-  const selected = short ? sorted.slice(0, 5) : paged
+  } = usePages(
+    sorted,
+    (nation ? '国家' : '天体') + 'の順位',
+    index,
+    nation ? countryLimit(w) : undefined,
+  )
+  const selected = short ? sorted.slice(0, nation ? countryLimit(w) : 5) : paged
   const unit =
     index === 0 ? '人' : index === 4 ? '拠点' : index === 5 ? ' / 日' : ' Cr'
   return (
@@ -377,7 +386,7 @@ function Leaderboard({
             key={row.id}
             onClick={() => (nation ? goNation : goBody)(row.id)}
           >
-            <small>{value == null ? '―' : page * pageSize + i + 1}</small>
+            <small>{value == null ? '―' : page * size + i + 1}</small>
             {nation ? (
               <FlagName f={w.factions[row.id]} />
             ) : (
@@ -971,7 +980,7 @@ function Relations({
     [w],
   )
   const records = usePages(rows, '記録', filter)
-  const nations = usePages(factions, '国家')
+  const nations = usePages(factions, '国家', '', countryLimit(w))
   const wars = usePages(w.wars, '戦争')
   const nation = (id: string) =>
     w.factions[id] && (

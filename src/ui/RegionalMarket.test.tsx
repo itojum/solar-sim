@@ -61,7 +61,10 @@ it('links the country and body breakdowns to one market with a separate chart an
     body: 'earth',
   })
   expect(show(save, country)).toContain('地球の地域市場を開く')
-  expect(show(save, body)).toContain('日本の地域市場を開く')
+  const regions = show(save, body)
+  expect(regions).toContain('国の次のページ')
+  expect(regions).toContain('の地域市場を開く')
+  expect(regions.match(/の地域市場を開く/g)).toHaveLength(4)
   const detail = visit(country, { page: '地域市場' })
   const html = show(save, detail)
   expect(html).toContain('地上の共有在庫と取引')

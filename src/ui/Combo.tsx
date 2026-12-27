@@ -30,6 +30,7 @@ type Props = {
   'aria-label'?: string
   'aria-labelledby'?: string
   'aria-describedby'?: string
+  searchLimit?: number
   inline?: boolean
   // Shown while closed when the choice itself is already on screen.
   closedLabel?: string
@@ -63,6 +64,7 @@ export function Combo({
   placeholder = '入力して検索',
   className = '',
   style,
+  searchLimit,
   inline = false,
   icon,
   closedLabel,
@@ -79,8 +81,11 @@ export function Combo({
   const items = useMemo(() => comboItems(children), [children])
   const selected =
     items.find((x) => x.value === String(value)) ??
-    (!inline ? items[0] : undefined)
-  const visible = open ? searchCombo(items, query) : []
+    (!inline && !searchLimit ? items[0] : undefined)
+  const awaitingInput = searchLimit != null && !query.trim()
+  const matches = open && !awaitingInput ? searchCombo(items, query) : []
+  const narrow = searchLimit != null && matches.length > searchLimit
+  const visible = narrow ? [] : matches
   const enabled = visible.filter((x) => !x.disabled)
   const active =
     enabled.find(
@@ -204,7 +209,11 @@ export function Combo({
     >
       {!visible.length && (
         <div className="comboEmpty" role="status">
-          候補がありません
+          {awaitingInput
+            ? '国名を入力してください'
+            : narrow
+              ? '国名をさらに絞り込んでください'
+              : '候補がありません'}
         </div>
       )}
       {visible.map((item, i) => (

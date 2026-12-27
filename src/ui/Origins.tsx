@@ -1,3 +1,4 @@
+import { countryLimit } from './countryLimit'
 import { useMemo, useState } from 'react'
 import type { Base, World } from '../sim/types'
 import { consumedFrom } from '../sim/origins'
@@ -82,10 +83,16 @@ export function Origins({
     ...r,
     rank: i + 1,
   }))
-  const { rows: shown, pager } = usePages(ranked, '生産国', item)
+  const limit = countryLimit(world)
+  const { rows: shown, pager } = usePages(
+    ranked,
+    '生産国',
+    item,
+    Math.max(1, limit - (nation ? 1 : 0)),
+  )
   const own = nation ? world.factions[nation] : undefined
   const listed =
-    own && !shown.some((r) => r.f.id === own.id)
+    own && shown.length < limit && !shown.some((r) => r.f.id === own.id)
       ? [
           ...shown,
           ranked.find((r) => r.f.id === own.id) ?? {
@@ -102,9 +109,13 @@ export function Origins({
     pos += share * 100
     return color + ' ' + start + '% ' + pos + '%'
   }
-  const stops = rows.map((r) => slice(r.f.color, r.share))
+  const stops = listed
+    .filter((r) => r.share > 0)
+    .map((r) => slice(r.f.color, r.share))
+  const rest = 1 - pos / 100 - unknown / total
+  if (rest > 1e-10) stops.push(slice('#899aac', rest))
   if (unknown > 0) stops.push(slice(grey, unknown / total))
-  const active = rows.find((r) => r.f.id === focus)
+  const active = listed.find((r) => r.f.id === focus)
   const hover = (id: string) => ({
     tabIndex: 0,
     onFocus: () => set(id),
@@ -139,7 +150,8 @@ export function Origins({
             aria-label={
               name +
               'の消費量の生産国別構成比 ' +
-              rows.map((r) => r.f.name + pct(r.share)).join('、')
+              listed.map((r) => r.f.name + pct(r.share)).join('、') +
+              (rest > 1e-10 ? '、その他' + pct(rest) : '')
             }
             style={{ background: 'conic-gradient(' + stops.join(',') + ')' }}
           >
@@ -151,6 +163,7 @@ export function Origins({
           </div>
           <div className="producerRows originRows">
             {pager}
+            {rest > 1e-10 && <small>ページ外の国 {pct(rest)}</small>}
             <table>
               <thead>
                 <tr>

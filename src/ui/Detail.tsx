@@ -1,3 +1,5 @@
+import { countryLimit } from './countryLimit'
+import { usePages } from './Pages'
 import { publicLevel } from '../sim/basicCatalog'
 import { asteroids } from '../data/asteroids'
 import { Movement, Biography } from './Observation'
@@ -474,6 +476,23 @@ export function Detail({
   const [person, select] = useState('')
   const [nation, setNation] = useState('')
   const [topic, setTopic] = useState<{ fid: string; field: Tech }>()
+  const limit = countryLimit(w)
+  const living =
+    tab === 2 ? Object.values(w.factions).filter((x) => !x.mergedInto) : []
+  const directory = usePages(
+    living.sort((a, b) => (b.accounts?.gdp ?? 0) - (a.accounts?.gdp ?? 0)),
+    '国家一覧',
+    body,
+    limit,
+  )
+  const relations = usePages(
+    tab === 2
+      ? Object.values(w.factions).filter((x) => !x.mergedInto && x.id !== fid)
+      : [],
+    '外交関係',
+    fid,
+    limit,
+  )
   const reading = topic?.fid === fid && tab === 2 ? topic.field : undefined
   const selector = (
     <Combo
@@ -566,6 +585,8 @@ export function Detail({
   const fs = Array.from(counts, ([id, n]) => ({ f: w.factions[id], n })).sort(
     (a, b) => b.n - a.n,
   )
+  const top = fs.slice(0, limit)
+  const rest = fs.slice(limit)
   const f = w.factions[fid]?.mergedInto ? undefined : w.factions[fid]
   const uninhabited = !active.length
   const giant = environments[body]?.medium === 'gas'
@@ -724,7 +745,7 @@ export function Detail({
                 {fs.filter(({ f }) => f.parentId).length}か国
               </small>
               <div className="shares">
-                {fs.map(({ f, n }) => (
+                {top.map(({ f, n }) => (
                   <i
                     key={f.id}
                     style={{
@@ -733,8 +754,21 @@ export function Detail({
                     }}
                   />
                 ))}
+                {!!rest.length && (
+                  <i
+                    style={{
+                      width:
+                        (total
+                          ? rest.reduce((sum, x) => sum + x.n, 0) / total
+                          : rest.length / fs.length) *
+                          100 +
+                        '%',
+                      background: '#5b6f83',
+                    }}
+                  />
+                )}
               </div>
-              {fs.map(({ f, n }) => (
+              {top.map(({ f, n }) => (
                 <button
                   key={f.id}
                   className="factionRow"
@@ -751,6 +785,7 @@ export function Detail({
                   <ChevronRight />
                 </button>
               ))}
+              {!!rest.length && <small>その他 {rest.length}か国</small>}
             </>
           ) : (
             <>
@@ -856,8 +891,8 @@ export function Detail({
                 <Flag />
                 国家一覧<span>名目GDPの大きい順</span>
               </h3>
-              {Object.values(w.factions)
-                .filter((x) => !x.mergedInto)
+              {directory.pager}
+              {directory.rows
                 .map((x) => ({
                   x,
                   bases: Object.values(w.bases).filter(
@@ -868,7 +903,6 @@ export function Detail({
                     (a) => a.attacker === x.id || a.defender === x.id,
                   ),
                 }))
-                .sort((a, b) => (b.gdp ?? 0) - (a.gdp ?? 0))
                 .map(({ x, bases, gdp, war }) => (
                   <button
                     key={x.id}
@@ -1024,39 +1058,34 @@ export function Detail({
                 <Network />
                 外交関係<span>友好度（−100〜+100）</span>
               </h3>
-              {Object.values(w.factions)
-                .filter((x) => x !== f && !x.mergedInto)
-                .map((x) => (
-                  <button
-                    className="factionRow"
-                    key={x.id}
-                    onClick={() => findFaction(x.id)}
-                  >
-                    <FlagName f={x} />
-                    <time>
-                      {w.wars.some(
-                        (a) =>
-                          [a.attacker, a.defender].includes(x.id) &&
-                          [a.attacker, a.defender].includes(f.id),
-                      )
-                        ? '交戦中'
-                        : (() => {
-                            const v = Math.round(
-                              w.relations[relationKey(f.id, x.id)] ?? 0,
-                            )
-                            return (
-                              (v >= 40
-                                ? '友好 '
-                                : v <= -40
-                                  ? '険悪 '
-                                  : '中立 ') +
-                              (v > 0 ? '+' : v < 0 ? '−' : '') +
-                              Math.abs(v)
-                            )
-                          })()}
-                    </time>
-                  </button>
-                ))}
+              {relations.pager}
+              {relations.rows.map((x) => (
+                <button
+                  className="factionRow"
+                  key={x.id}
+                  onClick={() => findFaction(x.id)}
+                >
+                  <FlagName f={x} />
+                  <time>
+                    {w.wars.some(
+                      (a) =>
+                        [a.attacker, a.defender].includes(x.id) &&
+                        [a.attacker, a.defender].includes(f.id),
+                    )
+                      ? '交戦中'
+                      : (() => {
+                          const v = Math.round(
+                            w.relations[relationKey(f.id, x.id)] ?? 0,
+                          )
+                          return (
+                            (v >= 40 ? '友好 ' : v <= -40 ? '険悪 ' : '中立 ') +
+                            (v > 0 ? '+' : v < 0 ? '−' : '') +
+                            Math.abs(v)
+                          )
+                        })()}
+                  </time>
+                </button>
+              ))}
             </>
           ))}
         {tab === 3 && (

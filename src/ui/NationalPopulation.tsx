@@ -1,3 +1,4 @@
+import { useCountryComparison } from './CountryComparison'
 import { useMemo, useState } from 'react'
 import { LineChart, type Line } from './LineChart'
 import { MetricPicker } from './MetricPicker'
@@ -59,28 +60,12 @@ export function populationComparison(series: Sample[], metric: number) {
 }
 export function NationalPopulation({ save }: { save: Save }) {
   const [metric, change] = useState(0)
-  const [selected, pick] = useState<string[]>()
+  const { countries, picker, remove } = useCountryComparison(save.world)
   const [hover, inspect] = useState<number>()
   const rows = useMemo(
     () => populationComparison(save.series, metric),
     [save.series, metric],
   )
-  const factions = save.world.factions
-  const list = useMemo(() => Object.values(factions), [factions])
-  const current = useMemo(
-    () => list.filter((f) => !f.mergedInto).map((f) => f.id),
-    [list],
-  )
-  const ids = useMemo(
-    () =>
-      selected ??
-      list
-        .filter((f) => !f.parentId)
-        .slice(0, 8)
-        .map((f) => f.id),
-    [list, selected],
-  )
-  const everyone = selected?.join() === current.join()
   const point = rows[hover ?? -1] ?? rows.at(-1)
   const format = (n?: number) =>
     n == null
@@ -91,36 +76,22 @@ export function NationalPopulation({ save }: { save: Save }) {
   const { days, lines } = useMemo(
     () => ({
       days: rows.map((r) => r.day),
-      lines: ids.map<Line>((id) => ({
+      lines: countries.map<Line>(({ id, name, color }) => ({
         key: id,
-        name: factions[id]?.name,
-        label: factions[id]?.name,
-        color: factions[id]?.color,
+        name,
+        label: name,
+        color,
         values: rows.map((r) => r.values[id] ?? null),
       })),
     }),
-    [rows, ids, factions],
+    [rows, countries],
   )
   const suffix = !metric ? '' : metric === 7 || metric === 8 ? '年' : '‰'
   return (
     <section className="rs">
       <div className="an-tools chartTools">
         <MetricPicker labels={labels} value={metric} onChange={change} />
-        <div className="an-switch" role="group" aria-label="比較する国">
-          <button aria-pressed={!selected} onClick={() => pick(undefined)}>
-            初期国
-          </button>
-          <button aria-pressed={everyone} onClick={() => pick(current)}>
-            現存国
-          </button>
-          <button
-            aria-pressed={!!selected && !everyone}
-            title="凡例の国名で選びます"
-            onClick={() => pick([])}
-          >
-            選んだ国
-          </button>
-        </div>
+        {picker}
       </div>
       <LineChart
         title={'国別の' + labels[metric]}
@@ -136,34 +107,28 @@ export function NationalPopulation({ save }: { save: Save }) {
           metric && metric < 7 ? '最初の12期は率を算出できません' : undefined
         }
         waiting={
-          ids.length
+          countries.length
             ? '決算記録を収集中です。率の比較には12期分の記録が必要です。'
             : '比較する国を選択してください。'
         }
         legend={
           <div className="populationKey">
-            {list.map((f) => (
+            {countries.map((f) => (
               <button
                 key={f.id}
-                aria-pressed={ids.includes(f.id)}
-                onClick={() =>
-                  pick(
-                    ids.includes(f.id)
-                      ? ids.filter((x) => x !== f.id)
-                      : [...ids, f.id],
-                  )
-                }
+                aria-pressed
+                title="比較から外す"
+                onClick={() => remove(f.id)}
               >
                 <i className="keyLine" style={{ background: f.color }} />
-                <FlagName f={f} />
-                <b>{format(point?.values[f.id])}</b>
+                <FlagName f={f} /> ×<b>{format(point?.values[f.id])}</b>
               </button>
             ))}
           </div>
         }
       />
       <small>
-        国名で表示を切り替えます。寿命と年齢調整死亡率は各拠点の推計を人口で加重平均します。移動・出生・死亡の各率は直近360日の人数を決算時人口1,000人あたりで表示。転入・転出には国内の拠点間移動、入植、避難を含みます。合併や独立でも所属人口は変化します。記録のない期間は空白です。
+        国名を検索して追加し、凡例の国名で比較から外します。寿命と年齢調整死亡率は各拠点の推計を人口で加重平均します。移動・出生・死亡の各率は直近360日の人数を決算時人口1,000人あたりで表示。転入・転出には国内の拠点間移動、入植、避難を含みます。合併や独立でも所属人口は変化します。記録のない期間は空白です。
       </small>
     </section>
   )
