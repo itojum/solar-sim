@@ -374,3 +374,32 @@ it('states the size of every operation as one level', () => {
   expect(level(farm.type)).toBe(2 + 29)
   expect(levelText(12)).toBe('Lv.12')
 })
+
+it('shows merchant activity, payroll and borrowing separately from the mine', () => {
+  const { world, b } = fixture()
+  b.businesses!.商社 = { ...b.businesses!.製鋼所, payroll: 9, disbursed: 8 }
+  const last = {
+    imports: 3,
+    exports: 4,
+    purchases: 5,
+    sales: 6,
+    rent: 1,
+    advances: -2,
+  }
+  b.office = { posts: 2, idle: 0, current: { ...last }, last }
+  const row = enterpriseLedger(world, [b]).rows.find(
+    (row) => row.name === '商社',
+  )!
+  const html = renderToStaticMarkup(
+    <BusinessDetail row={row} world={world} back={noop} />,
+  )
+  for (const label of [
+    '鉱山仕入れ（月）',
+    '前受金純増減（月）',
+    '出荷待ち在庫',
+    '仕入れ借入残高',
+    '実支給額',
+    '商社口座',
+  ])
+    expect(html).toContain(label)
+})

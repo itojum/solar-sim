@@ -571,6 +571,7 @@ function bridgePayroll(
 export function coverInventoryPayroll(b: Base, f: Faction) {
   if (!f.bank || b.unmanned || b.blockade) return
   for (const name in b.businesses) {
+    if (name === '商社') continue // Uses the port cash account and purchase loan.
     const x = b.businesses[name]
     if (
       !x.payroll ||
@@ -596,6 +597,7 @@ export function workout(w: World, b: Base) {
   if (b.status === 'abandoned') return
   const f = w.factions[b.ownerId]
   for (const name in b.businesses) {
+    if (name === '商社') continue // Uses the port cash account and purchase loan.
     const x = b.businesses[name]
     if (!x.arrears) continue
     if (x.state === '閉鎖') {
@@ -663,6 +665,7 @@ function proposal(w: World, b: Base, funded: Set<string>) {
     best = 0,
     amount = 0
   for (const name in b.businesses) {
+    if (name === '商社') continue // Uses the port cash account and purchase loan.
     const x = b.businesses?.[name]
     if (
       !x ||

@@ -596,3 +596,23 @@ it('returns the advance for merchant cargo to the second port on cancellation', 
   expect(x.reserves).toBe(100)
   expect(bank.book[0].merchant).toBe(0)
 })
+
+it('scales scheduled ore purchases by the staff actually hired', () => {
+  const { w, from, x } = warehouse()
+  from.office = {
+    posts: 4,
+    idle: 0,
+    current: {
+      sales: 0,
+      imports: 0,
+      exports: 0,
+      advances: 0,
+      purchases: 0,
+      rent: 0,
+    },
+  }
+  from.businesses!.商社 = { ...x, jobs: 4, workers: 2 }
+  buyForExport(w)
+  expect(from.oreLots?.[9]?.quantity).toBe(6.25)
+  expect(from.office.current.purchases).toBe(62.5)
+})

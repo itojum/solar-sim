@@ -1,3 +1,4 @@
+import { merchantFlow, procurementShare } from './merchantOffice'
 import { financePurchase, purchaseRoom, settlePurchaseLoan } from './credit'
 import { cargoMonths } from './exports'
 import { factoryFor, mineProduct } from './factories'
@@ -42,6 +43,7 @@ export function payMine(
   applied = 0,
 ) {
   const s = b.enterpriseStock!
+  merchantFlow(b).purchases += value
   const cost = s.value[i] * (quantity / s.quantity[i])
   s.value[i] -= cost
   s.quantity[i] -= quantity
@@ -227,8 +229,7 @@ export function buyForExport(w: World) {
       const free = Math.min(
         room,
         availableOre(b, i) - (x.customerFunds ?? 0) / p.price[i],
-        deal.monthly,
-        demand,
+        Math.min(deal.monthly, demand) * procurementShare(b),
       )
       const ask = free * deal.price
       if (!(ask > 0)) continue

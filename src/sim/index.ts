@@ -1,3 +1,4 @@
+import { planOffice } from './merchantOffice'
 import { groundArrivals } from './ground'
 import { baseIndex } from './baseIndex'
 import { reviewCycle, reviewNow } from './rotation'
@@ -182,6 +183,7 @@ function finishDay(w: World, slot: number, cycle: number) {
   advanceTravel(w, passengers)
   if (!slot) {
     updateMarkets(w)
+    for (const b of baseIndex(w).all) planOffice(b, w.day)
     productionMonth(w, cycle)
     for (const id in w.bases) {
       const b = w.bases[id]
