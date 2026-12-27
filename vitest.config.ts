@@ -25,7 +25,7 @@ export default defineConfig({
   plugins: [react()],
   test: {
     setupFiles: ['src/test/worlds.ts'],
-    // 20都市の世界を初期化・複製して進行する試験はCIで5秒を超えることがある。
+    // 40都市の世界を初期化・複製して進行する試験はCIで5秒を超えることがある。
     testTimeout: 15_000,
     // 既定はコア数−1。全コアを使う。
     maxWorkers: availableParallelism(),
