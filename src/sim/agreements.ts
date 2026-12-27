@@ -1,6 +1,7 @@
 import type { Base, Ship, World } from './types'
 import { tariff } from './tariff'
-import { lineDemand, lineKey } from './lines'
+import { cancelDeposit, reserveLot, type PaymentTerms } from './prepayments'
+import { credit, lineDemand, lineKey } from './lines'
 
 export type Agreement = {
   from: string
@@ -14,6 +15,8 @@ export type Agreement = {
   interval: number
   quantity: number
   unitPrice: number
+  payment?: PaymentTerms
+  deposit?: number
   ordered: number
   delivered: number
   inTransit: number
@@ -66,6 +69,7 @@ export function placeOrder(
   quantity: number,
   price: number,
   shipment?: Pick<Ship, 'agreement'> | 'spot',
+  payment?: PaymentTerms,
 ) {
   const key = lineKey(from, to, item)
   const old = w.agreements?.[key]
@@ -97,6 +101,7 @@ export function placeOrder(
     reason: '初回受注',
   })
   if (!old) indexes.get(books)?.set(key, a)
+  if (payment || a.reprice) a.payment = payment
   confirmOrder(w, a, quantity, price, demand, interval)
   if (ship) {
     a.inTransit += quantity
@@ -168,6 +173,7 @@ export function acceptOrder(
 }
 
 function end(w: World, key: string, a: Agreement, reason: string) {
+  cancelDeposit(w, a)
   a.state = '終了'
   a.reason = reason
   a.ended = w.day
@@ -227,8 +233,8 @@ export function dueAgreements(w: World) {
   return local
 }
 
-// Record future factory orders, never credits, output or virtual inventory.
-export function ordersByPort(w: World) {
+// Reserve buyer credit for one future lot without booking output or a sale.
+export function ordersByPort(w: World, locked = new Map<string, number>()) {
   for (const id in w.bases) w.bases[id].supplyOrders?.fill(0)
   if (!w.agreements) return
   for (const [key, a] of entries(w.agreements)) {
@@ -250,6 +256,12 @@ export function ordersByPort(w: World) {
         continue
       }
     }
+    if (w.lines?.[key]) {
+      const used = locked.get(a.buyer) ?? 0
+      const added = reserveLot(w, a, credit(w, to) - used)
+      if (added === undefined) continue
+      if (added) locked.set(a.buyer, used + added)
+    } else cancelDeposit(w, a)
     if (a.misses > 1 || from.blockade || to.blockade || a.reprice) continue
     const demand = lineDemand(to, a.item)
     if (!demand) continue

@@ -498,7 +498,17 @@ test('reports agreements by actual endpoint or contracting nation and allows the
     reason: '荷受け済み',
   }
   world.agreements = {
-    a: agreement,
+    a: {
+      ...agreement,
+      deposit: 50,
+      payment: {
+        seller: 1,
+        buyer: -1,
+        deposit: 45,
+        loading: 40,
+        acceptance: 15,
+      },
+    },
     b: { ...agreement, state: '保留', reason: '封鎖中' },
     c: { ...agreement, state: '終了', reason: '満期' },
   }
@@ -526,6 +536,10 @@ test('reports agreements by actual endpoint or contracting nation and allows the
   for (const v of [
     '貿易額の概要',
     '供給契約一覧',
+    '45% / 40% / 15%',
+    '次便前金 100 Cr',
+    '売り手 信用良好',
+    '買い手 要注意',
     '契約単価',
     '50<small>Cr',
     '封鎖中',
