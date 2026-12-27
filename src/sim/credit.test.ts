@@ -1,3 +1,4 @@
+import { material } from './materialId'
 import { expect, it } from 'vitest'
 import { createWorld, step } from './index'
 import {
@@ -141,6 +142,7 @@ it('lends idle institutional cash without creating money and pays it back', () =
     g.savings = g.spent * 3.02
     g.reserveTarget = g.savings
   }
+  b.plant!.stock[material] = 1e12
   // Leave the bank short, so that the mortgage needs outside funds.
   bank.deposits = bank.cash
   bank.cash *= 2

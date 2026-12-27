@@ -1,3 +1,4 @@
+import { systemScope, operatorPremium, toolsAt } from './workstations'
 import { serviceProductivity } from './serviceProductivity'
 import { localClients, remoteClients, type ClientFlow } from './clientServices'
 import { clearOffices, remoteRate } from './businessOffice'
@@ -166,13 +167,20 @@ export function prepareServices(b: Base) {
       ((1 + qualityGain[i]) ** proficiency -
         1 +
         (0.35 * expansion) / (1 + expansion))
-    m.quality = 1 + upgrade
+    // Above standard, networked systems support richer tasks. Older
+    // systems need more staff time per ordinary visit (see visits).
+    const tools = toolsAt(b, name)
+    m.quality = (1 + upgrade) * (1 + takeUp * (systemScope(tools) - 1))
     // Recover pay at normal staffing and the 12% spent on supplies. Goods
     // prices matter only through wages. Idle or missing staff do not count.
     // A site with no one of working age has no shifts to go by.
     const hours = b.businesses?.[name]?.hours || 40
     const seats = visits(b, name, m.quality, hours)
-    const cost = (wage || baseWage * cpi) / seats / (1 - supplies)
+    const scope = tools < 1 ? tools : m.quality
+    const cost =
+      (wage || baseWage * cpi * operatorPremium(b, name, scope)) /
+      seats /
+      (1 - supplies)
     // Personal services cannot recruit remotely. A premium is only affordable
     // where there is disposable income and pay exceeds the indexed wage.
     const localPremium =
@@ -240,19 +248,22 @@ export function prepareServices(b: Base) {
 }
 // Standard visits one full-time worker delivers in a period.
 function visits(b: Base, name: Service, quality: number, hours: number) {
-  const complexity = 1 + 0.37 * Math.log(quality)
+  const complexity = 1 + 0.2 * Math.log(quality)
   const specialist =
     name === '医療' || name === '介護' ? 'medicine' : 'navigation'
   const skill = (b.equipment?.[name]?.levels[specialist] ?? 1) - 1
   return (
-    ((((((baseWage / unitPrice[name]) * 1.29 * hours) / 40) *
-      (name === '医療' ? 1 + 0.52 * medicalEfficiency(b) : 1 + 0.025 * skill)) /
-      staffingRatio(name, methodAutomation(b, name, 1))) *
-      retrofitRate(b, name) *
-      (1 / (1 - (b.businesses?.[name]?.robots?.share ?? 0))) *
-      (1 + (b.businesses?.[name]?.expansion ?? 0)) *
+    (Math.min(1, toolsAt(b, name)) *
       serviceProductivity(b.businesses?.[name]?.serviceCoverage) *
-      (1 + 0.4 * (b.households?.spillover ?? 0))) /
+      ((((((baseWage / unitPrice[name]) * 1.29 * hours) / 40) *
+        (name === '医療'
+          ? 1 + 0.52 * medicalEfficiency(b)
+          : 1 + 0.025 * skill)) /
+        staffingRatio(name, methodAutomation(b, name, 1))) *
+        retrofitRate(b, name) *
+        (1 / (1 - (b.businesses?.[name]?.robots?.share ?? 0))) *
+        (1 + (b.businesses?.[name]?.expansion ?? 0)) *
+        (1 + 0.4 * (b.households?.spillover ?? 0)))) /
     complexity
   )
 }
@@ -270,7 +281,7 @@ export function serviceWork(
   // as orders. A change of prices alone cannot create capacity.
   const price = m?.price || (reference * unitPrice[name]) / baseWage
   const output = Math.max(1e-9, price * visits(b, name, m?.quality ?? 1, hours))
-  return { demand, output }
+  return { demand, output, wageBudget: output * (1 - supplies) }
 }
 function allocate(b: Base) {
   b.serviceSales = 0

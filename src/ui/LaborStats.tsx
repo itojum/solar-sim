@@ -113,6 +113,15 @@ export function LaborStats({ save, bases, id, part }: Props) {
   const [view, pick] = useState(0)
   const rate = world.usdPerCr ?? 1
   const latest = laborTotals(bases)
+  let farmers: number | null = 0
+  for (const b of bases) {
+    if (b.status === 'abandoned' || b.unmanned || !b.labor) continue
+    if (b.labor.periodFarmWorkers === null) {
+      farmers = null
+      break
+    }
+    farmers += b.labor.periodFarmWorkers ?? b.businesses?.農場?.workers ?? 0
+  }
   const current =
     latest &&
     laborMetrics([
@@ -216,10 +225,20 @@ export function LaborStats({ save, bases, id, part }: Props) {
                 </div>
               )
             })}
+            <div>
+              <span>農業就業率</span>
+              <b>
+                {percentPoints(
+                  current?.employed && farmers != null
+                    ? (100 * farmers) / current.employed
+                    : null,
+                )}
+              </b>
+            </div>
           </div>
           {current && (
             <Note>
-              雇用者数と失業者数は採用・解雇を反映した人数です。失業率は失業者数を労働人口で割り、人数は集計後に整数に丸めます。平均表示では各期の人数を平均します。平均月給は給与総額を給与受取人数で割った金額、手取りは所得税と医療保険料を差し引いた額です。
+              雇用者数と失業者数は採用・解雇を反映した人数です。失業率は失業者数を労働人口で割り、人数は集計後に整数に丸めます。農業就業率は雇用者数に占める農場の従業員の割合です。平均表示では各期の人数を平均します。平均月給は給与総額を給与受取人数で割った金額、手取りは所得税と医療保険料を差し引いた額です。
               {!!current.unemployed &&
                 current.unemployment != null &&
                 current.unemployment < 0.01 && (

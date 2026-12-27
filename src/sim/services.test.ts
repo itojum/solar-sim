@@ -119,7 +119,11 @@ it('prices visits from the pay they take, not from the price of goods', () => {
 })
 it('covers payroll and supplies at normal staffing', () => {
   const b = staffed()
-  for (let i = 0; i < 60; i++) prepareServices(b)
+  for (let i = 0; i < 60; i++) {
+    // Full staffing means no outstanding queue or shortage surcharge.
+    for (const m of Object.values(b.serviceMarket!)) m.served = m.orders
+    prepareServices(b)
+  }
   for (const name of services) {
     const x = b.businesses![name],
       m = b.serviceMarket![name]

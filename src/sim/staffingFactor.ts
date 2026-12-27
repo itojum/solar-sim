@@ -1,3 +1,4 @@
+import { throughputAt } from './workstations'
 import { serviceProductivity } from './serviceProductivity'
 import { efficiencyGrade } from '../data/efficiency'
 import { pitShare } from './pitLines'
@@ -23,6 +24,7 @@ export function laborEfficiency(b: Base, name: string, line?: ProductionLine) {
     Math.min(x.workers, x.trainedLimit ?? Infinity) / x.openings,
   )
   return (
+    throughputAt(b, name) *
     lines *
     serviceProductivity(x.serviceCoverage) *
     (1 - (x.strike ?? 0)) *

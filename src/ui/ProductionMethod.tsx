@@ -1,3 +1,10 @@
+import {
+  farmTools,
+  officeSystems,
+  workstations,
+  toolsAt,
+  systemScope,
+} from '../sim/workstations'
 import { efficiencyLabel } from '../data/efficiency'
 import { grade } from '../sim/quality'
 import { factoryItems } from '../sim/factories'
@@ -25,6 +32,8 @@ export function ProductionMethod({
 }) {
   const x = b.equipment?.[name],
     active = methodTech(b, name, f)
+  const tools = toolsAt(b, name)
+  const premium = name !== '農場' && !b.factories?.includes(name) && tools > 1
   const proposal = x?.trial ?? x?.offer
   return (
     <section className="methodPanel" aria-label="導入方式と設備更新">
@@ -38,6 +47,33 @@ export function ProductionMethod({
           <small>最終更新 {date(x.commissioned)}</small>
         )}
       </div>
+      {x?.tools != null && (
+        <div className="methodQuote">
+          <span>
+            作業設備　
+            <b>
+              {
+                (name === '農場'
+                  ? farmTools
+                  : b.factories?.includes(name)
+                    ? workstations
+                    : officeSystems)[x.tools]
+              }
+            </b>
+          </span>
+          <span>
+            {name === '農場'
+              ? '1人当たり耕作面積'
+              : b.factories?.includes(name)
+                ? '加工能力'
+                : premium
+                  ? '設備による品質倍率の上限'
+                  : '業務処理能力'}
+            （標準比）　
+            <b>{Math.round(100 * (premium ? systemScope(tools) : tools))}%</b>
+          </span>
+        </div>
+      )}
       {b.factories?.includes(name) && (
         <>
           <div className="methodQuote">

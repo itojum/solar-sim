@@ -181,3 +181,9 @@
 関連コード: `src/data/technology.ts`、`src/data/engineering.ts`、`src/sim/technology.ts`、`src/sim/localTech.ts`、`src/sim/methods.ts`、`src/sim/projects.ts`
 
 実装メモ: [250技術](../technology-250.md)、[研究の維持](../markets-research-institutions.md)、[植民地の技術移転](../localTech.md)、[効率レベル](../efficiency-levels.md)、[国柄と研究](../research-character.md)、[他国の支援](../research-aid.md)、[環境事業](../energy-projects.md)
+
+### 作業設備の世代
+
+地域シナリオでは加工機と業務システムの初期世代が異なる。研究水準とは別に各施設が保持し、自動化改修の完了で1段階ずつ更新する。高度な機能には電力と保守が必要。加工機は作業者の生産力、旧式の業務システムは対応件数を制限する。高度な業務システムでは標準を超える機能を組み合わせる。設備による品質倍率の上限は1に標準超過分の二乗を加えた値（最大10倍）。実際に使う割合は顧客の支払余力で決まる。[世代と対象業種](../regional-gdp127.md)。
+
+農場の手耕、畜力耕作、小型農機、大型農機、精密農業、自動農機の順に1人が耕せる面積が変わる。同じ農地を耕す求人は面積比に反比例し、人員の充足率は収穫量に作用する。計算は[農機と就業者数](../regional-gdp127.md#農機と就業者数)を参照。

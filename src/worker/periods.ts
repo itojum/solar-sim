@@ -22,6 +22,8 @@ const book = [
   // Append only: saved closings are read by position.
   'tradeOutput',
   'tradeInputs',
+  'services',
+  'knowledge',
 ] as const
 const flows = [
   'income',
@@ -201,7 +203,11 @@ export function captureClosing(w: World) {
     }
     if (b.insurance)
       rows['insurance:' + id] = [b.insurance.premiums, b.insurance.payouts]
-    if (b.labor) rows['l' + id] = pick(b.labor, staff)
+    if (b.labor) {
+      const row = pick(b.labor, staff)
+      row.push(b.businesses?.農場?.workers ?? 0)
+      rows['l' + id] = row
+    }
     for (const name in b.businesses) {
       const x = b.businesses[name]
       if (x.state !== '閉鎖') rows[id + ':' + name] = pick(x, workshop)
@@ -231,9 +237,14 @@ export function summarize(closes: Closing[]): PeriodReport {
         continue
       }
       if (!row) break
-      // Older saves lack the payroll denominator. Never mix a partial
+      // Older saves lack sector detail or the payroll denominator. Never mix a partial
       // payroll window with a full period of tax receipts.
-      if (key[0] === 'f' && !key.includes(':') && row.length < sums.length)
+      if (
+        (key.startsWith('lb') ||
+          key[0] === 'a' ||
+          (key[0] === 'f' && !key.includes(':'))) &&
+        row.length < sums.length
+      )
         sums.length = row.length
       n++
       for (let j = 0; j < sums.length; j++) sums[j] += row[j] ?? 0
@@ -247,6 +258,12 @@ export function averagedWorld(w: World, { mean: r }: PeriodReport): World {
   function ledger(id: string, a: Accounts): Accounts {
     return {
       ...patch(a, book, r['a' + id]),
+      ...(r['a' + id]?.length < book.length
+        ? {
+            services: undefined,
+            knowledge: undefined,
+          }
+        : {}),
       cpi: r['c' + id]?.[0] ?? a.cpi,
       incoming: r['i' + id] ?? a.incoming,
       outgoing: r['o' + id] ?? a.outgoing,
@@ -336,6 +353,7 @@ export function averagedWorld(w: World, { mean: r }: PeriodReport): World {
       }
     if (b.labor) {
       const l = { ...patch(b.labor, staff, r['l' + id]) }
+      if (r['l' + id]) l.periodFarmWorkers = r['l' + id][staff.length] ?? null
       l.unemployment = l.force ? l.unemployed / l.force : 0
       b.labor = l
     }

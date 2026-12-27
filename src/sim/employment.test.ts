@@ -73,6 +73,8 @@ it('shares credentials across professional facilities and keeps general jobs acc
     if (name !== '大学' && name !== '研究所') total += x.specialists ?? 0
   expect(total).toBeLessThanOrEqual(b.academy!.engineers)
   b.academy!.engineers = 0
+  // No graduates from the previous close may replenish this empty pool.
+  b.serviceMarket!['教育・職業訓練'].served = 0
   recruit(b, 1)
   expect(b.businesses!.医療.specialists).toBe(0)
   expect(b.businesses!.医療.hired).toBe(0)

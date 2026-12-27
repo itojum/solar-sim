@@ -407,6 +407,7 @@ export function layOutEquipment(x: Equipment): Equipment {
     trial: x.trial,
     offer: x.offer,
     commissioned: x.commissioned,
+    tools: x.tools,
     cluster: x.cluster,
   }
   return full

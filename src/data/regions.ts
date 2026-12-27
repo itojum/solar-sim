@@ -1,3 +1,4 @@
+import type { ToolLevel } from '../sim/workstations'
 import type { Resource, Tech } from '../sim/types'
 
 // Scenario weights in millions. Each city represents a wider catchment.
@@ -9,6 +10,8 @@ export type City = {
 }
 type Region = {
   color: string
+  // Scenario assumptions for installed equipment, not national research.
+  tools: [manufacturing: ToolLevel, offices: ToolLevel, farm: ToolLevel]
   millions: number
   // Installed second-generation designs and studies in another field.
   opening: [installed: Tech[], field: Tech, studies: number]
@@ -31,6 +34,7 @@ export const regions = {
   北アメリカ: {
     color: '#54d9ff',
     millions: 740,
+    tools: [5, 5, 5],
     opening: [['navigation', 'medicine', 'weapons'], 'propulsion', 4],
     cities: [
       {
@@ -86,6 +90,7 @@ export const regions = {
   南アメリカ: {
     color: '#56e8b3',
     millions: 530,
+    tools: [2, 2, 2],
     opening: [['terraform'], 'mining', 1],
     cities: [
       {
@@ -135,6 +140,7 @@ export const regions = {
   ヨーロッパ: {
     color: '#b194ff',
     millions: 740,
+    tools: [4, 5, 5],
     opening: [['energy', 'life'], 'navigation', 3],
     cities: [
       {
@@ -190,6 +196,7 @@ export const regions = {
   中東: {
     color: '#ffbd57',
     millions: 490,
+    tools: [2, 2, 2],
     opening: [['life'], 'energy', 2],
     cities: [
       {
@@ -229,6 +236,7 @@ export const regions = {
   アフリカ: {
     color: '#ff8e5a',
     millions: 1820,
+    tools: [0, 0, 0],
     opening: [['mining'], 'life', 1],
     cities: [
       {
@@ -290,6 +298,7 @@ export const regions = {
   インド: {
     color: '#ffe16e',
     millions: 1770,
+    tools: [1, 0, 1],
     opening: [['medicine'], 'propulsion', 2],
     cities: [
       {
@@ -341,6 +350,7 @@ export const regions = {
   ロシア: {
     color: '#6b93ff',
     millions: 180,
+    tools: [3, 3, 3],
     opening: [['mining', 'navigation'], 'propulsion', 3],
     cities: [
       {
@@ -384,6 +394,7 @@ export const regions = {
   中国: {
     color: '#ff767e',
     millions: 1720,
+    tools: [4, 3, 2],
     opening: [['shipbuilding', 'navigation', 'terraform'], 'energy', 3],
     cities: [
       {
@@ -429,6 +440,7 @@ export const regions = {
   日本: {
     color: '#e996e4',
     millions: 150,
+    tools: [5, 4, 4],
     opening: [['automation', 'life', 'energy'], 'shipbuilding', 5],
     cities: [
       {
@@ -463,6 +475,7 @@ export const regions = {
   オセアニア: {
     color: '#58dbc9',
     millions: 60,
+    tools: [3, 4, 5],
     opening: [['mining', 'terraform'], 'navigation', 2],
     cities: [
       {

@@ -1,3 +1,4 @@
+import { installOpeningTools } from './methods'
 import { closeIncomeAccounts } from './incomeAssets'
 import { closeOccupations } from './occupations'
 import { planOffice } from './merchantOffice'
@@ -121,7 +122,9 @@ function initialize(seed: number, cold: boolean, randomNations = false): World {
       const city = region.cities[slot]
       if (!city) continue
       const percent = populationShares[region.cities.length][slot]
-      found(w, f, 'city', 'earth', city, region.millions * percent * 10_000)
+      const population = region.millions * percent * 10_000
+      const b = found(w, f, 'city', 'earth', city, population)
+      if (!randomNations && !cold) installOpeningTools(b, f, region.tools)
     }
   }
   const station = found(

@@ -175,6 +175,9 @@ export type Accounts = {
   gdp: number
   gross: number
   intermediate: number
+  // Provider-side value added. Knowledge services are a subset.
+  services?: number
+  knowledge?: number
   // Commerce and transport, included in the two totals above.
   tradeOutput?: number
   tradeInputs?: number
@@ -208,6 +211,8 @@ export type Deal = {
 const line = (): number[] => Array(products.length).fill(0)
 const blank = (): Accounts => ({
   residents: 0,
+  services: 0,
+  knowledge: 0,
   household: 0,
   real: 0,
   customs: 0,
@@ -556,8 +561,12 @@ function benchmarkServices(w: World) {
       const b = w.bases[id],
         m = b.serviceMarket?.[name]
       if (!m || b.bodyId !== 'earth' || b.status === 'abandoned') continue
-      units += m.served
-      value += m.price * m.served
+      units += (m.served - m.remoteIn + m.remoteOut) * (m.quality ?? 1)
+      value += m.price * (m.served - m.remoteIn) + m.remoteIncome
+      if (m.clients) {
+        units += m.clients.supplied
+        value += m.clients.sales
+      }
     }
     return units > 0 ? value / units : standardServicePrices[i]
   })
