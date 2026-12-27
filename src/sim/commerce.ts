@@ -88,6 +88,7 @@ import { voyageRisk } from './voyage'
 
 export type Contract = {
   purchase?: {
+    stored?: import('./warehouse').OreLot
     value: number
     quantity: number
     borrowed: number

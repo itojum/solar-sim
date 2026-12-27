@@ -243,6 +243,7 @@ export function BusinessDetail({
   const yard = name === '造船所'
   const inputs = new Set<number>()
   const outputs = factoryItems(name)
+  const stored = b.oreLots?.[outputs[0]]
   const credit = e && outputs.length ? turnoverLimit(e) : 0
   const summary = industrySummary(b, world.factions[b.ownerId])
   const wage = e?.jobs === 0 ? undefined : e?.wage
@@ -458,6 +459,15 @@ export function BusinessDetail({
               tip="月間売上の移動平均と採算・滞納状況から算出する無担保分の上限です。出荷待ちの自社在庫や輸送中の積荷などがあるときに使えます。実際の追加借入額は、既存の借入残高や銀行の貸出余力にも左右されます。"
             />{' '}
             <b>{money(credit)}</b>
+          </span>
+        )}
+        {stored && (
+          <span>
+            <Term
+              name="商社の出荷待ち在庫"
+              tip="商社がこの鉱山から買い取り、港で船積みを待っている分の仕入れ額です。鉱山には支払い済みです。"
+            />{' '}
+            <b>{money(stored.value)}</b>
           </span>
         )}
         {!!e?.customerFunds && (

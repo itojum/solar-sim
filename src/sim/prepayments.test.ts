@@ -1,3 +1,4 @@
+import { buyForExport, reviewOreLots } from './warehouse'
 import { sellOutput } from './sales'
 import { settleCash } from './business'
 import { START_DAY, YEAR } from './core'
@@ -345,4 +346,124 @@ it('writes off only the overdue portion while the second voyage is in flight', (
   expect(loan).toMatchObject({ merchant: 50, balance: 50, missed: 0 })
   expect(bank.writeOff).toBeGreaterThanOrEqual(50)
   expect(bank.book).toContain(loan)
+})
+
+function warehouse() {
+  const data = oreLot()
+  const { from } = data
+  const p = from.plant!
+  p.stock[9] = 10
+  p.target[9] = 12
+  ;(p.inquiries ??= Array(40).fill(0))[9] = 4
+  ;(p.netback ??= Array(40).fill(0))[9] = 15
+  ;(p.unitCost ??= Array(40).fill(0))[9] = 10
+  return data
+}
+
+it('pays before a ship exists and carries the same principal through split shipments', () => {
+  const { w, from, to, x, c, bank, ship } = warehouse()
+  buyForExport(w)
+  buyForExport(w)
+  expect(from.oreLots?.[9]).toMatchObject({
+    quantity: 10,
+    value: 100,
+    borrowed: 100,
+  })
+  expect(x.reserves).toBe(100)
+  expect(from.plant!.stock[9]).toBe(10)
+  expect(from.enterpriseStock!.quantity[9]).toBe(0)
+  expect(bank.loans).toBe(100)
+  const copy = JSON.parse(JSON.stringify(w)) as typeof w
+  layOutWorld(copy)
+  expect(copy.bases[from.id].oreLots).toEqual(from.oreLots)
+  w.day += 30
+  from.plant!.price[9] = 20
+  c.quantity = 4
+  const second = { ...c, quantity: 6 }
+  expect(loadPayment(w, from, to, c, undefined, 0, true)).toBe(true)
+  expect(c.purchase?.stored).toMatchObject({
+    quantity: 4,
+    value: 40,
+    borrowed: 40,
+    day: w.day - 30,
+  })
+  expect(from.oreLots?.[9]).toMatchObject({
+    quantity: 6,
+    value: 60,
+    borrowed: 60,
+  })
+  expect(loadPayment(w, from, to, second, undefined, 0, true)).toBe(true)
+  expect(from.oreLots?.[9]).toBeUndefined()
+  expect(x.reserves).toBe(100)
+  expect(bank.loans).toBe(100)
+  settleContract(w, ship, true)
+  expect(bank.loans).toBeCloseTo(60)
+  expect(from.enterpriseStock!.purchases![9]).toEqual({
+    revenue: 100,
+    cost: 60,
+  })
+})
+
+it('uses the deposit for the remaining mine stock and the loading payment for warehouse debt', () => {
+  const { w, from, to, x, c, a, bank, ship } = warehouse()
+  reserveLot(w, a, 100)
+  buyForExport(w)
+  expect(from.oreLots?.[9]?.quantity).toBe(7)
+  expect(bank.loans).toBe(70)
+  expect(x.reserves).toBe(100)
+  expect(loadPayment(w, from, to, c, a, 40)).toBe(true)
+  expect(c.purchase?.stored?.borrowed).toBe(30)
+  expect(x.reserves).toBe(100)
+  expect(x.customerFunds).toBeUndefined()
+  expect(to.merchants).toBe(-70)
+  expect(bank.loans).toBe(30)
+  settleContract(w, ship, true)
+  expect(bank.loans).toBeCloseTo(0)
+  expect(from.merchants).toBeCloseTo(0)
+  expect(x.reserves).toBe(100)
+})
+
+it('protects local needs, ignores unprofitable leads and limits purchases to available credit', () => {
+  const { w, from, x, bank } = warehouse()
+  const p = from.plant!
+  p.netback![9] = 9
+  buyForExport(w)
+  expect(from.oreLots?.[9]).toBeUndefined()
+  p.netback![9] = 15
+  p.target[9] = 32
+  buyForExport(w)
+  expect(from.oreLots?.[9]).toBeUndefined()
+  p.target[9] = 12
+  bank.equity = 80
+  buyForExport(w)
+  expect(bank.loans).toBe(20)
+  expect(x.reserves).toBe(20)
+  expect(from.oreLots?.[9]?.quantity).toBe(2)
+})
+
+it('matures warehouse debt when stock is consumed or waits three months without rolling it over', () => {
+  const { w, from, x, bank } = warehouse()
+  buyForExport(w)
+  from.plant!.stock[9] = 6
+  from.merchants = 40
+  reviewOreLots(w, from)
+  expect(bank.loans).toBe(60)
+  expect(from.oreLots?.[9]?.quantity).toBe(6)
+  w.day += 90
+  reviewOreLots(w, from)
+  expect(bank.book[0]).toMatchObject({ balance: 60, merchant: 0 })
+  expect(from.oreLots?.[9]?.borrowed).toBe(0)
+  buyForExport(w)
+  expect(x.reserves).toBe(100)
+})
+
+it('can buy for an active sea order without speculative demand', () => {
+  const { w, from, a, key } = warehouse()
+  from.plant!.inquiries![9] = 0
+  from.plant!.target[9] = 2
+  ;(from.supplyOrders ??= Array(40).fill(0))[9] = 5
+  a.quantity = 5
+  expect(w.lines![key]).toBeDefined()
+  buyForExport(w)
+  expect(from.oreLots?.[9]?.quantity).toBeCloseTo(0.36)
 })

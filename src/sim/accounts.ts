@@ -1,3 +1,4 @@
+import { reviewOreLots } from './warehouse'
 import { layOutPlant } from './shapes'
 import { baseIndex, productionAreas } from './baseIndex'
 import { reviewNow } from './rotation'
@@ -385,6 +386,7 @@ function produce(w: World, cycle: number) {
       b.plant = undefined
       b.meter = undefined
       b.households = undefined
+      reviewOreLots(w, b)
       b.enterpriseStock = undefined
       b.serviceSales = undefined
       b.serviceMarket = undefined
@@ -473,6 +475,7 @@ function produce(w: World, cycle: number) {
     const owner = w.factions[b.ownerId]
     if (!joint.has(b)) settleBasics(b, owner, false)
     reviewServices(b, true)
+    reviewOreLots(w, b)
     settleMerchants(b, owner)
     payFunds(w, b)
     remit(w, b)

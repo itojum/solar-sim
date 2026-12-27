@@ -26,7 +26,7 @@ type Loan = {
   // Advanced against goods at sea and repaid when the buyer pays.
   cargo?: boolean
   bridge?: boolean
-  // Principal still in transit. The rest of balance is due on delivered lots.
+  // Principal in the warehouse or in transit. The rest of balance is due on delivered lots.
   merchant?: number
   // Quarters to repay, four years unless agreed otherwise.
   term?: number
@@ -780,19 +780,28 @@ const contract = (b: Base, bank: Bank, name: string, amount: number): Loan => ({
 })
 // One revolving line per port. A voyage falling due cannot call another
 // voyage's principal. Only unpaid amounts after arrival age into default.
-export function financePurchase(f: Faction, b: Base, amount: number) {
-  if (!(amount > 0)) return true
+export function purchaseRoom(f: Faction, b: Base) {
   const bank = f.bank
-  if (!bank || bank.crisis || b.blockade) return false
+  if (!bank || bank.crisis || b.blockade) return 0
   const old = localLoans(bank, b.id).find(
     (l) => l.base === b.id && l.merchant !== undefined,
   )
-  if (
-    old?.missed ||
-    amount > lendingRoom(f) * (1 - bank.stress) ||
-    amount + (old?.balance ?? 0) > bank.equity * 0.25
+  if (old?.missed) return 0
+  return Math.max(
+    0,
+    Math.min(
+      lendingRoom(f) * (1 - bank.stress),
+      bank.equity * 0.25 - (old?.balance ?? 0),
+    ),
   )
-    return false
+}
+export function financePurchase(f: Faction, b: Base, amount: number) {
+  if (!(amount > 0)) return true
+  const bank = f.bank
+  if (!bank || amount > purchaseRoom(f, b)) return false
+  const old = localLoans(bank, b.id).find(
+    (l) => l.base === b.id && l.merchant !== undefined,
+  )
   lend(f, amount)
   if (old) {
     old.balance += amount

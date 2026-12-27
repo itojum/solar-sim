@@ -1,5 +1,6 @@
 import type { Agreement } from './agreements'
 import type { Contract } from './commerce'
+import { availableOre, payMine, takeOre } from './warehouse'
 import { financePurchase, settlePurchaseLoan } from './credit'
 import { factoryFor, mineProduct } from './factories'
 import { credit, lineDemand } from './lines'
@@ -128,17 +129,15 @@ function buyOre(
   from: Base,
   to: Base,
   c: Contract,
-  x: Business,
+  x: Business | undefined,
   paid: number,
   a?: Agreement,
 ) {
-  const stock = from.enterpriseStock!,
-    i = c.item
-  const held = stock.quantity[i]
-  const quantity = Math.min(
-    c.quantity,
-    Math.max(0, held - stock.shipped[i] - (stock.loaded?.[i] ?? 0)),
-  )
+  const i = c.item
+  const lot = from.oreLots?.[i]
+  const stocked =
+    lot?.seller === from.ownerId ? Math.min(c.quantity, lot.quantity) : 0
+  const quantity = x ? Math.min(c.quantity - stocked, availableOre(from, i)) : 0
   const value = quantity * from.plant!.price[i]
   const prior = a?.deposit ?? 0
   const cash = Math.min(
@@ -150,23 +149,35 @@ function buyOre(
   if (!financePurchase(f, from, borrowed)) return false
   if (prior > value) transfer(from, to, i, value - prior)
   const applied = Math.min(prior, value)
-  if (applied)
+  if (applied && x)
     x.customerFunds = Math.max(0, (x.customerFunds ?? 0) - applied) || undefined
   if (a) a.deposit = undefined
   to.merchants = (to.merchants ?? 0) - paid + applied
   from.merchants = (from.merchants ?? 0) - cash
-  if (quantity > 0) {
-    const cost = stock.value[i] * (quantity / held)
-    stock.value[i] -= cost
-    stock.quantity[i] -= quantity
-    x.reserves += value - applied
-    const sale = ((stock.purchases ??= {})[i] ??= { revenue: 0, cost: 0 })
-    sale.revenue += value
-    sale.cost += cost
+  if (quantity > 0 && x) payMine(from, x, i, quantity, value, applied)
+  const stored = stocked > 0 ? takeOre(from, i, stocked) : undefined
+  // The part already bought is paid for. Use the buyer's cash to retire
+  // its warehouse debt first and keep the original date on the remainder.
+  const advance = Math.min(stored?.value ?? 0, Math.max(0, paid - value))
+  if (stored && advance > 0) {
+    const repay = Math.min(stored.borrowed, advance)
+    from.merchants += advance
+    if (repay > 0)
+      settlePurchaseLoan(
+        w,
+        from,
+        stored.seller,
+        repay,
+        stored.day,
+        stored.rate,
+        advance,
+      )
+    stored.borrowed -= repay
   }
   c.purchase = {
-    value,
-    quantity,
+    stored,
+    value: value + (stored?.value ?? 0),
+    quantity: quantity + stocked,
     borrowed,
     day: w.day,
     rate: f.bank?.rate ?? 0,
@@ -186,6 +197,20 @@ export function releasePurchase(from: Base, to: Base, c: Contract) {
 export function closePurchase(w: World, from: Base, c: Contract, receipt = 0) {
   const p = c.purchase
   if (!p) return
+  const lot = p.stored
+  if (lot?.borrowed) {
+    const before = from.merchants ?? 0
+    settlePurchaseLoan(
+      w,
+      from,
+      lot.seller,
+      lot.borrowed,
+      lot.day,
+      lot.rate,
+      receipt,
+    )
+    receipt -= before - (from.merchants ?? 0)
+  }
   if (p.borrowed)
     settlePurchaseLoan(
       w,
@@ -211,7 +236,9 @@ export function loadPayment(
   backhaul = false,
 ) {
   const x = producer(from, c.item)
-  if (c.resale || !x || x.newHire || x.state === '閉鎖') return true
+  if (c.resale) return true
+  if (!x || x.newHire || x.state === '閉鎖')
+    return !from.oreLots?.[c.item] || buyOre(w, from, to, c, undefined, 0, a)
   const mine = !!from.enterpriseStock && mineProduct(c.item)
   if (backhaul || !lineDemand(to, c.item))
     return !mine || buyOre(w, from, to, c, x, 0, a)

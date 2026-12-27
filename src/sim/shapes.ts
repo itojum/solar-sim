@@ -172,6 +172,7 @@ export function layOutBase(x: Base): Base {
     publicPay: x.publicPay,
     pension: x.pension,
     merchants: x.merchants,
+    oreLots: x.oreLots,
     transfer: x.transfer,
     subsidy: x.subsidy,
     dividends: x.dividends,
