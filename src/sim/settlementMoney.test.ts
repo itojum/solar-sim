@@ -109,7 +109,7 @@ it('reserves the next payroll and idle employees’ claims before paying dividen
   expect(x.arrears).toBe(12)
 })
 
-it('limits unpaid mine and yard recruitment to shortages and actual inquiries', () => {
+it('keeps hiring frozen during shortages and inquiries until payroll is settled', () => {
   const b = coldWorld(2026).bases.b0
   recruit(b, 1)
   const mine = b.businesses!.採掘場
@@ -122,6 +122,11 @@ it('limits unpaid mine and yard recruitment to shortages and actual inquiries', 
   expect(yard.hired).toBe(0)
   b.stock.metal *= 0.5
   b.yardActivity = { cost: 0, sales: 0, recruiting: 10 }
+  recruit(b, 1)
+  expect(mine.hired).toBe(0)
+  expect(yard.hired).toBe(0)
+  for (const shop of [mine, yard])
+    Object.assign(shop, { delinquent: 0, arrears: 0 })
   recruit(b, 1)
   expect(mine.hired).toBeGreaterThan(0)
   expect(yard.hired).toBeGreaterThan(0)

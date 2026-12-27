@@ -67,6 +67,9 @@ it('limits automatic production to available technical staff and shares a nation
     .reduce((n, site) => n + (site.academy?.allowance ?? 0), 0)
   expect(granted).toBeCloseTo((1000 * 30) / YEAR)
   b.academy!.engineers = 0
+  Object.assign(b.businesses!.採掘場, { state: '稼働', rate: 1 })
+  // No new graduates during the review under test.
+  b.serviceMarket!['教育・職業訓練'].served = 0
   delete b.equipment
   recruit(b, 5)
   expect(

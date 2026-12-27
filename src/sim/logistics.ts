@@ -545,8 +545,7 @@ export function resupply(w: World, b: Base) {
       cargo[r] = Math.min(surplus, room)
       const deficit = shortage(b, r)
       score += (deficit * cargo[r]) / (b.reserves[r] * (1 + rate))
-      if (deficit > 0.85 && (r === 'water' || r === 'food' || r === 'energy'))
-        urgent = true
+      if (deficit > 0.85) urgent = true
     }
     if (score <= 0) continue
     score *= trust / (1 + 0.15 * separation(o.bodyId, b.bodyId))

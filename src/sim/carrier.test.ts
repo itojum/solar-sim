@@ -105,10 +105,10 @@ it('takes a base for urgent by what it uses, not by what it would like to have',
   p.used[21] = p.used[28] = 0
   p.forecast[21] = p.forecast[28] = 10
   expect(urgent(b, 21, 0)).toBe(false)
-  // Medicine
+  expect(urgent(b, 28, 0)).toBe(false)
+  b.criticalMonths = 1
   expect(urgent(b, 28, 0)).toBe(true)
   expect(urgent(b, 28, 10)).toBe(false)
-  b.criticalMonths = 1
   expect(urgent(b, 21, 0)).toBe(true)
   b.criticalMonths = 0
   p.used[21] = 4

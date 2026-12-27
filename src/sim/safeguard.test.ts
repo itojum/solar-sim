@@ -112,9 +112,15 @@ it('uses spare capacity after reserving local needs and allows a material surge 
   expect(safeguard(w, f, 18)).toBeUndefined()
 })
 
-it('rejects essential goods, minor increases, unchanged domestic output and a demand-driven recession', () => {
-  const { f, rows, review, shock } = fixture()
+it('applies the same injury test to water, food, oxygen and medicine', () => {
+  const { w, f, review, shock } = fixture()
   for (const i of [0, 3, 5, 28]) shock(i)
+  review()
+  for (const i of [0, 3, 5, 28]) expect(safeguard(w, f, i)).toBeDefined()
+})
+
+it('rejects minor increases, unchanged domestic output and a demand-driven recession', () => {
+  const { f, rows, review, shock } = fixture()
   shock(15, 40, 50)
   shock(16, 0, 1)
   shock(17, 10, 60, 90)

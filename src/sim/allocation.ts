@@ -90,11 +90,9 @@ export function createAllocation() {
       )
       let weight = (0.35 + 0.65 * value) * (0.6 + 1.7 * gap)
       if (reserved[i] > 0) weight *= b.recovery ? 3 : 1.8
-      if (b.recovery) {
-        if (i === 5 || i === 20 || i === 27 || i === 28 || i === 31 || i === 33)
-          weight *= 3
-        else if (i === 37 || i === 38 || i === 32) weight *= 0.35
-      }
+      // Recovery favours actual dock orders. Other civilian goods bid
+      // on the same terms, including oxygen, food and medicine.
+      if (b.recovery && (i === 37 || i === 38 || i === 32)) weight *= 0.35
       priority[i] =
         required[i] > 0
           ? 0.6 * weight + (0.4 * weighted[i]) / required[i]

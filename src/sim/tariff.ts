@@ -64,7 +64,6 @@ function concession(
   return 1
 }
 export function emergencyDuty(w: World, f: Faction, item: number) {
-  if (ceiling(item) === 0.05) return
   const local = safeguard(w, f, item),
     partner = tariffPartner(w, f)
   const shared = partner && safeguard(w, partner, item)
@@ -122,16 +121,13 @@ function itemRate(
   if ((item >= 37 || item === 13) && (w.relations[key] ?? 0) < 45)
     return Infinity
   if (isStrategic(item) && (w.relations[key] ?? 0) < 15) return Infinity
-  if (status === '経済制裁') return ceiling(item) === 0.05 ? 0.05 : 0.65
+  if (status === '経済制裁') return 0.65
   const cached = rates?.[item]
   if (cached !== undefined) return cached
   const f = w.factions[buyer]
   const base =
     ordinaryTariff(w, f, item) * concession(w, key, buyer, item, status)
-  const rate = Math.min(
-    ceiling(item),
-    base + (emergencyDuty(w, f, item)?.rate ?? 0),
-  )
+  const rate = Math.min(ceiling, base + (emergencyDuty(w, f, item)?.rate ?? 0))
   if (rates) rates[item] = rate
   return rate
 }
@@ -158,7 +154,7 @@ export function treatyInfo(
         0,
         Math.min(
           duty.rate,
-          ceiling(item) - ordinaryTariff(w, w.factions[buyer], item) * scale,
+          ceiling - ordinaryTariff(w, w.factions[buyer], item) * scale,
         ),
       )
     : 0
@@ -192,12 +188,9 @@ export function treatyInfo(
 function isStrategic(item: number) {
   return item >= 34 || item === 13 || item === 21 || item === 26
 }
-function ceiling(item: number) {
-  return item === 0 || item === 3 || item === 5 || item === 28 ? 0.05 : 0.55
-}
+const ceiling = 0.55
 export function standardTariff(f: Faction, item: number) {
   const rate = baseRates[f.policy ?? stance(f)]
-  if (ceiling(item) === 0.05) return Math.min(0.05, rate)
   const strategic = isStrategic(item)
   return (
     Math.round(
@@ -207,7 +200,7 @@ export function standardTariff(f: Faction, item: number) {
 }
 function nationalTariff(f: Faction, item: number) {
   return Math.min(
-    ceiling(item),
+    ceiling,
     Math.max(0, standardTariff(f, item) + (f.duties?.adjustment[item] ?? 0)),
   )
 }
@@ -242,7 +235,7 @@ export function reviewPolicies(w: World) {
       reviews: 0,
       pressure: w.bases[f.capitalId]?.welfare ?? 1,
     }
-    assessDuties(w, f, capacity[f.id], standardTariff, ceiling)
+    assessDuties(w, f, capacity[f.id], standardTariff, () => ceiling)
   }
   if (w.day > START_DAY) negotiate(w, members)
 }

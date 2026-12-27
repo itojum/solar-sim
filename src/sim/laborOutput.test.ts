@@ -23,6 +23,8 @@ function city() {
 it('applies each workplace fill ratio, with automation buffering partial staffing', () => {
   const { b, f } = city()
   const shop = b.businesses!.浄水施設
+  // Make the line capacity-constrained even with full staffing.
+  b.plant!.forecast![0] = 1e12
   shop.openings = 100
   shop.workers = 100
   refresh(b, f)
