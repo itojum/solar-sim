@@ -1,3 +1,4 @@
+import { automationRate } from './automation'
 import { addedLines } from './pitLines'
 import { equipmentRate } from './methods'
 import type { ProductionLine } from './products'
@@ -19,10 +20,18 @@ export function laborEfficiency(b: Base, name: string, line?: ProductionLine) {
     1,
     Math.min(x.workers, x.trainedLimit ?? Infinity) / x.openings,
   )
+  // Only missing work can be recovered. Each trained operator can
+  // supervise at most one additional station, even in an advanced plant.
+  const automated = automationRate(
+    name,
+    gear?.levels.automation ?? b.labor.automation,
+    x.robots?.share,
+  )
+  const utilization = coverage + Math.min(coverage, 1 - coverage) * automated
   return (
     lines *
     (1 - (x.strike ?? 0)) *
     (1 + 0.025 * (b.institutions?.ai ?? 0)) *
-    coverage
+    utilization
   )
 }

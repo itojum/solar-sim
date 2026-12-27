@@ -592,7 +592,9 @@ export function recruit(b: Base, automation: number) {
       if (x.robots) x.robots.share = robotShare(b, name, x, posts)
       x.jobs = Math.round(posts * (1 - (x.robots?.share ?? 0)))
     } else {
-      const posts = ((vacancies(b, name) * 40) / hours) * plantLines(b, x)
+      // Expanded lines share crews. Capacity still scales with all lines.
+      const posts =
+        ((vacancies(b, name) * 40) / hours) * Math.sqrt(plantLines(b, x))
       const installedLevel = name === '商社' ? 1 : level
       if (x.robots)
         x.robots.share = robotShare(

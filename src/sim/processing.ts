@@ -64,9 +64,14 @@ export function surveyProcessing(
     for (const from of sources) {
       const p = from.plant,
         f = w.factions[from.ownerId]
-      const feed = localFeed(from, i)
-      if (!(feed > 0) || siteRestriction(from, f, i)) continue
       const built = from.factories?.includes(name)
+      // A machinery workshop can use imported components. Its measured
+      // ceiling already accounts for ingredients and reserved inventory.
+      const feed = Math.max(
+        localFeed(from, i),
+        built && (i === 25 || i === 26) ? (p.available?.[i] ?? 0) : 0,
+      )
+      if (!(feed > 0) || siteRestriction(from, f, i)) continue
       if (
         !built &&
         !from.factoryProjects?.some((job) => job.name === name) &&

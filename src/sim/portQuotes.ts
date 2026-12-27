@@ -22,6 +22,8 @@ export function open(b: Base): b is Port {
 export function stock(b: Store, i: number) {
   return i < 5 ? b.stock[resources[i]] : b.plant.stock[i]
 }
+const machinery = (i: number) => i === 25 || i === 26
+
 // Keep enough stock for security needs and the next production cycle.
 export function surplus(b: Port, i: number) {
   // What merchants asked for is theirs to take.
@@ -30,13 +32,13 @@ export function surplus(b: Port, i: number) {
   const goal = b.plant.target[i] - (i < 5 ? 0 : cargo)
   if (!(goal + cargo > 0)) return 0
   const strategic = i === 13 || i >= 37
-  // A yard elsewhere wants a handful of ship parts out of a great city's
-  // thousands. Scarcity is for the price to settle, down to two fifths. The
-  // same goes for robots, which are worth most where hands are short.
-  const parts = i === 25 || i === 26 || (i >= 34 && i <= 36)
-  const floor = goal * (strategic ? 0.95 : parts ? 0.4 : 0.7)
+  // Precision machinery and robots have a four-period local target.
+  // Keep one period at home and offer up to one per clearing.
+  const parts = i >= 34 && i <= 36
+  const floor = goal * (machinery(i) ? 0.25 : strategic ? 0.95 : parts ? 0.4 : 0.7)
   const planned = Math.max(0, b.plant.used[i] - b.plant.made[i])
-  return Math.min(stock(b, i) - Math.max(floor, planned), 0.18 * goal + cargo)
+  const lot = (machinery(i) ? 0.25 : 0.18) * goal + cargo
+  return Math.min(stock(b, i) - Math.max(floor, planned), lot)
 }
 // Replace consumption before a warehouse is depleted, but never speculate
 // on idle stock. An expected incoming shipment covers the same order.
@@ -46,7 +48,8 @@ export function shortage(b: Store, i: number, pending = 0) {
     goal + displaced(b, i) - stock(b, i),
     b.plant.used[i],
   )
-  return Math.min(0.22 * goal, Math.max(depletion(b, i), replenish)) - pending
+  const limit = (machinery(i) ? 0.25 : 0.22) * goal
+  return Math.min(limit, Math.max(depletion(b, i), replenish)) - pending
 }
 // Industrial inputs and construction/ship parts. Consumer goods, other finished
 // machines, weapons and reactor fuel keep their ordinary shortage orders.
