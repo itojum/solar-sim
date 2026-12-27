@@ -361,3 +361,15 @@ it('continues merchant credit only against repayments and within the stressed ex
   bank.cash = bank.equity = 0
   expect(financePurchase(f, b, 1)).toBe(false)
 })
+
+it('does not reserve already disbursed payroll a second time at quarterly closing', () => {
+  const { x, loan, next } = businessDebt()
+  x.payroll = x.disbursed = 150
+  x.reserves = 80
+  x.profit = 10
+  next()
+  expect(x.reserves).toBe(70)
+  expect(loan.balance).toBe(150)
+  expect(loan.missed).toBe(0)
+  expect(loan.graceUsed).toBeUndefined()
+})

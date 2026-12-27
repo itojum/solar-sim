@@ -318,8 +318,9 @@ function serviceFirm(x: Business, l: Loan, bank: Bank) {
   const instalment = l.principal / term
   const overdue = l.overdue ?? instalment * l.missed
   const due = Math.min(l.balance, instalment + overdue)
-  const protectedCash =
-    (x.payroll ?? 0) + (x.customerFunds ?? 0) + (x.merchantDue ?? 0)
+  // The monthly close has already deducted disbursed wages from reserves.
+  const unpaid = Math.max(0, (x.payroll ?? 0) - (x.disbursed ?? 0))
+  const protectedCash = unpaid + (x.customerFunds ?? 0) + (x.merchantDue ?? 0)
   const liquid = x.arrears ? 0 : Math.max(0, x.reserves - protectedCash)
   const buffer = (x.capacity ?? 0) * 0.12
   // Normally preserve the operating buffer. Release half for debt service
