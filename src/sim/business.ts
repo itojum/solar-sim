@@ -116,6 +116,20 @@ export function settleBusiness(
       const i = factoryItems(name)[0]
       if (i >= 5) {
         plan = investmentPlan(b, x, i)
+        // A mine with actual repeat sales can save against the next export
+        // extension even while the local market is fully supplied.
+        const agreement = b.mineAgreements?.[i]
+        if (
+          agreement &&
+          agreement.seller === b.ownerId &&
+          agreement.expires > w.day &&
+          agreement.last !== undefined &&
+          w.day - agreement.last <= 90 &&
+          b.plant.inquiries?.[i] &&
+          Math.min(agreement.price, b.plant.netback?.[i] ?? 0) >
+            (b.plant.productionCost?.[i] ?? Infinity)
+        )
+          plan = Math.max(plan, Math.min(x.capacity!, x.profit))
         const price = b.plant.price[26]
         if (price > 0 && price <= robotWorth(x))
           plan += Math.min(robotOrder(b, name, x) * price, 0.1 * x.capacity!)

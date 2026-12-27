@@ -46,3 +46,14 @@ it('protects payroll and advances without counting the cargo buffer twice', () =
   x.arrears = 1
   expect(investable(x)).toBe(0)
 })
+
+it('allows routine orders below the expansion threshold and protects deposits', () => {
+  const x = {
+    reserves: 100,
+    capacity: 400,
+    payroll: 40,
+    customerFunds: 25,
+  } as Business
+  expect(investable(x)).toBe(0)
+  expect(investable(x, 'renewal')).toBe(35)
+})

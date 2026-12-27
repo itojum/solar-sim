@@ -2,12 +2,17 @@ import type { Base, Business } from './types'
 import { material } from './materialId'
 
 // Customer advances and cargo credit pay for deliveries, never fixed assets.
-export function investable(x: Business) {
+export function investable(
+  x: Business,
+  purpose: 'expansion' | 'renewal' = 'expansion',
+) {
   if (x.arrears || x.wageClaim || x.subsidy || x.state === '閉鎖') return 0
+  // Recurring equipment orders already have per-period spending limits.
+  const buffer = purpose === 'expansion' ? 0.45 * (x.capacity ?? 0) : 0
   return Math.max(
     0,
     x.reserves -
-      Math.max(x.payroll ?? 0, 0.45 * (x.capacity ?? 0)) -
+      Math.max(x.payroll ?? 0, buffer) -
       (x.customerFunds ?? 0) -
       (x.merchantDue ?? 0) -
       Math.max(x.advanced ?? 0, x.float ?? 0),

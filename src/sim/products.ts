@@ -1144,7 +1144,8 @@ export function manufacture(
     const buffer = target * (1 + premium * spare * Math.min(2, location))
     const plan = Math.max(0, estimates[i] + (buffer - p.stock[i]) * 0.36)
     plans[i] = allocation.quantity[i] = Math.min(
-      plan * rate,
+      // More equipment raises supply, not orders.
+      plan * Math.min(1, rate),
       throughput,
       Math.max(0, target * 2.5 - p.stock[i]),
     )

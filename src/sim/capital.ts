@@ -1,4 +1,4 @@
-import { pitShare } from './pitLines'
+import { pitShare, plantLines } from './pitLines'
 import { wearRobots } from './robots'
 import { extension } from './basicCatalog'
 import type { Base, Business, Faction } from './types'
@@ -108,7 +108,10 @@ export function replacement(b: Base, x: Business, amount: number) {
     b,
     x,
     net,
-    Math.min(extension, net / Math.max(1, x.originalBase ?? 0)),
+    // A replacement budget covers the entire installed plant. Adding a fixed
+    // fraction of the original works on every order rewards oversized sites.
+    Math.min(extension, net / Math.max(1, x.originalBase ?? 0)) /
+      plantLines(b, x),
   )
   a.pending = pending
 }
