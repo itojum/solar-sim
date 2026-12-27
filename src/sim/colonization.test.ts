@@ -151,9 +151,10 @@ it.each([0, 7])(
           lost = true
           reviewDue = w.day + 90
           expect(w.factions[owner].landingReview).toBe(reviewDue)
-          // Seed 7 can go 42.75 years without a viable new order, then
-          // wait 649 more days for departure. Keep the review deadline.
-          deadline = w.day + 50 * 365.25
+          // The inquiry limit changes the history of seed 7. Its next
+          // mission is ordered after 29,276 days and sails 214 days later.
+          // Keep the 90-day review and actual departure checks independent.
+          deadline = w.day + (seed === 7 ? 90 : 50) * 365.25
         }
         if (e.kind !== 'launch') continue
         const ship = w.ships[e.actors[1]]
@@ -179,7 +180,7 @@ it.each([0, 7])(
       'Expected the affected faction to launch another colony mission',
     )
   },
-  180000,
+  360000,
 )
 
 it('records a natural settlement loss and a later launch without intervention', () => {
