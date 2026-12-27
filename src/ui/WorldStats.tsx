@@ -1,3 +1,5 @@
+import { techLimits, techTotal } from './techLimits'
+import { maxLevel } from '../data/technology'
 import { Note } from './Note'
 import { industryNames } from '../data/industries'
 import { LaborStats } from './LaborStats'
@@ -1066,7 +1068,7 @@ function Relations({
         <section>
           <div className="wsHeading">
             <b>技術水準と軍事力</b>
-            <span>各分野の最高レベルは5</span>
+            <span>{techLimits}</span>
             {nations.pager}
           </div>
           <div className="an-scroll wsScroll">
@@ -1077,7 +1079,11 @@ function Relations({
                   <th>技術合計</th>
                   <th>軍事力</th>
                   {techs.map((t) => (
-                    <th key={t}>{techNames[t]}</th>
+                    <th key={t}>
+                      {techNames[t]}
+                      <br />
+                      上限{maxLevel(t)}
+                    </th>
                   ))}
                 </tr>
               </thead>
@@ -1086,7 +1092,7 @@ function Relations({
                   <tr key={f.id}>
                     <td>{nation(f.id)}</td>
                     <td>
-                      {metrics[2]} / {5 * techs.length}
+                      {metrics[2]} / {techTotal}
                     </td>
                     <td>{compact(metrics[3])}</td>
                     {techs.map((t) => (
@@ -1094,7 +1100,9 @@ function Relations({
                         <span
                           style={{
                             backgroundColor:
-                              'rgba(48,181,218,' + (f.tech[t] - 1) * 0.13 + ')',
+                              'rgba(48,181,218,' +
+                              ((f.tech[t] - 1) * 0.52) / (maxLevel(t) - 1) +
+                              ')',
                           }}
                         >
                           {f.tech[t]}

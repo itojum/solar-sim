@@ -126,3 +126,8 @@
 .lineChart .an-trendLegend {
   max-height: none;
 }
+.lineChart details > summary {
+  cursor: pointer;
+  padding: 8px 0;
+  color: var(--an-active);
+}

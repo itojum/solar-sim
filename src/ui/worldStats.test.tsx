@@ -40,6 +40,8 @@ it('all world pages support legacy saves without GDP collection', () => {
   expect(html[2]).toContain('地球')
   expect(html[3]).toContain('初回の30日分')
   expect(html[4]).toContain('技術水準と軍事力')
+  expect(html[4]).toContain('効率レベルは最大10、その他の分野は最大5')
+  expect(html[4]).toContain(' / 55')
 })
 it('calculates growth against a year outside the chart interval and keeps gaps in legacy GDP', () => {
   const world = createWorld(17)

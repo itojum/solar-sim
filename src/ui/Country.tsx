@@ -1,3 +1,4 @@
+import { techTotal } from './techLimits'
 import { traitTerm } from './glossary'
 import { axes, axisKeys, type Axis } from '../data/values'
 import { Demography } from './Demography'
@@ -21,7 +22,7 @@ import {
 import { Sovereignty } from './Sovereignty'
 import type { Request, Save } from '../worker/types'
 import type { Base, Faction, World, EventKind } from '../sim/types'
-import { YEAR, techs, relationKey, dvLimit } from '../sim/core'
+import { YEAR, relationKey, dvLimit } from '../sim/core'
 import { stats, power } from '../sim/economy'
 import { regime, stance } from '../sim/tariff'
 import { statusNames } from '../sim/stability'
@@ -217,7 +218,7 @@ function Overview({ w, f, bases, goNation, goBody, goPage }: Profile) {
           rows={[
             [UsersRound, '居住人口', amount(population) + '人'],
             [Landmark, '名目GDP / 年', money(w, f.accounts?.gdp)],
-            [Microscope, '技術水準', tech + ' / ' + techs.length * 5],
+            [Microscope, '技術水準', tech + ' / ' + techTotal],
             [Shield, '総合軍事力', military],
           ]}
         />

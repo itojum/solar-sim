@@ -1,3 +1,6 @@
+import { techTotal } from './techLimits'
+import { creditAmount } from './credits'
+import { gdpSnapshot } from '../sim/accounts'
 import { Health } from './Health'
 import { Services } from './Services'
 import { ResearchHistory } from './ResearchHistory'
@@ -71,7 +74,7 @@ import { LineChart, ChartScope, type Line } from './LineChart'
 import { MetricPicker } from './MetricPicker'
 import { ArrowDownUp, ChevronDown, ChevronUp } from 'lucide-react'
 import { stats } from '../sim/economy'
-import { resources, resourceNames, techs } from '../sim/core'
+import { resources, resourceNames } from '../sim/core'
 import type { Base, Faction, Goods, HistoryEvent, World } from '../sim/types'
 import { solarExclusionAU, routePosition, type Grid } from '../orbit'
 import type { Request, Save, Sample } from '../worker/types'
@@ -92,8 +95,8 @@ type Props = {
   openShip: (id: string) => void
 }
 type Snapshot = { w: World }
-const metrics = ['人口', '生産量', '技術', '軍事力']
-const units = ['人', ' / 日', ' / ' + techs.length * 5, '']
+const metrics = ['人口', '名目GDP', '技術', '軍事力']
+const units = ['人', ' Cr/年', ' / ' + techTotal, '']
 const number = (n: number) => (n > 0 && n < 1 ? n.toPrecision(2) : amount(n))
 const volume = (cargo: Goods) => resources.reduce((v, r) => v + cargo[r], 0)
 const validBodies = planets.filter((id) => id !== 'sun')
@@ -673,7 +676,11 @@ function Statistics({
                             </Part>
                           )}
                           {page === '人口' && (
-                            <Comparison save={period} nation={nation} />
+                            <Comparison
+                              key={nation}
+                              save={period}
+                              nation={nation}
+                            />
                           )}
                           {[
                             '基本情報',
@@ -841,6 +848,7 @@ function samples(save: Save, factions: Faction[]) {
   if (!rows.length || rows.at(-1)!.day < world.day)
     rows.push({
       day: world.day,
+      gdp: gdpSnapshot(world),
       data: Object.fromEntries(factions.map((f) => [f.id, stats(world, f.id)])),
     })
   return rows
@@ -858,14 +866,20 @@ function Comparison({ save, nation }: { save: Save; nation: string }) {
   const factions = useMemo(() => Object.values(save.world.factions), [save])
   const rows = useMemo(() => samples(save, factions), [save, factions])
   const columns = useMemo(
-    () => factions.map((f) => ({ f, ...nationSeries(rows, f, metric) })),
-    [rows, factions, metric],
+    () =>
+      factions.map((f) => ({
+        f,
+        ...nationSeries(rows, f, metric, save.world.usdPerCr),
+      })),
+    [rows, factions, metric, save.world.usdPerCr],
   )
   const shown = useMemo(() => {
     const muted = new Set(hidden)
     return columns.filter(({ f }) => !muted.has(f.id))
   }, [columns, hidden])
   const { hasData, start, log } = compareRange(shown, rows.length)
+  const format = (n: number) =>
+    (metric === 1 ? creditAmount(n) : number(n)) + units[metric]
   const logarithmic = logScale ?? log
   const last = rows.length - 1,
     selected =
@@ -886,6 +900,7 @@ function Comparison({ save, nation }: { save: Save; nation: string }) {
     }),
     [rows, shown, start, nation],
   )
+  const currentValue = shown.find(({ f }) => f.id === nation)?.values[selected]
   const before = rows.findIndex(
     (row) => row.day >= save.world.day && row.day <= save.world.day + 0.00001,
   )
@@ -956,15 +971,13 @@ function Comparison({ save, nation }: { save: Save; nation: string }) {
       <LineChart
         title={metrics[metric] + 'の推移'}
         unit={
-          ['人', '単位 / 日', '段階（最大' + techs.length * 5 + '）', '戦力'][
-            metric
-          ]
+          ['人', '年換算 Cr', '段階（最大' + techTotal + '）', '戦力'][metric]
         }
         days={days}
         lines={lines}
         log={logarithmic}
         integer={metric === 0}
-        format={(n) => number(n) + units[metric]}
+        format={format}
         onHover={(i) => setCursor(i == null ? undefined : start + i)}
         waiting={
           hasSpan && !hasData
@@ -972,48 +985,58 @@ function Comparison({ save, nation }: { save: Save; nation: string }) {
             : '記録が2点そろうと推移を表示します。'
         }
         legend={
-          <div className="an-trendLegend" aria-label="推移の表示対象">
-            {columns.map(({ f, values }) => {
-              const n = values[selected]
-              const initial = values[before]
-              const delta =
-                selected === last && n != null && initial != null
-                  ? n - initial
-                  : 0
-              return (
-                <button
-                  key={f.id}
-                  type="button"
-                  onClick={() => toggle(f.id)}
-                  aria-pressed={!hidden.includes(f.id)}
-                  disabled={!hasSpan}
-                  data-main={f.id === nation || undefined}
-                >
-                  <i className="keyLine" style={{ background: f.color }} />
-                  <FlagName f={f} />
-                  {f.id === nation && <em>選択中</em>}
-                  <b title={n?.toLocaleString('ja-JP')}>
-                    {n == null
-                      ? rows[selected].day < f.founded
-                        ? '建国前'
-                        : '記録なし'
-                      : number(n) + units[metric]}
-                    {delta !== 0 && (
-                      <small
-                        style={{
-                          display: 'block',
-                          color: delta > 0 ? '#56e8b3' : '#ff9188',
-                        }}
-                      >
-                        介入 {delta > 0 ? '+' : '−'}
-                        {amount(Math.abs(delta))}
-                      </small>
-                    )}
-                  </b>
-                </button>
-              )
-            })}
-          </div>
+          <details>
+            <summary>
+              比較する国家を選択（{shown.length}か国を表示中）
+              {currentValue != null && (
+                <>
+                  　{save.world.factions[nation].name} {format(currentValue)}
+                </>
+              )}
+            </summary>
+            <div className="an-trendLegend" aria-label="推移の表示対象">
+              {columns.map(({ f, values }) => {
+                const n = values[selected]
+                const initial = values[before]
+                const delta =
+                  selected === last && n != null && initial != null
+                    ? n - initial
+                    : 0
+                return (
+                  <button
+                    key={f.id}
+                    type="button"
+                    onClick={() => toggle(f.id)}
+                    aria-pressed={!hidden.includes(f.id)}
+                    disabled={!hasSpan}
+                    data-main={f.id === nation || undefined}
+                  >
+                    <i className="keyLine" style={{ background: f.color }} />
+                    <FlagName f={f} />
+                    {f.id === nation && <em>選択中</em>}
+                    <b title={n?.toLocaleString('ja-JP')}>
+                      {n == null
+                        ? rows[selected].day < f.founded
+                          ? '建国前'
+                          : '記録なし'
+                        : format(n)}
+                      {delta !== 0 && (
+                        <small
+                          style={{
+                            display: 'block',
+                            color: delta > 0 ? '#56e8b3' : '#ff9188',
+                          }}
+                        >
+                          介入 {delta > 0 ? '+' : '−'}
+                          {amount(Math.abs(delta))}
+                        </small>
+                      )}
+                    </b>
+                  </button>
+                )
+              })}
+            </div>
+          </details>
         }
       />
       {logarithmic && (

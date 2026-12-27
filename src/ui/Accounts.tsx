@@ -1,5 +1,5 @@
 import { Origins } from './Origins'
-import { Producers } from './Producers'
+import { Producers, shares } from './Producers'
 import { Note } from './Note'
 import {
   creditAmount as fmt,
@@ -325,7 +325,36 @@ function Ranking({
 }
 
 type Summary = ReturnType<typeof productSummary>
+export function ProducerRanks({
+  world,
+  bases,
+  item,
+  nation,
+}: {
+  world: World
+  bases: Base[]
+  item: number
+  nation: string
+}) {
+  const { rows } = shares(world, bases, item)
+  if (!rows.length) return <>生産なし</>
+  const own = rows.findIndex(({ f }) => f.id === nation)
+  return (
+    <>
+      {rows.map(({ f }, i) =>
+        i < 3 || i === own ? (
+          <small key={f.id}>
+            {i + 1}位 {f.id === nation ? <b>{f.name}（自国）</b> : f.name}
+          </small>
+        ) : null,
+      )}
+      {own < 0 && <small>自国は生産なし</small>}
+    </>
+  )
+}
+
 function Products({
+  ranking,
   world,
   bases,
   rate,
@@ -337,9 +366,12 @@ function Products({
   bases: Base[]
   pick: SelectItem
   rate: number
+  ranking?: { world: World; nation: string }
   items: Summary['items']
   ready: boolean
 }) {
+  const producers =
+    ranking && ready ? Object.values(ranking.world.bases) : undefined
   const money = cash(rate)
   const signals = useMemo(
     () =>
@@ -419,7 +451,15 @@ function Products({
                 残り日数<small>在庫 ÷ 消費</small>
               </th>
               <th>
-                生産量<small>単位 / 30日</small>
+                {ranking ? (
+                  <>
+                    産出国順位<small>上位3か国・自国</small>
+                  </>
+                ) : (
+                  <>
+                    生産量<small>単位 / 30日</small>
+                  </>
+                )}
               </th>
               <th>
                 消費量<small>単位 / 30日 ・ 下段は中間投入</small>
@@ -472,9 +512,24 @@ function Products({
                   >
                     {remaining(days)}
                   </td>
-                  <td title={ready ? precise(p.made) : undefined}>
-                    {fmt(ready ? p.made : undefined)}
-                  </td>
+                  {ranking ? (
+                    <td>
+                      {producers ? (
+                        <ProducerRanks
+                          world={ranking.world}
+                          bases={producers}
+                          item={p.id}
+                          nation={ranking.nation}
+                        />
+                      ) : (
+                        '集計前'
+                      )}
+                    </td>
+                  ) : (
+                    <td title={ready ? precise(p.made) : undefined}>
+                      {fmt(ready ? p.made : undefined)}
+                    </td>
+                  )}
                   <td title={ready ? precise(p.used) : undefined}>
                     {fmt(ready ? p.used : undefined)}
                     <small>{fmt(ready ? p.inputs : undefined)}</small>
@@ -1568,6 +1623,9 @@ export function Accounts({
             </div>
             {tab === 0 ? (
               <Products
+                ranking={
+                  scope === 'nation' ? { world: w, nation: id } : undefined
+                }
                 world={current ?? w}
                 bases={active.bases}
                 rate={rate}

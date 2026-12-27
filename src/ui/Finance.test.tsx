@@ -152,7 +152,10 @@ it('shows product-level evidence, external customs coordination and final partne
   expect(html).not.toContain(other.name)
   const row = html
     .match(/<tr>.*?<\/tr>/g)
-    ?.find((r) => r.includes(partner.name))
+    ?.filter((r) => r.includes(partner.name))
+    .join('')
+  expect(html).toContain('相手国別の取引と協定（全品目）')
+  expect(html.split('品目別の関税')[0]).not.toContain('自国の輸入税率')
   expect(row).toContain('関税同盟')
   expect(row?.match(/>0%<\/b>/g)).toHaveLength(2)
   expect(html).not.toMatch(/18％|undefined|Infinity|NaN/)
@@ -228,7 +231,8 @@ it('presents the reviewed bilateral balance in credits and separates temporary d
   const html = render()
   const row = html
     .match(/<tr>.*?<\/tr>/g)
-    ?.find((r) => r.includes(partner.name))
+    ?.filter((r) => r.includes(partner.name))
+    .join('')
   for (const text of [
     '-120 Cr',
     '7期（210日）計',
@@ -253,13 +257,15 @@ it('presents the reviewed bilateral balance in credits and separates temporary d
   world.treaties[relationKey(local.id, partner.id)].level = 2
   const free = render()
     .match(/<tr>.*?<\/tr>/g)
-    ?.find((r) => r.includes(partner.name))
+    ?.filter((r) => r.includes(partner.name))
+    .join('')
   for (const text of ['自由貿易協定', '保護品目', '協定免税', '12%', '0%'])
     expect(free).toContain(text)
   partner.overlordId = local.id
   const subject = render()
     .match(/<tr>.*?<\/tr>/g)
-    ?.find((r) => r.includes(partner.name))
+    ?.filter((r) => r.includes(partner.name))
+    .join('')
   expect(subject).toContain('宗主国・属国')
   expect(subject?.match(/>0%<\/b>/g)).toHaveLength(2)
 })
