@@ -24,6 +24,10 @@ export const strata = [
   '非労働人口',
 ] as const
 export type Household = {
+  fundUnits?: Record<string, number>
+  capitalIncome?: number
+  bonds?: number
+  incomeRecord?: import('./incomeAssets').IncomeRecord
   population: number
   savings: number
   wages: number
@@ -42,6 +46,7 @@ export type Household = {
   leisure?: number
 }
 export type Households = {
+  mortgage?: number
   spillover?: number
   clothingOrder?: number
   preparedOrder?: number
@@ -221,6 +226,7 @@ export function openResidents(b: Base, owner?: Faction) {
     1.75 * h.groups[3].population
   for (let i = 0; i < h.groups.length; i++) {
     const g = h.groups[i]
+    g.capitalIncome = g.bonds = 0
     if (fresh) {
       // An old city holds deposits built up over decades; settlers bring
       // little more than a month's keep.
@@ -452,10 +458,13 @@ function normal(x: number) {
     0.3989422804
   return x < 0 ? tail : 1 - tail
 }
-export function poorShare(mean: number, floor: number) {
+// Weighting a lognormal by income shifts its log-mean by spread squared.
+export function poorShare(mean: number, floor: number, byIncome = false) {
   if (!(floor > 0)) return 0
   if (!(mean > 0)) return 1
-  return normal(Math.log(floor / mean) / spread + spread / 2)
+  return normal(
+    Math.log(floor / mean) / spread + (byIncome ? -spread : spread) / 2,
+  )
 }
 
 export function privateServiceBill(b: Base) {

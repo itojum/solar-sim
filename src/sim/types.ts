@@ -394,6 +394,7 @@ export type Ship = {
   evacuation?: boolean
   // Emigrants' household savings by group, fare per head and the berths
   // that go back to the home port
+  fundUnits?: (Record<string, number> | null)[]
   savings?: number[]
   fare?: number
   // Who paid that fare. Absent on ships of older saves.

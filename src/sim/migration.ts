@@ -1,3 +1,4 @@
+import { moveFundUnits } from './baggage'
 import { foodCover } from './spoilage'
 import { consumerIndex } from './cpi'
 import { serviceAccess } from './services'
@@ -158,6 +159,7 @@ export function move(w: World, a: Base, b: Base, n: number) {
       const cash = src.savings * fraction
       src.savings -= cash
       dst.savings += cash
+      moveFundUnits(src, dst, fraction)
     }
   }
   a.population -= n

@@ -9,8 +9,7 @@ import { cargoShare, hasCargo } from './sales'
 import { START_DAY, YEAR, clamp, record, relationKey } from './core'
 import { install, depreciate, buildHomes } from './capital'
 import { extension } from './basicCatalog'
-import type { Household as Group } from './households'
-type Household = Group & { fundUnits?: Record<string, number> }
+import type { Household } from './households'
 import type { Service } from './services'
 import { material } from './materialId'
 import { takeMaterial } from './building'
@@ -241,6 +240,7 @@ function payParticipants(w: World, owner: Faction, loan: Loan, amount: number) {
     const g = b?.households?.groups[loan.group ?? 1]
     if (!g || b.ownerId !== owner.id) return 0
     g.savings += value
+    g.capitalIncome = (g.capitalIncome ?? 0) + value
     return value
   }
   if (!loan.participants) return pay(loan.site, amount)
@@ -250,9 +250,50 @@ function payParticipants(w: World, owner: Faction, loan: Loan, amount: number) {
   return paid
 }
 
-function subscriptions(f: Faction, savers: Savers) {
+// Subscription eligibility follows residence, but funds already purchased
+// still belong to migrants, including passengers between ports.
+type Holder = Pick<Household, 'savings' | 'fundUnits' | 'capitalIncome'>
+function paySubscriptions(
+  w: World,
+  active: Faction[],
+  savers: Record<string, Savers>,
+) {
+  const holders: Record<string, Holder[]> = {}
+  const aboard: { holder: Holder; purse: number[]; group: number }[] = []
+  function register(g: Holder) {
+    const units = g.fundUnits
+    if (!units) return
+    for (const id of Object.keys(units)) {
+      if (!w.factions[id]?.mergedInto) continue
+      const next = successor(w, id).id
+      units[next] = (units[next] ?? 0) + units[id]
+      delete units[id]
+    }
+    for (const id in units) if (units[id]) (holders[id] ??= []).push(g)
+  }
+  for (const id in w.bases) {
+    const b = w.bases[id]
+    if (b.households && b.status !== 'abandoned')
+      for (const g of b.households.groups) register(g)
+  }
+  for (const id in w.ships) {
+    const s = w.ships[id]
+    if (!s.fundUnits || !s.savings) continue
+    for (let i = 0; i < s.fundUnits.length; i++) {
+      const units = s.fundUnits[i]
+      if (!units) continue
+      const holder = { savings: 0, fundUnits: units }
+      register(holder)
+      aboard.push({ holder, purse: s.savings, group: i })
+    }
+  }
+  for (const f of active) subscriptions(f, savers[f.id], holders[f.id] ?? [])
+  for (const { holder, purse, group } of aboard) purse[group] += holder.savings
+}
+
+function subscriptions(f: Faction, savers: Savers, holders: Holder[]) {
   const bank = f.bank!
-  if (!savers.entries.length) return
+  if (!savers.entries.length && !holders.length) return
   const spare = Math.max(0, bank.cash - 0.25 * bank.deposits)
   const release = Math.min(spare * 0.25, bank.deposits)
   const dividend = Math.min(
@@ -260,15 +301,16 @@ function subscriptions(f: Faction, savers: Savers) {
     Math.max(0, bank.equity - Math.max(bank.deposits * 0.25, bank.loans * 0.2)),
   )
   let shares = 0
-  for (const { g } of savers.entries) shares += g.fundUnits?.[f.id] ?? 0
+  for (const g of holders) shares += g.fundUnits?.[f.id] ?? 0
   if (shares > 0) {
     bank.cash -= release + dividend
     bank.deposits -= release
     bank.equity -= dividend
-    for (const { g } of savers.entries) {
+    for (const g of holders) {
       const units = g.fundUnits?.[f.id] ?? 0
       if (!units) continue
       g.savings += ((release + dividend) * units) / shares
+      g.capitalIncome = (g.capitalIncome ?? 0) + (dividend * units) / shares
       g.fundUnits![f.id] = (units / shares) * (bank.deposits + bank.equity)
     }
   }
@@ -303,8 +345,12 @@ function repayHomes(b: Base | undefined, l: Loan, bank: Bank) {
     Math.min(l.balance, (l.principal / (mortgageYears * 4)) * (1 + l.missed))
   const paid = Math.min(free, due)
   if (paid > 0)
-    for (const g of groups)
-      g.savings -= (Math.max(0, g.savings - 2 * g.spent) * paid) / free
+    for (const g of groups) {
+      const surplus = Math.max(0, g.savings - 2 * g.spent)
+      g.savings -= (surplus * paid) / free
+      g.capitalIncome =
+        (g.capitalIncome ?? 0) - (surplus * Math.min(interest, paid)) / free
+    }
   l.balance -= Math.max(0, paid - interest)
   bank.cash += paid
   l.missed = paid + 1e-9 < due ? l.missed + 1 : 0
@@ -1284,7 +1330,7 @@ export function creditMonth(w: World) {
     const pool = savers[sites[0].ownerId]
     if (pool) regionalSavings(sites, pool)
   }
-  for (const f of active) subscriptions(f, savers[f.id])
+  paySubscriptions(w, active, savers)
   // Index existing commitments once per quarter instead of scanning every
   // loan for every potential project in each round.
   const accounts = new Map<string, Set<string>>()
