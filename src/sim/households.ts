@@ -6,6 +6,7 @@ import {
   regularHours,
 } from './living'
 export { regularHours } from './living'
+import { openingEarnings } from './workstations'
 import { livingServices } from './services'
 import { efficiencyGrade } from '../data/efficiency'
 import { consumerIndex, retail } from './cpi'
@@ -213,7 +214,7 @@ export function openResidents(b: Base, owner?: Faction) {
   if (owner) openInsurance(b, owner)
   diffuse(b, h)
   cohorts(b, h)
-  const cpi = fresh ? consumerIndex(b) / 100 : 1
+  const opening = fresh ? (consumerIndex(b) / 100) * openingEarnings(b) : 1
   const staff = h.groups[0].population + h.groups[1].population
   const pensionSupport = Math.min(
     b.transfer ?? 0,
@@ -231,9 +232,9 @@ export function openResidents(b: Base, owner?: Faction) {
       // An old city holds deposits built up over decades; settlers bring
       // little more than a month's keep.
       g.savings =
-        (b.kind === 'city' ? 8 : 1) * g.population * cpi * initialSavings[i]
+        (b.kind === 'city' ? 10 : 1) * g.population * opening * initialSavings[i]
       // Mature cities carry the previous month's disposable income into order planning.
-      if (b.kind === 'city') g.wages = g.population * cpi * initialWages[i]
+      if (b.kind === 'city') g.wages = g.population * opening * initialWages[i]
     }
     g.benefits =
       (((b.transfer ?? 0) - pensionSupport) *

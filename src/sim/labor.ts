@@ -414,12 +414,15 @@ export function recruit(b: Base, automation: number) {
   const premium = 0.09 * tight
   // Only equipment already used by the local workforce raises the common
   // reservation wage. No spillover from an uninstalled national blueprint.
-  let trained = 0,
+  let logTools = 0,
+    trained = 0,
     occupied = 0
   for (const name in books) {
     const n = books[name].workers ?? 0
     if (!n) continue
     trained += n * (efficiencyGrade(methodAutomation(b, name, 1)) - 1)
+    if (b.equipment?.[name]?.tools != null)
+      logTools += n * Math.log(toolsAt(b, name))
     occupied += n
   }
   const adoption = trained / Math.max(1, occupied)
@@ -433,8 +436,13 @@ export function recruit(b: Base, automation: number) {
     : essentials
   // When workers have alternatives, employers must share more of the
   // productivity gains from equipment in local use to retain trained staff.
+  // Pay in alternative local jobs reflects equipment in use. Pass half
+  // the log productivity gap through to reservation pay, keeping the
+  // individual operator premium for the actual job offer below.
+  const alternatives = Math.exp((0.5 * logTools) / Math.max(1, occupied))
   const reference =
     baseWage *
+    alternatives *
     (0.55 * essentials + 0.45 * benchmark) *
     (1 + (0.1 + 0.45 * tight) * adoption + 0.2 * (b.households?.spillover ?? 0))
   // Reducing shifts when employers cannot fill vacancies compounds the

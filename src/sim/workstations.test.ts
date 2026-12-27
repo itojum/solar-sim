@@ -1,9 +1,14 @@
 import { it, expect } from 'vitest'
 import { createWorld, step } from './index'
 import { closeAccounts } from './accounts'
-import { regions } from '../data/regions'
+import { regions, type City } from '../data/regions'
 import { regionalGdp, coveredGdp } from './regionalGdp.fixture'
-import { operatorPremium, toolsAt, systemScope } from './workstations'
+import {
+  openingEarnings,
+  operatorPremium,
+  toolsAt,
+  systemScope,
+} from './workstations'
 import { laborEfficiency } from './staffingFactor'
 import { prepareServices } from './services'
 import { reviewMethods } from './methods'
@@ -16,9 +21,26 @@ it('equips all 40 cities with their regional tools at opening', () => {
     const region = regions[w.factions[b.ownerId].region!]
     const [machines, systems, farm] = region.tools
     expect(b.equipment!.製鋼所.tools, b.name).toBe(machines)
-    expect(b.equipment!.情報通信.tools, b.name).toBe(systems)
+    const city: City | undefined = region.cities.find((x) => x.name === b.name)
+    expect(b.equipment!.情報通信.tools, b.name).toBe(
+      city?.officeTools ?? systems,
+    )
     expect(b.equipment!.農場.tools, b.name).toBe(farm)
   }
+})
+
+it('estimates previous pay from installed equipment without a country lookup', () => {
+  const b = createWorld(2026).bases.b0
+  b.stock.energy = 1
+  b.maintenancePaid = 1
+  b.damage = 0
+  expect(openingEarnings(b)).toBeCloseTo((8 * 4 * 4) ** 0.2)
+  b.ownerId = 'f4'
+  expect(openingEarnings(b)).toBeCloseTo((8 * 4 * 4) ** 0.2)
+  b.stock.energy = 0
+  expect(openingEarnings(b)).toBe(1)
+  delete b.equipment
+  expect(openingEarnings(b)).toBe(1)
 })
 
 it.each([2026, 0])(
@@ -37,6 +59,9 @@ it.each([2026, 0])(
         populationError += Math.abs(regions[f.region!].millions / 8200 - target)
       }
       expect(error).toBeLessThan(populationError)
+      // Sum of absolute differences in world output shares. The
+      // previous opening exceeded 0.4, mostly in four large regions.
+      if (!day) expect(error).toBeLessThan(0.12)
     }
   },
 )
