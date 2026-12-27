@@ -53,11 +53,9 @@ export function cityShare(b: Base) {
   const n = Math.floor(clamp(b.housingProjects ?? 0, 4096))
   for (let i = previousScale.length - 1; i < n; i++)
     previousScale.push(previousScale[i] * (1 + 0.035 / Math.sqrt(1 + 0.14 * i)))
-  return clamp(
-    b.capacity / (8_200_000_000 * 1.55 * previousScale[n]),
-    0.35,
-    0.04,
-  )
+  // A city can cover much less than 4% of Earth. A per-city floor would
+  // allocate more land simply because the population was subdivided.
+  return clamp(b.capacity / (8_200_000_000 * 1.55 * previousScale[n]), 0.35)
 }
 
 export function habitatLimit(b: Base, f: Faction) {

@@ -8,6 +8,19 @@ import { laborEfficiency } from './staffingFactor'
 import { prepareServices } from './services'
 import { reviewMethods } from './methods'
 
+it('equips all 40 cities with their regional tools at opening', () => {
+  const w = createWorld(2026)
+  const cities = Object.values(w.bases).filter((b) => b.kind === 'city')
+  expect(cities).toHaveLength(40)
+  for (const b of cities) {
+    const region = regions[w.factions[b.ownerId].region!]
+    const [machines, systems, farm] = region.tools
+    expect(b.equipment!.製鋼所.tools, b.name).toBe(machines)
+    expect(b.equipment!.情報通信.tools, b.name).toBe(systems)
+    expect(b.equipment!.農場.tools, b.name).toBe(farm)
+  }
+})
+
 it.each([2026, 0])(
   'improves on population shares without pinning GDP to forecasts (%i)',
   (seed) => {
