@@ -13,6 +13,18 @@ export const routeKey = (from: Base, to: Base) => from.id + '|' + to.id
 export type Loading = Map<string, Ship[]>
 export function board(loading: Loading, s: Ship) {
   if (s.freighter?.leg !== 'outbound' || !s.trade || s.delivery) return
+  if (s.contract?.loadedDay != null) return
+  if (
+    s.contract &&
+    !s.freighter.refuel &&
+    s.originId &&
+    !s.parcels?.some((p) => p.stop)
+  ) {
+    const recent = loading.get(s.originId) ?? []
+    if (recent.length === 3) recent.shift()
+    recent.push(s)
+    loading.set(s.originId, recent)
+  }
   const key = s.originId + '|' + s.targetId
   const ships = loading.get(key)
   if (ships) ships.push(s)

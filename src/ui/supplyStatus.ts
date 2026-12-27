@@ -45,10 +45,11 @@ function sourcing(w: World, b: Port, i: number) {
   let pending = 0
   for (const id in w.ships) {
     const s = w.ships[id]
-    if (s.targetId !== b.id || s.kind !== 'cargo' || s.travel || s.delivery)
-      continue
+    if (s.kind !== 'cargo' || s.travel || s.delivery) continue
     for (const p of s.parcels ?? [])
-      if (p.contract.item === i) pending += p.contract.quantity
+      if ((p.stop?.targetId ?? s.targetId) === b.id && p.contract.item === i)
+        pending += p.contract.quantity
+    if (s.targetId !== b.id) continue
     pending +=
       i < 5
         ? s.cargo[resources[i]]

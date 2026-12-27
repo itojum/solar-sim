@@ -130,6 +130,8 @@ export function shipGroups(w: World) {
       home = s.freighter?.home
     append(g.hulls, s.delivery ? dest : home, id)
     append(g.bound, dest, id)
+    for (const p of s.parcels ?? [])
+      if (p.stop) append(g.bound, p.stop.targetId, id)
     // turnAround reuses the ID. The return may call at a fuel depot first.
     if (home && home !== dest) append(g.bound, home, id)
     const depot = s.freighter?.refuel?.port

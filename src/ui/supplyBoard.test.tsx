@@ -1,3 +1,4 @@
+import { transfer } from '../sim/logistics'
 import { expect, it } from 'vitest'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { createWorld } from '../sim'
@@ -298,4 +299,15 @@ it('converts freight revenue, costs and rates once without rescaling cargo or du
   expect(ship.contract!.unitPrice).toBe(75.25)
   delete w.usdPerCr
   expect(fleet()).toContain('75.25 Cr')
+  ship.freighter!.leg = 'outbound'
+  ship.parcels = [
+    {
+      contract: { ...ship.contract!, quantity: 2 },
+      stop: {
+        targetId: 'b2',
+        route: transfer(w, 'earth', 'earth', w.factions.f0)!,
+      },
+    },
+  ]
+  expect(fleet()).toContain('2港目・' + w.bases.b2.name)
 })

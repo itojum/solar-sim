@@ -1,3 +1,4 @@
+import { quoteStop, reserveStop } from './secondPort'
 import { OrderBook, type PortOrders } from './orderBook'
 import { departureMix } from './origins'
 import {
@@ -81,6 +82,7 @@ import type { Base, Goods, Ship, World } from './types'
 import { voyageRisk } from './voyage'
 
 export type Contract = {
+  loadedDay?: number
   payment?: PaymentTerms
   prepaid?: number
   resale?: boolean
@@ -104,7 +106,11 @@ export type Contract = {
 }
 
 // A consignment that joined a voyage already booked for other cargo.
-export type Parcel = { contract: Contract; agreement?: Ship['agreement'] }
+export type Parcel = {
+  stop?: { targetId: string; route: import('../orbit').Route }
+  contract: Contract
+  agreement?: Ship['agreement']
+}
 
 type Waiting = {
   offer: Offer
@@ -216,18 +222,13 @@ function clearMarket(
         pendingResale(s.targetId, c.buyer, c.item, c.quantity, c.importCr ?? 0)
     }
     if (s.parcels)
-      for (const { contract: c } of s.parcels) {
-        expect(s.targetId, c.item, c.quantity)
+      for (const { contract: c, stop } of s.parcels) {
+        const target = stop?.targetId ?? s.targetId
+        expect(target, c.item, c.quantity)
         lock(s.ownerId, c.cost)
         if (c.prepaid) lock(c.buyer, c.prepaid)
         if (c.resale)
-          pendingResale(
-            s.targetId,
-            c.buyer,
-            c.item,
-            c.quantity,
-            c.importCr ?? 0,
-          )
+          pendingResale(target, c.buyer, c.item, c.quantity, c.importCr ?? 0)
       }
   }
   for (const b of baseIndex(w).all) {
@@ -723,6 +724,7 @@ function joinVoyage(
   const { from, to, item } = order
   const f = w.factions[from.ownerId]
   for (const ship of loading.get(routeKey(from, to)) ?? []) {
+    if (ship.parcels?.some((p) => p.stop)) continue
     const h = ship.freighter!,
       r = ship.route!
     if (ship.ownerId !== from.ownerId) continue
@@ -826,6 +828,104 @@ function joinVoyage(
   return false
 }
 
+// Same-destination loads take precedence. Only inspect three recent
+// departures at the seller, never the fleet or pairs of open orders.
+function joinSecondPort(
+  w: World,
+  order: Offer,
+  pending: number,
+  budget: number,
+  loading: Loading,
+  direct: import('../orbit').Route,
+) {
+  const { from, to, item } = order
+  const recent = loading.get(from.id)
+  if (!recent || order.maxLanded != null) return
+  const quantity = lot(w, order, direct.arrive - w.day, pending, budget)
+  if (!(quantity > 0)) return
+  let best: ReturnType<typeof quoteStop>
+  for (const ship of recent) {
+    const plan = quoteStop(w, ship, from, to, direct, item, quantity)
+    if (plan && (!best || plan.saving > best.saving)) best = plan
+  }
+  if (!best) return
+  const { ship, hop, back, cost, mass, volume, crew } = best
+  const r = ship.route!
+  let expenses = crew,
+    materials = 0
+  for (let i = 0; i < 5; i++) {
+    const res = resources[i]
+    if (
+      cost[res] > 0 &&
+      from.stock[res] - cost[res] < 0.22 * from.reserves[res]
+    )
+      return
+    expenses += cost[res] * (from.plant.unitCost?.[i] ?? from.plant.price[i])
+    materials += cost[res] * from.plant.price[i]
+  }
+  const days = hop.arrive - r.depart
+  expenses +=
+    (from.plant.price[item] * quantity * 0.06 * (hop.arrive - w.day)) / YEAR
+  const risk =
+    1 -
+    (1 - voyageRisk(w, ship)) *
+      (1 - voyageRisk(w, { ...ship, route: hop, targetId: to.id }))
+  const terms = agreement(w, from, to, item)
+  const contract = makeContract(
+    w,
+    from,
+    to,
+    item,
+    quantity,
+    expenses,
+    days,
+    risk,
+    terms,
+    order.resale,
+  )
+  if (
+    !contract ||
+    contract.cost > budget ||
+    !loadPayment(w, from, to, contract, terms, order.buyerRoom ?? 0)
+  )
+    return
+  contract.materialsCr = materials
+  load(from, empty(), cost)
+  for (let i = 0; i < 5; i++) from.plant.stock[i] = from.stock[resources[i]]
+  add(from, item, -quantity)
+  shipResale(w, from, item, quantity)
+  consign(from, item, quantity)
+  ship.freighter!.mass = mass
+  ship.freighter!.volume = volume
+  ship.cost = combine(ship.cost!, cost)
+  const parcel: Parcel = { contract }
+  reserveStop(w, best, parcel, to)
+  ;(ship.parcels ??= []).push(parcel)
+  if (!order.resale) {
+    recordShipment(
+      w,
+      from,
+      to,
+      item,
+      quantity,
+      quantity * contract.unitPrice * retention(item, days) * (1 - risk) -
+        contract.cost,
+      back.arrive - r.depart,
+    )
+    placeOrder(
+      w,
+      from,
+      to,
+      item,
+      quantity,
+      contract.unitPrice,
+      parcel,
+      contract.payment,
+    )
+  }
+  return contract
+}
+
 function shipOrder(
   w: World,
   order: Offer,
@@ -839,6 +939,8 @@ function shipOrder(
   const f = w.factions[from.ownerId]
   const r = cargoRoute(w, from, to)
   if (!r) return false
+  const joined = joinSecondPort(w, order, pending, budget, loading, r)
+  if (joined) return joined
   const days = r.arrive - w.day
   const terms = agreement(w, from, to, item)
   const want = lot(w, order, days, pending, budget)
@@ -1039,6 +1141,8 @@ function cargoDestinations(w: World) {
     if (!ship) continue
     const target = ship.targetId
     if (target) (ports[target] ??= []).push(id)
+    for (const p of ship.parcels ?? [])
+      if (p.stop) (ports[p.stop.targetId] ??= []).push(id)
     const home = ship.freighter?.home
     if (home && home !== target && ship.route && ship.route.arrive <= w.day)
       (ports[home] ??= []).push(id)
@@ -1054,10 +1158,13 @@ function inbound(w: World, to: Base, batch: BackhaulBatch) {
   for (const id of ports[to.id] ?? []) {
     // Earlier arrivals may have delivered, cancelled or replaced a manifest.
     const other = w.ships[id]
-    if (other?.targetId !== to.id) continue
-    if (other.contract) pending[other.contract.item] += other.contract.quantity
+    if (!other) continue
+    if (other.targetId === to.id && other.contract)
+      pending[other.contract.item] += other.contract.quantity
     if (other.parcels)
-      for (const { contract: c } of other.parcels) pending[c.item] += c.quantity
+      for (const { contract: c, stop } of other.parcels)
+        if ((stop?.targetId ?? other.targetId) === to.id)
+          pending[c.item] += c.quantity
   }
   return pending
 }
@@ -1161,7 +1268,11 @@ export function settleParcels(w: World, s: Ship, success: boolean) {
   const { parcels } = s
   if (!parcels) return
   delete s.parcels
-  for (const p of parcels) settle(w, s, p.contract, p, success)
+  for (const p of parcels) {
+    if (p.stop && success) continue
+    settle(w, s, p.contract, p, success)
+  }
+  if (success) return parcels.find((p) => p.stop)
 }
 export function settleContract(w: World, s: Ship, success: boolean): void {
   const c = s.contract
@@ -1173,12 +1284,12 @@ function settle(
   w: World,
   s: Ship,
   c: Contract,
-  order: Pick<Ship, 'agreement'>,
+  order: Pick<Ship, 'agreement'> & Pick<Parcel, 'stop'>,
   success: boolean,
 ) {
   const seller = c.seller ?? s.ownerId
   const from = w.bases[s.originId!],
-    to = w.bases[s.targetId!]
+    to = w.bases[order.stop?.targetId ?? s.targetId!]
   let received = 0
   if (
     success &&
@@ -1186,7 +1297,7 @@ function settle(
     to.ownerId === c.buyer &&
     Number.isFinite(tariff(w, seller, c.buyer, c.item))
   ) {
-    const days = s.route ? s.route.arrive - s.route.depart : 0
+    const days = s.route ? s.route.arrive - (c.loadedDay ?? s.route.depart) : 0
     // A new duty or a cheaper local process during the voyage can remove
     // the case for substitution. Normal replenishment remains possible.
     let extra = displaced(to, c.item)
