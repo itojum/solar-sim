@@ -1,3 +1,72 @@
+// Read just the three world totals at a closing. No history or trade scan.
+function closingValues(world) {
+  const cr = world.usdPerCr ?? 1
+  let realGdp = 0,
+    exports = 0,
+    wageArrears = 0
+  for (const f of Object.values(world.factions)) {
+    if (f.mergedInto) continue
+    realGdp += (f.accounts?.real ?? 0) * cr
+    exports += (f.accounts?.exports ?? 0) * cr
+  }
+  for (const b of Object.values(world.bases)) {
+    if (b.unmanned || b.status === 'abandoned') continue
+    for (const firm of Object.values(b.businesses ?? {}))
+      wageArrears += (firm.arrears ?? 0) * cr
+  }
+  return { realGdp, exports, wageArrears }
+}
+
+function mean(startDay, endDay, count, sum) {
+  if (!count) return null
+  return {
+    startDay,
+    endDay,
+    count,
+    realGdp: sum.realGdp / count,
+    exports: sum.exports / count,
+    wageArrears: sum.wageArrears / count,
+  }
+}
+function totals() {
+  return { realGdp: 0, exports: 0, wageArrears: 0 }
+}
+function add(sum, values) {
+  sum.realGdp += values.realGdp
+  sum.exports += values.exports
+  sum.wageArrears += values.wageArrears
+}
+
+// Keep the opening balance and repeated reads of a closing out of both means.
+export function closingStats(origin) {
+  const sum = totals(),
+    recent = []
+  let startDay,
+    endDay = 0,
+    count = 0
+  return {
+    observe(world) {
+      const day = world.day - origin
+      if (world.accountsDay !== world.day || day <= endDay) return
+      const values = closingValues(world)
+      startDay ??= day
+      endDay = day
+      count++
+      add(sum, values)
+      recent.push({ day, values })
+      if (recent.length > 12) recent.shift()
+    },
+    recent() {
+      const window = totals()
+      for (const entry of recent) add(window, entry.values)
+      return mean(recent[0]?.day, endDay, recent.length, window)
+    },
+    all() {
+      return mean(startDay, endDay, count, sum)
+    },
+  }
+}
+
 // 同じ集計を両版の世界に適用する。単位は人数・件数・%・Cr。
 export function snapshot(world, year, names = {}) {
   const cr = world.usdPerCr ?? 1
@@ -24,11 +93,9 @@ export function snapshot(world, year, names = {}) {
     lifeSupportLosses: 0,
     foodShortages: 0,
     gdp: 0,
-    realGdp: 0,
+    ...closingValues(world),
     imports: 0,
-    exports: 0,
     goodsImports: 0,
-    wageArrears: 0,
     merchantCash: 0,
     merchantDeficit: 0,
     closedDesks: 0,
@@ -68,7 +135,6 @@ export function snapshot(world, year, names = {}) {
     for (const [name, firm] of Object.entries(b.businesses ?? {})) {
       const due = (firm.arrears ?? 0) * cr
       arrears[name] = (arrears[name] ?? 0) + due
-      row.wageArrears += due
     }
   }
   row.unemploymentPct = force ? (100 * unemployed) / force : null
@@ -81,9 +147,7 @@ export function snapshot(world, year, names = {}) {
     if (f.mergedInto) continue
     const a = f.accounts
     row.gdp += (a?.gdp ?? 0) * cr
-    row.realGdp += (a?.real ?? 0) * cr
     row.imports += (a?.imports ?? 0) * cr
-    row.exports += (a?.exports ?? 0) * cr
     for (const period of f.tradeWindow ?? [])
       for (const basket of Object.values(period.suppliers ?? {}))
         for (const amount of Object.values(basket))
@@ -147,6 +211,27 @@ export function statisticsReport(seed, base, head) {
         ...columns.map(([, k, fmt]) => change(a[k], b[k], fmt)),
       ]),
     )
+  const periods = []
+  const range = (r) => r.startDay + '〜' + r.endDay
+  for (const [a, b] of pairs) {
+    for (const [key, title] of [
+      ['recentMean', '直近12決算'],
+      ['allMean', '全決算期'],
+    ]) {
+      if (!(key in a || key in b)) continue
+      const x = a[key] ?? null,
+        y = b[key] ?? null
+      periods.push([
+        a.year,
+        title,
+        change(x, y, range),
+        change(x?.count ?? 0, y?.count ?? 0),
+        ...['realGdp', 'exports', 'wageArrears'].map((k) =>
+          change(x?.[k] ?? null, y?.[k] ?? null, money),
+        ),
+      ])
+    }
+  }
   const sites = [],
     firms = []
   for (const [a, b] of pairs) {
@@ -193,6 +278,23 @@ export function statisticsReport(seed, base, head) {
     trend(metrics.slice(6, 12)),
     trend(metrics.slice(12, 17)),
     trend(metrics.slice(17)),
+    ...(periods.length
+      ? [
+          '#### 世界の決算平均（兆Cr）',
+          table(
+            [
+              '年',
+              '対象',
+              '決算日（開始からの日数）',
+              '期数',
+              '実質GDP（年率）',
+              '輸出（年率）',
+              '給与未払（期末残高）',
+            ],
+            periods,
+          ),
+        ]
+      : []),
     detail(
       '天体別の推移',
       table(
