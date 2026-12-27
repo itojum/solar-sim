@@ -56,6 +56,9 @@ it('finances housing from actual surplus within the existing land limit', () => 
 
 it('allows a service to compete for domestic savings and checks physical delivery', () => {
   const { w, b, f } = site()
+  // Isolate the first equipment loan from concurrent housing investment.
+  b.capacity = b.population * 2
+  b.plant!.stock[material] = 1e12
   w.factions = { [f.id]: f }
   w.bases = { [b.id]: b }
   const g = b.households!.groups[0]
@@ -67,6 +70,7 @@ it('allows a service to compete for domestic savings and checks physical deliver
   b.businesses = { 医療: x }
   Object.assign(x, {
     capacity: 100,
+    expansion: 0,
     profit: 20,
     reserves: 100,
     rate: 1,
