@@ -133,6 +133,7 @@ function frame(reset = false) {
     lines: undefined,
     agreements: undefined,
     tradeRecord: undefined,
+    external: undefined,
     freightHistory: undefined,
     unposted: undefined,
     bases: Object.fromEntries(

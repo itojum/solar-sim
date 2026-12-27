@@ -43,10 +43,16 @@ function creditRoom(w: World, b: Base, net: number) {
   const sales = Math.max(0, b.office?.last?.sales ?? 0)
   return -net <= Math.max(room * 0.01, repaid, sales) ? room : 0
 }
+export function canImport(w: World, b: Base) {
+  return (
+    b.businesses?.商社?.state !== '閉鎖' &&
+    !legacyInvoice(w, b) &&
+    !w.external?.debts[b.id]?.some((d) => d.due <= w.day && d.balance > 0)
+  )
+}
 export function importRoom(w: World, b: Base) {
-  const desk = b.businesses?.商社
   const cash = b.merchants ?? 0
-  if (desk?.state === '閉鎖' || legacyInvoice(w, b)) return 0
+  if (!canImport(w, b)) return 0
   const net = cash + available(b)
   return Math.max(0, net + creditRoom(w, b, net))
 }
@@ -66,13 +72,7 @@ export function fundImport(
   confirm?: () => boolean,
 ) {
   const cash = b.merchants ?? 0
-  if (
-    b.businesses?.商社?.state === '閉鎖' ||
-    !Number.isFinite(amount) ||
-    amount < 0 ||
-    legacyInvoice(w, b)
-  )
-    return false
+  if (!Number.isFinite(amount) || amount < 0 || !canImport(w, b)) return false
   if (amount <= cash) return confirm?.() ?? true
   const own = Math.min(available(b), amount - cash)
   const loan = amount - cash - own

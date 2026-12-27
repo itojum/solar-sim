@@ -145,6 +145,7 @@ const spendingRows: [string, MoneyField][] = [
   ['研究開発', 'research'],
   ['インフラ', 'infrastructure'],
   ['移民事業・船舶購入', 'settlement'],
+  ['食料の緊急調達・現物援助', 'relief'],
   ['利払い', 'interest'],
   ['企業補助金', 'subsidy'],
 ]

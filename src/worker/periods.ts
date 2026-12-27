@@ -53,6 +53,7 @@ const transfers = [
   'externalWorks',
   'premiums',
   'payouts',
+  'relief',
 ] as const
 const cohort = [
   'wages',

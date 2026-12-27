@@ -1,3 +1,4 @@
+import { collectExternal } from './externalCredit'
 import { payOffice } from './merchantOffice'
 import { settleInfrastructure } from './infrastructure'
 import { orderOfficeWork } from './businessOffice'
@@ -170,7 +171,7 @@ export function payLocals(b: Base, amount: number) {
 // Their purchase and duty were funded at dispatch. After loan repayment,
 // residents share what remains once the goods have been sold.
 // Exports that no maker entered in its books were theirs as well.
-export function settleMerchants(b: Base, f: Faction) {
+export function settleMerchants(b: Base, f: Faction, w?: World) {
   const p = b.plant!
   let sales = -(p.ownSales ?? 0)
   for (let i = 0; i < 40; i++)
@@ -206,6 +207,7 @@ export function settleMerchants(b: Base, f: Faction) {
   payOffice(b, Math.max(0, sales))
   if (b.merchants > 0 && f.bank) collectPurchase(b, f.bank)
   settleInfrastructure(b)
+  if (w?.external) collectExternal(w, b)
   if (b.merchants <= 0) return
   const desk = b.businesses?.商社
   if (desk && desk.state !== '閉鎖' && desk.profit > 0 && !desk.arrears) {

@@ -27,6 +27,7 @@ import { deliver } from './sales'
 import { wearDeposits } from './ore'
 import { reclaimDurables } from './scrap'
 import { payFunds } from './equity'
+import { closeExternal } from './externalCredit'
 import { remit, settleMerchants } from './invoices'
 import { reconcile, type Audit } from './nationalAccounts'
 import { bookMargins } from './tradeMargin'
@@ -541,10 +542,11 @@ function produce(w: World, cycle: number) {
     const owner = w.factions[b.ownerId]
     reviewServices(b, true)
     reviewOreLots(w, b)
-    settleMerchants(b, owner)
+    settleMerchants(b, owner, w)
     payFunds(w, b)
     remit(w, b)
   }
+  closeExternal(w)
   for (const b of active) {
     const owner = w.factions[b.ownerId]
     const p = b.plant!

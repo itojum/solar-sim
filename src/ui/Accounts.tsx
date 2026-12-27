@@ -1555,6 +1555,72 @@ function Transactions({
   )
 }
 
+function ExternalClaims({ w, id }: { w: World; id: string }) {
+  const book = w.external
+  if (!book) return null
+  const pairs = Object.values(book.pairs).filter(
+    (p) => p.seller === id || p.buyer === id,
+  )
+  if (!pairs.length) return null
+  const money = cash(w.usdPerCr)
+  const debts = Object.values(book.debts).flat()
+  return (
+    <section>
+      <h3>対外決済と緊急支援</h3>
+      <Note>
+        輸出国の商社による掛け売りと政府の緊急融資です。輸入国の買掛金と借入金は、それぞれ輸出国の売掛金と貸付金に対応します。残高と延滞額は現在値、その他は記録開始からの累計です。金額はCrで表示します。
+      </Note>
+      <div className="an-scroll acctItems">
+        <table>
+          <thead>
+            <tr>
+              {[
+                '輸出国',
+                '輸入国',
+                '掛け残高',
+                '融資残高',
+                'うち延滞計',
+                '商社の貸倒れ',
+                '政府の貸倒れ',
+                '輸入国の調達',
+                '輸出国の現物援助',
+              ].map((k) => (
+                <th key={k}>{k}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {pairs.map((p) => {
+              let credit = 0,
+                loan = 0,
+                late = 0
+              for (const d of debts)
+                if (d.seller === p.seller && d.buyer === p.buyer) {
+                  if (d.kind === 'credit') credit += d.balance
+                  else loan += d.balance
+                  if (d.due <= w.day) late += d.balance
+                }
+              return (
+                <tr key={p.seller + '|' + p.buyer}>
+                  <td>{w.factions[p.seller]?.name}</td>
+                  <td>{w.factions[p.buyer]?.name}</td>
+                  <td>{money(credit)}</td>
+                  <td>{money(loan)}</td>
+                  <td>{money(late)}</td>
+                  <td>{money(p.loss)}</td>
+                  <td>{money(p.publicLoss)}</td>
+                  <td>{money(p.procurement)}</td>
+                  <td>{money(p.gift)}</td>
+                </tr>
+              )
+            })}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  )
+}
+
 export function Accounts({
   save,
   openBase,
@@ -1889,6 +1955,7 @@ export function Accounts({
             </Note>
           </Part>
           <Part name="投資・銀行">
+            {scope === 'nation' && <ExternalClaims w={w} id={id} />}
             {!bank && scope === 'nation' && (
               <p className="an-note">銀行の決算はまだありません。</p>
             )}
