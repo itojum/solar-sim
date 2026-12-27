@@ -89,9 +89,9 @@ export function OccupationPanel({
         </div>
         <Note>
           再訓練修了 {headcount(books.reduce((n, o) => n + o.graduates, 0))}
-          　農場の自家消費{' '}
+          　自給農民の自家消費{' '}
           {creditAmount(books.reduce((n, o) => n + o.inKind, 0) * rate)}{' '}
-          Cr（30日）
+          Cr（直近30日）。食料不足や大量失業の際、地球の都市では空いた農地で求職者が自給します。自給農民は無給で、収穫をその日に食べます。
         </Note>
       </div>
     </Part>

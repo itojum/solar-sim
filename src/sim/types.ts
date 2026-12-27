@@ -254,6 +254,7 @@ export type Base = {
   labor?: {
     switches?: number
     searching?: number
+    growers?: number
     contractedWorkers?: number
     paidWorkers?: number
     force: number
