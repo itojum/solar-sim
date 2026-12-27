@@ -119,7 +119,7 @@ export function alternative(w: Model, a: Faction, partner: string) {
   log.refused++
   return false
 }
-function receipts(w: Model) {
+export function receipts(w: Model) {
   const start = performance.now()
   const imports: Record<string, Record<string, number>> = {}
   for (const d of w.unposted ?? []) {
