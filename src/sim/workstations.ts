@@ -28,7 +28,7 @@ export const farmTools = [
   '自動農機',
 ] as const
 export type ToolLevel = 0 | 1 | 2 | 3 | 4 | 5
-const farmOutput = [0.16, 0.2, 1, 2, 4, 8]
+const farmOutput = [0.16, 0.19, 1, 2, 4, 8]
 const output = [0.25, 0.5, 1, 1.5, 2.5, 4]
 export function toolsAt(b: Base, name: string) {
   const level = b.equipment?.[name]?.tools
