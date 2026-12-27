@@ -46,3 +46,26 @@ export function baseIndex(w: World): Index {
   indexes.set(w.bases, index)
   return index
 }
+
+export function productionAreas(w: World) {
+  const groups: Base[][] = []
+  for (const region of baseIndex(w).byRegion.values()) {
+    const connected: Base[] = []
+    for (const b of region) {
+      if (b.status === 'abandoned') continue
+      // Remote mines have no residents and supply their host by cargo ship.
+      if (
+        !onSurface(b) ||
+        b.unmanned ||
+        b.blockade ||
+        b.status === 'evacuating' ||
+        !b.population ||
+        b.damage >= 1
+      )
+        groups.push([b])
+      else connected.push(b)
+    }
+    if (connected.length) groups.push(connected)
+  }
+  return groups
+}

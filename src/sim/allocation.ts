@@ -17,15 +17,31 @@ export function createAllocation() {
   const reserved = new Float64Array(40)
   // The dock buys for its own warehouse: first from goods already in port,
   // then from each month's output as it leaves the line.
-  function supply(b: Base, p: Plant, i: number) {
+  function supply(b: Base, p: Plant, i: number, sites?: Base[]) {
+    if (i !== 24 && (i < 34 || i > 36)) return
+    if (sites) {
+      reserved[i] = 0
+      for (const site of sites) {
+        supplyDock(site, p, i)
+        reserved[i] += dockShortage(site, i)
+      }
+      return
+    }
     supplyDock(b, p, i)
     reserved[i] = dockShortage(b, i)
   }
   // An opening estimate moves no goods.
-  function order(b: Base, p: Plant, init = false) {
+  function order(b: Base, p: Plant, init = false, sites?: Base[]) {
     for (const i of shipParts) {
       if (init) reserved[i] = dockShortage(b, i)
-      else supply(b, p, i)
+      else supply(b, p, i, sites)
+      if (sites) {
+        let need = 0
+        for (const site of sites)
+          need += Math.max(0, 1.6 * dockTarget(site, i) - dockHeld(site, i))
+        p.target[i] = Math.max(p.target[i], need)
+        continue
+      }
       // Leave headroom for maintenance, exports and replacement of losses.
       // A target is a purchase order, never free inventory.
       p.target[i] = Math.max(

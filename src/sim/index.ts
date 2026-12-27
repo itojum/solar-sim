@@ -33,7 +33,7 @@ import { updateColony } from './stability'
 import type { Base, World } from './types'
 import { regions, type RegionId } from '../data/regions'
 import { addPerson, newFaction, roles, START_DAY, record, pick } from './core'
-import { found, economy, upgrade, research } from './economy'
+import { found, economy, refresh, upgrade, research } from './economy'
 import { arrivals, expand, resupply } from './logistics'
 import { advanceTravel, scheduleTravel } from './travel'
 import { emigrate } from './emigration'
@@ -164,11 +164,12 @@ export function step(w: World) {
   const yards: Base[] = []
   const bases = baseIndex(w).all
   for (const b of bases) {
-    economy(
+    const emergency = economy(
       b,
       w.day,
       w.wars.length > 0 && w.wars.some((war) => war.targetId === b.id),
     )
+    if (slot && emergency) refresh(b, w.factions[b.ownerId])
     if (b.shipOrders?.length) yards.push(b)
   }
   if (yards.length) advanceYards(w, yards)

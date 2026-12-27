@@ -1,3 +1,4 @@
+import { firmBranches } from './firmBranches'
 import { fullOverhead } from './processing'
 import { pitShare, plantLines } from './pitLines'
 import { advanceCargo } from './credit'
@@ -323,14 +324,18 @@ export function reviewFactories(
   b: Base,
   f: Faction,
   pending?: Array<() => void>,
+  regionalBills?: Record<string, number>,
 ) {
   const p = b.plant!,
     names = b.factories!
-  const scale = installed(b)
-  const bills = materialBills(b)
+  const bills = regionalBills ?? materialBills(b)
   let resold = false
   for (let k = names.length - 1; k >= 0; k--) {
     const name = names[k]
+    const branches = firmBranches(b, name)
+    const scale = branches
+      ? branches.reduce((n, branch) => n + installed(branch.site), 0)
+      : installed(b)
     const rate = b.businesses?.[name]?.rate ?? 1
     const sales = sellOutput(b, name, factoryItems(name))
     let fixed = 0,
@@ -341,7 +346,12 @@ export function reviewFactories(
       critical = lifeSupport(b, name)
     for (const i of factoryItems(name)) {
       fixed += fullOverhead(scale, i, plantLines(b, b.businesses?.[name]))
-      if (siteRestriction(b, f, i)) continue
+      if (
+        branches
+          ? !branches.some(({ site }) => !siteRestriction(site, f, i))
+          : siteRestriction(b, f, i)
+      )
+        continue
       const cost = rate ? p.productionCost![i] : updateProductionCost(b, f, i)
       const stock = p.stock[i],
         target = p.target[i]
@@ -379,7 +389,17 @@ export function reviewFactories(
     }
     const shop = b.businesses?.[name]
     if (opportunity && shop && acquire(w, b, name, shop)) resold = true
-    if (shop) advanceCargo(b, f, name, shop, rate ? batch : 0)
+    if (shop && branches) {
+      // Banks take collateral against the cargo of the actual shipping port.
+      let advanced = 0
+      for (const { site, shop: branch, weight } of branches) {
+        const before = branch.reserves
+        advanceCargo(site, f, name, branch, rate ? batch * weight : 0)
+        shop.reserves += branch.reserves - before
+        advanced += branch.advanced ?? 0
+      }
+      shop.advanced = advanced || undefined
+    } else if (shop) advanceCargo(b, f, name, shop, rate ? batch : 0)
     if (shop && shop.state !== '閉鎖' && (rate ? wanted : opportunity))
       fundOrders(w, b, f, name, shop, materials)
     const booked = sales.cost + fixed * (0.3 + 0.7 * rate)
@@ -422,10 +442,11 @@ export function reviewFactories(
     reinvest(w, b, f)
     return
   }
+  if (regionalBills) return bills
   pending.push(() => reinvest(w, b, f))
   return resold ? materialBills(b) : bills
 }
-function reinvest(w: World, b: Base, f: Faction) {
+export function reinvest(w: World, b: Base, f: Faction) {
   const names = b.factories!
   if ((w.day - START_DAY) % 90 === 0) {
     expandPlant(b)

@@ -1,3 +1,4 @@
+import { borrower, payFromBranches } from './firmBranches'
 import { efficiencyGrade } from '../data/efficiency'
 import { bookRobots, replacement } from './capital'
 import { borrowForProject, projectCredit } from './credit'
@@ -72,6 +73,7 @@ export function replacementDesk() {
     [27, 0.06],
     [33, 0.15],
   ]
+  const buyerNames: string[] = []
   const buyers: Business[] = []
   const bids: number[] = []
   const owners: Business[] = []
@@ -89,13 +91,21 @@ export function replacementDesk() {
   function finance(b: Base, f: Faction | undefined, name: string, x: Business) {
     const cash = 0.1 * (x.reserves - (x.payroll ?? 0))
     const loan = f
-      ? Math.min((cash * 45) / 55, projectCredit(b, f, name, false))
+      ? Math.min(
+          (cash * 45) / 55,
+          projectCredit(borrower(b, name), f, name, false),
+        )
       : 0
     return { cash, loan }
   }
   function order(b: Base, lines: number, reference = Infinity, f?: Faction) {
     const p = b.plant
-    buyers.length = bids.length = owners.length = robots.length = 0
+    buyerNames.length =
+      buyers.length =
+      bids.length =
+      owners.length =
+      robots.length =
+        0
     loans.length = trades.length = 0
     interest = offered = 0
     budget.fill(0)
@@ -180,6 +190,7 @@ export function replacementDesk() {
       const available = x.reserves - (x.payroll ?? 0)
       if (available <= 0) continue
       const bid = Math.min(0.09 * available, 0.13 * x.revenue)
+      buyerNames.push(name)
       buyers.push(x)
       bids.push(bid)
       renewal += bid
@@ -191,6 +202,13 @@ export function replacementDesk() {
   function waiting() {
     return { units: interest, worth: interest ? offered / interest : 0 }
   }
+  function renew(b: Base, name: string, x: Business, cost: number) {
+    x.reserves -= cost
+    const sites = payFromBranches(b, name, cost)
+    if (!sites) return replacement(b, x, cost)
+    for (const { site, shop, weight } of sites)
+      replacement(site, shop, cost * weight)
+  }
   function settle(b: Base, f?: Faction) {
     const names = b.factories ?? []
     let paid = 0
@@ -198,9 +216,8 @@ export function replacementDesk() {
       const x = b.businesses?.[names[j]]
       if (x && firms[j]) {
         const value = firms[j] * (0.35 * delivered[25] + 0.65 * delivered[26])
-        x.reserves -= value
         paid += value
-        replacement(b, x, value)
+        renew(b, names[j], x, value)
       }
     }
     const net = b.businesses?.情報通信
@@ -212,32 +229,39 @@ export function replacementDesk() {
           budget[21] *
           b.plant!.salePrice![21] *
           (i === 21 ? 1 : i === 22 ? 0.4 : 0.6)
-      net.reserves -= value
       paid += value
-      replacement(b, net, value)
+      renew(b, '情報通信', net, value)
     }
     let filled = 0
     for (const [i, weight] of shares) filled += weight * delivered[i]
     for (let j = 0; j < buyers.length; j++) {
       const x = buyers[j],
         cost = bids[j] * filled
-      x.reserves -= cost
       paid += cost
-      replacement(b, x, cost)
+      renew(b, buyerNames[j], x, cost)
     }
     for (let j = 0; j < owners.length; j++) {
       const units = robots[j] * delivered[26]
       const cost = units * robotPrice
       // Loans granted earlier today have used up part of the bank's room.
+      const site = borrower(b, trades[j])
       const loan =
         f && loans[j] > 0
-          ? Math.min(cost * loans[j], projectCredit(b, f, trades[j], false))
+          ? Math.min(cost * loans[j], projectCredit(site, f, trades[j], false))
           : 0
-      if (f && loan > 0) borrowForProject(b, f, trades[j], loan, 16)
+      if (f && loan > 0) borrowForProject(site, f, trades[j], loan, 16)
       owners[j].reserves += loan - cost
       paid += cost
-      installRobots(owners[j], units, cost)
-      bookRobots(b, cost)
+      const sites = payFromBranches(b, trades[j], cost - loan)
+      if (sites) {
+        for (const { site, shop, weight } of sites) {
+          installRobots(shop, units * weight, cost * weight)
+          bookRobots(site, cost * weight)
+        }
+      } else {
+        installRobots(owners[j], units, cost)
+        bookRobots(b, cost)
+      }
     }
     b.plant!.privateOrders = (b.plant!.privateOrders ?? 0) + paid
   }

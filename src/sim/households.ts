@@ -177,11 +177,9 @@ export function diffuse(b: Base, h: Households) {
     current + (frontier - current) * (frontier > current ? 0.012 : 0.004)
 }
 
-export function prepareHouseholds(
-  b: Base,
-  domestic: Float64Array,
-  owner?: Faction,
-) {
+// These claims follow residents on migration or a change of sovereignty.
+// Pool only after the new cohort sizes and local entitlements are known.
+export function openResidents(b: Base, owner?: Faction) {
   b.serviceDemand = 0
   b.serviceSales = b.dividends = b.subsidy = 0
   if (b.unmanned || b.population <= 0 || !b.plant) {
@@ -190,26 +188,11 @@ export function prepareHouseholds(
     return
   }
   const fresh = !b.households
-  const h = (b.households ??= {
-    groups: strata.map(group),
-    poverty: 0,
-    inequality: 0,
-    duration: 0,
-    hardship: 0,
-    basics: 0,
-    essentials: 0,
-    extra: 0,
-    basicScale: 1,
-    realized: 1,
-    income: 0,
-  })
-  if (owner) {
-    h.aspirations = aspirations(b, owner)
-    openInsurance(b, owner)
-  }
+  const h = (b.households ??= newHouseholds())
+  if (owner) openInsurance(b, owner)
   diffuse(b, h)
   cohorts(b, h)
-  const cpi = consumerIndex(b) / 100
+  const cpi = fresh ? consumerIndex(b) / 100 : 1
   for (let i = 0; i < h.groups.length; i++) {
     const g = h.groups[i]
     if (fresh) {
@@ -240,12 +223,66 @@ export function prepareHouseholds(
   }
   h.aid = (b.transfer ?? 0) + (b.pension ?? 0)
   b.transfer = b.publicPay = b.pension = 0
-  ordersFor(b, domestic, (b.population + (b.visitors ?? 0)) / 1000)
+  return h
+}
+
+export function newHouseholds(): Households {
+  return {
+    groups: strata.map(group),
+    poverty: 0,
+    inequality: 0,
+    duration: 0,
+    hardship: 0,
+    basics: 0,
+    essentials: 0,
+    extra: 0,
+    basicScale: 1,
+    realized: 1,
+    income: 0,
+  }
+}
+
+export function prepareHouseholds(
+  b: Base,
+  domestic: Float64Array,
+  owner?: Faction,
+  pooled?: { household: Households; hours: number },
+) {
+  const h = pooled?.household ?? openResidents(b, owner)
+  if (!h) return
+  if (pooled) {
+    b.households = h
+    if (owner) openInsurance(b, owner)
+  }
+  if (owner) h.aspirations = aspirations(b, owner)
+  ordersFor(
+    b,
+    domestic,
+    (b.population + (b.visitors ?? 0)) / 1000,
+    pooled?.hours,
+  )
+}
+
+export function regularHours(b: Base) {
+  // All regular workplaces follow the same hours rule. Sample the previous
+  // closing once; grant-funded schools have a separate schedule.
+  if (b.businesses)
+    for (const name in b.businesses) {
+      const x = b.businesses[name]
+      if (x.workers && x.hours && name !== '研究所' && name !== '大学')
+        return x.hours
+    }
+  return 40
 }
 
 // Households spend only cleared deposits. Wages and dividends earned at the
 // close are available on the next order cycle, avoiding circular financing.
-export function ordersFor(b: Base, domestic: Float64Array, people: number) {
+export function ordersFor(
+  b: Base,
+  domestic: Float64Array,
+  people: number,
+  hours = regularHours(b),
+) {
   const h = b.households,
     p = b.plant
   if (!h || !p) return
@@ -303,17 +340,6 @@ export function ordersFor(b: Base, domestic: Float64Array, people: number) {
   const risk = unit((b.labor?.unemployment ?? 0) * 4 + h.duration / 48)
   const uninsured =
     1 - (b.insurance?.coverage ?? 0) * (b.insurance?.benefit ?? 0)
-  // All regular workplaces follow the same hours rule. Sample the previous
-  // closing once; grant-funded schools have a separate schedule.
-  let hours = 40
-  if (b.businesses)
-    for (const name in b.businesses) {
-      const x = b.businesses[name]
-      if (x.workers && x.hours && name !== '研究所' && name !== '大学') {
-        hours = x.hours
-        break
-      }
-    }
   for (let i = 0; i < 4; i++) {
     const g = h.groups[i]
     const share = g.population / b.population
@@ -422,19 +448,31 @@ export function poorShare(mean: number, floor: number) {
   return normal(Math.log(floor / mean) / spread + spread / 2)
 }
 
-export function settleHouseholds(b: Base) {
-  const h = b.households,
-    l = b.labor,
-    p = b.plant
-  if (!h || !p || !l || !(b.population > 0)) return
-  const groups = h.groups
-  const service = Math.max(
+export function privateServiceBill(b: Base) {
+  return Math.max(
     0,
     Math.min(
       b.serviceDemand ?? 0,
       (b.serviceSales ?? 0) - (b.insurance?.payouts ?? 0),
     ),
   )
+}
+
+export function netPayroll(b: Base) {
+  const l = b.labor!
+  const afterTax = Math.max(0, l.payroll - l.incomeTax)
+  if (!b.insurance) return afterTax
+  b.insurance.premiums = Math.min(afterTax, b.insurance.rate * l.payroll)
+  return afterTax - b.insurance.premiums
+}
+
+export function settleHouseholds(b: Base, regionalPay?: number) {
+  const h = b.households,
+    l = b.labor,
+    p = b.plant
+  if (!h || !p || !l || !(b.population > 0)) return
+  const groups = h.groups
+  const service = privateServiceBill(b)
   p.household = (p.household ?? 0) + service
   const essential = groups.reduce((s, g) => s + g.essential, 0)
   const optional = groups.reduce((s, g) => s + g.optional, 0)
@@ -447,12 +485,7 @@ export function settleHouseholds(b: Base) {
     optional - (h.durableOrder ?? 0) * price - (b.serviceDemand ?? 0),
   )
   const regularPaid = Math.max(0, optionalPaid - durables * price - service)
-  const afterTax = Math.max(0, l.payroll - l.incomeTax)
-  const premiums = b.insurance
-    ? Math.min(afterTax, b.insurance.rate * l.payroll)
-    : 0
-  if (b.insurance) b.insurance.premiums = premiums
-  const net = afterTax - premiums
+  const net = regionalPay ?? netPayroll(b)
   // Transfers within a family support dependants and unemployed members.
   const pool = net * 0.41
   const unemployed = groups[2].population

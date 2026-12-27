@@ -1,0 +1,343 @@
+import { empty, resources } from './core'
+import { installed } from './industry'
+import { layOutBase, layOutPlant } from './shapes'
+import { materialOrders } from './facilities'
+import { rations as preservedFood } from './materialId'
+import type { Base } from './types'
+
+// This book exists only between the start and end of a monthly closing.
+// The saved balances remain the individual interests in the common store.
+// A change of sovereignty needs no transfer from a second inventory.
+export type District = {
+  sites: Base[]
+  market: Base
+  capacity: Float64Array
+  rates: Float64Array
+  output: Float64Array[]
+  works: number[]
+  worksTotal: number
+}
+
+export const minimumStock = 0.45
+const row = () => Array<number>(40).fill(0)
+
+// Sum quantities, not quotes. Inherited city lots and shipments arriving
+// between closings carry their own acquisition cost, freight and quality.
+function opening(sites: Base[], population: number) {
+  const p = layOutPlant({
+    price: row(),
+    stock: row(),
+    made: row(),
+    used: row(),
+    inputs: row(),
+    target: row(),
+    useTrend: row(),
+    unitCost: row(),
+    productionCost: row(),
+    productionFreight: row(),
+    embeddedFreight: row(),
+    stockFreight: row(),
+    freight: row(),
+    inquiries: row(),
+    netback: row(),
+    spoiled: row(),
+    halted: Array(40).fill(false),
+    welfare: 0,
+    rations: 0,
+    consumerBase: sites[0].plant!.consumerBase,
+    digging: sites[0].plant!.digging,
+  })
+  const weight = new Float64Array(40)
+  for (const b of sites) {
+    const q = b.plant!,
+      share = b.population / population
+    p.welfare += q.welfare * share
+    p.rations! += q.rations ?? 0
+    if (q.warrant && q.warrant.owner === b.ownerId) {
+      const grant = (p.warrant ??= { owner: b.ownerId, works: 0, arms: 0 })
+      grant.works += q.warrant.works
+      grant.arms += q.warrant.arms
+    }
+    for (let i = 0; i < 40; i++) {
+      const amount = q.stock[i]
+      p.stock[i] += amount
+      p.made[i] += q.made[i]
+      p.used[i] += q.used[i]
+      p.inputs[i] += q.inputs[i]
+      p.target[i] += q.target[i]
+      p.useTrend![i] += q.useTrend?.[i] ?? 0
+      p.spoiled![i] += q.spoiled?.[i] ?? 0
+      p.price[i] += q.price[i] * share
+      p.productionCost![i] += q.productionCost![i] * share
+      p.productionFreight![i] += q.productionFreight![i] * share
+      p.freight![i] += (q.freight?.[i] ?? 0) * share
+      const interest = q.inquiries?.[i] ?? 0
+      p.inquiries![i] += interest
+      p.netback![i] += interest * (q.netback?.[i] ?? 0)
+      // Only fall back to population weights when no lot exists.
+      const part = amount > 0 ? amount : share
+      if (amount <= 0 && p.stock[i] > 0) continue
+      if (amount > 0 && p.stock[i] === amount) weight[i] = 0
+      weight[i] += part
+      const k = part / weight[i]
+      p.unitCost![i] += (q.unitCost![i] - p.unitCost![i]) * k
+      p.embeddedFreight![i] +=
+        (q.embeddedFreight![i] - p.embeddedFreight![i]) * k
+      p.stockFreight![i] +=
+        ((q.stockFreight?.[i] ?? 0) - p.stockFreight![i]) * k
+      if (q.quality || p.quality) {
+        const quality = (p.quality ??= Array(40).fill(1))
+        quality[i] += ((q.quality?.[i] ?? 1) - quality[i]) * k
+      }
+    }
+    for (const key in q.prospects) {
+      const i = Number(key),
+        bid = q.prospects[i]
+      const offers = (p.prospects ??= {})
+      if (!offers[i] || offers[i].price < bid.price) offers[i] = bid
+    }
+  }
+  for (let i = 0; i < 40; i++)
+    if (p.inquiries![i]) p.netback![i] /= p.inquiries![i]
+  return p
+}
+
+export function regionalLabor(m: Base, sites: Base[]) {
+  const first = sites.find((b) => b.labor)?.labor
+  if (!first) return
+  const l = (m.labor = {
+    ...first,
+    force: 0,
+    employed: 0,
+    unemployed: 0,
+    payroll: 0,
+    incomeTax: 0,
+    reference: 0,
+  })
+  for (const b of sites) {
+    const t = b.labor
+    if (!t) continue
+    l.force += t.force
+    l.employed += t.employed
+    l.unemployed += t.unemployed
+    l.payroll += t.payroll
+    l.incomeTax += t.incomeTax
+    l.reference += (t.reference * b.population) / m.population
+  }
+  l.unemployment = l.force ? l.unemployed / l.force : 0
+}
+
+export function openDistrict(sites: Base[]): District {
+  const first = sites[0]
+  const population = sites.reduce((n, b) => n + b.population, 0)
+  const m = layOutBase({
+    ...first,
+    population,
+    plant: opening(sites, population),
+    factories: [],
+    equipment: {},
+    facilities: first.facilities.map((x) => ({ type: x.type, level: 0 })),
+    stock: empty(),
+    reserves: empty(),
+    balance: empty(),
+    industrialInputs: empty(),
+    maintenance: empty(),
+    industry: 0,
+    growth: 0,
+    visitors: 0,
+    damage: 0,
+    maintenancePaid: 0,
+    normalEnergy: 0,
+    capacity: 0,
+    households: undefined,
+    insurance: undefined,
+    businesses: undefined,
+    capital: undefined,
+    labor: undefined,
+    merchants: 0,
+    dividends: 0,
+    supplyOrders: row(),
+    dockParts: undefined,
+    enterpriseStock: undefined,
+    cycles: first.cycles
+      ? { ...first.cycles, oxygenReserve: 0, oxygenUsed: 0 }
+      : undefined,
+    grid: first.grid ? { ...first.grid } : undefined,
+  })
+  const names = new Set<string>()
+  for (const b of sites) {
+    const share = b.population / population
+    m.industry! += installed(b)
+    m.capacity += b.capacity
+    m.growth += b.growth
+    m.visitors! += b.visitors ?? 0
+    m.damage += b.damage * share
+    m.maintenancePaid! += (b.maintenancePaid ?? 1) * share
+    m.normalEnergy += b.normalEnergy
+    m.merchants! += b.merchants ?? 0
+    if (m.cycles && b.cycles) {
+      m.cycles.oxygenUsed += b.cycles.oxygenUsed
+      m.cycles.oxygenReserve += b.cycles.oxygenReserve
+    }
+    for (const r of resources) {
+      m.stock[r] += b.stock[r]
+      m.reserves[r] += b.reserves[r]
+      m.balance[r] += b.balance[r]
+      m.maintenance![r] += b.maintenance?.[r] ?? 0
+      m.industrialInputs![r] += b.industrialInputs?.[r] ?? 0
+    }
+    for (let i = 0; i < b.facilities.length; i++) {
+      const x = b.facilities[i]
+      if (!x) continue
+      if (!m.facilities[i]) m.facilities[i] = { type: x.type, level: 0 }
+      m.facilities[i].level += x.level
+    }
+    for (const name of b.factories ?? []) names.add(name)
+    for (const name in b.equipment) m.equipment![name] ??= b.equipment[name]
+    if (b.supplyOrders)
+      for (let i = 0; i < 40; i++) m.supplyOrders![i] += b.supplyOrders[i] ?? 0
+  }
+  m.factories = [...names]
+  const works = sites.map(materialOrders)
+  return {
+    sites,
+    market: m,
+    capacity: new Float64Array(40),
+    rates: new Float64Array(40),
+    output: sites.map(() => new Float64Array(40)),
+    works,
+    worksTotal: works.reduce((a, b) => a + b, 0),
+  }
+}
+
+// Attribute output and charges to the workshops that ran, withdrawals to
+// the holders of the lots. Moving an interest never creates another sale.
+export function distributeProduction(d: District) {
+  const { sites, market: m, output } = d
+  const p = m.plant!
+  const count = sites.length
+  const available = new Float64Array(40)
+  const withdrawals = new Float64Array(5)
+  const free = new Float64Array(5)
+  let oxygen = 0
+  for (const b of sites) {
+    const q = b.plant!
+    for (let i = 0; i < 5; i++) {
+      const r = resources[i]
+      withdrawals[i] += b.stock[r]
+      free[i] += Math.max(0, b.stock[r] - b.reserves[r] * minimumStock)
+    }
+    for (let i = 5; i < 40; i++) available[i] += q.stock[i]
+    oxygen += b.cycles?.oxygenReserve ?? 0
+  }
+  for (let j = 0; j < count; j++) {
+    const b = sites[j],
+      q = b.plant!,
+      share = b.population / m.population
+    const lots = (q.inputLots ??= [])
+    lots.length = 0
+    // Daily meters already belong to a real site and stay there.
+    for (let i = 0; i < 5; i++) {
+      if (q.inputs[i] > 0) lots.push(1, i, q.inputs[i])
+      const r = resources[i]
+      // Spend the unprotected lots first. Only emergency life support can
+      // take any of the protected remainder.
+      const draw = Math.max(0, withdrawals[i] - p.stock[i])
+      const exposed = Math.max(0, b.stock[r] - b.reserves[r] * minimumStock)
+      const ordinary = free[i] ? Math.min(1, draw / free[i]) * exposed : 0
+      const emergency =
+        draw > free[i] && withdrawals[i] > free[i]
+          ? ((draw - free[i]) / (withdrawals[i] - free[i])) *
+            (b.stock[r] - exposed)
+          : 0
+      const drawn = ordinary + emergency
+      q.stock[i] = b.stock[r] = Math.max(0, b.stock[r] - drawn)
+      q.used[i] += drawn
+    }
+    q.inputs.fill(0, 5)
+    for (let k = 0; k < p.inputLots!.length; k += 3) {
+      const out = p.inputLots![k],
+        item = p.inputLots![k + 1]
+      if (out === 1 && item < 5) continue
+      const part = out >= 5 && d.capacity[out] ? output[j][out] : share
+      const volume = p.inputLots![k + 2] * part
+      if (volume > 0) {
+        lots.push(out, item, volume)
+        q.inputs[item] += volume
+      }
+    }
+    const plan = (q.plan ??= row()),
+      capacity = (q.available ??= row()),
+      trend = (q.useTrend ??= row()),
+      forecast = (q.forecast ??= row()),
+      spoiled = (q.spoiled ??= row()),
+      sale = (q.salePrice ??= row()),
+      unpaid = (q.unpaid ??= row()),
+      direct = (q.stockFreight ??= row()),
+      freight = (q.freight ??= row())
+    if (p.quality) q.quality ??= Array(40).fill(1)
+    if (p.outputGrade) q.outputGrade ??= Array(40).fill(1)
+    for (let i = 0; i < 40; i++) {
+      q.price[i] = p.price[i]
+      trend[i] = p.useTrend![i] * share
+      forecast[i] = p.forecast![i] * share
+      unpaid[i] = (p.unpaid?.[i] ?? 0) * share
+      if (i < 5) continue
+      const fraction = output[j][i]
+      const n = p.made[i] * fraction
+      const pool = available[i] + p.made[i]
+      const lot = pool > 0 ? (q.stock[i] + n) / pool : share
+      // Leave physical lots with their holders. A builder or shipyard must
+      // have its materials locally before it can start construction.
+      q.stock[i] = p.stock[i] * lot
+      q.made[i] = n
+      const rations = i === preservedFood ? (p.rations ?? 0) : 0
+      q.used[i] =
+        Math.max(0, p.used[i] - rations) * lot +
+        (i === preservedFood ? (q.rations ?? 0) : 0)
+      spoiled[i] = (p.spoiled?.[i] ?? 0) * lot
+      q.target[i] = p.target[i] * share
+      plan[i] = p.plan![i] * fraction
+      capacity[i] = p.available![i] * fraction
+      q.halted![i] = p.halted![i] || !fraction
+      sale[i] = p.salePrice![i]
+      q.unitCost![i] = p.unitCost![i]
+      q.productionCost![i] = p.productionCost![i]
+      q.productionFreight![i] = p.productionFreight![i]
+      q.embeddedFreight![i] = p.embeddedFreight![i]
+      direct[i] = p.stockFreight![i]
+      freight[i] = p.freight![i]
+      if (p.quality) q.quality![i] = p.quality[i]
+      if (p.outputGrade) q.outputGrade![i] = p.outputGrade[i]
+    }
+    q.welfare = p.welfare
+    q.robotBid = p.robotBid
+    q.household = (p.household ?? 0) * share
+    q.essentialPaid = (p.essentialPaid ?? 0) * share
+    q.nutrientBill = (p.nutrientBill ?? 0) * share
+    q.privateOrders = (p.privateOrders ?? 0) * share
+    q.publicOrders = 0
+    q.buildGrant = 0
+    if (q.warrant && p.warrant && q.warrant.owner === p.warrant.owner) {
+      const a = q.warrant,
+        all = p.warrant
+      a.delivered = all.arms ? ((all.delivered ?? 0) * a.arms) / all.arms : 0
+      a.civil = all.works ? ((all.civil ?? 0) * a.works) / all.works : 0
+      q.publicOrders = a.delivered + a.civil
+      q.buildGrant = Math.min(
+        a.works - a.civil,
+        d.worksTotal ? ((p.buildGrant ?? 0) * d.works[j]) / d.worksTotal : 0,
+      )
+    }
+    if (m.cycles && b.cycles) {
+      b.cycles.oxygenReserve = oxygen
+        ? (m.cycles.oxygenReserve * b.cycles.oxygenReserve) / oxygen
+        : 0
+      b.cycles.oxygenUsed = m.cycles.oxygenUsed * share
+      b.cycles.oxygenReturned = m.cycles.oxygenReturned * share
+      b.cycles.oxygenCoverage = m.cycles.oxygenCoverage
+      b.cycles.fertilizer = m.cycles.fertilizer
+    }
+    b.buildMethod = m.buildMethod
+  }
+}

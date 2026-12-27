@@ -15,7 +15,7 @@ import { spendNational } from './national'
 import type { Base, Faction, Ship, World } from './types'
 import { START_DAY, YEAR, dvLimit, record, relationKey } from './core'
 import { launch, transfer } from './logistics'
-import { refresh } from './economy'
+import { refresh, residentsChanged } from './economy'
 import { isLocal } from '../orbit'
 
 type Trip = 'tour' | 'migration'
@@ -177,7 +177,7 @@ export function bookTrip(
   boardSkills(origin, ship)
   origin.population -= n
   if (!tourist && origin.demography) origin.demography.outgoing += n
-  refresh(origin, owner)
+  residentsChanged(origin, owner)
   return ship
 }
 
@@ -198,7 +198,7 @@ function disembark(w: World, s: Ship, b: Base, leg = 0) {
   )
     b.demography.incoming += s.passengers
   landSkills(w, b, s)
-  refresh(b, w.factions[b.ownerId])
+  residentsChanged(b, w.factions[b.ownerId])
   delete w.ships[s.id]
 }
 

@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest'
 import { createWorld, step } from './index'
 import { install, depreciate, buildHomes } from './capital'
-import { creditMonth, openBank } from './credit'
+import { creditMonth, homeLoan, openBank } from './credit'
 import { START_DAY, relationKey } from './core'
 import { material } from './materialId'
 
@@ -212,3 +212,82 @@ it('preserves the emergency buffer when neither expansion can raise a full stake
   expect(investor.savings).toBe(400)
   expect(f.bank!.investment + host.bank!.investment).toBe(0)
 })
+
+it('does not pledge a neighbour’s surplus to service a local mortgage', () => {
+  const { w, b, f, investor } = competition()
+  const other = structuredClone(b)
+  other.id = 'neighbour'
+  w.bases = { [b.id]: b, [other.id]: other }
+  w.factions = { [f.id]: f }
+  b.businesses = other.businesses = {}
+  // The debtor has exactly two periods of spending left. The other town's
+  // households have ample free cash and belong to the same regional market.
+  investor.spent = 200
+  const bank = f.bank!
+  bank.cash -= 10
+  bank.loans = 10
+  bank.book.push({
+    name: homeLoan,
+    home: true,
+    base: b.id,
+    balance: 10,
+    principal: 10,
+    rate: 0.05,
+    stake: 0,
+    age: 1,
+    missed: 0,
+  })
+  creditMonth(w)
+  expect(bank.book[0]).toMatchObject({ base: b.id, balance: 10, missed: 1 })
+  expect(investor.savings).toBe(400)
+  expect(other.households!.groups[0].savings).toBe(400)
+})
+
+it.each(['connected', 'other body', 'blockade', 'reserve', 'living costs'])(
+  'pools one regional bid per income group and preserves local claims (%s)',
+  (mode) => {
+    const { w, b, f, host, investor } = competition()
+    const second = structuredClone(b)
+    second.id = 'second'
+    second.businesses = {}
+    w.bases = { ...w.bases, [second.id]: second }
+    const partner = second.households!.groups[0]
+    // No member can put up the 3.75 stake alone. Together their quarterly
+    // limit is 4, so they still cannot fund the second opportunity.
+    investor.savings = 250
+    partner.savings = 150
+    if (mode === 'other body') second.bodyId = 'moon'
+    if (mode === 'blockade') second.blockade = host.id
+    if (mode === 'reserve') partner.reserveTarget = 149
+    if (mode === 'living costs') partner.spent = 74.5
+    creditMonth(w)
+    expect(f.bank!.book).toHaveLength(0)
+    if (mode !== 'connected') {
+      expect(host.bank!.book).toHaveLength(0)
+      expect(investor.savings).toBe(250)
+      expect(partner.savings).toBe(150)
+      return
+    }
+    expect(host.bank!.book).toHaveLength(1)
+    const loan = host.bank!.book[0]
+    expect(loan.participants).toEqual({
+      [b.id]: 3.75 * 0.625,
+      [second.id]: 3.75 * 0.375,
+    })
+    expect(investor.savings + partner.savings).toBeCloseTo(400 - 3.75)
+    expect(f.bank!.foreign).toBeCloseTo(3.75)
+    const saved = JSON.parse(JSON.stringify(w)) as typeof w
+    for (const site of Object.values(saved.bases))
+      site.plant!.stock[material] = 0
+    saved.day += 90
+    creditMonth(saved)
+    const paid = saved.factions[f.id].bank!.returns
+    expect(paid).toBeGreaterThan(0)
+    expect(saved.bases[b.id].households!.groups[0].savings).toBeCloseTo(
+      investor.savings + paid * 0.625,
+    )
+    expect(saved.bases[second.id].households!.groups[0].savings).toBeCloseTo(
+      partner.savings + paid * 0.375,
+    )
+  },
+)

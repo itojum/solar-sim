@@ -1,3 +1,4 @@
+import { firmBranches } from './firmBranches'
 import { payrollVariance } from './costing'
 import type { Base, Business } from './types'
 
@@ -114,6 +115,32 @@ function output(n: number) {
 // Record the cost of the actual deliveries, not the value of this month's
 // output. Intermediate withdrawals and sales to exporters are deliveries too.
 export function sellOutput(b: Base, name: string, items: readonly number[]) {
+  const branches = firmBranches(b, name)
+  if (!branches) return localOutput(b, name, items)
+  // Liquidate physical inventory and cargoes at their dispatch port. Combine
+  // the proceeds, never the lots or their origin and loan records.
+  const total = {
+    revenue: 0,
+    soldCost: 0,
+    inventory: 0,
+    transit: 0,
+    stockChange: 0,
+    cost: 0,
+  }
+  for (const { site, shop } of branches) {
+    const sales = localOutput(site, name, items)
+    recordSales(shop, sales)
+    total.revenue += sales.revenue
+    total.soldCost += sales.soldCost
+    total.inventory += sales.inventory
+    total.transit += sales.transit
+    total.stockChange += sales.stockChange
+    total.cost += sales.cost
+  }
+  return total
+}
+
+function localOutput(b: Base, name: string, items: readonly number[]) {
   const p = b.plant!
   const ledger = (b.enterpriseStock ??= {
     quantity: row(),

@@ -1,3 +1,5 @@
+import type { District } from './regionalProduction'
+import { minimumStock } from './regionalProduction'
 import {
   efficiencyGrade,
   efficiencyLabel,
@@ -673,13 +675,64 @@ function productivity(b: Base, f: Faction, i: number) {
   return efficiencyGrade(t.automation)
 }
 
+// A region submits one plan. Only a staffed workshop that can actually run
+// the recipe contributes throughput. The largest contributor supplies the
+// representative recipe and unit cost for the shared order.
+export function regionalCapacity(d: District, f: Faction) {
+  const installed = new Float64Array(40)
+  const largest = new Float64Array(40)
+  const { market, sites, capacity, output } = d
+  for (let j = 0; j < sites.length; j++) {
+    const b = sites[j]
+    const lines = operatingUnits(b, f) * (1 - b.damage)
+    const region = regionOf(b.id)
+    for (const name of b.factories ?? []) {
+      for (const i of factoryItems(name)) {
+        if (siteRestriction(b, f, i) || operatingRestriction(b, i, name, rates))
+          continue
+        const effective = lines * rates[i]
+        const n =
+          effective *
+          advantage(b, f, i, region) *
+          (0.93 + 0.15 * productivity(b, f, i)) *
+          (i >= firstFactory
+            ? throughputFactor(name, methodAutomation(b, name, 1))
+            : 1) *
+          (1 + 0.25 * (b.equipment?.[name]?.cluster ?? 0))
+        if (!(n > 0)) continue
+        output[j][i] = n
+        capacity[i] += n
+        d.rates[i] += effective
+        installed[i] += lines
+        if (n > largest[i]) {
+          largest[i] = n
+          if (b.equipment?.[name]) market.equipment![name] = b.equipment[name]
+          else delete market.equipment![name]
+          if (i === material) market.buildMethod = b.buildMethod
+        }
+      }
+    }
+  }
+  for (let i = 5; i < 40; i++) {
+    if (!capacity[i]) continue
+    d.rates[i] /= installed[i]
+    for (const share of output) share[i] /= capacity[i]
+  }
+}
+
 const publicBid = new Float64Array(40)
-function forecast(b: Base, f: Faction, lines: number, init: boolean) {
+function forecast(
+  b: Base,
+  f: Faction,
+  lines: number,
+  init: boolean,
+  district?: District,
+) {
   const p = b.plant!
   publicBid.fill(0)
   const yards = shipyardLevel(b)
   replacements.order(b, lines, products[26].price, init ? undefined : f)
-  const works = init ? 0 : materialOrders(b)
+  const works = init ? 0 : (district?.worksTotal ?? materialOrders(b))
   if (!init) chooseBuildMethod(b, f)
   // Rebuild from installed sites, then screen in recipe order. A new
   // technology or a reopened business can change eligibility each month.
@@ -692,12 +745,16 @@ function forecast(b: Base, f: Faction, lines: number, init: boolean) {
     // No need to diagnose the site for a line that was never installed.
     const name = factoryFor(i)!
     rates[i] = 0
-    enabled[i] =
-      installedLines[i] &&
-      !siteRestriction(b, f, i) &&
-      !operatingRestriction(b, i, name, rates)
-        ? 1
-        : 0
+    if (district) {
+      enabled[i] = district.capacity[i] > 0 ? 1 : 0
+      rates[i] = district.rates[i]
+    } else
+      enabled[i] =
+        installedLines[i] &&
+        !siteRestriction(b, f, i) &&
+        !operatingRestriction(b, i, name, rates)
+          ? 1
+          : 0
     if (enabled[i]) running.push(i)
     let demand = capital[i] * lines
     // Inactive lines have no allocation. Only an installed workshop, a
@@ -760,7 +817,12 @@ function forecast(b: Base, f: Faction, lines: number, init: boolean) {
     wanted[26] += queue.units
   }
   wanted[material] += works
-  if (!init) wanted[material] += homeRepairs(b) + repairUnits(b, f)
+  if (!init) {
+    if (district)
+      for (const site of district.sites)
+        wanted[material] += homeRepairs(site) + repairUnits(site, f)
+    else wanted[material] += homeRepairs(b) + repairUnits(b, f)
+  }
   if (init || (b.grid?.tech && b.grid.tech >= 3))
     wanted[39] += Math.max(0, b.normalEnergy * 0.0008 - (b.grid?.nuclear ?? 0))
   // Shipbuilders reserve components for actual hull orders. Only routine
@@ -821,12 +883,11 @@ function forecast(b: Base, f: Faction, lines: number, init: boolean) {
 
 // Basic goods are on sale to every facility, except the stock that keeps
 // residents alive. Who gets them is settled by the bids below, not by a quota.
-const lifeline = 0.45
 function offers(b: Base, p: Plant, opening: boolean) {
   for (let i = 0; i < 5; i++) {
     const r = resources[i],
       held = b.stock[r]
-    supply[i] = Math.max(0, held - lifeline * b.reserves[r])
+    supply[i] = Math.max(0, held - minimumStock * b.reserves[r])
     if (!opening) p.stock[i] = held
   }
 }
@@ -862,6 +923,7 @@ export function manufacture(
   p: Plant,
   init: boolean,
   rivals = 0,
+  district?: District,
 ): void {
   const available = (p.available ??= Array<number>(products.length).fill(0))
   if (b.status === 'abandoned') {
@@ -895,7 +957,7 @@ export function manufacture(
       if (p.inputs[i] > 0) lots.push(1, i, p.inputs[i])
   }
   if (!init && b.cycles) retailOrders[5] = recoverOxygen(b, retailOrders[5])
-  forecast(b, f, lines, init)
+  forecast(b, f, lines, init, district)
   const estimates = (p.forecast ??= Array(products.length).fill(0))
   const plans = (p.plan ??= Array(products.length).fill(0))
   for (let i = 0; i < 5; i++) {
@@ -955,7 +1017,7 @@ export function manufacture(
   if (!init) for (const m of [p.made, p.inputs, p.used]) m.fill(0, 5)
   // Already taken from the store during the period
   if (!init) p.used[rations] = p.rations ?? 0
-  allocation.order(b, p, init)
+  allocation.order(b, p, init, district?.sites)
   initializeCosts(p)
   offers(b, p, init)
   const capacity =
@@ -971,7 +1033,7 @@ export function manufacture(
     // Imported goods and the dock's private stores age even without a line.
     for (let i = 5; i < products.length; i++) {
       const stored = p.stock[i]
-      if (!stored && !b.dockParts) continue
+      if (!stored && !b.dockParts && !district) continue
       const decay = products[i].spoilage * storage
       if (!decay) continue
       const spoiled = Math.min(
@@ -980,7 +1042,12 @@ export function manufacture(
       )
       p.stock[i] -= spoiled
       p.used[i] += spoiled
-      losses[i] = spoiled + spoilDock(b, i, decay)
+      losses[i] = spoiled
+      if (district) {
+        if (i === 24 || (i >= 34 && i <= 36))
+          for (const site of district.sites)
+            losses[i] += spoilDock(site, i, decay)
+      } else losses[i] += spoilDock(b, i, decay)
     }
   }
   for (const i of running) {
@@ -999,27 +1066,32 @@ export function manufacture(
     // The line remains in the costing and learning passes below.
     if (paused && !init) continue
     const location = advantage(b, f, i, region)
-    const tech = 0.93 + 0.15 * productivity(b, f, i)
+    const tech = district ? 1 : 0.93 + 0.15 * productivity(b, f, i)
     const commercial = paused ? 0 : clamp(0.9 + 0.52 * margin, 1.34, 0.16)
     const factory = factoryFor(i)!
     const rate = rates[i]
     // Automatic changeovers and night shifts increase the ceiling, never
     // the forecast itself. Materials and firm orders still constrain output.
     const nightRate =
-      i >= firstFactory
+      !district && i >= firstFactory
         ? throughputFactor(factory, methodAutomation(b, factory, 1))
         : 1
-    const throughput =
-      capacity *
-      normal[i] *
-      tech *
-      location *
-      commercial *
-      rate *
-      nightRate *
-      (i < 15 ? 1 / diggingAt(b, i) : 1) *
-      (1 + 0.35 * (h?.spillover ?? 0)) *
-      (1 + 0.25 * (b.equipment?.[factory]?.cluster ?? 0))
+    const throughput = district
+      ? district.capacity[i] *
+        normal[i] *
+        commercial *
+        (i < 15 ? 1 / diggingAt(b, i) : 1) *
+        (1 + 0.35 * (h?.spillover ?? 0))
+      : capacity *
+        normal[i] *
+        tech *
+        location *
+        commercial *
+        rate *
+        nightRate *
+        (i < 15 ? 1 / diggingAt(b, i) : 1) *
+        (1 + 0.35 * (h?.spillover ?? 0)) *
+        (1 + 0.25 * (b.equipment?.[factory]?.cluster ?? 0))
     // Product IDs are in recipe order. A downstream line can use material
     // already in stock plus upstream capacity, excluding protected dock lots.
     // These marginal ceilings do not allocate stock or alter actual orders.
@@ -1067,12 +1139,9 @@ export function manufacture(
     mixProduction(p, i, p.stock[i], made)
     p.made[i] = made
     p.stock[i] += made
-    allocation.supply(b, p, i)
+    allocation.supply(b, p, i, district?.sites)
   }
-  for (const name of b.factories ?? []) {
-    const i = factoryItems(name)[0]
-    if (i >= firstFactory) learnCluster(b, name, i, normal[i], active, lines)
-  }
+  if (!district) learnLocalProduction(b, lines)
   // Emergency electrolysis draws from the drinking-water reserve when
   // commercial plants cannot bid for inputs. Use only idle line capacity
   // and produce just the unmet respiration order, never export stock.
@@ -1203,4 +1272,13 @@ export function manufacture(
   }
   replacements.settle(b, f)
   p.welfare = needs ? clamp(served / needs, 1) : 1
+}
+
+// Also called after a joint run attributes actual production to each site.
+// The recipe table is valid until the next synchronous manufacturing pass.
+export function learnLocalProduction(b: Base, lines = installed(b)) {
+  for (const name of b.factories ?? []) {
+    const i = factoryItems(name)[0]
+    if (i >= firstFactory) learnCluster(b, name, i, normal[i], active, lines)
+  }
 }

@@ -1,3 +1,4 @@
+import { firmBranches } from './firmBranches'
 import { payOwners } from './equity'
 import { dismiss } from './employment'
 import { corporateTax, incomeRate } from './tax'
@@ -120,7 +121,12 @@ export function settleBusiness(
             slot = Math.imul(slot ^ c.charCodeAt(0), 16777619) >>> 0
           const day = w.day + 1 + (slot % 29)
           const hearings = (w.hearings ??= {})
-          ;(hearings[day] ??= []).push({ baseId: b.id, name })
+          const entries = (hearings[day] ??= [])
+          const sites = firmBranches(b, name)
+          if (sites) {
+            for (const { site } of sites)
+              entries.push({ baseId: site.id, name })
+          } else entries.push({ baseId: b.id, name })
           x.reason = '資金枯渇で閉鎖審査中'
         } else close(w, b, name, x)
         return
