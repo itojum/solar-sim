@@ -1,3 +1,4 @@
+import { fundImport, hold, importRoom } from './importFunds'
 import { released, shipResale, merchantOffer } from './resale'
 import { exportable } from './regionalPolicy'
 import { consign } from './sales'
@@ -208,6 +209,11 @@ function quote(
     accepted
   if (!(floor < bid)) return
   projection.sellPrice = agreedPrice(terms, floor, bid)
+  const invoice =
+    quantity *
+    projection.sellPrice *
+    (1 + tariff(w, origin.ownerId, target.ownerId, resources.indexOf(r)))
+  if (invoice > importRoom(w, target)) return
   projection.revenue = projection.sellPrice * accepted
   projection.net = projection.revenue - projection.cost
   // Avoid turning two negative expected margins into a positive geometric mean.
@@ -224,6 +230,7 @@ function quote(
     order: { ...order, cargo },
     plan,
     value,
+    invoice,
     projection,
   }
 }
@@ -235,11 +242,14 @@ type Leg = {
   order: Offer
   plan: FreightPlan
   value: number
+  invoice: number
   projection: TradeQuote
 }
 
 function dispatch(w: World, leg: Leg) {
   const { origin, target, route, cost, order } = leg
+  hold(target, leg.projection, leg.invoice)
+  leg.projection.buyer = target.ownerId
   load(origin, order.cargo, cost)
   shipResale(
     w,
@@ -351,10 +361,18 @@ function selectExchange(w: World, a: Base, allowSingle: boolean) {
     canLoad(a, single.order.cargo, single.cost, 0.1)
   ) {
     // A buyer can pay in credits even if it has no competitive return load.
+    if (!fundImport(w, single.target, single.invoice, single.route.arrive))
+      return
     return [dispatch(w, single)] as const
   }
   if (!best) return
   const { first, second } = best
+  if (
+    !fundImport(w, first.target, first.invoice, first.route.arrive, () =>
+      fundImport(w, second.target, second.invoice, second.route.arrive),
+    )
+  )
+    return
   const outbound = dispatch(w, first),
     inbound = dispatch(w, second)
   return [outbound, inbound] as const
@@ -390,6 +408,7 @@ export function renewResource(
   if (!order) return false
   const leg = quote(w, a, b, order, book)
   if (!leg || !canLoad(a, leg.order.cargo, leg.cost, 0.1)) return false
+  if (!fundImport(w, leg.target, leg.invoice, leg.route.arrive)) return false
   dispatch(w, leg)
   return true
 }

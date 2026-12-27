@@ -35,6 +35,7 @@ function dispatch() {
       port.blockade = 'f3'
       continue
     }
+    port.merchants = 1e7
     const p = port.plant!
     p.made.fill(0)
     p.used.fill(0)

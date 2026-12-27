@@ -113,6 +113,7 @@ it('ships real goods in both directions between consenting colonies', () => {
   const material = (a.stock.metal = a.reserves.metal * 0.02)
   b.stock.metal = b.reserves.metal
   const coolant = (b.stock.water = b.reserves.water * 0.32)
+  a.merchants = b.merchants = 1e7
   const relation = relationKey(fa.id, fb.id)
   w.relations[relation] = -60
   expect(matchExchange(w, b)).toBeUndefined()

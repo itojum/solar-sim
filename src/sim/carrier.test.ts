@@ -18,6 +18,7 @@ function market(items: number[], target = 200) {
   const w = createWorld(2026),
     a = w.bases.b0 as Port,
     b = found(w, w.factions.f1, 'colony', 'moon', '月面都市', 50000) as Port
+  b.merchants = 1e7
   for (const x of Object.values(w.bases))
     if (x !== a && x !== b) x.blockade = 'f0'
   w.relations[relationKey(a.ownerId, b.ownerId)] = 90
@@ -145,6 +146,7 @@ function twoPorts() {
     50000,
   ) as Port
   w.relations[relationKey(a.ownerId, c.ownerId)] = 90
+  c.merchants = 1e7
   c.plant = structuredClone(b.plant)
   const stock = a.plant.stock[21]
   commerce(w)
@@ -246,7 +248,7 @@ it('refunds both buyers if the ship is lost before the first port', () => {
   ship.failureDay = w.day = r.depart + 1
   const before = [first, second].map((b) => b.merchants ?? 0)
   const prepaid = [ship.contract!, ship.parcels![0].contract].map(
-    (c) => c.prepaid ?? 0,
+    (c) => (c.prepaid ?? 0) + (c.escrow ?? 0),
   )
   expect(prepaid[1]).toBeGreaterThan(0)
   checkVoyages(w)
