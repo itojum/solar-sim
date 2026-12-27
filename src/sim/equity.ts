@@ -22,13 +22,13 @@ function welcome(w: World, home: Faction, host: Faction) {
 }
 // Keep three years of bond auctions liquid. Draw down idle endowment over
 // twenty years, and distribute gains above the initial endowment faster.
-export function pensions(f: Faction, years: number) {
+export function pensions(f: Faction, years: number, claim = Infinity) {
   const p = f.budget?.finance
   if (!p) return 0
   const trend = f.budget!.trend
   const surplus = Math.max(0, p.cash - 0.45 * trend)
   const gains = Math.max(0, p.cash - 0.95 * trend)
-  const paid = Math.min(surplus, ((surplus + gains) * years) / 20)
+  const paid = Math.min(claim, surplus, ((surplus + gains) * years) / 20)
   p.cash -= paid
   return paid
 }

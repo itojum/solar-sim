@@ -6,6 +6,7 @@ import { receiveResale } from './resale'
 import { coverInventoryPayroll, withLoanIndex } from './credit'
 import { deliver } from './sales'
 import { wearDeposits } from './ore'
+import { reclaimDurables } from './scrap'
 import { payFunds } from './equity'
 import { remit, settleMerchants } from './invoices'
 import { reconcile, type Audit } from './nationalAccounts'
@@ -471,6 +472,7 @@ function produce(w: World, cycle: number) {
     if (!district) settleHouseholds(b)
     else if (district.sites[0] === b)
       settleRegionalHouseholds(district.market, district.sites)
+    reclaimDurables(b)
     refresh(b, owner)
     b.welfare = p.welfare
   }

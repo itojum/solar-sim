@@ -70,6 +70,7 @@ export function layOutBase(x: Base): Base {
     industrialInputs: x.industrialInputs,
     utilization: x.utilization,
     industryProjects: x.industryProjects,
+    vintage: x.vintage,
     maintenance: x.maintenance,
     maintenancePaid: x.maintenancePaid,
     repairs: x.repairs,

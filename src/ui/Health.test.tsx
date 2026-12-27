@@ -23,6 +23,8 @@ it('displays all service sectors, ages and health series without inventing missi
   )
   for (const name of [
     ...services,
+    '年金受給目標',
+    '年金支給決定額',
     '平均寿命',
     '100歳以上',
     '健康寿命',

@@ -1,3 +1,4 @@
+import { boardPension, landPension } from './pension'
 import { trainingThresholds } from '../data/technology'
 import { participation } from './demography'
 import { YEAR } from './core'
@@ -332,8 +333,9 @@ export function settleAcademy(b: Base, automationStudies = 1) {
 // Tourists take their qualifications on board too, but do not teach at a stop.
 export function boardSkills(
   b: Base,
-  s: Pick<Ship, 'kind' | 'passengers' | 'credentials'>,
+  s: Pick<Ship, 'kind' | 'passengers' | 'credentials' | 'pensionYears'>,
 ) {
+  boardPension(b, s)
   if (!s.passengers || !b.academy) return
   const a = b.academy
   resizeAcademy(b, workforce(b))
@@ -366,9 +368,13 @@ export function boardSkills(
 export function landSkills(
   w: World,
   b: Base,
-  s: Pick<Ship, 'originId' | 'travel' | 'credentials'>,
+  s: Pick<
+    Ship,
+    'originId' | 'travel' | 'credentials' | 'pensionYears' | 'passengers'
+  >,
   founded = false,
 ) {
+  landPension(b, s)
   const manifest = s.credentials
   if (!manifest) return
   const fresh = founded || !b.academy

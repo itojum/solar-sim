@@ -21,7 +21,8 @@ import { industrialDemand, industrySummary } from '../sim/industry'
 import { habitatLimit, usableCapacity } from '../sim/habitat'
 import { supportLimits } from '../sim/support'
 import { foodOutlook } from '../sim/spoilage'
-import { START_DAY, resources, resourceNames } from '../sim/core'
+import { START_DAY, YEAR, resources, resourceNames } from '../sim/core'
+import { upkeepFactor } from '../sim/vintage'
 import { statusNames, canExport, canGrow, canTour } from '../sim/stability'
 import { colors, date, FlagName, goods, names } from './common'
 import { Part } from './Part'
@@ -96,6 +97,26 @@ function LifeSupport({ save, base: b }: Subject) {
           <span>
             住宅の定員 <b title={exact(b.capacity)}>{headcount(b.capacity)}</b>
           </span>
+          {b.households?.recoveredMetal != null && (
+            <span>
+              家庭用品からの金属回収（直近30日）{' '}
+              <b>{fineAmount(b.households.recoveredMetal)} 単位</b>
+            </span>
+          )}
+          {b.vintage && b.vintage.housing.units > 0 && (
+            <span>
+              住宅の平均築年数
+              <b>
+                {((b.vintage.day - b.vintage.housing.built) / YEAR).toFixed(1)}
+                年
+              </b>
+              （維持費 +
+              {Math.round(
+                100 * (upkeepFactor(b.vintage, b.vintage.housing) - 1),
+              )}
+              %）
+            </span>
+          )}
           <span>
             実効定員{' '}
             <b title={exact(usableCapacity(b, f))}>

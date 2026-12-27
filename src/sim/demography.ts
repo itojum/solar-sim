@@ -8,6 +8,10 @@ import { localTech } from './localTech'
 export type Demography = {
   groundMove?: { to: string; people: number; cause: string }
   ages?: number[]
+  workYears?: number[]
+  pensionOrigins?: Record<string, number>
+  pensionClaim?: number
+  pensionSupport?: number
   hazards?: number[]
   lifeExpectancy?: number
   healthyLife?: number

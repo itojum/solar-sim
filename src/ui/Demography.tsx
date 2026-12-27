@@ -1,6 +1,6 @@
 import type { Base, World } from '../sim/types'
 import { amount } from './common'
-import { headcount, percentPoints } from './credits'
+import { creditAmount, headcount, percentPoints } from './credits'
 import { recruitment } from '../sim/immigration'
 import { Term } from './Research'
 import { FareShares } from './FareShares'
@@ -97,6 +97,14 @@ export function Demography({ bases, w }: { bases: Base[]; w: World }) {
     healthy += d.healthyLife * b.population
     standard += d.standardMortality * b.population
   }
+  let claim = 0,
+    paid = 0
+  for (const b of bases) {
+    if (!b.demography?.pensionClaim || b.status === 'abandoned') continue
+    claim += b.demography.pensionClaim
+    paid += (b.pension ?? 0) + (b.demography.pensionSupport ?? 0)
+  }
+  const money = (n: number) => creditAmount(n * (w.usdPerCr ?? 1)) + ' Cr'
   const peak = Math.max(1, ...cohorts)
   const labels = ['0〜19歳', '20〜39歳', '40〜64歳', '65歳以上']
   const colors = ['#4fdbc6', '#49b6ef', '#7f90e7', '#f1bd75']
@@ -161,6 +169,26 @@ export function Demography({ bases, w }: { bases: Base[]; w: World }) {
             </div>
           </div>
         </>
+      )}
+      {claim > 0 && (
+        <div className="censusGrid">
+          <div>
+            <Term
+              name="年金受給目標"
+              tip="65歳以上の住民が働いた年数から求める直近30日分の額です。移住後も働いた国が負担します。"
+            />
+            <b>{money(claim)}</b>
+            <small>居住者の直近30日分</small>
+          </div>
+          <div>
+            年金支給決定額<b>{money(paid)}</b>
+            <small>機関投資家と社会保障からの合計</small>
+          </div>
+          <div>
+            年金の充足率<b>{((100 * paid) / claim).toFixed(1)}%</b>
+            <small>受給目標に対する支給決定額</small>
+          </div>
+        </div>
       )}
       {periods > 0 && (
         <div className="censusGrid">
