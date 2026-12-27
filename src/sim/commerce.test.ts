@@ -121,7 +121,8 @@ it('checks a distant route again in the next survey period', () => {
     p.target[item] = q.target[item] = 4000
     order(item)
   }
-  w.day += 30
+  // The survey phase depends on the colony ID, which follows all opening cities.
+  if (survey(w, a, b)) w.day += 30
   expect(survey(w, a, b)).toBe(false)
   for (let month = 0; month < 8 && !survey(w, a, b); month++) {
     commerce(w)

@@ -42,7 +42,7 @@ function specialty(b: Base) {
   if (b.kind === 'station') return '軌道整備・旅客'
   switch (b.bodyId) {
     case 'earth':
-      return '消費市場・研究開発'
+      return b.cityFocus ?? '消費市場・研究開発'
     case 'moon':
       return '低重力造船・打ち上げ'
     case 'mercury':

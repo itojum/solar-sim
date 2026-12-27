@@ -467,7 +467,10 @@ export function siteRestriction(
   if (b.kind === 'station')
     return i === 5 ? undefined : '軌道ステーションに製造設備なし'
   if (b.kind === 'city' && b.bodyId === 'earth') {
-    if (regionalGaps[regionOf(b.id) % 5].includes(i))
+    if (
+      b.cityFocus !== products[i].name &&
+      regionalGaps[regionOf(b.id) % 5].includes(i)
+    )
       return i < firstFactory
         ? '域内に採算の取れる鉱床なし'
         : '域内に専用の生産設備なし'
@@ -651,6 +654,8 @@ function advantage(b: Base, f: Faction, i: number, region: number) {
   const id = b.bodyId
   if (b.kind === 'station') return i <= 14 ? 0 : i >= 34 ? 1.4 : 0.55
   if (id === 'earth') {
+    // Assign the strongest existing cluster rate to the local specialty.
+    if (b.cityFocus === products[i].name) return 2.05
     // Regional skills are fixed to the original site even if it changes hands.
     const cluster = (region + Math.floor((i - 5) / 3)) % 5
     return cluster === 0 ? 2.05 : cluster === 1 ? 0.48 : 1.26

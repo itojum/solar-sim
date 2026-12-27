@@ -5,26 +5,64 @@ export type City = {
   name: string
   coordinates: [number, number]
   specialty: Resource
+  focus: string
 }
 type Region = {
   color: string
   millions: number
   // Installed second-generation designs and studies in another field.
   opening: [installed: Tech[], field: Tech, studies: number]
-  cities: [City, City]
+  cities: [City, City, ...City[]]
   settlements: string[]
   // Keep given names and surnames in the same language group.
   people: [string[], string[]][]
   familyFirst?: boolean
 }
+// Percent of the region represented by each city, in scenario order.
+export const populationShares = {
+  2: [60, 40],
+  3: [45, 35, 20],
+  4: [35, 30, 20, 15],
+  5: [30, 25, 20, 15, 10],
+  6: [25, 20, 18, 15, 12, 10],
+} as const
+
 export const regions = {
   北アメリカ: {
     color: '#54d9ff',
     millions: 740,
     opening: [['navigation', 'medicine', 'weapons'], 'propulsion', 4],
     cities: [
-      { name: 'ニューヨーク', coordinates: [40.7, -74], specialty: 'energy' },
-      { name: 'メキシコシティ', coordinates: [19.4, -99.1], specialty: 'food' },
+      {
+        name: 'ニューヨーク',
+        coordinates: [40.7, -74],
+        specialty: 'energy',
+        focus: '航法装置',
+      },
+      {
+        name: 'メキシコシティ',
+        coordinates: [19.4, -99.1],
+        specialty: 'food',
+        focus: '家庭用品',
+      },
+      {
+        name: 'ロサンゼルス',
+        coordinates: [34.1, -118.2],
+        specialty: 'energy',
+        focus: '推進器',
+      },
+      {
+        name: 'ヒューストン',
+        coordinates: [29.8, -95.4],
+        specialty: 'fuel',
+        focus: '化学薬品',
+      },
+      {
+        name: 'トロント',
+        coordinates: [43.7, -79.4],
+        specialty: 'metal',
+        focus: '鋼材',
+      },
     ],
     settlements: [
       'ホライゾン',
@@ -50,11 +88,29 @@ export const regions = {
     millions: 530,
     opening: [['terraform'], 'mining', 1],
     cities: [
-      { name: 'サンパウロ', coordinates: [-23.6, -46.6], specialty: 'food' },
+      {
+        name: 'サンパウロ',
+        coordinates: [-23.6, -46.6],
+        specialty: 'food',
+        focus: '加工食品',
+      },
       {
         name: 'ブエノスアイレス',
         coordinates: [-34.6, -58.4],
         specialty: 'metal',
+        focus: '鋼材',
+      },
+      {
+        name: 'リマ',
+        coordinates: [-12, -77],
+        specialty: 'metal',
+        focus: '銅',
+      },
+      {
+        name: 'ボゴタ',
+        coordinates: [4.7, -74.1],
+        specialty: 'food',
+        focus: '加工食品',
       },
     ],
     settlements: [
@@ -81,8 +137,36 @@ export const regions = {
     millions: 740,
     opening: [['energy', 'life'], 'navigation', 3],
     cities: [
-      { name: 'パリ', coordinates: [48.9, 2.4], specialty: 'energy' },
-      { name: 'ベルリン', coordinates: [52.5, 13.4], specialty: 'metal' },
+      {
+        name: 'パリ',
+        coordinates: [48.9, 2.4],
+        specialty: 'energy',
+        focus: '医薬品',
+      },
+      {
+        name: 'ベルリン',
+        coordinates: [52.5, 13.4],
+        specialty: 'metal',
+        focus: '精密機械',
+      },
+      {
+        name: 'ロンドン',
+        coordinates: [51.5, -0.1],
+        specialty: 'energy',
+        focus: '医薬品',
+      },
+      {
+        name: 'ローマ',
+        coordinates: [41.9, 12.5],
+        specialty: 'food',
+        focus: '衣料品',
+      },
+      {
+        name: 'ワルシャワ',
+        coordinates: [52.2, 21],
+        specialty: 'metal',
+        focus: '蓄電池',
+      },
     ],
     settlements: [
       'エトワール',
@@ -108,8 +192,24 @@ export const regions = {
     millions: 490,
     opening: [['life'], 'energy', 2],
     cities: [
-      { name: 'リヤド', coordinates: [24.7, 46.7], specialty: 'fuel' },
-      { name: 'ドバイ', coordinates: [25.2, 55.3], specialty: 'water' },
+      {
+        name: 'リヤド',
+        coordinates: [24.7, 46.7],
+        specialty: 'fuel',
+        focus: '炭化水素',
+      },
+      {
+        name: 'ドバイ',
+        coordinates: [25.2, 55.3],
+        specialty: 'water',
+        focus: 'ガラス',
+      },
+      {
+        name: 'テヘラン',
+        coordinates: [35.7, 51.4],
+        specialty: 'fuel',
+        focus: '樹脂',
+      },
     ],
     settlements: [
       'ヌール',
@@ -131,8 +231,42 @@ export const regions = {
     millions: 1820,
     opening: [['mining'], 'life', 1],
     cities: [
-      { name: 'ラゴス', coordinates: [6.5, 3.4], specialty: 'metal' },
-      { name: 'ナイロビ', coordinates: [-1.3, 36.8], specialty: 'food' },
+      {
+        name: 'ラゴス',
+        coordinates: [6.5, 3.4],
+        specialty: 'metal',
+        focus: '鋼材',
+      },
+      {
+        name: 'ナイロビ',
+        coordinates: [-1.3, 36.8],
+        specialty: 'food',
+        focus: '加工食品',
+      },
+      {
+        name: 'カイロ',
+        coordinates: [30, 31.2],
+        specialty: 'water',
+        focus: '肥料',
+      },
+      {
+        name: 'キンシャサ',
+        coordinates: [-4.3, 15.3],
+        specialty: 'metal',
+        focus: '銅',
+      },
+      {
+        name: 'ヨハネスブルグ',
+        coordinates: [-26.2, 28],
+        specialty: 'metal',
+        focus: '希土類',
+      },
+      {
+        name: 'アディスアベバ',
+        coordinates: [9, 38.8],
+        specialty: 'food',
+        focus: '繊維',
+      },
     ],
     settlements: [
       'ウモジャ',
@@ -158,8 +292,36 @@ export const regions = {
     millions: 1770,
     opening: [['medicine'], 'propulsion', 2],
     cities: [
-      { name: 'ニューデリー', coordinates: [28.6, 77.2], specialty: 'food' },
-      { name: 'ムンバイ', coordinates: [19.1, 72.9], specialty: 'energy' },
+      {
+        name: 'ニューデリー',
+        coordinates: [28.6, 77.2],
+        specialty: 'food',
+        focus: '繊維',
+      },
+      {
+        name: 'ムンバイ',
+        coordinates: [19.1, 72.9],
+        specialty: 'energy',
+        focus: '医薬品',
+      },
+      {
+        name: 'ベンガルール',
+        coordinates: [13, 77.6],
+        specialty: 'energy',
+        focus: '電子部品',
+      },
+      {
+        name: 'コルカタ',
+        coordinates: [22.6, 88.4],
+        specialty: 'food',
+        focus: '加工食品',
+      },
+      {
+        name: 'チェンナイ',
+        coordinates: [13.1, 80.3],
+        specialty: 'metal',
+        focus: '船体部材',
+      },
     ],
     settlements: [
       'アーカーシュ',
@@ -181,11 +343,23 @@ export const regions = {
     millions: 180,
     opening: [['mining', 'navigation'], 'propulsion', 3],
     cities: [
-      { name: 'モスクワ', coordinates: [55.8, 37.6], specialty: 'fuel' },
+      {
+        name: 'モスクワ',
+        coordinates: [55.8, 37.6],
+        specialty: 'fuel',
+        focus: '樹脂',
+      },
       {
         name: 'サンクトペテルブルク',
         coordinates: [59.9, 30.3],
         specialty: 'metal',
+        focus: '船体部材',
+      },
+      {
+        name: 'ノヴォシビルスク',
+        coordinates: [55, 82.9],
+        specialty: 'metal',
+        focus: '精密機械',
       },
     ],
     settlements: [
@@ -212,8 +386,36 @@ export const regions = {
     millions: 1720,
     opening: [['shipbuilding', 'navigation', 'terraform'], 'energy', 3],
     cities: [
-      { name: '北京', coordinates: [39.9, 116.4], specialty: 'metal' },
-      { name: '上海', coordinates: [31.2, 121.5], specialty: 'energy' },
+      {
+        name: '北京',
+        coordinates: [39.9, 116.4],
+        specialty: 'metal',
+        focus: '鋼材',
+      },
+      {
+        name: '上海',
+        coordinates: [31.2, 121.5],
+        specialty: 'energy',
+        focus: '電子部品',
+      },
+      {
+        name: '深圳',
+        coordinates: [22.5, 114.1],
+        specialty: 'energy',
+        focus: '半導体',
+      },
+      {
+        name: '成都',
+        coordinates: [30.7, 104.1],
+        specialty: 'food',
+        focus: '加工食品',
+      },
+      {
+        name: '武漢',
+        coordinates: [30.6, 114.3],
+        specialty: 'metal',
+        focus: '鋼材',
+      },
     ],
     settlements: ['天河', '玉兎', '長風', '星海', '昆侖', '凌雲'],
     familyFirst: true,
@@ -229,8 +431,18 @@ export const regions = {
     millions: 150,
     opening: [['automation', 'life', 'energy'], 'shipbuilding', 5],
     cities: [
-      { name: '東京', coordinates: [35.7, 139.7], specialty: 'energy' },
-      { name: '大阪', coordinates: [34.7, 135.5], specialty: 'water' },
+      {
+        name: '東京',
+        coordinates: [35.7, 139.7],
+        specialty: 'energy',
+        focus: 'ロボット',
+      },
+      {
+        name: '大阪',
+        coordinates: [34.7, 135.5],
+        specialty: 'water',
+        focus: '化学薬品',
+      },
     ],
     settlements: [
       'あかつき',
@@ -253,8 +465,18 @@ export const regions = {
     millions: 60,
     opening: [['mining', 'terraform'], 'navigation', 2],
     cities: [
-      { name: 'シドニー', coordinates: [-33.9, 151.2], specialty: 'metal' },
-      { name: 'オークランド', coordinates: [-36.9, 174.8], specialty: 'water' },
+      {
+        name: 'シドニー',
+        coordinates: [-33.9, 151.2],
+        specialty: 'metal',
+        focus: 'アルミ合金',
+      },
+      {
+        name: 'オークランド',
+        coordinates: [-36.9, 174.8],
+        specialty: 'water',
+        focus: '加工食品',
+      },
     ],
     settlements: [
       'サザンクロス',

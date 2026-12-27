@@ -5,6 +5,7 @@ import { invalidateBases } from './baseIndex'
 import { diggingAt } from './ore'
 import { equipColony, localTech } from './localTech'
 import { census, planPopulation } from './demography'
+import { regions } from '../data/regions'
 import { openingAges } from '../data/ageProfiles'
 import { asteroids } from '../data/asteroids'
 import { deposit, gravityPenalty, ringSeats, type Ring } from './frontier'
@@ -56,6 +57,7 @@ export function outline(
   const b = layOutBase({
     id,
     escapeSeats: kind === 'colony' ? population : undefined,
+    cityFocus: city?.focus,
     earthShare: kind === 'city' ? population / 8_200_000_000 : undefined,
     weather: localWeather(kind, index, city?.coordinates),
     damage: 0,
@@ -103,7 +105,16 @@ export function outline(
   initStability(w, b)
   if (city && kind === 'city' && owner.region)
     Object.assign(census(b), openingAges(owner.region, id === owner.capitalId))
-  if (kind === 'city') b.facilities.push({ type: '造船所', level: 1 })
+  // Keep the two founding shipyards per country. Other cities can build later.
+  if (
+    kind === 'city' &&
+    (!city ||
+      !owner.region ||
+      regions[owner.region].cities
+        .slice(0, 2)
+        .some((c) => c.name === city.name))
+  )
+    b.facilities.push({ type: '造船所', level: 1 })
   const openingCapacity = Array<number>(resources.length).fill(0)
   refresh(b, owner, openingCapacity)
   return { b, openingCapacity }
