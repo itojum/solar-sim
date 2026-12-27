@@ -257,7 +257,9 @@ function clearMarket(
       handlingRoom(w, to) <= 0
     )
       return false
-    attempted.add(key)
+    // The short-haul comparison has stricter price and arrival conditions.
+    // Only a booking there rules out a later ordinary export.
+    if (offer.maxLanded === undefined) attempted.add(key)
     const pending = incoming.get(to.id)?.[item] ?? 0
     let budget = credit(w, from) - (locked.get(from.ownerId) ?? 0)
     if (!(budget > 0)) return false
@@ -285,6 +287,7 @@ function clearMarket(
         asked.set(from.id, (asked.get(from.id) ?? 0) + 1)
       return false
     }
+    if (offer.maxLanded !== undefined) attempted.add(key)
     lock(from.ownerId, result.cost)
     if (result.resale)
       pendingResale(
@@ -487,8 +490,9 @@ function clearMarket(
     trySpace,
     orders,
   )
-  // Direct flights competing with ground sellers may have exhausted a
-  // buyer's searches. Further bookings can only shrink its remaining room.
+  // Give the spot market its own bounded search. Successful bookings
+  // still consume handling slots and are included in incoming quantities.
+  searches.clear()
   const buyers = Array.from(reviewing)
     .filter((to) => !exhausted(to))
     .map((to) => ({

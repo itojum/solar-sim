@@ -939,10 +939,10 @@ export function advanceCargo(
   const old = localLoans(bank, b.id).find(mine)
   let balance = old?.balance ?? 0
   if (old && balance > limit) {
-    // Orders come and go. This month's wages are not called in for them.
+    // Recover excess principal only after current and overdue wages.
     const paid = Math.min(
       balance - limit,
-      Math.max(0, x.reserves - (x.payroll ?? 0)),
+      Math.max(0, x.reserves - (x.payroll ?? 0) - (x.arrears ?? 0)),
     )
     x.reserves -= paid
     old.balance = balance -= paid
@@ -957,6 +957,9 @@ export function advanceCargo(
     const amount = Math.min(
       need,
       limit - balance,
+      // Repeated draws share one exposure limit per workplace. A fall in
+      // bank equity restricts new draws without accelerating existing debt.
+      0.25 * bank.equity - balance,
       firmLimit(f) * (1 - bank.stress),
     )
     if (amount > 0) {
@@ -1044,7 +1047,11 @@ function collectCargo(
   const paid = Math.min(Math.max(0, x.reserves), interest)
   x.reserves -= paid
   bank.cash += paid
-  l.missed = l.balance > collateral(b, l.name, port) + 1e-9 ? l.missed + 1 : 0
+  // A lower forecast reduces unused credit. It is not a missed payment.
+  // Allow an invoice still covered by goods to settle on arrival.
+  const short = paid + 1e-9 < interest
+  l.missed =
+    short && l.balance > collateral(b, l.name, port) + 1e-9 ? l.missed + 1 : 0
   if (l.missed < 4) return true
   x.advanced = undefined
   return false
