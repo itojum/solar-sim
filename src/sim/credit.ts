@@ -1,3 +1,4 @@
+import { exportStore } from './exports'
 import { productionAreas } from './baseIndex'
 import { borrower } from './firmBranches'
 import { corporateTax } from './tax'
@@ -850,7 +851,9 @@ function collateral(b: Base, name: string) {
   for (const i of factoryItems(name)) {
     cover += cargoCover * (p?.afloat?.[i] ?? 0) * cargoShare(b, i)
     if (!p || !held) continue
-    const orders = (b.supplyOrders?.[i] ?? 0) + (p.inquiries?.[i] ?? 0)
+    // A quoted monthly flow builds one cargo over several months. Firm
+    // orders already specify the quantity included in the stock target.
+    const orders = (b.supplyOrders?.[i] ?? 0) + exportStore(b, i)
     cover += quayCover * Math.min(held[i], p.stock[i], orders) * p.price[i]
   }
   return cover

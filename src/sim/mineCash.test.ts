@@ -82,7 +82,8 @@ it('lends on ordered goods at the quay, but not on goods nobody wants', () => {
   p.inquiries = Array(15).fill(0)
   advanceCargo(b, f, mine, x, 0)
   expect(x.reserves).toBe(0)
-  p.inquiries[copper] = 30
+  // Ten units per month make a thirty-unit shipment.
+  p.inquiries[copper] = 10
   advanceCargo(b, f, mine, x, 0)
   expect(x.reserves).toBeCloseTo(0.5 * 30 * 4, 8)
   // Orders that lapse do not take this month's wages away.
@@ -195,4 +196,31 @@ it('replaces only paid local use above safe stock and deducts incoming orders', 
   expect(shortage(b, 15, 3)).toBe(2)
   p.stock[15] = 679
   expect(displaced(b, 15)).toBe(0)
+})
+
+it('caps quay advances at the lesser of producer stock and physical stock', () => {
+  const { b, f, x, bank } = town({ payroll: 1e9 })
+  const p = b.plant
+  const held = row()
+  b.enterpriseStock = { quantity: held, value: row(), shipped: row() }
+  p.afloat = row()
+  p.inquiries = row()
+  b.supplyOrders = row()
+  p.price[copper] = 4
+  p.stock[copper] = 100
+  held[copper] = 70
+  b.supplyOrders[copper] = 5
+  p.inquiries[copper] = 10
+  const cash = bank.cash
+  advanceCargo(b, f, mine, x, 0)
+  expect(x.advanced).toBe(70)
+  p.inquiries[copper] = 100
+  p.stock[copper] = 50
+  advanceCargo(b, f, mine, x, 0)
+  expect(x.advanced).toBe(100)
+  p.stock[copper] = 100
+  advanceCargo(b, f, mine, x, 0)
+  expect(x.advanced).toBe(140)
+  expect(cash - bank.cash).toBeCloseTo(140)
+  expect(x.reserves).toBe(140)
 })
