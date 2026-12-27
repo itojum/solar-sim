@@ -2,6 +2,7 @@ import { groundArrivals } from './ground'
 import { baseIndex } from './baseIndex'
 import { reviewCycle, reviewNow } from './rotation'
 import { withShipIds } from './shipIds'
+import { buyForExport } from './warehouse'
 import { surveyExports } from './exports'
 import { openDeposits } from './ore'
 import { auditBudgets } from './nationalAccounts'
@@ -190,6 +191,7 @@ function finishDay(w: World, slot: number, cycle: number) {
     withTariffBook(w, () => {
       const orders = commerce(w, cycle)
       surveyExports(w, orders)
+      buyForExport(w)
     })
     updateBilateralTrade(w)
     closeAccounts(w)

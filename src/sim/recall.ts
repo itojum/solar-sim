@@ -1,4 +1,9 @@
-import { cancelDeposit, clearPayment } from './prepayments'
+import {
+  releasePurchase,
+  closePurchase,
+  cancelDeposit,
+  clearPayment,
+} from './prepayments'
 import { acceptOrder } from './agreements'
 import { bodyNames, record, resources } from './core'
 import { releaseFuel } from './depot'
@@ -37,8 +42,10 @@ export function cancelOrders(w: World, s: Ship, origin: Base) {
         w.bases[
           ('stop' in order ? order.stop?.targetId : undefined) ?? s.targetId!
         ] ?? w.bases[w.factions[c.buyer].capitalId]
-      clearPayment(origin, to, c, 0)
+      if (c.purchase) releasePurchase(origin, to, c)
+      else clearPayment(origin, to, c, 0)
     }
+    if (c) closePurchase(w, origin, c)
     acceptOrder(w, order, 0)
   }
 }

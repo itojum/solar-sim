@@ -215,6 +215,9 @@ export type Base = {
   pension?: number
   // Cash position of the site's importers, negative while goods are unsold.
   merchants?: number
+  merchantCredit?: { owner: string; repaid: number }
+  oreLots?: Record<number, import('./warehouse').OreLot>
+  mineAgreements?: Record<number, import('./warehouse').MineAgreement>
   transfer?: number
   subsidy?: number
   dividends?: number

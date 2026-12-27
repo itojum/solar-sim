@@ -55,6 +55,9 @@ for (let k = 0; k < names.length; k++) lines[names[k]] = [k + firstPlant]
 export function factoryFor(i: number): string | undefined {
   return names[i - firstPlant]
 }
+export function mineProduct(i: number) {
+  return i >= 7 && i <= 13
+}
 /** The one kind of facility that makes product i at this site. */
 export function facilityName(b: Base, i: number): string | undefined {
   return i < firstPlant ? basicName(b, i) : names[i - firstPlant]

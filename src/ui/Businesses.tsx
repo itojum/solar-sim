@@ -243,6 +243,8 @@ export function BusinessDetail({
   const yard = name === '造船所'
   const inputs = new Set<number>()
   const outputs = factoryItems(name)
+  const supply = b.mineAgreements?.[outputs[0]]
+  const stored = b.oreLots?.[outputs[0]]
   const credit = e && outputs.length ? turnoverLimit(e) : 0
   const summary = industrySummary(b, world.factions[b.ownerId])
   const wage = e?.jobs === 0 ? undefined : e?.wage
@@ -460,11 +462,32 @@ export function BusinessDetail({
             <b>{money(credit)}</b>
           </span>
         )}
+        {supply && (
+          <span>
+            <Term
+              name="商社への継続納品"
+              tip="月間の契約数量と単価、更新日です。出荷待ちや輸送中も納品できます。需要、在庫、資金の状況で実際の納品量は減ることがあります。"
+            />{' '}
+            <b>
+              {fineAmount(supply.monthly)} / 月 × {money(supply.price)}
+            </b>
+            （{date(supply.expires)}更新）
+          </span>
+        )}
+        {stored && (
+          <span>
+            <Term
+              name="商社の出荷待ち在庫"
+              tip="商社がこの鉱山から買い取り、港で船積みを待っている分の仕入れ額です。鉱山には支払い済みです。"
+            />{' '}
+            <b>{money(stored.value)}</b>
+          </span>
+        )}
         {!!e?.customerFunds && (
           <span>
             <Term
               name="輸出の前受金"
-              tip="契約と出荷の時点で買い手から受け取った未精算の代金です。検収前は売上や配当に含めず、未納分は返金します。"
+              tip="契約と出荷の時点で買い手から受け取った未精算の代金です。鉱山は商社への引き渡し時、その他の直送品は検収時に精算します。"
             />{' '}
             <b>{money(e.customerFunds)}</b>
           </span>
