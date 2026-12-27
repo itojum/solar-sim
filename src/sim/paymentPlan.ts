@@ -1,9 +1,11 @@
 import type { Contract } from './commerce'
+import { cargoMonths } from './exports'
 import type { Base, World } from './types'
 
-// A fresh ledger for one closing. Only scheduled receipts set a horizon.
+// A fresh ledger for one closing. Prefer scheduled receipts to estimates.
 // Amounts already in transit and unfilled orders are separate collateral.
 export type Payment = {
+  waiting?: boolean
   days: number
   afloat: number
   ordered: number
@@ -67,6 +69,41 @@ export function paymentPlan(w: World) {
       row.ordered + (30 * a.quantity) / a.interval,
     )
     row.price = Math.min(row.price, a.unitPrice)
+  }
+  // A merchant inquiry has no guaranteed departure or invoice. Budget one
+  // loading cycle and one provisional leg unless a known route gives a date.
+  for (const id in w.bases) {
+    const b = w.bases[id],
+      p = b.plant,
+      held = b.enterpriseStock?.quantity
+    if (!p || !held || b.blockade || b.unmanned) continue
+    for (let i = 0; i < held.length; i++) {
+      if (
+        !(held[i] > 0 && p.stock[i] > 0) ||
+        !((p.inquiries?.[i] ?? 0) > 0 || (b.supplyOrders?.[i] ?? 0) > 0) ||
+        plan.get(b)?.has(i)
+      )
+        continue
+      entry(b, i, 2 * cargoMonths * 30).waiting = true
+    }
+  }
+  for (const key in w.lines) {
+    const line = w.lines[key],
+      b = w.bases[line.from],
+      buyer = w.bases[line.to],
+      row = plan.get(b)?.get(line.item)
+    if (
+      !row?.waiting ||
+      !line.cycle ||
+      !buyer ||
+      buyer.blockade ||
+      buyer.status === 'abandoned' ||
+      line.seller !== b.ownerId ||
+      line.buyer !== buyer.ownerId
+    )
+      continue
+    const days = Math.max(0, line.next - w.day) + line.cycle / 2
+    row.days = Math.min(row.days, days)
   }
   return plan
 }

@@ -851,10 +851,27 @@ export function borrowForProject(
 // Goods in the port that merchants have ordered count too, at a lower rate.
 const cargoCover = 0.7
 const quayCover = 0.5
+// One unsecured line per workplace, shared by all its products. Use only
+// settled turnover, never the quoted value of a prospective shipment.
+export function turnoverLimit(x: Business) {
+  const monthly = x.turnoverTrend ?? 0
+  if (
+    !(monthly > 0) ||
+    x.state === '閉鎖' ||
+    x.badDebt ||
+    x.losses >= 9 ||
+    (x.delinquent ?? 0) >= 3
+  )
+    return 0
+  const months = (x.earningsTrend ?? 0) > 0 && x.losses < 3 ? 3 : 1
+  return (monthly * months) / (1 + (x.delinquent ?? 0))
+}
+
 function collateral(b: Base, name: string, port = payments?.get(b)) {
   const p = b.plant,
     held = b.enterpriseStock?.quantity
   let cover = 0
+  let exporting = false
   for (const i of factoryItems(name)) {
     if (!p) continue
     const receipt = port?.get(i)
@@ -866,6 +883,8 @@ function collateral(b: Base, name: string, port = payments?.get(b)) {
     const orders = (b.supplyOrders?.[i] ?? 0) + exportStore(b, i)
     const stock = Math.max(0, Math.min(held?.[i] ?? 0, p.stock[i], orders))
     cover += quayCover * stock * p.price[i]
+    if (stock > 0 || receipt?.ordered || (atSea > 0 && cargoShare(b, i)))
+      exporting = true
     // Unproduced contracted units qualify at half the quay advance rate.
     if (receipt?.ordered)
       cover +=
@@ -873,7 +892,8 @@ function collateral(b: Base, name: string, port = payments?.get(b)) {
         Math.max(0, receipt.ordered - stock) *
         Math.min(receipt.price, p.price[i])
   }
-  return cover
+  const x = b.businesses?.[name]
+  return cover + (exporting && x ? turnoverLimit(x) : 0)
 }
 // Draw before production against dated invoices and active supply agreements.
 // Reassess the remaining gap each month, never add another full runway.
@@ -892,7 +912,8 @@ export function fundUntilPayment(b: Base, f: Faction) {
       b.enterpriseStock?.paid?.[i]
     )
       continue
-    if (!row.ordered && !cargoShare(b, i)) continue
+    if (row.waiting ? !turnoverLimit(x) : !row.ordered && !cargoShare(b, i))
+      continue
     let cost = 0
     for (const [input, qty] of processRecipe(b, i)) cost += qty * p.price[input]
     const planned = Math.max(p.made[i], row.ordered)
