@@ -17,6 +17,7 @@ import { reviewNow } from './rotation'
 import { traceOrigins, type Mix } from './origins'
 import { receiveResale } from './resale'
 import {
+  businessDebt,
   coverInventoryPayroll,
   fundUntilPayment,
   withLoanIndex,
@@ -523,15 +524,20 @@ function produce(w: World, cycle: number) {
   allocateSubsidies(w, employers)
   for (const b of employers) coverInventoryPayroll(b, w.factions[b.ownerId])
   for (const finish of pending) finish()
-  const books = active.map(reserveClients)
-  networkServices(active, w)
-  let index = 0
+  for (const b of active)
+    if (!joint.has(b)) settleBasics(b, w.factions[b.ownerId], false)
+  const books = active.map((b) =>
+    reserveClients(b, businessDebt(w.factions[b.ownerId].bank, b.id)),
+  )
+  networkServices(active, w, () => {
+    for (const [index, b] of active.entries()) {
+      const book = books[index]
+      if (book) settleClients(b, book, true)
+    }
+  })
   for (const b of active) {
     const owner = w.factions[b.ownerId]
-    if (!joint.has(b)) settleBasics(b, owner, false)
     reviewServices(b, true)
-    const book = books[index++]
-    if (book) settleClients(b, book)
     reviewOreLots(w, b)
     settleMerchants(b, owner)
     payFunds(w, b)

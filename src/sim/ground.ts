@@ -18,6 +18,7 @@ import {
 } from './agreements'
 import { lineDemand, lineKey } from './lines'
 import {
+  relativeGrade,
   bidPrice,
   depletion,
   localFreight,
@@ -259,9 +260,7 @@ function quote(
   const freight = localFreight(from, to, i, ask)
   // Grade, duties and spoilage can only narrow this gap.
   if (ask + freight >= order.bid) return
-  const target = to.plant.quality?.[i] ?? 1
-  const grade =
-    target > 1 ? Math.min(1, (from.plant.quality?.[i] ?? 1) / target) : 1
+  const grade = relativeGrade(from, to, i)
   const days =
     from.ownerId === to.ownerId
       ? Math.max(depot.domesticDays, order.depot.domesticDays)
@@ -269,7 +268,7 @@ function quote(
   if (!Number.isFinite(days) || !(grade > 0)) return
   const yieldRatio = days <= 30 ? 1 : retention(i, days - 30)
   const floor = (ask + freight) / yieldRatio
-  const bid = order.bid * grade
+  const bid = order.bid * Math.min(1, grade)
   // A duty can only lower the bid. Fixed contracts must also cover
   // the floor and fit the pre-duty bid.
   if (

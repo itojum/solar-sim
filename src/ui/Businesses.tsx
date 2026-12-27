@@ -538,11 +538,32 @@ export function BusinessDetail({
             企業向けサービス購入（直近30日） <b>{money(e.clientCost)}</b>
           </div>
         )}
-        {(name === '情報通信' || name === '金融・保険') && (
-          <div>
-            企業向け売上（直近30日）{' '}
-            <b>{money(b.serviceMarket?.[name]?.clients?.sales ?? 0)}</b>
-          </div>
+        {(name === '情報通信' ||
+          name === '金融・保険' ||
+          name === '教育・職業訓練') && (
+          <>
+            <span>
+              {name === '教育・職業訓練'
+                ? '研究成果の利用料収入'
+                : '企業向け売上'}
+              （直近30日）{' '}
+              <b>{money(b.serviceMarket?.[name]?.clients?.sales ?? 0)}</b>
+            </span>
+            <span>
+              うち海外売上（直近30日）{' '}
+              <b>
+                {money(b.serviceMarket?.[name]?.clients?.foreignSales ?? 0)}
+              </b>
+            </span>
+            <span>
+              <Term
+                name="海外の引き合い"
+                tip="海外企業の未充足の発注予算のうち、この施設が品質当たりの価格で最有力だった分です。次の採用と増設の参考に使います。売上には含みません。"
+              />
+              （直近30日）{' '}
+              <b>{money(b.serviceMarket?.[name]?.clients?.inquiries ?? 0)}</b>
+            </span>
+          </>
         )}
         {contracts && (
           <>
