@@ -1,3 +1,4 @@
+import { inputs } from '../sim/clientServices'
 import { serviceOutput } from '../sim/services'
 import type { World } from '../sim/types'
 import type { Accounts, Plant } from '../sim/accounts'
@@ -180,7 +181,7 @@ export function captureClosing(w: World) {
     localFlows.push(
       serviceOutput(b) - (b.serviceSales ?? 0),
       b.businessOffice?.sales ?? 0,
-      b.businessOffice?.purchases ?? 0,
+      (b.businessOffice?.purchases ?? 0) + inputs(b),
       b.infrastructure?.publicCost ?? 0,
       b.infrastructure?.privateCost ?? 0,
     )

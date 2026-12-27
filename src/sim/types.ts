@@ -109,6 +109,8 @@ export type RecoveryShare = {
   amount: number
 }
 export type Business = {
+  clientCost?: number
+  serviceCoverage?: number
   recoveryShares?: RecoveryShare[]
   valueAdded?: number
   delinquent?: number

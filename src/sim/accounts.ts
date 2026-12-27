@@ -1,3 +1,4 @@
+import { reserveClients, settleClients, inputs } from './clientServices'
 import { regionalPrice } from './regionalPrice'
 import { prepareInfrastructure, infrastructurePrice } from './infrastructure'
 import { assignPlots } from './subsistence'
@@ -512,11 +513,15 @@ function produce(w: World, cycle: number) {
   allocateSubsidies(w, employers)
   for (const b of employers) coverInventoryPayroll(b, w.factions[b.ownerId])
   for (const finish of pending) finish()
+  const books = active.map(reserveClients)
   networkServices(active, w)
+  let index = 0
   for (const b of active) {
     const owner = w.factions[b.ownerId]
     if (!joint.has(b)) settleBasics(b, owner, false)
     reviewServices(b, true)
+    const book = books[index++]
+    if (book) settleClients(b, book)
     reviewOreLots(w, b)
     settleMerchants(b, owner)
     payFunds(w, b)
@@ -554,6 +559,8 @@ export function serviceVolume(b: Base, prices: number[], research = 1) {
   if (market)
     for (let i = 0; i < sectors.length; i++) {
       const m = market[sectors[i]]
+      if (m.clients)
+        volume += (m.clients.supplied - m.clients.received) * prices[i]
       volume +=
         (m.served - m.remoteIn + m.remoteOut) * (m.quality ?? 1) * prices[i]
     }
@@ -639,6 +646,7 @@ export function closeAccounts(w: World) {
     }
     const services = (serviceOutput(b) + (b.academy?.spent ?? 0)) * annual
     a.gross += services
+    a.intermediate += inputs(b) * annual
     a.real += serviceVolume(b, prices.service, prices.research) * annual
     a.household = b.unmanned
       ? 0

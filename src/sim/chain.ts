@@ -88,8 +88,13 @@ export function recordVolumes(w: World, b: Base) {
       const m = b.serviceMarket[services[i]]
       add(
         service + i,
-        (m.served - m.remoteIn + m.remoteOut) * (m.quality ?? 1),
-        (m.served - m.remoteIn) * m.price + m.remoteIncome,
+        (m.served - m.remoteIn + m.remoteOut) * (m.quality ?? 1) +
+          (m.clients?.supplied ?? 0) -
+          (m.clients?.received ?? 0),
+        (m.served - m.remoteIn) * m.price +
+          m.remoteIncome +
+          (m.clients?.sales ?? 0) -
+          (m.clients?.bought ?? 0),
       )
     }
   // Private slots are intermediate purchases at the same local price.

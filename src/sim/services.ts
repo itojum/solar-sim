@@ -1,3 +1,5 @@
+import { serviceProductivity } from './serviceProductivity'
+import { localClients, remoteClients, type ClientFlow } from './clientServices'
 import { clearOffices, remoteRate } from './businessOffice'
 import { efficiencyGrade } from '../data/efficiency'
 import { payLocals } from './invoices'
@@ -24,6 +26,8 @@ export type Service = (typeof services)[number]
 export type ServiceMarket = Record<
   Service,
   {
+    clients?: ClientFlow
+    basic?: number
     quality?: number
     importedTraining?: number
     need: number
@@ -186,6 +190,7 @@ export function prepareServices(b: Base) {
     // round of wage rises would leave every provider unable to pay it.
     m.price = m.price ? Math.max(cost, 0.8 * m.price + 0.2 * price) : price
     m.need = pop * bases[i]
+    m.basic = m.need
     const residual = m.price * m.need * (i === 0 ? 1 - guarantee : 1)
     total += residual
     if (i < 3) essential += residual
@@ -246,6 +251,7 @@ function visits(b: Base, name: Service, quality: number, hours: number) {
       retrofitRate(b, name) *
       (1 / (1 - (b.businesses?.[name]?.robots?.share ?? 0))) *
       (1 + (b.businesses?.[name]?.expansion ?? 0)) *
+      serviceProductivity(b.businesses?.[name]?.serviceCoverage) *
       (1 + 0.4 * (b.households?.spillover ?? 0))) /
     complexity
   )
@@ -257,7 +263,9 @@ export function serviceWork(
   hours: number,
 ) {
   const m = b.serviceMarket?.[name]
-  const demand = m ? m.orders * m.price + m.remoteIncome : 0
+  const demand = m
+    ? m.orders * m.price + m.remoteIncome + (m.clients?.budget ?? 0)
+    : 0
   // Convert a physical caseload to local revenue using the same unit price
   // as orders. A change of prices alone cannot create capacity.
   const price = m?.price || (reference * unitPrice[name]) / baseWage
@@ -290,6 +298,7 @@ function allocate(b: Base) {
           m.price
         : 0
     // The treasury guarantees basic appointments first. Bill only care delivered.
+    if (name === '情報通信' || name === '金融・保険') localClients(b, name)
     const insured = name === '医療' ? m.need * insuredShare(b) : 0
     m.served = Math.min(
       m.orders,
@@ -348,6 +357,8 @@ export function networkServices(bases: Base[], w?: World) {
   }
   if (w) {
     for (const name of tradable) matchForeign(w, bases, name)
+    remoteClients(w, bases, '情報通信')
+    remoteClients(w, bases, '金融・保険')
     clearOffices(w, bases, supplies)
   }
 }
@@ -423,7 +434,10 @@ export function serviceOutput(b: Base) {
   if (b.serviceMarket)
     for (const name of tradable) {
       const m = b.serviceMarket[name]
-      revenue += m.remoteIncome - (m.remoteExpense ?? m.remoteIn * m.price)
+      revenue +=
+        (m.clients?.sales ?? 0) +
+        m.remoteIncome -
+        (m.remoteExpense ?? m.remoteIn * m.price)
     }
   return revenue
 }
@@ -437,8 +451,12 @@ export function reviewServices(b: Base, planned = false) {
     const x = b.businesses[name]
     if (!x || x.state === '閉鎖') continue
     const m = b.serviceMarket[name]
-    const revenue = (m.served - m.remoteIn) * m.price + m.remoteIncome
-    const demand = m.orders * m.price + m.remoteIncome
+    const revenue =
+      (m.served - m.remoteIn) * m.price +
+      m.remoteIncome +
+      (m.clients?.sales ?? 0)
+    const demand =
+      m.orders * m.price + m.remoteIncome + (m.clients?.budget ?? 0)
     const cost = (x.payroll ?? 0) + supplies * revenue
     x.capacity = Math.max(0.00001, Math.max(cost, demand) * 5)
     if (x.newHire) {
