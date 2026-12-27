@@ -429,3 +429,16 @@ it('keeps office contracts separate from merchant accounts and household service
   expect(html).toContain('経理・人事・総務・法務・経営管理')
   expect(html).not.toMatch(/商社口座|家計からの受注|物資を保管する施設|NaN/)
 })
+
+it('shows cumulative guarantee losses on a closed merchant even without the last monthly statement', () => {
+  const { world, b } = fixture()
+  b.businesses!.商社 = { ...b.businesses!.製鋼所, state: '閉鎖' }
+  b.office = undefined
+  const row = enterpriseLedger(world, [b]).rows.find((r) => r.name === '商社')!
+  const render = () =>
+    renderToStaticMarkup(<BusinessDetail world={world} row={row} back={noop} />)
+  expect(render()).not.toContain('立替金の貸倒損失')
+  b.merchantRefundLoss = 209
+  expect(render()).toContain('立替金の貸倒損失（累計）')
+  expect(render()).toContain('209')
+})

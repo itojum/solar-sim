@@ -245,6 +245,8 @@ export type Base = {
   pension?: number
   // Cash position of the site's importers, negative while goods are unsold.
   merchants?: number
+  // Cumulative refund guarantees lost when this port clears ruined plants.
+  merchantRefundLoss?: number
   office?: import('./merchantOffice').MerchantOffice
   merchantCredit?: { owner: string; repaid: number }
   oreLots?: Record<number, import('./warehouse').OreLot>

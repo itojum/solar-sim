@@ -643,6 +643,15 @@ export function BusinessDetail({
             </span>
           </>
         )}
+        {name === '商社' && !!b.merchantRefundLoss && (
+          <span>
+            <Term
+              name="立替金の貸倒損失（累計）"
+              tip="この拠点の商社が前払金の返金を立て替え、施設の撤去までに回収できなかった額です。記録開始からの累計で、銀行の貸倒れや月間営業損益には含みません。"
+            />{' '}
+            <b>{money(b.merchantRefundLoss)}</b>
+          </span>
+        )}
         {supply && (
           <span>
             <Term
