@@ -1,3 +1,4 @@
+import { countryLimit } from './countryLimit'
 import { usePages } from './Pages'
 import { useState } from 'react'
 import type { Base, World } from '../sim/types'
@@ -45,14 +46,20 @@ export function Producers({
     local ? bases : Object.values(world.bases),
     item,
   )
-  const { rows: shown, pager } = usePages(rows, '生産国', item + '/' + local)
+  const { rows: shown, pager } = usePages(
+    rows,
+    '生産国',
+    item + '/' + local,
+    countryLimit(world),
+  )
   let pos = 0
-  const stops = rows.map(({ f, share }) => {
+  const stops = shown.map(({ f, share }) => {
     const start = pos
     pos += share * 100
     return f.color + ' ' + start + '% ' + pos + '%'
   })
-  const active = rows.find((r) => r.f.id === focus)
+  if (shown.length < rows.length) stops.push('#5b6f83 ' + pos + '% 100%')
+  const active = shown.find((r) => r.f.id === focus)
   const pct = (p: number) =>
     p < 0.0005 ? '0.1%未満' : (100 * p).toFixed(1) + '%'
   return (
@@ -97,7 +104,10 @@ export function Producers({
             aria-label={
               products[item].name +
               'の生産国別構成比 ' +
-              rows.map((r) => r.f.name + pct(r.share)).join('、')
+              shown.map((r) => r.f.name + pct(r.share)).join('、') +
+              (shown.length < rows.length
+                ? '、その他' + pct(1 - pos / 100)
+                : '')
             }
             style={{
               background:
@@ -114,6 +124,9 @@ export function Producers({
           </div>
           <div className="producerRows">
             {pager}
+            {shown.length < rows.length && (
+              <small>灰色はページ外の国（{pct(1 - pos / 100)}）</small>
+            )}
             <table>
               <thead>
                 <tr>

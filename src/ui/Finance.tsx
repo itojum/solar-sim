@@ -1,3 +1,4 @@
+import { countryLimit } from './countryLimit'
 import { Note } from './Note'
 import { corporateRate } from '../sim/tax'
 import type { Faction, World } from '../sim/types'
@@ -510,7 +511,7 @@ function PartnerTariffs({
     () => tradingPartners(w, f, nations),
     [w, f, nations],
   )
-  const { rows, pager } = usePages(partners, '相手国', f.id)
+  const { rows, pager } = usePages(partners, '相手国', f.id, countryLimit(w))
   const rate = w.usdPerCr ?? 1
   return (
     <>

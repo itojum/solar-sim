@@ -1,3 +1,4 @@
+import { countryLimit } from './countryLimit'
 import { usePages } from './Pages'
 import { fuelPort } from '../sim/depot'
 import { tree } from '../data/technology'
@@ -183,6 +184,7 @@ function summarize(w: World, country: string, body: string) {
 }
 
 function Sheet<T>({
+  limit,
   title,
   headers,
   rows,
@@ -191,11 +193,12 @@ function Sheet<T>({
 }: {
   title: string
   headers: string[]
+  limit?: number
   rows: T[]
   empty: string
   cells: (row: T) => ReactNode
 }) {
-  const { rows: shown, pager } = usePages(rows, title)
+  const { rows: shown, pager } = usePages(rows, title, title, limit)
   return (
     <section>
       <div className="an-tools">
@@ -489,6 +492,7 @@ export function SupplyBoard({
             <Sheet
               title="国別の貨物船在庫"
               rows={countries}
+              limit={countryLimit(w)}
               empty="この条件に合う国がありません。"
               headers={[
                 '所有国',

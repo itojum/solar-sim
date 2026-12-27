@@ -1,3 +1,5 @@
+import { countryLimit } from './countryLimit'
+import { useCountryComparison } from './CountryComparison'
 import { techTotal } from './techLimits'
 import { creditAmount } from './credits'
 import { gdpSnapshot } from '../sim/accounts'
@@ -418,6 +420,7 @@ function Statistics({
               {national && (
                 <Combo
                   aria-label={detail ? '詳細を表示する国' : '統計を表示する国'}
+                  searchLimit={page === '人口' ? countryLimit(w) : undefined}
                   closedLabel="国を変更"
                   value={nation}
                   onChange={(e) => go({ nation: e.target.value })}
@@ -855,17 +858,15 @@ function samples(save: Save, factions: Faction[]) {
 }
 function Comparison({ save, nation }: { save: Save; nation: string }) {
   const [metric, setMetric] = useState(0)
-  const [hidden, setHidden] = useState<string[]>(() =>
-    Object.keys(save.world.factions).filter((k) => k !== nation),
-  )
-  // Picking single countries belongs to the second mode, which remembers the
-  // choice while all countries are shown.
-  const [picked, setPicked] = useState<string[]>()
+  const {
+    countries: factions,
+    picker,
+    remove,
+  } = useCountryComparison(save.world, nation)
   const [cursor, setCursor] = useState<number>()
   const [logScale, setLogScale] = useState<boolean>()
-  const factions = useMemo(() => Object.values(save.world.factions), [save])
   const rows = useMemo(() => samples(save, factions), [save, factions])
-  const columns = useMemo(
+  const shown = useMemo(
     () =>
       factions.map((f) => ({
         f,
@@ -873,10 +874,6 @@ function Comparison({ save, nation }: { save: Save; nation: string }) {
       })),
     [rows, factions, metric, save.world.usdPerCr],
   )
-  const shown = useMemo(() => {
-    const muted = new Set(hidden)
-    return columns.filter(({ f }) => !muted.has(f.id))
-  }, [columns, hidden])
   const { hasData, start, log } = compareRange(shown, rows.length)
   const format = (n: number) =>
     (metric === 1 ? creditAmount(n) : number(n)) + units[metric]
@@ -900,21 +897,9 @@ function Comparison({ save, nation }: { save: Save; nation: string }) {
     }),
     [rows, shown, start, nation],
   )
-  const currentValue = shown.find(({ f }) => f.id === nation)?.values[selected]
   const before = rows.findIndex(
     (row) => row.day >= save.world.day && row.day <= save.world.day + 0.00001,
   )
-  const toggle = (id: string) => {
-    if (!hasSpan) return
-    setCursor(undefined)
-    setHidden((h) =>
-      h.includes(id)
-        ? h.filter((k) => k !== id)
-        : h.length + 1 === factions.length
-          ? []
-          : [...h, id],
-    )
-  }
   return (
     <>
       <div className="an-tools chartTools">
@@ -940,33 +925,7 @@ function Comparison({ save, nation }: { save: Save; nation: string }) {
             </button>
           ))}
         </div>
-        {hasSpan && (
-          <div className="an-switch" role="group" aria-label="比較する国">
-            <button
-              aria-pressed={!hidden.length}
-              onClick={() => {
-                setCursor(undefined)
-                if (hidden.length) setPicked(hidden)
-                setHidden([])
-              }}
-            >
-              全ての国
-            </button>
-            <button
-              aria-pressed={hidden.length > 0}
-              onClick={() => {
-                setCursor(undefined)
-                if (!hidden.length)
-                  setHidden(
-                    picked ??
-                      factions.map((f) => f.id).filter((k) => k !== nation),
-                  )
-              }}
-            >
-              選んだ国
-            </button>
-          </div>
-        )}
+        {picker}
       </div>
       <LineChart
         title={metrics[metric] + 'の推移'}
@@ -985,58 +944,52 @@ function Comparison({ save, nation }: { save: Save; nation: string }) {
             : '記録が2点そろうと推移を表示します。'
         }
         legend={
-          <details>
-            <summary>
-              比較する国家を選択（{shown.length}か国を表示中）
-              {currentValue != null && (
-                <>
-                  　{save.world.factions[nation].name} {format(currentValue)}
-                </>
-              )}
-            </summary>
-            <div className="an-trendLegend" aria-label="推移の表示対象">
-              {columns.map(({ f, values }) => {
-                const n = values[selected]
-                const initial = values[before]
-                const delta =
-                  selected === last && n != null && initial != null
-                    ? n - initial
-                    : 0
-                return (
-                  <button
-                    key={f.id}
-                    type="button"
-                    onClick={() => toggle(f.id)}
-                    aria-pressed={!hidden.includes(f.id)}
-                    disabled={!hasSpan}
-                    data-main={f.id === nation || undefined}
-                  >
-                    <i className="keyLine" style={{ background: f.color }} />
-                    <FlagName f={f} />
-                    {f.id === nation && <em>選択中</em>}
-                    <b title={n?.toLocaleString('ja-JP')}>
-                      {n == null
-                        ? rows[selected].day < f.founded
-                          ? '建国前'
-                          : '記録なし'
-                        : format(n)}
-                      {delta !== 0 && (
-                        <small
-                          style={{
-                            display: 'block',
-                            color: delta > 0 ? '#56e8b3' : '#ff9188',
-                          }}
-                        >
-                          介入 {delta > 0 ? '+' : '−'}
-                          {amount(Math.abs(delta))}
-                        </small>
-                      )}
-                    </b>
-                  </button>
-                )
-              })}
-            </div>
-          </details>
+          <div className="an-trendLegend" aria-label="推移の表示対象">
+            {shown.map(({ f, values }) => {
+              const n = values[selected]
+              const initial = values[before]
+              const delta =
+                selected === last && n != null && initial != null
+                  ? n - initial
+                  : 0
+              return (
+                <button
+                  key={f.id}
+                  type="button"
+                  onClick={() => {
+                    setCursor(undefined)
+                    remove(f.id)
+                  }}
+                  aria-pressed
+                  title={f.id === nation ? '選択中の国家' : '比較から外す'}
+                  disabled={f.id === nation}
+                  data-main={f.id === nation || undefined}
+                >
+                  <i className="keyLine" style={{ background: f.color }} />
+                  <FlagName f={f} />
+                  {f.id === nation ? <em>選択中</em> : '×'}
+                  <b title={n?.toLocaleString('ja-JP')}>
+                    {n == null
+                      ? rows[selected].day < f.founded
+                        ? '建国前'
+                        : '記録なし'
+                      : format(n)}
+                    {delta !== 0 && (
+                      <small
+                        style={{
+                          display: 'block',
+                          color: delta > 0 ? '#56e8b3' : '#ff9188',
+                        }}
+                      >
+                        介入 {delta > 0 ? '+' : '−'}
+                        {amount(Math.abs(delta))}
+                      </small>
+                    )}
+                  </b>
+                </button>
+              )
+            })}
+          </div>
         }
       />
       {logarithmic && (

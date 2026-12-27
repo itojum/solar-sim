@@ -5,7 +5,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { createWorld, step } from '../sim'
 import { relationKey } from '../sim/core'
 import { Country } from './Country'
-import { Finance } from './Finance'
+import { Finance, tradingPartners } from './Finance'
 import { fiscalSnapshot } from '../sim/budget'
 import type { Save } from '../worker/types'
 
@@ -112,7 +112,13 @@ it('separates the controlled treasury and tariff views without repeating navigat
   expect(balance).not.toContain('finTrade')
   expect(duties).not.toContain('歳入内訳')
   expect(duties).toContain('finTrade')
-  expect(duties).toContain(world.factions.f0.name)
+  const { partners } = tradingPartners(
+    world,
+    world.factions[id],
+    Object.values(world.factions),
+  )
+  expect(duties).toContain(partners[0].name)
+  expect(duties).toContain('相手国の次のページ')
 })
 
 it('distinguishes the overlord from customs unions on the diplomatic page', () => {
