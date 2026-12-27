@@ -20,7 +20,13 @@ type Claim = {
   remaining: number
   floor?: number
 }
-type Model = World & { peaceStudy?: { mode: string; claims: Claim[] } }
+type Model = World & {
+  peaceStudy?: {
+    mode: string
+    claims: Claim[]
+    prewar?: Record<string, number>
+  }
+}
 function snapshot(w: World, b: Base) {
   return {
     day: w.day,
@@ -144,13 +150,30 @@ export function review(w: Model) {
   }
 }
 const pair = (a: War) => [a.attacker, a.defender].sort().join('|')
+// Recovery policy must not depend on a diagnostic counter that is lost
+// when a save is restored in another process.
+export function warDamage(
+  w: Model,
+  shipId: string,
+  damage: number,
+  peace = false,
+) {
+  const study = w.peaceStudy
+  if (!study || study.mode === 'reparations') return undefined
+  const book = (study.prewar ??= {})
+  const floor = book[shipId] ?? damage
+  if (peace) delete book[shipId]
+  else book[shipId] = floor
+  return floor
+}
 export function step(w: Model) {
   const previous = w.wars.slice()
   advance(w)
   const t = performance.now()
   for (const a of w.wars) {
-    if (log.open[a.shipId]) continue
     const b = w.bases[a.targetId]
+    warDamage(w, a.shipId, b.damage)
+    if (log.open[a.shipId]) continue
     if (log.events.some((e) => e.pair === pair(a) && e.peace)) log.rewar++
     const e = {
       before: snapshot(w, b),
@@ -178,7 +201,7 @@ export function step(w: Model) {
       payer,
       recipient,
       end: w.day + 720,
-      floor: e?.before.damage ?? b.damage,
+      floor: warDamage(w, a.shipId, b.damage, true),
       remaining: Math.max(0, (w.factions[payer].budget?.revenue ?? 0) * 0.02),
     }
     if (w.peaceStudy.mode === 'choice') {

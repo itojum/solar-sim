@@ -1,5 +1,11 @@
 import { expect, it } from 'vitest'
-import { transfer, createWorld, rebuild, review } from '../../scripts/probe217'
+import {
+  transfer,
+  createWorld,
+  rebuild,
+  review,
+  warDamage,
+} from '../../scripts/probe217'
 import { supplySite } from './siteFixture'
 import { material } from './materialId'
 import type { Budget } from './budget'
@@ -90,4 +96,15 @@ it('starts after peace and ends after the 24th closing even after JSON restore',
   expect(copy.factions[b.id].budget.reserves).toBe(24)
   expect(copy.factions[a.id].budget.reserves).toBe(476)
   expect(copy.peaceStudy.claims).toHaveLength(0)
+})
+it('preserves the pre-war repair floor across a mid-war save and clears it at peace', () => {
+  const w = createWorld(2026, 'rebuild')
+  warDamage(w, 's0', 0.21)
+  warDamage(w, 's1', 0)
+  warDamage(w, 's0', 0.35)
+  const copy = JSON.parse(JSON.stringify(w))
+  expect(warDamage(w, 's0', 0.59, true)).toBe(0.21)
+  expect(warDamage(copy, 's0', 0.59, true)).toBe(0.21)
+  expect(warDamage(copy, 's1', 0.59, true)).toBe(0)
+  expect(copy.peaceStudy.prewar).toEqual({})
 })
