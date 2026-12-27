@@ -3,7 +3,8 @@ import { batchDays, resumeBatch } from './operationBatch'
 import { invalidateBases } from './baseIndex'
 import { diggingAt } from './ore'
 import { equipColony, localTech } from './localTech'
-import { planPopulation } from './demography'
+import { census, planPopulation } from './demography'
+import { openingAges } from '../data/ageProfiles'
 import { asteroids } from '../data/asteroids'
 import { deposit, gravityPenalty, ringSeats, type Ring } from './frontier'
 import { dispatchGrid, prepareGrid } from './grid'
@@ -99,6 +100,8 @@ export function outline(
     b.capacity = ringSeats(ring)
   } else if (unmanned && asteroids[bodyId]) b.deposit = deposit(w.seed, bodyId)
   initStability(w, b)
+  if (city && kind === 'city' && owner.region)
+    Object.assign(census(b), openingAges(owner.region, id === owner.capitalId))
   if (kind === 'city') b.facilities.push({ type: '造船所', level: 1 })
   const openingCapacity = Array<number>(resources.length).fill(0)
   refresh(b, owner, openingCapacity)

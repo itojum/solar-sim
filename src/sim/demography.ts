@@ -2,7 +2,7 @@ import { layOutDemography } from './shapes'
 import { efficiencyGrade } from '../data/efficiency'
 import { clamp, YEAR } from './core'
 import type { Base, Faction } from './types'
-import { ageMonth, initializeAges, mortality } from './mortality'
+import { ageMonth, mortality } from './mortality'
 import { serviceAccess } from './services'
 import { localTech } from './localTech'
 // 0–19, 20–39, 40–64, 65+. Migration moves cohorts, not synthetic residents.
@@ -170,22 +170,4 @@ export function demographicMonth(b: Base) {
   d.strain = (d.strain ?? d.stress) + (d.stress - (d.strain ?? d.stress)) / 120
   reviewParticipation(b, d)
   d.births = d.deaths = d.war = d.crisis = d.incoming = d.outgoing = 0
-}
-
-// Place each founding city at the midpoint of its share of the global
-// population. The population-weighted mean of the offsets is exactly zero.
-export function seedAgeStructure(cities: Base[], seed: number) {
-  const total = cities.reduce((sum, b) => sum + b.population, 0)
-  let before = 0
-  for (let i = 0; i < cities.length; i++) {
-    const b = cities[(i + (seed >>> 0)) % cities.length]
-    const offset = (2 * before + b.population) / total - 1
-    before += b.population
-    const d = census(b)
-    d.young = 0.31 + 0.065 * offset
-    d.adult = 0.29 + 0.025 * offset
-    d.mature = 0.28 - 0.025 * offset
-    d.elder = 0.12 - 0.065 * offset
-    initializeAges(d)
-  }
 }
