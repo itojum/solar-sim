@@ -32,7 +32,9 @@ it('moves retained employees to accepted offers, accounting for every head and p
   }
   expect(specialist).toBeLessThanOrEqual(b.academy!.engineers)
   expect(hired).toBeGreaterThanOrEqual(b.labor!.switches!)
-  expect(workers).toBe(b.labor!.force)
+  expect(workers).toBe(b.labor!.employed)
+  expect(workers + b.labor!.searching!).toBe(b.labor!.force)
+  expect(b.labor!.searching).toBeGreaterThan(0)
   expect(payroll).toBeCloseTo(b.labor!.payroll, 4)
 })
 

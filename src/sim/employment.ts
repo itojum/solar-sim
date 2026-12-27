@@ -46,11 +46,24 @@ export function employmentProtected(b: Base) {
         (b.academy?.education ?? 0) >= 0.6))
   )
 }
+// Use the last settled payroll, before writing this month's contracts.
+export function dispute(x: Business, staff: number) {
+  const age = x.delinquent ?? 0
+  const debt = x.arrears ?? 0
+  const exposure = debt ? Math.min(1, debt / (x.payroll || debt)) : 0
+  const pressure = exposure * Math.min(1, age / 3)
+  const leaving = staff * pressure * 0.06 + (x.quitRemainder ?? 0)
+  x.quits = Math.floor(leaving)
+  x.quitRemainder = staff && debt ? leaving - x.quits : 0
+  x.strike = age >= 2 && staff > x.quits ? 0.4 * pressure : 0
+  return x.quits
+}
+
 export function dismiss(b: Base, x: Business) {
   const count = x.workers ?? 0
   x.dismissed = (x.dismissed ?? 0) + count
   x.workers = x.openings = x.specialists = x.jobs = 0
-  x.exitRemainder = 0
+  x.exitRemainder = x.strike = x.quitRemainder = 0
   if (b.labor && count) {
     b.labor.employed = Math.max(0, b.labor.employed - count)
     b.labor.unemployed = b.labor.force - b.labor.employed

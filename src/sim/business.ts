@@ -164,6 +164,16 @@ export function payWages(b: Base, amount: number) {
   recipient.savings += amount
   return amount
 }
+// Capital raised outside the regular payroll can settle existing claims.
+// Keep any unpaid balance and the age of the default until fully funded.
+export function repayArrears(b: Base, x: Business) {
+  if (!x.arrears) return
+  const paid = payWages(b, Math.min(x.arrears, x.reserves))
+  x.reserves -= paid
+  x.arrears -= paid
+  if (x.arrears <= 1e-9) x.arrears = x.delinquent = 0
+}
+
 // Liquidation proceeds are a priority claim, excluded from current production.
 export function dischargeWages(b: Base, x: Business) {
   const owed = x.arrears ?? 0

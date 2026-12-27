@@ -3,9 +3,8 @@ import { plantLines } from './pitLines'
 import { consumerIndex } from './cpi'
 import { staffingRatio, productivityPremium } from './automation'
 import { robotShare } from './robots'
-import { specialistShare, employmentProtected } from './employment'
-import { resources } from './core'
-import { basicItems, siteScale } from './basicCatalog'
+import { specialistShare, employmentProtected, dispute } from './employment'
+import { siteScale } from './basicCatalog'
 import { academic, academicVacancies, resizeAcademy, workforce } from './labs'
 import { methodAutomation } from './methods'
 import { tightness } from './construction'
@@ -318,7 +317,14 @@ export function renewShifts(b: Base, automation: number) {
     x.hired = x.departures = x.reinvested = 0
     // As in recruit, keep the closure headcount for the facility record.
     if (x.state !== '閉鎖') x.dismissed = 0
-    const n = x.workers ?? 0
+    const prior = x.workers ?? 0
+    x.departures = dispute(x, prior)
+    const n = prior - x.departures
+    if (x.departures) {
+      x.workers = n
+      x.specialists = Math.ceil(((x.specialists ?? 0) * n) / prior)
+      l.employed -= x.departures
+    }
     if (n && academic(name) && b.academy) {
       const cap = b.academy.allowance * (name === '研究所' ? 0.65 : 0.35) * 0.87
       if (n * x.wage! > cap) {
@@ -329,6 +335,9 @@ export function renewShifts(b: Base, automation: number) {
     x.disbursed = x.payroll = n * (x.wage ?? 0)
     payroll += x.payroll
   }
+  l.searching = l.force - l.employed - l.unemployed
+  l.unemployed = l.force - l.employed
+  l.unemployment = l.force ? l.unemployed / l.force : 0
   l.switches = 0
   l.contractedWorkers = l.paidWorkers = l.employed
   l.payroll = payroll
@@ -448,14 +457,6 @@ export function recruit(b: Base, automation: number) {
         : b.factories?.includes(name)
           ? 1.12
           : 1
-    // A dwindling buffer raises the offer only on the affected line.
-    // The premium is paid through ordinary payroll and competes for real staff.
-    const slot = basicItems(name)[0]
-    const r = resources[slot]
-    const urgency =
-      r && b.reserves[r] > 0
-        ? Math.max(0, 1 - b.stock[r] / (0.48 * b.reserves[r]))
-        : 0
     const medical = name === '医療' ? b.serviceMarket?.医療 : undefined
     const queue = medical?.orders
       ? Math.max(0, 1 - medical.served / medical.orders)
@@ -483,7 +484,7 @@ export function recruit(b: Base, automation: number) {
     const bidding = Math.max(0, margin) * Math.min(1, 2 * shortage)
     const target =
       gains *
-      (1 + urgency * 0.8 * headroom + 0.18 * queue) *
+      (1 + 0.18 * queue) *
       reference *
       (hours / 40) *
       skill *
@@ -543,32 +544,29 @@ export function recruit(b: Base, automation: number) {
             : Math.ceil(x.jobs * x.rate)
     // Retirement and voluntary mobility accumulate even in a two-person firm.
     const arrears = x.delinquent ?? 0
-    const exits =
-      prior * (0.012 + Math.min(0.07, arrears * 0.006)) + (x.exitRemainder ?? 0)
-    const natural = Math.min(prior, Math.floor(exits))
-    x.exitRemainder = exits - natural
-    const retained =
-      protectedJobs && x.state !== '閉鎖'
-        ? Math.min(prior - natural, Math.round(prior * scale))
-        : Math.min(x.openings, Math.floor(prior * 0.95 * scale))
-    // Freeze hiring without shrinking the technical staffing denominator.
-    let recruitmentLimit = x.openings
-    if (arrears >= 3 && !school) {
-      const emergency =
-        (slot !== undefined &&
-          (slot !== 1 || b.stock.metal < 0.76 * b.reserves.metal)) ||
-        (name === '造船所' &&
-          (b.shipOrders?.length ||
-            b.yardActivity?.recruiting != null ||
-            b.yardActivity?.sales)) ||
-        name === '医療' ||
-        name === '教育・職業訓練'
-      recruitmentLimit = Math.min(
-        x.openings,
-        Math.max(retained, emergency ? Math.ceil(x.openings * 0.88) : 0),
-      )
-    }
+    const quits = dispute(x, prior)
+    const exits = prior * 0.012 + (x.exitRemainder ?? 0)
+    const natural = Math.min(prior - quits, Math.floor(exits))
+    x.exitRemainder = exits - Math.floor(exits)
+    const protectedStaff = protectedJobs && x.state !== '閉鎖'
+    let retained = protectedStaff
+      ? Math.min(prior - natural - quits, Math.round(prior * scale))
+      : Math.min(
+          x.openings,
+          Math.max(0, Math.floor(prior * 0.95 * scale) - quits),
+        )
     if (x.state !== '閉鎖') x.dismissed = 0
+    if (
+      protectedStaff &&
+      (x.losses >= 3 || arrears >= 3) &&
+      retained > x.openings
+    ) {
+      x.dismissed = Math.ceil((retained - x.openings) / 4)
+      retained -= x.dismissed
+    }
+    // Applicants discount missed pay. Technical staffing needs are unchanged.
+    const vacant = Math.max(0, x.openings - retained)
+    const willing = Math.floor((vacant * Math.max(0, 3 - arrears)) / 3)
     x.trainedLimit = undefined
     x.departures = prior - retained
     x.workers = retained
@@ -588,7 +586,7 @@ export function recruit(b: Base, automation: number) {
       credential: Math.max(shareRequired, qualification / 160),
       training: qualification / 20,
       shop: x,
-      left: Math.max(0, recruitmentLimit - x.workers),
+      left: willing,
       weight: x.wage * x.wage,
       share: 0,
     }
@@ -681,7 +679,10 @@ export function recruit(b: Base, automation: number) {
     else engineers -= extra
     skilled -= Math.floor((bid.left * bid.qualification) / 20)
   }
-  clearMarket(bids, force - kept, few)
+  // A separation during this review takes one matching round. Direct
+  // employer-to-employer moves already have a destination.
+  const searching = Math.max(0, Math.min(force, prev?.employed ?? 0) - kept)
+  clearMarket(bids, force - kept - searching, few)
   const switches = kept ? matchOffers(bids) : 0
   let payroll = 0,
     employed = 0,
@@ -717,6 +718,7 @@ export function recruit(b: Base, automation: number) {
   }
   b.labor = {
     switches,
+    searching,
     vacancyRate: openings ? missing / openings : 0,
     contractedWorkers: employed,
     paidWorkers: employed,
@@ -780,6 +782,7 @@ export function reconcileWorkforce(b: Base, force = workforce(b)) {
   l.force = force
   l.employed = employed
   l.unemployed = force - employed
+  l.searching = Math.min(l.searching ?? 0, l.unemployed)
   l.unemployment = force ? l.unemployed / force : 0
 }
 

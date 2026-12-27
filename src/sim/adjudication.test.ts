@@ -92,14 +92,20 @@ it('reconsiders an accepted expansion plan once after a dock has hired a crew', 
   expect(Object.values(w.ships).some((s) => s.kind === 'colony')).toBe(true)
 })
 
-it('ramps shifts down after sustained losses but restores emergency supply immediately', () => {
+it('ramps shifts down before insolvency and does not restore them just for empty stores', () => {
   const w = coldWorld(2026),
     b = w.bases.b0,
     f = w.factions.f0
   reviewBasics(w, b, f)
   b.stock = { ...b.reserves }
   const mine = b.businesses!.採掘場
-  Object.assign(mine, { rate: 1, losses: 9, reserves: 0, profit: -1 })
+  Object.assign(mine, {
+    rate: 1,
+    losses: 5,
+    reserves: 0,
+    profit: -1,
+    subsidy: 0,
+  })
   settleBasics(b, f)
   expect(mine.rate).toBeLessThan(1)
   expect(mine.rate).toBeGreaterThan(0.7)
@@ -107,9 +113,8 @@ it('ramps shifts down after sustained losses but restores emergency supply immed
   expect(mine.rate).toBe(0)
   b.stock.metal *= 0.7
   settleBasics(b, f)
-  expect(mine.rate).toBeGreaterThan(0)
-  expect(mine.rate).toBeLessThan(0.5)
+  expect(mine.rate).toBe(0)
   b.stock.metal = 0
   settleBasics(b, f)
-  expect(mine.rate).toBe(1)
+  expect(mine.rate).toBe(0)
 })

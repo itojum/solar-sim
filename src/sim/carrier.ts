@@ -1,4 +1,3 @@
-import { priority } from './households'
 import type { Port } from './portQuotes'
 import type { Base, Ship, World } from './types'
 
@@ -32,12 +31,11 @@ export function board(loading: Loading, s: Ship) {
 }
 
 // A base in need does not wait for a full hold. That is so when less than a
-// month's use is left of a good it is consuming, or of oxygen, life support
-// and medicine it has planned for. In a crisis every planned use counts.
+// month's use is left. In a crisis every planned use counts.
 export function urgent(b: Port, item: number, pending: number) {
   const { used, forecast, stock } = b.plant
   const need =
-    priority(item) || (b.criticalMonths ?? 0) > 0
+    (b.criticalMonths ?? 0) > 0
       ? Math.max(used[item], forecast?.[item] ?? 0)
       : used[item]
   return need > 0 && stock[item] + pending < need

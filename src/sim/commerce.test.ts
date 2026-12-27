@@ -235,7 +235,7 @@ it('charges duty to the buyer while blocking sanctioned product lines', () => {
   expect(q.stock[21]).toEqual(0)
   expect(q.stock[28]).toBeGreaterThan(0)
   const sale = w.unposted!.find((d) => d.item === 28)!
-  expect(sale.tariff).toBeCloseTo(0.05 * sale.value)
+  expect(sale.tariff).toBeCloseTo(0.65 * sale.value)
   expect(sale.profit).toBeGreaterThan(0)
   expect(sale.value + sale.tariff).toBeLessThan(q.price[28] * sale.quantity)
 })

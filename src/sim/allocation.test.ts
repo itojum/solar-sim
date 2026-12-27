@@ -49,7 +49,8 @@ it('responds to relative prices, shortage and emergency priorities while conserv
   expect(split(3, 0.5)).toBeGreaterThan(0.5)
   expect(split(0.2, 0.5)).toBeLessThan(0.5)
   expect(split(1, 0)).toBeGreaterThan(0.5)
-  expect(split(1, 0.5, true)).toBeGreaterThan(0.8)
+  // Only the defence bid is discounted. No bonus for medicine.
+  expect(split(1, 0.5, true)).toBeCloseTo(1 / (1 + 0.35))
 })
 
 it('does not reserve shared inputs for an infeasible order', () => {

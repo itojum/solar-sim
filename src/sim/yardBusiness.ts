@@ -3,7 +3,7 @@ import { materialBills, settleInvoices } from './invoices'
 import { investor, invest } from './investment'
 import { hasParts, rebuildMass } from './dockParts'
 import { methodTech } from './methods'
-import { settleBusiness } from './business'
+import { repayArrears, settleBusiness } from './business'
 import { hullParts, shipParts, shipyardLevel, yardPotential } from './industry'
 import type { Base, Faction, World } from './types'
 
@@ -56,33 +56,37 @@ export function quoteYard(w: World, b: Base) {
   }
   if (!yardPotential(b)) return 0
   activity(b).quoted = w.day
-  if (shop?.state === '休止') {
-    // A real bid can attract working capital. Do not let dust-sized
-    // residual payments keep a zero-crew yard permanently on life support.
+  // An unstaffed yard can still be listed as open. A genuine inquiry can
+  // finance the first crew only after former workers have actually been paid.
+  const frozen = shop && !shop.workers && (shop.delinquent ?? 0) >= 3
+  if (shop && (shop.state === '休止' || frozen)) {
     const a = activity(b)
+    if (frozen) repayArrears(b, shop)
     if (
-      shop.losses >= 9 &&
-      shop.reserves < (shop.capacity ?? 0) * 0.18 &&
+      (frozen
+        ? shop.arrears
+        : shop.losses >= 9 && shop.reserves < (shop.capacity ?? 0) * 0.18) &&
       w.day - (a.financed ?? -Infinity) >= 720 &&
-      b.plant
+      b.plant &&
+      hasParts(b, 22)
     ) {
-      if (hasParts(b, 22)) {
-        const needed = (shop.capacity ?? 0) * 0.65 + (shop.arrears ?? 0)
-        const bid = investor(b, needed, '造船所')
-        if (needed > 0 && bid) {
-          invest(bid.x, needed)
-          shop.reserves += needed
-          shop.investor = bid.name
-          shop.losses = 0
-          a.financed = w.day
-        }
+      const needed = (shop.capacity ?? 0) * 0.65 + (shop.arrears ?? 0)
+      const bid = investor(b, needed, '造船所')
+      if (needed > 0 && bid) {
+        invest(bid.x, needed)
+        shop.reserves += needed
+        shop.investor = bid.name
+        repayArrears(b, shop)
+        if (!frozen) shop.losses = 0
+        a.financed = w.day
       }
     }
+    if (frozen && shop.arrears) return 0
     if (shop.losses >= 24 && shop.reserves <= 0) return 0
     shop.state = '減産'
     shop.rate = 0.35
     shop.reason = '新規の建造見積により試験操業'
-    if (b.labor && !b.unmanned && !shop.openings) {
+    if (b.labor && !b.unmanned && (frozen || !shop.openings)) {
       activity(b).recruiting = w.day
       shop.reason = '新規の建造見積により要員を募集中'
     }

@@ -164,18 +164,12 @@ function profile(f: Faction, a: Ledger, world: Ledger): TradeProfile {
       (advantage * (0.45 + 0.55 * spare[i]) * (1 - stockGap) * a.tradable[i]) /
         room,
     )
-    // Avoid restricting essential imports in a shortage, or protecting
+    // Avoid restricting imports in a shortage, or protecting
     // a non-existent line. An unfilled vacancy alone never triggers a duty.
     const atRisk = pressure[i] >= 0.15 || unemployment >= 0.08
     const exposed = advantage < 0.47 || imports > 0.15
-    const essential = i === 0 || i === 3 || i === 5 || i === 28
     protect[i] =
-      !!a.jobs[i] &&
-      atRisk &&
-      exposed &&
-      gap < 0.35 &&
-      stockGap < 0.65 &&
-      (!essential || (!gap && stockGap < 0.2))
+      !!a.jobs[i] && atRisk && exposed && gap < 0.35 && stockGap < 0.65
   }
   return {
     unemployment,

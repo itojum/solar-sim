@@ -23,6 +23,7 @@ export function laborEfficiency(b: Base, name: string, line?: ProductionLine) {
   )
   return (
     lines *
+    (1 - (x.strike ?? 0)) *
     (1 + 0.025 * (b.institutions?.ai ?? 0)) *
     (coverage +
       (1 - coverage) *
