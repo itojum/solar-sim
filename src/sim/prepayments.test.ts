@@ -654,3 +654,34 @@ it('cancels buyer finance if the exporter cannot pay the mine', () => {
   expect(c.escrow).toBeUndefined()
   expect(from.enterpriseStock!.quantity[9]).toBe(10)
 })
+
+it('keeps a guaranteed refund separate from import credit across a partial collection and reload', () => {
+  const { w, a, from, to, x } = pair()
+  ordersByPort(w)
+  x.reserves = 5
+  a.misses = 6
+  dueAgreements(w)
+  expect(to.merchants).toBe(1000)
+  expect(from.merchants).toBe(-25)
+  x.arrears = 1
+  x.reserves = 18
+  x.customerFunds = 8
+  repayMerchants(from, x, x)
+  expect(x.merchantDue).toBe(25)
+  x.arrears = 0
+  repayMerchants(from, x, x)
+  expect(x.reserves).toBe(8)
+  expect(from.merchants).toBe(-15)
+  const copy = structuredClone(w)
+  layOutWorld(copy)
+  const port = copy.bases[from.id]
+  const producer = port.businesses!.製鋼所
+  expect(producer.merchantDue).toBe(15)
+  producer.reserves += 20
+  repayMerchants(port, producer, producer)
+  repayMerchants(port, producer, producer)
+  expect(producer.reserves).toBe(13)
+  expect(producer.merchantDue).toBeUndefined()
+  expect(port.merchants).toBe(0)
+  expect(port.merchantCredit).toBeUndefined()
+})
