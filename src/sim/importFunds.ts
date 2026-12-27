@@ -33,12 +33,13 @@ function legacyInvoice(w: World, b: Base) {
 }
 
 // The founding team may buy before a formal office exists. Insolvent desks
-// must clear their old overdraft from receipts before taking new orders.
+// must clear their old overdraft from receipts or their own free reserves before taking new orders.
 export function importRoom(w: World, b: Base) {
   const desk = b.businesses?.商社
   const cash = b.merchants ?? 0
-  if (desk?.state === '閉鎖' || cash < 0 || legacyInvoice(w, b)) return 0
-  return cash + available(b) + purchaseRoom(w.factions[b.ownerId], b)
+  if (desk?.state === '閉鎖' || legacyInvoice(w, b)) return 0
+  const net = cash + available(b)
+  return net < 0 ? 0 : net + purchaseRoom(w.factions[b.ownerId], b)
 }
 
 function available(b: Base) {
@@ -52,7 +53,7 @@ export function fundImport(w: World, b: Base, amount: number) {
   const cash = b.merchants ?? 0
   if (
     b.businesses?.商社?.state === '閉鎖' ||
-    cash < 0 ||
+    cash + available(b) < 0 ||
     !Number.isFinite(amount) ||
     amount < 0 ||
     legacyInvoice(w, b)

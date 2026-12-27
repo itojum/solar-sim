@@ -62,3 +62,20 @@ it('waits for unfunded old cargo to settle and carries negative cash forward', (
   expect(b.merchants).toBe(-40)
   expect(bank.loans).toBe(0)
 })
+
+it('clears a prior deficit from free reserves before funding a new purchase', () => {
+  const w = coldWorld(0)
+  const b = w.bases.b0
+  b.merchants = -4
+  const desk = { state: '稼働', reserves: 13, payroll: 8, arrears: 2 } as Business
+  b.businesses = { 商社: desk }
+  w.factions[b.ownerId].bank = openBank()
+  expect(importRoom(w, b)).toBe(0)
+  expect(fundImport(w, b, 1)).toBe(false)
+  expect(desk.reserves).toBe(13)
+  desk.reserves = 17
+  expect(importRoom(w, b)).toBe(3)
+  expect(fundImport(w, b, 3)).toBe(true)
+  expect(desk.reserves).toBe(10)
+  expect(b.merchants).toBe(3)
+})
