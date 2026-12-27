@@ -1,17 +1,17 @@
-import assert from "node:assert/strict";
-import test from "node:test";
-import { closingStats, snapshot, statisticsReport } from "./bench-stats.mjs";
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { closingStats, snapshot, statisticsReport } from './bench-stats.mjs'
 
-test("isolates inhabited sites and sovereign accounts and preserves gross deficits", () => {
+test('isolates inhabited sites and sovereign accounts and preserves gross deficits', () => {
   const site = {
-    bodyId: "moon",
+    bodyId: 'moon',
     population: 10,
     stock: { food: 1 },
     reserves: { food: 8 },
     merchants: -4,
     labor: { force: 10, unemployed: 2 },
-    businesses: { 商社: { arrears: 3, state: "閉鎖" } },
-  };
+    businesses: { 商社: { arrears: 3, state: '閉鎖' } },
+  }
   const nation = {
     accounts: { real: 6, gdp: 5, imports: 3, exports: 4 },
     tradeWindow: [{ suppliers: { f1: { 1: 4, 2: 2 } } }],
@@ -19,66 +19,66 @@ test("isolates inhabited sites and sovereign accounts and preserves gross defici
       writeOff: 1,
       book: [{ merchant: 0, balance: 8, imports: [{ late: true, amount: 2 }] }],
     },
-  };
+  }
   const world = {
     usdPerCr: 2,
     bases: {
       a: site,
       b: { ...site, merchants: 8, plant: { stock: { 31: 1 } } },
-      c: { ...site, status: "abandoned" },
+      c: { ...site, status: 'abandoned' },
       d: { ...site, unmanned: true },
     },
-    chronicle: [{ text: "生命維持設備の停止により放棄された", bodyId: "moon" }],
-    factions: { a: nation, b: { ...nation, mergedInto: "a" } },
-  };
-  const before = structuredClone(world);
-  const row = snapshot(world, 20);
-  assert.deepEqual(world, before);
+    chronicle: [{ text: '生命維持設備の停止により放棄された', bodyId: 'moon' }],
+    factions: { a: nation, b: { ...nation, mergedInto: 'a' } },
+  }
+  const before = structuredClone(world)
+  const row = snapshot(world, 20)
+  assert.deepEqual(world, before)
   assert.deepEqual(row.bodies.moon, {
-    name: "moon",
+    name: 'moon',
     population: 20,
     inhabited: 2,
     abandoned: 1,
     unmanned: 1,
     foodShortages: 1,
     lifeSupportLosses: 1,
-  });
-  assert.equal(row.merchantDeficit, -8);
-  assert.equal(row.merchantCash, 8);
-  assert.equal(row.arrears.商社, 12);
-  assert.equal(row.unemploymentPct, 20);
-  assert.equal(row.goodsImports, 12);
-  assert.equal(row.exports, 8);
-  assert.equal(row.writeOff, 2);
-  assert.equal(row.overdueImports, 4);
+  })
+  assert.equal(row.merchantDeficit, -8)
+  assert.equal(row.merchantCash, 8)
+  assert.equal(row.arrears.商社, 12)
+  assert.equal(row.unemploymentPct, 20)
+  assert.equal(row.goodsImports, 12)
+  assert.equal(row.exports, 8)
+  assert.equal(row.writeOff, 2)
+  assert.equal(row.overdueImports, 4)
   const empty = snapshot(
     { ...world, bases: {}, chronicle: [], factions: {} },
     20,
-  );
-  assert.match(statisticsReport(0, [row], [empty]), /商社 \| 12 → 0/);
-  assert.match(statisticsReport(0, [empty], [row]), /moon \| 0 → 20/);
-});
+  )
+  assert.match(statisticsReport(0, [row], [empty]), /商社 \| 12 → 0/)
+  assert.match(statisticsReport(0, [empty], [row]), /moon \| 0 → 20/)
+})
 
-test("excludes opening, duplicate and stale accounts and uses available periods only", () => {
+test('excludes opening, duplicate and stale accounts and uses available periods only', () => {
   const world = {
     day: 9496.5,
     accountsDay: 9496.5,
     usdPerCr: 2,
     factions: { a: { accounts: { real: 10, exports: 4 } } },
     bases: { b: { businesses: { 工場: { arrears: 2 } } } },
-  };
-  const stats = closingStats(world.day);
-  stats.observe(world);
-  assert.equal(stats.recent(), null);
-  assert.equal(stats.all(), null);
-  world.day += 30;
-  world.accountsDay = world.day;
-  const before = structuredClone(world);
-  stats.observe(world);
-  stats.observe(world);
-  assert.deepEqual(world, before);
-  world.day++;
-  stats.observe(world);
+  }
+  const stats = closingStats(world.day)
+  stats.observe(world)
+  assert.equal(stats.recent(), null)
+  assert.equal(stats.all(), null)
+  world.day += 30
+  world.accountsDay = world.day
+  const before = structuredClone(world)
+  stats.observe(world)
+  stats.observe(world)
+  assert.deepEqual(world, before)
+  world.day++
+  stats.observe(world)
   assert.deepEqual(stats.recent(), {
     startDay: 30,
     endDay: 30,
@@ -86,11 +86,11 @@ test("excludes opening, duplicate and stale accounts and uses available periods 
     realGdp: 20,
     exports: 8,
     wageArrears: 4,
-  });
-  world.day += 29;
-  world.accountsDay = world.day;
-  world.bases.b.businesses.工場.arrears = 0;
-  stats.observe(world);
+  })
+  world.day += 29
+  world.accountsDay = world.day
+  world.bases.b.businesses.工場.arrears = 0
+  stats.observe(world)
   assert.deepEqual(stats.all(), {
     startDay: 30,
     endDay: 60,
@@ -98,42 +98,42 @@ test("excludes opening, duplicate and stale accounts and uses available periods 
     realGdp: 20,
     exports: 8,
     wageArrears: 2,
-  });
-  assert.deepEqual(stats.all(), stats.recent());
-});
+  })
+  assert.deepEqual(stats.all(), stats.recent())
+})
 
-test("retains point values and averages a late wage spike without rounding each closing", () => {
-  const stats = closingStats(0);
+test('retains point values and averages a late wage spike without rounding each closing', () => {
+  const stats = closingStats(0)
   const site = {
-    bodyId: "earth",
+    bodyId: 'earth',
     population: 1,
     stock: { food: 1 },
     reserves: { food: 1 },
     businesses: { 工場: { arrears: 0 } },
-  };
-  const nation = { accounts: { real: 3e12, exports: 0 } };
+  }
+  const nation = { accounts: { real: 3e12, exports: 0 } }
   const world = {
     bases: {
       a: site,
       b: { ...site, unmanned: true },
-      c: { ...site, status: "abandoned" },
+      c: { ...site, status: 'abandoned' },
     },
-    factions: { a: nation, b: { ...nation, mergedInto: "a" } },
+    factions: { a: nation, b: { ...nation, mergedInto: 'a' } },
     chronicle: [],
-  };
-  let first;
-  for (let i = 1; i <= 13; i++) {
-    world.accountsDay = world.day = 30 * i;
-    site.businesses.工場.arrears = i === 13 ? 12e12 : 0;
-    nation.accounts.exports = i === 1 ? 13e12 : 123456789.125;
-    stats.observe(world);
-    if (i === 1) first = stats.recent();
   }
-  const point = snapshot(world, 200);
-  assert.equal(first.exports, 13e12);
-  assert.equal(point.wageArrears, 12e12);
-  point.recentMean = stats.recent();
-  point.allMean = stats.all();
+  let first
+  for (let i = 1; i <= 13; i++) {
+    world.accountsDay = world.day = 30 * i
+    site.businesses.工場.arrears = i === 13 ? 12e12 : 0
+    nation.accounts.exports = i === 1 ? 13e12 : 123456789.125
+    stats.observe(world)
+    if (i === 1) first = stats.recent()
+  }
+  const point = snapshot(world, 200)
+  assert.equal(first.exports, 13e12)
+  assert.equal(point.wageArrears, 12e12)
+  point.recentMean = stats.recent()
+  point.allMean = stats.all()
   assert.deepEqual(point.recentMean, {
     startDay: 60,
     endDay: 390,
@@ -141,19 +141,19 @@ test("retains point values and averages a late wage spike without rounding each 
     realGdp: 3e12,
     exports: 123456789.125,
     wageArrears: 1e12,
-  });
-  assert.equal(point.allMean.exports, (13e12 + 12 * 123456789.125) / 13);
-  assert.equal(point.allMean.wageArrears, 12e12 / 13);
+  })
+  assert.equal(point.allMean.exports, (13e12 + 12 * 123456789.125) / 13)
+  assert.equal(point.allMean.wageArrears, 12e12 / 13)
   const report = statisticsReport(
     2026,
     [point],
     [{ ...point, recentMean: null }],
-  );
-  assert.match(report, /直近12決算 \| 60〜390 → — \| 12 → 0/);
-  assert.match(report, /全決算期 \| 30〜390 \| 13 \| 3.000 \| 1.000 \| 0.923/);
-});
+  )
+  assert.match(report, /直近12決算 \| 60〜390 → — \| 12 → 0/)
+  assert.match(report, /全決算期 \| 30〜390 \| 13 \| 3.000 \| 1.000 \| 0.923/)
+})
 
-test("keeps the costs and peak of a retired platform in the orbital comparison", () => {
+test('keeps the costs and peak of a retired platform in the orbital comparison', () => {
   const w = {
     bases: {},
     chronicle: [],
@@ -173,28 +173,28 @@ test("keeps the costs and peak of a retired platform in the orbital comparison",
         },
       },
     },
-  };
-  const row = snapshot(w, 200);
-  assert.equal(row.orbit.retired, 1);
-  assert.equal(row.orbit.declined, 1);
-  assert.equal(row.orbit.peakSum, 10);
-  assert.equal(row.orbit.outlayCr, 14);
-  assert.equal(row.population, 0);
-});
+  }
+  const row = snapshot(w, 200)
+  assert.equal(row.orbit.retired, 1)
+  assert.equal(row.orbit.declined, 1)
+  assert.equal(row.orbit.peakSum, 10)
+  assert.equal(row.orbit.outlayCr, 14)
+  assert.equal(row.population, 0)
+})
 
-test("counts each reported lunar or martian closing once and freezes samples", () => {
-  const stats = closingStats(0);
-  const recent = [[10, 4, 1, 2, 5, 6]];
-  const bases = { b: { bodyId: "moon", demography: { recent } } };
+test('counts each reported lunar or martian closing once and freezes samples', () => {
+  const stats = closingStats(0)
+  const recent = [[10, 4, 1, 2, 5, 6]]
+  const bases = { b: { bodyId: 'moon', demography: { recent } } }
   const close = (day) =>
-    stats.observe({ day, accountsDay: day, bases, factions: {} });
-  close(30);
-  const first = stats.flows();
-  close(60);
-  assert.deepEqual(stats.flows(), first);
-  recent.push([...recent[0]]);
-  close(90);
-  assert.equal(first.moon.births, 10);
+    stats.observe({ day, accountsDay: day, bases, factions: {} })
+  close(30)
+  const first = stats.flows()
+  close(60)
+  assert.deepEqual(stats.flows(), first)
+  recent.push([...recent[0]])
+  close(90)
+  assert.equal(first.moon.births, 10)
   assert.deepEqual(stats.flows().moon, {
     births: 20,
     deaths: 8,
@@ -202,5 +202,5 @@ test("counts each reported lunar or martian closing once and freezes samples", (
     crisis: 4,
     incoming: 10,
     outgoing: 12,
-  });
-});
+  })
+})
