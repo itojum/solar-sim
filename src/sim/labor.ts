@@ -1,4 +1,5 @@
 import { officeWork } from './businessOffice'
+import { releasePlots } from './subsistence'
 import { operatorShare, desk } from './occupations'
 import { efficiencyGrade, efficiencyLabel } from '../data/efficiency'
 import { plantLines } from './pitLines'
@@ -329,6 +330,7 @@ export function renewShifts(b: Base, automation: number) {
     Math.abs(force - l.force) > l.force * 0.05
   )
     return recruit(b, automation)
+  releasePlots(b)
   reconcileWorkforce(b, force)
   prepareServices(b)
   let payroll = 0
@@ -365,6 +367,7 @@ export function renewShifts(b: Base, automation: number) {
 }
 
 export function recruit(b: Base, automation: number) {
+  releasePlots(b)
   const force = workforce(b),
     books = (b.businesses ??= {})
   resizeAcademy(b, force)
@@ -834,6 +837,10 @@ export function reconcileWorkforce(b: Base, force = workforce(b)) {
     }
   }
   l.force = force
+  if (l.growers) {
+    l.growers = Math.min(l.growers, force - employed)
+    employed += l.growers
+  }
   l.employed = employed
   l.unemployed = force - employed
   l.searching = Math.min(l.searching ?? 0, l.unemployed)

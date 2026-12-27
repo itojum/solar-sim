@@ -1,4 +1,5 @@
 import { prepareInfrastructure, infrastructurePrice } from './infrastructure'
+import { assignPlots } from './subsistence'
 import { closeOccupations, schoolYear } from './occupations'
 import { merchantFlow } from './merchantOffice'
 import { reviewOreLots } from './warehouse'
@@ -99,6 +100,7 @@ export type Plant = {
   outputGrade?: number[]
   inputGrade?: number[]
   consumerBase?: number
+  homeFood?: number
   unpaid?: number[]
   salePrice?: number[]
   essentialPaid?: number
@@ -141,6 +143,7 @@ export type Plant = {
   welfare: number
 }
 export type Meter = {
+  homeFood?: number
   made: number[]
   used: number[]
   inputs: number[]
@@ -425,6 +428,7 @@ function produce(w: World, cycle: number) {
     }
     ;(p.spoiled ??= line())[3] = counter.spoiled ?? 0
     counter.spoiled = 0
+    p.homeFood = 0
     p.rations = counter.rations ?? 0
     counter.rations = 0
     b.incomeRate = w.factions[b.ownerId].budget?.nextIncomeRate ?? incomeRate
@@ -596,6 +600,16 @@ export function closeAccounts(w: World) {
     f.residents! += a.residents
     body.residents! += a.residents
     if (!p) continue
+    // The commercial ledger has settled. Only now add own-account goods to
+    // the product rows used for GDP, chain volumes and household consumption.
+    const home = b.meter?.homeFood
+    if (home) {
+      p.homeFood = home
+      p.made[3] += home
+      p.used[3] += home
+      b.meter!.homeFood = 0
+    }
+    assignPlots(b)
     closeOccupations(b)
     if ((w.day - START_DAY) % 360 === 0) schoolYear(b)
     recordVolumes(w, b)

@@ -103,7 +103,8 @@ export function reconcile(w: World, prices: ReturnType<typeof realPrices>) {
       if (n !== 0) {
         v[industry[i]] += n * (p.outputGrade?.[i] ?? 1) * prices.output[i]
         const x = books?.[facilityName(b, i)!]
-        if (x) x.valueAdded! += n * p.price[i]
+        if (x)
+          x.valueAdded! += (n - (i === 3 ? (p.homeFood ?? 0) : 0)) * p.price[i]
       }
       // Academy energy and apparatus, institutional consumption and old saves.
       const unassigned = p.inputs[i] - consumed[i]
@@ -121,7 +122,6 @@ export function reconcile(w: World, prices: ReturnType<typeof realPrices>) {
       d.receivables += (p.unpaid?.[i] ?? 0) * p.price[i] * annual
       stocks[i] = held
     }
-    d.receivables -= (b.occupations?.inKind ?? 0) * annual
     if (b.serviceMarket)
       for (let i = 0; i < services.length; i++) {
         const name = services[i],

@@ -237,22 +237,8 @@ export function closeOccupations(b: Base) {
   }
   assign(manual, forces, military)
   assign(clerk, civil, administration)
-  // Non-market food has already been metered as output and consumption.
-  // It cannot also be a household debt or a paid sale.
-  const p = b.plant
-  o.inKind = 0
-  if (p && o.employed[farm] && p.made[3] > 0 && p.unpaid?.[3]) {
-    const units = Math.min(
-      p.made[3],
-      p.unpaid[3],
-      Math.max(0, p.used[3] - p.inputs[3] - (p.spoiled?.[3] ?? 0)),
-    )
-    const producers = Math.floor((o.employed[farm] * units) / p.made[3])
-    if (producers) {
-      assign(farm, self, producers)
-      o.inKind = units * p.price[3]
-    }
-  }
+  o.employed[self] = l.growers ?? 0
+  o.inKind = b.plant ? (b.plant.homeFood ?? 0) * b.plant.price[3] : 0
   // Retain last occupation for displaced workers. Residual jobseekers have
   // no recorded prior job. Pro-rate when jobs recover in several industries.
   let seeking = 0

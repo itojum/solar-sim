@@ -288,6 +288,7 @@ export function layOutPlant(x: Plant): Plant {
     outputGrade: x.outputGrade,
     inputGrade: x.inputGrade,
     consumerBase: x.consumerBase,
+    homeFood: x.homeFood,
     unpaid: x.unpaid,
     salePrice: x.salePrice,
     essentialPaid: x.essentialPaid,
