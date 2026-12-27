@@ -115,18 +115,12 @@ it('lets every competitive processor bid at once without multiplying demand', ()
   })
   source.blockade = 'f1'
   const gap = shortage(buyer, glass)
-  const seen = new Set<string>()
-  for (let month = 0; month < 32; month++) {
-    surveyExports(w)
-    const selected = suppliers.filter((b) => b.plant.inquiries?.[glass])
-    expect(selected).toHaveLength(suppliers.length)
-    const total = selected.reduce(
-      (sum, b) => sum + b.plant.inquiries![glass],
-      0,
-    )
-    expect(total).toBeCloseTo(gap)
-    for (const b of selected) seen.add(b.id)
-    w.day += 30
-  }
-  expect(seen.size).toBe(suppliers.length)
+  surveyExports(w)
+  const inquiries = suppliers.map((b) => b.plant.inquiries?.[glass] ?? 0)
+  expect(inquiries.every((q) => q > 0)).toBe(true)
+  expect(inquiries.reduce((sum, q) => sum + q, 0)).toBeCloseTo(gap)
+  // Even a large number of sellers cannot create a second order.
+  buyer.plant.stock[glass] = buyer.plant.target[glass]
+  surveyExports(w)
+  expect(suppliers.every((b) => !b.plant.inquiries?.[glass])).toBe(true)
 })

@@ -1,14 +1,11 @@
 import { START_DAY } from './core'
 
-// Keep the best prices and rotate through the rest. Eight consecutive
-// reviews cover even the slowest survey cadence (lines.ts). Vary the
-// phase by port so merchants don't all approach the same sellers.
+// Rotate the non-leading offers for each importer after comparing
+// eligible suppliers on estimated landed price.
 const leaders = 8
 export const marketLimit = 2 * leaders
 
-// Rank once per product. Small markets retain their original tie and
-// summation order. Large ones retain price order even across wraparound,
-// so the auction can still stop at the first unaffordable price.
+// Preserve the original order, including when the rotating window wraps.
 export function shortlist<T>(ranked: T[], day: number, port: string) {
   if (ranked.length <= marketLimit) return ranked
   const month = Math.floor((day - START_DAY) / 30)

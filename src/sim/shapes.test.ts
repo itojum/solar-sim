@@ -1,3 +1,4 @@
+import { settlementDay } from './calendar'
 import { expect, it } from 'vitest'
 import { baseIndex } from './baseIndex'
 import { newFaction } from './core'
@@ -120,7 +121,7 @@ it('preserves the parent region and faction layout after independence and reload
 
 it('preserves legacy fields when restoring national and local records', () => {
   const w = createWorld(3)
-  for (let day = 0; day < 30; day++) step(w)
+  for (let day = 0; day < 30 + settlementDay(w.bases.b0); day++) step(w)
   const b = w.bases.b0
   const f = w.factions[b.ownerId]
   Object.assign(f, { legacy: 1 })
