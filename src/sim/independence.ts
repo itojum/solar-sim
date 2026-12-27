@@ -1,5 +1,16 @@
 import type { Base, Faction, World } from './types'
 
+// Read only the experiment's lagged political preference. No changes to
+// identity, dissatisfaction, national values or economic decisions.
+export function localIdentity(w: World, b: Base) {
+  const probe = (
+    w as World & {
+      experience?: { active: boolean; rows: Record<string, { shift: number }> }
+    }
+  ).experience
+  return b.identity + (probe?.active ? (probe.rows[b.id]?.shift ?? 0) : 0)
+}
+
 export const reviewsRequired = 12
 
 // Political support and the capacity to govern are separate. A short supply
@@ -20,7 +31,8 @@ export function impediment(w: World, b: Base, f: Faction) {
     w.wars.some((x) => x.targetId === b.id)
   )
     return '退避・封鎖・侵攻の終了'
-  if (b.identity < 69 || b.unrest < 57) return '独自性69以上・不満57以上'
+  if (localIdentity(w, b) < 69 || b.unrest < 57)
+    return '独自性69以上・不満57以上'
   if (b.population < 100000) return '人口10万人以上'
   if (b.status !== 'stable') return '植民地の安定'
   if ((b.maintenancePaid ?? 1) < 0.8) return '保守費の80%以上の支払い'

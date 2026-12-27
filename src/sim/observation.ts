@@ -1,4 +1,9 @@
-import { impediment, reviewsRequired, supportMonths } from './independence'
+import {
+  localIdentity,
+  impediment,
+  reviewsRequired,
+  supportMonths,
+} from './independence'
 import { record } from './core'
 import type { TradePeriod } from './dutyPolicy'
 import type { World, Faction, Base } from './types'
@@ -23,9 +28,9 @@ export function movement(w: World, b: Base, f: Faction) {
       `独立条件を連続${months}期満たしています。${reviewsRequired}期連続で独立します。`,
     ]
   }
-  if (b.identity >= 60 && b.unrest >= 48)
+  if (localIdentity(w, b) >= 60 && b.unrest >= 48)
     return ['自治交渉の機運', '独立には' + reason + 'が必要です。']
-  if (b.identity >= 45 && b.unrest >= 35)
+  if (localIdentity(w, b) >= 45 && b.unrest >= 35)
     return [
       '独立運動の兆し',
       '独自性60以上かつ不満48以上で自治要求が強まります。',
