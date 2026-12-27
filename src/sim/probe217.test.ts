@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { transfer, createWorld, rebuild } from '../../scripts/probe217'
+import { transfer, createWorld, rebuild, review } from '../../scripts/probe217'
 import { supplySite } from './siteFixture'
 import { material } from './materialId'
 import type { Budget } from './budget'
@@ -49,4 +49,45 @@ it('consumes real material against a funded civil order and never repeats damage
   const last = b.damage
   rebuild(w, b)
   expect(b.damage).toBe(last)
+})
+it('reserves routine maintenance, and stops at the pre-war damage level', () => {
+  const w = createWorld(0, 'rebuild'),
+    b = w.bases.b0,
+    p = b.plant!
+  supplySite(b)
+  p.buildGrant = 1e6
+  b.damage = 0.035
+  p.stock[material] = 1e-8
+  rebuild(w, b, 0.03)
+  expect(b.damage).toBe(0.035)
+  p.stock[material] = 1e8
+  rebuild(w, b, 0.03)
+  expect(b.damage).toBeCloseTo(0.03)
+  const last = p.buildGrant
+  rebuild(w, b, 0.03)
+  expect(p.buildGrant).toBe(last)
+})
+it('starts after peace and ends after the 24th closing even after JSON restore', () => {
+  const w = createWorld(0, 'reparations')
+  const [a, b] = Object.values(w.factions)
+  a.budget = { reserves: 500, revenue: 1200, spending: 120 } as Budget
+  b.budget = { reserves: 0 } as Budget
+  w.peaceStudy!.claims.push({
+    id: 'b0',
+    host: a.id,
+    payer: a.id,
+    recipient: b.id,
+    remaining: 100,
+    end: w.day + 720,
+  })
+  review(w)
+  expect(b.budget.reserves).toBe(0)
+  const copy = JSON.parse(JSON.stringify(w))
+  for (let i = 0; i < 25; i++) {
+    copy.day += 30
+    review(copy)
+  }
+  expect(copy.factions[b.id].budget.reserves).toBe(24)
+  expect(copy.factions[a.id].budget.reserves).toBe(476)
+  expect(copy.peaceStudy.claims).toHaveLength(0)
 })
