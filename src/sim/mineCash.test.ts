@@ -523,3 +523,19 @@ it('clears a missed payment on full interest even below the original credit limi
   expect(bank.book).toContain(loan)
   expect(x.advanced).toBe(280)
 })
+
+it('keeps crisis advances within confirmed receipts and proven earnings', () => {
+  const { x, bank, draw } = voyage(90)
+  bank.crisis = true
+  bank.stress = 0.75
+  x.profit = x.earningsTrend = 40
+  x.turnoverTrend = 500
+  x.badDebt = 20
+  draw()
+  expect(bank.loans).toBe(0)
+  x.badDebt = undefined
+  draw()
+  draw()
+  expect(bank.loans).toBeCloseTo(30)
+  expect(x.reserves).toBeCloseTo(50)
+})
