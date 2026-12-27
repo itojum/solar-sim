@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { createWorld } from '../sim'
-import { empty } from '../sim/core'
+import { empty, resources } from '../sim/core'
 import { tradeQuote } from '../sim/market'
 import { bodySummary } from '../sim/bodyStats'
 import { products, productionRestriction } from '../sim/products'
@@ -145,6 +145,10 @@ it('distinguishes a parked hull, an order, repositioning, mission construction a
     v1: [0, 0.01, 0],
     dv: 1,
   } satisfies NonNullable<Ship['route']>
+  // For these unit prices the display preserves cents, including a trailing
+  // zero. Fix both inputs independently of the opening market calibration.
+  a.plant!.unitCost![resources.indexOf('water')] = 0.71
+  w.markets![route.to].prices.water = 0.924
   w.ships.trade = {
     ...vessel,
     id: 'trade',
@@ -156,12 +160,7 @@ it('distinguishes a parked hull, an order, repositioning, mission construction a
   const estimate = renderToStaticMarkup(
     <FleetCost ship={w.ships.trade} rate={w.usdPerCr} />,
   )
-  expect(estimate).toContain(
-    creditAmount(quote.buyPrice * 10) +
-      ' → ' +
-      creditAmount(quote.sellPrice * 10) +
-      ' Cr',
-  )
+  expect(estimate).toContain('単価 7.10 → 9.24 Cr')
   for (const value of [
     quote.revenue,
     quote.procurement,

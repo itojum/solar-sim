@@ -82,11 +82,14 @@ it('halts processing without operating surplus and feeds shortages into local pr
   const { b, f, p } = home()
   for (const r of resources) b.stock[r] = 0.32 * b.reserves[r]
   const before = { ...b.stock }
+  // Opening prices reflect trade during calibration. Compare this exact
+  // plant before and after the shock, not the catalogue reference price.
+  const openingPrice = p.price[28]
   p.stock.fill(0, 5)
   manufacture(b, f, p, false)
   expect(b.stock).toEqual(before)
   expect(p.made.every((x) => x === 0)).toBe(true)
-  expect(p.price[28]).toBeGreaterThan(products[28].price)
+  expect(p.price[28]).toBeGreaterThan(openingPrice)
   expect(p.welfare).toBe(0)
 })
 

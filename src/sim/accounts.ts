@@ -1,7 +1,8 @@
 import { layOutPlant } from './shapes'
 import { baseIndex } from './baseIndex'
 import { reviewNow } from './rotation'
-import { traceOrigins } from './origins'
+import { traceOrigins, type Mix } from './origins'
+import { receiveResale } from './resale'
 import { coverInventoryPayroll, withLoanIndex } from './credit'
 import { deliver } from './sales'
 import { wearDeposits } from './ore'
@@ -137,6 +138,8 @@ export type Accounts = {
   incoming: number[]
 }
 export type Deal = {
+  origins?: Mix
+  resale?: boolean
   haulage?: { owner: string; amount: number }
   freight?: number
   tariff: number
@@ -244,6 +247,8 @@ export function bookSale(
   materialsCr = 0,
   // Put aboard a ship earlier. Sales within a body change hands at once.
   dispatched = 0,
+  origins?: Mix,
+  resale?: boolean,
 ) {
   const rate = tariff(w, seller, to.ownerId, item)
   if (!Number.isFinite(rate)) quantity = 0
@@ -252,6 +257,8 @@ export function bookSale(
     from.enterpriseStock.shipped[item] += quantity
   const value = quantity * unitPrice
   const d = {
+    origins,
+    resale,
     haulage,
     freight: Math.min(value, Math.max(0, shipping)),
     tariff: value ? value * rate : 0,
@@ -270,7 +277,10 @@ export function bookSale(
       ? quantity * to.plant.price[item]
       : value + (value && value * rate),
   }
-  if (quantity > 0)
+  if (quantity > 0 && resale) {
+    receiveResale(w, to, item, quantity, value + d.tariff)
+    to.merchants = (to.merchants ?? 0) - value - d.tariff
+  } else if (quantity > 0)
     to.merchants =
       (to.merchants ?? 0) -
       quantity * (from.plant?.price[item] ?? unitPrice) -

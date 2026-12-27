@@ -292,7 +292,13 @@ export function expand(w: World, f: Faction, homes: Base[]) {
   if (!options.length && !deserted) return
   const ready = homes.filter((b) => canStage(b) && canExport(w, b))
   if (!ready.length) return
-  const proposals = rankFrontier(f, homes, options, occupied)
+  const proposals = rankFrontier(
+    f,
+    homes,
+    options,
+    occupied,
+    w.regionalPolicy?.byOwner[f.id]?.priority,
+  )
   if (deserted)
     proposals.unshift({
       to: deserted.bodyId,

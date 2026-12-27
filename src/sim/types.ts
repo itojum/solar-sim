@@ -467,6 +467,9 @@ export type Command = {
 }
 export type TradeTotal = { count: number; amount: number; last: number }
 export type World = {
+  resale?: import('./resale').ResaleBook
+  ground?: import('./ground').GroundState
+  regionalPolicy?: import('./regionalPolicy').RegionalPolicy
   researchSteps?: number
   randomNations?: boolean
   hearings?: Record<string, { baseId: Id; name: string }[]>
