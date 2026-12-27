@@ -33,10 +33,10 @@ const populationLabels = [
 ]
 const researchNotes = [
   '研究所の実雇用人数。大学教員は含みません。',
-  '各拠点の研究所・大学の実支出を年換算し、名目GDPで割ります。',
+  '年内の研究所・大学の実支出を合計し、名目GDPで割ります。',
   '稼働能力全体のうち、初期世代から更新した設備で稼働中の割合。',
   '使用した財の評価額に対する、原料から引き継いだ輸送費の割合。',
-  '年換算した輸入額の名目GDPに対する比率。',
+  '年内の輸入総額の名目GDPに対する比率。',
 ]
 const healthLabels = [
   '医療普及率',
@@ -147,6 +147,7 @@ function MetricHistory({
           ? [
               {
                 day: s.day,
+                missing: s.annual?.legacyFlows,
                 values: (health
                   ? healthFlows
                   : population
@@ -168,14 +169,16 @@ function MetricHistory({
           label: title,
           color: '#61dcff',
           values: rows.map((row) =>
-            health && metric === 6 && row.day - START_DAY < 360
+            (health && metric === 6 && row.day - START_DAY < 360) ||
+            (row.missing &&
+              ((population && metric < 6) || (health && metric === 6)))
               ? null
               : (row.values[metric] ?? null),
           ),
         },
       ],
     }),
-    [rows, metric, health, title],
+    [rows, metric, health, title, population],
   )
   const format = (x?: number | null) =>
     x == null
@@ -233,11 +236,12 @@ function MetricHistory({
         waiting="2年分の記録が揃うとグラフを表示します。"
       />
       <small>
-        {note[metric]} {health && metric < 4 && '受診状況は年内の合計から、加入率は最終決算から求めます。'}
+        {note[metric]}{' '}
+        {health &&
+          metric < 4 &&
+          '受診状況は年内の合計から、加入率は最終決算から求めます。'}
         {health && metric === 6 && '最初の12期がそろうまで表示されません。'}
-        {population && metric < 6
-          ? '年内の決算分の合計。'
-          : ''}
+        {population && metric < 6 ? '年内の決算分の合計。' : ''}
         集計時点の所属で計算します。
       </small>
     </section>

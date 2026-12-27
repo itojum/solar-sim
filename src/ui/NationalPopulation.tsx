@@ -28,12 +28,15 @@ export function populationComparison(series: Sample[], metric: number) {
       if (metric === 0) {
         for (const [id, row] of Object.entries(p.data))
           if (row[0] > 0) values[id] = row[0]
-      } else if (metric >= 7 || p.day - START_DAY >= 360) {
+      } else if (
+        metric >= 7 ||
+        (!p.annual?.legacyFlows && p.day - START_DAY >= 360)
+      ) {
         const residents: Record<string, number> = {}
         for (const entry of Object.values(p.research ?? {})) {
           const id = entry[0],
             counts = entry[10]
-          if (!counts || !counts[0]) continue
+          if (!counts) continue
           if (metric >= 7) {
             const health = entry[11]
             if (!health) continue
@@ -51,9 +54,11 @@ export function populationComparison(series: Sample[], metric: number) {
           values[id] = (values[id] ?? 0) + change
         }
         for (const id in values)
-          values[id] =
-            (values[id] / residents[id]) *
-            (metric === 9 ? 0.001 : metric >= 7 ? 0.01 : 1000)
+          if (!residents[id]) delete values[id]
+          else
+            values[id] =
+              (values[id] / residents[id]) *
+              (metric === 9 ? 0.001 : metric >= 7 ? 0.01 : 1000)
       }
       return { day: p.day, values }
     })

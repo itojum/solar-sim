@@ -174,7 +174,10 @@ function TradeTrend({ save, row }: { save: Save; row: Entry }) {
     const values: TrendPoint[] = []
     const rate = save.world.usdPerCr ?? 1
     const day = save.world.accountsDay
-    const current = !save.annualView && day != null && day > START_DAY ? row.ledger : undefined
+    const current =
+      !save.annualView && day != null && day > START_DAY
+        ? row.ledger
+        : undefined
     const append = (day: number, exports: number, imports: number) => {
       if (
         day > (values.at(-1)?.day ?? -Infinity) &&
@@ -201,10 +204,15 @@ function TradeTrend({ save, row }: { save: Save; row: Entry }) {
   }, [save, row])
   const [smooth, setSmooth] = useState(false)
   const averaged = useMemo(() => tradeAverage(points), [points])
-  if(save.annualView)return <div className="an nationalAccounts">
-      <Trend trade points={points} />
-      <Note>各年の決算に記録された輸出額・輸入額を合計します。貿易収支は輸出額から輸入額を引いた金額です。</Note>
-    </div>
+  if (save.annualView)
+    return (
+      <div className="an nationalAccounts">
+        <Trend trade points={points} />
+        <Note>
+          各年の決算に記録された輸出額・輸入額を合計します。貿易収支は輸出額から輸入額を引いた金額です。
+        </Note>
+      </div>
+    )
   const enabled = averaged.length >= 2
   return (
     <div className="an nationalAccounts">
@@ -1696,7 +1704,9 @@ export function Accounts({
         )}
         <Note>
           名目GDPは各地の決算価格で評価します。実質GDPは財の品質を調整し、財・サービスを世界の前年の平均価格で評価して開始時の水準につなぎ（連鎖方式）、大学・研究所の支出には各拠点のCPIを使います。
-          {save.annualView?'前年比は集計済みの暦年同士で比較します。':recentNote}
+          {save.annualView
+            ? '前年比は集計済みの暦年同士で比較します。'
+            : recentNote}
           {priceNote}
         </Note>
       </div>

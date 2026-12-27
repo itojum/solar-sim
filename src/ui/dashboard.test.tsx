@@ -1,3 +1,4 @@
+import type { Sample } from '../worker/types'
 import { expect, it } from 'vitest'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { createWorld } from '../sim'
@@ -248,4 +249,37 @@ it('provides paired detail and time-series views at every scope', () => {
       expect(switchView(details, false).current).toEqual(selected.current)
     }
   }
+})
+
+it('shows settlement coverage for the current calendar year and keeps monthly controls out of trade statistics', () => {
+  const w = createWorld(54)
+  const opening = w.day
+  w.day = w.accountsDay = opening + 420
+  const series: Sample[] = Array.from({ length: 14 }, (_, i) => ({
+    day: opening + (i + 1) * 30,
+    closing: true,
+    data: {},
+    trade: { f0: [100, 25] },
+    regionPeriod: {},
+    movements: {},
+  }))
+  const html = renderToStaticMarkup(
+    <Analysis
+      save={{ world: w, version: 3, series }}
+      nav={visit(start, {
+        section: '国別統計',
+        page: '貿易推移',
+        nation: 'f0',
+      })}
+      navigate={noop}
+      jump={noop}
+      send={noop}
+      openBase={noop}
+      openShip={noop}
+    />,
+  )
+  expect(html).toContain('2027年は')
+  expect(html).toContain('決算2期分（途中集計）')
+  expect(html).toContain('貿易収支の推移（年計 Cr）')
+  expect(html).not.toContain('12期移動平均')
 })

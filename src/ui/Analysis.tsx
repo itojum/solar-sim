@@ -1,6 +1,6 @@
 import { countryLimit } from './countryLimit'
 import { useCountryComparison } from './CountryComparison'
-import { annualSeries,calendarYear } from '../worker/annual'
+import { annualSeries, calendarYear } from '../worker/annual'
 import { techTotal } from './techLimits'
 import { creditAmount } from './credits'
 import { gdpSnapshot } from '../sim/accounts'
@@ -178,9 +178,17 @@ function Statistics({
         : liveSave,
     [averaged, liveSave, count],
   )
-  const save = useMemo(() => detail ? displayed : {
-    ...displayed, annualView:true,series:annualSeries(displayed.series,displayed.world.day)
-  }, [displayed,detail])
+  const save = useMemo(
+    () =>
+      detail
+        ? displayed
+        : {
+            ...displayed,
+            annualView: true,
+            series: annualSeries(displayed.series, displayed.world.day),
+          },
+    [displayed, detail],
+  )
   const latest = save.series.at(-1)
   const w = save.world
   // A window longer than the record would draw the same chart as the whole.
@@ -585,13 +593,27 @@ function Statistics({
                       jump={jump}
                     >
                       <Brief signals={signals} />
-                      {showChart && <p className="an-note">
-                      暦年別 ・ {latest?.annual && calendarYear(latest.day)===calendarYear(w.day)
-                      ? <>{calendarYear(w.day)}年は{date(latest.annual.first)}〜{date(latest.day)}の決算{latest.annual.count}期分{!latest.annual.complete && '（途中集計）'}</>
-                      : '今年は決算前です。'}
-                      {' '}金額や件数は年内の合計、人数・残高・価格は最終決算時点です。
-                      {save.series.some(s=>s.annual?.legacy) && '旧記録で年計を復元できない期間は集計対象外です。'}
-                      </p>}
+                      {showChart && (
+                        <p className="an-note">
+                          暦年別 ・{' '}
+                          {latest?.annual &&
+                          calendarYear(latest.day) === calendarYear(w.day) ? (
+                            <>
+                              {calendarYear(w.day)}年は
+                              {date(latest.annual.first)}〜{date(latest.day)}
+                              の決算{latest.annual.count}期分
+                              {!latest.annual.complete && '（途中集計）'}
+                            </>
+                          ) : (
+                            '今年は決算前です。'
+                          )}{' '}
+                          金額や件数は年内の合計、人数・残高・価格は最終決算時点です。
+                          {period.series.some(
+                            (s) => s.annual?.legacy || s.annual?.legacyFlows,
+                          ) &&
+                            '旧記録で年計を復元できない指標は表示を省きます。'}
+                        </p>
+                      )}
                       {(page === '研究・設備推移' ||
                         page === '人口動態' ||
                         page === '医療・健康推移') && (

@@ -121,13 +121,7 @@ function History({ points, view }: { points: Point[]; view: number }) {
   return (
     <LineChart
       title={titles[view] + 'の推移'}
-      unit={
-        rate
-          ? '% / 年'
-          : view === 3
-            ? 'Cr'
-            : 'Cr / 年'
-      }
+      unit={rate ? '% / 年' : view === 3 ? 'Cr' : 'Cr / 年'}
       days={days}
       lines={lines}
       format={(n) => fmt(n) + (rate ? '%' : ' Cr')}
