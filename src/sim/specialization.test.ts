@@ -25,10 +25,11 @@ function port(body: string, people: number) {
 it('supports every commodity somewhere on Earth while every region imports some goods', () => {
   const w = coldWorld(123)
   const covered = new Set<number>()
+  const yards = new Map<string, number>()
   for (const b of Object.values(w.bases)) {
     if (b.kind !== 'city') continue
     const f = w.factions[b.ownerId]
-    expect(shipyardLevel(b)).toBe(1)
+    yards.set(f.id, (yards.get(f.id) ?? 0) + shipyardLevel(b))
     const local = products
       .map((_, i) => i)
       .filter((i) => !productionRestriction(b, f, i))
@@ -39,6 +40,7 @@ it('supports every commodity somewhere on Earth while every region imports some 
       if (!local.includes(i)) expect(b.plant!.made[i]).toBe(0)
     }
   }
+  for (const id in w.factions) expect(yards.get(id)).toBe(2)
   expect(covered.size).toBe(products.length)
 })
 it('requires local deposits for extraction while a processor can draw from imported stock', () => {
