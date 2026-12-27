@@ -1,3 +1,4 @@
+import { efficiencyGrade } from '../data/efficiency'
 import type { Base } from './types'
 
 // Tools are installed at a workplace. They describe the scope of one
@@ -48,4 +49,12 @@ export function throughputAt(b: Base, name: string) {
 
 export function farmLaborRatio(level: ToolLevel) {
   return farmOutput[level] / farmOutput[Math.min(5, level + 1)]
+}
+
+// Only the operator's share of extra output commands a wage premium.
+// As controls take over, the same equipment serves more automated tasks.
+export function operatorPremium(b: Base, name: string, scope: number) {
+  if (scope <= 1) return scope
+  const grade = efficiencyGrade(b.equipment?.[name]?.levels.automation ?? 1)
+  return grade === 1 ? scope : scope ** (1 / grade)
 }

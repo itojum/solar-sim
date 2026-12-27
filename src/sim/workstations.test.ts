@@ -3,7 +3,7 @@ import { createWorld, step } from './index'
 import { closeAccounts } from './accounts'
 import { regions } from '../data/regions'
 import { regionalGdp, coveredGdp } from './regionalGdp.fixture'
-import { toolsAt } from './workstations'
+import { operatorPremium, toolsAt } from './workstations'
 import { laborEfficiency } from './staffingFactor'
 import { prepareServices } from './services'
 import { reviewMethods } from './methods'
@@ -183,4 +183,14 @@ it('shares scarce qualifications between existing employers at the first close',
   expect(clinic.trainedLimit).toBeLessThan(clinic.workers!)
   expect(b.serviceMarket!.医療.served).toBeGreaterThan(0)
   expect(b.businesses!.情報通信.specialists).toBeGreaterThan(0)
+})
+
+it('shares equipment gains with automation without raising the productivity of old tools', () => {
+  const b = createWorld(2026).bases.b0
+  const gear = b.equipment!.情報通信
+  gear.levels.automation = 1
+  expect(operatorPremium(b, '情報通信', 4)).toBe(4)
+  gear.levels.automation = 5
+  expect(operatorPremium(b, '情報通信', 4)).toBeCloseTo(Math.SQRT2)
+  expect(operatorPremium(b, '情報通信', 0.5)).toBe(0.5)
 })

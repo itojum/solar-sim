@@ -1,4 +1,4 @@
-import { toolsAt } from './workstations'
+import { operatorPremium, toolsAt } from './workstations'
 import { clearOffices, remoteRate } from './businessOffice'
 import { efficiencyGrade } from '../data/efficiency'
 import { payLocals } from './invoices'
@@ -172,7 +172,10 @@ export function prepareServices(b: Base) {
     const hours = b.businesses?.[name]?.hours || 40
     const seats = visits(b, name, m.quality, hours)
     const scope = Math.min(toolsAt(b, name), m.quality)
-    const cost = (wage || baseWage * cpi * scope) / seats / (1 - supplies)
+    const cost =
+      (wage || baseWage * cpi * operatorPremium(b, name, scope)) /
+      seats /
+      (1 - supplies)
     const price = cost * (1 + markup + 0.15 * backlog)
     // Pay is known in advance, so nobody quotes below cost. Otherwise a
     // round of wage rises would leave every provider unable to pay it.

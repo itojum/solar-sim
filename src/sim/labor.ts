@@ -1,4 +1,4 @@
-import { toolsAt } from './workstations'
+import { operatorPremium, toolsAt } from './workstations'
 import { officeWork } from './businessOffice'
 import { releasePlots } from './subsistence'
 import { operatorShare, desk } from './occupations'
@@ -516,7 +516,7 @@ export function recruit(b: Base, automation: number) {
         ? Math.min(tools, b.serviceMarket?.[name]?.quality ?? 1)
         : tools
     const target =
-      (1 + (scope - 1) * headroom) *
+      (1 + (operatorPremium(b, name, scope) - 1) * headroom) *
       gains *
       (1 + 0.18 * queue) *
       reference *
