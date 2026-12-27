@@ -86,21 +86,27 @@ it('counts losses and landing failure without counting an arrival', () => {
     a = w.bases.b0,
     f = w.factions[a.ownerId]
   const r = transfer(w, 'earth', 'moon', f)!
-  for (const failed of [true, false]) {
-    const s = launch(w, 'colony', f, a, { ...r })
+  for (const kind of ['cargo', 'colony'] as const) {
+    const s = launch(w, kind, f, a, { ...r })
+    if (kind === 'cargo') {
+      s.travel = 'migration'
+      s.evacuation = true
+    }
     s.passengers = 12
     s.colonyChance = 0
     boardMigrants(w, s)
     w.day = r.arrive
-    if (failed) {
+    if (kind === 'cargo') {
       s.checkedLeg = r.from + '/' + r.to + '/' + r.depart
       s.failureDay = w.day
       checkVoyages(w)
     } else arrivals(w)
+    expect(w.ships[s.id]).toBeUndefined()
   }
   const report = movementReport(w, 'world', '', 2026, 2030)
   expect(report.ships).toMatchObject({ people: 24, 遭難: 24, 航行中: 0 })
   expect(report.space.incoming).toBe(0)
+  expect(report.routes.map((r) => r.mode).sort()).toEqual(['入植', '避難'])
 })
 
 it('handles a legacy manifest without making up a boarding date', () => {
