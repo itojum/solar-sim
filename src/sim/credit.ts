@@ -335,7 +335,7 @@ function serviceFirm(x: Business, l: Loan, bank: Bank) {
   l.overdue = Math.max(0, due - principal)
   if (paid + 1e-9 >= interest && l.overdue <= 1e-9) {
     l.missed = 0
-    l.overdue = undefined
+    l.overdue = 0
   } else {
     const earnings = Math.min(x.profit, x.earningsTrend ?? x.profit)
     const viable =
@@ -343,7 +343,7 @@ function serviceFirm(x: Business, l: Loan, bank: Bank) {
     if (viable && !l.graceUsed && !l.missed) {
       // Move the unpaid instalment to the end of the schedule once.
       l.graceUsed = true
-      l.overdue = undefined
+      l.overdue = 0
     } else if (
       viable &&
       !l.refinanced &&
@@ -354,7 +354,7 @@ function serviceFirm(x: Business, l: Loan, bank: Bank) {
       l.term = term + 4
       l.refinanced = true
       l.graceUsed = true
-      l.overdue = undefined
+      l.overdue = 0
       l.missed = 0
     } else l.missed++
   }

@@ -181,7 +181,8 @@ it.each([0, 7])(
 )
 
 it('records a natural settlement loss and a later launch without intervention', () => {
-  const w = createWorld(2026)
+  // Russia loses its lunar landing and later launches for Mars.
+  const w = createWorld(42)
   const failed = new Set<string>()
   for (let day = 0; day < 14610; day++) {
     const before = w.chronicle.length
