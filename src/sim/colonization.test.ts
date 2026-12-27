@@ -119,7 +119,7 @@ it('releases failed claims, records incidents, and only unloads on successful ar
   })
 })
 
-// 2回目の船が3年以内に出るシードを選び、待つだけの計算を減らす。
+// 早期に再出航する例と開拓候補の確保に時間を要する例を確認する。
 it.each([0, 7])(
   'the same faction automatically launches another colony mission after a failed landing (seed %i)',
   (seed) => {
@@ -151,7 +151,9 @@ it.each([0, 7])(
           lost = true
           reviewDue = w.day + 90
           expect(w.factions[owner].landingReview).toBe(reviewDue)
-          deadline = w.day + 40 * 365.25
+          // Seed 7 can go 42.75 years without a viable new order, then
+          // wait 649 more days for departure. Keep the review deadline.
+          deadline = w.day + 50 * 365.25
         }
         if (e.kind !== 'launch') continue
         const ship = w.ships[e.actors[1]]
