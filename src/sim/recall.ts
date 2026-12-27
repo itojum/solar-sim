@@ -1,3 +1,4 @@
+import { cancelDeposit, clearPayment } from './prepayments'
 import { acceptOrder } from './agreements'
 import { bodyNames, record, resources } from './core'
 import { releaseFuel } from './depot'
@@ -24,6 +25,21 @@ function restock(b: Base, s: Ship) {
   }
 }
 
+// A departure can be cancelled without ever entering arrival settlement.
+export function cancelOrders(w: World, s: Ship, origin: Base) {
+  for (const order of [s, ...(s.parcels ?? [])]) {
+    const tag = order.agreement
+    const a = tag && w.agreements?.[tag.key]
+    if (a && a.start === tag.start) cancelDeposit(w, a)
+    const c = order.contract
+    if (c?.prepaid) {
+      const to = w.bases[s.targetId!] ?? w.bases[w.factions[c.buyer].capitalId]
+      clearPayment(origin, to, c, 0)
+    }
+    acceptOrder(w, order, 0)
+  }
+}
+
 // A freighter still in port does not leave for a base that has been
 // abandoned since it was booked. Nothing was sold, so nothing is invoiced.
 export function cancelVoyage(w: World, s: Ship) {
@@ -40,7 +56,7 @@ export function cancelVoyage(w: World, s: Ship) {
     origin.ownerId !== s.ownerId
   )
     return false
-  for (const order of [s, ...(s.parcels ?? [])]) acceptOrder(w, order, 0)
+  cancelOrders(w, s, origin)
   restock(origin, s)
   releaseFuel(w, s)
   berth(w, origin, hullAtRest(s, origin, h.usage))

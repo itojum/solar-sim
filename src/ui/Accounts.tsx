@@ -1247,6 +1247,10 @@ export function TradeSummary({ world: w, scope, id }: TradeScope) {
   )
 }
 
+function creditLabel(score: number) {
+  return score > 0 ? '信用良好' : score < 0 ? '要注意' : '標準'
+}
+
 function Agreements({ world: w, scope, id }: TradeScope) {
   const rows = useMemo(() => regionalAgreements(w, scope, id), [w, scope, id])
   const [status, filter] = useState('')
@@ -1319,6 +1323,7 @@ function Agreements({ world: w, scope, id }: TradeScope) {
                     '売り手 → 買い手',
                     '1回の数量',
                     '契約単価',
+                    '契約時 / 出荷時 / 検収時',
                     '納入 / 発注',
                     '輸送中',
                     '次回発注',
@@ -1351,6 +1356,23 @@ function Agreements({ world: w, scope, id }: TradeScope) {
                       <small>Cr / 単位</small>
                     </td>
                     <td>
+                      {a.payment ? (
+                        <>
+                          {a.payment.deposit}% / {a.payment.loading}% /{' '}
+                          {a.payment.acceptance}%
+                          <small>
+                            売り手 {creditLabel(a.payment.seller)} ・ 買い手{' '}
+                            {creditLabel(a.payment.buyer)}
+                          </small>
+                          {!!a.deposit && (
+                            <small>次便前金 {money(a.deposit)} Cr</small>
+                          )}
+                        </>
+                      ) : (
+                        '―'
+                      )}
+                    </td>
+                    <td>
                       {fmt(a.delivered)} / {fmt(a.ordered)}
                       <small>
                         納入率{' '}
@@ -1376,7 +1398,7 @@ function Agreements({ world: w, scope, id }: TradeScope) {
             </table>
           </div>
           <p className="an-note">
-            契約期間は360日です。満期に需要と納入実績を確認し、更新時に単価を見直します。発注数と納入数は累計です。輸送中の数量は納入数に含みません。国内の契約も表示します。
+            契約期間は360日です。満期に需要と納入実績を確認し、更新時に単価と支払割合を見直します。売り手は納入率・採算・滞納、買い手は商社の資金負担と銀行の信用状態で評価します。初便は契約分と出荷分をまとめて払い、未納分は返金します。発注数と納入数は累計です。輸送中の数量は納入数に含みません。国内の契約も表示します。
           </p>
         </>
       ) : (

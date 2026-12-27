@@ -1,3 +1,4 @@
+import { cancelOrders } from './recall'
 import { invalidateBases } from './baseIndex'
 import { equipColony } from './localTech'
 import { onboard, releaseFuel } from './depot'
@@ -275,6 +276,7 @@ export function renewBookings(w: World) {
             route.from,
           )
         }
+        cancelOrders(w, s, port)
         releaseFuel(w, s)
         delete w.ships[s.id]
         record(

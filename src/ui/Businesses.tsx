@@ -460,6 +460,24 @@ export function BusinessDetail({
             <b>{money(credit)}</b>
           </span>
         )}
+        {!!e?.customerFunds && (
+          <span>
+            <Term
+              name="輸出の前受金"
+              tip="契約と出荷の時点で買い手から受け取った未精算の代金です。検収前は売上や配当に含めず、未納分は返金します。"
+            />{' '}
+            <b>{money(e.customerFunds)}</b>
+          </span>
+        )}
+        {!!e?.merchantDue && (
+          <span>
+            <Term
+              name="商社への未返済額"
+              tip="買い手への精算時に出荷港の商社が立て替えた金額です。賃金支払い後に返済します。"
+            />{' '}
+            <b>{money(e.merchantDue)}</b>
+          </span>
+        )}
         {!!e?.advanced && (
           <span>
             <Term
