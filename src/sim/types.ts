@@ -120,6 +120,9 @@ export type Business = {
   dismissed?: number
   mobilityFraction?: number
   exitRemainder?: number
+  quitRemainder?: number
+  quits?: number
+  strike?: number
   inventory?: number
   soldCost?: number
   stockChange?: number
@@ -227,6 +230,7 @@ export type Base = {
   supplyOrders?: number[]
   labor?: {
     switches?: number
+    searching?: number
     contractedWorkers?: number
     paidWorkers?: number
     force: number

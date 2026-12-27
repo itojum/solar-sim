@@ -10,38 +10,25 @@ import { allocateSubsidies } from './subsidies'
 import { layOutBusiness } from './shapes'
 import type { Base, Business, Faction, World } from './types'
 
-// Basic utilities are also a strategic service. Keep installed capacity
-// available for emergency use even after a long period of operating losses.
-function schedule(
-  x: Business,
-  cover: number,
-  essential: boolean,
-  infrastructure: boolean,
-) {
+// Compare receipts including actual grants with costs for every resource.
+function schedule(x: Business, infrastructure: boolean, opportunity: boolean) {
+  const net = x.profit + (x.subsidy ?? 0)
+  x.losses = net < 0 ? x.losses + 1 : 0
   if (infrastructure) {
     x.rate = 1
     x.reason = '共用インフラの維持'
-  } else if (cover < (essential ? 0.88 : 0.76)) {
-    x.rate = cover < 0.6 ? 1 : Math.min(1, x.rate + (essential ? 0.12 : 0.16))
-    x.reason = essential ? '生活必需品の備蓄を回復' : '生産・補給用の備蓄を回復'
-  } else if (x.losses >= 9 && x.reserves <= 0 && cover > 0.96 && !essential) {
-    x.rate = Math.max(0, x.rate - 0.22)
-    x.reason = x.rate
-      ? '在庫過多で段階的に減産'
-      : '在庫過多と運転資金不足で一時休止'
+  } else if (!x.rate) {
+    if (opportunity && !x.arrears) {
+      x.rate = 0.35
+      x.reason = '採算の見込みで試験操業'
+    }
+  } else if (net >= 0) {
+    x.rate = Math.min(1, x.rate + 0.15)
+    x.reason = '採算確保'
   } else if (x.losses >= 3) {
-    // Preserve the current shift while stores are near their long-run
-    // operating level. Rehiring an entire shift would overshoot the target.
-    const target = essential ? 0.94 : 0.78
-    x.rate =
-      x.rate > target
-        ? Math.max(target, x.rate - 0.055)
-        : Math.min(target, x.rate + 0.09)
-    x.reason = '在庫余裕と継続赤字で減産'
-  } else {
-    x.rate = Math.min(1, x.rate + 0.12)
-    x.reason = x.profit < 0 ? '内部留保で操業継続' : '採算確保'
-  }
+    x.rate = x.losses >= 9 && x.reserves <= 0 ? 0 : Math.max(0.2, x.rate - 0.15)
+    x.reason = x.rate ? '継続赤字で減産' : '運転資金不足で休止'
+  } else x.reason = '内部留保で操業継続'
   x.state = x.rate === 1 ? '稼働' : x.rate ? '減産' : '休止'
 }
 
@@ -124,30 +111,12 @@ export function settleBasics(b: Base, f: Faction, updateSite = true) {
     const before = x.rate
     const infrastructure = !basicItems(site.type).length
     settleCash(b, x)
-    x.losses = x.profit < 0 ? x.losses + 1 : 0
-    const r = resources[j]
-    const cover = r ? b.stock[r] / Math.max(1, b.reserves[r]) : 1
-    schedule(x, cover, j === 0 || j === 2 || j === 3, infrastructure)
-    // The plan and available capacity already include last period's shifts.
-    // Keep a fifth in reserve for unplanned deliveries. Scarcity and an
-    // outright suspension still take precedence over this adjustment.
-    if (
-      j === 1 &&
-      !b.unmanned &&
-      x.rate &&
-      before &&
-      cover >= 0.76 &&
-      (x.losses >= 3 || x.arrears) &&
-      b.plant?.available?.[j] &&
-      b.plant.plan
-    ) {
-      const target = (1.2 * before * b.plant.plan[j]) / b.plant.available[j]
-      if (target < x.rate && x.rate > 0.2) {
-        x.rate = Math.max(0.2, before - 0.22, target)
-        x.state = '減産'
-        x.reason = '金属の出荷見込みに合わせて減産'
-      }
-    }
+    const p = b.plant
+    const opportunity =
+      !!p &&
+      p.target[j] > p.stock[j] &&
+      p.price[j] > (p.unitCost?.[j] ?? p.price[j]) * 1.1
+    schedule(x, infrastructure, opportunity)
     if (before !== x.rate) changed = true
   }
   if (changed && updateSite) refresh(b, f)

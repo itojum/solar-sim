@@ -104,3 +104,35 @@ it('finances only a profitable inventory gap before payday, once', () => {
   expect(shop.disbursed).toBe(4)
   expect(shop.arrears ?? 0).toBe(0)
 })
+
+it('carries outstanding claims through a workout until cash actually reaches households', () => {
+  const { w, b, shop } = fixture()
+  Object.assign(shop, {
+    state: '休止',
+    rate: 0,
+    reserves: 2,
+    arrears: 12,
+    delinquent: 12,
+    losses: 4,
+  })
+  const assets = () =>
+    b.households!.groups.reduce((sum, g) => sum + g.savings, 0)
+  const before = assets()
+  workout(w, b)
+  workout(w, b)
+  expect(shop).toMatchObject({
+    state: '休止',
+    rate: 0,
+    reserves: 0,
+    arrears: 10,
+    delinquent: 12,
+    losses: 4,
+  })
+  expect(shop.writtenOffWages ?? 0).toBe(0)
+  expect(assets() - before).toBeCloseTo(2)
+  shop.reserves = 10
+  workout(w, b)
+  expect(shop.arrears).toBe(0)
+  expect(shop.delinquent).toBe(0)
+  expect(assets() - before).toBeCloseTo(12)
+})

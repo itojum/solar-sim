@@ -161,7 +161,7 @@ function Hiring({ row }: { row: Office }) {
           <span className="bizProtected">
             <Term
               name="雇用保護"
-              tip="地球の都市圏と、人口10万人・教育水準60%以上の安定した植民地が対象です。減産・休止時は新規採用を絞り、毎期約1.2%の自然退職と自発的な転職で調整します。倒産時は全員が職を失います。"
+              tip="地球の都市圏と、人口10万人・教育水準60%以上の安定した植民地が対象です。短期の減産では雇用を維持します。赤字または給与未払いが3期続くと採用審査ごとに余剰人員の4分の1を解雇します。倒産時は全員が職を失います。"
             />
           </span>
         )}
@@ -212,6 +212,29 @@ function Hiring({ row }: { row: Office }) {
                 {persons(e.dismissed)}
               </b>
             </span>
+            {!!e.quits && (
+              <span>
+                未払いによる自主退職 <b>{persons(e.quits)}</b>
+              </span>
+            )}
+            {!closed && !!e.strike && (
+              <span>
+                <Term
+                  name="ストライキ"
+                  tip="給与未払いによって停止した作業の割合です。在籍と契約給与は維持します。"
+                />{' '}
+                <b>{percent(e.strike)}</b>
+              </span>
+            )}
+            {!closed && b.labor?.searching != null && (
+              <span>
+                <Term
+                  name="拠点の再就職待ち"
+                  tip="失業者のうち、離職直後で次の募集を待っている人数です。在職中の転職は含みません。"
+                />{' '}
+                <b>{persons(b.labor.searching)}</b>
+              </span>
+            )}
             {!closed && b.labor?.switches != null && (
               <span>
                 <Term

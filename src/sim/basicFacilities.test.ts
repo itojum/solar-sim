@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import { coldWorld, resources, step } from './index'
-import { basicItems, basicRate } from './basicCatalog'
+import { basicItems } from './basicCatalog'
 import { reviewBasics, settleBasics } from './basicFacilities'
 import { economy, found, refresh } from './economy'
 import { industrySummary } from './industry'
@@ -71,20 +71,24 @@ it('never credits production to missing, paused or fully damaged equipment', () 
     expect(industrySummary(b, f).output[r]).toBeCloseTo(0)
 })
 
-it('reduces shifts in a glut, keeps life support running and resumes when supplies run low', () => {
+it('applies the same solvency test even with empty food, water and energy stores', () => {
   const { w, b, f, p } = city()
-  b.stock = { ...b.reserves }
-  b.maintenance = monthlyMaintenance(b, f)
-  p.price.fill(0.01)
-  p.productionCost!.fill(100)
-  p.made.fill(3_000_000)
-  for (let m = 0; m < 12; m++) reviewBasics(w, b, f)
-  for (const i of [0, 2, 3]) expect(basicRate(b, i)).toBeGreaterThanOrEqual(0.9)
-  expect(basicRate(b, 1)).toBe(0)
-  for (const r of resources) b.stock[r] *= 0.55
   reviewBasics(w, b, f)
-  for (let i = 0; i < 5; i++) expect(basicRate(b, i)).toBe(1)
-  expect(industrySummary(b, f).output.metal).toBeGreaterThan(0)
+  for (const r of resources) b.stock[r] = 0
+  const firms = b.facilities.slice(0, 5).map(({ type }) => b.businesses![type])
+  for (const x of firms)
+    Object.assign(x, { losses: 8, profit: -1, reserves: 0, subsidy: 0 })
+  settleBasics(b, f)
+  for (const x of firms) expect(x.state).toBe('休止')
+  p.target.fill(100)
+  p.stock.fill(0)
+  p.unitCost = p.price.map(() => 1)
+  p.price.fill(0.5)
+  settleBasics(b, f)
+  for (const x of firms) expect(x.rate).toBe(0)
+  p.price.fill(2)
+  settleBasics(b, f)
+  for (const x of firms) expect(x.rate).toBe(0.35)
 })
 
 it('retains after-tax profit only without charging stocks again', () => {
@@ -117,17 +121,26 @@ it('maps automated extraction and warehouses without inventing food or crews', (
   expect(b.plant!.made[3]).toBe(0)
 })
 
-it('reduces surplus mine shifts gradually and resumes full shifts on shortage', () => {
+it('responds to actual grants, not shortages alone', () => {
   const { w, b, f, p } = city()
   reviewBasics(w, b, f)
   const x = b.businesses!.採掘場
-  Object.assign(x, { rate: 1, profit: -1, losses: 2, reserves: 100 })
+  Object.assign(x, {
+    rate: 1,
+    profit: -1,
+    losses: 2,
+    reserves: 100,
+    subsidy: 0,
+  })
   b.stock.metal = b.reserves.metal * 0.9
   p.plan![1] = 10
   p.available![1] = 100
   settleBasics(b, f)
-  expect(x.rate).toBeCloseTo(0.78)
+  expect(x.rate).toBeCloseTo(0.85)
   b.stock.metal = b.reserves.metal * 0.5
   settleBasics(b, f)
-  expect(x.rate).toBe(1)
+  expect(x.rate).toBeCloseTo(0.7)
+  x.subsidy = 1
+  settleBasics(b, f)
+  expect(x.rate).toBeCloseTo(0.85)
 })

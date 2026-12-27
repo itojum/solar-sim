@@ -14,7 +14,7 @@ type Household = Group & { fundUnits?: Record<string, number> }
 import type { Service } from './services'
 import { material } from './materialId'
 import { takeMaterial } from './building'
-import { factoryFor, factoryItems, lifeSupport } from './factories'
+import { factoryFor, factoryItems } from './factories'
 import { close, dischargeWages, payWages } from './business'
 import { marketAccess } from './tradeAccess'
 import { investor, invest } from './investment'
@@ -618,23 +618,18 @@ export function workout(w: World, b: Base) {
       x.reserves += proceeds
       x.investor = buyer.name
     }
-    if (
-      slot >= 0 &&
-      !lifeSupport(b, name) &&
-      x.reserves < x.arrears &&
-      x.losses >= 9
-    ) {
+    if (slot >= 0 && x.reserves < x.arrears && x.losses >= 9) {
       b.factories!.splice(slot, 1)
       close(w, b, name, x)
       forfeit(b, factoryItems(name))
       x.inventory = 0
     } else {
-      // Essential utilities remain in service through a change of operator.
-      dischargeWages(b, x)
-      x.reason = '給与債権の整理と事業再建'
-      x.losses = 0
-      x.rate = Math.max(0.35, x.rate)
-      x.state = x.rate < 1 ? '減産' : '稼働'
+      // A recapitalisation is not a liquidation. Unpaid claims survive.
+      const paid = payWages(b, Math.min(x.arrears, x.reserves))
+      x.reserves -= paid
+      x.arrears -= paid
+      if (x.arrears <= 1e-9) x.arrears = x.delinquent = 0
+      x.reason = x.arrears ? '再建中・未払給与を繰越' : '再建で未払給与を完済'
     }
   }
 }

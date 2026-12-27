@@ -284,34 +284,24 @@ export function refresh(b: Base, f: Faction, opening?: number[]) {
         (need + (plant?.inputs[i] ?? 0) / 30) * storeDays(b),
       )
     const forecast = Math.max(need, (plant?.forecast?.[i] ?? 0) / 30)
-    const dispatch =
-      forecast +
-      need * (r === 'energy' ? 0.48 : 0.25) +
-      Math.max(0, b.reserves[r] - b.stock[r]) / 60
-    // Stockpiles allow costly lines to run shorter shifts. Critical stores
-    // override a weak sale price, keeping life support and repairs supplied.
     const estimate = plant?.productionCost?.[i]
     const recovery =
       estimate && plant
         ? (plant.price[i] - (plant.freight?.[i] ?? 0)) / estimate
         : 1
-    const fill = b.stock[r] / b.reserves[r]
-    const paused = fill > 0.93 && recovery < 0.48
-    const shifts = paused
-      ? 0
-      : fill > 0.74 && recovery < 0.85
-        ? 0.8 + 0.2 * recovery
-        : 1
+    // Forecast orders still stand. Only profitable lines plan speculative
+    // replenishment, irrespective of the good or the size of the shortfall.
+    const dispatch =
+      forecast +
+      (recovery >= 1 ? Math.max(0, b.reserves[r] - b.stock[r]) / 60 : 0)
+    const shifts =
+      recovery < 0.48 ? 0.8 : recovery < 0.85 ? 0.8 + 0.2 * recovery : 1
     // A plant schedules shifts against the requested dispatch. Idle capacity
     // cannot substitute for a missing workshop or its suspended workforce.
     const rate = basicRate(b, i)
     // A mine on shorter shifts can still fill small orders in full.
     // Apply staffing to capacity only, never to the customer's order twice.
-    const made =
-      (r === 'metal' && !b.unmanned
-        ? Math.min(rated * shifts * rate, dispatch)
-        : Math.min(rated * shifts, dispatch) * rate) *
-      (1 - b.damage)
+    const made = Math.min(rated * shifts * rate, dispatch) * (1 - b.damage)
     // A full store reduces dispatch but does not remove the installed line.
     if (available) available[i] = 30 * rated * shifts * rate * (1 - b.damage)
     if (plant?.plan) plant.plan[i] = 30 * made
