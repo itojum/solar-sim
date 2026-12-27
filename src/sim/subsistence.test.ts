@@ -17,6 +17,8 @@ function distress(seed = 2026) {
   b.damage = 0
   b.localLimits!.food = b.normalFood + 10
   b.balance.food = 0
+  b.households!.realized = 0.5
+  b.households!.duration = 6
   return { w, b, l: b.labor! }
 }
 
@@ -55,6 +57,7 @@ it('responds to shortages after allowing for preserved food even at low unemploy
     unemployed: 50,
     unemployment: 0.05,
   })
+  b.households!.realized = 1
   b.stock.food = 0
   b.balance.food = -0.01
   b.plant!.stock[rations] = 1
@@ -117,3 +120,14 @@ it.each([2026, 0])(
     expect(copy.bases.b0.occupations).toEqual(b.occupations)
   },
 )
+
+it('scales take-up with unmet needs and duration without targeting unemployment', () => {
+  const { b, l } = distress()
+  b.localLimits!.food += l.force
+  b.households!.duration = 3
+  assignPlots(b)
+  expect(l.growers).toBe(Math.floor(l.force / 4))
+  b.households!.realized = 1
+  assignPlots(b)
+  expect(l.growers).toBe(0)
+})

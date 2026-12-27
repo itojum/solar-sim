@@ -39,8 +39,11 @@ export function assignPlots(b: Base) {
     0,
     -b.balance.food - (b.stock.food + pantry(b)) / 30,
   )
-  const distress =
-    l.unemployment >= 0.15 ? l.unemployed - Math.ceil(0.1 * l.force) : 0
+  // Households able to cover essentials have no reason to leave the
+  // market. Unfilled needs and time spent looking for work raise take-up.
+  const gap = Math.max(0, 1 - (b.households?.realized ?? 1))
+  const duration = b.households?.duration ?? 0
+  const distress = Math.floor(l.unemployed * gap * Math.min(1, duration / 6))
   const n = Math.min(
     l.unemployed,
     Math.max(distress, Math.ceil(shortfall / yieldPerWorker)),
