@@ -1,3 +1,4 @@
+import { realPower } from '../powers'
 import type { Base, TechSource, Ship, World } from './types'
 import { START_DAY, record } from './core'
 import type { Route } from '../orbit'
@@ -57,7 +58,7 @@ export function fuelPort(b: Base) {
     (b.facilities[4]?.level ?? 0) > 0
   )
 }
-const remaining = (days: number) => 0.998 ** (Math.max(0, days) / 30)
+const remaining = (days: number) => realPower(0.998, Math.max(0, days) / 30)
 export const retainedFuel = (x: Booking, day: number) =>
   x.gross * remaining(day - x.day)
 export function fillDepot(w: World, b: Base) {

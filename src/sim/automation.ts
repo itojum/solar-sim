@@ -1,3 +1,4 @@
+import { realPower } from '../powers'
 import { maxEfficiency } from '../data/efficiency'
 
 // Fraction of 2026 labour hours needed for the same task. Up to level V, tasks
@@ -36,7 +37,8 @@ for (const name of [...Object.keys(floor), '加工']) {
   staffing[name] = Array.from({ length: maxEfficiency + 1 }, (_, level) =>
     level <= turning
       ? 1 - (1 - tasks) * penetration[level]
-      : base * (last / base) ** ((level - turning) / (maxEfficiency - turning)),
+      : base *
+        realPower(last / base, (level - turning) / (maxEfficiency - turning)),
   )
 }
 export function staffingRatio(name: string, level: number) {
@@ -49,7 +51,8 @@ const nights = 1 + 0.8 * (1 - staffing.加工[turning])
 export function throughputFactor(name: string, level: number) {
   return level <= turning
     ? 1 + 0.8 * (1 - staffingRatio(name, level))
-    : nights * (4 / nights) ** ((level - turning) / (maxEfficiency - turning))
+    : nights *
+        realPower(4 / nights, (level - turning) / (maxEfficiency - turning))
 }
 
 // Staffing between two generations.
@@ -64,7 +67,7 @@ export function betweenRatio(name: string, level: number) {
 // for every facility and closing. The default row covers all processing plants.
 const premium: Record<string, number[]> = Object.create(null)
 for (const name in staffing)
-  premium[name] = staffing[name].map((ratio) => ratio ** -0.32)
+  premium[name] = staffing[name].map((ratio) => realPower(ratio, -0.32))
 export function productivityPremium(name: string, level: number) {
   return (premium[name] ?? premium.加工)[level]
 }

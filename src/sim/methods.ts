@@ -1,3 +1,4 @@
+import { realPower } from '../powers'
 import { eraOf, maxLevel } from '../data/technology'
 import { plantLines } from './pitLines'
 import { staffingRatio } from './automation'
@@ -114,7 +115,7 @@ export function conversionSections(staff: number, level: number, branch: Tech) {
     branch === 'automation'
       ? 0.3 + 0.05 * Math.min(level, 6)
       : 0.15 + 0.07 * level
-  return Math.max(1, (staff / sectionStaff) ** growth)
+  return Math.max(1, realPower(staff / sectionStaff, growth))
 }
 const sectionMonths = (branch: Tech, level: number) =>
   branch === 'automation' ? Math.max(2, level - 3) : level < 3 ? 2 : level + 1

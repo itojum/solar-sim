@@ -1,3 +1,4 @@
+import { realPower } from '../powers'
 import type { District } from './regionalProduction'
 import { minimumStock } from './regionalProduction'
 import {
@@ -132,7 +133,7 @@ function good(
 export function retention(i: number, days: number) {
   // A load of food holds every age up to its shelf life.
   if (i === 3) return Math.max(0, 1 - Math.max(0, days) / shelfLife)
-  return (1 - products[i].spoilage) ** (Math.max(0, days) / 30)
+  return realPower(1 - products[i].spoilage, Math.max(0, days) / 30)
 }
 
 // Stable save indices. Recipes use quantities per finished unit in dependency

@@ -1,3 +1,4 @@
+import { realPower } from '../powers'
 import { surveyBuildings, upkeepFactor } from './vintage'
 import { efficiencyGrade, matchingEfficiency } from '../data/efficiency'
 import { plantLines } from './pitLines'
@@ -44,7 +45,7 @@ type Investment = NonNullable<Base['construction']>
 // An anchor and gravity system consumes much of the payload on small bodies.
 export function starterCapacity(bodyId: string, population: number) {
   return Math.ceil(
-    population * (1 + 0.32 * conditions[bodyId].capacityRatio ** 0.6),
+    population * (1 + 0.32 * realPower(conditions[bodyId].capacityRatio, 0.6)),
   )
 }
 

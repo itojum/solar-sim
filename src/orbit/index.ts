@@ -1,3 +1,4 @@
+import { threeHalves } from '../powers'
 import {
   position,
   velocity,
@@ -144,7 +145,7 @@ function windowFor(from: string, to: string) {
     Math.abs(
       1 / orbitalPeriod(systemOf(from)) - 1 / orbitalPeriod(systemOf(to)),
     )
-  const transfer = (Math.PI * ((a + b) / 2) ** 1.5) / sqrtMu
+  const transfer = (Math.PI * threeHalves((a + b) / 2)) / sqrtMu
   return { local: false, step: Math.ceil(synodic / 50), transfer }
 }
 

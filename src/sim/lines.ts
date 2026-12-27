@@ -1,3 +1,4 @@
+import { realPower } from '../powers'
 import type { Base, World } from './types'
 import { separation } from './strategy'
 import { resources } from './core'
@@ -37,7 +38,7 @@ export function berths(b: Base) {
   // Quays, cranes and pads grow with the town, though more slowly than it.
   const quays = Math.max(
     1 + Math.log10(1 + scale) + Math.min(1, b.facilities[5]?.level ?? 0),
-    (scale / 10) ** 0.3,
+    realPower(scale / 10, 0.3),
   )
   return Math.max(
     1,

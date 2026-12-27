@@ -1,3 +1,4 @@
+import { threeHalves } from '../powers'
 import {
   kmPerSec,
   sqrtMu,
@@ -21,7 +22,8 @@ export type Cruise = {
   peakPower: number
 }
 const mu = sqrtMu ** 2
-const gravity = (r: Vec3) => -mu / (r[0] ** 2 + r[1] ** 2 + r[2] ** 2) ** 1.5
+const gravity = (r: Vec3) =>
+  -mu / threeHalves(r[0] ** 2 + r[1] ** 2 + r[2] ** 2)
 function plus(a: Vec3, b: Vec3, t: number): Vec3 {
   return [a[0] + t * b[0], a[1] + t * b[1], a[2] + t * b[2]]
 }
@@ -74,7 +76,7 @@ function guidance(x: Vec3, v: Vec3, y: Vec3, w: Vec3, days: number) {
       [z, , ddz] = height(t)
     const c = Math.cos(theta),
       s = Math.sin(theta),
-      g = -mu / (r * r + z * z) ** 1.5
+      g = -mu / threeHalves(r * r + z * z)
     const radial = ddr - r * (o * o + g),
       tangent = 2 * dr * o + r * do2
     lastTime = t
@@ -167,7 +169,7 @@ export function integrate(
 
 // Bound per-offer CPU by steps, not a hard-coded distance to the Sun.
 function stepDays(a: number, b: number) {
-  return Math.min(30, Math.min(a, b) ** 1.5 * 1.5)
+  return Math.min(30, threeHalves(Math.min(a, b)) * 1.5)
 }
 const maxSteps = 2048
 export const distanceTolerance = 2e-6,
@@ -371,7 +373,7 @@ export function freightRoute(
   }
   const budget = fast ? cost(fast.dv, fast.arrive, base) : Infinity
   const start = Math.ceil((day - 0.5) / 90) * 90 + 0.5
-  const transfer = (Math.PI * ((a + b) / 2) ** 1.5) / sqrtMu
+  const transfer = (Math.PI * threeHalves((a + b) / 2)) / sqrtMu
   if (
     transfer > maxSteps * stepDays(a, b) ||
     budget < launchRatio + 0.00085 * transfer + 0.06

@@ -1,3 +1,4 @@
+import { realPower } from '../powers'
 import { systemScope, operatorPremium, toolsAt } from './workstations'
 import { serviceProductivity } from './serviceProductivity'
 import { localClients, remoteClients, type ClientFlow } from './clientServices'
@@ -164,7 +165,7 @@ export function prepareServices(b: Base) {
     const upgrade =
       takeUp *
       available *
-      ((1 + qualityGain[i]) ** proficiency -
+      (realPower(1 + qualityGain[i], proficiency) -
         1 +
         (0.35 * expansion) / (1 + expansion))
     // Above standard, networked systems support richer tasks. Older

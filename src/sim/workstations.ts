@@ -1,3 +1,4 @@
+import { realPower } from '../powers'
 import { efficiencyGrade } from '../data/efficiency'
 import type { Base } from './types'
 
@@ -56,7 +57,7 @@ export function farmLaborRatio(level: ToolLevel) {
 export function operatorPremium(b: Base, name: string, scope: number) {
   if (scope <= 1) return scope
   const grade = efficiencyGrade(b.equipment?.[name]?.levels.automation ?? 1)
-  return grade === 1 ? scope : scope ** (1 / grade)
+  return grade === 1 ? scope : realPower(scope, 1 / grade)
 }
 
 // Networked tools combine tasks. Only the scope above the standard

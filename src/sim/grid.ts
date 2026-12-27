@@ -1,3 +1,4 @@
+import { fourthPower } from '../powers'
 import { orbitalRadius, position, systemOf } from '../orbit/kepler'
 import { moons } from '../data/moons'
 import { clamp } from './core'
@@ -11,10 +12,9 @@ export function irradiance(au: number, cosine = 1) {
 }
 // Surface temperatures are whole Celsius degrees, bounded to 550 K.
 // Avoid two fourth powers per settlement per day without rounding the flux.
-const fourth = Float64Array.from({ length: 551 }, (_, k) => k ** 4)
-const surfaceFourth = Float64Array.from(
-  { length: 551 },
-  (_, k) => Math.max(3, k * 0.72) ** 4,
+const fourth = Float64Array.from({ length: 551 }, (_, k) => fourthPower(k))
+const surfaceFourth = Float64Array.from({ length: 551 }, (_, k) =>
+  fourthPower(Math.max(3, k * 0.72)),
 )
 export function rejection(
   area: number,
@@ -22,7 +22,7 @@ export function rejection(
   emissivity: number,
   sink: number,
 ) {
-  return radiated(area, emissivity, kelvin ** 4 - sink ** 4)
+  return radiated(area, emissivity, fourthPower(kelvin) - fourthPower(sink))
 }
 function radiated(area: number, emissivity: number, difference: number) {
   return Math.max(0, (area * emissivity * 5.670374419e-8 * difference) / 1e6)
@@ -234,8 +234,8 @@ export function dispatchGrid(b: Base, day: number) {
   const kelvin = Math.max(0, Math.min(550, 273 + b.weather.temp))
   const ambient = city
     ? 0
-    : (surfaceFourth[kelvin] ?? Math.max(3, kelvin * 0.72) ** 4)
-  const radiator = fourth[g.temperature] ?? g.temperature ** 4
+    : (surfaceFourth[kelvin] ?? fourthPower(Math.max(3, kelvin * 0.72)))
+  const radiator = fourth[g.temperature] ?? fourthPower(g.temperature)
   g.heatMW =
     radiated(g.area, g.emissivity, radiator - ambient) *
     g.maintenance *

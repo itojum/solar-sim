@@ -1,3 +1,4 @@
+import { threeHalves } from '../powers'
 import elements from './elements.json'
 import { moons, parentOf } from '../data/moons'
 import { orientation, satelliteEpoch } from './satelliteEpoch'
@@ -154,5 +155,5 @@ export function velocity(body: string, day: number): Vec3 {
 export function orbitalPeriod(body: string) {
   if (body === 'moon') return 27.321661
   if (moons[body]) return moons[body].period
-  return (tau * orbitalRadius(body) ** 1.5) / sqrtMu
+  return (tau * threeHalves(orbitalRadius(body))) / sqrtMu
 }

@@ -1,3 +1,4 @@
+import { realPower } from '../powers'
 import { efficiencyGrade } from '../data/efficiency'
 import type { ProductionLine } from './products'
 import type { Plant } from './accounts'
@@ -35,7 +36,7 @@ export function grade(b: Base, i: number, line?: ProductionLine) {
             : 0.23
   const row = (progress[i] ??= [])
   const increment = (row[improvement] ??=
-    (1 + gain) ** (improvement / fields.length) - 1)
+    realPower(1 + gain, improvement / fields.length) - 1)
   const expansion = (line ? line.shop : b.businesses?.[name])?.expansion ?? 0
   const implementation = (1 - b.damage) * (b.maintenancePaid ?? 1)
   const experience =

@@ -1,3 +1,4 @@
+import { realPower } from '../powers'
 import { efficiencyGrade, matchingEfficiency } from '../data/efficiency'
 import { localTech } from './localTech'
 import { services } from './services'
@@ -75,7 +76,7 @@ export function plantSize(name: string) {
   if (!sizes) {
     const raw = names.map((_, k) => {
       const i = k + firstPlant
-      return (normal[i] * products[i].price) ** 0.6
+      return realPower(normal[i] * products[i].price, 0.6)
     })
     let total = 0
     for (let k = firstFactory - firstPlant; k < raw.length; k++) total += raw[k]

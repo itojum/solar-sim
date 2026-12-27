@@ -1,3 +1,4 @@
+import { realPower } from '../powers'
 import { layOutKnowledge } from './shapes'
 import { axes, type Axis } from '../data/values'
 import type { Base, Faction, Tech, Values, World } from './types'
@@ -119,7 +120,7 @@ export function researchTaste(values: Values, t: Tech) {
       trait = axes[axis][values[axis] > 50 ? 'high' : 'low']
     }
   }
-  return { factor: 2 ** lean, trait: lean > 0.2 ? trait : '' }
+  return { factor: realPower(2, lean), trait: lean > 0.2 ? trait : '' }
 }
 // Generation each study has reached, counting the part of it already done.
 const stage: Record<string, number> = {}
@@ -137,7 +138,7 @@ function balance(f: Faction) {
     return n ? stage[n.id] : 6
   })
   const lead = Math.max(...reached)
-  return reached.map((x) => 4 ** Math.max(0, lead - 1 - x))
+  return reached.map((x) => realPower(4, Math.max(0, lead - 1 - x)))
 }
 function priorities(w: World, f: Faction, homes: Base[]) {
   let power = 0,

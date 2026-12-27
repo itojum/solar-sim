@@ -1,3 +1,4 @@
+import { cube } from '../powers'
 import { pantry } from './spoilage'
 import { environments } from '../data/environments'
 import { systemOf, type Route } from '../orbit'
@@ -133,7 +134,7 @@ export function deliveryValue(
     expense = 0
   for (const r of resources) {
     const deficit = shortage(target, r, lead + 90)
-    value += cargo[r] * (0.04 + 2 * deficit + 2 * deficit ** 3)
+    value += cargo[r] * (0.04 + 2 * deficit + 2 * cube(deficit))
     expense += cost[r] * (r === 'fuel' ? 1.65 : r === 'energy' ? 0.5 : 1)
   }
   // Capital is committed through launch waiting and flight. Even fully

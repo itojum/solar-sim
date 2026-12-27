@@ -1,3 +1,4 @@
+import { cube } from '../powers'
 import { voyageIds } from './shipIds'
 import { landSavings } from './baggage'
 import { localTech } from './localTech'
@@ -55,7 +56,7 @@ export function voyageRisk(w: World, s: Ship) {
       exposure +
       hazard +
       0.055 *
-        (s.freighter?.usage?.wear ?? 0) ** 3 *
+        cube(s.freighter?.usage?.wear ?? 0) *
         (2 - (s.freighter?.service?.paid ?? 1))) *
       protection,
     0.18,

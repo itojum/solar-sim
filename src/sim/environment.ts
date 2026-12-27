@@ -1,3 +1,4 @@
+import { realPower } from '../powers'
 import { asteroids } from '../data/asteroids'
 import { environments, type Environment } from '../data/environments'
 import type { TechSource } from './types'
@@ -29,7 +30,10 @@ export function requirements(e: Environment) {
   )
   return {
     // Artificial gravity and anchored structures limit usable housing space.
-    capacityRatio: Math.min(1, Math.max(0.002, e.gravity / 1.2) ** 0.86),
+    capacityRatio: Math.min(
+      1,
+      realPower(Math.max(0.002, e.gravity / 1.2), 0.86),
+    ),
     life,
     terraform,
     mining,

@@ -1,3 +1,4 @@
+import { realPower } from '../powers'
 import { residentialCoverage } from './housing'
 import { ringSeats } from './frontier'
 import { installedTech } from './methods'
@@ -104,12 +105,12 @@ export function housingExpansion(b: Base, f: Faction) {
   const built = b.capacity / limit
   const gravity = b.kind === 'colony' ? conditions[b.bodyId].capacityRatio : 1
   const scale = Math.sqrt(1 + (b.housingProjects ?? 0) * 0.14)
-  const growth = b.kind === 'city' ? 0.035 : 0.23 * gravity ** 0.35
+  const growth = b.kind === 'city' ? 0.035 : 0.23 * realPower(gravity, 0.35)
   // Later projects reach progressively more inaccessible land. More costly
   // civil works buy fewer beds, and construction ends at the physical limit.
   const added = Math.min(
     remaining,
-    Math.ceil((b.capacity * growth * (1 - built) ** 0.8) / scale),
+    Math.ceil((b.capacity * growth * realPower(1 - built, 0.8)) / scale),
   )
   return { added, costFactor: 1 + 1.7 * built * built }
 }
