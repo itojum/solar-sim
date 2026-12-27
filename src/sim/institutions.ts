@@ -252,6 +252,9 @@ export function institutions(w: World, b: Base, f: Faction) {
       (((efficiencyGrade(localTech(b, f).automation) - 1) / 1.5) * units) /
       Math.max(1, school.force * 0.002)
     a.computing = units
+    // Daily flows update the site between plant closings. Debit the same
+    // balance that limited computing above, even when no parts were available.
+    p.stock[2] = b.stock.energy
     for (const i of [2, 24]) {
       const q = units * (i === 2 ? 0.2 : 0.01)
       p.stock[i] = Math.max(0, p.stock[i] - q)
