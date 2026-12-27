@@ -9,6 +9,7 @@ it('keeps clinical treatments local and caches by commissioned generation', () =
   const b = w.bases.b0,
     f = w.factions[b.ownerId],
     gear = b.equipment!
+  const initialMedicine = gear.医療.levels.medicine
   const start = healthTech(b, f)
   f.tech.medicine = 5
   b.habitat!.level = 5
@@ -26,6 +27,6 @@ it('keeps clinical treatments local and caches by commissioned generation', () =
   expect(specialistShare('医療', b)).toBeGreaterThan(prior)
   expect(work()).toBeGreaterThan(output)
   expect(healthTech(structuredClone(b), f)).toBe(advanced)
-  gear.医療.levels.medicine = 1
+  gear.医療.levels.medicine = initialMedicine
   expect(healthTech(b, f)).toBe(hygiene)
 })

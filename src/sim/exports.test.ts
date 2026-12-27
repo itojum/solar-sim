@@ -21,6 +21,9 @@ function pair() {
     if (b === town || !b.plant) continue
     b.plant.stock[copper] = b.plant.target[copper] * 2
   }
+  buyer.plant.target[copper] = 100
+  buyer.plant.used[copper] = 20
+  buyer.plant.made[copper] = 0
   buyer.plant.price[copper] = 40
   buyer.plant.stock[copper] = 0
   return { w, buyer, town }
