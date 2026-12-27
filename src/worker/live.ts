@@ -1,3 +1,4 @@
+import { calendarYear } from '../sim/movementHistory'
 import { baseIndex, regionKey } from '../sim/baseIndex'
 import type { World } from '../sim/types'
 import type { Save } from './types'
@@ -37,6 +38,13 @@ export function incremental(save: Save, from?: Cursor) {
       ? from.samples - 1
       : 0
   const keep = { samples, events: from.events }
+  const h = save.world.movementHistory
+  const first = calendarYear(from.day)
+  const years: NonNullable<World['movementHistory']>['years'] = {}
+  if (h)
+    for (let y = first; y <= calendarYear(save.world.day); y++) {
+      if (h.years[y]) years[y] = h.years[y]
+    }
   return {
     keep,
     save: {
@@ -51,6 +59,7 @@ export function incremental(save: Save, from?: Cursor) {
       series: save.series.slice(samples),
       world: {
         ...save.world,
+        movementHistory: h && { ...h, years },
         chronicle: save.world.chronicle.slice(from.events),
       },
     },
@@ -78,6 +87,13 @@ export function appendSnapshot(
     series: existing.series.slice(0, keep.samples).concat(save.series),
     world: {
       ...save.world,
+      movementHistory: save.world.movementHistory && {
+        ...save.world.movementHistory,
+        years: {
+          ...existing.world.movementHistory?.years,
+          ...save.world.movementHistory.years,
+        },
+      },
       chronicle: existing.world.chronicle
         .slice(0, keep.events)
         .concat(save.world.chronicle),

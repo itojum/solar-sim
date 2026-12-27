@@ -86,6 +86,7 @@ function initialize(seed: number, cold: boolean, randomNations = false): World {
     people: {},
     relations: {},
     chronicle: [],
+    movementHistory: { since: START_DAY, aboard: {}, years: {} },
     wars: [],
     flows: {},
     commands: [],

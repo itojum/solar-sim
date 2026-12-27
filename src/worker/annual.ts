@@ -1,9 +1,9 @@
+import { calendarYear } from '../sim/movementHistory'
 import { START_DAY, YEAR } from '../sim/core'
 import type { ResearchPoint } from '../sim/researchHistory'
 import type { Sample } from './types'
 
-export const calendarYear = (day: number) =>
-  new Date(946728000000 + day * 86400000).getUTCFullYear()
+export { calendarYear }
 const period = 30 / YEAR
 
 // Flows belong to the calendar year of settlement. Only annualised monetary

@@ -1,3 +1,4 @@
+import { endMigration } from './movementHistory'
 import { voyageIds } from './shipIds'
 import { landSavings } from './baggage'
 import { localTech } from './localTech'
@@ -63,6 +64,7 @@ export function voyageRisk(w: World, s: Ship) {
   )
 }
 function loseShip(w: World, s: Ship) {
+  endMigration(w, s)
   reportLoss(w, s)
   const r = s.route!
   const home = s.originId ? w.bases[s.originId] : undefined

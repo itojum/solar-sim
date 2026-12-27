@@ -6,6 +6,7 @@ import { creditAmount } from './credits'
 import { gdpSnapshot } from '../sim/accounts'
 import { Health } from './Health'
 import { Services } from './Services'
+import { MovementReport } from './MovementReport'
 import { ResearchHistory } from './ResearchHistory'
 import { GraphEvents } from './GraphEvents'
 import { Chronicle } from './Chronicle'
@@ -623,6 +624,17 @@ function Statistics({
                         <ResearchHistory
                           key={page}
                           population={page === '人口動態'}
+                          migration={
+                            page === '人口動態' && (
+                              <MovementReport
+                                key={years}
+                                w={w}
+                                scope={global ? 'world' : scope}
+                                id={id}
+                                years={years}
+                              />
+                            )
+                          }
                           health={page === '医療・健康推移'}
                           save={period}
                           scope={global ? 'world' : scope}

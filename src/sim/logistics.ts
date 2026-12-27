@@ -1,3 +1,4 @@
+import { boardMigrants, endMigration } from './movementHistory'
 import { continueDelivery } from './secondPort'
 import { regionOf } from '../data/regions'
 import { addShip, shipIds } from './shipIds'
@@ -222,6 +223,7 @@ export function buildRing(w: World, f: Faction, homes: Base[]) {
     ship.readyDay = expedition.ready
     ship.purpose = '回転居住区の建設'
     ship.passengers = crew
+    boardMigrants(w, ship)
     ship.cargo = expedition.cargo
     ship.kit = expedition.kit
     ship.colonyChance = expedition.colonyChance
@@ -424,6 +426,7 @@ export function expand(w: World, f: Faction, homes: Base[]) {
       ship.readyDay = expedition.ready
       ship.purpose = purpose
       ship.passengers = passengers
+      boardMigrants(w, ship)
       ship.cargo = expedition.cargo
       ship.kit = expedition.kit
       if (expedition.repairCargo) ship.repairCargo = expedition.repairCargo
@@ -633,12 +636,13 @@ export function resupply(w: World, b: Base) {
 }
 
 function settle(w: World, s: Ship, route: Route) {
-  if (landingFailed(w, s, route)) return
+  if (landingFailed(w, s, route)) return endMigration(w, s)
   const f = w.factions[s.ownerId]
   const existing = s.targetId ? w.bases[s.targetId] : undefined
   if (existing) {
     const reopening = existing.status === 'abandoned'
     if (reopening) revive(w, existing)
+    endMigration(w, s, existing)
     existing.population += s.passengers
     if (s.passengers) census(existing).incoming += s.passengers
     landSkills(w, existing, s)
@@ -680,6 +684,7 @@ function settle(w: World, s: Ship, route: Route) {
     s.ring,
     s.foundingTech,
   )
+  endMigration(w, s, b)
   landSkills(w, b, s, true)
   if (s.kit) b.kit = s.kit
   if (s.core) b.grid!.nuclear += s.core

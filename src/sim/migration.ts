@@ -1,3 +1,4 @@
+import { directMigration } from './movementHistory'
 import { moveFundUnits } from './baggage'
 import { foodCover } from './spoilage'
 import { consumerIndex } from './cpi'
@@ -163,6 +164,7 @@ export function move(w: World, a: Base, b: Base, n: number) {
       moveFundUnits(src, dst, fraction)
     }
   }
+  directMigration(w, a, b, n)
   a.population -= n
   b.population += n
   if (a.demography) a.demography.outgoing += n

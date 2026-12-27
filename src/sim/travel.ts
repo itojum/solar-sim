@@ -1,3 +1,4 @@
+import { boardMigrants, endMigration } from './movementHistory'
 import { shipGroups, shipIds } from './shipIds'
 import { pantry } from './spoilage'
 import { boardSavings, landSavings } from './baggage'
@@ -176,6 +177,7 @@ export function bookTrip(
   if (back) ship.returnRoute = back
   boardSkills(origin, ship)
   origin.population -= n
+  if (!tourist) boardMigrants(w, ship)
   if (!tourist && origin.demography) origin.demography.outgoing += n
   residentsChanged(origin, owner)
   return ship
@@ -190,6 +192,7 @@ function disembark(w: World, s: Ship, b: Base, leg = 0) {
   const home = w.bases[s.originId!]
   if (s.berths && home?.liners)
     home.liners.away.push({ day: w.day + leg, seats: s.berths })
+  endMigration(w, s, b)
   b.population += s.passengers
   if (
     b.demography &&
@@ -366,6 +369,7 @@ export function evacuate(w: World, origin: Base) {
   s.passengers = n
   s.travel = 'migration'
   s.evacuation = true
+  boardMigrants(w, s)
   s.name = s.name.replace('輸送船', '避難船')
   boardSavings(origin, s)
   origin.escapeSeats = (origin.escapeSeats ?? Math.floor(origin.population)) - n
