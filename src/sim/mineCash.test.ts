@@ -6,6 +6,7 @@ import {
   fundUntilPayment,
   withLoanIndex,
   repayCargo,
+  turnoverLimit,
 } from './credit'
 import { START_DAY } from './core'
 import { economy } from './economy'
@@ -378,4 +379,96 @@ it('protects wages and never collects more than cash or principal', () => {
   expect(x.advanced).toBeUndefined()
   expect(bank.cash).toBe(1e6)
   expect(x.reserves).toBe(750)
+})
+
+function waitingMine() {
+  const t = voyage(60)
+  const { w, x, b, ledger } = t
+  w.ships = {}
+  ledger.transit[copper] = ledger.aboard[copper] = 0
+  ledger.quantity[copper] = b.plant.stock[copper] = 10
+  b.plant.price[copper] = 4
+  b.plant.inquiries![copper] = 5
+  x.turnoverTrend = 150
+  x.earningsTrend = 12
+  return t
+}
+
+it('bridges loading and transit on past sales without booking a sale', () => {
+  const { w, b, x, bank, draw } = waitingMine()
+  const before = x.revenue
+  expect(paymentPlan(w).get(b)?.get(copper)?.days).toBe(180)
+  draw()
+  draw()
+  expect(x.advanced).toBe(20 + 3 * 150)
+  expect(x.reserves).toBe(490)
+  expect(x.revenue).toBe(before)
+  expect(bank.loans).toBe(470)
+  expect(bank.book).toHaveLength(1)
+  expect(bank.cash).toBe(1e6 - 470)
+})
+
+it('uses the next sailing and recorded trip to limit a speculative draw', () => {
+  const { w, b, x, draw } = waitingMine()
+  w.lines = {
+    line: {
+      from: b.id,
+      to: 'b1',
+      item: copper,
+      start: w.day - 90,
+      last: w.day - 30,
+      interval: 60,
+      quantity: 10,
+      trips: 2,
+      profit: 1,
+      misses: 0,
+      cycle: 120,
+      next: w.day + 30,
+      seller: b.ownerId,
+      buyer: w.bases.b1.ownerId,
+    },
+  }
+  draw()
+  expect(x.advanced).toBe(280)
+  expect(x.reserves).toBe(300)
+})
+
+it('reduces credit with losses and arrears and excludes impaired borrowers', () => {
+  const { x, draw } = waitingMine()
+  expect(turnoverLimit(x)).toBe(450)
+  x.losses = 3
+  expect(turnoverLimit(x)).toBe(150)
+  x.delinquent = 1
+  expect(turnoverLimit(x)).toBe(75)
+  x.delinquent = 3
+  draw()
+  expect(x.advanced).toBeUndefined()
+  x.delinquent = 0
+  x.losses = 9
+  expect(turnoverLimit(x)).toBe(0)
+  x.losses = 0
+  x.badDebt = 10
+  draw()
+  expect(x.advanced).toBeUndefined()
+})
+
+it('requires actual export exposure, a sales history and a solvent lender', () => {
+  const { b, f, x, bank, draw, ledger } = waitingMine()
+  x.turnoverTrend = undefined
+  draw()
+  expect(x.advanced).toBeUndefined()
+  x.turnoverTrend = 150
+  bank.crisis = true
+  draw()
+  expect(x.advanced).toBeUndefined()
+  bank.crisis = false
+  ledger.quantity[copper] = 0
+  draw()
+  advanceCargo(b, f, mine, x, 0)
+  expect(x.advanced).toBeUndefined()
+  ledger.quantity[copper] = 10
+  b.plant.inquiries![copper] = 0
+  draw()
+  advanceCargo(b, f, mine, x, 0)
+  expect(bank.loans).toBe(0)
 })

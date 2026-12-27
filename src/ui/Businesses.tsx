@@ -1,3 +1,4 @@
+import { turnoverLimit } from '../sim/credit'
 import { pitShare } from '../sim/pitLines'
 import { dockHeld, dockTarget } from '../sim/dockParts'
 import { employmentProtected, specialistShare } from '../sim/employment'
@@ -242,6 +243,7 @@ export function BusinessDetail({
   const yard = name === '造船所'
   const inputs = new Set<number>()
   const outputs = factoryItems(name)
+  const credit = e && outputs.length ? turnoverLimit(e) : 0
   const summary = industrySummary(b, world.factions[b.ownerId])
   const wage = e?.jobs === 0 ? undefined : e?.wage
   const afterTax = e?.tax != null ? e.profit - e.tax : undefined
@@ -449,6 +451,15 @@ export function BusinessDetail({
         </div>
       </div>
       <div className="bizStaff">
+        {credit > 0 && (
+          <span>
+            <Term
+              name="輸出向け信用枠の上限"
+              tip="月間売上の移動平均と採算・滞納状況から算出する無担保分の上限です。出荷待ちの自社在庫や輸送中の積荷などがあるときに使えます。実際の追加借入額は、既存の借入残高や銀行の貸出余力にも左右されます。"
+            />{' '}
+            <b>{money(credit)}</b>
+          </span>
+        )}
         {!!e?.advanced && (
           <span>
             <Term
