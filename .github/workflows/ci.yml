@@ -39,3 +39,19 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm test -- --project='!unit'
+
+  reproducibility:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: echo "NODE22=$(node -p 'process.execPath')" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: node scripts/runtime-history.mjs "$NODE22"

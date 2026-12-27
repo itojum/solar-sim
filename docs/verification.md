@@ -123,14 +123,15 @@ gh api -X POST repos/itojum/solar-sim/actions/workflows/bench.yml/dispatches \
 
 ### 自動実行（CI）
 
-PRを作ったときと、PRのあるブランチにpushしたときに、GitHub Actionsが次の2つのジョブを並列に実行する（`.github/workflows/ci.yml`、Node.js 22）。
+PRを作ったときと、PRのあるブランチにpushしたときに、GitHub Actionsが次の3つのジョブを並列に実行する（`.github/workflows/ci.yml`、通常はNode.js 22）。
 
 | ジョブ | 内容 |
 |---|---|
 | `check` | `npm run lint`、`npm run build`、軽い試験（`vitest.config.ts` の `unit`） |
 | `history` | `unit` 以外の試験。数年から数十年を進める重い試験（`history` に列挙したファイル）と、モックを使うため分離して実行する試験（`isolated`） |
+| `reproducibility` | Node.js 22と24で同一ビルドの世界を比較する（[検証方法](node-reproducibility.md)） |
 
-2つを合わせると `npm test` の全件になる。手元の `npm test` はこれまでどおり全件を実行する。長く進行する試験ファイルを加えたら、`history` に追加する。
+`check` と `history` を合わせると `npm test` の全件になる。手元の `npm test` はこれまでどおり全件を実行する。長く進行する試験ファイルを加えたら、`history` に追加する。
 
 同じPRに続けてpushすると、古い実行を止める。`npm run simulate` は含まないので、計算を変えたときは手元で実行する。lintは警告だけでは失敗しない。配信用のCloudflareのビルドとは別に動く。
 
