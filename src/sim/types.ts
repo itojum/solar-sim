@@ -208,6 +208,7 @@ export type Base = {
   grid?: import('./grid').Grid
   works?: import('./projects').Works
   climate?: import('./projects').Climate
+  occupations?: import('./occupations').OccupationBook
   academy?: import('./labs').Academy
   equipment?: Record<string, import('./methods').Equipment>
   methodHistory?: Record<string, number[]>

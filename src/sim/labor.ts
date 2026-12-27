@@ -1,3 +1,4 @@
+import { operatorShare, desk } from './occupations'
 import { efficiencyGrade, efficiencyLabel } from '../data/efficiency'
 import { plantLines } from './pitLines'
 import { consumerIndex } from './cpi'
@@ -79,6 +80,7 @@ function vacancies(b: Base, name: string, automation: number) {
   return scale * value * 1.55
 }
 type Bid = {
+  office: boolean
   shiftWage?: number
   shareRequired: number
   credential: number
@@ -234,11 +236,28 @@ function matchOffers(bids: Bid[]) {
 
 // Completed courses from the previous close only. Reclassify rather than
 // creating labour. One credential needs repeated education service units.
-export function retrain(b: Base) {
+function courseSeats(b: Base) {
+  const m = b.serviceMarket?.['教育・職業訓練']
+  if (!m?.served || !b.labor?.unemployed) return 0
+  const courses =
+    (m.served - m.remoteIn) * (m.quality ?? 1) +
+    (m.importedTraining ?? m.remoteIn)
+  return Math.min(b.labor.unemployed * 0.025, courses * 0.00055)
+}
+export function accumulateTraining(b: Base, due: boolean) {
+  const o = b.occupations
+  if (!o) return
+  o.graduates = 0
+  o.coursePlaces += courseSeats(b)
+  if (due) {
+    retrain(b, o.coursePlaces)
+    o.coursePlaces = 0
+  }
+}
+export function retrain(b: Base, places = courseSeats(b)) {
   const l = b.labor,
-    a = b.academy,
-    m = b.serviceMarket?.['教育・職業訓練']
-  if (!l?.unemployed || !a || !m?.served || !b.businesses) return
+    a = b.academy
+  if (!l?.unemployed || !a || !(places > 0) || !b.businesses) return
   let need = 0,
     technical = 0
   for (const name in b.businesses) {
@@ -251,16 +270,15 @@ export function retrain(b: Base) {
     )
     if (!gap) continue
     need += gap * specialistShare(name, b)
-    if (!isService(name))
+    if (!isService(name)) {
+      const level = methodAutomation(b, name, 1)
       technical +=
-        (gap * (efficiencyGrade(methodAutomation(b, name, 1)) - 1)) / 20
+        gap *
+        Math.max(operatorShare(name, level), (efficiencyGrade(level) - 1) / 20)
+    }
   }
   if (!need && !technical) return
-  const courses =
-    (m.served - m.remoteIn) * (m.quality ?? 1) +
-    (m.importedTraining ?? m.remoteIn)
-  const seats =
-    Math.min(l.unemployed * 0.025, courses * 0.00055) + (a.retraining ?? 0)
+  const seats = Math.min(l.unemployed, places + (a.retraining ?? 0))
   a.retraining = seats - Math.floor(seats)
   const graduate = Math.min(a.skilled, Math.ceil(need), Math.floor(seats))
   const general = Math.min(
@@ -270,6 +288,7 @@ export function retrain(b: Base) {
   )
   a.skilled += general - graduate
   a.engineers += graduate
+  if (b.occupations) b.occupations.graduates = general + graduate
 }
 // A plant without hands makes nothing, so its books show a loss and it could
 // never offer the wage that would bring them back. With money to pay the first
@@ -573,8 +592,12 @@ export function recruit(b: Base, automation: number) {
     kept += x.workers
 
     const shareRequired = specialistShare(name, b)
-    const qualification = service ? 0 : level - 1
+    const qualification =
+      service || school
+        ? 0
+        : Math.max(level - 1, 20 * operatorShare(name, level))
     const bid: Bid = {
+      office: desk.has(name),
       shiftWage:
         protectedJobs && industrial && (x.losses >= 3 || arrears)
           ? target
@@ -583,7 +606,10 @@ export function recruit(b: Base, automation: number) {
       school,
       shareRequired,
       qualification,
-      credential: Math.max(shareRequired, qualification / 160),
+      credential: Math.max(
+        shareRequired,
+        ((level - 1) / 160) * Number(!service && !school),
+      ),
       training: qualification / 20,
       shop: x,
       left: willing,
@@ -638,7 +664,7 @@ export function recruit(b: Base, automation: number) {
     if (bid.school) scientists -= assigned
     else engineers -= assigned
     const trained = Math.min(
-      Math.floor(assigned / ratio + 1e-8),
+      ratio ? Math.floor(assigned / ratio + 1e-8) : bid.retained,
       bid.qualification
         ? Math.floor((skilled * 20 + 19) / bid.qualification)
         : bid.retained,
@@ -663,7 +689,9 @@ export function recruit(b: Base, automation: number) {
     }
     const pool = bid.school ? scientists : engineers
     const current = Math.ceil(bid.retained * ratio)
-    const max = Math.floor((current + Math.max(0, pool)) / ratio + 1e-8)
+    const max = ratio
+      ? Math.floor((current + Math.max(0, pool)) / ratio + 1e-8)
+      : force
     bid.left = Math.max(
       0,
       Math.min(
@@ -679,6 +707,23 @@ export function recruit(b: Base, automation: number) {
     else engineers -= extra
     skilled -= Math.floor((bid.left * bid.qualification) / 20)
   }
+  // Clerical posts compete for general secondary graduates. Professional
+  // seats were reserved above and do not draw from this pool a second time.
+  let secondary = Math.floor(
+    Math.max(
+      0,
+      force - (a?.skilled ?? 0) - (a?.scientists ?? 0) - (a?.engineers ?? 0),
+    ) * (b.occupations?.secondary ?? 0.65),
+  )
+  for (const bid of bids)
+    if (bid.office)
+      secondary -= Math.floor(bid.retained * (1 - bid.shareRequired))
+  for (const bid of bids)
+    if (bid.office && bid.left) {
+      const ratio = 1 - bid.shareRequired
+      bid.left = Math.min(bid.left, Math.floor(Math.max(0, secondary) / ratio))
+      secondary -= Math.floor(bid.left * ratio)
+    }
   // A separation during this review takes one matching round. Direct
   // employer-to-employer moves already have a destination.
   const searching = Math.max(0, Math.min(force, prev?.employed ?? 0) - kept)

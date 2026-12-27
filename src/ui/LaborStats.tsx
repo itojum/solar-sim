@@ -1,3 +1,4 @@
+import { OccupationPanel, OccupationHistory } from './OccupationPanel'
 import { Note } from './Note'
 import { HouseholdPanel } from './HouseholdPanel'
 import { useMemo, useState } from 'react'
@@ -233,6 +234,7 @@ export function LaborStats({ save, bases, id, part }: Props) {
           )}
         </Part>
       )}
+      {part !== 'statistics' && <OccupationPanel bases={bases} rate={rate} />}
       {part !== 'statistics' && (
         <Part name="家計">
           {bases.some((b) => b.households && !b.unmanned) ? (
@@ -262,6 +264,7 @@ export function LaborStats({ save, bases, id, part }: Props) {
           <LaborChart points={points} group={group} key={view} />
         </section>
       )}
+      {part !== 'detail' && <OccupationHistory series={series} id={id} />}
       {part !== 'detail' && (
         <Note>
           平均月給は年内の給与総額を各決算の給与受取人数の合計で割った金額です。手取りは所得税と医療保険料を差し引いた額です。給与受取人数の記録がないときは雇用者数を使います。

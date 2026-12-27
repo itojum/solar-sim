@@ -32,6 +32,7 @@ export type Sample = {
   cpi?: Record<string, number>
   closing?: boolean
   trade?: Record<string, [number, number]>
+  occupations?: Record<string, number[]>
   labor?: Record<
     string,
     [number, number, number, number, number?, number?, number?, number?]

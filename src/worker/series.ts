@@ -6,6 +6,7 @@ import { START_DAY, resources } from '../sim/core'
 import { cpiSnapshot } from '../sim/cpi'
 import { stats } from '../sim/economy'
 import { freight } from '../sim/freight'
+import { occupationSnapshot } from '../sim/occupations'
 import { laborSnapshot } from '../sim/labor'
 import { industrySnapshot } from '../sim/nationalAccounts'
 import { regionalSnapshot } from '../sim/regionalStats'
@@ -30,6 +31,7 @@ export function recordSample(w: World, series: Sample[], after = false) {
     gdp: gdpSnapshot(w),
     realGdp: gdpSnapshot(w, 'real'),
     fiscal: fiscalSnapshot(w),
+    occupations: closing ? occupationSnapshot(w) : undefined,
     labor: laborSnapshot(w),
     research: closing ? researchSnapshot(w) : undefined,
     trade: closing ? tradeSnapshot(w) : undefined,

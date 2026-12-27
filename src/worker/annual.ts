@@ -150,6 +150,7 @@ export function annualSeries(series: Sample[], today: number) {
         realGdp: undefined,
         regions: undefined,
         fiscal: undefined,
+        occupations: undefined,
         labor: undefined,
         research: undefined,
       })

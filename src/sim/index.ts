@@ -1,3 +1,4 @@
+import { closeOccupations } from './occupations'
 import { planOffice } from './merchantOffice'
 import { groundArrivals } from './ground'
 import { baseIndex } from './baseIndex'
@@ -151,6 +152,7 @@ function initialize(seed: number, cold: boolean, randomNations = false): World {
     f.project = selectProject(w, f, homes)
   }
   calibrateOpening(w, cold ? step : undefined)
+  for (const b of Object.values(w.bases)) closeOccupations(b)
   return w
 }
 
