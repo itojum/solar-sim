@@ -213,6 +213,8 @@ export type Base = {
   incomeRate?: number
   publicPay?: number
   pension?: number
+  // Statistical conversion of domestic output, fixed at founding.
+  regionalValuation?: number
   // Cash position of the site's importers, negative while goods are unsold.
   merchants?: number
   transfer?: number

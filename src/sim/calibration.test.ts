@@ -1,3 +1,4 @@
+import { coveredGdp, regionalGdp } from '../data/regionalGdp'
 import { layOutWorld } from './shapes'
 import { expect, it } from 'vitest'
 import { gdpSnapshot } from './accounts'
@@ -68,4 +69,30 @@ it('derives the factor for legacy saves by seed without revaluing their economy'
   restoreCalibration(w, () => {
     throw new Error('recomputed stored rate')
   })
+})
+
+it.each([2026, 0])(
+  'values the ten opening regions on the same annual basis (%i)',
+  (seed) => {
+    const w = createWorld(seed)
+    for (let month = 0; month <= 1; month++) {
+      for (const f of Object.values(w.factions)) {
+        const goal = (regionalGdp[f.region!] / coveredGdp) * EARTH_GDP_2026_USD
+        const ratio = (f.accounts!.gdp * w.usdPerCr!) / goal
+        if (!month) expect(ratio).toBeCloseTo(1, 10)
+        else {
+          expect(ratio).toBeGreaterThan(0.7)
+          expect(ratio).toBeLessThan(1.3)
+        }
+      }
+      if (!month) for (let i = 0; i < 30; i++) step(w)
+    }
+  },
+)
+it('leaves random countries on the common price basis', () => {
+  expect(
+    Object.values(createWorld(0, true).bases).every(
+      (b) => b.regionalValuation === undefined,
+    ),
+  ).toBe(true)
 })

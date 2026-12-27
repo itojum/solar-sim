@@ -1,3 +1,4 @@
+import { regionalGdp, coveredGdp } from '../data/regionalGdp'
 import { groundArrivals } from './ground'
 import { dockHeld } from './dockParts'
 import { operateFacilities } from './facilities'
@@ -116,6 +117,33 @@ export function calibrateOpening(w: World, coldStep?: (w: World) => void) {
       for (const key of fields) sum[key] = sum[key]! + (a[key] ?? 0) / 12
       if (a.sectors)
         for (let i = 0; i < 12; i++) sum.sectors![i] += a.sectors[i] / 12
+    }
+  }
+  // Only the regional scenario has a complete partition of the benchmark.
+  const nations = Object.values(w.factions)
+  if (
+    nations.length === Object.keys(regionalGdp).length &&
+    new Set(nations.map((f) => f.region)).size === nations.length &&
+    nations.every((f) => f.region)
+  ) {
+    const earth = Object.values(sums).reduce((n, a) => n + a.gdp, 0)
+    for (const f of nations) {
+      const homes = sites.filter((b) => b.ownerId === f.id)
+      const goal = (earth * regionalGdp[f.region!]) / coveredGdp
+      const margin = (a: Accounts) =>
+        (a.tradeOutput ?? 0) - (a.tradeInputs ?? 0)
+      const trade = homes.reduce((n, b) => n + margin(sums[b.id]), 0)
+      const domestic = homes.reduce((n, b) => n + sums[b.id].gdp, 0) - trade
+      const factor = (goal - trade) / domestic
+      if (!(factor > 0 && Number.isFinite(factor)))
+        throw Error('地域の初期GDPが不正です')
+      for (const b of homes) {
+        w.bases[b.id].regionalValuation = factor
+        const a = sums[b.id]
+        a.gross += (factor - 1) * (a.gross - (a.tradeOutput ?? 0))
+        a.intermediate += (factor - 1) * (a.intermediate - (a.tradeInputs ?? 0))
+        a.gdp = a.gross - a.intermediate
+      }
     }
   }
   const total = sim.bodyAccounts!.earth

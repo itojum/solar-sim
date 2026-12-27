@@ -42,6 +42,7 @@ const HH = 0,
 function ledger() {
   return {
     payments: Array<number>(36).fill(0),
+    valuation: 0,
     operating: 0,
     commercial: 0,
     payroll: 0,
@@ -149,6 +150,7 @@ export function reconcile(w: World, prices: ReturnType<typeof realPrices>) {
         const m = b.serviceMarket[name]
         output += (m.served - m.remoteIn) * m.price + m.remoteIncome
       }
+    d.valuation += output * annual * ((b.regionalValuation ?? 1) - 1)
     d.operating += output * annual
     const country = (f.sectors ??= zeros()),
       planet = (body.sectors ??= zeros())
@@ -198,7 +200,7 @@ export function auditBudgets(w: World) {
     // prices. Never count subsidies as sales or a loan as final expenditure.
     const taxes = g.consumption + a.customs
     d.market = a.gdp + taxes
-    d.income = m[FIRM * 6 + HH] + d.surplus + d.wear + taxes
+    d.income = m[FIRM * 6 + HH] + d.surplus + d.wear + taxes + d.valuation
     d.expenditure =
       m[HH * 6 + FIRM] +
       m[CAP * 6 + FIRM] +
@@ -207,7 +209,8 @@ export function auditBudgets(w: World) {
       m[ROW * 6 + FIRM] -
       m[FIRM * 6 + ROW] +
       taxes +
-      d.receivables
+      d.receivables +
+      d.valuation
     d.incomeGap = d.income - d.market
     d.expenseGap = d.expenditure - d.market
   }
