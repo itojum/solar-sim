@@ -1,5 +1,5 @@
 import { relationKey } from './core'
-import { serviceOrders } from './services'
+import { reviewServices, serviceOrders, supplies } from './services'
 import { businessDebt, openBank } from './credit'
 import { serviceProductivity } from './serviceProductivity'
 import { expect, it } from 'vitest'
@@ -189,4 +189,68 @@ it('charges only the local business for outstanding loan servicing and funds sof
   settleClients(b, book)
   expect(m.clients!.softwarePaid).toBeCloseTo(m.clients!.softwareBudget! / 2)
   expect(loan.balance).toBe(3000)
+})
+
+it.each([100, 120])(
+  'settles prepaid services once before taxes and loss decisions at revenue %i',
+  (revenue) => {
+    const b = createWorld(0).bases.b0
+    const shop = b.businesses!.医療
+    b.businesses = { 医療: shop }
+    Object.assign(shop, {
+      reserves: 200,
+      payroll: 87,
+      workers: 1,
+      losses: 2,
+      state: '稼働',
+      newHire: false,
+      turnoverTrend: 1000,
+      earningsTrend: 0,
+      arrears: 0,
+      stockChange: 0,
+      subsidy: 0,
+    })
+    const book = reserveClients(b)!
+    const bank = b.serviceMarket!['金融・保険'].clients!
+    bank.bought = 5
+    expect(bank.budget).toBeGreaterThanOrEqual(5)
+    b.businessOffice = undefined
+    Object.assign(b.serviceMarket!.医療, {
+      served: revenue,
+      price: 1,
+      orders: revenue,
+      remoteIn: 0,
+      remoteIncome: 0,
+    })
+    settleClients(b, book, true)
+    reviewServices(b, true)
+    const net = revenue * (1 - supplies) - 87 - 5
+    expect(shop.profit).toBeCloseTo(net)
+    expect(shop.reserves).toBeCloseTo(200 + net - 0.2 * Math.max(0, net))
+    expect(shop.earningsTrend).toBeCloseTo(net * 0.15)
+    expect(shop.losses).toBe(net < 0 ? 3 : 0)
+  },
+)
+
+it('returns only excess withholding when a closed production ledger crosses into loss', () => {
+  const b = createWorld(0).bases.b0
+  const shop = b.businesses!.製鋼所
+  b.businesses = { 製鋼所: shop }
+  Object.assign(shop, {
+    reserves: 200,
+    payroll: 80,
+    workers: 1,
+    state: '稼働',
+    newHire: false,
+    turnoverTrend: 1000,
+    profit: 3,
+    earningsTrend: 3,
+  })
+  const book = reserveClients(b)!
+  b.serviceMarket!['金融・保険'].clients!.bought = 5
+  b.businessOffice = undefined
+  settleClients(b, book, true)
+  expect(shop.profit).toBeCloseTo(-2)
+  expect(shop.reserves).toBeCloseTo(200 - 5 + 0.6)
+  expect(shop.earningsTrend).toBeCloseTo(3 - 0.15 * 5)
 })
