@@ -1,3 +1,4 @@
+import { endMigration } from './movementHistory'
 import { cancelOrders } from './recall'
 import { invalidateBases } from './baseIndex'
 import { equipColony } from './localTech'
@@ -260,6 +261,7 @@ export function renewBookings(w: World) {
             )
         const port = origin ?? w.bases[owner.capitalId]
         if (s.passengers && port.status === 'abandoned') revive(w, port)
+        endMigration(w, s, port)
         port.population += s.passengers
         landSkills(w, port, s)
         refresh(port, w.factions[port.ownerId])

@@ -1,5 +1,5 @@
 import { NationalPopulation } from './NationalPopulation'
-import { useState, useMemo } from 'react'
+import { useState, useMemo, type ReactNode } from 'react'
 import { LineChart } from './LineChart'
 import { MetricPicker } from './MetricPicker'
 import type { Save } from '../worker/types'
@@ -69,33 +69,49 @@ const worldwide = (labels: string[]) =>
 type HistoryProps = {
   health?: boolean
   population?: boolean
+  migration?: ReactNode
   save: Save
   scope: string
   id: string
 }
 export function ResearchHistory(props: HistoryProps) {
-  const [compare, setCompare] = useState(false)
-  if (!props.population || props.scope !== 'world')
+  const [tab, setTab] = useState('推移')
+  const world = props.scope === 'world'
+  if (!props.population || (!props.migration && !world))
     return <MetricHistory {...props} />
   return (
     <div className="rs">
       <nav>
-        <button aria-pressed={!compare} onClick={() => setCompare(false)}>
-          世界全体
+        <button aria-pressed={tab === '推移'} onClick={() => setTab('推移')}>
+          {world ? '世界全体' : '人口推移'}
         </button>
-        <button aria-pressed={compare} onClick={() => setCompare(true)}>
-          国別比較
-        </button>
-        <a
-          className="sampleReport"
-          target="_blank"
-          rel="noopener"
-          href="/reports/population36.html"
-        >
-          死亡率改定前後の人口推移 ↗
-        </a>
+        {props.migration && (
+          <button aria-pressed={tab === '移住'} onClick={() => setTab('移住')}>
+            移住統計
+          </button>
+        )}
+        {world && (
+          <>
+            <button
+              aria-pressed={tab === '比較'}
+              onClick={() => setTab('比較')}
+            >
+              国別比較
+            </button>
+            <a
+              className="sampleReport"
+              target="_blank"
+              rel="noopener"
+              href="/reports/population36.html"
+            >
+              死亡率改定前後の人口推移 ↗
+            </a>
+          </>
+        )}
       </nav>
-      {compare ? (
+      {tab === '移住' ? (
+        props.migration
+      ) : tab === '比較' ? (
         <NationalPopulation save={props.save} />
       ) : (
         <MetricHistory {...props} />

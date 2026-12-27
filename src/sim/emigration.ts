@@ -1,3 +1,4 @@
+import { boardMigrants } from './movementHistory'
 import { clamp, resources } from './core'
 import { usableCapacity } from './habitat'
 import { recruitment } from './immigration'
@@ -203,6 +204,7 @@ function sail(
     ship.purpose = '民間の移民航路'
     ship.travel = 'migration'
     ship.passengers = n
+    boardMigrants(w, ship)
     ship.berths = n * Math.max(0, 1 - worn)
     ship.fare = fare / n
     ship.fareShares = shares

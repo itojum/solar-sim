@@ -532,6 +532,7 @@ export type World = {
     imports: Record<string, TradeTotal>
     exports: Record<string, TradeTotal>
   }
+  movementHistory?: import('./movementHistory').MovementHistory
   freightHistory?: import('./freightHistory').FreightLeg[]
   usdPerCr?: number
   bodyAccounts?: Record<string, Accounts>

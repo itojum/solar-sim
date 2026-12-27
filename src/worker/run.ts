@@ -1,3 +1,4 @@
+import { beginMovements } from '../sim/movementHistory'
 import { larder } from '../sim/spoilage'
 import { liveTail } from './history'
 import { pathSender } from './flightPaths'
@@ -134,6 +135,7 @@ function frame(reset = false) {
     agreements: undefined,
     tradeRecord: undefined,
     freightHistory: undefined,
+    movementHistory: undefined,
     unposted: undefined,
     bases: Object.fromEntries(
       Object.entries(w.bases).map(([k, b]) => [
@@ -248,6 +250,7 @@ function begin(seed: number, save?: Save, randomNations = false) {
   w = save?.world ?? createWorld(seed, randomNations)
   if (save) {
     layOutWorld(w)
+    beginMovements(w)
     // Legacy points predate newly introduced technologies. Every
     // historical faction starts with one level per newly added field.
     const fields =
