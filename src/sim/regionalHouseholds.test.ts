@@ -117,6 +117,12 @@ it('keeps local care shortfalls visible within a shared budget', () => {
     }
   }
   b.serviceMarket!.医療.served = 0
+  // Keep essentials funded so a zero household budget cannot mask care.
+  market.plant!.essentialPaid = market.plant!.household = sum(
+    market,
+    'essential',
+  )
+  a.plant!.household = b.plant!.household = market.plant!.household / 2
   settleRegionalHouseholds(market, sites)
   expect(a.households!.serviceCoverage).toBe(1)
   expect(b.households!.serviceCoverage).toBeLessThan(2 / 3)
