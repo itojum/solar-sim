@@ -16,6 +16,19 @@ const root = resolve('.')
 // 各印は一つの文かループ本体の先頭を表す。コードが変われば黙って0にせず失敗する。
 // 供給元と買い手があるとき、国外同士と地球内の内数、国の有向組の種類も記録する。
 const hooks = {
+  regionalProduction: [
+    [
+      'const population = sites.reduce((n, b) => n + b.population, 0)',
+      'districtClosings',
+    ],
+    [
+      [
+        'function newDistrict(sites: Base[]): District {',
+        'export function openDistrict(sites: Base[]): District {',
+      ],
+      'newDistricts',
+    ],
+  ],
   portQuotes: [
     [
       'export function shortage(b: Store, i: number, pending = 0) {',
@@ -26,6 +39,17 @@ const hooks = {
     ['export function bidPrice(b: Store, i: number) {', 'bidChecks'],
   ],
   regionalFirms: [
+    [
+      'export function prepareRegionalFirms(market: Base, sites: Base[]) {',
+      'branchClosings',
+    ],
+    [
+      [
+        'function registerBranches(sites: Base[]): Register {',
+        'const books: Record<string, Business> = {}',
+      ],
+      'newRegisters',
+    ],
     ['function combine(list: Branch[]) {', 'pooledFirms'],
     ['for (const part of list) {', 'pooledBranches'],
   ],
