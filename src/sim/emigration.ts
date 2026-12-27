@@ -220,8 +220,8 @@ function sail(
 
 // Keep working capital of a quarter of the fleet's value and hand on the
 // rest over a year, to the funds that bought the hulls.
-function distribute(b: Base, x: Line) {
-  let seats = x.seats
+function distribute(b: Base, x: Line, sailing: number) {
+  let seats = x.seats + sailing
   for (const a of x.away) seats += a.seats
   const paid = Math.max(0, x.cash - 0.25 * seats * x.berth) / 12
   if (!(paid > 0)) return
@@ -256,7 +256,8 @@ export function emigrate(w: World, f: Faction, homes: Base[]) {
   if (!ports.length) return
   let hosts: { b: Base; appeal: number; free: number; intake: number }[] = []
   const inbound: Record<string, number> = {}
-  const beds = reservedBeds(w, inbound)
+  const sailing: Record<string, number> = {}
+  const beds = reservedBeds(w, inbound, sailing)
   // Most countries initially operate only on Earth. Same-body moves are
   // handled by migration, so skip these hosts before computing their appeal.
   const localBody = ports.every((p) => p.bodyId === ports[0].bodyId)
@@ -291,7 +292,7 @@ export function emigrate(w: World, f: Faction, homes: Base[]) {
       x.seats += a.seats
       return false
     })
-    distribute(b, x)
+    distribute(b, x, sailing[b.id] ?? 0)
     const here = attraction(w, b)
     const offers = hosts
       .filter((h) => h.b.bodyId !== b.bodyId)
