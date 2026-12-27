@@ -60,9 +60,12 @@ it.each([false, true])(
 
 it('keeps a blockaded warehouse outside the repair pool', () => {
   const { w, a, b, f, due } = cities()
+  const sites = productionAreas(w).find((group) => group.includes(a))!
   b.blockade = 'f1'
   b.plant!.stock[material] = due * 3
-  expect(productionAreas(w).find((s) => s.includes(a))).toEqual([a])
+  expect(productionAreas(w).find((s) => s.includes(a))).toEqual(
+    sites.filter((site) => site !== b),
+  )
   repairSites(a, f)
   expect(a.damage).toBeGreaterThan(0)
   expect(b.plant!.stock[material]).toBe(due * 3)

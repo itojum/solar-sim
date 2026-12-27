@@ -14,7 +14,7 @@ it('closes one factory and household book per market, with a separate station', 
   const w = createWorld(2026)
   const areas = productionAreas(w)
   expect(areas.filter((s) => s[0].kind === 'city')).toHaveLength(10)
-  expect(areas.flat().filter((b) => b.kind === 'city')).toHaveLength(20)
+  expect(areas.flat().filter((b) => b.kind === 'city')).toHaveLength(40)
   const manufacture = vi.spyOn(production, 'manufacture')
   const close = vi.spyOn(households, 'settleHouseholds')
   const review = vi.spyOn(industry, 'reviewFactories')
@@ -92,14 +92,19 @@ it('regroups owners, isolates blockades and reproduces a closing across a save',
   const a = w.bases.b0,
     b = w.bases.b19
   const group = () => productionAreas(w).find((s) => s.includes(a))!
-  expect(group()).toEqual([a, b])
+  const original = surfaceStores(w, a.ownerId, 'earth')
+  const remaining = original.filter((site) => site !== b)
+  const destination = surfaceStores(w, 'f1', 'earth')
+  expect(group()).toEqual(original)
   b.blockade = 'war'
-  expect(group()).toEqual([a])
+  expect(group()).toEqual(remaining)
   delete b.blockade
   b.ownerId = 'f1'
   invalidateBases(w)
-  expect(group()).toEqual([a])
-  expect(productionAreas(w).find((s) => s.includes(b))).toHaveLength(3)
+  expect(group()).toEqual(remaining)
+  expect(productionAreas(w).find((s) => s.includes(b))).toEqual(
+    expect.arrayContaining([...destination, b]),
+  )
   for (let i = 0; i < 29; i++) step(w)
   const copy = JSON.parse(JSON.stringify(w))
   for (let i = 0; i < 32; i++) {

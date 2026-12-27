@@ -109,11 +109,17 @@ it('expands the qualified workforce through teaching and charges households no g
   const b = w.bases.b0
   const advanced = structuredClone(b)
   const paid = b.plant!.household,
-    before = b.academy!.scienceSeats
+    before = b.academy!.scienceSeats!,
+    carried = b.academy!.training
   settleAcademy(b, 1)
   settleAcademy(advanced, 16)
   expect(advanced.academy!.scientists).toBeGreaterThan(b.academy!.scientists)
-  expect(b.academy!.scienceSeats).not.toBe(before)
+  // Whole cohorts can leave the same fractional place as last month.
+  const seats = Math.floor(
+    carried + b.academy!.faculty * b.academy!.uptime * 0.2,
+  )
+  expect(seats).toBeGreaterThan(0)
+  expect(b.academy!.scienceSeats).toBeCloseTo((before + seats * 0.08) % 1, 8)
   expect(b.plant!.household).toBe(paid)
   const g = b.academy!.spent
   closeAccounts(w)
