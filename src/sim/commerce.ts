@@ -1,3 +1,4 @@
+import { study as supplyStudy } from './sovereignty'
 import { exportLimit } from './exportFunds'
 import { importRoom, release } from './importFunds'
 import { quoteStop, reserveStop } from './secondPort'
@@ -393,6 +394,15 @@ function clearMarket(
     for (const c of candidates) {
       const { from, to, item } = c.offer
       c.estimate = shippingEstimate(w, from, to, item, c.ask, c.gross)
+      if (supplyStudy && !c.offer.resale)
+        c.estimate = supplyStudy.supportedCost(
+          w,
+          from.ownerId,
+          to.ownerId,
+          item,
+          c.offer.quantity,
+          c.estimate,
+        )
     }
     candidates.sort(
       (a, b) =>

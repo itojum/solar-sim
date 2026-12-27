@@ -11,11 +11,19 @@ import { mergeBudget } from './budget'
 // imports and exports and ignore failed contracts, open orders and tariffs.
 // The short public deal feed is truncated and cannot serve as the ledger.
 type Review = {
+  supportedCost(
+    w: World,
+    seller: string,
+    buyer: string,
+    item: number,
+    quantity: number,
+    cost: number,
+  ): number
   receipts(w: World): void
   alternative(w: World, country: Faction, partner: string): boolean
   decision(kind: string, source: string, country: Faction): void
 }
-let study: Review | undefined
+export let study: Review | undefined
 export function withReview(observer: Review, run: () => void) {
   const old = study
   try {
