@@ -471,3 +471,89 @@ it.each(['gift', 'loan', 'procurement', 'cash'] as const)(
     expect(book.debts[foreign.id]).toBeUndefined()
   },
 )
+
+function unpaidFood() {
+  const { w, source, local, foreign: b } = setup()
+  local.blockade = 'test'
+  for (const port of [source, b]) {
+    const p = port.plant!
+    p.target[item] = p.stock[item] = p.inputs[item] = p.used[item] = 0
+    p.target[3] = 1000
+    port.reserves.food = 1500
+    port.stock.food = p.stock[3] = port === source ? 1000 : 0
+    p.price[3] = port === source ? 1 : 8
+    p.used[3] = 100
+  }
+  b.merchants = 150
+  const seller = source.ownerId,
+    buyer = b.ownerId
+  const pair = {
+    seller,
+    buyer,
+    credit: 100,
+    loan: 0,
+    loss: 0,
+    procurement: 0,
+    publicLoss: 0,
+    gift: 0,
+    repaid: 0,
+  }
+  w.external = {
+    committed: {},
+    bills: {},
+    debts: {
+      [b.id]: [
+        {
+          from: source.id,
+          seller,
+          buyer,
+          kind: 'credit',
+          due: w.day,
+          balance: 100,
+        },
+      ],
+    },
+    pairs: { [seller + '|' + buyer]: pair },
+  }
+  return { w, source, b, pair }
+}
+
+it('holds even cash food orders on the due date until the debt is repaid', () => {
+  const { w, source, b, pair } = unpaidFood()
+  w.day--
+  expect(importRoom(w, b)).toBeGreaterThanOrEqual(150)
+  w.day++
+  expect(importRoom(w, b)).toBe(0)
+  clear(w)
+  clear(w)
+  expect(source.stock.food).toBe(1000)
+  expect(b.stock.food).toBe(0)
+  expect(b.merchants).toBe(150)
+  collectExternal(w, b)
+  closeExternal(w)
+  expect(pair.repaid).toBe(100)
+  expect(b.merchants).toBe(50)
+  expect(importRoom(w, b)).toBeGreaterThanOrEqual(50)
+  clear(w)
+  expect(b.stock.food).toBeGreaterThan(0)
+  expect(source.stock.food + b.stock.food).toBeCloseTo(1000)
+})
+
+it('keeps the food order on hold after a partial payment despite a cash inflow', () => {
+  const { w, b, pair } = unpaidFood()
+  b.merchants = 40
+  clear(w)
+  expect(b.stock.food).toBe(0)
+  collectExternal(w, b)
+  closeExternal(w)
+  expect(pair.repaid).toBe(40)
+  b.merchants = 70
+  clear(w)
+  expect(b.stock.food).toBe(0)
+  expect(b.merchants).toBe(70)
+  collectExternal(w, b)
+  closeExternal(w)
+  expect(pair.repaid).toBe(100)
+  expect(b.merchants).toBe(10)
+  expect(importRoom(w, b)).toBeGreaterThanOrEqual(10)
+})
