@@ -1,3 +1,4 @@
+import { commission } from './investment'
 import { buyForExport, reviewOreLots } from './warehouse'
 import { sellOutput } from './sales'
 import { settleCash } from './business'
@@ -684,4 +685,34 @@ it('keeps a guaranteed refund separate from import credit across a partial colle
   expect(producer.merchantDue).toBeUndefined()
   expect(port.merchants).toBe(0)
   expect(port.merchantCredit).toBeUndefined()
+})
+
+it('passes a refund debt to the reopened plant without paying it twice', () => {
+  const { w, a, from, x } = pair()
+  ordersByPort(w)
+  x.reserves = 5
+  a.misses = 6
+  dueAgreements(w)
+  x.state = '閉鎖'
+  x.wageClaim = 2
+  commission(w, from, w.factions[from.ownerId], {
+    name: '製鋼所',
+    investment: 30,
+    months: 1,
+    progress: 1,
+    cost: { food: 0, fuel: 0, energy: 0, water: 0, metal: 0 },
+  })
+  const successor = from.businesses!.製鋼所
+  expect(successor.merchantDue).toBe(25)
+  expect(successor.arrears).toBe(2)
+  repayMerchants(from, successor, successor)
+  expect(from.merchants).toBe(-25)
+  successor.reserves -= 2
+  successor.arrears = 0
+  const cash = successor.reserves
+  repayMerchants(from, successor, successor)
+  repayMerchants(from, successor, successor)
+  expect(successor.reserves).toBeCloseTo(cash - 25)
+  expect(from.merchants).toBe(0)
+  expect(successor.merchantDue).toBeUndefined()
 })
