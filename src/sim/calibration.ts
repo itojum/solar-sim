@@ -144,6 +144,7 @@ export function calibrateOpening(w: World, coldStep?: (w: World) => void) {
     p.price = b.plant.price
     p.forecast = b.plant.forecast
     p.unitCost = b.plant.unitCost
+    p.lastBasicCost = b.plant.lastBasicCost
     p.target = b.plant.target
     target.occupations = b.occupations
     target.households = b.households

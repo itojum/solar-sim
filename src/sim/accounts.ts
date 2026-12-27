@@ -1,3 +1,4 @@
+import { regionalPrice } from './regionalPrice'
 import { prepareInfrastructure, infrastructurePrice } from './infrastructure'
 import { assignPlots } from './subsistence'
 import { closeOccupations, schoolYear } from './occupations'
@@ -129,6 +130,7 @@ export type Plant = {
   household?: number
   unitCost?: number[]
   embeddedFreight?: number[]
+  lastBasicCost?: number[]
   productionCost?: number[]
   productionFreight?: number[]
   halted?: boolean[]
@@ -220,11 +222,22 @@ function basic(w: World, b: Base, p: Plant) {
   const market = w.markets?.[b.bodyId]
   for (let i = 0; i < resources.length; i++) {
     const r = resources[i]
-    p.price[i] = market?.prices[r] ?? products[i].price
-    if (market?.freight || p.freight)
-      (p.freight ??= line())[i] = market?.freight?.[r] ?? 0
-    p.target[i] = b.reserves[r] * 0.75
+    const spot = market?.prices[r] ?? products[i].price
+    const freight = market?.freight?.[r] ?? 0
+    const local = b.kind === 'city' && !!p.lastBasicCost?.[i]
     p.stock[i] = b.stock[r]
+    p.price[i] = local
+      ? regionalPrice(
+          p,
+          i,
+          spot,
+          (market?.unitCost?.[r] ?? spot) - freight,
+          freight,
+        )
+      : spot
+    if (market?.freight || p.freight)
+      (p.freight ??= line())[i] = local ? (p.stockFreight?.[i] ?? 0) : freight
+    p.target[i] = b.reserves[r] * 0.75
   }
 }
 export function initializePlant(w: World, b: Base) {
@@ -446,7 +459,12 @@ function produce(w: World, cycle: number) {
       if (reviewNow(b, w.day, cycle)) recruit(b, automation)
       else renewShifts(b, automation)
       fundUntilPayment(b, owner)
-      for (let i = 0; i < 5; i++) updateProductionCost(b, owner, i)
+      for (let i = 0; i < 5; i++) {
+        const cost = updateProductionCost(b, owner, i)
+        const p = b.plant!
+        if (b.kind === 'city' && p.made[i] > 0)
+          (p.lastBasicCost ??= [0, 0, 0, 0, 0])[i] = cost
+      }
     }
     if (d) {
       regionalLabor(market, sites)
