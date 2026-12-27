@@ -415,12 +415,12 @@ it('bridges only the wait for merchant pickup on past sales without booking a sa
   expect(paymentPlan(w).get(b)?.get(copper)?.days).toBe(90)
   draw()
   draw()
-  expect(x.advanced).toBe(280)
-  expect(x.reserves).toBe(300)
+  expect(x.advanced).toBe(245)
+  expect(x.reserves).toBe(265)
   expect(x.revenue).toBe(before)
-  expect(bank.loans).toBe(280)
+  expect(bank.loans).toBe(245)
   expect(bank.book).toHaveLength(1)
-  expect(bank.cash).toBe(1e6 - 280)
+  expect(bank.cash).toBe(1e6 - 245)
 })
 
 it('uses the next sailing without the merchant voyage to limit a speculative draw', () => {
@@ -490,6 +490,7 @@ it('requires actual export exposure, a sales history and a solvent lender', () =
 
 it('limits the outstanding export loan across repeated draws without recalling it on an equity drop', () => {
   const { x, draw, bank } = waitingMine()
+  x.turnoverTrend = 200 // Keep the 1.5-month line above the requested draw.
   bank.equity = 1000
   draw()
   expect(x.advanced).toBe(250)
@@ -506,6 +507,7 @@ it('limits the outstanding export loan across repeated draws without recalling i
 
 it('protects overdue and current wages when the limit falls', () => {
   const { b, f, x, draw, bank } = waitingMine()
+  x.turnoverTrend = 200 // Keep the 1.5-month line above the requested draw.
   draw()
   const loan = bank.book[0]
   x.turnoverTrend = 0
@@ -518,6 +520,7 @@ it('protects overdue and current wages when the limit falls', () => {
 
 it('clears a missed payment on full interest even below the original credit limit', () => {
   const { w, x, draw, bank } = waitingMine()
+  x.turnoverTrend = 200 // Keep the 1.5-month line above the requested draw.
   draw()
   const loan = bank.book[0]
   x.turnoverTrend = 0
@@ -651,4 +654,26 @@ it('leaves cash and the loan book intact when the port has no matching cargo deb
   expect(bank).toEqual(before)
   expect(x.reserves).toBe(reserves)
   expect(x.advanced).toBe(280)
+})
+
+it('discounts the unsecured inquiry line by unpaid payroll without calling old principal', () => {
+  const { x, draw, bank } = waitingMine()
+  x.arrears = 100
+  draw()
+  // Half the unsecured line plus half of the 40 Cr stock.
+  expect(x.advanced).toBe(132.5)
+  x.arrears = 200
+  x.reserves = 400
+  draw()
+  expect(bank.loans).toBe(132.5)
+  expect(x.reserves).toBe(400)
+})
+
+it('keeps the invoice bridge for a producer owing wages', () => {
+  const { x, draw } = voyage(300)
+  x.earningsTrend = 12
+  x.turnoverTrend = 150
+  x.arrears = 100
+  draw()
+  expect(x.advanced).toBe(1080)
 })
