@@ -104,3 +104,26 @@ it('posts payroll taxes once per owner and records historical employment', () =>
   expect(history.new).toBeUndefined()
   expect(laborSnapshot(w).new).toEqual(history[b.id])
 })
+
+it('shares local automation gains more strongly when workers can switch jobs', () => {
+  const city = createWorld(2026).bases.b0
+  const offer = (level: number, unemployment: number, vacancyRate: number) => {
+    const b = structuredClone(city)
+    // Only water treatment uses the upgraded equipment. Observe an unrelated
+    // employer to exclude the plant's own productivity and staffing changes.
+    for (const job of Object.values(b.businesses!)) job.workers = 0
+    b.businesses!.浄水施設.workers = 100
+    b.equipment!.浄水施設.levels.automation = level
+    b.labor!.unemployment = unemployment
+    b.labor!.vacancyRate = vacancyRate
+    const job = b.businesses!.農場
+    job.wage = 0
+    recruit(b, 1)
+    return job.wage! / job.hours!
+  }
+  const gain = (u: number, v: number) => offer(5, u, v) / offer(1, u, v)
+  expect(gain(0, 0.15)).toBeGreaterThan(gain(0, 0))
+  expect(gain(0, 0)).toBeGreaterThan(gain(0.02, 0.15))
+  expect(gain(0.02, 0.15)).toBeCloseTo(gain(0.02, 0))
+  expect(gain(0, 0.15)).toBeCloseTo(gain(0, 0.6))
+})
