@@ -102,7 +102,7 @@ function initialize(seed: number, cold: boolean, randomNations = false): World {
       regions[randomNations ? draw(openings) : region].opening
     const f = newFaction(w, name, 'b' + i, regions[region].color)
     f.region = region
-    f.tech[installed] = 2
+    for (const design of installed) f.tech[design] = 2
     initKnowledge(f).count[field] += studies
     addPerson(w, f, pick(w, roles.slice(0, 3)))
     return f

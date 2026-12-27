@@ -142,7 +142,17 @@ it('returns dividends to the funds that paid for a factory', () => {
   expect(before - funds.cash).toBeCloseTo(x.reserves, 3)
   expect(x.outside![f.id]).toBeCloseTo(cash - funds.cash, 3)
   // A year of good profits: owners and funds divide what is paid out.
-  Object.assign(x, { capacity: 10, profit: 1000, reserves: 10, payroll: 0 })
+  Object.assign(x, {
+    capacity: 10,
+    profit: 1000,
+    reserves: 10,
+    payroll: 0,
+    arrears: 0,
+    advanced: 0,
+    float: 0,
+    stockChange: 0,
+    subsidy: 0,
+  })
   b.dividends = 0
   settleCash(b, x)
   const share = outsideShare(x)

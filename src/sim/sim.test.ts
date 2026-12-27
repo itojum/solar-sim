@@ -66,9 +66,12 @@ describe('deterministic history', () => {
     advance(w, 181)
     expect(b.weather.temp).toBeGreaterThan(initialTemp)
     expect(stats(w, b.ownerId)[1]).not.toBe(initial[1])
+    const beforeAccident = b.damage
     intervene(w, { kind: 'accident', target: b.id })
     const damage = b.damage
-    expect(damage).toBeGreaterThan(0.3)
+    expect(damage).toBeCloseTo(
+      Math.min(1, beforeAccident + (b.institutions?.safety ? 0.28 : 0.39)),
+    )
     advance(w, 120)
     expect(b.damage).toBeLessThan(damage)
     const before = stats(w, b.ownerId)[0]

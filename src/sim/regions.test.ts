@@ -1,7 +1,7 @@
 import { expect, it, vi } from 'vitest'
 import { regionOf, regions } from '../data/regions'
 import { addPerson, baseline, resources } from './core'
-import { createWorld, type World } from './index'
+import { createWorld, step, type World } from './index'
 import { arrivals, launch, transfer } from './logistics'
 import { migrateSettlements } from './migrate'
 import { secede } from './politics'
@@ -47,14 +47,35 @@ it.each([2026, 0])(
         ),
       ).toBe(true)
       const [installed, field, studies] = region.opening
-      expect(f.tech).toEqual({ ...baseline(), [installed]: 2 })
-      expect(f.knowledge!.count).toEqual({
-        ...baseline(),
-        [installed]: completed(2),
-        [field]: 1 + studies,
-      })
+      const levels = baseline()
+      const count = baseline()
+      for (const design of installed) {
+        levels[design] = 2
+        count[design] = completed(2)
+      }
+      expect(installed).not.toContain(field)
+      expect(f.tech).toEqual(levels)
+      expect(f.knowledge!.levels).toEqual(levels)
+      expect(f.knowledge!.count).toEqual({ ...count, [field]: 1 + studies })
     }
     expect(gdp / w.bodyAccounts!.earth.gdp).toBeCloseTo(1, 12)
+  },
+)
+
+it.each([2026, 0])(
+  'preserves distinct national technology levels through the first research cycle for seed %i',
+  (seed) => {
+    const w = createWorld(seed)
+    const profiles = () => Object.values(w.factions).map((f) => ({ ...f.tech }))
+    const initial = profiles()
+    expect(new Set(initial.map((tech) => JSON.stringify(tech))).size).toBe(10)
+    const totals = initial.map((tech) =>
+      Object.values(tech).reduce((a, b) => a + b, 0),
+    )
+    expect(new Set(totals)).toEqual(new Set([11, 12, 13]))
+    // Countries take turns on different days of a 30-day cycle.
+    for (let day = 0; day < 30; day++) step(w)
+    expect(profiles()).toEqual(initial)
   },
 )
 
