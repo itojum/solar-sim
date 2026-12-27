@@ -5,7 +5,7 @@ import { productionAreas } from './baseIndex'
 import { borrower } from './firmBranches'
 import { corporateTax } from './tax'
 import { idleFunds, payOwners, projectShare, subscribe } from './equity'
-import { forfeit, cargoShare, hasCargo } from './sales'
+import { cargoShare, hasCargo } from './sales'
 import { START_DAY, YEAR, clamp, record, relationKey } from './core'
 import { install, depreciate, buildHomes } from './capital'
 import { extension } from './basicCatalog'
@@ -15,9 +15,10 @@ import type { Service } from './services'
 import { material } from './materialId'
 import { takeMaterial } from './building'
 import { factoryFor, factoryItems } from './factories'
-import { close, dischargeWages, payWages, repayArrears } from './business'
+import { dischargeWages, payWages } from './business'
 import { marketAccess } from './tradeAccess'
-import { investor, invest } from './investment'
+import { reviewBusiness } from './turnaround'
+import { invest } from './investment'
 import type { Base, Business, World, Faction } from './types'
 
 type Loan = {
@@ -597,39 +598,20 @@ export function workout(w: World, b: Base) {
   if (b.status === 'abandoned') return
   const f = w.factions[b.ownerId]
   for (const name in b.businesses) {
-    if (name === '商社') continue // Uses the port cash account and purchase loan.
     const x = b.businesses[name]
-    if (!x.arrears) continue
     if (x.state === '閉鎖') {
-      dischargeWages(b, x)
+      if (x.arrears) dischargeWages(b, x)
+      if (x.turnaround?.kind === '破産清算') reviewBusiness(w, b, name, x)
       continue
     }
-    const age = x.delinquent ?? 0
-    if (age < 12) {
-      if (age) bridgePayroll(b, f, name, x, x.arrears)
-      continue
-    }
-    const slot = b.factories?.indexOf(name) ?? -1
-    const buyer = investor(b, Math.max(1e-6, 0.2 * x.arrears), name)
-    if (buyer && !x.investor) {
-      const proceeds = Math.min(
-        buyer.x.reserves - 0.45 * (buyer.x.capacity ?? 0),
-        x.arrears + 0.1 * (x.capacity ?? 0),
-      )
-      invest(buyer.x, proceeds)
-      x.reserves += proceeds
-      x.investor = buyer.name
-    }
-    if (slot >= 0 && x.reserves < x.arrears && x.losses >= 9) {
-      b.factories!.splice(slot, 1)
-      close(w, b, name, x)
-      forfeit(b, factoryItems(name))
-      x.inventory = 0
-    } else {
-      // A recapitalisation is not a liquidation. Unpaid claims survive.
-      repayArrears(b, x)
-      x.reason = x.arrears ? '再建中・未払給与を繰越' : '再建で未払給与を完済'
-    }
+    if (x.arrears) {
+      const age = x.delinquent ?? 0
+      if (age < 12) {
+        if (age && name !== '商社') bridgePayroll(b, f, name, x, x.arrears)
+        continue
+      }
+    } else if (x.losses < 24 || x.reserves > 0) continue
+    reviewBusiness(w, b, name, x)
   }
 }
 

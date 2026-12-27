@@ -253,7 +253,7 @@ function postBranches(name: string, pooled: Business, sites: Branch[]) {
     shop.earningsTrend = (pooled.earningsTrend ?? pooled.profit) * weight
     shop.turnoverTrend = (pooled.turnoverTrend ?? 0) * weight
     shop.raised = pooled.raised ? pooled.raised * weight : undefined
-    shop.investor = pooled.investor
+    if (!shop.turnaround) shop.investor = pooled.investor
     const subsidy = (pooled.subsidy ?? 0) * weight
     shop.subsidy = subsidy
     site.subsidy = (site.subsidy ?? 0) + subsidy

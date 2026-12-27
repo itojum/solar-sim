@@ -51,7 +51,7 @@ const group = new Set<string>(services)
 // Opening pay per worker, before the first closing has set a wage.
 const baseWage = 0.15
 // Share of revenue spent on supplies, and the margin that pays for renewal.
-const supplies = 0.12
+export const supplies = 0.12
 const markup = 0.03
 export function isService(name: string): name is Service {
   return group.has(name)
@@ -412,7 +412,7 @@ export function reviewServices(b: Base, planned = false) {
   if (!b.serviceMarket || !b.businesses) return
   for (const name of services) {
     const x = b.businesses[name]
-    if (!x) continue
+    if (!x || x.state === '閉鎖') continue
     const m = b.serviceMarket[name]
     const revenue = (m.served - m.remoteIn) * m.price + m.remoteIncome
     const demand = m.orders * m.price + m.remoteIncome

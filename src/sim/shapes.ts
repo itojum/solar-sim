@@ -365,6 +365,7 @@ export function layOutBusiness(x: Business): Business {
     capitalBase: x.capitalBase,
     originalBase: x.originalBase,
     investor: x.investor,
+    turnaround: x.turnaround,
     outside: x.outside,
     raised: x.raised,
     customerFunds: x.customerFunds,
