@@ -335,7 +335,28 @@ function clearMarket(w: World, ground: Agreement[], cycle: number) {
     groundMarket(w, ground, incoming, locked, resaleOrders)
     return
   }
-  const options: { offer: Offer; estimate: number }[][] = []
+  type Candidate = {
+    offer: Offer
+    ask: number
+    gross: number
+    estimate: number
+  }
+  const options: Candidate[][] = []
+  // Freight estimates only order competing suppliers. Even a sole supplier
+  // still needs a real voyage, the same search slot and an accepted invoice.
+  function rank(candidates: Candidate[]) {
+    if (candidates.length < 2) return
+    for (const c of candidates) {
+      const { from, to, item } = c.offer
+      c.estimate = shippingEstimate(w, from, to, item, c.ask, c.gross)
+    }
+    candidates.sort(
+      (a, b) =>
+        a.estimate - b.estimate ||
+        b.offer.score - a.offer.score ||
+        (a.offer.from.id < b.offer.from.id ? -1 : 1),
+    )
+  }
   // Dispatch always rechecks docking room. A cheaper direct flight may
   // already have claimed space while competing with a ground bid.
   const room = new Set<Port>()
@@ -374,7 +395,9 @@ function clearMarket(w: World, ground: Agreement[], cycle: number) {
     }
   }
   const searches = new Map<string, number>()
-  const candidatesForGround: { offer: Offer; estimate: number }[] = []
+  const candidatesForGround: Candidate[] = []
+  const exhausted = (b: Port) =>
+    (searches.get(b.id) ?? 0) >= 2 * handlingRoom(w, b)
   const reviewing = new Set(
     ports.filter((to) => room.has(to) && reviewNow(to, w.day, cycle)),
   )
@@ -389,7 +412,7 @@ function clearMarket(w: World, ground: Agreement[], cycle: number) {
       !direct[i].length ||
       singleSurface[i] === to.bodyId ||
       !reviewing.has(to) ||
-      (searches.get(to.id) ?? 0) >= 2 * handlingRoom(w, to)
+      exhausted(to)
     )
       return 0
     const bid = bidPrice(to, i)
@@ -419,14 +442,13 @@ function clearMarket(w: World, ground: Agreement[], cycle: number) {
         continue
       candidates.push({
         offer: { from, to, item: i, quantity, score: 0, maxLanded },
-        estimate: shippingEstimate(w, from, to, i, ask, gross),
+        ask,
+        gross,
+        estimate: 0,
       })
     }
     if (!candidates.length) return 0
-    candidates.sort(
-      (a, b) =>
-        a.estimate - b.estimate || (a.offer.from.id < b.offer.from.id ? -1 : 1),
-    )
+    rank(candidates)
     const pending = incoming.get(to.id)?.[i] ?? 0
     for (const { offer } of candidates) {
       const tries = searches.get(to.id) ?? 0
@@ -445,12 +467,16 @@ function clearMarket(w: World, ground: Agreement[], cycle: number) {
     resaleOrders,
     trySpace,
   )
-  const buyers = Array.from(reviewing).map((to) => ({
-    to,
-    manifest: incoming.get(to.id),
-    remaining: unmet.get(to),
-    resale: resaleOrders.get(to),
-  }))
+  // Direct flights competing with ground sellers may have exhausted a
+  // buyer's searches. Further bookings can only shrink its remaining room.
+  const buyers = Array.from(reviewing)
+    .filter((to) => !exhausted(to))
+    .map((to) => ({
+      to,
+      manifest: incoming.get(to.id),
+      remaining: unmet.get(to),
+      resale: resaleOrders.get(to),
+    }))
   for (let i = 5; i < products.length; i++) {
     const asks = offersByItem[i]
     if (!asks.length) continue
@@ -473,7 +499,7 @@ function clearMarket(w: World, ground: Agreement[], cycle: number) {
       if (!(need > 0)) continue
       const bid = merchant?.bid ?? bidPrice(to, i)
       if (asks[0].ask >= bid) continue
-      let candidates: { offer: Offer; estimate: number }[] | undefined
+      let candidates: Candidate[] | undefined
       for (const quote of shortlist(asks, reviewDay, to.id)) {
         const { from, ask, surveyed } = quote
         if (ask >= bid) break
@@ -524,7 +550,6 @@ function clearMarket(w: World, ground: Agreement[], cycle: number) {
           (ready * quantity * (netBid - ask) * (1 + 0.4 * complement)) /
           (1 +
             separation(from.bodyId, to.bodyId) * (0.2 + products[i].mass / bid))
-        const estimate = shippingEstimate(w, from, to, i, ask, gross)
         const offer = {
           from,
           to,
@@ -533,15 +558,10 @@ function clearMarket(w: World, ground: Agreement[], cycle: number) {
           score: value,
           resale: merchant,
         }
-        ;(candidates ??= []).push({ offer, estimate })
+        ;(candidates ??= []).push({ offer, ask, gross, estimate: 0 })
       }
       if (candidates) {
-        candidates.sort(
-          (a, b) =>
-            a.estimate - b.estimate ||
-            b.offer.score - a.offer.score ||
-            (a.offer.from.id < b.offer.from.id ? -1 : 1),
-        )
+        rank(candidates)
         options.push(candidates)
       }
     }

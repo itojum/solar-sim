@@ -99,6 +99,13 @@ export function groundArrivals(w: World) {
     }
     const from = w.bases[load.from],
       to = w.bases[load.to]
+    const deliverable =
+      from?.plant &&
+      to &&
+      open(to) &&
+      onSurface(to) &&
+      to.ownerId === load.buyer &&
+      from.ownerId === load.seller
     for (const parcel of load.items) {
       const {
         item: i,
@@ -111,16 +118,10 @@ export function groundArrivals(w: World) {
         quality,
       } = parcel
       let received = 0
-      if (
-        from?.plant &&
-        to &&
-        open(to) &&
-        onSurface(to) &&
-        to.ownerId === load.buyer &&
-        from.ownerId === load.seller &&
-        Number.isFinite(tariff(w, load.seller, load.buyer, i))
-      ) {
-        const rate = tariff(w, load.seller, load.buyer, i)
+      const rate = deliverable
+        ? tariff(w, load.seller, load.buyer, i)
+        : Infinity
+      if (deliverable && Number.isFinite(rate)) {
         received = Math.min(
           quantity * retention(i, load.arrive - load.depart),
           parcel.invoice / (price * (1 + rate)),
@@ -201,6 +202,7 @@ type Quote = {
   days: number
   freight: number
   price: number
+  unit: number
   landed: number
   net: number
 }
@@ -261,20 +263,29 @@ function quote(
       : Math.max(depot.foreignDays, order.depot.foreignDays)
   if (!Number.isFinite(days) || !(grade > 0)) return
   const yieldRatio = days <= 30 ? 1 : retention(i, days - 30)
-  const gross = 1 + tariff(w, from.ownerId, to.ownerId, i)
-  const price = agreedPrice(
-    terms,
-    (ask + freight) / yieldRatio,
-    (order.bid * grade) / gross,
+  const floor = (ask + freight) / yieldRatio
+  const bid = order.bid * grade
+  // A duty can only lower the bid. Fixed contracts must also cover
+  // the floor and fit the pre-duty bid.
+  if (
+    !(floor < bid) ||
+    (terms &&
+      !terms.reprice &&
+      !(terms.unitPrice > floor && terms.unitPrice <= bid))
   )
+    return
+  const gross = 1 + tariff(w, from.ownerId, to.ownerId, i)
+  const price = agreedPrice(terms, floor, bid / gross)
   if (!(price > 0 && yieldRatio > 0)) return
+  const unit = price * gross
   return {
     supply,
     order,
     days,
     freight,
     price,
-    landed: (price * gross) / grade,
+    unit,
+    landed: unit / grade,
     net: price * yieldRatio - freight,
   }
 }
@@ -299,9 +310,14 @@ function capOrders(region: Region, resale: Map<Port, Map<number, ResaleBid>>) {
   const { sites } = region
   const first = sites[0].b
   const projection = {
-    ...first,
+    stock: first.stock,
+    reserves: first.reserves,
     plant: {
-      ...first.plant,
+      price: first.plant.price,
+      productionCost: first.plant.productionCost,
+      robotBid: first.plant.robotBid,
+      inputs: first.plant.inputs,
+      welfare: first.plant.welfare,
       made: row(),
       stock: row(),
       used: row(),
@@ -709,7 +725,7 @@ export function groundMarket(
       order: Request,
       terms?: Agreement,
     ) {
-      const { price, days, freight } = q
+      const { price, days, freight, unit } = q
       const seller = supply.depot,
         buyer = order.depot,
         from = seller.b,
@@ -720,7 +736,6 @@ export function groundMarket(
         liquidity.get(to.ownerId)! - reserved,
       )
       supply.left = Math.min(supply.left, released(w, from, i, stock(from, i)))
-      const unit = price * (1 + tariff(w, from.ownerId, to.ownerId, i))
       let free = supply.left
       if (!terms && supply.use >= q.net) {
         const region = seller.region

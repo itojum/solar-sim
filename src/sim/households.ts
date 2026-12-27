@@ -112,6 +112,9 @@ export function livingGoods(goodCoverage: number, serviceCoverage?: number) {
 const servicePerResident = 0.028
 const usefulLife = 96 // 30-day periods
 const initialStock = [7, 12, 4, 6]
+const initialSavings = [0.18, 0.46, 0.075, 0.11]
+const initialWages = [0.085, 0.19, 0.028, 0.046]
+const assetWeights = [1, 3, 0.2, 0.6]
 const propensity = [0.88, 0.76, 0.95, 0.9]
 const months = [1.8, 3, 0.5, 1.25]
 
@@ -132,8 +135,9 @@ function cohorts(b: Base, h: Households) {
   for (let i = 0; i < 4; i++) {
     const g = h.groups[i]
     if (g.population > sizes[i]) {
-      const transfer = g.savings * (1 - sizes[i] / g.population)
-      const goods = (g.durables ?? 0) * (1 - sizes[i] / g.population)
+      const leaving = 1 - sizes[i] / g.population
+      const transfer = g.savings * leaving
+      const goods = (g.durables ?? 0) * leaving
       usedGoods += goods
       g.durables = (g.durables ?? 0) - goods
       freed += transfer
@@ -193,31 +197,29 @@ export function openResidents(b: Base, owner?: Faction) {
   diffuse(b, h)
   cohorts(b, h)
   const cpi = fresh ? consumerIndex(b) / 100 : 1
+  const staff = h.groups[0].population + h.groups[1].population
+  const retired = h.groups[3].population > 0 ? 3 : 0
+  const recipients =
+    b.population * 0.25 +
+    4.75 * h.groups[2].population +
+    1.75 * h.groups[3].population
   for (let i = 0; i < h.groups.length; i++) {
     const g = h.groups[i]
     if (fresh) {
       // An old city holds deposits built up over decades; settlers bring
       // little more than a month's keep.
       g.savings =
-        (b.kind === 'city' ? 8 : 1) *
-        g.population *
-        cpi *
-        [0.18, 0.46, 0.075, 0.11][i]
+        (b.kind === 'city' ? 8 : 1) * g.population * cpi * initialSavings[i]
       // Mature cities carry the previous month's disposable income into order planning.
-      if (b.kind === 'city')
-        g.wages = g.population * cpi * [0.085, 0.19, 0.028, 0.046][i]
+      if (b.kind === 'city') g.wages = g.population * cpi * initialWages[i]
     }
     g.benefits =
       ((b.transfer ?? 0) * g.population * (i === 2 ? 5 : i === 3 ? 2 : 0.25)) /
-      (b.population * 0.25 +
-        4.75 * h.groups[2].population +
-        1.75 * h.groups[3].population)
+      recipients
     // Public employees belong to the two working groups.
-    const staff = h.groups[0].population + h.groups[1].population
     if (i < 2 && staff)
       g.benefits += ((b.publicPay ?? 0) * g.population) / staff
     // Pensions go to those outside the labor force, if there are any.
-    const retired = h.groups[3].population > 0 ? 3 : 0
     if (i === retired) g.benefits += b.pension ?? 0
     g.savings += g.benefits
   }
@@ -330,6 +332,12 @@ export function ordersFor(
     equipment = appeal(32, 9)
   const apparelBill = domestic[30] * people * p.price[30] * target
   const mealBill = domestic[31] * people * p.price[31] * target
+  const apparelCost = apparelBill * (0.55 + 0.45 * apparel)
+  const mealCost = mealBill * (0.5 + 0.5 * meals)
+  const workerLeisure = 1 + Math.max(-0.04, Math.min(0.24, (40 - hours) * 0.03))
+  const price = p.price[32]
+  const stockScale = domestic[32] * people
+  const knowledge = 1 + 0.35 * (h.spillover ?? 0)
   h.clothingOrder = h.preparedOrder = 0
   let basicPaid = 0,
     essentialPaid = 0,
@@ -368,23 +376,20 @@ export function ordersFor(
     // The installed stock grows with purchasing power; spend only a
     // fraction of the shortfall each period to avoid synchronised purchases.
     const stockTarget =
-      domestic[32] *
-      people *
+      stockScale *
       share *
       usefulLife *
       target *
       (0.62 + 1.1 * wealth + 0.55 * variety) *
-      (1 + 0.35 * (h.spillover ?? 0))
+      knowledge
     const request = Math.max(0, stockTarget - (g.durables ?? 0)) * 0.11
-    const price = p.price[32]
     const durable =
       price > 0 ? Math.min(request, (budget * 0.18 * equipment) / price) : 0
     g.durableOrder = durable
     durableOrder += durable
     const remaining = budget - durable * price
-    const clothing =
-      apparelBill * (0.55 + 0.45 * apparel) * (1 + 0.3 * wealth + 0.5 * variety)
-    const food = mealBill * (0.5 + 0.5 * meals) * (1 + 0.2 * (1 - wealth))
+    const clothing = apparelCost * (1 + 0.3 * wealth + 0.5 * variety)
+    const food = mealCost * (1 + 0.2 * (1 - wealth))
     const goods = Math.min(
       optional * share * (1.15 + 1.4 * wealth + 0.85 * variety),
       remaining * (0.43 - 0.11 * wealth) * (0.5 + 0.25 * (apparel + meals)),
@@ -392,8 +397,7 @@ export function ordersFor(
     const ratio = goods / Math.max(1e-9, clothing + food)
     h.clothingOrder += (ratio * clothing) / Math.max(1e-9, p.price[30])
     h.preparedOrder += (ratio * food) / Math.max(1e-9, p.price[31])
-    g.leisure =
-      i < 2 ? 1 + Math.max(-0.04, Math.min(0.24, (40 - hours) * 0.03)) : 1
+    g.leisure = i < 2 ? workerLeisure : 1
     const standardBill =
       g.population * cpi * servicePerResident * target * g.leisure
     const services = Math.min(
@@ -474,8 +478,15 @@ export function settleHouseholds(b: Base, regionalPay?: number) {
   const groups = h.groups
   const service = privateServiceBill(b)
   p.household = (p.household ?? 0) + service
-  const essential = groups.reduce((s, g) => s + g.essential, 0)
-  const optional = groups.reduce((s, g) => s + g.optional, 0)
+  let essential = 0,
+    optional = 0,
+    assets = 0
+  for (let i = 0; i < groups.length; i++) {
+    const g = groups[i]
+    essential += g.essential
+    optional += g.optional
+    assets += g.population * assetWeights[i]
+  }
   const vitalPaid = Math.min(essential, p.essentialPaid ?? 0)
   const optionalPaid = Math.min(optional, Math.max(0, p.household - vitalPaid))
   const price = p.salePrice?.[32] ?? p.price[32]
@@ -490,8 +501,7 @@ export function settleHouseholds(b: Base, regionalPay?: number) {
   const pool = net * 0.41
   const unemployed = groups[2].population
   const dependants = unemployed + groups[3].population
-  const weights = [1, 3, 0.2, 0.6]
-  const assets = groups.reduce((s, g, i) => s + g.population * weights[i], 0)
+  const salaried = groups[0].population + groups[1].population
   const cpi = consumerIndex(b) / 100
   const floor = 0.03 * cpi
   const target = h.aspirations?.factor ?? 1
@@ -526,7 +536,6 @@ export function settleHouseholds(b: Base, regionalPay?: number) {
           : 0) +
         g.durableBought * price)
     g.spent = Math.min(g.savings, spent)
-    const salaried = groups[0].population + groups[1].population
     g.wages =
       net *
       (salaried
@@ -545,7 +554,7 @@ export function settleHouseholds(b: Base, regionalPay?: number) {
           : (pool * g.population) / dependants
         : 0
     g.dividends = assets
-      ? ((b.dividends ?? 0) * weights[i] * g.population) / assets
+      ? ((b.dividends ?? 0) * assetWeights[i] * g.population) / assets
       : 0
     const added = g.wages + g.support + g.dividends
     g.savings = Math.max(0, g.savings - g.spent + added)

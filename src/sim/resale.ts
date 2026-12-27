@@ -184,6 +184,8 @@ function resaleValue(
   outlet: Port,
   i: number,
   price: number,
+  kept: number,
+  rent: number,
 ) {
   const afterDuty = price / (1 + tariff(w, b.ownerId, outlet.ownerId, i))
   const freight =
@@ -191,7 +193,7 @@ function resaleValue(
       ? localFreight(b, outlet, i, afterDuty)
       : roughFreight(b.bodyId, outlet.bodyId, i)
   // As for mine inquiries, leave a 25% margin against loss and repricing.
-  return (afterDuty * retention(i, 30)) / 1.25 - freight - storage(i)
+  return (afterDuty * kept) / 1.25 - freight - rent
 }
 
 type Desk = { port: Port; capacity: number; manifest?: Float64Array }
@@ -267,16 +269,25 @@ export function planResale(
         candidates.push(desk)
     }
     if (!outlet || floor >= price) continue
+    // Even free delivery and zero duty cannot beat this price. Keep
+    // the same order of operations as the final comparison.
+    const kept = retention(i, 30)
+    const rent = storage(i)
+    const maximum = (price * kept) / 1.25 - rent
+    if (maximum <= floor) continue
     let best: Desk | undefined,
       ceiling = floor,
       volume = 0
     for (const desk of candidates) {
       const { port: b, capacity } = desk
+      if (i < 5 && b.plant.target[i] <= stock(b, i)) continue
       if (merchantOffer(w, b, i) > 0) continue
       const available = funds.get(b.ownerId)!
       if (!(available > 0)) continue
-      const bid = resaleValue(w, b, outlet, i, price)
-      if (!(bid > ceiling && bid > askPrice(b, i))) continue
+      const ask = askPrice(b, i)
+      if (maximum <= ask) continue
+      const bid = resaleValue(w, b, outlet, i, price, kept, rent)
+      if (!(bid > ceiling && bid > ask)) continue
       const quantity = Math.min(
         demand,
         available / bid,

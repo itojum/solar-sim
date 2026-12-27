@@ -10,8 +10,8 @@ import { incomeRate } from './tax'
 import { dome } from './habitat'
 import { isService } from './services'
 import {
-  firmBranches,
   openBranches,
+  regionalBranches,
   type Branch,
   type Branches,
 } from './firmBranches'
@@ -22,86 +22,132 @@ import type { Base, Business, World } from './types'
 // their workplace identifiers. Closed estates must never finance entrants.
 function combine(list: Branch[]) {
   const first = list[0].shop
-  const pooled = layOutBusiness({
-    state: '休止',
-    reason: first.reason,
-    rate: 0,
-    profit: 0,
-    losses: first.losses,
-    reserves: 0,
-    newHire: first.newHire,
-    investor: first.investor,
-  })
-  let size = 0
+  let cost = 0,
+    capacity = 0,
+    payroll = 0,
+    earningsTrend = 0,
+    turnoverTrend = 0,
+    workers = 0,
+    openings = 0,
+    trainedLimit = 0,
+    hours = 0,
+    capitalBase = 0,
+    originalBase = 0,
+    expansion = 0,
+    delinquent = 0,
+    arrears = 0
+  let profit = 0,
+    rate = 0,
+    losses = first.losses,
+    reserves = 0,
+    newHire = first.newHire
+  let revenue: number | undefined,
+    raised: number | undefined,
+    float: number | undefined,
+    advanced: number | undefined,
+    pit: Business['pit'],
+    robots: Business['robots'],
+    outside: Business['outside']
+  let size = 0,
+    full = true
   for (const part of list) size += part.weight
   for (const part of list) {
     const x = part.shop
     const weight = size > 0 ? part.weight / size : 1 / list.length
     part.weight = weight
-    pooled.profit += x.profit
-    pooled.rate += x.rate * weight
-    pooled.losses = Math.min(pooled.losses, x.losses)
-    pooled.reserves += x.reserves
-    if (!x.newHire) pooled.newHire = undefined
-    if (x.revenue !== undefined)
-      pooled.revenue = (pooled.revenue ?? 0) + x.revenue
-    pooled.cost = (pooled.cost ?? 0) + (x.cost ?? 0)
-    pooled.capacity = (pooled.capacity ?? 0) + (x.capacity ?? 0)
-    pooled.payroll = (pooled.payroll ?? 0) + (x.payroll ?? 0)
-    pooled.earningsTrend =
-      (pooled.earningsTrend ?? 0) + (x.earningsTrend ?? x.profit)
-    pooled.turnoverTrend =
-      (pooled.turnoverTrend ?? 0) + (x.turnoverTrend ?? x.revenue ?? 0)
-    pooled.workers = (pooled.workers ?? 0) + (x.workers ?? 0)
-    pooled.openings = (pooled.openings ?? 0) + (x.openings ?? 0)
-    pooled.trainedLimit =
-      (pooled.trainedLimit ?? 0) + (x.trainedLimit ?? x.openings ?? 0)
-    pooled.hours = (pooled.hours ?? 0) + (x.hours ?? 0) * weight
-    pooled.capitalBase = (pooled.capitalBase ?? 0) + (x.capitalBase ?? 0)
-    pooled.originalBase = (pooled.originalBase ?? 0) + (x.originalBase ?? 0)
-    pooled.expansion = (pooled.expansion ?? 0) + (x.expansion ?? 0) * weight
-    pooled.delinquent = Math.max(pooled.delinquent ?? 0, x.delinquent ?? 0)
-    pooled.arrears = (pooled.arrears ?? 0) + (x.arrears ?? 0)
-    if (x.raised) pooled.raised = (pooled.raised ?? 0) + x.raised
-    if (x.float) pooled.float = (pooled.float ?? 0) + x.float
-    if (x.advanced) pooled.advanced = (pooled.advanced ?? 0) + x.advanced
+    profit += x.profit
+    rate += x.rate * weight
+    if (x.rate !== 1) full = false
+    losses = Math.min(losses, x.losses)
+    reserves += x.reserves
+    if (!x.newHire) newHire = undefined
+    if (x.revenue !== undefined) revenue = (revenue ?? 0) + x.revenue
+    cost += x.cost ?? 0
+    capacity += x.capacity ?? 0
+    payroll += x.payroll ?? 0
+    earningsTrend += x.earningsTrend ?? x.profit
+    turnoverTrend += x.turnoverTrend ?? x.revenue ?? 0
+    workers += x.workers ?? 0
+    openings += x.openings ?? 0
+    trainedLimit += x.trainedLimit ?? x.openings ?? 0
+    hours += (x.hours ?? 0) * weight
+    capitalBase += x.capitalBase ?? 0
+    originalBase += x.originalBase ?? 0
+    expansion += (x.expansion ?? 0) * weight
+    delinquent = Math.max(delinquent, x.delinquent ?? 0)
+    arrears += x.arrears ?? 0
+    if (x.raised) raised = (raised ?? 0) + x.raised
+    if (x.float) float = (float ?? 0) + x.float
+    if (x.advanced) advanced = (advanced ?? 0) + x.advanced
     if (x.pit) {
-      const pit = (pooled.pit ??= { units: 0, value: 0 })
+      pit ??= { units: 0, value: 0 }
       pit.units += x.pit.units
       pit.value += x.pit.value
     }
     if (x.robots) {
-      const r = (pooled.robots ??= { units: 0, value: 0, share: 0 })
-      r.units += x.robots.units
-      r.value += x.robots.value
-      r.share += x.robots.share * weight
+      robots ??= { units: 0, value: 0, share: 0 }
+      robots.units += x.robots.units
+      robots.value += x.robots.value
+      robots.share += x.robots.share * weight
     }
     for (const id in x.outside) {
-      const held = (pooled.outside ??= {})
+      const held = (outside ??= {})
       held[id] = (held[id] ?? 0) + x.outside[id]
     }
   }
-  if (list.every((part) => part.shop.rate === 1)) pooled.rate = 1
-  pooled.state = pooled.rate === 1 ? '稼働' : pooled.rate > 0 ? '減産' : '休止'
-  if (pooled.workers) pooled.wage = pooled.payroll! / pooled.workers
-  return pooled
+  if (full) rate = 1
+  return layOutBusiness({
+    state: rate === 1 ? '稼働' : rate > 0 ? '減産' : '休止',
+    reason: first.reason,
+    investor: first.investor,
+    profit,
+    rate,
+    losses,
+    reserves,
+    newHire,
+    revenue,
+    cost,
+    capacity,
+    payroll,
+    earningsTrend,
+    turnoverTrend,
+    workers,
+    openings,
+    trainedLimit,
+    hours,
+    capitalBase,
+    originalBase,
+    expansion,
+    delinquent,
+    arrears,
+    raised,
+    float,
+    advanced,
+    pit,
+    robots,
+    outside,
+    wage: workers ? payroll / workers : undefined,
+  })
 }
 
 export function prepareRegionalFirms(market: Base, sites: Base[]) {
-  const byName: Branches = {}
+  const byName: Branches = Object.create(null)
   const books: Record<string, Business> = {}
   for (const site of sites) {
     const weight = installed(site)
     for (const name in site.businesses) {
       const shop = site.businesses[name]
       if (shop.state === '閉鎖') {
-        // Needed by forecasts of potential reopenings.
-        books[name] ??= layOutBusiness({ ...shop })
+        // Reserve the original place in the closing order. A live branch
+        // may still supersede this estate, so defer the forecast copy.
+        books[name] ??= shop
         continue
       }
       ;(byName[name] ??= []).push({ site, shop, weight })
     }
   }
+  for (const name in books)
+    if (!byName[name]) books[name] = layOutBusiness(books[name])
   for (const name in byName) books[name] = combine(byName[name])
   market.businesses = books
   openBranches(market, byName)
@@ -114,7 +160,7 @@ function postBranches(name: string, pooled: Business, sites: Branch[]) {
   const due = pooled.payroll ?? 0
   const repaid = Math.max(0, paid - due)
   let prior = 0
-  for (const { shop } of sites) prior += shop.arrears ?? 0
+  if (repaid || !due) for (const { shop } of sites) prior += shop.arrears ?? 0
   const extra = Math.max(0, due - paid)
   for (const { site, shop, weight } of sites) {
     const payroll = shop.payroll ?? 0
@@ -217,8 +263,9 @@ export function reviewRegionalFirms(
   yardOrders(w, market, sites)
   // A local project or a physical replacement may already have consumed
   // part of the month's cash since the production decision.
+  const byName = regionalBranches(market)
   for (const name in market.businesses) {
-    const branches = firmBranches(market, name)
+    const branches = byName?.[name]
     if (!branches) continue
     let remaining = 0
     for (const { shop } of branches) remaining += shop.reserves
@@ -232,7 +279,7 @@ export function reviewRegionalFirms(
     settleBasics(market, owner, false)
     payFunds(w, market)
     for (const name in market.businesses) {
-      const branches = firmBranches(market, name)
+      const branches = byName?.[name]
       if (!branches) continue
       const x = market.businesses[name]
       if (isService(name) || name === '大学' || name === '研究所') {

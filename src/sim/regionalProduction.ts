@@ -11,6 +11,9 @@ import type { Base } from './types'
 export type District = {
   sites: Base[]
   market: Base
+  openingStock: number[]
+  exposed: number[]
+  oxygen: number
   capacity: Float64Array
   rates: Float64Array
   output: Float64Array[]
@@ -130,40 +133,31 @@ export function regionalLabor(m: Base, sites: Base[]) {
 export function openDistrict(sites: Base[]): District {
   const first = sites[0]
   const population = sites.reduce((n, b) => n + b.population, 0)
-  const m = layOutBase({
-    ...first,
-    population,
-    plant: opening(sites, population),
-    factories: [],
-    equipment: {},
-    facilities: first.facilities.map((x) => ({ type: x.type, level: 0 })),
-    stock: empty(),
-    reserves: empty(),
-    balance: empty(),
-    industrialInputs: empty(),
-    maintenance: empty(),
-    industry: 0,
-    growth: 0,
-    visitors: 0,
-    damage: 0,
-    maintenancePaid: 0,
-    normalEnergy: 0,
-    capacity: 0,
-    households: undefined,
-    insurance: undefined,
-    businesses: undefined,
-    capital: undefined,
-    labor: undefined,
-    merchants: 0,
-    dividends: 0,
-    supplyOrders: row(),
-    dockParts: undefined,
-    enterpriseStock: undefined,
-    cycles: first.cycles
-      ? { ...first.cycles, oxygenReserve: 0, oxygenUsed: 0 }
-      : undefined,
-    grid: first.grid ? { ...first.grid } : undefined,
-  })
+  // layOutBase returns a fresh record. Only mutable market ledgers
+  // need replacing, without first spreading the entire city into another.
+  const m = layOutBase(first)
+  m.population = population
+  m.plant = opening(sites, population)
+  m.equipment = {}
+  m.facilities = first.facilities.map((x) => ({ type: x.type, level: 0 }))
+  m.stock = empty()
+  m.reserves = empty()
+  m.balance = empty()
+  m.industrialInputs = empty()
+  m.maintenance = empty()
+  m.industry = m.growth = m.visitors = m.damage = m.maintenancePaid = 0
+  m.normalEnergy = m.capacity = m.merchants = m.dividends = 0
+  m.households = m.insurance = m.businesses = m.capital = m.labor = undefined
+  m.dockParts = m.enterpriseStock = undefined
+  m.supplyOrders = row()
+  if (first.cycles)
+    m.cycles = { ...first.cycles, oxygenReserve: 0, oxygenUsed: 0 }
+  if (first.grid) m.grid = { ...first.grid }
+  // Save the holders' opening balances before manufacture draws any
+  // material. The five basic stores are kept directly on the city.
+  const openingStock = m.plant.stock.slice()
+  const exposed = [0, 0, 0, 0, 0]
+  let oxygen = 0
   const names = new Set<string>()
   for (const b of sites) {
     const share = b.population / population
@@ -175,12 +169,15 @@ export function openDistrict(sites: Base[]): District {
     m.maintenancePaid! += (b.maintenancePaid ?? 1) * share
     m.normalEnergy += b.normalEnergy
     m.merchants! += b.merchants ?? 0
+    oxygen += b.cycles?.oxygenReserve ?? 0
     if (m.cycles && b.cycles) {
       m.cycles.oxygenUsed += b.cycles.oxygenUsed
       m.cycles.oxygenReserve += b.cycles.oxygenReserve
     }
-    for (const r of resources) {
+    for (let i = 0; i < resources.length; i++) {
+      const r = resources[i]
       m.stock[r] += b.stock[r]
+      exposed[i] += Math.max(0, b.stock[r] - b.reserves[r] * minimumStock)
       m.reserves[r] += b.reserves[r]
       m.balance[r] += b.balance[r]
       m.maintenance![r] += b.maintenance?.[r] ?? 0
@@ -197,11 +194,15 @@ export function openDistrict(sites: Base[]): District {
     if (b.supplyOrders)
       for (let i = 0; i < 40; i++) m.supplyOrders![i] += b.supplyOrders[i] ?? 0
   }
+  for (let i = 0; i < 5; i++) openingStock[i] = m.stock[resources[i]]
   m.factories = [...names]
   const works = sites.map(materialOrders)
   return {
     sites,
     market: m,
+    openingStock,
+    exposed,
+    oxygen,
     capacity: new Float64Array(40),
     rates: new Float64Array(40),
     output: sites.map(() => new Float64Array(40)),
@@ -216,20 +217,7 @@ export function distributeProduction(d: District) {
   const { sites, market: m, output } = d
   const p = m.plant!
   const count = sites.length
-  const available = new Float64Array(40)
-  const withdrawals = new Float64Array(5)
-  const free = new Float64Array(5)
-  let oxygen = 0
-  for (const b of sites) {
-    const q = b.plant!
-    for (let i = 0; i < 5; i++) {
-      const r = resources[i]
-      withdrawals[i] += b.stock[r]
-      free[i] += Math.max(0, b.stock[r] - b.reserves[r] * minimumStock)
-    }
-    for (let i = 5; i < 40; i++) available[i] += q.stock[i]
-    oxygen += b.cycles?.oxygenReserve ?? 0
-  }
+  const { openingStock, exposed: free, oxygen } = d
   for (let j = 0; j < count; j++) {
     const b = sites[j],
       q = b.plant!,
@@ -242,12 +230,12 @@ export function distributeProduction(d: District) {
       const r = resources[i]
       // Spend the unprotected lots first. Only emergency life support can
       // take any of the protected remainder.
-      const draw = Math.max(0, withdrawals[i] - p.stock[i])
+      const draw = Math.max(0, openingStock[i] - p.stock[i])
       const exposed = Math.max(0, b.stock[r] - b.reserves[r] * minimumStock)
       const ordinary = free[i] ? Math.min(1, draw / free[i]) * exposed : 0
       const emergency =
-        draw > free[i] && withdrawals[i] > free[i]
-          ? ((draw - free[i]) / (withdrawals[i] - free[i])) *
+        draw > free[i] && openingStock[i] > free[i]
+          ? ((draw - free[i]) / (openingStock[i] - free[i])) *
             (b.stock[r] - exposed)
           : 0
       const drawn = ordinary + emergency
@@ -285,7 +273,7 @@ export function distributeProduction(d: District) {
       if (i < 5) continue
       const fraction = output[j][i]
       const n = p.made[i] * fraction
-      const pool = available[i] + p.made[i]
+      const pool = openingStock[i] + p.made[i]
       const lot = pool > 0 ? (q.stock[i] + n) / pool : share
       // Leave physical lots with their holders. A builder or shipyard must
       // have its materials locally before it can start construction.

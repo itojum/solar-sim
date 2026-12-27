@@ -78,3 +78,35 @@ it('clears idle capacity and allows the line to resume when prices recover', () 
   manufacture(b, f, p, false)
   expect(p.available![i]).toBeGreaterThan(0)
 })
+
+it('checks bilateral controls before sharing ordinary import duties, in either order', () => {
+  const w = createWorld(2026)
+  const buyer = 'f0'
+  const sellers = ['f1', 'f2', 'f3', 'f4', 'f5', 'f6']
+  const trust = [80, 31, 12, -25, -50, 75]
+  for (const [j, id] of sellers.entries()) {
+    w.factions[id].overlordId = undefined
+    w.relations[relationKey(id, buyer)] = trust[j]
+  }
+  w.factions[buyer].overlordId = undefined
+  w.factions[buyer].policy = '産業保護'
+  w.factions.f6.overlordId = buyer
+  const reference = sellers.map((id) =>
+    Array.from({ length: 40 }, (_, item) => tariff(w, id, buyer, item)),
+  )
+  expect(reference[0][37]).toBeGreaterThan(0)
+  expect(reference[0][37]).toBeLessThan(1)
+  expect(reference[1][37]).toBe(Infinity)
+  expect(reference[2][21]).toBe(Infinity)
+  expect(reference[3][15]).toBe(0.65)
+  expect(reference[4][3]).toBe(Infinity)
+  expect(reference[5][37]).toBe(0)
+  for (const order of [sellers, [...sellers].reverse()]) {
+    withTariffBook(w, () => {
+      for (const id of order)
+        expect(
+          Array.from({ length: 40 }, (_, item) => tariff(w, id, buyer, item)),
+        ).toEqual(reference[sellers.indexOf(id)])
+    })
+  }
+})

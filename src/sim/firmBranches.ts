@@ -9,8 +9,11 @@ const branches = new WeakMap<Base, Branches>()
 export function openBranches(market: Base, byName: Branches) {
   branches.set(market, byName)
 }
+export function regionalBranches(market: Base) {
+  return branches.get(market)
+}
 export function firmBranches(market: Base, name: string) {
-  return branches.get(market)?.[name]
+  return regionalBranches(market)?.[name]
 }
 export function borrower(market: Base, name: string) {
   return firmBranches(market, name)?.[0].site ?? market

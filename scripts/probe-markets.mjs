@@ -44,6 +44,11 @@ const hooks = {
   ],
   resale: [
     [
+      'const afterDuty = price / (1 + tariff(w, b.ownerId, outlet.ownerId, i))',
+      'resaleAssessments',
+      'b, outlet',
+    ],
+    [
       'gross = 1 + tariff(w, from.ownerId, to.ownerId, i),\n) {',
       'shippingEstimates',
       'from, to',
@@ -91,7 +96,11 @@ const hooks = {
       'tariffLookups',
     ],
     ['if (seller === buyer) return 0', 'foreignTariffLookups'],
-    ['buyers.set(buyer, row)', 'tariffPairCacheMisses'],
+    ['book.sellers.set(seller, row)', 'tariffPairCacheMisses'],
+    [
+      'ordinaryTariff(w, f, item) * concession(w, key, buyer, item, status)',
+      'dutyCalculations',
+    ],
   ],
   treaties: [
     ['for (const key of keys) {', 'treatyPairs'],
