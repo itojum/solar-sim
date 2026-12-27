@@ -1,0 +1,79 @@
+import { expect, it } from 'vitest'
+import { coldWorld } from './index'
+import { fundSettlers } from './siteFixture'
+import { planColonies } from './orbitalColony'
+import { advanceOrbitalDepots } from './orbitalDepot'
+import { dispatchGrid } from './grid'
+import { resources } from './core'
+import { layOutWorld } from './shapes'
+import type { World } from './types'
+
+function ready() {
+  const w = coldWorld(2026),
+    p = w.bases.b0,
+    f = w.factions[p.ownerId]
+  fundSettlers(f, p)
+  Object.assign(f.tech, { life: 4, energy: 3, shipbuilding: 4 })
+  for (const r of resources) p.stock[r] = Math.max(1e7, p.reserves[r])
+  p.businesses = {
+    太陽光パネル群: {
+      state: '稼働',
+      reserves: 1e7,
+      profit: 1e4,
+      losses: 0,
+      reason: '',
+      rate: 1,
+    },
+  }
+  p.plant!.salePrice = undefined
+  p.plant!.price[4] = 2
+  p.grid!.fuel = 100
+  return w
+}
+function month(w: World) {
+  for (let i = 0; i < 30; i++) {
+    w.day++
+    advanceOrbitalDepots(w)
+    dispatchGrid(w.bases.b0, w.day)
+  }
+  planColonies(w)
+}
+it('requires heat demand, local technology and a funded customer', () => {
+  const w = ready(),
+    p = w.bases.b0
+  p.grid!.fuel = 0
+  planColonies(w)
+  expect(w.orbitalDepots).toBeUndefined()
+  p.grid!.fuel = 100
+  p.businesses!.太陽光パネル群.reserves = 0
+  planColonies(w)
+  expect(w.orbitalDepots).toBeUndefined()
+  p.businesses!.太陽光パネル群.reserves = 1e6
+  w.factions[p.ownerId].tech.life = 3
+  planColonies(w)
+  expect(w.orbitalDepots).toBeUndefined()
+})
+it('builds, pays from measured savings, expands, then returns people when the buyer closes', () => {
+  const w = ready(),
+    p = w.bases.b0,
+    pop = p.population
+  planColonies(w)
+  const d = w.orbitalDepots!.b0
+  expect(d.colony!.sales).toBe(0)
+  month(w)
+  month(w)
+  expect(d.habitat!.people).toBe(10)
+  const copy = structuredClone(w)
+  layOutWorld(copy)
+  for (const world of [w, copy]) for (let i = 0; i < 8; i++) month(world)
+  expect(d.colony!.sales).toBeGreaterThan(0)
+  expect(d.colony!.peak).toBeGreaterThan(10)
+  expect(copy.orbitalDepots).toEqual(w.orbitalDepots)
+  expect(copy.bases.b0.orbitalLink).toEqual(p.orbitalLink)
+  p.businesses!.太陽光パネル群.state = '閉鎖'
+  for (let i = 0; i < 10; i++) month(w)
+  expect(d.retired).toBe(true)
+  expect(p.orbitalLink!.crew).toBe(0)
+  expect(d.colony!.contractions).toBeGreaterThan(0)
+  expect(p.population).toBe(pop)
+})
