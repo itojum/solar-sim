@@ -1886,6 +1886,16 @@ export function Accounts({
                     ['自己資本', money(bank.equity)],
                     ['国内融資残高', money(bank.loans)],
                     [
+                      'うち商社の仕入れ融資',
+                      money(
+                        bank.book.reduce(
+                          (sum, l) =>
+                            sum + (l.merchant !== undefined ? l.balance : 0),
+                          0,
+                        ),
+                      ),
+                    ],
+                    [
                       'うち住宅ローン',
                       money(
                         bank.book.reduce(
@@ -1907,7 +1917,7 @@ export function Accounts({
                   ))}
                 </div>
                 <p className="an-note">
-                  金額はCr。残高と金利は直近の銀行決算時点です。設備投資は銀行融資を使った増設の総額で、出資収益・貸倒償却とともに直近90日分です。信用収縮中は新規の融資を停止します。
+                  金額はCr。残高と金利は直近の銀行決算時点です。設備投資は銀行融資を使った増設の総額で、出資収益・貸倒償却とともに直近90日分です。信用収縮中は新規投資と住宅ローンを止め、運転資金は返済実績や収益力に応じて融資枠を縮小します。
                 </p>
               </section>
             )}

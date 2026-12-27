@@ -26,6 +26,8 @@ type Loan = {
   // Advanced against goods at sea and repaid when the buyer pays.
   cargo?: boolean
   bridge?: boolean
+  // Principal in the warehouse or in transit. The rest of balance is due on delivered lots.
+  merchant?: number
   // Quarters to repay, four years unless agreed otherwise.
   term?: number
   // Owed by the residents of the site rather than by a firm.
@@ -35,6 +37,10 @@ type Loan = {
   balance: number
   principal: number
   rate: number
+  // Actual unpaid instalments, not the number of attempts times principal.
+  overdue?: number
+  graceUsed?: boolean
+  refinanced?: boolean
   missed: number
   // Historical save key: the sponsoring country, now also domestic.
   foreign?: string
@@ -304,6 +310,60 @@ function repayHomes(b: Base | undefined, l: Loan, bank: Bank) {
   return l.missed < 4
 }
 
+// One quarterly payment on an operating business loan. Neither a deferral
+// nor a refinance transfers new cash or recognizes future profits as assets.
+function serviceFirm(x: Business, l: Loan, bank: Bank) {
+  const term = l.term ?? (l.bridge ? 4 : 16)
+  const interest = l.balance * l.rate * quarter
+  const instalment = l.principal / term
+  const overdue = l.overdue ?? instalment * l.missed
+  const due = Math.min(l.balance, instalment + overdue)
+  // The monthly close has already deducted disbursed wages from reserves.
+  const unpaid = Math.max(0, (x.payroll ?? 0) - (x.disbursed ?? 0))
+  const protectedCash = unpaid + (x.customerFunds ?? 0) + (x.merchantDue ?? 0)
+  const liquid = x.arrears ? 0 : Math.max(0, x.reserves - protectedCash)
+  const buffer = (x.capacity ?? 0) * 0.12
+  // Normally preserve the operating buffer. Release half for debt service
+  // and review all unencumbered cash before declaring a loss.
+  const free = Math.min(liquid, Math.max(0, x.reserves - buffer * 0.5))
+  const available = l.missed >= 3 ? liquid : free
+  const paid = Math.min(available, interest)
+  const principal = Math.min(available - paid, due)
+  x.reserves -= paid + principal
+  bank.cash += paid + principal
+  l.balance -= principal
+  l.overdue = Math.max(0, due - principal)
+  if (paid + 1e-9 >= interest && l.overdue <= 1e-9) {
+    l.missed = 0
+    l.overdue = 0
+  } else {
+    const earnings = Math.min(x.profit, x.earningsTrend ?? x.profit)
+    const viable =
+      !x.arrears && !x.badDebt && earnings > 0 && paid + 1e-9 >= interest
+    if (viable && !l.graceUsed && !l.missed) {
+      // Move the unpaid instalment to the end of the schedule once.
+      l.graceUsed = true
+      l.overdue = 0
+    } else if (
+      viable &&
+      !l.refinanced &&
+      3 * earnings >= interest + l.balance / (term + 4)
+    ) {
+      // Re-amortize only remaining principal, retaining the contract rate.
+      l.principal = l.balance
+      l.term = term + 4
+      l.refinanced = true
+      l.graceUsed = true
+      l.overdue = 0
+      l.missed = 0
+    } else l.missed++
+  }
+  // Shareholders still receive only cash above the full operating buffer.
+  return x.arrears
+    ? 0
+    : Math.max(0, x.reserves - Math.max(buffer, protectedCash))
+}
+
 function service(w: World, f: Faction, plan: ReturnType<typeof paymentPlan>) {
   const bank = f.bank!
   const capital = bank.equity
@@ -313,6 +373,21 @@ function service(w: World, f: Faction, plan: ReturnType<typeof paymentPlan>) {
     const b = w.bases[l.base],
       x = b?.businesses?.[l.name]
     l.age++
+    if (l.merchant !== undefined) {
+      if (l.balance - l.merchant > 1e-8) {
+        if (++l.missed >= 4 || !b || b.status === 'abandoned') {
+          if (b) b.merchantCredit = undefined
+          bank.writeOff += l.balance - l.merchant
+          l.balance = l.merchant
+          l.missed = 0
+        }
+      } else l.missed = 0
+      if (l.balance > 0) {
+        bank.loans += l.balance
+        bank.book[count++] = l
+      }
+      continue
+    }
     if (l.home) {
       if (!repayHomes(b, l, bank)) bank.writeOff += l.balance
       else if (l.balance > 1e-9) {
@@ -344,20 +419,7 @@ function service(w: World, f: Faction, plan: ReturnType<typeof paymentPlan>) {
       bank.writeOff += l.balance
       continue
     }
-    const free = x.arrears
-      ? 0
-      : Math.max(0, x.reserves - 0.12 * (x.capacity ?? 0))
-    const interest = l.balance * l.rate * quarter
-    const paid = Math.min(free, interest)
-    const due = Math.min(
-      l.balance,
-      (l.principal / (l.bridge ? 4 : (l.term ?? 16))) * (1 + l.missed),
-    )
-    const principal = Math.min(free - paid, due)
-    x.reserves -= principal + paid
-    l.balance -= principal
-    bank.cash += principal + paid
-    l.missed = principal + paid + 1e-9 < interest + due ? l.missed + 1 : 0
+    const surplus = serviceFirm(x, l, bank)
     if (l.missed >= 4) {
       bank.writeOff += l.balance
       if (l.pit && x.pit) {
@@ -387,7 +449,7 @@ function service(w: World, f: Faction, plan: ReturnType<typeof paymentPlan>) {
           (w.relations[relationKey(owner.id, b.ownerId)] ?? 0) >= 0)
       ) {
         const amount = Math.min(
-          Math.max(0, free - principal - paid),
+          surplus,
           l.stake * 0.09,
           Math.max(0, x.profit) * 0.025,
         )
@@ -440,6 +502,29 @@ function successor(w: World, id: string) {
   return f
 }
 
+// During a contraction only operating loans backed by demonstrated
+// earnings and recent sales qualify. Investment and mortgages stay frozen.
+function crisisLimit(bank: Bank, b: Base, name: string, x: Business) {
+  if (
+    localLoans(bank, b.id).some(
+      (l) => l.base === b.id && l.name === name && l.missed > 0,
+    )
+  )
+    return 0
+  if (
+    x.badDebt ||
+    x.arrears ||
+    x.losses ||
+    !(x.profit > 0) ||
+    !(x.earningsTrend && x.earningsTrend > 0)
+  )
+    return 0
+  return (
+    Math.min(x.turnoverTrend ?? 0, 3 * x.earningsTrend, bank.equity * 0.25) *
+    (1 - bank.stress)
+  )
+}
+
 function bridgePayroll(
   b: Base,
   f: Faction,
@@ -448,15 +533,14 @@ function bridgePayroll(
   claim: number,
 ) {
   const bank = f.bank
-  if (
-    !bank ||
-    bank.crisis ||
-    b.blockade ||
-    !x.revenue ||
-    x.revenue < 0.72 * (x.cost ?? 0)
-  )
+  if (!bank || b.blockade || !x.revenue || x.revenue < 0.72 * (x.cost ?? 0))
     return
-  const amount = Math.min(claim, 0.4 * x.revenue, firmLimit(f))
+  const amount = Math.min(
+    claim,
+    0.4 * x.revenue,
+    firmLimit(f),
+    bank.crisis ? crisisLimit(bank, b, name, x) : Infinity,
+  )
   if (
     amount < 0.5 * claim ||
     localLoans(bank, b.id).some(
@@ -762,6 +846,102 @@ const contract = (b: Base, bank: Bank, name: string, amount: number): Loan => ({
   stake: 0,
   age: 0,
 })
+// One revolving line per port. A voyage falling due cannot call another
+// voyage's principal. Only unpaid amounts after arrival age into default.
+export function purchaseRoom(f: Faction, b: Base) {
+  const bank = f.bank
+  if (!bank || b.blockade) return 0
+  const old = localLoans(bank, b.id).find(
+    (l) => l.base === b.id && l.merchant !== undefined,
+  )
+  if (old?.missed) return 0
+  const credit = b.merchantCredit
+  let cap = bank.equity * 0.25
+  if (bank.crisis) {
+    if (
+      !credit ||
+      credit.owner !== b.ownerId ||
+      (old && old.balance - old.merchant! > 1e-8)
+    )
+      return 0
+    cap = Math.min(cap, credit.repaid) * (1 - bank.stress)
+  }
+  return Math.max(
+    0,
+    Math.min(lendingRoom(f) * (1 - bank.stress), cap - (old?.balance ?? 0)),
+  )
+}
+export function financePurchase(f: Faction, b: Base, amount: number) {
+  if (!(amount > 0)) return true
+  const bank = f.bank
+  if (!bank || amount > purchaseRoom(f, b)) return false
+  const old = localLoans(bank, b.id).find(
+    (l) => l.base === b.id && l.merchant !== undefined,
+  )
+  lend(f, amount)
+  if (old) {
+    old.balance += amount
+    old.principal += amount
+    old.merchant! += amount
+  } else
+    bank.book.push({
+      ...contract(b, bank, '港の商社', amount),
+      merchant: amount,
+    })
+  return true
+}
+
+export function collectPurchase(
+  b: Base,
+  bank: Bank,
+  principal = 0,
+  interest = 0,
+  receipt = 0,
+) {
+  const loan = localLoans(bank, b.id).find(
+    (l) => l.base === b.id && l.merchant !== undefined,
+  )
+  if (!loan) return
+  loan.merchant = Math.max(0, loan.merchant! - principal)
+  const available = Math.max(0, receipt, b.merchants ?? 0)
+  const paid = Math.min(available, Math.max(0, loan.balance - loan.merchant))
+  const fee = Math.min(interest, available - paid)
+  b.merchants = (b.merchants ?? 0) - paid - fee
+  bank.cash += paid + fee
+  bank.loans -= paid
+  loan.balance -= paid
+  if (paid > 0 && !loan.missed && loan.balance - loan.merchant <= 1e-8) {
+    if (b.merchantCredit?.owner !== b.ownerId)
+      b.merchantCredit = { owner: b.ownerId, repaid: 0 }
+    b.merchantCredit.repaid += paid
+  }
+  if (loan.balance - loan.merchant <= 1e-8) loan.missed = 0
+}
+
+export function settlePurchaseLoan(
+  w: World,
+  b: Base,
+  seller: string,
+  draws: { borrowed: number; day: number; rate: number }[],
+  receipt: number,
+) {
+  let principal = 0,
+    interest = 0
+  for (const draw of draws) {
+    principal += draw.borrowed
+    interest += (draw.borrowed * draw.rate * (w.day - draw.day)) / YEAR
+  }
+  // One receipt serves all principal before paying any interest.
+  if (!principal) return
+  const original = w.factions[seller].bank
+  const bank = original?.book.some(
+    (l) => l.base === b.id && l.merchant !== undefined,
+  )
+    ? original
+    : successor(w, seller).bank
+  if (bank) collectPurchase(b, bank, principal, interest, receipt)
+}
+
 // What residents may still borrow. Interest and repayment together may take
 // a tenth of their income.
 export function homeCredit(b: Base, f: Faction) {
@@ -965,9 +1145,24 @@ export function advanceCargo(
     periods * ((x.payroll ?? 0) + materials) +
     (x.arrears ?? 0) -
     Math.max(0, x.reserves)
-  if (!bank.crisis && !b.blockade && !old?.missed && x.state !== '閉鎖') {
+  if (!b.blockade && !old?.missed && x.state !== '閉鎖') {
+    let emergency = Infinity
+    if (bank.crisis) {
+      const port = payments?.get(b)
+      let confirmed = 0
+      for (const i of factoryItems(name)) {
+        const row = port?.get(i)
+        if (!row) continue
+        confirmed += cargoCover * row.afloat * cargoShare(b, i)
+        if (row.ordered > 0)
+          confirmed +=
+            0.25 * Math.max(0, row.ordered * row.price - (row.deposit ?? 0))
+      }
+      emergency = Math.min(confirmed, crisisLimit(bank, b, name, x))
+    }
     const amount = Math.min(
       need,
+      emergency - balance,
       limit - balance,
       // Repeated draws share one exposure limit per workplace. A fall in
       // bank equity restricts new draws without accelerating existing debt.
@@ -1096,7 +1291,18 @@ export function creditMonth(w: World) {
     service(w, f, plan)
     savers[f.id] = { total: 0, entries: [], funds: [] }
   }
-  for (const id in w.bases) depreciate(w.bases[id])
+  for (const id in w.bases) {
+    const b = w.bases[id]
+    if (b.merchantCredit) {
+      if (
+        b.merchantCredit.owner !== b.ownerId ||
+        b.merchantCredit.repaid < 1e-8
+      )
+        b.merchantCredit = undefined
+      else b.merchantCredit.repaid *= 0.75
+    }
+    depreciate(b)
+  }
   for (const sites of productionAreas(w)) {
     const pool = savers[sites[0].ownerId]
     if (pool) regionalSavings(sites, pool)

@@ -10,7 +10,7 @@ import type { Base, Business, World } from './types'
 
 // Accrue the full expense once. Cash wages come from current receipts after
 // non-wage costs and opening reserves. Repayment never reduces profit twice.
-export function settleCash(b: Base, x: Business) {
+export function settleCash(b: Base, x: Business, collected = 0) {
   const due = x.payroll ?? 0
   x.earningsTrend = (x.earningsTrend ?? x.profit) * 0.85 + x.profit * 0.15
   x.turnoverTrend =
@@ -18,7 +18,8 @@ export function settleCash(b: Base, x: Business) {
   // Unsold inventory absorbs cash, sales of older lots release it. Grants
   // fund public obligations without being counted as additional sales.
   const cash =
-    x.reserves +
+    x.reserves -
+    collected +
     x.profit -
     corporateTax(x.profit) -
     (x.stockChange ?? 0) +
@@ -107,7 +108,7 @@ export function settleBusiness(
   if (sales) recordSales(x, sales)
   const finish = () => {
     const prior = x.state
-    settleCash(b, x)
+    settleCash(b, x, sales?.collected)
     x.losses = profit < 0 ? x.losses + 1 : 0
     if (protectedOrder) {
       x.rate = Math.min(1, x.rate + 0.35)

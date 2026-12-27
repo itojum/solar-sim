@@ -8,6 +8,8 @@ export type EnterpriseStock = {
   value: number[]
   // Goods taken from the store and paid for on the spot.
   shipped: number[]
+  // Paid at loading. Recognize the sale and release its cost at closing.
+  purchases?: Record<number, { revenue: number; cost: number }>
   // Goods put aboard since the last closing, and those whose voyage ended,
   // with the part that the buyers accepted and pay for.
   loaded?: number[]
@@ -121,6 +123,7 @@ export function sellOutput(b: Base, name: string, items: readonly number[]) {
   // Liquidate physical inventory and cargoes at their dispatch port. Combine
   // the proceeds, never the lots or their origin and loan records.
   const total = {
+    collected: 0,
     revenue: 0,
     soldCost: 0,
     inventory: 0,
@@ -134,6 +137,7 @@ export function sellOutput(b: Base, name: string, items: readonly number[]) {
     recordSales(shop, sales)
     if (sales.receipts)
       (total.receipts ??= new Map()).set(site, sales.receipts.get(site)!)
+    total.collected += sales.collected
     total.revenue += sales.revenue
     total.soldCost += sales.soldCost
     total.inventory += sales.inventory
@@ -157,7 +161,8 @@ function localOutput(b: Base, name: string, items: readonly number[]) {
     opening = 0,
     transit = 0,
     writeOff = 0
-  let received = 0
+  let received = 0,
+    collected = 0
   let madeCost = 0
   for (const i of items)
     madeCost += output(p.made[i]) * (p.productionCost?.[i] ?? p.price[i])
@@ -167,6 +172,15 @@ function localOutput(b: Base, name: string, items: readonly number[]) {
   const active = madeCost > 0 && madeCost > Math.abs(wages) / Number.MAX_VALUE
   const adjustment = active ? Math.max(0, 1 + wages / madeCost) : 1
   for (const i of items) {
+    const purchase = ledger.purchases?.[i]
+    if (purchase) {
+      collected += purchase.revenue
+      received += purchase.revenue
+      revenue += purchase.revenue
+      soldCost += purchase.cost
+      opening += purchase.cost
+      delete ledger.purchases![i]
+    }
     const prior = ledger.quantity[i]
     const cost = ledger.value[i]
     opening += cost + (ledger.transitValue?.[i] ?? 0)
@@ -223,6 +237,7 @@ function localOutput(b: Base, name: string, items: readonly number[]) {
   }
   inventory += transit
   return {
+    collected,
     revenue,
     soldCost,
     inventory,

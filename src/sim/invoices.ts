@@ -6,7 +6,7 @@ import { resources } from './core'
 import { equipmentUpkeep, factoryUpkeep, maintenanceUnits } from './facilities'
 import { refiningInput } from './industry'
 import { material } from './materialId'
-import { settleEstate } from './credit'
+import { collectPurchase, settleEstate } from './credit'
 import type { Base, Faction, World } from './types'
 
 // Upkeep units of each owner. They are the same for every good on one bill.
@@ -188,6 +188,7 @@ export function settleMerchants(b: Base, f: Faction) {
     }
   b.merchants = (b.merchants ?? 0) + Math.max(0, sales)
   if (b.merchants <= 0) return
+  if (f.bank) collectPurchase(b, f.bank)
   payLocals(b, b.merchants)
   b.merchants = 0
 }

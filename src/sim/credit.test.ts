@@ -1,6 +1,14 @@
 import { expect, it } from 'vitest'
 import { createWorld, step } from './index'
-import { creditMonth, homeLoan, lendingRoom, openBank } from './credit'
+import {
+  creditMonth,
+  homeLoan,
+  lendingRoom,
+  openBank,
+  collectPurchase,
+  financePurchase,
+  purchaseRoom,
+} from './credit'
 import { START_DAY, relationKey } from './core'
 
 it('finances real factory additions and tracks deposits separately from liquid savings', () => {
@@ -229,4 +237,139 @@ it('writes off a mortgage after four missed quarters', () => {
   }
   expect(bank.book).toHaveLength(0)
   expect(bank.writeOff).toBe(10)
+})
+
+function businessDebt() {
+  const w = createWorld(2026),
+    b = w.bases.b0,
+    f = w.factions[b.ownerId]
+  for (const site of Object.values(w.bases)) {
+    site.blockade = 'f0'
+    delete site.households
+  }
+  const bank = (f.bank = openBank())
+  bank.equity = 1000
+  bank.cash = 840
+  bank.loans = 160
+  b.businesses = {
+    試験: {
+      state: '稼働',
+      rate: 1,
+      reason: '',
+      reserves: 0,
+      profit: 0,
+      losses: 0,
+      capacity: 1000,
+    },
+  }
+  bank.book.push({
+    name: '試験',
+    base: b.id,
+    balance: 160,
+    principal: 160,
+    rate: 0,
+    stake: 0,
+    age: 0,
+    missed: 0,
+  })
+  w.day = START_DAY
+  function next() {
+    w.day += 90
+    creditMonth(w)
+    expect(bank.loans).toBeCloseTo(bank.book.reduce((n, l) => n + l.balance, 0))
+    expect(bank.cash + bank.loans).toBeCloseTo(
+      bank.equity + bank.deposits + (bank.funding ?? 0),
+    )
+  }
+  return { w, b, f, x: b.businesses.試験, bank, loan: bank.book[0], next }
+}
+
+it('uses part of the reserve and carries only the unpaid principal into the next quarter', () => {
+  const { x, loan, next } = businessDebt()
+  x.reserves = 67
+  next()
+  expect(loan).toMatchObject({ balance: 153, overdue: 3, missed: 1 })
+  x.reserves = 100
+  next()
+  expect(loan).toMatchObject({ balance: 140, missed: 0 })
+  expect(x.reserves).toBe(87)
+})
+
+it('defers once and refinances the outstanding balance once without creating cash', () => {
+  const { x, loan, next, bank } = businessDebt()
+  x.profit = x.earningsTrend = 10
+  x.reserves = 65
+  next()
+  expect(loan).toMatchObject({ balance: 155, graceUsed: true, missed: 0 })
+  next()
+  expect(loan).toMatchObject({
+    balance: 155,
+    principal: 155,
+    term: 20,
+    refinanced: true,
+    missed: 0,
+  })
+  expect(bank.cash).toBe(845)
+  expect(x.reserves).toBe(60)
+  next()
+  expect(loan.missed).toBe(1)
+  expect(loan.overdue).toBeCloseTo(7.75)
+  x.reserves = 100
+  next()
+  expect(loan.balance).toBeCloseTo(139.5)
+})
+
+it('reviews remaining cash at default while protecting payroll, deposits and merchant claims', () => {
+  const { x, loan, next, bank } = businessDebt()
+  loan.missed = 3
+  x.payroll = 20
+  x.customerFunds = 10
+  x.merchantDue = 5
+  x.reserves = 55
+  next()
+  expect(x.reserves).toBe(35)
+  expect(bank.writeOff).toBe(140)
+  expect(bank.cash).toBe(860)
+  expect(bank.book).toHaveLength(0)
+})
+
+it('requires full interest and sustainable earnings to refinance a distressed loan', () => {
+  const { x, loan, next, bank } = businessDebt()
+  loan.missed = 3
+  loan.rate = 0.1
+  x.profit = x.earningsTrend = 100
+  x.reserves = 1
+  next()
+  expect(bank.writeOff).toBe(160)
+  expect(loan.refinanced).toBeUndefined()
+})
+
+it('continues merchant credit only against repayments and within the stressed exposure limit', () => {
+  const { b, f, bank } = businessDebt()
+  b.blockade = undefined
+  b.merchants = 100
+  expect(financePurchase(f, b, 100)).toBe(true)
+  bank.crisis = true
+  bank.stress = 0.75
+  expect(purchaseRoom(f, b)).toBe(0)
+  collectPurchase(b, bank, 100)
+  expect(purchaseRoom(f, b)).toBeCloseTo(25)
+  expect(financePurchase(f, b, 20)).toBe(true)
+  expect(purchaseRoom(f, b)).toBeCloseTo(5)
+  collectPurchase(b, bank, 10)
+  expect(purchaseRoom(f, b)).toBe(0)
+  bank.cash = bank.equity = 0
+  expect(financePurchase(f, b, 1)).toBe(false)
+})
+
+it('does not reserve already disbursed payroll a second time at quarterly closing', () => {
+  const { x, loan, next } = businessDebt()
+  x.payroll = x.disbursed = 150
+  x.reserves = 80
+  x.profit = 10
+  next()
+  expect(x.reserves).toBe(70)
+  expect(loan.balance).toBe(150)
+  expect(loan.missed).toBe(0)
+  expect(loan.graceUsed).toBeUndefined()
 })
