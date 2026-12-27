@@ -675,12 +675,21 @@ export function recruit(b: Base, automation: number) {
       b.weight - a.weight,
   )
   // Non-academic specialties and automation share one engineering pool.
+  // If incumbents need more credentials than are available, share the
+  // shortage across workplaces before allocating new vacancies by wage.
+  let required = 0
+  for (const bid of credentialed)
+    if (!bid.school) required += Math.ceil(bid.retained * bid.credential)
   const open: Bid[] = []
   for (const bid of credentialed) {
     const ratio = bid.credential
     const reserved = Math.ceil(bid.retained * ratio)
     const available = Math.max(0, bid.school ? scientists : engineers)
-    const assigned = Math.min(available, reserved)
+    const assigned =
+      !bid.school && required > available
+        ? Math.floor((available * reserved) / required)
+        : Math.min(available, reserved)
+    if (!bid.school) required -= reserved
     if (bid.school) scientists -= assigned
     else engineers -= assigned
     const trained = Math.min(

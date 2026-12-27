@@ -75,6 +75,7 @@ it('allows a service to compete for domestic savings and checks physical deliver
     subsidy: 0,
   })
   Object.assign(b.serviceMarket!.医療, { orders: 100, served: 80, price: 1 })
+  b.plant!.stock[material] = 1e12
   b.stock.metal = b.stock.energy = 1e12
   f.bank = openBank()
   w.day = START_DAY + 90

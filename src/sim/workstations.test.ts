@@ -173,3 +173,14 @@ it.each([2026, 0])(
     }
   },
 )
+
+it('shares scarce qualifications between existing employers at the first close', () => {
+  const w = createWorld(2026)
+  for (let i = 0; i < 30; i++) step(w)
+  const b = w.bases.b0
+  const clinic = b.businesses!.医療
+  expect(clinic.trainedLimit).toBeGreaterThan(0)
+  expect(clinic.trainedLimit).toBeLessThan(clinic.workers!)
+  expect(b.serviceMarket!.医療.served).toBeGreaterThan(0)
+  expect(b.businesses!.情報通信.specialists).toBeGreaterThan(0)
+})
