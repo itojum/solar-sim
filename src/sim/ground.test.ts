@@ -1,3 +1,4 @@
+import { prepareInfrastructure } from './infrastructure'
 import { expect, it } from 'vitest'
 import { coldWorld, relationKey, step } from './index'
 import { groundMarket, groundArrivals } from './ground'
@@ -199,4 +200,31 @@ it('does not take payment from a successor when the destination changes owner in
   expect(w.unposted![0].profit).toBeLessThan(0)
   expect(w.unposted![0].value).toBe(0)
   expect(Object.values(w.agreements!)[0].inTransit).toBe(0)
+})
+
+it('accepts food only when route costs fit the local bid', () => {
+  const { w, source, local, foreign } = setup()
+  foreign.blockade = 'test'
+  for (const b of [source, local]) {
+    b.plant!.lastBasicCost = [0, 0, 0, 2, 0]
+    b.plant!.target[3] = 100
+    b.reserves.food = 150
+    b.stock.food = b.plant!.stock[3] = b === source ? 150 : 0
+    prepareInfrastructure(b)
+    b.infrastructure!.coverage = 1
+  }
+  source.plant!.price[3] = 2
+  const efficient = localFreight(source, local, 3, 2)
+  expect(efficient).toBeGreaterThan(localFreight(source, source, 3, 2))
+  local.infrastructure!.coverage = 0.25
+  const costly = localFreight(source, local, 3, 2)
+  expect(costly).toBeGreaterThan(efficient)
+  local.plant!.price[3] = 2 + (efficient + costly) / 2
+  const improved = structuredClone(w)
+  improved.bases[local.id].infrastructure!.coverage = 1
+  clear(w)
+  clear(improved)
+  expect(local.stock.food).toBe(0)
+  expect(improved.bases[local.id].stock.food).toBeGreaterThan(0)
+  expect(improved.bases[local.id].plant!.deliveries![3]!.share).toBe(1)
 })

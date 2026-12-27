@@ -1,17 +1,37 @@
 import { expect, it } from 'vitest'
-import { createWorld } from './index'
+import { coldWorld } from './index'
+import { mixProduction, receiveCost } from './costing'
 import { regionalPrice } from './regionalPrice'
 
-it('uses observed local costs, keeping the final transport leg out of the anchor', () => {
-  const p = createWorld(0).bases.b0.plant!
-  p.stock[3] = 100
-  p.unitCost![3] = 7
-  p.stockFreight = []
-  p.stockFreight[3] = 2
+it('prices scarcity and surplus against the last observed cost without an import history', () => {
+  const p = coldWorld(0).bases.b0.plant!
+  p.target[3] = 100
+  p.price[3] = 0
   p.lastBasicCost = [0, 0, 0, 5, 0]
-  expect(regionalPrice(p, 3, 11, 5, 1)).toBeCloseTo(12)
-  p.lastBasicCost[3] = 2
-  expect(regionalPrice(p, 3, 11, 5, 1)).toBeCloseTo(11.4)
-  delete p.lastBasicCost
-  expect(regionalPrice(p, 3, 11, 5, 1)).toBe(11)
+  p.stock[3] = 100
+  const normal = regionalPrice(p, 3, 5)
+  p.stock[3] = 50
+  expect(regionalPrice(p, 3, 5)).toBeGreaterThan(normal)
+  p.stock[3] = 150
+  expect(regionalPrice(p, 3, 5)).toBeLessThan(normal)
+  p.lastBasicCost[3] = 9
+  p.stock[3] = 100
+  expect(regionalPrice(p, 3, 5)).toBeGreaterThan(normal)
+})
+
+it('weights accepted invoices by stock and charges the final leg once across closings', () => {
+  const b = coldWorld(0).bases.b0
+  const p = b.plant!
+  p.price[3] = 0
+  p.target[3] = p.stock[3] = b.stock.food = 100
+  receiveCost(b, 3, 50, 150, 50, 20)
+  expect(regionalPrice(p, 3, 5)).toBeCloseTo(4)
+  p.price[3] = 4
+  p.freight = p.stockFreight!.slice()
+  expect(regionalPrice(structuredClone(p), 3, 5)).toBeCloseTo(4)
+  mixProduction(p, 3, 100, 100)
+  expect(p.deliveries![3]).toEqual({ share: 0.25, net: 0.5 })
+  expect(p.stockFreight![3]).toBeCloseTo(0.25)
+  mixProduction(p, 3, 0, 10)
+  expect(p.deliveries![3]!.share).toBe(0)
 })

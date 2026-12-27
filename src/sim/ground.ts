@@ -361,6 +361,8 @@ function capOrders(region: Region, resale: Map<Port, Map<number, ResaleBid>>) {
 }
 
 function sameTerms(a: Depot, b: Depot, i: number) {
+  // Freight on basic goods depends on both endpoints, even at equal bids.
+  if (i < 5) return false
   return (
     a.domesticDays === b.domesticDays &&
     a.foreignDays === b.foreignDays &&
