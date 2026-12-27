@@ -297,3 +297,15 @@ it.each(['connected', 'other body', 'blockade', 'reserve', 'living costs'])(
     )
   },
 )
+
+it('starts construction when usable homes fill before nominal capacity', () => {
+  const { b, f } = site()
+  b.capacity = Math.ceil(b.population / 0.79)
+  b.infrastructure!.coverage = 0
+  b.housing!.condition = 1
+  b.housing!.expectation = -0.2
+  b.households!.groups[0].savings = 1e9
+  b.plant!.stock[material] = 1e12
+  buildHomes(b, f)
+  expect(b.housing!.pending).toBeGreaterThan(0)
+})
