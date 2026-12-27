@@ -31,7 +31,8 @@ function support(b: Base) {
   return capital / (capital + scale * 0.3)
 }
 export function workRate(b: Base) {
-  return (1 - 0.4 * tightness(b.labor)) * (1 + 0.35 * support(b))
+  const delivery = 0.8 + 0.2 * (b.infrastructure?.coverage ?? 1)
+  return (1 - 0.4 * tightness(b.labor)) * (1 + 0.35 * support(b)) * delivery
 }
 export function installment(b: Base, months: number, done: number) {
   return Math.min(workRate(b), Math.max(0, months - done))

@@ -1,3 +1,4 @@
+import { captureClosing, summarize, averagedWorld } from '../worker/periods'
 import { Markets } from './Markets'
 import { PageSize } from './Pages'
 import { test, expect } from 'vitest'
@@ -557,4 +558,30 @@ test('reports agreements by actual endpoint or contracting nation and allows the
       <TradeSummary world={world} id={a.ownerId} scope="nation" />,
     ),
   ).toContain('貿易額の概要')
+})
+
+test('uses provider-side service and infrastructure flows over the selected period without changing infrastructure assets', () => {
+  const w = createWorld(2026)
+  for (let d = 0; d < 30; d++) step(w)
+  const b = w.bases.b0
+  const closings = [1, 3].map((i) => {
+    b.serviceSales = 10 * i
+    for (const m of Object.values(b.serviceMarket!))
+      m.remoteIncome = m.remoteExpense = m.remoteIn = 0
+    b.serviceMarket!.情報通信.remoteIncome = 2 * i
+    b.academy!.spent = 0
+    Object.assign(b.businessOffice!, { sales: 5 * i, purchases: 4 * i })
+    Object.assign(b.infrastructure!, { publicCost: 7 * i, privateCost: 3 * i })
+    return captureClosing(w)
+  })
+  const base = averagedWorld(w, summarize(closings)).bases.b0
+  const groups = productSummary([base]).industry
+  const row = (name: string) => groups.find((g) => g.name === name)!
+  const annual = 365.2425 / 30
+  expect(row('サービス').gross).toBeCloseTo(24 * annual)
+  expect(row('企業向けサービス').added).toBeCloseTo(10 * annual)
+  expect(row('製造業の外注費').cost).toBeCloseTo(8 * annual)
+  expect(row('インフラ').cost).toBeCloseTo(6 * annual)
+  expect(row('インフラ').added).toBeCloseTo(14 * annual)
+  expect(base.infrastructure!.publicCost).toBe(21)
 })

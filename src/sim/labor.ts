@@ -1,3 +1,4 @@
+import { officeWork } from './businessOffice'
 import { operatorShare, desk } from './occupations'
 import { efficiencyGrade, efficiencyLabel } from '../data/efficiency'
 import { plantLines } from './pitLines'
@@ -521,15 +522,23 @@ export function recruit(b: Base, automation: number) {
       )
     const speed = target > (x.wage ?? 0) ? 0.28 + 0.25 * bidding : 0.21
     x.wage = force ? (x.wage ? x.wage + speed * (target - x.wage) : target) : 0
-    x.method = school
-      ? name === '研究所'
-        ? '専門研究'
-        : '職業教育'
-      : service
-        ? '対人サービス'
-        : method(level)
+    x.method =
+      name === 'オフィス'
+        ? '企業向けサービス'
+        : school
+          ? name === '研究所'
+            ? '専門研究'
+            : '職業教育'
+          : service
+            ? '対人サービス'
+            : method(level)
     if (school && x.state === '休止') x.state = '稼働'
-    const tasks = service ? serviceWork(b, name, reference, hours) : undefined
+    const tasks =
+      name === 'オフィス'
+        ? officeWork(b, reference, hours)
+        : service
+          ? serviceWork(b, name, reference, hours)
+          : undefined
     if (tasks && tasks.demand > 0 && x.state === '休止') {
       x.state = '稼働'
       x.rate = 1

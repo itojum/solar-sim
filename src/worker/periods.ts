@@ -1,3 +1,4 @@
+import { serviceOutput } from '../sim/services'
 import type { World } from '../sim/types'
 import type { Accounts, Plant } from '../sim/accounts'
 import { resources } from '../sim/core'
@@ -173,7 +174,17 @@ export function captureClosing(w: World) {
         ? marketFields.flatMap((k) => flow[k])
         : inactive
     }
-    rows['local' + id] = pick(b, local)
+    // Append flows to preserve earlier positional saves. Older rows used
+    // customer spending, with no adjustment for the remote provider.
+    const localFlows = pick(b, local)
+    localFlows.push(
+      serviceOutput(b) - (b.serviceSales ?? 0),
+      b.businessOffice?.sales ?? 0,
+      b.businessOffice?.purchases ?? 0,
+      b.infrastructure?.publicCost ?? 0,
+      b.infrastructure?.privateCost ?? 0,
+    )
+    rows['local' + id] = localFlows
     if (b.academy) rows['academy' + id] = pick(b.academy, academy)
     if (b.households) {
       rows['hh' + id] = pick(b.households, social)
@@ -279,6 +290,23 @@ export function averagedWorld(w: World, { mean: r }: PeriodReport): World {
     if (b.plant) {
       const p: Plant = { ...b.plant }
       for (const k of output) if (r[id + k]) p[k] = r[id + k]
+      const flows = r['local' + id]
+      if (flows) {
+        const [
+          net = 0,
+          officeSales = 0,
+          officePurchases = 0,
+          publicCost = 0,
+          privateCost = 0,
+        ] = flows.slice(local.length)
+        p.periodServices = {
+          household: flows[0] + net,
+          officeSales,
+          officePurchases,
+          publicCost,
+          privateCost,
+        }
+      }
       b.plant = p
     }
     if (b.households) {

@@ -6,11 +6,15 @@ import type { Base, Faction } from './types'
 // a damaged store it speeds up. Shared by every perishable made in a factory.
 export function storageDecay(b: Base, f: Faction) {
   const cooled = 1 / (1 + 0.17 * (installedTech(b, 0, f).life - 1))
-  return (b.stock.energy > 0 ? cooled : 2) * (1 + b.damage)
+  const shortage = 1 - (b.infrastructure?.coverage ?? 1)
+  return (b.stock.energy > 0 ? cooled * (1 + shortage) : 2) * (1 + b.damage)
 }
 
 // Food keeps for this many days after the harvest.
 export const shelfLife = 365
+// Use a local expiry horizon only in storage. Time in transit has its own loss.
+export const localShelfLife = (b: Base) =>
+  shelfLife * (0.75 + 0.25 * (b.infrastructure?.coverage ?? 1))
 // Days of present use that a base tries to keep in store as fresh food.
 export const storeDays = (b: Base) => (b.kind === 'city' ? 270 : shelfLife)
 // A base outside the big cities keeps this many days of preserved food for
@@ -22,8 +26,8 @@ export const pantryDays = 30
 // that first, and whatever they leave of it is thrown away. So a store
 // that is used up within the shelf life loses nothing, and a steady surplus
 // is lost in full.
-export const expired = (stock: number, use: number) =>
-  Math.min(stock, Math.max(0, stock / shelfLife - use))
+export const expired = (stock: number, use: number, days = shelfLife) =>
+  Math.min(stock, Math.max(0, stock / days - use))
 
 // Daily use of fresh food by residents and by the food factories.
 export function foodUse(b: Base) {
@@ -33,12 +37,12 @@ export function foodUse(b: Base) {
 }
 
 // How long the fresh food lasts without new harvests, and how much is lost.
-export function foodOutlook(stock: number, use: number) {
+export function foodOutlook(stock: number, use: number, days = shelfLife) {
   if (!(stock > 0)) return { days: 0, lost: 0 }
-  if (!(use > 0)) return { days: shelfLife, lost: stock }
+  if (!(use > 0)) return { days, lost: stock }
   return {
-    days: Math.min(shelfLife, stock / use),
-    lost: Math.max(0, stock - use * shelfLife),
+    days: Math.min(days, stock / use),
+    lost: Math.max(0, stock - use * days),
   }
 }
 

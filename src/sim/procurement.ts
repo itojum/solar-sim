@@ -47,6 +47,8 @@ export function award(b: Base, defense: number, infrastructure: number) {
 }
 const civil = [22, 23, 25, 26, 27]
 const constructionShare = 0.75
+// A slice of civil procurement pays for local handling after construction.
+export const infrastructureShare = 0.1
 const defense = [34, 35, 36, 37, 38]
 export function governmentBids(p: Plant, needs: Float64Array) {
   const a = p.warrant
@@ -58,6 +60,7 @@ export function governmentBids(p: Plant, needs: Float64Array) {
     needs[material] *= paid / works
     left -= paid
   }
+  left = Math.max(0, left - (a?.works ?? 0) * infrastructureShare)
   for (const items of [civil, defense]) {
     const cash = items === civil ? left : a?.arms
     let value = 0

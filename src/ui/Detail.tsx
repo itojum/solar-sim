@@ -17,7 +17,7 @@ import {
   readiness,
   ageYears,
 } from '../sim/stability'
-import { expired, foodOutlook, larder } from '../sim/spoilage'
+import { expired, foodOutlook, larder, localShelfLife } from '../sim/spoilage'
 import { Environment } from './Environment'
 import { environments } from '../data/environments'
 import { moons, parentOf } from '../data/moons'
@@ -204,6 +204,7 @@ function ColonyHealth({ w, b }: { w: World; b: Base }) {
 // what is in store now can still be used.
 function FoodLife({ items }: { items: Base[] }) {
   let stock = 0,
+    days = 0,
     rot = 0,
     lost = 0,
     kept = 0,
@@ -212,14 +213,15 @@ function FoodLife({ items }: { items: Base[] }) {
     if (b.unmanned) continue
     stock += b.stock.food
     const { kept: preserved, use: daily } = larder(b)
-    const outlook = foodOutlook(b.stock.food, daily)
-    rot += expired(b.stock.food, daily)
+    const life = localShelfLife(b)
+    const outlook = foodOutlook(b.stock.food, daily, life)
+    days = Math.max(days, outlook.days)
+    rot += expired(b.stock.food, daily, life)
     lost += outlook.lost
     use += daily
     kept += preserved
   }
   if (!(stock > 0)) return null
-  const { days } = foodOutlook(stock, use)
   return (
     <small>
       <span data-term="食料の期限" tabIndex={0}>

@@ -580,7 +580,9 @@ export function groundMarket(
       let volume = 0
       for (let i = 0; i < products.length; i++)
         volume += products[i].mass * b.plant.target[i]
-      const capacity = service * Math.max(1, volume, b.population)
+      const handling = 0.5 + 0.5 * (b.infrastructure?.coverage ?? 1)
+      const capacity =
+        Math.min(service, handling) * Math.max(1, volume, b.population)
       const depot: Depot = {
         row: orders.at(b),
         region,

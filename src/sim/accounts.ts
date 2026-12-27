@@ -1,3 +1,4 @@
+import { prepareInfrastructure, infrastructurePrice } from './infrastructure'
 import { closeOccupations, schoolYear } from './occupations'
 import { merchantFlow } from './merchantOffice'
 import { reviewOreLots } from './warehouse'
@@ -69,6 +70,13 @@ import { prepareRegionalFirms, reviewRegionalFirms } from './regionalFirms'
 import type { Base, World, TradeTotal } from './types'
 
 export type Plant = {
+  periodServices?: {
+    household: number
+    officeSales: number
+    officePurchases: number
+    publicCost: number
+    privateCost: number
+  }
   // Preserved food eaten in place of missing meals, last period
   rations?: number
   // Construction material the public works budget will pay for this month.
@@ -454,6 +462,7 @@ function produce(w: World, cycle: number) {
     const settleMaterials = d && reserveMaterials(d, owner)
     for (const b of sites) {
       if (d) learnLocalProduction(b)
+      prepareInfrastructure(b)
       repairSites(b, owner)
       build(w, b, owner)
       buildFactory(w, b, owner)
@@ -550,7 +559,9 @@ export function closeAccounts(w: World) {
         serviceDifference +=
           serviceOutput(b) +
           (b.academy?.spent ?? 0) -
-          serviceVolume(b, servicePrices)
+          serviceVolume(b, servicePrices) +
+          (b.infrastructure?.publicCost ?? 0) -
+          (b.infrastructure?.publicUnits ?? 0) * infrastructurePrice
         for (let i = 0; i < price.length; i++) {
           const units = realUnits(p, i)
           net[i] += units
@@ -606,6 +617,21 @@ export function closeAccounts(w: World) {
         a.exports += (m.exports ?? 0) * annual
         a.imports += (m.imports ?? 0) * annual
       }
+    const office = b.businessOffice,
+      infra = b.infrastructure
+    if (office) {
+      a.gross += office.sales * annual
+      a.intermediate += office.purchases * annual
+      a.real +=
+        (office.outputVolume - office.inputVolume) * prices.trade * annual
+      a.exports += office.exports * annual
+      a.imports += office.imports * annual
+    }
+    if (infra) {
+      a.gross += (infra.publicCost + infra.privateCost) * annual
+      a.intermediate += infra.privateCost * annual
+      a.real += infra.publicUnits * prices.infrastructure * annual
+    }
     a.gdp = a.gross - a.intermediate
     for (const aggregate of [f, body]) {
       aggregate.exports += a.exports

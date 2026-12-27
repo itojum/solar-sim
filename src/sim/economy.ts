@@ -29,7 +29,7 @@ import {
 import { operateFacilities, starterCapacity } from './facilities'
 import { miningDemand, miningFacilities, mine } from './mining'
 import { localWeather, weather } from './weather'
-import { expired, storeDays } from './spoilage'
+import { expired, localShelfLife, storeDays } from './spoilage'
 import { rations } from './materialId'
 import data from '../data/economy.json'
 import type { Base, World, Faction } from './types'
@@ -409,7 +409,7 @@ export function economy(b: Base, day: number, underAttack = false) {
   s.food = clamp(s.food + v.food + b.foodDelta, Math.max(food, r.food))
   const eaten = b.unmanned ? 0 : Math.max(0, householdFood - missing)
   const use = eaten + (b.plant?.inputs[3] ?? 0) / 30
-  const spoiled = b.unmanned ? 0 : expired(s.food, use)
+  const spoiled = b.unmanned ? 0 : expired(s.food, use, localShelfLife(b))
   s.food = Math.max(0, s.food - spoiled)
   s.fuel = clamp(s.fuel + v.fuel, r.fuel)
   const mineUse = b.unmanned ? mine(b, 1 - idle) : undefined

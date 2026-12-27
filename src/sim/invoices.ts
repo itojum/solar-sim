@@ -1,4 +1,7 @@
 import { payOffice } from './merchantOffice'
+import { settleInfrastructure } from './infrastructure'
+import { orderOfficeWork } from './businessOffice'
+import type { Branch } from './firmBranches'
 import { settleCargo } from './sales'
 import { diggingAt } from './ore'
 import { facilityName } from './factories'
@@ -128,9 +131,21 @@ export function settleInvoices(
   cost: number,
   stockChange: number,
   payroll: number,
+  officeLimit = 0,
+  branches?: Branch[],
+  clientName?: string,
 ) {
   const other = cost + stockChange - payroll - (goods ?? 0)
-  payLocals(b, Math.max(0, other))
+  // Reserve only the already funded part of manufacturing overhead.
+  // Regional firms order on behalf of the sites using their equipment.
+  const order = Math.min(officeLimit, Math.max(0, other))
+  if (order > 0) {
+    if (branches?.length)
+      for (const { site, weight } of branches)
+        orderOfficeWork(site, order * weight, clientName)
+    else orderOfficeWork(b, order, clientName)
+  }
+  payLocals(b, Math.max(0, other - order))
   return Math.max(0, -other)
 }
 // Upkeep of the homes is paid out of residents' deposits, and out of rents
@@ -189,8 +204,9 @@ export function settleMerchants(b: Base, f: Faction) {
     }
   b.merchants = (b.merchants ?? 0) + Math.max(0, sales)
   payOffice(b, Math.max(0, sales))
+  if (b.merchants > 0 && f.bank) collectPurchase(b, f.bank)
+  settleInfrastructure(b)
   if (b.merchants <= 0) return
-  if (f.bank) collectPurchase(b, f.bank)
   payLocals(b, b.merchants)
   b.merchants = 0
 }

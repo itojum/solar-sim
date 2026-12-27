@@ -209,6 +209,8 @@ export type Base = {
   works?: import('./projects').Works
   climate?: import('./projects').Climate
   occupations?: import('./occupations').OccupationBook
+  businessOffice?: import('./businessOffice').BusinessOffice
+  infrastructure?: import('./infrastructure').Infrastructure
   academy?: import('./labs').Academy
   equipment?: Record<string, import('./methods').Equipment>
   methodHistory?: Record<string, number[]>

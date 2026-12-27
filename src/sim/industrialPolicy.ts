@@ -1,3 +1,4 @@
+import { openOfficeBook } from './businessOffice'
 import { repayMerchants } from './prepayments'
 import { firmBranches } from './firmBranches'
 import { fullOverhead } from './processing'
@@ -327,6 +328,7 @@ export function reviewFactories(
 ) {
   const p = b.plant!,
     names = b.factories!
+  if (pending && !regionalBills) openOfficeBook(b)
   const bills = regionalBills ?? materialBills(b)
   let resold = false
   for (let k = names.length - 1; k >= 0; k--) {
@@ -403,7 +405,11 @@ export function reviewFactories(
       advanceCargo(b, f, name, shop, rate ? batch : 0)
     if (shop && shop.state !== '閉鎖' && (rate ? wanted : opportunity))
       fundOrders(w, b, f, name, shop, materials)
-    const booked = sales.cost + fixed * (0.3 + 0.7 * rate)
+    const overhead = fixed * (0.3 + 0.7 * rate)
+    const booked = sales.cost + overhead
+    const product = factoryItems(name)[0]
+    const manufacturing =
+      product >= firstFactory && product !== 17 && product !== material
     const profit =
       sales.revenue -
       booked -
@@ -414,6 +420,9 @@ export function reviewFactories(
             booked,
             sales.stockChange,
             shop.payroll ?? 0,
+            pending && manufacturing && !b.unmanned ? overhead : 0,
+            branches,
+            name,
           )
         : 0)
     const business = settleBusiness(

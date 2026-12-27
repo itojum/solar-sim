@@ -1,3 +1,4 @@
+import { officeWork } from './businessOffice'
 import { basicItems } from './basicCatalog'
 import { close, repayArrears } from './business'
 import { record } from './core'
@@ -22,9 +23,12 @@ function outlook(b: Base, name: string, x: Business) {
           b.office!.posts * (wage + 0.015)
       : 0
   }
-  if (isService(name)) {
+  if (name === 'オフィス' || isService(name)) {
     if (!wage) return 0
-    const { demand, output } = serviceWork(b, name, wage, x.hours || 40)
+    const { demand, output } =
+      name === 'オフィス'
+        ? officeWork(b, wage, x.hours || 40)
+        : serviceWork(b, name, wage, x.hours || 40)
     return demand * (1 - supplies) - Math.ceil(demand / output) * wage
   }
   const p = b.plant
@@ -61,6 +65,7 @@ export function reviewBusiness(w: World, b: Base, name: string, x: Business) {
     slot < 0 &&
     basic === undefined &&
     !yard &&
+    name !== 'オフィス' &&
     !isService(name) &&
     name !== '商社'
   ) {
@@ -72,7 +77,10 @@ export function reviewBusiness(w: World, b: Base, name: string, x: Business) {
     if (
       yard ||
       x.converted ||
-      (basic === undefined && !isService(name) && name !== '商社') ||
+      (basic === undefined &&
+        !isService(name) &&
+        name !== '商社' &&
+        name !== 'オフィス') ||
       w.day - (x.closedDay ?? w.day) < 90 ||
       hasCargo(b, factoryItems(name)) ||
       x.wageClaim

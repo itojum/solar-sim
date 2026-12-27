@@ -1,3 +1,4 @@
+import { serviceOutput } from '../sim/services'
 import { indicatorsFor } from './indicators'
 import { resources } from '../sim/core'
 import type { Base, World } from '../sim/types'
@@ -86,10 +87,27 @@ export function productSummary(bases: Base[], ledger?: Ledger) {
     imports: ledger?.incoming[i] ?? 0,
   }))
   const required = new Float64Array(products.length)
-  let shared = 0
+  let shared = 0,
+    service = 0,
+    officeSales = 0,
+    officePurchases = 0,
+    publicCost = 0,
+    privateCost = 0
   for (const b of bases) {
     const plant = b.plant
     if (!plant || b.status === 'abandoned') continue
+    const period = plant.periodServices
+    service +=
+      ((period?.household ?? serviceOutput(b)) + (b.academy?.spent ?? 0)) *
+      annual
+    officeSales +=
+      (period?.officeSales ?? b.businessOffice?.sales ?? 0) * annual
+    officePurchases +=
+      (period?.officePurchases ?? b.businessOffice?.purchases ?? 0) * annual
+    publicCost +=
+      (period?.publicCost ?? b.infrastructure?.publicCost ?? 0) * annual
+    privateCost +=
+      (period?.privateCost ?? b.infrastructure?.privateCost ?? 0) * annual
     required.fill(0)
     for (const p of items) {
       const i = p.id,
@@ -152,14 +170,15 @@ export function productSummary(bases: Base[], ledger?: Ledger) {
     g.cost += item.cost
     groups.set(item.group, g)
   }
-  const service = bases.reduce(
-    (s, b) =>
-      s +
-      (b.status !== 'abandoned'
-        ? ((b.serviceSales ?? 0) + (b.academy?.spent ?? 0)) * annual
-        : 0),
-    0,
-  )
+  if (officeSales)
+    groups.set('企業向けサービス', { gross: officeSales, cost: 0 })
+  if (officePurchases)
+    groups.set('製造業の外注費', { gross: 0, cost: officePurchases })
+  if (publicCost || privateCost)
+    groups.set('インフラ', {
+      gross: publicCost + privateCost,
+      cost: privateCost,
+    })
   if (service) groups.set('サービス', { gross: service, cost: 0 })
   const trade = (key: 'tradeOutput' | 'tradeInputs') =>
     ledger?.[key] ?? bases.reduce((s, b) => s + (b.accounts?.[key] ?? 0), 0)
