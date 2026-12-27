@@ -8,6 +8,7 @@ function market() {
   const w = createWorld(2026),
     a = w.bases.b0,
     b = found(w, w.factions.f1, 'colony', 'moon', '月面都市', 50000)
+  b.merchants = 1e7
   for (const x of Object.values(w.bases))
     if (x !== a && x !== b) x.blockade = 'f0'
   w.relations[relationKey(a.ownerId, b.ownerId)] = 90
@@ -69,6 +70,7 @@ it('lets three independent merchants dispatch in the same month', () => {
       '輸入港' + k,
       50000,
     )
+    b.merchants = 1e7
     const p = a.plant!,
       q = b.plant!
     for (const x of [p, q])

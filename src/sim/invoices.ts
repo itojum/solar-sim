@@ -167,8 +167,8 @@ export function payLocals(b: Base, amount: number) {
 }
 
 // Goods that no local maker owns belong to the merchants who shipped them in.
-// They paid the supplier and the duty on arrival, so the account starts in
-// the red and residents share what remains once the goods have been sold.
+// Their purchase and duty were funded at dispatch. After loan repayment,
+// residents share what remains once the goods have been sold.
 // Exports that no maker entered in its books were theirs as well.
 export function settleMerchants(b: Base, f: Faction) {
   const p = b.plant!
@@ -207,6 +207,17 @@ export function settleMerchants(b: Base, f: Faction) {
   if (b.merchants > 0 && f.bank) collectPurchase(b, f.bank)
   settleInfrastructure(b)
   if (b.merchants <= 0) return
+  const desk = b.businesses?.商社
+  if (desk && desk.state !== '閉鎖' && desk.profit > 0 && !desk.arrears) {
+    const buffer = (desk.payroll ?? 0) + (b.office?.last?.imports ?? 0)
+    const retained = Math.min(
+      b.merchants,
+      desk.profit * 0.25,
+      Math.max(0, buffer - desk.reserves),
+    )
+    desk.reserves += retained
+    b.merchants -= retained
+  }
   payLocals(b, b.merchants)
   b.merchants = 0
 }

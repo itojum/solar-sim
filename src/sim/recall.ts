@@ -1,3 +1,4 @@
+import { release } from './importFunds'
 import {
   releasePurchase,
   closePurchase,
@@ -32,18 +33,21 @@ function restock(b: Base, s: Ship) {
 
 // A departure can be cancelled without ever entering arrival settlement.
 export function cancelOrders(w: World, s: Ship, origin: Base) {
+  if (s.quote && s.targetId && w.bases[s.targetId])
+    release(w.bases[s.targetId], s.quote)
   for (const order of [s, ...(s.parcels ?? [])]) {
     const tag = order.agreement
     const a = tag && w.agreements?.[tag.key]
     if (a && a.start === tag.start) cancelDeposit(w, a)
     const c = order.contract
-    if (c?.prepaid) {
+    if (c && (c.prepaid || c.escrow !== undefined)) {
       const to =
         w.bases[
           ('stop' in order ? order.stop?.targetId : undefined) ?? s.targetId!
         ] ?? w.bases[w.factions[c.buyer].capitalId]
+      release(to, c)
       if (c.purchase) releasePurchase(origin, to, c)
-      else clearPayment(origin, to, c, 0)
+      else clearPayment(origin, to, c)
     }
     if (c) closePurchase(w, origin, c)
     acceptOrder(w, order, 0)

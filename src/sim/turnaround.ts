@@ -102,7 +102,16 @@ export function reviewBusiness(w: World, b: Base, name: string, x: Business) {
     repayArrears(b, x)
     if (!x.arrears && x.losses < 24) return
   }
-  const expected = outlook(b, name, x)
+  const merchantEntry = entry && name === '商社'
+  const wage = x.wage || b.labor?.reference || 0
+  const offer =
+    merchantEntry && w.ground?.day === w.day
+      ? (w.ground.flows[b.id]?.entryMargin ?? 0)
+      : 0
+  const expected =
+    offer > 0
+      ? Math.max(outlook(b, name, x), offer - wage - 0.015)
+      : outlook(b, name, x)
   const buffer = Math.max(
     x.payroll ?? 0,
     (x.capacity ?? 0) / 12,
@@ -111,7 +120,12 @@ export function reviewBusiness(w: World, b: Base, name: string, x: Business) {
       ? (b.office?.posts ?? 0) * (x.wage || b.labor?.reference || 0)
       : 0,
   )
-  const amount = (x.arrears ?? 0) + buffer - x.reserves
+  const deficit = merchantEntry ? Math.max(0, -(b.merchants ?? 0)) : 0
+  const amount =
+    (x.arrears ?? 0) +
+    Math.max(buffer, merchantEntry ? wage + 0.015 : 0) +
+    deficit -
+    x.reserves
   const viable =
     amount > 0 && expected * 36 >= amount && !b.blockade && b.damage < 0.65
   if (viable && !entry && x.turnaround && w.day - x.turnaround.day < 360) return
@@ -135,7 +149,8 @@ export function reviewBusiness(w: World, b: Base, name: string, x: Business) {
             ? '追加出資'
             : '事業買収'
     if (bid) invest(bid.x, amount)
-    x.reserves += amount
+    x.reserves += amount - deficit
+    if (deficit) b.merchants = 0
     repayArrears(b, x)
     x.liquidationDeferred = undefined
     x.turnaround = { kind, day: w.day, amount, expected, funding }

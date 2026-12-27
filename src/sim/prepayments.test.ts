@@ -9,6 +9,7 @@ import { dueAgreements, ordersByPort, type Agreement } from './agreements'
 import { settleContract, type Contract } from './commerce'
 import {
   paymentTerms,
+  fundShipment,
   loadPayment,
   repayMerchants,
   reserveLot,
@@ -30,7 +31,8 @@ function pair() {
   const f = w.factions[to.ownerId]
   f.bank = openBank()
   f.tradeProfit = 5e7
-  from.merchants = to.merchants = 0
+  from.merchants = 0
+  to.merchants = 1000
   const x = ((from.businesses ??= {}).製鋼所 = layOutBusiness({
     state: '稼働',
     reason: '',
@@ -132,14 +134,14 @@ it('charges the deposit once, funds only the difference on loading and preserves
   ordersByPort(w)
   ordersByPort(w)
   expect(x.customerFunds).toBe(30)
-  expect(to.merchants).toBe(-30)
+  expect(to.merchants).toBe(970)
   expect(x.revenue).toBeUndefined()
   expect(loadPayment(w, from, to, c, a, 39)).toBe(false)
   expect(a.deposit).toBe(30)
   expect(loadPayment(w, from, to, c, a, 40)).toBe(true)
   expect(a.deposit).toBeUndefined()
   expect(x.reserves).toBe(70)
-  expect(to.merchants).toBe(-70)
+  expect(to.merchants).toBe(930)
   w.ships = {
     test: { ...ship, route: { arrive: w.day + 90, depart: w.day } } as Ship,
   }
@@ -161,7 +163,7 @@ it.each([10, 4, 0])(
     settleContract(w, ship, accepted > 0)
     const invoice = w.unposted!.at(-1)!
     expect(invoice.value).toBeCloseTo(accepted * 10)
-    expect(to.merchants).toBeCloseTo(-invoice.value - invoice.tariff)
+    expect(to.merchants).toBeCloseTo(1000 - invoice.value - invoice.tariff)
     expect(x.customerFunds).toBeUndefined()
     expect(x.reserves).toBe(0)
     const n = w.unposted!.length
@@ -178,7 +180,7 @@ it('refunds an expired order even after spending the advance, then reimburses th
   dueAgreements(w)
   dueAgreements(w)
   expect(a.state).toBe('終了')
-  expect(to.merchants).toBe(0)
+  expect(to.merchants).toBe(1000)
   expect(from.merchants).toBe(-25)
   expect(x.merchantDue).toBe(25)
   expect(x.reserves).toBe(0)
@@ -199,7 +201,7 @@ it('refunds the next deposit and both onboard lots before cancellation, even on 
   cancelOrders(w, ship, from)
   cancelOrders(w, ship, from)
   expect(x.reserves).toBe(0)
-  expect(to.merchants).toBe(0)
+  expect(to.merchants).toBe(1000)
   expect(x.customerFunds).toBeUndefined()
   expect(a.inTransit).toBe(0)
 })
@@ -210,7 +212,7 @@ it('does not take an advance for a resale or sign an unfunded next lot', () => {
   expect(loadPayment(w, from, to, c, a, 100)).toBe(true)
   expect(reserveLot(w, a, 29)).toBeUndefined()
   expect(x.reserves).toBe(0)
-  expect(to.merchants).toBe(0)
+  expect(to.merchants).toBe(1000)
   expect(a.deposit).toBeUndefined()
 })
 
@@ -284,7 +286,7 @@ it.each([0, 4])(
     expect(bank.book[0]).toMatchObject({ merchant: 0, balance: 30 })
     expect(from.merchants).toBeCloseTo(accepted * 10 - 70)
     expect(to.merchants).toBeCloseTo(
-      -accepted * 10 - w.unposted!.at(-1)!.tariff,
+      1000 - accepted * 10 - w.unposted!.at(-1)!.tariff,
     )
   },
 )
@@ -296,11 +298,11 @@ it('buys only uncommitted ore and releases excess prepayment even on cancellatio
   expect(loadPayment(w, from, to, c, a, 100)).toBe(true)
   expect(x.reserves).toBe(20)
   expect(from.enterpriseStock!.quantity[9]).toBe(8)
-  expect(to.merchants).toBe(-70)
+  expect(to.merchants).toBe(930)
   expect(bank.loans).toBe(0)
   cancelOrders(w, ship, from)
   cancelOrders(w, ship, from)
-  expect(to.merchants).toBe(0)
+  expect(to.merchants).toBe(1000)
   expect(from.merchants).toBe(-20)
   expect(x.reserves).toBe(20)
 })
@@ -415,7 +417,7 @@ it('uses the deposit for the remaining mine stock and the loading payment for wa
   expect(c.purchase?.stored?.borrowed).toBe(30)
   expect(x.reserves).toBe(100)
   expect(x.customerFunds).toBeUndefined()
-  expect(to.merchants).toBe(-70)
+  expect(to.merchants).toBe(930)
   expect(bank.loans).toBe(30)
   settleContract(w, ship, true)
   expect(bank.loans).toBeCloseTo(0)
@@ -589,10 +591,10 @@ it('returns the advance for merchant cargo to the second port on cancellation', 
   ship.parcels = [
     { contract: c, stop: { targetId: to.id, route: ship.route! } },
   ]
-  expect(to.merchants).toBe(-70)
+  expect(to.merchants).toBe(930)
   cancelOrders(w, ship, from)
   expect(first.merchants).toBe(before)
-  expect(to.merchants).toBe(0)
+  expect(to.merchants).toBe(1000)
   expect(x.reserves).toBe(100)
   expect(bank.book[0].merchant).toBe(0)
 })
@@ -615,4 +617,40 @@ it('scales scheduled ore purchases by the staff actually hired', () => {
   buyForExport(w)
   expect(from.oreLots?.[9]?.quantity).toBe(6.25)
   expect(from.office.current.purchases).toBe(62.5)
+})
+
+it.each([0, 4, 10])(
+  'reserves the unpaid balance and releases it once on acceptance of %i',
+  (accepted) => {
+    const { w, from, to, ship, a, c, x } = pair()
+    reserveLot(w, a, 100)
+    expect(fundShipment(w, from, to, c, a)).toBe(true)
+    const bill = (c.escrow ?? 0) + (c.prepaid ?? 0)
+    expect(to.merchants).toBeCloseTo(1000 - bill)
+    expect(x.customerFunds).toBe(70)
+    to.plant!.target[item] = accepted
+    to.businesses!.商社 = { ...x, state: '閉鎖' }
+    settleContract(w, ship, accepted > 0)
+    settleContract(w, ship, true)
+    const d = w.unposted!.at(-1)!
+    expect(d.quantity).toBeCloseTo(accepted)
+    expect(to.merchants).toBeCloseTo(1000 - d.value - d.tariff)
+    expect(x.customerFunds).toBeUndefined()
+    expect(c.escrow).toBeUndefined()
+  },
+)
+
+it('cancels buyer finance if the exporter cannot pay the mine', () => {
+  const { w, from, to, c, bank, a } = oreLot()
+  bank.cash = bank.equity = 0
+  to.merchants = 0
+  to.businesses = {}
+  const buyer = w.factions[to.ownerId].bank!
+  buyer.cash = buyer.equity = 1000
+  expect(fundShipment(w, from, to, c, a)).toBe(false)
+  expect(buyer.cash).toBe(1000)
+  expect(buyer.book).toHaveLength(0)
+  expect(to.merchants).toBe(0)
+  expect(c.escrow).toBeUndefined()
+  expect(from.enterpriseStock!.quantity[9]).toBe(10)
 })

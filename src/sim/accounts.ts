@@ -343,22 +343,20 @@ export function bookSale(
       ? quantity * to.plant.price[item]
       : value + (value && value * rate),
   }
-  const before = to.merchants ?? 0
-  if (quantity > 0 && resale) {
-    receiveResale(w, to, item, quantity, value + d.tariff)
-    to.merchants = (to.merchants ?? 0) - value - d.tariff
-  } else if (quantity > 0 && purchased)
-    to.merchants = (to.merchants ?? 0) - value - d.tariff
-  else if (quantity > 0)
-    to.merchants =
-      (to.merchants ?? 0) -
-      quantity * (from.plant?.price[item] ?? unitPrice) -
-      d.tariff
   if (quantity > 0) {
-    merchantFlow(to).imports += before - (to.merchants ?? 0)
+    const invoice = value + d.tariff
+    if (resale) receiveResale(w, to, item, quantity, invoice)
+    to.merchants = (to.merchants ?? 0) - invoice
+    merchantFlow(to).imports += invoice
+    // Producers receive their local sale price via sellOutput. Only the
+    // difference belongs to the exporting desk, including on a discount.
+    const local =
+      from.plant?.salePrice?.[item] || from.plant?.price[item] || unitPrice
+    const proceeds = purchased ? value : value - quantity * local
+    if (!purchased) from.merchants = (from.merchants ?? 0) + proceeds
     const out = merchantFlow(from)
     out.exports += value
-    if (purchased) out.sales += value
+    out.sales += proceeds
   }
   if (to.plant && quantity > 0)
     blend(to.plant, item, to.plant.stock[item] - quantity, quantity, quality)

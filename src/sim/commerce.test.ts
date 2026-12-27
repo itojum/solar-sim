@@ -20,6 +20,7 @@ function setup(remote = false) {
   w.relations[relationKey(a.ownerId, b.ownerId)] = 90
   const line = (v: number) => Array<number>(products.length).fill(v)
   for (const port of [a, b]) {
+    port.merchants = 1e12
     port.plant = {
       price: products.map((p) => p.price),
       target: line(1000),
