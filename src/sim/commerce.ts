@@ -1,3 +1,4 @@
+import { OrderBook, type PortOrders } from './orderBook'
 import { departureMix } from './origins'
 import {
   merchantOffer,
@@ -136,15 +137,22 @@ function matchGrade(from: Port, to: Port, i: number, bid: number) {
 }
 
 // Bound trajectory searches by port capacity. A port may supply more than one item without ordering it twice.
-export function commerce(w: World, cycle = 1): void {
+export function commerce(w: World, cycle = 1) {
   for (const b of baseIndex(w).all) fillDepot(w, b)
   reviewSupply(w)
   const ground = dueAgreements(w)
-  clearMarket(w, ground, cycle)
+  const orders = OrderBook.begin(w)
+  clearMarket(w, ground, cycle, orders)
   ordersByPort(w)
   planFleets(w)
+  return orders
 }
-function clearMarket(w: World, ground: Agreement[], cycle: number) {
+function clearMarket(
+  w: World,
+  ground: Agreement[],
+  cycle: number,
+  orders: OrderBook,
+) {
   const ports: Port[] = []
   const sellers: Port[] = []
   const incoming = new Map<string, Float64Array>()
@@ -327,12 +335,12 @@ function clearMarket(w: World, ground: Agreement[], cycle: number) {
       continue
     defer(w, l)
   }
-  const resaleOrders = planResale(w, ports, incoming, locked, reserved)
+  const resaleOrders = planResale(w, ports, incoming, locked, reserved, orders)
   if (
     !quays.size &&
     ports.every((b) => !b.ring && b.bodyId === ports[0].bodyId)
   ) {
-    groundMarket(w, ground, incoming, locked, resaleOrders)
+    groundMarket(w, ground, incoming, locked, resaleOrders, undefined, orders)
     return
   }
   type Candidate = {
@@ -368,6 +376,7 @@ function clearMarket(w: World, ground: Agreement[], cycle: number) {
   const reviewDay =
     START_DAY + 30 * Math.floor((w.day - START_DAY) / (30 * cycle))
   type Seller = {
+    row: PortOrders
     from: Port
     ask: number
     free?: number
@@ -383,9 +392,16 @@ function clearMarket(w: World, ground: Agreement[], cycle: number) {
   const singleSurface: (string | undefined)[] = []
   for (const from of sellers) {
     if (!room.has(from)) continue
-    const quote: Seller = { from, ask: 0, free: undefined, surveyed: new Map() }
+    const quote: Seller = {
+      row: orders.at(from),
+      from,
+      ask: 0,
+      free: undefined,
+      surveyed: new Map(),
+    }
     for (let i = 5; i < products.length; i++) {
-      if (!(stock(from, i) > 0 && shippingStock(w, from, i) > 0)) continue
+      if (!(stock(from, i) > 0 && shippingStock(w, from, i, quote.row) > 0))
+        continue
       offersByItem[i].push(quote)
       if (!from.parked?.length) continue
       if (!direct[i].length && !from.ring) singleSurface[i] = from.bodyId
@@ -415,14 +431,14 @@ function clearMarket(w: World, ground: Agreement[], cycle: number) {
       exhausted(to)
     )
       return 0
-    const bid = bidPrice(to, i)
+    const bid = orders.at(to).bid(i)
     const candidates = candidatesForGround
     candidates.length = 0
     for (const quote of direct[i]) {
       const from = quote.from
       if (from.bodyId === to.bodyId && !from.ring && !to.ring) continue
       if (!from.parked?.length) continue
-      const ask = askPrice(from, i)
+      const ask = quote.row.ask(i)
       if (ask >= Math.min(maxLanded, bid) || handlingRoom(w, from) <= 0)
         continue
       // Only a guaranteed lower bound may rule out a route. The negotiated
@@ -438,7 +454,10 @@ function clearMarket(w: World, ground: Agreement[], cycle: number) {
         due = survey(w, from, to, period)
         quote.surveyed.set(to, due)
       }
-      if (!due || !(exportable(w, from, to, i, shippingStock(w, from, i)) > 0))
+      if (
+        !due ||
+        !(exportable(w, from, to, i, shippingStock(w, from, i, quote.row)) > 0)
+      )
         continue
       candidates.push({
         offer: { from, to, item: i, quantity, score: 0, maxLanded },
@@ -466,6 +485,7 @@ function clearMarket(w: World, ground: Agreement[], cycle: number) {
     locked,
     resaleOrders,
     trySpace,
+    orders,
   )
   // Direct flights competing with ground sellers may have exhausted a
   // buyer's searches. Further bookings can only shrink its remaining room.
@@ -473,6 +493,7 @@ function clearMarket(w: World, ground: Agreement[], cycle: number) {
     .filter((to) => !exhausted(to))
     .map((to) => ({
       to,
+      row: orders.at(to),
       manifest: incoming.get(to.id),
       remaining: unmet.get(to),
       resale: resaleOrders.get(to),
@@ -484,20 +505,20 @@ function clearMarket(w: World, ground: Agreement[], cycle: number) {
     // evaluations here. Compute free quantity lazily once per port/item.
     // Actual dispatch always rechecks it after all prior bookings.
     for (const quote of asks) {
-      quote.ask = askPrice(quote.from, i)
+      quote.ask = quote.row.ask(i)
       quote.free = undefined
     }
     asks.sort((a, b) => a.ask - b.ask)
-    for (const { to, manifest, remaining, resale } of buyers) {
+    for (const { to, row, manifest, remaining, resale } of buyers) {
       const merchant = resale?.get(i)
       if (!merchant && (to.plant.target[i] <= 0 || remaining?.[i] === 0))
         continue
       const pending = manifest?.[i] ?? 0
       const need = merchant
         ? merchant.quantity
-        : Math.min(remaining?.[i] ?? Infinity, shortage(to, i, pending))
+        : Math.min(remaining?.[i] ?? Infinity, row.wanted(i, pending))
       if (!(need > 0)) continue
-      const bid = merchant?.bid ?? bidPrice(to, i)
+      const bid = merchant?.bid ?? row.bid(i)
       if (asks[0].ask >= bid) continue
       let candidates: Candidate[] | undefined
       for (const quote of shortlist(asks, reviewDay, to.id)) {
@@ -528,7 +549,7 @@ function clearMarket(w: World, ground: Agreement[], cycle: number) {
             from,
             to,
             i,
-            (quote.free ??= shippingStock(w, from, i)),
+            (quote.free ??= shippingStock(w, from, i, quote.row)),
           ),
           maxQuantity(w.factions[from.ownerId], i),
         )
@@ -594,12 +615,15 @@ function clearMarket(w: World, ground: Agreement[], cycle: number) {
   }
 }
 
-function shippingStock(w: World, from: Port, item: number) {
+function shippingStock(w: World, from: Port, item: number, row?: PortOrders) {
   return released(
     w,
     from,
     item,
-    Math.max(surplus(from, item), merchantOffer(w, from, item)),
+    Math.max(
+      row ? row.spare(item) : surplus(from, item),
+      merchantOffer(w, from, item),
+    ),
   )
 }
 

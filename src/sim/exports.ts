@@ -1,3 +1,4 @@
+import { OrderBook, type PortOrders } from './orderBook'
 import { shortlist, marketLimit } from './shortlist'
 import { surveyProcessing } from './processing'
 import { growPit } from './pits'
@@ -6,7 +7,7 @@ import { clamp, resources } from './core'
 import { facilityName, firstFactory, firstPlant } from './factories'
 import { installed } from './industry'
 import { raw } from './ore'
-import { bidPrice, depletion, open, shortage, type Port } from './portQuotes'
+import { depletion, open, type Port } from './portQuotes'
 import { normal, products, siteRestriction } from './products'
 import { canExport } from './stability'
 import { separation } from './strategy'
@@ -88,9 +89,9 @@ function countAfloat(w: World) {
 }
 
 // Run after the market has cleared. Next month's production reads the result.
-export function surveyExports(w: World) {
+export function surveyExports(w: World, book = new OrderBook()) {
   const incoming = countAfloat(w)
-  const ports: Port[] = []
+  const rows: PortOrders[] = []
   for (const id in w.bases) {
     const b = w.bases[id]
     if (b.plant?.prospects) b.plant.prospects = undefined
@@ -99,17 +100,20 @@ export function surveyExports(w: World) {
       b.plant?.netback?.fill(0, firstFactory)
       continue
     }
-    ports.push(b)
+    rows.push(book.at(b))
     b.plant.inquiries?.fill(0, 0, firstFactory)
     b.plant.netback?.fill(0, 0, firstFactory)
   }
-  surveyProcessing(w, ports, incoming, roughFreight, caution)
-  const sources = ports.filter((b) => !b.ring && canExport(w, b))
+  surveyProcessing(w, rows, incoming, roughFreight, caution)
+  const sources: Port[] = []
+  for (const { port } of rows)
+    if (!port.ring && canExport(w, port)) sources.push(port)
   for (const i of raw) {
     const buyers: Buyer[] = []
-    for (const port of ports) {
+    for (const row of rows) {
+      const port = row.port
       if (port.plant.target[i] <= 0) continue
-      const gap = shortage(port, i)
+      const gap = row.wanted(i)
       if (!(gap > 0)) continue
       const { used, made, price, productionCost } = port.plant
       buyers.push({
@@ -118,7 +122,7 @@ export function surveyExports(w: World) {
         // What the port buys month after month, and its empty store in a year.
         flow:
           Math.max(0, used[i] - made[i]) + Math.max(0, depletion(port, i)) / 12,
-        bid: bidPrice(port, i),
+        bid: row.bid(i),
         // What it digs at a higher cost than that of the delivered ore.
         own: Math.min(made[i], used[i]),
         ownCost: Math.min(price[i], productionCost?.[i] ?? price[i]),

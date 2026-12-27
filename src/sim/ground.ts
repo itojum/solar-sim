@@ -1,3 +1,4 @@
+import { OrderBook, type PortOrders } from './orderBook'
 import { exportable } from './regionalPolicy'
 import { released, merchantOffer, shipResale, type ResaleBid } from './resale'
 import { departureMix } from './origins'
@@ -16,7 +17,6 @@ import {
 } from './agreements'
 import { credit, lineDemand, lineKey } from './lines'
 import {
-  askPrice,
   bidPrice,
   depletion,
   localFreight,
@@ -160,6 +160,7 @@ export function groundArrivals(w: World) {
 }
 
 type Depot = {
+  row: PortOrders
   region: Region
   b: Port
   flow: GroundFlow
@@ -229,10 +230,10 @@ function processingValue(b: Port) {
 
 // Basic life support, the medical store and strategic goods retain their
 // existing safety rules. Other industrial inputs compete with exports.
-export function freeStock(b: Port, i: number) {
+export function freeStock(b: Port, i: number, sheet?: PortOrders) {
   if ((i >= 6 && i <= 25 && i !== 13) || (i >= 33 && i <= 36) || i === 1)
     return Math.max(0, stock(b, i))
-  return Math.max(0, surplus(b, i))
+  return Math.max(0, sheet ? sheet.spare(i) : surplus(b, i))
 }
 
 function quote(
@@ -544,6 +545,7 @@ export function groundMarket(
     quantity: number,
     maxLanded: number,
   ) => number,
+  orders = new OrderBook(),
 ) {
   const state: GroundState = {
     day: w.day,
@@ -580,6 +582,7 @@ export function groundMarket(
         volume += products[i].mass * b.plant.target[i]
       const capacity = service * Math.max(1, volume, b.population)
       const depot: Depot = {
+        row: orders.at(b),
         region,
         b,
         flow: (state.flows[b.id] = flow()),
@@ -605,10 +608,10 @@ export function groundMarket(
         if (!(b.plant.target[i] > 0 || trade)) continue
         const order =
           trade?.quantity ??
-          Math.max(0, shortage(b, i, depot.pending?.[i] ?? 0))
+          Math.max(0, depot.row.wanted(i, depot.pending?.[i] ?? 0))
         if (!(order > 0)) continue
         depot.flow.ordered[i] = order
-        const bid = trade?.bid ?? bidPrice(b, i)
+        const bid = trade?.bid ?? depot.row.bid(i)
         depot.bids[i] = bid
       }
       region.sites.push(depot)
@@ -705,14 +708,19 @@ export function groundMarket(
           const owned = merchantOffer(w, b, i)
           if (!(b.plant.target[i] > 0 || owned > 0 || resales.get(b)?.has(i)))
             continue
-          const free = released(w, b, i, Math.max(owned, freeStock(b, i)))
+          const free = released(
+            w,
+            b,
+            i,
+            Math.max(owned, freeStock(b, i, depot.row)),
+          )
           if (!(free > 0)) continue
           const keep = Math.min(free, b.plant.inputs[i])
           depot.offer = {
             depot,
             left: free,
             quantity: 0,
-            ask: askPrice(b, i),
+            ask: depot.row.ask(i),
             keep,
             use: depot.processing![i],
           }
