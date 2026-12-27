@@ -51,6 +51,7 @@ function basket(b: Base) {
 // Catalogue recipes are immutable. Cache only this part, never staffing or demand.
 const catalogWork: Record<string, number> = Object.create(null)
 function vacancies(b: Base, name: string, automation: number) {
+  if (name === '商社') return b.office?.posts ?? 0
   if (name === '造船所') {
     const backlog =
       (b.shipOrders?.length ?? 0) +
@@ -303,6 +304,7 @@ export function renewShifts(b: Base, automation: number) {
     !l ||
     !books ||
     l.automation !== automation ||
+    (!!b.office?.posts && !books.商社?.jobs) ||
     (b.academy?.active && (!books.研究所 || !books.大学)) ||
     b.yardActivity?.recruiting != null ||
     Math.abs(force - l.force) > l.force * 0.05

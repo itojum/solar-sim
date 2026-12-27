@@ -334,7 +334,12 @@ export function reviewRegionalFirms(
       const branches = byName?.[name]
       if (!branches) continue
       const x = market.businesses[name]
-      if (isService(name) || name === '大学' || name === '研究所') {
+      if (
+        name === '商社' ||
+        isService(name) ||
+        name === '大学' ||
+        name === '研究所'
+      ) {
         // Local investors may have participated in a buyout.
         let previous = 0
         for (const { shop } of branches) previous += shop.reserves

@@ -146,6 +146,7 @@ export function enterprises(b: Base): string[] {
     .concat(b.factories ?? [])
   if (b.facilities[5]?.level) names.push('造船所')
   if (!b.unmanned && b.population > 0 && b.status !== 'abandoned') {
+    if (b.office?.posts) names.push('商社')
     if (b.academy?.active) names.push('大学', '研究所')
     for (const name of services)
       if (

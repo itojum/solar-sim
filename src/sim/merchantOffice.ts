@@ -1,0 +1,101 @@
+import { dismiss } from './employment'
+import { incomeRate } from './tax'
+import type { Base } from './types'
+
+function flows() {
+  return {
+    imports: 0,
+    exports: 0,
+    purchases: 0,
+    sales: 0,
+    advances: 0,
+    rent: 0,
+  }
+}
+export type MerchantOffice = {
+  current: ReturnType<typeof flows>
+  last?: ReturnType<typeof flows>
+  posts: number
+  idle: number
+}
+
+export function merchantFlow(b: Base) {
+  return (b.office ??= { current: flows(), posts: 0, idle: 0 }).current
+}
+
+// One clerk per 100 monthly reference wages of orders. No retail or dock work.
+// Assess last month's activity before the labour auction, never at each arrival.
+export function planOffice(b: Base, day: number) {
+  const o = b.office
+  if (!o) return
+  const x = b.businesses?.商社
+  const { imports, exports, purchases } = o.current
+  const work = imports + exports + purchases
+  const staffed = !b.unmanned && b.population > 0 && b.status !== 'abandoned'
+  if (work > 0 || Object.keys(b.oreLots ?? {}).length) o.idle = 0
+  else o.idle++
+  if (!staffed || (o.idle >= 6 && !x?.arrears)) {
+    if (x && x.state !== '閉鎖') {
+      dismiss(b, x)
+      x.state = '閉鎖'
+      x.reason = staffed ? '半年間の取扱なし' : '現地雇用なし'
+      x.closedDay = day
+      x.rate = 0
+    }
+    b.office = undefined
+    return
+  }
+  if (work > 0 || o.posts || Object.keys(b.oreLots ?? {}).length) {
+    o.posts = Math.max(1, Math.ceil(work / 15))
+    if (x?.state === '閉鎖') {
+      x.state = '稼働'
+      x.closedDay = undefined
+      x.rate = 1
+    }
+  }
+}
+
+// First shipments may be arranged by the founding team. A short-staffed
+// office can still handle urgent transactions; only scheduled buying slows.
+export function procurementShare(b: Base) {
+  const x = b.businesses?.商社
+  if (!b.office?.posts || !x?.jobs || b.unmanned) return 1
+  return 0.25 + 0.75 * Math.min(1, (x.workers ?? 0) / x.jobs)
+}
+
+export function payOffice(b: Base, sales: number) {
+  const o = b.office
+  if (!o) return
+  const row = (o.last = o.current)
+  row.sales += sales
+  o.current = flows()
+  const x = b.businesses?.商社
+  if (!x || x.state === '閉鎖') return
+  const due = x.payroll ?? 0
+  const owed = x.arrears ?? 0
+  const cash = Math.max(0, b.merchants ?? 0)
+  const paid = Math.min(due + owed, cash)
+  x.disbursed = paid
+  x.arrears = Math.max(0, due + owed - paid)
+  x.delinquent = x.arrears ? (x.delinquent ?? 0) + 1 : 0
+  if (b.labor && paid !== due) {
+    const l = b.labor
+    l.payroll = Math.max(0, l.payroll - due + paid)
+    l.incomeTax = l.payroll * (b.incomeRate ?? incomeRate)
+    if (!paid)
+      l.paidWorkers = Math.max(
+        0,
+        (l.paidWorkers ?? l.employed) - (x.workers ?? 0),
+      )
+  }
+  // Rent is a transfer to local owners, subordinate to back pay.
+  row.rent = Math.min(cash - paid, o.posts * 0.015)
+  b.merchants = (b.merchants ?? 0) - paid - row.rent
+  if (row.rent) b.dividends = (b.dividends ?? 0) + row.rent
+  x.newHire = false
+  x.revenue = row.sales
+  x.cost = row.purchases + row.imports + due + row.rent
+  x.profit = x.revenue - x.cost
+  x.reason = '仕入れ・輸出入の契約と決済'
+  x.method = '貿易事務'
+}

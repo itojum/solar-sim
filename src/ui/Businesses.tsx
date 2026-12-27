@@ -245,6 +245,12 @@ export function BusinessDetail({
   const outputs = factoryItems(name)
   const supply = b.mineAgreements?.[outputs[0]]
   const stored = b.oreLots?.[outputs[0]]
+  const office = name === '商社' ? b.office?.last : undefined
+  const loan =
+    office &&
+    world.factions[b.ownerId].bank?.book.find(
+      (l) => l.base === b.id && l.merchant !== undefined,
+    )
   const credit = e && outputs.length ? turnoverLimit(e) : 0
   const summary = industrySummary(b, world.factions[b.ownerId])
   const wage = e?.jobs === 0 ? undefined : e?.wage
@@ -461,6 +467,45 @@ export function BusinessDetail({
             />{' '}
             <b>{money(credit)}</b>
           </span>
+        )}
+        {office && (
+          <>
+            <span>
+              鉱山仕入れ（月） <b>{money(office.purchases)}</b>
+            </span>
+            <span>
+              入荷原価・関税（月） <b>{money(office.imports)}</b>
+            </span>
+            <span>
+              輸出取扱額（月） <b>{money(office.exports)}</b>
+            </span>
+            <span>
+              売上（月） <b>{money(office.sales)}</b>
+            </span>
+            <span>
+              前受金純増減（月） <b>{money(office.advances)}</b>
+            </span>
+            <span>
+              事務所賃料（月） <b>{money(office.rent)}</b>
+            </span>
+            <span>
+              出荷待ち在庫{' '}
+              <b>
+                {money(
+                  Object.values(b.oreLots ?? {}).reduce(
+                    (n, l) => n + l.value,
+                    0,
+                  ),
+                )}
+              </b>
+            </span>
+            <span>
+              仕入れ借入残高 <b>{money(loan?.balance ?? 0)}</b>
+            </span>
+            <span>
+              商社口座 <b>{money(b.merchants ?? 0)}</b>
+            </span>
+          </>
         )}
         {supply && (
           <span>
