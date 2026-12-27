@@ -68,7 +68,7 @@ function vacancies(b: Base, name: string, automation: number) {
       return (
         scale *
         (slot === 1 ? 0.8 : 0.9) *
-        utilityJobs[slot] *
+        (utilityJobs[slot] / (slot === 3 ? toolsAt(b, name) : 1)) *
         siteScale(b, slot)
       )
   let value = catalogWork[name]
@@ -485,7 +485,9 @@ export function recruit(b: Base, automation: number) {
     const bidding = Math.max(0, margin) * Math.min(1, 2 * shortage)
     // Operators compete on what the installed machines can deliver.
     // Offices can bid for premium work only if households ordered it.
-    const tools = toolsAt(b, name)
+    // Farm wages share half the log productivity gain with the operator.
+    const tools =
+      name === '農場' ? Math.sqrt(toolsAt(b, name)) : toolsAt(b, name)
     const scope =
       service && tools > 1
         ? Math.min(tools, b.serviceMarket?.[name]?.quality ?? 1)
@@ -520,6 +522,8 @@ export function recruit(b: Base, automation: number) {
         : method(level)
     if (school && x.state === '休止') x.state = '稼働'
     const tasks = service ? serviceWork(b, name, reference, hours) : undefined
+    // A premium tier can only fund raises out of the fee net of supplies.
+    if (tasks && tools > 1) x.wage = Math.min(x.wage, tasks.wageBudget)
     if (tasks && tasks.demand > 0 && x.state === '休止') {
       x.state = '稼働'
       x.rate = 1

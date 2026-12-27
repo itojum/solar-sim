@@ -149,3 +149,27 @@ it('records contractor purchases on both sides without adding GDP', () => {
   for (const key of ['gross', 'intermediate', 'services'] as const)
     expect(other[key]! - a[key]!).toBeCloseTo(other.businessServices!, 3)
 })
+
+it.each([2026, 0])(
+  'employs a majority in low-mechanisation farming without a quota (%i)',
+  (seed) => {
+    const w = createWorld(seed)
+    for (const day of [0, 30]) {
+      for (let i = 0; i < day; i++) step(w)
+      for (const f of Object.values(w.factions)) {
+        const sites = Object.values(w.bases).filter(
+          (b) => b.ownerId === f.id && b.kind === 'city',
+        )
+        const farmShare =
+          sites.reduce((n, b) => n + b.businesses!.農場.workers!, 0) /
+          sites.reduce((n, b) => n + b.labor!.employed, 0)
+        if (f.region === 'アフリカ' || f.region === 'インド') {
+          expect(farmShare).toBeGreaterThan(0.5)
+          expect(farmShare).toBeLessThan(1)
+          for (const b of sites) expect(b.stock.food).toBeGreaterThan(0)
+        } else if (f.region === '北アメリカ' || f.region === '日本')
+          expect(farmShare).toBeLessThan(0.1)
+      }
+    }
+  },
+)

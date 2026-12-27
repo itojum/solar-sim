@@ -9,7 +9,7 @@ import type { Base, Business, Faction, Tech, World } from './types'
 import { START_DAY, record, levelName } from './core'
 import { workRate } from './construction'
 import { layOutEquipment } from './shapes'
-import type { ToolLevel } from './workstations'
+import { farmLaborRatio, type ToolLevel } from './workstations'
 import { enterprises, factoryItems, firstFactory } from './factories'
 
 type Levels = Faction['tech']
@@ -177,11 +177,12 @@ const processing = (name: string) => factoryItems(name)[0] >= firstFactory
 export function installOpeningTools(
   b: Base,
   f: Faction,
-  [machines, systems]: [ToolLevel, ToolLevel],
+  [machines, systems, farm]: [ToolLevel, ToolLevel, ToolLevel],
 ) {
   const gear = (b.equipment ??= {})
   for (const name of b.factories ?? [])
     if (processing(name)) (gear[name] ??= fresh(b, f)).tools = machines
+  ;(gear.農場 ??= fresh(b, f)).tools = farm
   for (const name of offices) (gear[name] ??= fresh(b, f)).tools = systems
 }
 
@@ -277,7 +278,9 @@ function quote(
       ? Math.max(0, 1 - (s.workers ?? 0) / s.openings)
       : 0
     const saved = robotic
-      ? 1 - staffingRatio(name, level) / staffingRatio(name, level - 1)
+      ? 1 -
+        (staffingRatio(name, level) / staffingRatio(name, level - 1)) *
+          (name === '農場' ? farmLaborRatio(x.tools ?? 2) : 1)
       : 0
     const efficiency = robotic
       ? (Math.min(0.35, saved) * wages) / n +
@@ -428,7 +431,10 @@ export function reviewMethods(w: World, b: Base, f: Faction) {
     }
     x.levels[r.branch] = r.level
     // A completed controls retrofit replaces one generation of older tools.
-    if (r.branch === 'automation' && (processing(name) || offices.has(name))) {
+    if (
+      r.branch === 'automation' &&
+      (processing(name) || offices.has(name) || name === '農場')
+    ) {
       x.tools ??= 2
       if (x.tools < 5) x.tools++
     }

@@ -170,7 +170,8 @@ export function prepareServices(b: Base) {
     // A site with no one of working age has no shifts to go by.
     const hours = b.businesses?.[name]?.hours || 40
     const seats = visits(b, name, m.quality, hours)
-    const cost = (wage || baseWage * cpi) / seats / (1 - supplies)
+    const scope = Math.min(toolsAt(b, name), m.quality)
+    const cost = (wage || baseWage * cpi * scope) / seats / (1 - supplies)
     const price = cost * (1 + markup + 0.15 * backlog)
     // Pay is known in advance, so nobody quotes below cost. Otherwise a
     // round of wage rises would leave every provider unable to pay it.
@@ -255,7 +256,7 @@ export function serviceWork(
   // as orders. A change of prices alone cannot create capacity.
   const price = m?.price || (reference * unitPrice[name]) / baseWage
   const output = Math.max(1e-9, price * visits(b, name, m?.quality ?? 1, hours))
-  return { demand, output }
+  return { demand, output, wageBudget: output * (1 - supplies) }
 }
 function allocate(b: Base) {
   b.serviceSales = 0
