@@ -17,5 +17,5 @@ export function regionalPrice(
   const direct = Math.min(landed, p.stockFreight?.[i] ?? 0)
   const basis = (2 * last + landed - direct) / 3
   const relative = Math.min(2, Math.max(0.5, basis / average))
-  return Math.max(0, spot - freight) * (0.65 + 0.35 * relative) + direct
+  return Math.max(0, spot - freight) * (0.85 + 0.15 * relative) + direct
 }

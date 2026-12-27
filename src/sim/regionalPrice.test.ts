@@ -11,7 +11,7 @@ it('uses observed local costs, keeping the final transport leg out of the anchor
   p.lastBasicCost = [0, 0, 0, 5, 0]
   expect(regionalPrice(p, 3, 11, 5, 1)).toBeCloseTo(12)
   p.lastBasicCost[3] = 2
-  expect(regionalPrice(p, 3, 11, 5, 1)).toBeLessThan(12)
+  expect(regionalPrice(p, 3, 11, 5, 1)).toBeCloseTo(11.4)
   delete p.lastBasicCost
   expect(regionalPrice(p, 3, 11, 5, 1)).toBe(11)
 })
