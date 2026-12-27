@@ -182,8 +182,10 @@ function clearMarket(
   const hullsDue: IncomingHulls = new Map()
   const due = reviewLines(w)
   clearQuays(w)
-  const book = resourceBook()
-  for (const l of due) if (l.item < 5 && !renewResource(w, l, book)) defer(w, l)
+  let book: ReturnType<typeof resourceBook> | undefined
+  for (const l of due)
+    if (l.item < 5 && !renewResource(w, l, (book ??= resourceBook())))
+      defer(w, l)
   const lock = (owner: string, cost: number) =>
     locked.set(owner, (locked.get(owner) ?? 0) + cost)
   for (const key in w.agreements) {
