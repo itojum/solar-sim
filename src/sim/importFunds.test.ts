@@ -3,7 +3,12 @@ import { coldWorld, createWorld } from './index'
 import { START_DAY } from './core'
 import { settleMerchants } from './invoices'
 import { merchantFlow } from './merchantOffice'
-import { openBank, collectPurchase, creditMonth } from './credit'
+import {
+  openBank,
+  collectPurchase,
+  creditMonth,
+  financePurchase,
+} from './credit'
 import {
   fundImport,
   hold,
@@ -142,7 +147,9 @@ it('retains a quarter of the trading profit, capped by the monthly buffer', () =
   p.used.fill(0)
   b.infrastructure = undefined
   p.ownSales = 0
-  b.businesses = { 商社: { state: '稼働', reserves: 0, losses: 0 } as Business }
+  b.businesses = {
+    商社: { state: '稼働', reserves: 0, losses: 0 } as Business,
+  }
   b.dividends = 0
   for (const retained of [20, 30]) {
     b.merchants = 80
@@ -169,4 +176,32 @@ it('undoes the first draw when the same bank cannot finance both legs', () => {
   expect(bank).toEqual(before)
   expect(a.merchants).toBe(10)
   expect(b.merchants).toBe(0)
+})
+
+it('can become overdue without a desk deficit when delivered export debt has priority', () => {
+  const w = createWorld(0)
+  const b = w.bases.b0
+  const f = w.factions[b.ownerId]
+  const bank = (f.bank = openBank())
+  bank.cash = bank.equity = 400
+  w.day = START_DAY
+  b.merchants = 0
+  expect(fundImport(w, b, 30)).toBe(true)
+  hold(b, {}, 30)
+  expect(financePurchase(f, b, 20)).toBe(true)
+  const line = bank.book[0]
+  b.merchants = 25
+  collectPurchase(b, bank, 20)
+  expect(b.merchants).toBe(0)
+  expect(line.imports?.[0].amount).toBe(25)
+  expect(bank.loans).toBe(25)
+  w.day += 90
+  creditMonth(w)
+  expect(line.imports?.[0].late).toBe(true)
+  b.merchants = 30
+  collectPurchase(b, bank)
+  expect(b.merchants).toBe(5)
+  expect(line.balance).toBe(0)
+  expect(line.imports).toBeUndefined()
+  expect(bank.writeOff).toBe(0)
 })
