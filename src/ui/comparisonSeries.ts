@@ -6,6 +6,7 @@ export function nationSeries(
   rows: Sample[],
   nation: Pick<Faction, 'id' | 'founded'>,
   metric: number,
+  rate = 1,
 ) {
   const values: (number | null)[] = []
   const markers: number[] = []
@@ -13,7 +14,11 @@ export function nationSeries(
   let minPositive = Infinity
   let max = 0
   for (const row of rows) {
-    const n = row.data[nation.id]?.[metric]
+    // The legacy data column at index 1 is physical production, not GDP.
+    const n =
+      metric === 1
+        ? (row.gdp?.nation[nation.id] ?? NaN) * rate
+        : row.data[nation.id]?.[metric]
     if (row.day < nation.founded || !Number.isFinite(n)) {
       values.push(null)
       continue

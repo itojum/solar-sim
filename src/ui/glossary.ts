@@ -1,3 +1,4 @@
+import { techLimits, techTotal } from './techLimits'
 import { axes } from '../data/values'
 // Display labels are resolved once when the view mounts. Keep definitions
 // independent of the changing values in cells, charts and simulation frames.
@@ -154,7 +155,11 @@ export const definitions: Record<string, string> = {
   不満: '生活の困窮、物資不足、封鎖、自治意識などで高まる社会的な緊張です。',
   Δv: '速度を変えられる量の合計。単位は km/s。出発時の加速や到着時の減速に使います。',
   技術水準:
-    '推進や生命維持など10分野のレベル合計。各分野は1〜5で、合計の上限は50です。',
+    '各分野のレベル合計。' +
+    techLimits +
+    'で、合計の上限は' +
+    techTotal +
+    'です。',
   営業利益:
     '売上から売上原価や人件費などの営業費用を引いた額。補助金受取前の採算を表します。',
   内部留保:

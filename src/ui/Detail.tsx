@@ -622,7 +622,7 @@ export function Detail({
         {[
           [UsersRound, '人口', amount(pop)],
           [Building2, '拠点', active.length],
-          [Flag, '勢力', localOwners.size],
+          [Flag, '国家', localOwners.size],
         ].map(([Icon, k, v]: any, i) => (
           <button
             key={k}
@@ -637,7 +637,7 @@ export function Detail({
         ))}
       </div>
       <div className="tabs">
-        {['詳細', '拠点', '勢力', '艦隊', '軌道'].map((s, i) => (
+        {['詳細', '拠点', '国家', '艦隊', '軌道'].map((s, i) => (
           <button
             key={s}
             className={tab === i ? 'active' : ''}
@@ -706,7 +706,7 @@ export function Detail({
               <div className="rule" />
               <h3>
                 <Flag />
-                勢力分布<span>{total ? '人口比' : '無人施設'}</span>
+                国家分布<span>{total ? '人口比' : '無人施設'}</span>
               </h3>
               <div className="scopeSwitch">
                 <button
@@ -854,7 +854,7 @@ export function Detail({
             <>
               <h3>
                 <Flag />
-                勢力一覧<span>名目GDPの大きい順</span>
+                国家一覧<span>名目GDPの大きい順</span>
               </h3>
               {Object.values(w.factions)
                 .filter((x) => !x.mergedInto)
@@ -909,7 +909,7 @@ export function Detail({
             <>
               <button className="return" onClick={() => setFid('')}>
                 <ChevronLeft />
-                勢力一覧
+                国家一覧
               </button>
               <h3>
                 <FlagName f={f} />

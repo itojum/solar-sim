@@ -84,5 +84,20 @@ it('labels measured zero and a missing current record separately in the national
   expect(html).toContain('記録なし')
   expect(html).toContain('対数')
   expect(html).toContain('人口の推移')
+  expect(html).toContain('<details><summary>比較する国家を選択')
   expect(html).not.toMatch(/NaN|Infinity|undefined/)
+})
+
+it('reads annual nominal GDP in Cr without substituting production for missing GDP', () => {
+  const series = [undefined, 0, 12].map((value, day) => ({
+    day,
+    data: { f0: [100, 500] },
+    gdp:
+      value == null ? undefined : { nation: { f0: value }, base: {}, body: {} },
+  }))
+  expect(nationSeries(series, { id: 'f0', founded: 0 }, 1, 4).values).toEqual([
+    null,
+    0,
+    48,
+  ])
 })

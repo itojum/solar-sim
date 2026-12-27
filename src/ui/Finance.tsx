@@ -2,7 +2,7 @@ import { Note } from './Note'
 import { corporateRate } from '../sim/tax'
 import type { Faction, World } from '../sim/types'
 import { Combo } from './Combo'
-import { useState, useMemo } from 'react'
+import { useState, useMemo, type ReactNode } from 'react'
 import { MetricPicker } from './MetricPicker'
 import { LineChart, type Line } from './LineChart'
 import type { Save } from '../worker/types'
@@ -496,12 +496,14 @@ function PartnerTariffs({
   f,
   nations,
   item,
+  picker,
   goNation,
 }: {
   w: World
   f: Faction
   nations: Faction[]
   item: number
+  picker: ReactNode
   goNation?: (id: string) => void
 }) {
   const { all, partners, deals } = useMemo(
@@ -513,7 +515,9 @@ function PartnerTariffs({
   return (
     <>
       <div className="dutyPeriod">
-        <strong>貿易のある国 {partners.length} か国</strong>
+        <strong>
+          全品目の取引と協定 ・ 貿易のある国 {partners.length} か国
+        </strong>
         {all > partners.length && (
           <span>ほか {all - partners.length} か国は取引なし</span>
         )}
@@ -521,7 +525,10 @@ function PartnerTariffs({
         {pager}
       </div>
       <div className="an-scroll">
-        <table className="finTreaties">
+        <table
+          className="finTreaties"
+          aria-label="相手国別の取引と協定（全品目）"
+        >
           <thead>
             <tr>
               <th>相手国・方針</th>
@@ -529,15 +536,12 @@ function PartnerTariffs({
               <th>輸入（直近の取引）</th>
               <th>貿易収支（審査期間）</th>
               <th>通商関係・協定の理由</th>
-              <th>自国の輸入税率</th>
-              <th>相手国の輸入税率</th>
             </tr>
           </thead>
           <tbody>
             {rows.map((n) => {
               const deal = deals.get(n.id)
-              const incoming = treatyInfo(w, n.id, f.id, item)
-              const outgoing = treatyInfo(w, f.id, n.id, item)
+              const agreement = w.treaties?.[relationKey(f.id, n.id)]
               const state = regime(w, n.id, f.id)
               return (
                 <tr
@@ -560,23 +564,23 @@ function PartnerTariffs({
                     </td>
                   ))}
                   <td>
-                    {incoming && incoming.periods > 0 ? (
+                    {agreement && agreement.periods > 0 ? (
                       <>
                         <b
                           style={{
                             color:
-                              incoming.balance < 0
+                              agreement.sides[f.id].balance < 0
                                 ? palette[4]
-                                : incoming.balance > 0
+                                : agreement.sides[f.id].balance > 0
                                   ? palette[2]
                                   : undefined,
                           }}
                         >
-                          {incoming.balance > 0 ? '+' : ''}
-                          {fmt(incoming.balance * rate)} Cr
+                          {agreement.sides[f.id].balance > 0 ? '+' : ''}
+                          {fmt(agreement.sides[f.id].balance * rate)} Cr
                         </b>
                         <small>
-                          {incoming.periods}期（{incoming.periods * 30}日）計
+                          {agreement.periods}期（{agreement.periods * 30}日）計
                         </small>
                       </>
                     ) : (
@@ -585,15 +589,21 @@ function PartnerTariffs({
                   </td>
                   <td className="treatyReason">
                     <b>{state}</b>
-                    {incoming ? (
+                    {agreement ? (
                       <>
-                        {incoming.reason !== state && (
-                          <small>{incoming.reason}</small>
-                        )}
-                        {incoming.periods > 0 && (
+                        {[
+                          '通常通商',
+                          '優遇貿易協定',
+                          '自由貿易協定',
+                          '関税同盟',
+                        ].includes(state) &&
+                          agreement.reason !== state && (
+                            <small>{agreement.reason}</small>
+                          )}
+                        {agreement.periods > 0 && (
                           <small>
-                            自国 {precise(incoming.benefit)}点 ／ 相手国{' '}
-                            {precise(incoming.otherBenefit)}点
+                            自国 {precise(agreement.sides[f.id].benefit)}点 ／
+                            相手国 {precise(agreement.sides[n.id].benefit)}点
                           </small>
                         )}
                       </>
@@ -603,25 +613,64 @@ function PartnerTariffs({
                       )
                     )}
                   </td>
-                  <PartnerRate
-                    value={tariff(w, n.id, f.id, item)}
-                    info={incoming}
-                  />
-                  <PartnerRate
-                    value={tariff(w, f.id, n.id, item)}
-                    info={outgoing}
-                  />
                 </tr>
               )
             })}
             {!partners.length && (
               <tr>
-                <td colSpan={7}>貿易のある国はありません。</td>
+                <td colSpan={5}>貿易のある国はありません。</td>
               </tr>
             )}
           </tbody>
         </table>
       </div>
+
+      {partners.length > 0 && (
+        <>
+          <div className="dutyPeriod">
+            <strong>品目別の関税</strong>
+            {picker}
+            {pager}
+          </div>
+          <div className="an-scroll">
+            <table className="finTreaties" aria-label="品目別の関税">
+              <thead>
+                <tr>
+                  <th>相手国</th>
+                  <th>自国の輸入税率</th>
+                  <th>相手国の輸入税率</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((n) => (
+                  <tr
+                    key={n.id}
+                    onClick={goNation ? () => goNation(n.id) : undefined}
+                  >
+                    <td>
+                      {goNation ? (
+                        <button type="button">
+                          <FlagName f={n} />
+                        </button>
+                      ) : (
+                        <FlagName f={n} />
+                      )}
+                    </td>
+                    <PartnerRate
+                      value={tariff(w, n.id, f.id, item)}
+                      info={treatyInfo(w, n.id, f.id, item)}
+                    />
+                    <PartnerRate
+                      value={tariff(w, f.id, n.id, item)}
+                      info={treatyInfo(w, f.id, n.id, item)}
+                    />
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
       <Note>
         国名順です。直近の取引、有効な供給契約、審査期間中の貿易のいずれかがある国を表示します。輸出・輸入は保持している直近の国際取引の実額です。関税は輸入国が到着時に徴収します。優遇貿易協定は選定品目の税率を半減し、自由貿易協定は保護品目を除き無税です。関税同盟の域内と宗主国・属国間は無税です。表の税率には一時的な緊急関税も含みます。90日ごとに両国が協定の利点を評価します。貿易収支は審査期間中に自国が相手国へ輸出した額から輸入額を引いた全品目の合計です。制裁や戦略物資の輸出規制によって、追加課税や禁輸が生じます。
       </Note>
@@ -854,8 +903,8 @@ export function Finance({
             </Part>
           )}
           <Part name="相手国">
-            {picker}
             <PartnerTariffs
+              picker={picker}
               w={w}
               f={f}
               nations={nations}

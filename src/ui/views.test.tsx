@@ -18,7 +18,7 @@ it('renders Japanese resource, weather, faction and fleet panels for a new Earth
     openShip: noop,
   }
   for (const [tab, label] of [
-    '勢力分布',
+    '国家分布',
     '損傷率',
     '外交関係',
     '艦隊',
@@ -37,6 +37,7 @@ it('renders Japanese resource, weather, faction and fleet panels for a new Earth
       />,
     )
     expect(html).toContain(label)
+    if (tab === 2) expect(html).toContain('国家一覧')
     expect(html).not.toMatch(/NaN|undefined/)
   }
   const scene = renderToStaticMarkup(
