@@ -16,6 +16,7 @@ export interface Market {
   // Fixed reference for same-day recalculation (save reloads, manual refresh).
   previousLocal?: Goods
   referenceValue?: Goods
+  demandValue?: Goods
   unitCost?: Goods
   sellers?: Goods
   freight?: Goods
@@ -87,7 +88,10 @@ function aggregate(m: Market, b: Base, index: number) {
       if (b.stock[r] > 0 || planned > 0) m.sellers![r]++
     }
     const orders = b.supplyOrders?.[resources.indexOf(r)] ?? 0
-    m.demand[r] += 0.75 * b.reserves[r] + 90 * Math.max(0, -rate) + orders
+    const demand = 0.75 * b.reserves[r] + 90 * Math.max(0, -rate) + orders
+    m.demand[r] += demand
+    const demandValue = (m.demandValue ??= empty())
+    demandValue[r] += demand * index
   }
 }
 
@@ -108,13 +112,17 @@ function price(m: Market, id: string, previous?: Market) {
     const ratio = (m.demand[r] + 1) / (m.supply[r] + 1)
     if (m.freight)
       m.freight[r] = m.supply[r] > 0 ? m.freight[r] / m.supply[r] : 0
-    const clean = m.supply[r] > 0 ? m.unitCost![r] / m.supply[r] : reference[r]
+    // With no stock or planned surplus, value replacement at buyers' local
+    // terms. Falling back to opening-year costs would reward stockouts.
+    const index =
+      m.supply[r] > 0
+        ? m.referenceValue![r] / m.supply[r]
+        : m.demandValue![r] / m.demand[r]
+    const base = reference[r] * index
+    const clean = m.supply[r] > 0 ? m.unitCost![r] / m.supply[r] : base
     const leg = m.freight?.[r] ?? 0
     m.unitCost![r] = clean + leg
     const competition = 1 + 0.015 * clamp(m.sellers![r] - 1, 10)
-    const base =
-      reference[r] *
-      (m.supply[r] && m.referenceValue ? m.referenceValue[r] / m.supply[r] : 1)
     const anchor = base * 0.65 + clean * 0.35
     const scarcity = clamp(
       0.55 + (0.75 * ratio) / Math.sqrt(availability),
