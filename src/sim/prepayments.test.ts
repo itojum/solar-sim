@@ -1,6 +1,6 @@
 import { sellOutput } from './sales'
 import { settleCash } from './business'
-import { YEAR } from './core'
+import { START_DAY, YEAR } from './core'
 import { cancelOrders } from './recall'
 import { expect, it } from 'vitest'
 import { createWorld, relationKey } from './index'
@@ -13,7 +13,7 @@ import {
   reserveLot,
 } from './prepayments'
 import { credit, lineKey, recordShipment } from './lines'
-import { openBank } from './credit'
+import { creditMonth, openBank } from './credit'
 import { layOutBusiness, layOutWorld } from './shapes'
 import { paymentPlan } from './paymentPlan'
 import type { Ship } from './types'
@@ -326,4 +326,23 @@ it('finances a backhaul without a deposit and keeps other voyages outstanding', 
   settleContract(w, ship, true)
   expect(bank.loans).toBe(50)
   expect(bank.book[0].merchant).toBe(50)
+})
+
+it('writes off only the overdue portion while the second voyage is in flight', () => {
+  const { w, from, to, c, bank, ship } = oreLot()
+  c.quantity = 5
+  const second = { ...c }
+  expect(loadPayment(w, from, to, c, undefined, 0, true)).toBe(true)
+  expect(loadPayment(w, from, to, second, undefined, 0, true)).toBe(true)
+  const loan = bank.book[0]
+  settleContract(w, ship, false)
+  expect(loan).toMatchObject({ merchant: 50, balance: 100 })
+  w.day = START_DAY
+  for (let i = 0; i < 4; i++) {
+    creditMonth(w)
+    w.day += 90
+  }
+  expect(loan).toMatchObject({ merchant: 50, balance: 50, missed: 0 })
+  expect(bank.writeOff).toBeGreaterThanOrEqual(50)
+  expect(bank.book).toContain(loan)
 })
