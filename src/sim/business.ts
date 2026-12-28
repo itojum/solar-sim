@@ -12,7 +12,13 @@ import type { Base, Business, World } from './types'
 
 // Accrue the full expense once. Cash wages come from current receipts after
 // non-wage costs and opening reserves. Repayment never reduces profit twice.
-export function settleCash(b: Base, x: Business, collected = 0, plan = 0) {
+export function settleCash(
+  b: Base,
+  x: Business,
+  collected = 0,
+  plan = 0,
+  owners = x,
+) {
   const due = x.payroll ?? 0
   x.earningsTrend = (x.earningsTrend ?? x.profit) * 0.85 + x.profit * 0.15
   x.turnoverTrend =
@@ -55,7 +61,7 @@ export function settleCash(b: Base, x: Business, collected = 0, plan = 0) {
     ),
   )
   x.reserves = left - dividend
-  if (dividend) payOwners(b, x, dividend)
+  if (dividend) payOwners(b, owners, dividend)
   if (!due) {
     if (x.arrears) x.delinquent = (x.delinquent ?? 0) + 1
     return

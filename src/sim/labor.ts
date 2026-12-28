@@ -8,7 +8,8 @@ import { plantLines } from './pitLines'
 import { consumerIndex } from './cpi'
 import { automationRate, productivityPremium } from './automation'
 import { robotShare } from './robots'
-import { specialistShare, employmentProtected, dispute } from './employment'
+import { specialistShare, employmentProtected } from './employment'
+import { serviceDispute, serviceHiringDelay } from './servicePlots'
 import { siteScale } from './basicCatalog'
 import { academic, academicVacancies, resizeAcademy, workforce } from './labs'
 import { methodAutomation } from './methods'
@@ -302,7 +303,11 @@ export function retrain(b: Base, places = courseSeats(b)) {
     technical = 0
   for (const name in b.businesses) {
     const x = b.businesses[name]
-    if (academic(name) || x.state === '閉鎖' || (x.delinquent ?? 0) >= 3)
+    if (
+      academic(name) ||
+      x.state === '閉鎖' ||
+      serviceHiringDelay(b.plots?.[name], x) >= 3
+    )
       continue
     const gap = Math.max(
       0,
@@ -378,7 +383,7 @@ export function renewShifts(b: Base, automation: number) {
     // As in recruit, keep the closure headcount for the facility record.
     if (x.state !== '閉鎖') x.dismissed = 0
     const prior = x.workers ?? 0
-    x.departures = dispute(x, prior)
+    x.departures = serviceDispute(x, prior, b.plots?.[name])
     const n = prior - x.departures
     if (x.departures) {
       x.workers = n
@@ -646,8 +651,8 @@ export function recruit(b: Base, automation: number) {
     if (!school && prior > 0 && x.openings > 0)
       limitPayrollGrowth(x, prior, oldWage)
     // Retirement and voluntary mobility accumulate even in a two-person firm.
-    const arrears = x.delinquent ?? 0
-    const quits = dispute(x, prior)
+    const quits = serviceDispute(x, prior, b.plots?.[name])
+    const arrears = serviceHiringDelay(b.plots?.[name], x)
     const exits = prior * 0.012 + (x.exitRemainder ?? 0)
     const natural = Math.min(prior - quits, Math.floor(exits))
     x.exitRemainder = exits - Math.floor(exits)

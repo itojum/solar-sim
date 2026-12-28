@@ -201,7 +201,7 @@ function settle(w: World, f: Company) {
     if (
       !valid ||
       l.result <= 0 ||
-      x?.arrears ||
+      (l.employer?.arrears ?? x?.arrears) ||
       f.cash <= 0 ||
       f.overdue ||
       f.defaulted
@@ -227,7 +227,7 @@ function settle(w: World, f: Company) {
         !f.defaulted &&
         !f.overdue &&
         x.profit > 0 &&
-        !x.arrears &&
+        !(l.employer?.arrears ?? x.arrears) &&
         f.cash > 0
       )
         r.losses = 0
