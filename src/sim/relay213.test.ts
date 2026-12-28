@@ -1,3 +1,4 @@
+import { surveyExports } from './exports'
 import { exposure, resourceBook } from './trade'
 import { withShipIds } from './shipIds'
 import { it, expect } from 'vitest'
@@ -165,6 +166,7 @@ it('finishes the outbound flight and retains a single unpaid invoice through the
   const end = found(w, w.factions.f1, 'colony', 'moon', '最終港', 20000) as Port
   end.plant.target[21] = 10000
   end.plant.stock[21] = 0
+  c.goodsCr = 36
   const first = leg(a, b, w.day)
   const second = {
     ...alt.first,
@@ -182,6 +184,8 @@ it('finishes the outbound flight and retains a single unpaid invoice through the
   w.day = first.arrival
   arrivals(w, [s.id])
   expect(w.lastMile).toHaveLength(1)
+  surveyExports(w)
+  expect(a.plant.afloat![21]).toBe(36)
   expect(exposure(w, a, end, 'fuel', resourceBook()).locked).toBe(alt.cost)
   expect(w.ships[s.id].originId).toBe(b.id)
   expect(w.transshipments?.delivered).toBe(0)
@@ -191,6 +195,8 @@ it('finishes the outbound flight and retains a single unpaid invoice through the
   arrivals(copy, [])
   arrivals(copy, [])
   expect(copy.lastMile).toBeUndefined()
+  surveyExports(copy)
+  expect(copy.bases[a.id].plant!.afloat![21]).toBe(0)
   expect(copy.transshipments?.delivered).toBe(1)
   expect(copy.bases[end.id].plant!.stock[21]).toBeGreaterThan(0)
 })

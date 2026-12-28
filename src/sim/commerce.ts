@@ -1274,6 +1274,11 @@ function inbound(w: World, to: Base, batch: BackhaulBatch) {
         if ((stop?.targetId ?? other.targetId) === to.id)
           pending[c.item] += c.quantity
   }
+  // A ship earlier in this pass may have handed off its invoice and
+  // reused its ID for the trip home. Read the current road queue.
+  for (const load of w.lastMile ?? [])
+    if (load.targetId === to.id && load.contract)
+      pending[load.contract.item] += load.contract.quantity
   return pending
 }
 
