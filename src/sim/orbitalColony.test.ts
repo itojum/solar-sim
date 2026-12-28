@@ -125,3 +125,43 @@ it('protects ground food and includes launch fuel before committing a resupply',
   month(w)
   expect(d.flight).toBeDefined()
 })
+
+it('finances construction and payroll from private capital without a treasury subsidy', () => {
+  const w = ready(),
+    p = w.bases.b0,
+    budget = w.factions[p.ownerId].budget!
+  budget.reserves = 0
+  w.companies = {
+    co0: {
+      id: 'co0',
+      home: p.id,
+      country: p.ownerId,
+      specialty: '製鋼所',
+      capital: 10000,
+      cash: 1e6,
+      invested: 0,
+      received: 0,
+      fees: 0,
+      purchases: 0,
+      branches: [{ base: p.id, name: '製鋼所', cost: 1, losses: 0 }],
+      history: [],
+    },
+  }
+  w.orbitCompanies = false
+  planColonies(w)
+  expect(w.orbitalDepots).toBeUndefined()
+  delete w.orbitCompanies
+  planColonies(w)
+  const d = w.orbitalDepots!.b0,
+    firm = w.companies.co0
+  expect(d.rights!.shares).toEqual({ 'company/co0': 100 })
+  expect(firm.invested).toBeCloseTo(d.colony!.construction! + d.project!.target)
+  for (let i = 0; i < 60; i++) month(w)
+  expect(d.colony!.peak).toBeGreaterThan(0)
+  expect(d.habitat!.savings).toBeGreaterThan(0)
+  expect(budget.reserves).toBe(0)
+  expect(firm.received).toBeGreaterThan(0)
+  expect(firm.invested + d.colony!.sales - d.colony!.outlay).toBeCloseTo(
+    d.project!.reserves + firm.received,
+  )
+})

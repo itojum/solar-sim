@@ -20,7 +20,24 @@ export function companyStats(w) {
   if (!workshops) return
   const total = (key) => companies.reduce((n, f) => n + (f[key] ?? 0), 0)
   const cr = w.usdPerCr ?? 1
+  const projects = Object.values(w.orbitalDepots ?? {}).filter((d) => d.project)
+  for (const { rights, project, colony } of projects) {
+    const units = Object.values(rights.shares).reduce((sum, n) => sum + n, 0)
+    const funds =
+      project.construction +
+      project.target +
+      colony.sales +
+      (colony.labFees ?? 0)
+    const used = project.reserves + project.payouts + colony.outlay
+    if (units !== 100 || !(Math.abs(used - funds) <= 1e-8 * Math.max(1, funds)))
+      throw new Error('軌道施設の持分または資金不一致')
+  }
   return {
+    orbitProjects: projects.length,
+    orbitInvestors: companies.filter((f) => f.orbitPaid).length,
+    orbitPaid: Math.round(total('orbitPaid') * cr),
+    orbitReceived: Math.round(total('orbitReceived') * cr),
+    orbitEstate: Math.round(total('orbitEstate') * cr),
     workshops,
     units,
     stakes,
