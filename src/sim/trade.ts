@@ -391,12 +391,12 @@ export function completeResourceConvoys(
 
 // Filter by comparative advantage, then compare the viable two-way orders on
 // actual Lambert schedules. Both manifests and launch expenses must be paid.
-function selectExchange(w: World, a: Base, allowSingle: boolean) {
+function selectExchange(w: World, a: Base, allowSingle: boolean, months = 1) {
   if (!openPort(w, a)) return
   type Candidate = { b: Base; give: Offer; receive?: Offer; score: number }
   const candidates: Candidate[] = []
   const room = handlingRoom(w, a)
-  const period = Math.floor(w.day / (a.kind === 'city' ? 60 : 90))
+  const period = Math.floor(w.day / (30 * months))
   for (const b of baseIndex(w).all) {
     if (
       a.bodyId === b.bodyId ||
@@ -484,11 +484,19 @@ export function matchExchange(w: World, a: Base) {
   return match?.length === 2 ? match : undefined
 }
 
+// Only prospecting for new bulk trades uses this interval. Continue to
+// rotate distant partners once per review, even when reviews are staggered.
+export function prospectMonths(b: Base) {
+  const city = b.kind === 'city'
+  const stable = !b.criticalMonths && (city || b.status === 'stable')
+  return (city ? 2 : 3) + Number(stable)
+}
+
 export function exchange(w: World, b: Base) {
-  // Stagger spot searches. Scheduled sailings receive a review every period.
   const period = Math.floor(w.day / 30)
-  if ((period + Number(b.id.slice(1))) % (b.kind === 'city' ? 2 : 3) === 0)
-    selectExchange(w, b, true)
+  const months = prospectMonths(b)
+  if ((period + Number(b.id.slice(1))) % months === 0)
+    selectExchange(w, b, true, months)
 }
 
 export function renewResource(

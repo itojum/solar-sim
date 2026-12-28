@@ -12,6 +12,7 @@ import {
   renewResource,
   completeResourceConvoys,
   matchExchange,
+  prospectMonths,
 } from './trade'
 import type { Base, Ship, World } from './types'
 
@@ -180,4 +181,19 @@ it('assigns the last surplus hull to fuel even when water was booked first', () 
     'fuel',
   ])
   expect(a.parked).toHaveLength(1)
+})
+
+it('extends only routine resource prospecting at stable ports', () => {
+  const city = { kind: 'city' } as Base
+  const port = { kind: 'colony', status: 'settling' } as Base
+  expect(prospectMonths(city)).toBe(3)
+  expect(prospectMonths(port)).toBe(3)
+  port.status = 'stable'
+  expect(prospectMonths(port)).toBe(4)
+  city.criticalMonths = port.criticalMonths = 1
+  expect(prospectMonths(city)).toBe(2)
+  expect(prospectMonths(port)).toBe(3)
+  port.status = 'declining'
+  port.criticalMonths = 0
+  expect(prospectMonths(port)).toBe(3)
 })
