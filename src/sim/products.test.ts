@@ -151,3 +151,39 @@ it('varies domestic industrial clusters, specializes in local resources, and rep
     .map((x) => x.plant!.price[28])
   expect(new Set(prices).size).toBeGreaterThan(1)
 })
+
+it('quotes pilot inputs for missing local electronics without stacking export lots', () => {
+  const { b, f, p } = home()
+  b.kind = 'colony'
+  b.status = 'stable'
+  b.bodyId = 'moon'
+  b.industry = 100
+  b.labor = undefined
+  b.stock.energy = 1e6
+  b.factories = [factoryFor(25)!]
+  b.businesses = {}
+  b.equipment = {}
+  f.tech.automation = 10
+  p.stock.fill(0)
+  p.price.fill(1)
+  p.warrant = { owner: b.ownerId, arms: 0, works: 1e6 }
+  function resin(price: number, stock = 0, volume = 0) {
+    const site = structuredClone(b)
+    const plant = site.plant!
+    plant.price[24] = price
+    plant.stock[24] = stock
+    if (volume) plant.prospects = { 24: { price: 10000, volume } }
+    manufacture(site, f, plant, false)
+    if (price === 100 && !stock && !volume && !site.blockade)
+      expect(plant.pilotOrder?.inputs.map(([i]) => i)).toEqual([21, 9, 18])
+    return plant.forecast![18]
+  }
+  const local = resin(100)
+  expect(local).toBeGreaterThan(0)
+  expect(resin(1)).toBe(0)
+  expect(resin(100, 1000)).toBe(0)
+  expect(resin(100, 0, 0.01)).toBeCloseTo(local, 8)
+  expect(resin(100, 0, 100)).toBe(resin(1, 0, 100))
+  b.blockade = 'enemy'
+  expect(resin(100)).toBe(0)
+})

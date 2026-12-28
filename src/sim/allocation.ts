@@ -1,3 +1,4 @@
+import { material } from './materialId'
 import { shipParts } from './hull'
 import { clamp } from './core'
 import { dockHeld, dockShortage, dockTarget, supplyDock } from './dockParts'
@@ -57,6 +58,7 @@ export function createAllocation() {
     items: Item[],
     supply: Float64Array,
     lines: number[],
+    repairPower = 0,
   ) {
     required.fill(0)
     weighted.fill(0)
@@ -70,7 +72,9 @@ export function createAllocation() {
         const [r, amount] = recipe[j]
         const held =
           r < 5
-            ? supply[r]
+            ? r === 2 && i === material
+              ? supply[r] + repairPower
+              : supply[r]
             : Math.max(0, p.stock[r] + quantity[r] - reserved[r])
         n = Math.min(n, held / amount)
       }

@@ -77,6 +77,43 @@ function automation(b: Base, f: Faction) {
   )
 }
 
+function yardDesign(b: Base, effort: number) {
+  return b.unmanned
+    ? bill(b, effort, 480, 285, 142, 65)
+    : bill(b, effort, 210, 110, 68, 35)
+}
+
+// Expected net value of a single unfilled order. Forecast only: actual
+// construction must still pay for material and hire a crew at completion.
+export function rebuildSurplus(
+  b: Base,
+  f: Faction,
+  asset: number,
+  months: number,
+) {
+  const p = b.plant
+  if (
+    !p ||
+    b.damage > 0.25 ||
+    b.unrest >= 65 ||
+    (b.maintenancePaid ?? 1) < 1 ||
+    shipyardRequirement(b, f) ||
+    b.construction?.target === 5
+  )
+    return 0
+  const rebuilding =
+    materialUnits(yardDesign(b, automation(b, f))) *
+    (p.salePrice?.[material] || p.price[material])
+  // At one slip, a new crew hires for two permanent and eight project posts.
+  const payroll = b.unmanned ? 0 : 10 * (b.labor?.reference ?? 0.15)
+  const operating = months * (0.55 * (1 + b.damage) + payroll)
+  // Assume the customer has an even chance of waiting out construction.
+  // The full building bill is at risk even if the customer goes elsewhere.
+  const expected =
+    0.5 * (1 - b.damage) * (0.08 * asset - operating) - rebuilding
+  return Number.isFinite(expected) ? Math.max(0, expected) : 0
+}
+
 export function factoryUpkeep(b: Base, name: string) {
   const x = b.businesses?.[name]
   return (
@@ -360,9 +397,7 @@ export function nextInvestment(b: Base, f: Faction): Investment | undefined {
     months = Math.ceil(0.6 * level * 2.5)
   } else if (target === 5) {
     name = b.unmanned ? automatedYard : '造船所'
-    cost = b.unmanned
-      ? bill(b, effort, 480, 285, 142, 65)
-      : bill(b, effort, 210, 110, 68, 35)
+    cost = yardDesign(b, effort)
     months = b.unmanned ? 42 : 24
   } else {
     const level = b.facilities[target].level + 1

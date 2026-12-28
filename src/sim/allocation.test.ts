@@ -179,3 +179,22 @@ it('clears production but ages imported stock after a factory disappears', () =>
   expect(p.halted![28]).toBe(true)
   expect(p.spoiled![28]).toBeGreaterThan(0)
 })
+
+it('restricts emergency power to repair materials and protects them from other lines', () => {
+  const b = createWorld(2026).bases.b0,
+    p = b.plant!
+  const a = createAllocation(),
+    supply = new Float64Array(5)
+  const items: { recipe: [number, number][] }[] = products.slice()
+  items[32] = { recipe: [[2, 1]] }
+  items[33] = { recipe: [[2, 1]] }
+  items[38] = { recipe: [[33, 1]] }
+  p.stock[33] = 2
+  a.reserved[33] = 5
+  a.quantity[32] = a.quantity[33] = a.quantity[38] = 10
+  a.plan(b, p, items, supply, [32, 33, 38], 4)
+  expect(a.quantity[32]).toBe(0)
+  expect(a.quantity[33]).toBe(4)
+  expect(a.quantity[38]).toBe(1)
+  expect(supply[2]).toBe(0)
+})

@@ -6,9 +6,12 @@ import {
   step,
   techs,
   START_DAY,
+  type Base,
   type World,
 } from './index'
 import { YEAR } from './core'
+import { orbitResidents } from './bodyStats'
+import { warningTracker } from './longRunWarnings'
 import { worldCpi } from './cpi'
 import { livingStandard } from './living'
 import { recordClosing, recordSample } from '../worker/series'
@@ -28,6 +31,22 @@ const elapsed = (w: World) =>
   Math.round(((w.day - START_DAY) / YEAR) * 100) / 100
 const sovereign = (w: World) =>
   Object.values(w.factions).filter((f) => !f.mergedInto)
+
+const people = (list: Base[]) => Math.round(sum(list.map((b) => b.population)))
+
+export function populationSnapshot(w: World, homes = settled(w)) {
+  const population = people(homes)
+  const orbitalResidents = orbitResidents(w)
+  // 出発待ち・観光滞在・引き返し中も乗客名簿に残る。訪問先の visitors は同じ人。
+  let manifestPopulation = 0
+  for (const id in w.ships) manifestPopulation += w.ships[id].passengers
+  return {
+    population,
+    orbitalResidents,
+    manifestPopulation,
+    totalPopulation: population + orbitalResidents + manifestPopulation,
+  }
+}
 
 // どの歴史でも成り立つはずの条件。破れたら計算の不具合とみなす。
 export function violations(w: World): string[] {
@@ -113,6 +132,7 @@ export function simulate(
   const totals: Record<string, number> = {}
   const kinds = new Set<string>()
   let problems = 0
+  const tracker = warningTracker(seed, emit)
   const fresh = () => ({
     reports: 0,
     deficits: 0,
@@ -182,11 +202,16 @@ export function simulate(
     const all = Object.values(w.bases),
       homes = settled(w),
       states = sovereign(w)
-    const people = (list: typeof all) =>
-      Math.round(sum(list.map((b) => b.population)))
     const gdp = sum(states.map((f) => f.accounts?.gdp ?? 0))
     const force = sum(homes.map((b) => b.labor?.force ?? 0))
     const idle = sum(homes.map((b) => b.labor?.unemployed ?? 0))
+    let inhabitedColonies = 0
+    let stable = 0
+    for (const b of homes) {
+      if (b.kind !== 'colony') continue
+      inhabitedColonies++
+      if (b.status === 'stable') stable++
+    }
     const events: Record<string, number> = {}
     for (const e of w.chronicle.slice(period.event)) {
       events[e.kind] = (events[e.kind] ?? 0) + 1
@@ -216,7 +241,7 @@ export function simulate(
       seed,
       year,
       save: saved,
-      population: people(homes),
+      ...populationSnapshot(w, homes),
       offEarth: people(homes.filter((b) => b.bodyId !== 'earth')),
       largestOffEarth: people(
         homes
@@ -226,7 +251,9 @@ export function simulate(
       ),
       countries: states.length,
       bases: homes.length,
-      stable: homes.filter((b) => b.status === 'stable').length,
+      inhabitedColonies,
+      stable,
+      stableColonyPct: pct(stable, inhabitedColonies),
       mines: all.filter((b) => b.unmanned && b.status !== 'abandoned').length,
       abandoned: all.filter((b) => b.status === 'abandoned').length,
       bodies: new Set(homes.map((b) => b.bodyId)).size,
@@ -267,9 +294,12 @@ export function simulate(
   const checkEvery = 360
   for (let day = first + 1; day <= total; day++) {
     step(w)
-    if (w.accountsDay === w.day) series = recordClosing(w, series, closings)
-    observe()
     const year = elapsed(w)
+    if (w.accountsDay === w.day) {
+      series = recordClosing(w, series, closings)
+      tracker.observe(w, year)
+    }
+    observe()
     if (day % checkEvery === 0 || day === total) check(year)
     // 端数の期間も最後に出力する。
     if (
@@ -291,7 +321,8 @@ export function simulate(
       'beyondEarth.trade',
     ].filter((k) => !totals[k]),
   ]
-  emit({ type: 'summary', seed, years, problems, missing, totals })
+  const warnings = tracker.finish()
+  emit({ type: 'summary', seed, years, problems, warnings, missing, totals })
   return problems
 }
 const round = (n: number | null | undefined) =>

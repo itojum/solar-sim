@@ -6,7 +6,12 @@ import { openOfficeBook } from './businessOffice'
 import { START_DAY } from './core'
 import { settleBasics, reviewBasics } from './basicFacilities'
 import { reinvest, reviewFactories } from './industrialPolicy'
-import { reviewSlips, reviewYard, type YardActivity } from './yardBusiness'
+import {
+  expireInquiry,
+  reviewSlips,
+  reviewYard,
+  type YardActivity,
+} from './yardBusiness'
 import { chargeHomes, materialBills } from './invoices'
 import { payFunds } from './equity'
 import { installed } from './industry'
@@ -300,7 +305,7 @@ function yardOrders(w: World, market: Base, sites: Base[]) {
   dock.level = 0
   for (const b of sites) {
     const a = b.yardActivity
-    if (a?.quoted !== undefined && w.day - a.quoted > 90) delete a.quoted
+    expireInquiry(a, w.day)
     if (!b.facilities[5]?.level) continue
     if (b.shipOrders) market.shipOrders.push(...b.shipOrders)
     market.buildUntil = Math.max(market.buildUntil, b.buildUntil ?? 0)

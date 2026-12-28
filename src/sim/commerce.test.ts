@@ -1,3 +1,5 @@
+import * as depot from './depot'
+import { layOutWorld } from './shapes'
 import { rations } from './materialId'
 import { it, expect, vi } from 'vitest'
 import * as resale from './resale'
@@ -50,6 +52,81 @@ function setup(remote = false) {
   }
   return { w, a, b, p, q, order }
 }
+
+it.each([
+  { age: 59, rival: 21, viable: true, expected: 21 },
+  { age: 60, rival: 21, viable: true, expected: 34 },
+  { age: 60, rival: rations, viable: true, expected: rations },
+  { age: 60, rival: 21, viable: false, expected: 21 },
+])('shares the last slot with a delayed dock ($age, $rival, $viable)', ({
+  age, rival, viable, expected,
+}) => {
+  const { w, a, b, p, q, order } = setup(true)
+  b.facilities[5] = { type: '造船所', level: 10 }
+  b.industry = 1000
+  b.handling = { day: w.day, count: berths(b) - 1 }
+  order(rival)
+  q.price[rival] = 500
+  order(34)
+  q.dockWait = { 34: w.day - age }
+  if (!viable) {
+    // Clear the initial ask after duty and quality, but not the flight cost.
+    p.quality = products.map(() => 1)
+    p.quality[34] = 0.99
+    q.price[34] = ((p.price[34] + 0.001) * (1 + tariff(w, a.ownerId, b.ownerId, 34))) / 0.99
+  }
+  const hold = vi.spyOn(depot, 'hold')
+  try {
+    commerce(w)
+    if (!viable)
+      expect(hold).toHaveBeenCalledWith(a, w.day, '運賃込みで採算割れ')
+  } finally {
+    hold.mockRestore()
+  }
+  expect(handlingRoom(w, b)).toBe(0)
+  const ships = Object.values(w.ships).filter((s) => s.targetId === b.id)
+  expect(ships.map((s) => s.contract?.item)).toEqual([expected])
+})
+
+it('loads a rejected priority lot on the regular departure using the last slot', () => {
+  const { w, b, q, order } = setup(true)
+  b.facilities[5] = { type: '造船所', level: 1 }
+  b.industry = 1000
+  b.handling = { day: w.day, count: berths(b) - 1 }
+  order(21)
+  q.price[21] = 500
+  q.target[21] = 60
+  order(34)
+  q.target[34] = 0.1
+  q.dockWait = { 34: w.day - 60 }
+  commerce(w)
+  const ships = Object.values(w.ships)
+  expect(ships.map((s) => s.contract?.item)).toEqual([21])
+  expect(ships[0].parcels?.map((p) => p.contract.item)).toEqual([34])
+  expect(handlingRoom(w, b)).toBe(0)
+})
+
+it('gives at most one contested slot to the same dock', () => {
+  const { w, b, q, order } = setup(true)
+  b.facilities[5] = { type: '造船所', level: 10 }
+  b.industry = 1000
+  b.handling = { day: w.day, count: berths(b) - 2 }
+  for (const i of [21, 22, 34, 36]) order(i)
+  q.price[21] = q.price[22] = 500
+  q.dockWait = { 34: w.day - 60, 36: w.day - 60 }
+  commerce(w)
+  const items = Object.values(w.ships).flatMap((s) => [
+    s.contract?.item,
+    ...(s.parcels ?? []).map((parcel) => parcel.contract.item),
+  ])
+  // One ordinary order keeps its slot. Both remaining orders share holds.
+  expect(handlingRoom(w, b)).toBe(0)
+  expect(items.filter((i) => i === 21 || i === 22).sort()).toEqual([21, 22])
+  expect(items.filter((i) => i === 34 || i === 36).sort()).toEqual([34, 36])
+  expect(Object.values(w.ships).some((s) =>
+    s.parcels?.some((p) => [34, 36].includes(p.contract.item)),
+  )).toBe(true)
+})
 
 it('clears basic and processed goods on Earth without double-counting inventory', () => {
   const { w, a, b, p, q, order } = setup()
@@ -328,4 +405,88 @@ it('rebuilds offers when an unsupplied good becomes available off rotation', () 
   order(21)
   commerce(w, 6)
   expect(q.stock[21]).toBeGreaterThan(0)
+})
+
+it('funds a higher landed bid only for persistent dock shortages', () => {
+  const { w, a, b, p, q, order } = setup(true)
+  b.facilities[5] = { type: '造船所', level: 10 }
+  b.industry = 1000
+  order(34)
+  p.price[34] = 105
+  q.price[34] = 100
+  const start = w.day
+  commerce(w)
+  expect(q.dockWait?.[34]).toBe(start)
+  expect(Object.keys(w.ships)).toHaveLength(0)
+  w.day += 300
+  const restored = JSON.parse(JSON.stringify(w)) as typeof w
+  layOutWorld(restored)
+  const market = restored.bases[b.id].plant!
+  expect(market.dockWait?.[34]).toBe(start)
+  const broke = JSON.parse(JSON.stringify(restored)) as typeof w
+  broke.bases[b.id].merchants = -1e12
+  commerce(broke)
+  expect(Object.keys(broke.ships)).toHaveLength(0)
+  market.quality = products.map(() => 2)
+  commerce(restored)
+  expect(Object.keys(restored.ships)).toHaveLength(0)
+  commerce(w)
+  const ship = Object.values(w.ships).find((s) => s.targetId === b.id)!
+  const contract = ship?.contract
+  expect(contract?.dockBid).toBeGreaterThan(105)
+  expect(contract!.dockBid).toBeLessThanOrEqual(200)
+  expect(q.price[34]).toBe(100)
+  const landed = contract!.unitPrice * (1 + tariff(w, a.ownerId, b.ownerId, 34))
+  const saved = JSON.parse(JSON.stringify(w)) as typeof w
+  layOutWorld(saved)
+  expect(saved.ships[ship.id].contract?.dockBid).toBe(contract!.dockBid)
+  saved.bases[b.id].plant!.target[34] = contract!.quantity
+  commerce(saved)
+  expect(saved.bases[b.id].plant!.dockWait?.[34]).toBeUndefined()
+  expect(landed).toBeGreaterThan(100)
+  expect(landed).toBeLessThanOrEqual(contract!.dockBid!)
+  w.day = ship.route!.arrive
+  settleContract(w, ship, true)
+  const sale = w.unposted!.find((d) => d.item === 34)!
+  expect(sale.value / sale.quantity).toBeCloseTo(contract!.unitPrice)
+  q.stock[34] = q.target[34] * 2
+  commerce(w)
+  expect(q.dockWait?.[34]).toBeUndefined()
+})
+
+it('places one electronics pilot with separate suppliers for copper and resin', () => {
+  const { w, a, b, p, q, order } = setup(true)
+  const rival = w.bases.b2
+  delete rival.blockade
+  rival.merchants = 1e12
+  w.relations[relationKey(rival.ownerId, b.ownerId)] = 90
+  order(9)
+  order(18)
+  rival.plant = structuredClone(p)
+  rival.plant.stock[9] = 640
+  p.stock[18] = 640
+  b.industry = 1000
+  q.price[9] = q.price[18] = 200
+  q.pilotOrder = {
+    product: 24,
+    inputs: [
+      [9, 20],
+      [18, 10],
+    ],
+    margin: 100,
+  }
+  commerce(w)
+  const shipments = Object.values(w.ships).filter(
+    (s) => s.targetId === b.id && s.contract?.pilot,
+  )
+  expect(shipments.map((s) => s.originId).sort()).toEqual([a.id, rival.id])
+  expect(shipments.map((s) => s.contract!.item).sort((x, y) => x - y)).toEqual([
+    9, 18,
+  ])
+  expect(
+    shipments.every(
+      (s) =>
+        s.contract!.pilot!.product === 24 && s.contract!.pilot!.since === w.day,
+    ),
+  ).toBe(true)
 })

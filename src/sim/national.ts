@@ -5,7 +5,7 @@ import { empty, resources } from './core'
 import { takeStock } from './building'
 import { rations } from './materialId'
 import { pantry } from './spoilage'
-import type { Goods, Base, World } from './types'
+import type { Goods, Base, Resource, World } from './types'
 
 // Ownership is read at transaction time, so independence transfers inventory
 // immediately. Ships and blockaded depots are excluded from project spending.
@@ -21,12 +21,23 @@ export function nationalLedger(w: World, id: string) {
   return { bases, available, cargo }
 }
 
+// The distressed colony can spend its last supplies. Other ports must
+// preserve working stocks when paying for dispatch or a diversion.
+function stockFor(b: Base, r: Resource, protect: boolean) {
+  return protect ? Math.max(0, b.stock[r] - 0.2 * b.reserves[r]) : b.stock[r]
+}
+function mealsFor(b: Base, protect: boolean) {
+  const keep = protect ? Math.max(0, 0.2 * b.reserves.food - b.stock.food) : 0
+  return Math.max(0, pantry(b) - keep)
+}
+
 type Draw = { b: Base; i: number; units: number }
 function draws(
   w: World,
   id: string,
   cost: Partial<Goods>,
   origin: Base,
+  diversion = false,
 ): Draw[] | undefined {
   if (origin.ownerId !== id || origin.blockade || w.bases[origin.id] !== origin)
     return
@@ -46,13 +57,18 @@ function draws(
       continue
     if (b === origin) depots.unshift(b)
     else depots.push(b)
-    available.water += b.stock.water
-    available.metal += b.stock.metal
-    available.energy += b.stock.energy
-    available.food += b.stock.food
-    available.fuel += b.stock.fuel
+    const protect = diversion || (rescue && b !== origin)
+    if (protect) {
+      for (const r of resources) available[r] += stockFor(b, r, true)
+    } else {
+      available.water += b.stock.water
+      available.metal += b.stock.metal
+      available.energy += b.stock.energy
+      available.food += b.stock.food
+      available.fuel += b.stock.fuel
+    }
     // Meals on board may as well come from preserved food.
-    available.food += pantry(b)
+    available.food += mealsFor(b, protect)
   }
   for (const r of resources) {
     const n = cost[r] ?? 0
@@ -63,13 +79,19 @@ function draws(
     let left = cost[resources[i]] ?? 0
     for (const b of depots) {
       if (!left) break
-      const units = Math.min(left, b.stock[resources[i]])
+      const units = Math.min(
+        left,
+        stockFor(b, resources[i], diversion || (rescue && b !== origin)),
+      )
       if (units > 0) list.push({ b, i, units })
       left -= units
     }
     if (i === 3)
       for (const b of depots) {
-        const units = Math.min(left, pantry(b))
+        const units = Math.min(
+          left,
+          mealsFor(b, diversion || (rescue && b !== origin)),
+        )
         if (units > 0) list.push({ b, i: rations, units })
         left -= units
       }
@@ -86,8 +108,9 @@ export function spendNational(
   id: string,
   cost: Partial<Goods>,
   origin: Base,
+  diversion = false,
 ): boolean {
-  const list = draws(w, id, cost, origin)
+  const list = draws(w, id, cost, origin, diversion)
   if (!list) return false
   list.forEach(withdraw)
   return true

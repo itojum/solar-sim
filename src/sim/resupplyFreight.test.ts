@@ -68,10 +68,7 @@ it('allocates the full paid freight by surviving mass after storage and spoilage
     dest,
     rations,
     food,
-    expect.closeTo(
-      (ship.freightCr! * food * products[rations].mass) / mass,
-      8,
-    ),
+    expect.closeTo((ship.freightCr! * food * products[rations].mass) / mass, 8),
   )
 })
 it.each(['trade', 'blockade', 'full', 'legacy'])(
@@ -94,9 +91,28 @@ it('quotes only the first two eligible suppliers when relief scores tie', () => 
   const source = w.bases.b0
   source.balance.water = 100
   w.bases = { [dest.id]: dest }
-  for (const id of ['first', 'second', 'third'])
-    w.bases[id] = { ...source, id }
+  for (const id of ['first', 'second', 'third']) w.bases[id] = { ...source, id }
   const quote = vi.spyOn(haul, 'cargoRoute').mockReturnValue(null)
   resupply(w, dest)
   expect(quote.mock.calls.map(([, b]) => b.id)).toEqual(['first', 'second'])
+})
+
+it('sends additional relief only for an uncovered emergency and retains a fuel ship', () => {
+  const { w, dest, ship } = relief()
+  const source = w.bases.b0
+  const prototype = source.parked![0]
+  source.parked = Array.from({ length: 5 }, (_, i) => ({
+    ...prototype,
+    hullId: 'rescue' + i,
+  }))
+  source.stock.fuel = source.reserves.fuel
+  dest.reserves.water = ship.cargo.water * 2000
+  const count = () =>
+    Object.values(w.ships).filter((s) => s.targetId === dest.id).length
+  resupply(w, dest)
+  expect(count()).toBe(2)
+  resupply(w, dest)
+  resupply(w, dest)
+  expect(count()).toBe(3)
+  expect(source.stock.fuel).toBeGreaterThanOrEqual(source.reserves.fuel * 0.9)
 })

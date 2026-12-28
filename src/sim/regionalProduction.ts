@@ -326,6 +326,18 @@ export function distributeProduction(d: District) {
     const b = sites[j],
       q = b.plant!,
       share = b.population / m.population
+    const pilot = p.pilotOrder
+    q.pilotOrder = pilot
+      ? {
+          product: pilot.product,
+          margin: pilot.margin * share,
+          inputs: pilot.inputs.map(([i, n]) => [i, n * share]),
+          since:
+            q.pilotOrder?.product === pilot.product
+              ? q.pilotOrder.since
+              : undefined,
+        }
+      : undefined
     const lots = (q.inputLots ??= [])
     // Overwrite last month's triples before trimming. Clearing to length
     // zero would discard storage and regrow the array on each delivery.

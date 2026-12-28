@@ -21,12 +21,20 @@ export function recordFreight(
 // Mixing locally made units into inventory reduces the imported cost share.
 // Consumption and outbound shipments leave the average unit cost unchanged.
 export function diluteFreight(
-  pool: number[],
+  pool: number[] | undefined,
   i: number,
   stock: number,
   output: number,
+  imported?: { share: number; net: number } | null,
 ) {
-  if (!pool[i]) return
+  // The same fraction of the old stock remains in all three averages.
+  // Keep the original division: 1 - output / volume rounds differently.
+  const remaining = stock > 0 ? stock / (stock + output) : 0
+  if (imported) {
+    imported.share *= remaining
+    imported.net *= remaining
+  }
+  if (!pool?.[i]) return
   if (stock <= 0) pool[i] = 0
-  else if (output > 0) pool[i] *= stock / (stock + output)
+  else if (output > 0) pool[i] *= remaining
 }

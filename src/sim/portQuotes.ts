@@ -40,6 +40,25 @@ export function surplus(b: Port, i: number) {
   const lot = (machinery(i) ? 0.25 : 0.18) * goal + cargo
   return Math.min(stock(b, i) - Math.max(floor, planned), lot)
 }
+// An interplanetary inquiry can justify releasing industrial reserves.
+// Retain a full period of local use and contracted deliveries even if
+// production stops. Recompute from physical stock before each loading.
+export function shippingSurplus(b: Port, i: number, regular: number) {
+  if (i < 7 || i > 19 || i === 13) return regular
+  const p = b.plant
+  const orders = p.inquiries?.[i] ?? 0
+  if (!(orders > 0 && orders > regular && p.made[i] > 0)) return regular
+  const net = p.netback?.[i] ?? 0
+  const ask = askPrice(b, i)
+  if (!(net > ask && ask > 0)) return regular
+  const premium = Math.min(1, (net - ask) / ask)
+  const floor = 0.7 * storeGoal(b, i)
+  const reserve = Math.max(0, p.used[i]) + Math.max(0, b.supplyOrders?.[i] ?? 0)
+  if (reserve >= floor) return regular
+  const free = p.stock[i] - (floor - premium * (floor - reserve))
+  return Math.max(regular, Math.min(free, orders, p.made[i]))
+}
+
 // Replace consumption before a warehouse is depleted, but never speculate
 // on idle stock. An expected incoming shipment covers the same order.
 export function shortage(b: Store, i: number, pending = 0) {

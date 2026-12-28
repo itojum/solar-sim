@@ -29,9 +29,20 @@ export function readyDay(
 // The yard that builds a settlers' ship for this port: its own dock, or one of
 // another town on the same body that has the parts and a free slip.
 const settlerHull = 250
-export function colonyYard(w: World, b: Base, f: Faction) {
+export function colonyYard(
+  w: World,
+  b: Base,
+  f: Faction,
+  retry?: { skip: Base; latest: number; mass: (yard: Base) => number },
+) {
   const own = readyDay(w, b, f, 'colony')
-  if (own && canBuild(b, settlerHull)) return { yard: b, ready: own }
+  if (
+    own &&
+    b !== retry?.skip &&
+    own <= (retry?.latest ?? Infinity) &&
+    canBuild(b, retry?.mass(b) ?? settlerHull)
+  )
+    return { yard: b, ready: own }
   const open = (y: Base) => {
     const access = marketAccess(w, y.ownerId, b.ownerId)
     return access !== '全面禁輸' && access !== '経済制裁'
@@ -42,10 +53,11 @@ export function colonyYard(w: World, b: Base, f: Faction) {
       const y = w.bases[id]
       if (
         y === b ||
+        y === retry?.skip ||
         y.bodyId !== b.bodyId ||
         y.ring ||
         y.blockade ||
-        !hasParts(y, settlerHull) ||
+        (!retry && !hasParts(y, settlerHull)) ||
         !open(y)
       )
         continue
@@ -53,11 +65,17 @@ export function colonyYard(w: World, b: Base, f: Faction) {
       if (
         ready &&
         (y.shipOrders?.length ?? 0) < yardCapacity(y, w.day) &&
-        ready < (best?.ready ?? Infinity)
+        ready < (best?.ready ?? Infinity) &&
+        (!retry || (ready <= retry.latest && canBuild(y, retry.mass(y))))
       )
         best = { yard: y, ready }
     }
-  return best ?? (own ? { yard: b, ready: own } : undefined)
+  return (
+    best ??
+    (!retry && own && (b.shipOrders?.length ?? 0) < yardCapacity(b, w.day)
+      ? { yard: b, ready: own }
+      : undefined)
+  )
 }
 export function commission(
   b: Base,

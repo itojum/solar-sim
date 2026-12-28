@@ -21,7 +21,8 @@ import { colonyYard, readyDay } from './missionYard'
 import { requestFreighter, receiveHull } from './shipyard'
 import { finishLeg } from './freightHistory'
 import { cancelVoyage, dockHull, reportDeserted, waitsForHome } from './recall'
-import { loadRatio, cargoSize, fitCargo } from './freighter'
+import { engineLimit } from './depot'
+import { loadRatio, cargoSize, fitCargo, maxQuantity } from './freighter'
 import {
   available,
   roundTrip,
@@ -59,7 +60,7 @@ import { canExport, revive } from './stability'
 import { costForLeg, canLoad, load } from './shipCosts'
 import { canTrade, spendNational } from './national'
 import { conditions, settlement } from './environment'
-import { plan, position, velocity, systemOf, type Route } from '../orbit'
+import { plan, shuttleRoute, systemOf, type Route } from '../orbit'
 import names from '../data/civilizations.json'
 import type {
   World,
@@ -92,17 +93,9 @@ export function transfer(
   to: string,
   f: TechSource,
 ) {
-  if (from !== to) return plan(from, to, w.day, dvLimit(f))
-  // A local shuttle shares its parent planet's heliocentric state.
-  return {
-    from,
-    to,
-    depart: w.day,
-    arrive: w.day + 1,
-    r1: position(from, w.day),
-    v1: velocity(from, w.day),
-    dv: 0.8,
-  }
+  return from === to
+    ? shuttleRoute(from, w.day)
+    : plan(from, to, w.day, dvLimit(f))
 }
 const hulls = { warship: '遠征艦隊', cargo: '輸送船', colony: '移民船' }
 export function launch(
@@ -537,7 +530,8 @@ export function resupply(w: World, b: Base) {
   }
   if (!requested.length) return
   const groups = shipGroups(w)
-  const bound = groups ? groups.bound.get(b.id) ?? [] : shipIds(w)
+  const bound = groups ? (groups.bound.get(b.id) ?? []) : shipIds(w)
+  let inbound = 0
   for (const id of bound) {
     const ship = w.ships[id]
     if (
@@ -545,8 +539,23 @@ export function resupply(w: World, b: Base) {
       !ship.travel &&
       !ship.trade &&
       ship.targetId === b.id
-    )
-      return
+    ) {
+      if (++inbound >= 3) return
+      for (const need of requested) need.room -= ship.cargo[need.r]
+    }
+  }
+  // A second or third relief hull is only for an uncovered emergency.
+  // Count cargo already loaded, even when departure is still pending.
+  if (inbound) {
+    for (let i = requested.length - 1; i >= 0; i--) {
+      const { r, room } = requested[i]
+      if (
+        room <= 0.85 * b.reserves[r] ||
+        (r !== 'water' && r !== 'food' && r !== 'energy' && r !== 'fuel')
+      )
+        requested.splice(i, 1)
+    }
+    if (!requested.length) return
   }
   const choices: {
     source: Base
@@ -567,7 +576,7 @@ export function resupply(w: World, b: Base) {
     ? index.byBody.get(b.bodyId) ?? []
     : index.all
   for (const o of sources) {
-    if (o === b) continue
+    if (o === b || (inbound && (o.parked?.length ?? 0) < 2)) continue
     let checked = false
     let score = 0,
       urgent = false
@@ -632,7 +641,7 @@ export function resupply(w: World, b: Base) {
     if (!route) continue
     let plan = roundTrip(w, o, b, route, cargoSize(cargo))
     if (!plan) {
-      requestFreighter(w, o, cargoSize(cargo), route)
+      if (!inbound) requestFreighter(w, o, cargoSize(cargo), route)
       continue
     }
     // Keep a local industrial reserve, even during emergency relief.
@@ -655,6 +664,23 @@ export function resupply(w: World, b: Base) {
     if (!plan) continue
     const { cost } = plan
     if (!canLoad(o, cargo, cost, reserve)) continue
+    if (inbound) {
+      const hull = plan.freighter
+      const reserve = maxQuantity(supplier, 4, hull)
+      if (
+        hull.refuel ||
+        o.stock.fuel - cost.fuel - cargo.fuel <
+          0.9 * o.reserves.fuel + reserve ||
+        !o.parked?.some(
+          (h) =>
+            h.hullId !== hull.hullId &&
+            available(o, h) &&
+            maxQuantity(supplier, 4, h) >= reserve &&
+            engineLimit(h.engine ?? supplier.tech.propulsion) >= route.dv,
+        )
+      )
+        continue
+    }
     // Emergency relief accepts a material loss to protect inhabitants.
     if (!urgent && deliveryValue(b, cargo, cost, route, supplier, w.day) <= 0)
       continue

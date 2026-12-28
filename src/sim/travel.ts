@@ -1,3 +1,4 @@
+import { baseIndex, regionKey } from './baseIndex'
 import { boardMigrants, endMigration } from './movementHistory'
 import { shipGroups, shipIds } from './shipIds'
 import { pantry } from './spoilage'
@@ -14,7 +15,14 @@ import { canTour, canAcceptResidents, abandon, revive } from './stability'
 import { costForLeg, combine, fundReturn } from './shipCosts'
 import { spendNational } from './national'
 import type { Base, Faction, Ship, World } from './types'
-import { START_DAY, YEAR, dvLimit, record, relationKey } from './core'
+import {
+  START_DAY,
+  YEAR,
+  dvLimit,
+  record,
+  relationKey,
+  resources,
+} from './core'
 import { launch, transfer } from './logistics'
 import { refresh, residentsChanged } from './economy'
 import { isLocal } from '../orbit'
@@ -88,7 +96,10 @@ export function vacancies(
   return Math.max(
     0,
     Math.floor(
-      housing - target.population - (target.visitors ?? 0) - (beds[target.id] ?? 0),
+      housing -
+        target.population -
+        (target.visitors ?? 0) -
+        (beds[target.id] ?? 0),
     ),
   )
 }
@@ -239,6 +250,78 @@ function returnHome(w: World, s: Ship, host: Base, home: Base) {
   delete s.returnRoute
 }
 
+// Reuse one snapshot of reservations for all candidates. Original order
+// breaks ties so an unchanged save will choose the same refuge on replay.
+function refuges(w: World, owner: string, from: string, group?: number) {
+  const beds = reservedBeds(w)
+  const ports: { b: Base; room: number; rank: number }[] = []
+  for (const b of baseIndex(w).all) {
+    if (!admits(w, owner, b, 'migration')) continue
+    const room = vacancies(w, b, beds)
+    if (room < (group ?? 1)) continue
+    const rank =
+      (group !== undefined && b.bodyId === from ? 8 : 0) +
+      (b.ownerId === owner ? 4 : 0) +
+      (isLocal(from, b.bodyId) ? 2 : 0) +
+      Number(b.kind === 'city')
+    ports.push({ b, room, rank })
+  }
+  return ports.sort((a, b) => b.rank - a.rank)
+}
+
+// Evacuees may no longer have a home to return to. Try a landing on
+// this body first. A further transfer needs stores on the current body.
+function divert(w: World, s: Ship) {
+  s.travel = 'migration'
+  delete s.returnRoute
+  const owner = onboard(w.factions[s.ownerId], s.engine)
+  const ports = refuges(w, s.ownerId, s.bodyId, s.passengers)
+  const supply = baseIndex(w)
+    .byRegion.get(regionKey(s.ownerId, s.bodyId))
+    ?.find(openPort)
+  const checked = new Set<string>()
+  for (const { b } of ports) {
+    // Accepting ports fund local shuttles. Further voyages draw on the
+    // owner's stores where the passengers are, once per destination body.
+    const local = b.bodyId === s.bodyId
+    const depot = local ? b : supply
+    if (!depot) return
+    if (!local) {
+      if (checked.has(b.bodyId)) continue
+      checked.add(b.bodyId)
+    }
+    const route = transfer(w, s.bodyId, b.bodyId, owner)
+    if (!route) continue
+    const cost = costForLeg(owner, route, 'cargo', {
+      reused: true,
+      passengers: s.passengers,
+      orbit: true,
+      stayDays: route.depart - w.day,
+    })
+    if (!spendNational(w, depot.ownerId, cost, depot, true)) continue
+    s.cost = s.cost ? combine(s.cost, cost) : cost
+    s.targetId = b.id
+    s.route = route
+    s.dvLeft = dvLimit(owner) - route.dv
+    record(
+      w,
+      'travel',
+      s.name + 'の避難先を' + b.name + 'に変更',
+      [s.ownerId, b.id, s.id],
+      b.bodyId,
+    )
+    return
+  }
+}
+
+function canLand(w: World, s: Ship, target: Base, trip: Trip) {
+  return (
+    admits(w, s.ownerId, target, trip) &&
+    target.population + (target.visitors ?? 0) + s.passengers <=
+      usableCapacity(target, w.factions[target.ownerId])
+  )
+}
+
 export function advanceTravel(w: World, ids = Object.keys(w.ships)) {
   for (const id of ids) {
     const s = w.ships[id]
@@ -249,6 +332,11 @@ export function advanceTravel(w: World, ids = Object.keys(w.ships)) {
     const target = w.bases[s.targetId!],
       home = w.bases[s.originId!]
     if (!route) {
+      if (s.evacuation) {
+        // This also releases old saves waiting for an unfundable return.
+        if ((w.day - START_DAY) % 30 === 0) divert(w, s)
+        continue
+      }
       // If a ship missed its window, retry monthly rather than solving daily.
       const due = s.returnRoute?.depart ?? s.stayUntil
       if (due !== undefined && w.day < due) continue
@@ -258,6 +346,7 @@ export function advanceTravel(w: World, ids = Object.keys(w.ships)) {
     }
     if (w.day <= route.depart) {
       if (
+        !s.evacuation &&
         s.travel !== 'return' &&
         (home.blockade ||
           home.ownerId !== s.ownerId ||
@@ -268,6 +357,15 @@ export function advanceTravel(w: World, ids = Object.keys(w.ships)) {
       continue
     }
     s.bodyId = route.to
+    if (
+      s.travel === 'return' &&
+      s.evacuation &&
+      !canLand(w, s, home, 'migration')
+    ) {
+      delete s.route
+      divert(w, s)
+      continue
+    }
     if (s.travel === 'return') {
       if (home.blockade) continue
       disembark(w, s, home)
@@ -281,18 +379,21 @@ export function advanceTravel(w: World, ids = Object.keys(w.ships)) {
       continue
     }
     delete s.route
-    if (
-      !admits(w, s.ownerId, target, s.travel) ||
-      target.population + (target.visitors ?? 0) + s.passengers >
-        usableCapacity(target, w.factions[target.ownerId])
-    ) {
+    if (!canLand(w, s, target, s.travel)) {
       record(
         w,
         'travel',
-        target.name + 'が入港を停止。' + s.name + 'は帰還へ',
+        target.name +
+          'が入港を停止。' +
+          s.name +
+          (s.evacuation ? 'は避難先を再探索' : 'は帰還へ'),
         [s.ownerId, target.id],
         target.bodyId,
       )
+      if (s.evacuation) {
+        divert(w, s)
+        continue
+      }
       s.travel = 'return'
       delete s.returnRoute
       returnHome(w, s, target, home)
@@ -345,34 +446,13 @@ export function evacuate(w: World, origin: Base) {
   )
     return
   const owner = w.factions[origin.ownerId]
-  const refuges = Object.values(w.bases).filter(
-    (b) =>
-      b !== origin &&
-      admits(w, owner.id, b, 'migration') &&
-      usableCapacity(b, w.factions[b.ownerId]) > b.population,
+  const prepared = Math.max(
+    0,
+    Math.floor(origin.escapeSeats ?? origin.population),
   )
-  const rank = (b: Base) =>
-    (b.ownerId === owner.id ? 4 : 0) +
-    (isLocal(origin.bodyId, b.bodyId) ? 2 : 0) +
-    Number(b.kind === 'city')
-  const target = refuges.sort((a, b) => rank(b) - rank(a))[0]
-  if (!target) return
-  const route = transfer(w, origin.bodyId, target.bodyId, owner)
-  if (!route) return
-  const n = Math.min(
-    Math.floor(origin.population),
-    origin.escapeSeats ?? Math.floor(origin.population),
-    20000 * owner.tech.life,
-    vacancies(w, target),
-  )
-  if (!n) return
-  const cost = costForLeg(owner, route, 'cargo', {
-    reused: true,
-    passengers: n,
-    port: origin,
-    orbit: origin.kind === 'station',
-  })
-  if (!spendNational(w, owner.id, cost, origin)) return
+  const booking = fundEvacuation(w, owner, origin, prepared)
+  if (!booking) return
+  const { target, n, route, cost } = booking
   const s = launch(w, 'cargo', owner, origin, route, target.id, cost)
   s.purpose = '避難輸送'
   s.passengers = n
@@ -381,7 +461,7 @@ export function evacuate(w: World, origin: Base) {
   boardMigrants(w, s)
   s.name = s.name.replace('輸送船', '避難船')
   boardSavings(origin, s)
-  origin.escapeSeats = (origin.escapeSeats ?? Math.floor(origin.population)) - n
+  origin.escapeSeats = Math.max(0, prepared - n)
   boardSkills(origin, s)
   origin.population -= n
   if (origin.demography) origin.demography.outgoing += n
@@ -395,6 +475,50 @@ export function evacuate(w: World, origin: Base) {
   if (origin.population < 1) abandon(w, origin, '全住民の退避')
   else refresh(origin, owner)
   return s
+}
+
+function fundEvacuation(
+  w: World,
+  owner: Faction,
+  origin: Base,
+  prepared: number,
+) {
+  const checked = new Set<string>()
+  for (const { b: target, room } of refuges(w, owner.id, origin.bodyId)) {
+    if (checked.has(target.bodyId)) continue
+    checked.add(target.bodyId)
+    const route = transfer(w, origin.bodyId, target.bodyId, owner)
+    if (!route) continue
+    let n = Math.min(
+      Math.floor(origin.population),
+      20000 * owner.tech.life,
+      room,
+    )
+    // Existing lifeboats only need refitting. Pay the extra fabrication
+    // share of a full passenger hull when the colony has outgrown them.
+    for (let cut = 0; cut <= 3 && n > 0; cut++) {
+      const manifest = {
+        passengers: n,
+        port: origin,
+        orbit: origin.kind === 'station',
+        stayDays: route.depart - w.day,
+      }
+      const cost = costForLeg(owner, route, 'cargo', {
+        ...manifest,
+        reused: true,
+      })
+      if (n > prepared) {
+        const full = costForLeg(owner, route, 'cargo', manifest)
+        const extra = (n - prepared) / n
+        for (const r of resources) cost[r] += extra * (full[r] - cost[r])
+      }
+      if (!spendNational(w, owner.id, cost, origin)) {
+        n = prepared && prepared < n ? prepared : Math.floor(n / 2)
+        continue
+      }
+      return { target, n, route, cost }
+    }
+  }
 }
 
 // Faction decisions remain on the monthly AI schedule. Score a single candidate

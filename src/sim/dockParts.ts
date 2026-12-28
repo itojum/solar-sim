@@ -27,8 +27,12 @@ export function dockTarget(b: Base, i: number) {
     b.status === 'abandoned'
   )
     return 0
-  if (!dock.level)
-    return b.yardActivity?.quoted === undefined ? 0 : rebuildMass * unitParts[j]
+  if (!dock.level) {
+    if (b.yardActivity?.quoted === undefined) return 0
+    // A real missed order reserves the port's full 24 t starter lot, so
+    // transport and storage decay cannot strand the dock just below 12 t.
+    return (b.yardActivity.prospect ? 2 : 1) * rebuildMass * unitParts[j]
+  }
   return slipTonnes(b) * dock.level * unitParts[j]
 }
 export function dockShortage(b: Base, i: number) {
