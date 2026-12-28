@@ -201,12 +201,13 @@ type Depot = {
   closed: boolean
   eligible: boolean
 }
+type Inspection = 'opening' | 'afterFlights'
 type Supply = {
   depot: Depot
   left: number
   // The first lot carries the regional total. Physical stock stays in left.
   quantity: number
-  checked: boolean
+  checked?: Inspection
   nextLot?: Supply
   ask: number
   use: number
@@ -551,7 +552,8 @@ function canBid(head: Request, item: number) {
   return false
 }
 
-function checkSupply(w: World, supply: Supply, item: number) {
+function checkSupply(w: World, supply: Supply, item: number, phase: Inspection) {
+  supply.checked = phase
   const from = supply.depot.b
   supply.left = Math.min(
     supply.left,
@@ -639,6 +641,7 @@ function allocate(
   w: World,
   item: number,
   orders: Request[],
+  phase: Inspection,
   quotes: Quote[],
   bids: Quote[],
   trade: (
@@ -695,10 +698,7 @@ function allocate(
             continue
           // Keep the stock clamp even on rejection. Another purchase at
           // the same warehouse can change its fresh stock before a retry.
-          if (!lot.checked) {
-            checkSupply(w, lot, item)
-            lot.checked = true
-          }
+          if (lot.checked !== phase) checkSupply(w, lot, item, phase)
           if (!ready) continue
           const before = order.left
           if (!trade(item, q, lot, order)) continue
@@ -758,7 +758,9 @@ function prepareLots(w: World, trading: Region[], i: number, demand: number) {
         order.fundsAt = -1
         depot.order = order
       }
-      if (!demand || !depot.available || !(stock(b, i) > 0)) continue
+      if (!demand || !depot.available) continue
+      const held = stock(b, i)
+      if (!(held > 0)) continue
       const owned = merchantOffer(w, b, i)
       if (!(b.plant.target[i] > 0 || owned > 0 || depot.resale?.has(i)))
         continue
@@ -774,7 +776,7 @@ function prepareLots(w: World, trading: Region[], i: number, demand: number) {
         left: 0,
         quantity: 0,
         nextLot: undefined,
-        checked: false,
+        checked: undefined,
         ask: 0,
         keep: 0,
         use: 0,
@@ -782,7 +784,7 @@ function prepareLots(w: World, trading: Region[], i: number, demand: number) {
       offer.left = free
       offer.quantity = 0
       offer.nextLot = undefined
-      offer.checked = false
+      offer.checked = free <= held ? 'opening' : undefined
       offer.ask = depot.row.ask(i)
       offer.keep = Math.min(free, b.plant.inputs[i])
       offer.use = depot.processing![i]
@@ -965,7 +967,7 @@ export function groundMarket(
       buyer = order.depot,
       from = seller.b,
       to = buyer.b
-    if (terms) checkSupply(w, supply, i)
+    if (terms && !supply.checked) checkSupply(w, supply, i, 'opening')
     const closed = buyer.closed
     if (!closed && !buyer.eligible) return
     // Supplemental credit only covers the part above ordinary cash.
@@ -985,6 +987,7 @@ export function groundMarket(
       } else free -= supply.keep
     }
     if (!terms) free = exportable(w, from, to, i, free)
+    if (!(free > 0)) return
     const limit =
       mass > 0 ? Math.min(seller.sent, buyer.received) / mass : Infinity
     const room = i < 5 ? to.reserves[resources[i]] - stock(to, i) : Infinity
@@ -1050,7 +1053,7 @@ export function groundMarket(
       return
     settlement++
     supply.left -= amount
-    supply.checked = false
+    supply.checked = undefined
     order.left -= amount
     if (!terms && i >= 5) {
       seller.region.inventory -= amount
@@ -1109,7 +1112,7 @@ export function groundMarket(
     // Normal traffic completes within the 30-day accounting period.
     if (days <= 30) {
       move(to, i, amount)
-      if (buyer.offer) buyer.offer.checked = false
+      if (buyer.offer) buyer.offer.checked = undefined
       const direct = owners ? landOwners(from, i, owners, 1) : 0
       bookSale(
         w,
@@ -1213,6 +1216,7 @@ export function groundMarket(
     }
   }
 
+  let phase: Inspection = 'opening'
   function clearSpot(i: number, book: Region[]) {
     const orders = ordersForItem,
       sellers = sellersForItem
@@ -1271,6 +1275,7 @@ export function groundMarket(
           port;
           port = port.nextLot
         ) {
+          phase = 'afterFlights'
           const sent = shipping(port.depot.b, i, port.left, ceiling)
           port.left -= sent
           order.quantity -= sent
@@ -1280,10 +1285,11 @@ export function groundMarket(
       for (const order of orders)
         if (order.start < order.end && !canBid(order, i))
           order.end = order.start
-    allocate(w, i, orders, quotes, bids, trade)
+    allocate(w, i, orders, phase, quotes, bids, trade)
   }
 
   for (let i = 0; i < products.length; i++) {
+    phase = 'opening'
     prepareLots(w, trading, i, demand[i])
     settlement = 0
     if (due[i].length) fillContracts(i, due[i])
