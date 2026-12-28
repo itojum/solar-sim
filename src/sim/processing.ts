@@ -86,9 +86,10 @@ export function surveyProcessing(
   // The survey cannot grant land or change the construction queue.
   // All surveyed components are factory goods, never mines.
   const land: boolean[] = []
+  const buyers: { port: Port; gap: number; bid: number }[] = []
   for (let i = firstFactory; i <= lastComponent; i++) {
     const name = factoryFor(i)!
-    const buyers = []
+    let count = 0
     for (const row of rows) {
       const port = row.port
       const gap =
@@ -99,9 +100,15 @@ export function surveyProcessing(
       // subtracted by shortage() before replacing the old inquiry.
       if (port.plant.inquiries?.[i]) port.plant.inquiries[i] = 0
       if (port.plant.netback?.[i]) port.plant.netback[i] = 0
-      if (gap > 0) buyers.push({ port, gap, bid: row.bid(i) })
+      if (gap > 0) {
+        const buyer = (buyers[count++] ??= { port, gap, bid: NaN })
+        buyer.port = port
+        buyer.gap = gap
+        buyer.bid = row.bid(i)
+      }
     }
-    if (!buyers.length) continue
+    if (!count) continue
+    buyers.length = count
     // A single-body market needs at least one producer elsewhere. Keep
     // local offers in the price ranking whenever an export is possible.
     const body = buyers[0].port.bodyId

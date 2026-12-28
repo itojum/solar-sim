@@ -2,7 +2,8 @@ import { it, expect } from 'vitest'
 import { createWorld } from './index'
 import { bookSale, closeAccounts } from './accounts'
 import { relationKey } from './core'
-import { reviewPolicies, standardTariff, tariff } from './tariff'
+import { shipParts } from './hull'
+import { permitsTrade, reviewPolicies, standardTariff, tariff, withTariffBook } from './tariff'
 
 function fixture() {
   const w = createWorld(2026),
@@ -75,4 +76,22 @@ it('counts deliveries beyond the display log and excludes internal sales, embarg
   expect(f.duties!.dependency[15]).toBeCloseTo(100 / 130)
   expect(f.duties!.capacity[15]).toBe(0)
   expect(f.duties!.adjustment[15]).toBeLessThan(0)
+})
+
+it('screens a whole ship order and individual agreements at the same embargo thresholds as invoices', () => {
+  const w = createWorld(2026)
+  const seller = 'f0', buyer = 'f1'
+  const key = relationKey(seller, buyer)
+  for (const trust of [-40, 0, 14, 15, 44, 45, 90]) {
+    w.relations[key] = trust
+    const check = () => {
+      const allowed = (i: number) => Number.isFinite(tariff(w, seller, buyer, i))
+      expect(permitsTrade(w, seller, buyer, shipParts)).toBe(shipParts.every(allowed))
+      expect(permitsTrade(w, buyer, buyer, shipParts)).toBe(true)
+      for (let i = 0; i < 40; i++)
+        expect(permitsTrade(w, seller, buyer, i)).toBe(allowed(i))
+    }
+    check()
+    withTariffBook(w, check)
+  }
 })

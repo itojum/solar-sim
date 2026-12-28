@@ -1,7 +1,7 @@
 import { baseIndex } from './baseIndex'
 import { clearRow, numericRow } from './numericRows'
 import type { Base, Ship, World } from './types'
-import { tariff } from './tariff'
+import { permitsTrade } from './tariff'
 import {
   cancelDeposit,
   reserveLot,
@@ -292,7 +292,7 @@ export function dueAgreements(w: World) {
       to.ownerId !== a.buyer ||
       from.status === 'abandoned' ||
       to.status === 'abandoned' ||
-      !Number.isFinite(tariff(w, a.seller, a.buyer, a.item))
+      !permitsTrade(w, a.seller, a.buyer, a.item)
     ) {
       end(w, key, a, '所有国変更・通商停止')
       continue

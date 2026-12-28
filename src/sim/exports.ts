@@ -120,8 +120,11 @@ export function surveyExports(w: World, book = new OrderBook()) {
   surveyProcessing(w, rows, exporters, incoming, roughFreight, caution)
   const sources = exporters.filter((port) => !port.ring)
   const selected: Buyer[] = []
+  // Sales only live for one product. Refill buyer rows in port order
+  // before sorting again, even if the previous ranking was different.
+  const buyers: Buyer[] = []
   for (const i of raw) {
-    const buyers: Buyer[] = []
+    let count = 0
     for (const row of rows) {
       const port = row.port
       if (port.plant.target[i] <= 0) continue
@@ -130,20 +133,22 @@ export function surveyExports(w: World, book = new OrderBook()) {
       // A buyer can also quote as a miner. Read depletion before any
       // new inquiry changes the same port’s export buffer.
       const { used, made, price, productionCost } = port.plant
-      buyers.push({
-        port,
-        gap,
-        // What the port buys month after month, and its empty store in a year.
-        flow:
-          Math.max(0, used[i] - made[i]) + Math.max(0, depletion(port, i)) / 12,
-        bid: row.bid(i),
-        // What it digs at a higher cost than that of the delivered ore.
-        own: Math.min(made[i], used[i]),
-        ownCost: Math.min(price[i], productionCost?.[i] ?? price[i]),
-        rivals: 0,
+      const buyer = (buyers[count++] ??= {
+        port, gap, flow: NaN, bid: NaN, own: NaN, ownCost: NaN, rivals: NaN,
       })
+      buyer.port = port
+      buyer.gap = gap
+      // What the port buys month after month, and its empty store in a year.
+      buyer.flow =
+        Math.max(0, used[i] - made[i]) + Math.max(0, depletion(port, i)) / 12
+      buyer.bid = row.bid(i)
+      // What it digs at a higher cost than that of the delivered ore.
+      buyer.own = Math.min(made[i], used[i])
+      buyer.ownCost = Math.min(price[i], productionCost?.[i] ?? price[i])
+      buyer.rivals = 0
     }
-    if (!buyers.length) continue
+    if (!count) continue
+    buyers.length = count
     // If every shortage is on one body, its own mines cannot serve
     // any of them. Keep all buyers in the ranking for other sources.
     const body = buyers[0].port.bodyId

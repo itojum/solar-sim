@@ -567,7 +567,11 @@ export function resupply(w: World, b: Base) {
   // often face the same bilateral duty for the same requested resource.
   let cargo = empty()
   let exporter: string | undefined
-  const rates: number[] = []
+  // Keep the five rate slots across suppliers. Only values for the
+  // current exporting country may be read.
+  const rates = [NaN, NaN, NaN, NaN, NaN]
+  const quantities = [0, 0, 0, 0, 0]
+  let quoted = 0
   let trust = 0
   // Energy cannot cross between bodies. Preserve the global insertion
   // order within the body, including the tie break for the second ship.
@@ -581,7 +585,7 @@ export function resupply(w: World, b: Base) {
     let score = 0,
       urgent = false
     for (const { r, i, room, deficit } of requested) {
-      cargo[r] = 0
+      quantities[i] = 0
       if (r === 'energy' && o.bodyId !== b.bodyId) continue
       const surplus = exportableStock(o, r)
       if (surplus <= 0 || surplusRate(o, r) <= 0) continue
@@ -590,7 +594,7 @@ export function resupply(w: World, b: Base) {
         checked = true
         if (o.ownerId !== exporter) {
           exporter = o.ownerId
-          rates.length = 0
+          quoted = 0
           trust = exporter === b.ownerId
             ? 1.4
             : 0.55 +
@@ -599,10 +603,15 @@ export function resupply(w: World, b: Base) {
         }
       }
       // tariff includes the bilateral embargo check, as well as item bans.
-      const rate = (rates[i] ??= tariff(w, o.ownerId, b.ownerId, i))
+      if (!(quoted & (1 << i))) {
+        rates[i] = tariff(w, o.ownerId, b.ownerId, i)
+        quoted |= 1 << i
+      }
+      const rate = rates[i]
       if (!Number.isFinite(rate)) continue
-      cargo[r] = Math.min(surplus, room)
-      score += (deficit * cargo[r]) / (b.reserves[r] * (1 + rate))
+      const amount = Math.min(surplus, room)
+      quantities[i] = amount
+      score += (deficit * amount) / (b.reserves[r] * (1 + rate))
       if (deficit > 0.85) urgent = true
     }
     if (!checked || score <= 0) continue
@@ -610,6 +619,11 @@ export function resupply(w: World, b: Base) {
     // Only two routes are quoted. Strict comparisons preserve insertion
     // order for equal scores, including a tie for the second slot.
     if (choices.length === 2 && !(score > choices[1].score)) continue
+    cargo.water = quantities[0]
+    cargo.metal = quantities[1]
+    cargo.energy = quantities[2]
+    cargo.food = quantities[3]
+    cargo.fuel = quantities[4]
     const choice = { source: o, load: cargo, score, urgent }
     cargo = choices[1]?.load ?? empty()
     if (choices.length && score > choices[0].score) {

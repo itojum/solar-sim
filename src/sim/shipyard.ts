@@ -29,7 +29,7 @@ import { marketPrices } from './market'
 import { products } from './products'
 import { canLoad, costForLeg, load } from './shipCosts'
 import { separation } from './strategy'
-import { tariff } from './tariff'
+import { permitsTrade } from './tariff'
 import type { Base, Goods, Ship, World } from './types'
 
 type Size = { mass: number; volume: number }
@@ -162,9 +162,7 @@ function allowed(w: World, from: Base, to: Base) {
   return (
     ready(from) &&
     ready(to) &&
-    shipParts.every((i) =>
-      Number.isFinite(tariff(w, from.ownerId, to.ownerId, i)),
-    )
+    permitsTrade(w, from.ownerId, to.ownerId, shipParts)
   )
 }
 
@@ -505,6 +503,11 @@ export function requestFreighter(
       b.businesses?.造船所?.state === '閉鎖'
     )
       closed = b
+    // Only three yards can be quoted. Equal ranks keep the earlier yard,
+    // just as in the original stable sort. Still check closed yards above.
+    const rank = separation(port.bodyId, b.bodyId) +
+      Number(port.ownerId !== b.ownerId) * 2
+    if (alternatives.length === 3 && rank >= alternatives[2].rank) continue
     if (
       !(
         (b.parked?.length ?? 0) > 1 ||
@@ -514,25 +517,24 @@ export function requestFreighter(
       !allowed(w, b, port)
     )
       continue
-    alternatives.push({
-      b,
-      rank:
-        separation(port.bodyId, b.bodyId) +
-        Number(port.ownerId !== b.ownerId) * 2,
-    })
+    let place = Math.min(2, alternatives.length)
+    while (place && rank < alternatives[place - 1].rank) {
+      alternatives[place] = alternatives[place - 1]
+      place--
+    }
+    alternatives[place] = { b, rank }
   }
-  alternatives.sort((a, b) => a.rank - b.rank)
-  // Limit Lambert evaluations when many mature colonies request tonnage.
-  for (const { b } of alternatives.slice(0, 3)) {
+  for (const { b } of alternatives) {
     if (b.parked && b.parked.length > 1) {
-      const h = b.parked
-        .filter(
-          (old) =>
-            available(b, old) &&
-            engineLimit(old.engine ?? 1) >= minimumDV &&
-            loadRatio(size, old) <= 1 + 1e-10,
-        )
-        .sort((a, b) => (a.usage?.wear ?? 0) - (b.usage?.wear ?? 0))[0]
+      let h: ParkedHull | undefined
+      for (const old of b.parked) {
+        if (
+          (!h || (old.usage?.wear ?? 0) < (h.usage?.wear ?? 0)) &&
+          available(b, old) &&
+          engineLimit(old.engine ?? 1) >= minimumDV &&
+          loadRatio(size, old) <= 1 + 1e-10
+        ) h = old
+      }
       const delivery = h && ferry(w, b, port, h, stress)
       if (delivery) {
         if (incoming) trackHull(incoming, delivery, w.day)
