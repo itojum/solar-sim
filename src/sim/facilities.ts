@@ -83,12 +83,21 @@ export function factoryUpkeep(b: Base, name: string) {
     0.15 * plantSize(name) * plantLines(b, x) * (0.3 + 0.7 * (x?.rate ?? 1))
   )
 }
-export function maintenanceUnits(b: Base) {
+// The total adds factories first. Invoices apportion equipment first, so
+// store the individual weights in invoice order without reordering the sum.
+export function maintenanceUnits(b: Base, weights?: number[]) {
   const v = b.vintage
   let units = 0.35 * (b.industryProjects ?? 0) * upkeepFactor(v, v?.industry)
-  for (const name of b.factories ?? []) units += factoryUpkeep(b, name)
+  let slot = b.facilities.length
+  for (const name of b.factories ?? []) {
+    const value = factoryUpkeep(b, name)
+    if (weights) weights[slot++] = value
+    units += value
+  }
   for (let i = 0; i < b.facilities.length; i++) {
-    units += equipmentUpkeep(b, i)
+    const value = equipmentUpkeep(b, i)
+    if (weights) weights[i] = value
+    units += value
   }
   if (!b.unmanned) {
     units += homeUpkeep * (b.habitat?.level ?? 0) * upkeepFactor(v, v?.dome)

@@ -44,10 +44,19 @@ export function summarize({ nodes, samples, timeDeltas }, map) {
       phase = '世界の生成'
     else if (phase !== '世界の生成') {
       if ((name === 'step' || name === 'finishDay') && phase) phase = 'step自身'
-      else if (parent === 'step' || parent === 'finishDay') phase = name
+      else if (parent === 'step' || parent === 'finishDay' || parent === 'closeMonth') phase = name
+      // 伝票の再利用は市場、二国間取引、決算のすべてを包む。
+      // 集計の単位はこのラッパーを導入する前と同じにする。
+      else if (
+        phase === 'postMonthlySales' &&
+        (name === 'withTariffBook' ||
+          name === 'updateBilateralTrade' ||
+          name === 'closeAccounts')
+      )
+        phase = name
       // 関税表を共有しても、市場と輸出照会の時間は個別に追う。
       else if (
-        phase === 'withTariffBook' &&
+        (phase === 'withTariffBook' || phase === 'postMonthlySales') &&
         (name === 'commerce' || name === 'surveyExports')
       )
         phase = name
@@ -82,4 +91,46 @@ export function summarize({ nodes, samples, timeDeltas }, map) {
     modules: top(modules, 10),
     functions: top(functions, 10),
   }
+}
+
+// Sample separately so allocation tracking cannot distort the CPU profile.
+// Include short-lived objects even when a collection precedes stopSampling.
+export async function allocations(mapFile, run) {
+  const session = new Session()
+  session.connect()
+  try {
+    await session.post('HeapProfiler.startSampling', {
+      samplingInterval: 32768,
+      includeObjectsCollectedByMajorGC: true,
+      includeObjectsCollectedByMinorGC: true,
+    })
+    run()
+    const { profile } = await session.post('HeapProfiler.stopSampling')
+    return allocationRows(
+      profile.head,
+      new SourceMap(JSON.parse(readFileSync(mapFile, 'utf8'))),
+    )
+  } finally {
+    session.disconnect()
+  }
+}
+
+export function allocationRows(root, map) {
+  const bytes = new Map()
+  let total = 0
+  function visit({ callFrame, selfSize, children }, caller) {
+    const { functionName, url, lineNumber, columnNumber } = callFrame
+    if (url.endsWith('sim.mjs')) {
+      const path = map.findEntry(lineNumber, columnNumber).originalSource
+      caller = (functionName || '(無名)') + ' ' + (path?.replace(/^(\.\.\/)+/, '') ?? url)
+    }
+    if (caller && selfSize) {
+      bytes.set(caller, (bytes.get(caller) ?? 0) + selfSize)
+      total += selfSize
+    }
+    for (const child of children ?? []) visit(child, caller)
+  }
+  visit(root)
+  return [...bytes].sort((a, b) => b[1] - a[1]).slice(0, 15)
+    .map(([name, size]) => ({ name, pct: Math.round(1000 * size / total) / 10 }))
 }

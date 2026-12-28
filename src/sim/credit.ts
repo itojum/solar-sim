@@ -113,6 +113,7 @@ type Branches = {
   read: number
   sites: Map<string, Loan[]>
   merchants: Map<string, Loan>
+  cargo?: Map<string, Map<string, Loan>>
 }
 let branches: Map<Bank, Branches> | undefined
 let payments: ReturnType<typeof paymentPlan> | undefined
@@ -135,7 +136,12 @@ function loanIndex(bank: Bank) {
   if (!branches || book.length <= 24) return
   let index = branches.get(bank)
   if (!index) {
-    index = { read: 0, sites: new Map(), merchants: new Map() }
+    index = {
+      read: 0,
+      sites: new Map(),
+      merchants: new Map(),
+      cargo: undefined,
+    }
     branches.set(bank, index)
   }
   while (index.read < book.length) {
@@ -146,6 +152,7 @@ function loanIndex(bank: Bank) {
     // Preserve the first matching line, including a zero principal.
     if (loan.merchant !== undefined && !index.merchants.has(loan.base))
       index.merchants.set(loan.base, loan)
+    if (index.cargo) indexCargo(index.cargo, loan)
   }
   return index
 }
@@ -1192,8 +1199,11 @@ function commitExpansion(w: World, project: Proposal, sponsor?: Saver) {
 
 // One running loan per borrower at a site. New instalments add to it.
 function advance(f: Faction, find: (l: Loan) => boolean, fresh: Loan) {
-  const bank = f.bank!,
-    old = localLoans(bank, fresh.base).find(find)
+  return draw(f, localLoans(f.bank!, fresh.base).find(find), fresh)
+}
+
+function draw(f: Faction, old: Loan | undefined, fresh: Loan) {
+  const bank = f.bank!
   lend(f, fresh.balance)
   if (!old) {
     bank.book.push(fresh)
@@ -1295,7 +1305,16 @@ export function recoveryLoan(
 export function purchaseRoom(f: Faction, b: Base, importing = false) {
   const bank = f.bank
   if (!bank || b.blockade) return 0
-  const old = merchantLoan(bank, b.id)
+  return purchaseLimit(f, b, bank, merchantLoan(bank, b.id), importing)
+}
+
+function purchaseLimit(
+  f: Faction,
+  b: Base,
+  bank: Bank,
+  old: Loan | undefined,
+  importing: boolean,
+) {
   if (old?.missed || old?.imports?.[0]?.late) return 0
   const credit = b.merchantCredit
   let cap = bank.equity * 0.25
@@ -1332,9 +1351,10 @@ export function financePurchase(
 ) {
   if (!(amount > 0)) return true
   const bank = f.bank
-  if (!bank || amount > purchaseRoom(f, b, importDue !== undefined))
-    return false
+  if (!bank || b.blockade) return false
   const old = merchantLoan(bank, b.id)
+  if (amount > purchaseLimit(f, b, bank, old, importDue !== undefined))
+    return false
   // Reserve liquidity before the counterparty draws from a possibly shared
   // bank. A declined second leg must leave neither a loan nor new funding.
   if (confirm) {
@@ -1608,7 +1628,8 @@ function collateral(
     const receipt = port?.get(i)
     const atSea =
       payments || port ? (receipt?.afloat ?? 0) : (p.afloat?.[i] ?? 0)
-    cover += cargoCover * atSea * cargoShare(b, i)
+    const share = atSea ? cargoShare(b, i) : 0
+    cover += cargoCover * atSea * share
     // A quoted monthly flow builds one cargo over several months. Firm
     // orders already specify the quantity included in the stock target.
     const orders = (b.supplyOrders?.[i] ?? 0) + exportStore(b, i)
@@ -1617,9 +1638,8 @@ function collateral(
     const deposit = receipt?.deposit ?? 0
     const stocked = stock * p.price[i]
     cover += quayCover * Math.max(0, stocked - deposit)
-    if (stock > 0 || receipt?.ordered || (atSea > 0 && cargoShare(b, i)))
-      exporting = true
-    if (receipt?.ordered || (atSea > 0 && cargoShare(b, i))) confirmed = true
+    if (receipt?.ordered || (atSea > 0 && share)) confirmed = true
+    if (stock > 0 || confirmed) exporting = true
     if (receipt?.ordered)
       cover += orderCover(
         b,
@@ -1670,9 +1690,27 @@ export function fundUntilPayment(b: Base, f: Faction) {
   }
 }
 
+// Market clearing uses the merchant index alone. Build the cargo table
+// only on its first lookup, then follow appends in loanIndex.
+function indexCargo(cargo: Map<string, Map<string, Loan>>, loan: Loan) {
+  if (!loan.cargo || loan.pit) return
+  let firms = cargo.get(loan.base)
+  if (!firms) cargo.set(loan.base, (firms = new Map()))
+  if (!firms.has(loan.name)) firms.set(loan.name, loan)
+}
+
 // A small or unindexed loan book includes other ports' contracts.
-function ownCargo(b: Base, name: string) {
-  return (l: Loan) => !!l.cargo && !l.pit && l.base === b.id && l.name === name
+function cargoLoan(bank: Bank, b: Base, name: string) {
+  const index = loanIndex(bank)
+  if (index) {
+    if (!index.cargo) {
+      index.cargo = new Map()
+      for (const loan of bank.book) indexCargo(index.cargo, loan)
+    }
+    return index.cargo.get(b.id)?.get(name)
+  }
+  for (const l of bank.book)
+    if (l.cargo && !l.pit && l.base === b.id && l.name === name) return l
 }
 
 export function advanceCargo(
@@ -1687,8 +1725,7 @@ export function advanceCargo(
   if (!bank) return
   const { limit, available } = collateral(b, name, bank.rate)
   if (!(limit > 0) && !x.advanced) return
-  const mine = ownCargo(b, name)
-  const old = localLoans(bank, b.id).find(mine)
+  const old = cargoLoan(bank, b, name)
   let balance = old?.balance ?? 0
   if (old && balance > limit) {
     // Recover excess principal only after current and overdue wages.
@@ -1738,7 +1775,7 @@ export function advanceCargo(
     )
     if (need > Math.max(0, amount) + 1e-9) audit?.shortage(b, name)
     if (amount > 0) {
-      const loan = advance(f, mine, {
+      const loan = draw(f, old, {
         ...contract(b, bank, name, amount),
         cargo: true,
       })
@@ -1767,7 +1804,7 @@ export function settleEstate(
     x.wageClaim = left > 1e-9 ? left : undefined
   }
   const bank = f.bank
-  const loan = bank?.book.find(ownCargo(b, name))
+  const loan = bank && cargoLoan(bank, b, name)
   const debt = loan ? Math.min(amount - wages, loan.balance) : 0
   if (loan && debt > 0) {
     loan.balance -= debt
@@ -1799,7 +1836,7 @@ export function repayCargo(
     !(cash.reserves > 0)
   )
     return
-  const loan = localLoans(bank, b.id).find(ownCargo(b, name))
+  const loan = cargoLoan(bank, b, name)
   if (!loan) return
   const paid = Math.min(received, loan.balance, cash.reserves)
   cash.reserves -= paid

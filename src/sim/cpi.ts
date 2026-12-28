@@ -19,10 +19,15 @@ const basket = [
   [31, 0.28],
   [32, 0.08],
 ] as const
+const items = basket.map(([key]) => key)
+const quantities = basket.map(([, amount]) => amount)
+
 function cost(prices: readonly number[], quality?: number[]) {
   let total = 0
-  for (const [key, amount] of basket)
-    total += (prices[key] * amount) / (quality?.[key] ?? 1)
+  for (let i = 0; i < items.length; i++) {
+    const key = items[i]
+    total += (prices[key] * quantities[i]) / (quality?.[key] ?? 1)
+  }
   return total
 }
 
@@ -61,13 +66,13 @@ export function setConsumerBase(w: World, reference?: number) {
     if (b.plant) b.plant.consumerBase = reference
 }
 
-export function postCpi(w: World) {
+export function postCpi(w: World, indices?: Map<Base, number>) {
   if (!w.cpiBase) return
   for (const b of Object.values(w.bases)) {
     const a = b.accounts
     if (!b.plant || !a?.residents || b.unmanned || b.status === 'abandoned')
       continue
-    const cpi = (a.cpi = consumerIndex(b))
+    const cpi = (a.cpi = indices?.get(b) ?? consumerIndex(b))
     const include = (aggregate?: Accounts) => {
       if (aggregate?.residents)
         aggregate.cpi =

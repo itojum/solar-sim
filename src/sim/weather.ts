@@ -5,6 +5,9 @@ import { clamp, YEAR, START_DAY } from './core'
 import type { Base, Weather } from './types'
 
 const tau = Math.PI * 2
+// All terrestrial sites see the same seasonal phase on a given day.
+let seasonDay = NaN
+let earthSeason = 0
 export function localWeather(
   kind: Base['kind'],
   index: number,
@@ -40,12 +43,15 @@ export function weather(b: Base, day: number) {
     w.temp = Math.round(-25 + heat * 160)
   } else if (id === 'earth') {
     const latitude = Math.sin((w.lat * Math.PI) / 180)
-    const season = Math.cos(((day - START_DAY - 14) * tau) / YEAR)
+    if (day !== seasonDay) {
+      seasonDay = day
+      earthSeason = Math.cos(((day - START_DAY - 14) * tau) / YEAR)
+    }
     w.cloud = clamp(0.74 * w.cloud + 0.13 + 0.62 * (noise - 0.5), 1)
     w.temp = Math.round(
       28 -
         25 * latitude ** 2 -
-        18 * season * latitude +
+        18 * earthSeason * latitude +
         9 * heat -
         4 * w.cloud +
         0.7 * ((b.habitat?.level ?? 0) - 2),
