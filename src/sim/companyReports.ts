@@ -188,6 +188,7 @@ export function companyRows(w: World) {
         p = b?.plots?.[r.name],
         stock = p?.accounts?.[f.id]
       const l = p?.lots.find((v) => v.owner === f.id)
+      debt += l?.operating?.balance ?? 0
       assets +=
         r.cost +
         (l?.equipment?.value ?? 0) +

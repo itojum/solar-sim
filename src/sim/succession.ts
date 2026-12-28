@@ -41,6 +41,7 @@ export function succeed(w: World, target: Company, buyer: Company) {
     if (
       r.finance ||
       !lot ||
+      lot.operating ||
       !p ||
       !x ||
       p.last !== w.day ||

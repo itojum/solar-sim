@@ -1,3 +1,6 @@
+import { serviceOperator, operatingGap } from './operatorCredit'
+import { postCash } from './branchCash'
+import { syncEmployers } from './servicePlots'
 import { collectBranch } from './branchFinance'
 import type { Company, BranchRight } from './companies'
 import { pitShare } from './pitLines'
@@ -50,6 +53,7 @@ export function withCargoAudit<T>(observer: CargoAudit, run: () => T): T {
 }
 
 type Loan = {
+  operator?: { owner: string; activity: string; closed?: boolean }
   branch?: { owner: string; activity: string; closed?: boolean }
   company?: string
   // For export pits, which go to the bank if the firm cannot pay.
@@ -141,6 +145,7 @@ export function businessDebt(bank: Bank | undefined, base: string) {
   for (const loan of localLoans(bank, base))
     if (
       loan.base === base &&
+      !loan.operator &&
       !loan.branch &&
       !loan.company &&
       !loan.home &&
@@ -464,7 +469,12 @@ function companyRoom(f: Faction, c: Company) {
   const bank = f.bank!
   let exposure = 0
   for (const l of bank.book)
-    if (l.company === c.id || l.branch?.owner === c.id) exposure += l.balance
+    if (
+      l.company === c.id ||
+      l.branch?.owner === c.id ||
+      l.operator?.owner === c.id
+    )
+      exposure += l.balance
   return Math.max(0, Math.min(lendingRoom(f), 0.25 * bank.equity - exposure))
 }
 
@@ -483,6 +493,7 @@ export function equipmentCredit(w: World, c: Company, r: BranchRight) {
     c.defaulted ||
     w.companies?.[c.id] !== c ||
     !c.branches.includes(r) ||
+    b.plots?.[r.name]?.lots.some((l) => l.owner === c.id && l.operating) ||
     r.losses ||
     r.finance ||
     r.defaulted
@@ -595,8 +606,9 @@ function service(w: World, f: Faction, plan: ReturnType<typeof paymentPlan>) {
     const b = w.bases[l.base],
       x = b?.businesses?.[l.name]
     l.age++
-    if (l.branch || l.company) {
-      if (l.branch) collectBranch(w, bank, l, quarter)
+    if (l.operator || l.branch || l.company) {
+      if (l.operator) serviceOperator(w, bank, l)
+      else if (l.branch) collectBranch(w, bank, l, quarter)
       else serviceCompany(w, bank, l)
       if (l.balance > 0) {
         bank.loans += l.balance
@@ -796,6 +808,77 @@ function crisisLimit(bank: Bank, b: Base, name: string, x: Business) {
   )
 }
 
+function splitGoods(b: Base, name: string) {
+  const p = b.plots?.[name]
+  return p && p.item >= 0 && (p.lots.length > 1 || !!p.lots[0].operating)
+}
+
+// Once rights are split, the general working-capital line belongs to the
+// operator. Secured invoices and old debts stay on their original ledgers.
+export function fundOperators(w: World) {
+  const visited = new Set<object>()
+  for (const id in w.companies) {
+    const company = w.companies[id]
+    if (company.closed) continue
+    for (const r of company.branches) {
+      const b = w.bases[r.base],
+        name = r.name
+      if (
+        !b ||
+        !splitGoods(b, name) ||
+        b.plots![name].lots.length < 2 ||
+        b.blockade ||
+        b.unmanned ||
+        b.status === 'abandoned'
+      )
+        continue
+      const p = b.plots![name],
+        x = b.businesses?.[name],
+        f = w.factions[b.ownerId],
+        bank = f?.bank
+      if (
+        visited.has(p) ||
+        !bank ||
+        f.mergedInto ||
+        bank.crisis ||
+        !x ||
+        x.state === '閉鎖' ||
+        x.subsidy ||
+        p.sharedBridge
+      )
+        continue
+      visited.add(p)
+      syncEmployers(p, x)
+      for (const l of p.lots) {
+        const c = w.companies[l.owner]
+        if (l.owner && (!c || c.closed || c.defaulted || c.overdue)) continue
+        const gap = operatingGap(p, l)
+        if (!(gap > 1e-9)) continue
+        const paid = Math.min(
+          gap,
+          (c ? companyRoom(f, c) : firmLimit(f)) * (1 - bank.stress),
+        )
+        if (!(paid > 1e-9)) continue
+        lend(f, paid)
+        bank.book.push({
+          ...contract(
+            b,
+            bank,
+            '運転 ' + (l.owner || '組合') + ' ' + name,
+            paid,
+          ),
+          operator: { owner: l.owner, activity: name },
+          term: 4,
+          rate: bank.rate + 0.02,
+        })
+        postCash(x, paid, l)
+        l.operating = { lender: f.id, balance: paid, missed: 0 }
+        l.employer!.advanced = paid
+      }
+    }
+  }
+}
+
 function bridgePayroll(
   b: Base,
   f: Faction,
@@ -804,7 +887,13 @@ function bridgePayroll(
   claim: number,
 ) {
   const bank = f.bank
-  if (!bank || b.blockade || !x.revenue || x.revenue < 0.72 * (x.cost ?? 0))
+  if (
+    !bank ||
+    splitGoods(b, name) ||
+    b.blockade ||
+    !x.revenue ||
+    x.revenue < 0.72 * (x.cost ?? 0)
+  )
     return
   const amount = Math.min(
     claim,
@@ -1530,7 +1619,7 @@ function collateral(
       )
   }
   const x = b.businesses?.[name]
-  const line = exporting && x ? turnoverLimit(x) : 0
+  const line = exporting && x && !splitGoods(b, name) ? turnoverLimit(x) : 0
   const limit = cover + line
   if (confirmed || !line || !x) return { limit, available: limit }
   // An inquiry has no due date. Scale only new unsecured advances,

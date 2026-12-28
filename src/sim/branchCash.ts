@@ -11,22 +11,26 @@ export function postCash(x: Business, amount: number, owner?: Operator) {
   if (owner?.employer) owner.employer.reserves += amount
 }
 
-export function availableCash(x: Business, l: Operator) {
-  if (!l.employer) return investable(x)
-  // The same collateral can never be pledged to two operators. Site-wide
-  // third-party claims stay locked even when this employer is solvent.
-  const free = Math.max(
+// Customer deposits and advances on shared cargo cannot pay an operator's
+// bill, even if the firm's subledger has enough to cover it.
+export function unencumbered(x: Business, p?: Workshop) {
+  return Math.max(
     0,
     x.reserves -
       (x.customerFunds ?? 0) -
       (x.merchantDue ?? 0) -
-      Math.max(x.advanced ?? 0, x.float ?? 0),
+      Math.max(x.advanced ?? 0, x.float ?? 0) -
+      (p?.sharedBridge ?? 0),
   )
-  return Math.min(free, investable(l.employer))
+}
+
+export function availableCash(x: Business, l: Operator, p?: Workshop) {
+  if (!l.employer) return Math.max(0, investable(x) - (p?.sharedBridge ?? 0))
+  return Math.min(unencumbered(x, p), investable(l.employer))
 }
 
 export function cooperativeOwner(p?: Workshop) {
-  if (p?.item === -1) return p.lots.find((l) => !l.owner)
+  if (p && p.item >= -1) return p.lots.find((l) => !l.owner)
 }
 
 // On full withdrawal the cooperative inherits the branch's contracts. Its
