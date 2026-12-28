@@ -188,6 +188,18 @@ export function costBreakdown(
   i: number,
   line?: ProductionLine,
 ) {
+  return calculateCost(b, f, i, line)!
+}
+
+// Ledger updates only need two numbers. Write those directly, leaving
+// detailed quotes independently owned by callers that request them.
+function calculateCost(
+  b: Base,
+  f: Faction,
+  i: number,
+  line?: ProductionLine,
+  ledger?: Plant,
+) {
   const p = b.plant
   const item = products[i]
   const recipe = i === 1 ? refining : (line?.recipe ?? processRecipe(b, i))
@@ -244,8 +256,9 @@ export function costBreakdown(
   const automation = gear?.levels.automation ?? localTech(b, f).automation ?? 1
   const resource = i < 5 ? clamp(bodies[b.bodyId]?.yield[i] ?? 1, 2, 0.3) : 1
   // Each unit from poorer ground occupies the same crew and machines for longer.
+  const digging = i === 1 ? work : i < 15 ? diggingAt(b, i) : 1
   const factor =
-    (item.price * (i < 5 ? 1.35 : 1) * (i < 15 ? diggingAt(b, i) : 1)) /
+    (item.price * (i < 5 ? 1.35 : 1) * digging) /
     (machinery * Math.sqrt(resource))
   const rate = name
     ? payrollRate(b, name, line ? line.shop : b.businesses?.[name])
@@ -254,7 +267,7 @@ export function costBreakdown(
     rate === undefined
       ? (factor * (b.unmanned ? 0.012 : 0.069)) /
         (1 + 0.18 * (efficiencyGrade(automation) - 1))
-      : rate * item.price * (i < 15 ? diggingAt(b, i) : 1)
+      : rate * item.price * digging
   const maintenance =
     factor * 0.031 * (1 + 2 * b.damage + (1 - (b.maintenancePaid ?? 1)))
   const depreciation =
@@ -273,6 +286,12 @@ export function costBreakdown(
   // Paid hours already include time lost to rejects and breakdowns.
   const exposed = rate === undefined ? direct : direct - labor
   const loss = (exposed * lossRate) / (1 - lossRate)
+  if (ledger) {
+    const total = clamp(direct + loss, item.price * 1e6, 0.001)
+    ledger.productionCost![i] = total
+    ledger.productionFreight![i] = clamp(freight, total)
+    return
+  }
   return {
     materials,
     energy,
@@ -293,9 +312,6 @@ export function updateProductionCost(
   line?: ProductionLine,
 ) {
   const p = b.plant!
-  const quote = costBreakdown(b, f, i, line)
-  const max = products[i].price * 1e6
-  const total = (p.productionCost![i] = clamp(quote.total, max, 0.001))
-  p.productionFreight![i] = clamp(quote.freight, total)
-  return total
+  calculateCost(b, f, i, line, p)
+  return p.productionCost![i]
 }

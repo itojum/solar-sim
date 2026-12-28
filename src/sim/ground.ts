@@ -958,6 +958,8 @@ export function groundMarket(
         } else free -= supply.keep
       }
       if (!terms) free = exportable(w, from, to, i, free)
+      // An exhausted lot cannot signal an entry margin either.
+      if (!(free > 0)) return
       const limit =
         mass > 0 ? Math.min(seller.sent, buyer.received) / mass : Infinity
       const room = i < 5 ? to.reserves[resources[i]] - stock(to, i) : Infinity
@@ -973,14 +975,15 @@ export function groundMarket(
           )
         return
       }
-      const volume = Math.min(
+      const physical = Math.min(
         free,
         order.left,
-        exportLimit(from, i, price),
         limit,
         terms?.quantity ?? Infinity,
         room,
       )
+      if (!(physical > 0)) return
+      const volume = Math.min(physical, exportLimit(from, i, price))
       if (!(volume > 0)) return
       // The bank is shared across buyers, so any settlement invalidates
       // every quote. Contract terms precede space bookings and never cache.

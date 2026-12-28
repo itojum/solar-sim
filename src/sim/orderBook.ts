@@ -108,6 +108,9 @@ export class PortOrders {
   }
 
   ask(i: number) {
+    // Only basic resources use inventory pressure. Other asks are just
+    // the higher of the live posted price and unit cost.
+    if (i >= 5) return askPrice(this.port, i)
     const pos = this.current(i)
     const unit = this.port.plant.unitCost?.[i] ?? this.port.plant.price[i]
     // Even equal quantities can have a different cost after a delivery.

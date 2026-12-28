@@ -238,9 +238,9 @@ const blank = (): Accounts => ({
   incoming: line(),
 })
 const meter = (): Meter => ({
-  made: [0, 0, 0, 0, 0],
-  used: [0, 0, 0, 0, 0],
-  inputs: [0, 0, 0, 0, 0],
+  made: numericRow(5),
+  used: numericRow(5),
+  inputs: numericRow(5),
 })
 const annual = YEAR / 30
 function basic(w: World, b: Base, p: Plant) {
@@ -596,7 +596,7 @@ function produce(w: World, cycle: number, rehearsal: boolean) {
       for (let i = 0; i < 5; i++) {
         const cost = updateProductionCost(b, owner, i)
         const p = b.plant!
-        if (p.made[i] > 0) (p.lastBasicCost ??= [0, 0, 0, 0, 0])[i] = cost
+        if (p.made[i] > 0) (p.lastBasicCost ??= numericRow(5))[i] = cost
       }
     }
     if (d) {

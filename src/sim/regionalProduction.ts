@@ -1,4 +1,4 @@
-import { clearRow, numericRow } from './numericRows'
+import { clearRow, gradeRow, numericRow } from './numericRows'
 import { empty, resources } from './core'
 import { baseIndex, regionKey } from './baseIndex'
 import type { Plant } from './accounts'
@@ -66,7 +66,7 @@ function newDistrict(sites: Base[]): District {
     available: row(),
     forecast: row(),
     salePrice: row(),
-    unpaid: Array(5).fill(0),
+    unpaid: numericRow(5),
     inputLots: [],
     welfare: 0,
     rations: 0,
@@ -179,7 +179,7 @@ function opening(
       p.stockFreight![i] +=
         ((q.stockFreight?.[i] ?? 0) - p.stockFreight![i]) * k
       if (q.quality || p.quality) {
-        const quality = (p.quality ??= Array(40).fill(1))
+        const quality = (p.quality ??= gradeRow(40))
         quality[i] += ((q.quality?.[i] ?? 1) - quality[i]) * k
       }
     }
@@ -365,8 +365,8 @@ export function distributeProduction(d: District) {
       unpaid = (q.unpaid ??= row()),
       direct = (q.stockFreight ??= row()),
       freight = (q.freight ??= row())
-    if (p.quality) q.quality ??= Array(40).fill(1)
-    if (p.outputGrade) q.outputGrade ??= Array(40).fill(1)
+    if (p.quality) q.quality ??= gradeRow(40)
+    if (p.outputGrade) q.outputGrade ??= gradeRow(40)
     for (let i = 0; i < 40; i++) {
       if (i >= 5) q.price[i] = p.price[i]
       trend[i] = p.useTrend![i] * share
