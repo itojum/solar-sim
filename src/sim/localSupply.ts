@@ -51,7 +51,7 @@ export function planSupply(b: Base, f: Faction) {
     farmPower: 0,
     farmWater: 0,
     fuelPower: 0,
-    fuelWater: 0,
+    fuelWater: NaN,
     extracted: 0,
     fuel: 0,
     recycled: 0,

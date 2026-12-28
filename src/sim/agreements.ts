@@ -147,7 +147,7 @@ export function placeOrder(
     unitPrice: price,
     ordered: 0,
     delivered: 0,
-    inTransit: 0,
+    inTransit: NaN,
     renewals: 0,
     misses: 0,
     state: '有効',
@@ -161,7 +161,10 @@ export function placeOrder(
     fulfilledAtRenewal: undefined,
     reprice: undefined,
   })
-  if (!old) indexes.get(books)?.rows.push({ key, agreement: a, from, to })
+  if (!old) {
+    a.inTransit = 0
+    indexes.get(books)?.rows.push({ key, agreement: a, from, to })
+  }
   if (payment || a.reprice) a.payment = payment
   confirmOrder(w, a, quantity, price, demand, interval)
   bindSellers(a, manifest, !!ship || delayed)

@@ -148,24 +148,28 @@ export function prepareServices(b: Base) {
     essential = 0
   for (let i = 0; i < services.length; i++) {
     const name = services[i]
-    const m = (market[name] ??= {
-      need: 0,
-      orders: 0,
-      served: 0,
-      capacity: 0,
-      waiting: 0,
-      price: 0,
-      remoteIn: 0,
-      remoteOut: 0,
-      remoteIncome: 0,
-      quality: undefined,
-      basic: undefined,
-      exports: undefined,
-      imports: undefined,
-      remoteExpense: undefined,
-      importedTraining: undefined,
-      clients: undefined,
-    })
+    let m = market[name]
+    if (!m) {
+      m = market[name] = {
+        need: 0,
+        orders: 0,
+        served: 0,
+        capacity: 0,
+        waiting: 0,
+        price: 0,
+        remoteIn: NaN,
+        remoteOut: NaN,
+        remoteIncome: NaN,
+        quality: undefined,
+        basic: undefined,
+        exports: undefined,
+        imports: undefined,
+        remoteExpense: undefined,
+        importedTraining: undefined,
+        clients: undefined,
+      }
+      m.remoteIn = m.remoteOut = m.remoteIncome = 0
+    }
     const backlog = m.orders ? Math.max(0, 1 - m.served / m.orders) : 0
     const shop = b.businesses?.[name]
     const wage = shop?.wage

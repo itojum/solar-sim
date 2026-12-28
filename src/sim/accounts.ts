@@ -236,6 +236,12 @@ const blank = (): Accounts => ({
   profit: 0,
   outgoing: line(),
   incoming: line(),
+  // Reconciliation, margins and CPI are posted in this order.
+  audit: undefined,
+  sectors: undefined,
+  tradeOutput: undefined,
+  tradeInputs: undefined,
+  cpi: undefined,
 })
 const meter = (): Meter => ({
   made: [0, 0, 0, 0, 0],

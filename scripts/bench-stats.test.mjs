@@ -361,6 +361,7 @@ test('separates warm-up invalidations from replay bailouts', () => {
   const log = [
     '[marking dependent code ABC, reason: dependent prototype chain changed]',
     '[marking dependent code DEF, reason: dependent field type changed]',
+    '[generalizing]maturity:s{Any;mutable}->d{Any;mutable} (+6 maps) [~open+5 at file:///tmp/sim.mjs:12]',
     'END_REPLAY',
     '[bailout (kind: deopt-eager, reason: wrong map)]',
     '[bailout (kind: deopt-eager): begin. deoptimizing 0x123 <JSFunction splitLot (sfi = 0x123)>]',
@@ -368,8 +369,8 @@ test('separates warm-up invalidations from replay bailouts', () => {
     '[bailout during shutdown]',
   ].join('\r\n')
   assert.deepEqual(deoptCounts(log, 2), [
-    { invalidated: 2, bailouts: 0, wrongMap: 0, functions: new Map() },
-    { invalidated: 0, bailouts: 2, wrongMap: 1, functions: new Map([['splitLot', 1]]) },
+    { invalidated: 2, bailouts: 0, wrongMap: 0, functions: new Map(), fields: new Map([['maturity', 2]]) },
+    { invalidated: 0, bailouts: 2, wrongMap: 1, functions: new Map([['splitLot', 1]]), fields: new Map() },
   ])
   assert.throws(() => deoptCounts(log, 3))
 })

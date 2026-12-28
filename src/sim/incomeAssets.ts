@@ -65,9 +65,9 @@ export function closeIncomeAccounts(w: World) {
         residents: 0,
         purchasing: 0,
         cutoffs: [],
-        population: 0,
-        savings: 0,
-        disposable: 0,
+        population: NaN,
+        savings: NaN,
+        disposable: NaN,
         shares: 0,
         stakes: 0,
       })

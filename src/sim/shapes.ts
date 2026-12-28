@@ -136,7 +136,7 @@ export function layOutDemography(x: Demography): Demography {
 
 export function layOutInstitutions(x: Institutions): Institutions {
   const full: Full<Institutions> = {
-    risk: x.risk,
+    risk: NaN,
     pool: x.pool,
     premiums: x.premiums,
     claims: x.claims,
@@ -153,6 +153,7 @@ export function layOutInstitutions(x: Institutions): Institutions {
     computing: x.computing,
     ready: x.ready,
   }
+  full.risk = x.risk
   return full
 }
 
