@@ -96,7 +96,9 @@ export function reviewInvestment(w: World, d: OrbitalDepot, p: Base) {
     if (!shop || shop.state !== '稼働' || shop.profit <= 0) continue
     const jobs = Math.min(20, Math.floor((shop.jobs ?? 0) * 0.01))
     if (!jobs) continue
-    const fee = Math.min(shop.profit * 0.05, shop.reserves * 0.1)
+    // A small module cannot claim the profit of an entire planetary industry.
+    const share = jobs / Math.max(1, shop.jobs ?? 0)
+    const fee = Math.min(shop.profit * share * 0.05, shop.reserves * 0.1)
     // Include commissioning and monthly inputs at the sponsor's prices.
     const price = p.plant!.price
     const setup = a.installed.includes(tenant) ? 0 : 2 * price[1]
