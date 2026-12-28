@@ -18,7 +18,11 @@ export function taxByOwner(w: World) {
     for (const name in b.businesses) {
       const facility = b.businesses[name]
       if (facility.state === '閉鎖') continue
-      facility.tax = corporateTax(facility.profit)
+      const p = b.plots?.[name]
+      facility.tax =
+        p?.item === -1 && p.lots.length > 1
+          ? p.lots.reduce((total, l) => total + corporateTax(l.result), 0)
+          : corporateTax(facility.profit)
       amount += facility.tax
     }
     payments[b.ownerId] = (payments[b.ownerId] ?? 0) + amount
