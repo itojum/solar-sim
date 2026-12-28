@@ -33,6 +33,7 @@ import {
 } from './portQuotes'
 import { canExport } from './stability'
 import { processRecipe, products, retention } from './products'
+import { loadOwners, landOwners } from './ownerStock'
 import { consign } from './sales'
 import { tariff } from './tariff'
 import type { World } from './types'
@@ -46,6 +47,7 @@ export type GroundFlow = {
   curtailed: number[]
 }
 type Parcel = {
+  manifest?: import('./ownerStock').Manifest
   escrow?: number
   item: number
   quantity: number
@@ -92,14 +94,20 @@ function move(b: Port, i: number, delta: number) {
   if (i < 5) b.stock[resources[i]] = next
 }
 
+// A new market creates a fresh state, including any newly dispatched loads.
+// A restored world likewise starts without a calendar entry.
+const nextTruck = new WeakMap<GroundState, number>()
 // The day of arrival, not the order date, determines whether the factory can
 // use the cargo. A blocked or captured destination cannot charge a new owner.
 export function groundArrivals(w: World) {
   const state = w.ground
   if (!state?.transit.length) return
+  if (w.day < (nextTruck.get(state) ?? 0)) return
+  let next = Infinity
   const pending: GroundLoad[] = []
   for (const load of state.transit) {
     if (load.arrive > w.day) {
+      next = Math.min(next, load.arrive)
       pending.push(load)
       continue
     }
@@ -160,11 +168,14 @@ export function groundArrivals(w: World) {
           quantity,
           parcel.origins,
           parcel.resale,
+          false,
+          parcel.manifest,
         )
-      acceptOrder(w, parcel, received)
+      acceptOrder(w, parcel, received, parcel.manifest)
     }
   }
   state.transit = pending
+  nextTruck.set(state, next)
 }
 
 type Depot = {
@@ -506,12 +517,13 @@ function allocate(
       }
     }
     if (!bids.length) break
-    bids.sort(
-      (a, b) =>
-        b.net - a.net ||
-        a.days - b.days ||
-        stable(a.order.depot.b.id, b.order.depot.b.id),
-    )
+    if (bids.length > 1)
+      bids.sort(
+        (a, b) =>
+          b.net - a.net ||
+          a.days - b.days ||
+          stable(a.order.depot.b.id, b.order.depot.b.id),
+      )
     for (const q of bids) {
       // A clearance may span several origins and destinations. No city
       // inspects the losing countries or rebuilds their price ladders.
@@ -662,6 +674,15 @@ export function groundMarket(
   }
   const due = products.map((): Agreement[] => [])
   for (const a of contracts) due[a.item].push(a)
+  // Scratch lists do not escape the synchronous auction.
+  const ordersForItem: Request[] = [],
+    sellersForItem: Supply[] = []
+  const demand = new Uint8Array(products.length)
+  for (const book of markets)
+    for (const region of book)
+      for (const depot of region.sites)
+        for (let i = 0; i < products.length; i++)
+          if (depot.flow.ordered[i] > 0) demand[i] = 1
   for (let i = 0; i < products.length; i++) {
     const mass = products[i].mass
     // Keep the price and remaining quantities with each depot while the
@@ -693,7 +714,7 @@ export function groundMarket(
               next: 0,
             }
           }
-          if (!depot.available || !(stock(b, i) > 0)) continue
+          if (!demand[i] || !depot.available || !(stock(b, i) > 0)) continue
           const owned = merchantOffer(w, b, i)
           if (!(b.plant.target[i] > 0 || owned > 0 || resales.get(b)?.has(i)))
             continue
@@ -801,15 +822,29 @@ export function groundMarket(
       move(from, i, -amount)
       shipResale(w, from, i, amount)
       if (order.resale) order.resale.quantity = order.left
-      if (terms) fillLocalOrder(w, terms, amount, price)
+      const owners =
+        days <= 30 ? loadOwners(from, i, amount) : consign(from, i, amount)
+      if (terms) fillLocalOrder(w, terms, amount, price, owners, days > 30)
       else if (!order.resale) {
         const old = agreement(w, from, to, i)
-        placeOrder(w, from, to, i, amount, price, 'spot')
+        placeOrder(
+          w,
+          from,
+          to,
+          i,
+          amount,
+          price,
+          'spot',
+          undefined,
+          owners,
+          days > 30,
+        )
         if (!old) terms = agreement(w, from, to, i)
       }
       // Normal traffic completes within the 30-day accounting period.
       if (days <= 30) {
         move(to, i, amount)
+        const direct = owners ? landOwners(from, i, owners, 1) : 0
         bookSale(
           w,
           from,
@@ -828,6 +863,9 @@ export function groundMarket(
           0,
           undefined,
           !!order.resale,
+          false,
+          undefined,
+          direct,
         )
       } else {
         const key = from.id + '|' + to.id + '|' + arrive
@@ -845,12 +883,12 @@ export function groundMarket(
           trucks.set(key, load)
           state.transit.push(load)
         }
-        consign(from, i, amount)
         let manifest = incoming.get(to.id)
         if (!manifest)
           incoming.set(to.id, (manifest = new Float64Array(products.length)))
         manifest[i] += amount
         const parcel: Parcel = {
+          manifest: owners,
           origins,
           resale: !!order.resale,
           item: i,
@@ -909,54 +947,56 @@ export function groundMarket(
       }
     }
 
-    for (const book of markets) {
-      const orders: Request[] = []
-      const sellers: Supply[] = []
-      for (const region of book) {
-        // For a shared input the outside bid competes against the value
-        // of using it anywhere in the region. Reserve only the amount
-        // that is actually needed after honouring committed orders.
-        region.inventory = 0
-        if (i >= 5 && region.sites.length > 1) {
-          for (const site of region.sites) {
-            region.inventory += stock(site.b, i)
-            if (site.offer) site.offer.use = region.value
+    if (demand[i])
+      for (const book of markets) {
+        const orders = ordersForItem,
+          sellers = sellersForItem
+        orders.length = sellers.length = 0
+        for (const region of book) {
+          // For a shared input the outside bid competes against the value
+          // of using it anywhere in the region. Reserve only the amount
+          // that is actually needed after honouring committed orders.
+          region.inventory = 0
+          if (i >= 5 && region.sites.length > 1) {
+            for (const site of region.sites) {
+              region.inventory += stock(site.b, i)
+              if (site.offer) site.offer.use = region.value
+            }
           }
+          pool(region, i, orders, sellers)
         }
-        pool(region, i, orders, sellers)
-      }
-      if (!orders.length || !sellers.length) continue
-      sellers.sort((a, b) => a.ask - b.ask)
-      for (const order of orders) {
-        for (const seller of sellers) {
-          if (seller.ask >= order.bid) break
-          if (
-            seller.depot.region.sites.length === 1 &&
-            seller.keep >= seller.quantity &&
-            seller.use >= order.bid
-          )
-            continue
-          const q = quote(w, seller, order, i)
-          if (q) order.choices.push(q)
-        }
-      }
-      if (trySpace && i >= 5)
+        if (!orders.length || !sellers.length) continue
+        if (sellers.length > 1) sellers.sort((a, b) => a.ask - b.ask)
         for (const order of orders) {
-          if (!order.choices.length || order.resale) continue
-          let ceiling = Infinity
-          for (const q of order.choices) ceiling = Math.min(ceiling, q.landed)
-          for (
-            let port: Request | undefined = order;
-            port;
-            port = port.nextLot
-          ) {
-            const sent = trySpace(port.depot.b, i, port.left, ceiling)
-            port.left -= sent
-            order.quantity -= sent
+          for (const seller of sellers) {
+            if (seller.ask >= order.bid) break
+            if (
+              seller.depot.region.sites.length === 1 &&
+              seller.keep >= seller.quantity &&
+              seller.use >= order.bid
+            )
+              continue
+            const q = quote(w, seller, order, i)
+            if (q) order.choices.push(q)
           }
         }
-      allocate(orders, trade)
-    }
+        if (trySpace && i >= 5)
+          for (const order of orders) {
+            if (!order.choices.length || order.resale) continue
+            let ceiling = Infinity
+            for (const q of order.choices) ceiling = Math.min(ceiling, q.landed)
+            for (
+              let port: Request | undefined = order;
+              port;
+              port = port.nextLot
+            ) {
+              const sent = trySpace(port.depot.b, i, port.left, ceiling)
+              port.left -= sent
+              order.quantity -= sent
+            }
+          }
+        allocate(orders, trade)
+      }
     for (const region of regions) {
       for (const { order, b, flow } of region.sites) {
         if (!order) continue

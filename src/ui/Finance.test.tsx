@@ -338,3 +338,71 @@ it('separates transfer flows in finance and shows the matching partner in diplom
   expect(diplomacy).toContain(lord.name)
   expect(diplomacy).not.toMatch(/NaN|Infinity/)
 })
+
+it('separates annual reparations from active cumulative peace terms and infrastructure costs', async () => {
+  const { closeBudget } = await import('../sim/budget')
+  const world = createWorld(19)
+  closeBudget(world)
+  const [payer, recipient, other] = Object.values(world.factions)
+  world.usdPerCr = 5
+  const pie = (f: typeof payer) =>
+    renderToStaticMarkup(<BudgetPies f={f} rate={world.usdPerCr} />)
+  const detail = (id: string, part: 'detail' | 'statistics' = 'detail') =>
+    renderToStaticMarkup(
+      <Finance
+        id={id}
+        mode="財政"
+        part={part}
+        save={{ world, series: [], version: 1 }}
+      />,
+    )
+  expect(detail(payer.id)).not.toContain('講和後の賠償と復興')
+  expect(pie(payer)).not.toContain('賠償金')
+  payer.budget!.reparationsPaid = 17
+  recipient.budget!.reparationsReceived = 17
+  expect(pie(payer)).toContain('賠償金支払')
+  expect(pie(payer)).toContain('85 Cr')
+  expect(pie(payer)).not.toContain('賠償金受取')
+  expect(pie(recipient)).toContain('賠償金受取')
+  expect(pie(recipient)).not.toContain('賠償金支払')
+  const base = world.bases[recipient.capitalId]
+  world.postwar = [
+    {
+      baseId: base.id,
+      host: recipient.id,
+      payer: payer.id,
+      recipient: recipient.id,
+      start: world.day - 30,
+      end: world.day + 90,
+      limit: 300,
+      paid: 42,
+      spent: 23,
+      floor: 0.12,
+      remainingDamage: 0.035,
+    },
+  ]
+  const html = detail(payer.id)
+  for (const label of [
+    '適用中の講和条件',
+    base.name,
+    payer.name,
+    recipient.name,
+    '自国が支払う',
+    '残り90日',
+    '上限 1,500 Cr',
+    '210 Cr',
+    '115 Cr',
+    '3.5%',
+    'インフラ支出の内数',
+  ])
+    expect(html).toContain(label)
+  expect(detail(recipient.id)).toContain('自国が受け取る')
+  expect(detail(other.id)).not.toContain('適用中の講和条件')
+  expect(detail(payer.id, 'statistics')).not.toContain('適用中の講和条件')
+  world.day += 90
+  world.postwar[0].remainingDamage = 0
+  expect(detail(payer.id)).toContain('本日まで')
+  expect(detail(payer.id)).toContain('残損傷なし')
+  world.day++
+  expect(detail(payer.id)).not.toContain('講和後の賠償と復興')
+})

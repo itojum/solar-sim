@@ -155,12 +155,14 @@ const receipts: [string, MoneyField][] = [
   ['交付金収入', 'grantIncome'],
   ['インフラ投資受入', 'investmentIncome'],
   ['船舶の売上', 'yardSales'],
+  ['賠償金受取', 'reparationsReceived'],
 ]
 const payments: [string, MoneyField][] = [
   ['上納金支払', 'tribute'],
   ['交付金支出', 'grants'],
   ['属国への投資', 'foreignInvestment'],
   ['受入資金の工事費', 'externalWorks'],
+  ['賠償金支払', 'reparationsPaid'],
 ]
 function budgetRows(b: Budget | undefined, income: boolean) {
   const rows = income ? incomeRows : spendingRows
@@ -672,6 +674,83 @@ function PartnerTariffs({
   )
 }
 
+function PeaceReport({ w, id }: { w: World; id: string }) {
+  const active = (w.postwar ?? []).filter(
+    (t) =>
+      t.start <= w.day &&
+      w.day <= t.end &&
+      (t.payer === id || t.recipient === id || t.host === id),
+  )
+  const { rows, pager } = usePages(active, '講和後の賠償と復興', id)
+  if (!active.length) return null
+  const cash = (value: number) => fmt(value * (w.usdPerCr ?? 1)) + ' Cr'
+  const country = (key: string) => w.factions[key]?.name ?? key
+  return (
+    <section aria-label="講和後の賠償と復興">
+      <div className="an-tools">
+        <h3>講和後の賠償と復興</h3>
+        {pager}
+      </div>
+      <div className="an-scroll">
+        <table className="finTreaties" aria-label="適用中の講和条件">
+          <thead>
+            <tr>
+              <th scope="col">被災拠点</th>
+              <th scope="col">賠償支払国</th>
+              <th scope="col">受取国</th>
+              <th scope="col">期限</th>
+              <th scope="col">賠償累計／上限</th>
+              <th scope="col">復興支出累計</th>
+              <th scope="col">残る対象損傷</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((t, index) => (
+              <tr key={index}>
+                <th scope="row">
+                  {w.bases[t.baseId]?.name ?? t.baseId}
+                  <small>{country(t.host)}</small>
+                </th>
+                <td>
+                  {country(t.payer)}
+                  {id === t.payer && <small>自国が支払う</small>}
+                </td>
+                <td>
+                  {country(t.recipient)}
+                  {id === t.recipient && <small>自国が受け取る</small>}
+                </td>
+                <td>
+                  {date(t.end)}
+                  <small>
+                    {t.end === w.day
+                      ? '本日まで'
+                      : '残り' + Math.ceil(t.end - w.day) + '日'}
+                  </small>
+                </td>
+                <td>
+                  {cash(t.paid)}
+                  <small>上限 {cash(t.limit)}</small>
+                </td>
+                <td>{cash(t.spent)}</td>
+                <td>
+                  {t.remainingDamage > 0
+                    ? (100 * t.remainingDamage).toLocaleString('ja-JP', {
+                        maximumSignificantDigits: 3,
+                      }) + '%'
+                    : '残損傷なし'}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <Note>
+        金額は講和後の累計です。復興支出はインフラ支出の内数です。損傷は復旧の対象として残っている設備被害を示します。
+      </Note>
+    </section>
+  )
+}
+
 type FinanceProps = {
   part?: 'detail' | 'statistics'
   save: Save
@@ -785,6 +864,7 @@ export function Finance({
                 <strong>財政収支 ＝ 歳入 − 歳出</strong>
                 。税収・医療保険料・政府間の受取額から、社会保障や医療保険給付、軍備、政府間の支払いなどを引いた額です。輸出額と輸入額の差は貿易収支に表れます。貿易が黒字でも、政府の支出が歳入を上回れば財政は赤字です。
               </Note>
+              <PeaceReport w={w} id={id} />
             </Part>
           )}
           {part !== 'detail' && (

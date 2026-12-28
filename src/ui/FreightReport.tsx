@@ -48,6 +48,17 @@ export function FreightReport({ w }: { w: World }) {
           </Combo>
           <span>全体の直近200区間から集計</span>
         </div>
+        {!owner && w.transshipments && (
+          <p>
+            積み替え（全期間）　手配 {w.transshipments.started} 件・うち船間{' '}
+            {w.transshipments.ships} 件・納品 {w.transshipments.delivered}{' '}
+            件・未納 {w.transshipments.lost} 件・輸送中{' '}
+            {w.transshipments.started -
+              w.transshipments.delivered -
+              w.transshipments.lost}{' '}
+            件
+          </p>
+        )}
         <div className="freightTotals">
           {[
             ['運航区間', history.length + ' 件'],
@@ -123,6 +134,7 @@ export function FreightReport({ w }: { w: World }) {
                     <td>{w.factions[r.owner]?.name ?? r.owner}</td>
                     <td>
                       {legs[r.kind]}
+                      {r.relay && <small>{r.relay}</small>}
                       {!r.arrived && <small className="loss">遭難</small>}
                     </td>
                     <td>

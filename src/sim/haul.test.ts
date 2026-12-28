@@ -213,6 +213,22 @@ it('includes earlier returns and mixed cargo when several freighters turn around
   expect(w.ships.third.contract).toBeUndefined()
 })
 
+it('subtracts consignments on their final road leg before purchasing return cargo', () => {
+  const { w, a, b, s } = backhaul()
+  a.plant!.stock[28] = 0.68 * a.plant!.target[28] - 20
+  w.lastMile = [
+    {
+      ownerId: b.ownerId,
+      targetId: a.id,
+      originId: b.id,
+      route: { ...s.returnRoute!, arrive: w.day + 2 },
+      contract: { ...s.contract!, item: 28, quantity: 14 },
+    },
+  ]
+  arrivals(w, [s.id])
+  expect(w.ships[s.id].contract?.quantity).toBeCloseTo(6)
+})
+
 it('drops an undelivered contract before the next return is priced', () => {
   const { w, a, b, s } = backhaul()
   const demand = 20
