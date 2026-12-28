@@ -38,7 +38,7 @@ import {
 } from './prepayments'
 import { consign } from './sales'
 import { localFaction } from './localTech'
-import { hold, fillDepot, onboard } from './depot'
+import { engineLimit, hold, fillDepot, onboard } from './depot'
 import {
   agreement,
   agreedPrice,
@@ -90,6 +90,7 @@ import {
 } from './carrier'
 import { requestFreighter, trackHull, type IncomingHulls } from './shipyard'
 import {
+  available as hullAvailable,
   cargoRoute,
   assignFreighter,
   roundTrip,
@@ -395,9 +396,10 @@ function clearMarket(
       if (!(offer.quantity > 0)) return false
     }
     const prior = agreement(w, from, to, item)?.deposit ?? 0
+    const firstPass = !offer.dockParcel?.next
     const result =
       joinVoyage(w, offer, pending, budget, loading) ||
-      (!offer.dockParcel &&
+      (firstPass &&
         shipOrder(w, offer, pending, budget, loading, sailing, hullsDue))
     if (result && 'filled' in result) {
       const waiting = quays.get(route)
@@ -1192,6 +1194,40 @@ function joinSecondPort(
   return contract
 }
 
+// Share one departure window, never the tanker's payload or invoice.
+// Only an entirely full group may add a small companion today. A failed
+// price check on a ship with space is not a reason to launch another.
+function fuelLead(w: World, order: Offer, loading: Loading) {
+  const { from, to, item } = order
+  const since = to.plant.dockWait?.[item]
+  if (
+    since === undefined ||
+    w.day - since < 60 ||
+    (from.parked?.length ?? 0) < 2 ||
+    from.criticalMonths ||
+    to.criticalMonths ||
+    from.stock.fuel < 0.9 * from.reserves.fuel
+  )
+    return
+  const ships = loading.get(routeKey(from, to))
+  if (!ships) return
+  let lead: Ship | undefined
+  for (const s of ships) {
+    const h = s.freighter!
+    if (h.mass < h.maxMass - 1e-9 && h.volume < h.maxVolume - 1e-9) return
+    if (
+      s.ownerId === from.ownerId &&
+      s.quote?.resource === 'fuel' &&
+      s.cargo.fuel > 0 &&
+      s.route?.depart === w.day &&
+      !s.route.cruise &&
+      !s.parcels?.some((p) => p.stop)
+    )
+      lead = s
+  }
+  return lead
+}
+
 function shipOrder(
   w: World,
   order: Offer,
@@ -1203,19 +1239,49 @@ function shipOrder(
 ): Contract | Pick<Waiting, 'filled' | 'days'> | false {
   const { from, to, item } = order
   const f = w.factions[from.ownerId]
-  const r = cargoRoute(w, from, to)
+  const lead = order.dockParcel && fuelLead(w, order, loading)
+  if (order.dockParcel && !lead) return false
+  const r = lead ? structuredClone(lead.route!) : cargoRoute(w, from, to)
   if (!r) return false
-  const joined = joinSecondPort(w, order, pending, budget, loading, r)
-  if (joined) return joined
+  if (!lead) {
+    const joined = joinSecondPort(w, order, pending, budget, loading, r)
+    if (joined) return joined
+  }
   const days = r.arrive - w.day
   const terms = agreement(w, from, to, item)
   const want = lot(w, order, days, pending, budget)
   if (!(want > 0)) return false
   const filled = loadRatio(productSize(item, want), hulls[0])
-  if (!sailing && filled < 1 && patience(days) && !urgent(to, item, pending))
+  if (lead && filled > 0.1) return false
+  if (
+    !lead &&
+    !sailing &&
+    filled < 1 &&
+    patience(days) &&
+    !urgent(to, item, pending)
+  )
     return { filled, days }
   let quantity = want
   let plan = roundTrip(w, from, to, r, productSize(item, quantity))
+  if (lead) {
+    // Leave another capable hull and a full replacement fuel lot at home.
+    // Do not draw down a destination depot to make this journey pay.
+    if (
+      !plan ||
+      plan.freighter.maxMass > hulls[0].maxMass ||
+      plan.freighter.refuel ||
+      from.stock.fuel - plan.cost.fuel - lead.cargo.fuel <
+        0.9 * from.reserves.fuel ||
+      !from.parked?.some(
+        (h) =>
+          h.hullId !== plan!.freighter.hullId &&
+          maxQuantity(f, 4, h) >= lead.cargo.fuel &&
+          engineLimit(h.engine ?? f.tech.propulsion) >= r.dv &&
+          hullAvailable(from, h),
+      )
+    )
+      return false
+  }
   if (!plan) {
     const available = Math.max(
       0,
@@ -1245,13 +1311,15 @@ function shipOrder(
   const { cost } = plan
   const none = empty()
   if (!canLoad(from, none, cost, 0.2))
-    return hold(
-      from,
-      w.day,
-      from.stock.fuel - cost.fuel < from.reserves.fuel * 0.2
-        ? '燃料不足'
-        : '運航資材不足',
-    )
+    return lead
+      ? false
+      : hold(
+          from,
+          w.day,
+          from.stock.fuel - cost.fuel < from.reserves.fuel * 0.2
+            ? '燃料不足'
+            : '運航資材不足',
+        )
   let expenses = plan.crewCr + plan.depotCr
   let materials = plan.depotCr
   for (let i = 0; i < 5; i++) {
@@ -1295,21 +1363,25 @@ function shipOrder(
     order,
   )
   if (!contract || contract.cost > budget)
-    return hold(from, w.day, !contract ? '運賃込みで採算割れ' : '信用枠不足')
+    return lead
+      ? false
+      : hold(from, w.day, !contract ? '運賃込みで採算割れ' : '信用枠不足')
   // The original quantity was sized for the direct ETA. Recheck space,
   // net use, pending deliveries and the 30-day limit on short-haul orders.
-  const via = connection(
-    w,
-    from,
-    to,
-    contract,
-    r,
-    plan,
-    risk,
-    (arrival) =>
-      arrival === r.arrive ||
-      lot(w, order, arrival - w.day, pending, budget) >= quantity,
-  )
+  const via = lead
+    ? undefined
+    : connection(
+        w,
+        from,
+        to,
+        contract,
+        r,
+        plan,
+        risk,
+        (arrival) =>
+          arrival === r.arrive ||
+          lot(w, order, arrival - w.day, pending, budget) >= quantity,
+      )
   if (via) contract.cost = via.cost
   if (
     !fundShipment(
@@ -1413,7 +1485,9 @@ function shipOrder(
     ((w.lines?.[lineKey(from, to, item)]?.trips ?? 0) > 1
       ? 'の定期輸送'
       : 'の輸出')
+  if (lead) ship.purpose += '（燃料便に随伴）'
   board(loading, ship)
+  if (order.dockParcel) order.dockParcel.next++
   return contract
 }
 
