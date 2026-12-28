@@ -5,7 +5,13 @@ import type { Base } from './types'
 // A fee is carved out of an actual payment. Local contractors still receive
 // their costs and excess earnings through the original beneficiary account.
 // They have no payroll of their own: the crews are already paid by the site.
-export const contractors = ['住宅管理', '貨物輸送', '建設', '受託研究'] as const
+export const contractors = [
+  '住宅管理',
+  '貨物輸送',
+  '建設',
+  '受託研究',
+  '軌道運営',
+] as const
 export type Contractor = (typeof contractors)[number]
 const names = new Set<string>(contractors)
 export const isContractor = (name: string) => names.has(name)
