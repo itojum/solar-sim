@@ -17,10 +17,17 @@ export function deoptCounts(log) {
   if (sections.length !== 3) throw new Error('V8診断の区間が不明')
   return sections.slice(0, 2).map((part) => {
     const invalidated = part.match(/^\[marking dependent code .*$/gm) ?? []
+    const bailouts = part.match(/^\[bailout .*$/gm) ?? []
+    const functions = new Map()
+    for (const line of bailouts) {
+      const name = line.match(/<JSFunction ([\w$]+) \(sfi =/)?.[1]
+      if (name) functions.set(name, (functions.get(name) ?? 0) + 1)
+    }
     return [
       invalidated.length,
       invalidated.filter((line) => line.includes('dependent prototype chain changed')).length,
-      (part.match(/^\[bailout /gm) ?? []).length,
+      bailouts.length,
+      functions,
     ]
   })
 }
@@ -37,6 +44,11 @@ export function deoptReport(seed, bundles, warmup, days) {
       (label, j) => `| ${period} | ${label} | ${counts[0][i][j]} | ${counts[1][i][j]} |`,
     ),
   )
+  const [base, head] = counts.map((periods) => periods[1][3])
+  const names = [...new Set([...base.keys(), ...head.keys()])]
+  const peak = (key) => Math.max(base.get(key) ?? 0, head.get(key) ?? 0)
+  for (const key of names.sort((a, b) => peak(b) - peak(a)).slice(0, 5))
+    rows.push(`| 予熱後10年 | 解除・${key} | ${base.get(key) ?? 0} | ${head.get(key) ?? 0} |`)
   return [
     `\n### V8の最適化解除（シード ${seed}、別プロセスで再実行）`,
     '', '| 区間 | 記録の種類 | 比較元 | 変更後 |', '|---|---|---:|---:|',

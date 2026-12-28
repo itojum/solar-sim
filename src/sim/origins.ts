@@ -49,6 +49,8 @@ function blend(share: Mix | undefined, quantity: number, pool?: Mix): Mix {
 function splitLot(mix: Mix | undefined, seller: string | undefined) {
   let n = 0
   for (const key in mix) {
+    // Keep one keyed load site for both first and repeated producers.
+    const amount = mix[key]
     let id = key
     if (seller !== undefined) {
       const separator = key.indexOf('>')
@@ -57,12 +59,12 @@ function splitLot(mix: Mix | undefined, seller: string | undefined) {
       let i = 0
       while (i < n && keys[i] !== id) i++
       if (i < n) {
-        amounts[i] += mix[key]
+        amounts[i] += amount
         continue
       }
     }
     keys[n] = id
-    amounts[n++] = mix[key]
+    amounts[n++] = amount
   }
   return n
 }

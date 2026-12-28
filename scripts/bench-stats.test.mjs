@@ -363,9 +363,13 @@ test('separates warm-up invalidations from replay bailouts', () => {
     '[marking dependent code DEF, reason: dependent field type changed]',
     'END_REPLAY',
     '[bailout (kind: deopt-eager, reason: wrong map)]',
+    '[bailout (kind: deopt-eager): begin. deoptimizing 0x123 <JSFunction splitLot (sfi = 0x123)>]',
     'END_REPLAY',
     '[bailout during shutdown]',
   ].join('\r\n')
-  assert.deepEqual(deoptCounts(log), [[2, 1, 0], [0, 0, 1]])
+  assert.deepEqual(deoptCounts(log), [
+    [2, 1, 0, new Map()],
+    [0, 0, 2, new Map([['splitLot', 1]])],
+  ])
   assert.throws(() => deoptCounts('END_REPLAY'))
 })
