@@ -1,3 +1,4 @@
+import { beginContracts } from './contractWork'
 import { researchLandscape } from './serviceMethods'
 import { reconstructionOrder, reconstruct } from './postwar'
 import { postExport } from './exportFunds'
@@ -452,6 +453,7 @@ function produce(w: World, cycle: number) {
       b.serviceDemand = undefined
       continue
     }
+    beginContracts(b)
     finishHousing(b, w.factions[b.ownerId])
     initializePlant(w, b)
     const p = b.plant!,

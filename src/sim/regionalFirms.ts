@@ -1,3 +1,4 @@
+import { isContractor } from './contractWork'
 import { addedLines } from './pitLines'
 import { openOfficeBook } from './businessOffice'
 import { START_DAY } from './core'
@@ -350,6 +351,7 @@ export function reviewRegionalFirms(
       if (!branches) continue
       const x = market.businesses[name]
       if (
+        isContractor(name) ||
         name === 'オフィス' ||
         name === '商社' ||
         isService(name) ||

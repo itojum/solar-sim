@@ -1,3 +1,4 @@
+import { isContractor } from './contractWork'
 import { eraOf, maxLevel } from '../data/technology'
 import { plantLines } from './pitLines'
 import { staffingRatio } from './automation'
@@ -162,7 +163,7 @@ function fresh(b: Base, f: Faction): Equipment {
 export function initializeMethods(b: Base, f: Faction) {
   const gear = (b.equipment ??= {})
   for (const name of enterprises(b)) {
-    if (name === '研究所' || name === '大学') continue
+    if (name === '研究所' || name === '大学' || isContractor(name)) continue
     gear[name] ??= fresh(b, f)
   }
 }
@@ -348,7 +349,7 @@ export function reviewMethods(w: World, b: Base, f: Faction) {
   const phase = Math.floor((w.day - START_DAY) / 30) + Number(b.id.slice(1))
   let i = 0
   for (const name in b.businesses) {
-    if (name === '研究所' || name === '大学') continue
+    if (name === '研究所' || name === '大学' || isContractor(name)) continue
     const s = b.businesses[name]
     if (s.state === '閉鎖') {
       delete gear[name]
