@@ -297,8 +297,9 @@ export function closeCompanies(w: World) {
   let market = 0
   for (const f of Object.values(w.factions))
     if (!f.mergedInto) market += Math.max(0, f.accounts?.gdp ?? 0)
+  const monthly = (market * 30) / 365.2425
   for (const id in w.bases) {
-    const b = w.bases[id]
-    if ((counts[id] ?? 0) < 2) enter(w, b, ((market * 30) / 365.2425) * 0.001)
+    const count = counts[id] ?? 0
+    if (count < 2) enter(w, w.bases[id], monthly * (count ? 0.005 : 0.001))
   }
 }
