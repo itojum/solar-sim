@@ -1,5 +1,10 @@
 import { expect, it } from 'vitest'
-import { dueAgreements, ordersByPort, placeOrder } from './agreements'
+import {
+  dueAgreements,
+  fillLocalOrder,
+  ordersByPort,
+  placeOrder,
+} from './agreements'
 import { createWorld, relationKey } from './index'
 import { commerce, settleContract } from './commerce'
 import { found } from './economy'
@@ -188,4 +193,30 @@ it('keeps the original payment field order after renewal without payment terms',
   expect(keys).toContain('payment')
   expect(keys).toContain('fulfilledAtRenewal')
   expect(keys.indexOf('payment')).toBeLessThan(keys.indexOf('fulfilledAtRenewal'))
+})
+
+it('preserves renewal order after a reload and the first supplier manifest', () => {
+  const { w, key, terms } = pair()
+  w.day = terms.expires
+  dueAgreements(w)
+  expect(terms.reprice).toBe(true)
+  const loaded = JSON.parse(JSON.stringify(w)) as typeof w
+  for (const world of [w, loaded]) {
+    const a = world.agreements![key]
+    fillLocalOrder(world, a, 1, 10)
+    world.day = a.expires
+    dueAgreements(world)
+    expect(Object.keys(JSON.parse(JSON.stringify(a))).slice(-2)).toEqual([
+      'fulfilledAtRenewal',
+      'reprice',
+    ])
+    fillLocalOrder(world, a, 1, 10, [{ owner: 'c0', units: 1, cost: 3 }])
+    world.day = a.expires
+    dueAgreements(world)
+    expect(Object.keys(JSON.parse(JSON.stringify(a))).slice(-2)).toEqual([
+      'suppliers',
+      'reprice',
+    ])
+  }
+  expect(JSON.stringify(terms)).toBe(JSON.stringify(loaded.agreements![key]))
 })

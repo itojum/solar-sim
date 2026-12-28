@@ -1,4 +1,3 @@
-import { layOutWorld } from './shapes'
 import { groundArrivals } from './ground'
 import { dockHeld } from './dockParts'
 import { operateFacilities } from './facilities'
@@ -60,41 +59,13 @@ function openingAccounts(w: World, source: World) {
 
 // Run a closed economic rehearsal. No orbit searches, fleet dispatch, research,
 // wars or political decisions. Only city operating balances survive the rehearsal.
-export function calibrateOpening(w: World, coldStep?: (w: World) => void) {
+export function calibrateOpening(
+  w: World,
+  sim: World,
+  coldStep?: (w: World) => void,
+) {
   setConsumerBase(w)
-  const sim = structuredClone(w)
-  // Rehearsal runs the same hot loops as ordinary play. Restore the record
-  // layouts and dense numeric rows lost in structuredClone before using them.
-  layOutWorld(sim)
-  for (const b of Object.values(sim.bases)) {
-    const p = b.plant
-    if (!p) continue
-    for (const key of [
-      'stock',
-      'target',
-      'price',
-      'made',
-      'used',
-      'inputs',
-      'unitCost',
-      'productionCost',
-      'productionFreight',
-      'stockFreight',
-      'embeddedFreight',
-      'freight',
-      'forecast',
-      'plan',
-      'available',
-      'useTrend',
-      'openingStock',
-      'inputLots',
-      'salePrice',
-      'spoiled',
-    ] as const) {
-      const row = p[key]
-      if (row) p[key] = row.map((value) => value)
-    }
-  }
+  setConsumerBase(sim, w.cpiBase)
   if (coldStep) {
     for (let d = 0; d < 30; d++) coldStep(sim)
     w.usdPerCr = EARTH_GDP_2026_USD / sim.bodyAccounts!.earth.gdp
@@ -135,7 +106,7 @@ export function calibrateOpening(w: World, coldStep?: (w: World) => void) {
     commerce(sim)
     closeAccounts(sim)
     // The whole rehearsal is one base year, so no links are made in it.
-    delete sim.chain
+    sim.chain = undefined
     closeBudget(sim, false)
     if (period < 12) continue
     for (const b of sites) {
