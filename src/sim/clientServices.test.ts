@@ -6,6 +6,7 @@ import { expect, it } from 'vitest'
 import { createWorld, step } from './index'
 import {
   channels,
+  relayRate,
   reserveClients,
   settleClients,
   localClients,
@@ -261,4 +262,40 @@ it('returns only excess withholding when a closed production ledger crosses into
   expect(shop.profit).toBeCloseTo(-2)
   expect(shop.reserves).toBeCloseTo(200 - 5 + 0.6)
   expect(shop.earningsTrend).toBeCloseTo(3 - 0.15 * 5)
+})
+
+it('batches distant jobs only on active orbital links and releases unfilled telemetry', () => {
+  const w = createWorld(3),
+    b = w.bases.b0,
+    h = w.bases.b1
+  b.bodyId = 'mars'
+  b.stock.energy = 1
+  b.orbitalLink = {
+    owner: b.ownerId,
+    crew: 50,
+    mw: 1000,
+    gridFuel: 0,
+    freightFuel: 0,
+    hullMetal: 0,
+  }
+  expect(relayRate(h, b, 0.5)).toBeCloseTo(2 / 3)
+  b.blockade = h.ownerId
+  expect(relayRate(h, b, 0.5)).toBe(0.5)
+  delete b.blockade
+  const shop = b.businesses!.製鋼所
+  Object.assign(shop, {
+    state: '稼働',
+    newHire: false,
+    workers: 10,
+    reserves: 500,
+    payroll: 100,
+    arrears: 0,
+  })
+  b.businesses = { 製鋼所: shop }
+  const book = reserveClients(b)!
+  const it = b.serviceMarket!.情報通信.clients!
+  expect(it.telemetryBudget).toBeGreaterThan(0)
+  settleClients(b, book)
+  expect(shop.reserves).toBeCloseTo(500)
+  expect(it.telemetryPaid).toBe(0)
 })

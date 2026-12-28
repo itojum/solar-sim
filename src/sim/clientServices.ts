@@ -1,3 +1,4 @@
+import { orbitalCrew } from './orbitalService'
 import type { Base, Business, World } from './types'
 import { YEAR } from './core'
 import { corporateTax } from './tax'
@@ -17,6 +18,8 @@ export type ClientFlow = {
   inquiries?: number
   softwareBudget?: number
   softwarePaid?: number
+  telemetryBudget?: number
+  telemetryPaid?: number
 }
 type Ticket = {
   shop: Business
@@ -78,8 +81,19 @@ export function reserveClients(
       name === '情報通信'
         ? 0
         : scale * 0.003 * tools + (capital?.digital ?? 0) * 0.012 * (30 / YEAR)
+    // Off-world machine operators need diagnostics. Group raw measurements
+    // with corporate IT so scarce network capacity is consumed only once.
+    const telemetry =
+      b.bodyId !== 'earth' &&
+      b.stock.energy > 0 &&
+      !b.blockade &&
+      (factoryItems(name).length || name === '造船所' || name === '貨物輸送')
+        ? scale * 0.015 * Math.min(1, tools / 2)
+        : 0
     const it =
-      name === '情報通信' ? 0 : scale * (0.015 + 0.005 * level) + software
+      name === '情報通信'
+        ? 0
+        : scale * (0.015 + 0.005 * level) + software + telemetry
     const license =
       name === '教育・職業訓練'
         ? 0
@@ -128,6 +142,8 @@ export function reserveClients(
     x.reserves -= need * share
     book.tickets.push(t)
     data.budget += t.data
+    if (telemetry)
+      data.telemetryBudget = (data.telemetryBudget ?? 0) + telemetry * share
     data.softwareBudget = (data.softwareBudget ?? 0) + software * share
     research.budget += t.research
     finance.budget += t.finance
@@ -251,7 +267,9 @@ export function remoteClients(w: World, bases: Base[], k: Channel) {
         const seller = h.serviceMarket![k]
         const free = seller.capacity - seller.served - seller.remoteOut
         if (free <= 0 || (foreign && !eligible(h))) continue
-        const rate = remoteRate(h, b, w.day)
+        const direct = remoteRate(h, b, w.day)
+        const rate =
+          k === '情報通信' && direct < 1 ? relayRate(h, b, direct) : direct
         const n = Math.min(free * rate, budget / seller.price, licensable(h, k))
         post(h, b, k, n, rate)
         budget -= n * seller.price
@@ -273,6 +291,7 @@ export function settleClients(b: Base, book: Book, closing = false) {
     data = ratio('情報通信'),
     bank = ratio('金融・保険')
   const it = market.情報通信.clients!
+  if (it.telemetryBudget) it.telemetryPaid = it.telemetryBudget * data
   it.softwarePaid = (it.softwareBudget ?? 0) * data
   const o = b.businessOffice
   const office = o?.demand ? Math.min(1, o.purchases / o.demand) : 0
@@ -313,4 +332,12 @@ export function inputs(b: Base) {
     (m?.['金融・保険'].clients?.bought ?? 0) +
     (m?.['教育・職業訓練'].clients?.bought ?? 0)
   )
+}
+
+// Orbital operators batch asynchronous jobs. The signal still has to
+// travel both ways, but fewer round trips interrupt the provider's work.
+export function relayRate(from: Base, to: Base, direct: number) {
+  const crew = orbitalCrew(from) + orbitalCrew(to)
+  const batch = 1 + Math.min(1, crew / 50)
+  return (direct * batch) / (1 + direct * (batch - 1))
 }
