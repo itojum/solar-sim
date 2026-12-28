@@ -1,0 +1,82 @@
+import { expect, it } from 'vitest'
+import { coldWorld } from './index'
+import { fundSettlers } from './siteFixture'
+import { layOutWorld } from './shapes'
+import { closePlots } from './plots'
+import { closeCompanies, spinOff } from './companies'
+function fixture() {
+  const w = coldWorld(0),
+    b = w.bases.b0
+  fundSettlers(w.factions[b.ownerId], b)
+  b.factories = ['製鋼所']
+  b.businesses = {
+    製鋼所: {
+      capacity: 100,
+      state: '稼働',
+      reason: '',
+      rate: 1,
+      reserves: 500,
+      profit: 20,
+      revenue: 70,
+      losses: 0,
+    },
+  }
+  b.plant!.made[15] = 7
+  for (let n = 0; n < 12; n++) {
+    w.day += 30
+    closePlots(w)
+  }
+  return { w, b, x: b.businesses.製鋼所 }
+}
+it('protects advances and wages and reconciles the cooperative, parent and treasury through exit', () => {
+  const { w, b, x } = fixture()
+  x.customerFunds = 490
+  expect(spinOff(w, b, '製鋼所')).toBeUndefined()
+  x.customerFunds = 0
+  const cash = () =>
+    x.reserves +
+    w.factions[b.ownerId].budget!.reserves +
+    (w.companies?.co0.cash ?? 0)
+  const before = cash()
+  const f = spinOff(w, b, '製鋼所')!
+  expect(f.cash).toBe(10)
+  expect(cash()).toBeCloseTo(before)
+  x.profit = -3
+  for (let i = 1; i <= 12; i++) {
+    w.day += 30
+    closePlots(w)
+    closeCompanies(w)
+    if (i === 6) expect(b.plots!.製鋼所.active).toBe(0.7)
+  }
+  expect(f.closed).toBe(w.day)
+  expect(cash()).toBeCloseTo(before)
+  expect(b.plots!.製鋼所.active).toBe(1)
+})
+it('replays a company settlement once after save and restore', () => {
+  const { w, b } = fixture()
+  spinOff(w, b, '製鋼所')
+  const copy = structuredClone(w)
+  layOutWorld(copy)
+  for (const v of [w, copy]) {
+    v.day += 30
+    closePlots(v)
+    closeCompanies(v)
+  }
+  closeCompanies(copy)
+  expect(copy.companies).toEqual(w.companies)
+  expect(copy.bases.b0.plots).toEqual(b.plots)
+})
+it('returns excess cash to the founder without bypassing fiscal closing', () => {
+  const { w, b, x } = fixture()
+  const f = spinOff(w, b, '製鋼所')!
+  const treasury = w.factions[b.ownerId].budget!.reserves
+  f.cash = 200
+  const before = x.reserves + f.cash
+  w.day += 30
+  closePlots(w)
+  closeCompanies(w)
+  expect(f.cash).toBeCloseTo(80)
+  expect(f.distributed).toBeGreaterThan(0)
+  expect(x.reserves + f.cash).toBeCloseTo(before)
+  expect(w.factions[b.ownerId].budget!.reserves).toBe(treasury)
+})

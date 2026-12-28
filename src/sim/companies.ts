@@ -1,0 +1,227 @@
+import { record, START_DAY } from './core'
+import { investable } from './investmentCash'
+import { refreshCapacity, splitLot } from './plots'
+import { marketAccess } from './tradeAccess'
+import type { Base, World } from './types'
+
+export type BranchRight = {
+  base: string
+  name: string
+  cost: number
+  losses: number
+}
+export type Company = {
+  id: string
+  home: string
+  country: string
+  specialty: string
+  founded?: number
+  cash: number
+  capital: number
+  invested: number
+  received: number
+  fees: number
+  distributed?: number
+  purchases: number
+  closed?: number
+  branches: BranchRight[]
+  history: { day: number; text: string }[]
+}
+export function note(w: World, f: Company, b: Base, text: string) {
+  f.history.push({ day: w.day, text: b.name + ' ' + text })
+  if (f.history.length > 12) f.history.shift()
+  record(
+    w,
+    'development',
+    (w.bases[f.home]?.name ?? f.home) +
+      '・' +
+      f.specialty +
+      '社が' +
+      b.name +
+      'で' +
+      text,
+    [f.country, b.id],
+    b.bodyId,
+  )
+}
+export function allowed(w: World, f: Company, b: Base) {
+  const access = marketAccess(w, f.country, b.ownerId)
+  return (
+    !b.blockade &&
+    access !== '全面禁輸' &&
+    access !== '経済制裁' &&
+    b.status !== 'abandoned' &&
+    b.status !== 'evacuating'
+  )
+}
+export function buyPlots(
+  w: World,
+  f: Company,
+  b: Base,
+  name: string,
+  units: number,
+) {
+  const p = b.plots?.[name],
+    x = b.businesses?.[name]
+  if (
+    !p ||
+    !x ||
+    !allowed(w, f, b) ||
+    f.closed ||
+    p.last !== w.day ||
+    !p.streak ||
+    p.pledged ||
+    !Number.isSafeInteger(units) ||
+    units < 1
+  )
+    return false
+  const price = (p.book * units) / 10
+  if (
+    !(price > 0 && f.cash >= price) ||
+    (p.lots.find((l) => !l.owner)?.units ?? 0) <= units ||
+    !splitLot(p, '', f.id, units)
+  )
+    return false
+  f.cash -= price
+  x.reserves += price
+  f.invested += price
+  f.purchases++
+  let branch = f.branches.find((r) => r.base === b.id && r.name === name)
+  if (!branch) {
+    branch = { base: b.id, name, cost: 0, losses: 0 }
+    f.branches.push(branch)
+  }
+  branch.cost += price
+  note(w, f, b, name + 'の' + units + '区画を取得')
+  return true
+}
+export function spinOff(w: World, b: Base, name: string) {
+  const p = b.plots?.[name],
+    x = b.businesses?.[name]
+  if (
+    !x ||
+    !p ||
+    p.streak < 12 ||
+    p.pledged ||
+    p.lots.length !== 1 ||
+    p.lots[0].owner ||
+    !w.factions[b.ownerId]?.budget
+  )
+    return
+  const capital = p.book * 0.4
+  if (!(capital > 0 && investable(x) >= capital && x.profit * 60 > capital))
+    return
+  const id = 'co' + (w.nextCompany ?? 0)
+  const f: Company = {
+    id,
+    country: b.ownerId,
+    home: b.id,
+    specialty: name,
+    cash: capital,
+    capital,
+    invested: 0,
+    received: 0,
+    fees: 0,
+    purchases: 0,
+    branches: [],
+    history: [],
+    founded: w.day,
+  }
+  if (!buyPlots(w, f, b, name, 3)) return
+  x.reserves -= capital
+  ;(w.companies ??= {})[id] = f
+  w.nextCompany = (w.nextCompany ?? 0) + 1
+  return f
+}
+function settle(w: World, f: Company) {
+  const h = w.bases[f.home],
+    origin = h?.businesses?.[f.specialty]
+  const payable =
+    origin &&
+    h.status !== 'abandoned' &&
+    origin.state !== '閉鎖' &&
+    allowed(w, f, h)
+  const fee = Math.min(f.cash, f.capital * 0.001)
+  if (payable) {
+    f.cash -= fee
+    origin.reserves += fee
+    f.fees += fee
+  }
+  for (let i = f.branches.length - 1; i >= 0; i--) {
+    const r = f.branches[i],
+      b = w.bases[r.base],
+      p = b?.plots?.[r.name],
+      x = b?.businesses?.[r.name]
+    const l = p?.lots.find((v) => v.owner === f.id)
+    if (!l || !p) {
+      f.branches.splice(i, 1)
+      continue
+    }
+    const valid =
+      p.last === w.day &&
+      x &&
+      x.state !== '閉鎖' &&
+      allowed(w, f, b) &&
+      !w.factions[f.country]?.mergedInto
+    if (valid && !l.stopped) {
+      // Only move cash. Profit, corporate tax and sales were already booked locally.
+      const payment =
+        l.result > 0
+          ? Math.min(investable(x), 0.5 * l.result)
+          : -Math.min(f.cash, -l.result)
+      x.reserves -= payment
+      f.cash += payment
+      f.received += payment
+    }
+    if (!valid || l.result <= 0 || x?.arrears || f.cash <= 0) r.losses++
+    else r.losses = 0
+    if (r.losses >= 12 || !x || p.last !== w.day) {
+      const proceeds = valid ? Math.min(investable(x), r.cost * 0.5) : 0
+      if (x) x.reserves -= proceeds
+      f.cash += proceeds
+      f.received += proceeds
+      splitLot(p, f.id, '', l.units)
+      f.branches.splice(i, 1)
+      note(w, f, b, r.name + 'から撤退し組合へ返還')
+    } else {
+      // A solvent parent may restart a stopped line on the next profitable closing.
+      if (l.stopped && valid && x.profit > 0 && !x.arrears && f.cash > 0)
+        r.losses = 0
+      l.stopped = r.losses >= 6
+      refreshCapacity(p)
+    }
+  }
+  // Return excess cash to the founding cooperative, not to the treasury.
+  // If the creditor disappears the liquidation balance stays on the book.
+  if (payable) {
+    const amount = f.branches.length
+      ? Math.max(0, f.cash - 2 * f.capital)
+      : f.cash
+    origin.reserves += amount
+    f.cash -= amount
+    f.distributed = (f.distributed ?? 0) + amount
+  }
+  if (!f.branches.length) {
+    f.closed = w.day
+    note(w, f, h, '清算')
+  }
+}
+export function closeCompanies(w: World) {
+  if (w.companyDay === w.day) return
+  w.companyDay = w.day
+  const counts: Record<string, number> = {}
+  for (const id in w.companies) {
+    const f = w.companies[id]
+    if (f.closed) continue
+    settle(w, f)
+    if (!f.closed) counts[f.home] = (counts[f.home] ?? 0) + 1
+  }
+  if ((w.day - START_DAY) % 360) return
+  for (const id in w.bases) {
+    if ((counts[id] ?? 0) >= 2) continue
+    const b = w.bases[id]
+    for (const name in b.plots) {
+      if (b.plots[name].last === w.day && spinOff(w, b, name)) break
+    }
+  }
+}

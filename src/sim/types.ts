@@ -523,6 +523,9 @@ export type Command = {
 }
 export type TradeTotal = { count: number; amount: number; last: number }
 export type World = {
+  companies?: Record<string, import('./companies').Company>
+  nextCompany?: number
+  companyDay?: number
   lastMile?: import('./transshipment').RoadDelivery[]
   transshipments?: {
     started: number

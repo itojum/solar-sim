@@ -1,0 +1,76 @@
+import type { Base, World } from '../sim/types'
+import { date } from './common'
+import { fineAmount } from './credits'
+export function CompanyPanel({
+  world,
+  b,
+  name,
+}: {
+  world: World
+  b: Base
+  name: string
+}) {
+  const p = b.plots?.[name]
+  if (!p) return null
+  const cr = (v: number) => fineAmount(v * (world.usdPerCr ?? 1)) + ' Cr'
+  return (
+    <section aria-label="区画と専門企業">
+      <h4>設備の所有と操業</h4>
+      <p>
+        操業可能 {Math.round(p.active * 100)}% ・ 現地借入 {cr(p.pledged)}
+      </p>
+      {p.lots.map((l) => {
+        const f = world.companies?.[l.owner]
+        return (
+          <div key={l.owner}>
+            <strong>
+              {f
+                ? world.bases[f.home]?.name + '・' + f.specialty + '社 ' + f.id
+                : '組合'}
+              　{l.units * 10}% {l.stopped ? '停止中' : ''}
+            </strong>
+            <p>
+              直近決算の生産 {fineAmount(l.made)} ・ 売上 {cr(l.sales)} ・ 損益{' '}
+              {cr(l.result)}
+            </p>
+            {f && (
+              <>
+                <p>
+                  本社・創業地 {world.bases[f.home]?.name} ／ 創業{' '}
+                  {f.founded == null ? '不明' : date(f.founded)} ／ 出資者
+                  創業地の{f.specialty}組合
+                </p>
+                <p>
+                  本社資金 {cr(f.cash)} ・ 累計投資 {cr(f.invested)} ・ 純回収{' '}
+                  {cr(f.received)} ・ 管理費 {cr(f.fees)}
+                </p>
+                <p>
+                  {f.branches
+                    .map(
+                      (r) =>
+                        world.bases[r.base]?.name +
+                        ' ' +
+                        r.name +
+                        ' ' +
+                        (world.bases[r.base]?.plots?.[r.name]?.lots.find(
+                          (v) => v.owner === f.id,
+                        )?.units ?? 0) +
+                        '区画',
+                    )
+                    .join(' ／ ')}
+                </p>
+                <ol>
+                  {f.history.map((a, i) => (
+                    <li key={i}>
+                      {date(a.day)} {a.text}
+                    </li>
+                  ))}
+                </ol>
+              </>
+            )}
+          </div>
+        )
+      })}
+    </section>
+  )
+}
