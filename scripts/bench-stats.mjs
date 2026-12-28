@@ -18,6 +18,8 @@ function closingValues(world) {
   return { realGdp, exports, wageArrears }
 }
 
+import { companyStats } from './company-stats.mjs'
+
 function mean(startDay, endDay, count, sum) {
   if (!count) return null
   return {
@@ -138,6 +140,8 @@ export function snapshot(world, year, names = {}) {
       arrears[name] = (arrears[name] ?? 0) + due
     }
   }
+  const firms = companyStats(world)
+  if (firms) row.firms = firms
   row.unemploymentPct = force ? (100 * unemployed) / force : null
   for (const event of world.chronicle) {
     if (!event.text.includes('生命維持設備の停止により放棄')) continue
@@ -295,6 +299,22 @@ export function statisticsReport(seed, base, head) {
     trend(metrics.slice(6, 12)),
     trend(metrics.slice(12, 17)),
     trend(metrics.slice(17)),
+    ...pairs
+      .filter(([, b]) => b.firms)
+      .map(
+        ([a, b]) =>
+          'Firms ' +
+          b.year +
+          ' ' +
+          JSON.stringify({ base: a.firms, head: b.firms }),
+      ),
+    ...pairs
+      .filter(([, b]) => b.footprint)
+      .map(
+        ([a, b]) =>
+          'Footprint ' +
+          JSON.stringify({ base: a.footprint, head: b.footprint }),
+      ),
     ...(periods.length
       ? [
           '#### 世界の決算平均（兆Cr）',

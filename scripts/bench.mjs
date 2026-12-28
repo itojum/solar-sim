@@ -51,6 +51,7 @@ async function measure(bundle) {
   )
   process.on('message', ({ seed, days, statistics }) => {
     const world = createWorld(seed)
+    let peakClosingUs = 0
     let elapsed = 0,
       day = 0
     const samples = []
@@ -58,7 +59,13 @@ async function measure(bundle) {
     function advance(end, tracker) {
       let start = process.cpuUsage()
       for (; day < end; day++) {
+        const before =
+          tracker && (day + 1) % 30 === 0 ? process.cpuUsage() : null
         step(world)
+        if (before) {
+          const cost = process.cpuUsage(before)
+          peakClosingUs = Math.max(peakClosingUs, cost.user + cost.system)
+        }
         if (tracker && world.accountsDay === world.day) {
           const cpu = process.cpuUsage(start)
           elapsed += cpu.user + cpu.system
@@ -76,6 +83,12 @@ async function measure(bundle) {
         const row = snapshot(world, year, bodyNames)
         row.recentMean = closings.recent()
         if (year === 200) row.allMean = closings.all()
+        if (year === 200)
+          row.footprint = {
+            peakClosingUs,
+            peakRssKiB: process.resourceUsage().maxRSS,
+            worldBytes: Buffer.byteLength(JSON.stringify(world)),
+          }
         samples.push(row)
       }
     }

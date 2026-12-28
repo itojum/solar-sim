@@ -147,11 +147,34 @@ it('transfers assets, liabilities, crews and open commitments once and retains h
     strength: 0,
     delivery: { hull, buyer: a.id, priceCr: 100 },
   }
+  w.lastMile = [
+    {
+      ownerId: a.id,
+      contract: {
+        seller: a.id,
+        buyer: b.id,
+        item: 21,
+        quantity: 1,
+        unitPrice: 10,
+        cost: 4,
+        relay: {
+          owner: a.id,
+          hub: home.id,
+          arrival: w.day + 2,
+          kind: '船→地上',
+        },
+      },
+    },
+  ]
   const oldDeal = w.deals!.at(-1)!
   const prior = a.accounts!.gdp + b.accounts!.gdp
   expect(baseIndex(w).byOwner.get(a.id)).toContain(home)
   merge()
   expect(w.factions[a.id].mergedInto).toBe(b.id)
+  expect(w.lastMile[0]).toMatchObject({
+    ownerId: b.id,
+    contract: { seller: b.id, buyer: b.id, relay: { owner: b.id } },
+  })
   expect(baseIndex(w).byOwner.has(a.id)).toBe(false)
   expect(baseIndex(w).byOwner.get(b.id)).toContain(home)
   expect(a.accounts).toBeUndefined()
