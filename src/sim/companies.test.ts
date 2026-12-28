@@ -1,268 +1,283 @@
-import { succeed } from './succession'
-import { creditMonth, openBank, drawCompany } from './credit'
-import { START_DAY } from './core'
-import { consign, deliver, sellOutput, recordSales } from './sales'
-import { priority, reviewContracts } from './companyContracts'
-import { recordShipment } from './lines'
+import { succeed } from "./succession";
+import { creditMonth, openBank, drawCompany } from "./credit";
+import { START_DAY } from "./core";
+import { consign, deliver, sellOutput, recordSales } from "./sales";
+import { priority, reviewContracts } from "./companyContracts";
+import { recordShipment } from "./lines";
 import {
   linkedIndustry,
   growCompanies,
   rateCompanies,
   subscribeCompany,
-} from './companyGrowth'
-import { expect, it } from 'vitest'
-import { coldWorld } from './index'
-import { fundSettlers } from './siteFixture'
-import { layOutWorld } from './shapes'
-import { closePlots } from './plots'
-import { closeCompanies, spinOff } from './companies'
+} from "./companyGrowth";
+import { expect, it } from "vitest";
+import { coldWorld } from "./index";
+import { fundSettlers } from "./siteFixture";
+import { layOutWorld } from "./shapes";
+import { closePlots } from "./plots";
+import { closeCompanies, spinOff } from "./companies";
 function fixture() {
   const w = coldWorld(0),
-    b = w.bases.b0
-  fundSettlers(w.factions[b.ownerId], b)
-  b.factories = ['製鋼所']
+    b = w.bases.b0;
+  fundSettlers(w.factions[b.ownerId], b);
+  b.factories = ["製鋼所"];
   b.businesses = {
     製鋼所: {
       capacity: 100,
-      state: '稼働',
-      reason: '',
+      state: "稼働",
+      reason: "",
       rate: 1,
       reserves: 500,
       profit: 20,
       revenue: 70,
       losses: 0,
     },
-  }
-  b.plant!.made[15] = 7
+  };
+  b.plant!.made[15] = 7;
   for (let n = 0; n < 12; n++) {
-    w.day += 30
-    closePlots(w)
+    w.day += 30;
+    closePlots(w);
   }
-  return { w, b, x: b.businesses.製鋼所 }
+  return { w, b, x: b.businesses.製鋼所 };
 }
-it('protects advances and wages and reconciles the cooperative, parent and treasury through exit', () => {
-  const { w, b, x } = fixture()
-  x.customerFunds = 490
-  expect(spinOff(w, b, '製鋼所')).toBeUndefined()
-  x.customerFunds = 0
+it("protects advances and wages and reconciles the cooperative, parent and treasury through exit", () => {
+  const { w, b, x } = fixture();
+  x.customerFunds = 490;
+  expect(spinOff(w, b, "製鋼所")).toBeUndefined();
+  x.customerFunds = 0;
   const cash = () =>
     x.reserves +
     w.factions[b.ownerId].budget!.reserves +
-    (w.companies?.co0.cash ?? 0)
-  const before = cash()
-  const f = spinOff(w, b, '製鋼所')!
-  expect(f.cash).toBe(10)
-  expect(cash()).toBeCloseTo(before)
-  x.profit = -3
+    (w.companies?.co0.cash ?? 0);
+  const before = cash();
+  const f = spinOff(w, b, "製鋼所")!;
+  expect(f.cash).toBe(10);
+  expect(cash()).toBeCloseTo(before);
+  x.profit = -3;
   for (let i = 1; i <= 12; i++) {
-    w.day += 30
-    closePlots(w)
-    closeCompanies(w)
-    if (i === 6) expect(b.plots!.製鋼所.active).toBe(0.7)
+    w.day += 30;
+    closePlots(w);
+    closeCompanies(w);
+    if (i === 6) expect(b.plots!.製鋼所.active).toBe(0.7);
   }
-  expect(f.closed).toBe(w.day)
-  expect(cash()).toBeCloseTo(before)
-  expect(b.plots!.製鋼所.active).toBe(1)
-})
-it('replays a company settlement once after save and restore', () => {
-  const { w, b } = fixture()
-  spinOff(w, b, '製鋼所')
-  const copy = structuredClone(w)
-  layOutWorld(copy)
+  expect(f.closed).toBe(w.day);
+  expect(cash()).toBeCloseTo(before);
+  expect(b.plots!.製鋼所.active).toBe(1);
+});
+it("replays a company settlement once after save and restore", () => {
+  const { w, b } = fixture();
+  spinOff(w, b, "製鋼所");
+  const copy = structuredClone(w);
+  layOutWorld(copy);
   for (const v of [w, copy]) {
-    v.day += 30
-    closePlots(v)
-    closeCompanies(v)
+    v.day += 30;
+    closePlots(v);
+    closeCompanies(v);
   }
-  closeCompanies(copy)
-  expect(copy.companies).toEqual(w.companies)
-  expect(copy.bases.b0.plots).toEqual(b.plots)
-})
-it('returns excess cash to the founder without bypassing fiscal closing', () => {
-  const { w, b, x } = fixture()
-  const f = spinOff(w, b, '製鋼所')!
-  const treasury = w.factions[b.ownerId].budget!.reserves
-  f.cash = 200
-  const before = x.reserves + f.cash
-  w.day += 30
-  closePlots(w)
-  closeCompanies(w)
-  expect(f.cash).toBeCloseTo(80)
-  expect(f.distributed).toBeGreaterThan(0)
-  expect(x.reserves + f.cash).toBeCloseTo(before)
-  expect(w.factions[b.ownerId].budget!.reserves).toBe(treasury)
-})
-it('defers ratings until three peers have a year, then explains relative profitability', () => {
+  closeCompanies(copy);
+  expect(copy.companies).toEqual(w.companies);
+  expect(copy.bases.b0.plots).toEqual(b.plots);
+});
+it("returns excess cash to the founder without bypassing fiscal closing", () => {
+  const { w, b, x } = fixture();
+  const f = spinOff(w, b, "製鋼所")!;
+  const treasury = w.factions[b.ownerId].budget!.reserves;
+  f.cash = 200;
+  const before = x.reserves + f.cash;
+  w.day += 30;
+  closePlots(w);
+  closeCompanies(w);
+  expect(f.cash).toBeCloseTo(80);
+  expect(f.distributed).toBeGreaterThan(0);
+  expect(x.reserves + f.cash).toBeCloseTo(before);
+  expect(w.factions[b.ownerId].budget!.reserves).toBe(treasury);
+});
+it("defers ratings until three peers have a year, then explains relative profitability", () => {
   const { w, b } = fixture(),
-    f = spinOff(w, b, '製鋼所')!
-  const group = [f, structuredClone(f), structuredClone(f)]
+    f = spinOff(w, b, "製鋼所")!;
+  const group = [f, structuredClone(f), structuredClone(f)];
   group.forEach(
     (x, i) =>
       (x.samples = Array.from({ length: 12 }, () => [i * 0.4, 1, 1, 1])),
-  )
-  rateCompanies(group.slice(1))
-  expect(group[1].score).toBeUndefined()
-  rateCompanies(group)
-  expect(f.score).toBeLessThan(50)
-  expect(group[2].reason).toBe('利益率が同業以上')
-  group[1].samples!.pop()
-  rateCompanies(group)
-  expect(group[2].score).toBeUndefined()
-})
-it('keeps a minority investment separate from capacity and pays only from distributable income', () => {
+  );
+  rateCompanies(group.slice(1));
+  expect(group[1].score).toBeUndefined();
+  rateCompanies(group);
+  expect(f.score).toBeLessThan(50);
+  expect(group[2].reason).toBe("利益率が同業以上");
+  group[1].samples!.pop();
+  rateCompanies(group);
+  expect(group[2].score).toBeUndefined();
+});
+it("keeps a minority investment separate from capacity and pays only from distributable income", () => {
   const { w, b } = fixture(),
-    f = spinOff(w, b, '製鋼所')!
-  const other = { ...structuredClone(f), id: 'co1', cash: 50, lastIncome: 3 }
-  w.companies!.co1 = other
-  f.cash = 20
-  const lots = structuredClone(b.plots)
-  expect(subscribeCompany(w, f, other, 4)).toBe(true)
-  expect(subscribeCompany(w, f, other, 4)).toBe(false)
-  growCompanies(w, [f, other])
-  expect(f.cash).toBeCloseTo(16.3)
-  expect(f.cash + other.cash).toBeCloseTo(70)
-  expect(b.plots).toEqual(lots)
-})
+    f = spinOff(w, b, "製鋼所")!;
+  const other = { ...structuredClone(f), id: "co1", cash: 50, lastIncome: 3 };
+  w.companies!.co1 = other;
+  f.cash = 20;
+  const lots = structuredClone(b.plots);
+  expect(subscribeCompany(w, f, other, 4)).toBe(true);
+  expect(subscribeCompany(w, f, other, 4)).toBe(false);
+  growCompanies(w, [f, other]);
+  expect(f.cash).toBeCloseTo(16.3);
+  expect(f.cash + other.cash).toBeCloseTo(70);
+  expect(b.plots).toEqual(lots);
+});
 
-it('awards one shortage route, counts real shipments, and revokes missed contracts', () => {
+it("awards one shortage route, counts real shipments, and revokes missed contracts", () => {
   const { w, b } = fixture(),
-    f = spinOff(w, b, '製鋼所')!,
-    to = w.bases.b1
-  to.ownerId = b.ownerId
-  const q = to.plant!
-  q.target[15] = 100
-  q.stock[15] = 0
-  q.used[15] = 20
-  f.lastIncome = 2
+    f = spinOff(w, b, "製鋼所")!,
+    to = w.bases.b1;
+  to.ownerId = b.ownerId;
+  const q = to.plant!;
+  q.target[15] = 100;
+  q.stock[15] = 0;
+  q.used[15] = 20;
+  f.lastIncome = 2;
   const ship = () =>
     recordShipment(w, b, to, 15, 10, 100, undefined, [
       { owner: f.id, units: 4, cost: 2 },
-    ])
-  ship()
-  ship()
-  reviewContracts(w)
-  expect(w.priority).toBeUndefined()
-  w.companyPriority = true
-  reviewContracts(w)
-  const c = w.priority![to.ownerId]
-  expect(priority(w, w.lines![c.key])).toBe(true)
-  expect(c.sent).toBe(0)
-  ship()
-  expect(c.sent).toBe(4)
-  w.lines![c.key].misses = 2
-  reviewContracts(w)
-  expect(f.breaches).toBe(1)
-  expect(w.priority![to.ownerId]).toBeUndefined()
-  ship()
-  w.companyPriority = false
-  reviewContracts(w)
-  expect(w.priority![to.ownerId]).toBeUndefined()
-  w.companyPriority = true
-  reviewContracts(w)
-  for (let i = 0; i < 15; i++) ship()
-  w.day += 360
-  reviewContracts(w)
-  expect(f.fulfilled).toBe(1)
-})
-it('binds cargo at dispatch and charges rejection to its original owner after restore and shutdown', () => {
-  const { w, b, x } = fixture()
-  const f = spinOff(w, b, '製鋼所')!
-  const plant = b.plant!
-  plant.stock[15] = plant.made[15] = 100
-  plant.price[15] = 10
-  plant.inputLots = [15, 7, 10]
-  plant.price[7] = 5
-  plant.used[15] = 0
-  if (plant.spoiled) plant.spoiled[15] = 0
-  if (plant.unpaid) plant.unpaid[15] = 0
-  const sales = sellOutput(b, '製鋼所', [15])
-  recordSales(x, sales)
-  const p = b.plots!.製鋼所
-  expect(p.accounts![f.id].stock).toBeCloseTo(30)
-  expect(p.accounts![f.id].inputCost).toBeCloseTo(15)
-  expect(b.enterpriseStock!.quantity[15]).toBeCloseTo(70)
-  const manifest = consign(b, 15, 40)!
-  expect(manifest[0].units).toBeCloseTo(12)
-  const restored = structuredClone(w)
-  layOutWorld(restored)
+    ]);
+  ship();
+  ship();
+  reviewContracts(w);
+  expect(w.priority).toBeUndefined();
+  w.companyPriority = true;
+  reviewContracts(w);
+  const c = w.priority![to.ownerId];
+  expect(priority(w, w.lines![c.key])).toBe(true);
+  expect(c.sent).toBe(0);
+  ship();
+  expect(c.sent).toBe(4);
+  w.lines![c.key].misses = 2;
+  reviewContracts(w);
+  expect(f.breaches).toBe(1);
+  expect(w.priority![to.ownerId]).toBeUndefined();
+  ship();
+  w.companyPriority = false;
+  reviewContracts(w);
+  expect(w.priority![to.ownerId]).toBeUndefined();
+  w.companyPriority = true;
+  reviewContracts(w);
+  for (let i = 0; i < 15; i++) ship();
+  w.day += 360;
+  reviewContracts(w);
+  expect(f.fulfilled).toBe(1);
+});
+it("binds cargo at dispatch and charges rejection to its original owner after restore and shutdown", () => {
+  const { w, b, x } = fixture();
+  const f = spinOff(w, b, "製鋼所")!;
+  const plant = b.plant!;
+  plant.stock[15] = plant.made[15] = 100;
+  plant.price[15] = 10;
+  plant.inputLots = [15, 7, 10];
+  plant.price[7] = 5;
+  plant.used[15] = 0;
+  if (plant.spoiled) plant.spoiled[15] = 0;
+  if (plant.unpaid) plant.unpaid[15] = 0;
+  const sales = sellOutput(b, "製鋼所", [15]);
+  recordSales(x, sales);
+  const p = b.plots!.製鋼所;
+  expect(p.accounts![f.id].stock).toBeCloseTo(30);
+  expect(p.accounts![f.id].inputCost).toBeCloseTo(15);
+  expect(b.enterpriseStock!.quantity[15]).toBeCloseTo(70);
+  const manifest = consign(b, 15, 40)!;
+  expect(manifest[0].units).toBeCloseTo(12);
+  const restored = structuredClone(w);
+  layOutWorld(restored);
   const site = restored.bases[b.id],
-    plots = site.plots!.製鋼所
-  plots.lots[1].stopped = true
-  plots.active = 0.7
-  site.plant!.made[15] = 0
-  site.plant!.stock[15] = 60
-  deliver(site, 15, 40, 20, manifest)
-  const next = sellOutput(site, '製鋼所', [15])
-  recordSales(site.businesses!.製鋼所, next)
-  restored.day += 30
-  closePlots(restored)
-  expect(plots.lots[1].sales).toBeCloseTo(60)
-  expect(plots.lots[1].result).toBeCloseTo(60 - manifest[0].cost)
-  expect(plots.accounts![f.id].stock).toBeCloseTo(18)
-  expect(plots.accounts![f.id].afloat).toBe(0)
-  expect(plots.accounts![f.id].delivered).toBeCloseTo(6)
-  expect(plots.accounts![f.id].refused).toBeCloseTo(6)
-  expect(next.receipts!.get(site)).toBeCloseTo(140)
-  expect(next.revenue).toBeCloseTo(200)
-  expect(next.inventory).toBeCloseTo(0.6 * sales.inventory)
-})
-it('services only the borrower and writes off its shortfall without taking other operators cash', () => {
+    plots = site.plots!.製鋼所;
+  plots.lots[1].stopped = true;
+  plots.active = 0.7;
+  site.plant!.made[15] = 0;
+  site.plant!.stock[15] = 60;
+  deliver(site, 15, 40, 20, manifest);
+  const next = sellOutput(site, "製鋼所", [15]);
+  recordSales(site.businesses!.製鋼所, next);
+  restored.day += 30;
+  closePlots(restored);
+  expect(plots.lots[1].sales).toBeCloseTo(60);
+  expect(plots.lots[1].result).toBeCloseTo(60 - manifest[0].cost);
+  expect(plots.accounts![f.id].stock).toBeCloseTo(18);
+  expect(plots.accounts![f.id].afloat).toBe(0);
+  expect(plots.accounts![f.id].delivered).toBeCloseTo(6);
+  expect(plots.accounts![f.id].refused).toBeCloseTo(6);
+  expect(next.receipts!.get(site)).toBeCloseTo(140);
+  expect(next.revenue).toBeCloseTo(200);
+  expect(next.inventory).toBeCloseTo(0.6 * sales.inventory);
+});
+it("services only the borrower and writes off its shortfall without taking other operators cash", () => {
   const { w, b } = fixture(),
-    f = spinOff(w, b, '製鋼所')!
-  const country = w.factions[f.country]
-  country.bank = { ...openBank(), cash: 1000, equity: 1000 }
-  f.lastIncome = 5
-  const other = { ...structuredClone(f), id: 'co1' }
-  w.companies!.co1 = other
-  expect(drawCompany(w, f, 21)).toBe(false)
-  expect(drawCompany(w, f, 12)).toBe(true)
-  expect(drawCompany(w, f, 1)).toBe(false)
-  expect(f.cash + country.bank.cash).toBe(1010)
-  const restored = structuredClone(w)
-  layOutWorld(restored)
-  const borrower = restored.companies!.co0
-  restored.day = START_DAY + 450
-  creditMonth(restored)
-  expect(borrower.debt).toBeCloseTo(11)
-  expect(borrower.interest).toBeGreaterThan(0)
-  borrower.cash = 0
+    f = spinOff(w, b, "製鋼所")!;
+  const country = w.factions[f.country];
+  country.bank = { ...openBank(), cash: 1000, equity: 1000 };
+  f.lastIncome = 5;
+  const other = { ...structuredClone(f), id: "co1" };
+  w.companies!.co1 = other;
+  expect(drawCompany(w, f, 21)).toBe(false);
+  expect(drawCompany(w, f, 12)).toBe(true);
+  expect(drawCompany(w, f, 1)).toBe(false);
+  expect(f.cash + country.bank.cash).toBe(1010);
+  const restored = structuredClone(w);
+  layOutWorld(restored);
+  const borrower = restored.companies!.co0;
+  restored.day = START_DAY + 450;
+  creditMonth(restored);
+  expect(borrower.debt).toBeCloseTo(11);
+  expect(borrower.interest).toBeGreaterThan(0);
+  borrower.cash = 0;
   for (let i = 1; i <= 4; i++) {
-    restored.day += 90
-    creditMonth(restored)
-    if (i === 1) expect(borrower.overdue).toBeCloseTo(1)
+    restored.day += 90;
+    creditMonth(restored);
+    if (i === 1) expect(borrower.overdue).toBeCloseTo(1);
   }
-  expect(borrower.defaulted).toBeCloseTo(11)
-  expect(borrower.debt).toBe(0)
-  expect(restored.companies!.co1.cash).toBe(other.cash)
-  const bank = restored.factions[f.country].bank!
-  expect(bank.book.some((l) => l.company === f.id)).toBe(false)
-  expect(bank.loans).toBeCloseTo(bank.book.reduce((v, l) => v + l.balance, 0))
-})
+  expect(borrower.defaulted).toBeCloseTo(11);
+  expect(borrower.debt).toBe(0);
+  expect(restored.companies!.co1.cash).toBe(other.cash);
+  const bank = restored.factions[f.country].bank!;
+  expect(bank.book.some((l) => l.company === f.id)).toBe(false);
+  expect(bank.loans).toBeCloseTo(bank.book.reduce((v, l) => v + l.balance, 0));
+});
 
-it('recognises direct suppliers and customers without unrelated diversifications', () => {
-  expect(linkedIndustry(15, 33)).toBe(true)
-  expect(linkedIndustry(33, 15)).toBe(true)
-  expect(linkedIndustry(15, 30)).toBe(false)
-  expect(linkedIndustry(15, 15)).toBe(false)
-})
-it('requires a funded successor and leaves the old employer intact with debt', () => {
+it("recognises direct suppliers and customers without unrelated diversifications", () => {
+  expect(linkedIndustry(15, 33)).toBe(true);
+  expect(linkedIndustry(33, 15)).toBe(true);
+  expect(linkedIndustry(15, 30)).toBe(false);
+  expect(linkedIndustry(15, 15)).toBe(false);
+});
+it("requires a funded successor and leaves the old employer intact with debt", () => {
   const { w, b, x } = fixture(),
-    f = spinOff(w, b, '製鋼所')!
+    f = spinOff(w, b, "製鋼所")!;
   const buyer = {
     ...structuredClone(f),
-    id: 'co1',
-    branches: [{ base: 'b1', name: '食品工場', losses: 0, cost: 8 }],
+    id: "co1",
+    branches: [{ base: "b1", name: "食品工場", losses: 0, cost: 8 }],
     cash: 100,
+  };
+  w.companies!.co1 = buyer;
+  const total = () => f.cash + buyer.cash + x.reserves;
+  const before = total();
+  f.debt = 2;
+  expect(succeed(w, f, buyer)).toBe(false);
+  f.debt = 0;
+  expect(succeed(w, f, buyer)).toBe(true);
+  expect(total()).toBeCloseTo(before);
+  expect(f.successor).toBe(buyer.id);
+  expect(b.plots!.製鋼所.lots.some((l) => l.owner === buyer.id)).toBe(true);
+  expect(succeed(w, f, buyer)).toBe(false);
+});
+
+it("uses local demand for only one headquarters per country in the same review", () => {
+  const { w, b } = fixture();
+  for (let i = 12; i < 36; i++) {
+    w.day += 30;
+    closePlots(w);
   }
-  w.companies!.co1 = buyer
-  const total = () => f.cash + buyer.cash + x.reserves
-  const before = total()
-  f.debt = 2
-  expect(succeed(w, f, buyer)).toBe(false)
-  f.debt = 0
-  expect(succeed(w, f, buyer)).toBe(true)
-  expect(total()).toBeCloseTo(before)
-  expect(f.successor).toBe(buyer.id)
-  expect(b.plots!.製鋼所.lots.some((l) => l.owner === buyer.id)).toBe(true)
-  expect(succeed(w, f, buyer)).toBe(false)
-})
+  const peer = structuredClone(b);
+  peer.id = "b1";
+  w.bases.b1 = peer;
+  for (const f of Object.values(w.factions)) f.accounts!.gdp = 1e7;
+  w.factions[b.ownerId].accounts!.gdp = 1e5;
+  closeCompanies(w);
+  expect(Object.values(w.companies ?? {}).map((c) => c.home)).toEqual([b.id]);
+});
