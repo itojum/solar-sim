@@ -114,6 +114,7 @@ export function layOutDemography(x: Demography): Demography {
     transition: x.transition,
     prosperity: x.prosperity,
     strain: x.strain,
+    usualMeans: x.usualMeans,
     // First landing adds these in this order after JSON omits undefined keys.
     workYears: x.workYears,
     pensionOrigins: x.pensionOrigins,
