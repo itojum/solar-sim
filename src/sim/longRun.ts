@@ -6,9 +6,11 @@ import {
   step,
   techs,
   START_DAY,
+  type Base,
   type World,
 } from './index'
 import { YEAR } from './core'
+import { orbitResidents } from './bodyStats'
 import { worldCpi } from './cpi'
 import { livingStandard } from './living'
 import { recordClosing, recordSample } from '../worker/series'
@@ -28,6 +30,22 @@ const elapsed = (w: World) =>
   Math.round(((w.day - START_DAY) / YEAR) * 100) / 100
 const sovereign = (w: World) =>
   Object.values(w.factions).filter((f) => !f.mergedInto)
+
+const people = (list: Base[]) => Math.round(sum(list.map((b) => b.population)))
+
+export function populationSnapshot(w: World, homes = settled(w)) {
+  const population = people(homes)
+  const orbitalResidents = orbitResidents(w)
+  // 出発待ち・観光滞在・引き返し中も乗客名簿に残る。訪問先の visitors は同じ人。
+  let manifestPopulation = 0
+  for (const id in w.ships) manifestPopulation += w.ships[id].passengers
+  return {
+    population,
+    orbitalResidents,
+    manifestPopulation,
+    totalPopulation: population + orbitalResidents + manifestPopulation,
+  }
+}
 
 // どの歴史でも成り立つはずの条件。破れたら計算の不具合とみなす。
 export function violations(w: World): string[] {
@@ -182,8 +200,6 @@ export function simulate(
     const all = Object.values(w.bases),
       homes = settled(w),
       states = sovereign(w)
-    const people = (list: typeof all) =>
-      Math.round(sum(list.map((b) => b.population)))
     const gdp = sum(states.map((f) => f.accounts?.gdp ?? 0))
     const force = sum(homes.map((b) => b.labor?.force ?? 0))
     const idle = sum(homes.map((b) => b.labor?.unemployed ?? 0))
@@ -223,7 +239,7 @@ export function simulate(
       seed,
       year,
       save: saved,
-      population: people(homes),
+      ...populationSnapshot(w, homes),
       offEarth: people(homes.filter((b) => b.bodyId !== 'earth')),
       largestOffEarth: people(
         homes
