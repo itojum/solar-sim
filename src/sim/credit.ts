@@ -1116,7 +1116,7 @@ export function recoveryLoan(
 
 // One revolving line per port. A voyage falling due cannot call another
 // voyage's principal. Only unpaid amounts after arrival age into default.
-export function purchaseRoom(f: Faction, b: Base) {
+export function purchaseRoom(f: Faction, b: Base, importing = false) {
   const bank = f.bank
   if (!bank || b.blockade) return 0
   const old = localLoans(bank, b.id).find(
@@ -1125,6 +1125,16 @@ export function purchaseRoom(f: Faction, b: Base) {
   if (old?.missed || old?.imports?.[0]?.late) return 0
   const credit = b.merchantCredit
   let cap = bank.equity * 0.25
+  // Allow a small starter line. Beyond that require turnover to cover
+  // outstanding imports over the quarter following delivery.
+  if (importing && b.office?.last) {
+    const sales = Math.max(0, b.office.last.sales)
+    const outstanding = old?.imports?.reduce((v, d) => v + d.amount, 0) ?? 0
+    cap = Math.min(
+      cap,
+      (old?.balance ?? 0) - outstanding + Math.max(cap * 0.02, 1.5 * sales),
+    )
+  }
   if (bank.crisis) {
     if (
       !credit ||
@@ -1148,7 +1158,8 @@ export function financePurchase(
 ) {
   if (!(amount > 0)) return true
   const bank = f.bank
-  if (!bank || amount > purchaseRoom(f, b)) return false
+  if (!bank || amount > purchaseRoom(f, b, importDue !== undefined))
+    return false
   const old = localLoans(bank, b.id).find(
     (l) => l.base === b.id && l.merchant !== undefined,
   )
