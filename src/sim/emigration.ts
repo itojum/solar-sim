@@ -319,6 +319,10 @@ export function emigrate(w: World, f: Faction, homes: Base[]) {
       : 0
     let short = 0
     const offers: { h: Host; wishing: number; willing: number }[] = []
+    // The booking ledger only changes when sailing, after all hosts have
+    // been scored. Settlements on one world share the same deduction.
+    let previousBody: string | undefined
+    let booked = 0
     for (const h of hosts) {
       if (h.b.bodyId === b.bodyId || h.intake < smallestParty) continue
       const access =
@@ -329,7 +333,11 @@ export function emigrate(w: World, f: Faction, homes: Base[]) {
         yearlyWish *
         Math.exp(clamp((h.appeal - here) / wishSpread, 2, -4)) *
         access
-      const wishing = b.population * wish - competingBookings(x, h.b.bodyId)
+      if (previousBody !== h.b.bodyId) {
+        previousBody = h.b.bodyId
+        booked = competingBookings(x, previousBody)
+      }
+      const wishing = b.population * wish - booked
       const willing = Math.min(wishing, h.intake)
       if (!(willing >= smallestParty)) continue
       if (x.seats >= smallestParty) offers.push({ h, wishing, willing })

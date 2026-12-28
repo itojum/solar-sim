@@ -247,7 +247,7 @@ export function openDistrict(sites: Base[], world?: World): District {
   const population = sites.reduce((n, b) => n + b.population, 0)
   m.population = population
   opening(sites, population, m.plant!, d.weight)
-  m.equipment = {}
+  m.equipment = Object.create(null)
   m.facilities = first.facilities.map((x) => ({ type: x.type, level: 0 }))
   m.stock = empty()
   m.reserves = empty()

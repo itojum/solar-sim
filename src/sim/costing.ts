@@ -152,10 +152,13 @@ export function payrollVariance(
   shop = b.businesses?.[name],
 ) {
   if (!shop?.payroll) return 0
+  const items = factoryItems(name)
+  if (!b.plant || (items.length === 1 && b.plant.made[items[0]] === 0))
+    return shop.payroll
   const rate = payrollRate(b, name, shop) ?? 0
   let charged = 0
-  if (rate && b.plant)
-    for (const i of factoryItems(name))
+  if (rate)
+    for (const i of items)
       charged +=
         rate *
         products[i].price *

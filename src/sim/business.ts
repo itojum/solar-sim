@@ -120,6 +120,7 @@ export function settleBusiness(
   x.capacity = unit * 36
   x.profit = profit
   if (sales) recordSales(x, sales)
+  const collected = sales?.collected
   const finish = () => {
     const prior = x.state
     let plan = 0
@@ -146,7 +147,7 @@ export function settleBusiness(
           plan += Math.min(robotOrder(b, name, x) * price, 0.1 * x.capacity!)
       }
     }
-    if (sales) settleGoods(b, name, x, sales.collected, plan)
+    if (collected !== undefined) settleGoods(b, name, x, collected, plan)
     else settleCash(b, x, 0, plan)
     x.losses = profit < 0 ? x.losses + 1 : 0
     if (protectedOrder) {

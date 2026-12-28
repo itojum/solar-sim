@@ -7,7 +7,7 @@ import { serviceAccess } from './services'
 import { clamp, record, relationKey, START_DAY } from './core'
 import { usableCapacity } from './habitat'
 import { boardSkills, landSkills } from './labs'
-import { livingStandard } from './living'
+import { localLivingScore } from './living'
 import { residentsChanged } from './economy'
 import type { World, Base, Ship } from './types'
 
@@ -26,7 +26,7 @@ function opportunities(b: Base) {
   // units. Bound outliers at tiny settlements with very few paid workers.
   return {
     wages: 28 * Math.log(clamp(real / 0.12, 4, 0.25)),
-    living: (livingStandard([b])?.score ?? 0) * 0.64,
+    living: localLivingScore(b) * 0.64,
   }
 }
 
