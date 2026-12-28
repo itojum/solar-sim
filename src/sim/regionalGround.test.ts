@@ -158,3 +158,14 @@ it('compares space bids only for items with a possible flight to this surface', 
   expect(w.unposted).toEqual(local.unposted)
   expect(w.ground).toEqual(local.ground)
 })
+
+it('rechecks pooled offers after a competing flight takes stock', () => {
+  const { w, a, b, c, d } = fixture()
+  groundMarket(w, [], new Map(), new Map(), new Map(), (_, i) => {
+    if (i === steel) a.plant!.stock[i] = 0
+    return 0
+  })
+  expect(w.ground!.flows[a.id].exports[steel]).toBe(0)
+  expect(w.ground!.flows[b.id].exports[steel]).toBeCloseTo(65)
+  expect(c.plant!.stock[steel] + d.plant!.stock[steel]).toBeCloseTo(65)
+})
