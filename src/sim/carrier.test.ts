@@ -1,3 +1,5 @@
+import { empty } from './core'
+import { tradeQuote } from './market'
 import { berths } from './lines'
 import { dockShortage } from './dockParts'
 import { checkVoyages } from './voyage'
@@ -10,7 +12,7 @@ import { createWorld, relationKey, step } from './index'
 import { sails, urgent } from './carrier'
 import { commerce, settleContract, settleParcels } from './commerce'
 import { found } from './economy'
-import { loadRatio, productSize } from './freighter'
+import { cargoSize, loadRatio, productSize } from './freighter'
 import type { Port } from './portQuotes'
 import { products, retention } from './products'
 import { layOutWorld } from './shapes'
@@ -305,4 +307,73 @@ it('adds scarce dock parts to a loading ship once both ports are full', () => {
   for (const port of [a, b]) expect(port.handling?.count).toBe(berths(port))
   commerce(w)
   expect(ship.parcels).toHaveLength(2)
+})
+
+function dockConvoy() {
+  const { w, a, b } = market([21], 30)
+  commerce(w)
+  const first = Object.values(w.ships)[0]
+  const second = structuredClone(first)
+  second.id = 'fuel-ship'
+  delete second.contract
+  delete second.agreement
+  second.cargo = empty()
+  second.cargo.fuel = 4
+  second.quote = tradeQuote(w, a, second.route!, 'fuel', 4, empty())
+  Object.assign(second.freighter!, cargoSize(second.cargo))
+  w.ships[second.id] = second
+  b.facilities[5] = { type: '造船所', level: 1 }
+  for (const port of [a, b]) port.handling = { day: w.day, count: berths(port) }
+  a.plant.stock[34] = 11000
+  a.plant.target[34] = 10000
+  a.plant.price[34] = a.plant.unitCost![34] = 10
+  b.plant.target[34] = 9
+  b.plant.stock[34] = 0
+  b.plant.used[34] = 2
+  b.plant.made[34] = 0
+  b.plant.price[34] = 200
+  return { w, a, b, first, second }
+}
+
+it('splits a dock order across loading ships and settles each loss independently', () => {
+  const { w, a, b, first, second } = dockConvoy()
+  const h = first.freighter!
+  h.maxMass = h.mass + products[34].mass * 0.25
+  const main = structuredClone(second.quote)
+  commerce(w)
+  expect(Object.keys(w.ships)).toHaveLength(2)
+  expect(second.quote).toEqual(main)
+  expect(second.cargo.fuel).toBe(4)
+  const left = first.parcels![0].contract
+  const right = second.parcels![0].contract
+  expect(left.quantity).toBeCloseTo(0.25)
+  expect(right.quantity).toBeGreaterThan(left.quantity)
+  const total = left.quantity + right.quantity
+  expect(total).toBeCloseTo(9 * 0.22)
+  expect(a.plant.stock[34] + total).toBeCloseTo(11000)
+  const agreement = w.agreements![a.id + '|' + b.id + '|34']
+  expect(agreement.inTransit).toBeCloseTo(total)
+  for (const s of [first, second]) {
+    expect(loadRatio(s.freighter!, s.freighter!)).toBeLessThanOrEqual(1)
+    const c = s.parcels![0].contract
+    expect(c.cost).toBeLessThan(c.quantity * c.unitPrice)
+  }
+  w.day = second.route!.arrive
+  settleParcels(w, first, false)
+  expect(agreement.inTransit).toBeCloseTo(right.quantity)
+  expect(b.plant.stock[34]).toBe(0)
+  settleParcels(w, second, true)
+  expect(agreement.inTransit).toBeCloseTo(0)
+  expect(b.plant.stock[34]).toBeCloseTo(right.quantity)
+  expect(second.cargo.fuel).toBe(4)
+})
+
+it('tries the next loading vessel if the first cannot profitably carry a dock parcel', () => {
+  const { w, first, second } = dockConvoy()
+  // Long waiting time alone would cost more than the buyer is offering.
+  first.route!.arrive += 365 * 1000
+  commerce(w)
+  expect(first.parcels).toBeUndefined()
+  expect(second.parcels?.[0].contract.item).toBe(34)
+  expect(Object.keys(w.ships)).toHaveLength(2)
 })
