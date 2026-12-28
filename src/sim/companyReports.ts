@@ -1,9 +1,17 @@
 import type { Company } from './companies'
-import type { World, Business } from './types'
-import type { Lot } from './plots'
+import type { World } from './types'
 import { corporateTax } from './tax'
 
-type Flow = [sales: number, operating: number, net: number, research: number]
+// A single period, compressed by business line. Missing sectors on old
+// records cannot be reconstructed from today's remaining branches.
+type Sector = { sales: number; operating: number }
+type Flow = [
+  sales: number,
+  operating: number,
+  net: number,
+  research: number,
+  sectors?: Record<string, Sector>,
+]
 export type Reports = {
   day: number
   interest: number
@@ -28,6 +36,7 @@ export function captureResults(w: World, f: Company) {
     operating = 0,
     taxes = 0,
     research = 0
+  const sectors: Record<string, Sector> = Object.create(null)
   report.day = w.day
   report.workers = report.specialtySales = 0
   for (const r of f.branches) {
@@ -38,7 +47,10 @@ export function captureResults(w: World, f: Company) {
     const l = p.lots.find((q) => q.owner === f.id)
     if (!l) continue
     const fraction = l.stopped || !p.active ? 0 : l.units / (p.active * 10)
-    const employer = (l as Lot & { employer?: Business }).employer
+    const employer = l.employer
+    const sector = (sectors[r.name] ??= { sales: 0, operating: 0 })
+    sector.sales += l.sales
+    sector.operating += l.result
     sales += l.sales
     operating += l.result
     taxes += employer
@@ -55,9 +67,62 @@ export function captureResults(w: World, f: Company) {
     operating,
     operating - taxes - (interest - report.interest),
     research,
+    sectors,
   ])
   if (report.flows.length > 12) report.flows.shift()
   report.interest = interest
+}
+
+function leading(sectors: { name: string; sales: number }[]) {
+  let max = 0
+  for (const s of sectors) max = Math.max(max, s.sales)
+  return max > 0
+    ? sectors.filter((s) => s.sales === max).map((s) => s.name)
+    : []
+}
+
+function sectorTotals(f: Company, sales: number) {
+  const flows = f.reports?.flows ?? []
+  const totals = new Map<string, Sector>()
+  let periods = 0,
+    unknown = 0,
+    unknownOperating = 0
+  for (const flow of flows) {
+    const sectors = flow[4]
+    if (!sectors) {
+      unknown += flow[0]
+      unknownOperating += flow[1]
+      continue
+    }
+    periods++
+    for (const name in sectors) {
+      const s = sectors[name]
+      const row = totals.get(name)
+      if (!row) {
+        totals.set(name, { ...s })
+        continue
+      }
+      row.sales += s.sales
+      row.operating += s.operating
+    }
+  }
+  const last = flows.at(-1)?.[4]
+  const rows = Array.from(totals, ([name, s]) => ({
+    ...s,
+    name,
+    latest: last ? (last[name]?.sales ?? 0) : undefined,
+    share: sales > 0 ? (100 * s.sales) / sales : undefined,
+    margin: s.sales > 0 ? (100 * s.operating) / s.sales : undefined,
+    held: f.branches.some((r) => r.name === name),
+  })).sort((a, b) => b.sales - a.sales)
+  return {
+    rows,
+    periods,
+    unknown,
+    unknownOperating,
+    leaders: periods === flows.length ? leading(rows) : [],
+    latest: leading(rows.map((s) => ({ name: s.name, sales: s.latest ?? 0 }))),
+  }
 }
 
 export function companyRows(w: World) {
@@ -124,8 +189,7 @@ export function companyRows(w: World) {
         r.cost +
         (stock?.value ?? 0) +
         (stock?.transit ?? 0) +
-        ((l as (Lot & { employer?: Business }) | undefined)?.employer
-          ?.reserves ?? 0)
+        (l?.employer?.reserves ?? 0)
       if (
         b &&
         (b.bodyId !== 'earth' ||
@@ -145,9 +209,11 @@ export function companyRows(w: World) {
     return {
       f,
       periods,
+      sectors: sectorTotals(f, sales),
       values: {
         sales: periods ? sales : undefined,
         operating: periods ? operating : undefined,
+        margin: sales > 0 ? (100 * operating) / sales : undefined,
         net: periods ? net : undefined,
         research: periods ? research : undefined,
         assets,
