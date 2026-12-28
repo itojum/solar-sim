@@ -1,3 +1,4 @@
+import { liquidateOrbitalShares } from './orbitalAccess'
 import { surrender } from './sales'
 import { growCompanies, type MonthlySample, type Stake } from './companyGrowth'
 import { record, START_DAY } from './core'
@@ -26,6 +27,9 @@ export type Company = {
   interest?: number
   cash: number
   capital: number
+  orbitPaid?: number
+  orbitReceived?: number
+  orbitEstate?: number
   invested: number
   received: number
   fees: number
@@ -231,6 +235,7 @@ function settle(w: World, f: Company) {
       refreshCapacity(p)
     }
   }
+  if (!f.branches.length) liquidateOrbitalShares(w, f)
   // Return excess cash to the founding cooperative, not to the treasury.
   // If the creditor disappears the liquidation balance stays on the book.
   if (payable) {

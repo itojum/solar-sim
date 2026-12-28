@@ -1,9 +1,15 @@
-import { orbitAccess, distributeOrbit, type OrbitRights } from './orbitalAccess'
+import {
+  subscribeProject,
+  type OrbitFunding,
+  orbitAccess,
+  distributeOrbit,
+  type OrbitRights,
+} from './orbitalAccess'
 import { reviewInvestment, type OrbitInvestment } from './orbitalInvestment'
 import { reviewOrbit, type OrbitHabitat } from './orbitalHabitat'
 import { empty, resources } from './core'
 import { localFaction } from './localTech'
-import { buyExpedition } from './national'
+import { quoteStores, buyExpedition } from './national'
 import { orbitalDelivery } from './orbitalSites'
 import { combine, costForLeg, payload } from './shipCosts'
 import { canExport } from './stability'
@@ -11,6 +17,12 @@ import type { Base, Goods, World } from './types'
 
 export type OrbitalDepot = {
   colony?: import('./orbitalColony').ColonyBook
+  project?: {
+    construction: number
+    reserves: number
+    target: number
+    payouts: number
+  }
   rights?: OrbitRights
   investment?: OrbitInvestment
   habitat?: OrbitHabitat
@@ -35,10 +47,14 @@ export function leavesGroundReserves(port: Base, bill: Goods) {
   })
 }
 
-// Pilot: one public platform per sponsoring port, local shuttles only.
+// Pilot: one platform per sponsoring port, local shuttles only.
 // Construction metal is incorporated into the structure. The rest is
 // a commissioning supply for two 30-day service periods.
-export function buildOrbitalDepot(w: World, port: Base) {
+export function buildOrbitalDepot(
+  w: World,
+  port: Base,
+  funding?: OrbitFunding,
+) {
   if (
     w.bases[port.id] !== port ||
     port.ring ||
@@ -48,8 +64,7 @@ export function buildOrbitalDepot(w: World, port: Base) {
     return
   const kit = { ...empty(), metal: 102, energy: 4 }
   const quote = orbitalDelivery(w, port, port.bodyId, kit)
-  if (!quote || !purchase(w, port, combine(kit, quote.cost))) return
-  const depots: Record<string, OrbitalDepot> = (w.orbitalDepots ??= {})
+  if (!quote) return
   const depot: OrbitalDepot = {
     builderId: port.id,
     ownerId: port.ownerId,
@@ -64,13 +79,33 @@ export function buildOrbitalDepot(w: World, port: Base) {
       direction: 'up',
     },
   }
+  if (!purchase(w, port, combine(kit, quote.cost), depot, funding)) return
+  const depots: Record<string, OrbitalDepot> = (w.orbitalDepots ??= {})
   depots[port.id] = depot
   return depot
 }
 
-function purchase(w: World, port: Base, goods: Goods) {
+function purchase(
+  w: World,
+  port: Base,
+  goods: Goods,
+  d: OrbitalDepot,
+  funding?: OrbitFunding,
+) {
   if (port.kind === 'colony' && !canExport(w, port)) return false
   if (resources.some((r) => goods[r] > port.stock[r])) return false
+  if (funding || d.project) {
+    const quote = quoteStores(w, port.ownerId, goods, 0, 0, [], port)
+    if (!quote) return false
+    if (funding) {
+      if (!subscribeProject(w, d, quote.bill, funding)) return false
+    } else {
+      if (!d.project || d.project.reserves < quote.bill) return false
+      d.project.reserves -= quote.bill
+    }
+    quote.take()
+    return true
+  }
   return buyExpedition(w, port.ownerId, goods, 0, 0, [], port)
 }
 
@@ -141,7 +176,7 @@ export function dispatchDepotShuttle(
     arrival = back.arrive
   }
   if (d.colony && !leavesGroundReserves(port, bill)) return false
-  if (!purchase(w, port, bill)) return false
+  if (!purchase(w, port, bill, d)) return false
   if (!up) for (const r of resources) d.stock[r] -= cargo[r]
   d.flight = { arrival, cargo: { ...cargo }, direction }
   return true
