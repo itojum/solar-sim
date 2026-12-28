@@ -119,10 +119,9 @@ it('gives at most one contested slot to the same dock', () => {
     s.contract?.item,
     ...(s.parcels ?? []).map((parcel) => parcel.contract.item),
   ])
-  // One of the two slots still goes to ordinary cargo. Both parts get
-  // through because the second one can share an existing departure.
+  // One ordinary order keeps its slot. Both remaining orders share holds.
   expect(handlingRoom(w, b)).toBe(0)
-  expect(items.filter((i) => i === 21 || i === 22)).toHaveLength(1)
+  expect(items.filter((i) => i === 21 || i === 22).sort()).toEqual([21, 22])
   expect(items.filter((i) => i === 34 || i === 36).sort()).toEqual([34, 36])
   expect(Object.values(w.ships).some((s) =>
     s.parcels?.some((p) => [34, 36].includes(p.contract.item)),
