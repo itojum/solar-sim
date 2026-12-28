@@ -1,4 +1,4 @@
-import { throughput } from './serviceMethods'
+import { procedurePay, throughput } from './serviceMethods'
 import { systemScope, operatorPremium, toolsAt } from './workstations'
 import { officeWork } from './businessOffice'
 import { releasePlots } from './subsistence'
@@ -573,7 +573,7 @@ export function recruit(b: Base, automation: number) {
         : tools
     const target =
       (1 + (operatorPremium(b, name, scope) - 1) * headroom) *
-      (service ? Math.cbrt(throughput(b, name)) : 1) *
+      (service ? procedurePay(b, name) : 1) *
       gains *
       (1 + 0.3 * queue) *
       (reference + queue * outside) *

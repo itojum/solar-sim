@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest'
 import {
   researchLandscape,
+  procedurePay,
   learnProcedures,
   specialistScope,
   throughput,
@@ -48,4 +49,19 @@ it('reconstructs a bounded technical landscape independently of the running worl
   expect(a.医療).not.toEqual(a.情報通信)
   expect(a.医療.speed).toBeLessThan(0.0055)
   expect(a.医療.limit).toBeGreaterThanOrEqual(8)
+})
+it('requires power, qualifications and purchasing power for managed work', () => {
+  const b = {
+    stock: { energy: 1 },
+    damage: 0,
+    academy: { education: 0.5 },
+    equipment: { 情報通信: { tools: 2, procedures: 16 } },
+  } as unknown as Base
+  expect(procedurePay(b, '情報通信')).toBeGreaterThan(Math.cbrt(16))
+  expect(procedurePay(b, '情報通信')).toBeLessThan(16)
+  expect(specialistScope(b, '情報通信', 1)).toBeGreaterThan(4)
+  expect(specialistScope(b, '情報通信', 0)).toBe(1)
+  b.stock.energy = 0
+  expect(procedurePay(b, '情報通信')).toBe(1)
+  expect(specialistScope(b, '情報通信', 1)).toBe(1)
 })
