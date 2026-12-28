@@ -1,3 +1,5 @@
+import { creditMonth, openBank, drawCompany } from './credit'
+import { START_DAY } from './core'
 import { consign, deliver, sellOutput, recordSales } from './sales'
 import { priority, reviewContracts } from './companyContracts'
 import { recordShipment } from './lines'
@@ -191,4 +193,36 @@ it('binds cargo at dispatch and charges rejection to its original owner after re
   expect(plots.accounts![f.id].afloat).toBe(0)
   expect(next.revenue).toBeCloseTo(200)
   expect(next.inventory).toBeCloseTo(0.6 * sales.inventory)
+})
+it('services only the borrower and writes off its shortfall without taking other operators cash', () => {
+  const { w, b } = fixture(),
+    f = spinOff(w, b, '製鋼所')!
+  const country = w.factions[f.country]
+  country.bank = { ...openBank(), cash: 1000, equity: 1000 }
+  f.lastIncome = 5
+  const other = { ...structuredClone(f), id: 'co1' }
+  w.companies!.co1 = other
+  expect(drawCompany(w, f, 21)).toBe(false)
+  expect(drawCompany(w, f, 12)).toBe(true)
+  expect(drawCompany(w, f, 1)).toBe(false)
+  expect(f.cash + country.bank.cash).toBe(1010)
+  const restored = structuredClone(w)
+  layOutWorld(restored)
+  const borrower = restored.companies!.co0
+  restored.day = START_DAY + 450
+  creditMonth(restored)
+  expect(borrower.debt).toBeCloseTo(11)
+  expect(borrower.interest).toBeGreaterThan(0)
+  borrower.cash = 0
+  for (let i = 1; i <= 4; i++) {
+    restored.day += 90
+    creditMonth(restored)
+    if (i === 1) expect(borrower.overdue).toBeCloseTo(1)
+  }
+  expect(borrower.defaulted).toBeCloseTo(11)
+  expect(borrower.debt).toBe(0)
+  expect(restored.companies!.co1.cash).toBe(other.cash)
+  const bank = restored.factions[f.country].bank!
+  expect(bank.book.some((l) => l.company === f.id)).toBe(false)
+  expect(bank.loans).toBeCloseTo(bank.book.reduce((v, l) => v + l.balance, 0))
 })

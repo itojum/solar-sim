@@ -11,6 +11,7 @@ export type BranchRight = {
   name: string
   cost: number
   losses: number
+  due?: number
 }
 export type Company = {
   id: string
@@ -18,6 +19,11 @@ export type Company = {
   country: string
   specialty: string
   founded?: number
+  debt?: number
+  overdue?: number
+  defaulted?: number
+  drawn?: number
+  interest?: number
   cash: number
   capital: number
   invested: number
@@ -177,21 +183,31 @@ function settle(w: World, f: Company) {
       x.state !== '閉鎖' &&
       allowed(w, f, b) &&
       !w.factions[f.country]?.mergedInto
-    if (valid && (!l.stopped || l.result !== 0)) {
+    if (valid && (!l.stopped || l.result !== 0 || r.due)) {
       // Only move cash. Profit, corporate tax and sales were already booked locally.
+      const due = (r.due ?? 0) + (l.result > 0 ? 0.5 * l.result : l.result)
       const payment =
-        l.result > 0
-          ? Math.min(investable(x), 0.5 * l.result)
-          : -Math.min(f.cash, -l.result)
+        due > 0 ? Math.min(investable(x), due) : -Math.min(f.cash, -due)
+      r.due = due - payment
       x.reserves -= payment
       f.cash += payment
       f.received += payment
       f.lastIncome += payment
     }
-    if (!valid || l.result <= 0 || x?.arrears || f.cash <= 0) r.losses++
+    if (
+      !valid ||
+      l.result <= 0 ||
+      x?.arrears ||
+      f.cash <= 0 ||
+      f.overdue ||
+      f.defaulted
+    )
+      r.losses++
     else r.losses = 0
     if (r.losses >= 12 || !x || p.last !== w.day) {
-      const proceeds = valid ? Math.min(investable(x), r.cost * 0.5) : 0
+      const proceeds = valid
+        ? Math.min(investable(x), Math.max(0, r.cost * 0.5 + (r.due ?? 0)))
+        : 0
       if (x) x.reserves -= proceeds
       f.cash += proceeds
       f.received += proceeds
@@ -201,7 +217,15 @@ function settle(w: World, f: Company) {
       note(w, f, b, r.name + 'から撤退し組合へ返還')
     } else {
       // A solvent parent may restart a stopped line on the next profitable closing.
-      if (l.stopped && valid && x.profit > 0 && !x.arrears && f.cash > 0)
+      if (
+        l.stopped &&
+        valid &&
+        !f.defaulted &&
+        !f.overdue &&
+        x.profit > 0 &&
+        !x.arrears &&
+        f.cash > 0
+      )
         r.losses = 0
       l.stopped = r.losses >= 6
       refreshCapacity(p)
@@ -210,9 +234,10 @@ function settle(w: World, f: Company) {
   // Return excess cash to the founding cooperative, not to the treasury.
   // If the creditor disappears the liquidation balance stays on the book.
   if (payable) {
-    const amount = f.branches.length
-      ? Math.max(0, f.cash - 2 * f.capital)
-      : f.cash
+    const amount = Math.max(
+      0,
+      f.cash - (f.debt ?? 0) - (f.branches.length ? 2 * f.capital : 0),
+    )
     origin.reserves += amount
     f.cash -= amount
     f.distributed = (f.distributed ?? 0) + amount

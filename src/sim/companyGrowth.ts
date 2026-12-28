@@ -1,3 +1,4 @@
+import { companyCredit, drawCompany } from './credit'
 import { companyBudget } from './companyCapital'
 import { START_DAY } from './core'
 import { allowed, buyPlots, note, type Company } from './companies'
@@ -38,7 +39,7 @@ function sample(w: World, f: Company): MonthlySample {
     sales > 0 ? Math.max(-1, Math.min(1, profit / sales)) : 0,
     paid / Math.max(n, 1),
     delivery / Math.max(n, 1),
-    Math.min(1, f.cash / f.capital),
+    Math.max(0, Math.min(1, (f.cash - (f.debt ?? 0)) / f.capital)),
   ]
 }
 export function rateCompanies(firms: Company[]) {
@@ -107,7 +108,8 @@ export function subscribeCompany(
 }
 function reinvest(w: World, f: Company, live: Company[]) {
   const budget = companyBudget(f)
-  if (!(budget > 0)) return
+  const limit = budget + companyCredit(w, f)
+  if (!(limit > 0)) return
   let best = 0,
     execute: (() => void) | undefined
   const name = f.specialty,
@@ -133,12 +135,13 @@ function reinvest(w: World, f: Company, live: Company[]) {
       const yieldRate = (x.profit * 0.05 * lot.units) / 10 / cost
       if (
         cost > 0 &&
-        cost <= budget &&
+        cost <= limit &&
         yieldRate > best &&
         b.plant.stock[material] >= units
       ) {
         best = yieldRate
         execute = () => {
+          if (cost > budget && !drawCompany(w, f, cost - budget)) return
           if (!takeMaterial(b, units)) return
           f.cash -= cost
           f.invested += cost
@@ -156,12 +159,13 @@ function reinvest(w: World, f: Company, live: Company[]) {
         ((0.05 * x.profit) / cost) * (b.ownerId === f.country ? 1 : 0.8)
       if (
         cost > 0 &&
-        cost <= budget &&
+        cost <= limit &&
         yieldRate > best &&
         yieldRate * 120 > 1
       ) {
         best = yieldRate
         execute = () => {
+          if (cost > budget && !drawCompany(w, f, cost - budget)) return
           buyPlots(w, f, b, name, 1)
         }
       }
@@ -208,7 +212,10 @@ export function growCompanies(w: World, live: Company[]) {
     if (!allowed(w, owner, w.bases[f.home])) continue
     const dividend = Math.max(
       0,
-      Math.min(f.cash - f.capital * 0.25, (f.lastIncome ?? 0) * 0.1),
+      Math.min(
+        f.cash - (f.debt ?? 0) - f.capital * 0.25,
+        (f.lastIncome ?? 0) * 0.1,
+      ),
     )
     f.cash -= dividend
     owner.cash += dividend
