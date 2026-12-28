@@ -1,3 +1,4 @@
+import { workshop } from './ownerStock'
 import { exportLimit } from './exportFunds'
 import { fundImport, hold } from './importFunds'
 import { tariff } from './tariff'
@@ -95,7 +96,9 @@ export function cancelDeposit(w: World, a: Agreement) {
   if (!a.deposit) return
   const from = w.bases[a.from],
     to = w.bases[a.to]
-  if (from && to) transfer(from, to, a.item, -a.deposit)
+  if (a.segregated && to) to.merchants = (to.merchants ?? 0) + a.deposit
+  else if (from && to) transfer(from, to, a.item, -a.deposit)
+  a.segregated = undefined
   a.deposit = undefined
 }
 
@@ -123,7 +126,10 @@ export function reserveLot(w: World, a: Agreement, room: number) {
   if (!(amount > 0 && amount <= room)) return undefined
   const voyage = w.lines?.[lineKey(from, to, a.item)]?.cycle ?? a.interval
   if (!fundImport(w, to, amount, a.next + voyage)) return undefined
-  transfer(from, to, a.item, amount)
+  if (workshop(from, a.item)?.lots.some((l) => l.owner)) {
+    a.segregated = true
+    to.merchants = (to.merchants ?? 0) - amount
+  } else transfer(from, to, a.item, amount)
   a.payment = terms
   a.deposit = amount
   return amount
@@ -235,7 +241,13 @@ export function loadPayment(
     c.payment = terms
     return true
   }
-  transfer(from, to, c.item, change)
+  // Do not lend the buyer's advance to a different operator. Move an
+  // existing deposit out of its original ledger before changing form.
+  if (a?.segregated || workshop(from, c.item)?.lots.some((l) => l.owner)) {
+    if (a?.deposit) cancelDeposit(w, a)
+    to.merchants = (to.merchants ?? 0) - paid
+    c.segregated = true
+  } else transfer(from, to, c.item, change)
   if (a) a.deposit = undefined
   c.payment = terms
   c.prepaid = paid
@@ -275,7 +287,9 @@ export function fundShipment(
 // Undo the advance once. bookSale handles both sides of the spread.
 export function clearPayment(from: Base, to: Base, c: Contract) {
   if (!c.prepaid) return
-  transfer(from, to, c.item, -c.prepaid)
+  if (c.segregated) to.merchants = (to.merchants ?? 0) + c.prepaid
+  else transfer(from, to, c.item, -c.prepaid)
+  c.segregated = undefined
   c.prepaid = undefined
 }
 
