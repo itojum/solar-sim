@@ -1,3 +1,4 @@
+import { surveyExports } from './exports'
 import { exposure, resourceBook } from './trade'
 import { withShipIds } from './shipIds'
 import { it, expect } from 'vitest'
@@ -134,6 +135,18 @@ it('chooses a profitable connection but preserves an earlier supply deadline and
   c.cost = 1e6
   const via = connection(w, a, b, c, route, plan, 0)
   expect(via?.hub.id).toBe(hub.id)
+  expect(
+    connection(
+      w,
+      a,
+      b,
+      c,
+      route,
+      plan,
+      0,
+      (arrival) => arrival <= route.arrive,
+    ),
+  ).toBeUndefined()
   for (let item = 0; item < 5; item++)
     expect(connection(w, a, b, { ...c, item }, route, plan, 0)).toBeUndefined()
   b.plant.stock[9] = 0
@@ -165,6 +178,7 @@ it('finishes the outbound flight and retains a single unpaid invoice through the
   const end = found(w, w.factions.f1, 'colony', 'moon', '最終港', 20000) as Port
   end.plant.target[21] = 10000
   end.plant.stock[21] = 0
+  c.goodsCr = 36
   const first = leg(a, b, w.day)
   const second = {
     ...alt.first,
@@ -182,6 +196,8 @@ it('finishes the outbound flight and retains a single unpaid invoice through the
   w.day = first.arrival
   arrivals(w, [s.id])
   expect(w.lastMile).toHaveLength(1)
+  surveyExports(w)
+  expect(a.plant.afloat![21]).toBe(36)
   expect(exposure(w, a, end, 'fuel', resourceBook()).locked).toBe(alt.cost)
   expect(w.ships[s.id].originId).toBe(b.id)
   expect(w.transshipments?.delivered).toBe(0)
@@ -191,6 +207,8 @@ it('finishes the outbound flight and retains a single unpaid invoice through the
   arrivals(copy, [])
   arrivals(copy, [])
   expect(copy.lastMile).toBeUndefined()
+  surveyExports(copy)
+  expect(copy.bases[a.id].plant!.afloat![21]).toBe(0)
   expect(copy.transshipments?.delivered).toBe(1)
   expect(copy.bases[end.id].plant!.stock[21]).toBeGreaterThan(0)
 })
@@ -254,4 +272,29 @@ it('keeps credit with the seller on foreign hulls, with or without a ship index'
   }
   verify()
   withShipIds(w, verify, 1)
+})
+
+it('keeps the booked orbital window when comparing a surface transfer on the destination body', () => {
+  const { w, a, hub, b, c, leg } = fixture()
+  hub.blockade = 'f3'
+  const end = found(
+    w,
+    w.factions.f1,
+    'colony',
+    'moon',
+    '地上便の終点',
+    20000,
+  ) as Port
+  b.industry = 100
+  b.maintenancePaid = 1
+  if (b.infrastructure) b.infrastructure.coverage = 1
+  c.item = 9
+  c.cost = 1e6
+  end.plant.used[9] = 3
+  end.plant.stock[9] = 100
+  const { route, plan } = leg(a, end, w.day + 10).flight
+  const via = connection(w, a, end, c, route, plan, 0)
+  expect(via?.hub.id).toBe(b.id)
+  expect(via?.first.flight?.route).toEqual(route)
+  expect(via?.second.departure).toBe(route.arrive + 1)
 })

@@ -1080,7 +1080,20 @@ function shipOrder(
   )
   if (!contract || contract.cost > budget)
     return hold(from, w.day, !contract ? '運賃込みで採算割れ' : '信用枠不足')
-  const via = connection(w, from, to, contract, r, plan, risk)
+  // The original quantity was sized for the direct ETA. Recheck space,
+  // net use, pending deliveries and the 30-day limit on short-haul orders.
+  const via = connection(
+    w,
+    from,
+    to,
+    contract,
+    r,
+    plan,
+    risk,
+    (arrival) =>
+      arrival === r.arrive ||
+      lot(w, order, arrival - w.day, pending, budget) >= quantity,
+  )
   if (via) contract.cost = via.cost
   if (
     !fundShipment(
@@ -1274,6 +1287,11 @@ function inbound(w: World, to: Base, batch: BackhaulBatch) {
         if ((stop?.targetId ?? other.targetId) === to.id)
           pending[c.item] += c.quantity
   }
+  // A ship earlier in this pass may have handed off its invoice and
+  // reused its ID for the trip home. Read the current road queue.
+  for (const load of w.lastMile ?? [])
+    if (load.targetId === to.id && load.contract)
+      pending[load.contract.item] += load.contract.quantity
   return pending
 }
 

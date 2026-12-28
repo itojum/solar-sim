@@ -1,5 +1,5 @@
 import { isLocal, type Route } from '../orbit'
-import { onSurface } from './baseIndex'
+import { baseIndex, onSurface } from './baseIndex'
 import { empty, resources, YEAR } from './core'
 import { productSize } from './freighter'
 import {
@@ -69,6 +69,8 @@ function quote(
   b: Port,
   c: Contract,
   start: number,
+  latest: number,
+  route?: Route,
 ): Leg | undefined {
   const q = c.quantity,
     i = c.item
@@ -89,8 +91,9 @@ function quote(
   }
   if (!a.parked?.length) return
   const f = w.factions[a.ownerId]
-  const r = transfer({ day: start }, a.bodyId, b.bodyId, localFaction(a, f))
-  if (!r) return
+  const r =
+    route ?? transfer({ day: start }, a.bodyId, b.bodyId, localFaction(a, f))
+  if (!r || r.arrive > latest) return
   const p = roundTrip(w, a, b, r, productSize(i, q))
   if (!p || !canLoad(a, empty(), p.cost, 0.22)) return
   let expenses = p.crewCr + p.depotCr,
@@ -159,6 +162,7 @@ export function connection(
   direct: Route,
   plan: FreightPlan,
   risk: number,
+  accepts?: (arrival: number) => boolean,
 ) {
   // Basic stores have their own trade path and cannot be debited as
   // plant stock independently of the fuel and supplies loaded below.
@@ -176,37 +180,45 @@ export function connection(
       : direct.arrive
   const accepted = retention(c.item, direct.arrive - direct.depart)
   const invoice = c.quantity * c.unitPrice
-  const backhaul = competing(w, b.id, plan.returnRoute.depart, a.id)
-  const candidates: Port[] = []
-  for (const key in w.bases) {
-    const h = w.bases[key]
-    if (
-      h === a ||
-      h === b ||
-      !open(h) ||
-      handlingRoom(w, h) < 2 ||
-      (!road(h, b) && !h.parked?.length)
-    )
+  let backhaul: number | undefined
+  const candidates: { hub: Port; room: number }[] = []
+  for (const h of baseIndex(w).all) {
+    if (h === a || h === b || !open(h) || (!road(h, b) && !h.parked?.length))
       continue
     if (!isLocal(a.bodyId, h.bodyId) && !isLocal(h.bodyId, b.bodyId)) continue
+    const room = handlingRoom(w, h)
+    if (room < 2) continue
     if (
       !canTrade(w, a.ownerId, h.ownerId) ||
       !canTrade(w, h.ownerId, b.ownerId)
     )
       continue
-    candidates.push(h)
+    candidates.push({ hub: h, room })
   }
-  candidates.sort((x, y) => handlingRoom(w, y) - handlingRoom(w, x))
+  candidates.sort((x, y) => y.room - x.room)
   let best: Alternative | undefined
-  for (const h of candidates.slice(0, 6)) {
-    const first = quote(w, a, h, c, w.day)
-    if (!first || first.arrival >= due) continue
+  for (const { hub: h } of candidates.slice(0, 6)) {
+    const finalRoad = road(h, b)
+    // The same surface destination has the same orbital transfer. Switching
+    // to a faster drive only for transshipment creates a fictitious saving.
+    // A loaded flight needs a day to turn around and at least one to return.
+    const latest = finalRoad ? due : Math.min(due, w.day + 28)
+    const first = quote(
+      w,
+      a,
+      h,
+      c,
+      w.day,
+      latest - 2,
+      finalRoad ? direct : undefined,
+    )
+    if (!first || first.arrival + 2 > latest) continue
     if (
       first.flight &&
       first.flight.plan.returnRoute.arrive > plan.returnRoute.arrive
     )
       continue
-    const second = quote(w, h, b, c, first.arrival + 1)
+    const second = quote(w, h, b, c, first.arrival + 1, latest)
     if (!second || second.arrival > due) continue
     const ship = second.flight?.plan
     if (ship && ship.returnRoute.arrive > w.day + 30) continue
@@ -228,6 +240,8 @@ export function connection(
       fee +
       ((c.goodsCr ?? c.procurement) * 0.06 * (second.arrival - w.day)) / YEAR
     if (cost >= c.cost) continue
+    if (accepts && !accepts(second.arrival)) continue
+    backhaul ??= competing(w, b.id, plan.returnRoute.depart, a.id)
     const opportunity =
       backhaul + (ship ? competing(w, h.id, ship.returnRoute.arrive) : 0)
     const gain =
