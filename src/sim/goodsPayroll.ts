@@ -47,7 +47,7 @@ function paySite(
 ) {
   const p = b.plots?.[name]
   if (!p || p.item < 0 || p.lots.length < 2) {
-    if (p && p.item >= 0 && p.lots.length === 1) delete p.lots[0].employer
+    if (p && p.item >= 0 && p.lots.length === 1) p.lots[0].employer = undefined
     x.disbursed = x.payroll ?? 0
     settleCash(b, x, collected, plan, joint, market)
     return

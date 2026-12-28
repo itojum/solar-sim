@@ -20,8 +20,13 @@ export function trackEntry(p: Workshop, day: number) {
   }
   let t = p.track
   if (t?.last === day) return
-  if (!t || t.last + 30 !== day)
-    t = p.track = { last: day, months: 0, profit: 0, years: [] }
+  if (!t || t.last + 30 !== day) {
+    t = p.track = {
+      last: day, months: 0, profit: NaN, years: [],
+      turnover: NaN, annualSales: undefined,
+    }
+    t.profit = 0
+  }
   // A legacy partial block has no sales history. Wait for the next
   // complete block instead of reconstructing it from current revenue.
   if (!t.months) t.turnover = 0

@@ -54,13 +54,49 @@ export function deoptCounts(log, periods) {
   })
 }
 
+// Keep the compiler's own phase times separate from the measured CPU time.
+// The same source can be optimized again after a bailout or via OSR.
+export function compilationCosts(log) {
+  const costs = new Map()
+  for (const line of log.split(/\r?\n/)) {
+    const match = line.match(/^\[completed compiling \S+ <JSFunction ([\w$]+) \(sfi = .*?\(target TURBOFAN_JS\).*? took ([\d.]+), ([\d.]+), ([\d.]+) ms\]$/)
+    if (!match) continue
+    const [, name, prepare, compile, finish] = match
+    const row = costs.get(name) ?? { count: 0, ms: 0 }
+    row.count++
+    row.ms += Number(prepare) + Number(compile) + Number(finish)
+    costs.set(name, row)
+  }
+  return costs
+}
+
+function compilationReport(costs) {
+  const [base, head] = costs
+  const names = [...new Set([...base.keys(), ...head.keys()])]
+  const peak = (key) => Math.max(base.get(key)?.ms ?? 0, head.get(key)?.ms ?? 0)
+  const cell = (row) => row ? Math.round(row.ms) + ' ms（' + row.count + '回）' : '—'
+  return [
+    '',
+    '### TurboFanのコンパイル時間（予熱と全シードの診断合計）',
+    '',
+    '| 関数名 | 比較元 | 変更後 |',
+    '|---|---:|---:|',
+    ...names.sort((a, b) => peak(b) - peak(a)).slice(0, 10)
+      .map((key) => '| ' + key + ' | ' + cell(base.get(key)) + ' | ' + cell(head.get(key)) + ' |'),
+    '',
+    'V8が報告した3工程の合計。初回と再コンパイルを含み、同名関数は合算。計測本体のCPU時間とは別の参考値。',
+  ]
+}
+
 export function deoptReport(seeds, bundles, warmup, days) {
   const labels = ['予熱', ...seeds]
+  const costs = []
   const [base, head] = bundles.map((bundle) => {
     const log = execFileSync(process.execPath, [
-      '--single-threaded', '--trace-deopt', '--trace-generalization', '--input-type=module', '-e',
+      '--single-threaded', '--trace-opt', '--trace-deopt', '--trace-generalization', '--input-type=module', '-e',
       replay, pathToFileURL(bundle).href, String(warmup), String(days), ...seeds.map(String),
     ], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
+    costs.push(compilationCosts(log))
     return deoptCounts(log, labels.length)
   })
   const rows = labels.map((label, i) => {
@@ -82,5 +118,6 @@ export function deoptReport(seeds, bundles, warmup, days) {
     ...rows,
     '',
     '小数欄は直前に連続した無効化の件数。因果関係は別途確認する。診断はCPU時間に含めず、記録件数から短縮率は推定しない。',
+    ...compilationReport(costs),
   ].join('\n')
 }

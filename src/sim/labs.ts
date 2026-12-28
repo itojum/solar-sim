@@ -1,3 +1,4 @@
+import { academyFields } from './shapes'
 import { workplaces } from './workplaces'
 import { boardPension, landPension } from './pension'
 import { trainingThresholds } from '../data/technology'
@@ -65,6 +66,7 @@ export function initializeAcademy(b: Base) {
     spent: 0,
     uptime: b.stock.energy ? 1 : 0,
     training: 0,
+    ...academyFields,
   }
   a.education = education(a)
   a.power *= a.uptime

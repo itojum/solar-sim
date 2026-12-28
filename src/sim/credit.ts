@@ -1163,7 +1163,7 @@ function commitExpansion(w: World, project: Proposal, sponsor?: Saver) {
   }
   lend(f, principal)
   bank.investment += amount
-  bank.book.push({
+  const expansionLoan: Loan = {
     name: target,
     base: b.id,
     principal,
@@ -1171,12 +1171,14 @@ function commitExpansion(w: World, project: Proposal, sponsor?: Saver) {
     rate: bank.rate,
     missed: 0,
     age: 0,
-    stake,
+    stake: NaN,
     foreign,
     site: sponsor?.site,
     participants,
     group: sponsor?.index,
-  })
+  }
+  expansionLoan.stake = stake
+  bank.book.push(expansionLoan)
   funded.add(target)
   // A household sponsor already covers the entire eligible shortfall.
   if (!foreign && shortfall > 0) {

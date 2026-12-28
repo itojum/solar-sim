@@ -54,6 +54,14 @@ export function outline(
   const id = 'b' + Object.keys(w.bases).length
   const index = Number(id.slice(1))
   const city = typeof site === 'string' ? undefined : site
+  const facilities: Base['facilities'] = []
+  for (let i = 0; i < resources.length; i++) {
+    const r = resources[i]
+    facilities.push({
+      type: unmanned ? miningFacilities[i] : data.resources[r].facility,
+      level: kind === 'city' ? (r === city?.specialty ? 5 : 3) : 1,
+    })
+  }
   const b = layOutBase({
     id,
     escapeSeats: kind === 'colony' ? population : undefined,
@@ -91,10 +99,7 @@ export function outline(
         : kind === 'station'
           ? Math.max(40, population)
           : starterCapacity(bodyId, population),
-    facilities: resources.map((r, i) => ({
-      type: unmanned ? miningFacilities[i] : data.resources[r].facility,
-      level: kind === 'city' ? (r === city?.specialty ? 5 : 3) : 1,
-    })),
+    facilities,
   })
   if (!unmanned) b.habitat = { type: dome, level: kind === 'city' ? 3 : 1 }
   if (kind === 'colony') equipColony(b, foundingTech ?? owner.tech)

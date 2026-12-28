@@ -681,41 +681,7 @@ function prepareOffers(
     const visits = service ? serviceWork(b, name, reference, hours) : undefined
     if (visits && tools > 1) x.wage = Math.min(x.wage, visits.wageBudget)
     const tasks = name === 'オフィス' ? officeWork(b, reference, hours) : visits
-    if (tasks && tasks.demand > 0 && x.state === '休止') {
-      x.state = '稼働'
-      x.rate = 1
-    }
-    if (!force || x.state === '閉鎖') x.jobs = 0
-    else if (school) x.jobs = academicVacancies(b.academy!, name, x.wage)
-    else if (tasks) {
-      // Service output per worker already includes last period's robots.
-      const posts =
-        Math.round(tasks.demand / tasks.output) / (1 - (x.robots?.share ?? 0))
-      if (x.robots) x.robots.share = robotShare(b, name, x, posts)
-      x.jobs = Math.round(posts * (1 - (x.robots?.share ?? 0)))
-    } else {
-      // Expanded lines share crews. Capacity still scales with all lines.
-      const posts =
-        ((vacancies(b, name) * 40) / hours) * Math.sqrt(plantLines(b, x))
-      const installedLevel = name === '商社' ? 1 : level
-      if (x.robots)
-        x.robots.share = robotShare(
-          b,
-          name,
-          x,
-          posts * (1 - automationRate(name, installedLevel)),
-        )
-      const automated = automationRate(name, installedLevel, x.robots?.share)
-      x.jobs = Math.max(1, Math.round(posts * (1 - automated)))
-    }
-    x.openings =
-      x.state === '休止'
-        ? 0
-        : school
-          ? x.jobs
-          : !x.rate
-            ? 0
-            : Math.ceil(x.jobs * x.rate)
+    x.openings = planPositions(b, name, x, hours, force, level, school, tasks)
     const plot = b.plots?.[name]
     const contracted = service && plot?.item === -1
     if (!school && prior > 0 && x.openings > 0)
@@ -799,6 +765,49 @@ function prepareOffers(
   }
   bids.length = count
   return { bids, credentialed, retained: kept }
+}
+
+// Compute vacancies at the newly quoted wage before applying retention.
+function planPositions(
+  b: Base,
+  name: string,
+  x: Business,
+  hours: number,
+  force: number,
+  level: number,
+  school: boolean,
+  tasks?: { demand: number; output: number },
+) {
+  if (tasks && tasks.demand > 0 && x.state === '休止') {
+    x.state = '稼働'
+    x.rate = 1
+  }
+  if (!force || x.state === '閉鎖') x.jobs = 0
+  else if (school) x.jobs = academicVacancies(b.academy!, name, x.wage!)
+  else if (tasks) {
+    // Service output per worker already includes last period's robots.
+    const posts =
+      Math.round(tasks.demand / tasks.output) / (1 - (x.robots?.share ?? 0))
+    if (x.robots) x.robots.share = robotShare(b, name, x, posts)
+    x.jobs = Math.round(posts * (1 - (x.robots?.share ?? 0)))
+  } else {
+    // Expanded lines share crews. Capacity still scales with all lines.
+    const posts =
+      ((vacancies(b, name) * 40) / hours) * Math.sqrt(plantLines(b, x))
+    const installedLevel = name === '商社' ? 1 : level
+    if (x.robots)
+      x.robots.share = robotShare(
+        b,
+        name,
+        x,
+        posts * (1 - automationRate(name, installedLevel)),
+      )
+    const automated = automationRate(name, installedLevel, x.robots?.share)
+    x.jobs = Math.max(1, Math.round(posts * (1 - automated)))
+  }
+  if (x.state === '休止') return 0
+  if (school) return x.jobs
+  return x.rate ? Math.ceil(x.jobs * x.rate) : 0
 }
 
 function settleOffers(

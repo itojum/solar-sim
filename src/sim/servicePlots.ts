@@ -3,6 +3,7 @@ import { settleCash, repayArrears, dischargeWages } from './business'
 import { dispute } from './employment'
 import { services, type Service } from './services'
 import type { Base, Business, World } from './types'
+import { cooperative } from './plotRecords'
 import type { Lot, Workshop } from './plots'
 
 // These are subledgers: x.reserves and x.arrears already include their sums.
@@ -247,14 +248,7 @@ export function closeServicePlots(w: World) {
       const m = b.serviceMarket[name],
         x = b.businesses[name]
       if (!x || !m || !x.capacity) continue
-      const p: Workshop = (plots[name] ??= {
-        item: -1,
-        active: 1,
-        lots: [{ owner: '', units: 10, made: 0, sales: 0, result: 0 }],
-        book: 0,
-        streak: 0,
-        pledged: 0,
-      })
+      const p: Workshop = (plots[name] ??= cooperative(-1))
       if (p.last === w.day) continue
       p.last = w.day
       // The service capacity buffer represents five closings of orders or
@@ -270,7 +264,7 @@ export function closeServicePlots(w: World) {
           : 0
       if (p.lots.length === 1) {
         const l: Operator = p.lots[0]
-        delete l.employer
+        l.employer = undefined
         l.made =
           m.served - m.remoteIn + m.remoteOut + (m.clients?.supplied ?? 0)
         l.sales = x.revenue ?? 0
@@ -279,7 +273,7 @@ export function closeServicePlots(w: World) {
       if (x.state === '閉鎖')
         for (const l of p.lots as Operator[]) {
           l.made = l.sales = l.result = 0
-          delete l.employer
+          l.employer = undefined
         }
       if (p.streak || p.track) trackEntry(p, w.day)
     }

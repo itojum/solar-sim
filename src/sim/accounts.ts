@@ -877,6 +877,19 @@ export function closeAccounts(w: World) {
       aggregate.gdp += a.gdp
     }
   }
+  postReceipts(w, w.bodyAccounts)
+  reconcile(w, prices, indices)
+  bookMargins(w, prices, indices)
+  linkYear(w)
+  postCpi(w, indices)
+  collectTradePeriod(w)
+  traceOrigins(w)
+  w.unposted = []
+}
+
+// The mix of trading bodies changes as ports open. Keep these dynamic
+// lookups separate from the production and consumption totals above.
+function postReceipts(w: World, bodies: NonNullable<World['bodyAccounts']>) {
   const receipts = w.unposted ?? []
   for (let i = 0; i < receipts.length; i++) {
     const d = receipts[i]
@@ -887,27 +900,21 @@ export function closeAccounts(w: World) {
       const fee = d.haulage.amount * annual
       w.factions[d.haulage.owner].accounts!.profit += fee
       to.accounts!.profit += fee
-      w.bodyAccounts[to.bodyId].profit += fee
+      bodies[to.bodyId].profit += fee
     }
     const profit = d.profit * annual
     postSale(from.accounts!, d, value, profit)
     postSale(w.factions[d.seller].accounts!, d, value, profit)
-    postSale(w.bodyAccounts[from.bodyId], d, value, profit)
+    postSale(bodies[from.bodyId], d, value, profit)
     if (d.seller !== d.buyer) {
       const duty = d.tariff * annual
       postImport(to.accounts!, d.item, value, duty)
       postImport(w.factions[d.buyer].accounts!, d.item, value, duty)
-      postImport(w.bodyAccounts[to.bodyId], d.item, value, duty)
+      postImport(bodies[to.bodyId], d.item, value, duty)
     }
   }
-  reconcile(w, prices, indices)
-  bookMargins(w, prices, indices)
-  linkYear(w)
-  postCpi(w, indices)
-  collectTradePeriod(w)
-  traceOrigins(w)
-  w.unposted = []
 }
+
 export function gdpSnapshot(w: World, key: 'gdp' | 'real' = 'gdp') {
   if (w.accountsDay === undefined) return
   const nation: Record<string, number> = {},

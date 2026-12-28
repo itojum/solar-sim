@@ -1,3 +1,4 @@
+import { numericRow } from './numericRows'
 import { products } from './products'
 import type { Base, World } from './types'
 
@@ -103,15 +104,12 @@ export function departureMix(b: Base, item: number): Mix | undefined {
   return shares(pool)
 }
 
-// Called once per closing, before the invoices of the period are cleared.
-// Goods of one kind mix in the store: what was there, what the base made and
-// what arrived. Deliveries carry the mix of the port that sent them, so a
-// reseller does not count as the producer.
-export function traceOrigins(w: World) {
-  type Store = {
-    plant: NonNullable<Base['plant']>
-    opening: (Mix | undefined)[]
-  }
+type Store = {
+  plant: NonNullable<Base['plant']>
+  opening: (Mix | undefined)[]
+}
+
+function openingStores(w: World) {
   const stores = new Map<string, Store>()
   for (const id in w.bases) {
     const b = w.bases[id],
@@ -134,7 +132,10 @@ export function traceOrigins(w: World) {
     }
     stores.set(id, { plant: p, opening })
   }
+  return stores
+}
 
+function distributeLots(w: World, stores: Map<string, Store>) {
   // Freeze only the dispatched quantities. All sales see opening stock,
   // even when the very same item also arrives earlier in the journal.
   const arrivals: Store[] = []
@@ -164,6 +165,15 @@ export function traceOrigins(w: World) {
     const id = makers[j]
     pool[id] = (pool[id] ?? 0) + volumes[j]
   }
+}
+
+// Called once per closing, before the invoices of the period are cleared.
+// Goods of one kind mix in the store: what was there, what the base made and
+// what arrived. Deliveries carry the mix of the port that sent them, so a
+// reseller does not count as the producer.
+export function traceOrigins(w: World) {
+  const stores = openingStores(w)
+  distributeLots(w, stores)
   for (const { plant, opening } of stores.values()) {
     const last = plant.origins?.mix
     const mix: Mix[] = []
@@ -171,7 +181,9 @@ export function traceOrigins(w: World) {
       const pool = opening[i]
       mix.push(pool ? shares(pool) : (last?.[i] ?? {}))
     }
-    plant.origins = { stock: plant.stock.map((n) => Math.max(0, n)), mix }
+    const stock = numericRow(plant.stock.length)
+    for (let i = 0; i < stock.length; i++) stock[i] = Math.max(0, plant.stock[i])
+    plant.origins = { stock, mix }
   }
 }
 

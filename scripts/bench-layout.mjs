@@ -10,6 +10,19 @@ export function orderedLayout(world) {
   const bases = { ...world.bases }
   for (const [id, b] of Object.entries(world.bases)) {
     const site = ordered(b)
+    if (b.plots) {
+      site.plots = { ...b.plots }
+      for (const [name, plot] of Object.entries(b.plots)) {
+        const row = ordered(plot)
+        row.lots = plot.lots.map(ordered)
+        site.plots[name] = row
+      }
+    }
+    if (b.academy) site.academy = ordered(b.academy)
+    if (b.households) {
+      site.households = ordered(b.households)
+      site.households.groups = b.households.groups.map(ordered)
+    }
     if (b.plant) site.plant = ordered(b.plant)
     if (b.demography) site.demography = ordered(b.demography)
     if (b.institutions) site.institutions = ordered(b.institutions)
@@ -30,7 +43,7 @@ export function orderedLayout(world) {
     if (f.knowledge) nation.knowledge = ordered(f.knowledge)
     factions[id] = nation
   }
-  const copy = { ...world, bases, factions }
+  const copy = { ...ordered(world), bases, factions }
   if (world.agreements) {
     copy.agreements = { ...world.agreements }
     for (const [route, contract] of Object.entries(world.agreements))

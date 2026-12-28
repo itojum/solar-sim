@@ -1,3 +1,5 @@
+import { newLot, cooperative } from './plotRecords'
+export { cooperative } from './plotRecords'
 import { trackEntry } from './entry'
 import { factoryItems, firstPlant, facilityName } from './factories'
 import type { Base, Business, World } from './types'
@@ -44,7 +46,7 @@ export function splitLot(p: Workshop, from: string, to: string, units: number) {
     return false
   let buyer = p.lots.find((x) => x.owner === to)
   if (!buyer) {
-    buyer = { owner: to, units: 0, made: 0, sales: 0, result: 0 }
+    buyer = newLot(to, 0)
     p.lots.push(buyer)
   }
   seller.units -= units
@@ -64,7 +66,7 @@ export function refreshCapacity(p: Workshop, x?: Business) {
     if (extra)
       l.weight =
         ((scale - extra) * l.units + 10 * (l.equipment?.lines ?? 0)) / scale
-    else if (l.weight !== undefined) delete l.weight
+    else if (l.weight !== undefined) l.weight = undefined
     if (!l.stopped) live += l.weight ?? l.units
   }
   p.active = live / 10
@@ -145,22 +147,12 @@ function allocateOutput(p: Workshop, b: Base, x: Business) {
     left -= n
   }
 }
-export function cooperative(item: number): Workshop {
-  return {
-    item,
-    active: 1,
-    lots: [{ owner: '', units: 10, made: 0, sales: 0, result: 0 }],
-    streak: 0,
-    pledged: 0,
-    book: 0,
-  }
-}
 export function closePlots(w: World) {
   for (const id in w.bases) {
     const b = w.bases[id]
     for (const key in b.plots) {
       b.plots[key].pledged = 0
-      if (b.plots[key].sharedBridge) delete b.plots[key].sharedBridge
+      if (b.plots[key].sharedBridge) b.plots[key].sharedBridge = undefined
     }
     if (!b.businesses || !b.plant || b.status === 'abandoned') continue
     const lines = b.factories

@@ -1,3 +1,4 @@
+import { cooperative, newLot } from './plotRecords'
 import { closeOccupations } from './occupations'
 import type { Equipment } from './methods'
 import { invalidateBases } from './baseIndex'
@@ -366,7 +367,7 @@ export function layOutPlant(x: Plant): Plant {
 
 export function layOutBusiness(x: Business): Business {
   const full: Full<Business> = {
-    serviceOffer: x.serviceOffer,
+    serviceOffer: NaN,
     clientCost: x.clientCost,
     serviceCoverage: x.serviceCoverage,
     state: x.state,
@@ -433,6 +434,7 @@ export function layOutBusiness(x: Business): Business {
     closedDay: x.closedDay,
     converted: x.converted,
   }
+  full.serviceOffer = x.serviceOffer
   return full
 }
 
@@ -532,7 +534,100 @@ function relay<T extends object>(
   for (const name in book)
     book[name] = Object.assign(lay(book[name]), book[name])
 }
+export const worldLedgers = {
+  markets: undefined,
+  tradeRecord: undefined,
+  cpiBase: undefined,
+  usdPerCr: undefined,
+  basePrices: undefined,
+  serviceBasePrices: undefined,
+  accountsDay: undefined,
+  bodyAccounts: undefined,
+  freightHistory: undefined,
+  ground: undefined,
+  chain: undefined,
+  unposted: undefined,
+  companyDay: undefined,
+  regionalPolicy: undefined,
+  treatyDay: undefined,
+  treaties: undefined,
+  deals: undefined,
+  agreements: undefined,
+  external: undefined,
+  resale: undefined,
+  lines: undefined,
+  hearings: undefined,
+  transshipments: undefined,
+  companies: undefined,
+  nextCompany: undefined,
+  quays: undefined,
+  transactions: undefined,
+  lastMile: undefined,
+  priority: undefined,
+  orbitCompanies: undefined,
+  companyPriority: undefined,
+  sectorRates: undefined,
+  postwar: undefined,
+} satisfies Partial<World>
+
+export const academyFields = {
+  active: undefined,
+  professionalStudy: undefined,
+  apprenticeship: undefined,
+  scienceSeats: undefined,
+  engineeringSeats: undefined,
+  retraining: undefined,
+  archive: undefined,
+} satisfies Partial<import('./labs').Academy>
+
+export const groupFields = {
+  durables: undefined,
+  bonds: undefined,
+  capitalIncome: undefined,
+  reserveTarget: undefined,
+  durableOrder: undefined,
+  durableBought: undefined,
+  serviceOrder: undefined,
+  leisure: undefined,
+  incomeRecord: undefined,
+  fundUnits: undefined,
+} satisfies Partial<import('./households').Household>
+
+export const householdFields = {
+  spillover: undefined,
+  retiredGoods: undefined,
+  recoveredMetal: undefined,
+  aid: undefined,
+  aspirations: undefined,
+  leisure: undefined,
+  clothingOrder: undefined,
+  preparedOrder: undefined,
+  durableOrder: undefined,
+  durableBought: undefined,
+  serviceCoverage: undefined,
+  amenities: undefined,
+  means: undefined,
+  support: undefined,
+  mortgage: undefined,
+} satisfies Partial<import('./households').Households>
+
+function restoreOptional<T extends object>(record: T, fields: Partial<T>) {
+  const saved = { ...record }
+  const keys = Object.keys(fields) as (keyof T)[]
+  for (let i = keys.length - 1; i >= 0; i--) delete record[keys[i]]
+  for (const key of keys) record[key] = saved[key]
+}
+
 export function layOutWorld(w: World) {
+  // Keep the world identity and the enumeration order inside each ledger.
+  // Reinsert the optional fields in the same slots as a new world.
+  // Only worlds that built a depot have this key, even before serialization.
+  restoreOptional(
+    w,
+    Object.hasOwn(w, 'orbitalDepots')
+      ? { ...worldLedgers, orbitalDepots: undefined }
+      : worldLedgers,
+  )
   if (w.agreements) {
     // A new ledger also invalidates any cached list of live agreements.
     w.agreements = { ...w.agreements }
@@ -549,6 +644,23 @@ export function layOutWorld(w: World) {
   relay(w.bases, layOutBase)
   for (const id in w.bases) {
     const b = w.bases[id]
+    if (b.plots) {
+      for (const name in b.plots) {
+        const p = b.plots[name]
+        const plot = Object.assign(cooperative(p.item), p)
+        plot.lots = p.lots.map((l) => Object.assign(newLot(l.owner, l.units), l))
+        b.plots[name] = plot
+      }
+    }
+    if (b.academy) {
+      restoreOptional(b.academy, academyFields)
+    }
+    if (b.households) {
+      const h = b.households
+      // Required fields precede the optional fields in each saved row.
+      restoreOptional(h, householdFields)
+      for (const group of h.groups) restoreOptional(group, groupFields)
+    }
     if (b.demography)
       b.demography = Object.assign(layOutDemography(b.demography), b.demography)
     if (b.institutions)

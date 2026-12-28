@@ -960,7 +960,7 @@ export function groundMarket(
     terms?: Agreement,
   ) {
     const mass = products[i].mass
-    const { price, days, freight, unit } = q
+    const { price, days, unit } = q
     const seller = supply.depot,
       buyer = order.depot,
       from = seller.b,
@@ -1061,6 +1061,25 @@ export function groundMarket(
     buyer.received -= amount * mass
     if (from.ownerId !== to.ownerId) seller.flow.exports[i] += amount
     if (q.order.next > 1) buyer.flow.alternate[i] += amount
+    dispatch(i, q, supply, order, amount, arrive, terms)
+    return true
+  }
+
+  // Only funded lots reach dispatch. The allocation loop can award a
+  // different physical pair than the heads used to compute the quote.
+  function dispatch(
+    i: number,
+    q: Quote,
+    supply: Supply,
+    order: Request,
+    amount: number,
+    arrive: number,
+    terms?: Agreement,
+  ) {
+    const { days, price, freight, unit } = q
+    const from = supply.depot.b,
+      buyer = order.depot,
+      to = buyer.b
     const p = from.plant
     const shipping = amount * freight
     const cost = (p.unitCost?.[i] ?? p.price[i]) * amount + shipping
@@ -1162,7 +1181,6 @@ export function groundMarket(
       hold(to, parcel, parcel.invoice)
       load.items.push(parcel)
     }
-    return true
   }
 
   function fillContracts(i: number, rows: Agreement[]) {
