@@ -1,3 +1,4 @@
+import { throughput } from './serviceMethods'
 import { systemScope, operatorPremium, toolsAt } from './workstations'
 import { officeWork } from './businessOffice'
 import { releasePlots } from './subsistence'
@@ -422,7 +423,7 @@ export function recruit(b: Base, automation: number) {
     if (!n) continue
     trained += n * (efficiencyGrade(methodAutomation(b, name, 1)) - 1)
     if (b.equipment?.[name]?.tools != null)
-      logTools += n * Math.log(toolsAt(b, name))
+      logTools += n * Math.log(toolsAt(b, name) * throughput(b, name))
     occupied += n
   }
   const adoption = trained / Math.max(1, occupied)

@@ -25,6 +25,7 @@ type Retrofit = {
   pilot: boolean
 }
 export type Equipment = {
+  procedures?: number
   tools?: ToolLevel
   cluster?: number
   levels: Levels

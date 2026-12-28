@@ -1,3 +1,4 @@
+import { learnProcedures, throughput } from './serviceMethods'
 import { systemScope, operatorPremium, toolsAt } from './workstations'
 import { serviceProductivity } from './serviceProductivity'
 import { localClients, remoteClients, type ClientFlow } from './clientServices'
@@ -253,7 +254,8 @@ function visits(b: Base, name: Service, quality: number, hours: number) {
     name === '医療' || name === '介護' ? 'medicine' : 'navigation'
   const skill = (b.equipment?.[name]?.levels[specialist] ?? 1) - 1
   return (
-    (Math.min(1, toolsAt(b, name)) *
+    (throughput(b, name) *
+      Math.min(1, toolsAt(b, name)) *
       serviceProductivity(
         b.businesses?.[name]?.serviceCoverage,
         b.equipment?.[name]?.tools,
@@ -520,6 +522,12 @@ export function reviewServices(b: Base, planned = false) {
     payLocals(b, supplies * revenue)
     x.profit = revenue - cost
     settleCash(b, x)
+    if (planned && m.capacity > 0)
+      learnProcedures(
+        b,
+        name,
+        (m.served - m.remoteIn + m.remoteOut) / m.capacity,
+      )
     x.losses = x.profit < 0 ? x.losses + 1 : 0
     x.rate = demand ? (x.losses >= 3 ? 0.8 : 1) : 0
     x.state = !demand ? '休止' : x.rate < 1 ? '減産' : '稼働'

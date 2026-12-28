@@ -1,0 +1,40 @@
+import type { Base } from './types'
+import { toolsAt } from './workstations'
+
+// Replication of verified procedures on installed equipment. The academy
+// has already paid for labour, power and components at this closing.
+export function learnProcedures(b: Base, name: string, load: number) {
+  const gear = b.equipment?.[name],
+    a = b.academy,
+    x = b.businesses?.[name]
+  if (
+    !gear ||
+    !a?.active ||
+    !(a.spent > 0 && a.power > 0 && a.force > 0) ||
+    !x?.workers ||
+    x.arrears ||
+    !(load > 0) ||
+    !(b.stock.energy > 0)
+  )
+    return
+  const systems = Math.min(1, Math.max(0, toolsAt(b, name) - 0.5))
+  const research = Math.min(1, a.power / (a.force * 0.005))
+  const effort =
+    systems * research * Math.min(1, load) * (b.maintenancePaid ?? 1)
+  if (!(effort > 0)) return
+  // One successful replication per 500 full lab/workplace cycles on
+  // average. Marginal applications thin as the local catalogue fills up.
+  const current = gear.procedures ?? 1
+  gear.procedures = current + current * 0.002 * effort * (1 - current / 16)
+}
+export function throughput(b: Base, name: string) {
+  const gain = (b.equipment?.[name]?.procedures ?? 1) - 1
+  if (!gain || !(b.stock.energy > 0)) return 1
+  return (
+    1 +
+    gain *
+      Math.min(1, toolsAt(b, name)) *
+      (1 - b.damage) *
+      (b.maintenancePaid ?? 1)
+  )
+}

@@ -404,6 +404,7 @@ export function layOutBusiness(x: Business): Business {
 
 export function layOutEquipment(x: Equipment): Equipment {
   const full: Full<Equipment> = {
+    procedures: x.procedures,
     levels: x.levels,
     reason: x.reason,
     samples: x.samples,
