@@ -6,7 +6,12 @@ import { lifeReserves } from '../src/sim/stability'
 import { usableCapacity } from '../src/sim/habitat'
 import type { Save } from '../src/worker/types'
 
+import { auditLosses } from '../src/sim/shortageDeaths'
+
 export function audit(save: Save, days: number) {
+  return auditLosses(() => measure(save, days))
+}
+function measure(save: Save, days: number) {
   const w = save.world
   layOutWorld(w)
   upgradeResearchSave(w, save.version)

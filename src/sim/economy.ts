@@ -1,3 +1,4 @@
+import { emergencyRate, observingLosses, allocateLosses } from './shortageDeaths'
 import { layOutBase } from './shapes'
 import { harvest } from './subsistence'
 import { batchDays, resumeBatch } from './operationBatch'
@@ -561,11 +562,15 @@ export function economy(b: Base, day: number, underAttack = false) {
     b.operationBatch = next
   } else b.operationBatch = undefined
   if (b.unmanned) return
-  const hungry =
-    clamp(dry / Math.max(1e-9, householdWater), 1) +
-    clamp(outage / Math.max(1e-9, householdEnergy), 1) +
-    clamp(famine / Math.max(1e-9, householdFood), 1) +
-    0.25 * (1 - (cycle?.oxygenCoverage ?? 1))
+  const thirst = clamp(dry / Math.max(1e-9, householdWater), 1)
+  const cold = clamp(outage / Math.max(1e-9, householdEnergy), 1)
+  const hunger = clamp(famine / Math.max(1e-9, householdFood), 1)
+  const oxygen = 0.25 * (1 - (cycle?.oxygenCoverage ?? 1))
+  const hungry = thirst + cold + hunger + oxygen
+  const provision = clamp(b.basicCoverage ?? 1, 1)
+  const emergency = hungry > 0
+    ? emergencyRate(b.kind, provision, thirst, cold, hunger, oxygen)
+    : 0
   // A deficit of parts or propellant idles industry and inflames unrest.
   // Only a deficit of basic living supplies causes direct starvation.
   // Exponential average, 30-day time scale. A new settlement starts with its observed coverage.
@@ -580,7 +585,7 @@ export function economy(b: Base, day: number, underAttack = false) {
     0,
     b.population +
       b.growth -
-      hungry * (b.kind === 'colony' ? 0.00047 : 0.00016) * b.population,
+      emergency * b.population,
   )
   if (b.operationBatch) b.operationBatch.population = b.population
   const d = b.demography
@@ -592,6 +597,19 @@ export function economy(b: Base, day: number, underAttack = false) {
     d.deaths += ordinary
     d.war += war
     d.crisis += loss - ordinary - war
+    if (observingLosses) {
+      const exposure = b.kind === 'city' ? 1 - 0.5 * provision : 1
+      allocateLosses(
+        observingLosses[b.kind],
+        ordinary,
+        war,
+        loss - ordinary - war,
+        thirst,
+        exposure * cold,
+        exposure * hunger,
+        oxygen,
+      )
+    }
   }
   // Only signal a new failure. A sustained outage must not trigger a fresh
   // schedule every day. Canned meals still count as served.
