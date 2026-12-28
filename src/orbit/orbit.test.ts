@@ -5,6 +5,8 @@ import {
   grid,
   plan,
   solveRoute,
+  shuttleRoute,
+  type Route,
   velocity,
   lambert,
   isLocal,
@@ -12,7 +14,7 @@ import {
   orbitPath,
   type Vec3,
 } from './index'
-import { kmPerSec } from './kepler'
+import { kmPerSec, orbitalRadius } from './kepler'
 
 const epoch = 9496.5
 function distance(a: Vec3, b: Vec3) {
@@ -174,6 +176,52 @@ describe('Solar transfers', () => {
       expected.arrive,
     )
     expect(plan('earth', 'mars', epoch, 12)).toEqual(expected)
+  })
+
+  it('preserves the first affordable lunar flight over overlapping search windows', () => {
+    const day = epoch + 0.25
+    const durations = [1, 2, 3, 4, 5, 6, 8, 10, 14, 20, 30, 42, 60]
+    // Reference scan keeps every row, including failed and dominated offers.
+    const columns = Array.from({ length: 66 }, (_, j) =>
+      durations.map(
+        (n) =>
+          solveRoute('earth', 'moon', day + j, n) ??
+          solveRoute('earth', 'moon', day + j, n + 1),
+      ),
+    )
+    for (const limit of [20, 1, 6, 4, 15, Infinity]) {
+      for (const shift of [0, 6, 1]) {
+        let expected: Route | null = null
+        for (const column of columns.slice(shift, shift + 60)) {
+          const route = column.find((r) => r && r.dv <= limit)
+          if (
+            route &&
+            (!expected ||
+              route.arrive < expected.arrive ||
+              (route.arrive === expected.arrive && route.dv < expected.dv))
+          )
+            expected = route
+        }
+        expect(plan('earth', 'moon', day + shift, limit)).toEqual(expected)
+      }
+    }
+  })
+
+  it('uses the parent epoch radius when screening satellite freight', () => {
+    expect(orbitalRadius('moon')).toBe(elementsAt('earth', 0).a)
+    expect(orbitalRadius('phobos')).toBe(elementsAt('mars', 0).a)
+    expect(orbitalRadius('vesta')).toBe(elementsAt('vesta', 0).a)
+    expect(orbitalRadius('sun')).toBe(0)
+  })
+
+  it('keeps shuttle vectors private across repeated launches and slot reuse', () => {
+    const day = epoch + 0.25
+    for (const t of [day, day, day + 1024, day]) {
+      const shuttle = shuttleRoute('moon', t)
+      expect(shuttle.r1).toEqual(position('moon', t))
+      expect(shuttle.v1).toEqual(velocity('moon', t))
+      shuttle.r1[0] = shuttle.v1[0] = 42
+    }
   })
 
   it('samples the launch window on an absolute-day, row-major grid', () => {
