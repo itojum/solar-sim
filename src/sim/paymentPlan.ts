@@ -32,14 +32,25 @@ export function paymentPlan(w: World) {
       (c.seller && c.seller !== b.ownerId)
     )
       return
-    entry(b, c.item, days).afloat += Math.max(0, c.goodsCr - (c.prepaid ?? 0))
+    let pledged = c.goodsCr
+    if (c.manifest)
+      for (const line of c.manifest)
+        pledged -= c.goodsCr * (line.units / c.quantity)
+    entry(b, c.item, days).afloat += Math.max(0, pledged - (c.prepaid ?? 0))
   }
+  for (const s of w.lastMile ?? [])
+    invoice(w.bases[s.originId!], s.contract!, s.route!.arrive - w.day)
   for (const id in w.ships) {
     const s = w.ships[id]
     const b = s.originId && w.bases[s.originId]
     if (!b || !s.route || !(s.route.arrive > w.day)) continue
     const days = s.route.arrive - w.day
-    if (s.contract) invoice(b, s.contract, days)
+    if (s.contract)
+      invoice(
+        b,
+        s.contract,
+        (s.contract.relay?.arrival ?? s.route.arrive) - w.day,
+      )
     for (const parcel of s.parcels ?? [])
       invoice(
         b,
@@ -76,12 +87,15 @@ export function paymentPlan(w: World) {
       a.item,
       Math.max(0, a.next - w.day) + (mineProduct(a.item) ? 0 : line.cycle / 2),
     )
+    let privateOrders = 0
+    for (const id in a.suppliers) privateOrders += a.suppliers[id].ordered
+    const share = a.ordered > 0 ? Math.max(0, 1 - privateOrders / a.ordered) : 1
     row.ordered = Math.min(
       b.supplyOrders[a.item],
-      row.ordered + (30 * a.quantity) / a.interval,
+      row.ordered + (30 * a.quantity * share) / a.interval,
     )
     row.price = Math.min(row.price, a.unitPrice)
-    if (a.deposit) row.deposit = (row.deposit ?? 0) + a.deposit
+    if (a.deposit && !a.segregated) row.deposit = (row.deposit ?? 0) + a.deposit
   }
   // A merchant inquiry has no guaranteed departure or invoice. Budget one
   // loading cycle, plus a provisional leg only for producers paid on arrival.

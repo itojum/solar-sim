@@ -785,3 +785,31 @@ it('adds multiple write-offs to the same port without clearing a living borrower
   expect(from.businesses!.製鋼所.merchantDue).toBe(3)
   expect(from.merchants).toBe(0)
 })
+
+it('holds mixed-operator deposits outside the cooperative until inspection and refunds a cancellation once', () => {
+  const { w, from, to, x, a, c, ship } = pair()
+  from.plots = {
+    製鋼所: {
+      item,
+      active: 1,
+      streak: 0,
+      book: 100,
+      pledged: 0,
+      lots: [
+        { owner: 'co0', units: 3, made: 0, sales: 0, result: 0 },
+        { owner: '', units: 7, made: 0, sales: 0, result: 0 },
+      ],
+    },
+  }
+  const before = to.merchants!
+  expect(reserveLot(w, a, 1000)).toBeGreaterThan(0)
+  expect(to.merchants).toBeCloseTo(before - a.deposit!)
+  expect(x.reserves).toBe(0)
+  expect(loadPayment(w, from, to, c, a, 1000)).toBe(true)
+  expect(x.reserves).toBe(0)
+  expect(to.merchants).toBeCloseTo(before - c.prepaid!)
+  cancelOrders(w, ship, from)
+  cancelOrders(w, ship, from)
+  expect(to.merchants).toBeCloseTo(before)
+  expect(x.reserves).toBe(0)
+})

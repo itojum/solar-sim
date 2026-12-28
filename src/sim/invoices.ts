@@ -185,6 +185,7 @@ export function settleMerchants(b: Base, f: Faction, w?: World) {
       if (!shipped[i]) continue
       sales += shipped[i] * (p.salePrice?.[i] || p.price[i])
       shipped[i] = 0
+      if (b.enterpriseStock?.direct) b.enterpriseStock.direct[i] = 0
     }
   const s = b.enterpriseStock
   if (s?.loaded || s?.landed)

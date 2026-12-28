@@ -48,6 +48,7 @@ export function withCargoAudit<T>(observer: CargoAudit, run: () => T): T {
 }
 
 type Loan = {
+  company?: string
   // For export pits, which go to the bank if the firm cannot pay.
   pit?: boolean
   // Advanced against goods at sea and repaid when the buyer pays.
@@ -135,7 +136,7 @@ export function businessDebt(bank: Bank | undefined, base: string) {
   if (!bank?.book.length) return
   const balances = new Map<string, number>()
   for (const loan of localLoans(bank, base))
-    if (loan.base === base && !loan.home && loan.balance > 0)
+    if (loan.base === base && !loan.company && !loan.home && loan.balance > 0)
       balances.set(loan.name, (balances.get(loan.name) ?? 0) + loan.balance)
   return balances
 }
@@ -449,6 +450,75 @@ function serviceFirm(x: Business, l: Loan, bank: Bank) {
     : Math.max(0, x.reserves - Math.max(buffer, protectedCash))
 }
 
+// Headquarters borrows in its own country. The bank has no recourse
+// to the workshop's payroll, other operators or customer advances.
+export function companyCredit(w: World, c: import('./companies').Company) {
+  const f = w.factions[c.country]
+  if (
+    !f?.bank ||
+    f.mergedInto ||
+    f.bank.crisis ||
+    c.closed ||
+    c.debt ||
+    c.defaulted ||
+    c.branches.some((r) => r.losses)
+  )
+    return 0
+  return Math.max(
+    0,
+    Math.min(firmLimit(f), c.capital * 0.5, (c.lastIncome ?? 0) * 6),
+  )
+}
+export function drawCompany(
+  w: World,
+  c: import('./companies').Company,
+  amount: number,
+) {
+  if (
+    !(amount > 0 && amount <= companyCredit(w, c)) ||
+    w.companies?.[c.id] !== c
+  )
+    return false
+  const f = w.factions[c.country],
+    bank = f.bank!
+  lend(f, amount)
+  bank.book.push({
+    ...contract(w.bases[c.home], bank, '本社 ' + c.id, amount),
+    company: c.id,
+    term: 12,
+  })
+  c.cash += amount
+  c.debt = amount
+  c.drawn = (c.drawn ?? 0) + amount
+  return true
+}
+function serviceCompany(w: World, bank: Bank, l: Loan) {
+  const c = w.companies?.[l.company!]
+  if (!c) {
+    bank.writeOff += l.balance
+    l.balance = 0
+    return
+  }
+  const interest = c.closed ? 0 : l.balance * l.rate * quarter
+  const due = c.closed
+    ? l.balance
+    : Math.min(l.balance, l.principal / l.term! + (l.overdue ?? 0))
+  const charge = Math.min(c.cash, interest)
+  const repaid = Math.min(due, c.cash - charge)
+  c.cash -= charge + repaid
+  bank.cash += charge + repaid
+  l.balance -= repaid
+  l.overdue = due - repaid
+  l.missed = l.overdue > 1e-9 || charge + 1e-9 < interest ? l.missed + 1 : 0
+  c.interest = (c.interest ?? 0) + charge
+  if ((c.closed || l.missed >= 4) && l.balance > 0) {
+    bank.writeOff += l.balance
+    c.defaulted = l.balance
+    l.balance = l.overdue = 0
+  }
+  c.debt = l.balance
+  c.overdue = l.overdue
+}
 function service(w: World, f: Faction, plan: ReturnType<typeof paymentPlan>) {
   const bank = f.bank!
   const capital = bank.equity
@@ -458,6 +528,14 @@ function service(w: World, f: Faction, plan: ReturnType<typeof paymentPlan>) {
     const b = w.bases[l.base],
       x = b?.businesses?.[l.name]
     l.age++
+    if (l.company) {
+      serviceCompany(w, bank, l)
+      if (l.balance > 0) {
+        bank.loans += l.balance
+        bank.book[count++] = l
+      }
+      continue
+    }
     if (l.merchant !== undefined) {
       let protectedBalance = l.merchant
       if (l.imports) {
