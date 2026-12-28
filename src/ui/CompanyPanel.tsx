@@ -64,6 +64,10 @@ export function CompanyPanel({
                   </p>
                 )}
                 <p>
+                  本社借入 {cr(f.debt ?? 0)} ／ 延滞元本 {cr(f.overdue ?? 0)} ／
+                  累計利息 {cr(f.interest ?? 0)} ／ 貸倒 {cr(f.defaulted ?? 0)}
+                </p>
+                <p>
                   本社資金 {cr(f.cash)} ・ 累計投資 {cr(f.invested)} ・ 純回収{' '}
                   {cr(f.received)} ・ 管理費 {cr(f.fees)} ・ 組合還元{' '}
                   {cr(f.distributed ?? 0)}
