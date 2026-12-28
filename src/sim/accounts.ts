@@ -433,6 +433,10 @@ function accumulate(
 }
 export function productionMonth(w: World, cycle = 1, rehearsal = false) {
   withLoanIndex(() => produce(w, cycle, rehearsal), w)
+  if (w.day === START_DAY + 30 && !rehearsal)
+    for (const b of Object.values(w.bases))
+      for (const name in b.businesses)
+        b.businesses[name].openingSales = undefined
 }
 function produce(w: World, cycle: number, rehearsal: boolean) {
   fundAcademies(w)

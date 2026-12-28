@@ -123,6 +123,7 @@ export type Business = {
   capitalBase?: number
   originalBase?: number
   earningsTrend?: number
+  openingSales?: number
   turnoverTrend?: number
   // Physical units per closing, kept with the equipment during a shutdown.
   recentOutput?: number
