@@ -1,3 +1,4 @@
+import { householdIndex } from '../src/sim/householdIndex.ts'
 import { orbitStats } from './orbit-stats.mjs'
 // Read just the three world totals at a closing. No history or trade scan.
 function closingValues(world) {
@@ -44,6 +45,8 @@ function add(sum, values) {
 export function closingStats(origin) {
   // Each demographic closing appends a fresh row. A dormant site can
   // retain its previous row across multiple world closings.
+  const first = [],
+    last = []
   const seen = new WeakSet()
   const flows = {}
   const sum = totals(),
@@ -76,12 +79,35 @@ export function closingStats(origin) {
         f.outgoing += row[5]
       }
       const values = closingValues(world)
+      const prices = householdIndex(world)
+      if (prices) {
+        const row = { day, real: values.realGdp, ...prices }
+        if (first.length < 12) first.push(row)
+        last.push(row)
+        if (last.length > 12) last.shift()
+      }
       startDay ??= day
       endDay = day
       count++
       add(sum, values)
       recent.push({ day, values })
       if (recent.length > 12) recent.shift()
+    },
+    growth() {
+      if (first.length < 12 || last[0].day <= first[11].day) return
+      const years = (last[0].day - first[0].day) / 365.2425
+      const result = { years }
+      for (const k of ['real', 'goods', 'broad']) {
+        const average = (rows) => rows.reduce((s, r) => s + r[k], 0) / 12
+        const start = average(first),
+          end = average(last)
+        result[k] = {
+          start,
+          end,
+          rate: 100 * ((end / start) ** (1 / years) - 1),
+        }
+      }
+      return result
     },
     flows() {
       return structuredClone(flows)
@@ -330,6 +356,15 @@ export function statisticsReport(seed, base, head) {
           a.year +
           ' ' +
           JSON.stringify({ base: a.orbit ?? null, head: b.orbit ?? null }),
+      ),
+    ...pairs
+      .filter(([, b]) => b.growth)
+      .map(
+        ([a, b]) =>
+          'Growth ' +
+          b.year +
+          ' ' +
+          JSON.stringify({ base: a.growth, head: b.growth }),
       ),
     trend(metrics.slice(0, 6)),
     trend(metrics.slice(6, 12)),

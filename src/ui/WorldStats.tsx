@@ -1,3 +1,4 @@
+import { householdIndex } from '../sim/householdIndex'
 import { OutputHistory } from './OutputHistory'
 import { GdpGap } from './GdpGap'
 import { techLimits, techTotal } from './techLimits'
@@ -675,6 +676,11 @@ function Overview(props: View & { charts: boolean }) {
               <span>消費者物価指数（CPI）</span>
               <b>{compact(now.cpi)}</b>
               <small>2026年の地球＝100</small>
+            </div>
+            <div>
+              <span>総合家計物価（試算）</span>
+              <b>{compact(householdIndex(w, off)?.broad ?? null)}</b>
+              <small>財40%・サービス40%・家賃20% ／ 現在</small>
             </div>
             <div>
               <span>GDPデフレーター</span>
