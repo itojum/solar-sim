@@ -1,3 +1,4 @@
+import { numericRow } from './numericRows'
 import {
   workshop,
   loadOwners,
@@ -28,7 +29,7 @@ export type EnterpriseStock = {
   transit?: number[]
   transitValue?: number[]
 }
-const row = () => Array<number>(40).fill(0)
+const row = () => numericRow(40)
 
 // Goods leave the port with the ship but are paid for at the other end.
 export function consign(b: Base, i: number, quantity: number) {
@@ -138,12 +139,24 @@ function output(n: number) {
 // Record the cost of the actual deliveries, not the value of this month's
 // output. Intermediate withdrawals and sales to exporters are deliveries too.
 type Receipts = Map<Base, number>
-export function sellOutput(b: Base, name: string, items: readonly number[]) {
-  const branches = firmBranches(b, name)
-  if (!branches) return localOutput(b, name, items)
+export function sellOutput(
+  b: Base,
+  name: string,
+  items: readonly number[],
+  branches = firmBranches(b, name),
+) {
   // Liquidate physical inventory and cargoes at their dispatch port. Combine
   // the proceeds, never the lots or their origin and loan records.
-  const total = {
+  const total = blankSales()
+  if (!branches) localOutput(b, name, items, total)
+  else
+    for (const { site, shop } of branches)
+      localOutput(site, name, items, total, shop)
+  return total
+}
+
+function blankSales() {
+  return {
     collected: 0,
     revenue: 0,
     soldCost: 0,
@@ -153,27 +166,20 @@ export function sellOutput(b: Base, name: string, items: readonly number[]) {
     stockChange: 0,
     cost: 0,
   }
-  for (const { site, shop } of branches) {
-    const sales = localOutput(site, name, items)
-    recordSales(shop, sales)
-    if (sales.receipts)
-      (total.receipts ??= new Map()).set(site, sales.receipts.get(site)!)
-    total.collected += sales.collected
-    total.revenue += sales.revenue
-    total.soldCost += sales.soldCost
-    total.inventory += sales.inventory
-    total.transit += sales.transit
-    total.stockChange += sales.stockChange
-    total.cost += sales.cost
-  }
-  return total
 }
+type Sales = ReturnType<typeof blankSales>
 
-function localOutput(b: Base, name: string, items: readonly number[]) {
+function localOutput(
+  b: Base,
+  name: string,
+  items: readonly number[],
+  total: Sales,
+  branch?: Business,
+) {
+  const shop = branch ?? b.businesses?.[name]
   const p = b.plant!
   // Each site has one product per line. Record local production before
   // regional consolidation, so a subsidiary cannot inherit the whole group.
-  const shop = b.businesses?.[name]
   if (shop && items.length === 1 && shop.state !== '閉鎖') {
     const made = output(p.made[items[0]])
     if (made > 0)
@@ -197,7 +203,7 @@ function localOutput(b: Base, name: string, items: readonly number[]) {
     madeCost += output(p.made[i]) * (p.productionCost?.[i] ?? p.price[i])
   // Absorb actual factory wages into units made. Idle payroll remains an
   // expense if there is no output. Never count the same wages twice.
-  const wages = payrollVariance(b, name)
+  const wages = payrollVariance(b, name, shop)
   const active = madeCost > 0 && madeCost > Math.abs(wages) / Number.MAX_VALUE
   const adjustment = active ? Math.max(0, 1 + wages / madeCost) : 1
   for (const i of items) {
@@ -299,26 +305,47 @@ function localOutput(b: Base, name: string, items: readonly number[]) {
     ledger.shipped[i] = Math.max(0, ledger.shipped[i] - sold)
   }
   inventory += transit
-  return {
-    collected,
-    revenue,
-    soldCost,
-    inventory,
-    transit,
-    receipts: received > 0 ? new Map([[b, received]]) : undefined,
-    stockChange: inventory - opening,
-    cost: soldCost + writeOff + (active ? 0 : wages),
-  }
+  const stockChange = inventory - opening
+  if (received > 0) (total.receipts ??= new Map()).set(b, received)
+  // Keep branch postings independent, including their individual transit
+  // peaks. The consolidated result alone needs a receipts map.
+  if (branch)
+    postSales(branch, revenue, soldCost, inventory, stockChange, transit)
+  total.collected += collected
+  total.revenue += revenue
+  total.soldCost += soldCost
+  total.inventory += inventory
+  total.transit += transit
+  total.stockChange += stockChange
+  total.cost += soldCost + writeOff + (active ? 0 : wages)
 }
 
-export function recordSales(x: Business, sales: ReturnType<typeof sellOutput>) {
-  x.revenue = sales.revenue
-  x.soldCost = sales.soldCost
-  x.inventory = sales.inventory
-  x.stockChange = sales.stockChange
+export function recordSales(x: Business, sales: Sales) {
+  postSales(
+    x,
+    sales.revenue,
+    sales.soldCost,
+    sales.inventory,
+    sales.stockChange,
+    sales.transit,
+  )
+}
+
+function postSales(
+  x: Business,
+  revenue: number,
+  soldCost: number,
+  inventory: number,
+  stockChange: number,
+  transit: number,
+) {
+  x.revenue = revenue
+  x.soldCost = soldCost
+  x.inventory = inventory
+  x.stockChange = stockChange
   // Follows the largest cargo and forgets it over two years, so that the money
   // is not paid out in the very month a ship lands.
-  const float = Math.max(sales.transit, (x.float ?? 0) * (1 - 1 / 24))
+  const float = Math.max(transit, (x.float ?? 0) * (1 - 1 / 24))
   x.float = float > 1e-3 * (x.capacity ?? 0) ? float : undefined
 }
 

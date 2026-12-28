@@ -208,6 +208,7 @@ function remember(x: Equipment, s: Business, b: Base, name: string) {
   h[x.head + 4] = b.plant?.unitCost?.[1] ?? 2.1
   h[x.head + 5] = b.plant?.unitCost?.[2] ?? 0.55
   x.head = (x.head + 6) % 72
+  return h
 }
 function quote(
   b: Base,
@@ -215,6 +216,7 @@ function quote(
   s: Business,
   x: Equipment,
   known: Levels,
+  h: number[],
 ) {
   const groups = methodGroups(name)
   let pending = false
@@ -234,8 +236,7 @@ function quote(
     orders = 0,
     metalPrice = 0,
     powerPrice = 0
-  const h = b.methodHistory![name],
-    n = h.length / 6
+  const n = h.length / 6
   for (let i = 0; i < h.length; i += 6) {
     revenue += h[i]
     wages += h[i + 1]
@@ -342,6 +343,15 @@ function delay(b: Base, s: Business, r: Retrofit, share: number) {
   return ''
 }
 
+function fullyUpgraded(name: string, x: Equipment) {
+  // Every method group includes automation. Reject the common unfinished
+  // case without enumerating the technology group or allocating a callback.
+  if (x.levels.automation !== maxLevel('automation')) return false
+  for (const t of methodGroups(name))
+    if (t !== 'automation' && x.levels[t] !== maxLevel(t)) return false
+  return true
+}
+
 export function reviewMethods(w: World, b: Base, f: Faction) {
   reviewLocal(b, f)
   if (!f.knowledge || !b.plant || b.status === 'abandoned') return
@@ -369,21 +379,25 @@ export function reviewMethods(w: World, b: Base, f: Faction) {
     const x = (gear[name] ??= fresh(b, f))
     // Fully modern machinery cannot bid for another generation. Retire
     // its quote inputs to bound late-game save size and monthly work.
-    if (
-      !x.trial &&
-      methodGroups(name).every((t) => x.levels[t] === maxLevel(t))
-    ) {
+    if (!x.trial && fullyUpgraded(name, x)) {
       if (b.methodHistory?.[name]) delete b.methodHistory[name]
       x.samples = x.head = 0
       x.offer = undefined
       x.reason = '全方式の更新完了'
       continue
     }
-    remember(x, s, b, name)
+    const history = remember(x, s, b, name)
     let r = x.trial
     if (!r) {
       if ((phase + i++) % 3) continue
-      x.reason = quote(b, name, s, x, b.local?.levels ?? f.knowledge.levels)
+      x.reason = quote(
+        b,
+        name,
+        s,
+        x,
+        b.local?.levels ?? f.knowledge.levels,
+        history,
+      )
       if (
         !x.offer &&
         b.local &&

@@ -8,6 +8,7 @@ import {
   channels,
   relayRate,
   reserveClients,
+  reserveMonthlyClients,
   settleClients,
   localClients,
   remoteClients,
@@ -298,4 +299,27 @@ it('batches distant jobs only on active orbital links and releases unfilled tele
   settleClients(b, book)
   expect(shop.reserves).toBeCloseTo(500)
   expect(it.telemetryPaid).toBe(0)
+})
+
+it('drops old tickets when a workplace closes between monthly reservations', () => {
+  const b = createWorld(2026).bases.b0
+  const shop = b.businesses!.製鋼所
+  Object.assign(shop, {
+    state: '稼働',
+    newHire: false,
+    workers: 1,
+    payroll: 10,
+    reserves: 100,
+  })
+  b.businesses = { 製鋼所: shop }
+  const book = reserveMonthlyClients(b)!
+  expect(book.tickets).toHaveLength(1)
+  settleClients(b, book)
+  shop.state = '閉鎖'
+  const cash = shop.reserves
+  const next = reserveMonthlyClients(b)!
+  expect(next.tickets).toHaveLength(0)
+  expect(next.office).toBe(0)
+  settleClients(b, next)
+  expect(shop.reserves).toBe(cash)
 })

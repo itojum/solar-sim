@@ -94,7 +94,7 @@ import {
 } from './haul'
 import { hulls, loadRatio, maxQuantity, productSize } from './freighter'
 import { tariff } from './tariff'
-import { bookSale } from './accounts'
+import { bookSale, withDealFeed } from './accounts'
 import { empty, resources, YEAR, START_DAY } from './core'
 import { launch } from './logistics'
 import { products, retention } from './products'
@@ -183,7 +183,9 @@ export function commerce(w: World, cycle = 1) {
   reviewSupply(w)
   const ground = dueAgreements(w)
   const orders = OrderBook.begin(w)
-  const locked = withLoanIndex(() => clearMarket(w, ground, cycle, orders))
+  const locked = withDealFeed(w, () =>
+    withLoanIndex(() => clearMarket(w, ground, cycle, orders)),
+  )
   ordersByPort(w, locked)
   planFleets(w)
   return orders
@@ -547,6 +549,7 @@ function clearMarket(
   // Give the spot market its own bounded search. Successful bookings
   // still consume handling slots and are included in incoming quantities.
   searches.clear()
+  const selected: Seller[] = []
   const buyers = Array.from(reviewing)
     .filter((to) => !exhausted(to))
     .map((to) => ({
@@ -587,7 +590,7 @@ function clearMarket(
       const bid = merchant?.bid ?? row.bid(i)
       if (asks[0].ask >= bid) continue
       let candidates: Candidate[] | undefined
-      for (const quote of shortlist(asks, reviewDay, to.id)) {
+      for (const quote of shortlist(asks, reviewDay, to.id, selected)) {
         const { from, ask, surveyed } = quote
         if (ask >= bid) break
         if (

@@ -77,7 +77,7 @@ export function realPrices(w: World) {
   }
 }
 
-export function recordVolumes(w: World, b: Base) {
+export function recordVolumes(w: World, b: Base, index = consumerIndex(b)) {
   const c = chainOf(w),
     p = b.plant!
   const add = (i: number, volume: number, value: number) => {
@@ -112,7 +112,7 @@ export function recordVolumes(w: World, b: Base) {
   const x = b.infrastructure
   if (x) add(infrastructure, x.publicUnits, x.publicCost)
   const spent = b.academy?.spent ?? 0
-  add(research, (spent * 100) / (consumerIndex(b) || 100), spent)
+  add(research, (spent * 100) / (index || 100), spent)
 }
 
 // After twelve closings, move to the average prices of the year just ended.
