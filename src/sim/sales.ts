@@ -1,3 +1,10 @@
+import {
+  workshop,
+  loadOwners,
+  landOwners,
+  ownerOutput,
+  type Manifest,
+} from './ownerStock'
 import { firmBranches } from './firmBranches'
 import { payrollVariance } from './costing'
 import type { Base, Business } from './types'
@@ -24,7 +31,11 @@ const row = () => Array<number>(40).fill(0)
 
 // Goods leave the port with the ship but are paid for at the other end.
 export function consign(b: Base, i: number, quantity: number) {
-  if (b.enterpriseStock) (b.enterpriseStock.loaded ??= row())[i] += quantity
+  if (!b.enterpriseStock) return
+  const manifest = loadOwners(b, i, quantity)
+  if (manifest) for (const line of manifest) quantity -= line.units
+  ;(b.enterpriseStock.loaded ??= row())[i] += Math.max(0, quantity)
+  return manifest
 }
 // A voyage ended with this much accepted out of what was put aboard.
 export function deliver(
@@ -32,9 +43,16 @@ export function deliver(
   i: number,
   dispatched: number,
   accepted: number,
+  manifest?: Manifest,
 ) {
   const s = b.enterpriseStock
   if (!s) return
+  if (manifest) {
+    const ratio = accepted / dispatched
+    const privateUnits = landOwners(b, i, manifest, ratio)
+    dispatched = Math.max(0, dispatched - privateUnits)
+    accepted = dispatched * ratio
+  }
   ;(s.landed ??= row())[i] += dispatched
   ;(s.paid ??= row())[i] += accepted
 }
@@ -44,6 +62,8 @@ export function forfeit(b: Base, items: readonly number[]) {
   const s = b.enterpriseStock
   if (!s) return
   for (const i of items) {
+    const p = workshop(b, i)
+    if (p) for (const id in p.accounts) surrender(b, p, id)
     s.quantity[i] = s.value[i] = 0
   }
 }
@@ -192,24 +212,55 @@ function localOutput(b: Base, name: string, items: readonly number[]) {
     const prior = ledger.quantity[i]
     const cost = ledger.value[i]
     opening += cost + (ledger.transitValue?.[i] ?? 0)
-    const spoilage = Math.min(prior, p.spoiled?.[i] ?? 0)
+    const price = p.salePrice?.[i] || p.price[i]
+    let made = output(p.made[i])
+    let produced = made * (p.productionCost?.[i] ?? p.price[i]) * adjustment
+    let local = Math.max(
+      0,
+      p.used[i] - (p.spoiled?.[i] ?? 0) - (p.unpaid?.[i] ?? 0),
+    )
+    let room = p.stock[i]
+    const plots = workshop(b, i)
+    let spoilage = Math.min(prior, p.spoiled?.[i] ?? 0)
+    if (plots && plots.lots.length > 1) {
+      const o = ownerOutput(
+        plots,
+        prior,
+        made,
+        produced,
+        p.spoiled?.[i] ?? 0,
+        local + ledger.shipped[i],
+        room,
+        ledger.loaded?.[i] ?? 0,
+        price,
+      )
+      opening += o.opening
+      revenue += o.revenue
+      received += o.received
+      inventory += o.inventory
+      transit += o.transit
+      soldCost += o.soldCost
+      writeOff += o.writeOff
+      plots.ownerLoss = o.writeOff
+      spoilage = o.spoilage
+      made *= o.remaining
+      produced *= o.remaining
+      room = Math.max(0, room - o.held)
+      const here = Math.max(0, o.sold - ledger.shipped[i])
+      p.ownSales = (p.ownSales ?? 0) + here * price
+      local = Math.max(0, local - here)
+      ledger.shipped[i] = Math.max(0, ledger.shipped[i] - o.sold)
+    }
     const loss =
       prior > 0 && prior < minNormal
         ? cost
         : prior > 0
           ? (cost * spoilage) / prior
           : 0
-    const made = output(p.made[i])
     const units = output(Math.max(0, prior - spoilage + made))
-    const produced = made * (p.productionCost?.[i] ?? p.price[i]) * adjustment
     const value = cost - loss + produced
-    const price = p.salePrice?.[i] || p.price[i]
     const empty = units === 0 || units <= value / Number.MAX_VALUE
     const average = empty ? 0 : value / units
-    const local = Math.max(
-      0,
-      p.used[i] - (p.spoiled?.[i] ?? 0) - (p.unpaid?.[i] ?? 0),
-    )
     let sent = 0
     if (ledger.loaded?.[i] || ledger.landed?.[i]) {
       const spoken = Math.min(units, local + ledger.shipped[i])
@@ -228,7 +279,7 @@ function localOutput(b: Base, name: string, items: readonly number[]) {
     const sold = Math.min(units - sent, local + ledger.shipped[i])
     const held = Math.max(
       0,
-      Math.min(p.stock[i], units - sent - sold - (p.unpaid?.[i] ?? 0)),
+      Math.min(room, units - sent - sold - (p.unpaid?.[i] ?? 0)),
     )
     // Destruction and unmetered withdrawals do not earn revenue.
     writeOff += loss + Math.max(0, units - sent - sold - held) * average
@@ -265,4 +316,28 @@ export function recordSales(x: Business, sales: ReturnType<typeof sellOutput>) {
   // is not paid out in the very month a ship lands.
   const float = Math.max(sales.transit, (x.float ?? 0) * (1 - 1 / 24))
   x.float = float > 1e-3 * (x.capacity ?? 0) ? float : undefined
+}
+
+// On liquidation the cooperative acquires both goods and outstanding
+// deliveries. Old manifests fall through to its estate on arrival.
+export function surrender(b: Base, p: import('./plots').Workshop, id: string) {
+  const a = p.accounts?.[id],
+    s = b.enterpriseStock,
+    i = p.item
+  if (!a || !s) return
+  s.quantity[i] += a.stock
+  s.value[i] += a.value
+  if (a.afloat > 0) {
+    ;(s.aboard ??= row())[i] += a.afloat
+    ;(s.transit ??= row())[i] += a.afloat
+    ;(s.transitValue ??= row())[i] += a.transit
+  }
+  if (a.arrived > 0) {
+    ;(s.aboard ??= row())[i] += a.arrived
+    ;(s.transit ??= row())[i] += a.arrived
+    ;(s.transitValue ??= row())[i] += a.cost
+    deliver(b, i, a.arrived, a.accepted)
+  }
+  delete p.accounts![id]
+  if (p.lots.length === 2) delete p.accounts
 }

@@ -46,6 +46,7 @@ export type GroundFlow = {
   curtailed: number[]
 }
 type Parcel = {
+  manifest?: import('./ownerStock').Manifest
   escrow?: number
   item: number
   quantity: number
@@ -160,6 +161,8 @@ export function groundArrivals(w: World) {
           quantity,
           parcel.origins,
           parcel.resale,
+          false,
+          parcel.manifest,
         )
       acceptOrder(w, parcel, received)
     }
@@ -845,12 +848,13 @@ export function groundMarket(
           trucks.set(key, load)
           state.transit.push(load)
         }
-        consign(from, i, amount)
+        const manifestOwners = consign(from, i, amount)
         let manifest = incoming.get(to.id)
         if (!manifest)
           incoming.set(to.id, (manifest = new Float64Array(products.length)))
         manifest[i] += amount
         const parcel: Parcel = {
+          manifest: manifestOwners,
           origins,
           resale: !!order.resale,
           item: i,

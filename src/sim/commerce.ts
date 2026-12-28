@@ -91,6 +91,7 @@ import type { Base, Goods, Ship, World } from './types'
 import { voyageRisk } from './voyage'
 
 export type Contract = {
+  manifest?: import('./ownerStock').Manifest
   purchase?: {
     stored?: import('./warehouse').OreLot
     value: number
@@ -830,7 +831,7 @@ function joinVoyage(
     for (let i = 0; i < 5; i++) from.plant.stock[i] = from.stock[resources[i]]
     add(from, item, -quantity)
     shipResale(w, from, item, quantity)
-    if (!contract.purchase) consign(from, item, quantity)
+    if (!contract.purchase) contract.manifest = consign(from, item, quantity)
     h.mass = mass
     h.volume = volume
     if (ship.cost) ship.cost = combine(ship.cost, cost)
@@ -846,6 +847,7 @@ function joinVoyage(
         quantity * contract.unitPrice * retention(item, days) * (1 - risk) -
           contract.cost,
         ship.returnRoute && ship.returnRoute.arrive - r.depart,
+        contract.manifest,
       )
     if (!order.resale)
       placeOrder(
@@ -929,7 +931,7 @@ function joinSecondPort(
   for (let i = 0; i < 5; i++) from.plant.stock[i] = from.stock[resources[i]]
   add(from, item, -quantity)
   shipResale(w, from, item, quantity)
-  if (!contract.purchase) consign(from, item, quantity)
+  if (!contract.purchase) contract.manifest = consign(from, item, quantity)
   ship.freighter!.mass = mass
   ship.freighter!.volume = volume
   ship.cost = combine(ship.cost!, cost)
@@ -946,6 +948,7 @@ function joinSecondPort(
       quantity * contract.unitPrice * retention(item, days) * (1 - risk) -
         contract.cost,
       back.arrive - r.depart,
+      contract.manifest,
     )
     placeOrder(
       w,
@@ -1068,7 +1071,7 @@ function shipOrder(
   for (let i = 0; i < 5; i++) from.plant.stock[i] = from.stock[resources[i]]
   add(from, item, -quantity)
   shipResale(w, from, item, quantity)
-  if (!contract.purchase) consign(from, item, quantity)
+  if (!contract.purchase) contract.manifest = consign(from, item, quantity)
   const ship = launch(w, 'cargo', f, from, r, to.id, cost)
   ship.trade = true
   assignFreighter(ship, plan, w)
@@ -1089,6 +1092,7 @@ function shipOrder(
       quantity,
       expected,
       plan.returnRoute.arrive - r.depart,
+      contract.manifest,
     )
   if (!order.resale)
     placeOrder(
@@ -1290,7 +1294,7 @@ export function loadBackhaul(w: World, ship: Ship, batch: BackhaulBatch = {}) {
   for (let i = 0; i < 5; i++) from.plant.stock[i] = from.stock[resources[i]]
   add(from, item, -quantity)
   shipResale(w, from, item, quantity)
-  if (!contract.purchase) consign(from, item, quantity)
+  if (!contract.purchase) contract.manifest = consign(from, item, quantity)
   if (item < 5) ship.cargo[resources[item]] = quantity
   ship.freighter = { ...h, leg: 'backhaul', ...productSize(item, quantity) }
   ship.contract = contract
@@ -1399,6 +1403,7 @@ function settle(
     c.origins,
     c.resale,
     !!c.purchase,
+    c.manifest,
   )
   closePurchase(w, from, c, (from.merchants ?? 0) - prior)
 }

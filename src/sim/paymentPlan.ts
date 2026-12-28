@@ -32,7 +32,11 @@ export function paymentPlan(w: World) {
       (c.seller && c.seller !== b.ownerId)
     )
       return
-    entry(b, c.item, days).afloat += Math.max(0, c.goodsCr - (c.prepaid ?? 0))
+    let pledged = c.goodsCr
+    if (c.manifest)
+      for (const line of c.manifest)
+        pledged -= c.goodsCr * (line.units / c.quantity)
+    entry(b, c.item, days).afloat += Math.max(0, pledged - (c.prepaid ?? 0))
   }
   for (const id in w.ships) {
     const s = w.ships[id]

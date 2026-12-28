@@ -33,6 +33,14 @@ export function CompanyPanel({
               直近決算の生産 {fineAmount(l.made)} ・ 売上 {cr(l.sales)} ・ 損益{' '}
               {cr(l.result)}
             </p>
+            {p.accounts?.[l.owner] && (
+              <p>
+                自社製品在庫 {fineAmount(p.accounts[l.owner].stock)}（
+                {cr(p.accounts[l.owner].value)}） ／ 輸送中{' '}
+                {fineAmount(p.accounts[l.owner].afloat)}（
+                {cr(p.accounts[l.owner].transit)}）
+              </p>
+            )}
             {f && (
               <>
                 <p>

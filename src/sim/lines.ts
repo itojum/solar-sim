@@ -65,13 +65,16 @@ export function recordShipment(
   quantity: number,
   profit: number,
   cycle?: number,
+  manifest?: import('./ownerStock').Manifest,
 ) {
   const demand = lineDemand(b, item)
   const key = lineKey(a, b, item)
   const lines = (w.lines ??= {})
   const old = lines[key]
-  if (w.companyPriority && old && priority(w, old))
-    w.priority![old.buyer].sent += quantity
+  if (w.companyPriority && old && priority(w, old)) {
+    const award = w.priority![old.buyer]
+    award.sent += manifest?.find((m) => m.owner === award.company)?.units ?? 0
+  }
   if (!(demand > 0) || !(profit > 0)) return
   const interval = Math.max(
     30,
