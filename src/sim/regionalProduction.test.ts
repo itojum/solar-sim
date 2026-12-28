@@ -183,3 +183,19 @@ it('agrees with a new ledger every month across a blockade and reopening', () =>
     expect(JSON.stringify(normal) === JSON.stringify(fresh)).toBe(true)
   }
 })
+
+it('uses local ore work for each mine and balances shared inputs', () => {
+  const w = coldWorld(2026)
+  const [a, b] = surfaceStores(w, 'f0', 'earth')
+  a.plant!.digging = Array(15).fill(1)
+  b.plant!.digging = Array(15).fill(2)
+  const d = openDistrict([a, b])
+  d.capacity[9] = 20
+  d.output[0][9] = d.output[1][9] = 10
+  production.normalizeOre(d, 9)
+  expect(d.output[0][9]).toBeCloseTo(2 / 3)
+  expect(d.output[1][9]).toBeCloseTo(1 / 3)
+  expect(d.market.plant!.digging![9] * 15).toBeCloseTo(20)
+  expect(a.plant!.digging[9]).toBe(1)
+  expect(b.plant!.digging[9]).toBe(2)
+})

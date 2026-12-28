@@ -115,3 +115,19 @@ export function cpiSnapshot(w: World) {
   if (offEarth) values.offEarth = offEarth
   return values
 }
+
+// Audit only. Keep the allocations here out of postCpi's monthly loop.
+// A stockout leaves the posted quote in the fixed basket.
+export function consumerBreakdown(b: Base) {
+  const p = b.plant
+  if (!p?.consumerBase) return
+  const points = basket.map(([item, units]) => ({
+    item,
+    points:
+      (100 * units * p.price[item]) /
+      ((p.quality?.[item] ?? 1) * p.consumerBase!),
+    empty: p.stock[item] <= 0,
+  }))
+  const sum = points.reduce((n, row) => n + row.points, 0)
+  if (sum > 0 && Number.isFinite(sum)) return points
+}

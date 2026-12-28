@@ -774,10 +774,25 @@ export function regionalCapacity(d: District, f: Faction) {
   for (let i = 5; i < 40; i++) {
     if (!capacity[i]) continue
     d.rates[i] /= installed[i]
-    for (const share of output) share[i] /= capacity[i]
+    if (i < 15) normalizeOre(d, i)
+    else for (const share of output) share[i] /= capacity[i]
   }
 }
 
+// Capacity is measured before ore depletion. Use each pit's yield for
+// the site's output share, and their harmonic mean for the shared bill.
+export function normalizeOre(d: District, i: number) {
+  const { sites, market, output, capacity } = d
+  let actual = 0
+  for (let j = 0; j < sites.length; j++) {
+    const share = output[j]
+    share[i] /= diggingAt(sites[j], i)
+    actual += share[i]
+  }
+  if (!(actual > 0)) return
+  for (const share of output) share[i] /= actual
+  market.plant!.digging![i] = capacity[i] / actual
+}
 const exportPilot = new Float64Array(40)
 
 // After operating lines have reported their needs, quote one possible new

@@ -61,7 +61,7 @@ function newDistrict(sites: Base[]): District {
     spoiled: row(),
     halted: Array(40).fill(false),
     consumerBase: sites[0].plant!.consumerBase,
-    digging: sites[0].plant!.digging,
+    digging: sites[0].plant!.digging?.slice() ?? Array<number>(15).fill(1),
     plan: row(),
     available: row(),
     forecast: row(),
@@ -120,7 +120,7 @@ function resetPlant(p: Plant, first: Plant) {
   p.halted!.fill(false)
   p.welfare = p.rations = 0
   p.consumerBase = first.consumerBase
-  p.digging = first.digging
+  for (let i = 0; i < 15; i++) p.digging![i] = first.digging?.[i] ?? 1
   p.warrant = p.prospects = undefined
   p.quality = p.outputGrade = p.inputGrade = undefined
   p.household = p.essentialPaid = p.robotBid = undefined

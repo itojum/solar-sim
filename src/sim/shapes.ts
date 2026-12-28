@@ -551,6 +551,7 @@ export const worldLedgers = {
   accountsDay: undefined,
   bodyAccounts: undefined,
   freightHistory: undefined,
+  oreDistricts: undefined,
   ground: undefined,
   chain: undefined,
   unposted: undefined,
