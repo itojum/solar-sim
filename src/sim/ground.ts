@@ -190,6 +190,8 @@ type Depot = {
   processing?: Float64Array
   order?: Request
   offer?: Supply
+  requestBuffer?: Request
+  supplyBuffer?: Supply
   share: number
   bids: Float64Array
   available: boolean
@@ -622,6 +624,8 @@ export function groundMarket(
         order: undefined,
         offer: undefined,
         processing: undefined,
+        requestBuffer: undefined,
+        supplyBuffer: undefined,
         share: 1,
         available: canExport(w, b),
       }
@@ -681,7 +685,12 @@ export function groundMarket(
       }
   }
   const due = products.map((): Agreement[] => [])
-  for (const a of contracts) due[a.item].push(a)
+  // A contract without an opening order cannot enter this clearing.
+  // Retain precedence among the remaining contracts.
+  for (const a of contracts) {
+    const to = nodes.get(a.to)
+    if (to && to.flow.ordered[a.item] > 0) due[a.item].push(a)
+  }
   // Scratch lists do not escape the synchronous auction.
   const ordersForItem: Request[] = [],
     sellersForItem: Supply[] = []
@@ -711,19 +720,29 @@ export function groundMarket(
           const left = flow.ordered[i]
           if (left > 0) {
             const bid = depot.bids[i]
-            depot.order = {
-              budget: share < 1 ? share * left * bid : Infinity,
+            // Each depot has at most one request and one offer per item.
+            // The previous auction is over; never carry quotes or links.
+            const order = (depot.requestBuffer ??= {
               depot,
-              left,
+              budget: 0,
+              left: 0,
               quantity: 0,
-              resale: resales.get(b)?.get(i),
-              bid,
+              resale: undefined,
+              bid: 0,
               nextLot: undefined,
               fundsAt: -1,
               cash: 0,
               choices: [],
               next: 0,
-            }
+            })
+            order.budget = share < 1 ? share * left * bid : Infinity
+            order.left = left
+            order.quantity = order.choices.length = order.next = 0
+            order.resale = resales.get(b)?.get(i)
+            order.bid = bid
+            order.nextLot = undefined
+            order.fundsAt = -1
+            depot.order = order
           }
           if (!demand[i] || !depot.available || !(stock(b, i) > 0)) continue
           const owned = merchantOffer(w, b, i)
@@ -736,17 +755,24 @@ export function groundMarket(
             Math.max(owned, freeStock(b, i, depot.row)),
           )
           if (!(free > 0)) continue
-          const keep = Math.min(free, b.plant.inputs[i])
-          depot.offer = {
+          const offer = (depot.supplyBuffer ??= {
             depot,
-            left: free,
+            left: 0,
             quantity: 0,
             nextLot: undefined,
             checked: false,
-            ask: depot.row.ask(i),
-            keep,
-            use: depot.processing![i],
-          }
+            ask: 0,
+            keep: 0,
+            use: 0,
+          })
+          offer.left = free
+          offer.quantity = 0
+          offer.nextLot = undefined
+          offer.checked = false
+          offer.ask = depot.row.ask(i)
+          offer.keep = Math.min(free, b.plant.inputs[i])
+          offer.use = depot.processing![i]
+          depot.offer = offer
         }
       }
 
