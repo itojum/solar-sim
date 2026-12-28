@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest'
-import { coldWorld } from './index'
+import { coldWorld, resources } from './index'
 import { commerce } from './commerce'
 import { surveyExports } from './exports'
 import { OrderBook } from './orderBook'
@@ -102,4 +102,22 @@ it('keeps the export survey identical when sharing orders after clearing', () =>
   surveyExports(w, orders)
   surveyExports(fresh)
   expect(JSON.stringify(w)).toBe(JSON.stringify(fresh))
+})
+
+it('quotes each of the five basic stores from live inventory', () => {
+  const w = coldWorld(2026)
+  const b = w.bases.b0 as Port
+  const row = OrderBook.begin(w).at(b)
+  for (let i = 0; i < resources.length; i++) {
+    const item = resources[i]
+    b.plant.stock[i] = 500
+    b.plant.target[i] = b.reserves[item] = 100
+    for (const amount of [10 + i, 100 + i]) {
+      b.stock[item] = amount
+      expect(quotes.stock(b, i)).toBe(amount)
+      expect(row.wanted(i)).toBe(quotes.shortage(b, i))
+      expect(row.spare(i)).toBe(quotes.surplus(b, i))
+      expect(row.bid(i)).toBe(quotes.bidPrice(b, i))
+    }
+  }
 })

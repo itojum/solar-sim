@@ -81,27 +81,30 @@ export class PortOrders {
   // Keep the order before pending cargo. A new booking changes only the
   // caller's incoming quantity. Each survey retains its own manifest.
   wanted(i: number, pending = 0) {
-    const pos = this.current(i) + demand
+    const start = this.current(i)
+    const pos = start + demand
     if (!(this.valid[i] & 1)) {
-      this.quotes[pos] = shortage(this.port, i)
+      this.quotes[pos] = shortage(this.port, i, 0, this.quotes[start + held])
       this.valid[i] |= 1
     }
     return this.quotes[pos] - pending
   }
 
   spare(i: number) {
-    const pos = this.current(i) + supply
+    const start = this.current(i)
+    const pos = start + supply
     if (!(this.valid[i] & 2)) {
-      this.quotes[pos] = surplus(this.port, i)
+      this.quotes[pos] = surplus(this.port, i, this.quotes[start + held])
       this.valid[i] |= 2
     }
     return this.quotes[pos]
   }
 
   bid(i: number) {
-    const pos = this.current(i) + bid
+    const start = this.current(i)
+    const pos = start + bid
     if (!(this.valid[i] & 4)) {
-      this.quotes[pos] = bidPrice(this.port, i)
+      this.quotes[pos] = bidPrice(this.port, i, this.quotes[start + held])
       this.valid[i] |= 4
     }
     return this.quotes[pos]

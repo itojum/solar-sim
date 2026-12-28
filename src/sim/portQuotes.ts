@@ -20,12 +20,22 @@ export function open(b: Base): b is Port {
 }
 
 export function stock(b: Store, i: number) {
-  return i < 5 ? b.stock[resources[i]] : b.plant.stock[i]
+  if (i >= 5) return b.plant.stock[i]
+  // The basic stores use the same fixed product IDs as the plant.
+  const s = b.stock
+  switch (i) {
+    case 0: return s.water
+    case 1: return s.metal
+    case 2: return s.energy
+    case 3: return s.food
+    case 4: return s.fuel
+    default: return s[resources[i]]
+  }
 }
 const machinery = (i: number) => i === 25 || i === 26
 
 // Keep enough stock for security needs and the next production cycle.
-export function surplus(b: Port, i: number) {
+export function surplus(b: Port, i: number, held = stock(b, i)) {
   // What merchants asked for is theirs to take.
   const cargo = exportStore(b, i)
   // The five basic stores are not enlarged for them.
@@ -38,7 +48,7 @@ export function surplus(b: Port, i: number) {
   const floor = goal * (machinery(i) ? 0.25 : strategic ? 0.95 : parts ? 0.4 : 0.7)
   const planned = Math.max(0, b.plant.used[i] - b.plant.made[i])
   const lot = (machinery(i) ? 0.25 : 0.18) * goal + cargo
-  return Math.min(stock(b, i) - Math.max(floor, planned), lot)
+  return Math.min(held - Math.max(floor, planned), lot)
 }
 // An interplanetary inquiry can justify releasing industrial reserves.
 // Retain a full period of local use and contracted deliveries even if
@@ -61,9 +71,8 @@ export function shippingSurplus(b: Port, i: number, regular: number) {
 
 // Replace consumption before a warehouse is depleted, but never speculate
 // on idle stock. An expected incoming shipment covers the same order.
-export function shortage(b: Store, i: number, pending = 0) {
+export function shortage(b: Store, i: number, pending = 0, held = stock(b, i)) {
   const goal = storeGoal(b, i)
-  const held = stock(b, i)
   const replenish = Math.min(
     goal + displaced(b, i, held) - held,
     b.plant.used[i],
@@ -111,29 +120,29 @@ export function depletion(b: Store, i: number) {
 // price. Procurement reflects the opportunity cost of drawing down inventory.
 // City quotes already reflect reserve pressure.
 // Draw the local bid from available inventory to expose intra-body deficits.
-export function price(b: Store, i: number) {
+export function price(b: Store, i: number, held?: number) {
   const price = b.plant.price[i]
   if (
     i >= 5 ||
     b.plant.lastBasicCost?.[i] ||
-    (b.plant.deliveries?.[i]?.share && stock(b, i) > 0)
+    (b.plant.deliveries?.[i]?.share && (held ?? stock(b, i)) > 0)
   )
     return price
-  const fill = stock(b, i) / Math.max(1, b.plant.target[i])
+  const fill = (held ?? stock(b, i)) / Math.max(1, b.plant.target[i])
   return price * (1 + Math.max(-0.25, Math.min(0.4, 0.8 - fill)))
 }
 export function askPrice(b: Port, i: number) {
   // Do not plan a loss even when production costs exceed the local auction price.
   return Math.max(price(b, i), b.plant.unitCost?.[i] ?? b.plant.price[i])
 }
-export function bidPrice(b: Store, i: number) {
+export function bidPrice(b: Store, i: number, held = stock(b, i)) {
   const bid = Math.min(
-    price(b, i),
+    price(b, i, held),
     i === 26 ? (b.plant.robotBid ?? Infinity) : Infinity,
   )
   // A replenishment order is optional. Prefer a working local line when
   // delivered imports would cost more than replacing consumption ourselves.
-  if (stock(b, i) >= safe * b.plant.target[i] && b.plant.made[i] > 0) {
+  if (held >= safe * b.plant.target[i] && b.plant.made[i] > 0) {
     const cost = b.plant.productionCost?.[i]
     // Switching suppliers of everyday goods needs a delivered cost
     // advantage. Emergency orders still pay the market bid.

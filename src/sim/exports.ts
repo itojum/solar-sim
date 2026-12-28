@@ -127,18 +127,9 @@ export function surveyExports(w: World, book = new OrderBook()) {
       if (port.plant.target[i] <= 0) continue
       const gap = row.wanted(i)
       if (!(gap > 0)) continue
-      const { used, made, price, productionCost } = port.plant
       buyers.push({
-        port,
-        gap,
-        // What the port buys month after month, and its empty store in a year.
-        flow:
-          Math.max(0, used[i] - made[i]) + Math.max(0, depletion(port, i)) / 12,
-        bid: row.bid(i),
-        // What it digs at a higher cost than that of the delivered ore.
-        own: Math.min(made[i], used[i]),
-        ownCost: Math.min(price[i], productionCost?.[i] ?? price[i]),
-        rivals: 0,
+        port, gap, bid: row.bid(i),
+        flow: NaN, own: NaN, ownCost: NaN, rivals: 0,
       })
     }
     if (!buyers.length) continue
@@ -155,7 +146,7 @@ export function surveyExports(w: World, book = new OrderBook()) {
       const cost = from.plant.productionCost?.[i] ?? products[i].price
       let best = 0,
         gap = 0
-      const sales: Miner['sales'] = []
+      let sales: Miner['sales'] | undefined
       for (const buyer of shortlist(buyers, w.day, from.id, selected)) {
         const { port, bid } = buyer
         if (port.bodyId === from.bodyId || bid / caution <= cost) continue
@@ -165,15 +156,26 @@ export function surveyExports(w: World, book = new OrderBook()) {
         const net = bid / duty - freight
         if (!(net > cost)) continue
         gap += buyer.gap
+        // The ranking uses only the bid. Estimate recurring demand once,
+        // on the first affordable interplanetary offer for this buyer.
+        if (Number.isNaN(buyer.flow)) {
+          const { used, made, price, productionCost } = port.plant
+          buyer.flow =
+            Math.max(0, used[i] - made[i]) + Math.max(0, depletion(port, i)) / 12
+          buyer.own = Math.min(made[i], used[i])
+          buyer.ownCost = Math.min(price[i], productionCost?.[i] ?? price[i])
+        }
         const later = buyer.ownCost / duty - freight
         const own = later > cost ? buyer.own : 0
         const flow = buyer.flow + own
-        if (flow > 0)
+        if (flow > 0) {
+          sales ??= []
           sales.push({
             buyer,
             flow,
             net: (buyer.flow * net + own * later) / flow,
           })
+        }
         best = Math.max(best, net)
       }
       if (!gap) continue
@@ -194,6 +196,7 @@ export function surveyExports(w: World, book = new OrderBook()) {
       const orders = (p.inquiries ??= numericRow(40))
       orders[i] = clamp(1.5 * rated - (from.supplyOrders?.[i] ?? 0), gap)
       ;(p.netback ??= numericRow(40))[i] = best
+      if (!sales) continue
       for (const { buyer } of sales) buyer.rivals += rated
       miners.push({ from, name, rated, sales })
     }

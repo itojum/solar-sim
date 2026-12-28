@@ -453,7 +453,9 @@ export function statisticsReport(seed, base, head) {
 // function across checkouts, retaining the path within each source tree.
 export function profileReport(seed, base, head) {
   const heap = base.allocations && head.allocations
-  const period = heap ? '計測後に各版を再実行' : '200年の計測後に各版を1,800日進行'
+  const period = base.lateHeapDays
+    ? `200年の計測後に各版を1,800日進めてCPUを計測し、続く${base.lateHeapDays}日でヒープを計測`
+    : heap ? '計測後に各版を再実行' : '200年の計測後に各版を1,800日進行'
   const lines = [
     '',
     `### 負荷の内訳（シード ${seed}、${period}）`,

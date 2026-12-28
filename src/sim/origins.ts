@@ -18,11 +18,6 @@ class Pool {
   ids: string[] = []
   amounts: number[] = []
   count = 0
-  // The published mix is immutable. Keep the same rounded values in
-  // enumeration order to avoid rebuilding dynamic keys on every close.
-  private published?: Mix
-  private labels: string[] = []
-  private fractions: number[] = []
 
   add(id: string, amount: number) {
     for (let i = 0; i < this.count; i++) {
@@ -53,14 +48,7 @@ class Pool {
   blend(mix: Mix | undefined, quantity: number) {
     this.count = 0
     if (!(quantity > 0)) return
-    if (mix && mix === this.published) {
-      this.count = this.labels.length
-      for (let i = 0; i < this.count; i++) {
-        this.ids[i] = this.labels[i]
-        this.amounts[i] = this.fractions[i]
-      }
-    } else this.load(mix)
-    const sum = this.total()
+    const sum = this.load(mix).total()
     if (!(sum > 0)) {
       this.count = 0
       this.add('', quantity)
@@ -71,25 +59,13 @@ class Pool {
   }
 
   shares(): Mix {
+    const result: Mix = {}
     const sum = this.total()
-    let n = 0, changed = false
     for (let i = 0; i < this.count; i++) {
       const share = Math.round((1e4 * this.amounts[i]) / sum) / 1e4
-      if (!(share >= least)) continue
-      const id = this.ids[i]
-      if (this.labels[n] !== id || this.fractions[n] !== share) {
-        changed = true
-        this.labels[n] = id
-        this.fractions[n] = share
-      }
-      n++
+      if (share >= least) result[this.ids[i]] = share
     }
-    if (!changed && n === this.labels.length && this.published)
-      return this.published
-    this.labels.length = this.fractions.length = n
-    const result: Mix = {}
-    for (let i = 0; i < n; i++) result[this.labels[i]] = this.fractions[i]
-    return (this.published = result)
+    return result
   }
 
   resoldBy(seller: string, result: Pool) {

@@ -342,6 +342,10 @@ test('labels the late CPU profile separately from opening allocation samples', (
   assert.doesNotMatch(late, /ヒープ/)
   const early = { ...cpu, allocations: [{ name: 'trade', pct: 5 }] }
   const report = profileReport(1, early, early)
+  const end = { ...early, lateHeapDays: 360 }
+  const diagnostic = profileReport(1, end, end)
+  assert.match(diagnostic, /200年の計測後.*続く360日でヒープ/)
+  assert.ok(diagnostic.includes('| trade | 5% | 5% |'))
   assert.match(report, /ヒープ/)
   assert.ok(report.includes('| trade | 5% | 5% |'))
 })

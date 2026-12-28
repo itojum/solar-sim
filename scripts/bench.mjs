@@ -37,9 +37,15 @@ async function measure(bundle) {
     if (diagnose === 'late') {
       // Both final hashes and timings have reached the parent. Advance the
       // actual warm world without a save/load or a second 200-year run.
-      process.send(await profile(bundle + '.map', function simulate() {
+      const breakdown = await profile(bundle + '.map', function simulate() {
         for (let i = 0; i < days; i++) step(finalWorld)
-      }))
+      })
+      // Keep heap sampling entirely outside both CPU measurements.
+      breakdown.lateHeapDays = 360
+      breakdown.allocations = await allocations(bundle + '.map', () => {
+        for (let i = 0; i < breakdown.lateHeapDays; i++) step(finalWorld)
+      })
+      process.send(breakdown)
       return
     }
     const world = createWorld(seed)

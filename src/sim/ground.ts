@@ -555,6 +555,14 @@ function reportGaps(
 // Look at every port in a pooled bid. A closed office still needs the
 // margin signal. With no ordinary budget, only food aid or a credit sale
 // can clear a lot. This check runs after any competing space bookings.
+function spotRoom(w: World, o: Request, settlement: number) {
+  if (o.fundsAt !== settlement) {
+    o.cash = approvedRoom(w, o.depot.b)
+    o.fundsAt = settlement
+  }
+  return o.cash
+}
+
 function eligible(o: Request, item: number, q?: Quote) {
   if (o.depot.closed) return true
   if (!o.depot.eligible) return false
@@ -564,9 +572,6 @@ function eligible(o: Request, item: number, q?: Quote) {
   const b = o.depot.b
   const cash = b.merchants ?? 0
   if (o.resale || cash < 0) return false
-  // Supplemental credit covers only the excess over all ordinary cash.
-  // Even the whole remaining order fits, so no linked lot can use it.
-  if (q && cash >= o.left * q.unit) return false
   if (q && (q.days > 30 || q.supply.depot.b.ownerId === b.ownerId)) return false
   return item === 3 || (b.office?.last?.sales ?? 0) > 0
 }
@@ -674,6 +679,7 @@ function allocate(
   phase: Inspection,
   quotes: Quote[],
   bids: Quote[],
+  canPay: (order: Request, item: number, q: Quote) => boolean,
   trade: (
     item: number,
     q: Quote,
@@ -718,7 +724,7 @@ function allocate(
         if (!(order.left > 0)) continue
         // All linked offers have the same country and delivery date.
         // Only a completed sale can change eligibility within this bid.
-        let ready = eligible(order, item, q)
+        let ready = canPay(order, item, q)
         for (let lot: Supply | undefined = q.supply; lot; lot = lot.nextLot) {
           if (
             !(lot.left > 0) ||
@@ -736,7 +742,7 @@ function allocate(
           q.order.quantity -= sold
           q.supply.quantity -= sold
           if (!(order.left > 0)) break
-          if (lot.nextLot) ready = eligible(order, item, q)
+          if (lot.nextLot) ready = canPay(order, item, q)
         }
       }
     }
@@ -989,6 +995,15 @@ export function groundMarket(
   // Share the settlement counter and the buffers only within this clearing.
   // The per-item loops keep their cursors local, including on a retry.
   let settlement = 0
+  function canPay(order: Request, itemIndex: number, q: Quote) {
+    if (!eligible(order, itemIndex, q)) return false
+    if (order.budget > 0 || order.depot.closed) return true
+    // With no allocation left, only the amount above the bank's full
+    // approval qualifies. Even the largest linked lot must exceed it.
+    const bill = order.left * q.unit
+    return bill > (order.depot.b.merchants ?? 0) &&
+      bill > spotRoom(w, order, settlement)
+  }
   function trade(
     i: number,
     q: Quote,
@@ -1054,13 +1069,8 @@ export function groundMarket(
     // inequality for floating-point ties. Never cache this lower
     // bound for a larger lot.
     let cash = to.merchants ?? 0
-    if (!(cash > volume * unit)) {
-      if (order.fundsAt !== settlement) {
-        order.cash = approvedRoom(w, to)
-        if (!terms) order.fundsAt = settlement
-      }
-      cash = order.cash
-    }
+    if (!(cash > volume * unit))
+      cash = terms ? approvedRoom(w, to) : spotRoom(w, order, settlement)
     const ordinary = Math.max(
       0,
       Math.min(cash, terms ? Infinity : order.budget),
@@ -1322,7 +1332,7 @@ export function groundMarket(
       for (const order of orders)
         if (order.start < order.end && !canBid(order, i))
           order.end = order.start
-    allocate(w, i, orders, phase, quotes, bids, trade)
+    allocate(w, i, orders, phase, quotes, bids, canPay, trade)
   }
 
   for (let i = 0; i < products.length; i++) {
