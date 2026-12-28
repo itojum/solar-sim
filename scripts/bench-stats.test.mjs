@@ -204,3 +204,22 @@ test('counts each reported lunar or martian closing once and freezes samples', (
     outgoing: 12,
   })
 })
+
+test('annualises the first and final twelve distinct price windows', () => {
+  const w = {
+    bases: { a: { accounts: { residents: 1, cpi: 100 } } },
+    factions: { a: { accounts: { real: 1 } } },
+  }
+  const c = closingStats(0)
+  for (let i = 1; i <= 24; i++) {
+    w.day = w.accountsDay = i * 30
+    if (i > 12) w.bases.a.accounts.cpi = 102
+    c.observe(w)
+    c.observe(w)
+  }
+  assert.equal(c.growth().real.rate, 0)
+  assert.ok(
+    Math.abs(c.growth().broad.rate - 100 * (1.02 ** (365.2425 / 360) - 1)) <
+      1e-8,
+  )
+})
