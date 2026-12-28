@@ -69,6 +69,7 @@ import { exchange } from './trade'
 import { conflicts, diplomacy, generations, secede } from './politics'
 import { reviewFrontier } from './frontier'
 import { institutions } from './institutions'
+import { reviewSalvage } from './salvage'
 export * from './types'
 export { stats } from './economy'
 export { intervene } from './commands'
@@ -249,6 +250,7 @@ function closeMonth(w: World, cycle: number) {
     updateBilateralTrade(w)
     closeAccounts(w)
   })
+  reviewSalvage(w)
   closeBudget(w)
   auditBudgets(w)
   creditMonth(w)

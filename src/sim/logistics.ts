@@ -87,6 +87,7 @@ import {
 } from './core'
 import { found, refresh, residentsChanged } from './economy'
 import { fundExpedition, landingFailed, mineOutlook } from './colonization'
+import { salvageArrival } from './salvage'
 
 export function transfer(
   w: Pick<World, 'day'>,
@@ -882,6 +883,10 @@ export function arrivals(w: World, ids = Object.keys(w.ships)) {
     if (r.depart >= w.day && cancelVoyage(w, s)) continue
     if (r.arrive > w.day || waitsForHome(w, s)) continue
     s.bodyId = r.to
+    if (s.salvage) {
+      salvageArrival(w, s)
+      continue
+    }
     if (s.delivery) {
       receiveHull(w, s)
       continue
