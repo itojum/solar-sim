@@ -77,5 +77,17 @@ export function specialistScope(b: Base, name: string, uptake: number) {
   )
     return 1
   const trained = Math.min(1, 2 * (b.academy?.education ?? 0))
-  return 1 + trained * uptake * (Math.sqrt(throughput(b, name)) - 1)
+  const capacity = throughput(b, name)
+  // As independently verified procedures accumulate, households can
+  // delegate entire task chains instead of individual steps.
+  const managed = Math.max(0, capacity - 4) * 0.32
+  return 1 + trained * uptake * (Math.sqrt(capacity) - 1 + managed * uptake)
+}
+
+// Routine work can be handed off. Staff able to supervise integrated
+// processes capture more of the savings as the trained workforce expands.
+export function procedurePay(b: Base, name: string) {
+  const capacity = throughput(b, name)
+  const trained = Math.min(1, 2 * (b.academy?.education ?? 0))
+  return capacity ** (1 / 3 + 0.5 * trained * (1 - 1 / capacity))
 }
