@@ -637,11 +637,14 @@ function produce(w: World, cycle: number, rehearsal: boolean) {
       extra,
     )
     if (d) distributeProduction(d)
+    // No construction or change to site machinery between reservation
+    // and the first repair. Reuse that invoice, not the available stock.
     const settleMaterials = d && reserveMaterials(d, owner)
-    for (const b of sites) {
+    for (let j = 0; j < sites.length; j++) {
+      const b = sites[j]
       if (d) learnLocalProduction(b)
       prepareInfrastructure(b)
-      repairSites(b, owner)
+      repairSites(b, owner, d?.repairs[j])
       if (w.postwar) reconstruct(w, b)
       build(w, b, owner)
       buildFactory(w, b, owner)

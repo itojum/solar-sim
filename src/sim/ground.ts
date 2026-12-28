@@ -556,10 +556,17 @@ function reportGaps(
 // margin signal. With no ordinary budget, only food aid or a credit sale
 // can clear a lot. This check runs after any competing space bookings.
 function eligible(o: Request, item: number, q?: Quote) {
-  if (o.budget !== 0) return true
-  const b = o.depot.b
   if (o.depot.closed) return true
-  if (o.resale || (b.merchants ?? 0) < 0) return false
+  if (!o.depot.eligible) return false
+  // A priority contract can consume more than the pro-rata allowance.
+  // A negative balance buys just as little as zero on the spot market.
+  if (o.budget > 0) return true
+  const b = o.depot.b
+  const cash = b.merchants ?? 0
+  if (o.resale || cash < 0) return false
+  // Supplemental credit covers only the excess over all ordinary cash.
+  // Even the whole remaining order fits, so no linked lot can use it.
+  if (q && cash >= o.left * q.unit) return false
   if (q && (q.days > 30 || q.supply.depot.b.ownerId === b.ownerId)) return false
   return item === 3 || (b.office?.last?.sales ?? 0) > 0
 }
@@ -1002,7 +1009,7 @@ export function groundMarket(
     if (
       !terms &&
       !closed &&
-      order.budget === 0 &&
+      order.budget <= 0 &&
       (to.merchants ?? 0) >= Math.min(supply.left, order.left) * unit
     )
       return

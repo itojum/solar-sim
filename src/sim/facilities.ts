@@ -192,9 +192,8 @@ export function monthlyRepairBill(b: Base, f: Faction) {
 const wearOut = 40 * 12
 // Upkeep is bought once makers have delivered, ahead of new building work.
 // Its cost reaches each owner through materialBills.
-export function repairSites(b: Base, f: Faction) {
+export function repairSites(b: Base, f: Faction, due = repairUnits(b, f)) {
   const p = b.plant
-  const due = repairUnits(b, f)
   if (!p || !(due > 0)) {
     b.repairs = undefined
     return
