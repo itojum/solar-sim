@@ -48,7 +48,9 @@ it('reconstructs a bounded technical landscape independently of the running worl
   expect(researchLandscape(1, sectors)).not.toEqual(a)
   expect(a.医療).not.toEqual(a.情報通信)
   expect(a.医療.speed).toBeLessThan(0.0055)
-  expect(a.医療.limit).toBeGreaterThanOrEqual(8)
+  expect(a.医療.speed).toBeGreaterThanOrEqual(0.00165)
+  expect(a.医療.limit).toBeGreaterThanOrEqual(20)
+  expect(a.医療.limit).toBeLessThan(135)
 })
 it('requires power, qualifications and purchasing power for managed work', () => {
   const b = {

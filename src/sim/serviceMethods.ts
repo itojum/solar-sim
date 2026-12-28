@@ -13,8 +13,8 @@ export function researchLandscape(seed: number, sectors: readonly string[]) {
       return [
         name,
         {
-          speed: 0.0005 + 0.005 * transfer ** 2,
-          limit: 8 * 2 ** (4 * transfer),
+          speed: 0.00165 + 0.00385 * transfer ** 2,
+          limit: 20 * 2 ** (2.75 * transfer),
         },
       ]
     }),
