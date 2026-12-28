@@ -139,8 +139,12 @@ function output(n: number) {
 // Record the cost of the actual deliveries, not the value of this month's
 // output. Intermediate withdrawals and sales to exporters are deliveries too.
 type Receipts = Map<Base, number>
-export function sellOutput(b: Base, name: string, items: readonly number[]) {
-  const branches = firmBranches(b, name)
+export function sellOutput(
+  b: Base,
+  name: string,
+  items: readonly number[],
+  branches = firmBranches(b, name),
+) {
   if (!branches) return localOutput(b, name, items)
   // Liquidate physical inventory and cargoes at their dispatch port. Combine
   // the proceeds, never the lots or their origin and loan records.
@@ -155,7 +159,7 @@ export function sellOutput(b: Base, name: string, items: readonly number[]) {
     cost: 0,
   }
   for (const { site, shop } of branches) {
-    const sales = localOutput(site, name, items)
+    const sales = localOutput(site, name, items, shop)
     recordSales(shop, sales)
     if (sales.receipts)
       (total.receipts ??= new Map()).set(site, sales.receipts.get(site)!)
@@ -170,11 +174,15 @@ export function sellOutput(b: Base, name: string, items: readonly number[]) {
   return total
 }
 
-function localOutput(b: Base, name: string, items: readonly number[]) {
+function localOutput(
+  b: Base,
+  name: string,
+  items: readonly number[],
+  shop = b.businesses?.[name],
+) {
   const p = b.plant!
   // Each site has one product per line. Record local production before
   // regional consolidation, so a subsidiary cannot inherit the whole group.
-  const shop = b.businesses?.[name]
   if (shop && items.length === 1 && shop.state !== '閉鎖') {
     const made = output(p.made[items[0]])
     if (made > 0)
@@ -198,7 +206,7 @@ function localOutput(b: Base, name: string, items: readonly number[]) {
     madeCost += output(p.made[i]) * (p.productionCost?.[i] ?? p.price[i])
   // Absorb actual factory wages into units made. Idle payroll remains an
   // expense if there is no output. Never count the same wages twice.
-  const wages = payrollVariance(b, name)
+  const wages = payrollVariance(b, name, shop)
   const active = madeCost > 0 && madeCost > Math.abs(wages) / Number.MAX_VALUE
   const adjustment = active ? Math.max(0, 1 + wages / madeCost) : 1
   for (const i of items) {

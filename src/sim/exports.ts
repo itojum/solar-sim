@@ -117,6 +117,7 @@ export function surveyExports(w: World, book = new OrderBook()) {
   const sources: Port[] = []
   for (const { port } of rows)
     if (!port.ring && canExport(w, port)) sources.push(port)
+  const selected: Buyer[] = []
   for (const i of raw) {
     const buyers: Buyer[] = []
     for (const row of rows) {
@@ -139,16 +140,21 @@ export function surveyExports(w: World, book = new OrderBook()) {
       })
     }
     if (!buyers.length) continue
+    // If every shortage is on one body, its own mines cannot serve
+    // any of them. Keep all buyers in the ranking for other sources.
+    const body = buyers[0].port.bodyId
+    const local = buyers.every(({ port }) => port.bodyId === body)
     if (buyers.length > marketLimit) buyers.sort((a, b) => b.bid - a.bid)
     const miners: Miner[] = []
     for (const from of sources) {
+      if (local && from.bodyId === body) continue
       const f = w.factions[from.ownerId]
       if (siteRestriction(from, f, i)) continue
       const cost = from.plant.productionCost?.[i] ?? products[i].price
       let best = 0,
         gap = 0
       const sales: Miner['sales'] = []
-      for (const buyer of shortlist(buyers, w.day, from.id)) {
+      for (const buyer of shortlist(buyers, w.day, from.id, selected)) {
         const { port, bid } = buyer
         if (port.bodyId === from.bodyId || bid / caution <= cost) continue
         const freight = roughFreight(from.bodyId, port.bodyId, i)

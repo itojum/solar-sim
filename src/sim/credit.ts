@@ -1309,7 +1309,16 @@ export function recoveryLoan(
 export function purchaseRoom(f: Faction, b: Base, importing = false) {
   const bank = f.bank
   if (!bank || b.blockade) return 0
-  const old = merchantLoan(bank, b.id)
+  return purchaseLimit(f, b, bank, merchantLoan(bank, b.id), importing)
+}
+
+function purchaseLimit(
+  f: Faction,
+  b: Base,
+  bank: Bank,
+  old: Loan | undefined,
+  importing: boolean,
+) {
   if (old?.missed || old?.imports?.[0]?.late) return 0
   const credit = b.merchantCredit
   let cap = bank.equity * 0.25
@@ -1346,9 +1355,10 @@ export function financePurchase(
 ) {
   if (!(amount > 0)) return true
   const bank = f.bank
-  if (!bank || amount > purchaseRoom(f, b, importDue !== undefined))
-    return false
+  if (!bank || b.blockade) return false
   const old = merchantLoan(bank, b.id)
+  if (amount > purchaseLimit(f, b, bank, old, importDue !== undefined))
+    return false
   // Reserve liquidity before the counterparty draws from a possibly shared
   // bank. A declined second leg must leave neither a loan nor new funding.
   if (confirm) {
@@ -1622,7 +1632,8 @@ function collateral(
     const receipt = port?.get(i)
     const atSea =
       payments || port ? (receipt?.afloat ?? 0) : (p.afloat?.[i] ?? 0)
-    cover += cargoCover * atSea * cargoShare(b, i)
+    const share = atSea ? cargoShare(b, i) : 0
+    cover += cargoCover * atSea * share
     // A quoted monthly flow builds one cargo over several months. Firm
     // orders already specify the quantity included in the stock target.
     const orders = (b.supplyOrders?.[i] ?? 0) + exportStore(b, i)
@@ -1631,9 +1642,8 @@ function collateral(
     const deposit = receipt?.deposit ?? 0
     const stocked = stock * p.price[i]
     cover += quayCover * Math.max(0, stocked - deposit)
-    if (stock > 0 || receipt?.ordered || (atSea > 0 && cargoShare(b, i)))
-      exporting = true
-    if (receipt?.ordered || (atSea > 0 && cargoShare(b, i))) confirmed = true
+    if (receipt?.ordered || (atSea > 0 && share)) confirmed = true
+    if (stock > 0 || confirmed) exporting = true
     if (receipt?.ordered)
       cover += orderCover(
         b,

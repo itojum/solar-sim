@@ -301,6 +301,26 @@ export function initializeAccounts(w: World) {
   w.tradeRecord ??= { since: w.day, imports: {}, exports: {} }
   for (const b of Object.values(w.bases)) initializePlant(w, b)
 }
+// The public feed is observed between clearings. During one auction the
+// unposted journal already retains every receipt. Trim the feed once instead
+// of moving its 80 entries on each cross-border sale.
+let clearing: World | undefined
+export function withDealFeed<T>(w: World, run: () => T) {
+  const previous = clearing
+  clearing = w
+  const limit = Math.max(80, w.deals?.length ?? 0)
+  try {
+    return run()
+  } finally {
+    clearing = previous
+    const feed = w.deals
+    if (feed && feed.length > limit) {
+      feed.copyWithin(0, feed.length - limit)
+      feed.length = limit
+    }
+  }
+}
+
 // Settlement belongs to the seller who dispatched the goods. Revenue is not
 // extra output: the goods have already been valued once at production.
 export function bookSale(
@@ -418,7 +438,7 @@ export function bookSale(
     }
     const recent = (w.deals ??= [])
     recent.push(d)
-    if (recent.length > 80) recent.shift()
+    if (clearing !== w && recent.length > 80) recent.shift()
   }
 }
 function accumulate(
