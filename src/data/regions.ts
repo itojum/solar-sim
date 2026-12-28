@@ -520,3 +520,19 @@ export type RegionId = keyof typeof regions
 export function regionOf(f: { region?: RegionId }): Region | undefined {
   return f.region ? regions[f.region] : undefined
 }
+
+// Initial nominal asking prices relative to the common catalogue. Calibrated
+// jointly with installed tools, not estimates of observed exchange rates.
+// Market clearing and contract renewals determine subsequent local prices.
+export const openingQuotes: Record<RegionId, number> = {
+  北アメリカ: 1.2,
+  南アメリカ: 0.95,
+  ヨーロッパ: 1.1,
+  中東: 1.22,
+  アフリカ: 0.6,
+  インド: 0.52,
+  ロシア: 1,
+  中国: 0.7,
+  日本: 0.72,
+  オセアニア: 1.32,
+}

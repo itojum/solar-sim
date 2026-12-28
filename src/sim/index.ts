@@ -47,6 +47,7 @@ import { checkVoyages } from './voyage'
 import { updateColony } from './stability'
 import type { Base, World } from './types'
 import {
+  openingQuotes,
   populationShares,
   regions,
   type City,
@@ -123,6 +124,7 @@ function initialize(seed: number, cold: boolean, randomNations = false): World {
       regions[randomNations ? draw(openings) : region].opening
     const f = newFaction(w, name, 'b' + i, regions[region].color)
     f.region = region
+    if (!randomNations && !cold) f.priceTerms = { index: openingQuotes[region] }
     for (const design of installed) f.tech[design] = 2
     initKnowledge(f).count[field] += studies
     addPerson(w, f, pick(w, roles.slice(0, 3)))
