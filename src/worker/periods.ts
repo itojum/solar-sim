@@ -54,6 +54,8 @@ const transfers = [
   'premiums',
   'payouts',
   'relief',
+  'reparationsPaid',
+  'reparationsReceived',
 ] as const
 const cohort = [
   'wages',

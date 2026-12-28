@@ -224,10 +224,20 @@ it('converts freight revenue, costs and rates once without rescaling cargo or du
     buildTech: 3,
     maintenanceCr: 109,
   }
+  w.transshipments = {
+    started: 5,
+    ships: 2,
+    roadFirst: 1,
+    delivered: 3,
+    lost: 1,
+    profit: 100,
+    days: 32,
+  }
   w.freightHistory = [
     {
       id: 'F',
       name: '試験便',
+      relay: '北港で積み替え',
       owner: 'f0',
       day: w.day,
       from: 'moon',
@@ -245,7 +255,15 @@ it('converts freight revenue, costs and rates once without rescaling cargo or du
     },
   ]
   const report = renderToStaticMarkup(<FreightReport w={w} />)
-  for (const text of ['-1,250', '2,160 Cr', '1,090', '128 日', '銅 73'])
+  for (const text of [
+    '北港で積み替え',
+    '輸送中 1 件',
+    '-1,250',
+    '2,160 Cr',
+    '1,090',
+    '128 日',
+    '銅 73',
+  ])
     expect(report).toContain(text)
   const ship: Ship = {
     id: 'F',
