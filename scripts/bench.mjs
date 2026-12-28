@@ -49,7 +49,7 @@ function layoutHash(world) {
     if (f.knowledge) nation.knowledge = ordered(f.knowledge)
     factions[id] = nation
   }
-  return hash({ ...world, bases, factions })
+  return hash(ordered({ ...world, bases, factions }))
 }
 
 // メモリの状態が混ざらないよう、版ごとに別のプロセスで計算する。
