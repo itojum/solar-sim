@@ -114,8 +114,8 @@ function newGrid(b: Base, tech: number): Grid {
     maintenance: 1,
     material: 1,
     cooling: 0,
-    curtailed: 0,
-    orbit: 0,
+    curtailed: NaN,
+    orbit: NaN,
     eclipse: 0,
     lastDistance: -1e8,
     backup: 0,
@@ -126,7 +126,7 @@ function newGrid(b: Base, tech: number): Grid {
     outputMW: 0,
     efficiency: 0.9,
   }
-  grid.nuclear = grid.capacity = 0
+  grid.nuclear = grid.capacity = grid.curtailed = grid.orbit = 0
   grid.thermal = 1
   return grid
 }

@@ -378,9 +378,9 @@ export function layOutBusiness(x?: Business): Business {
     clientCost: x?.clientCost,
     serviceCoverage: x?.serviceCoverage,
     state: x ? x.state : '休止',
-    rate: x ? x.rate : 0,
-    profit: x ? x.profit : 0,
-    reserves: x ? x.reserves : 0,
+    rate: NaN,
+    profit: NaN,
+    reserves: NaN,
     losses: x ? x.losses : 0,
     reason: x ? x.reason : '',
     revenue: x?.revenue,
@@ -441,6 +441,9 @@ export function layOutBusiness(x?: Business): Business {
     closedDay: x?.closedDay,
     converted: x?.converted,
   }
+  full.rate = x ? x.rate : 0
+  full.profit = x ? x.profit : 0
+  full.reserves = x ? x.reserves : 0
   full.serviceOffer = x?.serviceOffer
   return full
 }

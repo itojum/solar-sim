@@ -32,6 +32,7 @@ import {
 } from './investment'
 import {
   factoryItems,
+  factorySlots,
   factoryFor,
   firstFactory,
   firstPlant,
@@ -114,23 +115,24 @@ function choose(b: Base, f: Faction, day: number, repairs = false) {
   const p = b.plant!
   let best = 0,
     choice = ''
-  for (let i = firstPlant; i < products.length; i++) {
+  // Mines use no plots. All later candidates need a free plot, and the
+  // winner is added only after this pass, so the land test is shared.
+  const limit =
+    landUsed(b, planned) < factorySlots(b, f) ? products.length : firstFactory
+  for (let i = firstPlant; i < limit; i++) {
     const name = factoryFor(i)!
     if (
       b.factories!.includes(name) ||
       planned.some((project) => project.name === name) ||
-      !hasLand(b, f, name, planned) ||
       siteRestriction(b, f, i) ||
       (repairs && !standing(b.businesses?.[name], day))
     )
       continue
     const recipe = processRecipe(b, i)
-    const inputs =
-      recipe.reduce(
-        (n, [j]) =>
-          n + Number(j < 5 ? b.stock[resources[j]] > 0 : p.stock[j] > 0),
-        0,
-      ) / recipe.length
+    let ready = 0
+    for (const [j] of recipe)
+      if (j < 5 ? b.stock[resources[j]] > 0 : p.stock[j] > 0) ready++
+    const inputs = ready / recipe.length
     const scarcity = Math.max(0, 1 - p.stock[i] / Math.max(1e-6, p.target[i]))
     const demand = p.target[i] > 0 || p.used[i] > 0 ? 1 : 0.2
     const closed = b.businesses?.[name]?.closedDay

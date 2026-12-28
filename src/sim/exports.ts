@@ -115,10 +115,10 @@ export function surveyExports(w: World, book = new OrderBook()) {
     b.plant.inquiries?.fill(0, 0, firstFactory)
     b.plant.netback?.fill(0, 0, firstFactory)
   }
-  surveyProcessing(w, rows, incoming, roughFreight, caution)
-  const sources: Port[] = []
-  for (const { port } of rows)
-    if (!port.ring && canExport(w, port)) sources.push(port)
+  const exporters: Port[] = []
+  for (const { port } of rows) if (canExport(w, port)) exporters.push(port)
+  surveyProcessing(w, rows, exporters, incoming, roughFreight, caution)
+  const sources = exporters.filter((port) => !port.ring)
   const selected: Buyer[] = []
   for (const i of raw) {
     const buyers: Buyer[] = []

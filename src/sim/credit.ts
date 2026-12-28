@@ -195,14 +195,14 @@ export function openBank(): Bank {
     foreign: NaN,
     investment: 0,
     writeOff: NaN,
-    returns: 0,
+    returns: NaN,
     rate: 0.045,
     stress: 0,
     crisis: false,
     book: [],
     cash: 0,
   }
-  bank.funding = bank.foreign = bank.writeOff = 0
+  bank.funding = bank.foreign = bank.writeOff = bank.returns = 0
   return bank
 }
 const quarter = 90 / YEAR
