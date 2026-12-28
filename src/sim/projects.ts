@@ -227,8 +227,12 @@ export function develop(w: World, b: Base, f: Faction) {
   const built =
     m.dome + m.local + 2 * m.global + 2 * m.orbit + 6 * m.ring + 10 * m.swarm
   if (built) {
-    const maintenance = n * built
+    // Only the operable fraction receives upkeep. The disconnected part
+    // still deteriorates, so a total outage cannot repair the installation.
+    const connected = Math.max(0, 1 - b.damage)
+    const maintenance = n * built * connected
     const paid =
+      maintenance > 0 &&
       !b.blockade &&
       pay(b, [
         [1, 0.0008 * maintenance],
@@ -237,7 +241,7 @@ export function develop(w: World, b: Base, f: Faction) {
       ]) >= 0
     x.condition = Math.min(
       1,
-      Math.max(0, x.condition + (paid ? 0.012 : -0.004)),
+      Math.max(0, x.condition + (paid ? 0.016 * connected - 0.004 : -0.004)),
     )
   }
   const active = x.condition * (1 - b.damage)
