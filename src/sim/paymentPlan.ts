@@ -34,12 +34,19 @@ export function paymentPlan(w: World) {
       return
     entry(b, c.item, days).afloat += Math.max(0, c.goodsCr - (c.prepaid ?? 0))
   }
+  for (const s of w.lastMile ?? [])
+    invoice(w.bases[s.originId!], s.contract!, s.route!.arrive - w.day)
   for (const id in w.ships) {
     const s = w.ships[id]
     const b = s.originId && w.bases[s.originId]
     if (!b || !s.route || !(s.route.arrive > w.day)) continue
     const days = s.route.arrive - w.day
-    if (s.contract) invoice(b, s.contract, days)
+    if (s.contract)
+      invoice(
+        b,
+        s.contract,
+        (s.contract.relay?.arrival ?? s.route.arrive) - w.day,
+      )
     for (const parcel of s.parcels ?? [])
       invoice(
         b,

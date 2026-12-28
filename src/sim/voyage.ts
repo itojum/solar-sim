@@ -1,3 +1,4 @@
+import { agreePeace } from './postwar'
 import { endMigration } from './movementHistory'
 import { voyageIds } from './shipIds'
 import { landSavings } from './baggage'
@@ -25,7 +26,12 @@ export function voyageRisk(w: World, s: Ship) {
   const r = s.route
   if (!r || s.kind === 'colony') return 0
   const f = w.factions[s.ownerId]
-  const portId = s.returning || s.travel === 'return' ? undefined : s.originId
+  const portId =
+    s.returning || s.travel === 'return'
+      ? undefined
+      : s.contract?.relay
+        ? s.freighter?.home
+        : s.originId
   const port = portId ? w.bases[portId] : undefined
   const tech = port ? localTech(port, f) : f.tech
   const engine = s.engine ?? f.tech.propulsion
@@ -99,11 +105,12 @@ function loseShip(w: World, s: Ship) {
       b = w.factions[defender]
     a.truce = b.truce = w.day + YEAR * 4
     w.relations[relationKey(attacker, defender)] = -12
+    const terms = agreePeace(w, w.wars[index], false)
     w.wars.splice(index, 1)
     record(
       w,
       'peace',
-      a.name + 'と' + b.name + 'が遠征艦隊の喪失により講和',
+      a.name + 'と' + b.name + 'が遠征艦隊の喪失により講和' + terms,
       [attacker, defender, targetId],
       r.to,
     )
