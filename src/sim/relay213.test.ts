@@ -135,6 +135,18 @@ it('chooses a profitable connection but preserves an earlier supply deadline and
   c.cost = 1e6
   const via = connection(w, a, b, c, route, plan, 0)
   expect(via?.hub.id).toBe(hub.id)
+  expect(
+    connection(
+      w,
+      a,
+      b,
+      c,
+      route,
+      plan,
+      0,
+      (arrival) => arrival <= route.arrive,
+    ),
+  ).toBeUndefined()
   for (let item = 0; item < 5; item++)
     expect(connection(w, a, b, { ...c, item }, route, plan, 0)).toBeUndefined()
   b.plant.stock[9] = 0
