@@ -1,3 +1,4 @@
+import { retainContract } from './contractWork'
 import {
   type Landscape,
   learnProcedures,
@@ -531,7 +532,13 @@ export function reviewServices(b: Base, planned = false, fields?: Landscape) {
     }
     x.revenue = revenue
     x.cost = cost
-    payLocals(b, supplies * revenue)
+    // Technology transfer already has a funded supplier allowance. Only
+    // licences sold to an actual customer can pay the research contractor.
+    const research =
+      name === '教育・職業訓練'
+        ? retainContract(b, '受託研究', supplies * (m.clients?.sales ?? 0))
+        : 0
+    payLocals(b, supplies * revenue - research)
     x.profit = revenue - cost
     payServiceEmployers(
       b,

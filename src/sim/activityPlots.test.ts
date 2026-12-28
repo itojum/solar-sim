@@ -1,3 +1,4 @@
+import { reviewServices, supplies } from './services'
 import { expect, it } from 'vitest'
 import { closeActivityPlots } from './activityPlots'
 import { beginContracts, retainContract } from './contractWork'
@@ -75,4 +76,27 @@ it('accounts for a collapse in orders from operating cash only', () => {
   expect(x.profit).toBeLessThan(0)
   expect(charge).toBeCloseTo(x.reserves - opening)
   expect(x.reserves).toBeGreaterThanOrEqual(0)
+})
+
+it('earns fees only from delivered research licences', () => {
+  const w = createWorld(2026),
+    b = w.bases.b0
+  b.plots = {}
+  const school = b.businesses!['教育・職業訓練']
+  b.businesses = { '教育・職業訓練': school }
+  school.state = '稼働'
+  const m = b.serviceMarket!['教育・職業訓練']
+  Object.assign(m, {
+    served: 50,
+    price: 1,
+    remoteIn: 0,
+    remoteIncome: 0,
+    clients: { sales: 0, supplied: 0, budget: 100, bought: 0, received: 0 },
+  })
+  reviewServices(b, true)
+  expect(b.businesses.受託研究).toBeUndefined()
+  m.clients!.sales = 10
+  reviewServices(b, true)
+  expect(b.businesses.受託研究.revenue).toBeCloseTo(supplies * 10)
+  expect(school.revenue).toBe(60)
 })
