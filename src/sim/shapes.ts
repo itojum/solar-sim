@@ -146,6 +146,11 @@ export function layOutInstitutions(x: Institutions): Institutions {
   return full
 }
 
+// The first city starts with integer values. Reserve floating-point fields
+// before publishing each record, including fields first used much later
+// (e.g. distance and cooling at the first off-world settlement). Otherwise
+// changing one integer field can invalidate optimized reads of the whole
+// record. Always copy the original values, including zero, before returning.
 export function layOutBase(x: Base): Base {
   const full: Full<Base> = {
     orbitalLink: x.orbitalLink,
@@ -244,38 +249,52 @@ export function layOutBase(x: Base): Base {
     tradeAfter: x.tradeAfter,
     unmanned: x.unmanned,
     weather: x.weather,
-    damage: x.damage,
+    damage: NaN,
     climateSeed: x.climateSeed,
-    normalFood: x.normalFood,
-    normalEnergy: x.normalEnergy,
-    energyDelta: x.energyDelta,
-    foodDelta: x.foodDelta,
-    normalProduction: x.normalProduction,
-    cooling: x.cooling,
+    normalFood: NaN,
+    normalEnergy: NaN,
+    energyDelta: NaN,
+    foodDelta: NaN,
+    normalProduction: NaN,
+    cooling: NaN,
     id: x.id,
     name: x.name,
     bodyId: x.bodyId,
     ownerId: x.ownerId,
     kind: x.kind,
     founded: x.founded,
-    population: x.population,
+    population: NaN,
     stock: x.stock,
     facilities: x.facilities,
     habitat: x.habitat,
-    unrest: x.unrest,
+    unrest: NaN,
     independence: x.independence,
     movementStage: x.movementStage,
     lastMovement: x.lastMovement,
-    identity: x.identity,
-    production: x.production,
+    identity: NaN,
+    production: NaN,
     blockade: x.blockade,
     capacity: x.capacity,
-    distance: x.distance,
+    distance: NaN,
     balance: x.balance,
     reserves: x.reserves,
-    growth: x.growth,
-    shortages: x.shortages,
+    growth: NaN,
+    shortages: NaN,
   }
+  full.damage = x.damage
+  full.normalFood = x.normalFood
+  full.normalEnergy = x.normalEnergy
+  full.energyDelta = x.energyDelta
+  full.foodDelta = x.foodDelta
+  full.normalProduction = x.normalProduction
+  full.cooling = x.cooling
+  full.population = x.population
+  full.unrest = x.unrest
+  full.identity = x.identity
+  full.production = x.production
+  full.distance = x.distance
+  full.growth = x.growth
+  full.shortages = x.shortages
   return full
 }
 
@@ -329,8 +348,9 @@ export function layOutPlant(x: Plant): Plant {
     made: x.made,
     used: x.used,
     inputs: x.inputs,
-    welfare: x.welfare,
+    welfare: NaN,
   }
+  full.welfare = x.welfare
   return full
 }
 
@@ -340,9 +360,9 @@ export function layOutBusiness(x: Business): Business {
     clientCost: x.clientCost,
     serviceCoverage: x.serviceCoverage,
     state: x.state,
-    rate: x.rate,
-    profit: x.profit,
-    reserves: x.reserves,
+    rate: NaN,
+    profit: NaN,
+    reserves: NaN,
     losses: x.losses,
     reason: x.reason,
     revenue: x.revenue,
@@ -403,6 +423,9 @@ export function layOutBusiness(x: Business): Business {
     closedDay: x.closedDay,
     converted: x.converted,
   }
+  full.rate = x.rate
+  full.profit = x.profit
+  full.reserves = x.reserves
   return full
 }
 
