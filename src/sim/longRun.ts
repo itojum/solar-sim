@@ -187,6 +187,13 @@ export function simulate(
     const gdp = sum(states.map((f) => f.accounts?.gdp ?? 0))
     const force = sum(homes.map((b) => b.labor?.force ?? 0))
     const idle = sum(homes.map((b) => b.labor?.unemployed ?? 0))
+    let inhabitedColonies = 0
+    let stable = 0
+    for (const b of homes) {
+      if (b.kind !== 'colony') continue
+      inhabitedColonies++
+      if (b.status === 'stable') stable++
+    }
     const events: Record<string, number> = {}
     for (const e of w.chronicle.slice(period.event)) {
       events[e.kind] = (events[e.kind] ?? 0) + 1
@@ -226,7 +233,9 @@ export function simulate(
       ),
       countries: states.length,
       bases: homes.length,
-      stable: homes.filter((b) => b.status === 'stable').length,
+      inhabitedColonies,
+      stable,
+      stableColonyPct: pct(stable, inhabitedColonies),
       mines: all.filter((b) => b.unmanned && b.status !== 'abandoned').length,
       abandoned: all.filter((b) => b.status === 'abandoned').length,
       bodies: new Set(homes.map((b) => b.bodyId)).size,

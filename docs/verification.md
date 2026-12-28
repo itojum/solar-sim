@@ -44,6 +44,12 @@ npm run -s simulate > before.jsonl
 - `missing` は失敗にしない。独立や戦争などが全シードで消えたときは、歴史が単調になっていないか調べる。
 - `tech` は国家の最小・平均・最大。`beyondEarth` は地球を発着しない航行。`trips`、`events`、`deficitPct`、`restructurings`、`peakDebtToTrendPct`、`peakShips` は期間内、ほかは期末の値。
 
+#### 安定した植民地の割合を読む
+
+`src/sim/longRun.ts` は `period` の出力時に、放棄済みと無人を除いた全拠点（`bases`）を一度走査し、うち `kind=colony` の件数を `inhabitedColonies`、その中で `status=stable` の件数を従来の `stable` に記録する。無人の稼働拠点は `mines`、放棄済みの拠点は `abandoned` に数える。毎日の進行やセーブ形式は変わらない。
+
+`stableColonyPct` は有人植民地に占める安定数の百分率（小数第1位まで）。旧JSONLで分母が欠けている場合、都市やステーションを含む `bases` からは復元できない。Node.js 24.22.3 で `npx vitest run --project=unit src/sim/colonyStats.test.ts` を実行し、都市等が混在する世界で対象なし（`null`）、1件中0件（0%）、3件中1件（33.3%）の3例を確認した。
+
 #### 地域市場の記録を調べる
 
 `node scripts/market-audit.mjs saves/seed2026-{20,100,200}.json.gz` で既存セーブの加工品在庫、地上の受注量と未納量、補助金の上限と内訳を確認する。出力はセーブごとに1行のJSON。休止からの復帰は同じシードの前の入力と比較するので古い順に指定する。[地域市場の検証](regional-verification.md)に各指標の定義と実測値を掲載した。
