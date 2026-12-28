@@ -237,3 +237,11 @@ test('weights real value added by hours over the last twelve closings', () => {
   assert.equal(result.sectors[0].perHour, 6)
   assert.equal(markets().snapshot(w).sectors, undefined)
 })
+
+test('counts a loan only once across closings', () => {
+  const tracker = markets()
+  const w = { factions: { a: { bank: { book: [{ operator: {} }] } } } }
+  tracker.observe(w)
+  tracker.observe(w)
+  assert.equal(tracker.snapshot(w).localLoans, 1)
+})
