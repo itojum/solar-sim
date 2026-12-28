@@ -569,6 +569,7 @@ export const worldLedgers = {
   agreements: undefined,
   external: undefined,
   resale: undefined,
+  slots: undefined,
   lines: undefined,
   hearings: undefined,
   transshipments: undefined,

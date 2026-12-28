@@ -1,3 +1,4 @@
+import { loadSlot, offerSlots } from './freightSlots'
 import { engineLimit } from './depot'
 import { baseIndex } from './baseIndex'
 import { exportLimit } from './exportFunds'
@@ -321,7 +322,25 @@ function dispatch(w: World, leg: Leg, companion = false) {
     resources.indexOf(order.resource),
     order.cargo[order.resource],
     leg.projection.net,
+    leg.plan.returnRoute.arrive - route.depart,
   )
+  if (target.kind === 'colony') {
+    const item = resources.indexOf(order.resource)
+    const key = lineKey(origin, target, item)
+    const line = w.lines?.[key]
+    if (line && line.last === w.day && line.trips > 1 && leg.projection.net > 0)
+      offerSlots(
+        w,
+        key,
+        line,
+        origin,
+        target,
+        ship,
+        handlingRoom(w, origin) + 1,
+        handlingRoom(w, target) + 1,
+      )
+    if (w.slots) loadSlot(w, key, leg.projection, origin, target, item)
+  }
   placeOrder(
     w,
     origin,

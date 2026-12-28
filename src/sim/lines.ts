@@ -1,3 +1,5 @@
+import { rations } from './materialId'
+import { reviewSlots } from './freightSlots'
 import { priority } from './companyContracts'
 import type { Base, World } from './types'
 import { separation } from './strategy'
@@ -23,7 +25,10 @@ export type SupplyLine = {
 }
 // Index route labels by the dispatch port. Keep the direction and the
 // product in the key, but always look up the live agreement or line.
-const labels = new WeakMap<Base, { origin: string; routes: Map<string, string[]> }>()
+const labels = new WeakMap<
+  Base,
+  { origin: string; routes: Map<string, string[]> }
+>()
 export function lineKey(a: Base, b: Base, item: number) {
   let book = labels.get(a)
   if (!book || book.origin !== a.id) {
@@ -115,6 +120,9 @@ export function recordShipment(
 // sailing. Reprice on each renewal and release idle capacity after six reviews.
 export function reviewLines(w: World) {
   const due: SupplyLine[] = []
+  const slots = w.slots
+  const active = slots && slots.orders > slots.loaded + slots.cancelled
+  const booked = active ? new Set<SupplyLine>() : undefined
   for (const key in w.lines) {
     const l = w.lines[key],
       a = w.bases[l.from],
@@ -132,7 +140,28 @@ export function reviewLines(w: World) {
       delete w.lines[key]
       continue
     }
+    const slot = active && slots.routes[key]
+    if (slot && slot.next <= w.day) {
+      booked!.add(l)
+      l.next = Math.min(l.next, slot.next)
+    }
     if (l.next <= w.day) due.push(l)
+  }
+  if (booked) reviewSlots(w, lineDemand, booked)
+  if (booked?.size) {
+    const rank = (l: SupplyLine) =>
+      l.item === 0 || l.item === 3 || l.item === 4 || l.item === rations
+        ? 2
+        : Number(booked.has(l))
+    return due.sort(
+      (a, b) =>
+        rank(b) - rank(a) ||
+        (w.companyPriority
+          ? Number(priority(w, b)) - Number(priority(w, a))
+          : 0) ||
+        a.next - b.next ||
+        b.profit - a.profit,
+    )
   }
   if (!w.companyPriority)
     return due.sort((a, b) => a.next - b.next || b.profit - a.profit)

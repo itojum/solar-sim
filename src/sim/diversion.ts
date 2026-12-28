@@ -1,6 +1,7 @@
 import { acceptOrder } from './agreements'
 import { baseIndex } from './baseIndex'
 import { settleParcels } from './commerce'
+import { settleSlot } from './freightSlots'
 import { empty, record, resources } from './core'
 import { onboard } from './depot'
 import { completedUsage, productSize, wearForLeg } from './freighter'
@@ -115,6 +116,7 @@ export function divert(w: World, s: Ship) {
     }
   }
   if (!(best > 0) || (!next && !reserve)) return false
+  if (c.ticket) settleSlot(w, c, 0)
   settleParcels(w, s, true)
   release(old, c)
   if (c.purchase) releasePurchase(from, old, c)

@@ -122,6 +122,32 @@ it('moves to another port of its owner when the home port is lost, or is retired
 it('refunds the failed port, then sells at most once at another port on the same body', () => {
   const { w, a, b, ship } = booked([21])
   const other = found(w, w.factions.f1, 'colony', 'moon', '別港', 50000) as Port
+  // The goods and the original capacity deposit settle independently.
+  ship.contract!.ticket = {
+    buyer: b.ownerId,
+    seller: a.ownerId,
+    from: a.id,
+    to: b.id,
+    units: ship.contract!.quantity,
+    fee: 5,
+  }
+  w.slots = {
+    ports: {},
+    routes: {},
+    hulls: {},
+    partners: {},
+    shared: 0,
+    orders: 1,
+    loaded: 1,
+    arrived: 0,
+    failed: 0,
+    cancelled: 0,
+    paid: 5,
+    returned: 0,
+    penalties: 0,
+    earned: 0,
+    inTransit: 5,
+  }
   other.merchants = 1e12
   other.plant.target[21] = 10000
   other.plant.price[21] = 1000
@@ -133,6 +159,8 @@ it('refunds the failed port, then sells at most once at another port on the same
   const old = b.merchants ?? 0
   arrivals(w)
   expect(ship.targetId).toBe(other.id)
+  expect(ship.contract?.ticket).toBeUndefined()
+  expect(w.slots).toMatchObject({ failed: 1, returned: 5, inTransit: 0 })
   expect(b.merchants!).toBeGreaterThanOrEqual(old)
   expect(other.plant.stock[21]).toBe(0)
   w.day = ship.route!.arrive
@@ -141,6 +169,7 @@ it('refunds the failed port, then sells at most once at another port on the same
   expect(sold).toBeGreaterThan(0)
   arrivals(w)
   expect(other.plant.stock[21]).toBe(sold)
+  expect(w.slots).toMatchObject({ failed: 1, returned: 5, earned: 0 })
   expect(w.ships[ship.id]?.targetId).toBe(a.id)
 })
 

@@ -1,3 +1,4 @@
+import { settleSlot, type Ticket } from './freightSlots'
 import { exportLimit } from './exportFunds'
 import { release } from './importFunds'
 import { departureMix, type Mix } from './origins'
@@ -28,6 +29,7 @@ export interface Market {
   demand: Goods
 }
 export interface TradeQuote {
+  ticket?: Ticket
   escrow?: number
   buyer?: string
   origins?: Mix
@@ -255,6 +257,7 @@ export function settleTrade(
   const item = resources.indexOf(q.resource)
   const { sold, price } =
     typeof received === 'number' ? inspectTrade(w, ship, received) : received
+  if (q.ticket) settleSlot(w, q, to?.id === q.ticket.to ? sold : 0)
   acceptOrder(w, ship, sold)
   const revenue = sold * price
   const net = revenue - q.cost

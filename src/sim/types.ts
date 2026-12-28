@@ -575,6 +575,7 @@ export type World = {
     days: number
   }
   agreements?: Record<string, import('./agreements').Agreement>
+  slots?: import('./freightSlots').SlotBook
   lines?: Record<string, import('./lines').SupplyLine>
   // Day since which small cargo has been waiting, by route
   quays?: Record<string, number>
