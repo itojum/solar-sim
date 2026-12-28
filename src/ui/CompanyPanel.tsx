@@ -75,6 +75,12 @@ export function CompanyPanel({
                   {cr(f.received)} ・ 管理費 {cr(f.fees)} ・ 組合還元{' '}
                   {cr(f.distributed ?? 0)}
                 </p>
+                {!!f.orbitPaid && (
+                  <p>
+                    うち軌道持分の累計払込 {cr(f.orbitPaid)} ／ 分配・売却回収{' '}
+                    {cr(f.orbitReceived ?? 0)}
+                  </p>
+                )}
                 <p>
                   {f.branches
                     .map(

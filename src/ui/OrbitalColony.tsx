@@ -13,6 +13,29 @@ export function OrbitalColony({ w, b }: { w: World; b: Base }) {
     link = b.orbitalLink
   const cr = (n: number) => fineAmount(n * (w.usdPerCr ?? 1)) + ' Cr'
   const rows = [
+    ['統治国', w.factions[d.governorId]?.name ?? d.governorId],
+    ...Object.entries(d.rights?.shares ?? { ['state/' + d.ownerId]: 100 })
+      .filter(([, n]) => n > 0)
+      .map(([key, n]) => {
+        const [kind, id] = key.split('/')
+        const firm = w.companies?.[id]
+        const label = firm
+          ? (kind === 'estate' ? '清算人 ' : '') + firm.specialty + '社 ' + id
+          : kind === 'state'
+            ? '国有 ' + (w.factions[id]?.name ?? id)
+            : key
+        return [(d.retired ? '廃止時持分 ' : '持分 ') + label, n + '%']
+      }),
+    ...(d.project
+      ? [
+          ['施設資金', cr(d.project.reserves)],
+          ['分配累計（供託含む）', cr(d.project.payouts)],
+          [
+            '供託残高',
+            cr(Object.values(d.rights!.escrow).reduce((sum, n) => sum + n, 0)),
+          ],
+        ]
+      : []),
     ['居住者 / 過去最多', (h?.people ?? 0) + '人 / ' + a.peak + '人'],
     ['設備', a.modules + '区画'],
     ['増設 / 縮小', a.expansions + '回 / ' + a.contractions + '回'],
