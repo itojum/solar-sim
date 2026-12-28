@@ -62,11 +62,15 @@ export function learnProcedures(
     systems * research * Math.min(1, load) * (b.maintenancePaid ?? 1)
   if (!(effort > 0)) return
   const current = gear.procedures ?? 1
+  // Reproduce locally documented methods before attempting new ones.
+  const known = a.archive?.[name] ?? 1
   const speed = field?.speed ?? 0.002
   const limit = field?.limit ?? 16
   // Do not erase established methods on save migration.
-  if (current < limit)
-    gear.procedures = current + current * speed * effort * (1 - current / limit)
+  const advance = current * speed * effort * (1 - current / limit)
+  const recovery = (known - current) * 0.05 * effort
+  const gain = Math.max(advance, recovery)
+  if (gain > 0) gear.procedures = current + gain
 }
 export function throughput(b: Base, name: string) {
   const gain = (b.equipment?.[name]?.procedures ?? 1) - 1

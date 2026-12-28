@@ -352,6 +352,11 @@ export function reviewMethods(w: World, b: Base, f: Faction) {
     if (name === '研究所' || name === '大学' || isContractor(name)) continue
     const s = b.businesses[name]
     if (s.state === '閉鎖') {
+      const learned = gear[name]?.procedures
+      if (b.academy && learned && learned > 1) {
+        const archive = (b.academy.archive ??= {})
+        archive[name] = Math.max(archive[name] ?? 1, learned)
+      }
       delete gear[name]
       if (b.methodHistory) delete b.methodHistory[name]
       continue
