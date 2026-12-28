@@ -273,3 +273,28 @@ it('keeps credit with the seller on foreign hulls, with or without a ship index'
   verify()
   withShipIds(w, verify, 1)
 })
+
+it('keeps the booked orbital window when comparing a surface transfer on the destination body', () => {
+  const { w, a, hub, b, c, leg } = fixture()
+  hub.blockade = 'f3'
+  const end = found(
+    w,
+    w.factions.f1,
+    'colony',
+    'moon',
+    '地上便の終点',
+    20000,
+  ) as Port
+  b.industry = 100
+  b.maintenancePaid = 1
+  if (b.infrastructure) b.infrastructure.coverage = 1
+  c.item = 9
+  c.cost = 1e6
+  end.plant.used[9] = 3
+  end.plant.stock[9] = 100
+  const { route, plan } = leg(a, end, w.day + 10).flight
+  const via = connection(w, a, end, c, route, plan, 0)
+  expect(via?.hub.id).toBe(b.id)
+  expect(via?.first.flight?.route).toEqual(route)
+  expect(via?.second.departure).toBe(route.arrive + 1)
+})
