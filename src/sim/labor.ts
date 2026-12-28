@@ -521,6 +521,9 @@ export function recruit(b: Base, automation: number) {
   )
 }
 
+// Matching sorts the bids twice. The next review overwrites every field
+// in enterprise order before any worker can see the new offers.
+const offerRows = new WeakMap<Base, Bid[]>()
 function prepareOffers(
   b: Base,
   books: NonNullable<Base['businesses']>,
@@ -533,7 +536,9 @@ function prepareOffers(
   const prev = b.labor
   const method = (automation: number) =>
     (b.unmanned ? '無人・' : '') + efficiencyLabel(automation)
-  const bids: Bid[] = []
+  let bids = offerRows.get(b)
+  if (!bids) offerRows.set(b, (bids = []))
+  let count = 0
   const credentialed: Bid[] = []
   let kept = 0
   const protectedJobs = employmentProtected(b)
@@ -750,36 +755,49 @@ function prepareOffers(
       service || school
         ? 0
         : Math.max(level - 1, 20 * operatorShare(name, level))
-    const bid: Bid = {
-      office: desk.has(name),
-      shareService:
-        protectedStaff &&
-        contracted &&
-        plot.active === 1 &&
-        x.reserves < prior * oldWage &&
-        x.profit < 0 &&
-        (x.losses >= 3 || arrears > 0),
-      shiftWage:
-        protectedJobs && industrial && (x.losses >= 3 || arrears)
-          ? Math.min(target, x.wage)
-          : undefined,
-      retained,
-      school,
-      shareRequired,
-      qualification,
-      credential: Math.max(
-        shareRequired,
-        ((level - 1) / 160) * Number(!service && !school),
-      ),
-      training: qualification / 20,
+    const bid = (bids[count++] ??= {
+      office: false,
+      shareService: false,
+      shiftWage: undefined,
+      retained: 0,
+      school: false,
+      shareRequired: 0,
+      qualification: 0,
+      credential: 0,
+      training: 0,
       shop: x,
-      left: willing,
-      weight: x.wage * x.wage,
+      left: 0,
+      weight: 0,
       share: 0,
-    }
-    bids.push(bid)
+    })
+    bid.office = desk.has(name)
+    bid.shareService =
+      protectedStaff &&
+      contracted &&
+      plot.active === 1 &&
+      x.reserves < prior * oldWage &&
+      x.profit < 0 &&
+      (x.losses >= 3 || arrears > 0)
+    bid.shiftWage =
+      protectedJobs && industrial && (x.losses >= 3 || arrears)
+        ? Math.min(target, x.wage)
+        : undefined
+    bid.retained = retained
+    bid.school = school
+    bid.shareRequired = shareRequired
+    bid.qualification = qualification
+    bid.credential = Math.max(
+      shareRequired,
+      ((level - 1) / 160) * Number(!service && !school),
+    )
+    bid.training = qualification / 20
+    bid.shop = x
+    bid.left = willing
+    bid.weight = x.wage * x.wage
+    bid.share = 0
     if (qualification || shareRequired) credentialed.push(bid)
   }
+  bids.length = count
   return { bids, credentialed, retained: kept }
 }
 

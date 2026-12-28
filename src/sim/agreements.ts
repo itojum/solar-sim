@@ -1,3 +1,4 @@
+import { baseIndex } from './baseIndex'
 import { clearRow, numericRow } from './numericRows'
 import type { Base, Ship, World } from './types'
 import { tariff } from './tariff'
@@ -45,16 +46,24 @@ export type Agreement = {
 // the same insertion order without re-enumerating its keys twice per auction.
 // A loaded world has a new ledger and rebuilds this index on first use.
 type Ledger = NonNullable<World['agreements']>
-type Entry = { key: string; agreement: Agreement }
-const indexes = new WeakMap<Ledger, Entry[]>()
-function entries(ledger: Ledger) {
-  let index = indexes.get(ledger)
-  if (!index) {
-    index = []
-    for (const key in ledger) index.push({ key, agreement: ledger[key] })
-    indexes.set(ledger, index)
+type Entry = { key: string; agreement: Agreement; from: Base; to: Base }
+type Routes = { bases: ReturnType<typeof baseIndex>; rows: Entry[] }
+const indexes = new WeakMap<Ledger, Routes>()
+function entries(w: World, ledger: Ledger) {
+  const bases = baseIndex(w)
+  const index = indexes.get(ledger)
+  if (index?.bases === bases) return index.rows
+  // Only resolve addresses here. Ownership, blockades and every payment
+  // condition are still read from the live ports on each pass.
+  const rows: Entry[] = []
+  for (const key in ledger) {
+    const agreement = ledger[key]
+    const from = w.bases[agreement.from],
+      to = w.bases[agreement.to]
+    rows.push({ key, agreement, from, to })
   }
-  return index
+  indexes.set(ledger, { bases, rows })
+  return rows
 }
 
 export function lockDeposits(
@@ -62,7 +71,7 @@ export function lockDeposits(
   lock: (buyer: string, amount: number) => void,
 ) {
   if (!w.agreements) return
-  for (const { agreement: a } of entries(w.agreements))
+  for (const { agreement: a } of entries(w, w.agreements))
     if (a.deposit) lock(a.buyer, a.deposit)
 }
 
@@ -150,7 +159,7 @@ export function placeOrder(
     fulfilledAtRenewal: undefined,
     reprice: undefined,
   })
-  if (!old) indexes.get(books)?.push({ key, agreement: a })
+  if (!old) indexes.get(books)?.rows.push({ key, agreement: a, from, to })
   // Preserve the field position even when this renewal has no payment terms.
   if (payment || a.reprice) {
     extendAgreement(a)
@@ -261,12 +270,12 @@ function end(w: World, key: string, a: Agreement, reason: string) {
 export function dueAgreements(w: World) {
   const local: Agreement[] = []
   if (!w.agreements) return local
-  const index = entries(w.agreements)
+  const index = entries(w, w.agreements)
   // Keep the surviving routes in insertion order. A later agreement for a
   // retired route will be appended, just as it is in the serialized ledger.
   let kept = 0
   for (const entry of index) {
-    const { key, agreement: a } = entry
+    const { key, agreement: a, from, to } = entry
     if (
       a.state === '終了' &&
       !a.inTransit &&
@@ -277,8 +286,6 @@ export function dueAgreements(w: World) {
     }
     index[kept++] = entry
     if (a.state === '終了') continue
-    const from = w.bases[a.from],
-      to = w.bases[a.to]
     if (
       !from ||
       !to ||
@@ -324,25 +331,23 @@ export function dueAgreements(w: World) {
 
 // Reserve buyer credit for one future lot without booking output or a sale.
 export function ordersByPort(w: World, locked = new Map<string, number>()) {
-  for (const id in w.bases) {
-    const row = w.bases[id].supplyOrders
+  for (const b of baseIndex(w).all) {
+    const row = b.supplyOrders
     if (row) clearRow(row)
   }
   if (!w.agreements) return
-  for (const { key, agreement: a } of entries(w.agreements)) {
+  for (const { key, agreement: a, from, to } of entries(w, w.agreements)) {
     if (a.state === '終了') continue
-    const from = w.bases[a.from],
-      to = w.bases[a.to]
     const line = w.lines?.[key]
+    let demand: number | undefined
     if (a.next <= w.day) {
       a.misses++
       a.state = '保留'
-      a.reason =
-        from.blockade || to.blockade
-          ? '封鎖中'
-          : !lineDemand(to, a.item)
-            ? '発注需要なし'
-            : '在庫・価格・輸送条件を再確認'
+      if (from.blockade || to.blockade) a.reason = '封鎖中'
+      else {
+        demand = lineDemand(to, a.item)
+        a.reason = demand ? '在庫・価格・輸送条件を再確認' : '発注需要なし'
+      }
       a.next = line?.next ?? w.day + 30
       if (a.misses >= 6) {
         end(w, key, a, '連続見送りで打ち切り')
@@ -354,9 +359,9 @@ export function ordersByPort(w: World, locked = new Map<string, number>()) {
       const added = reserveLot(w, a, credit(w, to) - used)
       if (added === undefined) continue
       if (added) locked.set(a.buyer, used + added)
-    } else cancelDeposit(w, a)
+    } else if (a.deposit) cancelDeposit(w, a)
     if (a.misses > 1 || from.blockade || to.blockade || a.reprice) continue
-    const demand = lineDemand(to, a.item)
+    demand ??= lineDemand(to, a.item)
     if (!demand) continue
     const orders = (from.supplyOrders ??= numericRow(40))
     orders[a.item] += Math.min(demand, (a.quantity * 30) / a.interval)

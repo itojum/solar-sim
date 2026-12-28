@@ -71,7 +71,12 @@ export function emergencyDuty(w: World, f: Faction, item: number) {
 }
 // The monthly auction and the following export survey share one diplomatic
 // snapshot. Seller -> buyer is directional even when both use the same treaty.
-type Schedule = { key: string; status: string; rates: number[] }
+type Schedule = {
+  key: string
+  status: string
+  trust: number
+  rates: number[]
+}
 type Importer = { sellers: Map<string, Schedule>; ordinary: number[] }
 let auction: { world: World; importers: Map<string, Importer> } | undefined
 export function withTariffBook(w: World, run: () => void) {
@@ -98,10 +103,15 @@ export function tariff(w: World, seller: string, buyer: string, item: number) {
       const status = regime(w, seller, buyer, key)
       // Non-preferential imports face the same national duty. Check
       // bilateral restrictions before reading even a populated rate.
-      row = { key, status, rates: status === '通常通商' ? book.ordinary : [] }
+      row = {
+        key,
+        status,
+        trust: w.relations[key] ?? 0,
+        rates: status === '通常通商' ? book.ordinary : [],
+      }
       book.sellers.set(seller, row)
     }
-    return itemRate(w, buyer, item, row.key, row.status, row.rates)
+    return itemRate(w, buyer, item, row.key, row.status, row.trust, row.rates)
   }
   const key = relationKey(seller, buyer)
   return itemRate(w, buyer, item, key, regime(w, seller, buyer, key))
@@ -113,14 +123,14 @@ function itemRate(
   item: number,
   key: string,
   status: string,
+  trust = w.relations[key] ?? 0,
   rates?: number[],
 ) {
   if (status === '国内' || status === '宗主国・属国' || status === '関税同盟')
     return 0
   if (status === '全面禁輸') return Infinity
-  if ((item >= 37 || item === 13) && (w.relations[key] ?? 0) < 45)
-    return Infinity
-  if (isStrategic(item) && (w.relations[key] ?? 0) < 15) return Infinity
+  if (trust < 45 && (item >= 37 || item === 13)) return Infinity
+  if (trust < 15 && isStrategic(item)) return Infinity
   if (status === '経済制裁') return 0.65
   const cached = rates?.[item]
   if (cached !== undefined) return cached

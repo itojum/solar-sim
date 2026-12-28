@@ -140,10 +140,12 @@ export function registerFactories(b: Base, f: Faction) {
   if (!b.unmanned && !b.factories.includes(oxygen)) b.factories.push(oxygen)
 }
 export function enterprises(b: Base): string[] {
-  const names = b.facilities
-    .filter((site, i) => i !== 5 && site.level > 0)
-    .map((site) => site.type)
-    .concat(b.factories ?? [])
+  const names: string[] = []
+  for (let i = 0; i < b.facilities.length; i++) {
+    const site = b.facilities[i]
+    if (i !== 5 && site?.level > 0) names.push(site.type)
+  }
+  if (b.factories) for (const name of b.factories) names.push(name)
   if (b.facilities[5]?.level) names.push('造船所')
   if (!b.unmanned && b.population > 0 && b.status !== 'abandoned') {
     if (b.office?.posts) names.push('商社')
