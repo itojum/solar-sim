@@ -83,7 +83,8 @@ it('updates future quotes independently without clamping realised inflation', ()
   const stable = review(100, 0.03)
   expect(review(80, 0.03)).toBeGreaterThan(stable)
   expect(review(120, 0.03)).toBeLessThan(start)
-  expect(review(100, 0.2)).toBeLessThan(start)
+  expect(review(100, 0.2)).toBeLessThan(stable)
+  expect(review(100, 0.4)).toBeLessThan(start)
   expect(f.priceTerms!.index).toBe(start)
 })
 
@@ -115,4 +116,14 @@ it('targets 1.5 percent compounded without revaluing existing balances', () => {
   renewPrices(f, 0.04)
   expect(f.priceTerms.index).toBeCloseTo(ratio, 12)
   expect(f.budget?.reserves).toBe(cash)
+})
+
+it('does not treat automation unemployment as a proportionate price collapse', () => {
+  const f = createWorld(0).factions.f0
+  f.accounts!.cpi = 100
+  renewPrices(f, 0.14)
+  expect(f.priceTerms!.index).toBeCloseTo(
+    Math.exp(((1.7 * Math.log1p(0.015) - 0.01) * 30) / 365.2425),
+    12,
+  )
 })
