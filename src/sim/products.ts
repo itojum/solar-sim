@@ -1,3 +1,4 @@
+import { clearRow, numericRow } from './numericRows'
 import type { District } from './regionalProduction'
 import { minimumStock } from './regionalProduction'
 import {
@@ -979,9 +980,9 @@ export function manufacture(
   district?: District,
   reconstruction = 0,
 ): void {
-  const available = (p.available ??= Array<number>(products.length).fill(0))
+  const available = (p.available ??= numericRow(products.length))
   if (b.status === 'abandoned') {
-    available.fill(0)
+    clearRow(available)
     return
   }
   const lines =
@@ -1012,8 +1013,8 @@ export function manufacture(
   }
   if (!init && b.cycles) retailOrders[5] = recoverOxygen(b, retailOrders[5])
   forecast(b, f, lines, init, district, reconstruction)
-  const estimates = (p.forecast ??= Array(products.length).fill(0))
-  const plans = (p.plan ??= Array(products.length).fill(0))
+  const estimates = (p.forecast ??= numericRow(products.length))
+  const plans = (p.plan ??= numericRow(products.length))
   for (let i = 0; i < 5; i++) {
     const r = resources[i]
     estimates[i] =
@@ -1087,7 +1088,7 @@ export function manufacture(
   p.halted!.fill(true, 5)
   if (!init) {
     allocation.quantity.fill(0, 5)
-    const losses = (p.spoiled ??= Array(40).fill(0))
+    const losses = (p.spoiled ??= numericRow(40))
     losses.fill(0, 5)
     // Imported goods and the dock's private stores age even without a line.
     for (let i = 5; i < products.length; i++) {
@@ -1227,7 +1228,7 @@ export function manufacture(
   // inputs. Value them at the local tax-exclusive price at closing.
   p.household = b.households?.basics ?? 0
   p.essentialPaid = p.household
-  const prices = (p.salePrice ??= Array(40).fill(0))
+  const prices = (p.salePrice ??= numericRow(40))
   let needs = 0,
     served = 0
   for (let i = 5; i < 40; i++) {
@@ -1317,7 +1318,7 @@ export function manufacture(
     const exFreight = p.price[i] - (p.freight?.[i] ?? 0)
     const unit = p.stockFreight?.[i] ?? 0
     if (unit || p.freight)
-      (p.freight ??= Array(products.length).fill(0))[i] = unit
+      (p.freight ??= numericRow(products.length))[i] = unit
     p.price[i] =
       localQuote(exFreight, quote, shortage > 0.15 || stockRatio < 0.15) + unit
     // Robots already in store go to the firms waiting for them, though never

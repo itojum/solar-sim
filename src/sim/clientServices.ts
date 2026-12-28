@@ -1,4 +1,4 @@
-import { workplaces } from './workplaces'
+import { operatingSites } from './workplaces'
 import { orbitalCrew } from './orbitalService'
 import type { Base, Business, World } from './types'
 import { YEAR } from './core'
@@ -40,19 +40,31 @@ const blank = (): ClientFlow => ({
   received: 0,
 })
 
+// Monthly production settles every ticket before the next reservation.
+// Direct callers may have several books open and get independent tickets.
+const monthly = new WeakMap<Base, Book>()
+export function reserveMonthlyClients(b: Base, debt?: Map<string, number>) {
+  const book = reserveClients(b, debt, monthly.get(b))
+  if (book) monthly.set(b, book)
+  else monthly.delete(b)
+  return book
+}
+
 // Reserve all budgets together. Only cash left after payroll, arrears
 // and earmarked funds is available. No new credit is created here.
 export function reserveClients(
   b: Base,
   debt?: Map<string, number>,
+  book: Book = { tickets: [], office: 0 },
 ): Book | undefined {
   const market = b.serviceMarket
   if (!market || b.unmanned || !b.labor || !b.businesses) return
-  const book: Book = { tickets: [], office: 0 }
+  book.office = 0
+  let count = 0
   const data = (market.情報通信.clients = blank()),
     finance = (market['金融・保険'].clients = blank()),
     research = (market['教育・職業訓練'].clients = blank())
-  for (const { name, shop: x } of workplaces(b.businesses)) {
+  for (const { name, shop: x, gear } of operatingSites(b)) {
     x.clientCost = 0
 
     if (
@@ -68,13 +80,13 @@ export function reserveClients(
       continue
     }
     const scale = Math.max(0, x.payroll ?? 0)
-    const level = b.equipment?.[name]?.levels.automation ?? 1
+    const level = gear?.levels.automation ?? 1
     const sales = Math.max(0, x.turnoverTrend ?? x.revenue ?? 0)
     const capital = x.capital
     const equipment = capital ? capital.machines + capital.digital : 0
     const assets =
       equipment + (capital?.structure ?? 0) + (capital?.transport ?? 0)
-    const tools = b.equipment?.[name]?.tools ?? 2
+    const tools = gear?.tools ?? 2
     // Subscription and technology transfer are distinct recurring services.
     // The research itself has already been paid for by the academy.
     const software =
@@ -130,17 +142,23 @@ export function reserveClients(
         Math.max(x.advanced ?? 0, x.float ?? 0),
     )
     const share = Math.min(1, free / need)
-    const t = {
+    const t = (book.tickets[count++] ??= {
       shop: x,
       name,
       need,
-      data: it * share,
-      research: license * share,
-      finance: bank * share,
-      office: office * share,
-    }
+      data: 0,
+      research: 0,
+      finance: 0,
+      office: 0,
+    })
+    t.shop = x
+    t.name = name
+    t.need = need
+    t.data = it * share
+    t.research = license * share
+    t.finance = bank * share
+    t.office = office * share
     x.reserves -= need * share
-    book.tickets.push(t)
     data.budget += t.data
     if (telemetry)
       data.telemetryBudget = (data.telemetryBudget ?? 0) + telemetry * share
@@ -149,6 +167,7 @@ export function reserveClients(
     finance.budget += t.finance
     book.office += t.office
   }
+  book.tickets.length = count
   if (book.office) {
     orderOfficeWork(b, book.office)
     b.businessOffice!.extra = book.office

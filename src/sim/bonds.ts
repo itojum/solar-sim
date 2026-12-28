@@ -8,17 +8,31 @@ import type { Budget } from './budget'
 const period = 30 / YEAR
 export const term = 1080
 type Lot = { due: number; rate: number; claims: Record<string, number> }
-// Subscribers are fixed at issue. A haircut changes only the amounts.
-// Reuse the ordered keys through the 36 auctions before maturity, including
-// after a merger. Expired issues are released with the world that owns them.
-const subscribers = new WeakMap<Lot, string[]>()
-function holders(lot: Lot) {
-  let keys = subscribers.get(lot)
-  if (!keys) {
-    keys = Object.keys(lot.claims)
-    subscribers.set(lot, keys)
+// A subscriber can own dozens of monthly issues. Resolve the payment
+// address once per issuer, but look up the actual recipient at payment.
+type Holder = { key: string; id: string; name: string; slot: number }
+type Registry = Map<string, Holder>
+const registries = new WeakMap<Faction, Registry>()
+
+function holder(registry: Registry, key: string) {
+  let row = registry.get(key)
+  if (!row) {
+    const slash = key.indexOf('/', 2)
+    row = { key, id: key.slice(2, slash), name: key.slice(slash + 1), slot: 0 }
+    registry.set(key, row)
   }
-  return keys
+  return row
+}
+
+// Subscriber order is fixed at issue. A merger can change the registry,
+// and a haircut can change principal, so read each amount from the lot.
+const subscribers = new WeakMap<Lot, { registry: Registry; rows: Holder[] }>()
+function holders(lot: Lot, registry: Registry) {
+  const saved = subscribers.get(lot)
+  if (saved?.registry === registry) return saved.rows
+  const rows = Object.keys(lot.claims).map((key) => holder(registry, key))
+  subscribers.set(lot, { registry, rows })
+  return rows
 }
 type Sector = [number, number, number] // households, enterprises, financial institutions
 export type Treasury = {
@@ -70,12 +84,12 @@ function opening(last: Budget | undefined, day: number): Lot[] {
 // Legacy withdrawals and a takeover can change the investor's country.
 // Lot ownership follows the site, not the issuer. Claims whose holder no
 // longer exists are held in escrow and are never recycled into new bids.
-function credit(w: World, key: string, amount: number, book: Treasury) {
+function credit(w: World, owner: Holder, amount: number, book: Treasury) {
+  const { key, id, name } = owner
   if (key === 'bank') {
     book.cash += amount
     return
   }
-  const [, id, name] = key.split('/')
   const b = w.bases[id]
   if (b && b.status !== 'abandoned') {
     if (key[0] === 'H') {
@@ -95,7 +109,13 @@ function credit(w: World, key: string, amount: number, book: Treasury) {
   book.escrow += amount
 }
 
-type Claim = { held: number; maturing: number; coupon: number; bid: number }
+type Claim = {
+  owner: Holder
+  held: number
+  maturing: number
+  coupon: number
+  bid: number
+}
 type Auction = ReturnType<typeof openAuction>
 export function openAuction(
   w: World,
@@ -165,17 +185,27 @@ export function openAuction(
     advance: 0,
     stimulus: 0,
   }
-  const investors: Record<string, Claim> = {}
-  function account(key: string) {
-    return (investors[key] ??= { held: 0, maturing: 0, coupon: 0, bid: 0 })
+  let registry = registries.get(f)
+  if (!registry) registries.set(f, (registry = new Map()))
+  const investors: Claim[] = []
+  function account(owner: Holder) {
+    // Treat the previous slot as a hint only. A maturity or a new bid
+    // can change the order in every auction.
+    const current =
+      owner.slot < investors.length ? investors[owner.slot] : undefined
+    if (current?.owner === owner) return current
+    owner.slot = investors.length
+    const a = { owner, held: 0, maturing: 0, coupon: 0, bid: 0 }
+    investors.push(a)
+    return a
   }
   let interest = 0
   for (const lot of opening(last, w.day)) {
     const mature = lot.due <= w.day
     if (!mature) book.lots.push(lot)
-    for (const key of holders(lot)) {
-      const a = account(key),
-        amount = lot.claims[key]
+    for (const owner of holders(lot, registry)) {
+      const a = account(owner),
+        amount = lot.claims[owner.key]
       a.held += amount
       a.coupon += amount * lot.rate * period
       interest += amount * lot.rate
@@ -195,7 +225,7 @@ export function openAuction(
     1,
   )
   const appeal = clamp(0.65 + 14 * book.rate, 1.25, 0.6) * confidence
-  const bank = account('bank')
+  const bank = account(holder(registry, 'bank'))
   bank.bid = Math.min(Math.max(0, book.cash), trend * 0.012 * appeal)
   let bids = bank.bid
   for (const b of homes) {
@@ -204,7 +234,7 @@ export function openAuction(
       for (let i = 0; i < groups.length; i++) {
         const cash = groups[i].savings
         if (!(cash > 0)) continue
-        const a = account('H/' + b.id + '/' + i)
+        const a = account(holder(registry, 'H/' + b.id + '/' + i))
         a.bid = Math.min(
           cash,
           Math.max(0, Math.min(cash * 0.035, 0.25 * cash - a.held * 0.75)) *
@@ -222,7 +252,7 @@ export function openAuction(
         continue
       const cash = x.reserves - (x.payroll ?? 0) * 2
       if (!(cash > 0)) continue
-      const a = account('C/' + b.id + '/' + name)
+      const a = account(holder(registry, 'C/' + b.id + '/' + name))
       a.bid = Math.min(
         cash,
         Math.max(0, Math.min(cash * 0.025, 0.15 * cash - a.held * 0.85)) *
@@ -281,9 +311,9 @@ export function clearAuction(
     principal: number
   }[] = []
   const overdue: Lot = { due: w.day + 30, rate: 0, claims: {} }
-  for (const key in investors) {
-    const a = investors[key],
-      i = sector(key)
+  for (const a of investors) {
+    const key = a.owner.key
+    const i = sector(key)
     const buy = a.bid * fill,
       roll = a.maturing * rollover
     const pay = a.coupon * coupon,
@@ -291,16 +321,16 @@ export function clearAuction(
     const arrears =
       Math.max(0, a.coupon - pay) + Math.max(0, a.maturing - roll - redeem)
     if (buy || roll) sales.claims[key] = buy + roll
-    if (arrears > 1e-12 * Math.max(1, a.held)) overdue.claims[key] = arrears
-    const principal =
-      a.held - a.maturing + buy + roll + (overdue.claims[key] ?? 0)
+    const late = arrears > 1e-12 * Math.max(1, a.held) ? arrears : 0
+    if (late) overdue.claims[key] = late
+    const principal = a.held - a.maturing + buy + roll + late
     book.principal[i] += principal
     book.purchases[i] += buy + roll
     book.coupons[i] += pay
     book.redeemed[i] += redeem
     const flow = pay + redeem - buy
     if (flow || i === 0) {
-      const group = credit(w, key, flow, book)
+      const group = credit(w, a.owner, flow, book)
       if (group) {
         group.capitalIncome = (group.capitalIncome ?? 0) + pay
         householdClaims.push({ group, principal })
@@ -335,7 +365,7 @@ export function clearAuction(
     writeOff = debt - target
     keep = target / debt
     for (const lot of book.lots)
-      for (const key of holders(lot)) lot.claims[key] *= keep
+      for (const key in lot.claims) lot.claims[key] *= keep
     for (let i = 0; i < 3; i++) {
       book.losses[i] = book.principal[i] * (1 - keep)
       book.principal[i] *= keep
@@ -402,7 +432,6 @@ export function mergeTreasuries(
   }
   out.principal = vector()
   for (const lot of out.lots)
-    for (const key of holders(lot))
-      out.principal[sector(key)] += lot.claims[key]
+    for (const key in lot.claims) out.principal[sector(key)] += lot.claims[key]
   return out
 }

@@ -1,3 +1,4 @@
+import { clearRow, numericRow } from './numericRows'
 import { empty, resources } from './core'
 import { baseIndex, regionKey } from './baseIndex'
 import type { Plant } from './accounts'
@@ -28,7 +29,7 @@ export type District = {
 }
 
 export const minimumStock = 0.45
-const row = () => Array<number>(40).fill(0)
+const row = () => numericRow(40)
 
 // Membership arrays belong to a world's base index. A new index on load,
 // transfer or founding also retires its ledgers. Check eligibility again
@@ -100,22 +101,22 @@ let inherited: (keyof Base)[] | undefined
 // Monthly arrays belong exclusively to this ledger. In particular never
 // clear a city's digging, prospects, warrant or quality arrays in place.
 function resetPlant(p: Plant, first: Plant) {
-  p.stock.fill(0)
-  p.price.fill(0)
-  p.made.fill(0)
-  p.used.fill(0)
-  p.inputs.fill(0)
-  p.target.fill(0)
-  p.useTrend!.fill(0)
-  p.unitCost!.fill(0)
-  p.productionCost!.fill(0)
-  p.productionFreight!.fill(0)
-  p.embeddedFreight!.fill(0)
-  p.stockFreight!.fill(0)
-  p.freight!.fill(0)
-  p.inquiries!.fill(0)
-  p.netback!.fill(0)
-  p.spoiled!.fill(0)
+  clearRow(p.stock)
+  clearRow(p.price)
+  clearRow(p.made)
+  clearRow(p.used)
+  clearRow(p.inputs)
+  clearRow(p.target)
+  clearRow(p.useTrend!)
+  clearRow(p.unitCost!)
+  clearRow(p.productionCost!)
+  clearRow(p.productionFreight!)
+  clearRow(p.embeddedFreight!)
+  clearRow(p.stockFreight!)
+  clearRow(p.freight!)
+  clearRow(p.inquiries!)
+  clearRow(p.netback!)
+  clearRow(p.spoiled!)
   p.halted!.fill(false)
   p.welfare = p.rations = 0
   p.consumerBase = first.consumerBase
@@ -127,11 +128,11 @@ function resetPlant(p: Plant, first: Plant) {
   p.ownSales = p.afloat = p.origins = p.openingStock = undefined
   p.periodGross = p.periodInputs = undefined
   if (p.inputLots) p.inputLots.length = 0
-  p.plan?.fill(0)
-  p.available?.fill(0)
-  p.unpaid?.fill(0)
-  p.forecast?.fill(0)
-  p.salePrice?.fill(0)
+  if (p.plan) clearRow(p.plan)
+  if (p.available) clearRow(p.available)
+  if (p.unpaid) clearRow(p.unpaid)
+  if (p.forecast) clearRow(p.forecast)
+  if (p.salePrice) clearRow(p.salePrice)
 }
 
 function opening(
@@ -235,7 +236,7 @@ export function openDistrict(sites: Base[], world?: World): District {
     const m = d.market
     copyFields(m, first, inherited!)
     resetPlant(m.plant!, first.plant!)
-    m.supplyOrders!.fill(0)
+    clearRow(m.supplyOrders!)
     d.weight.fill(0)
     d.capacity.fill(0)
     d.rates.fill(0)

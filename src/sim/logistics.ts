@@ -1,3 +1,4 @@
+import { baseIndex } from './baseIndex'
 import { boardMigrants, endMigration } from './movementHistory'
 import {
   departConnection,
@@ -7,7 +8,7 @@ import {
 } from './transshipment'
 import { continueDelivery } from './secondPort'
 import { regionOf } from '../data/regions'
-import { addShip, shipIds } from './shipIds'
+import { addShip, shipGroups, shipIds } from './shipIds'
 import { foodCover, pantryRoom } from './spoilage'
 import { material, rations } from './materialId'
 import { initializePlant } from './accounts'
@@ -509,14 +510,21 @@ const filled = (b: Base, r: Resource) =>
 
 export function resupply(w: World, b: Base) {
   if (b.blockade || b.status === 'abandoned') return
-  const requested = resources.filter(
-    (r) =>
-      !(b.unmanned && r === 'food') &&
-      filled(b, r) < 0.68 &&
-      (surplusRate(b, r, false) < 0 || filled(b, r) < 0.25),
-  )
+  // Destination stores do not change while ranking suppliers.
+  const requested = []
+  for (let i = 0; i < resources.length; i++) {
+    const r = resources[i]
+    if (b.unmanned && r === 'food') continue
+    const level = filled(b, r)
+    if (level < 0.68 && (level < 0.25 || surplusRate(b, r, false) < 0)) {
+      const room = r === 'food' ? pantryRoom(b) : b.reserves[r] - b.stock[r]
+      requested.push({ r, i, room, deficit: shortage(b, r) })
+    }
+  }
   if (!requested.length) return
-  for (const id of shipIds(w)) {
+  const groups = shipGroups(w)
+  const bound = groups ? groups.bound.get(b.id) ?? [] : shipIds(w)
+  for (const id of bound) {
     const ship = w.ships[id]
     if (
       ship?.kind === 'cargo' &&
@@ -532,10 +540,38 @@ export function resupply(w: World, b: Base) {
     score: number
     urgent: boolean
   }[] = []
-  for (const key in w.bases) {
-    const o = w.bases[key]
-    if (o === b || !canExport(w, o) || !canTrade(w, o.ownerId, b.ownerId))
-      continue
+  // Only keep manifests for the two finalists. Neighbouring cities
+  // often face the same bilateral duty for the same requested resource.
+  let cargo = empty()
+  let exporter: string | undefined
+  const rates: number[] = []
+  for (const o of baseIndex(w).all) {
+    if (o === b) continue
+    let checked = false
+    let score = 0,
+      urgent = false
+    for (const { r, i, room, deficit } of requested) {
+      cargo[r] = 0
+      if (r === 'energy' && o.bodyId !== b.bodyId) continue
+      const surplus =
+        o.stock[r] - o.reserves[r] * (o.kind === 'city' ? 0.52 : 0.7)
+      if (surplus <= 0 || surplusRate(o, r) <= 0) continue
+      if (!checked) {
+        if (!canExport(w, o)) break
+        checked = true
+        if (o.ownerId !== exporter) {
+          exporter = o.ownerId
+          rates.length = 0
+        }
+      }
+      // tariff includes the bilateral embargo check, as well as item bans.
+      const rate = (rates[i] ??= tariff(w, o.ownerId, b.ownerId, i))
+      if (!Number.isFinite(rate)) continue
+      cargo[r] = Math.min(surplus, room)
+      score += (deficit * cargo[r]) / (b.reserves[r] * (1 + rate))
+      if (deficit > 0.85) urgent = true
+    }
+    if (!checked || score <= 0) continue
     const supplier = w.factions[o.ownerId]
     const trust =
       o.ownerId === b.ownerId
@@ -544,29 +580,18 @@ export function resupply(w: World, b: Base) {
           (w.relations[relationKey(o.ownerId, b.ownerId)] +
             supplier.values.trade * 0.5) /
             175
-    const cargo = empty()
-    let score = 0,
-      urgent = false
-    for (const r of requested) {
-      if ((r === 'energy' && o.bodyId !== b.bodyId) || surplusRate(o, r) <= 0)
-        continue
-      const rate = tariff(w, o.ownerId, b.ownerId, resources.indexOf(r))
-      if (!Number.isFinite(rate)) continue
-      const surplus =
-        o.stock[r] - o.reserves[r] * (o.kind === 'city' ? 0.52 : 0.7)
-      if (surplus <= 0) continue
-      const room = r === 'food' ? pantryRoom(b) : b.reserves[r] - b.stock[r]
-      cargo[r] = Math.min(surplus, room)
-      const deficit = shortage(b, r)
-      score += (deficit * cargo[r]) / (b.reserves[r] * (1 + rate))
-      if (deficit > 0.85) urgent = true
-    }
-    if (score <= 0) continue
     score *= trust / (1 + 0.15 * separation(o.bodyId, b.bodyId))
-    choices.push({ source: o, load: cargo, score, urgent })
+    // Only two routes are quoted. Strict comparisons preserve insertion
+    // order for equal scores, including a tie for the second slot.
+    if (choices.length === 2 && !(score > choices[1].score)) continue
+    const choice = { source: o, load: cargo, score, urgent }
+    cargo = choices[1]?.load ?? empty()
+    if (choices.length && score > choices[0].score) {
+      choices[1] = choices[0]
+      choices[0] = choice
+    } else choices[choices.length ? 1 : 0] = choice
   }
-  choices.sort((a, b) => b.score - a.score)
-  for (const choice of choices.slice(0, 2)) {
+  for (const choice of choices) {
     const { source: o, urgent } = choice
     let cargo = fitCargo(w.factions[o.ownerId], choice.load)
     if (o.parked?.length) {

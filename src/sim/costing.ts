@@ -1,3 +1,4 @@
+import { numericRow } from './numericRows'
 import { throughputAt } from './workstations'
 import { efficiencyGrade } from '../data/efficiency'
 import { plantLines } from './pitLines'
@@ -11,7 +12,7 @@ import type { Plant } from './accounts'
 import { clamp, resources, bodies } from './core'
 import { normal, products, processRecipe } from './products'
 import { recordFreight, diluteFreight } from './landed'
-import type { Base, Faction } from './types'
+import type { Base, Business, Faction } from './types'
 
 // Prices and inventory cost are independent. Quote changes never revalue
 // existing lots. Old saves have current prices and, sometimes, direct freight.
@@ -32,9 +33,9 @@ export function initializeCosts(p: Plant) {
     Math.min(p.unitCost![i], p.stockFreight?.[i] ?? 0),
   )
   // Store an explicit zero direct leg for domestic goods with upstream freight.
-  p.stockFreight ??= Array(n).fill(0)
+  p.stockFreight ??= numericRow(n)
   p.productionCost ??= products.map((v) => v.price)
-  p.productionFreight ??= Array(n).fill(0)
+  p.productionFreight ??= numericRow(n)
   p.halted ??= Array(n).fill(false)
 }
 
@@ -130,8 +131,7 @@ function payrollBase(name: string) {
   return value
 }
 
-function payrollRate(b: Base, name: string, line?: ProductionLine) {
-  const shop = line ? line.shop : b.businesses?.[name]
+function payrollRate(b: Base, name: string, shop: Business | undefined) {
   if (shop?.payroll === undefined) return
   if (!shop.payroll) return 0
   const basis =
@@ -146,10 +146,13 @@ function payrollRate(b: Base, name: string, line?: ProductionLine) {
 // Production cost already contains allocated labor. Settle only the difference
 // so all goods combined carry exactly the gross payroll, even in an idle month.
 // Labor at upstream suppliers is part of purchased inputs and remains untouched.
-export function payrollVariance(b: Base, name: string) {
-  const shop = b.businesses?.[name]
+export function payrollVariance(
+  b: Base,
+  name: string,
+  shop = b.businesses?.[name],
+) {
   if (!shop?.payroll) return 0
-  const rate = payrollRate(b, name) ?? 0
+  const rate = payrollRate(b, name, shop) ?? 0
   let charged = 0
   if (rate && b.plant)
     for (const i of factoryItems(name))
@@ -233,7 +236,9 @@ export function costBreakdown(
   const factor =
     (item.price * (i < 5 ? 1.35 : 1) * (i < 15 ? diggingAt(b, i) : 1)) /
     (machinery * Math.sqrt(resource))
-  const rate = name ? payrollRate(b, name, line) : undefined
+  const rate = name
+    ? payrollRate(b, name, line ? line.shop : b.businesses?.[name])
+    : undefined
   const labor =
     rate === undefined
       ? (factor * (b.unmanned ? 0.012 : 0.069)) /
