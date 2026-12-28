@@ -59,7 +59,10 @@ export function reviewContracts(w: World) {
     }
   }
   if (!w.companyPriority || (w.day - START_DAY) % 360) return
-  const bids = new Map<string, { key: string; f: Company; score: number }>()
+  // A restored book may contain awards from a different starting month.
+  const awarded = new Set(Object.values(book ?? {}).map((c) => c.company))
+  type Bid = { key: string; f: Company; score: number }
+  const bids = new Map<string, Map<string, Bid>>()
   for (const key in w.lines) {
     const l = w.lines[key]
     if (
@@ -81,17 +84,30 @@ export function reviewContracts(w: World) {
       continue
     for (const lot of b?.plots?.[name]?.lots ?? []) {
       const f = w.companies?.[lot.owner]
-      if (!f || !eligible(w, l, f) || !((f.lastIncome ?? 0) > 0)) continue
+      if (
+        !f ||
+        awarded.has(f.id) ||
+        !eligible(w, l, f) ||
+        !((f.lastIncome ?? 0) > 0)
+      )
+        continue
       const shortage = 1 - to.plant.stock[l.item] / to.plant.target[l.item]
       const score =
         (shortage * l.quantity * lot.units) / Math.max(30, l.interval)
-      if (score > (bids.get(l.buyer)?.score ?? 0))
-        bids.set(l.buyer, { key, f, score })
+      if (!(score > 0)) continue
+      let offers = bids.get(l.buyer)
+      if (!offers) bids.set(l.buyer, (offers = new Map()))
+      if (score > (offers.get(f.id)?.score ?? 0))
+        offers.set(f.id, { key, f, score })
     }
   }
-  const awarded = new Set<string>()
-  for (const [buyer, { key, f }] of bids) {
-    if (awarded.has(f.id)) continue
+  for (const [buyer, offers] of bids) {
+    let best: Bid | undefined
+    for (const bid of offers.values())
+      if (!awarded.has(bid.f.id) && (!best || bid.score > best.score))
+        best = bid
+    if (!best) continue
+    const { key, f } = best
     const l = w.lines![key]
     const minimum = l.quantity * Math.max(1, Math.floor(360 / l.interval) * 0.5)
     ;(w.priority ??= {})[buyer] = {

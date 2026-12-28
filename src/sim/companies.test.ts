@@ -1,6 +1,6 @@
 import { succeed } from './succession'
 import { creditMonth, openBank, drawCompany } from './credit'
-import { START_DAY } from './core'
+import { START_DAY, relationKey } from './core'
 import { consign, deliver, sellOutput, recordSales } from './sales'
 import { priority, reviewContracts } from './companyContracts'
 import { recordShipment } from './lines'
@@ -14,7 +14,7 @@ import { expect, it } from 'vitest'
 import { coldWorld } from './index'
 import { fundSettlers } from './siteFixture'
 import { layOutWorld } from './shapes'
-import { closePlots } from './plots'
+import { closePlots, splitLot } from './plots'
 import { closeCompanies, spinOff } from './companies'
 function fixture() {
   const w = coldWorld(0),
@@ -304,4 +304,32 @@ it('caps the founder fee after a collapse in turnover and reconciles net income'
   closePlots(w)
   closeCompanies(w)
   expect(f.reports!.flows.at(-1)![7]).toBe(0)
+})
+
+it('offers the second shortage route to a rival and respects restored awards', () => {
+  const { w, b } = fixture()
+  const f = spinOff(w, b, '製鋼所')!
+  f.lastIncome = 2
+  const rival = { ...structuredClone(f), id: 'co1' }
+  w.companies![rival.id] = rival
+  expect(splitLot(b.plots!.製鋼所, '', rival.id, 2)).toBe(true)
+  const first = w.bases.b1,
+    second = w.bases.b2
+  first.ownerId = b.ownerId
+  second.ownerId = Object.keys(w.factions).find((id) => id !== b.ownerId)!
+  w.relations[relationKey(b.ownerId, second.ownerId)] = 80
+  for (const to of [first, second]) {
+    to.plant!.target[15] = 100
+    to.plant!.used[15] = 20
+    to.plant!.stock[15] = 0
+    for (let i = 0; i < 2; i++) recordShipment(w, b, to, 15, 10, 100)
+  }
+  w.companyPriority = true
+  reviewContracts(w)
+  expect(w.priority![first.ownerId].company).toBe(f.id)
+  expect(w.priority![second.ownerId].company).toBe(rival.id)
+  const copy = structuredClone(w)
+  delete copy.priority![second.ownerId]
+  reviewContracts(copy)
+  expect(copy.priority![second.ownerId].company).toBe(rival.id)
 })
