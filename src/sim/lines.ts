@@ -21,8 +21,22 @@ export type SupplyLine = {
   seller: string
   buyer: string
 }
-export const lineKey = (a: Base, b: Base, item: number) =>
-  a.id + '|' + b.id + '|' + item
+// Index route labels by the dispatch port. Keep the direction and the
+// product in the key, but always look up the live agreement or line.
+const labels = new WeakMap<Base, { origin: string; routes: Map<string, string[]> }>()
+export function lineKey(a: Base, b: Base, item: number) {
+  let book = labels.get(a)
+  if (!book || book.origin !== a.id) {
+    book = { origin: a.id, routes: new Map() }
+    labels.set(a, book)
+  }
+  let items = book.routes.get(b.id)
+  if (!items) {
+    if (book.routes.size >= 128) book.routes.clear()
+    book.routes.set(b.id, (items = []))
+  }
+  return (items[item] ??= a.id + '|' + b.id + '|' + item)
+}
 
 // Cargo handling is independent of construction: an imported ship can
 // operate from a small landing pad even without local hull production.

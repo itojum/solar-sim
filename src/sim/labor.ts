@@ -1,4 +1,4 @@
-import { workplaces, invalidateWorkplaces } from './workplaces'
+import { workplaces, invalidateWorkplaces, operatingSites } from './workplaces'
 import { procedurePay, throughput } from './serviceMethods'
 import { systemScope, operatorPremium, toolsAt } from './workstations'
 import { officeWork } from './businessOffice'
@@ -13,7 +13,6 @@ import { specialistShare, employmentProtected } from './employment'
 import { serviceDispute, serviceHiringDelay } from './servicePlots'
 import { siteScale } from './basicCatalog'
 import { academic, academicVacancies, resizeAcademy, workforce } from './labs'
-import { methodAutomation } from './methods'
 import { tightness } from './construction'
 import { layOutBusiness } from './shapes'
 import type { Base, Business, World } from './types'
@@ -326,11 +325,11 @@ export function retrain(b: Base, places = courseSeats(b)) {
   if (!l?.unemployed || !a || !(places > 0) || !b.businesses) return
   let need = 0,
     technical = 0
-  for (const { name, shop: x } of workplaces(b.businesses)) {
+  for (const { name, shop: x, plot, gear } of operatingSites(b)) {
     if (
       academic(name) ||
       x.state === '閉鎖' ||
-      serviceHiringDelay(b.plots?.[name], x) >= 3
+      serviceHiringDelay(plot, x) >= 3
     )
       continue
     const gap = Math.max(
@@ -340,7 +339,7 @@ export function retrain(b: Base, places = courseSeats(b)) {
     if (!gap) continue
     need += gap * specialistShare(name, b)
     if (!isService(name)) {
-      const level = methodAutomation(b, name, 1)
+      const level = gear?.levels.automation ?? 1
       technical +=
         gap *
         Math.max(operatorShare(name, level), (efficiencyGrade(level) - 1) / 20)
@@ -401,12 +400,12 @@ export function renewShifts(b: Base, automation: number) {
   reconcileWorkforce(b, force)
   prepareServices(b)
   let payroll = 0
-  for (const { name, shop: x } of workplaces(books)) {
+  for (const { name, shop: x, plot } of operatingSites(b)) {
     x.hired = x.departures = x.reinvested = 0
     // As in recruit, keep the closure headcount for the facility record.
     if (x.state !== '閉鎖') x.dismissed = 0
     const prior = x.workers ?? 0
-    x.departures = serviceDispute(x, prior, b.plots?.[name])
+    x.departures = serviceDispute(x, prior, plot)
     const n = prior - x.departures
     if (x.departures) {
       x.workers = n
@@ -446,12 +445,13 @@ export function recruit(b: Base, automation: number) {
   let logTools = 0,
     trained = 0,
     occupied = 0
-  for (const { name, shop } of workplaces(books)) {
+  for (const { name, shop, gear } of operatingSites(b)) {
     const n = shop.workers ?? 0
     if (!n) continue
-    trained += n * (efficiencyGrade(methodAutomation(b, name, 1)) - 1)
-    if (b.equipment?.[name]?.tools != null)
-      logTools += n * Math.log(toolsAt(b, name) * throughput(b, name))
+    trained += n * (efficiencyGrade(gear?.levels.automation ?? 1) - 1)
+    if (gear?.tools != null)
+      logTools +=
+        n * Math.log(toolsAt(b, name, gear.tools) * throughput(b, name))
     occupied += n
   }
   const adoption = trained / Math.max(1, occupied)
@@ -500,6 +500,37 @@ export function recruit(b: Base, automation: number) {
       44,
     ),
   )
+  const { bids, credentialed, retained } = prepareOffers(
+    b,
+    books,
+    automation,
+    force,
+    hours,
+    reference,
+    premium,
+  )
+  settleOffers(
+    b,
+    bids,
+    credentialed,
+    retained,
+    force,
+    hours,
+    reference,
+    automation,
+  )
+}
+
+function prepareOffers(
+  b: Base,
+  books: NonNullable<Base['businesses']>,
+  automation: number,
+  force: number,
+  hours: number,
+  reference: number,
+  premium: number,
+) {
+  const prev = b.labor
   const method = (automation: number) =>
     (b.unmanned ? '無人・' : '') + efficiencyLabel(automation)
   const bids: Bid[] = []
@@ -529,13 +560,14 @@ export function recruit(b: Base, automation: number) {
     }))
     const service = isService(name)
     const school = academic(name)
+    const gear = b.equipment?.[name]
     const level = school
       ? 1
       : service
         ? name === '医療' || name === '情報通信' || name === '教育・職業訓練'
           ? 2
           : 1
-        : methodAutomation(b, name, automation)
+        : (gear?.levels.automation ?? automation)
     x.hours = force ? hours : 0
     x.reinvested = 0
     const prior = prev ? (x.workers ?? 0) : 0
@@ -572,7 +604,7 @@ export function recruit(b: Base, automation: number) {
     const installed = school
       ? 1
       : service
-        ? methodAutomation(b, name, 1)
+        ? (gear?.levels.automation ?? 1)
         : level
     const improvement =
       installed > 1 ? productivityPremium(name, installed) - 1 : 0
@@ -593,14 +625,16 @@ export function recruit(b: Base, automation: number) {
     // Operators compete on what the installed machines can deliver.
     // Offices can bid for premium work only if households ordered it.
     // Farm wage offers absorb one third of the log change in area per worker.
-    const tools =
-      name === '農場' ? Math.cbrt(toolsAt(b, name)) : toolsAt(b, name)
+    const output = toolsAt(b, name, gear?.tools ?? null)
+    const tools = name === '農場' ? Math.cbrt(output) : output
     const scope =
       service && tools > 1
         ? Math.min(systemScope(tools), b.serviceMarket?.[name]?.quality ?? 1)
         : tools
     const target =
-      (1 + (operatorPremium(b, name, scope) - 1) * headroom) *
+      (1 +
+        (operatorPremium(b, name, scope, gear?.levels.automation ?? 1) - 1) *
+          headroom) *
       (service ? procedurePay(b, name) : 1) *
       gains *
       (1 + 0.3 * queue) *
@@ -677,12 +711,13 @@ export function recruit(b: Base, automation: number) {
           : !x.rate
             ? 0
             : Math.ceil(x.jobs * x.rate)
-    const contracted = service && b.plots?.[name]?.item === -1
+    const plot = b.plots?.[name]
+    const contracted = service && plot?.item === -1
     if (!school && prior > 0 && x.openings > 0)
       limitPayrollGrowth(x, prior, oldWage, contracted)
     // Retirement and voluntary mobility accumulate even in a two-person firm.
-    const quits = serviceDispute(x, prior, b.plots?.[name])
-    const arrears = serviceHiringDelay(b.plots?.[name], x)
+    const quits = serviceDispute(x, prior, plot)
+    const arrears = serviceHiringDelay(plot, x)
     const exits = prior * 0.012 + (x.exitRemainder ?? 0)
     const natural = Math.min(prior - quits, Math.floor(exits))
     x.exitRemainder = exits - Math.floor(exits)
@@ -720,7 +755,7 @@ export function recruit(b: Base, automation: number) {
       shareService:
         protectedStaff &&
         contracted &&
-        b.plots![name].active === 1 &&
+        plot.active === 1 &&
         x.reserves < prior * oldWage &&
         x.profit < 0 &&
         (x.losses >= 3 || arrears > 0),
@@ -745,6 +780,21 @@ export function recruit(b: Base, automation: number) {
     bids.push(bid)
     if (qualification || shareRequired) credentialed.push(bid)
   }
+  return { bids, credentialed, retained: kept }
+}
+
+function settleOffers(
+  b: Base,
+  bids: Bid[],
+  credentialed: Bid[],
+  kept: number,
+  force: number,
+  hours: number,
+  reference: number,
+  automation: number,
+) {
+  const books = b.businesses!,
+    prev = b.labor
   // Incumbents have first claim. Excess personnel stay on payroll but
   // cannot operate a more advanced line without the necessary qualifications.
   if (kept > force) {

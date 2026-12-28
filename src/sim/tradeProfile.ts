@@ -1,3 +1,4 @@
+import { numericRow } from './numericRows'
 import { resources } from './core'
 import { facilityName } from './factories'
 import { products, processRecipe, siteRestriction } from './products'
@@ -19,7 +20,7 @@ export type TradeProfile = {
 }
 
 const unit = (x: number) => Math.max(0, Math.min(1, x))
-const vector = (): number[] => Array(products.length).fill(0)
+const vector = (): number[] => numericRow(products.length)
 function ledger() {
   return {
     force: 0,

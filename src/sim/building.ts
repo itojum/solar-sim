@@ -129,8 +129,9 @@ export function buyMaterial(
       loan = Math.min(0.6 * bill, projectCredit(b, f, name, opening))
     // Local firms with idle cash put up the equity of a new factory.
     const owners: Business[] = []
-    for (const key in b.businesses)
-      if (opening || key === name) owners.push(b.businesses[key])
+    if (opening) {
+      for (const key in b.businesses) owners.push(b.businesses[key])
+    } else if (b.businesses?.[name]) owners.push(b.businesses[name])
     let cash = 0
     for (const x of owners) cash += spare(x)
     own = Math.min(bill - loan, cash)

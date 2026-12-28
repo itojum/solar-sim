@@ -1,3 +1,4 @@
+import * as haul from './haul'
 import { afterEach, expect, it, vi } from 'vitest'
 import { createWorld } from './index'
 import { arrivals, resupply } from './logistics'
@@ -85,3 +86,17 @@ it.each(['trade', 'blockade', 'full', 'legacy'])(
     expect(receipts).not.toHaveBeenCalled()
   },
 )
+
+it('quotes only the first two eligible suppliers when relief scores tie', () => {
+  const w = createWorld(2026)
+  const dest = Object.values(w.bases).find((b) => b.kind === 'station')!
+  dest.stock = { ...dest.reserves, water: 0 }
+  const source = w.bases.b0
+  source.balance.water = 100
+  w.bases = { [dest.id]: dest }
+  for (const id of ['first', 'second', 'third'])
+    w.bases[id] = { ...source, id }
+  const quote = vi.spyOn(haul, 'cargoRoute').mockReturnValue(null)
+  resupply(w, dest)
+  expect(quote.mock.calls.map(([, b]) => b.id)).toEqual(['first', 'second'])
+})

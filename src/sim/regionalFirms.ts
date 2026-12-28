@@ -25,6 +25,15 @@ import {
 } from './firmBranches'
 import type { Base, Business, World } from './types'
 
+const emptyFirm: Business = {
+  state: '休止',
+  rate: 0,
+  profit: 0,
+  reserves: 0,
+  losses: 0,
+  reason: '',
+}
+
 // Only working cash, the production decision and the operating account
 // are pooled. Buildings, employment contracts, equipment and loans retain
 // their workplace identifiers. Closed estates must never finance entrants.
@@ -116,43 +125,45 @@ function combine(list: Branch[]) {
     }
   }
   if (full) rate = 1
-  return layOutBusiness({
-    state: rate === 1 ? '稼働' : rate > 0 ? '減産' : '休止',
-    reason: first.reason,
-    investor: first.investor,
-    profit,
-    rate,
-    losses,
-    reserves,
-    newHire,
-    revenue,
-    cost,
-    capacity,
-    payroll,
-    earningsTrend,
-    openingSales: openingSales || undefined,
-    turnoverTrend,
-    customerFunds: customerFunds || undefined,
-    merchantDue: merchantDue || undefined,
-    workers,
-    strike: workers ? idle / workers : 0,
-    openings,
-    trainedLimit,
-    hours,
-    capitalBase,
-    originalBase,
-    expansion,
-    delinquent,
-    arrears,
-    raised,
-    float,
-    advanced,
-    pit,
-    robots,
-    recoveryShares,
-    outside,
-    wage: workers ? payroll / workers : undefined,
-  })
+  // Materialize only the final book. In particular it must never inherit
+  // one site's private stocks, past grants, payroll arrears or loan claims.
+  const x = layOutBusiness(emptyFirm)
+  x.state = rate === 1 ? '稼働' : rate > 0 ? '減産' : '休止'
+  x.reason = first.reason
+  x.investor = first.investor
+  x.profit = profit
+  x.rate = rate
+  x.losses = losses
+  x.reserves = reserves
+  x.newHire = newHire
+  x.revenue = revenue
+  x.cost = cost
+  x.capacity = capacity
+  x.payroll = payroll
+  x.earningsTrend = earningsTrend
+  x.openingSales = openingSales || undefined
+  x.turnoverTrend = turnoverTrend
+  x.customerFunds = customerFunds || undefined
+  x.merchantDue = merchantDue || undefined
+  x.workers = workers
+  x.strike = workers ? idle / workers : 0
+  x.openings = openings
+  x.trainedLimit = trainedLimit
+  x.hours = hours
+  x.capitalBase = capitalBase
+  x.originalBase = originalBase
+  x.expansion = expansion
+  x.delinquent = delinquent
+  x.arrears = arrears
+  x.raised = raised
+  x.float = float
+  x.advanced = advanced
+  x.pit = pit
+  x.robots = robots
+  x.recoveryShares = recoveryShares
+  x.outside = outside
+  x.wage = workers ? payroll / workers : undefined
+  return x
 }
 
 // A closure reserves its original place in the book even when a live
@@ -321,7 +332,7 @@ export function reviewRegionalFirms(
   pending: Array<() => void>,
 ) {
   const owner = w.factions[market.ownerId]
-  const bills: Record<string, number> = {}
+  const bills: Record<string, number> = Object.create(null)
   market.repairs = { due: 0, used: 0 }
   market.recoveryDividends = undefined
   market.fundDividends = undefined

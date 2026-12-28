@@ -38,7 +38,12 @@ import {
 } from './sovereignty'
 import { seedFreighters, advanceYards } from './shipyard'
 import { calibrateOpening } from './calibration'
-import { initializeAccounts, productionMonth, closeAccounts } from './accounts'
+import {
+  initializeAccounts,
+  productionMonth,
+  postMonthlySales,
+  closeAccounts,
+} from './accounts'
 import { closeBudget } from './budget'
 import { reviewPolicies, tradeCalendar, withTariffBook } from './tariff'
 import { reviewClosures } from './business'
@@ -206,11 +211,13 @@ export function step(w: World) {
   const yards: Base[] = []
   const bases = baseIndex(w).all
   for (const b of bases) {
-    const emergency = economy(
-      b,
-      w.day,
-      w.wars.length > 0 && w.wars.some((war) => war.targetId === b.id),
-    )
+    let underAttack = false
+    for (let i = 0; i < w.wars.length; i++) {
+      if (w.wars[i].targetId !== b.id) continue
+      underAttack = true
+      break
+    }
+    const emergency = economy(b, w.day, underAttack)
     if (slot && emergency) refresh(b, w.factions[b.ownerId])
     if (b.shipOrders?.length) yards.push(b)
   }
@@ -219,20 +226,17 @@ export function step(w: World) {
   withShipIds(w, slot ? finish : () => withWorkplaces(finish), slot)
 }
 
-function finishDay(w: World, slot: number, cycle: number) {
-  const { ports, passengers } = checkVoyages(w)
-  arrivals(w, ports)
-  advanceTravel(w, passengers)
-  if (!slot) {
-    updateMarkets(w)
-    for (const b of baseIndex(w).all) planOffice(b, w.day)
-    productionMonth(w, cycle)
-    for (const id in w.bases) {
-      const b = w.bases[id]
-      institutions(w, b, w.factions[b.ownerId])
-      if (b.orbitalLink?.crew) orbitalMetrology(w,b)
-      if (b.plant) captureInputs(b.plant)
-    }
+function closeMonth(w: World, cycle: number) {
+  updateMarkets(w)
+  for (const b of baseIndex(w).all) planOffice(b, w.day)
+  productionMonth(w, cycle)
+  for (const id in w.bases) {
+    const b = w.bases[id]
+    institutions(w, b, w.factions[b.ownerId])
+    if (b.orbitalLink?.crew) orbitalMetrology(w,b)
+    if (b.plant) captureInputs(b.plant)
+  }
+  postMonthlySales(w, () => {
     withTariffBook(w, () => {
       const orders = commerce(w, cycle)
       surveyExports(w, orders)
@@ -240,29 +244,36 @@ function finishDay(w: World, slot: number, cycle: number) {
     })
     updateBilateralTrade(w)
     closeAccounts(w)
-    closeBudget(w)
-    auditBudgets(w)
-    creditMonth(w)
-    closePlots(w)
-    closeServicePlots(w)
-    closeActivityPlots(w)
-    closeCompanies(w)
-    closeCycles(w)
-    if (w.companyPriority || w.priority) reviewContracts(w)
-    for (const b of baseIndex(w).all)
-      if (b.households) redistributeEmptyGroups(b.households, true)
-    closeIncomeAccounts(w)
-    migrate(w)
-    serveStations(w)
-    planColonies(w)
-    for (const b of baseIndex(w).all) demographicMonth(b)
-    observeEconomy(w)
-    reviewPolicies(w)
-    conflicts(w)
-    reviewSovereignty(w)
-    dissolveStates(w)
-    generations(w)
-  }
+  })
+  closeBudget(w)
+  auditBudgets(w)
+  creditMonth(w)
+  closePlots(w)
+  closeServicePlots(w)
+  closeActivityPlots(w)
+  closeCompanies(w)
+  closeCycles(w)
+  if (w.companyPriority || w.priority) reviewContracts(w)
+  for (const b of baseIndex(w).all)
+    if (b.households) redistributeEmptyGroups(b.households, true)
+  closeIncomeAccounts(w)
+  migrate(w)
+  serveStations(w)
+  planColonies(w)
+  for (const b of baseIndex(w).all) demographicMonth(b)
+  observeEconomy(w)
+  reviewPolicies(w)
+  conflicts(w)
+  reviewSovereignty(w)
+  dissolveStates(w)
+  generations(w)
+}
+
+function finishDay(w: World, slot: number, cycle: number) {
+  const { ports, passengers } = checkVoyages(w)
+  arrivals(w, ports)
+  advanceTravel(w, passengers)
+  if (!slot) closeMonth(w, cycle)
   // Freeze the planning boundary so a same-day secession cannot take
   // another turn. Serial IDs are contiguous and never deleted.
   let limit = slot
