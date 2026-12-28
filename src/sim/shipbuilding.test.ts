@@ -101,6 +101,27 @@ it('buys a settlers’ ship from a foreign yard and pays its treasury', () => {
   const booking = colonyYard(w, origin, f)
   expect(booking?.yard).toBe(yard)
   const route = transfer({ day: booking!.ready }, 'earth', 'moon', f)!
+  expect(
+    colonyYard(w, origin, f, {
+      skip: origin,
+      latest: booking!.ready - 1,
+      mass: () => 400,
+    }),
+  ).toBeUndefined()
+  expect(
+    colonyYard(w, origin, f, {
+      skip: origin,
+      latest: booking!.ready,
+      mass: () => 400,
+    })?.yard,
+  ).toBe(yard)
+  expect(
+    colonyYard(w, origin, f, {
+      skip: origin,
+      latest: booking!.ready,
+      mass: () => 1e20,
+    }),
+  ).toBeUndefined()
   const total = f.budget!.reserves + seller.budget!.reserves
   const metal = yard.stock.metal,
     own = f.budget!.reserves,

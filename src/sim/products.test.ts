@@ -174,6 +174,8 @@ it('quotes pilot inputs for missing local electronics without stacking export lo
     plant.stock[24] = stock
     if (volume) plant.prospects = { 24: { price: 10000, volume } }
     manufacture(site, f, plant, false)
+    if (price === 100 && !stock && !volume && !site.blockade)
+      expect(plant.pilotOrder?.inputs.map(([i]) => i)).toEqual([21, 9, 18])
     return plant.forecast![18]
   }
   const local = resin(100)

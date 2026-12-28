@@ -453,3 +453,40 @@ it('funds a higher landed bid only for persistent dock shortages', () => {
   commerce(w)
   expect(q.dockWait?.[34]).toBeUndefined()
 })
+
+it('places one electronics pilot with separate suppliers for copper and resin', () => {
+  const { w, a, b, p, q, order } = setup(true)
+  const rival = w.bases.b2
+  delete rival.blockade
+  rival.merchants = 1e12
+  w.relations[relationKey(rival.ownerId, b.ownerId)] = 90
+  order(9)
+  order(18)
+  rival.plant = structuredClone(p)
+  rival.plant.stock[9] = 640
+  p.stock[18] = 640
+  b.industry = 1000
+  q.price[9] = q.price[18] = 200
+  q.pilotOrder = {
+    product: 24,
+    inputs: [
+      [9, 20],
+      [18, 10],
+    ],
+    margin: 100,
+  }
+  commerce(w)
+  const shipments = Object.values(w.ships).filter(
+    (s) => s.targetId === b.id && s.contract?.pilot,
+  )
+  expect(shipments.map((s) => s.originId).sort()).toEqual([a.id, rival.id])
+  expect(shipments.map((s) => s.contract!.item).sort((x, y) => x - y)).toEqual([
+    9, 18,
+  ])
+  expect(
+    shipments.every(
+      (s) =>
+        s.contract!.pilot!.product === 24 && s.contract!.pilot!.since === w.day,
+    ),
+  ).toBe(true)
+})
