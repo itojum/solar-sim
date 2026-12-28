@@ -1,3 +1,4 @@
+import { workplaces } from './workplaces'
 import type { World } from './types'
 import { YEAR } from './core'
 
@@ -15,8 +16,7 @@ export function taxByOwner(w: World) {
     const b = w.bases[id]
     if (!b.businesses || b.status === 'abandoned') continue
     let amount = 0
-    for (const name in b.businesses) {
-      const facility = b.businesses[name]
+    for (const { name, shop: facility } of workplaces(b.businesses)) {
       if (facility.state === '閉鎖') continue
       const p = b.plots?.[name]
       facility.tax =

@@ -1,3 +1,4 @@
+import { workplaces } from './workplaces'
 import {
   serviceIndustry as group,
   productIndustry as industry,
@@ -74,8 +75,7 @@ export function reconcile(w: World, prices: ReturnType<typeof realPrices>) {
     let knowledge = 0,
       service = 0
     const books = b.businesses
-    for (const name in books) {
-      const x = books[name]
+    for (const { shop: x } of workplaces(books)) {
       x.valueAdded = 0 - (x.clientCost ?? 0)
       if (x.state === '閉鎖') continue
       d.payroll += (x.payroll ?? 0) * annual

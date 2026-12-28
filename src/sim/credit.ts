@@ -1,3 +1,4 @@
+import { workplaces } from './workplaces'
 import { serviceOperator, operatingGap } from './operatorCredit'
 import { postCash } from './branchCash'
 import { syncEmployers } from './servicePlots'
@@ -951,9 +952,8 @@ function bridgePayroll(
 // shift. Use the same credit check before the closing as for overdue wages.
 export function coverInventoryPayroll(b: Base, f: Faction) {
   if (!f.bank || b.unmanned || b.blockade) return
-  for (const name in b.businesses) {
+  for (const { name, shop: x } of workplaces(b.businesses)) {
     if (name === '商社') continue // Uses the port cash account and purchase loan.
-    const x = b.businesses[name]
     if (
       !x.payroll ||
       x.arrears ||
@@ -977,8 +977,7 @@ export function coverInventoryPayroll(b: Base, f: Faction) {
 export function workout(w: World, b: Base) {
   if (b.status === 'abandoned') return
   const f = w.factions[b.ownerId]
-  for (const name in b.businesses) {
-    const x = b.businesses[name]
+  for (const { name, shop: x } of workplaces(b.businesses)) {
     if (x.state === '閉鎖') {
       if (x.arrears) dischargeWages(b, x)
       if (name === '商社' || x.turnaround?.kind === '破産清算')
@@ -1021,9 +1020,8 @@ function proposal(w: World, b: Base, funded: Set<string>) {
     shortfall = 0,
     best = 0,
     amount = 0
-  for (const name in b.businesses) {
+  for (const { name, shop: x } of workplaces(b.businesses)) {
     if (name === '商社') continue // Uses the port cash account and purchase loan.
-    const x = b.businesses?.[name]
     if (
       !x ||
       x.state === '閉鎖' ||
@@ -1910,8 +1908,7 @@ export function creditMonth(w: World) {
     if (b.unmanned || !b.population || !b.plant || b.blockade) continue
     let profit = 0,
       revenue = 0
-    for (const key in b.businesses) {
-      const x = b.businesses[key]
+    for (const { shop: x } of workplaces(b.businesses)) {
       if (x.state === '閉鎖') continue
       profit += x.earningsTrend ?? x.profit
       revenue += x.turnoverTrend ?? x.revenue ?? 0

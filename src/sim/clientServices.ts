@@ -1,3 +1,4 @@
+import { workplaces } from './workplaces'
 import { orbitalCrew } from './orbitalService'
 import type { Base, Business, World } from './types'
 import { YEAR } from './core'
@@ -51,8 +52,7 @@ export function reserveClients(
   const data = (market.情報通信.clients = blank()),
     finance = (market['金融・保険'].clients = blank()),
     research = (market['教育・職業訓練'].clients = blank())
-  for (const name in b.businesses) {
-    const x = b.businesses[name]
+  for (const { name, shop: x } of workplaces(b.businesses)) {
     x.clientCost = 0
 
     if (

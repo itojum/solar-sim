@@ -60,6 +60,19 @@ export function surveyProcessing(
       if (gap > 0) buyers.push({ port, gap, bid: row.bid(i) })
     }
     if (!buyers.length) continue
+    // A single-body market needs at least one producer elsewhere. Keep
+    // local offers in the price ranking whenever an export is possible.
+    const body = buyers[0].port.bodyId
+    if (
+      buyers.every(({ port }) => port.bodyId === body) &&
+      !sources.some(
+        (from) =>
+          from.bodyId !== body &&
+          (localFeed(from, i) > 0 ||
+            ((i === 25 || i === 26) && (from.plant.available?.[i] ?? 0) > 0)),
+      )
+    )
+      continue
     const offers: Offer[] = []
     for (const from of sources) {
       const p = from.plant,

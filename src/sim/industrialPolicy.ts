@@ -1,3 +1,4 @@
+import { invalidateWorkplaces } from './workplaces'
 import { openOfficeBook } from './businessOffice'
 import { repayMerchants } from './prepayments'
 import { firmBranches } from './firmBranches'
@@ -271,6 +272,7 @@ export function clearRuins(b: Base, day: number) {
       // remaining claim here, even if the merchant office is now closed.
       const due = b.businesses[name].merchantDue ?? 0
       if (due > 0) b.merchantRefundLoss = (b.merchantRefundLoss ?? 0) + due
+      invalidateWorkplaces(b.businesses)
       delete b.businesses[name]
     }
 }

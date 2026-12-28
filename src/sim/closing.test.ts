@@ -1,4 +1,7 @@
 import { expect, it } from 'vitest'
+import { workplaces, withWorkplaces } from './workplaces'
+import { retainContract } from './contractWork'
+import { clearRuins } from './industrialPolicy'
 import { createWorld } from './index'
 import { relationKey } from './core'
 import {
@@ -38,7 +41,7 @@ it('keeps loans local, live and in ledger order across the indexing threshold', 
   withLoanIndex(() => expect(projectCredit(b0, f, shop, true)).toBe(1000))
 })
 
-it('tracks new port credit, repayments and replacement loans between markets', () => {
+it('tracks new port credit, arrears and replacement loans between markets', () => {
   const w = createWorld(2026)
   const { b0, b1 } = w.bases
   const f = w.factions[b0.ownerId]
@@ -138,4 +141,28 @@ it('checks bilateral controls before sharing ordinary import duties, in either o
         ).toEqual(reference[sellers.indexOf(id)])
     })
   }
+})
+
+it('keeps live workplace order as contractors open and ruins disappear', () => {
+  const w = createWorld(2026)
+  const b = w.bases.b0
+  const name = factoryFor(15)!
+  const shop = b.businesses![b.factories![0]]
+  b.plots = {}
+  const books = (b.businesses = { [name]: shop })
+  withWorkplaces(() => {
+    const first = workplaces(books)
+    expect(workplaces(books)).toBe(first)
+    retainContract(b, '建設', 10)
+    expect(workplaces(books).map((x) => x.name)).toEqual([name, '建設'])
+    shop.state = '閉鎖'
+    shop.closedDay = w.day - 36500
+    expect(workplaces(books)[0].shop.state).toBe('閉鎖')
+    clearRuins(b, w.day)
+    expect(workplaces(books).map((x) => x.name)).toEqual(['建設'])
+  })
+  books[name] = shop
+  withWorkplaces(() => {
+    expect(workplaces(books).map((x) => x.name)).toEqual(['建設', name])
+  })
 })

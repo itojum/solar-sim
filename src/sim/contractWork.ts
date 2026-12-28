@@ -1,3 +1,4 @@
+import { invalidateWorkplaces } from './workplaces'
 import { corporateTax } from './tax'
 import { layOutBusiness } from './shapes'
 import type { Base } from './types'
@@ -41,6 +42,7 @@ export function retainContract(b: Base, name: Contractor, fee: number) {
     b.status === 'abandoned'
   )
     return 0
+  if (!b.businesses[name]) invalidateWorkplaces(b.businesses)
   const x = (b.businesses[name] ??= layOutBusiness({
     state: '稼働',
     rate: 1,

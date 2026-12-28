@@ -1,3 +1,4 @@
+import { workplaces } from './workplaces'
 import { investable } from './investmentCash'
 import { borrower, payFromBranches } from './firmBranches'
 import { efficiencyGrade } from '../data/efficiency'
@@ -154,8 +155,7 @@ export function replacementDesk() {
     }
     robotPrice = p.price[26]
     let renewal = 0
-    for (const name in b.businesses) {
-      const x = b.businesses[name]
+    for (const { name, shop: x } of workplaces(b.businesses)) {
       if (x.state !== '閉鎖' && x.reserves > (x.payroll ?? 0)) {
         const wanted = robotOrder(b, name, x)
         if (wanted > 0) {

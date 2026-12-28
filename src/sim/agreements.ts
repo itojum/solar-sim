@@ -49,6 +49,15 @@ function entries(ledger: Ledger) {
   return index
 }
 
+export function lockDeposits(
+  w: World,
+  lock: (buyer: string, amount: number) => void,
+) {
+  if (!w.agreements) return
+  for (const a of entries(w.agreements).values())
+    if (a.deposit) lock(a.buyer, a.deposit)
+}
+
 const term = 360
 export function agreement(w: World, from: Base, to: Base, item: number) {
   const record = w.agreements?.[lineKey(from, to, item)]
