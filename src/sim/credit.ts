@@ -1892,7 +1892,14 @@ export function creditMonth(w: World) {
     bank.foreign = bank.investment = bank.writeOff = bank.returns = 0
   }
   for (const f of countries) {
-    if (f.mergedInto && (f.bank!.cash || f.bank!.book.length)) {
+    // A failed bank may have written off its last loan and still owe
+    // deposits or wholesale funding, offset by negative equity.
+    const bank = f.bank!
+    if (
+      f.mergedInto &&
+      (bank.cash || bank.book.length || bank.deposits || bank.funding ||
+        bank.equity || bank.loans)
+    ) {
       const to = successor(w, f.id).bank!,
         from = f.bank!
       to.cash += from.cash

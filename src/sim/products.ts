@@ -10,6 +10,8 @@ import {
 import { factoryDelay } from './industrialPolicy'
 import { fullOverhead, lastComponent } from './processing'
 import { cargoMonths, exportStore } from './exports'
+import { chooseSubstrate } from './secondaryInputs'
+import { glassSubstrate } from './substrate'
 import { diggingAt } from './ore'
 import { governmentBids } from './procurement'
 import { material } from './materialId'
@@ -610,7 +612,10 @@ const active: ProductionLine[] = generations[1].map(({ recipe }) => ({
   gear: undefined,
   recipe,
 }))
-// Sites on one body share a survey. Keep only the last scaled recipe
+const glassRecipes = Array.from({ length: maxEfficiency + 1 }, (_, level) =>
+  compileMethod(glassSubstrate, level, 24),
+)
+// Mines in one geological district share a survey. Keep only the last scaled recipe
 // per product; replace it rather than mutating a previous quote in use.
 const digs: { work: number; recipe: [number, number][] }[] = []
 function digRecipe(b: Base, i: number) {
@@ -627,6 +632,7 @@ function digRecipe(b: Base, i: number) {
 export function processRecipe(b: Base, i: number) {
   if (i < 15) return digRecipe(b, i)
   const level = methodAutomation(b, factoryFor(i)!, 1)
+  if (i === 24 && b.plant?.glassBoards) return glassRecipes[level]
   return i === material
     ? buildRecipes[b.buildMethod ?? 0][level].recipe
     : generations[level][i].recipe
@@ -881,10 +887,20 @@ function forecast(
     if (b.unmanned && (i === 20 || i === 27 || i === 37 || i === 38)) demand = 0
     if (i >= 15 && prepare) {
       const level = line.gear?.levels.automation ?? 1
+      if (i === 24 && !init && b.kind === 'colony') {
+        p.glassBoards = chooseSubstrate(
+          p,
+          line.gear?.levels.navigation ?? 1,
+          generations[level][i].recipe,
+          glassRecipes[level],
+        )
+      }
       line.recipe =
-        i === material
-          ? buildRecipes[b.buildMethod ?? 0][level].recipe
-          : generations[level][i].recipe
+        i === 24 && p.glassBoards
+          ? glassRecipes[level]
+          : i === material
+            ? buildRecipes[b.buildMethod ?? 0][level].recipe
+            : generations[level][i].recipe
     }
     if (i === 26) demand *= 0.85
 

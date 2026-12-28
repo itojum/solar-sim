@@ -81,7 +81,7 @@ it('shares a single risk-adjusted net margin across the missing kit, never over 
   reviewYard(w, b, f)
   expect(b.yardActivity?.prospect).toBeUndefined()
 })
-it.each(['trade', 'local'])(
+it.each(['trade', 'local', 'glass'])(
   'rebuilds from real %s supply, recruits and completes a new freighter',
   (source) => {
     const { w, b, f, p, a } = colony()
@@ -114,11 +114,25 @@ it.each(['trade', 'local'])(
         navigation: 3,
       })
       for (let i = 5; i < 34; i++) if (i !== 24) p.stock[i] = 10000
+      if (source === 'glass') {
+        p.stock[18] = p.made[18] = 0
+        ;(b.equipment ??= {}).電子部品工場 = {
+          levels: { ...localTech(b, f) },
+          reason: '実験',
+          samples: 0,
+          head: 0,
+        }
+      }
       for (const i of shipParts) p.price[i] = products[i].price * 4
       for (let n = 0; n < 4; n++) {
         manufacture(b, f, p, false)
         w.day += 30
         quoteYard(w, b)
+      }
+      if (source === 'glass') {
+        expect(p.glassBoards).toBe(true)
+        expect(p.stock[18]).toBe(0)
+        expect(p.inputs[17]).toBeGreaterThan(0)
       }
       for (const i of shipParts) expect(p.made[i]).toBeGreaterThan(0)
     }

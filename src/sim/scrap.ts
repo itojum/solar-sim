@@ -1,3 +1,4 @@
+import { sortDurables } from './secondaryInputs'
 import { receiveCost } from './costing'
 import type { Base } from './types'
 
@@ -16,6 +17,7 @@ export function reclaimDurables(b: Base) {
   h.retiredGoods = 0
   const p = b.plant
   if (!p || !b.population || b.unmanned || b.status === 'abandoned') return 0
+  sortDurables(b,retired)
   const metal = Math.min(
     retired * recovery,
     b.reserves.metal - b.stock.metal,

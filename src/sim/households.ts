@@ -61,6 +61,7 @@ export type Households = {
   // Worn-out local goods awaiting this closing’s recycling.
   retiredGoods?: number
   // Metal actually returned to this site during the latest 30-day closing.
+  secondary?: {copper:number;resin:number;shifts:number;cost:number;value:number}
   recoveredMetal?: number
   groups: Household[]
   poverty: number
@@ -189,6 +190,7 @@ function cohorts(b: Base, h: Households) {
   const sizes = [working - top, top, force - working, b.population - force]
   h.retiredGoods = 0
   h.recoveredMetal = 0
+  h.secondary=undefined
   let freed = 0,
     usedGoods = 0,
     entrants = 0

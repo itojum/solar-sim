@@ -199,6 +199,12 @@ function absorb(w: World, old: Faction, heir: Faction) {
     heir.bonuses[p.role] = (heir.bonuses[p.role] ?? 0) + 1
   }
   old.bonuses = {}
+  // Existing firms keep their own assets and founder records. Route future
+  // credit and remittances through the successor, as for their home sites.
+  for (const id in w.companies) {
+    const firm = w.companies[id]
+    if (!firm.closed && firm.country === old.id) firm.country = heir.id
+  }
   invalidateBases(w)
   for (const b of Object.values(w.bases)) {
     b.ownerId = inherit(b.ownerId)
