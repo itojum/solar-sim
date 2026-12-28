@@ -154,11 +154,11 @@ export function placeOrder(
     reason: '初回受注',
     // Keep contract records uniform across spot, prepaid and shared lots.
     payment: undefined,
-    suppliers: undefined,
     segregated: undefined,
     deposit: undefined,
     ended: undefined,
     fulfilledAtRenewal: undefined,
+    suppliers: undefined,
     reprice: undefined,
   })
   if (!old) {
@@ -193,7 +193,11 @@ function confirmOrder(
     a.unitPrice = price
     a.renewals++
     a.expires = w.day + term
-    a.reprice = undefined
+    // Raw JSON can enter here before layOutWorld restores the empty
+    // slots. Append the flag again after the counter and first manifest.
+    // An active contract has an empty ended slot only in the full layout.
+    if ('ended' in a) a.reprice = undefined
+    else delete a.reprice
     a.fulfilledAtRenewal = a.delivered
     a.quantity = Math.min(quantity, (demand * interval) / 30)
   }

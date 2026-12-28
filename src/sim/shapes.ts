@@ -476,11 +476,11 @@ function restoreAgreement(x: SavedAgreement): Full<SavedAgreement> {
     state: x.state,
     reason: x.reason,
     payment: x.payment,
-    suppliers: x.suppliers,
     segregated: x.segregated,
     deposit: x.deposit,
     ended: x.ended,
     fulfilledAtRenewal: x.fulfilledAtRenewal,
+    suppliers: x.suppliers,
     reprice: x.reprice,
   }
 }
