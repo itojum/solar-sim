@@ -1,3 +1,4 @@
+import { structure, footprintReport } from './bench-footprint.mjs'
 import { orderedLayout } from './bench-layout.mjs'
 import { deoptReport } from './deopt.mjs'
 import { allocations, profile } from './profile.mjs'
@@ -98,6 +99,7 @@ async function measure(bundle) {
             peakClosingUs,
             peakRssKiB: process.resourceUsage().maxRSS,
             worldBytes: Buffer.byteLength(JSON.stringify(world)),
+            ...structure(world),
           }
         samples.push(row)
       }
@@ -235,8 +237,10 @@ async function main() {
         base: pairs[0][0].samples,
         head: pairs[0][1].samples,
       }))
-      for (const { seed, base, head } of stats)
+      for (const { seed, base, head } of stats) {
+        console.log('\n' + footprintReport(seed, base.at(-1).footprint, head.at(-1).footprint))
         console.log('\n' + statisticsReport(seed, base, head))
+      }
       if (values.output)
         await writeFile(values.output, JSON.stringify(stats, null, 2))
     }
