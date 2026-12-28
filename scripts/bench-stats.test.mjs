@@ -443,3 +443,30 @@ test('workshop layout keeps the order of activities, owners and their accounts',
   assert.notEqual(value, digest({ first: { accounts, lots: [...lots].reverse() }, second }))
   assert.notEqual(value, digest({ first: { accounts: { y: {}, x: {} }, lots }, second }))
 })
+
+test('profile groups mapped line ticks and excludes missing lines', () => {
+  const nodes = [{
+    id: 1,
+    callFrame: { functionName: 'simulate', url: 'sim.mjs' },
+    positionTicks: [{ line: 2, ticks: 3 }, { line: 3, ticks: 1 }, { line: 4, ticks: 5 }],
+  }]
+  const result = summarize(
+    { nodes, samples: [1], timeDeltas: [2000] },
+    { findEntry: (line) => ({
+      generatedLine: Math.min(2, line), originalSource: '../src/a.ts', originalLine: 5,
+    }) },
+  )
+  assert.deepEqual(result.lines, [['simulate src/a.ts:6', 4]])
+  assert.ok(profileReport(0, result, result).includes('| simulate src/a.ts:6 | 4 |'))
+})
+
+test('CPU period differences use the change since the preceding observation', () => {
+  const world = { bases: {}, chronicle: [], factions: {} }
+  const row = (year, seconds) => ({ ...snapshot(world, year), cpuUs: seconds * 1e6 })
+  const report = statisticsReport(0,
+    [row(20, 10), row(40, 30)],
+    [row(20, 11), row(40, 26)],
+  )
+  assert.ok(report.includes('| 20 | 10.00 | 11.00 | 10.00% | 10.00% |'))
+  assert.ok(report.includes('| 40 | 30.00 | 26.00 | -13.33% | -25.00% |'))
+})

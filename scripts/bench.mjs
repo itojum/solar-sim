@@ -88,6 +88,7 @@ async function measure(bundle) {
       for (let year = 20; year <= 200; year += 20) {
         advance(Math.ceil(year * 365.2425), closings)
         const row = snapshot(world, year, bodyNames)
+        row.cpuUs = elapsed
         row.recentMean = closings.recent()
         row.growth = closings.growth()
         row.flows = closings.flows()

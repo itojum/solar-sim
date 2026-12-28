@@ -17,14 +17,15 @@ const pace = 1 / 24
 // More cells of the installed generation take over further routine tasks, but
 // not those that need the abilities of the next one. The limit is therefore
 // halfway to the staffing of the next generation.
-const limits = new Map<string, number>()
+const limits = new Map<string, number[]>()
 export function robotLimit(name: string, level: number) {
   if (level < 2 || level >= maxEfficiency) return 0
-  const key = name + level
-  let limit = limits.get(key)
+  let row = limits.get(name)
+  if (!row) limits.set(name, (row = []))
+  let limit = row[level]
   if (limit === undefined) {
     limit = 1 - betweenRatio(name, level + 0.5) / betweenRatio(name, level)
-    limits.set(key, limit)
+    row[level] = limit
   }
   return limit
 }
@@ -50,6 +51,8 @@ export function robotShare(
 // Units a workplace would install this period at a price it can earn back.
 export function robotOrder(b: Base, name: string, x: Business) {
   if (!x.openings || x.workers === undefined || x.arrears || !x.wage) return 0
+  // No vacancy and no existing cells to replace.
+  if (!x.robots && x.workers >= x.openings) return 0
   const limit = robotLimit(name, methodAutomation(b, name, 1))
   if (!limit) return 0
   const units = x.robots?.units ?? 0
