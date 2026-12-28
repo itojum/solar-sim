@@ -26,7 +26,12 @@ export function voyageRisk(w: World, s: Ship) {
   const r = s.route
   if (!r || s.kind === 'colony') return 0
   const f = w.factions[s.ownerId]
-  const portId = s.returning || s.travel === 'return' ? undefined : s.originId
+  const portId =
+    s.returning || s.travel === 'return'
+      ? undefined
+      : s.contract?.relay
+        ? s.freighter?.home
+        : s.originId
   const port = portId ? w.bases[portId] : undefined
   const tech = port ? localTech(port, f) : f.tech
   const engine = s.engine ?? f.tech.propulsion
