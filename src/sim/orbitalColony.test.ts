@@ -102,3 +102,26 @@ it('caps metered payments even when peaking fuel prices spike', () => {
   planColonies(w)
   expect(a.sales - paid).toBeCloseTo(paid - a.construction! / 60)
 })
+
+it('protects ground food and includes launch fuel before committing a resupply', () => {
+  const w = ready(),
+    p = w.bases.b0
+  p.stock.food = p.reserves.food * 0.35
+  planColonies(w)
+  expect(w.orbitalDepots).toBeUndefined()
+  p.stock.food = p.reserves.food
+  planColonies(w)
+  const d = w.orbitalDepots!.b0
+  p.stock.fuel = p.reserves.fuel * 0.2 + 1e-7
+  const before = d.colony!.outlay
+  for (let i = 0; i < 30; i++) {
+    w.day++
+    advanceOrbitalDepots(w)
+  }
+  planColonies(w)
+  expect(d.flight).toBeUndefined()
+  expect(d.colony!.outlay).toBe(before)
+  p.stock.fuel = 1e7
+  month(w)
+  expect(d.flight).toBeDefined()
+})
