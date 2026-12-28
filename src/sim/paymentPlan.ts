@@ -80,12 +80,15 @@ export function paymentPlan(w: World) {
       a.item,
       Math.max(0, a.next - w.day) + (mineProduct(a.item) ? 0 : line.cycle / 2),
     )
+    let privateOrders = 0
+    for (const id in a.suppliers) privateOrders += a.suppliers[id].ordered
+    const share = a.ordered > 0 ? Math.max(0, 1 - privateOrders / a.ordered) : 1
     row.ordered = Math.min(
       b.supplyOrders[a.item],
-      row.ordered + (30 * a.quantity) / a.interval,
+      row.ordered + (30 * a.quantity * share) / a.interval,
     )
     row.price = Math.min(row.price, a.unitPrice)
-    if (a.deposit) row.deposit = (row.deposit ?? 0) + a.deposit
+    if (a.deposit && !a.segregated) row.deposit = (row.deposit ?? 0) + a.deposit
   }
   // A merchant inquiry has no guaranteed departure or invoice. Budget one
   // loading cycle, plus a provisional leg only for producers paid on arrival.

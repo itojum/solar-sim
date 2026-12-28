@@ -164,6 +164,8 @@ it('binds cargo at dispatch and charges rejection to its original owner after re
   const plant = b.plant!
   plant.stock[15] = plant.made[15] = 100
   plant.price[15] = 10
+  plant.inputLots = [15, 7, 10]
+  plant.price[7] = 5
   plant.used[15] = 0
   if (plant.spoiled) plant.spoiled[15] = 0
   if (plant.unpaid) plant.unpaid[15] = 0
@@ -171,6 +173,7 @@ it('binds cargo at dispatch and charges rejection to its original owner after re
   recordSales(x, sales)
   const p = b.plots!.製鋼所
   expect(p.accounts![f.id].stock).toBeCloseTo(30)
+  expect(p.accounts![f.id].inputCost).toBeCloseTo(15)
   expect(b.enterpriseStock!.quantity[15]).toBeCloseTo(70)
   const manifest = consign(b, 15, 40)!
   expect(manifest[0].units).toBeCloseTo(12)
@@ -191,6 +194,9 @@ it('binds cargo at dispatch and charges rejection to its original owner after re
   expect(plots.lots[1].result).toBeCloseTo(60 - manifest[0].cost)
   expect(plots.accounts![f.id].stock).toBeCloseTo(18)
   expect(plots.accounts![f.id].afloat).toBe(0)
+  expect(plots.accounts![f.id].delivered).toBeCloseTo(6)
+  expect(plots.accounts![f.id].refused).toBeCloseTo(6)
+  expect(next.receipts!.get(site)).toBeCloseTo(140)
   expect(next.revenue).toBeCloseTo(200)
   expect(next.inventory).toBeCloseTo(0.6 * sales.inventory)
 })

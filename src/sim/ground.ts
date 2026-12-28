@@ -33,6 +33,7 @@ import {
 } from './portQuotes'
 import { canExport } from './stability'
 import { processRecipe, products, retention } from './products'
+import { loadOwners, landOwners } from './ownerStock'
 import { consign } from './sales'
 import { tariff } from './tariff'
 import type { World } from './types'
@@ -170,7 +171,7 @@ export function groundArrivals(w: World) {
           false,
           parcel.manifest,
         )
-      acceptOrder(w, parcel, received)
+      acceptOrder(w, parcel, received, parcel.manifest)
     }
   }
   state.transit = pending
@@ -821,15 +822,29 @@ export function groundMarket(
       move(from, i, -amount)
       shipResale(w, from, i, amount)
       if (order.resale) order.resale.quantity = order.left
-      if (terms) fillLocalOrder(w, terms, amount, price)
+      const owners =
+        days <= 30 ? loadOwners(from, i, amount) : consign(from, i, amount)
+      if (terms) fillLocalOrder(w, terms, amount, price, owners, days > 30)
       else if (!order.resale) {
         const old = agreement(w, from, to, i)
-        placeOrder(w, from, to, i, amount, price, 'spot')
+        placeOrder(
+          w,
+          from,
+          to,
+          i,
+          amount,
+          price,
+          'spot',
+          undefined,
+          owners,
+          days > 30,
+        )
         if (!old) terms = agreement(w, from, to, i)
       }
       // Normal traffic completes within the 30-day accounting period.
       if (days <= 30) {
         move(to, i, amount)
+        const direct = owners ? landOwners(from, i, owners, 1) : 0
         bookSale(
           w,
           from,
@@ -848,6 +863,9 @@ export function groundMarket(
           0,
           undefined,
           !!order.resale,
+          false,
+          undefined,
+          direct,
         )
       } else {
         const key = from.id + '|' + to.id + '|' + arrive
@@ -865,13 +883,12 @@ export function groundMarket(
           trucks.set(key, load)
           state.transit.push(load)
         }
-        const manifestOwners = consign(from, i, amount)
         let manifest = incoming.get(to.id)
         if (!manifest)
           incoming.set(to.id, (manifest = new Float64Array(products.length)))
         manifest[i] += amount
         const parcel: Parcel = {
-          manifest: manifestOwners,
+          manifest: owners,
           origins,
           resale: !!order.resale,
           item: i,

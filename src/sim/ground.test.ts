@@ -1,3 +1,4 @@
+import { sellOutput } from './sales'
 import { closeExternal, collectExternal } from './externalCredit'
 import { merchantFlow } from './merchantOffice'
 import { importRoom } from './importFunds'
@@ -560,4 +561,43 @@ it('keeps the food order on hold after a partial payment despite a cash inflow',
   expect(pair.repaid).toBe(100)
   expect(b.merchants).toBe(10)
   expect(importRoom(w, b)).toBeGreaterThanOrEqual(10)
+})
+it('settles a same-month ground sale once, including both manufacturers on the contract', () => {
+  const { w, source, foreign } = setup()
+  foreign.blockade = 'closed'
+  source.plots = {
+    製鋼所: {
+      item,
+      active: 1,
+      streak: 1,
+      book: 100,
+      pledged: 0,
+      lots: ['', 'co0', 'co1'].map((owner, k) => ({
+        owner,
+        units: [5, 3, 2][k],
+        made: 0,
+        sales: 0,
+        result: 0,
+      })),
+    },
+  }
+  const p = source.plant!
+  p.made[item] = 100
+  sellOutput(source, '製鋼所', [item])
+  p.made[item] = 0
+  clear(w)
+  const a = Object.values(w.agreements!)[0]
+  expect(a.suppliers!.co0).toMatchObject({
+    ordered: 24,
+    pending: 0,
+    delivered: 24,
+  })
+  expect(a.suppliers!.co1.delivered).toBeCloseTo(16)
+  const sale = sellOutput(source, '製鋼所', [item])
+  expect(sale.revenue).toBeCloseTo(80 * 60)
+  const accounts = source.plots.製鋼所.accounts!
+  expect(accounts.co0.stock).toBeCloseTo(6)
+  expect(accounts.co1.stock).toBeCloseTo(4)
+  expect(source.enterpriseStock!.quantity[item]).toBeCloseTo(10)
+  expect(accounts.co0.sales).toBeCloseTo(24 * 60)
 })

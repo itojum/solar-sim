@@ -38,7 +38,10 @@ export function CompanyPanel({
                 自社製品在庫 {fineAmount(p.accounts[l.owner].stock)}（
                 {cr(p.accounts[l.owner].value)}） ／ 輸送中{' '}
                 {fineAmount(p.accounts[l.owner].afloat)}（
-                {cr(p.accounts[l.owner].transit)}）
+                {cr(p.accounts[l.owner].transit)}） ／ 当期原料{' '}
+                {cr(p.accounts[l.owner].inputCost ?? 0)} ／ 累計納入{' '}
+                {fineAmount(p.accounts[l.owner].delivered ?? 0)} ／ 未受領{' '}
+                {fineAmount(p.accounts[l.owner].refused ?? 0)}
               </p>
             )}
             {f && (

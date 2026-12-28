@@ -13,6 +13,10 @@ export type StockAccount = {
   cost: number
   sales: number
   margin: number
+  inputs?: number[]
+  inputCost?: number
+  delivered?: number
+  refused?: number
 }
 export function workshop(b: Base, i: number) {
   return i >= 15 && b.plots ? b.plots[factoryFor(i)!] : undefined
@@ -23,12 +27,15 @@ export function loadOwners(b: Base, i: number, quantity: number) {
   const p = workshop(b, i)
   if (!p?.accounts) return
   const s = b.enterpriseStock!
-  let all = s.quantity[i]
+  let all = Math.max(
+    0,
+    s.quantity[i] - (s.direct?.[i] ?? 0) - (s.loaded?.[i] ?? 0),
+  )
   for (const id in p.accounts) all += p.accounts[id].stock
   if (!(all > 0)) return
   const free = Math.max(
     0,
-    all - s.shipped[i] - (s.loaded?.[i] ?? 0) - (b.plant?.used[i] ?? 0),
+    all - Math.max(0, s.shipped[i] - (s.direct?.[i] ?? 0)),
   )
   const part = Math.min(free, quantity) / all
   let manifest: Manifest | undefined
@@ -62,6 +69,8 @@ export function landOwners(
     a.arrived += units
     a.accepted += units * ratio
     a.cost += cost
+    a.delivered = (a.delivered ?? 0) + units * ratio
+    a.refused = (a.refused ?? 0) + units * (1 - ratio)
   }
   return landed
 }
@@ -69,6 +78,7 @@ export function landOwners(
 // physical space and production belong to the cooperative.
 export function ownerOutput(
   p: Workshop,
+  b: Base,
   prior: number,
   made: number,
   produced: number,
@@ -90,7 +100,6 @@ export function ownerOutput(
     inventory = 0,
     transit = 0,
     revenue = 0,
-    received = 0,
     soldCost = 0,
     writeOff = 0,
     sold = 0,
@@ -111,6 +120,21 @@ export function ownerOutput(
     })
     const fraction = l.stopped ? 0 : l.units / (10 * p.active)
     share += fraction
+    // Inputs change hands as issued to the line, so the port never
+    // pledges a second warehouse of materials already in finished goods.
+    const plant = b.plant!,
+      lots = plant.inputLots
+    if (a.inputs) a.inputs.length = 0
+    a.inputCost = 0
+    if (fraction && lots)
+      for (let k = 0; k < lots.length; k += 3) {
+        if (lots[k] !== p.item) continue
+        const item = lots[k + 1],
+          units = lots[k + 2] * fraction
+        const price = plant.salePrice?.[item] || plant.price[item]
+        ;(a.inputs ??= []).push(item, units, price)
+        a.inputCost += units * price
+      }
     const units = a.stock * (1 - loss) + made * fraction
     const value = a.value * (1 - loss) + produced * fraction
     const expense = a.cost + a.value + produced * fraction - value * keep
@@ -120,7 +144,6 @@ export function ownerOutput(
     a.sales = (units * sell + a.accepted) * price
     a.margin = a.sales - expense
     revenue += a.sales
-    received += a.accepted * price
     sold += units * sell
     a.stock = units * keep
     a.value = value * keep
@@ -134,12 +157,24 @@ export function ownerOutput(
     inventory,
     transit,
     revenue,
-    received,
     soldCost,
     writeOff,
     sold,
     held,
     remaining: 1 - share,
     spoilage: prior * loss,
+  }
+}
+
+// An unlaunched voyage returns the original lots at their original cost.
+export function unloadOwners(b: Base, i: number, manifest: Manifest) {
+  const accounts = workshop(b, i)?.accounts
+  for (const line of manifest) {
+    const a = accounts?.[line.owner]
+    if (!a) continue
+    a.afloat = Math.max(0, a.afloat - line.units)
+    a.transit = Math.max(0, a.transit - line.cost)
+    a.stock += line.units
+    a.value += line.cost
   }
 }
