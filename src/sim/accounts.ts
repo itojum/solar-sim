@@ -1,3 +1,4 @@
+import { researchLandscape } from './serviceMethods'
 import { reconstructionOrder, reconstruct } from './postwar'
 import { postExport } from './exportFunds'
 import {
@@ -560,9 +561,10 @@ function produce(w: World, cycle: number) {
       if (book) settleClients(b, book, true)
     }
   })
+  const fields = researchLandscape(w.seed, sectors)
   for (const b of active) {
     const owner = w.factions[b.ownerId]
-    reviewServices(b, true)
+    reviewServices(b, true, fields)
     reviewOreLots(w, b)
     settleMerchants(b, owner, w)
     payFunds(w, b)

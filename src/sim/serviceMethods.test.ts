@@ -1,5 +1,10 @@
 import { expect, it } from 'vitest'
-import { learnProcedures, specialistScope, throughput } from './serviceMethods'
+import {
+  researchLandscape,
+  learnProcedures,
+  specialistScope,
+  throughput,
+} from './serviceMethods'
 import type { Base } from './types'
 it('requires funded labs, staff and power to replicate procedures', () => {
   const b = {
@@ -34,4 +39,13 @@ it('limits specialist bundles to qualified and solvent demand', () => {
   expect(specialistScope(b, '介護', 1)).toBe(1)
   b.academy!.education = 0
   expect(specialistScope(b, '情報通信', 1)).toBe(1)
+})
+it('reconstructs a bounded technical landscape independently of the running world', () => {
+  const sectors = ['医療', '情報通信']
+  const a = researchLandscape(0, sectors)
+  expect(researchLandscape(0, sectors)).toEqual(a)
+  expect(researchLandscape(1, sectors)).not.toEqual(a)
+  expect(a.医療).not.toEqual(a.情報通信)
+  expect(a.医療.speed).toBeLessThan(0.0055)
+  expect(a.医療.limit).toBeGreaterThanOrEqual(8)
 })
