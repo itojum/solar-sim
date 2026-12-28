@@ -19,7 +19,7 @@ import { supportLimits, birthReserve } from './support'
 import { dome, usableCapacity } from './habitat'
 import { mixProduction } from './costing'
 import { initializePlant } from './accounts'
-import { canGrow, initStability } from './stability'
+import { canGrow, cityBirthFactor, initStability } from './stability'
 import {
   operatingUnits,
   installed,
@@ -174,10 +174,10 @@ function updatePopulation(b: Base, f: Faction) {
   // Whether children can be raised safely here. How many are wanted depends on
   // prosperity, by the same rule in cities and colonies.
   const safety =
-    !canGrow(b) || space <= 0
+    space <= 0 || (!city && !canGrow(b))
       ? 0
       : city
-        ? Math.min(1, space / 0.06)
+        ? cityBirthFactor(b) * Math.min(1, space / 0.06)
         : (0.85 + 0.15 * clamp(((b.stability ?? 65) - 65) / 35, 1)) *
           Math.min(1, space / 0.09) *
           birthReserve(b)

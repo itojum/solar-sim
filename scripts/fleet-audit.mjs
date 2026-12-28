@@ -4,11 +4,11 @@ import { readFileSync } from 'node:fs'
 import { gunzipSync } from 'node:zlib'
 import { pathToFileURL } from 'node:url'
 
-export async function engine() {
+export async function engine(entry = 'scripts/fleet-entry.ts') {
   const { output } = await build({
     configFile: false,
     logLevel: 'error',
-    build: { ssr: 'scripts/fleet-entry.ts', write: false },
+    build: { ssr: entry, write: false },
   })
   return import(
     'data:text/javascript;base64,' +
