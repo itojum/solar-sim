@@ -1,3 +1,4 @@
+import { advanceOrbitalDepots } from './orbitalDepot'
 import { redistributeEmptyGroups } from './households'
 import { installOpeningTools } from './methods'
 import { closeIncomeAccounts } from './incomeAssets'
@@ -182,6 +183,7 @@ function initialize(seed: number, cold: boolean, randomNations = false): World {
 // IDs are serial and never reassigned, so serialization preserves each AI's phase.
 export function step(w: World) {
   w.day++
+  if (w.orbitalDepots) advanceOrbitalDepots(w)
   const slot = (w.day - START_DAY) % 30
   tradeCalendar(w)
   groundArrivals(w)
