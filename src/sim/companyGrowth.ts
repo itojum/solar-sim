@@ -31,6 +31,13 @@ function sample(w: World, f: Company): MonthlySample {
     sales += l.sales
     profit += l.result
     paid += x.arrears ? 0 : 1
+    if (p!.item < 0) {
+      const m = b.serviceMarket?.[r.name as keyof typeof b.serviceMarket]
+      delivery += m?.orders
+        ? Math.min(1, m.served / m.orders)
+        : Number(l.sales > 0)
+      continue
+    }
     const plan = b.plant.plan?.[p!.item] ?? 0
     delivery += plan > 0 ? Math.min(1, b.plant.made[p!.item] / plan) : 0
   }
@@ -116,6 +123,8 @@ export function subscribeCompany(
 }
 export function linkedIndustry(item: number, other: number) {
   return (
+    !!products[item] &&
+    !!products[other] &&
     item !== other &&
     (products[item].recipe.some(([i]) => i === other) ||
       products[other].recipe.some(([i]) => i === item))
@@ -210,7 +219,7 @@ function reinvest(w: World, f: Company, live: Company[], sites: Opportunity[]) {
     )
       continue
     const other = factoryItems(target.specialty)[0]
-    if (!products[core].recipe.some(([i]) => i === other)) continue
+    if (!products[core]?.recipe.some(([i]) => i === other)) continue
     const price = target.capital * 0.1
     const gain = ((target.lastIncome ?? 0) * 0.1) / price
     if (

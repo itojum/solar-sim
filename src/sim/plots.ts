@@ -92,6 +92,16 @@ export function allocate(p: Workshop, b: Base, x: Business) {
     left -= n
   }
 }
+export function cooperative(item: number): Workshop {
+  return {
+    item,
+    active: 1,
+    lots: [{ owner: '', units: 10, made: 0, sales: 0, result: 0 }],
+    streak: 0,
+    pledged: 0,
+    book: 0,
+  }
+}
 export function closePlots(w: World) {
   for (const id in w.bases) {
     const b = w.bases[id]
@@ -110,14 +120,7 @@ export function closePlots(w: World) {
         x = b.businesses[name]
       if (!(item >= firstFactory) || !x || !x.capacity) continue
       const plots = (b.plots ??= {})
-      const p: Workshop = (plots[name] ??= {
-        item,
-        active: 1,
-        lots: [{ owner: '', units: 10, made: 0, sales: 0, result: 0 }],
-        streak: 0,
-        pledged: 0,
-        book: 0,
-      })
+      const p = (plots[name] ??= cooperative(item))
       if (p.last === w.day) continue
       p.last = w.day
       p.book = x.capitalBase ?? x.capacity
