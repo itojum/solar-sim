@@ -146,11 +146,6 @@ export function layOutInstitutions(x: Institutions): Institutions {
   return full
 }
 
-// The first city starts with integer values. Reserve floating-point fields
-// before publishing each record, including fields first used much later
-// (e.g. distance and cooling at the first off-world settlement). Otherwise
-// changing one integer field can invalidate optimized reads of the whole
-// record. Always copy the original values, including zero, before returning.
 export function layOutBase(x: Base): Base {
   const full: Full<Base> = {
     orbitalLink: x.orbitalLink,
@@ -249,14 +244,14 @@ export function layOutBase(x: Base): Base {
     tradeAfter: x.tradeAfter,
     unmanned: x.unmanned,
     weather: x.weather,
-    damage: NaN,
+    damage: x.damage,
     climateSeed: x.climateSeed,
     normalFood: x.normalFood,
     normalEnergy: x.normalEnergy,
     energyDelta: x.energyDelta,
     foodDelta: x.foodDelta,
     normalProduction: x.normalProduction,
-    cooling: NaN,
+    cooling: x.cooling,
     id: x.id,
     name: x.name,
     bodyId: x.bodyId,
@@ -267,25 +262,20 @@ export function layOutBase(x: Base): Base {
     stock: x.stock,
     facilities: x.facilities,
     habitat: x.habitat,
-    unrest: NaN,
+    unrest: x.unrest,
     independence: x.independence,
     movementStage: x.movementStage,
     lastMovement: x.lastMovement,
-    identity: NaN,
+    identity: x.identity,
     production: x.production,
     blockade: x.blockade,
     capacity: x.capacity,
-    distance: NaN,
+    distance: x.distance,
     balance: x.balance,
     reserves: x.reserves,
     growth: x.growth,
     shortages: x.shortages,
   }
-  full.damage = x.damage
-  full.cooling = x.cooling
-  full.unrest = x.unrest
-  full.identity = x.identity
-  full.distance = x.distance
   return full
 }
 

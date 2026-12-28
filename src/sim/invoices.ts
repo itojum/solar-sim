@@ -8,38 +8,31 @@ import { diggingAt } from './ore'
 import { facilityName } from './factories'
 import { dome } from './habitat'
 import { resources } from './core'
-import { equipmentUpkeep, factoryUpkeep, maintenanceUnits } from './facilities'
+import { maintenanceUnits } from './facilities'
 import { refiningInput } from './industry'
 import { material } from './materialId'
 import { collectPurchase, settleEstate } from './credit'
 import type { Base, Faction, World } from './types'
 
 // Upkeep units of each owner. They are the same for every good on one bill.
-type Weights = { total: number; names: string[]; units: number[] }
+type Weights = { total: number; units: number[] }
 function upkeepWeights(b: Base): Weights {
-  const names: string[] = [],
-    units: number[] = []
-  for (let j = 0; j < b.facilities.length; j++) {
-    const n = equipmentUpkeep(b, j)
-    if (!n) continue
-    names.push(j === 5 ? '造船所' : b.facilities[j].type)
-    units.push(n)
-  }
-  for (const name of b.factories ?? []) {
-    names.push(name)
-    units.push(factoryUpkeep(b, name))
-  }
-  return { total: Math.max(1e-9, maintenanceUnits(b)), names, units }
+  const units: number[] = []
+  return { total: Math.max(1e-9, maintenanceUnits(b, units)), units }
 }
 // Every owner pays for the upkeep of its own equipment.
 function splitUpkeep(b: Base, upkeep: number, weights: Weights, add: Add) {
   if (!(upkeep > 0)) return
-  const { names, units } = weights
+  const { units } = weights
   const unit = upkeep / weights.total
   let left = upkeep
-  for (let j = 0; j < names.length; j++) {
+  const count = b.facilities.length
+  for (let j = 0; j < units.length; j++) {
+    if (j < count && !units[j]) continue
+    const name = j >= count ? b.factories![j - count] :
+      j === 5 ? '造船所' : b.facilities[j].type
     const share = unit * units[j]
-    add(names[j], share)
+    add(name, share)
     left -= share
   }
   // Homes and common areas belong to the residents.
@@ -102,13 +95,14 @@ export function materialBills(b: Base) {
     lots = p.inputLots ?? []
   const bills: Record<string, number> = {}
   const weights = upkeepWeights(b)
+  let price: number
+  const add: Add = (name, units) => {
+    bills[name] = (bills[name] ?? 0) + units * price
+  }
   for (let k = 0; k < lots.length; k += 3) {
     const out = lots[k],
       item = lots[k + 1]
-    const price = p.salePrice?.[item] || p.price[item]
-    const add: Add = (name, units) => {
-      bills[name] = (bills[name] ?? 0) + units * price
-    }
+    price = p.salePrice?.[item] || p.price[item]
     if (out === 1 && item < 5) {
       meteredBills(b, item, lots[k + 2], weights, add)
       continue
@@ -116,10 +110,8 @@ export function materialBills(b: Base) {
     const name = facilityName(b, out)
     if (name) add(name, lots[k + 2])
   }
-  const price = p.salePrice?.[material] || p.price[material]
-  splitUpkeep(b, b.repairs?.used ?? 0, weights, (name, units) => {
-    bills[name] = (bills[name] ?? 0) + units * price
-  })
+  price = p.salePrice?.[material] || p.price[material]
+  splitUpkeep(b, b.repairs?.used ?? 0, weights, add)
   return bills
 }
 

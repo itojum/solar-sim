@@ -57,13 +57,13 @@ const margin = 1.1
 
 // How many newcomers a town can take in within a year. Vacant jobs allow
 // more, unemployment fewer. Beds are checked separately.
-export function yearlyIntake(w: World, b: Base) {
+export function yearlyIntake(w: World, b: Base, invitation = recruitment(w, b)) {
   const l = b.labor
   return (
     b.population *
     (0.01 +
       Math.min(0.08, 0.5 * (l?.vacancyRate ?? 0)) +
-      0.02 * recruitment(w, b)) *
+      0.02 * invitation) *
     clamp(1 - 4 * (l?.unemployment ?? 0), 1)
   )
 }
@@ -259,7 +259,8 @@ export function emigrate(w: World, f: Faction, homes: Base[]) {
       (b.liners || !!b.facilities[5]?.level),
   )
   if (!ports.length) return
-  let hosts: { b: Base; appeal: number; free: number; intake: number }[] = []
+  type Host = { b: Base; appeal: number; free: number; intake: number; access: number }
+  const hosts: Host[] = []
   const inbound: Record<string, number> = {}
   const sailing: Record<string, number> = {}
   const beds = reservedBeds(w, inbound, sailing)
@@ -272,11 +273,15 @@ export function emigrate(w: World, f: Faction, homes: Base[]) {
     const b = w.bases[id]
     if (b.bodyId === localBody) continue
     if (b.kind === 'station' || !admits(w, f.id, b, 'migration')) continue
+    const invitation = recruitment(w, b)
     const intake =
-      yearlyIntake(w, b) - (b.demography?.trend[4] ?? 0) - (inbound[id] ?? 0)
+      yearlyIntake(w, b, invitation) - (b.demography?.trend[4] ?? 0) - (inbound[id] ?? 0)
     if (intake < smallestParty) continue
     hosts.push({
       b,
+      // Access depends on the sending country, not its port. Sponsorship
+      // changes cash but not diplomatic relations or foreign recruitment.
+      access: crossBorder(w, ports[0], b, invitation),
       appeal: attraction(w, b),
       free: vacancies(w, b, beds),
       intake,
@@ -300,19 +305,23 @@ export function emigrate(w: World, f: Faction, homes: Base[]) {
     })
     distribute(b, x, sailing[b.id] ?? 0)
     const here = attraction(w, b)
-    const offers = hosts
-      .filter((h) => h.b.bodyId !== b.bodyId)
-      .map((h) => {
-        const access = crossBorder(w, b, h.b, recruitment(w, h.b))
-        const wish =
-          yearlyWish *
-          Math.exp(clamp((h.appeal - here) / wishSpread, 2, -4)) *
-          access
-        const wishing = b.population * wish - competingBookings(x, h.b.bodyId)
-        return { h, wishing, willing: Math.min(wishing, h.intake) }
-      })
-      .filter((o) => o.willing >= smallestParty)
-      .sort(
+    const offers: { h: Host; wishing: number; willing: number }[] = []
+    for (const h of hosts) {
+      if (h.b.bodyId === b.bodyId || h.intake < smallestParty) continue
+      const access = b.ownerId === ports[0].ownerId
+        ? h.access
+        : crossBorder(w, b, h.b, recruitment(w, h.b))
+      const wish =
+        yearlyWish *
+        Math.exp(clamp((h.appeal - here) / wishSpread, 2, -4)) *
+        access
+      const wishing = b.population * wish - competingBookings(x, h.b.bodyId)
+      const willing = Math.min(wishing, h.intake)
+      if (willing >= smallestParty) offers.push({ h, wishing, willing })
+    }
+    // Without seats the only effects are maxima for queues and fleet orders.
+    if (offers.length > 1 && x.seats >= smallestParty)
+      offers.sort(
         (a, b) =>
           Math.min(b.willing, b.h.free) - Math.min(a.willing, a.h.free) ||
           b.willing - a.willing,
