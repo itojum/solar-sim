@@ -12,3 +12,17 @@ export const industryNames = [
   '旅客・観光',
   '公共・その他',
 ]
+
+// National account sector indices in service and product order.
+export const serviceIndustry = [7, 7, 7, 8, 6, 5, 10, 9]
+export const productIndustry = Array.from({ length: 40 }, (_, i) =>
+  i === 3
+    ? 0
+    : i === 1 || (i >= 7 && i <= 13)
+      ? 1
+      : i < 7 || i === 14
+        ? 2
+        : i === 33 || i === 17
+          ? 4
+          : 3,
+)

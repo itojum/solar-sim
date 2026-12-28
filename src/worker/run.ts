@@ -93,6 +93,8 @@ function frame(reset = false) {
   // Only ship incremental events and living people. Long histories stay here.
   const world = {
     ...w,
+    // Company books are part of analysis and persistent saves only.
+    companies: undefined,
     ships,
     factions: Object.fromEntries(
       Object.entries(w.factions).map(([id, f]) => [

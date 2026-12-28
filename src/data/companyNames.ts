@@ -3,6 +3,11 @@ import type { RegionId } from './regions'
 // Local brands are fictional. The second spelling is for the Japanese UI.
 type Word = readonly [string, string]
 export const localBrands: Record<string, Word> = {
+  ソウル: ['Hangang', 'ハンガン'],
+  台北: ['淡水', 'タンシュイ'],
+  ジャカルタ: ['Batavia', 'バタビア'],
+  バンコク: ['Chao Phraya', 'チャオプラヤー'],
+  マニラ: ['Pasig', 'パシッグ'],
   ニューヨーク: ['Westbridge', 'ウェストブリッジ'],
   メキシコシティ: ['Monte Claro', 'モンテ・クラロ'],
   ロサンゼルス: ['Redwood', 'レッドウッド'],
@@ -55,6 +60,26 @@ export const cultureKeys: Record<string, number> = {
 }
 // Additional languages not covered by the region's original name groups.
 export const cityFounders: Record<string, [string[], string[]]> = {
+  ソウル: [
+    ['ミンジュ', 'ジフン', 'ソヨン'],
+    ['キム', 'イ', 'パク'],
+  ],
+  台北: [
+    ['怡君', '志明', '雅婷'],
+    ['陳', '林', '黃'],
+  ],
+  ジャカルタ: [
+    ['アユ', 'バユ', 'リナ'],
+    ['ウィジャヤ', 'サントソ', 'プラタマ'],
+  ],
+  バンコク: [
+    ['ソムチャイ', 'マリ', 'アノン'],
+    ['シリポン', 'チャイワット', 'ブンミー'],
+  ],
+  マニラ: [
+    ['マリア', 'ホセ', 'リサ'],
+    ['サントス', 'レイエス', 'クルス'],
+  ],
   ロンドン: [
     ['アーサー', 'ローズ'],
     ['ヘイル', 'ハート'],
@@ -137,6 +162,26 @@ export const regionBrands: Record<RegionId, Word[]> = {
   ],
 }
 export const cityBrands: Record<string, Word[]> = {
+  ソウル: [
+    ['Haneul', 'ハヌル'],
+    ['Nuri', 'ヌリ'],
+  ],
+  台北: [
+    ['玉山', 'ユーシャン'],
+    ['東海', 'ドンハイ'],
+  ],
+  ジャカルタ: [
+    ['Samudra', 'サムドラ'],
+    ['Bintang', 'ビンタン'],
+  ],
+  バンコク: [
+    ['Siam', 'サイアム'],
+    ['Arun', 'アルン'],
+  ],
+  マニラ: [
+    ['Luzon', 'ルソン'],
+    ['Tala', 'タラ'],
+  ],
   ベルリン: [
     ['Lichtfeld', 'リヒトフェルト'],
     ['Nordtal', 'ノルトタール'],

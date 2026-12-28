@@ -1,3 +1,5 @@
+import { IndustryProductivity } from './IndustryProductivity'
+import { CompanyRanking } from './CompanyRanking'
 import { householdIndex } from '../sim/householdIndex'
 import { OutputHistory } from './OutputHistory'
 import { GdpGap } from './GdpGap'
@@ -963,6 +965,7 @@ function Production(props: View) {
           </div>
         </section>
       </div>
+      <IndustryProductivity save={props.save} averaged={props.averaged} />
       <Note>
         国際貿易額は各国の輸出額の合計です。輸入額と関税は加算せず、同じ取引を1回だけ数えます。国・天体別の順位は「一覧・順位」にあります。
       </Note>
@@ -1278,6 +1281,8 @@ export function WorldStats({ page, ...props }: Props) {
         <OutputHistory save={props.save} years={props.years} />
       ) : page === '貿易推移' ? (
         <TradeHistory {...props} />
+      ) : page === '企業ランキング' ? (
+        <CompanyRanking w={props.save.world} />
       ) : page === '国家・天体ランキング' ? (
         <Rankings {...props} />
       ) : page === '生産・貿易' ? (

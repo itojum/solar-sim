@@ -34,6 +34,6 @@ it('includes crew once in body history and distinguishes revenue and spending', 
   const html = renderToStaticMarkup(<OrbitalColony w={w} b={p} />)
   expect(html).toContain('10人 / 10人')
   expect(html).toContain('送電料収入')
-  expect(html).toContain('建設・補給・給与支出')
+  expect(html).toContain('建設・補給・給与・運営支出')
   expect(html).not.toContain('NaN')
 })

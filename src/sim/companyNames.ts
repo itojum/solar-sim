@@ -41,8 +41,14 @@ export function registerIdentity(w: World, f: Company) {
     cityFounders[city] ??
     (culture === 'ロシア' ? pick(options) : options[cultureKeys[city] ?? 0])
   const last = pick(family)
-  const asian = culture === '日本' || culture === '中国'
-  const founder = asian ? last + pick(given) : pick(given) + '・' + last
+  const japanese = culture === '日本' && !cityFounders[city]
+  const chinese = culture === '中国' || city === '台北'
+  const asian = japanese || chinese
+  const founder = asian
+    ? last + pick(given)
+    : city === 'ソウル'
+      ? last + '・' + pick(given)
+      : pick(given) + '・' + last
   const spanish =
     city === 'メキシコシティ' ||
     (culture === '南アメリカ' && city !== 'サンパウロ')
@@ -50,7 +56,7 @@ export function registerIdentity(w: World, f: Company) {
     ...(cityBrands[city] ?? (spanish ? hispanic : regionBrands[culture])),
   ]
   if (localBrands[city]) pool.push(localBrands[city], localBrands[city])
-  if (culture === '日本') {
+  if (japanese) {
     const i = family.indexOf(last)
     pool.push([
       last,
@@ -61,8 +67,7 @@ export function registerIdentity(w: World, f: Company) {
   const words =
     industries.find(([pattern]) => pattern.test(f.specialty)) ??
     industries[industries.length - 1]
-  const [industry, reading] =
-    words[culture === '日本' ? 1 : culture === '中国' ? 2 : 3]
+  const [industry, reading] = words[japanese ? 1 : chinese ? 2 : 3]
   let [stem, kana] = pick(pool)
   if (b && (b.bodyId !== 'earth' || b.kind === 'station' || b.ring)) {
     const [local, sound] =

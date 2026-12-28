@@ -10,14 +10,25 @@ import { secede } from './politics'
 import { completed, research, selectProject } from './technology'
 
 it.each([2026, 0])(
-  'opens ten regional economies with forty cities for seed %i',
+  'opens ten regional economies with forty-five cities for seed %i',
   (seed) => {
     const w = createWorld(seed)
     const bases = Object.values(w.bases)
     const cities = bases.filter((b) => b.kind === 'city')
-    expect(cities).toHaveLength(40)
-    expect(new Set(cities.map((b) => b.name)).size).toBe(40)
+    expect(cities).toHaveLength(45)
+    expect(new Set(cities.map((b) => b.name)).size).toBe(45)
     expect(cities.reduce((n, b) => n + b.population, 0)).toBe(8_200_000_000)
+    for (const [region, millions] of [
+      ['日本', 725],
+      ['中国', 1145],
+    ] as const) {
+      const sites = cities.filter(
+        (b) => w.factions[b.ownerId].region === region,
+      )
+      expect(sites.reduce((sum, b) => sum + b.population, 0)).toBe(
+        millions * 1_000_000,
+      )
+    }
     const nations = Object.values(w.factions)
     expect(nations.map((f) => f.name)).toEqual(Object.keys(regions))
     expect(new Set(nations.map((f) => f.color)).size).toBe(10)

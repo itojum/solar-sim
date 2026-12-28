@@ -1,3 +1,4 @@
+import { trackEntry } from './entry'
 import { contractors } from './contractWork'
 import { allocate, type Workshop } from './plots'
 import type { World } from './types'
@@ -54,6 +55,7 @@ export function closeActivityPlots(w: World) {
           ? p.streak + 1
           : 0
       allocate(p, b, x)
+      if (p.streak || p.track) trackEntry(p, w.day)
     }
   }
 }

@@ -39,6 +39,7 @@ export function payOrbitService(
     // Carry the funded order across the daily / monthly boundary.
     const account = (d.operator ??= { reserves: 0 })
     account.reserves += fee
+    if (d.colony) d.colony.outlay += fee
     payer.reserves -= fee
   }
   distributeOrbit(w, d, amount - fee, payer)
@@ -53,6 +54,7 @@ export function closeOrbitOrders(w: World) {
     const b = w.bases[d.builderId],
       fee = account.reserves
     if (!b?.households || b.status === 'abandoned' || b.ownerId !== d.ownerId) {
+      if (d.colony) d.colony.outlay -= fee
       distributeOrbit(w, d, fee, account)
       continue
     }

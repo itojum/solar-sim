@@ -352,6 +352,11 @@ export function reviewMethods(w: World, b: Base, f: Faction) {
     if (name === '研究所' || name === '大学' || isContractor(name)) continue
     const s = b.businesses[name]
     if (s.state === '閉鎖') {
+      const learned = gear[name]?.procedures
+      if (b.academy && learned && learned > 1) {
+        const archive = (b.academy.archive ??= {})
+        archive[name] = Math.max(archive[name] ?? 1, learned)
+      }
       delete gear[name]
       if (b.methodHistory) delete b.methodHistory[name]
       continue
@@ -410,7 +415,10 @@ export function reviewMethods(w: World, b: Base, f: Faction) {
       (s.arrears ?? 0) < (s.capacity ?? 0) * 2
     )
       sponsorYard(b, s, bill)
-    if ((s.arrears ?? 0) > 0 || s.reserves < bill) {
+    // A retrofit may pause between sections. Keep one payroll for the
+    // next shift in non-storable services, which have no inventory to sell.
+    const wageBuffer = b.plots?.[name]?.item === -1 ? (s.payroll ?? 0) : 0
+    if ((s.arrears ?? 0) > 0 || s.reserves < bill + wageBuffer) {
       x.reason = '未払賃金の解消・内部留保の確保待ち'
       continue
     }

@@ -68,11 +68,11 @@ it('restores the reference from the original seed without rewriting historical p
 it('updates future quotes independently without clamping realised inflation', () => {
   const w = createWorld(2026)
   const f = w.factions.f0
-  expect(f.priceTerms).toBeUndefined()
+  const prior = f.priceTerms!.index
   f.accounts!.cpi = 100
   renewPrices(f, 0.03)
   const start = f.priceTerms!.index
-  expect(start).toBeGreaterThan(1)
+  expect(start).toBeGreaterThan(prior)
   const review = (cpi: number, unemployment: number) => {
     const local = structuredClone(f)
     local.accounts!.cpi = cpi
@@ -90,27 +90,33 @@ it('updates future quotes independently without clamping realised inflation', ()
 
 it('allows local supply shocks to move CPI in opposite directions at the same closing', () => {
   const w = createWorld(2026)
-  // Use the two 60% capitals so a local 40% shock still moves the
-  // national basket by more than 20%.
+  // Each capital contributes its own expenditure share to national CPI.
   const [a, b] = [w.bases.b8, w.bases.b9]
   const changes = [a, b].map((site, i) => {
     const country = w.factions[site.ownerId]
     const before = country.accounts!.cpi!
+    const share =
+      (site.accounts!.cpi! * site.population) /
+      (before * country.accounts!.residents!)
     renewPrices(country, 0.04)
     site.plant!.price = site.plant!.price.map(
       (price) => price * (i ? 0.6 : 1.4),
     )
-    return () => country.accounts!.cpi! / before
+    return () => {
+      const ratio = country.accounts!.cpi! / before
+      expect(ratio).toBeCloseTo(1 + (i ? -0.4 : 0.4) * share, 8)
+      return ratio
+    }
   })
   closeAccounts(w)
-  expect(changes[0]()).toBeGreaterThan(1.2)
+  expect(changes[0]()).toBeGreaterThan(1)
   expect(changes[1]()).toBeLessThan(0.8)
 })
 
-it('targets 1.8 percent compounded without revaluing existing balances', () => {
+it('targets 3 percent compounded without revaluing existing balances', () => {
   const f = createWorld(0).factions.f0
   const cash = f.budget?.reserves
-  const ratio = 1.018 ** (30 / 365.2425)
+  const ratio = 1.03 ** (30 / 365.2425)
   f.priceTerms = { index: 1, cpi: 100 }
   f.accounts!.cpi = 100 + 600 * (ratio - 1)
   renewPrices(f, 0.04)
@@ -120,10 +126,11 @@ it('targets 1.8 percent compounded without revaluing existing balances', () => {
 
 it('does not treat automation unemployment as a proportionate price collapse', () => {
   const f = createWorld(0).factions.f0
+  const opening = f.priceTerms!.index
   f.accounts!.cpi = 100
   renewPrices(f, 0.14)
-  expect(f.priceTerms!.index).toBeCloseTo(
-    Math.exp(((1.7 * Math.log1p(0.018) - 0.01) * 30) / 365.2425),
+  expect(f.priceTerms!.index / opening).toBeCloseTo(
+    Math.exp(((1.7 * Math.log1p(0.03) - 0.01) * 30) / 365.2425),
     12,
   )
 })

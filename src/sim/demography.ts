@@ -39,6 +39,7 @@ export type Demography = {
   // Ten-year averages of prosperity and of the current burden on families.
   prosperity?: number
   strain?: number
+  usualMeans?: number
 }
 export function census(b: Base): Demography {
   return (b.demography ??= layOutDemography({
@@ -119,7 +120,16 @@ function perAdult(b: Base, d: Demography, wealth: number, space: number) {
   const relief = 0.25 * serviceAccess(b, '保育') + 0.25 * clamp(space / 0.32, 1)
   // Families wait out a crisis, but get used to lasting poverty.
   const shock = Math.max(0, d.stress - (d.strain ?? d.stress))
-  return 0.064 - 0.024 * wealth * (1 - relief) - 0.014 * shock
+  // Current household receipts relative to the locally priced poverty line.
+  // Take the larger shock: lost wages are already a channel of unemployment.
+  const means = b.households?.means
+  const loss =
+    d.usualMeans && means != null ? clamp(1 - means / d.usualMeans, 1) : 0
+  return (
+    0.064 -
+    0.024 * wealth * (1 - relief) -
+    Math.max(0.014 * shock, 0.021 * loss)
+  )
 }
 export function planPopulation(
   b: Base,
@@ -146,9 +156,9 @@ export function planPopulation(
       0.8 * (1 - (b.basicCoverage ?? 1)),
     1,
   )
+  d.stress = burden
   const birthRate =
     d.adult * safety * perAdult(b, d, d.prosperity ?? prosperity(b, d), space)
-  d.stress = burden
   attrition = mortality(b, f, d, drugAvailability, attrition)
   d.dailyBirth =
     (b.population * birthRate * (1 + 0.012 * (f.bonuses['指導者'] || 0))) / YEAR
@@ -169,6 +179,11 @@ export function demographicMonth(b: Base) {
   // Cohort shares are normalized to the actual census. Losses from shortages
   // are age-neutral. A move carries more early-career adults than retirees.
   ageMonth(b, d)
+  const means = b.households?.means
+  if (means != null && Number.isFinite(means) && means >= 0) {
+    const previous = d.usualMeans ?? means
+    d.usualMeans = previous + (means - previous) / 36
+  }
   const now = prosperity(b, d)
   d.prosperity = (d.prosperity ?? now) + (now - (d.prosperity ?? now)) / 120
   d.strain = (d.strain ?? d.stress) + (d.stress - (d.strain ?? d.stress)) / 120

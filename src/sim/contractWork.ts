@@ -11,6 +11,7 @@ export const contractors = [
   '建設',
   '受託研究',
   '軌道運営',
+  '宇宙輸送',
 ] as const
 export type Contractor = (typeof contractors)[number]
 const names = new Set<string>(contractors)

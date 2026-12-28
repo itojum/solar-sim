@@ -114,6 +114,7 @@ export function layOutDemography(x: Demography): Demography {
     transition: x.transition,
     prosperity: x.prosperity,
     strain: x.strain,
+    usualMeans: x.usualMeans,
     // First landing adds these in this order after JSON omits undefined keys.
     workYears: x.workYears,
     pensionOrigins: x.pensionOrigins,
@@ -335,6 +336,7 @@ export function layOutPlant(x: Plant): Plant {
 
 export function layOutBusiness(x: Business): Business {
   const full: Full<Business> = {
+    serviceOffer: x.serviceOffer,
     clientCost: x.clientCost,
     serviceCoverage: x.serviceCoverage,
     state: x.state,
@@ -369,6 +371,7 @@ export function layOutBusiness(x: Business): Business {
     badDebt: x.badDebt,
     writtenOffWages: x.writtenOffWages,
     earningsTrend: x.earningsTrend,
+    openingSales: x.openingSales,
     turnoverTrend: x.turnoverTrend,
     recentOutput: x.recentOutput,
     liquidationDeferred: x.liquidationDeferred,

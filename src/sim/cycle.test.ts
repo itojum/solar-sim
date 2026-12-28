@@ -14,3 +14,9 @@ it('records thresholds once and waits for the original peak', () => {
   expect(sample(100)).toEqual(['景気回復'])
   expect(c.collapses).toBe(1)
 })
+it('never escalates a slow decline using a peak older than sixty periods', () => {
+  const c = newCycle()
+  for (let m = 0; m < 220; m++) observeCycle(c, 100 - m * 0.18)
+  expect(c.level).toBe(1)
+  expect(c.collapses).toBe(0)
+})

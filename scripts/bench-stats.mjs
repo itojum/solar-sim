@@ -366,6 +366,15 @@ export function statisticsReport(seed, base, head) {
           ' ' +
           JSON.stringify({ base: a.growth, head: b.growth }),
       ),
+    ...pairs
+      .filter(([, b]) => b.market)
+      .map(
+        ([a, b]) =>
+          'Market ' +
+          b.year +
+          ' ' +
+          JSON.stringify({ base: a.market, head: b.market }),
+      ),
     trend(metrics.slice(0, 6)),
     trend(metrics.slice(6, 12)),
     trend(metrics.slice(12, 17)),

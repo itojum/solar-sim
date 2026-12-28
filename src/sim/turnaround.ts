@@ -1,7 +1,8 @@
+import { clearGoodsClaims, separateWorkout } from './servicePlots'
 import { financeRecovery } from './recovery'
 import { officeWork } from './businessOffice'
 import { basicItems } from './basicCatalog'
-import { close, repayArrears } from './business'
+import { close } from './business'
 import { record } from './core'
 import { factoryItems } from './factories'
 import { installed } from './industry'
@@ -76,7 +77,7 @@ export function reviewBusiness(w: World, b: Base, name: string, x: Business) {
     !isService(name) &&
     name !== '商社'
   ) {
-    repayArrears(b, x)
+    clearGoodsClaims(b, name, x)
     return
   }
   if (entry) {
@@ -99,7 +100,8 @@ export function reviewBusiness(w: World, b: Base, name: string, x: Business) {
     )
       return
   } else {
-    repayArrears(b, x)
+    if (separateWorkout(b, name, x)) return
+    clearGoodsClaims(b, name, x)
     if (!x.arrears && x.losses < 24) return
   }
   const merchantEntry = entry && name === '商社'
@@ -151,7 +153,7 @@ export function reviewBusiness(w: World, b: Base, name: string, x: Business) {
     if (bid) invest(bid.x, amount)
     x.reserves += amount - deficit
     if (deficit) b.merchants = 0
-    repayArrears(b, x)
+    clearGoodsClaims(b, name, x)
     x.liquidationDeferred = undefined
     x.turnaround = { kind, day: w.day, amount, expected, funding }
     if (funding?.loan !== amount) x.investor = sponsor

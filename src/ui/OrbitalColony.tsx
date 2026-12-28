@@ -46,7 +46,7 @@ export function OrbitalColony({ w, b }: { w: World; b: Base }) {
     ['送電料収入', cr(a.sales)],
     ['微小重力試験の対象量', fineAmount(a.trials ?? 0)],
     ['結晶試験料収入', cr(a.labFees ?? 0)],
-    ['建設・補給・給与支出', cr(a.outlay)],
+    ['建設・補給・給与・運営支出', cr(a.outlay)],
     ['給与未払い', cr(h?.arrears ?? 0)],
     ['発電燃料の節約', fineAmount(link?.gridFuel ?? 0)],
     ['貨物便の燃料節約', fineAmount(link?.freightFuel ?? 0)],

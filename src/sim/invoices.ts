@@ -1,5 +1,5 @@
 import { collectExternal } from './externalCredit'
-import { payOffice } from './merchantOffice'
+import { payOffice, settleSpaceFreight } from './merchantOffice'
 import { settleInfrastructure } from './infrastructure'
 import { orderOfficeWork } from './businessOffice'
 import type { Branch } from './firmBranches'
@@ -209,6 +209,7 @@ export function settleMerchants(b: Base, f: Faction, w?: World) {
   if (b.merchants > 0 && f.bank) collectPurchase(b, f.bank)
   settleInfrastructure(b)
   if (w?.external) collectExternal(w, b)
+  if (b.office?.last?.spaceFee) settleSpaceFreight(b)
   if (b.merchants <= 0) return
   const desk = b.businesses?.商社
   if (desk && desk.state !== '閉鎖' && desk.profit > 0 && !desk.arrears) {

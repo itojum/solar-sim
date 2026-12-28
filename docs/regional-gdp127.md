@@ -1,6 +1,6 @@
 # 地域国家の初期名目GDP（#127）
 
-[IMF DataMapper NGDPD](https://www.imf.org/external/datamapper/api/v1/NGDPD/2026) の2026年予測、当年価格、単位は百万米ドル（公表値の十億ドルを1000倍）。世界128,003,776に対し個別値合計127,910,741。欠測は除き、世界との差は構成比で配賦した。10地域はゲームの広域圏で、同名の単独国家やIMF公式地域と異なる。特に中国は東・東南アジアのうち日本以外、インドは南アジアを含む。
+[IMF DataMapper NGDPD](https://www.imf.org/external/datamapper/api/v1/NGDPD/2026) の2026年予測、当年価格、単位は百万米ドル（公表値の十億ドルを1000倍）。世界128,003,776に対し個別値合計127,910,741。欠測は除き、世界との差は構成比で配賦した。10地域はゲームの広域圏で、同名の単独国家やIMF公式地域と異なる。[45都市版](pacific-region.md)では日本圏に東南アジア11か国・台湾・韓国を含める。インド圏は南アジアを含む。下記の過去の試算は変更前の区分による。
 
 |地域|百万ドル|集計対象|
 |---|---:|---|
@@ -10,8 +10,8 @@
 |中東|5886013|ARM AZE BHR GEO IRN IRQ ISR JOR KWT LBN OMN QAT SAU SYR TUR ARE WBG YEM|
 |インド|5185028|IND AFG BGD BTN MDV NPL PAK LKA|
 |ロシア|3568045|RUS KAZ KGZ TJK TKM UZB|
-|中国|29867452|CHN HKG MAC MNG TWN KOR BRN KHM IDN LAO MYS MMR PHL SGP THA TLS VNM|
-|日本|4341986|JPN|
+|中国|22087346|CHN HKG MAC MNG|
+|日本|12122092|JPN TWN KOR BRN KHM IDN LAO MYS MMR PHL SGP THA TLS VNM|
 |オセアニア|2434165|AUS FJI KIR MHL FSM NRU NZL PLW PNG WSM SLB TON TUV VUT|
 |アフリカ|3628685|SDN DZA AGO BEN BWA BFA BDI CPV CMR CAF TCD COM COD CIV DJI EGY GNQ ERI SWZ ETH GAB GHA GIN GNB KEN LSO LBR LBY MDG MWI MLI MRT MUS MAR MOZ NAM NER NGA COG RWA STP SEN SYC SLE SOM ZAF SSD TZA GMB TGO TUN UGA ZMB ZWE|
 

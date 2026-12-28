@@ -1,4 +1,8 @@
-import { enter, trackEntry } from './entry'
+import { exitOperator } from './operatorCredit'
+import { remitBranch, releaseBranch, type FacilityLoan } from './branchFinance'
+import { succeed } from './succession'
+import { enter } from './entry'
+import { captureResults, type Reports } from './companyReports'
 import { registerIdentity, type Identity } from './companyNames'
 import { liquidateOrbitalShares } from './orbitalAccess'
 import { surrender } from './sales'
@@ -7,9 +11,19 @@ import { record, START_DAY } from './core'
 import { investable } from './investmentCash'
 import { refreshCapacity, splitLot } from './plots'
 import { marketAccess } from './tradeAccess'
+import {
+  availableCash,
+  cooperativeOwner,
+  inheritBranch,
+  postCash,
+} from './branchCash'
 import type { Base, World } from './types'
 
 export type BranchRight = {
+  finance?: FacilityLoan
+  working?: number
+  remitted?: number
+  defaulted?: number
   base: string
   name: string
   cost: number
@@ -17,7 +31,9 @@ export type BranchRight = {
   due?: number
 }
 export type Company = {
+  successor?: string
   identity?: Identity
+  reports?: Reports
   id: string
   home: string
   country: string
@@ -102,7 +118,7 @@ export function buyPlots(
   )
     return false
   f.cash -= price
-  x.reserves += price
+  postCash(x, price, cooperativeOwner(p))
   f.invested += price
   f.purchases++
   let branch = f.branches.find((r) => r.base === b.id && r.name === name)
@@ -148,7 +164,7 @@ export function spinOff(w: World, b: Base, name: string) {
   }
   registerIdentity(w, f)
   if (!buyPlots(w, f, b, name, 3)) return
-  x.reserves -= capital
+  postCash(x, -capital, cooperativeOwner(p))
   ;(w.companies ??= {})[id] = f
   w.nextCompany = (w.nextCompany ?? 0) + 1
   return f
@@ -165,7 +181,7 @@ function settle(w: World, f: Company) {
   f.lastIncome = 0
   if (payable) {
     f.cash -= fee
-    origin.reserves += fee
+    postCash(origin, fee, cooperativeOwner(h.plots?.[f.specialty]))
     f.fees += fee
     f.lastIncome -= fee
   }
@@ -176,6 +192,7 @@ function settle(w: World, f: Company) {
       x = b?.businesses?.[r.name]
     const l = p?.lots.find((v) => v.owner === f.id)
     if (!l || !p) {
+      f.cash += releaseBranch(w, f.id, r, 0)
       f.branches.splice(i, 1)
       continue
     }
@@ -185,18 +202,28 @@ function settle(w: World, f: Company) {
       x.state !== '閉鎖' &&
       allowed(w, f, b) &&
       !w.factions[f.country]?.mergedInto
+    r.remitted = 0
     if (valid && (!l.stopped || l.result !== 0 || r.due)) {
       // Only move cash. Profit, corporate tax and sales were already booked locally.
       const due = (r.due ?? 0) + (l.result > 0 ? 0.5 * l.result : l.result)
       const payment =
-        due > 0 ? Math.min(investable(x), due) : -Math.min(f.cash, -due)
+        due > 0
+          ? Math.min(availableCash(x, l, p), due)
+          : -Math.min(f.cash + (r.working ?? 0), -due)
       r.due = due - payment
-      x.reserves -= payment
-      f.cash += payment
-      f.received += payment
-      f.lastIncome += payment
+      postCash(x, -payment, l)
+      // Service employers already keep a separate operating balance.
+      const buffer = l.employer ? 0 : ((x.payroll ?? 0) * l.units) / 10
+      const net = remitBranch(r, payment, buffer)
+      r.remitted = Math.max(0, Math.min(net, payment))
+      f.cash += net
+      f.received += net
+      f.lastIncome += net
     }
     if (
+      r.defaulted ||
+      r.finance?.missed ||
+      l.operating?.missed ||
       !valid ||
       l.result <= 0 ||
       (l.employer?.arrears ?? x?.arrears) ||
@@ -206,13 +233,23 @@ function settle(w: World, f: Company) {
     )
       r.losses++
     else r.losses = 0
-    if (r.losses >= 12 || !x || p.last !== w.day) {
+    if (r.defaulted || r.losses >= 12 || !x || p.last !== w.day) {
       const proceeds = valid
-        ? Math.min(investable(x), Math.max(0, r.cost * 0.5 + (r.due ?? 0)))
+        ? Math.min(
+            availableCash(x, l, p),
+            Math.max(0, r.cost * 0.5 + (r.due ?? 0)),
+          )
         : 0
-      if (x) x.reserves -= proceeds
-      f.cash += proceeds
-      f.received += proceeds
+      if (x) postCash(x, -proceeds, l)
+      const residual = releaseBranch(
+        w,
+        f.id,
+        r,
+        exitOperator(w, b, r.name, p, l, proceeds),
+      )
+      f.cash += residual
+      f.received += residual
+      inheritBranch(p, l)
       surrender(b, p, f.id)
       splitLot(p, f.id, '', l.units)
       f.branches.splice(i, 1)
@@ -222,6 +259,8 @@ function settle(w: World, f: Company) {
       if (
         l.stopped &&
         valid &&
+        !r.finance?.missed &&
+        !l.operating?.missed &&
         !f.defaulted &&
         !f.overdue &&
         x.profit > 0 &&
@@ -230,7 +269,7 @@ function settle(w: World, f: Company) {
       )
         r.losses = 0
       l.stopped = r.losses >= 6
-      refreshCapacity(p)
+      refreshCapacity(p, x)
     }
   }
   if (!f.branches.length) liquidateOrbitalShares(w, f)
@@ -241,7 +280,7 @@ function settle(w: World, f: Company) {
       0,
       f.cash - (f.debt ?? 0) - (f.branches.length ? 2 * f.capital : 0),
     )
-    origin.reserves += amount
+    postCash(origin, amount, cooperativeOwner(h.plots?.[f.specialty]))
     f.cash -= amount
     f.distributed = (f.distributed ?? 0) + amount
   }
@@ -258,7 +297,11 @@ export function closeCompanies(w: World) {
   for (const id in w.companies) {
     const f = w.companies[id]
     if (f.closed) continue
+    captureResults(w, f)
+    const fees = f.fees
     settle(w, f)
+    const latest = f.reports?.flows.at(-1)
+    if (latest) latest[2] -= f.fees - fees
     if (!f.closed) {
       live.push(f)
     } else {
@@ -268,18 +311,31 @@ export function closeCompanies(w: World) {
     if (!f.closed) counts[f.home] = (counts[f.home] ?? 0) + 1
   }
   growCompanies(w, live)
-  const annual = (w.day - START_DAY) % 360 === 0
-  let market = 0
-  if (annual)
-    for (const f of Object.values(w.factions))
-      if (!f.mergedInto) market += Math.max(0, f.accounts?.gdp ?? 0)
-  for (const id in w.bases) {
-    const b = w.bases[id]
-    for (const name in b.plots) {
-      const p = b.plots[name]
-      if (p.last === w.day) trackEntry(p, w.day)
+  if ((w.day - START_DAY) % 90 === 0) {
+    for (const target of live) {
+      if (target.closed || !target.branches.some((r) => r.losses >= 6)) continue
+      for (const buyer of live) if (succeed(w, target, buyer)) break
     }
-    if (annual && (counts[id] ?? 0) < 2)
-      enter(w, b, ((market * 30) / 365.2425) * 0.00035)
+  }
+  const annual = (w.day - START_DAY) % 360 === 0
+  if (!annual) return
+  let market = 0
+  for (const f of Object.values(w.factions))
+    if (!f.mergedInto) market += Math.max(0, f.accounts?.gdp ?? 0)
+  const monthly = (market * 30) / 365.2425
+  const represented = new Set(
+    live.filter((c) => !c.closed).map((c) => c.country),
+  )
+  for (const id in w.bases) {
+    const count = counts[id] ?? 0
+    if (count >= 2) continue
+    const b = w.bases[id]
+    const country = w.factions[b.ownerId]
+    const local = ((country?.accounts?.gdp ?? 0) * 30) / 365.2425
+    const minimum =
+      !represented.has(b.ownerId) && local > 0
+        ? Math.min(monthly * 0.002, local * 0.001)
+        : monthly * (count ? 0.012 : 0.0045)
+    if (enter(w, b, minimum)) represented.add(b.ownerId)
   }
 }
