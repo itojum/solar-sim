@@ -55,3 +55,5 @@ succession.ts は譲渡条件を全件確認してから所有者を更新する
 ## 実装記録 15
 
 全事業所の追加走査を廃止し、各事業所の既存の決算処理で参入の実績を記録。基準818e31cと第3段階の10年Benchは+3.2%（https://github.com/itojum/solar-sim/actions/runs/52226670407）。最終比較の対象は全段階を含む。
+
+初回の200年比較で運営手数料が累計支出から漏れ、資金照合が停止。orbitalOperator.ts の支出と取消を追加し、orbitalOperator.test.ts で総収入・分配・準備金と返金を確認。

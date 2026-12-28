@@ -37,3 +37,18 @@ it('respects the funded project reserve before charging the operator', () => {
   expect(d.project.reserves).toBe(100)
   expect(d.operator).toBeUndefined()
 })
+it('reconciles gross project receipts with operator bills, including a returned order', () => {
+  const { w, d, p } = orbitFixture()
+  p.plots = {}
+  d.project = { construction: 20, reserves: 100, target: 100, payouts: 0 }
+  d.colony = { outlay: 20 } as NonNullable<typeof d.colony>
+  const payer = { reserves: 100 }
+  expect(payOrbitService(w, d, 100, payer)).toBe(5)
+  const used = () => d.project!.reserves + d.project!.payouts + d.colony!.outlay
+  expect(d.colony.outlay).toBe(25)
+  expect(used()).toBe(220)
+  p.status = 'abandoned'
+  closeOrbitOrders(w)
+  expect(d.colony.outlay).toBe(20)
+  expect(used()).toBe(220)
+})
