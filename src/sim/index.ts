@@ -1,3 +1,4 @@
+import { worldLedgers } from './shapes'
 import { withWorkplaces } from './workplaces'
 import { closeActivityPlots } from './activityPlots'
 import { closeServicePlots } from './servicePlots'
@@ -125,6 +126,9 @@ function openingWorld(seed: number, cold: boolean, randomNations: boolean) {
     cargoBooks: true,
     pantries: true,
     extraction: openDeposits(),
+    // Reserve the ledgers that otherwise extend World during the first
+    // closings. Undefined entries remain absent from JSON until first use.
+    ...worldLedgers,
   }
   const ids = Object.keys(regions) as RegionId[]
   const roots = [...names.roots],

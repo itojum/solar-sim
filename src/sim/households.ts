@@ -1,3 +1,4 @@
+import { groupFields, householdFields } from './shapes'
 import {
   settleAmenities,
   livingFactors,
@@ -89,6 +90,7 @@ const group = (): Household => ({
   standard: 0,
   essential: 0,
   optional: 0,
+  ...groupFields,
 })
 const tax = 1 + consumptionRate
 // Metered base use includes common infrastructure, process water and
@@ -169,7 +171,7 @@ export function redistributeEmptyGroups(h: Households, closing: boolean) {
       }
     }
     src.savings = 0
-    delete src.fundUnits
+    src.fundUnits = undefined
     if (closing) {
       src.capitalIncome = src.dividends = src.wages = src.support = 0
       src.spent = src.essential = src.optional = src.serviceOrder = 0
@@ -312,6 +314,7 @@ export function newHouseholds(): Households {
     basicScale: 1,
     realized: 1,
     income: 0,
+    ...householdFields,
   }
 }
 

@@ -68,8 +68,8 @@ export function closeIncomeAccounts(w: World) {
         population: NaN,
         savings: NaN,
         disposable: NaN,
-        shares: 0,
-        stakes: 0,
+        shares: NaN,
+        stakes: NaN,
       })
       // Opening resources are from a rehearsal with a separate treasury.
       if (w.day === START_DAY) g.bonds = g.capitalIncome = 0

@@ -71,6 +71,7 @@ export function prepareInfrastructure(b: Base) {
     privateCost: 0,
     // Construction uses the same previous-period coverage as its materials bid.
     coverage: old?.coverage ?? 1,
+    worksPaid: undefined,
   }
 }
 

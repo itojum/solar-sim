@@ -1,4 +1,4 @@
-import { deoptCounts } from './deopt.mjs'
+import { compilationCosts, deoptCounts } from './deopt.mjs'
 import { allocationRows, summarize } from './profile.mjs'
 import { markets } from './market-stats.mjs'
 import assert from 'node:assert/strict'
@@ -396,4 +396,33 @@ test('layout comparison retains ledger order, nested dictionaries, arrays and va
   ]) assert.notEqual(digest(a), digest({ ...b, ...change }))
   b.bases.a.enterpriseStock.value.reverse()
   assert.notEqual(digest(a), digest(b))
+})
+
+test('fixed education and household slots preserve group and asset order', async () => {
+  const { orderedLayout } = await import('./bench-layout.mjs')
+  const digest = (w) => JSON.stringify(orderedLayout(w))
+  const group = { savings: 1, fundUnits: { a: 3, b: 2 } }
+  const site = {
+    academy: { active: true, retraining: 1 },
+    households: { groups: [group, { savings: 2 }], mortgage: 3 },
+  }
+  const a = { factions: {}, bases: { a: site }, day: 1 }
+  const b = { day: 1, bases: { a: structuredClone(site) }, factions: {} }
+  b.bases.a.academy = { retraining: 1, active: true }
+  const groups = b.bases.a.households.groups
+  groups[0] = { fundUnits: { a: 3, b: 2 }, savings: 1 }
+  assert.equal(digest(a), digest(b))
+  groups.reverse()
+  assert.notEqual(digest(a), digest(b))
+  groups.reverse()
+  groups[0].fundUnits = { b: 2, a: 3 }
+  assert.notEqual(digest(a), digest(b))
+})
+
+test('compiler times include all phases and repeated TurboFan jobs only', () => {
+  const line = '[completed compiling 0x1 <JSFunction trade (sfi = 0x2)> (target TURBOFAN_JS) - took 0.250, 3.000, 0.500 ms]'
+  const log = [line, line.replace('TURBOFAN_JS', 'MAGLEV'), line, 'END_REPLAY']
+  assert.deepEqual(compilationCosts(log.join('\n')), new Map([
+    ['trade', { count: 2, ms: 7.5 }],
+  ]))
 })
