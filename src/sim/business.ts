@@ -1,3 +1,5 @@
+import { clearGoodsClaims } from './servicePlots'
+import { settleGoods } from './goodsPayroll'
 import { robotOrder, robotWorth } from './robots'
 import { investmentPlan } from './investmentCash'
 import { firmBranches } from './firmBranches'
@@ -18,6 +20,7 @@ export function settleCash(
   collected = 0,
   plan = 0,
   owners = x,
+  dividendSite = b,
 ) {
   const due = x.payroll ?? 0
   x.earningsTrend = (x.earningsTrend ?? x.profit) * 0.85 + x.profit * 0.15
@@ -61,7 +64,7 @@ export function settleCash(
     ),
   )
   x.reserves = left - dividend
-  if (dividend) payOwners(b, owners, dividend)
+  if (dividend) payOwners(dividendSite, owners, dividend)
   if (!due) {
     if (x.arrears) x.delinquent = (x.delinquent ?? 0) + 1
     return
@@ -141,7 +144,8 @@ export function settleBusiness(
           plan += Math.min(robotOrder(b, name, x) * price, 0.1 * x.capacity!)
       }
     }
-    settleCash(b, x, sales?.collected, plan)
+    if (sales) settleGoods(b, name, x, sales.collected, plan)
+    else settleCash(b, x, 0, plan)
     x.losses = profit < 0 ? x.losses + 1 : 0
     if (protectedOrder) {
       x.rate = Math.min(1, x.rate + 0.35)
@@ -223,7 +227,7 @@ export function close(
   reason = '赤字継続・内部留保の枯渇',
 ) {
   const before = x.writtenOffWages ?? 0
-  if (x.arrears) dischargeWages(b, x)
+  if (x.arrears) clearGoodsClaims(b, name, x, true)
   // Its cargoes at sea are still to be paid for. The workers come first.
   const unpaid = (x.writtenOffWages ?? 0) - before
   if (unpaid > 0 && hasCargo(b, factoryItems(name))) x.wageClaim = unpaid

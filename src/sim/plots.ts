@@ -70,7 +70,29 @@ export function refreshCapacity(p: Workshop, x?: Business) {
 export function shareOf(p: Workshop, l: Lot) {
   return l.stopped || !p.active ? 0 : (l.weight ?? l.units) / (10 * p.active)
 }
+// Labor efficiency already reduced total output. Attribute the remaining
+// output to staffed lines without reducing installed capacity a second time.
+function workingWeight(l: Lot) {
+  return l.stopped ? 0 : (l.weight ?? l.units) * (1 - (l.employer?.strike ?? 0))
+}
+export function productionShare(p: Workshop, l: Lot) {
+  if (p.item < 0 || p.lots.length < 2) return shareOf(p, l)
+  let total = 0
+  for (const branch of p.lots) total += workingWeight(branch)
+  return total ? workingWeight(l) / total : 0
+}
 export function allocate(p: Workshop, b: Base, x: Business) {
+  allocateOutput(p, b, x)
+  if (p.item < 0 || p.lots.length < 2 || !p.lots.every((l) => l.employer))
+    return
+  // Replace the payroll embedded in shared production costs with the
+  // actual payroll of each employer. This reclassification sums to zero.
+  for (const l of p.lots) {
+    const share = p.active ? productionShare(p, l) : l.units / 10
+    l.result += share * (x.payroll ?? 0) - (l.employer!.payroll ?? 0)
+  }
+}
+function allocateOutput(p: Workshop, b: Base, x: Business) {
   const total = p.active * 10
   let made = b.plant?.made[p.item] ?? 0,
     sales = x.revenue ?? 0,
@@ -87,7 +109,7 @@ export function allocate(p: Workshop, b: Base, x: Business) {
     for (const l of p.lots) {
       if (!l.owner) continue
       const a = p.accounts[l.owner]
-      const part = shareOf(p, l)
+      const part = productionShare(p, l)
       l.made = made * part
       l.sales = a?.sales ?? 0
       l.result = (a?.margin ?? 0) + common * part
@@ -95,14 +117,22 @@ export function allocate(p: Workshop, b: Base, x: Business) {
       profit -= l.result
     }
     const coop = p.lots[0].owner ? p.lots.find((l) => !l.owner)! : p.lots[0]
-    coop.made = made * shareOf(p, coop)
+    coop.made = made * productionShare(p, coop)
     coop.sales = sales
     coop.result = profit
     return
   }
-  let left = total
+  let left = total || 10
+  if (total && p.item >= 0 && p.lots.length > 1)
+    left = p.lots.reduce((v, l) => v + workingWeight(l), 0)
   for (const l of p.lots) {
-    const n = l.stopped ? 0 : (l.weight ?? l.units)
+    const n = total
+      ? p.item >= 0
+        ? workingWeight(l)
+        : l.stopped
+          ? 0
+          : (l.weight ?? l.units)
+      : l.units
     const fraction = left ? n / left : 0
     l.made = made * fraction
     l.sales = sales * fraction

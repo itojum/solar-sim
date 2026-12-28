@@ -1,6 +1,6 @@
 import { facilityName } from './factories'
 import type { Base } from './types'
-import { shareOf, type Workshop } from './plots'
+import { productionShare, type Workshop } from './plots'
 
 export type Manifest = { owner: string; units: number; cost: number }[]
 export type StockAccount = {
@@ -13,6 +13,7 @@ export type StockAccount = {
   cost: number
   sales: number
   margin: number
+  stockChange?: number
   inputs?: number[]
   inputCost?: number
   delivered?: number
@@ -118,7 +119,7 @@ export function ownerOutput(
       sales: 0,
       margin: 0,
     })
-    const fraction = shareOf(p, l)
+    const fraction = productionShare(p, l)
     share += fraction
     // Inputs change hands as issued to the line, so the port never
     // pledges a second warehouse of materials already in finished goods.
@@ -143,6 +144,7 @@ export function ownerOutput(
     writeOff += Math.max(0, expense - a.cost - value * sell)
     a.sales = (units * sell + a.accepted) * price
     a.margin = a.sales - expense
+    a.stockChange = value * keep - a.value - a.cost
     revenue += a.sales
     sold += units * sell
     a.stock = units * keep
