@@ -1,3 +1,4 @@
+import { settlePeace } from './postwar'
 import { housingOutput } from './housing'
 import { publicAssignments } from './occupations'
 import { renewPrices } from './priceTerms'
@@ -25,6 +26,8 @@ import {
 import type { Base, World } from './types'
 
 export type Budget = Partial<SubjectFlows> & {
+  reparationsPaid?: number
+  reparationsReceived?: number
   revenue: number
   // Ships built for other states
   yardSales?: number
@@ -458,6 +461,7 @@ export function closeBudget(w: World, updatePrices = true) {
       payouts * dt,
     )
   }
+  settlePeace(w)
 }
 
 export function mergeBudget(a: Budget, b: Budget, day: number) {
@@ -488,6 +492,8 @@ export function mergeBudget(a: Budget, b: Budget, day: number) {
   ] as const)
     a[k] += b[k]
   mergeTransfers(a, b)
+  for (const field of ['reparationsPaid', 'reparationsReceived'] as const)
+    if (a[field] || b[field]) a[field] = (a[field] ?? 0) + (b[field] ?? 0)
   a.stress = Math.max(a.stress, b.stress)
   if (a.taxablePayroll != null && b.taxablePayroll != null)
     a.taxablePayroll += b.taxablePayroll

@@ -1,4 +1,10 @@
 import { boardMigrants, endMigration } from './movementHistory'
+import {
+  departConnection,
+  handoff,
+  sendByRoad,
+  receiveByRoad,
+} from './transshipment'
 import { continueDelivery } from './secondPort'
 import { regionOf } from '../data/regions'
 import { addShip, shipIds } from './shipIds'
@@ -809,6 +815,7 @@ function unload(w: World, s: Ship, route: Route) {
   }
 }
 export function arrivals(w: World, ids = Object.keys(w.ships)) {
+  receiveByRoad(w)
   const batch: BackhaulBatch = {}
   for (const id of ids) {
     const s = w.ships[id]
@@ -819,6 +826,7 @@ export function arrivals(w: World, ids = Object.keys(w.ships)) {
       continue
     }
     if (s.travel || !r) continue
+    if (s.connection && !departConnection(w, s)) continue
     if (r.depart >= w.day && cancelVoyage(w, s)) continue
     if (r.arrive > w.day || waitsForHome(w, s)) continue
     s.bodyId = r.to
@@ -858,6 +866,8 @@ export function arrivals(w: World, ids = Object.keys(w.ships)) {
     reportDeserted(w, s)
     const next = settleParcels(w, s, true)
     if (s.kind === 'colony') settle(w, s, r)
+    else if (s.connects) handoff(w, s)
+    else if (s.contract?.relay?.kind === '船→地上') sendByRoad(w, s)
     else if (s.contract) settleContract(w, s, true)
     else if (s.freighter?.leg !== 'empty') unload(w, s, r)
     if (s.freighter) {

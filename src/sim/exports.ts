@@ -85,6 +85,11 @@ function countAfloat(w: World) {
       for (const { contract: c } of s.parcels)
         count(port, c.item, c.goodsCr ?? 0)
   }
+  for (const { originId, targetId, contract } of w.lastMile ?? []) {
+    if (!contract) continue
+    if (targetId) expect(targetId, contract.item, contract.quantity)
+    if (originId) count(originId, contract.item, contract.goodsCr ?? 0)
+  }
   return incoming
 }
 
