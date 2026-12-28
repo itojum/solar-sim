@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Search, X } from 'lucide-react'
 import type { HistoryEvent, World } from '../sim/types'
@@ -10,7 +10,8 @@ import {
   type Batch,
 } from '../worker/history'
 import { Combo } from './Combo'
-import { Pager } from './Pages'
+import { cityIndex } from '../worker/cityHistory'
+import { Pager, usePages } from './Pages'
 import { date, events, EventLine, names, planets } from './common'
 import './history.css'
 
@@ -123,7 +124,142 @@ export function RecentChronicle({
   )
 }
 
-export function Chronicle({
+type ChronicleProps = { w: World; actor?: string; location?: string } & Jump
+
+export function Chronicle(props: ChronicleProps) {
+  const { actor, location, w } = props
+  const [city, setCity] = useState('')
+  if (location || (actor && !w.bases[actor])) return <Journal {...props} />
+  const base = actor || Object.keys(w.bases)[0]
+  if (city && w.bases[city])
+    return <CityHistory w={w} id={city} select={setCity} jump={props.jump} />
+  return (
+    <>
+      {base && (
+        <div className="an-tools">
+          <button className="an-action" onClick={() => setCity(base)}>
+            都市史を試す
+          </button>
+        </div>
+      )}
+      <Journal {...props} />
+    </>
+  )
+}
+
+export function CityHistory({
+  w,
+  id,
+  select,
+  jump,
+}: { w: World; id: string; select: (id: string) => void } & Jump) {
+  const browse = useMemo(() => cityIndex(w), [w])
+  const { periods, openings, uncertain, evacuated } = useMemo(
+    () => browse(id),
+    [browse, id],
+  )
+  const [query, setQuery] = useState('')
+  const [original, setOriginal] = useState<HistoryEvent>()
+  const needle = query.trim()
+  const list = periods.flatMap(({ label, start, end, rows }) =>
+    rows.map((row) => ({
+      ...row,
+      title: label + ' ・ ' + date(start) + (end ? ' 〜 ' + date(end) : ' 〜'),
+    })),
+  )
+  const all = list.concat(
+    uncertain.map((row) => ({
+      ...row,
+      title: '未確定 ・ IDを確認できない同名の記録',
+    })),
+  )
+  const matches = needle
+    ? all.filter(
+        ({ event, subject, title }) =>
+          event.text.includes(needle) ||
+          subject.includes(needle) ||
+          title.includes(needle) ||
+          date(event.day).includes(needle),
+      )
+    : all
+  const { rows, pager } = usePages(matches, '都市史', id + '|' + query)
+  return (
+    <>
+      <div className="an-tools">
+        <button className="an-action" onClick={() => select('')}>
+          年表に戻る
+        </button>
+        <Combo
+          aria-label="都市史の拠点"
+          value={id}
+          onChange={(e) => {
+            select(e.target.value)
+            setQuery('')
+          }}
+        >
+          {Object.values(w.bases).map((b) => (
+            <option key={b.id} value={b.id}>
+              {b.name}（{names[b.bodyId]}・{b.id}）
+            </option>
+          ))}
+        </Combo>
+        <label>
+          <Search size={16} />
+          <input
+            type="search"
+            value={query}
+            aria-label="都市史を検索"
+            placeholder="種類・原文・日付"
+            onChange={(e) => setQuery(e.target.value)}
+          />
+        </label>
+        {pager}
+      </div>
+      <div className="an-tools">
+        <strong>都市史　{w.bases[id].name}</strong>
+        <span>建設・再入植 {openings}回</span>
+        <span>放棄 {periods.filter((p) => p.end != null).length}回</span>
+        <span>
+          避難乗船{' '}
+          {evacuated == null
+            ? '未集計'
+            : '延べ' +
+              evacuated.toLocaleString('ja-JP') +
+              '人（' +
+              date(w.movementHistory!.since) +
+              '以降）'}
+        </span>
+        <span>未確定 {uncertain.length}件</span>
+      </div>
+      <p className="an-note">
+        全期間の集計。記録順に表示し、因果関係は推定しません。行を選ぶと原文が開きます。
+      </p>
+      {!rows.length && <p className="an-empty">該当する記録がありません。</p>}
+      <div className="journalList">
+        {rows.map(({ event, subject, title }, i) => (
+          <Fragment key={i}>
+            {rows[i - 1]?.title !== title && <h4>{title}</h4>}
+            <EventLine
+              e={event}
+              label={subject + '　' + eventText(event.text)}
+              jump={setOriginal}
+            />
+          </Fragment>
+        ))}
+      </div>
+      {original && (
+        <HistoryDialog
+          title="年表の原文"
+          entries={[original]}
+          jump={jump}
+          close={() => setOriginal(undefined)}
+        />
+      )}
+    </>
+  )
+}
+
+function Journal({
   w,
   jump,
   actor,
