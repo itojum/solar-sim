@@ -1,3 +1,4 @@
+import { productivityClosing } from '../sim/industryProductivity'
 import { housingOutput } from '../sim/housing'
 import { inputs } from '../sim/clientServices'
 import { serviceOutput } from '../sim/services'
@@ -144,6 +145,8 @@ function groundKey(b: World['bases'][string]) {
 const inactive = Array<number>(products.length * marketFields.length).fill(0)
 export function captureClosing(w: World) {
   const rows: Closing = {}
+  const productivity = productivityClosing(w)
+  if (productivity) rows.productivity = productivity
   function capture(id: string, a?: Accounts) {
     if (!a) return
     rows['a' + id] = pick(a, book)
@@ -254,6 +257,12 @@ export function summarize(closes: Closing[]): PeriodReport {
     }
     for (let j = 0; j < sums.length; j++) sums[j] /= n
     mean[key] = sums
+    // Legacy windows may contain fewer matched observations. Keep the
+    // latest snapshot too, as a schedule may change before the next close.
+    if (key === 'productivity') {
+      mean['productivity:count'] = [n]
+      mean['productivity:last'] = last[key]
+    }
   }
   return { count: closes.length, mean }
 }

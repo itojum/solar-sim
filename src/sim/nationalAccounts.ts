@@ -1,3 +1,7 @@
+import {
+  serviceIndustry as group,
+  productIndustry as industry,
+} from '../data/industries'
 import { housingOutput } from './housing'
 import { inputs } from './clientServices'
 import { deductOfficeInputs } from './businessOffice'
@@ -8,18 +12,6 @@ import { consumerIndex } from './cpi'
 import { facilityName } from './factories'
 import type { realPrices } from './chain'
 import type { World } from './types'
-const group = [7, 7, 7, 8, 6, 5, 10, 9]
-const industry = Array.from({ length: 40 }, (_, i) =>
-  i === 3
-    ? 0
-    : i === 1 || (i >= 7 && i <= 13)
-      ? 1
-      : i < 7 || i === 14
-        ? 2
-        : i === 33 || i === 17
-          ? 4
-          : 3,
-)
 const zeros = () => Array<number>(12).fill(0)
 const annual = YEAR / 30
 export function industrySnapshot(w: World) {
