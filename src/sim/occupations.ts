@@ -1,3 +1,4 @@
+import { workplaces } from './workplaces'
 import { specialistShare } from './employment'
 import type { Base, World } from './types'
 
@@ -205,8 +206,7 @@ export function closeOccupations(b: Base) {
   const need = (i: number, n: number) => {
     o.vacancies[i] += n
   }
-  for (const name in shops) {
-    const x = shops[name]
+  for (const { name, shop: x } of workplaces(shops)) {
     if (x.state === '閉鎖') continue
     const n = x.workers ?? 0
     wage = x.wage ?? 0

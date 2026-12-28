@@ -1,3 +1,4 @@
+import { invalidateWorkplaces } from './workplaces'
 import { retainContract } from './contractWork'
 import {
   type Landscape,
@@ -93,6 +94,7 @@ function migrate(b: Base, old: string, name: Service) {
   const shops = b.businesses,
     gear = b.equipment
   if (shops?.[old] && !shops[name]) {
+    invalidateWorkplaces(shops)
     shops[name] = shops[old]
     delete shops[old]
   }

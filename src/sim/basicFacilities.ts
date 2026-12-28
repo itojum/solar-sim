@@ -1,3 +1,4 @@
+import { invalidateWorkplaces } from './workplaces'
 import { chargeHomes, materialBills, settleInvoices } from './invoices'
 import { recordSales, sellOutput } from './sales'
 import { basicItems } from './basicCatalog'
@@ -60,7 +61,10 @@ export function reviewBasics(
     if (j === 5 || !site) continue // Dry docks have their own order ledger.
     const name = site.type
     if (!site.level) {
-      if (books[name]) delete books[name]
+      if (books[name]) {
+        invalidateWorkplaces(books)
+        delete books[name]
+      }
       continue
     }
     const inputs = basicItems(name)
@@ -73,6 +77,7 @@ export function reviewBasics(
       allocated * (infrastructure ? 1 : 0.3) +
       (j === 3 ? (p.nutrientBill ?? 0) : 0)
     const unit = Math.max(0.000001, allocated + cost * 0.025)
+    if (!books[name]) invalidateWorkplaces(books)
     const x: Business = (books[name] ??= layOutBusiness({
       state: '稼働',
       rate: 1,

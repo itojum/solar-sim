@@ -1,3 +1,4 @@
+import { workplaces } from './workplaces'
 import { clamp, record, YEAR } from './core'
 import type { Base, Faction, World } from './types'
 import type { Budget } from './budget'
@@ -211,8 +212,7 @@ export function openAuction(
         )
         bids += a.bid
       }
-    for (const name in b.businesses) {
-      const x = b.businesses[name]
+    for (const { name, shop: x } of workplaces(b.businesses)) {
       if (
         x.state === '閉鎖' ||
         x.state === '休止' ||

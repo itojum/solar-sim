@@ -1,3 +1,4 @@
+import { workplaces } from './workplaces'
 import { pitShare, plantLines } from './pitLines'
 import { netYield } from './housing'
 import { wearRobots } from './robots'
@@ -142,8 +143,7 @@ export function depreciate(b: Base) {
   a.stock = a.housing -= loss
   a.depreciation = loss
   a.legacyStock = a.legacyWear = 0
-  for (const key in b.businesses) {
-    const x = b.businesses[key]
+  for (const { name: key, shop: x } of workplaces(b.businesses)) {
     poolLegacyPit(b, x)
     const c = x.capital
     if (x.state !== '閉鎖') seedBook(x)

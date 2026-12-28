@@ -1,3 +1,4 @@
+import { profile } from './profile.mjs'
 import { markets } from './market-stats.mjs'
 // 2つの版の計算時間を同じマシンで比べ、結果をMarkdownで標準出力に書く。
 // 使い方と読み方は docs/verification.md を参照。
@@ -50,8 +51,16 @@ async function measure(bundle) {
   const { createWorld, step, bodyNames, worldProductivity } = await import(
     pathToFileURL(bundle).href
   )
-  process.on('message', ({ seed, days, statistics }) => {
+  process.on('message', async ({ seed, days, statistics, diagnose }) => {
     const world = createWorld(seed)
+    if (diagnose) {
+      // Run only after all timed pairs, in the already warm process.
+      const breakdown = await profile(bundle + '.map', function simulate() {
+        for (let i = 0; i < days; i++) step(world)
+      })
+      process.send(breakdown)
+      return
+    }
     let peakClosingUs = 0
     let elapsed = 0,
       day = 0
@@ -145,6 +154,7 @@ async function main() {
       await bundleStep(resolve(values.head), join(out, 'head')),
     ]
     const rows = seeds.map((seed) => ({ seed, pairs: [] }))
+    const profiles = []
     for (let i = 0; i < rounds; i++) {
       // 同じ計算でもプロセスごとに速さの癖が違う。使い回すと全部の回が
       // 同じ向きにずれるので、往復ごとに作り直す。
@@ -186,12 +196,41 @@ async function main() {
           `seed ${row.seed} ${i + 1}/${rounds} ${percent(result[1].ms / result[0].ms)}`,
         )
       }
+      if (years === 10 && i === rounds - 1) {
+        for (const child of pair) {
+          const response = reply(child)
+          child.send({ seed: seeds[0], days, diagnose: true })
+          profiles.push(await response)
+        }
+      }
       for (const child of pair) {
         child.kill()
         children.delete(child)
       }
     }
     console.log(report(rows, { years, rounds, together: values.together }))
+    if (profiles.length) {
+      console.log(`
+### 負荷の内訳（シード ${seeds[0]}、計測後に各版を再実行）`)
+      console.log(
+        'V8のサンプル時間の割合。処理は呼び出し先を含み、関数は自身のみ。圏外は「—」。',
+      )
+      for (const [key, label] of [
+        ['phases', '処理'],
+        ['functions', '関数'],
+      ]) {
+        const [a, b] = profiles.map(
+          (p) => new Map(p[key].map((r) => [r.name, r.pct + '%'])),
+        )
+        console.log(`
+| ${label} | 比較元 | 変更後 |
+|---|---:|---:|`)
+        for (const name of new Set([...a.keys(), ...b.keys()]))
+          console.log(
+            `| ${name} | ${a.get(name) ?? '—'} | ${b.get(name) ?? '—'} |`,
+          )
+      }
+    }
     if (years === 200) {
       const stats = rows.map(({ seed, pairs }) => ({
         seed,
@@ -233,6 +272,7 @@ async function bundleStep(dir, outDir) {
     publicDir: false,
     build: {
       ssr: 'src/sim/index.ts',
+      sourcemap: 'hidden',
       outDir,
       rollupOptions: { output: { entryFileNames: 'sim.mjs' } },
     },
@@ -270,9 +310,9 @@ function report(rows, { years, rounds, together }) {
       `${percent(Math.min(...ratios))}〜${percent(Math.max(...ratios))}`,
       change(a.bases, b.bases),
       change(a.ships, b.ships),
-      a.hash === b.hash
+      pairs.every(([x, y]) => x.hash === y.hash)
         ? '同じ'
-        : a.layoutHash === b.layoutHash
+        : pairs.every(([x, y]) => x.layoutHash === y.layoutHash)
           ? '項目順のみ'
           : '変化',
     ].join(' | ')} |`

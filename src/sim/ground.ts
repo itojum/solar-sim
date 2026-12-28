@@ -13,7 +13,6 @@ import { bookSale } from './accounts'
 import {
   acceptOrder,
   agreedPrice,
-  agreement,
   fillLocalOrder,
   placeOrder,
   type Agreement,
@@ -710,6 +709,7 @@ export function groundMarket(
               quantity: 0,
               resale: resales.get(b)?.get(i),
               bid,
+              nextLot: undefined,
               choices: [],
               next: 0,
             }
@@ -730,6 +730,7 @@ export function groundMarket(
             depot,
             left: free,
             quantity: 0,
+            nextLot: undefined,
             ask: depot.row.ask(i),
             keep,
             use: depot.processing![i],
@@ -748,7 +749,6 @@ export function groundMarket(
         buyer = order.depot,
         from = seller.b,
         to = buyer.b
-      const cash = importRoom(w, to)
       supply.left = Math.min(supply.left, released(w, from, i, stock(from, i)))
       let free = supply.left
       if (!terms && supply.use >= q.net) {
@@ -782,6 +782,8 @@ export function groundMarket(
         terms?.quantity ?? Infinity,
         room,
       )
+      if (!(volume > 0)) return
+      const cash = importRoom(w, to)
       const ordinary = Math.max(
         0,
         Math.min(cash, terms ? Infinity : order.budget),
@@ -826,8 +828,8 @@ export function groundMarket(
         days <= 30 ? loadOwners(from, i, amount) : consign(from, i, amount)
       if (terms) fillLocalOrder(w, terms, amount, price, owners, days > 30)
       else if (!order.resale) {
-        const old = agreement(w, from, to, i)
-        placeOrder(
+        // A spot shipment can only attach to a newly opened agreement.
+        terms = placeOrder(
           w,
           from,
           to,
@@ -839,7 +841,6 @@ export function groundMarket(
           owners,
           days > 30,
         )
-        if (!old) terms = agreement(w, from, to, i)
       }
       // Normal traffic completes within the 30-day accounting period.
       if (days <= 30) {

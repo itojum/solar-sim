@@ -1,3 +1,4 @@
+import { workplaces, invalidateWorkplaces } from './workplaces'
 import { procedurePay, throughput } from './serviceMethods'
 import { systemScope, operatorPremium, toolsAt } from './workstations'
 import { officeWork } from './businessOffice'
@@ -325,8 +326,7 @@ export function retrain(b: Base, places = courseSeats(b)) {
   if (!l?.unemployed || !a || !(places > 0) || !b.businesses) return
   let need = 0,
     technical = 0
-  for (const name in b.businesses) {
-    const x = b.businesses[name]
+  for (const { name, shop: x } of workplaces(b.businesses)) {
     if (
       academic(name) ||
       x.state === '閉鎖' ||
@@ -401,8 +401,7 @@ export function renewShifts(b: Base, automation: number) {
   reconcileWorkforce(b, force)
   prepareServices(b)
   let payroll = 0
-  for (const name in books) {
-    const x = books[name]
+  for (const { name, shop: x } of workplaces(books)) {
     x.hired = x.departures = x.reinvested = 0
     // As in recruit, keep the closure headcount for the facility record.
     if (x.state !== '閉鎖') x.dismissed = 0
@@ -447,8 +446,8 @@ export function recruit(b: Base, automation: number) {
   let logTools = 0,
     trained = 0,
     occupied = 0
-  for (const name in books) {
-    const n = books[name].workers ?? 0
+  for (const { name, shop } of workplaces(books)) {
+    const n = shop.workers ?? 0
     if (!n) continue
     trained += n * (efficiencyGrade(methodAutomation(b, name, 1)) - 1)
     if (b.equipment?.[name]?.tools != null)
@@ -510,15 +509,15 @@ export function recruit(b: Base, automation: number) {
   const scale = prev?.force ? Math.min(1, force / prev.force) : 1
   prepareServices(b)
   const active = new Set(enterprises(b))
-  for (const name in books) {
+  for (const { name, shop: x } of workplaces(books)) {
     if (!active.has(name)) {
-      const x = books[name]
       x.departures = x.workers ?? 0
       x.hired = x.disbursed = 0
       x.workers = x.jobs = x.openings = x.payroll = x.specialists = 0
     }
   }
   for (const name of active) {
+    if (!books[name]) invalidateWorkplaces(books)
     const x: Business = (books[name] ??= layOutBusiness({
       state: '稼働',
       rate: 1,
@@ -934,8 +933,7 @@ export function reconcileWorkforce(b: Base, force = workforce(b)) {
   // lowest-paid job alone absorbs the change, just as in a stable wage sort.
   let cheapest: Business | undefined
   let ranked = true
-  for (const key in b.businesses) {
-    const x = b.businesses[key]
+  for (const { shop: x } of workplaces(b.businesses)) {
     if (x.state === '休止') x.openings = 0
     if (x.state === '閉鎖' || (!protect && x.state === '休止') || !force) {
       x.specialists = 0

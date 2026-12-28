@@ -1,8 +1,13 @@
 import { expect, it } from 'vitest'
+import { workplaces, withWorkplaces } from './workplaces'
+import { retainContract } from './contractWork'
+import { clearRuins } from './industrialPolicy'
 import { createWorld } from './index'
 import { relationKey } from './core'
 import {
   borrowForProject,
+  financePurchase,
+  purchaseRoom,
   openBank,
   projectCredit,
   withLoanIndex,
@@ -34,6 +39,28 @@ it('keeps loans local, live and in ledger order across the indexing threshold', 
   // A write-off between closings can replace a row without changing length.
   bank.book[25] = { ...bank.book[25], name: '別の工場' }
   withLoanIndex(() => expect(projectCredit(b0, f, shop, true)).toBe(1000))
+})
+
+it('tracks new port credit, arrears and replacement loans between markets', () => {
+  const w = createWorld(2026)
+  const { b0, b1 } = w.bases
+  const f = w.factions[b0.ownerId]
+  const bank = (f.bank = openBank())
+  bank.cash = bank.equity = 4000
+  for (let i = 0; i < 25; i++) borrowForProject(b1, f, '工場' + i, 1)
+  withLoanIndex(() => {
+    expect(purchaseRoom(f, b0)).toBe(1000)
+    expect(financePurchase(f, b0, 100, w.day + 90)).toBe(true)
+    expect(purchaseRoom(f, b0)).toBe(900)
+    expect(financePurchase(f, b0, 20)).toBe(true)
+    expect(bank.book).toHaveLength(26)
+    expect(purchaseRoom(f, b0)).toBe(880)
+    bank.book[25].missed = 1
+    expect(purchaseRoom(f, b0)).toBe(0)
+    expect(purchaseRoom(f, b1)).toBe(1000)
+  })
+  bank.book[25] = { ...bank.book[25], missed: 0, balance: 60 }
+  withLoanIndex(() => expect(purchaseRoom(f, b0)).toBe(940))
 })
 
 it('shares only directional, item-specific duties within a single auction', () => {
@@ -114,4 +141,28 @@ it('checks bilateral controls before sharing ordinary import duties, in either o
         ).toEqual(reference[sellers.indexOf(id)])
     })
   }
+})
+
+it('keeps live workplace order as contractors open and ruins disappear', () => {
+  const w = createWorld(2026)
+  const b = w.bases.b0
+  const name = factoryFor(15)!
+  const shop = b.businesses![b.factories![0]]
+  b.plots = {}
+  const books = (b.businesses = { [name]: shop })
+  withWorkplaces(() => {
+    const first = workplaces(books)
+    expect(workplaces(books)).toBe(first)
+    retainContract(b, '建設', 10)
+    expect(workplaces(books).map((x) => x.name)).toEqual([name, '建設'])
+    shop.state = '閉鎖'
+    shop.closedDay = w.day - 36500
+    expect(workplaces(books)[0].shop.state).toBe('閉鎖')
+    clearRuins(b, w.day)
+    expect(workplaces(books).map((x) => x.name)).toEqual(['建設'])
+  })
+  books[name] = shop
+  withWorkplaces(() => {
+    expect(workplaces(books).map((x) => x.name)).toEqual(['建設', name])
+  })
 })

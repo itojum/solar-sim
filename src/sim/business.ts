@@ -1,3 +1,4 @@
+import { invalidateWorkplaces } from './workplaces'
 import { clearGoodsClaims } from './servicePlots'
 import { settleGoods } from './goodsPayroll'
 import { robotOrder, robotWorth } from './robots'
@@ -101,6 +102,7 @@ export function settleBusiness(
 ): Business {
   const books = (b.businesses ??= {})
   const unit = Math.max(0.000001, overhead)
+  if (!books[name]) invalidateWorkplaces(books)
   const x: Business = (books[name] ??= layOutBusiness({
     state: '稼働',
     rate: 1,

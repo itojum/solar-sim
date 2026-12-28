@@ -1,3 +1,4 @@
+import { workplaces } from './workplaces'
 import { boardPension, landPension } from './pension'
 import { trainingThresholds } from '../data/technology'
 import { participation } from './demography'
@@ -77,12 +78,11 @@ function reconcileSpecialists(b: Base, engineers: number) {
   const firms = b.businesses
   if (!firms) return
   let assigned = 0
-  for (const name in firms)
+  for (const { name, shop } of workplaces(firms))
     if (name !== '大学' && name !== '研究所')
-      assigned += firms[name].specialists ?? 0
+      assigned += shop.specialists ?? 0
   if (assigned <= engineers) return
-  for (const name in firms) {
-    const x = firms[name]
+  for (const { name, shop: x } of workplaces(firms)) {
     if (!x.specialists || name === '大学' || name === '研究所') continue
     const count = Math.round((x.specialists * engineers) / assigned)
     assigned -= x.specialists

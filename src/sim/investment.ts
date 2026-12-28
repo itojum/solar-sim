@@ -1,3 +1,4 @@
+import { invalidateWorkplaces } from './workplaces'
 import { investable, investmentPlan } from './investmentCash'
 import { borrower } from './firmBranches'
 import { install } from './capital'
@@ -130,6 +131,7 @@ export function commission(w: World, b: Base, f: Faction, project: Project) {
   const old = books[project.name]
   // New entrants receive only their committed cash. A public works project
   // without a private sponsor is financed in kind from the local stores.
+  invalidateWorkplaces(books)
   books[project.name] = layOutBusiness({
     rate: 1,
     state: '稼働',

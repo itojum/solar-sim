@@ -1,3 +1,4 @@
+import { invalidateWorkplaces } from './workplaces'
 import { surveyBuildings, upkeepFactor } from './vintage'
 import { efficiencyGrade, matchingEfficiency } from '../data/efficiency'
 import { plantLines } from './pitLines'
@@ -526,7 +527,10 @@ function advance(
     return
   } else if (target === 5) {
     b.facilities[5] = { type: name, level: 1 }
-    if (b.businesses) delete b.businesses.造船所
+    if (b.businesses) {
+      invalidateWorkplaces(b.businesses)
+      delete b.businesses.造船所
+    }
     b.yardActivity = undefined
   } else b.facilities.push({ type: name, level: 1 })
   record(

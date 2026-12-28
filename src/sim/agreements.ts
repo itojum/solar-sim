@@ -49,6 +49,15 @@ function entries(ledger: Ledger) {
   return index
 }
 
+export function lockDeposits(
+  w: World,
+  lock: (buyer: string, amount: number) => void,
+) {
+  if (!w.agreements) return
+  for (const a of entries(w.agreements).values())
+    if (a.deposit) lock(a.buyer, a.deposit)
+}
+
 const term = 360
 export function agreement(w: World, from: Base, to: Base, item: number) {
   const record = w.agreements?.[lineKey(from, to, item)]
@@ -129,7 +138,7 @@ export function placeOrder(
     reason: '初回受注',
   })
   if (!old) indexes.get(books)?.set(key, a)
-  if (payment || a.reprice) a.payment = payment
+  if (payment || (a.reprice && a.payment)) a.payment = payment
   confirmOrder(w, a, quantity, price, demand, interval)
   bindSellers(a, manifest, !!ship || delayed)
   if (ship) {
@@ -142,6 +151,7 @@ export function placeOrder(
     }
     a.reason = '輸送中'
   } else delivered(a, quantity)
+  return a
 }
 
 function confirmOrder(

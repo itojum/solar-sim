@@ -1,3 +1,4 @@
+import { withWorkplaces } from './workplaces'
 import { closeActivityPlots } from './activityPlots'
 import { closeServicePlots } from './servicePlots'
 import { closeCycles } from './cycle'
@@ -207,7 +208,8 @@ export function step(w: World) {
     if (b.shipOrders?.length) yards.push(b)
   }
   if (yards.length) advanceYards(w, yards)
-  withShipIds(w, () => finishDay(w, slot, reviewCycle(bases.length)), slot)
+  const finish = () => finishDay(w, slot, reviewCycle(bases.length))
+  withShipIds(w, slot ? finish : () => withWorkplaces(finish), slot)
 }
 
 function finishDay(w: World, slot: number, cycle: number) {

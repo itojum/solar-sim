@@ -1,3 +1,4 @@
+import { invalidateWorkplaces, workplaces as listWorkplaces } from './workplaces'
 import { splitPayroll, alignCash } from './goodsPayroll'
 import { isContractor } from './contractWork'
 import { addedLines } from './pitLines'
@@ -163,8 +164,7 @@ function registerBranches(sites: Base[]): Register {
   const estates: Record<string, Business> = {}
   for (const site of sites) {
     const weight = installed(site)
-    for (const name in site.businesses) {
-      const shop = site.businesses[name]
+    for (const { name, shop } of listWorkplaces(site.businesses)) {
       const closed = shop.state === '閉鎖'
       const part = { site, name, shop, weight, closed }
       workplaces.push(part)
@@ -185,9 +185,8 @@ function refreshBranches(register: Register, sites: Base[]) {
   let i = 0
   for (const site of sites) {
     const weight = installed(site)
-    for (const name in site.businesses) {
+    for (const { name, shop } of listWorkplaces(site.businesses)) {
       const part = workplaces[i++]
-      const shop = site.businesses[name]
       if (
         !part ||
         part.site !== site ||
@@ -213,6 +212,7 @@ export function prepareRegionalFirms(market: Base, sites: Base[]) {
     openBranches(market, register)
   }
   const { books, order, byName, estates } = register
+  invalidateWorkplaces(books)
   for (const name of order) {
     const list = byName[name]
     books[name] = list ? combine(list) : layOutBusiness(estates[name])

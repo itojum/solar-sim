@@ -1,3 +1,4 @@
+import { workplaces } from './workplaces'
 import { START_DAY } from './core'
 import { consumerIndex } from './cpi'
 import { poorShare } from './households'
@@ -94,8 +95,7 @@ export function closeIncomeAccounts(w: World) {
   for (const id in w.bases) {
     const b = w.bases[id]
     if (b.status === 'abandoned') continue
-    for (const name in b.businesses) {
-      const x = b.businesses[name]
+    for (const { shop: x } of workplaces(b.businesses)) {
       if (!x.recoveryShares || x.state === '閉鎖') continue
       for (const { site, owner, amount } of x.recoveryShares) {
         if (typeof owner !== 'number') continue
