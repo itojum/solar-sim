@@ -336,6 +336,7 @@ export function layOutPlant(x: Plant): Plant {
 
 export function layOutBusiness(x: Business): Business {
   const full: Full<Business> = {
+    serviceOffer: x.serviceOffer,
     clientCost: x.clientCost,
     serviceCoverage: x.serviceCoverage,
     state: x.state,
