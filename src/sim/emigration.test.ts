@@ -1,7 +1,12 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { createWorld, relationKey, step, type World } from './index'
 import { found } from './economy'
-import { emigrate, yearlyIntake, type Line } from './emigration'
+import {
+  competingBookings,
+  emigrate,
+  yearlyIntake,
+  type Line,
+} from './emigration'
 import { fareReasons, fareShares } from './fareShares'
 import { build, operateFacilities } from './facilities'
 import { supplySite } from './siteFixture'
@@ -350,4 +355,12 @@ it('reads worlds saved before passenger lines existed', () => {
   }
   for (let i = 0; i < 60; i++) step(w)
   expect(Object.values(w.bases).some((b) => b.liners)).toBe(true)
+})
+it('separates destination-specific demand while retaining unassigned legacy trips', () => {
+  const x = line(500)
+  x.sent = 100
+  expect(competingBookings(x, 'mars')).toBe(100)
+  x.destinations = { moon: 80, mars: 10 }
+  expect(competingBookings(x, 'moon')).toBe(95)
+  expect(competingBookings(structuredClone(x), 'mars')).toBe(60)
 })

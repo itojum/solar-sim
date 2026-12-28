@@ -36,6 +36,7 @@ export type Line = {
   berth: number
   // Emigrants of roughly the last year
   sent: number
+  destinations?: Record<string, number>
   // Bodies whose launch window is too far off, with the day to ask again
   closed: Record<string, number>
 }
@@ -213,6 +214,8 @@ function sail(
     quote.take()
     x.seats -= n
     x.sent += n
+    const destinations = (x.destinations ??= {})
+    destinations[host.bodyId] = (destinations[host.bodyId] ?? 0) + n
     boardSkills(b, ship)
     b.population -= n
     if (b.demography) b.demography.outgoing += n
@@ -289,6 +292,7 @@ export function emigrate(w: World, f: Faction, homes: Base[]) {
       closed: {},
     })
     x.sent *= 11 / 12
+    for (const key in x.destinations) x.destinations[key] *= 11 / 12
     x.away = x.away.filter((a) => {
       if (a.day > w.day) return true
       x.seats += a.seats
@@ -304,7 +308,7 @@ export function emigrate(w: World, f: Faction, homes: Base[]) {
           yearlyWish *
           Math.exp(clamp((h.appeal - here) / wishSpread, 2, -4)) *
           access
-        const wishing = b.population * wish - x.sent
+        const wishing = b.population * wish - competingBookings(x, h.b.bodyId)
         return { h, wishing, willing: Math.min(wishing, h.intake) }
       })
       .filter((o) => o.willing >= smallestParty)
@@ -353,4 +357,13 @@ export function emigrate(w: World, f: Faction, homes: Base[]) {
     if (short - fleet >= smallestParty)
       order(w, f, b, x, Math.ceil(short - fleet))
   }
+}
+
+// Half of prospective migrants are flexible, half seek one particular
+// world. Unattributed departures from older saves remain fully shared.
+export function competingBookings(x: Line, body: string) {
+  let elsewhere = 0
+  for (const key in x.destinations)
+    if (key !== body) elsewhere += x.destinations[key]
+  return x.sent - 0.5 * Math.min(x.sent, elsewhere)
 }
