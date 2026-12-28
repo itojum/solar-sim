@@ -1,3 +1,4 @@
+import { succeed } from './succession'
 import { enter, trackEntry } from './entry'
 import { registerIdentity, type Identity } from './companyNames'
 import { liquidateOrbitalShares } from './orbitalAccess'
@@ -17,6 +18,7 @@ export type BranchRight = {
   due?: number
 }
 export type Company = {
+  successor?: string
   identity?: Identity
   id: string
   home: string
@@ -268,6 +270,12 @@ export function closeCompanies(w: World) {
     if (!f.closed) counts[f.home] = (counts[f.home] ?? 0) + 1
   }
   growCompanies(w, live)
+  if ((w.day - START_DAY) % 90 === 0) {
+    for (const target of live) {
+      if (target.closed || !target.branches.some((r) => r.losses >= 6)) continue
+      for (const buyer of live) if (succeed(w, target, buyer)) break
+    }
+  }
   const annual = (w.day - START_DAY) % 360 === 0
   let market = 0
   if (annual)
