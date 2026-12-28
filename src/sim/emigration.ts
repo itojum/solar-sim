@@ -249,7 +249,17 @@ function distribute(b: Base, x: Line, sailing: number) {
 
 // Runs on the country's own day of the month. A port looks at every open
 // town by simple arithmetic and asks for at most three trajectories.
-export function emigrate(w: World, f: Faction, homes: Base[]) {
+// Only idle operators can postpone a demand survey. A liner becoming
+// available this month can take bookings even outside the regular cycle.
+function surveyDue(b: Base, day: number) {
+  const x = b.liners
+  if (!x) return true
+  if (x.seats >= smallestParty || x.sent >= smallestParty) return true
+  for (const a of x.away) if (a.day <= day) return true
+  return false
+}
+
+export function emigrate(w: World, f: Faction, homes: Base[], routine = true) {
   for (const b of homes) b.waiting = b.waiting ? b.waiting * 0.9 : undefined
   const ports = homes.filter(
     (b) =>
@@ -280,7 +290,8 @@ export function emigrate(w: World, f: Faction, homes: Base[]) {
   const localBody = ports.every((p) => p.bodyId === ports[0].bodyId)
     ? ports[0].bodyId
     : undefined
-  for (const b of baseIndex(w).all) {
+  const searching = routine || ports.some((b) => surveyDue(b, w.day))
+  for (const b of searching ? baseIndex(w).all : []) {
     if (b.bodyId === localBody) continue
     if (b.kind === 'station' || b.unmanned) continue
     const invitation = recruitment(w, b)
@@ -301,6 +312,7 @@ export function emigrate(w: World, f: Faction, homes: Base[]) {
     })
   }
   for (const b of ports) {
+    const review = routine || surveyDue(b, w.day)
     const x = (b.liners ??= {
       seats: 0,
       cash: 0,
@@ -319,6 +331,7 @@ export function emigrate(w: World, f: Faction, homes: Base[]) {
       return false
     })
     distribute(b, x, sailing[b.id] ?? 0)
+    if (!review) continue
     const here = hosts.length
       ? attraction(b, usableCapacity(b, w.factions[b.ownerId]))
       : 0

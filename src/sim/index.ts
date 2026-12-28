@@ -294,14 +294,14 @@ function finishDay(w: World, slot: number, cycle: number) {
       upgrade(w, b, f, reviewNow(b, w.day, cycle))
       traceMovement(w, b, f)
       secede(w, b, f)
-      resupply(w, b)
+      resupply(w, b, reviewNow(b, w.day, 3))
       exchange(w, b)
     }
     const current = homes.filter((b) => b.ownerId === id)
     expand(w, f, current)
     diplomacy(w, f, current)
     scheduleTravel(w, f, current)
-    emigrate(w, f, current)
+    emigrate(w, f, current, (Math.floor((w.day - START_DAY) / 30) + i) % 3 === 0)
   }
 }
 export { worldProductivity } from './industryProductivity'

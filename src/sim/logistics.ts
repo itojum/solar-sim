@@ -515,9 +515,10 @@ function exportableStock(o: Base, r: Resource) {
   }
 }
 
-export function resupply(w: World, b: Base) {
+export function resupply(w: World, b: Base, routine = true) {
   if (b.blockade || b.status === 'abandoned') return
   // Destination stores do not change while ranking suppliers.
+  let review = routine
   const requested = []
   for (let i = 0; i < resources.length; i++) {
     const r = resources[i]
@@ -525,10 +526,13 @@ export function resupply(w: World, b: Base) {
     const level = filled(b, r)
     if (level < 0.68 && (level < 0.25 || surplusRate(b, r, false) < 0)) {
       const room = r === 'food' ? pantryRoom(b) : b.reserves[r] - b.stock[r]
-      requested.push({ r, i, room, deficit: shortage(b, r) })
+      const deficit = shortage(b, r)
+      // Bring the entire manifest forward for even one urgent item.
+      if (level < 0.25 || deficit > 0.85) review = true
+      requested.push({ r, i, room, deficit })
     }
   }
-  if (!requested.length) return
+  if (!review || !requested.length) return
   const groups = shipGroups(w)
   const bound = groups ? (groups.bound.get(b.id) ?? []) : shipIds(w)
   let inbound = 0

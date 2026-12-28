@@ -396,7 +396,7 @@ function selectExchange(w: World, a: Base, allowSingle: boolean) {
   type Candidate = { b: Base; give: Offer; receive?: Offer; score: number }
   const candidates: Candidate[] = []
   const room = handlingRoom(w, a)
-  const period = Math.floor(w.day / (a.kind === 'city' ? 60 : 90))
+  const period = Math.floor(w.day / 90)
   for (const b of baseIndex(w).all) {
     if (
       a.bodyId === b.bodyId ||
@@ -487,7 +487,7 @@ export function matchExchange(w: World, a: Base) {
 export function exchange(w: World, b: Base) {
   // Stagger spot searches. Scheduled sailings receive a review every period.
   const period = Math.floor(w.day / 30)
-  if ((period + Number(b.id.slice(1))) % (b.kind === 'city' ? 2 : 3) === 0)
+  if ((period + Number(b.id.slice(1))) % 3 === 0)
     selectExchange(w, b, true)
 }
 
