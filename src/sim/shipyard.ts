@@ -57,10 +57,9 @@ export function yardCapacity(port: Base, day?: number) {
   const mission = day !== undefined && (port.buildUntil ?? 0) > day ? 1 : 0
   return port.facilities[5].level - mission
 }
+const baseDays = (mass: number) => 14 + 8 * Math.sqrt(mass)
 export function yardDays(port: Base, mass: number) {
-  return Math.ceil(
-    (14 + 8 * Math.sqrt(mass)) / Math.max(0.1, shipyardLevel(port)),
-  )
+  return Math.ceil(baseDays(mass) / Math.max(0.1, shipyardLevel(port)))
 }
 export function canBuild(port: Base, mass: number) {
   if (
@@ -305,6 +304,24 @@ export function receiveHull(w: World, s: Ship) {
   delete w.ships[s.id]
 }
 
+function canEarn(
+  w: World,
+  target: Base,
+  hull: ParkedHull,
+  stress: number,
+  minDV: number,
+  gain?: number,
+) {
+  if (engineLimit(hull.engine ?? 1) < minDV) return false
+  // Nobody lays down a hull that this trade would not pay for. Half of the
+  // margin is left for fuel, crew and the months without cargo.
+  if (gain !== undefined && stress > 0) {
+    const { wearRate } = servicePlan(hull.usage!.buildTech, 0, 1, 1)
+    if ((0.5 * gain) / (stress * wearRate) < hull.assetCr) return false
+  }
+  return canServe(target, w.factions[target.ownerId], hull, stress)
+}
+
 function startBuild(
   w: World,
   b: Base,
@@ -322,14 +339,7 @@ function startBuild(
   const designPlan = design(w, b, size)
   if (!designPlan) return false
   const { cost, hull, parts } = designPlan
-  if (engineLimit(hull.engine ?? 1) < minDV) return false
-  // Nobody lays down a hull that this trade would not pay for. Half of the
-  // margin is left for fuel, crew and the months without cargo.
-  if (gain !== undefined && stress > 0) {
-    const { wearRate } = servicePlan(hull.usage!.buildTech, 0, 1, 1)
-    if ((0.5 * gain) / (stress * wearRate) < hull.assetCr) return false
-  }
-  if (!canServe(target, w.factions[target.ownerId], hull, stress)) return false
+  if (!canEarn(w, target, hull, stress, minDV, gain)) return false
   if (!canBuild(b, hull.hullMass) || !canLoad(b, empty(), cost, 0.15))
     return false
   if (b.ownerId !== target.ownerId) {
@@ -532,6 +542,23 @@ export function requestFreighter(
     }
     if (startBuild(w, b, port, size, stress, minimumDV, gain))
       return committed()
+  }
+  // Only an unserved order can justify a higher parts bid. Store at most
+  // one viable design per closed dock, not a backlog of speculative sales.
+  if (
+    port.kind === 'colony' &&
+    port.businesses?.造船所?.state === '閉鎖' &&
+    port.yardActivity?.quoted === w.day &&
+    port.yardActivity.prospect?.day !== w.day
+  ) {
+    const hull = design(w, port, size)?.hull
+    if (hull && canEarn(w, port, hull, stress, minimumDV, gain)) {
+      port.yardActivity.prospect = {
+        day: w.day,
+        asset: hull.assetCr,
+        months: Math.ceil(baseDays(hull.hullMass) / 30),
+      }
+    }
   }
   // A mine without its own slip can also signal demand back to its home yard.
   if (

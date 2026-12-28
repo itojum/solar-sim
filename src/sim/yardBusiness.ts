@@ -14,6 +14,8 @@ export type YardActivity = {
   sales: number
   cost: number
   quoted?: number
+  // One unmet freight quotation, never pooled across repeated requests.
+  prospect?: { day: number; asset: number; months: number }
   recruiting?: number
   financed?: number
   // Orders refused this month for want of a slip, and their running average
@@ -146,6 +148,11 @@ export function reviewSlips(b: Base, a: YardActivity, day: number) {
   }
 }
 
+export function expireInquiry(a: YardActivity | undefined, day: number) {
+  if (a?.quoted !== undefined && day - a.quoted > 90) delete a.quoted
+  if (a?.prospect && day - a.prospect.day > 90) delete a.prospect
+}
+
 export function reviewYard(
   w: World,
   b: Base,
@@ -156,7 +163,7 @@ export function reviewYard(
 ) {
   const dock = b.facilities[5]
   const a = b.yardActivity
-  if (a?.quoted !== undefined && w.day - a.quoted > 90) delete a.quoted
+  expireInquiry(a, w.day)
   if (!dock?.level || b.status === 'abandoned') return
   if (a && !inspected) reviewSlips(b, a, w.day)
   const shop = b.businesses?.造船所

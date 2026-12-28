@@ -779,6 +779,8 @@ const exportPilot = new Float64Array(40)
 // ascending order never cascades a tentative purchase into another pilot.
 function localPilots(b: Base, f: Faction, district?: District) {
   const p = b.plant!
+  const previous = p.pilotOrder
+  p.pilotOrder = undefined
   for (let i = firstFactory; i <= lastComponent; i++) {
     const gap = wanted[i] - p.stock[i]
     if (installedLines[i] || gap <= 0) continue
@@ -801,8 +803,22 @@ function localPilots(b: Base, f: Faction, district?: District) {
       const cost = costBreakdown(b, f, i).total
       if (p.price[i] <= cost * 1.1) break
       if (sales * (p.price[i] - cost) < fullOverhead(scale, i)) continue
-      for (const [j, n] of processRecipe(b, i))
-        if (j >= 5) wanted[j] += n * (pilot - abroad)
+      const recipe = processRecipe(b, i)
+      for (const [j, n] of recipe) if (j >= 5) wanted[j] += n * (pilot - abroad)
+      // Coordinate only the most valuable viable batch at each port.
+      // The normal target already includes this demand.
+      const margin = (p.price[i] - cost) * pilot
+      if (margin > (p.pilotOrder?.margin ?? 0)) {
+        const inputs: [number, number][] = []
+        for (const [j, n] of recipe) if (j >= 5) inputs.push([j, n * pilot])
+        if (inputs.length > 1)
+          p.pilotOrder = {
+            product: i,
+            margin,
+            inputs,
+            since: previous?.product === i ? previous.since : undefined,
+          }
+      }
       break
     }
   }
@@ -1377,8 +1393,7 @@ function settleProducts(
     // of adding it again at each monthly closing.
     const exFreight = p.price[i] - (p.freight?.[i] ?? 0)
     const unit = p.stockFreight?.[i] ?? 0
-    if (unit || p.freight)
-      (p.freight ??= numericRow(products.length))[i] = unit
+    if (unit || p.freight) (p.freight ??= numericRow(products.length))[i] = unit
     p.price[i] =
       localQuote(exFreight, quote, shortage > 0.15 || stockRatio < 0.15) + unit
     // Robots already in store go to the firms waiting for them, though never

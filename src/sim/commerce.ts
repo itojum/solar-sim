@@ -1,6 +1,8 @@
+import { planPilot } from './pilotOrder'
 import { rations } from './materialId'
 import { roughFreight } from './exports'
-import { dockShortage } from './dockParts'
+import { dockShortage, dockTarget } from './dockParts'
+import { rebuildSurplus } from './facilities'
 import { withLoanIndex } from './credit'
 import {
   connection,
@@ -110,6 +112,7 @@ import type { Base, Goods, Ship, World } from './types'
 import { voyageRisk } from './voyage'
 
 export type Contract = {
+  pilot?: { product: number; since: number }
   segregated?: boolean
   manifest?: import('./ownerStock').Manifest
   relay?: Relay
@@ -161,6 +164,7 @@ type Waiting = {
   days: number
 }
 type Offer = {
+  pilot?: Contract['pilot']
   // Next direct departure to inspect for the remainder of this order.
   convoy?: {
     next: number
@@ -213,7 +217,7 @@ function reviewDock(to: Port, day: number, pending?: Float64Array) {
 
 // Never lift the port's own selling price or pay a quality premium.
 // The third monthly review allows 10% more, growing to twice the local bid.
-function dockCeiling(
+export function dockCeiling(
   w: World,
   to: Port,
   i: number,
@@ -223,7 +227,28 @@ function dockCeiling(
   const since = to.plant.dockWait?.[i]
   if (since === undefined || w.day - since < 60 || dockGap(to, i, pending) <= 0)
     return bid
-  return bid * Math.min(2, 1 + 0.1 * (Math.floor((w.day - since) / 30) - 1))
+  const normal =
+    bid * Math.min(2, 1 + 0.1 * (Math.floor((w.day - since) / 30) - 1))
+  const prospect = to.yardActivity?.prospect
+  if (
+    !prospect ||
+    w.day - prospect.day > 90 ||
+    i < 34 ||
+    i > 36 ||
+    to.businesses?.造船所?.state !== '閉鎖' ||
+    to.facilities[5]?.level
+  )
+    return normal
+  // Allocate one third of the opportunity to each specialist part. Even
+  // partial deliveries price against the original bill, not the shrinking
+  // gap; the unused share of an already available part is never recycled.
+  const extra = rebuildSurplus(
+    to,
+    w.factions[to.ownerId],
+    prospect.asset,
+    prospect.months,
+  )
+  return normal + extra / (3 * dockTarget(to, i))
 }
 function deliveredBid(
   w: World,
@@ -517,6 +542,12 @@ function clearMarket(
     estimate: number
   }
   const options: Candidate[][] = []
+  type Leg = {
+    quantity: number
+    landed: number
+    bids: Candidate[]
+  }
+  let kits: Map<Port, Map<number, Leg>> | undefined
   let delayed: Set<Candidate[]> | undefined
   // Freight estimates only order competing suppliers. Even a sole supplier
   // still needs a real voyage, the same search slot and an accepted invoice.
@@ -770,6 +801,28 @@ function clearMarket(
       if (candidates) {
         rank(candidates)
         options.push(candidates)
+        const pilot = to.plant.pilotOrder
+        if (pilot && !merchant && pilot.inputs.some(([j]) => i === j)) {
+          kits ??= new Map()
+          let quotes = kits.get(to)
+          if (!quotes) kits.set(to, (quotes = new Map()))
+          const best = candidates[0]
+          quotes.set(i, {
+            quantity: best.offer.quantity,
+            landed:
+              candidates.length > 1
+                ? best.estimate
+                : shippingEstimate(
+                    w,
+                    best.offer.from,
+                    to,
+                    i,
+                    best.ask,
+                    best.gross,
+                  ),
+            bids: candidates,
+          })
+        }
         // Same shortage, arrival and age checks as the dock price ceiling.
         if (cap > localBid) (delayed ??= new Set()).add(candidates)
       }
@@ -777,7 +830,56 @@ function clearMarket(
   }
   for (let i = 5; i < products.length; i++)
     if (offersByItem[i].length) collectBids(i, offersByItem[i])
+  // Keep the normal invoices, manifests and capacity checks. Pull the
+  // complementary lots together in the spot queue only when all have quotes.
+  let bundled = false
+  for (const { to } of buyers) {
+    const pilot = to.plant.pilotOrder
+    if (!pilot) continue
+    const quotes = kits?.get(to)
+    const legs = planPilot(
+      to,
+      pilot,
+      w.day,
+      incoming.get(to.id),
+      quotes,
+      importRoom(w, to),
+    )
+    if (!legs || !quotes) continue
+    if (legs.length > 1) bundled = true
+    const tag = { product: pilot.product, since: pilot.since! }
+    for (const i of legs)
+      for (const { offer } of quotes.get(i)!.bids) offer.pilot = tag
+  }
   options.sort((a, b) => b[0].offer.score - a[0].offer.score)
+  if (bundled) {
+    // Preserve every earlier life-support slot. Only bundle ordinary orders
+    // within the same stretch of the queue, at the first leg's position.
+    const groups = new Map<Contract['pilot'], Candidate[][]>()
+    const queue: (Candidate[] | Candidate[][])[] = []
+    for (const bids of options) {
+      const { pilot, item } = bids[0].offer
+      if (item === 5 || item === 27 || item === 28 || item === rations)
+        groups.clear()
+      if (!pilot) {
+        queue.push(bids)
+        continue
+      }
+      const group = groups.get(pilot)
+      if (group) group.push(bids)
+      else {
+        const entry = [bids]
+        queue.push(entry)
+        groups.set(pilot, entry)
+      }
+    }
+    let pos = 0
+    for (const entry of queue) {
+      if (Array.isArray(entry[0])) {
+        for (const bids of entry as Candidate[][]) options[pos++] = bids
+      } else options[pos++] = entry as Candidate[]
+    }
+  }
   if (delayed) {
     // One ready supplier per competing dock. Keep earlier life-support
     // offers in place, including their claims on the sending port.
@@ -1099,6 +1201,7 @@ function joinVoyage(
     if (
       !contract ||
       contract.cost > budget ||
+      (contract.pilot && r.arrive > contract.pilot.since + 360) ||
       !fundShipment(w, from, to, contract, terms, false, r.arrive)
     ) {
       if (split) continue
@@ -1202,6 +1305,7 @@ function joinSecondPort(
   if (
     !contract ||
     contract.cost > budget ||
+    (contract.pilot && hop.arrive > contract.pilot.since + 360) ||
     !fundShipment(w, from, to, contract, terms, false, hop.arrive)
   )
     return
@@ -1432,6 +1536,11 @@ function shipOrder(
           arrival === r.arrive ||
           lot(w, order, arrival - w.day, pending, budget) >= quantity,
       )
+  if (
+    contract.pilot &&
+    (via?.second.arrival ?? r.arrive) > contract.pilot.since + 360
+  )
+    return false
   if (via) contract.cost = via.cost
   if (
     !fundShipment(
@@ -1554,7 +1663,7 @@ function makeContract(
   days: number,
   risk: number,
   terms?: Agreement,
-  quote?: Pick<Offer, 'resale' | 'maxLanded' | 'dockBid'>,
+  quote?: Pick<Offer, 'resale' | 'maxLanded' | 'dockBid' | 'pilot'>,
 ): Contract | undefined {
   const resale = quote?.resale,
     maxLanded = quote?.maxLanded,
@@ -1579,6 +1688,7 @@ function makeContract(
     from.plant.embeddedFreight?.[item] ?? from.plant.stockFreight?.[item] ?? 0
   const procurement = unitCost * quantity
   return {
+    ...(quote?.pilot && { pilot: quote.pilot }),
     dockBid,
     resale: resale ? true : undefined,
     importCr: resale
