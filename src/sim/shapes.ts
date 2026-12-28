@@ -190,6 +190,7 @@ export function layOutBase(x: Base): Base {
     supplyOrders: x.supplyOrders,
     labor: x.labor,
     businesses: x.businesses,
+    plots: x.plots,
     yardActivity: x.yardActivity,
     dockParts: x.dockParts,
     recycling: x.recycling,

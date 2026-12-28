@@ -1,3 +1,10 @@
+import {
+  connection,
+  dispatchConnection,
+  relayTotals,
+  type Relay,
+  type RoadDelivery,
+} from './transshipment'
 import { exportLimit } from './exportFunds'
 import { importRoom, release } from './importFunds'
 import { quoteStop, reserveStop } from './secondPort'
@@ -16,8 +23,7 @@ import { groundMarket } from './ground'
 import { baseIndex } from './baseIndex'
 import { reviewNow } from './rotation'
 import { shortlist } from './shortlist'
-import { shipIds } from './shipIds'
-import { efficiencyGrade } from '../data/efficiency'
+import { payer, shipIds } from './shipIds'
 import { planFleets } from './fleetPlan'
 import {
   releasePurchase,
@@ -27,7 +33,7 @@ import {
   type PaymentTerms,
 } from './prepayments'
 import { consign } from './sales'
-import { localTech, localFaction } from './localTech'
+import { localFaction } from './localTech'
 import { hold, fillDepot, onboard } from './depot'
 import {
   agreement,
@@ -77,7 +83,13 @@ import {
   type Loading,
 } from './carrier'
 import { requestFreighter, trackHull, type IncomingHulls } from './shipyard'
-import { cargoRoute, assignFreighter, roundTrip, marginalCost } from './haul'
+import {
+  cargoRoute,
+  assignFreighter,
+  roundTrip,
+  marginalCost,
+  outboundLabor,
+} from './haul'
 import { hulls, loadRatio, maxQuantity, productSize } from './freighter'
 import { tariff } from './tariff'
 import { bookSale } from './accounts'
@@ -91,6 +103,9 @@ import type { Base, Goods, Ship, World } from './types'
 import { voyageRisk } from './voyage'
 
 export type Contract = {
+  segregated?: boolean
+  manifest?: import('./ownerStock').Manifest
+  relay?: Relay
   purchase?: {
     stored?: import('./warehouse').OreLot
     value: number
@@ -231,7 +246,7 @@ function clearMarket(
     if (s.route && s.route.depart >= w.day) board(loading, s)
     if (s.contract) {
       expect(s.targetId, s.contract.item, s.contract.quantity)
-      lock(s.ownerId, s.contract.cost)
+      lock(payer(s), s.contract.cost)
       const c = s.contract
       if (c.prepaid) lock(c.buyer, c.prepaid)
       if (c.resale)
@@ -251,6 +266,12 @@ function clearMarket(
     if (!open(b)) continue
     ports.push(b)
     if (canExport(w, b)) sellers.push(b)
+  }
+  for (const s of w.lastMile ?? []) {
+    const c = s.contract!
+    expect(s.targetId!, c.item, c.quantity)
+    lock(payer(s), c.cost)
+    if (c.prepaid) lock(c.buyer, c.prepaid)
   }
   for (const load of w.ground?.transit ?? [])
     for (const parcel of load.items) {
@@ -830,7 +851,7 @@ function joinVoyage(
     for (let i = 0; i < 5; i++) from.plant.stock[i] = from.stock[resources[i]]
     add(from, item, -quantity)
     shipResale(w, from, item, quantity)
-    if (!contract.purchase) consign(from, item, quantity)
+    if (!contract.purchase) contract.manifest = consign(from, item, quantity)
     h.mass = mass
     h.volume = volume
     if (ship.cost) ship.cost = combine(ship.cost, cost)
@@ -846,6 +867,7 @@ function joinVoyage(
         quantity * contract.unitPrice * retention(item, days) * (1 - risk) -
           contract.cost,
         ship.returnRoute && ship.returnRoute.arrive - r.depart,
+        contract.manifest,
       )
     if (!order.resale)
       placeOrder(
@@ -857,6 +879,7 @@ function joinVoyage(
         contract.unitPrice,
         parcel,
         contract.payment,
+        contract.manifest,
       )
     return contract
   }
@@ -929,7 +952,7 @@ function joinSecondPort(
   for (let i = 0; i < 5; i++) from.plant.stock[i] = from.stock[resources[i]]
   add(from, item, -quantity)
   shipResale(w, from, item, quantity)
-  if (!contract.purchase) consign(from, item, quantity)
+  if (!contract.purchase) contract.manifest = consign(from, item, quantity)
   ship.freighter!.mass = mass
   ship.freighter!.volume = volume
   ship.cost = combine(ship.cost!, cost)
@@ -946,6 +969,7 @@ function joinSecondPort(
       quantity * contract.unitPrice * retention(item, days) * (1 - risk) -
         contract.cost,
       back.arrive - r.depart,
+      contract.manifest,
     )
     placeOrder(
       w,
@@ -956,6 +980,7 @@ function joinSecondPort(
       contract.unitPrice,
       parcel,
       contract.payment,
+      contract.manifest,
     )
   }
   return contract
@@ -1044,8 +1069,7 @@ function shipOrder(
   }
   const risk = voyageRisk(w, preview)
   expenses +=
-    ((r.arrive - r.depart) * (0.03 + 0.0002 * quantity)) /
-      efficiencyGrade(localTech(from, f).automation ?? 1) +
+    outboundLabor(from, f, r, quantity) +
     (from.plant.price[item] * quantity * 0.06 * days) / YEAR
   const contract = makeContract(
     w,
@@ -1062,13 +1086,84 @@ function shipOrder(
   )
   if (!contract || contract.cost > budget)
     return hold(from, w.day, !contract ? '運賃込みで採算割れ' : '信用枠不足')
-  if (!fundShipment(w, from, to, contract, terms, false, r.arrive)) return false
+  // The original quantity was sized for the direct ETA. Recheck space,
+  // net use, pending deliveries and the 30-day limit on short-haul orders.
+  const via = connection(
+    w,
+    from,
+    to,
+    contract,
+    r,
+    plan,
+    risk,
+    (arrival) =>
+      arrival === r.arrive ||
+      lot(w, order, arrival - w.day, pending, budget) >= quantity,
+  )
+  if (via) contract.cost = via.cost
+  if (
+    !fundShipment(
+      w,
+      from,
+      to,
+      contract,
+      terms,
+      false,
+      via?.second.arrival ?? r.arrive,
+    )
+  )
+    return false
+  if (via) {
+    add(from, item, -quantity)
+    shipResale(w, from, item, quantity)
+    if (!contract.purchase) contract.manifest = consign(from, item, quantity)
+    const s = dispatchConnection(w, from, to, contract, via, hullsDue)
+    const expected =
+      quantity *
+        contract.unitPrice *
+        retention(item, via.second.arrival - via.first.departure) *
+        (1 - via.first.risk) *
+        (1 - via.second.risk) -
+      contract.cost
+    recordShipment(
+      w,
+      from,
+      to,
+      item,
+      quantity,
+      expected,
+      Math.max(
+        via.first.flight?.plan.returnRoute.arrive ?? 0,
+        via.second.flight?.plan.returnRoute.arrive ?? 0,
+      ) - w.day,
+      contract.manifest,
+    )
+    placeOrder(
+      w,
+      from,
+      to,
+      item,
+      quantity,
+      contract.unitPrice,
+      s,
+      contract.payment,
+      contract.manifest,
+    )
+    s.purpose =
+      products[item].name +
+      '・' +
+      via.hub.name +
+      'で積み替え（' +
+      contract.relay!.kind +
+      '）'
+    return contract
+  }
   contract.materialsCr = materials
   load(from, none, cost)
   for (let i = 0; i < 5; i++) from.plant.stock[i] = from.stock[resources[i]]
   add(from, item, -quantity)
   shipResale(w, from, item, quantity)
-  if (!contract.purchase) consign(from, item, quantity)
+  if (!contract.purchase) contract.manifest = consign(from, item, quantity)
   const ship = launch(w, 'cargo', f, from, r, to.id, cost)
   ship.trade = true
   assignFreighter(ship, plan, w)
@@ -1089,6 +1184,7 @@ function shipOrder(
       quantity,
       expected,
       plan.returnRoute.arrive - r.depart,
+      contract.manifest,
     )
   if (!order.resale)
     placeOrder(
@@ -1100,6 +1196,7 @@ function shipOrder(
       contract.unitPrice,
       ship,
       contract.payment,
+      contract.manifest,
     )
   ship.purpose =
     products[item].name +
@@ -1200,6 +1297,11 @@ function inbound(w: World, to: Base, batch: BackhaulBatch) {
         if ((stop?.targetId ?? other.targetId) === to.id)
           pending[c.item] += c.quantity
   }
+  // A ship earlier in this pass may have handed off its invoice and
+  // reused its ID for the trip home. Read the current road queue.
+  for (const load of w.lastMile ?? [])
+    if (load.targetId === to.id && load.contract)
+      pending[load.contract.item] += load.contract.quantity
   return pending
 }
 
@@ -1290,7 +1392,7 @@ export function loadBackhaul(w: World, ship: Ship, batch: BackhaulBatch = {}) {
   for (let i = 0; i < 5; i++) from.plant.stock[i] = from.stock[resources[i]]
   add(from, item, -quantity)
   shipResale(w, from, item, quantity)
-  if (!contract.purchase) consign(from, item, quantity)
+  if (!contract.purchase) contract.manifest = consign(from, item, quantity)
   if (item < 5) ship.cargo[resources[item]] = quantity
   ship.freighter = { ...h, leg: 'backhaul', ...productSize(item, quantity) }
   ship.contract = contract
@@ -1310,7 +1412,11 @@ export function settleParcels(w: World, s: Ship, success: boolean) {
   }
   if (success) return parcels.find((p) => p.stop)
 }
-export function settleContract(w: World, s: Ship, success: boolean): void {
+export function settleContract(
+  w: World,
+  s: RoadDelivery,
+  success: boolean,
+): void {
   const c = s.contract
   if (!c) return
   delete s.contract
@@ -1318,7 +1424,7 @@ export function settleContract(w: World, s: Ship, success: boolean): void {
 }
 function settle(
   w: World,
-  s: Ship,
+  s: RoadDelivery,
   c: Contract,
   order: Pick<Ship, 'agreement'> & Pick<Parcel, 'stop'>,
   success: boolean,
@@ -1377,7 +1483,7 @@ function settle(
       flows[resources[c.item]] += received
     }
   }
-  acceptOrder(w, order, received)
+  acceptOrder(w, order, received, c.manifest)
   bookSale(
     w,
     from,
@@ -1389,7 +1495,9 @@ function settle(
     seller,
     c.procurement === undefined ? 0 : c.cost - c.procurement,
     c.upstreamFreightCr,
-    c.sharedCr ? { owner: s.ownerId, amount: c.sharedCr } : undefined,
+    c.sharedCr
+      ? { owner: c.relay?.owner ?? s.ownerId, amount: c.sharedCr }
+      : undefined,
     c.quality ?? 1,
     c.goodsCr ?? c.procurement ?? c.cost,
     // Contracts signed before materials were recorded: charge every expense.
@@ -1399,6 +1507,14 @@ function settle(
     c.origins,
     c.resale,
     !!c.purchase,
+    c.manifest,
   )
+  if (c.relay) {
+    const t = relayTotals(w)
+    if (received > 0) t.delivered++
+    else t.lost++
+    t.profit += received * price - c.cost
+    t.days += w.day - c.loadedDay!
+  }
   closePurchase(w, from, c, (from.merchants ?? 0) - prior)
 }

@@ -136,6 +136,7 @@ function frame(reset = false) {
     tradeRecord: undefined,
     external: undefined,
     freightHistory: undefined,
+    lastMile: undefined,
     movementHistory: undefined,
     unposted: undefined,
     bases: Object.fromEntries(

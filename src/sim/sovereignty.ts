@@ -209,13 +209,20 @@ function absorb(w: World, old: Faction, heir: Faction) {
     }
     if (b.ownerId === heir.id) refresh(b, heir)
   }
+  function inheritInvoice(c: import('./commerce').Contract) {
+    c.buyer = inherit(c.buyer)
+    if (c.seller) c.seller = inherit(c.seller)
+    if (c.relay) c.relay.owner = inherit(c.relay.owner)
+  }
+  for (const load of w.lastMile ?? []) {
+    load.ownerId = inherit(load.ownerId)
+    if (load.contract) inheritInvoice(load.contract)
+  }
   for (const s of Object.values(w.ships)) {
     s.ownerId = inherit(s.ownerId)
-    for (const c of [s.contract, ...(s.parcels ?? []).map((p) => p.contract)]) {
-      if (!c) continue
-      c.buyer = inherit(c.buyer)
-      if (c.seller) c.seller = inherit(c.seller)
-    }
+    if (s.connection) s.connection.owner = inherit(s.connection.owner)
+    if (s.contract) inheritInvoice(s.contract)
+    for (const p of s.parcels ?? []) inheritInvoice(p.contract)
     if (s.delivery) {
       s.delivery.buyer = inherit(s.delivery.buyer)
       s.delivery.hull.ownerId = inherit(s.delivery.hull.ownerId)
