@@ -218,11 +218,14 @@ export function migrate(w: World) {
       let best: Site | undefined,
         utility = 0
       for (const target of sites) {
-        if (target.score <= source.score) break
+        // Sites are sorted. Access is at most one and the border penalty
+        // cannot be negative, so no later site can beat this upper bound.
+        const ceiling = target.score - source.score - 2
+        if (ceiling <= utility) break
         if (target.beds < 1) continue
         const access = crossBorder(w, a, target.b, target.invitation)
         const gain =
-          access * (target.score - source.score - 2 - (1 - access) * 6)
+          access * (ceiling - (1 - access) * 6)
         if (gain > utility) {
           utility = gain
           best = target

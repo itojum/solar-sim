@@ -1,4 +1,4 @@
-import { invalidateWorkplaces } from './workplaces'
+import { invalidateWorkplaces, workplaces } from './workplaces'
 import { openOfficeBook } from './businessOffice'
 import { repayMerchants } from './prepayments'
 import { firmBranches } from './firmBranches'
@@ -262,18 +262,20 @@ export function factoryDelay(
 }
 // Ruins are cleared away together with their books.
 export function clearRuins(b: Base, day: number) {
-  for (const name in b.businesses)
+  const books = b.businesses
+  if (!books) return
+  for (const { name, shop } of workplaces(books))
     if (
-      isRuin(b.businesses[name], day) &&
+      isRuin(shop, day) &&
       factoryItems(name)[0] >= firstPlant &&
       !b.factoryProjects?.some((project) => project.name === name)
     ) {
       // The port paid the customer at refund time. Only write down the
       // remaining claim here, even if the merchant office is now closed.
-      const due = b.businesses[name].merchantDue ?? 0
+      const due = shop.merchantDue ?? 0
       if (due > 0) b.merchantRefundLoss = (b.merchantRefundLoss ?? 0) + due
-      invalidateWorkplaces(b.businesses)
-      delete b.businesses[name]
+      invalidateWorkplaces(books)
+      delete books[name]
     }
 }
 export function developFactories(w: World, b: Base, f: Faction) {

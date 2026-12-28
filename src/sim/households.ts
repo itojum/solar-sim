@@ -229,7 +229,8 @@ export function diffuse(b: Base, h: Households) {
   const connected = ict?.need ? unit(ict.served / ict.need) : 0
   let knowledge = 0,
     workers = 0
-  for (const name in b.equipment) {
+  // Either bottleneck alone forces the frontier to zero.
+  if (taught && connected) for (const name in b.equipment) {
     const jobs = b.businesses?.[name]?.workers ?? 0
     if (!jobs) continue
     knowledge +=

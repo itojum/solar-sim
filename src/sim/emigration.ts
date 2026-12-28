@@ -279,13 +279,13 @@ export function emigrate(w: World, f: Faction, homes: Base[]) {
     : undefined
   for (const b of baseIndex(w).all) {
     if (b.bodyId === localBody) continue
-    if (b.kind === 'station' || !admits(w, f.id, b, 'migration')) continue
+    if (b.kind === 'station' || b.unmanned) continue
     const invitation = recruitment(w, b)
     const intake =
       yearlyIntake(w, b, invitation) -
       (b.demography?.trend[4] ?? 0) -
       (inbound[b.id] ?? 0)
-    if (intake < smallestParty) continue
+    if (intake < smallestParty || !admits(w, f.id, b, 'migration')) continue
     const housing = usableCapacity(b, w.factions[b.ownerId])
     hosts.push({
       b,
@@ -324,6 +324,10 @@ export function emigrate(w: World, f: Faction, homes: Base[]) {
     // No bookings change until all offers from this port are ranked.
     let lastBody: string | undefined
     let competing = 0
+    // Even with the maximum attraction and full access, some ports
+    // cannot fill one party. Competing bookings only reduce demand.
+    const maximum = b.population * (yearlyWish * Math.exp(2))
+    if (maximum < smallestParty) continue
     for (const h of hosts) {
       if (h.b.bodyId === b.bodyId || h.intake < smallestParty) continue
       const access =
