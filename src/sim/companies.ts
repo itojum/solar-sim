@@ -1,3 +1,4 @@
+import { surrender } from './sales'
 import { growCompanies, type MonthlySample, type Stake } from './companyGrowth'
 import { record, START_DAY } from './core'
 import { investable } from './investmentCash'
@@ -176,7 +177,7 @@ function settle(w: World, f: Company) {
       x.state !== '閉鎖' &&
       allowed(w, f, b) &&
       !w.factions[f.country]?.mergedInto
-    if (valid && !l.stopped) {
+    if (valid && (!l.stopped || l.result !== 0)) {
       // Only move cash. Profit, corporate tax and sales were already booked locally.
       const payment =
         l.result > 0
@@ -194,6 +195,7 @@ function settle(w: World, f: Company) {
       if (x) x.reserves -= proceeds
       f.cash += proceeds
       f.received += proceeds
+      surrender(b, p, f.id)
       splitLot(p, f.id, '', l.units)
       f.branches.splice(i, 1)
       note(w, f, b, r.name + 'から撤退し組合へ返還')

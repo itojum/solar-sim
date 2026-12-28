@@ -1,3 +1,4 @@
+import { consign, deliver, sellOutput, recordSales } from './sales'
 import { priority, reviewContracts } from './companyContracts'
 import { recordShipment } from './lines'
 import { growCompanies, rateCompanies, subscribeCompany } from './companyGrowth'
@@ -125,7 +126,10 @@ it('awards one shortage route, counts real shipments, and revokes missed contrac
   q.stock[15] = 0
   q.used[15] = 20
   f.lastIncome = 2
-  const ship = () => recordShipment(w, b, to, 15, 10, 100)
+  const ship = () =>
+    recordShipment(w, b, to, 15, 10, 100, undefined, [
+      { owner: f.id, units: 4, cost: 2 },
+    ])
   ship()
   ship()
   reviewContracts(w)
@@ -136,7 +140,7 @@ it('awards one shortage route, counts real shipments, and revokes missed contrac
   expect(priority(w, w.lines![c.key])).toBe(true)
   expect(c.sent).toBe(0)
   ship()
-  expect(c.sent).toBe(10)
+  expect(c.sent).toBe(4)
   w.lines![c.key].misses = 2
   reviewContracts(w)
   expect(f.breaches).toBe(1)
@@ -147,8 +151,44 @@ it('awards one shortage route, counts real shipments, and revokes missed contrac
   expect(w.priority![to.ownerId]).toBeUndefined()
   w.companyPriority = true
   reviewContracts(w)
-  for (let i = 0; i < 12; i++) ship()
+  for (let i = 0; i < 15; i++) ship()
   w.day += 360
   reviewContracts(w)
   expect(f.fulfilled).toBe(1)
+})
+it('binds cargo at dispatch and charges rejection to its original owner after restore and shutdown', () => {
+  const { w, b, x } = fixture()
+  const f = spinOff(w, b, '製鋼所')!
+  const plant = b.plant!
+  plant.stock[15] = plant.made[15] = 100
+  plant.price[15] = 10
+  plant.used[15] = 0
+  if (plant.spoiled) plant.spoiled[15] = 0
+  if (plant.unpaid) plant.unpaid[15] = 0
+  const sales = sellOutput(b, '製鋼所', [15])
+  recordSales(x, sales)
+  const p = b.plots!.製鋼所
+  expect(p.accounts![f.id].stock).toBeCloseTo(30)
+  expect(b.enterpriseStock!.quantity[15]).toBeCloseTo(70)
+  const manifest = consign(b, 15, 40)!
+  expect(manifest[0].units).toBeCloseTo(12)
+  const restored = structuredClone(w)
+  layOutWorld(restored)
+  const site = restored.bases[b.id],
+    plots = site.plots!.製鋼所
+  plots.lots[1].stopped = true
+  plots.active = 0.7
+  site.plant!.made[15] = 0
+  site.plant!.stock[15] = 60
+  deliver(site, 15, 40, 20, manifest)
+  const next = sellOutput(site, '製鋼所', [15])
+  recordSales(site.businesses!.製鋼所, next)
+  restored.day += 30
+  closePlots(restored)
+  expect(plots.lots[1].sales).toBeCloseTo(60)
+  expect(plots.lots[1].result).toBeCloseTo(60 - manifest[0].cost)
+  expect(plots.accounts![f.id].stock).toBeCloseTo(18)
+  expect(plots.accounts![f.id].afloat).toBe(0)
+  expect(next.revenue).toBeCloseTo(200)
+  expect(next.inventory).toBeCloseTo(0.6 * sales.inventory)
 })

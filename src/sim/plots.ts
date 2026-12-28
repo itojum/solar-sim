@@ -12,6 +12,8 @@ export type Lot = {
   sales: number
 }
 export type Workshop = {
+  accounts?: Record<string, import('./ownerStock').StockAccount>
+  ownerLoss?: number
   item: number
   lots: Lot[]
   active: number
@@ -52,6 +54,24 @@ export function allocate(p: Workshop, b: Base, x: Business) {
   let made = b.plant?.made[p.item] ?? 0,
     sales = x.revenue ?? 0,
     profit = x.profit
+  if (p.accounts) {
+    const common = profit - sales + (x.soldCost ?? 0) + (p.ownerLoss ?? 0)
+    for (const l of p.lots) {
+      if (!l.owner) continue
+      const a = p.accounts[l.owner]
+      const part = l.stopped ? 0 : l.units / total
+      l.made = made * part
+      l.sales = a?.sales ?? 0
+      l.result = (a?.margin ?? 0) + common * part
+      sales -= l.sales
+      profit -= l.result
+    }
+    const coop = p.lots.find((l) => !l.owner)!
+    coop.made = (made * coop.units) / total
+    coop.sales = sales
+    coop.result = profit
+    return
+  }
   let left = total
   for (const l of p.lots) {
     const n = l.stopped ? 0 : l.units
