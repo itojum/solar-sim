@@ -36,7 +36,7 @@ function legacyInvoice(w: World, b: Base) {
 // The deficit itself consumes credit. Allow a small first draw, and
 // refinance larger gaps only against demonstrated collections.
 function creditRoom(w: World, b: Base, net: number) {
-  const room = purchaseRoom(w.factions[b.ownerId], b)
+  const room = purchaseRoom(w.factions[b.ownerId], b, true)
   if (net >= 0) return room
   const repaid =
     b.merchantCredit?.owner === b.ownerId ? b.merchantCredit.repaid : 0

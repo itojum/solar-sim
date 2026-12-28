@@ -205,3 +205,21 @@ it('can become overdue without a desk deficit when delivered export debt has pri
   expect(line.imports).toBeUndefined()
   expect(bank.writeOff).toBe(0)
 })
+
+it('limits repeated import draws against the last settled sales', () => {
+  const w = coldWorld(0),
+    b = w.bases.b0,
+    bank = (w.factions[b.ownerId].bank = openBank())
+  bank.cash = 500
+  bank.equity = 400
+  b.merchants = 0
+  b.office = undefined
+  const flow = merchantFlow(b)
+  b.office!.last = { ...flow, sales: 20 }
+  expect(importRoom(w, b)).toBe(30)
+  expect(fundImport(w, b, 31)).toBe(false)
+  expect(fundImport(w, b, 25)).toBe(true)
+  hold(b, {}, 25)
+  expect(importRoom(w, b)).toBe(5)
+  expect(fundImport(w, b, 6)).toBe(false)
+})
