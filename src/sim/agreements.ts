@@ -3,7 +3,13 @@ import { tariff } from './tariff'
 import { cancelDeposit, reserveLot, type PaymentTerms } from './prepayments'
 import { credit, lineDemand, lineKey } from './lines'
 
+type Manifest = import('./ownerStock').Manifest
 export type Agreement = {
+  segregated?: boolean
+  suppliers?: Record<
+    string,
+    { ordered: number; delivered: number; pending: number }
+  >
   from: string
   to: string
   item: number
@@ -61,6 +67,26 @@ export function agreedPrice(
   return a.unitPrice > floor && a.unitPrice <= bid ? a.unitPrice : 0
 }
 
+// The route sets common freight terms. Each call-off is a separate
+// obligation for the sellers actually supplying that load.
+function bindSellers(
+  a: Agreement,
+  manifest: Manifest | undefined,
+  delayed: boolean,
+) {
+  if (!manifest) return
+  const suppliers = (a.suppliers ??= {})
+  for (const line of manifest) {
+    const seller = (suppliers[line.owner] ??= {
+      ordered: 0,
+      delivered: 0,
+      pending: 0,
+    })
+    seller.ordered += line.units
+    if (delayed) seller.pending += line.units
+    else seller.delivered += line.units
+  }
+}
 export function placeOrder(
   w: World,
   from: Base,
@@ -70,6 +96,8 @@ export function placeOrder(
   price: number,
   shipment?: Pick<Ship, 'agreement'> | 'spot',
   payment?: PaymentTerms,
+  manifest?: Manifest,
+  delayed = false,
 ) {
   const key = lineKey(from, to, item)
   const old = w.agreements?.[key]
@@ -103,6 +131,7 @@ export function placeOrder(
   if (!old) indexes.get(books)?.set(key, a)
   if (payment || a.reprice) a.payment = payment
   confirmOrder(w, a, quantity, price, demand, interval)
+  bindSellers(a, manifest, !!ship || delayed)
   if (ship) {
     a.inTransit += quantity
     ship.agreement = { key, start: a.start, quantity }
@@ -149,7 +178,10 @@ export function fillLocalOrder(
   a: Agreement,
   quantity: number,
   price: number,
+  manifest?: Manifest,
+  delayed = false,
 ) {
+  bindSellers(a, manifest, delayed)
   const demand = a.reprice ? lineDemand(w.bases[a.to], a.item) : 0
   confirmOrder(w, a, quantity, price, demand, 30)
   delivered(a, quantity)
@@ -159,12 +191,21 @@ export function acceptOrder(
   w: World,
   ship: Pick<Ship, 'agreement'>,
   received: number,
+  manifest?: Manifest,
 ) {
   const tag = ship.agreement
   if (!tag) return
   delete ship.agreement
   const a = w.agreements?.[tag.key]
   if (!a || a.start !== tag.start) return
+  if (manifest)
+    for (const line of manifest) {
+      const seller = a.suppliers?.[line.owner]
+      if (!seller) continue
+      seller.pending = Math.max(0, seller.pending - line.units)
+      seller.delivered +=
+        line.units * Math.max(0, Math.min(1, received / tag.quantity))
+    }
   a.inTransit = Math.max(0, a.inTransit - tag.quantity)
   a.delivered += Math.max(0, Math.min(tag.quantity, received))
   if (a.state === '終了') return

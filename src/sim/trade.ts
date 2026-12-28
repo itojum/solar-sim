@@ -3,7 +3,7 @@ import { fundImport, hold, importRoom } from './importFunds'
 import { released, shipResale, merchantOffer } from './resale'
 import { exportable } from './regionalPolicy'
 import { consign } from './sales'
-import { shipGroups, shipIds } from './shipIds'
+import { payer, shipGroups, shipIds } from './shipIds'
 import { agreement, agreedPrice, placeOrder } from './agreements'
 import { requestFreighter } from './shipyard'
 import {
@@ -109,20 +109,31 @@ export function exposure(
   book?: ReturnType<typeof resourceBook>,
 ) {
   const ids = shipIds(w)
+  let road = 0
+  if (w.lastMile)
+    for (const load of w.lastMile)
+      if (payer(load) === origin.ownerId) road += load.contract!.cost
   if (!book) {
     const groups = shipGroups(w)
     let pending = 0,
-      locked = 0
+      locked = road
     for (const id of groups ? (groups.bound.get(target.id) ?? []) : ids) {
       const s = w.ships[id]
       if (s && s.targetId === target.id && !s.travel) pending += s.cargo[r]
     }
     for (const id of groups ? (groups.owner.get(origin.ownerId) ?? []) : ids) {
       const s = w.ships[id]
-      if (!s || s.ownerId !== origin.ownerId) continue
+      if (!s || payer(s) !== origin.ownerId) continue
       locked += s.contract?.cost ?? s.quote?.cost ?? 0
       if (s.parcels) for (const p of s.parcels) locked += p.contract.cost
     }
+    // A return leg can reuse the ID, so check the current invoice again.
+    if (groups)
+      for (const id of groups.sponsored.get(origin.ownerId) ?? []) {
+        const s = w.ships[id]
+        if (s?.contract?.relay && payer(s) === origin.ownerId)
+          locked += s.contract.cost
+      }
     return { pending, locked }
   }
   while (book.read < ids.length) {
@@ -133,13 +144,14 @@ export function exposure(
       if (!goods) book.cargo.set(s.targetId, (goods = empty()))
       for (const item of resources) goods[item] += s.cargo[item]
     }
-    let cost = book.locked.get(s.ownerId) ?? 0
+    const exporter = payer(s)
+    let cost = book.locked.get(exporter) ?? 0
     cost += s.contract?.cost ?? s.quote?.cost ?? 0
     if (s.parcels) for (const p of s.parcels) cost += p.contract.cost
-    book.locked.set(s.ownerId, cost)
+    book.locked.set(exporter, cost)
   }
   const pending = book.cargo.get(target.id)?.[r] ?? 0
-  const locked = book.locked.get(origin.ownerId) ?? 0
+  const locked = (book.locked.get(origin.ownerId) ?? 0) + road
   return { pending, locked }
 }
 
