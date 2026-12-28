@@ -392,11 +392,13 @@ function sameTerms(a: Depot, b: Depot, i: number) {
 }
 
 function pool(region: Region, i: number, orders: Request[], sellers: Supply[]) {
+  let separate = true
   const firstOrder = orders.length,
     firstSale = sellers.length
   for (const site of region.sites) {
     const order = site.order
     if (order && order.left > 0 && site.received > 0) {
+      if (site.offer) separate = false
       let head: Request | undefined
       if (!order.resale)
         for (let j = firstOrder; j < orders.length; j++) {
@@ -438,6 +440,7 @@ function pool(region: Region, i: number, orders: Request[], sellers: Supply[]) {
       sellers.push(offer)
     }
   }
+  return separate
 }
 
 function recordGap(flow: GroundFlow, i: number, gap: number) {
@@ -493,6 +496,53 @@ function reportGaps(
   }
 }
 
+// Look at every port in a pooled bid. A closed office still needs the
+// margin signal. With no ordinary budget, only food aid or a credit sale
+// can clear a lot. This check runs after any competing space bookings.
+function canBid(head: Request, item: number) {
+  for (let o: Request | undefined = head; o; o = o.nextLot) {
+    if (!(o.left > 0)) continue
+    const b = o.depot.b
+    if (o.budget !== 0 || b.businesses?.商社?.state === '閉鎖') return true
+    if (o.resale || (b.merchants ?? 0) < 0) continue
+    if (item === 3 || (b.office?.last?.sales ?? 0) > 0) return true
+  }
+  return false
+}
+
+// Short price ladders and small rounds dominate. Insert after equal bids,
+// preserving the same tie order as the stable sort on larger markets.
+function rankQuotes(rows: Quote[], compare: (a: Quote, b: Quote) => number) {
+  if (rows.length > 12) {
+    rows.sort(compare)
+    return
+  }
+  for (let i = 1; i < rows.length; i++) {
+    const q = rows[i]
+    let j = i
+    while (j > 0 && compare(q, rows[j - 1]) < 0) {
+      rows[j] = rows[j - 1]
+      j--
+    }
+    rows[j] = q
+  }
+}
+
+function byCost(a: Quote, b: Quote) {
+  return (
+    a.landed - b.landed ||
+    a.days - b.days ||
+    stable(a.supply.depot.b.id, b.supply.depot.b.id)
+  )
+}
+function byReturn(a: Quote, b: Quote) {
+  return (
+    b.net - a.net ||
+    a.days - b.days ||
+    stable(a.order.depot.b.id, b.order.depot.b.id)
+  )
+}
+
 // Match each distinct bid against a regional price book. A rejected remainder
 // advances once through the book, without repricing or rebuilding the market.
 function allocate(
@@ -501,13 +551,7 @@ function allocate(
 ) {
   const bids: Quote[] = []
   for (const o of orders)
-    if (o.choices.length > 1)
-      o.choices.sort(
-        (a, b) =>
-          a.landed - b.landed ||
-          a.days - b.days ||
-          stable(a.supply.depot.b.id, b.supply.depot.b.id),
-      )
+    if (o.choices.length > 1) rankQuotes(o.choices, byCost)
   // Only orders with unexamined quotes can bid again. Compact the
   // scratch list in place, preserving tie order and the linked lots.
   let active = orders.length
@@ -527,13 +571,7 @@ function allocate(
       }
     }
     active = next
-    if (bids.length > 1)
-      bids.sort(
-        (a, b) =>
-          b.net - a.net ||
-          a.days - b.days ||
-          stable(a.order.depot.b.id, b.order.depot.b.id),
-      )
+    if (bids.length > 1) rankQuotes(bids, byReturn)
     for (const q of bids) {
       // A clearance may span several origins and destinations. No city
       // inspects the losing countries or rebuilds their price ladders.
@@ -792,7 +830,10 @@ export function groundMarket(
       // changes no inventory. Recheck after an inbound delivery, since
       // fresh purchases cannot be sold on in this clearing.
       if (!supply.checked) {
-        supply.left = Math.min(supply.left, released(w, from, i, stock(from, i)))
+        supply.left = Math.min(
+          supply.left,
+          released(w, from, i, stock(from, i)),
+        )
         supply.checked = !terms
       }
       const closed = to.businesses?.商社?.state === '閉鎖'
@@ -1022,6 +1063,7 @@ export function groundMarket(
       for (const book of markets) {
         const orders = ordersForItem,
           sellers = sellersForItem
+        let separate = true
         orders.length = sellers.length = 0
         for (const region of book) {
           // For a shared input the outside bid competes against the value
@@ -1034,11 +1076,15 @@ export function groundMarket(
               if (site.offer) site.offer.use = region.value
             }
           }
-          pool(region, i, orders, sellers)
+          if (!pool(region, i, orders, sellers)) separate = false
         }
         if (!orders.length || !sellers.length) continue
         if (sellers.length > 1) sellers.sort((a, b) => a.ask - b.ask)
+        // When a buyer also sells this same item, a later receipt may
+        // affect cash or the stock clamp. Keep every bid in that case.
+        const shipping = i >= 5 ? trySpace : undefined
         for (const order of orders) {
+          if (separate && !shipping && !canBid(order, i)) continue
           for (const seller of sellers) {
             if (seller.ask >= order.bid) break
             if (
@@ -1051,7 +1097,7 @@ export function groundMarket(
             if (q) order.choices.push(q)
           }
         }
-        if (trySpace && i >= 5)
+        if (shipping)
           for (const order of orders) {
             if (!order.choices.length || order.resale) continue
             let ceiling = Infinity
@@ -1061,11 +1107,15 @@ export function groundMarket(
               port;
               port = port.nextLot
             ) {
-              const sent = trySpace(port.depot.b, i, port.left, ceiling)
+              const sent = shipping(port.depot.b, i, port.left, ceiling)
               port.left -= sent
               order.quantity -= sent
             }
           }
+        if (separate && shipping)
+          for (const order of orders)
+            if (order.choices.length && !canBid(order, i))
+              order.choices.length = 0
         allocate(orders, trade)
       }
     for (const region of regions) {
