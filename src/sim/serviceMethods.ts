@@ -1,9 +1,35 @@
+import { roll } from './core'
 import type { Base } from './types'
 import { toolsAt } from './workstations'
 
+// A common technical constraint (transferability of verified workflows)
+// and sector-specific difficulties. Separate stream, no effect on world RNG.
+export function researchLandscape(seed: number, sectors: readonly string[]) {
+  const stream = { rngState: seed ^ 0x9e3779b9 }
+  const common = roll(stream)
+  return Object.fromEntries(
+    sectors.map((name) => {
+      const transfer = 0.8 * common + 0.2 * roll(stream)
+      return [
+        name,
+        {
+          speed: 0.0005 + 0.005 * transfer ** 2,
+          limit: 8 * 2 ** (4 * transfer),
+        },
+      ]
+    }),
+  )
+}
+export type Landscape = ReturnType<typeof researchLandscape>
+
 // Replication of verified procedures on installed equipment. The academy
 // has already paid for labour, power and components at this closing.
-export function learnProcedures(b: Base, name: string, load: number) {
+export function learnProcedures(
+  b: Base,
+  name: string,
+  load: number,
+  field?: Landscape[string],
+) {
   const gear = b.equipment?.[name],
     a = b.academy,
     x = b.businesses?.[name]
@@ -22,10 +48,12 @@ export function learnProcedures(b: Base, name: string, load: number) {
   const effort =
     systems * research * Math.min(1, load) * (b.maintenancePaid ?? 1)
   if (!(effort > 0)) return
-  // One successful replication per 500 full lab/workplace cycles on
-  // average. Marginal applications thin as the local catalogue fills up.
   const current = gear.procedures ?? 1
-  gear.procedures = current + current * 0.002 * effort * (1 - current / 16)
+  const speed = field?.speed ?? 0.002
+  const limit = field?.limit ?? 16
+  // Do not erase established methods on save migration.
+  if (current < limit)
+    gear.procedures = current + current * speed * effort * (1 - current / limit)
 }
 export function throughput(b: Base, name: string) {
   const gain = (b.equipment?.[name]?.procedures ?? 1) - 1

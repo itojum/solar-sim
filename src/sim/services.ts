@@ -1,4 +1,9 @@
-import { learnProcedures, specialistScope, throughput } from './serviceMethods'
+import {
+  type Landscape,
+  learnProcedures,
+  specialistScope,
+  throughput,
+} from './serviceMethods'
 import { systemScope, operatorPremium, toolsAt } from './workstations'
 import { serviceProductivity } from './serviceProductivity'
 import { localClients, remoteClients, type ClientFlow } from './clientServices'
@@ -504,7 +509,7 @@ export function serviceOutput(b: Base) {
     }
   return revenue
 }
-export function reviewServices(b: Base, planned = false) {
+export function reviewServices(b: Base, planned = false, fields?: Landscape) {
   if (!planned) {
     prepareServices(b)
     allocate(b)
@@ -538,6 +543,7 @@ export function reviewServices(b: Base, planned = false) {
         b,
         name,
         (m.served - m.remoteIn + m.remoteOut) / m.capacity,
+        fields?.[name],
       )
     x.losses = x.profit < 0 ? x.losses + 1 : 0
     x.rate = demand ? (x.losses >= 3 ? 0.8 : 1) : 0
