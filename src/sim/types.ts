@@ -523,16 +523,6 @@ export type Command = {
 }
 export type TradeTotal = { count: number; amount: number; last: number }
 export type World = {
-  lastMile?: import('./transshipment').RoadDelivery[]
-  transshipments?: {
-    started: number
-    ships: number
-    roadFirst: number
-    delivered: number
-    lost: number
-    profit: number
-    days: number
-  }
   external?: import('./externalCredit').ExternalCredit
   resale?: import('./resale').ResaleBook
   ground?: import('./ground').GroundState
@@ -546,6 +536,16 @@ export type World = {
   randomNations?: boolean
   hearings?: Record<string, { baseId: Id; name: string }[]>
   cpiBase?: number
+  lastMile?: import('./transshipment').RoadDelivery[]
+  transshipments?: {
+    started: number
+    ships: number
+    roadFirst: number
+    delivered: number
+    lost: number
+    profit: number
+    days: number
+  }
   agreements?: Record<string, import('./agreements').Agreement>
   lines?: Record<string, import('./lines').SupplyLine>
   // Day since which small cargo has been waiting, by route
