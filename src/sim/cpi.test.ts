@@ -120,9 +120,10 @@ it('targets 1.8 percent compounded without revaluing existing balances', () => {
 
 it('does not treat automation unemployment as a proportionate price collapse', () => {
   const f = createWorld(0).factions.f0
+  const opening = f.priceTerms!.index
   f.accounts!.cpi = 100
   renewPrices(f, 0.14)
-  expect(f.priceTerms!.index).toBeCloseTo(
+  expect(f.priceTerms!.index / opening).toBeCloseTo(
     Math.exp(((1.7 * Math.log1p(0.018) - 0.01) * 30) / 365.2425),
     12,
   )
