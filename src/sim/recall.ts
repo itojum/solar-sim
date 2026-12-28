@@ -1,3 +1,4 @@
+import { unloadOwners } from './ownerStock'
 import { release } from './importFunds'
 import {
   releasePurchase,
@@ -50,7 +51,11 @@ export function cancelOrders(w: World, s: Ship, origin: Base) {
       else clearPayment(origin, to, c)
     }
     if (c) closePurchase(w, origin, c)
-    acceptOrder(w, order, 0)
+    acceptOrder(w, order, 0, c?.manifest)
+    if (c?.manifest) {
+      unloadOwners(origin, c.item, c.manifest)
+      c.manifest = undefined
+    }
   }
 }
 

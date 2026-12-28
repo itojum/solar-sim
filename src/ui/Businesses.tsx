@@ -1,3 +1,4 @@
+import { CompanyPanel } from './CompanyPanel'
 import { turnoverLimit } from '../sim/credit'
 import { automationRate } from '../sim/automation'
 import { plantLines } from '../sim/pitLines'
@@ -415,6 +416,7 @@ export function BusinessDetail({
         )}
       </div>
       <Hiring row={row} />
+      <CompanyPanel world={world} b={b} name={name} />
       {!school && (
         <ProductionMethod
           b={b}
