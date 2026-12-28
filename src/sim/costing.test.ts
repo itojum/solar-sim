@@ -7,7 +7,7 @@ import {
   receiveCost,
   updateProductionCost,
 } from './costing'
-import { manufacture, products } from './products'
+import { manufacture, processRecipe, products } from './products'
 import { tariff } from './tariff'
 import { updateMarkets } from './market'
 
@@ -136,4 +136,49 @@ it('retains the cost of upstream transport after posting the last leg separately
   manufacture(incoming, f, incoming.plant!, false)
   expect(p.freight![item]).toBeCloseTo(incoming.plant!.freight![item])
   expect(p.price[item]).toBeGreaterThan(incoming.plant!.price[item])
+})
+
+it('prices depleted ore once for both the catalogue and the active mine', () => {
+  const { b, p, f } = setup()
+  const i = 9
+  p.digging = products.map(() => 1)
+  const normal = costBreakdown(b, f, i)
+  p.digging[i] = 2.37
+  const quote = costBreakdown(b, f, i)
+  expect(quote.energy).toBeGreaterThan(normal.energy)
+  const line = {
+    recipe: processRecipe(b, i),
+    gear: b.equipment?.銅鉱山,
+    shop: b.businesses?.銅鉱山,
+  }
+  expect(costBreakdown(b, f, i, line)).toEqual(quote)
+  expect(updateProductionCost(b, f, i, line)).toBe(quote.total)
+  expect(p.productionFreight![i]).toBe(quote.freight)
+})
+
+it('dilutes imports and freight by the same stock fraction, even in a legacy store', () => {
+  const { p } = setup()
+  const imports = { share: 0.2, net: 0.7 }
+  p.deliveries = [imports]
+  p.stockFreight![0] = 0.3
+  mixProduction(p, 0, 1, 9)
+  expect(imports.share).toBe(0.2 * 0.1)
+  expect(imports.net).toBe(0.7 * 0.1)
+  expect(p.stockFreight![0]).toBe(0.3 * 0.1)
+  delete p.stockFreight
+  mixProduction(p, 0, 0, 9)
+  expect(imports).toEqual({ share: 0, net: 0 })
+})
+
+it('shares a survey across mines without mutating an earlier recipe', () => {
+  const { b, p, w } = setup()
+  const other = w.bases.b1
+  p.digging = products.map(() => 1.25)
+  other.plant!.digging = p.digging.slice()
+  const first = processRecipe(b, 9)
+  expect(processRecipe(other, 9)).toBe(first)
+  p.digging[9] = 2
+  expect(processRecipe(b, 9)[0][1]).toBe(products[9].recipe[0][1] * 2)
+  expect(first[0][1]).toBe(products[9].recipe[0][1] * 1.25)
+  expect(processRecipe(other, 9)).toEqual(first)
 })

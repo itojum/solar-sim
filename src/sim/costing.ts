@@ -94,12 +94,8 @@ export function mixProduction(
 ) {
   if (!(made > 0)) return
   const imported = p.deliveries?.[i]
-  if (imported) {
-    const remaining = stock > 0 ? stock / (stock + made) : 0
-    imported.share *= remaining
-    imported.net *= remaining
-  }
-  if (p.stockFreight?.[i]) diluteFreight(p.stockFreight, i, stock, made)
+  if (imported || p.stockFreight?.[i])
+    diluteFreight(p.stockFreight, i, stock, made, imported)
   if (
     !p.unitCost ||
     !p.productionCost ||
@@ -177,10 +173,23 @@ export function costBreakdown(
   i: number,
   line?: ProductionLine,
 ) {
+  return calculateCost(b, f, i, line)!
+}
+
+// A closing stores only the total and freight. Avoid constructing the
+// detailed report for every active line and every price review.
+function calculateCost(
+  b: Base,
+  f: Faction,
+  i: number,
+  line?: ProductionLine,
+  post?: Plant,
+) {
   const p = b.plant
   const item = products[i]
+  const digging = i < 15 ? diggingAt(b, i) : 1
   const recipe = i === 1 ? refining : (line?.recipe ?? processRecipe(b, i))
-  const work = i === 1 ? diggingAt(b, 1) : 1
+  const work = i === 1 ? digging : 1
   let materials = 0,
     energy = 0,
     freight = 0
@@ -234,7 +243,7 @@ export function costBreakdown(
   const resource = i < 5 ? clamp(bodies[b.bodyId]?.yield[i] ?? 1, 2, 0.3) : 1
   // Each unit from poorer ground occupies the same crew and machines for longer.
   const factor =
-    (item.price * (i < 5 ? 1.35 : 1) * (i < 15 ? diggingAt(b, i) : 1)) /
+    (item.price * (i < 5 ? 1.35 : 1) * digging) /
     (machinery * Math.sqrt(resource))
   const rate = name
     ? payrollRate(b, name, line ? line.shop : b.businesses?.[name])
@@ -243,7 +252,7 @@ export function costBreakdown(
     rate === undefined
       ? (factor * (b.unmanned ? 0.012 : 0.069)) /
         (1 + 0.18 * (efficiencyGrade(automation) - 1))
-      : rate * item.price * (i < 15 ? diggingAt(b, i) : 1)
+      : rate * item.price * digging
   const maintenance =
     factor * 0.031 * (1 + 2 * b.damage + (1 - (b.maintenancePaid ?? 1)))
   const depreciation =
@@ -262,6 +271,12 @@ export function costBreakdown(
   // Paid hours already include time lost to rejects and breakdowns.
   const exposed = rate === undefined ? direct : direct - labor
   const loss = (exposed * lossRate) / (1 - lossRate)
+  if (post) {
+    const total = clamp(direct + loss, item.price * 1e6, 0.001)
+    post.productionCost![i] = total
+    post.productionFreight![i] = clamp(freight, total)
+    return
+  }
   return {
     materials,
     energy,
@@ -282,9 +297,6 @@ export function updateProductionCost(
   line?: ProductionLine,
 ) {
   const p = b.plant!
-  const quote = costBreakdown(b, f, i, line)
-  const max = products[i].price * 1e6
-  const total = (p.productionCost![i] = clamp(quote.total, max, 0.001))
-  p.productionFreight![i] = clamp(quote.freight, total)
-  return total
+  calculateCost(b, f, i, line, p)
+  return p.productionCost![i]
 }

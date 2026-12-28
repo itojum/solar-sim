@@ -610,15 +610,19 @@ const active: ProductionLine[] = generations[1].map(({ recipe }) => ({
   gear: undefined,
   recipe,
 }))
-// Poorer ore takes more power, fuel and water. Written over for each site.
-const digs = products.slice(0, 15).map((item) => ({
-  recipe: item.recipe.map(([r, n]) => [r, n] as [number, number]),
-}))
+// Sites on one body share a survey. Keep only the last scaled recipe
+// per product; replace it rather than mutating a previous quote in use.
+const digs: { work: number; recipe: [number, number][] }[] = []
 function digRecipe(b: Base, i: number) {
   const work = diggingAt(b, i)
-  return work === 1
-    ? products[i].recipe
-    : products[i].recipe.map(([r, n]) => [r, n * work] as [number, number])
+  if (work === 1) return products[i].recipe
+  const previous = digs[i]
+  if (previous?.work === work) return previous.recipe
+  const recipe = products[i].recipe.map(
+    ([r, n]) => [r, n * work] as [number, number],
+  )
+  digs[i] = { work, recipe }
+  return recipe
 }
 export function processRecipe(b: Base, i: number) {
   if (i < 15) return digRecipe(b, i)
@@ -851,12 +855,8 @@ function forecast(
     let demand = capital[i] * lines
     // Inactive lines have no allocation. Only an installed workshop, a
     // closed firm considering a restart or a new export inquiry needs a recipe.
-    if (i < 15 && (installedLines[i] || p.prospects?.[i])) {
-      const work = diggingAt(b, i)
-      for (let k = 0; k < digs[i].recipe.length; k++)
-        digs[i].recipe[k][1] = products[i].recipe[k][1] * work
-      line.recipe = digs[i].recipe
-    }
+    if (i < 15 && (installedLines[i] || p.prospects?.[i]))
+      line.recipe = digRecipe(b, i)
     if (b.unmanned && (i === 20 || i === 27 || i === 37 || i === 38)) demand = 0
     if (i >= 15 && prepare) {
       const level = line.gear?.levels.automation ?? 1
