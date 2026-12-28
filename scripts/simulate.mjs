@@ -133,7 +133,7 @@ async function main() {
           }
           results[i].push(row)
           if (row.type === 'problem') failed = true
-          if (row.type !== 'summary')
+          if (row.type !== 'summary' && row.type !== 'warning')
             console.error(
               `seed ${row.seed} ${row.year}年 ` +
                 (row.type === 'problem' ? '異常: ' + row.text : seconds + '秒'),
