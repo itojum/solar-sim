@@ -352,6 +352,16 @@ export type Base = {
   settledAt?: number
   criticalMonths?: number
   abandonedAt?: number
+  evacuationBoardings?: number
+  lastAbandonment?: {
+    day: number
+    reason: string
+    before: number
+    evacuated: number
+    confirmedDead: number
+    missing: number
+    earlierBoardings: number
+  }
   secureMonths?: number
   visitors?: number
   tradeAfter?: number

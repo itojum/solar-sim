@@ -255,6 +255,8 @@ export function layOutBase(x: Base): Base {
     settledAt: x.settledAt,
     criticalMonths: x.criticalMonths,
     abandonedAt: x.abandonedAt,
+    evacuationBoardings: x.evacuationBoardings,
+    lastAbandonment: x.lastAbandonment,
     secureMonths: x.secureMonths,
     visitors: x.visitors,
     tradeAfter: x.tradeAfter,
