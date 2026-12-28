@@ -199,6 +199,7 @@ type Supply = {
   left: number
   // The first lot carries the regional total. Physical stock stays in left.
   quantity: number
+  checked: boolean
   nextLot?: Supply
   ask: number
   use: number
@@ -210,6 +211,8 @@ type Request = {
   depot: Depot
   left: number
   quantity: number
+  fundsAt: number
+  cash: number
   nextLot?: Request
   bid: number
   choices: Quote[]
@@ -503,19 +506,25 @@ function allocate(
           a.days - b.days ||
           stable(a.supply.depot.b.id, b.supply.depot.b.id),
       )
-  for (;;) {
+  // Only orders with unexamined quotes can bid again. Compact the
+  // scratch list in place, preserving tie order and the linked lots.
+  let active = orders.length
+  while (active) {
     bids.length = 0
-    for (const o of orders) {
+    let next = 0
+    for (let j = 0; j < active; j++) {
+      const o = orders[j]
       if (!(o.quantity > 0)) continue
       while (o.next < o.choices.length) {
         const q = o.choices[o.next++]
         if (q.supply.quantity > 0) {
           bids.push(q)
+          if (o.next < o.choices.length) orders[next++] = o
           break
         }
       }
     }
-    if (!bids.length) break
+    active = next
     if (bids.length > 1)
       bids.sort(
         (a, b) =>
@@ -710,6 +719,8 @@ export function groundMarket(
               resale: resales.get(b)?.get(i),
               bid,
               nextLot: undefined,
+              fundsAt: -1,
+              cash: 0,
               choices: [],
               next: 0,
             }
@@ -731,6 +742,7 @@ export function groundMarket(
             left: free,
             quantity: 0,
             nextLot: undefined,
+            checked: false,
             ask: depot.row.ask(i),
             keep,
             use: depot.processing![i],
@@ -738,6 +750,7 @@ export function groundMarket(
         }
       }
 
+    let settlement = 0
     function trade(
       q: Quote,
       supply: Supply,
@@ -749,7 +762,29 @@ export function groundMarket(
         buyer = order.depot,
         from = seller.b,
         to = buyer.b
-      supply.left = Math.min(supply.left, released(w, from, i, stock(from, i)))
+      // Space bookings finish before spot allocation. A rejected bid
+      // changes no inventory. Recheck after an inbound delivery, since
+      // fresh purchases cannot be sold on in this clearing.
+      if (!supply.checked) {
+        supply.left = Math.min(supply.left, released(w, from, i, stock(from, i)))
+        supply.checked = !terms
+      }
+      const closed = to.businesses?.商社?.state === '閉鎖'
+      // An exhausted spot allocation can still use supplemental finance.
+      // Keep food relief, credit against prior sales, and closed desks'
+      // entry signals. Recheck cash on every lot: the buyer may also sell.
+      if (!terms && !closed && order.budget === 0) {
+        const cash = to.merchants ?? 0
+        if (
+          days > 30 ||
+          order.resale ||
+          from.ownerId === to.ownerId ||
+          cash < 0 ||
+          cash >= Math.min(supply.left, order.left) * unit ||
+          (i !== 3 && !((to.office?.last?.sales ?? 0) > 0))
+        )
+          return
+      }
       let free = supply.left
       if (!terms && supply.use >= q.net) {
         const region = seller.region
@@ -764,7 +799,7 @@ export function groundMarket(
       const room = i < 5 ? to.reserves[resources[i]] - stock(to, i) : Infinity
       // A closed desk can receive a proposal but cannot place an order.
       // Keep only the best available lot, never book a hypothetical sale.
-      if (to.businesses?.商社?.state === '閉鎖') {
+      if (closed) {
         const volume = Math.min(free, order.left, limit, room, to.plant.used[i])
         const margin = Math.min(order.bid, to.plant.price[i]) - q.landed
         if (volume > 0 && margin > 0)
@@ -783,7 +818,13 @@ export function groundMarket(
         room,
       )
       if (!(volume > 0)) return
-      const cash = importRoom(w, to)
+      // The bank is shared across buyers, so any settlement invalidates
+      // every quote. Contract terms precede space bookings and never cache.
+      if (order.fundsAt !== settlement) {
+        order.cash = importRoom(w, to)
+        if (!terms) order.fundsAt = settlement
+      }
+      const cash = order.cash
       const ordinary = Math.max(
         0,
         Math.min(cash, terms ? Infinity : order.budget),
@@ -805,7 +846,9 @@ export function groundMarket(
       if (offer && bill > ordinary) {
         if (!financeDelivery(w, from, to, bill, ordinary, offer)) return
       } else if (!fundImport(w, to, bill, arrive)) return
+      settlement++
       supply.left -= amount
+      supply.checked = false
       order.left -= amount
       if (!terms && i >= 5) {
         seller.region.inventory -= amount
@@ -845,6 +888,7 @@ export function groundMarket(
       // Normal traffic completes within the 30-day accounting period.
       if (days <= 30) {
         move(to, i, amount)
+        if (buyer.offer) buyer.offer.checked = false
         const direct = owners ? landOwners(from, i, owners, 1) : 0
         bookSale(
           w,

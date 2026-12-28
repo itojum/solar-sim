@@ -138,7 +138,8 @@ export function placeOrder(
     reason: '初回受注',
   })
   if (!old) indexes.get(books)?.set(key, a)
-  if (payment || (a.reprice && a.payment)) a.payment = payment
+  // Preserve the field position even when this renewal has no payment terms.
+  if (payment || a.reprice) a.payment = payment
   confirmOrder(w, a, quantity, price, demand, interval)
   bindSellers(a, manifest, !!ship || delayed)
   if (ship) {

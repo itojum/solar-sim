@@ -120,6 +120,14 @@ async function measure(bundle) {
       ships: Object.keys(world.ships).length,
       hash: hash(world),
       layoutHash: layoutHash(world),
+      // Diagnose a long-run mismatch without transferring the world.
+      fields: statistics
+        ? Object.fromEntries(
+            Object.entries(world)
+              .filter(([, value]) => value !== undefined)
+              .map(([key, value]) => [key, hash(value)]),
+          )
+        : undefined,
     })
   })
   process.send('ready')
@@ -216,6 +224,15 @@ async function main() {
     console.log(report(rows, { years, rounds, together: values.together }))
     if (profiles.length) console.log(profileReport(seeds[0], ...profiles))
     if (years === 200) {
+      for (const { seed, pairs } of rows) {
+        const [a, b] = pairs[0]
+        if (a.hash === b.hash) continue
+        const keys = new Set([...Object.keys(a.fields), ...Object.keys(b.fields)])
+        const changed = [...keys].filter((k) => a.fields[k] !== b.fields[k])
+        console.log(
+          `\nシード ${seed} の最終JSONの差（World直下）　${changed.join('、') || 'キー順のみ'}`,
+        )
+      }
       const stats = rows.map(({ seed, pairs }) => ({
         seed,
         base: pairs[0][0].samples,
