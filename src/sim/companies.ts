@@ -9,6 +9,12 @@ import { record, START_DAY } from './core'
 import { investable } from './investmentCash'
 import { refreshCapacity, splitLot } from './plots'
 import { marketAccess } from './tradeAccess'
+import {
+  availableCash,
+  cooperativeOwner,
+  inheritBranch,
+  postCash,
+} from './branchCash'
 import type { Base, World } from './types'
 
 export type BranchRight = {
@@ -169,7 +175,7 @@ function settle(w: World, f: Company) {
   f.lastIncome = 0
   if (payable) {
     f.cash -= fee
-    origin.reserves += fee
+    postCash(origin, fee, cooperativeOwner(h.plots?.[f.specialty]))
     f.fees += fee
     f.lastIncome -= fee
   }
@@ -193,9 +199,9 @@ function settle(w: World, f: Company) {
       // Only move cash. Profit, corporate tax and sales were already booked locally.
       const due = (r.due ?? 0) + (l.result > 0 ? 0.5 * l.result : l.result)
       const payment =
-        due > 0 ? Math.min(investable(x), due) : -Math.min(f.cash, -due)
+        due > 0 ? Math.min(availableCash(x, l), due) : -Math.min(f.cash, -due)
       r.due = due - payment
-      x.reserves -= payment
+      postCash(x, -payment, l)
       f.cash += payment
       f.received += payment
       f.lastIncome += payment
@@ -212,11 +218,15 @@ function settle(w: World, f: Company) {
     else r.losses = 0
     if (r.losses >= 12 || !x || p.last !== w.day) {
       const proceeds = valid
-        ? Math.min(investable(x), Math.max(0, r.cost * 0.5 + (r.due ?? 0)))
+        ? Math.min(
+            availableCash(x, l),
+            Math.max(0, r.cost * 0.5 + (r.due ?? 0)),
+          )
         : 0
-      if (x) x.reserves -= proceeds
+      if (x) postCash(x, -proceeds, l)
       f.cash += proceeds
       f.received += proceeds
+      inheritBranch(p, l)
       surrender(b, p, f.id)
       splitLot(p, f.id, '', l.units)
       f.branches.splice(i, 1)
@@ -245,7 +255,7 @@ function settle(w: World, f: Company) {
       0,
       f.cash - (f.debt ?? 0) - (f.branches.length ? 2 * f.capital : 0),
     )
-    origin.reserves += amount
+    postCash(origin, amount, cooperativeOwner(h.plots?.[f.specialty]))
     f.cash -= amount
     f.distributed = (f.distributed ?? 0) + amount
   }
