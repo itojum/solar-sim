@@ -79,14 +79,16 @@ export function reservedBeds(
   }
   return beds
 }
-export function vacancies(w: World, target: Base, beds = reservedBeds(w)) {
+export function vacancies(
+  w: World,
+  target: Base,
+  beds = reservedBeds(w),
+  housing = usableCapacity(target, w.factions[target.ownerId]),
+) {
   return Math.max(
     0,
     Math.floor(
-      usableCapacity(target, w.factions[target.ownerId]) -
-        target.population -
-        (target.visitors ?? 0) -
-        (beds[target.id] ?? 0),
+      housing - target.population - (target.visitors ?? 0) - (beds[target.id] ?? 0),
     ),
   )
 }

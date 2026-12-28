@@ -143,28 +143,52 @@ export function publicAssignments(b: Base, pay: number, defense: number) {
 }
 // A facility's total is authoritative. Allocate whole posts in a fixed order,
 // spending each qualification only once, and keep managers inside headcount.
+function addPosts(
+  counts: number[],
+  wages: number[] | undefined,
+  wage: number,
+  role: number,
+  count: number,
+) {
+  if (!count) return
+  counts[role] += count
+  if (wages) wages[role] += wage * count
+}
+
 function distribute(
   level: number,
   name: string,
   count: number,
   first: number,
   experts: number,
-  add: (role: number, n: number) => void,
+  counts: number[],
+  wages?: number[],
+  wage = 0,
 ) {
-  if (name === '大学' || name === '研究所') return add(first, count)
-  let left = count
-  function take(role: number, n: number) {
-    const used = Math.min(left, Math.max(0, n))
-    if (used) {
-      add(role, used)
-      left -= used
-    }
+  if (name === '大学' || name === '研究所')
+    return addPosts(counts, wages, wage, first, count)
+  const trained = Math.min(count, Math.max(0, experts))
+  if (trained)
+    addPosts(
+      counts,
+      wages,
+      wage,
+      licensed.has(name) ? professional : engineer,
+      trained,
+    )
+  let left = count - trained
+  const crew = Math.min(left, Math.floor(operators(name, first, level) * count))
+  addPosts(counts, wages, wage, skilled, crew)
+  left -= crew
+  const managers = Math.floor(left / 40)
+  addPosts(counts, wages, wage, manager, managers)
+  left -= managers
+  if (first === manual || first === farm) {
+    const clerks = Math.floor(left / 30)
+    addPosts(counts, wages, wage, clerk, clerks)
+    left -= clerks
   }
-  take(licensed.has(name) ? professional : engineer, experts)
-  take(skilled, Math.floor(operators(name, first, level) * count))
-  take(manager, Math.floor(left / 40))
-  if (first === manual || first === farm) take(clerk, Math.floor(left / 30))
-  take(first, left)
+  addPosts(counts, wages, wage, first, left)
 }
 
 export function workplace(b: Base, name: string) {
@@ -177,9 +201,7 @@ export function workplace(b: Base, name: string) {
     shop.workers,
     mainRole(name),
     shop.specialists ?? 0,
-    (i, n) => {
-      out[i] += n
-    },
+    out,
   )
   return out
 }
@@ -204,21 +226,22 @@ export function closeOccupations(b: Base) {
   clearRow(o.wages)
   clearRow(o.mismatch)
   o.education = generalEducation(b)
-  let wage = 0
-  const fill = (i: number, n: number) => {
-    o.employed[i] += n
-    o.wages[i] += wage * n
-  }
-  const need = (i: number, n: number) => {
-    o.vacancies[i] += n
-  }
   for (const { name, shop: x, gear } of operatingSites(b)) {
     if (x.state === '閉鎖') continue
     const n = x.workers ?? 0
-    wage = x.wage ?? 0
     const role = mainRole(name)
     const level = gear?.levels.automation ?? l.automation ?? 1
-    if (n) distribute(level, name, n, role, x.specialists ?? 0, fill)
+    if (n)
+      distribute(
+        level,
+        name,
+        n,
+        role,
+        x.specialists ?? 0,
+        o.employed,
+        o.wages,
+        x.wage,
+      )
     const open = Math.max(0, (x.openings ?? 0) - n)
     if (open)
       distribute(
@@ -227,7 +250,7 @@ export function closeOccupations(b: Base) {
         open,
         role,
         Math.ceil(specialistShare(name, b) * open),
-        need,
+        o.vacancies,
       )
     if (x.trainedLimit != null)
       o.mismatch[role] += Math.max(0, n - x.trainedLimit)

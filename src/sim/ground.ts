@@ -576,6 +576,34 @@ function byContract(a: Agreement, b: Agreement) {
   return a.start - b.start || stable(a.from, b.from) || stable(a.to, b.to)
 }
 
+// New agreements usually append to the ledger in date order. Only
+// equal-date runs need endpoint comparisons. Fall back to the full stable
+// ranking for unordered inputs and large cohorts of simultaneous contracts.
+function rankContracts(rows: Agreement[]) {
+  let first = 0
+  for (let i = 1; i < rows.length; i++) {
+    const a = rows[i]
+    if (a.start > rows[first].start) {
+      first = i
+      continue
+    }
+    if (a.start < rows[first].start || i - first >= 24) {
+      rows.sort(byContract)
+      return
+    }
+    let j = i
+    while (j > first && byContract(a, rows[j - 1]) < 0) {
+      rows[j] = rows[j - 1]
+      j--
+    }
+    rows[j] = a
+  }
+}
+
+function byAsk(a: Supply, b: Supply) {
+  return a.ask - b.ask
+}
+
 function byCost(a: Quote, b: Quote) {
   return (
     a.landed - b.landed ||
@@ -1094,7 +1122,7 @@ export function groundMarket(
     }
 
     // Sorting only within the commodity preserves contract precedence.
-    if (due[i].length > 1) rank(due[i], byContract)
+    if (due[i].length > 1) rankContracts(due[i])
     for (const a of due[i]) {
       const from = nodes.get(a.from),
         to = nodes.get(a.to)
@@ -1141,7 +1169,7 @@ export function groundMarket(
           if (!pool(region, i, orders, sellers)) separate = false
         }
         if (!orders.length || !sellers.length) continue
-        if (sellers.length > 1) sellers.sort((a, b) => a.ask - b.ask)
+        if (sellers.length > 1) rank(sellers, byAsk)
         // When a buyer also sells this same item, a later receipt may
         // affect cash or the stock clamp. Keep every bid in that case.
         const shipping =

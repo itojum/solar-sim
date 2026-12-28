@@ -1,3 +1,4 @@
+import { baseIndex } from './baseIndex'
 import { boardMigrants, endMigration } from './movementHistory'
 import {
   departConnection,
@@ -537,8 +538,7 @@ export function resupply(w: World, b: Base) {
     score: number
     urgent: boolean
   }[] = []
-  for (const key in w.bases) {
-    const o = w.bases[key]
+  for (const o of baseIndex(w).all) {
     if (o === b) continue
     let cargo: Goods | undefined
     let score = 0,
