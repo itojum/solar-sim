@@ -1,3 +1,4 @@
+import { closeOrbitOrders } from './orbitalOperator'
 import { beginContracts } from './contractWork'
 import { researchLandscape } from './serviceMethods'
 import { reconstructionOrder, reconstruct } from './postwar'
@@ -563,6 +564,7 @@ function produce(w: World, cycle: number) {
       if (book) settleClients(b, book, true)
     }
   })
+  if (w.orbitalDepots) closeOrbitOrders(w)
   const fields = researchLandscape(w.seed, sectors)
   for (const b of active) {
     const owner = w.factions[b.ownerId]

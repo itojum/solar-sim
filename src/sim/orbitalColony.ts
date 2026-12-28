@@ -12,7 +12,8 @@ import {
 import { staffOrbit, retireOrbit } from './orbitalHabitat'
 import { connectOrbit } from './orbitalService'
 import { orbitalSite, orbitalDelivery } from './orbitalSites'
-import { distributeOrbit, orbitAccess } from './orbitalAccess'
+import { payOrbitService } from './orbitalOperator'
+import { orbitAccess } from './orbitalAccess'
 import { combine } from './shipCosts'
 import { canExport } from './stability'
 import type { Base, World, Goods } from './types'
@@ -210,14 +211,17 @@ function operate(w: World, d: OrbitalDepot) {
   const fee = buyer
     ? Math.min(buyer.reserves * 0.1, tariff(p, delta, run, recovery))
     : 0
+  let serviceFee = 0
   if (buyer && fee > 0) {
-    distributeOrbit(w, d, fee, buyer)
+    serviceFee = payOrbitService(w, d, fee, buyer)
     buyer.profit -= fee
     buyer.cost = (buyer.cost ?? 0) + fee
     a.sales += fee
   }
 
-  a.lastMargin = active ? fee + (a.trialNet ?? 0) - run - recovery : 0
+  a.lastMargin = active
+    ? fee - serviceFee + (a.trialNet ?? 0) - run - recovery
+    : 0
   a.trialNet = 0
   a.surplus = old && a.lastMargin > 0 ? a.surplus + a.lastMargin : 0
   const viable =
