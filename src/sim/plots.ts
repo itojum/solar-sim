@@ -4,6 +4,7 @@ import type { Base, Business, World } from './types'
 // Ten equal rights on an existing workshop, compressed by operator.
 // Empty owner denotes the local cooperative. No duplicate physical stock.
 export type Lot = {
+  employer?: import('./servicePlots').Employer
   owner: string
   units: number
   stopped?: boolean

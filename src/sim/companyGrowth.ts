@@ -30,7 +30,7 @@ function sample(w: World, f: Company): MonthlySample {
     if (!l || !x || l.stopped || !b.plant || !allowed(w, f, b)) continue
     sales += l.sales
     profit += l.result
-    paid += x.arrears ? 0 : 1
+    paid += (l.employer?.arrears ?? x.arrears) ? 0 : 1
     if (p!.item < 0) {
       const m = b.serviceMarket?.[r.name as keyof typeof b.serviceMarket]
       delivery += m?.orders
