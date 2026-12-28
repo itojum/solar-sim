@@ -337,8 +337,9 @@ export function settleAcademy(b: Base, automationStudies = 1) {
 export function boardSkills(
   b: Base,
   s: Pick<Ship, 'kind' | 'passengers' | 'credentials' | 'pensionYears'>,
+  immediate = false,
 ) {
-  boardPension(b, s)
+  boardPension(b, s, immediate)
   if (!s.passengers || !b.academy) return
   const a = b.academy
   resizeAcademy(b, workforce(b))

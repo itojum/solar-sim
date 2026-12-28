@@ -62,12 +62,15 @@ export function earnYears(b: Base, d: Demography) {
 // The accrued claim belongs to residents. Move cohort means, not the cash
 // of their former country. No new rights accrue while in transit.
 type Manifest = Pick<Ship, 'pensionYears' | 'passengers'>
-export function boardPension(b: Base, s: Manifest) {
-  if (s.passengers && b.demography)
-    s.pensionYears = {
-      years: careers(b.demography).slice(),
-      origins: { ...origins(b, b.demography) },
-    }
+export function boardPension(b: Base, s: Manifest, immediate = false) {
+  if (!s.passengers || !b.demography) return
+  const years = careers(b.demography)
+  const weights = origins(b, b.demography)
+  // A ground move settles synchronously before either record changes.
+  // A voyage must own a snapshot for its entire trip.
+  s.pensionYears = immediate
+    ? { years, origins: weights }
+    : { years: years.slice(), origins: { ...weights } }
 }
 export function landPension(b: Base, s: Manifest) {
   const incoming = s.pensionYears

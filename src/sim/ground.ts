@@ -821,7 +821,9 @@ function groupContracts(contracts: Agreement[], nodes: Map<string, Depot>) {
   for (let j = 0; j < contracts.length; j++) {
     const a = contracts[j]
     const to = nodes.get(a.to)
-    if (to && to.flow.ordered[a.item] > 0) due[a.item].push(a)
+    if (!to || !(to.flow.ordered[a.item] > 0) || to.resale?.has(a.item)) continue
+    const from = nodes.get(a.from)
+    if (from?.available && from.b.bodyId === to.b.bodyId) due[a.item].push(a)
   }
   return due
 }
@@ -1215,15 +1217,20 @@ export function groundMarket(
   }
 
   function fillContracts(i: number, rows: Agreement[]) {
-    // Sorting only within the commodity preserves contract precedence.
-    if (rows.length > 1) rankContracts(rows)
+    // Opening offers are fixed for this item. A purchase cannot create
+    // another offer, and later trades can only reduce an existing lot.
+    let count = 0
     for (const a of rows) {
-      const from = nodes.get(a.from),
-        to = nodes.get(a.to)
-      if (!from || !to || from.b.bodyId !== to.b.bodyId) continue
-      const source = from.offer,
+      const source = nodes.get(a.from)!.offer
+      if (source && source.ask < nodes.get(a.to)!.bids[i]) rows[count++] = a
+    }
+    rows.length = count
+    if (count > 1) rankContracts(rows)
+    for (const a of rows) {
+      const source = nodes.get(a.from)!.offer!,
+        to = nodes.get(a.to)!,
         order = to.order
-      if (!source || !order || order.resale || !(order.left > 0)) continue
+      if (!order || !(order.left > 0) || !(source.left > 0)) continue
       if (!lineDemand(to.b, i)) continue
       const q = quote(w, source, order, i, contractQuote, a)
       if (q) {

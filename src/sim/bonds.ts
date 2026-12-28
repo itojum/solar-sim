@@ -256,7 +256,8 @@ export function openAuction(
         )
         bids += a.bid
       }
-    for (const { name, shop: x } of workplaces(b.businesses)) {
+    for (const row of workplaces(b.businesses)) {
+      const x = row.shop
       if (
         x.state === '閉鎖' ||
         x.state === '休止' ||
@@ -266,7 +267,10 @@ export function openAuction(
         continue
       const cash = x.reserves - (x.payroll ?? 0) * 2
       if (!(cash > 0)) continue
-      const a = account(holder(registry, 'C/' + b.id + '/' + name))
+      // Keep the label with the workplace, never the issuer or balance.
+      if (row.bond?.site !== b.id)
+        row.bond = { site: b.id, key: 'C/' + b.id + '/' + row.name }
+      const a = account(holder(registry, row.bond.key))
       a.bid = Math.min(
         cash,
         Math.max(0, Math.min(cash * 0.025, 0.15 * cash - a.held * 0.85)) *

@@ -266,10 +266,10 @@ export function factoryDelay(
 export function clearRuins(b: Base, day: number) {
   const books = b.businesses
   if (!books) return
-  for (const { name, shop } of workplaces(books))
+  for (const { name, shop, items } of workplaces(books))
     if (
       isRuin(shop, day) &&
-      factoryItems(name)[0] >= firstPlant &&
+      items[0] >= firstPlant &&
       !b.factoryProjects?.some((project) => project.name === name)
     ) {
       // The port paid the customer at refund time. Only write down the

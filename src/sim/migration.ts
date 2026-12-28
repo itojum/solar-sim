@@ -154,7 +154,7 @@ export function move(w: World, a: Base, b: Base, n: number) {
     Ship,
     'kind' | 'passengers' | 'credentials' | 'originId' | 'travel'
   > = { kind: 'cargo', passengers: n, originId: a.id, travel: 'migration' }
-  boardSkills(a, group)
+  boardSkills(a, group, a !== b)
   if (a.households && b.households) {
     const fraction = n / a.population
     for (let i = 0; i < a.households.groups.length; i++) {
