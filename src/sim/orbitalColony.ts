@@ -158,7 +158,7 @@ export function planColonies(w: World) {
 function operate(w: World, d: OrbitalDepot) {
   const p = w.bases[d.builderId],
     a = d.colony!,
-    budget = w.factions[d.ownerId]?.budget
+    budget = d.project ?? w.factions[d.ownerId]?.budget
   if (!p) return
   const old = a.residents
   const h = d.habitat

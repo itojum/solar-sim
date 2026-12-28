@@ -1,4 +1,4 @@
-import { orbitAccess } from './orbitalAccess'
+import { distributeOrbit, orbitAccess } from './orbitalAccess'
 import { residentsChanged } from './economy'
 import { newRing, ringSeats, type Ring } from './frontier'
 import { localTech } from './localTech'
@@ -71,7 +71,7 @@ export function staffOrbit(w: World, p: Base, offer: OrbitJobs) {
     d.stock.food < target * 0.03 ||
     d.stock.water < target * 0.06 ||
     !f.budget ||
-    f.budget.reserves < target * offer.wage
+    (d.project ?? f.budget).reserves < target * offer.wage
   )
     return false
   const seats = Math.max(target, old ? ringSeats(old.ring) : 0)
@@ -108,7 +108,7 @@ export function reviewOrbit(w: World, d: OrbitalDepot, p: Base) {
   const h = d.habitat
   if (!h || !p || p.status === 'abandoned' || h.review > w.day) return
   h.review = w.day + 30
-  const budget = w.factions[d.ownerId]?.budget
+  const budget = d.project ?? w.factions[d.ownerId]?.budget
   const due = h.arrears + h.people * (h.offer.wage - h.offer.rent)
   const paid = Math.min(due, Math.max(0, budget?.reserves ?? 0))
   if (budget) budget.reserves -= paid
@@ -150,7 +150,8 @@ export function retireOrbit(w: World, p: Base) {
     w.bases[p.id] !== p ||
     d.retired ||
     d.flight ||
-    (d.rights &&
+    (!d.project &&
+      d.rights &&
       (d.rights.shares['state/' + d.ownerId] < 100 ||
         Object.keys(d.rights.escrow).length > 0)) ||
     d.habitat?.people ||
@@ -164,5 +165,6 @@ export function retireOrbit(w: World, p: Base) {
     d.stock[r] = 0
   }
   d.retired = true
+  if (d.project) distributeOrbit(w, d, 0)
   return true
 }
