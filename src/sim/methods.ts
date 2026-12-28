@@ -372,10 +372,6 @@ export function reviewMethods(w: World, b: Base, f: Faction) {
       if (b.methodHistory) delete b.methodHistory[name]
       continue
     }
-    const dockOrder =
-      name === '造船所' &&
-      !!b.facilities[5]?.level &&
-      (b.yardActivity?.quoted !== undefined || !!b.shipOrders?.length)
     if (s.state === '休止' || !s.rate) continue
     const x = (gear[name] ??= fresh(b, f))
     // Fully modern machinery cannot bid for another generation. Retire
@@ -415,72 +411,87 @@ export function reviewMethods(w: World, b: Base, f: Faction) {
         continue
       }
     }
-    // Equipment is bought section by section. Work without money, materials or
-    // staff pauses and later resumes from the same point.
-    const step = Math.min(workRate(b), r.duration - r.done)
-    const share = step / r.duration
-    const bill = r.cost * share
-    if (
-      dockOrder &&
-      !b.blockade &&
-      b.damage < 0.3 &&
-      b.stock.energy > 0.22 * b.reserves.energy &&
-      b.stock.metal > 0.15 * b.reserves.metal &&
-      (s.reserves < bill || (s.arrears ?? 0) > 0 || !s.workers) &&
-      (s.arrears ?? 0) < (s.capacity ?? 0) * 2
-    )
-      sponsorYard(b, s, bill)
-    // A retrofit may pause between sections. Keep one payroll for the
-    // next shift in non-storable services, which have no inventory to sell.
-    const wageBuffer = b.plots?.[name]?.item === -1 ? (s.payroll ?? 0) : 0
-    if ((s.arrears ?? 0) > 0 || s.reserves < bill + wageBuffer) {
-      x.reason = '未払賃金の解消・内部留保の確保待ち'
-      continue
-    }
-    x.reason = delay(b, s, r, share)
-    if (x.reason) continue
-    b.stock.metal -= r.metal * share
-    b.stock.energy -= r.power * share
-    if (b.enterpriseStock) {
-      b.enterpriseStock.shipped[1] += r.metal * share
-      b.enterpriseStock.shipped[2] += r.power * share
-    }
-    s.reserves -= bill
-    s.reinvested = (s.reinvested ?? 0) + bill
-    x.trial = r
-    x.offer = undefined
-    r.done += step
-    if (r.duration - r.done > 1e-9) {
-      x.reason = r.pilot && r.done < 1 ? '実証試験中' : '設備改修中'
-      continue
-    }
-    x.levels[r.branch] = r.level
-    // A completed controls retrofit replaces one generation of older tools.
-    if (
-      r.branch === 'automation' &&
-      (processing(name) || offices.has(name) || name === '農場')
-    ) {
-      x.tools ??= 2
-      if (x.tools < 5) x.tools++
-    }
-    x.commissioned = w.day
-    x.reason = '設備更新完了'
-    x.trial = undefined
-    if (
-      r.branch === 'shipbuilding' ||
-      (name === '浄水施設' && r.branch === 'life' && b.kind === 'colony')
-    )
-      record(
-        w,
-        'development',
-        b.name +
-          'の' +
-          name +
-          'で' +
-          levelName(r.branch, r.level) +
-          'の設備が稼働',
-        [b.ownerId, b.id],
-        b.bodyId,
-      )
+    installSection(w, b, name, s, x, r)
   }
+}
+
+function installSection(
+  w: World,
+  b: Base,
+  name: string,
+  s: Business,
+  x: Equipment,
+  r: Retrofit,
+) {
+  const dockOrder =
+    name === '造船所' &&
+    !!b.facilities[5]?.level &&
+    (b.yardActivity?.quoted !== undefined || !!b.shipOrders?.length)
+  // Equipment is bought section by section. Work without money, materials or
+  // staff pauses and later resumes from the same point.
+  const step = Math.min(workRate(b), r.duration - r.done)
+  const share = step / r.duration
+  const bill = r.cost * share
+  if (
+    dockOrder &&
+    !b.blockade &&
+    b.damage < 0.3 &&
+    b.stock.energy > 0.22 * b.reserves.energy &&
+    b.stock.metal > 0.15 * b.reserves.metal &&
+    (s.reserves < bill || (s.arrears ?? 0) > 0 || !s.workers) &&
+    (s.arrears ?? 0) < (s.capacity ?? 0) * 2
+  )
+    sponsorYard(b, s, bill)
+  // A retrofit may pause between sections. Keep one payroll for the
+  // next shift in non-storable services, which have no inventory to sell.
+  const wageBuffer = b.plots?.[name]?.item === -1 ? (s.payroll ?? 0) : 0
+  if ((s.arrears ?? 0) > 0 || s.reserves < bill + wageBuffer) {
+    x.reason = '未払賃金の解消・内部留保の確保待ち'
+    return
+  }
+  x.reason = delay(b, s, r, share)
+  if (x.reason) return
+  b.stock.metal -= r.metal * share
+  b.stock.energy -= r.power * share
+  if (b.enterpriseStock) {
+    b.enterpriseStock.shipped[1] += r.metal * share
+    b.enterpriseStock.shipped[2] += r.power * share
+  }
+  s.reserves -= bill
+  s.reinvested = (s.reinvested ?? 0) + bill
+  x.trial = r
+  x.offer = undefined
+  r.done += step
+  if (r.duration - r.done > 1e-9) {
+    x.reason = r.pilot && r.done < 1 ? '実証試験中' : '設備改修中'
+    return
+  }
+  x.levels[r.branch] = r.level
+  // A completed controls retrofit replaces one generation of older tools.
+  if (
+    r.branch === 'automation' &&
+    (processing(name) || offices.has(name) || name === '農場')
+  ) {
+    x.tools ??= 2
+    if (x.tools < 5) x.tools++
+  }
+  x.commissioned = w.day
+  x.reason = '設備更新完了'
+  x.trial = undefined
+  if (
+    r.branch === 'shipbuilding' ||
+    (name === '浄水施設' && r.branch === 'life' && b.kind === 'colony')
+  )
+    record(
+      w,
+      'development',
+      b.name +
+        'の' +
+        name +
+        'で' +
+        levelName(r.branch, r.level) +
+        'の設備が稼働',
+      [b.ownerId, b.id],
+      b.bodyId,
+    )
 }
