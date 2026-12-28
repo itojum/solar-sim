@@ -1,3 +1,4 @@
+import { layOutWorld } from './shapes'
 import { rations } from './materialId'
 import { it, expect, vi } from 'vitest'
 import * as resale from './resale'
@@ -328,4 +329,51 @@ it('rebuilds offers when an unsupplied good becomes available off rotation', () 
   order(21)
   commerce(w, 6)
   expect(q.stock[21]).toBeGreaterThan(0)
+})
+
+it('funds a higher landed bid only for persistent dock shortages', () => {
+  const { w, a, b, p, q, order } = setup(true)
+  b.facilities[5] = { type: '造船所', level: 10 }
+  b.industry = 1000
+  order(34)
+  p.price[34] = 105
+  q.price[34] = 100
+  const start = w.day
+  commerce(w)
+  expect(q.dockWait?.[34]).toBe(start)
+  expect(Object.keys(w.ships)).toHaveLength(0)
+  w.day += 300
+  const restored = JSON.parse(JSON.stringify(w)) as typeof w
+  layOutWorld(restored)
+  const market = restored.bases[b.id].plant!
+  expect(market.dockWait?.[34]).toBe(start)
+  const broke = JSON.parse(JSON.stringify(restored)) as typeof w
+  broke.bases[b.id].merchants = -1e12
+  commerce(broke)
+  expect(Object.keys(broke.ships)).toHaveLength(0)
+  market.quality = products.map(() => 2)
+  commerce(restored)
+  expect(Object.keys(restored.ships)).toHaveLength(0)
+  commerce(w)
+  const ship = Object.values(w.ships).find((s) => s.targetId === b.id)!
+  const contract = ship?.contract
+  expect(contract?.dockBid).toBeGreaterThan(105)
+  expect(contract!.dockBid).toBeLessThanOrEqual(200)
+  expect(q.price[34]).toBe(100)
+  const landed = contract!.unitPrice * (1 + tariff(w, a.ownerId, b.ownerId, 34))
+  const saved = JSON.parse(JSON.stringify(w)) as typeof w
+  layOutWorld(saved)
+  expect(saved.ships[ship.id].contract?.dockBid).toBe(contract!.dockBid)
+  saved.bases[b.id].plant!.target[34] = contract!.quantity
+  commerce(saved)
+  expect(saved.bases[b.id].plant!.dockWait?.[34]).toBeUndefined()
+  expect(landed).toBeGreaterThan(100)
+  expect(landed).toBeLessThanOrEqual(contract!.dockBid!)
+  w.day = ship.route!.arrive
+  settleContract(w, ship, true)
+  const sale = w.unposted!.find((d) => d.item === 34)!
+  expect(sale.value / sale.quantity).toBeCloseTo(contract!.unitPrice)
+  q.stock[34] = q.target[34] * 2
+  commerce(w)
+  expect(q.dockWait?.[34]).toBeUndefined()
 })
