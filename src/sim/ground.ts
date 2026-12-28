@@ -682,6 +682,7 @@ function allocate(
     if (o.end - o.start < 2) continue
     rank(quotes, byCost, o.start, o.end)
     const first = quotes[o.start]
+    if (quotes[o.start + 1].landed > first.landed * 1.08) continue
     const origin = first.supply.depot.b.ownerId
     const risk = premium(o.depot.b, origin, item)
     if (!risk) continue
@@ -857,8 +858,8 @@ export function groundMarket(
   ) => number,
   orders = new OrderBook(),
   hasFlight?: (body: string, item: number) => boolean,
+  premium = sourceRisk(w),
 ) {
-  const premium = sourceRisk(w)
   const state: GroundState = {
     day: w.day,
     flows: {},
