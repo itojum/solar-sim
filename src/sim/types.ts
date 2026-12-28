@@ -110,6 +110,8 @@ export type RecoveryShare = {
   amount: number
 }
 export type Business = {
+  // Agreed full-shift rate retained across temporary service work sharing.
+  serviceOffer?: number
   clientCost?: number
   serviceCoverage?: number
   recoveryShares?: RecoveryShare[]
