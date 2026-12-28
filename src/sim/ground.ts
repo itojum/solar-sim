@@ -948,10 +948,8 @@ export function groundMarket(
   for (const book of bodies.values()) {
     if (book.length === 1 && book[0].sites.length === 1) {
       const site = book[0].sites[0]
-      site.flow.unmet = site.flow.ordered.slice()
-      const outstanding = site.remaining
       for (let i = 0; i < products.length; i++)
-        if (site.flow.ordered[i] > 0) outstanding[i] = site.flow.ordered[i]
+        site.flow.unmet[i] = site.remaining[i] = site.flow.ordered[i]
       continue
     }
     markets.push(book)
@@ -965,7 +963,7 @@ export function groundMarket(
           if (amount > 0) demand[i] = 1
           total += amount * depot.bids[i]
         }
-        const cash = depot.eligible ? approvedRoom(w, depot.b) : 0
+        const cash = total > 0 && depot.eligible ? approvedRoom(w, depot.b) : 0
         depot.share = total > cash ? cash / total : 1
         if (depot.available || region.sites.length > 1)
           depot.processing = processingValue(depot.b)
@@ -1016,6 +1014,7 @@ export function groundMarket(
           free = Math.min(free, region.inventory - region.need)
       } else free -= supply.keep
     }
+    if (!(free > 0 && seller.sent > 0 && buyer.received > 0) && mass > 0) return
     if (!terms) free = exportable(w, from, to, i, free)
     if (!(free > 0)) return
     const limit =

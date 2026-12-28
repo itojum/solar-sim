@@ -1,4 +1,3 @@
-import { workplaces } from './workplaces'
 import { isContractor } from './contractWork'
 import { eraOf, maxLevel } from '../data/technology'
 import { plantLines } from './pitLines'
@@ -189,13 +188,14 @@ export function installOpeningTools(
   for (const name of offices) (gear[name] ??= fresh(b, f)).tools = systems
 }
 
-function remember(x: Equipment, s: Business, b: Base, name: string, id: number | undefined) {
+function remember(x: Equipment, s: Business, b: Base, name: string) {
   const h = ((b.methodHistory ??= {})[name] ??= [])
   if (!h.length) x.head = x.samples = 0
   x.samples = Math.min(12, x.samples + 1)
   let orders = 0
   const p = b.plant
   // Every plant has a single catalogue product. Services have none.
+  const id = factoryItems(name)[0]
   if (p && id !== undefined)
     orders = Math.max(0, (p.forecast?.[id] ?? 0) - p.made[id]) * p.price[id]
   const clinic = name === '医療' ? b.serviceMarket?.医療 : undefined
@@ -359,8 +359,9 @@ export function reviewMethods(w: World, b: Base, f: Faction) {
   const phase = Math.floor((w.day - START_DAY) / 30) + Number(b.id.slice(1))
   let i = 0
   if (!b.businesses) return
-  for (const { name, shop: s, items } of workplaces(b.businesses)) {
+  for (const name of Object.keys(b.businesses)) {
     if (name === '研究所' || name === '大学' || isContractor(name)) continue
+    const s = b.businesses[name]
     if (s.state === '閉鎖') {
       const learned = gear[name]?.procedures
       if (b.academy && learned && learned > 1) {
@@ -382,7 +383,7 @@ export function reviewMethods(w: World, b: Base, f: Faction) {
       x.reason = '全方式の更新完了'
       continue
     }
-    const history = remember(x, s, b, name, items[0])
+    const history = remember(x, s, b, name)
     let r = x.trial
     if (!r) {
       if ((phase + i++) % 3) continue

@@ -470,10 +470,12 @@ export function profileReport(seed, base, head) {
   for (const [key, label] of [
     ['phases', '処理'],
     ['branches', '月次の内訳（全体に占める割合）'],
+    ['details', '地上市場・製造・地域企業・採用の内訳（全体に占める割合）'],
     ['functions', '関数'],
     ['allocations', 'ヒープ割り当て推定量の割合（回収済みを含む）'],
   ]) {
     if (key === 'allocations' && !heap) continue
+    if (key === 'details' && !base.details?.length && !head.details?.length) continue
     const a = shares(base[key]),
       b = shares(head[key])
     lines.push('', `| ${label} | 比較元 | 変更後 |`, '|---|---:|---:|')

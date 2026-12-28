@@ -122,7 +122,9 @@ export function withLoanIndex<T>(run: () => T, w?: World) {
   const prior = payments
   payments = w && paymentPlan(w)
   const previous = branches
-  branches = new Map()
+  // Production, the market and the export desk only append. An outer
+  // closing can share the cursor without extending the payment plan.
+  branches ??= new Map()
   try {
     return run()
   } finally {
@@ -346,16 +348,21 @@ function paySubscriptions(
   active: Faction[],
   savers: Record<string, Savers>,
 ) {
+  const merged = active.length !== Object.keys(w.factions).length
   const holders: Record<string, Holder[]> = {}
   const aboard: { holder: Holder; purse: number[]; group: number }[] = []
   function register(g: Holder) {
     const units = g.fundUnits
     if (!units) return
-    for (const id of Object.keys(units)) {
-      if (!w.factions[id]?.mergedInto) continue
-      const next = successor(w, id).id
-      units[next] = (units[next] ?? 0) + units[id]
-      delete units[id]
+    // Only a merger needs a snapshot of the old keys. Register each
+    // account once, even when several funds now have the same successor.
+    if (merged) {
+      for (const id of Object.keys(units)) {
+        if (!w.factions[id]?.mergedInto) continue
+        const next = successor(w, id).id
+        units[next] = (units[next] ?? 0) + units[id]
+        delete units[id]
+      }
     }
     for (const id in units) if (units[id]) (holders[id] ??= []).push(g)
   }
@@ -1636,6 +1643,9 @@ function collateral(
     const receipt = port?.get(i)
     const atSea =
       payments || port ? (receipt?.afloat ?? 0) : (p.afloat?.[i] ?? 0)
+    // Neither an unstocked inquiry nor idle inventory without an order
+    // provides collateral. Keep dated orders even with no stock on hand.
+    if (!atSea && !receipt?.ordered && !(held?.[i] && p.stock[i])) continue
     const share = atSea ? cargoShare(b, i) : 0
     cover += cargoCover * atSea * share
     // A quoted monthly flow builds one cargo over several months. Firm
@@ -1658,8 +1668,9 @@ function collateral(
         rate,
       )
   }
+  if (!exporting) return { limit: cover, available: cover }
   const x = b.businesses?.[name]
-  const line = exporting && x && !splitGoods(b, name) ? turnoverLimit(x) : 0
+  const line = x && !splitGoods(b, name) ? turnoverLimit(x) : 0
   const limit = cover + line
   if (confirmed || !line || !x) return { limit, available: limit }
   // An inquiry has no due date. Scale only new unsecured advances,
@@ -1757,7 +1768,7 @@ export function advanceCargo(
     periods * ((x.payroll ?? 0) + materials) +
     (x.arrears ?? 0) -
     Math.max(0, x.reserves)
-  if (!b.blockade && !old?.missed && x.state !== '閉鎖') {
+  if (need > 0 && !b.blockade && !old?.missed && x.state !== '閉鎖') {
     let emergency = Infinity
     if (bank.crisis) {
       const port = payments?.get(b)
@@ -1926,6 +1937,12 @@ export function creditMonth(w: World) {
     if (pool) regionalSavings(sites, pool)
   }
   paySubscriptions(w, active, savers)
+  // service() has finished compacting the bank books. All remaining
+  // operations only append loans, including workouts and mortgages.
+  withLoanIndex(() => investQuarter(w, active, savers))
+}
+
+function investQuarter(w: World, active: Faction[], savers: Record<string, Savers>) {
   // Index existing commitments once per quarter instead of scanning every
   // loan for every potential project in each round.
   const accounts = new Map<string, Set<string>>()

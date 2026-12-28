@@ -22,7 +22,7 @@ import { buyForExport } from './warehouse'
 import { surveyExports } from './exports'
 import { openDeposits } from './ore'
 import { auditBudgets } from './nationalAccounts'
-import { creditMonth } from './credit'
+import { creditMonth, withLoanIndex } from './credit'
 import { captureInputs } from './quality'
 import { migrate } from './migration'
 import { serveStations } from './station'
@@ -231,25 +231,7 @@ export function step(w: World) {
 }
 
 function closeMonth(w: World, cycle: number) {
-  updateMarkets(w)
-  for (const b of baseIndex(w).all) planOffice(b, w.day)
-  productionMonth(w, cycle)
-  for (const b of baseIndex(w).all) {
-    institutions(w, b, w.factions[b.ownerId])
-    if (b.orbitalLink?.crew) orbitalMetrology(w,b)
-    if (b.plant) captureInputs(b.plant)
-  }
-  postMonthlySales(w, () => {
-    withTariffBook(w, () => {
-      const orders = commerce(w, cycle)
-      surveyExports(w, orders)
-      buyForExport(w)
-    })
-    updateBilateralTrade(w)
-    closeAccounts(w)
-  })
-  closeBudget(w)
-  auditBudgets(w)
+  withLoanIndex(() => settleMonth(w, cycle))
   creditMonth(w)
   closePlots(w)
   closeServicePlots(w)
@@ -270,6 +252,28 @@ function closeMonth(w: World, cycle: number) {
   reviewSovereignty(w)
   dissolveStates(w)
   generations(w)
+}
+
+function settleMonth(w: World, cycle: number) {
+  updateMarkets(w)
+  for (const b of baseIndex(w).all) planOffice(b, w.day)
+  productionMonth(w, cycle)
+  for (const b of baseIndex(w).all) {
+    institutions(w, b, w.factions[b.ownerId])
+    if (b.orbitalLink?.crew) orbitalMetrology(w,b)
+    if (b.plant) captureInputs(b.plant)
+  }
+  postMonthlySales(w, () => {
+    withTariffBook(w, () => {
+      const orders = commerce(w, cycle)
+      surveyExports(w, orders)
+      buyForExport(w)
+    })
+    updateBilateralTrade(w)
+    closeAccounts(w)
+  })
+  closeBudget(w)
+  auditBudgets(w)
 }
 
 function finishDay(w: World, slot: number, cycle: number) {

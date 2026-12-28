@@ -1,11 +1,9 @@
-import { factoryItems } from './factories'
 import type { Base, Business } from './types'
 
 type Books = NonNullable<Base['businesses']>
 type Workplace = {
   name: string
   shop: Business
-  items: readonly number[]
   bond?: { site: string; key: string }
   gear: import('./methods').Equipment | undefined
   plot: import('./plots').Workshop | undefined
@@ -56,7 +54,7 @@ export function workplaces(books: Books | undefined): readonly Workplace[] {
     rows = []
     for (const name in books)
       rows.push({
-        name, shop: books[name], items: factoryItems(name),
+        name, shop: books[name],
         bond: undefined, gear: undefined, plot: undefined,
       })
     previousRows.set(books, rows)
