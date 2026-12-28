@@ -111,6 +111,7 @@ export function reviewOrbit(w: World, d: OrbitalDepot, p: Base) {
   const due = h.arrears + h.people * (h.offer.wage - h.offer.rent)
   const paid = Math.min(due, Math.max(0, budget?.reserves ?? 0))
   if (budget) budget.reserves -= paid
+  if (d.colony) d.colony.outlay += paid
   h.savings += paid
   h.arrears = due - paid
   const safe =

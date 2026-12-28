@@ -1,3 +1,4 @@
+import { planColonies } from './orbitalColony'
 import { advanceOrbitalDepots } from './orbitalDepot'
 import { redistributeEmptyGroups } from './households'
 import { installOpeningTools } from './methods'
@@ -234,6 +235,7 @@ function finishDay(w: World, slot: number, cycle: number) {
     closeIncomeAccounts(w)
     migrate(w)
     serveStations(w)
+    planColonies(w)
     for (const b of baseIndex(w).all) demographicMonth(b)
     observeEconomy(w)
     reviewPolicies(w)

@@ -1,3 +1,4 @@
+import { orbitStats } from './orbit-stats.mjs'
 // Read just the three world totals at a closing. No history or trade scan.
 function closingValues(world) {
   const cr = world.usdPerCr ?? 1
@@ -167,6 +168,13 @@ export function snapshot(world, year, names = {}) {
         if (draw.late) row.overdueImports += draw.amount * cr
     }
   }
+  if (world.orbitalDepots) {
+    row.orbit = orbitStats(world)
+    row.population += row.orbit.people
+    row.offEarth += row.orbit.people
+    row.inhabited += row.orbit.inhabited
+    row.wageArrears += row.orbit.arrearsCr
+  }
   return row
 }
 
@@ -278,6 +286,15 @@ export function statisticsReport(seed, base, head) {
   return [
     '### シード ' + seed + ' の統計（比較元 → 変更後）',
     '金額は兆Cr。表示桁で同じ値は1つだけ表示。食料不足は目標の25%未満の有人拠点数。',
+    ...pairs
+      .filter(([a, b]) => a.orbit || b.orbit)
+      .map(
+        ([a, b]) =>
+          'Orbit ' +
+          a.year +
+          ' ' +
+          JSON.stringify({ base: a.orbit ?? null, head: b.orbit ?? null }),
+      ),
     trend(metrics.slice(0, 6)),
     trend(metrics.slice(6, 12)),
     trend(metrics.slice(12, 17)),

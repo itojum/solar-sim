@@ -10,6 +10,7 @@ import { canExport } from './stability'
 import type { Base, Goods, World } from './types'
 
 export type OrbitalDepot = {
+  colony?: import('./orbitalColony').ColonyBook
   rights?: OrbitRights
   investment?: OrbitInvestment
   habitat?: OrbitHabitat
@@ -164,6 +165,17 @@ export function advanceOrbitalDepots(w: World) {
       d.serviceUntil = w.day + 30
     }
     if (d.habitat) reviewOrbit(w, d, port)
+    // Loss of supply must stop services immediately, even between closings.
+    if (
+      d.colony &&
+      port?.orbitalLink?.crew &&
+      ((d.serviceUntil ?? 0) <= w.day ||
+        !d.habitat?.people ||
+        !orbitAccess(w, d, port.ownerId))
+    ) {
+      port.orbitalLink.crew = port.orbitalLink.mw = 0
+      port.operationBatch = undefined
+    }
     if (d.investment) reviewInvestment(w, d, port)
   }
 }

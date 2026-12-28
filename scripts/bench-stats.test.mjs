@@ -152,3 +152,32 @@ test('retains point values and averages a late wage spike without rounding each 
   assert.match(report, /直近12決算 \| 60〜390 → — \| 12 → 0/)
   assert.match(report, /全決算期 \| 30〜390 \| 13 \| 3.000 \| 1.000 \| 0.923/)
 })
+
+test('keeps the costs and peak of a retired platform in the orbital comparison', () => {
+  const w = {
+    bases: {},
+    chronicle: [],
+    factions: {},
+    usdPerCr: 2,
+    orbitalDepots: {
+      b: {
+        retired: true,
+        habitat: { people: 0, evacuated: 10 },
+        colony: {
+          peak: 10,
+          expansions: 0,
+          contractions: 1,
+          propellant: 3,
+          sales: 5,
+          outlay: 7,
+        },
+      },
+    },
+  }
+  const row = snapshot(w, 200)
+  assert.equal(row.orbit.retired, 1)
+  assert.equal(row.orbit.declined, 1)
+  assert.equal(row.orbit.peakSum, 10)
+  assert.equal(row.orbit.outlayCr, 14)
+  assert.equal(row.population, 0)
+})
