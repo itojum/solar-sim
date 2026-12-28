@@ -1,7 +1,12 @@
 import { markets } from './market-stats.mjs'
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { closingStats, snapshot, statisticsReport } from './bench-stats.mjs'
+import {
+  closingStats,
+  snapshot,
+  statisticsReport,
+  profileReport,
+} from './bench-stats.mjs'
 
 test('isolates inhabited sites and sovereign accounts and preserves gross deficits', () => {
   const site = {
@@ -244,4 +249,24 @@ test('counts a loan only once across closings', () => {
   tracker.observe(w)
   tracker.observe(w)
   assert.equal(tracker.snapshot(w).localLoans, 1)
+})
+
+test('pairs profile entries by source path and distinguishes missing from zero', () => {
+  const report = profileReport(
+    2026,
+    {
+      phases: [{ name: 'commerce', pct: 12 }],
+      functions: [{ name: 'trade bench/base/src/sim/ground.ts', pct: 3.3 }],
+    },
+    {
+      phases: [],
+      functions: [
+        { name: 'trade bench/head/src/sim/ground.ts', pct: 2 },
+        { name: 'trade bench/head/src/sim/other.ts', pct: 0 },
+      ],
+    },
+  )
+  assert.ok(report.includes('| trade src/sim/ground.ts | 3.3% | 2% |'))
+  assert.ok(report.includes('| trade src/sim/other.ts | — | 0% |'))
+  assert.ok(report.includes('| commerce | 12% | — |'))
 })

@@ -2,7 +2,12 @@ import { profile } from './profile.mjs'
 import { markets } from './market-stats.mjs'
 // 2つの版の計算時間を同じマシンで比べ、結果をMarkdownで標準出力に書く。
 // 使い方と読み方は docs/verification.md を参照。
-import { closingStats, snapshot, statisticsReport } from './bench-stats.mjs'
+import {
+  closingStats,
+  snapshot,
+  statisticsReport,
+  profileReport,
+} from './bench-stats.mjs'
 import { writeFile } from 'node:fs/promises'
 import { fork } from 'node:child_process'
 import { createHash } from 'node:crypto'
@@ -209,28 +214,7 @@ async function main() {
       }
     }
     console.log(report(rows, { years, rounds, together: values.together }))
-    if (profiles.length) {
-      console.log(`
-### 負荷の内訳（シード ${seeds[0]}、計測後に各版を再実行）`)
-      console.log(
-        'V8のサンプル時間の割合。処理は呼び出し先を含み、関数は自身のみ。圏外は「—」。',
-      )
-      for (const [key, label] of [
-        ['phases', '処理'],
-        ['functions', '関数'],
-      ]) {
-        const [a, b] = profiles.map(
-          (p) => new Map(p[key].map((r) => [r.name, r.pct + '%'])),
-        )
-        console.log(`
-| ${label} | 比較元 | 変更後 |
-|---|---:|---:|`)
-        for (const name of new Set([...a.keys(), ...b.keys()]))
-          console.log(
-            `| ${name} | ${a.get(name) ?? '—'} | ${b.get(name) ?? '—'} |`,
-          )
-      }
-    }
+    if (profiles.length) console.log(profileReport(seeds[0], ...profiles))
     if (years === 200) {
       const stats = rows.map(({ seed, pairs }) => ({
         seed,
