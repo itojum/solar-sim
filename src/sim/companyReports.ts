@@ -12,6 +12,9 @@ type Flow = [
   net: number,
   research: number,
   sectors?: Record<string, Sector>,
+  tax?: number,
+  interest?: number,
+  fee?: number,
 ]
 export type Reports = {
   day: number
@@ -69,6 +72,9 @@ export function captureResults(w: World, f: Company) {
     operating - taxes - (interest - report.interest),
     research,
     sectors,
+    taxes,
+    interest - report.interest,
+    0,
   ])
   if (report.flows.length > 12) report.flows.shift()
   report.interest = interest
@@ -173,6 +179,10 @@ export function companyRows(w: World) {
       operating = 0,
       net = 0,
       research = 0,
+      tax = 0,
+      interest = 0,
+      fee = 0,
+      detailed = 0,
       assets = f.cash + (interests.get(f.id) ?? 0),
       offworld = space.get(f.id) ?? 0
     for (const flow of f.reports?.flows ?? []) {
@@ -180,6 +190,12 @@ export function companyRows(w: World) {
       operating += flow[1]
       net += flow[2]
       research += flow[3]
+      if (flow[5] != null && flow[6] != null && flow[7] != null) {
+        tax += flow[5]
+        interest += flow[6]
+        fee += flow[7]
+        detailed++
+      }
     }
     let debt = f.debt ?? 0
     for (const r of f.branches) {
@@ -220,6 +236,9 @@ export function companyRows(w: World) {
         sales: periods ? sales : undefined,
         operating: periods ? operating : undefined,
         margin: sales > 0 ? (100 * operating) / sales : undefined,
+        tax: periods && periods === detailed ? tax : undefined,
+        interest: periods && periods === detailed ? interest : undefined,
+        fee: periods && periods === detailed ? fee : undefined,
         net: periods ? net : undefined,
         research: periods ? research : undefined,
         assets,
