@@ -96,7 +96,7 @@ it('quotes only the first two eligible suppliers when relief scores tie', () => 
   w.bases = { [dest.id]: dest }
   for (const id of ['first', 'second', 'third'])
     w.bases[id] = { ...source, id }
-  const quote = vi.spyOn(haul, 'cargoRoute').mockReturnValue(undefined)
+  const quote = vi.spyOn(haul, 'cargoRoute').mockReturnValue(null)
   resupply(w, dest)
   expect(quote.mock.calls.map(([, b]) => b.id)).toEqual(['first', 'second'])
 })
