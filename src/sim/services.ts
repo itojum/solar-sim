@@ -1,4 +1,4 @@
-import { learnProcedures, throughput } from './serviceMethods'
+import { learnProcedures, specialistScope, throughput } from './serviceMethods'
 import { systemScope, operatorPremium, toolsAt } from './workstations'
 import { serviceProductivity } from './serviceProductivity'
 import { localClients, remoteClients, type ClientFlow } from './clientServices'
@@ -171,7 +171,9 @@ export function prepareServices(b: Base) {
     // Above standard, networked systems support richer tasks. Older
     // systems need more staff time per ordinary visit (see visits).
     const tools = toolsAt(b, name)
-    m.quality = (1 + upgrade) * (1 + takeUp * (systemScope(tools) - 1))
+    const scopeGain = specialistScope(b, name, takeUp)
+    m.quality =
+      scopeGain * (1 + upgrade) * (1 + takeUp * (systemScope(tools) - 1))
     // Recover pay at normal staffing and the 12% spent on supplies. Goods
     // prices matter only through wages. Idle or missing staff do not count.
     // A site with no one of working age has no shifts to go by.
@@ -220,8 +222,13 @@ export function prepareServices(b: Base) {
       const availability = m.orders ? Math.min(1, m.served / m.orders) : 1
       const relative =
         (standardServicePrices[i] * cpi * (m.quality ?? 1)) / m.price
+      // More specialised uses compete for the same discretionary balance.
       bases[i] =
-        weights[i] * bases[i] * Math.sqrt(relative) * (0.5 + 0.5 * availability)
+        specialistScope(b, services[i], takeUp) *
+        weights[i] *
+        bases[i] *
+        Math.sqrt(relative) *
+        (0.5 + 0.5 * availability)
       denominator += bases[i]
     }
     for (let i = 3; i < 8; i++) {
@@ -230,7 +237,11 @@ export function prepareServices(b: Base) {
         (surplus * bases[i]) / Math.max(1e-12, denominator * m.price)
       // Increasing marginal time cost: e + e² / scale = affordable units.
       // No fixed per-person quantity ceiling, even at high real incomes.
-      const scale = pop * (i === 3 ? 1.4 : 3.8) * (m.quality ?? 1)
+      const scale =
+        pop *
+        (i === 3 ? 1.4 : 3.8) *
+        (m.quality ?? 1) *
+        specialistScope(b, services[i], takeUp)
       const extra =
         (2 * requested) / (1 + Math.sqrt(1 + (4 * requested) / scale))
       m.need += extra

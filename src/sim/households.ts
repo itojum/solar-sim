@@ -272,7 +272,10 @@ export function openResidents(b: Base, owner?: Faction) {
       // An old city holds deposits built up over decades; settlers bring
       // little more than a month's keep.
       g.savings =
-        (b.kind === 'city' ? 10 : 1) * g.population * opening * initialSavings[i]
+        (b.kind === 'city' ? 10 : 1) *
+        g.population *
+        opening *
+        initialSavings[i]
       // Mature cities carry the previous month's disposable income into order planning.
       if (b.kind === 'city') g.wages = g.population * opening * initialWages[i]
     }
@@ -458,9 +461,16 @@ export function ordersFor(
     g.leisure = i < 2 ? workerLeisure : 1
     const standardBill =
       g.population * cpi * servicePerResident * target * g.leisure
+    // Spend part of uncommitted income on advanced workplace services
+    // only when local providers have actually adopted them.
+    const access = Math.min(
+      1,
+      Math.max(0, (b.equipment?.情報通信?.procedures ?? 1) - 1),
+    )
     const services = Math.min(
       standardBill +
-        (0.68 + 0.21 * wealth) * Math.max(0, remaining - goods - standardBill),
+        (0.68 + 0.21 * wealth + 0.1 * wealth * access * (1 - gap)) *
+          Math.max(0, remaining - goods - standardBill),
       remaining - goods,
     )
     g.serviceOrder = services

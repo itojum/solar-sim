@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { learnProcedures, throughput } from './serviceMethods'
+import { learnProcedures, specialistScope, throughput } from './serviceMethods'
 import type { Base } from './types'
 it('requires funded labs, staff and power to replicate procedures', () => {
   const b = {
@@ -21,4 +21,17 @@ it('requires funded labs, staff and power to replicate procedures', () => {
   )
   b.stock.energy = 0
   expect(throughput(b, '医療')).toBe(1)
+})
+it('limits specialist bundles to qualified and solvent demand', () => {
+  const b = {
+    damage: 0,
+    stock: { energy: 1 },
+    equipment: { 情報通信: { tools: 3, procedures: 4 } },
+    academy: { education: 0.5 },
+  } as unknown as Base
+  expect(specialistScope(b, '情報通信', 0)).toBe(1)
+  expect(specialistScope(b, '情報通信', 0.5)).toBe(1.5)
+  expect(specialistScope(b, '介護', 1)).toBe(1)
+  b.academy!.education = 0
+  expect(specialistScope(b, '情報通信', 1)).toBe(1)
 })

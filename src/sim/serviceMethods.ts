@@ -38,3 +38,16 @@ export function throughput(b: Base, name: string) {
       (b.maintenancePaid ?? 1)
   )
 }
+
+// Working households can buy managed digital services and continuing
+// education. Bundle complexity is limited by local procedures and income.
+export function specialistScope(b: Base, name: string, uptake: number) {
+  if (
+    !['情報通信', '教育・職業訓練', '商業・生活支援', '金融・保険'].includes(
+      name,
+    )
+  )
+    return 1
+  const trained = Math.min(1, 2 * (b.academy?.education ?? 0))
+  return 1 + trained * uptake * (Math.sqrt(throughput(b, name)) - 1)
+}
