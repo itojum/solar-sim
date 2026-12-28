@@ -11,6 +11,7 @@ import {
 } from './index'
 import { YEAR } from './core'
 import { orbitResidents } from './bodyStats'
+import { warningTracker } from './longRunWarnings'
 import { worldCpi } from './cpi'
 import { livingStandard } from './living'
 import { recordClosing, recordSample } from '../worker/series'
@@ -131,6 +132,7 @@ export function simulate(
   const totals: Record<string, number> = {}
   const kinds = new Set<string>()
   let problems = 0
+  const tracker = warningTracker(seed, emit)
   const fresh = () => ({
     reports: 0,
     deficits: 0,
@@ -292,9 +294,12 @@ export function simulate(
   const checkEvery = 360
   for (let day = first + 1; day <= total; day++) {
     step(w)
-    if (w.accountsDay === w.day) series = recordClosing(w, series, closings)
-    observe()
     const year = elapsed(w)
+    if (w.accountsDay === w.day) {
+      series = recordClosing(w, series, closings)
+      tracker.observe(w, year)
+    }
+    observe()
     if (day % checkEvery === 0 || day === total) check(year)
     // 端数の期間も最後に出力する。
     if (
@@ -316,7 +321,8 @@ export function simulate(
       'beyondEarth.trade',
     ].filter((k) => !totals[k]),
   ]
-  emit({ type: 'summary', seed, years, problems, missing, totals })
+  const warnings = tracker.finish()
+  emit({ type: 'summary', seed, years, problems, warnings, missing, totals })
   return problems
 }
 const round = (n: number | null | undefined) =>
