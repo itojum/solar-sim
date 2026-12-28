@@ -1,4 +1,4 @@
-import { settleCash } from './business'
+import { settleCash, repayArrears } from './business'
 import { dispute } from './employment'
 import { services, type Service } from './services'
 import type { Base, Business, World } from './types'
@@ -256,4 +256,34 @@ export function closeServicePlots(w: World) {
         }
     }
   }
+}
+
+// A troubled operator may lose its stake through the regular branch review.
+// Do not wind up a profitable neighbour, or use its payroll to repay another
+// employer's debt. If the entire site is in distress, review it as usual.
+export function separateWorkout(b: Base, name: string, x: Business) {
+  const p = b.plots?.[name]
+  if (!p || p.item !== -1 || p.lots.length < 2) return false
+  const lots: Operator[] = p.lots
+  if (
+    !lots.some(
+      (l) =>
+        !l.stopped &&
+        l.employer &&
+        l.employer.profit > 0 &&
+        !l.employer.arrears,
+    )
+  )
+    return false
+  sync(lots, x)
+  x.reserves = x.arrears = x.delinquent = 0
+  for (const l of lots) {
+    const e = l.employer!
+    repayArrears(b, e)
+    x.reserves += e.reserves
+    x.arrears += e.arrears ?? 0
+    x.delinquent = Math.max(x.delinquent, e.delinquent ?? 0)
+  }
+  x.reason = '健全な事業者の雇用を維持し、未払いを事業者別に整理'
+  return true
 }
