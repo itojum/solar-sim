@@ -331,6 +331,7 @@ export type Base = {
   waiting?: number
   liners?: import('./emigration').Line
   buildMethod?: number
+  kilnMonths?: number
   // Building material brought by the settlers. Theirs to use, never for sale.
   kit?: number
   recoveryDividends?: RecoveryShare[]

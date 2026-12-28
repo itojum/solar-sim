@@ -28,6 +28,10 @@ it('keeps a working kiln when cheap sintering would breach the power reserve, an
   expect(b.buildMethod).toBe(1)
   free[2] = 200
   chooseBuildMethod(b, f, free)
+  expect(b.buildMethod).toBe(1)
+  chooseBuildMethod(b, f, free)
+  expect(b.buildMethod).toBe(1)
+  chooseBuildMethod(b, f, free)
   expect(b.buildMethod).toBe(0)
   expect(free[2]).toBe(200)
   p.stock[15] = 0

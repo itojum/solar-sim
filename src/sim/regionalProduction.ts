@@ -446,6 +446,7 @@ export function distributeProduction(d: District) {
       b.cycles.fertilizer = m.cycles.fertilizer
     }
     b.buildMethod = m.buildMethod
+    b.kilnMonths = m.kilnMonths
     q.glassBoards=p.glassBoards
   }
 }

@@ -590,7 +590,13 @@ export function chooseBuildMethod(b: Base, f: Faction, exposed?: number[]) {
       exposed,
     )
   let best = now
-  let gain = Math.max(0, value(now) * 1.1)
+  const current = value(now)
+  if (b.kilnMonths) {
+    b.kilnMonths--
+    // Finish the quoted run unless the incumbent can no longer produce.
+    if (current > 0) return
+  }
+  let gain = Math.max(0, current * 1.1)
   for (let k = 0; k < buildMethods.length; k++) {
     if (k === now || buildMethods[k].level > tech.terraform) continue
     const net = value(k)
@@ -599,6 +605,7 @@ export function chooseBuildMethod(b: Base, f: Faction, exposed?: number[]) {
       best = k
     }
   }
+  if (b.buildMethod !== undefined && best !== now) b.kilnMonths = 2
   b.buildMethod = best
 }
 const generations = Array.from({ length: maxEfficiency + 1 }, (_, level) =>
@@ -771,7 +778,10 @@ export function regionalCapacity(d: District, f: Faction) {
           largest[i] = n
           if (b.equipment?.[name]) market.equipment![name] = b.equipment[name]
           else delete market.equipment![name]
-          if (i === material) market.buildMethod = b.buildMethod
+          if (i === material) {
+            market.buildMethod = b.buildMethod
+            market.kilnMonths = b.kilnMonths
+          }
         }
       }
     }

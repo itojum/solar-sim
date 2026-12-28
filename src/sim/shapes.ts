@@ -245,6 +245,7 @@ export function layOutBase(x: Base): Base {
     waiting: x.waiting,
     liners: x.liners,
     buildMethod: x.buildMethod,
+    kilnMonths: x.kilnMonths,
     kit: x.kit,
     recoveryDividends: x.recoveryDividends,
     fundDividends: x.fundDividends,
