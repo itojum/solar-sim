@@ -535,11 +535,13 @@ export function requestFreighter(
           loadRatio(size, old) <= 1 + 1e-10
         ) h = old
       }
-      const delivery = h && ferry(w, b, port, h, stress)
-      if (delivery) {
-        if (incoming) trackHull(incoming, delivery, w.day)
-        b.parked.splice(b.parked.indexOf(h), 1)
-        return committed()
+      if (h) {
+        const delivery = ferry(w, b, port, h, stress)
+        if (delivery) {
+          if (incoming) trackHull(incoming, delivery, w.day)
+          b.parked.splice(b.parked.indexOf(h), 1)
+          return committed()
+        }
       }
     }
     if (startBuild(w, b, port, size, stress, minimumDV, gain))
