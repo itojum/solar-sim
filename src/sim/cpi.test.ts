@@ -90,20 +90,26 @@ it('updates future quotes independently without clamping realised inflation', ()
 
 it('allows local supply shocks to move CPI in opposite directions at the same closing', () => {
   const w = createWorld(2026)
-  // Use the two 60% capitals so a local 40% shock still moves the
-  // national basket by more than 20%.
+  // Each capital contributes its own expenditure share to national CPI.
   const [a, b] = [w.bases.b8, w.bases.b9]
   const changes = [a, b].map((site, i) => {
     const country = w.factions[site.ownerId]
     const before = country.accounts!.cpi!
+    const share =
+      (site.accounts!.cpi! * site.population) /
+      (before * country.accounts!.residents!)
     renewPrices(country, 0.04)
     site.plant!.price = site.plant!.price.map(
       (price) => price * (i ? 0.6 : 1.4),
     )
-    return () => country.accounts!.cpi! / before
+    return () => {
+      const ratio = country.accounts!.cpi! / before
+      expect(ratio).toBeCloseTo(1 + (i ? -0.4 : 0.4) * share, 8)
+      return ratio
+    }
   })
   closeAccounts(w)
-  expect(changes[0]()).toBeGreaterThan(1.2)
+  expect(changes[0]()).toBeGreaterThan(1)
   expect(changes[1]()).toBeLessThan(0.8)
 })
 

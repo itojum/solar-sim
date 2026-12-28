@@ -29,6 +29,8 @@ export const populationShares = {
   4: [35, 30, 20, 15],
   5: [30, 25, 20, 15, 10],
   6: [25, 20, 18, 15, 12, 10],
+  // Pacific catchments, ordered by founding slot, not size.
+  7: [8, 6, 6, 3, 32, 32, 13],
 } as const
 
 export const regions = {
@@ -395,7 +397,7 @@ export const regions = {
   },
   中国: {
     color: '#ff767e',
-    millions: 1720,
+    millions: 1145,
     tools: [4, 3, 2],
     opening: [['shipbuilding', 'navigation', 'terraform'], 'energy', 3],
     cities: [
@@ -444,7 +446,7 @@ export const regions = {
   },
   日本: {
     color: '#e996e4',
-    millions: 150,
+    millions: 725,
     tools: [3, 5, 4],
     opening: [['automation', 'life', 'energy'], 'shipbuilding', 5],
     cities: [
@@ -459,6 +461,39 @@ export const regions = {
         coordinates: [34.7, 135.5],
         specialty: 'water',
         focus: '化学薬品',
+      },
+      {
+        name: 'ソウル',
+        coordinates: [37.57, 126.98],
+        specialty: 'energy',
+        focus: '電子部品',
+      },
+      {
+        name: '台北',
+        coordinates: [25.03, 121.56],
+        specialty: 'energy',
+        focus: '半導体',
+      },
+      {
+        name: 'ジャカルタ',
+        coordinates: [-6.21, 106.85],
+        officeTools: 3,
+        specialty: 'fuel',
+        focus: '加工食品',
+      },
+      {
+        name: 'バンコク',
+        coordinates: [13.76, 100.5],
+        officeTools: 4,
+        specialty: 'food',
+        focus: '化学薬品',
+      },
+      {
+        name: 'マニラ',
+        coordinates: [14.6, 120.98],
+        officeTools: 3,
+        specialty: 'water',
+        focus: '電子部品',
       },
     ],
     settlements: [
@@ -525,14 +560,14 @@ export function regionOf(f: { region?: RegionId }): Region | undefined {
 // jointly with installed tools, not estimates of observed exchange rates.
 // Market clearing and contract renewals determine subsequent local prices.
 export const openingQuotes: Record<RegionId, number> = {
-  北アメリカ: 1.2,
+  北アメリカ: 1.25,
   南アメリカ: 0.95,
-  ヨーロッパ: 1.1,
+  ヨーロッパ: 1.03,
   中東: 1.22,
-  アフリカ: 0.6,
-  インド: 0.52,
+  アフリカ: 0.54,
+  インド: 0.5,
   ロシア: 1,
-  中国: 0.7,
-  日本: 0.72,
-  オセアニア: 1.32,
+  中国: 0.9,
+  日本: 1.04,
+  オセアニア: 1.28,
 }

@@ -27,7 +27,8 @@ function show(save: Save, nav: Navigation) {
 it('links the country and body breakdowns to one market with a separate chart and back navigation', () => {
   const world = createWorld(2026)
   const japan = Object.values(world.factions).find((f) => f.name === '日本')!
-  const [a, b] = surfaceStores(world, japan.id, 'earth')
+  const [a, b, ...others] = surfaceStores(world, japan.id, 'earth')
+  for (const site of others) site.stock.water = 1
   a.stock.water = 100
   b.stock.water = 45
   const quantity = (n: number) => products.map((_, i) => (i === 0 ? n : 0))
@@ -69,7 +70,7 @@ it('links the country and body breakdowns to one market with a separate chart an
   const html = show(save, detail)
   expect(html).toContain('地上の共有在庫と取引')
   expect(html).toContain(
-    '<td>145</td><td>0</td><td>80</td><td>50</td><td>0</td><td>70</td><td>50</td>',
+    '<td>150</td><td>0</td><td>80</td><td>50</td><td>0</td><td>70</td><td>50</td>',
   )
   expect(html).toContain(a.name)
   expect(html).toContain(b.name)
