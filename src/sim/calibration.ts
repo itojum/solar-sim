@@ -97,7 +97,7 @@ export function calibrateOpening(w: World, coldStep?: (w: World) => void) {
       }
     }
     updateMarkets(sim)
-    productionMonth(sim)
+    productionMonth(sim, 1, true)
     for (const b of sites) if (b.plant) captureInputs(b.plant)
     commerce(sim)
     closeAccounts(sim)

@@ -4,17 +4,30 @@ import { toolsAt } from './workstations'
 
 // A common technical constraint (transferability of verified workflows)
 // and sector-specific difficulties. Separate stream, no effect on world RNG.
-export function researchLandscape(seed: number, sectors: readonly string[]) {
+export function researchLandscape(
+  seed: number,
+  sectors: readonly string[],
+  rehearsal = false,
+) {
   const stream = { rngState: seed ^ 0x9e3779b9 }
   const common = roll(stream)
   return Object.fromEntries(
     sectors.map((name) => {
       const transfer = 0.8 * common + 0.2 * roll(stream)
+      // Keep the opening valuation on the historical technology assumptions.
+      if (rehearsal)
+        return [
+          name,
+          {
+            speed: 0.0005 + 0.005 * transfer ** 2,
+            limit: 8 * 2 ** (4 * transfer),
+          },
+        ]
       return [
         name,
         {
-          speed: 0.00165 + 0.00385 * transfer ** 2,
-          limit: 20 * 2 ** (2.75 * transfer),
+          speed: 0.00135 + 0.0018 * transfer ** 2,
+          limit: 14 * 2 ** (1.8 * transfer),
         },
       ]
     }),

@@ -431,10 +431,10 @@ function accumulate(
     row.last = day
   }
 }
-export function productionMonth(w: World, cycle = 1) {
-  withLoanIndex(() => produce(w, cycle), w)
+export function productionMonth(w: World, cycle = 1, rehearsal = false) {
+  withLoanIndex(() => produce(w, cycle, rehearsal), w)
 }
-function produce(w: World, cycle: number) {
+function produce(w: World, cycle: number, rehearsal: boolean) {
   fundAcademies(w)
   const rivals: Record<string, number> = {}
   const active: Base[] = []
@@ -575,7 +575,7 @@ function produce(w: World, cycle: number) {
     }
   })
   if (w.orbitalDepots) closeOrbitOrders(w)
-  const fields = researchLandscape(w.seed, sectors)
+  const fields = researchLandscape(w.seed, sectors, rehearsal)
   for (const b of active) {
     const owner = w.factions[b.ownerId]
     reviewServices(b, true, fields)
