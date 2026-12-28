@@ -1,3 +1,4 @@
+import { orbitWage as wages } from './orbitalIndustry'
 import { systemOf } from '../orbit/kepler'
 import { empty, record, resources } from './core'
 import { localTech } from './localTech'
@@ -14,6 +15,10 @@ import { canExport } from './stability'
 import type { Base, World, Goods } from './types'
 
 export type ColonyBook = {
+  lastTrial?: number
+  trials?: number
+  labFees?: number
+  trialNet?: number
   since: number
   modules: number
   residents: number
@@ -45,9 +50,6 @@ function forecast(p: Base) {
   // Estimate one module conservatively at steady thermal efficiency.
   const saved = Math.min(p.grid.fuel, Math.min(1.4, 1 / p.grid.au ** 2)) * 30
   return saved * price(p, 4) * 0.65
-}
-function wages(p: Base) {
-  return Math.max(0.3, 1.3 * (p.labor?.reference ?? 0.15))
 }
 function monthly(p: Base, people: number) {
   return (
@@ -177,7 +179,8 @@ function operate(w: World, d: OrbitalDepot) {
     a.sales += fee
   }
 
-  a.lastMargin = active ? fee - monthly(p, old) : 0
+  a.lastMargin = active ? fee + (a.trialNet ?? 0) - monthly(p, old) : 0
+  a.trialNet = 0
   a.surplus = old && a.lastMargin > 0 ? a.surplus + a.lastMargin : 0
   const viable =
     active && buyer && !h?.arrears && forecast(p) > monthly(p, complement)

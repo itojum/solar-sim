@@ -14,6 +14,8 @@ export function orbitStats(w) {
     freightFuel: 0,
     hullMetal: 0,
     liftFuel: 0,
+    trials: 0,
+    labFeesCr: 0,
     salesCr: 0,
     outlayCr: 0,
     arrearsCr: 0,
@@ -35,6 +37,8 @@ export function orbitStats(w) {
     s.freightFuel += link?.freightFuel ?? 0
     s.hullMetal += link?.hullMetal ?? 0
     s.liftFuel += a.propellant
+    s.trials += a.trials ?? 0
+    s.labFeesCr += (a.labFees ?? 0) * cr
     s.salesCr += a.sales * cr
     s.outlayCr += a.outlay * cr
     s.arrearsCr += (d.habitat?.arrears ?? 0) * cr
