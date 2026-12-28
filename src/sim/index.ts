@@ -1,67 +1,67 @@
-import { closeCycles } from "./cycle";
-import { orbitalMetrology } from "./orbitalIndustry";
-import { planColonies } from "./orbitalColony";
-import { advanceOrbitalDepots } from "./orbitalDepot";
-import { redistributeEmptyGroups } from "./households";
-import { installOpeningTools } from "./methods";
-import { closeIncomeAccounts } from "./incomeAssets";
-import { closeOccupations } from "./occupations";
-import { planOffice } from "./merchantOffice";
-import { groundArrivals } from "./ground";
-import { reviewContracts } from "./companyContracts";
-import { closeCompanies } from "./companies";
-import { closePlots } from "./plots";
-import { baseIndex } from "./baseIndex";
-import { reviewCycle, reviewNow } from "./rotation";
-import { withShipIds } from "./shipIds";
-import { buyForExport } from "./warehouse";
-import { surveyExports } from "./exports";
-import { openDeposits } from "./ore";
-import { auditBudgets } from "./nationalAccounts";
-import { creditMonth } from "./credit";
-import { captureInputs } from "./quality";
-import { migrate } from "./migration";
-import { serveStations } from "./station";
-import { demographicMonth } from "./demography";
-import names from "../data/civilizations.json";
-import { stepsPerTier } from "../data/technology";
-import { initKnowledge, researchCapacity, selectProject } from "./technology";
-import { observeEconomy, traceMovement } from "./observation";
-import { reviewRecovery } from "./industrialPolicy";
+import { closeCycles } from './cycle'
+import {orbitalMetrology} from './orbitalIndustry'
+import { planColonies } from './orbitalColony'
+import { advanceOrbitalDepots } from './orbitalDepot'
+import { redistributeEmptyGroups } from './households'
+import { installOpeningTools } from './methods'
+import { closeIncomeAccounts } from './incomeAssets'
+import { closeOccupations } from './occupations'
+import { planOffice } from './merchantOffice'
+import { groundArrivals } from './ground'
+import { reviewContracts } from './companyContracts'
+import { closeCompanies } from './companies'
+import { closePlots } from './plots'
+import { baseIndex } from './baseIndex'
+import { reviewCycle, reviewNow } from './rotation'
+import { withShipIds } from './shipIds'
+import { buyForExport } from './warehouse'
+import { surveyExports } from './exports'
+import { openDeposits } from './ore'
+import { auditBudgets } from './nationalAccounts'
+import { creditMonth } from './credit'
+import { captureInputs } from './quality'
+import { migrate } from './migration'
+import { serveStations } from './station'
+import { demographicMonth } from './demography'
+import names from '../data/civilizations.json'
+import { stepsPerTier } from '../data/technology'
+import { initKnowledge, researchCapacity, selectProject } from './technology'
+import { observeEconomy, traceMovement } from './observation'
+import { reviewRecovery } from './industrialPolicy'
 import {
   dissolveStates,
   updateBilateralTrade,
   reviewSovereignty,
-} from "./sovereignty";
-import { seedFreighters, advanceYards } from "./shipyard";
-import { calibrateOpening } from "./calibration";
-import { initializeAccounts, productionMonth, closeAccounts } from "./accounts";
-import { closeBudget } from "./budget";
-import { reviewPolicies, tradeCalendar, withTariffBook } from "./tariff";
-import { reviewClosures } from "./business";
-import { commerce } from "./commerce";
-import { updateMarkets } from "./market";
-import { checkVoyages } from "./voyage";
-import { updateColony } from "./stability";
-import type { Base, World } from "./types";
+} from './sovereignty'
+import { seedFreighters, advanceYards } from './shipyard'
+import { calibrateOpening } from './calibration'
+import { initializeAccounts, productionMonth, closeAccounts } from './accounts'
+import { closeBudget } from './budget'
+import { reviewPolicies, tradeCalendar, withTariffBook } from './tariff'
+import { reviewClosures } from './business'
+import { commerce } from './commerce'
+import { updateMarkets } from './market'
+import { checkVoyages } from './voyage'
+import { updateColony } from './stability'
+import type { Base, World } from './types'
 import {
   populationShares,
   regions,
   type City,
   type RegionId,
-} from "../data/regions";
-import { addPerson, newFaction, roles, START_DAY, record, pick } from "./core";
-import { found, economy, refresh, upgrade, research } from "./economy";
-import { arrivals, expand, resupply } from "./logistics";
-import { advanceTravel, scheduleTravel } from "./travel";
-import { emigrate } from "./emigration";
-import { exchange } from "./trade";
-import { conflicts, diplomacy, generations, secede } from "./politics";
-import { reviewFrontier } from "./frontier";
-import { institutions } from "./institutions";
-export * from "./types";
-export { stats } from "./economy";
-export { intervene } from "./commands";
+} from '../data/regions'
+import { addPerson, newFaction, roles, START_DAY, record, pick } from './core'
+import { found, economy, refresh, upgrade, research } from './economy'
+import { arrivals, expand, resupply } from './logistics'
+import { advanceTravel, scheduleTravel } from './travel'
+import { emigrate } from './emigration'
+import { exchange } from './trade'
+import { conflicts, diplomacy, generations, secede } from './politics'
+import { reviewFrontier } from './frontier'
+import { institutions } from './institutions'
+export * from './types'
+export { stats } from './economy'
+export { intervene } from './commands'
 export {
   resources,
   techs,
@@ -72,14 +72,14 @@ export {
   dvLimit,
   START_DAY,
   relationKey,
-} from "./core";
+} from './core'
 
 export function createWorld(seed: number, randomNations = false) {
-  return initialize(seed, false, randomNations);
+  return initialize(seed, false, randomNations)
 }
 // Cold fixtures exercise first hiring, construction and settlement in isolation.
 export function coldWorld(seed: number) {
-  return initialize(seed, true);
+  return initialize(seed, true)
 }
 function initialize(seed: number, cold: boolean, randomNations = false): World {
   const w: World = {
@@ -106,176 +106,172 @@ function initialize(seed: number, cold: boolean, randomNations = false): World {
     cargoBooks: true,
     pantries: true,
     extraction: openDeposits(),
-  };
-  const ids = Object.keys(regions) as RegionId[];
+  }
+  const ids = Object.keys(regions) as RegionId[]
   const roots = [...names.roots],
-    openings = [...ids];
+    openings = [...ids]
   function draw<T>(pool: T[]) {
-    const item = pick(w, pool);
-    pool.splice(pool.indexOf(item), 1);
-    return item;
+    const item = pick(w, pool)
+    pool.splice(pool.indexOf(item), 1)
+    return item
   }
   const countries = ids.map((region, i) => {
-    const name = randomNations ? draw(roots) + pick(w, names.suffixes) : region;
+    const name = randomNations ? draw(roots) + pick(w, names.suffixes) : region
     const [installed, field, studies] =
-      regions[randomNations ? draw(openings) : region].opening;
-    const f = newFaction(w, name, "b" + i, regions[region].color);
-    f.region = region;
-    for (const design of installed) f.tech[design] = 2;
-    initKnowledge(f).count[field] += studies;
-    addPerson(w, f, pick(w, roles.slice(0, 3)));
-    return f;
-  });
+      regions[randomNations ? draw(openings) : region].opening
+    const f = newFaction(w, name, 'b' + i, regions[region].color)
+    f.region = region
+    for (const design of installed) f.tech[design] = 2
+    initKnowledge(f).count[field] += studies
+    addPerson(w, f, pick(w, roles.slice(0, 3)))
+    return f
+  })
   // Capitals first. Reverse the second pass so each nation has both
   // industrial portfolios (registerFactories uses the site's parity).
-  const reverse = [...countries].reverse();
-  const slots = Math.max(...Object.values(regions).map((r) => r.cities.length));
+  const reverse = [...countries].reverse()
+  const slots = Math.max(...Object.values(regions).map((r) => r.cities.length))
   for (let slot = 0; slot < slots; slot++) {
     for (const f of slot === 1 ? reverse : countries) {
-      const region = regions[f.region!];
-      const city: City | undefined = region.cities[slot];
-      if (!city) continue;
-      const percent = populationShares[region.cities.length][slot];
-      const population = region.millions * percent * 10_000;
-      const b = found(w, f, "city", "earth", city, population);
+      const region = regions[f.region!]
+      const city: City | undefined = region.cities[slot]
+      if (!city) continue
+      const percent = populationShares[region.cities.length][slot]
+      const population = region.millions * percent * 10_000
+      const b = found(w, f, 'city', 'earth', city, population)
       if (!randomNations && !cold) {
-        const [machines, offices, farm] = region.tools;
-        installOpeningTools(b, f, [
-          machines,
-          city.officeTools ?? offices,
-          farm,
-        ]);
+        const [machines, offices, farm] = region.tools
+        installOpeningTools(b, f, [machines, city.officeTools ?? offices, farm])
       }
     }
   }
   const station = found(
     w,
     w.factions.f0,
-    "station",
-    "earth",
-    "アーク軌道ステーション",
+    'station',
+    'earth',
+    'アーク軌道ステーション',
     12,
-  );
+  )
   record(
     w,
-    "start",
-    "地球上に" + countries.length + "の地域国家が共存。総人口は82億人",
+    'start',
+    '地球上に' + countries.length + 'の地域国家が共存。総人口は82億人',
     Object.keys(w.factions),
-    "earth",
-  );
+    'earth',
+  )
   record(
     w,
-    "development",
-    station.name + "に12人が着任",
-    ["f0", station.id],
-    "earth",
-  );
-  record(w, "start", "各勢力が太陽系の開拓に向けて研究を開始", [], "earth");
-  updateMarkets(w);
-  initializeAccounts(w);
-  reviewPolicies(w);
-  seedFreighters(w);
+    'development',
+    station.name + 'に12人が着任',
+    ['f0', station.id],
+    'earth',
+  )
+  record(w, 'start', '各勢力が太陽系の開拓に向けて研究を開始', [], 'earth')
+  updateMarkets(w)
+  initializeAccounts(w)
+  reviewPolicies(w)
+  seedFreighters(w)
   for (const f of Object.values(w.factions)) {
-    const homes = Object.values(w.bases).filter((b) => b.ownerId === f.id);
-    researchCapacity(f, homes);
-    f.project = selectProject(w, f, homes);
+    const homes = Object.values(w.bases).filter((b) => b.ownerId === f.id)
+    researchCapacity(f, homes)
+    f.project = selectProject(w, f, homes)
   }
-  calibrateOpening(w, cold ? step : undefined);
-  for (const b of Object.values(w.bases)) closeOccupations(b);
-  closeIncomeAccounts(w);
-  return w;
+  calibrateOpening(w, cold ? step : undefined)
+  for (const b of Object.values(w.bases)) closeOccupations(b)
+  closeIncomeAccounts(w)
+  return w
 }
 
 // Advance by exactly one day. Stagger monthly planning across a 30-day cycle.
 // IDs are serial and never reassigned, so serialization preserves each AI's phase.
 export function step(w: World) {
-  w.day++;
-  if (w.orbitalDepots) advanceOrbitalDepots(w);
-  const slot = (w.day - START_DAY) % 30;
-  tradeCalendar(w);
-  groundArrivals(w);
-  reviewClosures(w);
-  const yards: Base[] = [];
-  const bases = baseIndex(w).all;
+  w.day++
+  if (w.orbitalDepots) advanceOrbitalDepots(w)
+  const slot = (w.day - START_DAY) % 30
+  tradeCalendar(w)
+  groundArrivals(w)
+  reviewClosures(w)
+  const yards: Base[] = []
+  const bases = baseIndex(w).all
   for (const b of bases) {
     const emergency = economy(
       b,
       w.day,
       w.wars.length > 0 && w.wars.some((war) => war.targetId === b.id),
-    );
-    if (slot && emergency) refresh(b, w.factions[b.ownerId]);
-    if (b.shipOrders?.length) yards.push(b);
+    )
+    if (slot && emergency) refresh(b, w.factions[b.ownerId])
+    if (b.shipOrders?.length) yards.push(b)
   }
-  if (yards.length) advanceYards(w, yards);
-  withShipIds(w, () => finishDay(w, slot, reviewCycle(bases.length)), slot);
+  if (yards.length) advanceYards(w, yards)
+  withShipIds(w, () => finishDay(w, slot, reviewCycle(bases.length)), slot)
 }
 
 function finishDay(w: World, slot: number, cycle: number) {
-  const { ports, passengers } = checkVoyages(w);
-  arrivals(w, ports);
-  advanceTravel(w, passengers);
+  const { ports, passengers } = checkVoyages(w)
+  arrivals(w, ports)
+  advanceTravel(w, passengers)
   if (!slot) {
-    updateMarkets(w);
-    for (const b of baseIndex(w).all) planOffice(b, w.day);
-    productionMonth(w, cycle);
+    updateMarkets(w)
+    for (const b of baseIndex(w).all) planOffice(b, w.day)
+    productionMonth(w, cycle)
     for (const id in w.bases) {
-      const b = w.bases[id];
-      institutions(w, b, w.factions[b.ownerId]);
-      if (b.orbitalLink?.crew) orbitalMetrology(w, b);
-      if (b.plant) captureInputs(b.plant);
+      const b = w.bases[id]
+      institutions(w, b, w.factions[b.ownerId])
+      if (b.orbitalLink?.crew) orbitalMetrology(w,b)
+      if (b.plant) captureInputs(b.plant)
     }
     withTariffBook(w, () => {
-      const orders = commerce(w, cycle);
-      surveyExports(w, orders);
-      buyForExport(w);
-    });
-    updateBilateralTrade(w);
-    closeAccounts(w);
-    closeBudget(w);
-    auditBudgets(w);
-    creditMonth(w);
-    closePlots(w);
-    closeCompanies(w);
-    closeCycles(w);
-    if (w.companyPriority || w.priority) reviewContracts(w);
+      const orders = commerce(w, cycle)
+      surveyExports(w, orders)
+      buyForExport(w)
+    })
+    updateBilateralTrade(w)
+    closeAccounts(w)
+    closeBudget(w)
+    auditBudgets(w)
+    creditMonth(w)
+    closePlots(w)
+    closeCompanies(w)
+    closeCycles(w)
+    if (w.companyPriority || w.priority) reviewContracts(w)
     for (const b of baseIndex(w).all)
-      if (b.households) redistributeEmptyGroups(b.households, true);
-    closeIncomeAccounts(w);
-    migrate(w);
-    serveStations(w);
-    planColonies(w);
-    for (const b of baseIndex(w).all) demographicMonth(b);
-    observeEconomy(w);
-    reviewPolicies(w);
-    conflicts(w);
-    reviewSovereignty(w);
-    dissolveStates(w);
-    generations(w);
+      if (b.households) redistributeEmptyGroups(b.households, true)
+    closeIncomeAccounts(w)
+    migrate(w)
+    serveStations(w)
+    planColonies(w)
+    for (const b of baseIndex(w).all) demographicMonth(b)
+    observeEconomy(w)
+    reviewPolicies(w)
+    conflicts(w)
+    reviewSovereignty(w)
+    dissolveStates(w)
+    generations(w)
   }
   // Freeze the planning boundary so a same-day secession cannot take
   // another turn. Serial IDs are contiguous and never deleted.
-  let limit = slot;
-  while (w.factions["f" + limit]) limit += 30;
+  let limit = slot
+  while (w.factions['f' + limit]) limit += 30
   for (let i = slot; i < limit; i += 30) {
-    const id = "f" + i;
-    const f = w.factions[id];
-    if (f.mergedInto) continue;
-    const homes = baseIndex(w).byOwner.get(id) ?? [];
-    reviewRecovery(w, f, homes);
-    research(w, f, homes);
-    reviewFrontier(w, f, homes);
+    const id = 'f' + i
+    const f = w.factions[id]
+    if (f.mergedInto) continue
+    const homes = baseIndex(w).byOwner.get(id) ?? []
+    reviewRecovery(w, f, homes)
+    research(w, f, homes)
+    reviewFrontier(w, f, homes)
     for (const b of homes) {
-      updateColony(w, b);
-      upgrade(w, b, f, reviewNow(b, w.day, cycle));
-      traceMovement(w, b, f);
-      secede(w, b, f);
-      resupply(w, b);
-      exchange(w, b);
+      updateColony(w, b)
+      upgrade(w, b, f, reviewNow(b, w.day, cycle))
+      traceMovement(w, b, f)
+      secede(w, b, f)
+      resupply(w, b)
+      exchange(w, b)
     }
-    const current = homes.filter((b) => b.ownerId === id);
-    expand(w, f, current);
-    diplomacy(w, f, current);
-    scheduleTravel(w, f, current);
-    emigrate(w, f, current);
+    const current = homes.filter((b) => b.ownerId === id)
+    expand(w, f, current)
+    diplomacy(w, f, current)
+    scheduleTravel(w, f, current)
+    emigrate(w, f, current)
   }
 }
