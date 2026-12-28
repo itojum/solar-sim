@@ -113,6 +113,7 @@ type Branches = {
   read: number
   sites: Map<string, Loan[]>
   merchants: Map<string, Loan>
+  cargo: Map<string, Map<string, Loan>>
 }
 let branches: Map<Bank, Branches> | undefined
 let payments: ReturnType<typeof paymentPlan> | undefined
@@ -135,7 +136,12 @@ function loanIndex(bank: Bank) {
   if (!branches || book.length <= 24) return
   let index = branches.get(bank)
   if (!index) {
-    index = { read: 0, sites: new Map(), merchants: new Map() }
+    index = {
+      read: 0,
+      sites: new Map(),
+      merchants: new Map(),
+      cargo: new Map(),
+    }
     branches.set(bank, index)
   }
   while (index.read < book.length) {
@@ -146,6 +152,11 @@ function loanIndex(bank: Bank) {
     // Preserve the first matching line, including a zero principal.
     if (loan.merchant !== undefined && !index.merchants.has(loan.base))
       index.merchants.set(loan.base, loan)
+    if (loan.cargo && !loan.pit) {
+      let firms = index.cargo.get(loan.base)
+      if (!firms) index.cargo.set(loan.base, (firms = new Map()))
+      if (!firms.has(loan.name)) firms.set(loan.name, loan)
+    }
   }
   return index
 }
@@ -1192,8 +1203,11 @@ function commitExpansion(w: World, project: Proposal, sponsor?: Saver) {
 
 // One running loan per borrower at a site. New instalments add to it.
 function advance(f: Faction, find: (l: Loan) => boolean, fresh: Loan) {
-  const bank = f.bank!,
-    old = localLoans(bank, fresh.base).find(find)
+  return draw(f, localLoans(f.bank!, fresh.base).find(find), fresh)
+}
+
+function draw(f: Faction, old: Loan | undefined, fresh: Loan) {
+  const bank = f.bank!
   lend(f, fresh.balance)
   if (!old) {
     bank.book.push(fresh)
@@ -1671,8 +1685,11 @@ export function fundUntilPayment(b: Base, f: Faction) {
 }
 
 // A small or unindexed loan book includes other ports' contracts.
-function ownCargo(b: Base, name: string) {
-  return (l: Loan) => !!l.cargo && !l.pit && l.base === b.id && l.name === name
+function cargoLoan(bank: Bank, b: Base, name: string) {
+  const index = loanIndex(bank)
+  if (index) return index.cargo.get(b.id)?.get(name)
+  for (const l of bank.book)
+    if (l.cargo && !l.pit && l.base === b.id && l.name === name) return l
 }
 
 export function advanceCargo(
@@ -1687,8 +1704,7 @@ export function advanceCargo(
   if (!bank) return
   const { limit, available } = collateral(b, name, bank.rate)
   if (!(limit > 0) && !x.advanced) return
-  const mine = ownCargo(b, name)
-  const old = localLoans(bank, b.id).find(mine)
+  const old = cargoLoan(bank, b, name)
   let balance = old?.balance ?? 0
   if (old && balance > limit) {
     // Recover excess principal only after current and overdue wages.
@@ -1738,7 +1754,7 @@ export function advanceCargo(
     )
     if (need > Math.max(0, amount) + 1e-9) audit?.shortage(b, name)
     if (amount > 0) {
-      const loan = advance(f, mine, {
+      const loan = draw(f, old, {
         ...contract(b, bank, name, amount),
         cargo: true,
       })
@@ -1767,7 +1783,7 @@ export function settleEstate(
     x.wageClaim = left > 1e-9 ? left : undefined
   }
   const bank = f.bank
-  const loan = bank?.book.find(ownCargo(b, name))
+  const loan = bank && cargoLoan(bank, b, name)
   const debt = loan ? Math.min(amount - wages, loan.balance) : 0
   if (loan && debt > 0) {
     loan.balance -= debt
@@ -1799,7 +1815,7 @@ export function repayCargo(
     !(cash.reserves > 0)
   )
     return
-  const loan = localLoans(bank, b.id).find(ownCargo(b, name))
+  const loan = cargoLoan(bank, b, name)
   if (!loan) return
   const paid = Math.min(received, loan.balance, cash.reserves)
   cash.reserves -= paid

@@ -30,8 +30,11 @@ export const farmTools = [
 export type ToolLevel = 0 | 1 | 2 | 3 | 4 | 5
 const farmOutput = [0.16, 0.19, 1, 2, 4, 8]
 const output = [0.25, 0.5, 1, 1.5, 2.5, 4]
-export function toolsAt(b: Base, name: string) {
-  const level = b.equipment?.[name]?.tools
+export function toolsAt(
+  b: Base,
+  name: string,
+  level: ToolLevel | null | undefined = b.equipment?.[name]?.tools,
+) {
   if (level == null) return 1
   const potential = name === '農場' ? farmOutput[level] : output[level]
   // Loss of power can disable advanced functions, never upgrade hand tools.
@@ -65,9 +68,14 @@ export function farmLaborRatio(level: ToolLevel) {
 
 // Only the operator's share of extra output commands a wage premium.
 // As controls take over, the same equipment serves more automated tasks.
-export function operatorPremium(b: Base, name: string, scope: number) {
+export function operatorPremium(
+  b: Base,
+  name: string,
+  scope: number,
+  automation = b.equipment?.[name]?.levels.automation ?? 1,
+) {
   if (scope <= 1) return scope
-  const grade = efficiencyGrade(b.equipment?.[name]?.levels.automation ?? 1)
+  const grade = efficiencyGrade(automation)
   return grade === 1 ? scope : scope ** (1 / grade)
 }
 

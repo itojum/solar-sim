@@ -75,7 +75,9 @@ function credit(w: World, key: string, amount: number, book: Treasury) {
     book.cash += amount
     return
   }
-  const [, id, name] = key.split('/')
+  const slash = key.indexOf('/', 2)
+  const id = key.slice(2, slash),
+    name = key.slice(slash + 1)
   const b = w.bases[id]
   if (b && b.status !== 'abandoned') {
     if (key[0] === 'H') {
@@ -165,9 +167,14 @@ export function openAuction(
     advance: 0,
     stimulus: 0,
   }
-  const investors: Record<string, Claim> = {}
+  const investors = new Map<string, Claim>()
   function account(key: string) {
-    return (investors[key] ??= { held: 0, maturing: 0, coupon: 0, bid: 0 })
+    let a = investors.get(key)
+    if (!a) {
+      a = { held: 0, maturing: 0, coupon: 0, bid: 0 }
+      investors.set(key, a)
+    }
+    return a
   }
   let interest = 0
   for (const lot of opening(last, w.day)) {
@@ -281,9 +288,9 @@ export function clearAuction(
     principal: number
   }[] = []
   const overdue: Lot = { due: w.day + 30, rate: 0, claims: {} }
-  for (const key in investors) {
-    const a = investors[key],
-      i = sector(key)
+  // Keys are bank, H/... or C/... . Map preserves their first subscription order.
+  for (const [key, a] of investors) {
+    const i = sector(key)
     const buy = a.bid * fill,
       roll = a.maturing * rollover
     const pay = a.coupon * coupon,
@@ -291,9 +298,9 @@ export function clearAuction(
     const arrears =
       Math.max(0, a.coupon - pay) + Math.max(0, a.maturing - roll - redeem)
     if (buy || roll) sales.claims[key] = buy + roll
-    if (arrears > 1e-12 * Math.max(1, a.held)) overdue.claims[key] = arrears
-    const principal =
-      a.held - a.maturing + buy + roll + (overdue.claims[key] ?? 0)
+    const late = arrears > 1e-12 * Math.max(1, a.held) ? arrears : 0
+    if (late) overdue.claims[key] = late
+    const principal = a.held - a.maturing + buy + roll + late
     book.principal[i] += principal
     book.purchases[i] += buy + roll
     book.coupons[i] += pay

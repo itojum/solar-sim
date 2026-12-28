@@ -556,7 +556,7 @@ function checkSupply(w: World, supply: Supply, item: number) {
 
 // Short price ladders and small rounds dominate. Insert after equal bids,
 // preserving the same tie order as the stable sort on larger markets.
-function rankQuotes(rows: Quote[], compare: (a: Quote, b: Quote) => number) {
+function rank<T>(rows: T[], compare: (a: T, b: T) => number) {
   if (rows.length > 12) {
     rows.sort(compare)
     return
@@ -570,6 +570,10 @@ function rankQuotes(rows: Quote[], compare: (a: Quote, b: Quote) => number) {
     }
     rows[j] = q
   }
+}
+
+function byContract(a: Agreement, b: Agreement) {
+  return a.start - b.start || stable(a.from, b.from) || stable(a.to, b.to)
 }
 
 function byCost(a: Quote, b: Quote) {
@@ -597,7 +601,7 @@ function allocate(
 ) {
   const bids: Quote[] = []
   for (const o of orders)
-    if (o.choices.length > 1) rankQuotes(o.choices, byCost)
+    if (o.choices.length > 1) rank(o.choices, byCost)
   // Only orders with unexamined quotes can bid again. Compact the
   // scratch list in place, preserving tie order and the linked lots.
   let active = orders.length
@@ -617,7 +621,7 @@ function allocate(
       }
     }
     active = next
-    if (bids.length > 1) rankQuotes(bids, byReturn)
+    if (bids.length > 1) rank(bids, byReturn)
     for (const q of bids) {
       // A clearance may span several origins and destinations. No city
       // inspects the losing countries or rebuilds their price ladders.
@@ -1090,11 +1094,7 @@ export function groundMarket(
     }
 
     // Sorting only within the commodity preserves contract precedence.
-    if (due[i].length > 1)
-      due[i].sort(
-        (a, b) =>
-          a.start - b.start || stable(a.from, b.from) || stable(a.to, b.to),
-      )
+    if (due[i].length > 1) rank(due[i], byContract)
     for (const a of due[i]) {
       const from = nodes.get(a.from),
         to = nodes.get(a.to)

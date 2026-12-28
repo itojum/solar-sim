@@ -1,5 +1,5 @@
 import { clearRow } from './numericRows'
-import { workplaces } from './workplaces'
+import { operatingSites } from './workplaces'
 import { specialistShare } from './employment'
 import type { Base, World } from './types'
 
@@ -144,7 +144,7 @@ export function publicAssignments(b: Base, pay: number, defense: number) {
 // A facility's total is authoritative. Allocate whole posts in a fixed order,
 // spending each qualification only once, and keep managers inside headcount.
 function distribute(
-  b: Base,
+  level: number,
   name: string,
   count: number,
   first: number,
@@ -160,8 +160,6 @@ function distribute(
       left -= used
     }
   }
-  const level =
-    b.equipment?.[name]?.levels.automation ?? b.labor?.automation ?? 1
   take(licensed.has(name) ? professional : engineer, experts)
   take(skilled, Math.floor(operators(name, first, level) * count))
   take(manager, Math.floor(left / 40))
@@ -174,7 +172,7 @@ export function workplace(b: Base, name: string) {
   const shop = b.businesses?.[name]
   if (!shop?.workers) return out
   distribute(
-    b,
+    b.equipment?.[name]?.levels.automation ?? b.labor?.automation ?? 1,
     name,
     shop.workers,
     mainRole(name),
@@ -214,16 +212,17 @@ export function closeOccupations(b: Base) {
   const need = (i: number, n: number) => {
     o.vacancies[i] += n
   }
-  for (const { name, shop: x } of workplaces(shops)) {
+  for (const { name, shop: x, gear } of operatingSites(b)) {
     if (x.state === '閉鎖') continue
     const n = x.workers ?? 0
     wage = x.wage ?? 0
     const role = mainRole(name)
-    if (n) distribute(b, name, n, role, x.specialists ?? 0, fill)
+    const level = gear?.levels.automation ?? l.automation ?? 1
+    if (n) distribute(level, name, n, role, x.specialists ?? 0, fill)
     const open = Math.max(0, (x.openings ?? 0) - n)
     if (open)
       distribute(
-        b,
+        level,
         name,
         open,
         role,

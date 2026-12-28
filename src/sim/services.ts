@@ -99,6 +99,7 @@ function migrate(b: Base, old: string, name: Service) {
     delete shops[old]
   }
   if (gear?.[old] && !gear[name]) {
+    if (shops) invalidateWorkplaces(shops)
     gear[name] = gear[old]
     delete gear[old]
   }

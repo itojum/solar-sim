@@ -1,4 +1,4 @@
-import { workplaces } from './workplaces'
+import { operatingSites } from './workplaces'
 import { orbitalCrew } from './orbitalService'
 import type { Base, Business, World } from './types'
 import { YEAR } from './core'
@@ -52,7 +52,7 @@ export function reserveClients(
   const data = (market.情報通信.clients = blank()),
     finance = (market['金融・保険'].clients = blank()),
     research = (market['教育・職業訓練'].clients = blank())
-  for (const { name, shop: x } of workplaces(b.businesses)) {
+  for (const { name, shop: x, gear } of operatingSites(b)) {
     x.clientCost = 0
 
     if (
@@ -68,13 +68,13 @@ export function reserveClients(
       continue
     }
     const scale = Math.max(0, x.payroll ?? 0)
-    const level = b.equipment?.[name]?.levels.automation ?? 1
+    const level = gear?.levels.automation ?? 1
     const sales = Math.max(0, x.turnoverTrend ?? x.revenue ?? 0)
     const capital = x.capital
     const equipment = capital ? capital.machines + capital.digital : 0
     const assets =
       equipment + (capital?.structure ?? 0) + (capital?.transport ?? 0)
-    const tools = b.equipment?.[name]?.tools ?? 2
+    const tools = gear?.tools ?? 2
     // Subscription and technology transfer are distinct recurring services.
     // The research itself has already been paid for by the academy.
     const software =
