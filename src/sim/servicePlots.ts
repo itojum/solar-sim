@@ -1,3 +1,4 @@
+import { trackEntry } from './entry'
 import { settleCash, repayArrears } from './business'
 import { dispute } from './employment'
 import { services, type Service } from './services'
@@ -254,6 +255,7 @@ export function closeServicePlots(w: World) {
           l.made = l.sales = l.result = 0
           delete l.employer
         }
+      if (p.streak || p.track) trackEntry(p, w.day)
     }
   }
 }

@@ -76,7 +76,16 @@ export function companyRows(w: World) {
     for (const [key, n] of Object.entries(d.rights.shares)) {
       if (!key.startsWith('company/') || n <= 0) continue
       const id = key.slice(8)
-      interests.set(id, (interests.get(id) ?? 0) + n)
+      const value = d.project
+        ? (n / 100) *
+          Math.max(
+            0,
+            d.project.construction +
+              d.project.reserves -
+              (d.habitat?.arrears ?? 0),
+          )
+        : n
+      interests.set(id, (interests.get(id) ?? 0) + value)
       space.set(id, (space.get(id) ?? 0) + 1)
     }
   }
@@ -117,7 +126,14 @@ export function companyRows(w: World) {
         (stock?.transit ?? 0) +
         ((l as (Lot & { employer?: Business }) | undefined)?.employer
           ?.reserves ?? 0)
-      if (b && (b.bodyId !== 'earth' || b.kind === 'station' || b.ring))
+      if (
+        b &&
+        (b.bodyId !== 'earth' ||
+          b.kind === 'station' ||
+          b.ring ||
+          r.name === '軌道運営' ||
+          r.name === '宇宙輸送')
+      )
         offworld++
     }
     const total = markets.get(f.specialty) ?? 0
