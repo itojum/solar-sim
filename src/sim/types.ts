@@ -357,6 +357,7 @@ export type Base = {
   criticalMonths?: number
   abandonedAt?: number
   evacuationBoardings?: number
+  estate?: { owner: string; stores: Goods }
   lastAbandonment?: {
     day: number
     reason: string
