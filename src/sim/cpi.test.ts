@@ -68,11 +68,11 @@ it('restores the reference from the original seed without rewriting historical p
 it('updates future quotes independently without clamping realised inflation', () => {
   const w = createWorld(2026)
   const f = w.factions.f0
-  expect(f.priceTerms).toBeUndefined()
+  const prior = f.priceTerms!.index
   f.accounts!.cpi = 100
   renewPrices(f, 0.03)
   const start = f.priceTerms!.index
-  expect(start).toBeGreaterThan(1)
+  expect(start).toBeGreaterThan(prior)
   const review = (cpi: number, unemployment: number) => {
     const local = structuredClone(f)
     local.accounts!.cpi = cpi
@@ -120,9 +120,10 @@ it('targets 1.8 percent compounded without revaluing existing balances', () => {
 
 it('does not treat automation unemployment as a proportionate price collapse', () => {
   const f = createWorld(0).factions.f0
+  const opening = f.priceTerms!.index
   f.accounts!.cpi = 100
   renewPrices(f, 0.14)
-  expect(f.priceTerms!.index).toBeCloseTo(
+  expect(f.priceTerms!.index / opening).toBeCloseTo(
     Math.exp(((1.7 * Math.log1p(0.018) - 0.01) * 30) / 365.2425),
     12,
   )

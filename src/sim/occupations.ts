@@ -218,15 +218,21 @@ export function closeOccupations(b: Base) {
   }
   // Existing public pay covers staff seconded from administrative and site
   // contracts. It has already gone to households. Do not post it again.
-  const posts = Math.min(
-    o.employed[clerk] + o.employed[manual],
-    Math.floor(o.publicPay / Math.max(0.000001, l.reference)),
-  )
-  const military = Math.min(
-    o.employed[manual],
-    Math.floor(posts * o.defenseShare),
-  )
-  const administration = Math.min(o.employed[clerk], posts - military)
+  // Private contracts still compete for the same qualified people.
+  // Estimate secondments by the public share of the wage bill of each
+  // occupation, bounded by what the public allocation could actually pay.
+  function posts(role: number, budget: number) {
+    if (!(budget > 0)) return 0
+    const share = budget / (budget + o.wages[role])
+    return Math.floor(
+      Math.min(
+        o.employed[role] * share,
+        budget / Math.max(0.000001, l!.reference),
+      ),
+    )
+  }
+  const military = posts(manual, o.publicPay * o.defenseShare)
+  const administration = posts(clerk, o.publicPay * (1 - o.defenseShare))
   function assign(from: number, to: number, n: number) {
     if (!n) return
     const money = (o.wages[from] * n) / o.employed[from]
