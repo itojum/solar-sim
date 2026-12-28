@@ -169,6 +169,16 @@ export function depreciate(b: Base) {
     c.digital *= survival * (1 - 0.04 * wear)
     c.transport *= survival * (1 - 0.025 * wear)
     const left = c.structure + c.machines + c.digital + c.transport
+    // Closing output was produced before depreciation. Capacity weights are
+    // updated by the subsequent company close, for the next production run.
+    const plots = b.plots?.[key]
+    if (plots?.installed)
+      for (const l of plots.lots) {
+        if (!l.equipment) continue
+        const survival = before && left > 1e-10 ? left / before : 0
+        l.equipment.lines *= survival
+        l.equipment.value *= survival
+      }
     a.stock += left
     a.depreciation += before - left
     x.expansion =

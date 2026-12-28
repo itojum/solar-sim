@@ -17,10 +17,13 @@ export function CompanyPanel({
     <section aria-label="区画と専門企業">
       <h4>設備の所有と操業</h4>
       <p>
-        操業可能 {Math.round(p.active * 100)}% ・ 現地借入 {cr(p.pledged)}
+        操業可能 {Math.round(p.active * 100)}% ・ 共同借入 {cr(p.pledged)}
       </p>
       {p.lots.map((l) => {
         const f = world.companies?.[l.owner]
+        const branch = f?.branches.find(
+          (r) => r.base === b.id && r.name === name,
+        )
         return (
           <div key={l.owner}>
             <strong>
@@ -33,6 +36,17 @@ export function CompanyPanel({
               直近決算の生産 {fineAmount(l.made)} ・ 売上 {cr(l.sales)} ・ 損益{' '}
               {cr(l.result)}
             </p>
+            {branch && (
+              <p>
+                自社増設簿価 {cr(l.equipment?.value ?? 0)} ／ 運転留保{' '}
+                {cr(branch.working ?? l.employer?.reserves ?? 0)} ／ 現地借入{' '}
+                {cr(branch.finance?.balance ?? 0)} ／ 返済留保{' '}
+                {cr(branch.finance?.held ?? 0)}
+                {!!branch.finance?.missed && (
+                  <> ／ 延滞 {branch.finance.missed}四半期</>
+                )}
+              </p>
+            )}
             {p.accounts?.[l.owner] && (
               <p>
                 自社製品在庫 {fineAmount(p.accounts[l.owner].stock)}（
@@ -74,7 +88,8 @@ export function CompanyPanel({
                 )}
                 <p>
                   本社借入 {cr(f.debt ?? 0)} ／ 延滞元本 {cr(f.overdue ?? 0)} ／
-                  累計利息 {cr(f.interest ?? 0)} ／ 貸倒 {cr(f.defaulted ?? 0)}
+                  全社累計利息 {cr(f.interest ?? 0)} ／ 貸倒{' '}
+                  {cr(f.defaulted ?? 0)}
                 </p>
                 <p>
                   本社資金 {cr(f.cash)} ・ 累計投資 {cr(f.invested)} ・ 純回収{' '}

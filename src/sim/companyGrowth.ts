@@ -1,4 +1,11 @@
-import { companyCredit, drawCompany } from './credit'
+import { refreshCapacity, shareOf } from './plots'
+import type { Service } from './services'
+import {
+  companyCredit,
+  drawCompany,
+  equipmentCredit,
+  drawEquipment,
+} from './credit'
 import { companyBudget, branchLimit } from './companyCapital'
 import { START_DAY } from './core'
 import { allowed, buyPlots, note, type Company } from './companies'
@@ -173,26 +180,77 @@ function reinvest(w: World, f: Company, live: Company[], sites: Opportunity[]) {
       continue
     const lot = p.lots.find((l) => l.owner === f.id)
     if (lot) {
-      if (item < 5) continue
-      const cost = investmentPlan(b, x, item)
-      const units = installed(b) * 0.019
-      const yieldRate =
-        ((x.profit * 0.05 * lot.units) / 10 / cost) * (related ? 0.75 : 1)
+      const r = f.branches.find((t) => t.base === b.id && t.name === name)
       if (
+        !r ||
+        r.losses ||
+        r.finance ||
+        r.defaulted ||
+        lot.stopped ||
+        !(lot.result > 0) ||
+        (lot.employer?.arrears ?? x.arrears) ||
+        x.subsidy ||
+        b.damage > 0.1 ||
+        (b.maintenancePaid ?? 1) < 1
+      )
+        continue
+      // An expansion adds 5% of the original line to this operator alone.
+      const increment =
+        (extension * lot.result) / (shareOf(p, lot) * (1 + (x.expansion ?? 0)))
+      const market = b.serviceMarket?.[name as Service]
+      const office = name === 'オフィス' ? b.businessOffice : undefined
+      const service = !!(market || office)
+      let cost = 0,
+        units = 0,
+        gain = increment
+      if (service) {
+        const unmet = market
+          ? Math.max(0, market.orders - market.served) * market.price
+          : Math.max(0, office!.demand - office!.purchases)
+        gain = Math.min(gain, unmet)
+        cost = (x.capacity ?? 0) * (0.1875 + 0.125 * (x.expansion ?? 0))
+        units = cost / b.plant.price[material]
+      } else if (item >= 5) {
+        cost = investmentPlan(b, x, item)
+        units = installed(b) * 0.019
+      }
+      if (!(
         cost > 0 &&
-        cost <= available &&
-        yieldRate > best &&
+        units > 0 &&
+        gain * 120 >= cost &&
         b.plant.stock[material] >= units
-      ) {
+      ))
+        continue
+      const borrowed = Math.max(0, cost - budget)
+      if (
+        borrowed > 0 &&
+        (borrowed > 0.45 * cost || borrowed > equipmentCredit(w, f, r))
+      )
+        continue
+      const yieldRate =
+        ((gain - (borrowed * (w.factions[b.ownerId].bank?.rate ?? 0)) / 12) /
+          cost) *
+        (related ? 0.75 : 1)
+      if (yieldRate > best) {
         best = yieldRate
         execute = () => {
-          if (cost > budget && !drawCompany(w, f, cost - budget)) return
-          if (!takeMaterial(b, units)) return
-          f.cash -= cost
-          f.invested += cost
-          install(b, x, cost, extension)
+          if (!(b.plant!.stock[material] >= units)) return
+          if (borrowed && !drawEquipment(w, f, r, borrowed)) return
+          takeMaterial(b, units)
+          f.cash -= cost - borrowed
+          f.invested += cost - borrowed
+          install(b, x, cost, extension, service)
+          const equipment = (lot.equipment ??= { lines: 0, value: 0 })
+          equipment.lines += extension
+          equipment.value += cost
+          refreshCapacity(p, x)
           f.extensions = (f.extensions ?? 0) + 1
-          note(w, f, b, name + 'の設備を増設')
+          note(
+            w,
+            f,
+            b,
+            name + (borrowed ? 'の設備を現地融資で増設' : 'の設備を増設'),
+          )
         }
       }
     } else if (
