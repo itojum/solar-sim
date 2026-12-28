@@ -1,3 +1,4 @@
+import { corporateTax } from './tax'
 import { expect, it } from 'vitest'
 import { closeAccounts } from './accounts'
 import { YEAR } from './core'
@@ -41,7 +42,11 @@ it('pays only the uncovered slots from merchant cash and settles each warrant on
   expect(p.publicOrders).toBe(40)
   expect(p.warrant!.civil).toBe(40)
   settleInfrastructure(b)
-  expect(b.dividends).toBe(75)
+  const carrier = b.businesses!.貨物輸送
+  expect(carrier.revenue).toBe(75)
+  expect(
+    b.dividends! + carrier.reserves + corporateTax(carrier.profit),
+  ).toBeCloseTo(75, 8)
   expect(b.merchants).toBe(0)
   f.budget!.reserves = 500
   releaseWarrants(w)

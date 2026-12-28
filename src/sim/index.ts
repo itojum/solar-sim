@@ -1,3 +1,4 @@
+import { closeActivityPlots } from './activityPlots'
 import { closeServicePlots } from './servicePlots'
 import { closeCycles } from './cycle'
 import {orbitalMetrology} from './orbitalIndustry'
@@ -233,6 +234,7 @@ function finishDay(w: World, slot: number, cycle: number) {
     creditMonth(w)
     closePlots(w)
     closeServicePlots(w)
+    closeActivityPlots(w)
     closeCompanies(w)
     closeCycles(w)
     if (w.companyPriority || w.priority) reviewContracts(w)
