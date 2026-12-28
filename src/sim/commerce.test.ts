@@ -1,3 +1,4 @@
+import * as depot from './depot'
 import { layOutWorld } from './shapes'
 import { rations } from './materialId'
 import { it, expect, vi } from 'vitest'
@@ -51,6 +52,82 @@ function setup(remote = false) {
   }
   return { w, a, b, p, q, order }
 }
+
+it.each([
+  { age: 59, rival: 21, viable: true, expected: 21 },
+  { age: 60, rival: 21, viable: true, expected: 34 },
+  { age: 60, rival: rations, viable: true, expected: rations },
+  { age: 60, rival: 21, viable: false, expected: 21 },
+])('shares the last slot with a delayed dock ($age, $rival, $viable)', ({
+  age, rival, viable, expected,
+}) => {
+  const { w, a, b, p, q, order } = setup(true)
+  b.facilities[5] = { type: '造船所', level: 10 }
+  b.industry = 1000
+  b.handling = { day: w.day, count: berths(b) - 1 }
+  order(rival)
+  q.price[rival] = 500
+  order(34)
+  q.dockWait = { 34: w.day - age }
+  if (!viable) {
+    // Clear the initial ask after duty and quality, but not the flight cost.
+    p.quality = products.map(() => 1)
+    p.quality[34] = 0.99
+    q.price[34] = ((p.price[34] + 0.001) * (1 + tariff(w, a.ownerId, b.ownerId, 34))) / 0.99
+  }
+  const hold = vi.spyOn(depot, 'hold')
+  try {
+    commerce(w)
+    if (!viable)
+      expect(hold).toHaveBeenCalledWith(a, w.day, '運賃込みで採算割れ')
+  } finally {
+    hold.mockRestore()
+  }
+  expect(handlingRoom(w, b)).toBe(0)
+  const ships = Object.values(w.ships).filter((s) => s.targetId === b.id)
+  expect(ships.map((s) => s.contract?.item)).toEqual([expected])
+})
+
+it('loads a rejected priority lot on the regular departure using the last slot', () => {
+  const { w, b, q, order } = setup(true)
+  b.facilities[5] = { type: '造船所', level: 1 }
+  b.industry = 1000
+  b.handling = { day: w.day, count: berths(b) - 1 }
+  order(21)
+  q.price[21] = 500
+  q.target[21] = 60
+  order(34)
+  q.target[34] = 0.1
+  q.dockWait = { 34: w.day - 60 }
+  commerce(w)
+  const ships = Object.values(w.ships)
+  expect(ships.map((s) => s.contract?.item)).toEqual([21])
+  expect(ships[0].parcels?.map((p) => p.contract.item)).toEqual([34])
+  expect(handlingRoom(w, b)).toBe(0)
+})
+
+it('gives at most one contested slot to the same dock', () => {
+  const { w, b, q, order } = setup(true)
+  b.facilities[5] = { type: '造船所', level: 10 }
+  b.industry = 1000
+  b.handling = { day: w.day, count: berths(b) - 2 }
+  for (const i of [21, 22, 34, 36]) order(i)
+  q.price[21] = q.price[22] = 500
+  q.dockWait = { 34: w.day - 60, 36: w.day - 60 }
+  commerce(w)
+  const items = Object.values(w.ships).flatMap((s) => [
+    s.contract?.item,
+    ...(s.parcels ?? []).map((parcel) => parcel.contract.item),
+  ])
+  // One of the two slots still goes to ordinary cargo. Both parts get
+  // through because the second one can share an existing departure.
+  expect(handlingRoom(w, b)).toBe(0)
+  expect(items.filter((i) => i === 21 || i === 22)).toHaveLength(1)
+  expect(items.filter((i) => i === 34 || i === 36).sort()).toEqual([34, 36])
+  expect(Object.values(w.ships).some((s) =>
+    s.parcels?.some((p) => [34, 36].includes(p.contract.item)),
+  )).toBe(true)
+})
 
 it('clears basic and processed goods on Earth without double-counting inventory', () => {
   const { w, a, b, p, q, order } = setup()
