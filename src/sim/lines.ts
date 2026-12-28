@@ -168,9 +168,9 @@ export function credit(w: World, b: Base) {
       Math.max(0, f.tradeProfit ?? 0) * 0.02,
   )
 }
-export function handlingRoom(w: World, b: Base) {
+export function handlingRoom(w: World, b: Base, capacity = berths(b)) {
   const h = b.handling
-  return berths(b) - (h && w.day - h.day < 30 ? h.count : 0)
+  return capacity - (h && w.day - h.day < 30 ? h.count : 0)
 }
 export function reserveHandling(w: World, b: Base) {
   if (!b.handling || w.day - b.handling.day >= 30)

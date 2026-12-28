@@ -291,9 +291,18 @@ function clearMarket(
   // Ports without a hull at the quay ask the yards for a few cargoes a month.
   // Every further quote would only search trajectories no ship can fly.
   const asked = new Map<string, number>()
+  // Installed capacity is fixed during this clearing. A booking changes
+  // the used slots immediately, so read the handling counter on every bid.
+  const capacities = new Map<Port, number>()
+  function capacity(b: Port) {
+    let n = capacities.get(b)
+    if (n === undefined) capacities.set(b, (n = berths(b)))
+    return n
+  }
+  const available = (b: Port) => handlingRoom(w, b, capacity(b))
   const stranded = (b: Port) =>
     !b.parked?.length &&
-    (asked.get(b.id) ?? 0) >= Math.max(1, Math.floor(berths(b) / 4))
+    (asked.get(b.id) ?? 0) >= Math.max(1, Math.floor(capacity(b) / 4))
   const quays = new Map<string, Waiting[]>()
   const send = (offer: Offer, line?: SupplyLine, sailing = false) => {
     const { from, to, item } = offer
@@ -304,8 +313,8 @@ function clearMarket(
     const key = lineKey(from, to, item)
     if (
       (attempted.has(key) && !sailing) ||
-      handlingRoom(w, from) <= 0 ||
-      handlingRoom(w, to) <= 0
+      available(from) <= 0 ||
+      available(to) <= 0
     )
       return false
     // The short-haul comparison has stricter price and arrival conditions.
@@ -426,7 +435,7 @@ function clearMarket(
   // Dispatch always rechecks docking room. A cheaper direct flight may
   // already have claimed space while competing with a ground bid.
   const room = new Set<Port>()
-  for (const port of ports) if (handlingRoom(w, port) > 0) room.add(port)
+  for (const port of ports) if (available(port) > 0) room.add(port)
   // Reuse the same seller list for competing bids and residual orders.
   // Existing lines and local sales remain monthly. Advance the distant
   // survey clock once per review to avoid aliasing with a 2/3-month cycle.
@@ -471,7 +480,7 @@ function clearMarket(
   const searches = new Map<string, number>()
   const candidatesForGround: Candidate[] = []
   const exhausted = (b: Port) =>
-    (searches.get(b.id) ?? 0) >= 2 * handlingRoom(w, b)
+    (searches.get(b.id) ?? 0) >= 2 * available(b)
   const reviewing = new Set(
     ports.filter((to) => room.has(to) && reviewNow(to, w.day, cycle)),
   )
@@ -494,7 +503,7 @@ function clearMarket(
       if (!from.parked?.length) continue
       const ask = quote.row.ask(i)
       const grade = relativeGrade(from, to, i)
-      if (ask >= Math.min(maxLanded * grade, bid) || handlingRoom(w, from) <= 0)
+      if (ask >= Math.min(maxLanded * grade, bid) || available(from) <= 0)
         continue
       // Only a guaranteed lower bound may rule out a route. The negotiated
       // spot price is midway between the delivered floor and the buyer's bid.
@@ -529,7 +538,7 @@ function clearMarket(
     const pending = incoming.get(to.id)?.[i] ?? 0
     for (const { offer } of candidates) {
       const tries = searches.get(to.id) ?? 0
-      if (tries >= 2 * handlingRoom(w, to)) break
+      if (tries >= 2 * available(to)) break
       searches.set(to.id, tries + 1)
       if (send(offer, undefined, true))
         return Math.max(0, (incoming.get(to.id)?.[i] ?? 0) - pending)
@@ -559,9 +568,7 @@ function clearMarket(
       remaining: unmet.get(to),
       resale: resaleOrders.get(to),
     }))
-  for (let i = 5; i < products.length; i++) {
-    const asks = offersByItem[i]
-    if (!asks.length) continue
+  function collectBids(i: number, asks: Seller[]) {
     // No flight between two surface ports on the same body. If any
     // other supplier exists, keep the complete ranking for shortlist.
     const body = asks[0].from.bodyId
@@ -656,6 +663,8 @@ function clearMarket(
       }
     }
   }
+  for (let i = 5; i < products.length; i++)
+    if (offersByItem[i].length) collectBids(i, offersByItem[i])
   options.sort((a, b) => b[0].offer.score - a[0].offer.score)
   // All quotes are direct. If the first ship is too dear or already
   // taken, try the next candidate within the same handling/search budget.
@@ -663,9 +672,9 @@ function clearMarket(
     for (const { offer } of bids) {
       const id = offer.to.id
       const tries = searches.get(id) ?? 0
-      if (tries >= 2 * handlingRoom(w, offer.to)) break
+      if (tries >= 2 * available(offer.to)) break
       if (
-        handlingRoom(w, offer.from) <= 0 ||
+        available(offer.from) <= 0 ||
         (stranded(offer.from) && !loading.has(routeKey(offer.from, offer.to)))
       )
         continue

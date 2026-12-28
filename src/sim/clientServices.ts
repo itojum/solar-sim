@@ -64,6 +64,8 @@ export function reserveClients(
   const data = (market.情報通信.clients = blank()),
     finance = (market['金融・保険'].clients = blank()),
     research = (market['教育・職業訓練'].clients = blank())
+  const remote = b.bodyId !== 'earth' && b.stock.energy > 0 && !b.blockade
+  const officeScale = 1 + 0.1 * (b.institutions?.ai ?? 0)
   for (const { name, shop: x, gear } of operatingSites(b)) {
     x.clientCost = 0
 
@@ -95,11 +97,10 @@ export function reserveClients(
         : scale * 0.003 * tools + (capital?.digital ?? 0) * 0.012 * (30 / YEAR)
     // Off-world machine operators need diagnostics. Group raw measurements
     // with corporate IT so scarce network capacity is consumed only once.
+    const items = factoryItems(name)
     const telemetry =
-      b.bodyId !== 'earth' &&
-      b.stock.energy > 0 &&
-      !b.blockade &&
-      (factoryItems(name).length || name === '造船所' || name === '貨物輸送')
+      remote &&
+      (items.length || name === '造船所' || name === '貨物輸送')
         ? scale * 0.015 * Math.min(1, tools / 2)
         : 0
     const it =
@@ -114,19 +115,19 @@ export function reserveClients(
             (scale * 0.003 + equipment * 0.0005) * Math.max(0, tools - 1),
           )
     // Payment processing, risk cover and loan servicing, excluding interest.
+    const committed = Math.max(x.advanced ?? 0, x.float ?? 0)
     const bank =
       name === '金融・保険'
         ? 0
         : sales * (0.004 + 0.002 * tools) +
           (assets * 0.006 +
             (debt?.get(name) ?? 0) * 0.012 +
-            Math.max(x.advanced ?? 0, x.float ?? 0) * 0.03) *
+            committed * 0.03) *
             (30 / YEAR)
     const office =
-      name === 'オフィス' || factoryItems(name)[0] >= firstFactory
+      name === 'オフィス' || items[0] >= firstFactory
         ? 0
-        : (x.workers * b.labor.reference * 0.012 + 0.0015 * sales) /
-          (1 + 0.1 * (b.institutions?.ai ?? 0))
+        : (x.workers * b.labor.reference * 0.012 + 0.0015 * sales) / officeScale
     const need = it + bank + office + license
     if (!(need > 0)) {
       x.serviceCoverage = undefined
@@ -139,7 +140,7 @@ export function reserveClients(
         (x.arrears ?? 0) -
         (x.customerFunds ?? 0) -
         (x.merchantDue ?? 0) -
-        Math.max(x.advanced ?? 0, x.float ?? 0),
+        committed,
     )
     const share = Math.min(1, free / need)
     const t = (book.tickets[count++] ??= {

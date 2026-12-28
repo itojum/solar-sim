@@ -641,7 +641,12 @@ function allocate(
   orders: Request[],
   quotes: Quote[],
   bids: Quote[],
-  trade: (q: Quote, supply: Supply, order: Request) => boolean | undefined,
+  trade: (
+    item: number,
+    q: Quote,
+    supply: Supply,
+    order: Request,
+  ) => boolean | undefined,
 ) {
   // Each order owns a contiguous range. Keep the cursor relative to its
   // start because the second and later attempts count as alternate sales.
@@ -696,7 +701,7 @@ function allocate(
           }
           if (!ready) continue
           const before = order.left
-          if (!trade(q, lot, order)) continue
+          if (!trade(item, q, lot, order)) continue
           const sold = before - order.left
           q.order.quantity -= sold
           q.supply.quantity -= sold
@@ -937,225 +942,226 @@ export function groundMarket(
   const quotes: Quote[] = []
   const bids: Quote[] = []
   let contractQuote: Quote | undefined
-  for (let i = 0; i < products.length; i++) {
+  // Share the settlement counter and the buffers only within this clearing.
+  // The per-item loops keep their cursors local, including on a retry.
+  let settlement = 0
+  function trade(
+    i: number,
+    q: Quote,
+    supply: Supply,
+    order: Request,
+    terms?: Agreement,
+  ) {
     const mass = products[i].mass
-    prepareLots(w, trading, i, demand[i])
-
-    let settlement = 0
-    function trade(
-      q: Quote,
-      supply: Supply,
-      order: Request,
-      terms?: Agreement,
-    ) {
-      const { price, days, freight, unit } = q
-      const seller = supply.depot,
-        buyer = order.depot,
-        from = seller.b,
-        to = buyer.b
-      if (terms) checkSupply(w, supply, i)
-      const closed = buyer.closed
-      if (!closed && !buyer.eligible) return
-      // Supplemental credit only covers the part above ordinary cash.
-      if (
-        !terms &&
-        !closed &&
-        order.budget === 0 &&
-        (to.merchants ?? 0) >= Math.min(supply.left, order.left) * unit
-      )
-        return
-      let free = supply.left
-      if (!terms && supply.use >= q.net) {
-        const region = seller.region
-        if (i >= 5 && region.sites.length > 1) {
-          if (buyer.region !== region)
-            free = Math.min(free, region.inventory - region.need)
-        } else free -= supply.keep
-      }
-      if (!terms) free = exportable(w, from, to, i, free)
-      const limit =
-        mass > 0 ? Math.min(seller.sent, buyer.received) / mass : Infinity
-      const room = i < 5 ? to.reserves[resources[i]] - stock(to, i) : Infinity
-      // A closed desk can receive a proposal but cannot place an order.
-      // Keep only the best available lot, never book a hypothetical sale.
-      if (closed) {
-        const volume = Math.min(free, order.left, limit, room, to.plant.used[i])
-        const margin = Math.min(order.bid, to.plant.price[i]) - q.landed
-        if (volume > 0 && margin > 0)
-          buyer.flow.entryMargin = Math.max(
-            buyer.flow.entryMargin ?? 0,
-            volume * margin,
-          )
-        return
-      }
-      const volume = Math.min(
-        free,
-        order.left,
-        exportLimit(from, i, price),
-        limit,
-        terms?.quantity ?? Infinity,
-        room,
-      )
-      if (!(volume > 0)) return
-      // The bank is shared across buyers, so any settlement invalidates
-      // every quote. Contract terms precede space bookings and never cache.
-      // A fully cash-covered lot needs no bank quote. Keep the strict
-      // inequality for floating-point ties. Never cache this lower
-      // bound for a larger lot.
-      let cash = to.merchants ?? 0
-      if (!(cash > volume * unit)) {
-        if (order.fundsAt !== settlement) {
-          order.cash = approvedRoom(w, to)
-          if (!terms) order.fundsAt = settlement
-        }
-        cash = order.cash
-      }
-      const ordinary = Math.max(
-        0,
-        Math.min(cash, terms ? Infinity : order.budget),
-      )
-      const offer =
-        days <= 30 &&
-        !order.resale &&
-        volume * unit > cash &&
-        from.ownerId !== to.ownerId
-          ? externalOffer(w, from, to, i, price)
-          : undefined
-      // Additional funds are tied to this invoice. Only spend this item's
-      // share of ordinary cash and never borrow the share reserved for others.
-      const extra = offer ? Math.min(offer.limit, volume * unit - cash) : 0
-      const amount = Math.min(volume, (ordinary + extra) / unit)
-      if (!(amount > 0)) return
-      const arrive = w.day + Math.max(0, days - 30)
-      const bill = amount * unit
-      if (offer && bill > ordinary) {
-        if (!financeDelivery(w, from, to, bill, ordinary, offer)) return
-      } else if (
-        !Number.isFinite(bill) ||
-        bill < 0 ||
-        (!(bill <= (to.merchants ?? 0)) && !fundImport(w, to, bill, arrive))
-      )
-        return
-      settlement++
-      supply.left -= amount
-      supply.checked = false
-      order.left -= amount
-      if (!terms && i >= 5) {
-        seller.region.inventory -= amount
-        if (days <= 30) buyer.region.inventory += amount
-      }
-      order.budget -= Math.min(ordinary, bill)
-      seller.sent -= amount * mass
-      buyer.received -= amount * mass
-      if (from.ownerId !== to.ownerId) seller.flow.exports[i] += amount
-      if (q.order.next > 1) buyer.flow.alternate[i] += amount
-      const p = from.plant
-      const shipping = amount * freight
-      const cost = (p.unitCost?.[i] ?? p.price[i]) * amount + shipping
-      const upstream = (p.embeddedFreight?.[i] ?? 0) * amount
-      const origins = days > 30 ? departureMix(from, i) : undefined
-      move(from, i, -amount)
-      shipResale(w, from, i, amount)
-      if (order.resale) order.resale.quantity = order.left
-      const owners =
-        days <= 30 ? loadOwners(from, i, amount) : consign(from, i, amount)
-      if (terms) fillLocalOrder(w, terms, amount, price, owners, days > 30)
-      else if (!order.resale) {
-        // A spot shipment can only attach to a newly opened agreement.
-        terms = placeOrder(
-          w,
-          from,
-          to,
-          i,
-          amount,
-          price,
-          'spot',
-          undefined,
-          owners,
-          days > 30,
-        )
-      }
-      // Normal traffic completes within the 30-day accounting period.
-      if (days <= 30) {
-        move(to, i, amount)
-        if (buyer.offer) buyer.offer.checked = false
-        const direct = owners ? landOwners(from, i, owners, 1) : 0
-        bookSale(
-          w,
-          from,
-          to,
-          i,
-          amount,
-          price,
-          cost,
-          from.ownerId,
-          shipping,
-          upstream,
-          undefined,
-          undefined,
-          undefined,
-          0,
-          0,
-          undefined,
-          !!order.resale,
-          false,
-          undefined,
-          direct,
-          q.duty,
-        )
-      } else {
-        const key = from.id + '|' + to.id + '|' + arrive
-        let load = trucks.get(key)
-        if (!load) {
-          load = {
-            from: from.id,
-            to: to.id,
-            seller: from.ownerId,
-            buyer: to.ownerId,
-            depart: w.day,
-            arrive,
-            items: [],
-          }
-          trucks.set(key, load)
-          state.transit.push(load)
-        }
-        let manifest = incoming.get(to.id)
-        if (!manifest)
-          incoming.set(to.id, (manifest = new Float64Array(products.length)))
-        manifest[i] += amount
-        const parcel: Parcel = {
-          manifest: owners,
-          origins,
-          resale: !!order.resale,
-          item: i,
-          quantity: amount,
-          price,
-          shipping,
-          upstream,
-          cost,
-          quality: p.quality?.[i] ?? 1,
-          goods: p.price[i] * amount,
-          invoice: amount * unit,
-        }
-        if (terms) {
-          terms.delivered -= amount
-          terms.inTransit += amount
-          terms.reason = '地上輸送中'
-          parcel.agreement = {
-            key: lineKey(from, to, i),
-            start: terms.start,
-            quantity: amount,
-          }
-        }
-        hold(to, parcel, parcel.invoice)
-        load.items.push(parcel)
-      }
-      return true
+    const { price, days, freight, unit } = q
+    const seller = supply.depot,
+      buyer = order.depot,
+      from = seller.b,
+      to = buyer.b
+    if (terms) checkSupply(w, supply, i)
+    const closed = buyer.closed
+    if (!closed && !buyer.eligible) return
+    // Supplemental credit only covers the part above ordinary cash.
+    if (
+      !terms &&
+      !closed &&
+      order.budget === 0 &&
+      (to.merchants ?? 0) >= Math.min(supply.left, order.left) * unit
+    )
+      return
+    let free = supply.left
+    if (!terms && supply.use >= q.net) {
+      const region = seller.region
+      if (i >= 5 && region.sites.length > 1) {
+        if (buyer.region !== region)
+          free = Math.min(free, region.inventory - region.need)
+      } else free -= supply.keep
     }
+    if (!terms) free = exportable(w, from, to, i, free)
+    const limit =
+      mass > 0 ? Math.min(seller.sent, buyer.received) / mass : Infinity
+    const room = i < 5 ? to.reserves[resources[i]] - stock(to, i) : Infinity
+    // A closed desk can receive a proposal but cannot place an order.
+    // Keep only the best available lot, never book a hypothetical sale.
+    if (closed) {
+      const volume = Math.min(free, order.left, limit, room, to.plant.used[i])
+      const margin = Math.min(order.bid, to.plant.price[i]) - q.landed
+      if (volume > 0 && margin > 0)
+        buyer.flow.entryMargin = Math.max(
+          buyer.flow.entryMargin ?? 0,
+          volume * margin,
+        )
+      return
+    }
+    const volume = Math.min(
+      free,
+      order.left,
+      exportLimit(from, i, price),
+      limit,
+      terms?.quantity ?? Infinity,
+      room,
+    )
+    if (!(volume > 0)) return
+    // The bank is shared across buyers, so any settlement invalidates
+    // every quote. Contract terms precede space bookings and never cache.
+    // A fully cash-covered lot needs no bank quote. Keep the strict
+    // inequality for floating-point ties. Never cache this lower
+    // bound for a larger lot.
+    let cash = to.merchants ?? 0
+    if (!(cash > volume * unit)) {
+      if (order.fundsAt !== settlement) {
+        order.cash = approvedRoom(w, to)
+        if (!terms) order.fundsAt = settlement
+      }
+      cash = order.cash
+    }
+    const ordinary = Math.max(
+      0,
+      Math.min(cash, terms ? Infinity : order.budget),
+    )
+    const offer =
+      days <= 30 &&
+      !order.resale &&
+      volume * unit > cash &&
+      from.ownerId !== to.ownerId
+        ? externalOffer(w, from, to, i, price)
+        : undefined
+    // Additional funds are tied to this invoice. Only spend this item's
+    // share of ordinary cash and never borrow the share reserved for others.
+    const extra = offer ? Math.min(offer.limit, volume * unit - cash) : 0
+    const amount = Math.min(volume, (ordinary + extra) / unit)
+    if (!(amount > 0)) return
+    const arrive = w.day + Math.max(0, days - 30)
+    const bill = amount * unit
+    if (offer && bill > ordinary) {
+      if (!financeDelivery(w, from, to, bill, ordinary, offer)) return
+    } else if (
+      !Number.isFinite(bill) ||
+      bill < 0 ||
+      (!(bill <= (to.merchants ?? 0)) && !fundImport(w, to, bill, arrive))
+    )
+      return
+    settlement++
+    supply.left -= amount
+    supply.checked = false
+    order.left -= amount
+    if (!terms && i >= 5) {
+      seller.region.inventory -= amount
+      if (days <= 30) buyer.region.inventory += amount
+    }
+    order.budget -= Math.min(ordinary, bill)
+    seller.sent -= amount * mass
+    buyer.received -= amount * mass
+    if (from.ownerId !== to.ownerId) seller.flow.exports[i] += amount
+    if (q.order.next > 1) buyer.flow.alternate[i] += amount
+    const p = from.plant
+    const shipping = amount * freight
+    const cost = (p.unitCost?.[i] ?? p.price[i]) * amount + shipping
+    const upstream = (p.embeddedFreight?.[i] ?? 0) * amount
+    const origins = days > 30 ? departureMix(from, i) : undefined
+    move(from, i, -amount)
+    shipResale(w, from, i, amount)
+    if (order.resale) order.resale.quantity = order.left
+    const owners =
+      days <= 30 ? loadOwners(from, i, amount) : consign(from, i, amount)
+    if (terms) fillLocalOrder(w, terms, amount, price, owners, days > 30)
+    else if (!order.resale) {
+      // A spot shipment can only attach to a newly opened agreement.
+      terms = placeOrder(
+        w,
+        from,
+        to,
+        i,
+        amount,
+        price,
+        'spot',
+        undefined,
+        owners,
+        days > 30,
+      )
+    }
+    // Normal traffic completes within the 30-day accounting period.
+    if (days <= 30) {
+      move(to, i, amount)
+      if (buyer.offer) buyer.offer.checked = false
+      const direct = owners ? landOwners(from, i, owners, 1) : 0
+      bookSale(
+        w,
+        from,
+        to,
+        i,
+        amount,
+        price,
+        cost,
+        from.ownerId,
+        shipping,
+        upstream,
+        undefined,
+        undefined,
+        undefined,
+        0,
+        0,
+        undefined,
+        !!order.resale,
+        false,
+        undefined,
+        direct,
+        q.duty,
+      )
+    } else {
+      const key = from.id + '|' + to.id + '|' + arrive
+      let load = trucks.get(key)
+      if (!load) {
+        load = {
+          from: from.id,
+          to: to.id,
+          seller: from.ownerId,
+          buyer: to.ownerId,
+          depart: w.day,
+          arrive,
+          items: [],
+        }
+        trucks.set(key, load)
+        state.transit.push(load)
+      }
+      let manifest = incoming.get(to.id)
+      if (!manifest)
+        incoming.set(to.id, (manifest = new Float64Array(products.length)))
+      manifest[i] += amount
+      const parcel: Parcel = {
+        manifest: owners,
+        origins,
+        resale: !!order.resale,
+        item: i,
+        quantity: amount,
+        price,
+        shipping,
+        upstream,
+        cost,
+        quality: p.quality?.[i] ?? 1,
+        goods: p.price[i] * amount,
+        invoice: amount * unit,
+      }
+      if (terms) {
+        terms.delivered -= amount
+        terms.inTransit += amount
+        terms.reason = '地上輸送中'
+        parcel.agreement = {
+          key: lineKey(from, to, i),
+          start: terms.start,
+          quantity: amount,
+        }
+      }
+      hold(to, parcel, parcel.invoice)
+      load.items.push(parcel)
+    }
+    return true
+  }
 
+  function fillContracts(i: number, rows: Agreement[]) {
     // Sorting only within the commodity preserves contract precedence.
-    if (due[i].length > 1) rankContracts(due[i])
-    for (const a of due[i]) {
+    if (rows.length > 1) rankContracts(rows)
+    for (const a of rows) {
       const from = nodes.get(a.from),
         to = nodes.get(a.to)
       if (!from || !to || from.b.bodyId !== to.b.bodyId || !lineDemand(to.b, i))
@@ -1167,7 +1173,7 @@ export function groundMarket(
       if (q) {
         contractQuote = q
         const requested = order.left
-        trade(q, source, order, a)
+        trade(i, q, source, order, a)
         if (order.left < requested) {
           const rest = Math.min(
             0.22 * storeGoal(to.b, i),
@@ -1180,77 +1186,83 @@ export function groundMarket(
         }
       }
     }
+  }
 
-    if (demand[i])
-      for (const book of markets) {
-        const orders = ordersForItem,
-          sellers = sellersForItem
-        let separate = true
-        orders.length = sellers.length = 0
-        for (const region of book) {
-          // For a shared input the outside bid competes against the value
-          // of using it anywhere in the region. Reserve only the amount
-          // that is actually needed after honouring committed orders.
-          region.inventory = 0
-          if (i >= 5 && region.sites.length > 1) {
-            for (const site of region.sites) {
-              region.inventory += stock(site.b, i)
-              if (site.offer) site.offer.use = region.value
-            }
-          }
-          if (!pool(region, i, orders, sellers)) separate = false
+  function clearSpot(i: number, book: Region[]) {
+    const orders = ordersForItem,
+      sellers = sellersForItem
+    let separate = true
+    orders.length = sellers.length = 0
+    for (const region of book) {
+      // For a shared input the outside bid competes against the value
+      // of using it anywhere in the region. Reserve only the amount
+      // that is actually needed after honouring committed orders.
+      region.inventory = 0
+      if (i >= 5 && region.sites.length > 1) {
+        for (const site of region.sites) {
+          region.inventory += stock(site.b, i)
+          if (site.offer) site.offer.use = region.value
         }
-        if (!orders.length || !sellers.length) continue
-        if (sellers.length > 1) rank(sellers, byAsk)
-        // When a buyer also sells this same item, a later receipt may
-        // affect cash or the stock clamp. Keep every bid in that case.
-        const shipping =
-          i >= 5 &&
-          trySpace &&
-          (!hasFlight || hasFlight(book[0].sites[0].b.bodyId, i))
-            ? trySpace
-            : undefined
-        let count = 0
-        for (let j = 0; j < orders.length; j++) {
-          const order = orders[j]
-          if (separate && !shipping && !canBid(order, i)) continue
-          order.start = count
-          for (let k = 0; k < sellers.length; k++) {
-            const seller = sellers[k]
-            if (seller.ask >= order.bid) break
-            if (
-              seller.depot.region.sites.length === 1 &&
-              seller.keep >= seller.quantity &&
-              seller.use >= order.bid
-            )
-              continue
-            const q = quote(w, seller, order, i, quotes[count])
-            if (q) quotes[count++] = q
-          }
-          order.end = count
-        }
-        if (shipping)
-          for (const order of orders) {
-            if (order.start === order.end || order.resale) continue
-            let ceiling = Infinity
-            for (let k = order.start; k < order.end; k++)
-              ceiling = Math.min(ceiling, quotes[k].landed)
-            for (
-              let port: Request | undefined = order;
-              port;
-              port = port.nextLot
-            ) {
-              const sent = shipping(port.depot.b, i, port.left, ceiling)
-              port.left -= sent
-              order.quantity -= sent
-            }
-          }
-        if (separate && shipping)
-          for (const order of orders)
-            if (order.start < order.end && !canBid(order, i))
-              order.end = order.start
-        allocate(w, i, orders, quotes, bids, trade)
       }
+      if (!pool(region, i, orders, sellers)) separate = false
+    }
+    if (!orders.length || !sellers.length) return
+    if (sellers.length > 1) rank(sellers, byAsk)
+    // When a buyer also sells this same item, a later receipt may
+    // affect cash or the stock clamp. Keep every bid in that case.
+    const shipping =
+      i >= 5 &&
+      trySpace &&
+      (!hasFlight || hasFlight(book[0].sites[0].b.bodyId, i))
+        ? trySpace
+        : undefined
+    let count = 0
+    for (let j = 0; j < orders.length; j++) {
+      const order = orders[j]
+      if (separate && !shipping && !canBid(order, i)) continue
+      order.start = count
+      for (let k = 0; k < sellers.length; k++) {
+        const seller = sellers[k]
+        if (seller.ask >= order.bid) break
+        if (
+          seller.depot.region.sites.length === 1 &&
+          seller.keep >= seller.quantity &&
+          seller.use >= order.bid
+        )
+          continue
+        const q = quote(w, seller, order, i, quotes[count])
+        if (q) quotes[count++] = q
+      }
+      order.end = count
+    }
+    if (shipping)
+      for (const order of orders) {
+        if (order.start === order.end || order.resale) continue
+        let ceiling = Infinity
+        for (let k = order.start; k < order.end; k++)
+          ceiling = Math.min(ceiling, quotes[k].landed)
+        for (
+          let port: Request | undefined = order;
+          port;
+          port = port.nextLot
+        ) {
+          const sent = shipping(port.depot.b, i, port.left, ceiling)
+          port.left -= sent
+          order.quantity -= sent
+        }
+      }
+    if (separate && shipping)
+      for (const order of orders)
+        if (order.start < order.end && !canBid(order, i))
+          order.end = order.start
+    allocate(w, i, orders, quotes, bids, trade)
+  }
+
+  for (let i = 0; i < products.length; i++) {
+    prepareLots(w, trading, i, demand[i])
+    settlement = 0
+    if (due[i].length) fillContracts(i, due[i])
+    if (demand[i]) for (const book of markets) clearSpot(i, book)
     for (let r = 0; r < regions.length; r++) {
       const region = regions[r]
       for (let k = 0; k < region.sites.length; k++) {

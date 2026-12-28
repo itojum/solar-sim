@@ -99,15 +99,15 @@ export function layOutDemography(x: Demography): Demography {
     adult: x.adult,
     mature: x.mature,
     elder: x.elder,
-    dailyBirth: x.dailyBirth,
-    dailyDeath: x.dailyDeath,
-    dailyWar: x.dailyWar,
-    incoming: x.incoming,
-    outgoing: x.outgoing,
-    births: x.births,
-    deaths: x.deaths,
-    war: x.war,
-    crisis: x.crisis,
+    dailyBirth: NaN,
+    dailyDeath: NaN,
+    dailyWar: NaN,
+    incoming: NaN,
+    outgoing: NaN,
+    births: NaN,
+    deaths: NaN,
+    war: NaN,
+    crisis: NaN,
     recent: x.recent,
     trend: x.trend,
     stress: x.stress,
@@ -121,6 +121,16 @@ export function layOutDemography(x: Demography): Demography {
     pensionClaim: x.pensionClaim,
     pensionSupport: x.pensionSupport,
   }
+  // Daily population flows start at zero but accumulate fractional people.
+  full.births = x.births
+  full.deaths = x.deaths
+  full.war = x.war
+  full.crisis = x.crisis
+  full.dailyBirth = x.dailyBirth
+  full.dailyDeath = x.dailyDeath
+  full.dailyWar = x.dailyWar
+  full.incoming = x.incoming
+  full.outgoing = x.outgoing
   return full
 }
 
