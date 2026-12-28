@@ -763,12 +763,15 @@ function forecast(
   lines: number,
   init: boolean,
   district?: District,
+  reconstruction = 0,
 ) {
   const p = b.plant!
   publicBid.fill(0)
   const yards = shipyardLevel(b)
   replacements.order(b, lines, products[26].price, init ? undefined : f)
-  const works = init ? 0 : (district?.worksTotal ?? materialOrders(b))
+  const works = init
+    ? 0
+    : (district?.worksTotal ?? materialOrders(b) + reconstruction)
   if (!init) chooseBuildMethod(b, f)
   // Rebuild from installed sites, then screen in recipe order. A new
   // technology or a reopened business can change eligibility each month.
@@ -966,6 +969,7 @@ export function manufacture(
   init: boolean,
   rivals = 0,
   district?: District,
+  reconstruction = 0,
 ): void {
   const available = (p.available ??= Array<number>(products.length).fill(0))
   if (b.status === 'abandoned') {
@@ -999,7 +1003,7 @@ export function manufacture(
       if (p.inputs[i] > 0) lots.push(1, i, p.inputs[i])
   }
   if (!init && b.cycles) retailOrders[5] = recoverOxygen(b, retailOrders[5])
-  forecast(b, f, lines, init, district)
+  forecast(b, f, lines, init, district, reconstruction)
   const estimates = (p.forecast ??= Array(products.length).fill(0))
   const plans = (p.plan ??= Array(products.length).fill(0))
   for (let i = 0; i < 5; i++) {
