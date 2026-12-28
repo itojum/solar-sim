@@ -10,7 +10,7 @@ import { extension } from './basicCatalog'
 import { investmentPlan } from './investmentCash'
 import { installed } from './industry'
 import { material } from './materialId'
-import type { World } from './types'
+import type { Base, World } from './types'
 
 export type MonthlySample = [number, number, number, number]
 export type Stake = { holder: string; paid: number; dividends: number }
@@ -54,30 +54,38 @@ export function rateCompanies(firms: Company[]) {
   }
   for (const group of peers.values()) {
     if (group.length < 3) continue
-    const rows = group.map((f) =>
-      [0, 1, 2, 3].map((i) => f.samples!.reduce((n, v) => n + v[i], 0) / 12),
-    )
-    const means = rows[0].map(
-      (_, i) => rows.reduce((n, v) => n + v[i], 0) / rows.length,
-    )
-    group.forEach((f, k) => {
-      const delta = rows[k].map((v, i) => v - means[i])
-      const key = delta.reduce(
-        (best, x, i) => (Math.abs(x) > Math.abs(delta[best]) ? i : best),
-        0,
-      )
+    // Preserve the chronological sums and peer order, including ties.
+    const rows = new Float64Array(group.length * 4)
+    const means = [0, 0, 0, 0]
+    for (let k = 0; k < group.length; k++) {
+      const start = k * 4
+      for (const sample of group[k].samples!)
+        for (let i = 0; i < 4; i++) rows[start + i] += sample[i]
+      for (let i = 0; i < 4; i++) means[i] += rows[start + i] / 12
+    }
+    for (let i = 0; i < 4; i++) means[i] /= group.length
+    for (let k = 0; k < group.length; k++) {
+      const f = group[k]
+      let key = 0,
+        largest = 0,
+        sum = 0
+      for (let i = 0; i < 4; i++) {
+        const delta = rows[k * 4 + i] / 12 - means[i]
+        sum += delta
+        if (Math.abs(delta) > Math.abs(largest)) {
+          largest = delta
+          key = i
+        }
+      }
       f.reason =
         ['利益率', '賃金支払', '計画達成率', '資金余力'][key] +
-        (delta[key] === 0
+        (largest === 0
           ? 'は同業並み'
-          : delta[key] > 0
+          : largest > 0
             ? 'が同業以上'
             : 'が同業未満')
-      f.score = Math.max(
-        0,
-        Math.min(100, Math.round(50 + delta.reduce((n, v) => n + v, 0) * 25)),
-      )
-    })
+      f.score = Math.max(0, Math.min(100, Math.round(50 + sum * 25)))
+    }
   }
 }
 export function subscribeCompany(
@@ -106,7 +114,7 @@ export function subscribeCompany(
   note(w, f, home, target.specialty + '社に少数出資')
   return true
 }
-function reinvest(w: World, f: Company, live: Company[]) {
+function reinvest(w: World, f: Company, live: Company[], sites: Base[]) {
   const budget = companyBudget(f)
   const limit = budget + companyCredit(w, f)
   if (!(limit > 0)) return
@@ -114,9 +122,8 @@ function reinvest(w: World, f: Company, live: Company[]) {
     execute: (() => void) | undefined
   const name = f.specialty,
     item = factoryItems(name)[0]
-  for (const id in w.bases) {
-    const b = w.bases[id],
-      p = b.plots?.[name],
+  for (const b of sites) {
+    const p = b.plots?.[name],
       x = b.businesses?.[name]
     if (
       !p ||
@@ -223,7 +230,22 @@ export function growCompanies(w: World, live: Company[]) {
     s.dividends += dividend
   }
   rateCompanies(live)
-  if ((w.day - START_DAY) % 360 === 0)
-    for (const f of live)
-      if (f.score != null && f.score >= 50) reinvest(w, f, live)
+  if ((w.day - START_DAY) % 360 === 0) {
+    const candidates = new Map<string, Base[]>()
+    for (const f of live) {
+      if (f.score == null || f.score < 50) continue
+      let sites = candidates.get(f.specialty)
+      if (!sites) {
+        sites = []
+        for (const id in w.bases) {
+          const b = w.bases[id],
+            p = b.plots?.[f.specialty]
+          if (p && p.last === w.day && p.streak >= 6 && !p.pledged)
+            sites.push(b)
+        }
+        candidates.set(f.specialty, sites)
+      }
+      reinvest(w, f, live, sites)
+    }
+  }
 }

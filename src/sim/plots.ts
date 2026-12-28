@@ -54,6 +54,13 @@ export function allocate(p: Workshop, b: Base, x: Business) {
   let made = b.plant?.made[p.item] ?? 0,
     sales = x.revenue ?? 0,
     profit = x.profit
+  if (p.lots.length === 1 && total === 10) {
+    const lot = p.lots[0]
+    lot.made = made
+    lot.sales = sales
+    lot.result = profit
+    return
+  }
   if (p.accounts) {
     const common = profit - sales + (x.soldCost ?? 0) + (p.ownerLoss ?? 0)
     for (const l of p.lots) {
@@ -66,7 +73,7 @@ export function allocate(p: Workshop, b: Base, x: Business) {
       sales -= l.sales
       profit -= l.result
     }
-    const coop = p.lots.find((l) => !l.owner)!
+    const coop = p.lots[0].owner ? p.lots.find((l) => !l.owner)! : p.lots[0]
     coop.made = (made * coop.units) / total
     coop.sales = sales
     coop.result = profit
