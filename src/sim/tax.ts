@@ -20,7 +20,9 @@ export function taxByOwner(w: World) {
       if (facility.state === '閉鎖') continue
       const p = b.plots?.[name]
       facility.tax =
-        p?.item === -1 && p.lots.length > 1
+        p &&
+        p.lots.length > 1 &&
+        (p.item === -1 || (p.item >= 0 && p.lots.every((l) => l.employer)))
           ? p.lots.reduce((total, l) => total + corporateTax(l.result), 0)
           : corporateTax(facility.profit)
       amount += facility.tax
