@@ -135,7 +135,9 @@ it('keeps slow deliveries outside both stores and settles once upon receipt acro
   clear(w)
   const load = w.ground!.transit[0]
   expect(foreign.merchants).toBeCloseTo(100000 - load.items[0].invoice)
-  foreign.businesses = { 商社: { state: '閉鎖' } as import('./types').Business }
+  foreign.businesses = {
+    商社: { state: '閉鎖' } as import('./types').Business,
+  }
   expect(load.arrive).toBeGreaterThan(w.day)
   expect(foreign.plant!.stock[item]).toBe(0)
   expect(source.plant!.stock[item] + load.items[0].quantity).toBeCloseTo(100)
@@ -600,4 +602,28 @@ it('settles a same-month ground sale once, including both manufacturers on the c
   expect(accounts.co1.stock).toBeCloseTo(4)
   expect(source.enterpriseStock!.quantity[item]).toBeCloseTo(10)
   expect(accounts.co0.sales).toBeCloseTo(24 * 60)
+})
+
+it('unloads paid fuel at an unmaintained depot without reopening ordinary commerce', () => {
+  const { w, source, local, foreign } = setup()
+  local.blockade = 'closed'
+  foreign.maintenancePaid = 0
+  foreign.stock.fuel = 0
+  source.stock.fuel = source.reserves.fuel
+  for (const b of [source, foreign]) {
+    const p = b.plant!
+    p.price[4] = b === source ? 1 : 100
+    p.target[4] = 100
+    p.used[4] = 100
+    p.stock[4] = b.stock.fuel
+  }
+  clear(w)
+  const load = w.ground!.transit.find((x) => x.to === foreign.id)!
+  expect(load.items.map((x) => x.item)).toEqual([4])
+  expect(load.arrive - w.day).toBe(130) // 160 days less the current closing period
+  expect(foreign.merchants).toBeLessThan(100000)
+  expect(foreign.stock.fuel).toBe(0)
+  w.day = load.arrive
+  groundArrivals(w)
+  expect(foreign.stock.fuel).toBeGreaterThan(0)
 })
