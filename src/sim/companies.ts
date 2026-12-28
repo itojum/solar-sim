@@ -335,7 +335,7 @@ export function closeCompanies(w: World) {
     const minimum =
       !represented.has(b.ownerId) && local > 0
         ? Math.min(monthly * 0.002, local * 0.001)
-        : monthly * (count ? 0.008 : 0.002)
+        : monthly * (count ? 0.012 : 0.0045)
     if (enter(w, b, minimum)) represented.add(b.ownerId)
   }
 }
