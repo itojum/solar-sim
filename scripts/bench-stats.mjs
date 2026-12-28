@@ -438,13 +438,15 @@ export function statisticsReport(seed, base, head) {
 // Source maps are relative to the temporary bundle. Compare the same
 // function across checkouts, retaining the path within each source tree.
 export function profileReport(seed, base, head) {
+  const heap = base.allocations && head.allocations
+  const period = heap ? '計測後に各版を再実行' : '200年の計測後に各版を1,800日進行'
   const lines = [
     '',
-    `### 負荷の内訳（シード ${seed}、計測後に各版を再実行）`,
+    `### 負荷の内訳（シード ${seed}、${period}）`,
     '',
     'V8のサンプル時間の割合。処理と月次の内訳は呼び出し先を含み、関数は自身のみ。圏外は「—」。',
   ]
-  const shares = (rows) =>
+  const shares = (rows = []) =>
     new Map(
       rows.map(({ name, pct }) => [
         name.replace(/ bench\/(?:base|head)\/src\//, ' src/'),
@@ -455,7 +457,9 @@ export function profileReport(seed, base, head) {
     ['phases', '処理'],
     ['branches', '月次の内訳（全体に占める割合）'],
     ['functions', '関数'],
+    ['allocations', 'ヒープ割り当て推定量の割合（回収済みを含む）'],
   ]) {
+    if (key === 'allocations' && !heap) continue
     const a = shares(base[key]),
       b = shares(head[key])
     lines.push('', `| ${label} | 比較元 | 変更後 |`, '|---|---:|---:|')

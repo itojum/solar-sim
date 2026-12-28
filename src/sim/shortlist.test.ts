@@ -21,3 +21,15 @@ it('bounds comparisons and keeps price order across wraparound', () => {
     expect(seen.size).toBe(size)
   }
 })
+
+it('reuses the same buffer across a wrapped selection and a new market', () => {
+  const scratch: number[] = []
+  const rows = Array.from({ length: 19 }, (_, i) => i)
+  const selected = shortlist(rows, START_DAY, 'b9', scratch)
+  expect(selected).toBe(scratch)
+  expect(selected).toEqual([
+    0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 17, 18,
+  ])
+  expect(shortlist(rows, START_DAY, 'b0', scratch)).toEqual(rows.slice(0, 16))
+  expect(rows).toHaveLength(19)
+})

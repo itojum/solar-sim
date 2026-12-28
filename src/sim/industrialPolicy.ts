@@ -353,16 +353,19 @@ export function reviewFactories(
     const scale = branches
       ? branches.reduce((n, branch) => n + installed(branch.site), 0)
       : installed(b)
-    const rate = b.businesses?.[name]?.rate ?? 1
-    const sales = sellOutput(b, name, factoryItems(name))
+    const shop = b.businesses?.[name]
+    const rate = shop?.rate ?? 1
+    const items = factoryItems(name)
+    const sales = sellOutput(b, name, items, branches)
+    const lines = plantLines(b, shop)
     let fixed = 0,
       materials = 0,
       batch = 0,
       wanted = false,
       opportunity = false,
       critical = false
-    for (const i of factoryItems(name)) {
-      fixed += fullOverhead(scale, i, plantLines(b, b.businesses?.[name]))
+    for (const i of items) {
+      fixed += fullOverhead(scale, i, lines)
       if (
         branches
           ? !branches.some(({ site }) => !siteRestriction(site, f, i))
@@ -380,7 +383,7 @@ export function reviewFactories(
         materials +=
           inputs *
           Math.min(
-            scale * plantLines(b, b.businesses?.[name]) * normal[i],
+            scale * lines * normal[i],
             target - stock,
           )
         // Automated lines take in more than the size of the town suggests.
@@ -404,7 +407,6 @@ export function reviewFactories(
         opportunity = true
       if (b.recovery && i >= 34 && i <= 36 && target > stock) critical = true
     }
-    const shop = b.businesses?.[name]
     if (opportunity && shop && acquire(w, b, name, shop)) resold = true
     if (shop && branches) {
       // Banks take collateral against the cargo of the actual shipping port.
@@ -423,7 +425,7 @@ export function reviewFactories(
       fundOrders(w, b, f, name, shop, materials)
     const overhead = fixed * (0.3 + 0.7 * rate)
     const booked = sales.cost + overhead
-    const product = factoryItems(name)[0]
+    const product = items[0]
     const manufacturing =
       product >= firstFactory && product !== 17 && product !== material
     const profit =
