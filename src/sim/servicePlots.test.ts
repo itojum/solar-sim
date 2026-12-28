@@ -10,6 +10,7 @@ import {
   serviceStaff,
   type Employer,
 } from './servicePlots'
+import { reviewBusiness } from './turnaround'
 import { taxByOwner } from './tax'
 import type { Business } from './types'
 function setup() {
@@ -99,4 +100,22 @@ it('limits a strike and departures to the defaulting employer and preserves posi
   expect(
     serviceStaff(saved, '情報通信', saved.businesses!.情報通信),
   ).toBeCloseTo(70 + 0.6 * 29)
+})
+
+it('does not close paying employers or seize their payroll during a branch workout', () => {
+  const { w, b, p, x, employers } = setup()
+  splitLot(p, '', 'co0', 3)
+  serviceDispute(x, 100, p)
+  p.lots[1].stopped = true
+  serviceStaff(b, '情報通信', x)
+  payServiceEmployers(b, '情報通信', x, 70, supplies)
+  const [coop, firm] = employers()
+  firm.delinquent = x.delinquent = 24
+  x.losses = 24
+  const cash = coop.reserves
+  reviewBusiness(w, b, '情報通信', x)
+  expect(x.state).toBe('稼働')
+  expect(x.reserves).toBeCloseTo(cash)
+  expect(firm.arrears).toBeCloseTo(30)
+  expect(x.reason).toContain('事業者別')
 })

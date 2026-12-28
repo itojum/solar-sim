@@ -1,3 +1,4 @@
+import { separateWorkout } from './servicePlots'
 import { financeRecovery } from './recovery'
 import { officeWork } from './businessOffice'
 import { basicItems } from './basicCatalog'
@@ -99,6 +100,7 @@ export function reviewBusiness(w: World, b: Base, name: string, x: Business) {
     )
       return
   } else {
+    if (separateWorkout(b, name, x)) return
     repayArrears(b, x)
     if (!x.arrears && x.losses < 24) return
   }
