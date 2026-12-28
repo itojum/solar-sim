@@ -710,7 +710,12 @@ function benchmarkServices(w: World) {
     return units > 0 ? value / units : standardServicePrices[i]
   })
 }
-export function serviceVolume(b: Base, prices: number[], research = 1) {
+export function serviceVolume(
+  b: Base,
+  prices: number[],
+  research = 1,
+  index = consumerIndex(b),
+) {
   const market = b.serviceMarket
   let volume = 0
   if (market)
@@ -723,7 +728,7 @@ export function serviceVolume(b: Base, prices: number[], research = 1) {
     }
   return (
     volume +
-    (research * (b.academy?.spent ?? 0) * 100) / (consumerIndex(b) || 100)
+    (research * (b.academy?.spent ?? 0) * 100) / (index || 100)
   )
 }
 // Receipts post to three accounts in order (site, nation, body).
@@ -789,6 +794,9 @@ export function closeAccounts(w: World) {
   w.accountsDay = w.day
   w.bodyAccounts = {}
   const prices = realPrices(w)
+  // Production and deliveries have finished. Prices and quality remain
+  // fixed through this posting, including all trade and research entries.
+  const indices = new Map<Base, number>()
   for (const f of Object.values(w.factions))
     if (!f.mergedInto) f.accounts = blank()
   for (const b of Object.values(w.bases)) {
@@ -813,7 +821,9 @@ export function closeAccounts(w: World) {
     assignPlots(b)
     closeOccupations(b)
     if ((w.day - START_DAY) % 360 === 0) schoolYear(b)
-    recordVolumes(w, b)
+    const index = consumerIndex(b)
+    indices.set(b, index)
+    recordVolumes(w, b, index)
     for (let i = 0; i < products.length; i++) {
       if (p.made[i] === 0 && p.inputs[i] === 0) continue
       a.real += realValue(p, i, prices.output, prices.input) * annual
@@ -825,7 +835,7 @@ export function closeAccounts(w: World) {
     a.gross += services + rent
     a.real += (b.housing?.units ?? 0) * prices.housing * annual
     a.intermediate += inputs(b) * annual
-    a.real += serviceVolume(b, prices.service, prices.research) * annual
+    a.real += serviceVolume(b, prices.service, prices.research, index) * annual
     a.household = b.unmanned
       ? 0
       : ((p.household ?? 0) + (b.occupations?.inKind ?? 0)) * annual + rent
@@ -884,10 +894,10 @@ export function closeAccounts(w: World) {
       postImport(w.bodyAccounts[to.bodyId], d.item, value, duty)
     }
   }
-  reconcile(w, prices)
-  bookMargins(w, prices)
+  reconcile(w, prices, indices)
+  bookMargins(w, prices, indices)
   linkYear(w)
-  postCpi(w)
+  postCpi(w, indices)
   collectTradePeriod(w)
   traceOrigins(w)
   w.unposted = []

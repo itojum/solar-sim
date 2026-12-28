@@ -13,7 +13,7 @@ import { START_DAY, YEAR, resources } from './core'
 import { consumerIndex } from './cpi'
 import { facilityName } from './factories'
 import type { realPrices } from './chain'
-import type { World } from './types'
+import type { Base, World } from './types'
 const zeros = () => numericRow(12)
 const annual = YEAR / 30
 export function industrySnapshot(w: World) {
@@ -62,7 +62,11 @@ export type Audit = ReturnType<typeof ledger>
 const consumed = new Float64Array(40)
 // Attribute input lots to the facility that used them, at the same valuation
 // as double deflation. No opening weights or sector multipliers.
-export function reconcile(w: World, prices: ReturnType<typeof realPrices>) {
+export function reconcile(
+  w: World,
+  prices: ReturnType<typeof realPrices>,
+  indices?: Map<Base, number>,
+) {
   for (const id in w.bases) {
     const b = w.bases[id],
       p = b.plant,
@@ -136,10 +140,10 @@ export function reconcile(w: World, prices: ReturnType<typeof realPrices>) {
           (m.served - m.remoteIn) * m.price +
           m.remoteIncome +
           (m.clients?.sales ?? 0)
-        const net = receipts - (books?.[name]?.clientCost ?? 0)
+        const x = books?.[name]
+        const net = receipts - (x?.clientCost ?? 0)
         if (group[i] === 6 || group[i] === 8 || group[i] === 9) knowledge += net
         else service += net
-        const x = books?.[name]
         if (x) x.valueAdded! += receipts
       }
     const research = b.academy?.spent ?? 0
@@ -156,7 +160,9 @@ export function reconcile(w: World, prices: ReturnType<typeof realPrices>) {
       aggregate.knowledge! += a.knowledge
       aggregate.services! += a.services
     }
-    v[8] += (prices.research * research * 100) / (consumerIndex(b) || 100)
+    v[8] +=
+      (prices.research * research * 100) /
+      ((indices?.get(b) ?? consumerIndex(b)) || 100)
     const lab = books?.研究所,
       uni = books?.大学
     if (lab) lab.valueAdded! += research - (uni?.revenue ?? 0)

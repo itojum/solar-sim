@@ -334,3 +334,24 @@ test('labels the late CPU profile separately from opening allocation samples', (
   assert.match(report, /ヒープ/)
   assert.ok(report.includes('| trade | 5% | 5% |'))
 })
+
+test('reports market and closing samples separately inside the monthly journal', () => {
+  const frame = (id, functionName, children = []) => ({
+    id, callFrame: { functionName, url: 'sim.mjs' }, children,
+  })
+  const nodes = [
+    frame(0, 'simulate', [1]), frame(1, 'step', [2]),
+    frame(2, 'closeMonth', [3]), frame(3, 'postMonthlySales', [4]),
+    frame(4, '', [5, 9, 10]), frame(5, 'withTariffBook', [6]),
+    frame(6, '', [7, 8]), frame(7, 'commerce'), frame(8, 'surveyExports'),
+    frame(9, 'updateBilateralTrade'), frame(10, 'closeAccounts'),
+  ]
+  const result = summarize(
+    { nodes, samples: [7, 8, 9, 10], timeDeltas: [40000, 10000, 20000, 30000] },
+    { findEntry: () => ({ originalSource: 'src/sim/index.ts' }) },
+  )
+  assert.deepEqual(result.phases.map(({ name, pct }) => [name, pct]), [
+    ['commerce', 40], ['closeAccounts', 30],
+    ['updateBilateralTrade', 20], ['surveyExports', 10],
+  ])
+})

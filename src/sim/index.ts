@@ -211,11 +211,13 @@ export function step(w: World) {
   const yards: Base[] = []
   const bases = baseIndex(w).all
   for (const b of bases) {
-    const emergency = economy(
-      b,
-      w.day,
-      w.wars.length > 0 && w.wars.some((war) => war.targetId === b.id),
-    )
+    let underAttack = false
+    for (let i = 0; i < w.wars.length; i++) {
+      if (w.wars[i].targetId !== b.id) continue
+      underAttack = true
+      break
+    }
+    const emergency = economy(b, w.day, underAttack)
     if (slot && emergency) refresh(b, w.factions[b.ownerId])
     if (b.shipOrders?.length) yards.push(b)
   }

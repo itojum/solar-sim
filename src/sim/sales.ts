@@ -145,10 +145,18 @@ export function sellOutput(
   items: readonly number[],
   branches = firmBranches(b, name),
 ) {
-  if (!branches) return localOutput(b, name, items)
   // Liquidate physical inventory and cargoes at their dispatch port. Combine
   // the proceeds, never the lots or their origin and loan records.
-  const total = {
+  const total = blankSales()
+  if (!branches) localOutput(b, name, items, total)
+  else
+    for (const { site, shop } of branches)
+      localOutput(site, name, items, total, shop)
+  return total
+}
+
+function blankSales() {
+  return {
     collected: 0,
     revenue: 0,
     soldCost: 0,
@@ -158,28 +166,17 @@ export function sellOutput(
     stockChange: 0,
     cost: 0,
   }
-  for (const { site, shop } of branches) {
-    const sales = localOutput(site, name, items, shop)
-    recordSales(shop, sales)
-    if (sales.receipts)
-      (total.receipts ??= new Map()).set(site, sales.receipts.get(site)!)
-    total.collected += sales.collected
-    total.revenue += sales.revenue
-    total.soldCost += sales.soldCost
-    total.inventory += sales.inventory
-    total.transit += sales.transit
-    total.stockChange += sales.stockChange
-    total.cost += sales.cost
-  }
-  return total
 }
+type Sales = ReturnType<typeof blankSales>
 
 function localOutput(
   b: Base,
   name: string,
   items: readonly number[],
-  shop = b.businesses?.[name],
+  total: Sales,
+  branch?: Business,
 ) {
+  const shop = branch ?? b.businesses?.[name]
   const p = b.plant!
   // Each site has one product per line. Record local production before
   // regional consolidation, so a subsidiary cannot inherit the whole group.
@@ -308,26 +305,47 @@ function localOutput(
     ledger.shipped[i] = Math.max(0, ledger.shipped[i] - sold)
   }
   inventory += transit
-  return {
-    collected,
-    revenue,
-    soldCost,
-    inventory,
-    transit,
-    receipts: received > 0 ? new Map([[b, received]]) : undefined,
-    stockChange: inventory - opening,
-    cost: soldCost + writeOff + (active ? 0 : wages),
-  }
+  const stockChange = inventory - opening
+  if (received > 0) (total.receipts ??= new Map()).set(b, received)
+  // Keep branch postings independent, including their individual transit
+  // peaks. The consolidated result alone needs a receipts map.
+  if (branch)
+    postSales(branch, revenue, soldCost, inventory, stockChange, transit)
+  total.collected += collected
+  total.revenue += revenue
+  total.soldCost += soldCost
+  total.inventory += inventory
+  total.transit += transit
+  total.stockChange += stockChange
+  total.cost += soldCost + writeOff + (active ? 0 : wages)
 }
 
-export function recordSales(x: Business, sales: ReturnType<typeof sellOutput>) {
-  x.revenue = sales.revenue
-  x.soldCost = sales.soldCost
-  x.inventory = sales.inventory
-  x.stockChange = sales.stockChange
+export function recordSales(x: Business, sales: Sales) {
+  postSales(
+    x,
+    sales.revenue,
+    sales.soldCost,
+    sales.inventory,
+    sales.stockChange,
+    sales.transit,
+  )
+}
+
+function postSales(
+  x: Business,
+  revenue: number,
+  soldCost: number,
+  inventory: number,
+  stockChange: number,
+  transit: number,
+) {
+  x.revenue = revenue
+  x.soldCost = soldCost
+  x.inventory = inventory
+  x.stockChange = stockChange
   // Follows the largest cargo and forgets it over two years, so that the money
   // is not paid out in the very month a ship lands.
-  const float = Math.max(sales.transit, (x.float ?? 0) * (1 - 1 / 24))
+  const float = Math.max(transit, (x.float ?? 0) * (1 - 1 / 24))
   x.float = float > 1e-3 * (x.capacity ?? 0) ? float : undefined
 }
 
