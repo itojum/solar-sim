@@ -3,7 +3,12 @@ import { START_DAY } from './core'
 import { consign, deliver, sellOutput, recordSales } from './sales'
 import { priority, reviewContracts } from './companyContracts'
 import { recordShipment } from './lines'
-import { growCompanies, rateCompanies, subscribeCompany } from './companyGrowth'
+import {
+  linkedIndustry,
+  growCompanies,
+  rateCompanies,
+  subscribeCompany,
+} from './companyGrowth'
 import { expect, it } from 'vitest'
 import { coldWorld } from './index'
 import { fundSettlers } from './siteFixture'
@@ -231,4 +236,11 @@ it('services only the borrower and writes off its shortfall without taking other
   const bank = restored.factions[f.country].bank!
   expect(bank.book.some((l) => l.company === f.id)).toBe(false)
   expect(bank.loans).toBeCloseTo(bank.book.reduce((v, l) => v + l.balance, 0))
+})
+
+it('recognises direct suppliers and customers without unrelated diversifications', () => {
+  expect(linkedIndustry(15, 33)).toBe(true)
+  expect(linkedIndustry(33, 15)).toBe(true)
+  expect(linkedIndustry(15, 30)).toBe(false)
+  expect(linkedIndustry(15, 15)).toBe(false)
 })

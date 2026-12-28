@@ -114,15 +114,25 @@ export function subscribeCompany(
   note(w, f, home, target.specialty + '社に少数出資')
   return true
 }
-function reinvest(w: World, f: Company, live: Company[], sites: Base[]) {
+export function linkedIndustry(item: number, other: number) {
+  return (
+    item !== other &&
+    (products[item].recipe.some(([i]) => i === other) ||
+      products[other].recipe.some(([i]) => i === item))
+  )
+}
+
+type Opportunity = { b: Base; name: string; item: number }
+function reinvest(w: World, f: Company, live: Company[], sites: Opportunity[]) {
   const budget = companyBudget(f)
   const limit = budget + companyCredit(w, f)
   if (!(limit > 0)) return
   let best = 0,
     execute: (() => void) | undefined
-  const name = f.specialty,
-    item = factoryItems(name)[0]
-  for (const b of sites) {
+  const core = factoryItems(f.specialty)[0]
+  for (const { b, name, item } of sites) {
+    const related = name !== f.specialty
+    const available = related ? budget : limit
     const p = b.plots?.[name],
       x = b.businesses?.[name]
     if (
@@ -135,14 +145,25 @@ function reinvest(w: World, f: Company, live: Company[], sites: Base[]) {
       !allowed(w, f, b)
     )
       continue
+    // Enter a supplier or customer only against actual sales pressure.
+    if (
+      related &&
+      (x.arrears ||
+        x.subsidy ||
+        x.losses ||
+        !(x.profit > 0) ||
+        !(b.plant.stock[item] < b.plant.target[item]))
+    )
+      continue
     const lot = p.lots.find((l) => l.owner === f.id)
     if (lot) {
       const cost = investmentPlan(b, x, item)
       const units = installed(b) * 0.019
-      const yieldRate = (x.profit * 0.05 * lot.units) / 10 / cost
+      const yieldRate =
+        ((x.profit * 0.05 * lot.units) / 10 / cost) * (related ? 0.75 : 1)
       if (
         cost > 0 &&
-        cost <= limit &&
+        cost <= available &&
         yieldRate > best &&
         b.plant.stock[material] >= units
       ) {
@@ -163,10 +184,12 @@ function reinvest(w: World, f: Company, live: Company[], sites: Base[]) {
     ) {
       const cost = p.book * 0.1
       const yieldRate =
-        ((0.05 * x.profit) / cost) * (b.ownerId === f.country ? 1 : 0.8)
+        ((0.05 * x.profit) / cost) *
+        (b.ownerId === f.country ? 1 : 0.8) *
+        (related ? 0.75 : 1)
       if (
         cost > 0 &&
-        cost <= limit &&
+        cost <= available &&
         yieldRate > best &&
         yieldRate * 120 > 1
       ) {
@@ -187,7 +210,7 @@ function reinvest(w: World, f: Company, live: Company[], sites: Base[]) {
     )
       continue
     const other = factoryItems(target.specialty)[0]
-    if (!products[item].recipe.some(([i]) => i === other)) continue
+    if (!products[core].recipe.some(([i]) => i === other)) continue
     const price = target.capital * 0.1
     const gain = ((target.lastIncome ?? 0) * 0.1) / price
     if (
@@ -231,18 +254,23 @@ export function growCompanies(w: World, live: Company[]) {
   }
   rateCompanies(live)
   if ((w.day - START_DAY) % 360 === 0) {
-    const candidates = new Map<string, Base[]>()
+    const candidates = new Map<string, Opportunity[]>()
+    const pool: Opportunity[] = []
+    for (const b of Object.values(w.bases)) {
+      for (const name in b.plots) {
+        const p = b.plots[name]
+        if (p.last === w.day && p.streak >= 6 && !p.pledged)
+          pool.push({ b, name, item: p.item })
+      }
+    }
     for (const f of live) {
       if (f.score == null || f.score < 50) continue
       let sites = candidates.get(f.specialty)
       if (!sites) {
-        sites = []
-        for (const id in w.bases) {
-          const b = w.bases[id],
-            p = b.plots?.[f.specialty]
-          if (p && p.last === w.day && p.streak >= 6 && !p.pledged)
-            sites.push(b)
-        }
+        const core = factoryItems(f.specialty)[0]
+        sites = pool.filter(
+          (o) => o.name === f.specialty || linkedIndustry(core, o.item),
+        )
         candidates.set(f.specialty, sites)
       }
       reinvest(w, f, live, sites)
