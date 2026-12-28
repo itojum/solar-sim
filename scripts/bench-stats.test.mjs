@@ -227,7 +227,7 @@ test('annualises the first and final twelve distinct price windows', () => {
 
 test('weights real value added by hours over the last twelve closings', () => {
   const tracker = markets((w) => w.rows)
-  const w = { bodyAccounts: { earth: { gdp: 5, real: 4 } }, usdPerCr: 2 }
+  const w = { factions: {}, bodyAccounts: { earth: { gdp: 5, real: 4 } }, usdPerCr: 2 }
   for (let i = 0; i <= 12; i++) {
     w.rows = [{ name: '製造', real: i, hours: i === 12 ? 2 : 1 }]
     tracker.observe(w)
