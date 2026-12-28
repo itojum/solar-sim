@@ -6,7 +6,7 @@ import {
   ownerOutput,
   type Manifest,
 } from './ownerStock'
-import { firmBranches, type Branch } from './firmBranches'
+import { firmBranches } from './firmBranches'
 import { payrollVariance } from './costing'
 import type { Base, Business } from './types'
 
@@ -145,22 +145,9 @@ export function sellOutput(
   items: readonly number[],
   branches = firmBranches(b, name),
 ) {
-  return collectSales(b, name, items, branches, blankSales())
-}
-
-// Liquidate inventory at the dispatch port. Only receipts and the amount
-// collected survive into deferred settlement. Start each firm with a new
-// receipt map on its first payment, leaving the previous one intact.
-export function collectSales(
-  b: Base,
-  name: string,
-  items: readonly number[],
-  branches: Branch[] | undefined,
-  total: Sales,
-) {
-  total.collected = total.revenue = total.soldCost = 0
-  total.inventory = total.transit = total.stockChange = total.cost = 0
-  total.receipts = undefined
+  // Liquidate physical inventory and cargoes at their dispatch port. Combine
+  // the proceeds, never the lots or their origin and loan records.
+  const total = blankSales()
   if (!branches) localOutput(b, name, items, total)
   else
     for (const { site, shop } of branches)
@@ -168,7 +155,7 @@ export function collectSales(
   return total
 }
 
-export function blankSales() {
+function blankSales() {
   return {
     collected: 0,
     revenue: 0,
@@ -232,28 +219,15 @@ function localOutput(
     const prior = ledger.quantity[i]
     const cost = ledger.value[i]
     opening += cost + (ledger.transitValue?.[i] ?? 0)
-    const plots = workshop(b, i)
-    let made = output(p.made[i])
-    // An idle line can still have purchases, cargo in transit or a
-    // separate owner's accounts. Only the empty local lot has no work.
-    if (
-      !made &&
-      prior === 0 &&
-      cost === 0 &&
-      !ledger.loaded?.[i] &&
-      !ledger.landed?.[i] &&
-      (!plots || plots.lots.length <= 1)
-    ) {
-      transit += ledger.transitValue?.[i] ?? 0
-      continue
-    }
     const price = p.salePrice?.[i] || p.price[i]
+    let made = output(p.made[i])
     let produced = made * (p.productionCost?.[i] ?? p.price[i]) * adjustment
     let local = Math.max(
       0,
       p.used[i] - (p.spoiled?.[i] ?? 0) - (p.unpaid?.[i] ?? 0),
     )
     let room = p.stock[i]
+    const plots = workshop(b, i)
     let spoilage = Math.min(prior, p.spoiled?.[i] ?? 0)
     if (plots && plots.lots.length > 1) {
       const fixed = ledger.direct?.[i] ?? 0

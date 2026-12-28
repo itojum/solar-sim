@@ -25,14 +25,14 @@ import {
 } from './firmBranches'
 import type { Base, Business, World } from './types'
 
-const emptyFirm = layOutBusiness({
+const emptyFirm: Business = {
   state: '休止',
   rate: 0,
   profit: 0,
   reserves: 0,
   losses: 0,
   reason: '',
-})
+}
 
 // Only working cash, the production decision and the operating account
 // are pooled. Buildings, employment contracts, equipment and loans retain

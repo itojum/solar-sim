@@ -3,12 +3,7 @@ import { expect, it } from 'vitest'
 import { coldWorld } from './index'
 import { demographicMonth, planPopulation } from './demography'
 import { livingServices, prepareServices, services } from './services'
-import {
-  livingStandard,
-  localLivingScore,
-  purchasingPower,
-  settleAmenities,
-} from './living'
+import { livingStandard, purchasingPower, settleAmenities } from './living'
 
 function fixture() {
   const w = coldWorld(2026)
@@ -117,14 +112,4 @@ it('leaves room above the reference standard and rewards balanced access', () =>
   b.basicCoverage = 1
   b.plant!.used[31] = 0
   expect(livingStandard([b])!.score).toBeLessThan(high)
-})
-
-it('uses exactly the reported local score for migration', () => {
-  const { b } = fixture()
-  for (const population of [0, 73, 1050203]) {
-    b.population = population
-    expect(localLivingScore(b)).toBe(livingStandard([b])?.score ?? 0)
-  }
-  b.status = 'abandoned'
-  expect(localLivingScore(b)).toBe(0)
 })

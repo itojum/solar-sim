@@ -1612,7 +1612,6 @@ function orderCover(
   )
 }
 
-const noCollateral = { limit: 0, available: 0 }
 function collateral(
   b: Base,
   name: string,
@@ -1629,14 +1628,6 @@ function collateral(
     const receipt = port?.get(i)
     const atSea =
       payments || port ? (receipt?.afloat ?? 0) : (p.afloat?.[i] ?? 0)
-    // Without a shipment or firm order, only unsold goods actually
-    // present at this port can contribute to an advance.
-    if (
-      !atSea &&
-      !receipt &&
-      (!(held?.[i] ?? 0) || !(p.stock[i] > 0))
-    )
-      continue
     const share = atSea ? cargoShare(b, i) : 0
     cover += cargoCover * atSea * share
     // A quoted monthly flow builds one cargo over several months. Firm
@@ -1659,7 +1650,6 @@ function collateral(
         rate,
       )
   }
-  if (!exporting && !cover) return noCollateral
   const x = b.businesses?.[name]
   const line = exporting && x && !splitGoods(b, name) ? turnoverLimit(x) : 0
   const limit = cover + line

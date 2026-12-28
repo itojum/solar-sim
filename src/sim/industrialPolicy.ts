@@ -1,7 +1,7 @@
 import { invalidateWorkplaces } from './workplaces'
 import { openOfficeBook } from './businessOffice'
 import { repayMerchants } from './prepayments'
-import { regionalBranches } from './firmBranches'
+import { firmBranches } from './firmBranches'
 import { fullOverhead } from './processing'
 import { plantLines } from './pitLines'
 import { advanceCargo, repayCargo } from './credit'
@@ -11,7 +11,7 @@ import { record, resources, START_DAY } from './core'
 import { settleBusiness } from './business'
 import { installed } from './industry'
 import { updateProductionCost } from './costing'
-import { blankSales, collectSales, forfeit } from './sales'
+import { forfeit, sellOutput } from './sales'
 import { basicServices } from './stability'
 import { material } from './materialId'
 import {
@@ -346,21 +346,17 @@ export function reviewFactories(
     names = b.factories!
   if (pending && !regionalBills) openOfficeBook(b)
   const bills = regionalBills ?? materialBills(b)
-  const byName = regionalBranches(b)
-  const sales = blankSales()
   let resold = false
   for (let k = names.length - 1; k >= 0; k--) {
     const name = names[k]
-    const branches = byName?.[name]
-    let scale = 0
-    if (branches) {
-      for (const branch of branches) scale += installed(branch.site)
-    } else scale = installed(b)
+    const branches = firmBranches(b, name)
+    const scale = branches
+      ? branches.reduce((n, branch) => n + installed(branch.site), 0)
+      : installed(b)
     const shop = b.businesses?.[name]
     const rate = shop?.rate ?? 1
     const items = factoryItems(name)
-    collectSales(b, name, items, branches, sales)
-    const receipts = sales.receipts
+    const sales = sellOutput(b, name, items, branches)
     const lines = plantLines(b, shop)
     let fixed = 0,
       materials = 0,
@@ -417,13 +413,13 @@ export function reviewFactories(
       let advanced = 0
       for (const { site, shop: branch, weight } of branches) {
         const before = branch.reserves
-        if (!receipts?.has(site))
+        if (!sales.receipts?.has(site))
           advanceCargo(site, f, name, branch, rate ? batch * weight : 0)
         shop.reserves += branch.reserves - before
         advanced += branch.advanced ?? 0
       }
       shop.advanced = advanced || undefined
-    } else if (shop && !receipts)
+    } else if (shop && !sales.receipts)
       advanceCargo(b, f, name, shop, rate ? batch : 0)
     if (shop && shop.state !== '閉鎖' && (rate ? wanted : opportunity))
       fundOrders(w, b, f, name, shop, materials)
@@ -465,8 +461,8 @@ export function reviewFactories(
         for (const { site, shop } of branches)
           repayMerchants(site, shop, business)
       } else repayMerchants(b, business, business)
-      if (receipts)
-        for (const [site, received] of receipts)
+      if (sales.receipts)
+        for (const [site, received] of sales.receipts)
           repayCargo(site, f, name, business, received)
       if (business.state === '閉鎖') {
         names.splice(k, 1)

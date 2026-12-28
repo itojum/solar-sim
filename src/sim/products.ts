@@ -736,23 +736,14 @@ export function regionalCapacity(d: District, f: Faction) {
     const region = regionOf(b.id)
     for (const name of b.factories ?? []) {
       for (const i of factoryItems(name)) {
-        // As in forecast, share this site's live records across all
-        // checks for one line. The next site may have different machinery.
-        const line = active[i]
-        line.shop = b.businesses?.[name]
-        const gear = (line.gear = b.equipment?.[name])
-        const levels = gear?.levels ?? localTech(b, f)
-        if (
-          siteRestriction(b, f, i, levels) ||
-          operatingRestriction(b, i, name, rates, line)
-        )
+        if (siteRestriction(b, f, i) || operatingRestriction(b, i, name, rates))
           continue
         const effective = lines * rates[i]
         const n =
           effective *
           advantage(b, f, i, region) *
-          (0.93 + 0.15 * productivity(levels, i)) *
-          (1 + 0.25 * (gear?.cluster ?? 0))
+          (0.93 + 0.15 * productivity(methodTech(b, name, f), i)) *
+          (1 + 0.25 * (b.equipment?.[name]?.cluster ?? 0))
         if (!(n > 0)) continue
         output[j][i] = n
         capacity[i] += n
@@ -760,7 +751,7 @@ export function regionalCapacity(d: District, f: Faction) {
         installed[i] += lines
         if (n > largest[i]) {
           largest[i] = n
-          if (gear) market.equipment![name] = gear
+          if (b.equipment?.[name]) market.equipment![name] = b.equipment[name]
           else delete market.equipment![name]
           if (i === material) market.buildMethod = b.buildMethod
         }
