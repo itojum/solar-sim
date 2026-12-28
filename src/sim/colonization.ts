@@ -1,3 +1,4 @@
+import { canBuild } from './shipyard'
 import { pantry } from './spoilage'
 import { localTech } from './localTech'
 import { outline } from './economy'
@@ -68,7 +69,8 @@ export function fundExpedition(
 ) {
   const booking = colonyYard(w, origin, f)
   if (!booking || route.depart < booking.ready) return null
-  const { yard, ready } = booking
+  let { yard, ready } = booking
+  let retried = false
   const robotic = passengers === 0
   const units = passengers / 1000
   const outlook = robotic
@@ -91,15 +93,32 @@ export function fundExpedition(
     for (const r of resources)
       cargo[r] =
         days * (robotic ? miningDemand[r] : units * data.resources[r].demand)
-    const cost = costForLeg(f, route, 'colony', {
-      cargo,
-      payloadMass: payload(cargo) + freight,
-      passengers,
-      port: origin,
-      yard,
-      orbit: !!origin.ring || origin.kind === 'station',
-      hullMass: ringMass ? ringMass + 480 + passengers : undefined,
-    })
+    const quote = (yard: Base) =>
+      costForLeg(f, route, 'colony', {
+        cargo,
+        payloadMass: payload(cargo) + freight,
+        passengers,
+        port: origin,
+        yard,
+        orbit: !!origin.ring || origin.kind === 'station',
+        hullMass: ringMass ? ringMass + 480 + passengers : undefined,
+      })
+    let cost = quote(yard)
+    // A standard hull can fit where the actual mission cannot. Requote
+    // once, with each yard's own assembly efficiency, before spending.
+    if (!retried && !canBuild(yard, cost.metal)) {
+      retried = true
+      const next = colonyYard(w, origin, f, {
+        skip: yard,
+        latest: route.depart,
+        mass: (y) => quote(y).metal,
+      })
+      if (next) {
+        yard = next.yard
+        ready = next.ready
+        cost = quote(yard)
+      }
+    }
     const total = combine(cargo, cost)
     // A smaller country can finance a mission, but must not spend the
     // origin's own life support or the last materials needed for repairs.
@@ -107,9 +126,7 @@ export function fundExpedition(
       origin.kind === 'colony' &&
       resources.some(
         (r) =>
-          origin.stock[r] +
-            (r === 'food' ? pantry(origin) : 0) -
-            total[r] <
+          origin.stock[r] + (r === 'food' ? pantry(origin) : 0) - total[r] <
           origin.reserves[r] * (r === 'metal' || r === 'fuel' ? 0.15 : 0.25),
       )
     )

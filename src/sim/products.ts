@@ -825,6 +825,11 @@ function localPilots(b: Base, f: Faction, district?: District) {
 }
 
 const publicBid = new Float64Array(40)
+function repairStock(b: Base, due: number) {
+  if (b.kind !== 'colony') return 0
+  return due * (b.damage >= 0.62 ? 7 : 1)
+}
+
 function forecast(
   b: Base,
   f: Faction,
@@ -922,11 +927,21 @@ function forecast(
     wanted[26] += queue.units
   }
   wanted[material] += works
+  // The repair invoice is already included in demand. Withhold it from
+  // equipment replacements without issuing another purchase order.
+  allocation.reserved[material] = 0
   if (!init) {
     if (district)
-      for (const site of district.sites)
-        wanted[material] += homeRepairs(site) + repairUnits(site, f)
-    else wanted[material] += homeRepairs(b) + repairUnits(b, f)
+      for (const site of district.sites) {
+        const due = repairUnits(site, f)
+        wanted[material] += homeRepairs(site) + due
+        allocation.reserved[material] += repairStock(site, due)
+      }
+    else {
+      const due = repairUnits(b, f)
+      wanted[material] += homeRepairs(b) + due
+      allocation.reserved[material] = repairStock(b, due)
+    }
   }
   if (init || (b.grid?.tech && b.grid.tech >= 3))
     wanted[39] += Math.max(0, b.normalEnergy * 0.0008 - (b.grid?.nuclear ?? 0))
@@ -1139,6 +1154,9 @@ export function manufacture(
   allocation.order(b, p, init, district?.sites)
   initializeCosts(p)
   offers(b, p, init)
+  // Use only the surplus of each individual grid, never offset a short
+  // city's deficit against power another site can safely sell.
+  if (!init && district && b.kind === 'colony') supply[2] = district.exposed[2]
   const capacity =
     operatingUnits(b, f) * (1 - b.damage) * (b.blockade ? 0.55 : 1)
   const storage = storageDecay(b, f)
@@ -1232,11 +1250,30 @@ export function manufacture(
   }
   if (init) return
   limitPurchases(b, p)
-  allocation.plan(b, p, active, supply, running)
+  // An idle kiln may draw for repairs from the local reserve. No other
+  // industry can spend this power. Keep a quarter of the target intact.
+  let repairPower = 0
+  if (
+    enabled[material] &&
+    b.kind === 'colony' &&
+    !district &&
+    !supply[2] &&
+    p.stock[material] < allocation.reserved[material]
+  ) {
+    const energy = active[material].recipe.find(([r]) => r === 2)
+    if (energy)
+      repairPower = Math.min(
+        Math.max(0, b.stock.energy - b.reserves.energy * 0.25),
+        (allocation.reserved[material] - p.stock[material]) * energy[1],
+      )
+  }
+  allocation.plan(b, p, active, supply, running, repairPower)
   for (const i of running) {
     updateProductionCost(b, f, i, active[i])
     const recipe = active[i].recipe
+    if (i === material) supply[2] += repairPower
     const made = allocation.release(i, p, recipe, supply)
+    if (i === material) supply[2] -= repairPower
     if (!(made > 0)) {
       if (p.stock[i] < p.target[i]) p.halted![i] = true
       continue
@@ -1372,11 +1409,7 @@ function settleProducts(
       : 0.45 * base + 0.55 * basis
     const pressure = stockPressure(stockRatio, shortage)
     const quoteAt = (pressure: number) =>
-      clamp(
-        (anchor * pressure) / competition,
-        base * 16,
-        base * 0.1,
-      )
+      clamp((anchor * pressure) / competition, base * 16, base * 0.1)
     let quote = quoteAt(pressure)
     // Merchants short of a cargo bid no more than it is worth to them abroad.
     // Above that, only the town's own shortage can raise the price.
