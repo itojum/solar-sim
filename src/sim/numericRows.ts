@@ -11,21 +11,11 @@ function template(size: number) {
   return row
 }
 
-// Only the common ledger widths need templates. Each call owns its copy.
+// Only the two common ledger widths need templates. Each call owns its copy.
 const goods = template(40)
 const sectors = template(12)
-const basics = template(5)
-const grades = template(40)
-for (let i = 0; i < grades.length; i++) grades[i] = 1
-
-// Quality starts at one and changes by fractional weighted averages.
-export function gradeRow(size: number) {
-  return size === grades.length ? grades.slice() : Array<number>(size).fill(1)
-}
-
 export function numericRow(size: number) {
   if (size === goods.length) return goods.slice()
   if (size === sectors.length) return sectors.slice()
-  if (size === basics.length) return basics.slice()
   return template(size)
 }

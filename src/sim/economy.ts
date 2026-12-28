@@ -540,20 +540,19 @@ export function economy(b: Base, day: number, underAttack = false) {
           powerDemand: householdEnergy,
           foodDemand: householdFood,
           fuelDemand: householdFuel,
-          water: s.water,
-          power: s.energy,
-          fuel: s.fuel,
-          meals: s.food,
-          population: b.population,
-          next: day + 1,
+          water: 0,
+          power: 0,
+          fuel: 0,
+          meals: 0,
+          population: 0,
+          next: 0,
         }
-    if (reuse) {
-      next.next = day + 1
-      next.water = s.water
-      next.power = s.energy
-      next.fuel = s.fuel
-      next.meals = s.food
-    }
+    next.next = day + 1
+    next.water = s.water
+    next.power = s.energy
+    next.fuel = s.fuel
+    next.meals = s.food
+    next.population = b.population
     b.operationBatch = next
   } else b.operationBatch = undefined
   if (b.unmanned) return

@@ -1,4 +1,3 @@
-import { gradeRow } from './numericRows'
 import { efficiencyGrade } from '../data/efficiency'
 import type { ProductionLine } from './products'
 import type { Plant } from './accounts'
@@ -54,7 +53,7 @@ export function blend(
   q: number,
 ) {
   if (i < 15 || incoming <= 0 || (!p.quality && q === 1)) return
-  const values = (p.quality ??= gradeRow(p.stock.length))
+  const values = (p.quality ??= Array(p.stock.length).fill(1))
   const n = Math.max(0, held)
   values[i] = n ? values[i] + (q - values[i]) * (incoming / (n + incoming)) : q
 }
@@ -69,14 +68,14 @@ export function produceGrade(
   if (i < 15) return
   const q = grade(b, i, line)
   if (q !== 1 || p.outputGrade)
-    (p.outputGrade ??= gradeRow(p.stock.length))[i] = q
+    (p.outputGrade ??= Array(p.stock.length).fill(1))[i] = q
   blend(p, i, p.stock[i], made, q)
 }
 
 // Capture before trade so today's purchases cannot revalue yesterday's inputs.
 export function captureInputs(p: Plant) {
   if (!p.quality) return
-  const values = (p.inputGrade ??= gradeRow(p.stock.length))
+  const values = (p.inputGrade ??= Array(p.stock.length).fill(1))
   for (let i = 15; i < values.length; i++) values[i] = p.quality[i]
 }
 
