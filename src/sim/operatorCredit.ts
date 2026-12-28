@@ -76,7 +76,7 @@ export function serviceOperator(w: World, bank: Bank, loan: Loan) {
   if (loan.balance < 1e-9) {
     bank.writeOff += Math.max(0, loan.balance)
     loan.balance = 0
-    delete l.operating
+    l.operating = undefined
   }
   if (l.employer) l.employer.advanced = loan.balance || undefined
 }

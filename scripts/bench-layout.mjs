@@ -10,6 +10,14 @@ export function orderedLayout(world) {
   const bases = { ...world.bases }
   for (const [id, b] of Object.entries(world.bases)) {
     const site = ordered(b)
+    if (b.plots) {
+      site.plots = { ...b.plots }
+      for (const [name, plot] of Object.entries(b.plots)) {
+        const row = ordered(plot)
+        row.lots = plot.lots.map(ordered)
+        site.plots[name] = row
+      }
+    }
     if (b.academy) site.academy = ordered(b.academy)
     if (b.households) {
       site.households = ordered(b.households)

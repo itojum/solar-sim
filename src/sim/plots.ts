@@ -44,7 +44,7 @@ export function splitLot(p: Workshop, from: string, to: string, units: number) {
     return false
   let buyer = p.lots.find((x) => x.owner === to)
   if (!buyer) {
-    buyer = { owner: to, units: 0, made: 0, sales: 0, result: 0 }
+    buyer = newLot(to, 0)
     p.lots.push(buyer)
   }
   seller.units -= units
@@ -64,7 +64,7 @@ export function refreshCapacity(p: Workshop, x?: Business) {
     if (extra)
       l.weight =
         ((scale - extra) * l.units + 10 * (l.equipment?.lines ?? 0)) / scale
-    else if (l.weight !== undefined) delete l.weight
+    else if (l.weight !== undefined) l.weight = undefined
     if (!l.stopped) live += l.weight ?? l.units
   }
   p.active = live / 10
@@ -145,17 +145,38 @@ function allocateOutput(p: Workshop, b: Base, x: Business) {
     left -= n
   }
 }
+// All kinds of operating rights share the same accounting and staff
+// records. Reserve optional slots before the first transfer or default.
+export function newLot(owner: string, units: number): Lot {
+  const lot = {
+    owner, units, made: NaN, sales: NaN, result: NaN,
+    employer: undefined,
+    stopped: undefined,
+    operating: undefined,
+    equipment: undefined,
+    weight: undefined,
+  }
+  lot.made = lot.sales = lot.result = 0
+  return lot
+}
+
 export function cooperative(item: number): Workshop {
-  // A partial shutdown or a new line can make utilization fractional.
   const plot: Workshop = {
     item,
     active: NaN,
-    lots: [{ owner: '', units: 10, made: 0, sales: 0, result: 0 }],
+    lots: [newLot('', 10)],
     streak: 0,
-    pledged: 0,
-    book: 0,
+    pledged: NaN,
+    book: NaN,
+    last: undefined,
+    track: undefined,
+    accounts: undefined,
+    ownerLoss: undefined,
+    sharedBridge: undefined,
+    installed: undefined,
   }
   plot.active = 1
+  plot.pledged = plot.book = 0
   return plot
 }
 export function closePlots(w: World) {
@@ -163,7 +184,7 @@ export function closePlots(w: World) {
     const b = w.bases[id]
     for (const key in b.plots) {
       b.plots[key].pledged = 0
-      if (b.plots[key].sharedBridge) delete b.plots[key].sharedBridge
+      if (b.plots[key].sharedBridge) b.plots[key].sharedBridge = undefined
     }
     if (!b.businesses || !b.plant || b.status === 'abandoned') continue
     const lines = b.factories

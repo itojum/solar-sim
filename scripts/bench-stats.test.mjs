@@ -426,3 +426,20 @@ test('compiler times include all phases and repeated TurboFan jobs only', () => 
     ['trade', { count: 2, ms: 7.5 }],
   ]))
 })
+
+test('workshop layout keeps the order of activities, owners and their accounts', async () => {
+  const { orderedLayout } = await import('./bench-layout.mjs')
+  const digest = (plots) =>
+    JSON.stringify(orderedLayout({ bases: { a: { plots } }, factions: {} }))
+  const accounts = { x: {}, y: {} }
+  const lots = [{ owner: 'x', units: 4 }, { owner: 'y', units: 6 }]
+  const first = { lots, accounts }
+  const second = { lots: [] }
+  const value = digest({ first, second })
+  assert.equal(value, digest({
+    first: { accounts, lots: [{ units: 4, owner: 'x' }, lots[1]] }, second,
+  }))
+  assert.notEqual(value, digest({ second, first }))
+  assert.notEqual(value, digest({ first: { accounts, lots: [...lots].reverse() }, second }))
+  assert.notEqual(value, digest({ first: { accounts: { y: {}, x: {} }, lots }, second }))
+})

@@ -240,13 +240,13 @@ function localOutput(
     const basis =
       sole !== undefined ? madeCost : made * (p.productionCost?.[i] ?? p.price[i])
     let produced = basis * adjustment
-    let local = Math.max(
-      0,
-      p.used[i] - (p.spoiled?.[i] ?? 0) - (p.unpaid?.[i] ?? 0),
-    )
+    // The household ledger can be shorter than the factory catalogue.
+    const unpaid = p.unpaid && i < p.unpaid.length ? (p.unpaid[i] ?? 0) : 0
+    const spoiled = p.spoiled?.[i] ?? 0
+    let local = Math.max(0, p.used[i] - spoiled - unpaid)
     let room = p.stock[i]
     const plots = workshop(b, i)
-    let spoilage = Math.min(prior, p.spoiled?.[i] ?? 0)
+    let spoilage = Math.min(prior, spoiled)
     if (plots && plots.lots.length > 1) {
       const fixed = ledger.direct?.[i] ?? 0
       const spot = Math.max(0, ledger.shipped[i] - fixed)
@@ -257,7 +257,7 @@ function localOutput(
         prior,
         made,
         produced,
-        p.spoiled?.[i] ?? 0,
+        spoiled,
         local + spot,
         room,
         (ledger.loaded?.[i] ?? 0) + fixed,
@@ -305,10 +305,7 @@ function localOutput(
       continue
     }
     const sold = Math.min(units - sent, local + ledger.shipped[i])
-    const held = Math.max(
-      0,
-      Math.min(room, units - sent - sold - (p.unpaid?.[i] ?? 0)),
-    )
+    const held = Math.max(0, Math.min(room, units - sent - sold - unpaid))
     // Destruction and unmetered withdrawals do not earn revenue.
     writeOff += loss + Math.max(0, units - sent - sold - held) * average
     revenue += sold * price
@@ -388,5 +385,5 @@ export function surrender(b: Base, p: import('./plots').Workshop, id: string) {
     deliver(b, i, a.arrived, a.accepted)
   }
   delete p.accounts![id]
-  if (p.lots.length === 2) delete p.accounts
+  if (p.lots.length === 2) p.accounts = undefined
 }

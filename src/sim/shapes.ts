@@ -1,3 +1,4 @@
+import { cooperative, newLot } from './plots'
 import { closeOccupations } from './occupations'
 import type { Equipment } from './methods'
 import { invalidateBases } from './baseIndex'
@@ -643,6 +644,14 @@ export function layOutWorld(w: World) {
   relay(w.bases, layOutBase)
   for (const id in w.bases) {
     const b = w.bases[id]
+    if (b.plots) {
+      for (const name in b.plots) {
+        const p = b.plots[name]
+        const plot = Object.assign(cooperative(p.item), p)
+        plot.lots = p.lots.map((l) => Object.assign(newLot(l.owner, l.units), l))
+        b.plots[name] = plot
+      }
+    }
     if (b.academy) {
       restoreOptional(b.academy, academyFields)
     }

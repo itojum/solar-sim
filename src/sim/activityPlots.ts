@@ -1,6 +1,6 @@
 import { trackEntry } from './entry'
 import { contractors } from './contractWork'
-import { allocate, type Workshop } from './plots'
+import { allocate, cooperative, type Workshop } from './plots'
 import type { World } from './types'
 
 // Negative item numbers are non-stock rights. Never send these quantities
@@ -34,14 +34,9 @@ export function closeActivityPlots(w: World) {
         for (const loan of w.factions[b.ownerId].bank?.book ?? [])
           if (loan.base === id && loan.name === name && loan.balance > 0)
             pledged += loan.balance
-        p = plots[name] = {
-          item: -2 - i,
-          lots: [{ owner: '', units: 10, made: 0, sales: 0, result: 0 }],
-          active: 1,
-          streak: 0,
-          pledged,
-          book,
-        }
+        p = plots[name] = cooperative(-2 - i)
+        p.pledged = pledged
+        p.book = book
       }
       if (p.last === w.day) continue
       p.last = w.day
