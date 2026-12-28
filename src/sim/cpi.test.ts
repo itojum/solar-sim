@@ -106,10 +106,10 @@ it('allows local supply shocks to move CPI in opposite directions at the same cl
   expect(changes[1]()).toBeLessThan(0.8)
 })
 
-it('targets 1.5 percent compounded without revaluing existing balances', () => {
+it('targets 1.8 percent compounded without revaluing existing balances', () => {
   const f = createWorld(0).factions.f0
   const cash = f.budget?.reserves
-  const ratio = 1.015 ** (30 / 365.2425)
+  const ratio = 1.018 ** (30 / 365.2425)
   f.priceTerms = { index: 1, cpi: 100 }
   f.accounts!.cpi = 100 + 600 * (ratio - 1)
   renewPrices(f, 0.04)
@@ -122,7 +122,7 @@ it('does not treat automation unemployment as a proportionate price collapse', (
   f.accounts!.cpi = 100
   renewPrices(f, 0.14)
   expect(f.priceTerms!.index).toBeCloseTo(
-    Math.exp(((1.7 * Math.log1p(0.015) - 0.01) * 30) / 365.2425),
+    Math.exp(((1.7 * Math.log1p(0.018) - 0.01) * 30) / 365.2425),
     12,
   )
 })
