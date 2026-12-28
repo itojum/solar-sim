@@ -1,6 +1,11 @@
 import type { Base, Ship, World } from './types'
 import { tariff } from './tariff'
-import { cancelDeposit, reserveLot, type PaymentTerms } from './prepayments'
+import {
+  cancelDeposit,
+  extendAgreement,
+  reserveLot,
+  type PaymentTerms,
+} from './prepayments'
 import { credit, lineDemand, lineKey } from './lines'
 
 type Manifest = import('./ownerStock').Manifest
@@ -86,6 +91,7 @@ function bindSellers(
   delayed: boolean,
 ) {
   if (!manifest) return
+  if (!a.suppliers) extendAgreement(a)
   const suppliers = (a.suppliers ??= {})
   for (const line of manifest) {
     const seller = (suppliers[line.owner] ??= {
@@ -141,7 +147,10 @@ export function placeOrder(
   })
   if (!old) indexes.get(books)?.push({ key, agreement: a })
   // Preserve the field position even when this renewal has no payment terms.
-  if (payment || a.reprice) a.payment = payment
+  if (payment || a.reprice) {
+    extendAgreement(a)
+    a.payment = payment
+  }
   confirmOrder(w, a, quantity, price, demand, interval)
   bindSellers(a, manifest, !!ship || delayed)
   if (ship) {
@@ -169,7 +178,17 @@ function confirmOrder(
     a.unitPrice = price
     a.renewals++
     a.expires = w.day + term
-    delete a.reprice
+    // A plain agreement already has both renewal slots in JSON order.
+    // A loaded pending renewal may lack the first slot. Extended contracts
+    // can also have later fields, so append their next flag afresh.
+    if (
+      'fulfilledAtRenewal' in a &&
+      !a.suppliers &&
+      !('payment' in a) &&
+      !('deposit' in a)
+    )
+      a.reprice = undefined
+    else delete a.reprice
     a.fulfilledAtRenewal = a.delivered
     a.quantity = Math.min(quantity, (demand * interval) / 30)
   }
@@ -283,6 +302,9 @@ export function dueAgreements(w: World) {
         end(w, key, a, '満期・需要または納入実績不足')
         continue
       } else {
+        // Reserve the position of the first delivery counter before the
+        // transient flag. JSON omits it until the renewal actually succeeds.
+        if (!a.reprice) a.fulfilledAtRenewal ??= undefined
         a.reprice = true
         a.state = '保留'
         a.reason = '満期・価格再交渉'

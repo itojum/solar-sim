@@ -86,6 +86,16 @@ export function coldWorld(seed: number) {
   return initialize(seed, true)
 }
 function initialize(seed: number, cold: boolean, randomNations = false): World {
+  // Build both worlds from the same seed. Rehearsal needs an independent
+  // RNG and ledgers with the same field and array layouts as regular play.
+  const w = openingWorld(seed, cold, randomNations)
+  const rehearsal = openingWorld(seed, cold, randomNations)
+  calibrateOpening(w, rehearsal, cold ? step : undefined)
+  for (const b of Object.values(w.bases)) closeOccupations(b)
+  closeIncomeAccounts(w)
+  return w
+}
+function openingWorld(seed: number, cold: boolean, randomNations: boolean) {
   const w: World = {
     day: START_DAY,
     seed,
@@ -181,9 +191,6 @@ function initialize(seed: number, cold: boolean, randomNations = false): World {
     researchCapacity(f, homes)
     f.project = selectProject(w, f, homes)
   }
-  calibrateOpening(w, cold ? step : undefined)
-  for (const b of Object.values(w.bases)) closeOccupations(b)
-  closeIncomeAccounts(w)
   return w
 }
 

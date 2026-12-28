@@ -442,7 +442,7 @@ export function profileReport(seed, base, head) {
     '',
     `### 負荷の内訳（シード ${seed}、計測後に各版を再実行）`,
     '',
-    'V8のサンプル時間の割合。処理は呼び出し先を含み、関数は自身のみ。圏外は「—」。',
+    'V8のサンプル時間の割合。処理と月次の内訳は呼び出し先を含み、関数は自身のみ。圏外は「—」。',
   ]
   const shares = (rows) =>
     new Map(
@@ -453,6 +453,7 @@ export function profileReport(seed, base, head) {
     )
   for (const [key, label] of [
     ['phases', '処理'],
+    ['branches', '月次の内訳（全体に占める割合）'],
     ['functions', '関数'],
   ]) {
     const a = shares(base[key]),

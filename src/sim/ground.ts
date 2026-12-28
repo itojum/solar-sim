@@ -642,6 +642,7 @@ export function groundMarket(
     maxLanded: number,
   ) => number,
   orders = new OrderBook(),
+  hasFlight?: (body: string, item: number) => boolean,
 ) {
   const state: GroundState = {
     day: w.day,
@@ -1101,7 +1102,12 @@ export function groundMarket(
         if (sellers.length > 1) sellers.sort((a, b) => a.ask - b.ask)
         // When a buyer also sells this same item, a later receipt may
         // affect cash or the stock clamp. Keep every bid in that case.
-        const shipping = i >= 5 ? trySpace : undefined
+        const shipping =
+          i >= 5 &&
+          trySpace &&
+          (!hasFlight || hasFlight(book[0].sites[0].b.bodyId, i))
+            ? trySpace
+            : undefined
         let count = 0
         for (let j = 0; j < orders.length; j++) {
           const order = orders[j]

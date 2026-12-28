@@ -473,20 +473,16 @@ function clearMarket(
   const reviewing = new Set(
     ports.filter((to) => room.has(to) && reviewNow(to, w.day, cycle)),
   )
+  // A surface auction shares the same possible off-world origins.
+  const hasFlight = (body: string, i: number) =>
+    direct[i].length > 0 && singleSurface[i] !== body
   const trySpace = (
     to: Port,
     i: number,
     quantity: number,
     maxLanded: number,
   ) => {
-    if (
-      i < 5 ||
-      !direct[i].length ||
-      singleSurface[i] === to.bodyId ||
-      !reviewing.has(to) ||
-      exhausted(to)
-    )
-      return 0
+    if (!reviewing.has(to) || exhausted(to)) return 0
     const bid = orders.at(to).bid(i)
     const candidates = candidatesForGround
     candidates.length = 0
@@ -546,6 +542,7 @@ function clearMarket(
     resaleOrders,
     trySpace,
     orders,
+    hasFlight,
   )
   // Give the spot market its own bounded search. Successful bookings
   // still consume handling slots and are included in incoming quantities.
@@ -562,15 +559,13 @@ function clearMarket(
   for (let i = 5; i < products.length; i++) {
     const asks = offersByItem[i]
     if (!asks.length) continue
-    // Ground matching is complete. Stock cannot move between candidate
-    // evaluations here. Compute free quantity lazily once per port/item.
-    // Actual dispatch always rechecks it after all prior bookings.
-    for (const quote of asks) {
-      quote.ask = quote.row.ask(i)
-      quote.free = undefined
-    }
-    asks.sort((a, b) => a.ask - b.ask)
+    // No flight between two surface ports on the same body. If any
+    // other supplier exists, keep the complete ranking for shortlist.
+    const body = asks[0].from.bodyId
+    const local = asks.every(({ from }) => from.bodyId === body && !from.ring)
+    let ranked = false
     for (const { to, row, manifest, remaining, resale } of buyers) {
+      if (local && !to.ring && to.bodyId === body) continue
       const merchant = resale?.get(i)
       if (!merchant && (to.plant.target[i] <= 0 || remaining?.[i] === 0))
         continue
@@ -579,6 +574,16 @@ function clearMarket(
         ? merchant.quantity
         : Math.min(remaining?.[i] ?? Infinity, row.wanted(i, pending))
       if (!(need > 0)) continue
+      // Stock stays fixed while collecting candidates. Rank only once,
+      // on the first residual order that could require a flight.
+      if (!ranked) {
+        for (const quote of asks) {
+          quote.ask = quote.row.ask(i)
+          quote.free = undefined
+        }
+        asks.sort((a, b) => a.ask - b.ask)
+        ranked = true
+      }
       const bid = merchant?.bid ?? row.bid(i)
       if (asks[0].ask >= bid) continue
       let candidates: Candidate[] | undefined
