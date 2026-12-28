@@ -266,3 +266,18 @@ it('requires a funded successor and leaves the old employer intact with debt', (
   expect(b.plots!.製鋼所.lots.some((l) => l.owner === buyer.id)).toBe(true)
   expect(succeed(w, f, buyer)).toBe(false)
 })
+
+it('uses local demand for only one headquarters per country in the same review', () => {
+  const { w, b } = fixture()
+  for (let i = 12; i < 36; i++) {
+    w.day += 30
+    closePlots(w)
+  }
+  const peer = structuredClone(b)
+  peer.id = 'b1'
+  w.bases.b1 = peer
+  for (const f of Object.values(w.factions)) f.accounts!.gdp = 1e7
+  w.factions[b.ownerId].accounts!.gdp = 1e5
+  closeCompanies(w)
+  expect(Object.values(w.companies ?? {}).map((c) => c.home)).toEqual([b.id])
+})

@@ -323,8 +323,19 @@ export function closeCompanies(w: World) {
   for (const f of Object.values(w.factions))
     if (!f.mergedInto) market += Math.max(0, f.accounts?.gdp ?? 0)
   const monthly = (market * 30) / 365.2425
+  const represented = new Set(
+    live.filter((c) => !c.closed).map((c) => c.country),
+  )
   for (const id in w.bases) {
     const count = counts[id] ?? 0
-    if (count < 2) enter(w, w.bases[id], monthly * (count ? 0.005 : 0.001))
+    if (count >= 2) continue
+    const b = w.bases[id]
+    const country = w.factions[b.ownerId]
+    const local = ((country?.accounts?.gdp ?? 0) * 30) / 365.2425
+    const minimum =
+      !represented.has(b.ownerId) && local > 0
+        ? Math.min(monthly * 0.002, local * 0.001)
+        : monthly * (count ? 0.008 : 0.002)
+    if (enter(w, b, minimum)) represented.add(b.ownerId)
   }
 }
