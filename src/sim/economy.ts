@@ -696,6 +696,9 @@ export function stats(w: World, factionId: string) {
       prod += b.production
     }
   }
+  if (w.orbitalDepots)
+    for (const d of Object.values(w.orbitalDepots))
+      if (d.ownerId === factionId) pop += d.habitat?.people ?? 0
   const f = w.factions[factionId]
   return [
     Math.round(pop),
