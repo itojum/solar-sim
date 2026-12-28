@@ -1,5 +1,5 @@
 import { START_DAY } from './core'
-import { factoryFor } from './factories'
+import { facilityName } from './factories'
 import { allowed, note, type Company } from './companies'
 import type { World } from './types'
 import type { SupplyLine } from './lines'
@@ -24,7 +24,7 @@ function eligible(w: World, l: SupplyLine, f: Company) {
     !f.closed &&
     allowed(w, f, b) &&
     allowed(w, f, to) &&
-    factoryFor(l.item) === f.specialty &&
+    facilityName(b, l.item) === f.specialty &&
     b.plots?.[f.specialty]?.lots.some((x) => x.owner === f.id && !x.stopped)
   )
 }
@@ -72,7 +72,7 @@ export function reviewContracts(w: World) {
       continue
     const b = w.bases[l.from],
       to = w.bases[l.to],
-      name = factoryFor(l.item)
+      name = b && facilityName(b, l.item)
     if (
       !name ||
       !to?.plant ||

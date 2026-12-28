@@ -36,7 +36,11 @@ export function basicRate(b: Base, i: number) {
   const shop = b.businesses?.[facility.type]
   if (!shop) return 1
   if (shop.state === '休止' || shop.state === '閉鎖') return 0
-  return Math.min(1, Math.max(0, shop.rate)) * laborEfficiency(b, facility.type)
+  return (
+    Math.min(1, Math.max(0, shop.rate)) *
+    laborEfficiency(b, facility.type) *
+    (b.plots?.[facility.type]?.active ?? 1)
+  )
 }
 
 // Public works enlarge a site by the same share as an owner's extension does,
