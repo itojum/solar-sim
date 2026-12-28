@@ -1,5 +1,6 @@
 import { succeed } from './succession'
 import { enter, trackEntry } from './entry'
+import { captureResults, type Reports } from './companyReports'
 import { registerIdentity, type Identity } from './companyNames'
 import { liquidateOrbitalShares } from './orbitalAccess'
 import { surrender } from './sales'
@@ -20,6 +21,7 @@ export type BranchRight = {
 export type Company = {
   successor?: string
   identity?: Identity
+  reports?: Reports
   id: string
   home: string
   country: string
@@ -260,7 +262,11 @@ export function closeCompanies(w: World) {
   for (const id in w.companies) {
     const f = w.companies[id]
     if (f.closed) continue
+    captureResults(w, f)
+    const fees = f.fees
     settle(w, f)
+    const latest = f.reports?.flows.at(-1)
+    if (latest) latest[2] -= f.fees - fees
     if (!f.closed) {
       live.push(f)
     } else {
