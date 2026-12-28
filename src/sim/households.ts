@@ -302,8 +302,10 @@ export function openResidents(b: Base, owner?: Faction) {
 }
 
 export function newHouseholds(): Households {
+  const groups: Household[] = []
+  for (let i = 0; i < strata.length; i++) groups.push(group())
   return {
-    groups: strata.map(group),
+    groups,
     poverty: 0,
     inequality: 0,
     duration: 0,

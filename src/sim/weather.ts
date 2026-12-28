@@ -19,7 +19,7 @@ export function localWeather(
       : kind === 'station'
         ? [0, 0]
         : [((index * 47) % 131) - 65, ((index * 137) % 360) - 180]
-  return { name: '晴れ', cloud: 0.36, temp: 15, precipitation: 0, lat, lon }
+  return { name: '晴れ', cloud: 0.36, temp: 15, precipitation: 0, lat, lon, daylight: undefined }
 }
 
 // Separate weather streams leave diplomacy's random sequence unaffected by the number of cities.

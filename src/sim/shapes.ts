@@ -366,7 +366,7 @@ export function layOutPlant(x: Plant): Plant {
 
 export function layOutBusiness(x: Business): Business {
   const full: Full<Business> = {
-    serviceOffer: x.serviceOffer,
+    serviceOffer: NaN,
     clientCost: x.clientCost,
     serviceCoverage: x.serviceCoverage,
     state: x.state,
@@ -433,6 +433,7 @@ export function layOutBusiness(x: Business): Business {
     closedDay: x.closedDay,
     converted: x.converted,
   }
+  full.serviceOffer = x.serviceOffer
   return full
 }
 
@@ -561,7 +562,6 @@ export const worldLedgers = {
   quays: undefined,
   transactions: undefined,
   lastMile: undefined,
-  orbitalDepots: undefined,
   priority: undefined,
   orbitCompanies: undefined,
   companyPriority: undefined,
@@ -612,14 +612,21 @@ export const householdFields = {
 
 function restoreOptional<T extends object>(record: T, fields: Partial<T>) {
   const saved = { ...record }
-  for (const key of Object.keys(fields) as (keyof T)[]) delete record[key]
-  Object.assign(record, fields, saved)
+  const keys = Object.keys(fields) as (keyof T)[]
+  for (let i = keys.length - 1; i >= 0; i--) delete record[keys[i]]
+  for (const key of keys) record[key] = saved[key]
 }
 
 export function layOutWorld(w: World) {
   // Keep the world identity and the enumeration order inside each ledger.
   // Reinsert the optional fields in the same slots as a new world.
-  restoreOptional(w, worldLedgers)
+  // Only worlds that built a depot have this key, even before serialization.
+  restoreOptional(
+    w,
+    Object.hasOwn(w, 'orbitalDepots')
+      ? { ...worldLedgers, orbitalDepots: undefined }
+      : worldLedgers,
+  )
   if (w.agreements) {
     // A new ledger also invalidates any cached list of live agreements.
     w.agreements = { ...w.agreements }

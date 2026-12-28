@@ -248,7 +248,9 @@ export function openDistrict(sites: Base[], world?: World): District {
   m.population = population
   opening(sites, population, m.plant!, d.weight)
   m.equipment = {}
-  m.facilities = first.facilities.map((x) => ({ type: x.type, level: 0 }))
+  m.facilities = []
+  for (const x of first.facilities)
+    m.facilities.push({ type: x.type, level: 0 })
   m.stock = empty()
   m.reserves = empty()
   m.balance = empty()

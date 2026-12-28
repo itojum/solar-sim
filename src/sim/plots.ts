@@ -146,14 +146,17 @@ function allocateOutput(p: Workshop, b: Base, x: Business) {
   }
 }
 export function cooperative(item: number): Workshop {
-  return {
+  // A partial shutdown or a new line can make utilization fractional.
+  const plot: Workshop = {
     item,
-    active: 1,
+    active: NaN,
     lots: [{ owner: '', units: 10, made: 0, sales: 0, result: 0 }],
     streak: 0,
     pledged: 0,
     book: 0,
   }
+  plot.active = 1
+  return plot
 }
 export function closePlots(w: World) {
   for (const id in w.bases) {

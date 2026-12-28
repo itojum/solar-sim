@@ -1,3 +1,4 @@
+import { numericRow } from './numericRows'
 import { hullParts, shipParts } from './hull'
 import { automatedYard, slipTonnes } from './industry'
 import type { Plant } from './accounts'
@@ -49,7 +50,7 @@ export function supplyDock(b: Base, p: Plant, i: number) {
   }
   const lot = Math.min(p.stock[i], dockShortage(b, i))
   if (!(lot > 0)) return
-  const held = (b.dockParts ??= shipParts.map(() => 0))
+  const held = (b.dockParts ??= numericRow(shipParts.length))
   held[j] += lot
   p.stock[i] -= lot
   p.used[i] += lot

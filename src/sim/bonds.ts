@@ -207,7 +207,8 @@ export function openAuction(
       owner.slot < investors.length ? investors[owner.slot] : undefined
     if (current?.owner === owner) return current
     owner.slot = investors.length
-    const a = { owner, held: 0, maturing: 0, coupon: 0, bid: 0 }
+    const a = { owner, held: NaN, maturing: NaN, coupon: NaN, bid: NaN }
+    a.held = a.maturing = a.coupon = a.bid = 0
     investors.push(a)
     return a
   }
