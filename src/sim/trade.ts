@@ -1,3 +1,4 @@
+import { engineLimit } from './depot'
 import { baseIndex } from './baseIndex'
 import { exportLimit } from './exportFunds'
 import { fundImport, hold, importRoom } from './importFunds'
@@ -17,12 +18,13 @@ import {
   type SupplyLine,
 } from './lines'
 import {
+  available as idle,
   cargoRoute,
   assignFreighter,
   roundTrip,
   type FreightPlan,
 } from './haul'
-import { maxQuantity, cargoSize } from './freighter'
+import { loadRatio, maxQuantity, cargoSize } from './freighter'
 import { retention } from './products'
 import { tariff } from './tariff'
 import { marketPrices, tradeQuote, type TradeQuote } from './market'
@@ -97,6 +99,7 @@ function offer(
 export function resourceBook() {
   return {
     read: 0,
+    leads: [] as Leg[],
     cargo: new Map<string, Goods>(),
     locked: new Map<string, number>(),
   }
@@ -162,9 +165,10 @@ function quote(
   target: Base,
   order: Offer,
   book?: ReturnType<typeof resourceBook>,
+  convoy?: Route,
 ) {
   const f = w.factions[origin.ownerId]
-  const route = cargoRoute(w, origin, target)
+  const route = convoy ? structuredClone(convoy) : cargoRoute(w, origin, target)
   if (!route) return
   const r = order.resource
   const { pending, locked } = exposure(w, origin, target, r, book)
@@ -173,7 +177,9 @@ function quote(
     target.stock[r] -
     pending -
     surplusRate(target, r, false) * (route.arrive - w.day)
-  const terms = agreement(w, origin, target, resources.indexOf(r))
+  const terms = convoy
+    ? undefined
+    : agreement(w, origin, target, resources.indexOf(r))
   // A tug carries gangue as well as the recoverable metal. Only the metal
   // crosses the market ledger; the full rock mass occupies the hold.
   const towing = r === 'metal' && origin.deposit?.method === '鉱石曳航'
@@ -201,7 +207,7 @@ function quote(
       plan = roundTrip(w, origin, target, route, manifest())
     }
     if (!plan) {
-      requestFreighter(w, origin, manifest(), route)
+      if (!convoy) requestFreighter(w, origin, manifest(), route)
       return
     }
   }
@@ -246,6 +252,7 @@ function quote(
     target,
     route,
     cost,
+    remaining: order.cargo[r] - quantity,
     order: { ...order, cargo },
     plan,
     value,
@@ -259,13 +266,14 @@ type Leg = {
   route: Route
   cost: Goods
   order: Offer
+  remaining: number
   plan: FreightPlan
   value: number
   invoice: number
   projection: TradeQuote
 }
 
-function dispatch(w: World, leg: Leg) {
+function dispatch(w: World, leg: Leg, companion = false) {
   const { origin, target, route, cost, order } = leg
   hold(target, leg.projection, leg.invoice)
   leg.projection.buyer = target.ownerId
@@ -298,6 +306,12 @@ function dispatch(w: World, leg: Leg) {
       ? '鉱石曳航・金属の輸出'
       : resourceNames[order.resource] + 'の輸出'
   ship.cargo = order.cargo
+  // The supplemental spot sale has its own quote and escrow. It must
+  // neither overwrite the recurring lot nor defer its next sailing.
+  if (companion) {
+    ship.purpose += '（船団随伴）'
+    return ship
+  }
   reserveHandling(w, origin)
   reserveHandling(w, target)
   recordShipment(
@@ -318,6 +332,70 @@ function dispatch(w: World, leg: Leg) {
     ship,
   )
   return ship
+}
+
+// Fill only the unsent part of the original bid. A supplementary sale
+// competes at spot prices, including export controls, even on a fixed line.
+function accompany(
+  w: World,
+  lead: Leg,
+  book?: ReturnType<typeof resourceBook>,
+) {
+  const { origin, target, route, order, plan } = lead
+  let left = lead.remaining
+  if (
+    !(left > 1e-9) ||
+    (origin.parked?.length ?? 0) < 2 ||
+    loadRatio(plan.freighter, plan.freighter) < 1 - 1e-9
+  )
+    return
+  const r = order.resource
+  const item = resources.indexOf(r)
+  const f = w.factions[origin.ownerId]
+  const reserve = maxQuantity(f, 4, plan.freighter)
+  // Each quote sees earlier loads and expenses. Bound work even at large hubs.
+  for (let i = 0; i < 2 && left > 1e-9; i++) {
+    if (!origin.parked || origin.parked.length < 2) return
+    const bid = offer(w, origin, target, item)
+    if (!bid) return
+    bid.cargo[r] = Math.min(
+      left,
+      exportable(w, origin, target, item, bid.cargo[r]),
+    )
+    if (!(bid.cargo[r] > 1e-9)) return
+    const leg = quote(w, origin, target, bid, book, route)
+    if (
+      !leg ||
+      leg.plan.freighter.refuel ||
+      !canLoad(origin, leg.order.cargo, leg.cost, 0.1) ||
+      origin.stock.fuel - leg.cost.fuel - leg.order.cargo.fuel <
+        origin.reserves.fuel * 0.9 + reserve ||
+      !origin.parked.some(
+        (h) =>
+          h.hullId !== leg.plan.freighter.hullId &&
+          idle(origin, h) &&
+          maxQuantity(f, 4, h) >= reserve &&
+          engineLimit(h.engine ?? f.tech.propulsion) >= route.dv,
+      )
+    )
+      return
+    if (!fundImport(w, target, leg.invoice, route.arrive)) return
+    dispatch(w, leg, true)
+    left -= leg.order.cargo[r]
+  }
+}
+
+// Run after all scheduled resource shipments. Give spare capacity to
+// fuel first, while keeping the original ordering within each group.
+export function completeResourceConvoys(
+  w: World,
+  book: ReturnType<typeof resourceBook>,
+) {
+  for (const leg of book.leads)
+    if (leg.order.resource === 'fuel') accompany(w, leg, book)
+  for (const leg of book.leads)
+    if (leg.order.resource !== 'fuel') accompany(w, leg, book)
+  book.leads.length = 0
 }
 
 // Filter by comparative advantage, then compare the viable two-way orders on
@@ -389,7 +467,9 @@ function selectExchange(w: World, a: Base, allowSingle: boolean) {
     // A buyer can pay in credits even if it has no competitive return load.
     if (!fundImport(w, single.target, single.invoice, single.route.arrive))
       return
-    return [dispatch(w, single)] as const
+    const outbound = dispatch(w, single)
+    accompany(w, single)
+    return [outbound] as const
   }
   if (!best) return
   const { first, second } = best
@@ -401,6 +481,9 @@ function selectExchange(w: World, a: Base, allowSingle: boolean) {
     return
   const outbound = dispatch(w, first),
     inbound = dispatch(w, second)
+  const fuelFirst = second.order.resource === 'fuel'
+  accompany(w, fuelFirst ? second : first)
+  accompany(w, fuelFirst ? first : second)
   return [outbound, inbound] as const
 }
 
@@ -419,7 +502,7 @@ export function exchange(w: World, b: Base) {
 export function renewResource(
   w: World,
   line: SupplyLine,
-  book = resourceBook(),
+  book?: ReturnType<typeof resourceBook>,
 ) {
   const a = w.bases[line.from],
     b = w.bases[line.to]
@@ -435,5 +518,7 @@ export function renewResource(
   if (!leg || !canLoad(a, leg.order.cargo, leg.cost, 0.1)) return false
   if (!fundImport(w, leg.target, leg.invoice, leg.route.arrive)) return false
   dispatch(w, leg)
+  if (!book) accompany(w, leg)
+  else if (leg.remaining > 1e-9) book.leads.push(leg)
   return true
 }

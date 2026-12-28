@@ -64,7 +64,7 @@ import {
   processedInput,
   storeGoal,
 } from './portQuotes'
-import { renewResource, resourceBook } from './trade'
+import { completeResourceConvoys, renewResource, resourceBook } from './trade'
 import {
   survey,
   lineDemand,
@@ -287,6 +287,7 @@ function clearMarket(
   for (const l of due)
     if (l.item < 5 && !renewResource(w, l, (book ??= resourceBook())))
       defer(w, l)
+  if (book) completeResourceConvoys(w, book)
   const lock = (owner: string, cost: number) =>
     locked.set(owner, (locked.get(owner) ?? 0) + cost)
   lockDeposits(w, lock)
