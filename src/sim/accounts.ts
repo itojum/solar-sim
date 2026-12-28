@@ -325,8 +325,10 @@ export function bookSale(
   purchased?: boolean,
   manifest?: import('./ownerStock').Manifest,
   direct = 0,
+  // Immediate surface deliveries settle under the same owner pair and
+  // tariff as the winning quote. In-transit cargo pays the arrival rate.
+  rate = tariff(w, seller, to.ownerId, item),
 ) {
-  const rate = tariff(w, seller, to.ownerId, item)
   if (!Number.isFinite(rate)) quantity = 0
   if (purchased) {
     from.merchants = (from.merchants ?? 0) + quantity * unitPrice

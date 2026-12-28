@@ -1,3 +1,4 @@
+import { numericRow } from './numericRows'
 import { throughputAt } from './workstations'
 import { efficiencyGrade } from '../data/efficiency'
 import { plantLines } from './pitLines'
@@ -32,9 +33,9 @@ export function initializeCosts(p: Plant) {
     Math.min(p.unitCost![i], p.stockFreight?.[i] ?? 0),
   )
   // Store an explicit zero direct leg for domestic goods with upstream freight.
-  p.stockFreight ??= Array(n).fill(0)
+  p.stockFreight ??= numericRow(n)
   p.productionCost ??= products.map((v) => v.price)
-  p.productionFreight ??= Array(n).fill(0)
+  p.productionFreight ??= numericRow(n)
   p.halted ??= Array(n).fill(false)
 }
 

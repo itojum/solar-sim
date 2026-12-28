@@ -56,7 +56,16 @@ async function measure(bundle) {
   const { createWorld, step, bodyNames, worldProductivity } = await import(
     pathToFileURL(bundle).href
   )
+  let finalWorld
   process.on('message', async ({ seed, days, statistics, diagnose }) => {
+    if (diagnose === 'late') {
+      // Both final hashes and timings have reached the parent. Advance the
+      // actual warm world without a save/load or a second 200-year run.
+      process.send(await profile(bundle + '.map', function simulate() {
+        for (let i = 0; i < days; i++) step(finalWorld)
+      }))
+      return
+    }
     const world = createWorld(seed)
     if (diagnose) {
       // Run only after all timed pairs, in the already warm process.
@@ -118,6 +127,7 @@ async function measure(bundle) {
       }
     }
     advance(days)
+    if (statistics) finalWorld = world
     process.send({
       samples,
       ms: elapsed / 1000,
@@ -214,10 +224,13 @@ async function main() {
           `seed ${row.seed} ${i + 1}/${rounds} ${percent(result[1].ms / result[0].ms)}`,
         )
       }
-      if (years === 10 && i === rounds - 1) {
+      if ((years === 10 && i === rounds - 1) ||
+          (years === 200 && rounds === 1 && rows.length === 1)) {
         for (const child of pair) {
           const response = reply(child)
-          child.send({ seed: seeds[0], days, diagnose: true })
+          child.send(years === 200
+            ? { days: 1800, diagnose: 'late' }
+            : { seed: seeds[0], days, diagnose: true })
           profiles.push(await response)
         }
       }

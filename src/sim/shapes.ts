@@ -251,11 +251,11 @@ export function layOutBase(x: Base): Base {
     weather: x.weather,
     damage: NaN,
     climateSeed: x.climateSeed,
-    normalFood: NaN,
-    normalEnergy: NaN,
-    energyDelta: NaN,
-    foodDelta: NaN,
-    normalProduction: NaN,
+    normalFood: x.normalFood,
+    normalEnergy: x.normalEnergy,
+    energyDelta: x.energyDelta,
+    foodDelta: x.foodDelta,
+    normalProduction: x.normalProduction,
     cooling: NaN,
     id: x.id,
     name: x.name,
@@ -263,7 +263,7 @@ export function layOutBase(x: Base): Base {
     ownerId: x.ownerId,
     kind: x.kind,
     founded: x.founded,
-    population: NaN,
+    population: x.population,
     stock: x.stock,
     facilities: x.facilities,
     habitat: x.habitat,
@@ -272,29 +272,20 @@ export function layOutBase(x: Base): Base {
     movementStage: x.movementStage,
     lastMovement: x.lastMovement,
     identity: NaN,
-    production: NaN,
+    production: x.production,
     blockade: x.blockade,
     capacity: x.capacity,
     distance: NaN,
     balance: x.balance,
     reserves: x.reserves,
-    growth: NaN,
-    shortages: NaN,
+    growth: x.growth,
+    shortages: x.shortages,
   }
   full.damage = x.damage
-  full.normalFood = x.normalFood
-  full.normalEnergy = x.normalEnergy
-  full.energyDelta = x.energyDelta
-  full.foodDelta = x.foodDelta
-  full.normalProduction = x.normalProduction
   full.cooling = x.cooling
-  full.population = x.population
   full.unrest = x.unrest
   full.identity = x.identity
-  full.production = x.production
   full.distance = x.distance
-  full.growth = x.growth
-  full.shortages = x.shortages
   return full
 }
 
@@ -348,9 +339,8 @@ export function layOutPlant(x: Plant): Plant {
     made: x.made,
     used: x.used,
     inputs: x.inputs,
-    welfare: NaN,
+    welfare: x.welfare,
   }
-  full.welfare = x.welfare
   return full
 }
 
@@ -360,9 +350,9 @@ export function layOutBusiness(x: Business): Business {
     clientCost: x.clientCost,
     serviceCoverage: x.serviceCoverage,
     state: x.state,
-    rate: NaN,
-    profit: NaN,
-    reserves: NaN,
+    rate: x.rate,
+    profit: x.profit,
+    reserves: x.reserves,
     losses: x.losses,
     reason: x.reason,
     revenue: x.revenue,
@@ -423,9 +413,6 @@ export function layOutBusiness(x: Business): Business {
     closedDay: x.closedDay,
     converted: x.converted,
   }
-  full.rate = x.rate
-  full.profit = x.profit
-  full.reserves = x.reserves
   return full
 }
 

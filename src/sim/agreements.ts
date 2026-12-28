@@ -145,6 +145,10 @@ export function placeOrder(
     misses: 0,
     state: '有効',
     reason: '初回受注',
+    // Reserve both fields before the first renewal. extendAgreement removes
+    // the unused tail for routes which add supplier or payment records.
+    fulfilledAtRenewal: undefined,
+    reprice: undefined,
   })
   if (!old) indexes.get(books)?.push({ key, agreement: a })
   // Preserve the field position even when this renewal has no payment terms.

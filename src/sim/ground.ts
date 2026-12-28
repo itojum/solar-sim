@@ -231,6 +231,7 @@ type Quote = {
   price: number
   unit: number
   landed: number
+  duty: number
   net: number
 }
 const stable = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0)
@@ -300,13 +301,14 @@ function quote(
       !(terms.unitPrice > floor && terms.unitPrice <= bid))
   )
     return
-  const gross = 1 + tariff(w, from.ownerId, to.ownerId, i)
+  const duty = tariff(w, from.ownerId, to.ownerId, i)
+  const gross = 1 + duty
   const price = agreedPrice(terms, floor, bid / gross)
   if (!(price > 0 && yieldRatio > 0)) return
   const unit = price * gross
   const landed = unit / grade
   const net = price * yieldRatio - freight
-  if (!reuse) return { supply, order, days, freight, price, unit, landed, net }
+  if (!reuse) return { supply, order, days, freight, price, unit, landed, duty, net }
   reuse.supply = supply
   reuse.order = order
   reuse.days = days
@@ -314,6 +316,7 @@ function quote(
   reuse.price = price
   reuse.unit = unit
   reuse.landed = landed
+  reuse.duty = duty
   reuse.net = net
   return reuse
 }
@@ -937,11 +940,17 @@ export function groundMarket(
       if (!(volume > 0)) return
       // The bank is shared across buyers, so any settlement invalidates
       // every quote. Contract terms precede space bookings and never cache.
-      if (order.fundsAt !== settlement) {
-        order.cash = importRoom(w, to)
-        if (!terms) order.fundsAt = settlement
+      // A fully cash-covered lot needs no bank quote. Keep the strict
+      // inequality for floating-point ties. fundImport still checks embargoes
+      // and overdue bills. Never cache this lower bound for a larger lot.
+      let cash = to.merchants ?? 0
+      if (!(cash > volume * unit)) {
+        if (order.fundsAt !== settlement) {
+          order.cash = importRoom(w, to)
+          if (!terms) order.fundsAt = settlement
+        }
+        cash = order.cash
       }
-      const cash = order.cash
       const ordinary = Math.max(
         0,
         Math.min(cash, terms ? Infinity : order.budget),
@@ -1028,6 +1037,7 @@ export function groundMarket(
           false,
           undefined,
           direct,
+          q.duty,
         )
       } else {
         const key = from.id + '|' + to.id + '|' + arrive

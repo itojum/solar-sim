@@ -323,3 +323,14 @@ test('allocation samples count each byte at the nearest simulation frame', () =>
     { name: 'trade bench/base/src/sim/ground.ts', pct: 40 },
   ])
 })
+
+test('labels the late CPU profile separately from opening allocation samples', () => {
+  const cpu = { phases: [], branches: [], functions: [] }
+  const late = profileReport(1, cpu, cpu)
+  assert.match(late, /200年の計測後/)
+  assert.doesNotMatch(late, /ヒープ/)
+  const early = { ...cpu, allocations: [{ name: 'trade', pct: 5 }] }
+  const report = profileReport(1, early, early)
+  assert.match(report, /ヒープ/)
+  assert.ok(report.includes('| trade | 5% | 5% |'))
+})
