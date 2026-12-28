@@ -25,7 +25,7 @@ export function CompanyPanel({
           <div key={l.owner}>
             <strong>
               {f
-                ? world.bases[f.home]?.name + '・' + f.specialty + '社 ' + f.id
+                ? (f.identity?.name ?? f.specialty + '社') + ' ' + f.id
                 : '組合'}
               　{l.units * 10}% {l.stopped ? '停止中' : ''}
             </strong>
@@ -47,9 +47,15 @@ export function CompanyPanel({
             {f && (
               <>
                 <p>
-                  本社・創業地 {world.bases[f.home]?.name} ／ 創業{' '}
-                  {f.founded == null ? '不明' : date(f.founded)} ／ 出資者
-                  創業地の{f.specialty}組合
+                  {f.identity && (
+                    <>
+                      {f.identity.reading} ／ 創業者 {f.identity.founder}{' '}
+                      ／{' '}
+                    </>
+                  )}
+                  本社・創業地 {f.identity?.city ?? world.bases[f.home]?.name}{' '}
+                  ／ 創業 {f.founded == null ? '不明' : date(f.founded)} ／
+                  出資者 創業地の{f.specialty}組合
                 </p>
                 <p>
                   繁栄度{' '}

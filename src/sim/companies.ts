@@ -1,3 +1,4 @@
+import { registerIdentity, type Identity } from './companyNames'
 import { liquidateOrbitalShares } from './orbitalAccess'
 import { surrender } from './sales'
 import { growCompanies, type MonthlySample, type Stake } from './companyGrowth'
@@ -15,6 +16,7 @@ export type BranchRight = {
   due?: number
 }
 export type Company = {
+  identity?: Identity
   id: string
   home: string
   country: string
@@ -55,13 +57,7 @@ export function note(w: World, f: Company, b: Base, text: string) {
   record(
     w,
     'development',
-    (w.bases[f.home]?.name ?? f.home) +
-      '・' +
-      f.specialty +
-      '社が' +
-      b.name +
-      'で' +
-      text,
+    (f.identity?.name ?? f.specialty + '社') + 'が' + b.name + 'で' + text,
     [f.country, b.id],
     b.bodyId,
   )
@@ -149,6 +145,7 @@ export function spinOff(w: World, b: Base, name: string) {
     history: [],
     founded: w.day,
   }
+  registerIdentity(w, f)
   if (!buyPlots(w, f, b, name, 3)) return
   x.reserves -= capital
   ;(w.companies ??= {})[id] = f

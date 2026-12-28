@@ -20,7 +20,10 @@ export function OrbitalColony({ w, b }: { w: World; b: Base }) {
         const [kind, id] = key.split('/')
         const firm = w.companies?.[id]
         const label = firm
-          ? (kind === 'estate' ? '清算人 ' : '') + firm.specialty + '社 ' + id
+          ? (kind === 'estate' ? '清算人 ' : '') +
+            (firm.identity?.name ?? firm.specialty + '社') +
+            ' ' +
+            id
           : kind === 'state'
             ? '国有 ' + (w.factions[id]?.name ?? id)
             : key
