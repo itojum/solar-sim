@@ -499,15 +499,27 @@ function reportGaps(
 // Look at every port in a pooled bid. A closed office still needs the
 // margin signal. With no ordinary budget, only food aid or a credit sale
 // can clear a lot. This check runs after any competing space bookings.
+function eligible(o: Request, item: number, q?: Quote) {
+  if (o.budget !== 0) return true
+  const b = o.depot.b
+  if (b.businesses?.商社?.state === '閉鎖') return true
+  if (o.resale || (b.merchants ?? 0) < 0) return false
+  if (q && (q.days > 30 || q.supply.depot.b.ownerId === b.ownerId)) return false
+  return item === 3 || (b.office?.last?.sales ?? 0) > 0
+}
+
 function canBid(head: Request, item: number) {
-  for (let o: Request | undefined = head; o; o = o.nextLot) {
-    if (!(o.left > 0)) continue
-    const b = o.depot.b
-    if (o.budget !== 0 || b.businesses?.商社?.state === '閉鎖') return true
-    if (o.resale || (b.merchants ?? 0) < 0) continue
-    if (item === 3 || (b.office?.last?.sales ?? 0) > 0) return true
-  }
+  for (let o: Request | undefined = head; o; o = o.nextLot)
+    if (o.left > 0 && eligible(o, item)) return true
   return false
+}
+
+function checkSupply(w: World, supply: Supply, item: number) {
+  const from = supply.depot.b
+  supply.left = Math.min(
+    supply.left,
+    released(w, from, item, stock(from, item)),
+  )
 }
 
 // Short price ladders and small rounds dominate. Insert after equal bids,
@@ -546,8 +558,10 @@ function byReturn(a: Quote, b: Quote) {
 // Match each distinct bid against a regional price book. A rejected remainder
 // advances once through the book, without repricing or rebuilding the market.
 function allocate(
+  w: World,
+  item: number,
   orders: Request[],
-  trade: (q: Quote, supply: Supply, order: Request) => void,
+  trade: (q: Quote, supply: Supply, order: Request) => boolean | undefined,
 ) {
   const bids: Quote[] = []
   for (const o of orders)
@@ -582,6 +596,9 @@ function allocate(
         order = order.nextLot
       ) {
         if (!(order.left > 0)) continue
+        // All linked offers have the same country and delivery date.
+        // Only a completed sale can change eligibility within this bid.
+        let ready = eligible(order, item, q)
         for (let lot: Supply | undefined = q.supply; lot; lot = lot.nextLot) {
           if (
             !(lot.left > 0) ||
@@ -589,12 +606,20 @@ function allocate(
             lot.depot.b.id === order.resale?.outlet
           )
             continue
+          // Keep the stock clamp even on rejection. Another purchase at
+          // the same warehouse can change its fresh stock before a retry.
+          if (!lot.checked) {
+            checkSupply(w, lot, item)
+            lot.checked = true
+          }
+          if (!ready) continue
           const before = order.left
-          trade(q, lot, order)
+          if (!trade(q, lot, order)) continue
           const sold = before - order.left
           q.order.quantity -= sold
           q.supply.quantity -= sold
           if (!(order.left > 0)) break
+          if (lot.nextLot) ready = eligible(order, item, q)
         }
       }
     }
@@ -826,32 +851,16 @@ export function groundMarket(
         buyer = order.depot,
         from = seller.b,
         to = buyer.b
-      // Space bookings finish before spot allocation. A rejected bid
-      // changes no inventory. Recheck after an inbound delivery, since
-      // fresh purchases cannot be sold on in this clearing.
-      if (!supply.checked) {
-        supply.left = Math.min(
-          supply.left,
-          released(w, from, i, stock(from, i)),
-        )
-        supply.checked = !terms
-      }
+      if (terms) checkSupply(w, supply, i)
       const closed = to.businesses?.商社?.state === '閉鎖'
-      // An exhausted spot allocation can still use supplemental finance.
-      // Keep food relief, credit against prior sales, and closed desks'
-      // entry signals. Recheck cash on every lot: the buyer may also sell.
-      if (!terms && !closed && order.budget === 0) {
-        const cash = to.merchants ?? 0
-        if (
-          days > 30 ||
-          order.resale ||
-          from.ownerId === to.ownerId ||
-          cash < 0 ||
-          cash >= Math.min(supply.left, order.left) * unit ||
-          (i !== 3 && !((to.office?.last?.sales ?? 0) > 0))
-        )
-          return
-      }
+      // Supplemental credit only covers the part above ordinary cash.
+      if (
+        !terms &&
+        !closed &&
+        order.budget === 0 &&
+        (to.merchants ?? 0) >= Math.min(supply.left, order.left) * unit
+      )
+        return
       let free = supply.left
       if (!terms && supply.use >= q.net) {
         const region = seller.region
@@ -1026,6 +1035,7 @@ export function groundMarket(
         hold(to, parcel, parcel.invoice)
         load.items.push(parcel)
       }
+      return true
     }
 
     // Sorting only within the commodity preserves contract precedence.
@@ -1116,7 +1126,7 @@ export function groundMarket(
           for (const order of orders)
             if (order.choices.length && !canBid(order, i))
               order.choices.length = 0
-        allocate(orders, trade)
+        allocate(w, i, orders, trade)
       }
     for (const region of regions) {
       for (const { order, b, flow } of region.sites) {
