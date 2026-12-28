@@ -60,6 +60,56 @@ function ledger() {
 }
 export type Audit = ReturnType<typeof ledger>
 const consumed = new Float64Array(40)
+function postGoods(
+  b: Base,
+  p: NonNullable<Base['plant']>,
+  d: Audit,
+  v: number[],
+  stocks: number[],
+  prices: ReturnType<typeof realPrices>,
+) {
+  let knowledge = 0
+  const books = b.businesses
+  const lots = p.inputLots
+  consumed.fill(0)
+  if (lots)
+    for (let j = 0; j < lots.length; j += 3) {
+      const out = lots[j],
+        i = lots[j + 1],
+        n = lots[j + 2]
+      consumed[i] += n
+      v[industry[out]] -= n * (p.inputGrade?.[i] ?? 1) * prices.input[i]
+      const x = books?.[facilityName(b, out)!]
+      if (x) x.valueAdded! -= n * p.price[i]
+    }
+  for (let i = 0; i < 40; i++) {
+    const n = p.made[i]
+    if (n !== 0) {
+      v[industry[i]] += n * (p.outputGrade?.[i] ?? 1) * prices.output[i]
+      const x = books?.[facilityName(b, i)!]
+      if (x)
+        x.valueAdded! += (n - (i === 3 ? (p.homeFood ?? 0) : 0)) * p.price[i]
+    }
+    // Academy energy and apparatus, institutional consumption and old saves.
+    const unassigned = p.inputs[i] - consumed[i]
+    if (unassigned !== 0) {
+      const education = i === 2 || i === 24
+      v[education ? 8 : 11] -=
+        unassigned * (p.inputGrade?.[i] ?? 1) * prices.input[i]
+      if (education) knowledge -= unassigned * p.price[i]
+      const user = books?.[education ? '研究所' : '共用設備']
+      if (user) user.valueAdded! -= unassigned * p.price[i]
+    }
+    // Parts in the dock's warehouse are still inventory until a hull uses them.
+    const held = i < 5 ? b.stock[resources[i]] : partsAtHand(b, i)
+    d.inventory += (held - stocks[i]) * p.price[i] * annual
+    d.loss += (p.spoiled?.[i] ?? 0) * p.price[i] * annual
+    d.receivables += (p.unpaid?.[i] ?? 0) * p.price[i] * annual
+    stocks[i] = held
+  }
+  return knowledge
+}
+
 // Attribute input lots to the facility that used them, at the same valuation
 // as double deflation. No opening weights or sector multipliers.
 export function reconcile(
@@ -77,8 +127,7 @@ export function reconcile(
     const d = (f.audit ??= ledger())
     const v = (a.sectors = zeros()),
       stocks = (p.openingStock ??= p.stock.slice())
-    let knowledge = 0,
-      service = 0
+    let service = 0
     const books = b.businesses
     for (const { shop: x } of workplaces(books)) {
       x.valueAdded = 0 - (x.clientCost ?? 0)
@@ -87,43 +136,7 @@ export function reconcile(
       d.commercial += x.profit * annual
     }
     d.cashPay += (b.labor?.payroll ?? 0) * annual
-    const lots = p.inputLots
-    consumed.fill(0)
-    if (lots)
-      for (let j = 0; j < lots.length; j += 3) {
-        const out = lots[j],
-          i = lots[j + 1],
-          n = lots[j + 2]
-        consumed[i] += n
-        v[industry[out]] -= n * (p.inputGrade?.[i] ?? 1) * prices.input[i]
-        const x = books?.[facilityName(b, out)!]
-        if (x) x.valueAdded! -= n * p.price[i]
-      }
-    for (let i = 0; i < 40; i++) {
-      const n = p.made[i]
-      if (n !== 0) {
-        v[industry[i]] += n * (p.outputGrade?.[i] ?? 1) * prices.output[i]
-        const x = books?.[facilityName(b, i)!]
-        if (x)
-          x.valueAdded! += (n - (i === 3 ? (p.homeFood ?? 0) : 0)) * p.price[i]
-      }
-      // Academy energy and apparatus, institutional consumption and old saves.
-      const unassigned = p.inputs[i] - consumed[i]
-      if (unassigned !== 0) {
-        const education = i === 2 || i === 24
-        v[education ? 8 : 11] -=
-          unassigned * (p.inputGrade?.[i] ?? 1) * prices.input[i]
-        if (education) knowledge -= unassigned * p.price[i]
-        const user = books?.[education ? '研究所' : '共用設備']
-        if (user) user.valueAdded! -= unassigned * p.price[i]
-      }
-      // Parts in the dock's warehouse are still inventory until a hull uses them.
-      const held = i < 5 ? b.stock[resources[i]] : partsAtHand(b, i)
-      d.inventory += (held - stocks[i]) * p.price[i] * annual
-      d.loss += (p.spoiled?.[i] ?? 0) * p.price[i] * annual
-      d.receivables += (p.unpaid?.[i] ?? 0) * p.price[i] * annual
-      stocks[i] = held
-    }
+    let knowledge = postGoods(b, p, d, v, stocks, prices)
     if (b.serviceMarket)
       for (let i = 0; i < services.length; i++) {
         const name = services[i],

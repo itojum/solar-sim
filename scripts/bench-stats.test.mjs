@@ -373,3 +373,26 @@ test('separates warm-up invalidations from replay bailouts', () => {
   ])
   assert.throws(() => deoptCounts(log, 3))
 })
+
+test('layout comparison retains ledger order, nested dictionaries, arrays and values', async () => {
+  const { orderedLayout } = await import('./bench-layout.mjs')
+  const digest = (w) => JSON.stringify(orderedLayout(w))
+  const contract = { quantity: 1, suppliers: { x: 3, y: 2 } }
+  const a = {
+    factions: {},
+    bases: { a: { enterpriseStock: { value: [1, 2], shipped: [0] } }, b: {} },
+    agreements: { first: contract, second: {} },
+  }
+  const b = structuredClone(a)
+  b.agreements.first = { suppliers: contract.suppliers, quantity: 1 }
+  b.bases.a.enterpriseStock = { shipped: [0], value: [1, 2] }
+  assert.equal(digest(a), digest(b))
+  for (const change of [
+    { agreements: { second: {}, first: contract } },
+    { bases: { b: {}, a: a.bases.a } },
+    { agreements: { first: { ...contract, suppliers: { y: 2, x: 3 } }, second: {} } },
+    { agreements: { first: { ...contract, quantity: 2 }, second: {} } },
+  ]) assert.notEqual(digest(a), digest({ ...b, ...change }))
+  b.bases.a.enterpriseStock.value.reverse()
+  assert.notEqual(digest(a), digest(b))
+})

@@ -158,6 +158,13 @@ export function prepareServices(b: Base) {
       remoteIn: 0,
       remoteOut: 0,
       remoteIncome: 0,
+      quality: undefined,
+      basic: undefined,
+      exports: undefined,
+      imports: undefined,
+      remoteExpense: undefined,
+      importedTraining: undefined,
+      clients: undefined,
     })
     const backlog = m.orders ? Math.max(0, 1 - m.served / m.orders) : 0
     const shop = b.businesses?.[name]

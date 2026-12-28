@@ -1,3 +1,4 @@
+import { orderedLayout } from './bench-layout.mjs'
 import { deoptReport } from './deopt.mjs'
 import { allocations, profile } from './profile.mjs'
 import { markets } from './market-stats.mjs'
@@ -24,32 +25,6 @@ else await main()
 
 function hash(world) {
   return createHash('sha256').update(JSON.stringify(world)).digest('hex')
-}
-
-// 固定レイアウトのレコードでフィールド順だけが変わった場合を区別する。
-// 拠点間の順序、配列、その他の辞書の列挙順はシミュレーションに影響しうるので保つ。
-function layoutHash(world) {
-  const ordered = (record) =>
-    Object.fromEntries(
-      Object.keys(record)
-        .sort()
-        .map((key) => [key, record[key]]),
-    )
-  const bases = { ...world.bases }
-  for (const [id, b] of Object.entries(world.bases)) {
-    const site = ordered(b)
-    if (b.plant) site.plant = ordered(b.plant)
-    if (b.demography) site.demography = ordered(b.demography)
-    if (b.institutions) site.institutions = ordered(b.institutions)
-    bases[id] = site
-  }
-  const factions = { ...world.factions }
-  for (const [id, f] of Object.entries(world.factions)) {
-    const nation = ordered(f)
-    if (f.knowledge) nation.knowledge = ordered(f.knowledge)
-    factions[id] = nation
-  }
-  return hash(ordered({ ...world, bases, factions }))
 }
 
 // メモリの状態が混ざらないよう、版ごとに別のプロセスで計算する。
@@ -135,7 +110,7 @@ async function measure(bundle) {
       bases: Object.keys(world.bases).length,
       ships: Object.keys(world.ships).length,
       hash: hash(world),
-      layoutHash: layoutHash(world),
+      layoutHash: hash(orderedLayout(world)),
       // Diagnose a long-run mismatch without transferring the world.
       fields: statistics
         ? Object.fromEntries(

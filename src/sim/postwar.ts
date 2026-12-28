@@ -202,5 +202,5 @@ export function settlePeace(w: World) {
     finish(w, c)
     return false
   })
-  if (!w.postwar.length) w.postwar = undefined
+  if (!w.postwar.length) delete w.postwar
 }

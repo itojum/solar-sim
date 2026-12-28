@@ -451,6 +451,78 @@ export function layOutEquipment(x: Equipment): Equipment {
   return full
 }
 
+// Rebuild the optional fields that JSON omitted, before the next shipment
+// or renewal can append them in a different order.
+type SavedAgreement = NonNullable<World['agreements']>[string]
+function restoreAgreement(x: SavedAgreement): Full<SavedAgreement> {
+  return {
+    from: x.from,
+    to: x.to,
+    item: x.item,
+    seller: x.seller,
+    buyer: x.buyer,
+    start: x.start,
+    expires: x.expires,
+    next: x.next,
+    interval: x.interval,
+    quantity: x.quantity,
+    unitPrice: x.unitPrice,
+    ordered: x.ordered,
+    delivered: x.delivered,
+    inTransit: x.inTransit,
+    renewals: x.renewals,
+    misses: x.misses,
+    state: x.state,
+    reason: x.reason,
+    payment: x.payment,
+    suppliers: x.suppliers,
+    segregated: x.segregated,
+    deposit: x.deposit,
+    ended: x.ended,
+    fulfilledAtRenewal: x.fulfilledAtRenewal,
+    reprice: x.reprice,
+  }
+}
+
+type SavedStock = NonNullable<Base['enterpriseStock']>
+function restoreStock(x: SavedStock): Full<SavedStock> {
+  return {
+    quantity: x.quantity,
+    value: x.value,
+    shipped: x.shipped,
+    loaded: x.loaded,
+    aboard: x.aboard,
+    transit: x.transit,
+    transitValue: x.transitValue,
+    landed: x.landed,
+    paid: x.paid,
+    direct: x.direct,
+    purchases: x.purchases,
+  }
+}
+
+type SavedService = NonNullable<Base['serviceMarket']>[keyof NonNullable<Base['serviceMarket']>]
+function restoreService(x: SavedService): Full<SavedService> {
+  return {
+    need: x.need,
+    orders: x.orders,
+    served: x.served,
+    capacity: x.capacity,
+    waiting: x.waiting,
+    price: x.price,
+    remoteIn: x.remoteIn,
+    remoteOut: x.remoteOut,
+    remoteIncome: x.remoteIncome,
+    quality: x.quality,
+    basic: x.basic,
+    exports: x.exports,
+    imports: x.imports,
+    remoteExpense: x.remoteExpense,
+    importedTraining: x.importedTraining,
+    clients: x.clients,
+  }
+}
+
 // Fields of an older version that the types no longer know are kept.
 function relay<T extends object>(
   book: Record<string, T> | undefined,
@@ -460,6 +532,11 @@ function relay<T extends object>(
     book[name] = Object.assign(lay(book[name]), book[name])
 }
 export function layOutWorld(w: World) {
+  if (w.agreements) {
+    // A new ledger also invalidates any cached list of live agreements.
+    w.agreements = { ...w.agreements }
+    relay<SavedAgreement>(w.agreements, restoreAgreement)
+  }
   relay(w.factions, layOutFaction)
   for (const id in w.factions) {
     const f = w.factions[id]
@@ -479,6 +556,9 @@ export function layOutWorld(w: World) {
         b.institutions,
       )
     if (b.plant) b.plant = Object.assign(layOutPlant(b.plant), b.plant)
+    if (b.enterpriseStock)
+      b.enterpriseStock = Object.assign(restoreStock(b.enterpriseStock), b.enterpriseStock)
+    relay<SavedService>(b.serviceMarket, restoreService)
     relay(b.businesses, layOutBusiness)
     relay(b.equipment, layOutEquipment)
     if (!b.occupations && b.labor) closeOccupations(b)

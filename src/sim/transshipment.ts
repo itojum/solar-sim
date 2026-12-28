@@ -402,5 +402,5 @@ export function receiveByRoad(w: World) {
     settleContract(w, s, true)
     return false
   })
-  if (!w.lastMile.length) w.lastMile = undefined
+  if (!w.lastMile.length) delete w.lastMile
 }
