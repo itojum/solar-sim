@@ -105,3 +105,14 @@ it('allows local supply shocks to move CPI in opposite directions at the same cl
   expect(changes[0]()).toBeGreaterThan(1.2)
   expect(changes[1]()).toBeLessThan(0.8)
 })
+
+it('targets 1.5 percent compounded without revaluing existing balances', () => {
+  const f = createWorld(0).factions.f0
+  const cash = f.budget?.reserves
+  const ratio = 1.015 ** (30 / 365.2425)
+  f.priceTerms = { index: 1, cpi: 100 }
+  f.accounts!.cpi = 100 + 600 * (ratio - 1)
+  renewPrices(f, 0.04)
+  expect(f.priceTerms.index).toBeCloseTo(ratio, 12)
+  expect(f.budget?.reserves).toBe(cash)
+})
