@@ -307,7 +307,9 @@ export function emigrate(w: World, f: Faction, homes: Base[]) {
       closed: {},
     })
     x.sent *= 11 / 12
-    for (const key in x.destinations) x.destinations[key] *= 11 / 12
+    const destinations = x.destinations
+    if (destinations)
+      for (const key of Object.keys(destinations)) destinations[key] *= 11 / 12
     x.away = x.away.filter((a) => {
       if (a.day > w.day) return true
       x.seats += a.seats
@@ -319,6 +321,9 @@ export function emigrate(w: World, f: Faction, homes: Base[]) {
       : 0
     let short = 0
     const offers: { h: Host; wishing: number; willing: number }[] = []
+    // No bookings change until all offers from this port are ranked.
+    let lastBody: string | undefined
+    let competing = 0
     for (const h of hosts) {
       if (h.b.bodyId === b.bodyId || h.intake < smallestParty) continue
       const access =
@@ -329,7 +334,11 @@ export function emigrate(w: World, f: Faction, homes: Base[]) {
         yearlyWish *
         Math.exp(clamp((h.appeal - here) / wishSpread, 2, -4)) *
         access
-      const wishing = b.population * wish - competingBookings(x, h.b.bodyId)
+      if (lastBody !== h.b.bodyId) {
+        lastBody = h.b.bodyId
+        competing = competingBookings(x, lastBody)
+      }
+      const wishing = b.population * wish - competing
       const willing = Math.min(wishing, h.intake)
       if (!(willing >= smallestParty)) continue
       if (x.seats >= smallestParty) offers.push({ h, wishing, willing })

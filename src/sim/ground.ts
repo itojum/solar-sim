@@ -190,13 +190,13 @@ type Depot = {
   received: number
   domesticDays: number
   foreignDays: number
-  processing?: Float64Array
+  processing?: number[]
   order?: Request
   offer?: Supply
   requestBuffer?: Request
   supplyBuffer?: Supply
   share: number
-  bids: Float64Array
+  bids: number[]
   available: boolean
   closed: boolean
   eligible: boolean
@@ -241,7 +241,7 @@ const stable = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0)
 // Marginal value of the ingredient in a working line. Production cost already
 // includes the ingredient, other inputs, energy, labour and conversion.
 function processingValue(b: Port) {
-  const value = new Float64Array(products.length)
+  const value = row()
   const p = b.plant
   if (p.productionCost)
     for (let j = 5; j < products.length; j++) {
@@ -351,7 +351,7 @@ function createPool() {
   }
 }
 let poolRows: ReturnType<typeof createPool> | undefined
-function capOrders(region: Region) {
+function capOrders(region: Region, requested: Uint8Array) {
   const pooledStock = (poolRows ??= createPool())
   const { sites } = region
   const first = sites[0].b
@@ -371,6 +371,8 @@ function capOrders(region: Region) {
   }
   const p = projection.plant
   items: for (let i = 5; i < products.length; i++) {
+    // Only a positive order can be capped or extended by a later contract.
+    if (!requested[i]) continue
     let total = 0,
       pending = 0,
       made = 0,
@@ -536,7 +538,7 @@ function reportGaps(
 function eligible(o: Request, item: number, q?: Quote) {
   if (o.budget !== 0) return true
   const b = o.depot.b
-  if (b.businesses?.商社?.state === '閉鎖') return true
+  if (o.depot.closed) return true
   if (o.resale || (b.merchants ?? 0) < 0) return false
   if (q && (q.days > 30 || q.supply.depot.b.ownerId === b.ownerId)) return false
   return item === 3 || (b.office?.last?.sales ?? 0) > 0
@@ -795,7 +797,9 @@ export function groundMarket(
   const regions: Region[] = []
   const nodes = new Map<string, Depot>()
   const remaining = new Map<Port, number[]>()
+  const requested = new Uint8Array(products.length)
   for (const members of productionAreas(w)) {
+    requested.fill(0)
     const region: Region = {
       sites: [],
       need: 0,
@@ -829,7 +833,7 @@ export function groundMarket(
         received: capacity,
         domesticDays: Math.ceil(3 / service),
         foreignDays: Math.ceil(8 / service),
-        bids: new Float64Array(products.length),
+        bids: row(),
         order: undefined,
         offer: undefined,
         processing: undefined,
@@ -854,6 +858,7 @@ export function groundMarket(
           trade?.quantity ??
           Math.max(0, depot.row.wanted(i, depot.pending?.[i] ?? 0))
         if (!(order > 0)) continue
+        requested[i] = 1
         depot.flow.ordered[i] = order
         const bid = trade?.bid ?? depot.row.bid(i)
         depot.bids[i] = bid
@@ -863,7 +868,7 @@ export function groundMarket(
     }
     if (!region.sites.length) continue
     region.sites.sort((a, b) => stable(a.b.id, b.b.id))
-    if (region.sites.length > 1) capOrders(region)
+    if (region.sites.length > 1) capOrders(region, requested)
     for (const site of region.sites) {
       let total = 0
       for (let i = 0; i < products.length; i++)
