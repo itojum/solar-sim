@@ -157,7 +157,7 @@ export function sellOutput(
 
 function blankSales() {
   const sale = {
-    collected: 0,
+    collected: NaN,
     revenue: 0,
     soldCost: 0,
     inventory: 0,
@@ -166,7 +166,7 @@ function blankSales() {
     stockChange: 0,
     cost: 0,
   }
-  sale.transit = 0
+  sale.collected = sale.transit = 0
   return sale
 }
 type Sales = ReturnType<typeof blankSales>

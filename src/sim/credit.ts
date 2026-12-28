@@ -188,7 +188,7 @@ export function businessDebt(bank: Bank | undefined, base: string) {
 export function openBank(): Bank {
   const bank: Bank = {
     deposits: 0,
-    funding: 0,
+    funding: NaN,
     equity: 0,
     loans: 0,
     foreign: NaN,
@@ -201,7 +201,7 @@ export function openBank(): Bank {
     book: [],
     cash: 0,
   }
-  bank.foreign = bank.writeOff = 0
+  bank.funding = bank.foreign = bank.writeOff = 0
   return bank
 }
 const quarter = 90 / YEAR

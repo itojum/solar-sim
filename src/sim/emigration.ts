@@ -14,6 +14,7 @@ import {
   collectSponsors,
   fareShares,
   payingGroups,
+  recruiters,
   sponsorable,
 } from './fareShares'
 import { combine, costForLeg } from './shipCosts'
@@ -186,6 +187,7 @@ function sail(
 ) {
   const g = w.factions[host.ownerId]
   const shares = fareShares(f, g)
+  let firms: ReturnType<typeof recruiters> | undefined
   let n = planned
   for (let cut = 0; cut < 4; cut++) {
     const v = voyage(w, f, b, x, host, route, n)
@@ -193,7 +195,8 @@ function sail(
     const { stores, quote, worn, fare } = v
     const own = fare * shares.self
     const payers = payingGroups(b, own / n)
-    const funded = sponsorable(f, host, g, fare, shares)
+    firms ??= recruiters(host)
+    const funded = sponsorable(f, host, g, fare, shares, firms)
     const most = Math.floor(Math.min(n * funded, wishing * payers.share))
     if (most < n) {
       // A smaller party pays a little more per head.
@@ -201,7 +204,7 @@ function sail(
       if (n < smallestParty) return
       continue
     }
-    collectSponsors(f, host, g, fare, shares)
+    collectSponsors(f, host, g, fare, shares, firms)
     const ship = launch(w, 'cargo', f, b, route, host.id, stores)
     ship.name = ship.name.replace('輸送船', '移住船')
     ship.purpose = '民間の移民航路'

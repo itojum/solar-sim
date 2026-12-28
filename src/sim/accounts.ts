@@ -221,28 +221,32 @@ export type Deal = {
   landedCr?: number
 }
 const line = (): number[] => numericRow(products.length)
-const blank = (): Accounts => ({
-  residents: 0,
-  services: 0,
-  knowledge: 0,
-  household: 0,
-  real: 0,
-  customs: 0,
-  gdp: 0,
-  gross: 0,
-  intermediate: 0,
-  exports: 0,
-  imports: 0,
-  profit: 0,
-  outgoing: line(),
-  incoming: line(),
-  // Reconciliation, margins and CPI are posted in this order.
-  audit: undefined,
-  sectors: undefined,
-  tradeOutput: undefined,
-  tradeInputs: undefined,
-  cpi: undefined,
-})
+function blank(): Accounts {
+  const accounts = {
+    residents: 0,
+    services: 0,
+    knowledge: 0,
+    household: 0,
+    real: 0,
+    customs: NaN,
+    gdp: 0,
+    gross: 0,
+    intermediate: 0,
+    exports: 0,
+    imports: 0,
+    profit: 0,
+    outgoing: line(),
+    incoming: line(),
+    // Reconciliation, margins and CPI are posted in this order.
+    audit: undefined,
+    sectors: undefined,
+    tradeOutput: undefined,
+    tradeInputs: undefined,
+    cpi: undefined,
+  }
+  accounts.customs = 0
+  return accounts
+}
 const meter = (): Meter => ({
   made: [0, 0, 0, 0, 0],
   used: [0, 0, 0, 0, 0],

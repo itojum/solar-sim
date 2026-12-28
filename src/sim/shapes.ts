@@ -140,10 +140,10 @@ export function layOutInstitutions(x: Institutions): Institutions {
     risk: NaN,
     pool: x.pool,
     premiums: x.premiums,
-    claims: x.claims,
+    claims: NaN,
     losses: x.losses,
     loan: x.loan,
-    defaults: x.defaults,
+    defaults: NaN,
     repaid: x.repaid,
     cohort: x.cohort,
     graduates: x.graduates,
@@ -155,6 +155,8 @@ export function layOutInstitutions(x: Institutions): Institutions {
     ready: x.ready,
   }
   full.risk = x.risk
+  full.claims = x.claims
+  full.defaults = x.defaults
   return full
 }
 
@@ -360,8 +362,9 @@ export function layOutPlant(x: Plant): Plant {
     made: x.made,
     used: x.used,
     inputs: x.inputs,
-    welfare: x.welfare,
+    welfare: NaN,
   }
+  full.welfare = x.welfare
   return full
 }
 
