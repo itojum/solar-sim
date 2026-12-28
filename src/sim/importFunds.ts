@@ -51,9 +51,12 @@ export function canImport(w: World, b: Base) {
   )
 }
 export function importRoom(w: World, b: Base) {
-  const cash = b.merchants ?? 0
-  if (!canImport(w, b)) return 0
-  const net = cash + available(b)
+  return canImport(w, b) ? approvedRoom(w, b) : 0
+}
+
+// A single market can reuse eligibility, but never cash or bank balances.
+export function approvedRoom(w: World, b: Base) {
+  const net = (b.merchants ?? 0) + available(b)
   return Math.max(0, net + creditRoom(w, b, net))
 }
 

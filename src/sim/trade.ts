@@ -1,3 +1,4 @@
+import { baseIndex } from './baseIndex'
 import { exportLimit } from './exportFunds'
 import { fundImport, hold, importRoom } from './importFunds'
 import { released, shipResale, merchantOffer } from './resale'
@@ -57,7 +58,12 @@ function offer(
   for (let i = 0; i < resources.length; i++) {
     const r = resources[i]
     if (item !== undefined && item !== i) continue
-    if (r === 'energy' || (r === 'food' && dest.unmanned)) continue
+    if (
+      r === 'energy' ||
+      (r === 'food' && dest.unmanned) ||
+      local[r] >= remote[r]
+    )
+      continue
     const surplus = released(
       w,
       source,
@@ -66,12 +72,7 @@ function offer(
         (0.7 + 0.22 * (source.institutions?.risk ?? 0)) * source.reserves[r],
     )
     const merchant = merchantOffer(w, source, i)
-    if (
-      surplus <= 0 ||
-      (merchant <= 0 && surplusRate(source, r) <= 0) ||
-      local[r] >= remote[r]
-    )
-      continue
+    if (surplus <= 0 || (merchant <= 0 && surplusRate(source, r) <= 0)) continue
     const deficit = shortage(dest, r)
     if (deficit < 0.04) continue
     // Only a viable spot offer needs to look up the route's contract key.
@@ -323,22 +324,23 @@ function dispatch(w: World, leg: Leg) {
 // actual Lambert schedules. Both manifests and launch expenses must be paid.
 function selectExchange(w: World, a: Base, allowSingle: boolean) {
   if (!openPort(w, a)) return
-  const candidates = []
-  for (const id in w.bases) {
-    const b = w.bases[id]
+  type Candidate = { b: Base; give: Offer; receive?: Offer; score: number }
+  const candidates: Candidate[] = []
+  const room = handlingRoom(w, a)
+  const period = Math.floor(w.day / (a.kind === 'city' ? 60 : 90))
+  for (const b of baseIndex(w).all) {
     if (
       a.bodyId === b.bodyId ||
-      (allowSingle &&
-        !survey(w, a, b, Math.floor(w.day / (a.kind === 'city' ? 60 : 90)))) ||
-      b.kind === 'station' ||
-      handlingRoom(w, b) <= 0 ||
-      !canTrade(w, a.ownerId, b.ownerId)
+      (allowSingle && !survey(w, a, b, period)) ||
+      b.kind === 'station'
     )
       continue
+    const destinationRoom = handlingRoom(w, b)
+    if (destinationRoom <= 0 || !canTrade(w, a.ownerId, b.ownerId)) continue
     const give = offer(w, a, b)
     if (!give) continue
     const receive =
-      openPort(w, b) && handlingRoom(w, a) >= 2 && handlingRoom(w, b) >= 2
+      room >= 2 && destinationRoom >= 2 && openPort(w, b)
         ? offer(w, b, a)
         : undefined
     if (!receive && !allowSingle) continue
@@ -347,12 +349,18 @@ function selectExchange(w: World, a: Base, allowSingle: boolean) {
       (1 +
         0.3 * separation(a.bodyId, b.bodyId) +
         2 * (b.institutions?.risk ?? 0))
-    candidates.push({ b, give, receive, score })
+    // Only the two leading destinations will request a route. Keep
+    // earlier ports first for equal scores, as in a stable descending sort.
+    if (candidates.length === 2 && score <= candidates[1].score) continue
+    const row = { b, give, receive, score }
+    if (candidates.length && score > candidates[0].score) {
+      candidates[1] = candidates[0]
+      candidates[0] = row
+    } else candidates[candidates.length ? 1 : 0] = row
   }
   let best: { first: Leg; second: Leg; value: number } | undefined
   let single: Leg | undefined
-  candidates.sort((a, b) => b.score - a.score)
-  for (const { b, give, receive } of candidates.slice(0, 2)) {
+  for (const { b, give, receive } of candidates) {
     const first = quote(w, a, b, give)
     if (!first) continue
     if (
@@ -402,7 +410,6 @@ export function matchExchange(w: World, a: Base) {
 }
 
 export function exchange(w: World, b: Base) {
-  if (!openPort(w, b)) return
   // Stagger spot searches. Scheduled sailings receive a review every period.
   const period = Math.floor(w.day / 30)
   if ((period + Number(b.id.slice(1))) % (b.kind === 'city' ? 2 : 3) === 0)

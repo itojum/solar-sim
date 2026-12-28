@@ -42,6 +42,7 @@ export function surveyProcessing(
   freight: (from: string, to: string, i: number) => number,
   caution: number,
 ) {
+  const selected: Offer[] = []
   const sources: Port[] = []
   for (const { port } of rows) if (canExport(w, port)) sources.push(port)
   for (let i = firstFactory; i <= lastComponent; i++) {
@@ -102,11 +103,17 @@ export function surveyProcessing(
       const cost = costBreakdown(from, f, i).total
       offers.push({ from, capacity, cost, orders: 0, value: 0 })
     }
+    if (!offers.length) continue
+    const origin = offers[0].from.bodyId
+    const local = offers.every(({ from }) => from.bodyId === origin)
     if (offers.length > marketLimit) offers.sort((a, b) => a.cost - b.cost)
+    const eligible: Offer[] = []
+    const prices: number[] = []
     for (const { port, gap, bid } of buyers) {
+      if (local && port.bodyId === origin) continue
       let room = 0
-      const eligible = []
-      for (const offer of shortlist(offers, w.day, port.id)) {
+      eligible.length = 0
+      for (const offer of shortlist(offers, w.day, port.id, selected)) {
         const { from, capacity, orders, cost } = offer
         if (
           from.bodyId === port.bodyId ||
@@ -122,11 +129,15 @@ export function surveyProcessing(
           shipping
         if (net <= cost) continue
         const free = capacity - orders
-        eligible.push({ offer, free, net })
+        prices[eligible.length] = net
+        eligible.push(offer)
         room += free
       }
-      for (const { offer, free, net } of eligible) {
-        const quantity = free * Math.min(1, gap / room)
+      const fraction = Math.min(1, gap / room)
+      for (let k = 0; k < eligible.length; k++) {
+        const offer = eligible[k],
+          net = prices[k]
+        const quantity = (offer.capacity - offer.orders) * fraction
         offer.orders += quantity
         offer.value += quantity * net
       }

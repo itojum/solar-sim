@@ -14,7 +14,7 @@ import { efficiencyGrade } from '../data/efficiency'
 import { payLocals } from './invoices'
 import { staffingRatio } from './automation'
 import { medicalEfficiency } from './healthTech'
-import { methodAutomation, retrofitRate } from './methods'
+import { methodAutomation, equipmentRate } from './methods'
 import { insuredShare } from './insurance'
 import { payServiceEmployers, serviceStaff } from './servicePlots'
 import { consumerIndex } from './cpi'
@@ -99,6 +99,7 @@ function migrate(b: Base, old: string, name: Service) {
     delete shops[old]
   }
   if (gear?.[old] && !gear[name]) {
+    if (shops) invalidateWorkplaces(shops)
     gear[name] = gear[old]
     delete gear[old]
   }
@@ -142,6 +143,7 @@ export function prepareServices(b: Base) {
   const takeUp = disposable / (disposable + 0.65)
   const diffusion = b.households?.spillover ?? 0
   const guarantee = insuredShare(b)
+  const scopes: number[] = []
   let total = 0,
     essential = 0
   for (let i = 0; i < services.length; i++) {
@@ -158,13 +160,15 @@ export function prepareServices(b: Base) {
       remoteIncome: 0,
     })
     const backlog = m.orders ? Math.max(0, 1 - m.served / m.orders) : 0
-    const wage = b.businesses?.[name]?.wage
-    const automation = efficiencyGrade(methodAutomation(b, name, 1))
+    const shop = b.businesses?.[name]
+    const wage = shop?.wage
+    const gear = b.equipment?.[name]
+    const automation = efficiencyGrade(gear?.levels.automation ?? 1)
     const field = i < 3 ? 'medicine' : 'navigation'
-    const installed = b.equipment?.[name]?.levels
+    const installed = gear?.levels
     const technique =
       i === 5 || i === 7 ? automation : (installed?.[field] ?? 1)
-    const expansion = b.businesses?.[name]?.expansion ?? 0
+    const expansion = shop?.expansion ?? 0
     const proficiency =
       (0.6 * (technique - 1) + 0.4 * (automation - 1)) *
       (0.55 + 0.45 * diffusion)
@@ -178,14 +182,15 @@ export function prepareServices(b: Base) {
         (0.35 * expansion) / (1 + expansion))
     // Above standard, networked systems support richer tasks. Older
     // systems need more staff time per ordinary visit (see visits).
-    const tools = toolsAt(b, name)
-    const scopeGain = specialistScope(b, name, takeUp)
+    const tools = toolsAt(b, name, gear?.tools ?? null)
+    // Qualification and equipment are fixed for all three demand passes.
+    const scopeGain = (scopes[i] = specialistScope(b, name, takeUp))
     m.quality =
       scopeGain * (1 + upgrade) * (1 + takeUp * (systemScope(tools) - 1))
     // Recover pay at normal staffing and the 12% spent on supplies. Goods
     // prices matter only through wages. Idle or missing staff do not count.
     // A site with no one of working age has no shifts to go by.
-    const hours = b.businesses?.[name]?.hours || 40
+    const hours = shop?.hours || 40
     const seats = visits(b, name, m.quality, hours)
     const scope = tools < 1 ? tools : m.quality
     const cost =
@@ -232,7 +237,7 @@ export function prepareServices(b: Base) {
         (standardServicePrices[i] * cpi * (m.quality ?? 1)) / m.price
       // More specialised uses compete for the same discretionary balance.
       bases[i] =
-        specialistScope(b, services[i], takeUp) *
+        scopes[i] *
         weights[i] *
         bases[i] *
         Math.sqrt(relative) *
@@ -245,11 +250,7 @@ export function prepareServices(b: Base) {
         (surplus * bases[i]) / Math.max(1e-12, denominator * m.price)
       // Increasing marginal time cost: e + e² / scale = affordable units.
       // No fixed per-person quantity ceiling, even at high real incomes.
-      const scale =
-        pop *
-        (i === 3 ? 1.4 : 3.8) *
-        (m.quality ?? 1) *
-        specialistScope(b, services[i], takeUp)
+      const scale = pop * (i === 3 ? 1.4 : 3.8) * (m.quality ?? 1) * scopes[i]
       const extra =
         (2 * requested) / (1 + Math.sqrt(1 + (4 * requested) / scale))
       m.need += extra
@@ -271,22 +272,21 @@ function visits(b: Base, name: Service, quality: number, hours: number) {
   const complexity = Math.cbrt(quality)
   const specialist =
     name === '医療' || name === '介護' ? 'medicine' : 'navigation'
-  const skill = (b.equipment?.[name]?.levels[specialist] ?? 1) - 1
+  const gear = b.equipment?.[name]
+  const shop = b.businesses?.[name]
+  const skill = (gear?.levels[specialist] ?? 1) - 1
   return (
     (throughput(b, name) *
-      Math.min(1, toolsAt(b, name)) *
-      serviceProductivity(
-        b.businesses?.[name]?.serviceCoverage,
-        b.equipment?.[name]?.tools,
-      ) *
+      Math.min(1, toolsAt(b, name, gear?.tools ?? null)) *
+      serviceProductivity(shop?.serviceCoverage, gear?.tools) *
       ((((((baseWage / unitPrice[name]) * 1.29 * hours) / 40) *
         (name === '医療'
           ? 1 + 0.52 * medicalEfficiency(b)
           : 1 + 0.025 * skill)) /
-        staffingRatio(name, methodAutomation(b, name, 1))) *
-        retrofitRate(b, name) *
-        (1 / (1 - (b.businesses?.[name]?.robots?.share ?? 0))) *
-        (1 + (b.businesses?.[name]?.expansion ?? 0)) *
+        staffingRatio(name, gear?.levels.automation ?? 1)) *
+        equipmentRate(gear) *
+        (1 / (1 - (shop?.robots?.share ?? 0))) *
+        (1 + (shop?.expansion ?? 0)) *
         (1 + 0.4 * (b.households?.spillover ?? 0)))) /
     complexity
   )
@@ -325,9 +325,19 @@ export function serviceWork(
   // Convert a physical caseload to local revenue using the same unit price
   // as orders. A change of prices alone cannot create capacity.
   const price = m?.price || (reference * unitPrice[name]) / baseWage
-  const output = Math.max(1e-9, price * visits(b, name, m?.quality ?? 1, hours))
+  const output = visitOutput(b, name, price, m?.quality ?? 1, hours)
   return { demand, output, wageBudget: output * (1 - supplies) }
 }
+function visitOutput(
+  b: Base,
+  name: Service,
+  price: number,
+  quality: number,
+  hours: number,
+) {
+  return Math.max(1e-9, price * visits(b, name, quality, hours))
+}
+
 function allocate(b: Base) {
   b.serviceSales = 0
   if (b.insurance) b.insurance.payouts = 0
@@ -344,7 +354,9 @@ function allocate(b: Base) {
   for (const name of services) {
     const x = b.businesses[name],
       m = b.serviceMarket[name]
-    const { output } = serviceWork(b, name, b.labor.reference, x?.hours ?? 40)
+    // Orders are already set. Only the capacity per worker is needed.
+    const price = m.price || (b.labor.reference * unitPrice[name]) / baseWage
+    const output = visitOutput(b, name, price, m.quality ?? 1, x?.hours ?? 40)
     m.capacity =
       x && x.state !== '閉鎖'
         ? (serviceStaff(b, name, x) * output * (1 - b.damage)) / m.price

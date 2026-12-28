@@ -63,12 +63,13 @@ export function shippingSurplus(b: Port, i: number, regular: number) {
 // on idle stock. An expected incoming shipment covers the same order.
 export function shortage(b: Store, i: number, pending = 0) {
   const goal = storeGoal(b, i)
+  const held = stock(b, i)
   const replenish = Math.min(
-    goal + displaced(b, i) - stock(b, i),
+    goal + displaced(b, i, held) - held,
     b.plant.used[i],
   )
   const limit = (machinery(i) ? 0.25 : 0.22) * goal
-  return Math.min(limit, Math.max(depletion(b, i), replenish)) - pending
+  return Math.min(limit, Math.max(safe * goal - held, replenish)) - pending
 }
 // Industrial supplies including robots, consumer staples and ship parts.
 // Life support, weapons and reactor fuel use ordinary shortage orders.
@@ -79,9 +80,9 @@ export function processedInput(i: number) {
 // Optional imports only displace production used at home. Scrapped goods,
 // unpaid withdrawals and production for other ports do not warrant a bid.
 // Basic stores are normally full, above their target. They take a month more.
-export function displaced(b: Store, i: number) {
+export function displaced(b: Store, i: number, held = stock(b, i)) {
   const { made, target } = b.plant
-  if (!(made[i] > 0) || stock(b, i) < safe * target[i]) return 0
+  if (!(made[i] > 0) || held < safe * target[i]) return 0
   if (processedInput(i)) {
     const p = b.plant
     if (!((p.productionCost?.[i] ?? 0) > 0)) return 0

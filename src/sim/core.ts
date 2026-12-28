@@ -156,8 +156,24 @@ export function newFaction(
   w.factions[id] = f
   return f
 }
+// Diplomacy, relief and migration query the same pairs repeatedly.
+// Keep only strings, never the mutable diplomatic state of a world.
+const pairs = new Map<string, Map<string, string>>()
 export function relationKey(a: string, b: string) {
-  return a < b ? a + '|' + b : b + '|' + a
+  const first = a < b ? a : b
+  const last = a < b ? b : a
+  let partners = pairs.get(first)
+  if (!partners) {
+    if (pairs.size >= 128) pairs.clear()
+    pairs.set(first, (partners = new Map()))
+  }
+  let key = partners.get(last)
+  if (key === undefined) {
+    if (partners.size >= 128) partners.clear()
+    key = first + '|' + last
+    partners.set(last, key)
+  }
+  return key
 }
 export function addPerson(w: World, f: Faction, role: string) {
   const id = 'p' + w.serial++
