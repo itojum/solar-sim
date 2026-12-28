@@ -1,6 +1,7 @@
 import { baseIndex } from './baseIndex'
 import { staffingRatio } from './automation'
-import { localFaction } from './localTech'
+import { efficiencyGrade } from '../data/efficiency'
+import { localFaction, localTech } from './localTech'
 import { freightRoute, verifyCruise } from '../orbit/lowThrust'
 import { cruiseLimit } from '../orbit/drive'
 import { isLocal, type Route } from '../orbit'
@@ -32,6 +33,19 @@ import { yardWork } from './yardBusiness'
 import { marketPrices } from './market'
 import { costForLeg, combine, escapeSpeed } from './shipCosts'
 import type { Base, TechSource, Goods, World, Ship } from './types'
+
+// Use the equipment of the actual departure port for each outbound leg.
+export function outboundLabor(
+  port: Base,
+  f: TechSource,
+  route: Route,
+  quantity: number,
+) {
+  return (
+    ((route.arrive - route.depart) * (0.03 + 0.0002 * quantity)) /
+    efficiencyGrade(localTech(port, f).automation ?? 1)
+  )
+}
 
 export type FreightPlan = {
   freighter: Freighter

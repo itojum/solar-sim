@@ -1,3 +1,4 @@
+import { reconstructionOrder, reconstruct } from './postwar'
 import { postExport } from './exportFunds'
 import {
   settleHousing,
@@ -496,6 +497,16 @@ function produce(w: World, cycle: number) {
       regionalCapacity(d, owner)
       for (const b of sites) joint.set(b, d)
     }
+    let extra = 0
+    if (w.postwar) {
+      if (d) {
+        for (const [j, site] of sites.entries()) {
+          const need = reconstructionOrder(w, site)
+          d.works[j] += need
+          d.worksTotal += need
+        }
+      } else extra = reconstructionOrder(w, market)
+    }
     manufacture(
       market,
       owner,
@@ -503,6 +514,7 @@ function produce(w: World, cycle: number) {
       false,
       market.blockade ? 0 : Math.max(0, (rivals[market.bodyId] ?? 1) - 1),
       d,
+      extra,
     )
     if (d) distributeProduction(d)
     const settleMaterials = d && reserveMaterials(d, owner)
@@ -510,6 +522,7 @@ function produce(w: World, cycle: number) {
       if (d) learnLocalProduction(b)
       prepareInfrastructure(b)
       repairSites(b, owner)
+      if (w.postwar) reconstruct(w, b)
       build(w, b, owner)
       buildFactory(w, b, owner)
       repairHomes(b)
