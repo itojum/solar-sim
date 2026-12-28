@@ -1,3 +1,4 @@
+import { retainContract } from './contractWork'
 import { dismiss } from './employment'
 import { incomeRate } from './tax'
 import type { Base } from './types'
@@ -12,14 +13,15 @@ function flows() {
     rent: 0,
   }
 }
+type MerchantFlow = ReturnType<typeof flows> & { spaceFee?: number }
 export type MerchantOffice = {
-  current: ReturnType<typeof flows>
-  last?: ReturnType<typeof flows>
+  current: MerchantFlow
+  last?: MerchantFlow
   posts: number
   idle: number
 }
 
-export function merchantFlow(b: Base) {
+export function merchantFlow(b: Base): MerchantFlow {
   return (b.office ??= { current: flows(), posts: 0, idle: 0 }).current
 }
 
@@ -102,4 +104,30 @@ export function payOffice(b: Base, sales: number) {
   x.losses = x.profit < 0 ? x.losses + 1 : 0
   x.reason = '仕入れ・輸出入の契約と決済'
   x.method = '貿易事務'
+}
+
+// Freight agents only receive success fees out of the exporting merchant's
+// uncommitted proceeds. Wages, loan collection and local handling come first.
+export function settleSpaceFreight(b: Base) {
+  const row = b.office?.last
+  if (!row?.spaceFee) return
+  const requested = row.spaceFee
+  row.spaceFee = 0
+  const x = b.businesses?.商社
+  if (
+    !x ||
+    x.state === '閉鎖' ||
+    x.arrears ||
+    !b.plots ||
+    b.unmanned ||
+    !b.population
+  )
+    return
+  const fee = Math.min(requested, x.profit, b.merchants ?? 0)
+  if (!(fee > 0)) return
+  b.merchants! -= fee
+  x.profit -= fee
+  x.cost = (x.cost ?? 0) + fee
+  const retained = retainContract(b, '宇宙輸送', fee)
+  b.dividends = (b.dividends ?? 0) + fee - retained
 }
