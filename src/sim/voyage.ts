@@ -1,3 +1,4 @@
+import { agreePeace } from './postwar'
 import { endMigration } from './movementHistory'
 import { voyageIds } from './shipIds'
 import { landSavings } from './baggage'
@@ -99,11 +100,12 @@ function loseShip(w: World, s: Ship) {
       b = w.factions[defender]
     a.truce = b.truce = w.day + YEAR * 4
     w.relations[relationKey(attacker, defender)] = -12
+    const terms = agreePeace(w, w.wars[index], false)
     w.wars.splice(index, 1)
     record(
       w,
       'peace',
-      a.name + 'と' + b.name + 'が遠征艦隊の喪失により講和',
+      a.name + 'と' + b.name + 'が遠征艦隊の喪失により講和' + terms,
       [attacker, defender, targetId],
       r.to,
     )
