@@ -638,6 +638,22 @@ export function serviceVolume(b: Base, prices: number[], research = 1) {
     (research * (b.academy?.spent ?? 0) * 100) / (consumerIndex(b) || 100)
   )
 }
+// Receipts post to three accounts in order (site, nation, body).
+// Avoid building a list of accounts for each side of every invoice.
+function postSale(a: Accounts, d: Deal, value: number, profit: number) {
+  a.profit += profit
+  if (d.seller !== d.buyer) {
+    a.exports += value
+    a.outgoing[d.item] += value
+  }
+}
+
+function postImport(a: Accounts, item: number, value: number, duty: number) {
+  a.customs += duty
+  a.imports += value
+  a.incoming[item] += value
+}
+
 export function closeAccounts(w: World) {
   const servicePrices = (w.serviceBasePrices ??= w.basePrices
     ? standardServicePrices.slice()
@@ -757,7 +773,9 @@ export function closeAccounts(w: World) {
       aggregate.gdp += a.gdp
     }
   }
-  for (const d of w.unposted ?? []) {
+  const receipts = w.unposted ?? []
+  for (let i = 0; i < receipts.length; i++) {
+    const d = receipts[i]
     const from = w.bases[d.from],
       to = w.bases[d.to]
     const value = d.value * annual
@@ -767,27 +785,16 @@ export function closeAccounts(w: World) {
       to.accounts!.profit += fee
       w.bodyAccounts[to.bodyId].profit += fee
     }
-    for (const a of [
-      from.accounts!,
-      w.factions[d.seller].accounts!,
-      w.bodyAccounts[from.bodyId],
-    ]) {
-      a.profit += d.profit * annual
-      if (d.seller !== d.buyer) {
-        a.exports += value
-        a.outgoing[d.item] += value
-      }
+    const profit = d.profit * annual
+    postSale(from.accounts!, d, value, profit)
+    postSale(w.factions[d.seller].accounts!, d, value, profit)
+    postSale(w.bodyAccounts[from.bodyId], d, value, profit)
+    if (d.seller !== d.buyer) {
+      const duty = d.tariff * annual
+      postImport(to.accounts!, d.item, value, duty)
+      postImport(w.factions[d.buyer].accounts!, d.item, value, duty)
+      postImport(w.bodyAccounts[to.bodyId], d.item, value, duty)
     }
-    if (d.seller !== d.buyer)
-      for (const a of [
-        to.accounts!,
-        w.factions[d.buyer].accounts!,
-        w.bodyAccounts[to.bodyId],
-      ]) {
-        a.customs += d.tariff * annual
-        a.imports += value
-        a.incoming[d.item] += value
-      }
   }
   reconcile(w, prices)
   bookMargins(w, prices)

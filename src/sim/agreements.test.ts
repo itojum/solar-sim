@@ -175,3 +175,17 @@ it('retains ledger order when a lapsed contract is removed and signed again', ()
   expect(replacement.misses).toBe(1)
   expect(terms.misses).toBe(0)
 })
+
+it('keeps the original payment field order after renewal without payment terms', () => {
+  const { w, a, b, i, terms } = pair()
+  terms.reprice = true
+  placeOrder(w, a, b, i, 10, 20)
+  expect(terms.payment).toBeUndefined()
+  placeOrder(w, a, b, i, 10, 20, undefined, {
+    seller: 0, buyer: 0, deposit: 30, loading: 40, acceptance: 30,
+  })
+  const keys = Object.keys(JSON.parse(JSON.stringify(terms)))
+  expect(keys).toContain('payment')
+  expect(keys).toContain('fulfilledAtRenewal')
+  expect(keys.indexOf('payment')).toBeLessThan(keys.indexOf('fulfilledAtRenewal'))
+})

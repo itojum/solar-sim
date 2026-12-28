@@ -93,7 +93,10 @@ export function mainRole(name: string) {
 // Technicians complement the existing engineer and automation constraints.
 // A staffed production line needs a minimum crew of trained operators.
 export function operatorShare(name: string, level: number) {
-  if (mainRole(name) !== manual && name !== '農場') return 0
+  return operators(name, mainRole(name), level)
+}
+function operators(name: string, role: number, level: number) {
+  if (role !== manual && role !== farm) return 0
   const entry = name === '農場' ? 0.02 : name === '造船所' ? 0.18 : 0.07
   return Math.min(0.45, entry + 0.035 * Math.max(0, level - 1))
 }
@@ -143,11 +146,10 @@ function distribute(
   b: Base,
   name: string,
   count: number,
-  workers: boolean,
+  first: number,
+  experts: number,
   add: (role: number, n: number) => void,
 ) {
-  if (!count) return
-  const first = mainRole(name)
   if (name === '大学' || name === '研究所') return add(first, count)
   let left = count
   function take(role: number, n: number) {
@@ -157,14 +159,10 @@ function distribute(
       left -= used
     }
   }
-  const x = b.businesses![name]
   const level =
     b.equipment?.[name]?.levels.automation ?? b.labor?.automation ?? 1
-  const experts = workers
-    ? (x.specialists ?? 0)
-    : Math.ceil(specialistShare(name, b) * count)
   take(licensed.has(name) ? professional : engineer, experts)
-  take(skilled, Math.floor(operatorShare(name, level) * count))
+  take(skilled, Math.floor(operators(name, first, level) * count))
   take(manager, Math.floor(left / 40))
   if (first === manual || first === farm) take(clerk, Math.floor(left / 30))
   take(first, left)
@@ -172,9 +170,18 @@ function distribute(
 
 export function workplace(b: Base, name: string) {
   const out = vector()
-  distribute(b, name, b.businesses?.[name]?.workers ?? 0, true, (i, n) => {
-    out[i] += n
-  })
+  const shop = b.businesses?.[name]
+  if (!shop?.workers) return out
+  distribute(
+    b,
+    name,
+    shop.workers,
+    mainRole(name),
+    shop.specialists ?? 0,
+    (i, n) => {
+      out[i] += n
+    },
+  )
   return out
 }
 
@@ -210,11 +217,20 @@ export function closeOccupations(b: Base) {
     if (x.state === '閉鎖') continue
     const n = x.workers ?? 0
     wage = x.wage ?? 0
-    distribute(b, name, n, true, fill)
+    const role = mainRole(name)
+    if (n) distribute(b, name, n, role, x.specialists ?? 0, fill)
     const open = Math.max(0, (x.openings ?? 0) - n)
-    distribute(b, name, open, false, need)
+    if (open)
+      distribute(
+        b,
+        name,
+        open,
+        role,
+        Math.ceil(specialistShare(name, b) * open),
+        need,
+      )
     if (x.trainedLimit != null)
-      o.mismatch[mainRole(name)] += Math.max(0, n - x.trainedLimit)
+      o.mismatch[role] += Math.max(0, n - x.trainedLimit)
   }
   // Existing public pay covers staff seconded from administrative and site
   // contracts. It has already gone to households. Do not post it again.

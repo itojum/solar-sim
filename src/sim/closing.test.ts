@@ -166,3 +166,16 @@ it('keeps live workplace order as contractors open and ruins disappear', () => {
     expect(workplaces(books).map((x) => x.name)).toEqual(['建設', name])
   })
 })
+
+it('revalidates workplace identity and order between closings of equal size', () => {
+  const { b0 } = createWorld(2026).bases
+  const [a, b] = Object.values(b0.businesses!)
+  const books: NonNullable<typeof b0.businesses> = { A: a, B: b }
+  const rows = workplaces(books)
+  expect(workplaces(books)).toBe(rows)
+  books.A = b
+  expect(workplaces(books)[0].shop).toBe(b)
+  delete books.A
+  books.A = a
+  expect(workplaces(books).map((x) => x.name)).toEqual(['B', 'A'])
+})

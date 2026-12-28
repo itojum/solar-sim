@@ -5,7 +5,8 @@ import { settleContract } from './commerce'
 import { chainOf, realPrices, tradeIndex } from './chain'
 import { relationKey } from './core'
 import { createWorld, step } from './index'
-import { tradeMargins } from './tradeMargin'
+import { bookMargins, tradeMargins } from './tradeMargin'
+import { consumerIndex } from './cpi'
 import type { Ship } from './types'
 
 function pair() {
@@ -37,6 +38,27 @@ it('credits each side with its margin and leaves the duty and the goods out', ()
   const x = w.factions[a.ownerId].accounts!
   expect(x.gdp).toBeCloseTo(x.gross - x.intermediate, 3)
   expect(x.tradeOutput! - x.tradeInputs!).toBeCloseTo(26 * annual, 6)
+})
+
+it('revalues receipts after a price change even at the same simulation date', () => {
+  const { w, a, b } = pair()
+  for (const n of [5, 3])
+    bookSale(w, a, b, 21, n, 16, 60, a.ownerId, 0, 0, undefined, 1, n * 10)
+  const p = a.plant!
+  const chain = chainOf(w)
+  const before = consumerIndex(a)
+  for (const factor of [1, 2]) {
+    p.price[3] *= factor
+    if (factor === 2) expect(consumerIndex(a)).not.toBe(before)
+    let expected = chain.volume[tradeIndex]
+    for (const d of w.unposted!) {
+      const m = tradeMargins(d)
+      expected += ((m.seller - m.inputs) * 100) / consumerIndex(a)
+      expected += (m.importer * 100) / consumerIndex(b)
+    }
+    bookMargins(w, realPrices(w))
+    expect(chain.volume[tradeIndex]).toBe(expected)
+  }
 })
 
 it('moves the haulage fee from the seller to the carrier without adding to the world', () => {

@@ -116,3 +116,20 @@ it('keeps slow and fast destinations separate and never counts cargo in transit 
   expect(loads[0].items[0].quantity).toBeCloseTo(10)
   expect(w.unposted!.reduce((n, x) => n + x.quantity, 0)).toBeCloseTo(90)
 })
+
+it('keeps a funded port in a joint bid when its first warehouse has no budget', () => {
+  const { w, c, d } = fixture()
+  c.merchants = -1
+  const withShipping = structuredClone(w)
+  const visited: string[] = []
+  groundMarket(w, [], new Map(), new Map())
+  groundMarket(withShipping, [], new Map(), new Map(), new Map(), (to, i) => {
+    if (i === steel) visited.push(to.id)
+    return 0
+  })
+  expect(visited).toEqual([c.id, d.id])
+  expect(c.plant!.stock[steel]).toBe(0)
+  expect(d.plant!.stock[steel]).toBeCloseTo(90)
+  expect(withShipping.unposted).toEqual(w.unposted)
+  expect(withShipping.ground).toEqual(w.ground)
+})

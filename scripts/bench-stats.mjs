@@ -434,3 +434,32 @@ export function statisticsReport(seed, base, head) {
     ),
   ].join('\n\n')
 }
+
+// Source maps are relative to the temporary bundle. Compare the same
+// function across checkouts, retaining the path within each source tree.
+export function profileReport(seed, base, head) {
+  const lines = [
+    '',
+    `### 負荷の内訳（シード ${seed}、計測後に各版を再実行）`,
+    '',
+    'V8のサンプル時間の割合。処理は呼び出し先を含み、関数は自身のみ。圏外は「—」。',
+  ]
+  const shares = (rows) =>
+    new Map(
+      rows.map(({ name, pct }) => [
+        name.replace(/ bench\/(?:base|head)\/src\//, ' src/'),
+        pct + '%',
+      ]),
+    )
+  for (const [key, label] of [
+    ['phases', '処理'],
+    ['functions', '関数'],
+  ]) {
+    const a = shares(base[key]),
+      b = shares(head[key])
+    lines.push('', `| ${label} | 比較元 | 変更後 |`, '|---|---:|---:|')
+    for (const name of new Set([...a.keys(), ...b.keys()]))
+      lines.push(`| ${name} | ${a.get(name) ?? '—'} | ${b.get(name) ?? '—'} |`)
+  }
+  return lines.join('\n')
+}
