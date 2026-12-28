@@ -38,11 +38,27 @@ npm run -s simulate > before.jsonl
 |---|---|
 | `period` | 期間ごとの統計。人口、国家・拠点数、GDP、失業率、債務、技術、航行、出来事など |
 | `problem` | 計算の不具合とみなす異常。対象と、最初に見つかった年（360日ごとに検査）。`before` は直前のセーブ |
-| `summary` | 異常の件数、起きなかった出来事や航行（`missing`）、航行の合計 |
+| `warning` | 決算時に観測した警告。連続する決算を1件にまとめ、解消時か実行終了時に出力 |
+| `summary` | 異常の件数（`problems`）、警告の件数（`warnings`）、起きなかった出来事や航行（`missing`）、航行の合計 |
 
 - 異常が1件でもあれば終了コード1になる。条件は `src/sim/longRun.ts` の `violations`（在庫・人口・損傷の範囲、債務と投資家の保有額の一致、開戦と講和の件数、世界人口40億〜160億人など）。
 - `missing` は失敗にしない。独立や戦争などが全シードで消えたときは、歴史が単調になっていないか調べる。
 - `tech` は国家の最小・平均・最大。`beyondEarth` は地球を発着しない航行。`trips`、`events`、`deficitPct`、`restructurings`、`peakDebtToTrendPct`、`peakShips` は期間内、ほかは期末の値。
+
+#### 警告の読み方
+
+`src/sim/longRunWarnings.ts` は30日ごとの決算で次の4条件を調べる。各種の継続中の記録だけを保持する。警告は終了コードに影響しない。
+
+| `kind` | 条件 | `worst` |
+|---|---|---|
+| `zeroBirths` | 有人拠点の直近1期の出生記録があり、合計が丸め前にゼロ | 0人 |
+| `citiesDestroyed` | 有人都市が1か所以上あり、すべての損傷率が1 | 1（100%） |
+| `noShips` | 地球外の拠点、ステーション、軌道補給所のいずれかに居住者がおり、待機船を含む全船がゼロ | 0隻 |
+| `negativeGdpCr` | 統合済みの国を除く世界の名目GDPが負 | 期間内の最小値（Cr、丸め前） |
+
+年は開始からの経過年。`startYear` から `lastYear` まで `closings` 期連続で該当し、初めて最悪値を記録した年が `worstYear`。`recoveredYear` は条件が外れた最初の決算年で、終了時に継続中なら `null`。居住者が消えた場合も船舶ゼロの警告は解消する。再発は別件。決算間だけの変化は検出せず、再開時は再開後の決算から集計し直す。
+
+Node.js 24.22.3 で `npx vitest run --project=unit src/sim/longRunWarnings.test.ts` を実行。境界値、一時的な警告、継続、解消、再発、異常件数との分離を4件で確認した。
 
 #### 安定した植民地の割合を読む
 
