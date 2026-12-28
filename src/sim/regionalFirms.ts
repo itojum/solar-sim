@@ -32,6 +32,7 @@ function combine(list: Branch[]) {
     capacity = 0,
     payroll = 0,
     earningsTrend = 0,
+    openingSales = 0,
     turnoverTrend = 0,
     customerFunds = 0,
     merchantDue = 0,
@@ -77,6 +78,7 @@ function combine(list: Branch[]) {
     capacity += x.capacity ?? 0
     payroll += x.payroll ?? 0
     earningsTrend += x.earningsTrend ?? x.profit
+    openingSales += x.openingSales ?? 0
     turnoverTrend += x.turnoverTrend ?? x.revenue ?? 0
     workers += x.workers ?? 0
     openings += x.openings ?? 0
@@ -124,6 +126,7 @@ function combine(list: Branch[]) {
     capacity,
     payroll,
     earningsTrend,
+    openingSales: openingSales || undefined,
     turnoverTrend,
     customerFunds: customerFunds || undefined,
     merchantDue: merchantDue || undefined,
