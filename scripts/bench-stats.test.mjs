@@ -367,9 +367,9 @@ test('separates warm-up invalidations from replay bailouts', () => {
     'END_REPLAY',
     '[bailout during shutdown]',
   ].join('\r\n')
-  assert.deepEqual(deoptCounts(log), [
-    [2, 1, 0, new Map()],
-    [0, 0, 2, new Map([['splitLot', 1]])],
+  assert.deepEqual(deoptCounts(log, 2), [
+    { invalidated: 2, bailouts: 0, wrongMap: 0, functions: new Map() },
+    { invalidated: 0, bailouts: 2, wrongMap: 1, functions: new Map([['splitLot', 1]]) },
   ])
-  assert.throws(() => deoptCounts('END_REPLAY'))
+  assert.throws(() => deoptCounts(log, 3))
 })

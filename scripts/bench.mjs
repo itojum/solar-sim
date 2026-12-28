@@ -244,7 +244,7 @@ async function main() {
     console.log(report(rows, { years, rounds, together: values.together }))
     if (profiles.length) console.log(profileReport(seeds[0], ...profiles))
     if (years === 10 && !values.together)
-      console.log(deoptReport(seeds[0], bundles, warmup, days))
+      console.log(deoptReport(seeds, bundles, warmup, days))
     if (years === 200) {
       for (const { seed, pairs } of rows) {
         const [a, b] = pairs[0]

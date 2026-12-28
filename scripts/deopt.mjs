@@ -1,21 +1,23 @@
-// Keep V8 tracing out of the timed processes. Reproduce the first seed in
-// a fresh process so invalidations during warm-up remain visible too.
+// V8の診断は時間計測から独立させる。後続シードは前の世界の
+// 実行で最適化されたコードを使うため、Benchと同じ順で進める。
 import { execFileSync } from 'node:child_process'
 import { pathToFileURL } from 'node:url'
 
 const replay = `
   const { createWorld, step } = await import(process.argv[1])
-  for (const days of process.argv.slice(3).map(Number)) {
-    const world = createWorld(Number(process.argv[2]))
-    for (let i = 0; i < days; i++) step(world)
+  const [warmup, days, ...seeds] = process.argv.slice(2).map(Number)
+  for (const [i, seed] of [seeds[0], ...seeds].entries()) {
+    const world = createWorld(seed)
+    const end = i === 0 ? warmup : days
+    for (let day = 0; day < end; day++) step(world)
     console.log('END_REPLAY')
   }
 `
 
-export function deoptCounts(log) {
+export function deoptCounts(log, periods) {
   const sections = log.split(/^END_REPLAY\r?$/m)
-  if (sections.length !== 3) throw new Error('V8診断の区間が不明')
-  return sections.slice(0, 2).map((part) => {
+  if (sections.length !== periods + 1) throw new Error('V8診断の区間が不明')
+  return sections.slice(0, periods).map((part) => {
     const invalidated = part.match(/^\[marking dependent code .*$/gm) ?? []
     const bailouts = part.match(/^\[bailout .*$/gm) ?? []
     const functions = new Map()
@@ -23,35 +25,39 @@ export function deoptCounts(log) {
       const name = line.match(/<JSFunction ([\w$]+) \(sfi =/)?.[1]
       if (name) functions.set(name, (functions.get(name) ?? 0) + 1)
     }
-    return [
-      invalidated.length,
-      invalidated.filter((line) => line.includes('dependent prototype chain changed')).length,
-      bailouts.length,
+    return {
+      invalidated: invalidated.length,
+      bailouts: bailouts.length,
+      wrongMap: bailouts.filter((line) => line.includes('reason: wrong map)')).length,
       functions,
-    ]
+    }
   })
 }
 
-export function deoptReport(seed, bundles, warmup, days) {
-  const counts = bundles.map((bundle) =>
-    deoptCounts(execFileSync(process.execPath, [
+export function deoptReport(seeds, bundles, warmup, days) {
+  const labels = ['予熱', ...seeds]
+  const [base, head] = bundles.map((bundle) => {
+    const log = execFileSync(process.execPath, [
       '--single-threaded', '--trace-deopt', '--input-type=module', '-e',
-      replay, pathToFileURL(bundle).href, String(seed), String(warmup), String(days),
-    ], { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 })),
-  )
-  const rows = ['予熱', '予熱後10年'].flatMap((period, i) =>
-    ['無効化', 'うち prototype chain changed', '実行中の解除'].map(
-      (label, j) => `| ${period} | ${label} | ${counts[0][i][j]} | ${counts[1][i][j]} |`,
-    ),
-  )
-  const [base, head] = counts.map((periods) => periods[1][3])
-  const names = [...new Set([...base.keys(), ...head.keys()])]
-  const peak = (key) => Math.max(base.get(key) ?? 0, head.get(key) ?? 0)
-  for (const key of names.sort((a, b) => peak(b) - peak(a)).slice(0, 5))
-    rows.push(`| 予熱後10年 | 解除・${key} | ${base.get(key) ?? 0} | ${head.get(key) ?? 0} |`)
+      replay, pathToFileURL(bundle).href, String(warmup), String(days), ...seeds.map(String),
+    ], { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 })
+    return deoptCounts(log, labels.length)
+  })
+  const rows = labels.map((label, i) => {
+    const a = base[i], b = head[i]
+    const names = [...new Set([...a.functions.keys(), ...b.functions.keys()])]
+    const peak = (k) => Math.max(a.functions.get(k) ?? 0, b.functions.get(k) ?? 0)
+    const top = names.sort((x, y) => peak(y) - peak(x)).slice(0, 5)
+      .map((k) => `${k} ${a.functions.get(k) ?? 0}→${b.functions.get(k) ?? 0}`)
+    return `| ${label} | ${a.invalidated}→${b.invalidated} | ${a.bailouts}→${b.bailouts} | ${a.wrongMap}→${b.wrongMap} | ${top.join('、')} |`
+  })
   return [
-    `\n### V8の最適化解除（シード ${seed}、別プロセスで再実行）`,
-    '', '| 区間 | 記録の種類 | 比較元 | 変更後 |', '|---|---|---:|---:|',
-    ...rows, '', '記録件数はCPU時間に含めず、短縮率には換算しない。',
+    '\n### V8の最適化解除（別プロセスで再実行、比較元→変更後）',
+    '',
+    '| シード | 無効化 | 実行中の解除 | うち wrong map | 解除の多い関数 |',
+    '|---|---:|---:|---:|---|',
+    ...rows,
+    '',
+    '診断はCPU時間に含めず、記録件数から短縮率は推定しない。',
   ].join('\n')
 }
