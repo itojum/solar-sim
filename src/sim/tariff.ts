@@ -243,11 +243,12 @@ export function reviewPolicies(w: World) {
 // Quarterly evidence, but national calendars for decisions and real-time
 // expiration. A brief local shortage is not a permanent change of mandate.
 export function tradeCalendar(w: World) {
-  const elapsed = w.day - START_DAY
+  const elapsed = (w.day - START_DAY) % 90
+  const review = elapsed >= 1 && elapsed <= 29
   for (const id in w.factions) {
     const f = w.factions[id]
     if (f.mergedInto) continue
-    const hearing = elapsed % 90 === reviewDelay(w, f)
+    const hearing = review && elapsed === reviewDelay(w, f)
     if (!hearing) {
       if (f.safeguards) expireSafeguards(w, f)
       continue

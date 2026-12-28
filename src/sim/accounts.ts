@@ -1,3 +1,4 @@
+import { reconstructionOrder, reconstruct } from './postwar'
 import { postExport } from './exportFunds'
 import {
   settleHousing,
@@ -317,14 +318,23 @@ export function bookSale(
   origins?: Mix,
   resale?: boolean,
   purchased?: boolean,
+  manifest?: import('./ownerStock').Manifest,
+  direct = 0,
 ) {
   const rate = tariff(w, seller, to.ownerId, item)
   if (!Number.isFinite(rate)) quantity = 0
   if (purchased) {
     from.merchants = (from.merchants ?? 0) + quantity * unitPrice
-  } else if (dispatched > 0) deliver(from, item, dispatched, quantity)
-  else if (from.enterpriseStock && quantity > 0)
-    from.enterpriseStock.shipped[item] += quantity
+  } else if (dispatched > 0) deliver(from, item, dispatched, quantity, manifest)
+  else if (from.enterpriseStock && quantity > 0) {
+    const s = from.enterpriseStock
+    const rest = Math.max(0, quantity - direct)
+    s.shipped[item] += rest
+    if (direct) {
+      const fixed = (s.direct ??= {})
+      fixed[item] = (fixed[item] ?? 0) + rest
+    }
+  }
   const value = quantity * unitPrice
   const d = {
     origins,
@@ -487,6 +497,16 @@ function produce(w: World, cycle: number) {
       regionalCapacity(d, owner)
       for (const b of sites) joint.set(b, d)
     }
+    let extra = 0
+    if (w.postwar) {
+      if (d) {
+        for (const [j, site] of sites.entries()) {
+          const need = reconstructionOrder(w, site)
+          d.works[j] += need
+          d.worksTotal += need
+        }
+      } else extra = reconstructionOrder(w, market)
+    }
     manufacture(
       market,
       owner,
@@ -494,6 +514,7 @@ function produce(w: World, cycle: number) {
       false,
       market.blockade ? 0 : Math.max(0, (rivals[market.bodyId] ?? 1) - 1),
       d,
+      extra,
     )
     if (d) distributeProduction(d)
     const settleMaterials = d && reserveMaterials(d, owner)
@@ -501,6 +522,7 @@ function produce(w: World, cycle: number) {
       if (d) learnLocalProduction(b)
       prepareInfrastructure(b)
       repairSites(b, owner)
+      if (w.postwar) reconstruct(w, b)
       build(w, b, owner)
       buildFactory(w, b, owner)
       repairHomes(b)

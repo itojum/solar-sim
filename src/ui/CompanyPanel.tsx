@@ -1,0 +1,122 @@
+import type { Base, World } from '../sim/types'
+import { date } from './common'
+import { fineAmount } from './credits'
+export function CompanyPanel({
+  world,
+  b,
+  name,
+}: {
+  world: World
+  b: Base
+  name: string
+}) {
+  const p = b.plots?.[name]
+  if (!p) return null
+  const cr = (v: number) => fineAmount(v * (world.usdPerCr ?? 1)) + ' Cr'
+  return (
+    <section aria-label="区画と専門企業">
+      <h4>設備の所有と操業</h4>
+      <p>
+        操業可能 {Math.round(p.active * 100)}% ・ 現地借入 {cr(p.pledged)}
+      </p>
+      {p.lots.map((l) => {
+        const f = world.companies?.[l.owner]
+        return (
+          <div key={l.owner}>
+            <strong>
+              {f
+                ? world.bases[f.home]?.name + '・' + f.specialty + '社 ' + f.id
+                : '組合'}
+              　{l.units * 10}% {l.stopped ? '停止中' : ''}
+            </strong>
+            <p>
+              直近決算の生産 {fineAmount(l.made)} ・ 売上 {cr(l.sales)} ・ 損益{' '}
+              {cr(l.result)}
+            </p>
+            {p.accounts?.[l.owner] && (
+              <p>
+                自社製品在庫 {fineAmount(p.accounts[l.owner].stock)}（
+                {cr(p.accounts[l.owner].value)}） ／ 輸送中{' '}
+                {fineAmount(p.accounts[l.owner].afloat)}（
+                {cr(p.accounts[l.owner].transit)}） ／ 当期原料{' '}
+                {cr(p.accounts[l.owner].inputCost ?? 0)} ／ 累計納入{' '}
+                {fineAmount(p.accounts[l.owner].delivered ?? 0)} ／ 未受領{' '}
+                {fineAmount(p.accounts[l.owner].refused ?? 0)}
+              </p>
+            )}
+            {f && (
+              <>
+                <p>
+                  本社・創業地 {world.bases[f.home]?.name} ／ 創業{' '}
+                  {f.founded == null ? '不明' : date(f.founded)} ／ 出資者
+                  創業地の{f.specialty}組合
+                </p>
+                <p>
+                  繁栄度{' '}
+                  {f.score == null
+                    ? '判定保留（12期・同業3社以上で比較）'
+                    : f.score + ' / 100 ・ ' + f.reason}
+                </p>
+                <p>
+                  増設 {f.extensions ?? 0}回 ／ 少数出資 {f.minorities ?? 0}件
+                </p>
+                {f.stake && (
+                  <p>
+                    無議決権の出資者 {f.stake.holder} ・ 払込 {cr(f.stake.paid)}{' '}
+                    ・ 累計配当 {cr(f.stake.dividends)}
+                  </p>
+                )}
+                <p>
+                  本社借入 {cr(f.debt ?? 0)} ／ 延滞元本 {cr(f.overdue ?? 0)} ／
+                  累計利息 {cr(f.interest ?? 0)} ／ 貸倒 {cr(f.defaulted ?? 0)}
+                </p>
+                <p>
+                  本社資金 {cr(f.cash)} ・ 累計投資 {cr(f.invested)} ・ 純回収{' '}
+                  {cr(f.received)} ・ 管理費 {cr(f.fees)} ・ 組合還元{' '}
+                  {cr(f.distributed ?? 0)}
+                </p>
+                <p>
+                  {f.branches
+                    .map(
+                      (r) =>
+                        world.bases[r.base]?.name +
+                        ' ' +
+                        r.name +
+                        ' ' +
+                        (world.bases[r.base]?.plots?.[r.name]?.lots.find(
+                          (v) => v.owner === f.id,
+                        )?.units ?? 0) +
+                        '区画',
+                    )
+                    .join(' ／ ')}
+                </p>
+                {(world.companyPriority || !!f.awards) && (
+                  <p>
+                    優先輸送契約　獲得 {f.awards ?? 0} ／ 履行{' '}
+                    {f.fulfilled ?? 0} ／ 未達・解除 {f.breaches ?? 0}
+                  </p>
+                )}
+                {Object.values(world.priority ?? {})
+                  .filter((c) => c.company === f.id)
+                  .map((c) => (
+                    <p key={c.key}>
+                      {world.bases[world.lines?.[c.key]?.to ?? '']?.name}向け　
+                      {fineAmount(c.sent)} / 最低 {fineAmount(c.minimum)} ・{' '}
+                      {date(c.until)}まで
+                    </p>
+                  ))}
+                <ol>
+                  {f.history.map((a, i) => (
+                    <li key={i}>
+                      {date(a.day)} {a.text}
+                    </li>
+                  ))}
+                </ol>
+              </>
+            )}
+          </div>
+        )
+      })}
+    </section>
+  )
+}

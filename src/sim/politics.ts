@@ -1,3 +1,4 @@
+import { agreePeace } from './postwar'
 import { impediment, reviewsRequired, supportMonths } from './independence'
 import { baseIndex, invalidateBases } from './baseIndex'
 import { onboard } from './depot'
@@ -180,6 +181,7 @@ export function declareWar(
     attacker: f.id,
     defender: defender.id,
     targetId: target.id,
+    prewarDamage: target.damage,
     started: w.day,
     supply: 100,
     shipId: ship.id,
@@ -286,7 +288,12 @@ export function conflicts(w: World) {
     record(
       w,
       'peace',
-      a.name + 'と' + d.name + 'が講和。' + result,
+      a.name +
+        'と' +
+        d.name +
+        'が講和。' +
+        result +
+        agreePeace(w, war, war.siege >= 100),
       [a.id, d.id, target.id],
       target.bodyId,
     )
