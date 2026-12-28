@@ -448,7 +448,9 @@ function operatingRestriction(
       ? 1
       : shop.state === '閉鎖'
         ? 0
-        : Math.min(1, Math.max(0, shop.rate)) * efficiency * (b.plots?.[name]?.active ?? 1)
+        : Math.min(1, Math.max(0, shop.rate)) *
+          efficiency *
+          (b.plots?.[name]?.active ?? 1)
 }
 
 export function siteRestriction(
@@ -649,7 +651,13 @@ function requirements(orders: Float64Array, lines: number[] = catalogue) {
   }
   return orders
 }
-export const normal = requirements(capital.map((v, i) => v + domestic[i]))
+// Size the installed textile and household supply chains for replacement
+// purchases too. Keep the subsistence basket and actual retail orders intact.
+export const normal = requirements(
+  capital.map(
+    (v, i) => v + domestic[i] * (i === 30 ? 1.7 : i === 32 ? 1.55 : 1),
+  ),
+)
 
 // Scratch space is completely overwritten on each synchronous invocation.
 // Only the supplied Plant and Base carry state between months or saves.
@@ -1044,11 +1052,13 @@ export function manufacture(
       // consumables, not a fully stocked industrial distribution network.
       p.stock[i] =
         target *
-        (b.kind === 'city' || (i === rations && b.kind === 'station')
-          ? 0.63
-          : domestic[i]
-            ? 0.16
-            : 0)
+        (b.kind === 'city' && (i === 30 || i === 32)
+          ? 1
+          : b.kind === 'city' || (i === rations && b.kind === 'station')
+            ? 0.63
+            : domestic[i]
+              ? 0.16
+              : 0)
     }
   }
   // A closed dock with a live inquiry bids for a starter lot. This
