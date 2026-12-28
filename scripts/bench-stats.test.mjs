@@ -1,3 +1,4 @@
+import { summarize } from './profile.mjs'
 import { markets } from './market-stats.mjs'
 import assert from 'node:assert/strict'
 import test from 'node:test'
@@ -256,10 +257,12 @@ test('pairs profile entries by source path and distinguishes missing from zero',
     2026,
     {
       phases: [{ name: 'commerce', pct: 12 }],
+      branches: [],
       functions: [{ name: 'trade bench/base/src/sim/ground.ts', pct: 3.3 }],
     },
     {
       phases: [],
+      branches: [],
       functions: [
         { name: 'trade bench/head/src/sim/ground.ts', pct: 2 },
         { name: 'trade bench/head/src/sim/other.ts', pct: 0 },
@@ -269,4 +272,37 @@ test('pairs profile entries by source path and distinguishes missing from zero',
   assert.ok(report.includes('| trade src/sim/ground.ts | 3.3% | 2% |'))
   assert.ok(report.includes('| trade src/sim/other.ts | — | 0% |'))
   assert.ok(report.includes('| commerce | 12% | — |'))
+})
+
+test('monthly calls include nested work once and exclude garbage collection', () => {
+  const names = [
+    'simulate',
+    'step',
+    'productionMonth',
+    'produce',
+    'recruit',
+    'prepareServices',
+    '(garbage collector)',
+  ]
+  const nodes = names.map((functionName, id) => ({
+    id,
+    callFrame: { functionName, url: 'sim.mjs' },
+    children: id < names.length - 1 ? [id + 1] : [],
+  }))
+  const result = summarize(
+    { nodes, samples: [3, 4, 5, 6], timeDeltas: [10000, 20000, 40000, 30000] },
+    { findEntry: () => ({ originalSource: '../bench/base/src/sim/labor.ts' }) },
+  )
+  assert.deepEqual(result.branches, [
+    {
+      name: 'produce → recruit bench/base/src/sim/labor.ts',
+      seconds: 0.06,
+      pct: 60,
+    },
+  ])
+  assert.ok(
+    profileReport(0, result, result).includes(
+      '| produce → recruit src/sim/labor.ts | 60% | 60% |',
+    ),
+  )
 })
