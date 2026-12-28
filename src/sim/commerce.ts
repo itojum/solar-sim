@@ -1,3 +1,4 @@
+import { sourceRisk } from './sourceRisk'
 import { planPilot } from './pilotOrder'
 import { rations } from './materialId'
 import { roughFreight } from './exports'
@@ -551,6 +552,7 @@ function clearMarket(
   let delayed: Set<Candidate[]> | undefined
   // Freight estimates only order competing suppliers. Even a sole supplier
   // still needs a real voyage, the same search slot and an accepted invoice.
+  const premium = sourceRisk(w)
   function rank(candidates: Candidate[]) {
     if (candidates.length < 2) return
     for (const c of candidates) {
@@ -563,6 +565,19 @@ function clearMarket(
         b.offer.score - a.offer.score ||
         (a.offer.from.id < b.offer.from.id ? -1 : 1),
     )
+    const first = candidates[0]
+    const { from, to, item } = first.offer
+    const risk = premium(to, from.ownerId, item)
+    if (!risk) return
+    for (let k = 1; k < candidates.length; k++) {
+      const next = candidates[k]
+      if (next.estimate > first.estimate * (1 + risk)) break
+      if (next.offer.from.ownerId === from.ownerId ||
+          next.offer.from.bodyId !== from.bodyId) continue
+      for (let j = k; j > 0; j--) candidates[j] = candidates[j - 1]
+      candidates[0] = next
+      break
+    }
   }
   // Dispatch always rechecks docking room. A cheaper direct flight may
   // already have claimed space while competing with a ground bid.

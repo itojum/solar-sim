@@ -1,3 +1,4 @@
+import { sourceRisk } from './sourceRisk'
 import { numericRow } from './numericRows'
 import { externalOffer, financeDelivery } from './externalCredit'
 import { exportLimit } from './exportFunds'
@@ -667,6 +668,7 @@ function allocate(
   phase: Inspection,
   quotes: Quote[],
   bids: Quote[],
+  premium: ReturnType<typeof sourceRisk>,
   trade: (
     item: number,
     q: Quote,
@@ -676,8 +678,23 @@ function allocate(
 ) {
   // Each order owns a contiguous range. Keep the cursor relative to its
   // start because the second and later attempts count as alternate sales.
-  for (const o of orders)
-    if (o.end - o.start > 1) rank(quotes, byCost, o.start, o.end)
+  for (const o of orders) {
+    if (o.end - o.start < 2) continue
+    rank(quotes, byCost, o.start, o.end)
+    const first = quotes[o.start]
+    const origin = first.supply.depot.b.ownerId
+    const risk = premium(o.depot.b, origin, item)
+    if (!risk) continue
+    for (let k = o.start + 1; k < o.end; k++) {
+      const q = quotes[k]
+      if (q.landed > first.landed * (1 + risk)) break
+      if (q.supply.depot.b.ownerId === origin || q.days > first.days + 30) continue
+      // Promote one alternative without disturbing the fallback order.
+      for (let j = k; j > o.start; j--) quotes[j] = quotes[j - 1]
+      quotes[o.start] = q
+      break
+    }
+  }
   // Only orders with unexamined quotes can bid again. Compact the
   // scratch list in place, preserving tie order and the linked lots.
   let active = orders.length
@@ -841,6 +858,7 @@ export function groundMarket(
   orders = new OrderBook(),
   hasFlight?: (body: string, item: number) => boolean,
 ) {
+  const premium = sourceRisk(w)
   const state: GroundState = {
     day: w.day,
     flows: {},
@@ -1309,7 +1327,7 @@ export function groundMarket(
       for (const order of orders)
         if (order.start < order.end && !canBid(order, i))
           order.end = order.start
-    allocate(w, i, orders, phase, quotes, bids, trade)
+    allocate(w, i, orders, phase, quotes, bids, premium, trade)
   }
 
   for (let i = 0; i < products.length; i++) {

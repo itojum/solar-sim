@@ -6,6 +6,7 @@ export type TradePeriod = {
   day: number
   balance: number
   gdp: number
+  volumes?: Record<string, Record<number, number>>
   suppliers?: Record<string, Record<number, number>>
   incoming: number[]
   made: number[]
@@ -60,6 +61,8 @@ export function collectTradePeriod(w: World) {
     if (d.seller === d.buyer || d.quantity <= 0 || !rows[d.buyer]) continue
     const row = rows[d.buyer]
     row.incoming[d.item] += d.quantity
+    const volumes = ((row.volumes ??= {})[d.seller] ??= {})
+    volumes[d.item] = (volumes[d.item] ?? 0) + d.quantity
     const basket = ((row.suppliers ??= {})[d.seller] ??= {})
     basket[d.item] = (basket[d.item] ?? 0) + d.value
   }
