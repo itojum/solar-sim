@@ -118,7 +118,12 @@ export function subscribeCompany(
   f.cash -= price
   f.invested += price
   f.minorities = (f.minorities ?? 0) + 1
-  note(w, f, home, target.specialty + '社に少数出資')
+  note(
+    w,
+    f,
+    home,
+    (target.identity?.name ?? target.specialty + '社') + 'に少数出資',
+  )
   return true
 }
 export function linkedIndustry(item: number, other: number) {

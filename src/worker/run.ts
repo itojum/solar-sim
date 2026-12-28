@@ -1,3 +1,4 @@
+import { restoreIdentities } from '../sim/companyNames'
 import { beginMovements } from '../sim/movementHistory'
 import { larder } from '../sim/spoilage'
 import { liveTail } from './history'
@@ -267,6 +268,7 @@ function begin(seed: number, save?: Save, randomNations = false) {
       for (const f of Object.values(w.factions)) f.customsPartner = undefined
     completeValues(w)
     migrateSettlements(w)
+    restoreIdentities(w)
     upgradeResearchSave(w, save.version)
     if (!w.markets) updateMarkets(w)
     if (!save.preserveAccounts) initializeAccounts(w)
