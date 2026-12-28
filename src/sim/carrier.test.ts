@@ -293,11 +293,12 @@ it('adds scarce dock parts to a loading ship once both ports are full', () => {
   expect(full.ships[ship.id].parcels?.length ?? 0).toBe(0)
   commerce(w)
   expect(Object.keys(w.ships)).toHaveLength(1)
-  expect(ship.parcels?.map((p) => p.contract.item)).toEqual([34, 36])
+  expect(ship.parcels?.map((p) => p.contract.item)).toEqual([34, 36, 28])
   expect(h.mass).toBeGreaterThan(initialMass)
   expect(loadRatio(h, h)).toBeLessThanOrEqual(1)
   for (const { contract: c } of ship.parcels!) {
-    expect(c.quantity).toBeLessThanOrEqual(dockShortage(b, c.item))
+    if (c.item === 28) expect(c.quantity).toBeCloseTo(44)
+    else expect(c.quantity).toBeLessThanOrEqual(dockShortage(b, c.item))
     expect(loadRatio(productSize(c.item, c.quantity), h)).toBeLessThanOrEqual(
       0.1000001,
     )
@@ -306,7 +307,7 @@ it('adds scarce dock parts to a loading ship once both ports are full', () => {
   }
   for (const port of [a, b]) expect(port.handling?.count).toBe(berths(port))
   commerce(w)
-  expect(ship.parcels).toHaveLength(2)
+  expect(ship.parcels).toHaveLength(3)
 })
 
 function dockConvoy() {
@@ -435,3 +436,72 @@ it.each(['fuel', 'hull', 'margin', 'age'])(
     expect(Object.values(w.ships)).toEqual([before])
   },
 )
+
+function offerCargo(a: Port, b: Port, i: number) {
+  a.plant.stock[i] = 11000
+  a.plant.target[i] = 10000
+  a.plant.price[i] = a.plant.unitCost![i] = 10
+  b.plant.target[i] = 100
+  b.plant.stock[i] = 0
+  b.plant.used[i] = 10
+  b.plant.made[i] = 0
+  b.plant.price[i] = 2000
+}
+it.each(
+  products
+    .map((_, i) => i)
+    .filter((i) => i >= 5 && i !== 21 && (i < 34 || i > 36)),
+)('shares product %i across two booked ships without moving fuel', (item) => {
+  const { w, a, b, first, second } = dockConvoy()
+  a.plant.stock[34] = 0
+  offerCargo(a, b, item)
+  const h = first.freighter!
+  h.maxMass = h.mass + products[item].mass
+  const before = structuredClone(second.quote)
+  commerce(w)
+  const shipments = [first, second].map(
+    (s) =>
+      s.parcels?.find((p) => p.contract.item === item)?.contract.quantity ?? 0,
+  )
+  expect(shipments[0]).toBeCloseTo(1)
+  expect(shipments[1]).toBeGreaterThan(0)
+  const total = shipments[0] + shipments[1]
+  expect(total).toBeLessThanOrEqual(25.000001)
+  expect(a.plant.stock[item] + total).toBeCloseTo(11000)
+  expect(second.quote).toEqual(before)
+  expect(second.cargo.fuel).toBe(4)
+  expect(Object.keys(w.ships)).toHaveLength(2)
+})
+it('sends medicine on a separate hull with a full non-fuel lead', () => {
+  const { w, a, b, tanker } = fullTanker()
+  a.plant.stock[34] = 0
+  delete tanker.quote
+  tanker.cargo.fuel = 0
+  tanker.cargo.water = 480
+  tanker.quote = tradeQuote(w, a, tanker.route!, 'water', 480, empty())
+  offerCargo(a, b, 28)
+  const before = structuredClone(tanker)
+  commerce(w)
+  const extra = Object.values(w.ships).find((s) => s.contract?.item === 28)
+  expect(extra?.freighter?.hullId).toBe('companion')
+  expect(extra?.route).toEqual(tanker.route)
+  expect(tanker).toEqual(before)
+  expect(a.parked).toHaveLength(1)
+})
+
+it('keeps a partially loaded order open to the second ship even with free berths', () => {
+  const { w, a, b, first, second } = dockConvoy()
+  a.plant.stock[34] = 0
+  offerCargo(a, b, 9)
+  for (const port of [a, b]) port.handling = undefined
+  const h = first.freighter!
+  h.maxMass = h.mass + products[9].mass
+  commerce(w)
+  const parts = [first, second].map(
+    (s) =>
+      s.parcels?.find((p) => p.contract.item === 9)?.contract.quantity ?? 0,
+  )
+  expect(parts[0]).toBeCloseTo(1)
+  expect(parts[1]).toBeCloseTo(21)
+  expect(a.plant.stock[9]).toBeCloseTo(10978)
+})
