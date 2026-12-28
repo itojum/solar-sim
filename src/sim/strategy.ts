@@ -8,9 +8,14 @@ import { conditions, settlement } from './environment'
 import type { Base, Faction, Resource, Goods } from './types'
 
 export function surplusRate(b: Base, r: Resource, today = true) {
-  const weather =
-    r === 'food' ? b.foodDelta : r === 'energy' ? b.energyDelta : 0
-  return b.balance[r] + (today ? weather : 0) - (b.maintenance?.[r] ?? 0) / 30
+  const v = b.balance, m = b.maintenance
+  switch (r) {
+    case 'water': return v.water - (m?.water ?? 0) / 30
+    case 'metal': return v.metal - (m?.metal ?? 0) / 30
+    case 'fuel': return v.fuel - (m?.fuel ?? 0) / 30
+    case 'food': return v.food + (today ? b.foodDelta : 0) - (m?.food ?? 0) / 30
+    case 'energy': return v.energy + (today ? b.energyDelta : 0) - (m?.energy ?? 0) / 30
+  }
 }
 
 // Demand rises before stocks hit zero. Shortage covers one year of expected

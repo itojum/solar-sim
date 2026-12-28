@@ -48,13 +48,29 @@ function openPort(w: World, b: Base) {
   )
 }
 
+// No vessel is requested and no stock moves while selecting the two
+// leading destinations. Reuse only the origin side of each quote.
+function supply(w: World, source: Base, i: number, r: Resource) {
+  const surplus = released(
+    w, source, i,
+    source.stock[r] -
+      (0.7 + 0.22 * (source.institutions?.risk ?? 0)) * source.reserves[r],
+  )
+  if (surplus <= 0) return 0
+  const limit = surplusRate(source, r) <= 0 ? merchantOffer(w, source, i) : Infinity
+  // The destination policy can only impose a further cap or a ban.
+  return Math.min(surplus, limit, 0.12 * source.reserves[r])
+}
+
 function offer(
   w: World,
   source: Base,
   dest: Base,
   item?: number,
+  supplies?: number[],
 ): Offer | undefined {
-  let best: Offer | undefined
+  let best = 0, amount = 0
+  let resource: Resource | undefined
   const local = marketPrices(w, source.bodyId)
   const remote = marketPrices(w, dest.bodyId)
   if (item !== undefined && !resources[item]) return
@@ -67,15 +83,10 @@ function offer(
       local[r] >= remote[r]
     )
       continue
-    const surplus = released(
-      w,
-      source,
-      i,
-      source.stock[r] -
-        (0.7 + 0.22 * (source.institutions?.risk ?? 0)) * source.reserves[r],
-    )
-    const merchant = merchantOffer(w, source, i)
-    if (surplus <= 0 || (merchant <= 0 && surplusRate(source, r) <= 0)) continue
+    const surplus = supplies
+      ? (supplies[i] ??= supply(w, source, i, r))
+      : supply(w, source, i, r)
+    if (surplus <= 0) continue
     const deficit = shortage(dest, r)
     if (deficit < 0.04) continue
     // Only a viable spot offer needs to look up the route's contract key.
@@ -83,16 +94,20 @@ function offer(
     const bid = remote[r] / (1 + tariff(w, source.ownerId, dest.ownerId, i))
     if (local[r] >= bid) continue
     const quantity = Math.min(
-      merchant > 0 && surplusRate(source, r) <= 0 ? merchant : Infinity,
       item === undefined ? exportable(w, source, dest, i, surplus) : surplus,
-      0.12 * source.reserves[r],
       Math.min(deficit, 0.16) * dest.reserves[r],
     )
     const score = quantity * (0.25 + deficit * 2) * (bid - local[r])
-    if (score > (best?.score ?? 0))
-      best = { resource: r, score, cargo: { ...empty(), [r]: quantity } }
+    if (score > best) {
+      best = score
+      resource = r
+      amount = quantity
+    }
   }
-  return best
+  if (!resource) return
+  const cargo = empty()
+  cargo[resource] = amount
+  return { resource, score: best, cargo }
 }
 
 // Only valid during a run of resource renewals: ships may be appended,
@@ -395,6 +410,7 @@ function selectExchange(w: World, a: Base, allowSingle: boolean) {
   if (!openPort(w, a)) return
   type Candidate = { b: Base; give: Offer; receive?: Offer; score: number }
   const candidates: Candidate[] = []
+  const supplies: number[] = []
   const room = handlingRoom(w, a)
   const period = Math.floor(w.day / (a.kind === 'city' ? 60 : 90))
   for (const b of baseIndex(w).all) {
@@ -407,7 +423,7 @@ function selectExchange(w: World, a: Base, allowSingle: boolean) {
     const destinationRoom = handlingRoom(w, b)
     // Only an otherwise viable export needs a bilateral check.
     if (destinationRoom <= 0) continue
-    const give = offer(w, a, b)
+    const give = offer(w, a, b, undefined, supplies)
     if (!give || !canTrade(w, a.ownerId, b.ownerId)) continue
     const receive =
       room >= 2 && destinationRoom >= 2 && openPort(w, b)

@@ -127,9 +127,20 @@ export function surveyExports(w: World, book = new OrderBook()) {
       if (port.plant.target[i] <= 0) continue
       const gap = row.wanted(i)
       if (!(gap > 0)) continue
+      // A buyer can also quote as a miner. Read depletion before any
+      // new inquiry changes the same port’s export buffer.
+      const { used, made, price, productionCost } = port.plant
       buyers.push({
-        port, gap, bid: row.bid(i),
-        flow: NaN, own: NaN, ownCost: NaN, rivals: 0,
+        port,
+        gap,
+        // What the port buys month after month, and its empty store in a year.
+        flow:
+          Math.max(0, used[i] - made[i]) + Math.max(0, depletion(port, i)) / 12,
+        bid: row.bid(i),
+        // What it digs at a higher cost than that of the delivered ore.
+        own: Math.min(made[i], used[i]),
+        ownCost: Math.min(price[i], productionCost?.[i] ?? price[i]),
+        rivals: 0,
       })
     }
     if (!buyers.length) continue
@@ -156,15 +167,6 @@ export function surveyExports(w: World, book = new OrderBook()) {
         const net = bid / duty - freight
         if (!(net > cost)) continue
         gap += buyer.gap
-        // The ranking uses only the bid. Estimate recurring demand once,
-        // on the first affordable interplanetary offer for this buyer.
-        if (Number.isNaN(buyer.flow)) {
-          const { used, made, price, productionCost } = port.plant
-          buyer.flow =
-            Math.max(0, used[i] - made[i]) + Math.max(0, depletion(port, i)) / 12
-          buyer.own = Math.min(made[i], used[i])
-          buyer.ownCost = Math.min(price[i], productionCost?.[i] ?? price[i])
-        }
         const later = buyer.ownCost / duty - freight
         const own = later > cost ? buyer.own : 0
         const flow = buyer.flow + own

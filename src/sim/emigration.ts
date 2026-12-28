@@ -312,25 +312,24 @@ export function emigrate(w: World, f: Faction, homes: Base[]) {
     x.sent *= 11 / 12
     const destinations = x.destinations
     if (destinations)
-      for (const key of Object.keys(destinations)) destinations[key] *= 11 / 12
-    x.away = x.away.filter((a) => {
-      if (a.day > w.day) return true
-      x.seats += a.seats
-      return false
-    })
+      for (const key in destinations) destinations[key] *= 11 / 12
+    let pending = 0
+    for (const a of x.away) {
+      if (a.day > w.day) x.away[pending++] = a
+      else x.seats += a.seats
+    }
+    x.away.length = pending
     distribute(b, x, sailing[b.id] ?? 0)
-    const here = hosts.length
-      ? attraction(b, usableCapacity(b, w.factions[b.ownerId]))
-      : 0
+    // Even with the maximum attraction and full access, some ports
+    // cannot fill one party. Competing bookings only reduce demand.
+    if (!hosts.length || b.population * (yearlyWish * Math.exp(2)) < smallestParty)
+      continue
+    const here = attraction(b, usableCapacity(b, w.factions[b.ownerId]))
     let short = 0
     const offers: { h: Host; wishing: number; willing: number }[] = []
     // No bookings change until all offers from this port are ranked.
     let lastBody: string | undefined
     let competing = 0
-    // Even with the maximum attraction and full access, some ports
-    // cannot fill one party. Competing bookings only reduce demand.
-    const maximum = b.population * (yearlyWish * Math.exp(2))
-    if (maximum < smallestParty) continue
     for (const h of hosts) {
       if (h.b.bodyId === b.bodyId || h.intake < smallestParty) continue
       const access =

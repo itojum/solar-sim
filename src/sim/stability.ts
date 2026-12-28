@@ -1,7 +1,7 @@
 import { foodCover } from './spoilage'
 import { localTech } from './localTech'
 import type { Base, ColonyStatus, World } from './types'
-import { YEAR, clamp, record, empty, resources } from './core'
+import { YEAR, clamp, record, empty } from './core'
 
 export const statusNames: Record<ColonyStatus, string> = {
   settling: '定着中',
@@ -43,13 +43,16 @@ function operational(b: Base) {
 }
 
 function hasSurplus(b: Base) {
-  for (const r of resources) {
-    if (b.stock[r] <= b.reserves[r] * 0.7) continue
-    const weather =
-      r === 'food' ? b.foodDelta : r === 'energy' ? b.energyDelta : 0
-    if (b.balance[r] + weather > (b.maintenance?.[r] ?? 0) / 30) return true
-  }
-  return false
+  // Called for each possible supplier. Keep the strict reserve and net
+  // production tests separate, with today's weather only for power and food.
+  const s = b.stock, r = b.reserves, v = b.balance, m = b.maintenance
+  return (
+    (s.water > r.water * 0.7 && v.water > (m?.water ?? 0) / 30) ||
+    (s.metal > r.metal * 0.7 && v.metal > (m?.metal ?? 0) / 30) ||
+    (s.energy > r.energy * 0.7 && v.energy + b.energyDelta > (m?.energy ?? 0) / 30) ||
+    (s.food > r.food * 0.7 && v.food + b.foodDelta > (m?.food ?? 0) / 30) ||
+    (s.fuel > r.fuel * 0.7 && v.fuel > (m?.fuel ?? 0) / 30)
+  )
 }
 
 // The UI asks for explanations. The simulation calls the same tests without

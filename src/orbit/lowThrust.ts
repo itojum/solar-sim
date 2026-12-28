@@ -22,8 +22,11 @@ export type Cruise = {
 }
 const mu = sqrtMu ** 2
 const gravity = (r: Vec3) => -mu / (r[0] ** 2 + r[1] ** 2 + r[2] ** 2) ** 1.5
-function plus(a: Vec3, b: Vec3, t: number): Vec3 {
-  return [a[0] + t * b[0], a[1] + t * b[1], a[2] + t * b[2]]
+function plus(a: Vec3, b: Vec3, t: number, out: Vec3 = [0, 0, 0]): Vec3 {
+  out[0] = a[0] + t * b[0]
+  out[1] = a[1] + t * b[1]
+  out[2] = a[2] + t * b[2]
+  return out
 }
 const norm = (x: Vec3) => Math.sqrt(x[0] ** 2 + x[1] ** 2 + x[2] ** 2)
 const delta = (x: Vec3, y: Vec3) => norm(plus(x, y, -1))
@@ -41,11 +44,13 @@ function polar(p: Vec3, v: Vec3) {
 function spline(a: number, b: number, u: number, v: number, d: number) {
   const k = ((3 * (b - a)) / d - 2 * u - v) / d,
     j = (u + v - (2 * (b - a)) / d) / (d * d)
-  return (t: number) => [
-    a + t * (u + t * (k + t * j)),
-    u + t * (2 * k + 3 * j * t),
-    2 * k + 6 * j * t,
-  ]
+  const result: Vec3 = [0, 0, 0]
+  return (t: number) => {
+    result[0] = a + t * (u + t * (k + t * j))
+    result[1] = u + t * (2 * k + 3 * j * t)
+    result[2] = 2 * k + 6 * j * t
+    return result
+  }
 }
 function guidance(x: Vec3, v: Vec3, y: Vec3, w: Vec3, days: number) {
   const a = polar(x, v),
@@ -66,7 +71,7 @@ function guidance(x: Vec3, v: Vec3, y: Vec3, w: Vec3, days: number) {
   // The RK4 midpoint is visited twice. Only the command is independent
   // of the changing position and mass, and only on this guidance curve.
   let lastTime = NaN
-  let command: Vec3
+  const command: Vec3 = [0, 0, 0]
   return (t: number): Vec3 => {
     if (t === lastTime) return command
     const [r, dr, ddr] = radius(t),
@@ -78,7 +83,9 @@ function guidance(x: Vec3, v: Vec3, y: Vec3, w: Vec3, days: number) {
     const radial = ddr - r * (o * o + g),
       tangent = 2 * dr * o + r * do2
     lastTime = t
-    command = [radial * c - tangent * s, radial * s + tangent * c, ddz - z * g]
+    command[0] = radial * c - tangent * s
+    command[1] = radial * s + tangent * c
+    command[2] = ddz - z * g
     return command
   }
 }
@@ -120,7 +127,14 @@ export function integrate(
   const h = days / steps
   const samples: Knot[] = []
   const stride = Math.max(1, Math.ceil(steps / 64))
-  function evaluate(r: Vec3, t: number, mass: number) {
+  // The four stages need distinct accelerations and velocities. The
+  // trial position can be overwritten after each evaluation. Never alias
+  // a published knot, the input vectors or the guidance callback's result.
+  const trial: Vec3 = [0, 0, 0]
+  const vb: Vec3 = [0, 0, 0], vc: Vec3 = [0, 0, 0], vd: Vec3 = [0, 0, 0]
+  const a: Vec3 = [0, 0, 0], b: Vec3 = [0, 0, 0]
+  const c: Vec3 = [0, 0, 0], e: Vec3 = [0, 0, 0]
+  function evaluate(r: Vec3, t: number, mass: number, acceleration: Vec3) {
     const cmd = steer(t),
       a = norm(cmd) * kmPerSec,
       force = (mass * a) / 86.4
@@ -133,25 +147,30 @@ export function integrate(
     ))
       valid = false
     peakPower = Math.max(peakPower, (force * d.exhaust) / (2 * d.efficiency))
-    return { a: plus(cmd, r, gravity(r)), loss: (mass * a) / d.exhaust }
+    plus(cmd, r, gravity(r), acceleration)
+    return (mass * a) / d.exhaust
   }
   for (let i = 0; i < steps; i++) {
     const t = h * i
     if (keep && i % stride === 0) samples.push({ t, p, v: u })
-    const a = evaluate(p, t, m),
-      vb = plus(u, a.a, h / 2)
-    const b = evaluate(plus(p, u, h / 2), t + h / 2, m - (a.loss * h) / 2),
-      vc = plus(u, b.a, h / 2)
-    const c = evaluate(plus(p, vb, h / 2), t + h / 2, m - (b.loss * h) / 2),
-      vd = plus(u, c.a, h)
-    const e = evaluate(plus(p, vc, h), t + h, m - c.loss * h)
+    const lossA = evaluate(p, t, m, a)
+    plus(u, a, h / 2, vb)
+    const lossB = evaluate(
+      plus(p, u, h / 2, trial), t + h / 2, m - (lossA * h) / 2, b,
+    )
+    plus(u, b, h / 2, vc)
+    const lossC = evaluate(
+      plus(p, vb, h / 2, trial), t + h / 2, m - (lossB * h) / 2, c,
+    )
+    plus(u, c, h, vd)
+    const lossD = evaluate(plus(p, vc, h, trial), t + h, m - lossC * h, e)
     if (!valid) return null
     // Also bound the gap between sampled points near the exclusion zone.
     if (closest <= solarExclusionAU + (h * Math.max(norm(u), norm(vd))) / 2)
       return null
     p = rkStep(p, u, vb, vc, vd, h / 6)
-    u = rkStep(u, a.a, b.a, c.a, e.a, h / 6)
-    m -= (h * (a.loss + 2 * b.loss + 2 * c.loss + e.loss)) / 6
+    u = rkStep(u, a, b, c, e, h / 6)
+    m -= (h * (lossA + 2 * lossB + 2 * lossC + lossD)) / 6
   }
   samples.push({ t: days, p, v: u })
   return {

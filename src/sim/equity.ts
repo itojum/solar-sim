@@ -79,20 +79,19 @@ export function outsideCapital(x: Business) {
     for (const share of x.recoveryShares) held += share.amount
   return held
 }
-export function outsideShare(x: Business) {
-  const held = outsideCapital(x)
+export function outsideShare(x: Business, held = outsideCapital(x)) {
   return held > 0 ? held / (held + 0.65 * (x.capacity ?? 0)) : 0
 }
 // Split a dividend between the owners and each country's funds.
 export function payOwners(b: Base, x: Business, dividend: number) {
-  const outside = dividend * outsideShare(x)
+  const held = outsideCapital(x)
+  const outside = dividend * outsideShare(x, held)
   b.dividends = (b.dividends ?? 0) + dividend - outside
   if (!(outside > 0)) return
-  const held = outsideCapital(x)
   if (x.recoveryShares) {
     const due = (b.recoveryDividends ??= [])
     for (const share of x.recoveryShares)
-      due.push({ ...share, amount: (outside * share.amount) / held })
+      due.push({ site: share.site, owner: share.owner, amount: (outside * share.amount) / held })
   }
   if (!x.outside) return
   const due = (b.fundDividends ??= {})
