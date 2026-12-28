@@ -1,4 +1,4 @@
-import { summarize } from './profile.mjs'
+import { allocationRows, summarize } from './profile.mjs'
 import { markets } from './market-stats.mjs'
 import assert from 'node:assert/strict'
 import test from 'node:test'
@@ -305,4 +305,21 @@ test('monthly calls include nested work once and exclude garbage collection', ()
       '| produce → recruit src/sim/labor.ts | 60% | 60% |',
     ),
   )
+})
+
+test('allocation samples count each byte at the nearest simulation frame', () => {
+  const frame = (functionName, selfSize, children = [], url = 'sim.mjs') => ({
+    callFrame: { functionName, url }, selfSize, children,
+  })
+  const rows = allocationRows(
+    frame('root', 500, [
+      frame('trade', 10, [frame('push', 20, [], ''), frame('sale', 60)]),
+      frame('trade', 10),
+    ], ''),
+    { findEntry: () => ({ originalSource: '../bench/base/src/sim/ground.ts' }) },
+  )
+  assert.deepEqual(rows, [
+    { name: 'sale bench/base/src/sim/ground.ts', pct: 60 },
+    { name: 'trade bench/base/src/sim/ground.ts', pct: 40 },
+  ])
 })

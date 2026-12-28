@@ -1,4 +1,4 @@
-import { profile } from './profile.mjs'
+import { allocations, profile } from './profile.mjs'
 import { markets } from './market-stats.mjs'
 // 2つの版の計算時間を同じマシンで比べ、結果をMarkdownで標準出力に書く。
 // 使い方と読み方は docs/verification.md を参照。
@@ -62,6 +62,11 @@ async function measure(bundle) {
       // Run only after all timed pairs, in the already warm process.
       const breakdown = await profile(bundle + '.map', function simulate() {
         for (let i = 0; i < days; i++) step(world)
+      })
+      // A separate pass keeps allocation sampling out of both timed and CPU runs.
+      const sample = createWorld(seed)
+      breakdown.allocations = await allocations(bundle + '.map', () => {
+        for (let i = 0; i < days; i++) step(sample)
       })
       process.send(breakdown)
       return

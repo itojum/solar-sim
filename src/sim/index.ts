@@ -219,50 +219,52 @@ export function step(w: World) {
   withShipIds(w, slot ? finish : () => withWorkplaces(finish), slot)
 }
 
+function closeMonth(w: World, cycle: number) {
+  updateMarkets(w)
+  for (const b of baseIndex(w).all) planOffice(b, w.day)
+  productionMonth(w, cycle)
+  for (const id in w.bases) {
+    const b = w.bases[id]
+    institutions(w, b, w.factions[b.ownerId])
+    if (b.orbitalLink?.crew) orbitalMetrology(w,b)
+    if (b.plant) captureInputs(b.plant)
+  }
+  withTariffBook(w, () => {
+    const orders = commerce(w, cycle)
+    surveyExports(w, orders)
+    buyForExport(w)
+  })
+  updateBilateralTrade(w)
+  closeAccounts(w)
+  closeBudget(w)
+  auditBudgets(w)
+  creditMonth(w)
+  closePlots(w)
+  closeServicePlots(w)
+  closeActivityPlots(w)
+  closeCompanies(w)
+  closeCycles(w)
+  if (w.companyPriority || w.priority) reviewContracts(w)
+  for (const b of baseIndex(w).all)
+    if (b.households) redistributeEmptyGroups(b.households, true)
+  closeIncomeAccounts(w)
+  migrate(w)
+  serveStations(w)
+  planColonies(w)
+  for (const b of baseIndex(w).all) demographicMonth(b)
+  observeEconomy(w)
+  reviewPolicies(w)
+  conflicts(w)
+  reviewSovereignty(w)
+  dissolveStates(w)
+  generations(w)
+}
+
 function finishDay(w: World, slot: number, cycle: number) {
   const { ports, passengers } = checkVoyages(w)
   arrivals(w, ports)
   advanceTravel(w, passengers)
-  if (!slot) {
-    updateMarkets(w)
-    for (const b of baseIndex(w).all) planOffice(b, w.day)
-    productionMonth(w, cycle)
-    for (const id in w.bases) {
-      const b = w.bases[id]
-      institutions(w, b, w.factions[b.ownerId])
-      if (b.orbitalLink?.crew) orbitalMetrology(w,b)
-      if (b.plant) captureInputs(b.plant)
-    }
-    withTariffBook(w, () => {
-      const orders = commerce(w, cycle)
-      surveyExports(w, orders)
-      buyForExport(w)
-    })
-    updateBilateralTrade(w)
-    closeAccounts(w)
-    closeBudget(w)
-    auditBudgets(w)
-    creditMonth(w)
-    closePlots(w)
-    closeServicePlots(w)
-    closeActivityPlots(w)
-    closeCompanies(w)
-    closeCycles(w)
-    if (w.companyPriority || w.priority) reviewContracts(w)
-    for (const b of baseIndex(w).all)
-      if (b.households) redistributeEmptyGroups(b.households, true)
-    closeIncomeAccounts(w)
-    migrate(w)
-    serveStations(w)
-    planColonies(w)
-    for (const b of baseIndex(w).all) demographicMonth(b)
-    observeEconomy(w)
-    reviewPolicies(w)
-    conflicts(w)
-    reviewSovereignty(w)
-    dissolveStates(w)
-    generations(w)
-  }
+  if (!slot) closeMonth(w, cycle)
   // Freeze the planning boundary so a same-day secession cannot take
   // another turn. Serial IDs are contiguous and never deleted.
   let limit = slot

@@ -444,7 +444,7 @@ export function profileReport(seed, base, head) {
     '',
     'V8のサンプル時間の割合。処理と月次の内訳は呼び出し先を含み、関数は自身のみ。圏外は「—」。',
   ]
-  const shares = (rows) =>
+  const shares = (rows = []) =>
     new Map(
       rows.map(({ name, pct }) => [
         name.replace(/ bench\/(?:base|head)\/src\//, ' src/'),
@@ -455,6 +455,7 @@ export function profileReport(seed, base, head) {
     ['phases', '処理'],
     ['branches', '月次の内訳（全体に占める割合）'],
     ['functions', '関数'],
+    ['allocations', 'ヒープ割り当て推定量の割合（回収済みを含む）'],
   ]) {
     const a = shares(base[key]),
       b = shares(head[key])
