@@ -20,6 +20,7 @@ import { boardSkills, landSkills } from './labs'
 import { colonyYard, readyDay } from './missionYard'
 import { requestFreighter, receiveHull } from './shipyard'
 import { finishLeg } from './freightHistory'
+import { divert, recoverCargo } from "./diversion"
 import { cancelVoyage, dockHull, reportDeserted, waitsForHome } from './recall'
 import { engineLimit } from './depot'
 import { loadRatio, cargoSize, fitCargo, maxQuantity } from './freighter'
@@ -931,6 +932,8 @@ export function arrivals(w: World, ids = Object.keys(w.ships)) {
       delete s.route
       continue
     }
+    if (s.repatriated) recoverCargo(w,s,true)
+    if (s.contract && divert(w,s)) continue
     reportDeserted(w, s)
     const next = settleParcels(w, s, true)
     if (s.kind === 'colony') settle(w, s, r)

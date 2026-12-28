@@ -118,3 +118,46 @@ it('moves to another port of its owner when the home port is lost, or is retired
     expect(events(w, '使えず退役')).toHaveLength(spare ? 0 : 1)
   }
 })
+
+it('refunds the failed port, then sells at most once at another port on the same body', () => {
+  const { w, a, b, ship } = booked([21])
+  const other = found(w, w.factions.f1, 'colony', 'moon', '別港', 50000) as Port
+  other.merchants = 1e12
+  other.plant.target[21] = 10000
+  other.plant.price[21] = 1000
+  other.plant.stock[21] = 0
+  for (const r of ['water', 'metal', 'energy', 'food', 'fuel'] as const)
+    other.stock[r] = other.reserves[r]
+  w.day = ship.route!.arrive
+  abandon(w, b, '試験')
+  const old = b.merchants ?? 0
+  arrivals(w)
+  expect(ship.targetId).toBe(other.id)
+  expect(b.merchants!).toBeGreaterThanOrEqual(old)
+  expect(other.plant.stock[21]).toBe(0)
+  w.day = ship.route!.arrive
+  arrivals(w)
+  const sold = other.plant.stock[21]
+  expect(sold).toBeGreaterThan(0)
+  arrivals(w)
+  expect(other.plant.stock[21]).toBe(sold)
+  expect(w.ships[ship.id]?.targetId).toBe(a.id)
+})
+
+it('brings unsold goods back only after paying the return payload and reaching home', () => {
+  const { w, a, b, ship } = booked([21])
+  b.ownerId = a.ownerId
+  for (const r of ['water', 'metal', 'energy', 'food', 'fuel'] as const)
+    b.stock[r] = b.reserves[r]
+  w.day = ship.route!.arrive
+  abandon(w, b, '試験')
+  const before = a.plant.stock[21]
+  arrivals(w)
+  const back = w.ships[ship.id]
+  expect(back.repatriated).toBeDefined()
+  expect(a.plant.stock[21]).toBe(before)
+  w.day = back.route!.arrive
+  arrivals(w)
+  expect(a.plant.stock[21]).toBeGreaterThan(before)
+  expect(w.ships[ship.id]).toBeUndefined()
+})
