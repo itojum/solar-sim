@@ -11,7 +11,7 @@ import type { World } from './types'
 
 // Primary materials, chemicals and industrial components, before final goods.
 // Water and energy alone do not make a town a source of mineral inputs.
-const lastComponent = 26
+export const lastComponent = 26
 
 export function fullOverhead(scale: number, i: number, lines = 1) {
   return scale * normal[i] * products[i].price * 0.012 * lines
