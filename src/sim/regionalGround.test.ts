@@ -133,3 +133,28 @@ it('keeps a funded port in a joint bid when its first warehouse has no budget', 
   expect(withShipping.unposted).toEqual(w.unposted)
   expect(withShipping.ground).toEqual(w.ground)
 })
+
+it('compares space bids only for items with a possible flight to this surface', () => {
+  const { w } = fixture()
+  const local = structuredClone(w)
+  groundMarket(local, [], new Map(), new Map())
+  const checked: [string, number][] = []
+  groundMarket(
+    w,
+    [],
+    new Map(),
+    new Map(),
+    new Map(),
+    () => {
+      throw Error('unexpected flight')
+    },
+    undefined,
+    (body, item) => {
+      checked.push([body, item])
+      return false
+    },
+  )
+  expect(checked).toEqual([['earth', steel]])
+  expect(w.unposted).toEqual(local.unposted)
+  expect(w.ground).toEqual(local.ground)
+})
