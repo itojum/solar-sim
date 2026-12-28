@@ -1,6 +1,6 @@
-import { factoryFor } from './factories'
+import { facilityName } from './factories'
 import type { Base } from './types'
-import type { Workshop } from './plots'
+import { productionShare, type Workshop } from './plots'
 
 export type Manifest = { owner: string; units: number; cost: number }[]
 export type StockAccount = {
@@ -13,13 +13,14 @@ export type StockAccount = {
   cost: number
   sales: number
   margin: number
+  stockChange?: number
   inputs?: number[]
   inputCost?: number
   delivered?: number
   refused?: number
 }
 export function workshop(b: Base, i: number) {
-  return i >= 15 && b.plots ? b.plots[factoryFor(i)!] : undefined
+  return i >= 0 && b.plots ? b.plots[facilityName(b, i)!] : undefined
 }
 // Draw only goods already on the owner's closing balance. Reserve earlier
 // local withdrawals and spot sales before offering anything to a carrier.
@@ -118,7 +119,7 @@ export function ownerOutput(
       sales: 0,
       margin: 0,
     })
-    const fraction = l.stopped ? 0 : l.units / (10 * p.active)
+    const fraction = productionShare(p, l)
     share += fraction
     // Inputs change hands as issued to the line, so the port never
     // pledges a second warehouse of materials already in finished goods.
@@ -143,6 +144,7 @@ export function ownerOutput(
     writeOff += Math.max(0, expense - a.cost - value * sell)
     a.sales = (units * sell + a.accepted) * price
     a.margin = a.sales - expense
+    a.stockChange = value * keep - a.value - a.cost
     revenue += a.sales
     sold += units * sell
     a.stock = units * keep

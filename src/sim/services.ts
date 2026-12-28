@@ -1,3 +1,10 @@
+import { retainContract } from './contractWork'
+import {
+  type Landscape,
+  learnProcedures,
+  specialistScope,
+  throughput,
+} from './serviceMethods'
 import { systemScope, operatorPremium, toolsAt } from './workstations'
 import { serviceProductivity } from './serviceProductivity'
 import { localClients, remoteClients, type ClientFlow } from './clientServices'
@@ -8,7 +15,7 @@ import { staffingRatio } from './automation'
 import { medicalEfficiency } from './healthTech'
 import { methodAutomation, retrofitRate } from './methods'
 import { insuredShare } from './insurance'
-import { settleCash } from './business'
+import { payServiceEmployers, serviceStaff } from './servicePlots'
 import { consumerIndex } from './cpi'
 import { marketAccess } from './tradeAccess'
 import type { Base, World } from './types'
@@ -170,7 +177,9 @@ export function prepareServices(b: Base) {
     // Above standard, networked systems support richer tasks. Older
     // systems need more staff time per ordinary visit (see visits).
     const tools = toolsAt(b, name)
-    m.quality = (1 + upgrade) * (1 + takeUp * (systemScope(tools) - 1))
+    const scopeGain = specialistScope(b, name, takeUp)
+    m.quality =
+      scopeGain * (1 + upgrade) * (1 + takeUp * (systemScope(tools) - 1))
     // Recover pay at normal staffing and the 12% spent on supplies. Goods
     // prices matter only through wages. Idle or missing staff do not count.
     // A site with no one of working age has no shifts to go by.
@@ -219,8 +228,13 @@ export function prepareServices(b: Base) {
       const availability = m.orders ? Math.min(1, m.served / m.orders) : 1
       const relative =
         (standardServicePrices[i] * cpi * (m.quality ?? 1)) / m.price
+      // More specialised uses compete for the same discretionary balance.
       bases[i] =
-        weights[i] * bases[i] * Math.sqrt(relative) * (0.5 + 0.5 * availability)
+        specialistScope(b, services[i], takeUp) *
+        weights[i] *
+        bases[i] *
+        Math.sqrt(relative) *
+        (0.5 + 0.5 * availability)
       denominator += bases[i]
     }
     for (let i = 3; i < 8; i++) {
@@ -229,7 +243,11 @@ export function prepareServices(b: Base) {
         (surplus * bases[i]) / Math.max(1e-12, denominator * m.price)
       // Increasing marginal time cost: e + e² / scale = affordable units.
       // No fixed per-person quantity ceiling, even at high real incomes.
-      const scale = pop * (i === 3 ? 1.4 : 3.8) * (m.quality ?? 1)
+      const scale =
+        pop *
+        (i === 3 ? 1.4 : 3.8) *
+        (m.quality ?? 1) *
+        specialistScope(b, services[i], takeUp)
       const extra =
         (2 * requested) / (1 + Math.sqrt(1 + (4 * requested) / scale))
       m.need += extra
@@ -248,12 +266,13 @@ export function prepareServices(b: Base) {
 }
 // Standard visits one full-time worker delivers in a period.
 function visits(b: Base, name: Service, quality: number, hours: number) {
-  const complexity = 1 + 0.2 * Math.log(quality)
+  const complexity = Math.cbrt(quality)
   const specialist =
     name === '医療' || name === '介護' ? 'medicine' : 'navigation'
   const skill = (b.equipment?.[name]?.levels[specialist] ?? 1) - 1
   return (
-    (Math.min(1, toolsAt(b, name)) *
+    (throughput(b, name) *
+      Math.min(1, toolsAt(b, name)) *
       serviceProductivity(
         b.businesses?.[name]?.serviceCoverage,
         b.equipment?.[name]?.tools,
@@ -326,11 +345,7 @@ function allocate(b: Base) {
     const { output } = serviceWork(b, name, b.labor.reference, x?.hours ?? 40)
     m.capacity =
       x && x.state !== '閉鎖'
-        ? (Math.min(x.workers ?? 0, x.trainedLimit ?? Infinity) *
-            (1 - (x.strike ?? 0)) *
-            output *
-            (1 - b.damage)) /
-          m.price
+        ? (serviceStaff(b, name, x) * output * (1 - b.damage)) / m.price
         : 0
     // The treasury guarantees basic appointments first. Bill only care delivered.
     if (
@@ -491,7 +506,7 @@ export function serviceOutput(b: Base) {
     }
   return revenue
 }
-export function reviewServices(b: Base, planned = false) {
+export function reviewServices(b: Base, planned = false, fields?: Landscape) {
   if (!planned) {
     prepareServices(b)
     allocate(b)
@@ -517,9 +532,28 @@ export function reviewServices(b: Base, planned = false) {
     }
     x.revenue = revenue
     x.cost = cost
-    payLocals(b, supplies * revenue)
+    // Technology transfer already has a funded supplier allowance. Only
+    // licences sold to an actual customer can pay the research contractor.
+    const research =
+      name === '教育・職業訓練'
+        ? retainContract(b, '受託研究', supplies * (m.clients?.sales ?? 0))
+        : 0
+    payLocals(b, supplies * revenue - research)
     x.profit = revenue - cost
-    settleCash(b, x)
+    payServiceEmployers(
+      b,
+      name,
+      x,
+      m.served - m.remoteIn + m.remoteOut + (m.clients?.supplied ?? 0),
+      supplies,
+    )
+    if (planned && m.capacity > 0)
+      learnProcedures(
+        b,
+        name,
+        (m.served - m.remoteIn + m.remoteOut) / m.capacity,
+        fields?.[name],
+      )
     x.losses = x.profit < 0 ? x.losses + 1 : 0
     x.rate = demand ? (x.losses >= 3 ? 0.8 : 1) : 0
     x.state = !demand ? '休止' : x.rate < 1 ? '減産' : '稼働'

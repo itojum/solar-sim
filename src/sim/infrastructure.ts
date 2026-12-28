@@ -1,3 +1,4 @@
+import { retainContract } from './contractWork'
 import { products } from './products'
 import { infrastructureShare } from './procurement'
 import type { Base } from './types'
@@ -6,6 +7,7 @@ import type { Base } from './types'
 // Storage and local distribution cannot be carried over or put on a ship.
 export const infrastructurePrice = 0.004
 export type Infrastructure = {
+  worksPaid?: number
   settled: boolean
   capital: number // Installed slots after this period's construction.
   capacity: number // Slots available from previously completed works.
@@ -106,5 +108,13 @@ export function settleInfrastructure(b: Base) {
   }
   const revenue = x.publicCost + x.privateCost
   x.coverage = x.demand > 0 ? Math.min(1, revenue / (x.demand * x.price)) : 1
-  if (revenue) b.dividends = (b.dividends ?? 0) + revenue
+  if (revenue) {
+    // Site handling on construction jobs is part of the logistics invoice.
+    // Materials and grants already paid to manufacturers are not sales here.
+    const works = Math.min(0.15 * revenue, 0.05 * (x.worksPaid ?? 0))
+    const retained =
+      retainContract(b, '建設', works) +
+      retainContract(b, '貨物輸送', revenue - works)
+    b.dividends = (b.dividends ?? 0) + revenue - retained
+  }
 }

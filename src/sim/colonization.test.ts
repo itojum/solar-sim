@@ -184,7 +184,7 @@ it.each([0, 7])(
 )
 
 it('records a natural settlement loss and a later launch without intervention', () => {
-  // Europe retries 90 days after losing a lunar expedition.
+  // Japan loses a settlement mission on day 1278 and retries on day 1388.
   const w = createWorld(0)
   const failed = new Set<string>()
   for (let day = 0; day < 14610; day++) {

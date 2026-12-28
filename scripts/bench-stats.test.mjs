@@ -1,3 +1,4 @@
+import { markets } from './market-stats.mjs'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { closingStats, snapshot, statisticsReport } from './bench-stats.mjs'
@@ -222,4 +223,25 @@ test('annualises the first and final twelve distinct price windows', () => {
     Math.abs(c.growth().broad.rate - 100 * (1.02 ** (365.2425 / 360) - 1)) <
       1e-8,
   )
+})
+
+test('weights real value added by hours over the last twelve closings', () => {
+  const tracker = markets((w) => w.rows)
+  const w = { factions: {}, bodyAccounts: { earth: { gdp: 5, real: 4 } }, usdPerCr: 2 }
+  for (let i = 0; i <= 12; i++) {
+    w.rows = [{ name: '製造', real: i, hours: i === 12 ? 2 : 1 }]
+    tracker.observe(w)
+  }
+  const result = tracker.snapshot(w)
+  assert.deepEqual(result.opening, { gdp: 10, real: 8 })
+  assert.equal(result.sectors[0].perHour, 6)
+  assert.equal(markets().snapshot(w).sectors, undefined)
+})
+
+test('counts a loan only once across closings', () => {
+  const tracker = markets()
+  const w = { factions: { a: { bank: { book: [{ operator: {} }] } } } }
+  tracker.observe(w)
+  tracker.observe(w)
+  assert.equal(tracker.snapshot(w).localLoans, 1)
 })

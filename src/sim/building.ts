@@ -161,6 +161,9 @@ export function buyMaterial(
     p.publicOrders = (p.publicOrders ?? 0) + grant
   }
   p.privateOrders = (p.privateOrders ?? 0) + own + loan + shares
+  if (b.infrastructure)
+    b.infrastructure.worksPaid =
+      (b.infrastructure.worksPaid ?? 0) + own + loan + shares + grant
   const bought = (own + loan + shares + grant) / price
   p.stock[material] = Math.max(0, p.stock[material] - bought)
   p.used[material] += bought
@@ -217,5 +220,7 @@ export function repairHomes(b: Base) {
     )
   p.stock[material] -= bought
   p.used[material] += bought
+  if (b.infrastructure)
+    b.infrastructure.worksPaid = (b.infrastructure.worksPaid ?? 0) + paid
   p.privateOrders = (p.privateOrders ?? 0) + paid
 }

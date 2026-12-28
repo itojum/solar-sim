@@ -1,4 +1,5 @@
-import { orbitAccess, distributeOrbit } from './orbitalAccess'
+import { payOrbitService } from './orbitalOperator'
+import { orbitAccess } from './orbitalAccess'
 import { staffOrbit } from './orbitalHabitat'
 import type { OrbitalDepot } from './orbitalDepot'
 import type { Base, World } from './types'
@@ -144,12 +145,12 @@ export function reviewInvestment(w: World, d: OrbitalDepot, p: Base) {
     d.habitat.offer = { jobs, wage: 0.35, rent: 0.05 }
     if (metal) a.installed.push(tenant)
     if (previous && previous !== tenant) a.conversions++
-    if (!bid.public) {
-      distributeOrbit(w, d, fee, p.businesses![tenant])
-    }
+    const serviceFee = bid.public
+      ? 0
+      : payOrbitService(w, d, fee, p.businesses![tenant])
     a.receipts += fee
     a.committed += metal * p.plant!.price[1]
-    a.margin = fee - jobs * 0.3
+    a.margin = fee - serviceFee - jobs * 0.3
     a.tenant = tenant
     a.payer = bid.public ? 'public' : 'private'
     return

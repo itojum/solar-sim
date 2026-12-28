@@ -16,6 +16,7 @@ import { canExport } from './stability'
 import type { Base, Goods, World } from './types'
 
 export type OrbitalDepot = {
+  operator?: { reserves: number }
   colony?: import('./orbitalColony').ColonyBook
   project?: {
     construction: number

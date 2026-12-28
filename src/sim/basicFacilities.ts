@@ -5,7 +5,7 @@ import { resources } from './core'
 import { material } from './materialId'
 import { refresh } from './economy'
 import { equipmentUpkeep, maintenanceUnits } from './facilities'
-import { settleCash } from './business'
+import { settleGoods } from './goodsPayroll'
 import { allocateSubsidies } from './subsidies'
 import { layOutBusiness } from './shapes'
 import type { Base, Business, Faction, World } from './types'
@@ -110,7 +110,7 @@ export function settleBasics(b: Base, f: Faction, updateSite = true) {
     if (!x || x.state === '閉鎖') continue
     const before = x.rate
     const infrastructure = !basicItems(site.type).length
-    settleCash(b, x)
+    settleGoods(b, site.type, x)
     const p = b.plant
     const opportunity =
       !!p &&

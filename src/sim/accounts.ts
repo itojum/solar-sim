@@ -1,3 +1,6 @@
+import { closeOrbitOrders } from './orbitalOperator'
+import { beginContracts } from './contractWork'
+import { researchLandscape } from './serviceMethods'
 import { reconstructionOrder, reconstruct } from './postwar'
 import { postExport } from './exportFunds'
 import {
@@ -22,6 +25,7 @@ import {
   businessDebt,
   coverInventoryPayroll,
   fundUntilPayment,
+  fundOperators,
   withLoanIndex,
 } from './credit'
 import { deliver } from './sales'
@@ -368,6 +372,16 @@ export function bookSale(
       ? value
       : postExport(from, item, unitPrice, quantity)
     const out = merchantFlow(from)
+    // Only the successful inter-body leg can fund a freight management
+    // commission. The carrier's shared leg has its own existing settlement.
+    if (from.bodyId !== to.bodyId && from.ownerId === seller && !resale) {
+      const net = Math.min(
+        d.freight - (haulage?.amount ?? 0),
+        proceeds,
+        d.profit,
+      )
+      if (net > 0) out.spaceFee = (out.spaceFee ?? 0) + net * 0.05
+    }
     out.exports += value
     out.sales += proceeds
   }
@@ -418,11 +432,16 @@ function accumulate(
     row.last = day
   }
 }
-export function productionMonth(w: World, cycle = 1) {
-  withLoanIndex(() => produce(w, cycle), w)
+export function productionMonth(w: World, cycle = 1, rehearsal = false) {
+  withLoanIndex(() => produce(w, cycle, rehearsal), w)
+  if (w.day === START_DAY + 30 && !rehearsal)
+    for (const b of Object.values(w.bases))
+      for (const name in b.businesses)
+        b.businesses[name].openingSales = undefined
 }
-function produce(w: World, cycle: number) {
+function produce(w: World, cycle: number, rehearsal: boolean) {
   fundAcademies(w)
+  if (w.companies) fundOperators(w)
   const rivals: Record<string, number> = {}
   const active: Base[] = []
   const pending: Array<() => void> = []
@@ -451,6 +470,7 @@ function produce(w: World, cycle: number) {
       b.serviceDemand = undefined
       continue
     }
+    beginContracts(b)
     finishHousing(b, w.factions[b.ownerId])
     initializePlant(w, b)
     const p = b.plant!,
@@ -560,9 +580,11 @@ function produce(w: World, cycle: number) {
       if (book) settleClients(b, book, true)
     }
   })
+  if (w.orbitalDepots) closeOrbitOrders(w)
+  const fields = researchLandscape(w.seed, sectors, rehearsal)
   for (const b of active) {
     const owner = w.factions[b.ownerId]
-    reviewServices(b, true)
+    reviewServices(b, true, fields)
     reviewOreLots(w, b)
     settleMerchants(b, owner, w)
     payFunds(w, b)

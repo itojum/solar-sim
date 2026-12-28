@@ -1,9 +1,15 @@
+import { succeed } from './succession'
 import { creditMonth, openBank, drawCompany } from './credit'
 import { START_DAY } from './core'
 import { consign, deliver, sellOutput, recordSales } from './sales'
 import { priority, reviewContracts } from './companyContracts'
 import { recordShipment } from './lines'
-import { growCompanies, rateCompanies, subscribeCompany } from './companyGrowth'
+import {
+  linkedIndustry,
+  growCompanies,
+  rateCompanies,
+  subscribeCompany,
+} from './companyGrowth'
 import { expect, it } from 'vitest'
 import { coldWorld } from './index'
 import { fundSettlers } from './siteFixture'
@@ -231,4 +237,47 @@ it('services only the borrower and writes off its shortfall without taking other
   const bank = restored.factions[f.country].bank!
   expect(bank.book.some((l) => l.company === f.id)).toBe(false)
   expect(bank.loans).toBeCloseTo(bank.book.reduce((v, l) => v + l.balance, 0))
+})
+
+it('recognises direct suppliers and customers without unrelated diversifications', () => {
+  expect(linkedIndustry(15, 33)).toBe(true)
+  expect(linkedIndustry(33, 15)).toBe(true)
+  expect(linkedIndustry(15, 30)).toBe(false)
+  expect(linkedIndustry(15, 15)).toBe(false)
+})
+it('requires a funded successor and leaves the old employer intact with debt', () => {
+  const { w, b, x } = fixture(),
+    f = spinOff(w, b, '製鋼所')!
+  const buyer = {
+    ...structuredClone(f),
+    id: 'co1',
+    branches: [{ base: 'b1', name: '食品工場', losses: 0, cost: 8 }],
+    cash: 100,
+  }
+  w.companies!.co1 = buyer
+  const total = () => f.cash + buyer.cash + x.reserves
+  const before = total()
+  f.debt = 2
+  expect(succeed(w, f, buyer)).toBe(false)
+  f.debt = 0
+  expect(succeed(w, f, buyer)).toBe(true)
+  expect(total()).toBeCloseTo(before)
+  expect(f.successor).toBe(buyer.id)
+  expect(b.plots!.製鋼所.lots.some((l) => l.owner === buyer.id)).toBe(true)
+  expect(succeed(w, f, buyer)).toBe(false)
+})
+
+it('uses local demand for only one headquarters per country in the same review', () => {
+  const { w, b } = fixture()
+  for (let i = 12; i < 36; i++) {
+    w.day += 30
+    closePlots(w)
+  }
+  const peer = structuredClone(b)
+  peer.id = 'b1'
+  w.bases.b1 = peer
+  for (const f of Object.values(w.factions)) f.accounts!.gdp = 1e7
+  w.factions[b.ownerId].accounts!.gdp = 1e5
+  closeCompanies(w)
+  expect(Object.values(w.companies ?? {}).map((c) => c.home)).toEqual([b.id])
 })

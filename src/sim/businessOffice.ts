@@ -146,6 +146,7 @@ export function clearOffices(
       o.capacity =
         staff *
         officeWork(b, b.labor.reference, x.hours ?? 40).output *
+        (b.plots?.オフィス?.active ?? 1) *
         (1 - (x.strike ?? 0)) *
         (1 - b.damage)
     }

@@ -1,3 +1,6 @@
+import { closeActivityPlots } from './activityPlots'
+import { closeServicePlots } from './servicePlots'
+import { closeCycles } from './cycle'
 import {orbitalMetrology} from './orbitalIndustry'
 import { planColonies } from './orbitalColony'
 import { advanceOrbitalDepots } from './orbitalDepot'
@@ -44,6 +47,7 @@ import { checkVoyages } from './voyage'
 import { updateColony } from './stability'
 import type { Base, World } from './types'
 import {
+  openingQuotes,
   populationShares,
   regions,
   type City,
@@ -120,6 +124,7 @@ function initialize(seed: number, cold: boolean, randomNations = false): World {
       regions[randomNations ? draw(openings) : region].opening
     const f = newFaction(w, name, 'b' + i, regions[region].color)
     f.region = region
+    if (!randomNations && !cold) f.priceTerms = { index: openingQuotes[region] }
     for (const design of installed) f.tech[design] = 2
     initKnowledge(f).count[field] += studies
     addPerson(w, f, pick(w, roles.slice(0, 3)))
@@ -230,7 +235,10 @@ function finishDay(w: World, slot: number, cycle: number) {
     auditBudgets(w)
     creditMonth(w)
     closePlots(w)
+    closeServicePlots(w)
+    closeActivityPlots(w)
     closeCompanies(w)
+    closeCycles(w)
     if (w.companyPriority || w.priority) reviewContracts(w)
     for (const b of baseIndex(w).all)
       if (b.households) redistributeEmptyGroups(b.households, true)
@@ -273,3 +281,4 @@ function finishDay(w: World, slot: number, cycle: number) {
     emigrate(w, f, current)
   }
 }
+export { worldProductivity } from './industryProductivity'

@@ -1,3 +1,4 @@
+import { retainContract } from './contractWork'
 import { clamp, YEAR } from './core'
 import { habitatLimit } from './habitat'
 import type { Base, Faction } from './types'
@@ -117,12 +118,13 @@ export function settleHousing(b: Base, f: Faction, quarter: boolean) {
     g.savings -= paid
     owners -= paid
   }
+  const net = h.cash - retainContract(b, '住宅管理', h.cash * 0.04)
   for (const g of groups) {
     const share =
       owners > 1e-6
         ? Math.max(0, g.savings) / owners
         : g.population / Math.max(1, people)
-    const received = h.cash * share
+    const received = net * share
     g.savings += received
     g.capitalIncome = (g.capitalIncome ?? 0) + received
   }

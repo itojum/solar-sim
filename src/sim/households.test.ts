@@ -197,8 +197,9 @@ it('keeps unoccupied station groups out of consumption after a reload', () => {
     step(w)
     step(copy)
   }
-  const groups = w.bases.b40.households!.groups
-  expect(JSON.stringify(copy.bases.b40.households.groups)).toBe(
+  const station = Object.values(w.bases).find((b) => b.kind === 'station')!
+  const groups = station.households!.groups
+  expect(JSON.stringify(copy.bases[station.id].households.groups)).toBe(
     JSON.stringify(groups),
   )
   const vacant = groups.filter((g) => !g.population)
