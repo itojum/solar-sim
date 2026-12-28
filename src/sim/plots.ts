@@ -5,6 +5,7 @@ import type { Base, Business, World } from './types'
 // Ten equal rights on an existing workshop, compressed by operator.
 // Empty owner denotes the local cooperative. No duplicate physical stock.
 export type Lot = {
+  operating?: { lender: string; balance: number; missed: number }
   // Subset of the workshop's equipment, never extra physical stock.
   equipment?: { lines: number; value: number }
   weight?: number
@@ -17,6 +18,7 @@ export type Lot = {
   sales: number
 }
 export type Workshop = {
+  sharedBridge?: number
   installed?: number
   track?: import('./entry').Track
   accounts?: Record<string, import('./ownerStock').StockAccount>
@@ -37,7 +39,7 @@ export function splitLot(p: Workshop, from: string, to: string, units: number) {
     units <= 0 ||
     units > seller.units ||
     from === to ||
-    (!from && p.pledged > 0)
+    (!from && (p.pledged > 0 || seller.operating))
   )
     return false
   let buyer = p.lots.find((x) => x.owner === to)
@@ -156,7 +158,10 @@ export function cooperative(item: number): Workshop {
 export function closePlots(w: World) {
   for (const id in w.bases) {
     const b = w.bases[id]
-    for (const key in b.plots) b.plots[key].pledged = 0
+    for (const key in b.plots) {
+      b.plots[key].pledged = 0
+      if (b.plots[key].sharedBridge) delete b.plots[key].sharedBridge
+    }
     if (!b.businesses || !b.plant || b.status === 'abandoned') continue
     const lines = b.factories
     for (let k = -firstPlant; k < (lines?.length ?? 0); k++) {
@@ -185,7 +190,11 @@ export function closePlots(w: World) {
   for (const id in w.factions) {
     for (const loan of w.factions[id].bank?.book ?? []) {
       const p = w.bases[loan.base]?.plots?.[loan.name]
-      if (p && loan.balance > 0) p.pledged += loan.balance
+      if (p && loan.balance > 0) {
+        p.pledged += loan.balance
+        if (loan.bridge && p.item >= 0)
+          p.sharedBridge = (p.sharedBridge ?? 0) + loan.balance
+      }
     }
   }
 }

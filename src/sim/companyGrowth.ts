@@ -186,6 +186,7 @@ function reinvest(w: World, f: Company, live: Company[], sites: Opportunity[]) {
         r.losses ||
         r.finance ||
         r.defaulted ||
+        lot.operating ||
         lot.stopped ||
         !(lot.result > 0) ||
         (lot.employer?.arrears ?? x.arrears) ||
@@ -255,7 +256,7 @@ function reinvest(w: World, f: Company, live: Company[], sites: Opportunity[]) {
       }
     } else if (
       f.branches.length < branchLimit(f) &&
-      (p.lots.find((l) => !l.owner)?.units ?? 0) > 1
+      (p.lots.find((l) => !l.owner && !l.operating)?.units ?? 0) > 1
     ) {
       const cost = p.book * 0.1
       const yieldRate =

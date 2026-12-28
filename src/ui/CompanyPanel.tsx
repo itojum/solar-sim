@@ -36,6 +36,14 @@ export function CompanyPanel({
               直近決算の生産 {fineAmount(l.made)} ・ 売上 {cr(l.sales)} ・ 損益{' '}
               {cr(l.result)}
             </p>
+            {l.operating && (
+              <p>
+                運転借入 {cr(l.operating.balance)}
+                {!!l.operating.missed && (
+                  <> ／ 延滞 {l.operating.missed}四半期</>
+                )}
+              </p>
+            )}
             {branch && (
               <p>
                 自社増設簿価 {cr(l.equipment?.value ?? 0)} ／ 運転留保{' '}

@@ -1,3 +1,4 @@
+import { exitOperator } from './operatorCredit'
 import { remitBranch, releaseBranch, type FacilityLoan } from './branchFinance'
 import { succeed } from './succession'
 import { enter } from './entry'
@@ -117,7 +118,7 @@ export function buyPlots(
   )
     return false
   f.cash -= price
-  x.reserves += price
+  postCash(x, price, cooperativeOwner(p))
   f.invested += price
   f.purchases++
   let branch = f.branches.find((r) => r.base === b.id && r.name === name)
@@ -163,7 +164,7 @@ export function spinOff(w: World, b: Base, name: string) {
   }
   registerIdentity(w, f)
   if (!buyPlots(w, f, b, name, 3)) return
-  x.reserves -= capital
+  postCash(x, -capital, cooperativeOwner(p))
   ;(w.companies ??= {})[id] = f
   w.nextCompany = (w.nextCompany ?? 0) + 1
   return f
@@ -207,7 +208,7 @@ function settle(w: World, f: Company) {
       const due = (r.due ?? 0) + (l.result > 0 ? 0.5 * l.result : l.result)
       const payment =
         due > 0
-          ? Math.min(availableCash(x, l), due)
+          ? Math.min(availableCash(x, l, p), due)
           : -Math.min(f.cash + (r.working ?? 0), -due)
       r.due = due - payment
       postCash(x, -payment, l)
@@ -222,6 +223,7 @@ function settle(w: World, f: Company) {
     if (
       r.defaulted ||
       r.finance?.missed ||
+      l.operating?.missed ||
       !valid ||
       l.result <= 0 ||
       (l.employer?.arrears ?? x?.arrears) ||
@@ -234,12 +236,17 @@ function settle(w: World, f: Company) {
     if (r.defaulted || r.losses >= 12 || !x || p.last !== w.day) {
       const proceeds = valid
         ? Math.min(
-            availableCash(x, l),
+            availableCash(x, l, p),
             Math.max(0, r.cost * 0.5 + (r.due ?? 0)),
           )
         : 0
       if (x) postCash(x, -proceeds, l)
-      const residual = releaseBranch(w, f.id, r, proceeds)
+      const residual = releaseBranch(
+        w,
+        f.id,
+        r,
+        exitOperator(w, b, r.name, p, l, proceeds),
+      )
       f.cash += residual
       f.received += residual
       inheritBranch(p, l)
@@ -253,6 +260,7 @@ function settle(w: World, f: Company) {
         l.stopped &&
         valid &&
         !r.finance?.missed &&
+        !l.operating?.missed &&
         !f.defaulted &&
         !f.overdue &&
         x.profit > 0 &&

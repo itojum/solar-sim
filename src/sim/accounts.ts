@@ -25,6 +25,7 @@ import {
   businessDebt,
   coverInventoryPayroll,
   fundUntilPayment,
+  fundOperators,
   withLoanIndex,
 } from './credit'
 import { deliver } from './sales'
@@ -440,6 +441,7 @@ export function productionMonth(w: World, cycle = 1, rehearsal = false) {
 }
 function produce(w: World, cycle: number, rehearsal: boolean) {
   fundAcademies(w)
+  if (w.companies) fundOperators(w)
   const rivals: Record<string, number> = {}
   const active: Base[] = []
   const pending: Array<() => void> = []
