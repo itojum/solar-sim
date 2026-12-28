@@ -287,3 +287,24 @@ it('starts the long averages of an older save at the current values', () => {
   expect(b.households!.means).toBeGreaterThan(1)
   expect(d.dailyBirth).toBeGreaterThan(0)
 })
+it('defers births on a local purchasing power loss without imposing deaths from GDP', () => {
+  const w = createWorld(0),
+    b = w.bases.b0,
+    f = w.factions[b.ownerId],
+    d = census(b)
+  d.strain = 1
+  d.prosperity = 0.55
+  d.usualMeans = 6
+  const plan = (means: number) => {
+    b.households!.means = means
+    planPopulation(b, f, 0.2, 1, 1, 0.008)
+    return d.dailyBirth
+  }
+  const stable = plan(6),
+    deaths = d.dailyDeath
+  expect(plan(3)).toBeLessThan(stable)
+  expect(d.dailyDeath).toBeCloseTo(deaths, 6)
+  expect(plan(6)).toBeCloseTo(stable, 6)
+  delete d.usualMeans
+  expect(plan(3)).toBeCloseTo(stable, 6)
+})
