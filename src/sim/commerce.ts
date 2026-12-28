@@ -103,6 +103,7 @@ import type { Base, Goods, Ship, World } from './types'
 import { voyageRisk } from './voyage'
 
 export type Contract = {
+  segregated?: boolean
   manifest?: import('./ownerStock').Manifest
   relay?: Relay
   purchase?: {
@@ -878,6 +879,7 @@ function joinVoyage(
         contract.unitPrice,
         parcel,
         contract.payment,
+        contract.manifest,
       )
     return contract
   }
@@ -978,6 +980,7 @@ function joinSecondPort(
       contract.unitPrice,
       parcel,
       contract.payment,
+      contract.manifest,
     )
   }
   return contract
@@ -1144,6 +1147,7 @@ function shipOrder(
       contract.unitPrice,
       s,
       contract.payment,
+      contract.manifest,
     )
     s.purpose =
       products[item].name +
@@ -1192,6 +1196,7 @@ function shipOrder(
       contract.unitPrice,
       ship,
       contract.payment,
+      contract.manifest,
     )
   ship.purpose =
     products[item].name +
@@ -1478,7 +1483,7 @@ function settle(
       flows[resources[c.item]] += received
     }
   }
-  acceptOrder(w, order, received)
+  acceptOrder(w, order, received, c.manifest)
   bookSale(
     w,
     from,

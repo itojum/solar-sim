@@ -15,6 +15,7 @@ export type EnterpriseStock = {
   value: number[]
   // Goods taken from the store and paid for on the spot.
   shipped: number[]
+  direct?: Record<number, number>
   // Paid at loading. Recognize the sale and release its cost at closing.
   purchases?: Record<number, { revenue: number; cost: number }>
   // Goods put aboard since the last closing, and those whose voyage ended,
@@ -223,20 +224,23 @@ function localOutput(b: Base, name: string, items: readonly number[]) {
     const plots = workshop(b, i)
     let spoilage = Math.min(prior, p.spoiled?.[i] ?? 0)
     if (plots && plots.lots.length > 1) {
+      const fixed = ledger.direct?.[i] ?? 0
+      const spot = Math.max(0, ledger.shipped[i] - fixed)
+      if (fixed) ledger.direct![i] = 0
       const o = ownerOutput(
         plots,
+        b,
         prior,
         made,
         produced,
         p.spoiled?.[i] ?? 0,
-        local + ledger.shipped[i],
+        local + spot,
         room,
-        ledger.loaded?.[i] ?? 0,
+        (ledger.loaded?.[i] ?? 0) + fixed,
         price,
       )
       opening += o.opening
       revenue += o.revenue
-      received += o.received
       inventory += o.inventory
       transit += o.transit
       soldCost += o.soldCost
@@ -246,10 +250,10 @@ function localOutput(b: Base, name: string, items: readonly number[]) {
       made *= o.remaining
       produced *= o.remaining
       room = Math.max(0, room - o.held)
-      const here = Math.max(0, o.sold - ledger.shipped[i])
+      const here = Math.max(0, o.sold - spot)
       p.ownSales = (p.ownSales ?? 0) + here * price
       local = Math.max(0, local - here)
-      ledger.shipped[i] = Math.max(0, ledger.shipped[i] - o.sold)
+      ledger.shipped[i] = fixed + Math.max(0, spot - o.sold)
     }
     const loss =
       prior > 0 && prior < minNormal

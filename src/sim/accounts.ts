@@ -319,14 +319,22 @@ export function bookSale(
   resale?: boolean,
   purchased?: boolean,
   manifest?: import('./ownerStock').Manifest,
+  direct = 0,
 ) {
   const rate = tariff(w, seller, to.ownerId, item)
   if (!Number.isFinite(rate)) quantity = 0
   if (purchased) {
     from.merchants = (from.merchants ?? 0) + quantity * unitPrice
   } else if (dispatched > 0) deliver(from, item, dispatched, quantity, manifest)
-  else if (from.enterpriseStock && quantity > 0)
-    from.enterpriseStock.shipped[item] += quantity
+  else if (from.enterpriseStock && quantity > 0) {
+    const s = from.enterpriseStock
+    const rest = Math.max(0, quantity - direct)
+    s.shipped[item] += rest
+    if (direct) {
+      const fixed = (s.direct ??= {})
+      fixed[item] = (fixed[item] ?? 0) + rest
+    }
+  }
   const value = quantity * unitPrice
   const d = {
     origins,
