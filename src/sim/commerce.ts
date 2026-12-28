@@ -1,3 +1,4 @@
+import { withLoanIndex } from './credit'
 import {
   connection,
   dispatchConnection,
@@ -181,7 +182,7 @@ export function commerce(w: World, cycle = 1) {
   reviewSupply(w)
   const ground = dueAgreements(w)
   const orders = OrderBook.begin(w)
-  const locked = clearMarket(w, ground, cycle, orders)
+  const locked = withLoanIndex(() => clearMarket(w, ground, cycle, orders))
   ordersByPort(w, locked)
   planFleets(w)
   return orders

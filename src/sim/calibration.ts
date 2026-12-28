@@ -169,7 +169,8 @@ export function calibrateOpening(w: World, coldStep?: (w: World) => void) {
       target.housing = { ...b.housing, cash: 0, imputed: 0, units: 0 }
     target.labor = b.labor
     if (target.labor) target.labor.payroll = target.labor.incomeTax = 0
-    target.businesses = b.businesses
+    // Materialize the incremental opening ledger once for repeated enumeration.
+    target.businesses = b.businesses && { ...b.businesses }
     target.enterpriseStock = b.enterpriseStock
     if (b.businessOffice)
       target.businessOffice = {

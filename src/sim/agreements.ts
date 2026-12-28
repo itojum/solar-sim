@@ -129,7 +129,7 @@ export function placeOrder(
     reason: '初回受注',
   })
   if (!old) indexes.get(books)?.set(key, a)
-  if (payment || a.reprice) a.payment = payment
+  if (payment || (a.reprice && a.payment)) a.payment = payment
   confirmOrder(w, a, quantity, price, demand, interval)
   bindSellers(a, manifest, !!ship || delayed)
   if (ship) {
@@ -142,6 +142,7 @@ export function placeOrder(
     }
     a.reason = '輸送中'
   } else delivered(a, quantity)
+  return a
 }
 
 function confirmOrder(

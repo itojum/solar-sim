@@ -3,6 +3,8 @@ import { createWorld } from './index'
 import { relationKey } from './core'
 import {
   borrowForProject,
+  financePurchase,
+  purchaseRoom,
   openBank,
   projectCredit,
   withLoanIndex,
@@ -34,6 +36,28 @@ it('keeps loans local, live and in ledger order across the indexing threshold', 
   // A write-off between closings can replace a row without changing length.
   bank.book[25] = { ...bank.book[25], name: '別の工場' }
   withLoanIndex(() => expect(projectCredit(b0, f, shop, true)).toBe(1000))
+})
+
+it('tracks new port credit, repayments and replacement loans between markets', () => {
+  const w = createWorld(2026)
+  const { b0, b1 } = w.bases
+  const f = w.factions[b0.ownerId]
+  const bank = (f.bank = openBank())
+  bank.cash = bank.equity = 4000
+  for (let i = 0; i < 25; i++) borrowForProject(b1, f, '工場' + i, 1)
+  withLoanIndex(() => {
+    expect(purchaseRoom(f, b0)).toBe(1000)
+    expect(financePurchase(f, b0, 100, w.day + 90)).toBe(true)
+    expect(purchaseRoom(f, b0)).toBe(900)
+    expect(financePurchase(f, b0, 20)).toBe(true)
+    expect(bank.book).toHaveLength(26)
+    expect(purchaseRoom(f, b0)).toBe(880)
+    bank.book[25].missed = 1
+    expect(purchaseRoom(f, b0)).toBe(0)
+    expect(purchaseRoom(f, b1)).toBe(1000)
+  })
+  bank.book[25] = { ...bank.book[25], missed: 0, balance: 60 }
+  withLoanIndex(() => expect(purchaseRoom(f, b0)).toBe(940))
 })
 
 it('shares only directional, item-specific duties within a single auction', () => {

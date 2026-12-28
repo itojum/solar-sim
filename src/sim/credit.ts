@@ -105,38 +105,59 @@ export type Bank = {
   book: Loan[]
   cash: number
 }
-// During production the bank only appends loans. Keep references (balances
-// change on every settlement), in the same order as the national ledger.
+// Production and market clearing only append loans. Keep live references
+// in ledger order: balances change on every settlement.
 // Discard the index before quarterly write-offs, mergers or a save reload.
-type Branches = { read: number; sites: Map<string, Loan[]> }
+type Branches = {
+  read: number
+  sites: Map<string, Loan[]>
+  merchants: Map<string, Loan>
+}
 let branches: Map<Bank, Branches> | undefined
 let payments: ReturnType<typeof paymentPlan> | undefined
-export function withLoanIndex(run: () => void, w?: World) {
+export function withLoanIndex<T>(run: () => T, w?: World) {
   const prior = payments
   payments = w && paymentPlan(w)
   const previous = branches
   branches = new Map()
   try {
-    run()
+    return run()
   } finally {
     payments = prior
     branches = previous
   }
 }
 
-function localLoans(bank: Bank, base: string) {
+function loanIndex(bank: Bank) {
   const book = bank.book
   // For a handful of contracts, a linear scan beats building a second table.
-  if (!branches || book.length <= 24) return book
+  if (!branches || book.length <= 24) return
   let index = branches.get(bank)
-  if (!index) branches.set(bank, (index = { read: 0, sites: new Map() }))
+  if (!index) {
+    index = { read: 0, sites: new Map(), merchants: new Map() }
+    branches.set(bank, index)
+  }
   while (index.read < book.length) {
     const loan = book[index.read++]
     const list = index.sites.get(loan.base)
     if (list) list.push(loan)
     else index.sites.set(loan.base, [loan])
+    // Preserve the first matching line, including a zero principal.
+    if (loan.merchant !== undefined && !index.merchants.has(loan.base))
+      index.merchants.set(loan.base, loan)
   }
-  return index.sites.get(base) ?? []
+  return index
+}
+
+function localLoans(bank: Bank, base: string) {
+  const index = loanIndex(bank)
+  return index ? (index.sites.get(base) ?? []) : bank.book
+}
+
+function merchantLoan(bank: Bank, base: string) {
+  const index = loanIndex(bank)
+  if (index) return index.merchants.get(base)
+  return bank.book.find((l) => l.base === base && l.merchant !== undefined)
 }
 
 export function businessDebt(bank: Bank | undefined, base: string) {
@@ -1276,9 +1297,7 @@ export function recoveryLoan(
 export function purchaseRoom(f: Faction, b: Base, importing = false) {
   const bank = f.bank
   if (!bank || b.blockade) return 0
-  const old = localLoans(bank, b.id).find(
-    (l) => l.base === b.id && l.merchant !== undefined,
-  )
+  const old = merchantLoan(bank, b.id)
   if (old?.missed || old?.imports?.[0]?.late) return 0
   const credit = b.merchantCredit
   let cap = bank.equity * 0.25
@@ -1317,9 +1336,7 @@ export function financePurchase(
   const bank = f.bank
   if (!bank || amount > purchaseRoom(f, b, importDue !== undefined))
     return false
-  const old = localLoans(bank, b.id).find(
-    (l) => l.base === b.id && l.merchant !== undefined,
-  )
+  const old = merchantLoan(bank, b.id)
   // Reserve liquidity before the counterparty draws from a possibly shared
   // bank. A declined second leg must leave neither a loan nor new funding.
   if (confirm) {
@@ -1361,9 +1378,7 @@ export function collectPurchase(
   interest = 0,
   receipt = 0,
 ) {
-  const loan = localLoans(bank, b.id).find(
-    (l) => l.base === b.id && l.merchant !== undefined,
-  )
+  const loan = merchantLoan(bank, b.id)
   if (!loan) return
   loan.merchant = Math.max(0, loan.merchant! - principal)
   const available = Math.max(0, receipt, b.merchants ?? 0)
@@ -1418,11 +1433,10 @@ export function settlePurchaseLoan(
   // One receipt serves all principal before paying any interest.
   if (!principal) return
   const original = w.factions[seller].bank
-  const bank = original?.book.some(
-    (l) => l.base === b.id && l.merchant !== undefined,
-  )
-    ? original
-    : successor(w, seller).bank
+  const bank =
+    original && merchantLoan(original, b.id)
+      ? original
+      : successor(w, seller).bank
   if (bank) collectPurchase(b, bank, principal, interest, receipt)
 }
 
