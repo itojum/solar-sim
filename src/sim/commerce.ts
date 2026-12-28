@@ -1946,6 +1946,8 @@ function settle(
     received = Math.min(received, exportLimit(from, c.item, price))
   if (received > 0 && open(to)) {
     add(to, c.item, received)
+    if (c.item === 18 && to.kind === 'colony' && s.route)
+      to.plant.resinDays=Math.max(0,w.day-(c.loadedDay??s.route.depart))
     if (c.item < 5 && received > 0 && s.route) {
       const flows = (w.flows[s.route.from + '|' + s.route.to] ??= empty())
       flows[resources[c.item]] += received

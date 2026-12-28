@@ -132,6 +132,8 @@ export type Plant = {
   useTrend?: number[]
   // What waiting firms would pay for a robot, when they are most of its buyers.
   pilotOrder?: import('./pilotOrder').PilotOrder
+  glassBoards?: boolean
+  resinDays?: number
   dockWait?: Record<number, number>
   robotBid?: number
   // Work and energy per unit mined, 1 for the ground of the Earth in 2026.

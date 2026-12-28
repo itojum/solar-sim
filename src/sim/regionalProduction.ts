@@ -141,7 +141,10 @@ function opening(
   p: Plant,
   weight: Float64Array,
 ) {
+  p.glassBoards=sites[0].plant!.glassBoards
+  p.resinDays=undefined
   for (const b of sites) {
+    if(b.plant!.resinDays!=null)p.resinDays=Math.min(p.resinDays??Infinity,b.plant!.resinDays!)
     const q = b.plant!,
       share = b.population / population
     p.welfare += q.welfare * share
@@ -443,5 +446,6 @@ export function distributeProduction(d: District) {
       b.cycles.fertilizer = m.cycles.fertilizer
     }
     b.buildMethod = m.buildMethod
+    q.glassBoards=p.glassBoards
   }
 }

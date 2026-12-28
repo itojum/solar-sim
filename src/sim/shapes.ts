@@ -339,6 +339,8 @@ export function layOutPlant(x: Plant): Plant {
     plan: x.plan,
     useTrend: x.useTrend,
     pilotOrder: x.pilotOrder,
+    glassBoards: x.glassBoards,
+    resinDays: x.resinDays,
     dockWait: x.dockWait,
     robotBid: x.robotBid,
     digging: x.digging,
@@ -601,6 +603,7 @@ export const groupFields = {
 export const householdFields = {
   spillover: undefined,
   retiredGoods: undefined,
+  secondary: undefined,
   recoveredMetal: undefined,
   aid: undefined,
   aspirations: undefined,
