@@ -1,3 +1,4 @@
+import { growCompanies, rateCompanies, subscribeCompany } from './companyGrowth'
 import { expect, it } from 'vitest'
 import { coldWorld } from './index'
 import { fundSettlers } from './siteFixture'
@@ -79,4 +80,35 @@ it('returns excess cash to the founder without bypassing fiscal closing', () => 
   expect(f.distributed).toBeGreaterThan(0)
   expect(x.reserves + f.cash).toBeCloseTo(before)
   expect(w.factions[b.ownerId].budget!.reserves).toBe(treasury)
+})
+it('defers ratings until three peers have a year, then explains relative profitability', () => {
+  const { w, b } = fixture(),
+    f = spinOff(w, b, '製鋼所')!
+  const group = [f, structuredClone(f), structuredClone(f)]
+  group.forEach(
+    (x, i) =>
+      (x.samples = Array.from({ length: 12 }, () => [i * 0.4, 1, 1, 1])),
+  )
+  rateCompanies(group.slice(1))
+  expect(group[1].score).toBeUndefined()
+  rateCompanies(group)
+  expect(f.score).toBeLessThan(50)
+  expect(group[2].reason).toBe('利益率が同業以上')
+  group[1].samples!.pop()
+  rateCompanies(group)
+  expect(group[2].score).toBeUndefined()
+})
+it('keeps a minority investment separate from capacity and pays only from distributable income', () => {
+  const { w, b } = fixture(),
+    f = spinOff(w, b, '製鋼所')!
+  const other = { ...structuredClone(f), id: 'co1', cash: 50, lastIncome: 3 }
+  w.companies!.co1 = other
+  f.cash = 20
+  const lots = structuredClone(b.plots)
+  expect(subscribeCompany(w, f, other, 4)).toBe(true)
+  expect(subscribeCompany(w, f, other, 4)).toBe(false)
+  growCompanies(w, [f, other])
+  expect(f.cash).toBeCloseTo(16.3)
+  expect(f.cash + other.cash).toBeCloseTo(70)
+  expect(b.plots).toEqual(lots)
 })
