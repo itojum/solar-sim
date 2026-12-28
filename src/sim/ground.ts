@@ -1,7 +1,13 @@
 import { numericRow } from './numericRows'
 import { externalOffer, financeDelivery } from './externalCredit'
 import { exportLimit } from './exportFunds'
-import { approvedRoom, canImport, fundImport, hold, release } from './importFunds'
+import {
+  approvedRoom,
+  canImport,
+  fundImport,
+  hold,
+  release,
+} from './importFunds'
 import { OrderBook, type PortOrders } from './orderBook'
 import { exportable } from './regionalPolicy'
 import { released, merchantOffer, shipResale, type ResaleBid } from './resale'
@@ -188,6 +194,7 @@ type Depot = {
   pending?: Float64Array
   sent: number
   received: number
+  emergency: boolean
   domesticDays: number
   foreignDays: number
   processing?: number[]
@@ -284,6 +291,17 @@ function quote(
     (!supply.nextLot && (from === to || from.id === order.resale?.outlet))
   )
     return
+  // A disabled depot can receive emergency supplies, never general cargo.
+  if (
+    order.depot.emergency &&
+    i !== 0 &&
+    i !== 2 &&
+    i !== 3 &&
+    i !== 4 &&
+    i !== 31 &&
+    i !== 33
+  )
+    return
   const freight = localFreight(from, to, i, ask)
   // Grade, duties and spoilage can only narrow this gap.
   if (ask + freight >= order.bid) return
@@ -312,7 +330,8 @@ function quote(
   const unit = price * gross
   const landed = unit / grade
   const net = price * yieldRatio - freight
-  if (!reuse) return { supply, order, days, freight, price, unit, landed, duty, net }
+  if (!reuse)
+    return { supply, order, days, freight, price, unit, landed, duty, net }
   reuse.supply = supply
   reuse.order = order
   reuse.days = days
@@ -388,8 +407,7 @@ function capOrders(region: Region, requested: Uint8Array) {
       const local = site.b.plant
       // Merchants buy a specific lot for their own account. Legacy
       // warehouses which still quote different prices remain distinct.
-      if (site.resale?.has(i) || local.price[i] !== p.price[i])
-        continue items
+      if (site.resale?.has(i) || local.price[i] !== p.price[i]) continue items
       total += site.flow.ordered[i]
       pending += site.pending?.[i] ?? 0
       made += local.made[i]
@@ -552,7 +570,12 @@ function canBid(head: Request, item: number) {
   return false
 }
 
-function checkSupply(w: World, supply: Supply, item: number, phase: Inspection) {
+function checkSupply(
+  w: World,
+  supply: Supply,
+  item: number,
+  phase: Inspection,
+) {
   supply.checked = phase
   const from = supply.depot.b
   supply.left = Math.min(
@@ -724,10 +747,7 @@ function prepareLots(w: World, trading: Region[], i: number, demand: number) {
       depot.order = depot.offer = undefined
       const { b, flow, share } = depot
       if (i >= 5 && region.sites.length > 1 && b.plant.inputs[i] > 0) {
-        region.need += Math.max(
-          0,
-          Math.min(b.plant.inputs[i], storeGoal(b, i)),
-        )
+        region.need += Math.max(0, Math.min(b.plant.inputs[i], storeGoal(b, i)))
         region.value = Math.max(region.value, depot.processing![i])
       }
       const left = flow.ordered[i]
@@ -856,6 +876,11 @@ export function groundMarket(
       const handling = 0.5 + 0.5 * (b.infrastructure?.coverage ?? 1)
       const capacity =
         Math.min(service, handling) * Math.max(1, volume, b.population)
+      // A temporary unloading crew needs residents and a surviving quay.
+      // Preserve ordinary payment, embargo and storage checks.
+      const emergency =
+        service === 0 && b.population >= 80 && b.damage < 0.95 && !b.blockade
+      const receiveRate = emergency ? 0.05 : service
       const depot: Depot = {
         remaining: row(),
         resale: resales.get(b),
@@ -865,9 +890,12 @@ export function groundMarket(
         flow: (state.flows[b.id] = flow()),
         pending: incoming.get(b.id),
         sent: capacity,
-        received: capacity,
-        domesticDays: Math.ceil(3 / service),
-        foreignDays: Math.ceil(8 / service),
+        emergency,
+        received: emergency
+          ? Math.max(capacity, 0.05 * b.population)
+          : capacity,
+        domesticDays: Math.ceil(3 / receiveRate),
+        foreignDays: Math.ceil(8 / receiveRate),
         bids: row(),
         order: undefined,
         offer: undefined,
@@ -1270,11 +1298,7 @@ export function groundMarket(
         let ceiling = Infinity
         for (let k = order.start; k < order.end; k++)
           ceiling = Math.min(ceiling, quotes[k].landed)
-        for (
-          let port: Request | undefined = order;
-          port;
-          port = port.nextLot
-        ) {
+        for (let port: Request | undefined = order; port; port = port.nextLot) {
           phase = 'afterFlights'
           const sent = shipping(port.depot.b, i, port.left, ceiling)
           port.left -= sent

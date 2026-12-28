@@ -21,7 +21,8 @@ import { colonyYard, readyDay } from './missionYard'
 import { requestFreighter, receiveHull } from './shipyard'
 import { finishLeg } from './freightHistory'
 import { cancelVoyage, dockHull, reportDeserted, waitsForHome } from './recall'
-import { loadRatio, cargoSize, fitCargo } from './freighter'
+import { engineLimit } from './depot'
+import { loadRatio, cargoSize, fitCargo, maxQuantity } from './freighter'
 import {
   available,
   roundTrip,
@@ -515,7 +516,8 @@ export function resupply(w: World, b: Base) {
   }
   if (!requested.length) return
   const groups = shipGroups(w)
-  const bound = groups ? groups.bound.get(b.id) ?? [] : shipIds(w)
+  const bound = groups ? (groups.bound.get(b.id) ?? []) : shipIds(w)
+  let inbound = 0
   for (const id of bound) {
     const ship = w.ships[id]
     if (
@@ -523,8 +525,23 @@ export function resupply(w: World, b: Base) {
       !ship.travel &&
       !ship.trade &&
       ship.targetId === b.id
-    )
-      return
+    ) {
+      if (++inbound >= 3) return
+      for (const need of requested) need.room -= ship.cargo[need.r]
+    }
+  }
+  // A second or third relief hull is only for an uncovered emergency.
+  // Count cargo already loaded, even when departure is still pending.
+  if (inbound) {
+    for (let i = requested.length - 1; i >= 0; i--) {
+      const { r, room } = requested[i]
+      if (
+        room <= 0.85 * b.reserves[r] ||
+        (r !== 'water' && r !== 'food' && r !== 'energy' && r !== 'fuel')
+      )
+        requested.splice(i, 1)
+    }
+    if (!requested.length) return
   }
   const choices: {
     source: Base
@@ -538,7 +555,7 @@ export function resupply(w: World, b: Base) {
   let exporter: string | undefined
   const rates: number[] = []
   for (const o of baseIndex(w).all) {
-    if (o === b) continue
+    if (o === b || (inbound && (o.parked?.length ?? 0) < 2)) continue
     let checked = false
     let score = 0,
       urgent = false
@@ -607,7 +624,7 @@ export function resupply(w: World, b: Base) {
     if (!route) continue
     let plan = roundTrip(w, o, b, route, cargoSize(cargo))
     if (!plan) {
-      requestFreighter(w, o, cargoSize(cargo), route)
+      if (!inbound) requestFreighter(w, o, cargoSize(cargo), route)
       continue
     }
     // Keep a local industrial reserve, even during emergency relief.
@@ -630,6 +647,23 @@ export function resupply(w: World, b: Base) {
     if (!plan) continue
     const { cost } = plan
     if (!canLoad(o, cargo, cost, reserve)) continue
+    if (inbound) {
+      const hull = plan.freighter
+      const reserve = maxQuantity(supplier, 4, hull)
+      if (
+        hull.refuel ||
+        o.stock.fuel - cost.fuel - cargo.fuel <
+          0.9 * o.reserves.fuel + reserve ||
+        !o.parked?.some(
+          (h) =>
+            h.hullId !== hull.hullId &&
+            available(o, h) &&
+            maxQuantity(supplier, 4, h) >= reserve &&
+            engineLimit(h.engine ?? supplier.tech.propulsion) >= route.dv,
+        )
+      )
+        continue
+    }
     // Emergency relief accepts a material loss to protect inhabitants.
     if (!urgent && deliveryValue(b, cargo, cost, route, supplier, w.day) <= 0)
       continue
