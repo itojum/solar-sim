@@ -1,3 +1,5 @@
+import { priority, reviewContracts } from './companyContracts'
+import { recordShipment } from './lines'
 import { growCompanies, rateCompanies, subscribeCompany } from './companyGrowth'
 import { expect, it } from 'vitest'
 import { coldWorld } from './index'
@@ -111,4 +113,42 @@ it('keeps a minority investment separate from capacity and pays only from distri
   expect(f.cash).toBeCloseTo(16.3)
   expect(f.cash + other.cash).toBeCloseTo(70)
   expect(b.plots).toEqual(lots)
+})
+
+it('awards one shortage route, counts real shipments, and revokes missed contracts', () => {
+  const { w, b } = fixture(),
+    f = spinOff(w, b, '製鋼所')!,
+    to = w.bases.b1
+  to.ownerId = b.ownerId
+  const q = to.plant!
+  q.target[15] = 100
+  q.stock[15] = 0
+  q.used[15] = 20
+  f.lastIncome = 2
+  const ship = () => recordShipment(w, b, to, 15, 10, 100)
+  ship()
+  ship()
+  reviewContracts(w)
+  expect(w.priority).toBeUndefined()
+  w.companyPriority = true
+  reviewContracts(w)
+  const c = w.priority![to.ownerId]
+  expect(priority(w, w.lines![c.key])).toBe(true)
+  expect(c.sent).toBe(0)
+  ship()
+  expect(c.sent).toBe(10)
+  w.lines![c.key].misses = 2
+  reviewContracts(w)
+  expect(f.breaches).toBe(1)
+  expect(w.priority![to.ownerId]).toBeUndefined()
+  ship()
+  w.companyPriority = false
+  reviewContracts(w)
+  expect(w.priority![to.ownerId]).toBeUndefined()
+  w.companyPriority = true
+  reviewContracts(w)
+  for (let i = 0; i < 12; i++) ship()
+  w.day += 360
+  reviewContracts(w)
+  expect(f.fulfilled).toBe(1)
 })

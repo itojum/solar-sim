@@ -1,3 +1,4 @@
+import { priority } from './companyContracts'
 import type { Base, World } from './types'
 import { separation } from './strategy'
 import { resources } from './core'
@@ -69,6 +70,8 @@ export function recordShipment(
   const key = lineKey(a, b, item)
   const lines = (w.lines ??= {})
   const old = lines[key]
+  if (w.companyPriority && old && priority(w, old))
+    w.priority![old.buyer].sent += quantity
   if (!(demand > 0) || !(profit > 0)) return
   const interval = Math.max(
     30,
@@ -114,7 +117,14 @@ export function reviewLines(w: World) {
     }
     if (l.next <= w.day) due.push(l)
   }
-  return due.sort((a, b) => a.next - b.next || b.profit - a.profit)
+  if (!w.companyPriority)
+    return due.sort((a, b) => a.next - b.next || b.profit - a.profit)
+  return due.sort(
+    (a, b) =>
+      Number(priority(w, b)) - Number(priority(w, a)) ||
+      a.next - b.next ||
+      b.profit - a.profit,
+  )
 }
 export function defer(w: World, l: SupplyLine) {
   if (w.lines?.[l.from + '|' + l.to + '|' + l.item] !== l) return

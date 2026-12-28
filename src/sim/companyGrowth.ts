@@ -1,3 +1,4 @@
+import { companyBudget } from './companyCapital'
 import { START_DAY } from './core'
 import { allowed, buyPlots, note, type Company } from './companies'
 import { products } from './products'
@@ -91,7 +92,7 @@ export function subscribeCompany(
     f.closed ||
     f === target ||
     !allowed(w, f, home) ||
-    !(price > 0 && price <= f.cash - f.capital * 0.25) ||
+    !(price > 0 && price <= companyBudget(f)) ||
     target.stake ||
     f.stake?.holder === target.id
   )
@@ -105,9 +106,8 @@ export function subscribeCompany(
   return true
 }
 function reinvest(w: World, f: Company, live: Company[]) {
-  const budget = f.cash - f.capital * 0.25
-  if (!(budget > 0) || !f.branches.length || f.branches.some((r) => r.losses))
-    return
+  const budget = companyBudget(f)
+  if (!(budget > 0)) return
   let best = 0,
     execute: (() => void) | undefined
   const name = f.specialty,
