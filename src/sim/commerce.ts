@@ -51,6 +51,7 @@ import {
   price,
   open,
   stock,
+  shippingSurplus,
   surplus,
   shortage,
   askPrice,
@@ -700,7 +701,7 @@ function shippingStock(w: World, from: Port, item: number, row?: PortOrders) {
     from,
     item,
     Math.max(
-      row ? row.spare(item) : surplus(from, item),
+      shippingSurplus(from, item, row ? row.spare(item) : surplus(from, item)),
       merchantOffer(w, from, item),
     ),
   )
