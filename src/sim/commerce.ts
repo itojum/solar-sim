@@ -24,7 +24,7 @@ import { groundMarket } from './ground'
 import { baseIndex } from './baseIndex'
 import { reviewNow } from './rotation'
 import { shortlist } from './shortlist'
-import { payer, shipIds } from './shipIds'
+import { payer, shipGroups, shipIds } from './shipIds'
 import { planFleets } from './fleetPlan'
 import {
   releasePurchase,
@@ -1300,9 +1300,15 @@ function cargoDestinations(w: World) {
 export type BackhaulBatch = { ports?: ReturnType<typeof cargoDestinations> }
 
 function inbound(w: World, to: Base, batch: BackhaulBatch) {
-  const ports = (batch.ports ??= cargoDestinations(w))
+  // The daily schedule already reserves a place for each possible stop,
+  // including the homeward journey. On closing day the fleet can change
+  // ownership and routes, so keep the per-arrivals list as a fallback.
+  const groups = shipGroups(w)
+  const bound = groups
+    ? groups.bound.get(to.id)
+    : (batch.ports ??= cargoDestinations(w))[to.id]
   const pending = new Float64Array(products.length)
-  for (const id of ports[to.id] ?? []) {
+  for (const id of bound ?? []) {
     // Earlier arrivals may have delivered, cancelled or replaced a manifest.
     const other = w.ships[id]
     if (!other) continue
@@ -1345,12 +1351,14 @@ export function loadBackhaul(w: World, ship: Ship, batch: BackhaulBatch = {}) {
   for (let i = 0; i < products.length; i++) {
     if (i === 2 || (i === 3 && to.unmanned)) continue
     if (to.plant.target[i] <= 0 || stock(from, i) <= 0) continue
+    if (price(from, i) >= price(to, i)) continue
+    const deficit = shortage(to, i)
+    if (!(deficit > 0)) continue
     const excess = exportable(w, from, to, i, shippingStock(w, from, i))
     if (!(excess > 0)) continue
     const made = Math.max(0, to.plant.made[i] - to.plant.used[i])
-    if (!(shortage(to, i) > 0) || price(from, i) >= price(to, i)) continue
     const pending = (expected ??= inbound(w, to, batch))
-    const need = shortage(to, i, pending[i]) - (made * (r.arrive - w.day)) / 30
+    const need = deficit - pending[i] - (made * (r.arrive - w.day)) / 30
     const quantity = Math.min(excess, need, maxQuantity(owner, i, h))
     if (!(quantity > 0)) continue
     const cost = marginalCost(w, ship, from, productSize(i, quantity))

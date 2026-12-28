@@ -521,21 +521,25 @@ export function recruit(b: Base, automation: number) {
   )
 }
 
-// Matching sorts the bids twice. The next review overwrites every field
-// in enterprise order before any worker can see the new offers.
 // The factory list changes on construction and closure. Reuse membership
 // only while the current names in their original order still match.
 const rosters = new WeakMap<Base, { names: string[]; active: Set<string> }>()
 function roster(b: Base) {
   const names = enterprises(b)
   const previous = rosters.get(b)
-  if (previous && previous.names.length === names.length &&
-      names.every((name, i) => name === previous.names[i])) return previous.active
+  if (
+    previous &&
+    previous.names.length === names.length &&
+    names.every((name, i) => name === previous.names[i])
+  )
+    return previous.active
   const active = new Set(names)
   rosters.set(b, { names, active })
   return active
 }
 
+// Matching sorts the bids twice. The next review overwrites every field
+// in enterprise order before any worker can see the new offers.
 const offerRows = new WeakMap<Base, Bid[]>()
 function prepareOffers(
   b: Base,

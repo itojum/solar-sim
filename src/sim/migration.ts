@@ -1,3 +1,4 @@
+import { shipIds } from './shipIds'
 import { redistributeEmptyGroups } from './households'
 import { directMigration } from './movementHistory'
 import { moveFundUnits } from './baggage'
@@ -200,8 +201,9 @@ export function migrate(w: World) {
   function reserve(id: string | undefined, n: number) {
     if (id) reserved.set(id, (reserved.get(id) ?? 0) + n)
   }
-  for (const id in w.ships) {
+  for (const id of shipIds(w)) {
     const s = w.ships[id]
+    if (!s) continue
     if (!s.travel) continue
     if (s.route && s.travel !== 'return') reserve(s.targetId, s.passengers)
     if (s.travel !== 'migration') reserve(s.originId, s.passengers)

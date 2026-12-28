@@ -38,7 +38,7 @@ import { remit, settleMerchants } from './invoices'
 import { reconcile, type Audit } from './nationalAccounts'
 import { bookMargins } from './tradeMargin'
 import { linkYear, realPrices, recordVolumes } from './chain'
-import { blend, realUnits, realValue } from './quality'
+import { blend, realUnits } from './quality'
 import { localTech } from './localTech'
 import { build, repairSites } from './facilities'
 import { repairHomes } from './building'
@@ -809,7 +809,7 @@ export function closeAccounts(w: World) {
   const indices = new Map<Base, number>()
   for (const f of Object.values(w.factions))
     if (!f.mergedInto) f.accounts = blank()
-  for (const b of Object.values(w.bases)) {
+  for (const b of baseIndex(w).all) {
     const body = (w.bodyAccounts[b.bodyId] ??= blank())
     const a = (b.accounts = blank()),
       p = b.plant
@@ -833,28 +833,16 @@ export function closeAccounts(w: World) {
     if ((w.day - START_DAY) % 360 === 0) schoolYear(b)
     const index = consumerIndex(b)
     indices.set(b, index)
-    recordVolumes(w, b, index)
-    for (let i = 0; i < products.length; i++) {
-      if (p.made[i] === 0 && p.inputs[i] === 0) continue
-      a.real += realValue(p, i, prices.output, prices.input) * annual
-      a.gross += p.price[i] * p.made[i] * annual
-      a.intermediate += p.price[i] * p.inputs[i] * annual
-    }
+    const serviceUnits = recordVolumes(w, b, index, prices)
     const services = (serviceOutput(b) + (b.academy?.spent ?? 0)) * annual
     const rent = housingOutput(b) * annual
     a.gross += services + rent
     a.real += (b.housing?.units ?? 0) * prices.housing * annual
     a.intermediate += inputs(b) * annual
-    a.real += serviceVolume(b, prices.service, prices.research, index) * annual
+    a.real += serviceUnits * annual
     a.household = b.unmanned
       ? 0
       : ((p.household ?? 0) + (b.occupations?.inKind ?? 0)) * annual + rent
-    if (b.serviceMarket)
-      for (const name of sectors) {
-        const m = b.serviceMarket[name]
-        a.exports += (m.exports ?? 0) * annual
-        a.imports += (m.imports ?? 0) * annual
-      }
     const office = b.businessOffice,
       infra = b.infrastructure
     if (office) {

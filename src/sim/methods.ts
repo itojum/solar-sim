@@ -193,11 +193,11 @@ function remember(x: Equipment, s: Business, b: Base, name: string) {
   if (!h.length) x.head = x.samples = 0
   x.samples = Math.min(12, x.samples + 1)
   let orders = 0
-  if (b.plant)
-    for (const id of factoryItems(name)) {
-      const p = b.plant
-      orders += Math.max(0, (p.forecast?.[id] ?? 0) - p.made[id]) * p.price[id]
-    }
+  const p = b.plant
+  // Every plant has a single catalogue product. Services have none.
+  const id = factoryItems(name)[0]
+  if (p && id !== undefined)
+    orders = Math.max(0, (p.forecast?.[id] ?? 0) - p.made[id]) * p.price[id]
   const clinic = name === '医療' ? b.serviceMarket?.医療 : undefined
   if (clinic)
     orders += Math.max(0, clinic.orders - clinic.served) * clinic.price
@@ -205,8 +205,8 @@ function remember(x: Equipment, s: Business, b: Base, name: string) {
   h[x.head + 1] = s.payroll ?? 0
   h[x.head + 2] = s.profit
   h[x.head + 3] = orders
-  h[x.head + 4] = b.plant?.unitCost?.[1] ?? 2.1
-  h[x.head + 5] = b.plant?.unitCost?.[2] ?? 0.55
+  h[x.head + 4] = p?.unitCost?.[1] ?? 2.1
+  h[x.head + 5] = p?.unitCost?.[2] ?? 0.55
   x.head = (x.head + 6) % 72
   return h
 }
@@ -358,7 +358,8 @@ export function reviewMethods(w: World, b: Base, f: Faction) {
   const gear = (b.equipment ??= {})
   const phase = Math.floor((w.day - START_DAY) / 30) + Number(b.id.slice(1))
   let i = 0
-  for (const name in b.businesses) {
+  if (!b.businesses) return
+  for (const name of Object.keys(b.businesses)) {
     if (name === '研究所' || name === '大学' || isContractor(name)) continue
     const s = b.businesses[name]
     if (s.state === '閉鎖') {
