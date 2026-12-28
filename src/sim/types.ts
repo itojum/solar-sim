@@ -427,6 +427,7 @@ export type Ship = {
   salvage?: import('./salvage').Salvage
   delivery?: import('./shipyard').HullDelivery
   readyDay?: number
+  aidRecipient?: string
   reliefBasis?: { value: number; freight: number }[]
   freighter?: Freighter
   freightCr?: number
@@ -543,6 +544,9 @@ export type Command = {
 }
 export type TradeTotal = { count: number; amount: number; last: number }
 export type World = {
+  aidStudy?: import('./aidStudy').AidStudy
+  autonomyStudy?: import('./autonomyStudy').AutonomyStudy
+  returnStudy?: import('./returnStudy').ReturnStudy
   orbitalDepots?: Record<string, import('./orbitalDepot').OrbitalDepot>
   external?: import('./externalCredit').ExternalCredit
   resale?: import('./resale').ResaleBook
