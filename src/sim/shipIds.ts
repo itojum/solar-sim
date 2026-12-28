@@ -100,10 +100,16 @@ function append(index: Index, key: string | undefined, id: string) {
   if (list) list.push(id)
   else index.set(key, [id])
 }
+// A foreign carrier commits a hull, but the original exporter finances
+// the relay invoice. Keep ordinary voyages on the existing credit path.
+export function payer(s: Pick<Ship, 'ownerId' | 'contract'>) {
+  return s.contract?.relay ? (s.contract.seller ?? s.ownerId) : s.ownerId
+}
 function groups() {
   return {
     read: 0,
     owner: new Map<string, string[]>(),
+    sponsored: new Map<string, string[]>(),
     bound: new Map<string, string[]>(),
     hulls: new Map<string, string[]>(),
     travelers: [] as string[],
@@ -122,6 +128,8 @@ export function shipGroups(w: World) {
     const s = w.ships[id]
     if (!s) continue
     append(g.owner, s.ownerId, id)
+    const exporter = payer(s)
+    if (exporter !== s.ownerId) append(g.sponsored, exporter, id)
     if (s.travel) {
       g.travelers.push(id)
       continue

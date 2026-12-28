@@ -240,6 +240,8 @@ export function auditBudgets(w: World) {
     m[GOV * 6 + HH] = g.social
     m[GOV * 6 + FIRM] = d.government + (g.subsidy ?? 0)
     m[GOV * 6 + BANK] = g.interest
+    m[GOV * 6 + ROW] = g.reparationsPaid ?? 0
+    m[ROW * 6 + GOV] = g.reparationsReceived ?? 0
     m[CAP * 6 + FIRM] = d.investment + d.inventory
     m[FIRM * 6 + ROW] = a.imports
     m[ROW * 6 + FIRM] = a.exports
