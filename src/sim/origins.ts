@@ -14,6 +14,9 @@ const least = 0.0005
 // each dynamic property once, preserving its original enumeration order.
 const keys: string[] = []
 const amounts: number[] = []
+const items: number[] = []
+const makers: string[] = []
+const volumes: number[] = []
 
 // Opening stock and the first delivery start with an empty pool. Only
 // subsequent lots need a lookup of the previous amount for each producer.
@@ -30,8 +33,7 @@ function blend(share: Mix | undefined, quantity: number, pool?: Mix): Mix {
   }
   if (!(sum > 0)) result[''] = (result[''] ?? 0) + quantity
   else if (!pool) {
-    for (let i = 0; i < n; i++)
-      result[keys[i]] = (quantity * amounts[i]) / sum
+    for (let i = 0; i < n; i++) result[keys[i]] = (quantity * amounts[i]) / sum
   } else {
     for (let i = 0; i < n; i++) {
       const id = keys[i]
@@ -41,17 +43,28 @@ function blend(share: Mix | undefined, quantity: number, pool?: Mix): Mix {
   return result
 }
 
-// Crossing a border, goods take on the seller as the country they came through.
-// Only the last one is kept, so the number of entries stays small.
-function resold(mix: Mix | undefined, seller: string) {
-  const next: Mix = {}
+// Convert an outgoing lot to absolute quantities before changing any
+// store. Resale groups the same maker's lots before the division. Keep
+// the first occurrence of each country in the original enumeration order.
+function splitLot(mix: Mix | undefined, seller: string | undefined) {
+  let n = 0
   for (const key in mix) {
-    const separator = key.indexOf('>')
-    const maker = separator < 0 ? key : key.slice(0, separator)
-    const id = !maker || maker === seller ? maker : maker + '>' + seller
-    next[id] = (next[id] ?? 0) + mix[key]
+    let id = key
+    if (seller !== undefined) {
+      const separator = key.indexOf('>')
+      const maker = separator < 0 ? key : key.slice(0, separator)
+      id = !maker || maker === seller ? maker : maker + '>' + seller
+      let i = 0
+      while (i < n && keys[i] !== id) i++
+      if (i < n) {
+        amounts[i] += mix[key]
+        continue
+      }
+    }
+    keys[n] = id
+    amounts[n++] = mix[key]
   }
-  return next
+  return n
 }
 
 // The pool is private to this closing. Once all deliveries have been
@@ -96,7 +109,6 @@ export function traceOrigins(w: World) {
   type Store = {
     plant: NonNullable<Base['plant']>
     opening: (Mix | undefined)[]
-    received: (Mix | undefined)[]
   }
   const stores = new Map<string, Store>()
   for (const id in w.bases) {
@@ -118,28 +130,43 @@ export function traceOrigins(w: World) {
       if (made > 0) pool[b.ownerId] = (pool[b.ownerId] ?? 0) + made
       opening.push(pool)
     }
-    stores.set(id, { plant: p, opening, received: [] })
+    stores.set(id, { plant: p, opening })
   }
 
-  // Outbound goods always use the opening pool. Copy it only for the
-  // first incoming delivery of each product, keeping subsequent invoices
-  // in journal order without allocating a tuple for every shipment.
+  // Freeze only the dispatched quantities. All sales see opening stock,
+  // even when the very same item also arrives earlier in the journal.
+  const arrivals: Store[] = []
   for (const d of w.unposted ?? []) {
     const i = d.item
     const to = stores.get(d.to)
     if (!to || !(d.quantity > 0) || d.from === d.to || !products[i]) continue
     const pool = stores.get(d.from)?.opening[i]
     const mix = d.origins ?? pool ?? w.bases[d.from]?.plant?.origins?.mix[i]
-    const sent = d.seller !== d.buyer ? resold(mix, d.seller) : pool ?? mix
-    let target = to.received[i]
-    if (!target && to.opening[i]) target = { ...to.opening[i] }
-    to.received[i] = blend(sent, d.quantity, target)
+    const n =
+      d.seller !== d.buyer
+        ? splitLot(mix, d.seller)
+        : splitLot(pool ?? mix, undefined)
+    let sum = 0
+    for (let j = 0; j < n; j++) sum += amounts[j]
+    const count = sum > 0 ? n : 1
+    for (let j = 0; j < count; j++) {
+      const k = arrivals.length
+      arrivals.push(to)
+      items[k] = i
+      makers[k] = sum > 0 ? keys[j] : ''
+      volumes[k] = sum > 0 ? (d.quantity * amounts[j]) / sum : d.quantity
+    }
   }
-  for (const { plant, opening, received } of stores.values()) {
+  for (let j = 0; j < arrivals.length; j++) {
+    const pool = (arrivals[j].opening[items[j]] ??= {})
+    const id = makers[j]
+    pool[id] = (pool[id] ?? 0) + volumes[j]
+  }
+  for (const { plant, opening } of stores.values()) {
     const last = plant.origins?.mix
     const mix: Mix[] = []
     for (let i = 0; i < products.length; i++) {
-      const pool = received[i] ?? opening[i]
+      const pool = opening[i]
       mix.push(pool ? shares(pool) : (last?.[i] ?? {}))
     }
     plant.origins = { stock: plant.stock.map((n) => Math.max(0, n)), mix }

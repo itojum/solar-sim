@@ -1,7 +1,7 @@
 import { numericRow } from './numericRows'
 import { externalOffer, financeDelivery } from './externalCredit'
 import { exportLimit } from './exportFunds'
-import { importRoom, fundImport, hold, release } from './importFunds'
+import { approvedRoom, canImport, fundImport, hold, release } from './importFunds'
 import { OrderBook, type PortOrders } from './orderBook'
 import { exportable } from './regionalPolicy'
 import { released, merchantOffer, shipResale, type ResaleBid } from './resale'
@@ -198,6 +198,8 @@ type Depot = {
   share: number
   bids: Float64Array
   available: boolean
+  closed: boolean
+  eligible: boolean
 }
 type Supply = {
   depot: Depot
@@ -835,6 +837,10 @@ export function groundMarket(
         supplyBuffer: undefined,
         share: 1,
         available: canExport(w, b),
+        // No desk closes or settles past dues during clearing. New cargo
+        // has escrow and new external debts mature at least 90 days later.
+        closed: b.businesses?.商社?.state === '閉鎖',
+        eligible: canImport(w, b),
       }
       nodes.set(b.id, depot)
       // Price the entire initial shopping list before allocating credit.
@@ -862,7 +868,7 @@ export function groundMarket(
       let total = 0
       for (let i = 0; i < products.length; i++)
         total += site.flow.ordered[i] * site.bids[i]
-      const cash = importRoom(w, site.b)
+      const cash = site.eligible ? approvedRoom(w, site.b) : 0
       site.share = total > cash ? cash / total : 1
     }
     regions.push(region)
@@ -928,7 +934,8 @@ export function groundMarket(
         from = seller.b,
         to = buyer.b
       if (terms) checkSupply(w, supply, i)
-      const closed = to.businesses?.商社?.state === '閉鎖'
+      const closed = buyer.closed
+      if (!closed && !buyer.eligible) return
       // Supplemental credit only covers the part above ordinary cash.
       if (
         !terms &&
@@ -973,12 +980,12 @@ export function groundMarket(
       // The bank is shared across buyers, so any settlement invalidates
       // every quote. Contract terms precede space bookings and never cache.
       // A fully cash-covered lot needs no bank quote. Keep the strict
-      // inequality for floating-point ties. fundImport still checks embargoes
-      // and overdue bills. Never cache this lower bound for a larger lot.
+      // inequality for floating-point ties. Never cache this lower
+      // bound for a larger lot.
       let cash = to.merchants ?? 0
       if (!(cash > volume * unit)) {
         if (order.fundsAt !== settlement) {
-          order.cash = importRoom(w, to)
+          order.cash = approvedRoom(w, to)
           if (!terms) order.fundsAt = settlement
         }
         cash = order.cash
@@ -1003,7 +1010,12 @@ export function groundMarket(
       const bill = amount * unit
       if (offer && bill > ordinary) {
         if (!financeDelivery(w, from, to, bill, ordinary, offer)) return
-      } else if (!fundImport(w, to, bill, arrive)) return
+      } else if (
+        !Number.isFinite(bill) ||
+        bill < 0 ||
+        (!(bill <= (to.merchants ?? 0)) && !fundImport(w, to, bill, arrive))
+      )
+        return
       settlement++
       supply.left -= amount
       supply.checked = false

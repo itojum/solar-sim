@@ -8,7 +8,7 @@ import {
 } from './transshipment'
 import { continueDelivery } from './secondPort'
 import { regionOf } from '../data/regions'
-import { addShip, shipIds } from './shipIds'
+import { addShip, shipGroups, shipIds } from './shipIds'
 import { foodCover, pantryRoom } from './spoilage'
 import { material, rations } from './materialId'
 import { initializePlant } from './accounts'
@@ -522,7 +522,9 @@ export function resupply(w: World, b: Base) {
     }
   }
   if (!requested.length) return
-  for (const id of shipIds(w)) {
+  const groups = shipGroups(w)
+  const bound = groups ? groups.bound.get(b.id) ?? [] : shipIds(w)
+  for (const id of bound) {
     const ship = w.ships[id]
     if (
       ship?.kind === 'cargo' &&
@@ -538,28 +540,38 @@ export function resupply(w: World, b: Base) {
     score: number
     urgent: boolean
   }[] = []
+  // Only keep manifests for the two finalists. Neighbouring cities
+  // often face the same bilateral duty for the same requested resource.
+  let cargo = empty()
+  let exporter: string | undefined
+  const rates: number[] = []
   for (const o of baseIndex(w).all) {
     if (o === b) continue
-    let cargo: Goods | undefined
+    let checked = false
     let score = 0,
       urgent = false
     for (const { r, i, room, deficit } of requested) {
+      cargo[r] = 0
       if (r === 'energy' && o.bodyId !== b.bodyId) continue
       const surplus =
         o.stock[r] - o.reserves[r] * (o.kind === 'city' ? 0.52 : 0.7)
       if (surplus <= 0 || surplusRate(o, r) <= 0) continue
-      if (!cargo) {
+      if (!checked) {
         if (!canExport(w, o)) break
-        cargo = empty()
+        checked = true
+        if (o.ownerId !== exporter) {
+          exporter = o.ownerId
+          rates.length = 0
+        }
       }
       // tariff includes the bilateral embargo check, as well as item bans.
-      const rate = tariff(w, o.ownerId, b.ownerId, i)
+      const rate = (rates[i] ??= tariff(w, o.ownerId, b.ownerId, i))
       if (!Number.isFinite(rate)) continue
       cargo[r] = Math.min(surplus, room)
       score += (deficit * cargo[r]) / (b.reserves[r] * (1 + rate))
       if (deficit > 0.85) urgent = true
     }
-    if (!cargo || score <= 0) continue
+    if (!checked || score <= 0) continue
     const supplier = w.factions[o.ownerId]
     const trust =
       o.ownerId === b.ownerId
@@ -573,6 +585,7 @@ export function resupply(w: World, b: Base) {
     // order for equal scores, including a tie for the second slot.
     if (choices.length === 2 && !(score > choices[1].score)) continue
     const choice = { source: o, load: cargo, score, urgent }
+    cargo = choices[1]?.load ?? empty()
     if (choices.length && score > choices[0].score) {
       choices[1] = choices[0]
       choices[0] = choice

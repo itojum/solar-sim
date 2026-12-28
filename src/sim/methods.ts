@@ -208,6 +208,7 @@ function remember(x: Equipment, s: Business, b: Base, name: string) {
   h[x.head + 4] = b.plant?.unitCost?.[1] ?? 2.1
   h[x.head + 5] = b.plant?.unitCost?.[2] ?? 0.55
   x.head = (x.head + 6) % 72
+  return h
 }
 function quote(
   b: Base,
@@ -215,6 +216,7 @@ function quote(
   s: Business,
   x: Equipment,
   known: Levels,
+  h: number[],
 ) {
   const groups = methodGroups(name)
   let pending = false
@@ -234,8 +236,7 @@ function quote(
     orders = 0,
     metalPrice = 0,
     powerPrice = 0
-  const h = b.methodHistory![name],
-    n = h.length / 6
+  const n = h.length / 6
   for (let i = 0; i < h.length; i += 6) {
     revenue += h[i]
     wages += h[i + 1]
@@ -385,11 +386,18 @@ export function reviewMethods(w: World, b: Base, f: Faction) {
       x.reason = '全方式の更新完了'
       continue
     }
-    remember(x, s, b, name)
+    const history = remember(x, s, b, name)
     let r = x.trial
     if (!r) {
       if ((phase + i++) % 3) continue
-      x.reason = quote(b, name, s, x, b.local?.levels ?? f.knowledge.levels)
+      x.reason = quote(
+        b,
+        name,
+        s,
+        x,
+        b.local?.levels ?? f.knowledge.levels,
+        history,
+      )
       if (
         !x.offer &&
         b.local &&
