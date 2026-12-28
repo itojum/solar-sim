@@ -1,3 +1,4 @@
+import { processReturn } from './processReturn'
 import { expect, it } from 'vitest'
 import { createWorld } from './index'
 import { chooseBuildMethod } from './products'
@@ -33,4 +34,30 @@ it('keeps a working kiln when cheap sintering would breach the power reserve, an
   free[2] = 0
   chooseBuildMethod(b, f, free)
   expect(b.buildMethod).toBe(0)
+})
+
+it('does not spend gross metal output already committed to other users', () => {
+  const w = createWorld(168)
+  const b = w.bases.b0
+  const p = b.plant!
+  p.made[1] = p.used[1] = 1e6
+  p.made[2] = p.used[2] = 0
+  p.stock[33] = 0
+  p.target[33] = 100
+  p.price[33] = 100
+  p.price[1] = p.price[2] = 1
+  expect(
+    processReturn(
+      b,
+      33,
+      [
+        [1, 1],
+        [2, 1],
+      ],
+      true,
+      1,
+      1,
+      [0, 0, 500],
+    ),
+  ).toBe(0)
 })

@@ -31,7 +31,11 @@ export function processReturn(
         : p.stock[i]
     // A lost delivery cannot be replaced by a price signal. Use the last
     // run as a forecast for the two subsequent periods only.
-    volume = Math.min(volume, (free + 2 * p.made[i]) / n)
+    // Gross basic output includes consumption already committed to the
+    // town. Never forecast more than the releasable batch each period.
+    const refill =
+      i < 5 ? Math.min(free, Math.max(0, p.made[i] - p.used[i])) : p.made[i]
+    volume = Math.min(volume, (free + 2 * refill) / n)
     cost += n * p.price[i] * (i === 18 ? resinPremium : 1)
   }
   return volume * (grade * p.price[item] - cost)
