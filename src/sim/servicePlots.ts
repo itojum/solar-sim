@@ -1,5 +1,5 @@
 import { trackEntry } from './entry'
-import { settleCash, repayArrears } from './business'
+import { settleCash, repayArrears, dischargeWages } from './business'
 import { dispute } from './employment'
 import { services, type Service } from './services'
 import type { Base, Business, World } from './types'
@@ -55,8 +55,13 @@ function sync(lots: Operator[], x: Business) {
           coop.employer.workers! -= moved
           l.employer = start()
           l.employer.workers = moved
-          l.employer.reserves = (Math.max(0, x.reserves) * l.units) / 10
-          cash += l.employer.reserves
+          // Existing lenders did not advance money to the incoming company.
+          const free = Math.max(
+            0,
+            coop.employer.reserves - (coop.employer.advanced ?? 0),
+          )
+          l.employer.reserves = (free * l.units) / units
+          coop.employer.reserves -= l.employer.reserves
           units -= l.units
         }
       newUnits = 0
@@ -78,7 +83,10 @@ function sync(lots: Operator[], x: Business) {
         ((residual - cash - relief) * l.units) / (10 - newUnits)
     }
     if (owed > claims) e.arrears = ((e.arrears ?? 0) * claims) / owed
-    else if (!l.owner) e.arrears = (e.arrears ?? 0) + (claims - owed)
+    else if (!l.owner && claims > owed) {
+      e.arrears = (e.arrears ?? 0) + (claims - owed)
+      e.delinquent = Math.max(e.delinquent ?? 0, x.delinquent ?? 0)
+    }
     if (!e.arrears) e.delinquent = 0
   }
 }
@@ -91,7 +99,8 @@ function assign(lots: Operator[], staff: number) {
   for (const l of lots) {
     const e = l.employer!
     retained += e.workers ?? 0
-    if (!l.stopped) weight += l.units * Math.max(0, 3 - (e.delinquent ?? 0))
+    if (!l.stopped)
+      weight += (l.weight ?? l.units) * Math.max(0, 3 - (e.delinquent ?? 0))
   }
   const hiring = staff >= retained && weight > 0
   let remaining = hiring ? staff - retained : staff
@@ -101,7 +110,7 @@ function assign(lots: Operator[], staff: number) {
     const n = hiring
       ? l.stopped
         ? 0
-        : l.units * Math.max(0, 3 - (e.delinquent ?? 0))
+        : (l.weight ?? l.units) * Math.max(0, 3 - (e.delinquent ?? 0))
       : (e.workers ?? 0)
     const part = pool ? Math.round((remaining * n) / pool) : 0
     e.workers = (hiring ? (e.workers ?? 0) : 0) + part
@@ -113,8 +122,21 @@ function assign(lots: Operator[], staff: number) {
   if (remaining) lots[0].employer!.workers! += remaining
 }
 
+// Goods-producing operators share this employment book with services.
+// Outside lenders also use this entry point before posting their advances.
+export function syncEmployers(p: Workshop, x: Business) {
+  if (p.item < -1 || p.lots.length < 2) return
+  sync(p.lots, x)
+  assign(p.lots, x.workers ?? 0)
+  for (const l of p.lots) {
+    const e = l.employer!
+    e.payroll =
+      (x.payroll ?? 0) * (x.workers ? e.workers! / x.workers : l.units / 10)
+  }
+}
+
 export function serviceDispute(x: Business, prior: number, p?: Workshop) {
-  if (!p || p.item !== -1 || p.lots.length < 2) return dispute(x, prior)
+  if (!p || p.item < -1 || p.lots.length < 2) return dispute(x, prior)
   const lots: Operator[] = p.lots
   sync(lots, x)
   assign(lots, prior)
@@ -125,7 +147,7 @@ export function serviceDispute(x: Business, prior: number, p?: Workshop) {
     const quits = dispute(e, e.workers!)
     e.workers! -= quits
     departures += quits
-    idle += e.workers! * (e.strike ?? 0)
+    if (p.item === -1 || !l.stopped) idle += e.workers! * (e.strike ?? 0)
   }
   x.quits = departures
   x.strike = departures < prior ? idle / (prior - departures) : 0
@@ -134,11 +156,12 @@ export function serviceDispute(x: Business, prior: number, p?: Workshop) {
 
 // A single employer in default must not block hiring at solvent neighbours.
 export function serviceHiringDelay(p: Workshop | undefined, x: Business) {
-  if (!p || p.item !== -1 || p.lots.length < 2) return x.delinquent ?? 0
+  if (!p || p.item < -1 || p.lots.length < 2) return x.delinquent ?? 0
   let blocked = 0
   for (const l of p.lots as Operator[])
     blocked +=
-      l.units * (l.stopped ? 3 : Math.min(3, l.employer?.delinquent ?? 0))
+      (l.weight ?? l.units) *
+      (l.stopped ? 3 : Math.min(3, l.employer?.delinquent ?? 0))
   return blocked / 10
 }
 
@@ -155,7 +178,7 @@ export function serviceStaff(b: Base, name: Service, x: Business) {
   for (const l of lots) {
     const e = l.employer!
     e.staffOnDuty = l.stopped ? 0 : (e.workers ?? 0) * (1 - (e.strike ?? 0))
-    onDuty += e.staffOnDuty
+    onDuty += e.staffOnDuty * ((l.weight ?? l.units) / l.units)
   }
   return workers ? (onDuty * trained) / workers : 0
 }
@@ -175,7 +198,8 @@ export function payServiceEmployers(
   const lots: Operator[] = p.lots
   sync(lots, x)
   let capacity = 0
-  for (const l of lots) capacity += l.employer!.staffOnDuty
+  for (const l of lots)
+    capacity += l.employer!.staffOnDuty * ((l.weight ?? l.units) / l.units)
   x.earningsTrend = (x.earningsTrend ?? x.profit) * 0.85 + x.profit * 0.15
   x.turnoverTrend = (x.turnoverTrend ?? x.revenue!) * 0.85 + x.revenue! * 0.15
   x.reserves = x.disbursed = x.arrears = x.delinquent = 0
@@ -183,7 +207,9 @@ export function payServiceEmployers(
     const e = l.employer!
     // Only appointments actually performed can be billed. Network receipts
     // and client fees are already in x.revenue and cannot be sold again.
-    const share = capacity ? e.staffOnDuty / capacity : l.units / 10
+    const share = capacity
+      ? (e.staffOnDuty * ((l.weight ?? l.units) / l.units)) / capacity
+      : l.units / 10
     l.sales = e.revenue = x.revenue! * share
     l.made = visits * share
     e.payroll =
@@ -265,7 +291,7 @@ export function closeServicePlots(w: World) {
 // employer's debt. If the entire site is in distress, review it as usual.
 export function separateWorkout(b: Base, name: string, x: Business) {
   const p = b.plots?.[name]
-  if (!p || p.item !== -1 || p.lots.length < 2) return false
+  if (!p || p.item < -1 || p.lots.length < 2) return false
   const lots: Operator[] = p.lots
   if (
     !lots.some(
@@ -277,15 +303,43 @@ export function separateWorkout(b: Base, name: string, x: Business) {
     )
   )
     return false
+  clearEmployerClaims(b, x, lots, false)
+  x.reason = '健全な事業者の雇用を維持し、未払いを事業者別に整理'
+  return true
+}
+
+function clearEmployerClaims(
+  b: Base,
+  x: Business,
+  lots: Operator[],
+  liquidate: boolean,
+) {
   sync(lots, x)
   x.reserves = x.arrears = x.delinquent = 0
   for (const l of lots) {
     const e = l.employer!
-    repayArrears(b, e)
+    if (liquidate) {
+      const prior = e.writtenOffWages ?? 0
+      dischargeWages(b, e)
+      x.writtenOffWages =
+        (x.writtenOffWages ?? 0) + ((e.writtenOffWages ?? 0) - prior)
+    } else repayArrears(b, e)
     x.reserves += e.reserves
     x.arrears += e.arrears ?? 0
     x.delinquent = Math.max(x.delinquent, e.delinquent ?? 0)
   }
-  x.reason = '健全な事業者の雇用を維持し、未払いを事業者別に整理'
-  return true
+}
+
+// Restructuring and liquidation must not raid a neighbouring payroll.
+export function clearGoodsClaims(
+  b: Base,
+  name: string,
+  x: Business,
+  liquidate = false,
+) {
+  const p = b.plots?.[name]
+  if (p && p.item >= 0 && p.lots.length > 1)
+    clearEmployerClaims(b, x, p.lots, liquidate)
+  else if (liquidate) dischargeWages(b, x)
+  else repayArrears(b, x)
 }

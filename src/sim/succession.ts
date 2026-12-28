@@ -39,7 +39,9 @@ export function succeed(w: World, target: Company, buyer: Company) {
       x = b?.businesses?.[r.name],
       lot = p?.lots.find((l) => l.owner === target.id)
     if (
+      r.finance ||
       !lot ||
+      lot.operating ||
       !p ||
       !x ||
       p.last !== w.day ||
@@ -55,7 +57,11 @@ export function succeed(w: World, target: Company, buyer: Company) {
       return false
     const account = p.accounts?.[target.id]
     if (account && (account.afloat || account.arrived)) return false
-    price += Math.max(0, r.cost * 0.5 + (r.due ?? 0)) + (account?.value ?? 0)
+    price +=
+      (r.working ?? 0) +
+      (lot.equipment?.value ?? 0) +
+      Math.max(0, r.cost * 0.5 + (r.due ?? 0)) +
+      (account?.value ?? 0)
     earnings += ((x.earningsTrend ?? x.profit) * lot.units) / 10
   }
   if (!(price > 0 && price <= companyBudget(buyer) && earnings * 120 > price))

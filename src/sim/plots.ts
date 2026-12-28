@@ -5,6 +5,10 @@ import type { Base, Business, World } from './types'
 // Ten equal rights on an existing workshop, compressed by operator.
 // Empty owner denotes the local cooperative. No duplicate physical stock.
 export type Lot = {
+  operating?: { lender: string; balance: number; missed: number }
+  // Subset of the workshop's equipment, never extra physical stock.
+  equipment?: { lines: number; value: number }
+  weight?: number
   employer?: import('./servicePlots').Employer
   owner: string
   units: number
@@ -14,6 +18,8 @@ export type Lot = {
   sales: number
 }
 export type Workshop = {
+  sharedBridge?: number
+  installed?: number
   track?: import('./entry').Track
   accounts?: Record<string, import('./ownerStock').StockAccount>
   ownerLoss?: number
@@ -33,7 +39,7 @@ export function splitLot(p: Workshop, from: string, to: string, units: number) {
     units <= 0 ||
     units > seller.units ||
     from === to ||
-    (!from && p.pledged > 0)
+    (!from && (p.pledged > 0 || seller.operating))
   )
     return false
   let buyer = p.lots.find((x) => x.owner === to)
@@ -47,12 +53,48 @@ export function splitLot(p: Workshop, from: string, to: string, units: number) {
   refreshCapacity(p)
   return true
 }
-export function refreshCapacity(p: Workshop) {
-  let live = 0
-  for (const l of p.lots) if (!l.stopped) live += l.units
+// Ten rights still sum to ten. Only the investor operates its additional lines.
+export function refreshCapacity(p: Workshop, x?: Business) {
+  let live = 0,
+    extra = 0
+  for (const l of p.lots) extra += l.equipment?.lines ?? 0
+  if (extra && x) p.installed = 1 + (x.expansion ?? 0)
+  const scale = Math.max(1 + extra, p.installed ?? 1)
+  for (const l of p.lots) {
+    if (extra)
+      l.weight =
+        ((scale - extra) * l.units + 10 * (l.equipment?.lines ?? 0)) / scale
+    else if (l.weight !== undefined) delete l.weight
+    if (!l.stopped) live += l.weight ?? l.units
+  }
   p.active = live / 10
 }
+export function shareOf(p: Workshop, l: Lot) {
+  return l.stopped || !p.active ? 0 : (l.weight ?? l.units) / (10 * p.active)
+}
+// Labor efficiency already reduced total output. Attribute the remaining
+// output to staffed lines without reducing installed capacity a second time.
+function workingWeight(l: Lot) {
+  return l.stopped ? 0 : (l.weight ?? l.units) * (1 - (l.employer?.strike ?? 0))
+}
+export function productionShare(p: Workshop, l: Lot) {
+  if (p.item < 0 || p.lots.length < 2) return shareOf(p, l)
+  let total = 0
+  for (const branch of p.lots) total += workingWeight(branch)
+  return total ? workingWeight(l) / total : 0
+}
 export function allocate(p: Workshop, b: Base, x: Business) {
+  allocateOutput(p, b, x)
+  if (p.item < 0 || p.lots.length < 2 || !p.lots.every((l) => l.employer))
+    return
+  // Replace the payroll embedded in shared production costs with the
+  // actual payroll of each employer. This reclassification sums to zero.
+  for (const l of p.lots) {
+    const share = p.active ? productionShare(p, l) : l.units / 10
+    l.result += share * (x.payroll ?? 0) - (l.employer!.payroll ?? 0)
+  }
+}
+function allocateOutput(p: Workshop, b: Base, x: Business) {
   const total = p.active * 10
   let made = b.plant?.made[p.item] ?? 0,
     sales = x.revenue ?? 0,
@@ -69,7 +111,7 @@ export function allocate(p: Workshop, b: Base, x: Business) {
     for (const l of p.lots) {
       if (!l.owner) continue
       const a = p.accounts[l.owner]
-      const part = l.stopped ? 0 : l.units / total
+      const part = productionShare(p, l)
       l.made = made * part
       l.sales = a?.sales ?? 0
       l.result = (a?.margin ?? 0) + common * part
@@ -77,14 +119,22 @@ export function allocate(p: Workshop, b: Base, x: Business) {
       profit -= l.result
     }
     const coop = p.lots[0].owner ? p.lots.find((l) => !l.owner)! : p.lots[0]
-    coop.made = (made * coop.units) / total
+    coop.made = made * productionShare(p, coop)
     coop.sales = sales
     coop.result = profit
     return
   }
-  let left = total
+  let left = total || 10
+  if (total && p.item >= 0 && p.lots.length > 1)
+    left = p.lots.reduce((v, l) => v + workingWeight(l), 0)
   for (const l of p.lots) {
-    const n = l.stopped ? 0 : l.units
+    const n = total
+      ? p.item >= 0
+        ? workingWeight(l)
+        : l.stopped
+          ? 0
+          : (l.weight ?? l.units)
+      : l.units
     const fraction = left ? n / left : 0
     l.made = made * fraction
     l.sales = sales * fraction
@@ -108,7 +158,10 @@ export function cooperative(item: number): Workshop {
 export function closePlots(w: World) {
   for (const id in w.bases) {
     const b = w.bases[id]
-    for (const key in b.plots) b.plots[key].pledged = 0
+    for (const key in b.plots) {
+      b.plots[key].pledged = 0
+      if (b.plots[key].sharedBridge) delete b.plots[key].sharedBridge
+    }
     if (!b.businesses || !b.plant || b.status === 'abandoned') continue
     const lines = b.factories
     for (let k = -firstPlant; k < (lines?.length ?? 0); k++) {
@@ -137,7 +190,11 @@ export function closePlots(w: World) {
   for (const id in w.factions) {
     for (const loan of w.factions[id].bank?.book ?? []) {
       const p = w.bases[loan.base]?.plots?.[loan.name]
-      if (p && loan.balance > 0) p.pledged += loan.balance
+      if (p && loan.balance > 0) {
+        p.pledged += loan.balance
+        if (loan.bridge && p.item >= 0)
+          p.sharedBridge = (p.sharedBridge ?? 0) + loan.balance
+      }
     }
   }
 }

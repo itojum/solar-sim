@@ -13,10 +13,10 @@ import { laborEfficiency } from './staffingFactor'
 import { prepareServices } from './services'
 import { reviewMethods } from './methods'
 
-it('equips all 40 cities with their regional tools at opening', () => {
+it('equips all 45 cities with their regional tools at opening', () => {
   const w = createWorld(2026)
   const cities = Object.values(w.bases).filter((b) => b.kind === 'city')
-  expect(cities).toHaveLength(40)
+  expect(cities).toHaveLength(45)
   for (const b of cities) {
     const region = regions[w.factions[b.ownerId].region!]
     const [machines, systems, farm] = region.tools

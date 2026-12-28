@@ -1,3 +1,5 @@
+import { exitOperator } from './operatorCredit'
+import { remitBranch, releaseBranch, type FacilityLoan } from './branchFinance'
 import { succeed } from './succession'
 import { enter } from './entry'
 import { captureResults, type Reports } from './companyReports'
@@ -18,6 +20,10 @@ import {
 import type { Base, World } from './types'
 
 export type BranchRight = {
+  finance?: FacilityLoan
+  working?: number
+  remitted?: number
+  defaulted?: number
   base: string
   name: string
   cost: number
@@ -112,7 +118,7 @@ export function buyPlots(
   )
     return false
   f.cash -= price
-  x.reserves += price
+  postCash(x, price, cooperativeOwner(p))
   f.invested += price
   f.purchases++
   let branch = f.branches.find((r) => r.base === b.id && r.name === name)
@@ -158,7 +164,7 @@ export function spinOff(w: World, b: Base, name: string) {
   }
   registerIdentity(w, f)
   if (!buyPlots(w, f, b, name, 3)) return
-  x.reserves -= capital
+  postCash(x, -capital, cooperativeOwner(p))
   ;(w.companies ??= {})[id] = f
   w.nextCompany = (w.nextCompany ?? 0) + 1
   return f
@@ -186,6 +192,7 @@ function settle(w: World, f: Company) {
       x = b?.businesses?.[r.name]
     const l = p?.lots.find((v) => v.owner === f.id)
     if (!l || !p) {
+      f.cash += releaseBranch(w, f.id, r, 0)
       f.branches.splice(i, 1)
       continue
     }
@@ -195,18 +202,28 @@ function settle(w: World, f: Company) {
       x.state !== '閉鎖' &&
       allowed(w, f, b) &&
       !w.factions[f.country]?.mergedInto
+    r.remitted = 0
     if (valid && (!l.stopped || l.result !== 0 || r.due)) {
       // Only move cash. Profit, corporate tax and sales were already booked locally.
       const due = (r.due ?? 0) + (l.result > 0 ? 0.5 * l.result : l.result)
       const payment =
-        due > 0 ? Math.min(availableCash(x, l), due) : -Math.min(f.cash, -due)
+        due > 0
+          ? Math.min(availableCash(x, l, p), due)
+          : -Math.min(f.cash + (r.working ?? 0), -due)
       r.due = due - payment
       postCash(x, -payment, l)
-      f.cash += payment
-      f.received += payment
-      f.lastIncome += payment
+      // Service employers already keep a separate operating balance.
+      const buffer = l.employer ? 0 : ((x.payroll ?? 0) * l.units) / 10
+      const net = remitBranch(r, payment, buffer)
+      r.remitted = Math.max(0, Math.min(net, payment))
+      f.cash += net
+      f.received += net
+      f.lastIncome += net
     }
     if (
+      r.defaulted ||
+      r.finance?.missed ||
+      l.operating?.missed ||
       !valid ||
       l.result <= 0 ||
       (l.employer?.arrears ?? x?.arrears) ||
@@ -216,16 +233,22 @@ function settle(w: World, f: Company) {
     )
       r.losses++
     else r.losses = 0
-    if (r.losses >= 12 || !x || p.last !== w.day) {
+    if (r.defaulted || r.losses >= 12 || !x || p.last !== w.day) {
       const proceeds = valid
         ? Math.min(
-            availableCash(x, l),
+            availableCash(x, l, p),
             Math.max(0, r.cost * 0.5 + (r.due ?? 0)),
           )
         : 0
       if (x) postCash(x, -proceeds, l)
-      f.cash += proceeds
-      f.received += proceeds
+      const residual = releaseBranch(
+        w,
+        f.id,
+        r,
+        exitOperator(w, b, r.name, p, l, proceeds),
+      )
+      f.cash += residual
+      f.received += residual
       inheritBranch(p, l)
       surrender(b, p, f.id)
       splitLot(p, f.id, '', l.units)
@@ -236,6 +259,8 @@ function settle(w: World, f: Company) {
       if (
         l.stopped &&
         valid &&
+        !r.finance?.missed &&
+        !l.operating?.missed &&
         !f.defaulted &&
         !f.overdue &&
         x.profit > 0 &&
@@ -244,7 +269,7 @@ function settle(w: World, f: Company) {
       )
         r.losses = 0
       l.stopped = r.losses >= 6
-      refreshCapacity(p)
+      refreshCapacity(p, x)
     }
   }
   if (!f.branches.length) liquidateOrbitalShares(w, f)
@@ -297,8 +322,20 @@ export function closeCompanies(w: World) {
   let market = 0
   for (const f of Object.values(w.factions))
     if (!f.mergedInto) market += Math.max(0, f.accounts?.gdp ?? 0)
+  const monthly = (market * 30) / 365.2425
+  const represented = new Set(
+    live.filter((c) => !c.closed).map((c) => c.country),
+  )
   for (const id in w.bases) {
+    const count = counts[id] ?? 0
+    if (count >= 2) continue
     const b = w.bases[id]
-    if ((counts[id] ?? 0) < 2) enter(w, b, ((market * 30) / 365.2425) * 0.00035)
+    const country = w.factions[b.ownerId]
+    const local = ((country?.accounts?.gdp ?? 0) * 30) / 365.2425
+    const minimum =
+      !represented.has(b.ownerId) && local > 0
+        ? Math.min(monthly * 0.002, local * 0.001)
+        : monthly * (count ? 0.012 : 0.0045)
+    if (enter(w, b, minimum)) represented.add(b.ownerId)
   }
 }
