@@ -24,6 +24,7 @@ export type Tech =
   | 'navigation'
 export type Values = Record<import('../data/values').Axis, number>
 export type Faction = {
+  cycle?: import('./cycle').Cycle
   region?: import('../data/regions').RegionId
   bank?: import('./credit').Bank
   insurance?: import('./insurance').Insurance

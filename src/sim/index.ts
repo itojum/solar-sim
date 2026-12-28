@@ -1,3 +1,4 @@
+import { closeCycles } from './cycle'
 import {orbitalMetrology} from './orbitalIndustry'
 import { planColonies } from './orbitalColony'
 import { advanceOrbitalDepots } from './orbitalDepot'
@@ -231,6 +232,7 @@ function finishDay(w: World, slot: number, cycle: number) {
     creditMonth(w)
     closePlots(w)
     closeCompanies(w)
+    closeCycles(w)
     if (w.companyPriority || w.priority) reviewContracts(w)
     for (const b of baseIndex(w).all)
       if (b.households) redistributeEmptyGroups(b.households, true)
