@@ -212,6 +212,7 @@ export type FactoryProject = {
   standing?: number
 }
 export type Base = {
+  orbitalLink?: import('./orbitalService').OrbitalLink
   operationBatch?: import('./operationBatch').OperationBatch
   // Live view only: frames carry this in place of the whole plant.
   larder?: { kept: number; use: number }

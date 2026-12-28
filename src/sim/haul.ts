@@ -1,3 +1,4 @@
+import { flightSaving } from './orbitalService'
 import { baseIndex } from './baseIndex'
 import { staffingRatio } from './automation'
 import { efficiencyGrade } from '../data/efficiency'
@@ -48,6 +49,7 @@ export function outboundLabor(
 }
 
 export type FreightPlan = {
+  savedFuel?: number
   freighter: Freighter
   returnRoute: Route
   cost: Goods
@@ -434,6 +436,11 @@ export function roundTrip(
       reused: true,
       upkeep: service.factor,
     })
+    const savedFuel =
+      from.orbitalLink && route.from !== route.to
+        ? flightSaving(from, out.fuel)
+        : 0
+    out.fuel -= savedFuel
     service.materialsCr = (out.metal + carried.metal) * price.metal
     usage.maintenanceCr += service.materialsCr
     const flying =
@@ -449,6 +456,7 @@ export function roundTrip(
           )
     return {
       freighter: h,
+      ...(savedFuel ? { savedFuel } : {}),
       cost: combine(out, carried),
       returnRoute: home,
       crewCr,
@@ -530,6 +538,8 @@ export function assignFreighter(ship: Ship, plan: FreightPlan, w: World) {
   }
   const route = ship.route!
   reserveFuel(w, h.refuel)
+  if (plan.savedFuel && port.orbitalLink)
+    port.orbitalLink.freightFuel += plan.savedFuel
   port.dispatchHold = undefined
   ship.engine = h.engine
   ship.dvLeft =

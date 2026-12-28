@@ -1,3 +1,4 @@
+import { beamPower } from './orbitalService'
 import { orbitalRadius, position, systemOf } from '../orbit/kepler'
 import { moons } from '../data/moons'
 import { clamp } from './core'
@@ -230,6 +231,10 @@ export function dispatchGrid(b: Base, day: number) {
   g.fuel = Math.min(b.stock.fuel, combustion / 3.4 + fueled * 0.005)
   const baseload =
     renewable + Math.min(fueled, Math.max(0, g.fuel - combustion / 3.4) / 0.005)
+  if (b.orbitalLink?.crew) {
+    const saving = beamPower(b, g.au, combustion, baseload - renewable)
+    g.fuel = Math.max(0, g.fuel - saving)
+  }
   b.stock.fuel -= g.fuel
   const kelvin = Math.max(0, Math.min(550, 273 + b.weather.temp))
   const ambient = city
