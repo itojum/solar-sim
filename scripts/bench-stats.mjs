@@ -42,6 +42,10 @@ function add(sum, values) {
 
 // Keep the opening balance and repeated reads of a closing out of both means.
 export function closingStats(origin) {
+  // Each demographic closing appends a fresh row. A dormant site can
+  // retain its previous row across multiple world closings.
+  const seen = new WeakSet()
+  const flows = {}
   const sum = totals(),
     recent = []
   let startDay,
@@ -51,6 +55,26 @@ export function closingStats(origin) {
     observe(world) {
       const day = world.day - origin
       if (world.accountsDay !== world.day || day <= endDay) return
+      for (const b of Object.values(world.bases)) {
+        if (b.bodyId !== 'moon' && b.bodyId !== 'mars') continue
+        const row = b.demography?.recent.at(-1)
+        if (!row || seen.has(row)) continue
+        seen.add(row)
+        const f = (flows[b.bodyId] ??= {
+          births: 0,
+          deaths: 0,
+          war: 0,
+          crisis: 0,
+          incoming: 0,
+          outgoing: 0,
+        })
+        f.births += row[0]
+        f.deaths += row[1]
+        f.war += row[2]
+        f.crisis += row[3]
+        f.incoming += row[4]
+        f.outgoing += row[5]
+      }
       const values = closingValues(world)
       startDay ??= day
       endDay = day
@@ -58,6 +82,9 @@ export function closingStats(origin) {
       add(sum, values)
       recent.push({ day, values })
       if (recent.length > 12) recent.shift()
+    },
+    flows() {
+      return structuredClone(flows)
     },
     recent() {
       const window = totals()
@@ -286,6 +313,15 @@ export function statisticsReport(seed, base, head) {
   return [
     '### シード ' + seed + ' の統計（比較元 → 変更後）',
     '金額は兆Cr。表示桁で同じ値は1つだけ表示。食料不足は目標の25%未満の有人拠点数。',
+    ...pairs
+      .filter(([a, b]) => a.flows || b.flows)
+      .map(
+        ([a, b]) =>
+          'Flows ' +
+          a.year +
+          ' ' +
+          JSON.stringify({ base: a.flows, head: b.flows }),
+      ),
     ...pairs
       .filter(([a, b]) => a.orbit || b.orbit)
       .map(

@@ -181,3 +181,26 @@ test('keeps the costs and peak of a retired platform in the orbital comparison',
   assert.equal(row.orbit.outlayCr, 14)
   assert.equal(row.population, 0)
 })
+
+test('counts each reported lunar or martian closing once and freezes samples', () => {
+  const stats = closingStats(0)
+  const recent = [[10, 4, 1, 2, 5, 6]]
+  const bases = { b: { bodyId: 'moon', demography: { recent } } }
+  const close = (day) =>
+    stats.observe({ day, accountsDay: day, bases, factions: {} })
+  close(30)
+  const first = stats.flows()
+  close(60)
+  assert.deepEqual(stats.flows(), first)
+  recent.push([...recent[0]])
+  close(90)
+  assert.equal(first.moon.births, 10)
+  assert.deepEqual(stats.flows().moon, {
+    births: 20,
+    deaths: 8,
+    war: 2,
+    crisis: 4,
+    incoming: 10,
+    outgoing: 12,
+  })
+})
