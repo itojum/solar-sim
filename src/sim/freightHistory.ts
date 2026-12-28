@@ -7,6 +7,7 @@ import {
 } from './freighter'
 
 export type FreightLeg = {
+  relay?: string
   id: string
   name: string
   owner: string
@@ -45,6 +46,7 @@ export function finishLeg(w: World, s: Ship, arrived: boolean) {
       : undefined
   const history = (w.freightHistory ??= [])
   history.push({
+    ...(s.purpose?.includes('積み替え') ? { relay: s.purpose } : {}),
     id: s.id,
     name: s.name,
     owner: s.ownerId,
