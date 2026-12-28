@@ -38,7 +38,12 @@ import {
 } from './sovereignty'
 import { seedFreighters, advanceYards } from './shipyard'
 import { calibrateOpening } from './calibration'
-import { initializeAccounts, productionMonth, closeAccounts } from './accounts'
+import {
+  initializeAccounts,
+  productionMonth,
+  postMonthlySales,
+  closeAccounts,
+} from './accounts'
 import { closeBudget } from './budget'
 import { reviewPolicies, tradeCalendar, withTariffBook } from './tariff'
 import { reviewClosures } from './business'
@@ -229,13 +234,15 @@ function closeMonth(w: World, cycle: number) {
     if (b.orbitalLink?.crew) orbitalMetrology(w,b)
     if (b.plant) captureInputs(b.plant)
   }
-  withTariffBook(w, () => {
-    const orders = commerce(w, cycle)
-    surveyExports(w, orders)
-    buyForExport(w)
+  postMonthlySales(w, () => {
+    withTariffBook(w, () => {
+      const orders = commerce(w, cycle)
+      surveyExports(w, orders)
+      buyForExport(w)
+    })
+    updateBilateralTrade(w)
+    closeAccounts(w)
   })
-  updateBilateralTrade(w)
-  closeAccounts(w)
   closeBudget(w)
   auditBudgets(w)
   creditMonth(w)

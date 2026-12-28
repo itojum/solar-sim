@@ -301,6 +301,63 @@ export function initializeAccounts(w: World) {
   w.tradeRecord ??= { since: w.day, imports: {}, exports: {} }
   for (const b of Object.values(w.bases)) initializePlant(w, b)
 }
+// Only synchronous monthly sales can use the scratch journal. Previously
+// published deals and invoices waiting for closing must remain independent.
+type Journal = { world: World; rows: Deal[]; used: number }
+const journals = new WeakMap<World, Journal>()
+let posting: Journal | undefined
+export function postMonthlySales(w: World, clear: () => void) {
+  const previous = posting
+  const journal = journals.get(w) ?? { world: w, rows: [], used: 0 }
+  journals.delete(w)
+  posting = journal
+  if (w.unposted) w.unposted = w.unposted.slice()
+  try {
+    clear()
+    // All consumers, including origin tracking, have posted their entries.
+    // Leave the tail containing the public receipts out of the next batch.
+    if (!w.unposted?.length) {
+      let n = journal.used
+      let visible = w.deals?.length ?? 0
+      while (n && visible) {
+        const d = journal.rows[--n]
+        if (d.seller !== d.buyer && d.quantity > 0) visible--
+      }
+      journal.rows.length = n
+      journal.used = 0
+      journals.set(w, journal)
+    }
+  } finally {
+    posting = previous
+  }
+}
+
+function receipt(w: World): Deal {
+  const batch = posting?.world === w ? posting : undefined
+  if (batch && batch.used < batch.rows.length) return batch.rows[batch.used++]
+  const row = {
+    origins: undefined,
+    resale: undefined,
+    haulage: undefined,
+    freight: NaN,
+    tariff: NaN,
+    day: 0,
+    from: '',
+    to: '',
+    seller: '',
+    buyer: '',
+    item: 0,
+    quantity: NaN,
+    value: NaN,
+    profit: NaN,
+    goodsCr: NaN,
+    materialsCr: NaN,
+    landedCr: NaN,
+  }
+  if (batch) batch.rows[batch.used++] = row
+  return row
+}
+
 // The public feed is observed between clearings. During one auction the
 // unposted journal already retains every receipt. Trim the feed once instead
 // of moving its 80 entries on each cross-border sale.
@@ -363,27 +420,26 @@ export function bookSale(
     }
   }
   const value = quantity * unitPrice
-  const d = {
-    origins,
-    resale,
-    haulage,
-    freight: Math.min(value, Math.max(0, shipping)),
-    tariff: value ? value * rate : 0,
-    day: w.day,
-    from: from.id,
-    to: to.id,
-    seller,
-    buyer: to.ownerId,
-    item,
-    quantity,
-    value,
-    profit: value - cost,
-    goodsCr,
-    materialsCr,
-    landedCr: to.plant
-      ? quantity * to.plant.price[item]
-      : value + (value && value * rate),
-  }
+  const d = receipt(w)
+  d.origins = origins
+  d.resale = resale
+  d.haulage = haulage
+  d.freight = Math.min(value, Math.max(0, shipping))
+  d.tariff = value ? value * rate : 0
+  d.day = w.day
+  d.from = from.id
+  d.to = to.id
+  d.seller = seller
+  d.buyer = to.ownerId
+  d.item = item
+  d.quantity = quantity
+  d.value = value
+  d.profit = value - cost
+  d.goodsCr = goodsCr
+  d.materialsCr = materialsCr
+  d.landedCr = to.plant
+    ? quantity * to.plant.price[item]
+    : value + d.tariff
   if (quantity > 0) {
     const invoice = value + d.tariff
     if (resale) receiveResale(w, to, item, quantity, invoice)
@@ -448,12 +504,21 @@ function accumulate(
   value: number,
   day: number,
 ) {
-  for (const key of [nation, b.bodyId, b.id]) {
-    const row = (book[key] ??= { count: 0, amount: 0, last: day })
-    row.count++
-    row.amount += value
-    row.last = day
-  }
+  addTotal(book, nation, value, day)
+  addTotal(book, b.bodyId, value, day)
+  addTotal(book, b.id, value, day)
+}
+
+function addTotal(
+  book: Record<string, TradeTotal>,
+  key: string,
+  value: number,
+  day: number,
+) {
+  const row = (book[key] ??= { count: 0, amount: 0, last: day })
+  row.count++
+  row.amount += value
+  row.last = day
 }
 export function productionMonth(w: World, cycle = 1, rehearsal = false) {
   withLoanIndex(() => produce(w, cycle, rehearsal), w)
