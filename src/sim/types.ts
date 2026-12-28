@@ -386,6 +386,8 @@ export type Base = {
   shortages: number
 }
 export type Ship = {
+  connects?: string
+  connection?: import('./transshipment').Connection
   foundingTech?: Record<Tech, number>
   kit?: number
   // Rods for the reactor of a robotic mine
@@ -457,6 +459,7 @@ export type Person = {
   lifespan: number
 }
 export type War = {
+  prewarDamage?: number
   attacker: Id
   defender: Id
   targetId: Id
@@ -484,6 +487,7 @@ export type EventKind =
   | 'diplomacy'
   | 'crisis'
 export type HistoryEvent = {
+  peaceTotals?: { spent: number; paid: number }
   day: number
   kind: EventKind
   actors: Id[]
@@ -522,6 +526,16 @@ export type World = {
   companies?: Record<string, import('./companies').Company>
   nextCompany?: number
   companyDay?: number
+  lastMile?: import('./transshipment').RoadDelivery[]
+  transshipments?: {
+    started: number
+    ships: number
+    roadFirst: number
+    delivered: number
+    lost: number
+    profit: number
+    days: number
+  }
   external?: import('./externalCredit').ExternalCredit
   resale?: import('./resale').ResaleBook
   ground?: import('./ground').GroundState
@@ -575,6 +589,7 @@ export type World = {
   relations: Record<string, number>
   chronicle: HistoryEvent[]
   wars: War[]
+  postwar?: import('./postwar').PeaceTerms[]
   transactions?: {
     day: number
     owner: string

@@ -12,7 +12,7 @@ export const routeKey = (from: Base, to: Base) => from.id + '|' + to.id
 export type Loading = Map<string, Ship[]>
 export function board(loading: Loading, s: Ship) {
   if (s.freighter?.leg !== 'outbound' || !s.trade || s.delivery) return
-  if (s.contract?.loadedDay != null) return
+  if (s.connects || s.contract?.loadedDay != null) return
   if (
     s.contract &&
     !s.freighter.refuel &&
