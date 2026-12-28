@@ -138,6 +138,10 @@ it('keeps slow deliveries outside both stores and settles once upon receipt acro
   expect(load.arrive).toBeGreaterThan(w.day)
   expect(foreign.plant!.stock[item]).toBe(0)
   expect(source.plant!.stock[item] + load.items[0].quantity).toBeCloseTo(100)
+  groundArrivals(w)
+  const waiting = w.ground!.transit
+  groundArrivals(w)
+  expect(w.ground!.transit).toBe(waiting)
   const copy = JSON.parse(JSON.stringify(w)) as typeof w
   for (const world of [w, copy]) {
     world.day = load.arrive
