@@ -113,7 +113,7 @@ type Branches = {
   read: number
   sites: Map<string, Loan[]>
   merchants: Map<string, Loan>
-  cargo: Map<string, Map<string, Loan>>
+  cargo?: Map<string, Map<string, Loan>>
 }
 let branches: Map<Bank, Branches> | undefined
 let payments: ReturnType<typeof paymentPlan> | undefined
@@ -140,7 +140,7 @@ function loanIndex(bank: Bank) {
       read: 0,
       sites: new Map(),
       merchants: new Map(),
-      cargo: new Map(),
+      cargo: undefined,
     }
     branches.set(bank, index)
   }
@@ -152,11 +152,7 @@ function loanIndex(bank: Bank) {
     // Preserve the first matching line, including a zero principal.
     if (loan.merchant !== undefined && !index.merchants.has(loan.base))
       index.merchants.set(loan.base, loan)
-    if (loan.cargo && !loan.pit) {
-      let firms = index.cargo.get(loan.base)
-      if (!firms) index.cargo.set(loan.base, (firms = new Map()))
-      if (!firms.has(loan.name)) firms.set(loan.name, loan)
-    }
+    if (index.cargo) indexCargo(index.cargo, loan)
   }
   return index
 }
@@ -1694,10 +1690,25 @@ export function fundUntilPayment(b: Base, f: Faction) {
   }
 }
 
+// Market clearing uses the merchant index alone. Build the cargo table
+// only on its first lookup, then follow appends in loanIndex.
+function indexCargo(cargo: Map<string, Map<string, Loan>>, loan: Loan) {
+  if (!loan.cargo || loan.pit) return
+  let firms = cargo.get(loan.base)
+  if (!firms) cargo.set(loan.base, (firms = new Map()))
+  if (!firms.has(loan.name)) firms.set(loan.name, loan)
+}
+
 // A small or unindexed loan book includes other ports' contracts.
 function cargoLoan(bank: Bank, b: Base, name: string) {
   const index = loanIndex(bank)
-  if (index) return index.cargo.get(b.id)?.get(name)
+  if (index) {
+    if (!index.cargo) {
+      index.cargo = new Map()
+      for (const loan of bank.book) indexCargo(index.cargo, loan)
+    }
+    return index.cargo.get(b.id)?.get(name)
+  }
   for (const l of bank.book)
     if (l.cargo && !l.pit && l.base === b.id && l.name === name) return l
 }

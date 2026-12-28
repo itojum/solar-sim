@@ -93,7 +93,7 @@ type Add = (name: string, units: number) => void
 export function materialBills(b: Base) {
   const p = b.plant!,
     lots = p.inputLots ?? []
-  const bills: Record<string, number> = {}
+  const bills: Record<string, number> = Object.create(null)
   const weights = upkeepWeights(b)
   let price: number
   const add: Add = (name, units) => {

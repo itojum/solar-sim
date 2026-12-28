@@ -342,6 +342,15 @@ function delay(b: Base, s: Business, r: Retrofit, share: number) {
   return ''
 }
 
+function fullyUpgraded(name: string, x: Equipment) {
+  // Every method group includes automation. Reject the common unfinished
+  // case without enumerating the technology group or allocating a callback.
+  if (x.levels.automation !== maxLevel('automation')) return false
+  for (const t of methodGroups(name))
+    if (t !== 'automation' && x.levels[t] !== maxLevel(t)) return false
+  return true
+}
+
 export function reviewMethods(w: World, b: Base, f: Faction) {
   reviewLocal(b, f)
   if (!f.knowledge || !b.plant || b.status === 'abandoned') return
@@ -369,10 +378,7 @@ export function reviewMethods(w: World, b: Base, f: Faction) {
     const x = (gear[name] ??= fresh(b, f))
     // Fully modern machinery cannot bid for another generation. Retire
     // its quote inputs to bound late-game save size and monthly work.
-    if (
-      !x.trial &&
-      methodGroups(name).every((t) => x.levels[t] === maxLevel(t))
-    ) {
+    if (!x.trial && fullyUpgraded(name, x)) {
       if (b.methodHistory?.[name]) delete b.methodHistory[name]
       x.samples = x.head = 0
       x.offer = undefined

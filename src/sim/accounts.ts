@@ -10,7 +10,7 @@ import {
   housingOutput,
   baseRent,
 } from './housing'
-import { reserveClients, settleClients, inputs } from './clientServices'
+import { reserveMonthlyClients, settleClients, inputs } from './clientServices'
 import { regionalPrice } from './regionalPrice'
 import { prepareInfrastructure, infrastructurePrice } from './infrastructure'
 import { assignPlots } from './subsistence'
@@ -595,7 +595,7 @@ function produce(w: World, cycle: number, rehearsal: boolean) {
   for (const b of active)
     if (!joint.has(b)) settleBasics(b, w.factions[b.ownerId], false)
   const books = active.map((b) =>
-    reserveClients(b, businessDebt(w.factions[b.ownerId].bank, b.id)),
+    reserveMonthlyClients(b, businessDebt(w.factions[b.ownerId].bank, b.id)),
   )
   networkServices(active, w, () => {
     for (const [index, b] of active.entries()) {

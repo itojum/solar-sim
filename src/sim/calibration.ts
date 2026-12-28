@@ -202,10 +202,14 @@ export function calibrateOpening(
     target.serviceMarket = b.serviceMarket
     if (target.serviceMarket)
       for (const key of Object.keys(target.serviceMarket) as Service[]) {
-        // Omit rehearsal clients without deleting a field from a live record.
-        // New orders will append it after the opening balances as before.
-        const { clients: _clients, ...m } = target.serviceMarket[key]
-        target.serviceMarket[key] = m
+        // Opening books put client orders after foreign balances. Reserve
+        // both optional fields in that order for every service.
+        const { clients: _clients, ...balances } = target.serviceMarket[key]
+        const m = (target.serviceMarket[key] = {
+          ...balances,
+          importedTraining: balances.importedTraining,
+          clients: undefined,
+        })
         m.served =
           m.remoteIn =
           m.remoteOut =

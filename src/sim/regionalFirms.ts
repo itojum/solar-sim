@@ -321,7 +321,7 @@ export function reviewRegionalFirms(
   pending: Array<() => void>,
 ) {
   const owner = w.factions[market.ownerId]
-  const bills: Record<string, number> = {}
+  const bills: Record<string, number> = Object.create(null)
   market.repairs = { due: 0, used: 0 }
   market.recoveryDividends = undefined
   market.fundDividends = undefined
