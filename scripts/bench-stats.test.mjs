@@ -1,3 +1,4 @@
+import { deoptCounts } from './deopt.mjs'
 import { allocationRows, summarize } from './profile.mjs'
 import { markets } from './market-stats.mjs'
 import assert from 'node:assert/strict'
@@ -354,4 +355,17 @@ test('reports market and closing samples separately inside the monthly journal',
     ['commerce', 40], ['closeAccounts', 30],
     ['updateBilateralTrade', 20], ['surveyExports', 10],
   ])
+})
+
+test('separates warm-up invalidations from replay bailouts', () => {
+  const log = [
+    '[marking dependent code ABC, reason: dependent prototype chain changed]',
+    '[marking dependent code DEF, reason: dependent field type changed]',
+    'END_REPLAY',
+    '[bailout (kind: deopt-eager, reason: wrong map)]',
+    'END_REPLAY',
+    '[bailout during shutdown]',
+  ].join('\r\n')
+  assert.deepEqual(deoptCounts(log), [[2, 1, 0], [0, 0, 1]])
+  assert.throws(() => deoptCounts('END_REPLAY'))
 })
