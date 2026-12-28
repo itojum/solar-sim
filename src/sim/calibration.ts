@@ -152,7 +152,12 @@ export function calibrateOpening(
     for (let i = 5; i < 40; i++) p.stock[i] = b.plant.stock[i]
     target.dockParts = b.dockParts
     p.openingStock = p.stock.map((n, i) => n + dockHeld(b, i))
-    p.price = b.plant.price
+    // Keep the city's original quote and target rows. Replacing these
+    // after rehearsal invalidates optimized readers of both ledgers.
+    for (let i = 0; i < p.price.length; i++) {
+      p.price[i] = b.plant.price[i]
+      p.target[i] = b.plant.target[i]
+    }
     p.forecast = b.plant.forecast
     p.unitCost = b.plant.unitCost
     p.lastBasicCost = b.plant.lastBasicCost
@@ -160,7 +165,6 @@ export function calibrateOpening(
     p.stockFreight = b.plant.stockFreight
     p.freight = b.plant.freight
     p.embeddedFreight = b.plant.embeddedFreight
-    p.target = b.plant.target
     target.occupations = b.occupations
     target.households = b.households
     // The preceding budget already funded these payments. They are in

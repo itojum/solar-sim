@@ -222,7 +222,8 @@ type Request = {
   cash: number
   nextLot?: Request
   bid: number
-  choices: Quote[]
+  start: number
+  end: number
   next: number
 }
 type Quote = {
@@ -560,15 +561,24 @@ function checkSupply(w: World, supply: Supply, item: number) {
 
 // Short price ladders and small rounds dominate. Insert after equal bids,
 // preserving the same tie order as the stable sort on larger markets.
-function rank<T>(rows: T[], compare: (a: T, b: T) => number) {
-  if (rows.length > 12) {
-    rows.sort(compare)
+function rank<T>(
+  rows: T[],
+  compare: (a: T, b: T) => number,
+  start = 0,
+  end = rows.length,
+) {
+  if (end - start > 12) {
+    if (start === 0 && end === rows.length) rows.sort(compare)
+    else {
+      const sorted = rows.slice(start, end).sort(compare)
+      for (let i = start; i < end; i++) rows[i] = sorted[i - start]
+    }
     return
   }
-  for (let i = 1; i < rows.length; i++) {
+  for (let i = start + 1; i < end; i++) {
     const q = rows[i]
     let j = i
-    while (j > 0 && compare(q, rows[j - 1]) < 0) {
+    while (j > start && compare(q, rows[j - 1]) < 0) {
       rows[j] = rows[j - 1]
       j--
     }
@@ -629,32 +639,36 @@ function allocate(
   w: World,
   item: number,
   orders: Request[],
+  quotes: Quote[],
+  bids: Quote[],
   trade: (q: Quote, supply: Supply, order: Request) => boolean | undefined,
 ) {
-  const bids: Quote[] = []
+  // Each order owns a contiguous range. Keep the cursor relative to its
+  // start because the second and later attempts count as alternate sales.
   for (const o of orders)
-    if (o.choices.length > 1) rank(o.choices, byCost)
+    if (o.end - o.start > 1) rank(quotes, byCost, o.start, o.end)
   // Only orders with unexamined quotes can bid again. Compact the
   // scratch list in place, preserving tie order and the linked lots.
   let active = orders.length
   while (active) {
-    bids.length = 0
+    let count = 0
     let next = 0
     for (let j = 0; j < active; j++) {
       const o = orders[j]
       if (!(o.quantity > 0)) continue
-      while (o.next < o.choices.length) {
-        const q = o.choices[o.next++]
+      while (o.start + o.next < o.end) {
+        const q = quotes[o.start + o.next++]
         if (q.supply.quantity > 0) {
-          bids.push(q)
-          if (o.next < o.choices.length) orders[next++] = o
+          bids[count++] = q
+          if (o.start + o.next < o.end) orders[next++] = o
           break
         }
       }
     }
     active = next
-    if (bids.length > 1) rank(bids, byReturn)
-    for (const q of bids) {
+    if (count > 1) rank(bids, byReturn, 0, count)
+    for (let k = 0; k < count; k++) {
+      const q = bids[k]
       // A clearance may span several origins and destinations. No city
       // inspects the losing countries or rebuilds their price ladders.
       if (!(q.supply.quantity > 0)) continue
@@ -725,13 +739,14 @@ function prepareLots(w: World, trading: Region[], i: number, demand: number) {
           bid: 0,
           nextLot: undefined,
           fundsAt: -1,
-          cash: 0,
-          choices: [],
+          cash: NaN, // valid only after fundsAt matches the settlement
+          start: 0,
+          end: 0,
           next: 0,
         })
         order.budget = share < 1 ? share * left * bid : Infinity
         order.left = left
-        order.quantity = order.choices.length = order.next = 0
+        order.quantity = order.start = order.end = order.next = 0
         order.resale = depot.resale?.get(i)
         order.bid = bid
         order.nextLot = undefined
@@ -869,13 +884,6 @@ export function groundMarket(
     if (!region.sites.length) continue
     region.sites.sort((a, b) => stable(a.b.id, b.b.id))
     if (region.sites.length > 1) capOrders(region, requested)
-    for (const site of region.sites) {
-      let total = 0
-      for (let i = 0; i < products.length; i++)
-        total += site.flow.ordered[i] * site.bids[i]
-      const cash = site.eligible ? approvedRoom(w, site.b) : 0
-      site.share = total > cash ? cash / total : 1
-    }
     regions.push(region)
     const body = region.sites[0].b.bodyId
     const list = bodies.get(body)
@@ -901,8 +909,14 @@ export function groundMarket(
     for (const region of book) {
       trading.push(region)
       for (const depot of region.sites) {
-        for (let i = 0; i < products.length; i++)
-          if (depot.flow.ordered[i] > 0) demand[i] = 1
+        let total = 0
+        for (let i = 0; i < products.length; i++) {
+          const amount = depot.flow.ordered[i]
+          if (amount > 0) demand[i] = 1
+          total += amount * depot.bids[i]
+        }
+        const cash = depot.eligible ? approvedRoom(w, depot.b) : 0
+        depot.share = total > cash ? cash / total : 1
         if (depot.available || region.sites.length > 1)
           depot.processing = processingValue(depot.b)
       }
@@ -921,6 +935,7 @@ export function groundMarket(
   // Contract quotes are consumed immediately. Spot quotes live until
   // allocate finishes for this item on this body, never across auctions.
   const quotes: Quote[] = []
+  const bids: Quote[] = []
   let contractQuote: Quote | undefined
   for (let i = 0; i < products.length; i++) {
     const mass = products[i].mass
@@ -1199,6 +1214,7 @@ export function groundMarket(
         for (let j = 0; j < orders.length; j++) {
           const order = orders[j]
           if (separate && !shipping && !canBid(order, i)) continue
+          order.start = count
           for (let k = 0; k < sellers.length; k++) {
             const seller = sellers[k]
             if (seller.ask >= order.bid) break
@@ -1209,17 +1225,16 @@ export function groundMarket(
             )
               continue
             const q = quote(w, seller, order, i, quotes[count])
-            if (q) {
-              quotes[count++] = q
-              order.choices.push(q)
-            }
+            if (q) quotes[count++] = q
           }
+          order.end = count
         }
         if (shipping)
           for (const order of orders) {
-            if (!order.choices.length || order.resale) continue
+            if (order.start === order.end || order.resale) continue
             let ceiling = Infinity
-            for (const q of order.choices) ceiling = Math.min(ceiling, q.landed)
+            for (let k = order.start; k < order.end; k++)
+              ceiling = Math.min(ceiling, quotes[k].landed)
             for (
               let port: Request | undefined = order;
               port;
@@ -1232,9 +1247,9 @@ export function groundMarket(
           }
         if (separate && shipping)
           for (const order of orders)
-            if (order.choices.length && !canBid(order, i))
-              order.choices.length = 0
-        allocate(w, i, orders, trade)
+            if (order.start < order.end && !canBid(order, i))
+              order.end = order.start
+        allocate(w, i, orders, quotes, bids, trade)
       }
     for (let r = 0; r < regions.length; r++) {
       const region = regions[r]
