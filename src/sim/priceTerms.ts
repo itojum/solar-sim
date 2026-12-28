@@ -11,11 +11,17 @@ export function renewPrices(f: Faction, unemployment: number) {
   const last = previous?.cpi ?? cpi
   const average = last + (cpi - last) / 6
   const inflation = (Math.log(average / last) * YEAR) / 30
-  const target = Math.log1p(0.018)
+  const target = Math.log1p(0.03)
   const slack = Math.max(0, unemployment - 0.04)
   const adjustment = Math.max(
     -0.06,
-    Math.min(0.08, target + 0.7 * (target - inflation) - 0.1 * slack),
+    Math.min(
+      0.08,
+      target +
+        0.7 * (target - inflation) -
+        0.1 * slack -
+        0.1 * Math.max(0, unemployment - 0.2),
+    ),
   )
   f.priceTerms = {
     index: index * Math.exp((adjustment * 30) / YEAR),
