@@ -1,3 +1,5 @@
+import { berths } from './lines'
+import { dockShortage } from './dockParts'
 import { checkVoyages } from './voyage'
 import { paymentPlan } from './paymentPlan'
 import { board } from './carrier'
@@ -8,7 +10,7 @@ import { createWorld, relationKey, step } from './index'
 import { sails, urgent } from './carrier'
 import { commerce, settleContract, settleParcels } from './commerce'
 import { found } from './economy'
-import { loadRatio } from './freighter'
+import { loadRatio, productSize } from './freighter'
 import type { Port } from './portQuotes'
 import { products, retention } from './products'
 import { layOutWorld } from './shapes'
@@ -258,4 +260,49 @@ it('refunds both buyers if the ship is lost before the first port', () => {
     expect(w.agreements!['b0|' + b.id + '|21'].inTransit).toBe(0)
     expect(b.merchants).toBeCloseTo(before[i] + prepaid[i])
   }
+})
+
+it('adds scarce dock parts to a loading ship once both ports are full', () => {
+  const { w, a, b } = market([21], 30)
+  commerce(w)
+  expect(Object.keys(w.ships)).toHaveLength(1)
+  const ship = Object.values(w.ships)[0]
+  const h = ship.freighter!
+  const initialMass = h.mass
+  b.facilities[5] = { type: '造船所', level: 1 }
+  for (const port of [a, b]) port.handling = { day: w.day, count: berths(port) }
+  for (const i of [34, 36, 28]) {
+    a.plant.stock[i] = 11000
+    a.plant.target[i] = 10000
+    a.plant.price[i] = a.plant.unitCost![i] = 10
+    b.plant.target[i] = 200
+    b.plant.stock[i] = 0
+    b.plant.price[i] = 200
+  }
+  const damaged = structuredClone(w)
+  damaged.bases[b.id].damage = 0.7
+  commerce(damaged)
+  expect(damaged.ships[ship.id].parcels?.length ?? 0).toBe(0)
+  const full = structuredClone(w)
+  const packed = full.ships[ship.id].freighter!
+  packed.mass = packed.maxMass
+  commerce(full)
+  expect(Object.keys(full.ships)).toHaveLength(1)
+  expect(full.ships[ship.id].parcels?.length ?? 0).toBe(0)
+  commerce(w)
+  expect(Object.keys(w.ships)).toHaveLength(1)
+  expect(ship.parcels?.map((p) => p.contract.item)).toEqual([34, 36])
+  expect(h.mass).toBeGreaterThan(initialMass)
+  expect(loadRatio(h, h)).toBeLessThanOrEqual(1)
+  for (const { contract: c } of ship.parcels!) {
+    expect(c.quantity).toBeLessThanOrEqual(dockShortage(b, c.item))
+    expect(loadRatio(productSize(c.item, c.quantity), h)).toBeLessThanOrEqual(
+      0.1000001,
+    )
+    expect(c.cost).toBeLessThan(c.unitPrice * c.quantity)
+    expect(a.plant.stock[c.item] + c.quantity).toBeCloseTo(11000)
+  }
+  for (const port of [a, b]) expect(port.handling?.count).toBe(berths(port))
+  commerce(w)
+  expect(ship.parcels).toHaveLength(2)
 })

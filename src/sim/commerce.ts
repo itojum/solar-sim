@@ -159,6 +159,7 @@ type Waiting = {
   days: number
 }
 type Offer = {
+  dockParcel?: boolean
   dockBid?: number
   // A competing ground quote, inclusive of delivery, quality and customs.
   maxLanded?: number
@@ -372,8 +373,7 @@ function clearMarket(
     const key = lineKey(from, to, item)
     if (
       (attempted.has(key) && !sailing) ||
-      available(from) <= 0 ||
-      available(to) <= 0
+      (!offer.dockParcel && (available(from) <= 0 || available(to) <= 0))
     )
       return false
     // The short-haul comparison has stricter price and arrival conditions.
@@ -395,7 +395,8 @@ function clearMarket(
     const prior = agreement(w, from, to, item)?.deposit ?? 0
     const result =
       joinVoyage(w, offer, pending, budget, loading) ||
-      shipOrder(w, offer, pending, budget, loading, sailing, hullsDue)
+      (!offer.dockParcel &&
+        shipOrder(w, offer, pending, budget, loading, sailing, hullsDue))
     if (result && 'filled' in result) {
       const waiting = quays.get(route)
       const cargo = { offer, line, ...result }
@@ -404,7 +405,7 @@ function clearMarket(
       return true
     }
     if (!result) {
-      if (!from.parked?.length)
+      if (!offer.dockParcel && !from.parked?.length)
         asked.set(from.id, (asked.get(from.id) ?? 0) + 1)
       return false
     }
@@ -428,8 +429,10 @@ function clearMarket(
           (1 + tariff(w, from.ownerId, to.ownerId, item)),
       )
     expect(to.id, item, result.quantity)
-    reserveHandling(w, from)
-    reserveHandling(w, to)
+    if (!offer.dockParcel) {
+      reserveHandling(w, from)
+      reserveHandling(w, to)
+    }
     return true
   }
   // Schedule established routes before offering spare capacity on the spot market.
@@ -759,6 +762,59 @@ function clearMarket(
         if (!send(offer, line, true) && line) defer(w, line)
     } else for (const { line } of cargoes) if (line) postpone(w, line)
   }
+  // Full ports disappeared from the seller and buyer lists before ranking.
+  // Reuse only actual departures, including those opened by waiting cargo.
+  // Loading also indexes recent ships by origin alone, so skip those entries.
+  for (const [key, ships] of loading) {
+    const first = ships[0]
+    if (key === first.originId || !first.targetId || !first.originId) continue
+    const to = w.bases[first.targetId]
+    const wait = to?.plant?.dockWait
+    if (!wait || !open(to)) continue
+    const from = w.bases[first.originId]
+    if (
+      !from ||
+      !open(from) ||
+      (!exhausted(to) && handlingRoom(w, from) > 0) ||
+      !berths(from) ||
+      !berths(to) ||
+      !canExport(w, from)
+    )
+      continue
+    for (let item = 34; item <= 36; item++) {
+      if (
+        wait[item] === undefined ||
+        w.lines?.[lineKey(from, to, item)] ||
+        agreement(w, from, to, item)
+      )
+        continue
+      const pending = incoming.get(to.id)?.[item] ?? 0
+      const quantity = Math.min(
+        dockGap(to, item, pending),
+        shortage(to, item, pending),
+      )
+      if (!(quantity > 0) || !(shippingStock(w, from, item) > 0)) continue
+      const local = bidPrice(to, item)
+      const cap = dockCeiling(w, to, item, pending, local)
+      const ask = askPrice(from, item)
+      if (!(ask < cap)) continue
+      const gross = 1 + tariff(w, from.ownerId, to.ownerId, item)
+      const bid =
+        cap > local
+          ? deliveredBid(w, from, to, item, ask, local, cap, gross)
+          : local
+      if (!(matchGrade(from, to, item, bid) > ask * gross)) continue
+      send({
+        from,
+        to,
+        item,
+        quantity,
+        score: 0,
+        dockParcel: true,
+        dockBid: bid > local ? bid : undefined,
+      })
+    }
+  }
   return locked
 }
 
@@ -830,6 +886,7 @@ function lot(
     most,
   )
   if (!(want > 0)) return 0
+  if (order.dockParcel && !order.dockBid) return Math.min(want, order.quantity)
   if (order.dockBid)
     return Math.min(
       want,
@@ -858,6 +915,7 @@ function joinVoyage(
   const { from, to, item } = order
   const f = w.factions[from.ownerId]
   for (const ship of loading.get(routeKey(from, to)) ?? []) {
+    if (order.dockParcel && (ship.parcels?.length ?? 0) >= 3) continue
     if (ship.parcels?.some((p) => p.stop)) continue
     const h = ship.freighter!,
       r = ship.route!
@@ -868,6 +926,8 @@ function joinVoyage(
     // whole lot when only part fits. The unfilled balance remains demand.
     // Consumer staples can replace domestic output but still ship whole.
     const divisible = (item >= 5 && item <= 26) || (item >= 33 && item <= 36)
+    if (order.dockParcel)
+      quantity = Math.min(quantity, 0.1 * maxQuantity(f, item, h))
     if (!order.resale && divisible) {
       const free = maxQuantity(f, item, {
         maxMass: h.maxMass - h.mass,
