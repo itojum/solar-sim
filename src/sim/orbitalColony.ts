@@ -19,6 +19,7 @@ export type ColonyBook = {
   trials?: number
   labFees?: number
   trialNet?: number
+  construction?: number
   since: number
   modules: number
   residents: number
@@ -45,11 +46,16 @@ function customer(p: Base) {
   const x = p.businesses?.太陽光パネル群
   return x?.state === '稼働' && !x.arrears && x.reserves > 0 ? x : undefined
 }
-function forecast(p: Base) {
+// The buyer retains at least 35% of fuel savings. Competitive bids
+// limit the price to operating costs plus a margin and capital recovery.
+function tariff(p: Base, saved: number, run: number, recovery: number) {
+  return Math.min(saved * price(p, 4) * 0.65, run * 1.3 + recovery)
+}
+function forecast(p: Base, recovery = 0) {
   if (!p.grid || !p.plant || !customer(p)) return 0
   // Estimate one module conservatively at steady thermal efficiency.
   const saved = Math.min(p.grid.fuel, Math.min(1.4, 1 / p.grid.au ** 2)) * 30
-  return saved * price(p, 4) * 0.65
+  return tariff(p, saved, monthly(p, complement), recovery)
 }
 function monthly(p: Base, people: number) {
   return (
@@ -103,13 +109,13 @@ export function planColonies(w: World) {
     if (!site) continue
     const key = p.ownerId + '/' + site.system
     if (occupied.has(key)) continue
-    const income = forecast(p)
-    if (!income) continue
+    if (!forecast(p)) continue
     const kit = { ...empty(), metal: 102, energy: 4 }
     const delivery = orbitalDelivery(w, p, p.bodyId, kit)
     if (!delivery) continue
     const cost = value(p, kit) + value(p, delivery.cost)
     const run = monthly(p, complement)
+    const income = forecast(p, cost / 60)
     const net = income - run - cost / 60
     if (
       !(net > 0) ||
@@ -130,6 +136,7 @@ export function planColonies(w: World) {
     if (!d) continue
     d.colony = {
       since: w.day,
+      construction: cash - budget.reserves,
       modules: 0,
       residents: 0,
       peak: 0,
@@ -168,9 +175,10 @@ function operate(w: World, d: OrbitalDepot) {
   const link = p.orbitalLink
   const delta = link ? Math.max(0, link.gridFuel - a.metered) : 0
   if (link) a.metered = link.gridFuel
-  // The utility keeps 35% of avoided fuel cost. No payment for a quote.
+  const recovery = w.day - a.since <= 60 * 30 ? (a.construction ?? 0) / 60 : 0
+  const run = active ? monthly(p, old) : 0
   const fee = buyer
-    ? Math.min(buyer.reserves * 0.1, 0.65 * delta * price(p, 4))
+    ? Math.min(buyer.reserves * 0.1, tariff(p, delta, run, recovery))
     : 0
   if (buyer && fee > 0) {
     distributeOrbit(w, d, fee, buyer)
@@ -179,7 +187,7 @@ function operate(w: World, d: OrbitalDepot) {
     a.sales += fee
   }
 
-  a.lastMargin = active ? fee + (a.trialNet ?? 0) - monthly(p, old) : 0
+  a.lastMargin = active ? fee + (a.trialNet ?? 0) - run - recovery : 0
   a.trialNet = 0
   a.surplus = old && a.lastMargin > 0 ? a.surplus + a.lastMargin : 0
   const viable =
