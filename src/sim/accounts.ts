@@ -371,6 +371,16 @@ export function bookSale(
       ? value
       : postExport(from, item, unitPrice, quantity)
     const out = merchantFlow(from)
+    // Only the successful inter-body leg can fund a freight management
+    // commission. The carrier's shared leg has its own existing settlement.
+    if (from.bodyId !== to.bodyId && from.ownerId === seller && !resale) {
+      const net = Math.min(
+        d.freight - (haulage?.amount ?? 0),
+        proceeds,
+        d.profit,
+      )
+      if (net > 0) out.spaceFee = (out.spaceFee ?? 0) + net * 0.05
+    }
     out.exports += value
     out.sales += proceeds
   }

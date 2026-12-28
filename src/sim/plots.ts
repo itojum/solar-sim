@@ -1,3 +1,4 @@
+import { trackEntry } from './entry'
 import { factoryItems, firstPlant, facilityName } from './factories'
 import type { Base, Business, World } from './types'
 
@@ -130,6 +131,7 @@ export function closePlots(w: World) {
           ? p.streak + 1
           : 0
       allocate(p, b, x)
+      if (p.streak || p.track) trackEntry(p, w.day)
     }
   }
   for (const id in w.factions) {

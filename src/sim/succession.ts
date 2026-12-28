@@ -1,3 +1,4 @@
+import { postCash, cooperativeOwner } from './branchCash'
 import { allowed, note, type Company } from './companies'
 import { companyBudget, branchLimit } from './companyCapital'
 import type { World } from './types'
@@ -71,7 +72,11 @@ export function succeed(w: World, target: Company, buyer: Company) {
   buyer.cash -= price
   buyer.invested += price
   buyer.purchases++
-  origin.reserves += price + target.cash
+  postCash(
+    origin,
+    price + target.cash,
+    cooperativeOwner(home.plots?.[target.specialty]),
+  )
   target.distributed = (target.distributed ?? 0) + price + target.cash
   target.cash = 0
   target.branches = []

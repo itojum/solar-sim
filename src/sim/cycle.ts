@@ -25,10 +25,10 @@ export function observeCycle(c: Cycle, real: number) {
   if (c.flows.length < 12) return
   if (c.flows.length > 12) c.flows.shift()
   const mean = c.flows.reduce((a, b) => a + b, 0) / 12
-  const peak = c.level ? c.peak : Math.max(mean, ...c.averages)
+  const peak = Math.max(mean, ...c.averages)
   c.averages.push(mean)
   if (c.averages.length > 60) c.averages.shift()
-  if (c.level && mean >= peak) {
+  if (c.level && mean >= c.peak) {
     c.level = 0
     c.peak = 0
     return '景気回復'
@@ -36,13 +36,13 @@ export function observeCycle(c: Cycle, real: number) {
   if (peak <= 0) return
   if (mean <= peak * 0.7 && c.level !== 2) {
     c.level = 2
-    c.peak = peak
+    c.peak = Math.max(c.peak, peak)
     c.collapses++
     return '経済崩壊'
   }
   if (mean <= peak * 0.9 && !c.level) {
     c.level = 1
-    c.peak = peak
+    c.peak = Math.max(c.peak, peak)
     c.recessions++
     return '不況'
   }
