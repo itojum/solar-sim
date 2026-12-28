@@ -6,6 +6,7 @@ import test from 'node:test'
 import {
   closingStats,
   snapshot,
+  statisticsRecord,
   statisticsReport,
   profileReport,
 } from './bench-stats.mjs'
@@ -484,4 +485,25 @@ test('CPU period differences use the change since the preceding observation', ()
   )
   assert.ok(report.includes('| 20 | 10.00 | 11.00 | 10.00% | 10.00% |'))
   assert.ok(report.includes('| 40 | 30.00 | 26.00 | -13.33% | -25.00% |'))
+})
+
+test('exports paired headline microseconds independently of annual samples', () => {
+  const base = [{ year: 200, cpuUs: 199999999 }]
+  const head = [{ year: 200, cpuUs: 189999999 }]
+  const pairs = [
+    [{ samples: base, cpuUs: 200000001 }, { samples: head, cpuUs: 190000002 }],
+    [{ samples: [], cpuUs: 200000003 }, { samples: [], cpuUs: 190000001 }],
+  ]
+  assert.deepEqual(statisticsRecord({ seed: 0, pairs }, 73050), {
+    seed: 0,
+    base,
+    head,
+    timing: {
+      days: 73050,
+      rounds: [
+        { baseUs: 200000001, headUs: 190000002 },
+        { baseUs: 200000003, headUs: 190000001 },
+      ],
+    },
+  })
 })

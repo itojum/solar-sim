@@ -492,3 +492,17 @@ export function profileReport(seed, base, head) {
   }
   return lines.join('\n')
 }
+
+// The last annual snapshot precedes the end of the timed run by one day.
+// Keep unrounded paired totals for combining independent seed jobs.
+export function statisticsRecord({ seed, pairs }, days) {
+  return {
+    seed,
+    base: pairs[0][0].samples,
+    head: pairs[0][1].samples,
+    timing: {
+      days,
+      rounds: pairs.map(([a, b]) => ({ baseUs: a.cpuUs, headUs: b.cpuUs })),
+    },
+  }
+}
