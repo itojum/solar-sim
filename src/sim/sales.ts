@@ -1,3 +1,4 @@
+import { numericRow } from './numericRows'
 import {
   workshop,
   loadOwners,
@@ -28,7 +29,7 @@ export type EnterpriseStock = {
   transit?: number[]
   transitValue?: number[]
 }
-const row = () => Array<number>(40).fill(0)
+const row = () => numericRow(40)
 
 // Goods leave the port with the ship but are paid for at the other end.
 export function consign(b: Base, i: number, quantity: number) {

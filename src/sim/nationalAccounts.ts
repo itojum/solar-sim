@@ -1,3 +1,4 @@
+import { numericRow } from './numericRows'
 import { workplaces } from './workplaces'
 import {
   serviceIndustry as group,
@@ -13,7 +14,7 @@ import { consumerIndex } from './cpi'
 import { facilityName } from './factories'
 import type { realPrices } from './chain'
 import type { World } from './types'
-const zeros = () => Array<number>(12).fill(0)
+const zeros = () => numericRow(12)
 const annual = YEAR / 30
 export function industrySnapshot(w: World) {
   const result = zeros()

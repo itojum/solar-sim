@@ -1,3 +1,4 @@
+import type { Service } from './services'
 import { groundArrivals } from './ground'
 import { dockHeld } from './dockParts'
 import { operateFacilities } from './facilities'
@@ -200,8 +201,11 @@ export function calibrateOpening(
       }
     target.serviceMarket = b.serviceMarket
     if (target.serviceMarket)
-      for (const m of Object.values(target.serviceMarket)) {
-        delete m.clients
+      for (const key of Object.keys(target.serviceMarket) as Service[]) {
+        // Omit rehearsal clients without deleting a field from a live record.
+        // New orders will append it after the opening balances as before.
+        const { clients: _clients, ...m } = target.serviceMarket[key]
+        target.serviceMarket[key] = m
         m.served =
           m.remoteIn =
           m.remoteOut =

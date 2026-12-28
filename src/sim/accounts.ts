@@ -1,3 +1,4 @@
+import { numericRow } from './numericRows'
 import { closeOrbitOrders } from './orbitalOperator'
 import { beginContracts } from './contractWork'
 import { researchLandscape } from './serviceMethods'
@@ -219,7 +220,7 @@ export type Deal = {
   materialsCr?: number
   landedCr?: number
 }
-const line = (): number[] => Array(products.length).fill(0)
+const line = (): number[] => numericRow(products.length)
 const blank = (): Accounts => ({
   residents: 0,
   services: 0,

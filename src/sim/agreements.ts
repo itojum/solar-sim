@@ -1,3 +1,4 @@
+import { clearRow, numericRow } from './numericRows'
 import type { Base, Ship, World } from './types'
 import { tariff } from './tariff'
 import {
@@ -319,7 +320,10 @@ export function dueAgreements(w: World) {
 
 // Reserve buyer credit for one future lot without booking output or a sale.
 export function ordersByPort(w: World, locked = new Map<string, number>()) {
-  for (const id in w.bases) w.bases[id].supplyOrders?.fill(0)
+  for (const id in w.bases) {
+    const row = w.bases[id].supplyOrders
+    if (row) clearRow(row)
+  }
   if (!w.agreements) return
   for (const { key, agreement: a } of entries(w.agreements)) {
     if (a.state === '終了') continue
@@ -350,7 +354,7 @@ export function ordersByPort(w: World, locked = new Map<string, number>()) {
     if (a.misses > 1 || from.blockade || to.blockade || a.reprice) continue
     const demand = lineDemand(to, a.item)
     if (!demand) continue
-    const orders = (from.supplyOrders ??= Array(40).fill(0))
+    const orders = (from.supplyOrders ??= numericRow(40))
     orders[a.item] += Math.min(demand, (a.quantity * 30) / a.interval)
   }
 }

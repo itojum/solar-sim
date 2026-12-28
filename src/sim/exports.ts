@@ -1,3 +1,4 @@
+import { clearRow, numericRow } from './numericRows'
 import { OrderBook, type PortOrders } from './orderBook'
 import { shortlist, marketLimit } from './shortlist'
 import { surveyProcessing } from './processing'
@@ -53,15 +54,18 @@ export function exportStore(b: { plant?: Port['plant'] }, i: number) {
 
 // Banks lend against these invoices until the ships arrive.
 function countAfloat(w: World) {
-  for (const id in w.bases) w.bases[id].plant?.afloat?.fill(0)
+  for (const id in w.bases) {
+    const row = w.bases[id].plant?.afloat
+    if (row) clearRow(row)
+  }
   const count = (port: string, item: number, value: number) => {
     const p = w.bases[port]?.plant
-    if (p) (p.afloat ??= Array<number>(40).fill(0))[item] += value
+    if (p) (p.afloat ??= numericRow(40))[item] += value
   }
   const incoming = new Map<string, number[]>()
   function expect(port: string, item: number, n: number) {
     let loads = incoming.get(port)
-    if (!loads) incoming.set(port, (loads = Array(40).fill(0)))
+    if (!loads) incoming.set(port, (loads = numericRow(40)))
     loads[item] += n
   }
   for (const id in w.ships) {
@@ -179,9 +183,9 @@ export function surveyExports(w: World, book = new OrderBook()) {
               diggingAt(from, i),
         p.available?.[i] ?? 0,
       )
-      const orders = (p.inquiries ??= Array<number>(40).fill(0))
+      const orders = (p.inquiries ??= numericRow(40))
       orders[i] = clamp(1.5 * rated - (from.supplyOrders?.[i] ?? 0), gap)
-      ;(p.netback ??= Array<number>(40).fill(0))[i] = best
+      ;(p.netback ??= numericRow(40))[i] = best
       for (const { buyer } of sales) buyer.rivals += rated
       miners.push({ from, name, rated, sales })
     }

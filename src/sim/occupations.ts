@@ -1,3 +1,4 @@
+import { clearRow } from './numericRows'
 import { workplaces } from './workplaces'
 import { specialistShare } from './employment'
 import type { Base, World } from './types'
@@ -200,10 +201,10 @@ export function closeOccupations(b: Base) {
     o.primary = 0.3
   }
   const previous = o.employed.slice()
-  o.employed.fill(0)
-  o.vacancies.fill(0)
-  o.wages.fill(0)
-  o.mismatch.fill(0)
+  clearRow(o.employed)
+  clearRow(o.vacancies)
+  clearRow(o.wages)
+  clearRow(o.mismatch)
   o.education = generalEducation(b)
   let wage = 0
   const fill = (i: number, n: number) => {

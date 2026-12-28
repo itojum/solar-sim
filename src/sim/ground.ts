@@ -1,3 +1,4 @@
+import { numericRow } from './numericRows'
 import { externalOffer, financeDelivery } from './externalCredit'
 import { exportLimit } from './exportFunds'
 import { importRoom, fundImport, hold, release } from './importFunds'
@@ -76,7 +77,7 @@ export type GroundState = {
   transit: GroundLoad[]
 }
 
-const row = () => Array<number>(products.length).fill(0)
+const row = () => numericRow(products.length)
 function flow(): GroundFlow {
   return {
     ordered: row(),
