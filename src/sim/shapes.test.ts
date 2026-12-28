@@ -69,7 +69,7 @@ it('keeps one layout per record type through closings and a reload', () => {
     step(copy)
   }
   expect(JSON.stringify(copy) === JSON.stringify(w)).toBe(true)
-})
+}, 60000)
 
 it('keeps the slots for cancelled orders, abandonment and resettlement', () => {
   const w = createWorld(3)

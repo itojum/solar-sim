@@ -97,7 +97,7 @@ export function calibrateOpening(w: World, coldStep?: (w: World) => void) {
       }
     }
     updateMarkets(sim)
-    productionMonth(sim)
+    productionMonth(sim, 1, true)
     for (const b of sites) if (b.plant) captureInputs(b.plant)
     commerce(sim)
     closeAccounts(sim)
@@ -158,6 +158,13 @@ export function calibrateOpening(w: World, coldStep?: (w: World) => void) {
     p.target = b.plant.target
     target.occupations = b.occupations
     target.households = b.households
+    // The preceding budget already funded these payments. They are in
+    // transit until the first household close, not current tax receipts.
+    target.publicPay = b.publicPay
+    target.transfer = b.transfer
+    target.pension = b.pension
+    if (target.demography)
+      target.demography.pensionSupport = b.demography?.pensionSupport
     if (b.housing)
       target.housing = { ...b.housing, cash: 0, imputed: 0, units: 0 }
     target.labor = b.labor
@@ -210,6 +217,7 @@ export function calibrateOpening(w: World, coldStep?: (w: World) => void) {
         x.hired =
         x.departures =
           0
+      if (x.revenue && x.state !== '閉鎖') x.openingSales = x.revenue
       x.revenue = x.cost = x.subsidy = x.tax = 0
       x.closedDay = undefined
       // The backcast has no banks or investors. Firms still in business open

@@ -32,11 +32,19 @@ it.each([1, 2026, 0x7fffffff])(
         exports: 0,
       })
     }
+    const shops = Object.values(w.bases).flatMap((b) =>
+      Object.values(b.businesses ?? {}),
+    )
+    expect(shops.some((x) => x.openingSales && !x.revenue)).toBe(true)
+    expect(Object.values(w.bases).some((b) => b.publicPay)).toBe(true)
     expect(w.deals ?? []).toHaveLength(0)
     expect(w.unposted ?? []).toHaveLength(0)
     for (let day = 0; day < 30; day++) step(w)
+    for (const b of Object.values(w.bases))
+      for (const x of Object.values(b.businesses ?? {}))
+        expect(x.openingSales).toBeUndefined()
     const ratio = w.bodyAccounts!.earth.gdp / opening.body.earth
-    expect(ratio).toBeGreaterThan(0.8)
+    expect(ratio).toBeGreaterThan(0.9)
     expect(ratio).toBeLessThan(1.25)
     for (let day = 0; day < 60; day++) step(w)
     expect(w.usdPerCr).toBe(rate)

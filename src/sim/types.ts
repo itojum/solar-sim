@@ -24,6 +24,7 @@ export type Tech =
   | 'navigation'
 export type Values = Record<import('../data/values').Axis, number>
 export type Faction = {
+  cycle?: import('./cycle').Cycle
   region?: import('../data/regions').RegionId
   bank?: import('./credit').Bank
   insurance?: import('./insurance').Insurance
@@ -109,6 +110,8 @@ export type RecoveryShare = {
   amount: number
 }
 export type Business = {
+  // Agreed full-shift rate retained across temporary service work sharing.
+  serviceOffer?: number
   clientCost?: number
   serviceCoverage?: number
   recoveryShares?: RecoveryShare[]
@@ -120,6 +123,7 @@ export type Business = {
   capitalBase?: number
   originalBase?: number
   earningsTrend?: number
+  openingSales?: number
   turnoverTrend?: number
   // Physical units per closing, kept with the equipment during a shutdown.
   recentOutput?: number

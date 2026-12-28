@@ -8,6 +8,7 @@ import type { Base, World, Ship } from './types'
 // Exclusive highest qualification. A skilled worker can also take a general job.
 // Researchers and university teachers compete for the same scientist pool.
 export type Academy = {
+  archive?: Record<string, number>
   force: number
   skilled: number
   engineers: number

@@ -1,3 +1,4 @@
+import { retainContract } from './contractWork'
 import {
   type Landscape,
   learnProcedures,
@@ -14,7 +15,7 @@ import { staffingRatio } from './automation'
 import { medicalEfficiency } from './healthTech'
 import { methodAutomation, retrofitRate } from './methods'
 import { insuredShare } from './insurance'
-import { settleCash } from './business'
+import { payServiceEmployers, serviceStaff } from './servicePlots'
 import { consumerIndex } from './cpi'
 import { marketAccess } from './tradeAccess'
 import type { Base, World } from './types'
@@ -344,11 +345,7 @@ function allocate(b: Base) {
     const { output } = serviceWork(b, name, b.labor.reference, x?.hours ?? 40)
     m.capacity =
       x && x.state !== '閉鎖'
-        ? (Math.min(x.workers ?? 0, x.trainedLimit ?? Infinity) *
-            (1 - (x.strike ?? 0)) *
-            output *
-            (1 - b.damage)) /
-          m.price
+        ? (serviceStaff(b, name, x) * output * (1 - b.damage)) / m.price
         : 0
     // The treasury guarantees basic appointments first. Bill only care delivered.
     if (
@@ -535,9 +532,21 @@ export function reviewServices(b: Base, planned = false, fields?: Landscape) {
     }
     x.revenue = revenue
     x.cost = cost
-    payLocals(b, supplies * revenue)
+    // Technology transfer already has a funded supplier allowance. Only
+    // licences sold to an actual customer can pay the research contractor.
+    const research =
+      name === '教育・職業訓練'
+        ? retainContract(b, '受託研究', supplies * (m.clients?.sales ?? 0))
+        : 0
+    payLocals(b, supplies * revenue - research)
     x.profit = revenue - cost
-    settleCash(b, x)
+    payServiceEmployers(
+      b,
+      name,
+      x,
+      m.served - m.remoteIn + m.remoteOut + (m.clients?.supplied ?? 0),
+      supplies,
+    )
     if (planned && m.capacity > 0)
       learnProcedures(
         b,

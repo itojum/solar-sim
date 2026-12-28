@@ -176,8 +176,9 @@ export function replacementDesk() {
           }
         }
       }
+      const previousSales = x.openingSales ?? x.revenue
       if (
-        !x.revenue ||
+        !previousSales ||
         !x.workers ||
         x.arrears ||
         x.state === '閉鎖' ||
@@ -187,7 +188,7 @@ export function replacementDesk() {
         continue
       const available = investable(x, 'renewal')
       if (available <= 0) continue
-      const bid = Math.min(0.09 * available, 0.13 * x.revenue)
+      const bid = Math.min(0.09 * available, 0.13 * previousSales)
       buyerNames.push(name)
       buyers.push(x)
       bids.push(bid)

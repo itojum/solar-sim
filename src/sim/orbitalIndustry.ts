@@ -1,4 +1,5 @@
-import { distributeOrbit, orbitAccess } from './orbitalAccess'
+import { payOrbitService } from './orbitalOperator'
+import { orbitAccess } from './orbitalAccess'
 import { orbitalCrew } from './orbitalService'
 import type { World, Base } from './types'
 
@@ -39,7 +40,7 @@ export function orbitalMetrology(w: World, b: Base) {
   const bill = 0.5 * gain * p.price[chips]
   const cost = lots * (0.1 * p.price[2] + 0.01 * p.price[1])
   if (!(bill > cost && bill <= fab.reserves * 0.1)) return
-  distributeOrbit(w, d, bill, fab)
+  const serviceFee = payOrbitService(w, d, bill, fab)
   fab.profit -= bill
   fab.cost = (fab.cost ?? 0) + bill
   d.stock.energy -= lots * 0.1
@@ -51,7 +52,7 @@ export function orbitalMetrology(w: World, b: Base) {
   a.lastTrial = w.day
   a.trials = (a.trials ?? 0) + lots
   a.labFees = (a.labFees ?? 0) + bill
-  a.trialNet = bill - cost
+  a.trialNet = bill - cost - serviceFee
 }
 
 // Scarce ground housing reduces the relocation premium. Do not create

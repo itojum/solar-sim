@@ -47,8 +47,10 @@ it('reconstructs a bounded technical landscape independently of the running worl
   expect(researchLandscape(0, sectors)).toEqual(a)
   expect(researchLandscape(1, sectors)).not.toEqual(a)
   expect(a.医療).not.toEqual(a.情報通信)
-  expect(a.医療.speed).toBeLessThan(0.0055)
-  expect(a.医療.limit).toBeGreaterThanOrEqual(8)
+  expect(a.医療.speed).toBeLessThan(0.00315)
+  expect(a.医療.speed).toBeGreaterThanOrEqual(0.00135)
+  expect(a.医療.limit).toBeGreaterThanOrEqual(14)
+  expect(a.医療.limit).toBeLessThan(49)
 })
 it('requires power, qualifications and purchasing power for managed work', () => {
   const b = {
@@ -64,4 +66,25 @@ it('requires power, qualifications and purchasing power for managed work', () =>
   b.stock.energy = 0
   expect(procedurePay(b, '情報通信')).toBe(1)
   expect(specialistScope(b, '情報通信', 1)).toBe(1)
+})
+
+it('relearns only the local documented specialty through funded work', () => {
+  const b = {
+    damage: 0,
+    stock: { energy: 1 },
+    equipment: { 医療: { tools: 3 } },
+    businesses: { 医療: { workers: 30, arrears: 1 } },
+    academy: {
+      force: 1000,
+      power: 5,
+      active: true,
+      spent: 1,
+      archive: { 医療: 3, 情報通信: 20 },
+    },
+  } as unknown as Base
+  learnProcedures(b, '医療', 1)
+  expect(throughput(b, '医療')).toBe(1)
+  b.businesses!.医療.arrears = 0
+  learnProcedures(b, '医療', 1)
+  expect(throughput(b, '医療')).toBeCloseTo(1.1)
 })

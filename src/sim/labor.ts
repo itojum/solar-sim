@@ -8,7 +8,8 @@ import { plantLines } from './pitLines'
 import { consumerIndex } from './cpi'
 import { automationRate, productivityPremium } from './automation'
 import { robotShare } from './robots'
-import { specialistShare, employmentProtected, dispute } from './employment'
+import { specialistShare, employmentProtected } from './employment'
+import { serviceDispute, serviceHiringDelay } from './servicePlots'
 import { siteScale } from './basicCatalog'
 import { academic, academicVacancies, resizeAcademy, workforce } from './labs'
 import { methodAutomation } from './methods'
@@ -18,7 +19,7 @@ import type { Base, Business, World } from './types'
 import { enterprises, factoryItems } from './factories'
 import { normal, products } from './products'
 import { incomeRate } from './tax'
-import { isService, serviceWork, prepareServices } from './services'
+import { isService, serviceWork, prepareServices, supplies } from './services'
 
 // Technical jobs describe capacity. Only limit raises and additional
 // offers, never dismiss incumbents or retroactively cut agreed pay here.
@@ -26,6 +27,7 @@ export function limitPayrollGrowth(
   x: Business,
   prior: number,
   oldWage: number,
+  service = false,
 ) {
   const sales = x.turnoverTrend ?? x.revenue
   if (
@@ -46,9 +48,17 @@ export function limitPayrollGrowth(
       (x.merchantDue ?? 0) -
       (x.advanced ?? 0),
   )
+  // Service receipts already include supplies and purchased client work.
+  // Quote raises from the amount available after these expenses. They are
+  // actually charged only at settlement. Retain one payroll for the next
+  // closing before committing the balance over a three-closing review.
+  const available = service
+    ? sales * (1 - supplies) - (x.clientCost ?? 0)
+    : sales
+  const cushion = service ? Math.max(0, free - payroll) : free
   const budget = Math.max(
     payroll,
-    Math.max(0, sales) + (x.subsidy ?? 0) + free / 3,
+    Math.max(0, available) + (x.subsidy ?? 0) + cushion / 3,
   )
   if (x.wage <= oldWage && x.openings <= prior) return
   if (x.wage > oldWage) x.wage = Math.min(x.wage, budget / prior)
@@ -57,6 +67,20 @@ export function limitPayrollGrowth(
       x.openings,
       Math.max(prior, Math.floor(budget / x.wage)),
     )
+}
+
+// Hours can be shared only at contract renewal. The technical jobs
+// estimate already covers the order book, so do not apply the hiring freeze
+// (openings), a strike or a loss-related staffing cut to it a second time.
+export function shareServiceShifts(x: Business, hours: number) {
+  const staff =
+    Math.min(x.workers ?? 0, x.trainedLimit ?? Infinity) * (1 - (x.strike ?? 0))
+  const needed = x.jobs ?? staff
+  if (!staff || needed >= staff || !x.wage || x.state === '閉鎖') return
+  const share = Math.max(0.5, needed / staff)
+  x.serviceOffer = x.wage
+  x.wage *= share
+  x.hours = hours * share
 }
 
 const baseWage = 0.15
@@ -121,6 +145,7 @@ function vacancies(b: Base, name: string) {
 }
 type Bid = {
   office: boolean
+  shareService?: boolean
   shiftWage?: number
   shareRequired: number
   credential: number
@@ -302,7 +327,11 @@ export function retrain(b: Base, places = courseSeats(b)) {
     technical = 0
   for (const name in b.businesses) {
     const x = b.businesses[name]
-    if (academic(name) || x.state === '閉鎖' || (x.delinquent ?? 0) >= 3)
+    if (
+      academic(name) ||
+      x.state === '閉鎖' ||
+      serviceHiringDelay(b.plots?.[name], x) >= 3
+    )
       continue
     const gap = Math.max(
       0,
@@ -378,7 +407,7 @@ export function renewShifts(b: Base, automation: number) {
     // As in recruit, keep the closure headcount for the facility record.
     if (x.state !== '閉鎖') x.dismissed = 0
     const prior = x.workers ?? 0
-    x.departures = dispute(x, prior)
+    x.departures = serviceDispute(x, prior, b.plots?.[name])
     const n = prior - x.departures
     if (x.departures) {
       x.workers = n
@@ -591,6 +620,12 @@ export function recruit(b: Base, automation: number) {
         0.6,
         2.35,
       )
+    // Quoting a new schedule restores the full offer. Between reviews
+    // renewShifts continues paying the actual shorter hours.
+    if (x.serviceOffer !== undefined) {
+      if (prior && x.state !== '閉鎖') x.wage = x.serviceOffer
+      x.serviceOffer = undefined
+    }
     const oldWage = x.wage ?? 0
     const speed = target > oldWage ? 0.28 + 0.25 * bidding : 0.21
     x.wage = force ? (x.wage ? x.wage + speed * (target - x.wage) : target) : 0
@@ -643,11 +678,12 @@ export function recruit(b: Base, automation: number) {
           : !x.rate
             ? 0
             : Math.ceil(x.jobs * x.rate)
+    const contracted = service && b.plots?.[name]?.item === -1
     if (!school && prior > 0 && x.openings > 0)
-      limitPayrollGrowth(x, prior, oldWage)
+      limitPayrollGrowth(x, prior, oldWage, contracted)
     // Retirement and voluntary mobility accumulate even in a two-person firm.
-    const arrears = x.delinquent ?? 0
-    const quits = dispute(x, prior)
+    const quits = serviceDispute(x, prior, b.plots?.[name])
+    const arrears = serviceHiringDelay(b.plots?.[name], x)
     const exits = prior * 0.012 + (x.exitRemainder ?? 0)
     const natural = Math.min(prior - quits, Math.floor(exits))
     x.exitRemainder = exits - Math.floor(exits)
@@ -682,6 +718,13 @@ export function recruit(b: Base, automation: number) {
         : Math.max(level - 1, 20 * operatorShare(name, level))
     const bid: Bid = {
       office: desk.has(name),
+      shareService:
+        protectedStaff &&
+        contracted &&
+        b.plots![name].active === 1 &&
+        x.reserves < prior * oldWage &&
+        x.profit < 0 &&
+        (x.losses >= 3 || arrears > 0),
       shiftWage:
         protectedJobs && industrial && (x.losses >= 3 || arrears)
           ? Math.min(target, x.wage)
@@ -826,7 +869,13 @@ export function recruit(b: Base, automation: number) {
     employed = 0,
     openings = 0
   let missing = 0
-  for (const { shop: x, retained, shareRequired, shiftWage } of bids) {
+  for (const {
+    shop: x,
+    retained,
+    shareRequired,
+    shiftWage,
+    shareService,
+  } of bids) {
     x.hired = x.workers! - retained
     x.specialists = Math.ceil(
       Math.min(x.workers!, x.trainedLimit ?? Infinity) * shareRequired,
@@ -849,6 +898,7 @@ export function recruit(b: Base, automation: number) {
       x.hours = hours * share
       x.wage = shiftWage * share
     }
+    if (shareService) shareServiceShifts(x, hours)
     x.payroll = x.workers! * x.wage!
     x.disbursed = x.payroll
     payroll += x.payroll

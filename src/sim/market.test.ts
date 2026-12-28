@@ -98,6 +98,8 @@ it('weights renewed terms by local supply and still reprices water shortages', (
   updateMarkets(w)
   const initial = marketPrices(w, 'moon').water
   const earth = marketPrices(w, 'earth').water
+  const base =
+    w.markets!.earth.referenceValue!.water / w.markets!.earth.supply.water
   f.priceTerms = { index: 1.5 }
   updateMarkets(w)
   const renewed = marketPrices(w, 'moon').water
@@ -105,7 +107,7 @@ it('weights renewed terms by local supply and still reprices water shortages', (
   expect(marketPrices(w, 'earth').water).toBeGreaterThan(earth)
   const market = w.markets!.earth
   const weighted = market.referenceValue!.water / market.supply.water
-  expect(weighted).toBeGreaterThan(1)
+  expect(weighted).toBeGreaterThan(base)
   expect(weighted).toBeLessThan(1.5)
   site.stock.water = 0
   updateMarkets(w)
@@ -124,7 +126,7 @@ it('keeps local prices when the last food stock runs out', () => {
   site.stock.food = 0
   updateMarkets(w)
   const opening = marketPrices(w, 'moon').food
-  f.priceTerms = { index: 6 }
+  f.priceTerms = { index: 6 * f.priceTerms!.index }
   updateMarkets(w)
   expect(w.markets!.moon.supply.food).toBe(0)
   const depleted = marketPrices(w, 'moon').food

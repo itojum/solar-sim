@@ -1,3 +1,5 @@
+import { splitPayroll, alignCash } from './goodsPayroll'
+import { isContractor } from './contractWork'
 import { addedLines } from './pitLines'
 import { openOfficeBook } from './businessOffice'
 import { START_DAY } from './core'
@@ -31,10 +33,12 @@ function combine(list: Branch[]) {
     capacity = 0,
     payroll = 0,
     earningsTrend = 0,
+    openingSales = 0,
     turnoverTrend = 0,
     customerFunds = 0,
     merchantDue = 0,
     workers = 0,
+    idle = 0,
     openings = 0,
     trainedLimit = 0,
     hours = 0,
@@ -76,8 +80,10 @@ function combine(list: Branch[]) {
     capacity += x.capacity ?? 0
     payroll += x.payroll ?? 0
     earningsTrend += x.earningsTrend ?? x.profit
+    openingSales += x.openingSales ?? 0
     turnoverTrend += x.turnoverTrend ?? x.revenue ?? 0
     workers += x.workers ?? 0
+    idle += (x.workers ?? 0) * (x.strike ?? 0)
     openings += x.openings ?? 0
     trainedLimit += x.trainedLimit ?? x.openings ?? 0
     hours += (x.hours ?? 0) * weight
@@ -123,10 +129,12 @@ function combine(list: Branch[]) {
     capacity,
     payroll,
     earningsTrend,
+    openingSales: openingSales || undefined,
     turnoverTrend,
     customerFunds: customerFunds || undefined,
     merchantDue: merchantDue || undefined,
     workers,
+    strike: workers ? idle / workers : 0,
     openings,
     trainedLimit,
     hours,
@@ -215,6 +223,8 @@ export function prepareRegionalFirms(market: Base, sites: Base[]) {
 function postBranches(name: string, pooled: Business, sites: Branch[]) {
   // The regional firm pays its employees first. An unpaid wage or a
   // repayment belongs to the actual employee's workplace.
+  const local = splitPayroll(sites, name)
+  if (local) alignCash(sites, pooled.reserves)
   const paid = pooled.disbursed ?? pooled.payroll ?? 0
   const due = pooled.payroll ?? 0
   const repaid = Math.max(0, paid - due)
@@ -222,35 +232,39 @@ function postBranches(name: string, pooled: Business, sites: Branch[]) {
   if (repaid || !due) for (const { shop } of sites) prior += shop.arrears ?? 0
   const extra = Math.max(0, due - paid)
   for (const { site, shop, weight } of sites) {
-    const payroll = shop.payroll ?? 0
-    const unpaid = due ? extra * (payroll / due) : 0
-    const recovery = prior ? repaid * ((shop.arrears ?? 0) / prior) : 0
-    const l = site.labor
-    if (l && (unpaid || recovery)) {
-      l.payroll = Math.max(0, l.payroll - unpaid + recovery)
-      l.incomeTax = l.payroll * (site.incomeRate ?? incomeRate)
-      if (payroll && unpaid === payroll)
-        l.paidWorkers = Math.max(
-          0,
-          (l.paidWorkers ?? l.employed) - (shop.workers ?? 0),
-        )
+    if (!local) {
+      const payroll = shop.payroll ?? 0
+      const unpaid = due ? extra * (payroll / due) : 0
+      const recovery = prior ? repaid * ((shop.arrears ?? 0) / prior) : 0
+      const l = site.labor
+      if (l && (unpaid || recovery)) {
+        l.payroll = Math.max(0, l.payroll - unpaid + recovery)
+        l.incomeTax = l.payroll * (site.incomeRate ?? incomeRate)
+        if (payroll && unpaid === payroll)
+          l.paidWorkers = Math.max(
+            0,
+            (l.paidWorkers ?? l.employed) - (shop.workers ?? 0),
+          )
+      }
+      shop.disbursed = payroll - unpaid + recovery
+      const arrears = shop.arrears ?? 0
+      shop.arrears = due
+        ? Math.max(0, arrears - recovery + unpaid)
+        : prior
+          ? (arrears / prior) * (pooled.arrears ?? 0)
+          : 0
+      shop.delinquent = shop.arrears ? pooled.delinquent : 0
+      shop.reserves = pooled.reserves * weight
+      // Sales and cargo remain on the local books that earned them. Allocate
+      // the pooled cost in the same proportions, so corporate tax on the sum
+      // of branch profits equals the tax deducted from the joint cash balance.
+      if (name === '造船所') shop.revenue = site.yardActivity?.sales ?? 0
+      const share = pooled.revenue
+        ? (shop.revenue ?? 0) / pooled.revenue
+        : weight
+      shop.cost = (pooled.cost ?? 0) * share
+      shop.profit = (shop.revenue ?? 0) - shop.cost
     }
-    shop.disbursed = payroll - unpaid + recovery
-    const arrears = shop.arrears ?? 0
-    shop.arrears = due
-      ? Math.max(0, arrears - recovery + unpaid)
-      : prior
-        ? (arrears / prior) * (pooled.arrears ?? 0)
-        : 0
-    shop.delinquent = shop.arrears ? pooled.delinquent : 0
-    shop.reserves = pooled.reserves * weight
-    // Sales and cargo remain on the local books that earned them. Allocate
-    // the pooled cost in the same proportions, so corporate tax on the sum
-    // of branch profits equals the tax deducted from the joint cash balance.
-    if (name === '造船所') shop.revenue = site.yardActivity?.sales ?? 0
-    const share = pooled.revenue ? (shop.revenue ?? 0) / pooled.revenue : weight
-    shop.cost = (pooled.cost ?? 0) * share
-    shop.profit = (shop.revenue ?? 0) - shop.cost
     shop.capacity = (pooled.capacity ?? 0) * weight
     shop.losses = pooled.losses
     shop.newHire = pooled.newHire
@@ -350,6 +364,7 @@ export function reviewRegionalFirms(
       if (!branches) continue
       const x = market.businesses[name]
       if (
+        isContractor(name) ||
         name === 'オフィス' ||
         name === '商社' ||
         isService(name) ||

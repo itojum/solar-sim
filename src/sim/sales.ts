@@ -328,7 +328,7 @@ export function surrender(b: Base, p: import('./plots').Workshop, id: string) {
   const a = p.accounts?.[id],
     s = b.enterpriseStock,
     i = p.item
-  if (!a || !s) return
+  if (i < 0 || !a || !s) return
   s.quantity[i] += a.stock
   s.value[i] += a.value
   if (a.afloat > 0) {
