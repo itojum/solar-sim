@@ -153,3 +153,24 @@ it('responds to a downturn and converges to different peacetime debt burdens at 
   expect(highDebt).toBeLessThan(1.1)
   expect(low.f.budget!.stress + high.f.budget!.stress).toBe(0)
 })
+
+it('rebuilds payment addresses on load and follows the current subscription order', () => {
+  const a = country()
+  for (let i = 0; i < 5; i++) a.close()
+  const restored = JSON.parse(JSON.stringify(a.w)) as typeof a.w
+  for (const w of [a.w, restored]) {
+    const lots = w.factions.f0.budget!.finance!.lots
+    // An existing cohort now leads the book, and a former business
+    // creditor must receive no payout at its old site.
+    lots.reverse()
+    w.bases.b0.businesses!.製造業.state = '閉鎖'
+    w.day += 30
+    closeBudget(w)
+  }
+  expect(JSON.stringify(a.w.factions.f0.budget)).toBe(
+    JSON.stringify(restored.factions.f0.budget),
+  )
+  expect(a.w.bases.b0.businesses!.製造業.reserves).toBe(
+    restored.bases.b0.businesses!.製造業.reserves,
+  )
+})

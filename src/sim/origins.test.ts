@@ -153,3 +153,22 @@ it('drops tiny shares only after combining lots and leaves the opening record in
   })
   expect(record.mix[item]).toEqual({ [a.ownerId]: 1 })
 })
+
+it('combines lots from different intermediaries at the last border', () => {
+  const { w, a, b, c } = trio()
+  sale(w, b.id, c.id, 40)
+  const shipment = {
+    [a.ownerId]: 0.2,
+    [a.ownerId + '>' + c.ownerId]: 0.5,
+    [b.ownerId + '>' + a.ownerId]: 0.3,
+  }
+  w.unposted![0].origins = shipment
+  c.plant!.made[item] = 10
+  traceOrigins(w)
+  expect(c.plant!.origins!.mix[item]).toEqual({
+    [c.ownerId]: 0.2,
+    [a.ownerId + '>' + b.ownerId]: 0.56,
+    [b.ownerId]: 0.24,
+  })
+  expect(shipment[a.ownerId]).toBe(0.2)
+})

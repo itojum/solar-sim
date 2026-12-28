@@ -1,3 +1,4 @@
+import { numericRow } from './numericRows'
 import { closeOrbitOrders } from './orbitalOperator'
 import { beginContracts } from './contractWork'
 import { researchLandscape } from './serviceMethods'
@@ -9,7 +10,7 @@ import {
   housingOutput,
   baseRent,
 } from './housing'
-import { reserveClients, settleClients, inputs } from './clientServices'
+import { reserveMonthlyClients, settleClients, inputs } from './clientServices'
 import { regionalPrice } from './regionalPrice'
 import { prepareInfrastructure, infrastructurePrice } from './infrastructure'
 import { assignPlots } from './subsistence'
@@ -219,7 +220,7 @@ export type Deal = {
   materialsCr?: number
   landedCr?: number
 }
-const line = (): number[] => Array(products.length).fill(0)
+const line = (): number[] => numericRow(products.length)
 const blank = (): Accounts => ({
   residents: 0,
   services: 0,
@@ -300,6 +301,83 @@ export function initializeAccounts(w: World) {
   w.tradeRecord ??= { since: w.day, imports: {}, exports: {} }
   for (const b of Object.values(w.bases)) initializePlant(w, b)
 }
+// Only synchronous monthly sales can use the scratch journal. Previously
+// published deals and invoices waiting for closing must remain independent.
+type Journal = { world: World; rows: Deal[]; used: number }
+const journals = new WeakMap<World, Journal>()
+let posting: Journal | undefined
+export function postMonthlySales(w: World, clear: () => void) {
+  const previous = posting
+  const journal = journals.get(w) ?? { world: w, rows: [], used: 0 }
+  journals.delete(w)
+  posting = journal
+  if (w.unposted) w.unposted = w.unposted.slice()
+  try {
+    clear()
+    // All consumers, including origin tracking, have posted their entries.
+    // Leave the tail containing the public receipts out of the next batch.
+    if (!w.unposted?.length) {
+      let n = journal.used
+      let visible = w.deals?.length ?? 0
+      while (n && visible) {
+        const d = journal.rows[--n]
+        if (d.seller !== d.buyer && d.quantity > 0) visible--
+      }
+      journal.rows.length = n
+      journal.used = 0
+      journals.set(w, journal)
+    }
+  } finally {
+    posting = previous
+  }
+}
+
+function receipt(w: World): Deal {
+  const batch = posting?.world === w ? posting : undefined
+  if (batch && batch.used < batch.rows.length) return batch.rows[batch.used++]
+  const row = {
+    origins: undefined,
+    resale: undefined,
+    haulage: undefined,
+    freight: NaN,
+    tariff: NaN,
+    day: 0,
+    from: '',
+    to: '',
+    seller: '',
+    buyer: '',
+    item: 0,
+    quantity: NaN,
+    value: NaN,
+    profit: NaN,
+    goodsCr: NaN,
+    materialsCr: NaN,
+    landedCr: NaN,
+  }
+  if (batch) batch.rows[batch.used++] = row
+  return row
+}
+
+// The public feed is observed between clearings. During one auction the
+// unposted journal already retains every receipt. Trim the feed once instead
+// of moving its 80 entries on each cross-border sale.
+let clearing: World | undefined
+export function withDealFeed<T>(w: World, run: () => T) {
+  const previous = clearing
+  clearing = w
+  const limit = Math.max(80, w.deals?.length ?? 0)
+  try {
+    return run()
+  } finally {
+    clearing = previous
+    const feed = w.deals
+    if (feed && feed.length > limit) {
+      feed.copyWithin(0, feed.length - limit)
+      feed.length = limit
+    }
+  }
+}
+
 // Settlement belongs to the seller who dispatched the goods. Revenue is not
 // extra output: the goods have already been valued once at production.
 export function bookSale(
@@ -324,8 +402,10 @@ export function bookSale(
   purchased?: boolean,
   manifest?: import('./ownerStock').Manifest,
   direct = 0,
+  // Immediate surface deliveries settle under the same owner pair and
+  // tariff as the winning quote. In-transit cargo pays the arrival rate.
+  rate = tariff(w, seller, to.ownerId, item),
 ) {
-  const rate = tariff(w, seller, to.ownerId, item)
   if (!Number.isFinite(rate)) quantity = 0
   if (purchased) {
     from.merchants = (from.merchants ?? 0) + quantity * unitPrice
@@ -340,27 +420,26 @@ export function bookSale(
     }
   }
   const value = quantity * unitPrice
-  const d = {
-    origins,
-    resale,
-    haulage,
-    freight: Math.min(value, Math.max(0, shipping)),
-    tariff: value ? value * rate : 0,
-    day: w.day,
-    from: from.id,
-    to: to.id,
-    seller,
-    buyer: to.ownerId,
-    item,
-    quantity,
-    value,
-    profit: value - cost,
-    goodsCr,
-    materialsCr,
-    landedCr: to.plant
-      ? quantity * to.plant.price[item]
-      : value + (value && value * rate),
-  }
+  const d = receipt(w)
+  d.origins = origins
+  d.resale = resale
+  d.haulage = haulage
+  d.freight = Math.min(value, Math.max(0, shipping))
+  d.tariff = value ? value * rate : 0
+  d.day = w.day
+  d.from = from.id
+  d.to = to.id
+  d.seller = seller
+  d.buyer = to.ownerId
+  d.item = item
+  d.quantity = quantity
+  d.value = value
+  d.profit = value - cost
+  d.goodsCr = goodsCr
+  d.materialsCr = materialsCr
+  d.landedCr = to.plant
+    ? quantity * to.plant.price[item]
+    : value + d.tariff
   if (quantity > 0) {
     const invoice = value + d.tariff
     if (resale) receiveResale(w, to, item, quantity, invoice)
@@ -415,7 +494,7 @@ export function bookSale(
     }
     const recent = (w.deals ??= [])
     recent.push(d)
-    if (recent.length > 80) recent.shift()
+    if (clearing !== w && recent.length > 80) recent.shift()
   }
 }
 function accumulate(
@@ -425,12 +504,21 @@ function accumulate(
   value: number,
   day: number,
 ) {
-  for (const key of [nation, b.bodyId, b.id]) {
-    const row = (book[key] ??= { count: 0, amount: 0, last: day })
-    row.count++
-    row.amount += value
-    row.last = day
-  }
+  addTotal(book, nation, value, day)
+  addTotal(book, b.bodyId, value, day)
+  addTotal(book, b.id, value, day)
+}
+
+function addTotal(
+  book: Record<string, TradeTotal>,
+  key: string,
+  value: number,
+  day: number,
+) {
+  const row = (book[key] ??= { count: 0, amount: 0, last: day })
+  row.count++
+  row.amount += value
+  row.last = day
 }
 export function productionMonth(w: World, cycle = 1, rehearsal = false) {
   withLoanIndex(() => produce(w, cycle, rehearsal), w)
@@ -572,7 +660,7 @@ function produce(w: World, cycle: number, rehearsal: boolean) {
   for (const b of active)
     if (!joint.has(b)) settleBasics(b, w.factions[b.ownerId], false)
   const books = active.map((b) =>
-    reserveClients(b, businessDebt(w.factions[b.ownerId].bank, b.id)),
+    reserveMonthlyClients(b, businessDebt(w.factions[b.ownerId].bank, b.id)),
   )
   networkServices(active, w, () => {
     for (const [index, b] of active.entries()) {
@@ -622,7 +710,12 @@ function benchmarkServices(w: World) {
     return units > 0 ? value / units : standardServicePrices[i]
   })
 }
-export function serviceVolume(b: Base, prices: number[], research = 1) {
+export function serviceVolume(
+  b: Base,
+  prices: number[],
+  research = 1,
+  index = consumerIndex(b),
+) {
   const market = b.serviceMarket
   let volume = 0
   if (market)
@@ -635,7 +728,7 @@ export function serviceVolume(b: Base, prices: number[], research = 1) {
     }
   return (
     volume +
-    (research * (b.academy?.spent ?? 0) * 100) / (consumerIndex(b) || 100)
+    (research * (b.academy?.spent ?? 0) * 100) / (index || 100)
   )
 }
 // Receipts post to three accounts in order (site, nation, body).
@@ -701,6 +794,9 @@ export function closeAccounts(w: World) {
   w.accountsDay = w.day
   w.bodyAccounts = {}
   const prices = realPrices(w)
+  // Production and deliveries have finished. Prices and quality remain
+  // fixed through this posting, including all trade and research entries.
+  const indices = new Map<Base, number>()
   for (const f of Object.values(w.factions))
     if (!f.mergedInto) f.accounts = blank()
   for (const b of Object.values(w.bases)) {
@@ -725,7 +821,9 @@ export function closeAccounts(w: World) {
     assignPlots(b)
     closeOccupations(b)
     if ((w.day - START_DAY) % 360 === 0) schoolYear(b)
-    recordVolumes(w, b)
+    const index = consumerIndex(b)
+    indices.set(b, index)
+    recordVolumes(w, b, index)
     for (let i = 0; i < products.length; i++) {
       if (p.made[i] === 0 && p.inputs[i] === 0) continue
       a.real += realValue(p, i, prices.output, prices.input) * annual
@@ -737,7 +835,7 @@ export function closeAccounts(w: World) {
     a.gross += services + rent
     a.real += (b.housing?.units ?? 0) * prices.housing * annual
     a.intermediate += inputs(b) * annual
-    a.real += serviceVolume(b, prices.service, prices.research) * annual
+    a.real += serviceVolume(b, prices.service, prices.research, index) * annual
     a.household = b.unmanned
       ? 0
       : ((p.household ?? 0) + (b.occupations?.inKind ?? 0)) * annual + rent
@@ -796,10 +894,10 @@ export function closeAccounts(w: World) {
       postImport(w.bodyAccounts[to.bodyId], d.item, value, duty)
     }
   }
-  reconcile(w, prices)
-  bookMargins(w, prices)
+  reconcile(w, prices, indices)
+  bookMargins(w, prices, indices)
   linkYear(w)
-  postCpi(w)
+  postCpi(w, indices)
   collectTradePeriod(w)
   traceOrigins(w)
   w.unposted = []

@@ -9,16 +9,26 @@ export const marketLimit = 2 * leaders
 // Rank once per product. Small markets retain their original tie and
 // summation order. Large ones retain price order even across wraparound,
 // so the auction can still stop at the first unaffordable price.
-export function shortlist<T>(ranked: T[], day: number, port: string) {
+// A caller scanning many ports can reuse one private list. The returned
+// view must then be consumed before requesting the next shortlist.
+export function shortlist<T>(
+  ranked: T[],
+  day: number,
+  port: string,
+  scratch?: T[],
+) {
   if (ranked.length <= marketLimit) return ranked
   const month = Math.floor((day - START_DAY) / 30)
   const rest = ranked.length - leaders
   const phase = month + (Number(port.slice(1)) || 0)
   const start = ((phase % rest) + rest) % rest
   const end = start + leaders
-  const result = ranked.slice(0, leaders)
-  for (let i = 0; i < end - rest; i++) result.push(ranked[leaders + i])
+  const result = scratch ?? []
+  let n = 0
+  const first = leaders + Math.max(0, end - rest)
+  for (let i = 0; i < first; i++) result[n++] = ranked[i]
   for (let i = start; i < Math.min(end, rest); i++)
-    result.push(ranked[leaders + i])
+    result[n++] = ranked[leaders + i]
+  result.length = n
   return result
 }

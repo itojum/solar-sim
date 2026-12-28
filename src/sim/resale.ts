@@ -35,7 +35,9 @@ export function receiveResale(
   quantity: number,
   total: number,
 ) {
-  const stocks = ((w.resale ??= {})[to.id] ??= {})
+  // Holdings appear and disappear by port, in a different order per seed.
+  const ledger: ResaleBook = (w.resale ??= Object.create(null))
+  const stocks = (ledger[to.id] ??= {})
   const now = month(w)
   const lot = (stocks[i] ??= {
     quantity: 0,

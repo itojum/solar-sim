@@ -29,11 +29,14 @@ export function tradeMargins(d: Deal) {
 
 // Volumes are the margins deflated by consumer prices, as for research. A
 // quantity of "trade" has no unit that can be compared across goods.
-export function bookMargins(w: World, prices: ReturnType<typeof realPrices>) {
+export function bookMargins(
+  w: World,
+  prices: ReturnType<typeof realPrices>,
+  deflators = new Map<Base, number>(),
+) {
   const chain = chainOf(w)
   // Prices and quality are fixed while this journal is posted. Never
   // carry the index across closings, including a repeat on the same day.
-  const deflators = new Map<Base, number>()
   const post = (b: Base, nation: string, output: number, inputs: number) => {
     const net = output - inputs
     if (!output && !inputs) return
