@@ -160,7 +160,8 @@ type Waiting = {
   days: number
 }
 type Offer = {
-  dockParcel?: boolean
+  // Next direct departure to inspect for the remainder of this order.
+  dockParcel?: { next: number }
   dockBid?: number
   // A competing ground quote, inclusive of delivery, quality and customs.
   maxLanded?: number
@@ -373,7 +374,7 @@ function clearMarket(
     if (stranded(from) && !loading.has(route)) return false
     const key = lineKey(from, to, item)
     if (
-      (attempted.has(key) && !sailing) ||
+      (attempted.has(key) && !sailing && !offer.dockParcel?.next) ||
       (!offer.dockParcel && (available(from) <= 0 || available(to) <= 0))
     )
       return false
@@ -430,7 +431,8 @@ function clearMarket(
           (1 + tariff(w, from.ownerId, to.ownerId, item)),
       )
     expect(to.id, item, result.quantity)
-    if (!offer.dockParcel) {
+    if (offer.dockParcel) offer.quantity -= result.quantity
+    else {
       reserveHandling(w, from)
       reserveHandling(w, to)
     }
@@ -845,15 +847,20 @@ function clearMarket(
           ? deliveredBid(w, from, to, item, ask, local, cap, gross)
           : local
       if (!(matchGrade(from, to, item, bid) > ask * gross)) continue
-      send({
+      const dockParcel = { next: 0 }
+      const order = {
         from,
         to,
         item,
         quantity,
         score: 0,
-        dockParcel: true,
+        dockParcel,
         dockBid: bid > local ? bid : undefined,
-      })
+      }
+      // Each booking updates credit and inbound volumes before the next
+      // vessel is quoted. No search for a new departure or another port.
+      while (order.quantity > 1e-9 && dockParcel.next < ships.length)
+        if (!send(order)) break
     }
   }
   return locked
@@ -882,9 +889,10 @@ function lot(
   const { from, to, item } = order
   const f = w.factions[from.ownerId]
   const free = shippingStock(w, from, item)
-  const available = agreement(w, from, to, item)
-    ? free
-    : exportable(w, from, to, item, free)
+  // The first parcel may open a future supply agreement. It must neither
+  // exempt this order from export limits nor cap the rest at the first lot.
+  const terms = order.dockParcel ? undefined : agreement(w, from, to, item)
+  const available = terms ? free : exportable(w, from, to, item, free)
   if (order.resale) {
     if (from.id === order.resale.outlet) return 0
     return Math.max(
@@ -921,7 +929,7 @@ function lot(
     budget / Math.max(0.001, askPrice(from, item)),
   )
   const want = Math.min(
-    agreement(w, from, to, item)?.quantity ?? Infinity,
+    terms?.quantity ?? Infinity,
     Math.max(order.quantity, (net * days) / 30),
     Math.max(0, forecast),
     most,
@@ -955,14 +963,22 @@ function joinVoyage(
 ) {
   const { from, to, item } = order
   const f = w.factions[from.ownerId]
-  for (const ship of loading.get(routeKey(from, to)) ?? []) {
+  const ships = loading.get(routeKey(from, to))
+  if (!ships) return false
+  const split = order.dockParcel
+  for (let index = split?.next ?? 0; index < ships.length; index++) {
+    const ship = ships[index]
+    if (split) split.next = index + 1
     if (order.dockParcel && (ship.parcels?.length ?? 0) >= 3) continue
     if (ship.parcels?.some((p) => p.stop)) continue
     const h = ship.freighter!,
       r = ship.route!
     if (ship.ownerId !== from.ownerId) continue
     let quantity = lot(w, order, r.arrive - w.day, pending, budget)
-    if (!(quantity > 0)) return false
+    if (!(quantity > 0)) {
+      if (split) continue
+      return false
+    }
     // Split industrial supplies across departures instead of rejecting a
     // whole lot when only part fits. The unfilled balance remains demand.
     // Consumer staples can replace domestic output but still ship whole.
@@ -1007,11 +1023,15 @@ function joinVoyage(
       expenses += cost[res] * (from.plant.unitCost?.[i] ?? from.plant.price[i])
       materials += cost[res] * from.plant.price[i]
     }
-    if (short) return false
+    if (short) {
+      if (split) continue
+      return false
+    }
     expenses +=
       (from.plant.price[item] * quantity * 0.06 * (r.arrive - w.day)) / YEAR
     const days = r.arrive - r.depart
     const risk = voyageRisk(w, ship)
+    const terms = split ? undefined : agreement(w, from, to, item)
     const contract = makeContract(
       w,
       from,
@@ -1021,22 +1041,17 @@ function joinVoyage(
       expenses,
       days,
       risk,
-      agreement(w, from, to, item),
+      terms,
       order,
     )
-    if (!contract || contract.cost > budget) return false
     if (
-      !fundShipment(
-        w,
-        from,
-        to,
-        contract,
-        agreement(w, from, to, item),
-        false,
-        r.arrive,
-      )
-    )
+      !contract ||
+      contract.cost > budget ||
+      !fundShipment(w, from, to, contract, terms, false, r.arrive)
+    ) {
+      if (split) continue
       return false
+    }
     contract.materialsCr = materials
     load(from, empty(), cost)
     for (let i = 0; i < 5; i++) from.plant.stock[i] = from.stock[resources[i]]
