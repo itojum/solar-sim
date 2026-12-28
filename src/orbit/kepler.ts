@@ -24,9 +24,15 @@ export function systemOf(body: string) {
 export function isLocal(from: string, to: string) {
   return systemOf(from) === systemOf(to)
 }
+// Freight screening uses the fixed epoch radius, not today's ephemeris.
+// Resolve parent bodies once for the finite catalogue of ports.
+const radii: Record<string, number> = Object.create(null)
+for (const id of [...Object.keys(table), ...Object.keys(moons), 'moon'])
+  radii[id] = table[systemOf(id)]?.epoch[0] ?? 0
+
 /** Heliocentric size of the entire planetary system used for launch windows. */
 export function orbitalRadius(body: string) {
-  return table[systemOf(body)]?.epoch[0] ?? 0
+  return radii[body] ?? 0
 }
 
 function eccentricAnomaly(mean: number, e: number) {
