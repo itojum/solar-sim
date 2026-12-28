@@ -116,3 +116,13 @@ it('targets 1.5 percent compounded without revaluing existing balances', () => {
   expect(f.priceTerms.index).toBeCloseTo(ratio, 12)
   expect(f.budget?.reserves).toBe(cash)
 })
+
+it('does not treat automation unemployment as a proportionate price collapse', () => {
+  const f = createWorld(0).factions.f0
+  f.accounts!.cpi = 100
+  renewPrices(f, 0.14)
+  expect(f.priceTerms!.index).toBeCloseTo(
+    Math.exp(((1.7 * Math.log1p(0.015) - 0.01) * 30) / 365.2425),
+    12,
+  )
+})

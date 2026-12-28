@@ -15,7 +15,7 @@ export function renewPrices(f: Faction, unemployment: number) {
   const slack = Math.max(0, unemployment - 0.04)
   const adjustment = Math.max(
     -0.06,
-    Math.min(0.08, target + 0.7 * (target - inflation) - 0.4 * slack),
+    Math.min(0.08, target + 0.7 * (target - inflation) - 0.1 * slack),
   )
   f.priceTerms = {
     index: index * Math.exp((adjustment * 30) / YEAR),
