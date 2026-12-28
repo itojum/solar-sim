@@ -304,6 +304,7 @@ export function layOutPlant(x: Plant): Plant {
     forecast: x.forecast,
     plan: x.plan,
     useTrend: x.useTrend,
+    dockWait: x.dockWait,
     robotBid: x.robotBid,
     digging: x.digging,
     inquiries: x.inquiries,
