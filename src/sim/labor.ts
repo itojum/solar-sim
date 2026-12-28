@@ -573,6 +573,7 @@ export function recruit(b: Base, automation: number) {
         : tools
     const target =
       (1 + (operatorPremium(b, name, scope) - 1) * headroom) *
+      (service ? Math.cbrt(throughput(b, name)) : 1) *
       gains *
       (1 + 0.3 * queue) *
       (reference + queue * outside) *

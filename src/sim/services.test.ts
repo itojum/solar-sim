@@ -168,3 +168,11 @@ it('keeps finite prices where nobody is able to work', () => {
     expect(m.capacity).toBe(0)
   }
 })
+it('charges staff time for specialist work even at a fixed unit price', () => {
+  const b = staffed(),
+    m = b.serviceMarket!.情報通信
+  m.quality = 1
+  const plain = serviceWork(b, '情報通信', 1, 40)
+  m.quality = 8
+  expect(serviceWork(b, '情報通信', 1, 40).output).toBeCloseTo(plain.output / 2)
+})

@@ -260,7 +260,7 @@ export function prepareServices(b: Base) {
 }
 // Standard visits one full-time worker delivers in a period.
 function visits(b: Base, name: Service, quality: number, hours: number) {
-  const complexity = 1 + 0.2 * Math.log(quality)
+  const complexity = Math.cbrt(quality)
   const specialist =
     name === '医療' || name === '介護' ? 'medicine' : 'navigation'
   const skill = (b.equipment?.[name]?.levels[specialist] ?? 1) - 1
