@@ -25,15 +25,6 @@ import {
 } from './firmBranches'
 import type { Base, Business, World } from './types'
 
-const emptyFirm: Business = {
-  state: '休止',
-  rate: 0,
-  profit: 0,
-  reserves: 0,
-  losses: 0,
-  reason: '',
-}
-
 // Only working cash, the production decision and the operating account
 // are pooled. Buildings, employment contracts, equipment and loans retain
 // their workplace identifiers. Closed estates must never finance entrants.
@@ -127,7 +118,7 @@ function combine(list: Branch[]) {
   if (full) rate = 1
   // Materialize only the final book. In particular it must never inherit
   // one site's private stocks, past grants, payroll arrears or loan claims.
-  const x = layOutBusiness(emptyFirm)
+  const x = layOutBusiness()
   x.state = rate === 1 ? '稼働' : rate > 0 ? '減産' : '休止'
   x.reason = first.reason
   x.investor = first.investor

@@ -230,12 +230,14 @@ export function diffuse(b: Base, h: Households) {
   let knowledge = 0,
     workers = 0
   // Either bottleneck alone forces the frontier to zero.
-  if (taught && connected) for (const name in b.equipment) {
-    const jobs = b.businesses?.[name]?.workers ?? 0
-    if (!jobs) continue
-    knowledge +=
-      jobs * (efficiencyGrade(b.equipment[name].levels.automation) - 1)
-    workers += jobs
+  if (taught && connected) {
+    for (const name in b.equipment) {
+      const jobs = b.businesses?.[name]?.workers ?? 0
+      if (!jobs) continue
+      knowledge +=
+        jobs * (efficiencyGrade(b.equipment[name].levels.automation) - 1)
+      workers += jobs
+    }
   }
   const frontier =
     unit(knowledge / Math.max(1, 4 * workers)) * Math.sqrt(taught * connected)
