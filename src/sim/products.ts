@@ -574,28 +574,32 @@ const buildRecipes = buildMethods.map((m) =>
     recipe: compileMethod(m.recipe, level, material),
   })),
 )
-// Change over only for a clear saving, since moulds and presses are replaced.
-function chooseBuildMethod(b: Base, f: Faction) {
-  const p = b.plant!
-  const level = methodTech(b, '建材工場', f).terraform
-  const cost = (k: number) => {
-    let sum = 0
-    for (const [i, n] of buildMethods[k].recipe)
-      sum += n * p.price[i] * (p.stock[i] > 0 || p.made[i] > 0 ? 1 : 3)
-    return sum
-  }
+// Mould changes interrupt one day of a monthly run. Keep the incumbent
+// until another feasible process earns 10% more over three closings.
+export function chooseBuildMethod(b: Base, f: Faction, exposed?: number[]) {
+  const tech = methodTech(b, '建材工場', f)
   const now = b.buildMethod ?? 0
-  let best = now,
-    least = cost(now) * 0.9
+  const value = (k: number) =>
+    processReturn(
+      b,
+      material,
+      buildRecipes[k][tech.automation].recipe,
+      b.buildMethod !== undefined && k !== now,
+      1,
+      1,
+      exposed,
+    )
+  let best = now
+  let gain = Math.max(0, value(now) * 1.1)
   for (let k = 0; k < buildMethods.length; k++) {
-    if (k === now || buildMethods[k].level > level) continue
-    const c = cost(k)
-    if (c < least) {
-      least = c
+    if (k === now || buildMethods[k].level > tech.terraform) continue
+    const net = value(k)
+    if (net > gain) {
+      gain = net
       best = k
     }
   }
-  if (best !== now) b.buildMethod = best
+  b.buildMethod = best
 }
 const generations = Array.from({ length: maxEfficiency + 1 }, (_, level) =>
   products.map((item, i) => ({ recipe: compileMethod(item.recipe, level, i) })),
@@ -852,7 +856,6 @@ function forecast(
   const works = init
     ? 0
     : (district?.worksTotal ?? materialOrders(b) + reconstruction)
-  if (!init) chooseBuildMethod(b, f)
   // Rebuild from installed sites, then screen in recipe order. A new
   // technology or a reopened business can change eligibility each month.
   installedLines.fill(0)
@@ -888,6 +891,8 @@ function forecast(
     if (b.unmanned && (i === 20 || i === 27 || i === 37 || i === 38)) demand = 0
     if (i >= 15 && prepare) {
       const level = line.gear?.levels.automation ?? 1
+      if (i === material && enabled[i] && !init)
+        chooseBuildMethod(b, f, district?.exposed)
       if (i === 24 && enabled[i] && !init && b.kind === 'colony') {
         const glass = chooseSubstrate(
           p,
@@ -1120,6 +1125,7 @@ export function manufacture(
       if (p.inputs[i] > 0) lots.push(1, i, p.inputs[i])
   }
   if (!init && b.cycles) retailOrders[5] = recoverOxygen(b, retailOrders[5])
+  const priorBuild = b.buildMethod
   const priorGlass = !!p.glassBoards
   forecast(b, f, lines, init, district, reconstruction)
   const estimates = (p.forecast ??= numericRow(products.length))
@@ -1242,7 +1248,11 @@ export function manufacture(
     const tech = district
       ? 1
       : 0.93 + 0.15 * productivity(gear?.levels ?? localTech(b, f), i)
-    const setup = i === 24 && priorGlass !== !!p.glassBoards
+    const setup =
+      (i === 24 && priorGlass !== !!p.glassBoards) ||
+      (i === material &&
+        priorBuild !== undefined &&
+        priorBuild !== b.buildMethod)
     const commercial = paused
       ? 0
       : clamp(0.9 + 0.52 * margin, 1.34, 0.16) * (setup ? changeRate : 1)
