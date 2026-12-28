@@ -1,4 +1,4 @@
-import { factoryFor } from './factories'
+import { facilityName } from './factories'
 import type { Base } from './types'
 import type { Workshop } from './plots'
 
@@ -19,7 +19,7 @@ export type StockAccount = {
   refused?: number
 }
 export function workshop(b: Base, i: number) {
-  return i >= 15 && b.plots ? b.plots[factoryFor(i)!] : undefined
+  return i >= 0 && b.plots ? b.plots[facilityName(b, i)!] : undefined
 }
 // Draw only goods already on the owner's closing balance. Reserve earlier
 // local withdrawals and spot sales before offering anything to a carrier.

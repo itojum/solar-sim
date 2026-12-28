@@ -1,4 +1,4 @@
-import { factoryItems, firstFactory } from './factories'
+import { factoryItems, firstPlant, facilityName } from './factories'
 import type { Base, Business, World } from './types'
 
 // Ten equal rights on an existing workshop, compressed by operator.
@@ -106,19 +106,14 @@ export function closePlots(w: World) {
   for (const id in w.bases) {
     const b = w.bases[id]
     for (const key in b.plots) b.plots[key].pledged = 0
-    if (
-      !b.businesses ||
-      !b.plant ||
-      b.unmanned ||
-      b.ring ||
-      b.kind === 'station' ||
-      b.status === 'abandoned'
-    )
-      continue
-    for (const name of b.factories ?? []) {
+    if (!b.businesses || !b.plant || b.status === 'abandoned') continue
+    const lines = b.factories
+    for (let k = -firstPlant; k < (lines?.length ?? 0); k++) {
+      const name = k < 0 ? facilityName(b, k + firstPlant) : lines![k]
+      if (!name) continue
       const item = factoryItems(name)[0],
         x = b.businesses[name]
-      if (!(item >= firstFactory) || !x || !x.capacity) continue
+      if (!(item >= 0) || !x || !x.capacity) continue
       const plots = (b.plots ??= {})
       const p = (plots[name] ??= cooperative(item))
       if (p.last === w.day) continue
