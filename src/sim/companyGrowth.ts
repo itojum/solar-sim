@@ -1,5 +1,5 @@
 import { companyCredit, drawCompany } from './credit'
-import { companyBudget } from './companyCapital'
+import { companyBudget, branchLimit } from './companyCapital'
 import { START_DAY } from './core'
 import { allowed, buyPlots, note, type Company } from './companies'
 import { products } from './products'
@@ -166,11 +166,14 @@ function reinvest(w: World, f: Company, live: Company[], sites: Opportunity[]) {
         x.subsidy ||
         x.losses ||
         !(x.profit > 0) ||
-        !(b.plant.stock[item] < b.plant.target[item]))
+        (item >= 0
+          ? !(b.plant.stock[item] < b.plant.target[item])
+          : !(x.revenue! > 0)))
     )
       continue
     const lot = p.lots.find((l) => l.owner === f.id)
     if (lot) {
+      if (item < 5) continue
       const cost = investmentPlan(b, x, item)
       const units = installed(b) * 0.019
       const yieldRate =
@@ -193,13 +196,15 @@ function reinvest(w: World, f: Company, live: Company[], sites: Opportunity[]) {
         }
       }
     } else if (
-      f.branches.length < 5 &&
+      f.branches.length < branchLimit(f) &&
       (p.lots.find((l) => !l.owner)?.units ?? 0) > 1
     ) {
       const cost = p.book * 0.1
       const yieldRate =
         ((0.05 * x.profit) / cost) *
         (b.ownerId === f.country ? 1 : 0.8) *
+        (b.bodyId === w.bases[f.home].bodyId ? 1 : 0.65) *
+        (1 / (1 + 0.05 * f.branches.length)) *
         (related ? 0.75 : 1)
       if (
         cost > 0 &&
@@ -278,12 +283,22 @@ export function growCompanies(w: World, live: Company[]) {
       }
     }
     for (const f of live) {
-      if (f.score == null || f.score < 50) continue
+      if (
+        f.score == null
+          ? f.samples?.length !== 12 ||
+            f.samples.some((v) => v[0] <= 0 || v[1] < 1)
+          : f.score < 50
+      )
+        continue
       let sites = candidates.get(f.specialty)
       if (!sites) {
         const core = factoryItems(f.specialty)[0]
         sites = pool.filter(
-          (o) => o.name === f.specialty || linkedIndustry(core, o.item),
+          (o) =>
+            o.name === f.specialty ||
+            linkedIndustry(core, o.item) ||
+            (o.item < 0 && o.b.plots![o.name].streak >= 24) ||
+            (core == null && o.b.plots![o.name].streak >= 24),
         )
         candidates.set(f.specialty, sites)
       }
