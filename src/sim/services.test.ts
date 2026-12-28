@@ -136,9 +136,15 @@ it('covers payroll and supplies at normal staffing', () => {
 })
 it('passes a wage rise on before it falls due, but lowers prices slowly', () => {
   const b = staffed()
-  for (let i = 0; i < 60; i++) prepareServices(b)
   const x = b.businesses!.介護,
     m = b.serviceMarket!.介護
+  // Isolate the wage shock from the opening shortage premium. Clear
+  // each previous order book before quoting the next price.
+  for (let i = 0; i < 60; i++) {
+    m.served = m.orders
+    prepareServices(b)
+  }
+  m.served = m.orders
   const before = m.price
   x.wage! *= 1.5
   prepareServices(b)
@@ -147,6 +153,7 @@ it('passes a wage rise on before it falls due, but lowers prices slowly', () => 
   const raised = m.price
   expect(raised).toBeGreaterThan(before * 1.2)
   x.wage! /= 1.5
+  m.served = m.orders
   prepareServices(b)
   expect(m.price).toBeGreaterThan(before + 0.7 * (raised - before))
 })
