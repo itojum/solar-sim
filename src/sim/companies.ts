@@ -1,3 +1,4 @@
+import { enter, trackEntry } from './entry'
 import { registerIdentity, type Identity } from './companyNames'
 import { liquidateOrbitalShares } from './orbitalAccess'
 import { surrender } from './sales'
@@ -267,12 +268,18 @@ export function closeCompanies(w: World) {
     if (!f.closed) counts[f.home] = (counts[f.home] ?? 0) + 1
   }
   growCompanies(w, live)
-  if ((w.day - START_DAY) % 360) return
+  const annual = (w.day - START_DAY) % 360 === 0
+  let market = 0
+  if (annual)
+    for (const f of Object.values(w.factions))
+      if (!f.mergedInto) market += Math.max(0, f.accounts?.gdp ?? 0)
   for (const id in w.bases) {
-    if ((counts[id] ?? 0) >= 2) continue
     const b = w.bases[id]
     for (const name in b.plots) {
-      if (b.plots[name].last === w.day && spinOff(w, b, name)) break
+      const p = b.plots[name]
+      if (p.last === w.day) trackEntry(p, w.day)
     }
+    if (annual && (counts[id] ?? 0) < 2)
+      enter(w, b, ((market * 30) / 365.2425) * 0.00035)
   }
 }

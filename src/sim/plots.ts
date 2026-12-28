@@ -13,6 +13,7 @@ export type Lot = {
   sales: number
 }
 export type Workshop = {
+  track?: import('./entry').Track
   accounts?: Record<string, import('./ownerStock').StockAccount>
   ownerLoss?: number
   item: number
