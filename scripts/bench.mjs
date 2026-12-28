@@ -1,3 +1,4 @@
+import { markets } from './market-stats.mjs'
 // 2つの版の計算時間を同じマシンで比べ、結果をMarkdownで標準出力に書く。
 // 使い方と読み方は docs/verification.md を参照。
 import { closingStats, snapshot, statisticsReport } from './bench-stats.mjs'
@@ -46,7 +47,7 @@ function layoutHash(world) {
 
 // メモリの状態が混ざらないよう、版ごとに別のプロセスで計算する。
 async function measure(bundle) {
-  const { createWorld, step, bodyNames } = await import(
+  const { createWorld, step, bodyNames, worldProductivity } = await import(
     pathToFileURL(bundle).href
   )
   process.on('message', ({ seed, days, statistics }) => {
@@ -56,6 +57,7 @@ async function measure(bundle) {
       day = 0
     const samples = []
     const closings = statistics ? closingStats(world.day) : null
+    const market = markets(worldProductivity)
     function advance(end, tracker) {
       let start = process.cpuUsage()
       for (; day < end; day++) {
@@ -70,6 +72,7 @@ async function measure(bundle) {
           const cpu = process.cpuUsage(start)
           elapsed += cpu.user + cpu.system
           tracker.observe(world)
+          market.observe(world)
           start = process.cpuUsage()
         }
       }
@@ -84,6 +87,7 @@ async function measure(bundle) {
         row.recentMean = closings.recent()
         row.growth = closings.growth()
         row.flows = closings.flows()
+        row.market = market.snapshot(world)
         if (year === 200) row.allMean = closings.all()
         if (year === 200)
           row.footprint = {

@@ -281,3 +281,4 @@ function finishDay(w: World, slot: number, cycle: number) {
     emigrate(w, f, current)
   }
 }
+export { worldProductivity } from './industryProductivity'
