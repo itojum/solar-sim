@@ -299,6 +299,6 @@ export function closeCompanies(w: World) {
     if (!f.mergedInto) market += Math.max(0, f.accounts?.gdp ?? 0)
   for (const id in w.bases) {
     const b = w.bases[id]
-    if ((counts[id] ?? 0) < 2) enter(w, b, ((market * 30) / 365.2425) * 0.00016)
+    if ((counts[id] ?? 0) < 2) enter(w, b, ((market * 30) / 365.2425) * 0.00035)
   }
 }
