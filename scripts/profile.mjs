@@ -30,7 +30,8 @@ export function summarize({ nodes, samples, timeDeltas }, map) {
   const byId = new Map(nodes.map((n) => [n.id, { ...n, ms: 0 }]))
   samples.forEach((id, i) => (byId.get(id).ms += timeDeltas[i] / 1000))
   const add = (map, key, ms) => map.set(key, (map.get(key) ?? 0) + ms)
-  const phases = new Map(),
+  const lines = new Map(),
+    phases = new Map(),
     branches = new Map(),
     modules = new Map(),
     functions = new Map()
@@ -68,6 +69,16 @@ export function summarize({ nodes, samples, timeDeltas }, map) {
       branch = parent + ' → ' + name + (module ? ' ' + module : '')
     if (phase && node.ms) {
       if (branch && phase !== 'メモリの回収') add(branches, branch, node.ms)
+      // V8 reports one-based generated lines without a column. Use the
+      // last mapping on that line, never one carried over from a prior line.
+      if (module) {
+        for (const { line, ticks } of node.positionTicks ?? []) {
+          const entry = map.findEntry(line - 1, Number.MAX_SAFE_INTEGER)
+          if (entry.generatedLine !== line - 1 || !entry.originalSource) continue
+          const path = entry.originalSource.replace(/^(\.\.\/)+/, '')
+          add(lines, name + ' ' + path + ':' + (entry.originalLine + 1), ticks)
+        }
+      }
       total += node.ms
       add(phases, phase, node.ms)
       add(modules, module || 'Node.js', node.ms)
@@ -86,6 +97,7 @@ export function summarize({ nodes, samples, timeDeltas }, map) {
         pct: Math.round((1000 * ms) / total) / 10,
       }))
   return {
+    lines: [...lines].sort((a, b) => b[1] - a[1]).slice(0, 20),
     phases: top(phases, 15),
     branches: top(branches, 20),
     modules: top(modules, 10),

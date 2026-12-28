@@ -443,3 +443,19 @@ test('workshop layout keeps the order of activities, owners and their accounts',
   assert.notEqual(value, digest({ first: { accounts, lots: [...lots].reverse() }, second }))
   assert.notEqual(value, digest({ first: { accounts: { y: {}, x: {} }, lots }, second }))
 })
+
+test('profile groups mapped line ticks and excludes missing lines', () => {
+  const nodes = [{
+    id: 1,
+    callFrame: { functionName: 'simulate', url: 'sim.mjs' },
+    positionTicks: [{ line: 2, ticks: 3 }, { line: 3, ticks: 1 }, { line: 4, ticks: 5 }],
+  }]
+  const result = summarize(
+    { nodes, samples: [1], timeDeltas: [2000] },
+    { findEntry: (line) => ({
+      generatedLine: Math.min(2, line), originalSource: '../src/a.ts', originalLine: 5,
+    }) },
+  )
+  assert.deepEqual(result.lines, [['simulate src/a.ts:6', 4]])
+  assert.ok(profileReport(0, result, result).includes('| simulate src/a.ts:6 | 4 |'))
+})

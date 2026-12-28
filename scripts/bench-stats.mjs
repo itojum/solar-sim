@@ -375,6 +375,20 @@ export function statisticsReport(seed, base, head) {
           ' ' +
           JSON.stringify({ base: a.market, head: b.market }),
       ),
+    ...(pairs.every(([a, b]) => a.cpuUs && b.cpuUs)
+      ? [table(
+          ['年', '累積CPU秒（比較元）', '変更後', '累積差', '直近20年の差'],
+          pairs.map(([a, b], i) => {
+            const prior = pairs[i - 1]
+            const ratio = (x, y) => ((y / x - 1) * 100).toFixed(2) + '%'
+            return [
+              a.year, (a.cpuUs / 1e6).toFixed(2), (b.cpuUs / 1e6).toFixed(2),
+              ratio(a.cpuUs, b.cpuUs),
+              ratio(a.cpuUs - (prior?.[0].cpuUs ?? 0), b.cpuUs - (prior?.[1].cpuUs ?? 0)),
+            ]
+          }),
+        )]
+      : []),
     trend(metrics.slice(0, 6)),
     trend(metrics.slice(6, 12)),
     trend(metrics.slice(12, 17)),
@@ -465,6 +479,12 @@ export function profileReport(seed, base, head) {
     lines.push('', `| ${label} | 比較元 | 変更後 |`, '|---|---:|---:|')
     for (const name of new Set([...a.keys(), ...b.keys()]))
       lines.push(`| ${name} | ${a.get(name) ?? '—'} | ${b.get(name) ?? '—'} |`)
+  }
+  for (const [label, data] of [['比較元', base], ['変更後', head]]) {
+    if (!data.lines?.length) continue
+    lines.push('', `| ${label}の推定ソース行 | V8の標本数 |`, '|---|---:|')
+    for (const [name, ticks] of data.lines)
+      lines.push(`| ${name} | ${ticks} |`)
   }
   return lines.join('\n')
 }
