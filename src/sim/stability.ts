@@ -214,6 +214,7 @@ export function initStability(_w: World, b: Base) {
 export function revive(w: World, b: Base) {
   b.basicCoverage = undefined
   b.escapeSeats = undefined
+  b.evacuationBoardings = undefined
   b.settledAt = w.day
   b.stability = 28
   b.status = 'recovering'
@@ -223,8 +224,22 @@ export function revive(w: World, b: Base) {
   b.abandonedAt = undefined
 }
 
-export function abandon(w: World, b: Base, reason: string) {
+export function abandon(w: World, b: Base, reason: string, evacuated = 0) {
   if (b.status === 'abandoned') return
+  // The final boarding is already on the ship manifest. Neither it nor
+  // unaccounted residents should be recorded as confirmed deaths.
+  const missing = b.population
+  const before = missing + evacuated
+  const earlierBoardings = b.evacuationBoardings ?? 0
+  b.lastAbandonment = {
+    day: w.day,
+    reason,
+    before,
+    evacuated,
+    confirmedDead: 0,
+    missing,
+    earlierBoardings,
+  }
   b.abandonedAt = w.day
   b.status = 'abandoned'
   b.methodHistory = undefined
@@ -288,6 +303,11 @@ export function abandon(w: World, b: Base, reason: string) {
     f.capitalId = successor.id
     outcome = '。' + f.name + 'は' + successor.name + 'に首都を移転'
   }
+  if (!b.unmanned)
+    outcome +=
+      '。直前' + Math.round(before) + '人、今回の避難乗船' + evacuated +
+      '人、放棄時の確認死亡0人、安否不明' + Math.round(missing) +
+      '人（それ以前の避難乗船累計' + earlierBoardings + '人）'
   record(
     w,
     'crisis',
@@ -308,7 +328,7 @@ export function updateColony(w: World, b: Base) {
   }
   initStability(w, b)
   if (!b.unmanned && b.population < 1) {
-    abandon(w, b, '全住民の退避')
+    abandon(w, b, '常住者の不在')
     return
   }
   const maintenance = b.maintenancePaid ?? 1
@@ -348,7 +368,7 @@ export function updateColony(w: World, b: Base) {
   // require persistent failure of essential supplies rather than one bad month.
   if (
     b.criticalMonths >= 18 &&
-    b.population <= 20000 * localTech(b, f).life &&
+    b.population <= 20000 &&
     b.stability < 13 &&
     (reserve === 0 || b.damage > 0.95)
   ) {

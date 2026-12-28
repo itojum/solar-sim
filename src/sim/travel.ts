@@ -472,8 +472,11 @@ export function evacuate(w: World, origin: Base) {
     [owner.id, origin.id, target.id, s.id],
     origin.bodyId,
   )
-  if (origin.population < 1) abandon(w, origin, '全住民の退避')
-  else refresh(origin, owner)
+  if (origin.population < 1) abandon(w, origin, '全住民の退避', n)
+  else {
+    origin.evacuationBoardings = (origin.evacuationBoardings ?? 0) + n
+    refresh(origin, owner)
+  }
   return s
 }
 
