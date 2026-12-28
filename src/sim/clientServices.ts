@@ -38,6 +38,12 @@ const blank = (): ClientFlow => ({
   sales: 0,
   supplied: 0,
   received: 0,
+  telemetryBudget: undefined,
+  softwareBudget: undefined,
+  inquiries: undefined,
+  foreignSales: undefined,
+  telemetryPaid: undefined,
+  softwarePaid: undefined,
 })
 
 // Monthly production settles every ticket before the next reservation.

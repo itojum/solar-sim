@@ -38,6 +38,7 @@ function pair(space = false) {
 }
 it('prices local terms once, fulfills an actual recurrent order and renegotiates only on expiry', () => {
   const { w, a, p, q, i, terms } = pair()
+  const fields = Object.keys(terms)
   expect(terms.delivered).toBe(300)
   expect(a.supplyOrders![i]).toBe(60)
   const price = terms.unitPrice
@@ -57,6 +58,7 @@ it('prices local terms once, fulfills an actual recurrent order and renegotiates
   w.day = terms.expires
   commerce(w)
   expect(terms.renewals).toBe(1)
+  expect(Object.keys(terms)).toEqual(fields)
   expect(terms.expires).toBe(w.day + 360)
   expect(terms.unitPrice).toBeGreaterThan(price)
 })

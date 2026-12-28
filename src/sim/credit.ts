@@ -184,21 +184,26 @@ export function businessDebt(bank: Bank | undefined, base: string) {
   return balances
 }
 
-export const openBank = (): Bank => ({
-  deposits: 0,
-  funding: 0,
-  equity: 0,
-  loans: 0,
-  foreign: 0,
-  investment: 0,
-  writeOff: 0,
-  returns: 0,
-  rate: 0.045,
-  stress: 0,
-  crisis: false,
-  book: [],
-  cash: 0,
-})
+// Reserve fractional balances before the first foreign stake or write-off.
+export function openBank(): Bank {
+  const bank: Bank = {
+    deposits: 0,
+    funding: 0,
+    equity: 0,
+    loans: 0,
+    foreign: NaN,
+    investment: 0,
+    writeOff: NaN,
+    returns: 0,
+    rate: 0.045,
+    stress: 0,
+    crisis: false,
+    book: [],
+    cash: 0,
+  }
+  bank.foreign = bank.writeOff = 0
+  return bank
+}
 const quarter = 90 / YEAR
 const mortgageYears = 20
 export const homeLoan = '住宅ローン'

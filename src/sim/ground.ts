@@ -791,6 +791,19 @@ function prepareLots(w: World, trading: Region[], i: number, demand: number) {
   }
 }
 
+function groupContracts(contracts: Agreement[], nodes: Map<string, Depot>) {
+  const due: Agreement[][] = []
+  for (let i = 0; i < products.length; i++) due.push([])
+  // A contract without an opening order cannot enter this clearing.
+  // Retain precedence among the remaining contracts.
+  for (let j = 0; j < contracts.length; j++) {
+    const a = contracts[j]
+    const to = nodes.get(a.to)
+    if (to && to.flow.ordered[a.item] > 0) due[a.item].push(a)
+  }
+  return due
+}
+
 export function groundMarket(
   w: World,
   contracts: Agreement[],
@@ -927,13 +940,7 @@ export function groundMarket(
       }
     }
   }
-  const due = products.map((): Agreement[] => [])
-  // A contract without an opening order cannot enter this clearing.
-  // Retain precedence among the remaining contracts.
-  for (const a of contracts) {
-    const to = nodes.get(a.to)
-    if (to && to.flow.ordered[a.item] > 0) due[a.item].push(a)
-  }
+  const due = groupContracts(contracts, nodes)
   // Scratch lists do not escape the synchronous auction.
   const ordersForItem: Request[] = [],
     sellersForItem: Supply[] = []

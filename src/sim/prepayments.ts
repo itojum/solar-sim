@@ -102,13 +102,6 @@ export function cancelDeposit(w: World, a: Agreement) {
   a.deposit = undefined
 }
 
-// Optional payment or supplier fields must precede a future renewal.
-// Remove unused slots before extending the serialized record.
-export function extendAgreement(a: Agreement) {
-  if (a.reprice === undefined) delete a.reprice
-  if (a.fulfilledAtRenewal === undefined) delete a.fulfilledAtRenewal
-}
-
 export function reserveLot(w: World, a: Agreement, room: number) {
   const from = w.bases[a.from],
     to = w.bases[a.to]
@@ -133,7 +126,6 @@ export function reserveLot(w: World, a: Agreement, room: number) {
   if (!(amount > 0 && amount <= room)) return undefined
   const voyage = w.lines?.[lineKey(from, to, a.item)]?.cycle ?? a.interval
   if (!fundImport(w, to, amount, a.next + voyage)) return undefined
-  extendAgreement(a)
   if (workshop(from, a.item)?.lots.some((l) => l.owner)) {
     a.segregated = true
     to.merchants = (to.merchants ?? 0) - amount
@@ -172,10 +164,7 @@ function buyOre(
   const applied = Math.min(prior, value)
   if (applied && x)
     x.customerFunds = Math.max(0, (x.customerFunds ?? 0) - applied) || undefined
-  if (a) {
-    extendAgreement(a)
-    a.deposit = undefined
-  }
+  if (a) a.deposit = undefined
   to.merchants = (to.merchants ?? 0) - paid + applied
   merchantFlow(from).advances += paid
   from.merchants = (from.merchants ?? 0) - cash
@@ -259,10 +248,7 @@ export function loadPayment(
     to.merchants = (to.merchants ?? 0) - paid
     c.segregated = true
   } else transfer(from, to, c.item, change)
-  if (a) {
-    extendAgreement(a)
-    a.deposit = undefined
-  }
+  if (a) a.deposit = undefined
   c.payment = terms
   c.prepaid = paid
   return true

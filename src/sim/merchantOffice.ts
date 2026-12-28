@@ -4,14 +4,16 @@ import { incomeRate } from './tax'
 import type { Base } from './types'
 
 function flows() {
-  return {
+  const row = {
     imports: 0,
     exports: 0,
     purchases: 0,
     sales: 0,
-    advances: 0,
+    advances: NaN,
     rent: 0,
   }
+  row.advances = 0
+  return row
 }
 type MerchantFlow = ReturnType<typeof flows> & { spaceFee?: number }
 export type MerchantOffice = {

@@ -361,6 +361,7 @@ test('separates warm-up invalidations from replay bailouts', () => {
   const log = [
     '[marking dependent code ABC, reason: dependent prototype chain changed]',
     '[marking dependent code DEF, reason: dependent field type changed]',
+    '[generalizing]maturity:s{Any;mutable}->d{Any;mutable} (+6 maps) [~open+5 at file:///tmp/sim.mjs:12]',
     'END_REPLAY',
     '[bailout (kind: deopt-eager, reason: wrong map)]',
     '[bailout (kind: deopt-eager): begin. deoptimizing 0x123 <JSFunction splitLot (sfi = 0x123)>]',
@@ -368,8 +369,31 @@ test('separates warm-up invalidations from replay bailouts', () => {
     '[bailout during shutdown]',
   ].join('\r\n')
   assert.deepEqual(deoptCounts(log, 2), [
-    { invalidated: 2, bailouts: 0, wrongMap: 0, functions: new Map() },
-    { invalidated: 0, bailouts: 2, wrongMap: 1, functions: new Map([['splitLot', 1]]) },
+    { invalidated: 2, bailouts: 0, wrongMap: 0, functions: new Map(), fields: new Map([['maturity', 2]]) },
+    { invalidated: 0, bailouts: 2, wrongMap: 1, functions: new Map([['splitLot', 1]]), fields: new Map() },
   ])
   assert.throws(() => deoptCounts(log, 3))
+})
+
+test('layout comparison retains ledger order, nested dictionaries, arrays and values', async () => {
+  const { orderedLayout } = await import('./bench-layout.mjs')
+  const digest = (w) => JSON.stringify(orderedLayout(w))
+  const contract = { quantity: 1, suppliers: { x: 3, y: 2 } }
+  const a = {
+    factions: {},
+    bases: { a: { enterpriseStock: { value: [1, 2], shipped: [0] } }, b: {} },
+    agreements: { first: contract, second: {} },
+  }
+  const b = structuredClone(a)
+  b.agreements.first = { suppliers: contract.suppliers, quantity: 1 }
+  b.bases.a.enterpriseStock = { shipped: [0], value: [1, 2] }
+  assert.equal(digest(a), digest(b))
+  for (const change of [
+    { agreements: { second: {}, first: contract } },
+    { bases: { b: {}, a: a.bases.a } },
+    { agreements: { first: { ...contract, suppliers: { y: 2, x: 3 } }, second: {} } },
+    { agreements: { first: { ...contract, quantity: 2 }, second: {} } },
+  ]) assert.notEqual(digest(a), digest({ ...b, ...change }))
+  b.bases.a.enterpriseStock.value.reverse()
+  assert.notEqual(digest(a), digest(b))
 })

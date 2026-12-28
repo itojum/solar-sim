@@ -14,6 +14,25 @@ const replay = `
   }
 `
 
+// Only count a contiguous run immediately before a simulated field widens.
+// Adjacency is a diagnostic clue, not proof of a causal relationship.
+function numericChanges(part) {
+  const fields = new Map()
+  let count = 0
+  for (const line of part.split(/\r?\n/)) {
+    if (line.startsWith('[marking dependent code ')) {
+      count++
+      continue
+    }
+    if (count) {
+      const match = line.match(/^\[generalizing\]([\w$]+):s\{[^}]*\}->d\{.*sim\.mjs:\d+\]$/)
+      if (match) fields.set(match[1], (fields.get(match[1]) ?? 0) + count)
+    }
+    count = 0
+  }
+  return fields
+}
+
 export function deoptCounts(log, periods) {
   const sections = log.split(/^END_REPLAY\r?$/m)
   if (sections.length !== periods + 1) throw new Error('V8診断の区間が不明')
@@ -30,6 +49,7 @@ export function deoptCounts(log, periods) {
       bailouts: bailouts.length,
       wrongMap: bailouts.filter((line) => line.includes('reason: wrong map)')).length,
       functions,
+      fields: numericChanges(part),
     }
   })
 }
@@ -38,26 +58,29 @@ export function deoptReport(seeds, bundles, warmup, days) {
   const labels = ['予熱', ...seeds]
   const [base, head] = bundles.map((bundle) => {
     const log = execFileSync(process.execPath, [
-      '--single-threaded', '--trace-deopt', '--input-type=module', '-e',
+      '--single-threaded', '--trace-deopt', '--trace-generalization', '--input-type=module', '-e',
       replay, pathToFileURL(bundle).href, String(warmup), String(days), ...seeds.map(String),
-    ], { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 })
+    ], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
     return deoptCounts(log, labels.length)
   })
   const rows = labels.map((label, i) => {
     const a = base[i], b = head[i]
-    const names = [...new Set([...a.functions.keys(), ...b.functions.keys()])]
-    const peak = (k) => Math.max(a.functions.get(k) ?? 0, b.functions.get(k) ?? 0)
-    const top = names.sort((x, y) => peak(y) - peak(x)).slice(0, 5)
-      .map((k) => `${k} ${a.functions.get(k) ?? 0}→${b.functions.get(k) ?? 0}`)
-    return `| ${label} | ${a.invalidated}→${b.invalidated} | ${a.bailouts}→${b.bailouts} | ${a.wrongMap}→${b.wrongMap} | ${top.join('、')} |`
+    function top(left, right) {
+      const names = [...new Set([...left.keys(), ...right.keys()])]
+      const peak = (key) => Math.max(left.get(key) ?? 0, right.get(key) ?? 0)
+      return names.sort((x, y) => peak(y) - peak(x)).slice(0, 5)
+        .map((key) => `${key} ${left.get(key) ?? 0}→${right.get(key) ?? 0}`)
+        .join('、') || '—'
+    }
+    return `| ${label} | ${a.invalidated}→${b.invalidated} | ${a.bailouts}→${b.bailouts} | ${a.wrongMap}→${b.wrongMap} | ${top(a.functions, b.functions)} | ${top(a.fields, b.fields)} |`
   })
   return [
     '\n### V8の最適化解除（別プロセスで再実行、比較元→変更後）',
     '',
-    '| シード | 無効化 | 実行中の解除 | うち wrong map | 解除の多い関数 |',
+    '| シード | 無効化 | 実行中の解除 | うち wrong map | 解除の多い関数 | 小数への切替直前の無効化 |',
     '|---|---:|---:|---:|---|',
     ...rows,
     '',
-    '診断はCPU時間に含めず、記録件数から短縮率は推定しない。',
+    '小数欄は直前に連続した無効化の件数。因果関係は別途確認する。診断はCPU時間に含めず、記録件数から短縮率は推定しない。',
   ].join('\n')
 }

@@ -540,11 +540,11 @@ export function economy(b: Base, day: number, underAttack = false) {
           powerDemand: householdEnergy,
           foodDemand: householdFood,
           fuelDemand: householdFuel,
-          water: 0,
-          power: 0,
-          fuel: 0,
-          meals: 0,
-          population: 0,
+          water: NaN,
+          power: NaN,
+          fuel: NaN,
+          meals: NaN,
+          population: NaN,
           next: 0,
         }
     next.next = day + 1

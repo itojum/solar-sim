@@ -169,7 +169,7 @@ export function openAuction(
   const book: Treasury = {
     lots: [],
     cash: previous?.cash ?? Math.max(0, trend * 0.95 - prior),
-    escrow: previous?.escrow ?? 0,
+    escrow: NaN,
     rate: baseRate + premium,
     baseRate,
     premium,
@@ -184,15 +184,19 @@ export function openAuction(
     coupons: vector(),
     redeemed: vector(),
     losses: vector(),
-    maturity: 0,
-    issued: 0,
-    refinanced: 0,
-    missed: 0,
-    shortfall: 0,
-    paid: 0,
-    advance: 0,
-    stimulus: 0,
+    maturity: NaN,
+    issued: NaN,
+    refinanced: NaN,
+    missed: NaN,
+    shortfall: NaN,
+    paid: NaN,
+    advance: NaN,
+    stimulus: NaN,
   }
+  book.escrow = previous?.escrow ?? 0
+  // Keep the entire settlement in fractional units from the first issue.
+  book.maturity = book.issued = book.refinanced = book.missed = 0
+  book.shortfall = book.paid = book.advance = book.stimulus = 0
   let registry = registries.get(f)
   if (!registry) registries.set(f, (registry = new Map()))
   const investors: Claim[] = []
