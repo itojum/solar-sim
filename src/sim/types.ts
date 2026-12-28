@@ -110,6 +110,7 @@ export type RecoveryShare = {
   amount: number
 }
 export type Business = {
+  utility?: import('./utilityService').UtilityContract
   // Agreed full-shift rate retained across temporary service work sharing.
   serviceOffer?: number
   clientCost?: number
@@ -544,6 +545,7 @@ export type Command = {
 }
 export type TradeTotal = { count: number; amount: number; last: number }
 export type World = {
+  utilityControl?: boolean
   aidStudy?: import('./aidStudy').AidStudy
   autonomyStudy?: import('./autonomyStudy').AutonomyStudy
   returnStudy?: import('./returnStudy').ReturnStudy

@@ -375,6 +375,7 @@ export function layOutPlant(x: Plant): Plant {
 
 export function layOutBusiness(x: Business): Business {
   const full: Full<Business> = {
+    utility: x?.utility,
     serviceOffer: NaN,
     clientCost: x.clientCost,
     serviceCoverage: x.serviceCoverage,
@@ -543,6 +544,7 @@ function relay<T extends object>(
     book[name] = Object.assign(lay(book[name]), book[name])
 }
 export const worldLedgers = {
+  utilityControl: undefined,
   aidStudy: undefined,
   autonomyStudy: undefined,
   returnStudy: undefined,
