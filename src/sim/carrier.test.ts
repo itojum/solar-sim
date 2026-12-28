@@ -377,3 +377,61 @@ it('tries the next loading vessel if the first cannot profitably carry a dock pa
   expect(second.parcels?.[0].contract.item).toBe(34)
   expect(Object.keys(w.ships)).toHaveLength(2)
 })
+
+function fullTanker() {
+  const { w, a, b, first, second } = dockConvoy()
+  delete w.ships[first.id]
+  const lead = second.freighter!
+  second.cargo.fuel = 600
+  second.quote = tradeQuote(w, a, second.route!, 'fuel', 600, empty())
+  Object.assign(lead, cargoSize(second.cargo))
+  const spare = a.parked![0]
+  a.parked!.push({
+    ...spare,
+    hullId: 'companion',
+    className: '小型輸送船',
+    maxMass: 64,
+    maxVolume: 92,
+    hullMass: 4,
+  })
+  a.stock.fuel = a.reserves.fuel
+  b.plant.dockWait = { 34: w.day - 60 }
+  b.plant.price[34] = 2000
+  return { w, a, b, tanker: second }
+}
+
+it('uses a separate hull on the same date without altering the fuel booking', () => {
+  const { w, a, b, tanker } = fullTanker()
+  const before = structuredClone(tanker)
+  const stock = a.stock.fuel
+  commerce(w)
+  const extra = Object.values(w.ships).find((s) => s.contract?.item === 34)!
+  expect(extra?.freighter?.hullId).toBe('companion')
+  expect(extra.route).toEqual(tanker.route)
+  expect(extra.route).not.toBe(tanker.route)
+  expect(extra.contract!.cost).toBeLessThan(
+    extra.contract!.unitPrice * extra.contract!.quantity,
+  )
+  expect(a.stock.fuel).toBeCloseTo(stock - extra.cost!.fuel)
+  expect(a.parked).toHaveLength(1)
+  expect(tanker).toEqual(before)
+  for (const port of [a, b]) expect(port.handling?.count).toBe(berths(port))
+  settleContract(w, extra, false)
+  expect(tanker).toEqual(before)
+  expect(b.plant.stock[34]).toBe(0)
+})
+
+it.each(['fuel', 'hull', 'margin', 'age'])(
+  'protects the tanker when the companion lacks %s',
+  (reason) => {
+    const { w, a, b, tanker } = fullTanker()
+    if (reason === 'fuel')
+      a.stock.fuel = 0.9 * a.reserves.fuel + tanker.cargo.fuel
+    if (reason === 'hull') a.parked!.shift()
+    if (reason === 'margin') b.plant.price[34] = 10.01
+    if (reason === 'age') b.plant.dockWait![34] = w.day - 59
+    const before = structuredClone(tanker)
+    commerce(w)
+    expect(Object.values(w.ships)).toEqual([before])
+  },
+)
