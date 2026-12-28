@@ -6,6 +6,8 @@ import {
   matchingEfficiency,
   maxEfficiency,
 } from '../data/efficiency'
+import { factoryDelay } from './industrialPolicy'
+import { fullOverhead, lastComponent } from './processing'
 import { cargoMonths, exportStore } from './exports'
 import { diggingAt } from './ore'
 import { governmentBids } from './procurement'
@@ -26,6 +28,7 @@ import {
   factoryItems,
   firstFactory,
   firstPlant,
+  hasLand,
 } from './factories'
 import { createAllocation } from './allocation'
 import { spoilDock } from './dockParts'
@@ -764,6 +767,42 @@ export function regionalCapacity(d: District, f: Faction) {
   }
 }
 
+const exportPilot = new Float64Array(40)
+
+// After operating lines have reported their needs, quote one possible new
+// workshop per missing intermediate. Recipes point to lower product IDs, so
+// ascending order never cascades a tentative purchase into another pilot.
+function localPilots(b: Base, f: Faction, district?: District) {
+  const p = b.plant!
+  for (let i = firstFactory; i <= lastComponent; i++) {
+    const gap = wanted[i] - p.stock[i]
+    if (installedLines[i] || gap <= 0) continue
+    const abroad = p.prospects ? exportPilot[i] : 0
+    if (gap * 0.15 <= abroad) continue
+    const name = factoryFor(i)!
+    for (let k = 0; k < (district?.sites.length ?? 1); k++) {
+      const site = district ? district.sites[k] : b
+      if (
+        site.businesses?.[name] ||
+        factoryDelay(site, f) ||
+        siteRestriction(site, f, i) ||
+        !hasLand(site, f, name, site.factoryProjects)
+      )
+        continue
+      const scale = installed(site)
+      const sales = Math.min(gap, normal[i] * scale)
+      const pilot = sales * 0.15
+      if (pilot <= abroad) continue
+      const cost = costBreakdown(b, f, i).total
+      if (p.price[i] <= cost * 1.1) break
+      if (sales * (p.price[i] - cost) < fullOverhead(scale, i)) continue
+      for (const [j, n] of processRecipe(b, i))
+        if (j >= 5) wanted[j] += n * (pilot - abroad)
+      break
+    }
+  }
+}
+
 const publicBid = new Float64Array(40)
 function forecast(
   b: Base,
@@ -912,7 +951,8 @@ function forecast(
   // Pool pilot lots by ingredient at this port. A larger prospective
   // margin can carry more inventory, up to half a month's export volume.
   // The normal order book subtracts stores and cargo already in transit.
-  if (!init && p.prospects)
+  if (!init && p.prospects) {
+    exportPilot.fill(0)
     for (const key in p.prospects) {
       const i = Number(key)
       if (installedLines[i]) continue
@@ -920,9 +960,12 @@ function forecast(
       const cost = costBreakdown(b, f, i, active[i]).total
       if (!(price > cost)) continue
       const pilot = volume * clamp(1 - cost / price, 0.5, 0.15)
+      exportPilot[i] = pilot
       for (const [j, n] of active[i].recipe) if (j >= 5) wanted[j] += n * pilot
     }
+  }
   requirements(wanted, running)
+  if (!init && b.kind === 'colony') localPilots(b, f, district)
   commitments.fill(0)
   const inquiries = init ? undefined : p.inquiries
   if (b.supplyOrders || inquiries) {
