@@ -1134,6 +1134,7 @@ function shipOrder(
       contract.unitPrice,
       s,
       contract.payment,
+      contract.manifest,
     )
     s.purpose =
       products[item].name +

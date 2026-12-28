@@ -1,3 +1,4 @@
+import { consign, sellOutput } from './sales'
 import { exposure, resourceBook } from './trade'
 import { withShipIds } from './shipIds'
 import { it, expect } from 'vitest'
@@ -254,4 +255,38 @@ it('keeps credit with the seller on foreign hulls, with or without a ship index'
   }
   verify()
   withShipIds(w, verify, 1)
+})
+it('preserves the operator invoice across transshipment and a reload', () => {
+  const { w, a, b, c, alt, hub } = fixture()
+  a.plots = {
+    半導体工場: {
+      item: 21,
+      active: 1,
+      streak: 1,
+      pledged: 0,
+      book: 10,
+      lots: ['', 'co0'].map((owner, k) => ({
+        owner,
+        units: k ? 3 : 7,
+        made: 0,
+        sales: 0,
+        result: 0,
+      })),
+    },
+  }
+  a.plant.stock[21] = a.plant.made[21] = 1
+  sellOutput(a, '半導体工場', [21])
+  a.plant.stock[21] = a.plant.made[21] = 0
+  c.manifest = consign(a, 21, 1)
+  const s = dispatchConnection(w, a, b, c, alt, new Map())
+  const copy = JSON.parse(JSON.stringify(w)) as typeof w
+  const account = copy.bases[a.id].plots!.半導体工場.accounts!.co0
+  expect(account.afloat).toBeCloseTo(0.3)
+  copy.day = s.route!.depart
+  arrivals(copy, [s.id])
+  copy.day = s.route!.arrive
+  arrivals(copy, [s.id])
+  expect(account.afloat).toBeCloseTo(0)
+  expect(account.delivered).toBeCloseTo(copy.bases[b.id].plant!.stock[21] * 0.3)
+  expect(copy.bases[hub.id].plant!.stock[21]).toBe(0)
 })
