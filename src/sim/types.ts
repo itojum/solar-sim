@@ -218,6 +218,7 @@ export type Base = {
   larder?: { kept: number; use: number }
   capital?: import('./capital').Capital
   insurance?: import('./insurance').Insurance
+  plots?: Record<string, import('./plots').Workshop>
   local?: import('./localTech').LocalKnowledge
   serviceMarket?: import('./services').ServiceMarket
   demography?: import('./demography').Demography
@@ -386,6 +387,8 @@ export type Base = {
   shortages: number
 }
 export type Ship = {
+  connects?: string
+  connection?: import('./transshipment').Connection
   foundingTech?: Record<Tech, number>
   kit?: number
   // Rods for the reactor of a robotic mine
@@ -457,6 +460,7 @@ export type Person = {
   lifespan: number
 }
 export type War = {
+  prewarDamage?: number
   attacker: Id
   defender: Id
   targetId: Id
@@ -484,6 +488,7 @@ export type EventKind =
   | 'diplomacy'
   | 'crisis'
 export type HistoryEvent = {
+  peaceTotals?: { spent: number; paid: number }
   day: number
   kind: EventKind
   actors: Id[]
@@ -525,9 +530,24 @@ export type World = {
   ground?: import('./ground').GroundState
   regionalPolicy?: import('./regionalPolicy').RegionalPolicy
   researchSteps?: number
+  priority?: Record<string, import('./companyContracts').Priority>
+  companyPriority?: boolean
+  companies?: Record<string, import('./companies').Company>
+  nextCompany?: number
+  companyDay?: number
   randomNations?: boolean
   hearings?: Record<string, { baseId: Id; name: string }[]>
   cpiBase?: number
+  lastMile?: import('./transshipment').RoadDelivery[]
+  transshipments?: {
+    started: number
+    ships: number
+    roadFirst: number
+    delivered: number
+    lost: number
+    profit: number
+    days: number
+  }
   agreements?: Record<string, import('./agreements').Agreement>
   lines?: Record<string, import('./lines').SupplyLine>
   // Day since which small cargo has been waiting, by route
@@ -573,6 +593,7 @@ export type World = {
   relations: Record<string, number>
   chronicle: HistoryEvent[]
   wars: War[]
+  postwar?: import('./postwar').PeaceTerms[]
   transactions?: {
     day: number
     owner: string
