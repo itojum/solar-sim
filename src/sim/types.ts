@@ -420,6 +420,8 @@ export type Ship = {
   engine?: number
   waitingFuel?: number
   agreement?: { key: string; start: number; quantity: number }
+  diverted?: boolean
+  repatriated?: Contract
   delivery?: import('./shipyard').HullDelivery
   readyDay?: number
   reliefBasis?: { value: number; freight: number }[]
