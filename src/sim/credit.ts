@@ -1,3 +1,5 @@
+import { collectBranch } from './branchFinance'
+import type { Company, BranchRight } from './companies'
 import { pitShare } from './pitLines'
 import { auctionHomes, housingCredit } from './housing'
 import { paymentPlan, type Payment } from './paymentPlan'
@@ -48,6 +50,7 @@ export function withCargoAudit<T>(observer: CargoAudit, run: () => T): T {
 }
 
 type Loan = {
+  branch?: { owner: string; activity: string; closed?: boolean }
   company?: string
   // For export pits, which go to the bank if the firm cannot pay.
   pit?: boolean
@@ -136,7 +139,13 @@ export function businessDebt(bank: Bank | undefined, base: string) {
   if (!bank?.book.length) return
   const balances = new Map<string, number>()
   for (const loan of localLoans(bank, base))
-    if (loan.base === base && !loan.company && !loan.home && loan.balance > 0)
+    if (
+      loan.base === base &&
+      !loan.branch &&
+      !loan.company &&
+      !loan.home &&
+      loan.balance > 0
+    )
       balances.set(loan.name, (balances.get(loan.name) ?? 0) + loan.balance)
   return balances
 }
@@ -450,6 +459,64 @@ function serviceFirm(x: Business, l: Loan, bank: Bank) {
     : Math.max(0, x.reserves - Math.max(buffer, protectedCash))
 }
 
+// All of one company's loans at a bank share its existing single-firm limit.
+function companyRoom(f: Faction, c: Company) {
+  const bank = f.bank!
+  let exposure = 0
+  for (const l of bank.book)
+    if (l.company === c.id || l.branch?.owner === c.id) exposure += l.balance
+  return Math.max(0, Math.min(lendingRoom(f), 0.25 * bank.equity - exposure))
+}
+
+// Only the outlet's demonstrated cash flow can service a local loan.
+// Charge the vendor directly. The loan never enters headquarters' cash.
+export function equipmentCredit(w: World, c: Company, r: BranchRight) {
+  const b = w.bases[r.base],
+    f = w.factions[b.ownerId],
+    bank = f?.bank
+  if (
+    !bank ||
+    bank.crisis ||
+    f.mergedInto ||
+    c.closed ||
+    c.overdue ||
+    c.defaulted ||
+    w.companies?.[c.id] !== c ||
+    !c.branches.includes(r) ||
+    r.losses ||
+    r.finance ||
+    r.defaulted
+  )
+    return 0
+  return Math.min(companyRoom(f, c), 6 * (r.remitted ?? 0))
+}
+export function drawEquipment(
+  w: World,
+  c: Company,
+  r: BranchRight,
+  amount: number,
+) {
+  if (!(amount > 0 && amount <= equipmentCredit(w, c, r))) return false
+  const b = w.bases[r.base],
+    f = w.factions[b.ownerId],
+    bank = f.bank!
+  const loan: Loan = {
+    ...contract(b, bank, '支店 ' + c.id + ' ' + r.name, amount),
+    branch: { owner: c.id, activity: r.name },
+    term: 16,
+  }
+  lend(f, amount)
+  bank.book.push(loan)
+  r.finance = {
+    lender: f.id,
+    balance: amount,
+    next: amount / 16 + amount * loan.rate * quarter,
+    held: 0,
+    missed: 0,
+  }
+  return true
+}
+
 // Headquarters borrows in its own country. The bank has no recourse
 // to the workshop's payroll, other operators or customer advances.
 export function companyCredit(w: World, c: import('./companies').Company) {
@@ -466,7 +533,7 @@ export function companyCredit(w: World, c: import('./companies').Company) {
     return 0
   return Math.max(
     0,
-    Math.min(firmLimit(f), c.capital * 0.5, (c.lastIncome ?? 0) * 6),
+    Math.min(companyRoom(f, c), c.capital * 0.5, (c.lastIncome ?? 0) * 6),
   )
 }
 export function drawCompany(
@@ -528,8 +595,9 @@ function service(w: World, f: Faction, plan: ReturnType<typeof paymentPlan>) {
     const b = w.bases[l.base],
       x = b?.businesses?.[l.name]
     l.age++
-    if (l.company) {
-      serviceCompany(w, bank, l)
+    if (l.branch || l.company) {
+      if (l.branch) collectBranch(w, bank, l, quarter)
+      else serviceCompany(w, bank, l)
       if (l.balance > 0) {
         bank.loans += l.balance
         bank.book[count++] = l

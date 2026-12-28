@@ -155,7 +155,7 @@ export function serviceStaff(b: Base, name: Service, x: Business) {
   for (const l of lots) {
     const e = l.employer!
     e.staffOnDuty = l.stopped ? 0 : (e.workers ?? 0) * (1 - (e.strike ?? 0))
-    onDuty += e.staffOnDuty
+    onDuty += e.staffOnDuty * ((l.weight ?? l.units) / l.units)
   }
   return workers ? (onDuty * trained) / workers : 0
 }
@@ -175,7 +175,8 @@ export function payServiceEmployers(
   const lots: Operator[] = p.lots
   sync(lots, x)
   let capacity = 0
-  for (const l of lots) capacity += l.employer!.staffOnDuty
+  for (const l of lots)
+    capacity += l.employer!.staffOnDuty * ((l.weight ?? l.units) / l.units)
   x.earningsTrend = (x.earningsTrend ?? x.profit) * 0.85 + x.profit * 0.15
   x.turnoverTrend = (x.turnoverTrend ?? x.revenue!) * 0.85 + x.revenue! * 0.15
   x.reserves = x.disbursed = x.arrears = x.delinquent = 0
@@ -183,7 +184,9 @@ export function payServiceEmployers(
     const e = l.employer!
     // Only appointments actually performed can be billed. Network receipts
     // and client fees are already in x.revenue and cannot be sold again.
-    const share = capacity ? e.staffOnDuty / capacity : l.units / 10
+    const share = capacity
+      ? (e.staffOnDuty * ((l.weight ?? l.units) / l.units)) / capacity
+      : l.units / 10
     l.sales = e.revenue = x.revenue! * share
     l.made = visits * share
     e.payroll =

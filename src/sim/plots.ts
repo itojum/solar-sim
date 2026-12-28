@@ -5,6 +5,9 @@ import type { Base, Business, World } from './types'
 // Ten equal rights on an existing workshop, compressed by operator.
 // Empty owner denotes the local cooperative. No duplicate physical stock.
 export type Lot = {
+  // Subset of the workshop's equipment, never extra physical stock.
+  equipment?: { lines: number; value: number }
+  weight?: number
   employer?: import('./servicePlots').Employer
   owner: string
   units: number
@@ -14,6 +17,7 @@ export type Lot = {
   sales: number
 }
 export type Workshop = {
+  installed?: number
   track?: import('./entry').Track
   accounts?: Record<string, import('./ownerStock').StockAccount>
   ownerLoss?: number
@@ -47,10 +51,24 @@ export function splitLot(p: Workshop, from: string, to: string, units: number) {
   refreshCapacity(p)
   return true
 }
-export function refreshCapacity(p: Workshop) {
-  let live = 0
-  for (const l of p.lots) if (!l.stopped) live += l.units
+// Ten rights still sum to ten. Only the investor operates its additional lines.
+export function refreshCapacity(p: Workshop, x?: Business) {
+  let live = 0,
+    extra = 0
+  for (const l of p.lots) extra += l.equipment?.lines ?? 0
+  if (extra && x) p.installed = 1 + (x.expansion ?? 0)
+  const scale = Math.max(1 + extra, p.installed ?? 1)
+  for (const l of p.lots) {
+    if (extra)
+      l.weight =
+        ((scale - extra) * l.units + 10 * (l.equipment?.lines ?? 0)) / scale
+    else if (l.weight !== undefined) delete l.weight
+    if (!l.stopped) live += l.weight ?? l.units
+  }
   p.active = live / 10
+}
+export function shareOf(p: Workshop, l: Lot) {
+  return l.stopped || !p.active ? 0 : (l.weight ?? l.units) / (10 * p.active)
 }
 export function allocate(p: Workshop, b: Base, x: Business) {
   const total = p.active * 10
@@ -69,7 +87,7 @@ export function allocate(p: Workshop, b: Base, x: Business) {
     for (const l of p.lots) {
       if (!l.owner) continue
       const a = p.accounts[l.owner]
-      const part = l.stopped ? 0 : l.units / total
+      const part = shareOf(p, l)
       l.made = made * part
       l.sales = a?.sales ?? 0
       l.result = (a?.margin ?? 0) + common * part
@@ -77,14 +95,14 @@ export function allocate(p: Workshop, b: Base, x: Business) {
       profit -= l.result
     }
     const coop = p.lots[0].owner ? p.lots.find((l) => !l.owner)! : p.lots[0]
-    coop.made = (made * coop.units) / total
+    coop.made = made * shareOf(p, coop)
     coop.sales = sales
     coop.result = profit
     return
   }
   let left = total
   for (const l of p.lots) {
-    const n = l.stopped ? 0 : l.units
+    const n = l.stopped ? 0 : (l.weight ?? l.units)
     const fraction = left ? n / left : 0
     l.made = made * fraction
     l.sales = sales * fraction

@@ -1,3 +1,4 @@
+import { remitBranch, releaseBranch, type FacilityLoan } from './branchFinance'
 import { succeed } from './succession'
 import { enter } from './entry'
 import { captureResults, type Reports } from './companyReports'
@@ -18,6 +19,10 @@ import {
 import type { Base, World } from './types'
 
 export type BranchRight = {
+  finance?: FacilityLoan
+  working?: number
+  remitted?: number
+  defaulted?: number
   base: string
   name: string
   cost: number
@@ -186,6 +191,7 @@ function settle(w: World, f: Company) {
       x = b?.businesses?.[r.name]
     const l = p?.lots.find((v) => v.owner === f.id)
     if (!l || !p) {
+      f.cash += releaseBranch(w, f.id, r, 0)
       f.branches.splice(i, 1)
       continue
     }
@@ -195,18 +201,27 @@ function settle(w: World, f: Company) {
       x.state !== '閉鎖' &&
       allowed(w, f, b) &&
       !w.factions[f.country]?.mergedInto
+    r.remitted = 0
     if (valid && (!l.stopped || l.result !== 0 || r.due)) {
       // Only move cash. Profit, corporate tax and sales were already booked locally.
       const due = (r.due ?? 0) + (l.result > 0 ? 0.5 * l.result : l.result)
       const payment =
-        due > 0 ? Math.min(availableCash(x, l), due) : -Math.min(f.cash, -due)
+        due > 0
+          ? Math.min(availableCash(x, l), due)
+          : -Math.min(f.cash + (r.working ?? 0), -due)
       r.due = due - payment
       postCash(x, -payment, l)
-      f.cash += payment
-      f.received += payment
-      f.lastIncome += payment
+      // Service employers already keep a separate operating balance.
+      const buffer = l.employer ? 0 : ((x.payroll ?? 0) * l.units) / 10
+      const net = remitBranch(r, payment, buffer)
+      r.remitted = Math.max(0, Math.min(net, payment))
+      f.cash += net
+      f.received += net
+      f.lastIncome += net
     }
     if (
+      r.defaulted ||
+      r.finance?.missed ||
       !valid ||
       l.result <= 0 ||
       (l.employer?.arrears ?? x?.arrears) ||
@@ -216,7 +231,7 @@ function settle(w: World, f: Company) {
     )
       r.losses++
     else r.losses = 0
-    if (r.losses >= 12 || !x || p.last !== w.day) {
+    if (r.defaulted || r.losses >= 12 || !x || p.last !== w.day) {
       const proceeds = valid
         ? Math.min(
             availableCash(x, l),
@@ -224,8 +239,9 @@ function settle(w: World, f: Company) {
           )
         : 0
       if (x) postCash(x, -proceeds, l)
-      f.cash += proceeds
-      f.received += proceeds
+      const residual = releaseBranch(w, f.id, r, proceeds)
+      f.cash += residual
+      f.received += residual
       inheritBranch(p, l)
       surrender(b, p, f.id)
       splitLot(p, f.id, '', l.units)
@@ -236,6 +252,7 @@ function settle(w: World, f: Company) {
       if (
         l.stopped &&
         valid &&
+        !r.finance?.missed &&
         !f.defaulted &&
         !f.overdue &&
         x.profit > 0 &&
@@ -244,7 +261,7 @@ function settle(w: World, f: Company) {
       )
         r.losses = 0
       l.stopped = r.losses >= 6
-      refreshCapacity(p)
+      refreshCapacity(p, x)
     }
   }
   if (!f.branches.length) liquidateOrbitalShares(w, f)

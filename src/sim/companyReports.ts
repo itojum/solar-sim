@@ -1,3 +1,4 @@
+import { shareOf } from './plots'
 import type { Company } from './companies'
 import type { World } from './types'
 import { corporateTax } from './tax'
@@ -46,7 +47,7 @@ export function captureResults(w: World, f: Company) {
     if (!p || !x || p.last !== w.day) continue
     const l = p.lots.find((q) => q.owner === f.id)
     if (!l) continue
-    const fraction = l.stopped || !p.active ? 0 : l.units / (p.active * 10)
+    const fraction = shareOf(p, l)
     const employer = l.employer
     const sector = (sectors[r.name] ??= { sales: 0, operating: 0 })
     sector.sales += l.sales
@@ -180,13 +181,18 @@ export function companyRows(w: World) {
       net += flow[2]
       research += flow[3]
     }
+    let debt = f.debt ?? 0
     for (const r of f.branches) {
+      debt += r.finance?.balance ?? 0
       const b = w.bases[r.base],
         p = b?.plots?.[r.name],
         stock = p?.accounts?.[f.id]
       const l = p?.lots.find((v) => v.owner === f.id)
       assets +=
         r.cost +
+        (l?.equipment?.value ?? 0) +
+        (r.finance?.held ?? 0) +
+        (r.working ?? 0) +
         (stock?.value ?? 0) +
         (stock?.transit ?? 0) +
         (l?.employer?.reserves ?? 0)
@@ -205,7 +211,6 @@ export function companyRows(w: World) {
       !f.closed && total > 0 && f.reports?.day === w.companyDay && f.reports
         ? (100 * f.reports.specialtySales) / total
         : undefined
-    const debt = f.debt ?? 0
     return {
       f,
       periods,
