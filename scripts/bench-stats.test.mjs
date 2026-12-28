@@ -294,6 +294,16 @@ test('monthly calls include nested work once and exclude garbage collection', ()
     { nodes, samples: [3, 4, 5, 6], timeDeltas: [10000, 20000, 40000, 30000] },
     { findEntry: () => ({ originalSource: '../bench/base/src/sim/labor.ts' }) },
   )
+  assert.deepEqual(result.details, [
+    {
+      name: 'recruit → prepareServices bench/base/src/sim/labor.ts',
+      seconds: 0.04,
+      pct: 40,
+    },
+  ])
+  assert.ok(profileReport(0, result, result).includes(
+    '| recruit → prepareServices src/sim/labor.ts | 40% | 40% |',
+  ))
   assert.deepEqual(result.branches, [
     {
       name: 'produce → recruit bench/base/src/sim/labor.ts',
@@ -332,6 +342,10 @@ test('labels the late CPU profile separately from opening allocation samples', (
   assert.doesNotMatch(late, /ヒープ/)
   const early = { ...cpu, allocations: [{ name: 'trade', pct: 5 }] }
   const report = profileReport(1, early, early)
+  const end = { ...early, lateHeapDays: 360 }
+  const diagnostic = profileReport(1, end, end)
+  assert.match(diagnostic, /200年の計測後.*続く360日でヒープ/)
+  assert.ok(diagnostic.includes('| trade | 5% | 5% |'))
   assert.match(report, /ヒープ/)
   assert.ok(report.includes('| trade | 5% | 5% |'))
 })
@@ -342,7 +356,8 @@ test('reports market and closing samples separately inside the monthly journal',
   })
   const nodes = [
     frame(0, 'simulate', [1]), frame(1, 'step', [2]),
-    frame(2, 'closeMonth', [3]), frame(3, 'postMonthlySales', [4]),
+    frame(2, 'closeMonth', [11]), frame(11, 'withLoanIndex', [12]),
+    frame(12, 'settleMonth', [3]), frame(3, 'postMonthlySales', [4]),
     frame(4, '', [5, 9, 10]), frame(5, 'withTariffBook', [6]),
     frame(6, '', [7, 8]), frame(7, 'commerce'), frame(8, 'surveyExports'),
     frame(9, 'updateBilateralTrade'), frame(10, 'closeAccounts'),
