@@ -147,6 +147,10 @@ export function layOutInstitutions(x: Institutions): Institutions {
 }
 
 export function layOutBase(x: Base): Base {
+  // These quantities often start as whole numbers on Earth. Reserve
+  // double fields before copying the actual values so the first fractional
+  // update or off-world site does not invalidate optimized Base readers.
+  // All placeholders are overwritten before the record escapes.
   const full: Full<Base> = {
     orbitalLink: x.orbitalLink,
     operationBatch: x.operationBatch,
@@ -244,38 +248,53 @@ export function layOutBase(x: Base): Base {
     tradeAfter: x.tradeAfter,
     unmanned: x.unmanned,
     weather: x.weather,
-    damage: x.damage,
+    damage: NaN,
     climateSeed: x.climateSeed,
-    normalFood: x.normalFood,
-    normalEnergy: x.normalEnergy,
-    energyDelta: x.energyDelta,
-    foodDelta: x.foodDelta,
-    normalProduction: x.normalProduction,
-    cooling: x.cooling,
+    normalFood: NaN,
+    normalEnergy: NaN,
+    energyDelta: NaN,
+    foodDelta: NaN,
+    normalProduction: NaN,
+    cooling: NaN,
     id: x.id,
     name: x.name,
     bodyId: x.bodyId,
     ownerId: x.ownerId,
     kind: x.kind,
     founded: x.founded,
-    population: x.population,
+    population: NaN,
     stock: x.stock,
     facilities: x.facilities,
     habitat: x.habitat,
-    unrest: x.unrest,
+    unrest: NaN,
     independence: x.independence,
     movementStage: x.movementStage,
     lastMovement: x.lastMovement,
-    identity: x.identity,
-    production: x.production,
+    identity: NaN,
+    production: NaN,
     blockade: x.blockade,
-    capacity: x.capacity,
-    distance: x.distance,
+    capacity: NaN,
+    distance: NaN,
     balance: x.balance,
     reserves: x.reserves,
-    growth: x.growth,
-    shortages: x.shortages,
+    growth: NaN,
+    shortages: NaN,
   }
+  full.damage = x.damage
+  full.normalFood = x.normalFood
+  full.normalEnergy = x.normalEnergy
+  full.energyDelta = x.energyDelta
+  full.foodDelta = x.foodDelta
+  full.normalProduction = x.normalProduction
+  full.cooling = x.cooling
+  full.population = x.population
+  full.unrest = x.unrest
+  full.identity = x.identity
+  full.production = x.production
+  full.capacity = x.capacity
+  full.distance = x.distance
+  full.growth = x.growth
+  full.shortages = x.shortages
   return full
 }
 
