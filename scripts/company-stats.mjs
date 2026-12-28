@@ -33,6 +33,15 @@ export function companyStats(w) {
       throw new Error('軌道施設の持分または資金不一致')
   }
   return {
+    telemetryPaid: Math.round(
+      Object.values(w.bases).reduce(
+        (v, b) => v + (b.serviceMarket?.情報通信?.clients?.telemetryPaid ?? 0),
+        0,
+      ) * cr,
+    ),
+    diversified: companies.filter((f) =>
+      f.branches.some((r) => r.name !== f.specialty),
+    ).length,
     orbitProjects: projects.length,
     orbitInvestors: companies.filter((f) => f.orbitPaid).length,
     orbitPaid: Math.round(total('orbitPaid') * cr),
