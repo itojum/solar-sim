@@ -116,3 +116,26 @@ it('sends additional relief only for an uncovered emergency and retains a fuel s
   expect(count()).toBe(3)
   expect(source.stock.fuel).toBeGreaterThanOrEqual(source.reserves.fuel * 0.9)
 })
+
+it('defers routine quotes but checks danger between survey dates', () => {
+  const w = createWorld(2026)
+  const dest = Object.values(w.bases).find((b) => b.kind === 'station')!
+  dest.stock = { ...dest.reserves, water: dest.reserves.water * 0.5 }
+  dest.maintenance = undefined
+  dest.balance.water = -dest.reserves.water / 10000
+  w.bases.b0.balance.water = 100
+  const quote = vi.spyOn(haul, 'cargoRoute').mockReturnValue(null)
+  resupply(w, dest, false)
+  expect(quote).not.toHaveBeenCalled()
+  resupply(w, dest, true)
+  expect(quote).toHaveBeenCalled()
+  quote.mockClear()
+  dest.balance.water = -dest.reserves.water / 365
+  resupply(w, dest, false)
+  expect(quote).toHaveBeenCalled()
+  quote.mockClear()
+  dest.balance.water = 0
+  dest.stock.water = dest.reserves.water * 0.2
+  resupply(w, dest, false)
+  expect(quote).toHaveBeenCalled()
+})

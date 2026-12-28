@@ -364,3 +364,16 @@ it('separates destination-specific demand while retaining unassigned legacy trip
   expect(competingBookings(x, 'moon')).toBe(95)
   expect(competingBookings(structuredClone(x), 'mars')).toBe(60)
 })
+
+it('keeps dividends and returning liners on time between surveys', () => {
+  const { w, f, home } = s
+  const x = (home.liners = line(0))
+  x.cash = 120
+  x.sent = 12
+  emigrate(w, f, [home], false)
+  expect(x.cash).toBe(110)
+  expect(x.sent).toBe(11)
+  x.away.push({ day: w.day, seats: 3000 })
+  emigrate(w, f, [home], false)
+  expect(travellers(w).some((ship) => ship.originId === home.id)).toBe(true)
+})
