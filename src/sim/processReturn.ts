@@ -13,6 +13,7 @@ export function processReturn(
   grade = 1,
   resinPremium = 1,
   exposed?: number[],
+  incumbent?: [number, number][],
 ) {
   const p = b.plant!
   const demand = Math.max(
@@ -33,8 +34,13 @@ export function processReturn(
     // run as a forecast for the two subsequent periods only.
     // Gross basic output includes consumption already committed to the
     // town. Never forecast more than the releasable batch each period.
-    const refill =
-      i < 5 ? Math.min(free, Math.max(0, p.made[i] - p.used[i])) : p.made[i]
+    // The retiring line releases its own input share for the next run.
+    let returned = 0
+    if (incumbent)
+      for (const [j, units] of incumbent)
+        if (j === i) returned = units * p.made[item]
+    const surplus = Math.max(0, p.made[i] - Math.max(0, p.used[i] - returned))
+    const refill = i < 5 ? Math.min(free, surplus) : surplus
     volume = Math.min(volume, (free + 2 * refill) / n)
     cost += n * p.price[i] * (i === 18 ? resinPremium : 1)
   }

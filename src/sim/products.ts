@@ -588,6 +588,7 @@ export function chooseBuildMethod(b: Base, f: Faction, exposed?: number[]) {
       1,
       1,
       exposed,
+      buildRecipes[now][tech.automation].recipe,
     )
   let best = now
   const current = value(now)
@@ -920,6 +921,9 @@ function forecast(
               useGlass ? substrateGrade : 1,
               resinRisk(p),
               district?.exposed,
+              p.glassBoards
+                ? glassRecipes[level]
+                : generations[level][i].recipe,
             )
           if (
             (!glass && (line.gear?.levels.navigation ?? 1) < 3) ||
