@@ -220,3 +220,18 @@ it('preserves renewal order after a reload and the first supplier manifest', () 
   }
   expect(JSON.stringify(terms)).toBe(JSON.stringify(loaded.agreements![key]))
 })
+
+it('resolves both ports again when the base table changes under an existing ledger', () => {
+  const { w, a, b, i, terms } = pair()
+  w.day = terms.next
+  expect(dueAgreements(w)).toContain(terms)
+  const replacement = structuredClone(w.bases)
+  w.bases = replacement
+  replacement[b.id].plant!.used[i] = 0
+  ordersByPort(w)
+  expect(replacement[a.id].supplyOrders![i]).toBe(0)
+  expect(a.supplyOrders![i]).toBe(60)
+  replacement[b.id].ownerId = a.ownerId
+  dueAgreements(w)
+  expect(terms.state).toBe('終了')
+})

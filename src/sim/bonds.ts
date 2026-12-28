@@ -24,15 +24,23 @@ function holder(registry: Registry, key: string) {
   return row
 }
 
-// Subscriber order is fixed at issue. A merger can change the registry,
-// and a haircut can change principal, so read each amount from the lot.
-const subscribers = new WeakMap<Lot, { registry: Registry; rows: Holder[] }>()
+// A lot's subscribers and principal are fixed at issue until a haircut.
+// Preserve claim order for rounding. Rebuild for a new issuer after a merger.
+type Subscribers = { registry: Registry; rows: Holder[]; amounts: Float64Array }
+const subscribers = new WeakMap<Lot['claims'], Subscribers>()
 function holders(lot: Lot, registry: Registry) {
-  const saved = subscribers.get(lot)
-  if (saved?.registry === registry) return saved.rows
-  const rows = Object.keys(lot.claims).map((key) => holder(registry, key))
-  subscribers.set(lot, { registry, rows })
-  return rows
+  const saved = subscribers.get(lot.claims)
+  if (saved?.registry === registry) return saved
+  const keys = Object.keys(lot.claims)
+  const rows: Holder[] = []
+  const amounts = new Float64Array(keys.length)
+  for (let i = 0; i < keys.length; i++) {
+    rows.push(holder(registry, keys[i]))
+    amounts[i] = lot.claims[keys[i]]
+  }
+  const entries = { registry, rows, amounts }
+  subscribers.set(lot.claims, entries)
+  return entries
 }
 type Sector = [number, number, number] // households, enterprises, financial institutions
 export type Treasury = {
@@ -203,9 +211,10 @@ export function openAuction(
   for (const lot of opening(last, w.day)) {
     const mature = lot.due <= w.day
     if (!mature) book.lots.push(lot)
-    for (const owner of holders(lot, registry)) {
-      const a = account(owner),
-        amount = lot.claims[owner.key]
+    const { rows, amounts } = holders(lot, registry)
+    for (let i = 0; i < rows.length; i++) {
+      const a = account(rows[i]),
+        amount = amounts[i]
       a.held += amount
       a.coupon += amount * lot.rate * period
       interest += amount * lot.rate
@@ -364,8 +373,10 @@ export function clearAuction(
     const target = Math.min(debt * 0.7, trend * 1.2)
     writeOff = debt - target
     keep = target / debt
-    for (const lot of book.lots)
+    for (const lot of book.lots) {
+      subscribers.delete(lot.claims)
       for (const key in lot.claims) lot.claims[key] *= keep
+    }
     for (let i = 0; i < 3; i++) {
       book.losses[i] = book.principal[i] * (1 - keep)
       book.principal[i] *= keep

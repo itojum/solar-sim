@@ -26,15 +26,26 @@ export function initializeCosts(p: Plant) {
     p.halted
   )
     return
-  p.unitCost ??= products.map((v, i) =>
-    Number.isFinite(p.price[i]) && p.price[i] > 0 ? p.price[i] : v.price,
-  )
-  p.embeddedFreight ??= products.map((_, i) =>
-    Math.min(p.unitCost![i], p.stockFreight?.[i] ?? 0),
-  )
+  // Keep cost rows in the same dense numeric layout as the other
+  // ledgers. Optimized Array.map can produce holey rows on later worlds.
+  if (!p.unitCost) {
+    const cost = (p.unitCost = numericRow(n))
+    for (let i = 0; i < n; i++) {
+      const price = p.price[i]
+      cost[i] = Number.isFinite(price) && price > 0 ? price : products[i].price
+    }
+  }
+  if (!p.embeddedFreight) {
+    const freight = (p.embeddedFreight = numericRow(n))
+    for (let i = 0; i < n; i++)
+      freight[i] = Math.min(p.unitCost[i], p.stockFreight?.[i] ?? 0)
+  }
   // Store an explicit zero direct leg for domestic goods with upstream freight.
   p.stockFreight ??= numericRow(n)
-  p.productionCost ??= products.map((v) => v.price)
+  if (!p.productionCost) {
+    const cost = (p.productionCost = numericRow(n))
+    for (let i = 0; i < n; i++) cost[i] = products[i].price
+  }
   p.productionFreight ??= numericRow(n)
   p.halted ??= Array(n).fill(false)
 }

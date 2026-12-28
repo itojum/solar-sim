@@ -143,13 +143,16 @@ export function redistributeEmptyGroups(h: Households, closing: boolean) {
     let people = 0
     for (const g of h.groups) people += g.population
     if (!(people > 0)) return
+    // Each recipient gets a share of the same opening portfolio.
+    const holdings = src.fundUnits && Object.entries(src.fundUnits)
     for (const dst of h.groups) {
       if (!(dst.population > 0)) continue
       const share = dst.population / people
       dst.savings += src.savings * share
-      for (const id in src.fundUnits) {
+      if (holdings?.length) {
         const units = (dst.fundUnits ??= {})
-        units[id] = (units[id] ?? 0) + src.fundUnits[id] * share
+        for (const [id, balance] of holdings)
+          units[id] = (units[id] ?? 0) + balance * share
       }
       // Regional deliveries and contract payments can post after ordering.
       if (closing) {

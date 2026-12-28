@@ -180,8 +180,9 @@ function localOutput(
   const p = b.plant!
   // Each site has one product per line. Record local production before
   // regional consolidation, so a subsidiary cannot inherit the whole group.
-  if (shop && items.length === 1 && shop.state !== '閉鎖') {
-    const made = output(p.made[items[0]])
+  const sole = items.length === 1 ? output(p.made[items[0]]) : undefined
+  if (shop && sole !== undefined && shop.state !== '閉鎖') {
+    const made = sole
     if (made > 0)
       shop.recentOutput = Math.max(made, (shop.recentOutput ?? 0) * 0.9)
   }
@@ -199,8 +200,13 @@ function localOutput(
   let received = 0,
     collected = 0
   let madeCost = 0
-  for (const i of items)
-    madeCost += output(p.made[i]) * (p.productionCost?.[i] ?? p.price[i])
+  if (sole !== undefined) {
+    const i = items[0]
+    madeCost = sole * (p.productionCost?.[i] ?? p.price[i])
+  } else {
+    for (const i of items)
+      madeCost += output(p.made[i]) * (p.productionCost?.[i] ?? p.price[i])
+  }
   // Absorb actual factory wages into units made. Idle payroll remains an
   // expense if there is no output. Never count the same wages twice.
   const wages = payrollVariance(b, name, shop)
@@ -220,8 +226,10 @@ function localOutput(
     const cost = ledger.value[i]
     opening += cost + (ledger.transitValue?.[i] ?? 0)
     const price = p.salePrice?.[i] || p.price[i]
-    let made = output(p.made[i])
-    let produced = made * (p.productionCost?.[i] ?? p.price[i]) * adjustment
+    let made = sole ?? output(p.made[i])
+    const basis =
+      sole !== undefined ? madeCost : made * (p.productionCost?.[i] ?? p.price[i])
+    let produced = basis * adjustment
     let local = Math.max(
       0,
       p.used[i] - (p.spoiled?.[i] ?? 0) - (p.unpaid?.[i] ?? 0),

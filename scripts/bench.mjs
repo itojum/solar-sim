@@ -1,3 +1,4 @@
+import { deoptReport } from './deopt.mjs'
 import { allocations, profile } from './profile.mjs'
 import { markets } from './market-stats.mjs'
 // 2つの版の計算時間を同じマシンで比べ、結果をMarkdownで標準出力に書く。
@@ -173,6 +174,7 @@ async function main() {
     throw new Error('--years は正の数、--rounds は1以上の整数で指定')
   const days = Math.round(years * 365.25)
 
+  const warmup = Math.min(days, 1096)
   const root = fileURLToPath(new URL('..', import.meta.url))
   const out = await mkdtemp(join(root, 'node_modules/.bench-'))
   const children = new Set()
@@ -208,7 +210,7 @@ async function main() {
       // 最適化が効く前の遅い1回を、測定に含めない。
       if (!values.together)
         for (const side of [0, 1])
-          await run(side, seeds[0], Math.min(days, 1096))
+          await run(side, seeds[0], warmup)
 
       for (const [j, row] of rows.entries()) {
         const result = []
@@ -241,6 +243,8 @@ async function main() {
     }
     console.log(report(rows, { years, rounds, together: values.together }))
     if (profiles.length) console.log(profileReport(seeds[0], ...profiles))
+    if (years === 10 && !values.together)
+      console.log(deoptReport(seeds, bundles, warmup, days))
     if (years === 200) {
       for (const { seed, pairs } of rows) {
         const [a, b] = pairs[0]
