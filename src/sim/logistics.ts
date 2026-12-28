@@ -59,7 +59,7 @@ import { canExport, revive } from './stability'
 import { costForLeg, canLoad, load } from './shipCosts'
 import { canTrade, spendNational } from './national'
 import { conditions, settlement } from './environment'
-import { plan, position, velocity, systemOf, type Route } from '../orbit'
+import { plan, shuttleRoute, systemOf, type Route } from '../orbit'
 import names from '../data/civilizations.json'
 import type {
   World,
@@ -92,17 +92,9 @@ export function transfer(
   to: string,
   f: TechSource,
 ) {
-  if (from !== to) return plan(from, to, w.day, dvLimit(f))
-  // A local shuttle shares its parent planet's heliocentric state.
-  return {
-    from,
-    to,
-    depart: w.day,
-    arrive: w.day + 1,
-    r1: position(from, w.day),
-    v1: velocity(from, w.day),
-    dv: 0.8,
-  }
+  return from === to
+    ? shuttleRoute(from, w.day)
+    : plan(from, to, w.day, dvLimit(f))
 }
 const hulls = { warship: '遠征艦隊', cargo: '輸送船', colony: '移民船' }
 export function launch(

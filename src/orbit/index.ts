@@ -102,6 +102,22 @@ function endpoint(body: string, day: number) {
   return sample
 }
 
+// Same-body shuttles share the ephemeris with interplanetary flights.
+// Ships own both vectors, including when several leave on the same day.
+export function shuttleRoute(body: string, day: number): Route {
+  const start = endpoint(body, day)
+  const v = (start.v ??= velocity(body, day))
+  return {
+    from: body,
+    to: body,
+    depart: day,
+    arrive: day + 1,
+    r1: [...start.r],
+    v1: [...v],
+    dv: 0.8,
+  }
+}
+
 function departure(from: string, to: string, depart: number) {
   const start = endpoint(from, depart)
   // A route can be edited by the caller. Keep cached vectors private.
@@ -163,7 +179,11 @@ function nextDeparture(depart: number, step: number) {
 const shortRows = [0, 1, 2, 3, 4, 5, 7, 9, 13, 19, 29, 41, 59]
 const longRows = [1, 3, 5, 7, 11, 16, 22, 28, 33, 39, 46, 55]
 
-type Column = { solve: ReturnType<typeof departure>; offers: (Route | null)[] }
+type Column = {
+  solve: ReturnType<typeof departure>
+  tested: number
+  offers: Route[]
+}
 const columns = new Memo<Column>(4096)
 const plans = new Memo<Route | null>(4096)
 const charts = new Memo<Grid>(4)
@@ -172,13 +192,13 @@ const windows = new Memo<{ window: LaunchWindow | null; durations: number[] }>(
 )
 
 // Keep a fixed departure lattice so overlapping future searches share solutions.
-// Store negative results too. Several thousand columns can be active within
+// Track failed rows too. Several thousand columns can be active within
 // one commerce cycle when many small ports quote outbound and return fares.
 function column(from: string, to: string, date: number) {
   const key = from + '/' + to + '/' + date
   return (
     columns.get(key) ??
-    columns.set(key, { solve: departure(from, to, date), offers: [] })
+    columns.set(key, { solve: departure(from, to, date), tested: 0, offers: [] })
   )
 }
 
@@ -210,6 +230,34 @@ export function plan(
   return best ? { ...best, r1: [...best.r1], v1: [...best.v1] } : null
 }
 
+// Rows are tried in flight-time order. A later row with equal or higher
+// delta-v can never be the first feasible one, even under a new budget.
+// Retain only record lows and resume at the first untested row.
+function firstFeasible(
+  col: Column,
+  durations: number[],
+  maxDv: number,
+  depart: number,
+  best: Route | null,
+) {
+  const { offers } = col
+  let lowest = offers.length ? offers[offers.length - 1].dv : Infinity
+  if (offers.length && lowest <= maxDv)
+    for (const offer of offers)
+      if (offer.dv <= maxDv) return offer
+  while (col.tested < durations.length) {
+    const days = durations[col.tested]
+    if (best && depart + days > best.arrive) break
+    // A collinear pair cannot define an orbital plane. Shift arrival by a day.
+    const offer = col.solve(days) ?? col.solve(days + 1)
+    col.tested++
+    if (!offer || offer.dv >= lowest) continue
+    offers.push(offer)
+    if (offer.dv <= maxDv) return offer
+    lowest = offer.dv
+  }
+}
+
 function search(
   from: string,
   to: string,
@@ -227,22 +275,20 @@ function search(
     depart = nextDeparture(depart, step)
   ) {
     if (best && depart + durations[0] > best.arrive) break
-    const { solve, offers } = column(from, to, depart)
-    for (let i = 0; i < durations.length; i++) {
-      const days = durations[i]
-      if (best && depart + days > best.arrive) break
-      // A collinear pair cannot define an orbital plane. Shift arrival by a day.
-      if (i === offers.length) offers.push(solve(days) ?? solve(days + 1))
-      const offer = offers[i]
-      if (!offer || offer.dv > maxDv) continue
-      if (
-        !best ||
+    const offer = firstFeasible(
+      column(from, to, depart),
+      durations,
+      maxDv,
+      depart,
+      best,
+    )
+    if (
+      offer &&
+      (!best ||
         offer.arrive < best.arrive ||
-        (offer.arrive === best.arrive && offer.dv < best.dv)
-      )
-        best = offer
-      break
-    }
+        (offer.arrive === best.arrive && offer.dv < best.dv))
+    )
+      best = offer
   }
   return best
 }
