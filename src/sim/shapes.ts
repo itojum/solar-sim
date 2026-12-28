@@ -1,4 +1,4 @@
-import { cooperative, newLot } from './plots'
+import { cooperative, newLot } from './plotRecords'
 import { closeOccupations } from './occupations'
 import type { Equipment } from './methods'
 import { invalidateBases } from './baseIndex'

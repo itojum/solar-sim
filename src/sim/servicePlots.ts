@@ -3,7 +3,8 @@ import { settleCash, repayArrears, dischargeWages } from './business'
 import { dispute } from './employment'
 import { services, type Service } from './services'
 import type { Base, Business, World } from './types'
-import { cooperative, type Lot, type Workshop } from './plots'
+import { cooperative } from './plotRecords'
+import type { Lot, Workshop } from './plots'
 
 // These are subledgers: x.reserves and x.arrears already include their sums.
 // Do not add them to the balance sheet a second time.
