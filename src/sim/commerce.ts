@@ -1,3 +1,4 @@
+import { rations } from './materialId'
 import { roughFreight } from './exports'
 import { dockShortage } from './dockParts'
 import { withLoanIndex } from './credit'
@@ -471,6 +472,7 @@ function clearMarket(
     estimate: number
   }
   const options: Candidate[][] = []
+  let delayed: Set<Candidate[]> | undefined
   // Freight estimates only order competing suppliers. Even a sole supplier
   // still needs a real voyage, the same search slot and an accepted invoice.
   function rank(candidates: Candidate[]) {
@@ -725,10 +727,49 @@ function clearMarket(
       if (candidates) {
         rank(candidates)
         options.push(candidates)
+        // Same shortage, arrival and age checks as the dock price ceiling.
+        if (cap > localBid) (delayed ??= new Set()).add(candidates)
       }
     }
   }
   options.sort((a, b) => b[0].offer.score - a[0].offer.score)
+  if (delayed) {
+    // One ready supplier per competing dock. Keep earlier life-support
+    // offers in place, including their claims on the sending port.
+    const ahead = new Map<Port, number>()
+    const protectedPorts = new Set<Port>()
+    for (const bids of options) {
+      const { offer } = bids[0]
+      const { from, to, item } = offer
+      if (item === 5 || item === 27 || item === 28 || item === rations) {
+        protectedPorts.add(to)
+        for (const b of bids) protectedPorts.add(b.offer.from)
+      }
+      const count = ahead.get(to) ?? 0
+      if (delayed.has(bids)) {
+        const slots = handlingRoom(w, to)
+        if (
+          slots > 0 &&
+          count >= slots &&
+          !protectedPorts.has(to) &&
+          !protectedPorts.has(from) &&
+          !to.criticalMonths &&
+          from.parked?.length &&
+          handlingRoom(w, from) > 0
+        ) {
+          // Only a booking consumes room. A failed or queued attempt may
+          // still join a later departure without a second route search.
+          const before = incoming.get(to.id)?.[item] ?? 0
+          if (send(offer)) bids.length = 0
+          else bids.shift()
+          if ((incoming.get(to.id)?.[item] ?? 0) === before)
+            attempted.delete(lineKey(from, to, item))
+        }
+        protectedPorts.add(to)
+      }
+      ahead.set(to, count + 1)
+    }
+  }
   // All quotes are direct. If the first ship is too dear or already
   // taken, try the next candidate within the same handling/search budget.
   for (const bids of options)
