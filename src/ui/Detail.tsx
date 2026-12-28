@@ -1,3 +1,5 @@
+import { orbitResidents } from '../sim/bodyStats'
+import { orbitStatus } from './orbitStatus'
 import { countryLimit } from './countryLimit'
 import { usePages } from './Pages'
 import { publicLevel } from '../sim/basicCatalog'
@@ -316,6 +318,7 @@ function BasePage({
   b: Base
   back: () => void
 }) {
+  const depot = w.orbitalDepots?.[b.id]
   return (
     <section className="basePage">
       <button className="return" onClick={back}>
@@ -405,6 +408,14 @@ function BasePage({
             </div>
           )}
         </>
+      )}
+      {depot?.colony && (
+        <div className="pair">
+          軌道コロニー
+          <b>
+            {orbitStatus(w.day, depot, b)} ・ {depot.habitat?.people ?? 0}人
+          </b>
+        </div>
       )}
       <ColonyHealth w={w} b={b} />
       <FacilityCost b={b} f={w.factions[b.ownerId]} />
@@ -572,7 +583,7 @@ export function Detail({
   }
   const bases = Object.values(w.bases).filter((b) => b.bodyId === body)
   const active = bases.filter((b) => b.status !== 'abandoned')
-  const pop = active.reduce((n, b) => n + b.population, 0)
+  const pop = active.reduce((n, b) => n + b.population, orbitResidents(w, body))
   const localOwners = new Set(active.map((b) => b.ownerId))
   const counts = new Map<string, number>()
   if (system)
@@ -583,6 +594,17 @@ export function Detail({
     if (b.status === 'abandoned' || w.factions[b.ownerId].mergedInto) continue
     counts.set(b.ownerId, (counts.get(b.ownerId) ?? 0) + b.population)
     total += b.population
+  }
+  for (const id in w.orbitalDepots) {
+    const d = w.orbitalDepots[id]
+    if (
+      (system || d.bodyId === body) &&
+      d.habitat?.people &&
+      !w.factions[d.ownerId]?.mergedInto
+    ) {
+      counts.set(d.ownerId, (counts.get(d.ownerId) ?? 0) + d.habitat.people)
+      total += d.habitat.people
+    }
   }
   const fs = Array.from(counts, ([id, n]) => ({ f: w.factions[id], n })).sort(
     (a, b) => b.n - a.n,
@@ -868,6 +890,12 @@ export function Detail({
                     {w.factions[b.ownerId].name} ・{' '}
                     {b.unmanned ? '無人採掘' : amount(b.population) + '人'}
                   </small>
+                  {w.orbitalDepots?.[b.id]?.colony && (
+                    <small>
+                      軌道コロニー ・{' '}
+                      {orbitStatus(w.day, w.orbitalDepots[b.id], b)}
+                    </small>
+                  )}
                   <small className="weatherRow">
                     {b.status && statusNames[b.status] + ' ・ '}
                     {b.weather.name}　{b.weather.temp}°C
@@ -922,7 +950,12 @@ export function Detail({
                       <span>
                         人口{' '}
                         <b>
-                          {amount(bases.reduce((n, b) => n + b.population, 0))}
+                          {amount(
+                            bases.reduce(
+                              (n, b) => n + b.population,
+                              orbitResidents(w, undefined, x.id),
+                            ),
+                          )}
                           人
                         </b>
                       </span>

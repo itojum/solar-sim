@@ -1,3 +1,4 @@
+import { orbitResidents } from '../sim/bodyStats'
 import { eventText, intervention } from '../worker/history'
 import { compactAmount, creditAmount } from './credits'
 import { childrenOf } from '../data/moons'
@@ -144,4 +145,4 @@ export function FlagName({ f }: { f: Faction }) {
   )
 }
 export const total = (w: World) =>
-  Object.values(w.bases).reduce((a, b) => a + b.population, 0)
+  Object.values(w.bases).reduce((a, b) => a + b.population, orbitResidents(w))
