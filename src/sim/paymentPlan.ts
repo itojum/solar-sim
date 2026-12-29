@@ -1,3 +1,4 @@
+import { shipIds } from './shipIds'
 import type { Contract } from './commerce'
 import { mineProduct } from './factories'
 import { cargoMonths } from './exports'
@@ -40,8 +41,9 @@ export function paymentPlan(w: World) {
   }
   for (const s of w.lastMile ?? [])
     invoice(w.bases[s.originId!], s.contract!, s.route!.arrive - w.day)
-  for (const id in w.ships) {
+  for (const id of shipIds(w)) {
     const s = w.ships[id]
+    if (!s) continue
     const b = s.originId && w.bases[s.originId]
     if (!b || !s.route || !(s.route.arrive > w.day)) continue
     const days = s.route.arrive - w.day

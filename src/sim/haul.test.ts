@@ -205,7 +205,10 @@ it('includes earlier returns and mixed cargo when several freighters turn around
     parcels: [{ contract: { ...cargo, quantity: 3 } }],
   }
   const separate = structuredClone(w)
+  const scheduled = structuredClone(w)
+  withShipIds(scheduled, () => arrivals(scheduled, ids), 2)
   for (const id of ids) arrivals(separate, [id])
+  expect(scheduled.ships).toEqual(separate.ships)
   arrivals(w, ids)
   expect(w.ships).toEqual(separate.ships)
   expect(w.ships[s.id].contract!.quantity).toBeCloseTo(capacity)

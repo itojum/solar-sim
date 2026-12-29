@@ -58,9 +58,14 @@ export type FreightPlan = {
 }
 type Load = Pick<Freighter, 'mass' | 'volume'>
 function value(goods: Goods, prices: Goods) {
-  let n = 0
-  for (const r of resources) n += goods[r] * prices[r]
-  return n
+  // Add in catalogue order, as in the ship's manifest.
+  return (
+    goods.water * prices.water +
+    goods.metal * prices.metal +
+    goods.energy * prices.energy +
+    goods.food * prices.food +
+    goods.fuel * prices.fuel
+  )
 }
 
 // Moorings for hulls between voyages.

@@ -1,3 +1,4 @@
+import { baseIndex } from './baseIndex'
 import { workplaces } from './workplaces'
 import { START_DAY } from './core'
 import { consumerIndex } from './cpi'
@@ -52,8 +53,7 @@ function classify(row: IncomeRecord, mean: number) {
 // nor an additional claim on the issuer. Investment principal is not income.
 export function closeIncomeAccounts(w: World) {
   const quarter = (w.day - START_DAY) % 90 === 0
-  for (const id in w.bases) {
-    const b = w.bases[id]
+  for (const b of baseIndex(w).all) {
     const h = b.households
     if (!h || b.unmanned || b.status === 'abandoned') continue
     const floor = 0.03 * (consumerIndex(b) / 100)
@@ -92,8 +92,7 @@ export function closeIncomeAccounts(w: World) {
   }
 
   // Read after resetting all recipients, including those at later sites.
-  for (const id in w.bases) {
-    const b = w.bases[id]
+  for (const b of baseIndex(w).all) {
     if (b.status === 'abandoned') continue
     for (const { shop: x } of workplaces(b.businesses)) {
       if (!x.recoveryShares || x.state === '閉鎖') continue

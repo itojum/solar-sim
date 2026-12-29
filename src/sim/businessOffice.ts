@@ -26,18 +26,20 @@ export type BusinessOffice = {
 }
 
 function blank(): BusinessOffice {
-  return {
+  const office = {
     demand: 0,
-    capacity: 0,
+    capacity: NaN,
     sales: 0,
-    purchases: 0,
-    remoteSales: 0,
+    purchases: NaN,
+    remoteSales: NaN,
     remotePurchases: 0,
     imports: 0,
     exports: 0,
     outputVolume: 0,
     inputVolume: 0,
   }
+  office.capacity = office.purchases = office.remoteSales = 0
+  return office
 }
 
 // Start each local book after recruitment used last month's order volume.

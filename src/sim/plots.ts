@@ -151,8 +151,9 @@ export function closePlots(w: World) {
   for (const id in w.bases) {
     const b = w.bases[id]
     for (const key in b.plots) {
-      b.plots[key].pledged = 0
-      if (b.plots[key].sharedBridge) b.plots[key].sharedBridge = undefined
+      const plot = b.plots[key]
+      plot.pledged = 0
+      if (plot.sharedBridge) plot.sharedBridge = undefined
     }
     if (!b.businesses || !b.plant || b.status === 'abandoned') continue
     const lines = b.factories
