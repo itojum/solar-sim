@@ -1,9 +1,11 @@
+import { pantry } from './spoilage'
 import { sourceRisk } from './sourceRisk'
 import { numericRow } from './numericRows'
 import { externalOffer, financeDelivery } from './externalCredit'
 import { exportLimit } from './exportFunds'
 import {
   approvedRoom,
+  reopeningRoom,
   canImport,
   fundImport,
   hold,
@@ -47,6 +49,7 @@ import type { World } from './types'
 
 export type GroundFlow = {
   entryMargin?: number
+  reliefMargin?: number
   ordered: number[]
   unmet: number[]
   alternate: number[]
@@ -1077,8 +1080,21 @@ export function groundMarket(
     // A closed desk can receive a proposal but cannot place an order.
     // Keep only the best available lot, never book a hypothetical sale.
     if (closed) {
-      const volume = Math.min(free, order.left, limit, room, to.plant.used[i])
       const margin = Math.min(order.bid, to.plant.price[i]) - q.landed
+      // With no stock, metered use may be zero despite an unpaid
+      // maintenance bill or a continuing household deficit.
+      if (manual && to.kind === 'city' && to.damage >= 0.65 && i < 5 && margin > 0 && to.labor?.force) {
+        const r = resources[i]
+        const gap = Math.max(0, -30 * to.balance[r], to.maintenance?.[r] ?? 0)
+          - to.stock[r] - (i === 3 ? pantry(to) : 0) - (buyer.pending?.[i] ?? 0)
+        const lot = gap > 0 ? Math.min(
+          free, order.left, limit, room, gap, contractLimit,
+          exportLimit(from, i, price), reopeningRoom(w, to) / unit,
+        ) : 0
+        if (lot > 0)
+          buyer.flow.reliefMargin = Math.max(buyer.flow.reliefMargin ?? 0, lot * margin)
+      }
+      const volume = Math.min(free, order.left, limit, room, to.plant.used[i])
       if (volume > 0 && margin > 0)
         buyer.flow.entryMargin = Math.max(
           buyer.flow.entryMargin ?? 0,

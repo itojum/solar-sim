@@ -107,14 +107,16 @@ export function reviewBusiness(w: World, b: Base, name: string, x: Business) {
   }
   const merchantEntry = entry && name === '商社'
   const wage = x.wage || b.labor?.reference || 0
-  const offer =
-    merchantEntry && w.ground?.day === w.day
-      ? (w.ground.flows[b.id]?.entryMargin ?? 0)
-      : 0
+  const flow = merchantEntry && w.ground?.day === w.day
+    ? w.ground.flows[b.id] : undefined
+  const relief = flow?.reliefMargin ?? 0
+  const offer = flow?.entryMargin ?? 0
   const trial = basic === 3 && (entry || !x.rate) ? farmTrial(b) : undefined
   const expected =
     trial ??
-    (offer > 0
+    (relief > 0 && b.damage >= 0.65
+      ? relief - wage - 0.015
+      : offer > 0
       ? Math.max(outlook(b, name, x), offer - wage - 0.015)
       : outlook(b, name, x))
   const buffer = Math.max(
@@ -135,7 +137,7 @@ export function reviewBusiness(w: World, b: Base, name: string, x: Business) {
     amount > 0 &&
     expected * 36 >= amount &&
     !b.blockade &&
-    (b.damage < 0.65 || (trial ?? 0) > 0)
+    (b.damage < 0.65 || (trial ?? 0) > 0 || relief > 0)
   if (viable && !entry && x.turnaround && w.day - x.turnaround.day < 360) return
   const bid = viable && investor(b, amount, name)
   const funding =
