@@ -12,7 +12,13 @@ import { robotShare } from './robots'
 import { specialistShare, employmentProtected } from './employment'
 import { serviceDispute, serviceHiringDelay } from './servicePlots'
 import { basicItems, siteScale } from './basicCatalog'
-import { academic, academicVacancies, resizeAcademy, workforce } from './labs'
+import {
+  facultyShare,
+  academic,
+  academicVacancies,
+  resizeAcademy,
+  workforce,
+} from './labs'
 import { tightness } from './construction'
 import { layOutBusiness } from './shapes'
 import type { Base, Business, World } from './types'
@@ -448,7 +454,9 @@ export function renewShifts(b: Base, automation: number) {
       l.employed -= x.departures
     }
     if (n && academic(name) && b.academy) {
-      const cap = b.academy.allowance * (name === '研究所' ? 0.65 : 0.35) * 0.87
+      const share = facultyShare(b.academy)
+      const cap =
+        b.academy.allowance * (name === '研究所' ? 1 - share : share) * 0.87
       if (n * x.wage! > cap) {
         x.hours! *= cap / (n * x.wage!)
         x.wage = cap / n
@@ -1014,7 +1022,9 @@ function settleOffers(
     missing += Math.max(0, (x.openings ?? 0) - x.workers!)
     // Public workplaces retain staff on reduced hours when the grant falls.
     if ((x === books.研究所 || x === books.大学) && a && x.workers) {
-      const ceiling = a.allowance * (x === books.研究所 ? 0.65 : 0.35) * 0.87
+      const share = facultyShare(a)
+      const ceiling =
+        a.allowance * (x === books.研究所 ? 1 - share : share) * 0.87
       if (x.workers * x.wage! > ceiling) {
         x.hours! *= ceiling / (x.workers * x.wage!)
         x.wage = ceiling / x.workers
