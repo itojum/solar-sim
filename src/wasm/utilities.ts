@@ -66,7 +66,7 @@ const profiles: Record<string, number> = {
 }
 export type UtilityAPI = {
   utilityRows(): number
-  utilities(day: number, count: number): number
+  utilities(day: number, count: number, days: number): number
 }
 const goods = ['water', 'metal', 'energy', 'food', 'fuel'] as const
 const width = 127,
@@ -87,7 +87,8 @@ export function dailyBatch(world?: {
 function utilityBatch(memory: WebAssembly.Memory, api: UtilityAPI) {
   let input = new Float64Array(memory.buffer, api.utilityRows(), 256 * width)
   let out: Float64Array | undefined
-  let index = 0
+  let index = 0,
+    site = 0
   let blocks = 0
   function put(b: Base, k: number, day: number, attacked: boolean) {
     const w = b.weather,
@@ -125,11 +126,10 @@ function utilityBatch(memory: WebAssembly.Memory, api: UtilityAPI) {
           ? 1
           : 0
     input[k++] = conditions[id]?.exposure ?? 0
-    input[k++] =
-      b.blockade || !(b.stock.energy > 0)
-        ? 0
-        : (b.maintenancePaid ?? 1) *
-          (b.repairs ? b.repairs.used / b.repairs.due : 1)
+    input[k++] = b.blockade
+      ? 0
+      : (b.maintenancePaid ?? 1) *
+        (b.repairs ? b.repairs.used / b.repairs.due : 1)
     input[k++] = +colony
     input[k++] = b.damage
     input[k++] = b.normalEnergy
@@ -275,7 +275,8 @@ function utilityBatch(memory: WebAssembly.Memory, api: UtilityAPI) {
       day: number,
       wars?: readonly { targetId: string }[],
     ) {
-      index = (i % 256) * resultWidth
+      site = i % 256
+      index = site * resultWidth
       if (index !== 0) return
       if (input.buffer !== memory.buffer)
         input = new Float64Array(memory.buffer, api.utilityRows(), 256 * width)
@@ -287,11 +288,38 @@ function utilityBatch(memory: WebAssembly.Memory, api: UtilityAPI) {
           day,
           !!wars?.length && wars.some((t) => t.targetId === bases[i + j].id),
         )
-      const ptr = api.utilities(day, count)
+      const ptr = api.utilities(day, count, 1)
       if (!ptr) throw Error('気象・電力の計算が失敗しました')
       if (out?.buffer !== memory.buffer)
-        out = new Float64Array(memory.buffer, ptr, 256 * resultWidth)
+        out = new Float64Array(memory.buffer, ptr, 960 * resultWidth)
       blocks++
+    },
+    // Between scheduled deliveries, no other city can change a store
+    // during calibration. All shifts run in Zig before accounts are posted.
+    rehearse(bases: Base[], first: number, days: number) {
+      if (!(Number.isInteger(days) && days >= 1 && days <= 30))
+        throw Error('初期決算の日数が不正です')
+      const cap = Math.min(256, Math.floor(960 / days))
+      if (input.buffer !== memory.buffer)
+        input = new Float64Array(memory.buffer, api.utilityRows(), 256 * width)
+      for (let i = 0; i < bases.length; i += cap) {
+        const n = Math.min(cap, bases.length - i)
+        for (let j = 0; j < n; j++) put(bases[i + j], j * width, first, false)
+        const ptr = api.utilities(first, n, days)
+        if (!ptr) throw Error('初期決算の計算が失敗しました')
+        if (out?.buffer !== memory.buffer)
+          out = new Float64Array(memory.buffer, ptr, 960 * resultWidth)
+        blocks++
+        for (let t = 0; t < days; t++) {
+          for (site = 0; site < n; site++) {
+            index = (t * n + site) * resultWidth
+            const b = bases[i + site],
+              population = b.population
+            this.apply(b, first + t)
+            b.population = population
+          }
+        }
+      }
     },
     weather(b: Base) {
       const w = b.weather,
@@ -346,9 +374,9 @@ function utilityBatch(memory: WebAssembly.Memory, api: UtilityAPI) {
       }
       const r = out!,
         k = index + 29,
-        start = (index / resultWidth) * width + 57
+        start = site * width + 57
       const reused = !!r[k + 44]
-      if (reused) b.grid!.nuclear -= input[start + 63]
+      if (reused) b.grid!.nuclear -= reactorFuel(b, b.grid!)
       else this.dispatch(b)
       const m = b.meter
       for (let j = 0; j < 5; j++) {

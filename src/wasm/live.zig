@@ -4,6 +4,8 @@ const nav = @import("navigation.zig");
 const cruise = @import("cruise.zig");
 const rules = @import("rules.zig");
 const market = @import("market.zig");
+const fleet = @import("fleet.zig");
+const research = @import("research.zig");
 comptime {
     _ = @import("economy.zig");
     _ = @import("utilities.zig");
@@ -93,6 +95,12 @@ export fn runRule(kind: u32, n: usize) usize {
         22 => apply(market.Pair, market.quote, n),
         23 => apply(politics.Contact, politics.negotiate, n),
         24 => apply(politics.Siege, politics.battle, n),
+        25 => apply(fleet.Voyage, fleet.assess, n),
+        26 => apply(fleet.Job, fleet.yard, n),
+        27 => if (n <= input.len) research.capacity(input[0..n], &output) else 0,
+        28 => if (n <= input.len) research.select(input[0..n], &output) else 0,
+        29 => apply(research.Budget, research.maintain, n),
+        30 => if (n <= input.len) research.progress(input[0..n], &output) else 0,
         else => 0,
     };
 }

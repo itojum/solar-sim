@@ -98,16 +98,23 @@ export function calibrateOpening(
         operateFacilities(sim, b, sim.factions[b.ownerId])
         if (!period) refresh(b, sim.factions[b.ownerId])
       }
-    for (let i = 0; i < 30; i++) {
+    const utilities = dailyBatch(engine?.world)
+    for (let remaining = 30; remaining > 0;) {
       sim.day++
       groundArrivals(sim)
-      const utilities = dailyBatch(engine?.world)
-      for (let j = 0; j < sites.length; j++) {
-        const b = sites[j]
-        utilities?.prepare(sites, j, sim.day)
-        if (utilities) utilities.apply(b, sim.day)
-        else economy(b, sim.day)
-        b.population = w.bases[b.id].population
+      if (utilities) {
+        let days = remaining
+        for (const load of sim.ground?.transit ?? [])
+          days = Math.min(days, Math.ceil(load.arrive - sim.day))
+        utilities.rehearse(sites, sim.day, days)
+        remaining -= days
+        sim.day += days - 1
+      } else {
+        for (const b of sites) {
+          economy(b, sim.day)
+          b.population = w.bases[b.id].population
+        }
+        remaining--
       }
     }
     updateMarkets(sim)

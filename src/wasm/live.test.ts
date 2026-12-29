@@ -219,3 +219,39 @@ it('runs daily weather, utilities, warehouses and population across 256-site blo
   }
   expect(batch.blocks).toBe(16)
 }, 30000)
+
+it('keeps a full opening period inside Wasm until the next delivery', async () => {
+  const { coldWorld } = await import('../sim')
+  const { dailyBatch } = await import('./utilities')
+  const w = coldWorld(2026)
+  const a = Object.values(w.bases).slice(0, 32),
+    b = structuredClone(a)
+  const batch = dailyBatch(testEngine().world)!
+  batch.rehearse(a, w.day + 1, 30)
+  expect(batch.blocks).toBe(1)
+  const split = dailyBatch(testEngine().world)!
+  for (let i = 1; i <= 30; i++) split.rehearse(b, w.day + i, 1)
+  for (let i = 0; i < a.length; i++) expect(a[i]).toEqual(b[i])
+})
+
+it('matches research teams over the input limit and selection in Zig', async () => {
+  const { coldWorld } = await import('../sim')
+  const { researchCapacity, selectProject } = await import('../sim/technology')
+  const w = coldWorld(2026)
+  const b = w.bases.b0
+  const f = w.factions[b.ownerId]
+  const homes = Array.from({ length: 700 }, () => b)
+  const project = selectProject(w, f, [b])
+  const expected = researchCapacity(f, homes)
+  const rate = f.knowledge!.rate
+  const e = testEngine()
+  setEngine(e)
+  expect(selectProject(w, f, [b])).toBe(project)
+  const actual = researchCapacity(f, homes)
+  expect(actual.head).toBeGreaterThan(0)
+  expect(actual.effective).toBe(expected.effective)
+  expect(actual.potential).toBeCloseTo(expected.potential, 12)
+  expect(f.knowledge!.rate).toBeCloseTo(rate, 12)
+  expect(e.world!.counts[27]).toBe(2)
+  expect(e.world!.counts[28]).toBe(1)
+})

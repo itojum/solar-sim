@@ -1,3 +1,4 @@
+import { engine as wasm } from '../wasm/engine'
 import { recoveredMetal } from './orbitalService'
 import { baseIndex } from './baseIndex'
 import { addShip, shipGroups, shipIds } from './shipIds'
@@ -586,33 +587,70 @@ export function advanceYards(w: World, yards = Object.values(w.bases)) {
     if (!queue?.length) continue
     const slots = yardCapacity(b),
       open = yardCapacity(b, w.day)
+    // Consume the schedule backwards, so removal never renumbers a job
+    // still awaiting its turn. Delivery can call another Wasm rule.
+    let first = queue.length
+    let plan: Float64Array | undefined
     for (let i = queue.length - 1; i >= 0; i--) {
       const o = queue[i]
-      if (o.hull.ownerId !== b.ownerId || b.status === 'abandoned') {
-        queue.splice(i, 1)
-        continue
+      if (wasm?.world && i < first) {
+        first = Math.max(0, i + 1 - 341)
+        const rows: number[] = []
+        for (let j = first; j <= i; j++) {
+          const job = queue[j],
+            u = job.hull.usage
+          rows.push(
+            w.day,
+            +(job.hull.ownerId === b.ownerId && b.status !== 'abandoned'),
+            job.started,
+            j,
+            slots,
+            open,
+            job.stoppedSince ?? -1,
+            job.progress,
+            job.days,
+            u?.wear ?? 0,
+            u?.days ?? 0,
+            u?.dv ?? 0,
+          )
+        }
+        plan = wasm.world.run(26, rows, (i + 1 - first) * 4).slice()
       }
-      if (o.started >= w.day) continue
-      // A damaged / unstaffed yard must not monopolize an order forever.
-      // Other commissioned work has a known end date and is not a failure.
-      if (i >= slots) {
-        o.stoppedSince ??= w.day
-        if (w.day - o.stoppedSince + 1 >= 90) {
-          queue.splice(i, 1)
+      const pos = 4 * (i - first)
+      let action = 0
+      if (plan) {
+        action = plan[pos]
+        if (plan[pos + 1] < 0) delete o.stoppedSince
+        else o.stoppedSince = plan[pos + 1]
+        o.progress = plan[pos + 2]
+      } else if (o.hull.ownerId !== b.ownerId || b.status === 'abandoned') {
+        action = 1
+      } else if (o.started < w.day) {
+        if (i >= slots) {
+          o.stoppedSince ??= w.day
+          if (w.day - o.stoppedSince + 1 >= 90) action = 2
+        } else {
+          delete o.stoppedSince
+          if (i < open && ++o.progress >= o.days) action = 3
+        }
+      }
+      if (!action) continue
+      if (action !== 3) {
+        queue.splice(i, 1)
+        if (action === 2) {
           if (o.service) berth(w, b, o.hull)
           else recycleHull(w, b, o.hull, '造船所の長期停止', o.cost.metal)
           yardWork(b, o.priceCr, false)
         }
         continue
       }
-      delete o.stoppedSince
-      if (i >= open) continue
-      if (++o.progress < o.days) continue
       queue.splice(i, 1)
       if (o.service) {
         if (o.targetEngine) o.hull.engine = o.targetEngine
         const usage = o.hull.usage!
-        usage.wear = restoredWear(usage.wear, usage.days, usage.dv)
+        usage.wear = plan
+          ? plan[pos + 3]
+          : restoredWear(usage.wear, usage.days, usage.dv)
         usage.maintenanceCr += o.priceCr
         yardWork(b, o.priceCr)
         berth(w, b, o.hull)

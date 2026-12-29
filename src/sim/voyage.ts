@@ -1,3 +1,4 @@
+import { engine as wasm } from '../wasm/engine'
 import { agreePeace } from './postwar'
 import { endMigration } from './movementHistory'
 import { voyageIds } from './shipIds'
@@ -8,7 +9,7 @@ import { reportLoss, underwriting } from './institutions'
 import { engineLimit, releaseFuel } from './depot'
 import { finishLeg } from './freightHistory'
 import { settleContract, settleParcels } from './commerce'
-import { recoverCargo } from "./diversion"
+import { recoverCargo } from './diversion'
 import { settleTrade } from './market'
 import {
   bodyNames,
@@ -24,6 +25,9 @@ import type { Ship, World } from './types'
 // A colony's funded landing forecast already includes transit risk.
 // Ordinary flights are assessed independently on each outbound/return leg.
 export function voyageRisk(w: World, s: Ship) {
+  return assess(w, s, false)
+}
+function assess(w: World, s: Ship, depart: boolean) {
   const r = s.route
   if (!r || s.kind === 'colony') return 0
   const f = w.factions[s.ownerId]
@@ -36,15 +40,42 @@ export function voyageRisk(w: World, s: Ship) {
   const port = portId ? w.bases[portId] : undefined
   const tech = port ? localTech(port, f) : f.tech
   const engine = s.engine ?? f.tech.propulsion
-  const load = clamp(
-    r.dv /
-      (r.cruise
-        ? cruiseLimit(r.cruise.level)
-        : s.engine
-          ? engineLimit(engine)
-          : dvLimit(f)),
-    1,
-  )
+  const limit = r.cruise
+    ? cruiseLimit(r.cruise.level)
+    : s.engine
+      ? engineLimit(engine)
+      : dvLimit(f)
+  if (wasm?.world) {
+    const result = wasm.world.run(
+      25,
+      [
+        r.dv,
+        limit,
+        r.depart,
+        r.arrive,
+        +(s.kind === 'warship'),
+        +(s.kind === 'cargo'),
+        port?.damage ?? 0,
+        port?.institutions?.ai ?? 0,
+        tech.weapons,
+        engine,
+        tech.navigation,
+        s.travel ? tech.life : 1,
+        s.freighter?.usage?.wear ?? 0,
+        s.freighter?.service?.paid ?? 1,
+        w.day,
+        depart ? w.rngState : -1,
+      ],
+      3,
+    )
+    if (depart) {
+      w.rngState = result[1]
+      if (result[2] >= 0) s.failureDay = result[2]
+      else delete s.failureDay
+    }
+    return result[0]
+  }
+  const load = clamp(r.dv / limit, 1)
   const exposure = Math.min(
     0.09,
     0.02 * Math.log1p((r.arrive - r.depart) / YEAR),
@@ -71,7 +102,7 @@ export function voyageRisk(w: World, s: Ship) {
   )
 }
 function loseShip(w: World, s: Ship) {
-  if (s.repatriated) recoverCargo(w,s,false)
+  if (s.repatriated) recoverCargo(w, s, false)
   endMigration(w, s)
   reportLoss(w, s)
   const r = s.route!
@@ -158,11 +189,13 @@ export function checkVoyages(w: World) {
       const leg = r.from + '/' + r.to + '/' + r.depart
       if (s.checkedLeg !== leg) {
         s.checkedLeg = leg
-        s.risk = voyageRisk(w, s)
+        s.risk = assess(w, s, true)
         underwriting(w, s)
-        delete s.failureDay
-        if (roll(w) < s.risk)
-          s.failureDay = w.day + Math.floor(roll(w) * (r.arrive - w.day + 1))
+        if (!wasm?.world) {
+          delete s.failureDay
+          if (roll(w) < s.risk)
+            s.failureDay = w.day + Math.floor(roll(w) * (r.arrive - w.day + 1))
+        }
       }
     }
     if (s.failureDay !== undefined && w.day >= s.failureDay) loseShip(w, s)

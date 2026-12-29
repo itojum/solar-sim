@@ -125,22 +125,75 @@ const shift = @import("shift.zig");
 const Input = extern struct { x: climate.Inputs, g: Grid, s: shift.Site };
 const Result = extern struct { w: climate.Weather, d: Dispatch, r: shift.Result };
 var inputs: [256]Input = undefined;
-var results: [256]Result = undefined;
+var results: [960]Result = undefined;
 comptime {
     if (@sizeOf(Input) != 127 * 8 or @sizeOf(Result) != 76 * 8) @compileError("utilities ABI");
 }
 export fn utilityRows() *[256]Input {
     return &inputs;
 }
-export fn utilities(day: f64, n: usize) ?*[256]Result {
-    if (n > inputs.len or !std.math.isFinite(day)) return null;
-    const season = @cos((day - 9496.5 - 14) * (2 * std.math.pi) / 365.2425);
-    for (inputs[0..n], 0..) |*row, i| {
-        const w = climate.advance(row.x, day, season) orelse return null;
-        const d = dispatch(&row.x, w, &row.g, day) orelse return null;
-        results[i] = .{ .w = w, .d = d, .r = shift.run(row, w, d, day) };
-        const numbers: *const [76]f64 = @ptrCast(&results[i]);
-        for (numbers) |value| if (!std.math.isFinite(value)) return null;
+// During calibration the household counts are pinned by the starting
+// census. Shipments and closings are boundaries, never inputs to a future day.
+fn carry(row: *Input, result: *const Result) void {
+    const x = &row.x;
+    const w = &result.w;
+    x.seed = w.seed;
+    x.cloud = w.cloud;
+    x.temp = w.temp;
+    x.daylight = w.daylight;
+    x.damage = w.damage;
+    const s = &row.s;
+    if (s.active == 0) return;
+    const r = &result.r;
+    const d = &result.d;
+    const g = &row.g;
+    s.stock = r.stock;
+    s.pantry -= r.opened;
+    if (s.unmanned != 0 and s.remaining >= 0) s.remaining = r.remaining;
+    if (s.unmanned == 0) s.coverage = r.people[1];
+    s.age += 1;
+    s.until = if (s.unmanned == 0 and r.people[0] != s.population) -1 else r.until;
+    if (r.reused != 0) {
+        g.nuclear -= s.rods;
+        return;
+    }
+    s.daylight = w.daylight;
+    s.light = w.energy;
+    s.energy = r.energy;
+    s.food = r.food;
+    s.planned = s.need;
+    s.water_input = r.cycle[0];
+    s.power_input = r.cycle[1];
+    s.recycled = r.cycle[2];
+    s.cycle_load = r.cycle[6];
+    g.stock = s.stock[2];
+    if (g.body < 0) return;
+    x.au = d.au;
+    g.last = d.last;
+    g.charge = d.charge;
+    g.water = s.stock[0];
+    g.fuel = s.stock[4];
+    g.nuclear = d.nuclear;
+    s.feed = d.feed;
+    s.burn = d.fuel;
+    s.rods = if (g.tech == 5 and g.city == 0) 0 else d.reactor * 0.000018;
+}
+export fn utilities(first: f64, n: usize, days: usize) ?*[960]Result {
+    if (n == 0 or n > inputs.len or days == 0 or days > 30 or n * days > results.len or !std.math.isFinite(first)) return null;
+    for (0..days) |t| {
+        const day = first + @as(f64, @floatFromInt(t));
+        const season = @cos((day - 9496.5 - 14) * (2 * std.math.pi) / 365.2425);
+        for (inputs[0..n], 0..) |*row, i| {
+            var climate_input = row.x;
+            if (row.s.active == 0 or row.s.stock[2] <= 0) climate_input.repair = 0;
+            const w = climate.advance(climate_input, day, season) orelse return null;
+            const d = dispatch(&row.x, w, &row.g, day) orelse return null;
+            const result = &results[t * n + i];
+            result.* = .{ .w = w, .d = d, .r = shift.run(row, w, d, day) };
+            const numbers: *const [76]f64 = @ptrCast(result);
+            for (numbers) |value| if (!std.math.isFinite(value)) return null;
+            if (t + 1 < days) carry(row, result);
+        }
     }
     return &results;
 }
@@ -154,5 +207,5 @@ test "battery exchanges respect capacity, power, duration and efficiency" {
     try std.testing.expectEqual(@as(f64, -2.5), buffer(&g, &charge, 8, 0.25));
     try std.testing.expectEqual(@as(f64, 1), buffer(&g, &charge, -8, 0.25));
     try std.testing.expectEqual(@as(f64, 0.75), charge);
-    try std.testing.expect(utilities(9496.5, 257) == null);
+    try std.testing.expect(utilities(9496.5, 257, 1) == null);
 }
