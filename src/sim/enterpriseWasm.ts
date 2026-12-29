@@ -1,17 +1,11 @@
 import type { liveWorld } from '../wasm/live'
-import {
-  allowed,
-  withdraw,
-  feeRecipient,
-  note,
-  type Company,
-} from './companies'
+import { withdraw, note, type Company } from './companies'
 import { cooperativeOwner } from './branchCash'
 import { releaseMissingBranch } from './companyRightsWasm'
 import { trustBook } from './companyTrust'
 import { valuesOf } from './companyValues'
 import { openReports } from './companyReports'
-import { transferAllowed } from './orbitalAccess'
+import { frontier, siteAccess } from './companyAccessWasm'
 import { corporateRate } from './tax'
 import { START_DAY } from './core'
 import type { Workshop } from './plots'
@@ -20,8 +14,8 @@ import type { Business, World } from './types'
 
 type Live = ReturnType<typeof liveWorld>
 type Resume = { cursor: number; fee: number; released: number; sold: boolean }
-const firmWidth = 40,
-  branchWidth = 54
+const firmWidth = 49,
+  branchWidth = 68
 
 // Shared tables precede the variable-length firm records in enterprise.zig.
 // The same employer or workshop can occur on both sides of a posting.
@@ -80,7 +74,8 @@ function prepare(
   for (let index = first; index < active.length; index++) {
     const f = active[index],
       carry = index === first ? resume : undefined
-    const origin = feeRecipient(w, f),
+    const home = w.bases[f.home],
+      origin = home?.businesses?.[f.specialty],
       coop =
         origin &&
         cooperativeOwner(w.bases[f.home].plots?.[f.specialty])?.employer
@@ -140,6 +135,9 @@ function prepare(
       0,
       +orbital,
       carry?.released ?? 0,
+      +(origin?.state === '閉鎖'),
+      +!!w.factions[f.country]?.mergedInto,
+      ...siteAccess(w, f.country, home),
     )
     let interrupt = orbital
     for (const r of f.branches) {
@@ -155,28 +153,13 @@ function prepare(
         interrupt = true
         continue
       }
-      const current = !!x && p.last === w.day,
-        valid =
-          current &&
-          x.state !== '閉鎖' &&
-          allowed(w, f, b) &&
-          !w.factions[f.country]?.mergedInto
+      const current = !!x && p.last === w.day
       if (!current || r.defaulted || r.losses >= 11) interrupt = true
       const e = l.employer,
         staff = e ?? x
       if (!captured && current && !sectors.has(r.name))
         sectors.set(r.name, sectors.size)
-      const groups =
-        b.households &&
-        !b.unmanned &&
-        b.status !== 'abandoned' &&
-        staff &&
-        !staff.arrears &&
-        (b.damage >= 0.25 || b.stock.food < 0.25 * b.reserves.food)
-          ? b.households.groups
-          : undefined
-      const essential =
-        p.item === 0 || p.item === 2 || p.item === 3 || p.item === 28
+      const groups = b.households?.groups
       rows.push(
         fund(x),
         fund(e),
@@ -197,7 +180,7 @@ function prepare(
       )
       rows.push(
         Number(current),
-        Number(valid),
+        +(x?.state !== '閉鎖'),
         Number(!!l.stopped),
         l.result,
         l.units,
@@ -215,18 +198,22 @@ function prepare(
         p.sharedBridge ?? 0,
         Number(!!staff?.arrears),
         staff?.disbursed ?? 0,
-        Number(
-          !!(
-            essential &&
-            b.plant &&
-            b.plant.stock[p.item] < 0.25 * b.plant.target[p.item]
-          ),
-        ),
+        0, // shortage is determined from stock and target in Zig
         l.made,
         l.sales,
       )
       funds(rows, x)
       funds(rows, staff)
+      rows.push(
+        ...siteAccess(w, f.country, b),
+        p.item,
+        b.plant?.stock[p.item] ?? 0,
+        b.plant?.target[p.item] ?? 0,
+        b.damage,
+        b.stock.food,
+        b.reserves.food,
+        +!!b.unmanned,
+      )
     }
     rows[offset + 1] = sectors.size
     for (let i = 0; i < sectors.size; i++) rows.push(0, 0)
@@ -384,6 +371,7 @@ function liquidate(live: Live, w: World, f: Company) {
   const from = 'company/' + f.id
   const accounts = new Map<string, number>(),
     buyers: number[] = [],
+    losses: number[] = [],
     rows: number[] = []
   const depots: {
     shares: Record<string, number>
@@ -406,34 +394,21 @@ function liquidate(live: Live, w: World, f: Company) {
       d.colony?.lastMargin ?? 0,
       0,
       -1,
+      +(w.orbitalDepots?.[d.builderId] === d),
+      +!!d.retired,
+      +!!w.factions[d.governorId],
+      +!!w.factions[f.country],
+      ...frontier(w, f.country, d.governorId),
     )
-    if (
-      w.orbitalDepots?.[d.builderId] !== d ||
-      !transferAllowed(w, d, f.country)
-    )
-      continue
     for (const key of [
-      ...Object.keys(shares).filter(
-        (k) => k.startsWith('company/') && shares[k] > 0,
-      ),
+      ...Object.keys(shares).filter((k) => k.startsWith('company/')),
       'state/' + d.ownerId,
     ]) {
-      if (key === from) continue
       const [kind, id] = key.split('/')
       const buyer = kind === 'company' ? w.companies?.[id] : undefined
       const budget = w.factions[id]?.budget
-      if (
-        kind === 'company'
-          ? !buyer ||
-            buyer.closed !== undefined ||
-            buyer.overdue ||
-            buyer.defaulted ||
-            !buyer.branches.length ||
-            buyer.branches.some((r) => r.losses)
-          : !budget
-      )
-        continue
-      if (!transferAllowed(w, d, buyer?.country ?? id)) continue
+      if (kind === 'company' ? !buyer : !budget) continue
+      const country = buyer?.country ?? id
       let i = accounts.get(key)
       if (i === undefined) {
         accounts.set(key, (i = accounts.size))
@@ -445,21 +420,36 @@ function liquidate(live: Live, w: World, f: Company) {
           buyer?.invested ?? 0,
           buyer?.orbitPaid ?? 0,
           0,
+          +(buyer?.closed !== undefined),
+          +!!buyer?.overdue,
+          +!!buyer?.defaulted,
+          losses.length,
+          buyer?.branches.length ?? 0,
+          +(key === from),
+          +!!w.factions[country],
         )
+        if (buyer) for (const r of buyer.branches) losses.push(r.losses)
       }
       keys.push(key)
-      rows.push(i, shares[key] ?? 0)
+      rows.push(i, shares[key] ?? 0, ...frontier(w, country, d.governorId))
     }
     rows[offset + 6] = keys.length
   }
-  const start = 4 + buyers.length
+  const start = 5 + buyers.length + losses.length
   const a = live.ledger(185, start + rows.length, (d) => {
-    d.set([f.cash, f.received, f.orbitReceived ?? 0, accounts.size])
-    d.set(buyers, 4)
+    d.set([
+      f.cash,
+      f.received,
+      f.orbitReceived ?? 0,
+      accounts.size,
+      losses.length,
+    ])
+    d.set(buyers, 5)
+    d.set(losses, 5 + buyers.length)
     d.set(rows, start)
   })
   for (const [key, i] of accounts) {
-    const k = 4 + 7 * i
+    const k = 5 + 14 * i
     if (!a[k + 6]) continue
     const id = key.split('/')[1]
     if (a[k]) {
@@ -475,7 +465,7 @@ function liquidate(live: Live, w: World, f: Company) {
     shares[from] = 0
     if (i < 0) shares['estate/' + f.id] = a[k]
     else {
-      shares[keys[i]] = a[k + 9 + 2 * i]
+      shares[keys[i]] = a[k + 17 + 6 * i]
       f.cash = a[0]
       f.received = a[1]
       f.orbitReceived = a[2]

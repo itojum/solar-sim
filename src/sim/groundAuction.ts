@@ -74,29 +74,6 @@ export class GroundAuction {
     const data: number[] = []
     const ends: number[] = []
     const owners: Request[] = []
-    function flush() {
-      if (!data.length) return
-      const out = engine!.world!.run(62, data, (2 * data.length) / 9)
-      for (let j = 0; j < owners.length; j++) {
-        const o = owners[j],
-          k = ends[j],
-          move = out[k],
-          chosen = out[k + 1]
-        if (move >= 0) {
-          const q = quotes[o.start + move]
-          quotes.copyWithin(o.start + 1, o.start, o.start + move)
-          quotes[o.start] = q
-        }
-        if (chosen < 0) {
-          o.next = o.end - o.start
-          continue
-        }
-        bids[count++] = quotes[o.start + chosen]
-        o.next = chosen + 1
-        if (o.start + o.next < o.end) orders[next++] = o
-      }
-      owners.length = ends.length = data.length = 0
-    }
     for (let j = 0; j < active; j++) {
       const o = orders[j]
       if (o.start + o.next >= o.end || !(o.quantity > 0)) continue
@@ -107,7 +84,6 @@ export class GroundAuction {
           ? premium(o.depot.b, origin, item)
           : 0
       for (let k = o.start + o.next; k < o.end; k++) {
-        if (data.length + 9 > 4096) flush()
         const q = quotes[k]
         data.push(
           +(k === o.start + o.next),
@@ -119,22 +95,38 @@ export class GroundAuction {
           q.days,
           +(q.supply.depot.b.ownerId !== origin),
           q.assessed,
+          q.net,
+          this.ids.get(q.order.depot.b.id)!,
         )
         if (!risk && q.supply.quantity > 0) break
       }
       owners.push(o)
-      ends.push((2 * data.length) / 9 - 2)
+      ends.push(1 + data.length - 11)
     }
-    flush()
-    if (count > 1) {
-      const ranked = sorted(bids.slice(0, count), (q) => [
-        -q.net,
-        q.days,
-        this.ids.get(q.order.depot.b.id)!,
-        0,
-      ])
-      for (let i = 0; i < count; i++) bids[i] = ranked[i]
+    if (!data.length) return { next, count }
+    const n = data.length / 11
+    const out = engine!.world!.ledger(62, 1 + 16 * n, (a) => a.set(data, 1))
+    const chosenBids: Quote[] = []
+    for (let j = 0; j < owners.length; j++) {
+      const o = owners[j],
+        k = ends[j],
+        move = out[k],
+        chosen = out[k + 1]
+      if (move >= 0) {
+        const q = quotes[o.start + move]
+        quotes.copyWithin(o.start + 1, o.start, o.start + move)
+        quotes[o.start] = q
+      }
+      if (chosen < 0) {
+        o.next = o.end - o.start
+        continue
+      }
+      chosenBids.push(quotes[o.start + chosen])
+      o.next = chosen + 1
+      if (o.start + o.next < o.end) orders[next++] = o
     }
+    count = out[0]
+    for (let i = 0; i < count; i++) bids[i] = chosenBids[out[1 + 15 * n + i]]
     return { next, count }
   }
 }

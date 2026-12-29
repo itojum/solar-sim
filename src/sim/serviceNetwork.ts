@@ -1,4 +1,5 @@
 import type { liveWorld } from '../wasm/live'
+import { sharedNetwork, type SharedShop } from './servicePayWasm'
 import { serviceRoutes } from './serviceRoutes'
 import { insuredShare } from './insurance'
 import type { Service } from './services'
@@ -10,7 +11,7 @@ export function allocateNetwork(
   sites: Base[],
   w: World | undefined,
   names: readonly Service[],
-  supply: (b: Base, k: Service) => [number, number],
+  supply: (b: Base, k: Service, shared: boolean) => [number, number],
 ) {
   const active: Base[] = []
   for (const b of sites) {
@@ -31,7 +32,17 @@ export function allocateNetwork(
   if (!active.length) return
   const { countries, bodies, links } = serviceRoutes(active, w)
   const start = 3 + links.length
-  const data = live.ledger(168, start + active.length * 198, (r) => {
+  const shops: SharedShop[] = []
+  for (const b of active) {
+    for (const name of names) {
+      const p = b.plots?.[name],
+        x = b.businesses![name]
+      if (x && x.state !== '閉鎖' && p?.item === -1 && p.lots.length >= 2)
+        shops.push({ p, x })
+    }
+  }
+  let next = 0
+  const data = sharedNetwork(live, shops, start + active.length * 198, (r) => {
     r.set([countries.size, bodies.size, +!!w])
     r.set(links, 3)
     let i = start
@@ -51,7 +62,12 @@ export function allocateNetwork(
       for (const name of names) {
         const m = b.serviceMarket![name],
           c = m.clients
-        const [staff, output] = supply(b, name)
+        // Host scratch follows all site rows, so record the staff slot
+        // while packing the network, without counting scratch as site data.
+        const joint =
+          next < shops.length && shops[next].x === b.businesses![name]
+        if (joint) shops[next++].offset = i + 6
+        const [staff, output] = supply(b, name, joint)
         r[i] = m.orders
         r[i + 1] = m.need
         r[i + 2] = m.price

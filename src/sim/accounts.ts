@@ -7,6 +7,7 @@ import { distributionReserve } from './regionalWasm'
 import { basicPrices, postMargins } from './closingWasm'
 import { volumes } from '../wasm/volumes'
 import { engine } from '../wasm/engine'
+import { payWorkplaces } from './servicePayWasm'
 import { supplementWages } from './companySharing'
 import { reviewModes } from './operatorMode'
 import { numericRow } from './numericRows'
@@ -67,7 +68,7 @@ import {
 import { incomeRate } from './tax'
 import { consumerIndex, postCpi } from './cpi'
 import { collectTradePeriod } from './dutyPolicy'
-import { reviewBasics, settleBasics } from './basicFacilities'
+import { reviewBasics, settleBasics, finishGoods } from './basicFacilities'
 import { allocateSubsidies } from './subsidies'
 import { accumulateTraining, recruit, renewShifts } from './labor'
 import { refresh } from './economy'
@@ -100,7 +101,7 @@ import {
 import { fundProcessing } from './recoveryCapital'
 import { reserveMaterials } from './regionalMaterials'
 import { prepareRegionalFirms, reviewRegionalFirms } from './regionalFirms'
-import type { Base, World, TradeTotal } from './types'
+import type { Base, World, TradeTotal, Faction } from './types'
 
 export type Plant = {
   periodServices?: {
@@ -637,6 +638,28 @@ function produce(w: World, cycle: number, rehearsal: boolean) {
   engine?.resident?.align(areas)
   monthly?.begin(areas.length, all.length, distributionReserve(largestDistrict))
   const batches: NonNullable<ReturnType<typeof manufacture>>[] = []
+  function prepareOrders(sites: Base[], d?: District) {
+    const market = d?.market ?? sites[0]
+    const owner = w.factions[market.ownerId]
+    if (d) prepareRegionalHouseholds(market, sites, owner)
+    else prepareHouseholds(market, domestic, owner)
+    return owner
+  }
+  function prepareJobs(b: Base, owner: Faction) {
+    const automation = localTech(b, owner).automation
+    accumulateTraining(b, (w.day - START_DAY) % 90 === 0)
+    if (reviewNow(b, w.day, cycle)) recruit(b, automation, w.companies)
+    else renewShifts(b, automation, w.companies)
+  }
+  if (districts && engine?.world) {
+    // Recruitment is local. Keep advances and production in their original
+    // order, after all shared workplaces have posted this month's payroll.
+    for (const sites of areas) {
+      const owner = prepareOrders(sites, districts.get(sites))
+      for (const b of sites) prepareJobs(b, owner)
+    }
+    payWorkplaces(engine.world, w, areas)
+  }
   for (const sites of areas) {
     const d = districts
       ? districts.get(sites)
@@ -645,14 +668,12 @@ function produce(w: World, cycle: number, rehearsal: boolean) {
         : undefined
     const market = d?.market ?? sites[0]
     const owner = w.factions[market.ownerId]
-    if (d) prepareRegionalHouseholds(market, sites, owner)
-    else prepareHouseholds(market, domestic, owner)
+    if (!districts) prepareOrders(sites, d)
     for (const b of sites) {
-      const automation = localTech(b, owner).automation
-      accumulateTraining(b, (w.day - START_DAY) % 90 === 0)
-      if (reviewNow(b, w.day, cycle)) recruit(b, automation, w.companies)
-      else renewShifts(b, automation, w.companies)
-      supplementWages(w, b)
+      if (!districts) {
+        prepareJobs(b, owner)
+        supplementWages(w, b)
+      }
       fundUntilPayment(b, owner)
       fundProcessing(b)
       for (let i = 0; i < 5; i++) {
@@ -736,9 +757,12 @@ function produce(w: World, cycle: number, rehearsal: boolean) {
   climateMonth(w)
   allocateSubsidies(w, employers)
   for (const b of employers) coverInventoryPayroll(b, w.factions[b.ownerId])
-  for (const finish of pending) finish()
-  for (const b of active)
-    if (!joint.has(b)) settleBasics(b, w.factions[b.ownerId], false)
+  if (engine?.world) finishGoods(pending, employers, active.filter(b => !joint.has(b)))
+  else {
+    for (const finish of pending) finish()
+    for (const b of active)
+      if (!joint.has(b)) settleBasics(b, w.factions[b.ownerId], false)
+  }
   if (engine?.world)
     networkServices(active, w, reserveMarkets(engine.world, w, active))
   else {

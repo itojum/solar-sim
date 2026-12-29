@@ -826,3 +826,51 @@ it('continues a captured report through missing titles, orbital resale and an un
   expect(b.businesses).toEqual(ref.bases.b0.businesses)
   expect(wasm.world!.counts[185]).toBe(1)
 })
+
+it('matches relief, shortage credit and frozen accounts across the eligibility thresholds', async ({ onTestFinished }) => {
+  const { testEngine } = await import('../test/wasm')
+  const { setEngine } = await import('../wasm/engine')
+  const { w, b } = fixture()
+  const f = spinOff(w, b, '製鋼所')!
+  w.day += 30
+  closePlots(w)
+  f.cash = 50
+  b.households = newHouseholds()
+  b.households.groups[0].population = 100
+  b.reserves.food = 100
+  b.damage = 0
+  const p = b.plots!.製鋼所
+  p.item = 0
+  b.plant!.target[0] = 100
+  const lot = p.lots.find(l => l.owner === f.id)!
+  lot.made = 1
+  lot.sales = 25
+  const wasm = testEngine()
+  onTestFinished(() => setEngine(undefined))
+  for (const stock of [24, 25]) {
+    for (const result of [-1, 10]) {
+      lot.result = result
+      b.stock.food = b.plant!.stock[0] = stock
+      const ref = structuredClone(w)
+      const copy = structuredClone(w)
+      setEngine(undefined)
+      closeCompanies(ref)
+      setEngine(wasm)
+      closeCompanies(copy)
+      const firm = copy.companies![f.id]
+      expect(firm).toEqual(ref.companies![f.id])
+      expect(copy.bases.b0.households).toEqual(ref.bases.b0.households)
+      expect(!!firm.relief).toBe(stock === 24 && result > 0)
+      expect(!!firm.trust?.supplied).toBe(stock === 24 && result < 0)
+    }
+  }
+  b.blockade = b.ownerId
+  const ref = structuredClone(w)
+  setEngine(undefined)
+  closeCompanies(ref)
+  setEngine(wasm)
+  closeCompanies(w)
+  expect(w.companies).toEqual(ref.companies)
+  expect(f.lastIncome).toBe(0)
+  expect(f.branches[0].losses).toBe(1)
+})

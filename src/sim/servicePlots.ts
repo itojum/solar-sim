@@ -1,3 +1,5 @@
+import { engine } from '../wasm/engine'
+import { syncPayroll } from './servicePayWasm'
 import { beginPlots, type PlotBatch } from './plotWasm'
 import { applicantShares, hiringCapacity } from './employerChoice'
 import { trackEntry } from './entry'
@@ -13,7 +15,7 @@ import type { Lot, Workshop } from './plots'
 export type Employer = Business & { staffOnDuty: number }
 type Operator = Lot & { employer?: Employer }
 
-function start(): Employer {
+export function startEmployer(): Employer {
   const employer: Employer = {
     staffOnDuty: 0,
     state: '稼働',
@@ -58,7 +60,7 @@ export function sync(lots: Operator[], x: Business) {
             ((coop.employer.workers ?? 0) * l.units) / units,
           )
           coop.employer.workers! -= moved
-          l.employer = start()
+          l.employer = startEmployer()
           l.employer.workers = moved
           // Existing lenders did not advance money to the incoming company.
           const free = Math.max(
@@ -77,7 +79,7 @@ export function sync(lots: Operator[], x: Business) {
   const residual = (balance * (10 - newUnits)) / 10
   for (const l of lots) {
     const fresh = !l.employer
-    const e = (l.employer ??= start())
+    const e = (l.employer ??= startEmployer())
     if (fresh) e.reserves = (balance * l.units) / 10
     else if (cash > residual) e.reserves *= residual / cash
     else if (residual > cash) {
@@ -100,6 +102,9 @@ export function sync(lots: Operator[], x: Business) {
 // A transfer of operating rights in sync() is not a job opening.
 type HireObserver = (lots: Lot[], added: number[]) => void
 const observers = new WeakMap<World, HireObserver>()
+export function employerObserver(w: World) {
+  return observers.get(w)
+}
 export function watchEmployerHires(w: World, observe: HireObserver) {
   observers.set(w, observe)
 }
@@ -148,6 +153,7 @@ function ordinaryPayroll(p: Workshop, x: Business) {
 // Outside lenders also use this entry point before posting their advances.
 export function syncEmployers(p: Workshop, x: Business, w?: World, b?: Base) {
   if (p.item < -1 || p.lots.length < 2) return
+  if (engine?.world && !w && !b) return syncPayroll(engine.world, p, x)
   sync(p.lots, x)
   assign(p.lots, x.workers ?? 0, w, b, x)
   // Only the start of the wage round consumes the previous premium.

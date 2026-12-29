@@ -12,11 +12,13 @@ import { pantry } from './spoilage'
 import { stock } from './portQuotes'
 import { products } from './products'
 import { resources } from './core'
-import { approvedRoom, reopeningRoom } from './importFunds'
+import { groundTerms, currentGroundTerms } from './credit'
+import { approvedRoom, available, reopeningRoom } from './importFunds'
 import { externalOffer } from './externalCredit'
 import type { World } from './types'
 
-const columns = 41,
+const fundingWidth = 30,
+  columns = 41,
   width = 16,
   stride = columns + 10
 export class GroundSales {
@@ -29,6 +31,9 @@ export class GroundSales {
   private regions = new Map<Region, number>()
   private offset = 0
   private posts: number[] = []
+  private funds: number[] = []
+  private creditOffsets: number[] = []
+  private funding = new Float64Array(0)
   private positions: number[] = []
   private postStart = 0
   private versions = new Map<Supply, number>()
@@ -63,6 +68,8 @@ export class GroundSales {
     contract: boolean,
     limit: number,
     settlement: number,
+    credit?: number[],
+    index = 0,
   ) {
     const seller = supply.depot,
       buyer = order.depot
@@ -83,11 +90,32 @@ export class GroundSales {
     let approved = 0,
       offer: ReturnType<typeof externalOffer>
     if (!buyer.closed && buyer.eligible && !((to.merchants ?? 0) > upper)) {
-      if (order.fundsAt !== settlement) {
-        order.cash = approvedRoom(this.w, to)
-        if (!contract) order.fundsAt = settlement
+      const terms = credit && groundTerms(this.w.factions[to.ownerId], to)
+      if (credit && terms) {
+        this.creditOffsets[index] = credit.length
+        credit.push(
+          index,
+          ...terms,
+          available(to),
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+        )
+      } else {
+        if (order.fundsAt !== settlement) {
+          order.cash = approvedRoom(this.w, to)
+          if (!contract) order.fundsAt = settlement
+        }
+        approved = order.cash
       }
-      approved = order.cash
       if (
         q.days <= 30 &&
         !order.resale &&
@@ -159,6 +187,7 @@ export class GroundSales {
     settlement: number,
   ) {
     this.plans.clear()
+    this.funds.length = this.creditOffsets.length = 0
     this.versions.clear()
     this.posts.length = this.positions.length = 0
     this.buyers.clear()
@@ -200,6 +229,8 @@ export class GroundSales {
             !!q.agreement,
             q.agreement?.quantity ?? Infinity,
             settlement,
+            this.funds,
+            n,
           )
           const seller = supply.depot,
             buyer = order.depot
@@ -251,8 +282,11 @@ export class GroundSales {
     this.postStart = n * (width + stride)
     const plan = engine!.world!.ledger(
       158,
-      start + this.postStart + this.posts.length,
-      (data) => {
+      1 + this.funds.length + start + this.postStart + this.posts.length,
+      (all) => {
+        all[0] = this.funds.length / fundingWidth
+        all.set(this.funds, 1)
+        const data = all.subarray(1 + this.funds.length)
         data[0] = start + this.postStart - 1
         data[1] = this.regions.size
         for (const [r, id] of this.regions) data[2 + id] = r.inventory
@@ -260,9 +294,13 @@ export class GroundSales {
         data.set(this.posts, start + this.postStart)
       },
     )
-    const words = plan.length - start
+    if (this.funding.length < this.funds.length)
+      this.funding = new Float64Array(2 * this.funds.length)
+    this.funding.set(plan.subarray(1, 1 + this.funds.length))
+    const skip = 1 + this.funds.length + start
+    const words = plan.length - skip
     if (this.outputs.length < words) this.outputs = new Float64Array(2 * words)
-    this.outputs.set(plan.subarray(start))
+    this.outputs.set(plan.subarray(skip))
   }
 
   // In a linked round the quote, tariff, commodity, route and terminal
@@ -278,6 +316,7 @@ export class GroundSales {
     contract: boolean,
     limit: number,
     settlement: number,
+    funding?: Float64Array,
   ) {
     const x = this.outputs,
       seller = supply.depot,
@@ -313,6 +352,14 @@ export class GroundSales {
         return false
     }
     if (threshold === 0) return true
+    if (
+      funding &&
+      // Earlier linked invoices may already have spent this opening cash.
+      this.inputs[pos - this.offset + 3] === x[pos + 3] &&
+      funding[18] === available(to) &&
+      currentGroundTerms(this.w.factions[to.ownerId], to, funding)
+    )
+      return x[pos + 39] > threshold
     if (order.fundsAt !== settlement) {
       order.cash = approvedRoom(this.w, to)
       if (!contract) order.fundsAt = settlement
@@ -344,6 +391,11 @@ export class GroundSales {
       if (j < this.requests.length) {
         this.plans.set(q, j + 1)
         const pos = this.offset + j * stride
+        const offset = this.creditOffsets[j]
+        const funding =
+          offset === undefined
+            ? undefined
+            : this.funding.subarray(offset, offset + fundingWidth)
         let valid = this.unchanged(
           pos,
           i,
@@ -354,6 +406,7 @@ export class GroundSales {
           contract,
           limit,
           settlement,
+          funding,
         )
         if (!valid) {
           offer = this.append(
@@ -388,6 +441,7 @@ export class GroundSales {
           )
             return {
               result,
+              funding,
               offer: result[15] ? offer : undefined,
               transfer: new GroundTransfer(this.outputs.subarray(at)),
             }
@@ -425,14 +479,16 @@ export class GroundSales {
       0,
     )
     const updated = engine!
-      .world!.ledger(158, start + post.length, (values) => {
+      .world!.ledger(158, 1 + start + post.length, (all) => {
+        all[0] = 0
+        const values = all.subarray(1)
         values[0] = start - 1
         values[1] = 1
         values[2] = 0
         values.set(data, 3 + width)
         values.set(post, start)
       })
-      .slice()
+      .slice(1)
     const result = updated.subarray(3, 3 + width)
     return {
       result,

@@ -1,3 +1,5 @@
+import { engine } from '../wasm/engine'
+import { settleBooks } from './goodsPayWasm'
 import { settleCash } from './business'
 import { firmBranches, type Branch } from './firmBranches'
 import { allocate, productionShare } from './plots'
@@ -106,6 +108,7 @@ export function settleGoods(
   collected = 0,
   plan = 0,
 ) {
+  if (engine?.world) return settleBooks(engine.world, [{ b, name, x, collected, plan }])
   const branches = firmBranches(b, name)
   if (!branches) return paySite(b, name, x, collected, plan, b, x)
   if (!splitPayroll(branches, name)) return settleCash(b, x, collected, plan)

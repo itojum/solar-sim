@@ -14,6 +14,7 @@ import {
   reopeningRoom,
   canImport,
   fundImport,
+  fundGroundImport,
   hold,
   release,
 } from './importFunds'
@@ -1207,7 +1208,7 @@ export function groundMarket(
       to = buyer.b
     if (terms && !supply.checked) checkSupply(w, supply, i, 'opening')
     if (sales) {
-      const { result, offer, transfer } = sales.quote(
+      const { result, offer, transfer, funding } = sales.quote(
         i, q, supply, order, manual, !!terms, contractLimit, settlement,
       )
       if (result[0] !== 1) {
@@ -1220,7 +1221,7 @@ export function groundMarket(
       const [, amount, ordinary, bill, arrive] = result
       if (offer && bill > ordinary) {
         if (!financeDelivery(w, from, to, bill, ordinary, offer)) return
-      } else if (bill < 0 || (bill > (to.merchants ?? 0) && !fundImport(w, to, bill, arrive))) return
+      } else if (bill < 0 || (bill > (to.merchants ?? 0) && !fundGroundImport(w, to, bill, arrive, funding))) return
       sales.commit(supply, transfer)
       settlement++
       supply.left = result[5]

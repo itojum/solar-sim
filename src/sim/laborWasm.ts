@@ -11,7 +11,8 @@ import { isService, serviceWork, supplies } from './services'
 import type { liveWorld } from '../wasm/live'
 import { academic, facultyShare } from './labs'
 import type { Workshop } from './plots'
-import { serviceDispute, serviceHiringDelay } from './servicePlots'
+import { serviceHiringDelay } from './servicePlots'
+import { sharedMarket, type SharedShop } from './servicePayWasm'
 import { incomeRate } from './tax'
 import type { Base, Business, World } from './types'
 import { operatingSites, workplaces } from './workplaces'
@@ -20,15 +21,23 @@ type Live = ReturnType<typeof liveWorld>
 
 // Shared sites keep separate operator ledgers. Only those require assignment
 // and dispute settlement before the regional market can be cleared.
+const shared = new WeakMap<
+  number[],
+  { shops: SharedShop[]; companies?: World['companies'] }
+>()
 function disputeRow(
   rows: number[],
   x: Business,
   prior: number,
   plot?: Workshop,
+  companies?: World['companies'],
 ) {
   if (plot && plot.item >= -1 && plot.lots.length >= 2) {
-    const quits = serviceDispute(x, prior, plot)
-    rows.push(prior, quits, x.strike ?? 0, 0, 0, 1)
+    let market = shared.get(rows)
+    if (!market) shared.set(rows, (market = { shops: [], companies }))
+    market.shops.push({ p: plot, x, offset: rows.length, prior })
+    rows.push(prior, 0, 0, 0, 0, 1)
+    return true
   } else {
     rows.push(
       prior,
@@ -87,7 +96,11 @@ export function renewMarket(live: Live, b: Base) {
       disputeRow(rows, x, x.workers ?? 0, plot)
       rows.push(x.specialists ?? 0, x.wage ?? 0, x.hours ?? 0, grant(b, name))
     }
-    const out = live.run(44, rows, 6 + 8 * (end - first))
+    const extras = shared.get(rows)
+    const result = 6 + 8 * (end - first)
+    const out = extras
+      ? sharedMarket(live, extras.shops, rows, result)
+      : live.run(44, rows, result)
     for (let i = first; i < end; i++) {
       const x = sites[i].shop
       x.hired = x.reinvested = 0
@@ -152,8 +165,17 @@ export function settleMarket(
   // Keep the entire market in one call, even when its offers exceed the
   // standard input view. The variable ledger includes Zig's sorting space.
   const resultWords = 8 + 18 * active.size
-  const out =
-    rows.length <= 4096
+  const extras = shared.get(rows)
+  const out = extras
+    ? sharedMarket(
+        live,
+        extras.shops,
+        rows,
+        resultWords,
+        extras.companies,
+        true,
+      )
+    : rows.length <= 4096
       ? live.run(43, rows, resultWords)
       : live
           .ledger(
@@ -245,8 +267,8 @@ export function quoteRow(
   const sales = x.turnoverTrend ?? x.revenue
   const dynamic =
     !b.openingContracts && (name === '商業・生活支援' || name === '情報通信')
-  disputeRow(rows, x, prior, plot)
-  const arrears = serviceHiringDelay(plot, x)
+  const joint = disputeRow(rows, x, prior, plot, companies)
+  const arrears = joint ? 0 : serviceHiringDelay(plot, x)
   const protectedStaff = protectedJobs && x.state !== '閉鎖'
   rows.push(
     b.labor ? (x.openings ?? 0) : 0,
@@ -255,7 +277,7 @@ export function quoteRow(
     specialistShare(name, dynamic ? undefined : b),
     industrial ? Math.max(level - 1, 20 * operatorShare(name, level)) : 0,
     ((level - 1) / 160) * Number(industrial),
-    workplaceSignal(companies, plot),
+    joint ? 0 : workplaceSignal(companies, plot),
     x.mobilityFraction ?? -1,
     Number(desk.has(name)),
     grant(b, name),
@@ -263,14 +285,23 @@ export function quoteRow(
     x.losses,
     arrears,
     x.exitRemainder ?? 0,
-    protectedJobs && industrial && (x.losses >= 3 || arrears) ? 0 : -1,
+    protectedJobs && industrial
+      ? joint
+        ? -2
+        : x.losses >= 3 || arrears
+          ? 0
+          : -1
+      : -1,
     Number(
       protectedStaff &&
         contracted &&
         plot.active === 1 &&
         x.reserves < prior * oldWage &&
-        x.profit < 0 &&
-        (x.losses >= 3 || arrears > 0),
+        x.profit < 0
+        ? joint
+          ? -2
+          : +(x.losses >= 3 || arrears > 0)
+        : 0,
     ),
     x.hours!,
     dynamic ? automation : -1,

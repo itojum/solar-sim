@@ -766,7 +766,8 @@ it('clears real ground lots in Wasm with the same quotes, bookings and arrival b
   setEngine(e)
   try {
     const result = run(structuredClone(w))
-    for (const rule of [22, 62, 64, 158]) expect(e.world!.counts[rule]).toBeGreaterThan(0)
+    expect(e.world!.counts[64]).toBe(0) // Bid ranking is part of round 62.
+    for (const rule of [22, 62, 158]) expect(e.world!.counts[rule]).toBeGreaterThan(0)
     expect(result).toEqual(expected)
   } finally {
     setEngine(undefined)
@@ -798,6 +799,7 @@ it('prices two contracts together and consumes the shared seller in order', asyn
   onTestFinished(() => calls.mockRestore())
   clear(w)
   expect(paired).toBe(true)
+  expect(e.world!.counts[64]).toBeGreaterThan(0) // Contract precedence.
   expect(w.agreements).toEqual(ref.agreements)
   expect(w.ground).toEqual(ref.ground)
   expect(w.unposted).toEqual(ref.unposted)
@@ -840,7 +842,8 @@ it('pools regional orders before credit allocation and redistributes uncovered i
   const result = run(w)
   expect(result).toEqual(reference)
   expect(result.ground!.flows[local.id].curtailed[16]).toBeCloseTo(20)
-  for (const rule of [21, 48, 49, 50]) expect(e.world!.counts[rule]).toBe(1)
+  expect(e.world!.counts[49]).toBe(0)
+  for (const rule of [21, 48, 50]) expect(e.world!.counts[rule]).toBe(1)
 })
 
 it('keeps the negative item budget when a contract spends another product’s cash share', async ({
@@ -951,4 +954,58 @@ it('posts successive ground sales with both owners, customs, merchant cash and s
   expect(e.world!.counts[158]).toBe(1)
   expect(w.unposted).toHaveLength(2)
   expect(source.plots!.製鋼所.accounts!.co0.delivered).toBeCloseTo(30)
+})
+
+it('settles an import from firm reserves and a bank in the same Wasm invoice', async ({ onTestFinished }) => {
+  const { testEngine } = await import('../test/wasm')
+  const { setEngine } = await import('../wasm/engine')
+  const { openBank } = await import('./credit')
+  const { w, source, local, foreign } = setup()
+  foreign.blockade = 'test'
+  local.merchants = 10
+  local.businesses = { 商社: { state: '稼働', reserves: 90, payroll: 20 } as Business }
+  const bank = w.factions[local.ownerId].bank = openBank()
+  bank.cash = bank.equity = 1000000
+  bank.deposits = 0
+  placeOrder(w, source, local, item, 20, 75)
+  w.day += 30
+  const expected = structuredClone(w)
+  clear(expected)
+  const e = testEngine()
+  setEngine(e)
+  onTestFinished(() => setEngine(undefined))
+  clear(w)
+  expect(bank.loans).toBeGreaterThan(0)
+  expect(e.world!.counts[42]).toBe(0)
+  expect(bank).toEqual(expected.factions[local.ownerId].bank)
+  expect(local.merchants).toBe(expected.bases[local.id].merchants)
+  expect(local.businesses).toEqual(expected.bases[local.id].businesses)
+  expect(w.ground).toEqual(expected.ground)
+})
+
+it('uses the cash left by a previous contract when the bank terms do not change', async ({ onTestFinished }) => {
+  const { testEngine } = await import('../test/wasm')
+  const { setEngine } = await import('../wasm/engine')
+  const { openBank } = await import('./credit')
+  const { w, source, local, foreign } = setup()
+  local.plant!.stock[item] = 100
+  local.plant!.used[item] = local.plant!.inputs[item] = 0
+  foreign.merchants = 2100
+  foreign.businesses = undefined
+  w.factions[foreign.ownerId].bank = openBank()
+  for (const seller of [source, local])
+    placeOrder(w, seller, foreign, item, 20, 75)
+  w.day += 30
+  const expected = structuredClone(w)
+  clear(expected)
+  const e = testEngine()
+  setEngine(e)
+  onTestFinished(() => setEngine(undefined))
+  clear(w)
+  const delivered = foreign.plant!.stock[item]
+  expect(delivered).toBeGreaterThan(20)
+  expect(delivered).toBeLessThan(40)
+  expect(foreign.merchants).toBe(expected.bases[foreign.id].merchants)
+  expect(w.agreements).toEqual(expected.agreements)
+  expect(w.ground).toEqual(expected.ground)
 })

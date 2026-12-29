@@ -1,7 +1,7 @@
 const std = @import("std");
 const rights = @import("companyRights.zig");
 const Lot = rights.Lot;
-const Bank = extern struct {
+pub const Bank = extern struct {
     enabled: f64,
     cash: f64,
     deposits: f64,
@@ -15,11 +15,11 @@ const Bank = extern struct {
     fn idle(b: *const Bank) f64 {
         return @max(0, b.fund - 0.15 * b.trend);
     }
-    fn room(b: *const Bank, exposure: f64) f64 {
+    pub fn room(b: *const Bank, exposure: f64) f64 {
         if (b.enabled == 0) return 0;
         return @max(0, @min(b.cash - 0.22 * b.deposits + b.idle(), b.equity * 7 - b.loans, 0.25 * b.equity - exposure));
     }
-    fn lend(b: *Bank, amount: f64) void {
+    pub fn lend(b: *Bank, amount: f64) void {
         const gap = @min(b.idle(), @max(0, amount - @max(0, b.cash - 0.22 * b.deposits)));
         if (gap > 0) {
             b.raised = 1;

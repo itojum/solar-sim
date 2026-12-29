@@ -2,7 +2,7 @@ const std = @import("std");
 
 // A shared site has already settled disputes on each operator's ledger.
 // For an independent workplace the last payroll determines the strike.
-fn dispute(x: []const f64, result: []f64) void {
+pub fn dispute(x: []const f64, result: []f64) void {
     if (x[5] != 0) {
         result[0..3].* = .{ x[1], x[2], -1 };
         return;

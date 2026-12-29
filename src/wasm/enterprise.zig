@@ -1,6 +1,7 @@
 // A single journal for every firm. Shops, operators, workshops and households
 // are indexed by identity: a later owner observes every earlier posting.
 const std = @import("std");
+const access = @import("companyAccess.zig");
 const accounts = @import("companies.zig");
 fn count(v: f64, limit: usize) ?usize {
     if (v >= 0 and v <= @as(f64, @floatFromInt(limit)) and @floor(v) == v) return @intFromFloat(v);
@@ -59,6 +60,9 @@ const Firm = extern struct {
     charge: f64,
     orbital: f64,
     payout: f64,
+    home_closed: f64,
+    merged: f64,
+    site: access.Site,
 };
 const Row = extern struct {
     shop: f64,
@@ -78,6 +82,14 @@ const Row = extern struct {
     moved: f64,
     proceeds: f64,
     branch: accounts.Branch,
+    site: access.Site,
+    item: f64,
+    stock: f64,
+    target: f64,
+    damage: f64,
+    food: f64,
+    reserve: f64,
+    unmanned: f64,
 };
 const Sector = extern struct { sales: f64, operating: f64 };
 const Household = extern struct { population: f64, savings: f64, transfer: f64 };
@@ -158,6 +170,7 @@ const Ledger = struct {
         var aid: f64 = 0;
         for (rows) |*r| {
             if (r.remitted == 0 or r.members == 0 or r.branch.losses >= 6) continue;
+            if (r.unmanned != 0 or r.site.abandoned != 0 or r.branch.unpaid != 0 or !(r.damage >= 0.25 or r.food < 0.25 * r.reserve)) continue;
             const k = count(r.household, l.households.len) orelse return false;
             const n = count(r.members, l.households.len - k) orelse return false;
             const groups = l.households[k..][0..n];
@@ -188,6 +201,7 @@ const Ledger = struct {
         return true;
     }
     fn settle(l: Ledger, f: *Firm, rows: []Row, sectors: []Sector) bool {
+        if (f.home_closed != 0 or !f.site.open()) f.home = 0;
         if (f.opening != 0) {
             if (f.captured == 0 and !l.report(f, rows, sectors)) return false;
             f.income = 0;
@@ -214,6 +228,9 @@ const Ledger = struct {
             }
             const p = Workshop.get(l.plots, r) orelse return false;
             const b = &r.branch;
+            b.valid = flag(b.current != 0 and b.valid != 0 and r.site.open() and f.merged == 0);
+            const essential = r.item == 0 or r.item == 2 or r.item == 3 or r.item == 28;
+            b.shortage = flag(essential and r.stock < 0.25 * r.target);
             b.shop.reserves = l.cash[count(r.shop, l.cash.len - 1) orelse return false];
             if (b.employer != 0) b.staff.reserves = l.cash[count(r.employer, l.cash.len - 1) orelse return false];
             b.stopped = p.lot.stopped;
@@ -291,9 +308,9 @@ pub fn close(data: []f64) bool {
 }
 
 test "capture before paying a shared shop, quarter trust, and distribute without a second report" {
-    try std.testing.expectEqual(40 * 8, @sizeOf(Firm));
-    try std.testing.expectEqual(54 * 8, @sizeOf(Row));
-    var data: [5 + 2 + 8 + 40 + 54 + 2]f64 = @splat(0);
+    try std.testing.expectEqual(49 * 8, @sizeOf(Firm));
+    try std.testing.expectEqual(68 * 8, @sizeOf(Row));
+    var data: [5 + 2 + 8 + 49 + 68 + 2]f64 = @splat(0);
     data[0..7].* = .{ 2, 8, 0, 1, 0.2, 0, 10 };
     data[7..15].* = .{ 1, 1, 0, 1, 10, 0, 10, 0 };
     const f: *Firm = @ptrCast(&data[15]);
@@ -305,7 +322,7 @@ test "capture before paying a shared shop, quarter trust, and distribute without
     f.cursor = 1;
     f.opening = 1;
     f.score = 50;
-    const r: *Row = @ptrCast(&data[55]);
+    const r: *Row = @ptrCast(&data[64]);
     r.shop = 1;
     r.branch.current = 1;
     r.branch.valid = 1;
@@ -319,28 +336,70 @@ test "capture before paying a shared shop, quarter trust, and distribute without
     try std.testing.expectEqual(100, f.sales);
     try std.testing.expectEqual(200, f.cash);
     try std.testing.expectEqual(50.15, f.score);
-    try std.testing.expectEqual(100, data[109]);
-    try std.testing.expect(!close(data[0..110]));
+    try std.testing.expectEqual(100, data[132]);
+    try std.testing.expect(!close(data[0..133]));
 }
 
-const Buyer = extern struct { company: f64, cash: f64, capital: f64, debt: f64, invested: f64, paid: f64, changed: f64 };
-const Offer = extern struct { buyer: f64, shares: f64 };
+const Buyer = extern struct {
+    company: f64,
+    cash: f64,
+    capital: f64,
+    debt: f64,
+    invested: f64,
+    paid: f64,
+    changed: f64,
+    closed: f64,
+    overdue: f64,
+    defaulted: f64,
+    first: f64,
+    branches: f64,
+    seller: f64,
+    country: f64,
+    fn solvent(b: Buyer, losses: []const f64) bool {
+        if (b.country == 0 or b.seller != 0) return false;
+        if (b.company == 0) return true;
+        if (b.closed != 0 or b.overdue != 0 or b.defaulted != 0 or b.branches == 0) return false;
+        const start = count(b.first, losses.len) orelse return false;
+        const n = count(b.branches, losses.len - start) orelse return false;
+        for (losses[start..][0..n]) |v| if (v != 0) return false;
+        return true;
+    }
+};
+const Offer = extern struct { buyer: f64, shares: f64, frontier: access.Frontier };
+const Depot = extern struct {
+    units: f64,
+    project: f64,
+    reserves: f64,
+    arrears: f64,
+    construction: f64,
+    margin: f64,
+    offers: f64,
+    winner: f64,
+    registered: f64,
+    retired: f64,
+    governor: f64,
+    seller: f64,
+    frontier: access.Frontier,
+};
 pub fn liquidate(data: []f64) bool {
-    if (data.len < 4) return false;
-    var rest = data[4..];
-    const buyers: []Buyer = @ptrCast(take(&rest, data[3], 7) orelse return false);
+    if (data.len < 5) return false;
+    var rest = data[5..];
+    const buyers: []Buyer = @ptrCast(take(&rest, data[3], 14) orelse return false);
+    const losses = take(&rest, data[4], 1) orelse return false;
     while (rest.len > 0) {
-        if (rest.len < 8) return false;
-        const p = rest[0..8];
-        rest = rest[8..];
-        const offers: []Offer = @ptrCast(take(&rest, p[6], 2) orelse return false);
-        p[7] = -1;
-        const units = p[0];
-        const price = if (p[1] != 0) (units / 100) * @max(0, p[2] - p[3] + @min(p[4], 12 * @max(0, p[5]))) else units;
+        if (rest.len < 16) return false;
+        const p: *Depot = @ptrCast(rest.ptr);
+        rest = rest[16..];
+        const offers: []Offer = @ptrCast(take(&rest, p.offers, 6) orelse return false);
+        p.winner = -1;
+        if (p.registered == 0 or p.retired != 0 or p.governor == 0 or p.seller == 0 or !p.frontier.open()) continue;
+        const units = p.units;
+        const price = if (p.project != 0) (units / 100) * @max(0, p.reserves - p.arrears + @min(p.construction, 12 * @max(0, p.margin))) else units;
         if (!(price > 0 and units > 0 and std.math.isFinite(units))) continue;
         for (offers, 0..) |*offer, i| {
             if (buyers.len == 0) return false;
             const b = &buyers[count(offer.buyer, buyers.len - 1) orelse return false];
+            if (!offer.frontier.open() or !b.solvent(losses) or (b.company != 0 and !(offer.shares > 0))) continue;
             const available = if (b.company != 0) @max(0, b.cash - b.capital * 0.25 - b.debt) else b.cash;
             if (!(available >= price)) continue;
             b.cash -= price;
@@ -353,17 +412,40 @@ pub fn liquidate(data: []f64) bool {
             data[1] += price;
             data[2] += price;
             offer.shares += units;
-            p[7] = number(i);
+            p.winner = number(i);
             break;
         }
     }
     return true;
 }
-
-test "a second orbital sale sees the first buyer's reduced cash" {
-    var d = [_]f64{ 0, 0, 0, 2, 1, 40, 40, 0, 0, 0, 0, 0, 100, 0, 0, 0, 0, 0, 20, 0, 0, 0, 0, 0, 2, -1, 0, 5, 1, 0, 20, 1, 95, 5, 20, 1, 2, -1, 0, 5, 1, 0 };
+test "orbital resale checks branch losses and carries cash forward across depots" {
+    var d = [_]f64{
+        0,   0,  0,  2, 1,
+        1,   40, 40, 0, 0,
+        0,   0,  0,  0, 0,
+        0,   1,  0,  1, 0,
+        100, 0,  0,  0, 0,
+        0,   0,  0,  0, 0,
+        0,   0,  1,  0, 20,
+        0,   0,  0,  0, 0,
+        2,   -1, 1,  0, 1,
+        1,   1,  0,  0, 0,
+        0,   5,  1,  0, 0,
+        0,   1,  0,  1, 0,
+        0,   0,  20, 1, 95,
+        5,   20, 1,  2, -1,
+        1,   0,  1,  1, 1,
+        0,   0,  0,  0, 5,
+        1,   0,  0,  0, 1,
+        0,   1,  0,  0, 0,
+    };
+    var loss = d;
+    loss[33] = 1;
+    try std.testing.expect(liquidate(&loss));
+    try std.testing.expectEqual(40, loss[6]);
+    try std.testing.expectEqual(1, loss[41]);
     try std.testing.expect(liquidate(&d));
-    try std.testing.expectEqual(20, d[5]);
-    try std.testing.expectEqual(79.6, d[12]);
-    try std.testing.expectEqual(1, d[37]);
+    try std.testing.expectEqual(20, d[6]);
+    try std.testing.expectEqual(79.6, d[20]);
+    try std.testing.expectEqual(1, d[69]);
 }

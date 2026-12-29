@@ -34,7 +34,7 @@ export class OrderBook {
   }
 
   // Standalone ground clearings do not pass through commerce.prepare.
-  // Warm their rows in blocks too, without redoing the survey every month.
+  // Warm their rows once without redoing a completed survey.
   prepareGround(ports: Iterable<Port>) {
     if (this.prepared !== this.generation) this.prepare(Array.from(ports))
   }
@@ -45,20 +45,22 @@ export class OrderBook {
     const live = engine?.world
     if (!live) return
     this.prepared = this.generation
-    const data: number[] = []
-    const block = Math.floor(4096 / (14 * products.length))
-    for (let start = 0; start < ports.length; start += block) {
-      const end = Math.min(ports.length, start + block)
-      data.length = 0
-      for (let j = start; j < end; j++)
-        for (let i = 0; i < products.length; i++) appendStore(data, ports[j], i)
-      const values = live.run(21, data, (end - start) * products.length * 4)
-      let k = 0
-      for (let j = start; j < end; j++) {
-        const row = this.at(ports[j])
-        for (let i = 0; i < products.length; i++)
-          row.accept(i, data, values, k++)
-      }
+    if (!ports.length) return
+    const data = live.ledger(
+      21,
+      14 * ports.length * products.length,
+      (rows) => {
+        let at = 0
+        for (const port of ports)
+          for (let i = 0; i < products.length; i++, at += 14)
+            writeStore(rows, at, port, i)
+      },
+    )
+    let k = 0
+    for (const port of ports) {
+      const row = this.at(port)
+      for (let i = 0; i < products.length; i++, k += 14)
+        row.accept(i, data, k, data, k + 2)
     }
   }
 
@@ -70,24 +72,30 @@ export class OrderBook {
   }
 }
 
-function appendStore(data: number[], b: Port, i: number) {
+function writeStore(
+  data: number[] | Float64Array,
+  at: number,
+  b: Port,
+  i: number,
+) {
   const p = b.plant,
     n = stock(b, i)
-  data.push(
-    i,
-    n,
-    i < 5 ? b.reserves[resources[i]] : 0,
-    p.target[i],
-    p.made[i],
-    p.used[i],
-    p.spoiled?.[i] ?? 0,
-    p.unpaid?.[i] ?? 0,
-    p.productionCost?.[i] ?? -1,
-    cargoMonths * (p.inquiries?.[i] ?? 0),
-    p.price[i],
-    p.unitCost?.[i] ?? p.price[i],
-    p.robotBid ?? Infinity,
-    +(!!p.lastBasicCost?.[i] || (!!p.deliveries?.[i]?.share && n > 0)),
+  data[at + 0] = i
+  data[at + 1] = n
+  data[at + 2] = i < 5 ? b.reserves[resources[i]] : 0
+  data[at + 3] = p.target[i]
+  data[at + 4] = p.made[i]
+  data[at + 5] = p.used[i]
+  data[at + 6] = p.spoiled?.[i] ?? 0
+  data[at + 7] = p.unpaid?.[i] ?? 0
+  data[at + 8] = p.productionCost?.[i] ?? -1
+  data[at + 9] = cargoMonths * (p.inquiries?.[i] ?? 0)
+  data[at + 10] = p.price[i]
+  data[at + 11] = p.unitCost?.[i] ?? p.price[i]
+  data[at + 12] = p.robotBid ?? Infinity
+  data[at + 13] = +(
+    !!p.lastBasicCost?.[i] ||
+    (!!p.deliveries?.[i]?.share && n > 0)
   )
 }
 
@@ -117,14 +125,20 @@ export class PortOrders {
     this.valid.fill(0)
   }
 
-  accept(i: number, data: number[], values: Float64Array, k: number) {
+  accept(
+    i: number,
+    data: ArrayLike<number>,
+    at: number,
+    values: Float64Array,
+    value: number,
+  ) {
     const pos = i * columns
     const row = this.quotes
-    row[pos + held] = data[14 * k + 1]
+    row[pos + held] = data[at + 1]
     row[pos + inquiry] = this.port.plant.inquiries?.[i] ?? 0
-    row[pos + cost] = data[14 * k + 11]
+    row[pos + cost] = data[at + 11]
     for (let field = 0; field < 4; field++)
-      row[pos + demand + field] = values[4 * k + field]
+      row[pos + demand + field] = values[value + field]
     this.valid[i] = 15
   }
 
@@ -147,8 +161,8 @@ export class PortOrders {
           (this.port.plant.unitCost?.[i] ?? this.port.plant.price[i]))
     ) {
       const data: number[] = []
-      appendStore(data, this.port, i)
-      this.accept(i, data, engine.world.run(21, data, 4), 0)
+      writeStore(data, 0, this.port, i)
+      this.accept(i, data, 0, engine.world.run(21, data, 4), 0)
     }
     return pos
   }

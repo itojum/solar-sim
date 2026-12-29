@@ -11,6 +11,7 @@ import { shipIds } from './shipIds'
 import { workplaces } from './workplaces'
 import { serviceOperator, operatingGap } from './operatorCredit'
 import { postCash } from './branchCash'
+import { fundWorkplaces, type OperatingShop } from './servicePayWasm'
 import { syncEmployers } from './servicePlots'
 import { collectBranch } from './branchFinance'
 import type { Company, BranchRight } from './companies'
@@ -903,6 +904,8 @@ function splitGoods(b: Base, name: string) {
 // Once rights are split, the general working-capital line belongs to the
 // operator. Secured invoices and old debts stay on their original ledgers.
 export function fundOperators(w: World) {
+  const live = wasm?.world
+  const shops: OperatingShop[] = []
   const visited = new Set<object>()
   for (const id in w.companies) {
     const company = w.companies[id]
@@ -935,6 +938,10 @@ export function fundOperators(w: World) {
       )
         continue
       visited.add(p)
+      if (live) {
+        shops.push({ b, x, p, name })
+        continue
+      }
       syncEmployers(p, x)
       for (const l of p.lots) {
         const c = w.companies[l.owner]
@@ -964,6 +971,7 @@ export function fundOperators(w: World) {
       }
     }
   }
+  if (live) fundWorkplaces(live, w, shops)
 }
 
 function bridgePayroll(
@@ -1507,6 +1515,43 @@ export function financePurchase(
     }
   } else if (reserved) applyFunding(f, reserved)
   else lend(f, amount)
+  return postPurchase(bank, b, old, amount, importDue, reserved)
+}
+
+// Only ordinary ground purchases can settle without a counterparty callback.
+// Verify the exact funding inputs again: another lot, even at another port,
+// can have consumed the same bank balance or pension fund.
+export function groundTerms(f: Faction, b: Base) {
+  const bank = f.bank
+  if (!bank || b.blockade) return
+  const old = merchantLoan(bank, b.id)
+  if (old?.missed || old?.imports?.[0]?.late) return
+  const terms = purchaseTerms(f, b, bank, old, true)
+  terms.push(bank.funding ?? 0, old?.principal ?? 0)
+  return terms
+}
+export function currentGroundTerms(f: Faction, b: Base, row: Float64Array) {
+  const terms = groundTerms(f, b)
+  if (!terms) return false
+  for (let k = 0; k < terms.length; k++)
+    if (row[1 + k] !== terms[k]) return false
+  return true
+}
+export function drawGroundPurchase(f: Faction, b: Base, row: Float64Array) {
+  const bank = f.bank!
+  const old = merchantLoan(bank, b.id)
+  const reserved = row.subarray(22, 30)
+  applyFunding(f, reserved)
+  postPurchase(bank, b, old, row[20], row[21], reserved)
+}
+function postPurchase(
+  bank: Bank,
+  b: Base,
+  old: Loan | undefined,
+  amount: number,
+  importDue?: number,
+  reserved?: Float64Array,
+) {
   const loan: Loan = old ?? {
     ...contract(b, bank, '港の商社', amount),
     merchant: 0,

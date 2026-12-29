@@ -1,3 +1,4 @@
+import { relationKey } from '../sim/core'
 import { afterEach, expect, it } from 'vitest'
 import { coldWorld, createWorld, step } from '../sim'
 import { bookSale } from '../sim/accounts'
@@ -200,4 +201,42 @@ it('distributes empty portfolios without losing bank claims', async () => {
   redistributeEmptyGroups(ref, true)
   distributeBalances(testEngine().world!, [w.bases.b0])
   expect(h).toEqual(ref)
+})
+
+it('rates only complete peer groups and applies sanctions, missing owners and prior dividend totals', () => {
+  const w = coldWorld(0)
+  w.day += 30
+  const home = w.bases.b0.ownerId
+  const foreign = Object.keys(w.factions).find((id) => id !== home)!
+  w.relations[relationKey(home, foreign)] = -16
+  delete w.factions[foreign].overlordId
+  delete w.factions[home].overlordId
+  const firms = Array.from({ length: 8 }, (_, i): Company => ({
+    id: 'co' + i, home: 'b0', country: i === 5 ? foreign : home,
+    specialty: i % 2 ? '研究所' : '製鋼所',
+    branches: [], capital: 100, cash: 150, received: 3,
+    lastIncome: 100, invested: 0, fees: 0, purchases: 0, history: [],
+    samples: Array.from({ length: i === 3 ? 10 : 11 }, () => [i / 10, 1, 1, 1]),
+  }))
+  firms[0].stake = { holder: 'co5', paid: 10, dividends: 2 }
+  firms[1].stake = { holder: 'co7', paid: 10, dividends: 5 }
+  firms[2].stake = { holder: 'gone', paid: 10, dividends: 4 }
+  firms[3].stake = { holder: 'co6', paid: 10, dividends: 4 }
+  firms[6].closed = w.day
+  w.companies = Object.fromEntries(firms.map(f => [f.id, f]))
+  const active = firms.slice(0, 6)
+  const ref = structuredClone(w)
+  growCompanies(ref, active.map(f => ref.companies![f.id]))
+  const e = testEngine()
+  setEngine(e)
+  growCompanies(w, active)
+  expect(w.companies).toEqual(ref.companies)
+  expect(firms[0].score).toBeDefined()
+  expect(firms[1].score).toBeUndefined()
+  expect(firms[0].stake?.dividends).toBe(2)
+  expect(firms[1].stake?.dividends).toBe(15)
+  expect(firms[7].received).toBe(13)
+  expect(firms[2].stake).toBeUndefined()
+  expect(firms[3].stake).toBeUndefined()
+  expect(e.world!.counts[56]).toBe(1)
 })

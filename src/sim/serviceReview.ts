@@ -3,7 +3,7 @@ import { writePayroll, writeCash, postPayroll, postCash } from './businessWasm'
 import { retainContract } from './contractWork'
 import { payLocals } from './invoices'
 import { learnProcedures, type Landscape } from './serviceMethods'
-import { sync, type Employer } from './servicePlots'
+import { startEmployer, type Employer } from './servicePlots'
 import { services, supplies, type Service } from './services'
 import type { Base, Business } from './types'
 import type { Lot } from './plots'
@@ -26,6 +26,7 @@ export function settleServices(
 ) {
   const ports: { b: Base; providers: Provider[] }[] = []
   let words = 1
+  let shared = false
   for (const b of sites) {
     if (!b.serviceMarket || !b.businesses) continue
     const providers: Provider[] = []
@@ -38,7 +39,7 @@ export function settleServices(
         x.reserves = 0
         x.newHire = undefined
       }
-      if (lots) sync(lots, x)
+      if (lots) shared = true
       providers.push({ name, x, lots })
       words += 47 + (lots?.length ?? 0) * 35
     }
@@ -48,7 +49,7 @@ export function settleServices(
     }
   }
   if (!ports.length) return
-  const data = live.ledger(169, words, (r) => {
+  const data = live.ledger(shared ? 204 : 169, words, (r) => {
     r[0] = supplies
     let i = 1
     for (const { b, providers } of ports) {
@@ -83,7 +84,9 @@ export function settleServices(
         i = writeCash(r, i + 25, b, x)
         if (lots)
           for (const lot of lots) {
-            const e = lot.employer!
+            r[i + 6] = +!!lot.employer
+            r[i + 7] = +!lot.owner
+            const e = (lot.employer ??= startEmployer())
             r[i] = lot.units
             r[i + 1] = lot.weight ?? lot.units
             r[i + 2] = e.staffOnDuty
@@ -124,6 +127,9 @@ export function settleServices(
           e.profit = lot.result = data[i + 11]
           e.subsidy = data[i + 12]
           e.losses = data[i + 4]
+          e.workers = data[i + 25]
+          e.arrears = data[i + 19]
+          e.delinquent = data[i + 20]
           e.state = lot.stopped ? '休止' : e.losses >= 3 ? '減産' : '稼働'
           i = postCash(data, i + 13, b, e, x)
         }

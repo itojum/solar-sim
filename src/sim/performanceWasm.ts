@@ -1,10 +1,11 @@
 import type { liveWorld } from '../wasm/live'
-import { allowed, type Company } from './companies'
+import type { Company } from './companies'
+import { siteAccess } from './companyAccessWasm'
 import type { World } from './types'
 
-// Same order as Firm in monthly.zig. Owner indexes point into the live list,
-// so dividends received earlier in this pass affect subsequent cash ratios.
-const width = 58
+// See Firm, Group and Branch in performance.zig. The ledger retains the last
+// eleven full samples. The final slot returns this month's observation.
+const width = 69
 export function closePerformance(
   live: ReturnType<typeof liveWorld>,
   w: World,
@@ -12,102 +13,90 @@ export function closePerformance(
   reason: (key: number, largest: number) => string,
 ) {
   if (!firms.length) return
-  const peers = new Map<string, number[]>()
-  const positions = new Map<Company, number>()
-  let words = 1 + firms.length * width
-  for (const [i, f] of firms.entries()) {
-    positions.set(f, i)
-    for (const r of f.branches) if (r.name === f.specialty) words += 6
-    if ((f.samples?.length ?? 0) < 11) continue
-    let group = peers.get(f.specialty)
-    if (!group) peers.set(f.specialty, (group = []))
-    group.push(i)
+  const sectors = new Map<string, number>()
+  const accounts = firms.slice()
+  const positions = new Map(accounts.map((f, i) => [f, i]))
+  let branches = 0
+  for (const f of firms) {
+    branches += f.branches.length
+    if (!sectors.has(f.specialty)) sectors.set(f.specialty, sectors.size)
+    const owner = f.stake && w.companies?.[f.stake.holder]
+    if (owner && !positions.has(owner))
+      positions.set(owner, accounts.push(owner) - 1)
   }
-  for (const group of peers.values())
-    if (group.length >= 3) words += group.length + 1
-  const data = live.ledger(56, words, (row) => {
-    row[0] = firms.length
-    let cursor = 1 + width * firms.length
-    for (const [i, f] of firms.entries()) {
-      const k = 1 + i * width
+  const start = 2 + accounts.length * (width + 5)
+  const data = live.ledger(56, start + branches * 17, (row) => {
+    row[0] = accounts.length
+    row[1] = firms.length
+    let cursor = start
+    for (const [i, f] of accounts.entries()) {
+      const k = 2 + i * width
       row[k] = f.cash
+      row[k + 58] = f.received
+      row[k + 61] = +!!f.closed
+      if (i >= firms.length) continue
+      const owner = f.stake && w.companies?.[f.stake.holder]
       row[k + 1] = f.debt ?? 0
       row[k + 2] = f.capital
       row[k + 3] = f.lastIncome ?? 0
-      row[k + 4] = -1
-      if (f.stake) {
-        const owner = w.companies?.[f.stake.holder]
-        if (owner && !owner.closed && allowed(w, owner, w.bases[f.home])) {
-          const position = positions.get(owner)
-          if (position === undefined)
-            throw Error('配当先の企業が台帳にありません')
-          row[k + 4] = position
-        }
-      }
+      row[k + 4] = owner ? positions.get(owner)! : -1
+      row[k + 5] = f.branches.length
+      row[k + 54] = f.stake?.dividends ?? 0
+      row[k + 59] = f.samples?.length ?? 0
+      row[k + 60] = sectors.get(f.specialty)!
+      if (owner) row.set(siteAccess(w, owner.country, w.bases[f.home]), k + 62)
       const history = f.samples
       if (history && history.length >= 11) {
-        // Slot order can change on liquidation, restore or production memory
-        // growth. Verify the retained values, including same-day corrections.
+        // Restore reordered slots and same-day corrections after a reload.
         for (let j = 0; j < 11; j++) {
           const prior = history[history.length - 11 + j],
-            start = k + 6 + 4 * j
+            offset = k + 6 + 4 * j
           for (let field = 0; field < 4; field++) {
-            if (row[start + field] !== prior[field]) {
-              row.set(prior, start)
+            if (row[offset + field] !== prior[field]) {
+              row.set(prior, offset)
               break
             }
           }
         }
       }
-      const start = cursor
       for (const r of f.branches) {
-        if (r.name !== f.specialty) continue
         const b = w.bases[r.base],
           p = b?.plots?.[r.name],
           x = b?.businesses?.[r.name]
         const lot = p?.lots.find((l) => l.owner === f.id)
-        if (!p || !lot || !x || lot.stopped || !b.plant || !allowed(w, f, b)) {
-          row.fill(0, cursor, cursor + 6)
-          cursor += 6
-          continue
-        }
-        row[cursor++] = lot.result
-        row[cursor++] = lot.sales
-        row[cursor++] = Number(!(lot.employer?.arrears ?? x.arrears))
-        if (p.item < 0) {
-          const m = b.serviceMarket?.[r.name as keyof typeof b.serviceMarket]
-          row[cursor++] = m?.served ?? 0
-          row[cursor++] = m?.orders ?? 0
-          row[cursor++] = 1
-        } else {
-          row[cursor++] = b.plant.made[p.item]
-          row[cursor++] = b.plant.plan?.[p.item] ?? 0
-          row[cursor++] = 0
-        }
+        const item = p?.item ?? 0,
+          service =
+            item < 0
+              ? b?.serviceMarket?.[r.name as keyof typeof b.serviceMarket]
+              : undefined
+        row[cursor++] = lot?.result ?? 0
+        row[cursor++] = lot?.sales ?? 0
+        row[cursor++] = +!!(lot?.employer?.arrears ?? x?.arrears)
+        row[cursor++] =
+          item < 0 ? (service?.served ?? 0) : (b?.plant?.made[item] ?? 0)
+        row[cursor++] =
+          item < 0 ? (service?.orders ?? 0) : (b?.plant?.plan?.[item] ?? 0)
+        row[cursor++] = item
+        row[cursor++] = +(r.name === f.specialty)
+        row[cursor++] = +!!(lot && x)
+        row[cursor++] = +!!lot?.stopped
+        row[cursor++] = +!!b?.plant
+        row.set(siteAccess(w, f.country, b), cursor)
+        cursor += 7
       }
-      row[k + 5] = (cursor - start) / 6
-    }
-    for (const group of peers.values()) {
-      if (group.length < 3) continue
-      row[cursor++] = group.length
-      row.set(group, cursor)
-      cursor += group.length
     }
   })
-  for (const [i, f] of firms.entries()) {
-    const k = 1 + i * width
+  for (const [i, f] of accounts.entries()) {
+    const k = 2 + i * width
+    f.cash = data[k]
+    f.received = data[k + 58]
+    if (i >= firms.length) continue
     const rows = (f.samples ??= [])
     rows.push([data[k + 50], data[k + 51], data[k + 52], data[k + 53]])
     if (rows.length > 12) rows.shift()
-    f.cash = data[k]
     if (f.stake) {
-      const owner = w.companies?.[f.stake.holder]
-      if (!owner || owner.closed) delete f.stake
-      else if (data[k + 4] >= 0) {
-        const dividend = data[k + 54]
-        owner.received += dividend
-        f.stake.dividends += dividend
-      }
+      if (data[k + 4] < 0) delete f.stake
+      else f.stake.dividends = data[k + 54]
     }
     const score = data[k + 57]
     f.score = score < 0 ? undefined : score

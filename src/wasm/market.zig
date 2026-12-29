@@ -96,3 +96,20 @@ test "a fixed price covers spoilage and must still fit the duty inclusive bid" {
     p.fixed = 20.01;
     try std.testing.expectEqual(@as(f64, 0), quote(p)[0]);
 }
+
+// The full catalogue uses the monthly buffer. Keep the cost and original
+// holdings intact for invalidation by subsequent deliveries.
+pub fn catalogue(data: []f64) bool {
+    const width = @sizeOf(Store) / 8;
+    if (data.len % width != 0) return false;
+    const stores: []Store = @ptrCast(data);
+    for (stores) |*s| {
+        const result = orders(s.*);
+        for (result) |v| if (!std.math.isFinite(v)) return false;
+        s.reserve = result[0];
+        s.target = result[1];
+        s.made = result[2];
+        s.used = result[3];
+    }
+    return true;
+}

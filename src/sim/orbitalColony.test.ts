@@ -126,27 +126,30 @@ it('protects ground food and includes launch fuel before committing a resupply',
   expect(d.flight).toBeDefined()
 })
 
+function investor(w: World, id: string) {
+  const p = w.bases.b0
+  return {
+    id,
+    home: p.id,
+    country: p.ownerId,
+    specialty: '製鋼所',
+    capital: 10000,
+    cash: 1e6,
+    invested: 0,
+    received: 0,
+    fees: 0,
+    purchases: 0,
+    branches: [{ base: p.id, name: '製鋼所', cost: 1, losses: 0 }],
+    history: [],
+  } as NonNullable<World['companies']>[string]
+}
+
 it('finances construction and payroll from private capital without a treasury subsidy', () => {
   const w = ready(),
     p = w.bases.b0,
     budget = w.factions[p.ownerId].budget!
   budget.reserves = 0
-  w.companies = {
-    co0: {
-      id: 'co0',
-      home: p.id,
-      country: p.ownerId,
-      specialty: '製鋼所',
-      capital: 10000,
-      cash: 1e6,
-      invested: 0,
-      received: 0,
-      fees: 0,
-      purchases: 0,
-      branches: [{ base: p.id, name: '製鋼所', cost: 1, losses: 0 }],
-      history: [],
-    },
-  }
+  w.companies = { co0: investor(w, 'co0') }
   w.orbitCompanies = false
   planColonies(w)
   expect(w.orbitalDepots).toBeUndefined()
@@ -166,7 +169,9 @@ it('finances construction and payroll from private capital without a treasury su
   )
 })
 
-it('matches Wasm thermal bids, metered service and withdrawal over monthly closings', async ({ onTestFinished }) => {
+it('matches Wasm thermal bids, metered service and withdrawal over monthly closings', async ({
+  onTestFinished,
+}) => {
   const { testEngine } = await import('../test/wasm')
   const { setEngine } = await import('../wasm/engine')
   const w = ready()
@@ -188,4 +193,58 @@ it('matches Wasm thermal bids, metered service and withdrawal over monthly closi
   expect(w.bases.b0.orbitalLink).toEqual(reference.bases.b0.orbitalLink)
   expect(w.bases.b0.stock).toEqual(reference.bases.b0.stock)
   expect(w.bases.b0.businesses).toEqual(reference.bases.b0.businesses)
+})
+
+it('matches Wasm private and mixed subscriptions including tied firms and public fallback', async ({
+  onTestFinished,
+}) => {
+  const { testEngine } = await import('../test/wasm')
+  const { setEngine } = await import('../wasm/engine')
+  const probe = ready()
+  probe.companies = { co0: investor(probe, 'co0') }
+  planColonies(probe)
+  const total = probe.companies.co0.invested
+  expect(total).toBeGreaterThan(0)
+  const wasm = testEngine()
+  onTestFinished(() => setEngine(undefined))
+  for (const mode of ['mixed', 'private', 'disabled', 'short', 'closed']) {
+    const w = ready(),
+      p = w.bases.b0
+    w.factions[p.ownerId].budget!.reserves = mode === 'short' ? 0 : total * 3
+    const firms = (w.companies = {
+      bad: investor(w, 'bad'),
+      co10: investor(w, 'co10'),
+      co2: investor(w, 'co2'),
+      co1: investor(w, 'co1'),
+    })
+    firms.bad.branches[0].losses = 1
+    for (const f of [firms.co10, firms.co2, firms.co1]) {
+      f.cash = f.capital * 0.25 + total * (mode === 'private' ? 5 : 1.01)
+      if (mode === 'closed') f.closed = 1
+    }
+    if (mode === 'disabled') w.orbitCompanies = false
+    const reference = structuredClone(w)
+    planColonies(reference)
+    setEngine(wasm)
+    planColonies(w)
+    setEngine(undefined)
+    expect(w.orbitalDepots).toEqual(reference.orbitalDepots)
+    expect(w.factions[p.ownerId].budget).toEqual(
+      reference.factions[p.ownerId].budget,
+    )
+    expect(w.factions[p.ownerId].settlementBill).toEqual(
+      reference.factions[p.ownerId].settlementBill,
+    )
+    expect(w.companies).toEqual(reference.companies)
+    expect(p.stock).toEqual(reference.bases.b0.stock)
+    if (mode === 'mixed')
+      expect(w.orbitalDepots!.b0.rights!.shares).toEqual({
+        'company/co10': 25,
+        'company/co2': 25,
+        ['state/' + p.ownerId]: 50,
+      })
+    if (mode === 'short') expect(w.orbitalDepots).toBeUndefined()
+  }
+  expect(wasm.world!.counts[205]).toBe(5)
+  expect(wasm.world!.counts[206]).toBe(5)
 })

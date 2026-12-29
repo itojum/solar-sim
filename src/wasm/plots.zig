@@ -1,7 +1,7 @@
 // Packed in plotWasm.ts. One row per workshop followed by its lots and
 // outstanding loans. Cash already paid to an employer stays on its own book.
 const std = @import("std");
-const Site = extern struct {
+pub const Site = extern struct {
     kind: f64,
     lots: f64,
     loans: f64,
@@ -38,7 +38,7 @@ const Site = extern struct {
     annual: f64,
     earnings: f64,
 };
-const Lot = extern struct {
+pub const Lot = extern struct {
     owner: f64,
     units: f64,
     weight: f64,
@@ -67,7 +67,7 @@ fn take(comptime T: type, input: *[]f64, n: f64) ?[]T {
     return items;
 }
 
-fn allocate(s: *Site, lots: []Lot) bool {
+pub fn allocate(s: *Site, lots: []Lot) bool {
     const total = s.active * 10;
     if (lots.len == 1 and total == 10) {
         lots[0].made = s.made;

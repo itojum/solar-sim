@@ -1,3 +1,5 @@
+import { engine } from '../wasm/engine'
+import { goodsJobs } from './goodsPayWasm'
 import { invalidateWorkplaces } from './workplaces'
 import { clearGoodsClaims } from './servicePlots'
 import { settleGoods } from './goodsPayroll'
@@ -120,8 +122,19 @@ export function settleBusiness(
   x.capacity = unit * 36
   x.profit = profit
   if (sales) recordSales(x, sales)
-  const finish = () => {
-    const prior = x.state
+  const hearing = () => {
+    let slot = (w.seed ^ Math.floor(w.day)) >>> 0
+    for (const c of b.id + '|' + name)
+      slot = Math.imul(slot ^ c.charCodeAt(0), 16777619) >>> 0
+    const day = w.day + 1 + (slot % 29)
+    const hearings = (w.hearings ??= {})
+    const entries = (hearings[day] ??= [])
+    const sites = firmBranches(b, name)
+    if (sites) {
+      for (const { site } of sites) entries.push({ baseId: site.id, name })
+    } else entries.push({ baseId: b.id, name })
+  }
+  const quote = () => {
     let plan = 0
     if (b.plant && x.profit > 0 && !x.subsidy && !x.arrears && !x.wageClaim) {
       const i = factoryItems(name)[0]
@@ -146,6 +159,11 @@ export function settleBusiness(
           plan += Math.min(robotOrder(b, name, x) * price, 0.1 * x.capacity!)
       }
     }
+    return plan
+  }
+  const finish = () => {
+    const prior = x.state
+    const plan = quote()
     if (sales) settleGoods(b, name, x, sales.collected, plan)
     else settleCash(b, x, 0, plan)
     x.losses = profit < 0 ? x.losses + 1 : 0
@@ -160,17 +178,7 @@ export function settleBusiness(
         // An insolvency hearing is a real decision between closings. A
         // restructuring, new contract or rescue can still prevent closure.
         if (pending) {
-          let slot = (w.seed ^ Math.floor(w.day)) >>> 0
-          for (const c of b.id + '|' + name)
-            slot = Math.imul(slot ^ c.charCodeAt(0), 16777619) >>> 0
-          const day = w.day + 1 + (slot % 29)
-          const hearings = (w.hearings ??= {})
-          const entries = (hearings[day] ??= [])
-          const sites = firmBranches(b, name)
-          if (sites) {
-            for (const { site } of sites)
-              entries.push({ baseId: site.id, name })
-          } else entries.push({ baseId: b.id, name })
+          hearing()
           x.reason = '資金枯渇で閉鎖審査中'
         } else if (!deferred(w, x)) close(w, b, name, x)
         return
@@ -190,6 +198,22 @@ export function settleBusiness(
     } else x.reason = '内部留保で操業継続'
     x.state = x.rate === 0 ? '休止' : x.rate < 1 ? '減産' : '稼働'
   }
+  if (pending && engine?.world)
+    goodsJobs.set(finish, {
+      b,
+      x,
+      name,
+      collected: sales?.collected,
+      factory: {
+        overhead: unit,
+        opportunity,
+        protectedOrder,
+        wanted,
+        yard: !sales,
+        hearing,
+        quote,
+      },
+    })
   if (pending) pending.push(finish)
   else finish()
   return x

@@ -1,4 +1,9 @@
-import { financePurchase, purchaseRoom } from './credit'
+import {
+  currentGroundTerms,
+  drawGroundPurchase,
+  financePurchase,
+  purchaseRoom,
+} from './credit'
 import { START_DAY } from './core'
 import type { Base, World } from './types'
 
@@ -114,4 +119,23 @@ export function release(b: Base, order: Escrow) {
   if (order.escrow === undefined) return
   b.merchants = (b.merchants ?? 0) + order.escrow
   order.escrow = undefined
+}
+
+// Used only with the invoice computed alongside this row. Any intervening
+// change to the bank, imports, reserves or eligibility requires a fresh draw.
+export function fundGroundImport(
+  w: World,
+  b: Base,
+  amount: number,
+  arrival: number,
+  row?: Float64Array,
+) {
+  const f = w.factions[b.ownerId]
+  if (!row?.[26] || row[18] !== available(b) || !currentGroundTerms(f, b, row))
+    return fundImport(w, b, amount, arrival)
+  if (!canImport(w, b)) return false
+  if (row[20] > 0) drawGroundPurchase(f, b, row)
+  if (row[19]) b.businesses!.商社.reserves -= row[19]
+  b.merchants = amount
+  return true
 }

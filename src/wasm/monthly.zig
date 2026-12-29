@@ -1,6 +1,4 @@
 const national = @import("national.zig");
-const std = @import("std");
-const companies = @import("companies.zig");
 const economy = @import("economy.zig");
 
 // The worker reserves a variable-sized, eight-byte aligned range beyond the
@@ -11,8 +9,12 @@ export fn closeLedger(kind: usize, start: usize, words: usize) bool {
     const data: [*]f64 = @ptrFromInt(start);
     const input = data[0..words];
     return switch (kind) {
+        21 => @import("market.zig").catalogue(input),
         37 => @import("demography.zig").ledger(input),
-        56 => performance(input),
+        48 => @import("ground.zig").openMarket(input),
+        50 => @import("ground.zig").gaps(input),
+        56 => @import("performance.zig").close(input),
+        62 => @import("ground.zig").auction(input),
         64 => @import("ground.zig").rankLedger(input),
         70 => national.cycles(input),
         71 => national.trade(input),
@@ -82,7 +84,7 @@ export fn closeLedger(kind: usize, start: usize, words: usize) bool {
         154 => @import("clientServices.zig").reserve(input),
         155 => @import("clientServices.zig").remote(input),
         156 => @import("clientServices.zig").settle(input),
-        158 => @import("ground.zig").postSales(input),
+        158 => @import("ground.zig").financeSales(input),
         166 => @import("merchant.zig").settle(input),
         167 => @import("crossBorder.zig").close(input),
         168 => @import("services.zig").network(input),
@@ -106,93 +108,23 @@ export fn closeLedger(kind: usize, start: usize, words: usize) bool {
         198 => @import("reorganization.zig").succession(input),
         199 => @import("reorganization.zig").entry(input),
         200 => @import("reorganization.zig").division(input),
+        201 => @import("servicePay.zig").pay(input),
+        202 => @import("servicePay.zig").market(input),
+        203 => @import("servicePay.zig").network(input),
+        204 => @import("servicePay.zig").review(input),
+        205 => @import("orbitalFinance.zig").qualify(input),
+        206 => @import("orbitalFinance.zig").fund(input),
+        207 => @import("servicePay.zig").advance(input),
+        208 => @import("goodsPay.zig").settle(input),
         else => false,
     };
 }
 
-fn size(value: f64, limit: usize) ?usize {
-    if (value >= 0 and value <= @as(f64, @floatFromInt(limit)) and value == @floor(value)) return @intFromFloat(value);
-    return null;
-}
-
-// Header, 12 observations of four metrics (the last slot receives this
-// month), and four outputs. Each peer list follows the variable branch rows.
-const Firm = extern struct {
-    cash: f64,
-    debt: f64,
-    capital: f64,
-    income: f64,
-    owner: f64,
-    branches: f64,
-    history: [48]f64,
-    dividend: f64,
-    key: f64,
-    largest: f64,
-    score: f64,
-};
-const width = @sizeOf(Firm) / 8;
-
-fn performance(data: []f64) bool {
-    if (data.len == 0) return false;
-    const count = size(data[0], (data.len - 1) / width) orelse return false;
-    const firms: []Firm = @ptrCast(data[1..][0 .. width * count]);
-    var rest = data[1 + width * count ..];
-    for (firms) |*f| {
-        const n = size(f.branches, rest.len / 6) orelse return false;
-        var totals = [_]f64{ 0, 0, 0, 0, 0, f.cash, f.debt, f.capital, f.income };
-        var metrics: [10]f64 = undefined;
-        // Accumulate in branch order. No evaluation crosses the host boundary.
-        if (n == 0 and companies.sample(&totals, &metrics) != 10) return false;
-        for (0..n) |_| {
-            var row: [15]f64 = undefined;
-            row[0..9].* = totals;
-            row[9..15].* = rest[0..6].*;
-            if (companies.sample(&row, &metrics) != 10) return false;
-            totals[0..5].* = metrics[0..5].*;
-            rest = rest[6..];
-        }
-        f.history[44..48].* = metrics[5..9].*;
-        f.dividend = 0;
-        f.score = -1;
-        if (f.owner != -1) {
-            const owner = size(f.owner, count - 1) orelse return false;
-            f.dividend = metrics[9];
-            f.cash -= f.dividend;
-            firms[owner].cash += f.dividend;
-        }
-    }
-    while (rest.len > 0) {
-        const n = size(rest[0], rest.len - 1) orelse return false;
-        if (n < 3 or count == 0) return false;
-        const group = rest[1..][0..n];
-        var row: [54]f64 = @splat(0);
-        row[1] = rest[0];
-        for (1..3) |pass| {
-            row[0] = @floatFromInt(pass);
-            for (group) |v| {
-                const i = size(v, count - 1) orelse return false;
-                row[6..54].* = firms[i].history;
-                var out: [8]f64 = undefined;
-                if (companies.rate(&row, &out) == 0) return false;
-                if (pass == 1) {
-                    row[2..6].* = out[0..4].*;
-                } else {
-                    firms[i].key = out[4];
-                    firms[i].largest = out[5];
-                    firms[i].score = out[6];
-                }
-            }
-        }
-        rest = rest[n + 1 ..];
-    }
-    // Keep the newest 11 rows in place and leave this month's result in
-    // slot 12 for the host snapshot. The next pass overwrites that slot.
-    for (firms) |*f| std.mem.copyForwards(f64, f.history[0..44], f.history[4..48]);
-    return true;
-}
-
 // Native tests skip the wasm32 pointer entry point. Import its ledgers explicitly.
 test {
+    _ = @import("goodsPay.zig");
+    _ = @import("orbitalFinance.zig");
+    _ = @import("servicePay.zig");
     _ = @import("companyGrowth.zig");
     _ = @import("reorganization.zig");
     _ = @import("commercePlan.zig");
@@ -212,6 +144,7 @@ test {
     _ = @import("closing.zig");
     _ = @import("commerce.zig");
     _ = @import("companies.zig");
+    _ = @import("performance.zig");
     _ = @import("conflicts.zig");
     _ = @import("contracts.zig");
     _ = @import("credit.zig");

@@ -1,5 +1,5 @@
 import { engine } from '../wasm/engine'
-import { orbitFunding } from './orbitalFunding'
+import { orbitFunding, fundColonies, type ColonyOffer } from './orbitalFunding'
 import { orbitWage as wages } from './orbitalIndustry'
 import { systemOf } from '../orbit/kepler'
 import { empty, record, resources } from './core'
@@ -79,7 +79,6 @@ function announce(w: World, p: Base, text: string) {
   )
 }
 
-type Offer = { p: Base; key: string; kit: Goods; delivery: Goods }
 type RunPlan = {
   fee: number
   margin: number
@@ -185,7 +184,6 @@ function runColonies(w: World, depots: OrbitalDepot[]) {
 export function planColonies(w: World) {
   const live = engine?.world
   const depots: OrbitalDepot[] = []
-  const offers: Offer[] = []
   const occupied = new Set<string>()
   for (const d of Object.values(w.orbitalDepots ?? {})) {
     if (!d.retired) occupied.add(d.ownerId + '/' + systemOf(d.bodyId))
@@ -195,6 +193,7 @@ export function planColonies(w: World) {
     }
   }
   runColonies(w, depots)
+  if (live) return planSites(w, occupied)
   const bids = new Map<
     string,
     { p: Base; net: number; cost: number; run: number }
@@ -225,14 +224,10 @@ export function planColonies(w: World) {
     if (!site) continue
     const key = p.ownerId + '/' + site.system
     if (occupied.has(key)) continue
-    if (live ? !customer(p) || !p.grid.fuel : !forecast(p)) continue
+    if (!forecast(p)) continue
     const kit = { ...empty(), metal: 102, energy: 4 }
     const delivery = orbitalDelivery(w, p, p.bodyId, kit)
     if (!delivery) continue
-    if (live) {
-      offers.push({ p, key, kit, delivery: delivery.cost })
-      continue
-    }
     const cost = value(p, kit) + value(p, delivery.cost)
     const run = monthly(p, complement)
     const income = forecast(p, cost / 60)
@@ -247,27 +242,6 @@ export function planColonies(w: World) {
     if (!canFund(w, p, cost, run)) continue
     bids.set(key, { p, net, cost, run })
   }
-  if (live && offers.length) {
-    const rows = live.ledger(89, 34 * offers.length, (data) => {
-      let i = 0
-      for (const { p, kit, delivery } of offers) {
-        data.set(market(p, true), i)
-        i += 11
-        for (const goods of [kit, delivery, p.stock, p.reserves])
-          for (const r of resources) data[i++] = goods[r]
-        i += 3
-      }
-    })
-    for (let j = 0; j < offers.length; j++) {
-      const { p, key } = offers[j]
-      const i = j * 34 + 31,
-        cost = rows[i],
-        run = rows[i + 1],
-        net = rows[i + 2]
-      if (net > (bids.get(key)?.net ?? 0) && canFund(w, p, cost, run))
-        bids.set(key, { p, net, cost, run })
-    }
-  }
   for (const { p, cost, run } of bids.values()) {
     const budget = w.factions[p.ownerId].budget!
     const cash = budget.reserves,
@@ -276,24 +250,126 @@ export function planColonies(w: World) {
     if (!bid) continue
     const d = buildOrbitalDepot(w, p, bid.funding)
     if (!d) continue
-    d.colony = {
-      since: w.day,
-      construction: d.project?.construction ?? cash - budget.reserves,
-      modules: 0,
-      residents: 0,
-      peak: 0,
-      expansions: 0,
-      contractions: 0,
-      idle: 0,
-      surplus: 0,
-      sales: 0,
-      outlay: d.project?.construction ?? cash - budget.reserves,
-      lifts: 1,
-      propellant: fuel - p.stock.fuel,
-      metered: 0,
-      lastMargin: 0,
+    startColony(
+      w,
+      p,
+      d,
+      d.project?.construction ?? cash - budget.reserves,
+      fuel - p.stock.fuel,
+    )
+  }
+}
+function startColony(
+  w: World,
+  p: Base,
+  d: OrbitalDepot,
+  construction: number,
+  propellant: number,
+) {
+  d.colony = {
+    since: w.day,
+    construction,
+    modules: 0,
+    residents: 0,
+    peak: 0,
+    expansions: 0,
+    contractions: 0,
+    idle: 0,
+    surplus: 0,
+    sales: 0,
+    outlay: construction,
+    lifts: 1,
+    propellant,
+    metered: 0,
+    lastMargin: 0,
+  }
+  announce(w, p, '建設を開始')
+}
+
+function planSites(w: World, occupied: Set<string>) {
+  const live = engine!.world!
+  const sites: {
+    p: Base
+    f: World['factions'][string]
+    buyer: NonNullable<Base['businesses']>[string]
+    key: string
+  }[] = []
+  for (const id in w.bases) {
+    const p = w.bases[id],
+      f = w.factions[p.ownerId],
+      buyer = p.businesses?.太陽光パネル群
+    if (!f?.budget || !p.plant || !p.grid || !buyer) continue
+    const site = orbitalSite(p.bodyId)
+    if (!site) continue
+    sites.push({ p, f, buyer, key: p.ownerId + '/' + site.system })
+  }
+  if (!sites.length) return
+  const qualified = live.ledger(205, 18 * sites.length, (data) => {
+    let i = 0
+    for (const { p, f, buyer, key } of sites) {
+      data.set(
+        [
+          Number(!!f.mergedInto),
+          f.tech.life,
+          f.tech.shipbuilding,
+          f.tech.energy,
+          p.population,
+          Number(!!p.unmanned),
+          Number(!!p.ring),
+          Number(p.kind === 'station'),
+          Number(p.status === 'abandoned' || p.status === 'evacuating'),
+          Number(!!w.orbitalDepots?.[p.id]),
+          Number(canExport(w, p)),
+          localTech(p, f).life,
+          Number(occupied.has(key)),
+          Number(buyer.state === '稼働'),
+          Number(!!buyer.arrears),
+          buyer.reserves,
+          p.grid!.fuel,
+        ],
+        i,
+      )
+      i += 18
     }
-    announce(w, p, '建設を開始')
+  })
+  const offers: ColonyOffer[] = []
+  for (const [i, { p, key }] of sites.entries()) {
+    if (!qualified[i * 18 + 17]) continue
+    const kit = { ...empty(), metal: 102, energy: 4 }
+    const delivery = orbitalDelivery(w, p, p.bodyId, kit)
+    if (delivery) offers.push({ p, key, kit, delivery })
+  }
+  if (!offers.length) return
+  const rows = live.ledger(89, 34 * offers.length, (data) => {
+    let i = 0
+    for (const { p, kit, delivery } of offers) {
+      data.set(market(p, true), i)
+      i += 11
+      for (const goods of [kit, delivery.cost, p.stock, p.reserves])
+        for (const r of resources) data[i++] = goods[r]
+      i += 3
+    }
+  })
+
+  const profitable = []
+  for (const [j, offer] of offers.entries()) {
+    const i = j * 34 + 31
+    if (rows[i + 2] > 0)
+      profitable.push({
+        ...offer,
+        cost: rows[i],
+        run: rows[i + 1],
+        net: rows[i + 2],
+      })
+  }
+  if (!profitable.length) return
+  for (const { p, d, construction, propellant } of fundColonies(
+    w,
+    profitable,
+  )) {
+    const depots: Record<string, OrbitalDepot> = (w.orbitalDepots ??= {})
+    depots[p.id] = d
+    startColony(w, p, d, construction, propellant)
   }
 }
 

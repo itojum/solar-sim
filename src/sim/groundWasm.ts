@@ -1,42 +1,25 @@
 import { engine } from '../wasm/engine'
 import { cargoMonths } from './exports'
 import type { Depot, Region } from './ground'
-import { approvedRoom } from './importFunds'
+import { groundTerms } from './credit'
+import { available } from './importFunds'
 import { stock, storeGoal } from './portQuotes'
 import { products } from './products'
 import type { World } from './types'
 
-const words = 4096
-
-// Regional projections require stable site order. Capture the cash room only
-// after consuming the order output: credit checks may reuse the Wasm buffer.
+// Keep the catalogue order for each site while pooling the same product
+// across a region. Orders and credit share one snapshot of opening funds.
 export function openGround(w: World, regions: Region[], singles: Set<Region>) {
   const live = engine!.world!
   const data = [cargoMonths]
   const sites: Depot[] = []
   const items: number[] = []
-  const caps = new Map<Region, { ratio: number[]; bid: number[] }>()
-  function flushOrders() {
-    if (!sites.length) return
-    const out = live.run(48, data, 5 * sites.length)
-    for (let j = 0; j < sites.length; j++) {
-      const d = sites[j],
-        i = items[j],
-        k = 5 * j
-      d.flow.ordered[i] = out[k]
-      d.bids[i] = out[k + 1]
-      if (!out[k + 2]) continue
-      d.region.shared[i] = true
-      let cap = caps.get(d.region)
-      if (!cap) caps.set(d.region, (cap = { ratio: [], bid: [] }))
-      cap.ratio[i] = out[k + 3]
-      cap.bid[i] = out[k + 4]
-    }
-    data.length = 1
-    sites.length = items.length = 0
-  }
+  const indices: number[] = []
+  const ports: Depot[] = []
   for (const region of regions) {
     const group = region.sites
+    const base = ports.length
+    ports.push(...group)
     for (let i = 0; i < products.length; i++) {
       if (!group.some((d) => d.b.plant.target[i] > 0 || d.resale?.has(i)))
         continue
@@ -45,7 +28,7 @@ export function openGround(w: World, regions: Region[], singles: Set<Region>) {
           p = d.b.plant
         const trade = d.resale?.get(i)
         const active = p.target[i] > 0
-        if (data.length + 17 > words) flushOrders()
+        indices.push(base + j)
         sites.push(d)
         items.push(i)
         data.push(
@@ -70,49 +53,35 @@ export function openGround(w: World, regions: Region[], singles: Set<Region>) {
       }
     }
   }
-  flushOrders()
-  data.length = 0
-  function flushBudgets() {
-    if (!sites.length) return
-    const out = live.run(49, data, 3 * sites.length)
-    for (let j = 0; j < sites.length; j++) {
-      const d = sites[j],
-        i = items[j],
-        k = 3 * j
-      d.flow.ordered[i] = out[k]
-      d.bids[i] = out[k + 1]
-      if (out[k + 2] >= 0) (d.allocated ??= [])[i] = out[k + 2]
+  if (!items.length) return
+  const start = 1 + 20 * ports.length
+  const output = start + data.length + indices.length
+  const rows = live.ledger(48, output + 5 * items.length, (a) => {
+    a[0] = ports.length
+    for (let j = 0; j < ports.length; j++) {
+      const d = ports[j],
+        b = d.b,
+        at = 1 + j * 20
+      const status = singles.has(d.region) ? -1 : +d.eligible
+      const terms = status > 0 && groundTerms(w.factions[b.ownerId], b)
+      if (terms) a.set(terms, at)
+      else a.fill(0, at, at + 15)
+      a[at + 15] = b.merchants ?? 0
+      a[at + 16] = available(b)
+      a[at + 17] = status
     }
-    data.length = sites.length = items.length = 0
+    a.set(data, start)
+    a.set(indices, start + data.length)
+  })
+  for (let j = 0; j < items.length; j++) {
+    const d = sites[j],
+      i = items[j],
+      k = output + 5 * j
+    d.flow.ordered[i] = rows[k]
+    d.bids[i] = rows[k + 1]
+    if (rows[k + 2]) d.region.shared[i] = true
+    if (rows[k + 4] >= 0) (d.allocated ??= [])[i] = rows[k + 4]
   }
-  for (const region of regions) {
-    if (singles.has(region)) continue
-    const cap = caps.get(region)
-    for (const d of region.sites) {
-      // Keep the whole shopping list together even at the end of a block.
-      if (data.length + 6 * products.length > words) flushBudgets()
-      const start = data.length
-      for (let i = 0; i < products.length; i++) {
-        const quantity = d.flow.ordered[i]
-        if (!(quantity > 0)) continue
-        sites.push(d)
-        items.push(i)
-        data.push(
-          quantity,
-          d.bids[i],
-          cap?.ratio[i] ?? 1,
-          cap?.bid[i] ?? Infinity,
-          0,
-          0,
-        )
-      }
-      if (data.length > start) {
-        data[data.length - 2] = 1
-        data[data.length - 1] = d.eligible ? approvedRoom(w, d.b) : 0
-      }
-    }
-  }
-  flushBudgets()
 }
 
 // Keep the auction-time stock snapshot, not a reference to a mutable store.
@@ -122,7 +91,6 @@ export class GroundGaps {
   private data: number[] = []
   private groups: Region[] = []
   private items: number[] = []
-  private size = 0
 
   add(region: Region, i: number, incoming: Map<string, Float64Array>) {
     const pooled = i >= 5 && region.sites.length > 1
@@ -132,71 +100,36 @@ export class GroundGaps {
         : !region.sites.some((d) => d.b.plant.inputs[i] > 0)
     )
       return
-    const need = pooled ? region.need : 0
-    const count = region.sites.length
-    if (this.data.length + 6 + 6 * count > words) this.flush()
-    const block = Math.floor((words - 6) / 6)
-    // Normal groups use one record across all three passes. If a region
-    // alone exceeds the buffer, stream it once per pass, carrying the sums.
-    let missing = need,
-      uncovered = 0,
-      spare = 0
-    for (const phase of count > block ? [1, 2, 3] : [0]) {
-      for (let start = 0; start < count; start += block) {
-        const n = Math.min(block, count - start)
-        this.data.push(phase, need, missing, uncovered, spare, n)
-        for (let j = start; j < start + n; j++) {
-          const { b, flow } = region.sites[j]
-          this.data.push(
-            b.plant.inputs[i],
-            storeGoal(b, i),
-            stock(b, i),
-            incoming.get(b.id)?.[i] ?? 0,
-            flow.ordered[i],
-            flow.unmet[i],
-          )
-        }
-        this.size += 3 + 3 * n
-        if (phase === 0) {
-          this.groups.push(region)
-          this.items.push(i)
-        } else {
-          const out = engine!.world!.run(50, this.data, this.size)
-          missing = out[0]
-          uncovered = out[1]
-          spare = out[2]
-          if (phase === 3) this.write(out, 3, region, i, start, n)
-          this.size = this.data.length = 0
-        }
-      }
-    }
-  }
-
-  private write(
-    out: Float64Array,
-    k: number,
-    region: Region,
-    i: number,
-    start: number,
-    n: number,
-  ) {
-    for (let j = start; j < start + n; j++) {
-      const flow = region.sites[j].flow
-      flow.curtailed[i] = out[k++]
-      flow.ordered[i] = out[k++]
-      flow.unmet[i] = out[k++]
-    }
-    return k
+    this.groups.push(region)
+    this.items.push(i)
+    this.data.push(pooled ? region.need : 0, region.sites.length)
+    for (const { b, flow } of region.sites)
+      this.data.push(
+        b.plant.inputs[i],
+        storeGoal(b, i),
+        stock(b, i),
+        incoming.get(b.id)?.[i] ?? 0,
+        flow.ordered[i],
+        flow.unmet[i],
+      )
   }
 
   flush() {
-    if (!this.size) return
-    const out = engine!.world!.run(50, this.data, this.size)
+    if (!this.data.length) return
+    const out = engine!.world!.ledger(50, this.data.length, (a) =>
+      a.set(this.data),
+    )
     let k = 0
     for (let j = 0; j < this.groups.length; j++) {
-      const region = this.groups[j]
-      k = this.write(out, k + 3, region, this.items[j], 0, region.sites.length)
+      const i = this.items[j]
+      k += 2
+      for (const { flow } of this.groups[j].sites) {
+        flow.curtailed[i] = out[k]
+        flow.ordered[i] = out[k + 4]
+        flow.unmet[i] = out[k + 5]
+        k += 6
+      }
     }
-    this.size = this.data.length = this.groups.length = this.items.length = 0
+    this.data.length = this.groups.length = this.items.length = 0
   }
 }

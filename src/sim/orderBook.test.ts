@@ -103,3 +103,25 @@ it('keeps the export survey identical when sharing orders after clearing', () =>
   surveyExports(fresh)
   expect(JSON.stringify(w)).toBe(JSON.stringify(fresh))
 })
+
+it('opens every port in one catalogue and requotes only a changed store', async ({
+  onTestFinished,
+}) => {
+  const { testEngine } = await import('../test/wasm')
+  const { setEngine } = await import('../wasm/engine')
+  const w = coldWorld(2026)
+  const ports = Object.values(w.bases).filter((b): b is Port => !!b.plant)
+  expect(ports.length).toBeGreaterThan(7)
+  const e = testEngine()
+  setEngine(e)
+  onTestFinished(() => setEngine(undefined))
+  const book = OrderBook.begin(w)
+  book.prepare(ports)
+  for (const b of ports)
+    expect(book.at(b).wanted(15)).toBeCloseTo(quotes.shortage(b, 15))
+  expect(e.world!.counts[21]).toBe(1)
+  const b = ports[0]
+  b.plant.stock[15] += 1
+  expect(book.at(b).wanted(15)).toBeCloseTo(quotes.shortage(b, 15))
+  expect(e.world!.counts[21]).toBe(2)
+})

@@ -432,13 +432,13 @@ function clearNetwork(
 ) {
   const live = engine?.world
   if (live) {
-    allocateNetwork(live, bases, w, services, (b, name) => {
+    allocateNetwork(live, bases, w, services, (b, name, shared) => {
       const m = b.serviceMarket![name],
         x = b.businesses![name]
       if (!x || x.state === '閉鎖') return [-1, 0]
       const price = m.price || (b.labor!.reference * unitPrice[name]) / baseWage
       const output = visitOutput(b, name, price, m.quality ?? 1, x.hours ?? 40)
-      return [serviceStaff(b, name, x), output]
+      return [shared ? 0 : serviceStaff(b, name, x), output]
     })
   } else allocateTS(bases, w)
   if (w) {

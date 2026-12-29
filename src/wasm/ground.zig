@@ -72,88 +72,103 @@ pub fn open(x: []const f64, out: []f64) usize {
     return k;
 }
 
-// Positive orders only, grouped by depot in catalogue order. Reserve a
-// proportional share of limited credit after applying the regional caps.
-pub fn budget(x: []const f64, out: []f64) usize {
-    if (x.len % 6 != 0 or x.len / 6 * 3 > out.len) return 0;
-    var start: usize = 0;
-    var total: f64 = 0;
-    var k: usize = 0;
-    var j: usize = 0;
-    while (j < x.len) : (j += 6) {
-        const amount = x[j] * x[j + 2];
-        const bid = @min(x[j + 1], x[j + 3]);
-        out[k..][0..3].* = .{ amount, bid, -1 };
-        total += amount * bid;
-        k += 3;
-        if (x[j + 4] == 0) continue;
-        const cash = x[j + 5];
-        if (total > cash) {
-            const share = cash / total;
-            var r = start;
-            while (r < k) : (r += 3) out[r + 2] = share * out[r] * out[r + 1];
+const Desk = extern struct {
+    terms: rules.Finance,
+    merchants: f64,
+    available: f64,
+    eligible: f64,
+    total: f64,
+    share: f64,
+};
+// Entry rows are ordered by region, product, depot. Apply a common cap
+// before accumulating each port's shopping list in catalogue order.
+pub fn openMarket(data: []f64) bool {
+    if (data.len < 2) return false;
+    const stride = @sizeOf(Desk) / 8;
+    const n = position(data[0], 1 + (data.len - 2) / stride) orelse return false;
+    const desks: []Desk = @ptrCast(data[1..][0 .. n * stride]);
+    const rows = data[1 + n * stride ..];
+    const width = @sizeOf(Entry) / 8;
+    if ((rows.len - 1) % (width + 6) != 0) return false;
+    const count = (rows.len - 1) / (width + 6);
+    const input = rows[0 .. 1 + count * width];
+    const ids = rows[input.len..][0..count];
+    const out = rows[input.len + count ..];
+    if (count == 0 or input[1] == 0 or open(input, out) != out.len) return false;
+    const entries: []const Entry = @ptrCast(input[1..]);
+    for (desks) |*d| d.total = 0;
+    var first: usize = 0;
+    for (entries, 0..) |e, i| {
+        if (e.last == 0) continue;
+        const end = 5 * i;
+        const bid = out[end + 4];
+        for (first..i + 1) |j| {
+            const d = &desks[position(ids[j], n) orelse return false];
+            const k = j * 5;
+            out[k + 4] = if (out[k] > 0) 0 else -1;
+            if (out[k] <= 0 or d.eligible < 0) continue;
+            if (out[end + 2] != 0) {
+                out[k] *= out[end + 3];
+                out[k + 1] = @min(out[k + 1], bid);
+            }
+            d.total += out[k] * out[k + 1];
         }
-        start = k;
-        total = 0;
+        first = i + 1;
     }
-    if (start != k) return 0;
-    for (out[0..k]) |v| if (!std.math.isFinite(v)) return 0;
-    return k;
+    if (first != count) return false;
+    for (desks) |*d| {
+        const cash = if (d.eligible > 0) approvedCash(d.terms, d.merchants, d.available) else 0;
+        d.share = if (d.total > cash) cash / d.total else -1;
+    }
+    for (ids, 0..) |v, i| {
+        const d = desks[@intFromFloat(v)];
+        const k = i * 5;
+        if (out[k + 4] == 0) out[k + 4] = if (d.share >= 0) d.share * out[k] * out[k + 1] else -1;
+    }
+    return true;
 }
 
-// Snapshot a shortage immediately after each auction. Pooled regions use
-// three passes (stock, outstanding orders, redistribution). Normally they
-// all run in one call. For oversized regions the host passes the three
-// partial totals between blocks in exactly the same order.
-pub fn gaps(x: []const f64, out: []f64) usize {
-    var j: usize = 0;
-    var k: usize = 0;
-    while (j < x.len) {
-        if (x.len - j < 6 or out.len - k < 3) return 0;
-        const phase = x[j];
-        const need = x[j + 1];
-        var missing = x[j + 2];
-        var uncovered = x[j + 3];
-        var spare = x[j + 4];
-        const count = x[j + 5];
-        j += 6;
-        if (!(count >= 1 and count <= 4096 and count == @floor(count))) return 0;
-        const n: usize = @intFromFloat(count);
-        if (x.len - j < n * 6 or out.len - k < 3 + n * 3) return 0;
-        const rows = x[j..][0 .. n * 6];
-        if (need > 0 and (phase == 0 or phase == 1)) {
-            for (0..n) |i| missing -= rows[i * 6 + 2] + rows[i * 6 + 3];
-        }
+// All auctions have finished, but each group keeps the stock snapshot from
+// its own auction. Reuse the consumed input columns for the result.
+pub fn gaps(data: []f64) bool {
+    var rest = data;
+    while (rest.len != 0) {
+        if (rest.len < 2) return false;
+        const need = rest[0];
+        const n = position(rest[1], 1 + (rest.len - 2) / 6) orelse return false;
+        if (n == 0) return false;
+        const rows: [][6]f64 = @ptrCast(rest[2..][0 .. n * 6]);
+        rest = rest[2 + n * 6 ..];
+        var missing = need;
+        if (need > 0) for (rows) |r| {
+            missing -= r[2] + r[3];
+        };
         const pooled = need > 0 and missing > 0;
-        for (0..n) |i| {
-            const r = rows[i * 6 ..][0..6];
+        var uncovered: f64 = 0;
+        var spare: f64 = 0;
+        for (rows) |*r| {
             const use = @min(r[0], r[1]);
             const gap = if (pooled) missing * (@max(0, use) / need) else if (need == 0 and r[0] > 0) @max(0, use - r[2] - r[3]) else 0;
-            if (!pooled and gap == 0) {
-                out[k + 3 + i * 3 ..][0..3].* = .{ 0, r[4], r[5] };
-                continue;
-            }
+            r[0] = gap;
+            if (!pooled and gap == 0) continue;
             const difference = gap - r[5];
-            if (pooled and (phase == 0 or phase == 2)) {
+            if (pooled) {
                 if (difference > 0) uncovered += difference else spare -= difference;
             }
-            out[k + 3 + i * 3 ..][0..3].* = .{ gap, r[4] + @max(0, difference), @max(r[5], gap) };
+            r[4] += @max(0, difference);
+            r[5] = @max(r[5], gap);
         }
-        if ((phase == 0 or phase == 3) and uncovered > 0 and spare > 0) {
+        if (uncovered > 0 and spare > 0) {
             const transfer = @min(1, uncovered / spare);
-            for (0..n) |i| {
-                const r = out[k + 3 + i * 3 ..][0..3];
-                const moved = (r[2] - r[0]) * transfer;
-                r[1] -= moved;
-                r[2] -= moved;
+            for (rows) |*r| {
+                const moved = (r[5] - r[0]) * transfer;
+                r[4] -= moved;
+                r[5] -= moved;
             }
         }
-        out[k..][0..3].* = .{ missing, uncovered, spare };
-        j += n * 6;
-        k += 3 + n * 3;
+        for (rows) |r| if (!std.math.isFinite(r[0]) or !std.math.isFinite(r[4]) or !std.math.isFinite(r[5])) return false;
     }
-    for (out[0..k]) |v| if (!std.math.isFinite(v)) return 0;
-    return k;
+    return true;
 }
 
 test "pool across blocks while keeping resale orders independent" {
@@ -170,32 +185,36 @@ test "pool across blocks while keeping resale orders independent" {
     _ = open(&last, &out);
     try std.testing.expectEqual([5]f64{ 4, 10, 0, 1, 0 }, out);
 }
-test "cap the regional bid before reserving a share of cash" {
-    var out: [9]f64 = undefined;
-    const rows = [_]f64{ 4, 8, 0.5, 5, 0, 0, 2, 5, 1, 5, 1, 10, 1, 5, 1, 5, 1, 5 };
-    try std.testing.expectEqual(@as(usize, 9), budget(&rows, &out));
-    try std.testing.expectEqual([9]f64{ 2, 5, 5, 2, 5, 5, 1, 5, -1 }, out);
+test "depot credit shared by two orders in a single opening" {
+    var data: [1 + 20 + 1 + 2 * 23]f64 = @splat(0);
+    data[0] = 1;
+    data[16] = 10;
+    data[18] = 1;
+    data[21] = 3;
+    for (0..2) |j| data[22 + 17 * j ..][0..17].* = .{ 1, 1, 15, 0, 10, -1, 0, 2, 5, 0, 0, 0, 100, 22, 0, 0, 0 };
+    try std.testing.expect(openMarket(&data));
+    try std.testing.expectEqual(@as(f64, 5), data[data.len - 6]);
+    try std.testing.expectEqual(@as(f64, 5), data[data.len - 1]);
+    data[22 + 34] = 1;
+    try std.testing.expect(!openMarket(&data));
 }
 test "transfer a warehouse order before adding uncovered industrial losses" {
-    var out: [9]f64 = undefined;
-    const rows = [_]f64{ 0, 10, 10, 0, 0, 2, 10, 100, 0, 1, 0, 0, 0, 100, 3, 0, 4, 4 };
-    try std.testing.expectEqual(@as(usize, 9), gaps(&rows, &out));
-    try std.testing.expectEqual([9]f64{ 6, 6, 4, 6, 6, 6, 0, 0, 0 }, out);
+    var rows = [_]f64{ 10, 2, 10, 100, 0, 1, 0, 0, 0, 100, 3, 0, 4, 4 };
+    try std.testing.expect(gaps(&rows));
+    try std.testing.expectEqual(@as(f64, 6), rows[2]);
+    try std.testing.expectEqual([2]f64{ 6, 6 }, rows[6..8].*);
+    try std.testing.expectEqual([2]f64{ 0, 0 }, rows[12..14].*);
 }
-test "depot order is conserved across gap pass boundaries" {
-    var out: [6]f64 = undefined;
-    var row = [_]f64{ 1, 10, 10, 0, 0, 1, 10, 100, 0, 1, 0, 0 };
-    const warehouse = [_]f64{ 0, 100, 3, 0, 4, 4 };
-    const machine = row[6..12].*;
-    for (1..4) |pass| {
-        row[0] = @floatFromInt(pass);
-        for ([_][6]f64{ machine, warehouse }, 0..) |depot, i| {
-            row[6..12].* = depot;
-            try std.testing.expectEqual(@as(usize, 6), gaps(&row, &out));
-            row[2..5].* = out[0..3].*;
-            if (pass == 3) try std.testing.expectEqual(if (i == 0) [3]f64{ 6, 6, 6 } else [3]f64{ 0, 0, 0 }, out[3..6].*);
-        }
-    }
+test "one unbroken regional order beyond the former block limit" {
+    var data: [2 + 700 * 6]f64 = @splat(0);
+    data[0] = 10;
+    data[1] = 700;
+    data[2..8].* = .{ 10, 100, 0, 1, 0, 0 };
+    data[data.len - 6 ..].* = .{ 0, 100, 3, 0, 4, 4 };
+    try std.testing.expect(gaps(&data));
+    try std.testing.expectEqual([2]f64{ 6, 6 }, data[6..8].*);
+    try std.testing.expectEqual([2]f64{ 0, 0 }, data[data.len - 2 ..].*);
+    try std.testing.expect(!gaps(data[0 .. data.len - 1]));
 }
 
 // Numeric ID ranks use UTF-16 lexical order. The original index is the
@@ -223,15 +242,20 @@ const Ladder = struct {
     promoted: f64 = -1,
     selected: f64 = -1,
 };
-var ladder: Ladder = .{};
-// New ladders start at offset zero. Only one fallback can move to the
-// front. Even an exhausted fallback counts towards the alternate cursor.
-pub fn round(x: []const f64, out: []f64) usize {
-    if (x.len % 9 != 0 or out.len < x.len / 9 * 2) return 0;
-    var k: usize = 0;
-    var j: usize = 0;
-    while (j < x.len) : (j += 9) {
-        const r = x[j..][0..9];
+// A ladder starts at the first remaining quote for an order. Keep the
+// original row index for pricing, and its promoted position for the cursor.
+pub fn auction(data: []f64) bool {
+    if (data.len <= 1 or (data.len - 1) % 16 != 0) return false;
+    const n = (data.len - 1) / 16;
+    const rows = data[1..][0 .. 11 * n];
+    const keys = data[1 + 11 * n ..][0 .. 4 * n];
+    const order = data[1 + 15 * n ..];
+    if (rows[0] == 0) return false;
+    var ladder: Ladder = .{};
+    var chosen: usize = 0;
+    var count: usize = 0;
+    for (0..n) |i| {
+        const r = rows[11 * i ..][0..11];
         const pos = r[1];
         if (r[0] != 0) ladder = .{ .first = r[5], .days = r[6], .premium = if (pos == 0) r[4] else 0 };
         if (pos == 1 and r[8] > ladder.first * 1.08 * 1.01) ladder.premium = 0;
@@ -240,13 +264,23 @@ pub fn round(x: []const f64, out: []f64) usize {
             ladder.promoted = pos;
             if (available) {
                 ladder.selected = 0;
+                chosen = i;
             } else if (ladder.selected >= 0) ladder.selected += 1;
         }
-        if (available and ladder.selected < 0) ladder.selected = pos;
-        out[k..][0..2].* = .{ ladder.promoted, ladder.selected };
-        k += 2;
+        if (available and ladder.selected < 0) {
+            ladder.selected = pos;
+            chosen = i;
+        }
+        if (i + 1 < n and rows[11 * (i + 1)] == 0) continue;
+        r[0] = ladder.promoted;
+        r[1] = ladder.selected;
+        if (ladder.selected < 0) continue;
+        const offer = rows[11 * chosen ..][0..11];
+        keys[count * 4 ..][0..4].* = .{ -offer[9], offer[6], offer[10], 0 };
+        count += 1;
     }
-    return k;
+    data[0] = @floatFromInt(count);
+    return rank(keys[0 .. 4 * count], order) == count;
 }
 
 const Sale = extern struct {
@@ -347,12 +381,20 @@ test "rank by group, price, arrival, lexical endpoint and initial position" {
     try std.testing.expectEqual(@as(usize, 5), rank(&.{ 1, 1, 1, 1, 0, 9, 8, 1, 0, 9, 7, 1, 0, 9, 7, 1, 0, 9, 7, 0 }, &out));
     try std.testing.expectEqual([5]f64{ 4, 2, 3, 1, 0 }, out);
 }
-test "a risk alternative moves before the cheapest source, never ahead of its own delivery window" {
-    var out: [4]f64 = undefined;
-    try std.testing.expectEqual(@as(usize, 4), round(&.{ 1, 0, 2, 4, 0.08, 100, 5, 0, 100, 0, 1, 2, 4, 0, 101, 36, 1, 101 }, &out));
-    try std.testing.expectEqual([4]f64{ -1, 0, -1, 0 }, out);
-    try std.testing.expectEqual(@as(usize, 4), round(&.{ 0, 2, 2, 0, 0, 103, 35, 1, 103, 1, 2, 1, 2, 0, 103, 35, 1, 103 }, &out));
-    try std.testing.expectEqual([4]f64{ 2, 1, -1, 2 }, out);
+test "promote a timely alternative and rank its return before updating the fallback cursor" {
+    var data: [1 + 16 * 4]f64 = @splat(0);
+    data[1..45].* = .{
+        1, 0, 2, 4, 0.08, 100, 5,  0, 100, 120, 0,
+        0, 1, 2, 4, 0,    101, 36, 1, 101, 110, 0,
+        0, 2, 2, 1, 0,    103, 35, 1, 103, 90,  0,
+        1, 2, 1, 2, 0,    103, 35, 1, 103, 100, 1,
+    };
+    try std.testing.expect(auction(&data));
+    try std.testing.expectEqual([2]f64{ 2, 0 }, data[23..25].*);
+    try std.testing.expectEqual([2]f64{ -1, 2 }, data[34..36].*);
+    try std.testing.expectEqual([2]f64{ 1, 0 }, data[61..63].*);
+    data[1] = 0;
+    try std.testing.expect(!auction(&data));
 }
 test "settlement asks for credit only after reserve and handling limits, then prices the shipment" {
     var x = std.mem.zeroes(Sale);
@@ -755,4 +797,94 @@ test "post an immediate sale and delayed escrow against one producer's remaining
     try std.testing.expectEqual(@as(f64, 2), owner.arrived);
     try std.testing.expectEqual(@as(f64, 8), owner.transit);
     try std.testing.expect(!postSales(data[0 .. data.len - 1]));
+}
+
+// Sparse credit rows precede the invoice ledger. These are proposals, not
+// bookings: the caller validates the shared bank and borrower at acceptance.
+const rules = @import("rules.zig");
+fn approvedCash(t: rules.Finance, merchants: f64, available: f64) f64 {
+    const net = merchants + available;
+    const limit = rules.credit(t)[0];
+    const repaid = if (t.same_owner != 0) t.repaid else 0;
+    if (net < 0 and -net > @max(limit * 0.01, repaid, t.sales)) return 0;
+    return @max(0, net + limit);
+}
+const CreditRow = extern struct {
+    index: f64,
+    terms: rules.Finance,
+    funding: f64,
+    principal: f64,
+    available: f64,
+    own: f64,
+    loan: f64,
+    due: f64,
+    reservation: [8]f64,
+
+    fn reserve(c: *CreditRow, s: Sale, invoice: [invoice_width]f64) void {
+        c.reservation = @splat(0);
+        if (invoice[0] != 1 or invoice[3] <= s.merchants or invoice[3] > s.approved) return;
+        const gap = invoice[3] - s.merchants;
+        c.own = @min(c.available, gap);
+        c.loan = gap - c.own;
+        c.due = 9496.5 + 90 * (1 + @ceil((@max(s.day, invoice[4]) - 9496.5) / 90));
+        if (c.loan > 0) {
+            c.reservation = rules.reserve(.{ .terms = c.terms, .funding = c.funding, .amount = c.loan, .principal = c.principal, .import_due = 1 });
+        } else c.reservation[4] = 1;
+    }
+};
+pub fn financeSales(data: []f64) bool {
+    if (data.len == 0) return false;
+    const words = @sizeOf(CreditRow) / 8;
+    const count = position(data[0], 1 + (data.len - 1) / words) orelse return false;
+    const credit: []CreditRow = @ptrCast(data[1..][0 .. count * words]);
+    const sales = data[1 + count * words ..];
+    if (credit.len == 0) return postSales(sales);
+    if (sales.len < 2) return false;
+    const size = position(sales[0], sales.len) orelse return false;
+    const n = position(sales[1], size) orelse return false;
+    const rows = sales[1..][0..size][1 + n ..];
+    const stride = @sizeOf(Lot) / 8 + invoice_width;
+    if (rows.len % stride != 0) return false;
+    const split = rows.len / stride * invoice_width;
+    const invoices: [][invoice_width]f64 = @ptrCast(rows[0..split]);
+    const lots: []Lot = @ptrCast(rows[split..]);
+    for (credit) |c| {
+        const i = position(c.index, lots.len) orelse return false;
+        const s = &lots[i].s;
+        s.approved = approvedCash(c.terms, s.merchants, c.available);
+        if (s.approved >= @min(s.order, s.supply) * s.unit) s.external = 0;
+    }
+    if (!postSales(sales)) return false;
+    for (credit) |*c| {
+        const i: usize = @intFromFloat(c.index);
+        c.reserve(lots[i].s, invoices[i]);
+    }
+    return true;
+}
+test "import credit respects prior deficits, import turnover and the first quarter after delivery" {
+    try std.testing.expectEqual(30, @sizeOf(CreditRow) / 8);
+    var c = std.mem.zeroes(CreditRow);
+    c.terms.cash = 40;
+    c.terms.equity = 100;
+    c.terms.imports = 1;
+    c.terms.sales = 10;
+    c.available = 3;
+    try std.testing.expectEqual(@as(f64, 0), approvedCash(c.terms, -14, c.available));
+    try std.testing.expectEqual(@as(f64, 14), approvedCash(c.terms, -4, c.available));
+    var s = std.mem.zeroes(Sale);
+    s.merchants = 1;
+    s.approved = approvedCash(c.terms, 1, c.available);
+    var invoice: [invoice_width]f64 = @splat(0);
+    invoice[0] = 1;
+    invoice[3] = 17;
+    invoice[4] = 9496.5 + 91;
+    c.reserve(s, invoice);
+    try std.testing.expectEqual(@as(f64, 13), c.loan);
+    try std.testing.expectEqual(@as(f64, 27), c.reservation[0]);
+    try std.testing.expectEqual(@as(f64, 9496.5 + 270), c.due);
+    c.terms.late = 1;
+    c.reserve(s, invoice);
+    try std.testing.expectEqual(@as(f64, 0), c.reservation[4]);
+    var broken = [_]f64{ 1, 0 };
+    try std.testing.expect(!financeSales(&broken));
 }
