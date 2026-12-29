@@ -101,6 +101,7 @@ const closingFields = [
 ] as const
 // Scalar order follows Market in clearing.zig. The first seven are input only.
 const closingValues = 23
+const residentColumns = 5
 
 function region(buffer: ArrayBuffer, position: number, live: boolean) {
   function columns<T extends string>(fields: readonly T[]) {
@@ -121,6 +122,16 @@ function region(buffer: ArrayBuffer, position: number, live: boolean) {
     ? {
         ...columns(closingFields),
         values: new Float64Array(buffer, position, closingValues),
+        sources: new Float64Array(
+          buffer,
+          position + closingValues * 8,
+          residentColumns,
+        ),
+        opening: new Float64Array(
+          buffer,
+          position + (closingValues + residentColumns) * 8,
+          capacity,
+        ),
         result: new Float64Array(buffer, position + 7 * 8, closingValues - 7),
       }
     : undefined
@@ -157,7 +168,7 @@ function monthlyProduction(
     typeof closeMonth !== 'function'
   )
     throw new Error('月次生産のWasmが必要です')
-  const start = productionBuffer()
+  let start = productionBuffer()
   const stride = regionSize()
   if (
     stride !==
@@ -168,7 +179,12 @@ function monthlyProduction(
         productionFields.length) *
         capacity +
         parameters.length +
-        (live ? closingFields.length * capacity + closingValues : 0))
+        (live
+          ? closingFields.length * capacity +
+            closingValues +
+            residentColumns +
+            capacity
+          : 0))
   )
     throw new Error('月次生産の列定義が一致しません')
   const blocks: Region[] = []
@@ -197,6 +213,11 @@ function monthlyProduction(
         throw new RangeError('生産地域数が不正です')
       // Reserve space for up to one input per commodity per line, a separate
       // emergency recipe and the four component stores of every dock.
+      const position = (productionBuffer as () => number)()
+      if (position !== start) {
+        blocks.length = 0
+        start = position
+      }
       const end = start + areas * stride
       const productionEnd =
         end + 16 * (areas * capacity * (capacity + 1) + sites * 4)
@@ -266,6 +287,9 @@ export function createEngine(
 // Workers and Bench processes select their engine before creating a world.
 export let engine: ReturnType<typeof createEngine> | undefined
 export function setEngine(next: typeof engine) {
-  if (engine !== next) engine?.resident?.clear()
+  if (engine !== next) {
+    engine?.resident?.clear()
+    engine?.world?.state.clear()
+  }
   engine = next
 }

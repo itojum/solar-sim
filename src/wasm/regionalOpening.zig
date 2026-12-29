@@ -39,6 +39,8 @@ const Book = extern struct {
     direct: Goods,
     quality: Goods,
     orders: Goods,
+    addresses: [5]f64,
+    meters: [3]f64,
 };
 fn index(v: f64, limit: usize) ?usize {
     if (!(v >= 0 and @floor(v) == v and v <= @as(f64, @floatFromInt(limit)))) return null;
@@ -69,6 +71,11 @@ pub fn open(data: []f64) bool {
         for (0..n) |j| {
             const row = rest[j * stride ..][0..stride];
             const s: *const Book = @ptrCast(row.ptr);
+            var fields: [5]*const Goods = .{ &s.stock, &s.price, &s.unit_cost, &s.embedded, &s.direct };
+            for (s.addresses, &fields) |address, *field| {
+                if (address != 0) field.* = @import("state.zig").row(address) orelse return false;
+            }
+            const stock, const price, const unit_cost, const embedded, const direct = fields;
             const share = s.population / all.population;
             all.industry += s.industry;
             all.capacity += s.capacity;
@@ -87,15 +94,22 @@ pub fn open(data: []f64) bool {
             all.works += s.works;
             all.arms += s.arms;
             all.demand += s.demand;
-            for (&all.resources, s.resources) |*dest, source| for (dest, source) |*v, x| {
+            var meters: [5]*const [5]f64 = undefined;
+            for (&s.resources, &meters, 0..) |*fallback, *source, k| {
+                source.* = if (k < s.meters.len and s.meters[k] != 0)
+                    @import("state.zig").resources(s.meters[k]) orelse return false
+                else
+                    fallback;
+            }
+            for (&all.resources, meters) |*dest, source| for (dest, source) |*v, x| {
                 v.* += x;
             };
-            for (exposed, 0..) |*v, k| v.* += @max(0, s.resources[0][k] - s.resources[1][k] * minimum);
+            for (exposed, 0..) |*v, k| v.* += @max(0, meters[0][k] - meters[1][k] * minimum);
             if (j != 0) for (rest[width..stride], row[width..]) |*v, x| {
                 v.* += x;
             };
             for (0..40) |i| {
-                const amount = s.stock[i];
+                const amount = stock[i];
                 all.stock[i] += amount;
                 all.made[i] += s.made[i];
                 all.used[i] += s.used[i];
@@ -103,7 +117,7 @@ pub fn open(data: []f64) bool {
                 all.target[i] += s.target[i];
                 all.trend[i] += s.trend[i];
                 all.spoiled[i] += s.spoiled[i];
-                all.price[i] += s.price[i] * share;
+                all.price[i] += price[i] * share;
                 all.cost[i] += s.cost[i] * share;
                 all.production_freight[i] += s.production_freight[i] * share;
                 all.freight[i] += s.freight[i] * share;
@@ -115,9 +129,9 @@ pub fn open(data: []f64) bool {
                 const part = if (amount > 0) amount else share;
                 weights[i] += part;
                 const k = part / weights[i];
-                all.unit_cost[i] += (s.unit_cost[i] - all.unit_cost[i]) * k;
-                all.embedded[i] += (s.embedded[i] - all.embedded[i]) * k;
-                all.direct[i] += (s.direct[i] - all.direct[i]) * k;
+                all.unit_cost[i] += (unit_cost[i] - all.unit_cost[i]) * k;
+                all.embedded[i] += (embedded[i] - all.embedded[i]) * k;
+                all.direct[i] += (direct[i] - all.direct[i]) * k;
                 if (s.graded != 0 or all.graded != 0) {
                     all.graded = 1;
                     all.quality[i] += (s.quality[i] - all.quality[i]) * k;
@@ -135,15 +149,15 @@ pub fn open(data: []f64) bool {
 }
 
 test "a real lot supersedes population weights, later empty stores cannot change its grade" {
-    var d: [48 + 3 * 765]f64 = @splat(0);
+    var d: [48 + 3 * 773]f64 = @splat(0);
     d[0..3].* = .{ 3, 1, 0.5 };
     for (0..3) |j| {
-        const s: *Book = @ptrCast(&d[48 + j * 765]);
+        const s: *Book = @ptrCast(&d[48 + j * 773]);
         s.population = 1;
         s.unit_cost[1] = @floatFromInt(j);
         s.resources[0][0] = 5;
         s.resources[1][0] = 4;
-        d[48 + j * 765 + 764] = 1;
+        d[48 + j * 773 + 772] = 1;
         if (j == 1) {
             s.stock[1] = 9;
             s.graded = 1;
@@ -155,6 +169,6 @@ test "a real lot supersedes population weights, later empty stores cannot change
     try std.testing.expectEqual(1, s.unit_cost[1]);
     try std.testing.expectEqual(3, s.quality[1]);
     try std.testing.expectEqual(9, d[3]);
-    try std.testing.expectEqual(3, d[48 + 764]);
+    try std.testing.expectEqual(3, d[48 + 772]);
     try std.testing.expect(!open(d[0 .. d.len - 1]));
 }

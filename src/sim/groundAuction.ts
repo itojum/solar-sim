@@ -36,15 +36,33 @@ export class GroundAuction {
     bids: Quote[],
     item: number,
     premium: ReturnType<typeof sourceRisk>,
+    checkFlights = false,
   ) {
     let next = 0,
       count = 0
     const data: number[] = []
     const ends: number[] = []
+    const checks: number[] = []
     const owners: Request[] = []
     for (let j = 0; j < active; j++) {
       const o = orders[j]
       if (o.start + o.next >= o.end || !(o.quantity > 0)) continue
+      if (checkFlights) {
+        const start = checks.length
+        checks.push(0)
+        for (let lot: Request | undefined = o; lot; lot = lot.nextLot) {
+          const d = lot.depot
+          checks.push(
+            lot.left,
+            lot.budget,
+            +d.closed,
+            +!!lot.resale,
+            d.b.merchants ?? 0,
+            d.b.office?.last?.sales ?? 0,
+          )
+          checks[start]++
+        }
+      }
       const first = quotes[o.start]
       const origin = first.supply.depot.b.ownerId
       const risk =
@@ -73,7 +91,19 @@ export class GroundAuction {
     }
     if (!data.length) return { next, count }
     const n = data.length / 11
-    const out = engine!.world!.ledger(62, 1 + 16 * n, (a) => a.set(data, 1))
+    const size = 1 + 16 * n
+    const out = engine!.world!.ledger(
+      62,
+      size + (checkFlights ? 1 + checks.length : 0),
+      (a) => {
+        a[0] = checkFlights ? -n : 0
+        a.set(data, 1)
+        if (checkFlights) {
+          a[size] = item
+          a.set(checks, size + 1)
+        }
+      },
+    )
     const chosenBids: Quote[] = []
     for (let j = 0; j < owners.length; j++) {
       const o = owners[j],

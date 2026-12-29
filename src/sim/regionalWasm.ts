@@ -7,7 +7,7 @@ import { rations } from './materialId'
 import type { District } from './regionalProduction'
 
 const header = 547,
-  siteWords = 541,
+  siteWords = 544,
   goods = 40
 // The in-flight production views must remain attached while each district
 // settles. Bound the input journal by a recipe matrix, one emergency line,
@@ -103,7 +103,13 @@ export function distributeDistrict(
         start,
       )
       const at = start + 16
-      rows.set(q.stock, at)
+      const address = live.state.address(q.stock)
+      const held = live.state.resources(b.stock),
+        reserves = live.state.resources(b.reserves)
+      rows[start + siteWords - 3] = address
+      rows[start + siteWords - 2] = held
+      rows[start + siteWords - 1] = reserves
+      if (!address) rows.set(q.stock, at)
       rows.set(q.used, at + 40)
       rows.set(q.inputs, at + 80)
       rows.set(d.output[j], at + 120)
@@ -111,8 +117,8 @@ export function distributeDistrict(
         if (d.powerRatio[k])
           rows[at + 160 + k] = powerRatio(b.plots?.[factoryFor(k)!])
       for (let k = 0; k < 5; k++) {
-        rows[at + k] = b.stock[resources[k]]
-        rows[at + 520 + k] = b.reserves[resources[k]]
+        if (!held) rows[at + k] = b.stock[resources[k]]
+        if (!reserves) rows[at + 520 + k] = b.reserves[resources[k]]
       }
     }
   })
@@ -144,7 +150,7 @@ export function distributeDistrict(
         lots[length++] = k
         lots[length++] = q.inputs[k]
       }
-      b.stock[resources[k]] = data[at + k]
+      if (!data[start + siteWords - 2]) b.stock[resources[k]] = data[at + k]
     }
     for (let k = 0; k < count; k++) {
       const volume = data[start + siteWords + k]
@@ -165,9 +171,10 @@ export function distributeDistrict(
       freight = (q.freight ??= numericRow(40))
     if (p.quality) q.quality ??= Array(40).fill(1)
     if (p.outputGrade) q.outputGrade ??= Array(40).fill(1)
+    const resident = data[start + siteWords - 3]
     for (let k = 0; k < 40; k++) {
       const i = at + k
-      q.stock[k] = data[i]
+      if (!resident) q.stock[k] = data[i]
       q.used[k] = data[i + 40]
       q.inputs[k] = data[i + 80]
       trend[k] = data[i + 400]

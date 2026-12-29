@@ -71,6 +71,9 @@ const Site = extern struct {
     forecast: Goods,
     unpaid: Goods,
     reserves: [5]f64,
+    address: f64,
+    held: f64,
+    reserve_address: f64,
 };
 const Lot = extern struct { output: f64, item: f64, units: f64 };
 fn count(n: f64, max: usize) ?usize {
@@ -94,6 +97,9 @@ pub fn distribute(data: []f64) bool {
     if (sites * stride != rest.len or !(m.population > 0)) return false;
     for (0..sites) |_| {
         const s: *Site = @ptrCast(rest.ptr);
+        const stock = if (s.address == 0) &s.stock else @import("state.zig").row(s.address) orelse return false;
+        const held = if (s.held == 0) s.stock[0..5] else @import("state.zig").resources(s.held) orelse return false;
+        const reserves = if (s.reserve_address == 0) &s.reserves else @import("state.zig").resources(s.reserve_address) orelse return false;
         const volumes = rest[width..][0..num];
         const pilot = rest[width + num ..][0..pilots];
         rest = rest[stride..];
@@ -102,14 +108,16 @@ pub fn distribute(data: []f64) bool {
         for (pilot, orders) |*v, units| v.* = units * share;
         for (0..5) |i| {
             const draw = @max(0, m.opening[i] - m.stock[i]);
-            const exposed = @max(0, s.stock[i] - s.reserves[i] * m.minimum);
+            const exposed = @max(0, held[i] - reserves[i] * m.minimum);
             const ordinary = if (m.free[i] != 0) @min(1, draw / m.free[i]) * exposed else 0;
             const emergency = if (draw > m.free[i] and m.opening[i] > m.free[i])
-                ((draw - m.free[i]) / (m.opening[i] - m.free[i])) * (s.stock[i] - exposed)
+                ((draw - m.free[i]) / (m.opening[i] - m.free[i])) * (held[i] - exposed)
             else
                 0;
             const drawn = ordinary + emergency;
-            s.stock[i] = @max(0, s.stock[i] - drawn);
+            held[i] = @max(0, held[i] - drawn);
+            // The five life-support balances come from the daily meters.
+            stock[i] = held[i];
             s.used[i] += drawn;
         }
         @memset(s.inputs[5..], 0);
@@ -131,8 +139,8 @@ pub fn distribute(data: []f64) bool {
             const fraction = s.fraction[i];
             const made = m.made[i] * fraction;
             const pool = m.opening[i] + m.made[i];
-            const portion = if (pool > 0) (s.stock[i] + made) / pool else share;
-            s.stock[i] = m.stock[i] * portion;
+            const portion = if (pool > 0) (stock[i] + made) / pool else share;
+            stock[i] = m.stock[i] * portion;
             s.made[i] = made;
             s.used[i] = @max(0, m.used[i] - (if (i == food) m.rations else 0)) * portion + (if (i == food) s.rations else 0);
             s.spoiled[i] = m.spoiled[i] * portion;
@@ -161,7 +169,7 @@ pub fn distribute(data: []f64) bool {
 }
 
 test "distribution preserves daily inputs, exposes protected lots only in emergencies and assigns production by capacity" {
-    var data: [1092]f64 = @splat(0);
+    var data: [1095]f64 = @splat(0);
     const m: *Market = @ptrCast(&data);
     m.minimum = 0.5;
     m.food = 31;
@@ -188,5 +196,5 @@ test "distribution preserves daily inputs, exposes protected lots only in emerge
     try std.testing.expectEqual(2.5, s.made[15]);
     try std.testing.expectEqual(2, s.stock[15]);
     try std.testing.expectEqual(5, s.inputs[2]);
-    try std.testing.expect(!distribute(data[0..1091]));
+    try std.testing.expect(!distribute(data[0..1094]));
 }

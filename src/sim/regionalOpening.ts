@@ -5,7 +5,7 @@ import { installed } from './industry'
 import { materialOrders } from './facilities'
 
 const header = 48,
-  width = 764,
+  width = 772,
   goods = 40
 // The first city row becomes the whole district. Skip temporary arrays and
 // copy contiguous plant columns directly into the common production scratch.
@@ -62,34 +62,46 @@ export function aggregateDistricts(
           i,
         )
         i += 19
-        for (const store of [
-          b.stock,
-          b.reserves,
-          b.balance,
-          b.maintenance,
-          b.industrialInputs,
-        ])
-          for (const r of resources) rows[i++] = store?.[r] ?? 0
+        const stores = [b.stock, b.reserves, b.balance]
+        const meters = stores.map((x) => live.state.resources(x))
+        const resourcesByType = [...stores, b.maintenance, b.industrialInputs]
+        for (const [index, store] of resourcesByType.entries()) {
+          if (meters[index]) i += resources.length
+          else for (const r of resources) rows[i++] = store?.[r] ?? 0
+        }
+        // The first book doubles as the district result. Leave its inline
+        // columns in place even when Zig reads the city directly.
+        const refs = [
+          live.state.address(q.stock),
+          live.state.address(q.price),
+          live.state.address(q.unitCost),
+          live.state.address(q.embeddedFreight),
+          live.state.address(q.stockFreight),
+        ]
         for (const a of [
-          q.stock,
+          refs[0] || q.stock,
           q.made,
           q.used,
           q.inputs,
           q.target,
           q.useTrend,
           q.spoiled,
-          q.price,
+          refs[1] || q.price,
           q.productionCost,
           q.productionFreight,
           q.freight,
           q.inquiries,
           q.netback,
-          q.unitCost,
-          q.embeddedFreight,
-          q.stockFreight,
+          refs[2] || q.unitCost,
+          refs[3] || q.embeddedFreight,
+          refs[4] || q.stockFreight,
           q.quality,
           b.supplyOrders,
         ]) {
+          if (typeof a === 'number') {
+            i += goods
+            continue
+          }
           if (!a) rows.fill(0, i, i + goods)
           else if (
             a.length === goods &&
@@ -104,6 +116,10 @@ export function aggregateDistricts(
         }
         // Ungraded lots enter the weighted grade as one.
         if (!q.quality) rows.fill(1, i - 2 * goods, i - goods)
+        rows.set(refs, i)
+        i += refs.length
+        rows.set(meters, i)
+        i += meters.length
         for (let n = 0; n < sizes[j]; n++) {
           const x = b.facilities[n]
           if (x && !m.facilities[n])
@@ -188,6 +204,7 @@ export function aggregateDistricts(
       if (a) for (let k = 0; k < goods; k++) a[k] = result[i + k]
       i += goods
     }
+    i += 8 // resident addresses
     for (let k = 0; k < sizes[j]; k++)
       if (m.facilities[k]) m.facilities[k].level = result[i + k]
     for (let k = 0; k < goods; k++)

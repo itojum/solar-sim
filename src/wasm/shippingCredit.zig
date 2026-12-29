@@ -541,3 +541,59 @@ test "linked buyer carries principal, inserts a due date, and adds the next draw
     rest = third[0..53];
     try std.testing.expect(Book.linked(&rest, &after, 0) == null);
 }
+
+// Ground quotes are speculative. Read live balances once into the local
+// proposal; only the validated settlement may update resident accounts.
+fn amountOrZero(x: f64) f64 {
+    return if (std.math.isNan(x)) 0 else x;
+}
+pub fn loadOpening(p: []f64) bool {
+    const account = @import("state.zig").account;
+    const width = @sizeOf(Port) / 8;
+    if (p.len < width or (p.len - width) % 2 != 0) return false;
+    if (p[34] != 0) {
+        const bank = account(p[34]) orelse return false;
+        p[0] = amountOrZero(bank[0]);
+        p[1] = amountOrZero(bank[1]);
+        p[2] = 0;
+        p[3] = amountOrZero(bank[2]);
+        p[4] = amountOrZero(bank[3]);
+        p[5] = amountOrZero(bank[4]);
+        p[15] = amountOrZero(bank[5]);
+    }
+    if (p[35] != 0) {
+        const buyer = account(p[35]) orelse return false;
+        p[20] = amountOrZero(buyer[0]);
+    }
+    if (p[36] != 0) {
+        const loan = account(p[36]) orelse return false;
+        p[6] = flag(p[6] != 0 or amountOrZero(loan[3]) != 0);
+        p[7] = amountOrZero(loan[0]);
+        p[16] = amountOrZero(loan[1]);
+        p[8] = amountOrZero(loan[2]);
+    }
+    if (p[37] != 0) {
+        const firm = account(p[37]) orelse return false;
+        for (0..3) |i| p[21 + i] = amountOrZero(firm[i]);
+    }
+    var at: usize = width;
+    while (at < p.len) : (at += 2) {
+        if (!std.math.isNan(p[at + 1]) or !(p[at] < 0)) continue;
+        const draw = account(-p[at]) orelse return false;
+        p[at] = draw[0];
+        p[at + 1] = draw[1];
+    }
+    return true;
+}
+test "reject dangling resident references instead of silently drawing on stale terms" {
+    var p: [54]f64 = @splat(0);
+    try std.testing.expect(loadOpening(&p));
+    for (34..38) |i| {
+        p[i] = 1;
+        try std.testing.expect(!loadOpening(&p));
+        p[i] = 0;
+    }
+    p[52] = -1;
+    p[53] = std.math.nan(f64);
+    try std.testing.expect(!loadOpening(&p));
+}

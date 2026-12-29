@@ -33,6 +33,9 @@ const Market = extern struct {
     coverage: f64,
     welfare: f64,
     renewal: pricing.Renewal,
+    sources: [5]f64,
+    opening: Column,
+
 };
 
 export fn marketSize() usize {
@@ -48,10 +51,37 @@ export fn closeMarkets(count: u32, pairs: u32) bool {
     const entries: [*]economy.Pair = @ptrFromInt(@as(usize, @intCast(end)));
     var cursor: usize = 0;
     for (markets[0..count]) |*m| {
+        if (m.active != 0 and m.sources[0] != 0) {
+            const source = @import("state.zig").row;
+            m.opening = (source(m.sources[0]) orelse return false).*;
+            m.region.stock = m.opening;
+            m.region.price = (source(m.sources[1]) orelse return false).*;
+            m.region.unit_cost = (source(m.sources[2]) orelse return false).*;
+            m.region.embedded = (source(m.sources[3]) orelse return false).*;
+            m.region.freight = (source(m.sources[4]) orelse return false).*;
+        }
         if (!economy.close(&m.region, entries[0..pairs], &cursor)) return false;
         if (m.active != 0 and !settle(m)) return false;
     }
-    return cursor == pairs;
+    // Every market must validate before any live inventory changes.
+    if (cursor != pairs) return false;
+    for (markets[0..count]) |*m| {
+        if (m.active == 0 or m.sources[0] == 0) continue;
+        const source = @import("state.zig").row;
+        const r = &m.region;
+        source(m.sources[0]).?.* = r.stock;
+        source(m.sources[1]).?[5..].* = m.next[5..].*;
+        const cost = source(m.sources[2]).?;
+        const embedded = source(m.sources[3]).?;
+        const freight = source(m.sources[4]).?;
+        for (5..40) |i| {
+            if (r.made[i] <= 0 and !(i == 5 and r.emergency_made > 0)) continue;
+            cost[i] = r.unit_cost[i];
+            embedded[i] = r.embedded[i];
+            freight[i] = r.freight[i];
+        }
+    }
+    return true;
 }
 
 fn settle(m: *Market) bool {

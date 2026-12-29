@@ -1,3 +1,4 @@
+import { worldState } from './state'
 import { journal, type JournalAPI } from './journal'
 import type { UtilityAPI } from './utilities'
 import { populationShares, regions } from '../data/regions'
@@ -49,6 +50,24 @@ export function liveWorld(
   // contract and retry ledgers. The block ends before the next round.
   let lotBytes = 0
   let groundBytes = 0
+  // The stable world prefix grows only between days. Production starts
+  // above it, followed by company histories and the transient ledgers.
+  function moveScratch(next: number, extra = 0) {
+    const end = next + portfolioBytes + extra
+    if (end >= 2 ** 32) throw new RangeError('月次生産の作業領域がwasm32の上限を超えました')
+    if (end > memory.buffer.byteLength) {
+      beforeGrow?.()
+      memory.grow(Math.ceil((end - memory.buffer.byteLength) / 65536))
+    }
+    if (next !== start && portfolioBytes)
+      new Uint8Array(memory.buffer).copyWithin(next, start, start + portfolioBytes)
+    start = next
+    return end
+  }
+  const state = worldState(memory, exports, (end) => {
+    if (lotBytes || groundBytes) throw Error('決済中は常駐領域を拡張できません')
+    moveScratch(Math.max(start, end))
+  })
   function holdLots(data: Float64Array) {
     if (lotBytes || groundBytes || data.buffer !== memory.buffer ||
         data.byteOffset !== start + portfolioBytes)
@@ -125,15 +144,9 @@ export function liveWorld(
     holdGround,
     releaseGround,
     reserveProduction(end: number, scratchWords = 0) {
-      const next = Math.max(start, end)
-      const needed = next + portfolioBytes + 8 * scratchWords
-      if (needed >= 2 ** 32)
-        throw new RangeError('月次生産の作業領域がwasm32の上限を超えました')
-      start = next
-      // Reserve before constructing production views. Growing the memory
-      // while posting one district would detach every remaining market.
-      return needed
+      return moveScratch(Math.max(start, end), 8 * scratchWords)
     },
+    state,
     counts,
     postReceipts: journal(memory, api, counts),
     founders,

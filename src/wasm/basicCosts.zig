@@ -63,6 +63,37 @@ const Line = extern struct {
     }
 };
 const Basket = extern struct { water: f64, power: f64, fuel: f64, fertilizer: f64, rods: f64 };
+const Costs = extern struct {
+    prices: [3]extern struct { price: f64, freight: f64 },
+    unit: Basket,
+    freight: Basket,
+
+    fn basket(v: *const [40]f64) Basket {
+        return .{ .water = v[0], .power = v[2], .fuel = v[4], .fertilizer = v[20], .rods = v[39] };
+    }
+
+    fn read(rows: *[]f64) ?Costs {
+        if (rows.len == 0) return null;
+        if (rows.*[0] == 0) {
+            const width = @sizeOf(Costs) / 8;
+            if (rows.len <= width) return null;
+            const c: *const Costs = @ptrCast(&rows.*[1]);
+            rows.* = rows.*[1 + width ..];
+            return c.*;
+        }
+        if (rows.len < 3) return null;
+        const state = @import("state.zig");
+        const price = state.row(rows.*[0]) orelse return null;
+        const unit = state.row(rows.*[1]) orelse return null;
+        const freight = state.row(rows.*[2]) orelse return null;
+        rows.* = rows.*[3..];
+        var costs: Costs = undefined;
+        for ([_]usize{ 0, 2, 4 }, &costs.prices) |i, *entry| entry.* = .{ .price = price[i], .freight = freight[i] };
+        costs.unit = basket(unit);
+        costs.freight = basket(freight);
+        return costs;
+    }
+};
 const Site = extern struct {
     unmanned: f64,
     damage: f64,
@@ -70,9 +101,6 @@ const Site = extern struct {
     power: f64,
     population: f64,
     industry: f64,
-    prices: [3]extern struct { price: f64, freight: f64 },
-    unit: Basket,
-    freight: Basket,
     solar: f64,
     firm: f64,
     fuel: f64,
@@ -87,13 +115,13 @@ const Site = extern struct {
     fuel_power: f64,
     lines: [5]Line,
 
-    fn calculate(s: *Site, cat: *const Catalogue) bool {
+    fn calculate(s: *Site, cat: *const Catalogue, c: *const Costs) bool {
         for (&s.lines, cat.items, 0..) |*l, item, i| {
             var materials: f64 = 0;
             var energy: f64 = 0;
             var freight: f64 = 0;
             if (i == 1) {
-                for (s.prices, cat.refining, 0..) |p, amount, j| {
+                for (c.prices, cat.refining, 0..) |p, amount, j| {
                     const qty = amount * l.digging;
                     if (j == 1) energy += p.price * qty else materials += p.price * qty;
                     freight += p.freight * qty;
@@ -102,16 +130,16 @@ const Site = extern struct {
                 const usable = s.solar + s.firm;
                 if (usable > 0) {
                     const rods = if (s.feed > 0) 0 else s.reactor * 0.000018;
-                    materials = (s.fuel * s.unit.fuel + s.feed * s.unit.water + rods * s.unit.rods) / usable;
-                    freight = (s.fuel * s.freight.fuel + s.feed * s.freight.water + rods * s.freight.rods) / usable;
+                    materials = (s.fuel * c.unit.fuel + s.feed * c.unit.water + rods * c.unit.rods) / usable;
+                    freight = (s.fuel * c.freight.fuel + s.feed * c.freight.water + rods * c.freight.rods) / usable;
                 }
             } else {
                 const water = if (i == 0) 0 else if (i == 3) s.farm_water + 0.015 * s.recovered else s.fuel_water;
                 const power = if (i == 0) s.water_power else if (i == 3) s.farm_power + 0.04 * s.recovered else s.fuel_power;
                 const nutrient = if (i == 3) s.fertilizer * 0.065 / (30 * cat.food) else 0;
-                materials = water * s.unit.water + nutrient * s.unit.fertilizer;
-                energy = power * s.unit.power;
-                freight = water * s.freight.water + power * s.freight.power + nutrient * s.freight.fertilizer;
+                materials = water * c.unit.water + nutrient * c.unit.fertilizer;
+                energy = power * c.unit.power;
+                freight = water * c.freight.water + power * c.freight.power + nutrient * c.freight.fertilizer;
             }
             const machinery = 1 + 0.055 * (l.level - 1);
             const resource = std.math.clamp(l.resource, 0.3, 2);
@@ -143,22 +171,30 @@ const Site = extern struct {
 pub fn cost(data: []f64) bool {
     if (data.len == 0) return true;
     const header = @sizeOf(Catalogue) / 8;
-    if (data.len <= header or (data.len - header) % (@sizeOf(Site) / 8) != 0) return false;
+    if (data.len <= header) return false;
     const cat: *const Catalogue = @ptrCast(data.ptr);
-    const sites: []Site = @ptrCast(data[header..]);
-    for (sites) |*s| if (!s.calculate(cat)) return false;
+    const width = @sizeOf(Site) / 8;
+    var rows = data[header..];
+    while (rows.len > 0) {
+        const costs = Costs.read(&rows) orelse return false;
+        if (rows.len < width) return false;
+        const s: *Site = @ptrCast(rows.ptr);
+        if (!s.calculate(cat, &costs)) return false;
+        rows = rows[width..];
+    }
     return true;
 }
 
 test "idle lines keep the previous basic quote and freight is capped at cost" {
-    var rows: [19 + 94]f64 = @splat(0);
+    var rows: [19 + 95]f64 = @splat(0);
     const cat: *Catalogue = @ptrCast(&rows);
     cat.food = 1;
     for (&cat.items) |*item| item.price = 1;
-    const s: *Site = @ptrCast(&rows[19]);
+    const c: *Costs = @ptrCast(&rows[20]);
+    const s: *Site = @ptrCast(&rows[36]);
     s.water_power = 1;
     s.maintenance = 1;
-    s.freight.power = 100;
+    c.freight.power = 100;
     s.lines[0].made = 1;
     for (&s.lines) |*line| {
         line.digging = 1;
@@ -169,6 +205,9 @@ test "idle lines keep the previous basic quote and freight is capped at cost" {
     }
     try std.testing.expect(cost(rows[0..0]));
     try std.testing.expect(!cost(rows[0..112]));
+    rows[19] = 8;
+    try std.testing.expect(!cost(&rows));
+    rows[19] = 0;
     try std.testing.expect(cost(&rows));
     try std.testing.expectApproxEqAbs(1.35 * 0.092 / 0.975, s.lines[0].digging, 1e-14);
     try std.testing.expectEqual(s.lines[0].digging, s.lines[0].level);

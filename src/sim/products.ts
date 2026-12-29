@@ -1555,15 +1555,31 @@ function prepareProduction(
   c.previousCost.set(p.productionCost!)
   const opening = batchIndex === undefined ? undefined :
     engine?.resident?.bind(batchIndex,sites,p,block)
-  if(!opening) {
-    c.stock.set(p.stock)
-    c.price.set(p.price)
+  // A combined district has its own transient plant. Independent plants
+  // can be read and settled in place, keeping opening stock for grading.
+  const state = engine?.world?.state
+  if (market) {
+    const src = market.sources
+    src[0] = 0
+    if (state && !district) {
+      src[1] = state.address(p.price)
+      src[2] = state.address(p.unitCost)
+      src[3] = state.address(p.embeddedFreight)
+      src[4] = state.address(p.stockFreight)
+      if (src[1] && src[2] && src[3] && src[4]) src[0] = state.address(p.stock)
+    }
+  }
+  if (!opening) {
     c.used.set(p.used)
     c.inputs.set(p.inputs)
-    c.unitCost.set(p.unitCost!)
-    c.embedded.set(p.embeddedFreight!)
-    if (p.stockFreight) c.freight.set(p.stockFreight)
-    else c.freight.fill(-1)
+    if (!market?.sources[0]) {
+      c.stock.set(p.stock)
+      c.price.set(p.price)
+      c.unitCost.set(p.unitCost!)
+      c.embedded.set(p.embeddedFreight!)
+      if (p.stockFreight) c.freight.set(p.stockFreight)
+      else c.freight.fill(-1)
+    }
   }
   for (let i = 0; i < 5; i++) c.floor[i] = 0.025 * b.reserves[resources[i]]
   prepareCosts(block.costs, b, f, active, running)
@@ -1649,6 +1665,7 @@ export function finishProduction(prepared: Prepared) {
   const p = b.plant!
   const lots = p.inputLots!
   const sites = district?.sites ?? [b]
+  const resident = block.clearing?.sources[0] ? block.clearing.opening : undefined
   for (let i = 0; i < 40; i++) {
     p.useTrend![i] = demand.trend[i]
     if (!prepared.opening) {
@@ -1657,7 +1674,8 @@ export function finishProduction(prepared: Prepared) {
       p.used[i] = c.used[i]
     }
     if (i < 5) {
-      b.stock[resources[i]] = p.stock[i] = c.stock[i]
+      b.stock[resources[i]] = c.stock[i]
+      if (!resident) p.stock[i] = c.stock[i]
       continue
     }
     p.target[i] = demand.target[i]
@@ -1673,16 +1691,16 @@ export function finishProduction(prepared: Prepared) {
     if (made > 0) {
       const line = batch.lines[i]
       for (const [id, units] of line.recipe) lots.push(i, id, units * made)
-      const held = (prepared.opening ?? p.stock)[i] - c.spoiled[i]
+      const held = (resident ?? prepared.opening ?? p.stock)[i] - c.spoiled[i]
       produceGrade(b, p, i, made, line, held)
     }
-    if (!prepared.opening && (made > 0 || (i === 5 && emergency > 0))) {
+    if (!resident && !prepared.opening && (made > 0 || (i === 5 && emergency > 0))) {
       p.unitCost![i] = c.unitCost[i]
       p.embeddedFreight![i] = c.embedded[i]
       if (p.stockFreight) p.stockFreight[i] = c.freight[i]
     }
     p.made[i] = made
-    if (!prepared.opening) p.stock[i] = c.stock[i]
+    if (!resident && !prepared.opening) p.stock[i] = c.stock[i]
   }
   for (let j = 0; j < shipParts.length; j++) {
     for (let k = 0; k < sites.length; k++) {
@@ -1727,7 +1745,7 @@ export function finishProduction(prepared: Prepared) {
       prices[i] = c.price[i]
       const unit = p.stockFreight?.[i] ?? 0
       if (unit || p.freight) (p.freight ??= numericRow(products.length))[i] = unit
-      p.price[i] = market.next[i]
+      if (!resident) p.price[i] = market.next[i]
     }
     batch.desk.delivered.set(market.filled)
     batch.desk.settle(b, f, { factory, network, routine })

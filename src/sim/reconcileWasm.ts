@@ -7,7 +7,7 @@ import { facilityName } from './factories'
 import { services } from './services'
 import { housingOutput } from './housing'
 import { inputs } from './clientServices'
-import { partsAtHand } from './dockParts'
+import { dockHeld } from './dockParts'
 import { numericRow } from './numericRows'
 import { workplaces } from './workplaces'
 import type { Base, World } from './types'
@@ -28,7 +28,7 @@ const auditFields = [
   'surplus',
 ] as const
 const aggregateWidth = 25,
-  siteWidth = 43,
+  siteWidth = 45,
   goodsWidth = 10
 
 export function reconcileLedger(
@@ -127,6 +127,10 @@ export function reconcileLedger(
       row[k + 26] = books?.大学?.revenue ?? 0
       row[k + 27] = shopIds.get('オフィス') ?? -1
       row[k + 28] = books?.オフィス?.clientCost ?? 0
+      const price = live.state.address(p.price)
+      const stock = live.state.address(p.stock)
+      row[k + 43] = price
+      row[k + 44] = stock
       k += siteWidth
       const delivered =
         office?.purchases && office.demand
@@ -142,8 +146,11 @@ export function reconcileLedger(
       for (let i = 0; i < 40; i++) {
         row[k++] = p.made[i]
         row[k++] = p.inputs[i]
-        row[k++] = p.price[i]
-        row[k++] = i < 5 ? b.stock[resources[i]] : partsAtHand(b, i)
+        if (!price) row[k] = p.price[i]
+        k++
+        row[k++] = i < 5
+          ? b.stock[resources[i]]
+          : dockHeld(b, i) + (stock ? 0 : (p.stock[i] ?? 0))
         row[k++] = stocks[i]
         row[k++] = p.spoiled?.[i] ?? 0
         row[k++] = p.unpaid?.[i] ?? 0

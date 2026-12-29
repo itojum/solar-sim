@@ -122,12 +122,46 @@ fn dispatch(x: *const climate.Inputs, w: climate.Weather, g: *const Grid, day: f
     return .{ .au = au, .last = last, .irradiation = irradiation, .feed = feed, .nuclear = nuclear, .reactor = reactor, .fuel = @max(0, fuel - saving), .saving = saving, .heat = heat, .thermal = fraction, .solar = solar * fraction, .firm = firm * fraction, .load = need, .charge = charge, .curtailed = @max(0, gross * (1 - fraction) + converted - actual), .backup = change, .industrial = industrial, .production = @max(0, w.production + actual - rated - w.energy), .energy = actual - rated };
 }
 const shift = @import("shift.zig");
-const Input = extern struct { x: climate.Inputs, g: Grid, s: shift.Site };
+const state = @import("state.zig");
+const rations = 31; // materialId.ts
+const Input = extern struct {
+    x: climate.Inputs,
+    g: Grid,
+    s: shift.Site,
+    stock: f64,
+    reserve: f64,
+    balance: f64,
+    expected: [4]f64,
+    warehouse: f64,
+
+    fn open(row: *Input) bool {
+        const s = &row.s;
+        if (s.active == 0) return true;
+        if (row.stock != 0) s.stock = (state.resources(row.stock) orelse return false).*;
+        if (row.reserve != 0) s.reserve = (state.resources(row.reserve) orelse return false).*;
+        if (row.balance != 0) s.balance = (state.resources(row.balance) orelse return false).*;
+        if (row.warehouse != 0) s.pantry = (state.row(row.warehouse) orelse return false)[rations];
+        // A delivery, blockade or consumption between days can invalidate
+        // the plan even when the backing address has not changed.
+        if (s.until >= 0 and (s.stock[0] != row.expected[0] or s.stock[2] != row.expected[1] or
+            s.stock[4] != row.expected[2] or s.stock[3] != row.expected[3])) s.until = -1;
+        const g = &row.g;
+        if (g.body >= 0) {
+            g.water = s.stock[0];
+            g.reserve = s.reserve[0];
+            g.fuel = s.stock[4];
+            g.fuel_reserve = s.reserve[4];
+            g.balance = s.balance[2];
+            g.stock = s.stock[2];
+        }
+        return true;
+    }
+};
 const Result = extern struct { w: climate.Weather, d: Dispatch, r: shift.Result };
 var inputs: [256]Input = undefined;
 var results: [960]Result = undefined;
 comptime {
-    if (@sizeOf(Input) != 127 * 8 or @sizeOf(Result) != 76 * 8) @compileError("utilities ABI");
+    if (@sizeOf(Input) != 135 * 8 or @sizeOf(Result) != 76 * 8) @compileError("utilities ABI");
 }
 export fn utilityRows() *[256]Input {
     return &inputs;
@@ -184,6 +218,7 @@ export fn utilities(first: f64, n: usize, days: usize) ?*[960]Result {
         const day = first + @as(f64, @floatFromInt(t));
         const season = @cos((day - 9496.5 - 14) * (2 * std.math.pi) / 365.2425);
         for (inputs[0..n], 0..) |*row, i| {
+            if (t == 0 and !row.open()) return null;
             var climate_input = row.x;
             if (row.s.active == 0 or row.s.stock[2] <= 0) climate_input.repair = 0;
             const w = climate.advance(climate_input, day, season) orelse return null;
@@ -194,6 +229,12 @@ export fn utilities(first: f64, n: usize, days: usize) ?*[960]Result {
             for (numbers) |value| if (!std.math.isFinite(value)) return null;
             if (t + 1 < days) carry(row, result);
         }
+    }
+    // Do not publish a partial day if any later calculation fails.
+    for (inputs[0..n], results[(days - 1) * n .. days * n]) |*row, *result| {
+        if (row.s.active == 0) continue;
+        if (row.stock != 0) state.resources(row.stock).?.* = result.r.stock;
+        if (row.warehouse != 0) state.row(row.warehouse).?[rations] = row.s.pantry - result.r.opened;
     }
     return &results;
 }
@@ -208,4 +249,25 @@ test "battery exchanges respect capacity, power, duration and efficiency" {
     try std.testing.expectEqual(@as(f64, 1), buffer(&g, &charge, -8, 0.25));
     try std.testing.expectEqual(@as(f64, 0.75), charge);
     try std.testing.expect(utilities(9496.5, 257, 1) == null);
+}
+
+test "restocked utilities invalidate a shift and dispatch sees current holdings" {
+    var row = std.mem.zeroes(Input);
+    row.s.active = 1;
+    row.s.stock = .{ 5, 6, 7, 8, 9 };
+    row.s.reserve = .{ 50, 60, 70, 80, 90 };
+    row.s.balance[2] = -4;
+    row.s.until = 10;
+    row.expected = .{ 5, 7, 9, 8 };
+    try std.testing.expect(row.open());
+    try std.testing.expectEqual(10, row.s.until);
+    row.s.stock[1] += 1;
+    try std.testing.expect(row.open());
+    try std.testing.expectEqual(10, row.s.until);
+    row.s.stock[2] += 1;
+    try std.testing.expect(row.open());
+    try std.testing.expectEqual(-1, row.s.until);
+    try std.testing.expectEqual(8, row.g.stock);
+    try std.testing.expectEqual(-4, row.g.balance);
+    try std.testing.expectEqual(90, row.g.fuel_reserve);
 }

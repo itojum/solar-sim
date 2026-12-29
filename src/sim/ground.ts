@@ -872,6 +872,7 @@ function allocate(
   sales?: GroundSales,
   settled?: () => number,
   first?: FirstBid,
+  checkFlights = false,
 ) {
   // Each order owns a contiguous range. Keep the cursor relative to its
   // start because the second and later attempts count as alternate sales.
@@ -902,7 +903,8 @@ function allocate(
     let count = 0
     let next = 0
     if (auction) {
-      const round = first ?? auction.round(active, orders, quotes, bids, item, premium)
+      const round = first ?? auction.round(active, orders, quotes, bids, item, premium, checkFlights)
+      checkFlights = false
       first = undefined
       count = round.count
       active = round.next
@@ -1601,7 +1603,24 @@ export function groundMarket(
       sellers = sellersForItem
     let separate = true
     orders.length = sellers.length = 0
-    if (auction) separate = poolLots(book, i, orders, sellers)
+    // When a buyer also sells this same item, a later receipt may
+    // affect cash or the stock clamp. Keep every bid in that case.
+    const shipping =
+      i >= 5 &&
+      trySpace &&
+      (!hasFlight || hasFlight(book[0].sites[0].b.bodyId, i))
+        ? trySpace
+        : undefined
+    if (auction) {
+      separate = poolLots(book, i, orders, !!shipping, (seller, order, days, grade, cost) => {
+        const from = seller.depot.b, to = order.depot.b
+        const freight = i < 5 ? localFreight(from, to, i, seller.ask) : cost
+        if (seller.ask + freight >= order.bid) return
+        spot!.add(seller, order, days, freight, grade,
+          days <= 30 ? 1 : retention(i, days - 30),
+          tariff(w, from.ownerId, to.ownerId, i))
+      })
+    }
     else for (const region of book) {
       // For a shared input the outside bid competes against the value
       // of using it anywhere in the region. Reserve only the amount
@@ -1615,18 +1634,10 @@ export function groundMarket(
       }
       if (!pool(region, i, orders, sellers)) separate = false
     }
-    if (!orders.length || !sellers.length) return
+    if (!orders.length || (!auction && !sellers.length)) return
     if (!auction && sellers.length > 1) rank(sellers, byAsk)
-    // When a buyer also sells this same item, a later receipt may
-    // affect cash or the stock clamp. Keep every bid in that case.
-    const shipping =
-      i >= 5 &&
-      trySpace &&
-      (!hasFlight || hasFlight(book[0].sites[0].b.bodyId, i))
-        ? trySpace
-        : undefined
     let count = 0
-    for (let j = 0; j < orders.length; j++) {
+    if (!auction) for (let j = 0; j < orders.length; j++) {
       const order = orders[j]
       if (separate && !shipping && !canBid(order, i)) continue
       order.start = count
@@ -1663,11 +1674,11 @@ export function groundMarket(
           order.quantity -= sent
         }
       }
-    if (separate && shipping)
+    if (!auction && separate && shipping)
       for (const order of orders)
         if (order.start < order.end && !canBid(order, i))
           order.end = order.start
-    allocate(w, i, orders, phase, quotes, bids, premium, trade, auction, sales, () => settlement, first)
+    allocate(w, i, orders, phase, quotes, bids, premium, trade, auction, sales, () => settlement, first, separate && !!shipping)
   }
 
   try {

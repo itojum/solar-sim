@@ -63,6 +63,8 @@ const Site = extern struct {
     knowledge: f64,
     service_value: f64,
     sectors: [12]f64,
+    price_address: f64,
+    stock_address: f64,
 };
 const Shop = extern struct { value: f64, payroll: f64, profit: f64, request: f64 };
 const Good = extern struct { made: f64, used: f64, price: f64, held: f64, opening: f64, spoiled: f64, unpaid: f64, grade: f64, quality: f64, shop: f64 };
@@ -95,6 +97,15 @@ pub fn reconcile(data: []f64) bool {
         const body = &totals[@intFromFloat(s.body)];
         const shops = take(Shop, &rest, s.shops) orelse return false;
         const goods = take(Good, &rest, 40) orelse return false;
+        if (s.price_address != 0) {
+            const price = @import("state.zig").row(s.price_address) orelse return false;
+            for (goods, price) |*g, v| g.price = v;
+        }
+        if (s.stock_address != 0) {
+            const stock = @import("state.zig").row(s.stock_address) orelse return false;
+            // Dock-held parts are accounted for separately from the plant.
+            for (goods[5..], stock[5..]) |*g, v| g.held += v;
+        }
         const lots = take(Lot, &rest, s.lots) orelse return false;
         if (s.services != 0 and s.services != 8) return false;
         const services = take(Service, &rest, s.services) orelse return false;

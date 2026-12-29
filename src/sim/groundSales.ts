@@ -12,6 +12,7 @@ import { pantry } from './spoilage'
 import { stock } from './portQuotes'
 import { products } from './products'
 import { resources } from './core'
+import { merchantLoan } from './credit'
 import {
   groundInput,
   currentGroundTerms,
@@ -35,7 +36,9 @@ export class GroundSales {
   private regions = new Map<Region, number>()
   private offset = 0
   private posts: number[] = []
+  // Six-word links only. Each invoice still owns its Wasm output area.
   private funds: number[] = []
+  private fundWords = 0
   private banks = new Map<string, number>()
   private offers: number[] = []
   private offerOffsets: number[] = []
@@ -44,7 +47,7 @@ export class GroundSales {
   private retryOffers: number[] = []
   private creditOffsets: number[] = []
   private funding: GroundFunding[] = []
-  private openings = new Map<Request['depot'], number[]>()
+  private openings = new Map<Request['depot'], number>()
   private retryOpening?: number[]
   private positions: number[] = []
   private postStart = 0
@@ -81,7 +84,9 @@ export class GroundSales {
   private refresh() {
     if (this.planWords && !this.outputs.byteLength)
       this.outputs = new Float64Array(
-        engine!.world!.utilities.memory.buffer, this.planOffset, this.planWords,
+        engine!.world!.utilities.memory.buffer,
+        this.planOffset,
+        this.planWords,
       )
   }
   private row: number[] = []
@@ -119,23 +124,37 @@ export class GroundSales {
     const upper = Math.min(supply.left, order.left) * q.unit
     const initial = credit === this.funds
     if (!buyer.closed && buyer.eligible && !((to.merchants ?? 0) > upper)) {
-      let opening = initial ? this.openings.get(buyer) : undefined
-      if (!opening) {
-        opening = groundInput(this.w, to)
-        if (initial) this.openings.set(buyer, opening)
-      }
+      const first = initial ? this.openings.get(buyer) : undefined
+      const opening =
+        first === undefined
+          ? groundInput(this.w, to)
+          : this.funding[first].opening
       if (initial) {
-        this.creditOffsets[index] = credit.length
+        const at = this.fundWords
+        const previous = this.banks.get(to.ownerId)
+        const priorBuyer = this.buyers.get(order)
+        const prior =
+          priorBuyer === undefined ? undefined : this.creditOffsets[priorBuyer]
+        // The immutable opening can be shared even after a cash-only
+        // invoice breaks the chain of predicted borrower balances.
+        if (first === undefined) this.openings.set(buyer, index)
+        credit.push(
+          index,
+          previous ?? -1,
+          prior === undefined ? 0 : -1 - prior,
+          -1,
+          first === undefined ? -1 : this.creditOffsets[first],
+          opening.length,
+        )
+        this.banks.set(to.ownerId, at)
+        this.creditOffsets[index] = at
         this.funding[index] = { opening }
-      } else this.retryOpening = opening
-      const previous = initial ? this.banks.get(to.ownerId) : undefined
-      if (initial) this.banks.set(to.ownerId, credit.length)
-      const priorBuyer = initial ? this.buyers.get(order) : undefined
-      const prior = priorBuyer === undefined ? undefined : this.creditOffsets[priorBuyer]
-      // The bank link and the buyer link can point to different invoices.
-      credit.push(index, previous ?? -1, prior === undefined ? 0 : -1 - prior, 0, 0, 0)
-      for (const word of opening) credit.push(word)
-      if (prior !== undefined) credit.push(0, 0, 0, 0)
+        this.fundWords += 6 + opening.length + (prior === undefined ? 0 : 4)
+      } else {
+        this.retryOpening = opening
+        credit.push(index, -1, 0, 0, 0, 0)
+        for (const word of opening) credit.push(word)
+      }
       if (
         q.days <= 30 &&
         !order.resale &&
@@ -212,6 +231,7 @@ export class GroundSales {
     this.plans.clear()
     this.banks.clear()
     this.openings.clear()
+    this.fundWords = 0
     this.funding.length = this.quoted.length = 0
     this.offerOffsets.length =
       this.offers.length =
@@ -314,21 +334,68 @@ export class GroundSales {
     const prefix = this.offers.length ? 1 + this.offers.length : 0
     const plan = engine!.world!.ledger(
       158,
-      prefix +
-        1 +
-        this.funds.length +
-        start +
-        this.postStart +
-        this.posts.length,
+      prefix + 1 + this.fundWords + start + this.postStart + this.posts.length,
       (buffer) => {
         if (prefix) {
           buffer[0] = -this.offers.length
           buffer.set(this.offers, 1)
         }
         const all = buffer.subarray(prefix)
-        all[0] = this.funds.length
-        all.set(this.funds, 1)
-        const data = all.subarray(1 + this.funds.length)
+        all[0] = this.fundWords
+        for (let k = 0; k < this.funds.length; k += 6) {
+          const j = this.funds[k]
+          const at = 1 + this.creditOffsets[j]
+          for (let h = 0; h < 6; h++) all[at + h] = this.funds[k + h]
+          if (this.funds[k + 4] !== -1) continue
+          const opening = this.funding[j].opening
+          const base = at + 6
+          // Invoices may encounter a new loan or maturity between two
+          // registrations. Resolve each account independently; an absent
+          // address leaves only that part of the snapshot inline.
+          const state = engine!.world!.state
+          const buyer = this.requests[j].depot.b
+          const bank = this.w.factions[buyer.ownerId].bank
+          const loan = bank && merchantLoan(bank, buyer.id)
+          const firstBank = this.funds[k + 1] === -1
+          const bankAt = firstBank ? state.account(bank) : 0
+          const portAt = state.account(buyer)
+          const loanAt = state.account(loan)
+          const officeAt = state.account(buyer.businesses?.商社)
+          all[base + 34] = bankAt
+          all[base + 35] = portAt
+          all[base + 36] = loanAt
+          all[base + 37] = officeAt
+          if (firstBank) {
+            if (!bankAt) {
+              for (let h = 0; h < 6; h++) all[base + h] = opening[h]
+              all[base + 15] = opening[15]
+            }
+            all[base + 12] = opening[12]
+            for (let h = 17; h < 20; h++) all[base + h] = opening[h]
+          }
+          if (!loanAt) {
+            for (let h = 6; h <= 8; h++) all[base + h] = opening[h]
+            all[base + 16] = opening[16]
+          } else all[base + 6] = +!!loan?.imports?.[0]?.late
+          for (let h = 9; h < 12; h++) all[base + h] = opening[h]
+          all[base + 13] = opening[13]
+          all[base + 14] = opening[14]
+          if (!portAt) all[base + 20] = opening[20]
+          if (!officeAt)
+            for (let h = 21; h < 24; h++) all[base + h] = opening[h]
+          for (let h = 24; h < 34; h++) all[base + h] = opening[h]
+          for (let h = portWords; h < opening.length; h += 2) {
+            const drawAt = state.account(loan?.imports?.[(h - portWords) / 2])
+            if (drawAt) {
+              all[base + h] = -drawAt
+              all[base + h + 1] = NaN
+            } else {
+              all[base + h] = opening[h]
+              all[base + h + 1] = opening[h + 1]
+            }
+          }
+        }
+        const data = all.subarray(1 + this.fundWords)
         data[0] = start + this.postStart - 1
         data[1] = this.regions.size
         for (const [r, id] of this.regions) data[2 + id] = r.inventory
@@ -338,12 +405,14 @@ export class GroundSales {
     )
     // Reconstruct the opening just before each quote. The live check
     // compares every maturity before trusting the predicted reservation.
+    let link = 0
     for (let j = 0; j < n; j++) {
       const at = this.creditOffsets[j]
       if (at !== undefined) {
         const port = prefix + 7 + at
-        const prev = this.funds[at + 1]
-        const linked = this.funds[at + 2] < 0
+        const prev = this.funds[link + 1]
+        const linked = this.funds[link + 2] < 0
+        link += 6
         const original = this.funding[j].opening
         if (prev >= 0) {
           const k = prefix + 3 + prev
@@ -354,7 +423,9 @@ export class GroundSales {
             original[15] !== plan[k + 2] ||
             original[17] !== plan[k + 3]
           ) {
-            const next = linked ? original.slice(0, portWords) : original.slice()
+            const next = linked
+              ? original.slice(0, portWords)
+              : original.slice()
             next[0] = plan[k]
             next[4] = plan[k + 1]
             next[15] = plan[k + 2]
@@ -381,7 +452,7 @@ export class GroundSales {
       const external = this.offerOffsets[j]
       if (external !== undefined) this.quoted[j] = readOffer(plan, external + 3)
     }
-    const skip = prefix + 1 + this.funds.length + start
+    const skip = prefix + 1 + this.fundWords + start
     engine!.world!.holdGround(plan)
     this.outputs = plan.subarray(skip)
     this.planWords = this.outputs.length
@@ -527,7 +598,10 @@ export class GroundSales {
               result: result[0] ? this.copyInvoice(result) : result,
               funding,
               offer: result[15] ? this.quoted[j] : undefined,
-              transfer: new GroundTransfer(this.outputs.subarray(at), engine!.world!.utilities.memory),
+              transfer: new GroundTransfer(
+                this.outputs.subarray(at),
+                engine!.world!.utilities.memory,
+              ),
             }
         }
       }

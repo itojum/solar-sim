@@ -1,5 +1,6 @@
 import type { Depot, Request, Supply, Region } from './ground'
 import { engine } from '../wasm/engine'
+import { products } from './products'
 import { stock } from './portQuotes'
 
 // A contract has already been served, so only the remaining quantities
@@ -8,21 +9,36 @@ export function poolLots(
   book: Region[],
   item: number,
   orders: Request[],
-  sellers: Supply[],
+  shipping: boolean,
+  add: (
+    seller: Supply,
+    buyer: Request,
+    days: number,
+    grade: number,
+    freight: number,
+  ) => void,
 ) {
   const sites: Depot[] = []
-  let demand = false,
-    supply = false
+  let demand = 0,
+    supply = 0
+  const owners = new Map<string, number>()
   for (const region of book)
     for (const d of region.sites) {
       sites.push(d)
-      demand ||= !!d.order && d.order.left > 0
-      supply ||= !!d.offer && d.offer.left > 0 && d.sent > 0
+      if (d.order && d.order.left > 0) demand++
+      if (!owners.has(d.b.ownerId)) owners.set(d.b.ownerId, owners.size)
+      if (d.offer && d.offer.left > 0 && d.sent > 0) supply++
     }
   if (!demand || !supply) return true
   const start = 4 + sites.length
-  const data = engine!.world!.ledger(240, start + sites.length * 20, (row) => {
-    row[0] = item
+  const extra = start + sites.length * 20
+  const out = extra + sites.length * 9
+  const data = engine!.world!.ledger(240, out + 5 * demand * supply, (row) => {
+    row[0] = -1 - item
+    row[1] = +shipping
+    row[2] = products[item].mass
+    row[3] = sites.length
+    let t = extra
     let k = start
     for (const [index, region] of book.entries()) {
       const shared = item >= 5 && region.sites.length > 1
@@ -45,6 +61,17 @@ export function poolLots(
         row[k++] = s?.ask ?? 0
         row[k++] = s?.preference ?? 0
         k += 5
+        row[t++] = o?.budget ?? 0
+        row[t++] = +d.closed
+        row[t++] = d.b.merchants ?? 0
+        row[t++] = d.b.office?.last?.sales ?? 0
+        row[t++] = s?.keep ?? 0
+        row[t++] = s?.use ?? 0
+        row[t++] = region.sites.length
+        row[t++] = owners.get(d.b.ownerId)!
+        row[t++] = o?.resale
+          ? sites.findIndex((site) => site.b.id === o.resale!.outlet)
+          : -1
       }
     }
   })
@@ -64,6 +91,13 @@ export function poolLots(
     }
     k += 20
   }
-  for (let i = 0; i < data[2]; i++) sellers.push(sites[data[4 + i]].offer!)
+  for (let j = 0, t = out; j < data[3]; j++, t += 5)
+    add(
+      sites[data[t + 1]].offer!,
+      sites[data[t]].order!,
+      data[t + 2],
+      data[t + 3],
+      data[t + 4],
+    )
   return !!data[1]
 }

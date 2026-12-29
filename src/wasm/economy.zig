@@ -212,10 +212,10 @@ pub const Region = extern struct {
 };
 pub const Pair = extern struct { key: f64, value: f64 };
 
-extern var __heap_base: u8;
+
 pub export fn productionBuffer() usize {
     if (comptime @import("builtin").is_test) return 0;
-    return std.mem.alignForward(usize, @intFromPtr(&__heap_base), 8);
+    return @import("state.zig").end();
 }
 export fn regionSize() usize {
     return @sizeOf(Region);

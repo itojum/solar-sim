@@ -69,28 +69,44 @@ export type UtilityAPI = {
   utilities(day: number, count: number, days: number): number
 }
 const goods = ['water', 'metal', 'energy', 'food', 'fuel'] as const
-const width = 127,
+type UtilityState = {
+  resources(goods: Base['stock']): number
+  address(row: number[]): number
+}
+const width = 135,
   resultWidth = 76
 
 // Weather and grid demand use the same start-of-day inventory. For a
 // still valid operating plan the worker consumes only the weather result.
 const instances = new WeakMap<UtilityAPI, ReturnType<typeof utilityBatch>>()
 export function dailyBatch(world?: {
+  state?: UtilityState
   utilities: { memory: WebAssembly.Memory; api: UtilityAPI }
 }) {
   if (!world) return
   const { memory, api } = world.utilities
   let batch = instances.get(api)
-  if (!batch) instances.set(api, (batch = utilityBatch(memory, api)))
+  if (!batch)
+    instances.set(api, (batch = utilityBatch(memory, api, world.state)))
   return batch
 }
-function utilityBatch(memory: WebAssembly.Memory, api: UtilityAPI) {
+function utilityBatch(
+  memory: WebAssembly.Memory,
+  api: UtilityAPI,
+  state?: UtilityState,
+) {
   let input = new Float64Array(memory.buffer, api.utilityRows(), 256 * width)
   let out: Float64Array | undefined
   let index = 0,
     site = 0
   let blocks = 0
-  function put(b: Base, k: number, day: number, attacked: boolean) {
+  function put(
+    b: Base,
+    k: number,
+    day: number,
+    attacked: boolean,
+    resident?: UtilityState,
+  ) {
     const w = b.weather,
       id = b.bodyId,
       sat = moons[id],
@@ -140,6 +156,7 @@ function utilityBatch(memory: WebAssembly.Memory, api: UtilityAPI) {
     if (abandoned) {
       input[k] = -1
       input[k + 28 + 69] = 0
+      input[k + 28 + 70] = 0
       return
     }
     if (!g) {
@@ -158,16 +175,13 @@ function utilityBatch(memory: WebAssembly.Memory, api: UtilityAPI) {
       input[k++] = g.eclipse
       input[k++] = b.works?.orbitalMW ?? 0
       input[k++] = orbitalCrew(b) ? b.orbitalLink!.mw : 0
-      input[k++] = b.stock.water
-      input[k++] = b.reserves.water
-      input[k++] = b.stock.fuel
-      input[k++] = b.reserves.fuel
+      k += 4 // Dispatch uses the same opening stock as the household shift.
       input[k++] = g.nuclear
       input[k++] = g.temperature
       input[k++] = g.area
       input[k++] = g.emissivity
       input[k++] = g.maintenance
-      input[k++] = b.balance.energy
+      k++
       input[k++] = g.charge
       input[k++] = g.capacity
       input[k++] = g.inputMW
@@ -177,7 +191,7 @@ function utilityBatch(memory: WebAssembly.Memory, api: UtilityAPI) {
       input[k++] = b.industrialInputs?.energy ?? 0
       input[k++] = b.cycles?.extracted ?? 0
       input[k++] = b.cycles?.waterPower ?? 0
-      input[k++] = b.stock.energy
+      k++
     }
     const st = b.stock,
       v = b.balance,
@@ -185,11 +199,14 @@ function utilityBatch(memory: WebAssembly.Memory, api: UtilityAPI) {
       cost = b.industrialInputs,
       cycle = b.cycles,
       d = b.demography
+    const stock = resident?.resources(st) ?? 0
+    const reserve = resident?.resources(cap) ?? 0
+    const balance = resident?.resources(v) ?? 0
     for (let j = 0; j < 5; j++) {
       const name = goods[j]
-      input[k + j] = st[name]
-      input[k + j + 5] = cap[name]
-      input[k + j + 10] = v[name]
+      if (!stock) input[k + j] = st[name]
+      if (!reserve) input[k + j + 5] = cap[name]
+      if (!balance) input[k + j + 10] = v[name]
       input[k + j + 15] = cost?.[name] ?? 0
       input[k + j + 20] = +!!b.plant?.halted?.[j]
     }
@@ -201,7 +218,9 @@ function utilityBatch(memory: WebAssembly.Memory, api: UtilityAPI) {
     input[k++] = needs.fuel.demand * scale * usage(b, 4)
     input[k++] = refiningInput(b)
     input[k++] = b.plant?.inputs[3] ?? 0
-    input[k++] = b.plant?.stock[rations] ?? 0
+    const warehouse = b.plant ? (resident?.address(b.plant.stock) ?? 0) : 0
+    if (!warehouse) input[k] = b.plant?.stock[rations] ?? 0
+    k++
     input[k++] = localShelfLife(b)
     input[k++] =
       b.meter &&
@@ -237,14 +256,7 @@ function utilityBatch(memory: WebAssembly.Memory, api: UtilityAPI) {
       (cycle?.oxygenCoverage ?? 1) >= 1
     input[k++] = +renew
     input[k++] =
-      renew &&
-      plan &&
-      day === plan.next &&
-      st.water === plan.water &&
-      st.energy === plan.power &&
-      st.fuel === plan.fuel &&
-      st.food === plan.meals &&
-      b.population === plan.population
+      renew && plan && day === plan.next && b.population === plan.population
         ? plan.until
         : -1
     input[k++] = plan?.daylight ?? -1
@@ -263,7 +275,17 @@ function utilityBatch(memory: WebAssembly.Memory, api: UtilityAPI) {
     input[k++] = cycle?.powerInput ?? 0
     input[k++] = cycle?.load ?? 1
     input[k++] = day - (b.settledAt ?? b.founded)
-    input[k] = 1
+    input[k++] = 1
+    input[k++] = stock
+    input[k++] = reserve
+    input[k++] = balance
+    input[k + 4] = warehouse
+    if (plan) {
+      input[k++] = plan.water
+      input[k++] = plan.power
+      input[k++] = plan.fuel
+      input[k] = plan.meals
+    }
   }
   return {
     get blocks() {
@@ -287,6 +309,7 @@ function utilityBatch(memory: WebAssembly.Memory, api: UtilityAPI) {
           j * width,
           day,
           !!wars?.length && wars.some((t) => t.targetId === bases[i + j].id),
+          state,
         )
       const ptr = api.utilities(day, count, 1)
       if (!ptr) throw Error('気象・電力の計算が失敗しました')
@@ -375,6 +398,9 @@ function utilityBatch(memory: WebAssembly.Memory, api: UtilityAPI) {
       const r = out!,
         k = index + 29,
         start = site * width + 57
+      // Resident stock is already committed. The shift input retains the
+      // opening quantity for blending this production lot into inventory.
+      const posted = input[start + 70] !== 0
       const reused = !!r[k + 44]
       if (reused) b.grid!.nuclear -= reactorFuel(b, b.grid!)
       else this.dispatch(b)
@@ -383,12 +409,18 @@ function utilityBatch(memory: WebAssembly.Memory, api: UtilityAPI) {
         const name = goods[j]
         if (m) {
           const made = r[k + 5 + j]
-          if (made && b.plant) mixProduction(b.plant, j, b.stock[name], made)
+          if (made && b.plant)
+            mixProduction(
+              b.plant,
+              j,
+              posted ? input[start + j] : b.stock[name],
+              made,
+            )
           m.made[j] += made
           m.used[j] += r[k + 10 + j]
           m.inputs[j] += r[k + 15 + j]
         }
-        b.stock[name] = r[k + j]
+        if (!posted) b.stock[name] = r[k + j]
       }
       if (!b.unmanned) {
         b.population = r[k + 20]
@@ -424,7 +456,7 @@ function utilityBatch(memory: WebAssembly.Memory, api: UtilityAPI) {
         c.load = r[k + 36]
       }
       if (b.unmanned && b.deposit) b.deposit.remaining = r[k + 37]
-      if (r[k + 39]) b.plant!.stock[rations] -= r[k + 39]
+      if (r[k + 39] && !input[start + 77]) b.plant!.stock[rations] -= r[k + 39]
       if (m) {
         if (r[k + 38]) m.spoiled = (m.spoiled ?? 0) + r[k + 38]
         if (r[k + 39]) m.rations = (m.rations ?? 0) + r[k + 39]
@@ -454,10 +486,10 @@ function utilityBatch(memory: WebAssembly.Memory, api: UtilityAPI) {
               next: 0,
             }
         next.next = day + 1
-        next.water = b.stock.water
-        next.power = b.stock.energy
-        next.fuel = b.stock.fuel
-        next.meals = b.stock.food
+        next.water = r[k + 0]
+        next.power = r[k + 2]
+        next.fuel = r[k + 4]
+        next.meals = r[k + 3]
         next.population = b.population
         b.operationBatch = next
       } else b.operationBatch = undefined

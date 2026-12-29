@@ -15,7 +15,7 @@ export function productionFinance(
   if (!sites.length) return
   const cargo = cargoFunds(w, sites)
   const suppliers = processingFunds(sites)
-  const costs = basicCosts(w, sites)
+  const costs = basicCosts(w, sites, live)
   const links: number[] = []
   for (const [firm, src] of cargo.positions) {
     const dst = suppliers.positions.get(firm)

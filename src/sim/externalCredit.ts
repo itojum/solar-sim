@@ -374,18 +374,19 @@ function settleCreditors(
 }
 
 const kinds = ['credit', 'procurement', 'gift', 'loan'] as const
-function treasury(w: World, f: Faction) {
+function appendTreasury(data: number[], w: World, f: Faction) {
   const budget = f.budget
-  return [
+  data.push(
     budget?.reserves ?? 0,
     budget?.spending ?? 0,
     budget?.revenue ?? 0,
     w.external?.committed[f.id] ?? 0,
     +(!budget || !!budget.stress),
     w.external?.bills[f.id] ?? 0,
-  ]
+  )
 }
-function terms(
+function appendTerms(
+  data: number[],
   w: World,
   from: Base,
   to: Base,
@@ -396,9 +397,9 @@ function terms(
   const seller = w.factions[from.ownerId],
     buyer = w.factions[to.ownerId],
     x = from.businesses?.商社
-  return [
-    ...treasury(w, seller),
-    ...treasury(w, buyer),
+  appendTreasury(data, w, seller)
+  appendTreasury(data, w, buyer)
+  data.push(
     +(seller === buyer),
     w.relations[relationKey(seller.id, buyer.id)] ?? 0,
     item,
@@ -418,7 +419,7 @@ function terms(
     +ready,
     0,
     0,
-  ]
+  )
 }
 export function readOffer(data: Float64Array, start = 0): Offer | undefined {
   const kind = data[start + 29]
@@ -435,9 +436,7 @@ export function appendOffer(
 ) {
   const debts = w.external?.debts[to.id]
   if (index !== undefined) data.push(index, debts?.length ?? 0)
-  data.push(
-    ...terms(w, from, to, item, price, index !== undefined || canImport(w, to)),
-  )
+  appendTerms(data, w, from, to, item, price, index !== undefined || canImport(w, to))
   if (debts)
     for (const d of debts) data.push(d.due, d.balance, +(d.kind === 'loan'), 0)
 }
@@ -473,10 +472,10 @@ function postDelivery(
       d.buyer === buyer,
   )
   const k = rows.length
-  const params = terms(w, from, to, 0, 0, true)
-  params[29] = kinds.indexOf(kind) + 1
-  params[30] = offer.limit
-  rows.push(...params, bill, w.external?.pairs[key]?.[kind] ?? 0, 0, 0, -1)
+  appendTerms(rows, w, from, to, 0, 0, true)
+  rows[k + 29] = kinds.indexOf(kind) + 1
+  rows[k + 30] = offer.limit
+  rows.push(bill, w.external?.pairs[key]?.[kind] ?? 0, 0, 0, -1)
   const r = live.ledger(223, rows.length, (d) => d.set(rows))
   if (!commitPurchase(f, to, old, r)) return false
   const ledger: ExternalCredit = (w.external ??= {

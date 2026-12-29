@@ -319,7 +319,35 @@ const Ladder = struct {
 };
 // A ladder starts at the first remaining quote for an order. Keep the
 // original row index for pricing, and its promoted position for the cursor.
-pub fn auction(data: []f64) bool {
+pub fn auction(input: []f64) bool {
+    if (input.len == 0) return false;
+    // Negative row count: a flight may have exhausted one or more
+    // linked destinations after they received their ground ceiling.
+    var data = input;
+    if (input[0] < 0) {
+        const count = position(-input[0], input.len / 16 + 1) orelse return false;
+        const end = 1 + count * 16;
+        if (end >= input.len) return false;
+        data = input[0..end];
+        const item = input[end];
+        var checks = input[end + 1 ..];
+        var live = false;
+        for (0..count) |i| {
+            const row = data[1 + i * 11 ..][0..11];
+            if (row[0] != 0) {
+                if (checks.len < 7) return false;
+                const n = position(checks[0], 1 + (checks.len - 1) / 6) orelse return false;
+                checks = checks[1..];
+                live = false;
+                for (0..n) |_| {
+                    if (checks[0] > 0 and @import("groundPool.zig").eligible(item, checks[1], checks[2], checks[3], checks[4], checks[5])) live = true;
+                    checks = checks[6..];
+                }
+            }
+            if (!live) row[2] = 0;
+        }
+        if (checks.len != 0) return false;
+    }
     if (data.len <= 1 or (data.len - 1) % 16 != 0) return false;
     const n = (data.len - 1) / 16;
     const rows = data[1..][0 .. 11 * n];
@@ -928,6 +956,7 @@ pub fn financeSales(input: []f64) bool {
     const data = input[prefix..];
     const words = position(data[0], data.len) orelse return false;
     const credit = data[1..][0..words];
+    if (credit.len >= 6 and credit[3] == -1 and !shareOpenings(credit)) return false;
     const sales = data[1 + words ..];
     if (credit.len == 0 and prefix == 0) return postSales(sales);
     if (sales.len < 2) return false;
@@ -1020,4 +1049,106 @@ test "two distinct buyers draw from the same last ten credits in invoice order" 
     try std.testing.expectEqual(10, credit[58 + 3]);
     credit[58 + 1] = 58;
     try std.testing.expect(!clearFunded(&data, &credit));
+}
+
+// A -1 in the first record's second bank output marks sparse inputs.
+// Materialize immutable port snapshots before any reservation mutates a
+// balance. Dynamic bank and borrower links are then applied by clearFunded.
+// Links and snapshots are offsets within this ledger, never host pointers.
+fn shareOpenings(credit: []f64) bool {
+    const port = 52;
+    var at: usize = 0;
+    while (at < credit.len) {
+        const rest = credit[at..];
+        if (rest.len < 6 + port or rest[3] != -1) return false;
+        const words = position(rest[5], rest.len - 5) orelse return false;
+        if (words < port or (words - port) % 2 != 0) return false;
+        const p = rest[6..][0..words];
+        if (rest[4] != -1) {
+            const first = position(rest[4], at) orelse return false;
+            if (at - first < 6 + words or credit[first + 5] != rest[5] or credit[first + 4] != -1) return false;
+            @memcpy(p, credit[first + 6 ..][0..words]);
+        } else {
+            if (rest[1] != -1) {
+                const bank = position(rest[1], at) orelse return false;
+                if (at - bank < 6 + port) return false;
+                const q = credit[bank + 6 ..][0..port];
+                @memcpy(p[0..6], q[0..6]);
+                p[12] = q[12];
+                p[15] = q[15];
+                @memcpy(p[17..20], q[17..20]);
+            }
+            if (!shipping_credit.loadOpening(p)) return false;
+            @memset(p[34..port], 0);
+        }
+        if (p[29] != 0 or p[28] * 2 + port != rest[5]) return false;
+        at += 6 + words;
+        if (rest[2] < 0) {
+            if (credit.len - at < 4) return false;
+            @memset(credit[at..][0..4], 0);
+            at += 4;
+        }
+    }
+    return true;
+}
+
+test "share immutable bank and maturity terms across interleaved borrowers in reused memory" {
+    var credit: [60 + 58 + 64]f64 = @splat(-123);
+    credit[0..6].* = .{ 0, -1, 0, -1, -1, 54 };
+    @memset(credit[6..44], 0);
+    credit[6] = 1234;
+    credit[23] = 80;
+    credit[34] = 1;
+    credit[58..60].* = .{ 90, 7 };
+    credit[60..66].* = .{ 1, 0, 0, -1, -1, 52 };
+    @memset(credit[66 + 6 .. 66 + 38], 0);
+    credit[66 + 7] = 9;
+    credit[118..124].* = .{ 2, 60, -1, -1, 0, 54 };
+    try std.testing.expect(shareOpenings(&credit));
+    try std.testing.expectEqual(1234, credit[66]);
+    try std.testing.expectEqual(80, credit[66 + 17]);
+    try std.testing.expectEqual(9, credit[66 + 7]);
+    try std.testing.expectEqual(0, credit[66 + 37]);
+    try std.testing.expectEqualSlices(f64, credit[6..60], credit[124..178]);
+    try std.testing.expect(!shareOpenings(credit[0..181]));
+    credit[118 + 4] = 60;
+    try std.testing.expect(!shareOpenings(&credit));
+}
+
+test "only remaining eligible destinations bid after an interposed flight" {
+    var data: [1 + 2 * 16 + 1 + 2 + 3 * 6]f64 = @splat(0);
+    data[0] = -2;
+    data[1..23].* = .{
+        1, 0, 3, 2, 0, 9, 10, 0, 9, 9, 0,
+        1, 0, 3, 2, 0, 8, 10, 0, 8, 8, 1,
+    };
+    data[33..].* = .{
+        15,
+        2,
+        0,
+        100,
+        0,
+        0,
+        1,
+        1,
+        3,
+        0,
+        0,
+        0,
+        -1,
+        1,
+        1,
+        3,
+        0,
+        0,
+        0,
+        0,
+        1,
+    };
+    try std.testing.expect(auction(&data));
+    try std.testing.expectEqual(1, data[0]);
+    try std.testing.expectEqual(-1, data[2]);
+    try std.testing.expectEqual(0, data[13]);
+    data[0] = -2;
+    try std.testing.expect(!auction(data[0 .. data.len - 1]));
 }

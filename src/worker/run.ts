@@ -1,3 +1,4 @@
+import { displayPlant } from '../wasm/state'
 import { restoreIdentities } from '../sim/companyNames'
 import { beginMovements } from '../sim/movementHistory'
 import { larder } from '../sim/spoilage'
@@ -397,6 +398,7 @@ onmessage = (e: MessageEvent<Request>) => {
                   id,
                   {
                     ...b,
+                    plant: displayPlant(b.plant),
                     methodHistory: undefined,
                     demography: b.demography
                       ? { ...b.demography, hazards: undefined }
