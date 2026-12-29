@@ -1,5 +1,5 @@
 import { upkeepFactor } from './vintage'
-import { clamp, resources, YEAR } from './core'
+import { resources, YEAR } from './core'
 import {
   borrowForHomes,
   borrowForProject,
