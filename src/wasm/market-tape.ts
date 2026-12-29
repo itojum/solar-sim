@@ -1,8 +1,13 @@
 // Node-only recorder. Capture the actual stage-2 order book before each close.
 import { START_DAY, createWorld, intervene, step } from '../sim'
 import { productionAreas } from '../sim/baseIndex'
+import { domestic, capital, normal, products } from '../sim/products'
+import { shipyardLevel } from '../sim/industry'
+import { materialOrders } from '../sim/facilities'
+import { reconstructionOrder } from '../sim/postwar'
+import { basicDemand } from '../sim/planning'
 import { resources } from '../sim/core'
-import type { Base } from '../sim/types'
+import type { Base, World } from '../sim/types'
 import type { Save } from '../worker/types'
 import { createEngine, setEngine, type Region } from './engine'
 
@@ -18,6 +23,55 @@ function stock(b: Base) {
 }
 function difference(a: number[], b: number[]) {
   return a.map((x, i) => x - b[i])
+}
+
+export const orderCatalog = new Float64Array([
+  ...domestic,
+  ...capital,
+  ...normal,
+  ...products.map((p) => (p.spoilage > 0.01 ? 2 : p.hazard ? 3 : 4)),
+])
+
+function orderInput(w: World, b: Base, last: number[]) {
+  const p = b.plant!,
+    h = b.households,
+    f = w.factions[b.ownerId]
+  const farm = b.businesses?.[b.facilities[3]?.type]
+  const open = farm && farm.state !== '閉鎖' && !farm.arrears
+  const values = new Float64Array(106)
+  for (let i = 0; i < 40; i++) {
+    values[i] = b.supplyOrders?.[i] ?? 0
+    values[40 + i] = p.inquiries?.[i] ?? 0
+  }
+  values.set(
+    [
+      b.population,
+      b.visitors ?? 0,
+      b.industry ?? -1,
+      Number(!!b.unmanned),
+      Number(b.bodyId === 'earth'),
+      f.values.military,
+      Number(!!b.blockade),
+      shipyardLevel(b),
+      materialOrders(b) + reconstructionOrder(w, b),
+      p.warrant?.works ?? 0,
+      p.warrant?.arms ?? 0,
+      open ? farm.reserves : 0,
+      open ? (farm.payroll ?? 0) : 0,
+      open ? (farm.revenue ?? 0) : 0,
+      h?.essentials ?? 1,
+      h?.extra ?? 1,
+      h?.aspirations?.factor ?? 1,
+      h?.clothingOrder ?? -1,
+      h?.preparedOrder ?? -1,
+      h?.durableOrder ?? -1,
+      b.unmanned ? 0 : (b.cycles?.oxygenReturned ?? 0),
+      ...last,
+      b.kind !== 'city' && !b.unmanned ? basicDemand(b, 3, 0) / 30 : 0,
+    ],
+    80,
+  )
+  return values
 }
 
 function capture(area: Region, first: number, last: number, end: number) {
@@ -48,7 +102,21 @@ function capture(area: Region, first: number, last: number, end: number) {
     const offset = (column.byteOffset - start) / 8
     input.fill(0, offset, offset + 40)
   }
-  return { input, pairs }
+  // Skip generated inputs and output-only columns. Keep contiguous blocks
+  // so replay never scans individual cells to detect changes.
+  const d = area.demand,
+    p = area.production
+  const at = (row: Float64Array) => (row.byteOffset - start) / 8
+  const spans = [
+    [0, at(d.committed)],
+    [at(d.replacements), at(d.minimum)],
+    [at(area.costs.enabled), at(area.costs.total)],
+    [at(area.prices.base), at(area.prices.cost)],
+    [at(p.used), at(p.orders)],
+    [at(p.exports), at(p.available)],
+    [at(area.params), input.length],
+  ].map(([offset, end]) => ({ offset, values: input.subarray(offset, end) }))
+  return { input, pairs, spans }
 }
 
 export function record(
@@ -91,7 +159,12 @@ export function record(
   const monthly = engine.production
   const run = monthly.run
   let current = stock(b)
-  let frame: ReturnType<typeof capture> | undefined
+  type Frame = ReturnType<typeof capture> & {
+    drivers: Float64Array
+    check: Float64Array
+  }
+  let frame: Frame | undefined
+  let last: number[] = []
   let before: number[] = []
   let revenue = 0
   let made = Array<number>(40).fill(0),
@@ -104,15 +177,26 @@ export function record(
     const prior = i ? monthly.area(i - 1) : undefined
     const first = prior ? prior.dockStart + 4 * prior.params[8] : 0
     const tail = monthly.area(groups.length - 1).params
-    frame = capture(
+    const base = capture(
       area,
       first,
       area.dockStart + 4,
       tail.byteOffset + tail.byteLength,
     )
     before = difference([...area.production.stock], current)
+    const drivers = orderInput(w, b, last)
     run()
     const p = area.production
+    frame = {
+      ...base,
+      drivers,
+      check: new Float64Array([
+        ...p.orders,
+        ...area.demand.committed,
+        ...area.demand.estimate,
+        ...area.demand.target,
+      ]),
+    }
     current = [...p.stock]
     let amount = 0
     made = made.slice()
@@ -132,6 +216,10 @@ export function record(
       commands = 0
     for (let day = 1; day <= n; day++) {
       frame = undefined
+      if ((slot + day) % 30 === 0) {
+        const p = b.plant!
+        last = [p.target[27], p.target[28], p.made[27], p.made[28]]
+      }
       step(w)
       if (!b.plant || b.status === 'abandoned')
         throw Error('対象市場が廃止されました')
@@ -165,7 +253,7 @@ export function record(
           Number(accident),
           discovery ? b.reserves.food : -1,
         ],
-        frame: frame as ReturnType<typeof capture> | undefined,
+        frame: frame as Frame | undefined,
         expected: [
           ...current,
           ...made,

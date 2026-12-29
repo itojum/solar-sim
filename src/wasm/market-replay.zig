@@ -1,6 +1,7 @@
 // Offline single-market replay. No imports from the browser or host clock.
 const std = @import("std");
 const economy = @import("economy.zig");
+const orders = @import("market-orders.zig");
 const Column = [40]f64;
 const State = extern struct {
     stock: Column,
@@ -64,15 +65,33 @@ fn transfer(s: *State, delta: *const Column) bool {
     return true;
 }
 
-fn close(s: *State, count: usize) bool {
-    // The tape contains orders, capacity, prices and recipes, never inventory.
+var catalog: orders.Catalog = undefined;
+var drivers: orders.Input = undefined;
+var comparison: [4]Column = undefined;
+
+export fn orderCatalog() *orders.Catalog {
+    return &catalog;
+}
+export fn orderInput() *orders.Input {
+    return &drivers;
+}
+export fn orderBytes() usize {
+    return @sizeOf(orders.Input);
+}
+export fn orderCheck() *[4]Column {
+    return &comparison;
+}
+
+fn close(s: *State, count: usize, generate: bool) bool {
     var r = region;
     r.stock = s.stock;
+    if (generate and !orders.prepare(&r, pairs[0..count], &catalog, &drivers)) return false;
     // Dock allocations mutate the pairs. A rejected request must be retryable.
     var working: [1644]economy.Pair = undefined;
     @memcpy(working[0..count], pairs[0..count]);
     var cursor: usize = 0;
     if (!economy.close(&r, working[0..count], &cursor) or cursor != count) return false;
+    if (generate) comparison = .{ r.orders, r.demand.committed, r.demand.estimate, r.demand.target };
     s.stock = r.stock;
     var revenue: f64 = 0;
     for (5..40) |i| {
@@ -93,6 +112,12 @@ fn close(s: *State, count: usize) bool {
 // days committed in the low byte, plus flags for close (256) and command
 // (512). A negative return rejects the batch without publishing partial days.
 export fn advance(n: usize, count: usize) i32 {
+    return progress(n, count, false);
+}
+export fn advanceOrders(n: usize, count: usize) i32 {
+    return progress(n, count, true);
+}
+fn progress(n: usize, count: usize, generate: bool) i32 {
     if (n == 0 or n > days.len or count > pairs.len or !valid(state.slot) or state.slot >= 30 or @floor(state.slot) != state.slot) return -1;
     var next = state;
     for (days[0..n], 0..) |*day, i| {
@@ -100,7 +125,7 @@ export fn advance(n: usize, count: usize) i32 {
         next.elapsed += 1;
         next.slot += 1;
         if (next.slot == 30) {
-            if (!close(&next, count)) return -1;
+            if (!close(&next, count, generate)) return -1;
             next.slot = 0;
         }
         if (!transfer(&next, &day.after)) return -1;

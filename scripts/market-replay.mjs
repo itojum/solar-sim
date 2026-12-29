@@ -24,19 +24,23 @@ async function bundle() {
     rmSync(outDir, { recursive: true, force: true })
   }
 }
-const { start, record, samples } = await bundle()
+const { start, record, samples, orderCatalog } = await bundle()
 const source = readFileSync('src/wasm/economy.wasm')
 const compiled = new WebAssembly.Module(
   readFileSync('src/wasm/market-replay.wasm'),
 )
 assert.deepEqual(WebAssembly.Module.imports(compiled), [])
 
-function instance(state, packed = false) {
+function instance(state, mode = 'full') {
   const api = new WebAssembly.Instance(compiled).exports
   const view = (ptr, n) => new Float64Array(api.memory.buffer, ptr, n)
   assert.equal(api.stateBytes(), 127 * 8)
   assert.equal(api.dayBytes(), 83 * 8)
   assert.equal(state.length, 127)
+  const generated = mode === 'orders'
+  const drivers = view(api.orderInput(), api.orderBytes() / 8)
+  const orderCheck = view(api.orderCheck(), 160)
+  if (generated) view(api.orderCatalog(), orderCatalog.length).set(orderCatalog)
   const ledger = view(api.checkpoint(), 127)
   ledger.set(state)
   const daily = view(api.daily(), 30 * 83)
@@ -61,16 +65,30 @@ function instance(state, packed = false) {
       if (d.frame) {
         const { input, pairs } = d.frame
         assert.equal(input.length, conditions.length)
-        conditions.set(input)
+        if (generated) {
+          assert.equal(d.frame.drivers.length, drivers.length)
+          drivers.set(d.frame.drivers)
+          bytes += drivers.byteLength
+          for (const { offset, values } of d.frame.spans) {
+            conditions.set(values, offset)
+            bytes += values.byteLength
+          }
+        } else {
+          conditions.set(input)
+          bytes += input.byteLength
+        }
         materials.set(pairs)
-        bytes += input.byteLength + pairs.byteLength
+        bytes += pairs.byteLength
         count = pairs.length / 2
       }
     }
     return { count, bytes, dailyBytes: days.length * 83 * 8 }
   }
   return {
-    ...(packed ? packetWriter(api) : { prepare, advance: api.advance }),
+    ...(mode === 'delta'
+      ? packetWriter(api)
+      : { prepare, advance: generated ? api.advanceOrders : api.advance }),
+    orderCheck,
     display,
     closing,
     save: () => [...ledger],
@@ -89,10 +107,11 @@ function check(actual, expected) {
     )
   }
 }
-function replay(tape, limit, observe, restart = [], packed = false) {
-  let sim = instance(tape.initial, packed)
+function replay(tape, limit, observe, restart = [], mode = 'full') {
+  let sim = instance(tape.initial, mode)
   const history = []
   const stats = {
+    catalogBytes: mode === 'orders' ? orderCatalog.byteLength : 0,
     calls: 0,
     inputBytes: 0,
     dailyBytes: 0,
@@ -149,10 +168,25 @@ function replay(tape, limit, observe, restart = [], packed = false) {
         d.expected[125],
       ])
     }
+    if (d.frame && mode === 'orders') {
+      for (let j = 0; j < 160; j++) {
+        if (sim.orderCheck[j] !== d.frame.check[j])
+          assert.fail(
+            'day ' +
+              i +
+              ' order/commitment/estimate/target ' +
+              j +
+              ' Zig ' +
+              sim.orderCheck[j] +
+              ' TS ' +
+              d.frame.check[j],
+          )
+      }
+    }
     if (d.frame) history.push(sim.closing())
     if (limit === 1 || restart.includes(i)) check(sim.save(), d.expected)
     if (restart.includes(i))
-      sim = instance(JSON.parse(JSON.stringify(sim.save())), packed)
+      sim = instance(JSON.parse(JSON.stringify(sim.save())), mode)
   }
   return { result: { history, state: sim.save() }, stats }
 }
@@ -198,11 +232,22 @@ function test(tape) {
   const daily = replay(tape, 1, true)
   const fast = replay(tape, 30, false)
   const resumed = replay(tape, 30, true, [28, 29, 30, 59, 60])
-  const packed = replay(tape, 30, false, [], true)
-  assert.deepEqual(packed.result, daily.result)
-  assert.deepEqual(replay(tape, 1, true, [], true).result, daily.result)
+  const generated = replay(tape, 30, false, [], 'orders')
+  assert.deepEqual(generated.result, daily.result)
+  assert.deepEqual(replay(tape, 1, true, [], 'orders').result, daily.result)
   assert.deepEqual(
-    replay(tape, 30, true, [28, 29, 30, 59, 60], true).result,
+    replay(tape, 30, true, [28, 29, 30, 59, 60], 'orders').result,
+    daily.result,
+  )
+  assert.ok(
+    generated.stats.inputBytes + generated.stats.catalogBytes <
+      fast.stats.inputBytes,
+  )
+  const packed = replay(tape, 30, false, [], 'delta')
+  assert.deepEqual(packed.result, daily.result)
+  assert.deepEqual(replay(tape, 1, true, [], 'delta').result, daily.result)
+  assert.deepEqual(
+    replay(tape, 30, true, [28, 29, 30, 59, 60], 'delta').result,
     daily.result,
   )
   assert.equal(packed.stats.calls, fast.stats.calls)
@@ -214,7 +259,7 @@ function test(tape) {
     '→',
     packed.stats.inputBytes,
   )
-  const trial = instance(tape.initial, true)
+  const trial = instance(tape.initial, 'delta')
   const first = trial.prepare(tape.days.slice(0, 29))
   assert.equal(trial.advance(29, first.count, first.bytes / 8 - 1), -1)
   assert.equal(trial.advance(29, first.count, first.bytes / 8 + 1), -1)
@@ -262,8 +307,8 @@ function test(tape) {
 
 // Execute identical requests on fresh instances. Allocate and restore outside
 // timing. Include packet encoding and decoding, and exclude display and checks.
-function measure(tape, packed, expected) {
-  const runs = Array.from({ length: 64 }, () => instance(tape.initial, packed))
+function measure(tape, mode, expected) {
+  const runs = Array.from({ length: 64 }, () => instance(tape.initial, mode))
   let inputMs = 0,
     wasmMs = 0,
     inputBytes = 0
@@ -291,7 +336,7 @@ function measure(tape, packed, expected) {
   const cpu = process.cpuUsage(before)
   for (const sim of runs) assert.deepEqual(sim.save(), expected)
   return {
-    packed,
+    mode,
     bytes: inputBytes / runs.length,
     inputUs: (inputMs * 1000) / runs.length,
     wasmUs: (wasmMs * 1000) / runs.length,
@@ -302,21 +347,25 @@ function measure(tape, packed, expected) {
 function profile(tape) {
   const reference = replay(tape, 1, true)
   const dense = replay(tape, 30, false)
-  const packed = replay(tape, 30, false, [], true)
+  const packed = replay(tape, 30, false, [], 'delta')
   assert.deepEqual(packed.result, reference.result)
   assert.deepEqual(dense.result, reference.result)
+  const orders = replay(tape, 30, false, [], 'orders')
+  assert.deepEqual(orders.result, reference.result)
   const run = (mode) => measure(tape, mode, reference.result.state)
   const rounds = []
   for (let i = 0; i < 12; i++) {
-    const result = (i % 2 ? [true, false] : [false, true]).map(run)
+    const modes =
+      i % 2 ? ['orders', 'delta', 'full'] : ['full', 'delta', 'orders']
+    const result = Object.fromEntries(modes.map((mode) => [mode, run(mode)]))
     if (i < 2) continue
-    const [full, delta] = i % 2 ? result.reverse() : result
-    rounds.push({ full, delta })
+    rounds.push(result)
   }
   return {
     calls: dense.stats.calls,
     full: dense.stats,
     delta: packed.stats,
+    orders: orders.stats,
     rounds,
   }
 }
@@ -334,7 +383,7 @@ if (process.argv[2] === '--profile') {
       save.world.day,
       result.full.inputBytes,
       '→',
-      result.delta.inputBytes,
+      result.orders.inputBytes,
       'bytes',
     )
   }
@@ -349,7 +398,9 @@ if (process.argv[2] === '--profile') {
   const daily = replay(tape, 1, true)
   const batch = replay(tape, 30, false)
   const display = replay(tape, 30, true)
-  const packed = replay(tape, 30, true, [], true)
+  const generated = replay(tape, 30, true, [], 'orders')
+  assert.deepEqual(generated.result, daily.result)
+  const packed = replay(tape, 30, true, [], 'delta')
   assert.deepEqual(packed.result, daily.result)
   assert.deepEqual(batch.result, daily.result)
   assert.deepEqual(display.result, daily.result)
@@ -360,6 +411,7 @@ if (process.argv[2] === '--profile') {
       daily: daily.stats,
       batch: batch.stats,
       display: display.stats,
+      generated: generated.stats,
       packed: packed.stats,
     }),
   )
