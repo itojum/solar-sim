@@ -36,9 +36,13 @@ export function payload(g: Goods) {
   )
 }
 export function combine(a: Goods, b: Goods) {
-  const total = empty()
-  for (const r of resources) total[r] = a[r] + b[r]
-  return total
+  return {
+    water: a.water + b.water,
+    metal: a.metal + b.metal,
+    energy: a.energy + b.energy,
+    food: a.food + b.food,
+    fuel: a.fuel + b.fuel,
+  }
 }
 
 const radii: Record<string, number> = {
@@ -147,15 +151,17 @@ export function costForLeg(
 // Local freight cannot spend remote cargo. Check both sides of a reciprocal
 // purchase first so a partner's rejection cannot orphan the outbound load.
 export function canLoad(b: Base, cargo: Goods, cost: Goods, reserve = 0) {
-  return resources.every(
-    (r) =>
-      cargo[r] >= 0 &&
-      cost[r] >= 0 &&
-      b.stock[r] >=
-        cargo[r] +
-          cost[r] +
-          (r === 'metal' || r === 'fuel' ? reserve * b.reserves[r] : 0),
+  const stock = b.stock
+  return (
+    enough(stock.water, cargo.water, cost.water, 0) &&
+    enough(stock.metal, cargo.metal, cost.metal, reserve * b.reserves.metal) &&
+    enough(stock.energy, cargo.energy, cost.energy, 0) &&
+    enough(stock.food, cargo.food, cost.food, 0) &&
+    enough(stock.fuel, cargo.fuel, cost.fuel, reserve * b.reserves.fuel)
   )
+}
+function enough(stock: number, cargo: number, cost: number, reserve: number) {
+  return cargo >= 0 && cost >= 0 && stock >= cargo + cost + reserve
 }
 export function load(b: Base, cargo: Goods, cost: Goods) {
   for (const r of resources) b.stock[r] -= cargo[r] + cost[r]

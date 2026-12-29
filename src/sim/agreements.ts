@@ -76,7 +76,11 @@ export function lockDeposits(
 
 const term = 360
 export function agreement(w: World, from: Base, to: Base, item: number) {
-  const record = w.agreements?.[lineKey(from, to, item)]
+  return agreementForKey(w, lineKey(from, to, item))
+}
+
+export function agreementForKey(w: World, key: string) {
+  const record = w.agreements?.[key]
   return record && record.state !== '終了' ? record : undefined
 }
 

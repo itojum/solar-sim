@@ -14,6 +14,7 @@ import {
   collectSponsors,
   fareShares,
   payingGroups,
+  recruiters,
   sponsorable,
 } from './fareShares'
 import { combine, costForLeg } from './shipCosts'
@@ -186,6 +187,7 @@ function sail(
 ) {
   const g = w.factions[host.ownerId]
   const shares = fareShares(f, g)
+  let firms: ReturnType<typeof recruiters> | undefined
   let n = planned
   for (let cut = 0; cut < 4; cut++) {
     const v = voyage(w, f, b, x, host, route, n)
@@ -193,7 +195,8 @@ function sail(
     const { stores, quote, worn, fare } = v
     const own = fare * shares.self
     const payers = payingGroups(b, own / n)
-    const funded = sponsorable(f, host, g, fare, shares)
+    firms ??= recruiters(host)
+    const funded = sponsorable(f, host, g, fare, shares, firms)
     const most = Math.floor(Math.min(n * funded, wishing * payers.share))
     if (most < n) {
       // A smaller party pays a little more per head.
@@ -201,7 +204,7 @@ function sail(
       if (n < smallestParty) return
       continue
     }
-    collectSponsors(f, host, g, fare, shares)
+    collectSponsors(f, host, g, fare, shares, firms)
     const ship = launch(w, 'cargo', f, b, route, host.id, stores)
     ship.name = ship.name.replace('輸送船', '移住船')
     ship.purpose = '民間の移民航路'
@@ -279,13 +282,13 @@ export function emigrate(w: World, f: Faction, homes: Base[]) {
     : undefined
   for (const b of baseIndex(w).all) {
     if (b.bodyId === localBody) continue
-    if (b.kind === 'station' || !admits(w, f.id, b, 'migration')) continue
+    if (b.kind === 'station' || b.unmanned) continue
     const invitation = recruitment(w, b)
     const intake =
       yearlyIntake(w, b, invitation) -
       (b.demography?.trend[4] ?? 0) -
       (inbound[b.id] ?? 0)
-    if (intake < smallestParty) continue
+    if (intake < smallestParty || !admits(w, f.id, b, 'migration')) continue
     const housing = usableCapacity(b, w.factions[b.ownerId])
     hosts.push({
       b,
@@ -324,6 +327,10 @@ export function emigrate(w: World, f: Faction, homes: Base[]) {
     // No bookings change until all offers from this port are ranked.
     let lastBody: string | undefined
     let competing = 0
+    // Even with the maximum attraction and full access, some ports
+    // cannot fill one party. Competing bookings only reduce demand.
+    const maximum = b.population * (yearlyWish * Math.exp(2))
+    if (maximum < smallestParty) continue
     for (const h of hosts) {
       if (h.b.bodyId === b.bodyId || h.intake < smallestParty) continue
       const access =
