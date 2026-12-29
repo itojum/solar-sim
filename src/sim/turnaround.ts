@@ -1,3 +1,4 @@
+import { farmTrial } from './farmTrial'
 import { clearGoodsClaims, separateWorkout } from './servicePlots'
 import { financeRecovery } from './recovery'
 import { officeWork } from './businessOffice'
@@ -106,14 +107,18 @@ export function reviewBusiness(w: World, b: Base, name: string, x: Business) {
   }
   const merchantEntry = entry && name === '商社'
   const wage = x.wage || b.labor?.reference || 0
-  const offer =
-    merchantEntry && w.ground?.day === w.day
-      ? (w.ground.flows[b.id]?.entryMargin ?? 0)
-      : 0
+  const flow = merchantEntry && w.ground?.day === w.day
+    ? w.ground.flows[b.id] : undefined
+  const relief = flow?.reliefMargin ?? 0
+  const offer = flow?.entryMargin ?? 0
+  const trial = basic === 3 && (entry || !x.rate) ? farmTrial(b) : undefined
   const expected =
-    offer > 0
+    trial ??
+    (relief > 0 && b.damage >= 0.65
+      ? relief - wage - 0.015
+      : offer > 0
       ? Math.max(outlook(b, name, x), offer - wage - 0.015)
-      : outlook(b, name, x)
+      : outlook(b, name, x))
   const buffer = Math.max(
     x.payroll ?? 0,
     (x.capacity ?? 0) / 12,
@@ -129,7 +134,10 @@ export function reviewBusiness(w: World, b: Base, name: string, x: Business) {
     deficit -
     x.reserves
   const viable =
-    amount > 0 && expected * 36 >= amount && !b.blockade && b.damage < 0.65
+    amount > 0 &&
+    expected * 36 >= amount &&
+    !b.blockade &&
+    (b.damage < 0.65 || (trial ?? 0) > 0 || relief > 0)
   if (viable && !entry && x.turnaround && w.day - x.turnaround.day < 360) return
   const bid = viable && investor(b, amount, name)
   const funding =
@@ -171,6 +179,16 @@ export function reviewBusiness(w: World, b: Base, name: string, x: Business) {
       b.bodyId,
     )
   } else {
+    const contract = x.utility
+    if (
+      !entry &&
+      contract &&
+      contract.owner === b.ownerId &&
+      contract.day === w.day &&
+      contract.paid >= contract.request &&
+      !x.arrears
+    )
+      return
     if (entry || (x.losses < 9 && (x.delinquent ?? 0) < 24)) return
     if (yard && (b.shipOrders?.length || (b.buildUntil ?? 0) > w.day)) return
     if (x.customerFunds || x.merchantDue || x.advanced) return

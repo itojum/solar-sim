@@ -1,6 +1,7 @@
 import { reviewSupply } from './supplyReturn'
 import { bodies, clamp } from './core'
 import { installedTech } from './methods'
+import { recoveredShare } from './nutrients'
 import { basicRate } from './basicCatalog'
 import type { Base, Faction } from './types'
 
@@ -11,6 +12,7 @@ export type Cycles = {
   fuelSetup?: boolean
   reviewed?: boolean
   fertilizer: number
+  recoveredNutrients?: number
   waterRecovery: number
   oxygenRecovery: number
   oxygenUsed: number
@@ -76,6 +78,7 @@ export function planSupply(b: Base, f: Faction, closing = false) {
   c.oxygenRecovery = b.unmanned
     ? 0
     : [0, 0, 0, 0.3, 0.55, 0.75][water.life] * operable
+  c.recoveredNutrients = recoveredShare(b, agri.life)
   c.ice =
     !b.ring && b.kind === 'colony' && water.mining >= 2 && yieldFactors[0] > 0
   c.waterPower = c.ice ? 0.105 : 0.04
@@ -174,18 +177,19 @@ export function operateSupply(
   )
   const food = Math.max(0, b.normalFood + b.foodDelta)
   const reuse = Math.min(unallocated, householdWater) * c.waterRecovery
+  const farmPower = c.farmPower + 0.04 * (c.recoveredNutrients ?? 0)
   const power =
     reuse * 0.12 +
     c.extracted * c.waterPower +
-    food * c.farmPower +
+    food * farmPower +
     c.fuel * c.fuelPower
   const fraction = power ? Math.min(1, freePower / power) : 1
-  const fresh = food * c.farmWater + c.fuel * c.fuelWater
+  const fresh = food * (c.farmWater + 0.015 * (c.recoveredNutrients ?? 0)) + c.fuel * c.fuelWater
   const wet = fresh ? Math.min(fraction, freeWater / fresh) : fraction
   c.waterInput = fresh * wet
   c.powerInput =
     (reuse * 0.12 + c.extracted * c.waterPower) * fraction +
-    (food * c.farmPower + c.fuel * c.fuelPower) * wet
+    (food * farmPower + c.fuel * c.fuelPower) * wet
   c.recycled = reuse * fraction
   c.lostWater = c.extracted * (1 - fraction)
   c.lostFood = food * (1 - wet)

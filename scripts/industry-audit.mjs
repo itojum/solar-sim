@@ -15,6 +15,51 @@ const { output } = await build({
       name: 'record-transfers',
       enforce: 'pre',
       transform(code, id) {
+        const inject = (key, extra) => {
+          if (!code.includes(key))
+            throw Error('調査箇所を確認してください ' + key)
+          return code.replace(key, extra + key)
+        }
+        if (id.endsWith('/sim/ore.ts') && intervention === 'shared') {
+          const key = 'const sectors = 8'
+          if (!code.includes(key)) throw Error('鉱区を確認してください')
+          return code.replace(key, 'const sectors = 1')
+        }
+        if (id.endsWith('/sim/accounts.ts'))
+          return inject(
+            'const d = receipt(w)',
+            'if(item===1&&seller!==to.ownerId&&quantity>0)globalThis.metalSale(seller,quantity);',
+          )
+        if (id.endsWith('/sim/entry.ts'))
+          return inject(
+            'if (choice) return spinOff',
+            'globalThis.entry(b,minimum,choice);',
+          )
+        if (id.endsWith('/sim/emigration.ts'))
+          return inject(
+            'const willing = Math.min(wishing, h.intake)',
+            'globalThis.wish(b,h.b,wishing,h.intake,h.free,x.seats);',
+          )
+        if (id.endsWith('/sim/movementHistory.ts'))
+          return inject(
+            'const key = [',
+            'globalThis.land(m.mode,result,port,people,m.from);',
+          )
+        if (id.endsWith('/sim/companyGrowth.ts'))
+          return inject(
+            'install(b, x, cost, extension, service)',
+            'globalThis.branchBuild(b,name,cost);',
+          )
+        if (id.endsWith('/sim/capital.ts')) {
+          code = inject(
+            'a.depreciation += before - left',
+            'globalThis.worn(b,key,before-left);',
+          )
+          return inject(
+            'addEquipment(x, amount, increment, service)',
+            'globalThis.investment(b,x,amount);',
+          )
+        }
         if (!id.endsWith('/sim/labor.ts')) return
         const key = 'switches += moved'
         if (!code.includes(key)) throw Error('転職の記録箇所を確認してください')

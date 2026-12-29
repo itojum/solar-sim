@@ -1,3 +1,4 @@
+import { farmTrial } from './farmTrial'
 import { invalidateWorkplaces } from './workplaces'
 import { chargeHomes, materialBills, settleInvoices } from './invoices'
 import { recordSales, sellOutput } from './sales'
@@ -15,7 +16,15 @@ import type { Base, Business, Faction, World } from './types'
 function schedule(x: Business, infrastructure: boolean, opportunity: boolean) {
   const net = x.profit + (x.subsidy ?? 0)
   x.losses = net < 0 ? x.losses + 1 : 0
-  if (infrastructure) {
+  if (x.grant && x.grant.rate === 1 && !x.arrears) {
+    // Governments can order shifts but cannot conjure labour or feedstock.
+    const requirement = x.utility?.requirement ?? 0
+    if (x.grant.reason === '臨時公営' && requirement > 0) x.rate = 1
+    else if (x.grant.reason === '待機') x.rate = Math.max(x.rate, 0.2)
+    else
+      x.rate = Math.min(1, Math.max(x.rate + 0.15, x.utility?.minimumRate ?? 0))
+    x.reason = '期限付き公共サービス・' + x.grant.reason
+  } else if (infrastructure) {
     x.rate = 1
     x.reason = '共用インフラの維持'
   } else if (!x.rate) {
@@ -117,10 +126,12 @@ export function settleBasics(b: Base, f: Faction, updateSite = true) {
     const infrastructure = !basicItems(site.type).length
     settleGoods(b, site.type, x)
     const p = b.plant
+    const trial = j === 3 && !x.rate ? farmTrial(b) : undefined
     const opportunity =
-      !!p &&
-      p.target[j] > p.stock[j] &&
-      p.price[j] > (p.unitCost?.[j] ?? p.price[j]) * 1.1
+      (trial ?? 0) > 0 ||
+      (!!p &&
+        p.target[j] > p.stock[j] &&
+        p.price[j] > (p.unitCost?.[j] ?? p.price[j]) * 1.1)
     schedule(x, infrastructure, opportunity)
     if (before !== x.rate) changed = true
   }

@@ -1,3 +1,4 @@
+import { utilityBid, type SupplyReview } from './utilityService'
 import { YEAR, resources } from './core'
 import { factoryItems, lifeSupport } from './factories'
 import { basicItems } from './basicCatalog'
@@ -8,6 +9,7 @@ type Application = {
   shop: Business
   purpose: Purpose
   request: number
+  utility?: ReturnType<typeof utilityBid>
 }
 type Pool = {
   war: boolean
@@ -48,12 +50,33 @@ const strategic = new Set([
 ])
 // One claim per operating site. Overlapping mandates fund only the strongest
 // eligible claim, never several payments against the same loss.
-function apply(b: Base, f: Faction, name: string, slot: number, pool: Pool) {
+function apply(
+  b: Base,
+  f: Faction,
+  name: string,
+  slot: number,
+  pool: Pool,
+  supply: SupplyReview,
+) {
   const x = b.businesses?.[name]
   if (!x) return
   x.subsidy = 0
   x.grant = undefined
-  if (x.state === '閉鎖' || x.state === '休止' || !(x.profit < 0)) return
+  if (x.state === '閉鎖' || !(x.profit < 0)) return
+  if (slot === 0 || slot === 2 || slot === 3) {
+    const utility = utilityBid(supply, b, f, x, slot)
+    if (utility) {
+      pool.tiers[0].push({
+        base: b,
+        shop: x,
+        purpose: 'public',
+        request: utility.contract.request,
+        utility,
+      })
+      return
+    }
+  }
+  if (x.state === '休止') return
   const deficit = Math.max(0, -x.profit - 0.15 * x.reserves)
   if (!deficit) return
   const losses = x.losses + 1
@@ -153,6 +176,7 @@ function apply(b: Base, f: Faction, name: string, slot: number, pool: Pool) {
 // Priority by need; within each tier every site receives the same fraction
 // of its claim. Depleting the treasury cannot privilege the first base ID.
 export function allocateSubsidies(w: World, bases: Base[]) {
+  const supply: SupplyReview = { world: w }
   const groups: Record<string, Pool> = {}
   for (const b of bases) {
     b.subsidy = 0
@@ -173,9 +197,9 @@ export function allocateSubsidies(w: World, bases: Base[]) {
     for (let j = 0; j < b.facilities.length; j++) {
       const site = b.facilities[j]
       if (!site?.level) continue
-      apply(b, f, j === 5 ? '造船所' : site.type, j, pool)
+      apply(b, f, j === 5 ? '造船所' : site.type, j, pool, supply)
     }
-    for (const name of b.factories ?? []) apply(b, f, name, -1, pool)
+    for (const name of b.factories ?? []) apply(b, f, name, -1, pool, supply)
   }
   for (const id in groups) {
     const f = w.factions[id],
@@ -186,11 +210,49 @@ export function allocateSubsidies(w: World, bases: Base[]) {
       requested = 0
     for (const tier of pool.tiers) {
       let total = 0
-      for (const { request } of tier) total += request
+      let obligations = 0
+      for (const { request, utility } of tier) {
+        total += request
+        if (utility) obligations += request
+      }
+      const cashShare = obligations
+        ? (f.budget!.reserves * 0.01) / obligations
+        : 1
       requested += total
       const fraction = total > 0 ? Math.min(1, remaining / total) : 0
-      for (const { base, shop, purpose, request } of tier) {
-        shop.subsidy = Math.min(remaining, request * fraction)
+      // Unused cash-limited funding stays available to peers in this tier.
+      const general =
+        cashShare < fraction && total > obligations
+          ? Math.min(
+              1,
+              (remaining - cashShare * obligations) / (total - obligations),
+            )
+          : fraction
+      for (const { base, shop, purpose, request, utility } of tier) {
+        shop.subsidy = Math.min(
+          remaining,
+          request * (utility ? Math.min(cashShare, fraction) : general),
+        )
+        if (utility && shop.subsidy > 0) {
+          const { contract } = utility
+          contract.paid = shop.subsidy
+          shop.utility = contract
+          // Record only the share actually disbursed to each branch.
+          if (utility.branches)
+            for (const part of utility.branches)
+              part.shop.utility = {
+                ...contract,
+                request: request * part.weight,
+                paid: contract.paid * part.weight,
+                requirement: contract.requirement * part.weight,
+              }
+          shop.grant = {
+            reason: contract.kind,
+            rate: contract.paid / request,
+            request,
+            paid: contract.paid,
+          }
+        }
         allocations[purpose] = (allocations[purpose] ?? 0) + shop.subsidy
         base.subsidy = (base.subsidy ?? 0) + shop.subsidy
         remaining -= shop.subsidy

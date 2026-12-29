@@ -1,3 +1,4 @@
+import { aidRow, observeAid, tryAid } from './aidStudy'
 import { invalidateBases } from './baseIndex'
 import { axisKeys } from '../data/values'
 import { owned } from './technology'
@@ -24,6 +25,10 @@ export function updateBilateralTrade(w: World) {
     const a = w.factions[d.seller],
       b = w.factions[d.buyer]
     if (!a || !b || a.mergedInto || b.mergedInto) continue
+    if (w.aidStudy && b.parentId) {
+      const imports = aidRow(w.aidStudy, b.id).imports
+      imports[a.id] = (imports[a.id] ?? 0) + d.value
+    }
     const left = (a.bilateral ??= {}),
       right = (b.bilateral ??= {})
     left[b.id] = (left[b.id] ?? 0) + d.value
@@ -297,6 +302,7 @@ export function changeSovereignty(
   let text = ''
   if (kind === 'liberate') {
     if (a.overlordId !== b.id) return false
+    if (w.aidStudy && a.parentId) aidRow(w.aidStudy, a.id).regained++
     a.overlordId = undefined
     a.subjectSince = undefined
     text = b.name + 'の属国だった' + a.name + 'が主権を回復'
@@ -321,6 +327,8 @@ export function changeSovereignty(
         evaluation.acceptance +
         '点）'
     } else {
+      if (w.aidStudy && a.parentId && source !== 'player')
+        aidRow(w.aidStudy, a.id)[forced ? 'forced' : 'voluntary']++
       a.overlordId = b.id
       a.subjectSince = w.day
       w.relations[key] = forced ? 12 : Math.max(65, evaluation.trust)
@@ -408,6 +416,7 @@ export function dissolveStates(w: World) {
 }
 
 export function reviewSovereignty(w: World) {
+  if (w.aidStudy) observeAid(w, w.aidStudy)
   if ((w.day - START_DAY) % 360) return
   const countries = Object.values(w.factions)
   for (const a of countries) {
@@ -458,6 +467,9 @@ export function reviewSovereignty(w: World) {
         partner = id
       }
     }
-    if (partner) changeSovereignty(w, 'vassalize', a.id, partner, 'ai')
+    if (partner) {
+      if (!tryAid(w, a, partner, best))
+        changeSovereignty(w, 'vassalize', a.id, partner, 'ai')
+    } else if (w.aidStudy && a.parentId) aidRow(w.aidStudy, a.id).noChange++
   }
 }

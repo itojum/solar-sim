@@ -1,3 +1,4 @@
+import { observeLocal } from './autonomyStudy'
 import { worldLedgers } from './shapes'
 import { withWorkplaces } from './workplaces'
 import { closeActivityPlots } from './activityPlots'
@@ -69,6 +70,7 @@ import { exchange } from './trade'
 import { conflicts, diplomacy, generations, secede } from './politics'
 import { reviewFrontier } from './frontier'
 import { institutions } from './institutions'
+import { reviewSalvage } from './salvage'
 export * from './types'
 export { stats } from './economy'
 export { intervene } from './commands'
@@ -248,6 +250,7 @@ function closeMonth(w: World, cycle: number) {
     updateBilateralTrade(w)
     closeAccounts(w)
   })
+  reviewSalvage(w)
   closeBudget(w)
   auditBudgets(w)
   creditMonth(w)
@@ -263,7 +266,10 @@ function closeMonth(w: World, cycle: number) {
   migrate(w)
   serveStations(w)
   planColonies(w)
-  for (const b of baseIndex(w).all) demographicMonth(b)
+  for (const b of baseIndex(w).all) {
+    if (w.autonomyStudy) observeLocal(w.autonomyStudy, b)
+    demographicMonth(b)
+  }
   observeEconomy(w)
   reviewPolicies(w)
   conflicts(w)

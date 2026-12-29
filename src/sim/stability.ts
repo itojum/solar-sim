@@ -1,3 +1,4 @@
+import { withdrawal } from './returnStudy'
 import { foodCover } from './spoilage'
 import { localTech } from './localTech'
 import type { Base, ColonyStatus, World } from './types'
@@ -243,8 +244,11 @@ export function abandon(w: World, b: Base, reason: string, evacuated = 0) {
   }
   b.estate = {
     owner: b.ownerId,
+    day: w.day,
     stores: { ...b.stock },
+    levels: b.facilities.map((x) => x.level),
   }
+  if (w.returnStudy) withdrawal(w, b, w.returnStudy)
   b.abandonedAt = w.day
   b.status = 'abandoned'
   b.methodHistory = undefined

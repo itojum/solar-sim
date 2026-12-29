@@ -1,9 +1,17 @@
+import { nutrientItem, seedCargo } from './nutrients'
+import { landingStores } from './landingStores'
+import { reopening } from './reopening'
+import { region } from './returnStudy'
 import { canBuild } from './shipyard'
 import { pantry } from './spoilage'
 import { localTech } from './localTech'
 import { outline } from './economy'
 import { jobUnits } from './building'
-import { monthlyRepairBill, nextInvestment } from './facilities'
+import {
+  monthlyMaintenance,
+  monthlyRepairBill,
+  nextInvestment,
+} from './facilities'
 import { basicServices } from './stability'
 import { reactorCore, usesRods } from './grid'
 import { colonyYard, commission } from './missionYard'
@@ -66,6 +74,7 @@ export function fundExpedition(
   passengers: number,
   ringMass = 0,
   destination?: Base,
+  minDays = 360,
 ) {
   const booking = colonyYard(w, origin, f)
   if (!booking || route.depart < booking.ready) return null
@@ -79,81 +88,154 @@ export function fundExpedition(
   if (outlook && !outlook.viable) return null
   const core = outlook?.core || undefined
   const kit = settlerKit(passengers) + (outlook?.works ?? 0)
-  // Supply a damaged site through the seven reviews before evacuation.
-  // Buy and carry the parts even when the town cannot yet produce them.
+  const plan =
+    destination?.status === 'abandoned' &&
+    !robotic &&
+    !destination.ring &&
+    !w.returnStudy
+      ? reopening(destination, f, route.arrive - w.day, passengers)
+      : undefined
+  if (plan) minDays = Math.max(minDays, plan.minDays)
   const repairCargo =
-    destination && destination.damage >= 0.62
+    plan?.material ??
+    (destination && destination.damage >= 0.62
       ? 7 * monthlyRepairBill(destination, f)
-      : 0
+      : 0)
   const equipment: [number, number][] = [[material, kit + repairCargo]]
   if (core) equipment.push([rods, core])
-  const freight = equipment.reduce((n, [i, x]) => n + x * products[i].mass, 0)
+  let nutrientCargo = seedCargo(origin, passengers)
+  if (nutrientCargo) equipment.push([nutrientItem, nutrientCargo])
+
+  const flight = route.arrive - route.depart
+  const preview =
+    (!destination || plan) && !robotic && !ringMass && flight > 360
+      ? outline(
+          w,
+          f,
+          'colony',
+          route.to,
+          '',
+          passengers,
+          flight,
+          undefined,
+          localTech(origin, f),
+        ).b
+      : undefined
+  const tanks = destination?.reserves ?? preview?.reserves
+  const estimate = (quantity: number) =>
+    preview &&
+    landingStores(
+      preview,
+      flight,
+      quantity,
+      monthlyMaintenance(preview, f),
+      plan ? 30 * plan.months : 0,
+    )
+  const required = estimate(0)
+  const provisioned = nutrientCargo ? estimate(nutrientCargo) : required
   for (const days of [840, 600, 360]) {
+    if (days < minDays) break
     const cargo = empty()
     for (const r of resources)
       cargo[r] =
         days * (robotic ? miningDemand[r] : units * data.resources[r].demand)
-    const quote = (yard: Base) =>
-      costForLeg(f, route, 'colony', {
-        cargo,
-        payloadMass: payload(cargo) + freight,
-        passengers,
-        port: origin,
-        yard,
-        orbit: !!origin.ring || origin.kind === 'station',
-        hullMass: ringMass ? ringMass + 480 + passengers : undefined,
-      })
-    let cost = quote(yard)
-    // A standard hull can fit where the actual mission cannot. Requote
-    // once, with each yard's own assembly efficiency, before spending.
-    if (!retried && !canBuild(yard, cost.metal)) {
-      retried = true
-      const next = colonyYard(w, origin, f, {
-        skip: yard,
-        latest: route.depart,
-        mass: (y) => quote(y).metal,
-      })
-      if (next) {
-        yard = next.yard
-        ready = next.ready
-        cost = quote(yard)
+    if (plan)
+      for (const r of resources) cargo[r] += plan.months * plan.upkeep[r]
+    // Keep the longest provisions possible. If the extra load cannot
+    // be financed or launched, retender without it before cutting food.
+    for (;;) {
+      const floor = nutrientCargo ? provisioned : required
+      if (floor && tanks) {
+        // Food over the fresh store limit is preserved on landing. Other
+        // supplies cannot exceed the port's actual tank capacity.
+        if (
+          floor.energy > tanks.energy ||
+          floor.water > tanks.water ||
+          floor.fuel > tanks.fuel
+        ) {
+          if (!nutrientCargo) return null
+          nutrientCargo = 0
+          equipment.pop()
+          continue
+        }
+        for (const r of resources)
+          cargo[r] = Math.max(
+            days * units * data.resources[r].demand +
+              (plan ? plan.months * plan.upkeep[r] : 0),
+            floor[r],
+          )
       }
-    }
-    const total = combine(cargo, cost)
-    // A smaller country can finance a mission, but must not spend the
-    // origin's own life support or the last materials needed for repairs.
-    if (
-      origin.kind === 'colony' &&
-      resources.some(
-        (r) =>
-          origin.stock[r] + (r === 'food' ? pantry(origin) : 0) - total[r] <
-          origin.reserves[r] * (r === 'metal' || r === 'fuel' ? 0.15 : 0.25),
+      const freight = equipment.reduce(
+        (n, [i, x]) => n + x * products[i].mass,
+        0,
       )
-    )
-      continue
-    if (
-      !commission(yard, cost.metal, ready, () =>
-        buyExpedition(
-          w,
-          f.id,
-          total,
-          cost.metal,
-          missionPrice(yard, cost.metal),
-          equipment,
-          origin,
+      const quote = (yard: Base) =>
+        costForLeg(f, route, 'colony', {
+          cargo,
+          payloadMass: payload(cargo) + freight,
+          passengers,
+          port: origin,
           yard,
-        ),
-      )
-    )
-      continue
-    return {
-      ready,
-      cargo,
-      cost,
-      kit,
-      repairCargo,
-      core,
-      colonyChance: successProbability(f, origin, route, days),
+          orbit: !!origin.ring || origin.kind === 'station',
+          hullMass: ringMass ? ringMass + 480 + passengers : undefined,
+        })
+      let cost = quote(yard)
+      // A standard hull can fit where the actual mission cannot. Requote
+      // once, with each yard's own assembly efficiency, before spending.
+      if (!retried && !canBuild(yard, cost.metal)) {
+        retried = true
+        const next = colonyYard(w, origin, f, {
+          skip: yard,
+          latest: route.depart,
+          mass: (y) => quote(y).metal,
+        })
+        if (next) {
+          yard = next.yard
+          ready = next.ready
+          cost = quote(yard)
+        }
+      }
+      const total = combine(cargo, cost)
+      // A smaller country can finance a mission, but must not spend the
+      // origin's own life support or the last materials needed for repairs.
+      const unsafe =
+        origin.kind === 'colony' &&
+        resources.some(
+          (r) =>
+            origin.stock[r] + (r === 'food' ? pantry(origin) : 0) - total[r] <
+            origin.reserves[r] * (r === 'metal' || r === 'fuel' ? 0.15 : 0.25),
+        )
+      if (
+        unsafe ||
+        !commission(yard, cost.metal, ready, () =>
+          buyExpedition(
+            w,
+            f.id,
+            total,
+            cost.metal,
+            missionPrice(yard, cost.metal),
+            equipment,
+            origin,
+            yard,
+          ),
+        )
+      ) {
+        if (!nutrientCargo) break
+        equipment.pop()
+        nutrientCargo = 0
+        retried = false
+        continue
+      }
+      return {
+        ready,
+        cargo,
+        cost,
+        kit,
+        repairCargo,
+        nutrientCargo,
+        core,
+        colonyChance: successProbability(f, origin, route, days),
+      }
     }
   }
   return null
@@ -202,6 +284,11 @@ const hazards: Record<string, { risk: number; reason: string }> = {
 export function landingFailed(w: World, s: Ship, route: Route) {
   // Flights in pre-risk saves have already been funded under the old rules.
   if (s.colonyChance === undefined || roll(w) < s.colonyChance) return false
+  if (w.returnStudy && !s.unmanned && !s.ring) {
+    const stats = region(w.returnStudy, s.ownerId, route.to)
+    stats.failed++
+    stats.lost += s.passengers
+  }
   const foodDays =
     s.passengers > 0
       ? (s.cargo.food * 1000) / (s.passengers * data.resources.food.demand)

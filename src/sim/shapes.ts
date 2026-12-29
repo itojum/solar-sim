@@ -260,6 +260,7 @@ export function layOutBase(x: Base): Base {
     criticalMonths: x.criticalMonths,
     abandonedAt: x.abandonedAt,
     evacuationBoardings: x.evacuationBoardings,
+    salvageable: x.salvageable,
     estate: x.estate,
     lastAbandonment: x.lastAbandonment,
     secureMonths: x.secureMonths,
@@ -381,6 +382,7 @@ export function layOutPlant(x: Plant): Plant {
 // Skip the per-field reads for this common case, keeping the same layout.
 export function layOutBusiness(x?: Business): Business {
   const full: Full<Business> = {
+    utility: x?.utility,
     serviceOffer: NaN,
     clientCost: x?.clientCost,
     serviceCoverage: x?.serviceCoverage,
@@ -553,6 +555,10 @@ function relay<T extends object>(
     book[name] = Object.assign(lay(book[name]), book[name])
 }
 export const worldLedgers = {
+  utilityControl: undefined,
+  aidStudy: undefined,
+  autonomyStudy: undefined,
+  returnStudy: undefined,
   markets: undefined,
   tradeRecord: undefined,
   cpiBase: undefined,
@@ -562,6 +568,7 @@ export const worldLedgers = {
   accountsDay: undefined,
   bodyAccounts: undefined,
   freightHistory: undefined,
+  oreDistricts: undefined,
   ground: undefined,
   chain: undefined,
   unposted: undefined,

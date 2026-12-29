@@ -1,3 +1,4 @@
+import { mines } from './mine-study'
 import { step, resources } from '../src/sim/index'
 import { layOutWorld } from '../src/sim/shapes'
 import { upgradeResearchSave } from '../src/sim/researchSave'
@@ -23,10 +24,16 @@ function shares(b: Base) {
 }
 export function audit(save: Save, days: number, intervention: string) {
   const w = save.world
+  const exportsBySeller: Record<string, number> = {}
+  Object.assign(globalThis, {
+    metalSale: (s: string, n: number) =>
+      (exportsBySeller[s] = (exportsBySeller[s] ?? 0) + n),
+  })
   layOutWorld(w)
   upgradeResearchSave(w, save.version)
   const city = Object.values(w.bases).find((b) => b.name === 'ニューデリー')!
   if (!city) throw Error('ニューデリーが必要です')
+  const survey = mines(w, city.ownerId)
   const cities = Object.values(w.bases).filter(
     (b) => b.bodyId === 'earth' && !b.ring && b.kind === 'city',
   )
@@ -76,14 +83,20 @@ export function audit(save: Save, days: number, intervention: string) {
     0,
   )
   const months = []
-  if (intervention === 'metal') {
+  if (intervention === 'metalPrice') {
+    for (const b of Object.values(w.bases))
+      if (b.plant && ['moon', 'mars'].includes(b.bodyId)) b.plant.price[1] *= 2
+  } else if (intervention === 'metal') {
     city.stock.metal = city.plant!.stock[1] = 0
     refresh(city, w.factions[city.ownerId])
-  } else if (!['base', 'noSwitch', 'noTraining'].includes(intervention))
+  } else if (
+    !['base', 'shared', 'noSwitch', 'noTraining'].includes(intervention)
+  )
     throw Error('未知の試験')
   for (let d = 0; d < days; d++) {
     step(w)
     if (w.accountsDay !== w.day) continue
+    survey.capture()
     for (const b of cities) {
       const last = b.demography?.recent.at(-1)
       if (last) {
@@ -139,6 +152,8 @@ export function audit(save: Save, days: number, intervention: string) {
       cpi = consumerIndex(b)
     months.push({
       day: w.day,
+      earthMetal: cities.reduce((sum, b) => sum + (b.plant?.made[1] ?? 0), 0),
+      digging: p.digging?.[1],
       graduates: b.occupations?.graduates,
       items: resources.map((r, i) => {
         const name = b.facilities[i].type,
@@ -216,6 +231,8 @@ export function audit(save: Save, days: number, intervention: string) {
   })
   return {
     rows,
+    survey,
+    exportsBySeller,
     commerce: [opening.commerce, closing.commerce],
     population,
     months,

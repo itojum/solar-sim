@@ -110,6 +110,7 @@ export type RecoveryShare = {
   amount: number
 }
 export type Business = {
+  utility?: import('./utilityService').UtilityContract
   // Agreed full-shift rate retained across temporary service work sharing.
   serviceOffer?: number
   clientCost?: number
@@ -357,7 +358,8 @@ export type Base = {
   criticalMonths?: number
   abandonedAt?: number
   evacuationBoardings?: number
-  estate?: { owner: string; stores: Goods }
+  salvageable?: number[]
+  estate?: import('./salvage').Estate
   lastAbandonment?: {
     day: number
     reason: string
@@ -412,6 +414,7 @@ export type Ship = {
   kit?: number
   // Rods for the reactor of a robotic mine
   core?: number
+  nutrientCargo?: number
   repairCargo?: number
   cover?: { base: string; limit: number; premium: number }
   ring?: import('./frontier').Ring
@@ -427,8 +430,10 @@ export type Ship = {
   agreement?: { key: string; start: number; quantity: number }
   diverted?: boolean
   repatriated?: Contract
+  salvage?: import('./salvage').Salvage
   delivery?: import('./shipyard').HullDelivery
   readyDay?: number
+  aidRecipient?: string
   reliefBasis?: { value: number; freight: number }[]
   freighter?: Freighter
   freightCr?: number
@@ -545,6 +550,10 @@ export type Command = {
 }
 export type TradeTotal = { count: number; amount: number; last: number }
 export type World = {
+  utilityControl?: boolean
+  aidStudy?: import('./aidStudy').AidStudy
+  autonomyStudy?: import('./autonomyStudy').AutonomyStudy
+  returnStudy?: import('./returnStudy').ReturnStudy
   orbitalDepots?: Record<string, import('./orbitalDepot').OrbitalDepot>
   external?: import('./externalCredit').ExternalCredit
   resale?: import('./resale').ResaleBook
@@ -598,6 +607,8 @@ export type World = {
   pantries?: boolean
   // Output of each mined product since mining began, by body, in game units.
   extraction?: Record<string, number[]>
+  // Initial body-wide estimate and cumulative output for each worked district.
+  oreDistricts?: Record<string, { initial: number[]; local: Record<number, number[]> }>
   basePrices?: number[]
   serviceBasePrices?: number[]
   // Price basis and running totals of the chain-linked real GDP

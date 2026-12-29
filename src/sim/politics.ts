@@ -60,11 +60,14 @@ export function secede(w: World, b: Base, f: Faction) {
   const last = b.independence
   if (last?.owner === f.id && w.day - last.day < 30) return
   const months = supportMonths(w, b) + 1
+  const local = w.autonomyStudy?.sites[b.id]
+  if (months === 1 && local) local.campaigns++
   if (months < reviewsRequired) {
     b.independence = { owner: f.id, day: w.day, months }
     return
   }
   b.independence = undefined
+  if (local) local.secessions++
   const child = newFaction(w, rebelName(w, b), b.id, rebelColor(w), f)
   inheritKnowledge(child, b, f)
   w.relations[relationKey(child.id, f.id)] = -90
