@@ -6,6 +6,15 @@ import { receiveCost } from './costing'
 import { substrateGrade } from './substrate'
 export { glassSubstrate, substrateGrade } from './substrate'
 
+export function resinRisk(p: Plant) {
+  // Price in storage is landed. Add a lead-time premium only to the
+  // shortage expected before the next ordinary resin delivery.
+  const lead = Math.max(1, Math.min(12, (p.resinDays ?? 30) / 30))
+  const need = Math.max(p.target[18], (p.useTrend?.[18] ?? 0) * lead)
+  const risk = need > 0 ? Math.max(0, 1 - p.stock[18] / need) : 0
+  return 1 + risk * lead
+}
+
 export function chooseSubstrate(
   p: Plant,
   navigation: number,
@@ -13,16 +22,12 @@ export function chooseSubstrate(
   glass: [number, number][],
 ) {
   if (navigation < 3 || !(p.stock[17] > 0)) return false
-  // Price in storage is landed. Add a lead-time premium only to the
-  // shortage expected before the next ordinary resin delivery.
-  const lead = Math.max(1, Math.min(12, (p.resinDays ?? 30) / 30))
-  const need = Math.max(p.target[18], (p.useTrend?.[18] ?? 0) * lead)
-  const risk = need > 0 ? Math.max(0, 1 - p.stock[18] / need) : 0
+  const premium = resinRisk(p)
   function cost(recipe: [number, number][]) {
     let bill = 0
     for (const [i, n] of recipe) {
       const price = p.price[i]
-      bill += n * price * (i === 18 ? 1 + risk * lead : 1)
+      bill += n * price * (i === 18 ? premium : 1)
     }
     return bill
   }

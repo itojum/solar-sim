@@ -34,12 +34,13 @@ export function invalidateWorkplaces(books: Books) {
 // enumeration order. Between closings, even a same-size swap is possible.
 const previousRows = new WeakMap<Books, Workplace[]>()
 function matches(books: Books, rows: Workplace[]) {
-  let i = 0
-  for (const name in books) {
-    const row = rows[i++]
-    if (!row || row.name !== name || row.shop !== books[name]) return false
+  const names = Object.keys(books)
+  if (names.length !== rows.length) return false
+  for (let i = 0; i < names.length; i++) {
+    const row = rows[i]
+    if (row.name !== names[i] || row.shop !== books[row.name]) return false
   }
-  return i === rows.length
+  return true
 }
 
 const empty: readonly Workplace[] = []
