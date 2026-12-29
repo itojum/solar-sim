@@ -1,3 +1,4 @@
+import { YEAR } from './core'
 import { baseRent, housingOutput } from './housing'
 import { infrastructurePrice } from './infrastructure'
 import { services } from './services'
@@ -77,7 +78,16 @@ export function realPrices(w: World) {
   }
 }
 
-export function recordVolumes(w: World, b: Base, index = consumerIndex(b)) {
+// Post production at current and linked prices while the quantities are
+// in hand. The caller adds real services after housing to preserve rounding.
+export function recordVolumes(
+  w: World,
+  b: Base,
+  index = consumerIndex(b),
+  prices?: ReturnType<typeof realPrices>,
+) {
+  const account = b.accounts
+  const annual = YEAR / 30
   const c = chainOf(w),
     p = b.plant!
   const add = (i: number, volume: number, value: number) => {
@@ -85,27 +95,43 @@ export function recordVolumes(w: World, b: Base, index = consumerIndex(b)) {
     c.value[i] += value
   }
   for (let i = 0; i < goods; i++) {
-    if (p.made[i] === 0 && p.inputs[i] === 0) continue
-    add(i, p.made[i] * (p.outputGrade?.[i] ?? 1), p.made[i] * p.price[i])
-    add(
-      goods + i,
-      p.inputs[i] * (p.inputGrade?.[i] ?? 1),
-      p.inputs[i] * p.price[i],
-    )
+    const made = p.made[i],
+      used = p.inputs[i]
+    if (made === 0 && used === 0) continue
+    const output = made * (p.outputGrade?.[i] ?? 1)
+    const input = used * (p.inputGrade?.[i] ?? 1)
+    const value = made * p.price[i]
+    const cost = used * p.price[i]
+    add(i, output, value)
+    add(goods + i, input, cost)
+    if (account && prices) {
+      account.real +=
+        (output * prices.output[i] - input * prices.input[i]) * annual
+      account.gross += value * annual
+      account.intermediate += cost * annual
+    }
   }
+  let volume = 0
   if (b.serviceMarket)
     for (let i = 0; i < services.length; i++) {
       const m = b.serviceMarket[services[i]]
+      const served = (m.served - m.remoteIn + m.remoteOut) * (m.quality ?? 1)
+      const buyers = m.clients
       add(
         service + i,
-        (m.served - m.remoteIn + m.remoteOut) * (m.quality ?? 1) +
-          (m.clients?.supplied ?? 0) -
-          (m.clients?.received ?? 0),
+        served + (buyers?.supplied ?? 0) - (buyers?.received ?? 0),
         (m.served - m.remoteIn) * m.price +
           m.remoteIncome +
-          (m.clients?.sales ?? 0) -
-          (m.clients?.bought ?? 0),
+          (buyers?.sales ?? 0) -
+          (buyers?.bought ?? 0),
       )
+      if (account && prices) {
+        if (buyers)
+          volume += (buyers.supplied - buyers.received) * prices.service[i]
+        volume += served * prices.service[i]
+        account.exports += (m.exports ?? 0) * annual
+        account.imports += (m.imports ?? 0) * annual
+      }
     }
   // Private slots are intermediate purchases at the same local price.
   if (b.housing) add(housing, b.housing.units, housingOutput(b))
@@ -113,6 +139,7 @@ export function recordVolumes(w: World, b: Base, index = consumerIndex(b)) {
   if (x) add(infrastructure, x.publicUnits, x.publicCost)
   const spent = b.academy?.spent ?? 0
   add(research, (spent * 100) / (index || 100), spent)
+  return volume + ((prices?.research ?? 1) * spent * 100) / (index || 100)
 }
 
 // After twelve closings, move to the average prices of the year just ended.

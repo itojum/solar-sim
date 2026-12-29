@@ -1,4 +1,4 @@
-import { baseIndex } from './baseIndex'
+import { baseIndex, regionKey } from './baseIndex'
 import { marketAccess } from './tradeAccess'
 import { canExport } from './stability'
 import { empty, resources } from './core'
@@ -46,20 +46,27 @@ function draws(
   const rescue = origin.status === 'evacuating'
   const depots: Base[] = []
   const available = empty()
-  for (const b of baseIndex(w).byOwner.get(id) ?? []) {
-    if (
-      b.blockade ||
-      (!rescue &&
-        (b.bodyId !== origin.bodyId ||
-          (b !== origin && (b.ring || origin.ring))))
-    )
+  const index = baseIndex(w)
+  const sites = rescue
+    ? index.byOwner.get(id)
+    : index.byRegion.get(regionKey(id, origin.bodyId))
+  for (const b of sites ?? []) {
+    if (b.blockade || (!rescue && b !== origin && (b.ring || origin.ring)))
       continue
     if (b.kind === 'colony' && !canExport(w, b) && !(rescue && b === origin))
       continue
     if (b === origin) depots.unshift(b)
     else depots.push(b)
     const protect = diversion || (rescue && b !== origin)
-    for (const r of resources) available[r] += stockFor(b, r, protect)
+    if (protect) {
+      for (const r of resources) available[r] += stockFor(b, r, true)
+    } else {
+      available.water += b.stock.water
+      available.metal += b.stock.metal
+      available.energy += b.stock.energy
+      available.food += b.stock.food
+      available.fuel += b.stock.fuel
+    }
     // Meals on board may as well come from preserved food.
     available.food += mealsFor(b, protect)
   }

@@ -153,10 +153,10 @@ export function reserveClients(
       shop: x,
       name,
       need,
-      data: 0,
-      research: 0,
-      finance: 0,
-      office: 0,
+      data: NaN,
+      research: NaN,
+      finance: NaN,
+      office: NaN,
     })
     t.shop = x
     t.name = name
