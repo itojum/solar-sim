@@ -30,7 +30,7 @@ import { groundMarket } from './ground'
 import { baseIndex } from './baseIndex'
 import { reviewNow } from './rotation'
 import { shortlist } from './shortlist'
-import { payer, shipIds } from './shipIds'
+import { payer, shipGroups, shipIds } from './shipIds'
 import { planFleets } from './fleetPlan'
 import {
   releasePurchase,
@@ -44,6 +44,7 @@ import { localFaction } from './localTech'
 import { engineLimit, hold, fillDepot, onboard } from './depot'
 import {
   agreement,
+  agreementForKey,
   agreedPrice,
   placeOrder,
   acceptOrder,
@@ -411,8 +412,6 @@ function clearMarket(
   >()
   const send = (offer: Offer, line?: SupplyLine, sailing = false) => {
     const { from, to, item } = offer
-    if (!importRoom(w, to) && !agreement(w, from, to, item)?.deposit)
-      return false
     const route = routeKey(from, to)
     if (stranded(from) && !loading.has(route)) return false
     const key = lineKey(from, to, item)
@@ -425,6 +424,8 @@ function clearMarket(
         (available(from) <= 0 || available(to) <= 0))
     )
       return false
+    const terms = agreementForKey(w, key)
+    if (!importRoom(w, to) && !terms?.deposit) return false
     // The short-haul comparison has stricter price and arrival conditions.
     // Only a booking there rules out a later ordinary export.
     if (offer.maxLanded === undefined) attempted.add(key)
@@ -441,7 +442,6 @@ function clearMarket(
       if (from.ownerId === to.ownerId) budget -= offer.quantity * ceiling
       if (!(offer.quantity > 0)) return false
     }
-    const terms = agreement(w, from, to, item)
     const prior = terms?.deposit ?? 0
     const firstPass = !offer.convoy?.next
     const result =
@@ -661,7 +661,7 @@ function clearMarket(
       )
         continue
       const key = lineKey(from, to, i)
-      if (w.lines?.[key] || attempted.has(key) || agreement(w, from, to, i))
+      if (w.lines?.[key] || attempted.has(key) || agreementForKey(w, key))
         continue
       let due = quote.surveyed.get(to)
       if (due === undefined) {
@@ -957,80 +957,86 @@ function clearMarket(
         if (!send(offer, line, true) && line) defer(w, line)
     } else for (const { line } of cargoes) if (line) postpone(w, line)
   }
-  // Full ports disappeared from the seller and buyer lists before ranking.
-  // Reuse only actual departures, including those opened by waiting cargo.
-  // Loading also indexes recent ships by origin alone, so skip those entries.
-  for (const [key, ships] of loading) {
-    const first = ships[0]
-    if (key === first.originId || !first.targetId || !first.originId) continue
-    const to = w.bases[first.targetId]
-    const wait = to?.plant?.dockWait
-    if (!to || !open(to)) continue
-    const from = w.bases[first.originId]
-    if (
-      !from ||
-      !open(from) ||
-      !berths(from) ||
-      !berths(to) ||
-      !canExport(w, from)
-    )
-      continue
-    const full = exhausted(to) || handlingRoom(w, from) <= 0
-    if (!full && !remainders.size) continue
-    // Give delayed yard orders first use of spare space. Visit every other
-    // product once, only on routes with actual booked departures.
-    for (const item of convoyItems) {
-      if (!(to.plant.target[item] > 0 && stock(from, item) > 0)) continue
-      const dock = item >= 34 && item <= 36 && wait?.[item] !== undefined
-      const key = lineKey(from, to, item)
-      const left = remainders.get(key)
+  fillConvoys()
+  return locked
+
+  function fillConvoys() {
+    // Full ports disappeared from the seller and buyer lists before ranking.
+    // Reuse only actual departures, including those opened by waiting cargo.
+    // Loading also indexes recent ships by origin alone, so skip those entries.
+    for (const [key, ships] of loading) {
+      const first = ships[0]
+      if (key === first.originId || !first.targetId || !first.originId) continue
+      const to = w.bases[first.targetId]
+      const wait = to?.plant?.dockWait
+      if (!to || !open(to)) continue
+      const from = w.bases[first.originId]
       if (
-        left === undefined &&
-        (!full ||
-          w.lines?.[key] ||
-          attempted.has(key) ||
-          agreement(w, from, to, item))
+        !from ||
+        !open(from) ||
+        !capacity(from) ||
+        !capacity(to) ||
+        !canExport(w, from)
       )
         continue
-      const pending = incoming.get(to.id)?.[item] ?? 0
-      const quantity = Math.min(
-        left?.quantity ?? Infinity,
-        dock ? dockGap(to, item, pending) : Infinity,
-        shortage(to, item, pending),
-      )
-      if (!(quantity > 1e-9) || !(shippingStock(w, from, item) > 0)) continue
-      const local = bidPrice(to, item)
-      const cap = dock ? dockCeiling(w, to, item, pending, local) : local
-      const ask = askPrice(from, item)
-      if (!(ask < cap)) continue
-      const gross = 1 + tariff(w, from.ownerId, to.ownerId, item)
-      const bid =
-        cap > local
-          ? deliveredBid(w, from, to, item, ask, local, cap, gross)
-          : local
-      if (!(matchGrade(from, to, item, bid) > ask * gross)) continue
-      const convoy = {
-        next: 0,
-        dock,
-        remainder: left !== undefined,
-        renewal: left?.renewal,
+      const full = exhausted(to) || available(from) <= 0
+      if (!full && !remainders.size) continue
+      const supply = orders.at(from)
+      const demand = orders.at(to)
+      // Give delayed yard orders first use of spare space. Visit every other
+      // product once, only on routes with actual booked departures.
+      for (const item of convoyItems) {
+        if (!(to.plant.target[item] > 0 && stock(from, item) > 0)) continue
+        const dock = item >= 34 && item <= 36 && wait?.[item] !== undefined
+        const key = lineKey(from, to, item)
+        const left = remainders.get(key)
+        if (
+          left === undefined &&
+          (!full ||
+            w.lines?.[key] ||
+            attempted.has(key) ||
+            agreementForKey(w, key))
+        )
+          continue
+        const pending = incoming.get(to.id)?.[item] ?? 0
+        const quantity = Math.min(
+          left?.quantity ?? Infinity,
+          dock ? dockGap(to, item, pending) : Infinity,
+          demand.wanted(item, pending),
+        )
+        if (!(quantity > 1e-9) || !(shippingStock(w, from, item, supply) > 0)) continue
+        const local = demand.bid(item)
+        const cap = dock ? dockCeiling(w, to, item, pending, local) : local
+        const ask = supply.ask(item)
+        if (!(ask < cap)) continue
+        const gross = 1 + tariff(w, from.ownerId, to.ownerId, item)
+        const bid =
+          cap > local
+            ? deliveredBid(w, from, to, item, ask, local, cap, gross)
+            : local
+        if (!(matchGrade(from, to, item, bid) > ask * gross)) continue
+        const convoy = {
+          next: 0,
+          dock,
+          remainder: left !== undefined,
+          renewal: left?.renewal,
+        }
+        const order = {
+          from,
+          to,
+          item,
+          quantity,
+          score: 0,
+          convoy,
+          dockBid: bid > local ? bid : undefined,
+        }
+        // Each booking updates credit and inbound volumes before the next
+        // vessel is quoted. No search for a new departure or another port.
+        while (order.quantity > 1e-9 && convoy.next < ships.length)
+          if (!send(order)) break
       }
-      const order = {
-        from,
-        to,
-        item,
-        quantity,
-        score: 0,
-        convoy,
-        dockBid: bid > local ? bid : undefined,
-      }
-      // Each booking updates credit and inbound volumes before the next
-      // vessel is quoted. No search for a new departure or another port.
-      while (order.quantity > 1e-9 && convoy.next < ships.length)
-        if (!send(order)) break
     }
   }
-  return locked
 }
 
 function shippingStock(w: World, from: Port, item: number, row?: PortOrders) {
@@ -1747,9 +1753,15 @@ function cargoDestinations(w: World) {
 export type BackhaulBatch = { ports?: ReturnType<typeof cargoDestinations> }
 
 function inbound(w: World, to: Base, batch: BackhaulBatch) {
-  const ports = (batch.ports ??= cargoDestinations(w))
+  // The daily schedule already reserves a place for each possible stop,
+  // including the homeward journey. On closing day the fleet can change
+  // ownership and routes, so keep the per-arrivals list as a fallback.
+  const groups = shipGroups(w)
+  const bound = groups
+    ? groups.bound.get(to.id)
+    : (batch.ports ??= cargoDestinations(w))[to.id]
   const pending = new Float64Array(products.length)
-  for (const id of ports[to.id] ?? []) {
+  for (const id of bound ?? []) {
     // Earlier arrivals may have delivered, cancelled or replaced a manifest.
     const other = w.ships[id]
     if (!other) continue
@@ -1792,15 +1804,16 @@ export function loadBackhaul(w: World, ship: Ship, batch: BackhaulBatch = {}) {
   for (let i = 0; i < products.length; i++) {
     if (i === 2 || (i === 3 && to.unmanned)) continue
     if (to.plant.target[i] <= 0 || stock(from, i) <= 0) continue
-    const excess = exportable(w, from, to, i, shippingStock(w, from, i))
-    if (!(excess > 0)) continue
-    const made = Math.max(0, to.plant.made[i] - to.plant.used[i])
-    if (!(shortage(to, i) > 0)) continue
     const local = price(to, i)
     const cap = to.plant.dockWait ? dockCeiling(w, to, i, 0, local) : local
     if (price(from, i) >= cap) continue
+    const deficit = shortage(to, i)
+    if (!(deficit > 0)) continue
+    const excess = exportable(w, from, to, i, shippingStock(w, from, i))
+    if (!(excess > 0)) continue
+    const made = Math.max(0, to.plant.made[i] - to.plant.used[i])
     const pending = (expected ??= inbound(w, to, batch))
-    const need = shortage(to, i, pending[i]) - (made * (r.arrive - w.day)) / 30
+    const need = deficit - pending[i] - (made * (r.arrive - w.day)) / 30
     const offer =
       cap > local
         ? deliveredBid(w, from, to, i, askPrice(from, i), local, cap)

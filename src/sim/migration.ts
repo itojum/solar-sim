@@ -1,3 +1,4 @@
+import { shipIds } from './shipIds'
 import { redistributeEmptyGroups } from './households'
 import { directMigration } from './movementHistory'
 import { moveFundUnits } from './baggage'
@@ -200,8 +201,9 @@ export function migrate(w: World) {
   function reserve(id: string | undefined, n: number) {
     if (id) reserved.set(id, (reserved.get(id) ?? 0) + n)
   }
-  for (const id in w.ships) {
+  for (const id of shipIds(w)) {
     const s = w.ships[id]
+    if (!s) continue
     if (!s.travel) continue
     if (s.route && s.travel !== 'return') reserve(s.targetId, s.passengers)
     if (s.travel !== 'migration') reserve(s.originId, s.passengers)
@@ -218,11 +220,14 @@ export function migrate(w: World) {
       let best: Site | undefined,
         utility = 0
       for (const target of sites) {
-        if (target.score <= source.score) break
+        // Sites are sorted. Access is at most one and the border penalty
+        // cannot be negative, so no later site can beat this upper bound.
+        const ceiling = target.score - source.score - 2
+        if (ceiling <= utility) break
         if (target.beds < 1) continue
         const access = crossBorder(w, a, target.b, target.invitation)
         const gain =
-          access * (target.score - source.score - 2 - (1 - access) * 6)
+          access * (ceiling - (1 - access) * 6)
         if (gain > utility) {
           utility = gain
           best = target
