@@ -305,6 +305,8 @@ export type Base = {
   accounts?: Accounts
   welfare?: number
   basicCoverage?: number
+  // Only the independent base-year rehearsal uses historical contracts.
+  openingContracts?: true
   industry?: number
   standbyIndustry?: number
   industrialInputs?: Goods
