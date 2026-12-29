@@ -1,6 +1,7 @@
+import { applicantMix, applicantShares } from './employerChoice'
 import { trustBook, closeTrust, observeEmployer, workplaceSignal } from './companyTrust'
 import { newHouseholds } from './households'
-import { syncEmployers } from './servicePlots'
+import { syncEmployers, watchEmployerHires } from './servicePlots'
 import { supplementWages, shareProfit } from './companySharing'
 import { valuesOf } from './companyValues'
 import { succeed } from './succession'
@@ -454,4 +455,62 @@ it('rewards observed actions only, decays toward neutral and preserves pending e
   expect(workplaceSignal(w.companies, p)).toBeCloseTo(0.3)
   lot.stopped = true
   expect(workplaceSignal(w.companies, p)).toBe(0)
+})
+
+it('applies applicant preferences only to additional staff and replays after saving', () => {
+  const { w, b, x } = fixture()
+  const f = spinOff(w, b, '製鋼所')!
+  const p = b.plots!.製鋼所
+  const [coop, lot] = p.lots
+  b.labor = { payroll: 1000, unemployment: 0.05 } as NonNullable<typeof b.labor>
+  x.workers = 100
+  x.payroll = 100
+  syncEmployers(p, x)
+  f.values!.sharing = f.values!.publicGood = f.values!.expansion = 100
+  trustBook(f).score = 100
+  lot.premium = 2.4
+  lot.result = 0
+  x.workers = x.payroll = 1000
+  const saved = JSON.parse(JSON.stringify(w))
+  layOutWorld(saved)
+  const hires: number[][] = []
+  watchEmployerHires(w, (_, added) => hires.push(added))
+  supplementWages(w, b)
+  supplementWages(saved, saved.bases.b0)
+  expect(hires).toHaveLength(1)
+  expect(hires[0][0]+hires[0][1]).toBe(900)
+  expect(hires[0][1]).toBeGreaterThan(270)
+  expect(lot.employer!.workers).toBe(30 + hires[0][1])
+  expect(coop.employer!.workers! + lot.employer!.workers!).toBe(1000)
+  expect(lot.employer!.payroll! + coop.employer!.payroll!).toBeCloseTo(1000)
+  expect(saved.bases.b0.plots.製鋼所.lots[1].employer.workers).toBe(lot.employer!.workers)
+  expect(lot.premium).toBeUndefined()
+  supplementWages(w, b)
+  expect(hires).toHaveLength(1)
+  lot.stopped = true
+  x.workers = 1001
+  supplementWages(w, b)
+  expect(hires[1]).toEqual([1, 0])
+})
+
+it('changes relative applicant counts with local conditions and excludes arrears of three periods', () => {
+  const { w, b, x } = fixture()
+  spinOff(w, b, '製鋼所')
+  const p = b.plots!.製鋼所
+  x.workers = x.payroll = 100
+  syncEmployers(p, x)
+  b.labor = { unemployment: 0.05 } as NonNullable<typeof b.labor>
+  b.welfare = 0.8
+  const normal = applicantMix(w, b, x)
+  expect(normal.slice(1)).toEqual([25, 15, 10, 15])
+  b.labor.unemployment = 0.2
+  b.labor.vacancyRate = 0.2
+  b.welfare = 1
+  x.hours = 44
+  x.arrears = 1
+  const changed = applicantMix(w, b, x)
+  for (let i = 0; i < 5; i++) expect(changed[i]).toBeGreaterThan(normal[i])
+  const l = p.lots[1]
+  l.employer!.delinquent = 3
+  expect(applicantShares(w, b, x, p.lots, 100)[1]).toBe(0)
 })
