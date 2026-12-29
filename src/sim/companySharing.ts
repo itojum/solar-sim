@@ -61,9 +61,11 @@ export function supplementWages(w: World, b: Base) {
   let total = 0
   for (const { plot: p, shop: x } of operatingSites(b)) {
     if (!p || p.item < -1 || p.lots.length < 2) continue
-    for (const l of p.lots) l.premium = undefined
-    if (!x.workers || !x.payroll || x.state === '閉鎖') continue
-    syncEmployers(p, x, w)
+    if (!x.workers || !x.payroll || x.state === '閉鎖') {
+      for (const l of p.lots) l.premium = undefined
+      continue
+    }
+    syncEmployers(p, x, w, b)
     let added = 0
     for (const l of p.lots) {
       const f = w.companies[l.owner], e = l.employer!
