@@ -58,7 +58,7 @@ export function marketProbe() {
     ],
     'households.ts': [
       ['const pool = net * 0.41', 'probe.home?.(b,net,service,tax)'],
-      ['h.hardship = l.unemployment', 'probe.paid?.(b)', true],
+      ['\n  h.hardship = l.unemployment', 'probe.paid?.(b)', true],
     ],
     'procurement.ts': [
       [
