@@ -154,7 +154,7 @@ export function prepareServices(b: Base) {
         need: 0,
         orders: 0,
         served: 0,
-        capacity: 0,
+        capacity: NaN,
         waiting: 0,
         price: 0,
         remoteIn: NaN,
@@ -168,7 +168,7 @@ export function prepareServices(b: Base) {
         importedTraining: undefined,
         clients: undefined,
       }
-      m.remoteIn = m.remoteOut = m.remoteIncome = 0
+      m.capacity = m.remoteIn = m.remoteOut = m.remoteIncome = 0
     }
     const backlog = m.orders ? Math.max(0, 1 - m.served / m.orders) : 0
     const shop = b.businesses?.[name]

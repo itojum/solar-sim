@@ -1,3 +1,4 @@
+import { workplaces } from './workplaces'
 import { residentialCoverage } from './housing'
 import type { Base } from './types'
 import { clamp } from './core'
@@ -6,12 +7,9 @@ import { serviceAccess, services } from './services'
 export function regularHours(b: Base) {
   // All regular workplaces follow the same hours rule. Sample the previous
   // closing once; grant-funded schools have a separate schedule.
-  if (b.businesses)
-    for (const name in b.businesses) {
-      const x = b.businesses[name]
-      if (x.workers && x.hours && name !== '研究所' && name !== '大学')
-        return x.hours
-    }
+  for (const { name, shop } of workplaces(b.businesses))
+    if (shop.workers && shop.hours && name !== '研究所' && name !== '大学')
+      return shop.hours
   return 40
 }
 
