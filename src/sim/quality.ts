@@ -1,3 +1,4 @@
+import { substrateGrade } from './substrate'
 import { efficiencyGrade } from '../data/efficiency'
 import type { ProductionLine } from './products'
 import type { Plant } from './accounts'
@@ -66,7 +67,7 @@ export function produceGrade(
   line?: ProductionLine,
 ) {
   if (i < 15) return
-  const q = grade(b, i, line)
+  const q = grade(b, i, line) * (i === 24 && p.glassBoards ? substrateGrade : 1)
   if (q !== 1 || p.outputGrade)
     (p.outputGrade ??= Array(p.stock.length).fill(1))[i] = q
   blend(p, i, p.stock[i], made, q)
