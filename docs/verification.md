@@ -125,6 +125,8 @@ CIの両ジョブとBenchは、実行するワークフローの版に含まれ�
 
 手元やAgentの環境は性能がまちまちなので、計算時間の比較はGitHub Actionsで行う（`.github/workflows/bench.yml`）。GitHubのランナーもCPUは毎回変わるため、秒数を過去の実行と比べない。**同じマシンで測った比較元とブランチの差だけを使う。**
 
+比較する2版の `src/sim/`、`src/data/`、`src/orbit/`（`*.test.*` と Markdown を除く）、`tsconfig*.json`、`package.json`、`package-lock.json`、`.nvmrc` に差がない場合は起動しない。画面や文書だけの変更、両版に共通の計測スクリプトだけの変更がこれに当たる。手動で起動した場合も、まず `changes` が両端のコミットを比較する。対象に差がなければ実行概要に理由を残し、10年・200年とも計測ジョブを省略する。差があれば判定時のコミットに固定して計測する。
+
 Actions画面の「Bench」→「Run workflow」か、次のコマンドで始める。ブランチは先にpushしておく。
 
 ```bash
@@ -153,7 +155,7 @@ gh api -X POST repos/itojum/solar-sim/actions/workflows/bench.yml/dispatches \
 
 ### 自動実行（CI）
 
-PRを作ったときと、PRのあるブランチにpushしたときに、GitHub Actionsが次の2つのジョブを並列に実行する（`.github/workflows/ci.yml`、Node.jsは `.nvmrc` で指定）。
+PRの作成・再開・更新時に、PR全体の差分に `src/`・`scripts/`（Markdownを除く）、`index.html`、依存関係やビルドなどの設定、ワークフローのいずれかが含まれる場合だけ、GitHub Actionsが次の2つのジョブを並列に実行する（`.github/workflows/ci.yml`、Node.jsは `.nvmrc` で指定）。
 
 | ジョブ | 内容 |
 |---|---|
@@ -161,6 +163,10 @@ PRを作ったときと、PRのあるブランチにpushしたときに、GitHub
 | `history` | `unit` 以外の試験。数年から数十年を進める重い試験（`history` に列挙したファイル）と、モックを使うため分離して実行する試験（`isolated`） |
 
 2つを合わせると `npm test` の全件になる。手元の `npm test` はこれまでどおり全件を実行する。長く進行する試験ファイルを加えたら、`history` に追加する。
+
+文書や `public/` の画像だけのPRではCIは起動しない。コード変更を含むPRに文書だけを追加すると、PR全体にはコードの差分が残るため再実行される。新しいソースや設定の置き場所を増やすときは `ci.yml` の `paths` と `bench.yml` の比較対象を見直す。
+
+実行条件の検証では、追跡ファイル全件を `paths` と照合した。Benchは一時リポジトリで差分判定を実行し、同一内容・変更の取り消し・画面だけの変更では省略、計算コードの追加・変更・削除や設定変更では計測対象、無効なコミットではエラーになることを確認した。
 
 同じPRに続けてpushすると、古い実行を止める。`npm run simulate` は含まないので、計算を変えたときは手元で実行する。lintは警告だけでは失敗しない。配信用のCloudflareのビルドとは別に動く。
 

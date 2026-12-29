@@ -29,7 +29,47 @@ permissions:
   contents: read
 
 jobs:
+  # シードごとのジョブを作る前に、比較する2版の計算コードと設定を確認する。
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      base: ${{ steps.base.outputs.commit }}
+      head: ${{ steps.head.outputs.commit }}
+      changed: ${{ steps.diff.outputs.changed }}
+    steps:
+      - uses: actions/checkout@v7
+        id: base
+        with:
+          ref: ${{ inputs.base }}
+          path: base
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        id: head
+        with:
+          ref: ${{ inputs.branch }}
+          path: head
+          persist-credentials: false
+      - name: 計算に関わる差分を調べる
+        id: diff
+        shell: bash
+        env:
+          HEAD_SHA: ${{ steps.head.outputs.commit }}
+        run: |
+          # もう一方の浅いチェックアウトも参照し、履歴を取得せずに両端を比べる。
+          export GIT_ALTERNATE_OBJECT_DIRECTORIES="$PWD/head/.git/objects"
+          files=$(git -C base diff --name-only HEAD "$HEAD_SHA" -- \
+            src/sim src/data src/orbit 'tsconfig*.json' package.json package-lock.json .nvmrc \
+            ':(exclude)*.test.*' ':(exclude)*.md')
+          if [[ -z "$files" ]]; then
+            echo "計算コードと設定に差がないため、計測を省略しました。" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+
   bench:
+    needs: changes
+    if: needs.changes.outputs.changed == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
@@ -43,12 +83,12 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v7
         with:
-          ref: ${{ inputs.base }}
+          ref: ${{ needs.changes.outputs.base }}
           path: bench/base
           persist-credentials: false
       - uses: actions/checkout@v7
         with:
-          ref: ${{ inputs.branch }}
+          ref: ${{ needs.changes.outputs.head }}
           path: bench/head
           persist-credentials: false
       - uses: actions/setup-node@v7
