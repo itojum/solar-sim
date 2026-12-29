@@ -19,7 +19,7 @@ function schedule(x: Business, infrastructure: boolean, opportunity: boolean) {
     // Governments can order shifts but cannot conjure labour or feedstock.
     const requirement = x.utility?.requirement ?? 0
     if (x.grant.reason === '臨時公営' && requirement > 0) x.rate = 1
-    else if (x.grant.reason === '待機') x.rate = 0.2
+    else if (x.grant.reason === '待機') x.rate = Math.max(x.rate, 0.2)
     else
       x.rate = Math.min(1, Math.max(x.rate + 0.15, x.utility?.minimumRate ?? 0))
     x.reason = '期限付き公共サービス・' + x.grant.reason
