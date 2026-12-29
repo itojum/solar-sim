@@ -121,6 +121,12 @@ it('transports evacuees to a refuge rather than adding them immediately', () => 
   expect(ship.passengers).toBe(10000)
   expect(b.status).toBe('abandoned')
   expect(b.population).toBe(0)
+  expect(b.lastAbandonment).toMatchObject({
+    before: 10000,
+    evacuated: 10000,
+    confirmedDead: 0,
+    missing: 0,
+  })
   expect(earth.population).toBe(before)
   w.day = ship.route!.arrive
   advanceTravel(w)
@@ -173,4 +179,34 @@ it('migrates a pre-stability save once, retaining settlement age and RNG', () =>
   migrateSettlements(w)
   expect(w).toEqual(first)
   expect(w.rngState).toBe(state)
+})
+it('keeps an unrounded loss record after collapse, reload and revival', () => {
+  const { w, b, f } = mars()
+  f.tech.life = 4
+  b.population = 78000
+  b.damage = 1
+  b.stability = 0
+  b.criticalMonths = 17
+  b.evacuationBoardings = 123
+  updateColony(w, b)
+  expect(b.status).toBe('evacuating')
+  b.population = 19999.7
+  updateColony(w, b)
+  expect(b.status).toBe('abandoned')
+  const summary = b.lastAbandonment!
+  expect(summary).toMatchObject({
+    before: 19999.7,
+    evacuated: 0,
+    confirmedDead: 0,
+    missing: 19999.7,
+    earlierBoardings: 123,
+  })
+  expect(summary.before).toBe(
+    summary.evacuated + summary.confirmedDead + summary.missing,
+  )
+  expect(w.chronicle.at(-1)?.text).toContain('安否不明20000人')
+  const saved = JSON.parse(JSON.stringify(w))
+  intervene(saved, { kind: 'migration', target: b.id })
+  expect(saved.bases[b.id].lastAbandonment).toEqual(summary)
+  expect(saved.bases[b.id].evacuationBoardings).toBeUndefined()
 })
