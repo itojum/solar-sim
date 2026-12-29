@@ -1,3 +1,6 @@
+import { dissolutionPlans, sovereigntyReview } from './sovereigntyWasm'
+import { engine } from '../wasm/engine'
+import { bilateralLedger } from './nationalWasm'
 import { aidRow, observeAid, tryAid } from './aidStudy'
 import { invalidateBases } from './baseIndex'
 import { axisKeys } from '../data/values'
@@ -12,6 +15,7 @@ import { mergeBudget } from './budget'
 // imports and exports and ignore failed contracts, open orders and tariffs.
 // The short public deal feed is truncated and cannot serve as the ledger.
 export function updateBilateralTrade(w: World) {
+  if (engine?.world) return bilateralLedger(w, engine.world)
   for (const id in w.factions) {
     const book = w.factions[id].bilateral
     if (!book) continue
@@ -382,7 +386,25 @@ function successor(w: World, f: Faction, landed: Set<string>) {
   }
   return best
 }
+function dissolve(w: World, f: Faction, heir: Faction) {
+  absorb(w, f, heir)
+  f.extinct = true
+  record(
+    w,
+    'diplomacy',
+    f.name +
+      'は住民を失って消滅し、' +
+      heir.name +
+      'が領有権・資産・債務を継承',
+    [f.id, heir.id],
+    w.bases[f.capitalId]?.bodyId,
+  )
+}
 export function dissolveStates(w: World) {
+  if (engine?.world) {
+    for (const { f, heir } of dissolutionPlans(w, engine.world)) dissolve(w, f, heir)
+    return
+  }
   const landed = new Set<string>()
   for (const id in w.bases) {
     const b = w.bases[id]
@@ -400,24 +422,14 @@ export function dissolveStates(w: World) {
     if (f.mergedInto || alive.has(id) || atWar(w, id)) continue
     const heir = successor(w, f, landed)
     if (!heir) continue
-    absorb(w, f, heir)
-    f.extinct = true
-    record(
-      w,
-      'diplomacy',
-      f.name +
-        'は住民を失って消滅し、' +
-        heir.name +
-        'が領有権・資産・債務を継承',
-      [f.id, heir.id],
-      w.bases[f.capitalId]?.bodyId,
-    )
+    dissolve(w, f, heir)
   }
 }
 
 export function reviewSovereignty(w: World) {
   if (w.aidStudy) observeAid(w, w.aidStudy)
   if ((w.day - START_DAY) % 360) return
+  if (engine?.world) return sovereigntyReview(w, engine.world)
   const countries = Object.values(w.factions)
   for (const a of countries) {
     if (a.mergedInto || atWar(w, a.id)) continue

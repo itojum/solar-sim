@@ -197,3 +197,226 @@ test "depot order is conserved across gap pass boundaries" {
         }
     }
 }
+
+// Numeric ID ranks use UTF-16 lexical order. The original index is the
+// final key for every book, including equal contract and fallback prices.
+fn earlier(keys: []const f64, a: f64, b: f64) bool {
+    const i: usize = @intFromFloat(a);
+    const j: usize = @intFromFloat(b);
+    for (keys[4 * i ..][0..4], keys[4 * j ..][0..4]) |l, r| {
+        if (l != r) return l < r;
+    }
+    return i < j;
+}
+pub fn rank(x: []const f64, out: []f64) usize {
+    if (x.len % 4 != 0 or out.len < x.len / 4) return 0;
+    const order = out[0 .. x.len / 4];
+    for (order, 0..) |*v, i| v.* = @floatFromInt(i);
+    std.mem.sortUnstable(f64, order, x, earlier);
+    return order.len;
+}
+
+const Ladder = struct {
+    first: f64 = 0,
+    days: f64 = 0,
+    premium: f64 = 0,
+    promoted: f64 = -1,
+    selected: f64 = -1,
+};
+var ladder: Ladder = .{};
+// New ladders start at offset zero. Only one fallback can move to the
+// front. Even an exhausted fallback counts towards the alternate cursor.
+pub fn round(x: []const f64, out: []f64) usize {
+    if (x.len % 9 != 0 or out.len < x.len / 9 * 2) return 0;
+    var k: usize = 0;
+    var j: usize = 0;
+    while (j < x.len) : (j += 9) {
+        const r = x[j..][0..9];
+        const pos = r[1];
+        if (r[0] != 0) ladder = .{ .first = r[5], .days = r[6], .premium = if (pos == 0) r[4] else 0 };
+        if (pos == 1 and r[8] > ladder.first * 1.08 * 1.01) ladder.premium = 0;
+        const available = r[2] > 0 and r[3] > 0;
+        if (pos > 0 and ladder.premium != 0 and ladder.promoted < 0 and r[5] <= ladder.first * (1 + ladder.premium) and r[7] != 0 and r[6] <= ladder.days + 30) {
+            ladder.promoted = pos;
+            if (available) {
+                ladder.selected = 0;
+            } else if (ladder.selected >= 0) ladder.selected += 1;
+        }
+        if (available and ladder.selected < 0) ladder.selected = pos;
+        out[k..][0..2].* = .{ ladder.promoted, ladder.selected };
+        k += 2;
+    }
+    return k;
+}
+
+const Sale = extern struct {
+    supply: f64,
+    order: f64,
+    budget: f64,
+    merchants: f64,
+    eligible: f64,
+    closed: f64,
+    contract: f64,
+    contract_limit: f64,
+    use: f64,
+    net: f64,
+    pooled: f64,
+    same_region: f64,
+    inventory: f64,
+    need: f64,
+    keep: f64,
+    policy: f64,
+    capacity: f64,
+    sent: f64,
+    mass: f64,
+    room: f64,
+    export_limit: f64,
+    bid: f64,
+    local_price: f64,
+    landed: f64,
+    used: f64,
+    relief: f64,
+    balance: f64,
+    maintenance: f64,
+    held: f64,
+    pantry: f64,
+    pending: f64,
+    relief_cash: f64,
+    unit: f64,
+    days: f64,
+    day: f64,
+    freight: f64,
+    cost: f64,
+    embedded: f64,
+    goods: f64,
+    approved: f64,
+    external: f64,
+};
+// Only the physical, payable portion of a lot can claim external credit.
+// A proposed dispatch is committed only after financing succeeds.
+const invoice_width = 16;
+fn sale(s: Sale) [invoice_width]f64 {
+    var result: [invoice_width]f64 = @splat(0);
+    const terms = s.contract != 0;
+    if (s.closed == 0) {
+        if (s.eligible == 0) return result;
+        if (!terms and s.budget == 0 and s.merchants >= @min(s.supply, s.order) * s.unit) return result;
+    }
+    var free = s.supply;
+    if (!terms) {
+        if (s.use >= s.net) {
+            if (s.pooled != 0) {
+                if (s.same_region == 0) free = @min(free, s.inventory - s.need);
+            } else free -= s.keep;
+        }
+        free = @min(free, s.policy);
+    }
+    if (!(free > 0 and s.capacity > 0)) return result;
+    const limit = if (s.mass > 0) @min(s.sent, s.capacity) / s.mass else std.math.inf(f64);
+    const physical = @min(free, s.order, limit, s.room);
+    const volume = @min(physical, s.contract_limit, s.export_limit);
+    if (s.closed != 0) {
+        const margin = @min(s.bid, s.local_price) - s.landed;
+        if (margin > 0) {
+            result[1] = @max(0, @min(physical, s.used)) * margin;
+            if (s.relief != 0) {
+                const gap = @max(0, -30 * s.balance, s.maintenance) - s.held - s.pantry - s.pending;
+                result[2] = @max(0, @min(volume, gap, s.relief_cash / s.unit)) * margin;
+            }
+        }
+        return result;
+    }
+    if (!(volume > 0)) return result;
+    const full = volume * s.unit;
+    const cash = if (s.merchants > full) s.merchants else s.approved;
+    const ordinary = @max(0, @min(cash, if (terms) std.math.inf(f64) else s.budget));
+    const extra = @max(0, @min(s.external, full - cash));
+    const amount = @min(volume, (ordinary + extra) / s.unit);
+    if (!(amount > 0)) return result;
+    const invoice = amount * s.unit;
+    const shipping = amount * s.freight;
+    const mass = amount * s.mass;
+    return .{ 1, amount, ordinary, invoice, s.day + @max(0, s.days - 30), s.supply - amount, s.order - amount, if (std.math.isInf(s.budget)) -1 else s.budget - @min(ordinary, invoice), s.sent - mass, s.capacity - mass, shipping, s.cost * amount + shipping, s.embedded * amount, s.goods * amount, s.inventory - amount, if (full > cash) 1 else 0 };
+}
+pub fn settle(x: []const f64, out: []f64) usize {
+    const width = @sizeOf(Sale) / 8;
+    if (x.len % width != 0 or out.len < x.len / width * invoice_width) return 0;
+    var k: usize = 0;
+    var j: usize = 0;
+    while (j < x.len) : (j += width) {
+        const s: *const Sale = @ptrCast(&x[j]);
+        const result = sale(s.*);
+        for (result) |v| if (!std.math.isFinite(v)) return 0;
+        out[k..][0..invoice_width].* = result;
+        k += invoice_width;
+    }
+    return k;
+}
+
+test "rank by group, price, arrival, lexical endpoint and initial position" {
+    var out: [5]f64 = undefined;
+    try std.testing.expectEqual(@as(usize, 5), rank(&.{ 1, 1, 1, 1, 0, 9, 8, 1, 0, 9, 7, 1, 0, 9, 7, 1, 0, 9, 7, 0 }, &out));
+    try std.testing.expectEqual([5]f64{ 4, 2, 3, 1, 0 }, out);
+}
+test "a risk alternative moves before the cheapest source, never ahead of its own delivery window" {
+    var out: [4]f64 = undefined;
+    try std.testing.expectEqual(@as(usize, 4), round(&.{ 1, 0, 2, 4, 0.08, 100, 5, 0, 100, 0, 1, 2, 4, 0, 101, 36, 1, 101 }, &out));
+    try std.testing.expectEqual([4]f64{ -1, 0, -1, 0 }, out);
+    try std.testing.expectEqual(@as(usize, 4), round(&.{ 0, 2, 2, 0, 0, 103, 35, 1, 103, 1, 2, 1, 2, 0, 103, 35, 1, 103 }, &out));
+    try std.testing.expectEqual([4]f64{ 2, 1, -1, 2 }, out);
+}
+test "settlement asks for credit only after reserve and handling limits, then prices the shipment" {
+    var x = std.mem.zeroes(Sale);
+    x.supply = 10;
+    x.order = 9;
+    x.budget = 8;
+    x.merchants = 4;
+    x.eligible = 1;
+    x.contract_limit = 10;
+    x.use = 2;
+    x.net = 1;
+    x.pooled = 1;
+    x.inventory = 9;
+    x.need = 4;
+    x.policy = 9;
+    x.capacity = 12;
+    x.sent = 16;
+    x.mass = 2;
+    x.room = 15;
+    x.export_limit = 10;
+    x.unit = 2;
+    x.days = 41;
+    x.day = 80;
+    x.freight = 0.25;
+    x.cost = 1;
+    x.embedded = 0.5;
+    x.goods = 1.5;
+    x.approved = 0;
+    var out: [invoice_width]f64 = undefined;
+    const data: *const [@sizeOf(Sale) / 8]f64 = @ptrCast(&x);
+    try std.testing.expectEqual(@as(usize, invoice_width), settle(data, &out));
+    try std.testing.expectEqual([2]f64{ 0, 0 }, out[0..2].*);
+    x.approved = 10;
+    try std.testing.expectEqual(@as(usize, invoice_width), settle(data, &out));
+    try std.testing.expectEqual([invoice_width]f64{ 1, 4, 8, 8, 91, 6, 5, 0, 8, 4, 1, 5, 2, 6, 5, 0 }, out);
+    x.closed = 1;
+    x.used = 2;
+    x.bid = 9;
+    x.local_price = 8;
+    x.landed = 2;
+    x.relief = 1;
+    x.maintenance = 3;
+    x.relief_cash = 10;
+    try std.testing.expectEqual([3]f64{ 0, 12, 18 }, sale(x)[0..3].*);
+}
+pub fn rankLedger(data: []f64) bool {
+    if (data.len % 5 != 0) return false;
+    const n = data.len / 5;
+    return rank(data[n..], data[0..n]) == n;
+}
+pub fn salesLedger(data: []f64) bool {
+    const record = @sizeOf(Sale) / 8 + invoice_width;
+    if (data.len % record != 0) return false;
+    const n = data.len / record * invoice_width;
+    return settle(data[n..], data[0..n]) == n;
+}

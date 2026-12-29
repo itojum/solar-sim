@@ -6,7 +6,7 @@ import type { World, Base } from './types'
 // Trial a crystal growth process in the non-rotating bay and transmit
 // telemetry. No physical chip, ore or factory inventory travels by radio.
 const chips = 21
-export function orbitalMetrology(w: World, b: Base) {
+export function metrologySite(w: World, b: Base) {
   const d = w.orbitalDepots?.[b.id],
     a = d?.colony,
     p = b.plant
@@ -25,6 +25,13 @@ export function orbitalMetrology(w: World, b: Base) {
     a.lastTrial === w.day
   )
     return
+  return { d, a, p, fab }
+}
+
+export function orbitalMetrology(w: World, b: Base) {
+  const site = metrologySite(w, b)
+  if (!site) return
+  const { d, a, p, fab } = site
   const stations = Math.floor(orbitalCrew(b) / 10) - 1
   if (stations <= 0) return
   const lots = Math.min(

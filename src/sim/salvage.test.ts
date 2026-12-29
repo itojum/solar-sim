@@ -2,7 +2,7 @@ import { expect, it } from 'vitest'
 import { coldWorld, resources } from './index'
 import { abandon, revive } from './stability'
 import { found } from './economy'
-import { salvage } from './salvage'
+import { reviewSalvage, salvage } from './salvage'
 import { arrivals } from './logistics'
 import { layOutWorld } from './shapes'
 function example() {
@@ -53,4 +53,24 @@ it('leaves a reclaimed site intact and refuses to use the last fuel reserve', ()
   w.day = s.route!.arrive
   arrivals(w)
   expect(b.parked![0].hullId).toBe('wreck')
+})
+
+it('uses the same monthly abandoned site and affordable recovery proposal in Wasm', async ({
+  onTestFinished,
+}) => {
+  const { testEngine } = await import('../test/wasm')
+  const { setEngine } = await import('../wasm/engine')
+  const { w, b, a } = example()
+  const expected = structuredClone(w)
+  const ship = reviewSalvage(expected)
+  expect(ship?.salvage).toBeDefined()
+  const e = testEngine()
+  setEngine(e)
+  onTestFinished(() => setEngine(undefined))
+  const actual = reviewSalvage(w)
+  expect(e.world!.counts[102]).toBe(1)
+  expect(e.world!.counts[103]).toBe(1)
+  expect(actual?.salvage).toEqual(ship?.salvage)
+  expect(a.stock).toEqual(expected.bases[a.id].stock)
+  expect(b.estate).toEqual(expected.bases[b.id].estate)
 })

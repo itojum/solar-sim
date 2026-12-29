@@ -6,7 +6,8 @@ import {
   expireSafeguards,
   reviewDelay,
 } from './safeguard'
-import { assessDuties, nationalCapacity } from './dutyPolicy'
+import { engine } from '../wasm/engine'
+import { assessDuties, nationalCapacity, reviewDuties } from './dutyPolicy'
 import { relationKey, record, START_DAY } from './core'
 import type { World, Faction } from './types'
 export const policies = [
@@ -236,7 +237,8 @@ export function ordinaryTariff(w: World, f: Faction, item: number) {
 // outweigh a nation's usual preferences. Treaty status follows diplomacy.
 export function reviewPolicies(w: World) {
   if ((w.day - START_DAY) % 90 !== 0) return
-  const capacity = nationalCapacity(w)
+  const live = engine?.world
+  const capacity = live ? undefined : nationalCapacity(w)
   const members = Object.values(w.factions).filter((f) => !f.mergedInto)
   for (const f of members) {
     f.policy ??= stance(f)
@@ -245,8 +247,9 @@ export function reviewPolicies(w: World) {
       reviews: 0,
       pressure: w.bases[f.capitalId]?.welfare ?? 1,
     }
-    assessDuties(w, f, capacity[f.id], standardTariff, () => ceiling)
+    if (capacity) assessDuties(w, f, capacity[f.id], standardTariff, () => ceiling)
   }
+  if (live) reviewDuties(live, w, members, standardTariff, ceiling)
   if (w.day > START_DAY) negotiate(w, members)
 }
 

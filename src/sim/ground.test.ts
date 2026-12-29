@@ -785,7 +785,7 @@ it('clears real ground lots in Wasm with the same quotes, bookings and arrival b
   setEngine(e)
   try {
     const result = run(structuredClone(w))
-    expect(e.world!.counts[22]).toBeGreaterThan(0)
+    for (const rule of [22, 62, 64, 65]) expect(e.world!.counts[rule]).toBeGreaterThan(0)
     expect(result).toEqual(expected)
   } finally {
     setEngine(undefined)
@@ -860,4 +860,31 @@ it('pools regional orders before credit allocation and redistributes uncovered i
   expect(result).toEqual(reference)
   expect(result.ground!.flows[local.id].curtailed[16]).toBeCloseTo(20)
   for (const rule of [21, 48, 49, 50]) expect(e.world!.counts[rule]).toBe(1)
+})
+
+it('keeps the negative item budget when a contract spends another product’s cash share', async ({
+  onTestFinished,
+}) => {
+  const { testEngine } = await import('../test/wasm')
+  const { setEngine } = await import('../wasm/engine')
+  const { w, source, local, foreign } = setup()
+  foreign.blockade = 'test'
+  local.merchants = 5000
+  local.businesses = undefined
+  w.factions[local.ownerId].bank = undefined
+  const p = local.plant!
+  p.target[16] = p.used[16] = 10000
+  p.price[16] = 100
+  placeOrder(w, source, local, item, 20, 75)
+  w.day += 30
+  const expected = structuredClone(w)
+  clear(expected)
+  expect(expected.bases[local.id].plant!.stock[item]).toBeCloseTo(20)
+  const e = testEngine()
+  setEngine(e)
+  onTestFinished(() => setEngine(undefined))
+  clear(w)
+  expect(local.plant!.stock[item]).toBeCloseTo(20)
+  expect(w.ground).toEqual(expected.ground)
+  expect(w.unposted).toEqual(expected.unposted)
 })

@@ -813,3 +813,24 @@ it('holds mixed-operator deposits outside the cooperative until inspection and r
   expect(to.merchants).toBeCloseTo(before)
   expect(x.reserves).toBe(0)
 })
+
+it('purchases export ore through the Wasm ledger and honors the loan limit on repeated calls', async ({
+  onTestFinished,
+}) => {
+  const { testEngine } = await import('../test/wasm')
+  const { setEngine } = await import('../wasm/engine')
+  const { w, from, bank } = warehouse()
+  bank.equity = 80
+  const expected = structuredClone(w)
+  buyForExport(expected)
+  buyForExport(expected)
+  const e = testEngine()
+  setEngine(e)
+  onTestFinished(() => setEngine(undefined))
+  buyForExport(w)
+  buyForExport(w)
+  expect(e.world!.counts[82]).toBeGreaterThan(0)
+  expect(from.oreLots?.[9]?.quantity).toBe(2)
+  expect(from).toEqual(expected.bases[from.id])
+  expect(bank).toEqual(expected.factions[from.ownerId].bank)
+})

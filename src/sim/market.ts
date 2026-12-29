@@ -1,3 +1,5 @@
+import { engine } from '../wasm/engine'
+import { planOffice, officeInputs, postOffices } from './merchantOffice'
 import { settleSlot, type Ticket } from './freightSlots'
 import { exportLimit } from './exportFunds'
 import { release } from './importFunds'
@@ -147,7 +149,8 @@ function price(m: Market, id: string, previous?: Market) {
 
 // Post a single clearing price per body every 30 days. Each base contributes
 // its reserve target and its projected operating shortfall or surplus.
-export function updateMarkets(w: World): void {
+export function updateMarkets(w: World, offices = false): void {
+  if (engine?.world) return openMarkets(w, offices)
   const markets: Record<string, Market> = {}
   for (const b of baseIndex(w).all) {
     if (b.status === 'abandoned') continue
@@ -159,6 +162,7 @@ export function updateMarkets(w: World): void {
   }
   for (const id in markets) price(markets[id], id, w.markets?.[id])
   w.markets = markets
+  if (offices) for (const b of baseIndex(w).all) planOffice(b, w.day)
 }
 export function marketPrices(w: World, bodyId: string): Goods {
   const current = w.markets?.[bodyId]
@@ -330,4 +334,84 @@ export function freightExpenses(
     0.04 * origin.damage
   const insurance = (procurement + depreciation) * premium
   return { fuel, depreciation, operations, wages, insurance }
+}
+
+function openMarkets(w: World, offices: boolean) {
+  const all = baseIndex(w).all,
+    sites = all.filter((b) => b.status !== 'abandoned')
+  const clerks = offices ? all.filter((b) => b.office) : []
+  const ids = new Map<string, number>()
+  const markets: Record<string, Market> = {}
+  for (const b of sites) {
+    if (!ids.has(b.bodyId)) ids.set(b.bodyId, ids.size)
+    const m = (markets[b.bodyId] ??= blank(w.day))
+    if (!b.blockade) m.referenceValue ??= empty()
+    m.demandValue ??= empty()
+  }
+  const officeStart = 2 + ids.size * 55 + sites.length * 54
+  const data = engine!.world!.ledger(
+    99,
+    officeStart + clerks.length * 10,
+    (row) => {
+      row[0] = ids.size
+      row[1] = sites.length
+      let k = 2
+      for (const [id] of ids) {
+        const previous = w.markets?.[id],
+          m = markets[id]
+        if (previous && previous.day < w.day) {
+          const local = (m.previousLocal = empty())
+          for (const r of resources)
+            local[r] = previous.prices[r] - (previous.freight?.[r] ?? 0)
+        } else if (previous?.previousLocal)
+          m.previousLocal = previous.previousLocal
+        const yields = bodies[id]?.yield
+        for (const [i, r] of resources.entries()) {
+          row[k++] = reference[r]
+          row[k++] = yields?.[i] ?? 1
+          row[k++] = m.previousLocal?.[r] ?? 0
+          row.fill(0, k, k + 8)
+          k += 8
+        }
+      }
+      for (const b of sites) {
+        const p = b.plant
+        row[k++] = ids.get(b.bodyId)!
+        row[k++] = w.factions[b.ownerId].priceTerms?.index ?? 1
+        row[k++] = Number(!!b.blockade)
+        row[k++] = Number(!!b.unmanned)
+        for (const [i, r] of resources.entries()) {
+          row[k++] = b.balance[r]
+          row[k++] =
+            r === 'food' ? b.foodDelta : r === 'energy' ? b.energyDelta : 0
+          row[k++] = b.maintenance?.[r] ?? 0
+          row[k++] = b.stock[r]
+          row[k++] = b.reserves[r]
+          row[k++] = b.supplyOrders?.[i] ?? 0
+          row[k++] = p?.stockFreight?.[i] ?? 0
+          row[k++] = p?.embeddedFreight?.[i] ?? 0
+          row[k++] = p?.unitCost?.[i] ?? reference[r]
+          row[k++] = p?.productionCost?.[i] ?? reference[r]
+        }
+      }
+      officeInputs(clerks, row.subarray(k))
+    },
+  )
+  let k = 2
+  for (const [id] of ids) {
+    const m = markets[id]
+    for (const r of resources) {
+      m.freight![r] = data[k + 3]
+      m.supply[r] = data[k + 4]
+      m.demand[r] = data[k + 5]
+      m.sellers![r] = data[k + 6]
+      m.unitCost![r] = data[k + 7]
+      if (m.referenceValue) m.referenceValue[r] = data[k + 8]
+      m.demandValue![r] = data[k + 9]
+      m.prices[r] = data[k + 10]
+      k += 11
+    }
+  }
+  w.markets = markets
+  postOffices(clerks, w.day, data.subarray(officeStart))
 }

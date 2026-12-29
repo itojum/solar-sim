@@ -1,3 +1,5 @@
+import { engine } from '../wasm/engine'
+import type { liveWorld } from '../wasm/live'
 import { record, relationKey } from './core'
 import { tradeProfiles, type TradeProfile } from './tradeProfile'
 import type { World, Faction } from './types'
@@ -131,6 +133,16 @@ export function negotiate(
       }
     }
   }
+  if (engine?.world)
+    return negotiateLedger(
+      engine.world,
+      w,
+      profiles,
+      keys,
+      flows,
+      totals,
+      coverage,
+    )
   const previous = w.treaties ?? {},
     next: Record<string, Treaty> = {}
   const candidates: string[] = []
@@ -320,19 +332,179 @@ export function negotiate(
       Math.max(...Object.values(t.sides).map((s) => s.stress)) === 4
     if (t.level !== level || reopening) {
       t.since = w.day
-      const event = !t.level
-        ? tiers[level] + 'から離脱'
-        : level === 0
-          ? tiers[t.level] + 'を締結'
-          : tiers[level] + 'を再交渉し' + tiers[t.level] + 'を適用'
-      record(
-        w,
-        'diplomacy',
-        a.name + 'と' + b.name + 'が' + event + '（' + t.reason + '）',
-        [x, y],
-        w.bases[a.capitalId]?.bodyId,
-      )
+      announce(w, a, b, level, t)
     }
+  }
+  w.treaties = next
+}
+
+function announce(w: World, a: Faction, b: Faction, level: number, t: Treaty) {
+  const event = !t.level
+    ? tiers[level] + 'から離脱'
+    : level === 0
+      ? tiers[t.level] + 'を締結'
+      : tiers[level] + 'を再交渉し' + tiers[t.level] + 'を適用'
+  record(
+    w,
+    'diplomacy',
+    a.name + 'と' + b.name + 'が' + event + '（' + t.reason + '）',
+    [a.id, b.id],
+    w.bases[a.capitalId]?.bodyId,
+  )
+}
+
+const reasons = [
+  '双方の合意を維持',
+  '宗主国・属国間の免税',
+  '外交関係の悪化',
+  '取引の途絶',
+  '貿易赤字の長期化',
+  '赤字継続で優遇品目を再交渉',
+  '信頼または経済的利益の低下',
+  '国内産業保護のため再交渉',
+  '経済統合度または信頼の低下',
+  '取引実績を集計中',
+  '離脱後の再交渉待ち',
+  '政治的信頼が不足',
+  '双方の経済的利益が不足',
+  '相互に優遇できる品目が不足',
+  '双方に輸出機会と調達利益',
+  '相互の市場開放で双方に利益',
+  '相互依存と政治的信頼が高水準',
+  '別の関税同盟に加盟中',
+  '関税同盟の共通対外関税を適用',
+]
+
+// Treaties are resolved together so two prospective customs unions cannot
+// promise the same market. The ledger retains the original event order.
+function negotiateLedger(
+  live: ReturnType<typeof liveWorld>,
+  w: World,
+  profiles: Record<string, TradeProfile>,
+  keys: Set<string>,
+  flows: Record<string, Record<string, Basket>>,
+  totals: Record<string, number>,
+  coverage: Record<string, number>,
+) {
+  const previous = w.treaties ?? {}
+  const next: Record<string, Treaty> = {}
+  const ids = new Map<string, number>()
+  const countries: Faction[] = []
+  const pairs: { key: string; a: Faction; b: Faction }[] = []
+  for (const key of keys) {
+    const [x, y] = key.split('|')
+    const a = w.factions[x],
+      b = w.factions[y]
+    if (
+      !a ||
+      !b ||
+      a.mergedInto ||
+      b.mergedInto ||
+      !profiles[x] ||
+      !profiles[y]
+    )
+      continue
+    for (const f of [a, b])
+      if (!ids.has(f.id)) {
+        ids.set(f.id, countries.length)
+        countries.push(f)
+      }
+    pairs.push({ key, a, b })
+  }
+  if (!pairs.length) {
+    w.treaties = next
+    return
+  }
+  const order = new Map(
+    pairs
+      .map((p) => p.key)
+      .sort()
+      .map((k, i) => [k, i]),
+  )
+  const wars = new Set(w.wars.map((r) => relationKey(r.attacker, r.defender)))
+  const goods = profiles[countries[0].id].need.length
+  const width = 9 + 3 * goods
+  const side = 10 + 2 * goods
+  const stride = 14 + 2 * side
+  const start = 4 + countries.length * width
+  const data = live.ledger(107, start + pairs.length * (stride + 1), (d) => {
+    d[0] = w.day
+    d[1] = goods
+    d[2] = countries.length
+    d[3] = pairs.length
+    let k = 4
+    for (const f of countries) {
+      const p = profiles[f.id]
+      d[k++] = f.values.trade
+      d[k++] = f.values.autonomy
+      d[k++] = f.duties?.gdp ?? 0
+      d[k++] = f.duties?.balance ?? 0
+      d[k++] = p.unemployment
+      d[k++] = totals[f.id] ?? 0
+      d[k++] = coverage[f.id] ?? 0
+      d[k++] = Number(!!f.overlordId)
+      d[k++] = f.customsPartner
+        ? (ids.get(f.customsPartner) ?? countries.length)
+        : -1
+      for (let i = 0; i < goods; i++) {
+        d[k++] = p.need[i]
+        d[k++] = p.competitive[i]
+        d[k++] = Number(p.protect[i])
+      }
+    }
+    for (const { key, a, b } of pairs) {
+      const old = previous[key]
+      d[k++] = ids.get(a.id)!
+      d[k++] = ids.get(b.id)!
+      d[k++] = wars.has(key) ? -100 : (w.relations[key] ?? -100)
+      d[k++] = Number(a.overlordId === b.id || b.overlordId === a.id)
+      d[k++] = old?.level ?? 0
+      d[k++] = old?.since ?? w.day
+      d[k++] = old?.waitUntil ?? 0
+      d[k++] = order.get(key)!
+      k += 6
+      for (const f of [a, b]) {
+        const imports = flows[f.id]?.[f === a ? b.id : a.id]
+        d[k] = old?.sides[f.id]?.stress ?? 0
+        for (let i = 0; i < goods; i++) d[k + 10 + i] = imports?.[i] ?? 0
+        k += side
+      }
+    }
+  })
+  for (let i = 0; i < countries.length; i++) {
+    const partner = data[4 + i * width + 8]
+    if (partner >= 0 && partner < countries.length)
+      countries[i].customsPartner = countries[partner].id
+  }
+  function read(k: number): Side {
+    const preferred: number[] = [],
+      protectedItems: number[] = []
+    for (let j = 4; j < 10; j++)
+      if (data[k + j] >= 0) preferred.push(data[k + j])
+    for (let j = 0; j < goods; j++)
+      if (data[k + 10 + goods + j]) protectedItems.push(j)
+    return {
+      benefit: data[k + 3],
+      balance: data[k + 1],
+      share: data[k + 2],
+      stress: data[k],
+      protected: protectedItems,
+      preferred,
+    }
+  }
+  for (const [i, { key, a, b }] of pairs.entries()) {
+    const k = start + i * stride
+    if (data[k + 8] < 0) continue
+    const t = (next[key] = {
+      level: data[k + 8],
+      since: data[k + 5],
+      reason: reasons[data[k + 9]],
+      periods: data[k + 10],
+      restraint: data[k + 11],
+      sides: { [a.id]: read(k + 14), [b.id]: read(k + 14 + side) },
+      waitUntil: data[k + 6],
+    })
+    if (data[k + 13]) announce(w, a, b, data[k + 4], t)
   }
   w.treaties = next
 }

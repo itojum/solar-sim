@@ -640,3 +640,113 @@ it('compares peers across Wasm batches with one common mean', async ({ onTestFin
   expect(group).toEqual(reference)
   expect(wasm.world!.counts[57]).toBe(4)
 })
+
+it('batches independent firms but settles a shared shop before its next owner', async ({ onTestFinished }) => {
+  const { testEngine } = await import('../test/wasm')
+  const { setEngine } = await import('../wasm/engine')
+  const { w, b, x } = fixture()
+  const f = spinOff(w, b, '製鋼所')!
+  w.day += 90
+  closePlots(w)
+  b.damage = 0.3
+  b.households = newHouseholds()
+  b.households.groups.forEach((g, i) => { g.population = i })
+  const p = b.plots!.製鋼所
+  f.cash = 50
+  const lot = p.lots.find(l => l.owner === f.id)!
+  lot.result = 10
+  lot.sales = 25
+  const other = structuredClone(f)
+  other.id = 'co1'
+  other.specialty = other.branches[0].name = '建材工場'
+  b.plots!.建材工場 = structuredClone(p)
+  b.plots!.建材工場.lots.find(l => l.owner === f.id)!.owner = other.id
+  b.businesses!.建材工場 = structuredClone(x)
+  w.companies![other.id] = other
+  const peer = structuredClone(f)
+  peer.id = 'co2'
+  w.companies![peer.id] = peer
+  expect(splitLot(p, '', peer.id, 1)).toBe(true)
+  const branch = p.lots.find(l => l.owner === peer.id)!
+  branch.result = 6
+  branch.sales = 12
+  const reference = structuredClone(w)
+  closeCompanies(reference)
+  const wasm = testEngine()
+  setEngine(wasm)
+  onTestFinished(() => setEngine(undefined))
+  closeCompanies(w)
+  expect(wasm.world!.counts[58]).toBe(2)
+  expect(Array.from(wasm.world!.counts.slice(53, 56))).toEqual([0, 0, 0])
+  expect(f.relief).toBeGreaterThan(0)
+  expect(w.companies).toEqual(reference.companies)
+  expect(b.plots).toEqual(reference.bases.b0.plots)
+  expect(b.businesses).toEqual(reference.bases.b0.businesses)
+  expect(b.households).toEqual(reference.bases.b0.households)
+})
+
+it('preserves household posting order for separate Wasm relief transfers', async ({ onTestFinished }) => {
+  const { testEngine } = await import('../test/wasm')
+  const { setEngine } = await import('../wasm/engine')
+  const { w, b } = fixture()
+  const f = spinOff(w, b, '製鋼所')!
+  b.damage = 0.3
+  b.households = newHouseholds()
+  b.households.groups.forEach((g, i) => { g.population = i })
+  f.cash = 100
+  f.lastIncome = 20
+  f.branches[0].remitted = 20
+  f.reports = { day: w.day, interest: 0, workers: 10, specialtySales: 30, flows: [[30, 15, 11, 0]] }
+  const reference = structuredClone(w)
+  shareProfit(reference, reference.companies![f.id], 1)
+  const wasm = testEngine()
+  setEngine(wasm)
+  onTestFinished(() => setEngine(undefined))
+  shareProfit(w, f, 1)
+  expect(wasm.world!.counts[59]).toBe(1)
+  expect(f.relief).toBeGreaterThan(0)
+  expect(f).toEqual(reference.companies![f.id])
+  expect(b.households).toEqual(reference.bases.b0.households)
+})
+
+it('batches priority awards, expiry and missed shipments in buyer order with Wasm', async ({
+  onTestFinished,
+}) => {
+  const { testEngine } = await import('../test/wasm')
+  const { setEngine } = await import('../wasm/engine')
+  const { w, b } = fixture()
+  const f = spinOff(w, b, '製鋼所')!
+  f.lastIncome = 2
+  const rival = { ...structuredClone(f), id: 'co1' }
+  w.companies![rival.id] = rival
+  splitLot(b.plots!.製鋼所, '', rival.id, 2)
+  const first = w.bases.b1, second = w.bases.b2
+  first.ownerId = b.ownerId
+  second.ownerId = Object.keys(w.factions).find(id => id !== b.ownerId)!
+  w.relations[relationKey(b.ownerId, second.ownerId)] = 80
+  for (const to of [first, second]) {
+    to.plant!.target[15] = 100
+    to.plant!.used[15] = 20
+    to.plant!.stock[15] = 0
+    for (let i = 0; i < 2; i++) recordShipment(w, b, to, 15, 10, 100)
+  }
+  w.companyPriority = true
+  function run(world: typeof w) {
+    reviewContracts(world)
+    const a = world.priority![first.ownerId]
+    a.sent = a.minimum
+    world.lines![world.priority![second.ownerId].key].misses = 2
+    world.day += 360
+    reviewContracts(world)
+    return { companies: world.companies, priority: world.priority }
+  }
+  const expected = run(structuredClone(w))
+  const e = testEngine()
+  setEngine(e)
+  onTestFinished(() => setEngine(undefined))
+  expect(run(w)).toEqual(expected)
+  expect(e.world!.counts[100]).toBe(1)
+  expect(e.world!.counts[101]).toBe(2)
+  expect(f.fulfilled).toBe(1)
+  expect(rival.breaches).toBe(1)
+})

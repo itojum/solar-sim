@@ -1,5 +1,6 @@
 import { engine } from '../wasm/engine'
-import { rateGroup, sampleCompany } from './companyWasm'
+import { closePerformance } from './performanceWasm'
+import { rateGroup } from './companyWasm'
 import { valuesOf, reviewManagement } from './companyValues'
 import { refreshCapacity, shareOf } from './plots'
 import type { Service } from './services'
@@ -326,11 +327,10 @@ function reinvest(w: World, f: Company, live: Company[], sites: Opportunity[]) {
   }
   execute?.()
 }
-export function growCompanies(w: World, live: Company[]) {
+function performanceTS(w: World, live: Company[]) {
   for (const f of live) {
     const rows = (f.samples ??= [])
-    const result = engine?.world && sampleCompany(engine.world.run, w, f)
-    rows.push(result?.sample ?? sample(w, f))
+    rows.push(sample(w, f))
     if (rows.length > 12) rows.shift()
     const s = f.stake
     if (!s) continue
@@ -340,7 +340,7 @@ export function growCompanies(w: World, live: Company[]) {
       continue
     }
     if (!allowed(w, owner, w.bases[f.home])) continue
-    const dividend = result?.dividend ?? Math.max(
+    const dividend = Math.max(
       0,
       Math.min(
         f.cash - (f.debt ?? 0) - f.capital * 0.25,
@@ -353,6 +353,11 @@ export function growCompanies(w: World, live: Company[]) {
     s.dividends += dividend
   }
   rateCompanies(live)
+}
+
+export function growCompanies(w: World, live: Company[]) {
+  if (engine?.world) closePerformance(engine.world, w, live, peerReason)
+  else performanceTS(w, live)
   if ((w.day - START_DAY) % 360 === 0) {
     for (const f of live) reviewManagement(w.seed, w.day, f)
     const candidates = new Map<string, Opportunity[]>()

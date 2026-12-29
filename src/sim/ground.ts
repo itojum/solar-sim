@@ -1,3 +1,5 @@
+import { GroundAuction } from './groundAuction'
+import { GroundSales } from './groundSales'
 import { GroundGaps, openGround } from './groundWasm'
 import { engine as wasm } from '../wasm/engine'
 import { workplaceSignal } from './companyTrust'
@@ -218,7 +220,7 @@ export type Depot = {
   eligible: boolean
 }
 type Inspection = 'opening' | 'afterFlights'
-type Supply = {
+export type Supply = {
   preference: number
   depot: Depot
   left: number
@@ -230,7 +232,7 @@ type Supply = {
   use: number
   keep: number
 }
-type Request = {
+export type Request = {
   resale?: ResaleBid
   budget: number
   depot: Depot
@@ -244,7 +246,7 @@ type Request = {
   end: number
   next: number
 }
-type Quote = {
+export type Quote = {
   agreement?: Agreement
   supply: Supply
   order: Request
@@ -798,10 +800,14 @@ function allocate(
     supply: Supply,
     order: Request,
   ) => boolean | undefined,
+  auction?: GroundAuction,
+  sales?: GroundSales,
+  settled?: () => number,
 ) {
   // Each order owns a contiguous range. Keep the cursor relative to its
   // start because the second and later attempts count as alternate sales.
-  for (const o of orders) {
+  if (auction) auction.costs(orders, quotes)
+  else for (const o of orders) {
     if (o.end - o.start < 2) continue
     rank(quotes, byCost, o.start, o.end)
     const first = quotes[o.start]
@@ -825,20 +831,27 @@ function allocate(
   while (active) {
     let count = 0
     let next = 0
-    for (let j = 0; j < active; j++) {
-      const o = orders[j]
-      if (!(o.quantity > 0)) continue
-      while (o.start + o.next < o.end) {
-        const q = quotes[o.start + o.next++]
-        if (q.supply.quantity > 0) {
-          bids[count++] = q
-          if (o.start + o.next < o.end) orders[next++] = o
-          break
+    if (auction) {
+      const round = auction.round(active, orders, quotes, bids, item, premium)
+      count = round.count
+      active = round.next
+      sales!.prepare(item, bids, count, manualReceipt, settled!())
+    } else {
+      for (let j = 0; j < active; j++) {
+        const o = orders[j]
+        if (!(o.quantity > 0)) continue
+        while (o.start + o.next < o.end) {
+          const q = quotes[o.start + o.next++]
+          if (q.supply.quantity > 0) {
+            bids[count++] = q
+            if (o.start + o.next < o.end) orders[next++] = o
+            break
+          }
         }
       }
+      active = next
+      if (count > 1) rank(bids, byReturn, 0, count)
     }
-    active = next
-    if (count > 1) rank(bids, byReturn, 0, count)
     for (let k = 0; k < count; k++) {
       const q = bids[k]
       // A clearance may span several origins and destinations. No city
@@ -1138,6 +1151,10 @@ export function groundMarket(
   // allocate finishes for this item on this body, never across auctions.
   const quotes: Quote[] = []
   const spot = wasm?.world ? new QuoteBook() : undefined
+  const auction = spot
+    ? new GroundAuction(new Set([...nodes.keys(), ...contracts.map(a => a.from)]))
+    : undefined
+  const sales = spot ? new GroundSales(w) : undefined
   const bids: Quote[] = []
   let contractQuote: Quote | undefined
   // Share the settlement counter and the buffers only within this clearing.
@@ -1184,6 +1201,38 @@ export function groundMarket(
       from = seller.b,
       to = buyer.b
     if (terms && !supply.checked) checkSupply(w, supply, i, 'opening')
+    if (sales) {
+      const { result, offer } = sales.quote(
+        i, q, supply, order, manual, !!terms, contractLimit, settlement,
+      )
+      if (result[0] !== 1) {
+        if (result[1] > 0)
+          buyer.flow.entryMargin = Math.max(buyer.flow.entryMargin ?? 0, result[1])
+        if (result[2] > 0)
+          buyer.flow.reliefMargin = Math.max(buyer.flow.reliefMargin ?? 0, result[2])
+        return
+      }
+      const [, amount, ordinary, bill, arrive] = result
+      if (offer && bill > ordinary) {
+        if (!financeDelivery(w, from, to, bill, ordinary, offer)) return
+      } else if (bill < 0 || (bill > (to.merchants ?? 0) && !fundImport(w, to, bill, arrive))) return
+      settlement++
+      supply.left = result[5]
+      supply.checked = undefined
+      order.left = result[6]
+      if (Number.isFinite(order.budget)) order.budget = result[7]
+      seller.sent = result[8]
+      if (manual) buyer.manualRoom = result[9]
+      else buyer.received = result[9]
+      if (!terms && i >= 5) {
+        seller.region.inventory -= amount
+        if (days <= 30) buyer.region.inventory += amount
+      }
+      if (from.ownerId !== to.ownerId) seller.flow.exports[i] += amount
+      if (q.order.next > 1) buyer.flow.alternate[i] += amount
+      dispatch(i, q, supply, order, amount, arrive, terms, result)
+      return true
+    }
     const closed = buyer.closed
     if (!closed && !buyer.eligible) return
     // Supplemental credit only covers the part above ordinary cash.
@@ -1309,15 +1358,16 @@ export function groundMarket(
     amount: number,
     arrive: number,
     terms?: Agreement,
+    invoice?: Float64Array,
   ) {
     const { days, price, freight, unit } = q
     const from = supply.depot.b,
       buyer = order.depot,
       to = buyer.b
     const p = from.plant
-    const shipping = amount * freight
-    const cost = (p.unitCost?.[i] ?? p.price[i]) * amount + shipping
-    const upstream = (p.embeddedFreight?.[i] ?? 0) * amount
+    const shipping = invoice?.[10] ?? amount * freight
+    const cost = invoice?.[11] ?? (p.unitCost?.[i] ?? p.price[i]) * amount + shipping
+    const upstream = invoice?.[12] ?? (p.embeddedFreight?.[i] ?? 0) * amount
     const origins = days > 30 ? departureMix(from, i) : undefined
     move(from, i, -amount)
     shipResale(w, from, i, amount)
@@ -1399,8 +1449,8 @@ export function groundMarket(
         upstream,
         cost,
         quality: p.quality?.[i] ?? 1,
-        goods: p.price[i] * amount,
-        invoice: amount * unit,
+        goods: invoice?.[13] ?? p.price[i] * amount,
+        invoice: invoice?.[3] ?? amount * unit,
       }
       if (terms) {
         terms.delivered -= amount
@@ -1438,13 +1488,17 @@ export function groundMarket(
 
   function honorBatch(i: number) {
     const count = spot!.take(quotes)
+    sales!.prepare(i, quotes, count, manualReceipt, settlement)
     for (let j = 0; j < count; j++) honor(i, quotes[j], quotes[j].agreement!)
     receivers.clear()
   }
 
   function fillContracts(i: number, rows: Agreement[]) {
     // Sorting only within the commodity preserves contract precedence.
-    if (rows.length > 1) rankContracts(rows)
+    if (rows.length > 1) {
+      if (auction) auction.contracts(rows)
+      else rankContracts(rows)
+    }
     for (const a of rows) {
       const from = nodes.get(a.from),
         to = nodes.get(a.to)
@@ -1491,7 +1545,10 @@ export function groundMarket(
       if (!pool(region, i, orders, sellers)) separate = false
     }
     if (!orders.length || !sellers.length) return
-    if (sellers.length > 1) rank(sellers, byAsk)
+    if (sellers.length > 1) {
+      if (auction) auction.sellers(sellers)
+      else rank(sellers, byAsk)
+    }
     // When a buyer also sells this same item, a later receipt may
     // affect cash or the stock clamp. Keep every bid in that case.
     const shipping =
@@ -1537,7 +1594,7 @@ export function groundMarket(
       for (const order of orders)
         if (order.start < order.end && !canBid(order, i))
           order.end = order.start
-    allocate(w, i, orders, phase, quotes, bids, premium, trade)
+    allocate(w, i, orders, phase, quotes, bids, premium, trade, auction, sales, () => settlement)
   }
 
   for (let i = 0; i < products.length; i++) {

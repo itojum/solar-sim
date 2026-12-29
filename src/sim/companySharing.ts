@@ -1,3 +1,5 @@
+import { engine } from '../wasm/engine'
+import { emergencyAid } from './companyWasm'
 import { trustBook } from './companyTrust'
 import { companyBudget } from './companyCapital'
 import { valuesOf } from './companyValues'
@@ -35,6 +37,7 @@ export function shareProfit(w: World, f: Company, fee: number) {
   for (const r of f.branches) total += r.remitted ?? 0
   if (!total) return
   const v = valuesOf(w.seed, f)
+  if (engine?.world) return emergencyAid(engine.world.run, w, f, base, total, v.publicGood)
   let aid = 0
   for (const r of f.branches) {
     if (!r.remitted) continue

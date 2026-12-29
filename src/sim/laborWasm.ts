@@ -1,16 +1,26 @@
+import { efficiencyGrade } from '../data/efficiency'
+import { automationRate, staffingRatio } from './automation'
+import { basicItems } from './basicCatalog'
+import { workplaceSignal } from './companyTrust'
+import { specialistShare } from './employment'
+import { retrofitRate } from './methods'
+import { desk, operatorShare } from './occupations'
+import { plantLines } from './pitLines'
+import { postsPerRobot, robotLimit } from './robots'
+import { isService, serviceWork, supplies } from './services'
 import type { liveWorld } from '../wasm/live'
 import { academic, facultyShare } from './labs'
 import type { Workshop } from './plots'
-import { serviceDispute } from './servicePlots'
+import { serviceDispute, serviceHiringDelay } from './servicePlots'
 import { incomeRate } from './tax'
-import type { Base, Business } from './types'
-import { operatingSites } from './workplaces'
+import type { Base, Business, World } from './types'
+import { operatingSites, workplaces } from './workplaces'
 
 type Live = ReturnType<typeof liveWorld>
 
 // Shared sites keep separate operator ledgers. Only those require assignment
 // and dispute settlement before the regional market can be cleared.
-export function disputeRow(
+function disputeRow(
   rows: number[],
   x: Business,
   prior: number,
@@ -31,7 +41,7 @@ export function disputeRow(
   }
 }
 
-export function grant(b: Base, name: string) {
+function grant(b: Base, name: string) {
   if (!academic(name) || !b.academy) return -1
   const share = facultyShare(b.academy)
   return b.academy.allowance * (name === '研究所' ? 1 - share : share) * 0.87
@@ -105,6 +115,8 @@ export function marketRows(
   force: number,
   hours: number,
   scale: number,
+  reference: number,
+  premium: number,
 ) {
   const a = b.academy
   return [
@@ -118,6 +130,14 @@ export function marketRows(
     hours,
     scale,
     b.labor?.force ?? 0,
+    reference,
+    premium,
+    b.labor?.unemployment ?? 0,
+    b.labor?.payroll ?? 0,
+    supplies,
+    a?.seats ?? 0,
+    a ? facultyShare(a) : 0,
+    postsPerRobot,
   ]
 }
 
@@ -129,12 +149,27 @@ export function settleMarket(
   reference: number,
   automation: number,
 ) {
-  // Never split competing offers into independent markets.
-  if (rows.length > 4096) throw Error('雇用市場の事業所数が上限を超えました')
-  const out = live.run(43, rows, 8 + 15 * active.size)
+  // Keep the entire market in one call, even when its offers exceed the
+  // standard input view. The variable ledger includes Zig's sorting space.
+  const resultWords = 8 + 18 * active.size
+  const out =
+    rows.length <= 4096
+      ? live.run(43, rows, resultWords)
+      : live
+          .ledger(
+            86,
+            rows.length + resultWords + 10 + 36 * active.size,
+            (data) => data.set(rows),
+          )
+          .subarray(rows.length, rows.length + resultWords)
+  let j = 8 + 15 * active.size
   let i = 8
   for (const name of active) {
     const x = b.businesses![name]
+    x.jobs = out[j++]
+    x.openings = out[j++]
+    if (x.robots) x.robots.share = out[j]
+    j++
     applyShift(x, out, i, true)
     if (x.state !== '閉鎖') x.dismissed = out[i + 8]
     x.exitRemainder = out[i + 9]
@@ -160,4 +195,267 @@ export function settleMarket(
     unemployed: out[6],
     unemployment: out[7],
   }
+}
+
+export function quoteRow(
+  rows: number[],
+  b: Base,
+  name: string,
+  x: Business,
+  level: number,
+  prior: number,
+  promise: number | undefined,
+  skill: number,
+  improvement: number,
+  operator: number,
+  procedure: number,
+  tools: number,
+  vacancies: number,
+  protectedJobs: boolean,
+  companies?: World['companies'],
+) {
+  const service = isService(name)
+  const school = academic(name)
+  const industrial = !school && !service
+  const office = name === 'オフィス'
+  const plot = b.plots?.[name]
+  const contracted = service && plot?.item === -1
+  const gear = b.equipment?.[name]
+  const automation = gear?.levels.automation ?? 1
+  const market =
+    name === '医療' || name === '介護' || name === '保育'
+      ? b.serviceMarket?.[name]
+      : undefined
+  const visits = service ? serviceWork(b, name, rows[10], rows[7]) : undefined
+  const book = b.businessOffice
+  const demand =
+    visits?.demand ?? (office && book ? book.demand + book.remoteSales : 0)
+  if (x.state === '休止' && (school || demand > 0)) {
+    x.state = '稼働'
+    if (!school) x.rate = 1
+  }
+  const wage = x.wage ?? 0
+  const oldWage = prior && x.state !== '閉鎖' ? (x.serviceOffer ?? wage) : wage
+  if (x.serviceOffer !== undefined) x.serviceOffer = undefined
+  const i =
+    industrial && prior && !b.openingContracts
+      ? (basicItems(name)[0] ??
+        (name === '建材工場' ? 33 : name === '酸素プラント' ? 5 : -1))
+      : -1
+  const sales = x.turnoverTrend ?? x.revenue
+  const dynamic =
+    !b.openingContracts && (name === '商業・生活支援' || name === '情報通信')
+  disputeRow(rows, x, prior, plot)
+  const arrears = serviceHiringDelay(plot, x)
+  const protectedStaff = protectedJobs && x.state !== '閉鎖'
+  rows.push(
+    b.labor ? (x.openings ?? 0) : 0,
+    oldWage,
+    vacancies,
+    specialistShare(name, dynamic ? undefined : b),
+    industrial ? Math.max(level - 1, 20 * operatorShare(name, level)) : 0,
+    ((level - 1) / 160) * Number(industrial),
+    workplaceSignal(companies, plot),
+    x.mobilityFraction ?? -1,
+    Number(desk.has(name)),
+    grant(b, name),
+    Number(protectedStaff),
+    x.losses,
+    arrears,
+    x.exitRemainder ?? 0,
+    protectedJobs && industrial && (x.losses >= 3 || arrears) ? 0 : -1,
+    Number(
+      protectedStaff &&
+        contracted &&
+        plot.active === 1 &&
+        x.reserves < prior * oldWage &&
+        x.profit < 0 &&
+        (x.losses >= 3 || arrears > 0),
+    ),
+    x.hours!,
+    dynamic ? automation : -1,
+    service ? 1 : office ? 2 : school ? (name === '研究所' ? 3 : 4) : 0,
+    x.state === '閉鎖' ? 2 : x.state === '休止' ? 1 : 0,
+    x.rate,
+    level,
+    skill,
+    procedure,
+    operator,
+    promise ?? -1,
+    x.profit,
+    x.cost ?? 0,
+    x.revenue ?? 0,
+    x.earningsTrend ?? x.profit,
+    sales ?? 0,
+    market?.orders ?? 0,
+    market?.served ?? 0,
+    improvement,
+    i >= 0 ? (b.plant?.target[i] ?? 0) : 0,
+    i >= 0 ? (b.plant?.stock[i] ?? 0) : 0,
+    x.arrears ?? 0,
+    wage,
+    visits && tools > 1 ? visits.wageBudget : -1,
+    demand,
+    visits?.output ?? 0,
+    x.robots?.share ?? 0,
+    x.robots?.units ?? -1,
+    x.robots && !(industrial && !office && x.manualShift)
+      ? robotLimit(name, automation)
+      : 0,
+    staffingRatio(name, name === '商社' ? 1 : office ? automation : level),
+    plantLines(b, x),
+    office ? retrofitRate(b, name) : 1,
+    x.expansion ?? 0,
+    x.reserves,
+    x.customerFunds ?? 0,
+    x.merchantDue ?? 0,
+    x.advanced ?? 0,
+    Number(contracted),
+    x.clientCost ?? 0,
+    x.subsidy ?? 0,
+    Number(!school && !x.newHire && sales !== undefined),
+  )
+}
+
+export function reconcileMarket(
+  live: Live,
+  b: Base,
+  force: number,
+  protect: boolean,
+) {
+  const sites = workplaces(b.businesses)
+  const l = b.labor!
+  const rows = [force, Number(protect), l.growers ?? 0, l.searching ?? 0]
+  for (const { shop: x } of sites)
+    rows.push(
+      x.state === '閉鎖' ? 2 : x.state === '休止' ? 1 : 0,
+      x.workers ?? -1,
+      x.specialists ?? -1,
+      x.wage ?? NaN,
+    )
+  const resultWords = 5 + 3 * sites.length
+  const out =
+    rows.length <= 4096
+      ? live.run(67, rows, resultWords)
+      : live
+          .ledger(85, rows.length + resultWords + sites.length, (data) =>
+            data.set(rows),
+          )
+          .subarray(rows.length, rows.length + resultWords)
+  let i = 5
+  for (const { shop: x } of sites) {
+    if (out[i] >= 0) x.workers = out[i]
+    if (out[i + 1] >= 0) x.specialists = out[i + 1]
+    if (out[i + 2]) x.openings = 0
+    if (out[i + 2] === 2) x.jobs = 0
+    i += 3
+  }
+  l.force = force
+  if (l.growers) l.growers = out[0]
+  l.employed = out[1]
+  l.unemployed = out[2]
+  l.searching = out[3]
+  l.unemployment = out[4]
+}
+
+export function reservation(
+  live: Live,
+  b: Base,
+  automation: number,
+  trained: number,
+  occupied: number,
+  alternatives: number,
+  essentials: number,
+  benchmark: number,
+) {
+  const l = b.labor,
+    a = b.academy,
+    p = b.plant
+  const rows = [
+    trained,
+    occupied,
+    alternatives,
+    essentials,
+    benchmark,
+    b.households?.spillover ?? 0,
+    l?.force ?? 0,
+    l?.unemployment ?? 0,
+    l?.vacancyRate ?? 0,
+    Number(!!b.institutions?.safety),
+    Number(!!b.institutions?.autonomy),
+    efficiencyGrade(automation),
+    a?.skilled ?? 0,
+    a?.engineers ?? 0,
+    l?.unemployed ?? 0,
+  ]
+  const eligible: Business[] = []
+  if (l && a && p && !b.unmanned) {
+    for (const { name, shop: x, gear } of operatingSites(b)) {
+      const level = gear?.levels.automation ?? automation
+      const i = basicItems(name)[0]
+      if (i == null || level <= 1 || !x.openings || x.state !== '稼働') continue
+      eligible.push(x)
+      rows.push(
+        x.openings,
+        1 - automationRate(name, level, x.manualShift ? 0 : x.robots?.share),
+        Number(!!x.manualShift),
+        x.workers ?? 0,
+        operatorShare(name, 1),
+        operatorShare(name, level),
+        level,
+        x.trainedLimit ?? Infinity,
+        Number(p.stock[i] < p.target[i]),
+      )
+    }
+  }
+  const out = live.run(68, rows, 3 + eligible.length)
+  const manual = new Set<Business>()
+  for (let i = 0; i < eligible.length; i++)
+    if (out[i + 3]) manual.add(eligible[i])
+  return { reference: out[0], hours: out[1], premium: out[2], manual }
+}
+
+export function retrainMarket(live: Live, b: Base, places: number) {
+  const a = b.academy!
+  const rows = [
+    b.labor!.unemployed,
+    places,
+    a.retraining ?? 0,
+    a.skilled,
+    a.force,
+    a.engineers,
+    a.scientists,
+    0,
+    0,
+  ]
+  for (const { name, shop: x, plot, gear } of operatingSites(b)) {
+    if (
+      academic(name) ||
+      x.state === '閉鎖' ||
+      serviceHiringDelay(plot, x) >= 3
+    )
+      continue
+    if (rows.length + 6 > 4096) {
+      const out = live.run(69, rows, 6)
+      rows[7] = out[0]
+      rows[8] = out[1]
+      rows.length = 9
+    }
+    const level = x.manualShift ? 1 : (gear?.levels.automation ?? 1)
+    const service = isService(name)
+    rows.push(
+      x.openings ?? 0,
+      x.workers ?? 0,
+      x.trainedLimit ?? Infinity,
+      specialistShare(name, b),
+      service ? 0 : operatorShare(name, level),
+      service ? 1 : efficiencyGrade(level),
+    )
+  }
+  const out = live.run(69, rows, 6)
+  if (!out[0] && !out[1]) return
+  a.retraining = out[2]
+  a.skilled = out[3]
+  a.engineers = out[4]
+  if (b.occupations) b.occupations.graduates = out[5]
 }

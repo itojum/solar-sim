@@ -165,3 +165,27 @@ it('finances construction and payroll from private capital without a treasury su
     d.project!.reserves + firm.received,
   )
 })
+
+it('matches Wasm thermal bids, metered service and withdrawal over monthly closings', async ({ onTestFinished }) => {
+  const { testEngine } = await import('../test/wasm')
+  const { setEngine } = await import('../wasm/engine')
+  const w = ready()
+  const reference = structuredClone(w)
+  function operate(world: World) {
+    planColonies(world)
+    for (let i = 0; i < 12; i++) month(world)
+    world.bases.b0.businesses!.太陽光パネル群.state = '閉鎖'
+    for (let i = 0; i < 10; i++) month(world)
+  }
+  operate(reference)
+  const wasm = testEngine()
+  setEngine(wasm)
+  onTestFinished(() => setEngine(undefined))
+  operate(w)
+  expect(wasm.world!.counts[89]).toBeGreaterThan(0)
+  expect(wasm.world!.counts[90]).toBeGreaterThan(0)
+  expect(w.orbitalDepots).toEqual(reference.orbitalDepots)
+  expect(w.bases.b0.orbitalLink).toEqual(reference.bases.b0.orbitalLink)
+  expect(w.bases.b0.stock).toEqual(reference.bases.b0.stock)
+  expect(w.bases.b0.businesses).toEqual(reference.bases.b0.businesses)
+})

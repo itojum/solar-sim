@@ -4,17 +4,19 @@ import { populationShares, regions } from '../data/regions'
 import { navigation } from './navigation'
 import type { World } from '../sim/types'
 
-type LiveExports = UtilityAPI & JournalAPI & {
-  navigationLimit(): number
-  navigationTable(): number
-  configureNavigation(count: number): number
-  randomBlock(state: number): number
-  calendar(day: number): number
-  ruleInput(): number
-  ruleOutput(): number
-  founders(count: number): number
-  runRule(kind: number, count: number): number
-}
+type LiveExports = UtilityAPI &
+  JournalAPI & {
+    navigationLimit(): number
+    navigationTable(): number
+    configureNavigation(count: number): number
+    randomBlock(state: number): number
+    calendar(day: number): number
+    ruleInput(): number
+    ruleOutput(): number
+    founders(count: number): number
+    closeLedger(kind: number, start: number, words: number): boolean
+    runRule(kind: number, count: number): number
+  }
 
 // This instance is private to a worker. Scratch views must never enter a World.
 export function liveWorld(
@@ -37,7 +39,32 @@ export function liveWorld(
       output = new Float64Array(memory.buffer, api.ruleOutput(), 4096)
     }
   }
-  const counts = new Uint32Array(58)
+  const counts = new Uint32Array(114)
+  // The production range is reserved first. This scratch space may grow after
+  // closing, so callers must consume their results before the next ledger.
+  let start = memory.buffer.byteLength
+  let portfolioBytes = 0
+  function ledger(
+    kind: number,
+    words: number,
+    write: (data: Float64Array) => void,
+  ) {
+    // Keep the last eleven observations of each company between closings.
+    // All transient ledgers reuse the space following that high-water mark.
+    const offset = kind === 56 ? start : start + portfolioBytes
+    const end = offset + 8 * words
+    if (!Number.isSafeInteger(words) || words < 0 || end >= 2 ** 32)
+      throw new RangeError('月次台帳がwasm32の上限を超えました')
+    if (end > memory.buffer.byteLength)
+      memory.grow(Math.ceil((end - memory.buffer.byteLength) / 65536))
+    if (kind === 56) portfolioBytes = Math.max(portfolioBytes, 8 * words)
+    const data = new Float64Array(memory.buffer, offset, words)
+    write(data)
+    if (!api.closeLedger(kind, offset, words))
+      throw Error('月次台帳が不正です ' + kind)
+    counts[kind]++
+    return data
+  }
   function run(kind: number, row: number[], expected: number) {
     refresh()
     input.set(row)
@@ -69,6 +96,10 @@ export function liveWorld(
     dayIndex = 0
   return {
     run,
+    ledger,
+    reserveProduction(end: number) {
+      start = Math.max(start, end)
+    },
     purchaseLimit(port: object, args: number[]) {
       const prior = limits.get(port)
       if (prior && prior.args.length === args.length) {
@@ -83,7 +114,7 @@ export function liveWorld(
     counts,
     postReceipts: journal(memory, api, counts),
     founders,
-    utilities: {memory,api},
+    utilities: { memory, api },
     roll(w: Pick<World, 'rngState'>) {
       if (
         !random ||

@@ -235,3 +235,32 @@ it('accepts a working machinery line supplied by imported parts without creating
   surveyExports(w)
   expect(p.inquiries?.[item] ?? 0).toBe(0)
 })
+
+it('surveys factories and mines once per ledger, including the active manifest', async ({
+  onTestFinished,
+}) => {
+  const { testEngine } = await import('../test/wasm')
+  const { setEngine } = await import('../wasm/engine')
+  const { w, buyer, source, rival } = market()
+  rival.bodyId = 'moon'
+  rival.plant.made[silica] = 1e9
+  buyer.plant.price[silica] = 100
+  buyer.plant.stock[silica] = 0
+  buyer.plant.target[silica] = 1000
+  source.plant.productionCost![silica] = 1
+  w.ships.test = {
+    targetId: buyer.id,
+    originId: source.id,
+    parcels: [{ contract: { item: glass, quantity: 17, goodsCr: 23 } }],
+  } as unknown as Ship
+  const expected = structuredClone(w)
+  surveyExports(expected)
+  const e = testEngine()
+  setEngine(e)
+  onTestFinished(() => setEngine(undefined))
+  surveyExports(w)
+  for (const rule of [80, 81, 83]) expect(e.world!.counts[rule]).toBe(1)
+  expect(source.plant.afloat![glass]).toBeGreaterThanOrEqual(23)
+  for (const port of [source, rival, buyer])
+    expect(port.plant).toEqual(expected.bases[port.id].plant)
+})

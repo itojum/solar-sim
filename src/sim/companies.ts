@@ -1,5 +1,5 @@
 import { engine } from '../wasm/engine'
-import { settleBranches, finishCompany } from './companyWasm'
+import { closingBatch, settleBranches, finishCompany } from './companyWasm'
 import { divideCompany, headquartersLimit } from './companyDivision'
 import { closeTrust, observeEmployer, type Trust } from './companyTrust'
 import { shareProfit } from './companySharing'
@@ -290,7 +290,7 @@ function settleBranchesTS(w: World, f: Company) {
     }
   }
 }
-function settle(w: World, f: Company, sales: number, assessed?: number) {
+export function feeRecipient(w: World, f: Company) {
   const h = w.bases[f.home],
     origin = h?.businesses?.[f.specialty]
   const payable =
@@ -298,6 +298,12 @@ function settle(w: World, f: Company, sales: number, assessed?: number) {
     h.status !== 'abandoned' &&
     origin.state !== '閉鎖' &&
     allowed(w, f, h)
+  return payable ? origin : undefined
+}
+
+function settle(w: World, f: Company, sales: number, assessed?: number) {
+  const h = w.bases[f.home], origin = feeRecipient(w, f)
+  const payable = !!origin
   const fee = assessed ?? Math.max(0, Math.min(f.cash, managementFee(f.capital, sales, f.reports?.workers)))
   f.lastIncome = 0
   if (payable) {
@@ -336,17 +342,21 @@ export function closeCompanies(w: World) {
   w.companyDay = w.day
   const live: Company[] = []
   const counts: Record<string, number> = {}
+  const batch = engine?.world && closingBatch(engine.world.run, w, (w.day - START_DAY) % 90 === 0)
   for (const id in w.companies) {
     const f = w.companies[id]
     if (f.closed) continue
     valuesOf(w.seed, f)
-    const assessed = captureResults(w, f)
-    const latest = f.reports?.flows.at(-1)
-    const fee = settle(w, f, latest?.[0] ?? 0, assessed)
-    if (!engine?.world && (w.day - START_DAY) % 90 === 0) closeTrust(f)
-    if (latest) {
-      latest[7] = fee
-      latest[2] -= fee
+    if (!batch?.queue(f)) {
+      batch?.flush()
+      const assessed = captureResults(w, f)
+      const latest = f.reports?.flows.at(-1)
+      const fee = settle(w, f, latest?.[0] ?? 0, assessed)
+      if (!engine?.world && (w.day - START_DAY) % 90 === 0) closeTrust(f)
+      if (latest) {
+        latest[7] = fee
+        latest[2] -= fee
+      }
     }
     if (!f.closed) {
       live.push(f)
@@ -356,6 +366,7 @@ export function closeCompanies(w: World) {
     }
     if (!f.closed) counts[f.home] = (counts[f.home] ?? 0) + 1
   }
+  batch?.flush()
   growCompanies(w, live)
   if ((w.day - START_DAY) % 90 === 0) {
     for (const target of live) {

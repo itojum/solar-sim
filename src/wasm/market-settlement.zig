@@ -46,7 +46,7 @@ pub const Ledger = extern struct {
 fn quote(anchor: f64, pressure: f64, competition: f64, base: f64) f64 {
     return std.math.clamp(anchor * pressure / competition, base * 0.1, base * 16);
 }
-fn smooth(old: f64, target: f64, urgent: bool) f64 {
+pub fn smooth(old: f64, target: f64, urgent: bool) f64 {
     if (old <= 0) return target;
     const rising = urgent and target > old;
     const delta = (target - old) * (if (rising) @as(f64, 0.42) else 0.24);

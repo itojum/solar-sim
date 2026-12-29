@@ -144,9 +144,10 @@ export type Region = ReturnType<typeof region>
 function monthlyProduction(
   memory: WebAssembly.Memory,
   api: WebAssembly.Exports,
-  live: boolean,
+  world: ReturnType<typeof liveWorld> | undefined,
   resident?: ResidentLedger,
 ) {
+  const live = !!world && !resident
   const { productionBuffer } = api
   const regionSize = live ? api.marketSize : api.regionSize
   const closeMonth = live ? api.closeMarkets : api.closeMonth
@@ -198,6 +199,7 @@ function monthlyProduction(
       const needed = end + 16 * (areas * capacity * (capacity + 1) + sites * 4)
       if (needed >= 2 ** 32)
         throw new RangeError('月次生産の作業領域がwasm32の上限を超えました')
+      world?.reserveProduction(needed)
       if (needed > memory.buffer.byteLength) {
         resident?.clear()
         memory.grow(Math.ceil((needed - memory.buffer.byteLength) / 65536))
@@ -248,9 +250,10 @@ export function createEngine(
   const memory = api.memory
   if (!(memory instanceof WebAssembly.Memory))
     throw new Error('Wasmの作業領域がありません')
+  const world = live ? liveWorld(memory, api) : undefined
   return {
-    world: live ? liveWorld(memory, api) : undefined,
-    production: monthlyProduction(memory, api, live && !resident, resident),
+    world,
+    production: monthlyProduction(memory, api, world, resident),
     memory,
     resident,
   }

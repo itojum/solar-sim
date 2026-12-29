@@ -1,4 +1,5 @@
-import {baseIndex} from './baseIndex'
+import { engine } from '../wasm/engine'
+import { baseIndex } from './baseIndex'
 import { dvLimit, empty, record, resources, START_DAY, YEAR } from './core'
 import { available, berth, moorings } from './haul'
 import { onboard } from './depot'
@@ -46,7 +47,27 @@ function transit(h: ParkedHull, r: NonNullable<Ship['route']>, repair = 0) {
   }
 }
 // At most one site's oldest unclaimed hull is quoted per month.
-export function reviewSalvage(w: World) {
+function selectSite(w: World) {
+  const live = engine?.world
+  if (live) {
+    const all = baseIndex(w).all
+    const rows = [w.day, START_DAY, -1]
+    for (let i = 0; i < all.length; i++) {
+      const b = all[i]
+      if (b.status !== 'abandoned') continue
+      rows.push(
+        i,
+        b.parked?.length ?? 0,
+        b.estate?.stores.metal ?? 0,
+        +!!b.blockade,
+        b.salvageable?.length ?? 0,
+      )
+      for (const stock of b.salvageable ?? []) rows.push(stock)
+    }
+    if (rows.length === 3) return
+    const result = live.ledger(102, rows.length, (d) => d.set(rows))
+    return all[result[2]]
+  }
   const sites = baseIndex(w).all.filter(
     (b) =>
       b.status === 'abandoned' &&
@@ -55,7 +76,10 @@ export function reviewSalvage(w: World) {
         b.salvageable?.some((n) => n > 0)),
   )
   if (!sites.length) return
-  const b = sites[Math.floor((w.day - START_DAY) / 30) % sites.length]
+  return sites[Math.floor((w.day - START_DAY) / 30) % sites.length]
+}
+export function reviewSalvage(w: World) {
+  const b = selectSite(w)
   if (!b || b.blockade) return
   const estate = (b.estate ??= {
     owner: b.ownerId,
@@ -103,12 +127,17 @@ export function salvage(w: World, home: Base, b: Base, e: Estate) {
   const condition = Math.max(0, 1 - 0.5 * b.damage - 0.01 * age)
   let best = 0,
     choice: { task: Salvage; cost: Goods } | undefined
+  const proposals = engine?.world
+    ? ([] as { task: Salvage; cost: Goods }[])
+    : undefined
+  const values: number[] = []
   function consider(
     mode: Mode,
     metal: number,
     weight: number,
     value: number,
     extra: Goods = empty(),
+    fixture?: number,
   ) {
     const cargo = empty()
     cargo.metal = metal
@@ -136,6 +165,19 @@ export function salvage(w: World, home: Base, b: Base, e: Estate) {
         payloadMass: supplies.mass,
       }),
     )
+    if (proposals) {
+      const task: Salvage = {
+        mode,
+        day: e.day,
+        id: target?.hullId,
+        metal,
+        expense: 0,
+      }
+      if (fixture !== undefined) task.fixture = fixture
+      proposals.push({ task, cost })
+      values.push(value, ...resources.map((r) => cost[r]))
+      return
+    }
     // Remote operators and tooling consume home supplies during the work.
     cost.food += 0.15
     cost.energy += 1.5
@@ -194,8 +236,35 @@ export function salvage(w: World, home: Base, b: Base, e: Estate) {
     if (!stock || !(level > 1) || e.levels[i] !== level) continue
     const metal = (stock * condition) / level
     const prior = best
-    consider('設備解体', metal, 0, metal * prices.metal)
+    consider('設備解体', metal, 0, metal * prices.metal, undefined, i)
     if (best > prior && choice) choice.task.fixture = i
+  }
+  if (proposals?.length) {
+    // Flight planning supplies leg costs for viable hulls. Rank all modes
+    // together, including remote crew supplies and the home reserve floor.
+    const result = engine!.world!.ledger(103, 21 + values.length, (data) => {
+      data.set([condition, back.arrive - w.day, YEAR])
+      data.set(
+        resources.map((r) => home.stock[r]),
+        3,
+      )
+      data.set(
+        resources.map((r) => home.reserves[r]),
+        8,
+      )
+      data.set(
+        resources.map((r) => prices[r]),
+        13,
+      )
+      data.set(values, 21)
+    })
+    const j = result[18]
+    if (j >= 0) {
+      choice = proposals[j]
+      choice.task.expense = result[19]
+      for (let k = 0; k < resources.length; k++)
+        choice.cost[resources[k]] = result[22 + 6 * j + k]
+    }
   }
   if (!choice) return
   const { task, cost } = choice

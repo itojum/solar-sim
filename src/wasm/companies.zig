@@ -96,16 +96,23 @@ const Branch = extern struct {
 // The host ends a batch before any withdrawal can change the next
 // branch's funding (loan settlement and operator credit use other books).
 pub fn settle(a: []const f64, out: []f64) usize {
+    return settleAfterFee(a, out, 0, -1);
+}
+
+fn settleAfterFee(a: []const f64, out: []f64, fee: f64, home: f64) usize {
     if (a.len < 4) return 0;
     const branches = rows(Branch, a[4..]) orelse return 0;
     const size = 7 + 9 * branches.len;
     if (out.len < size) return 0;
-    var cash = a[0];
+    var cash = a[0] - fee;
     var received = a[1];
-    var income = a[2];
+    var income = a[2] - fee;
     const distressed = a[3] != 0;
     @memset(out[3..7], 0);
-    for (branches, 0..) |b, i| {
+    for (branches, 0..) |branch, i| {
+        var b = branch;
+        // Management fees belong to the cooperative, never its tenant.
+        if (home == @as(f64, @floatFromInt(i))) b.shop.reserves += fee;
         const valid = b.valid != 0;
         if (valid and b.stopped == 0) {
             out[3] = 1;
@@ -276,4 +283,129 @@ test "peer scoring preserves first metric on a tie" {
     var out: [16]f64 = undefined;
     try std.testing.expectEqual(16, rate(&input, &out));
     try std.testing.expectEqualSlices(f64, &.{ 0, 0.5, 75 }, out[12..15]);
+}
+
+// Aid comes from realized earnings. Subtract each transfer from the remaining
+// amount in cohort order, so the final household receives the exact balance.
+// A negative output means no posting (preserve unset companyTransfer).
+fn distribute(amount: f64, population: []const f64, payments: []f64) f64 {
+    @memset(payments, -1);
+    if (!(amount > 0)) return 0;
+    var people: f64 = 0;
+    for (population) |p| people += p;
+    var left = amount;
+    for (population, payments) |p, *payment| {
+        if (!(people > 0)) break;
+        if (p == 0) continue;
+        payment.* = left * (p / people);
+        left -= payment.*;
+        people -= p;
+    }
+    return amount - left;
+}
+
+// Standalone path for partial closings (withdrawals, old records, or
+// companies larger than the shared scratch buffer).
+pub fn relief(a: []const f64, out: []f64) usize {
+    if (a.len < 4 or out.len < 2 or !(a[0] > 0 and a[1] > 0)) return 0;
+    var aid = a[3];
+    var i: usize = 4;
+    var j: usize = 2;
+    while (i < a.len) {
+        if (i + 2 > a.len) return 0;
+        const count = a[i + 1];
+        if (!(count >= 0 and count <= 4096 and count == @floor(count))) return 0;
+        const n: usize = @intFromFloat(count);
+        if (i + 2 + n > a.len or j + n > out.len) return 0;
+        aid += distribute(a[0] * (a[i] / a[1]) * a[2] * 0.0005, a[i + 2 ..][0..n], out[j..][0..n]);
+        i += 2 + n;
+        j += n;
+    }
+    out[0..2].* = .{ aid, aid / (0.05 * a[0]) / 3 };
+    return j;
+}
+
+// Input per firm: 11 header words, report, reverse-order cash transfers,
+// then the four household strata per site in original acquisition order.
+// Firms in one batch cannot draw on the same shop or enter liquidation.
+pub fn close(input: []const f64, output: []f64) usize {
+    var a = input;
+    var out = output;
+    while (a.len > 0) {
+        if (!(a[0] >= 1 and a[0] <= 4096 and a[0] == @floor(a[0]))) return 0;
+        const n: usize = @intFromFloat(a[0]);
+        const size = 26 + 54 * n;
+        const written = 21 + 13 * n;
+        if (a.len < size or out.len < written) return 0;
+        const r = a[11..][0 .. 11 + 12 * n];
+        const s = a[22 + 12 * n ..][0 .. 4 + 38 * n];
+        const population = a[26 + 50 * n ..][0 .. 4 * n];
+        if (report(r, out) != 9) return 0;
+        if (a[1] == -2) out[8] = 0;
+        const fee = out[8];
+        const transfers = out[9..][0 .. 7 + 9 * n];
+        if (settleAfterFee(s, transfers, fee, a[1]) != transfers.len) return 0;
+        const final = out[16 + 9 * n ..][0..5];
+        const payments = out[21 + 9 * n ..][0 .. 4 * n];
+        var eligible = s[3] == 0;
+        var total: f64 = 0;
+        for (0..n) |i| {
+            const branch = transfers[7 + 9 * (n - 1 - i) ..][0..9];
+            if (branch[7] != 0) return 0;
+            if (branch[6] != 0) eligible = false;
+            total += branch[5];
+        }
+        const budget = @max(0, transfers[0] - r[9] * 0.25 - a[3]);
+        const base = @min(out[7] - fee, transfers[2], budget);
+        var aid: f64 = 0;
+        var evidence: f64 = 0;
+        const sharing = eligible and base > 0 and total > 0;
+        @memset(payments, -1);
+        if (sharing) {
+            for (0..n) |i| {
+                const remitted = transfers[7 + 9 * (n - 1 - i) + 5];
+                if (remitted == 0) continue;
+                aid += distribute(base * (remitted / total) * a[2] * 0.0005, population[4 * i ..][0..4], payments[4 * i ..][0..4]);
+            }
+            if (aid > 0) evidence = aid / (0.05 * base) / 3;
+        }
+        const result = finish(.{
+            .cash = transfers[0] - aid,
+            .debt = a[3],
+            .capital = r[9],
+            .active = 1,
+            .score = a[4],
+            .unpaid = a[5] + transfers[4],
+            .paid = a[6] + transfers[5],
+            .relief = a[7] + evidence,
+            .supplied = a[8] + transfers[6],
+            .missed = a[9],
+            .fulfilled = a[10],
+        });
+        final.* = .{ @floatFromInt(@intFromBool(sharing)), aid, evidence, result[0], result[1] };
+        out = out[written..];
+        a = a[size..];
+    }
+    return output.len - out.len;
+}
+
+test "joint closing consumes cooperative fee before cash transfer and distributes emergency relief" {
+    var input: [80]f64 = @splat(0);
+    input[0..5].* = .{ 1, 0, 100, 0, 50 };
+    input[17] = 0.2;
+    input[20..22].* = .{ 100, 100 };
+    input[22..26].* = .{ 40, 20, 10, 1 };
+    input[27] = 20;
+    input[34] = 100;
+    input[38..42].* = .{ 1, 1, 0, 20 };
+    input[60] = 5;
+    input[76..80].* = .{ 1, 1, 1, 1 };
+    var out: [34]f64 = undefined;
+    try std.testing.expectEqual(34, close(&input, &out));
+    try std.testing.expectEqual(5.1, out[17]);
+    try std.testing.expectEqual(0.25, out[26]);
+    try std.testing.expectEqual(0.0625, out[30]);
+    try std.testing.expectEqual(0, close(input[0..79], &out));
+    try std.testing.expectEqual(6, relief(&.{ 5, 5.1, 100, 0, 5.1, 4, 1, 1, 1, 1 }, &out));
+    try std.testing.expectEqual(0.25, out[0]);
 }

@@ -53,10 +53,10 @@ pub const Period = extern struct {
 fn unit(x: f64) f64 {
     return std.math.clamp(x, 0, 1);
 }
-fn poor(mean: f64, floor: f64) f64 {
+pub fn poor(mean: f64, floor: f64, by_income: bool) f64 {
     if (floor <= 0) return 0;
     if (mean <= 0) return 1;
-    const x = @log(floor / mean) / 0.5 + 0.25;
+    const x = @log(floor / mean) / 0.5 + (if (by_income) @as(f64, -0.25) else 0.25);
     const t = 1 / (1 + 0.2316419 * @abs(x));
     const tail = ((((1.330274429 * t - 1.821255978) * t + 1.781477937) * t - 0.356563782) * t + 0.31938153) * t * @exp(-x * x / 2) * 0.3989422804;
     return if (x < 0) tail else 1 - tail;
@@ -81,7 +81,7 @@ pub fn close(x: Period) [39]f64 {
         out[8 * i ..][0..8].* = .{ r.units, r.spent, r.wages, r.support, r.dividends, r.savings, realized, power };
         out[32] += share * realized;
         out[33] += share * power;
-        out[34] += share * poor(income, x.floor);
+        out[34] += share * poor(income, x.floor, false);
     }
     out[35] = mean / x.floor;
     out[36] = x.aid / @max(1, b.population) / x.floor;

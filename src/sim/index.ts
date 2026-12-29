@@ -1,9 +1,9 @@
+import { distributeBalances } from './incomeWasm'
+import { closeInstitutions } from './institutionsWasm'
 import { engine as wasm } from '../wasm/engine'
 import { observeLocal } from './autonomyStudy'
 import { worldLedgers } from './shapes'
 import { withWorkplaces } from './workplaces'
-import { closeActivityPlots } from './activityPlots'
-import { closeServicePlots } from './servicePlots'
 import { closeCycles } from './cycle'
 import { orbitalMetrology } from './orbitalIndustry'
 import { planColonies } from './orbitalColony'
@@ -12,11 +12,10 @@ import { redistributeEmptyGroups } from './households'
 import { installOpeningTools } from './methods'
 import { closeIncomeAccounts } from './incomeAssets'
 import { closeOccupations } from './occupations'
-import { planOffice } from './merchantOffice'
 import { groundArrivals } from './ground'
 import { reviewContracts } from './companyContracts'
 import { closeCompanies } from './companies'
-import { closePlots } from './plots'
+import { closeAllPlots } from './closeAllPlots'
 import { baseIndex } from './baseIndex'
 import { reviewCycle, reviewNow } from './rotation'
 import { withShipIds } from './shipIds'
@@ -257,12 +256,15 @@ export function step(w: World) {
 }
 
 function closeMonth(w: World, cycle: number) {
-  updateMarkets(w)
-  for (const b of baseIndex(w).all) planOffice(b, w.day)
+  updateMarkets(w, true)
   productionMonth(w, cycle)
-  for (const b of baseIndex(w).all) {
-    institutions(w, b, w.factions[b.ownerId])
-    if (b.orbitalLink?.crew) orbitalMetrology(w, b)
+  const sites = baseIndex(w).all
+  if (wasm?.world) closeInstitutions(wasm.world, w, sites)
+  for (const b of sites) {
+    if (!wasm?.world) {
+      institutions(w, b, w.factions[b.ownerId])
+      if (b.orbitalLink?.crew) orbitalMetrology(w, b)
+    }
     if (b.plant) captureInputs(b.plant)
   }
   postMonthlySales(w, () => {
@@ -278,13 +280,12 @@ function closeMonth(w: World, cycle: number) {
   closeBudget(w)
   auditBudgets(w)
   creditMonth(w)
-  closePlots(w)
-  closeServicePlots(w)
-  closeActivityPlots(w)
+  closeAllPlots(w)
   closeCompanies(w)
   closeCycles(w)
   if (w.companyPriority || w.priority) reviewContracts(w)
-  for (const b of baseIndex(w).all)
+  if (wasm?.world) distributeBalances(wasm.world, baseIndex(w).all)
+  else for (const b of baseIndex(w).all)
     if (b.households) redistributeEmptyGroups(b.households, true)
   closeIncomeAccounts(w)
   migrate(w)

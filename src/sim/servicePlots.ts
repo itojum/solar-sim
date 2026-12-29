@@ -1,3 +1,4 @@
+import { beginPlots, type PlotBatch } from './plotWasm'
 import { applicantShares, hiringCapacity } from './employerChoice'
 import { trackEntry } from './entry'
 import { settleCash, repayArrears, dischargeWages } from './business'
@@ -257,7 +258,8 @@ export function payServiceEmployers(
   }
 }
 
-export function closeServicePlots(w: World) {
+export function closeServicePlots(w: World, shared?: PlotBatch) {
+  const batch = shared ?? beginPlots(w)
   for (const id in w.bases) {
     const b = w.bases[id]
     if (
@@ -275,6 +277,10 @@ export function closeServicePlots(w: World) {
       const p: Workshop = (plots[name] ??= cooperative(-1))
       if (p.last === w.day) continue
       p.last = w.day
+      if (batch) {
+        batch.site(2, p, b, x, undefined, m)
+        continue
+      }
       // The service capacity buffer represents five closings of orders or
       // costs. Transfer rights to one closing, with no inventory to pledge.
       p.book = x.capacity / 5
@@ -302,6 +308,7 @@ export function closeServicePlots(w: World) {
       if (p.streak || p.track) trackEntry(p, w.day)
     }
   }
+  if (!shared) batch?.flush()
 }
 
 // A troubled operator may lose its stake through the regular branch review.

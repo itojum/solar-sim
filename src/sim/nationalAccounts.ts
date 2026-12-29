@@ -1,3 +1,6 @@
+import { reconcileLedger } from './reconcileWasm'
+import { engine } from '../wasm/engine'
+import { auditLedger } from './nationalWasm'
 import { numericRow } from './numericRows'
 import { workplaces } from './workplaces'
 import {
@@ -117,6 +120,7 @@ export function reconcile(
   prices: ReturnType<typeof realPrices>,
   indices?: Map<Base, number>,
 ) {
+  if (engine?.world) return reconcileLedger(engine.world, w, prices, indices, ledger)
   for (const id in w.bases) {
     const b = w.bases[id],
       p = b.plant,
@@ -235,6 +239,7 @@ export function reconcile(
   }
 }
 export function auditBudgets(w: World) {
+  if (engine?.world) return auditLedger(w, engine.world)
   for (const id in w.factions) {
     const f = w.factions[id],
       a = f.accounts,

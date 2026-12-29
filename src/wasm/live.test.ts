@@ -157,7 +157,7 @@ it('advances a siege from a common save, including capture, peace and the next d
   setEngine(e)
   expect(settle()).toEqual(expected)
   expect(expected.owner).toBe('f0')
-  expect(e.world!.counts[24]).toBeGreaterThan(0)
+  expect(e.world!.counts[111]).toBeGreaterThan(0)
 })
 
 it('runs daily weather, utilities, warehouses and population across 256-site blocks', async () => {
@@ -284,4 +284,29 @@ it('retains a shared-bank draw while the second borrower overwrites the rule buf
     imports: [{ amount: 150, due: w.day + 30 }],
   })
   expect(e.world!.counts[42]).toBe(4)
+})
+
+it('reviews deployed and waiting fleets together without consuming siege draws', async () => {
+  const { coldWorld } = await import('../sim')
+  const { found } = await import('../sim/economy')
+  const { declareWar, conflicts } = await import('../sim/politics')
+  const w = coldWorld(2026)
+  const target = found(w, w.factions.f1, 'colony', 'moon', '月面港', 20000)
+  declareWar(w, w.factions.f0, [w.bases.b0], target, '航路の支配権')
+  const first = w.wars[0], ship = w.ships[first.shipId]
+  const second = structuredClone(ship)
+  second.id = 'waiting'
+  second.route!.depart = ship.route!.depart + 30
+  w.ships[second.id] = second
+  w.wars.push({ ...first, shipId: second.id })
+  w.day = ship.route!.depart
+  const expected = structuredClone(w)
+  conflicts(expected)
+  const e = testEngine()
+  setEngine(e)
+  conflicts(w)
+  expect(e.world!.counts[111]).toBe(1)
+  expect(w.wars).toEqual(expected.wars)
+  expect(w.rngState).toBe(expected.rngState)
+  expect(w.wars[0].supply).toBeLessThan(w.wars[1].supply)
 })

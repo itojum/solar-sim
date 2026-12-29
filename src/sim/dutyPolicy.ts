@@ -168,3 +168,81 @@ export function assessDuties(
     adjustment,
   }
 }
+
+// Review every eligible country in one ledger. Keep sites in enumeration
+// order and periods in settlement order for identical floating point totals.
+export function reviewDuties(
+  live: ReturnType<typeof import('../wasm/live').liveWorld>,
+  w: World,
+  members: Faction[],
+  standard: (f: Faction, i: number) => number,
+  ceiling: number,
+) {
+  const capacity = new Map<string, number[][]>()
+  for (const b of Object.values(w.bases)) {
+    if (b.status === 'abandoned' || b.blockade || !b.plant) continue
+    let sites = capacity.get(b.ownerId)
+    if (!sites) capacity.set(b.ownerId, (sites = []))
+    sites.push(b.plant.available ?? b.plant.made)
+  }
+  const reviews: {
+    f: Faction
+    rows: TradePeriod[]
+    n: number
+    sites: number[][]
+    start: number
+  }[] = []
+  let words = 0
+  for (const f of members) {
+    const rows = f.tradeWindow
+    if (!rows?.length || f.duties?.day === w.day) continue
+    const n = rows[0].made.length
+    const sites = capacity.get(f.id) ?? []
+    reviews.push({ f, rows, n, sites, start: words })
+    words += 6 + n * 9 + rows.length * (2 + 3 * n) + sites.length * n
+  }
+  if (!words) return
+  const data = live.ledger(105, words, (d) => {
+    let k = 0
+    for (const { f, rows, n, sites } of reviews) {
+      d[k] = n
+      d[k + 1] = rows.length
+      d[k + 2] = sites.length
+      d[k + 5] = ceiling
+      k += 6
+      const unmet = w.regionalPolicy?.byOwner[f.id]?.shortage
+      for (let i = 0; i < n; i++) {
+        d[k] = standard(f, i)
+        d[k + 1] = unmet?.[i] ?? 0
+        d[k + 2] = f.duties?.adjustment[i] ?? 0
+        k += 9
+      }
+      for (const row of rows) {
+        d[k++] = row.balance
+        d[k++] = row.gdp
+        for (const values of [row.incoming, row.made, row.used]) {
+          d.set(values, k)
+          k += n
+        }
+      }
+      for (const values of sites) {
+        d.set(values, k)
+        k += n
+      }
+    }
+  })
+  for (const { f, rows, n, start } of reviews) {
+    const column = (offset: number) =>
+      Array.from({ length: n }, (_, i) => data[start + 6 + 9 * i + offset])
+    f.duties = {
+      day: w.day,
+      periods: rows.length,
+      balance: data[start + 3],
+      gdp: data[start + 4],
+      dependency: column(7),
+      capacity: column(3),
+      demand: column(6),
+      adjustment: column(8),
+    }
+  }
+}

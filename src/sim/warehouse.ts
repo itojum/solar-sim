@@ -1,3 +1,4 @@
+import { engine } from '../wasm/engine'
 import { merchantFlow, procurementShare } from './merchantOffice'
 import { financePurchase, purchaseRoom, settlePurchaseLoan } from './credit'
 import { cargoMonths } from './exports'
@@ -147,8 +148,85 @@ export function reviewOreLots(w: World, b: Base) {
   }
 }
 
+// The first pass prices all eligible mine agreements together. Re-read
+// cash and remaining inventory after loan reconciliation and earlier lots.
+// Only a changed balance or a credit application requires a new quote.
+type ExportOrder = { monthly: number; load: number }
+function purchasePlan(w: World, orders: Map<Base, Map<number, ExportOrder>>) {
+  const live = engine!.world!
+  const data = [w.day, cargoMonths]
+  const width = 27
+  for (const id in w.bases) {
+    const b = w.bases[id]
+    if (!b.enterpriseStock || !open(b) || !canExport(w, b)) continue
+    const p = b.plant
+    for (let i = 7; i <= 13; i++) {
+      const deal = b.mineAgreements?.[i]
+      if (!deal && !b.enterpriseStock.quantity[i]) continue
+      const order = orders.get(b)?.get(i),
+        x = b.businesses?.[factoryFor(i)!]
+      data.push(
+        order?.monthly ?? 0,
+        order?.load ?? 0,
+        b.supplyOrders?.[i] ?? 0,
+        p.netback?.[i] ?? 0,
+        askPrice(b, i),
+        p.inquiries?.[i] ?? 0,
+        +(deal?.seller === b.ownerId),
+        deal?.expires ?? 0,
+        deal?.last ?? -Infinity,
+        deal?.monthly ?? 0,
+        deal?.price ?? 0,
+        +(!!x && !x.newHire && x.state !== '閉鎖'),
+        p.price[i],
+        surplus(b, i),
+        p.stock[i],
+        b.oreLots?.[i]?.quantity ?? 0,
+        availableOre(b, i),
+        x?.customerFunds ?? 0,
+        procurementShare(b),
+        b.merchants ?? 0,
+        Infinity,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+      )
+    }
+  }
+  if (data.length === 2) return
+  // A bank operation can reuse the monthly ledger during commitment.
+  const planned = live.ledger(82, data.length, (d) => d.set(data)).slice()
+  let start = 2
+  return (b: Base, i: number) => {
+    const offset = start
+    start += width
+    const held = b.oreLots?.[i]?.quantity ?? 0,
+      cash = b.merchants ?? 0
+    if (
+      held === planned[offset + 15] &&
+      cash === planned[offset + 19] &&
+      !planned[offset + 24]
+    )
+      return planned.subarray(offset, start)
+    const credit = purchaseRoom(w.factions[b.ownerId], b)
+    return live
+      .ledger(82, 2 + width, (d) => {
+        d[0] = w.day
+        d[1] = cargoMonths
+        d.set(data.slice(offset, start), 2)
+        d[2 + 15] = held
+        d[2 + 19] = cash
+        d[2 + 20] = credit
+      })
+      .slice(2)
+  }
+}
+
 export function buyForExport(w: World) {
-  const orders = new Map<Base, Map<number, { monthly: number; load: number }>>()
+  const orders = new Map<Base, Map<number, ExportOrder>>()
   for (const key in w.lines) {
     const a = w.agreements?.[key]
     if (
@@ -174,6 +252,7 @@ export function buyForExport(w: World) {
     order.load += a.quantity
     row.set(a.item, order)
   }
+  const plan = engine?.world ? purchasePlan(w, orders) : undefined
   for (const id in w.bases) {
     const b = w.bases[id]
     // The ground market runs after the production close. Reconcile goods
@@ -189,55 +268,79 @@ export function buyForExport(w: World) {
       let deal = b.mineAgreements?.[i]
       if (!deal && !b.enterpriseStock.quantity[i]) continue
       const x = b.businesses?.[factoryFor(i)!]
-      const order = orders.get(b)?.get(i)
-      const firm = Math.min(order?.monthly ?? 0, b.supplyOrders?.[i] ?? 0)
-      const renew = !deal || deal.seller !== b.ownerId || w.day >= deal.expires
-      const inquiry =
-        (p.netback?.[i] ?? 0) >
-        Math.max(askPrice(b, i), renew || !deal ? 0 : deal.price)
-          ? (p.inquiries?.[i] ?? 0)
-          : 0
-      const demand = firm + inquiry
-      if (
-        !x ||
-        x.newHire ||
-        x.state === '閉鎖' ||
-        !(demand > 0 && p.price[i] > 0)
-      ) {
-        if (deal) delete b.mineAgreements![i]
-        continue
-      }
+      let cash: number, borrowed: number, value: number, quantity: number
       const held = b.oreLots?.[i]
-      if (!deal || renew) {
-        deal = (b.mineAgreements ??= {})[i] = {
-          seller: b.ownerId,
-          monthly: demand,
-          price: p.price[i],
-          expires: w.day + 360,
+      if (plan) {
+        const row = plan(b, i)
+        if (!row[21] || !x) {
+          if (deal) delete b.mineAgreements![i]
+          continue
         }
+        if (!deal || row[21] === 2) {
+          deal = (b.mineAgreements ??= {})[i] = {
+            seller: b.ownerId,
+            monthly: row[9],
+            price: row[10],
+            expires: row[7],
+          }
+        }
+        cash = row[23]
+        borrowed = row[24]
+        value = row[25]
+        quantity = row[26]
+        if (!(value > 0)) continue
+      } else {
+        const order = orders.get(b)?.get(i)
+        const firm = Math.min(order?.monthly ?? 0, b.supplyOrders?.[i] ?? 0)
+        const renew =
+          !deal || deal.seller !== b.ownerId || w.day >= deal.expires
+        const inquiry =
+          (p.netback?.[i] ?? 0) >
+          Math.max(askPrice(b, i), renew || !deal ? 0 : deal.price)
+            ? (p.inquiries?.[i] ?? 0)
+            : 0
+        const demand = firm + inquiry
+        if (
+          !x ||
+          x.newHire ||
+          x.state === '閉鎖' ||
+          !(demand > 0 && p.price[i] > 0)
+        ) {
+          if (deal) delete b.mineAgreements![i]
+          continue
+        }
+        if (!deal || renew) {
+          deal = (b.mineAgreements ??= {})[i] = {
+            seller: b.ownerId,
+            monthly: demand,
+            price: p.price[i],
+            expires: w.day + 360,
+          }
+        }
+        if (deal.last !== undefined && w.day - deal.last < 30) continue
+        // A voyage can take longer than a term. Only unsent goods occupy
+        // the local buffer. Cut deliveries if downstream demand falls.
+        const room =
+          Math.min(
+            surplus(b, i),
+            p.stock[i],
+            Math.max(firm * cargoMonths, order?.load ?? 0) +
+              inquiry * cargoMonths,
+          ) - (held?.quantity ?? 0)
+        const free = Math.min(
+          room,
+          availableOre(b, i) - (x.customerFunds ?? 0) / p.price[i],
+          Math.min(deal.monthly, demand) * procurementShare(b),
+        )
+        const ask = free * deal.price
+        if (!(ask > 0)) continue
+        cash = Math.min(ask, Math.max(0, b.merchants ?? 0))
+        borrowed = Math.min(ask - cash, purchaseRoom(f, b))
+        value = cash + borrowed
+        if (!(value > 0)) continue
+        quantity = Math.min(free, value / deal.price)
       }
-      if (deal.last !== undefined && w.day - deal.last < 30) continue
-      // A voyage can take longer than a term. Only unsent goods occupy
-      // the local buffer. Cut deliveries if downstream demand falls.
-      const room =
-        Math.min(
-          surplus(b, i),
-          p.stock[i],
-          Math.max(firm * cargoMonths, order?.load ?? 0) +
-            inquiry * cargoMonths,
-        ) - (held?.quantity ?? 0)
-      const free = Math.min(
-        room,
-        availableOre(b, i) - (x.customerFunds ?? 0) / p.price[i],
-        Math.min(deal.monthly, demand) * procurementShare(b),
-      )
-      const ask = free * deal.price
-      if (!(ask > 0)) continue
-      const cash = Math.min(ask, Math.max(0, b.merchants ?? 0))
-      const borrowed = Math.min(ask - cash, purchaseRoom(f, b))
-      const value = cash + borrowed
-      if (!(value > 0) || !financePurchase(f, b, borrowed)) continue
-      const quantity = Math.min(free, value / deal.price)
+      if (!financePurchase(f, b, borrowed)) continue
       b.merchants = (b.merchants ?? 0) - cash
       payMine(b, x, i, quantity, value)
       deal.last = w.day

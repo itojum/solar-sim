@@ -17,6 +17,7 @@ const research = @import("research.zig");
 comptime {
     _ = @import("economy.zig");
     _ = @import("clearing.zig");
+    _ = @import("monthly.zig");
     _ = @import("utilities.zig");
     _ = @import("journal.zig");
 }
@@ -104,7 +105,6 @@ export fn runRule(kind: u32, n: usize) usize {
         21 => apply(market.Store, market.orders, n),
         22 => apply(market.Pair, market.quote, n),
         23 => apply(politics.Contact, politics.negotiate, n),
-        24 => apply(politics.Siege, politics.battle, n),
         25 => apply(fleet.Voyage, fleet.assess, n),
         26 => apply(fleet.Job, fleet.yard, n),
         27 => if (n <= input.len) research.capacity(input[0..n], &output) else 0,
@@ -122,16 +122,23 @@ export fn runRule(kind: u32, n: usize) usize {
         40 => if (n <= input.len) bonds.bids(input[0..n], &output) else 0,
         41 => if (n <= input.len) bonds.clear(input[0..n], &output) else 0,
         42 => apply(rules.Purchase, rules.reserve, n),
+        43 => if (n <= input.len) labor.recruit(input[0..n], &output) else 0,
+        44 => if (n <= input.len) labor.renew(input[0..n], &output) else 0,
+        48 => if (n <= input.len) ground.open(input[0..n], &output) else 0,
+        49 => if (n <= input.len) ground.budget(input[0..n], &output) else 0,
+        50 => if (n <= input.len) ground.gaps(input[0..n], &output) else 0,
         53 => if (n <= input.len) companies.report(input[0..n], &output) else 0,
         54 => if (n <= input.len) companies.settle(input[0..n], &output) else 0,
         55 => apply(companies.Closing, companies.finish, n),
         56 => if (n <= input.len) companies.sample(input[0..n], &output) else 0,
         57 => if (n <= input.len) companies.rate(input[0..n], &output) else 0,
-        48 => if (n <= input.len) ground.open(input[0..n], &output) else 0,
-        49 => if (n <= input.len) ground.budget(input[0..n], &output) else 0,
-        50 => if (n <= input.len) ground.gaps(input[0..n], &output) else 0,
-        43 => if (n <= input.len) labor.recruit(input[0..n], &output) else 0,
-        44 => if (n <= input.len) labor.renew(input[0..n], &output) else 0,
+        58 => if (n <= input.len) companies.close(input[0..n], &output) else 0,
+        59 => if (n <= input.len) companies.relief(input[0..n], &output) else 0,
+        62 => if (n <= input.len) ground.round(input[0..n], &output) else 0,
+        63 => if (n <= input.len) ground.settle(input[0..n], &output) else 0,
+        67 => if (n <= input.len) labor.reconcile(input[0..n], &output) else 0,
+        68 => if (n <= input.len) labor.reservation(input[0..n], &output) else 0,
+        69 => if (n <= input.len) labor.retrain(input[0..n], &output) else 0,
         else => 0,
     };
 }

@@ -76,3 +76,26 @@ it('moves residents without creating or losing any', () => {
   expect(cash - f.budget!.reserves).toBeCloseTo(f.settlementBill! - bill, 7)
   expect(f.settlementBill!).toBeGreaterThan(bill)
 })
+
+it('matches the monthly Wasm ferry manifest and cash transfer', async ({ onTestFinished }) => {
+  const { testEngine } = await import('../test/wasm')
+  const { setEngine } = await import('../wasm/engine')
+  const w = createWorld(0)
+  advance(w, 2)
+  const b = station(w)
+  b.population = 5
+  b.cycles!.oxygenReserve = 0
+  w.bases.b0.plant!.stock[5] = 1
+  const reference = structuredClone(w)
+  serveStations(reference)
+  const wasm = testEngine()
+  setEngine(wasm)
+  onTestFinished(() => setEngine(undefined))
+  serveStations(w)
+  expect(wasm.world!.counts[88]).toBeGreaterThan(0)
+  expect(b.population).toBeCloseTo(12)
+  expect(b.cycles).toEqual(reference.bases[b.id].cycles)
+  expect(b.plant!.stock).toEqual(reference.bases[b.id].plant!.stock)
+  expect(w.bases.b0.plant!.stock).toEqual(reference.bases.b0.plant!.stock)
+  expect(w.factions[b.ownerId].budget).toEqual(reference.factions[b.ownerId].budget)
+})
