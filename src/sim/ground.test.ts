@@ -711,3 +711,27 @@ it('limits manual receipts by staff and shares the cap across all relief lots', 
   const loads = w.ground!.transit.flatMap(x => x.items)
   expect(loads.reduce((n,x) => n+x.quantity*products[x.item].mass,0)).toBeCloseTo(1)
 })
+
+it('still dispatches the remainder on the slow route after paid relief fills the manual quota', () => {
+  const { w, source, local, foreign } = setup()
+  local.blockade = 'closed'
+  foreign.damage = 0.96
+  foreign.maintenancePaid = 1
+  foreign.labor!.force = 1
+  foreign.stock.fuel = 0
+  source.stock.fuel = source.reserves.fuel
+  for (const b of [source, foreign]) {
+    const p = b.plant!
+    p.price[4] = b === source ? 1 : 100
+    p.target[4] = 100
+    p.used[4] = 100
+    p.stock[4] = b.stock.fuel
+  }
+  const fuel = source.stock.fuel
+  clear(w)
+  const loads = w.ground!.transit.filter(x => x.items.some(p => p.item === 4))
+  expect(loads.map(x => x.arrive - w.day)).toEqual([130, 170])
+  const lots = loads.flatMap(x => x.items.filter(p => p.item === 4))
+  expect(lots[0].quantity * products[4].mass).toBeCloseTo(1)
+  expect(lots[0].quantity + lots[1].quantity).toBeCloseTo(fuel - source.stock.fuel)
+})

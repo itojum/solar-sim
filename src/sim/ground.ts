@@ -290,6 +290,7 @@ function quote(
   i: number,
   reuse: Quote | undefined,
   terms?: Agreement,
+  ordinaryOnly = false,
 ): Quote | undefined {
   const { ask, depot } = supply,
     from = depot.b,
@@ -300,8 +301,8 @@ function quote(
     (!supply.nextLot && (from === to || from.id === order.resale?.outlet))
   )
     return
-  const manual = manualReceipt(order.depot, i)
-  if (!(manual ? order.depot.manualRoom > 0 : order.depot.received > 0)) return
+  const manual = !ordinaryOnly && manualReceipt(order.depot, i)
+  if (!(order.depot.received > 0 || (manual && order.depot.manualRoom > 0))) return
   const freight = localFreight(from, to, i, ask)
   // Grade, duties and spoilage can only narrow this gap.
   if (ask + freight >= order.bid) return
@@ -456,7 +457,7 @@ function pool(region: Region, i: number, orders: Request[], sellers: Supply[]) {
     const order = site.order
     if (
       order && order.left > 0 &&
-      (manualReceipt(site, i) ? site.manualRoom : site.received) > 0
+      (site.received > 0 || (site.manualRoom > 0 && manualReceipt(site, i)))
     ) {
       if (site.offer) separate = false
       let head: Request | undefined
@@ -1008,12 +1009,39 @@ export function groundMarket(
   // Share the settlement counter and the buffers only within this clearing.
   // The per-item loops keep their cursors local, including on a retry.
   let settlement = 0
+  let regularQuote: Quote | undefined
   function trade(
     i: number,
     q: Quote,
     supply: Supply,
     order: Request,
     terms?: Agreement,
+  ) {
+    const buyer = order.depot
+    const manual = manualReceipt(buyer, i)
+    const before = order.left
+    const sold = settle(i, q, supply, order, terms, manual)
+    if (
+      !manual || buyer.received <= 0 || buyer.manualRoom > 1e-9 ||
+      order.left <= 0 || supply.left <= 0
+    ) return sold
+    // A working terminal may carry the remainder, at its own price and
+    // delivery date. Keep the remaining order, escrow and contract cap.
+    const left = (terms?.quantity ?? Infinity) - (before - order.left)
+    if (!(left > 0)) return sold
+    const regular = quote(w, supply, order, i, regularQuote, terms, true)
+    if (!regular) return sold
+    regularQuote = regular
+    return settle(i, regular, supply, order, terms, false, left) || sold
+  }
+  function settle(
+    i: number,
+    q: Quote,
+    supply: Supply,
+    order: Request,
+    terms: Agreement | undefined,
+    manual: boolean,
+    contractLimit = terms?.quantity ?? Infinity,
   ) {
     const mass = products[i].mass
     const { price, days, unit } = q
@@ -1042,7 +1070,6 @@ export function groundMarket(
     }
     if (!terms) free = exportable(w, from, to, i, free)
     if (!(free > 0)) return
-    const manual = manualReceipt(buyer, i)
     const roomLeft = manual ? buyer.manualRoom : buyer.received
     if (!(roomLeft > 0)) return
     const limit = mass > 0 ? Math.min(seller.sent, roomLeft) / mass : Infinity
@@ -1064,7 +1091,7 @@ export function groundMarket(
       order.left,
       exportLimit(from, i, price),
       limit,
-      terms?.quantity ?? Infinity,
+      contractLimit,
       room,
     )
     if (!(volume > 0)) return
