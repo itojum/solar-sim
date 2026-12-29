@@ -187,7 +187,7 @@ function settle(w: World, f: Company, sales: number) {
     h.status !== 'abandoned' &&
     origin.state !== '閉鎖' &&
     allowed(w, f, h)
-  const fee = Math.max(0, Math.min(f.cash, managementFee(f.capital, sales)))
+  const fee = Math.max(0, Math.min(f.cash, managementFee(f.capital, sales, f.reports?.workers)))
   f.lastIncome = 0
   if (payable) {
     f.cash -= fee
