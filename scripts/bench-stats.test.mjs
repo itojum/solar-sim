@@ -7,6 +7,7 @@ import test from 'node:test'
 import {
   closingStats,
   snapshot,
+  statisticsRecord,
   statisticsReport,
   profileReport,
 } from './bench-stats.mjs'
@@ -322,6 +323,16 @@ test('monthly calls include nested work once and exclude garbage collection', ()
     { nodes, samples: [3, 4, 5, 6], timeDeltas: [10000, 20000, 40000, 30000] },
     { findEntry: () => ({ originalSource: '../bench/base/src/sim/labor.ts' }) },
   )
+  assert.deepEqual(result.details, [
+    {
+      name: 'recruit → prepareServices bench/base/src/sim/labor.ts',
+      seconds: 0.04,
+      pct: 40,
+    },
+  ])
+  assert.ok(profileReport(0, result, result).includes(
+    '| recruit → prepareServices src/sim/labor.ts | 40% | 40% |',
+  ))
   assert.deepEqual(result.branches, [
     {
       name: 'produce → recruit bench/base/src/sim/labor.ts',
@@ -360,6 +371,10 @@ test('labels the late CPU profile separately from opening allocation samples', (
   assert.doesNotMatch(late, /ヒープ/)
   const early = { ...cpu, allocations: [{ name: 'trade', pct: 5 }] }
   const report = profileReport(1, early, early)
+  const end = { ...early, lateHeapDays: 360 }
+  const diagnostic = profileReport(1, end, end)
+  assert.match(diagnostic, /200年の計測後.*続く360日でヒープ/)
+  assert.ok(diagnostic.includes('| trade | 5% | 5% |'))
   assert.match(report, /ヒープ/)
   assert.ok(report.includes('| trade | 5% | 5% |'))
 })
@@ -370,7 +385,8 @@ test('reports market and closing samples separately inside the monthly journal',
   })
   const nodes = [
     frame(0, 'simulate', [1]), frame(1, 'step', [2]),
-    frame(2, 'closeMonth', [3]), frame(3, 'postMonthlySales', [4]),
+    frame(2, 'closeMonth', [11]), frame(11, 'withLoanIndex', [12]),
+    frame(12, 'settleMonth', [3]), frame(3, 'postMonthlySales', [4]),
     frame(4, '', [5, 9, 10]), frame(5, 'withTariffBook', [6]),
     frame(6, '', [7, 8]), frame(7, 'commerce'), frame(8, 'surveyExports'),
     frame(9, 'updateBilateralTrade'), frame(10, 'closeAccounts'),
@@ -470,4 +486,52 @@ test('workshop layout keeps the order of activities, owners and their accounts',
   assert.notEqual(value, digest({ second, first }))
   assert.notEqual(value, digest({ first: { accounts, lots: [...lots].reverse() }, second }))
   assert.notEqual(value, digest({ first: { accounts: { y: {}, x: {} }, lots }, second }))
+})
+
+test('profile groups mapped line ticks and excludes missing lines', () => {
+  const nodes = [{
+    id: 1,
+    callFrame: { functionName: 'simulate', url: 'sim.mjs' },
+    positionTicks: [{ line: 2, ticks: 3 }, { line: 3, ticks: 1 }, { line: 4, ticks: 5 }],
+  }]
+  const result = summarize(
+    { nodes, samples: [1], timeDeltas: [2000] },
+    { findEntry: (line) => ({
+      generatedLine: Math.min(2, line), originalSource: '../src/a.ts', originalLine: 5,
+    }) },
+  )
+  assert.deepEqual(result.lines, [['simulate src/a.ts:6', 4]])
+  assert.ok(profileReport(0, result, result).includes('| simulate src/a.ts:6 | 4 |'))
+})
+
+test('CPU period differences use the change since the preceding observation', () => {
+  const world = { bases: {}, chronicle: [], factions: {} }
+  const row = (year, seconds) => ({ ...snapshot(world, year), cpuUs: seconds * 1e6 })
+  const report = statisticsReport(0,
+    [row(20, 10), row(40, 30)],
+    [row(20, 11), row(40, 26)],
+  )
+  assert.ok(report.includes('| 20 | 10.00 | 11.00 | 10.00% | 10.00% |'))
+  assert.ok(report.includes('| 40 | 30.00 | 26.00 | -13.33% | -25.00% |'))
+})
+
+test('exports paired headline microseconds independently of annual samples', () => {
+  const base = [{ year: 200, cpuUs: 199999999 }]
+  const head = [{ year: 200, cpuUs: 189999999 }]
+  const pairs = [
+    [{ samples: base, cpuUs: 200000001 }, { samples: head, cpuUs: 190000002 }],
+    [{ samples: [], cpuUs: 200000003 }, { samples: [], cpuUs: 190000001 }],
+  ]
+  assert.deepEqual(statisticsRecord({ seed: 0, pairs }, 73050), {
+    seed: 0,
+    base,
+    head,
+    timing: {
+      days: 73050,
+      rounds: [
+        { baseUs: 200000001, headUs: 190000002 },
+        { baseUs: 200000003, headUs: 190000001 },
+      ],
+    },
+  })
 })
