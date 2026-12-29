@@ -177,8 +177,12 @@ export function monthlyMaintenance(b: Base, f: Faction): Goods {
   if (b.status === 'abandoned') return empty()
   return bill(b, upkeepScale(b, f), 0, 0.078, 0.05, 0.018)
 }
-const upkeepScale = (b: Base, f: Faction) =>
-  maintenanceUnits(b) * automation(b, f) * (1 + b.damage * 2)
+function upkeepScale(b: Base, f: Faction) {
+  // At severe damage service a smaller section first. Keep dormant
+  // sections out of production until the ordinary damage factor recovers.
+  const section = b.damage > 0.75 ? 1 - 3 * (b.damage - 0.75) : 1
+  return maintenanceUnits(b) * automation(b, f) * (1 + b.damage * 2) * section
+}
 // Buildings and machines are mended with finished material. Like a design, the
 // list is drawn up in metal and converted on order.
 export function repairUnits(b: Base, f: Faction) {
@@ -203,6 +207,14 @@ export function repairSites(b: Base, f: Faction) {
   p.stock[material] -= used
   p.used[material] += used
   b.repairs = { due, used }
+  // When the maintenance crew used up the last electricity, the daily
+  // repair pass cannot run. Credit only work actually paid for this month.
+  if (
+    b.damage >= 0.75 && !b.blockade && b.stock.energy <= 0 &&
+    (b.unmanned || b.population >= 1) && (b.maintenance?.energy ?? 0) > 0 &&
+    b.maintenancePaid && used > 0
+  )
+    b.damage -= 0.03 * b.maintenancePaid * (used / due)
   if (used < due) b.damage = clamp(b.damage + (1 - used / due) / wearOut, 1)
 }
 
