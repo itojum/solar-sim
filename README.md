@@ -18,6 +18,7 @@ npm run dev
 - [ゲーム仕様書](docs/references/README.md)　操作、天体、経済、外交、技術など、現在の仕様
 - [長期検証](docs/verification.md)　長期試験の実行方法と測定記録
 - [試験と描画の高速化](docs/performance.md)　試験の構成、測定結果
+- [Zig・WebAssemblyへの移行計画](docs/zig-wasm-migration.md)　計算の段階移行、自動試験、性能と採用の判断
 - [Cloudflareへの配信](docs/deployment.md)　配信の設定と制約
 - [第42版の経済モデルと検証結果](docs/economy42.md)　最新版の変更点
 - [実装計画](docs/technology-roadmap.md)　研究・産業・宇宙開発の計画
