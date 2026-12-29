@@ -1,3 +1,4 @@
+import { reopening } from './reopening'
 import { region } from './returnStudy'
 import { canBuild } from './shipyard'
 import { pantry } from './spoilage'
@@ -81,12 +82,19 @@ export function fundExpedition(
   if (outlook && !outlook.viable) return null
   const core = outlook?.core || undefined
   const kit = settlerKit(passengers) + (outlook?.works ?? 0)
-  // Supply a damaged site through the seven reviews before evacuation.
-  // Buy and carry the parts even when the town cannot yet produce them.
+  const plan =
+    destination?.status === 'abandoned' &&
+    !robotic &&
+    !destination.ring &&
+    !w.returnStudy
+      ? reopening(destination, f, route.arrive - w.day, passengers)
+      : undefined
+  if (plan) minDays = Math.max(minDays, plan.minDays)
   const repairCargo =
-    destination && destination.damage >= 0.62
+    plan?.material ??
+    (destination && destination.damage >= 0.62
       ? 7 * monthlyRepairBill(destination, f)
-      : 0
+      : 0)
   const equipment: [number, number][] = [[material, kit + repairCargo]]
   if (core) equipment.push([rods, core])
   const freight = equipment.reduce((n, [i, x]) => n + x * products[i].mass, 0)
@@ -96,6 +104,8 @@ export function fundExpedition(
     for (const r of resources)
       cargo[r] =
         days * (robotic ? miningDemand[r] : units * data.resources[r].demand)
+    if (plan)
+      for (const r of resources) cargo[r] += plan.months * plan.upkeep[r]
     const quote = (yard: Base) =>
       costForLeg(f, route, 'colony', {
         cargo,
