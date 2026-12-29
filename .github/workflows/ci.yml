@@ -41,6 +41,7 @@ jobs:
       - run: npm run lint
       - run: node --test scripts/bench-stats.test.mjs
       - run: npm run test:zig
+      - run: npm run test:closed
       - run: npm run build
       - run: npm run test:worker
       - run: npm test -- --project=unit
