@@ -594,6 +594,9 @@ function advance(
     b.facilities[5].level += project.slips
     return
   } else if (target < 5) {
+    // A dismantler can only claim the material of a recorded addition.
+    const scrap = (b.salvageable ??= [])
+    scrap[target] = (scrap[target] ?? 0) + 0.1 * siteUnits(project)
     b.facilities[target].level++
     return
   } else if (target === 5) {

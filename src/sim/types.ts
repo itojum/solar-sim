@@ -355,7 +355,8 @@ export type Base = {
   criticalMonths?: number
   abandonedAt?: number
   evacuationBoardings?: number
-  estate?: { owner: string; stores: Goods }
+  salvageable?: number[]
+  estate?: import('./salvage').Estate
   lastAbandonment?: {
     day: number
     reason: string
@@ -425,6 +426,7 @@ export type Ship = {
   agreement?: { key: string; start: number; quantity: number }
   diverted?: boolean
   repatriated?: Contract
+  salvage?: import('./salvage').Salvage
   delivery?: import('./shipyard').HullDelivery
   readyDay?: number
   reliefBasis?: { value: number; freight: number }[]
