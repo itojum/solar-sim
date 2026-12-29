@@ -703,7 +703,7 @@ it('limits manual receipts by staff and shares the cap across all relief lots', 
       p.stock[i] = i === 0 ? b.stock.water : b.stock.fuel
     }
   }
-  foreign.labor!.force = 0
+  foreign.labor = { force: 0 } as NonNullable<typeof foreign.labor>
   clear(w)
   expect(w.ground!.transit).toHaveLength(0)
   foreign.labor!.force = 1
@@ -717,7 +717,7 @@ it('still dispatches the remainder on the slow route after paid relief fills the
   local.blockade = 'closed'
   foreign.damage = 0.96
   foreign.maintenancePaid = 1
-  foreign.labor!.force = 1
+  foreign.labor = { force: 1 } as NonNullable<typeof foreign.labor>
   foreign.stock.fuel = 0
   source.stock.fuel = source.reserves.fuel
   for (const b of [source, foreign]) {
