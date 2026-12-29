@@ -701,7 +701,7 @@ function produce(w: World, cycle: number, rehearsal: boolean) {
     else if (district.sites[0] === b)
       settleRegionalHouseholds(district.market, district.sites)
     settleHousing(b, owner, (w.day - START_DAY) % 90 === 0)
-    refresh(b, owner)
+    refresh(b, owner, undefined, true)
     b.welfare = p.welfare
   }
 }

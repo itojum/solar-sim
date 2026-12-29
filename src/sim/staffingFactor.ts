@@ -24,11 +24,13 @@ export function laborEfficiency(b: Base, name: string, line?: ProductionLine) {
   )
   // Only missing work can be recovered. Each trained operator can
   // supervise at most one additional station, even in an advanced plant.
-  const automated = automationRate(
-    name,
-    gear?.levels.automation ?? b.labor.automation,
-    x.robots?.share,
-  )
+  const automated = x.manualShift
+    ? 0
+    : automationRate(
+        name,
+        gear?.levels.automation ?? b.labor.automation,
+        x.robots?.share,
+      )
   const utilization = coverage + Math.min(coverage, 1 - coverage) * automated
   return (
     throughputAt(b, name) *

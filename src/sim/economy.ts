@@ -1,3 +1,4 @@
+import { reviewCapacity } from './industry'
 import { emergencyRate, observingLosses, allocateLosses } from './shortageDeaths'
 import { layOutBase } from './shapes'
 import { harvest } from './subsistence'
@@ -209,7 +210,7 @@ export function residentsChanged(b: Base, f: Faction) {
 
 // Schedule a 30-day run at closing, on founding or after an exceptional event.
 // Daily operation meters actual output independently of the scheduled amount.
-export function refresh(b: Base, f: Faction, opening?: number[]) {
+export function refresh(b: Base, f: Faction, opening?: number[], closing = false) {
   b.operationBatch = undefined
   const available = opening ?? b.plant?.available
   if (b.labor) reconcileWorkforce(b)
@@ -217,7 +218,7 @@ export function refresh(b: Base, f: Faction, opening?: number[]) {
     available?.fill(0)
     return
   }
-  planSupply(b, f)
+  planSupply(b, f, closing)
   const cycle = b.cycles
   const farm = installedTech(b, 3, f)
   const output = b.ring ? [0, 0, 1.15, 0.7, 0] : bodies[b.bodyId].yield
@@ -316,7 +317,8 @@ export function refresh(b: Base, f: Faction, opening?: number[]) {
       recovery < 0.48 ? 0.8 : recovery < 0.85 ? 0.8 + 0.2 * recovery : 1
     // A plant schedules shifts against the requested dispatch. Idle capacity
     // cannot substitute for a missing workshop or its suspended workforce.
-    const rate = basicRate(b, i)
+    const setup = (i === 3 && cycle?.farmSetup) || (i === 4 && cycle?.fuelSetup)
+    const rate = basicRate(b, i) * (setup ? 29 / 30 : 1)
     // A mine on shorter shifts can still fill small orders in full.
     // Apply staffing to capacity only, never to the customer's order twice.
     const made = Math.min(rated * shifts * rate, dispatch) * (1 - b.damage)
@@ -426,14 +428,22 @@ export function economy(b: Base, day: number, underAttack = false) {
   s.water = clamp(s.water + v.water, Math.max(water - householdWater, r.water))
   if (!b.unmanned && !idle)
     s.metal = clamp(s.metal + v.metal, Math.max(metal, r.metal))
-  s.energy = clamp(s.energy + v.energy + b.energyDelta, r.energy)
+  // Closing city districts lowers future storage targets. Keep previously
+  // accumulated supplies until consumption draws down the surplus.
+  s.energy = clamp(
+    s.energy + v.energy + b.energyDelta,
+    energy > r.energy && b.kind === 'city' ? energy : r.energy,
+  )
   // A smaller target stops new storage. Food already in store only decays.
   s.food = clamp(netFood, Math.max(food, r.food))
   const eaten = b.unmanned ? 0 : Math.max(0, householdFood - home - missing)
   const use = eaten + (b.plant?.inputs[3] ?? 0) / 30
   const spoiled = b.unmanned ? 0 : expired(s.food, use, localShelfLife(b))
   s.food = Math.max(0, s.food - spoiled)
-  s.fuel = clamp(s.fuel + v.fuel, r.fuel)
+  s.fuel = clamp(
+    s.fuel + v.fuel,
+    fuel > r.fuel && b.kind === 'city' ? fuel : r.fuel,
+  )
   const mineUse = b.unmanned ? mine(b, 1 - idle) : undefined
   // Inventory change plus actual consumption gives realized output. Exclude
   // imports, shipments and curtailed output when stores are full.
@@ -643,6 +653,7 @@ function meterFlow(
 }
 export function upgrade(w: World, b: Base, f: Faction, review = true) {
   if (b.status === 'abandoned') return
+  if (reviewCapacity(b)) refresh(b, f)
   operateFacilities(w, b, f, review)
   reviewMethods(w, b, f)
   if (b.unmanned) return
