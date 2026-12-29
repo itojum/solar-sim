@@ -329,3 +329,21 @@ it.each(['city', 'colony'] as const)(
     expect(b.stock.food).toBe(0)
   },
 )
+
+it('requires a current relief margin to finance a desk in a ruined city', () => {
+  const { w, b, x } = setup('商社')
+  x.wage = 1
+  workout(w, b)
+  b.damage = 1
+  b.merchants = -4
+  w.day += 90
+  const flow = { entryMargin: 100, reliefMargin: 1, ordered: [], unmet: [],
+    alternate: [], exports: [], curtailed: [] }
+  w.ground = { day: w.day, flows: { [b.id]: flow }, transit: [] }
+  workout(w, b)
+  expect(x.state).toBe('閉鎖')
+  flow.reliefMargin = 10
+  workout(w, b)
+  expect(x.turnaround?.kind).toBe('新規参入')
+  expect(b.merchants).toBe(0)
+})

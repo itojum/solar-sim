@@ -735,3 +735,28 @@ it('still dispatches the remainder on the slow route after paid relief fills the
   expect(lots[0].quantity * products[4].mass).toBeCloseTo(1)
   expect(lots[0].quantity + lots[1].quantity).toBeCloseTo(fuel - source.stock.fuel)
 })
+
+it('quotes unmet maintenance fuel for a ruined city without booking a sale', () => {
+  const { w, source, local, foreign } = setup()
+  local.blockade = 'closed'
+  foreign.damage = 1
+  foreign.stock.fuel = 0
+  foreign.balance.fuel = 0
+  foreign.maintenance = { ...foreign.stock, fuel: 3 }
+  foreign.businesses = { 商社: { state: '閉鎖' } as import('./types').Business }
+  foreign.labor = { force: 2 } as NonNullable<typeof foreign.labor>
+  source.stock.fuel = source.reserves.fuel
+  for (const b of [source, foreign]) {
+    const p = b.plant!
+    p.price[4] = b === source ? 1 : 100
+    p.target[4] = 100
+    p.used[4] = 0
+    p.stock[4] = b.stock.fuel
+  }
+  clear(w)
+  expect(w.ground!.flows[foreign.id].reliefMargin).toBeGreaterThan(0)
+  expect(w.ground!.transit).toHaveLength(0)
+  foreign.maintenance.fuel = 0
+  clear(w)
+  expect(w.ground!.flows[foreign.id].reliefMargin).toBeUndefined()
+})
