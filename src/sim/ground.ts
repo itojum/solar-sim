@@ -10,11 +10,10 @@ import { workplaceSignal } from './companyTrust'
 import { pantry } from './spoilage'
 import { sourceRisk } from './sourceRisk'
 import { numericRow } from './numericRows'
-import { externalOffer, financeDelivery, supplierRoom } from './externalCredit'
+import { externalOffer, financeDelivery } from './externalCredit'
 import { exportLimit } from './exportFunds'
 import {
   approvedRoom,
-  available,
   reopeningRoom,
   canImport,
   fundImport,
@@ -224,7 +223,6 @@ export type Depot = {
   available: boolean
   closed: boolean
   eligible: boolean
-  creditExhausted?: boolean
 }
 type Inspection = 'opening' | 'afterFlights'
 export type Supply = {
@@ -769,37 +767,18 @@ function reportGaps(
 // Look at every port in a pooled bid. A closed office still needs the
 // margin signal. With no ordinary budget, only food aid or a credit sale
 // can clear a lot. This check runs after any competing space bookings.
-function eligible(w: World, o: Request, item: number, q?: Quote) {
-  const depot = o.depot
-  if (depot.closed) return true
-  if (wasm?.world) {
-    if (o.budget !== 0) return true
-  } else {
-    if (!depot.eligible) return false
-    if (o.budget > 0) return true
-  }
-  const b = depot.b
+function eligible(o: Request, item: number, q?: Quote) {
+  if (o.budget !== 0) return true
+  const b = o.depot.b
+  if (o.depot.closed) return true
   if (o.resale || (b.merchants ?? 0) < 0) return false
   if (q && (q.days > 30 || q.supply.depot.b.ownerId === b.ownerId)) return false
-  // The resident auction evaluates credit against its own ledger.
-  if (wasm?.world) return item === 3 || (b.office?.last?.sales ?? 0) > 0
-  // A supplemental offer requires a shortfall even if the item has
-  // spent its budget. The most this buyer could take is the remainder.
-  // Manual handling can retry at a different unit price.
-  if (q && !depot.emergency && (b.merchants ?? 0) + available(b) >= o.left * q.unit)
-    return false
-  if (item === 3) return true // public food relief is still possible
-  // Outstanding claims only grow until the auction closes. Never reuse
-  // positive headroom, cash, or the result across monthly auctions.
-  if (depot.creditExhausted) return false
-  if (supplierRoom(w, b) > 0) return true
-  depot.creditExhausted = true
-  return false
+  return item === 3 || (b.office?.last?.sales ?? 0) > 0
 }
 
-function canBid(w: World, head: Request, item: number) {
+function canBid(head: Request, item: number) {
   for (let o: Request | undefined = head; o; o = o.nextLot)
-    if (o.left > 0 && eligible(w, o, item)) return true
+    if (o.left > 0 && eligible(o, item)) return true
   return false
 }
 
@@ -1008,7 +987,7 @@ function allocate(
         if (!(order.left > 0)) continue
         // All linked offers have the same country and delivery date.
         // Only a completed sale can change eligibility within this bid.
-        let ready = eligible(w, order, item, q)
+        let ready = eligible(order, item, q)
         for (let lot: Supply | undefined = q.supply; lot; lot = lot.nextLot) {
           if (
             !(lot.left > 0) ||
@@ -1026,7 +1005,7 @@ function allocate(
           q.order.quantity -= sold
           q.supply.quantity -= sold
           if (!(order.left > 0)) break
-          if (lot.nextLot) ready = eligible(w, order, item, q)
+          if (lot.nextLot) ready = eligible(order, item, q)
         }
       }
     }
@@ -1194,7 +1173,6 @@ export function groundMarket(
         // has escrow and new external debts mature at least 90 days later.
         closed: b.businesses?.商社?.state === '閉鎖',
         eligible: canImport(w, b),
-        creditExhausted: false,
       }
       nodes.set(b.id, depot)
       // Price the entire initial shopping list before allocating credit.
@@ -1729,7 +1707,7 @@ export function groundMarket(
     const baseFreight = 0.008 * products[i].mass
     if (!auction) for (let j = 0; j < orders.length; j++) {
       const order = orders[j]
-      if (separate && !shipping && !canBid(w, order, i)) continue
+      if (separate && !shipping && !canBid(order, i)) continue
       order.start = count
       for (let k = 0; k < sellers.length; k++) {
         const seller = sellers[k]
@@ -1769,7 +1747,7 @@ export function groundMarket(
       }
     if (!auction && separate && shipping)
       for (const order of orders)
-        if (order.start < order.end && !canBid(w, order, i))
+        if (order.start < order.end && !canBid(order, i))
           order.end = order.start
     allocate(w, i, orders, phase, quotes, bids, premium, trade, auction, sales, () => settlement, first, separate && !!shipping)
   }
