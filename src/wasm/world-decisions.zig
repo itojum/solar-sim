@@ -2,7 +2,7 @@
 // begins with a kind and payload length (both encoded as exact integers).
 const transfer = @import("transfer.zig");
 const std = @import("std");
-const cap = 524288;
+const cap = 2097152;
 var data: [cap]f64 = undefined;
 var result: [cap]f64 = undefined;
 export fn decisionInput() *[cap]f64 {
@@ -15,7 +15,8 @@ export fn decisionCapacity() usize {
     return cap;
 }
 
-pub const Banks = [256]f64;
+const Bank = extern struct { cash: f64, loans: f64, funding: f64 };
+pub const Banks = [256]Bank;
 const Loan = extern struct { cash: f64, deposits: f64, loans: f64, funding: f64, idle: f64, amount: f64 };
 fn lend(x: Loan) [3]f64 {
     const gap = @min(x.idle, @max(0, x.amount - @max(0, x.cash - 0.22 * x.deposits)));
@@ -30,11 +31,21 @@ fn banking(comptime T: type, comptime evaluate: anytype, comptime field: []const
     if (x.len != 1 + @sizeOf(T) / 8 or !(x[0] >= 0 and x[0] < banks.len and @floor(x[0]) == x[0])) return null;
     const id: usize = @intFromFloat(x[0]);
     var input = @as(*const T, @ptrCast(x[1..].ptr)).*;
-    @field(input, field) += banks[id];
+    const bank = &banks[id];
+    @field(input, field) += bank.cash;
+    if (T == Loan or T == Finance) input.loans += bank.loans;
+    if (T == Loan) input.funding += bank.funding;
     const values = evaluate(input);
     if (values.len > out.len) return null;
     @memcpy(out[0..values.len], &values);
-    banks[id] = values[column];
+    if (T == Finance) {
+        bank.cash = input.cash;
+        bank.loans = input.loans;
+    } else bank.cash = values[column];
+    if (T == Loan) {
+        bank.loans = values[1];
+        bank.funding = values[2];
+    }
     return values.len;
 }
 const Firm = extern struct {
@@ -293,6 +304,9 @@ fn run(comptime T: type, comptime evaluate: anytype, x: []const f64, out: []f64)
 }
 pub fn replay(size: usize, banks: *Banks) ?usize {
     if (size > data.len) return null;
+    // A conditional purchase reserves credit before funding the opposite
+    // leg. Cancellation restores all three balances from before the draw.
+    var checkpoint: [256]?Bank = @splat(null);
     var pos: usize = 0;
     var count: usize = 0;
     while (pos < size) {
@@ -304,7 +318,7 @@ pub fn replay(size: usize, banks: *Banks) ?usize {
         const end = pos + @as(usize, @intFromFloat(len));
         const x = data[pos..end];
         const out = result[count..];
-        if (!(kind >= 1 and kind <= 11 and @floor(kind) == kind)) return null;
+        if (!(kind >= 1 and kind <= 16 and @floor(kind) == kind)) return null;
         const n = (switch (@as(u8, @intFromFloat(kind))) {
             1 => banking(Firm, firm, "bank", 8, x, out, banks),
             2 => banking(Home, home, "bank", 2, x, out, banks),
@@ -317,6 +331,10 @@ pub fn replay(size: usize, banks: *Banks) ?usize {
             9 => fleet(x, out),
             10 => banking(Loan, lend, "cash", 0, x, out, banks),
             11 => run(Draw, draw, x, out),
+            12 => run(Ground, amount, x, out),
+            13 => rank(x, out),
+            14 => banking(Finance, credit, "cash", 0, x, out, banks),
+            15, 16 => reservation(x, out, banks, &checkpoint, kind == 15),
             else => unreachable,
         }) orelse return null;
         for (out[0..n]) |value| if (!std.math.isFinite(value)) return null;
@@ -389,11 +407,76 @@ test "mortgage uses household surplus proportionally and flags fourth miss" {
 }
 
 test "reject incomplete records and unknown kinds" {
-    var banks: Banks = @splat(0);
+    var banks = std.mem.zeroes(Banks);
     data[0..3].* = .{ 1, 4, 0 };
     try std.testing.expect(replay(3, &banks) == null);
-    data[0..2].* = .{ 12, 0 };
+    data[0..2].* = .{ 99, 0 };
     try std.testing.expect(replay(2, &banks) == null);
     _ = transfer;
     _ = @import("market-arrivals.zig");
+}
+
+const Ground = extern struct { free: f64, left: f64, export_limit: f64, transport: f64, contract_limit: f64, room: f64, cash: f64, budget: f64, offer: f64, unit: f64 };
+fn amount(x: Ground) [1]f64 {
+    const volume = @min(x.free, x.left, x.export_limit, x.transport, x.contract_limit, x.room);
+    const ordinary = @max(0, @min(x.cash, x.budget));
+    const extra = if (x.offer > 0) @min(x.offer, volume * x.unit - x.cash) else 0;
+    return .{@min(volume, (ordinary + extra) / x.unit)};
+}
+fn earlier(keys: []const f64, a: f64, b: f64) bool {
+    const i: usize = @intFromFloat(a);
+    const j: usize = @intFromFloat(b);
+    for (keys[3 * i ..][0..3], keys[3 * j ..][0..3]) |x, y| {
+        if (x != y) return x < y;
+    }
+    return i < j;
+}
+fn rank(x: []const f64, out: []f64) ?usize {
+    if (x.len % 3 != 0 or out.len < x.len / 3) return null;
+    const order = out[0 .. x.len / 3];
+    for (order, 0..) |*v, i| v.* = @floatFromInt(i);
+    std.mem.sortUnstable(f64, order, x, earlier);
+    return order.len;
+}
+const Finance = extern struct { cash: f64, deposits: f64, idle: f64, equity: f64, loans: f64, stress: f64, late: f64, balance: f64, merchant: f64, imports: f64, sales: f64, outstanding: f64, crisis: f64, same_owner: f64, repaid: f64 };
+fn credit(x: Finance) [1]f64 {
+    if (x.late != 0) return .{0};
+    const liquid = @max(0, @min(x.cash - 0.22 * x.deposits + x.idle, x.equity * 7 - x.loans));
+    var limit = x.equity * 0.25;
+    if (x.imports != 0) limit = @min(limit, x.balance - x.outstanding + @max(limit * 0.02, 1.5 * @max(0, x.sales)));
+    if (x.crisis != 0) {
+        if (x.same_owner == 0 or x.balance - x.merchant > 1e-8) return .{0};
+        limit = @min(limit, x.repaid) * (1 - x.stress);
+    }
+    return .{@max(0, @min(liquid * (1 - x.stress), limit - x.balance))};
+}
+fn reservation(x: []const f64, out: []f64, banks: *Banks, checkpoint: *[256]?Bank, cancel: bool) ?usize {
+    if (x.len != (if (cancel) @as(usize, 1) else 4) or !(x[0] >= 0 and x[0] < banks.len and @floor(x[0]) == x[0])) return null;
+    const id: usize = @intFromFloat(x[0]);
+    const bank = &banks[id];
+    if (!cancel) {
+        bank.cash += x[1];
+        bank.loans += x[2];
+        bank.funding += x[3];
+        checkpoint[id] = bank.*;
+        return 0;
+    }
+    if (out.len < 3) return null;
+    bank.* = checkpoint[id] orelse return null;
+    checkpoint[id] = null;
+    out[0..3].* = .{ bank.cash, bank.loans, bank.funding };
+    return 3;
+}
+
+test "conditional purchase returns cash, principal and funding on rejection" {
+    var banks = std.mem.zeroes(Banks);
+    data[0..18].* = .{ 16, 4, 0, 12, 2, 5, 10, 7, 0, 0, 50, 0, 0, 20, 8, 15, 1, 0 };
+    try std.testing.expectEqual(@as(usize, 6), replay(18, &banks).?);
+    try std.testing.expectEqualSlices(f64, &.{ 11, 10, 12, 12, 2, 5 }, result[0..6]);
+}
+
+test "surface matches use delivered cost, days, port then stable order" {
+    var out: [4]f64 = undefined;
+    try std.testing.expectEqual(@as(usize, 4), rank(&.{ 5, 1, 3, 5, 1, 2, 5, 1, 2, 4, 3, 4 }, &out).?);
+    try std.testing.expectEqualSlices(f64, &.{ 3, 1, 2, 0 }, &out);
 }

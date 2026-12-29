@@ -1,3 +1,4 @@
+import { resources } from '../sim/core'
 // Only the Node recorder observes the reference world. Each port supplies
 // movements since its previous inspection, never the resulting invoice.
 import type { Base, World } from '../sim/types'
@@ -21,10 +22,11 @@ export function observeArrivals(w: World, local: Base) {
   const cash = new Map<Base, number>()
   const stocks = new Map<Base, number[]>()
   let serial = 0,
-    tickets = 0
+    tickets = 1
   const freight = new WeakMap<Contract, number>()
   let operations: number[] = [],
     results: number[] = [],
+    ends: number[] = [],
     kinds: number[] = []
 
   let rows: Load[] = []
@@ -46,19 +48,99 @@ export function observeArrivals(w: World, local: Base) {
     if (!stocks.has(b)) stocks.set(b, Array(40).fill(0))
     return stocks.get(b)!
   }
-  const banks = new Map<object, { index: number; cash: number }>()
+  const banks = new Map<
+    object,
+    { index: number; cash: number; loans: number; funding: number }
+  >()
+  let surface: { from: Base; to: Base; c: Contract; rate: number } | undefined
+  const trucks = new WeakMap<object, number>()
   const hooks = {
+    groundDispatch(
+      from: Base,
+      to: Base,
+      item: number,
+      quantity: number,
+      unitPrice: number,
+      cost: number,
+      days: number,
+      rate: number,
+    ) {
+      const c = { item, quantity, unitPrice, cost, buyer: to.ownerId }
+      surface = { from, to, c, rate }
+      hooks.dispatch(from, to, c, days <= 30)
+    },
+    truck(parcel: object) {
+      trucks.set(parcel, freight.get(surface!.c)!)
+      surface = undefined
+    },
+    groundReceipt() {
+      const { from, to, c, rate } = surface!
+      hooks.arriving(from, to, c, from.ownerId, true, true, 0, {
+        rate,
+        invoice: -1,
+        immediate: true,
+      })
+      surface = undefined
+    },
+    truckReceipt(
+      from: Base,
+      to: Base,
+      parcel: {
+        item: number
+        quantity: number
+        price: number
+        cost: number
+        invoice: number
+        escrow?: number
+      },
+      load: { seller: string; buyer: string; arrive: number; depart: number },
+      success: boolean,
+    ) {
+      const c = { ...parcel, unitPrice: parcel.price, buyer: load.buyer }
+      freight.set(c, trucks.get(parcel) ?? 0)
+      hooks.arriving(
+        from,
+        to,
+        c,
+        load.seller,
+        success,
+        true,
+        load.arrive - load.depart,
+        {
+          rate: tariff(w, load.seller, load.buyer, c.item),
+          invoice: parcel.invoice,
+          immediate: false,
+        },
+      )
+    },
     decision(
       kind: number,
       input: number[],
       expected: number[],
-      bank?: { cash: number },
+      bank?: { cash: number; loans: number; funding?: number },
     ) {
       if (bank) {
-        const last = banks.get(bank) ?? { index: banks.size, cash: 0 }
-        input[kind === 1 ? 18 : kind === 2 ? 4 : 0] -= last.cash
+        const last = banks.get(bank) ?? {
+          index: banks.size,
+          cash: 0,
+          loans: 0,
+          funding: 0,
+        }
+        if (kind !== 15)
+          input[kind === 1 ? 18 : kind === 2 ? 4 : 0] -= last.cash
+        if (kind === 10 || kind === 14 || kind === 16) {
+          input[kind === 10 ? 2 : kind === 14 ? 4 : 1] -= last.loans
+          if (kind !== 14) input[kind === 10 ? 3 : 2] -= last.funding
+        }
         input.unshift(last.index)
-        banks.set(bank, { index: last.index, cash: bank.cash })
+        banks.set(bank, {
+          index: last.index,
+          cash: bank.cash,
+          loans: [10, 14, 15, 16].includes(kind) ? bank.loans : last.loans,
+          funding: [10, 15, 16].includes(kind)
+            ? (bank.funding ?? 0)
+            : last.funding,
+        })
       }
       if (input.some(Number.isNaN) || expected.some((v) => !Number.isFinite(v)))
         throw Error('判断値が不正です ' + kind)
@@ -66,10 +148,11 @@ export function observeArrivals(w: World, local: Base) {
       for (const v of input) operations.push(v)
       for (const v of expected) results.push(v)
       kinds.push(kind)
+      ends.push(results.length)
     },
-    dispatch(from: Base, to: Base, c: Contract) {
+    dispatch(from: Base, to: Base, c: Contract, immediate = false) {
       if (freight.has(c)) throw Error('二重出荷です')
-      const ticket = ++tickets
+      const ticket = immediate ? 1 : ++tickets
       freight.set(c, ticket)
       const i = c.item,
         a = from.merchants ?? 0,
@@ -107,12 +190,13 @@ export function observeArrivals(w: World, local: Base) {
       success: boolean,
       fixed: boolean,
       days: number,
+      surface?: { rate: number; invoice: number; immediate: boolean },
     ) {
       if (pending) throw Error('貨物検査が重複しました')
       const i = c.item,
         p = to.plant,
         x = from.businesses?.商社
-      const rate = tariff(w, seller, to.ownerId, i)
+      const rate = surface?.rate ?? tariff(w, seller, to.ownerId, i)
       const prepaid = c.prepaid ?? 0
       const factory = factoryFor(i)
       const maker = factory ? from.businesses?.[factory] : undefined
@@ -141,13 +225,19 @@ export function observeArrivals(w: World, local: Base) {
         c.unitPrice,
         retention(i, days),
         Number.isFinite(rate) ? rate : 0,
-        open(to) && processedInput(i) ? storeGoal(to, i) : (p?.target[i] ?? 0),
-        open(to) ? displaced(to, i) : 0,
+        surface
+          ? i < 5 && !surface.immediate
+            ? to.reserves[resources[i]]
+            : Number.MAX_VALUE
+          : open(to) && processedInput(i)
+            ? storeGoal(to, i)
+            : (p?.target[i] ?? 0),
+        !surface && open(to) ? displaced(to, i) : 0,
         processedInput(i) ? (p?.productionCost?.[i] ?? 0) : 0,
         c.dockBid && open(to) ? dockShortage(to, i) : 0,
         c.dockBid ?? 0,
         p?.price[i] ?? 0,
-        c.resale ? (c.importCr ?? 0) : -1,
+        surface ? surface.invoice : c.resale ? (c.importCr ?? 0) : -1,
         c.escrow ?? -1,
         prepaid,
         Number(fixed),
@@ -156,7 +246,7 @@ export function observeArrivals(w: World, local: Base) {
         from.plant?.salePrice?.[i] || from.plant?.price[i] || 0,
         x?.state === '閉鎖' ? 0 : available(from),
         c.cost,
-        0,
+        surface ? (surface.immediate ? 2 : 3) : 0,
         freight.get(c) ?? 0,
       ]
       pending = { from, to, item: i, input, reserves: x?.reserves ?? 0 }
@@ -199,6 +289,7 @@ export function observeArrivals(w: World, local: Base) {
       operations = []
       results = []
       kinds = []
+      ends = []
     },
     close(opening: number[], closing: number[]) {
       before = opening.map((v, i) => v - prior[i])
@@ -206,10 +297,11 @@ export function observeArrivals(w: World, local: Base) {
       after = true
     },
     end(end: number[]) {
-      if (pending) throw Error('未決済の取引があります')
+      if (pending || surface) throw Error('未決済の取引があります')
       const delta = end.map((v, i) => v - prior[i])
       return {
         rows,
+        ends,
         operations: new Float64Array(operations),
         results,
         kinds,

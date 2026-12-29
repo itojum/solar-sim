@@ -3,6 +3,28 @@ import { decisions } from './world-probe.mjs'
 // Every anchor must be unique so an upstream refactor cannot silently move it.
 export function marketProbe() {
   const anchors = {
+    'ground.ts': [
+      [
+        'move(from, i, -amount)',
+        'probe.groundDispatch?.(from,to,i,amount,price,cost,days,q.duty)',
+      ],
+      ['hold(to, parcel, parcel.invoice)', 'probe.truck?.(parcel)'],
+      ['move(to, i, amount)', 'probe.groundReceipt?.()'],
+      ['        q.duty,\n      )', 'probe.arrived?.()', true],
+      [
+        'let received = 0',
+        'if(from&&to)probe.truckReceipt?.(from,to,parcel,load,deliverable)',
+      ],
+      [
+        'acceptOrder(w, parcel, received, parcel.manifest)',
+        'if(from&&to)probe.arrived?.()',
+      ],
+      [
+        'const amount = Math.min(volume, (ordinary + extra) / unit)',
+        'probe.decision?.(12,[free,order.left,exportLimit(from,i,price),limit,contractLimit,room,cash,terms?Infinity:order.budget,offer?.limit??0,unit],[amount])',
+        true,
+      ],
+    ],
     'credit.ts': [],
     'strategy.ts': [],
     'haul.ts': [],

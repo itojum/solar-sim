@@ -3,7 +3,7 @@
 const std = @import("std");
 const Column = [40]f64;
 const ports = 512;
-pub const capacity = 4096;
+pub const capacity = 16384;
 pub const Event = extern struct {
     phase: f64,
     serial: f64,
@@ -89,15 +89,15 @@ fn inspect(e: *const Event, held: f64, seller: f64, buyer: f64) Receipt {
     const landed = e.offer * (1 + e.duty);
     const extra = if (e.cost > 0 and landed >= e.cost) 0 else e.extra;
     const resale = e.resale_budget >= 0;
-    const room = if (resale) e.resale_budget / landed else @max(0, e.target + extra - held);
-    const funded = if (e.escrow < 0) std.math.inf(f64) else (e.escrow + e.prepaid) / landed;
+    const room = if (e.shipping == 3) @min(e.resale_budget / landed, @max(0, e.target - held)) else if (resale) e.resale_budget / landed else @max(0, e.target + extra - held);
+    const funded = if (e.escrow < 0 or e.shipping == 3) std.math.inf(f64) else (e.escrow + e.prepaid) / landed;
     const dock = if (e.dock_need > held) e.dock_bid else 0;
     const price = if (e.fixed != 0 or resale) e.offer else @min(e.offer, @max(e.local, dock) / (1 + e.duty));
     var accepted = if (e.eligible != 0) @min(e.quantity * e.remaining, room, funded) else 0;
     var cash = seller - e.seller_refund;
     const local = if (e.producer == 0) price else e.producer;
     const loss = local - price;
-    if (e.purchase == 0 and loss > 0) accepted = @min(accepted, @max(0, cash + e.free) / loss);
+    if (e.shipping != 2 and e.purchase == 0 and loss > 0) accepted = @min(accepted, @max(0, cash + e.free) / loss);
     const value = accepted * price;
     const duty = value * e.duty;
     const margin = if (e.purchase != 0) value else if (loss > 0) accepted * (price - local) else value - accepted * local;

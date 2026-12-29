@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { gunzipSync } from 'node:zlib'
+import { gzipSync, gunzipSync } from 'node:zlib'
 import { build } from 'vite'
 import { marketProbe } from './market-probe.mjs'
 import { packetWriter } from './market-packet.mjs'
@@ -190,6 +190,7 @@ function replay(tape, limit, observe, restart = [], mode = 'full') {
     arrivals: 0,
     accepted: 0,
     linked: 0,
+    surface: 0,
     arrivalBytes: 0,
     decisions: {},
     decisionBytes: 0,
@@ -231,6 +232,7 @@ function replay(tape, limit, observe, restart = [], mode = 'full') {
         stats.decisionBytes += operations.byteLength
         for (const kind of kinds)
           stats.decisions[kind] = (stats.decisions[kind] ?? 0) + 1
+        const start = v
         for (const y of results) {
           const x = sim.outputOps[v++]
           if (
@@ -238,7 +240,18 @@ function replay(tape, limit, observe, restart = [], mode = 'full') {
             Math.abs(x - y) > 1e-9 * Math.max(1, Math.abs(y))
           )
             throw Error(
-              'day ' + i + ' decision ' + v + ' Zig ' + x + ' TS ' + y,
+              'day ' +
+                day.expected[120] +
+                ' decision ' +
+                kinds[
+                  day.arrivals.ends.findIndex((end) => end > v - start - 1)
+                ] +
+                ' field ' +
+                (v - start - 1) +
+                ' Zig ' +
+                x +
+                ' TS ' +
+                y,
             )
         }
       }
@@ -250,12 +263,20 @@ function replay(tape, limit, observe, restart = [], mode = 'full') {
           try {
             check(receipt, row.expected)
           } catch (error) {
-            throw Error('arrival ' + row.input[0] + ' ' + error.message)
+            throw Error(
+              'arrival ' +
+                row.input[0] +
+                ' ' +
+                error.message +
+                ' ' +
+                JSON.stringify(row.input),
+            )
           }
-          if (row.input.at(-2)) stats.dispatches++
+          if (row.input.at(-2) === 1) stats.dispatches++
           else {
             stats.arrivals++
             if (row.input.at(-1)) stats.linked++
+            if (row.input.at(-2) > 1) stats.surface++
           }
           if (receipt[0] > 0) stats.accepted++
           k++
@@ -426,6 +447,10 @@ function test(tape) {
   assert.ok(
     verified.dispatches > 0 &&
       verified.arrivals > 0 &&
+      verified.surface > 0 &&
+      verified.decisions[12] > 0 &&
+      verified.decisions[13] > 0 &&
+      verified.decisions[14] > 0 &&
       verified.decisions[10] > 0,
   )
   testPacket(tape)
@@ -631,7 +656,23 @@ if (process.argv[2] === '--profile') {
   const { saves, id } = samples(seed)
   const results = []
   for (const save of saves) {
-    const result = profile(record(save, source, 120, id))
+    let result
+    try {
+      result = profile(record(save, source, 120, id))
+    } catch (error) {
+      // Only synthetic Bench worlds, never the --save input.
+      if (process.env.REPLAY_FAILURE_DIR) {
+        for (const sample of saves)
+          writeFileSync(
+            join(
+              process.env.REPLAY_FAILURE_DIR,
+              id + '-' + sample.world.day + '.json.gz',
+            ),
+            gzipSync(JSON.stringify(sample)),
+          )
+      }
+      throw error
+    }
     results.push({ day: save.world.day, ...result })
     console.log(
       id,

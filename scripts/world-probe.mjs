@@ -25,7 +25,45 @@ export function decisions(source, file) {
     )
   }
   switch (file) {
+    case 'ground.ts':
+      replace(
+        'function rank<T>(',
+        `
+      function rank(rows,compare,start=0,end=rows.length){
+        if(!probe.decision||end-start<2)return ref_rank(rows,compare,start,end)
+        const original=rows.slice(start,end)
+        const ids=new Map(original.map((q,i)=>[q,i]))
+        const port=q=>compare===byAsk?'':(compare===byCost?q.supply:q.order).depot.b.id
+        const ports=new Map([...new Set(original.map(port))].sort().map((id,i)=>[id,i]))
+        const keys=original.flatMap(q=>compare===byAsk?[q.ask,0,0]:[compare===byCost?q.assessed:-q.net,q.days,ports.get(port(q))])
+        ref_rank(rows,compare,start,end)
+        probe.decision(13,keys,rows.slice(start,end).map(q=>ids.get(q)))
+      }
+      function ref_rank<T>(`,
+      )
+      break
     case 'credit.ts':
+      wrap(
+        'purchaseLimit',
+        'f,b,bank,old,importing',
+        `
+      const limit=ref_purchaseLimit(...arguments)
+      const credit=b.merchantCredit
+      probe.decision(14,[bank.cash,bank.deposits,idleFunds(f),bank.equity,bank.loans,bank.stress,
+        +!!(old?.missed||old?.imports?.[0]?.late),old?.balance??0,old?.merchant??0,
+        +(importing&&!!b.office?.last),b.office?.last?.sales??0,old?.imports?.reduce((v,d)=>v+d.amount,0)??0,
+        +!!bank.crisis,+(credit?.owner===b.ownerId),credit?.repaid??0],[limit],bank)
+      return limit`,
+      )
+      after(
+        'const { cash, loans, funding } = bank',
+        'probe.decision?.(16,[cash,loans,funding??0],[],bank)',
+      )
+      after(
+        'Object.assign(bank, { cash, loans, funding })',
+        'probe.decision?.(15,[],[bank.cash,bank.loans,bank.funding??0],bank)',
+      )
+
       wrap(
         'lend',
         'f,amount',
@@ -150,7 +188,7 @@ export function decisions(source, file) {
         '    if (\n      offer &&',
         `
      if(candidates)for(const path of column(w,from,to,depart).offers)
-       candidates.push(path.depart,path.arrive-path.depart,+w.local,...path.r1,...endpoint(to,path.arrive).r,...endpoint(from,path.depart).v,...endpoint(to,path.arrive).v)`,
+       candidates.push(path.depart,path.arrive-path.depart,+w.local,...path.r1,...endpoint(to,path.arrive).r,...(endpoint(from,path.depart).v??velocity(from,path.depart)),...(endpoint(to,path.arrive).v??velocity(to,path.arrive)))`,
       )
       before(
         '  return best\n}',

@@ -129,11 +129,20 @@ jobs:
           if [ "$REPLAY" = true ]; then
             npm run wasm
             npm run wasm:market-replay
+            export REPLAY_FAILURE_DIR="$RUNNER_TEMP/replay-failure"
+            mkdir -p "$REPLAY_FAILURE_DIR"
             node --single-threaded scripts/market-replay.mjs --profile "$SEED" | tee bench-report.md >> "$GITHUB_STEP_SUMMARY"
           else
             npm run wasm:closed
             node --single-threaded scripts/closed.mjs --seed "$SEED" | tee bench-report.md >> "$GITHUB_STEP_SUMMARY"
           fi
+      - uses: actions/upload-artifact@v4
+        if: failure() && inputs.market_replay
+        with:
+          name: replay-failure-${{ matrix.seeds }}
+          path: ${{ runner.temp }}/replay-failure/*.json.gz
+          retention-days: 1
+          if-no-files-found: ignore
       - name: 計算時間を比べる
         if: ${{ !inputs.closed && !inputs.market_replay }}
         shell: bash
