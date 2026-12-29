@@ -157,7 +157,7 @@ export function sellOutput(
 
 function blankSales() {
   const sale = {
-    collected: 0,
+    collected: NaN,
     revenue: 0,
     soldCost: 0,
     inventory: 0,
@@ -166,7 +166,7 @@ function blankSales() {
     stockChange: 0,
     cost: 0,
   }
-  sale.transit = 0
+  sale.collected = sale.transit = 0
   return sale
 }
 type Sales = ReturnType<typeof blankSales>
@@ -220,7 +220,12 @@ function localOutput(
   // Absorb actual factory wages into units made. Idle payroll remains an
   // expense if there is no output. Never count the same wages twice.
   const wages = payrollVariance(b, name, shop)
-  const active = madeCost > 0 && madeCost > Math.abs(wages) / Number.MAX_VALUE
+  // For a finite numerator, the overflow threshold is at most one.
+  // Avoid forming a subnormal quotient for ordinary small payrolls.
+  const active =
+    madeCost > 0 &&
+    ((madeCost > 1 && Number.isFinite(wages)) ||
+      madeCost > Math.abs(wages) / Number.MAX_VALUE)
   const adjustment = active ? Math.max(0, 1 + wages / madeCost) : 1
   for (const i of items) {
     const purchase = ledger.purchases?.[i]
@@ -287,7 +292,10 @@ function localOutput(
           : 0
     const units = output(Math.max(0, prior - spoilage + made))
     const value = cost - loss + produced
-    const empty = units === 0 || units <= value / Number.MAX_VALUE
+    const empty =
+      units === 0 ||
+      ((units <= 1 || !Number.isFinite(value)) &&
+        units <= value / Number.MAX_VALUE)
     const average = empty ? 0 : value / units
     let sent = 0
     if (ledger.loaded?.[i] || ledger.landed?.[i]) {

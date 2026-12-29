@@ -30,15 +30,6 @@ import {
 } from './firmBranches'
 import type { Base, Business, World } from './types'
 
-const emptyFirm: Business = {
-  state: '休止',
-  rate: 0,
-  profit: 0,
-  reserves: 0,
-  losses: 0,
-  reason: '',
-}
-
 // Only working cash, the production decision and the operating account
 // are pooled. Buildings, employment contracts, equipment and loans retain
 // their workplace identifiers. Closed estates must never finance entrants.
@@ -132,7 +123,7 @@ function combine(list: Branch[]) {
   if (full) rate = 1
   // Materialize only the final book. In particular it must never inherit
   // one site's private stocks, past grants, payroll arrears or loan claims.
-  const x = layOutBusiness(emptyFirm)
+  const x = layOutBusiness()
   x.state = rate === 1 ? '稼働' : rate > 0 ? '減産' : '休止'
   x.reason = first.reason
   x.investor = first.investor
@@ -355,12 +346,13 @@ export function reviewRegionalFirms(
   // A local project or a physical replacement may already have consumed
   // part of the month's cash since the production decision.
   const byName = regionalBranches(market)
-  for (const name in market.businesses) {
+  const names = branchRegister(market)?.order ?? []
+  for (const name of names) {
     const branches = byName?.[name]
     if (!branches) continue
     let remaining = 0
     for (const { shop } of branches) remaining += shop.reserves
-    market.businesses[name].reserves = remaining
+    market.businesses![name].reserves = remaining
   }
   const deposits = market.households?.groups.map((g) => g.savings)
   reviewFactories(w, market, owner, pending, bills)
@@ -375,10 +367,10 @@ export function reviewRegionalFirms(
       market.recoveryDividends = undefined
     }
     payFunds(w, market)
-    for (const name in market.businesses) {
+    for (const name of names) {
       const branches = byName?.[name]
-      if (!branches) continue
-      const x = market.businesses[name]
+      const x = market.businesses?.[name]
+      if (!branches || !x) continue
       if (
         isContractor(name) ||
         name === 'オフィス' ||

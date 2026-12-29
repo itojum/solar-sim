@@ -229,12 +229,15 @@ export function diffuse(b: Base, h: Households) {
   const connected = ict?.need ? unit(ict.served / ict.need) : 0
   let knowledge = 0,
     workers = 0
-  for (const name in b.equipment) {
-    const jobs = b.businesses?.[name]?.workers ?? 0
-    if (!jobs) continue
-    knowledge +=
-      jobs * (efficiencyGrade(b.equipment[name].levels.automation) - 1)
-    workers += jobs
+  // Either bottleneck alone forces the frontier to zero.
+  if (taught && connected) {
+    for (const name in b.equipment) {
+      const jobs = b.businesses?.[name]?.workers ?? 0
+      if (!jobs) continue
+      knowledge +=
+        jobs * (efficiencyGrade(b.equipment[name].levels.automation) - 1)
+      workers += jobs
+    }
   }
   const frontier =
     unit(knowledge / Math.max(1, 4 * workers)) * Math.sqrt(taught * connected)
@@ -304,20 +307,22 @@ export function openResidents(b: Base, owner?: Faction) {
 export function newHouseholds(): Households {
   const groups: Household[] = []
   for (let i = 0; i < strata.length; i++) groups.push(group())
-  return {
+  const h = {
     groups,
     poverty: 0,
     inequality: 0,
     duration: 0,
     hardship: 0,
     basics: 0,
-    essentials: 0,
+    essentials: NaN,
     extra: 0,
     basicScale: 1,
     realized: 1,
     income: 0,
     ...householdFields,
   }
+  h.essentials = 0
+  return h
 }
 
 export function prepareHouseholds(

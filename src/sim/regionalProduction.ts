@@ -339,10 +339,16 @@ export function distributeProduction(d: District) {
         }
       : undefined
     const lots = (q.inputLots ??= [])
-    lots.length = 0
+    // Overwrite last month's triples before trimming. Clearing to length
+    // zero would discard storage and regrow the array on each delivery.
+    let countLots = 0
     // Daily meters already belong to a real site and stay there.
     for (let i = 0; i < 5; i++) {
-      if (q.inputs[i] > 0) lots.push(1, i, q.inputs[i])
+      if (q.inputs[i] > 0) {
+        lots[countLots++] = 1
+        lots[countLots++] = i
+        lots[countLots++] = q.inputs[i]
+      }
       const r = resources[i]
       // Spend the unprotected lots first. Only emergency life support can
       // take any of the protected remainder.
@@ -366,10 +372,13 @@ export function distributeProduction(d: District) {
       const part = out >= 5 && d.capacity[out] ? output[j][out] : share
       const volume = p.inputLots![k + 2] * part
       if (volume > 0) {
-        lots.push(out, item, volume)
+        lots[countLots++] = out
+        lots[countLots++] = item
+        lots[countLots++] = volume
         q.inputs[item] += volume
       }
     }
+    lots.length = countLots
     const plan = (q.plan ??= row()),
       capacity = (q.available ??= row()),
       trend = (q.useTrend ??= row()),

@@ -94,8 +94,8 @@ const reactorShare = 0.75
 export const usesRods = (tech: number) => tech >= 3 && tech < 5
 export const reactorCore = (rated: number, days: number) =>
   rated * reactorShare * reactorCost * days
-export function prepareGrid(b: Base, tech: number) {
-  const g: Grid = (b.grid ??= {
+function newGrid(b: Base, tech: number): Grid {
+  const grid = {
     tech,
     au: orbitalRadius(b.bodyId) || 1,
     irradiation: 0,
@@ -103,29 +103,36 @@ export function prepareGrid(b: Base, tech: number) {
     firm: 0,
     fuel: 0,
     feed: 0,
-    nuclear: 0,
+    nuclear: NaN,
     reactor: 0,
     heatMW: 0,
     area: 0,
     temperature: 335,
     emissivity: 0.85,
-    thermal: 1,
+    thermal: NaN,
     industrialLimit: 1,
     maintenance: 1,
     material: 1,
     cooling: 0,
-    curtailed: 0,
-    orbit: 0,
+    curtailed: NaN,
+    orbit: NaN,
     eclipse: 0,
     lastDistance: -1e8,
     backup: 0,
     load: 0,
     charge: 0,
-    capacity: 0,
+    capacity: NaN,
     inputMW: 0,
     outputMW: 0,
     efficiency: 0.9,
-  })
+  }
+  grid.nuclear = grid.capacity = grid.curtailed = grid.orbit = 0
+  grid.thermal = 1
+  return grid
+}
+
+export function prepareGrid(b: Base, tech: number) {
+  const g = (b.grid ??= newGrid(b, tech))
   g.tech = tech
   const rated = b.facilities[2]?.level ? (b.industry ?? 0) * 2 : 0
   g.capacity = rated * (0.25 + 0.18 * g.material)
