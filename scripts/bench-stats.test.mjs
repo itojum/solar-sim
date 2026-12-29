@@ -1,3 +1,4 @@
+import { structure, footprintReport } from './bench-footprint.mjs'
 import { compilationCosts, deoptCounts } from './deopt.mjs'
 import { allocationRows, summarize } from './profile.mjs'
 import { markets } from './market-stats.mjs'
@@ -10,6 +11,33 @@ import {
   statisticsReport,
   profileReport,
 } from './bench-stats.mjs'
+
+test('distinguishes grouped rights from physical shares and unavailable fields from zero', () => {
+  const empty = structure({ bases: { a: {} } })
+  const current = structure({
+    bases: {
+      a: {
+        plots: { mine: { lots: [{ units: 7 }, { units: 3, stopped: true }] } },
+      },
+    },
+    companies: { one: { closed: true } },
+  })
+  assert.deepEqual(current, {
+    bases: 1,
+    workshops: 1,
+    shares: 2,
+    units: 10,
+    firms: 0,
+  })
+  const load = { peakClosingUs: 12345, peakRssKiB: 111, worldBytes: 222 }
+  const report = footprintReport(
+    168,
+    { ...empty, ...load },
+    { ...current, ...load },
+  )
+  assert.ok(report.includes('12.35 | 111 | 222 | 1 | — | — | — | —'))
+  assert.ok(report.includes('1 | 1 | 2 | 10 | 0 |'))
+})
 
 test('isolates inhabited sites and sovereign accounts and preserves gross deficits', () => {
   const site = {
