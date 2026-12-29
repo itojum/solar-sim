@@ -1,4 +1,4 @@
-import { companyValues, companyKeys, companyAxes } from '../sim/companyValues'
+import { companyValues, companyKeys, companyAxes, companyPosition } from '../sim/companyValues'
 import type { Base, World } from '../sim/types'
 import { date } from './common'
 import { fineAmount } from './credits'
@@ -36,9 +36,10 @@ export function CompanyPanel({
             </strong>
             {(f || (p.item >= 15 && p.lots.length > 1)) && (
               <div className="traitList">
+                <strong>経営の気質　− 革新 ／ ＋ 保守</strong>
                 {companyKeys.map(key => {
                   const [low, high, hint] = companyAxes[key]
-                  const value = v[key]
+                  const value = companyPosition(v, key)
                   const lean = Math.round((value - 50) * 2)
                   return (
                     <div key={key} title={hint}>

@@ -1,4 +1,4 @@
-import { companyValues, reviewManagement, companyAxes } from './companyValues'
+import { companyValues, reviewManagement, companyAxes, companyPosition, companyKeys } from './companyValues'
 import type { Company } from './companies'
 import { expect, it } from 'vitest'
 import { cooperative, productionShare, refreshCapacity, splitLot } from './plots'
@@ -57,4 +57,11 @@ it('retains company culture across saved annual reviews and replaces management 
   reviewManagement(1, 1440, saved)
   expect(f.management!.generation).toBe(2)
   expect(saved).toEqual(f)
+})
+
+it('places innovation on the left without changing the stored traits', () => {
+  const v = { expansion: 90, diversity: 80, caution: 30, horizon: 60 }
+  expect(companyKeys.map(key => companyPosition(v, key))).toEqual([10, 20, 30, 40])
+  expect(companyKeys.map(key => companyAxes[key][0])).toEqual(['拡張', '多角', '挑戦', '長期'])
+  expect(companyKeys.map(key => companyAxes[key][1])).toEqual(['維持', '専業', '慎重', '短期'])
 })

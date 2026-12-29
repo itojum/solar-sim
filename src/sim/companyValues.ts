@@ -2,13 +2,18 @@ import { roll } from './core'
 import type { Company } from './companies'
 
 export const companyAxes = {
-  expansion: ['維持', '拡張', '既存拠点の増設と新拠点への進出のどちらを重視するか'],
-  diversity: ['専業', '多角', '本業と関連事業のどちらに投資するか'],
+  expansion: ['拡張', '維持', '新規区画の取得と既存区画の増設のどちらを重視するか'],
+  diversity: ['多角', '専業', '関連事業と本業のどちらに投資するか'],
   caution: ['挑戦', '慎重', '借入や資金不足のリスクをどの程度避けるか'],
-  horizon: ['短期', '長期', '当期の採算と将来の販売機会のどちらを重視するか'],
+  horizon: ['長期', '短期', '将来の販売機会と当期の採算のどちらを重視するか'],
 } as const
 export type CompanyValues = Record<keyof typeof companyAxes, number>
 export const companyKeys = Object.keys(companyAxes) as (keyof CompanyValues)[]
+// Display innovation on the left without changing stored preferences.
+export function companyPosition(v: CompanyValues, key: keyof CompanyValues) {
+  return key === 'caution' ? v[key] : 100 - v[key]
+}
+
 export type Management = {
   generation: number
   since: number
