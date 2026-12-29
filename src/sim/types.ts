@@ -305,6 +305,7 @@ export type Base = {
   welfare?: number
   basicCoverage?: number
   industry?: number
+  standbyIndustry?: number
   industrialInputs?: Goods
   utilization?: number
   industryProjects?: number

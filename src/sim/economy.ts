@@ -1,3 +1,4 @@
+import { reviewCapacity } from './industry'
 import { emergencyRate, observingLosses, allocateLosses } from './shortageDeaths'
 import { layOutBase } from './shapes'
 import { harvest } from './subsistence'
@@ -643,6 +644,7 @@ function meterFlow(
 }
 export function upgrade(w: World, b: Base, f: Faction, review = true) {
   if (b.status === 'abandoned') return
+  if (reviewCapacity(b)) refresh(b, f)
   operateFacilities(w, b, f, review)
   reviewMethods(w, b, f)
   if (b.unmanned) return
