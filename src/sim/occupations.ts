@@ -131,9 +131,19 @@ export function schoolYear(b: Base) {
   const lessons = b.serviceMarket?.['教育・職業訓練']
   if (!lessons?.need) return
   const access = Math.min(1, lessons.served / lessons.need)
+  // Replace only the entering cohort, not the qualifications of incumbents.
+  // The 15–19 census bin covers five years. Older saves have four young bins.
+  const d = b.demography
+  const entrants = ((d?.ages?.[3] ?? (d?.young ?? 0) / 4) * b.population) / 5
+  const turnover = Math.min(1, entrants / Math.max(1, b.labor?.force ?? 0))
   const next = (o.primary * access) / 6
   o.primary += (Math.max(0, 1 - o.primary - o.secondary) * access) / 6 - next
   o.secondary += next
+  o.primary *= 1 - turnover
+  o.secondary *= 1 - turnover
+  const enrolled = turnover * access
+  o.primary += enrolled * (1 - access)
+  o.secondary += enrolled * access
 }
 export function publicAssignments(b: Base, pay: number, defense: number) {
   const o = b.occupations
