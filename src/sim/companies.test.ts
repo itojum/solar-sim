@@ -1,3 +1,4 @@
+import { trustBook, closeTrust, observeEmployer, workplaceSignal } from './companyTrust'
 import { newHouseholds } from './households'
 import { syncEmployers } from './servicePlots'
 import { supplementWages, shareProfit } from './companySharing'
@@ -156,6 +157,7 @@ it('awards one shortage route, counts real shipments, and revokes missed contrac
   w.lines![c.key].misses = 2
   reviewContracts(w)
   expect(f.breaches).toBe(1)
+  expect(f.trust?.missed).toBe(1)
   expect(w.priority![to.ownerId]).toBeUndefined()
   ship()
   w.companyPriority = false
@@ -167,6 +169,7 @@ it('awards one shortage route, counts real shipments, and revokes missed contrac
   w.day += 360
   reviewContracts(w)
   expect(f.fulfilled).toBe(1)
+  expect(f.trust?.fulfilled).toBe(1)
 })
 it('binds cargo at dispatch and charges rejection to its original owner after restore and shutdown', () => {
   const { w, b, x } = fixture()
@@ -389,6 +392,7 @@ it('pays only emergency aid from realized, unencumbered earnings', () => {
   f.overdue = 0
   shareProfit(w, f, 1)
   expect(f.relief).toBeCloseTo(0.5)
+  expect(f.trust?.relief).toBeCloseTo(1 / 3)
   expect(groups.map(g => g.savings)).toEqual([0.125, 0.125, 0.125, 0.125])
   expect(f.cash + groups.reduce((n, g) => n + g.savings, 0)).toBeCloseTo(100)
   expect(f.lastIncome).toBeCloseTo(19.5)
@@ -420,4 +424,34 @@ it('adds only the company supplement to payroll and excludes the cooperative', (
   supplementWages(w, b)
   expect(lot.premium).toBeUndefined()
   expect(lot.employer!.payroll).toBeCloseTo(30)
+})
+
+it('rewards observed actions only, decays toward neutral and preserves pending evidence', () => {
+  const { w, b, x } = fixture()
+  const f = spinOff(w, b, '製鋼所')!
+  const p = b.plots!.製鋼所
+  f.values!.publicGood = 100
+  closeTrust(f)
+  expect(f.trust!.score).toBe(50)
+  const lot = p.lots[1]
+  const e = lot.employer ?? x
+  e.payroll = e.disbursed = 10
+  lot.made = lot.sales = 1
+  lot.result = -1
+  for (let i = 0; i < 12; i++) observeEmployer(f, lot, x, true)
+  const saved = JSON.parse(JSON.stringify(f))
+  closeTrust(f)
+  closeTrust(saved)
+  expect(saved.trust).toEqual(f.trust)
+  expect(f.trust!.score).toBe(50.65)
+  closeTrust(f)
+  expect(f.trust!.score).toBe(50.62)
+  e.arrears = 1
+  observeEmployer(f, lot, x, false)
+  closeTrust(f)
+  expect(f.trust!.score).toBeLessThan(50)
+  trustBook(f).score = 100
+  expect(workplaceSignal(w.companies, p)).toBeCloseTo(0.3)
+  lot.stopped = true
+  expect(workplaceSignal(w.companies, p)).toBe(0)
 })

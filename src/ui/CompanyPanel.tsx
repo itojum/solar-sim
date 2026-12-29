@@ -108,6 +108,9 @@ export function CompanyPanel({
                   出資者 創業地の{f.specialty}組合
                 </p>
                 <p>
+                  信頼 {(f.trust?.score ?? 50).toFixed(2)} / 100（中立50・四半期更新）
+                </p>
+                <p>
                   当期の給与上乗せ額（支給予定） {cr(l.premium ?? 0)} ／ 累計地域支援 {cr(f.relief ?? 0)}
                 </p>
                 <p>

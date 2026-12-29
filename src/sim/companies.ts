@@ -1,3 +1,4 @@
+import { closeTrust, observeEmployer, type Trust } from './companyTrust'
 import { shareProfit } from './companySharing'
 import { valuesOf, type CompanyValues, type Management } from './companyValues'
 import { exitOperator } from './operatorCredit'
@@ -33,6 +34,7 @@ export type BranchRight = {
   due?: number
 }
 export type Company = {
+  trust?: Trust
   relief?: number
   values?: CompanyValues
   management?: Management
@@ -210,6 +212,11 @@ function settle(w: World, f: Company, sales: number) {
       x.state !== '閉鎖' &&
       allowed(w, f, b) &&
       !w.factions[f.country]?.mergedInto
+    if (valid && !l.stopped) {
+      const essential = p.item === 0 || p.item === 2 || p.item === 3 || p.item === 28
+      observeEmployer(f, l, x, !!(essential && b.plant &&
+        b.plant.stock[p.item] < 0.25 * b.plant.target[p.item]))
+    }
     r.remitted = 0
     if (valid && (!l.stopped || l.result !== 0 || r.due)) {
       // Only move cash. Profit, corporate tax and sales were already booked locally.
@@ -311,6 +318,7 @@ export function closeCompanies(w: World) {
     captureResults(w, f)
     const latest = f.reports?.flows.at(-1)
     const fee = settle(w, f, latest?.[0] ?? 0)
+    if ((w.day - START_DAY) % 90 === 0) closeTrust(f)
     if (latest) {
       latest[7] = fee
       latest[2] -= fee
