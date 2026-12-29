@@ -130,7 +130,7 @@ export function buyPlots(
   note(w, f, b, name + 'の' + units + '区画を取得')
   return true
 }
-export function spinOff(w: World, b: Base, name: string) {
+export function spinOff(w: World, b: Base, name: string, units: 2 | 3 = 3) {
   const p = b.plots?.[name],
     x = b.businesses?.[name]
   if (
@@ -143,7 +143,7 @@ export function spinOff(w: World, b: Base, name: string) {
     !w.factions[b.ownerId]?.budget
   )
     return
-  const capital = p.book * 0.4
+  const capital = p.book * ((units + 1) / 10)
   if (!(capital > 0 && investable(x) >= capital && x.profit * 60 > capital))
     return
   const id = 'co' + (w.nextCompany ?? 0)
@@ -163,7 +163,7 @@ export function spinOff(w: World, b: Base, name: string) {
     founded: w.day,
   }
   registerIdentity(w, f)
-  if (!buyPlots(w, f, b, name, 3)) return
+  if (!buyPlots(w, f, b, name, units)) return
   postCash(x, -capital, cooperativeOwner(p))
   ;(w.companies ??= {})[id] = f
   w.nextCompany = (w.nextCompany ?? 0) + 1
@@ -331,14 +331,18 @@ export function closeCompanies(w: World) {
   )
   for (const id in w.bases) {
     const count = counts[id] ?? 0
-    if (count >= 2) continue
     const b = w.bases[id]
+    const limit = b.population >= 10_000_000 ? 4 : b.population >= 1_000_000 ? 3 : 2
+    if (count >= limit) continue
     const country = w.factions[b.ownerId]
     const local = ((country?.accounts?.gdp ?? 0) * 30) / 365.2425
     const minimum =
       !represented.has(b.ownerId) && local > 0
         ? Math.min(monthly * 0.002, local * 0.001)
-        : monthly * (count ? 0.012 : 0.0045)
+        : Math.min(
+            monthly * (count ? 0.006 : 0.003),
+            local > 0 ? local * (count ? 0.02 : 0.01) : Infinity,
+          )
     if (enter(w, b, minimum)) represented.add(b.ownerId)
   }
 }

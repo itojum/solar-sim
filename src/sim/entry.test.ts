@@ -8,7 +8,7 @@ it('rejects a one-period windfall, protects six payrolls and resets after a gap'
   b.plots = { 製鋼所: p }
   b.businesses = {
     製鋼所: {
-      reserves: 100,
+      reserves: 90,
       profit: 20,
       capacity: 100,
       payroll: 11,
@@ -38,6 +38,7 @@ it('requires sustained turnover across all three completed blocks', () => {
     p.streak = i
     p.lots[0].sales = i <= 12 ? 8 : 100
     trackEntry(p, i * 30)
+    if (i === 24) expect(sustainedSales(p, 8)).toBe(true)
     if (i === 36) expect(sustainedSales(p, 9)).toBe(false)
   }
   expect(sustainedSales(p, 100)).toBe(true)
