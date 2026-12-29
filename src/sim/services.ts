@@ -154,7 +154,7 @@ export function prepareServices(b: Base) {
         need: 0,
         orders: 0,
         served: 0,
-        capacity: 0,
+        capacity: NaN,
         waiting: 0,
         price: 0,
         remoteIn: NaN,
@@ -168,7 +168,7 @@ export function prepareServices(b: Base) {
         importedTraining: undefined,
         clients: undefined,
       }
-      m.remoteIn = m.remoteOut = m.remoteIncome = 0
+      m.capacity = m.remoteIn = m.remoteOut = m.remoteIncome = 0
     }
     const backlog = m.orders ? Math.max(0, 1 - m.served / m.orders) : 0
     const shop = b.businesses?.[name]
@@ -332,7 +332,19 @@ export function serviceWork(
   hours: number,
 ) {
   const m = b.serviceMarket?.[name]
-  const demand = m ? serviceOrders(m, licenseLimit(b, name)) : 0
+  let demand = m ? serviceOrders(m, licenseLimit(b, name)) : 0
+  if (
+    m &&
+    !b.openingContracts &&
+    (name === '商業・生活支援' || name === '情報通信')
+  ) {
+    // Imported visits were filled elsewhere. Staff three quarters of outstanding
+    // household orders per review, retaining paid exports and client work.
+    demand = Math.max(
+      0,
+      demand - m.price * (m.remoteIn + 0.25 * Math.max(0, m.orders - m.served)),
+    )
+  }
   // Convert a physical caseload to local revenue using the same unit price
   // as orders. A change of prices alone cannot create capacity.
   const price = m?.price || (reference * unitPrice[name]) / baseWage

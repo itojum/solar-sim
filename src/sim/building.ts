@@ -1,5 +1,5 @@
 import { upkeepFactor } from './vintage'
-import { clamp, resources, YEAR } from './core'
+import { resources, YEAR } from './core'
 import {
   borrowForHomes,
   borrowForProject,
@@ -187,7 +187,9 @@ export function homeRepairs(b: Base) {
   return (
     ((load * dwelling) / 600) *
     upkeepFactor(b.vintage, b.vintage?.housing) *
-    clamp(2 - dear, 1)
+    (b.openingContracts
+      ? Math.max(0, Math.min(1, 2 - dear))
+      : 1 / (1 + Math.max(0, dear - 1) ** 2))
   )
 }
 // Residents pay out of savings beyond one month of spending. Building sites
