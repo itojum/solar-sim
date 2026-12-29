@@ -198,7 +198,7 @@ it('reviews quarterly duties and two-sided trade profiles in Zig', async ({
   onTestFinished(() => setEngine(undefined))
   setEngine(e)
   reviewPolicies(other)
-  for (const code of [105, 106, 107]) expect(e.world!.counts[code]).toBe(1)
+  for (const code of [235, 106, 107]) expect(e.world!.counts[code]).toBe(1)
   expect(tradeProfiles(other)).toEqual(expected)
   expect(other.treaties).toEqual(w.treaties)
   expect(other.chronicle).toEqual(w.chronicle)

@@ -123,7 +123,7 @@ const Borders = struct {
 
 // The sorted index is also the write-back order for credentials and wealth.
 // Opportunities stay frozen, but migrants and returning passengers share beds.
-fn route(sites: []Site, order: []f64, borders: Borders) void {
+fn route(sites: []Site, order: []f64, borders: Borders, book: Residents) void {
     std.mem.sort(f64, order, @as([]const Site, sites), Site.ranked);
     for (order) |i| {
         const a = &sites[@intFromFloat(i)];
@@ -160,10 +160,71 @@ fn route(sites: []Site, order: []f64, borders: Borders) void {
         a.target = @floatFromInt(target);
         a.people = n;
         a.cause = if (rescue > ordinary) 0 else a.reason(b, hiring);
+        const source: usize = @intFromFloat(i);
+        book.move(source, target, n);
         a.population -= n;
         b.population += n;
         b.beds = @max(0, b.beds - n);
         b.shelter = @max(0, b.shelter - n);
+    }
+}
+
+// Columns preserve issuer insertion order within each group. A balance of
+// zero and the absence of a holding are different in the save format.
+const Wallet = struct {
+    row: []f64,
+    fn group(site: []f64, width: usize, i: usize) Wallet {
+        return .{ .row = site[2 + i * width ..][0..width] };
+    }
+    fn credit(dst: Wallet, issuer: f64, amount: f64) void {
+        var i: usize = 2;
+        while (i < dst.row.len) : (i += 2) {
+            if (dst.row[i] == issuer or dst.row[i] == 0) {
+                if (dst.row[i] == 0) {
+                    dst.row[i] = issuer;
+                    dst.row[i + 1] = 0;
+                }
+                dst.row[i + 1] += amount;
+                return;
+            }
+        }
+        unreachable; // issuer IDs are bounded by the number of columns
+    }
+    fn moveTo(src: Wallet, dst: Wallet, fraction: f64, empty: bool) void {
+        const cash = src.row[1] * fraction;
+        dst.row[1] += cash;
+        if (!empty) src.row[1] -= cash;
+        var i: usize = 2;
+        while (i < src.row.len and src.row[i] != 0) : (i += 2) {
+            const units = src.row[i + 1] * @min(1, fraction);
+            if (!empty and units == 0) continue;
+            dst.credit(src.row[i], units);
+            if (!empty) src.row[i + 1] -= units;
+        }
+    }
+};
+
+fn settle(src: []f64, dst: []f64, groups: usize, width: usize, fraction: f64) void {
+    if (src[0] == 0 or dst[0] == 0) return;
+    src[1] = @max(src[1], 1);
+    dst[1] = @max(dst[1], 1);
+    var people: f64 = 0;
+    for (0..groups) |i| {
+        const target = Wallet.group(dst, width, i);
+        Wallet.group(src, width, i).moveTo(target, fraction, false);
+        people += target.row[0];
+    }
+    if (!(people > 0)) return;
+    for (0..groups) |i| {
+        const from = Wallet.group(dst, width, i);
+        if (from.row[0] > 0) continue;
+        for (0..groups) |j| {
+            const target = Wallet.group(dst, width, j);
+            if (target.row[0] > 0) from.moveTo(target, target.row[0] / people, true);
+        }
+        @memset(from.row[1..], 0);
+
+        dst[1] = 2;
     }
 }
 
@@ -174,6 +235,77 @@ fn indexOf(value: f64, limit: usize) ?usize {
 
 const nation_width = @sizeOf(Nation) / 8;
 const site_width = @sizeOf(Site) / 8;
+
+pub const Book = struct {
+    data: []f64,
+    stride: usize,
+    groups: usize,
+    width: usize,
+    words: usize,
+    pub fn move(self: Book, from: usize, to: usize, fraction: f64) void {
+        if (fraction <= 0) return;
+        settle(self.data[from * self.stride ..][0..self.stride], self.data[to * self.stride ..][0..self.stride], self.groups, self.width, fraction);
+    }
+};
+
+pub fn wallets(rest: []f64, n: usize) ?Book {
+    if (n == 0) return null;
+    if (rest.len < 2) return null;
+    const groups = indexOf(rest[0], (rest.len - 2) / n) orelse return null;
+    const funds = indexOf(rest[1], (rest.len - 2) / n) orelse return null;
+    const width = 2 + 2 * funds;
+    if (groups > ((rest.len - 2) / n) / width) return null;
+    const stride = 2 + width * groups;
+    if (stride > (rest.len - 2) / n) return null;
+    const rows = rest[2..][0 .. n * stride];
+    for (0..n) |j| {
+        const site = rows[j * stride ..][0..stride];
+        site[1] = 0;
+        if (site[0] == 0) continue;
+        for (0..groups) |g| {
+            const row = Wallet.group(site, width, g).row;
+            var k: usize = 2;
+            while (k < width) : (k += 2) {
+                if (indexOf(row[k], funds) == null) return null;
+            }
+        }
+    }
+
+    return .{ .data = rows, .stride = stride, .groups = groups, .width = width, .words = 2 + n * stride };
+}
+
+const Rights = @import("migrationPensions.zig");
+const Training = @import("migrationSkills.zig");
+
+pub const Residents = struct {
+    states: []f64,
+    assets: Book,
+    rights: Rights.Book,
+    training: Training.Book,
+    words: usize,
+
+    pub fn move(self: Residents, from: usize, to: usize, people: f64) void {
+        if (!(people > 0)) return;
+        const a = self.states[3 * from ..][0..3];
+        const b = self.states[3 * to ..][0..3];
+        self.assets.move(from, to, people / a[0]);
+        self.rights.move(from, to, people);
+        self.training.move(from, to, people);
+        a[0] -= people;
+        b[0] += people;
+        a[1] += people;
+        b[2] += people;
+    }
+};
+
+pub fn residents(data: []f64, n: usize) ?Residents {
+    if (n == 0 or n > data.len / 3) return null;
+    const states = data[0 .. 3 * n];
+    const assets = wallets(data[states.len..], n) orelse return null;
+    const rights = Rights.parse(data[states.len + assets.words ..], n) orelse return null;
+    const training = Training.parse(data[states.len + assets.words + rights.words ..], n) orelse return null;
+    return .{ .states = states, .assets = assets, .rights = rights, .training = training, .words = states.len + assets.words + rights.words + training.words };
+}
 
 pub fn migrate(data: []f64) bool {
     if (data.len == 0) return false;
@@ -194,14 +326,16 @@ pub fn migrate(data: []f64) bool {
             b.profile(nations[owner]);
             order[i] = @floatFromInt(i);
         }
-        route(sites, order, borders);
         rest = rest[1 + n * (site_width + 1) ..];
+        const book = residents(rest, n) orelse return false;
+        route(sites, order, borders, book);
+        rest = rest[book.words..];
     }
     return true;
 }
 
 test "preserve source ties and never book the last refuge twice" {
-    var data: [8 + 3 * (site_width + 1)]f64 = @splat(0);
+    var data: [8 + 3 * (site_width + 1) + 9 + 8 + 1 + 97]f64 = @splat(0);
     data[0] = 1;
     data[7] = 3;
     const sites: []Site = @ptrCast(data[8..][0 .. 3 * site_width]);
@@ -222,4 +356,32 @@ test "preserve source ties and never book the last refuge twice" {
     try std.testing.expectEqual(1, sites[0].target);
     try std.testing.expectEqual(0, sites[2].people);
     try std.testing.expect(!migrate(data[0 .. data.len - 1]));
+}
+
+test "a return trip reuses settled holdings and preserves the empty group flag" {
+    var data = [_]f64{
+        2, 1,
+        1, 0,
+        1, 100,
+        1, 20,
+        1, 40,
+        1, 4,
+        1, 0,
+        1, 80,
+        0, 0,
+        0, 10,
+        0, 0,
+    };
+    const book = wallets(&data, 2).?;
+    book.move(0, 1, 0.5);
+    try std.testing.expectEqual(160, data[15]);
+    try std.testing.expectEqual(12, data[17]);
+    book.move(1, 0, 0.25);
+    try std.testing.expectEqual(2, data[13]);
+    try std.testing.expectEqual(90, data[5]);
+    try std.testing.expectEqual(13, data[7]);
+    try std.testing.expectEqual(0, data[20]);
+    try std.testing.expect(wallets(data[0 .. data.len - 1], 2) == null);
+    data[6] = 2;
+    try std.testing.expect(wallets(&data, 2) == null);
 }

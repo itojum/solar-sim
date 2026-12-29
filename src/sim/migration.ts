@@ -1,3 +1,5 @@
+import { resettle } from './scheduleWasm'
+import { residentBook } from './migrationWallets'
 import { engine } from '../wasm/engine'
 import type { liveWorld } from '../wasm/live'
 import { shipIds } from './shipIds'
@@ -329,7 +331,8 @@ function relocate(
   distress: number,
   changed: Set<Base>,
 ) {
-  move(w, a, b, n)
+  if (engine?.world) directMigration(w, a, b, n)
+  else move(w, a, b, n)
   if (a.demography) a.demography.groundMove = { to: b.id, people: n, cause }
   changed.add(a)
   changed.add(b)
@@ -361,11 +364,13 @@ function migrateLedger(
   const width = 35
   const owners = new Map<string, number>()
   let words = 0
-  for (const group of groups) {
-    words += 1 + (width + 1) * group.length
+  const accounts = groups.map((group) => {
+    const book = residentBook(w, group)
+    words += 1 + (width + 1) * group.length + book.words
     for (const b of group)
       if (!owners.has(b.ownerId)) owners.set(b.ownerId, owners.size)
-  }
+    return book
+  })
   const atWar = new Set(w.wars.map((v) => relationKey(v.attacker, v.defender)))
   const header = 1 + owners.size * (5 + owners.size)
   const data = live.ledger(84, header + words, (row) => {
@@ -384,7 +389,7 @@ function migrateLedger(
         const key = relationKey(a, b)
         row[i++] = atWar.has(key) ? -100 : (w.relations[key] ?? 0)
       }
-    for (const group of groups) {
+    for (const [index, group] of groups.entries()) {
       row[i++] = group.length
       for (const b of group) {
         const terms = opportunities(b)
@@ -417,12 +422,14 @@ function migrateLedger(
         i += 9
       }
       i += group.length
+      accounts[index].write(row, i)
+      i += accounts[index].words
     }
   })
   // Resident updates can run other ledgers. Retain only the ordered moves,
-  // never a scratch view, before updating skills, savings and the history.
+  // never a scratch view, before recording history and replanning.
   let i = header
-  const plans = groups.map((group) => {
+  const plans = groups.map((group, index) => {
     const plan: {
       a: Base
       b: Base
@@ -444,12 +451,13 @@ function migrateLedger(
           distress: data[k + 26],
         })
     }
+    accounts[index].read(data, i)
+    i += accounts[index].words
     return plan
   })
-  for (const plan of plans) {
-    const changed = new Set<Base>()
+  const changed = new Set<Base>()
+  for (const plan of plans)
     for (const { a, b, n, cause, distress } of plan)
       relocate(w, a, b, n, cause, distress, changed)
-    for (const b of changed) residentsChanged(b, w.factions[b.ownerId])
-  }
+  resettle(live, w, changed)
 }

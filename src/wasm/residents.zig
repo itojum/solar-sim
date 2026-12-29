@@ -588,3 +588,21 @@ test "idle refinery cannot draw nonexistent coolant" {
     try std.testing.expectEqual(-0.012, b.lines[0].balance);
     try std.testing.expect(!refresh(data[0..229]));
 }
+
+// Reuse the gross plan. A move changes consumption, not scheduled output.
+pub fn resettle(data: []f64) bool {
+    const people = @sizeOf(demography.Population) / 8;
+    const stride = people + 20;
+    if (data.len % stride != 0) return false;
+    var rest = data;
+    while (rest.len > 0) : (rest = rest[stride..]) {
+        const p: *const demography.Population = @ptrCast(rest.ptr);
+        const thousands = @max(0.02, p.population / 1000);
+        rest[0..30].* = demography.plan(p.*);
+        for (0..5) |i| {
+            const line = rest[people + 4 * i ..][0..4];
+            line[0] = line[0] / 30 - thousands * line[1] * line[2] - line[3];
+        }
+    }
+    return true;
+}

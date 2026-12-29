@@ -377,7 +377,7 @@ const reasons = [
 
 // Treaties are resolved together so two prospective customs unions cannot
 // promise the same market. The ledger retains the original event order.
-function negotiateLedger(
+export function negotiateLedger(
   live: ReturnType<typeof liveWorld>,
   w: World,
   profiles: Record<string, TradeProfile>,

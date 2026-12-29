@@ -40,7 +40,7 @@ export function liveWorld(
       output = new Float64Array(memory.buffer, api.ruleOutput(), 4096)
     }
   }
-  const counts = new Uint32Array(232)
+  const counts = new Uint32Array(238)
   // The production range is reserved first. This scratch space may grow after
   // closing, so callers must consume their results before the next ledger.
   let start = memory.buffer.byteLength

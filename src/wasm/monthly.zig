@@ -29,17 +29,15 @@ export fn closeLedger(kind: usize, start: usize, words: usize) bool {
         85 => @import("labor.zig").largeReconcile(input),
         86 => @import("labor.zig").largeRecruit(input),
         87 => @import("income.zig").redistribute(input),
-        88 => @import("orbitMonthly.zig").stations(input),
         89 => @import("orbitMonthly.zig").bids(input),
         90 => @import("orbitMonthly.zig").operations(input),
         92 => @import("institutions.zig").close(input),
         96 => @import("observation.zig").observe(input),
-        98 => @import("social.zig").generations(input),
+        98 => @import("generationMonth.zig").close(input),
         99 => @import("opening.zig").open(input),
         102 => @import("salvage.zig").select(input),
         103 => @import("salvage.zig").choose(input),
         104 => @import("accounts.zig").reconcile(input),
-        105 => @import("policies.zig").duties(input),
         106 => @import("policies.zig").profiles(input),
         107 => @import("policies.zig").negotiate(input),
         108 => @import("sovereignty.zig").review(input),
@@ -132,12 +130,20 @@ export fn closeLedger(kind: usize, start: usize, words: usize) bool {
         229 => @import("shipSupply.zig").ferry(input),
         230 => @import("freightLoads.zig").plan(input),
         231 => @import("freightLoads.zig").quote(input),
+        232 => @import("stationMonth.zig").serve(input),
+        233 => @import("residents.zig").resettle(input),
+        235 => @import("policyMonth.zig").review(input),
+        236 => @import("policyMonth.zig").calendar(input),
+        237 => @import("policyMonth.zig").safeguards(input),
         else => false,
     };
 }
 
 // Native tests skip the wasm32 pointer entry point. Import its ledgers explicitly.
 test {
+    _ = @import("generationMonth.zig");
+    _ = @import("policyMonth.zig");
+    _ = @import("stationMonth.zig");
     _ = @import("freightLoads.zig");
     _ = @import("shipSupply.zig");
     _ = @import("shippingCredit.zig");

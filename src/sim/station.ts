@@ -1,3 +1,4 @@
+import { stationFerries } from './stationWasm'
 import { engine } from '../wasm/engine'
 import { residentsChanged } from './economy'
 import { repairUnits } from './facilities'
@@ -119,58 +120,7 @@ function deliver(
 // makers. Without a ferry the crew ages, dies and finally leaves the station
 // empty.
 export function serveStations(w: World) {
-  const live = engine?.world
-  const ferries: Ferry[] = []
-  const owners = new Set<string>()
-  function flush() {
-    if (!ferries.length) return
-    const data = live!.ledger(88, 25 * ferries.length, (rows) => {
-      let i = 0
-      for (const { b, home } of ferries) {
-        const f = w.factions[b.ownerId],
-          from = home.plant!
-        const price = (key: number) => from.salePrice?.[key] || from.price[key]
-        rows.set(
-          [
-            b.population,
-            stationCrew,
-            f.budget!.reserves,
-            repairUnits(b, f),
-            basicDemand(b, food, 0),
-            from.stock[oxygen],
-            from.stock[material],
-            from.stock[rations],
-            b.cycles!.oxygenReserve,
-            b.plant!.stock[material],
-            b.stock.food + b.plant!.stock[rations],
-            price(oxygen),
-            price(material),
-            price(rations),
-            products[oxygen].mass,
-            products[material].mass,
-            products[rations].mass,
-          ],
-          i,
-        )
-        i += 25
-      }
-    })
-    for (let j = 0; j < ferries.length; j++) {
-      const i = 25 * j + 17
-      if (data[i + 7])
-        deliver(w, ferries[j], {
-          leaving: data[i],
-          joining: data[i + 1],
-          air: data[i + 2],
-          parts: data[i + 3],
-          meals: data[i + 4],
-          bill: data[i + 5],
-          payloadMass: data[i + 6],
-        })
-    }
-    ferries.length = 0
-    owners.clear()
-  }
+  if (engine?.world) return stationFerries(engine.world, w, stationCrew)
   for (const id in w.bases) {
     const b = w.bases[id]
     if (
@@ -181,15 +131,9 @@ export function serveStations(w: World) {
       !b.plant
     )
       continue
-    // A previous rotation can change this owner's largest city and budget.
-    if (owners.has(b.ownerId)) flush()
     const f = w.factions[b.ownerId],
       home = homePort(w, b)
     if (!home?.plant || !f.budget) continue
-    if (live) {
-      ferries.push({ b, home })
-      owners.add(b.ownerId)
-    } else deliver(w, { b, home }, manifest(w, { b, home }))
+    deliver(w, { b, home }, manifest(w, { b, home }))
   }
-  flush()
 }

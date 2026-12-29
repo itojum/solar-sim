@@ -7,7 +7,7 @@ import { resizeAcademy, workforce } from './labs'
 import { workforceRow, postWorkforce } from './laborWasm'
 import { planSupply } from './localSupply'
 import { installedTech } from './methods'
-import { populationConditions } from './economy'
+import { refresh, populationConditions } from './economy'
 import { populationRow, postPopulation } from './demography'
 import {
   operatingUnits,
@@ -209,5 +209,43 @@ export function refreshMarkets(live: Live, w: World, active: Base[]) {
     setGridOrbit(b, grid)
     b.cooling = b.works?.localControl ?? 0
     k += schedule + people
+  }
+}
+
+// Arrival changes labor supply before the next demographic plan reads
+// unemployment. Keep each input view alive only until the next ledger.
+export function resettle(live: Live, w: World, changed: Iterable<Base>) {
+  const active: Base[] = []
+  for (const b of changed) {
+    if (!b.plant?.plan || b.status === 'abandoned' || b.status === 'evacuating')
+      refresh(b, w.factions[b.ownerId])
+    else if (!b.unmanned) active.push(b)
+  }
+  if (!active.length) return
+  reconcile(live, active)
+  const stride = people + 4 * resources.length
+  const result = live.ledger(233, active.length * stride, (row) => {
+    let i = 0
+    for (const b of active) {
+      const f = w.factions[b.ownerId]
+      const { space, care, safety, attrition } = populationConditions(b, f)
+      row.set(populationRow(b, f, space, care, safety, attrition), i)
+      i += people
+      for (const [j, r] of resources.entries()) {
+        row[i++] = b.plant!.plan![j]
+        row[i++] = data.resources[r].demand
+        row[i++] = usage(b, j)
+        row[i++] = b.industrialInputs?.[r] ?? 0
+      }
+    }
+  })
+  let i = 0
+  for (const b of active) {
+    postPopulation(b, result.subarray(i, i + 30))
+    i += people
+    for (const r of resources) {
+      b.balance[r] = result[i]
+      i += 4
+    }
   }
 }

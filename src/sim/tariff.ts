@@ -7,7 +7,8 @@ import {
   reviewDelay,
 } from './safeguard'
 import { engine } from '../wasm/engine'
-import { assessDuties, nationalCapacity, reviewDuties } from './dutyPolicy'
+import { quarter, hearings } from './policyMonth'
+import { assessDuties, nationalCapacity } from './dutyPolicy'
 import { relationKey, record, START_DAY } from './core'
 import type { World, Faction } from './types'
 export const policies = [
@@ -238,8 +239,9 @@ export function ordinaryTariff(w: World, f: Faction, item: number) {
 export function reviewPolicies(w: World) {
   if ((w.day - START_DAY) % 90 !== 0) return
   const live = engine?.world
-  const capacity = live ? undefined : nationalCapacity(w)
   const members = Object.values(w.factions).filter((f) => !f.mergedInto)
+  if (live) return quarter(live, w, members, policies, baseRates, ceiling)
+  const capacity = nationalCapacity(w)
   for (const f of members) {
     f.policy ??= stance(f)
     f.tradeCabinet ??= {
@@ -247,15 +249,15 @@ export function reviewPolicies(w: World) {
       reviews: 0,
       pressure: w.bases[f.capitalId]?.welfare ?? 1,
     }
-    if (capacity) assessDuties(w, f, capacity[f.id], standardTariff, () => ceiling)
+    assessDuties(w, f, capacity[f.id], standardTariff, () => ceiling)
   }
-  if (live) reviewDuties(live, w, members, standardTariff, ceiling)
   if (w.day > START_DAY) negotiate(w, members)
 }
 
 // Quarterly evidence, but national calendars for decisions and real-time
 // expiration. A brief local shortage is not a permanent change of mandate.
 export function tradeCalendar(w: World) {
+  if (engine?.world) return hearings(engine.world, w, policies)
   const elapsed = (w.day - START_DAY) % 90
   const review = elapsed >= 1 && elapsed <= 29
   for (const id in w.factions) {
