@@ -11,6 +11,7 @@ export type Lot = {
   operating?: { lender: string; balance: number; missed: number }
   // Subset of the workshop's equipment, never extra physical stock.
   equipment?: { lines: number; value: number }
+  premium?: number
   method?: '標準' | '省電力'
   weight?: number
   employer?: import('./servicePlots').Employer

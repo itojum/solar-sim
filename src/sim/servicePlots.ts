@@ -125,16 +125,24 @@ function assign(lots: Operator[], staff: number) {
   if (remaining) lots[0].employer!.workers! += remaining
 }
 
+// Supplements belong only to the employer who offered them.
+function ordinaryPayroll(p: Workshop, x: Business) {
+  let base = x.payroll ?? 0
+  for (const l of p.lots) base -= l.premium ?? 0
+  return Math.max(0, base)
+}
+
 // Goods-producing operators share this employment book with services.
 // Outside lenders also use this entry point before posting their advances.
 export function syncEmployers(p: Workshop, x: Business) {
   if (p.item < -1 || p.lots.length < 2) return
   sync(p.lots, x)
   assign(p.lots, x.workers ?? 0)
+  const base = ordinaryPayroll(p, x)
   for (const l of p.lots) {
     const e = l.employer!
     e.payroll =
-      (x.payroll ?? 0) * (x.workers ? e.workers! / x.workers : l.units / 10)
+      base * (x.workers ? e.workers! / x.workers : l.units / 10) + (l.premium ?? 0)
   }
 }
 
@@ -205,6 +213,7 @@ export function payServiceEmployers(
     capacity += l.employer!.staffOnDuty * ((l.weight ?? l.units) / l.units)
   x.earningsTrend = (x.earningsTrend ?? x.profit) * 0.85 + x.profit * 0.15
   x.turnoverTrend = (x.turnoverTrend ?? x.revenue!) * 0.85 + x.revenue! * 0.15
+  const base = ordinaryPayroll(p, x)
   x.reserves = x.disbursed = x.arrears = x.delinquent = 0
   for (const l of lots) {
     const e = l.employer!
@@ -216,7 +225,7 @@ export function payServiceEmployers(
     l.sales = e.revenue = x.revenue! * share
     l.made = visits * share
     e.payroll =
-      (x.payroll ?? 0) * (x.workers ? e.workers! / x.workers : l.units / 10)
+      base * (x.workers ? e.workers! / x.workers : l.units / 10) + (l.premium ?? 0)
     e.disbursed = e.payroll
     e.cost =
       e.payroll +

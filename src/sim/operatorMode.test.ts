@@ -11,7 +11,7 @@ it('shares one physical order across operators with different energy costs', () 
   const [coop, a, b] = p.lots
   a.result = -1
   b.result = 2
-  const values = { expansion: 50, diversity: 50, caution: 50, horizon: 50 }
+  const values = { expansion: 50, diversity: 50, caution: 50, horizon: 50, sharing: 50, publicGood: 50 }
   for (const lot of p.lots) lot.method = chooseMethod(values, lot, 0, 0)
   expect(p.lots.map(l => l.method)).toEqual(['標準', '省電力', '標準'])
   expect(modeCapacity(p)).toBeCloseTo(0.96)
@@ -61,8 +61,8 @@ it('retains company culture across saved annual reviews and replaces management 
 })
 
 it('places innovation on the left without changing the stored traits', () => {
-  const v = { expansion: 90, diversity: 80, caution: 30, horizon: 60 }
-  expect(companyKeys.map(key => companyPosition(v, key))).toEqual([10, 20, 30, 40])
-  expect(companyKeys.map(key => companyAxes[key][0])).toEqual(['拡張', '多角', '挑戦', '長期'])
-  expect(companyKeys.map(key => companyAxes[key][1])).toEqual(['維持', '専業', '慎重', '短期'])
+  const v = { expansion: 90, diversity: 80, caution: 30, horizon: 60, sharing: 40, publicGood: 30 }
+  expect(companyKeys.map(key => companyPosition(v, key))).toEqual([10, 20, 30, 40, 60, 70])
+  expect(companyKeys.map(key => companyAxes[key][0])).toEqual(['拡張', '多角', '挑戦', '長期', '還元', '公益'])
+  expect(companyKeys.map(key => companyAxes[key][1])).toEqual(['維持', '専業', '慎重', '短期', '蓄積', '営利'])
 })

@@ -7,14 +7,14 @@ function shortage(stock: number, target: number) {
 }
 
 // Value a unit of saved electricity against the throughput forgone.
-// The four preferences persist. Exposure and demand change each closing.
+// The preferences persist. Exposure and demand change each closing.
 export function chooseMethod(v: CompanyValues, l: Lot, energy: number, demand: number) {
   const e = l.employer
   const cash = e ? shortage(e.reserves, 6 * (e.payroll ?? 0)) : 0
   const margin = l.result / Math.max(1e-9, l.sales, Math.abs(l.result))
   const saving = 25 + 75 * energy + v.caution * cash +
     (100 - v.horizon) * Math.max(0, -margin)
-  const volume = 40 + 60 * Math.max(0, margin) + v.horizon * demand
+  const volume = 40 + 60 * Math.max(0, margin) + (v.horizon + 0.2 * (v.publicGood - 50)) * demand
   return 0.15 * saving > 0.2 * volume ? '省電力' : '標準'
 }
 

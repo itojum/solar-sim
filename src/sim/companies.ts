@@ -1,3 +1,4 @@
+import { shareProfit } from './companySharing'
 import { valuesOf, type CompanyValues, type Management } from './companyValues'
 import { exitOperator } from './operatorCredit'
 import { remitBranch, releaseBranch, type FacilityLoan } from './branchFinance'
@@ -32,6 +33,7 @@ export type BranchRight = {
   due?: number
 }
 export type Company = {
+  relief?: number
   values?: CompanyValues
   management?: Management
   successor?: string
@@ -279,6 +281,7 @@ function settle(w: World, f: Company, sales: number) {
     }
   }
   if (!f.branches.length) liquidateOrbitalShares(w, f)
+  else shareProfit(w, f, payable ? fee : 0)
   // Return excess cash to the founding cooperative, not to the treasury.
   // If the creditor disappears the liquidation balance stays on the book.
   if (payable) {

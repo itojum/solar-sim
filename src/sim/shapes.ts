@@ -607,6 +607,7 @@ export const academyFields = {
 } satisfies Partial<import('./labs').Academy>
 
 export const groupFields = {
+  companyTransfer: undefined,
   durables: undefined,
   bonds: undefined,
   capitalIncome: undefined,

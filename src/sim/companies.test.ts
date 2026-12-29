@@ -1,3 +1,7 @@
+import { newHouseholds } from './households'
+import { syncEmployers } from './servicePlots'
+import { supplementWages, shareProfit } from './companySharing'
+import { valuesOf } from './companyValues'
 import { succeed } from './succession'
 import { creditMonth, openBank, drawCompany } from './credit'
 import { START_DAY, relationKey } from './core'
@@ -349,4 +353,71 @@ it('spins off a second producer only from the remaining cooperative balance', ()
   expect(coop.employer.reserves).toBe(240)
   expect(x.reserves + first.cash + second.cash).toBeCloseTo(before)
   expect(spinOff(w, b, '製鋼所', 2)).toBeUndefined()
+})
+
+it('adds two stable values to legacy companies without replacing earned traits', () => {
+  const { w, b } = fixture()
+  const f = spinOff(w, b, '製鋼所')!
+  f.values!.expansion = 23
+  const legacy = JSON.parse(JSON.stringify(f))
+  delete legacy.values.sharing
+  delete legacy.values.publicGood
+  expect(valuesOf(w.seed, legacy)).toEqual(f.values)
+})
+
+it('pays only emergency aid from realized, unencumbered earnings', () => {
+  const { w, b } = fixture()
+  const f = spinOff(w, b, '製鋼所')!
+  const lot = b.plots!.製鋼所.lots.find(l => l.owner === f.id)!
+  const shop = lot.employer ?? b.businesses!.製鋼所
+  shop.workers = 10
+  b.households = newHouseholds()
+  const groups = b.households.groups
+  for (const g of groups) {
+    g.population = 10
+    g.savings = 0
+  }
+  f.cash = 100
+  f.lastIncome = 20
+  f.branches[0].remitted = 20
+  f.reports = { day: w.day, interest: 0, workers: 10, specialtySales: 30, flows: [[30, 15, 11, 0]] }
+  f.values!.sharing = f.values!.publicGood = 100
+  b.damage = 0.3
+  f.overdue = 1
+  shareProfit(w, f, 1)
+  expect(f.cash).toBe(100)
+  f.overdue = 0
+  shareProfit(w, f, 1)
+  expect(f.relief).toBeCloseTo(0.5)
+  expect(groups.map(g => g.savings)).toEqual([0.125, 0.125, 0.125, 0.125])
+  expect(f.cash + groups.reduce((n, g) => n + g.savings, 0)).toBeCloseTo(100)
+  expect(f.lastIncome).toBeCloseTo(19.5)
+})
+
+it('adds only the company supplement to payroll and excludes the cooperative', () => {
+  const { w, b, x } = fixture()
+  const f = spinOff(w, b, '製鋼所')!
+  const p = b.plots!.製鋼所
+  const [coop, lot] = p.lots
+  f.values!.sharing = 100
+  x.workers = 10
+  x.payroll = 100
+  b.labor = { payroll: 100 } as NonNullable<typeof b.labor>
+  syncEmployers(p, x)
+  lot.result = 100
+  const households = b.households = newHouseholds()
+  supplementWages(w, b)
+  syncEmployers(p, x)
+  expect(lot.premium).toBeCloseTo(2.4)
+  expect(lot.employer!.payroll).toBeCloseTo(32.4)
+  expect(coop.employer!.payroll).toBeCloseTo(70)
+  expect(x.payroll).toBeCloseTo(102.4)
+  expect(b.labor.payroll).toBeCloseTo(102.4)
+  expect(b.labor.incomeTax).toBeGreaterThan(0)
+  expect(households.groups.every(g => g.savings === 0)).toBe(true)
+  x.payroll = b.labor.payroll = 100
+  lot.result = -1
+  supplementWages(w, b)
+  expect(lot.premium).toBeUndefined()
+  expect(lot.employer!.payroll).toBeCloseTo(30)
 })
