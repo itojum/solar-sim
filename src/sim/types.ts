@@ -131,6 +131,7 @@ export type Business = {
   liquidationDeferred?: number
   capital?: import('./capital').EquipmentStock
   trainedLimit?: number
+  manualShift?: boolean
   specialists?: number
   departures?: number
   hired?: number
@@ -308,6 +309,7 @@ export type Base = {
   // Only the independent base-year rehearsal uses historical contracts.
   openingContracts?: true
   industry?: number
+  standbyIndustry?: number
   industrialInputs?: Goods
   utilization?: number
   industryProjects?: number
@@ -412,6 +414,7 @@ export type Ship = {
   kit?: number
   // Rods for the reactor of a robotic mine
   core?: number
+  nutrientCargo?: number
   repairCargo?: number
   cover?: { base: string; limit: number; premium: number }
   ring?: import('./frontier').Ring

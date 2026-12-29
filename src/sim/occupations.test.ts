@@ -52,3 +52,22 @@ it('resumes before a quarterly training review with identical job totals', () =>
   step(copy)
   expect(occupationSnapshot(w)).toEqual(occupationSnapshot(copy))
 })
+
+it('loses schooling through unserved entering cohorts, not on the whole workforce', () => {
+  const b = createWorld(168).bases.b0
+  closeOccupations(b)
+  const o = b.occupations!
+  const m = b.serviceMarket!['教育・職業訓練']
+  m.need = 100
+  m.served = 0
+  o.secondary = 1
+  o.primary = 0
+  schoolYear(b)
+  expect(o.secondary).toBeLessThan(1)
+  expect(o.secondary).toBeGreaterThan(0.9)
+  const before = o.secondary
+  b.demography!.ages = Array(21).fill(0)
+  b.demography!.ages[5] = 1
+  schoolYear(b)
+  expect(o.secondary).toBe(before)
+})

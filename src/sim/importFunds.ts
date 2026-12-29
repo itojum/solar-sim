@@ -44,8 +44,19 @@ function creditRoom(w: World, b: Base, net: number) {
   return -net <= Math.max(room * 0.01, repaid, sales) ? room : 0
 }
 export function canImport(w: World, b: Base) {
+  return b.businesses?.商社?.state !== '閉鎖' && cleared(w, b)
+}
+
+// Re-entry funds the old deficit and operating buffer separately.
+// Do not pledge those reserves twice or assume new sales before delivery.
+export function reopeningRoom(w: World, b: Base) {
+  if (!cleared(w, b)) return 0
+  const cash = Math.max(0, b.merchants ?? 0)
+  return cash + creditRoom(w, b, cash)
+}
+
+function cleared(w: World, b: Base) {
   return (
-    b.businesses?.商社?.state !== '閉鎖' &&
     !legacyInvoice(w, b) &&
     !w.external?.debts[b.id]?.some((d) => d.due <= w.day && d.balance > 0)
   )

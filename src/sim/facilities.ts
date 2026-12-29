@@ -211,11 +211,12 @@ export function repairSites(b: Base, f: Faction) {
   // When the maintenance crew used up the last electricity, the daily
   // repair pass cannot run. Credit only work actually paid for this month.
   if (
-    b.damage >= 0.75 && !b.blockade && b.stock.energy <= 0 &&
-    (b.unmanned || b.population >= 1) && (b.maintenance?.energy ?? 0) > 0 &&
+    b.damage > 0 && !b.blockade && b.stock.energy <= 0 &&
+    (b.damage >= 0.75 || staffedAuxiliaryUnits(b) > 0) &&
+    (b.unmanned || b.population >= 1) && ((b.maintenance?.energy ?? 0) > 0 || (b.maintenance?.fuel ?? 0) > 0) &&
     b.maintenancePaid && used > 0
   )
-    b.damage -= 0.03 * b.maintenancePaid * (used / due)
+    b.damage = Math.max(0, b.damage - 0.03 * b.maintenancePaid * (used / due))
   if (used < due) b.damage = clamp(b.damage + (1 - used / due) / wearOut, 1)
 }
 
@@ -430,6 +431,36 @@ export function nextInvestment(b: Base, f: Faction): Investment | undefined {
   }
 }
 
+// Reaching 75% damage does not mean the grid is back online.
+function staffedAuxiliaryUnits(b: Base) {
+  if (b.kind !== 'city' || !b.labor || b.labor.force < 1) return 0
+  return Math.min(b.standbyIndustry ?? 0, b.labor.force)
+}
+
+// A stranded city can run maintenance tools on auxiliary engines from
+// idle equipment. The fuel is a direct maintenance input. No electricity
+// reaches the grid or the sales ledger. Return the fraction of work that
+// the combined grid and auxiliary supply can support.
+function maintenancePower(b: Base, due: Goods) {
+  if (b.damage <= 0 || b.blockade || b.stock.energy >= due.energy) return 1
+  const units = staffedAuxiliaryUnits(b)
+  if (units <= 0) return 1
+  const spare = b.stock.fuel - due.fuel - 0.1 * b.reserves.fuel
+  if (spare <= 0) return 1
+  // 10% of nominal electrical output for 30 days; one operator per
+  // thousand-resident line. Same fuel conversion as dispatchGrid.
+  const auxiliary = Math.min(
+    due.energy - b.stock.energy,
+    spare * 3.4,
+    6 * units,
+  )
+  const power = b.stock.energy + auxiliary
+  const coverage = Math.min(1, power / due.energy)
+  due.fuel += auxiliary / coverage / 3.4
+  due.energy = b.stock.energy / coverage
+  return coverage
+}
+
 // Existing equipment takes priority over expansion. Pay each resource in
 // proportion to the work possible with the scarcest input, once each month.
 export function operateFacilities(
@@ -474,7 +505,7 @@ export function operateFacilities(
   }
   surveyBuildings(b, w.day)
   const due = (b.maintenance = monthlyMaintenance(b, f))
-  let paid = 1
+  let paid = maintenancePower(b, due)
   for (const r of resources) {
     if (due[r] > 0) paid = Math.min(paid, b.stock[r] / due[r])
   }

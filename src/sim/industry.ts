@@ -283,3 +283,56 @@ export function industrySummary(b: Base, f: Faction) {
     output,
   }
 }
+
+// Capacity in units of 1,000 residents. Work through the same industry
+// field used by recruitment, physical limits, storage and maintenance.
+export function reviewCapacity(b: Base) {
+  if (
+    !b.industry ||
+    b.kind === 'station' ||
+    b.unmanned ||
+    b.status === 'abandoned' ||
+    b.population < 1
+  )
+    return false
+  const active = b.industry
+  let idle = b.standbyIndustry ?? 0
+  const local = Math.max(0.02, b.population / 1000)
+  const load = b.utilization ?? 1
+  const paid = b.maintenancePaid ?? 1
+  const repair = b.repairs?.due ? b.repairs.used / b.repairs.due : 1
+  if (active > 2 * local && load < 0.55 && (paid < 1 || repair < 0.9)) {
+    // Inquiries are prospective shipments. At severe urban damage the
+    // city cannot export. Preserve the local reserve and park idle lines
+    // more quickly as fewer of them can deliver anything.
+    const emergency = b.kind === 'city' && b.damage >= 0.75
+    let required = 2 * local
+    const inquiries = b.plant?.inquiries
+    if (!emergency && inquiries)
+      for (let i = 0; i < resources.length; i++) {
+        const rate = data.resources[resources[i]].demand
+        if (rate > 0)
+          required = Math.max(required, local + inquiries[i] / (30 * rate))
+      }
+    const pace = emergency ? 0.04 + 0.16 * b.damage : 0.04
+    const cut = Math.max(0, Math.min(active - required, active * pace))
+    b.industry -= cut
+    idle += cut
+  } else if (
+    idle > 0 &&
+    paid === 1 &&
+    repair >= 0.9 &&
+    b.damage < 0.25 &&
+    !b.blockade &&
+    b.stock.energy > 0 &&
+    (active < 1.25 * local || load > 0.85)
+  ) {
+    const restored = Math.min(idle, active * 0.04)
+    b.industry += restored
+    idle -= restored
+  }
+  // Unserviced machines are progressively cannibalized without scrap income.
+  if (idle > 0) idle *= 59 / 60
+  b.standbyIndustry = idle > 1e-6 ? idle : undefined
+  return active !== b.industry
+}
