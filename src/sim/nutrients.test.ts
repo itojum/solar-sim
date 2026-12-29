@@ -2,7 +2,7 @@ import { expect, it } from 'vitest'
 import { coldWorld } from './index'
 import { found } from './economy'
 import { seedCargo, recoveredShare, nutrientCoverage } from './nutrients'
-import { planSupply } from './localSupply'
+import { operateSupply, planSupply } from './localSupply'
 
 it('leaves the port target untouched and bounds the cargo by passengers', () => {
   const b = coldWorld(168).bases.b0,
@@ -42,7 +42,12 @@ it('uses treated water with a real processing cost only while fertilizer is scar
   c.fertilizer = 1
   planSupply(b, f)
   const previous = c.farmPower
+  b.normalFood = 10
+  b.foodDelta = 0
   c.fertilizer = 0
   planSupply(b, f)
-  expect(c.farmPower).toBeGreaterThan(previous)
+  expect(c.recoveredNutrients).toBeGreaterThan(0)
+  c.extracted = c.fuel = 0
+  operateSupply(b,c,0,0)
+  expect(c.powerInput).toBeGreaterThan(10*previous)
 })
