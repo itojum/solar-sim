@@ -247,6 +247,7 @@ export type Request = {
   next: number
 }
 export type Quote = {
+  grade?: number
   agreement?: Agreement
   supply: Supply
   order: Request
@@ -327,6 +328,7 @@ class QuoteBook {
       landed: 0,
       net: 0,
     })
+    q.grade = grade
     q.agreement = terms
     q.supply = supply
     q.order = order
@@ -351,8 +353,10 @@ class QuoteBook {
     const out = wasm!.world!.run(22, this.inputs, 5 * this.size)
     for (let k = 0; k < this.size; k++) {
       const pos = k * 5
-      if (!out[pos]) continue
       const q = this.pairs[k]
+      // An earlier delivery can change the grade of a rejected contract.
+      // Retain those rows, in order, until the actual receipt is known.
+      if (!out[pos] && !q.agreement) continue
       q.price = out[pos]
       q.unit = out[pos + 1]
       q.landed = out[pos + 2]
@@ -415,7 +419,7 @@ function quote(
     from.ownerId === to.ownerId
       ? Math.max(depot.domesticDays, manual ? 60 : order.depot.domesticDays)
       : Math.max(depot.foreignDays, manual ? 160 : order.depot.foreignDays)
-  if (!Number.isFinite(days) || !(grade > 0)) return
+  if (!Number.isFinite(days) || (!(grade > 0) && !(spot && terms))) return
   const yieldRatio = days <= 30 ? 1 : retention(i, days - 30)
   if (spot) {
     if (terms && !terms.reprice && !(terms.unitPrice > 0)) return
@@ -1467,7 +1471,6 @@ export function groundMarket(
     }
   }
 
-  const receivers = new Set<Depot>()
   function honor(i: number, q: Quote, a: Agreement) {
     const { supply: source, order } = q
     const to = order.depot
@@ -1489,8 +1492,29 @@ export function groundMarket(
   function honorBatch(i: number) {
     const count = spot!.take(quotes)
     sales!.prepare(i, quotes, count, manualReceipt, settlement)
-    for (let j = 0; j < count; j++) honor(i, quotes[j], quotes[j].agreement!)
-    receivers.clear()
+    for (let j = 0; j < count; j++) {
+      const q = quotes[j], a = q.agreement!
+      const { supply, order } = q, d = order.depot
+      if (!(supply.left > 0 && order.left > 0)) continue
+      if (!(d.received > 0 || (manualReceipt(d, i) && d.manualRoom > 0))) continue
+      // A previous delivery can blend the buyer's or the seller's grade.
+      // Handling capacity only falls; other quote terms are fixed this round.
+      const grade = relativeGrade(supply.depot.b, d.b, i)
+      // Only closed desks use the landed value for a contract. Otherwise
+      // a capped grade or an improved grade on an accepted fixed price
+      // cannot change either the invoice or its admissibility.
+      const unchanged = grade === q.grade || (!d.closed && (
+        (grade >= 1 && q.grade! >= 1) ||
+        (q.price > 0 && !a.reprice && grade > q.grade!)
+      ))
+      if (!unchanged) {
+        const revised = quote(w, supply, order, i, contractQuote, a)
+        if (revised) {
+          contractQuote = revised
+          honor(i, revised, a)
+        }
+      } else if (q.price) honor(i, q, a)
+    }
   }
 
   function fillContracts(i: number, rows: Agreement[]) {
@@ -1508,12 +1532,7 @@ export function groundMarket(
       if (!source || !order || order.resale || !(order.left > 0)) continue
       if (!lineDemand(to.b, i)) continue
       if (spot) {
-        // A delivery blends quality at the receiver and spends handling
-        // capacity. Requote either endpoint after such a delivery. Sellers
-        // may be shared: honor checks remaining stock in settlement order.
-        if (receivers.has(from) || receivers.has(to)) honorBatch(i)
         quote(w, source, order, i, undefined, a, false, spot, quotes)
-        receivers.add(to)
       } else {
         const q = quote(w, source, order, i, contractQuote, a)
         if (q) {

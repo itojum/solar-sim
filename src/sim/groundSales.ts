@@ -1,5 +1,6 @@
 import { engine } from '../wasm/engine'
-import type { Request, Quote, Supply } from './ground'
+import type { Region, Request, Quote, Supply } from './ground'
+import { released } from './resale'
 import { exportLimit } from './exportFunds'
 import { exportable } from './regionalPolicy'
 import { pantry } from './spoilage'
@@ -11,10 +12,22 @@ import { externalOffer } from './externalCredit'
 import type { World } from './types'
 
 const columns = 41,
-  width = 16
+  width = 16,
+  stride = columns + 10
 export class GroundSales {
   private w: World
-  private planned = new Map<Request, Map<Supply, number>>()
+  private plans = new Map<Quote, number>()
+  private supplies: Supply[] = []
+  private requests: Request[] = []
+  private sellers = new Map<Supply, number>()
+  private buyers = new Map<Request, number>()
+  private regions = new Map<Region, number>()
+  private offset = 0
+  private region(r: Region) {
+    let id = this.regions.get(r)
+    if (id === undefined) this.regions.set(r, (id = this.regions.size))
+    return id
+  }
   private inputs: number[] = []
   private outputs: Float64Array = new Float64Array(0)
   private row: number[] = []
@@ -127,19 +140,23 @@ export class GroundSales {
     manual: (d: Request['depot'], i: number) => boolean,
     settlement: number,
   ) {
-    this.planned.clear()
+    this.plans.clear()
+    this.buyers.clear()
+    this.sellers.clear()
+    this.regions.clear()
+    this.requests.length = this.supplies.length = 0
     this.inputs.length = 0
     let n = 0
     for (let j = 0; j < count; j++) {
       const q = quotes[j]
+      if (!q.price) continue
+      this.plans.set(q, n)
       for (
         let order: Request | undefined = q.order;
         order;
         order = order.nextLot
       ) {
         if (!(order.left > 0)) continue
-        const offers = new Map<Supply, number>()
-        this.planned.set(order, offers)
         for (
           let supply: Supply | undefined = q.supply;
           supply;
@@ -151,7 +168,8 @@ export class GroundSales {
             supply.depot.b.id === order.resale?.outlet
           )
             continue
-          offers.set(supply, n++)
+          this.supplies.push(supply)
+          this.requests.push(order)
           this.append(
             this.inputs,
             i,
@@ -163,16 +181,55 @@ export class GroundSales {
             q.agreement?.quantity ?? Infinity,
             settlement,
           )
+          const seller = supply.depot,
+            buyer = order.depot
+          const from = seller.b
+          if (!supply.checked || !q.agreement) {
+            this.inputs[n * stride] = Math.min(
+              supply.left,
+              released(this.w, from, i, stock(from, i)),
+            )
+          }
+          this.inputs.push(
+            this.sellers.get(supply) ?? -1,
+            this.buyers.get(order) ?? -1,
+            this.region(seller.region),
+            this.region(buyer.region),
+            q.price,
+            q.duty,
+            +(
+              !q.agreement &&
+              supply.use >= q.net &&
+              i >= 5 &&
+              seller.region.sites.length > 1 &&
+              seller.region !== buyer.region
+            ),
+            i < 5 ? stock(buyer.b, i) : 0,
+            i < 5 ? buyer.b.reserves[resources[i]] : Infinity,
+            0,
+          )
+          this.sellers.set(supply, n)
+          this.buyers.set(order, n++)
         }
       }
     }
     if (!n) return
-    // Another sale may reuse the same ledger for working capital.
-    this.outputs = engine!
-      .world!.ledger(65, n * (width + columns), (data) =>
-        data.set(this.inputs, width * n),
-      )
-      .slice(0, width * n)
+    // Ground settlement may reuse the shared ledger. Keep both the
+    // predictions and the corresponding invoices until the end of the round.
+    const start = 1 + this.regions.size
+    this.offset = width * n
+    const plan = engine!.world!.ledger(
+      141,
+      start + n * (width + stride),
+      (data) => {
+        data[0] = this.regions.size
+        for (const [r, id] of this.regions) data[1 + id] = r.inventory
+        data.set(this.inputs, start + this.offset)
+      },
+    )
+    const words = plan.length - start
+    if (this.outputs.length < words) this.outputs = new Float64Array(2 * words)
+    this.outputs.set(plan.subarray(start))
   }
 
   quote(
@@ -198,12 +255,36 @@ export class GroundSales {
       limit,
       settlement,
     )
-    const j = this.planned.get(order)?.get(supply)
-    const result =
-      j !== undefined &&
-      data.every((v, k) => v === this.inputs[j * columns + k])
-        ? this.outputs.subarray(j * width, (j + 1) * width)
-        : engine!.world!.run(63, data, width).slice()
+    let j = this.plans.get(q)
+    if (j !== undefined) {
+      // Only advance within a quote. A newly priced manual remainder
+      // has no prediction and must never consume a later lot's invoice.
+      while (
+        j < this.requests.length &&
+        (this.requests[j] !== order || this.supplies[j] !== supply)
+      )
+        j++
+      if (j < this.requests.length) {
+        this.plans.set(q, j + 1)
+        const pos = this.offset + j * stride
+        let k = 0
+        while (k < 39 && data[k] === this.outputs[pos + k]) k++
+        // A shared bank may change after an unrelated settlement. Only
+        // reuse the invoice if Zig proved the changed limit non-binding.
+        const threshold = this.outputs[pos + stride - 1]
+        if (
+          k === 39 &&
+          (threshold === 0 ||
+            (threshold > 0 && data[39] > threshold) ||
+            (data[39] === this.outputs[pos + 39] &&
+              data[40] === this.outputs[pos + 40]))
+        ) {
+          const result = this.outputs.subarray(j * width, (j + 1) * width)
+          return { result, offer: result[15] ? offer : undefined }
+        }
+      }
+    }
+    const result = engine!.world!.run(63, data, width).slice()
     return { result, offer: result[15] ? offer : undefined }
   }
 }

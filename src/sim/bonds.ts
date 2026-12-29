@@ -32,7 +32,11 @@ function holder(registry: Registry, key: string) {
 
 // A lot's subscribers and principal are fixed at issue until a haircut.
 // Preserve claim order for rounding. Rebuild for a new issuer after a merger.
-type Subscribers = { registry: Registry; rows: Holder[]; amounts: Float64Array }
+type Subscribers = {
+  registry: Registry
+  rows: Holder[]
+  amounts: Float64Array
+}
 const subscribers = new WeakMap<Lot['claims'], Subscribers>()
 function holders(lot: Lot, registry: Registry) {
   const saved = subscribers.get(lot.claims)
@@ -562,4 +566,141 @@ export function mergeTreasuries(
   for (const lot of out.lots)
     for (const key in lot.claims) out.principal[sector(key)] += lot.claims[key]
   return out
+}
+
+// Preserve the registry across closings, but use a dense local index in
+// this month's ledger. Issue order and the order of bids are independent.
+export function fiscalIssue(w: World, f: Faction, homes: Base[]) {
+  let registry = registries.get(f)
+  if (!registry) registries.set(f, (registry = new Map()))
+  const positions: number[] = []
+  const owners: Holder[] = []
+  const remaining: Lot[] = []
+  const lots: { rate: number; mature: boolean; entries: Subscribers }[] = []
+  const requests: number[] = []
+  let words = 0
+  function add(owner: Holder) {
+    const prior = positions[owner.slot]
+    if (prior !== undefined) return prior
+    positions[owner.slot] = owners.length
+    return owners.push(owner) - 1
+  }
+  for (const lot of opening(f.budget, w.day)) {
+    const mature = lot.due <= w.day
+    if (!mature) remaining.push(lot)
+    const entries = holders(lot, registry)
+    lots.push({ rate: lot.rate, mature, entries })
+    words += 3 + 2 * entries.rows.length
+    for (const owner of entries.rows) add(owner)
+  }
+  requests.push(add(holder(registry, 'bank')), 0)
+  for (const b of homes) {
+    const groups = b.households?.groups
+    if (groups)
+      for (let i = 0; i < groups.length; i++) {
+        const cash = groups[i].savings
+        if (cash > 0)
+          requests.push(add(holder(registry, 'H/' + b.id + '/' + i)), cash)
+      }
+    for (const { name, shop: x } of workplaces(b.businesses)) {
+      if (
+        x.state === '閉鎖' ||
+        x.state === '休止' ||
+        x.profit <= 0 ||
+        x.arrears
+      )
+        continue
+      const cash = x.reserves - (x.payroll ?? 0) * 2
+      if (cash > 0)
+        requests.push(add(holder(registry, 'C/' + b.id + '/' + name)), cash)
+    }
+  }
+  return { owners, positions, remaining, lots, requests, words }
+}
+
+type Issue = ReturnType<typeof fiscalIssue>
+
+export function enterClaims(issue: Issue, d: Float64Array, k: number) {
+  for (const owner of issue.owners) d[k++] = sector(owner.key)
+  d.set(issue.requests, k)
+  return k + issue.requests.length
+}
+
+export function enterLots(issue: Issue, d: Float64Array, k: number) {
+  for (const { rate, mature, entries } of issue.lots) {
+    d[k++] = rate
+    d[k++] = Number(mature)
+    d[k++] = entries.rows.length
+    for (let i = 0; i < entries.rows.length; i++) {
+      d[k++] = issue.positions[entries.rows[i].slot]
+      d[k++] = entries.amounts[i]
+    }
+  }
+  return k
+}
+
+export function postIssue(
+  w: World,
+  f: Faction,
+  issue: Issue,
+  book: Treasury,
+  data: Float64Array,
+  k: number,
+  failed: boolean,
+  writeOff: number,
+  keep: number,
+  debt: number,
+) {
+  const sales: Lot = { due: w.day + term, rate: book.rate, claims: {} }
+  const overdue: Lot = { due: w.day + 30, rate: 0, claims: {} }
+  for (const owner of issue.owners) {
+    const key = owner.key
+    const purchase = data[k],
+      flow = data[k + 1],
+      coupon = data[k + 2],
+      late = data[k + 4],
+      principal = data[k + 5]
+    if (purchase) sales.claims[key] = purchase
+    if (late) overdue.claims[key] = late
+    // Bank cash has already funded pensions in the ledger. Other accounts
+    // can receive coupons from several issuers, in national settlement order.
+    if (key !== 'bank' && (flow || key[0] === 'H')) {
+      const h = credit(w, owner, flow, book)
+      if (h) {
+        h.capitalIncome = (h.capitalIncome ?? 0) + coupon
+        h.bonds = (h.bonds ?? 0) + principal * keep
+      }
+    }
+    k += 6
+  }
+  if (book.advance)
+    overdue.claims.bank = (overdue.claims.bank ?? 0) + book.advance
+  if (book.issued > 0) book.lots.push(sales)
+  if (Object.keys(overdue.claims).length) book.lots.push(overdue)
+  const location = w.bases[f.capitalId]?.bodyId
+  if (failed)
+    record(
+      w,
+      'crisis',
+      f.name + 'で国債の引受不足が発生し、政府の支払いが延滞',
+      [f.id],
+      location,
+    )
+  if (writeOff) {
+    for (const lot of book.lots) {
+      subscribers.delete(lot.claims)
+      for (const key in lot.claims) lot.claims[key] *= keep
+    }
+    if (!debt) book.lots = []
+    record(
+      w,
+      'crisis',
+      f.name +
+        'が債務を再編し、元本を' +
+        Math.round(writeOff * (w.usdPerCr ?? 1)).toLocaleString('ja-JP') +
+        ' Cr 減免',
+      [f.id],
+      location,
+    )
+  }
 }

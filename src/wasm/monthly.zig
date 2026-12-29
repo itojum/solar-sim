@@ -13,7 +13,6 @@ export fn closeLedger(kind: usize, start: usize, words: usize) bool {
     return switch (kind) {
         56 => performance(input),
         64 => @import("ground.zig").rankLedger(input),
-        65 => @import("ground.zig").salesLedger(input),
         70 => national.cycles(input),
         71 => national.trade(input),
         72 => national.audit(input),
@@ -46,6 +45,30 @@ export fn closeLedger(kind: usize, start: usize, words: usize) bool {
         109 => @import("sovereignty.zig").presence(input),
         110 => @import("sovereignty.zig").successors(input),
         111 => @import("conflicts.zig").resolve(input),
+        114 => @import("fiscal.zig").close(input),
+        115 => @import("fiscal.zig").receipts(input),
+        116 => @import("fiscal.zig").peace(input),
+        120 => @import("chain.zig").monthly(input),
+        121 => @import("closing.zig").margins(input),
+        122 => @import("closing.zig").basics(input),
+        123 => @import("regional.zig").distribute(input),
+        124 => @import("regionalFirms.zig").pool(input),
+        125 => @import("regionalFirms.zig").post(input),
+        126 => @import("commerce.zig").manifest(input),
+        127 => @import("commerce.zig").bids(input),
+        128 => @import("commerce.zig").pilots(input),
+        129 => @import("commerce.zig").queue(input),
+        130 => @import("commerce.zig").quays(input),
+        131 => @import("commerce.zig").docks(input),
+        132 => @import("credit.zig").repayments(input),
+        133 => @import("credit.zig").banks(input),
+        134 => @import("credit.zig").subscriptions(input),
+        135 => @import("credit.zig").investment(input),
+        136 => @import("credit.zig").bids(input),
+        138 => @import("lines.zig").due(input),
+        139 => @import("lines.zig").orders(input),
+        140 => @import("lines.zig").routes(input),
+        141 => @import("ground.zig").clearSales(input),
         else => false,
     };
 }
@@ -129,4 +152,33 @@ fn performance(data: []f64) bool {
     // slot 12 for the host snapshot. The next pass overwrites that slot.
     for (firms) |*f| std.mem.copyForwards(f64, f.history[0..44], f.history[4..48]);
     return true;
+}
+
+// Native tests skip the wasm32 pointer entry point. Import its ledgers explicitly.
+test {
+    _ = @import("chain.zig");
+    _ = @import("closing.zig");
+    _ = @import("commerce.zig");
+    _ = @import("companies.zig");
+    _ = @import("conflicts.zig");
+    _ = @import("contracts.zig");
+    _ = @import("credit.zig");
+    _ = @import("economy.zig");
+    _ = @import("exports.zig");
+    _ = @import("fiscal.zig");
+    _ = @import("ground.zig");
+    _ = @import("income.zig");
+    _ = @import("institutions.zig");
+    _ = @import("labor.zig");
+    _ = @import("lines.zig");
+    _ = @import("migration.zig");
+    _ = @import("national.zig");
+    _ = @import("observation.zig");
+    _ = @import("orbitMonthly.zig");
+    _ = @import("plots.zig");
+    _ = @import("policies.zig");
+    _ = @import("regional.zig");
+    _ = @import("regionalFirms.zig");
+    _ = @import("salvage.zig");
+    _ = @import("sovereignty.zig");
 }

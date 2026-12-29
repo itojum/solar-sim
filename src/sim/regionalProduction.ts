@@ -1,3 +1,5 @@
+import { engine } from '../wasm/engine'
+import { distributeDistrict } from './regionalWasm'
 import { factoryFor } from './factories'
 import { powerRatio } from './operatorMode'
 import { clearRow, numericRow } from './numericRows'
@@ -325,6 +327,7 @@ export function openDistrict(sites: Base[], world?: World): District {
 // Attribute output and charges to the workshops that ran, withdrawals to
 // the holders of the lots. Moving an interest never creates another sale.
 export function distributeProduction(d: District) {
+  if (engine?.world) return distributeDistrict(engine.world, d, minimumStock)
   const { sites, market: m, output } = d
   const p = m.plant!
   const count = sites.length

@@ -185,21 +185,25 @@ function monthlyProduction(
     get processed() {
       return processed
     },
-    begin(areas: number, sites: number) {
+    begin(areas: number, sites: number, scratchWords = 0) {
       if (
         !Number.isSafeInteger(areas) ||
         areas < 0 ||
         !Number.isSafeInteger(sites) ||
-        sites < areas
+        sites < areas ||
+        !Number.isSafeInteger(scratchWords) ||
+        scratchWords < 0
       )
         throw new RangeError('生産地域数が不正です')
       // Reserve space for up to one input per commodity per line, a separate
       // emergency recipe and the four component stores of every dock.
       const end = start + areas * stride
-      const needed = end + 16 * (areas * capacity * (capacity + 1) + sites * 4)
+      const productionEnd =
+        end + 16 * (areas * capacity * (capacity + 1) + sites * 4)
+      const needed =
+        world?.reserveProduction(productionEnd, scratchWords) ?? productionEnd
       if (needed >= 2 ** 32)
         throw new RangeError('月次生産の作業領域がwasm32の上限を超えました')
-      world?.reserveProduction(needed)
       if (needed > memory.buffer.byteLength) {
         resident?.clear()
         memory.grow(Math.ceil((needed - memory.buffer.byteLength) / 65536))

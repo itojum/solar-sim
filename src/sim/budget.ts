@@ -1,3 +1,4 @@
+import { closeFiscal } from './budgetWasm'
 import { engine } from '../wasm/engine'
 import { settlePeace } from './postwar'
 import { housingOutput } from './housing'
@@ -118,6 +119,7 @@ function nextRate(current: number, need: number, giveback: number) {
 // Flow figures are annualized at the same rate as GDP. Cash, auctions and
 // outstanding principal post only the elapsed 30 days, once per closing.
 export function closeBudget(w: World, updatePrices = true) {
+  if (engine?.world) return closeFiscal(engine.world, w, updatePrices)
   const paid = releaseWarrants(w)
   const taxes = taxByOwner(w)
   const claims = claimBooks(w)
@@ -271,52 +273,7 @@ export function closeBudget(w: World, updatePrices = true) {
       ? Object.values(f.knowledge.count).reduce((s, n) => s + n - 1, 0) /
         totalStudies
       : 0
-    const live = engine?.world
     const plan = () => {
-      if (live)
-        return live.run(
-          35,
-          [
-            g,
-            trend,
-            receipts,
-            revenue,
-            leverage,
-            service,
-            +fragile,
-            last?.stress ?? 0,
-            room,
-            current,
-            incomeRate,
-            +((w.day - START_DAY) % 90 === 0 && !!last),
-            taxablePayroll,
-            unemployment,
-            support,
-            course.cut,
-            course.deficit,
-            course.defense,
-            course.research,
-            course.social,
-            course.works,
-            f.values.military,
-            f.values.welfare,
-            f.values.expansion,
-            f.values.caution,
-            f.values.science,
-            +war,
-            frontier,
-            recipients,
-            pensionDue / dt,
-            uptake.arms,
-            uptake.works,
-            subsidy,
-            outbound,
-            payouts,
-            allocation,
-            research,
-          ],
-          8,
-        )
       const taxCut = room * course.cut
       const borrowing = fragile ? 0 : course.deficit * trend
       const need = regularRate(
@@ -434,87 +391,39 @@ export function closeBudget(w: World, updatePrices = true) {
       (sum, b) => sum + weight(b) * worksWeight(w, b),
       0,
     )
-    let unit: number, social: number, infrastructureWeight: number
-    if (live) {
-      const count = recipients > 0 ? homes.length : 0
-      const limit = Math.floor((4096 - 6) / 4)
-      let first = 0
-      do {
-        const end = Math.min(count, first + limit)
-        const rows = [
-          planned,
-          executed,
-          targeted,
-          relief,
-          capitalWeight,
-          trend,
-          defenseWeight,
-          socialWeight,
-          recipients,
-          support,
-          procurementShare,
-          bidders,
-        ]
-        for (let j = first; j < end; j++) {
-          const b = homes[j]
-          rows.push(weight(b), incomeSupport(b), weight(b) * worksWeight(w, b))
-        }
-        const out = live.run(36, rows, 6 + 4 * (end - first))
-        finance.stimulus = out[0]
-        infrastructureWeight = out[1]
-        unit = out[2]
-        social = out[3]
-        for (let j = first; j < end; j++) {
-          const b = homes[j],
-            pos = 6 + 4 * (j - first)
-          b.transfer = out[pos]
-          b.publicPay = out[pos + 1]
-          publicAssignments(
-            b,
-            b.publicPay,
-            defenseWeight /
-              Math.max(1e-9, defenseWeight + infrastructureWeight),
-          )
-          award(b, out[pos + 2], out[pos + 3])
-        }
-        first = end
-      } while (first < count)
-    } else {
-      const fill = planned > 0 ? executed / planned : 0
-      const directed = Math.min(planned, targeted) * fill
-      finance.stimulus = Math.min(planned, Math.max(relief, targeted)) * fill
-      infrastructureWeight =
-        capitalWeight + ((finance.stimulus - directed) / Math.max(1, trend)) * 6
-      unit =
-        (executed - directed) /
-        (defenseWeight + infrastructureWeight + socialWeight)
-      social = unit * socialWeight + directed
-      if (recipients > 0)
-        for (const b of homes) {
-          const share = dt * (weight(b) / recipients)
-          b.transfer =
-            unit * socialWeight * share +
-            (directed ? directed * dt * (incomeSupport(b) / support) : 0)
-          // Soldiers, administrators and site staff are paid wages.
-          b.publicPay =
-            (unit * defenseWeight + unit * infrastructureWeight) *
-            share *
-            (1 - procurementShare)
-          publicAssignments(
-            b,
-            b.publicPay,
-            defenseWeight /
-              Math.max(1e-9, defenseWeight + infrastructureWeight),
-          )
-          award(
-            b,
-            unit * defenseWeight * share,
-            unit *
-              infrastructureWeight *
-              (dt * ((weight(b) * worksWeight(w, b)) / bidders)),
-          )
-        }
-    }
+    const fill = planned > 0 ? executed / planned : 0
+    const directed = Math.min(planned, targeted) * fill
+    finance.stimulus = Math.min(planned, Math.max(relief, targeted)) * fill
+    const infrastructureWeight =
+      capitalWeight + ((finance.stimulus - directed) / Math.max(1, trend)) * 6
+    const unit =
+      (executed - directed) /
+      (defenseWeight + infrastructureWeight + socialWeight)
+    const social = unit * socialWeight + directed
+    if (recipients > 0)
+      for (const b of homes) {
+        const share = dt * (weight(b) / recipients)
+        b.transfer =
+          unit * socialWeight * share +
+          (directed ? directed * dt * (incomeSupport(b) / support) : 0)
+        // Soldiers, administrators and site staff are paid wages.
+        b.publicPay =
+          (unit * defenseWeight + unit * infrastructureWeight) *
+          share *
+          (1 - procurementShare)
+        publicAssignments(
+          b,
+          b.publicPay,
+          defenseWeight / Math.max(1e-9, defenseWeight + infrastructureWeight),
+        )
+        award(
+          b,
+          unit * defenseWeight * share,
+          unit *
+            infrastructureWeight *
+            (dt * ((weight(b) * worksWeight(w, b)) / bidders)),
+        )
+      }
     // Escrow remains a treasury asset until the supplier actually delivers.
     const arms = unit * defenseWeight,
       works = unit * infrastructureWeight

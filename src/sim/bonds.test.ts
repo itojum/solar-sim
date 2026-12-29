@@ -232,5 +232,5 @@ it('matches each investor across issuance, interest, maturity and a revenue shoc
     expect(actual).toEqual(ref.factions.f0.budget)
     expect(sample.w.bases.b0.households).toEqual(ref.bases.b0.households)
   }
-  expect(e.world!.counts[41]).toBe(60)
+  expect(e.world!.counts[114]).toBe(60)
 })

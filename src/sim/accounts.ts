@@ -1,3 +1,5 @@
+import { distributionReserve } from './regionalWasm'
+import { basicPrices, postMargins } from './closingWasm'
 import { volumes } from '../wasm/volumes'
 import { engine } from '../wasm/engine'
 import { supplementWages } from './companySharing'
@@ -557,8 +559,10 @@ function produce(w: World, cycle: number, rehearsal: boolean) {
   const all = baseIndex(w).all
   const employers: Base[] = []
   const joint = new Map<Base, District>()
+  let largestDistrict = 0
   for (const sites of areas) {
     const b = sites[0]
+    largestDistrict = Math.max(largestDistrict, sites.length)
     if (!b.blockade) rivals[b.bodyId] = (rivals[b.bodyId] ?? 0) + 1
   }
   for (const b of all) {
@@ -581,11 +585,21 @@ function produce(w: World, cycle: number, rehearsal: boolean) {
     beginContracts(b)
     finishHousing(b, w.factions[b.ownerId])
     initializePlant(w, b)
+    if (!engine?.world) {
+      basic(w, b, b.plant!)
+      prepareMeters(b)
+    }
+    active.push(b)
+  }
+  if (engine?.world) {
+    basicPrices(engine.world, w, active)
+    for (const b of active) prepareMeters(b)
+  }
+  function prepareMeters(b: Base) {
     const p = b.plant!,
       counter = b.meter!
     // Copy metered basic goods. Manufacture reads the last completed
     // processing period's use before resetting the remaining product rows.
-    basic(w, b, p)
     for (let i = 0; i < resources.length; i++) {
       p.made[i] = counter.made[i]
       p.used[i] = counter.used[i]
@@ -607,13 +621,12 @@ function produce(w: World, cycle: number, rehearsal: boolean) {
       )
         reviewModes(w, b, shop)
     }
-    active.push(b)
   }
   // Wasm funds every region before any post-production settlement.
   // TS keeps the original order, settling each region immediately.
   const monthly = engine?.production
   engine?.resident?.align(areas)
-  monthly?.begin(areas.length, all.length)
+  monthly?.begin(areas.length, all.length, distributionReserve(largestDistrict))
   const batches: NonNullable<ReturnType<typeof manufacture>>[] = []
   for (const sites of areas) {
     const d = sites.length > 1 ? openDistrict(sites, w) : undefined
@@ -636,8 +649,8 @@ function produce(w: World, cycle: number, rehearsal: boolean) {
       }
     }
     if (d) {
-      regionalLabor(market, sites)
-      prepareRegionalFirms(market, sites)
+      if (!engine?.world) regionalLabor(market, sites)
+      prepareRegionalFirms(market, sites, true)
       regionalCapacity(d, owner)
       for (const b of sites) joint.set(b, d)
     }
@@ -848,7 +861,8 @@ export function closeAccounts(w: World) {
   w.accountsDay = w.day
   w.bodyAccounts = {}
   const prices = realPrices(w)
-  const batch = engine?.world ? volumes(engine.world, w, prices) : undefined
+  const live = engine?.world
+  const sites: Base[] = []
   // Production and deliveries have finished. Prices and quality remain
   // fixed through this posting, including all trade and research entries.
   const indices = new Map<Base, number>()
@@ -861,8 +875,11 @@ export function closeAccounts(w: World) {
     if (b.status === 'abandoned') continue
     const f = w.factions[b.ownerId].accounts!
     a.residents = b.unmanned ? 0 : b.population
-    f.residents! += a.residents
-    body.residents! += a.residents
+    if (live) sites.push(b)
+    else {
+      f.residents! += a.residents
+      body.residents! += a.residents
+    }
     if (!p) continue
     // The commercial ledger has settled. Only now add own-account goods to
     // the product rows used for GDP, chain volumes and household consumption.
@@ -876,12 +893,9 @@ export function closeAccounts(w: World) {
     assignPlots(b)
     closeOccupations(b)
     if ((w.day - START_DAY) % 360 === 0) schoolYear(b)
+    if (live) continue
     const index = consumerIndex(b)
     indices.set(b, index)
-    if (batch) {
-      batch.add(b, index)
-      continue
-    }
     const serviceUnits = recordVolumes(w, b, index, prices)
     const services = (serviceOutput(b) + (b.academy?.spent ?? 0)) * annual
     const rent = housingOutput(b) * annual
@@ -918,12 +932,13 @@ export function closeAccounts(w: World) {
       aggregate.gdp += a.gdp
     }
   }
-  batch?.flush()
+  if (live) volumes(live, w, prices, sites, indices)
   postReceipts(w, w.bodyAccounts)
   reconcile(w, prices, indices)
-  bookMargins(w, prices, indices)
+  if (live) postMargins(live, w, prices.trade, indices)
+  else bookMargins(w, prices, indices)
   linkYear(w)
-  postCpi(w, indices)
+  if (!live) postCpi(w, indices)
   collectTradePeriod(w)
   traceOrigins(w)
   w.unposted = []

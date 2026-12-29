@@ -296,6 +296,13 @@ const Sale = extern struct {
 // A proposed dispatch is committed only after financing succeeds.
 const invoice_width = 16;
 fn sale(s: Sale) [invoice_width]f64 {
+    var threshold: f64 = undefined;
+    return priceSale(s, &threshold);
+}
+// Credit above the full physical invoice cannot alter either the payment
+// or the remainder. A negative threshold requires the exact live terms.
+fn priceSale(s: Sale, threshold: *f64) [invoice_width]f64 {
+    threshold.* = 0;
     var result: [invoice_width]f64 = @splat(0);
     const terms = s.contract != 0;
     if (s.closed == 0) {
@@ -328,6 +335,7 @@ fn sale(s: Sale) [invoice_width]f64 {
     }
     if (!(volume > 0)) return result;
     const full = volume * s.unit;
+    if (s.merchants <= full) threshold.* = if (s.approved > full) full else -1;
     const cash = if (s.merchants > full) s.merchants else s.approved;
     const ordinary = @max(0, @min(cash, if (terms) std.math.inf(f64) else s.budget));
     const extra = @max(0, @min(s.external, full - cash));
@@ -399,6 +407,12 @@ test "settlement asks for credit only after reserve and handling limits, then pr
     x.approved = 10;
     try std.testing.expectEqual(@as(usize, invoice_width), settle(data, &out));
     try std.testing.expectEqual([invoice_width]f64{ 1, 4, 8, 8, 91, 6, 5, 0, 8, 4, 1, 5, 2, 6, 5, 0 }, out);
+    var threshold: f64 = undefined;
+    _ = priceSale(x, &threshold);
+    try std.testing.expectEqual(@as(f64, -1), threshold);
+    x.approved = 11;
+    _ = priceSale(x, &threshold);
+    try std.testing.expectEqual(@as(f64, 10), threshold);
     x.closed = 1;
     x.used = 2;
     x.bid = 9;
@@ -414,9 +428,134 @@ pub fn rankLedger(data: []f64) bool {
     const n = data.len / 5;
     return rank(data[n..], data[0..n]) == n;
 }
-pub fn salesLedger(data: []f64) bool {
-    const record = @sizeOf(Sale) / 8 + invoice_width;
-    if (data.len % record != 0) return false;
-    const n = data.len / record * invoice_width;
-    return settle(data[n..], data[0..n]) == n;
+// Walk the physical lots in dispatch order. A later lot may share either
+// endpoint or just the protected stock of one of the two regions. The host
+// verifies the predicted state before posting each invoice, as financing
+// and inventory release can also change outside this ledger.
+const Lot = extern struct {
+    s: Sale,
+    seller: f64,
+    buyer: f64,
+    region: f64,
+    destination: f64,
+    price: f64,
+    duty: f64,
+    protect: f64,
+    held: f64,
+    reserve: f64,
+    threshold: f64,
+};
+fn position(v: f64, end: usize) ?usize {
+    return if (v >= 0 and v < @as(f64, @floatFromInt(end)) and v == @floor(v)) @intFromFloat(v) else null;
+}
+pub fn clearSales(data: []f64) bool {
+    if (data.len == 0) return false;
+    const n = position(data[0], data.len) orelse return false;
+    const rows = data[1 + n ..];
+    const stride = @sizeOf(Lot) / 8 + invoice_width;
+    if (rows.len % stride != 0) return false;
+    const stocks = data[1..][0..n];
+    const split = rows.len / stride * invoice_width;
+    const invoices: [][invoice_width]f64 = @ptrCast(rows[0..split]);
+    const lots: []Lot = @ptrCast(rows[split..]);
+    for (lots, 0..) |*lot, j| {
+        const s = &lot.s;
+        const from = position(lot.region, n) orelse return false;
+        const to = position(lot.destination, n) orelse return false;
+        if (lot.seller != -1) {
+            const k = position(lot.seller, j) orelse return false;
+            const prev = invoices[k];
+            s.supply = prev[5];
+            s.sent = prev[8];
+            if (s.policy > 0 and std.math.isFinite(s.policy)) s.policy = @max(0, s.policy - lots[k].seller);
+        }
+        if (lot.buyer != -1) {
+            const k = position(lot.buyer, j) orelse return false;
+            const prev = invoices[k];
+            const a = lots[k];
+            s.order = prev[6];
+            if (!std.math.isInf(s.budget)) s.budget = prev[7];
+            s.capacity = prev[9];
+            s.merchants = a.buyer;
+            lot.held = a.held;
+            if (std.math.isFinite(lot.reserve)) s.room = lot.reserve - lot.held;
+            if (s.merchants > @min(s.supply, s.order) * s.unit) {
+                s.approved = 0;
+                s.external = 0;
+            }
+        }
+        if (lot.protect != 0) s.inventory = stocks[from];
+        var result = priceSale(s.*, &lot.threshold);
+        for (result) |v| if (!std.math.isFinite(v)) return false;
+        lot.seller = if (lot.seller == -1) 0 else lots[@intFromFloat(lot.seller)].seller;
+        lot.buyer = s.merchants;
+        if (result[0] == 1) {
+            const amount = result[1];
+            const immediate = s.days <= 30;
+            if (immediate) lot.held += amount;
+            const value = amount * lot.price;
+            const debit = if (immediate) value + value * lot.duty else result[3];
+            lot.buyer = @max(s.merchants, result[3]) - debit;
+            if (s.contract == 0) {
+                stocks[from] -= amount;
+                if (immediate) stocks[to] += amount;
+            }
+            lot.seller += amount;
+        } else {
+            result[5] = s.supply;
+            result[6] = s.order;
+            result[7] = if (std.math.isInf(s.budget)) -1 else s.budget;
+            result[8] = s.sent;
+            result[9] = s.capacity;
+        }
+        invoices[j] = result;
+    }
+    return true;
+}
+
+test "settle shared seller, buyer and pooled inventory sequentially, including a rejected lot" {
+    var data: [3 + 67 * 4]f64 = @splat(0);
+    data[0..3].* = .{ 2, 13, 0 };
+    const lots: []Lot = @ptrCast(data[3 + 16 * 4 ..]);
+    for (lots) |*lot| {
+        lot.s.supply = 8;
+        lot.s.order = 7;
+        lot.s.budget = 100;
+        lot.s.merchants = 80;
+        lot.s.eligible = 1;
+        lot.s.contract_limit = 100;
+        lot.s.pooled = 1;
+        lot.s.need = 4;
+        lot.s.policy = 100;
+        lot.s.capacity = 10;
+        lot.s.sent = 12;
+        lot.s.mass = 1;
+        lot.s.room = 100;
+        lot.reserve = 100;
+        lot.s.export_limit = 100;
+        lot.s.unit = 2;
+        lot.s.days = 10;
+        lot.s.day = 90;
+        lot.price = 1.6;
+        lot.duty = 0.25;
+        lot.protect = 1;
+        lot.destination = 1;
+        lot.seller = -1;
+        lot.buyer = -1;
+    }
+    lots[1].seller = 0;
+    lots[1].s.export_limit = 0;
+    lots[2].seller = 1;
+    lots[3].buyer = 2;
+    try std.testing.expect(clearSales(&data));
+    const result: [][16]f64 = @ptrCast(data[3..][0 .. 16 * 4]);
+    try std.testing.expectEqual(@as(f64, 7), result[0][1]);
+    try std.testing.expectEqual(@as(f64, 0), result[1][0]);
+    try std.testing.expectEqual(@as(f64, 1), result[2][1]);
+    try std.testing.expectEqual(@as(f64, 1), result[3][1]);
+    try std.testing.expectEqual(@as(f64, 78), lots[3].s.merchants);
+    try std.testing.expectEqual(@as(f64, 98), lots[3].s.budget);
+    try std.testing.expectEqual([2]f64{ 4, 9 }, data[1..3].*);
+    lots[0].seller = 0;
+    try std.testing.expect(!clearSales(&data));
 }

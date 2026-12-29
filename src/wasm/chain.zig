@@ -133,3 +133,83 @@ test "chain linking deducts purchases and leaves a zero year alone" {
     try std.testing.expectEqual(@as(f64, 2), out[92]);
     try std.testing.expectEqual(@as(f64, 0.5), out[5]);
 }
+
+// Reuse the same cumulative Book for all sites, including the population
+// denominator of sites that have not opened a plant yet.
+const Total = extern struct { amounts: [7]f64, residents: f64, cpi: f64, observed: f64 };
+const ClosingSite = extern struct {
+    country: f64,
+    body: f64,
+    residents: f64,
+    base: f64,
+    quality: [10]f64,
+    expenses: [3]f64,
+    imputed: f64,
+    site: Site,
+};
+pub fn monthly(data: []f64) bool {
+    if (data.len < 297 or !valid(data[296], 1 + (data.len - 297) / 10)) return false;
+    const p: *const Row = @ptrCast(data.ptr);
+    const book: *Book = @ptrCast(&data[92]);
+    const n: usize = @intFromFloat(data[296]);
+    const totals: []Total = @ptrCast(data[297..][0 .. 10 * n]);
+    const rest = data[297 + 10 * n ..];
+    if (rest.len % (@sizeOf(ClosingSite) / 8) != 0) return false;
+    const sites: []ClosingSite = @ptrCast(rest);
+    @memset(data[297..][0 .. 10 * n], 0);
+    for (data[276..286]) |k| if (!valid(k, 40)) return false;
+    for (sites) |s| {
+        if (!valid(s.country, n) or !valid(s.body, n)) return false;
+        totals[@intFromFloat(s.country)].residents += s.residents;
+        totals[@intFromFloat(s.body)].residents += s.residents;
+    }
+    for (sites) |*s| {
+        if (s.base < 0) continue;
+        const site = &s.site;
+        var cost: f64 = 0;
+        for (data[276..286], data[286..296], s.quality) |k, q, quality| cost += site.price[@intFromFloat(k)] * q / quality;
+        site.index = if (s.base > 0 and cost > 0 and std.math.isFinite(cost)) cost * 100 / s.base else 100;
+        for ([_]usize{ 4, 3, 7 }, s.expenses) |k, expense| {
+            const m = site.services[k];
+            site.service_output += m.sales + m.income - (if (std.math.isNan(expense)) m.remote_in * m.price else expense);
+        }
+        site.inputs = site.services[4].bought + site.services[7].bought + site.services[3].bought;
+        site.rent += s.imputed;
+        const amount = post(book, p, site);
+        site.made[0..7].* = amount;
+        for ([_]f64{ s.country, s.body }) |id| {
+            const t = &totals[@intFromFloat(id)];
+            for (&t.amounts, amount) |*a, v| a.* += v;
+            if (s.residents != 0 and t.residents != 0) {
+                t.cpi += site.index * (s.residents / t.residents);
+                t.observed = 1;
+            }
+        }
+    }
+    for (data[92..276]) |v| if (!std.math.isFinite(v)) return false;
+    for (data[297..][0 .. 10 * n]) |v| if (!std.math.isFinite(v)) return false;
+    return true;
+}
+fn valid(v: f64, n: usize) bool {
+    return v >= 0 and v < @as(f64, @floatFromInt(n)) and @floor(v) == v;
+}
+test "monthly CPI includes residents without a producing plant in the denominator" {
+    var data: [981]f64 = @splat(0);
+    data[296] = 2;
+    data[286] = 2;
+    const s: []ClosingSite = @ptrCast(data[317..]);
+    s[0].body = 1;
+    s[0].residents = 2;
+    s[0].base = 1;
+    s[0].quality = @splat(1);
+    s[0].site.price[0] = 1;
+    s[0].site.made[0] = 3;
+    s[1].body = 1;
+    s[1].residents = 2;
+    s[1].base = -1;
+    try std.testing.expect(monthly(&data));
+    try std.testing.expectEqual(100, data[305]);
+    try std.testing.expectEqual(100, data[315]);
+    try std.testing.expectEqual(3 * annual, data[303]);
+    try std.testing.expect(!monthly(data[0..980]));
+}

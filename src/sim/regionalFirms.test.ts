@@ -248,3 +248,44 @@ it('retains each port’s delivered sales and landed inventory without taxing a 
     corporateTax(joint.profit),
   )
 })
+
+it('matches Wasm district pooling and branch payroll with unpaid wages', async ({
+  onTestFinished,
+}) => {
+  const { testEngine } = await import('../test/wasm')
+  const { setEngine } = await import('../wasm/engine')
+  const reference = pair(),
+    actual = pair()
+  function close(s: ReturnType<typeof pair>) {
+    s.aShop.reserves = 1
+    s.aShop.workers = 0
+    s.bShop.payroll = 100
+    s.bShop.workers = 2
+    s.bShop.strike = 0.1
+    s.market.labor = {
+      employed: 2,
+      force: 4,
+      unemployed: 2,
+      unemployment: 0.5,
+      reference: 1,
+      automation: 1,
+      payroll: 100,
+      incomeTax: 20,
+    }
+    s.market.plant!.made[15] = 100
+    s.open()
+    s.review()
+  }
+  close(reference)
+  const e = testEngine()
+  setEngine(e)
+  onTestFinished(() => setEngine(undefined))
+  close(actual)
+  expect(e.world!.counts[124]).toBe(1)
+  expect(e.world!.counts[125]).toBe(1)
+  expect(actual.market.businesses).toEqual(reference.market.businesses)
+  expect(actual.aShop).toEqual(reference.aShop)
+  expect(actual.bShop).toEqual(reference.bShop)
+  expect(actual.a.subsidy).toBe(reference.a.subsidy)
+  expect(actual.b.subsidy).toBe(reference.b.subsidy)
+})

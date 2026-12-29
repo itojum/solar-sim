@@ -490,3 +490,71 @@ it('places one electronics pilot with separate suppliers for copper and resin', 
     ),
   ).toBe(true)
 })
+
+it('batches pilot bids across suppliers and carries the dispatched parcels into the next manifest in Wasm', async ({
+  onTestFinished,
+}) => {
+  const { testEngine } = await import('../test/wasm')
+  const { setEngine } = await import('../wasm/engine')
+  // 軌道計算の丸め差が燃料費にも伝わる。整数や識別子は厳密に比較する。
+  function reference(value: unknown): unknown {
+    if (
+      typeof value === 'number' &&
+      Number.isFinite(value) &&
+      !Number.isInteger(value)
+    )
+      return expect.closeTo(value, 10)
+    if (Array.isArray(value)) return value.map(reference)
+    if (ArrayBuffer.isView(value)) return value
+    if (value && typeof value === 'object')
+      return Object.fromEntries(
+        Object.entries(value).map(([key, v]) => [key, reference(v)]),
+      )
+    return value
+  }
+  const { w, a, b, p, q, order } = setup(true)
+  const other = w.bases.b2
+  delete other.blockade
+  other.merchants = 1e12
+  w.relations[relationKey(other.ownerId, b.ownerId)] = 90
+  order(9)
+  order(18)
+  order(34)
+  other.plant = structuredClone(p)
+  other.plant.stock[9] = 640
+  p.stock[18] = 640
+  b.facilities[5] = { type: '造船所', level: 10 }
+  b.industry = 1000
+  q.dockWait = { 34: w.day - 60 }
+  q.price[9] = q.price[18] = 200
+  q.pilotOrder = {
+    product: 24,
+    inputs: [
+      [9, 20],
+      [18, 10],
+    ],
+    margin: 100,
+  }
+  const expected = structuredClone(w)
+  commerce(expected)
+  const e = testEngine()
+  setEngine(e)
+  onTestFinished(() => setEngine(undefined))
+  commerce(w)
+  for (const rule of [127, 128, 129, 131]) expect(e.world!.counts[rule]).toBe(1)
+  expect(q.pilotOrder.status).toBe('ordered')
+  expect(w.ships).toEqual(reference(expected.ships))
+  expect(b.plant).toEqual(reference(expected.bases[b.id].plant))
+  const manifests = e.world!.counts[126]
+  setEngine(undefined)
+  expected.day += 30
+  commerce(expected)
+  setEngine(e)
+  w.day += 30
+  commerce(w)
+  expect(e.world!.counts[126]).toBe(manifests + 1)
+  expect(w.ships).toEqual(reference(expected.ships))
+  expect(w.agreements).toEqual(reference(expected.agreements))
+  expect(a.plant).toEqual(reference(expected.bases[a.id].plant))
+  expect(b.plant).toEqual(reference(expected.bases[b.id].plant))
+})

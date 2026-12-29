@@ -201,3 +201,38 @@ it('uses local ore work for each mine and balances shared inputs', () => {
   expect(a.plant!.digging[9]).toBe(1)
   expect(b.plant!.digging[9]).toBe(2)
 })
+
+it('matches Wasm district distribution of physical lots, basic stores and pilot orders', async ({
+  onTestFinished,
+}) => {
+  const { testEngine } = await import('../test/wasm')
+  const { setEngine } = await import('../wasm/engine')
+  const w = coldWorld(2026)
+  const d = openDistrict(surfaceStores(w, 'f0', 'earth'))
+  const p = d.market.plant!
+  p.stock[0] *= 0.1
+  p.unpaid![31] = 123
+  p.inputLots = [1, 2, 3, 15, 2, 7, 15, 7, 9]
+  p.made[15] = p.stock[15] = 24
+  p.plan = p.available = p.forecast = p.made.slice()
+  p.salePrice = p.price.slice()
+  d.capacity[15] = 1
+  d.output[0][15] = 0.2
+  d.output[1][15] = 0.8
+  p.pilotOrder = { product: 18, margin: 12, inputs: [[7, 4]] }
+  const reference = structuredClone(d)
+  distributeProduction(reference)
+  const e = testEngine()
+  setEngine(e)
+  onTestFinished(() => setEngine(undefined))
+  // Reusing scratch rows must never leak into a short unpaid demand row.
+  e.world!.ledger(122, 560, (rows) => rows.fill(1))
+  distributeProduction(d)
+  expect(e.world!.counts[123]).toBe(1)
+  expect(d.sites.map((b) => b.plant)).toEqual(
+    reference.sites.map((b) => b.plant),
+  )
+  expect(d.sites.map((b) => b.stock)).toEqual(
+    reference.sites.map((b) => b.stock),
+  )
+})

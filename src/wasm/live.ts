@@ -40,7 +40,7 @@ export function liveWorld(
       output = new Float64Array(memory.buffer, api.ruleOutput(), 4096)
     }
   }
-  const counts = new Uint32Array(114)
+  const counts = new Uint32Array(142)
   // The production range is reserved first. This scratch space may grow after
   // closing, so callers must consume their results before the next ledger.
   let start = memory.buffer.byteLength
@@ -100,8 +100,15 @@ export function liveWorld(
   return {
     run,
     ledger,
-    reserveProduction(end: number) {
-      start = Math.max(start, end)
+    reserveProduction(end: number, scratchWords = 0) {
+      const next = Math.max(start, end)
+      const needed = next + portfolioBytes + 8 * scratchWords
+      if (needed >= 2 ** 32)
+        throw new RangeError('月次生産の作業領域がwasm32の上限を超えました')
+      start = next
+      // Reserve before constructing production views. Growing the memory
+      // while posting one district would detach every remaining market.
+      return needed
     },
     purchaseLimit(port: object, args: number[]) {
       const prior = limits.get(port)

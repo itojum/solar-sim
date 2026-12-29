@@ -1,3 +1,5 @@
+import { engine } from '../wasm/engine'
+import { poolFirms, postFirms } from './regionalFirmWasm'
 import { invalidateWorkplaces, workplaces as listWorkplaces } from './workplaces'
 import { splitPayroll, alignCash } from './goodsPayroll'
 import { isContractor } from './contractWork'
@@ -212,7 +214,11 @@ function refreshBranches(register: Register, sites: Base[]) {
   return i === order.length
 }
 
-export function prepareRegionalFirms(market: Base, sites: Base[]) {
+export function prepareRegionalFirms(
+  market: Base,
+  sites: Base[],
+  includeLabor = false,
+) {
   let register = branchRegister(market)
   if (!register || !refreshBranches(register, sites)) {
     register = registerBranches(sites)
@@ -220,11 +226,18 @@ export function prepareRegionalFirms(market: Base, sites: Base[]) {
   }
   const { books, order, byName, estates } = register
   invalidateWorkplaces(books)
-  for (const name of order) {
+  if (engine?.world)
+    poolFirms(engine.world, market, sites, register, includeLabor)
+  else for (const name of order) {
     const list = byName[name]
     books[name] = list ? combine(list) : layOutBusiness(estates[name])
   }
   market.businesses = books
+}
+
+function localOnly(name: string) {
+  return isContractor(name) || name === 'オフィス' || name === '商社' ||
+    isService(name) || name === '大学' || name === '研究所'
 }
 
 function postBranches(name: string, pooled: Business, sites: Branch[]) {
@@ -367,18 +380,13 @@ export function reviewRegionalFirms(
       market.recoveryDividends = undefined
     }
     payFunds(w, market)
-    for (const name of names) {
+    if (engine?.world && byName)
+      postFirms(engine.world, market, sites, names, byName, localOnly)
+    else for (const name of names) {
       const branches = byName?.[name]
       const x = market.businesses?.[name]
       if (!branches || !x) continue
-      if (
-        isContractor(name) ||
-        name === 'オフィス' ||
-        name === '商社' ||
-        isService(name) ||
-        name === '大学' ||
-        name === '研究所'
-      ) {
+      if (localOnly(name)) {
         // Local investors may have participated in a buyout.
         let previous = 0
         for (const { shop } of branches) previous += shop.reserves

@@ -1,3 +1,10 @@
+import {
+  prepareRepayments,
+  clearBanks,
+  subscribeFunds,
+  rankSites,
+  rankBids,
+} from './creditWasm'
 import { engine as wasm } from '../wasm/engine'
 import { farmTrial } from './farmTrial'
 import { shipIds } from './shipIds'
@@ -298,7 +305,7 @@ function refinance(f: Faction) {
 // Contributions are net of each household's liquid emergency buffer.
 type Member = { g: Household; site: string; free: number }
 type Saver = { site: string; index: number; free: number; members: Member[] }
-type Savers = { entries: Member[]; funds: Saver[]; total: number }
+export type Savers = { entries: Member[]; funds: Saver[]; total: number }
 
 // Residents bid once per regional income group. Deposits, mortgages and
 // bank units belong to real households. Never pledge another city's buffer.
@@ -309,10 +316,9 @@ function regionalSavings(sites: Base[], pool: Savers) {
     if (!groups || !b.population) continue
     for (let index = 0; index < groups.length; index++) {
       const g = groups[index]
-      const free = Math.max(
-        0,
-        g.savings - Math.max(2 * g.spent, g.reserveTarget ?? 0),
-      )
+      const free = wasm?.world
+        ? 0
+        : Math.max(0, g.savings - Math.max(2 * g.spent, g.reserveTarget ?? 0))
       const member = { g, site: b.id, free }
       const fund = (strata[index] ??= {
         site: b.id,
@@ -368,7 +374,7 @@ function payParticipants(w: World, owner: Faction, loan: Loan, amount: number) {
 
 // Subscription eligibility follows residence, but funds already purchased
 // still belong to migrants, including passengers between ports.
-type Holder = Pick<Household, 'savings' | 'fundUnits' | 'capitalIncome'>
+export type Holder = Pick<Household, 'savings' | 'fundUnits' | 'capitalIncome'>
 function paySubscriptions(
   w: World,
   active: Faction[],
@@ -403,7 +409,9 @@ function paySubscriptions(
       aboard.push({ holder, purse: s.savings, group: i })
     }
   }
-  for (const f of active) subscriptions(f, savers[f.id], holders[f.id] ?? [])
+  if (wasm?.world) subscribeFunds(wasm.world, active, savers, holders)
+  else
+    for (const f of active) subscriptions(f, savers[f.id], holders[f.id] ?? [])
   for (const { holder, purse, group } of aboard) purse[group] += holder.savings
 }
 
@@ -453,30 +461,6 @@ function subscriptions(f: Faction, savers: Savers, holders: Holder[]) {
 function repayHomes(b: Base | undefined, l: Loan, bank: Bank) {
   const groups = b?.status === 'abandoned' ? undefined : b?.households?.groups
   if (!groups) return false
-  if (wasm?.world && groups.length === 4) {
-    const r = wasm.world.run(
-      2,
-      [
-        l.balance,
-        l.rate,
-        l.principal,
-        l.missed,
-        bank.cash,
-        ...groups.flatMap((g) => [g.savings, g.spent, g.capitalIncome ?? 0]),
-      ],
-      12,
-    )
-    if (groups.some((g) => g.savings > 2 * g.spent) && l.balance > 0) {
-      for (const [i, g] of groups.entries()) {
-        g.savings = r[4 + 2 * i]
-        g.capitalIncome = r[5 + 2 * i]
-      }
-    }
-    l.balance = r[0]
-    l.missed = r[1]
-    bank.cash = r[2]
-    return !!r[3]
-  }
   let free = 0
   for (const g of groups) free += Math.max(0, g.savings - 2 * g.spent)
   const interest = l.balance * l.rate * quarter
@@ -501,45 +485,6 @@ function repayHomes(b: Base | undefined, l: Loan, bank: Bank) {
 // nor a refinance transfers new cash or recognizes future profits as assets.
 function serviceFirm(x: Business, l: Loan, bank: Bank) {
   const term = l.term ?? (l.bridge ? 4 : 16)
-  if (wasm?.world) {
-    const r = wasm.world.run(
-      1,
-      [
-        x.reserves,
-        l.balance,
-        l.rate,
-        l.principal,
-        term,
-        l.missed,
-        l.overdue ?? -1,
-        +!!l.graceUsed,
-        +!!l.refinanced,
-        x.payroll ?? 0,
-        x.disbursed ?? 0,
-        x.customerFunds ?? 0,
-        x.merchantDue ?? 0,
-        +!!x.arrears,
-        x.capacity ?? 0,
-        x.profit,
-        x.earningsTrend ?? x.profit,
-        +!!x.badDebt,
-        bank.cash,
-      ],
-      10,
-    )
-    x.reserves = r[0]
-    bank.cash = r[8]
-    l.balance = r[1]
-    l.overdue = r[5]
-    l.missed = r[4]
-    if (r[6]) l.graceUsed = true
-    if (r[7] && !l.refinanced) {
-      l.principal = r[2]
-      l.term = r[3]
-      l.refinanced = true
-    }
-    return r[9]
-  }
   const interest = l.balance * l.rate * quarter
   const instalment = l.principal / term
   const overdue = l.overdue ?? instalment * l.missed
@@ -723,7 +668,12 @@ function serviceCompany(w: World, bank: Bank, l: Loan) {
   c.debt = l.balance
   c.overdue = l.overdue
 }
-function service(w: World, f: Faction, plan: ReturnType<typeof paymentPlan>) {
+function service(
+  w: World,
+  f: Faction,
+  plan: ReturnType<typeof paymentPlan>,
+  payments?: ReturnType<typeof prepareRepayments>,
+) {
   const bank = f.bank!
   const capital = bank.equity
   let count = 0
@@ -733,8 +683,9 @@ function service(w: World, f: Faction, plan: ReturnType<typeof paymentPlan>) {
       x = b?.businesses?.[l.name]
     l.age++
     if (l.operator || l.branch || l.company) {
-      if (l.operator) serviceOperator(w, bank, l)
-      else if (l.branch) collectBranch(w, bank, l, quarter)
+      if (l.operator) serviceOperator(w, bank, l, payments)
+      else if (l.branch) collectBranch(w, bank, l, quarter, payments)
+      else if (payments) payments.company(l, bank)
       else serviceCompany(w, bank, l)
       if (l.balance > 0) {
         bank.loans += l.balance
@@ -743,30 +694,33 @@ function service(w: World, f: Faction, plan: ReturnType<typeof paymentPlan>) {
       continue
     }
     if (l.merchant !== undefined) {
-      let protectedBalance = l.merchant
-      if (l.imports) {
-        let keep = 0
-        for (const draw of l.imports) {
-          if (draw.due <= w.day) draw.late = true
-          if (w.day >= draw.due + 270 || !b || b.status === 'abandoned') {
-            if (b) b.merchantCredit = undefined
-            bank.writeOff += draw.amount
-            l.balance -= draw.amount
-          } else {
-            protectedBalance += draw.amount
-            l.imports[keep++] = draw
+      if (payments) payments.merchant(l, bank)
+      else {
+        let protectedBalance = l.merchant
+        if (l.imports) {
+          let keep = 0
+          for (const draw of l.imports) {
+            if (draw.due <= w.day) draw.late = true
+            if (w.day >= draw.due + 270 || !b || b.status === 'abandoned') {
+              if (b) b.merchantCredit = undefined
+              bank.writeOff += draw.amount
+              l.balance -= draw.amount
+            } else {
+              protectedBalance += draw.amount
+              l.imports[keep++] = draw
+            }
           }
+          l.imports.length = keep
         }
-        l.imports.length = keep
+        if (l.balance - protectedBalance > 1e-8) {
+          if (++l.missed >= 4 || !b || b.status === 'abandoned') {
+            if (b) b.merchantCredit = undefined
+            bank.writeOff += l.balance - protectedBalance
+            l.balance = protectedBalance
+            l.missed = 0
+          }
+        } else l.missed = 0
       }
-      if (l.balance - protectedBalance > 1e-8) {
-        if (++l.missed >= 4 || !b || b.status === 'abandoned') {
-          if (b) b.merchantCredit = undefined
-          bank.writeOff += l.balance - protectedBalance
-          l.balance = protectedBalance
-          l.missed = 0
-        }
-      } else l.missed = 0
       if (l.balance > 0) {
         bank.loans += l.balance
         bank.book[count++] = l
@@ -774,7 +728,7 @@ function service(w: World, f: Faction, plan: ReturnType<typeof paymentPlan>) {
       continue
     }
     if (l.home) {
-      if (!repayHomes(b, l, bank)) {
+      if (!(payments ? payments.mortgage(l, bank) : repayHomes(b, l, bank))) {
         const sale = auctionHomes(b, l.balance)
         bank.cash += sale
         bank.writeOff += l.balance - sale
@@ -785,7 +739,7 @@ function service(w: World, f: Faction, plan: ReturnType<typeof paymentPlan>) {
       continue
     }
     if (l.cargo) {
-      if (!collectCargo(b, x, l, bank, b && plan.get(b))) {
+      if (!collectCargo(b, x, l, bank, b && plan.get(b), payments)) {
         bank.writeOff += l.balance
         audit?.settle(l, l.balance, true)
       } else if (l.balance > 1e-9) {
@@ -808,7 +762,9 @@ function service(w: World, f: Faction, plan: ReturnType<typeof paymentPlan>) {
       bank.writeOff += l.balance
       continue
     }
-    const surplus = serviceFirm(x, l, bank)
+    const surplus = payments
+      ? payments.firm(x, l, bank)
+      : serviceFirm(x, l, bank)
     if (l.missed >= 4) {
       bank.writeOff += l.balance
       if (l.pit && x.pit) {
@@ -872,6 +828,7 @@ function service(w: World, f: Faction, plan: ReturnType<typeof paymentPlan>) {
     if (l.balance > 0 || l.stake > 0) bank.book[count++] = l
   }
   bank.book.length = count
+  if (payments) return
   const assets = bank.cash + bank.loans
   // Loss waterfall: shareholder equity first, then institutions, then
   // uninsured deposits.
@@ -887,6 +844,16 @@ function service(w: World, f: Faction, plan: ReturnType<typeof paymentPlan>) {
     assets > 0 ? Math.max(0, 1 - bank.equity / (assets * 0.1)) : 0
   bank.stress = clamp(bank.stress * 0.78 + losses + distressed * 0.22, 1)
   const crisis = bank.stress > (bank.crisis ? 0.22 : 0.6)
+  transition(w, f, crisis)
+  refinance(f)
+  bank.rate = clamp(
+    (f.budget?.finance?.rate ?? 0.02) + 0.024 + bank.stress * 0.15,
+    0.3,
+    0.015,
+  )
+}
+function transition(w: World, f: Faction, crisis: boolean) {
+  const bank = f.bank!
   if (crisis !== bank.crisis && !f.mergedInto)
     record(
       w,
@@ -898,12 +865,6 @@ function service(w: World, f: Faction, plan: ReturnType<typeof paymentPlan>) {
       [f.id],
     )
   bank.crisis = crisis
-  refinance(f)
-  bank.rate = clamp(
-    (f.budget?.finance?.rate ?? 0.02) + 0.024 + bank.stress * 0.15,
-    0.3,
-    0.015,
-  )
 }
 function successor(w: World, id: string) {
   let f = w.factions[id]
@@ -1234,7 +1195,7 @@ function proposal(w: World, b: Base, funded: Set<string>) {
   return { b, f, target, amount, shortfall, funded, yieldRate }
 }
 
-type Proposal = NonNullable<ReturnType<typeof proposal>>
+export type Proposal = NonNullable<ReturnType<typeof proposal>>
 
 function commitExpansion(w: World, project: Proposal, sponsor?: Saver) {
   const { b, f, target, amount, shortfall, funded } = project
@@ -2034,17 +1995,22 @@ function collectCargo(
   l: Loan,
   bank: Bank,
   port: Map<number, Payment> | undefined,
+  payments?: ReturnType<typeof prepareRepayments>,
 ) {
   if (!b || !x || b.status === 'abandoned') return false
   // The bank waits for the cargoes of a closed firm.
   if (x.state === '閉鎖' && !hasCargo(b, factoryItems(l.name))) return false
-  const interest = l.balance * l.rate * quarter
-  const paid = Math.min(Math.max(0, x.reserves), interest)
-  x.reserves -= paid
-  bank.cash += paid
+  let short
+  if (payments) short = payments.cargo(l, x, bank)
+  else {
+    const interest = l.balance * l.rate * quarter
+    const paid = Math.min(Math.max(0, x.reserves), interest)
+    x.reserves -= paid
+    bank.cash += paid
+    short = paid + 1e-9 < interest
+  }
   // A lower forecast reduces unused credit. It is not a missed payment.
   // Allow an invoice still covered by goods to settle on arrival.
-  const short = paid + 1e-9 < interest
   l.missed =
     short && l.balance > collateral(b, l.name, bank.rate, port).limit + 1e-9
       ? l.missed + 1
@@ -2088,10 +2054,13 @@ export function creditMonth(w: World) {
   }
   const plan = paymentPlan(w)
   const savers: Record<string, Savers> = {}
+  const live = wasm?.world
+  const repayments = live && prepareRepayments(live, w, active)
   for (const f of active) {
-    service(w, f, plan)
+    service(w, f, plan, repayments)
     savers[f.id] = { total: 0, entries: [], funds: [] }
   }
+  if (live) clearBanks(live, active, (f, crisis) => transition(w, f, crisis))
   for (const b of baseIndex(w).all) {
     if (b.merchantCredit) {
       if (
@@ -2131,6 +2100,10 @@ export function creditMonth(w: World) {
     const borrowed = buildHomes(b, owner, homeCredit(b, owner))
     if (borrowed) borrowForHomes(b, owner, borrowed)
     if (b.unmanned || !b.population || !b.plant || b.blockade) continue
+    if (live) {
+      sites.push({ b, rank: 0, funded, done: false })
+      continue
+    }
     let profit = 0,
       revenue = 0
     for (const { shop: x } of workplaces(b.businesses)) {
@@ -2145,21 +2118,23 @@ export function creditMonth(w: World) {
       b.damage
     sites.push({ b, rank, funded, done: false })
   }
-  sites.sort((a, b) => b.rank - a.rank)
+  if (live) rankSites(live, sites, savers)
+  else sites.sort((a, b) => b.rank - a.rank)
   // A single quarterly envelope, after bank subscriptions and emergency savings.
-  for (const pool of Object.values(savers))
-    for (const fund of pool.funds)
-      for (const entry of fund.members) {
-        const g = entry.g
-        entry.free = Math.max(
-          0,
-          Math.min(
-            0.01 * g.savings,
-            g.savings - Math.max(2 * g.spent, g.reserveTarget ?? 0),
-          ),
-        )
-        fund.free += entry.free
-      }
+  if (!live)
+    for (const pool of Object.values(savers))
+      for (const fund of pool.funds)
+        for (const entry of fund.members) {
+          const g = entry.g
+          entry.free = Math.max(
+            0,
+            Math.min(
+              0.01 * g.savings,
+              g.savings - Math.max(2 * g.spent, g.reserveTarget ?? 0),
+            ),
+          )
+          fund.free += entry.free
+        }
   for (let round = 0; round < 4; round++) {
     const projects = []
     for (const site of sites) {
@@ -2188,6 +2163,7 @@ function investmentBids(
   projects: Proposal[],
   savers: Record<string, Savers>,
 ) {
+  if (wasm?.world) return rankBids(wasm.world, w, projects, savers)
   const bids = []
   for (const project of projects) {
     const { b, f, amount, yieldRate } = project

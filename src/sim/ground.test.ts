@@ -785,7 +785,7 @@ it('clears real ground lots in Wasm with the same quotes, bookings and arrival b
   setEngine(e)
   try {
     const result = run(structuredClone(w))
-    for (const rule of [22, 62, 64, 65]) expect(e.world!.counts[rule]).toBeGreaterThan(0)
+    for (const rule of [22, 62, 64, 141]) expect(e.world!.counts[rule]).toBeGreaterThan(0)
     expect(result).toEqual(expected)
   } finally {
     setEngine(undefined)
@@ -887,4 +887,35 @@ it('keeps the negative item budget when a contract spends another product’s ca
   expect(local.plant!.stock[item]).toBeCloseTo(20)
   expect(w.ground).toEqual(expected.ground)
   expect(w.unposted).toEqual(expected.unposted)
+})
+
+it('rechecks a rejected fixed price after an earlier delivery changes the buyer grade', async ({
+  onTestFinished,
+}) => {
+  const { testEngine } = await import('../test/wasm')
+  const { setEngine } = await import('../wasm/engine')
+  const { w, source, local, foreign } = setup()
+  local.plant!.stock[item] = 100
+  local.plant!.price[item] = 60
+  local.plant!.used[item] = local.plant!.inputs[item] = 0
+  for (const b of [source, local, foreign])
+    b.plant!.quality = products.map(() => 1)
+  source.plant!.quality![item] = 1.1
+  foreign.plant!.quality![item] = 1.5
+  placeOrder(w, source, foreign, item, 30, 75)
+  // At grade 1.5 the buyer rejects 130. The first lot lowers its grade
+  // to 1.1, so the second contract must be admitted in the same round.
+  const second = placeOrder(w, local, foreign, item, 40, 130)!
+  w.day += 30
+  const reference = structuredClone(w)
+  clear(reference)
+  const e = testEngine()
+  setEngine(e)
+  onTestFinished(() => setEngine(undefined))
+  clear(w)
+  expect(e.world!.counts[141]).toBeGreaterThan(0)
+  expect(second.delivered).toBe(80)
+  expect(w.agreements).toEqual(reference.agreements)
+  expect(w.ground).toEqual(reference.ground)
+  expect(w.unposted).toEqual(reference.unposted)
 })

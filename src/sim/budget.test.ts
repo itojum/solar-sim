@@ -184,12 +184,22 @@ it('matches Zig appropriations, payroll and procurement after the bond auction',
   setEngine(e)
   onTestFinished(() => setEngine(undefined))
   closeBudget(w)
-  expect(e.world!.counts[35]).toBeGreaterThan(0)
-  expect(e.world!.counts[36]).toBe(e.world!.counts[35])
-  for (const f of Object.values(w.factions))
+  expect(e.world!.counts[114]).toBe(1)
+  expect(e.world!.counts[115]).toBe(1)
+  for (const code of [35, 36, 39, 40, 41]) expect(e.world!.counts[code]).toBe(0)
+  for (const f of Object.values(w.factions)) {
     expect(f.budget).toEqual(ref.factions[f.id].budget)
+    expect(f.insurance).toEqual(ref.factions[f.id].insurance)
+    expect(f.priceTerms).toEqual(ref.factions[f.id].priceTerms)
+  }
+  expect(w.chronicle).toEqual(ref.chronicle)
+  expect(w.rngState).toEqual(ref.rngState)
   for (const b of Object.values(w.bases)) {
     expect(b.transfer).toEqual(ref.bases[b.id].transfer)
     expect(b.publicPay).toEqual(ref.bases[b.id].publicPay)
+    expect(b.pension).toEqual(ref.bases[b.id].pension)
+    expect(b.demography).toEqual(ref.bases[b.id].demography)
+    expect(b.plant?.warrant).toEqual(ref.bases[b.id].plant?.warrant)
+    expect(b.externalInvestment).toEqual(ref.bases[b.id].externalInvestment)
   }
 })

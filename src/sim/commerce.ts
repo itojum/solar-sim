@@ -1,3 +1,11 @@
+import {
+  OpeningManifest,
+  departures,
+  reviewDocks,
+  SpaceBids,
+  spaceQueue,
+  pilotKits,
+} from './commerceWasm'
 import { engine as wasm } from '../wasm/engine'
 import { sourceRisk } from './sourceRisk'
 import { planPilot } from './pilotOrder'
@@ -161,7 +169,7 @@ export type Parcel = {
   agreement?: Ship['agreement']
 }
 
-type Waiting = {
+export type Waiting = {
   offer: Offer
   line?: SupplyLine
   // Share of the smallest hull
@@ -186,6 +194,18 @@ type Offer = {
   item: number
   quantity: number
   score: number
+}
+
+export type Candidate = {
+  offer: Offer
+  ask: number
+  gross: number
+  estimate: number
+}
+export type Leg = {
+  quantity: number
+  landed: number
+  bids: Candidate[]
 }
 
 function add(b: Port, i: number, delta: number) {
@@ -299,6 +319,7 @@ function clearMarket(
   const incoming = new Map<string, Float64Array>()
   const locked = new Map<string, number>()
   const reserved = new Map<string, number>()
+  let opening = wasm?.world ? new OpeningManifest() : undefined
   function pendingResale(
     id: string,
     owner: string,
@@ -307,6 +328,7 @@ function clearMarket(
     amount: number,
   ) {
     lock(owner, amount)
+    if (opening) return opening.reserve(id, item, quantity)
     reserved.set(id, (reserved.get(id) ?? 0) + resaleSpace(item, quantity))
   }
   const loading = new Map() as Loading
@@ -318,10 +340,13 @@ function clearMarket(
     if (l.item < 5 && !renewResource(w, l, (book ??= resourceBook())))
       defer(w, l)
   if (book) completeResourceConvoys(w, book)
-  const lock = (owner: string, cost: number) =>
+  function lock(owner: string, cost: number) {
+    if (opening) return opening.lock(owner, cost)
     locked.set(owner, (locked.get(owner) ?? 0) + cost)
+  }
   lockDeposits(w, lock)
   const expect = (port: string, item: number, quantity: number) => {
+    if (opening) return opening.expect(port, item, quantity)
     let manifest = incoming.get(port)
     if (!manifest) {
       manifest = new Float64Array(products.length)
@@ -381,16 +406,20 @@ function clearMarket(
         )
       else lock(load.buyer, parcel.invoice)
     }
+  opening?.close(locked, reserved, incoming)
+  opening = undefined
   for (const b of baseIndex(w).all) {
     if (!open(b)) {
       if (b.plant?.dockWait) b.plant.dockWait = undefined
       continue
     }
-    if (b.kind === 'colony') reviewDock(b, w.day, incoming.get(b.id))
+    if (!wasm?.world && b.kind === 'colony')
+      reviewDock(b, w.day, incoming.get(b.id))
     ports.push(b)
     if (canExport(w, b)) sellers.push(b)
   }
   orders.prepare(ports)
+  if (wasm?.world) reviewDocks(w.day, ports, orders, incoming)
   const attempted = new Set<string>()
   // Ports without a hull at the quay ask the yards for a few cargoes a month.
   // Every further quote would only search trajectories no ship can fly.
@@ -540,18 +569,7 @@ function clearMarket(
     groundMarket(w, ground, incoming, locked, resaleOrders, undefined, orders)
     return locked
   }
-  type Candidate = {
-    offer: Offer
-    ask: number
-    gross: number
-    estimate: number
-  }
   const options: Candidate[][] = []
-  type Leg = {
-    quantity: number
-    landed: number
-    bids: Candidate[]
-  }
   let kits: Map<Port, Map<number, Leg>> | undefined
   let delayed: Set<Candidate[]> | undefined
   // Freight estimates only order competing suppliers. Even a sole supplier
@@ -723,6 +741,27 @@ function clearMarket(
       remaining: unmet.get(to),
       resale: resaleOrders.get(to),
     }))
+  const spot = wasm?.world ? new SpaceBids(w, ports, premium) : undefined
+  function publish(candidates: Candidate[], dock: boolean) {
+    options.push(candidates)
+    const best = candidates[0]
+    const { to, item: i, resale } = best.offer
+    const pilot = to.plant.pilotOrder
+    if (pilot && !resale && pilot.inputs.some(([j]) => i === j)) {
+      kits ??= new Map()
+      let quotes = kits.get(to)
+      if (!quotes) kits.set(to, (quotes = new Map()))
+      quotes.set(i, {
+        quantity: best.offer.quantity,
+        landed:
+          spot || candidates.length > 1
+            ? best.estimate
+            : shippingEstimate(w, best.offer.from, to, i, best.ask, best.gross),
+        bids: candidates,
+      })
+    }
+    if (dock) (delayed ??= new Set()).add(candidates)
+  }
   function collectBids(i: number, asks: Seller[]) {
     // No flight between two surface ports on the same body. If any
     // other supplier exists, keep the complete ranking for shortlist.
@@ -755,6 +794,7 @@ function clearMarket(
           ? localBid
           : dockCeiling(w, to, i, pending, localBid)
       if (asks[0].ask >= cap) continue
+      let group: ReturnType<SpaceBids['start']> | undefined
       let candidates: Candidate[] | undefined
       for (const quote of shortlist(asks, reviewDay, to.id, selected)) {
         const { from, ask, surveyed } = quote
@@ -774,6 +814,27 @@ function clearMarket(
         const key = lineKey(from, to, i)
         if (w.lines?.[key] || attempted.has(key)) continue
         const gross = 1 + tariff(w, from.ownerId, to.ownerId, i)
+        if (spot) {
+          const free = exportable(
+            w,
+            from,
+            to,
+            i,
+            (quote.free ??= shippingStock(w, from, i, quote.row)),
+          )
+          spot.add(
+            (group ??= spot.start(localBid, cap)),
+            from,
+            to,
+            i,
+            ask,
+            gross,
+            need,
+            free,
+            merchant,
+          )
+          continue
+        }
         const bid =
           cap > localBid
             ? deliveredBid(w, from, to, i, ask, localBid, cap, gross)
@@ -823,84 +884,67 @@ function clearMarket(
       }
       if (candidates) {
         rank(candidates)
-        options.push(candidates)
-        const pilot = to.plant.pilotOrder
-        if (pilot && !merchant && pilot.inputs.some(([j]) => i === j)) {
-          kits ??= new Map()
-          let quotes = kits.get(to)
-          if (!quotes) kits.set(to, (quotes = new Map()))
-          const best = candidates[0]
-          quotes.set(i, {
-            quantity: best.offer.quantity,
-            landed:
-              candidates.length > 1
-                ? best.estimate
-                : shippingEstimate(
-                    w,
-                    best.offer.from,
-                    to,
-                    i,
-                    best.ask,
-                    best.gross,
-                  ),
-            bids: candidates,
-          })
-        }
-        // Same shortage, arrival and age checks as the dock price ceiling.
-        if (cap > localBid) (delayed ??= new Set()).add(candidates)
+        publish(candidates, cap > localBid)
       }
     }
   }
   for (let i = 5; i < products.length; i++)
     if (offersByItem[i].length) collectBids(i, offersByItem[i])
+  spot?.finish(publish)
   // Keep the normal invoices, manifests and capacity checks. Pull the
   // complementary lots together in the spot queue only when all have quotes.
-  let bundled = false
-  for (const { to } of buyers) {
-    const pilot = to.plant.pilotOrder
-    if (!pilot) continue
-    const quotes = kits?.get(to)
-    const legs = planPilot(
-      to,
-      pilot,
-      w.day,
-      incoming.get(to.id),
-      quotes,
-      importRoom(w, to),
-    )
-    if (!legs || !quotes) continue
-    if (legs.length > 1) bundled = true
-    const tag = { product: pilot.product, since: pilot.since! }
-    for (const i of legs)
-      for (const { offer } of quotes.get(i)!.bids) offer.pilot = tag
-  }
-  options.sort((a, b) => b[0].offer.score - a[0].offer.score)
-  if (bundled) {
-    // Preserve every earlier life-support slot. Only bundle ordinary orders
-    // within the same stretch of the queue, at the first leg's position.
-    const groups = new Map<Contract['pilot'], Candidate[][]>()
-    const queue: (Candidate[] | Candidate[][])[] = []
-    for (const bids of options) {
-      const { pilot, item } = bids[0].offer
-      if (item === 5 || item === 27 || item === 28 || item === rations)
-        groups.clear()
-      if (!pilot) {
-        queue.push(bids)
-        continue
-      }
-      const group = groups.get(pilot)
-      if (group) group.push(bids)
-      else {
-        const entry = [bids]
-        queue.push(entry)
-        groups.set(pilot, entry)
-      }
+  let priority: Map<Candidate[], number> | undefined
+  if (spot) {
+    pilotKits(w, buyers, incoming, kits)
+    priority = spaceQueue(options, delayed)
+  } else {
+    let bundled = false
+    for (const { to } of buyers) {
+      const pilot = to.plant.pilotOrder
+      if (!pilot) continue
+      const quotes = kits?.get(to)
+      const legs = planPilot(
+        to,
+        pilot,
+        w.day,
+        incoming.get(to.id),
+        quotes,
+        importRoom(w, to),
+      )
+      if (!legs || !quotes) continue
+      if (legs.length > 1) bundled = true
+      const tag = { product: pilot.product, since: pilot.since! }
+      for (const i of legs)
+        for (const { offer } of quotes.get(i)!.bids) offer.pilot = tag
     }
-    let pos = 0
-    for (const entry of queue) {
-      if (Array.isArray(entry[0])) {
-        for (const bids of entry as Candidate[][]) options[pos++] = bids
-      } else options[pos++] = entry as Candidate[]
+    options.sort((a, b) => b[0].offer.score - a[0].offer.score)
+    if (bundled) {
+      // Preserve every earlier life-support slot. Only bundle ordinary orders
+      // within the same stretch of the queue, at the first leg's position.
+      const groups = new Map<Contract['pilot'], Candidate[][]>()
+      const queue: (Candidate[] | Candidate[][])[] = []
+      for (const bids of options) {
+        const { pilot, item } = bids[0].offer
+        if (item === 5 || item === 27 || item === 28 || item === rations)
+          groups.clear()
+        if (!pilot) {
+          queue.push(bids)
+          continue
+        }
+        const group = groups.get(pilot)
+        if (group) group.push(bids)
+        else {
+          const entry = [bids]
+          queue.push(entry)
+          groups.set(pilot, entry)
+        }
+      }
+      let pos = 0
+      for (const entry of queue) {
+        if (Array.isArray(entry[0])) {
+          for (const bids of entry as Candidate[][]) options[pos++] = bids
+        } else options[pos++] = entry as Candidate[]
+      }
     }
   }
   if (delayed) {
@@ -911,11 +955,14 @@ function clearMarket(
     for (const bids of options) {
       const { offer } = bids[0]
       const { from, to, item } = offer
-      if (item === 5 || item === 27 || item === 28 || item === rations) {
+      if (
+        !priority &&
+        (item === 5 || item === 27 || item === 28 || item === rations)
+      ) {
         protectedPorts.add(to)
         for (const b of bids) protectedPorts.add(b.offer.from)
       }
-      const count = ahead.get(to) ?? 0
+      const count = priority ? (priority.get(bids) ?? -1) : (ahead.get(to) ?? 0)
       if (delayed.has(bids)) {
         const slots = handlingRoom(w, to)
         if (
@@ -935,9 +982,9 @@ function clearMarket(
           if ((incoming.get(to.id)?.[item] ?? 0) === before)
             attempted.delete(lineKey(from, to, item))
         }
-        protectedPorts.add(to)
+        if (!priority) protectedPorts.add(to)
       }
-      ahead.set(to, count + 1)
+      if (!priority) ahead.set(to, count + 1)
     }
   }
   // All quotes are direct. If the first ship is too dear or already
@@ -955,13 +1002,29 @@ function clearMarket(
       searches.set(id, tries + 1)
       if (send(offer)) break
     }
+  const sailings = wasm?.world ? departures(w, quays) : undefined
   for (const [route, cargoes] of quays) {
-    const filled = cargoes.reduce((n, c) => n + c.filled, 0)
+    const plan = sailings?.get(route)
     // Urgent or bulky cargo may have opened a ship for the route meanwhile.
-    if (sails(w, route, filled, cargoes[0].days, loading.has(route))) {
+    const company = loading.has(route)
+    const ready = plan
+      ? plan.ready || company
+      : sails(
+          w,
+          route,
+          cargoes.reduce((n, c) => n + c.filled, 0),
+          cargoes[0].days,
+          company,
+        )
+    if (plan) {
+      if (ready) {
+        if (w.quays) delete w.quays[route]
+      } else (w.quays ??= {})[route] ??= w.day
+    }
+    if (ready) {
       // The largest consignment decides which hull is taken.
-      cargoes.sort((a, b) => b.filled - a.filled)
-      for (const { offer, line } of cargoes)
+      const queue = plan?.sorted ?? cargoes.sort((a, b) => b.filled - a.filled)
+      for (const { offer, line } of queue)
         if (!send(offer, line, true) && line) defer(w, line)
     } else for (const { line } of cargoes) if (line) postpone(w, line)
   }
