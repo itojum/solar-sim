@@ -215,3 +215,37 @@ it('quotes without drawing and consumes the departure draw once in Zig', async (
     setEngine(undefined)
   }
 })
+
+it('keeps live colony missions in launch order through additions and deletion', () => {
+  const { w, b, f, r } = scenario()
+  withShipIds(w, () => {
+    expect(shipGroups(w)?.colonies).toEqual([])
+    const first = launch(w, 'colony', f, b, r, undefined, empty())
+    launch(w, 'cargo', f, b, r, 'b1', empty())
+    const second = launch(w, 'colony', f, b, r, undefined, empty())
+    expect(shipGroups(w)?.colonies).toEqual([first.id, second.id])
+    delete w.ships[first.id]
+    const third = launch(w, 'colony', f, b, r, undefined, empty())
+    const live = shipGroups(w)?.colonies.filter(id => w.ships[id]?.kind === 'colony')
+    expect(live).toEqual([second.id, third.id])
+  }, 1)
+})
+
+it('matches fresh scans across departure, arrival and sleeping freight', () => {
+  const { w, r, s } = scenario()
+  w.day++
+  r.arrive = w.day + 45
+  s.checkedLeg = r.from + '/' + r.to + '/' + r.depart
+  const route = { ...r, depart: w.day + 1, arrive: w.day + 3 }
+  w.ships.load = { ...s, id: 'load', route, checkedLeg: undefined }
+  w.ships.board = { ...s, id: 'board', route, travel: 'tour', checkedLeg: undefined }
+  const plain = structuredClone(w)
+  for (let slot = 1; slot <= 5; slot++) {
+    withShipIds(w, () => {
+      expect(checkVoyages(w)).toEqual(checkVoyages(plain))
+      expect(JSON.stringify(w)).toBe(JSON.stringify(plain))
+    }, slot)
+    w.day++
+    plain.day++
+  }
+})

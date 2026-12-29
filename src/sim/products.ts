@@ -25,7 +25,7 @@ import { produceGrade } from './quality'
 import { methodTech, methodAutomation } from './methods'
 import { farmInquiry, nutrientCoverage, nutrientRate } from './nutrients'
 import { recoverOxygen, breathe } from './localSupply'
-import { priority, attainable } from './households'
+import { basket, priority, attainable } from './households'
 import { basicDemand, forecastUse, localQuote } from './planning'
 import { basicRate } from './basicCatalog'
 import { laborEfficiency } from './staffingFactor'
@@ -1115,14 +1115,15 @@ function prepareDemand(
   desk: ReturnType<typeof replacementDesk>,
 ) {
   const trend = (p.useTrend ??= Array(p.price.length).fill(0))
+  c.baseline.set(wanted)
+  c.committed.set(commitments)
+  c.replacements.set(desk.budget)
+  for (let i = 0; i < 5; i++) c.baseline[i] = basicDemand(b, i, wanted[i])
   for (let i = 0; i < products.length; i++) {
-    c.baseline[i] = i < 5 ? basicDemand(b, i, wanted[i]) : wanted[i]
     c.observed[i] = p.used[i]
     c.previous[i] = trend[i] ?? 0
-    c.committed[i] = commitments[i]
     if (i < 5) continue
     const product = products[i]
-    c.replacements[i] = desk.budget[i]
     c.minimum[i] = enabled[i] ? normal[i] * lines * 0.12 : 0
     c.months[i] = product.spoilage > 0.01 ? 2 : product.hazard ? 3 : 4
     c.pantry[i] =
@@ -1157,7 +1158,9 @@ export function manufacture(
   const customers = b.unmanned ? 0 : (b.population + (b.visitors ?? 0)) / 1000
   const h = init ? undefined : b.households
   const targetGoods = h?.aspirations?.factor ?? 1
-  for (let i = 5; i < 40; i++) {
+  // Only the six household goods can carry retail demand. Every basket
+  // entry (including oxygen and durable overrides) is replaced each time.
+  for (const i of basket) {
     retailOrders[i] =
       domestic[i] *
       customers *
@@ -1536,7 +1539,9 @@ function prepareProduction(
   // deliveries before computing spoilage, as in the standalone path.
   p.target.fill(0, 5)
   ensureDockStock(b, p)
-  for (const row of [p.made, p.inputs, p.used]) row.fill(0, 5)
+  p.made.fill(0, 5)
+  p.inputs.fill(0, 5)
+  p.used.fill(0, 5)
   p.used[rations] = p.rations ?? 0
   allocation.order(b, p, false, district?.sites)
   initializeCosts(p)
@@ -1613,7 +1618,10 @@ function prepareProduction(
         c.limited[i] = 1
         c.cash[i] = Math.max(0, shop.reserves) + shop.revenue
       }
-      for (const [id, amount] of line.recipe) monthly.add(id, amount)
+      for (let j = 0; j < line.recipe.length; j++) {
+        const pair = line.recipe[j]
+        monthly.add(pair[0], pair[1])
+      }
     }
     c.recipeEnd[i] = monthly.cursor
   }
@@ -1629,17 +1637,16 @@ function prepareProduction(
   }
   const repair =
     enabled[material] && b.kind === 'colony' && !district && !supply[2]
-  block.params.set([
-    district ? 1 : 0,
-    b.recovery ? 1 : 0,
-    1 + 0.35 * (b.households?.spillover ?? 0),
-    0.2 + f.values.trade * 0.005,
-    repair ? Math.max(0, b.stock.energy - b.reserves.energy * 0.25) : 0,
-    b.cycles && !b.unmanned && enabled[5] ? capacity * rates[5] * 0.15 : 0,
-    0,
-    start,
-    sites.length,
-  ])
+  const params = block.params
+  params[0] = district ? 1 : 0
+  params[1] = b.recovery ? 1 : 0
+  params[2] = 1 + 0.35 * (b.households?.spillover ?? 0)
+  params[3] = 0.2 + f.values.trade * 0.005
+  params[4] = repair ? Math.max(0, b.stock.energy - b.reserves.energy * 0.25) : 0
+  params[5] = b.cycles && !b.unmanned && enabled[5] ? capacity * rates[5] * 0.15 : 0
+  params[6] = 0
+  params[7] = start
+  params[8] = sites.length
   return opening
 }
 

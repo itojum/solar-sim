@@ -167,6 +167,18 @@ export function setGridOrbit(b: Base, g: Grid) {
         : 0)
 }
 
+// Grids in the same planetary system sample the same ephemeris.
+// Only the last observation per system is needed, even across restored saves.
+const distances: Record<string, {day: number; au: number}> = Object.create(null)
+function distance(id: string, day: number) {
+  const previous = distances[id]
+  if (previous?.day === day) return previous.au
+  const r = position(id, day)
+  const au = Math.sqrt(r[0] * r[0] + r[1] * r[1] + r[2] * r[2])
+  distances[id] = { day, au }
+  return au
+}
+
 // Dispatch over two representative time slices. Only delivered electricity
 // goes into the commodity balance. Charge and discharge losses stay local.
 export function dispatchGrid(b: Base, day: number) {
@@ -174,10 +186,7 @@ export function dispatchGrid(b: Base, day: number) {
   if (!g) return
   if (day - g.lastDistance >= 30) {
     const id = systemOf(b.bodyId)
-    if (orbitalRadius(id) > 0) {
-      const r = position(id, day)
-      g.au = Math.sqrt(r[0] * r[0] + r[1] * r[1] + r[2] * r[2])
-    }
+    if (orbitalRadius(id) > 0) g.au = distance(id, day)
     g.lastDistance = day
   }
   const rated = b.normalEnergy,
@@ -246,7 +255,7 @@ export function dispatchGrid(b: Base, day: number) {
     g.fuel = Math.max(0, g.fuel - saving)
   }
   b.stock.fuel -= g.fuel
-  const kelvin = Math.max(0, Math.min(550, 273 + b.weather.temp))
+  const kelvin = city ? 0 : Math.max(0, Math.min(550, 273 + b.weather.temp))
   const ambient = city
     ? 0
     : (surfaceFourth[kelvin] ?? Math.max(3, kelvin * 0.72) ** 4)
@@ -267,9 +276,10 @@ export function dispatchGrid(b: Base, day: number) {
   const need = Math.max(0, rated - b.balance.energy)
   g.load = need
   const demand = Math.max(need, rated * 0.9)
+  const surplus = g.firm - demand
   const change =
-    bufferFlow(g, g.solar + (g.firm - demand) * daylight, daylight) +
-    bufferFlow(g, (g.firm - demand) * (1 - daylight), 1 - daylight)
+    bufferFlow(g, g.solar + surplus * daylight, daylight) +
+    bufferFlow(g, surplus * (1 - daylight), 1 - daylight)
   const converted = Math.max(0, (g.solar + g.firm + change) * (1 - g.cooling))
   const actual = Math.min(converted, b.localLimits?.energy ?? Infinity)
   g.curtailed = Math.max(0, gross * (1 - fraction) + converted - actual)

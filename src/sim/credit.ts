@@ -1444,7 +1444,8 @@ function purchaseLimit(
   // outstanding imports over the quarter following delivery.
   if (importing && b.office?.last) {
     const sales = Math.max(0, b.office.last.sales)
-    const outstanding = old?.imports?.reduce((v, d) => v + d.amount, 0) ?? 0
+    let outstanding = 0
+    if (old?.imports) for (const d of old.imports) outstanding += d.amount
     cap = Math.min(
       cap,
       (old?.balance ?? 0) - outstanding + Math.max(cap * 0.02, 1.5 * sales),
@@ -1760,6 +1761,7 @@ function orderCover(
   )
 }
 
+const noCollateral = { limit: 0, available: 0 }
 function collateral(
   b: Base,
   name: string,
@@ -1776,6 +1778,8 @@ function collateral(
     const receipt = port?.get(i)
     const atSea =
       payments || port ? (receipt?.afloat ?? 0) : (p.afloat?.[i] ?? 0)
+    // Most local lines have no stock on the quay, invoice or order.
+    if (!atSea && !receipt?.ordered && !(held?.[i] ?? 0)) continue
     const share = atSea ? cargoShare(b, i) : 0
     cover += cargoCover * atSea * share
     // A quoted monthly flow builds one cargo over several months. Firm
@@ -1798,6 +1802,7 @@ function collateral(
         rate,
       )
   }
+  if (!exporting && cover === 0) return noCollateral
   const x = b.businesses?.[name]
   const line = exporting && x && !splitGoods(b, name) ? turnoverLimit(x) : 0
   const limit = cover + line
@@ -1911,7 +1916,7 @@ export function advanceCargo(
     periods * ((x.payroll ?? 0) + materials) +
     (x.arrears ?? 0) -
     Math.max(0, x.reserves)
-  if (!b.blockade && !old?.missed && x.state !== '閉鎖') {
+  if (need > 0 && !b.blockade && !old?.missed && x.state !== '閉鎖') {
     let emergency = Infinity
     if (bank.crisis) {
       const port = payments?.get(b)

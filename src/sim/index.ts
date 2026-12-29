@@ -233,24 +233,32 @@ export function step(w: World) {
   tradeCalendar(w)
   groundArrivals(w)
   reviewClosures(w)
-  const emergencies: Base[] = []
-  const yards: Base[] = []
+  let yards: Base[] | undefined
   const bases = baseIndex(w).all
   const utilities = dailyBatch(wasm?.world)
-  for (let i = 0; i < bases.length; i++) {
-    const b = bases[i]
-    utilities?.prepare(bases, i, w.day, w.wars)
-    const emergency = utilities
-      ? utilities.apply(b, w.day)
-      : economy(b, w.day, w.wars.some((war) => war.targetId === b.id))
-    if (slot && emergency) {
-      if (utilities) emergencies.push(b)
-      else refresh(b, w.factions[b.ownerId])
+  const { day, wars } = w
+  if (utilities) {
+    const emergencies: Base[] = []
+    for (let i = 0; i < bases.length; i++) {
+      const b = bases[i]
+      utilities.prepare(bases, i, day, wars)
+      if (utilities.apply(b, day) && slot) emergencies.push(b)
+      if (b.shipOrders?.length) (yards ??= []).push(b)
     }
-    if (b.shipOrders?.length) yards.push(b)
+    for (const b of emergencies) refresh(b, w.factions[b.ownerId])
+  } else {
+    // War targets cannot change until after all today's shifts. Do not
+    // allocate a predicate or scan the same list at every settlement.
+    const target = wars[0]?.targetId
+    const targets = wars.length > 1 ? new Set(wars.map(war => war.targetId)) : undefined
+    for (let i = 0; i < bases.length; i++) {
+      const b = bases[i]
+      const attacked = targets ? targets.has(b.id) : target === b.id
+      if (economy(b, day, attacked) && slot) refresh(b, w.factions[b.ownerId])
+      if (b.shipOrders?.length) (yards ??= []).push(b)
+    }
   }
-  for (const b of emergencies) refresh(b, w.factions[b.ownerId])
-  if (yards.length) advanceYards(w, yards)
+  if (yards) advanceYards(w, yards)
   const finish = () => finishDay(w, slot, reviewCycle(bases.length))
   withShipIds(w, slot ? finish : () => withWorkplaces(finish), slot)
 }
@@ -303,7 +311,7 @@ function closeMonth(w: World, cycle: number) {
 function finishDay(w: World, slot: number, cycle: number) {
   const { ports, passengers } = checkVoyages(w)
   arrivals(w, ports)
-  advanceTravel(w, passengers)
+  if (passengers.length) advanceTravel(w, passengers)
   if (!slot) closeMonth(w, cycle)
   // Freeze the planning boundary so a same-day secession cannot take
   // another turn. Serial IDs are contiguous and never deleted.
@@ -317,6 +325,7 @@ function finishDay(w: World, slot: number, cycle: number) {
     reviewRecovery(w, f, homes)
     research(w, f, homes)
     reviewFrontier(w, f, homes)
+    let changed = false
     for (const b of homes) {
       updateColony(w, b)
       upgrade(w, b, f, reviewNow(b, w.day, cycle))
@@ -324,8 +333,9 @@ function finishDay(w: World, slot: number, cycle: number) {
       secede(w, b, f)
       resupply(w, b)
       exchange(w, b)
+      if (b.ownerId !== id) changed = true
     }
-    const current = homes.filter((b) => b.ownerId === id)
+    const current = changed ? homes.filter((b) => b.ownerId === id) : homes
     expand(w, f, current)
     diplomacy(w, f, current)
     scheduleTravel(w, f, current)

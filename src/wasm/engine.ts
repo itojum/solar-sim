@@ -213,7 +213,9 @@ function monthlyProduction(
         throw new RangeError('生産地域数が不正です')
       // Reserve space for up to one input per commodity per line, a separate
       // emergency recipe and the four component stores of every dock.
-      const position = (productionBuffer as () => number)()
+      // Only the live route places a resizable ledger before production.
+      // The monthly route keeps its original byte offset even after grow().
+      const position = world ? (productionBuffer as () => number)() : start
       if (position !== start) {
         blocks.length = 0
         start = position

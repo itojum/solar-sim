@@ -4,7 +4,7 @@ import { engine } from '../wasm/engine'
 import { closePerformance } from './performanceWasm'
 import { rateGroup } from './companyWasm'
 import { valuesOf, reviewManagement } from './companyValues'
-import { refreshCapacity, shareOf } from './plots'
+import { refreshCapacity, shareOf, type Workshop } from './plots'
 import type { Service } from './services'
 import {
   companyCredit,
@@ -23,7 +23,7 @@ import { extension } from './basicCatalog'
 import { investmentPlan } from './investmentCash'
 import { installed } from './industry'
 import { material } from './materialId'
-import type { Base, World } from './types'
+import type { Base, Business, World } from './types'
 
 export type MonthlySample = [number, number, number, number]
 export type Stake = { holder: string; paid: number; dividends: number }
@@ -163,7 +163,69 @@ export function linkedIndustry(item: number, other: number) {
   )
 }
 
-type Opportunity = { b: Base; name: string; item: number }
+type Opportunity = {
+  b: Base
+  name: string
+  item: number
+  shop: Business
+  plot: Workshop
+}
+
+function eligible(f: Company) {
+  return f.score == null
+    ? f.samples?.length === 12 && !f.samples.some((v) => v[0] <= 0 || v[1] < 1)
+    : !(f.score < 50)
+}
+
+// Build each specialty's ordered list in a single pass over the workshops.
+// A mature service can attract all industries, while a service investor can
+// diversify into any mature workshop. Own lines always retain precedence
+// at their original position, even if the diversification tests fail.
+function opportunities(w: World, investors: Company[], customers: number[][]) {
+  const lists = new Map<string, Opportunity[]>()
+  const linked: string[][] = []
+  const services: string[] = []
+  for (const { specialty } of investors) {
+    if (lists.has(specialty)) continue
+    lists.set(specialty, [])
+    const core = factoryItems(specialty)[0]
+    if (core == null) {
+      services.push(specialty)
+      continue
+    }
+    const related = new Set(customers[core])
+    for (const [input] of products[core].recipe) related.add(input)
+    related.delete(core)
+    for (const item of related) (linked[item] ??= []).push(specialty)
+  }
+  for (const id in w.bases) {
+    const b = w.bases[id]
+    if (!b.plant || b.blockade || b.status === 'abandoned' || b.status === 'evacuating') continue
+    for (const name in b.plots) {
+      const plot = b.plots[name]
+      if (plot.last !== w.day || !(plot.streak >= 6) || plot.pledged) continue
+      const shop = b.businesses?.[name]
+      if (!shop) continue
+      const item = plot.item
+      const site = { b, name, item, shop, plot }
+      lists.get(name)?.push(site)
+      // Only construction materials can be drawn down by an earlier
+      // investment. Recheck their shortage at each investor's turn.
+      if (shop.arrears || shop.subsidy || shop.losses || !(shop.profit > 0) ||
+          (item >= 0 ? item !== material && !(b.plant.stock[item] < b.plant.target[item]) : !(shop.revenue! > 0))) continue
+      if (item < 0 && plot.streak >= 24) {
+        for (const [key, list] of lists) if (key !== name) list.push(site)
+      } else {
+        const peers = linked[item]
+        if (peers) for (const key of peers) if (key !== name) lists.get(key)!.push(site)
+        if (plot.streak >= 24)
+          for (const key of services) if (key !== name) lists.get(key)!.push(site)
+      }
+    }
+  }
+  return lists
+}
+
 // Index issuers by the goods that consume their product. Append in company
 // order (not recipe order) because the first equal return wins. Purchases
 // change cash and stakes during the pass, so only index the product links.
@@ -191,33 +253,11 @@ function reinvest(w: World, f: Company, suppliers: Company[], sites: Opportunity
   let best = 0,
     execute: (() => void) | undefined
   const canEnter = f.branches.length < branchLimit(f)
-  for (const { b, name, item } of sites) {
+  for (const { b, name, item, shop: x, plot: p } of sites) {
     const related = name !== f.specialty
     const available = related ? budget : limit
-    const p = b.plots?.[name],
-      x = b.businesses?.[name]
-    if (
-      !p ||
-      !x ||
-      p.last !== w.day ||
-      p.streak < 6 ||
-      p.pledged ||
-      !b.plant ||
-      !allowed(w, f, b)
-    )
-      continue
-    // Enter a supplier or customer only against actual sales pressure.
-    if (
-      related &&
-      (x.arrears ||
-        x.subsidy ||
-        x.losses ||
-        !(x.profit > 0) ||
-        (item >= 0
-          ? !(b.plant.stock[item] < b.plant.target[item])
-          : !(x.revenue! > 0)))
-    )
-      continue
+    if (!b.plant || !allowed(w, f, b)) continue
+    if (related && item === material && !(b.plant.stock[item] < b.plant.target[item])) continue
     const lot = p.lots.find((l) => l.owner === f.id)
     if (lot) {
       const r = f.branches.find((t) => t.base === b.id && t.name === name)
@@ -379,41 +419,13 @@ export function growCompanies(w: World, live: Company[]) {
   if ((w.day - START_DAY) % 360 === 0) {
     if (engine?.world) return investCompanies(engine.world, w, live)
     for (const f of live) reviewManagement(w.seed, w.day, f)
-    const candidates = new Map<string, Opportunity[]>()
+    const investors = live.filter(eligible)
+    if (!investors.length) return
     const { suppliers, customers } = industryIndex(live)
-    const pool: Opportunity[] = []
-    for (const b of Object.values(w.bases)) {
-      for (const name in b.plots) {
-        const p = b.plots[name]
-        if (p.last === w.day && p.streak >= 6 && !p.pledged)
-          pool.push({ b, name, item: p.item })
-      }
-    }
-    for (const f of live) {
-      if (
-        f.score == null
-          ? f.samples?.length !== 12 ||
-            f.samples.some((v) => v[0] <= 0 || v[1] < 1)
-          : f.score < 50
-      )
-        continue
+    const candidates = opportunities(w, investors, customers)
+    for (const f of investors) {
       const core = factoryItems(f.specialty)[0]
-      let sites = candidates.get(f.specialty)
-      if (!sites) {
-        const related = new Set(customers[core])
-        if (products[core])
-          for (const [input] of products[core].recipe) related.add(input)
-        related.delete(core)
-        sites = pool.filter(
-          (o) =>
-            o.name === f.specialty ||
-            related.has(o.item) ||
-            (o.item < 0 && o.b.plots![o.name].streak >= 24) ||
-            (core == null && o.b.plots![o.name].streak >= 24),
-        )
-        candidates.set(f.specialty, sites)
-      }
-      reinvest(w, f, suppliers[core] ?? [], sites)
+      reinvest(w, f, suppliers[core] ?? [], candidates.get(f.specialty)!)
     }
   }
 }

@@ -251,19 +251,23 @@ function distribute(b: Base, x: Line, sailing: number) {
 // Runs on the country's own day of the month. A port looks at every open
 // town by simple arithmetic and asks for at most three trajectories.
 export function emigrate(w: World, f: Faction, homes: Base[]) {
-  for (const b of homes) b.waiting = b.waiting ? b.waiting * 0.9 : undefined
-  const ports = homes.filter(
-    (b) =>
-      !b.unmanned &&
-      !b.blockade &&
-      b.plant &&
-      b.households &&
-      b.population >= 20000 &&
-      b.status !== 'abandoned' &&
-      b.status !== 'evacuating' &&
-      // An order can bring an idle dock back to work, not a dismantled one.
-      (b.liners || !!b.facilities[5]?.level),
-  )
+  const ports: Base[] = []
+  let sends = false, pays = false, localBody: string | undefined
+  for (const b of homes) {
+    b.waiting = b.waiting ? b.waiting * 0.9 : undefined
+    if (b.unmanned || b.blockade || !b.plant || !b.households ||
+        !(b.population >= 20000) || b.status === 'abandoned' ||
+        b.status === 'evacuating' || (!b.liners && !b.facilities[5]?.level)) continue
+    ports.push(b)
+    // Small ports still pay dividends. Only possible senders matter when
+    // excluding destinations on the same body.
+    if ((b.liners?.cash ?? 0) > 0) pays = true
+    if (b.population * maximumWish >= smallestParty) {
+      if (!sends) localBody = b.bodyId
+      else if (localBody !== b.bodyId) localBody = undefined
+      sends = true
+    }
+  }
   if (!ports.length) return
   type Host = {
     b: Base
@@ -275,19 +279,12 @@ export function emigrate(w: World, f: Faction, homes: Base[]) {
   const hosts: Host[] = []
   const inbound: Record<string, number> = {}
   const sailing: Record<string, number> = {}
-  // A smaller port still updates its line and distributes dividends, but
-  // cannot send a party even with full access and maximum attraction.
-  const senders = ports.filter((p) => p.population * maximumWish >= smallestParty)
-  const beds = senders.length || ports.some((p) => (p.liners?.cash ?? 0) > 0)
-    ? reservedBeds(w, inbound, sailing)
-    : {}
-  // Only possible senders matter when excluding same-body migration.
-  const localBody = senders.length && senders.every((p) => p.bodyId === senders[0].bodyId)
-    ? senders[0].bodyId
-    : undefined
-  if (senders.length) for (const b of baseIndex(w).all) {
-    if (b.bodyId === localBody) continue
-    if (b.kind === 'station' || b.unmanned) continue
+  const beds = sends || pays ? reservedBeds(w, inbound, sailing) : {}
+  if (sends) for (const b of baseIndex(w).all) {
+    if (b.bodyId === localBody || b.kind === 'station' || b.unmanned) continue
+    // These ports fail admits regardless of the sending country.
+    if (b.blockade || b.damage >= 0.3 || b.unrest >= 65 ||
+        (b.kind === 'colony' && b.status !== 'stable')) continue
     const invitation = recruitment(w, b)
     const intake =
       yearlyIntake(w, b, invitation) -
@@ -318,7 +315,7 @@ export function emigrate(w: World, f: Faction, homes: Base[]) {
     const destinations = x.destinations
     if (destinations)
       for (const key of Object.keys(destinations)) destinations[key] *= 11 / 12
-    x.away = x.away.filter((a) => {
+    if (x.away.length) x.away = x.away.filter((a) => {
       if (a.day > w.day) return true
       x.seats += a.seats
       return false

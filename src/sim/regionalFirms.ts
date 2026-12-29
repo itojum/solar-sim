@@ -101,7 +101,7 @@ function combine(list: Branch[], commonSize?: number) {
     hours += (x.hours ?? 0) * weight
     capitalBase += x.capitalBase ?? 0
     originalBase += x.originalBase ?? 0
-    expansion += addedLines(part.site, x) * weight
+    expansion += (x.pit ? addedLines(part.site, x) : (x.expansion ?? 0)) * weight
     delinquent = Math.max(delinquent, x.delinquent ?? 0)
     arrears += x.arrears ?? 0
     if (x.raised) raised = (raised ?? 0) + x.raised
@@ -274,6 +274,7 @@ function postBranches(name: string, pooled: Business, sites: Branch[]) {
   let prior = 0
   if (repaid || !due) for (const { shop } of sites) prior += shop.arrears ?? 0
   const extra = Math.max(0, due - paid)
+  const investors = pooled.outside && Object.keys(pooled.outside)
   for (const { site, shop, weight } of sites) {
     if (!local) {
       const payroll = shop.payroll ?? 0
@@ -321,8 +322,9 @@ function postBranches(name: string, pooled: Business, sites: Branch[]) {
     const subsidy = (pooled.subsidy ?? 0) * weight
     shop.subsidy = subsidy
     site.subsidy = (site.subsidy ?? 0) + subsidy
-    for (const id in pooled.outside) {
-      ;(shop.outside ??= {})[id] = pooled.outside[id] * weight
+    if (investors?.length) {
+      const held = (shop.outside ??= {})
+      for (const id of investors) held[id] = pooled.outside![id] * weight
     }
     if (name === '造船所' && site.yardActivity) {
       site.yardActivity.sales = site.yardActivity.cost = 0

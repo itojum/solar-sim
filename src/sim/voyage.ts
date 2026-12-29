@@ -126,31 +126,31 @@ export function checkVoyages(w: World) {
   // 遭難で船が消えることがあるので、処理の直前にIDで引き直す。
   const ports: string[] = []
   const passengers: string[] = []
-  for (const id of voyageIds(w)) {
-    const s = w.ships[id]
+  const ids = voyageIds(w)
+  const { ships, day } = w
+  for (let i = 0; i < ids.length; i++) {
+    const id = ids[i]
+    const s = ships[id]
     if (!s) continue
     const r = s.route
-    if (!r || w.day <= r.depart || w.day >= r.arrive || s.waitingFuel != null) {
+    if (!r || day <= r.depart || day >= r.arrive || s.waitingFuel != null) {
       if (s.waitingFuel != null || (!s.travel && r)) ports.push(id)
       if (s.travel) passengers.push(id)
     }
+    if (!r || day < r.depart || day > r.arrive) continue
     // Observe even one-day lunar legs without another fleet or faction scan.
     if (
-      r &&
       s.kind === 'cargo' &&
       !s.travel &&
       !s.delivery &&
-      r.from !== r.to &&
-      r.depart <= w.day &&
-      r.arrive >= w.day
+      r.from !== r.to
     ) {
       const owner = w.factions[s.ownerId]
-      if (owner) owner.lastFreightDay = w.day
+      if (owner) owner.lastFreightDay = day
     }
     // The first day *after* departure also covers short one-day shuttles.
-    if (!r || s.kind === 'colony' || w.day <= r.depart || w.day > r.arrive)
-      continue
-    if (!s.checkedLeg || w.day === r.depart + 1) {
+    if (s.kind === 'colony' || day === r.depart) continue
+    if (!s.checkedLeg || day === r.depart + 1) {
       const leg = r.from + '/' + r.to + '/' + r.depart
       if (s.checkedLeg !== leg) {
         s.checkedLeg = leg
@@ -159,11 +159,11 @@ export function checkVoyages(w: World) {
         if (!wasm?.world) {
           delete s.failureDay
           if (roll(w) < s.risk)
-            s.failureDay = w.day + Math.floor(roll(w) * (r.arrive - w.day + 1))
+            s.failureDay = day + Math.floor(roll(w) * (r.arrive - day + 1))
         }
       }
     }
-    if (s.failureDay !== undefined && w.day >= s.failureDay) loseShip(w, s)
+    if (s.failureDay !== undefined && day >= s.failureDay) loseShip(w, s)
   }
   return { ports, passengers }
 }

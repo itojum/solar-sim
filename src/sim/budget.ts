@@ -219,6 +219,7 @@ export function closeBudget(w: World, updatePrices = true) {
     if (!f.mergedInto && f.accounts) books[id] = domestic(f)
   }
   planTransfers(w, books)
+  const bids: number[] = []
   for (const id in books) {
     const f = w.factions[id],
       last = f.budget,
@@ -269,103 +270,82 @@ export function closeBudget(w: World, updatePrices = true) {
       arms: follow(last?.uptake?.arms, filled?.arms, filled?.armsCap),
       works: follow(last?.uptake?.works, filled?.works, filled?.worksCap),
     }
-    const frontier = f.knowledge
-      ? Object.values(f.knowledge.count).reduce((s, n) => s + n - 1, 0) /
-        totalStudies
-      : 0
-    const plan = () => {
-      const taxCut = room * course.cut
-      const borrowing = fragile ? 0 : course.deficit * trend
-      const need = regularRate(
-        leverage,
-        service,
-        unemployment,
-        last?.stress ?? 0,
-      )
-      // Revenue already given up to a cut. The treasury covers it, so that
-      // programmes are not cut along with the taxes.
-      const forgone = Math.min(
-        taxCut,
-        Math.max(0, need - current) * taxablePayroll,
-      )
-      const nextIncomeRate =
-        (w.day - START_DAY) % 90 === 0 && last
-          ? nextRate(current, need, taxCut / Math.max(1, taxablePayroll))
-          : current
-      const slowdown = clamp(1 - g / Math.max(1, trend), 0.2)
-      const canRespond = !fragile && leverage < 1.05
-      const relief = canRespond
-        ? Math.min(0.012 * trend, 0.065 * slowdown * trend + support)
-        : 0
-      // Reassign existing programme funds above the cap, never spend them twice.
-      const targeted = canRespond
-        ? Math.min(support, relief + room - taxCut)
-        : 0
-      const stance =
-        0.005 +
-        0.00017 * f.values.military +
-        0.00013 * f.values.welfare +
-        0.00009 * f.values.expansion -
-        0.00008 * f.values.caution
-      const cut =
-        0.036 * leverage +
-        0.065 * Math.max(0, leverage - 0.85) +
-        0.045 * Math.max(0, service - 0.15) +
-        (fragile ? 0.025 : 0)
-      const regular =
-        receipts * 0.65 + revenue * 0.35 + room - taxCut + forgone + borrowing
-      const envelope = Math.max(
-        0.035 * g,
-        regular + g * (stance - cut + (war ? 0.045 : 0)) + relief,
-      )
-      // Research institutions pay their employees and purchase supplies before
-      // the auction. Only the amount used becomes a binding liability. The
-      // unspent appropriation remains available to the treasury.
-      const defenseWeight =
-        (course.defense * (0.12 + 0.0018 * f.values.military) +
-          (war ? 0.45 : 0)) *
-        request(uptake.arms)
-      const researchWeight =
-        course.research * (0.13 + 0.001 * f.values.science + 0.12 * frontier)
-      const socialWeight =
-        recipients > 0
-          ? course.social * (0.36 + 0.0016 * f.values.welfare) +
-            unemployment * 0.65 +
-            Math.min(1, pensionDue / dt / Math.max(1, receipts))
-          : 0
-      const capitalWeight =
-        course.works *
-        (0.14 + 0.001 * f.values.expansion) *
-        request(uptake.works)
-      const available = Math.max(0, envelope - subsidy - outbound - payouts)
-      const researchLimit = Math.min(
-        (available * researchWeight) /
-          (defenseWeight + researchWeight + capitalWeight + socialWeight),
-        research * 1.15 + g * (0.002 + frontier * 0.002),
-      )
-      const planned = Math.max(0, available - Math.max(allocation, research))
-
-      return [
-        nextIncomeRate,
-        relief,
-        targeted,
-        defenseWeight,
-        socialWeight,
-        capitalWeight,
-        researchLimit,
-        planned,
-      ]
+    let frontier = 0
+    if (f.knowledge) {
+      const counts = f.knowledge.count
+      for (const t in counts) frontier = frontier + counts[t as keyof typeof counts] - 1
+      frontier /= totalStudies
     }
-    const [
-      nextIncomeRate,
-      relief,
-      targeted,
-      defenseWeight,
-      socialWeight,
-      capitalWeight,
-      researchLimit,
-      planned,
-    ] = plan()
+    const taxCut = room * course.cut
+    const borrowing = fragile ? 0 : course.deficit * trend
+    const need = regularRate(
+      leverage,
+      service,
+      unemployment,
+      last?.stress ?? 0,
+    )
+    // Revenue already given up to a cut. The treasury covers it, so that
+    // programmes are not cut along with the taxes.
+    const forgone = Math.min(
+      taxCut,
+      Math.max(0, need - current) * taxablePayroll,
+    )
+    const nextIncomeRate =
+      (w.day - START_DAY) % 90 === 0 && last
+        ? nextRate(current, need, taxCut / Math.max(1, taxablePayroll))
+        : current
+    const slowdown = clamp(1 - g / Math.max(1, trend), 0.2)
+    const canRespond = !fragile && leverage < 1.05
+    const relief = canRespond
+      ? Math.min(0.012 * trend, 0.065 * slowdown * trend + support)
+      : 0
+    // Reassign existing programme funds above the cap, never spend them twice.
+    const targeted = canRespond
+      ? Math.min(support, relief + room - taxCut)
+      : 0
+    const stance =
+      0.005 +
+      0.00017 * f.values.military +
+      0.00013 * f.values.welfare +
+      0.00009 * f.values.expansion -
+      0.00008 * f.values.caution
+    const cut =
+      0.036 * leverage +
+      0.065 * Math.max(0, leverage - 0.85) +
+      0.045 * Math.max(0, service - 0.15) +
+      (fragile ? 0.025 : 0)
+    const regular =
+      receipts * 0.65 + revenue * 0.35 + room - taxCut + forgone + borrowing
+    const envelope = Math.max(
+      0.035 * g,
+      regular + g * (stance - cut + (war ? 0.045 : 0)) + relief,
+    )
+    // Research institutions pay their employees and purchase supplies before
+    // the auction. Only the amount used becomes a binding liability. The
+    // unspent appropriation remains available to the treasury.
+    const defenseWeight =
+      (course.defense * (0.12 + 0.0018 * f.values.military) +
+        (war ? 0.45 : 0)) *
+      request(uptake.arms)
+    const researchWeight =
+      course.research * (0.13 + 0.001 * f.values.science + 0.12 * frontier)
+    const socialWeight =
+      recipients > 0
+        ? course.social * (0.36 + 0.0016 * f.values.welfare) +
+          unemployment * 0.65 +
+          Math.min(1, pensionDue / dt / Math.max(1, receipts))
+        : 0
+    const capitalWeight =
+      course.works *
+      (0.14 + 0.001 * f.values.expansion) *
+      request(uptake.works)
+    const available = Math.max(0, envelope - subsidy - outbound - payouts)
+    const researchLimit = Math.min(
+      (available * researchWeight) /
+        (defenseWeight + researchWeight + capitalWeight + socialWeight),
+      research * 1.15 + g * (0.002 + frontier * 0.002),
+    )
+    const planned = Math.max(0, available - Math.max(allocation, research))
     const result = clearAuction(
       w,
       f,
@@ -387,10 +367,12 @@ export function closeBudget(w: World, updatePrices = true) {
             : Math.max(relief, targeted) > 0.001 * trend
               ? '景気対策'
               : f.course!.name
-    const bidders = homes.reduce(
-      (sum, b) => sum + weight(b) * worksWeight(w, b),
-      0,
-    )
+    let bidders = 0
+    for (let i = 0; i < homes.length; i++) {
+      const b = homes[i]
+      bids[i] = weight(b) * worksWeight(w, b)
+      bidders += bids[i]
+    }
     const fill = planned > 0 ? executed / planned : 0
     const directed = Math.min(planned, targeted) * fill
     finance.stimulus = Math.min(planned, Math.max(relief, targeted)) * fill
@@ -401,7 +383,8 @@ export function closeBudget(w: World, updatePrices = true) {
       (defenseWeight + infrastructureWeight + socialWeight)
     const social = unit * socialWeight + directed
     if (recipients > 0)
-      for (const b of homes) {
+      for (let i = 0; i < homes.length; i++) {
+        const b = homes[i]
         const share = dt * (weight(b) / recipients)
         b.transfer =
           unit * socialWeight * share +
@@ -421,7 +404,7 @@ export function closeBudget(w: World, updatePrices = true) {
           unit * defenseWeight * share,
           unit *
             infrastructureWeight *
-            (dt * ((weight(b) * worksWeight(w, b)) / bidders)),
+            (dt * (bids[i] / bidders)),
         )
       }
     // Escrow remains a treasury asset until the supplier actually delivers.

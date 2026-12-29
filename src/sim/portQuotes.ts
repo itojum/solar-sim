@@ -64,10 +64,14 @@ export function shippingSurplus(b: Port, i: number, regular: number) {
 export function shortage(b: Store, i: number, pending = 0) {
   const goal = storeGoal(b, i)
   const held = stock(b, i)
-  const replenish = Math.min(
-    goal + displaced(b, i, held) - held,
-    b.plant.used[i],
-  )
+  return shortageAt(b, i, pending, goal, held, displaced(b, i, held))
+}
+
+// Voyage sizing already has these three balances for its capacity check.
+export function shortageAt(
+  b: Store, i: number, pending: number, goal: number, held: number, own: number,
+) {
+  const replenish = Math.min(goal + own - held, b.plant.used[i])
   const limit = (machinery(i) ? 0.25 : 0.22) * goal
   return Math.min(limit, Math.max(safe * goal - held, replenish)) - pending
 }

@@ -260,7 +260,7 @@ export function expand(w: World, f: Faction, homes: Base[]) {
   if (roll(w) > chance && !retry && !reassess) return
   // Count claims once, including missions still waiting to launch.
   const occupied: Record<string, number> = Object.create(null)
-  for (const id of shipIds(w)) {
+  for (const id of shipGroups(w)?.colonies ?? shipIds(w)) {
     const ship = w.ships[id]
     if (ship?.kind !== 'colony') continue
     if (ship.ownerId === f.id) return
@@ -617,6 +617,9 @@ export function resupply(w: World, b: Base) {
     : index.all
   for (const o of sources) {
     if (o === b || ((inbound || advance) && (o.parked?.length ?? 0) < 2)) continue
+    // Cheap exclusions from canExport before examining individual resources.
+    if (o.blockade || o.kind === 'station' || o.damage >= 0.3 || o.unrest >= 65 ||
+        (o.kind === 'colony' && o.status !== 'stable')) continue
     let score = 0,
       urgent = false
     for (const { r, i, room, deficit } of requested) {

@@ -229,14 +229,9 @@ export function weather(b: Base, day: number) {
     )
   }
   // The scheduled output already includes damage. Apply weather once.
-  b.energyDelta = b.normalEnergy * (light - 1)
-  b.foodDelta = b.normalFood * (harvest - 1)
-  if (b.localLimits) {
-    b.foodDelta = Math.min(b.foodDelta, b.localLimits.food - b.normalFood)
-    b.energyDelta = Math.min(
-      b.energyDelta,
-      b.localLimits.energy - b.normalEnergy,
-    )
-  }
+  const energy = b.normalEnergy, food = b.normalFood, limits = b.localLimits
+  const power = energy * (light - 1), crops = food * (harvest - 1)
+  b.energyDelta = limits ? Math.min(power, limits.energy - energy) : power
+  b.foodDelta = limits ? Math.min(crops, limits.food - food) : crops
   b.production = b.normalProduction + b.energyDelta + b.foodDelta
 }

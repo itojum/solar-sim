@@ -4,6 +4,12 @@
 
 [移行計画](zig-wasm-migration.md)に沿った試作。通常のURLでは従来のTypeScript（TS）で進み、Wasmを取得しない。URLに `?engine=zig` を付けて開くと、[Worker](../src/worker/boot.ts)が進行開始前に一度だけ読み込む。読み込み中の操作は到着順に処理する。開発者ツールのコンソールに `Zig/Wasm` と線形メモリの確保バイト数が出る。
 
+## 実行経路の選び方
+
+- `?engine=zig` と通常の200年Benchの `wasm=true` は、[段階5の速度を優先する構成](zig-wasm-integration.md#性能を優先する実行経路)を使う。全地域の月次生産、材料費・動力費、地域内販売と次期価格の計算を月1回の `closeMarkets` にまとめる。日次処理、地域間取引や企業決算はTSで行う。
+- `?engine=zig-live` は、日次処理と地上取引などに移植範囲を広げた比較用の経路。TSとWasmを月内に複数回往復する。両経路の保存形式は共通。
+- 以下の段階1・2の挙動を単独で検証する場合は、[エンジン](../src/wasm/engine.ts)を `createEngine(bytes, undefined, 'production')` で作る。
+
 ## ビルドと切り戻し
 
 - Node.jsは[.nvmrc](../.nvmrc)に合わせる。`npm ci` 後、最初のビルドまたはZig試験で[公式のZig 0.17.1](https://ziglang.org/download/)を取得する。[取得スクリプト](../scripts/zig.mjs)に版と6環境のSHA-256を固定し、展開前に照合する。公式サイトから取得できない場合は公式一覧にあるミラーを使い、同じ値を検査する。対象はLinux・macOS・Windowsのx64とarm64。初回はネットワーク、curlとtar（Linuxではxz対応）が必要。以後は `node_modules/.cache` に展開した同じ版を再利用する。
@@ -12,7 +18,7 @@
 
 ## 段階1・2　月次生産と価格計算
 
-以下は比較用に維持する部分実装。日次進行と台帳の管理をTSに残すのはこの段階までの設計である。[今後の実装方針](zig-wasm-migration.md#段階2をどう引き継ぐか)では生産の計算式と試験を引き継ぎ、月次の転記を日次・月次共通の進行処理に置き換える。
+以下は比較用に維持する部分実装。[移行計画](zig-wasm-migration.md#段階2をどう引き継ぐか)の常駐化に向けた試作でも生産の計算式と試験を引き継ぐ。
 
 [月次決算](../src/sim/accounts.ts)で、全[生産地域](../src/sim/baseIndex.ts)の数値を並べ、30日ごとに1回だけ `closeMonth(地域数, ペア数)` を呼ぶ。共同生産の拠点群は合算した一つの市場として扱う。日次進行と介入はTSに残す。初期在庫はTSで設定し、初期世界を調整する試行決算は通常進行の回数に含めない。
 

@@ -24,7 +24,7 @@ import {
   type RoadDelivery,
 } from './transshipment'
 import { exportLimit } from './exportFunds'
-import { importRoom, release } from './importFunds'
+import { canImport, importRoom, release } from './importFunds'
 import { quoteStop, reserveStop } from './secondPort'
 import { OrderBook, type PortOrders } from './orderBook'
 import { departureMix } from './origins'
@@ -73,6 +73,7 @@ import {
   shippingSurplus,
   surplus,
   shortage,
+  shortageAt,
   askPrice,
   bidPrice,
   type Port,
@@ -462,7 +463,13 @@ function clearMarket(
     )
       return false
     const terms = agreementForKey(w, key)
-    if (!importRoom(w, to) && !terms?.deposit) return false
+    // This gate only asks whether the desk has any room. Its own cash
+    // is a lower bound, so skip pricing bank credit on a funded account.
+    // Actual commitments still check the live balance and required amount.
+    if (!terms?.deposit) {
+      const funded = !wasm?.world && (to.merchants ?? 0) > 0
+      if (!(funded ? canImport(w, to) : importRoom(w, to))) return false
+    }
     // The short-haul comparison has stricter price and arrival conditions.
     // Only a booking there rules out a later ordinary export.
     if (offer.maxLanded === undefined) attempted.add(key)
@@ -482,7 +489,7 @@ function clearMarket(
     const prior = terms?.deposit ?? 0
     const firstPass = !offer.convoy?.next
     const result =
-      joinVoyage(w, offer, pending, budget, loading) ||
+      joinVoyage(w, offer, pending, budget, loading.get(route)) ||
       (firstPass &&
         shipOrder(w, offer, pending, budget, loading, sailing, hullsDue))
     if (result && 'filled' in result) {
@@ -638,6 +645,8 @@ function clearMarket(
     from: Port
     ask: number
     free?: number
+    domestic?: number
+    foreign?: number
     // A survey depends on the ordered port pair and month, not the product.
     surveyed: Map<Port, boolean>
   }
@@ -818,7 +827,7 @@ function clearMarket(
       if (!ranked) {
         for (const quote of asks) {
           quote.ask = quote.row.ask(i)
-          quote.free = undefined
+          quote.free = quote.domestic = quote.foreign = undefined
         }
         asks.sort((a, b) => a.ask - b.ask)
         ranked = true
@@ -829,6 +838,10 @@ function clearMarket(
           ? localBid
           : dockCeiling(w, to, i, pending, localBid)
       if (asks[0].ask >= cap) continue
+      const localGap = Math.max(
+        0,
+        (to.plant.forecast?.[i] ?? 0) - (to.plant.available?.[i] ?? 0),
+      )
       let candidates: Candidate[] | undefined
       for (const quote of shortlist(asks, reviewDay, to.id, selected)) {
         const { from, ask, surveyed } = quote
@@ -854,9 +867,11 @@ function clearMarket(
             : localBid
         const netBid = matchGrade(from, to, i, bid) / gross
         if (!(netBid > ask)) continue
-        // A giant warehouse cannot ship its entire inventory in one launch.
-        const quantity = Math.min(
-          need,
+        // During collection exportable() distinguishes buyers only by
+        // nationality. Reuse the two limits until the next item. Actual
+        // dispatch always rechecks stock after earlier orders have shipped.
+        const market = from.ownerId === to.ownerId ? 'domestic' : 'foreign'
+        const limit = (quote[market] ??= Math.min(
           exportable(
             w,
             from,
@@ -865,14 +880,11 @@ function clearMarket(
             (quote.free ??= shippingStock(w, from, i, quote.row)),
           ),
           maxQuantity(w.factions[from.ownerId], i),
-        )
+        ))
+        const quantity = Math.min(need, limit)
         if (!(quantity > 0)) continue
         // On interplanetary bids prioritize reliable specialist supply when
         // the receiving port cannot cover orders with installed capacity.
-        const localGap = Math.max(
-          0,
-          (to.plant.forecast?.[i] ?? 0) - (to.plant.available?.[i] ?? 0),
-        )
         const underused = Math.max(
           0,
           (from.plant.available?.[i] ?? 0) - (from.plant.plan?.[i] ?? 0),
@@ -1331,29 +1343,31 @@ function lot(
   }
   // Goods that replace the port's own output make it produce less. Until then
   // the ship is under way, so count on what it would replace meanwhile.
-  const own = displaced(to, item)
-  const goal = processedInput(item)
-    ? storeGoal(to, item)
-    : to.plant.target[item]
+  const held = stock(to, item)
+  const own = displaced(to, item, held)
+  const target = storeGoal(to, item)
+  const processed = processedInput(item)
+  const goal = processed ? target : to.plant.target[item]
   const net =
     own > 0
-      ? processedInput(item)
+      ? processed
         ? Math.max(0, to.plant.used[item] - to.plant.made[item] + own)
         : Math.max(to.plant.used[item], to.plant.made[item])
       : to.plant.used[item] - to.plant.made[item]
   // Net withdrawals continue during the outbound trip. Never count the
   // same shipment twice or ship surplus that the destination will produce.
-  const forecast = shortage(to, item, pending) + (net * days) / 30
+  const withdrawals = (net * days) / 30
+  const forecast = shortageAt(to, item, pending, target, held, own) + withdrawals
   // What the store can take, the seller spare and the shipper finance.
   const most = Math.min(
-    goal + own - stock(to, item) + (net * days) / 30 - pending,
+    goal + own - held + withdrawals - pending,
     maxQuantity(f, item),
     available,
     budget / Math.max(0.001, askPrice(from, item)),
   )
   const want = Math.min(
     terms?.quantity ?? Infinity,
-    Math.max(order.quantity, (net * days) / 30),
+    Math.max(order.quantity, withdrawals),
     Math.max(0, forecast),
     most,
   )
@@ -1382,12 +1396,11 @@ function joinVoyage(
   order: Offer,
   pending: number,
   budget: number,
-  loading: Loading,
+  ships: Ship[] | undefined,
 ) {
+  if (!ships) return false
   const { from, to, item } = order
   const f = w.factions[from.ownerId]
-  const ships = loading.get(routeKey(from, to))
-  if (!ships) return false
   const plans = wasm?.world && ships.length
     ? planLoads(w, order, 0, pending, budget, false, false, ships)
     : undefined

@@ -256,6 +256,11 @@ function quote(
     : Math.max(0.0001 * capacity, (revenue + wages) / n)
   let best: Retrofit | undefined
   let gain = -Infinity
+  const breakageRate = Math.max(0, profit / n)
+  const shortage = Math.min(value, orders / n)
+  const vacancy = s.openings
+    ? Math.max(0, 1 - (s.workers ?? 0) / s.openings)
+    : 0
   for (const branch of groups) {
     const level = x.levels[branch] + 1
     if (known[branch] < level) continue
@@ -273,13 +278,9 @@ function quote(
     const power = metal * (robotic ? 3 + 0.35 * (era - 2) : 1.8)
     const cost = (metal * metalPrice + power * powerPrice) / n
     const maintenance = (0.08 * cost) / sections
-    const breakage = 0.16 * months * Math.max(0, profit / n)
-    const shortage = Math.min(value, orders / n)
+    const breakage = 0.16 * months * breakageRate
     // Only unfilled positions or hours released through attrition are
     // recoverable within the investment horizon.
-    const vacant = s.openings
-      ? Math.max(0, 1 - (s.workers ?? 0) / s.openings)
-      : 0
     const saved = robotic
       ? 1 -
         (staffingRatio(name, level) / staffingRatio(name, level - 1)) *
@@ -287,7 +288,7 @@ function quote(
       : 0
     const efficiency = robotic
       ? (Math.min(0.35, saved) * wages) / n +
-        Math.min(vacant, saved) * value * 0.36
+        Math.min(vacancy, saved) * value * 0.36
       : (name === '医療' ? 0.048 : 0.014) * value
     const premium =
       yard && (b.shipOrders?.length || b.yardActivity?.quoted !== undefined)
@@ -359,7 +360,7 @@ export function reviewMethods(w: World, b: Base, f: Faction) {
   const phase = Math.floor((w.day - START_DAY) / 30) + Number(b.id.slice(1))
   let i = 0
   if (!b.businesses) return
-  for (const name of Object.keys(b.businesses)) {
+  for (const name in b.businesses) {
     if (name === '研究所' || name === '大学' || isContractor(name)) continue
     const s = b.businesses[name]
     if (s.state === '閉鎖') {
@@ -368,8 +369,8 @@ export function reviewMethods(w: World, b: Base, f: Faction) {
         const archive = (b.academy.archive ??= {})
         archive[name] = Math.max(archive[name] ?? 1, learned)
       }
-      delete gear[name]
-      if (b.methodHistory) delete b.methodHistory[name]
+      if (gear[name] !== undefined) delete gear[name]
+      if (b.methodHistory?.[name] !== undefined) delete b.methodHistory[name]
       continue
     }
     if (s.state === '休止' || !s.rate) continue
@@ -395,12 +396,13 @@ export function reviewMethods(w: World, b: Base, f: Faction) {
         b.local?.levels ?? f.knowledge.levels,
         history,
       )
-      if (
-        !x.offer &&
-        b.local &&
-        methodGroups(name).some((t) => b.local!.levels[t] < f.tech[t])
-      )
-        x.reason = '現地での技術移転待ち'
+      if (!x.offer && b.local) {
+        for (const t of methodGroups(name))
+          if (b.local.levels[t] < f.tech[t]) {
+            x.reason = '現地での技術移転待ち'
+            break
+          }
+      }
       if (x.reason || !x.offer) continue
       r = x.offer
       if (

@@ -113,6 +113,7 @@ function groups() {
     bound: new Map<string, string[]>(),
     hulls: new Map<string, string[]>(),
     travelers: [] as string[],
+    colonies: [] as string[],
   }
 }
 type Groups = ReturnType<typeof groups>
@@ -127,6 +128,7 @@ export function shipGroups(w: World) {
     const id = plan.ids[g.read++]
     const s = w.ships[id]
     if (!s) continue
+    if (s.kind === 'colony') g.colonies.push(id)
     append(g.owner, s.ownerId, id)
     const exporter = payer(s)
     if (exporter !== s.ownerId) append(g.sponsored, exporter, id)

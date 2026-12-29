@@ -1101,3 +1101,33 @@ it('keeps fallback order after selecting the best quote from four sellers', asyn
     setEngine(undefined)
   }
 })
+
+it('reuses a price ladder after the buyers, grades and market size change', () => {
+  const { w, local, source, foreign } = setup()
+  clear(w)
+  expect(local.plant!.stock[item]).toBeCloseTo(30)
+  // Start the next auction with the former seller bidding for stock.
+  // A cloned world has no cached rows and must post the same journal.
+  for (const blocked of [true, false]) {
+    w.day += 30
+    foreign.blockade = blocked ? 'closed' : undefined
+    for (const [b, price, quantity] of [
+      [source, 190, 0],
+      [local, 70, 35],
+      [foreign, 55, 45],
+    ] as const) {
+      const p = b.plant!
+      p.price[item] = price
+      p.stock[item] = quantity
+      p.target[item] = quantity || 300
+      p.used[item] = p.inputs[item] = quantity ? 0 : 66
+      p.quality = products.map(() => 1)
+      if (b === local) p.quality[item] = blocked ? 0.9 : 1.05
+    }
+    const cold = structuredClone(w)
+    clear(w)
+    clear(cold)
+    expect(source.plant!.stock[item]).toBeGreaterThan(0)
+    expect(JSON.stringify(w)).toBe(JSON.stringify(cold))
+  }
+})

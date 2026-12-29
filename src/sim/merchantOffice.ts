@@ -36,7 +36,8 @@ export function planOffice(b: Base, day: number) {
   const { imports, exports, purchases } = o.current
   const work = imports + exports + purchases
   const staffed = !b.unmanned && b.population > 0 && b.status !== 'abandoned'
-  if (work > 0 || Object.keys(b.oreLots ?? {}).length) o.idle = 0
+  const active = work > 0 || (b.oreLots && Object.keys(b.oreLots).length > 0)
+  if (active) o.idle = 0
   else o.idle++
   if (!staffed || (o.idle >= 6 && !x?.arrears)) {
     if (x && x.state !== '閉鎖') {
@@ -49,7 +50,7 @@ export function planOffice(b: Base, day: number) {
     b.office = undefined
     return
   }
-  if (work > 0 || o.posts || Object.keys(b.oreLots ?? {}).length) {
+  if (active || o.posts) {
     o.posts = Math.max(1, Math.ceil(work / 15))
     if (x?.state === '閉鎖' && x.turnaround?.kind !== '破産清算') {
       x.state = '稼働'

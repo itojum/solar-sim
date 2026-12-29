@@ -459,12 +459,12 @@ export function economy(
     energy > r.energy && b.kind === 'city' ? energy : r.energy,
   )
   // A smaller target stops new storage. Food already in store only decays.
-  s.food = clamp(netFood, Math.max(food, r.food))
+  const meals = clamp(netFood, Math.max(food, r.food))
   const eaten = b.unmanned ? 0 : Math.max(0, householdFood - home - missing)
   const spoiled = b.unmanned
     ? 0
-    : expired(s.food, eaten + (plant?.inputs[3] ?? 0) / 30, localShelfLife(b))
-  s.food = Math.max(0, s.food - spoiled)
+    : expired(meals, eaten + (plant?.inputs[3] ?? 0) / 30, localShelfLife(b))
+  s.food = Math.max(0, meals - spoiled)
   s.fuel = clamp(
     s.fuel + v.fuel,
     fuel > r.fuel && b.kind === 'city' ? fuel : r.fuel,
@@ -606,7 +606,8 @@ export function economy(
     famine > 0 ? clamp(famine / Math.max(1e-9, householdFood), 1) : 0
   const oxygen = 0.25 * (1 - (cycle?.oxygenCoverage ?? 1))
   const hungry = thirst + cold + hunger + oxygen
-  const provision = clamp(b.basicCoverage ?? 1, 1)
+  const previous = b.basicCoverage
+  const provision = hungry > 0 || observingLosses ? clamp(previous ?? 1, 1) : 1
   const emergency =
     hungry > 0
       ? emergencyRate(b.kind, provision, thirst, cold, hunger, oxygen)
@@ -616,12 +617,10 @@ export function economy(
   // Exponential average, 30-day time scale. A new settlement starts with its observed coverage.
   const coverage = Math.max(0, 1 - hungry / 3)
   b.basicCoverage =
-    b.basicCoverage == null
-      ? coverage
-      : b.basicCoverage + (coverage - b.basicCoverage) / 30
+    previous == null ? coverage : previous + (coverage - previous) / 30
   b.shortages += hungry + Number(!s.metal) + Number(!s.fuel)
   const before = b.population
-  b.population = Math.max(0, b.population + b.growth - emergency * b.population)
+  b.population = Math.max(0, before + b.growth - emergency * before)
   if (b.operationBatch) b.operationBatch.population = b.population
   const d = b.demography
   if (d) {
@@ -631,14 +630,15 @@ export function economy(
     const war = Math.min(loss - ordinary, d.dailyWar)
     d.deaths += ordinary
     d.war += war
-    d.crisis += loss - ordinary - war
+    const crisis = loss - ordinary - war
+    d.crisis += crisis
     if (observingLosses) {
       const exposure = b.kind === 'city' ? 1 - 0.5 * provision : 1
       allocateLosses(
         observingLosses[b.kind],
         ordinary,
         war,
-        loss - ordinary - war,
+        crisis,
         thirst,
         exposure * cold,
         exposure * hunger,

@@ -1,4 +1,4 @@
-import { afterEach, expect, it } from 'vitest'
+import { afterEach, expect, it, vi } from 'vitest'
 import { createWorld } from '../sim'
 import { productionMonth } from '../sim/accounts'
 import { marketEngine, testEngine } from '../test/wasm'
@@ -29,3 +29,38 @@ it('clears all markets in one run with the same postings as TS settlement', () =
   for (const [i, market] of actual.entries())
     expect(market).toEqual(expected[i])
 }, 30000)
+
+
+it('only crosses into Wasm for closeMarkets after startup, even after growth', () => {
+  const proto = WebAssembly.Instance.prototype
+  const getExports = Object.getOwnPropertyDescriptor(proto, 'exports')!.get!
+  const calls: string[] = []
+  const spy = vi.spyOn(proto, 'exports', 'get').mockImplementation(function (
+    this: WebAssembly.Instance,
+  ) {
+    const api: WebAssembly.Exports = { ...getExports.call(this) }
+    for (const name of Object.keys(api)) {
+      const fn = api[name]
+      if (typeof fn !== 'function') continue
+      api[name] = (...args: number[]) => {
+        calls.push(name)
+        return fn(...args)
+      }
+    }
+    return api
+  })
+  try {
+    const { memory, production } = marketEngine()
+    calls.length = 0
+    for (const size of [1, 100, 2]) {
+      production.begin(size, size)
+      production.run()
+    }
+    memory.grow(1)
+    production.begin(3, 3)
+    production.run()
+    expect(calls).toEqual(Array(4).fill('closeMarkets'))
+  } finally {
+    spy.mockRestore()
+  }
+})

@@ -265,6 +265,16 @@ export type Quote = {
   duty: number
   net: number
 }
+// A spot ladder can contain one quote per seller/buyer pair. Keep the
+// numerical scratch rows between months, without keeping the previous
+// market (linked lots, regional accounts and flows) alive through them.
+const spotBuffers = new WeakMap<World, { rows?: Quote[] }>()
+function spotBuffer(w: World) {
+  let buffer = spotBuffers.get(w)
+  if (!buffer) spotBuffers.set(w, (buffer = {}))
+  return buffer
+}
+
 const stable = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0)
 
 // Marginal value of the ingredient in a working line. Production cost already
@@ -905,6 +915,16 @@ function allocate(
     const winner = quotes[chosen]
     for (let j = chosen; j > o.start; j--) quotes[j] = quotes[j - 1]
     quotes[o.start] = winner
+    // We already know the next choice, including when the risk premium
+    // promoted a different supplier. Keep the rest stable and defer sorting
+    // until a buyer actually needs a third offer.
+    if (o.end - o.start > 2) {
+      const fallback = chosen === best ? second : best
+      const index = fallback < chosen ? fallback + 1 : fallback
+      const runner = quotes[index]
+      for (let j = index; j > o.start + 1; j--) quotes[j] = quotes[j - 1]
+      quotes[o.start + 1] = runner
+    }
   }
   // Only orders with unexamined quotes can bid again. Compact the
   // scratch list in place, preserving tie order and the linked lots.
@@ -926,8 +946,8 @@ function allocate(
         while (o.start + o.next < o.end) {
           // A sale that satisfies the entire order never sorts its tail.
           // A seller may also sell out before this order's first turn.
-          if (o.next === 1 && o.end - o.start > 2)
-            rank(quotes, byCost, o.start + 1, o.end)
+          if (o.next === 2 && o.end - o.start > 3)
+            rank(quotes, byCost, o.start + 2, o.end)
           const q = quotes[o.start + o.next++]
           if (q.supply.quantity > 0) {
             bids[count++] = q
@@ -1221,7 +1241,10 @@ export function groundMarket(
     sellersForItem: Supply[] = []
   // Contract quotes are consumed immediately. Spot quotes live until
   // allocate finishes for this item on this body, never across auctions.
-  const quotes: Quote[] = []
+  const buffer = wasm?.world ? undefined : spotBuffer(w)
+  const quotes = buffer?.rows ?? []
+  // A nested market must acquire its own rows until this auction ends.
+  if (buffer) buffer.rows = undefined
   const spot = wasm?.world ? new QuoteBook() : undefined
   const auction = spot
     ? new GroundAuction(new Set([...nodes.keys(), ...contracts.map(a => a.from)]))
@@ -1737,6 +1760,14 @@ export function groundMarket(
       }
     }
   } finally {
+    if (buffer) {
+      // Every accepted quote overwrites both pointers before use.
+      for (let j = 0; j < quotes.length; j++) {
+        const row: Partial<Quote> = quotes[j]
+        row.order = row.supply = undefined
+      }
+      buffer.rows = quotes
+    }
     sales?.release()
     wasm?.world?.releaseLots()
   }
