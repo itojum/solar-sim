@@ -87,6 +87,9 @@ export function calibrateOpening(
   ] as const
 
   const sites = Object.values(sim.bases)
+  // The rehearsal estimates inherited contracts. The playable world is
+  // a separate set of bases and reprices them from its first closing.
+  for (const b of sites) b.openingContracts = true
   for (let period = 0; period < 24; period++) {
     for (const b of sites)
       if (b.kind === 'city') {
