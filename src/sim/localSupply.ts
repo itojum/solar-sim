@@ -1,3 +1,4 @@
+import { reviewSupply } from './supplyReturn'
 import { bodies, clamp } from './core'
 import { installedTech } from './methods'
 import { recoveredShare } from './nutrients'
@@ -7,6 +8,9 @@ import type { Base, Faction } from './types'
 // Quantities are in the simulation's commodity units (not tonnes). Process
 // parameters below are tuning assumptions. No stock is credited at planning.
 export type Cycles = {
+  farmSetup?: boolean
+  fuelSetup?: boolean
+  reviewed?: boolean
   fertilizer: number
   recoveredNutrients?: number
   waterRecovery: number
@@ -34,7 +38,7 @@ export type Cycles = {
   load: number
 }
 
-export function planSupply(b: Base, f: Faction) {
+export function planSupply(b: Base, f: Faction, closing = false) {
   if (b.kind === 'city') return
   const c = (b.cycles ??= {
     fertilizer: 1,
@@ -78,6 +82,20 @@ export function planSupply(b: Base, f: Faction) {
   c.ice =
     !b.ring && b.kind === 'colony' && water.mining >= 2 && yieldFactors[0] > 0
   c.waterPower = c.ice ? 0.105 : 0.04
+  if (b.kind === 'colony' && !b.ring && b.plant && (closing || c.reviewed)) {
+    if (closing) {
+      reviewSupply(
+        b,
+        c,
+        agri.life,
+        yieldFactors[3],
+        yieldFactors[4],
+        installedTech(b, 4, f).life >= 2,
+      )
+      c.reviewed = true
+    }
+    return
+  }
   // A local fuel refinery either processes a native feedstock or splits
   // water. Choose using delivered prices, including inherited freight.
   const prices = b.plant?.unitCost
