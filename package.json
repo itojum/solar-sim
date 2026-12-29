@@ -20,7 +20,7 @@
     "wasm": "node scripts/zig.mjs build-exe src/wasm/economy.zig -target wasm32-freestanding -O ReleaseSmall -fno-entry -rdynamic -femit-bin=src/wasm/economy.wasm",
     "wasm:closed": "node scripts/zig.mjs build-exe src/wasm/closed.zig -target wasm32-freestanding -O ReleaseSmall -fno-entry -rdynamic -femit-bin=src/wasm/closed.wasm",
     "wasm:market-replay": "node scripts/zig.mjs build-exe src/wasm/market-replay.zig -target wasm32-freestanding -O ReleaseSmall -fno-entry -rdynamic -femit-bin=src/wasm/market-replay.wasm",
-    "test:market-replay": "node scripts/zig.mjs test src/wasm/market-orders.zig && npm run wasm && npm run wasm:market-replay && node scripts/market-replay.mjs",
+    "test:market-replay": "node scripts/zig.mjs test src/wasm/market-settlement.zig && npm run wasm && npm run wasm:market-replay && node scripts/market-replay.mjs",
     "test:closed": "npm run wasm:closed && node scripts/closed.mjs",
     "test:zig": "node scripts/zig.mjs test src/wasm/economy.zig",
     "test:worker": "node scripts/worker-wasm.mjs",

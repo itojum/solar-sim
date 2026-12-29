@@ -1,5 +1,6 @@
 // Node-only recorder. Capture the actual stage-2 order book before each close.
 import { START_DAY, createWorld, intervene, step } from '../sim'
+import { observe, probe } from './market-observe'
 import { productionAreas } from '../sim/baseIndex'
 import { domestic, capital, normal, products } from '../sim/products'
 import { shipyardLevel } from '../sim/industry'
@@ -116,7 +117,20 @@ function capture(area: Region, first: number, last: number, end: number) {
     [at(p.exports), at(p.available)],
     [at(area.params), input.length],
   ].map(([offset, end]) => ({ offset, values: input.subarray(offset, end) }))
-  return { input, pairs, spans }
+  // Prices of processed goods, their freight and the previous demand
+  // trend now belong to the local market. Only basic spot prices arrive.
+  const localSpans = [
+    [0, at(d.previous)],
+    [at(d.replacements), at(d.minimum)],
+    [at(area.costs.enabled), at(area.costs.total)],
+    [at(area.prices.base), at(area.prices.cost)],
+    [at(p.used), at(p.price) + 5],
+    [at(p.previousCost), at(p.exFreight)],
+    [at(p.rate), at(p.orders)],
+    [at(p.exports), at(p.available)],
+    [at(area.params), input.length],
+  ].map(([offset, end]) => ({ offset, values: input.subarray(offset, end) }))
+  return { input, pairs, spans, localSpans }
 }
 
 export function record(
@@ -155,6 +169,7 @@ export function record(
     0,
     0,
   ]
+  const market = observe(b, w)
   const engine = createEngine(bytes)
   const monthly = engine.production
   const run = monthly.run
@@ -209,6 +224,7 @@ export function record(
     }
     revenue += amount
   }
+  Object.assign(probe, market.hooks)
   setEngine(engine)
   try {
     const days = []
@@ -253,6 +269,7 @@ export function record(
           Number(accident),
           discovery ? b.reserves.food : -1,
         ],
+        settlement: closing ? market.finish() : undefined,
         frame: frame as Frame | undefined,
         expected: [
           ...current,
@@ -268,8 +285,10 @@ export function record(
         ],
       })
     }
-    return { id: b.id, initial, days }
+    return { id: b.id, initial, days, opening: market.opening }
   } finally {
+    for (const key of Object.keys(probe))
+      delete probe[key as keyof typeof probe]
     setEngine(undefined)
   }
 }

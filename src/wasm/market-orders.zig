@@ -50,7 +50,16 @@ fn ration(bids: *Column, prices: *const Column, items: []const usize, cash: f64)
     for (items) |i| bids[i] *= ratio;
 }
 
+pub const Split = struct {
+    retail: Column = @splat(0),
+    public: Column = @splat(0),
+};
+
 pub fn prepare(r: *economy.Region, entries: []const economy.Pair, c: *const Catalog, x: *const Input) bool {
+    var split: Split = .{};
+    return generate(r, entries, c, x, &split);
+}
+pub fn generate(r: *economy.Region, entries: []const economy.Pair, c: *const Catalog, x: *const Input, split: *Split) bool {
     const people = if (x.unmanned != 0) 0 else (x.population + x.visitors) / 1000;
     const lines = if (x.industry >= 0) x.industry else if (x.unmanned != 0) 100 else @max(0.02, x.population / 1000);
     var bids = std.mem.zeroes(Column);
@@ -73,6 +82,7 @@ pub fn prepare(r: *economy.Region, entries: []const economy.Pair, c: *const Cata
         if (i == 30 and x.clothing >= 0) retail = x.clothing;
         if (i == 31 and x.prepared >= 0) retail = x.prepared;
         if (i == 32 and x.durable >= 0) retail = x.durable;
+        split.retail[i] = retail;
         var need = c.capital[i] * lines;
         if (x.unmanned != 0 and (i == 20 or i == 27 or i == 37 or i == 38)) need = 0;
         switch (i) {
@@ -103,6 +113,7 @@ pub fn prepare(r: *economy.Region, entries: []const economy.Pair, c: *const Cata
         if (i >= 34 and i <= 36) r.orders[i] *= 0.1;
         if (!std.math.isFinite(r.orders[i]) or r.orders[i] < 0) return false;
     }
+    split.public = bids;
     // Propagate firm orders only through operating local lines. Validate the
     // offsets here because this pass precedes economy.close's own checks.
     var end = entries.len;

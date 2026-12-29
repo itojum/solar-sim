@@ -2,6 +2,7 @@
 const std = @import("std");
 const economy = @import("economy.zig");
 const orders = @import("market-orders.zig");
+const settlement = @import("market-settlement.zig");
 const Column = [40]f64;
 const State = extern struct {
     stock: Column,
@@ -82,15 +83,45 @@ export fn orderCheck() *[4]Column {
     return &comparison;
 }
 
-fn close(s: *State, count: usize, generate: bool) bool {
+var balances: settlement.Ledger = undefined;
+var inputs: settlement.Inputs = undefined;
+var tickets: [512]settlement.Ticket = undefined;
+
+export fn balanceSheet() *settlement.Ledger {
+    return &balances;
+}
+export fn balanceBytes() usize {
+    return @sizeOf(settlement.Ledger);
+}
+export fn payments() *settlement.Inputs {
+    return &inputs;
+}
+export fn paymentBytes() usize {
+    return @sizeOf(settlement.Inputs);
+}
+export fn invoices() *[tickets.len]settlement.Ticket {
+    return &tickets;
+}
+export fn advanceSettled(n: usize, count: usize, bills: usize) i32 {
+    if (bills > tickets.len) return -1;
+    var next = balances;
+    const result = progress(n, count, true, &next, tickets[0..bills]);
+    if (result > 0 and result & 256 != 0) balances = next;
+    return result;
+}
+
+fn close(s: *State, count: usize, generate: bool, ledger: ?*settlement.Ledger, bills: []const settlement.Ticket) bool {
     var r = region;
     r.stock = s.stock;
-    if (generate and !orders.prepare(&r, pairs[0..count], &catalog, &drivers)) return false;
+    if (ledger) |l| settlement.open(&r, l);
+    var split: orders.Split = .{};
+    if (generate and !orders.generate(&r, pairs[0..count], &catalog, &drivers, &split)) return false;
     // Dock allocations mutate the pairs. A rejected request must be retryable.
     var working: [1644]economy.Pair = undefined;
     @memcpy(working[0..count], pairs[0..count]);
     var cursor: usize = 0;
     if (!economy.close(&r, working[0..count], &cursor) or cursor != count) return false;
+    if (ledger) |l| if (!settlement.settle(l, &r, &inputs, &split, bills)) return false;
     if (generate) comparison = .{ r.orders, r.demand.committed, r.demand.estimate, r.demand.target };
     s.stock = r.stock;
     var revenue: f64 = 0;
@@ -112,12 +143,12 @@ fn close(s: *State, count: usize, generate: bool) bool {
 // days committed in the low byte, plus flags for close (256) and command
 // (512). A negative return rejects the batch without publishing partial days.
 export fn advance(n: usize, count: usize) i32 {
-    return progress(n, count, false);
+    return progress(n, count, false, null, &.{});
 }
 export fn advanceOrders(n: usize, count: usize) i32 {
-    return progress(n, count, true);
+    return progress(n, count, true, null, &.{});
 }
-fn progress(n: usize, count: usize, generate: bool) i32 {
+fn progress(n: usize, count: usize, generate: bool, ledger: ?*settlement.Ledger, bills: []const settlement.Ticket) i32 {
     if (n == 0 or n > days.len or count > pairs.len or !valid(state.slot) or state.slot >= 30 or @floor(state.slot) != state.slot) return -1;
     var next = state;
     for (days[0..n], 0..) |*day, i| {
@@ -125,7 +156,7 @@ fn progress(n: usize, count: usize, generate: bool) i32 {
         next.elapsed += 1;
         next.slot += 1;
         if (next.slot == 30) {
-            if (!close(&next, count, generate)) return -1;
+            if (!close(&next, count, generate, ledger, bills)) return -1;
             next.slot = 0;
         }
         if (!transfer(&next, &day.after)) return -1;
@@ -215,4 +246,12 @@ export fn advancePacked(n: usize, count: usize, length: usize) i32 {
         previous_count = count;
     }
     return result;
+}
+
+var market_display: [8]f64 = undefined;
+export fn inspectSettled(item: usize) ?*[8]f64 {
+    const row = inspect(item) orelse return null;
+    market_display[0..5].* = row.*;
+    market_display[5..8].* = .{ balances.price[item], balances.household, balances.treasury };
+    return &market_display;
 }

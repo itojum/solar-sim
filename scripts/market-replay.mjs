@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { gunzipSync } from 'node:zlib'
 import { build } from 'vite'
+import { marketProbe } from './market-probe.mjs'
 import { packetWriter } from './market-packet.mjs'
 
 async function bundle() {
@@ -11,6 +12,7 @@ async function bundle() {
   try {
     await build({
       configFile: false,
+      plugins: [marketProbe()],
       logLevel: 'error',
       publicDir: false,
       build: {
@@ -31,13 +33,22 @@ const compiled = new WebAssembly.Module(
 )
 assert.deepEqual(WebAssembly.Module.imports(compiled), [])
 
-function instance(state, mode = 'full') {
+function instance(state, mode = 'full', opening) {
   const api = new WebAssembly.Instance(compiled).exports
   const view = (ptr, n) => new Float64Array(api.memory.buffer, ptr, n)
   assert.equal(api.stateBytes(), 127 * 8)
   assert.equal(api.dayBytes(), 83 * 8)
   assert.equal(state.length, 127)
-  const generated = mode === 'orders'
+  const settle = mode === 'settled'
+  const generated = mode === 'orders' || settle
+  const balance = view(api.balanceSheet(), api.balanceBytes() / 8)
+  const inputs = view(api.payments(), api.paymentBytes() / 8)
+  const invoices = view(api.invoices(), 512 * 5)
+  if (settle) {
+    assert.equal(opening.length, balance.length)
+    balance.set(opening)
+  }
+  let bills = 0
   const drivers = view(api.orderInput(), api.orderBytes() / 8)
   const orderCheck = view(api.orderCheck(), 160)
   if (generated) view(api.orderCatalog(), orderCatalog.length).set(orderCatalog)
@@ -54,8 +65,10 @@ function instance(state, mode = 'full') {
     ledger[85],
     ledger[125],
   ]
-  const display = () => [...view(api.inspect(5), 5)]
+  const display = () =>
+    settle ? [...view(api.inspectSettled(5), 8)] : [...view(api.inspect(5), 5)]
   function prepare(days) {
+    bills = 0
     let count = 0,
       bytes = 0
     for (const [i, d] of days.entries()) {
@@ -69,7 +82,17 @@ function instance(state, mode = 'full') {
           assert.equal(d.frame.drivers.length, drivers.length)
           drivers.set(d.frame.drivers)
           bytes += drivers.byteLength
-          for (const { offset, values } of d.frame.spans) {
+          if (settle) {
+            const { input, tickets } = d.settlement
+            assert.equal(input.length, inputs.length)
+            inputs.set(input)
+            invoices.set(tickets)
+            bills = tickets.length / 5
+            bytes += input.byteLength + tickets.byteLength
+          }
+          for (const { offset, values } of settle
+            ? d.frame.localSpans
+            : d.frame.spans) {
             conditions.set(values, offset)
             bytes += values.byteLength
           }
@@ -87,11 +110,19 @@ function instance(state, mode = 'full') {
   return {
     ...(mode === 'delta'
       ? packetWriter(api)
-      : { prepare, advance: generated ? api.advanceOrders : api.advance }),
+      : {
+          prepare,
+          advance: settle
+            ? (n, count) => api.advanceSettled(n, count, bills)
+            : generated
+              ? api.advanceOrders
+              : api.advance,
+        }),
     orderCheck,
     display,
     closing,
     save: () => [...ledger],
+    funds: () => [...balance],
   }
 }
 
@@ -108,10 +139,14 @@ function check(actual, expected) {
   }
 }
 function replay(tape, limit, observe, restart = [], mode = 'full') {
-  let sim = instance(tape.initial, mode)
-  const history = []
+  let sim = instance(tape.initial, mode, tape.opening)
+  let history = []
+  let latest = tape.opening
+  const settlements = []
   const stats = {
-    catalogBytes: mode === 'orders' ? orderCatalog.byteLength : 0,
+    catalogBytes:
+      mode === 'full' || mode === 'delta' ? 0 : orderCatalog.byteLength,
+    openingBytes: mode === 'settled' ? tape.opening.length * 8 : 0,
     calls: 0,
     inputBytes: 0,
     dailyBytes: 0,
@@ -155,6 +190,7 @@ function replay(tape, limit, observe, restart = [], mode = 'full') {
     const d = tape.days[i - 1]
     assert.equal(status & 256, d.frame ? 256 : 0)
     assert.equal(status & 512, d.input[81] || d.input[82] >= 0 ? 512 : 0)
+    if (d.frame) latest = d.settlement.expected
     if (observe) {
       const t = performance.now()
       const summary = sim.display()
@@ -166,9 +202,27 @@ function replay(tape, limit, observe, restart = [], mode = 'full') {
         d.expected[45],
         d.expected[85],
         d.expected[125],
+        ...(mode === 'settled' ? [latest[5], latest[129], latest[128]] : []),
       ])
     }
-    if (d.frame && mode === 'orders') {
+    if (d.frame && mode === 'settled') {
+      const actual = sim.funds()
+      const expected = d.settlement.expected
+      assert.equal(actual.length, expected.length)
+      for (const [j, x] of actual.entries()) {
+        const y = expected[j]
+        if (
+          !Number.isFinite(x) ||
+          !Number.isFinite(y) ||
+          Math.abs(x - y) > 1e-9 * Math.max(1, Math.abs(y))
+        )
+          assert.fail(
+            'day ' + i + ' settlement ' + j + ' Zig ' + x + ' TS ' + y,
+          )
+      }
+      settlements.push(actual)
+    }
+    if (d.frame && (mode === 'orders' || mode === 'settled')) {
       for (let j = 0; j < 160; j++) {
         if (sim.orderCheck[j] !== d.frame.check[j])
           assert.fail(
@@ -185,10 +239,20 @@ function replay(tape, limit, observe, restart = [], mode = 'full') {
     }
     if (d.frame) history.push(sim.closing())
     if (limit === 1 || restart.includes(i)) check(sim.save(), d.expected)
-    if (restart.includes(i))
-      sim = instance(JSON.parse(JSON.stringify(sim.save())), mode)
+    if (restart.includes(i)) {
+      const checkpoint = JSON.parse(
+        JSON.stringify({
+          state: sim.save(),
+          history,
+          opening: mode === 'settled' ? sim.funds() : undefined,
+        }),
+      )
+      sim = instance(checkpoint.state, mode, checkpoint.opening)
+      i = checkpoint.state[120]
+      history = checkpoint.history
+    }
   }
-  return { result: { history, state: sim.save() }, stats }
+  return { result: { history, state: sim.save() }, stats, settlements }
 }
 
 // Explicitly exercise bit 31/63, a cleared field and a truncated recipe.
@@ -229,9 +293,39 @@ function testPacket(tape) {
 }
 function test(tape) {
   testPacket(tape)
+  const settlementSim = instance(tape.initial, 'settled', tape.opening)
+  const firstMonth = tape.days.slice(0, 29)
+  const last = firstMonth.at(-1)
+  const badTicket = {
+    ...last,
+    settlement: {
+      ...last.settlement,
+      tickets: [...last.settlement.tickets, 128, 0, 1, 0, 0],
+    },
+  }
+  const failed = settlementSim.prepare([...firstMonth.slice(0, -1), badTicket])
+  assert.equal(settlementSim.advance(firstMonth.length, failed.count), -1)
+  assert.deepEqual(settlementSim.save(), tape.initial)
+  assert.deepEqual(settlementSim.funds(), tape.opening)
+  const retried = settlementSim.prepare(firstMonth)
+  assert.equal(
+    settlementSim.advance(firstMonth.length, retried.count),
+    29 + 256 + 512,
+  )
+  check(settlementSim.save(), last.expected)
   const daily = replay(tape, 1, true)
   const fast = replay(tape, 30, false)
   const resumed = replay(tape, 30, true, [28, 29, 30, 59, 60])
+  const settled = replay(tape, 30, false, [], 'settled')
+  assert.deepEqual(settlementSim.funds(), settled.settlements[0])
+  assert.deepEqual(settled.result, daily.result)
+  for (const run of [
+    replay(tape, 1, true, [], 'settled'),
+    replay(tape, 30, true, [28, 29, 30, 59, 60], 'settled'),
+  ]) {
+    assert.deepEqual(run.result, settled.result)
+    assert.deepEqual(run.settlements, settled.settlements)
+  }
   const generated = replay(tape, 30, false, [], 'orders')
   assert.deepEqual(generated.result, daily.result)
   assert.deepEqual(replay(tape, 1, true, [], 'orders').result, daily.result)
@@ -307,8 +401,10 @@ function test(tape) {
 
 // Execute identical requests on fresh instances. Allocate and restore outside
 // timing. Include packet encoding and decoding, and exclude display and checks.
-function measure(tape, mode, expected) {
-  const runs = Array.from({ length: 64 }, () => instance(tape.initial, mode))
+function measure(tape, mode, expected, balances) {
+  const runs = Array.from({ length: 64 }, () =>
+    instance(tape.initial, mode, tape.opening),
+  )
   let inputMs = 0,
     wasmMs = 0,
     inputBytes = 0
@@ -334,7 +430,10 @@ function measure(tape, mode, expected) {
     }
   }
   const cpu = process.cpuUsage(before)
-  for (const sim of runs) assert.deepEqual(sim.save(), expected)
+  for (const sim of runs) {
+    assert.deepEqual(sim.save(), expected)
+    if (mode === 'settled') assert.deepEqual(sim.funds(), balances)
+  }
   return {
     mode,
     bytes: inputBytes / runs.length,
@@ -352,11 +451,19 @@ function profile(tape) {
   assert.deepEqual(dense.result, reference.result)
   const orders = replay(tape, 30, false, [], 'orders')
   assert.deepEqual(orders.result, reference.result)
-  const run = (mode) => measure(tape, mode, reference.result.state)
+  const settled = replay(tape, 30, false, [], 'settled')
+  const resumed = replay(tape, 1, true, [29, 30, 31, 60, 90], 'settled')
+  assert.deepEqual(settled.result, reference.result)
+  assert.deepEqual(resumed.result, settled.result)
+  assert.deepEqual(resumed.settlements, settled.settlements)
+  const run = (mode) =>
+    measure(tape, mode, reference.result.state, settled.settlements.at(-1))
   const rounds = []
   for (let i = 0; i < 12; i++) {
     const modes =
-      i % 2 ? ['orders', 'delta', 'full'] : ['full', 'delta', 'orders']
+      i % 2
+        ? ['settled', 'orders', 'delta', 'full']
+        : ['full', 'delta', 'orders', 'settled']
     const result = Object.fromEntries(modes.map((mode) => [mode, run(mode)]))
     if (i < 2) continue
     rounds.push(result)
@@ -366,6 +473,7 @@ function profile(tape) {
     full: dense.stats,
     delta: packed.stats,
     orders: orders.stats,
+    settled: settled.stats,
     rounds,
   }
 }
@@ -383,7 +491,7 @@ if (process.argv[2] === '--profile') {
       save.world.day,
       result.full.inputBytes,
       '→',
-      result.orders.inputBytes,
+      result.settled.inputBytes,
       'bytes',
     )
   }
@@ -398,6 +506,8 @@ if (process.argv[2] === '--profile') {
   const daily = replay(tape, 1, true)
   const batch = replay(tape, 30, false)
   const display = replay(tape, 30, true)
+  const settled = replay(tape, 30, true, [], 'settled')
+  assert.deepEqual(settled.result, daily.result)
   const generated = replay(tape, 30, true, [], 'orders')
   assert.deepEqual(generated.result, daily.result)
   const packed = replay(tape, 30, true, [], 'delta')
@@ -412,6 +522,7 @@ if (process.argv[2] === '--profile') {
       batch: batch.stats,
       display: display.stats,
       generated: generated.stats,
+      settled: settled.stats,
       packed: packed.stats,
     }),
   )
