@@ -596,7 +596,7 @@ function produce(w: World, cycle: number, rehearsal: boolean) {
     for (const name of b.factories ?? []) {
       const shop = b.plots?.[name]
       if (shop && shop.item >= 15 && (shop.lots.length > 1 || shop.lots[0]?.method))
-        reviewModes(shop, b.stock.energy < b.reserves.energy)
+        reviewModes(w, b, shop)
     }
     active.push(b)
   }

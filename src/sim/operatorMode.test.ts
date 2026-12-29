@@ -1,6 +1,8 @@
+import { companyValues, reviewManagement, companyAxes } from './companyValues'
+import type { Company } from './companies'
 import { expect, it } from 'vitest'
 import { cooperative, productionShare, refreshCapacity, splitLot } from './plots'
-import { adjustPower, modeCapacity, powerRatio, powerShare, reviewModes } from './operatorMode'
+import { adjustPower, modeCapacity, powerRatio, powerShare, chooseMethod } from './operatorMode'
 
 it('shares one physical order across operators with different energy costs', () => {
   const p = cooperative(15)
@@ -9,7 +11,8 @@ it('shares one physical order across operators with different energy costs', () 
   const [coop, a, b] = p.lots
   a.result = -1
   b.result = 2
-  reviewModes(p, false)
+  const values = { expansion: 50, diversity: 50, caution: 50, horizon: 50 }
+  for (const lot of p.lots) lot.method = chooseMethod(values, lot, 0, 0)
   expect(p.lots.map(l => l.method)).toEqual(['標準', '省電力', '標準'])
   expect(modeCapacity(p)).toBeCloseTo(0.96)
   expect(productionShare(p, a)).toBeCloseTo(1.6 / 9.6)
@@ -26,11 +29,32 @@ it('shares one physical order across operators with different energy costs', () 
   expect(modeCapacity(p)).toBeCloseTo(0.8)
   expect(powerRatio(p)).toBe(1)
   coop.result = -1
-  reviewModes(p, true)
+  coop.method = chooseMethod(values, coop, 1, 0)
   expect(coop.method).toBe('省電力')
-  splitLot(p, 'a', '', 2)
-  splitLot(p, 'b', '', 2)
-  reviewModes(p, true)
-  expect(coop.method).toBeUndefined()
-  expect(modeCapacity(p)).toBe(1)
+  expect(chooseMethod({ ...values, horizon: 95 }, coop, 1, 1)).toBe('標準')
+  expect(chooseMethod({ ...values, horizon: 15 }, coop, 1, 1)).toBe('省電力')
+})
+
+it('retains company culture across saved annual reviews and replaces management after losses', () => {
+  for (const [low, high] of Object.values(companyAxes)) {
+    expect(low.length).toBe(2)
+    expect(high.length).toBe(2)
+  }
+  const f = {
+    id: 'co1', founded: 0,
+    reports: { flows: Array.from({length:12}, () => [20, 5, 5, 0]) },
+  } as unknown as Company
+  const initial = companyValues(1, f.id)
+  reviewManagement(1, 360, f)
+  expect(f.values!.expansion).toBeGreaterThan(initial.expansion)
+  expect(f.values!.caution).toBeLessThan(initial.caution)
+  for (const row of f.reports!.flows) row[2] = -5
+  for (const day of [720,1080]) reviewManagement(1, day, f)
+  expect(f.management!.generation).toBe(1)
+  expect(f.values!.caution).toBeGreaterThan(initial.caution)
+  const saved = JSON.parse(JSON.stringify(f))
+  reviewManagement(1, 1440, f)
+  reviewManagement(1, 1440, saved)
+  expect(f.management!.generation).toBe(2)
+  expect(saved).toEqual(f)
 })

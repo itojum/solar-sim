@@ -1,14 +1,34 @@
+import { companyValues, valuesOf, type CompanyValues } from './companyValues'
+import type { Base, World } from './types'
 import type { Lot, Workshop } from './plots'
 
-// Keep one market order. Only staffed lines contribute to its recipe.
-export function reviewModes(p: Workshop, tight: boolean) {
+function shortage(stock: number, target: number) {
+  return target > 0 ? Math.max(0, Math.min(1, 1 - stock / target)) : 0
+}
+
+// Value a unit of saved electricity against the throughput forgone.
+// The four preferences persist. Exposure and demand change each closing.
+export function chooseMethod(v: CompanyValues, l: Lot, energy: number, demand: number) {
+  const e = l.employer
+  const cash = e ? shortage(e.reserves, 6 * (e.payroll ?? 0)) : 0
+  const margin = l.result / Math.max(1e-9, l.sales, Math.abs(l.result))
+  const saving = 25 + 75 * energy + v.caution * cash +
+    (100 - v.horizon) * Math.max(0, -margin)
+  const volume = 40 + 60 * Math.max(0, margin) + v.horizon * demand
+  return 0.15 * saving > 0.2 * volume ? '省電力' : '標準'
+}
+
+export function reviewModes(w: World, b: Base, p: Workshop) {
+  const energy = shortage(b.stock.energy, b.reserves.energy)
+  const demand = shortage(b.plant!.stock[p.item], b.plant!.target[p.item])
   for (const l of p.lots) {
-    const e = l.employer
-    const exposed = e && e.reserves < 3 * (e.payroll ?? 0)
-    // The cooperative protects volume until it incurs a loss.
-    l.method = p.lots.length < 2 || l.stopped ? undefined :
-      (l.result < 0 && (tight || !!l.owner)) || (l.owner && tight && exposed)
-        ? '省電力' : '標準'
+    if (p.lots.length < 2 || l.stopped) {
+      l.method = undefined
+      continue
+    }
+    const f = w.companies?.[l.owner]
+    const v = f ? valuesOf(w.seed, f) : companyValues(w.seed, b.id + '/' + p.item)
+    l.method = chooseMethod(v, l, energy, demand)
   }
 }
 function capacity(l: Lot) {
