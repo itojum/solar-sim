@@ -11,7 +11,9 @@ pub const Event = extern struct {
     to: f64,
     item: f64,
     seller_delta: f64,
+    seller_low: f64,
     buyer_delta: f64,
+    buyer_low: f64,
     stock_delta: f64,
     eligible: f64,
     quantity: f64,
@@ -130,8 +132,8 @@ pub const Batch = struct {
             const held = if (port == 0) &stock[i] else &book.stock[port - 1][i];
             const prior = held.* + e.stock_delta;
             if (!std.math.isFinite(prior) or prior < -1e-7) return false;
-            const seller = book.cash[a] + e.seller_delta;
-            const buyer = book.cash[b] + e.buyer_delta;
+            const seller = book.cash[a] + e.seller_delta + e.seller_low;
+            const buyer = book.cash[b] + e.buyer_delta + e.buyer_low;
             var r: Receipt = undefined;
             if (shipping) {
                 if (ticket == 0 or cargo.quantity != 0 or e.quantity <= 0 or prior + 1e-7 < e.quantity) return false;
@@ -235,4 +237,30 @@ test "reject duplicate delivery and unwind both ends" {
     batch.count = 2;
     try std.testing.expect(batch.apply(0, &local));
     try std.testing.expectEqual(@as(f64, 5), book.stock[1][0]);
+}
+
+test "large external debit and exact invoice leave no phantom debt" {
+    book = std.mem.zeroes(Book);
+    var local: Column = @splat(0);
+    book.cash[2] = 527531513.5451547;
+    var e = std.mem.zeroes(Event);
+    e.serial = 1;
+    e.from = 1;
+    e.to = 2;
+    e.buyer_delta = -526922694.45822084;
+    e.buyer_low = 5.587935447692871e-9;
+    e.quantity = 2337.20007530258;
+    e.offer = 236.80980634100962;
+    e.eligible = 1;
+    e.shipping = 2;
+    e.duty = 0.1;
+    e.fixed = 1;
+    e.remaining = 1;
+    e.target = 5000;
+    e.escrow = -1;
+    e.resale_budget = -1;
+    events[0] = e;
+    var batch = Batch{ .count = 1 };
+    try std.testing.expect(batch.apply(0, &local));
+    try std.testing.expectEqual(@as(f64, 0), book.cash[2]);
 }

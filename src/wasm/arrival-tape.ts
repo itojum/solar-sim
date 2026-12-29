@@ -48,6 +48,14 @@ export function observeArrivals(w: World, local: Base) {
     if (!stocks.has(b)) stocks.set(b, Array(40).fill(0))
     return stocks.get(b)!
   }
+  // A large debit may nearly exhaust a port. Preserve the low part of
+  // the *external* change before evaluating any shipment or receipt.
+  function movement(b: Base) {
+    const previous = cash.get(b) ?? 0
+    const opening = b.merchants ?? 0
+    const change = opening - previous
+    return [change, opening - (previous + change)]
+  }
   const banks = new Map<
     object,
     { index: number; cash: number; loans: number; funding: number }
@@ -163,8 +171,8 @@ export function observeArrivals(w: World, local: Base) {
         id(from),
         id(to),
         i,
-        a - (cash.get(from) ?? 0),
-        b - (cash.get(to) ?? 0),
+        ...movement(from),
+        ...movement(to),
         h - row(from)[i],
         0,
         c.quantity,
@@ -212,8 +220,8 @@ export function observeArrivals(w: World, local: Base) {
         id(from),
         id(to),
         i,
-        (from.merchants ?? 0) - (cash.get(from) ?? 0),
-        (to.merchants ?? 0) - (cash.get(to) ?? 0),
+        ...movement(from),
+        ...movement(to),
         held(to, i) - row(to)[i],
         Number(
           success &&

@@ -134,7 +134,12 @@ function instance(state, mode = 'full', opening, ports) {
         count = pairs.length / 2
       }
     }
-    return { count, bytes, dailyBytes: days.length * 83 * 8 }
+    return {
+      count,
+      bytes,
+      dailyBytes: days.length * 83 * 8,
+      worldBytes: (size + loads * width) * 8,
+    }
   }
   return {
     ...(mode === 'delta'
@@ -169,7 +174,13 @@ function check(actual, expected) {
     const tolerance = i >= 120 && i <= 124 ? 0 : 1e-9 * Math.max(1, Math.abs(y))
     assert.ok(
       Number.isFinite(x) && Math.abs(x - y) <= tolerance,
-      'day ' + expected[120] + ' field ' + i + ': ' + x + ' vs ' + y,
+      (expected.length === 127 ? 'day ' + expected[120] : '') +
+        ' field ' +
+        i +
+        ': ' +
+        x +
+        ' vs ' +
+        y,
     )
   }
 }
@@ -216,7 +227,7 @@ function replay(tape, limit, observe, restart = [], mode = 'full') {
       (d) => d.frame || d.input[81] || d.input[82] >= 0,
     )
     if (stop >= 0) batch.length = stop + 1
-    const { count, bytes, dailyBytes } = sim.prepare(batch)
+    const { count, bytes, dailyBytes, worldBytes = 0 } = sim.prepare(batch)
     const start = performance.now()
     const status = sim.advance(batch.length, count)
     const done = status & 255
@@ -264,7 +275,9 @@ function replay(tape, limit, observe, restart = [], mode = 'full') {
             check(receipt, row.expected)
           } catch (error) {
             throw Error(
-              'arrival ' +
+              'day ' +
+                day.expected[120] +
+                ' arrival ' +
                 row.input[0] +
                 ' ' +
                 error.message +
@@ -288,18 +301,7 @@ function replay(tape, limit, observe, restart = [], mode = 'full') {
     stats.calls++
     stats.inputBytes += bytes
     stats.dailyBytes += dailyBytes
-    stats.monthlyBytes +=
-      bytes -
-      dailyBytes -
-      (trade
-        ? batch.reduce(
-            (sum, d) =>
-              sum +
-              d.arrivals.operations.byteLength +
-              d.arrivals.rows.length * 30 * 8,
-            0,
-          )
-        : 0)
+    stats.monthlyBytes += bytes - dailyBytes - worldBytes
     stats.inputMs += start - t
     stats.wasmMs += end - start
     assert.equal(done, batch.length)
@@ -432,6 +434,12 @@ function testTrade(tape) {
   assert.deepEqual(fast.result, daily.result)
   assert.deepEqual(fast.settlements, daily.settlements)
   assert.deepEqual(fast.ports, daily.ports)
+  const { inputBytes, dailyBytes, monthlyBytes, arrivalBytes, decisionBytes } =
+    fast.stats
+  assert.equal(
+    inputBytes,
+    dailyBytes + monthlyBytes + arrivalBytes + decisionBytes,
+  )
   console.log(
     'arrivals',
     fast.stats.arrivals,
