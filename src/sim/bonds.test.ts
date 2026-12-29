@@ -2,7 +2,7 @@ import { axisKeys } from '../data/values'
 import { expect, it } from 'vitest'
 import { coldWorld } from './index'
 import { closeBudget, mergeBudget, fiscalSnapshot } from './budget'
-import { term } from './bonds'
+import { openAuction, term } from './bonds'
 import { prepareHouseholds } from './households'
 import { YEAR } from './core'
 
@@ -173,4 +173,41 @@ it('rebuilds payment addresses on load and follows the current subscription orde
   expect(a.w.bases.b0.businesses!.製造業.reserves).toBe(
     restored.bases.b0.businesses!.製造業.reserves,
   )
+})
+
+it('keeps issue order and per-holder totals when registry order differs after loading', () => {
+  const { w, f, b, close } = country()
+  const budget = close()
+  const book = budget.finance!
+  budget.debt = 27
+  book.principal = [7, 9, 11]
+  book.lots = [
+    { due: w.day, rate: 0.02, claims: { 'H/b0/0': 3, bank: 11 } },
+    { due: w.day + 30, rate: 0.03, claims: { 'C/b0/製造業': 9, 'H/b0/0': 4 } },
+  ]
+  const inspect = (world: typeof w) =>
+    openAuction(
+      world,
+      world.factions[f.id],
+      [world.bases[b.id]],
+      1000,
+      100,
+      0,
+      false,
+      0.1,
+    ).investors.map(({ owner, held, maturing, coupon, bid }) => [
+      owner.key,
+      held,
+      maturing,
+      coupon,
+      bid,
+    ])
+  const first = inspect(w)
+  expect(first.slice(0, 3).map((row) => row.slice(0, 3))).toEqual([
+    ['H/b0/0', 7, 3],
+    ['bank', 11, 11],
+    ['C/b0/製造業', 9, 0],
+  ])
+  expect(inspect(w)).toEqual(first)
+  expect(inspect(structuredClone(w))).toEqual(first)
 })

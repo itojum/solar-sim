@@ -43,6 +43,19 @@ export function lineKey(a: Base, b: Base, item: number) {
   return (items[item] ??= a.id + '|' + b.id + '|' + item)
 }
 
+// Damage, maintenance and infrastructure can change at any time. Only
+// the installed scale and yard contribute to the two nonlinear terms.
+const terminals = new WeakMap<Base, { scale: number; yard: number; quays: number }>()
+function installedQuays(b: Base) {
+  const scale = b.industry ?? 0
+  const yard = Math.min(1, b.facilities[5]?.level ?? 0)
+  const cache = terminals.get(b)
+  if (cache && cache.scale === scale && cache.yard === yard) return cache.quays
+  const quays = Math.max(1 + Math.log10(1 + scale) + yard, (scale / 10) ** 0.3)
+  terminals.set(b, { scale, yard, quays })
+  return quays
+}
+
 // Cargo handling is independent of construction: an imported ship can
 // operate from a small landing pad even without local hull production.
 export function berths(b: Base) {
@@ -53,12 +66,7 @@ export function berths(b: Base) {
     b.damage >= 0.7
   )
     return 0
-  const scale = b.industry ?? 0
-  // Quays, cranes and pads grow with the town, though more slowly than it.
-  const quays = Math.max(
-    1 + Math.log10(1 + scale) + Math.min(1, b.facilities[5]?.level ?? 0),
-    (scale / 10) ** 0.3,
-  )
+  const quays = installedQuays(b)
   return Math.max(
     1,
     Math.floor(
@@ -207,6 +215,18 @@ export function reserveHandling(w: World, b: Base) {
   b.handling.count++
 }
 
+// A pair's rotation depends only on the immutable IDs and orbital radii.
+// Keep old saves and replaced bases independent. Recheck IDs for edits.
+type Rotation = {
+  from: string
+  to: string
+  origin: string
+  target: string
+  spacing: number
+  offset: number
+}
+const rotations = new WeakMap<Base, WeakMap<Base, Rotation>>()
+
 // Rotate distant prospecting across months. Existing agreements are always
 // reviewed on their due date. Never delay a local sale or an emergency.
 export function survey(
@@ -215,12 +235,26 @@ export function survey(
   b: Base,
   period = Math.floor(w.day / 30),
 ) {
-  const distance = separation(a.bodyId, b.bodyId)
-  if (distance < 0.1) return true
-  const spacing = Math.min(8, 2 + Math.ceil(distance))
-  return (
-    (period + Number(a.id.slice(1)) * 7 + Number(b.id.slice(1)) * 11) %
-      spacing ===
-    0
-  )
+  let routes = rotations.get(a)
+  if (!routes) rotations.set(a, (routes = new WeakMap()))
+  let r = routes.get(b)
+  if (
+    !r ||
+    r.from !== a.id ||
+    r.to !== b.id ||
+    r.origin !== a.bodyId ||
+    r.target !== b.bodyId
+  ) {
+    const distance = separation(a.bodyId, b.bodyId)
+    r = {
+      from: a.id,
+      to: b.id,
+      origin: a.bodyId,
+      target: b.bodyId,
+      spacing: distance < 0.1 ? 1 : Math.min(8, 2 + Math.ceil(distance)),
+      offset: Number(a.id.slice(1)) * 7 + Number(b.id.slice(1)) * 11,
+    }
+    routes.set(b, r)
+  }
+  return r.spacing === 1 || (period + r.offset) % r.spacing === 0
 }

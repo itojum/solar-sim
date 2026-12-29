@@ -5,7 +5,6 @@ import { installed } from './industry'
 import type { Port } from './portQuotes'
 import type { PortOrders } from './orderBook'
 import { normal, products, processRecipe, siteRestriction } from './products'
-import { canExport } from './stability'
 import { tariff } from './tariff'
 import type { World } from './types'
 
@@ -33,18 +32,60 @@ type Offer = {
   value: number
 }
 
+function quotePlants(
+  w: World,
+  sources: Port[],
+  land: boolean[],
+  name: string,
+  i: number,
+) {
+  const offers: Offer[] = []
+  for (let k = 0; k < sources.length; k++) {
+    const from = sources[k]
+    const p = from.plant,
+      f = w.factions[from.ownerId]
+    const built = from.factories?.includes(name)
+    // A machinery workshop can use imported components. Its measured
+    // ceiling already accounts for ingredients and reserved inventory.
+    const feed = Math.max(
+      localFeed(from, i),
+      built && (i === 25 || i === 26) ? (p.available?.[i] ?? 0) : 0,
+    )
+    if (!(feed > 0) || siteRestriction(from, f, i)) continue
+    if (
+      !built &&
+      !from.factoryProjects?.some((job) => job.name === name) &&
+      !(land[k] ??= hasLand(from, f, name, from.factoryProjects))
+    )
+      continue
+    const capacity =
+      Math.min(
+        feed,
+        Math.max(installed(from) * normal[i], p.available?.[i] ?? 0),
+      ) - (from.supplyOrders?.[i] ?? 0)
+    if (!(capacity > 0)) continue
+    // A missing factory has no current production quote. Price its actual
+    // recipe without posting a fictitious valuation to the plant ledger.
+    const cost = costBreakdown(from, f, i).total
+    offers.push({ from, capacity, cost, orders: 0, value: 0 })
+  }
+  return offers
+}
+
 // Allocate a buyer's shortage only once across rival production sites.
 // No sales are booked and no stock changes hands until an actual delivery.
 export function surveyProcessing(
   w: World,
   rows: PortOrders[],
+  sources: Port[],
   incoming: Map<string, number[]>,
   freight: (from: string, to: string, i: number) => number,
   caution: number,
 ) {
   const selected: Offer[] = []
-  const sources: Port[] = []
-  for (const { port } of rows) if (canExport(w, port)) sources.push(port)
+  // The survey cannot grant land or change the construction queue.
+  // All surveyed components are factory goods, never mines.
+  const land: boolean[] = []
   for (let i = firstFactory; i <= lastComponent; i++) {
     const name = factoryFor(i)!
     const buyers = []
@@ -74,53 +115,28 @@ export function surveyProcessing(
       )
     )
       continue
-    const offers: Offer[] = []
-    for (const from of sources) {
-      const p = from.plant,
-        f = w.factions[from.ownerId]
-      const built = from.factories?.includes(name)
-      // A machinery workshop can use imported components. Its measured
-      // ceiling already accounts for ingredients and reserved inventory.
-      const feed = Math.max(
-        localFeed(from, i),
-        built && (i === 25 || i === 26) ? (p.available?.[i] ?? 0) : 0,
-      )
-      if (!(feed > 0) || siteRestriction(from, f, i)) continue
-      if (
-        !built &&
-        !from.factoryProjects?.some((job) => job.name === name) &&
-        !hasLand(from, f, name, from.factoryProjects)
-      )
-        continue
-      const capacity =
-        Math.min(
-          feed,
-          Math.max(installed(from) * normal[i], p.available?.[i] ?? 0),
-        ) - (from.supplyOrders?.[i] ?? 0)
-      if (!(capacity > 0)) continue
-      // A missing factory has no current production quote. Price its actual
-      // recipe without posting a fictitious valuation to the plant ledger.
-      const cost = costBreakdown(from, f, i).total
-      offers.push({ from, capacity, cost, orders: 0, value: 0 })
-    }
+    const offers = quotePlants(w, sources, land, name, i)
     if (!offers.length) continue
     const origin = offers[0].from.bodyId
     const local = offers.every(({ from }) => from.bodyId === origin)
-    if (offers.length > marketLimit) offers.sort((a, b) => a.cost - b.cost)
+    const ranked = offers.length > marketLimit
+    if (ranked) offers.sort((a, b) => a.cost - b.cost)
     const eligible: Offer[] = []
     const prices: number[] = []
     for (const { port, gap, bid } of buyers) {
       if (local && port.bodyId === origin) continue
+      // The rotating shortlist keeps ascending cost order only in large
+      // markets. Do not skip cheaper followers in an unsorted small one.
+      if (ranked && bid <= caution * offers[0].cost) continue
       let room = 0
       eligible.length = 0
       for (const offer of shortlist(offers, w.day, port.id, selected)) {
         const { from, capacity, orders, cost } = offer
-        if (
-          from.bodyId === port.bodyId ||
-          orders >= capacity ||
-          bid <= caution * cost
-        )
+        if (bid <= caution * cost) {
+          if (ranked) break
           continue
+        }
+        if (from.bodyId === port.bodyId || orders >= capacity) continue
         // Duties never raise the seller's net proceeds.
         const shipping = freight(from.bodyId, port.bodyId, i)
         if (bid / caution - shipping <= cost) continue

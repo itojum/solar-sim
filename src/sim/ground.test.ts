@@ -4,7 +4,8 @@ import { merchantFlow } from './merchantOffice'
 import { importRoom } from './importFunds'
 import type { Business, World } from './types'
 import { prepareInfrastructure } from './infrastructure'
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
+import { OrderBook } from './orderBook'
 import { coldWorld, relationKey, step } from './index'
 import { groundMarket, groundArrivals } from './ground'
 import { invalidateBases } from './baseIndex'
@@ -626,4 +627,32 @@ it('unloads paid fuel at an unmaintained depot without reopening ordinary commer
   w.day = load.arrive
   groundArrivals(w)
   expect(foreign.stock.fuel).toBeGreaterThan(0)
+})
+
+it('skips offers on a body with no orders but keeps its missing industrial inputs', () => {
+  const { w, source, foreign } = setup()
+  const seller = structuredClone(source) as Port
+  const factory = structuredClone(foreign) as Port
+  seller.bodyId = factory.bodyId = 'moon'
+  seller.id = 'b1000'
+  factory.id = 'b1001'
+  w.bases[seller.id] = seller
+  w.bases[factory.id] = factory
+  invalidateBases(w)
+  seller.plant.stock[item] = 1200
+  factory.plant.target[item] = 100
+  factory.plant.stock[item] = 75
+  factory.plant.used[item] = 0
+  factory.plant.inputs[item] = 100
+  const orders = new OrderBook()
+  const ask = vi.spyOn(orders.at(seller), 'ask')
+  const run = () =>
+    groundMarket(w, [], new Map(), new Map(), new Map(), undefined, orders)
+  run()
+  expect(ask).not.toHaveBeenCalledWith(item)
+  expect(w.ground!.flows[factory.id].curtailed[item]).toBe(25)
+  factory.plant.stock[item] = 0
+  run()
+  expect(ask).toHaveBeenCalledWith(item)
+  expect(factory.plant.stock[item]).toBeGreaterThan(0)
 })

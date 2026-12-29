@@ -58,9 +58,10 @@ function offer(
   let best: Offer | undefined
   const local = marketPrices(w, source.bodyId)
   const remote = marketPrices(w, dest.bodyId)
-  for (let i = 0; i < resources.length; i++) {
+  if (item !== undefined && !resources[item]) return
+  const end = item === undefined ? resources.length : item + 1
+  for (let i = item ?? 0; i < end; i++) {
     const r = resources[i]
-    if (item !== undefined && item !== i) continue
     if (
       r === 'energy' ||
       (r === 'food' && dest.unmanned) ||
@@ -172,15 +173,14 @@ function quote(
   const route = convoy ? structuredClone(convoy) : cargoRoute(w, origin, target)
   if (!route) return
   const r = order.resource
+  const item = resources.indexOf(r)
   const { pending, locked } = exposure(w, origin, target, r, book)
   const room =
     target.reserves[r] -
     target.stock[r] -
     pending -
     surplusRate(target, r, false) * (route.arrive - w.day)
-  const terms = convoy
-    ? undefined
-    : agreement(w, origin, target, resources.indexOf(r))
+  const terms = convoy ? undefined : agreement(w, origin, target, item)
   // A tug carries gangue as well as the recoverable metal. Only the metal
   // crosses the market ledger; the full rock mass occupies the hold.
   const towing = r === 'metal' && origin.deposit?.method === '鉱石曳航'
@@ -189,7 +189,7 @@ function quote(
     terms?.quantity ?? Infinity,
     order.cargo[r],
     room,
-    fraction * maxQuantity(f, resources.indexOf(r)),
+    fraction * maxQuantity(f, item),
   )
   if (quantity <= 0) return
   const cargo = { ...empty(), [r]: quantity }
@@ -197,12 +197,9 @@ function quote(
     cargoSize(towing ? { ...cargo, metal: cargo.metal / fraction } : cargo)
   let plan = roundTrip(w, origin, target, route, manifest())
   if (!plan) {
-    const available = Math.max(
-      0,
-      ...(origin.parked ?? []).map(
-        (h) => fraction * maxQuantity(f, resources.indexOf(r), h),
-      ),
-    )
+    let available = 0
+    for (const hull of origin.parked ?? [])
+      available = Math.max(available, fraction * maxQuantity(f, item, hull))
     if (available > 0 && available < quantity) {
       quantity = cargo[r] = available
       plan = roundTrip(w, origin, target, route, manifest())
@@ -218,11 +215,9 @@ function quote(
   projection.cost += plan.crewCr + plan.depotCr
   projection.fuel += plan.depotCr
   projection.wages += plan.crewCr
-  const bid =
-    projection.sellPrice /
-    (1 + tariff(w, origin.ownerId, target.ownerId, resources.indexOf(r)))
-  const accepted =
-    quantity * retention(resources.indexOf(r), route.arrive - route.depart)
+  const gross = 1 + tariff(w, origin.ownerId, target.ownerId, item)
+  const bid = projection.sellPrice / gross
+  const accepted = quantity * retention(item, route.arrive - route.depart)
   const floor =
     (projection.cost -
       projection.procurement +
@@ -230,13 +225,9 @@ function quote(
     accepted
   if (!(floor < bid)) return
   projection.sellPrice = agreedPrice(terms, floor, bid)
-  const invoice =
-    quantity *
-    projection.sellPrice *
-    (1 + tariff(w, origin.ownerId, target.ownerId, resources.indexOf(r)))
+  const invoice = quantity * projection.sellPrice * gross
   if (
-    accepted >
-      exportLimit(origin, resources.indexOf(r), projection.sellPrice) ||
+    accepted > exportLimit(origin, item, projection.sellPrice) ||
     invoice > importRoom(w, target)
   )
     return
@@ -433,9 +424,10 @@ function selectExchange(w: World, a: Base, allowSingle: boolean) {
     )
       continue
     const destinationRoom = handlingRoom(w, b)
-    if (destinationRoom <= 0 || !canTrade(w, a.ownerId, b.ownerId)) continue
+    // Only an otherwise viable export needs a bilateral check.
+    if (destinationRoom <= 0) continue
     const give = offer(w, a, b)
-    if (!give) continue
+    if (!give || !canTrade(w, a.ownerId, b.ownerId)) continue
     const receive =
       room >= 2 && destinationRoom >= 2 && openPort(w, b)
         ? offer(w, b, a)

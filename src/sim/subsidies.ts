@@ -63,7 +63,7 @@ function apply(
   x.subsidy = 0
   x.grant = undefined
   if (x.state === '閉鎖' || !(x.profit < 0)) return
-  if (b.kind === 'colony' && (slot === 0 || slot === 2 || slot === 3)) {
+  if (slot === 0 || slot === 2 || slot === 3) {
     const utility = utilityBid(supply, b, f, x, slot)
     if (utility) {
       pool.tiers[0].push({
@@ -210,15 +210,42 @@ export function allocateSubsidies(w: World, bases: Base[]) {
       requested = 0
     for (const tier of pool.tiers) {
       let total = 0
-      for (const { request } of tier) total += request
+      let obligations = 0
+      for (const { request, utility } of tier) {
+        total += request
+        if (utility) obligations += request
+      }
+      const cashShare = obligations
+        ? (f.budget!.reserves * 0.01) / obligations
+        : 1
       requested += total
       const fraction = total > 0 ? Math.min(1, remaining / total) : 0
+      // Unused cash-limited funding stays available to peers in this tier.
+      const general =
+        cashShare < fraction && total > obligations
+          ? Math.min(
+              1,
+              (remaining - cashShare * obligations) / (total - obligations),
+            )
+          : fraction
       for (const { base, shop, purpose, request, utility } of tier) {
-        shop.subsidy = Math.min(remaining, request * fraction)
+        shop.subsidy = Math.min(
+          remaining,
+          request * (utility ? Math.min(cashShare, fraction) : general),
+        )
         if (utility && shop.subsidy > 0) {
           const { contract } = utility
           contract.paid = shop.subsidy
-          shop.utility = utility.shop.utility = contract
+          shop.utility = contract
+          // Record only the share actually disbursed to each branch.
+          if (utility.branches)
+            for (const part of utility.branches)
+              part.shop.utility = {
+                ...contract,
+                request: request * part.weight,
+                paid: contract.paid * part.weight,
+                requirement: contract.requirement * part.weight,
+              }
           shop.grant = {
             reason: contract.kind,
             rate: contract.paid / request,

@@ -1,7 +1,9 @@
+import { baseIndex } from './baseIndex'
+import { shipIds } from './shipIds'
 import { clearRow, numericRow } from './numericRows'
 import { OrderBook, type PortOrders } from './orderBook'
 import { shortlist, marketLimit } from './shortlist'
-import { surveyProcessing } from './processing'
+import { lastComponent, surveyProcessing } from './processing'
 import { growPit } from './pits'
 import { plantLines } from './pitLines'
 import { clamp, resources } from './core'
@@ -54,8 +56,8 @@ export function exportStore(b: { plant?: Port['plant'] }, i: number) {
 
 // Banks lend against these invoices until the ships arrive.
 function countAfloat(w: World) {
-  for (const id in w.bases) {
-    const row = w.bases[id].plant?.afloat
+  for (const b of baseIndex(w).all) {
+    const row = b.plant?.afloat
     if (row) clearRow(row)
   }
   const count = (port: string, item: number, value: number) => {
@@ -68,9 +70,10 @@ function countAfloat(w: World) {
     if (!loads) incoming.set(port, (loads = numericRow(40)))
     loads[item] += n
   }
-  for (const id in w.ships) {
-    const s = w.ships[id],
-      port = s.originId,
+  for (const id of shipIds(w)) {
+    const s = w.ships[id]
+    if (!s) continue
+    const port = s.originId,
       q = s.quote
     if (s.targetId) {
       if (s.contract) expect(s.targetId, s.contract.item, s.contract.quantity)
@@ -101,8 +104,7 @@ function countAfloat(w: World) {
 export function surveyExports(w: World, book = new OrderBook()) {
   const incoming = countAfloat(w)
   const rows: PortOrders[] = []
-  for (const id in w.bases) {
-    const b = w.bases[id]
+  for (const b of baseIndex(w).all) {
     if (b.plant?.prospects) b.plant.prospects = undefined
     if (!open(b)) {
       b.plant?.inquiries?.fill(0, firstFactory)
@@ -113,10 +115,23 @@ export function surveyExports(w: World, book = new OrderBook()) {
     b.plant.inquiries?.fill(0, 0, firstFactory)
     b.plant.netback?.fill(0, 0, firstFactory)
   }
-  surveyProcessing(w, rows, incoming, roughFreight, caution)
-  const sources: Port[] = []
-  for (const { port } of rows)
-    if (!port.ring && canExport(w, port)) sources.push(port)
+  // The survey excludes same-body pairs. A closed last outpost must still
+  // cancel prior inquiries. Keep accounting for cargo already in transit.
+  if (rows.every(({ port }) => port.bodyId === rows[0].port.bodyId)) {
+    for (const { port } of rows) {
+      const { inquiries, netback } = port.plant
+      if (!inquiries && !netback) continue
+      for (let i = firstFactory; i <= lastComponent; i++) {
+        if (inquiries?.[i]) inquiries[i] = 0
+        if (netback?.[i]) netback[i] = 0
+      }
+    }
+    return
+  }
+  const exporters: Port[] = []
+  for (const { port } of rows) if (canExport(w, port)) exporters.push(port)
+  surveyProcessing(w, rows, exporters, incoming, roughFreight, caution)
+  const sources = exporters.filter((port) => !port.ring)
   const selected: Buyer[] = []
   for (const i of raw) {
     const buyers: Buyer[] = []
@@ -144,19 +159,26 @@ export function surveyExports(w: World, book = new OrderBook()) {
     // any of them. Keep all buyers in the ranking for other sources.
     const body = buyers[0].port.bodyId
     const local = buyers.every(({ port }) => port.bodyId === body)
-    if (buyers.length > marketLimit) buyers.sort((a, b) => b.bid - a.bid)
+    const ranked = buyers.length > marketLimit
+    if (ranked) buyers.sort((a, b) => b.bid - a.bid)
     const miners: Miner[] = []
     for (const from of sources) {
       if (local && from.bodyId === body) continue
       const f = w.factions[from.ownerId]
       if (siteRestriction(from, f, i)) continue
       const cost = from.plant.productionCost?.[i] ?? products[i].price
+      // The first bid is an upper bound only when the book is sorted.
+      if (ranked && buyers[0].bid / caution <= cost) continue
       let best = 0,
         gap = 0
       const sales: Miner['sales'] = []
       for (const buyer of shortlist(buyers, w.day, from.id, selected)) {
         const { port, bid } = buyer
-        if (port.bodyId === from.bodyId || bid / caution <= cost) continue
+        if (bid / caution <= cost) {
+          if (ranked) break
+          continue
+        }
+        if (port.bodyId === from.bodyId) continue
         const freight = roughFreight(from.bodyId, port.bodyId, i)
         if (bid / caution - freight <= cost) continue
         const duty = (1 + tariff(w, from.ownerId, port.ownerId, i)) * caution

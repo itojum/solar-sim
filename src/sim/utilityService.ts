@@ -1,4 +1,6 @@
 import { resources } from './core'
+import { usage } from './households'
+import { rations } from './materialId'
 import { firmBranches } from './firmBranches'
 import data from '../data/economy.json'
 import type { Base, Business, Faction, World } from './types'
@@ -11,6 +13,7 @@ export type UtilityContract = {
   paid: number
   request: number
   next?: number
+  minimumRate?: number
   requirement: number
 }
 type Shipment = { day: number; quantity: number }
@@ -64,7 +67,8 @@ export function utilityBid(
   if (
     !p ||
     w.utilityControl ||
-    b.kind !== 'colony' ||
+    (b.kind !== 'colony' && b.kind !== 'city') ||
+    (i !== 0 && i !== 2 && i !== 3) ||
     b.unmanned ||
     !b.population ||
     b.status === 'evacuating' ||
@@ -79,27 +83,57 @@ export function utilityBid(
     !b.facilities[i]?.level
   )
     return
+  const gap = -x.profit
+  const ceiling = Math.min(gap, f.budget.reserves * 0.01)
+  if (!(ceiling > 0)) return
   const branches = firmBranches(b, b.facilities[i].type)
-  if (branches?.length && branches.length > 1) return
-  const site = branches?.[0]?.site ?? b
+  // Regional books schedule one rate for all branches. A second office
+  // is not an alternative supplier when the whole firm is losing money.
   const shop = branches?.[0]?.shop ?? x
-  const last = shop.utility
+  let last = shop.utility
+  if (branches)
+    for (const part of branches)
+      if (part.shop.utility && (!last || part.shop.utility.until > last.until))
+        last = part.shop.utility
   const active = last && last.owner === f.id && w.day < last.until
-  if (!active && (x.losses < 3 || (last && w.day < last.until + 360))) return
+  // Founding voyages store their one-way duration in days. Cover at
+  // most one resupply journey, capped by the colony's 960-day stores.
+  const remote = b.kind === 'colony' && b.distance > 180
+  const term = remote ? Math.min(960, 30 * Math.ceil(b.distance / 30)) : 180
+  // Do not interrupt an affordable remote contract just because a
+  // smaller monthly loss temporarily makes the cash runway look longer.
+  if (!(active && remote) && x.reserves >= 3 * gap) return
+  // The current (third) loss has not yet been posted by settleBasics.
+  if (!active && (x.losses < 2 || (last && w.day < last.until + 360))) return
   const r = resources[i]
   const required = Math.max(
-    ((30 * b.population) / 1000) * data.resources[r].demand,
-    p.used[i],
+    ((30 * b.population) / 1000) * data.resources[r].demand * usage(b, i),
+    p.used[i] - (p.spoiled?.[i] ?? 0),
   )
-  const stock = b.stock[r] + (i === 3 ? p.stock[31] : 0)
-  if (stock >= 0.35 * b.reserves[r] || !(required > 0)) return
-  const supply = inbound(book, site.id, i)
+  const stock = b.stock[r] + (i === 3 ? p.stock[rations] : 0)
+  if (!(required > 0) || stock >= b.reserves[r]) return
   const days = (30 * stock) / required
+  // If the plant closes now, can the buffer cover the contract
+  // and the year before the next opportunity to sign a contract?
+  const distant = stock >= 0.35 * b.reserves[r] && days >= term + 360
+  // A remote outpost can eat through its landing cargo for years while
+  // its only utility is liquidated. Retain a crew if stores are falling.
+  if (
+    distant &&
+    (b.kind !== 'colony' || (b.balance[r] >= 0 && !active) || !(p.made[i] > 0))
+  )
+    return
+  let supply = inbound(book, branches?.[0]?.site.id ?? b.id, i)
+  if (branches)
+    for (let j = 1; j < branches.length; j++) {
+      const next = inbound(book, branches[j].site.id, i)
+      if (!next) continue
+      if (!supply || next.day < supply.day) supply = next
+      else if (next.day === supply.day)
+        supply = { day: next.day, quantity: next.quantity + supply.quantity }
+    }
   if (supply && supply.day <= w.day + days && supply.quantity >= required)
     return
-  const gap = Math.max(0, -x.profit)
-  const ceiling = Math.min(gap, f.budget.reserves * 0.01)
-  if (!(ceiling > 0) || x.reserves >= 3 * gap) return
   const wage = b.labor?.reference ?? x.wage ?? 0
   const evacuation = (wage * b.population * 0.25) / 6
   const importCost =
@@ -112,26 +146,53 @@ export function utilityBid(
   const guarantee = Math.min(required, made) * p.price[i]
   let kind: UtilityContract['kind']
   let request: number
-  if (supply && supply.day <= w.day + 30 && days >= 15 && standby > 0) {
+  // A standby crew alone cannot fill an ongoing deficit. Prefer
+  // purchasing actual supply on long routes with no timely relief.
+  const bridge = remote && (b.balance[r] < 0 || active) && made > 0
+  if (distant && !bridge && !(standby > 0)) return
+  if (
+    (distant && !bridge) ||
+    (supply && supply.day <= w.day + 30 && days >= 15 && standby > 0)
+  ) {
     kind = '待機'
     request = standby
   } else if (guarantee >= gap) {
     kind = '最低購入保証'
     request = gap
+  } else if (bridge && standby > 0 && days >= 30) {
+    kind = '待機'
+    request = standby
   } else if (made > 0 && days < 30) {
     kind = '臨時公営'
     request = gap
   } else return
   if (request > ceiling || !(request < alternative)) return
+  // Buy enough operating time to bridge six months, reserving one
+  // month of demand. The physical production model still limits delivery.
+  const minimumRate =
+    kind === '待機'
+      ? Math.max(0.2, x.rate)
+      : kind === '臨時公営'
+        ? 1
+        : Math.min(
+            1,
+            Math.max(
+              0.2,
+              (x.rate *
+                Math.max(bridge ? required : 0, (7 * required - stock) / 6)) /
+                made,
+            ),
+          )
   const contract: UtilityContract = {
+    minimumRate,
     kind,
     owner: f.id,
     day: w.day,
-    until: active ? last.until : w.day + 180,
+    until: active && last ? last.until : w.day + term,
     request,
     paid: 0,
     next: supply?.day,
     requirement: required,
   }
-  return { contract, shop }
+  return { contract, branches }
 }

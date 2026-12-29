@@ -1,3 +1,5 @@
+import { baseIndex } from './baseIndex'
+import { shipIds } from './shipIds'
 import { cargoMonths } from './exports'
 import { hulls, loadRatio, maxQuantity, productSize } from './freighter'
 import { cargoRoute } from './haul'
@@ -78,14 +80,15 @@ export function planFleets(w: World) {
     const n = id ? needs.get(id) : undefined
     if (n) n.short -= maxMass / unit.maxMass
   }
-  for (const id in w.ships) {
-    const s = w.ships[id],
-      h = s.freighter
+  for (const id of shipIds(w)) {
+    const s = w.ships[id]
+    if (!s) continue
+    const h = s.freighter
     if (s.delivery) own(s.targetId, s.delivery.hull.maxMass)
     else if (h && s.ownerId === w.bases[h.home]?.ownerId) own(h.home, h.maxMass)
   }
-  for (const id in w.bases)
-    for (const o of w.bases[id].shipOrders ?? [])
+  for (const b of baseIndex(w).all)
+    for (const o of b.shipOrders ?? [])
       own(o.targetId, o.hull.maxMass)
   // One hull a month at most. The yards, parts and money are those of any order.
   for (const [id, { trades, short }] of needs)
