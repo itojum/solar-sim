@@ -300,3 +300,32 @@ it('requires a current profitable quote and pays the deficit on re-entry', () =>
   expect(x.reserves).toBe(3)
   expect(owner.reserves).toBe(93)
 })
+
+it.each(['city', 'colony'] as const)(
+  'funds a damaged %s farm on local costs only when the trial can run',
+  (kind) => {
+    const { w, b, x, p, owner } = setup()
+    b.kind = kind
+    b.damage = 0.8
+    b.stock.food = 0
+    b.balance.food = -10
+    p.stock.fill(0)
+    p.unitCost![3] = 12
+    p.productionCost![3] = 1
+    b.stock.water = 10
+    b.stock.energy = 0
+    Object.assign(x, { state: '閉鎖', closedDay: w.day - 90, arrears: 0 })
+    workout(w, b)
+    expect(x.state).toBe('閉鎖')
+    b.stock.energy = 10
+    p.productionCost![3] = 12
+    workout(w, b)
+    expect(x.state).toBe('閉鎖')
+    p.productionCost![3] = 1
+    workout(w, b)
+    expect(x.turnaround?.kind).toBe('新規参入')
+    expect(owner.reserves + x.reserves).toBe(102)
+    expect(x.workers).toBe(0)
+    expect(b.stock.food).toBe(0)
+  },
+)
