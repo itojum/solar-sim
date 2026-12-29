@@ -112,20 +112,22 @@ fn costBatch(c: *Costs, first: u32, end: u32) bool {
         if (i < 5 or !(c.price[i] > 0)) return false;
         const machinery = 1 + 0.055 * (c.level[i] - 1);
         const factor = c.price[i] * c.digging[i] / machinery;
-        const paid = c.paid[i] != 0;
-        const labor = if (paid)
-            c.payroll_rate[i] * c.price[i] * c.digging[i]
-        else
-            factor * @as(f64, if (c.unmanned[i] != 0) 0.012 else 0.069) / (1 + 0.18 * (c.grade[i] - 1));
-        const maintenance = factor * 0.031 * (1 + 2 * c.damage[i] + (1 - c.maintenance_paid[i]));
-        const depreciation = factor * 0.034 * (1 + 0.05 * (c.grade[i] - 1));
-        const processing = factor * @as(f64, if (c.hazard[i] != 0) 0.041 else 0.027) * (1 - 0.35 * c.cluster[i]);
-        const loss_rate = std.math.clamp((0.025 + 0.16 * c.damage[i] + 0.5 * c.spoilage[i]) / machinery, 0, 0.4);
-        const direct = c.materials[i] + c.energy[i] + labor + maintenance + depreciation + processing;
-        const exposed = if (paid) direct - labor else direct;
-        const total = direct + exposed * loss_rate / (1 - loss_rate);
-        if (!std.math.isFinite(total)) return false;
-        c.total[i] = std.math.clamp(total, 0.001, c.price[i] * 1e6);
+        c.total[i] = @import("basicCosts.zig").unitCost(.{
+            .price = c.price[i],
+            .materials = c.materials[i],
+            .energy = c.energy[i],
+            .digging = c.digging[i],
+            .machinery = machinery,
+            .factor = factor,
+            .payroll = if (c.paid[i] != 0) c.payroll_rate[i] else null,
+            .unmanned = c.unmanned[i] != 0,
+            .grade = c.grade[i],
+            .damage = c.damage[i],
+            .maintenance_paid = c.maintenance_paid[i],
+            .hazard = c.hazard[i] != 0,
+            .cluster = c.cluster[i],
+            .spoilage = c.spoilage[i],
+        }) orelse return false;
     }
     return true;
 }

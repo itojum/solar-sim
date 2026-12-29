@@ -1839,6 +1839,22 @@ function cargoLoan(bank: Bank, b: Base, name: string) {
     if (l.cargo && !l.pit && l.base === b.id && l.name === name) return l
 }
 
+// The batch reads the same closing schedule and indexed loan objects as
+// fundUntilPayment. Keep the book append-only while these references live.
+export function cargoContext(w: World) {
+  return {
+    plan: payments ?? paymentPlan(w),
+    audit,
+    cargoLoan,
+    splitGoods,
+    delinquent(bank: Bank, b: Base, name: string) {
+      return localLoans(bank, b.id).some(
+        (l) => l.base === b.id && l.name === name && l.missed > 0,
+      )
+    },
+  }
+}
+
 export function advanceCargo(
   b: Base,
   f: Faction,

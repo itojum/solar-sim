@@ -80,5 +80,6 @@ it('acquires fresh production views after training grows Wasm memory', ({
   for (let i = 0; i < 30; i++) step(initial)
   expect(grew).toBe(true)
   expect(live.counts[122]).toBe(0)
+  expect(live.counts[245]).toBe(1)
   expect(JSON.stringify(initial) === JSON.stringify(w)).toBe(true)
 })

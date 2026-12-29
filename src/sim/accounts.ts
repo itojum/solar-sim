@@ -1,3 +1,4 @@
+import { productionFinance } from './productionFinance'
 import { trainingMonth } from './trainingMonth'
 import { modeMonth } from './modeMonth'
 import { settleServices } from './serviceReview'
@@ -657,10 +658,12 @@ function produce(w: World, cycle: number, rehearsal: boolean, opening?: Opening)
     // Recruitment is local. Keep advances and production in their original
     // order, after all shared workplaces have posted this month's payroll.
     const owners = areas.map((sites) => prepareOrders(sites, districts.get(sites)))
-    const reviews = trainingMonth(engine.world, w, areas.flat(), cycle)
+    const sitesInOrder = areas.flat()
+    const reviews = trainingMonth(engine.world, w, sitesInOrder, cycle)
     for (const [i, sites] of areas.entries())
       for (const b of sites) prepareJobs(b, owners[i], reviews)
     payWorkplaces(engine.world, w, areas)
+    productionFinance(engine.world, w, sitesInOrder)
   }
   // Training and payroll can grow Wasm memory. Bind production views only
   // after the variable-length preparation ledgers have released their data.
@@ -676,11 +679,9 @@ function produce(w: World, cycle: number, rehearsal: boolean, opening?: Opening)
     const market = d?.market ?? sites[0]
     const owner = w.factions[market.ownerId]
     if (!districts) prepareOrders(sites, d)
-    for (const b of sites) {
-      if (!districts) {
-        prepareJobs(b, owner)
-        supplementWages(w, b)
-      }
+    if (!districts) for (const b of sites) {
+      prepareJobs(b, owner)
+      supplementWages(w, b)
       fundUntilPayment(b, owner)
       fundProcessing(b)
       for (let i = 0; i < 5; i++) {

@@ -126,7 +126,7 @@ export function mixProduction(
 // the wages in a quote and the scarcity premium in the posted selling price.
 // No top-level read of products: the recipes are initialized by products.ts.
 const payrollBases: Record<string, number> = {}
-function payrollBase(name: string) {
+export function payrollBase(name: string) {
   let value = payrollBases[name]
   if (value !== undefined) return value
   value = 0
@@ -172,7 +172,7 @@ export function payrollVariance(
   return shop.payroll - charged
 }
 
-const refining: [number, number][] = [
+export const refining: [number, number][] = [
   [0, 0.012],
   [2, 0.05],
   [4, 0.008],
