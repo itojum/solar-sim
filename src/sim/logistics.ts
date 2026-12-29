@@ -522,6 +522,16 @@ function reliefFreight(
 const filled = (b: Base, r: Resource) =>
   r === 'food' ? foodCover(b) : b.stock[r] / b.reserves[r]
 
+// The founding flight is a cheap estimate until an actual supplier is
+// quoted. Wait for a useful lot and keep one monthly review in reserve.
+export function advanceFoodNeed(b: Base) {
+  if (b.kind !== 'colony' || b.unmanned || !(b.distance > 0)) return 0
+  const room = pantryRoom(b)
+  if (room < 0.1 * b.reserves.food) return 0
+  const gap = shortage(b, 'food', b.distance + 30)
+  return gap > 0.8 ? gap : 0
+}
+
 // The inner supplier scan reads the same five fields millions of times.
 // Use fixed field reads for each resource, keeping the original subtraction.
 function exportableStock(o: Base, r: Resource) {
@@ -549,6 +559,10 @@ export function resupply(w: World, b: Base) {
       requested.push({ r, i, room, deficit: shortage(b, r) })
     }
   }
+  // Never make an existing fuel or relief manifest smaller.
+  const advance = !requested.length && advanceFoodNeed(b)
+  if (advance)
+    requested.push({ r: 'food' as const, i: resources.indexOf('food'), room: pantryRoom(b), deficit: advance })
   if (!requested.length) return
   const groups = shipGroups(w)
   const bound = groups ? (groups.bound.get(b.id) ?? []) : shipIds(w)
@@ -561,7 +575,7 @@ export function resupply(w: World, b: Base) {
       !ship.trade &&
       ship.targetId === b.id
     ) {
-      if (++inbound >= 3) return
+      if (advance || ++inbound >= 3) return
       for (const need of requested) need.room -= ship.cargo[need.r]
     }
   }
@@ -579,7 +593,7 @@ export function resupply(w: World, b: Base) {
     if (!requested.length) return
   }
   const pact = w.aidStudy?.pacts[b.ownerId]
-  if (pact && requested.some(({ r, deficit }) => (r === 'water' || r === 'food') && deficit > 0.85))
+  if (!advance && pact && requested.some(({ r, deficit }) => (r === 'water' || r === 'food') && deficit > 0.85))
     pact.called = true
   const choices: {
     source: Base
@@ -600,7 +614,7 @@ export function resupply(w: World, b: Base) {
     ? index.byBody.get(b.bodyId) ?? []
     : index.all
   for (const o of sources) {
-    if (o === b || (inbound && (o.parked?.length ?? 0) < 2)) continue
+    if (o === b || ((inbound || advance) && (o.parked?.length ?? 0) < 2)) continue
     let checked = false
     let score = 0,
       urgent = false
@@ -627,7 +641,7 @@ export function resupply(w: World, b: Base) {
       if (!Number.isFinite(rate)) continue
       cargo[r] = Math.min(surplus, room)
       score += (deficit * cargo[r]) / (b.reserves[r] * (1 + rate))
-      if (deficit > 0.85) urgent = true
+      if (!advance && deficit > 0.85) urgent = true
     }
     if (!checked || score <= 0) continue
     score *= trust / (1 + 0.15 * separation(o.bodyId, b.bodyId))
@@ -667,7 +681,7 @@ export function resupply(w: World, b: Base) {
     if (!route) continue
     let plan = roundTrip(w, o, b, route, cargoSize(cargo))
     if (!plan) {
-      if (!inbound) requestFreighter(w, o, cargoSize(cargo), route)
+      if (!inbound && !advance) requestFreighter(w, o, cargoSize(cargo), route)
       continue
     }
     // Keep a local industrial reserve, even during emergency relief.
@@ -690,7 +704,7 @@ export function resupply(w: World, b: Base) {
     if (!plan) continue
     const { cost } = plan
     if (!canLoad(o, cargo, cost, reserve)) continue
-    if (inbound) {
+    if (inbound || advance) {
       const hull = plan.freighter
       const reserve = maxQuantity(supplier, 4, hull)
       if (
