@@ -199,18 +199,25 @@ it('pays a regional operator once and retains its term in the branch books', () 
   ).toBeUndefined()
 })
 
-it('does not order a working site to reduce shifts when paying for standby', () => {
-  const { w, b, f, x } = fixture()
-  x.rate = 0.7
-  const need = utilityBid({ world: w }, b, f, x, 0)!.contract.requirement
-  b.stock.water = 22 * need
-  b.reserves.water = 30 * need
-  b.balance.water = -1
-  allocateSubsidies(w, [b])
-  expect(x.grant?.reason).toBe('待機')
-  settleBasics(b, f, false)
-  expect(x.rate).toBe(0.7)
-})
+it.each([0, 7])(
+  'distinguishes standby from an unpaid payroll with reserves %s',
+  (reserves) => {
+    const { w, b, f, x } = fixture()
+    // Standby pays 3 against a loss of 10. The operator must fund the rest.
+    x.reserves = reserves
+    x.rate = 0.7
+    const need = utilityBid({ world: w }, b, f, x, 0)!.contract.requirement
+    b.stock.water = 22 * need
+    b.reserves.water = 30 * need
+    b.balance.water = -1
+    allocateSubsidies(w, [b])
+    expect(x.grant?.reason).toBe('待機')
+    settleBasics(b, f, false)
+    expect(x.grant?.paid).toBe(3)
+    expect(x.arrears ?? 0).toBe(reserves ? 0 : 6)
+    expect(x.rate).toBeCloseTo(reserves ? 0.7 : 0.55)
+  },
+)
 
 it('bridges one remote supply journey without postponing expiry or double-paying', () => {
   const { w, b, f, x, p } = fixture()
