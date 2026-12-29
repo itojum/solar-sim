@@ -1,3 +1,4 @@
+import { quote, reservePurchase, collectMerchant } from './shippingCreditWasm'
 import {
   prepareRepayments,
   clearBanks,
@@ -1404,6 +1405,7 @@ export function recoveryLoan(
 export function purchaseRoom(f: Faction, b: Base, importing = false) {
   const bank = f.bank
   if (!bank || b.blockade) return 0
+  if (wasm?.world) return quote(wasm.world, f, b, importing ? 2 : 1)[0]
   return purchaseLimit(f, b, bank, merchantLoan(bank, b.id), importing)
 }
 
@@ -1442,11 +1444,6 @@ function purchaseLimit(
 ) {
   if (old?.missed || old?.imports?.[0]?.late) return 0
   const credit = b.merchantCredit
-  if (wasm?.world)
-    return wasm.world.purchaseLimit(
-      b,
-      purchaseTerms(f, b, bank, old, importing),
-    )
   let cap = bank.equity * 0.25
   // Allow a small starter line. Beyond that require turnover to cover
   // outstanding imports over the quarter following delivery.
@@ -1482,20 +1479,10 @@ export function financePurchase(
   if (!(amount > 0)) return true
   const bank = f.bank
   if (!bank || b.blockade) return false
+  if (wasm?.world)
+    return reservePurchase(wasm.world, f, b, amount, importDue, confirm)
   const old = merchantLoan(bank, b.id)
-  let reserved: Float64Array | undefined
-  if (wasm?.world) {
-    if (old?.missed || old?.imports?.[0]?.late) return false
-    const terms = purchaseTerms(f, b, bank, old, importDue !== undefined)
-    terms.push(
-      bank.funding ?? 0,
-      amount,
-      old?.principal ?? 0,
-      +(importDue !== undefined),
-    )
-    reserved = wasm.world.run(42, terms, 8)
-    if (!reserved[4]) return false
-  } else if (amount > purchaseLimit(f, b, bank, old, importDue !== undefined))
+  if (amount > purchaseLimit(f, b, bank, old, importDue !== undefined))
     return false
   // Reserve liquidity before the counterparty draws from a possibly shared
   // bank. A declined second leg must leave neither a loan nor new funding.
@@ -1503,19 +1490,14 @@ export function financePurchase(
     const { cash, loans, funding } = bank
     const fund = pool(f)
     const before = fund?.cash
-    if (reserved) applyFunding(f, reserved)
-    else lend(f, amount)
-    // A counterparty can call Wasm again and change a shared bank. Apply
-    // the loan to the actual balance only after that callback succeeds.
-    reserved = undefined
+    lend(f, amount)
     if (!confirm()) {
       Object.assign(bank, { cash, loans, funding })
       if (fund && before !== undefined) fund.cash = before
       return false
     }
-  } else if (reserved) applyFunding(f, reserved)
-  else lend(f, amount)
-  return postPurchase(bank, b, old, amount, importDue, reserved)
+  } else lend(f, amount)
+  return postPurchase(bank, b, old, amount, importDue)
 }
 
 // Only ordinary ground purchases can settle without a counterparty callback.
@@ -1583,6 +1565,8 @@ export function collectPurchase(
 ) {
   const loan = merchantLoan(bank, b.id)
   if (!loan) return
+  if (wasm?.world)
+    return collectMerchant(wasm.world, b, bank, loan, principal, interest, receipt)
   loan.merchant = Math.max(0, loan.merchant! - principal)
   const available = Math.max(0, receipt, b.merchants ?? 0)
   const paid = Math.min(available, Math.max(0, loan.balance - loan.merchant))
@@ -1627,6 +1611,16 @@ export function settlePurchaseLoan(
   draws: { borrowed: number; day: number; rate: number }[],
   receipt: number,
 ) {
+  if (wasm?.world) {
+    if (!draws.length) return
+    const original = w.factions[seller].bank
+    const bank = original && merchantLoan(original, b.id)
+      ? original : successor(w, seller).bank
+    const loan = bank && merchantLoan(bank, b.id)
+    if (bank && loan)
+      collectMerchant(wasm.world, b, bank, loan, 0, 0, receipt, w.day, draws)
+    return
+  }
   let principal = 0,
     interest = 0
   for (const draw of draws) {

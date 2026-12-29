@@ -116,12 +116,32 @@ export fn closeLedger(kind: usize, start: usize, words: usize) bool {
         206 => @import("orbitalFinance.zig").fund(input),
         207 => @import("servicePay.zig").advance(input),
         208 => @import("goodsPay.zig").settle(input),
+        210 => @import("shippingMarket.zig").survey(input),
+        211 => @import("shippingMarket.zig").shortlist(input),
+        212 => @import("shippingMarket.zig").dispatch(input),
+        213 => @import("shippingMarket.zig").convoy(input),
+        220 => @import("shippingCredit.zig").quote(input),
+        221 => @import("shippingCredit.zig").purchase(input),
+        222 => @import("shippingCredit.zig").external(input),
+        223 => @import("shippingCredit.zig").deliver(input),
+        224 => @import("shippingCredit.zig").collect(input),
+        225 => @import("shippingCredit.zig").shipment(input),
+        226 => @import("shipSupply.zig").survey(input),
+        227 => @import("shipSupply.zig").rank(input),
+        228 => @import("shipSupply.zig").build(input),
+        229 => @import("shipSupply.zig").ferry(input),
+        230 => @import("freightLoads.zig").plan(input),
+        231 => @import("freightLoads.zig").quote(input),
         else => false,
     };
 }
 
 // Native tests skip the wasm32 pointer entry point. Import its ledgers explicitly.
 test {
+    _ = @import("freightLoads.zig");
+    _ = @import("shipSupply.zig");
+    _ = @import("shippingCredit.zig");
+    _ = @import("shippingMarket.zig");
     _ = @import("goodsPay.zig");
     _ = @import("orbitalFinance.zig");
     _ = @import("servicePay.zig");

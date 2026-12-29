@@ -59,3 +59,37 @@ it('values the same delivery once under every payment method, including a subseq
     }
   }
 })
+
+it('combines import funding and a repeated supplier claim without a second bank draw', async ({ onTestFinished }) => {
+  const { testEngine } = await import('../test/wasm')
+  const { setEngine } = await import('../wasm/engine')
+  const { openBank } = await import('./credit')
+  const { externalOffer } = await import('./externalCredit')
+  const initial = createWorld(23)
+  const from = initial.bases.b0, to = initial.bases.b1
+  initial.relations[relationKey(from.ownerId, to.ownerId)] = 40
+  from.merchants = to.merchants = 0
+  from.businesses!.商社 = { state: '稼働', reserves: 1000 } as Business
+  to.businesses = {}
+  to.office = { last: { sales: 1000 } } as typeof to.office
+  const bank = initial.factions[to.ownerId].bank = openBank()
+  bank.cash = bank.equity = 2000
+  function run(w:typeof initial){
+    const a=w.bases.b0,b=w.bases.b1
+    for(let i=0;i<2;i++){
+      b.merchants=0
+      const offer=externalOffer(w,a,b,21,1e9)!
+      expect(offer.kind).toBe('credit')
+      expect(financeDelivery(w,a,b,50,20,offer)).toBe(true)
+    }
+    return [w.external,w.factions[b.ownerId].bank,a.businesses!.商社,b.merchants]
+  }
+  const ref=run(structuredClone(initial))
+  const e=testEngine()
+  setEngine(e)
+  onTestFinished(()=>setEngine(undefined))
+  expect(run(initial)).toEqual(ref)
+  expect(initial.external!.debts[to.id]).toHaveLength(1)
+  expect(e.world!.counts[223]).toBe(2)
+  expect(e.world!.counts[221]).toBe(0)
+})

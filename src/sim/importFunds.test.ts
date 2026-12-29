@@ -223,3 +223,41 @@ it('limits repeated import draws against the last settled sales', () => {
   expect(importRoom(w, b)).toBe(5)
   expect(fundImport(w, b, 6)).toBe(false)
 })
+
+it('revalidates a ground invoice after a shared bank draw and pays earliest imports first', async ({ onTestFinished }) => {
+  const { testEngine } = await import('../test/wasm')
+  const { setEngine } = await import('../wasm/engine')
+  const { groundTerms } = await import('./credit')
+  const { fundGroundImport } = await import('./importFunds')
+  const initial = coldWorld(0)
+  const f = initial.factions[initial.bases.b0.ownerId]
+  const bank = f.bank = openBank()
+  f.budget = undefined
+  bank.equity = bank.cash = 200
+  const run = (w: typeof initial) => {
+    const a = w.bases.b0, b = w.bases.b19
+    const owner = w.factions[a.ownerId]
+    a.merchants = b.merchants = 0
+    a.businesses = {}
+    expect(importRoom(w, a)).toBe(50)
+    const planned = new Float64Array(30)
+    planned.set(groundTerms(owner, a)!, 1)
+    planned[26] = 1
+    expect(financePurchase(owner, b, 40)).toBe(true)
+    expect(fundGroundImport(w, a, 20, w.day + 100, planned)).toBe(true)
+    a.merchants = 0
+    expect(fundImport(w, a, 15, w.day + 20)).toBe(true)
+    a.merchants = 11
+    collectPurchase(a, owner.bank!)
+    return { bank: owner.bank, cash: a.merchants }
+  }
+  const ref = run(structuredClone(initial))
+  const e = testEngine()
+  setEngine(e)
+  onTestFinished(() => setEngine(undefined))
+  expect(run(initial)).toEqual(ref)
+  expect(bank.book[1].imports?.map((x) => x.amount)).toEqual([4, 20])
+  expect(e.world!.counts[221]).toBe(3)
+  expect(e.world!.counts[224]).toBe(1)
+  expect(e.world!.counts[42]).toBe(0)
+})

@@ -17,12 +17,10 @@ pub const Store = extern struct {
     robot: f64,
     local: f64,
 };
-pub fn orders(s: Store) [4]f64 {
+pub fn demand(s: Store) struct { goal: f64, displaced: f64, wanted: f64 } {
     const i = s.index;
     const basic = i < 5;
     const machine = i == 25 or i == 26;
-    const strategic = i == 13 or i >= 37;
-    const parts = i >= 34 and i <= 36;
     const processed = (i >= 15 and i <= 26) or (i >= 28 and i <= 36);
     const goal = if (basic) @min(s.reserve, s.target) else s.target - s.cargo;
     const safe = s.held >= 0.68 * s.target and s.made > 0;
@@ -36,6 +34,18 @@ pub fn orders(s: Store) [4]f64 {
     }
     const refill = @min(goal + displaced - s.held, s.used);
     const wanted = @min(@as(f64, if (machine) 0.25 else 0.22) * goal, @max(0.68 * goal - s.held, refill));
+    return .{ .goal = goal, .displaced = displaced, .wanted = wanted };
+}
+pub fn orders(s: Store) [4]f64 {
+    const i = s.index;
+    const basic = i < 5;
+    const machine = i == 25 or i == 26;
+    const strategic = i == 13 or i >= 37;
+    const parts = i >= 34 and i <= 36;
+    const d = demand(s);
+    const goal = d.goal;
+    const wanted = d.wanted;
+    const safe = s.held >= 0.68 * s.target and s.made > 0;
     const store = if (basic) s.target else goal;
     const floor = store * @as(f64, if (machine) 0.25 else if (strategic) 0.95 else if (parts) 0.4 else 0.7);
     const planned = @max(0, s.used - s.made);

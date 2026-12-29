@@ -1,3 +1,4 @@
+import { surveyHulls, suppliers, orderHull, ferryQuote } from './shipSupplyWasm'
 import { engine as wasm } from '../wasm/engine'
 import { recoveredMetal } from './orbitalService'
 import { baseIndex } from './baseIndex'
@@ -179,6 +180,68 @@ function ferry(w: World, from: Base, to: Base, h: ParkedHull, stress = 0) {
   const vessel = onboard(buyer, h.engine)
   const route = transfer(w, from.bodyId, to.bodyId, vessel)
   if (!route) return false
+  const quote = wasm?.world
+    ? ferryQuote(wasm.world, w, from, to, h, route, stress)
+    : ferryTS(w, from, to, h, route, stress)
+  if (!quote) return false
+  const { cost, priceCr, assetCr, usage, dvLeft } = quote
+  const id = 's' + w.serial++
+  const hull: ParkedHull = {
+    ...h,
+    acquisition: buyer === seller ? 'transfer' : 'purchase',
+    ownerId: buyer.id,
+    home: to.id,
+    bodyId: to.bodyId,
+    assetCr,
+    usage,
+  }
+  const ship = addShip(w, {
+    id,
+    name: h.className + '「' + h.hullId + '」',
+    kind: 'cargo',
+    ownerId: buyer.id,
+    bodyId: from.bodyId,
+    originId: from.id,
+    targetId: to.id,
+    route,
+    trade: true,
+    cargo: empty(),
+    cost,
+    passengers: 0,
+    strength: 0,
+    engine: vessel.tech.propulsion,
+    dvLeft,
+    purpose: buyer === seller ? '配備のため回航' : '購入船を回航',
+    delivery: { hull, buyer: buyer.id, priceCr },
+  })
+  record(
+    w,
+    'launch',
+    buyer.name +
+      'が' +
+      from.name +
+      'から' +
+      to.name +
+      'へ' +
+      h.className +
+      'を回航',
+    [buyer.id, from.id, to.id, id],
+    from.bodyId,
+  )
+  return ship
+}
+
+function ferryTS(
+  w: World,
+  from: Base,
+  to: Base,
+  h: ParkedHull,
+  route: Route,
+  stress: number,
+) {
+  const buyer = w.factions[to.ownerId],
+    seller = w.factions[from.ownerId]
+  const vessel = onboard(buyer, h.engine)
   const u = h.usage ?? {
     buildTech: 1,
     days: 0,
@@ -224,13 +287,10 @@ function ferry(w: World, from: Base, to: Base, h: ParkedHull, stress = 0) {
     seller.yardReceipts = (seller.yardReceipts ?? 0) + priceCr
   }
   load(from, empty(), cost)
-  const id = 's' + w.serial++
-  const hull: ParkedHull = {
-    ...h,
-    acquisition: buyer === seller ? 'transfer' : 'purchase',
-    ownerId: buyer.id,
-    home: to.id,
-    bodyId: to.bodyId,
+  return {
+    cost,
+    priceCr,
+    dvLeft: dvLimit(vessel) - route.dv,
     assetCr: priceCr || h.assetCr + expense,
     usage: {
       ...u,
@@ -241,40 +301,6 @@ function ferry(w: World, from: Base, to: Base, h: ParkedHull, stress = 0) {
         u.maintenanceCr + cost.metal * marketPrices(w, from.bodyId).metal,
     },
   }
-  const ship = addShip(w, {
-    id,
-    name: h.className + '「' + h.hullId + '」',
-    kind: 'cargo',
-    ownerId: buyer.id,
-    bodyId: from.bodyId,
-    originId: from.id,
-    targetId: to.id,
-    route,
-    trade: true,
-    cargo: empty(),
-    cost,
-    passengers: 0,
-    strength: 0,
-    engine: vessel.tech.propulsion,
-    dvLeft: dvLimit(vessel) - route.dv,
-    purpose: buyer === seller ? '配備のため回航' : '購入船を回航',
-    delivery: { hull, buyer: buyer.id, priceCr },
-  })
-  record(
-    w,
-    'launch',
-    buyer.name +
-      'が' +
-      from.name +
-      'から' +
-      to.name +
-      'へ' +
-      h.className +
-      'を回航',
-    [buyer.id, from.id, to.id, id],
-    from.bodyId,
-  )
-  return ship
 }
 
 export function receiveHull(w: World, s: Ship) {
@@ -333,6 +359,8 @@ function startBuild(
   gain?: number,
 ) {
   if (!allowed(w, b, target) || !quoteYard(w, b)) return false
+  if (wasm?.world)
+    return orderHull(wasm.world, w, b, target, size, stress, minDV, gain)
   if ((b.shipOrders?.length ?? 0) >= yardCapacity(b, w.day)) {
     turnAway(b)
     return false
@@ -423,15 +451,109 @@ export function requestFreighter(
     return false
   retireSpent(w, port)
   const f = w.factions[port.ownerId]
-  let stress = 0,
-    minimumDV = 0
-  if (route) {
-    if (route.from !== port.bodyId) return false
-    const back = transfer({ day: route.arrive + 1 }, route.to, route.from, f)
-    if (!back) return false
-    minimumDV = Math.max(route.cruise ? 0 : route.dv, back.dv)
-    stress = wearForLeg(route, 1) + wearForLeg(back, 1)
+  if (route && route.from !== port.bodyId) return false
+  const back =
+    route && transfer({ day: route.arrive + 1 }, route.to, route.from, f)
+  if (route && !back) return false
+  const sites = baseIndex(w).all
+  const decision = wasm?.world
+    ? surveyHulls(
+        wasm.world,
+        w,
+        port,
+        size,
+        sites,
+        route,
+        back ?? undefined,
+        incoming,
+        ahead,
+      )
+    : surveyTS(w, port, size, sites, route, back ?? undefined, incoming, ahead)
+  if (typeof decision === 'boolean') return decision
+  const { stress, minimumDV, count, limit, obsolete } = decision
+  // Keep serviceable short-haul vessels until a replacement has actually
+  // been funded. A failed request must never consume a hull or its value.
+  function committed() {
+    hold(port, w.day, '建造・回航待ち')
+    if (count === limit && obsolete && port.parked) {
+      port.parked.splice(port.parked.indexOf(obsolete), 1)
+      if (!port.parked.length) port.parked = undefined
+      recycleHull(w, port, obsolete, '老朽船の更新')
+    }
+    return true
   }
+  if (startBuild(w, port, port, size, stress, minimumDV, gain))
+    return committed()
+  const { closed, bids } = wasm?.world
+    ? suppliers(wasm.world, w, port, size, minimumDV, sites, allowed)
+    : suppliersTS(w, port, size, minimumDV, sites)
+  for (const { b, h } of bids) {
+    if (h && b.parked) {
+      const delivery = ferry(w, b, port, h, stress)
+      if (delivery) {
+        if (incoming) trackHull(incoming, delivery, w.day)
+        b.parked.splice(b.parked.indexOf(h), 1)
+        return committed()
+      }
+    }
+    if (startBuild(w, b, port, size, stress, minimumDV, gain))
+      return committed()
+  }
+  // Only an unserved order can justify a higher parts bid. Store at most
+  // one viable design per closed dock, not a backlog of speculative sales.
+  if (
+    port.kind === 'colony' &&
+    port.businesses?.造船所?.state === '閉鎖' &&
+    port.yardActivity?.quoted === w.day &&
+    port.yardActivity.prospect?.day !== w.day
+  ) {
+    if (wasm?.world)
+      orderHull(wasm.world, w, port, port, size, stress, minimumDV, gain, true)
+    else {
+      const hull = design(w, port, size)?.hull
+      if (hull && canEarn(w, port, hull, stress, minimumDV, gain)) {
+        port.yardActivity.prospect = {
+          day: w.day,
+          asset: hull.assetCr,
+          months: Math.ceil(baseDays(hull.hullMass) / 30),
+        }
+      }
+    }
+  }
+  // A mine without its own slip can also signal demand back to its home yard.
+  if (
+    closed &&
+    port.businesses?.造船所?.state !== '閉鎖' &&
+    transfer(w, closed.bodyId, port.bodyId, f)
+  )
+    quoteYard(w, closed)
+  return hold(
+    port,
+    w.day,
+    port.shipOrders?.some((o) => o.service)
+      ? '整備待ち'
+      : !port.parked?.length
+        ? '船不足'
+        : !yardCapacity(port)
+          ? '造船・改修先なし'
+          : '部材または建造枠不足',
+  )
+}
+
+function surveyTS(
+  w: World,
+  port: Base,
+  size: Size,
+  sites: readonly Base[],
+  route: Route | undefined,
+  back: Route | undefined,
+  incoming: IncomingHulls | undefined,
+  ahead: boolean,
+) {
+  const f = w.factions[port.ownerId]
+  const minimumDV =
+    route && back ? Math.max(route.cruise ? 0 : route.dv, back.dv) : 0
+  const stress = route && back ? wearForLeg(route, 1) + wearForLeg(back, 1) : 0
   // Every cargo left on the quay today counts once. Hulls on order or on their
   // way home are set against them before another one is ordered.
   if (port.hails?.day !== w.day) port.hails = { day: w.day, count: 0 }
@@ -478,24 +600,20 @@ export function requestFreighter(
   if (route && beginOverhaul(w, port, size, minimumDV, stress)) return true
   const limit = moorings(port)
   if (count > limit || (count === limit && !obsolete)) return false
-  const sites = baseIndex(w).all
   for (const site of sites)
     for (const o of site.shipOrders ?? [])
       if (o.targetId === port.id && o.buyer === port.ownerId && ++due >= hails)
         return hold(port, w.day, busyReason(site))
-  // Keep serviceable short-haul vessels until a replacement has actually
-  // been funded. A failed request must never consume a hull or its value.
-  function committed() {
-    hold(port, w.day, '建造・回航待ち')
-    if (count === limit && obsolete && port.parked) {
-      port.parked.splice(port.parked.indexOf(obsolete), 1)
-      if (!port.parked.length) port.parked = undefined
-      recycleHull(w, port, obsolete, '老朽船の更新')
-    }
-    return true
-  }
-  if (startBuild(w, port, port, size, stress, minimumDV, gain))
-    return committed()
+  return { stress, minimumDV, count, limit, obsolete }
+}
+
+function suppliersTS(
+  w: World,
+  port: Base,
+  size: Size,
+  minimumDV: number,
+  sites: readonly Base[],
+) {
   const alternatives: { b: Base; rank: number }[] = []
   let closed: Base | undefined
   for (const b of sites) {
@@ -524,61 +642,21 @@ export function requestFreighter(
   }
   alternatives.sort((a, b) => a.rank - b.rank)
   // Limit Lambert evaluations when many mature colonies request tonnage.
-  for (const { b } of alternatives.slice(0, 3)) {
-    if (b.parked && b.parked.length > 1) {
-      const h = b.parked
-        .filter(
-          (old) =>
-            available(b, old) &&
-            engineLimit(old.engine ?? 1) >= minimumDV &&
-            loadRatio(size, old) <= 1 + 1e-10,
-        )
-        .sort((a, b) => (a.usage?.wear ?? 0) - (b.usage?.wear ?? 0))[0]
-      const delivery = h && ferry(w, b, port, h, stress)
-      if (delivery) {
-        if (incoming) trackHull(incoming, delivery, w.day)
-        b.parked.splice(b.parked.indexOf(h), 1)
-        return committed()
-      }
-    }
-    if (startBuild(w, b, port, size, stress, minimumDV, gain))
-      return committed()
-  }
-  // Only an unserved order can justify a higher parts bid. Store at most
-  // one viable design per closed dock, not a backlog of speculative sales.
-  if (
-    port.kind === 'colony' &&
-    port.businesses?.造船所?.state === '閉鎖' &&
-    port.yardActivity?.quoted === w.day &&
-    port.yardActivity.prospect?.day !== w.day
-  ) {
-    const hull = design(w, port, size)?.hull
-    if (hull && canEarn(w, port, hull, stress, minimumDV, gain)) {
-      port.yardActivity.prospect = {
-        day: w.day,
-        asset: hull.assetCr,
-        months: Math.ceil(baseDays(hull.hullMass) / 30),
-      }
-    }
-  }
-  // A mine without its own slip can also signal demand back to its home yard.
-  if (
-    closed &&
-    port.businesses?.造船所?.state !== '閉鎖' &&
-    transfer(w, closed.bodyId, port.bodyId, f)
-  )
-    quoteYard(w, closed)
-  return hold(
-    port,
-    w.day,
-    port.shipOrders?.some((o) => o.service)
-      ? '整備待ち'
-      : !port.parked?.length
-        ? '船不足'
-        : !yardCapacity(port)
-          ? '造船・改修先なし'
-          : '部材または建造枠不足',
-  )
+  const bids = alternatives.slice(0, 3).map(({ b }) => {
+    const h =
+      b.parked && b.parked.length > 1
+        ? b.parked
+            .filter(
+              (old) =>
+                available(b, old) &&
+                engineLimit(old.engine ?? 1) >= minimumDV &&
+                loadRatio(size, old) <= 1 + 1e-10,
+            )
+            .sort((a, b) => (a.usage?.wear ?? 0) - (b.usage?.wear ?? 0))[0]
+        : undefined
+    return { b, h }
+  })
+  return { closed, bids }
 }
 
 export function advanceYards(w: World, yards = Object.values(w.bases)) {
@@ -685,6 +763,21 @@ export function beginOverhaul(
     b.shipOrders?.some((o) => o.service)
   )
     return false
+  if (wasm?.world)
+    return (
+      surveyHulls(
+        wasm.world,
+        w,
+        b,
+        size,
+        [],
+        undefined,
+        undefined,
+        undefined,
+        false,
+        { minimumDV: minDV, stress },
+      ) === true
+    )
   const f = w.factions[b.ownerId]
   for (const h of b.parked) {
     const u = h.usage

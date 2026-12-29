@@ -11,6 +11,23 @@ import { products, retention } from './products'
 import { tariff } from './tariff'
 import { berths, handlingRoom, survey } from './lines'
 
+// 軌道計算の丸め差が燃料費にも伝わる。整数や識別子は厳密に比較する。
+function reference(value: unknown): unknown {
+  if (
+    typeof value === 'number' &&
+    Number.isFinite(value) &&
+    !Number.isInteger(value)
+  )
+    return expect.closeTo(value, 10)
+  if (Array.isArray(value)) return value.map(reference)
+  if (ArrayBuffer.isView(value)) return value
+  if (value && typeof value === 'object')
+    return Object.fromEntries(
+      Object.entries(value).map(([key, v]) => [key, reference(v)]),
+    )
+  return value
+}
+
 function setup(remote = false) {
   const w = createWorld(2026)
   const a = w.bases.b0,
@@ -88,7 +105,9 @@ it.each([
   expect(ships.map((s) => s.contract?.item)).toEqual([expected])
 })
 
-it('loads a rejected priority lot on the regular departure using the last slot', () => {
+it('loads a rejected priority lot on the regular departure using the last slot', async ({ onTestFinished }) => {
+  const { testEngine } = await import('../test/wasm')
+  const { setEngine } = await import('../wasm/engine')
   const { w, b, q, order } = setup(true)
   b.facilities[5] = { type: '造船所', level: 1 }
   b.industry = 1000
@@ -99,7 +118,16 @@ it('loads a rejected priority lot on the regular departure using the last slot',
   order(34)
   q.target[34] = 0.1
   q.dockWait = { 34: w.day - 60 }
+  const copy = structuredClone(w)
   commerce(w)
+  const e = testEngine()
+  setEngine(e)
+  onTestFinished(() => setEngine(undefined))
+  commerce(copy)
+  expect(e.world!.counts[230]).toBeGreaterThan(0)
+  expect(e.world!.counts[231]).toBeGreaterThan(1)
+  expect(copy.ships).toEqual(reference(w.ships))
+  expect(copy.agreements).toEqual(reference(w.agreements))
   const ships = Object.values(w.ships)
   expect(ships.map((s) => s.contract?.item)).toEqual([21])
   expect(ships[0].parcels?.map((p) => p.contract.item)).toEqual([34])
@@ -496,22 +524,6 @@ it('batches pilot bids across suppliers and carries the dispatched parcels into 
 }) => {
   const { testEngine } = await import('../test/wasm')
   const { setEngine } = await import('../wasm/engine')
-  // 軌道計算の丸め差が燃料費にも伝わる。整数や識別子は厳密に比較する。
-  function reference(value: unknown): unknown {
-    if (
-      typeof value === 'number' &&
-      Number.isFinite(value) &&
-      !Number.isInteger(value)
-    )
-      return expect.closeTo(value, 10)
-    if (Array.isArray(value)) return value.map(reference)
-    if (ArrayBuffer.isView(value)) return value
-    if (value && typeof value === 'object')
-      return Object.fromEntries(
-        Object.entries(value).map(([key, v]) => [key, reference(v)]),
-      )
-    return value
-  }
   const { w, a, b, p, q, order } = setup(true)
   const other = w.bases.b2
   delete other.blockade

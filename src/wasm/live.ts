@@ -40,7 +40,7 @@ export function liveWorld(
       output = new Float64Array(memory.buffer, api.ruleOutput(), 4096)
     }
   }
-  const counts = new Uint32Array(210)
+  const counts = new Uint32Array(232)
   // The production range is reserved first. This scratch space may grow after
   // closing, so callers must consume their results before the next ledger.
   let start = memory.buffer.byteLength
@@ -90,9 +90,6 @@ export function liveWorld(
     city: output[3 * i + 1],
     population: output[3 * i + 2],
   }))
-  // A price enquiry often repeats before either party books a sale. Never
-  // reuse the answer by port or date alone: other borrowers share the bank.
-  const limits = new WeakMap<object, { args: number[]; value: number }>()
   let random: Uint32Array | undefined, calendar: Float64Array | undefined
   let next = -1,
     offset = 0,
@@ -109,17 +106,6 @@ export function liveWorld(
       // Reserve before constructing production views. Growing the memory
       // while posting one district would detach every remaining market.
       return needed
-    },
-    purchaseLimit(port: object, args: number[]) {
-      const prior = limits.get(port)
-      if (prior && prior.args.length === args.length) {
-        let i = 0
-        while (i < args.length && prior.args[i] === args[i]) i++
-        if (i === args.length) return prior.value
-      }
-      const value = run(14, args, 1)[0]
-      limits.set(port, { args, value })
-      return value
     },
     counts,
     postReceipts: journal(memory, api, counts),

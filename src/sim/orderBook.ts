@@ -72,7 +72,7 @@ export class OrderBook {
   }
 }
 
-function writeStore(
+export function writeStore(
   data: number[] | Float64Array,
   at: number,
   b: Port,

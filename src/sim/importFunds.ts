@@ -1,3 +1,5 @@
+import { engine } from '../wasm/engine'
+import { quote, reservePurchase } from './shippingCreditWasm'
 import {
   currentGroundTerms,
   drawGroundPurchase,
@@ -11,7 +13,7 @@ import type { Base, World } from './types'
 // keep the affected desk out of the new-order market until they clear. Avoid
 // scanning every ship on every bid once all shipments have funded contracts.
 const fundedWorlds = new WeakSet<World>()
-function legacyInvoice(w: World, b: Base) {
+export function legacyInvoice(w: World, b: Base) {
   if (fundedWorlds.has(w)) return false
   let pending = false
   for (const load of w.ground?.transit ?? []) {
@@ -55,6 +57,15 @@ export function canImport(w: World, b: Base) {
 // Re-entry funds the old deficit and operating buffer separately.
 // Do not pledge those reserves twice or assume new sales before delivery.
 export function reopeningRoom(w: World, b: Base) {
+  if (engine?.world)
+    return quote(
+      engine.world,
+      w.factions[b.ownerId],
+      b,
+      0,
+      w,
+      legacyInvoice(w, b),
+    )[2]
   if (!cleared(w, b)) return 0
   const cash = Math.max(0, b.merchants ?? 0)
   return cash + creditRoom(w, b, cash)
@@ -67,11 +78,31 @@ function cleared(w: World, b: Base) {
   )
 }
 export function importRoom(w: World, b: Base) {
+  if (engine?.world) {
+    const row = quote(
+      engine.world,
+      w.factions[b.ownerId],
+      b,
+      0,
+      w,
+      legacyInvoice(w, b),
+    )
+    return row[3] ? row[1] : 0
+  }
   return canImport(w, b) ? approvedRoom(w, b) : 0
 }
 
 // A single market can reuse eligibility, but never cash or bank balances.
 export function approvedRoom(w: World, b: Base) {
+  if (engine?.world)
+    return quote(
+      engine.world,
+      w.factions[b.ownerId],
+      b,
+      0,
+      w,
+      legacyInvoice(w, b),
+    )[1]
   const net = (b.merchants ?? 0) + available(b)
   return Math.max(0, net + creditRoom(w, b, net))
 }
@@ -90,6 +121,19 @@ export function fundImport(
   arrival = w.day,
   confirm?: () => boolean,
 ) {
+  if (engine?.world) {
+    if (amount <= (b.merchants ?? 0) && Number.isFinite(amount) && amount >= 0)
+      return canImport(w, b) && (confirm?.() ?? true)
+    return reservePurchase(
+      engine.world,
+      w.factions[b.ownerId],
+      b,
+      amount,
+      arrival,
+      confirm,
+      { w, legacy: legacyInvoice(w, b) },
+    )
+  }
   const cash = b.merchants ?? 0
   if (!Number.isFinite(amount) || amount < 0 || !canImport(w, b)) return false
   if (amount <= cash) return confirm?.() ?? true

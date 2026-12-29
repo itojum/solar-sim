@@ -832,13 +832,17 @@ const CreditRow = extern struct {
         } else c.reservation[4] = 1;
     }
 };
-pub fn financeSales(data: []f64) bool {
-    if (data.len == 0) return false;
+pub fn financeSales(input: []f64) bool {
+    const shipping = @import("shippingCredit.zig");
+    if (input.len == 0) return false;
+    const prefix = if (input[0] < 0) 1 + (position(-input[0], input.len) orelse return false) else 0;
+    if (prefix >= input.len) return false;
+    const data = input[prefix..];
     const words = @sizeOf(CreditRow) / 8;
     const count = position(data[0], 1 + (data.len - 1) / words) orelse return false;
     const credit: []CreditRow = @ptrCast(data[1..][0 .. count * words]);
     const sales = data[1 + count * words ..];
-    if (credit.len == 0) return postSales(sales);
+    if (credit.len == 0 and prefix == 0) return postSales(sales);
     if (sales.len < 2) return false;
     const size = position(sales[0], sales.len) orelse return false;
     const n = position(sales[1], size) orelse return false;
@@ -848,6 +852,19 @@ pub fn financeSales(data: []f64) bool {
     const split = rows.len / stride * invoice_width;
     const invoices: [][invoice_width]f64 = @ptrCast(rows[0..split]);
     const lots: []Lot = @ptrCast(rows[split..]);
+    if (prefix != 0) {
+        var rest = input[1..prefix];
+        while (rest.len > 0) {
+            if (rest.len < 33) return false;
+            const i = position(rest[0], lots.len) orelse return false;
+            const m = position(rest[1], 1 + (rest.len - 33) / 4) orelse return false;
+            const o: *shipping.Offer = @ptrCast(&rest[2]);
+            const debts: []shipping.Debt = @ptrCast(rest[33..][0 .. m * 4]);
+            o.assess(debts);
+            lots[i].s.external = o.limit;
+            rest = rest[33 + 4 * m ..];
+        }
+    }
     for (credit) |c| {
         const i = position(c.index, lots.len) orelse return false;
         const s = &lots[i].s;

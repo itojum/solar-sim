@@ -13,8 +13,8 @@ import { stock } from './portQuotes'
 import { products } from './products'
 import { resources } from './core'
 import { groundTerms, currentGroundTerms } from './credit'
-import { approvedRoom, available, reopeningRoom } from './importFunds'
-import { externalOffer } from './externalCredit'
+import { available, reopeningRoom } from './importFunds'
+import { appendOffer, readOffer } from './externalCredit'
 import type { World } from './types'
 
 const fundingWidth = 30,
@@ -32,6 +32,11 @@ export class GroundSales {
   private offset = 0
   private posts: number[] = []
   private funds: number[] = []
+  private offers: number[] = []
+  private offerOffsets: number[] = []
+  private quoted = new Float64Array(0)
+  private retryFunds: number[] = []
+  private retryOffers: number[] = []
   private creditOffsets: number[] = []
   private funding = new Float64Array(0)
   private positions: number[] = []
@@ -67,8 +72,7 @@ export class GroundSales {
     manual: boolean,
     contract: boolean,
     limit: number,
-    settlement: number,
-    credit?: number[],
+    credit = this.retryFunds,
     index = 0,
   ) {
     const seller = supply.depot,
@@ -87,42 +91,24 @@ export class GroundSales {
     // Upper bounds let the batch include financing without spending it.
     // Credit is invalidated by every accepted lot, even at another port.
     const upper = Math.min(supply.left, order.left) * q.unit
-    let approved = 0,
-      offer: ReturnType<typeof externalOffer>
+    const initial = credit === this.funds
     if (!buyer.closed && buyer.eligible && !((to.merchants ?? 0) > upper)) {
-      const terms = credit && groundTerms(this.w.factions[to.ownerId], to)
-      if (credit && terms) {
-        this.creditOffsets[index] = credit.length
-        credit.push(
-          index,
-          ...terms,
-          available(to),
-          0,
-          0,
-          0,
-          0,
-          0,
-          0,
-          0,
-          0,
-          0,
-          0,
-          0,
-        )
-      } else {
-        if (order.fundsAt !== settlement) {
-          order.cash = approvedRoom(this.w, to)
-          if (!contract) order.fundsAt = settlement
-        }
-        approved = order.cash
-      }
+      const terms = groundTerms(this.w.factions[to.ownerId], to)
+      if (initial) this.creditOffsets[index] = credit.length
+      credit.push(index)
+      if (terms) credit.push(...terms)
+      else credit.push(0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
+      credit.push(available(to), 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
       if (
         q.days <= 30 &&
         !order.resale &&
-        upper > approved &&
+        upper > 0 &&
         from.ownerId !== to.ownerId
-      )
-        offer = externalOffer(this.w, from, to, i, q.price)
+      ) {
+        const offers = initial ? this.offers : this.retryOffers
+        if (initial) this.offerOffsets[index] = offers.length
+        appendOffer(offers, this.w, from, to, i, q.price, index)
+      }
     }
     const protectedInput =
       !contract &&
@@ -170,10 +156,9 @@ export class GroundSales {
       p.unitCost?.[i] ?? p.price[i],
       p.embeddedFreight?.[i] ?? 0,
       p.price[i],
-      approved,
-      offer?.limit ?? 0,
+      0,
+      0,
     )
-    return offer
   }
 
   // Price linked lots in settlement order together. Shared sellers, merged
@@ -184,10 +169,14 @@ export class GroundSales {
     quotes: Quote[],
     count: number,
     manual: (d: Request['depot'], i: number) => boolean,
-    settlement: number,
+    _settlement: number,
   ) {
     this.plans.clear()
-    this.funds.length = this.creditOffsets.length = 0
+    this.offerOffsets.length =
+      this.offers.length =
+      this.funds.length =
+      this.creditOffsets.length =
+        0
     this.versions.clear()
     this.posts.length = this.positions.length = 0
     this.buyers.clear()
@@ -228,7 +217,6 @@ export class GroundSales {
             manual(order.depot, i),
             !!q.agreement,
             q.agreement?.quantity ?? Infinity,
-            settlement,
             this.funds,
             n,
           )
@@ -280,10 +268,23 @@ export class GroundSales {
     const start = 2 + this.regions.size
     this.offset = width * n
     this.postStart = n * (width + stride)
+    // A negative prefix introduces optional external-credit offers. All
+    // results following it retain the ordinary invoice and posting offsets.
+    const prefix = this.offers.length ? 1 + this.offers.length : 0
     const plan = engine!.world!.ledger(
       158,
-      1 + this.funds.length + start + this.postStart + this.posts.length,
-      (all) => {
+      prefix +
+        1 +
+        this.funds.length +
+        start +
+        this.postStart +
+        this.posts.length,
+      (buffer) => {
+        if (prefix) {
+          buffer[0] = -this.offers.length
+          buffer.set(this.offers, 1)
+        }
+        const all = buffer.subarray(prefix)
         all[0] = this.funds.length / fundingWidth
         all.set(this.funds, 1)
         const data = all.subarray(1 + this.funds.length)
@@ -294,10 +295,13 @@ export class GroundSales {
         data.set(this.posts, start + this.postStart)
       },
     )
+    if (this.quoted.length < this.offers.length)
+      this.quoted = new Float64Array(2 * this.offers.length)
+    if (prefix) this.quoted.set(plan.subarray(1, prefix))
     if (this.funding.length < this.funds.length)
       this.funding = new Float64Array(2 * this.funds.length)
-    this.funding.set(plan.subarray(1, 1 + this.funds.length))
-    const skip = 1 + this.funds.length + start
+    this.funding.set(plan.subarray(prefix + 1, prefix + 1 + this.funds.length))
+    const skip = prefix + 1 + this.funds.length + start
     const words = plan.length - skip
     if (this.outputs.length < words) this.outputs = new Float64Array(2 * words)
     this.outputs.set(plan.subarray(skip))
@@ -315,7 +319,6 @@ export class GroundSales {
     manual: boolean,
     contract: boolean,
     limit: number,
-    settlement: number,
     funding?: Float64Array,
   ) {
     const x = this.outputs,
@@ -360,11 +363,7 @@ export class GroundSales {
       currentGroundTerms(this.w.factions[to.ownerId], to, funding)
     )
       return x[pos + 39] > threshold
-    if (order.fundsAt !== settlement) {
-      order.cash = approvedRoom(this.w, to)
-      if (!contract) order.fundsAt = settlement
-    }
-    return order.cash > threshold
+    return false
   }
   quote(
     i: number,
@@ -374,11 +373,11 @@ export class GroundSales {
     manual: boolean,
     contract: boolean,
     limit: number,
-    settlement: number,
+    _settlement: number,
   ) {
     const data = this.row
     data.length = 0
-    let offer: ReturnType<typeof externalOffer>
+    this.retryFunds.length = this.retryOffers.length = 0
     let j = this.plans.get(q)
     if (j !== undefined) {
       // Only advance within a quote. A newly priced manual remainder
@@ -405,24 +404,30 @@ export class GroundSales {
           manual,
           contract,
           limit,
-          settlement,
           funding,
         )
+        const external = this.offerOffsets[j]
         if (!valid) {
-          offer = this.append(
-            data,
-            i,
-            q,
-            supply,
-            order,
-            manual,
-            contract,
-            limit,
-            settlement,
-          )
-          let k = 0
-          while (k < columns && data[k] === this.outputs[pos + k]) k++
-          valid = k === columns
+          this.append(data, i, q, supply, order, manual, contract, limit)
+          // Compare all raw funding and offer inputs, including the whole
+          // maturity book. An unchanged binding limit can reuse the original
+          // quote without a separate trip for credit or a bank reservation.
+          valid =
+            data
+              .slice(0, columns - 2)
+              .every((v, k) => v === this.outputs[pos + k]) &&
+            (funding
+              ? this.retryFunds.length === fundingWidth &&
+                this.retryFunds
+                  .slice(1, 19)
+                  .every((v, k) => v === funding[k + 1])
+              : !this.retryFunds.length) &&
+            (external !== undefined
+              ? this.retryOffers.length > 0 &&
+                this.retryOffers.every(
+                  (v, k) => !k || this.offers[external + k] === v,
+                )
+              : !this.retryOffers.length)
         }
         if (valid) {
           const result = this.outputs.subarray(j * width, (j + 1) * width)
@@ -442,7 +447,10 @@ export class GroundSales {
             return {
               result,
               funding,
-              offer: result[15] ? offer : undefined,
+              offer:
+                result[15] && external !== undefined
+                  ? readOffer(this.quoted, external + 2)
+                  : undefined,
               transfer: new GroundTransfer(this.outputs.subarray(at)),
             }
         }
@@ -451,17 +459,7 @@ export class GroundSales {
     // An external funding event, changed grade or manual remainder can
     // invalidate a planned sale. Use the same posting code with live balances.
     if (!data.length)
-      offer = this.append(
-        data,
-        i,
-        q,
-        supply,
-        order,
-        manual,
-        contract,
-        limit,
-        settlement,
-      )
+      this.append(data, i, q, supply, order, manual, contract, limit)
     const post = this.replacement
     post.length = 0
     appendTransfer(post, i, q, supply)
@@ -478,22 +476,32 @@ export class GroundSales {
       Infinity,
       0,
     )
+    const funds = this.retryFunds,
+      offers = this.retryOffers
+    const prefix = offers.length ? 1 + offers.length : 0
+    const offset = prefix + 1 + funds.length
     const updated = engine!
-      .world!.ledger(158, 1 + start + post.length, (all) => {
-        all[0] = 0
-        const values = all.subarray(1)
+      .world!.ledger(158, offset + start + post.length, (all) => {
+        if (prefix) {
+          all[0] = -offers.length
+          all.set(offers, 1)
+        }
+        all[prefix] = funds.length / fundingWidth
+        all.set(funds, prefix + 1)
+        const values = all.subarray(offset)
         values[0] = start - 1
         values[1] = 1
         values[2] = 0
         values.set(data, 3 + width)
         values.set(post, start)
       })
-      .slice(1)
-    const result = updated.subarray(3, 3 + width)
+      .slice()
+    const result = updated.subarray(offset + 3, offset + 3 + width)
     return {
       result,
-      offer: result[15] ? offer : undefined,
-      transfer: new GroundTransfer(updated.subarray(start)),
+      funding: funds.length ? updated.subarray(prefix + 1, offset) : undefined,
+      offer: result[15] && prefix ? readOffer(updated, 3) : undefined,
+      transfer: new GroundTransfer(updated.subarray(offset + start)),
     }
   }
 }

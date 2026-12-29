@@ -242,3 +242,41 @@ test "a merchant reservation checks credit before drawing idle funds" {
     x.terms.late = 1;
     try std.testing.expectEqual(@as(f64, 0), reserve(x)[4]);
 }
+
+pub const Lot = extern struct {
+    qty: f64,
+    days: f64,
+    pending: f64,
+    budget: f64,
+    ask: f64,
+    available: f64,
+    maximum: f64,
+    minimum: f64,
+    resale: f64,
+    loop: f64,
+    own: f64,
+    processed: f64,
+    goal: f64,
+    stock: f64,
+    used: f64,
+    made: f64,
+    shortage: f64,
+    contract: f64,
+    convoy: f64,
+    dock_bid: f64,
+    dock_gap: f64,
+    room: f64,
+    ground: f64,
+};
+pub fn lot(x: Lot) [1]f64 {
+    const limit = @min(x.maximum, x.available, x.budget / @max(0.001, x.ask));
+    if (x.resale >= 0) return .{if (x.loop != 0) 0 else @max(0, @min(x.qty, x.resale, limit))};
+    const net = if (x.own <= 0) x.used - x.made else if (x.processed != 0) @max(0, x.used - x.made + x.own) else @max(x.used, x.made);
+    const use = net * x.days / 30;
+    const most = @min(x.goal + x.own - x.stock + use - x.pending, limit);
+    const want = @min(x.contract, @max(x.qty, use), @max(0, x.shortage + use), most);
+    if (!(want > 0)) return .{0};
+    if (x.dock_bid > 0) return .{@min(want, x.qty, x.dock_gap, x.room / x.dock_bid)};
+    if (x.convoy != 0 or x.ground != 0) return .{if (x.convoy == 0 and x.days > 30) 0 else @min(want, x.qty)};
+    return .{@max(want, @min(most, x.minimum))};
+}

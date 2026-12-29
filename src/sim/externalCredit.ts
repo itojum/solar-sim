@@ -1,8 +1,10 @@
+import { merchantLoan } from './credit'
+import { purchaseInput, commitPurchase } from './shippingCreditWasm'
 import { engine } from '../wasm/engine'
 import type { liveWorld } from '../wasm/live'
 import type { Business } from './types'
 import { relationKey } from './core'
-import { available, fundImport, canImport } from './importFunds'
+import { available, fundImport, canImport, legacyInvoice } from './importFunds'
 import type { Base, Faction, World } from './types'
 
 type Funding = 'credit' | 'procurement' | 'gift' | 'loan'
@@ -65,6 +67,12 @@ export function externalOffer(
   item: number,
   price: number,
 ): Offer | undefined {
+  if (engine?.world) {
+    const rows: number[] = []
+    appendOffer(rows, w, from, to, item, price)
+    const r = engine.world.ledger(222, rows.length, (d) => d.set(rows))
+    return readOffer(r)
+  }
   if (
     from.ownerId === to.ownerId ||
     (to.merchants ?? 0) < 0 ||
@@ -119,6 +127,8 @@ export function financeDelivery(
   cash: number,
   offer: Offer,
 ) {
+  if (engine?.world)
+    return postDelivery(engine.world, w, from, to, bill, cash, offer)
   const amount = bill - cash
   const kind = offer.kind
   const payer = w.factions[kind === 'procurement' ? to.ownerId : from.ownerId]
@@ -361,4 +371,147 @@ function settleCreditors(
     book.length = keep
     if (!keep) delete ledger.debts[id]
   }
+}
+
+const kinds = ['credit', 'procurement', 'gift', 'loan'] as const
+function treasury(w: World, f: Faction) {
+  const budget = f.budget
+  return [
+    budget?.reserves ?? 0,
+    budget?.spending ?? 0,
+    budget?.revenue ?? 0,
+    w.external?.committed[f.id] ?? 0,
+    +(!budget || !!budget.stress),
+    w.external?.bills[f.id] ?? 0,
+  ]
+}
+function terms(
+  w: World,
+  from: Base,
+  to: Base,
+  item: number,
+  price: number,
+  ready: boolean,
+) {
+  const seller = w.factions[from.ownerId],
+    buyer = w.factions[to.ownerId],
+    x = from.businesses?.商社
+  return [
+    ...treasury(w, seller),
+    ...treasury(w, buyer),
+    +(seller === buyer),
+    w.relations[relationKey(seller.id, buyer.id)] ?? 0,
+    item,
+    to.population,
+    to.stock.food,
+    to.plant?.used[item] ?? 0,
+    from.merchants ?? 0,
+    x?.reserves ?? 0,
+    x?.payroll ?? 0,
+    x?.arrears ?? 0,
+    +(!x || x.state === '閉鎖'),
+    price,
+    from.plant?.salePrice?.[item] || from.plant?.price[item] || price,
+    to.office?.last?.sales ?? 0,
+    to.merchants ?? 0,
+    to.businesses?.商社?.arrears ?? 0,
+    +ready,
+    0,
+    0,
+  ]
+}
+export function readOffer(data: Float64Array, start = 0): Offer | undefined {
+  const kind = data[start + 29]
+  return kind ? { kind: kinds[kind - 1], limit: data[start + 30] } : undefined
+}
+export function appendOffer(
+  data: number[],
+  w: World,
+  from: Base,
+  to: Base,
+  item: number,
+  price: number,
+  index?: number,
+) {
+  const debts = w.external?.debts[to.id]
+  if (index !== undefined) data.push(index, debts?.length ?? 0)
+  data.push(
+    ...terms(w, from, to, item, price, index !== undefined || canImport(w, to)),
+  )
+  if (debts)
+    for (const d of debts) data.push(d.due, d.balance, +(d.kind === 'loan'), 0)
+}
+function postDelivery(
+  live: ReturnType<typeof liveWorld>,
+  w: World,
+  from: Base,
+  to: Base,
+  bill: number,
+  cash: number,
+  offer: Offer,
+) {
+  const seller = from.ownerId,
+    buyer = to.ownerId,
+    f = w.factions[buyer],
+    old = f.bank && merchantLoan(f.bank, to.id),
+    kind = offer.kind
+  const key = seller + '|' + buyer
+  const rows = purchaseInput(
+    f,
+    to,
+    old,
+    0,
+    cash,
+    w.day,
+    w.day,
+    legacyInvoice(w, to),
+    w.external?.debts[to.id],
+    (d) =>
+      d.from === from.id &&
+      d.kind === kind &&
+      d.seller === seller &&
+      d.buyer === buyer,
+  )
+  const k = rows.length
+  const params = terms(w, from, to, 0, 0, true)
+  params[29] = kinds.indexOf(kind) + 1
+  params[30] = offer.limit
+  rows.push(...params, bill, w.external?.pairs[key]?.[kind] ?? 0, 0, 0, -1)
+  const r = live.ledger(223, rows.length, (d) => d.set(rows))
+  if (!commitPurchase(f, to, old, r)) return false
+  const ledger: ExternalCredit = (w.external ??= {
+    debts: {},
+    pairs: {},
+    bills: {},
+    committed: {},
+  })
+  const pair = (ledger.pairs[key] ??= {
+    seller,
+    buyer,
+    credit: 0,
+    procurement: 0,
+    gift: 0,
+    loan: 0,
+    repaid: 0,
+    loss: 0,
+    publicLoss: 0,
+  })
+  pair[kind] = r[k + 32]
+  if (kind === 'credit') from.businesses!.商社.reserves = r[k + 19]
+  else {
+    const payer = kind === 'procurement' ? buyer : seller,
+      at = kind === 'procurement' ? k + 6 : k
+    w.factions[payer].budget!.reserves = r[at]
+    ledger.committed[payer] = r[at + 3]
+    if (kind !== 'loan') ledger.bills[payer] = r[at + 5]
+  }
+  if (kind === 'credit' || kind === 'loan') {
+    const book = (ledger.debts[to.id] ??= []),
+      i = r[k + 35],
+      due = r[k + 33],
+      balance = r[k + 34]
+    if (i < 0) book.push({ from: from.id, seller, buyer, kind, due, balance })
+    else book[i].balance = balance
+  }
+  return true
 }

@@ -114,14 +114,14 @@ it('rechecks shared liquidity after a different borrower draws and rolls back a 
   setEngine(e)
   expect(purchaseRoom(f, a)).toBe(1000)
   expect(purchaseRoom(f, a)).toBe(1000)
-  expect(e.world!.counts[14]).toBe(1)
+  expect(e.world!.counts[220]).toBe(1)
   const prior = structuredClone(bank)
   expect(financePurchase(f, b, 700, undefined, () => false)).toBe(false)
   expect(bank).toEqual(prior)
   expect(financePurchase(f, b, 700)).toBe(true)
   expect(purchaseRoom(f, a)).toBe(300)
   expect(e.world!.counts[10]).toBe(0)
-  expect(e.world!.counts[42]).toBe(2)
+  expect(e.world!.counts[221]).toBe(2)
   bank.stress = 0.5
   expect(purchaseRoom(f, a)).toBe(150)
 })
@@ -284,7 +284,7 @@ it('retains a shared-bank draw while the second borrower overwrites the rule buf
     merchant: 150,
     imports: [{ amount: 150, due: w.day + 30 }],
   })
-  expect(e.world!.counts[42]).toBe(4)
+  expect(e.world!.counts[221]).toBe(4)
 })
 
 it('reviews deployed and waiting fleets together without consuming siege draws', async () => {
