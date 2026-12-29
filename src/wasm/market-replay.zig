@@ -125,3 +125,69 @@ export fn advance(n: usize, count: usize) i32 {
     }
     unreachable;
 }
+
+// Compact replay uses the same advance() as the dense reference. Each block
+// carries one 64-bit presence mask followed by the selected f64 bit patterns.
+const max_values = (@sizeOf(@TypeOf(days)) + @sizeOf(economy.Region) + @sizeOf(@TypeOf(pairs))) / 8;
+const max_masks = days.len * 2 + (@sizeOf(economy.Region) / 8 + 63) / 64 + (pairs.len * 2 + 63) / 64;
+var packet: [max_values + max_masks]u64 = undefined;
+var previous_region: economy.Region = std.mem.zeroes(economy.Region);
+var previous_pairs: [pairs.len]economy.Pair = undefined;
+var previous_count: usize = 0;
+
+export fn packetBuffer() *[packet.len]u64 {
+    return &packet;
+}
+export fn packetCapacity() usize {
+    return packet.len;
+}
+
+const Reader = struct {
+    words: []const u64,
+
+    fn apply(self: *Reader, dest: []u64) bool {
+        var cells = dest;
+        while (cells.len != 0) {
+            if (self.words.len == 0) return false;
+            var mask = self.words[0];
+            self.words = self.words[1..];
+            const width = @min(64, cells.len);
+            while (mask != 0) {
+                const bit = @ctz(mask);
+                if (bit >= width or self.words.len == 0) return false;
+                cells[bit] = self.words[0];
+                self.words = self.words[1..];
+                mask &= mask - 1;
+            }
+            cells = cells[width..];
+        }
+        return true;
+    }
+};
+
+export fn advancePacked(n: usize, count: usize, length: usize) i32 {
+    if (n == 0 or n > days.len or count > pairs.len or length > packet.len) return -1;
+    var reader = Reader{ .words = packet[0..length] };
+    for (days[0..n]) |*day| {
+        day.* = std.mem.zeroes(Day);
+        if (!reader.apply(@as(*[@sizeOf(Day) / 8]u64, @ptrCast(day)))) return -1;
+    }
+    const closing = state.slot + @as(f64, @floatFromInt(n)) >= 30;
+    if (closing) {
+        region = previous_region;
+        const keep = @min(previous_count, count);
+        @memcpy(pairs[0..keep], previous_pairs[0..keep]);
+        @memset(pairs[keep..count], std.mem.zeroes(economy.Pair));
+        if (!reader.apply(@as(*[@sizeOf(economy.Region) / 8]u64, @ptrCast(&region)))) return -1;
+        if (!reader.apply(@as(*[pairs.len * 2]u64, @ptrCast(&pairs))[0 .. count * 2])) return -1;
+    } else if (count != 0) return -1;
+    if (reader.words.len != 0) return -1;
+    const result = advance(n, count);
+    // A rejected packet or an earlier intervention cannot move the baseline.
+    if (result > 0 and result & 256 != 0) {
+        previous_region = region;
+        @memcpy(previous_pairs[0..count], pairs[0..count]);
+        previous_count = count;
+    }
+    return result;
+}

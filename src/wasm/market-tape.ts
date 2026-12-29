@@ -185,3 +185,32 @@ export function record(
     setEngine(undefined)
   }
 }
+
+// Run the surrounding TS world only once. Do not let recording or the trial
+// interventions modify the trajectory shared by the two samples.
+export function samples(seed: number) {
+  const world = createWorld(seed)
+  let elapsed = 0
+  const saves = [20, 200].map((year) => {
+    const target = Math.ceil(year * 365.2425)
+    while (elapsed < target) {
+      step(world)
+      elapsed++
+    }
+    return JSON.parse(JSON.stringify({ version: 3, world, series: [] })) as Save
+  })
+  const candidates = saves.map(({ world }) =>
+    productionAreas(world)
+      .filter(
+        (s) =>
+          s.length === 1 && s[0].plant && !s[0].unmanned && s[0].population > 0,
+      )
+      .map((s) => s[0]),
+  )
+  const common = candidates[0].filter((b) =>
+    candidates[1].some((c) => c.id === b.id),
+  )
+  const id = common.sort((a, b) => b.population - a.population)[0]?.id
+  if (!id) throw Error('両時点に共通する単独市場がありません')
+  return { saves, id }
+}
