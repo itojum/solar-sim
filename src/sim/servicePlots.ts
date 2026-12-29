@@ -12,7 +12,7 @@ export type Employer = Business & { staffOnDuty: number }
 type Operator = Lot & { employer?: Employer }
 
 function start(): Employer {
-  return {
+  const employer: Employer = {
     staffOnDuty: 0,
     state: '稼働',
     reason: '',
@@ -20,11 +20,13 @@ function start(): Employer {
     reserves: 0,
     profit: 0,
     losses: 0,
-    arrears: 0,
+    arrears: NaN,
     delinquent: 0,
     workers: 0,
     payroll: 0,
   }
+  employer.arrears = 0
+  return employer
 }
 
 // Outside financing, repayments, equipment orders and the previous closing's
