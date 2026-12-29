@@ -522,6 +522,20 @@ function reliefFreight(
 const filled = (b: Base, r: Resource) =>
   r === 'food' ? foodCover(b) : b.stock[r] / b.reserves[r]
 
+// The inner supplier scan reads the same five fields millions of times.
+// Use fixed field reads for each resource, keeping the original subtraction.
+function exportableStock(o: Base, r: Resource) {
+  const stock = o.stock, reserve = o.reserves
+  const keep = o.kind === 'city' ? 0.52 : 0.7
+  switch (r) {
+    case 'water': return stock.water - reserve.water * keep
+    case 'metal': return stock.metal - reserve.metal * keep
+    case 'energy': return stock.energy - reserve.energy * keep
+    case 'food': return stock.food - reserve.food * keep
+    case 'fuel': return stock.fuel - reserve.fuel * keep
+  }
+}
+
 export function resupply(w: World, b: Base) {
   if (b.blockade || b.status === 'abandoned') return
   // Destination stores do not change while ranking suppliers.
@@ -578,7 +592,14 @@ export function resupply(w: World, b: Base) {
   let cargo = empty()
   let exporter: string | undefined
   const rates: number[] = []
-  for (const o of baseIndex(w).all) {
+  let trust = 0
+  // Energy cannot cross between bodies. Preserve the global insertion
+  // order within the body, including the tie break for the second ship.
+  const index = baseIndex(w)
+  const sources = requested.length === 1 && requested[0].r === 'energy'
+    ? index.byBody.get(b.bodyId) ?? []
+    : index.all
+  for (const o of sources) {
     if (o === b || (inbound && (o.parked?.length ?? 0) < 2)) continue
     let checked = false
     let score = 0,
@@ -586,8 +607,7 @@ export function resupply(w: World, b: Base) {
     for (const { r, i, room, deficit } of requested) {
       cargo[r] = 0
       if (r === 'energy' && o.bodyId !== b.bodyId) continue
-      const surplus =
-        o.stock[r] - o.reserves[r] * (o.kind === 'city' ? 0.52 : 0.7)
+      const surplus = exportableStock(o, r)
       if (surplus <= 0 || surplusRate(o, r) <= 0) continue
       if (!checked) {
         if (!canExport(w, o)) break
@@ -595,6 +615,11 @@ export function resupply(w: World, b: Base) {
         if (o.ownerId !== exporter) {
           exporter = o.ownerId
           rates.length = 0
+          trust = exporter === b.ownerId
+            ? 1.4
+            : 0.55 +
+              (w.relations[relationKey(exporter, b.ownerId)] +
+                w.factions[exporter].values.trade * 0.5) / 175
         }
       }
       // tariff includes the bilateral embargo check, as well as item bans.
@@ -605,14 +630,6 @@ export function resupply(w: World, b: Base) {
       if (deficit > 0.85) urgent = true
     }
     if (!checked || score <= 0) continue
-    const supplier = w.factions[o.ownerId]
-    const trust =
-      o.ownerId === b.ownerId
-        ? 1.4
-        : 0.55 +
-          (w.relations[relationKey(o.ownerId, b.ownerId)] +
-            supplier.values.trade * 0.5) /
-            175
     score *= trust / (1 + 0.15 * separation(o.bodyId, b.bodyId))
     if (pact?.called && !pact.sent && urgent && o.ownerId === pact.other &&
         (cargo.food || cargo.water)) score *= 1.5

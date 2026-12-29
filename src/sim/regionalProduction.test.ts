@@ -53,7 +53,7 @@ it('charges a processor for another city’s raw material without duplicating ou
     b.plant!.used.fill(0)
     b.plant!.inputs.fill(0)
     b.plant!.stock.fill(0)
-    b.plant!.inputLots = []
+    b.plant!.inputLots = [5, 1, 8, 6, 1, 9, 7, 1, 10]
     for (const r of resources) b.stock[r] = b.reserves[r] = 0
     b.reserves.water = 100
   }
@@ -77,6 +77,8 @@ it('charges a processor for another city’s raw material without duplicating ou
   p.forecast = p.made.slice()
   p.salePrice = p.price.slice()
   distributeProduction(d)
+  expect(store.plant!.inputLots).toEqual([])
+  expect(works.plant!.inputLots).toEqual([15, 7, 25, 15, 0, 5])
   expect(store.plant!.price[0]).toBe(2)
   expect(works.plant!.price[0]).toBe(4)
   expect(store.stock.water).toBe(20)

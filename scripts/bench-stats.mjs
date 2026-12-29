@@ -375,6 +375,20 @@ export function statisticsReport(seed, base, head) {
           ' ' +
           JSON.stringify({ base: a.market, head: b.market }),
       ),
+    ...(pairs.every(([a, b]) => a.cpuUs && b.cpuUs)
+      ? [table(
+          ['年', '累積CPU秒（比較元）', '変更後', '累積差', '直近20年の差'],
+          pairs.map(([a, b], i) => {
+            const prior = pairs[i - 1]
+            const ratio = (x, y) => ((y / x - 1) * 100).toFixed(2) + '%'
+            return [
+              a.year, (a.cpuUs / 1e6).toFixed(2), (b.cpuUs / 1e6).toFixed(2),
+              ratio(a.cpuUs, b.cpuUs),
+              ratio(a.cpuUs - (prior?.[0].cpuUs ?? 0), b.cpuUs - (prior?.[1].cpuUs ?? 0)),
+            ]
+          }),
+        )]
+      : []),
     trend(metrics.slice(0, 6)),
     trend(metrics.slice(6, 12)),
     trend(metrics.slice(12, 17)),
@@ -439,7 +453,9 @@ export function statisticsReport(seed, base, head) {
 // function across checkouts, retaining the path within each source tree.
 export function profileReport(seed, base, head) {
   const heap = base.allocations && head.allocations
-  const period = heap ? '計測後に各版を再実行' : '200年の計測後に各版を1,800日進行'
+  const period = base.lateHeapDays
+    ? `200年の計測後に各版を1,800日進めてCPUを計測し、続く${base.lateHeapDays}日でヒープを計測`
+    : heap ? '計測後に各版を再実行' : '200年の計測後に各版を1,800日進行'
   const lines = [
     '',
     `### 負荷の内訳（シード ${seed}、${period}）`,
@@ -456,15 +472,37 @@ export function profileReport(seed, base, head) {
   for (const [key, label] of [
     ['phases', '処理'],
     ['branches', '月次の内訳（全体に占める割合）'],
+    ['details', '地上市場・製造・地域企業・採用の内訳（全体に占める割合）'],
     ['functions', '関数'],
     ['allocations', 'ヒープ割り当て推定量の割合（回収済みを含む）'],
   ]) {
     if (key === 'allocations' && !heap) continue
+    if (key === 'details' && !base.details?.length && !head.details?.length) continue
     const a = shares(base[key]),
       b = shares(head[key])
     lines.push('', `| ${label} | 比較元 | 変更後 |`, '|---|---:|---:|')
     for (const name of new Set([...a.keys(), ...b.keys()]))
       lines.push(`| ${name} | ${a.get(name) ?? '—'} | ${b.get(name) ?? '—'} |`)
   }
+  for (const [label, data] of [['比較元', base], ['変更後', head]]) {
+    if (!data.lines?.length) continue
+    lines.push('', `| ${label}の推定ソース行 | V8の標本数 |`, '|---|---:|')
+    for (const [name, ticks] of data.lines)
+      lines.push(`| ${name} | ${ticks} |`)
+  }
   return lines.join('\n')
+}
+
+// The last annual snapshot precedes the end of the timed run by one day.
+// Keep unrounded paired totals for combining independent seed jobs.
+export function statisticsRecord({ seed, pairs }, days) {
+  return {
+    seed,
+    base: pairs[0][0].samples,
+    head: pairs[0][1].samples,
+    timing: {
+      days,
+      rounds: pairs.map(([a, b]) => ({ baseUs: a.cpuUs, headUs: b.cpuUs })),
+    },
+  }
 }
