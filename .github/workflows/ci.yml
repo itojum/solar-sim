@@ -1,7 +1,23 @@
 name: CI
 
-# PRを作ったときと、PRのあるブランチにpushしたときだけ実行する。
-on: pull_request
+# PRの差分にソースか設定の変更があるときだけ実行する。
+on:
+  pull_request:
+    paths:
+      - 'src/**'
+      - 'scripts/**'
+      - '!**/*.md'
+      - 'index.html'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'tsconfig*.json'
+      - '*.config.*'
+      - 'wrangler.jsonc'
+      - '.gitignore'
+      - '.nvmrc'
+      - '.npmrc'
+      - '.oxlintrc.json'
+      - '.github/workflows/**'
 
 permissions:
   contents: read

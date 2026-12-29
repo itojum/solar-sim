@@ -29,7 +29,47 @@ permissions:
   contents: read
 
 jobs:
+  # シードごとのジョブを作る前に、比較する2版の計算コードと設定を確認する。
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      base: ${{ steps.base.outputs.commit }}
+      head: ${{ steps.head.outputs.commit }}
+      changed: ${{ steps.diff.outputs.changed }}
+    steps:
+      - uses: actions/checkout@v7
+        id: base
+        with:
+          ref: ${{ inputs.base }}
+          path: base
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        id: head
+        with:
+          ref: ${{ inputs.branch }}
+          path: head
+          persist-credentials: false
+      - name: 計算に関わる差分を調べる
+        id: diff
+        shell: bash
+        env:
+          HEAD_SHA: ${{ steps.head.outputs.commit }}
+        run: |
+          # もう一方の浅いチェックアウトも参照し、履歴を取得せずに両端を比べる。
+          export GIT_ALTERNATE_OBJECT_DIRECTORIES="$PWD/head/.git/objects"
+          files=$(git -C base diff --name-only HEAD "$HEAD_SHA" -- \
+            src/sim src/data src/orbit 'tsconfig*.json' package.json package-lock.json .nvmrc \
+            ':(exclude)*.test.*' ':(exclude)*.md')
+          if [[ -z "$files" ]]; then
+            echo "計算コードと設定に差がないため、計測を省略しました。" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+
   bench:
+    needs: changes
+    if: needs.changes.outputs.changed == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
@@ -43,12 +83,12 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v7
         with:
-          ref: ${{ inputs.base }}
+          ref: ${{ needs.changes.outputs.base }}
           path: bench/base
           persist-credentials: false
       - uses: actions/checkout@v7
         with:
-          ref: ${{ inputs.branch }}
+          ref: ${{ needs.changes.outputs.head }}
           path: bench/head
           persist-credentials: false
       - uses: actions/setup-node@v7
@@ -65,16 +105,57 @@ jobs:
           YEARS: ${{ inputs.years }}
         run: |
           options=(--rounds 3)
-          if [ "$YEARS" = 200 ]; then options=(--rounds 1 --together --output bench-stats.json); fi
+          report="$GITHUB_STEP_SUMMARY"
+          if [ "$YEARS" = 200 ]; then
+            options=(--rounds 1 --together --output bench-stats.json)
+            report=bench-report.md
+          fi
           {
             echo "$BASE $(git -C bench/base rev-parse --short HEAD) → $BRANCH $(git -C bench/head rev-parse --short HEAD)"
             echo
             node scripts/bench.mjs --base bench/base --head bench/head \
               --seeds "$SEEDS" --years "$YEARS" "${options[@]}"
-          } | tee -a "$GITHUB_STEP_SUMMARY"
+          } | tee "$report"
       - uses: actions/upload-artifact@v4
         if: inputs.years == '200'
         with:
           name: bench-stats-${{ matrix.seeds }}
-          path: bench-stats.json
+          path: |
+            bench-stats.json
+            bench-report.md
           if-no-files-found: error
+
+  summary:
+    needs: bench
+    if: ${{ !cancelled() && inputs.years == '200' && needs.bench.result != 'skipped' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: bench-stats-*
+          path: results
+      - name: 全シードの計測結果をまとめる
+        env:
+          SEEDS: ${{ inputs.seeds }}
+        run: node scripts/bench-summary.mjs "$SEEDS" >> "$GITHUB_STEP_SUMMARY"
+      - name: 全シードの詳細を1ファイルで保存する
+        if: ${{ !cancelled() && hashFiles('bench-report.md') != '' }}
+        id: report
+        uses: actions/upload-artifact@v4
+        with:
+          name: bench-report-all
+          path: bench-report.md
+          if-no-files-found: error
+          overwrite: true
+      - name: 実行概要にダウンロードリンクを載せる
+        if: ${{ !cancelled() && steps.report.outputs.artifact-url != '' }}
+        env:
+          REPORT_URL: ${{ steps.report.outputs.artifact-url }}
+        run: echo "[全シードの詳細をダウンロード（ZIP内に bench-report.md 1件）]($REPORT_URL)" >> "$GITHUB_STEP_SUMMARY"
