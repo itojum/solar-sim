@@ -959,9 +959,7 @@ export function groundMarket(
   }
   // Only two or more surface ports can trade by land. Singletons still
   // contribute to demand, industrial losses and ship orders.
-  const markets: Region[][] = []
-  const trading: Region[] = []
-  const demand = new Uint8Array(products.length)
+  const markets: { book: Region[]; demand: Uint8Array }[] = []
   for (const book of bodies.values()) {
     if (book.length === 1 && book[0].sites.length === 1) {
       const site = book[0].sites[0]
@@ -971,10 +969,12 @@ export function groundMarket(
         if (site.flow.ordered[i] > 0) outstanding[i] = site.flow.ordered[i]
       continue
     }
-    markets.push(book)
+    // A bid opens only the surface on which it was placed. A shortage on
+    // another body cannot use these offers, even under a fixed contract.
+    const demand = new Uint8Array(products.length)
+    markets.push({ book, demand })
     book.sort((a, b) => stable(a.sites[0].b.ownerId, b.sites[0].b.ownerId))
     for (const region of book) {
-      trading.push(region)
       for (const depot of region.sites) {
         let total = 0
         for (let i = 0; i < products.length; i++) {
@@ -1333,10 +1333,11 @@ export function groundMarket(
 
   for (let i = 0; i < products.length; i++) {
     phase = 'opening'
-    prepareLots(w, trading, i, demand[i])
+    // Keep recording industrial gaps even on surfaces without any bids.
+    for (const { book, demand } of markets) prepareLots(w, book, i, demand[i])
     settlement = 0
     if (due[i].length) fillContracts(i, due[i])
-    if (demand[i]) for (const book of markets) clearSpot(i, book)
+    for (const { book, demand } of markets) if (demand[i]) clearSpot(i, book)
     for (let r = 0; r < regions.length; r++) {
       const region = regions[r]
       for (let k = 0; k < region.sites.length; k++) {
