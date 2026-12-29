@@ -212,7 +212,7 @@ export function repairSites(b: Base, f: Faction) {
   // repair pass cannot run. Credit only work actually paid for this month.
   if (
     b.damage >= 0.75 && !b.blockade && b.stock.energy <= 0 &&
-    (b.unmanned || b.population >= 1) && (b.maintenance?.energy ?? 0) > 0 &&
+    (b.unmanned || b.population >= 1) && ((b.maintenance?.energy ?? 0) > 0 || (b.maintenance?.fuel ?? 0) > 0) &&
     b.maintenancePaid && used > 0
   )
     b.damage -= 0.03 * b.maintenancePaid * (used / due)
@@ -430,6 +430,36 @@ export function nextInvestment(b: Base, f: Faction): Investment | undefined {
   }
 }
 
+// A stranded city can run maintenance tools on auxiliary engines from
+// idle equipment. The fuel is a direct maintenance input. No electricity
+// reaches the grid or the sales ledger. Return the fraction of work that
+// the combined grid and auxiliary supply can support.
+function maintenancePower(b: Base, due: Goods) {
+  if (
+    b.kind !== 'city' ||
+    b.damage < 0.75 ||
+    b.blockade ||
+    !b.standbyIndustry ||
+    !b.labor || b.labor.force < 1 ||
+    b.stock.energy >= due.energy
+  )
+    return 1
+  const spare = b.stock.fuel - due.fuel - 0.1 * b.reserves.fuel
+  if (spare <= 0) return 1
+  // 10% of nominal electrical output for 30 days; one operator per
+  // thousand-resident line. Same fuel conversion as dispatchGrid.
+  const auxiliary = Math.min(
+    due.energy - b.stock.energy,
+    spare * 3.4,
+    6 * Math.min(b.standbyIndustry, b.labor.force),
+  )
+  const power = b.stock.energy + auxiliary
+  const coverage = Math.min(1, power / due.energy)
+  due.fuel += auxiliary / coverage / 3.4
+  due.energy = b.stock.energy / coverage
+  return coverage
+}
+
 // Existing equipment takes priority over expansion. Pay each resource in
 // proportion to the work possible with the scarcest input, once each month.
 export function operateFacilities(
@@ -474,7 +504,7 @@ export function operateFacilities(
   }
   surveyBuildings(b, w.day)
   const due = (b.maintenance = monthlyMaintenance(b, f))
-  let paid = 1
+  let paid = maintenancePower(b, due)
   for (const r of resources) {
     if (due[r] > 0) paid = Math.min(paid, b.stock[r] / due[r])
   }
