@@ -134,8 +134,22 @@ export function cargoFunds(w: World, sites: Base[]) {
   }
   if (!requests.length) rows.length = 0
 
+  const limits = new Map<Base, number>()
   function post(data: Float64Array) {
     if (!requests.length) return
+    // The first request of the next site at this bank carries the balance
+    // after this site, even if some intervening sites have no cargo orders.
+    const next = new Map<Bank, number>()
+    let cursor = requests.length
+    for (let i = sites.length - 1; i >= 0; i--) {
+      const b = sites[i]
+      const bank = w.factions[b.ownerId].bank
+      if (!bank) continue
+      const limit = next.get(bank)
+      if (limit !== undefined) limits.set(b, limit)
+      while (cursor && requests[cursor - 1].b === b)
+        next.set(bank, data[requests[--cursor].at])
+    }
     let k = header
     for (const [bank, f] of banks) {
       bank.cash = data[k]
@@ -179,5 +193,5 @@ export function cargoFunds(w: World, sites: Base[]) {
       x.advanced = data[at + 28] || undefined
     }
   }
-  return { rows, positions, post }
+  return { rows, positions, post, limits }
 }
