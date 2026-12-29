@@ -18,7 +18,12 @@ function holder(registry: Registry, key: string) {
   let row = registry.get(key)
   if (!row) {
     const slash = key.indexOf('/', 2)
-    row = { key, id: key.slice(2, slash), name: key.slice(slash + 1), slot: 0 }
+    row = {
+      key,
+      id: key.slice(2, slash),
+      name: key.slice(slash + 1),
+      slot: registry.size,
+    }
     registry.set(key, row)
   }
   return row
@@ -200,17 +205,19 @@ export function openAuction(
   let registry = registries.get(f)
   if (!registry) registries.set(f, (registry = new Map()))
   const investors: Claim[] = []
-  function account(owner: Holder) {
-    // Treat the previous slot as a hint only. A maturity or a new bid
-    // can change the order in every auction.
-    const current =
-      owner.slot < investors.length ? investors[owner.slot] : undefined
-    if (current?.owner === owner) return current
-    owner.slot = investors.length
+  // An issuer's registry only grows. A holder's slot is permanent within
+  // it, even when a lot matures or a bidder sits out a month. The index
+  // is private to this auction. Preserve first-seen order for settlement.
+  const claims = new Array<Claim | undefined>(registry.size)
+  function register(owner: Holder) {
     const a = { owner, held: NaN, maturing: NaN, coupon: NaN, bid: NaN }
     a.held = a.maturing = a.coupon = a.bid = 0
+    claims[owner.slot] = a
     investors.push(a)
     return a
+  }
+  function account(owner: Holder) {
+    return claims[owner.slot] ?? register(owner)
   }
   let interest = 0
   for (const lot of opening(last, w.day)) {
@@ -218,11 +225,13 @@ export function openAuction(
     if (!mature) book.lots.push(lot)
     const { rows, amounts } = holders(lot, registry)
     for (let i = 0; i < rows.length; i++) {
-      const a = account(rows[i]),
-        amount = amounts[i]
+      const owner = rows[i]
+      const a = claims[owner.slot] ?? register(owner)
+      const amount = amounts[i]
+      const annual = amount * lot.rate
       a.held += amount
-      a.coupon += amount * lot.rate * period
-      interest += amount * lot.rate
+      a.coupon += annual * period
+      interest += annual
       if (mature) {
         a.maturing += amount
         book.maturity += amount
