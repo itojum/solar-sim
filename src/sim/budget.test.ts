@@ -171,3 +171,25 @@ it('redirects only available programme cash above the cap and protects tax cuts'
   expect(welfare.social).toBeGreaterThanOrEqual(welfare.finance!.stimulus)
   expect(slump('福祉国家', 1).finance!.stimulus).toBe(0)
 })
+
+it('matches Zig appropriations, payroll and procurement after the bond auction', async ({
+  onTestFinished,
+}) => {
+  const { testEngine } = await import('../test/wasm')
+  const { setEngine } = await import('../wasm/engine')
+  const { w } = closed()
+  const ref = structuredClone(w)
+  closeBudget(ref)
+  const e = testEngine()
+  setEngine(e)
+  onTestFinished(() => setEngine(undefined))
+  closeBudget(w)
+  expect(e.world!.counts[35]).toBeGreaterThan(0)
+  expect(e.world!.counts[36]).toBe(e.world!.counts[35])
+  for (const f of Object.values(w.factions))
+    expect(f.budget).toEqual(ref.factions[f.id].budget)
+  for (const b of Object.values(w.bases)) {
+    expect(b.transfer).toEqual(ref.bases[b.id].transfer)
+    expect(b.publicPay).toEqual(ref.bases[b.id].publicPay)
+  }
+})

@@ -1,3 +1,6 @@
+const budget = @import("budget.zig");
+const chain = @import("chain.zig");
+const households = @import("households.zig");
 // Browser and Node share this entry. No event tape or host callbacks.
 const std = @import("std");
 const nav = @import("navigation.zig");
@@ -9,6 +12,7 @@ const research = @import("research.zig");
 comptime {
     _ = @import("economy.zig");
     _ = @import("utilities.zig");
+    _ = @import("journal.zig");
 }
 
 // Each draw is a pair (state after consuming, output bits). Unused words
@@ -101,6 +105,11 @@ export fn runRule(kind: u32, n: usize) usize {
         28 => if (n <= input.len) research.select(input[0..n], &output) else 0,
         29 => apply(research.Budget, research.maintain, n),
         30 => if (n <= input.len) research.progress(input[0..n], &output) else 0,
+        31 => if (n <= input.len) households.district(input[0..n], &output) else 0,
+        33 => if (n <= input.len) chain.closing(input[0..n], &output) else 0,
+        34 => apply(chain.Year, chain.link, n),
+        35 => apply(budget.Finance, budget.plan, n),
+        36 => if (n <= input.len) budget.distribute(input[0..n], &output) else 0,
         else => 0,
     };
 }

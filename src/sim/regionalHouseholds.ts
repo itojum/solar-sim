@@ -97,13 +97,14 @@ export function settleRegionalHouseholds(market: Base, sites: Base[]) {
   }
   for (let i = 0; i < pool.groups.length; i++)
     pool.groups[i].savings = deposits[i]
-  settleHouseholds(market, net, sites)
+  const shares = settleHouseholds(market, net, sites)
 
   // Record consumption at the point of delivery. The members of each
   // stratum fund that bill in proportion to their existing deposits. Return
   // wages where the jobs were paid and dividends where they were earned.
   const sales = market.plant!.household!
-  for (const b of sites) {
+  for (let city = 0; city < sites.length; city++) {
+    const b = sites[city]
     const h = b.households!,
       labor = b.labor!
     const people = b.population / market.population
@@ -123,11 +124,16 @@ export function settleRegionalHouseholds(market: Base, sites: Base[]) {
     for (let i = 0; i < pool.groups.length; i++) {
       const row = pool.groups[i],
         g = h.groups[i]
-      const members = row.population ? g.population / row.population : people
-      g.wages = row.wages * payShare
-      g.support = row.support * payShare
-      g.dividends = row.dividends * equity
-      g.spent = row.spent * purchases
+      const pos = 24 * city + 6 * i
+      const members = shares
+        ? shares[pos]
+        : row.population
+          ? g.population / row.population
+          : people
+      g.wages = shares ? shares[pos + 1] : row.wages * payShare
+      g.support = shares ? shares[pos + 2] : row.support * payShare
+      g.dividends = shares ? shares[pos + 3] : row.dividends * equity
+      g.spent = shares ? shares[pos + 4] : row.spent * purchases
       g.reserveTarget = row.reserveTarget! * members
       g.essential = row.essential * people
       g.optional = row.optional * people
@@ -138,8 +144,11 @@ export function settleRegionalHouseholds(market: Base, sites: Base[]) {
       g.durables = (g.durables ?? 0) + g.durableBought
       g.serviceOrder = row.serviceOrder! * people
       g.leisure = row.leisure
-      if (deposits[i] > 0) g.savings *= 1 - row.spent / deposits[i]
-      g.savings += g.wages + g.support + g.dividends
+      if (shares) g.savings = shares[pos + 5]
+      else {
+        if (deposits[i] > 0) g.savings *= 1 - row.spent / deposits[i]
+        g.savings += g.wages + g.support + g.dividends
+      }
     }
   }
 }

@@ -1,3 +1,4 @@
+import { engine } from '../wasm/engine'
 import { YEAR } from './core'
 import { baseRent, housingOutput } from './housing'
 import { infrastructurePrice } from './infrastructure'
@@ -148,6 +149,19 @@ export function recordVolumes(
 export function linkYear(w: World) {
   const c = w.chain
   if (!c || ++c.months < 12) return
+  if (engine?.world) {
+    const out = engine.world.run(
+      34,
+      [...c.price, ...c.volume, ...c.value, c.factor],
+      size + 1,
+    )
+    for (let i = 0; i < size; i++) c.price[i] = out[i]
+    c.factor = out[size]
+    c.months = 0
+    c.volume = zeros()
+    c.value = zeros()
+    return
+  }
   let real = 0,
     nominal = 0,
     used = 0,

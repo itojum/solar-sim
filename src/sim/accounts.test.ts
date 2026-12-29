@@ -135,3 +135,33 @@ it('retains international totals when the latest receipts expire, excluding fail
     w.tradeRecord!.imports[b.ownerId],
   )
 })
+
+it('posts more than one Wasm buffer of domestic and foreign sales in delivery order', async ({
+  onTestFinished,
+}) => {
+  const { testEngine } = await import('../test/wasm')
+  const { setEngine } = await import('../wasm/engine')
+  const w = createWorld(23)
+  w.relations[relationKey('f0', 'f1')] = 40
+  bookSale(w, w.bases.b0, w.bases.b1, 21, 100, 12, 800)
+  const d = w.unposted![0]
+  w.unposted = Array.from({ length: 1025 }, (_, i) => ({
+    ...d,
+    buyer: i % 3 ? d.buyer : d.seller,
+    haulage: { owner: 'f1', amount: 0.77 },
+  }))
+  const ref = structuredClone(w)
+  closeAccounts(ref)
+  const e = testEngine()
+  setEngine(e)
+  onTestFinished(() => setEngine(undefined))
+  closeAccounts(w)
+  expect(e.world!.counts[32]).toBe(2)
+  expect(e.world!.counts[33]).toBeGreaterThan(1)
+  expect(w.chain).toEqual(ref.chain)
+  for (const id of ['f0', 'f1'])
+    expect(w.factions[id].accounts).toEqual(ref.factions[id].accounts)
+  expect(w.bodyAccounts).toEqual(ref.bodyAccounts)
+  expect(w.bases.b1.accounts).toEqual(ref.bases.b1.accounts)
+  expect(w.unposted).toEqual([])
+})

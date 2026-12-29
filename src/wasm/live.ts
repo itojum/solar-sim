@@ -1,9 +1,10 @@
+import { journal, type JournalAPI } from './journal'
 import type { UtilityAPI } from './utilities'
 import { populationShares, regions } from '../data/regions'
 import { navigation } from './navigation'
 import type { World } from '../sim/types'
 
-type LiveExports = UtilityAPI & {
+type LiveExports = UtilityAPI & JournalAPI & {
   navigationLimit(): number
   navigationTable(): number
   configureNavigation(count: number): number
@@ -36,7 +37,7 @@ export function liveWorld(
       output = new Float64Array(memory.buffer, api.ruleOutput(), 4096)
     }
   }
-  const counts = new Uint32Array(31)
+  const counts = new Uint32Array(37)
   function run(kind: number, row: number[], expected: number) {
     refresh()
     input.set(row)
@@ -80,6 +81,7 @@ export function liveWorld(
       return value
     },
     counts,
+    postReceipts: journal(memory, api, counts),
     founders,
     utilities: {memory,api},
     roll(w: Pick<World, 'rngState'>) {

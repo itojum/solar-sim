@@ -69,44 +69,59 @@ it('pools purchasing power but retains each city’s deposits and public entitle
   )
 })
 
-it('settles deposits, wages, insurance and delivered purchases once across members', () => {
-  const { a, b, market, sites, prepare } = fixture()
-  prepare()
-  // Repairs and wage repayments happen between the order and settlement.
-  a.households!.groups[0].savings -= 25
-  b.households!.groups[2].savings += 7
-  b.labor!.payroll = 30
-  b.dividends = 15
-  a.serviceSales = 4
-  a.insurance!.payouts = 4
-  b.serviceSales = b.serviceDemand! / 2
-  const delivered = market.households!.durableOrder! / 2
-  market.households!.durableBought = delivered
-  const goods = delivered * market.plant!.price[32]
-  market.plant!.household = goods
-  market.plant!.essentialPaid = 0
-  b.plant!.household = goods
-  const stock = sum(a, 'durables') + sum(b, 'durables')
-  settleRegionalHouseholds(market, sites)
-  const spent = (goods + b.serviceSales) * (1 + consumptionRate)
-  const net = 70 - a.insurance!.premiums - b.insurance!.premiums
-  expect(sum(a, 'spent')).toBeCloseTo(0)
-  expect(sum(b, 'spent')).toBeCloseTo(spent)
-  expect(sum(a, 'wages')).toBeCloseTo(45 - a.insurance!.premiums)
-  expect(sum(b, 'wages')).toBeCloseTo(25 - b.insurance!.premiums)
-  expect(sum(a, 'savings') + sum(b, 'savings')).toBeCloseTo(
-    4000 - 25 + 7 + net + 15 - spent,
-  )
-  expect(sum(a, 'durables') + sum(b, 'durables')).toBeCloseTo(stock + delivered)
-  for (const key of [
-    'savings',
-    'durables',
-    'wages',
-    'spent',
-    'dividends',
-  ] as const)
-    expect(sum(a, key) + sum(b, key)).toBeCloseTo(sum(market, key))
-})
+it.for([false, true])(
+  'settles deposits, wages, insurance and delivered purchases once across members (Zig %s)',
+  async (zig, { onTestFinished }) => {
+    const { a, b, market, sites, prepare } = fixture()
+    prepare()
+    // Repairs and wage repayments happen between the order and settlement.
+    a.households!.groups[0].savings -= 25
+    b.households!.groups[2].savings += 7
+    b.labor!.payroll = 30
+    b.dividends = 15
+    a.serviceSales = 4
+    a.insurance!.payouts = 4
+    b.serviceSales = b.serviceDemand! / 2
+    const delivered = market.households!.durableOrder! / 2
+    market.households!.durableBought = delivered
+    const goods = delivered * market.plant!.price[32]
+    market.plant!.household = goods
+    market.plant!.essentialPaid = 0
+    b.plant!.household = goods
+    const stock = sum(a, 'durables') + sum(b, 'durables')
+    if (zig) {
+      const { testEngine } = await import('../test/wasm')
+      const { setEngine } = await import('../wasm/engine')
+      const e = testEngine()
+      setEngine(e)
+      onTestFinished(() => {
+        setEngine(undefined)
+        expect(e.world!.counts[31]).toBe(1)
+      })
+    }
+    settleRegionalHouseholds(market, sites)
+    const spent = (goods + b.serviceSales) * (1 + consumptionRate)
+    const net = 70 - a.insurance!.premiums - b.insurance!.premiums
+    expect(sum(a, 'spent')).toBeCloseTo(0)
+    expect(sum(b, 'spent')).toBeCloseTo(spent)
+    expect(sum(a, 'wages')).toBeCloseTo(45 - a.insurance!.premiums)
+    expect(sum(b, 'wages')).toBeCloseTo(25 - b.insurance!.premiums)
+    expect(sum(a, 'savings') + sum(b, 'savings')).toBeCloseTo(
+      4000 - 25 + 7 + net + 15 - spent,
+    )
+    expect(sum(a, 'durables') + sum(b, 'durables')).toBeCloseTo(
+      stock + delivered,
+    )
+    for (const key of [
+      'savings',
+      'durables',
+      'wages',
+      'spent',
+      'dividends',
+    ] as const)
+      expect(sum(a, key) + sum(b, key)).toBeCloseTo(sum(market, key))
+  },
+)
 
 it('keeps local care shortfalls visible within a shared budget', () => {
   const { a, b, sites, market, prepare } = fixture()

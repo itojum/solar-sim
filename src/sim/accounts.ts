@@ -1,3 +1,4 @@
+import { volumes } from '../wasm/volumes'
 import { engine } from '../wasm/engine'
 import { supplementWages } from './companySharing'
 import { reviewModes } from './operatorMode'
@@ -847,6 +848,7 @@ export function closeAccounts(w: World) {
   w.accountsDay = w.day
   w.bodyAccounts = {}
   const prices = realPrices(w)
+  const batch = engine?.world ? volumes(engine.world, w, prices) : undefined
   // Production and deliveries have finished. Prices and quality remain
   // fixed through this posting, including all trade and research entries.
   const indices = new Map<Base, number>()
@@ -876,6 +878,10 @@ export function closeAccounts(w: World) {
     if ((w.day - START_DAY) % 360 === 0) schoolYear(b)
     const index = consumerIndex(b)
     indices.set(b, index)
+    if (batch) {
+      batch.add(b, index)
+      continue
+    }
     const serviceUnits = recordVolumes(w, b, index, prices)
     const services = (serviceOutput(b) + (b.academy?.spent ?? 0)) * annual
     const rent = housingOutput(b) * annual
@@ -912,6 +918,7 @@ export function closeAccounts(w: World) {
       aggregate.gdp += a.gdp
     }
   }
+  batch?.flush()
   postReceipts(w, w.bodyAccounts)
   reconcile(w, prices, indices)
   bookMargins(w, prices, indices)
@@ -926,6 +933,7 @@ export function closeAccounts(w: World) {
 // lookups separate from the production and consumption totals above.
 function postReceipts(w: World, bodies: NonNullable<World['bodyAccounts']>) {
   const receipts = w.unposted ?? []
+  if (engine?.world) return engine.world.postReceipts(w, bodies, receipts)
   for (let i = 0; i < receipts.length; i++) {
     const d = receipts[i]
     const from = w.bases[d.from],

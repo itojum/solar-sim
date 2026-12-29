@@ -211,3 +211,35 @@ it('keeps unoccupied station groups out of consumption after a reload', () => {
     expect(g.fundUnits).toBeUndefined()
   }
 })
+
+it('reconciles all four strata at a live Zig closing, including a cash squeeze', async ({
+  onTestFinished,
+}) => {
+  const { testEngine } = await import('../test/wasm')
+  const { setEngine } = await import('../wasm/engine')
+  const w = createWorld(2026)
+  const b = w.bases.b0
+  const h = b.households!
+  h.groups[0].savings = 1
+  b.dividends = 37
+  b.serviceSales = 47
+  b.serviceDemand = 61
+  h.groups[0].essential = 123
+  h.groups[1].optional = 456
+  h.groups[1].serviceOrder = 61
+  h.groups[1].durableOrder = h.durableOrder = 3
+  h.durableBought = 2
+  b.plant!.household = 234
+  b.plant!.essentialPaid = 100
+  const ref = structuredClone(b)
+  settleHouseholds(ref, 500)
+  const e = testEngine()
+  setEngine(e)
+  onTestFinished(() => setEngine(undefined))
+  settleHouseholds(b, 500)
+  expect(e.world!.counts[31]).toBe(1)
+  const expected = ref.households!
+  expect(h.groups).toEqual(expected.groups)
+  expect(h.poverty).toBeCloseTo(expected.poverty, 12)
+  expect({ ...h, poverty: 0 }).toEqual({ ...expected, poverty: 0 })
+})

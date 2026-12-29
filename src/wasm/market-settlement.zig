@@ -1,3 +1,4 @@
+const households = @import("households.zig");
 const std = @import("std");
 const economy = @import("economy.zig");
 const orders = @import("market-orders.zig");
@@ -135,33 +136,24 @@ fn payFirms(l: *Ledger, r: *const economy.Region, filled: *const Column, tickets
 fn payHouseholds(l: *Ledger, x: *const Inputs, price: f64) void {
     l.spent = @splat(0);
     if (x.residents == 0) return;
-    var essential: f64 = 0;
-    var optional: f64 = 0;
-    var assets: f64 = 0;
-    const weights = [_]f64{ 1, 3, 0.2, 0.6 };
-    for (x.groups, weights) |g, weight| {
-        essential += g.essential;
-        optional += g.optional;
-        assets += g.population * weight;
-    }
-    const vital = @min(essential, l.essential);
-    const discretionary = @min(optional, @max(0, l.household + x.service - vital));
-    const durables = @min(l.durables, x.durable_order);
-    const regular = @max(0, optional - x.durable_order * price - x.service_demand);
-    const recurring_paid = @max(0, discretionary - durables * price - x.service);
-    const salaried = x.groups[0].population + x.groups[1].population;
-    const dependants = x.groups[2].population + x.groups[3].population;
-    for (x.groups, weights, 0..) |g, weight, i| {
-        const units = if (x.durable_order > 0) durables * g.durable / x.durable_order else 0;
-        const recurring = @max(0, g.optional - g.durable * price - g.service);
-        const bill = x.tax * ((if (essential > 0) g.essential * vital / essential else 0) + (if (regular > 0) recurring * recurring_paid / regular else 0) + (if (x.service_demand > 0) g.service * x.service / x.service_demand else 0) + units * price);
-        const opening = l.savings[i] + g.delta;
-        l.spent[i] = @min(opening, bill);
-        const share: f64 = if (salaried == 0) g.population / x.population else if (i == 0) (if (x.groups[1].population > 0) @as(f64, 0.62) else 1) else if (i == 1 and x.groups[1].population > 0) 0.38 else 0;
-        const wages = x.payroll * share;
-        const support = if (salaried == 0 or dependants == 0) 0 else if (i < 2) -wages * 0.41 else x.payroll * 0.41 * g.population / dependants;
-        const dividends = if (assets > 0) x.dividends * weight * g.population / assets else 0;
-        l.savings[i] = @max(0, opening - l.spent[i] + (wages + support + dividends));
+    var batch: households.Bill = .{
+        .population = x.population,
+        .sales = l.household + x.service,
+        .essential = l.essential,
+        .durables = l.durables,
+        .durable_order = x.durable_order,
+        .price = price,
+        .tax = x.tax,
+        .service = x.service,
+        .service_demand = x.service_demand,
+        .payroll = x.payroll,
+        .dividends = x.dividends,
+        .groups = undefined,
+    };
+    for (x.groups, 0..) |g, i| batch.groups[i] = .{ .population = g.population, .essential = g.essential, .optional = g.optional, .durable = g.durable, .service = g.service, .savings = l.savings[i] + g.delta };
+    for (households.pay(batch), 0..) |r, i| {
+        l.savings[i] = r.savings;
+        l.spent[i] = r.spent;
     }
 }
 
