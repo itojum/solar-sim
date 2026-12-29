@@ -12,7 +12,14 @@ export function reclaimMonth(sites: Base[]) {
   const rows: number[] = []
   const positions = new Map<
     Base,
-    { energy: number; used: number; inputs: number }
+    {
+      energy: number
+      used: number
+      inputs: number
+      localEnergy: number
+      copper: number
+      metal: number
+    }
   >()
   const retired: Base[] = []
   for (const b of sites) {
@@ -28,7 +35,14 @@ export function reclaimMonth(sites: Base[]) {
       continue
     }
     const at = rows.length
-    positions.set(b, { energy: at + 6, used: at + 7, inputs: at + 8 })
+    positions.set(b, {
+      energy: at + 6,
+      used: at + 7,
+      inputs: at + 8,
+      localEnergy: at + 5,
+      copper: at + header,
+      metal: at + header + 2 * width,
+    })
     const shop = b.businesses?.電子部品工場
     rows.push(
       n,

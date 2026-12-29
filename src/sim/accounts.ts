@@ -1,3 +1,4 @@
+import { facilityBuild } from './facilityBuild'
 import { closeTraining, maintainSites, siteReserve } from './siteMonth'
 import { productionFinance, closeProductionFinance } from './productionFinance'
 import { trainingMonth } from './trainingMonth'
@@ -761,7 +762,6 @@ function produce(w: World, cycle: number, rehearsal: boolean, opening?: Opening)
     const settle = maintainSites(world, w, sites, regions)
     for (const b of sites) construct(b, w.factions[b.ownerId])
     settle()
-    for (const b of sites) develop(w, b, w.factions[b.ownerId])
     closeTraining(world, w, sites)
     for (let i = start; i < end; i++) {
       const { b, district } = batches[i]
@@ -771,7 +771,8 @@ function produce(w: World, cycle: number, rehearsal: boolean, opening?: Opening)
 
   function construct(b: Base, owner: Faction) {
     if (w.postwar) reconstruct(w, b)
-    build(w, b, owner)
+    if (engine?.world) facilityBuild(engine.world, w, b, owner)
+    else build(w, b, owner)
     buildFactory(w, b, owner)
   }
 

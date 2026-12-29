@@ -81,39 +81,48 @@ export function candidate(
   )
 }
 
-export function projectOrder(
-  live: Live,
+export function writeProjectOrders(
+  rows: Float64Array,
   b: Base,
   f: Faction,
   projects: FactoryProject[],
 ) {
   const p = b.plant!,
     scale = installed(b)
+  rows[0] = p.price[material]
+  let at = 1
+  for (const x of projects) {
+    const i = factoryItems(x.name)[0],
+      offer = p.prospects?.[i]
+    rows.set(
+      [
+        scale * normal[i],
+        x.standing ?? 0,
+        b.businesses?.[factoryFor(i)!]?.recentOutput ?? 0,
+        p.forecast?.[i] ?? 0,
+        p.price[i],
+        updateProductionCost(b, f, i),
+        offer?.price ?? NaN,
+        offer?.volume ?? 0,
+        fullOverhead(scale, i),
+        siteUnits(x),
+        x.progress,
+        x.months,
+      ],
+      at,
+    )
+    at += 15
+  }
+}
+
+export function projectOrder(
+  live: Live,
+  b: Base,
+  f: Faction,
+  projects: FactoryProject[],
+) {
   const data = live.ledger(147, 1 + projects.length * 15, (rows) => {
-    rows[0] = p.price[material]
-    let at = 1
-    for (const x of projects) {
-      const i = factoryItems(x.name)[0],
-        offer = p.prospects?.[i]
-      rows.set(
-        [
-          scale * normal[i],
-          x.standing ?? 0,
-          b.businesses?.[factoryFor(i)!]?.recentOutput ?? 0,
-          p.forecast?.[i] ?? 0,
-          p.price[i],
-          updateProductionCost(b, f, i),
-          offer?.price ?? NaN,
-          offer?.volume ?? 0,
-          fullOverhead(scale, i),
-          siteUnits(x),
-          x.progress,
-          x.months,
-        ],
-        at,
-      )
-      at += 15
-    }
+    writeProjectOrders(rows, b, f, projects)
   })
   return {
     bankable: !!data[14],

@@ -1,3 +1,4 @@
+import { factoryBuild } from './factoryBuild'
 import { engine } from '../wasm/engine'
 import {
   candidate,
@@ -326,9 +327,8 @@ export function buildFactory(w: World, b: Base, f: Faction) {
   const projects = b.factoryProjects
   if (!projects?.length || !b.plant) return
   // The site that earns most on the material it still needs outbids the others.
-  const queue = engine?.world
-    ? projectOrder(engine.world, b, f, projects).queue
-    : projectQueue(b, f, projects)
+  if (engine?.world) return factoryBuild(engine.world, w, b, f, projects)
+  const queue = projectQueue(b, f, projects)
   for (const project of queue) {
     if (factoryDelay(b, f, project)) continue
     const { name, months } = project

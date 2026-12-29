@@ -93,3 +93,19 @@ test "reject truncated warehouse lists and energy links outside a site" {
     row[1] = 0;
     try std.testing.expect(!run(&row, 249));
 }
+
+pub fn develop(data: []f64) bool {
+    if (data.len < 4) return false;
+    var rest = data[2..];
+    const works = take(&rest, data[0]) orelse return false;
+    const offsets = take(&rest, data[1]) orelse return false;
+    if (offsets.len % 2 != 0 or !@import("projectBuild.zig").close(works)) return false;
+    const links: [][2]f64 = @ptrCast(offsets);
+    for (links) |link| {
+        const src = index(link[0], works.len) orelse return false;
+        const dst = index(link[1], rest.len) orelse return false;
+        if (dst < 2) return false;
+        rest[dst] = works[src];
+    }
+    return run(rest, 249);
+}

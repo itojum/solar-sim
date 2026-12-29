@@ -177,7 +177,7 @@ function next(b: Base, f: Faction, x: Works): Project | undefined {
     return 'swarm'
 }
 
-const scale: Record<Project, number> = {
+export const projectScale: Record<Project, number> = {
   dome: 1,
   local: 2,
   global: 5,
@@ -321,7 +321,7 @@ export function develop(w: World, b: Base, f: Faction) {
     workRate(b) * (b.construction ? 0.5 : 1),
     def.months - x.done,
   )
-  const size = n * work * scale[job]
+  const size = n * work * projectScale[job]
   // Siting and launch mass compete against the current physical inventory.
   const lift = remote
     ? size * (0.006 + 0.001 * environments[b.bodyId].gravity)

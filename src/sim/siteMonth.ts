@@ -1,3 +1,4 @@
+import { projectBuild } from './projectBuild'
 import type { liveWorld } from '../wasm/live'
 import { academyClose } from './academyClose'
 import { homeUpkeep } from './homeUpkeep'
@@ -15,11 +16,12 @@ export function siteReserve(sites: Base[]) {
   let words = 128
   for (const b of sites)
     words +=
-      256 +
+      336 +
       4 * (b.factories?.length ?? 0) +
       3 * b.facilities.length +
-      2 * (b.households?.groups.length ?? 0) +
-      Object.keys(b.businesses ?? {}).length
+      4 * (b.households?.groups.length ?? 0) +
+      17 * (b.factoryProjects?.length ?? 0) +
+      4 * Object.keys(b.businesses ?? {}).length
   return words
 }
 
@@ -100,9 +102,11 @@ export function maintainSites(
 }
 
 export function closeTraining(live: Live, w: World, sites: Base[]) {
+  const works = projectBuild(w, sites)
   const recycling = reclaimMonth(sites)
   const school = academyClose(w, sites)
-  if (!school.rows.length && !recycling.rows.length) return
+  if (!school.rows.length && !recycling.rows.length && !works.rows.length)
+    return
   const links: number[] = []
   for (const [b, src] of recycling.positions) {
     const dst = school.positions.get(b)
@@ -116,7 +120,59 @@ export function closeTraining(live: Live, w: World, sites: Base[]) {
         dst.inputs,
       )
   }
-  const out = batch(live, 249, school.rows, recycling.rows, links)
+  if (!works.rows.length) {
+    const out = batch(live, 249, school.rows, recycling.rows, links)
+    recycling.post(out.second)
+    school.post(out.first)
+    return
+  }
+  // Forward the actual remaining stocks before recycling and training.
+  // Each destination is relative to the embedded ledger 249.
+  const offsets: number[] = []
+  const rec = 2 + school.rows.length
+  for (const [b, src] of works.positions) {
+    const r = recycling.positions.get(b)
+    if (r) {
+      for (const k of [
+        'energy',
+        'used',
+        'inputs',
+        'localEnergy',
+        'metal',
+        'copper',
+      ] as const)
+        offsets.push(src[k], rec + r[k])
+    } else {
+      const dst = school.positions.get(b)
+      if (dst)
+        offsets.push(
+          src.energy,
+          2 + dst.energy,
+          src.used,
+          2 + dst.used,
+          src.inputs,
+          2 + dst.inputs,
+        )
+    }
+  }
+  const at = 2 + works.rows.length + offsets.length
+  const end = rec + recycling.rows.length
+  const data = live.ledger(252, at + end + links.length, (d) => {
+    d[0] = works.rows.length
+    d[1] = offsets.length
+    d.set(works.rows, 2)
+    d.set(offsets, 2 + works.rows.length)
+    d[at] = school.rows.length
+    d[at + 1] = recycling.rows.length
+    d.set(school.rows, at + 2)
+    d.set(recycling.rows, at + rec)
+    d.set(links, at + end)
+  })
+  works.post(data.subarray(2, 2 + works.rows.length))
+  const out = {
+    first: data.subarray(at + 2, at + rec),
+    second: data.subarray(at + rec, at + end),
+  }
   recycling.post(out.second)
   school.post(out.first)
 }
