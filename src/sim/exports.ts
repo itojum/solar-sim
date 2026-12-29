@@ -1,7 +1,7 @@
 import { clearRow, numericRow } from './numericRows'
 import { OrderBook, type PortOrders } from './orderBook'
 import { shortlist, marketLimit } from './shortlist'
-import { surveyProcessing } from './processing'
+import { lastComponent, surveyProcessing } from './processing'
 import { growPit } from './pits'
 import { plantLines } from './pitLines'
 import { clamp, resources } from './core'
@@ -113,6 +113,19 @@ export function surveyExports(w: World, book = new OrderBook()) {
     b.plant.inquiries?.fill(0, 0, firstFactory)
     b.plant.netback?.fill(0, 0, firstFactory)
   }
+  // The survey excludes same-body pairs. A closed last outpost must still
+  // cancel prior inquiries. Keep accounting for cargo already in transit.
+  if (rows.every(({ port }) => port.bodyId === rows[0].port.bodyId)) {
+    for (const { port } of rows) {
+      const { inquiries, netback } = port.plant
+      if (!inquiries && !netback) continue
+      for (let i = firstFactory; i <= lastComponent; i++) {
+        if (inquiries?.[i]) inquiries[i] = 0
+        if (netback?.[i]) netback[i] = 0
+      }
+    }
+    return
+  }
   surveyProcessing(w, rows, incoming, roughFreight, caution)
   const sources: Port[] = []
   for (const { port } of rows)
@@ -144,19 +157,26 @@ export function surveyExports(w: World, book = new OrderBook()) {
     // any of them. Keep all buyers in the ranking for other sources.
     const body = buyers[0].port.bodyId
     const local = buyers.every(({ port }) => port.bodyId === body)
-    if (buyers.length > marketLimit) buyers.sort((a, b) => b.bid - a.bid)
+    const ranked = buyers.length > marketLimit
+    if (ranked) buyers.sort((a, b) => b.bid - a.bid)
     const miners: Miner[] = []
     for (const from of sources) {
       if (local && from.bodyId === body) continue
       const f = w.factions[from.ownerId]
       if (siteRestriction(from, f, i)) continue
       const cost = from.plant.productionCost?.[i] ?? products[i].price
+      // The first bid is an upper bound only when the book is sorted.
+      if (ranked && buyers[0].bid / caution <= cost) continue
       let best = 0,
         gap = 0
       const sales: Miner['sales'] = []
       for (const buyer of shortlist(buyers, w.day, from.id, selected)) {
         const { port, bid } = buyer
-        if (port.bodyId === from.bodyId || bid / caution <= cost) continue
+        if (bid / caution <= cost) {
+          if (ranked) break
+          continue
+        }
+        if (port.bodyId === from.bodyId) continue
         const freight = roughFreight(from.bodyId, port.bodyId, i)
         if (bid / caution - freight <= cost) continue
         const duty = (1 + tariff(w, from.ownerId, port.ownerId, i)) * caution

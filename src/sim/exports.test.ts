@@ -1,5 +1,6 @@
 import { sellOutput } from './sales'
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
+import { OrderBook } from './orderBook'
 import { advanceCargo, creditMonth, openBank } from './credit'
 import { START_DAY } from './core'
 import { exportStore, surveyExports } from './exports'
@@ -141,4 +142,29 @@ it('writes off an advance whose cargo never arrived', () => {
   }
   expect(bank.book.some((l) => l.cargo)).toBe(false)
   expect(x.advanced).toBeUndefined()
+})
+
+it('clears obsolete cross-body inquiries without quoting local customers', () => {
+  const { w, town } = pair()
+  for (const b of Object.values(w.bases))
+    if (b.bodyId !== 'earth') b.blockade = 'test'
+  town.bodyId = 'earth'
+  town.blockade = undefined
+  const p = town.plant
+  p.inquiries = p.target.map(() => 0)
+  p.netback = p.target.map(() => 0)
+  p.inquiries[17] = p.netback[17] = p.inquiries[copper] = 10
+  p.inquiries[27] = 5
+  const book = new OrderBook()
+  const wanted = vi.spyOn(book.at(town), 'wanted')
+  surveyExports(w, book)
+  expect(wanted).not.toHaveBeenCalled()
+  expect(p.inquiries[17]).toBe(0)
+  expect(p.netback[17]).toBe(0)
+  expect(p.inquiries[copper]).toBe(0)
+  expect(p.inquiries[27]).toBe(5)
+  town.bodyId = 'mars'
+  surveyExports(w, book)
+  expect(wanted).toHaveBeenCalled()
+  expect(p.inquiries[copper]).toBeGreaterThan(0)
 })

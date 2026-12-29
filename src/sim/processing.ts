@@ -106,21 +106,24 @@ export function surveyProcessing(
     if (!offers.length) continue
     const origin = offers[0].from.bodyId
     const local = offers.every(({ from }) => from.bodyId === origin)
-    if (offers.length > marketLimit) offers.sort((a, b) => a.cost - b.cost)
+    const ranked = offers.length > marketLimit
+    if (ranked) offers.sort((a, b) => a.cost - b.cost)
     const eligible: Offer[] = []
     const prices: number[] = []
     for (const { port, gap, bid } of buyers) {
       if (local && port.bodyId === origin) continue
+      // The rotating shortlist keeps ascending cost order only in large
+      // markets. Do not skip cheaper followers in an unsorted small one.
+      if (ranked && bid <= caution * offers[0].cost) continue
       let room = 0
       eligible.length = 0
       for (const offer of shortlist(offers, w.day, port.id, selected)) {
         const { from, capacity, orders, cost } = offer
-        if (
-          from.bodyId === port.bodyId ||
-          orders >= capacity ||
-          bid <= caution * cost
-        )
+        if (bid <= caution * cost) {
+          if (ranked) break
           continue
+        }
+        if (from.bodyId === port.bodyId || orders >= capacity) continue
         // Duties never raise the seller's net proceeds.
         const shipping = freight(from.bodyId, port.bodyId, i)
         if (bid / caution - shipping <= cost) continue

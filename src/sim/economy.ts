@@ -562,9 +562,9 @@ export function economy(b: Base, day: number, underAttack = false) {
     b.operationBatch = next
   } else b.operationBatch = undefined
   if (b.unmanned) return
-  const thirst = clamp(dry / Math.max(1e-9, householdWater), 1)
-  const cold = clamp(outage / Math.max(1e-9, householdEnergy), 1)
-  const hunger = clamp(famine / Math.max(1e-9, householdFood), 1)
+  const thirst = dry > 0 ? clamp(dry / Math.max(1e-9, householdWater), 1) : 0
+  const cold = outage > 0 ? clamp(outage / Math.max(1e-9, householdEnergy), 1) : 0
+  const hunger = famine > 0 ? clamp(famine / Math.max(1e-9, householdFood), 1) : 0
   const oxygen = 0.25 * (1 - (cycle?.oxygenCoverage ?? 1))
   const hungry = thirst + cold + hunger + oxygen
   const provision = clamp(b.basicCoverage ?? 1, 1)
