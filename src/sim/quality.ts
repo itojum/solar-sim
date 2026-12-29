@@ -80,14 +80,6 @@ export function captureInputs(p: Plant) {
   for (let i = 15; i < values.length; i++) values[i] = p.quality[i]
 }
 
-export const realValue = (
-  p: Plant,
-  i: number,
-  output: number[],
-  input: number[],
-) =>
-  p.made[i] * (p.outputGrade?.[i] ?? 1) * output[i] -
-  p.inputs[i] * (p.inputGrade?.[i] ?? 1) * input[i]
 export function realUnits(p: Plant, i: number) {
   return (
     p.made[i] * (p.outputGrade?.[i] ?? 1) -
