@@ -598,3 +598,20 @@ test('measures hiring after transfers, local and global concentration, and right
   assert.equal(first.periods,1)
   assert.equal(employmentStats(w).snapshot().additions,null)
 })
+
+test('counts top five retention over exactly 240 closes with ten employers', () => {
+  const lots = Array.from({length: 10}, (_, i) =>
+    ({owner: String(i), units: 1, employer: {workers: i + 1}}))
+  const m = employmentStats({day: 0, bases: {b: {
+    plots: {a: {item: 1, lots}}, businesses: {a: {workers: 55}}
+  }}})
+  for (let i = 0; i < 240; i++) m.observe()
+  assert.equal(m.snapshot().ranked, 0)
+  lots[0].employer.workers = 12
+  m.observe()
+  assert.equal(m.snapshot().retained, 4)
+  assert.equal(m.snapshot().ranked, 5)
+  lots.pop()
+  m.observe()
+  assert.equal(m.snapshot().ranked, 5)
+})

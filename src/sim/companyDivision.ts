@@ -18,36 +18,79 @@ export function divideCompany(
   counts: Record<string, number>,
   occupied: Set<string>,
 ) {
-  const report = f.reports, last = report?.flows.at(-1)
+  const report = f.reports,
+    last = report?.flows.at(-1)
   if (
-    f.closed || f.branches.length < 2 || !report || report.day !== w.day ||
-    report.workers <= 100_000 || !last || !(last[2] > 0 && last[7]) ||
-    f.debt || f.stake || w.day - (f.founded ?? w.day) < 5 * 360 ||
-    Object.values(w.priority ?? {}).some(c => c.company === f.id)
-  ) return
+    f.closed ||
+    f.branches.length < 2 ||
+    !report ||
+    report.day !== w.day ||
+    report.workers <= 100_000 ||
+    !last ||
+    !(last[2] > 0 && last[7]) ||
+    f.debt ||
+    f.stake ||
+    w.day - (f.founded ?? w.day) < 5 * 360 ||
+    Object.values(w.priority ?? {}).some((c) => c.company === f.id)
+  )
+    return
   const budget = companyBudget(f)
   if (!(budget > 0)) return
-  let best = 0, choice: BranchRight | undefined
+  let best = 0,
+    choice: BranchRight | undefined
   for (const r of f.branches) {
-    if ((r.base === f.home && r.name === f.specialty) || occupied.has(r.base) ||
-        r.finance || r.defaulted || r.due || !(r.cost > 0 && r.cost <= f.invested) ||
-        r.cost / 2 > budget) continue
+    if (
+      (r.base === f.home && r.name === f.specialty) ||
+      occupied.has(r.base) ||
+      r.finance ||
+      r.defaulted ||
+      r.due ||
+      !(r.cost > 0 && r.cost <= f.invested) ||
+      r.cost / 2 > budget
+    )
+      continue
     const b = w.bases[r.base]
-    if (!b || b.ownerId !== f.country || !allowed(w, f, b) ||
-        (counts[b.id] ?? 0) >= headquartersLimit(b)) continue
-    const p = b.plots?.[r.name], x = b.businesses?.[r.name]
-    const lot = p?.lots.find(l => l.owner === f.id)
+    if (
+      !b ||
+      b.ownerId !== f.country ||
+      !allowed(w, f, b) ||
+      (counts[b.id] ?? 0) >= headquartersLimit(b)
+    )
+      continue
+    const p = b.plots?.[r.name],
+      x = b.businesses?.[r.name]
+    const lot = p?.lots.find((l) => l.owner === f.id)
     const account = p?.accounts?.[f.id]
-    if (!p || p.last !== w.day || p.streak < 24 || p.pledged || p.sharedBridge ||
-        !lot || lot.operating || lot.stopped || !(lot.sales > 0 && lot.result > 0) ||
-        !x || x.state === '閉鎖' || x.arrears || lot.employer?.arrears ||
-        x.customerFunds || x.advanced || x.merchantDue || x.subsidy ||
-        account?.afloat || account?.arrived) continue
+    if (
+      !p ||
+      p.last !== w.day ||
+      p.streak < 24 ||
+      p.pledged ||
+      p.sharedBridge ||
+      !lot ||
+      lot.operating ||
+      lot.stopped ||
+      !(lot.sales > 0 && lot.result > 0) ||
+      !x ||
+      x.state === '閉鎖' ||
+      x.arrears ||
+      lot.employer?.arrears ||
+      x.customerFunds ||
+      x.advanced ||
+      x.merchantDue ||
+      x.subsidy ||
+      account?.afloat ||
+      account?.arrived
+    )
+      continue
     const workers = lot.employer?.workers ?? (x.workers ?? 0) * shareOf(p, lot)
-    if (!(workers > 0 && workers < report.workers && lot.sales < last[0])) continue
+    if (!(workers > 0 && workers < report.workers && lot.sales < last[0]))
+      continue
     const fee = managementFee(1.5 * r.cost, lot.sales, workers)
     if ((lot.result - fee) * 60 <= 1.5 * r.cost) continue
-    const saving = last[7] - fee -
+    const saving =
+      last[7] -
+      fee -
       managementFee(f.capital, last[0] - lot.sales, report.workers - workers)
     if (saving > best) {
       best = saving
@@ -55,19 +98,32 @@ export function divideCompany(
     }
   }
   if (!choice) return
-  const r = choice, b = w.bases[r.base], p = b.plots![r.name]
+  const r = choice,
+    b = w.bases[r.base],
+    p = b.plots![r.name]
   const id = 'co' + (w.nextCompany ?? 0)
   const child: Company = {
-    id, parentCompany: f.id, home: b.id, specialty: r.name, country: f.country,
-    founded: w.day, capital: 1.5 * r.cost, cash: r.cost / 2, invested: r.cost,
-    branches: [r], history: [], received: 0, fees: 0, purchases: 0,
+    id,
+    parentCompany: f.id,
+    home: b.id,
+    specialty: r.name,
+    country: f.country,
+    founded: w.day,
+    capital: 1.5 * r.cost,
+    cash: r.cost / 2,
+    invested: r.cost,
+    branches: [r],
+    history: [],
+    received: 0,
+    fees: 0,
+    purchases: 0,
   }
   valuesOf(w.seed, child)
   registerIdentity(w, child)
   f.branches.splice(f.branches.indexOf(r), 1)
   f.cash -= child.cash
   f.invested -= child.invested
-  p.lots.find(l => l.owner === f.id)!.owner = id
+  p.lots.find((l) => l.owner === f.id)!.owner = id
   if (p.accounts?.[f.id]) {
     p.accounts[id] = p.accounts[f.id]
     delete p.accounts[f.id]
