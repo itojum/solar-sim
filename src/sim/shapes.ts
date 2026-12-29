@@ -395,6 +395,7 @@ export function layOutBusiness(x?: Business): Business {
     openings: x?.openings,
     specialists: x?.specialists,
     trainedLimit: x?.trainedLimit,
+    manualShift: x?.manualShift,
     hours: x?.hours,
     method: x?.method,
     hired: x?.hired,

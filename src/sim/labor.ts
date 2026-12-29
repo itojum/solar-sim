@@ -156,6 +156,48 @@ function basket(b: Base) {
     4,
   )
 }
+// A basic crew may bypass the automation layer, not material inputs.
+// Compare attainable staffed fractions in equivalent full-manual jobs.
+export function manualShift(b: Base, name: string, x: Business, level: number) {
+  const l = b.labor,
+    a = b.academy,
+    p = b.plant
+  const i = basicItems(name)[0]
+  if (
+    !l ||
+    !a ||
+    !p ||
+    i == null ||
+    level <= 1 ||
+    !x.openings ||
+    b.unmanned ||
+    x.state !== '稼働'
+  )
+    return false
+  const automatic =
+    1 - automationRate(name, level, x.manualShift ? 0 : x.robots?.share)
+  const posts = x.manualShift
+    ? x.openings
+    : x.openings / Math.max(0.01, automatic)
+  const available = (x.workers ?? 0) + l.unemployed
+  const manual =
+    Math.min(posts, available, a.skilled / operatorShare(name, 1)) / posts
+  const needed = posts * automatic
+  const trained = Math.min(
+    available,
+    a.skilled / Math.max(operatorShare(name, level), (level - 1) / 20),
+    (a.engineers * 160) / (level - 1),
+  )
+  const cap = x.manualShift
+    ? trained
+    : Math.min(trained, x.trainedLimit ?? Infinity)
+  const coverage = Math.min(1, cap / needed)
+  const mechanized =
+    coverage + Math.min(coverage, 1 - coverage) * (1 - automatic)
+  if (x.manualShift) return manual > 0 && mechanized < Math.min(1, manual * 1.1)
+  return p.stock[i] < p.target[i] && manual > mechanized * 1.1
+}
+
 // Catalogue recipes are immutable. Cache only this part, never staffing or demand.
 const catalogWork: Record<string, number> = Object.create(null)
 function vacancies(b: Base, name: string) {
@@ -380,7 +422,7 @@ export function retrain(b: Base, places = courseSeats(b)) {
     if (!gap) continue
     need += gap * specialistShare(name, b)
     if (!isService(name)) {
-      const level = gear?.levels.automation ?? 1
+      const level = x.manualShift ? 1 : (gear?.levels.automation ?? 1)
       technical +=
         gap *
         Math.max(operatorShare(name, level), (efficiencyGrade(level) - 1) / 20)
@@ -626,13 +668,17 @@ function prepareOffers(
     const service = isService(name)
     const school = academic(name)
     const gear = b.equipment?.[name]
-    const level = school
+    let level = school
       ? 1
       : service
         ? name === '医療' || name === '情報通信' || name === '教育・職業訓練'
           ? 2
           : 1
         : (gear?.levels.automation ?? automation)
+    if (!school && !service && basicItems(name).length) {
+      x.manualShift = manualShift(b, name, x, level)
+      if (x.manualShift) level = 1
+    }
     x.hours = force ? hours : 0
     x.reinvested = 0
     const prior = prev ? (x.workers ?? 0) : 0
@@ -738,7 +784,9 @@ function prepareOffers(
             : '職業教育'
           : service
             ? '対人サービス'
-            : method(level)
+            : x.manualShift
+              ? '手動運転'
+              : method(level)
     if (school && x.state === '休止') x.state = '稼働'
     const visits = service ? serviceWork(b, name, reference, hours) : undefined
     if (visits && tools > 1) x.wage = Math.min(x.wage, visits.wageBudget)
@@ -857,7 +905,8 @@ function planPositions(
     const posts =
       ((vacancies(b, name) * 40) / hours) * Math.sqrt(plantLines(b, x))
     const installedLevel = name === '商社' ? 1 : level
-    if (x.robots)
+    if (x.robots && x.manualShift) x.robots.share = 0
+    else if (x.robots)
       x.robots.share = robotShare(
         b,
         name,
