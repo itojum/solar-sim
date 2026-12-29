@@ -1,5 +1,9 @@
 import { reviewCapacity } from './industry'
-import { emergencyRate, observingLosses, allocateLosses } from './shortageDeaths'
+import {
+  emergencyRate,
+  observingLosses,
+  allocateLosses,
+} from './shortageDeaths'
 import { layOutBase } from './shapes'
 import { harvest } from './subsistence'
 import { batchDays, resumeBatch } from './operationBatch'
@@ -210,7 +214,12 @@ export function residentsChanged(b: Base, f: Faction) {
 
 // Schedule a 30-day run at closing, on founding or after an exceptional event.
 // Daily operation meters actual output independently of the scheduled amount.
-export function refresh(b: Base, f: Faction, opening?: number[], closing = false) {
+export function refresh(
+  b: Base,
+  f: Faction,
+  opening?: number[],
+  closing = false,
+) {
   b.operationBatch = undefined
   const available = opening ?? b.plant?.available
   if (b.labor) reconcileWorkforce(b)
@@ -264,7 +273,8 @@ export function refresh(b: Base, f: Faction, opening?: number[], closing = false
         generation = Math.max(0.95, generation)
     }
     if (r === 'food' && cycle) {
-      generation *= 0.62 + 0.38 * (cycle.fertilizer + (cycle.recoveredNutrients ?? 0))
+      generation *=
+        0.62 + 0.38 * (cycle.fertilizer + (cycle.recoveredNutrients ?? 0))
     }
     const lineRate =
       r === 'food' || r === 'water'
@@ -362,7 +372,12 @@ function limitRefining(b: Base, available: number[]) {
   }
 }
 // Fixed keys avoid polymorphic property accesses in the innermost loop (~12M per 200y).
-export function economy(b: Base, day: number, underAttack = false) {
+export function economy(
+  b: Base,
+  day: number,
+  underAttack = false,
+  census?: ReturnType<typeof import('../wasm/population').population>,
+) {
   if (underAttack || b.status === 'abandoned') b.operationBatch = undefined
   const damage = b.damage
   weather(b, day)
@@ -572,15 +587,35 @@ export function economy(b: Base, day: number, underAttack = false) {
     b.operationBatch = next
   } else b.operationBatch = undefined
   if (b.unmanned) return
+  const newFailure =
+    b.damage - damage >= 0.04 ||
+    (water > 0 && dry > 0) ||
+    (energy > 0 && outage > 0) ||
+    (food > 0 && famine > 0)
+  if (census) {
+    census.add(
+      b,
+      dry,
+      outage,
+      famine,
+      householdWater,
+      householdEnergy,
+      householdFood,
+    )
+    return newFailure
+  }
   const thirst = dry > 0 ? clamp(dry / Math.max(1e-9, householdWater), 1) : 0
-  const cold = outage > 0 ? clamp(outage / Math.max(1e-9, householdEnergy), 1) : 0
-  const hunger = famine > 0 ? clamp(famine / Math.max(1e-9, householdFood), 1) : 0
+  const cold =
+    outage > 0 ? clamp(outage / Math.max(1e-9, householdEnergy), 1) : 0
+  const hunger =
+    famine > 0 ? clamp(famine / Math.max(1e-9, householdFood), 1) : 0
   const oxygen = 0.25 * (1 - (cycle?.oxygenCoverage ?? 1))
   const hungry = thirst + cold + hunger + oxygen
   const provision = clamp(b.basicCoverage ?? 1, 1)
-  const emergency = hungry > 0
-    ? emergencyRate(b.kind, provision, thirst, cold, hunger, oxygen)
-    : 0
+  const emergency =
+    hungry > 0
+      ? emergencyRate(b.kind, provision, thirst, cold, hunger, oxygen)
+      : 0
   // A deficit of parts or propellant idles industry and inflames unrest.
   // Only a deficit of basic living supplies causes direct starvation.
   // Exponential average, 30-day time scale. A new settlement starts with its observed coverage.
@@ -591,12 +626,7 @@ export function economy(b: Base, day: number, underAttack = false) {
       : b.basicCoverage + (coverage - b.basicCoverage) / 30
   b.shortages += hungry + Number(!s.metal) + Number(!s.fuel)
   const before = b.population
-  b.population = Math.max(
-    0,
-    b.population +
-      b.growth -
-      emergency * b.population,
-  )
+  b.population = Math.max(0, b.population + b.growth - emergency * b.population)
   if (b.operationBatch) b.operationBatch.population = b.population
   const d = b.demography
   if (d) {
@@ -623,13 +653,7 @@ export function economy(b: Base, day: number, underAttack = false) {
   }
   // Only signal a new failure. A sustained outage must not trigger a fresh
   // schedule every day. Canned meals still count as served.
-  return (
-    b.damage - damage >= 0.04 ||
-    (!b.unmanned &&
-      ((water > 0 && dry > 0) ||
-        (energy > 0 && outage > 0) ||
-        (food > 0 && famine > 0)))
-  )
+  return newFailure
 }
 
 function meterFlow(

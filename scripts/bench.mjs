@@ -84,6 +84,7 @@ async function measure(bundle) {
       return
     }
     // Exclude world initialization. Fail if the actual timed simulation ran TS only.
+    const baseline = engine?.world?.counts.slice()
     const before = engine?.production.runs
     const priorAreas = engine?.production.processed
     let peakClosingUs = 0
@@ -150,9 +151,12 @@ async function measure(bundle) {
       calls: engine.production.runs - before,
       areas: engine.production.processed - priorAreas,
       bytes: engine.memory.buffer.byteLength,
+      live: baseline && Array.from(engine.world.counts, (n, i) => n - baseline[i]),
     }
     if (production && production.calls !== Math.floor(days / 30))
       throw new Error('Wasmの呼び出し回数と月次決算数が一致しません')
+    if (production?.live && production.live[3] !== days)
+      throw Error('Wasmの日次進行と計測日数が一致しません')
     if (statistics) finalWorld = world
     process.send({
       samples,

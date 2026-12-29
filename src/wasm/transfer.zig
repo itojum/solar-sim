@@ -1,5 +1,5 @@
-// Zero-revolution solar transfer in AU and days. The recorder supplies
-// endpoint ephemerides. Solve the time equation independently by bisection.
+// Zero-revolution solar transfer in AU and days. Use bracketed interpolation
+// with bisection fallback for short local and long heliocentric transfers.
 const std = @import("std");
 const Vec = [3]f64;
 const mu = 0.01720209895;
@@ -36,6 +36,9 @@ const Equation = struct {
 };
 pub const Path = extern struct { depart: f64, days: f64, local: f64, r1: Vec, r2: Vec, origin: Vec, destination: Vec };
 pub fn cost(p: Path) ?f64 {
+    return solve(p, null);
+}
+pub fn solve(p: Path, launch: ?*Vec) ?f64 {
     const a = @sqrt(dot(p.r1, p.r1));
     const b = @sqrt(dot(p.r2, p.r2));
     const local = p.local != 0;
@@ -54,8 +57,11 @@ pub fn cost(p: Path) ?f64 {
         low *= 4;
         if (low < -16384 or low == 0) return null;
     }
-    for (0..80) |_| {
-        const z = (low + high) / 2;
+    var below = eq.evaluate(low).error_days;
+    var above = std.math.nan(f64);
+    var fraction: f64 = 0.5;
+    for (0..96) |_| {
+        const z = high + fraction * (low - high);
         const sample = eq.evaluate(z);
         if (@abs(sample.error_days) < 1e-13 * eq.goal) {
             const y = sample.y;
@@ -71,9 +77,45 @@ pub fn cost(p: Path) ?f64 {
             }
             const u = diff(v1, p.origin);
             const v = diff(v2, p.destination);
+            if (launch) |vout| vout.* = v1;
             return @sqrt(dot(u, u)) * speed + @sqrt(dot(v, v)) * speed;
         }
-        if (sample.error_days < 0) low = z else high = z;
+        const e = sample.error_days;
+        if (!std.math.isFinite(e)) {
+            high = z;
+            above = std.math.nan(f64);
+            fraction = 0.5;
+            continue;
+        }
+        if (!std.math.isFinite(above)) {
+            if (e < 0) {
+                low = z;
+                below = e;
+            } else {
+                high = z;
+                above = e;
+            }
+            continue;
+        }
+        // Chandrupatla step. High is the most recent endpoint, not
+        // necessarily the larger one. Keep the opposite sign in low.
+        var old = high;
+        var prior = above;
+        if ((e > 0) != (above > 0)) {
+            old = low;
+            prior = below;
+            low = high;
+            below = above;
+        }
+        high = z;
+        above = e;
+        const x = (high - low) / (old - low);
+        const ratio = (above - below) / (prior - below);
+        fraction = 0.5;
+        if (sq(ratio) < x and sq(1 - ratio) < 1 - x) {
+            const next = above / (below - above) * (prior / (below - prior)) + (old - high) / (low - high) * (above / (prior - above)) * (below / (prior - below));
+            if (next > 0 and next < 1) fraction = next;
+        }
     }
     return null;
 }

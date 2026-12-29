@@ -172,7 +172,7 @@ export function record(
   ]
   const arrivals = observeArrivals(w, b)
   const market = observe(b, w)
-  const engine = createEngine(bytes)
+  const engine = createEngine(bytes, undefined, false)
   const monthly = engine.production
   const run = monthly.run
   let current = stock(b)

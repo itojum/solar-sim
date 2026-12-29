@@ -1,3 +1,4 @@
+import { engine as wasm } from '../wasm/engine'
 import { sourceRisk } from './sourceRisk'
 import { planPilot } from './pilotOrder'
 import { rations } from './materialId'
@@ -422,8 +423,7 @@ function clearMarket(
         !sailing &&
         !offer.convoy?.next &&
         !offer.convoy?.remainder) ||
-      (!offer.convoy &&
-        (available(from) <= 0 || available(to) <= 0))
+      (!offer.convoy && (available(from) <= 0 || available(to) <= 0))
     )
       return false
     const terms = agreementForKey(w, key)
@@ -576,8 +576,11 @@ function clearMarket(
     for (let k = 1; k < candidates.length; k++) {
       const next = candidates[k]
       if (next.estimate > first.estimate * (1 + risk)) break
-      if (next.offer.from.ownerId === from.ownerId ||
-          next.offer.from.bodyId !== from.bodyId) continue
+      if (
+        next.offer.from.ownerId === from.ownerId ||
+        next.offer.from.bodyId !== from.bodyId
+      )
+        continue
       for (let j = k; j > 0; j--) candidates[j] = candidates[j - 1]
       candidates[0] = next
       break
@@ -630,8 +633,7 @@ function clearMarket(
   }
   const searches = new Map<string, number>()
   const candidatesForGround: Candidate[] = []
-  const exhausted = (b: Port) =>
-    (searches.get(b.id) ?? 0) >= 2 * available(b)
+  const exhausted = (b: Port) => (searches.get(b.id) ?? 0) >= 2 * available(b)
   const reviewing = new Set(
     ports.filter((to) => room.has(to) && reviewNow(to, w.day, cycle)),
   )
@@ -1009,7 +1011,8 @@ function clearMarket(
           dock ? dockGap(to, item, pending) : Infinity,
           demand.wanted(item, pending),
         )
-        if (!(quantity > 1e-9) || !(shippingStock(w, from, item, supply) > 0)) continue
+        if (!(quantity > 1e-9) || !(shippingStock(w, from, item, supply) > 0))
+          continue
         const local = demand.bid(item)
         const cap = dock ? dockCeiling(w, to, item, pending, local) : local
         const ask = supply.ask(item)
@@ -1657,7 +1660,16 @@ function shipOrder(
     const key = lineKey(from, to, item)
     const l = w.lines?.[key]
     if (l && l.last === w.day && l.trips > 1)
-      offerSlots(w, key, l, from, to, ship, handlingRoom(w, from), handlingRoom(w, to))
+      offerSlots(
+        w,
+        key,
+        l,
+        from,
+        to,
+        ship,
+        handlingRoom(w, from),
+        handlingRoom(w, to),
+      )
   }
   if (!order.resale)
     placeOrder(
@@ -1701,24 +1713,56 @@ function makeContract(
     maxLanded = quote?.maxLanded,
     dockBid = quote?.dockBid
   const ask = askPrice(from, item)
-  const bid =
-    matchGrade(from, to, item, resale?.bid ?? dockBid ?? bidPrice(to, item)) /
-    (1 + tariff(w, from.ownerId, to.ownerId, item))
-  const arrival = quantity * retention(item, days) * (1 - risk)
-  if (!(arrival > 0)) return
-  const floor = (ask * quantity + expenses) / arrival
-  const unitPrice = agreedPrice(terms, floor, bid)
-  if (!unitPrice) return
-  if (
-    maxLanded !== undefined &&
-    unitPrice * (1 + tariff(w, from.ownerId, to.ownerId, item)) >=
-      maxLanded * relativeGrade(from, to, item)
-  )
-    return
   const unitCost = from.plant.unitCost?.[item] ?? from.plant.price[item]
   const embeddedFreight =
     from.plant.embeddedFreight?.[item] ?? from.plant.stockFreight?.[item] ?? 0
-  const procurement = unitCost * quantity
+  let unitPrice: number,
+    procurement: number,
+    cost: number,
+    upstreamFreightCr: number
+  if (wasm?.world) {
+    const offer = wasm.world.run(
+      4,
+      [
+        ask,
+        quantity,
+        expenses,
+        retention(item, days),
+        risk,
+        resale?.bid ?? dockBid ?? bidPrice(to, item),
+        relativeGrade(from, to, item),
+        tariff(w, from.ownerId, to.ownerId, item),
+        terms && !terms.reprice ? terms.unitPrice : -1,
+        maxLanded ?? -1,
+        unitCost,
+        embeddedFreight,
+      ],
+      4,
+    )
+    unitPrice = offer[0]
+    if (!unitPrice) return
+    procurement = offer[1]
+    cost = offer[2]
+    upstreamFreightCr = offer[3]
+  } else {
+    const bid =
+      matchGrade(from, to, item, resale?.bid ?? dockBid ?? bidPrice(to, item)) /
+      (1 + tariff(w, from.ownerId, to.ownerId, item))
+    const arrival = quantity * retention(item, days) * (1 - risk)
+    if (!(arrival > 0)) return
+    const floor = (ask * quantity + expenses) / arrival
+    unitPrice = agreedPrice(terms, floor, bid)
+    if (!unitPrice) return
+    if (
+      maxLanded !== undefined &&
+      unitPrice * (1 + tariff(w, from.ownerId, to.ownerId, item)) >=
+        maxLanded * relativeGrade(from, to, item)
+    )
+      return
+    procurement = unitCost * quantity
+    cost = procurement + expenses
+    upstreamFreightCr = embeddedFreight * quantity
+  }
   return {
     ...(quote?.pilot && { pilot: quote.pilot }),
     dockBid,
@@ -1732,13 +1776,13 @@ function makeContract(
     unitPrice,
     buyer: to.ownerId,
     seller: from.ownerId,
-    cost: procurement + expenses,
+    cost,
     quality: from.plant.quality?.[item] ?? 1,
     procurement,
     goodsCr: from.plant.price[item] * quantity,
     unitCost,
     embeddedFreight,
-    upstreamFreightCr: embeddedFreight * quantity,
+    upstreamFreightCr,
   }
 }
 
@@ -1986,7 +2030,7 @@ function settle(
   if (received > 0 && open(to)) {
     add(to, c.item, received)
     if (c.item === 18 && to.kind === 'colony' && s.route)
-      to.plant.resinDays=Math.max(0,w.day-(c.loadedDay??s.route.depart))
+      to.plant.resinDays = Math.max(0, w.day - (c.loadedDay ?? s.route.depart))
     if (c.item < 5 && received > 0 && s.route) {
       const flows = (w.flows[s.route.from + '|' + s.route.to] ??= empty())
       flows[resources[c.item]] += received

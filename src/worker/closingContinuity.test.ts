@@ -20,12 +20,13 @@ afterAll(() => vi.unstubAllGlobals())
 
 // Only drive the public worker messages. The integrated engine need not
 // invoke TS step(), including on the last day of a closing period.
-it.each(['TS', 'monthly Wasm'])(
+it.each(['TS', 'monthly Wasm', 'live Wasm'])(
   '%s resumes before, on and after closing with ordered interventions',
   async (mode) => {
     vi.useFakeTimers()
     try {
-      const engine = mode === 'TS' ? undefined : testEngine()
+      const engine =
+        mode === 'TS' ? undefined : testEngine(undefined, mode === 'live Wasm')
       setEngine(engine)
       function send(data: Request) {
         ;(globalThis.onmessage as (e: MessageEvent<Request>) => void)(
@@ -84,6 +85,12 @@ it.each(['TS', 'monthly Wasm'])(
       expect(resumed.series).toEqual(reference.series)
       expect(resumed.world).toEqual(reference.world)
       if (engine) expect(engine.production.runs).toBeGreaterThan(0)
+      if (mode === 'live Wasm') {
+        const counts = engine!.world!.counts
+        expect(counts[3]).toBeGreaterThanOrEqual(120)
+        expect(counts[19]).toBe(4)
+        expect(counts[20]).toBeGreaterThanOrEqual(4)
+      }
     } finally {
       setEngine(undefined)
       vi.useRealTimers()

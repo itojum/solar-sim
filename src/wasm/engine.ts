@@ -1,6 +1,6 @@
 import type { ResidentLedger } from './resident'
 
-// Each instance owns its scratch space. No World or save data lives here.
+import { liveWorld } from './live'
 const capacity = 40
 const priceFields = [
   'base',
@@ -215,12 +215,17 @@ function monthlyProduction(
   }
 }
 
-export function createEngine(bytes: BufferSource, resident?: ResidentLedger) {
+export function createEngine(
+  bytes: BufferSource,
+  resident?: ResidentLedger,
+  live = true,
+) {
   const api = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
   const memory = api.memory
   if (!(memory instanceof WebAssembly.Memory))
     throw new Error('Wasmの作業領域がありません')
   return {
+    world: live ? liveWorld(memory, api) : undefined,
     production: monthlyProduction(memory, api, resident),
     memory,
     resident,

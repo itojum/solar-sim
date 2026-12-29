@@ -1,9 +1,11 @@
+import { engine as wasm } from '../wasm/engine'
+import { bodyIndex } from '../wasm/navigation'
 import { flightSaving } from './orbitalService'
 import { baseIndex } from './baseIndex'
 import { staffingRatio } from './automation'
 import { efficiencyGrade } from '../data/efficiency'
 import { localFaction, localTech } from './localTech'
-import { freightRoute, verifyCruise } from '../orbit/lowThrust'
+import { freightRoute, solveCruise, verifyCruise } from '../orbit/lowThrust'
 import { cruiseLimit } from '../orbit/drive'
 import { isLocal, type Route } from '../orbit'
 import {
@@ -101,6 +103,43 @@ export function cargoRoute(w: World, a: Base, b: Base, urgent = false) {
     !a.stock.metal
   )
     return fast
+  if (wasm?.world) {
+    const route = wasm.world.run(
+      18,
+      [
+        bodyIndex(a.bodyId),
+        bodyIndex(b.bodyId),
+        w.day,
+        local.tech.propulsion,
+        level,
+        cruiseLimit(level),
+        a.ring || a.kind === 'station' ? 0 : escapeSpeed(a.bodyId),
+        f.tech.navigation ?? 1,
+        dvLimit(local),
+        local !== f ? dvLimit(f) : 0,
+      ],
+      3,
+    )
+    if (route[0] < 0) return null
+    if (
+      fast &&
+      fast.depart === route[0] &&
+      fast.arrive === route[1] &&
+      fast.dv === route[2]
+    )
+      return fast
+    // Only the selected electric tug needs a detailed path for drawing and
+    // independent verification by older clients after a save/load.
+    const flight = solveCruise(
+      a.bodyId,
+      b.bodyId,
+      route[0],
+      route[1] - route[0],
+      level,
+    )
+    if (!flight || flight.dv > cruiseLimit(level)) return fast
+    return flight
+  }
   return freightRoute(
     fast,
     a.bodyId,
@@ -468,7 +507,20 @@ export function roundTrip(
       depotCr,
     }
   }
+  const live = wasm?.world
+  const plans: FreightPlan[] = []
+  const costs: number[] = []
   let chosen: FreightPlan | null = null
+  function selectPlan() {
+    if (!live || !plans.length) return
+    const [index, total] = live.run(9, costs, 2)
+    if (index >= 0 && total < best) {
+      chosen = plans[index]
+      best = total
+    }
+    plans.length = 0
+    costs.length = 0
+  }
   let best = Infinity
   // A profitable reverse service deserves a berth. A nearer due date
   // raises its option value; the sale is re-quoted at the actual handoff.
@@ -490,6 +542,20 @@ export function roundTrip(
     // A detour foregoes the first destination's backhaul opportunity.
     // Penalize extra delay and wear independently of cash expenses.
     const detour = p.freighter.refuel?.hop
+    if (live) {
+      plans.push(p)
+      costs.push(
+        value(p.cost, price),
+        p.crewCr,
+        p.depotCr,
+        +!!detour,
+        missedBackhaul,
+        p.freighter.assetCr,
+        p.returnRoute.arrive - back!.arrive,
+      )
+      if (plans.length === 512) selectPlan()
+      return
+    }
     const risk = detour
       ? missedBackhaul +
         0.01 * p.freighter.assetCr +
@@ -528,6 +594,7 @@ export function roundTrip(
     if (bunker) consider(quote(h, back, to))
     if (via) consider(quote(h, via.home, via.port, via.hop))
   }
+  selectPlan()
   return chosen
 }
 export function assignFreighter(ship: Ship, plan: FreightPlan, w: World) {

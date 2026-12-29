@@ -1,3 +1,4 @@
+import { engine as wasm } from '../wasm/engine'
 import { farmTrial } from './farmTrial'
 import { shipIds } from './shipIds'
 import { workplaces } from './workplaces'
@@ -426,6 +427,30 @@ function subscriptions(f: Faction, savers: Savers, holders: Holder[]) {
 function repayHomes(b: Base | undefined, l: Loan, bank: Bank) {
   const groups = b?.status === 'abandoned' ? undefined : b?.households?.groups
   if (!groups) return false
+  if (wasm?.world && groups.length === 4) {
+    const r = wasm.world.run(
+      2,
+      [
+        l.balance,
+        l.rate,
+        l.principal,
+        l.missed,
+        bank.cash,
+        ...groups.flatMap((g) => [g.savings, g.spent, g.capitalIncome ?? 0]),
+      ],
+      12,
+    )
+    if (groups.some((g) => g.savings > 2 * g.spent) && l.balance > 0) {
+      for (const [i, g] of groups.entries()) {
+        g.savings = r[4 + 2 * i]
+        g.capitalIncome = r[5 + 2 * i]
+      }
+    }
+    l.balance = r[0]
+    l.missed = r[1]
+    bank.cash = r[2]
+    return !!r[3]
+  }
   let free = 0
   for (const g of groups) free += Math.max(0, g.savings - 2 * g.spent)
   const interest = l.balance * l.rate * quarter
@@ -450,6 +475,45 @@ function repayHomes(b: Base | undefined, l: Loan, bank: Bank) {
 // nor a refinance transfers new cash or recognizes future profits as assets.
 function serviceFirm(x: Business, l: Loan, bank: Bank) {
   const term = l.term ?? (l.bridge ? 4 : 16)
+  if (wasm?.world) {
+    const r = wasm.world.run(
+      1,
+      [
+        x.reserves,
+        l.balance,
+        l.rate,
+        l.principal,
+        term,
+        l.missed,
+        l.overdue ?? -1,
+        +!!l.graceUsed,
+        +!!l.refinanced,
+        x.payroll ?? 0,
+        x.disbursed ?? 0,
+        x.customerFunds ?? 0,
+        x.merchantDue ?? 0,
+        +!!x.arrears,
+        x.capacity ?? 0,
+        x.profit,
+        x.earningsTrend ?? x.profit,
+        +!!x.badDebt,
+        bank.cash,
+      ],
+      10,
+    )
+    x.reserves = r[0]
+    bank.cash = r[8]
+    l.balance = r[1]
+    l.overdue = r[5]
+    l.missed = r[4]
+    if (r[6]) l.graceUsed = true
+    if (r[7] && !l.refinanced) {
+      l.principal = r[2]
+      l.term = r[3]
+      l.refinanced = true
+    }
+    return r[9]
+  }
   const interest = l.balance * l.rate * quarter
   const instalment = l.principal / term
   const overdue = l.overdue ?? instalment * l.missed
@@ -1222,6 +1286,25 @@ function draw(f: Faction, old: Loan | undefined, fresh: Loan) {
     bank.book.push(fresh)
     return fresh
   }
+  if (wasm?.world) {
+    const r = wasm.world.run(
+      11,
+      [
+        old.rate,
+        old.balance,
+        old.term ?? 16,
+        fresh.rate,
+        fresh.balance,
+        fresh.term ?? 0,
+      ],
+      4,
+    )
+    old.rate = r[2]
+    old.balance = r[0]
+    if (fresh.term) old.term = r[3]
+    old.principal = r[1]
+    return old
+  }
   old.rate =
     (old.rate * old.balance + fresh.rate * fresh.balance) /
     (old.balance + fresh.balance)
@@ -1330,6 +1413,28 @@ function purchaseLimit(
 ) {
   if (old?.missed || old?.imports?.[0]?.late) return 0
   const credit = b.merchantCredit
+  if (wasm?.world)
+    return wasm.world.run(
+      14,
+      [
+        bank.cash,
+        bank.deposits,
+        idleFunds(f),
+        bank.equity,
+        bank.loans,
+        bank.stress,
+        0,
+        old?.balance ?? 0,
+        old?.merchant ?? 0,
+        +(importing && !!b.office?.last),
+        b.office?.last?.sales ?? 0,
+        old?.imports?.reduce((v, d) => v + d.amount, 0) ?? 0,
+        +!!bank.crisis,
+        +(credit?.owner === b.ownerId),
+        credit?.repaid ?? 0,
+      ],
+      1,
+    )[0]
   let cap = bank.equity * 0.25
   // Allow a small starter line. Beyond that require turnover to cover
   // outstanding imports over the quarter following delivery.
@@ -1902,8 +2007,12 @@ export function creditMonth(w: World) {
     const bank = f.bank!
     if (
       f.mergedInto &&
-      (bank.cash || bank.book.length || bank.deposits || bank.funding ||
-        bank.equity || bank.loans)
+      (bank.cash ||
+        bank.book.length ||
+        bank.deposits ||
+        bank.funding ||
+        bank.equity ||
+        bank.loans)
     ) {
       const to = successor(w, f.id).bank!,
         from = f.bank!
