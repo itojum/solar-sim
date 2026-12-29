@@ -35,7 +35,10 @@ export const specialistShare = (name: string, b?: Base) => {
       (b.businesses?.[name]?.workers ?? 0) / Math.max(1, b.labor?.force ?? 0)
     return (
       (professional[name] ?? 0) +
-      Math.min(0.15, 0.015 * (automation - 1) + 0.12 * scale)
+      Math.min(
+        0.15,
+        0.015 * Math.max(0, automation - 2) + 0.15 * Math.max(0, scale - 0.1),
+      )
     )
   }
   if (b && name === '医療')
