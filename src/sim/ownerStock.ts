@@ -1,3 +1,4 @@
+import { powerShare } from './operatorMode'
 import { facilityName } from './factories'
 import type { Base } from './types'
 import { productionShare, type Workshop } from './plots'
@@ -131,7 +132,7 @@ export function ownerOutput(
       for (let k = 0; k < lots.length; k += 3) {
         if (lots[k] !== p.item) continue
         const item = lots[k + 1],
-          units = lots[k + 2] * fraction
+          units = lots[k + 2] * fraction * (item === 2 && p.item >= 15 ? powerShare(p, l) : 1)
         const price = plant.salePrice?.[item] || plant.price[item]
         ;(a.inputs ??= []).push(item, units, price)
         a.inputCost += units * price

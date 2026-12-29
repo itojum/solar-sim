@@ -30,7 +30,7 @@ export function CompanyPanel({
               {f
                 ? (f.identity?.name ?? f.specialty + '社') + ' ' + f.id
                 : '組合'}
-              　{l.units * 10}% {l.stopped ? '停止中' : ''}
+              　{l.units * 10}% {l.stopped ? '停止中' : ''} {l.method && !l.stopped ? '・' + l.method : ''}
             </strong>
             <p>
               直近決算の生産 {fineAmount(l.made)} ・ 売上 {cr(l.sales)} ・ 損益{' '}
