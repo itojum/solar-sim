@@ -49,7 +49,7 @@ import { closeBudget } from './budget'
 import { reviewPolicies, tradeCalendar, withTariffBook } from './tariff'
 import { reviewClosures } from './business'
 import { commerce } from './commerce'
-import { updateMarkets } from './market'
+import { openProductionMonth, updateMarkets } from './market'
 import { checkVoyages } from './voyage'
 import { updateColony } from './stability'
 import type { Base, World } from './types'
@@ -255,8 +255,7 @@ export function step(w: World) {
 }
 
 function closeMonth(w: World, cycle: number) {
-  updateMarkets(w, true)
-  productionMonth(w, cycle)
+  productionMonth(w, cycle, false, openProductionMonth(w))
   const sites = baseIndex(w).all
   if (wasm?.world) closeInstitutions(wasm.world, w, sites)
   for (const b of sites) {

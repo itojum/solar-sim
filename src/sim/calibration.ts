@@ -9,7 +9,7 @@ import { postCpi, setConsumerBase } from './cpi'
 import { economy, refresh } from './economy'
 import { closeAccounts, productionMonth } from './accounts'
 import { closeBudget } from './budget'
-import { updateMarkets } from './market'
+import { openProductionMonth } from './market'
 import { captureInputs } from './quality'
 import { START_DAY, resources } from './core'
 import type { Accounts } from './accounts'
@@ -117,8 +117,7 @@ export function calibrateOpening(
         remaining--
       }
     }
-    updateMarkets(sim)
-    productionMonth(sim, 1, true)
+    productionMonth(sim, 1, true, openProductionMonth(sim, false))
     for (const b of sites) if (b.plant) captureInputs(b.plant)
     commerce(sim)
     closeAccounts(sim)

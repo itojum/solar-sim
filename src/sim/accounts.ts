@@ -1,3 +1,5 @@
+import { trainingMonth } from './trainingMonth'
+import { modeMonth } from './modeMonth'
 import { settleServices } from './serviceReview'
 import { reserveMarkets } from './clientServicesWasm'
 import { closeResidents } from './residentsWasm'
@@ -551,15 +553,16 @@ function addTotal(
   row.amount += value
   row.last = day
 }
-export function productionMonth(w: World, cycle = 1, rehearsal = false) {
-  withLoanIndex(() => produce(w, cycle, rehearsal), w)
+type Opening = { prices?: () => Base[] }
+export function productionMonth(w: World, cycle = 1, rehearsal = false, opening?: Opening) {
+  withLoanIndex(() => produce(w, cycle, rehearsal, opening), w)
   if (w.day === START_DAY + 30 && !rehearsal)
     for (const b of Object.values(w.bases))
       for (const name in b.businesses)
         b.businesses[name].openingSales = undefined
 }
-function produce(w: World, cycle: number, rehearsal: boolean) {
-  fundAcademies(w)
+function produce(w: World, cycle: number, rehearsal: boolean, opening?: Opening) {
+  if (!opening) fundAcademies(w)
   if (w.companies) fundOperators(w)
   const rivals: Record<string, number> = {}
   const active: Base[] = []
@@ -601,8 +604,9 @@ function produce(w: World, cycle: number, rehearsal: boolean) {
     active.push(b)
   }
   if (engine?.world) {
-    basicPrices(engine.world, w, active)
+    basicPrices(engine.world, w, opening?.prices?.() ?? active)
     for (const b of active) prepareMeters(b)
+    modeMonth(engine.world, w, active)
   }
   function prepareMeters(b: Base) {
     const p = b.plant!,
@@ -621,6 +625,7 @@ function produce(w: World, cycle: number, rehearsal: boolean) {
     p.rations = counter.rations ?? 0
     counter.rations = 0
     b.incomeRate = w.factions[b.ownerId].budget?.nextIncomeRate ?? incomeRate
+    if (engine?.world) return
     for (const name of b.factories ?? []) {
       const shop = b.plots?.[name]
       if (
@@ -633,10 +638,7 @@ function produce(w: World, cycle: number, rehearsal: boolean) {
   }
   // Wasm funds every region before any post-production settlement.
   // TS keeps the original order, settling each region immediately.
-  const monthly = engine?.production
   const districts = engine?.world && openDistricts(areas, w)
-  engine?.resident?.align(areas)
-  monthly?.begin(areas.length, all.length, distributionReserve(largestDistrict))
   const batches: NonNullable<ReturnType<typeof manufacture>>[] = []
   function prepareOrders(sites: Base[], d?: District) {
     const market = d?.market ?? sites[0]
@@ -645,21 +647,26 @@ function produce(w: World, cycle: number, rehearsal: boolean) {
     else prepareHouseholds(market, domestic, owner)
     return owner
   }
-  function prepareJobs(b: Base, owner: Faction) {
+  function prepareJobs(b: Base, owner: Faction, reviews?: Set<Base>) {
     const automation = localTech(b, owner).automation
-    accumulateTraining(b, (w.day - START_DAY) % 90 === 0)
-    if (reviewNow(b, w.day, cycle)) recruit(b, automation, w.companies)
+    if (!reviews) accumulateTraining(b, (w.day - START_DAY) % 90 === 0)
+    if (reviews ? reviews.has(b) : reviewNow(b, w.day, cycle)) recruit(b, automation, w.companies)
     else renewShifts(b, automation, w.companies)
   }
   if (districts && engine?.world) {
     // Recruitment is local. Keep advances and production in their original
     // order, after all shared workplaces have posted this month's payroll.
-    for (const sites of areas) {
-      const owner = prepareOrders(sites, districts.get(sites))
-      for (const b of sites) prepareJobs(b, owner)
-    }
+    const owners = areas.map((sites) => prepareOrders(sites, districts.get(sites)))
+    const reviews = trainingMonth(engine.world, w, areas.flat(), cycle)
+    for (const [i, sites] of areas.entries())
+      for (const b of sites) prepareJobs(b, owners[i], reviews)
     payWorkplaces(engine.world, w, areas)
   }
+  // Training and payroll can grow Wasm memory. Bind production views only
+  // after the variable-length preparation ledgers have released their data.
+  const monthly = engine?.production
+  engine?.resident?.align(areas)
+  monthly?.begin(areas.length, all.length, distributionReserve(largestDistrict))
   for (const sites of areas) {
     const d = districts
       ? districts.get(sites)

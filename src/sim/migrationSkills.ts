@@ -6,7 +6,7 @@ import type { Base, Business, World } from './types'
 // Site in migrationSkills.zig. Specialists are listed in workplace order,
 // excluding the separate pool of researchers and university teachers.
 const width = 31
-export function skills(group: Base[], day?: number) {
+export function skillRoster(group: Base[], day?: number) {
   const owners = new Map<string, number>()
   const shops: Business[] = []
   const offsets: number[] = []
@@ -20,9 +20,9 @@ export function skills(group: Base[], day?: number) {
   offsets.push(shops.length)
   const jobs = 4 + width * group.length
   const entries = jobs + shops.length
-  const words = entries + owners.size * owners.size
   return {
-    words,
+    words: entries,
+    owners,
     write(row: Float64Array, offset: number) {
       row.set([owners.size, shops.length, 0, day ?? 0], offset)
       for (const [i, b] of group.entries()) {
@@ -70,10 +70,14 @@ export function skills(group: Base[], day?: number) {
       for (const [i, x] of shops.entries())
         row[offset + jobs + i] = x.specialists!
     },
-    read(row: Float64Array, offset: number, w: World) {
+    read(row: Float64Array, offset: number) {
       for (const [i, b] of group.entries()) {
         const j = offset + 4 + width * i
         if (!row[j + 29]) continue
+        if (!row[j + 16]) {
+          b.academy = undefined
+          continue
+        }
         if (!b.academy) {
           b.academy = {
             force: row[j + 17],
@@ -106,6 +110,19 @@ export function skills(group: Base[], day?: number) {
       }
       for (const [i, x] of shops.entries())
         x.specialists = row[offset + jobs + i]
+    },
+  }
+}
+
+// Only migration needs the country-pair matrix of technology transfers.
+export function skills(group: Base[], day?: number) {
+  const roster = skillRoster(group, day)
+  const { owners, words: entries } = roster
+  return {
+    words: entries + owners.size * owners.size,
+    write: roster.write,
+    read(row: Float64Array, offset: number, w: World) {
+      roster.read(row, offset)
       const count = row[offset + 2]
       if (!count) return
       const keys = [...owners.keys()]

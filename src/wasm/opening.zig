@@ -82,3 +82,48 @@ pub fn open(data: []f64) bool {
     }
     return true;
 }
+
+// The production pass reads spot prices and stocks directly from the
+// opening market. Only the six site-specific price inputs follow the market.
+pub fn month(data: []f64) bool {
+    if (data.len < 9) return false;
+    const market_len = size(data[0], data.len - 7) orelse return false;
+    const academy_len = size(data[1], data.len - 7 - market_len) orelse return false;
+    const market = data[7..][0..market_len];
+    if (!open(market)) return false;
+    const academy = data[7 + market_len ..][0..academy_len];
+    if (academy.len != 0 and !@import("academyFunding.zig").fund(academy)) return false;
+    const bodies: usize = @intFromFloat(market[0]);
+    const n: usize = @intFromFloat(market[1]);
+    const prices: []const Price = @ptrCast(market[2..][0 .. 55 * bodies]);
+    const sites: []const Site = @ptrCast(market[2 + 55 * bodies ..][0 .. 54 * n]);
+    const local = data[7 + market_len + academy_len ..];
+    if (local.len != n * 30) return false;
+    var pos: usize = 0;
+    for (sites) |*site| {
+        const id: usize = @intFromFloat(site.body);
+        for (site.goods, 0..) |g, i| {
+            const m = prices[5 * id + i];
+            const row = local[pos..][0..6];
+            var values = [_]f64{ g.stock, g.reserve, m.price, m.freight, data[2 + i], site.index, row[0], row[1], row[2], g.freight, row[3], row[4], row[5], 0 };
+            if (!@import("closing.zig").basics(&values)) return false;
+            row[0..4].* = .{ values[0], values[1], values[7], values[3] };
+            pos += 6;
+        }
+    }
+    return true;
+}
+test "production receives opening stock, reserves and market prices without another host quote" {
+    var data: [7 + 2 + 55 + 54 + 30]f64 = @splat(0);
+    data[0] = 2 + 55 + 54;
+    data[7] = 1;
+    data[8] = 1;
+    data[9] = 13;
+    data[9 + 55 + 4 + 3] = 2;
+    data[9 + 55 + 4 + 4] = 8;
+    try std.testing.expect(month(&data));
+    try std.testing.expectEqual(2, data[118]);
+    try std.testing.expectEqual(6, data[119]);
+    try std.testing.expectEqual(data[19], data[120]);
+    try std.testing.expect(!month(data[0 .. data.len - 1]));
+}

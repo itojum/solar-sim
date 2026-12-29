@@ -52,7 +52,7 @@ const Site = extern struct {
         const base = if (s.demography != 0 and s.city != 0) 0.48 * (s.adult + s.mature) / 0.57 - unpaid else 0.48;
         return @min(0.6, @max(0.3, base + s.senior));
     }
-    fn workforce(s: Site) f64 {
+    pub fn workforce(s: Site) f64 {
         return if (s.disabled != 0) 0 else @floor(s.population * s.participation);
     }
     fn educate(s: *Site) void {
@@ -75,7 +75,7 @@ const Site = extern struct {
             j.* = hired;
         }
     }
-    fn resize(s: *Site, force: f64, assignments: []f64) void {
+    pub fn resize(s: *Site, force: f64, assignments: []f64) void {
         if (force == s.force) return;
         if (force < s.force) {
             const ratio = force / s.force;
@@ -114,22 +114,27 @@ const Site = extern struct {
         s.educate();
         return .{ .scientists = scientists, .engineers = engineers, .skilled = skilled };
     }
+    // Newly founded schools start with the incoming roster. A school first
+    // recognized at market opening uses the local qualification estimates.
+    pub fn initialize(s: *Site, force: f64, incoming: bool) void {
+        const city = s.city != 0;
+        s.academy = 1;
+        s.force = force;
+        s.seats = @floor(force * (if (city) @as(f64, 0.014) else 0.009));
+        s.uptime = if (s.energy != 0) 1 else 0;
+        s.skilled = if (incoming) 0 else @floor(force * (if (city) @as(f64, 0.24) else 0.29));
+        s.engineers = if (incoming) 0 else @floor(force * (if (city) @as(f64, 0.06) else 0.15));
+        s.scientists = if (incoming) 0 else @floor(force * (if (city) @as(f64, 0.017) else 0.026));
+        s.faculty = if (incoming) 0 else @round(s.seats * 0.35);
+        s.researchers = if (incoming) 0 else s.seats - s.faculty;
+        s.power = s.researchers * s.uptime;
+        if (!incoming) s.educate();
+    }
     fn land(s: *Site, crew: Manifest, jobs: []f64) bool {
         const force = s.workforce();
         if (s.academy == 0) {
             if (force == 0) return false;
-            // A new school keeps its initial seats and uptime. All qualifications
-            // come from the incoming roster, never the generic opening distribution.
-            s.academy = 1;
-            s.force = force;
-            s.seats = @floor(force * (if (s.city != 0) @as(f64, 0.014) else 0.009));
-            s.uptime = if (s.energy != 0) 1 else 0;
-            s.skilled = 0;
-            s.engineers = 0;
-            s.scientists = 0;
-            s.researchers = 0;
-            s.faculty = 0;
-            s.power = 0;
+            s.initialize(force, true);
         }
         s.resize(force, jobs);
         var room = @max(0, s.force - s.scientists - s.engineers - s.skilled);
@@ -176,13 +181,17 @@ pub const Book = struct {
         }
     }
 };
-pub fn parse(data: []f64, n: usize) ?Book {
+pub const Roster = struct {
+    words: usize,
+    sites: []Site,
+    jobs: []f64,
+    owners: usize,
+};
+pub fn roster(data: []f64, n: usize) ?Roster {
     if (data.len < 4 or n > (data.len - 4) / width) return null;
     const start = 4 + n * width;
     const jobs = count(data[1], data.len - start) orelse return null;
-    const room = data.len - start - jobs;
     const owners = count(data[0], n) orelse return null;
-    if (owners > 0 and owners > room / owners) return null;
     const sites: []Site = @ptrCast(data[4..start]);
     for (sites) |*s| {
         if (count(s.owner, if (owners == 0) 0 else owners - 1) == null) return null;
@@ -191,12 +200,18 @@ pub fn parse(data: []f64, n: usize) ?Book {
         s.changed = 0;
         s.participation = s.labor();
     }
+    return .{ .words = start + jobs, .sites = sites, .jobs = data[start..][0..jobs], .owners = owners };
+}
+pub fn parse(data: []f64, n: usize) ?Book {
+    const r = roster(data, n) orelse return null;
+    const owners = r.owners;
+    if (owners > 0 and owners > (data.len - r.words) / owners) return null;
     data[2] = 0;
     data[3] += 720;
-    const end = start + jobs + owners * owners;
-    const order = data[start + jobs .. end];
+    const end = r.words + owners * owners;
+    const order = data[r.words..end];
     @memset(order, 0);
-    return .{ .words = end, .sites = sites, .jobs = data[start..][0..jobs], .owners = owners, .order = order, .sequence = &data[2] };
+    return .{ .words = end, .sites = r.sites, .jobs = r.jobs, .owners = owners, .order = order, .sequence = &data[2] };
 }
 
 test "round trip carries a new academy and specialists through the same roster" {

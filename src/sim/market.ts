@@ -1,3 +1,7 @@
+import { academyFunding } from './academyFunding'
+import { fundAcademies } from './labs'
+import { products } from './products'
+import { numericRow } from './numericRows'
 import { engine } from '../wasm/engine'
 import { planOffice, officeInputs, postOffices } from './merchantOffice'
 import { settleSlot, type Ticket } from './freightSlots'
@@ -150,7 +154,10 @@ function price(m: Market, id: string, previous?: Market) {
 // Post a single clearing price per body every 30 days. Each base contributes
 // its reserve target and its projected operating shortfall or surplus.
 export function updateMarkets(w: World, offices = false): void {
-  if (engine?.world) return openMarkets(w, offices)
+  if (engine?.world) {
+    openMarkets(w, offices)
+    return
+  }
   const markets: Record<string, Market> = {}
   for (const b of baseIndex(w).all) {
     if (b.status === 'abandoned') continue
@@ -336,7 +343,13 @@ export function freightExpenses(
   return { fuel, depreciation, operations, wages, insurance }
 }
 
-function openMarkets(w: World, offices: boolean) {
+export function openProductionMonth(w: World, offices = true) {
+  if (engine?.world) return { prices: openMarkets(w, offices, true) }
+  updateMarkets(w, offices)
+  fundAcademies(w)
+  return { prices: undefined }
+}
+function openMarkets(w: World, offices: boolean, production = false) {
   const all = baseIndex(w).all,
     sites = all.filter((b) => b.status !== 'abandoned')
   const clerks = offices ? all.filter((b) => b.office) : []
@@ -349,10 +362,19 @@ function openMarkets(w: World, offices: boolean) {
     m.demandValue ??= empty()
   }
   const officeStart = 2 + ids.size * 55 + sites.length * 54
-  const data = engine!.world!.ledger(
-    99,
-    officeStart + clerks.length * 10,
-    (row) => {
+  const live = engine!.world!
+  const total = officeStart + clerks.length * 10
+  const offset = production ? 7 : 0
+  // Closing an office can dismiss specialists before academy resizing.
+  const defer =
+    production && clerks.some((b) => !!b.businesses?.商社?.specialists)
+  const academy = production && !defer ? academyFunding(w) : undefined
+  const prices = offset + total + (academy?.words ?? 0)
+  const ledger = live.ledger(
+    production ? 241 : 99,
+    prices + (production ? sites.length * 30 : 0),
+    (buffer) => {
+      const row = buffer.subarray(offset, offset + total)
       row[0] = ids.size
       row[1] = sites.length
       let k = 2
@@ -395,8 +417,32 @@ function openMarkets(w: World, offices: boolean) {
         }
       }
       officeInputs(clerks, row.subarray(k))
+      if (!production) return
+      buffer[0] = total
+      buffer[1] = academy?.words ?? 0
+      for (let i = 0; i < 5; i++) buffer[2 + i] = products[i].price
+      academy?.write(buffer, offset + total)
+      let j = prices
+      for (const b of sites) {
+        const p = b.plant
+        if (!p) {
+          buffer.fill(0, j, j + 30)
+          j += 30
+          continue
+        }
+        for (let i = 0; i < 5; i++) {
+          const d = p.deliveries?.[i]
+          buffer[j++] = p.lastBasicCost?.[i] || 0
+          buffer[j++] = p.price[i]
+          buffer[j++] = p.freight?.[i] ?? 0
+          buffer[j++] = d?.share ?? 0
+          buffer[j++] = d?.net ?? 0
+          buffer[j++] = Number(!!d)
+        }
+      }
     },
   )
+  const data = ledger.subarray(offset, offset + total)
   let k = 2
   for (const [id] of ids) {
     const m = markets[id]
@@ -414,4 +460,34 @@ function openMarkets(w: World, offices: boolean) {
   }
   w.markets = markets
   postOffices(clerks, w.day, data.subarray(officeStart))
+  if (!production) return
+  // Funding and housing updates between these phases can reuse the scratch
+  // ledger. Hold the compact result until the plants have been initialized.
+  const results = ledger.slice(prices)
+  if (academy) academy.read(ledger, offset + total)
+  else {
+    const next = academyFunding(w)
+    const out = live.ledger(244, next.words, (row) => next.write(row, 0))
+    next.read(out, 0)
+  }
+  const missing = sites.filter((b) => !b.plant)
+  return () => {
+    let j = 0
+    for (const b of sites) {
+      if (missing.includes(b)) {
+        j += 30
+        continue
+      }
+      const p = b.plant!
+      const freight = (p.freight ??= numericRow(products.length))
+      for (let i = 0; i < 5; i++) {
+        p.stock[i] = results[j]
+        p.target[i] = results[j + 1]
+        p.price[i] = results[j + 2]
+        freight[i] = results[j + 3]
+        j += 6
+      }
+    }
+    return missing
+  }
 }
