@@ -1632,6 +1632,7 @@ export function projectCredit(
   f: Faction,
   name: string,
   opening: boolean,
+  quotedLimit?: number,
 ) {
   const bank = f.bank
   if (!bank || bank.crisis || b.unmanned || b.blockade) return 0
@@ -1648,7 +1649,7 @@ export function projectCredit(
     if (l.bridge || l.missed) return 0
     outstanding += l.balance
   }
-  return Math.max(0, firmLimit(f) * (1 - bank.stress) - outstanding)
+  return Math.max(0, (quotedLimit ?? firmLimit(f) * (1 - bank.stress)) - outstanding)
 }
 const ownPit = (b: Base, name: string) => (l: Loan) =>
   !!l.pit && l.base === b.id && l.name === name

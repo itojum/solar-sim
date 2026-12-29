@@ -22,6 +22,7 @@ export function productionFinance(
     if (dst) links.push(src.reserves, dst.reserves, src.advanced, dst.advanced)
   }
   run(live, 245, cargo, suppliers, costs, links)
+  return cargo.limits
 }
 
 export function closeProductionFinance(

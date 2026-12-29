@@ -654,6 +654,7 @@ function produce(w: World, cycle: number, rehearsal: boolean, opening?: Opening)
     if (reviews ? reviews.has(b) : reviewNow(b, w.day, cycle)) recruit(b, automation, w.companies)
     else renewShifts(b, automation, w.companies)
   }
+  let equipmentLimits: Map<Base, number> | undefined
   if (districts && engine?.world) {
     // Recruitment is local. Keep advances and production in their original
     // order, after all shared workplaces have posted this month's payroll.
@@ -663,7 +664,7 @@ function produce(w: World, cycle: number, rehearsal: boolean, opening?: Opening)
     for (const [i, sites] of areas.entries())
       for (const b of sites) prepareJobs(b, owners[i], reviews)
     payWorkplaces(engine.world, w, areas)
-    productionFinance(engine.world, w, sitesInOrder)
+    equipmentLimits = productionFinance(engine.world, w, sitesInOrder)
   }
   // Training and payroll can grow Wasm memory. Bind production views only
   // after the variable-length preparation ledgers have released their data.
@@ -715,6 +716,7 @@ function produce(w: World, cycle: number, rehearsal: boolean, opening?: Opening)
       d,
       extra,
       monthly ? batches.length : undefined,
+      equipmentLimits?.get(sites[sites.length - 1]),
     )
     if (prepared) batches.push(prepared)
     else finishArea(sites, market, d)
