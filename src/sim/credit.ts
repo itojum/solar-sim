@@ -1409,32 +1409,6 @@ export function purchaseRoom(f: Faction, b: Base, importing = false) {
   return purchaseLimit(f, b, bank, merchantLoan(bank, b.id), importing)
 }
 
-function purchaseTerms(
-  f: Faction,
-  b: Base,
-  bank: Bank,
-  old: Loan | undefined,
-  importing: boolean,
-) {
-  const credit = b.merchantCredit
-  return [
-    bank.cash,
-    bank.deposits,
-    idleFunds(f),
-    bank.equity,
-    bank.loans,
-    bank.stress,
-    0,
-    old?.balance ?? 0,
-    old?.merchant ?? 0,
-    +(importing && !!b.office?.last),
-    b.office?.last?.sales ?? 0,
-    old?.imports?.reduce((v, d) => v + d.amount, 0) ?? 0,
-    +!!bank.crisis,
-    +(credit?.owner === b.ownerId),
-    credit?.repaid ?? 0,
-  ]
-}
 function purchaseLimit(
   f: Faction,
   b: Base,
@@ -1500,50 +1474,23 @@ export function financePurchase(
   return postPurchase(bank, b, old, amount, importDue)
 }
 
-// Only ordinary ground purchases can settle without a counterparty callback.
-// Verify the exact funding inputs again: another lot, even at another port,
-// can have consumed the same bank balance or pension fund.
-export function groundTerms(f: Faction, b: Base) {
-  const bank = f.bank
-  if (!bank || b.blockade) return
-  const old = merchantLoan(bank, b.id)
-  if (old?.missed || old?.imports?.[0]?.late) return
-  const terms = purchaseTerms(f, b, bank, old, true)
-  terms.push(bank.funding ?? 0, old?.principal ?? 0)
-  return terms
-}
-export function currentGroundTerms(f: Faction, b: Base, row: Float64Array) {
-  const terms = groundTerms(f, b)
-  if (!terms) return false
-  for (let k = 0; k < terms.length; k++)
-    if (row[1 + k] !== terms[k]) return false
-  return true
-}
-export function drawGroundPurchase(f: Faction, b: Base, row: Float64Array) {
-  const bank = f.bank!
-  const old = merchantLoan(bank, b.id)
-  const reserved = row.subarray(22, 30)
-  applyFunding(f, reserved)
-  postPurchase(bank, b, old, row[20], row[21], reserved)
-}
 function postPurchase(
   bank: Bank,
   b: Base,
   old: Loan | undefined,
   amount: number,
   importDue?: number,
-  reserved?: Float64Array,
 ) {
   const loan: Loan = old ?? {
     ...contract(b, bank, '港の商社', amount),
     merchant: 0,
   }
   if (old) {
-    loan.balance = reserved ? reserved[5] : loan.balance + amount
-    loan.principal = reserved ? reserved[6] : loan.principal + amount
+    loan.balance += amount
+    loan.principal += amount
   } else bank.book.push(loan)
   if (importDue === undefined)
-    loan.merchant = reserved ? reserved[7] : loan.merchant! + amount
+    loan.merchant! += amount
   else {
     const draws = (loan.imports ??= [])
     const draw = draws.find((d) => d.due === importDue)

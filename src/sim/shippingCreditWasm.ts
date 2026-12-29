@@ -87,6 +87,26 @@ export function purchaseInput(
   return rows
 }
 
+// Ground sales and shipping both retain the full list of import maturities.
+// Never substitute an equal principal total for an unchanged repayment book.
+export const portWords = 52
+export type GroundFunding = {
+  opening: number[]
+  reservation?: Float64Array
+}
+export function groundInput(w: World, b: Base) {
+  const f = w.factions[b.ownerId]
+  const old = f.bank && merchantLoan(f.bank, b.id)
+  // Ground eligibility has already excluded legacy and overdue invoices.
+  return purchaseInput(f, b, old, 0, 0, 0, w.day)
+}
+export function currentGroundTerms(w: World, b: Base, opening: number[]) {
+  const live = groundInput(w, b)
+  return (
+    live.length === opening.length && live.every((x, i) => x === opening[i])
+  )
+}
+
 const cache = new WeakMap<
   Base,
   { live: Live; args: number[]; result: Float64Array }

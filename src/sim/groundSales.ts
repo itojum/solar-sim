@@ -12,13 +12,17 @@ import { pantry } from './spoilage'
 import { stock } from './portQuotes'
 import { products } from './products'
 import { resources } from './core'
-import { groundTerms, currentGroundTerms } from './credit'
-import { available, reopeningRoom } from './importFunds'
+import {
+  groundInput,
+  currentGroundTerms,
+  portWords,
+  type GroundFunding,
+} from './shippingCreditWasm'
+import { reopeningRoom } from './importFunds'
 import { appendOffer, readOffer } from './externalCredit'
 import type { World } from './types'
 
-const fundingWidth = 30,
-  columns = 41,
+const columns = 41,
   width = 16,
   stride = columns + 10
 export class GroundSales {
@@ -32,17 +36,21 @@ export class GroundSales {
   private offset = 0
   private posts: number[] = []
   private funds: number[] = []
+  private banks = new Map<string, number>()
   private offers: number[] = []
   private offerOffsets: number[] = []
-  private quoted = new Float64Array(0)
+  private quoted: ReturnType<typeof readOffer>[] = []
   private retryFunds: number[] = []
   private retryOffers: number[] = []
   private creditOffsets: number[] = []
-  private funding = new Float64Array(0)
+  private funding: GroundFunding[] = []
+  private openings = new Map<Request['depot'], number[]>()
+  private retryOpening?: number[]
   private positions: number[] = []
   private postStart = 0
   private versions = new Map<Supply, number>()
   private replacement: number[] = []
+  private retryOutput = new Float64Array(0)
   commit(supply: Supply, transfer: GroundTransfer) {
     // Never consume a speculative next owner account after a declined sale.
     // An exceptional payment used an independent snapshot.
@@ -93,12 +101,19 @@ export class GroundSales {
     const upper = Math.min(supply.left, order.left) * q.unit
     const initial = credit === this.funds
     if (!buyer.closed && buyer.eligible && !((to.merchants ?? 0) > upper)) {
-      const terms = groundTerms(this.w.factions[to.ownerId], to)
-      if (initial) this.creditOffsets[index] = credit.length
-      credit.push(index)
-      if (terms) credit.push(...terms)
-      else credit.push(0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
-      credit.push(available(to), 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
+      let opening = initial ? this.openings.get(buyer) : undefined
+      if (!opening) {
+        opening = groundInput(this.w, to)
+        if (initial) this.openings.set(buyer, opening)
+      }
+      if (initial) {
+        this.creditOffsets[index] = credit.length
+        this.funding[index] = { opening }
+      } else this.retryOpening = opening
+      const previous = initial ? this.banks.get(to.ownerId) : undefined
+      if (initial) this.banks.set(to.ownerId, credit.length)
+      credit.push(index, previous ?? -1, 0, 0, 0, 0)
+      for (const word of opening) credit.push(word)
       if (
         q.days <= 30 &&
         !order.resale &&
@@ -172,6 +187,9 @@ export class GroundSales {
     _settlement: number,
   ) {
     this.plans.clear()
+    this.banks.clear()
+    this.openings.clear()
+    this.funding.length = this.quoted.length = 0
     this.offerOffsets.length =
       this.offers.length =
       this.funds.length =
@@ -285,7 +303,7 @@ export class GroundSales {
           buffer.set(this.offers, 1)
         }
         const all = buffer.subarray(prefix)
-        all[0] = this.funds.length / fundingWidth
+        all[0] = this.funds.length
         all.set(this.funds, 1)
         const data = all.subarray(1 + this.funds.length)
         data[0] = start + this.postStart - 1
@@ -295,12 +313,35 @@ export class GroundSales {
         data.set(this.posts, start + this.postStart)
       },
     )
-    if (this.quoted.length < this.offers.length)
-      this.quoted = new Float64Array(2 * this.offers.length)
-    if (prefix) this.quoted.set(plan.subarray(1, prefix))
-    if (this.funding.length < this.funds.length)
-      this.funding = new Float64Array(2 * this.funds.length)
-    this.funding.set(plan.subarray(prefix + 1, prefix + 1 + this.funds.length))
+    // The next invoice can reuse Wasm memory. Only successful reservations
+    // need a private copy; unused offers and repayment histories stay put.
+    for (let j = 0; j < n; j++) {
+      const at = this.creditOffsets[j]
+      if (at !== undefined) {
+        const port = prefix + 7 + at
+        const prev = this.funds[at + 1]
+        if (prev >= 0) {
+          const k = prefix + 3 + prev
+          const original = this.funding[j].opening
+          if (
+            original[0] !== plan[k] ||
+            original[4] !== plan[k + 1] ||
+            original[15] !== plan[k + 2] ||
+            original[17] !== plan[k + 3]
+          ) {
+            const expected = (this.funding[j].opening = original.slice())
+            expected[0] = plan[k]
+            expected[4] = plan[k + 1]
+            expected[15] = plan[k + 2]
+            expected[17] = plan[k + 3]
+          }
+        }
+        if (plan[port + 37])
+          this.funding[j].reservation = plan.slice(port, port + portWords)
+      }
+      const external = this.offerOffsets[j]
+      if (external !== undefined) this.quoted[j] = readOffer(plan, external + 3)
+    }
     const skip = prefix + 1 + this.funds.length + start
     const words = plan.length - skip
     if (this.outputs.length < words) this.outputs = new Float64Array(2 * words)
@@ -319,7 +360,7 @@ export class GroundSales {
     manual: boolean,
     contract: boolean,
     limit: number,
-    funding?: Float64Array,
+    funding?: GroundFunding,
   ) {
     const x = this.outputs,
       seller = supply.depot,
@@ -359,8 +400,7 @@ export class GroundSales {
       funding &&
       // Earlier linked invoices may already have spent this opening cash.
       this.inputs[pos - this.offset + 3] === x[pos + 3] &&
-      funding[18] === available(to) &&
-      currentGroundTerms(this.w.factions[to.ownerId], to, funding)
+      currentGroundTerms(this.w, to, funding.opening)
     )
       return x[pos + 39] > threshold
     return false
@@ -378,6 +418,7 @@ export class GroundSales {
     const data = this.row
     data.length = 0
     this.retryFunds.length = this.retryOffers.length = 0
+    this.retryOpening = undefined
     let j = this.plans.get(q)
     if (j !== undefined) {
       // Only advance within a quote. A newly priced manual remainder
@@ -390,11 +431,7 @@ export class GroundSales {
       if (j < this.requests.length) {
         this.plans.set(q, j + 1)
         const pos = this.offset + j * stride
-        const offset = this.creditOffsets[j]
-        const funding =
-          offset === undefined
-            ? undefined
-            : this.funding.subarray(offset, offset + fundingWidth)
+        const funding = this.funding[j]
         let valid = this.unchanged(
           pos,
           i,
@@ -413,14 +450,13 @@ export class GroundSales {
           // maturity book. An unchanged binding limit can reuse the original
           // quote without a separate trip for credit or a bank reservation.
           valid =
-            data
-              .slice(0, columns - 2)
-              .every((v, k) => v === this.outputs[pos + k]) &&
+            data.every(
+              (v, k) => k >= columns - 2 || v === this.outputs[pos + k],
+            ) &&
             (funding
-              ? this.retryFunds.length === fundingWidth &&
-                this.retryFunds
-                  .slice(1, 19)
-                  .every((v, k) => v === funding[k + 1])
+              ? this.inputs[pos - this.offset + 3] === this.outputs[pos + 3] &&
+                this.retryFunds.length === 6 + funding.opening.length &&
+                funding.opening.every((v, k) => this.retryFunds[k + 6] === v)
               : !this.retryFunds.length) &&
             (external !== undefined
               ? this.retryOffers.length > 0 &&
@@ -447,10 +483,7 @@ export class GroundSales {
             return {
               result,
               funding,
-              offer:
-                result[15] && external !== undefined
-                  ? readOffer(this.quoted, external + 2)
-                  : undefined,
+              offer: result[15] ? this.quoted[j] : undefined,
               transfer: new GroundTransfer(this.outputs.subarray(at)),
             }
         }
@@ -480,13 +513,15 @@ export class GroundSales {
       offers = this.retryOffers
     const prefix = offers.length ? 1 + offers.length : 0
     const offset = prefix + 1 + funds.length
-    const updated = engine!
-      .world!.ledger(158, offset + start + post.length, (all) => {
+    const updated = engine!.world!.ledger(
+      158,
+      offset + start + post.length,
+      (all) => {
         if (prefix) {
           all[0] = -offers.length
           all.set(offers, 1)
         }
-        all[prefix] = funds.length / fundingWidth
+        all[prefix] = funds.length
         all.set(funds, prefix + 1)
         const values = all.subarray(offset)
         values[0] = start - 1
@@ -494,14 +529,32 @@ export class GroundSales {
         values[2] = 0
         values.set(data, 3 + width)
         values.set(post, start)
-      })
-      .slice()
-    const result = updated.subarray(offset + 3, offset + 3 + width)
+      },
+    )
+    // A replacement is consumed synchronously before the next quote. Retain
+    // only its invoice, accepted purchase and transfer across later ledgers.
+    const invoice = updated.subarray(offset + 3, offset + 3 + width)
+    const accepted = invoice[0] === 1
+    const reserved = this.retryOpening && updated[prefix + 7 + 37]
+    const posting = width + (reserved ? portWords : 0)
+    const words = posting + (accepted ? post.length : 0)
+    if (this.retryOutput.length < words)
+      this.retryOutput = new Float64Array(2 * words)
+    const saved = this.retryOutput
+    saved.set(invoice)
+    if (reserved)
+      saved.set(updated.subarray(prefix + 7, prefix + 7 + portWords), width)
+    if (accepted) saved.set(updated.subarray(offset + start), posting)
     return {
-      result,
-      funding: funds.length ? updated.subarray(prefix + 1, offset) : undefined,
-      offer: result[15] && prefix ? readOffer(updated, 3) : undefined,
-      transfer: new GroundTransfer(updated.subarray(offset + start)),
+      result: saved.subarray(0, width),
+      funding: reserved
+        ? {
+            opening: this.retryOpening!,
+            reservation: saved.subarray(width, posting),
+          }
+        : undefined,
+      offer: invoice[15] && prefix ? readOffer(updated, 3) : undefined,
+      transfer: new GroundTransfer(saved.subarray(posting, words)),
     }
   }
 }

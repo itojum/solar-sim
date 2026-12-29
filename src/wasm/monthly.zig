@@ -135,12 +135,18 @@ export fn closeLedger(kind: usize, start: usize, words: usize) bool {
         235 => @import("policyMonth.zig").review(input),
         236 => @import("policyMonth.zig").calendar(input),
         237 => @import("policyMonth.zig").safeguards(input),
+        238 => @import("groundQuotes.zig").quotes(input),
+        239 => @import("sourceRisk.zig").risk(input),
+        240 => @import("groundPool.zig").pool(input),
         else => false,
     };
 }
 
 // Native tests skip the wasm32 pointer entry point. Import its ledgers explicitly.
 test {
+    _ = @import("groundPool.zig");
+    _ = @import("sourceRisk.zig");
+    _ = @import("groundQuotes.zig");
     _ = @import("generationMonth.zig");
     _ = @import("policyMonth.zig");
     _ = @import("stationMonth.zig");

@@ -1,11 +1,12 @@
 import { engine } from '../wasm/engine'
-import { quote, reservePurchase } from './shippingCreditWasm'
 import {
+  quote,
+  reservePurchase,
+  commitPurchase,
   currentGroundTerms,
-  drawGroundPurchase,
-  financePurchase,
-  purchaseRoom,
-} from './credit'
+  type GroundFunding,
+} from './shippingCreditWasm'
+import { merchantLoan, financePurchase, purchaseRoom } from './credit'
 import { START_DAY } from './core'
 import type { Base, World } from './types'
 
@@ -172,14 +173,18 @@ export function fundGroundImport(
   b: Base,
   amount: number,
   arrival: number,
-  row?: Float64Array,
+  funding?: GroundFunding,
 ) {
-  const f = w.factions[b.ownerId]
-  if (!row?.[26] || row[18] !== available(b) || !currentGroundTerms(f, b, row))
+  const row = funding?.reservation
+  if (
+    !row?.[37] ||
+    row[30] !== amount ||
+    row[31] !== arrival ||
+    !currentGroundTerms(w, b, funding!.opening)
+  )
     return fundImport(w, b, amount, arrival)
   if (!canImport(w, b)) return false
-  if (row[20] > 0) drawGroundPurchase(f, b, row)
-  if (row[19]) b.businesses!.商社.reserves -= row[19]
-  b.merchants = amount
-  return true
+  const f = w.factions[b.ownerId],
+    old = f.bank && merchantLoan(f.bank, b.id)
+  return commitPurchase(f, b, old, row)
 }

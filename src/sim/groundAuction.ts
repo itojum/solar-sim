@@ -32,31 +32,9 @@ export class GroundAuction {
     for (let i = 0; i < rows.length; i++) rows[i] = ranked[i]
   }
 
-  sellers(rows: Supply[]) {
-    const ranked = sorted(rows, (s) => [s.ask, 0, 0, 0])
-    for (let i = 0; i < rows.length; i++) rows[i] = ranked[i]
-  }
 
-  // Order ranges can have gaps after competing flight bookings. Flatten
-  // only the live ladders and scatter back to their original ranges.
-  costs(orders: Request[], quotes: Quote[]) {
-    const positions: number[] = []
-    const groups = new Map<Request, number>()
-    for (const o of orders) {
-      if (o.end - o.start < 2) continue
-      groups.set(o, o.start)
-      for (let i = o.start; i < o.end; i++) positions.push(i)
-    }
-    const ranked = sorted(
-      positions.map((i) => quotes[i]),
-      (q) => [
-        groups.get(q.order)!,
-        q.assessed,
-        q.days,
-        this.ids.get(q.supply.depot.b.id)!,
-      ],
-    )
-    for (let i = 0; i < positions.length; i++) quotes[positions[i]] = ranked[i]
+  sellerId(supply: Supply) {
+    return this.ids.get(supply.depot.b.id)!
   }
 
   // Keep IDs on the host. Risk is a read-only lookup against the common

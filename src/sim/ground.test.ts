@@ -767,7 +767,7 @@ it('clears real ground lots in Wasm with the same quotes, bookings and arrival b
   try {
     const result = run(structuredClone(w))
     expect(e.world!.counts[64]).toBe(0) // Bid ranking is part of round 62.
-    for (const rule of [22, 62, 158]) expect(e.world!.counts[rule]).toBeGreaterThan(0)
+    for (const rule of [238, 62, 158]) expect(e.world!.counts[rule]).toBeGreaterThan(0)
     expect(result).toEqual(expected)
   } finally {
     setEngine(undefined)
@@ -788,14 +788,16 @@ it('prices two contracts together and consumes the shared seller in order', asyn
   const e = testEngine()
   setEngine(e)
   onTestFinished(() => setEngine(undefined))
-  // The input array is reused as soon as run returns.
-  const run = e.world!.run
+  // Inspect the two fixed prices before the in-place ledger compacts them.
+  const ledger = e.world!.ledger
   let paired = false
-  const calls = vi.spyOn(e.world!, 'run').mockImplementation((kind, rows, n) => {
-    if (kind === 22 && rows.length === 16 && rows[7] > 0 && rows[15] > 0)
-      paired = true
-    return run(kind, rows, n)
-  })
+  const calls = vi.spyOn(e.world!, 'ledger').mockImplementation((kind, n, write) =>
+    ledger(kind, n, (rows) => {
+      write(rows)
+      if (kind === 238 && n === 23 && rows[0] === 1 && rows[8] > 0 && rows[19] > 0)
+        paired = true
+    }),
+  )
   onTestFinished(() => calls.mockRestore())
   clear(w)
   expect(paired).toBe(true)

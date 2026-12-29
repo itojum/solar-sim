@@ -224,25 +224,31 @@ it('limits repeated import draws against the last settled sales', () => {
   expect(fundImport(w, b, 6)).toBe(false)
 })
 
-it('revalidates a ground invoice after a shared bank draw and pays earliest imports first', async ({ onTestFinished }) => {
+it('revalidates a ground invoice after a shared bank draw and pays earliest imports first', async ({
+  onTestFinished,
+}) => {
   const { testEngine } = await import('../test/wasm')
   const { setEngine } = await import('../wasm/engine')
-  const { groundTerms } = await import('./credit')
+  const { groundInput } = await import('./shippingCreditWasm')
   const { fundGroundImport } = await import('./importFunds')
   const initial = coldWorld(0)
   const f = initial.factions[initial.bases.b0.ownerId]
-  const bank = f.bank = openBank()
+  const bank = (f.bank = openBank())
   f.budget = undefined
   bank.equity = bank.cash = 200
   const run = (w: typeof initial) => {
-    const a = w.bases.b0, b = w.bases.b19
+    const a = w.bases.b0,
+      b = w.bases.b19
     const owner = w.factions[a.ownerId]
     a.merchants = b.merchants = 0
     a.businesses = {}
     expect(importRoom(w, a)).toBe(50)
-    const planned = new Float64Array(30)
-    planned.set(groundTerms(owner, a)!, 1)
-    planned[26] = 1
+    const opening = groundInput(w, a)
+    const reservation = new Float64Array(opening)
+    reservation[30] = 20
+    reservation[31] = w.day + 100
+    reservation[37] = 1
+    const planned = { opening, reservation }
     expect(financePurchase(owner, b, 40)).toBe(true)
     expect(fundGroundImport(w, a, 20, w.day + 100, planned)).toBe(true)
     a.merchants = 0
@@ -260,4 +266,57 @@ it('revalidates a ground invoice after a shared bank draw and pays earliest impo
   expect(e.world!.counts[221]).toBe(3)
   expect(e.world!.counts[224]).toBe(1)
   expect(e.world!.counts[42]).toBe(0)
+})
+
+it('checks maturity changes even when the total is unchanged and reuses a matching draw', async ({
+  onTestFinished,
+}) => {
+  const { testEngine } = await import('../test/wasm')
+  const { setEngine } = await import('../wasm/engine')
+  const { groundInput } = await import('./shippingCreditWasm')
+  const { fundGroundImport } = await import('./importFunds')
+  const w = coldWorld(0)
+  const b = w.bases.b0
+  const f = w.factions[b.ownerId]
+  f.budget = undefined
+  const bank = (f.bank = openBank())
+  bank.equity = bank.cash = 1000
+  b.merchants = 0
+  b.businesses = {}
+  const arrival = w.day + 20
+  expect(fundImport(w, b, 30, arrival)).toBe(true)
+  b.merchants = 0
+  const first = bank.book[0].imports![0]
+  const e = testEngine()
+  setEngine(e)
+  onTestFinished(() => setEngine(undefined))
+  function plan() {
+    const opening = groundInput(w, b)
+    const reservation = e
+      .world!.ledger(221, opening.length, (d) => {
+        d.set(opening)
+        d[30] = 11
+        d[31] = arrival
+      })
+      .slice()
+    return { opening, reservation }
+  }
+  const stale = plan()
+  const due = first.due
+  first.due += 90
+  expect(fundGroundImport(w, b, 11, arrival, stale)).toBe(true)
+  expect(bank.book[0].imports).toEqual([
+    { due, amount: 11 },
+    { due: due + 90, amount: 30 },
+  ])
+  expect(e.world!.counts[221]).toBe(2)
+  b.merchants = 0
+  const matching = plan()
+  expect(fundGroundImport(w, b, 11, arrival, matching)).toBe(true)
+  expect(e.world!.counts[221]).toBe(3)
+  expect(bank.book[0].imports).toEqual([
+    { due, amount: 22 },
+    { due: due + 90, amount: 30 },
+  ])
+  expect(bank.loans).toBe(52)
 })

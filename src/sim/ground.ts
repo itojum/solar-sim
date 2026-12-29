@@ -1,3 +1,4 @@
+import { poolLots } from './groundPool'
 import type { GroundTransfer } from './groundTransfers'
 import { GroundAuction } from './groundAuction'
 import { GroundSales } from './groundSales'
@@ -298,13 +299,13 @@ function manualReceipt(d: Depot, i: number) {
     (i === 0 || i === 2 || i === 3 || i === 4 || i === 20 || i === 31 || i === 33)
 }
 
-// Keep the identity of each lot outside the numerical comparison. The
-// order of accepted rows is the original order, including across blocks.
+// One surface and item at a time. Each input keeps its lot identity on the
+// host. Zig returns indices and prices in the final order of consideration.
+const candidateWidth = 11
+const offerWidth = 8
 class QuoteBook {
-  private inputs: number[] = []
-  private pairs: Quote[] = []
+  private pairs: (Quote & { retained: number })[] = []
   private size = 0
-  private accepted = 0
 
   add(
     supply: Supply,
@@ -314,80 +315,67 @@ class QuoteBook {
     grade: number,
     retained: number,
     duty: number,
-    quotes: Quote[],
     terms?: Agreement,
   ) {
     const k = this.size++
-    const q: Quote = (this.pairs[k] ??= {
-      supply,
-      order,
-      days,
-      freight,
-      duty,
-      price: 0,
-      unit: 0,
-      assessed: 0,
-      landed: 0,
-      net: 0,
+    const q = (this.pairs[k] ??= {
+      supply, order, days, freight, duty, retained, grade, agreement: terms,
+      price: 0, unit: 0, assessed: 0, landed: 0, net: 0,
     })
     q.grade = grade
+    q.retained = retained
     q.agreement = terms
     q.supply = supply
     q.order = order
     q.days = days
     q.freight = freight
     q.duty = duty
-    this.inputs.push(
-      supply.ask,
-      order.bid,
-      freight,
-      grade,
-      retained,
-      duty,
-      supply.preference,
-      terms && !terms.reprice ? terms.unitPrice : -1,
-    )
-    if (this.size === 512) this.flush(quotes)
   }
 
-  private flush(quotes: Quote[]) {
-    if (!this.size) return
-    const out = wasm!.world!.run(22, this.inputs, 5 * this.size)
-    for (let k = 0; k < this.size; k++) {
-      const pos = k * 5
-      const q = this.pairs[k]
-      // An earlier delivery can change the grade of a rejected contract.
-      // Retain those rows, in order, until the actual receipt is known.
-      if (!out[pos] && !q.agreement) continue
-      q.price = out[pos]
-      q.unit = out[pos + 1]
-      q.landed = out[pos + 2]
-      q.assessed = out[pos + 3]
-      q.net = out[pos + 4]
-      const old = quotes[this.accepted]
-      if (old) Object.assign(old, q)
-      else quotes.push({ ...q })
-      this.accepted++
+  take(quotes: Quote[], auction?: GroundAuction) {
+    if (!this.size) return 0
+    const out = wasm!.world!.ledger(238, 1 + candidateWidth * this.size, (rows) => {
+      // Contracts keep their precedence even if the first price is rejected.
+      rows[0] = auction ? 0 : 1
+      let i = 1
+      for (let k = 0; k < this.size; k++) {
+        const q = this.pairs[k], a = q.agreement
+        rows[i++] = q.supply.ask
+        rows[i++] = q.order.bid
+        rows[i++] = q.freight
+        rows[i++] = q.grade!
+        rows[i++] = q.retained
+        rows[i++] = q.duty
+        rows[i++] = q.supply.preference
+        rows[i++] = a && !a.reprice ? a.unitPrice : -1
+        rows[i++] = +(k === 0 || q.order !== this.pairs[k - 1].order)
+        rows[i++] = q.days
+        rows[i++] = auction ? auction.sellerId(q.supply) : 0
+      }
+    })
+    this.size = 0
+    const count = out[0]
+    for (let k = 0; k < count; k++) {
+      const i = 1 + k * offerWidth
+      const q = this.pairs[out[i]]
+      q.price = out[i + 1]
+      q.unit = out[i + 2]
+      q.landed = out[i + 3]
+      q.assessed = out[i + 4]
+      q.net = out[i + 5]
+      quotes[k] = q
     }
-    this.inputs.length = this.size = 0
-  }
-
-  take(quotes: Quote[]) {
-    this.flush(quotes)
-    const count = this.accepted
-    this.accepted = 0
     return count
   }
 
-  finish(orders: Request[], quotes: Quote[]) {
-    this.flush(quotes)
+  finish(orders: Request[], quotes: Quote[], auction: GroundAuction) {
+    const count = this.take(quotes, auction)
     let cursor = 0
     for (const order of orders) {
       order.start = cursor
-      while (cursor < this.accepted && quotes[cursor].order === order) cursor++
+      while (cursor < count && quotes[cursor].order === order) cursor++
       order.end = cursor
     }
-    this.accepted = 0
   }
 }
 
@@ -400,7 +388,6 @@ function quote(
   terms?: Agreement,
   ordinaryOnly = false,
   spot?: QuoteBook,
-  rows?: Quote[],
 ): Quote | undefined {
   const { ask, depot } = supply,
     from = depot.b,
@@ -426,7 +413,7 @@ function quote(
   if (spot) {
     if (terms && !terms.reprice && !(terms.unitPrice > 0)) return
     spot.add(supply, order, days, freight, grade, yieldRatio,
-      tariff(w, from.ownerId, to.ownerId, i), rows!, terms)
+      tariff(w, from.ownerId, to.ownerId, i), terms)
     return
   }
   const floor = (ask + freight) / yieldRatio
@@ -444,10 +431,18 @@ function quote(
   let price: number, unit: number, landed: number, assessed: number, net: number
   if (wasm?.world) {
     // A second attempt at ordinary handling depends on the first sale.
-    const values = wasm.world.run(22, [ask,order.bid,freight,grade,yieldRatio,duty,supply.preference,
-      terms && !terms.reprice ? terms.unitPrice : -1],5)
+    const values = wasm.world.ledger(238, 1 + candidateWidth, (rows) => {
+      rows.set([
+        0, ask, order.bid, freight, grade, yieldRatio, duty, supply.preference,
+        terms && !terms.reprice ? terms.unitPrice : -1, 1, days, 0,
+      ])
+    })
     if (!values[0]) return
-    ;[price,unit,landed,assessed,net] = values
+    price = values[2]
+    unit = values[3]
+    landed = values[4]
+    assessed = values[5]
+    net = values[6]
   } else {
     const gross = 1 + duty
     price = agreedPrice(terms, floor, bid / gross)
@@ -812,8 +807,9 @@ function allocate(
 ) {
   // Each order owns a contiguous range. Keep the cursor relative to its
   // start because the second and later attempts count as alternate sales.
-  if (auction) auction.costs(orders, quotes)
-  else for (const o of orders) {
+  // Wasm already ranked the spot ladders. Flight bookings can only drop
+  // a whole range, and their ceiling is independent of seller order.
+  if (!auction) for (const o of orders) {
     if (o.end - o.start < 2) continue
     rank(quotes, byCost, o.start, o.end)
     const first = quotes[o.start]
@@ -1542,7 +1538,7 @@ export function groundMarket(
       if (!source || !order || order.resale || !(order.left > 0)) continue
       if (!lineDemand(to.b, i)) continue
       if (spot) {
-        quote(w, source, order, i, undefined, a, false, spot, quotes)
+        quote(w, source, order, i, undefined, a, false, spot)
       } else {
         const q = quote(w, source, order, i, contractQuote, a)
         if (q) {
@@ -1560,7 +1556,8 @@ export function groundMarket(
       sellers = sellersForItem
     let separate = true
     orders.length = sellers.length = 0
-    for (const region of book) {
+    if (auction) separate = poolLots(book, i, orders, sellers)
+    else for (const region of book) {
       // For a shared input the outside bid competes against the value
       // of using it anywhere in the region. Reserve only the amount
       // that is actually needed after honouring committed orders.
@@ -1574,10 +1571,7 @@ export function groundMarket(
       if (!pool(region, i, orders, sellers)) separate = false
     }
     if (!orders.length || !sellers.length) return
-    if (sellers.length > 1) {
-      if (auction) auction.sellers(sellers)
-      else rank(sellers, byAsk)
-    }
+    if (!auction && sellers.length > 1) rank(sellers, byAsk)
     // When a buyer also sells this same item, a later receipt may
     // affect cash or the stock clamp. Keep every bid in that case.
     const shipping =
@@ -1600,12 +1594,12 @@ export function groundMarket(
           seller.use >= order.bid
         )
           continue
-        const q = quote(w, seller, order, i, quotes[count], undefined, false, spot, quotes)
+        const q = quote(w, seller, order, i, quotes[count], undefined, false, spot)
         if (q) quotes[count++] = q
       }
       order.end = count
     }
-    spot?.finish(orders, quotes)
+    spot?.finish(orders, quotes, auction!)
     if (shipping)
       for (const order of orders) {
         if (order.start === order.end || order.resale) continue

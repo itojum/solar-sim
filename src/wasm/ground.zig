@@ -72,13 +72,12 @@ pub fn open(x: []const f64, out: []f64) usize {
     return k;
 }
 
+const shipping_credit = @import("shippingCredit.zig");
 const Desk = extern struct {
-    terms: rules.Finance,
-    merchants: f64,
-    available: f64,
     eligible: f64,
     total: f64,
     share: f64,
+    approved: f64,
 };
 // Entry rows are ordered by region, product, depot. Apply a common cap
 // before accumulating each port's shopping list in catalogue order.
@@ -87,7 +86,14 @@ pub fn openMarket(data: []f64) bool {
     const stride = @sizeOf(Desk) / 8;
     const n = position(data[0], 1 + (data.len - 2) / stride) orelse return false;
     const desks: []Desk = @ptrCast(data[1..][0 .. n * stride]);
-    const rows = data[1 + n * stride ..];
+    var rows = data[1 + n * stride ..];
+    for (desks) |*d| {
+        d.approved = 0;
+        if (d.eligible <= 0) continue;
+        const book = shipping_credit.Book.parse(&rows) orelse return false;
+        d.approved = book.p.approved;
+    }
+    if (rows.len == 0) return false;
     const width = @sizeOf(Entry) / 8;
     if ((rows.len - 1) % (width + 6) != 0) return false;
     const count = (rows.len - 1) / (width + 6);
@@ -117,7 +123,7 @@ pub fn openMarket(data: []f64) bool {
     }
     if (first != count) return false;
     for (desks) |*d| {
-        const cash = if (d.eligible > 0) approvedCash(d.terms, d.merchants, d.available) else 0;
+        const cash = d.approved;
         d.share = if (d.total > cash) cash / d.total else -1;
     }
     for (ids, 0..) |v, i| {
@@ -186,16 +192,16 @@ test "pool across blocks while keeping resale orders independent" {
     try std.testing.expectEqual([5]f64{ 4, 10, 0, 1, 0 }, out);
 }
 test "depot credit shared by two orders in a single opening" {
-    var data: [1 + 20 + 1 + 2 * 23]f64 = @splat(0);
+    var data: [1 + 4 + 52 + 1 + 2 * 23]f64 = @splat(0);
     data[0] = 1;
-    data[16] = 10;
-    data[18] = 1;
-    data[21] = 3;
-    for (0..2) |j| data[22 + 17 * j ..][0..17].* = .{ 1, 1, 15, 0, 10, -1, 0, 2, 5, 0, 0, 0, 100, 22, 0, 0, 0 };
+    data[1] = 1;
+    data[5 + 20] = 10;
+    data[57] = 3;
+    for (0..2) |j| data[58 + 17 * j ..][0..17].* = .{ 1, 1, 15, 0, 10, -1, 0, 2, 5, 0, 0, 0, 100, 22, 0, 0, 0 };
     try std.testing.expect(openMarket(&data));
     try std.testing.expectEqual(@as(f64, 5), data[data.len - 6]);
     try std.testing.expectEqual(@as(f64, 5), data[data.len - 1]);
-    data[22 + 34] = 1;
+    data[58 + 34] = 1;
     try std.testing.expect(!openMarket(&data));
 }
 test "transfer a warehouse order before adding uncovered industrial losses" {
@@ -474,6 +480,14 @@ fn fundedCash(s: Sale, invoice: [invoice_width]f64) f64 {
     return @max(s.merchants, invoice[3]);
 }
 fn clearSales(data: []f64) bool {
+    return clearFunded(data, &.{});
+}
+
+// Each sparse credit record links to the previous quote at the same bank.
+// Propagate the four shared balances in dispatch order. The host accepts
+// a proposal only if its opening balances match the actual posted state.
+fn clearFunded(data: []f64, credit: []f64) bool {
+    var tail = credit;
     if (data.len == 0) return false;
     const n = position(data[0], data.len) orelse return false;
     const rows = data[1 + n ..];
@@ -510,7 +524,36 @@ fn clearSales(data: []f64) bool {
             }
         }
         if (lot.protect != 0) s.inventory = stocks[from];
+        const start = tail;
+        var proposal: ?shipping_credit.Book = null;
+        if (tail.len > 0 and tail[0] == @as(f64, @floatFromInt(j))) {
+            if (tail.len < 6) return false;
+            tail = tail[6..];
+            if (start[1] != -1) {
+                const at = position(start[1], credit.len - start.len) orelse return false;
+                if (credit.len - start.len - at < 6 or tail.len < 20) return false;
+                const prev = credit[at + 2 ..][0..4];
+                tail[0] = prev[0];
+                tail[4] = prev[1];
+                tail[15] = prev[2];
+                tail[17] = prev[3];
+            }
+            const b = shipping_credit.Book.parse(&tail) orelse return false;
+            proposal = b;
+            s.approved = b.p.approved;
+            if (s.approved >= @min(s.order, s.supply) * s.unit) s.external = 0;
+        }
         var result = priceSale(s.*, &lot.threshold);
+        if (proposal) |b| {
+            const p = b.p;
+            start[2..6].* = .{ p.terms.cash, p.terms.loans, p.funding, p.pool };
+            if (result[0] == 1 and result[3] > s.merchants and result[3] <= s.approved and s.merchants == p.cash) {
+                p.amount = result[3];
+                p.arrival = result[4];
+                p.commit(b.draws);
+                if (p.ok != 0 and p.loan > 0) start[2..6].* = .{ p.reservation[0], p.reservation[1], p.reservation[2], p.pool };
+            }
+        }
         for (result) |v| if (!std.math.isFinite(v)) return false;
         lot.seller = if (lot.seller == -1) 0 else lots[@intFromFloat(lot.seller)].seller;
         lot.buyer = s.merchants;
@@ -538,7 +581,7 @@ fn clearSales(data: []f64) bool {
         }
         invoices[j] = result;
     }
-    return true;
+    return tail.len == 0;
 }
 
 test "settle shared seller, buyer and pooled inventory sequentially, including a rejected lot" {
@@ -703,10 +746,13 @@ fn ship(t: *Transfer, owners: []Holding, lot: Lot, invoice: [invoice_width]f64) 
 // The first slice is the price/quantity ledger. The remaining records
 // store the committed numeric effects and sparse owner manifests in order.
 pub fn postSales(data: []f64) bool {
+    return postFunded(data, &.{});
+}
+fn postFunded(data: []f64, credit: []f64) bool {
     if (data.len == 0) return false;
     const size = position(data[0], data.len) orelse return false;
     const prices = data[1..][0..size];
-    if (!clearSales(prices)) return false;
+    if (!clearFunded(prices, credit)) return false;
     const rows = prices[1 + @as(usize, @intFromFloat(prices[0])) ..];
     const split = rows.len / (@sizeOf(Lot) / 8 + invoice_width) * invoice_width;
     const invoices: [][invoice_width]f64 = @ptrCast(rows[0..split]);
@@ -801,47 +847,14 @@ test "post an immediate sale and delayed escrow against one producer's remaining
 
 // Sparse credit rows precede the invoice ledger. These are proposals, not
 // bookings: the caller validates the shared bank and borrower at acceptance.
-const rules = @import("rules.zig");
-fn approvedCash(t: rules.Finance, merchants: f64, available: f64) f64 {
-    const net = merchants + available;
-    const limit = rules.credit(t)[0];
-    const repaid = if (t.same_owner != 0) t.repaid else 0;
-    if (net < 0 and -net > @max(limit * 0.01, repaid, t.sales)) return 0;
-    return @max(0, net + limit);
-}
-const CreditRow = extern struct {
-    index: f64,
-    terms: rules.Finance,
-    funding: f64,
-    principal: f64,
-    available: f64,
-    own: f64,
-    loan: f64,
-    due: f64,
-    reservation: [8]f64,
-
-    fn reserve(c: *CreditRow, s: Sale, invoice: [invoice_width]f64) void {
-        c.reservation = @splat(0);
-        if (invoice[0] != 1 or invoice[3] <= s.merchants or invoice[3] > s.approved) return;
-        const gap = invoice[3] - s.merchants;
-        c.own = @min(c.available, gap);
-        c.loan = gap - c.own;
-        c.due = 9496.5 + 90 * (1 + @ceil((@max(s.day, invoice[4]) - 9496.5) / 90));
-        if (c.loan > 0) {
-            c.reservation = rules.reserve(.{ .terms = c.terms, .funding = c.funding, .amount = c.loan, .principal = c.principal, .import_due = 1 });
-        } else c.reservation[4] = 1;
-    }
-};
 pub fn financeSales(input: []f64) bool {
-    const shipping = @import("shippingCredit.zig");
     if (input.len == 0) return false;
     const prefix = if (input[0] < 0) 1 + (position(-input[0], input.len) orelse return false) else 0;
     if (prefix >= input.len) return false;
     const data = input[prefix..];
-    const words = @sizeOf(CreditRow) / 8;
-    const count = position(data[0], 1 + (data.len - 1) / words) orelse return false;
-    const credit: []CreditRow = @ptrCast(data[1..][0 .. count * words]);
-    const sales = data[1 + count * words ..];
+    const words = position(data[0], data.len) orelse return false;
+    const credit = data[1..][0..words];
+    const sales = data[1 + words ..];
     if (credit.len == 0 and prefix == 0) return postSales(sales);
     if (sales.len < 2) return false;
     const size = position(sales[0], sales.len) orelse return false;
@@ -850,7 +863,6 @@ pub fn financeSales(input: []f64) bool {
     const stride = @sizeOf(Lot) / 8 + invoice_width;
     if (rows.len % stride != 0) return false;
     const split = rows.len / stride * invoice_width;
-    const invoices: [][invoice_width]f64 = @ptrCast(rows[0..split]);
     const lots: []Lot = @ptrCast(rows[split..]);
     if (prefix != 0) {
         var rest = input[1..prefix];
@@ -858,50 +870,80 @@ pub fn financeSales(input: []f64) bool {
             if (rest.len < 33) return false;
             const i = position(rest[0], lots.len) orelse return false;
             const m = position(rest[1], 1 + (rest.len - 33) / 4) orelse return false;
-            const o: *shipping.Offer = @ptrCast(&rest[2]);
-            const debts: []shipping.Debt = @ptrCast(rest[33..][0 .. m * 4]);
+            const o: *shipping_credit.Offer = @ptrCast(&rest[2]);
+            const debts: []shipping_credit.Debt = @ptrCast(rest[33..][0 .. m * 4]);
             o.assess(debts);
             lots[i].s.external = o.limit;
             rest = rest[33 + 4 * m ..];
         }
     }
-    for (credit) |c| {
-        const i = position(c.index, lots.len) orelse return false;
-        const s = &lots[i].s;
-        s.approved = approvedCash(c.terms, s.merchants, c.available);
-        if (s.approved >= @min(s.order, s.supply) * s.unit) s.external = 0;
-    }
-    if (!postSales(sales)) return false;
-    for (credit) |*c| {
-        const i: usize = @intFromFloat(c.index);
-        c.reserve(lots[i].s, invoices[i]);
-    }
-    return true;
+    return postFunded(sales, credit);
 }
-test "import credit respects prior deficits, import turnover and the first quarter after delivery" {
-    try std.testing.expectEqual(30, @sizeOf(CreditRow) / 8);
-    var c = std.mem.zeroes(CreditRow);
-    c.terms.cash = 40;
-    c.terms.equity = 100;
-    c.terms.imports = 1;
-    c.terms.sales = 10;
-    c.available = 3;
-    try std.testing.expectEqual(@as(f64, 0), approvedCash(c.terms, -14, c.available));
-    try std.testing.expectEqual(@as(f64, 14), approvedCash(c.terms, -4, c.available));
-    var s = std.mem.zeroes(Sale);
-    s.merchants = 1;
-    s.approved = approvedCash(c.terms, 1, c.available);
-    var invoice: [invoice_width]f64 = @splat(0);
-    invoice[0] = 1;
-    invoice[3] = 17;
-    invoice[4] = 9496.5 + 91;
-    c.reserve(s, invoice);
-    try std.testing.expectEqual(@as(f64, 13), c.loan);
-    try std.testing.expectEqual(@as(f64, 27), c.reservation[0]);
-    try std.testing.expectEqual(@as(f64, 9496.5 + 270), c.due);
-    c.terms.late = 1;
-    c.reserve(s, invoice);
-    try std.testing.expectEqual(@as(f64, 0), c.reservation[4]);
+test "ground reservation uses the import book, same-date draw and payroll buffer" {
+    var data: [54]f64 = @splat(0);
+    data[0] = 40;
+    data[3] = 100;
+    data[7] = 4;
+    data[9] = 1;
+    data[10] = 12;
+    data[16] = 4;
+    data[20] = -16;
+    data[21] = 5;
+    data[22] = 2;
+    data[28] = 1;
+    data[33] = 9496.5;
+    data[52] = 9496.5 + 270;
+    data[53] = 4;
+    var rest: []f64 = &data;
+    const b = shipping_credit.Book.parse(&rest) orelse return error.Invalid;
+    try std.testing.expectEqual(0, b.p.approved);
+    data[20] = 1;
+    rest = &data;
+    _ = shipping_credit.Book.parse(&rest) orelse return error.Invalid;
+    b.p.amount = 17;
+    b.p.arrival = 9496.5 + 91;
+    b.p.commit(b.draws);
+    try std.testing.expectEqual(13, b.p.loan);
+    try std.testing.expectEqual(27, b.p.reservation[0]);
+    try std.testing.expectEqual(9496.5 + 270, b.p.due);
+    try std.testing.expectEqual(17, b.p.balance);
+    try std.testing.expectEqual(0, b.p.draw);
     var broken = [_]f64{ 1, 0 };
     try std.testing.expect(!financeSales(&broken));
+}
+
+test "two distinct buyers draw from the same last ten credits in invoice order" {
+    var data: [2 + 67 * 2]f64 = @splat(0);
+    data[0] = 1;
+    const lots: []Lot = @ptrCast(data[2 + 2 * invoice_width ..]);
+    var credit: [2 * (6 + 52)]f64 = @splat(0);
+    for (lots, 0..) |*lot, j| {
+        const s = &lot.s;
+        s.eligible = 1;
+        s.supply = 7;
+        s.order = 7;
+        s.unit = 1;
+        s.budget = 20;
+        s.capacity = 20;
+        s.sent = 20;
+        s.room = 20;
+        s.policy = 20;
+        s.net = 1;
+        s.contract_limit = 20;
+        s.export_limit = 20;
+        lot.seller = -1;
+        lot.buyer = -1;
+        const row = credit[58 * j ..][0..58];
+        row[0] = @floatFromInt(j);
+        row[1] = if (j == 0) -1 else 0;
+        row[6] = 10;
+        row[9] = 100;
+    }
+    try std.testing.expect(clearFunded(&data, &credit));
+    try std.testing.expectEqual(7, data[3]);
+    try std.testing.expectEqual(3, data[3 + invoice_width]);
+    try std.testing.expectEqual(0, credit[58 + 2]);
+    try std.testing.expectEqual(10, credit[58 + 3]);
+    credit[58 + 1] = 58;
+    try std.testing.expect(!clearFunded(&data, &credit));
 }

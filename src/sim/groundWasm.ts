@@ -1,8 +1,7 @@
 import { engine } from '../wasm/engine'
 import { cargoMonths } from './exports'
 import type { Depot, Region } from './ground'
-import { groundTerms } from './credit'
-import { available } from './importFunds'
+import { groundInput } from './shippingCreditWasm'
 import { stock, storeGoal } from './portQuotes'
 import { products } from './products'
 import type { World } from './types'
@@ -54,21 +53,23 @@ export function openGround(w: World, regions: Region[], singles: Set<Region>) {
     }
   }
   if (!items.length) return
-  const start = 1 + 20 * ports.length
+  const terms: number[][] = []
+  let start = 1 + 4 * ports.length
+  for (const d of ports) {
+    if (singles.has(d.region) || !d.eligible) continue
+    const opening = groundInput(w, d.b)
+    terms.push(opening)
+    start += opening.length
+  }
   const output = start + data.length + indices.length
   const rows = live.ledger(48, output + 5 * items.length, (a) => {
     a[0] = ports.length
-    for (let j = 0; j < ports.length; j++) {
-      const d = ports[j],
-        b = d.b,
-        at = 1 + j * 20
-      const status = singles.has(d.region) ? -1 : +d.eligible
-      const terms = status > 0 && groundTerms(w.factions[b.ownerId], b)
-      if (terms) a.set(terms, at)
-      else a.fill(0, at, at + 15)
-      a[at + 15] = b.merchants ?? 0
-      a[at + 16] = available(b)
-      a[at + 17] = status
+    for (const [j, d] of ports.entries())
+      a[1 + 4 * j] = singles.has(d.region) ? -1 : +d.eligible
+    let at = 1 + 4 * ports.length
+    for (const opening of terms) {
+      a.set(opening, at)
+      at += opening.length
     }
     a.set(data, start)
     a.set(indices, start + data.length)

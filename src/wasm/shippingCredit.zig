@@ -63,7 +63,7 @@ const Port = extern struct {
         p.reopen = if (cleared) @max(0, p.cash) + p.credit else 0;
         p.ready = flag(cleared and p.closed == 0);
     }
-    fn commit(p: *Port, draws: []Draw) void {
+    pub fn commit(p: *Port, draws: []Draw) void {
         p.ok = 0;
         p.draw = -1;
         p.own = 0;
@@ -103,15 +103,21 @@ const Port = extern struct {
         p.ok = 1;
     }
 };
-const Book = struct {
+pub const Book = struct {
     p: *Port,
     draws: []Draw,
     debts: []Debt,
-    fn parse(rest: *[]f64) ?Book {
+    pub fn parse(rest: *[]f64) ?Book {
+        const b = view(rest) orelse return null;
+        b.p.assess(b.draws, b.debts);
+        return b;
+    }
+    // A surface auction first prices the entire list, and only then
+    // reserves accepted invoices using those exact opening amounts.
+    pub fn view(rest: *[]f64) ?Book {
         const p = &(take(Port, rest, 1) orelse return null)[0];
         const draws = take(Draw, rest, p.imports) orelse return null;
         const debts = take(Debt, rest, p.debts) orelse return null;
-        p.assess(draws, debts);
         return .{ .p = p, .draws = draws, .debts = debts };
     }
 };
