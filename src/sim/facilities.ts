@@ -1,3 +1,4 @@
+import { residentialCoverage } from './housing'
 import { invalidateWorkplaces } from './workplaces'
 import { surveyBuildings, upkeepFactor } from './vintage'
 import { efficiencyGrade, matchingEfficiency } from '../data/efficiency'
@@ -439,7 +440,21 @@ export function operateFacilities(
 ) {
   if (b.status === 'abandoned') return
   if (!b.unmanned) {
-    if (b.kind === 'city') b.earthShare ??= cityShare(b)
+    if (b.kind === 'city') {
+      b.earthShare ??= cityShare(b)
+      // Do not tear down contracted homes, transport reservations or a
+      // city's last bed. Restoration follows the normal construction path.
+      if (
+        (b.maintenancePaid ?? 1) < 1 &&
+        b.capacity > 2 * b.population &&
+        !b.housing?.pending && !b.homesite && b.construction?.target !== -1
+      ) {
+        const occupied = b.population + (b.visitors ?? 0) + (b.waiting ?? 0)
+        const keep = Math.max(1, Math.ceil((1.5 * occupied) / residentialCoverage(b)))
+        if (b.capacity > keep)
+          b.capacity = Math.max(keep, Math.floor(b.capacity * 0.9))
+      }
+    }
     const limit = habitatLimit(b, f)
     // Legacy cities and newly conquered ports may exceed their engineering
     // envelope. Mothball vacant rooms only. Occupants are never deleted here.

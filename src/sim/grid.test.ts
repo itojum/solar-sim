@@ -160,3 +160,41 @@ it('supplies a partially built swarm, saving and resuming just the uncompleted s
   develop(w, copy, f)
   expect(copy.works!.orbitalMW).toBeGreaterThan(output)
 })
+
+it('meters only connected works, even when their current value added is negative', () => {
+  const { b, w, f } = lab()
+  const p = b.plant!
+  b.grid!.tech = b.grid!.material = 1
+  b.damage = 1
+  develop(w, b, f)
+  const x = b.works!
+  x.installed.orbit = 2
+  x.units = 100
+  x.condition = 0.8
+  const before = { ...b.stock }
+  const cash = b.businesses!.太陽光パネル群.reserves
+  p.inputs.fill(0)
+  p.used.fill(0)
+  p.made.fill(0)
+  p.inputLots = []
+  develop(w, b, f)
+  expect(x.condition).toBeCloseTo(0.796)
+  expect(x.orbitalMW).toBe(0)
+  expect(b.stock).toEqual(before)
+  expect(p.inputLots).toEqual([])
+  expect(b.businesses!.太陽光パネル群.reserves).toBe(cash)
+  b.damage = 0.5
+  develop(w, b, f)
+  expect(x.condition).toBeCloseTo(0.8)
+  const inputs = [0, 0.16, 0.6, 0, 0.02]
+  let net = 0
+  for (const [i, r] of resources.entries()) {
+    expect(before[r] - b.stock[r]).toBeCloseTo(inputs[i])
+    expect(p.stock[i]).toBe(b.stock[r])
+    expect(p.inputs[i]).toBeCloseTo(inputs[i])
+    expect(p.used[i]).toBeCloseTo(inputs[i])
+    net += (p.made[i] - p.inputs[i]) * p.price[i]
+  }
+  expect(net).toBeLessThan(0)
+  expect(p.inputLots).toEqual([2, 1, 0.16, 2, 2, 0.6, 2, 4, 0.02])
+})
