@@ -7,6 +7,7 @@ import { markets } from './market-stats.mjs'
 import {
   closingStats,
   snapshot,
+  statisticsRecord,
   statisticsReport,
   profileReport,
 } from './bench-stats.mjs'
@@ -37,9 +38,15 @@ async function measure(bundle) {
     if (diagnose === 'late') {
       // Both final hashes and timings have reached the parent. Advance the
       // actual warm world without a save/load or a second 200-year run.
-      process.send(await profile(bundle + '.map', function simulate() {
+      const breakdown = await profile(bundle + '.map', function simulate() {
         for (let i = 0; i < days; i++) step(finalWorld)
-      }))
+      })
+      // Keep heap sampling entirely outside both CPU measurements.
+      breakdown.lateHeapDays = 360
+      breakdown.allocations = await allocations(bundle + '.map', () => {
+        for (let i = 0; i < breakdown.lateHeapDays; i++) step(finalWorld)
+      })
+      process.send(breakdown)
       return
     }
     const world = createWorld(seed)
@@ -107,7 +114,7 @@ async function measure(bundle) {
     if (statistics) finalWorld = world
     process.send({
       samples,
-      ms: elapsed / 1000,
+      cpuUs: elapsed,
       bases: Object.keys(world.bases).length,
       ships: Object.keys(world.ships).length,
       hash: hash(world),
@@ -199,7 +206,7 @@ async function main() {
             result[side] = await run(side, row.seed)
         row.pairs.push(result)
         console.error(
-          `seed ${row.seed} ${i + 1}/${rounds} ${percent(result[1].ms / result[0].ms)}`,
+          `seed ${row.seed} ${i + 1}/${rounds} ${percent(result[1].cpuUs / result[0].cpuUs)}`,
         )
       }
       if ((years === 10 && i === rounds - 1) ||
@@ -231,11 +238,7 @@ async function main() {
           `\nシード ${seed} の最終JSONの差（World直下）　${changed.join('、') || 'キー順のみ'}`,
         )
       }
-      const stats = rows.map(({ seed, pairs }) => ({
-        seed,
-        base: pairs[0][0].samples,
-        head: pairs[0][1].samples,
-      }))
+      const stats = rows.map((row) => statisticsRecord(row, days))
       for (const { seed, base, head } of stats)
         console.log('\n' + statisticsReport(seed, base, head))
       if (values.output)
@@ -293,11 +296,12 @@ function percent(ratio) {
 }
 
 function report(rows, { years, rounds, together }) {
-  const seconds = (list) => (median(list.map((r) => r.ms)) / 1000).toFixed(2)
+  const seconds = (list) =>
+    (median(list.map((r) => r.cpuUs)) / 1e6).toFixed(years === 200 ? 6 : 2)
   const change = (a, b) => (a === b ? `${a}` : `${a} → ${b}`)
   const medians = []
   const lines = rows.map(({ seed, pairs }) => {
-    const ratios = pairs.map(([a, b]) => b.ms / a.ms)
+    const ratios = pairs.map(([a, b]) => b.cpuUs / a.cpuUs)
     const ratio = median(ratios)
     medians.push(ratio)
     const [a, b] = pairs[0]
