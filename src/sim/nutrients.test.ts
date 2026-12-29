@@ -1,0 +1,48 @@
+import { expect, it } from 'vitest'
+import { coldWorld } from './index'
+import { found } from './economy'
+import { seedCargo, recoveredShare, nutrientCoverage } from './nutrients'
+import { planSupply } from './localSupply'
+
+it('leaves the port target untouched and bounds the cargo by passengers', () => {
+  const b = coldWorld(168).bases.b0,
+    p = b.plant!
+  p.target[20] = 9
+  p.stock[20] = 8
+  expect(seedCargo(b, 1000)).toBe(0)
+  p.stock[20] = 9.25
+  expect(seedCargo(b, 1000)).toBe(0.25)
+  expect(seedCargo(b, 100)).toBeCloseTo(0.078)
+  expect(seedCargo(b, 0)).toBe(0)
+})
+it('does not treat an empty order book as full nutrition', () => {
+  expect(nutrientCoverage(0, 10)).toBe(0)
+  expect(nutrientCoverage(0.325, 10)).toBe(0.5)
+  expect(nutrientCoverage(1, 10)).toBe(1)
+})
+it('uses treated water with a real processing cost only while fertilizer is scarce', () => {
+  const w = coldWorld(168),
+    f = w.factions.f0,
+    b = found(w, f, 'colony', 'callisto', '農場', 10000)
+  const c = b.cycles!
+  c.fertilizer = 0
+  c.recycled = 0
+  expect(recoveredShare(b, 4)).toBe(0)
+  b.stock.energy = b.reserves.energy
+  c.recycled = 10
+  expect(recoveredShare(b, 4)).toBeCloseTo(0.6)
+  c.fertilizer = 0.95
+  expect(recoveredShare(b, 4)).toBeCloseTo(0.05)
+  b.stock.energy = 0
+  expect(recoveredShare(b, 4)).toBe(0)
+  b.stock.energy = b.reserves.energy
+  f.tech.life = 4
+  b.local!.levels.life = 4
+  delete b.equipment
+  c.fertilizer = 1
+  planSupply(b, f)
+  const previous = c.farmPower
+  c.fertilizer = 0
+  planSupply(b, f)
+  expect(c.farmPower).toBeGreaterThan(previous)
+})

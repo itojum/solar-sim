@@ -77,12 +77,17 @@ it('releases failed claims, records incidents, and only unloads on successful ar
     'moon',
     f,
   )!
+  const stock = origin.plant!.stock
+  stock[20] = origin.plant!.target[20] + 5
+  const before = stock[20]
   const expedition = fundExpedition(w, f, origin, r, 10000)!
+  expect(before - stock[20]).toBeCloseTo(5)
   const s = launch(w, 'colony', f, origin, r, undefined, expedition.cost)
   s.readyDay = origin.buildUntil
   s.passengers = 10000
   s.cargo = expedition.cargo
   s.kit = expedition.kit
+  s.nutrientCargo = expedition.nutrientCargo
   s.colonyChance = expedition.colonyChance
   origin.population -= s.passengers
   expect(s.colonyChance).toBeGreaterThan(0)
@@ -102,6 +107,7 @@ it('releases failed claims, records incidents, and only unloads on successful ar
   expect(e.text).toContain(bodyNames[r.to])
   expect(e.bodyId).toBe(r.to)
   const old = structuredClone(w)
+  delete old.ships[s.id].nutrientCargo
   delete old.ships[s.id].colonyChance
   arrivals(old)
   expect(Object.keys(old.bases)).toHaveLength(start + 1)
@@ -110,6 +116,9 @@ it('releases failed claims, records incidents, and only unloads on successful ar
   const base = w.bases['b' + start]
   expect(base.population).toBe(s.passengers)
   expect(base.kit).toBe(s.kit)
+  expect(
+    base.plant!.stock[20] - old.bases[base.id].plant!.stock[20],
+  ).toBeCloseTo(5)
   // A month of the food is served fresh, the rest is preserved.
   const kept = base.plant!.stock[rations]
   expect(kept).toBeGreaterThan(0)

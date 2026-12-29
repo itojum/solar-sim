@@ -1,3 +1,4 @@
+import { recoveredShare } from './nutrients'
 import { bodies, clamp } from './core'
 import { installedTech } from './methods'
 import { basicRate } from './basicCatalog'
@@ -6,6 +7,7 @@ import type { Base, Faction } from './types'
 // Quantities are in the simulation's commodity units (not tonnes). Process
 // parameters below are tuning assumptions. No stock is credited at planning.
 export type Cycles = {
+  recoveredNutrients?: number
   fertilizer: number
   waterRecovery: number
   oxygenRecovery: number
@@ -97,6 +99,9 @@ export function planSupply(b: Base, f: Faction) {
   c.farm = agri.life >= 4 ? '循環型水耕' : lit ? '人工光栽培' : '温室栽培'
   c.farmPower = c.farm === '温室栽培' ? 0.065 : lit ? 0.31 : 0.16
   c.farmWater = c.farm === '循環型水耕' ? 0.045 : 0.11
+  const recycled = (c.recoveredNutrients = recoveredShare(b, agri.life))
+  c.farmPower += 0.04 * recycled
+  c.farmWater += 0.015 * recycled
 }
 
 // Previous closing's actual respiration bounds this period's recoverable

@@ -1,4 +1,5 @@
 import { aidRow } from './aidStudy'
+import { nutrientItem } from './nutrients'
 import { region, returnTerms } from './returnStudy'
 import { monthlyRepairBill } from './facilities'
 import { baseIndex } from './baseIndex'
@@ -231,6 +232,7 @@ export function buildRing(w: World, f: Faction, homes: Base[]) {
     boardMigrants(w, ship)
     ship.cargo = expedition.cargo
     ship.kit = expedition.kit
+    if (expedition.nutrientCargo) ship.nutrientCargo = expedition.nutrientCargo
     ship.colonyChance = expedition.colonyChance
     boardSkills(p, ship)
     p.population -= crew
@@ -447,6 +449,7 @@ export function expand(w: World, f: Faction, homes: Base[]) {
       boardMigrants(w, ship)
       ship.cargo = expedition.cargo
       ship.kit = expedition.kit
+      if (expedition.nutrientCargo) ship.nutrientCargo = expedition.nutrientCargo
       if (expedition.repairCargo) ship.repairCargo = expedition.repairCargo
       if (expedition.core) ship.core = expedition.core
       ship.colonyChance = expedition.colonyChance
@@ -741,6 +744,10 @@ function settle(w: World, s: Ship, route: Route) {
     if (s.kit) existing.kit = (existing.kit ?? 0) + s.kit
     if (reopening) refresh(existing, w.factions[existing.ownerId])
     else residentsChanged(existing, w.factions[existing.ownerId])
+    if (s.nutrientCargo) {
+      initializePlant(w, existing)
+      existing.plant!.stock[nutrientItem] += s.nutrientCargo
+    }
     if (s.repairCargo) {
       initializePlant(w, existing)
       existing.plant!.stock[material] += s.repairCargo
@@ -779,6 +786,7 @@ function settle(w: World, s: Ship, route: Route) {
   endMigration(w, s, b)
   landSkills(w, b, s, true)
   if (s.kit) b.kit = s.kit
+  if (s.nutrientCargo) b.plant!.stock[nutrientItem] += s.nutrientCargo
   if (s.core) b.grid!.nuclear += s.core
   if (s.passengers) census(b).incoming += s.passengers
   if (s.colonyChance !== undefined) {
