@@ -308,3 +308,84 @@ it('defers births on a local purchasing power loss without imposing deaths from 
   delete d.usualMeans
   expect(plan(3)).toBeCloseTo(stable, 6)
 })
+
+it('carries ages, work histories and twelve closings over multiple Zig batches', async ({
+  onTestFinished,
+}) => {
+  const { closeDemography } = await import('./demography')
+  const { testEngine } = await import('../test/wasm')
+  const { setEngine } = await import('../wasm/engine')
+  const bases = Object.values(createWorld(2026).bases)
+  const ref = structuredClone(bases)
+  function advance(sites: typeof bases) {
+    for (let month = 0; month < 13; month++) {
+      for (const b of sites) {
+        const d = census(b)
+        d.births = 10
+        d.deaths = 8
+        d.incoming = 5
+        d.outgoing = 4
+        d.pensionOrigins ??= { elsewhere: 1 }
+      }
+      closeDemography(sites)
+    }
+  }
+  advance(ref)
+  const e = testEngine()
+  setEngine(e)
+  onTestFinished(() => setEngine(undefined))
+  advance(bases)
+  expect(e.world!.counts[37]).toBeGreaterThan(13)
+  for (const [j, b] of bases.entries()) {
+    const d = census(b),
+      original = census(ref[j])
+    expect(d.trend).toEqual(original.trend)
+    expect(d.recent).toEqual(original.recent)
+    for (const field of ['ages', 'workYears'] as const)
+      for (const [i, value] of (d[field] ?? []).entries())
+        expect(value).toBeCloseTo(original[field]![i], 10)
+    expect(d.seniorParticipation).toBeCloseTo(original.seniorParticipation!, 12)
+  }
+}, 30000)
+
+it('matches vital rates under a blockade, with radiation and limited care', async ({
+  onTestFinished,
+}) => {
+  const { testEngine } = await import('../test/wasm')
+  const { setEngine } = await import('../wasm/engine')
+  const w = createWorld(2026)
+  const f = w.factions.f0
+  const sites = (['city', 'station', 'colony'] as const).map((kind) => {
+    const b = structuredClone(w.bases.b0)
+    b.kind = kind
+    b.blockade = 'f1'
+    b.basicCoverage = 0.72
+    b.damage = 0.13
+    b.bodyId = kind === 'city' ? 'earth' : 'mars'
+    census(b).usualMeans = 5
+    return b
+  })
+  const ref = structuredClone(sites)
+  for (const b of ref) planPopulation(b, f, 0.11, 0.23, 0.56, 0.022)
+  const e = testEngine()
+  setEngine(e)
+  onTestFinished(() => setEngine(undefined))
+  for (const [i, b] of sites.entries()) {
+    planPopulation(b, f, 0.11, 0.23, 0.56, 0.022)
+    const d = census(b),
+      r = census(ref[i])
+    for (const key of [
+      'lifeExpectancy',
+      'healthyLife',
+      'standardMortality',
+      'dailyBirth',
+      'dailyDeath',
+      'dailyWar',
+    ] as const)
+      expect(d[key]!).toBeCloseTo(r[key]!, 8)
+    for (let j = 0; j < 21; j++)
+      expect(d.hazards![j]).toBeCloseTo(r.hazards![j], 12)
+    expect(b.growth).toBeCloseTo(ref[i].growth, 8)
+  }
+  expect(e.world!.counts[38]).toBe(3)
+})

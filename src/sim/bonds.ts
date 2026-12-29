@@ -1,3 +1,4 @@
+import { engine } from '../wasm/engine'
 import { workplaces } from './workplaces'
 import { clamp, record, YEAR } from './core'
 import type { Base, Faction, World } from './types'
@@ -146,31 +147,63 @@ export function openAuction(
     leverage = prior / Math.max(1, trend)
   const real = f.accounts?.real ?? 0,
     nominal = f.accounts?.gdp ?? 0
-  const deflator =
-    real > 0 && nominal > 0 ? nominal / real : (previous?.deflator ?? 1)
-  const inflation = previous
-    ? 0.85 * previous.inflation +
-      0.15 * clamp((deflator / previous.deflator - 1) / period, 0.12, -0.08)
-    : 0.015
-  const baseRate = clamp(
-    0.014 + 0.42 * inflation - 0.021 * unemployment,
-    0.06,
-    0.004,
-  )
-  const scar = (previous?.scar ?? 0) * 0.975
-  const premium = clamp(
-    0.001 +
-      0.006 * leverage ** 2 +
-      0.022 * Math.max(0, leverage - 1) +
-      Math.min(
-        0.03,
-        0.15 * Math.max(0, -(last?.balance ?? 0) / Math.max(1, trend) - 0.035),
-      ) +
-      (war ? 0.009 : 0) +
-      scar +
-      0.003 * (last?.stress ?? 0),
-    0.18,
-  )
+  const live = engine?.world
+  function terms() {
+    if (live)
+      return live.run(
+        39,
+        [
+          prior,
+          trend,
+          real,
+          nominal,
+          +!!previous,
+          previous?.deflator ?? 1,
+          previous?.inflation ?? 0,
+          previous?.scar ?? 0,
+          unemployment,
+          last?.balance ?? 0,
+          +war,
+          last?.stress ?? 0,
+        ],
+        6,
+      )
+    const deflator =
+      real > 0 && nominal > 0 ? nominal / real : (previous?.deflator ?? 1)
+    const inflation = previous
+      ? 0.85 * previous.inflation +
+        0.15 * clamp((deflator / previous.deflator - 1) / period, 0.12, -0.08)
+      : 0.015
+    const baseRate = clamp(
+      0.014 + 0.42 * inflation - 0.021 * unemployment,
+      0.06,
+      0.004,
+    )
+    const scar = (previous?.scar ?? 0) * 0.975
+    const premium = clamp(
+      0.001 +
+        0.006 * leverage ** 2 +
+        0.022 * Math.max(0, leverage - 1) +
+        Math.min(
+          0.03,
+          0.15 *
+            Math.max(0, -(last?.balance ?? 0) / Math.max(1, trend) - 0.035),
+        ) +
+        (war ? 0.009 : 0) +
+        scar +
+        0.003 * (last?.stress ?? 0),
+      0.18,
+    )
+    const confidence = clamp(
+      1 -
+        3.5 * premium -
+        0.38 * Math.max(0, leverage - 1) -
+        0.04 * (last?.stress ?? 0),
+      1,
+    )
+    return [deflator, inflation, baseRate, scar, premium, confidence]
+  }
+  const [deflator, inflation, baseRate, scar, premium, confidence] = terms()
   const book: Treasury = {
     lots: [],
     cash: previous?.cash ?? Math.max(0, trend * 0.95 - prior),
@@ -240,17 +273,43 @@ export function openAuction(
   }
   // The financial sector starts with an independent pool of liquid assets.
   // It can only reinvest principal and coupons actually received thereafter.
-  const confidence = clamp(
-    1 -
-      3.5 * premium -
-      0.38 * Math.max(0, leverage - 1) -
-      0.04 * (last?.stress ?? 0),
-    1,
-  )
   const appeal = clamp(0.65 + 14 * book.rate, 1.25, 0.6) * confidence
   const bank = account(holder(registry, 'bank'))
-  bank.bid = Math.min(Math.max(0, book.cash), trend * 0.012 * appeal)
-  let bids = bank.bid
+  let bids = 0
+  const pending: Claim[] = []
+  const rows = [book.rate, confidence, trend, 0]
+  const flush = () => {
+    if (!live || !pending.length) return
+    rows[3] = bids
+    const result = live.run(40, rows, pending.length + 1)
+    bids = result[0]
+    for (let i = 0; i < pending.length; i++) pending[i].bid = result[i + 1]
+    pending.length = 0
+    rows.length = 4
+  }
+  function bid(a: Claim, cash: number, kind: number) {
+    if (live) {
+      if (rows.length + 3 > 4096) flush()
+      rows.push(cash, a.held, kind)
+      pending.push(a)
+      return
+    }
+    if (kind === 2) a.bid = Math.min(Math.max(0, cash), trend * 0.012 * appeal)
+    else if (kind === 0)
+      a.bid = Math.min(
+        cash,
+        Math.max(0, Math.min(cash * 0.035, 0.25 * cash - a.held * 0.75)) *
+          appeal,
+      )
+    else
+      a.bid = Math.min(
+        cash,
+        Math.max(0, Math.min(cash * 0.025, 0.15 * cash - a.held * 0.85)) *
+          appeal,
+      )
+    bids += a.bid
+  }
+  bid(bank, book.cash, 2)
   for (const b of homes) {
     const groups = b.households?.groups
     if (groups)
@@ -258,12 +317,7 @@ export function openAuction(
         const cash = groups[i].savings
         if (!(cash > 0)) continue
         const a = account(holder(registry, 'H/' + b.id + '/' + i))
-        a.bid = Math.min(
-          cash,
-          Math.max(0, Math.min(cash * 0.035, 0.25 * cash - a.held * 0.75)) *
-            appeal,
-        )
-        bids += a.bid
+        bid(a, cash, 0)
       }
     for (const { name, shop: x } of workplaces(b.businesses)) {
       if (
@@ -276,14 +330,10 @@ export function openAuction(
       const cash = x.reserves - (x.payroll ?? 0) * 2
       if (!(cash > 0)) continue
       const a = account(holder(registry, 'C/' + b.id + '/' + name))
-      a.bid = Math.min(
-        cash,
-        Math.max(0, Math.min(cash * 0.025, 0.15 * cash - a.held * 0.85)) *
-          appeal,
-      )
-      bids += a.bid
+      bid(a, cash, 1)
     }
   }
+  flush()
   return { book, investors, interest, confidence, bids }
 }
 
@@ -298,55 +348,108 @@ export function clearAuction(
 ) {
   const { book, investors, interest, confidence, bids } = auction
   const old = f.budget
-  const treasury = (old?.reserves ?? 0) + revenue * period
-  const due = interest * period
-  // Keep a modest cash buffer independently of gross debt. Never create
-  // a financing crisis just because a target reserve was not reached.
-  const buffer = Math.min(trend * 0.012, revenue * 0.1)
-  const need = book.maturity + due + (subsidy + planned) * period - treasury
-  const requested = Math.max(0, need + buffer)
-  book.refinanced = Math.min(requested, book.maturity * confidence)
-  const borrowed = Math.min(requested - book.refinanced, bids)
-  book.issued = borrowed + book.refinanced
-  book.shortfall = Math.max(0, need - book.issued)
-  const rollover = book.maturity ? book.refinanced / book.maturity : 0
-  const fill = bids ? borrowed / bids : 0
-  // The enterprise ledger has already distributed subsidies this month.
-  // A shortage here is an explicit treasury overdraft, not a bond sale.
-  let cash = treasury + borrowed - subsidy * period
-  if (cash < 0) {
-    book.advance = -cash
-    book.cash += cash
-    cash = 0
+  const live = engine?.world
+  const payments = live ? new Float64Array(investors.length * 6) : undefined
+  let executed: number,
+    reserves: number,
+    fill = 0,
+    rollover = 0,
+    coupon = 0,
+    repayment = 0
+  if (live && payments) {
+    const rows = [
+      old?.reserves ?? 0,
+      revenue,
+      interest,
+      trend,
+      book.maturity,
+      subsidy,
+      planned,
+      confidence,
+      bids,
+    ]
+    const limit = Math.floor((4096 - 8) / 6)
+    let first = 0
+    do {
+      rows.length = 9
+      const end = Math.min(investors.length, first + limit)
+      for (let i = first; i < end; i++) {
+        const a = investors[i]
+        rows.push(a.bid, a.maturing, a.coupon, a.held)
+      }
+      const out = live.run(41, rows, 8 + 6 * (end - first))
+      book.refinanced = out[0]
+      book.issued = out[1]
+      book.shortfall = out[2]
+      book.advance = out[3]
+      book.paid = out[4]
+      executed = out[5]
+      reserves = out[6]
+      book.missed = out[7]
+      payments.set(out.subarray(8), 6 * first)
+      first = end
+    } while (first < investors.length)
+    book.cash -= book.advance
+  } else {
+    const treasury = (old?.reserves ?? 0) + revenue * period
+    const due = interest * period
+    // Keep a modest cash buffer independently of gross debt. Never create
+    // a financing crisis just because a target reserve was not reached.
+    const buffer = Math.min(trend * 0.012, revenue * 0.1)
+    const need = book.maturity + due + (subsidy + planned) * period - treasury
+    const requested = Math.max(0, need + buffer)
+    book.refinanced = Math.min(requested, book.maturity * confidence)
+    const borrowed = Math.min(requested - book.refinanced, bids)
+    book.issued = borrowed + book.refinanced
+    book.shortfall = Math.max(0, need - book.issued)
+    rollover = book.maturity ? book.refinanced / book.maturity : 0
+    fill = bids ? borrowed / bids : 0
+    // The enterprise ledger has already distributed subsidies this month.
+    // A shortage here is an explicit treasury overdraft, not a bond sale.
+    let cash = treasury + borrowed - subsidy * period
+    if (cash < 0) {
+      book.advance = -cash
+      book.cash += cash
+      cash = 0
+    }
+    book.paid = Math.min(cash, due)
+    cash -= book.paid
+    const principalDue = book.maturity - book.refinanced
+    const repaid = Math.min(principalDue, cash)
+    cash -= repaid
+    executed = Math.min(planned, cash / period)
+    reserves = Math.max(0, cash - executed * period)
+    repayment = book.maturity ? repaid / book.maturity : 0
+    coupon = due ? book.paid / due : 0
+    book.missed = due - book.paid + (principalDue - repaid) + book.advance
   }
-  book.paid = Math.min(cash, due)
-  cash -= book.paid
-  const principalDue = book.maturity - book.refinanced
-  const repaid = Math.min(principalDue, cash)
-  cash -= repaid
-  const executed = Math.min(planned, cash / period)
-  const reserves = Math.max(0, cash - executed * period)
-  const repayment = book.maturity ? repaid / book.maturity : 0
-  const coupon = due ? book.paid / due : 0
   const sales: Lot = { due: w.day + term, rate: book.rate, claims: {} }
   const householdClaims: {
     group: import('./households').Household
     principal: number
   }[] = []
   const overdue: Lot = { due: w.day + 30, rate: 0, claims: {} }
-  for (const a of investors) {
-    const key = a.owner.key
-    const i = sector(key)
-    const buy = a.bid * fill,
-      roll = a.maturing * rollover
-    const pay = a.coupon * coupon,
-      redeem = a.maturing * repayment
-    const arrears =
-      Math.max(0, a.coupon - pay) + Math.max(0, a.maturing - roll - redeem)
+  for (let j = 0; j < investors.length; j++) {
+    const a = investors[j],
+      key = a.owner.key,
+      i = sector(key)
+    const at = j * 6
+    const buy = payments ? payments[at] : a.bid * fill,
+      roll = payments ? payments[at + 1] : a.maturing * rollover,
+      pay = payments ? payments[at + 2] : a.coupon * coupon,
+      redeem = payments ? payments[at + 3] : a.maturing * repayment
+    let late: number, principal: number
+    if (payments) {
+      late = payments[at + 4]
+      principal = payments[at + 5]
+    } else {
+      const arrears =
+        Math.max(0, a.coupon - pay) + Math.max(0, a.maturing - roll - redeem)
+      late = arrears > 1e-12 * Math.max(1, a.held) ? arrears : 0
+      principal = a.held - a.maturing + buy + roll + late
+    }
     if (buy || roll) sales.claims[key] = buy + roll
-    const late = arrears > 1e-12 * Math.max(1, a.held) ? arrears : 0
     if (late) overdue.claims[key] = late
-    const principal = a.held - a.maturing + buy + roll + late
     book.principal[i] += principal
     book.purchases[i] += buy + roll
     book.coupons[i] += pay
@@ -364,7 +467,7 @@ export function clearAuction(
     overdue.claims.bank = (overdue.claims.bank ?? 0) + book.advance
     book.principal[2] += book.advance
   }
-  book.missed = due - book.paid + (principalDue - repaid) + book.advance
+
   if (book.issued > 0) book.lots.push(sales)
   if (Object.keys(overdue.claims).length) book.lots.push(overdue)
   let debt = sum(book.principal)

@@ -53,10 +53,14 @@ export function earnYears(b: Base, d: Demography) {
     previous += before * residents
     earned += (years[i] - before) * residents
   }
-  const weights = origins(b, d)
-  if (earned > 0 && weights[b.ownerId] !== 1)
-    mix(weights, earned / (previous + earned), { [b.ownerId]: 1 })
+  postCareer(b, d, earned > 0 ? earned / (previous + earned) : 0)
   return years
+}
+
+export function postCareer(b: Base, d: Demography, share: number) {
+  const weights = origins(b, d)
+  if (share > 0 && weights[b.ownerId] !== 1)
+    mix(weights, share, { [b.ownerId]: 1 })
 }
 
 // The accrued claim belongs to residents. Move cohort means, not the cash

@@ -791,3 +791,34 @@ it('clears real ground lots in Wasm with the same quotes, bookings and arrival b
     setEngine(undefined)
   }
 })
+
+it('prices two contracts together and consumes the shared seller in order', async ({
+  onTestFinished,
+}) => {
+  const { testEngine } = await import('../test/wasm')
+  const { setEngine } = await import('../wasm/engine')
+  const { w, source, local, foreign } = setup()
+  placeOrder(w, source, local, item, 80, 75)
+  placeOrder(w, source, foreign, item, 70, 80)
+  w.day += 30
+  const ref = structuredClone(w)
+  clear(ref)
+  const e = testEngine()
+  setEngine(e)
+  onTestFinished(() => setEngine(undefined))
+  // The input array is reused as soon as run returns.
+  const run = e.world!.run
+  let paired = false
+  const calls = vi.spyOn(e.world!, 'run').mockImplementation((kind, rows, n) => {
+    if (kind === 22 && rows.length === 16 && rows[7] > 0 && rows[15] > 0)
+      paired = true
+    return run(kind, rows, n)
+  })
+  onTestFinished(() => calls.mockRestore())
+  clear(w)
+  expect(paired).toBe(true)
+  expect(w.agreements).toEqual(ref.agreements)
+  expect(w.ground).toEqual(ref.ground)
+  expect(w.unposted).toEqual(ref.unposted)
+  expect(source.plant!.stock[item]).toBeCloseTo(0)
+})

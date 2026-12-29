@@ -37,7 +37,7 @@ export function liveWorld(
       output = new Float64Array(memory.buffer, api.ruleOutput(), 4096)
     }
   }
-  const counts = new Uint32Array(37)
+  const counts = new Uint32Array(43)
   function run(kind: number, row: number[], expected: number) {
     refresh()
     input.set(row)

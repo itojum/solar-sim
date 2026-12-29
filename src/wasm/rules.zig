@@ -212,3 +212,33 @@ pub fn fleet(x: []const f64, out: []f64) ?usize {
     out[0..2].* = .{ ship, if (ship < 0) 0 else best };
     return 2;
 }
+
+// Price and fund an additional instalment from the same opening balance.
+pub const Extension = extern struct { loan: Loan, rate: f64, balance: f64, term: f64, other_rate: f64, other_term: f64 };
+pub fn extend(x: Extension) [8]f64 {
+    const debt = draw(.{ .rate = x.rate, .balance = x.balance, .term = x.term, .other_rate = x.other_rate, .amount = x.loan.amount, .other_term = x.other_term });
+    return fund(x.loan) ++ debt;
+}
+pub const Purchase = extern struct { terms: Finance, funding: f64, amount: f64, principal: f64, import_due: f64 };
+pub fn reserve(x: Purchase) [8]f64 {
+    const f = x.terms;
+    if (x.amount <= 0 or x.amount > credit(f)[0]) return @splat(0);
+    const cash = fund(.{ .cash = f.cash, .deposits = f.deposits, .loans = f.loans, .funding = x.funding, .idle = f.idle, .amount = x.amount });
+    return cash ++ [4]f64{ 1, f.balance + x.amount, x.principal + x.amount, f.merchant + if (x.import_due != 0) 0 else x.amount };
+}
+test "a merchant reservation checks credit before drawing idle funds" {
+    var x = std.mem.zeroes(Purchase);
+    x.terms.cash = 22;
+    x.terms.deposits = 100;
+    x.terms.idle = 25;
+    x.terms.equity = 100;
+    x.amount = 26;
+    try std.testing.expectEqual(@as(f64, 0), reserve(x)[4]);
+    x.amount = 25;
+    const result = reserve(x);
+    try std.testing.expectEqual(@as(f64, 25), result[3]);
+    try std.testing.expectEqual(@as(f64, 22), result[0]);
+    try std.testing.expectEqual(@as(f64, 25), result[7]);
+    x.terms.late = 1;
+    try std.testing.expectEqual(@as(f64, 0), reserve(x)[4]);
+}

@@ -119,7 +119,8 @@ it('rechecks shared liquidity after a different borrower draws and rolls back a 
   expect(bank).toEqual(prior)
   expect(financePurchase(f, b, 700)).toBe(true)
   expect(purchaseRoom(f, a)).toBe(300)
-  expect(e.world!.counts[10]).toBe(2)
+  expect(e.world!.counts[10]).toBe(0)
+  expect(e.world!.counts[42]).toBe(2)
   bank.stress = 0.5
   expect(purchaseRoom(f, a)).toBe(150)
 })
@@ -254,4 +255,33 @@ it('matches research teams over the input limit and selection in Zig', async () 
   expect(f.knowledge!.rate).toBeCloseTo(rate, 12)
   expect(e.world!.counts[27]).toBe(2)
   expect(e.world!.counts[28]).toBe(1)
+})
+
+it('retains a shared-bank draw while the second borrower overwrites the rule buffer', async () => {
+  const { openBank, financePurchase } = await import('../sim/credit')
+  const { coldWorld } = await import('../sim')
+  const w = coldWorld(2026),
+    a = w.bases.b0,
+    b = w.bases.b19,
+    f = w.factions[a.ownerId]
+  f.budget = undefined
+  const bank = (f.bank = openBank())
+  bank.equity = 4000
+  bank.cash = 1000
+  const e = testEngine()
+  setEngine(e)
+  expect(financePurchase(f, a, 150)).toBe(true)
+  expect(
+    financePurchase(f, a, 100, w.day + 30, () => financePurchase(f, b, 250)),
+  ).toBe(true)
+  expect(financePurchase(f, a, 50, w.day + 30)).toBe(true)
+  expect(bank.cash).toBe(450)
+  expect(bank.loans).toBe(550)
+  expect(bank.book[0]).toMatchObject({
+    balance: 300,
+    principal: 300,
+    merchant: 150,
+    imports: [{ amount: 150, due: w.day + 30 }],
+  })
+  expect(e.world!.counts[42]).toBe(4)
 })

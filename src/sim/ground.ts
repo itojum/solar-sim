@@ -243,6 +243,7 @@ type Request = {
   next: number
 }
 type Quote = {
+  agreement?: Agreement
   supply: Supply
   order: Request
   days: number
@@ -292,22 +293,52 @@ function manualReceipt(d: Depot, i: number) {
 
 // Keep the identity of each lot outside the numerical comparison. The
 // order of accepted rows is the original order, including across blocks.
-class SpotBook {
+class QuoteBook {
   private inputs: number[] = []
   private pairs: Quote[] = []
   private size = 0
   private accepted = 0
 
-  add(supply: Supply, order: Request, days: number, freight: number,
-      grade: number, retained: number, duty: number, quotes: Quote[]) {
+  add(
+    supply: Supply,
+    order: Request,
+    days: number,
+    freight: number,
+    grade: number,
+    retained: number,
+    duty: number,
+    quotes: Quote[],
+    terms?: Agreement,
+  ) {
     const k = this.size++
-    const q = this.pairs[k] ??= { supply, order, days, freight, duty, price: 0, unit: 0, assessed: 0, landed: 0, net: 0 }
+    const q: Quote = (this.pairs[k] ??= {
+      supply,
+      order,
+      days,
+      freight,
+      duty,
+      price: 0,
+      unit: 0,
+      assessed: 0,
+      landed: 0,
+      net: 0,
+    })
+    q.agreement = terms
     q.supply = supply
     q.order = order
     q.days = days
     q.freight = freight
     q.duty = duty
-    this.inputs.push(supply.ask, order.bid, freight, grade, retained, duty, supply.preference, -1)
+    this.inputs.push(
+      supply.ask,
+      order.bid,
+      freight,
+      grade,
+      retained,
+      duty,
+      supply.preference,
+      terms && !terms.reprice ? terms.unitPrice : -1,
+    )
     if (this.size === 512) this.flush(quotes)
   }
 
@@ -319,16 +350,23 @@ class SpotBook {
       if (!out[pos]) continue
       const q = this.pairs[k]
       q.price = out[pos]
-      q.unit = out[pos+1]
-      q.landed = out[pos+2]
-      q.assessed = out[pos+3]
-      q.net = out[pos+4]
+      q.unit = out[pos + 1]
+      q.landed = out[pos + 2]
+      q.assessed = out[pos + 3]
+      q.net = out[pos + 4]
       const old = quotes[this.accepted]
       if (old) Object.assign(old, q)
-      else quotes.push({...q})
+      else quotes.push({ ...q })
       this.accepted++
     }
     this.inputs.length = this.size = 0
+  }
+
+  take(quotes: Quote[]) {
+    this.flush(quotes)
+    const count = this.accepted
+    this.accepted = 0
+    return count
   }
 
   finish(orders: Request[], quotes: Quote[]) {
@@ -351,7 +389,7 @@ function quote(
   reuse: Quote | undefined,
   terms?: Agreement,
   ordinaryOnly = false,
-  spot?: SpotBook,
+  spot?: QuoteBook,
   rows?: Quote[],
 ): Quote | undefined {
   const { ask, depot } = supply,
@@ -376,8 +414,9 @@ function quote(
   if (!Number.isFinite(days) || !(grade > 0)) return
   const yieldRatio = days <= 30 ? 1 : retention(i, days - 30)
   if (spot) {
+    if (terms && !terms.reprice && !(terms.unitPrice > 0)) return
     spot.add(supply, order, days, freight, grade, yieldRatio,
-      tariff(w, from.ownerId, to.ownerId, i), rows!)
+      tariff(w, from.ownerId, to.ownerId, i), rows!, terms)
     return
   }
   const floor = (ask + freight) / yieldRatio
@@ -394,8 +433,7 @@ function quote(
   const duty = tariff(w, from.ownerId, to.ownerId, i)
   let price: number, unit: number, landed: number, assessed: number, net: number
   if (wasm?.world) {
-    // Fixed terms and a second attempt at ordinary handling depend on
-    // preceding settlements. They cannot share the initial spot batch.
+    // A second attempt at ordinary handling depends on the first sale.
     const values = wasm.world.run(22, [ask,order.bid,freight,grade,yieldRatio,duty,supply.preference,
       terms && !terms.reprice ? terms.unitPrice : -1],5)
     if (!values[0]) return
@@ -1085,7 +1123,7 @@ export function groundMarket(
   // Contract quotes are consumed immediately. Spot quotes live until
   // allocate finishes for this item on this body, never across auctions.
   const quotes: Quote[] = []
-  const spot = wasm?.world ? new SpotBook() : undefined
+  const spot = wasm?.world ? new QuoteBook() : undefined
   const bids: Quote[] = []
   let contractQuote: Quote | undefined
   // Share the settlement counter and the buffers only within this clearing.
@@ -1365,6 +1403,31 @@ export function groundMarket(
     }
   }
 
+  const receivers = new Set<Depot>()
+  function honor(i: number, q: Quote, a: Agreement) {
+    const { supply: source, order } = q
+    const to = order.depot
+    if (!(source.left > 0 && order.left > 0)) return
+    const requested = order.left
+    trade(i, q, source, order, a)
+    if (order.left < requested && !to.region.shared[i]) {
+      const rest = Math.min(
+        0.22 * storeGoal(to.b, i),
+        depletion(to.b, i) - (incoming.get(to.b.id)?.[i] ?? 0),
+      )
+      if (rest > order.left) {
+        to.flow.ordered[i] += rest - order.left
+        order.left = rest
+      }
+    }
+  }
+
+  function honorBatch(i: number) {
+    const count = spot!.take(quotes)
+    for (let j = 0; j < count; j++) honor(i, quotes[j], quotes[j].agreement!)
+    receivers.clear()
+  }
+
   function fillContracts(i: number, rows: Agreement[]) {
     // Sorting only within the commodity preserves contract precedence.
     if (rows.length > 1) rankContracts(rows)
@@ -1376,23 +1439,22 @@ export function groundMarket(
         order = to.order
       if (!source || !order || order.resale || !(order.left > 0)) continue
       if (!lineDemand(to.b, i)) continue
-      const q = quote(w, source, order, i, contractQuote, a)
-      if (q) {
-        contractQuote = q
-        const requested = order.left
-        trade(i, q, source, order, a)
-        if (order.left < requested && !to.region.shared[i]) {
-          const rest = Math.min(
-            0.22 * storeGoal(to.b, i),
-            depletion(to.b, i) - (incoming.get(to.b.id)?.[i] ?? 0),
-          )
-          if (rest > order.left) {
-            to.flow.ordered[i] += rest - order.left
-            order.left = rest
-          }
+      if (spot) {
+        // A delivery blends quality at the receiver and spends handling
+        // capacity. Requote either endpoint after such a delivery. Sellers
+        // may be shared: honor checks remaining stock in settlement order.
+        if (receivers.has(from) || receivers.has(to)) honorBatch(i)
+        quote(w, source, order, i, undefined, a, false, spot, quotes)
+        receivers.add(to)
+      } else {
+        const q = quote(w, source, order, i, contractQuote, a)
+        if (q) {
+          contractQuote = q
+          honor(i, q, a)
         }
       }
     }
+    if (spot) honorBatch(i)
   }
 
   let phase: Inspection = 'opening'

@@ -10,7 +10,7 @@ import { clamp, YEAR } from './core'
 
 // Scenario parameters, annual continuous hazards for 0–4, 5–9, …, 100+.
 // The last group is open-ended. These are not measured future mortality rates.
-const baseHazard = [
+export const baseHazard = [
   0.0066, 0.0006, 0.0005, 0.00085, 0.001, 0.0012, 0.00155, 0.002, 0.0027,
   0.0037, 0.005, 0.0075, 0.011, 0.016, 0.024, 0.038, 0.063, 0.105, 0.174, 0.27,
   0.42,

@@ -28,7 +28,7 @@ import { creditMonth } from './credit'
 import { captureInputs } from './quality'
 import { migrate } from './migration'
 import { serveStations } from './station'
-import { demographicMonth } from './demography'
+import { closeDemography } from './demography'
 import names from '../data/civilizations.json'
 import { stepsPerTier } from '../data/technology'
 import { initKnowledge, researchCapacity, selectProject } from './technology'
@@ -290,10 +290,10 @@ function closeMonth(w: World, cycle: number) {
   migrate(w)
   serveStations(w)
   planColonies(w)
-  for (const b of baseIndex(w).all) {
-    if (w.autonomyStudy) observeLocal(w.autonomyStudy, b)
-    demographicMonth(b)
-  }
+  const residents = baseIndex(w).all
+  if (w.autonomyStudy)
+    for (const b of residents) observeLocal(w.autonomyStudy, b)
+  closeDemography(residents)
   observeEconomy(w)
   reviewPolicies(w)
   conflicts(w)

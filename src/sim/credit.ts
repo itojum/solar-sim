@@ -231,17 +231,32 @@ export function lendingRoom(f: Faction) {
 function firmLimit(f: Faction) {
   return Math.min(lendingRoom(f), 0.25 * f.bank!.equity)
 }
+function applyFunding(f: Faction, r: Float64Array) {
+  const bank = f.bank!
+  if (r[3] > 0) {
+    pool(f)!.cash -= r[3]
+    bank.funding = r[2]
+  }
+  bank.cash = r[0]
+  bank.loans = r[1]
+}
 // Every loan pays out cash that already exists, first the bank's own.
 function lend(f: Faction, amount: number) {
   const bank = f.bank!
   if (wasm?.world) {
-    const r = wasm.world.run(10, [bank.cash, bank.deposits, bank.loans, bank.funding ?? 0, idleFunds(f), amount], 4)
-    if (r[3] > 0) {
-      pool(f)!.cash -= r[3]
-      bank.funding = r[2]
-    }
-    bank.cash = r[0]
-    bank.loans = r[1]
+    const r = wasm.world.run(
+      10,
+      [
+        bank.cash,
+        bank.deposits,
+        bank.loans,
+        bank.funding ?? 0,
+        idleFunds(f),
+        amount,
+      ],
+      4,
+    )
+    applyFunding(f, r)
     return
   }
   const gap = Math.min(
@@ -256,6 +271,7 @@ function lend(f: Faction, amount: number) {
   bank.cash -= amount
   bank.loans += amount
 }
+
 // Interest is due each quarter. Cash beyond the deposit buffer repays the
 // most expensive source first.
 function refinance(f: Faction) {
@@ -1291,8 +1307,8 @@ function advance(f: Faction, find: (l: Loan) => boolean, fresh: Loan) {
 
 function draw(f: Faction, old: Loan | undefined, fresh: Loan) {
   const bank = f.bank!
-  lend(f, fresh.balance)
   if (!old) {
+    lend(f, fresh.balance)
     bank.book.push(fresh)
     return fresh
   }
@@ -1300,21 +1316,28 @@ function draw(f: Faction, old: Loan | undefined, fresh: Loan) {
     const r = wasm.world.run(
       11,
       [
+        bank.cash,
+        bank.deposits,
+        bank.loans,
+        bank.funding ?? 0,
+        idleFunds(f),
+        fresh.balance,
         old.rate,
         old.balance,
         old.term ?? 16,
         fresh.rate,
-        fresh.balance,
         fresh.term ?? 0,
       ],
-      4,
+      8,
     )
-    old.rate = r[2]
-    old.balance = r[0]
-    if (fresh.term) old.term = r[3]
-    old.principal = r[1]
+    applyFunding(f, r)
+    old.rate = r[6]
+    old.balance = r[4]
+    if (fresh.term) old.term = r[7]
+    old.principal = r[5]
     return old
   }
+  lend(f, fresh.balance)
   old.rate =
     (old.rate * old.balance + fresh.rate * fresh.balance) /
     (old.balance + fresh.balance)
@@ -1323,6 +1346,7 @@ function draw(f: Faction, old: Loan | undefined, fresh: Loan) {
   old.principal = old.balance
   return old
 }
+
 const contract = (b: Base, bank: Bank, name: string, amount: number): Loan => ({
   name,
   base: b.id,
@@ -1414,6 +1438,32 @@ export function purchaseRoom(f: Faction, b: Base, importing = false) {
   return purchaseLimit(f, b, bank, merchantLoan(bank, b.id), importing)
 }
 
+function purchaseTerms(
+  f: Faction,
+  b: Base,
+  bank: Bank,
+  old: Loan | undefined,
+  importing: boolean,
+) {
+  const credit = b.merchantCredit
+  return [
+    bank.cash,
+    bank.deposits,
+    idleFunds(f),
+    bank.equity,
+    bank.loans,
+    bank.stress,
+    0,
+    old?.balance ?? 0,
+    old?.merchant ?? 0,
+    +(importing && !!b.office?.last),
+    b.office?.last?.sales ?? 0,
+    old?.imports?.reduce((v, d) => v + d.amount, 0) ?? 0,
+    +!!bank.crisis,
+    +(credit?.owner === b.ownerId),
+    credit?.repaid ?? 0,
+  ]
+}
 function purchaseLimit(
   f: Faction,
   b: Base,
@@ -1426,23 +1476,7 @@ function purchaseLimit(
   if (wasm?.world)
     return wasm.world.purchaseLimit(
       b,
-      [
-        bank.cash,
-        bank.deposits,
-        idleFunds(f),
-        bank.equity,
-        bank.loans,
-        bank.stress,
-        0,
-        old?.balance ?? 0,
-        old?.merchant ?? 0,
-        +(importing && !!b.office?.last),
-        b.office?.last?.sales ?? 0,
-        old?.imports?.reduce((v, d) => v + d.amount, 0) ?? 0,
-        +!!bank.crisis,
-        +(credit?.owner === b.ownerId),
-        credit?.repaid ?? 0,
-      ],
+      purchaseTerms(f, b, bank, old, importing),
     )
   let cap = bank.equity * 0.25
   // Allow a small starter line. Beyond that require turnover to cover
@@ -1480,7 +1514,19 @@ export function financePurchase(
   const bank = f.bank
   if (!bank || b.blockade) return false
   const old = merchantLoan(bank, b.id)
-  if (amount > purchaseLimit(f, b, bank, old, importDue !== undefined))
+  let reserved: Float64Array | undefined
+  if (wasm?.world) {
+    if (old?.missed || old?.imports?.[0]?.late) return false
+    const terms = purchaseTerms(f, b, bank, old, importDue !== undefined)
+    terms.push(
+      bank.funding ?? 0,
+      amount,
+      old?.principal ?? 0,
+      +(importDue !== undefined),
+    )
+    reserved = wasm.world.run(42, terms, 8)
+    if (!reserved[4]) return false
+  } else if (amount > purchaseLimit(f, b, bank, old, importDue !== undefined))
     return false
   // Reserve liquidity before the counterparty draws from a possibly shared
   // bank. A declined second leg must leave neither a loan nor new funding.
@@ -1488,22 +1534,28 @@ export function financePurchase(
     const { cash, loans, funding } = bank
     const fund = pool(f)
     const before = fund?.cash
-    lend(f, amount)
+    if (reserved) applyFunding(f, reserved)
+    else lend(f, amount)
+    // A counterparty can call Wasm again and change a shared bank. Apply
+    // the loan to the actual balance only after that callback succeeds.
+    reserved = undefined
     if (!confirm()) {
       Object.assign(bank, { cash, loans, funding })
       if (fund && before !== undefined) fund.cash = before
       return false
     }
-  } else lend(f, amount)
+  } else if (reserved) applyFunding(f, reserved)
+  else lend(f, amount)
   const loan: Loan = old ?? {
     ...contract(b, bank, '港の商社', amount),
     merchant: 0,
   }
   if (old) {
-    loan.balance += amount
-    loan.principal += amount
+    loan.balance = reserved ? reserved[5] : loan.balance + amount
+    loan.principal = reserved ? reserved[6] : loan.principal + amount
   } else bank.book.push(loan)
-  if (importDue === undefined) loan.merchant! += amount
+  if (importDue === undefined)
+    loan.merchant = reserved ? reserved[7] : loan.merchant! + amount
   else {
     const draws = (loan.imports ??= [])
     const draw = draws.find((d) => d.due === importDue)

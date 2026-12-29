@@ -1,3 +1,5 @@
+const bonds = @import("bonds.zig");
+const demography = @import("demography.zig");
 const budget = @import("budget.zig");
 const chain = @import("chain.zig");
 const households = @import("households.zig");
@@ -90,7 +92,7 @@ export fn runRule(kind: u32, n: usize) usize {
         8 => route(n),
         9 => if (n <= input.len) rules.fleet(input[0..n], &output) orelse 0 else 0,
         10 => apply(rules.Loan, rules.fund, n),
-        11 => apply(rules.Draw, rules.draw, n),
+        11 => apply(rules.Extension, rules.extend, n),
         14 => apply(rules.Finance, rules.credit, n),
         18 => if (n <= input.len) cruise.live(input[0..n], &output) else 0,
         19 => intervention(n),
@@ -110,6 +112,12 @@ export fn runRule(kind: u32, n: usize) usize {
         34 => apply(chain.Year, chain.link, n),
         35 => apply(budget.Finance, budget.plan, n),
         36 => if (n <= input.len) budget.distribute(input[0..n], &output) else 0,
+        37 => apply(demography.Month, demography.close, n),
+        38 => apply(demography.Population, demography.plan, n),
+        39 => apply(bonds.Market, bonds.rates, n),
+        40 => if (n <= input.len) bonds.bids(input[0..n], &output) else 0,
+        41 => if (n <= input.len) bonds.clear(input[0..n], &output) else 0,
+        42 => apply(rules.Purchase, rules.reserve, n),
         else => 0,
     };
 }
