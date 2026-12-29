@@ -125,7 +125,7 @@ CIの両ジョブとBenchは、実行するワークフローの版に含まれ�
 
 手元やAgentの環境は性能がまちまちなので、計算時間の比較はGitHub Actionsで行う（`.github/workflows/bench.yml`）。GitHubのランナーもCPUは毎回変わるため、秒数を過去の実行と比べない。**同じマシンで測った比較元とブランチの差だけを使う。**
 
-比較する2版の `src/sim/`、`src/data/`、`src/orbit/`（`*.test.*` と Markdown を除く）、`tsconfig*.json`、`package.json`、`package-lock.json`、`.nvmrc` に差がない場合は起動しない。画面や文書だけの変更、両版に共通の計測スクリプトだけの変更がこれに当たる。手動で起動した場合も、まず `changes` が両端のコミットを比較する。対象に差がなければ実行概要に理由を残し、10年・200年とも計測ジョブを省略する。差があれば判定時のコミットに固定して計測する。
+通常の比較では、2版の `src/sim/`、`src/data/`、`src/orbit/`、`src/wasm/`、`scripts/zig.mjs`（`*.test.*` と Markdown を除く）、`tsconfig*.json`、`package.json`、`package-lock.json`、`.nvmrc` に差がない場合は起動しない。画面や文書だけの変更、両版に共通の計測スクリプトだけの変更がこれに当たる。手動で起動した場合も、まず `changes` が両端のコミットを比較する。対象に差がなければ実行概要に理由を残し、10年・200年とも計測ジョブを省略する。差があれば判定時のコミットに固定して計測する。 エンジンを切り替える比較では、同じコミットでも計算方式に差があるため計測する。
 
 Actions画面の「Bench」→「Run workflow」か、次のコマンドで始める。ブランチは先にpushしておく。
 

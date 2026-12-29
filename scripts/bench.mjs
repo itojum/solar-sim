@@ -15,7 +15,7 @@ import {
   statisticsReport,
   profileReport,
 } from './bench-stats.mjs'
-import { writeFile } from 'node:fs/promises'
+import { readFile, writeFile } from 'node:fs/promises'
 import { fork } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { once } from 'node:events'
@@ -34,9 +34,11 @@ function hash(world) {
 
 // メモリの状態が混ざらないよう、版ごとに別のプロセスで計算する。
 async function measure(bundle) {
-  const { createWorld, step, bodyNames, worldProductivity, watchEmployerHires } = await import(
-    pathToFileURL(bundle).href
-  )
+  const sim = await import(pathToFileURL(bundle).href)
+  const { createWorld, step, bodyNames, worldProductivity, watchEmployerHires } = sim
+  const file = process.argv[3]
+  const engine = file ? sim.createEngine(await readFile(file)) : undefined
+  if (file) sim.setEngine(engine)
   let finalWorld
   process.on('message', async ({ seed, days, statistics, diagnose }) => {
     if (diagnose === 'late') {
@@ -67,6 +69,9 @@ async function measure(bundle) {
       process.send(breakdown)
       return
     }
+    // Exclude world initialization. Fail if the actual timed simulation ran TS only.
+    const before = engine?.production.runs
+    const priorAreas = engine?.production.processed
     let peakClosingUs = 0
     let elapsed = 0,
       day = 0
@@ -104,6 +109,11 @@ async function measure(bundle) {
         advance(Math.ceil(year * 365.2425), closings)
         const row = snapshot(world, year, bodyNames)
         row.cpuUs = elapsed
+        row.scale = {
+          bases: Object.keys(world.bases).length,
+          firms: Object.values(world.companies ?? {}).filter((c) => !c.closed).length,
+          ships: Object.keys(world.ships).length,
+        }
         row.recentMean = closings.recent()
         row.growth = closings.growth()
         row.flows = closings.flows()
@@ -122,9 +132,17 @@ async function measure(bundle) {
       }
     }
     advance(days)
+    const production = engine && {
+      calls: engine.production.runs - before,
+      areas: engine.production.processed - priorAreas,
+      bytes: engine.memory.buffer.byteLength,
+    }
+    if (production && production.calls !== Math.floor(days / 30))
+      throw new Error('Wasmの呼び出し回数と月次決算数が一致しません')
     if (statistics) finalWorld = world
     process.send({
       samples,
+      production,
       cpuUs: elapsed,
       bases: Object.keys(world.bases).length,
       ships: Object.keys(world.ships).length,
@@ -152,6 +170,7 @@ async function main() {
       years: { type: 'string', default: '10' },
       output: { type: 'string' },
       rounds: { type: 'string', default: '3' },
+      wasm: { type: 'boolean', default: false },
       together: { type: 'boolean', default: false },
     },
   })
@@ -168,6 +187,12 @@ async function main() {
     throw new Error('--years は正の数、--rounds は1以上の整数で指定')
   const days = Math.round(years * 365.25)
 
+  if (values.wasm && years !== 200) throw new Error('--wasm は200年比較用です')
+  const wasm = values.wasm && resolve(values.head, 'src/wasm/economy.wasm')
+  const implementation = wasm
+    ? 'Zig/Wasm sha256=' + createHash('sha256').update(await readFile(wasm)).digest('hex')
+    : 'TypeScript'
+  console.log('比較元 TypeScript → 変更後 ' + implementation)
   const warmup = Math.min(days, 1096)
   const root = fileURLToPath(new URL('..', import.meta.url))
   const out = await mkdtemp(join(root, 'node_modules/.bench-'))
@@ -175,7 +200,7 @@ async function main() {
   try {
     const bundles = [
       await bundleStep(resolve(values.base), join(out, 'base')),
-      await bundleStep(resolve(values.head), join(out, 'head')),
+      await bundleStep(resolve(values.head), join(out, 'head'), values.wasm),
     ]
     const rows = seeds.map((seed) => ({ seed, pairs: [] }))
     const profiles = []
@@ -183,9 +208,10 @@ async function main() {
       // 同じ計算でもプロセスごとに速さの癖が違う。使い回すと全部の回が
       // 同じ向きにずれるので、往復ごとに作り直す。
       const pair = []
-      for (const bundle of bundles) {
+      for (const [side, bundle] of bundles.entries()) {
         // 最適化とメモリの回収を裏のスレッドで行うと、そのCPU時間が毎回変わる。
-        const child = fork(fileURLToPath(import.meta.url), [bundle], {
+        const args = side === 1 && wasm ? [bundle, wasm] : [bundle]
+        const child = fork(fileURLToPath(import.meta.url), args, {
           execArgv: ['--single-threaded'],
         })
         children.add(child)
@@ -249,9 +275,20 @@ async function main() {
           `\nシード ${seed} の最終JSONの差（World直下）　${changed.join('、') || 'キー順のみ'}`,
         )
       }
-      const stats = rows.map((row) => statisticsRecord(row, days))
-      for (const { seed, base, head } of stats) {
-        console.log('\n' + footprintReport(seed, base.at(-1).footprint, head.at(-1).footprint))
+      const stats = rows.map((row) => ({
+        ...statisticsRecord(row, days),
+        production: row.pairs[0][1].production,
+        implementation: { base: 'TypeScript', head: implementation },
+      }))
+      for (const { seed, base, head, production } of stats) {
+        if (production)
+          console.log(
+            `Wasm月次生産 シード ${seed} 呼び出し ${production.calls} 回、延べ ${production.areas} 地域、線形メモリ ${production.bytes} bytes`,
+          )
+        console.log(
+          '\n' +
+            footprintReport(seed, base.at(-1).footprint, head.at(-1).footprint),
+        )
         console.log('\n' + statisticsReport(seed, base, head))
       }
       if (values.output)
@@ -278,7 +315,7 @@ async function reply(child) {
   }
 }
 
-async function bundleStep(dir, outDir) {
+async function bundleStep(dir, outDir, wasm = false) {
   const { build } = await import('vite')
   await build({
     root: dir,
@@ -286,7 +323,7 @@ async function bundleStep(dir, outDir) {
     logLevel: 'error',
     publicDir: false,
     build: {
-      ssr: 'src/sim/index.ts',
+      ssr: wasm ? 'src/wasm/bench.ts' : 'src/sim/index.ts',
       sourcemap: 'hidden',
       outDir,
       rollupOptions: { output: { entryFileNames: 'sim.mjs' } },

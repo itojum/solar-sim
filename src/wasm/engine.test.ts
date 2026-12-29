@@ -4,40 +4,70 @@ import { operatingAnchor, stockPressure } from '../sim/products'
 import { createEngine } from './engine'
 
 it('matches the TS formulas just below, at and above both limits', () => {
-  const { prices } = testEngine()
+  const { production } = testEngine()
+  production.begin(1, 1)
   const rows = [0, 1].flatMap((shortage) => {
     const limit = shortage ? 5 : 0.38
     const ratio = 1.82 / (limit - 1.5 * shortage) - 0.4
     return [-1e-10, 0, 1e-10].map((delta) => [ratio + delta, shortage])
   })
-  const c = prices.columns
-  for (const [i, [ratio, shortage]] of rows.entries()) {
+  const { prices: c, production: p } = production.area(0)
+  for (const [j, [ratio, shortage]] of rows.entries()) {
+    const i = j + 5
     c.base[i] = i * 0.19
-    c.cost[i] = 0.001 + i
-    c.basis[i] = 15.25
-    c.stockRatio[i] = ratio
-    c.ownRatio[i] = ratio * 1.25
-    c.shortage[i] = shortage
+    p.previousCost[i] = 0.001 + i
+    p.unitCost[i] = 15.25
+    p.floor[i] = 1
+    p.stock[i] = p.reserved[i] = ratio
+    p.exports[i] = 0.2
+    p.orders[i] = shortage
   }
-  prices.run(0, rows.length)
-  for (const [i, [ratio, shortage]] of rows.entries()) {
-    expect(c.anchor[i]).toBe(operatingAnchor(c.base[i], c.cost[i], c.basis[i]))
+  production.run()
+  for (const [j, [ratio, shortage]] of rows.entries()) {
+    const i = j + 5
+    expect(c.anchor[i]).toBe(
+      operatingAnchor(c.base[i], p.previousCost[i], 15.25),
+    )
     expect(c.pressure[i]).toBe(stockPressure(ratio, shortage))
-    expect(c.ownPressure[i]).toBe(stockPressure(ratio * 1.25, shortage))
+    expect(c.ownPressure[i]).toBe(stockPressure(ratio / 0.8, shortage))
   }
 })
 
-it('refreshes detached views and rejects invalid ranges or results', () => {
-  const { memory, prices } = testEngine()
-  const old = prices.columns
-  memory.grow(1)
-  expect(prices.columns).not.toBe(old)
-  prices.run(0, 40)
-  expect(prices.columns.pressure[39]).toBe(stockPressure(0, 0))
-  for (const n of [-1, 1.5, NaN, 41, 2 ** 32])
-    expect(() => prices.run(0, n)).toThrow(RangeError)
-  prices.columns.cost[39] = NaN
-  expect(() => prices.run(5, 40)).toThrow()
-  expect(prices.runs).toBe(1)
+it('rejects invalid counts and non-finite prices', () => {
+  const { production } = testEngine()
+  for (const n of [-1, 1.5, NaN, 2 ** 32])
+    expect(() => production.begin(n, n)).toThrow(RangeError)
+  production.begin(1, 1)
+  production.area(0).production.previousCost[39] = NaN
+  expect(() => production.run()).toThrow()
+  expect(production.runs).toBe(0)
   expect(() => createEngine(new Uint8Array())).toThrow()
+})
+
+it('grows the monthly workspace, rejects incomplete batches and reuses it after failure', () => {
+  const { production, memory } = testEngine()
+  const bytes = memory.buffer.byteLength
+  production.begin(0, 0)
+  production.run()
+  expect(production.runs).toBe(0)
+  expect(() => production.begin(2, 1)).toThrow(RangeError)
+  production.begin(100, 125)
+  expect(memory.buffer.byteLength).toBeGreaterThan(bytes)
+  expect(() => production.area(100)).toThrow(RangeError)
+  const first = production.area(0)
+  const last = production.area(99)
+  first.demand.baseline[2] = 12
+  last.demand.baseline[2] = 3
+  last.demand.observed[2] = NaN
+  expect(() => production.run()).toThrow()
+  expect(production.runs).toBe(0)
+  last.demand.observed[2] = 3
+  production.run()
+  expect(first.demand.trend[2]).toBe(12 + 0.32 * (0 - 12))
+  expect(last.demand.trend[2]).toBe(3)
+  expect(production.runs).toBe(1)
+  expect(production.processed).toBe(100)
+  memory.grow(1)
+  production.begin(1, 1)
+  expect(production.area(0)).not.toBe(first)
 })

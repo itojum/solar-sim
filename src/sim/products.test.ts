@@ -1,10 +1,15 @@
+import { testEngine } from '../test/wasm'
+import { setEngine } from '../wasm/engine'
 import { initializeMethods } from './methods'
 import { expect, it, vi } from 'vitest'
+import * as credit from './credit'
+import * as production from './products'
 import * as costing from './costing'
 import { factoryFor } from './factories'
 import { grade } from './quality'
 import { initializePlant, productionMonth } from './accounts'
 import { createWorld, resources } from './index'
+import { productionAreas } from './baseIndex'
 import { found } from './economy'
 import { manufacture, products, retention } from './products'
 
@@ -76,6 +81,34 @@ it('keeps the 40 cargo types in dependency order with physical shipment properti
   expect(products[39].hazard).toBe(true)
 })
 
+it('closes all production areas in a single Wasm call', () => {
+  const w = createWorld(2026)
+  const areas = productionAreas(w)
+  const count = areas.length
+  expect(count).toBeGreaterThan(1)
+  const zig = testEngine()
+  const fund = vi.spyOn(credit, 'fundUntilPayment')
+  const close = vi.spyOn(zig.production, 'run')
+  const settle = vi.spyOn(production, 'finishProduction')
+  setEngine(zig)
+  try {
+    productionMonth(w)
+    expect(fund).toHaveBeenCalledTimes(areas.flat().length)
+    expect(close).toHaveBeenCalledTimes(1)
+    expect(settle).toHaveBeenCalledTimes(count)
+    expect(fund.mock.invocationCallOrder.at(-1)).toBeLessThan(
+      close.mock.invocationCallOrder[0],
+    )
+    expect(close).toHaveBeenCalledBefore(settle)
+    expect(zig.production.processed).toBe(count)
+  } finally {
+    setEngine(undefined)
+    fund.mockRestore()
+    close.mockRestore()
+    settle.mockRestore()
+  }
+})
+
 it('records each physical input once, keeps legacy balances and reconciles gross production with stock', () => {
   // A fresh plant, independent of the 24-period Earth opening rehearsal.
   const { w, f } = home()
@@ -90,7 +123,26 @@ it('records each physical input once, keeps legacy balances and reconciles gross
   p.inputs[0] = 5
   p.made[0] = 14
   p.warrant = { owner: f.id, arms: 0, works: 1e12 }
+  // Both engines receive the same upstream freight. The charge to a
+  // downstream line must reflect the actual mix after production.
+  p.embeddedFreight![2] = 0.01
+  const [site, owner] = structuredClone([b, f] as const)
+  const copy = site.plant!
   manufacture(b, f, p, false)
+  const zig = testEngine()
+  setEngine(zig)
+  try {
+    manufacture(site, owner, copy, false)
+  } finally {
+    setEngine(undefined)
+  }
+  expect(zig.production.runs).toBe(1)
+  expect(copy).toEqual(p)
+  const gross = (plant: typeof p) =>
+    plant.made.reduce((sum, made, i) => sum + made * plant.price[i], 0)
+  expect(gross(copy)).toBe(gross(p))
+  expect(gross(copy)).toBeGreaterThan(0)
+  expect(copy.productionFreight!.some((value, i) => i >= 5 && value > 0)).toBe(true)
   const needed = products.map(() => 0)
   for (let i = 5; i < 40; i++) {
     for (const [j, need] of products[i].recipe) needed[j] += need * p.made[i]

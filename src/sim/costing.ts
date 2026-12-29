@@ -1,3 +1,4 @@
+import type { Region } from '../wasm/engine'
 import { numericRow } from './numericRows'
 import { throughputAt } from './workstations'
 import { efficiencyGrade } from '../data/efficiency'
@@ -310,4 +311,47 @@ export function updateProductionCost(
   const p = b.plant!
   calculateCost(b, f, i, line, p)
   return p.productionCost![i]
+}
+
+// Batch only the parts fixed by the posted prices and this month's payroll.
+// Do not read freight until earlier lines have mixed their actual output.
+export function prepareCosts(
+  c: Region['costs'],
+  b: Base,
+  f: Faction,
+  lines: ProductionLine[],
+  running: number[],
+) {
+  const p = b.plant!
+  c.enabled.fill(0)
+  for (const i of running) {
+    const item = products[i]
+    const { recipe, shop, gear } = lines[i]
+    let materials = 0,
+      energy = 0
+    for (const [r, qty] of recipe) {
+      const unit = p.price[r] ?? products[r].price
+      if (r === 2) energy += unit * qty
+      else materials += unit * qty
+    }
+    const name = facilityName(b, i)
+    const rate = name ? payrollRate(b, name, shop) : undefined
+    const automation =
+      gear?.levels.automation ?? localTech(b, f).automation ?? 1
+    c.enabled[i] = 1
+    c.price[i] = item.price
+    c.materials[i] = materials
+    c.energy[i] = energy
+    c.digging[i] = i < 15 ? diggingAt(b, i) : 1
+    c.level[i] = b.facilities[1]?.level ?? 1
+    c.grade[i] = efficiencyGrade(automation)
+    c.payrollRate[i] = rate ?? 0
+    c.paid[i] = rate === undefined ? 0 : 1
+    c.unmanned[i] = b.unmanned ? 1 : 0
+    c.damage[i] = b.damage
+    c.maintenancePaid[i] = b.maintenancePaid ?? 1
+    c.hazard[i] = item.hazard ? 1 : 0
+    c.cluster[i] = name && i >= 15 ? (gear?.cluster ?? 0) : 0
+    c.spoilage[i] = item.spoilage
+  }
 }

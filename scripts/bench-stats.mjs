@@ -390,6 +390,7 @@ export function statisticsReport(seed, base, head) {
           }),
         )]
       : []),
+    ...(pairs.every(([a, b]) => a.scale && b.scale) ? [intervalReport(pairs)] : []),
     trend(metrics.slice(0, 6)),
     trend(metrics.slice(6, 12)),
     trend(metrics.slice(12, 17)),
@@ -511,4 +512,22 @@ export function statisticsRecord({ seed, pairs }, days) {
       rounds: pairs.map(([a, b]) => ({ baseUs: a.cpuUs, headUs: b.cpuUs })),
     },
   }
+}
+
+
+// A snapshot ends on ceil(year * 365.2425), one day before the last timed step.
+export function intervalReport(pairs) {
+  const scale = ({ bases, firms, ships }) => [bases, firms, ships].join('/')
+  const intervals = pairs.map(([a, b], i) => {
+    const prior = pairs[i - 1]
+    const days = Math.ceil(a.year * 365.2425) - Math.ceil((prior?.[0].year ?? 0) * 365.2425)
+    return [a, b].map((row, side) => (row.cpuUs - (prior?.[side].cpuUs ?? 0)) / days / 1000)
+  })
+  const slowdown = intervals.at(-1).map((ms, i) => (ms / intervals[0][i]).toFixed(3))
+  return table(
+    ['年', '比較元 ms/日', '変更後 ms/日', '比較元 拠点/活動企業/船', '変更後 拠点/活動企業/船'],
+    pairs.map(([a, b], i) => [
+      a.year, ...intervals[i].map(x => x.toFixed(4)), scale(a.scale), scale(b.scale),
+    ]),
+  ) + '\n\n終盤÷序盤（比較元 → 変更後） ' + slowdown.join(' → ')
 }
