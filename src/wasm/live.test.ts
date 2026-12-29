@@ -66,7 +66,7 @@ it('integrates and checks a tug flight in Zig and restores its knots in TS', asy
   expect(verifyCruise(stored)).toBe(false)
 })
 
-it('quotes all stores across blocks and invalidates a changed lot before rebooking', async () => {
+it('quotes all stores in one opening and invalidates a changed lot before rebooking', async () => {
   const { coldWorld } = await import('../sim')
   const { OrderBook } = await import('../sim/orderBook')
   const { open, shortage, surplus, bidPrice, askPrice } =
@@ -88,13 +88,14 @@ it('quotes all stores across blocks and invalidates a changed lot before rebooki
     ])
   }
   for (const b of ports) for (let i = 0; i < 40; i++) check(b, i)
-  expect(e.world!.counts[21]).toBe(Math.ceil(ports.length / 7))
+  expect(e.world!.counts[21]).toBe(1)
   const b = ports[0]
   b.plant.stock[28] *= 0.5
   b.stock.water = 0
   b.plant.unitCost![28] = 1e8
   check(b, 28)
   check(b, 0)
+  expect(e.world!.counts[21]).toBe(3)
 })
 
 it('rechecks shared liquidity after a different borrower draws and rolls back a rejected second leg', async () => {
