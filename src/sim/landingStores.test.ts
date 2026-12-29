@@ -18,6 +18,7 @@ it('costs a remote settlement before launch without drawing any stores', () => {
   const fed = landingStores(b, 900, 1e6, upkeep)
   expect(fed.food).toBeLessThan(far.food)
   expect(fed.energy).toBeGreaterThanOrEqual(far.energy)
+  expect(landingStores(b, 900, 0, upkeep, 210).food).toBeGreaterThan(far.food)
   upkeep.fuel = 300
   expect(landingStores(b, 900, 0, upkeep).fuel).toBeGreaterThan(far.fuel)
   expect(Object.keys(w.bases)).toEqual(keys)

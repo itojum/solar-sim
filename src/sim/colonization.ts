@@ -108,7 +108,7 @@ export function fundExpedition(
 
   const flight = route.arrive - route.depart
   const preview =
-    !destination && !robotic && !ringMass && flight > 360
+    (!destination || plan) && !robotic && !ringMass && flight > 360
       ? outline(
           w,
           f,
@@ -121,17 +121,18 @@ export function fundExpedition(
           localTech(origin, f),
         ).b
       : undefined
-  const required =
-    preview && landingStores(preview, flight, 0, monthlyMaintenance(preview, f))
-  const provisioned =
-    preview && nutrientCargo
-      ? landingStores(
-          preview,
-          flight,
-          nutrientCargo,
-          monthlyMaintenance(preview, f),
-        )
-      : required
+  const tanks = destination?.reserves ?? preview?.reserves
+  const estimate = (quantity: number) =>
+    preview &&
+    landingStores(
+      preview,
+      flight,
+      quantity,
+      monthlyMaintenance(preview, f),
+      plan ? 30 * plan.months : 0,
+    )
+  const required = estimate(0)
+  const provisioned = nutrientCargo ? estimate(nutrientCargo) : required
   for (const days of [840, 600, 360]) {
     if (days < minDays) break
     const cargo = empty()
@@ -144,13 +145,13 @@ export function fundExpedition(
     // be financed or launched, retender without it before cutting food.
     for (;;) {
       const floor = nutrientCargo ? provisioned : required
-      if (floor && preview) {
+      if (floor && tanks) {
         // Food over the fresh store limit is preserved on landing. Other
         // supplies cannot exceed the port's actual tank capacity.
         if (
-          floor.energy > preview.reserves.energy ||
-          floor.water > preview.reserves.water ||
-          floor.fuel > preview.reserves.fuel
+          floor.energy > tanks.energy ||
+          floor.water > tanks.water ||
+          floor.fuel > tanks.fuel
         ) {
           if (!nutrientCargo) return null
           nutrientCargo = 0
@@ -158,7 +159,11 @@ export function fundExpedition(
           continue
         }
         for (const r of resources)
-          cargo[r] = Math.max(days * units * data.resources[r].demand, floor[r])
+          cargo[r] = Math.max(
+            days * units * data.resources[r].demand +
+              (plan ? plan.months * plan.upkeep[r] : 0),
+            floor[r],
+          )
       }
       const freight = equipment.reduce(
         (n, [i, x]) => n + x * products[i].mass,
