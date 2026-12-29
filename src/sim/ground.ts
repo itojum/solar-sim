@@ -1292,22 +1292,22 @@ export function groundMarket(
     for (const a of rows) {
       const from = nodes.get(a.from),
         to = nodes.get(a.to)
-      if (!from || !to || from.b.bodyId !== to.b.bodyId || !lineDemand(to.b, i))
-        continue
+      if (!from || !to || from.b.bodyId !== to.b.bodyId) continue
       const source = from.offer,
         order = to.order
       if (!source || !order || order.resale || !(order.left > 0)) continue
+      if (!lineDemand(to.b, i)) continue
       const q = quote(w, source, order, i, contractQuote, a)
       if (q) {
         contractQuote = q
         const requested = order.left
         trade(i, q, source, order, a)
-        if (order.left < requested) {
+        if (order.left < requested && !to.region.shared[i]) {
           const rest = Math.min(
             0.22 * storeGoal(to.b, i),
             depletion(to.b, i) - (incoming.get(to.b.id)?.[i] ?? 0),
           )
-          if (!to.region.shared[i] && rest > order.left) {
+          if (rest > order.left) {
             to.flow.ordered[i] += rest - order.left
             order.left = rest
           }

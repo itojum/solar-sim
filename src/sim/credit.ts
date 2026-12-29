@@ -1,4 +1,5 @@
 import { farmTrial } from './farmTrial'
+import { shipIds } from './shipIds'
 import { workplaces } from './workplaces'
 import { serviceOperator, operatingGap } from './operatorCredit'
 import { postCash } from './branchCash'
@@ -10,7 +11,7 @@ import { auctionHomes, housingCredit } from './housing'
 import { paymentPlan, type Payment } from './paymentPlan'
 import { batchQuote, processRecipe } from './products'
 import { exportStore } from './exports'
-import { productionAreas } from './baseIndex'
+import { baseIndex, productionAreas } from './baseIndex'
 import { borrower } from './firmBranches'
 import { corporateTax } from './tax'
 import { idleFunds, payOwners, projectShare, subscribe } from './equity'
@@ -189,20 +190,20 @@ export function businessDebt(bank: Bank | undefined, base: string) {
 export function openBank(): Bank {
   const bank: Bank = {
     deposits: 0,
-    funding: 0,
+    funding: NaN,
     equity: 0,
     loans: 0,
     foreign: NaN,
     investment: 0,
     writeOff: NaN,
-    returns: 0,
+    returns: NaN,
     rate: 0.045,
     stress: 0,
     crisis: false,
     book: [],
     cash: 0,
   }
-  bank.foreign = bank.writeOff = 0
+  bank.funding = bank.foreign = bank.writeOff = bank.returns = 0
   return bank
 }
 const quarter = 90 / YEAR
@@ -359,13 +360,13 @@ function paySubscriptions(
     }
     for (const id in units) if (units[id]) (holders[id] ??= []).push(g)
   }
-  for (const id in w.bases) {
-    const b = w.bases[id]
+  for (const b of baseIndex(w).all) {
     if (b.households && b.status !== 'abandoned')
       for (const g of b.households.groups) register(g)
   }
-  for (const id in w.ships) {
+  for (const id of shipIds(w)) {
     const s = w.ships[id]
+    if (!s) continue
     if (!s.fundUnits || !s.savings) continue
     for (let i = 0; i < s.fundUnits.length; i++) {
       const units = s.fundUnits[i]
@@ -1921,8 +1922,7 @@ export function creditMonth(w: World) {
     service(w, f, plan)
     savers[f.id] = { total: 0, entries: [], funds: [] }
   }
-  for (const id in w.bases) {
-    const b = w.bases[id]
+  for (const b of baseIndex(w).all) {
     if (b.merchantCredit) {
       if (
         b.merchantCredit.owner !== b.ownerId ||
@@ -1950,10 +1950,9 @@ export function creditMonth(w: World) {
   // Rank regions by profitable sales and export demand. A second round
   // starts only once each solvent region has seen the domestic credit pool.
   const sites = []
-  for (const id in w.bases) {
-    const b = w.bases[id]
+  for (const b of baseIndex(w).all) {
     if (!savers[b.ownerId] || b.status === 'abandoned') continue
-    const funded = accounts.get(id) ?? new Set<string>()
+    const funded = accounts.get(b.id) ?? new Set<string>()
     const owner = w.factions[b.ownerId]
     const book = owner.bank!.book
     const prior = book.length

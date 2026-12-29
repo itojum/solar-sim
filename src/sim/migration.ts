@@ -1,3 +1,4 @@
+import { shipIds } from './shipIds'
 import { redistributeEmptyGroups } from './households'
 import { directMigration } from './movementHistory'
 import { moveFundUnits } from './baggage'
@@ -222,8 +223,9 @@ export function migrate(w: World) {
   function reserve(id: string | undefined, n: number) {
     if (id) reserved.set(id, (reserved.get(id) ?? 0) + n)
   }
-  for (const id in w.ships) {
+  for (const id of shipIds(w)) {
     const s = w.ships[id]
+    if (!s) continue
     if (!s.travel) continue
     if (s.route && s.travel !== 'return') reserve(s.targetId, s.passengers)
     if (s.travel !== 'migration') reserve(s.originId, s.passengers)
@@ -252,12 +254,14 @@ export function migrate(w: World) {
         utility = 0,
         rescue = 0
       for (const target of sites) {
-        if (target.crisis || (!source.crisis && target.score <= source.score))
+        // A refuge can be preferable even when its wage premium is lower.
+        const ceiling = target.score - source.score - 2
+        if (target.crisis || (!source.crisis && ceiling <= utility))
           break
         if (target.beds < 1 && !(source.crisis && target.shelter)) continue
         const access = crossBorder(w, a, target.b, target.invitation)
         const gain =
-          access * (target.score - source.score - 2 - (1 - access) * 6)
+          access * (ceiling - (1 - access) * 6)
         // Prefer a large, reachable refuge to a pay premium at a site
         // without food. Retain ordinary migration if no refuge is open.
         const safe =
