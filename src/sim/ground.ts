@@ -1,3 +1,5 @@
+import { groundLots } from './groundLots'
+import { contractQuotes } from './groundContracts'
 import { poolLots } from './groundPool'
 import type { GroundTransfer } from './groundTransfers'
 import { GroundAuction } from './groundAuction'
@@ -267,6 +269,32 @@ const stable = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0)
 
 // Marginal value of the ingredient in a working line. Production cost already
 // includes the ingredient, other inputs, energy, labour and conversion.
+function handlingCapacity(b: Port) {
+  const service = Math.min(
+    1,
+    Math.max(0, (1 - b.damage) * (b.maintenancePaid ?? 1)),
+  )
+  // Monthly handling in product mass units. Installed depots carry at
+  // least a normal inventory turn when fully maintained.
+  let volume = 0
+  for (let i = 0; i < products.length; i++)
+    volume += products[i].mass * b.plant.target[i]
+  const handling = 0.5 + 0.5 * (b.infrastructure?.coverage ?? 1)
+  const capacity =
+    Math.min(service, handling) * Math.max(1, volume, b.population)
+  // Urban crews can meet trucks away from a destroyed terminal.
+  // Remote settlements still require a surviving quay. One worker
+  // handles at most one mass unit over a closing.
+  const manualRoom =
+    b.population >= 80 && !b.blockade &&
+    (b.kind === 'city'
+      ? service < 0.05
+      : service === 0 && b.damage < 0.95)
+      ? Math.min(0.05 * b.population, b.labor?.force ?? b.population)
+      : 0
+  return { service, capacity, manualRoom }
+}
+
 function processingValue(b: Port) {
   const value = row()
   const p = b.plant
@@ -1065,28 +1093,9 @@ export function groundMarket(
     }
     for (const b of members) {
       if (!open(b) || !onSurface(b)) continue
-      const service = Math.min(
-        1,
-        Math.max(0, (1 - b.damage) * (b.maintenancePaid ?? 1)),
-      )
-      // Monthly handling in product mass units. Installed depots carry at
-      // least a normal inventory turn when fully maintained.
-      let volume = 0
-      for (let i = 0; i < products.length; i++)
-        volume += products[i].mass * b.plant.target[i]
-      const handling = 0.5 + 0.5 * (b.infrastructure?.coverage ?? 1)
-      const capacity =
-        Math.min(service, handling) * Math.max(1, volume, b.population)
-      // Urban crews can meet trucks away from a destroyed terminal.
-      // Remote settlements still require a surviving quay. One worker
-      // handles at most one mass unit over a closing.
-      const manualRoom =
-        b.population >= 80 && !b.blockade &&
-        (b.kind === 'city'
-          ? service < 0.05
-          : service === 0 && b.damage < 0.95)
-          ? Math.min(0.05 * b.population, b.labor?.force ?? b.population)
-          : 0
+      const { service, capacity, manualRoom } = wasmGaps
+        ? { service: 0, capacity: 0, manualRoom: 0 }
+        : handlingCapacity(b)
       const depot: Depot = {
         remaining: row(),
         resale: resales.get(b),
@@ -1099,8 +1108,8 @@ export function groundMarket(
         emergency: manualRoom > 0,
         manualRoom,
         received: capacity,
-        domesticDays: Math.ceil(3 / service),
-        foreignDays: Math.ceil(8 / service),
+        domesticDays: wasmGaps ? 0 : Math.ceil(3 / service),
+        foreignDays: wasmGaps ? 0 : Math.ceil(8 / service),
         bids: row(),
         order: undefined,
         offer: undefined,
@@ -1181,7 +1190,7 @@ export function groundMarket(
           const cash = depot.eligible ? approvedRoom(w, depot.b) : 0
           depot.share = total > cash ? cash / total : 1
         }
-        if (depot.available || region.sites.length > 1)
+        if (!wasmGaps && (depot.available || region.sites.length > 1))
           depot.processing = processingValue(depot.b)
       }
     }
@@ -1536,8 +1545,7 @@ export function groundMarket(
     }
   }
 
-  function honorBatch(i: number) {
-    const count = spot!.take(quotes)
+  function honorBatch(i: number, count: number) {
     sales!.prepare(i, quotes, count, manualReceipt, settlement)
     for (let j = 0; j < count; j++) {
       const q = quotes[j], a = q.agreement!
@@ -1566,10 +1574,11 @@ export function groundMarket(
 
   function fillContracts(i: number, rows: Agreement[]) {
     // Sorting only within the commodity preserves contract precedence.
-    if (rows.length > 1) {
-      if (auction) auction.contracts(rows)
-      else rankContracts(rows)
+    if (auction) {
+      honorBatch(i, contractQuotes(w, i, rows, nodes, auction, quotes, manualReceipt))
+      return
     }
+    if (rows.length > 1) rankContracts(rows)
     for (const a of rows) {
       const from = nodes.get(a.from),
         to = nodes.get(a.to)
@@ -1578,17 +1587,12 @@ export function groundMarket(
         order = to.order
       if (!source || !order || order.resale || !(order.left > 0)) continue
       if (!lineDemand(to.b, i)) continue
-      if (spot) {
-        quote(w, source, order, i, undefined, a, false, spot)
-      } else {
-        const q = quote(w, source, order, i, contractQuote, a)
-        if (q) {
-          contractQuote = q
-          honor(i, q, a)
-        }
+      const q = quote(w, source, order, i, contractQuote, a)
+      if (q) {
+        contractQuote = q
+        honor(i, q, a)
       }
     }
-    if (spot) honorBatch(i)
   }
 
   let phase: Inspection = 'opening'
@@ -1666,24 +1670,31 @@ export function groundMarket(
     allocate(w, i, orders, phase, quotes, bids, premium, trade, auction, sales, () => settlement, first)
   }
 
-  for (let i = 0; i < products.length; i++) {
-    phase = 'opening'
-    // Keep recording industrial gaps even on surfaces without any bids.
-    for (const { book, demand } of markets) prepareLots(w, book, i, demand[i])
-    settlement = 0
-    if (due[i].length) fillContracts(i, due[i])
-    for (const { book, demand } of markets) if (demand[i]) clearSpot(i, book)
-    for (let r = 0; r < regions.length; r++) {
-      const region = regions[r]
-      for (let k = 0; k < region.sites.length; k++) {
-        const { order, remaining, flow } = region.sites[k]
-        if (!order) continue
-        remaining[i] = order.left
-        flow.unmet[i] = order.left
+  try {
+    const lots = wasmGaps ? groundLots(w, markets) : undefined
+    for (let i = 0; i < products.length; i++) {
+      phase = 'opening'
+      // Keep recording industrial gaps even on surfaces without any bids.
+      if (lots) lots(i)
+      else for (const { book, demand } of markets) prepareLots(w, book, i, demand[i])
+      settlement = 0
+      if (due[i].length) fillContracts(i, due[i])
+      for (const { book, demand } of markets) if (demand[i]) clearSpot(i, book)
+      for (let r = 0; r < regions.length; r++) {
+        const region = regions[r]
+        for (let k = 0; k < region.sites.length; k++) {
+          const { order, remaining, flow } = region.sites[k]
+          if (!order) continue
+          remaining[i] = order.left
+          flow.unmet[i] = order.left
+        }
+        if (wasmGaps) wasmGaps.add(region, i, incoming)
+        else reportGaps(region, i, incoming)
       }
-      if (wasmGaps) wasmGaps.add(region, i, incoming)
-      else reportGaps(region, i, incoming)
     }
+  } finally {
+    sales?.release()
+    wasm?.world?.releaseLots()
   }
   wasmGaps?.flush()
   return remaining

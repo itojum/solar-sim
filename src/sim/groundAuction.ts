@@ -1,16 +1,6 @@
 import { engine } from '../wasm/engine'
-import type { Agreement } from './agreements'
 import type { Request, Quote, Supply } from './ground'
 import type { sourceRisk } from './sourceRisk'
-
-function sorted<T>(rows: T[], key: (v: T) => number[]): T[] {
-  const n = rows.length
-  if (n < 2) return rows
-  const order = engine!.world!.ledger(64, 5 * n, (data) => {
-    for (let i = 0; i < n; i++) data.set(key(rows[i]), n + 4 * i)
-  })
-  return Array.from(order.subarray(0, n), (i) => rows[i])
-}
 
 export class GroundAuction {
   private ids: Map<string, number>
@@ -22,17 +12,6 @@ export class GroundAuction {
         .map((id, i) => [id, i]),
     )
   }
-
-  contracts(rows: Agreement[]) {
-    const ranked = sorted(rows, (a) => [
-      a.start,
-      this.ids.get(a.from)!,
-      this.ids.get(a.to)!,
-      0,
-    ])
-    for (let i = 0; i < rows.length; i++) rows[i] = ranked[i]
-  }
-
 
   sellerId(supply: Supply) {
     return this.ids.get(supply.depot.b.id)!

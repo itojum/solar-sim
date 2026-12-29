@@ -74,7 +74,7 @@ type Receipts = {
   orders: Map<string, Float64Array>
 }
 const byJournal = new WeakMap<Journal, Receipts>()
-function newArrivals(w: World, id: string, i: number) {
+export function newArrivals(w: World, id: string, i: number) {
   const journal = w.unposted
   if (!journal?.length) return 0
   const now = month(w)

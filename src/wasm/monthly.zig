@@ -151,6 +151,8 @@ export fn closeLedger(kind: usize, start: usize, words: usize) bool {
         251 => @import("factoryBuild.zig").build(input),
         252 => @import("siteMonth.zig").develop(input),
         253 => @import("buildPayment.zig").purchase(input),
+        254 => @import("groundLots.zig").prepare(input),
+        256 => @import("groundContracts.zig").quotes(input),
         else => false,
     };
 }
@@ -159,6 +161,8 @@ export fn closeLedger(kind: usize, start: usize, words: usize) bool {
 test {
     _ = @import("siteMonth.zig");
     _ = @import("buildPayment.zig");
+    _ = @import("groundLots.zig");
+    _ = @import("groundContracts.zig");
     _ = @import("facilityBuild.zig");
     _ = @import("factoryBuild.zig");
     _ = @import("projectBuild.zig");

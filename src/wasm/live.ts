@@ -40,11 +40,33 @@ export function liveWorld(
       output = new Float64Array(memory.buffer, api.ruleOutput(), 4096)
     }
   }
-  const counts = new Uint32Array(254)
+  const counts = new Uint32Array(257)
   // The production range is reserved first. This scratch space may grow after
   // closing, so callers must consume their results before the next ledger.
   let start = memory.buffer.byteLength
   let portfolioBytes = 0
+  // Keep a round of ground invoices in place during nested credit,
+  // contract and retry ledgers. The block ends before the next round.
+  let lotBytes = 0
+  let groundBytes = 0
+  function holdLots(data: Float64Array) {
+    if (lotBytes || groundBytes || data.buffer !== memory.buffer ||
+        data.byteOffset !== start + portfolioBytes)
+      throw Error('地上取引の在庫領域が不正です')
+    lotBytes = data.byteLength
+  }
+  function releaseLots() {
+    lotBytes = 0
+  }
+  function holdGround(data: Float64Array) {
+    if (groundBytes || data.buffer !== memory.buffer ||
+        data.byteOffset !== start + portfolioBytes + lotBytes)
+      throw Error('地上取引の見積領域が不正です')
+    groundBytes = data.byteLength
+  }
+  function releaseGround() {
+    groundBytes = 0
+  }
   function ledger(
     kind: number,
     words: number,
@@ -52,7 +74,8 @@ export function liveWorld(
   ) {
     // Keep the last eleven observations of each company between closings.
     // All transient ledgers reuse the space following that high-water mark.
-    const offset = kind === 56 ? start : start + portfolioBytes
+    if ((lotBytes || groundBytes) && kind === 56) throw Error('地上取引中に企業履歴は更新できません')
+    const offset = kind === 56 ? start : start + portfolioBytes + lotBytes + groundBytes
     const end = offset + 8 * words
     if (!Number.isSafeInteger(words) || words < 0 || end >= 2 ** 32)
       throw new RangeError('月次台帳がwasm32の上限を超えました')
@@ -97,6 +120,10 @@ export function liveWorld(
   return {
     run,
     ledger,
+    holdLots,
+    releaseLots,
+    holdGround,
+    releaseGround,
     reserveProduction(end: number, scratchWords = 0) {
       const next = Math.max(start, end)
       const needed = next + portfolioBytes + 8 * scratchWords

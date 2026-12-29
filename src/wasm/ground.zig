@@ -78,15 +78,54 @@ const Desk = extern struct {
     total: f64,
     share: f64,
     approved: f64,
+    population: f64,
+    coverage: f64,
+    damage: f64,
+    paid: f64,
+    city: f64,
+    blocked: f64,
+    force: f64,
+
+    // The first four site inputs become the four terminal outputs.
+    fn terminal(d: *Desk, volume: f64) void {
+        const service = @min(1, @max(0, (1 - d.damage) * d.paid));
+        const handling = 0.5 + 0.5 * d.coverage;
+        const capacity = @min(service, handling) * @max(1, volume, d.population);
+        const manual = d.population >= 80 and d.blocked == 0 and
+            (if (d.city != 0) service < 0.05 else service == 0 and d.damage < 0.95);
+        d.coverage = if (manual) @min(0.05 * d.population, d.force) else 0;
+        d.population = capacity;
+        d.damage = @ceil(3 / service);
+        d.paid = @ceil(8 / service);
+    }
 };
 // Entry rows are ordered by region, product, depot. Apply a common cap
 // before accumulating each port's shopping list in catalogue order.
 pub fn openMarket(data: []f64) bool {
-    if (data.len < 2) return false;
+    if (data.len < 4) return false;
     const stride = @sizeOf(Desk) / 8;
-    const n = position(data[0], 1 + (data.len - 2) / stride) orelse return false;
-    const desks: []Desk = @ptrCast(data[1..][0 .. n * stride]);
-    var rows = data[1 + n * stride ..];
+    const m = position(data[1], data.len - 2) orelse return false;
+    const masses = data[3..][0..m];
+    var rows = data[3 + m ..];
+    const n = position(data[0], 1 + rows.len / stride) orelse return false;
+    const desks: []Desk = @ptrCast(rows[0 .. n * stride]);
+    rows = rows[n * stride ..];
+    const edges = position(data[2], 1 + rows.len / 6) orelse return false;
+    if (edges != 0) {
+        const recipes: []const [6]f64 = @ptrCast(rows[0 .. edges * 6]);
+        rows = rows[edges * 6 ..];
+        if (m == 0 or n > rows.len / m) return false;
+        const value = rows[0 .. n * m];
+        @memset(value, 0);
+        for (recipes) |r| {
+            const port = position(r[0], n) orelse return false;
+            const item = position(r[1], m) orelse return false;
+            if (!(r[5] > 0)) return false;
+            const v = &value[port * m + item];
+            v.* = @max(v.*, r[2] + (r[3] - r[4]) / r[5]);
+        }
+        rows = rows[n * m ..];
+    }
     for (desks) |*d| {
         d.approved = 0;
         if (d.eligible <= 0) continue;
@@ -100,9 +139,17 @@ pub fn openMarket(data: []f64) bool {
     const input = rows[0 .. 1 + count * width];
     const ids = rows[input.len..][0..count];
     const out = rows[input.len + count ..];
-    if (count == 0 or input[1] == 0 or open(input, out) != out.len) return false;
+    if (count == 0) {
+        for (desks) |*d| d.terminal(0);
+        return true;
+    }
+    if (input[1] == 0 or open(input, out) != out.len) return false;
     const entries: []const Entry = @ptrCast(input[1..]);
-    for (desks) |*d| d.total = 0;
+    // Reuse the share column for target mass until credit allocation.
+    for (desks) |*d| {
+        d.total = 0;
+        d.share = 0;
+    }
     var first: usize = 0;
     for (entries, 0..) |e, i| {
         if (e.last == 0) continue;
@@ -110,6 +157,8 @@ pub fn openMarket(data: []f64) bool {
         const bid = out[end + 4];
         for (first..i + 1) |j| {
             const d = &desks[position(ids[j], n) orelse return false];
+            const item = position(entries[j].item, m) orelse return false;
+            d.share += masses[item] * entries[j].target;
             const k = j * 5;
             out[k + 4] = if (out[k] > 0) 0 else -1;
             if (out[k] <= 0 or d.eligible < 0) continue;
@@ -123,6 +172,7 @@ pub fn openMarket(data: []f64) bool {
     }
     if (first != count) return false;
     for (desks) |*d| {
+        d.terminal(d.share);
         const cash = d.approved;
         d.share = if (d.total > cash) cash / d.total else -1;
     }
@@ -192,16 +242,35 @@ test "pool across blocks while keeping resale orders independent" {
     try std.testing.expectEqual([5]f64{ 4, 10, 0, 1, 0 }, out);
 }
 test "depot credit shared by two orders in a single opening" {
-    var data: [1 + 4 + 52 + 1 + 2 * 23]f64 = @splat(0);
+    const start = 3 + 16 + 11 + 52 + 1;
+    var data: [start + 2 * 23]f64 = @splat(0);
     data[0] = 1;
-    data[1] = 1;
-    data[5 + 20] = 10;
-    data[57] = 3;
-    for (0..2) |j| data[58 + 17 * j ..][0..17].* = .{ 1, 1, 15, 0, 10, -1, 0, 2, 5, 0, 0, 0, 100, 22, 0, 0, 0 };
+    data[1] = 16;
+    data[19] = 1;
+    data[30 + 20] = 10;
+    data[start - 1] = 3;
+    for (0..2) |j| data[start + 17 * j ..][0..17].* = .{ 1, 1, 15, 0, 10, -1, 0, 2, 5, 0, 0, 0, 100, 22, 0, 0, 0 };
     try std.testing.expect(openMarket(&data));
     try std.testing.expectEqual(@as(f64, 5), data[data.len - 6]);
     try std.testing.expectEqual(@as(f64, 5), data[data.len - 1]);
-    data[58 + 34] = 1;
+    data[start + 34] = 1;
+    try std.testing.expect(!openMarket(&data));
+}
+test "opening values shared inputs and sizes transport before the first sale" {
+    var data: [4 + 11 + 12 + 1 + 1 + 23]f64 = @splat(0);
+    data[0..4].* = .{ 1, 1, 2, 3 };
+    data[8..15].* = .{ 100, 0.5, 0, 1, 1, 0, 2 };
+    data[15..27].* = .{ 0, 0, 5, 20, 6, 2, 0, 0, 5, 17, 8, 1 };
+    data[28] = 3;
+    data[29..46].* = .{ 1, 1, 0, 0, 10, -1, 0, 2, 5, 0, 0, 0, 100, 22, 0, 0, 0 };
+    try std.testing.expect(openMarket(&data));
+    try std.testing.expectEqual([4]f64{ 225, 0, 3, 8 }, data[8..12].*);
+    try std.testing.expectEqual(@as(f64, 14), data[27]);
+    data[8..15].* = .{ 100, 1, 1, 1, 1, 0, 2 };
+    try std.testing.expect(openMarket(data[0..29]));
+    const inf = std.math.inf(f64);
+    try std.testing.expectEqual([4]f64{ 0, 2, inf, inf }, data[8..12].*);
+    data[16] = 1;
     try std.testing.expect(!openMarket(&data));
 }
 test "transfer a warehouse order before adding uncovered industrial losses" {

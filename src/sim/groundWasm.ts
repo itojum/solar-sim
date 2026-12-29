@@ -3,7 +3,8 @@ import { cargoMonths } from './exports'
 import type { Depot, Region } from './ground'
 import { groundInput } from './shippingCreditWasm'
 import { stock, storeGoal } from './portQuotes'
-import { products } from './products'
+import { numericRow } from './numericRows'
+import { processRecipe, products } from './products'
 import type { World } from './types'
 
 // Keep the catalogue order for each site while pooling the same product
@@ -20,7 +21,7 @@ export function openGround(w: World, regions: Region[], singles: Set<Region>) {
     const base = ports.length
     ports.push(...group)
     for (let i = 0; i < products.length; i++) {
-      if (!group.some((d) => d.b.plant.target[i] > 0 || d.resale?.has(i)))
+      if (!group.some((d) => d.b.plant.target[i] !== 0 || d.resale?.has(i)))
         continue
       for (let j = 0; j < group.length; j++) {
         const d = group[j],
@@ -52,21 +53,56 @@ export function openGround(w: World, regions: Region[], singles: Set<Region>) {
       }
     }
   }
-  if (!items.length) return
+  if (!ports.length) return
+  // Targets are already in the order book. Send masses once and include
+  // only recipe edges actually used by a producer this month.
+  const recipes: number[] = []
   const terms: number[][] = []
-  let start = 1 + 4 * ports.length
-  for (const d of ports) {
-    if (singles.has(d.region) || !d.eligible) continue
-    const opening = groundInput(w, d.b)
-    terms.push(opening)
-    start += opening.length
+  for (const [id, d] of ports.entries()) {
+    if (singles.has(d.region)) continue
+    if (d.eligible && items.length) terms.push(groundInput(w, d.b))
+    if (!d.available && d.region.sites.length === 1) continue
+    d.processing = numericRow(products.length)
+    const p = d.b.plant
+    if (!p.productionCost) continue
+    for (let j = 5; j < products.length; j++) {
+      if (!(p.made[j] > 0 && p.productionCost[j] > 0)) continue
+      for (const [i, units] of processRecipe(d.b, j))
+        if (units > 0 && p.inputs[i] > 0)
+          recipes.push(
+            id,
+            i,
+            p.price[i],
+            p.price[j],
+            p.productionCost[j],
+            units,
+          )
+    }
   }
+  const desks = 3 + products.length
+  const values = desks + 11 * ports.length + recipes.length
+  const credit = values + (recipes.length ? products.length * ports.length : 0)
+  const start = terms.reduce((at, opening) => at + opening.length, credit)
   const output = start + data.length + indices.length
   const rows = live.ledger(48, output + 5 * items.length, (a) => {
     a[0] = ports.length
-    for (const [j, d] of ports.entries())
-      a[1 + 4 * j] = singles.has(d.region) ? -1 : +d.eligible
-    let at = 1 + 4 * ports.length
+    a[1] = products.length
+    a[2] = recipes.length / 6
+    for (let i = 0; i < products.length; i++) a[3 + i] = products[i].mass
+    for (const [j, d] of ports.entries()) {
+      const k = desks + 11 * j,
+        b = d.b
+      a[k] = singles.has(d.region) ? -1 : +(d.eligible && items.length > 0)
+      a[k + 4] = b.population
+      a[k + 5] = b.infrastructure?.coverage ?? 1
+      a[k + 6] = b.damage
+      a[k + 7] = b.maintenancePaid ?? 1
+      a[k + 8] = +(b.kind === 'city')
+      a[k + 9] = +!!b.blockade
+      a[k + 10] = b.labor?.force ?? b.population
+    }
+    a.set(recipes, values - recipes.length)
+    let at = credit
     for (const opening of terms) {
       a.set(opening, at)
       at += opening.length
@@ -74,6 +110,18 @@ export function openGround(w: World, regions: Region[], singles: Set<Region>) {
     a.set(data, start)
     a.set(indices, start + data.length)
   })
+  for (const [j, d] of ports.entries()) {
+    const k = desks + 11 * j
+    d.sent = d.received = rows[k + 4]
+    d.manualRoom = rows[k + 5]
+    d.emergency = d.manualRoom > 0
+    d.domesticDays = rows[k + 6]
+    d.foreignDays = rows[k + 7]
+    if (recipes.length && d.processing) {
+      const at = values + j * products.length
+      for (let i = 0; i < products.length; i++) d.processing[i] = rows[at + i]
+    }
+  }
   for (let j = 0; j < items.length; j++) {
     const d = sites[j],
       i = items[j],

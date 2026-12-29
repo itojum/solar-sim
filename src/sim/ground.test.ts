@@ -789,20 +789,21 @@ it('prices two contracts together and consumes the shared seller in order', asyn
   const e = testEngine()
   setEngine(e)
   onTestFinished(() => setEngine(undefined))
-  // Inspect the two fixed prices before the in-place ledger compacts them.
-  const ledger = e.world!.ledger
-  let paired = false
-  const calls = vi.spyOn(e.world!, 'ledger').mockImplementation((kind, n, write) =>
-    ledger(kind, n, (rows) => {
-      write(rows)
-      if (kind === 238 && n === 23 && rows[0] === 1 && rows[8] > 0 && rows[19] > 0)
-        paired = true
-    }),
+  // Grow after approval and before dispatch. The second buyer must still
+  // see the first buyer's payment and the remaining seller stock.
+  const { GroundSales } = await import('./groundSales')
+  const commit = GroundSales.prototype.commit
+  const grow = vi.spyOn(GroundSales.prototype, 'commit').mockImplementationOnce(
+    function (this: InstanceType<typeof GroundSales>, supply, posting) {
+      e.world!.utilities.memory.grow(1)
+      commit.call(this, supply, posting)
+    },
   )
-  onTestFinished(() => calls.mockRestore())
+  onTestFinished(() => grow.mockRestore())
   clear(w)
-  expect(paired).toBe(true)
-  expect(e.world!.counts[64]).toBeGreaterThan(0) // Contract precedence.
+  expect(grow).toHaveBeenCalled()
+  expect(e.world!.counts[256]).toBe(1) // Precedence and both prices together.
+  expect(e.world!.counts[64]).toBe(0)
   expect(w.agreements).toEqual(ref.agreements)
   expect(w.ground).toEqual(ref.ground)
   expect(w.unposted).toEqual(ref.unposted)

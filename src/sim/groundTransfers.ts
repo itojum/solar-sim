@@ -126,9 +126,20 @@ export function currentTransfer(
 }
 
 export class GroundTransfer {
-  readonly row: Float64Array
-  constructor(row: Float64Array) {
-    this.row = row
+  private current: Float64Array
+  private offset: number
+  private length: number
+  private memory?: WebAssembly.Memory
+  constructor(row: Float64Array, memory?: WebAssembly.Memory) {
+    this.current = row
+    this.memory = memory
+    this.offset = row.byteOffset
+    this.length = row.length
+  }
+  get row() {
+    if (this.memory && !this.current.byteLength)
+      this.current = new Float64Array(this.memory.buffer, this.offset, this.length)
+    return this.current
   }
   get debit() {
     return this.row[21]

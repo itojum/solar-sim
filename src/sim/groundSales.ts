@@ -54,10 +54,15 @@ export class GroundSales {
   commit(supply: Supply, transfer: GroundTransfer) {
     // Never consume a speculative next owner account after a declined sale.
     // An exceptional payment used an independent snapshot.
+    this.refresh()
     this.versions.set(
       supply,
       transfer.row.buffer !== this.outputs.buffer ? -1 : transfer.row[18],
     )
+  }
+  private copyInvoice(row: Float64Array) {
+    this.invoice.set(row)
+    return this.invoice
   }
   private region(r: Region) {
     let id = this.regions.get(r)
@@ -66,6 +71,19 @@ export class GroundSales {
   }
   private inputs: number[] = []
   private outputs: Float64Array = new Float64Array(0)
+  private planOffset = 0
+  private planWords = 0
+  private invoice = new Float64Array(width)
+  release() {
+    engine!.world!.releaseGround()
+    this.planWords = 0
+  }
+  private refresh() {
+    if (this.planWords && !this.outputs.byteLength)
+      this.outputs = new Float64Array(
+        engine!.world!.utilities.memory.buffer, this.planOffset, this.planWords,
+      )
+  }
   private row: number[] = []
   constructor(w: World) {
     this.w = w
@@ -186,6 +204,7 @@ export class GroundSales {
     manual: (d: Request['depot'], i: number) => boolean,
     _settlement: number,
   ) {
+    this.release()
     this.plans.clear()
     this.banks.clear()
     this.openings.clear()
@@ -343,9 +362,10 @@ export class GroundSales {
       if (external !== undefined) this.quoted[j] = readOffer(plan, external + 3)
     }
     const skip = prefix + 1 + this.funds.length + start
-    const words = plan.length - skip
-    if (this.outputs.length < words) this.outputs = new Float64Array(2 * words)
-    this.outputs.set(plan.subarray(skip))
+    engine!.world!.holdGround(plan)
+    this.outputs = plan.subarray(skip)
+    this.planWords = this.outputs.length
+    this.planOffset = this.outputs.byteOffset
   }
 
   // In a linked round the quote, tariff, commodity, route and terminal
@@ -415,6 +435,7 @@ export class GroundSales {
     limit: number,
     _settlement: number,
   ) {
+    this.refresh()
     const data = this.row
     data.length = 0
     this.retryFunds.length = this.retryOffers.length = 0
@@ -481,10 +502,12 @@ export class GroundSales {
             )
           )
             return {
-              result,
+              // Nested funding may grow memory before dispatch. Only an
+              // accepted invoice needs a stable view across that call.
+              result: result[0] ? this.copyInvoice(result) : result,
               funding,
               offer: result[15] ? this.quoted[j] : undefined,
-              transfer: new GroundTransfer(this.outputs.subarray(at)),
+              transfer: new GroundTransfer(this.outputs.subarray(at), engine!.world!.utilities.memory),
             }
         }
       }
