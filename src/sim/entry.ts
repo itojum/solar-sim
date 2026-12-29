@@ -3,7 +3,7 @@ import type { Workshop } from './plots'
 import type { Base, World } from './types'
 import { spinOff } from './companies'
 
-// Retain a running yearly sum and two full years only for potential entrants.
+// Retain a running yearly sum and up to three full years only for potential entrants.
 // A missed close or loss invalidates the entire sequence.
 export type Track = {
   last: number
@@ -56,24 +56,24 @@ export function entryYield(b: Base, name: string, day: number) {
     !x ||
     !t ||
     t.last !== day ||
-    p.streak < 36 ||
-    t.years.length < 3 ||
+    p.streak < 24 ||
+    t.years.length < 2 ||
     !(p.book > 0) ||
     !(x.revenue! > 0)
   )
     return 0
-  const cost = p.book * 0.4
+  const cost = p.book * 0.3
   if (investable(x) < cost || x.reserves < cost + 6 * (x.payroll ?? 0)) return 0
-  // Value three tenths of the operation, allowing for monthly administration.
+  // Value two tenths of the operation, allowing for monthly administration.
   const normal = Math.min(x.profit, Math.min(...t.years) / 12)
-  const fee = managementFee(cost, 0.3 * x.revenue!)
-  return (0.3 * normal - fee) / cost
+  const fee = managementFee(cost, 0.2 * x.revenue!)
+  return (0.2 * normal - fee) / cost
 }
 export function sustainedSales(p: Workshop, minimum: number) {
   const years = p.track?.annualSales
   return (
     p.lots[0].sales >= minimum &&
-    years?.length === 3 &&
+    years && years.length >= 2 &&
     years.every((average) => average >= minimum)
   )
 }
@@ -89,5 +89,5 @@ export function enter(w: World, b: Base, minimum: number) {
       choice = name
     }
   }
-  if (choice) return spinOff(w, b, choice)
+  if (choice) return spinOff(w, b, choice, 2)
 }

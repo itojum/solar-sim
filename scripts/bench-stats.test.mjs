@@ -535,3 +535,31 @@ test('exports paired headline microseconds independently of annual samples', () 
     },
   })
 })
+
+import { industryStats } from './industry-stats.mjs'
+
+test('counts sustained production failures once and resets after abandonment', () => {
+  const stats = industryStats()
+  const p = { item: 0, lots: [{ owner: '' }, { owner: 'a' }, { owner: 'b' }] }
+  const b = { plots: { farm: p }, plant: { made: [0], stock: [0], target: [1] } }
+  const w = { day: 0, bases: { b } }
+  function close(n, made) {
+    while (n--) {
+      p.last = w.day += 30
+      b.plant.made[0] = made
+      stats.observe(w)
+    }
+  }
+  close(3, 1)
+  close(5, 0)
+  assert.equal(stats.snapshot().events, 0)
+  close(3, 0)
+  close(3, 1)
+  assert.deepEqual(stats.snapshot(), { events: 1, recovered: 1, scarce: 1,
+    exposure: 6, idle: 3, facilities: 1, multiple: 1, mixed: 0 })
+  b.status = 'abandoned'
+  close(1, 0)
+  b.status = 'stable'
+  close(8, 0)
+  assert.equal(stats.snapshot().events, 1)
+})

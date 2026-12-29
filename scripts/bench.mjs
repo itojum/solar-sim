@@ -1,3 +1,4 @@
+import { industryStats } from './industry-stats.mjs'
 import { structure, footprintReport } from './bench-footprint.mjs'
 import { orderedLayout } from './bench-layout.mjs'
 import { deoptReport } from './deopt.mjs'
@@ -70,6 +71,7 @@ async function measure(bundle) {
     const samples = []
     const closings = statistics ? closingStats(world.day) : null
     const market = markets(worldProductivity)
+    const industry = industryStats()
     function advance(end, tracker) {
       let start = process.cpuUsage()
       for (; day < end; day++) {
@@ -85,6 +87,7 @@ async function measure(bundle) {
           elapsed += cpu.user + cpu.system
           tracker.observe(world)
           market.observe(world)
+          industry.observe(world)
           start = process.cpuUsage()
         }
       }
@@ -101,6 +104,7 @@ async function measure(bundle) {
         row.growth = closings.growth()
         row.flows = closings.flows()
         row.market = market.snapshot(world)
+        row.industry = industry.snapshot()
         if (year === 200) row.allMean = closings.all()
         if (year === 200)
           row.footprint = {
