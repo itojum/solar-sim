@@ -13,7 +13,7 @@ import { restoreCalibration } from '../sim/calibration'
 import { initializeAccounts, gdpSnapshot } from '../sim/accounts'
 import { updateMarkets } from '../sim/market'
 import { bodyPopulation } from '../sim/bodyStats'
-import { completeValues, techs } from '../sim/core'
+import { completeValues, START_DAY, techs } from '../sim/core'
 import { upgradeResearchSave } from '../sim/researchSave'
 import {
   bookCargoes,
@@ -87,17 +87,20 @@ function compactFrame<T extends object>(view: T): T {
   }
   return result
 }
-const sendPaths = pathSender()
-function frame(reset = false) {
-  const { ships, paths } = sendPaths(w.ships, reset)
+let sendPaths = pathSender()
+function frame(candidate?: World, fraction = credit) {
+  const reset = candidate !== undefined
+  const current = candidate ?? w
+  const sender = reset ? pathSender() : sendPaths
+  const { ships, paths } = sender(current.ships, reset)
   // Only ship incremental events and living people. Long histories stay here.
   const world = {
-    ...w,
+    ...current,
     // Company books are part of analysis and persistent saves only.
     companies: undefined,
     ships,
     factions: Object.fromEntries(
-      Object.entries(w.factions).map(([id, f]) => [
+      Object.entries(current.factions).map(([id, f]) => [
         id,
         {
           ...f,
@@ -125,9 +128,12 @@ function frame(reset = false) {
     basePrices: undefined,
     chain: undefined,
     bodyAccounts:
-      w.bodyAccounts &&
+      current.bodyAccounts &&
       Object.fromEntries(
-        Object.entries(w.bodyAccounts).map(([id, a]) => [id, lightweight(a)]),
+        Object.entries(current.bodyAccounts).map(([id, a]) => [
+          id,
+          lightweight(a),
+        ]),
       ),
     treaties: undefined,
     deals: undefined,
@@ -143,7 +149,7 @@ function frame(reset = false) {
     movementHistory: undefined,
     unposted: undefined,
     bases: Object.fromEntries(
-      Object.entries(w.bases).map(([k, b]) => [
+      Object.entries(current.bases).map(([k, b]) => [
         k,
         compactFrame({
           ...b,
@@ -175,20 +181,25 @@ function frame(reset = false) {
         }),
       ]),
     ),
-    people: Object.fromEntries(w.activePeople.map((k) => [k, w.people[k]])),
+    people: Object.fromEntries(
+      current.activePeople.map((k) => [k, current.people[k]]),
+    ),
     commands: [],
-    chronicle: reset ? liveTail(w.chronicle) : w.chronicle.slice(sent),
+    chronicle: reset
+      ? liveTail(current.chronicle)
+      : current.chronicle.slice(sent),
   }
-  sent = w.chronicle.length
   send({
     type: 'frame',
     world,
     paths,
-    speed,
+    speed: reset ? 0 : speed,
     reset,
-    renderDay: w.day + (credit % 1),
+    renderDay: current.day + (fraction % 1),
   })
-  lastSentDay = w.day
+  sendPaths = sender
+  sent = current.chronicle.length
+  lastSentDay = current.day
   frameTime = performance.now()
 }
 function sample(after = false) {
@@ -248,12 +259,23 @@ function change(s: number) {
   frame()
   if (speed) tick()
 }
-function begin(seed: number, save?: Save, randomNations = false) {
-  clearTimeout(timer)
-  speed = 0
-  credit = save?.fraction ?? 0
-  w = save?.world ?? createWorld(seed, randomNations)
+function prepare(seed: number, save?: Save, randomNations = false) {
+  const w = save ? save.world : createWorld(seed, randomNations)
   if (save) {
+    if (
+      ![1, 2, 3].includes(save.version) ||
+      !Array.isArray(save.series) ||
+      !Number.isInteger(w.day - START_DAY) ||
+      w.day < START_DAY ||
+      !Number.isInteger(w.rngState) ||
+      (save.fraction !== undefined &&
+        !(
+          Number.isFinite(save.fraction) &&
+          save.fraction >= 0 &&
+          save.fraction < 1
+        ))
+    )
+      throw new Error('unsupported save')
     layOutWorld(w)
     beginMovements(w)
     // Legacy points predate newly introduced technologies. Every
@@ -287,17 +309,28 @@ function begin(seed: number, save?: Save, randomNations = false) {
     }
     if (save.fraction === undefined) renewBookings(w)
   }
-  closings = save?.closings?.slice(-12) ?? []
-  average = undefined
-  series = save?.series ?? []
+  const closings = save?.closings?.slice(-12) ?? []
+  const series = save?.series ?? []
   if (!series.at(-1)?.population || !series.at(-1)?.basePopulation) {
     const last = series.at(-1)
     if (last && last.day >= w.day) {
       last.population ??= bodyPopulation(w)
       last.basePopulation ??= baseCounts(w)
-    } else sample()
+    } else recordSample(w, series)
   }
-  frame(true)
+  return { w, closings, series }
+}
+function begin(seed: number, save?: Save, randomNations = false) {
+  // 補完が失敗しても現在の世界と進行タイマーを保持する。
+  const next = prepare(seed, save, randomNations)
+  frame(next.w, save?.fraction ?? 0)
+  clearTimeout(timer)
+  speed = 0
+  credit = save?.fraction ?? 0
+  w = next.w
+  closings = next.closings
+  series = next.series
+  average = undefined
 }
 onmessage = (e: MessageEvent<Request>) => {
   const m = e.data

@@ -2,22 +2,50 @@ import { beforeAll, afterAll, expect, it, vi } from 'vitest'
 import { START_DAY } from '../sim/core'
 import { testEngine } from '../test/wasm'
 import { setEngine } from '../wasm/engine'
-import type { Request, Save } from './types'
+import type { Request, Response, Save } from './types'
 
-const slot = vi.hoisted(() => ({ save: undefined as Save | undefined }))
+const slot = vi.hoisted(() => ({
+  save: undefined as Save | undefined,
+  loaded: undefined as boolean | undefined,
+}))
 vi.mock('./store', () => ({
+  async readSlot() {
+    return structuredClone(slot.save)
+  },
   async writeSave(_: number, save: Save) {
     slot.save = JSON.parse(JSON.stringify(save))
   },
 }))
 
 beforeAll(async () => {
-  vi.stubGlobal('postMessage', () => {})
+  vi.stubGlobal('postMessage', (r: Response) => {
+    if (r.type === 'loaded') slot.loaded = r.success
+  })
   vi.stubGlobal('onmessage', undefined)
   await import('./run')
 })
 afterAll(() => vi.unstubAllGlobals())
 
+function send(data: Request) {
+  ;(globalThis.onmessage as (e: MessageEvent<Request>) => void)(
+    new MessageEvent('message', { data }),
+  )
+}
+function save() {
+  slot.save = undefined
+  send({ type: 'save', slot: 0 })
+  if (!slot.save) throw Error('保存要求が処理されませんでした')
+  return slot.save as Save
+}
+function advance(ticks: number, day: number) {
+  send({ type: 'speed', speed: 3 })
+  vi.advanceTimersByTime(ticks * 15)
+  send({ type: 'speed', speed: 0 })
+  const end = save()
+  expect(end.world.day).toBe(START_DAY + day)
+  expect(end.closings).toHaveLength(Math.floor(day / 30))
+  return end
+}
 // Only drive the public worker messages. The integrated engine need not
 // invoke TS step(), including on the last day of a closing period.
 it.each(['TS', 'monthly Wasm', 'live Wasm'])(
@@ -28,26 +56,6 @@ it.each(['TS', 'monthly Wasm', 'live Wasm'])(
       const engine =
         mode === 'TS' ? undefined : testEngine(undefined, mode === 'live Wasm')
       setEngine(engine)
-      function send(data: Request) {
-        ;(globalThis.onmessage as (e: MessageEvent<Request>) => void)(
-          new MessageEvent('message', { data }),
-        )
-      }
-      function save() {
-        slot.save = undefined
-        send({ type: 'save', slot: 0 })
-        if (!slot.save) throw Error('保存要求が処理されませんでした')
-        return slot.save as Save
-      }
-      function advance(ticks: number, day: number) {
-        send({ type: 'speed', speed: 3 })
-        vi.advanceTimersByTime(ticks * 15)
-        send({ type: 'speed', speed: 0 })
-        const end = save()
-        expect(end.world.day).toBe(START_DAY + day)
-        expect(end.closings).toHaveLength(Math.floor(day / 30))
-        return end
-      }
       function run(resume: boolean) {
         send({ type: 'start', seed: 2026 })
         // 30 days/s and 15 ms per callback. Preserve fractional credit.
@@ -99,3 +107,66 @@ it.each(['TS', 'monthly Wasm', 'live Wasm'])(
   },
   30000,
 )
+
+async function load(point: Save, success = true) {
+  slot.loaded = undefined
+  slot.save = point
+  send({ type: 'load', slot: 0 })
+  await vi.advanceTimersByTimeAsync(0)
+  expect(slot.loaded).toBe(success)
+}
+
+it('loads legacy slots into live Wasm and resumes the result in TS', async () => {
+  vi.useFakeTimers()
+  try {
+    send({ type: 'start', seed: 2026 })
+    const ts = advance(67, 30)
+    for (const version of [1, 2, 3] as const) {
+      setEngine(testEngine())
+      const old = structuredClone(ts)
+      old.version = version
+      if (version < 3) {
+        delete old.fraction
+        delete old.preserveAccounts
+        old.series = []
+      }
+      await load(old)
+      const upgraded = save()
+      expect(upgraded.version).toBe(3)
+      expect(upgraded.world.rngState).toBe(ts.world.rngState)
+      expect(upgraded.fraction).toBe(old.fraction ?? 0)
+      expect(upgraded.series.at(-1)?.day).toBe(ts.world.day)
+      const live = advance(67, 60)
+      setEngine(undefined)
+      await load(live)
+      expect(save()).toEqual(live)
+      advance(67, 90)
+    }
+  } finally {
+    setEngine(undefined)
+    vi.useRealTimers()
+  }
+}, 30000)
+
+it('keeps the active world and timer on a rejected load', async () => {
+  vi.useFakeTimers()
+  try {
+    setEngine(testEngine())
+    send({ type: 'start', seed: 2026 })
+    const point = save()
+    send({ type: 'speed', speed: 3 })
+    await load({ ...point, fraction: 1 }, false)
+    await load({ ...point, world: { ...point.world, bases: null! } }, false)
+    await load(
+      { ...point, world: { ...point.world, activePeople: null! } },
+      false,
+    )
+    expect(save()).toEqual(point)
+    vi.advanceTimersByTime(45)
+    send({ type: 'speed', speed: 0 })
+    expect(save().world.day).toBe(START_DAY + 1)
+  } finally {
+    setEngine(undefined)
+    vi.useRealTimers()
+  }
+})

@@ -50,6 +50,32 @@ try {
     await page.waitForFunction(() => window.loaded)
     return page.evaluate(() => window.frameState.day)
   }
+  const checkpoint = () =>
+    page.evaluate(
+      () =>
+        new Promise((resolve, reject) => {
+          const timeout = setTimeout(
+            () => reject(Error('analysis timeout')),
+            15000,
+          )
+          function receive({ data }) {
+            if (data.type !== 'analysis' || data.keep) return
+            clearTimeout(timeout)
+            window.sim.removeEventListener('message', receive)
+            const { world, fraction, series } = data.save
+            resolve({
+              day: world.day,
+              rng: world.rngState,
+              commands: world.commands,
+              fraction,
+              lastSample: series.at(-1)?.day,
+              closing: world.accountsDay,
+            })
+          }
+          window.sim.addEventListener('message', receive)
+          window.sim.postMessage({ type: 'analysis' })
+        }),
+    )
   // Short responsiveness sample only. The CPU comparison runs in Bench.
   const advance = () =>
     page.evaluate(
@@ -111,13 +137,20 @@ try {
     command: { kind: 'insight', target: 'f0', tech: 'life' },
   })
   await page.waitForFunction(() => window.applied)
+  const saved = await checkpoint()
+  assert.equal(saved.commands.at(-1).kind, 'insight')
   await send({ type: 'save', slot: 1 })
   await page.waitForFunction(() => window.saved)
   await ready(true)
   assert.ok(logs.some((line) => line.startsWith('Zig/Wasm ')))
   assert.equal(await load(), day)
+  assert.deepEqual(await checkpoint(), saved)
   await ready(false)
   assert.equal(await load(), day)
+  assert.deepEqual(await checkpoint(), saved)
+  const resumed = await advance()
+  assert.ok(resumed.day >= day + 30)
+  assert.deepEqual((await checkpoint()).commands, saved.commands)
   await page.route('**/*.wasm', (route) => route.abort())
   await ready(true)
   assert.ok(
@@ -125,6 +158,7 @@ try {
     logs.join('\n'),
   )
   assert.equal(await load(), day)
+  assert.deepEqual(await checkpoint(), saved)
   console.log(browser.version(), { ts, zig, enabled, restoredDay: day })
 } finally {
   await server.close()
