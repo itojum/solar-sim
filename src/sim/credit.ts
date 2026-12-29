@@ -1022,6 +1022,19 @@ function bridgePayroll(
     : '在庫増による給与不足を融資で補填'
 }
 
+// Snapshot both checks in one pass. A cargo or pit loan can be delinquent
+// without being the ordinary working-capital line of this workplace.
+export function inventoryDebt(bank: Bank, b: Base, name: string) {
+  let missed = false
+  let ordinary = false
+  for (const l of localLoans(bank, b.id)) {
+    if (l.base !== b.id || l.name !== name) continue
+    if (l.missed > 0) missed = true
+    if (!l.cargo && !l.pit) ordinary = true
+  }
+  return { missed, ordinary, split: !!splitGoods(b, name) }
+}
+
 // Goods already produced can tie up the wages of an otherwise profitable
 // shift. Use the same credit check before the closing as for overdue wages.
 export function coverInventoryPayroll(b: Base, f: Faction) {

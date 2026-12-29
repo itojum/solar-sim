@@ -1,4 +1,4 @@
-import { productionFinance } from './productionFinance'
+import { productionFinance, closeProductionFinance } from './productionFinance'
 import { trainingMonth } from './trainingMonth'
 import { modeMonth } from './modeMonth'
 import { settleServices } from './serviceReview'
@@ -760,11 +760,14 @@ function produce(w: World, cycle: number, rehearsal: boolean, opening?: Opening)
     employers.push(market)
   }
   // Every bill of the month is in, so the ground can change for the next one.
-  wearDeposits(w)
-  // Compare applications across all ports before any cash is disbursed.
-  climateMonth(w)
-  allocateSubsidies(w, employers)
-  for (const b of employers) coverInventoryPayroll(b, w.factions[b.ownerId])
+  if (engine?.world) closeProductionFinance(engine.world, w, employers)
+  else {
+    wearDeposits(w)
+    // Compare applications across all ports before any cash is disbursed.
+    climateMonth(w)
+    allocateSubsidies(w, employers)
+    for (const b of employers) coverInventoryPayroll(b, w.factions[b.ownerId])
+  }
   if (engine?.world) finishGoods(pending, employers, active.filter(b => !joint.has(b)))
   else {
     for (const finish of pending) finish()

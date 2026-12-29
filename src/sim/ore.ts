@@ -35,9 +35,12 @@ const radii: Record<string, number> = {
   mars: 3389.5,
   pluto: 1188.3,
 }
+function radius(body: string) {
+  return radii[body] ?? moons[body]?.radius ?? 0
+}
 function land(body: string) {
   if (body === 'earth') return earthLand
-  const r = radii[body] ?? moons[body]?.radius
+  const r = radius(body)
   return r ? 4 * Math.PI * r * r : 0
 }
 export function openDeposits(): World['extraction'] {
@@ -69,6 +72,8 @@ export function diggingAt(b: Base, i: number) {
 // Equal-area longitude sectors. Owner, population and the number of towns
 // do not affect reserves. A new mine in the same sector inherits its wear.
 const sectors = 8
+// The monthly ledger uses the same scenario data and item order as surveys.
+export const oreModel = { fields, earthLand, past, sectors, radius }
 export function oreDistrict(b: Base) {
   const longitude = (((b.weather.lon + 180) % 360) + 360) % 360
   return Math.floor(longitude / (360 / sectors))

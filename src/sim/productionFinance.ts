@@ -1,3 +1,6 @@
+import { environmentMonth } from './environmentMonth'
+import { subsidyMonth } from './subsidyMonth'
+import { inventoryPayroll } from './inventoryPayroll'
 import type { liveWorld } from '../wasm/live'
 import { basicCosts } from './basicCosts'
 import { cargoFunds } from './cargoFunds'
@@ -18,17 +21,47 @@ export function productionFinance(
     const dst = suppliers.positions.get(firm)
     if (dst) links.push(src.reserves, dst.reserves, src.advanced, dst.advanced)
   }
-  const middle = 3 + cargo.rows.length
-  const start = middle + suppliers.rows.length
-  const end = start + costs.rows.length
-  const data = live.ledger(245, end + links.length, (row) => {
-    row.set([cargo.rows.length, suppliers.rows.length, costs.rows.length])
-    row.set(cargo.rows, 3)
-    row.set(suppliers.rows, middle)
-    row.set(costs.rows, start)
+  run(live, 245, cargo, suppliers, costs, links)
+}
+
+export function closeProductionFinance(
+  live: ReturnType<typeof liveWorld>,
+  w: World,
+  employers: Base[],
+) {
+  const environment = environmentMonth(w)
+  const grants = subsidyMonth(w, employers)
+  const payroll = inventoryPayroll(w, employers)
+  const links: number[] = []
+  for (const [firm, dst] of payroll.positions) {
+    const src = grants.positions.get(firm)
+    if (src !== undefined) links.push(src, dst)
+  }
+  run(live, 246, environment, grants, payroll, links)
+}
+
+type Section = { rows: number[]; post(data: Float64Array): void }
+
+// Each post consumes its output synchronously without starting a new ledger.
+function run(
+  live: ReturnType<typeof liveWorld>,
+  kind: 245 | 246,
+  first: Section,
+  second: Section,
+  third: Section,
+  links: number[],
+) {
+  const middle = 3 + first.rows.length
+  const start = middle + second.rows.length
+  const end = start + third.rows.length
+  const data = live.ledger(kind, end + links.length, (row) => {
+    row.set([first.rows.length, second.rows.length, third.rows.length])
+    row.set(first.rows, 3)
+    row.set(second.rows, middle)
+    row.set(third.rows, start)
     row.set(links, end)
   })
-  cargo.post(data.subarray(3, middle))
-  suppliers.post(data.subarray(middle, start))
-  costs.post(data.subarray(start, end))
+  first.post(data.subarray(3, middle))
+  second.post(data.subarray(middle, start))
+  third.post(data.subarray(start, end))
 }
