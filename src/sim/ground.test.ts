@@ -756,6 +756,12 @@ it('quotes unmet maintenance fuel for a ruined city without booking a sale', () 
   clear(w)
   expect(w.ground!.flows[foreign.id].reliefMargin).toBeGreaterThan(0)
   expect(w.ground!.transit).toHaveLength(0)
+  const cash = foreign.merchants
+  foreign.merchants = 0
+  w.factions[foreign.ownerId].bank = undefined
+  clear(w)
+  expect(w.ground!.flows[foreign.id].reliefMargin).toBeUndefined()
+  foreign.merchants = cash
   foreign.maintenance.fuel = 0
   clear(w)
   expect(w.ground!.flows[foreign.id].reliefMargin).toBeUndefined()

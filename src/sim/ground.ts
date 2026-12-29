@@ -5,6 +5,7 @@ import { externalOffer, financeDelivery } from './externalCredit'
 import { exportLimit } from './exportFunds'
 import {
   approvedRoom,
+  reopeningRoom,
   canImport,
   fundImport,
   hold,
@@ -1086,8 +1087,10 @@ export function groundMarket(
         const r = resources[i]
         const gap = Math.max(0, -30 * to.balance[r], to.maintenance?.[r] ?? 0)
           - to.stock[r] - (i === 3 ? pantry(to) : 0) - (buyer.pending?.[i] ?? 0)
-        const lot = Math.min(free, order.left, limit, room, gap, contractLimit,
-          exportLimit(from, i, price))
+        const lot = gap > 0 ? Math.min(
+          free, order.left, limit, room, gap, contractLimit,
+          exportLimit(from, i, price), reopeningRoom(w, to) / unit,
+        ) : 0
         if (lot > 0)
           buyer.flow.reliefMargin = Math.max(buyer.flow.reliefMargin ?? 0, lot * margin)
       }
