@@ -1,3 +1,4 @@
+import { residentialCoverage } from './housing'
 import { invalidateWorkplaces } from './workplaces'
 import { surveyBuildings, upkeepFactor } from './vintage'
 import { efficiencyGrade, matchingEfficiency } from '../data/efficiency'
@@ -449,7 +450,7 @@ export function operateFacilities(
         !b.housing?.pending && !b.homesite && b.construction?.target !== -1
       ) {
         const occupied = b.population + (b.visitors ?? 0) + (b.waiting ?? 0)
-        const keep = Math.max(1, Math.ceil(1.5 * occupied))
+        const keep = Math.max(1, Math.ceil((1.5 * occupied) / residentialCoverage(b)))
         if (b.capacity > keep)
           b.capacity = Math.max(keep, Math.floor(b.capacity * 0.9))
       }
