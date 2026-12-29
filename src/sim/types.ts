@@ -130,6 +130,7 @@ export type Business = {
   liquidationDeferred?: number
   capital?: import('./capital').EquipmentStock
   trainedLimit?: number
+  manualShift?: boolean
   specialists?: number
   departures?: number
   hired?: number

@@ -206,7 +206,9 @@ export function workplace(b: Base, name: string) {
   const shop = b.businesses?.[name]
   if (!shop?.workers) return out
   distribute(
-    b.equipment?.[name]?.levels.automation ?? b.labor?.automation ?? 1,
+    shop.manualShift
+      ? 1
+      : (b.equipment?.[name]?.levels.automation ?? b.labor?.automation ?? 1),
     name,
     shop.workers,
     mainRole(name),
@@ -240,7 +242,9 @@ export function closeOccupations(b: Base) {
     if (x.state === '閉鎖') continue
     const n = x.workers ?? 0
     const role = mainRole(name)
-    const level = gear?.levels.automation ?? l.automation ?? 1
+    const level = x.manualShift
+      ? 1
+      : (gear?.levels.automation ?? l.automation ?? 1)
     if (n)
       distribute(
         level,
