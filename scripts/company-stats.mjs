@@ -5,16 +5,30 @@ export function companyStats(w) {
     stakes = 0,
     paused = 0,
     hhi = 0,
+    capacity = 0,
+    output = 0,
+    producing = 0,
     foreign = 0
   for (const b of Object.values(w.bases))
     for (const p of Object.values(b.plots ?? {})) {
       workshops++
+      let production = 0,
+        squares = 0
       for (const l of p.lots) {
+        capacity += (l.weight ?? l.units) ** 2 * 100
+        if (p.item >= 0 && l.made > 0) {
+          production += l.made
+          squares += l.made ** 2
+        }
         units += l.units
         hhi += l.units ** 2 * 100
         if (l.owner) stakes++
         if (l.owner && w.companies?.[l.owner]?.country !== b.ownerId) foreign++
         if (l.stopped) paused += l.units
+      }
+      if (production > 0) {
+        producing++
+        output += (10000 * squares) / (production * production)
       }
     }
   if (!workshops) return
@@ -53,6 +67,9 @@ export function companyStats(w) {
     paused,
     foreign,
     hhi: Math.round(hhi / workshops),
+    capacityHhi: Math.round(capacity / workshops),
+    producing,
+    outputHhi: producing ? Math.round(output / producing) : null,
     founded: companies.length,
     exited: companies.filter((f) => f.closed).length,
     rated: companies.filter((f) => f.score != null && !f.closed).length,
