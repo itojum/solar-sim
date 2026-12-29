@@ -1618,14 +1618,16 @@ function shipOrder(
   if (!r) return false
   const days = r.arrive - w.day
   const loadPlan = wasm?.world && planLoads(w, order, days, pending, budget, sailing, !!lead)
-  if (!lead) {
-    const joined = joinSecondPort(w, order, pending, budget, loading, r, loadPlan?.[40])
-    if (joined) return joined
-  }
+  // A rejected second stop can still reuse the ledger for pricing or
+  // financing. Read all four dispatch fields before evaluating that stop.
   const want = loadPlan?.[40] ?? lot(w, order, days, pending, budget)
   const action = loadPlan?.[43]
   let quantity = loadPlan?.[41] ?? (lead ? Math.min(want, maxQuantity(f, item, hulls[0])) : want)
   const filled = loadPlan?.[42] ?? loadRatio(productSize(item, want), hulls[0])
+  if (!lead) {
+    const joined = joinSecondPort(w, order, pending, budget, loading, r, want)
+    if (joined) return joined
+  }
   const terms = lead ? order.convoy?.renewal : agreement(w, from, to, item)
   if (action !== undefined) {
     if (!action) return false
