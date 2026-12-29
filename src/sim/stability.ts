@@ -221,6 +221,7 @@ export function revive(w: World, b: Base) {
   b.unrest = 12
   b.identity = 0
   b.shortages = b.criticalMonths = b.secureMonths = 0
+  b.estate = undefined
   b.abandonedAt = undefined
 }
 
@@ -239,6 +240,10 @@ export function abandon(w: World, b: Base, reason: string, evacuated = 0) {
     confirmedDead: 0,
     missing,
     earlierBoardings,
+  }
+  b.estate = {
+    owner: b.ownerId,
+    stores: { ...b.stock },
   }
   b.abandonedAt = w.day
   b.status = 'abandoned'

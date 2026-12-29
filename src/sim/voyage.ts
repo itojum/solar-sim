@@ -8,6 +8,7 @@ import { reportLoss, underwriting } from './institutions'
 import { engineLimit, releaseFuel } from './depot'
 import { finishLeg } from './freightHistory'
 import { settleContract, settleParcels } from './commerce'
+import { recoverCargo } from "./diversion"
 import { settleTrade } from './market'
 import {
   bodyNames,
@@ -70,6 +71,7 @@ export function voyageRisk(w: World, s: Ship) {
   )
 }
 function loseShip(w: World, s: Ship) {
+  if (s.repatriated) recoverCargo(w,s,false)
   endMigration(w, s)
   reportLoss(w, s)
   const r = s.route!
