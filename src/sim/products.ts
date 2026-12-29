@@ -1,3 +1,4 @@
+import { engine } from '../wasm/engine'
 import { modeCapacity, powerRatio, adjustPower } from './operatorMode'
 import { clearRow, numericRow } from './numericRows'
 import type { District } from './regionalProduction'
@@ -1385,6 +1386,40 @@ export function manufacture(
   settleProducts(b, f, p, h, customers, targetGoods, rivals)
 }
 
+function inventoryBasis(p: Plant, i: number) {
+  // Only remove the direct leg for separate posting. Upstream freight and
+  // all prior tariffs stay in historical acquisition and manufacturing cost.
+  // Old inventories without a breakdown only tracked final-leg freight.
+  const embedded = p.embeddedFreight![i]
+  const direct = Math.min(embedded, p.stockFreight?.[i] ?? embedded)
+  return Math.max(0, p.unitCost![i] - direct)
+}
+
+function purchase(p: Plant, i: number) {
+  return Math.min(orders[i], Math.max(0, p.stock[i] - allocation.reserved[i]))
+}
+
+// Preview the post-sale balance without withdrawing any goods. All rows
+// are ready before the first price is posted, including the local-only bid.
+function batchPrices(b: Base, p: Plant, index: number) {
+  if (!engine) return
+  const { prices } = engine
+  const c = prices.columns
+  for (let i = 5; i < 40; i++) {
+    const purchased = purchase(p, i)
+    const stock = p.stock[i] - purchased
+    const kept = p.target[i] - exportStore(b, i)
+    c.base[i] = products[i].price * index
+    c.cost[i] = p.productionCost![i]
+    c.basis[i] = inventoryBasis(p, i)
+    c.stockRatio[i] = p.target[i] > 0 ? stock / p.target[i] : 1
+    c.ownRatio[i] = kept > 0 ? stock / kept : 1
+    c.shortage[i] = orders[i] > 0 ? 1 - purchased / orders[i] : 0
+  }
+  prices.run(5, 40)
+  return prices.columns
+}
+
 function settleProducts(
   b: Base,
   f: Faction,
@@ -1402,14 +1437,12 @@ function settleProducts(
   p.household = b.households?.basics ?? 0
   p.essentialPaid = p.household
   const prices = (p.salePrice ??= numericRow(40))
+  const batch = batchPrices(b, p, index)
   let needs = 0,
     served = 0
   for (let i = 5; i < 40; i++) {
     prices[i] = p.price[i]
-    const purchased = Math.min(
-      orders[i],
-      Math.max(0, p.stock[i] - allocation.reserved[i]),
-    )
+    const purchased = purchase(p, i)
     if (replacements.budget[i] > 0 && orders[i] > 0)
       replacements.delivered[i] = purchased / orders[i]
     if (orders[i] > 0 && publicBid[i]) {
@@ -1460,19 +1493,18 @@ function settleProducts(
           : affordability * (orders[i] > 0 ? purchased / orders[i] : 1))
       needs += weight
     }
-    const base = products[i].price * index
-    const stockRatio = p.target[i] > 0 ? p.stock[i] / p.target[i] : 1
-    const shortage = orders[i] > 0 ? 1 - purchased / orders[i] : 0
-    // Only remove the direct leg for separate posting. Upstream freight and
-    // all prior tariffs stay in historical acquisition and manufacturing cost.
-    // Old inventories without a breakdown only tracked final-leg freight.
-    const embedded = p.embeddedFreight![i]
-    const direct = Math.min(embedded, p.stockFreight?.[i] ?? embedded)
-    const basis = Math.max(0, p.unitCost![i] - direct)
+    const base = batch ? batch.base[i] : products[i].price * index
+    const stockRatio = batch
+      ? batch.stockRatio[i]
+      : p.target[i] > 0 ? p.stock[i] / p.target[i] : 1
+    const shortage = batch
+      ? batch.shortage[i]
+      : orders[i] > 0 ? 1 - purchased / orders[i] : 0
+    const basis = batch ? batch.basis[i] : inventoryBasis(p, i)
     const anchor = enabled[i]
-      ? operatingAnchor(base, p.productionCost![i], basis)
+      ? (batch ? batch.anchor[i] : operatingAnchor(base, p.productionCost![i], basis))
       : 0.45 * base + 0.55 * basis
-    const pressure = stockPressure(stockRatio, shortage)
+    const pressure = batch ? batch.pressure[i] : stockPressure(stockRatio, shortage)
     const quoteAt = (pressure: number) =>
       clamp((anchor * pressure) / competition, base * 16, base * 0.1)
     let quote = quoteAt(pressure)
@@ -1483,7 +1515,7 @@ function settleProducts(
       const kept = p.target[i] - exportStore(b, i)
       if (kept < p.target[i]) {
         const ratio = kept > 0 ? p.stock[i] / kept : 1
-        const own = quoteAt(stockPressure(ratio, shortage))
+        const own = quoteAt(batch ? batch.ownPressure[i] : stockPressure(ratio, shortage))
         quote = Math.max(own, abroad)
       }
     }
