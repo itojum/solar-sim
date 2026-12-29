@@ -1,3 +1,6 @@
+import { aidRow } from './aidStudy'
+import { region, returnTerms } from './returnStudy'
+import { monthlyRepairBill } from './facilities'
 import { baseIndex } from './baseIndex'
 import { boardMigrants, endMigration } from './movementHistory'
 import {
@@ -386,7 +389,12 @@ export function expand(w: World, f: Faction, homes: Base[]) {
             Math.floor(300000 * conditions[dest].capacityRatio),
             berths!,
           )
+      const terms = w.returnStudy?.active && resettle && !isMine
+        ? returnTerms(w, f, resettle, origin, passengers, resettle.damage >= 0.62 ? 7 * monthlyRepairBill(resettle, f) : 0)
+        : undefined
+      if (terms) passengers = terms.passengers
       if (!isMine && passengers < pioneerCrew) continue
+      const before = f.settlementBill ?? 0
       // The planned complement is an ambition. When the yard lacks parts or
       // the nation lacks supplies for it, tender a smaller ship before
       // giving the voyage up.
@@ -398,6 +406,7 @@ export function expand(w: World, f: Faction, homes: Base[]) {
         passengers,
         0,
         resettle,
+        terms?.minDays,
       )
       for (
         let cut = 0;
@@ -413,9 +422,16 @@ export function expand(w: World, f: Faction, homes: Base[]) {
           passengers,
           0,
           resettle,
+          terms?.minDays,
         )
       }
       if (!expedition) continue
+      if (w.returnStudy && !isMine) {
+        const stats = region(w.returnStudy, f.id, dest)
+        stats.attempts++
+        stats.investment += (f.settlementBill ?? 0) - before
+        if (resettle) stats.returns++
+      }
       const ship = launch(
         w,
         'colony',
@@ -559,6 +575,9 @@ export function resupply(w: World, b: Base) {
     }
     if (!requested.length) return
   }
+  const pact = w.aidStudy?.pacts[b.ownerId]
+  if (pact && requested.some(({ r, deficit }) => (r === 'water' || r === 'food') && deficit > 0.85))
+    pact.called = true
   const choices: {
     source: Base
     load: Goods
@@ -609,6 +628,8 @@ export function resupply(w: World, b: Base) {
     }
     if (!checked || score <= 0) continue
     score *= trust / (1 + 0.15 * separation(o.bodyId, b.bodyId))
+    if (pact?.called && !pact.sent && urgent && o.ownerId === pact.other &&
+        (cargo.food || cargo.water)) score *= 1.5
     // Only two routes are quoted. Strict comparisons preserve insertion
     // order for equal scores, including a tie for the second slot.
     if (choices.length === 2 && !(score > choices[1].score)) continue
@@ -700,6 +721,14 @@ export function resupply(w: World, b: Base) {
         cargo[r] * (o.plant?.unitCost?.[i] ?? marketPrices(w, o.bodyId)[r]),
       freight: cargo[r] * (o.plant?.embeddedFreight?.[i] ?? 0),
     }))
+    if (w.aidStudy && pact?.called && !pact.sent && o.ownerId === pact.other &&
+        (cargo.food || cargo.water)) {
+      pact.sent = true
+      ship.aidRecipient = b.ownerId
+      const account = aidRow(w.aidStudy, o.ownerId)
+      account.freightAndCargo += freightCr
+      for (const lot of ship.reliefBasis) account.freightAndCargo += lot.value
+    }
     ship.purpose =
       (urgent ? '緊急補給' : '不足分の補給') +
       '・' +
@@ -717,7 +746,11 @@ function settle(w: World, s: Ship, route: Route) {
   const existing = s.targetId ? w.bases[s.targetId] : undefined
   if (existing) {
     const reopening = existing.status === 'abandoned'
-    if (reopening) revive(w, existing)
+    if (reopening) {
+      if (w.returnStudy && !s.unmanned && !s.ring)
+        region(w.returnStudy, f.id, route.to).reopened++
+      revive(w, existing)
+    }
     endMigration(w, s, existing)
     existing.population += s.passengers
     if (s.passengers) census(existing).incoming += s.passengers
@@ -864,6 +897,9 @@ function unload(w: World, s: Ship, route: Route) {
   }
   settleTrade(w, s, inspection)
   if (!delivered) return
+  if (w.aidStudy && s.aidRecipient === b.ownerId && receipts &&
+      (receipts.water > 0 || receipts.food > 0))
+    aidRow(w.aidStudy, b.ownerId).deliveries++
   // Spoilage and storage limits raise the freight cost of the surviving
   // cargo. No charge is recorded for items that never entered storage.
   if (freight && receipts && mass > 0) {

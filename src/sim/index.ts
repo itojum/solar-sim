@@ -1,3 +1,4 @@
+import { observeLocal } from './autonomyStudy'
 import { worldLedgers } from './shapes'
 import { withWorkplaces } from './workplaces'
 import { closeActivityPlots } from './activityPlots'
@@ -265,7 +266,10 @@ function closeMonth(w: World, cycle: number) {
   migrate(w)
   serveStations(w)
   planColonies(w)
-  for (const b of baseIndex(w).all) demographicMonth(b)
+  for (const b of baseIndex(w).all) {
+    if (w.autonomyStudy) observeLocal(w.autonomyStudy, b)
+    demographicMonth(b)
+  }
   observeEconomy(w)
   reviewPolicies(w)
   conflicts(w)

@@ -1,3 +1,5 @@
+import { reopening } from './reopening'
+import { region } from './returnStudy'
 import { canBuild } from './shipyard'
 import { pantry } from './spoilage'
 import { localTech } from './localTech'
@@ -66,6 +68,7 @@ export function fundExpedition(
   passengers: number,
   ringMass = 0,
   destination?: Base,
+  minDays = 360,
 ) {
   const booking = colonyYard(w, origin, f)
   if (!booking || route.depart < booking.ready) return null
@@ -79,20 +82,30 @@ export function fundExpedition(
   if (outlook && !outlook.viable) return null
   const core = outlook?.core || undefined
   const kit = settlerKit(passengers) + (outlook?.works ?? 0)
-  // Supply a damaged site through the seven reviews before evacuation.
-  // Buy and carry the parts even when the town cannot yet produce them.
+  const plan =
+    destination?.status === 'abandoned' &&
+    !robotic &&
+    !destination.ring &&
+    !w.returnStudy
+      ? reopening(destination, f, route.arrive - w.day, passengers)
+      : undefined
+  if (plan) minDays = Math.max(minDays, plan.minDays)
   const repairCargo =
-    destination && destination.damage >= 0.62
+    plan?.material ??
+    (destination && destination.damage >= 0.62
       ? 7 * monthlyRepairBill(destination, f)
-      : 0
+      : 0)
   const equipment: [number, number][] = [[material, kit + repairCargo]]
   if (core) equipment.push([rods, core])
   const freight = equipment.reduce((n, [i, x]) => n + x * products[i].mass, 0)
   for (const days of [840, 600, 360]) {
+    if (days < minDays) break
     const cargo = empty()
     for (const r of resources)
       cargo[r] =
         days * (robotic ? miningDemand[r] : units * data.resources[r].demand)
+    if (plan)
+      for (const r of resources) cargo[r] += plan.months * plan.upkeep[r]
     const quote = (yard: Base) =>
       costForLeg(f, route, 'colony', {
         cargo,
@@ -202,6 +215,11 @@ const hazards: Record<string, { risk: number; reason: string }> = {
 export function landingFailed(w: World, s: Ship, route: Route) {
   // Flights in pre-risk saves have already been funded under the old rules.
   if (s.colonyChance === undefined || roll(w) < s.colonyChance) return false
+  if (w.returnStudy && !s.unmanned && !s.ring) {
+    const stats = region(w.returnStudy, s.ownerId, route.to)
+    stats.failed++
+    stats.lost += s.passengers
+  }
   const foodDays =
     s.passengers > 0
       ? (s.cargo.food * 1000) / (s.passengers * data.resources.food.demand)
