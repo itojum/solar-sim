@@ -5,6 +5,8 @@ export function employmentStats(w, watch) {
   const fiveYears = 5 * 365.2425
   const a = {
     periods: 0,
+    retained: 0,
+    ranked: 0,
     force: 0,
     unemployed: 0,
     observed: 0,
@@ -30,6 +32,7 @@ export function employmentStats(w, watch) {
   }
   let prior,
     streak = 0
+  const history = new Array(240)
   const dominance = new WeakMap()
   watch?.(w, (lots, added) => {
     let count = 0,
@@ -120,6 +123,17 @@ export function employmentStats(w, watch) {
           leader = id
         }
       }
+      // Compare endpoints 240 closes apart, including re-entry.
+      const slot = a.periods % history.length
+      const previous = history[slot]
+      const current = payroll.size < 10 ? null : [...payroll]
+        .sort(([i, x], [j, y]) => y - x || (i < j ? -1 : i > j ? 1 : 0))
+        .slice(0, 5).map(([id]) => id)
+      history[slot] = current
+      if (current && previous) {
+        a.ranked += previous.length
+        for (const id of previous) if (current.includes(id)) a.retained++
+      }
       if (total) {
         a.observed++
         a.hhi += squares / (total * total)
@@ -135,17 +149,19 @@ export function employmentStats(w, watch) {
       prior = leader
     },
     snapshot() {
-      let founded = 0,
+      let divisions = 0, active = 0, founded = 0,
         eligible = 0,
         survived = 0
       for (const f of Object.values(w.companies ?? {})) {
         if (!(f.founded > start)) continue
         founded++
+        if (f.parentCompany) divisions++
+        if (!f.closed) active++
         if (w.day - f.founded < fiveYears) continue
         eligible++
         if (!f.closed || f.closed - f.founded > fiveYears) survived++
       }
-      return { ...a, founded, eligible, survived }
+      return { ...a, active, divisions, founded, eligible, survived }
     },
   }
 }

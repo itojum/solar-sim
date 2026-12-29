@@ -1,3 +1,4 @@
+import { divideCompany, headquartersLimit } from './companyDivision'
 import { closeTrust, observeEmployer, type Trust } from './companyTrust'
 import { shareProfit } from './companySharing'
 import { valuesOf, type CompanyValues, type Management } from './companyValues'
@@ -38,6 +39,7 @@ export type Company = {
   relief?: number
   values?: CompanyValues
   management?: Management
+  parentCompany?: string
   successor?: string
   identity?: Identity
   reports?: Reports
@@ -187,7 +189,7 @@ function settle(w: World, f: Company, sales: number) {
     h.status !== 'abandoned' &&
     origin.state !== '閉鎖' &&
     allowed(w, f, h)
-  const fee = Math.max(0, Math.min(f.cash, managementFee(f.capital, sales)))
+  const fee = Math.max(0, Math.min(f.cash, managementFee(f.capital, sales, f.reports?.workers)))
   f.lastIncome = 0
   if (payable) {
     f.cash -= fee
@@ -340,6 +342,7 @@ export function closeCompanies(w: World) {
   }
   const annual = (w.day - START_DAY) % 360 === 0
   if (!annual) return
+  const occupied = new Set<string>()
   let market = 0
   for (const f of Object.values(w.factions))
     if (!f.mergedInto) market += Math.max(0, f.accounts?.gdp ?? 0)
@@ -350,7 +353,7 @@ export function closeCompanies(w: World) {
   for (const id in w.bases) {
     const count = counts[id] ?? 0
     const b = w.bases[id]
-    const limit = b.population >= 10_000_000 ? 4 : b.population >= 1_000_000 ? 3 : 2
+    const limit = headquartersLimit(b)
     if (count >= limit) continue
     const country = w.factions[b.ownerId]
     const local = ((country?.accounts?.gdp ?? 0) * 30) / 365.2425
@@ -361,6 +364,10 @@ export function closeCompanies(w: World) {
             monthly * (count ? 0.006 : 0.003),
             local > 0 ? local * (count ? 0.02 : 0.01) : Infinity,
           )
-    if (enter(w, b, minimum)) represented.add(b.ownerId)
+    if (enter(w, b, minimum)) {
+      represented.add(b.ownerId)
+      occupied.add(id)
+    }
   }
+  for (const f of live) divideCompany(w, f, counts, occupied)
 }

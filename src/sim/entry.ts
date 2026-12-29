@@ -58,8 +58,12 @@ export function trackEntry(p: Workshop, day: number) {
     t.profit = t.months = 0
   }
 }
-export function managementFee(capital: number, sales: number) {
-  return Math.min(capital * 0.001, Math.max(0, sales) * 0.01)
+export function managementFee(capital: number, sales: number, workers = 0) {
+  const turnover = Math.max(0, sales)
+  const basic = Math.min(capital * 0.001, turnover * 0.01)
+  if (workers <= 100_000) return basic
+  const layers = Math.min(8, Math.log2(workers / 100_000))
+  return basic + turnover * (0.0005 * layers)
 }
 export function entryYield(b: Base, name: string, day: number) {
   const p = b.plots?.[name],
@@ -84,7 +88,8 @@ export function entryYield(b: Base, name: string, day: number) {
   if (investable(x) < cost || x.reserves < cost + 6 * (x.payroll ?? 0)) return 0
   const fraction = 2 / l.units
   const normal = Math.min(l.result, Math.min(...t.years) / 12)
-  const fee = managementFee(cost, fraction * l.sales)
+  const workers = l.employer?.workers ?? (x.workers ?? 0) * l.units / 10
+  const fee = managementFee(cost, fraction * l.sales, fraction * workers)
   return (fraction * normal - fee) / cost
 }
 export function sustainedSales(p: Workshop, minimum: number) {
@@ -96,16 +101,16 @@ export function sustainedSales(p: Workshop, minimum: number) {
   )
 }
 export function enter(w: World, b: Base, minimum: number) {
-  let best = 1 / 60,
-    choice = ''
+  const choices: { name: string; rate: number }[] = []
   for (const name in b.plots) {
     const p = b.plots[name]
     if (p.last !== w.day || !sustainedSales(p, minimum)) continue
     const rate = entryYield(b, name, w.day)
-    if (rate > best) {
-      best = rate
-      choice = name
-    }
+    if (rate > 1 / 60) choices.push({ name, rate })
   }
-  if (choice) return spinOff(w, b, choice, 2)
+  // Stable ties keep the original plot order. Only one founding per site.
+  for (const { name } of choices.sort((a, b) => b.rate - a.rate)) {
+    const company = spinOff(w, b, name, 2)
+    if (company) return company
+  }
 }
