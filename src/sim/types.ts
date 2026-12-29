@@ -596,6 +596,8 @@ export type World = {
   pantries?: boolean
   // Output of each mined product since mining began, by body, in game units.
   extraction?: Record<string, number[]>
+  // Initial body-wide estimate and cumulative output for each worked district.
+  oreDistricts?: Record<string, { initial: number[]; local: Record<number, number[]> }>
   basePrices?: number[]
   serviceBasePrices?: number[]
   // Price basis and running totals of the chain-linked real GDP

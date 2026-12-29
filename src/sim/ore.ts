@@ -66,28 +66,65 @@ export function diggingAt(b: Base, i: number) {
   return b.deposit ? 1 : (b.plant?.digging?.[i] ?? 1)
 }
 
-// Post the month's output, then set next month's work at every site. New sites
-// start from the state of the ground they stand on.
+// Equal-area longitude sectors. Owner, population and the number of towns
+// do not affect reserves. A new mine in the same sector inherits its wear.
+const sectors = 8
+export function oreDistrict(b: Base) {
+  const longitude = (((b.weather.lon + 180) % 360) + 360) % 360
+  return Math.floor(longitude / (360 / sectors))
+}
+
 export function wearDeposits(w: World) {
   const books = (w.extraction ??= openDeposits()!)
+  const fields = (w.oreDistricts ??= {})
   for (const id in w.bases) {
     const b = w.bases[id],
       p = b.plant
-    if (!p || b.deposit || b.ring || b.kind === 'station') continue
+    if (
+      !p ||
+      b.deposit ||
+      b.ring ||
+      b.kind === 'station' ||
+      b.status === 'abandoned'
+    )
+      continue
     const row = (books[b.bodyId] ??= Array<number>(15).fill(0))
-    for (const i of mined) row[i] += p.made[i]
+    const body = (fields[b.bodyId] ??= {
+      initial: row.slice(),
+      local: {} as Record<number, number[]>,
+    })
+    const local = (body.local[oreDistrict(b)] ??= Array<number>(15).fill(0))
+    for (const i of mined) {
+      row[i] += p.made[i]
+      local[i] += p.made[i]
+    }
   }
   surveyDeposits(w)
 }
+
 export function surveyDeposits(w: World) {
-  const work: Record<string, number[]> = {}
+  // Compute each district once per close. Keep each site's mutable row private.
+  const work = new Map<number[], number[]>()
   for (const id in w.bases) {
     const b = w.bases[id],
       p = b.plant
     if (!p || b.deposit || b.ring || b.kind === 'station') continue
-    const row = (work[b.bodyId] ??= Array.from({ length: 15 }, (_, i) =>
-      digWork(b.bodyId, i, w.extraction?.[b.bodyId]?.[i] ?? 0),
-    ))
-    p.digging = row.slice()
+    const district = w.oreDistricts?.[b.bodyId]
+    const initial = district?.initial ?? w.extraction?.[b.bodyId]
+    const local = district?.local[oreDistrict(b)]
+    const key = local ?? initial
+    let row = key && work.get(key)
+    if (!row) {
+      row = Array<number>(15).fill(1)
+      for (const i of mined)
+        row[i] = digWork(
+          b.bodyId,
+          i,
+          (initial?.[i] ?? 0) + sectors * (local?.[i] ?? 0),
+        )
+      if (key) work.set(key, row)
+    }
+    if (!p.digging) p.digging = row.slice()
+    else for (const i of mined) p.digging[i] = row[i]
   }
 }
