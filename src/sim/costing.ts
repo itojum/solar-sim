@@ -234,8 +234,8 @@ function calculateCost(
   // costs. Charge their upstream freight once, just like ordinary recipes.
   const c = b.cycles
   if (c && (i === 0 || i === 3 || i === 4)) {
-    const water = i === 0 ? 0 : i === 3 ? c.farmWater : c.fuelWater
-    const power = i === 0 ? c.waterPower : i === 3 ? c.farmPower : c.fuelPower
+    const water = i === 0 ? 0 : i === 3 ? c.farmWater + 0.015 * (c.recoveredNutrients ?? 0) : c.fuelWater
+    const power = i === 0 ? c.waterPower : i === 3 ? c.farmPower + 0.04 * (c.recoveredNutrients ?? 0) : c.fuelPower
     const nutrient =
       i === 3 ? (c.fertilizer * 0.065) / (30 * data.resources.food.output) : 0
     materials +=

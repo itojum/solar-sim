@@ -412,6 +412,7 @@ export type Ship = {
   kit?: number
   // Rods for the reactor of a robotic mine
   core?: number
+  nutrientCargo?: number
   repairCargo?: number
   cover?: { base: string; limit: number; premium: number }
   ring?: import('./frontier').Ring

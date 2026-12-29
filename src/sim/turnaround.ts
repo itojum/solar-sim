@@ -1,3 +1,4 @@
+import { farmTrial } from './farmTrial'
 import { clearGoodsClaims, separateWorkout } from './servicePlots'
 import { financeRecovery } from './recovery'
 import { officeWork } from './businessOffice'
@@ -110,10 +111,12 @@ export function reviewBusiness(w: World, b: Base, name: string, x: Business) {
     merchantEntry && w.ground?.day === w.day
       ? (w.ground.flows[b.id]?.entryMargin ?? 0)
       : 0
+  const trial = basic === 3 && (entry || !x.rate) ? farmTrial(b) : undefined
   const expected =
-    offer > 0
+    trial ??
+    (offer > 0
       ? Math.max(outlook(b, name, x), offer - wage - 0.015)
-      : outlook(b, name, x)
+      : outlook(b, name, x))
   const buffer = Math.max(
     x.payroll ?? 0,
     (x.capacity ?? 0) / 12,
@@ -129,7 +132,10 @@ export function reviewBusiness(w: World, b: Base, name: string, x: Business) {
     deficit -
     x.reserves
   const viable =
-    amount > 0 && expected * 36 >= amount && !b.blockade && b.damage < 0.65
+    amount > 0 &&
+    expected * 36 >= amount &&
+    !b.blockade &&
+    (b.damage < 0.65 || (trial ?? 0) > 0)
   if (viable && !entry && x.turnaround && w.day - x.turnaround.day < 360) return
   const bid = viable && investor(b, amount, name)
   const funding =

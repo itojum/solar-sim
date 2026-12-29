@@ -14,10 +14,7 @@ function spare(b: Base, commercial: number) {
     b.stock.water <= 0
   )
     return 0
-  return Math.max(
-    0,
-    (b.localLimits?.food ?? 0) * (1 - b.damage) - Math.max(0, commercial),
-  )
+  return Math.max(0, (b.localLimits?.food ?? 0) - Math.max(0, commercial))
 }
 
 // Release plots before hiring. These workers can accept paid offers without

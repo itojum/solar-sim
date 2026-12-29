@@ -263,7 +263,7 @@ export function refresh(b: Base, f: Faction, opening?: number[]) {
         generation = Math.max(0.95, generation)
     }
     if (r === 'food' && cycle) {
-      generation *= 0.62 + 0.38 * cycle.fertilizer
+      generation *= 0.62 + 0.38 * (cycle.fertilizer + (cycle.recoveredNutrients ?? 0))
     }
     const lineRate =
       r === 'food' || r === 'water'
