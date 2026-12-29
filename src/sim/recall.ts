@@ -1,3 +1,4 @@
+import { settleSlot } from './freightSlots'
 import { unloadOwners } from './ownerStock'
 import { release } from './importFunds'
 import {
@@ -34,6 +35,7 @@ function restock(b: Base, s: Ship) {
 
 // A departure can be cancelled without ever entering arrival settlement.
 export function cancelOrders(w: World, s: Ship, origin: Base) {
+  if (s.quote?.ticket) settleSlot(w, s.quote, 0)
   if (s.quote && s.targetId && w.bases[s.targetId])
     release(w.bases[s.targetId], s.quote)
   for (const order of [s, ...(s.parcels ?? [])]) {
@@ -41,6 +43,7 @@ export function cancelOrders(w: World, s: Ship, origin: Base) {
     const a = tag && w.agreements?.[tag.key]
     if (a && a.start === tag.start) cancelDeposit(w, a)
     const c = order.contract
+    if (c?.ticket) settleSlot(w, c, 0)
     if (c && (c.prepaid || c.escrow !== undefined)) {
       const to =
         w.bases[

@@ -22,11 +22,17 @@ type Trade = { item: number; lines: SupplyLine[]; flow: number }
 
 // What the port can ship each month on its running lines: what buyers take, but
 // no more than it can make beyond its own use.
-export function lineTrades(from: Port, lines: SupplyLine[]) {
+export function lineTrades(
+  from: Port,
+  lines: SupplyLine[],
+  slots?: World['slots'],
+) {
   const trades = new Map<number, Trade>()
   for (const l of lines) {
-    // Basic resources travel on routes of their own, see trade.ts.
-    if (l.item < 5 || !l.cycle || l.misses > 1) continue
+    // Only prepaid resource capacity supplements the spot estimates in trade.ts.
+    if (!l.cycle || l.misses > 1) continue
+    if (l.item < 5 && !slots?.routes[l.from + '|' + l.to + '|' + l.item])
+      continue
     let t = trades.get(l.item)
     if (!t) trades.set(l.item, (t = { item: l.item, lines: [], flow: 0 }))
     t.lines.push(l)
@@ -63,7 +69,7 @@ export function planFleets(w: World) {
   for (const [id, lines] of byPort) {
     const from = w.bases[id]
     if (!from || !open(from)) continue
-    const trades = lineTrades(from, lines)
+    const trades = lineTrades(from, lines, w.slots)
     let short = holdsNeeded(trades)
     for (const h of from.parked ?? [])
       if ((h.usage?.wear ?? 0) < worn) short -= h.maxMass / unit.maxMass
@@ -108,7 +114,12 @@ function orderAhead(w: World, from: Port, trades: Trade[], short: number) {
         }),
         cargoMonths * flow,
       )
-      const gain = quantity * (bid - askPrice(from, item))
+      const margin = quantity * (bid - askPrice(from, item))
+      const slot = w.slots?.routes[l.from + '|' + l.to + '|' + item]
+      // Discount the paid premium to one sailing at the proposed payload.
+      const gain =
+        margin +
+        (slot && margin > 0 ? slot.fee * Math.min(1, quantity / slot.units) : 0)
       if (gain > most) {
         most = gain
         best = { to, item, quantity }

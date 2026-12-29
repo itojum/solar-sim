@@ -68,6 +68,7 @@ import {
   processedInput,
   storeGoal,
 } from './portQuotes'
+import { loadSlot, offerSlots, settleSlot, type Ticket } from './freightSlots'
 import { completeResourceConvoys, renewResource, resourceBook } from './trade'
 import {
   survey,
@@ -114,6 +115,7 @@ import type { Base, Goods, Ship, World } from './types'
 import { voyageRisk } from './voyage'
 
 export type Contract = {
+  ticket?: Ticket
   pilot?: { product: number; since: number }
   segregated?: boolean
   manifest?: import('./ownerStock').Manifest
@@ -460,6 +462,7 @@ function clearMarket(
         asked.set(from.id, (asked.get(from.id) ?? 0) + 1)
       return false
     }
+    if (w.slots) loadSlot(w, key, result, from, to, item)
     if (offer.maxLanded !== undefined) attempted.add(key)
     if (result.prepaid && offer.maxLanded === undefined)
       lock(to.ownerId, result.prepaid - prior)
@@ -1650,6 +1653,12 @@ function shipOrder(
       plan.returnRoute.arrive - r.depart,
       contract.manifest,
     )
+  if (!order.resale && to.kind === 'colony' && expected > 0) {
+    const key = lineKey(from, to, item)
+    const l = w.lines?.[key]
+    if (l && l.last === w.day && l.trips > 1)
+      offerSlots(w, key, l, from, to, ship, handlingRoom(w, from), handlingRoom(w, to))
+  }
   if (!order.resale)
     placeOrder(
       w,
@@ -2017,4 +2026,5 @@ function settle(
     t.days += w.day - c.loadedDay!
   }
   closePurchase(w, from, c, (from.merchants ?? 0) - prior)
+  if (c.ticket) settleSlot(w, c, to.id === c.ticket.to ? received : 0)
 }
