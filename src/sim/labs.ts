@@ -81,8 +81,7 @@ function reconcileSpecialists(b: Base, engineers: number) {
   if (!firms) return
   let assigned = 0
   for (const { name, shop } of workplaces(firms))
-    if (name !== '大学' && name !== '研究所')
-      assigned += shop.specialists ?? 0
+    if (name !== '大学' && name !== '研究所') assigned += shop.specialists ?? 0
   if (assigned <= engineers) return
   for (const { name, shop: x } of workplaces(firms)) {
     if (!x.specialists || name === '大学' || name === '研究所') continue
@@ -162,14 +161,20 @@ export function fundAcademies(w: World) {
   }
 }
 
+// Reassign a share of the existing research envelope to teaching when
+// qualified scientists cannot fill funded seats. No new staff or credit.
+export function facultyShare(a: Academy) {
+  return 0.35 + 0.25 * Math.max(0, 1 - a.scientists / Math.max(1, a.seats))
+}
 export function academicVacancies(a: Academy, name: string, wage: number) {
   const seats = Math.min(a.seats, a.scientists)
-  const faculty = Math.round(seats * 0.35)
+  const share = facultyShare(a)
+  const faculty = Math.round(seats * share)
   const lab = name === '研究所'
   return Math.min(
     lab ? seats - faculty : faculty,
     Math.floor(
-      (a.allowance * (lab ? 0.65 : 0.35) * 0.87) / Math.max(0.0001, wage),
+      (a.allowance * (lab ? 1 - share : share) * 0.87) / Math.max(0.0001, wage),
     ),
   )
 }
