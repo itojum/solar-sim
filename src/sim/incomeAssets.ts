@@ -80,8 +80,10 @@ export function closeIncomeAccounts(w: World) {
         g.support +
         g.benefits +
         g.dividends +
+        (g.companyTransfer ?? 0) +
         (g.capitalIncome ?? 0) +
         (i === 0 ? inKind : 0)
+      if (g.companyTransfer) g.companyTransfer = 0
       row.stakes = row.shares = 0
       for (const bank in g.fundUnits) row.shares += g.fundUnits[bank]
       row.residents += g.population

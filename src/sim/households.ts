@@ -26,6 +26,7 @@ export const strata = [
   '非労働人口',
 ] as const
 export type Household = {
+  companyTransfer?: number
   fundUnits?: Record<string, number>
   capitalIncome?: number
   bonds?: number

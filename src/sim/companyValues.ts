@@ -6,6 +6,8 @@ export const companyAxes = {
   diversity: ['多角', '専業', '関連事業と本業のどちらに投資するか'],
   caution: ['挑戦', '慎重', '借入や資金不足のリスクをどの程度避けるか'],
   horizon: ['長期', '短期', '将来の販売機会と当期の採算のどちらを重視するか'],
+  sharing: ['還元', '蓄積', '利益を就業世帯に分配するか社内に留保するか'],
+  publicGood: ['公益', '営利', '生活物資の不足や被災に際して地域をどれだけ支援するか'],
 } as const
 export type CompanyValues = Record<keyof typeof companyAxes, number>
 export const companyKeys = Object.keys(companyAxes) as (keyof CompanyValues)[]
@@ -32,11 +34,20 @@ export function companyValues(seed: number, id: string): CompanyValues {
     diversity: value(),
     caution: value(),
     horizon: value(),
+    sharing: value(),
+    publicGood: value(),
   }
 }
 
+export function completeValues(seed: number, id: string, v?: CompanyValues) {
+  if (v && v.sharing != null && v.publicGood != null) return v
+  const initial = companyValues(seed, id)
+  return v ? { ...v, sharing: v.sharing ?? initial.sharing,
+    publicGood: v.publicGood ?? initial.publicGood } : initial
+}
+
 export function valuesOf(seed: number, f: Company) {
-  return (f.values ??= companyValues(seed, f.id))
+  return (f.values = completeValues(seed, f.id, f.values))
 }
 
 // Directional learning slows at the ends of the scale.
@@ -68,6 +79,8 @@ export function reviewManagement(seed: number, day: number, f: Company) {
   v.diversity = adapt(v.diversity, (performance - trend) / 2)
   v.caution = adapt(v.caution, -performance)
   v.horizon = adapt(v.horizon, (trend + performance) / 2)
+  v.sharing = adapt(v.sharing, performance)
+  v.publicGood = adapt(v.publicGood, performance * 0.5)
   if (m.losses < 3 && day - m.since < 15 * 360) return
   const next = companyValues(seed, f.id + '/' + ++m.generation)
   for (const key of companyKeys)

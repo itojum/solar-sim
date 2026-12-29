@@ -1,3 +1,6 @@
+import { newHouseholds } from './households'
+import { shareProfit } from './companySharing'
+import { valuesOf } from './companyValues'
 import { succeed } from './succession'
 import { creditMonth, openBank, drawCompany } from './credit'
 import { START_DAY, relationKey } from './core'
@@ -349,4 +352,44 @@ it('spins off a second producer only from the remaining cooperative balance', ()
   expect(coop.employer.reserves).toBe(240)
   expect(x.reserves + first.cash + second.cash).toBeCloseTo(before)
   expect(spinOff(w, b, '製鋼所', 2)).toBeUndefined()
+})
+
+it('adds two stable values to legacy companies without replacing earned traits', () => {
+  const { w, b } = fixture()
+  const f = spinOff(w, b, '製鋼所')!
+  f.values!.expansion = 23
+  const legacy = JSON.parse(JSON.stringify(f))
+  delete legacy.values.sharing
+  delete legacy.values.publicGood
+  expect(valuesOf(w.seed, legacy)).toEqual(f.values)
+})
+
+it('pays local workers and emergency aid once from realized, unencumbered earnings', () => {
+  const { w, b } = fixture()
+  const f = spinOff(w, b, '製鋼所')!
+  const lot = b.plots!.製鋼所.lots.find(l => l.owner === f.id)!
+  const shop = lot.employer ?? b.businesses!.製鋼所
+  shop.workers = 10
+  b.households = newHouseholds()
+  const groups = b.households.groups
+  for (const g of groups) {
+    g.population = 10
+    g.savings = 0
+  }
+  f.cash = 100
+  f.lastIncome = 20
+  f.branches[0].remitted = 20
+  f.reports = { day: w.day, interest: 0, workers: 10, specialtySales: 30, flows: [[30, 15, 11, 0]] }
+  f.values!.sharing = f.values!.publicGood = 100
+  b.damage = 0.3
+  f.overdue = 1
+  shareProfit(w, f, 1)
+  expect(f.cash).toBe(100)
+  f.overdue = 0
+  shareProfit(w, f, 1)
+  expect(f.sharedProfit).toBeCloseTo(1)
+  expect(f.relief).toBeCloseTo(0.5)
+  expect(groups.map(g => g.savings)).toEqual([0.625, 0.625, 0.125, 0.125])
+  expect(f.cash + groups.reduce((n, g) => n + g.savings, 0)).toBeCloseTo(100)
+  expect(f.lastIncome).toBeCloseTo(18.5)
 })
