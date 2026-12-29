@@ -192,7 +192,13 @@ export function collectSpace(
     }
   }
   if (!groups.length) return
-  const data = engine!.world!.ledger(211, rows.length, (d) => d.set(rows))
+  const result = engine!.world!.ledger(211, rows.length, (d) => d.set(rows))
+  // The first bid can build the supplier risk book in the same scratch
+  // memory. Preserve just the need, length and selected IDs for each buyer.
+  for (const { offset } of groups) {
+    const end = offset + 14 + result[offset + 13]
+    for (let j = offset + 12; j < end; j++) rows[j] = result[j]
+  }
   let item = -1
   const free: number[] = []
   for (const { item: i, offset, to, merchant, local, cap } of groups) {
@@ -200,10 +206,10 @@ export function collectSpace(
       free.length = 0
       item = i
     }
-    const count = data[offset + 13]
+    const count = rows[offset + 13]
     let group: ReturnType<SpaceBids['start']> | undefined
     for (let k = 0; k < count; k++) {
-      const id = data[offset + 14 + k]
+      const id = rows[offset + 14 + k]
       const { from, row } = offers[i][id]
       const key = lineKey(from, to, i)
       if (w.lines?.[key] || attempted.has(key)) continue
@@ -222,7 +228,7 @@ export function collectSpace(
         i,
         row.ask(i),
         gross,
-        data[offset + 12],
+        rows[offset + 12],
         available,
         merchant,
       )

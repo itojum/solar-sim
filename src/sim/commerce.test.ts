@@ -626,3 +626,31 @@ it('keeps the direct sailing plan after a rejected stop reuses the Wasm ledger',
   expect(a.dispatchHold).toEqual(expected.bases[a.id].dispatchHold)
   expect(w.ships).toEqual(reference(expected.ships))
 })
+
+it('retains all shortlisted goods when the first supplier triggers the risk ledger', async ({ onTestFinished }) => {
+  const { testEngine } = await import('../test/wasm')
+  const { setEngine } = await import('../wasm/engine')
+  const { SpaceBids } = await import('./commerceWasm')
+  const { collectSpace } = await import('./shippingMarket')
+  const { OrderBook } = await import('./orderBook')
+  const { w, a, b, p, q, order } = setup(true)
+  const from = { ...a, plant: p }, to = { ...b, plant: q }
+  const book = OrderBook.begin(w)
+  const offers = products.map((_, i) => {
+    if (i !== 21 && i !== 28) return []
+    order(i)
+    return [{ from, row: book.at(from), ask: 0, surveyed: new Map() }]
+  })
+  const e = testEngine()
+  setEngine(e)
+  onTestFinished(() => setEngine(undefined))
+  const seen: number[] = []
+  const spot = new SpaceBids(w, [from, to], (_, __, item) => {
+    seen.push(item)
+    e.world!.ledger(239, 121, d => d.fill(0))
+    return 0
+  })
+  collectSpace(w, [from, to], [{ to, row: book.at(to) }], offers,
+    0, w.day, new Set(), () => 1000, () => 0, spot)
+  expect(seen).toEqual([21, 28])
+})
