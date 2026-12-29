@@ -1,3 +1,5 @@
+import { investCompanies } from './companyGrowthWasm'
+import { takeStake } from './companyRightsWasm'
 import { engine } from '../wasm/engine'
 import { closePerformance } from './performanceWasm'
 import { rateGroup } from './companyWasm'
@@ -125,6 +127,7 @@ export function subscribeCompany(
   target: Company,
   price: number,
 ) {
+  if (engine?.world) return takeStake(engine.world,w,f,target,price)
   const home = w.bases[target.home]
   if (
     !home ||
@@ -359,6 +362,7 @@ export function growCompanies(w: World, live: Company[]) {
   if (engine?.world) closePerformance(engine.world, w, live, peerReason)
   else performanceTS(w, live)
   if ((w.day - START_DAY) % 360 === 0) {
+    if (engine?.world) return investCompanies(engine.world, w, live)
     for (const f of live) reviewManagement(w.seed, w.day, f)
     const candidates = new Map<string, Opportunity[]>()
     const pool: Opportunity[] = []

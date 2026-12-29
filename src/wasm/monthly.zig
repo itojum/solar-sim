@@ -34,8 +34,6 @@ export fn closeLedger(kind: usize, start: usize, words: usize) bool {
         96 => @import("observation.zig").observe(input),
         98 => @import("social.zig").generations(input),
         99 => @import("opening.zig").open(input),
-        100 => @import("contracts.zig").expire(input),
-        101 => @import("contracts.zig").award(input),
         102 => @import("salvage.zig").select(input),
         103 => @import("salvage.zig").choose(input),
         104 => @import("accounts.zig").reconcile(input),
@@ -91,6 +89,23 @@ export fn closeLedger(kind: usize, start: usize, words: usize) bool {
         169 => @import("services.zig").review(input),
         175 => @import("businessOffice.zig").clear(input),
         176 => @import("businessOffice.zig").settle(input),
+        177 => @import("companyGrowth.zig").grow(input),
+        178 => @import("companyRights.zig").buy(input),
+        179 => @import("companyRights.zig").leave(input),
+        180 => @import("companyRights.zig").subscribe(input),
+        184 => @import("enterprise.zig").close(input),
+        185 => @import("enterprise.zig").liquidate(input),
+        190 => @import("contracts.zig").review(input),
+        191 => @import("commercePlan.zig").slots(input),
+        192 => @import("commercePlan.zig").fleets(input),
+        193 => @import("commercePlan.zig").desks(input),
+        194 => @import("commercePlan.zig").carry(input),
+        195 => @import("commercePlan.zig").survey(input),
+        196 => @import("commercePlan.zig").allocate(input),
+        197 => @import("commercePlan.zig").renew(input),
+        198 => @import("reorganization.zig").succession(input),
+        199 => @import("reorganization.zig").entry(input),
+        200 => @import("reorganization.zig").division(input),
         else => false,
     };
 }
@@ -178,6 +193,11 @@ fn performance(data: []f64) bool {
 
 // Native tests skip the wasm32 pointer entry point. Import its ledgers explicitly.
 test {
+    _ = @import("companyGrowth.zig");
+    _ = @import("reorganization.zig");
+    _ = @import("commercePlan.zig");
+    _ = @import("enterprise.zig");
+    _ = @import("companyRights.zig");
     _ = @import("businessOffice.zig");
     _ = @import("clientServices.zig");
     _ = @import("services.zig");

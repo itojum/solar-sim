@@ -66,6 +66,23 @@ export function succeed(w: World, target: Company, buyer: Company) {
   }
   if (!(price > 0 && price <= companyBudget(buyer) && earnings * 120 > price))
     return false
+  return transferCompany(w, target, buyer, price)
+}
+export function transferCompany(
+  w: World,
+  target: Company,
+  buyer: Company,
+  price: number,
+  plan?: {
+    cash: number
+    invested: number
+    purchases: number
+    paid: number
+    distributed: number
+  },
+) {
+  const home = w.bases[target.home],
+    origin = home.businesses![target.specialty]
   for (const r of target.branches) {
     const p = w.bases[r.base].plots![r.name]
     p.lots.find((l) => l.owner === target.id)!.owner = buyer.id
@@ -75,15 +92,16 @@ export function succeed(w: World, target: Company, buyer: Company) {
     }
     buyer.branches.push(r)
   }
-  buyer.cash -= price
-  buyer.invested += price
-  buyer.purchases++
+  buyer.cash = plan?.cash ?? buyer.cash - price
+  buyer.invested = plan?.invested ?? buyer.invested + price
+  buyer.purchases = plan?.purchases ?? buyer.purchases + 1
   postCash(
     origin,
-    price + target.cash,
+    plan?.paid ?? price + target.cash,
     cooperativeOwner(home.plots?.[target.specialty]),
   )
-  target.distributed = (target.distributed ?? 0) + price + target.cash
+  target.distributed =
+    plan?.distributed ?? (target.distributed ?? 0) + price + target.cash
   target.cash = 0
   target.branches = []
   target.closed = w.day

@@ -316,3 +316,37 @@ it('retries a voyage over 30 days for demand left after ground allocation', () =
     lookup.mockRestore()
   }
 })
+
+it('carries stock, charges rent and allocates the remaining shared credit in Wasm', async ({
+  onTestFinished,
+}) => {
+  const { testEngine } = await import('../test/wasm')
+  const { setEngine } = await import('../wasm/engine')
+  const { w, a, b, c } = setup()
+  w.resale = {
+    [b.id]: {
+      12: { quantity: 10, unitCost: 4, received: -3, fresh: 0, charged: -2 },
+      13: { quantity: 5, unitCost: 6, received: -2, fresh: 0, charged: -1 },
+    },
+  }
+  b.plant.stock[12] = 3
+  function run(world: World) {
+    const ports = [c, b, a].map((p) => world.bases[p.id] as Port)
+    const plan = planResale(world, ports, new Map(), new Map(), new Map([[b.id, 0.1]]))
+    return {
+      book: world.resale,
+      cash: ports[1].merchants,
+      fees: ports[1].dividends,
+      orders: [...plan].map(([p, items]) => [p.id, [...items]]),
+    }
+  }
+  const expected = run(structuredClone(w))
+  const e = testEngine()
+  setEngine(e)
+  onTestFinished(() => setEngine(undefined))
+  expect(run(w)).toEqual(expected)
+  expect(expected.orders.length).toBeGreaterThan(0)
+  expect(w.resale[b.id][12].quantity).toBe(3)
+  expect(w.resale[b.id][13]).toBeUndefined()
+  for (const rule of [193, 194, 195, 196]) expect(e.world!.counts[rule]).toBe(1)
+})

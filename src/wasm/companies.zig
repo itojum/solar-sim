@@ -38,11 +38,15 @@ pub fn report(a: []const f64, out: []f64) usize {
     }
     out[6] = a[7] - a[8];
     out[7] = out[1] - out[2] - out[6];
-    const sales = @max(0, out[0]);
-    const basic = @min(a[9] * 0.001, sales * 0.01);
-    const fee = if (out[4] <= 100000) basic else basic + sales * (0.0005 * @min(8, @log2(out[4] / 100000)));
-    out[8] = @max(0, @min(a[10], fee));
+    out[8] = assessment(out[0], out[4], a[9], a[10]);
     return 9;
+}
+
+pub fn assessment(turnover: f64, workers: f64, capital: f64, cash: f64) f64 {
+    const sales = @max(0, turnover);
+    const basic = @min(capital * 0.001, sales * 0.01);
+    const fee = if (workers <= 100000) basic else basic + sales * (0.0005 * @min(8, @log2(workers / 100000)));
+    return @max(0, @min(cash, fee));
 }
 
 const Funds = extern struct {
@@ -61,7 +65,7 @@ const Funds = extern struct {
         return @max(0, s.reserves - payment - buffer - s.customer - s.merchant - @max(s.advanced, s.float));
     }
 };
-const Branch = extern struct {
+pub const Branch = extern struct {
     current: f64,
     valid: f64,
     stopped: f64,

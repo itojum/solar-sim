@@ -532,21 +532,24 @@ function clearMarket(
     }
     return true
   }
-  // Schedule established routes before offering spare capacity on the spot market.
+  // Earlier voyages may still consume the seller's stock, fuel or a berth.
+  // All other eligibility and retry terms are fixed for this closing.
+  const renewals = wasm?.world ? routeTerms(w, due) : undefined
+  let position = 1
   for (const l of due) {
     if (l.item < 5) continue
-    const from = w.bases[l.from],
-      to = w.bases[l.to],
-      item = l.item
+    const from = w.bases[l.from], to = w.bases[l.to], item = l.item
+    const k = position
+    position += 14
     if (
       open(from) &&
       open(to) &&
-      lineDemand(to, item) > 0 &&
+      (renewals
+        ? renewals[k + 10] && stock(to, item) < renewals[k + 11]
+        : lineDemand(to, item) > 0 && bidPrice(to, item) >
+          askPrice(from, item) * (1 + tariff(w, from.ownerId, to.ownerId, item))) &&
       canExport(w, from) &&
       shippingStock(w, from, item) > 0 &&
-      bidPrice(to, item) >
-        askPrice(from, item) *
-          (1 + tariff(w, from.ownerId, to.ownerId, item)) &&
       send(
         {
           from,
@@ -559,7 +562,11 @@ function clearMarket(
       )
     )
       continue
-    defer(w, l)
+    if (!renewals) defer(w, l)
+    else if (w.lines?.[lineKey(from, to, item)] === l) {
+      l.misses = renewals[k + 12]
+      l.next = renewals[k + 13]
+    }
   }
   const resaleOrders = planResale(w, ports, incoming, locked, reserved, orders)
   if (
@@ -1109,6 +1116,26 @@ function clearMarket(
       }
     }
   }
+}
+
+function routeTerms(w: World, lines: SupplyLine[]) {
+  const rows = [w.day]
+  for (const l of lines) {
+    const i = l.item
+    if (i < 5) continue
+    const a = w.bases[l.from], b = w.bases[l.to]
+    const active = open(a) && open(b)
+    rows.push(
+      +active, b.plant?.used[i] ?? 0, b.plant?.made[i] ?? 0,
+      active ? askPrice(a, i) : 0,
+      active ? tariff(w, a.ownerId, b.ownerId, i) : 0,
+      Math.min(b.plant?.price[i] ?? 0, i === 26 ? b.plant?.robotBid ?? Infinity : Infinity),
+      b.plant?.productionCost?.[i] ?? Infinity, l.misses, i,
+      b.plant?.target[i] ?? 0, 0, 0, 0, 0,
+    )
+  }
+  if (rows.length > 1)
+    return wasm!.world!.ledger(197, rows.length, d => d.set(rows)).slice()
 }
 
 function shippingStock(w: World, from: Port, item: number, row?: PortOrders) {

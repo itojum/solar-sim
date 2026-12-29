@@ -1,3 +1,4 @@
+import { engine } from '../wasm/engine'
 import { OrderBook, type PortOrders } from './orderBook'
 import { START_DAY } from './core'
 import { roughFreight } from './exports'
@@ -204,7 +205,8 @@ export function planResale(
   reserved = new Map<string, number>(),
   book = new OrderBook(),
 ): Orders {
-  carry(w)
+  if (engine?.world) chargeStorage(w)
+  else carry(w)
   const orders: Orders = new Map()
   if (ports.length < 3) return orders
   // Merchants in one country share the existing working-capital limit.
@@ -222,6 +224,7 @@ export function planResale(
       manifest: incoming.get(b.id),
     }
     desks.push(desk)
+    if (engine?.world) continue
     if (!canExport(w, b)) continue
     if (!funds.has(b.ownerId))
       funds.set(b.ownerId, credit(w, b) - (locked.get(b.ownerId) ?? 0))
@@ -237,6 +240,7 @@ export function planResale(
       anyRoom = true
     }
   }
+  if (engine?.world) return planOffices(w, desks, locked, reserved)
   if (!anyRoom) return orders
   // A single best unmet order per commodity, never all triples of source,
   // trader and outlet. Allocate the prospective volume only once, to the
@@ -309,6 +313,179 @@ export function planResale(
     entries.set(i, { quantity: volume, bid: ceiling, outlet: outlet.id })
     best.capacity -= resaleSpace(i, volume)
     funds.set(b.ownerId, funds.get(b.ownerId)! - ceiling * volume)
+  }
+  return orders
+}
+
+function chargeStorage(w: World) {
+  const rows = [month(w)]
+  const desks: { id: string; keys: number[]; k: number }[] = []
+  for (const id in w.resale) {
+    const b = w.bases[id]
+    if (!b?.plant || b.status === 'abandoned') {
+      delete w.resale[id]
+      continue
+    }
+    const holdings = w.resale[id],
+      keys = Object.keys(holdings).map(Number)
+    desks.push({ id, keys, k: rows.length })
+    rows.push(keys.length, b.merchants ?? 0, b.dividends ?? 0, 0)
+    for (const i of keys) {
+      const lot = holdings[i]
+      rows.push(
+        lot.quantity,
+        stock(b as Port, i),
+        lot.charged,
+        products[i].volume,
+      )
+    }
+  }
+  if (!desks.length) return
+  const out = engine!.world!.ledger(194, rows.length, (d) => d.set(rows))
+  for (const { id, keys, k } of desks) {
+    const b = w.bases[id],
+      holdings = w.resale![id]
+    if (out[k + 3]) {
+      b.merchants = out[k + 1]
+      b.dividends = out[k + 2]
+    }
+    let j = k + 4
+    for (const i of keys) {
+      if (out[j] > 0) {
+        holdings[i].quantity = out[j]
+        holdings[i].charged = out[j + 2]
+      } else delete holdings[i]
+      j += 4
+    }
+    if (!Object.keys(holdings).length) delete w.resale![id]
+  }
+}
+function planOffices(
+  w: World,
+  desks: Desk[],
+  locked: Map<string, number>,
+  reserved: Map<string, number>,
+) {
+  const owners = new Map<string, number>()
+  const funds: number[] = [],
+    rows: number[] = []
+  const offsets = new Map<Desk, number>()
+  for (const desk of desks) {
+    const b = desk.port
+    if (!canExport(w, b)) continue
+    if (!owners.has(b.ownerId)) {
+      owners.set(b.ownerId, owners.size)
+      funds.push(credit(w, b) - (locked.get(b.ownerId) ?? 0))
+    }
+    offsets.set(desk, rows.length + 5)
+    rows.push(
+      owners.get(b.ownerId)!,
+      b.merchants ?? 0,
+      berths(b),
+      reserved.get(b.id) ?? 0,
+      0,
+      0,
+    )
+    const at = rows.length - 2,
+      holdings = w.resale?.[b.id]
+    for (const key in holdings) {
+      const i = Number(key)
+      rows[at]++
+      rows.push(resaleSpace(i, 1), holdings[i].quantity)
+    }
+  }
+  const orders: Orders = new Map()
+  if (!rows.length) return orders
+  const out = engine!.world!.ledger(
+    193,
+    1 + funds.length + rows.length,
+    (d) => {
+      d[0] = funds.length
+      d.set(funds, 1)
+      d.set(rows, 1 + funds.length)
+    },
+  )
+  for (const [desk, k] of offsets) desk.capacity = out[1 + funds.length + k]
+  if (!desks.some((d) => d.capacity > 0)) return orders
+  for (let j = 0; j < funds.length; j++) funds[j] = out[1 + j]
+  desks.sort((a, b) => (a.port.id < b.port.id ? -1 : 1))
+  const survey = [desks.length]
+  const inspections: { i: number; k: number; candidates: number[] }[] = []
+  for (let i = 0; i < products.length; i++) {
+    if (i === 2) continue
+    const candidates: number[] = []
+    inspections.push({ i, k: survey.length, candidates })
+    survey.push(retention(i, 30), storage(i), -1, 0, 0, 0)
+    for (let j = 0; j < desks.length; j++) {
+      const { port: b, row, manifest, capacity } = desks[j]
+      const pending = manifest?.[i] ?? 0
+      const wanted = b.plant.target[i] > 0 ? row.wanted(i, pending) : 0
+      const selling = stock(b, i) > 0 && row.spare(i) > 0
+      if (!selling && capacity > 0 && !pending && !(wanted > 0))
+        candidates.push(j)
+      survey.push(
+        wanted,
+        wanted > 0 ? row.bid(i) : 0,
+        selling ? row.ask(i) : Infinity,
+      )
+    }
+  }
+  // Subsequent asks and tariff lookups may use shared working memory.
+  const high = engine!
+    .world!.ledger(195, survey.length, (d) => d.set(survey))
+    .slice()
+  const allocation = [funds.length, desks.length, ...funds]
+  for (const d of desks)
+    allocation.push(owners.get(d.port.ownerId) ?? -1, d.capacity)
+  const offers: { i: number; at: number; outlet: string }[] = []
+  for (const { i, k, candidates } of inspections) {
+    if (high[k + 2] < 0 || !candidates.length) continue
+    const outlet = desks[high[k + 2]].port
+    const price = high[k + 4],
+      at = allocation.length
+    offers.push({ i, at, outlet: outlet.id })
+    allocation.push(
+      0,
+      high[k + 3],
+      high[k + 5],
+      price,
+      high[k],
+      high[k + 1],
+      -1,
+      0,
+      0,
+      resaleSpace(i, 1),
+    )
+    for (const j of candidates) {
+      const { port: b, row } = desks[j]
+      if (i < 5 && b.plant.target[i] <= stock(b, i)) continue
+      if (merchantOffer(w, b, i) > 0) continue
+      const gross = 1 + tariff(w, b.ownerId, outlet.ownerId, i)
+      const freight =
+        b.bodyId === outlet.bodyId && !b.ring && !outlet.ring
+          ? localFreight(b, outlet, i, price / gross)
+          : roughFreight(b.bodyId, outlet.bodyId, i)
+      allocation[at]++
+      allocation.push(
+        j,
+        row.ask(i),
+        gross,
+        freight,
+        maxQuantity(w.factions[b.ownerId], i, hulls[0]),
+        i < 5 ? Math.max(0, b.plant.target[i] - stock(b, i)) : Infinity,
+      )
+    }
+  }
+  if (!offers.length) return orders
+  const result = engine!.world!.ledger(196, allocation.length, (d) =>
+    d.set(allocation),
+  )
+  for (const { i, at, outlet } of offers) {
+    if (result[at + 6] < 0) continue
+    const b = desks[result[at + 6]].port
+    let entries = orders.get(b)
+    if (!entries) orders.set(b, (entries = new Map()))
+    entries.set(i, { quantity: result[at + 8], bid: result[at + 7], outlet })
   }
   return orders
 }

@@ -98,8 +98,17 @@ export function divideCompany(
     }
   }
   if (!choice) return
-  const r = choice,
-    b = w.bases[r.base],
+  return splitCompany(w, f, counts, occupied, choice)
+}
+export function splitCompany(
+  w: World,
+  f: Company,
+  counts: Record<string, number>,
+  occupied: Set<string>,
+  r: BranchRight,
+  plan?: { capital: number; cash: number; remaining: number; invested: number },
+) {
+  const b = w.bases[r.base],
     p = b.plots![r.name]
   const id = 'co' + (w.nextCompany ?? 0)
   const child: Company = {
@@ -109,8 +118,8 @@ export function divideCompany(
     specialty: r.name,
     country: f.country,
     founded: w.day,
-    capital: 1.5 * r.cost,
-    cash: r.cost / 2,
+    capital: plan?.capital ?? 1.5 * r.cost,
+    cash: plan?.cash ?? r.cost / 2,
     invested: r.cost,
     branches: [r],
     history: [],
@@ -121,8 +130,8 @@ export function divideCompany(
   valuesOf(w.seed, child)
   registerIdentity(w, child)
   f.branches.splice(f.branches.indexOf(r), 1)
-  f.cash -= child.cash
-  f.invested -= child.invested
+  f.cash = plan?.remaining ?? f.cash - child.cash
+  f.invested = plan?.invested ?? f.invested - child.invested
   p.lots.find((l) => l.owner === f.id)!.owner = id
   if (p.accounts?.[f.id]) {
     p.accounts[id] = p.accounts[f.id]

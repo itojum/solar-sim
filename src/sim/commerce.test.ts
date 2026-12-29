@@ -558,3 +558,28 @@ it('batches pilot bids across suppliers and carries the dispatched parcels into 
   expect(a.plant).toEqual(reference(expected.bases[a.id].plant))
   expect(b.plant).toEqual(reference(expected.bases[b.id].plant))
 })
+
+it('defers an unprofitable scheduled sailing with the same retry day in Wasm', async ({
+  onTestFinished,
+}) => {
+  const { testEngine } = await import('../test/wasm')
+  const { setEngine } = await import('../wasm/engine')
+  const { lineKey, recordShipment } = await import('./lines')
+  const { w, a, b, p, q } = setup(true)
+  q.used[15] = 20
+  p.price[15] = 1000
+  q.price[15] = 5
+  recordShipment(w, a, b, 15, 20, 100)
+  const key = lineKey(a, b, 15)
+  w.lines![key].next = w.day
+  w.lines![key].misses = 2
+  const expected = structuredClone(w)
+  commerce(expected)
+  const e = testEngine()
+  setEngine(e)
+  onTestFinished(() => setEngine(undefined))
+  commerce(w)
+  expect(w.lines![key]).toEqual(expected.lines![key])
+  expect(w.lines![key].next).toBe(w.day + 90)
+  expect(e.world!.counts[197]).toBe(1)
+})

@@ -255,7 +255,9 @@ it('recognises direct suppliers and customers without unrelated diversifications
   expect(linkedIndustry(15, 30)).toBe(false)
   expect(linkedIndustry(15, 15)).toBe(false)
 })
-it('requires a funded successor and leaves the old employer intact with debt', () => {
+it('requires a funded successor and leaves the old employer intact with debt', async () => {
+  const { testEngine } = await import('../test/wasm')
+  const api = testEngine().world!
   const { w, b, x } = fixture(),
     f = spinOff(w, b, '製鋼所')!
   const buyer = {
@@ -267,10 +269,20 @@ it('requires a funded successor and leaves the old employer intact with debt', (
   w.companies!.co1 = buyer
   const total = () => f.cash + buyer.cash + x.reserves
   const before = total()
+  f.branches[0].losses = 6
   f.debt = 2
+  const { acquireBusinesses } = await import('./reorganizationWasm')
+  const copy = structuredClone(w)
+  acquireBusinesses(api, copy, Object.values(copy.companies!))
+  expect(copy.companies).toEqual(w.companies)
+  copy.companies![f.id].debt = 0
+  acquireBusinesses(api, copy, Object.values(copy.companies!))
   expect(succeed(w, f, buyer)).toBe(false)
   f.debt = 0
   expect(succeed(w, f, buyer)).toBe(true)
+  expect(copy.companies).toEqual(w.companies)
+  expect(copy.bases.b0.plots).toEqual(b.plots)
+  expect(copy.bases.b0.businesses).toEqual(b.businesses)
   expect(total()).toBeCloseTo(before)
   expect(f.successor).toBe(buyer.id)
   expect(b.plots!.製鋼所.lots.some((l) => l.owner === buyer.id)).toBe(true)
@@ -517,7 +529,9 @@ it('changes relative applicant counts with local conditions and excludes arrears
   expect(applicantShares(w, b, x, p.lots, 100)[1]).toBe(0)
 })
 
-it('tries the next qualified plot after collateral vetoes the best candidate', () => {
+it('tries the next qualified plot after collateral vetoes the best candidate', async () => {
+  const { testEngine } = await import('../test/wasm')
+  const api = testEngine().world!
   const { w, b, x } = fixture()
   for (let i = 12; i < 36; i++) {
     w.day += 30
@@ -529,7 +543,13 @@ it('tries the next qualified plot after collateral vetoes the best candidate', (
   p.pledged = 10
   b.plots!.建材工場.lots[0].result /= 2
   const money = x.reserves
+  const { annualReview } = await import('./reorganizationWasm')
+  w.factions[b.ownerId].accounts!.gdp = (1000 * 365.2425) / 30
+  const copy = structuredClone(w)
+  annualReview(api, copy, [], {})
   const f = enter(w, b, 1)!
+  expect(copy.companies).toEqual(w.companies)
+  expect(copy.bases.b0.plots).toEqual(b.plots)
   expect(f.specialty).toBe('建材工場')
   expect(x.reserves).toBe(money)
   expect(p.lots).toHaveLength(1)
@@ -543,7 +563,9 @@ it('prices additional layers continuously and bounds the workforce charge', () =
   expect(managementFee(1000, -1, 1e9)).toBe(0)
 })
 
-it('keeps jobs, inventory and cash through a division and a save round trip', () => {
+it('keeps jobs, inventory and cash through a division and a save round trip', async () => {
+  const { testEngine } = await import('../test/wasm')
+  const api = testEngine().world!
   const { w, b } = fixture()
   const f = spinOff(w, b, '製鋼所')!
   const site = structuredClone(b)
@@ -576,7 +598,16 @@ it('keeps jobs, inventory and cash through a division and a save round trip', ()
   expect(divide()).toBeUndefined()
   taken.clear()
   const before = f.cash + f.invested
+  const { divideBusinesses } = await import('./reorganizationWasm')
+  const copy = structuredClone(w)
+  const offices = { b1: 0 }
+  divideBusinesses(api, copy, [copy.companies![f.id]], offices, new Set([site.id]))
+  expect(copy.companies).toEqual(w.companies)
+  divideBusinesses(api, copy, [copy.companies![f.id]], offices, new Set())
   const g = divide()!
+  expect(offices).toEqual(counts)
+  expect(copy.companies).toEqual(w.companies)
+  expect(copy.bases.b1.plots).toEqual(site.plots)
   expect(g.parentCompany).toBe(f.id)
   expect(g.cash + g.invested + f.cash + f.invested).toBeCloseTo(before)
   expect(f.branches).toHaveLength(1)
@@ -618,7 +649,8 @@ it('matches company books, branch loans and withdrawal through a Wasm closing', 
   expect(w.companies).toEqual(reference.companies)
   expect(b.businesses).toEqual(reference.bases.b0.businesses)
   expect(b.plots).toEqual(reference.bases.b0.plots)
-  expect(Array.from(wasm.world!.counts.slice(53, 57))).toEqual([1, 2, 1, 1])
+  expect(wasm.world!.counts[184]).toBe(2)
+  expect(Array.from(wasm.world!.counts.slice(53, 56))).toEqual([0, 0, 0])
 })
 
 it('compares peers across Wasm batches with one common mean', async ({ onTestFinished }) => {
@@ -676,7 +708,7 @@ it('batches independent firms but settles a shared shop before its next owner', 
   setEngine(wasm)
   onTestFinished(() => setEngine(undefined))
   closeCompanies(w)
-  expect(wasm.world!.counts[58]).toBe(2)
+  expect(wasm.world!.counts[184]).toBe(1)
   expect(Array.from(wasm.world!.counts.slice(53, 56))).toEqual([0, 0, 0])
   expect(f.relief).toBeGreaterThan(0)
   expect(w.companies).toEqual(reference.companies)
@@ -745,8 +777,52 @@ it('batches priority awards, expiry and missed shipments in buyer order with Was
   setEngine(e)
   onTestFinished(() => setEngine(undefined))
   expect(run(w)).toEqual(expected)
-  expect(e.world!.counts[100]).toBe(1)
-  expect(e.world!.counts[101]).toBe(2)
+  expect(e.world!.counts[190]).toBe(2)
   expect(f.fulfilled).toBe(1)
   expect(rival.breaches).toBe(1)
+})
+
+it('continues a captured report through missing titles, orbital resale and an unsold estate', async ({ onTestFinished }) => {
+  const { testEngine } = await import('../test/wasm')
+  const { setEngine } = await import('../wasm/engine')
+  const { orbitFixture } = await import('./orbitalFixture')
+  const { w, b } = fixture()
+  const seller = spinOff(w, b, '製鋼所')!
+  w.day += 90
+  closePlots(w)
+  const buyer = structuredClone(seller)
+  buyer.id = 'co1'
+  buyer.cash = 100
+  w.companies![buyer.id] = buyer
+  b.plots!.製鋼所.lots.find((l) => l.owner === seller.id)!.owner = buyer.id
+  seller.branches[0].working = 3
+  seller.reports = {
+    day: w.day, workers: 25, interest: 0, specialtySales: 12,
+    flows: [[12, 8, 8, 0]],
+  }
+  const { d } = orbitFixture(0)
+  d.builderId = b.id
+  d.ownerId = d.governorId = b.ownerId
+  d.rights = {
+    policy: 'open', escrow: {},
+    shares: { ['company/' + seller.id]: 10, ['company/' + buyer.id]: 90 },
+  }
+  const retired = structuredClone(d)
+  retired.builderId = 'b1'
+  retired.retired = true
+  w.orbitalDepots = { b0: d, b1: retired }
+  const ref = structuredClone(w)
+  closeCompanies(ref)
+  const wasm = testEngine()
+  setEngine(wasm)
+  onTestFinished(() => setEngine(undefined))
+  closeCompanies(w)
+  expect(seller.reports.flows).toHaveLength(1)
+  expect(seller.closed).toBe(w.day)
+  expect(buyer.orbitPaid).toBe(10)
+  expect(retired.rights!.shares['estate/' + seller.id]).toBe(10)
+  expect(w.companies).toEqual(ref.companies)
+  expect(w.orbitalDepots).toEqual(ref.orbitalDepots)
+  expect(b.businesses).toEqual(ref.bases.b0.businesses)
+  expect(wasm.world!.counts[185]).toBe(1)
 })

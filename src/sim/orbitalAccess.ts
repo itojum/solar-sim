@@ -87,6 +87,7 @@ function allowed(w: World, d: OrbitalDepot, id: string, payout = false) {
   const access = marketAccess(w, id, d.governorId)
   return access !== '全面禁輸' && access !== '経済制裁'
 }
+export { allowed as transferAllowed }
 export function orbitAccess(w: World, d: OrbitalDepot, id: string) {
   if (!allowed(w, d, id)) return false
   const r = d.rights

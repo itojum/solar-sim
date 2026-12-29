@@ -1,5 +1,7 @@
+import { acquireBusinesses, annualReview } from './reorganizationWasm'
+import { leavePlot, purchase } from './companyRightsWasm'
 import { engine } from '../wasm/engine'
-import { closingBatch, settleBranches, finishCompany } from './companyWasm'
+import { closeEnterprises } from './enterpriseWasm'
 import { divideCompany, headquartersLimit } from './companyDivision'
 import { closeTrust, observeEmployer, type Trust } from './companyTrust'
 import { shareProfit } from './companySharing'
@@ -107,6 +109,7 @@ export function buyPlots(
   name: string,
   units: number,
 ) {
+  if (engine?.world) return !!purchase(engine.world, w, b, name, units, f)
   const p = b.plots?.[name],
     x = b.businesses?.[name]
   if (
@@ -142,6 +145,7 @@ export function buyPlots(
   return true
 }
 export function spinOff(w: World, b: Base, name: string, units: 2 | 3 = 3) {
+  if (engine?.world) return purchase(engine.world, w, b, name, units)
   const p = b.plots?.[name],
     x = b.businesses?.[name]
   if (
@@ -192,6 +196,7 @@ export function withdraw(
   l: Lot,
   proceeds: number,
 ) {
+  if (engine?.world) return leavePlot(engine.world, w, f, i, b, p, l, proceeds)
   const r = f.branches[i], x = b.businesses?.[r.name]
   if (x) postCash(x, -proceeds, l)
   const residual = releaseBranch(
@@ -301,10 +306,10 @@ export function feeRecipient(w: World, f: Company) {
   return payable ? origin : undefined
 }
 
-function settle(w: World, f: Company, sales: number, assessed?: number) {
+function settle(w: World, f: Company, sales: number) {
   const h = w.bases[f.home], origin = feeRecipient(w, f)
   const payable = !!origin
-  const fee = assessed ?? Math.max(0, Math.min(f.cash, managementFee(f.capital, sales, f.reports?.workers)))
+  const fee = Math.max(0, Math.min(f.cash, managementFee(f.capital, sales, f.reports?.workers)))
   f.lastIncome = 0
   if (payable) {
     f.cash -= fee
@@ -312,18 +317,13 @@ function settle(w: World, f: Company, sales: number, assessed?: number) {
     f.fees += fee
     f.lastIncome -= fee
   }
-  if (engine?.world) settleBranches(engine.world.run, w, f)
-  else settleBranchesTS(w, f)
+  settleBranchesTS(w, f)
   if (!f.branches.length) liquidateOrbitalShares(w, f)
   else shareProfit(w, f, payable ? fee : 0)
-  const quarter = (w.day - START_DAY) % 90 === 0
-  const payout = engine?.world && (payable || quarter)
-    ? finishCompany(engine.world.run, f, quarter)
-    : undefined
   // Return excess cash to the founding cooperative, not to the treasury.
   // If the creditor disappears the liquidation balance stays on the book.
   if (payable) {
-    const amount = payout ?? Math.max(
+    const amount = Math.max(
       0,
       f.cash - (f.debt ?? 0) - (f.branches.length ? 2 * f.capital : 0),
     )
@@ -342,32 +342,34 @@ export function closeCompanies(w: World) {
   w.companyDay = w.day
   const live: Company[] = []
   const counts: Record<string, number> = {}
-  const batch = engine?.world && closingBatch(engine.world.run, w, (w.day - START_DAY) % 90 === 0)
-  for (const id in w.companies) {
+  if (engine?.world) closeEnterprises(engine.world, w, live, counts)
+  else for (const id in w.companies) {
     const f = w.companies[id]
     if (f.closed) continue
     valuesOf(w.seed, f)
-    if (!batch?.queue(f)) {
-      batch?.flush()
-      const assessed = captureResults(w, f)
-      const latest = f.reports?.flows.at(-1)
-      const fee = settle(w, f, latest?.[0] ?? 0, assessed)
-      if (!engine?.world && (w.day - START_DAY) % 90 === 0) closeTrust(f)
-      if (latest) {
-        latest[7] = fee
-        latest[2] -= fee
-      }
+    captureResults(w, f)
+    const latest = f.reports?.flows.at(-1)
+    const fee = settle(w, f, latest?.[0] ?? 0)
+    if ((w.day - START_DAY) % 90 === 0) closeTrust(f)
+    if (latest) {
+      latest[7] = fee
+      latest[2] -= fee
     }
     if (!f.closed) {
       live.push(f)
+      counts[f.home] = (counts[f.home] ?? 0) + 1
     } else {
       delete f.samples
       delete f.score
     }
-    if (!f.closed) counts[f.home] = (counts[f.home] ?? 0) + 1
   }
-  batch?.flush()
   growCompanies(w, live)
+  if (engine?.world) {
+    const age = w.day - START_DAY
+    if (age % 90 === 0) acquireBusinesses(engine.world, w, live)
+    if (age % 360 === 0) annualReview(engine.world, w, live, counts)
+    return
+  }
   if ((w.day - START_DAY) % 90 === 0) {
     for (const target of live) {
       if (target.closed || !target.branches.some((r) => r.losses >= 6)) continue
