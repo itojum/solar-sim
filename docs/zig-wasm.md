@@ -1,5 +1,7 @@
 # Zig版の起動と検証
 
+[段階2.5の台帳常駐試験](zig-wasm-resident.md)はNode.jsのBenchとテストでのみ有効化する。
+
 [移行計画](zig-wasm-migration.md)に沿った試作。通常のURLでは従来のTypeScript（TS）で進み、Wasmを取得しない。URLに `?engine=zig` を付けて開くと、[Worker](../src/worker/boot.ts)が進行開始前に一度だけ読み込む。読み込み中の操作は到着順に処理する。開発者ツールのコンソールに `Zig/Wasm` と線形メモリの確保バイト数が出る。
 
 ## ビルドと切り戻し

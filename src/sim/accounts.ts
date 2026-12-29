@@ -611,6 +611,7 @@ function produce(w: World, cycle: number, rehearsal: boolean) {
   // Wasm funds every region before any post-production settlement.
   // TS keeps the original order, settling each region immediately.
   const monthly = engine?.production
+  engine?.resident?.align(areas)
   monthly?.begin(areas.length, all.length)
   const batches: NonNullable<ReturnType<typeof manufacture>>[] = []
   for (const sites of areas) {

@@ -23,6 +23,10 @@ on:
         description: 変更後のみZig/Wasmで実行する（200年用）
         default: false
         type: boolean
+      resident:
+        description: 段階2のWasmと生産台帳の常駐版を比較（200年用）
+        default: false
+        type: boolean
       years:
         description: 年数（10は交互に3往復、200は同時に1回、20年ごとの統計付き）
         default: '10'
@@ -59,7 +63,7 @@ jobs:
         shell: bash
         env:
           HEAD_SHA: ${{ steps.head.outputs.commit }}
-          ENGINE_COMPARISON: ${{ inputs.wasm }}
+          ENGINE_COMPARISON: ${{ inputs.wasm || inputs.resident }}
         run: |
           # もう一方の浅いチェックアウトも参照し、履歴を取得せずに両端を比べる。
           export GIT_ALTERNATE_OBJECT_DIRECTORIES="$PWD/head/.git/objects"
@@ -101,7 +105,7 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
-      - if: inputs.wasm
+      - if: inputs.wasm || inputs.resident
         run: npm --prefix bench/head run wasm
       - name: 計算時間を比べる
         shell: bash
@@ -109,6 +113,7 @@ jobs:
           BASE: ${{ inputs.base }}
           BRANCH: ${{ inputs.branch }}
           SEEDS: ${{ matrix.seeds }}
+          RESIDENT: ${{ inputs.resident }}
           WASM: ${{ inputs.wasm }}
           YEARS: ${{ inputs.years }}
         run: |
@@ -118,6 +123,7 @@ jobs:
             options=(--rounds 1 --together --output bench-stats.json)
             report=bench-report.md
           fi
+          if [ "$RESIDENT" = true ]; then options+=(--resident); fi
           if [ "$WASM" = true ]; then options+=(--wasm); fi
           {
             echo "$BASE $(git -C bench/base rev-parse --short HEAD) → $BRANCH $(git -C bench/head rev-parse --short HEAD)"
