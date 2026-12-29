@@ -45,3 +45,177 @@ it('uses the live trajectory, keeps returned vectors private and rejects impossi
   expect(isRouteSafe(plan('earth', 'mars', 9720.5, 75)!)).toBe(true)
   expect(plan('earth', 'mars', 9720.5, 0.0001)).toBeNull()
 })
+
+it('integrates and checks a tug flight in Zig and restores its knots in TS', async () => {
+  const { liveCruise, solveCruise, verifyCruise } =
+    await import('../orbit/lowThrust')
+  const reference = solveCruise('earth', 'mars', 9720.5, 401, 3)!
+  const e = testEngine()
+  setEngine(e)
+  const actual = liveCruise('earth', 'mars', 9720.5, 3, 401)!
+  expect(actual.dv).toBeCloseTo(reference.dv, 8)
+  expect(actual.cruise!.samples.length).toBe(reference.cruise!.samples.length)
+  expect(liveCruise('earth', 'mars', 9720.5, 3, 12)).toBeNull()
+  expect(verifyCruise(actual)).toBe(true)
+  const stored = JSON.parse(JSON.stringify(actual))
+  actual.cruise!.samples[1].p[0] += 0.0001
+  expect(verifyCruise(actual)).toBe(false)
+  setEngine(undefined)
+  expect(verifyCruise(stored)).toBe(true)
+  stored.cruise.peakPower *= 0.9
+  expect(verifyCruise(stored)).toBe(false)
+})
+
+it('quotes all stores across blocks and invalidates a changed lot before rebooking', async () => {
+  const { coldWorld } = await import('../sim')
+  const { OrderBook } = await import('../sim/orderBook')
+  const { open, shortage, surplus, bidPrice, askPrice } =
+    await import('../sim/portQuotes')
+  const w = coldWorld(2026)
+  const ports = Object.values(w.bases).filter(open)
+  expect(ports.length).toBeGreaterThan(7)
+  const e = testEngine()
+  setEngine(e)
+  const book = OrderBook.begin(w)
+  book.prepare(ports)
+  function check(b: (typeof ports)[number], i: number) {
+    const row = book.at(b)
+    expect([row.wanted(i, 13), row.spare(i), row.bid(i), row.ask(i)]).toEqual([
+      shortage(b, i, 13),
+      surplus(b, i),
+      bidPrice(b, i),
+      askPrice(b, i),
+    ])
+  }
+  for (const b of ports) for (let i = 0; i < 40; i++) check(b, i)
+  expect(e.world!.counts[21]).toBe(Math.ceil(ports.length / 7))
+  const b = ports[0]
+  b.plant.stock[28] *= 0.5
+  b.stock.water = 0
+  b.plant.unitCost![28] = 1e8
+  check(b, 28)
+  check(b, 0)
+})
+
+it('rechecks shared liquidity after a different borrower draws and rolls back a rejected second leg', async () => {
+  const { openBank, financePurchase, purchaseRoom } =
+    await import('../sim/credit')
+  const { coldWorld } = await import('../sim')
+  const w = coldWorld(2026)
+  const a = w.bases.b0,
+    b = w.bases.b19
+  const f = w.factions[a.ownerId]
+  f.budget = undefined
+  const bank = (f.bank = openBank())
+  bank.equity = 4000
+  bank.cash = 1000
+  const e = testEngine()
+  setEngine(e)
+  expect(purchaseRoom(f, a)).toBe(1000)
+  expect(purchaseRoom(f, a)).toBe(1000)
+  expect(e.world!.counts[14]).toBe(1)
+  const prior = structuredClone(bank)
+  expect(financePurchase(f, b, 700, undefined, () => false)).toBe(false)
+  expect(bank).toEqual(prior)
+  expect(financePurchase(f, b, 700)).toBe(true)
+  expect(purchaseRoom(f, a)).toBe(300)
+  expect(e.world!.counts[10]).toBe(2)
+  bank.stress = 0.5
+  expect(purchaseRoom(f, a)).toBe(150)
+})
+
+it('advances a siege from a common save, including capture, peace and the next draw', async () => {
+  const { coldWorld } = await import('../sim')
+  const { found } = await import('../sim/economy')
+  const { declareWar, conflicts } = await import('../sim/politics')
+  const { arrivals } = await import('../sim/logistics')
+  const w = coldWorld(2026)
+  const target = found(w, w.factions.f1, 'colony', 'moon', '月面港', 20000)
+  declareWar(w, w.factions.f0, [w.bases.b0], target, '航路の支配権')
+  const ship = w.ships[w.wars[0].shipId]
+  w.day = ship.route!.arrive
+  arrivals(w)
+  ship.strength = 10000
+  function settle() {
+    const world = structuredClone(w)
+    for (let i = 0; i < 12 && world.wars.length; i++) {
+      world.day += 30
+      conflicts(world)
+    }
+    const b = world.bases[target.id]
+    return {
+      owner: b.ownerId,
+      damage: b.damage,
+      unrest: b.unrest,
+      events: world.chronicle,
+      next: roll(world),
+    }
+  }
+  const expected = settle()
+  const e = testEngine()
+  setEngine(e)
+  expect(settle()).toEqual(expected)
+  expect(expected.owner).toBe('f0')
+  expect(e.world!.counts[24]).toBeGreaterThan(0)
+})
+
+it('runs daily weather, utilities, warehouses and population across 256-site blocks', async () => {
+  const { coldWorld } = await import('../sim')
+  const { economy } = await import('../sim/economy')
+  const { dailyBatch } = await import('./utilities')
+  const { moons } = await import('../data/moons')
+  const w = coldWorld(2026)
+  const ids = [
+    'earth',
+    'mars',
+    'moon',
+    'mercury',
+    'venus',
+    'pluto',
+    ...Object.keys(moons),
+  ]
+  const sites = Array.from({ length: 257 }, (_, i) => {
+    const b = structuredClone(w.bases.b0)
+    b.climateSeed = (1234567 * (1 + i)) >>> 0
+    if (i < ids.length) {
+      b.bodyId = ids[i]
+      if (i) b.kind = 'colony'
+    }
+    if (i % 7 === 0) b.stock.water = 0
+    if (i % 5 === 0) b.stock.food = 0
+    if (i % 3 === 0) b.stock.energy = 0
+    if (i % 13 === 0) b.unmanned = true
+    if (i % 17 === 0) b.status = 'abandoned'
+    if (i === 2) b.grid = undefined
+    return b
+  })
+  const reference = structuredClone(sites)
+  const e = testEngine()
+  const batch = dailyBatch(e.world)!
+  for (let t = 1; t <= 8; t++) {
+    const day = w.day + t
+    if (t === 3) e.memory.grow(1)
+    for (const b of reference) economy(b, day)
+    for (const [i, b] of sites.entries()) {
+      batch.prepare(sites, i, day)
+      batch.apply(b, day)
+    }
+    for (const [i, b] of sites.entries()) {
+      const old = reference[i]
+      expect(b.climateSeed).toBe(old.climateSeed)
+      expect(b.weather.name).toBe(old.weather.name)
+      for (const x of [
+        'production',
+        'population',
+        'energyDelta',
+        'foodDelta',
+        'damage',
+      ] as const)
+        expect(b[x], i + ' ' + x).toBeCloseTo(old[x], 4)
+      for (const x of ['water', 'metal', 'energy', 'food', 'fuel'] as const)
+        expect(b.stock[x], i + ' ' + x).toBeCloseTo(old.stock[x], 4)
+      expect(b.operationBatch?.until).toBe(old.operationBatch?.until)
+    }
+  }
+  expect(batch.blocks).toBe(16)
+}, 30000)

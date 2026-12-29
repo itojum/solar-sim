@@ -766,3 +766,28 @@ it('quotes unmet maintenance fuel for a ruined city without booking a sale', () 
   clear(w)
   expect(w.ground!.flows[foreign.id].reliefMargin).toBeUndefined()
 })
+
+it('clears real ground lots in Wasm with the same quotes, bookings and arrival balances', async () => {
+  const {testEngine} = await import('../test/wasm')
+  const {setEngine} = await import('../wasm/engine')
+  const {w} = setup()
+  function run(world: World) {
+    clear(world)
+    const loads = structuredClone(world.ground!.transit)
+    for(let i=0;i<30;i++) {
+      world.day++
+      groundArrivals(world)
+    }
+    return {loads,ground: world.ground, buyers: [world.bases.b19,world.bases.b1], seller:world.bases.b0}
+  }
+  const expected = run(structuredClone(w))
+  const e = testEngine()
+  setEngine(e)
+  try {
+    const result = run(structuredClone(w))
+    expect(e.world!.counts[22]).toBeGreaterThan(0)
+    expect(result).toEqual(expected)
+  } finally {
+    setEngine(undefined)
+  }
+})

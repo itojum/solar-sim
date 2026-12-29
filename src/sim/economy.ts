@@ -376,7 +376,6 @@ export function economy(
   b: Base,
   day: number,
   underAttack = false,
-  census?: ReturnType<typeof import('../wasm/population').population>,
 ) {
   if (underAttack || b.status === 'abandoned') b.operationBatch = undefined
   const damage = b.damage
@@ -592,18 +591,6 @@ export function economy(
     (water > 0 && dry > 0) ||
     (energy > 0 && outage > 0) ||
     (food > 0 && famine > 0)
-  if (census) {
-    census.add(
-      b,
-      dry,
-      outage,
-      famine,
-      householdWater,
-      householdEnergy,
-      householdFood,
-    )
-    return newFailure
-  }
   const thirst = dry > 0 ? clamp(dry / Math.max(1e-9, householdWater), 1) : 0
   const cold =
     outage > 0 ? clamp(outage / Math.max(1e-9, householdEnergy), 1) : 0

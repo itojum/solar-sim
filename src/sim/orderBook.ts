@@ -1,3 +1,6 @@
+import { engine } from '../wasm/engine'
+import { resources } from './core'
+import { cargoMonths } from './exports'
 import {
   askPrice,
   bidPrice,
@@ -29,12 +32,55 @@ export class OrderBook {
     return book
   }
 
+  // Precompute the whole catalogue before the first booking. Keep mutable
+  // holdings and the acquisition cost in the key for intra-day re-quotes.
+  prepare(ports: Port[]) {
+    const live = engine?.world
+    if (!live) return
+    const data: number[] = []
+    const block = Math.floor(4096 / (14 * products.length))
+    for (let start = 0; start < ports.length; start += block) {
+      const end = Math.min(ports.length, start + block)
+      data.length = 0
+      for (let j = start; j < end; j++)
+        for (let i = 0; i < products.length; i++) appendStore(data, ports[j], i)
+      const values = live.run(21, data, (end - start) * products.length * 4)
+      let k = 0
+      for (let j = start; j < end; j++) {
+        const row = this.at(ports[j])
+        for (let i = 0; i < products.length; i++)
+          row.accept(i, data, values, k++)
+      }
+    }
+  }
+
   at(port: Port) {
     let row = this.rows.get(port)
     if (!row) this.rows.set(port, (row = new PortOrders(port)))
     row.begin(this.generation)
     return row
   }
+}
+
+function appendStore(data: number[], b: Port, i: number) {
+  const p = b.plant,
+    n = stock(b, i)
+  data.push(
+    i,
+    n,
+    i < 5 ? b.reserves[resources[i]] : 0,
+    p.target[i],
+    p.made[i],
+    p.used[i],
+    p.spoiled?.[i] ?? 0,
+    p.unpaid?.[i] ?? 0,
+    p.productionCost?.[i] ?? -1,
+    cargoMonths * (p.inquiries?.[i] ?? 0),
+    p.price[i],
+    p.unitCost?.[i] ?? p.price[i],
+    p.robotBid ?? Infinity,
+    +(!!p.lastBasicCost?.[i] || (!!p.deliveries?.[i]?.share && n > 0)),
+  )
 }
 
 // One numerical block per port, without an object for each item. The quote
@@ -63,6 +109,17 @@ export class PortOrders {
     this.valid.fill(0)
   }
 
+  accept(i: number, data: number[], values: Float64Array, k: number) {
+    const pos = i * columns
+    const row = this.quotes
+    row[pos + held] = data[14 * k + 1]
+    row[pos + inquiry] = this.port.plant.inquiries?.[i] ?? 0
+    row[pos + cost] = data[14 * k + 11]
+    for (let field = 0; field < 4; field++)
+      row[pos + demand + field] = values[4 * k + field]
+    this.valid[i] = 15
+  }
+
   // A local sale, a new launch or yard work can change inventory even for
   // other items (fuel, parts). Export surveys also replace old inquiries.
   private current(i: number) {
@@ -74,6 +131,16 @@ export class PortOrders {
       this.valid[i] = 0
       row[pos + held] = n
       row[pos + inquiry] = cargo
+    }
+    if (
+      engine?.world &&
+      (this.valid[i] !== 15 ||
+        row[pos + cost] !==
+          (this.port.plant.unitCost?.[i] ?? this.port.plant.price[i]))
+    ) {
+      const data: number[] = []
+      appendStore(data, this.port, i)
+      this.accept(i, data, engine.world.run(21, data, 4), 0)
     }
     return pos
   }

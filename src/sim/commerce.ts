@@ -390,6 +390,7 @@ function clearMarket(
     ports.push(b)
     if (canExport(w, b)) sellers.push(b)
   }
+  orders.prepare(ports)
   const attempted = new Set<string>()
   // Ports without a hull at the quay ask the yards for a few cargoes a month.
   // Every further quote would only search trajectories no ship can fly.

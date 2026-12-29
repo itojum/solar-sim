@@ -1,11 +1,10 @@
 import { engine as wasm } from '../wasm/engine'
-import { bodyIndex } from '../wasm/navigation'
 import { flightSaving } from './orbitalService'
 import { baseIndex } from './baseIndex'
 import { staffingRatio } from './automation'
 import { efficiencyGrade } from '../data/efficiency'
 import { localFaction, localTech } from './localTech'
-import { freightRoute, solveCruise, verifyCruise } from '../orbit/lowThrust'
+import { freightRoute, liveCruise, verifyCruise } from '../orbit/lowThrust'
 import { cruiseLimit } from '../orbit/drive'
 import { isLocal, type Route } from '../orbit'
 import {
@@ -103,43 +102,14 @@ export function cargoRoute(w: World, a: Base, b: Base, urgent = false) {
     !a.stock.metal
   )
     return fast
-  if (wasm?.world) {
-    const route = wasm.world.run(
-      18,
-      [
-        bodyIndex(a.bodyId),
-        bodyIndex(b.bodyId),
-        w.day,
-        local.tech.propulsion,
-        level,
-        cruiseLimit(level),
-        a.ring || a.kind === 'station' ? 0 : escapeSpeed(a.bodyId),
-        f.tech.navigation ?? 1,
-        dvLimit(local),
-        local !== f ? dvLimit(f) : 0,
-      ],
-      3,
-    )
-    if (route[0] < 0) return null
-    if (
-      fast &&
-      fast.depart === route[0] &&
-      fast.arrive === route[1] &&
-      fast.dv === route[2]
-    )
-      return fast
-    // Only the selected electric tug needs a detailed path for drawing and
-    // independent verification by older clients after a save/load.
-    const flight = solveCruise(
-      a.bodyId,
-      b.bodyId,
-      route[0],
-      route[1] - route[0],
-      level,
-    )
-    if (!flight || flight.dv > cruiseLimit(level)) return fast
-    return flight
-  }
+  if (wasm?.world)
+    return liveCruise(a.bodyId, b.bodyId, w.day, level, {
+      engine: local.tech.propulsion,
+      maxDv: cruiseLimit(level),
+      lift: a.ring || a.kind === 'station' ? 0 : escapeSpeed(a.bodyId),
+      navigation: f.tech.navigation ?? 1,
+      fast,
+    })
   return freightRoute(
     fast,
     a.bodyId,

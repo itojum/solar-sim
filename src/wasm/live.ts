@@ -1,11 +1,9 @@
-import { population } from './population'
+import type { UtilityAPI } from './utilities'
 import { populationShares, regions } from '../data/regions'
 import { navigation } from './navigation'
 import type { World } from '../sim/types'
 
-type LiveExports = {
-  censusRows(): number
-  census(count: number): number
+type LiveExports = UtilityAPI & {
   navigationLimit(): number
   navigationTable(): number
   configureNavigation(count: number): number
@@ -38,7 +36,7 @@ export function liveWorld(
       output = new Float64Array(memory.buffer, api.ruleOutput(), 4096)
     }
   }
-  const counts = new Uint32Array(21)
+  const counts = new Uint32Array(25)
   function run(kind: number, row: number[], expected: number) {
     refresh()
     input.set(row)
@@ -61,15 +59,29 @@ export function liveWorld(
     city: output[3 * i + 1],
     population: output[3 * i + 2],
   }))
+  // A price enquiry often repeats before either party books a sale. Never
+  // reuse the answer by port or date alone: other borrowers share the bank.
+  const limits = new WeakMap<object, { args: number[]; value: number }>()
   let random: Uint32Array | undefined, calendar: Float64Array | undefined
   let next = -1,
     offset = 0,
     dayIndex = 0
   return {
     run,
+    purchaseLimit(port: object, args: number[]) {
+      const prior = limits.get(port)
+      if (prior && prior.args.length === args.length) {
+        let i = 0
+        while (i < args.length && prior.args[i] === args[i]) i++
+        if (i === args.length) return prior.value
+      }
+      const value = run(14, args, 1)[0]
+      limits.set(port, { args, value })
+      return value
+    },
     counts,
     founders,
-    census: population(memory, api),
+    utilities: {memory,api},
     roll(w: Pick<World, 'rngState'>) {
       if (
         !random ||

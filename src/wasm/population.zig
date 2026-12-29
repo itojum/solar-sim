@@ -22,7 +22,7 @@ const Row = extern struct {
 fn shortage(deficit: f64, demand: f64) f64 {
     return if (deficit > 0) @min(1, deficit / @max(1e-9, demand)) else 0;
 }
-fn update(row: Row) [10]f64 {
+pub fn update(row: Row) [10]f64 {
     const water = shortage(row.water, row.water_need);
     const power = shortage(row.power, row.power_need);
     const food = shortage(row.food, row.food_need);
@@ -42,19 +42,6 @@ fn update(row: Row) [10]f64 {
     const war = @min(loss - ordinary, row.war);
     return .{ population, coverage, hungry + row.industrial, ordinary, war, loss - ordinary - war, water, exposure * power, exposure * food, oxygen };
 }
-var rows: [256]Row = undefined;
-var results: [256][10]f64 = undefined;
-export fn censusRows() *[256]Row {
-    return &rows;
-}
-export fn census(count: usize) ?*[256][10]f64 {
-    if (count > rows.len) return null;
-    for (rows[0..count], 0..) |row, i| {
-        results[i] = update(row);
-        for (results[i]) |value| if (!std.math.isFinite(value)) return null;
-    }
-    return &results;
-}
 test "one shortage cannot double count overlapping causes of death" {
     var row = std.mem.zeroes(Row);
     row.population = 100000;
@@ -66,5 +53,4 @@ test "one shortage cannot double count overlapping causes of death" {
     const r = update(row);
     try std.testing.expectEqual(@as(f64, 99980), r[0]);
     try std.testing.expectEqual(@as(f64, 20), r[5]);
-    try std.testing.expect(census(257) == null);
 }

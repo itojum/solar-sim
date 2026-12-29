@@ -234,6 +234,16 @@ function firmLimit(f: Faction) {
 // Every loan pays out cash that already exists, first the bank's own.
 function lend(f: Faction, amount: number) {
   const bank = f.bank!
+  if (wasm?.world) {
+    const r = wasm.world.run(10, [bank.cash, bank.deposits, bank.loans, bank.funding ?? 0, idleFunds(f), amount], 4)
+    if (r[3] > 0) {
+      pool(f)!.cash -= r[3]
+      bank.funding = r[2]
+    }
+    bank.cash = r[0]
+    bank.loans = r[1]
+    return
+  }
   const gap = Math.min(
     idleFunds(f),
     Math.max(0, amount - Math.max(0, bank.cash - 0.22 * bank.deposits)),
@@ -1414,8 +1424,8 @@ function purchaseLimit(
   if (old?.missed || old?.imports?.[0]?.late) return 0
   const credit = b.merchantCredit
   if (wasm?.world)
-    return wasm.world.run(
-      14,
+    return wasm.world.purchaseLimit(
+      b,
       [
         bank.cash,
         bank.deposits,
@@ -1433,8 +1443,7 @@ function purchaseLimit(
         +(credit?.owner === b.ownerId),
         credit?.repaid ?? 0,
       ],
-      1,
-    )[0]
+    )
   let cap = bank.equity * 0.25
   // Allow a small starter line. Beyond that require turnover to cover
   // outstanding imports over the quarter following delivery.

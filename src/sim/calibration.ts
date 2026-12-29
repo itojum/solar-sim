@@ -1,3 +1,5 @@
+import { dailyBatch } from '../wasm/utilities'
+import { engine } from '../wasm/engine'
 import type { Service } from './services'
 import { groundArrivals } from './ground'
 import { dockHeld } from './dockParts'
@@ -99,8 +101,12 @@ export function calibrateOpening(
     for (let i = 0; i < 30; i++) {
       sim.day++
       groundArrivals(sim)
-      for (const b of sites) {
-        economy(b, sim.day)
+      const utilities = dailyBatch(engine?.world)
+      for (let j = 0; j < sites.length; j++) {
+        const b = sites[j]
+        utilities?.prepare(sites, j, sim.day)
+        if (utilities) utilities.apply(b, sim.day)
+        else economy(b, sim.day)
         b.population = w.bases[b.id].population
       }
     }

@@ -2,8 +2,11 @@
 const std = @import("std");
 pub const Loan = extern struct { cash: f64, deposits: f64, loans: f64, funding: f64, idle: f64, amount: f64 };
 pub fn lend(x: Loan) [3]f64 {
+    return fund(x)[0..3].*;
+}
+pub fn fund(x: Loan) [4]f64 {
     const gap = @min(x.idle, @max(0, x.amount - @max(0, x.cash - 0.22 * x.deposits)));
-    return .{ x.cash + gap - x.amount, x.loans + x.amount, x.funding + gap };
+    return .{ x.cash + gap - x.amount, x.loans + x.amount, x.funding + gap, gap };
 }
 pub const Draw = extern struct { rate: f64, balance: f64, term: f64, other_rate: f64, amount: f64, other_term: f64 };
 pub fn draw(x: Draw) [4]f64 {

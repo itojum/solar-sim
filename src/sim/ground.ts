@@ -1,3 +1,4 @@
+import { engine as wasm } from '../wasm/engine'
 import { workplaceSignal } from './companyTrust'
 import { pantry } from './spoilage'
 import { sourceRisk } from './sourceRisk'
@@ -289,6 +290,59 @@ function manualReceipt(d: Depot, i: number) {
     (i === 0 || i === 2 || i === 3 || i === 4 || i === 20 || i === 31 || i === 33)
 }
 
+// Keep the identity of each lot outside the numerical comparison. The
+// order of accepted rows is the original order, including across blocks.
+class SpotBook {
+  private inputs: number[] = []
+  private pairs: Quote[] = []
+  private size = 0
+  private accepted = 0
+
+  add(supply: Supply, order: Request, days: number, freight: number,
+      grade: number, retained: number, duty: number, quotes: Quote[]) {
+    const k = this.size++
+    const q = this.pairs[k] ??= { supply, order, days, freight, duty, price: 0, unit: 0, assessed: 0, landed: 0, net: 0 }
+    q.supply = supply
+    q.order = order
+    q.days = days
+    q.freight = freight
+    q.duty = duty
+    this.inputs.push(supply.ask, order.bid, freight, grade, retained, duty, supply.preference, -1)
+    if (this.size === 512) this.flush(quotes)
+  }
+
+  private flush(quotes: Quote[]) {
+    if (!this.size) return
+    const out = wasm!.world!.run(22, this.inputs, 5 * this.size)
+    for (let k = 0; k < this.size; k++) {
+      const pos = k * 5
+      if (!out[pos]) continue
+      const q = this.pairs[k]
+      q.price = out[pos]
+      q.unit = out[pos+1]
+      q.landed = out[pos+2]
+      q.assessed = out[pos+3]
+      q.net = out[pos+4]
+      const old = quotes[this.accepted]
+      if (old) Object.assign(old, q)
+      else quotes.push({...q})
+      this.accepted++
+    }
+    this.inputs.length = this.size = 0
+  }
+
+  finish(orders: Request[], quotes: Quote[]) {
+    this.flush(quotes)
+    let cursor = 0
+    for (const order of orders) {
+      order.start = cursor
+      while (cursor < this.accepted && quotes[cursor].order === order) cursor++
+      order.end = cursor
+    }
+    this.accepted = 0
+  }
+}
+
 function quote(
   w: World,
   supply: Supply,
@@ -297,6 +351,8 @@ function quote(
   reuse: Quote | undefined,
   terms?: Agreement,
   ordinaryOnly = false,
+  spot?: SpotBook,
+  rows?: Quote[],
 ): Quote | undefined {
   const { ask, depot } = supply,
     from = depot.b,
@@ -319,6 +375,11 @@ function quote(
       : Math.max(depot.foreignDays, manual ? 160 : order.depot.foreignDays)
   if (!Number.isFinite(days) || !(grade > 0)) return
   const yieldRatio = days <= 30 ? 1 : retention(i, days - 30)
+  if (spot) {
+    spot.add(supply, order, days, freight, grade, yieldRatio,
+      tariff(w, from.ownerId, to.ownerId, i), rows!)
+    return
+  }
   const floor = (ask + freight) / yieldRatio
   const bid = order.bid * Math.min(1, grade)
   // A duty can only lower the bid. Fixed contracts must also cover
@@ -331,13 +392,23 @@ function quote(
   )
     return
   const duty = tariff(w, from.ownerId, to.ownerId, i)
-  const gross = 1 + duty
-  const price = agreedPrice(terms, floor, bid / gross)
-  if (!(price > 0 && yieldRatio > 0)) return
-  const unit = price * gross
-  const landed = unit / grade
-  const assessed = landed * supply.preference
-  const net = price * yieldRatio - freight
+  let price: number, unit: number, landed: number, assessed: number, net: number
+  if (wasm?.world) {
+    // Fixed terms and a second attempt at ordinary handling depend on
+    // preceding settlements. They cannot share the initial spot batch.
+    const values = wasm.world.run(22, [ask,order.bid,freight,grade,yieldRatio,duty,supply.preference,
+      terms && !terms.reprice ? terms.unitPrice : -1],5)
+    if (!values[0]) return
+    ;[price,unit,landed,assessed,net] = values
+  } else {
+    const gross = 1 + duty
+    price = agreedPrice(terms, floor, bid / gross)
+    if (!(price > 0 && yieldRatio > 0)) return
+    unit = price * gross
+    landed = unit / grade
+    assessed = landed * supply.preference
+    net = price * yieldRatio - freight
+  }
   if (!reuse)
     return { supply, order, days, freight, price, unit, landed, assessed, duty, net }
   reuse.supply = supply
@@ -1014,6 +1085,7 @@ export function groundMarket(
   // Contract quotes are consumed immediately. Spot quotes live until
   // allocate finishes for this item on this body, never across auctions.
   const quotes: Quote[] = []
+  const spot = wasm?.world ? new SpotBook() : undefined
   const bids: Quote[] = []
   let contractQuote: Quote | undefined
   // Share the settlement counter and the buffers only within this clearing.
@@ -1366,11 +1438,12 @@ export function groundMarket(
           seller.use >= order.bid
         )
           continue
-        const q = quote(w, seller, order, i, quotes[count])
+        const q = quote(w, seller, order, i, quotes[count], undefined, false, spot, quotes)
         if (q) quotes[count++] = q
       }
       order.end = count
     }
+    spot?.finish(orders, quotes)
     if (shipping)
       for (const order of orders) {
         if (order.start === order.end || order.resale) continue

@@ -87,6 +87,7 @@ export {
   relationKey,
 } from './core'
 
+import { dailyBatch } from '../wasm/utilities'
 export function createWorld(seed: number, randomNations = false) {
   return initialize(seed, false, randomNations)
 }
@@ -233,26 +234,22 @@ export function step(w: World) {
   tradeCalendar(w)
   groundArrivals(w)
   reviewClosures(w)
-  const census = wasm?.world?.census
-  census?.begin()
   const emergencies: Base[] = []
   const yards: Base[] = []
   const bases = baseIndex(w).all
-  for (const b of bases) {
-    let underAttack = false
-    for (let i = 0; i < w.wars.length; i++) {
-      if (w.wars[i].targetId !== b.id) continue
-      underAttack = true
-      break
-    }
-    const emergency = economy(b, w.day, underAttack, census)
+  const utilities = dailyBatch(wasm?.world)
+  for (let i = 0; i < bases.length; i++) {
+    const b = bases[i]
+    utilities?.prepare(bases, i, w.day, w.wars)
+    const emergency = utilities
+      ? utilities.apply(b, w.day)
+      : economy(b, w.day, w.wars.some((war) => war.targetId === b.id))
     if (slot && emergency) {
-      if (census) emergencies.push(b)
+      if (utilities) emergencies.push(b)
       else refresh(b, w.factions[b.ownerId])
     }
     if (b.shipOrders?.length) yards.push(b)
   }
-  census?.flush()
   for (const b of emergencies) refresh(b, w.factions[b.ownerId])
   if (yards.length) advanceYards(w, yards)
   const finish = () => finishDay(w, slot, reviewCycle(bases.length))

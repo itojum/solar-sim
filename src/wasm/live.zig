@@ -3,20 +3,18 @@ const std = @import("std");
 const nav = @import("navigation.zig");
 const cruise = @import("cruise.zig");
 const rules = @import("rules.zig");
+const market = @import("market.zig");
 comptime {
     _ = @import("economy.zig");
-    _ = @import("population.zig");
+    _ = @import("utilities.zig");
 }
 
 // Each draw is a pair (state after consuming, output bits). Unused words
 // and future calendar rows are caches, never part of a save.
-const Draw = extern struct { state: u32, bits: u32 };
-fn roll(state: u32) Draw {
-    const next = state +% 0x6d2b79f5;
-    var t = (next ^ (next >> 15)) *% (next | 1);
-    t ^= t +% ((t ^ (t >> 7)) *% (t | 61));
-    return .{ .state = next, .bits = t ^ (t >> 14) };
-}
+const random = @import("random.zig");
+const Draw = random.Draw;
+const roll = random.roll;
+const politics = @import("politics.zig");
 var draws: [256]Draw = undefined;
 export fn randomBlock(state: u32) *[256]Draw {
     var current = state;
@@ -85,12 +83,16 @@ export fn runRule(kind: u32, n: usize) usize {
         6 => apply(rules.Frontier, rules.frontier, n),
         8 => route(n),
         9 => if (n <= input.len) rules.fleet(input[0..n], &output) orelse 0 else 0,
-        10 => apply(rules.Loan, rules.lend, n),
+        10 => apply(rules.Loan, rules.fund, n),
         11 => apply(rules.Draw, rules.draw, n),
         14 => apply(rules.Finance, rules.credit, n),
-        18 => if (n == 10) cruise.freight(input[0..10], &output) orelse 0 else 0,
+        18 => if (n <= input.len) cruise.live(input[0..n], &output) else 0,
         19 => intervention(n),
         20 => totals(n),
+        21 => apply(market.Store, market.orders, n),
+        22 => apply(market.Pair, market.quote, n),
+        23 => apply(politics.Contact, politics.negotiate, n),
+        24 => apply(politics.Siege, politics.battle, n),
         else => 0,
     };
 }
