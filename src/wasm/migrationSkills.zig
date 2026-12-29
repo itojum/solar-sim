@@ -16,6 +16,22 @@ const Service = extern struct {
         return if (s.need == 0) 1 else @min(1, s.served / s.need);
     }
 };
+pub fn reconcileSpecialists(jobs: []f64, engineers: f64) void {
+    var total: f64 = 0;
+    for (jobs) |j| total += j;
+    var left = engineers;
+    if (total <= left) return;
+    for (jobs) |*j| {
+        if (j.* == 0) continue;
+        const hired = @round(j.* * left / total);
+        total -= j.*;
+        left -= hired;
+        j.* = hired;
+    }
+}
+pub fn education(skilled: f64, engineers: f64, scientists: f64, force: f64) f64 {
+    return @min(1, (skilled + 3 * engineers + 6 * scientists) / @max(1, force));
+}
 const Site = extern struct {
     population: f64,
     owner: f64,
@@ -56,24 +72,13 @@ const Site = extern struct {
         return if (s.disabled != 0) 0 else @floor(s.population * s.participation);
     }
     fn educate(s: *Site) void {
-        s.education = @min(1, (s.skilled + 3 * s.engineers + 6 * s.scientists) / @max(1, s.force));
+        s.education = education(s.skilled, s.engineers, s.scientists, s.force);
         s.changed = 1;
     }
     fn reconcile(s: Site, assignments: []f64) void {
         const first: usize = @intFromFloat(s.first);
         const n: usize = @intFromFloat(s.jobs);
-        const jobs = assignments[first..][0..n];
-        var total: f64 = 0;
-        for (jobs) |j| total += j;
-        var left = s.engineers;
-        if (total <= left) return;
-        for (jobs) |*j| {
-            if (j.* == 0) continue;
-            const hired = @round(j.* * left / total);
-            total -= j.*;
-            left -= hired;
-            j.* = hired;
-        }
+        reconcileSpecialists(assignments[first..][0..n], s.engineers);
     }
     pub fn resize(s: *Site, force: f64, assignments: []f64) void {
         if (force == s.force) return;

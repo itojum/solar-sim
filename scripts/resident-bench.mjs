@@ -28,7 +28,9 @@ export function residentProbe() {
       } else if (file === 'accounts.ts') {
         insert('const monthly = engine?.production', start('setup'), '')
         insert(
-          source.includes('distributionReserve(largestDistrict)')
+          source.includes('monthly?.begin(areas.length, all.length, scratchWords)')
+            ? 'monthly?.begin(areas.length, all.length, scratchWords)'
+            : source.includes('distributionReserve(largestDistrict)')
             ? 'monthly?.begin(areas.length, all.length, distributionReserve(largestDistrict))'
             : 'monthly?.begin(areas.length, all.length)',
           '',

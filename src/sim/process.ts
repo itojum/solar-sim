@@ -271,5 +271,7 @@ export function replacementDesk() {
     }
     b.plant!.privateOrders = (b.plant!.privateOrders ?? 0) + paid
   }
-  return { order, settle, budget, delivered, waiting }
+  return { order, settle, budget, delivered, waiting,
+    needsBank() { return owners.some((_, i) => loans[i] > 0) },
+  }
 }

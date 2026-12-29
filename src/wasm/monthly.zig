@@ -144,12 +144,20 @@ export fn closeLedger(kind: usize, start: usize, words: usize) bool {
         244 => @import("academyFunding.zig").fund(input),
         245 => @import("productionFinance.zig").run(input, true),
         246 => @import("productionFinance.zig").run(input, false),
+        247 => @import("siteMonth.zig").run(input, 247),
+        248 => @import("siteMonth.zig").run(input, 248),
+        249 => @import("siteMonth.zig").run(input, 249),
         else => false,
     };
 }
 
 // Native tests skip the wasm32 pointer entry point. Import its ledgers explicitly.
 test {
+    _ = @import("siteMonth.zig");
+    _ = @import("siteUpkeep.zig");
+    _ = @import("homeUpkeep.zig");
+    _ = @import("reclaimMonth.zig");
+    _ = @import("academyClose.zig");
     _ = @import("environmentMonth.zig");
     _ = @import("subsidyMonth.zig");
     _ = @import("inventoryPayroll.zig");

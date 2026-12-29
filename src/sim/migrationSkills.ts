@@ -3,6 +3,12 @@ import { initKnowledge } from './technology'
 import { workplaces } from './workplaces'
 import type { Base, Business, World } from './types'
 
+export function appendSpecialists(shops: Business[], b: Base) {
+  for (const { name, shop } of workplaces(b.businesses))
+    if (name !== '大学' && name !== '研究所' && shop.specialists)
+      shops.push(shop)
+}
+
 // Site in migrationSkills.zig. Specialists are listed in workplace order,
 // excluding the separate pool of researchers and university teachers.
 const width = 31
@@ -13,9 +19,7 @@ export function skillRoster(group: Base[], day?: number) {
   for (const b of group) {
     if (!owners.has(b.ownerId)) owners.set(b.ownerId, owners.size)
     offsets.push(shops.length)
-    for (const { name, shop } of workplaces(b.businesses))
-      if (name !== '大学' && name !== '研究所' && shop.specialists)
-        shops.push(shop)
+    appendSpecialists(shops, b)
   }
   offsets.push(shops.length)
   const jobs = 4 + width * group.length

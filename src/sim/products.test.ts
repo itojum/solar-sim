@@ -97,6 +97,9 @@ it('closes all production areas in a single Wasm call', () => {
     expect(fund).toHaveBeenCalledTimes(1)
     expect(fund.mock.calls[0][2].map(b => b.id)).toEqual(areas.flat().map(b => b.id))
     expect(zig.world!.counts[245]).toBe(1)
+    expect(zig.world!.counts[247]).toBeGreaterThan(0)
+    expect(zig.world!.counts[248]).toBe(zig.world!.counts[247])
+    expect(zig.world!.counts[249]).toBeGreaterThan(0)
     expect(close).toHaveBeenCalledTimes(1)
     expect(settle).toHaveBeenCalledTimes(count)
     expect(fund.mock.invocationCallOrder.at(-1)).toBeLessThan(

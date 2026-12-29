@@ -11,8 +11,9 @@ const Terms = extern struct {
     year: f64,
     mass: Cargo,
 };
-const Factory = extern struct { size: f64, expansion: f64, pit: f64, rate: f64 };
-const Facility = extern struct { level: f64, built: f64, rate: f64 };
+const upkeep = @import("siteUpkeep.zig");
+const Factory = upkeep.Factory;
+const Facility = upkeep.Facility;
 const Station = extern struct {
     count: f64,
     index: f64,
@@ -32,49 +33,14 @@ const Station = extern struct {
     industrial: f64,
     maintenance: f64,
     oxygen: f64,
-    unmanned: f64,
-    projects: f64,
-    lines: f64,
-    dome: f64,
-    capacity: f64,
-    day: f64,
-    industry_built: f64,
-    dome_built: f64,
-    housing_built: f64,
-    factories: f64,
-    equipment: f64,
+    assets: upkeep.Assets,
     home: f64,
     leaving: f64,
     joining: f64,
 
-    fn vintage(s: Station, built: f64, year: f64) f64 {
-        return 1 + @min(0.5, @max(0, ((s.day - built) / year - 10) / 100));
-    }
-    fn repairs(s: Station, b: Site, year: f64, factories: []const Factory, equipment: []const Facility) f64 {
-        const lines = if (s.lines >= 0) s.lines else if (s.unmanned != 0) 100 else @max(0.02, b.population / 1000);
-        var units = 0.35 * s.projects * s.vintage(s.industry_built, year);
-        for (factories) |f| {
-            const extra = f.expansion + f.pit / @max(0.02, lines);
-            units += 0.15 * f.size * (1 + extra) * (0.3 + 0.7 * f.rate);
-        }
-        for (equipment, 0..) |e, i| {
-            if (e.level == 0) continue;
-            const scale: f64 = if (i == 5) (if (s.unmanned != 0) 6 else 3) else if (i == 3 and s.unmanned == 0) 0.5 else 1;
-            const size = if (i == 5) @min(1, @min(250 * lines, 820 + 20 * lines, 12000) / @max(1e-9, 250 * lines)) else 1;
-            units += e.level * s.vintage(e.built, year) * scale * size * (0.3 + 0.7 * e.rate);
-        }
-        if (s.unmanned == 0) {
-            units += 0.5 * s.dome * s.vintage(s.dome_built, year);
-            units += @min(5, s.capacity / @max(1, b.population)) * s.vintage(s.housing_built, year);
-        }
-        const automation = 1 / (1 + (s.automation - 1) * 0.085);
-        const section = if (b.damage > 0.75) 1 - 3 * (b.damage - 0.75) else 1;
-        const scale = units * automation * (1 + b.damage * 2) * section;
-        return 0.2 * (b.reserve[1] * (scale / 960) * 0.105 * 2.1) / 6.7;
-    }
     fn meals(s: Station, b: Site, t: Terms) f64 {
         const people = @max(0.02, (b.population + s.visitors + 15 * s.growth) / 1000);
-        const resident = if (s.unmanned != 0) 0 else t.food * (t.retail * s.basic) * people;
+        const resident = if (s.assets.unmanned != 0) 0 else t.food * (t.retail * s.basic) * people;
         return 30 * (resident + s.industrial) + s.maintenance;
     }
     // A same-body shuttle takes one day at 0.8 km/s plus surface lift.
@@ -194,8 +160,8 @@ pub fn serve(data: []f64) bool {
     const terms = (take(Terms, &rows, 1) orelse return false)[0];
     while (rows.len > 0) {
         const s = &(take(Station, &rows, 1) orelse return false)[0];
-        const factories = take(Factory, &rows, s.factories) orelse return false;
-        const equipment = take(Facility, &rows, s.equipment) orelse return false;
+        const factories = take(Factory, &rows, s.assets.factories) orelse return false;
+        const equipment = take(Facility, &rows, s.assets.equipment) orelse return false;
         const sites = take(Site, &rows, s.count) orelse return false;
         if (!(s.index >= 0 and s.index < s.count and @floor(s.index) == s.index)) return false;
         const b = &sites[@intFromFloat(s.index)];
@@ -217,7 +183,7 @@ pub fn serve(data: []f64) bool {
         const home = &sites[idx];
         if (home.plant == 0) continue;
         var manifest: [25]f64 = undefined;
-        manifest[0..5].* = .{ b.population, terms.crew, s.budget, s.repairs(b.*, terms.year, factories, equipment), s.meals(b.*, terms) };
+        manifest[0..5].* = .{ b.population, terms.crew, s.budget, s.assets.repairs(.{ .population = b.population, .damage = b.damage, .automation = s.automation, .metal = b.reserve[1], .city = false }, terms.year, factories, equipment), s.meals(b.*, terms) };
         manifest[5..8].* = home.stores;
         manifest[8..11].* = .{ s.oxygen, b.stores[1], b.stock[3] + b.stores[2] };
         manifest[11..14].* = home.prices;

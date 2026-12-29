@@ -1,3 +1,4 @@
+import { closeTraining, maintainSites, siteReserve } from './siteMonth'
 import { productionFinance, closeProductionFinance } from './productionFinance'
 import { trainingMonth } from './trainingMonth'
 import { modeMonth } from './modeMonth'
@@ -669,7 +670,9 @@ function produce(w: World, cycle: number, rehearsal: boolean, opening?: Opening)
   // after the variable-length preparation ledgers have released their data.
   const monthly = engine?.production
   engine?.resident?.align(areas)
-  monthly?.begin(areas.length, all.length, distributionReserve(largestDistrict))
+  const scratchWords = Math.max(distributionReserve(largestDistrict),
+    engine?.world ? siteReserve(active) : 0)
+  monthly?.begin(areas.length, all.length, scratchWords)
   for (const sites of areas) {
     const d = districts
       ? districts.get(sites)
@@ -720,10 +723,56 @@ function produce(w: World, cycle: number, rehearsal: boolean, opening?: Opening)
     else finishArea(sites, market, d)
   }
   monthly?.run()
-  for (const prepared of batches) {
-    finishProduction(prepared)
+  const operating = engine?.world
+  let first = 0
+  for (const [index, prepared] of batches.entries()) {
+    // A replacement loan, construction financing or a project event must
+    // see the preceding regions' books and chronicle in their original order.
     const { b, district } = prepared
-    finishArea(district?.sites ?? [b], b, district, prepared.batch.lines)
+    if (operating && index > first &&
+        (prepared.batch.desk.needsBank() ||
+          (district ? district.sites.some(hasProject) : hasProject(b)))) {
+      finishGroup(operating, first, index)
+      first = index
+    }
+    finishProduction(prepared)
+    if (!operating) finishArea(district?.sites ?? [b], b, district, prepared.batch.lines)
+    else if (district) {
+      distributeProduction(district)
+      for (const site of district.sites) learnLocalProduction(site, undefined, prepared.batch.lines)
+    }
+  }
+  if (operating && first < batches.length) finishGroup(operating, first, batches.length)
+
+  function hasProject(b: Base) {
+    return b.homesite || b.slipway || b.construction || b.factoryProjects?.length ||
+      (b.works && (b.works.job || b.works.owner !== b.ownerId))
+  }
+  function finishGroup(world: NonNullable<typeof operating>, start: number, end: number) {
+    const sites: Base[] = []
+    const regions: District[] = []
+    for (let i = start; i < end; i++) {
+      const { b, district } = batches[i]
+      if (district) {
+        regions.push(district)
+        sites.push(...district.sites)
+      } else sites.push(b)
+    }
+    const settle = maintainSites(world, w, sites, regions)
+    for (const b of sites) construct(b, w.factions[b.ownerId])
+    settle()
+    for (const b of sites) develop(w, b, w.factions[b.ownerId])
+    closeTraining(world, w, sites)
+    for (let i = start; i < end; i++) {
+      const { b, district } = batches[i]
+      reviewArea(district?.sites ?? [b], b, district)
+    }
+  }
+
+  function construct(b: Base, owner: Faction) {
+    if (w.postwar) reconstruct(w, b)
+    build(w, b, owner)
+    buildFactory(w, b, owner)
   }
 
   function finishArea(
@@ -739,9 +788,7 @@ function produce(w: World, cycle: number, rehearsal: boolean, opening?: Opening)
       if (d) learnLocalProduction(b, undefined, lines)
       prepareInfrastructure(b)
       repairSites(b, owner)
-      if (w.postwar) reconstruct(w, b)
-      build(w, b, owner)
-      buildFactory(w, b, owner)
+      construct(b, owner)
       repairHomes(b)
     }
     settleMaterials?.()
@@ -751,6 +798,10 @@ function produce(w: World, cycle: number, rehearsal: boolean, opening?: Opening)
       reclaimDurables(b)
       settleAcademy(b, owner.knowledge?.count.automation)
     }
+    reviewArea(sites, market, d)
+  }
+  function reviewArea(sites: Base[], market: Base, d?: District) {
+    const owner = w.factions[market.ownerId]
     if (d) reviewRegionalFirms(w, market, sites, pending)
     else {
       const bills = reviewFactories(w, market, owner, pending)

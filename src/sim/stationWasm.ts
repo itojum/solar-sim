@@ -5,7 +5,7 @@ import type { liveWorld } from '../wasm/live'
 import { resources, YEAR } from './core'
 import { retail } from './cpi'
 import { resettle } from './scheduleWasm'
-import { plantSize } from './factories'
+import { writeAssets, writeEquipment } from './siteUpkeep'
 import { material, rations } from './materialId'
 import { installedTech } from './methods'
 import { directMigration } from './movementHistory'
@@ -18,10 +18,7 @@ const cargo = [5, material, rations]
 const siteWords = 30
 function writeStation(rows: number[], w: World, b: Base, sites: Base[]) {
   const f = w.factions[b.ownerId],
-    t = f.tech,
-    v = b.vintage
-  const built = (x?: { units: number; built: number }) =>
-    x?.units ? x.built : (v?.day ?? 0)
+    t = f.tech
   const start = rows.length
   rows.push(
     sites.length,
@@ -42,34 +39,10 @@ function writeStation(rows: number[], w: World, b: Base, sites: Base[]) {
     b.industrialInputs?.food ?? 0,
     b.maintenance?.food ?? 0,
     b.cycles?.oxygenReserve ?? 0,
-    +!!b.unmanned,
-    b.industryProjects ?? 0,
-    b.industry ?? -1,
-    b.habitat?.level ?? 0,
-    b.capacity,
-    v?.day ?? 0,
-    built(v?.industry),
-    built(v?.dome),
-    built(v?.housing),
-    b.factories?.length ?? 0,
-    b.facilities.length,
-    -1,
-    0,
-    0,
   )
-  for (const name of b.factories ?? []) {
-    const x = b.businesses?.[name]
-    rows.push(
-      plantSize(name),
-      x?.expansion ?? 0,
-      x?.pit && !x.pit.pooled ? x.pit.units : 0,
-      x?.rate ?? 1,
-    )
-  }
-  for (const [i, e] of b.facilities.entries()) {
-    const name = i === 5 ? '造船所' : e.type
-    rows.push(e.level, built(v?.facilities[i]), b.businesses?.[name]?.rate ?? 1)
-  }
+  writeAssets(rows, b)
+  rows.push(-1, 0, 0)
+  writeEquipment(rows, b)
   const depots = rows.length
   for (const p of sites) {
     rows.push(
