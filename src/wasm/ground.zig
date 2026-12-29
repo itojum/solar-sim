@@ -607,7 +607,12 @@ fn clearFunded(data: []f64, credit: []f64) bool {
                 tail[15] = prev[2];
                 tail[17] = prev[3];
             }
-            const b = shipping_credit.Book.parse(&tail) orelse return false;
+            const b = if (start[2] < 0) linked: {
+                const used = credit.len - start.len;
+                const prior = position(-start[2] - 1, used) orelse return false;
+                if (used - prior < 6) return false;
+                break :linked shipping_credit.Book.linked(&tail, credit[prior + 6 .. used], s.merchants) orelse return false;
+            } else shipping_credit.Book.parse(&tail) orelse return false;
             proposal = b;
             s.approved = b.p.approved;
             if (s.approved >= @min(s.order, s.supply) * s.unit) s.external = 0;

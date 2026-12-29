@@ -130,8 +130,12 @@ export class GroundSales {
       } else this.retryOpening = opening
       const previous = initial ? this.banks.get(to.ownerId) : undefined
       if (initial) this.banks.set(to.ownerId, credit.length)
-      credit.push(index, previous ?? -1, 0, 0, 0, 0)
+      const priorBuyer = initial ? this.buyers.get(order) : undefined
+      const prior = priorBuyer === undefined ? undefined : this.creditOffsets[priorBuyer]
+      // The bank link and the buyer link can point to different invoices.
+      credit.push(index, previous ?? -1, prior === undefined ? 0 : -1 - prior, 0, 0, 0)
       for (const word of opening) credit.push(word)
+      if (prior !== undefined) credit.push(0, 0, 0, 0)
       if (
         q.days <= 30 &&
         !order.resale &&
@@ -332,27 +336,43 @@ export class GroundSales {
         data.set(this.posts, start + this.postStart)
       },
     )
-    // The next invoice can reuse Wasm memory. Only successful reservations
-    // need a private copy; unused offers and repayment histories stay put.
+    // Reconstruct the opening just before each quote. The live check
+    // compares every maturity before trusting the predicted reservation.
     for (let j = 0; j < n; j++) {
       const at = this.creditOffsets[j]
       if (at !== undefined) {
         const port = prefix + 7 + at
         const prev = this.funds[at + 1]
+        const linked = this.funds[at + 2] < 0
+        const original = this.funding[j].opening
         if (prev >= 0) {
           const k = prefix + 3 + prev
-          const original = this.funding[j].opening
           if (
+            linked ||
             original[0] !== plan[k] ||
             original[4] !== plan[k + 1] ||
             original[15] !== plan[k + 2] ||
             original[17] !== plan[k + 3]
           ) {
-            const expected = (this.funding[j].opening = original.slice())
-            expected[0] = plan[k]
-            expected[4] = plan[k + 1]
-            expected[15] = plan[k + 2]
-            expected[17] = plan[k + 3]
+            const next = linked ? original.slice(0, portWords) : original.slice()
+            next[0] = plan[k]
+            next[4] = plan[k + 1]
+            next[15] = plan[k + 2]
+            next[17] = plan[k + 3]
+            if (linked) {
+              // One extra maturity pair, then opening cash and reserves.
+              const extra = port + original.length + 2
+              next[7] = plan[port + 7]
+              next[8] = plan[port + 8]
+              next[16] = plan[port + 16]
+              next[20] = plan[extra]
+              next[21] = plan[extra + 1]
+              next[28] = plan[port + 28]
+              for (let k = 0; k < 2 * next[28]; k++)
+                next.push(plan[port + portWords + k])
+              this.inputs[j * stride + 3] = next[20]
+            }
+            this.funding[j].opening = next
           }
         }
         if (plan[port + 37])

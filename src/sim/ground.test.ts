@@ -1013,3 +1013,36 @@ it('uses the cash left by a previous contract when the bank terms do not change'
   expect(w.agreements).toEqual(expected.agreements)
   expect(w.ground).toEqual(expected.ground)
 })
+
+it('quotes two sellers against the same import loan without repeating the second invoice', async ({ onTestFinished }) => {
+  const { testEngine } = await import('../test/wasm')
+  const { setEngine } = await import('../wasm/engine')
+  const { openBank } = await import('./credit')
+  const { w, source, local, foreign } = setup()
+  local.plant!.stock[item] = source.plant!.stock[item] = 35
+  local.plant!.price[item] = 60
+  local.plant!.used[item] = local.plant!.inputs[item] = 0
+  // Stock just below the safety target prevents a new refill order between deliveries.
+  foreign.plant!.stock[item] = 150
+  foreign.merchants = 10
+  foreign.businesses = { 商社: { state: '稼働', reserves: 90, payroll: 20 } as Business }
+  const bank = w.factions[foreign.ownerId].bank = openBank()
+  bank.cash = bank.equity = 1000000
+  bank.deposits = 0
+  for (const seller of [source, local])
+    placeOrder(w, seller, foreign, item, 35, 75)
+  w.day += 30
+  const expected = structuredClone(w)
+  clear(expected)
+  const e = testEngine()
+  setEngine(e)
+  onTestFinished(() => setEngine(undefined))
+  clear(w)
+  expect(foreign.plant!.stock[item]).toBeCloseTo(220)
+  expect(bank.loans).toBeGreaterThan(0)
+  expect(bank).toEqual(expected.factions[foreign.ownerId].bank)
+  expect(foreign.merchants).toBe(expected.bases[foreign.id].merchants)
+  expect(w.agreements).toEqual(expected.agreements)
+  expect(w.ground).toEqual(expected.ground)
+  expect(e.world!.counts[158]).toBe(1)
+})

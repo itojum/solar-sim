@@ -107,6 +107,47 @@ pub const Book = struct {
     p: *Port,
     draws: []Draw,
     debts: []Debt,
+    // Each linked quote reserves one extra maturity. When the predicted
+    // book outgrows it, retain the independent opening and let the normal
+    // live-book check request a fresh quote.
+    pub fn linked(rest: *[]f64, before: []f64, cash: f64) ?Book {
+        var prior = before;
+        const old = view(&prior) orelse return null;
+        const input = rest.*;
+        var current = view(rest) orelse return null;
+        if (current.debts.len != 0 or rest.len < 4) return null;
+        rest.* = rest.*[4..];
+        const capacity = current.draws.len + 1;
+        const p = current.p;
+        const q = old.p;
+        const borrowed = q.ok != 0 and q.loan > 0;
+        const n = old.draws.len + @as(usize, @intFromBool(borrowed and q.draw < 0));
+        if (n <= capacity) {
+            const draws: []Draw = @ptrCast(input[@sizeOf(Port) / 8 ..][0 .. 2 * n]);
+            @memcpy(draws[0..old.draws.len], old.draws);
+            p.terms.balance = if (borrowed) q.reservation[5] else q.terms.balance;
+            p.terms.merchant = if (borrowed) q.reservation[7] else q.terms.merchant;
+            p.principal = if (borrowed) q.reservation[6] else q.principal;
+            p.reserves = q.reserves;
+            p.cash = cash;
+            if (borrowed) {
+                if (q.draw >= 0) {
+                    if (!(q.draw < @as(f64, @floatFromInt(old.draws.len)))) return null;
+                    draws[@intFromFloat(q.draw)].amount = q.balance;
+                } else {
+                    var i = n - 1;
+                    while (i > 0 and draws[i - 1].due > q.due) : (i -= 1) draws[i] = draws[i - 1];
+                    draws[i] = .{ .amount = q.balance, .due = q.due };
+                }
+            }
+            current.draws = draws;
+            p.imports = @floatFromInt(n);
+        }
+        // The opening balances are required even if commit spends them.
+        input[@sizeOf(Port) / 8 + 2 * capacity ..][0..2].* = .{ p.cash, p.reserves };
+        p.assess(current.draws, current.debts);
+        return current;
+    }
     pub fn parse(rest: *[]f64) ?Book {
         const b = view(rest) orelse return null;
         b.p.assess(b.draws, b.debts);
@@ -448,4 +489,55 @@ test "load net of the prior deposit, holding only the unpaid fraction" {
     try std.testing.expectEqual(70, s.paid);
     try std.testing.expectEqual(30, s.escrow);
     try std.testing.expectEqual(0, s.closing);
+}
+
+test "linked buyer carries principal, inserts a due date, and adds the next draw at that date" {
+    var before = @as([54]f64, @splat(0));
+    before[0] = 100;
+    before[3] = 1000;
+    before[24] = 90;
+    before[28] = 1;
+    before[30] = 10;
+    before[52] = 270;
+    before[53] = 2;
+    var rest: []f64 = &before;
+    const first = Book.parse(&rest) orelse return error.Invalid;
+    first.p.commit(first.draws);
+    var after = @as([58]f64, @splat(0));
+    after[0] = 90;
+    after[3] = 1000;
+    after[24] = 90;
+    after[28] = 1;
+    after[30] = 4;
+    rest = &after;
+    const second = Book.linked(&rest, &before, 0) orelse return error.Invalid;
+    try std.testing.expectEqual(10, second.p.terms.balance);
+    try std.testing.expectEqual(10, second.p.principal);
+    try std.testing.expectEqual(2, second.draws.len);
+    try std.testing.expectEqual(180, second.draws[0].due);
+    try std.testing.expectEqual(270, second.draws[1].due);
+    second.p.commit(second.draws);
+    var third = @as([58]f64, @splat(0));
+    third[28] = 1;
+    rest = &third;
+    const again = Book.linked(&rest, &after, 3) orelse return error.Invalid;
+    try std.testing.expectEqual(14, again.draws[0].amount);
+    try std.testing.expectEqual(3, third[56]);
+    try std.testing.expectEqual(0, rest.len);
+    // Another due date would exceed the reserved forecast. Keep the
+    // independent opening for live verification, without dropping a draw.
+    second.p.draw = -1;
+    second.p.due = 360;
+    var fallback = @as([58]f64, @splat(0));
+    fallback[20] = 8;
+    fallback[28] = 1;
+    fallback[52] = 270;
+    fallback[53] = 2;
+    rest = &fallback;
+    const independent = Book.linked(&rest, &after, 0) orelse return error.Invalid;
+    try std.testing.expectEqual(8, independent.p.cash);
+    try std.testing.expectEqual(1, independent.draws.len);
+    try std.testing.expectEqual(2, independent.draws[0].amount);
+    rest = third[0..53];
+    try std.testing.expect(Book.linked(&rest, &after, 0) == null);
 }
