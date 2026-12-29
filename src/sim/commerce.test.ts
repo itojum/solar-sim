@@ -595,3 +595,34 @@ it('defers an unprofitable scheduled sailing with the same retry day in Wasm', a
   expect(w.lines![key].next).toBe(w.day + 90)
   expect(e.world!.counts[197]).toBe(1)
 })
+
+it('keeps the direct sailing plan after a rejected stop reuses the Wasm ledger', async ({ onTestFinished }) => {
+  const { testEngine } = await import('../test/wasm')
+  const { setEngine } = await import('../wasm/engine')
+  const stops = await import('./secondPort')
+  const { w, a, p, q, order } = setup(true)
+  a.parked!.length = 1
+  for (const item of [21, 28]) {
+    p.target[item] = q.target[item] = 10000
+    order(item)
+  }
+  const expected = structuredClone(w)
+  commerce(expected)
+  const e = testEngine()
+  const stop = vi.spyOn(stops, 'quoteStop').mockImplementation(() => {
+    // The optional stop was priced but declined. Its scratch space
+    // no longer contains the direct shipment's quantity and action.
+    e.world!.ledger(231, 91, (d) => d.fill(0))
+    return undefined
+  })
+  setEngine(e)
+  onTestFinished(() => {
+    stop.mockRestore()
+    setEngine(undefined)
+  })
+  commerce(w)
+  expect(stop).toHaveBeenCalled()
+  expect(a.hails).toEqual(expected.bases[a.id].hails)
+  expect(a.dispatchHold).toEqual(expected.bases[a.id].dispatchHold)
+  expect(w.ships).toEqual(reference(expected.ships))
+})
