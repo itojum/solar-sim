@@ -198,3 +198,48 @@ it('pays a regional operator once and retains its term in the branch books', () 
     utilityBid({ world: w }, market, f, market.businesses![name], 0),
   ).toBeUndefined()
 })
+
+it('does not order a working site to reduce shifts when paying for standby', () => {
+  const { w, b, f, x } = fixture()
+  x.rate = 0.7
+  const need = utilityBid({ world: w }, b, f, x, 0)!.contract.requirement
+  b.stock.water = 22 * need
+  b.reserves.water = 30 * need
+  b.balance.water = -1
+  allocateSubsidies(w, [b])
+  expect(x.grant?.reason).toBe('待機')
+  settleBasics(b, f, false)
+  expect(x.rate).toBe(0.7)
+})
+
+it('bridges one remote supply journey without postponing expiry or double-paying', () => {
+  const { w, b, f, x, p } = fixture()
+  const start = w.day
+  b.distance = 721
+  const need = utilityBid({ world: w }, b, f, x, 0)!.contract.requirement
+  b.stock.water = 22 * need
+  b.reserves.water = 30 * need
+  b.balance.water = -1
+  p.made[0] = need * 0.25
+  allocateSubsidies(w, [b])
+  expect(x.utility).toMatchObject({
+    kind: '最低購入保証',
+    until: start + 750,
+  })
+  expect(x.utility?.minimumRate).toBeCloseTo(0.8)
+  settleBasics(b, f, false)
+  expect(x.rate).toBeCloseTo(0.8)
+  w.day += 210
+  x.profit = -2
+  x.reserves = 10
+  allocateSubsidies(w, [b])
+  expect(x.utility).toMatchObject({ until: start + 750, paid: 2, day: w.day })
+  expect(b.subsidy).toBe(2)
+  w.day = start + 750
+  x.losses = 3
+  x.reserves = 0
+  expect(utilityBid({ world: w }, b, f, x, 0)).toBeUndefined()
+  w.day += 360
+  b.distance = 4000
+  expect(utilityBid({ world: w }, b, f, x, 0)?.contract.until).toBe(w.day + 960)
+})
