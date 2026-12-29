@@ -1,3 +1,4 @@
+import { farmTrial } from './farmTrial'
 import { invalidateWorkplaces } from './workplaces'
 import { chargeHomes, materialBills, settleInvoices } from './invoices'
 import { recordSales, sellOutput } from './sales'
@@ -125,10 +126,12 @@ export function settleBasics(b: Base, f: Faction, updateSite = true) {
     const infrastructure = !basicItems(site.type).length
     settleGoods(b, site.type, x)
     const p = b.plant
+    const trial = j === 3 && !x.rate ? farmTrial(b) : undefined
     const opportunity =
-      !!p &&
-      p.target[j] > p.stock[j] &&
-      p.price[j] > (p.unitCost?.[j] ?? p.price[j]) * 1.1
+      (trial ?? 0) > 0 ||
+      (!!p &&
+        p.target[j] > p.stock[j] &&
+        p.price[j] > (p.unitCost?.[j] ?? p.price[j]) * 1.1)
     schedule(x, infrastructure, opportunity)
     if (before !== x.rate) changed = true
   }

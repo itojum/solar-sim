@@ -1,3 +1,4 @@
+import { farmTrial } from './farmTrial'
 import { workplaces } from './workplaces'
 import { serviceOperator, operatingGap } from './operatorCredit'
 import { postCash } from './branchCash'
@@ -992,7 +993,11 @@ export function workout(w: World, b: Base) {
   for (const { name, shop: x } of workplaces(b.businesses)) {
     if (x.state === '閉鎖') {
       if (x.arrears) dischargeWages(b, x)
-      if (name === '商社' || x.turnaround?.kind === '破産清算')
+      if (
+        name === '商社' ||
+        x.turnaround?.kind === '破産清算' ||
+        (name === b.facilities[3]?.type && (farmTrial(b) ?? 0) > 0)
+      )
         reviewBusiness(w, b, name, x)
       continue
     }
