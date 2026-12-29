@@ -281,3 +281,27 @@ it('uses local demand for only one headquarters per country in the same review',
   closeCompanies(w)
   expect(Object.values(w.companies ?? {}).map((c) => c.home)).toEqual([b.id])
 })
+
+it('caps the founder fee after a collapse in turnover and reconciles net income', () => {
+  const { w, b, x } = fixture()
+  const f = spinOff(w, b, '製鋼所')!
+  f.capital = 1e7
+  f.cash = 1e6
+  f.interest = 1
+  const before = x.reserves + f.cash
+  w.day += 30
+  closePlots(w)
+  closeCompanies(w)
+  const [sales, operating, net, , , tax, interest, fee] = f.reports!.flows[0]
+  expect(sales).toBeGreaterThan(0)
+  expect(fee).toBeCloseTo(sales * 0.01)
+  expect(f.fees).toBeCloseTo(fee!)
+  expect(x.reserves + f.cash).toBeCloseTo(before)
+  expect(interest).toBe(1)
+  expect(net).toBeCloseTo(operating - tax! - interest! - fee!)
+  x.revenue = x.profit = 0
+  w.day += 30
+  closePlots(w)
+  closeCompanies(w)
+  expect(f.reports!.flows.at(-1)![7]).toBe(0)
+})

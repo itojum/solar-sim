@@ -61,6 +61,9 @@ it('reports a rolling twelve closes, retains sales after withdrawal and avoids n
     assets: 40,
   })
   expect(a.values.net).toBeCloseTo(57.6)
+  expect(a.values.tax).toBeCloseTo(14.4)
+  expect(a.values.interest).toBe(0)
+  expect(a.values.fee).toBe(0)
   const restored = structuredClone(w)
   expect(companyRows(restored)).toEqual([a])
   f.branches = []
@@ -144,6 +147,9 @@ it('separates the original specialty from dominant sales, even after leaving a b
   const history = legacy.companies!.co1.reports!.flows
   history[0] = [90, -1, -1, 0]
   const partial = companyRows(legacy)[0]
+  expect(partial.values.tax).toBeUndefined()
+  expect(partial.values.interest).toBeUndefined()
+  expect(partial.values.fee).toBeUndefined()
   expect(partial.sectors.unknown).toBe(90)
   expect(partial.sectors.unknownOperating).toBe(-1)
   expect(partial.sectors.rows[0].share).toBeCloseTo(10)

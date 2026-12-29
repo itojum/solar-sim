@@ -1,7 +1,7 @@
 import { exitOperator } from './operatorCredit'
 import { remitBranch, releaseBranch, type FacilityLoan } from './branchFinance'
 import { succeed } from './succession'
-import { enter } from './entry'
+import { enter, managementFee } from './entry'
 import { captureResults, type Reports } from './companyReports'
 import { registerIdentity, type Identity } from './companyNames'
 import { liquidateOrbitalShares } from './orbitalAccess'
@@ -169,7 +169,7 @@ export function spinOff(w: World, b: Base, name: string) {
   w.nextCompany = (w.nextCompany ?? 0) + 1
   return f
 }
-function settle(w: World, f: Company) {
+function settle(w: World, f: Company, sales: number) {
   const h = w.bases[f.home],
     origin = h?.businesses?.[f.specialty]
   const payable =
@@ -177,7 +177,7 @@ function settle(w: World, f: Company) {
     h.status !== 'abandoned' &&
     origin.state !== '閉鎖' &&
     allowed(w, f, h)
-  const fee = Math.min(f.cash, f.capital * 0.001)
+  const fee = Math.max(0, Math.min(f.cash, managementFee(f.capital, sales)))
   f.lastIncome = 0
   if (payable) {
     f.cash -= fee
@@ -288,6 +288,7 @@ function settle(w: World, f: Company) {
     f.closed = w.day
     note(w, f, h, '清算')
   }
+  return payable ? fee : 0
 }
 export function closeCompanies(w: World) {
   if (w.companyDay === w.day) return
@@ -298,10 +299,12 @@ export function closeCompanies(w: World) {
     const f = w.companies[id]
     if (f.closed) continue
     captureResults(w, f)
-    const fees = f.fees
-    settle(w, f)
     const latest = f.reports?.flows.at(-1)
-    if (latest) latest[2] -= f.fees - fees
+    const fee = settle(w, f, latest?.[0] ?? 0)
+    if (latest) {
+      latest[7] = fee
+      latest[2] -= fee
+    }
     if (!f.closed) {
       live.push(f)
     } else {

@@ -11,7 +11,7 @@ import { automationRate, productivityPremium } from './automation'
 import { robotShare } from './robots'
 import { specialistShare, employmentProtected } from './employment'
 import { serviceDispute, serviceHiringDelay } from './servicePlots'
-import { siteScale } from './basicCatalog'
+import { basicItems, siteScale } from './basicCatalog'
 import { academic, academicVacancies, resizeAcademy, workforce } from './labs'
 import { tightness } from './construction'
 import { layOutBusiness } from './shapes'
@@ -20,6 +20,41 @@ import { enterprises, factoryItems } from './factories'
 import { normal, products } from './products'
 import { incomeRate } from './tax'
 import { isService, serviceWork, prepareServices, supplies } from './services'
+
+// Share realized surplus with scarce crews. Quote one more shift against
+// existing earnings; the ordinary payroll and arrears checks still apply.
+export function scarcityPay(
+  b: Base,
+  name: string,
+  x: Business,
+  shortage: number,
+  target: number,
+) {
+  const l = b.labor
+  if (
+    !l?.employed ||
+    !x.workers ||
+    !x.openings ||
+    !x.wage ||
+    (x.arrears && x.arrears > 0.01) ||
+    shortage <= 0 ||
+    x.profit <= 0
+  )
+    return target
+  const i =
+    basicItems(name)[0] ??
+    (name === '建材工場' ? 33 : name === '酸素プラント' ? 5 : -1)
+  const p = b.plant
+  if (i < 0 || !p || !(p.target[i] > p.stock[i])) return target
+  const gap = 1 - p.stock[i] / p.target[i]
+  const surplus = Math.min(x.profit, x.earningsTrend ?? x.profit)
+  const affordable = x.wage + (0.5 * surplus) / x.workers
+  const outside = (1.25 * l.payroll) / l.employed
+  return (
+    target +
+    shortage * gap * Math.max(0, Math.min(affordable, outside) - target)
+  )
+}
 
 // Technical jobs describe capacity. Only limit raises and additional
 // offers, never dismiss incumbents or retroactively cut agreed pay here.
@@ -653,7 +688,7 @@ function prepareOffers(
       service && tools > 1
         ? Math.min(systemScope(tools), b.serviceMarket?.[name]?.quality ?? 1)
         : tools
-    const target =
+    let target =
       (1 +
         (operatorPremium(b, name, scope, gear?.levels.automation ?? 1) - 1) *
           headroom) *
@@ -675,6 +710,8 @@ function prepareOffers(
         0.6,
         2.35,
       )
+    if (industrial && prior && !b.openingContracts)
+      target = scarcityPay(b, name, x, shortage, target)
     // Quoting a new schedule restores the full offer. Between reviews
     // renewShifts continues paying the actual shorter hours.
     if (x.serviceOffer !== undefined) {

@@ -44,6 +44,9 @@ export function trackEntry(p: Workshop, day: number) {
     t.profit = t.months = 0
   }
 }
+export function managementFee(capital: number, sales: number) {
+  return Math.min(capital * 0.001, Math.max(0, sales) * 0.01)
+}
 export function entryYield(b: Base, name: string, day: number) {
   const p = b.plots?.[name],
     x = b.businesses?.[name],
@@ -63,7 +66,8 @@ export function entryYield(b: Base, name: string, day: number) {
   if (investable(x) < cost || x.reserves < cost + 6 * (x.payroll ?? 0)) return 0
   // Value three tenths of the operation, allowing for monthly administration.
   const normal = Math.min(x.profit, Math.min(...t.years) / 12)
-  return (0.3 * normal) / cost - 0.001
+  const fee = managementFee(cost, 0.3 * x.revenue!)
+  return (0.3 * normal - fee) / cost
 }
 export function sustainedSales(p: Workshop, minimum: number) {
   const years = p.track?.annualSales
