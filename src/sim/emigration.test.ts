@@ -364,3 +364,18 @@ it('separates destination-specific demand while retaining unassigned legacy trip
   expect(competingBookings(x, 'moon')).toBe(95)
   expect(competingBookings(structuredClone(x), 'mars')).toBe(60)
 })
+
+it('keeps occupied berths in the reserve when the port cannot form another party', () => {
+  const { w, f, home } = s
+  emigrate(w, f, [home])
+  const occupied = travellers(w)
+    .filter((ship) => ship.originId === home.id)
+    .reduce((n, ship) => n + ship.berths!, 0)
+  expect(occupied).toBeGreaterThan(0)
+  home.population = 20000
+  const x = home.liners!
+  const reserve = (x.seats + occupied) * x.berth / 4
+  x.cash = reserve + 120
+  emigrate(w, f, [home])
+  expect(x.cash).toBeCloseTo(reserve + 110, 8)
+})

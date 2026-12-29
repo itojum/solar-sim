@@ -1046,3 +1046,58 @@ it('quotes two sellers against the same import loan without repeating the second
   expect(w.ground).toEqual(expected.ground)
   expect(e.world!.counts[158]).toBe(1)
 })
+
+it('reuses only the spherical distance for unchanged endpoint coordinates', () => {
+  const { source, local } = setup()
+  Object.assign(source.weather, { lat: 20, lon: 10 })
+  Object.assign(local.weather, { lat: 50, lon: 80 })
+  const freight = () => localFreight(source, local, 3, 2)
+  const sin = vi.spyOn(Math, 'sin')
+  try {
+    freight()
+    sin.mockClear()
+    const again = freight()
+    expect(sin).not.toHaveBeenCalled()
+    local.weather.lon += 0.000001
+    const moved = freight()
+    expect(moved).not.toBe(again)
+    expect(moved).toBe(localFreight(structuredClone(source), structuredClone(local), 3, 2))
+    source.weather.lat += 0.001
+    expect(freight()).toBe(localFreight(structuredClone(source), structuredClone(local), 3, 2))
+    expect(freight()).not.toBe(moved)
+  } finally {
+    sin.mockRestore()
+  }
+})
+
+it('keeps fallback order after selecting the best quote from four sellers', async () => {
+  const { testEngine } = await import('../test/wasm')
+  const { setEngine } = await import('../wasm/engine')
+  const { w, source, foreign, local } = setup()
+  source.plant!.stock[item] = 15
+  source.plant!.target[item] = 15
+  const sellers = [foreign, structuredClone(foreign), structuredClone(foreign)]
+  for (const [j, seller] of sellers.entries()) {
+    if (j) seller.id = 'other' + j
+    const p = seller.plant!
+    p.stock[item] = 25
+    p.price[item] = 62 + j
+    p.target[item] = 25
+    p.used[item] = p.inputs[item] = 0
+    w.bases[seller.id] = seller
+  }
+  invalidateBases(w)
+  const reference = structuredClone(w)
+  clear(w)
+  expect(local.plant!.stock[item]).toBeCloseTo(80)
+  expect(w.ground!.flows[local.id].alternate[item]).toBeGreaterThan(0)
+  setEngine(testEngine())
+  try {
+    clear(reference)
+    expect(w.ground).toEqual(reference.ground)
+    expect(w.unposted).toEqual(reference.unposted)
+    expect(w.agreements).toEqual(reference.agreements)
+  } finally {
+    setEngine(undefined)
+  }
+})

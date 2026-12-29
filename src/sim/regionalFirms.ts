@@ -18,7 +18,7 @@ import {
   type YardActivity,
 } from './yardBusiness'
 import { chargeHomes, materialBills } from './invoices'
-import { payFunds } from './equity'
+import { forwardDividends, payFunds } from './equity'
 import { installed } from './industry'
 import { layOutBusiness } from './shapes'
 import { incomeRate } from './tax'
@@ -120,7 +120,11 @@ function combine(list: Branch[], commonSize?: number) {
     }
     // Pool the dividend calculation only. The issuing branch keeps the
     // actual register, so its liquidation cannot wipe out another's shares.
-    if (x.recoveryShares) (recoveryShares ??= []).push(...x.recoveryShares)
+    if (x.recoveryShares) {
+      const claims = x.recoveryShares
+      if (!recoveryShares) recoveryShares = claims.slice()
+      else for (let i = 0; i < claims.length; i++) recoveryShares.push(claims[i])
+    }
     for (const id in x.outside) {
       const held = (outside ??= {})
       held[id] = (held[id] ?? 0) + x.outside[id]
@@ -404,6 +408,7 @@ export function reviewRegionalFirms(
       market.businesses![name].reserves = remaining
     }
   const deposits = market.households?.groups.map((g) => g.savings)
+  const quarterly = (w.day - START_DAY) % 90 === 0
   reviewFactories(w, market, owner, pending, bills)
   reviewYard(w, market, owner, pending, bills, true)
   reviewBasics(w, market, owner, true, bills)
@@ -411,10 +416,7 @@ export function reviewRegionalFirms(
     settleBasics(market, owner, false)
     // Wait for every regional firm's cash to be posted before crediting
     // any investor branch, or the subsequent posting can overwrite it.
-    if (market.recoveryDividends) {
-      ;(sites[0].recoveryDividends ??= []).push(...market.recoveryDividends)
-      market.recoveryDividends = undefined
-    }
+    if (market.recoveryDividends) forwardDividends(market, sites[0])
     payFunds(w, market)
     if (engine?.world && byName) {
       postFirms(engine.world, market, sites, names, byName, localOnly, deposits)
@@ -445,7 +447,7 @@ export function reviewRegionalFirms(
           if (recovered > 0)
             b.households.groups[j].savings += recovered * fraction
         }
-      if ((w.day - START_DAY) % 90 === 0) reinvest(w, b, owner)
+      if (quarterly) reinvest(w, b, owner)
     }
   })
 }

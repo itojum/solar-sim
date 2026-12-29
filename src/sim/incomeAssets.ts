@@ -6,7 +6,7 @@ import { START_DAY } from './core'
 import { consumerIndex } from './cpi'
 import { poorShare } from './households'
 import type { Household, Households } from './households'
-import type { Base, World } from './types'
+import type { Base, Faction, RecoveryShare, World } from './types'
 
 export const incomeBands = [
   '貧困層',
@@ -100,15 +100,49 @@ export function closeIncomeAccounts(w: World) {
     }
   }
 
-  readClaims(
-    w,
-    (row, amount) => {
-      row.stakes += amount
-    },
-    (h, amount) => {
-      h.mortgage = (h.mortgage ?? 0) + amount
-    },
-  )
+  readClaims(w, addStake, addMortgage)
+}
+
+function addStake(row: IncomeRecord, amount: number) {
+  row.stakes += amount
+}
+function addMortgage(h: Households, amount: number) {
+  h.mortgage = (h.mortgage ?? 0) + amount
+}
+
+// Issuance appends a new owner or increases existing principal. Closure
+// discards the entire register. Index only long registers and retain the
+// actual claims so changes in principal are visible on the next close.
+const households = new WeakMap<RecoveryShare[], { count: number; claims: RecoveryShare[] }>()
+function householdClaims(shares: RecoveryShare[]) {
+  if (shares.length < 16) return shares
+  let index = households.get(shares)
+  if (!index || index.count > shares.length) {
+    index = { count: 0, claims: [] }
+    households.set(shares, index)
+  }
+  for (let i = index.count; i < shares.length; i++)
+    if (typeof shares[i].owner === 'number') index.claims.push(shares[i])
+  index.count = shares.length
+  return index.claims
+}
+
+// Match the destination used by credit.payParticipants. Resolve it again
+// after mergers and migration instead of retaining the household record.
+function participant(
+  w: World,
+  owner: Faction,
+  group: number,
+  site: string | undefined,
+  amount: number,
+  stake: (row: IncomeRecord, amount: number) => void,
+) {
+  const b = site ? w.bases[site] : undefined
+  const recipient =
+    b?.ownerId === owner.id && b.households ? b : w.bases[owner.capitalId]
+  if (recipient?.ownerId !== owner.id) return
+  const row = recipient.households?.groups[group]?.incomeRecord
+  if (row) stake(row, amount)
 }
 
 export function readClaims(
@@ -121,7 +155,7 @@ export function readClaims(
     if (b.status === 'abandoned') continue
     for (const { shop: x } of workplaces(b.businesses)) {
       if (!x.recoveryShares || x.state === '閉鎖') continue
-      for (const { site, owner, amount } of x.recoveryShares) {
+      for (const { site, owner, amount } of householdClaims(x.recoveryShares)) {
         if (typeof owner !== 'number') continue
         const row = w.bases[site]?.households?.groups[owner]?.incomeRecord
         if (row) stake(row, amount)
@@ -139,20 +173,11 @@ export function readClaims(
         let owner = w.factions[l.foreign]
         while (owner?.mergedInto) owner = w.factions[owner.mergedInto]
         if (!owner) continue
-        // Match the exact destination used by credit.payParticipants.
-        const add = (site: string | undefined, amount: number) => {
-          const b = site ? w.bases[site] : undefined
-          const recipient =
-            b?.ownerId === owner.id && b.households
-              ? b
-              : w.bases[owner.capitalId]
-          if (recipient?.ownerId !== owner.id) return
-          const row = recipient.households?.groups[l.group ?? 1]?.incomeRecord
-          if (row) stake(row, amount)
-        }
+        const group = l.group ?? 1
         if (l.participants) {
-          for (const site in l.participants) add(site, l.participants[site])
-        } else add(l.site, l.stake)
+          for (const site in l.participants)
+            participant(w, owner, group, site, l.participants[site], stake)
+        } else participant(w, owner, group, l.site, l.stake, stake)
       }
     }
   }

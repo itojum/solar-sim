@@ -454,7 +454,6 @@ function quote(
   reuse: Quote | undefined,
   terms?: Agreement,
   ordinaryOnly = false,
-  spot?: QuoteBook,
 ): Quote | undefined {
   const { ask, depot } = supply,
     from = depot.b,
@@ -475,14 +474,8 @@ function quote(
     from.ownerId === to.ownerId
       ? Math.max(depot.domesticDays, manual ? 60 : order.depot.domesticDays)
       : Math.max(depot.foreignDays, manual ? 160 : order.depot.foreignDays)
-  if (!Number.isFinite(days) || (!(grade > 0) && !(spot && terms))) return
+  if (!Number.isFinite(days) || !(grade > 0)) return
   const yieldRatio = days <= 30 ? 1 : retention(i, days - 30)
-  if (spot) {
-    if (terms && !terms.reprice && !(terms.unitPrice > 0)) return
-    spot.add(supply, order, days, freight, grade, yieldRatio,
-      tariff(w, from.ownerId, to.ownerId, i), terms)
-    return
-  }
   const floor = (ask + freight) / yieldRatio
   const bid = order.bid * Math.min(1, grade)
   // A duty can only lower the bid. Fixed contracts must also cover
@@ -494,7 +487,7 @@ function quote(
       !(terms.unitPrice > floor && terms.unitPrice <= bid))
   )
     return
-  const duty = tariff(w, from.ownerId, to.ownerId, i)
+  const duty = from.ownerId === to.ownerId ? 0 : tariff(w, from.ownerId, to.ownerId, i)
   let price: number, unit: number, landed: number, assessed: number, net: number
   if (wasm?.world) {
     // A second attempt at ordinary handling depends on the first sale.
@@ -880,21 +873,38 @@ function allocate(
   // a whole range, and their ceiling is independent of seller order.
   if (!auction) for (const o of orders) {
     if (o.end - o.start < 2) continue
-    rank(quotes, byCost, o.start, o.end)
-    const first = quotes[o.start]
-    if (quotes[o.start + 1].assessed > first.landed * 1.08 * 1.01) continue
-    const origin = first.supply.depot.b.ownerId
-    const risk = premium(o.depot.b, origin, item)
-    if (!risk) continue
-    for (let k = o.start + 1; k < o.end; k++) {
-      const q = quotes[k]
-      if (q.landed > first.landed * (1 + risk)) continue
-      if (q.supply.depot.b.ownerId === origin || q.days > first.days + 30) continue
-      // Promote one alternative without disturbing the fallback order.
-      for (let j = k; j > o.start; j--) quotes[j] = quotes[j - 1]
-      quotes[o.start] = q
-      break
+    // Only the first choice participates in the opening round. Determine
+    // the runner-up at the same time to keep the premium lookup conditional.
+    let best = o.start, second = best + 1
+    if (byCost(quotes[second], quotes[best]) < 0) {
+      best = o.start + 1
+      second = o.start
     }
+    for (let j = o.start + 2; j < o.end; j++) {
+      if (byCost(quotes[j], quotes[best]) < 0) {
+        second = best
+        best = j
+      } else if (byCost(quotes[j], quotes[second]) < 0) second = j
+    }
+    const leader = quotes[best]
+    let chosen = best
+    if (quotes[second].assessed <= leader.landed * 1.08 * 1.01) {
+      const origin = leader.supply.depot.b.ownerId
+      const risk = premium(o.depot.b, origin, item)
+      if (risk) {
+        const ceiling = leader.landed * (1 + risk)
+        for (let j = o.start; j < o.end; j++) {
+          const q = quotes[j]
+          if (q.landed > ceiling || q.days > leader.days + 30 ||
+            q.supply.depot.b.ownerId === origin) continue
+          if (chosen === best || byCost(q, quotes[chosen]) < 0) chosen = j
+        }
+      }
+    }
+    // Rotate, never swap: equal fallback offers retain their original order.
+    const winner = quotes[chosen]
+    for (let j = chosen; j > o.start; j--) quotes[j] = quotes[j - 1]
+    quotes[o.start] = winner
   }
   // Only orders with unexamined quotes can bid again. Compact the
   // scratch list in place, preserving tie order and the linked lots.
@@ -914,6 +924,10 @@ function allocate(
         const o = orders[j]
         if (!(o.quantity > 0)) continue
         while (o.start + o.next < o.end) {
+          // A sale that satisfies the entire order never sorts its tail.
+          // A seller may also sell out before this order's first turn.
+          if (o.next === 1 && o.end - o.start > 2)
+            rank(quotes, byCost, o.start + 1, o.end)
           const q = quotes[o.start + o.next++]
           if (q.supply.quantity > 0) {
             bids[count++] = q
@@ -1298,7 +1312,9 @@ export function groundMarket(
     // it. Keep the stock check above, even when nothing can ship.
     const roomLeft = manual ? buyer.manualRoom : buyer.received
     if (!(roomLeft > 0) || (mass > 0 && !(seller.sent > 0))) return
-    if (closed && !(Math.min(order.bid, to.plant.price[i]) > q.landed)) return
+    if (!(supply.left > 0)) return
+    const margin = closed ? Math.min(order.bid, to.plant.price[i]) - q.landed : 0
+    if (closed && !(margin > 0)) return
     // Supplemental credit only covers the part above ordinary cash.
     if (
       !terms &&
@@ -1315,14 +1331,17 @@ export function groundMarket(
           free = Math.min(free, region.inventory - region.need)
       } else free -= supply.keep
     }
-    if (!terms) free = exportable(w, from, to, i, free)
     if (!(free > 0)) return
     const limit = mass > 0 ? Math.min(seller.sent, roomLeft) / mass : Infinity
     const room = i < 5 ? to.reserves[resources[i]] - stock(to, i) : Infinity
+    if (!(room > 0)) return
+    if (!terms) {
+      free = exportable(w, from, to, i, free)
+      if (!(free > 0)) return
+    }
     // A closed desk can receive a proposal but cannot place an order.
     // Keep only the best available lot, never book a hypothetical sale.
     if (closed) {
-      const margin = Math.min(order.bid, to.plant.price[i]) - q.landed
       // With no stock, metered use may be zero despite an unpaid
       // maintenance bill or a continuing household deficit.
       if (manual && to.kind === 'city' && to.damage >= 0.65 && i < 5 && margin > 0 && to.labor?.force) {
@@ -1647,20 +1666,24 @@ export function groundMarket(
     if (!orders.length || (!auction && !sellers.length)) return
     if (!auction && sellers.length > 1) rank(sellers, byAsk)
     let count = 0
+    const baseFreight = 0.008 * products[i].mass
     if (!auction) for (let j = 0; j < orders.length; j++) {
       const order = orders[j]
       if (separate && !shipping && !canBid(order, i)) continue
       order.start = count
       for (let k = 0; k < sellers.length; k++) {
         const seller = sellers[k]
-        if (seller.ask >= order.bid) break
+        // Sorted asks. Even a zero-distance domestic shipment must pay
+        // this much freight. Keep the same grouping as localFreight.
+        if (seller.ask >= order.bid ||
+          (seller.ask >= 0 && seller.ask + (baseFreight + seller.ask * 0.008) >= order.bid)) break
         if (
           seller.depot.region.sites.length === 1 &&
           seller.keep >= seller.quantity &&
           seller.use >= order.bid
         )
           continue
-        const q = quote(w, seller, order, i, quotes[count], undefined, false, spot)
+        const q = quote(w, seller, order, i, quotes[count])
         if (q) quotes[count++] = q
       }
       order.end = count
