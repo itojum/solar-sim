@@ -1,4 +1,5 @@
 import { investable } from './investmentCash'
+import { availableCash } from './branchCash'
 import type { Workshop } from './plots'
 import type { Base, World } from './types'
 import { spinOff } from './companies'
@@ -12,17 +13,30 @@ export type Track = {
   years: number[]
   turnover?: number
   annualSales?: number[]
+  units?: number
 }
+// Only the cooperative can launch another operator. Service and office
+// branches continue to require a single owner. Keep a cooperative remainder.
+export function founder(p: Workshop) {
+  const l = p.lots[0]
+  if (!l || l.owner || l.stopped || l.units <= 2) return
+  if (p.lots.length === 1) return l
+  if (p.item >= 0 && p.lots.length === 2 && l.employer &&
+      !l.employer.arrears && !l.operating && l.result > 0 && l.made > 0)
+    return l
+}
+
 export function trackEntry(p: Workshop, day: number) {
-  if (!p.streak || p.pledged || p.lots.length !== 1 || p.lots[0].owner) {
+  const lot = founder(p)
+  if (!p.streak || p.pledged || !lot) {
     p.track = undefined
     return
   }
   let t = p.track
   if (t?.last === day) return
-  if (!t || t.last + 30 !== day) {
+  if (!t || t.last + 30 !== day || (t.units ?? 10) !== lot.units) {
     t = p.track = {
-      last: day, months: 0, profit: NaN, years: [],
+      last: day, units: lot.units, months: 0, profit: NaN, years: [],
       turnover: NaN, annualSales: undefined,
     }
     t.profit = 0
@@ -62,12 +76,16 @@ export function entryYield(b: Base, name: string, day: number) {
     !(x.revenue! > 0)
   )
     return 0
+  const l = founder(p)
+  if (!l || l.units !== (t.units ?? 10)) return 0
   const cost = p.book * 0.3
+  if (p.lots.length > 1 && (availableCash(x, l, p) < cost ||
+      l.employer!.reserves < cost + 6 * (l.employer!.payroll ?? 0))) return 0
   if (investable(x) < cost || x.reserves < cost + 6 * (x.payroll ?? 0)) return 0
-  // Value two tenths of the operation, allowing for monthly administration.
-  const normal = Math.min(x.profit, Math.min(...t.years) / 12)
-  const fee = managementFee(cost, 0.2 * x.revenue!)
-  return (0.2 * normal - fee) / cost
+  const fraction = 2 / l.units
+  const normal = Math.min(l.result, Math.min(...t.years) / 12)
+  const fee = managementFee(cost, fraction * l.sales)
+  return (fraction * normal - fee) / cost
 }
 export function sustainedSales(p: Workshop, minimum: number) {
   const years = p.track?.annualSales

@@ -1,7 +1,7 @@
 import { exitOperator } from './operatorCredit'
 import { remitBranch, releaseBranch, type FacilityLoan } from './branchFinance'
 import { succeed } from './succession'
-import { enter, managementFee } from './entry'
+import { enter, founder, managementFee } from './entry'
 import { captureResults, type Reports } from './companyReports'
 import { registerIdentity, type Identity } from './companyNames'
 import { liquidateOrbitalShares } from './orbitalAccess'
@@ -138,13 +138,14 @@ export function spinOff(w: World, b: Base, name: string, units: 2 | 3 = 3) {
     !p ||
     p.streak < 12 ||
     p.pledged ||
-    p.lots.length !== 1 ||
-    p.lots[0].owner ||
+    !founder(p) ||
     !w.factions[b.ownerId]?.budget
   )
     return
   const capital = p.book * ((units + 1) / 10)
   if (!(capital > 0 && investable(x) >= capital && x.profit * 60 > capital))
+    return
+  if (p.lots.length > 1 && (units !== 2 || availableCash(x, p.lots[0], p) < capital))
     return
   const id = 'co' + (w.nextCompany ?? 0)
   const f: Company = {
@@ -165,6 +166,7 @@ export function spinOff(w: World, b: Base, name: string, units: 2 | 3 = 3) {
   registerIdentity(w, f)
   if (!buyPlots(w, f, b, name, units)) return
   postCash(x, -capital, cooperativeOwner(p))
+  p.track = undefined
   ;(w.companies ??= {})[id] = f
   w.nextCompany = (w.nextCompany ?? 0) + 1
   return f

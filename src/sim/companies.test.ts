@@ -333,3 +333,20 @@ it('offers the second shortage route to a rival and respects restored awards', (
   reviewContracts(copy)
   expect(copy.priority![second.ownerId].company).toBe(rival.id)
 })
+
+it('spins off a second producer only from the remaining cooperative balance', () => {
+  const { w, b, x } = fixture()
+  const p = b.plots!.製鋼所
+  const first = spinOff(w, b, '製鋼所', 2)!
+  const coop = p.lots[0]
+  expect(spinOff(w, b, '製鋼所', 2)).toBeUndefined()
+  coop.employer = { ...x, staffOnDuty: 0, reserves: 0 }
+  expect(spinOff(w, b, '製鋼所', 2)).toBeUndefined()
+  coop.employer.reserves = 250
+  const before = x.reserves + first.cash
+  const second = spinOff(w, b, '製鋼所', 2)!
+  expect(p.lots.map(l => l.units)).toEqual([6, 2, 2])
+  expect(coop.employer.reserves).toBe(240)
+  expect(x.reserves + first.cash + second.cash).toBeCloseTo(before)
+  expect(spinOff(w, b, '製鋼所', 2)).toBeUndefined()
+})
