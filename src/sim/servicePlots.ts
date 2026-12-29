@@ -94,9 +94,17 @@ function sync(lots: Operator[], x: Business) {
   }
 }
 
+// Optional Bench observer. Owned by the world, never part of a save.
+// A transfer of operating rights in sync() is not a job opening.
+type HireObserver = (lots: Lot[], added: number[]) => void
+const observers = new WeakMap<World, HireObserver>()
+export function watchEmployerHires(w: World, observe: HireObserver) {
+  observers.set(w, observe)
+}
+
 // The labor market clears one occupation and wage. Each employer retains
 // its workers after voluntary exits. New staff prefer employers paying on time.
-function assign(lots: Operator[], staff: number) {
+function assign(lots: Operator[], staff: number, w?: World) {
   let retained = 0,
     weight = 0
   for (const l of lots) {
@@ -107,6 +115,8 @@ function assign(lots: Operator[], staff: number) {
   }
   const hiring = staff >= retained && weight > 0
   let remaining = hiring ? staff - retained : staff
+  const observe = w && hiring && remaining > 0 ? observers.get(w) : undefined
+  const additions = observe ? [] as number[] : undefined
   let pool = hiring ? weight : retained
   for (const l of lots) {
     const e = l.employer!
@@ -117,9 +127,11 @@ function assign(lots: Operator[], staff: number) {
       : (e.workers ?? 0)
     const part = pool ? Math.round((remaining * n) / pool) : 0
     e.workers = (hiring ? (e.workers ?? 0) : 0) + part
+    additions?.push(part)
     remaining -= part
     pool -= n
   }
+  if (additions) observe!(lots, additions)
   // If all operators were delinquent when the site got a new lease, the
   // cooperative takes the contracts until the employers resume hiring.
   if (remaining) lots[0].employer!.workers! += remaining
@@ -134,10 +146,10 @@ function ordinaryPayroll(p: Workshop, x: Business) {
 
 // Goods-producing operators share this employment book with services.
 // Outside lenders also use this entry point before posting their advances.
-export function syncEmployers(p: Workshop, x: Business) {
+export function syncEmployers(p: Workshop, x: Business, w?: World) {
   if (p.item < -1 || p.lots.length < 2) return
   sync(p.lots, x)
-  assign(p.lots, x.workers ?? 0)
+  assign(p.lots, x.workers ?? 0, w)
   const base = ordinaryPayroll(p, x)
   for (const l of p.lots) {
     const e = l.employer!
