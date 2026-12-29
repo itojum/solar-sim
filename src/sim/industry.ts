@@ -302,16 +302,20 @@ export function reviewCapacity(b: Base) {
   const paid = b.maintenancePaid ?? 1
   const repair = b.repairs?.due ? b.repairs.used / b.repairs.due : 1
   if (active > 2 * local && load < 0.55 && (paid < 1 || repair < 0.9)) {
-    // Keep spare shifts for real export orders, including fuel.
+    // Inquiries are prospective shipments. At severe urban damage the
+    // city cannot export. Preserve the local reserve and park idle lines
+    // more quickly as fewer of them can deliver anything.
+    const emergency = b.kind === 'city' && b.damage >= 0.75
     let required = 2 * local
     const inquiries = b.plant?.inquiries
-    if (inquiries)
+    if (!emergency && inquiries)
       for (let i = 0; i < resources.length; i++) {
         const rate = data.resources[resources[i]].demand
         if (rate > 0)
           required = Math.max(required, local + inquiries[i] / (30 * rate))
       }
-    const cut = Math.max(0, Math.min(active - required, active * 0.04))
+    const pace = emergency ? 0.04 + 0.16 * b.damage : 0.04
+    const cut = Math.max(0, Math.min(active - required, active * pace))
     b.industry -= cut
     idle += cut
   } else if (
