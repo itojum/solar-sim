@@ -90,29 +90,15 @@ export function replacementDesk() {
     offered = 0
   // Banks finance robots on the terms of any other equipment: up to 45% of the
   // price, repaid over the four years in which the robots earn it back.
-  function finance(b: Base, f: Faction | undefined, name: string, x: Business) {
-    const cash = 0.1 * investable(x, 'renewal')
-    const loan = f
-      ? Math.min(
-          (cash * 45) / 55,
-          projectCredit(borrower(b, name), f, name, false),
-        )
-      : 0
-    return { cash, loan }
-  }
   function order(b: Base, lines: number, reference = Infinity, f?: Faction) {
     const p = b.plant
-    buyerNames.length =
-      buyers.length =
-      bids.length =
-      owners.length =
-      robots.length =
-        0
-    loans.length = trades.length = 0
+    let buyerCount = 0
+    let ownerCount = 0
     interest = offered = 0
     budget.fill(0)
     delivered.fill(0)
     if (!p || !p.price[25]) {
+      buyers.length = owners.length = 0
       firms.fill(0)
       return
     }
@@ -123,7 +109,7 @@ export function replacementDesk() {
     for (let j = 0; j < names.length; j++) {
       const x = b.businesses?.[names[j]]
       const level = b.equipment?.[names[j]]?.levels.automation ?? 1
-      const spare = x ? investable(x, 'renewal') : 0
+      const spare = level > 1 && x ? investable(x, 'renewal') : 0
       firms[j] =
         level > 1
           ? Math.min(
@@ -160,14 +146,21 @@ export function replacementDesk() {
         const wanted = robotOrder(b, name, x)
         if (wanted > 0) {
           const worth = robotWorth(x)
-          const { cash, loan } = finance(b, f, name, x)
+          const cash = 0.1 * investable(x, 'renewal')
+          const loan =
+            f && cash > 0 && (robotPrice <= worth || reference <= worth)
+              ? Math.min(
+                  (cash * 45) / 55,
+                  projectCredit(borrower(b, name), f, name, false),
+                )
+              : 0
           const funds = cash + loan
           if (funds > 0 && robotPrice <= worth) {
             const units = Math.min(wanted, funds / robotPrice)
-            owners.push(x)
-            robots.push(units)
-            loans.push(loan / funds)
-            trades.push(name)
+            owners[ownerCount] = x
+            robots[ownerCount] = units
+            loans[ownerCount] = loan / funds
+            trades[ownerCount++] = name
             budget[26] += units
           } else if (funds > 0 && reference <= worth) {
             const units = Math.min(wanted, funds / worth)
@@ -189,11 +182,15 @@ export function replacementDesk() {
       const available = investable(x, 'renewal')
       if (available <= 0) continue
       const bid = Math.min(0.09 * available, 0.13 * previousSales)
-      buyerNames.push(name)
-      buyers.push(x)
-      bids.push(bid)
+      buyerNames[buyerCount] = name
+      buyers[buyerCount] = x
+      bids[buyerCount++] = bid
       renewal += bid
     }
+    // Only the object arrays determine the lengths of the settlement
+    // loops. Overwrite their companion rows at the next order.
+    buyers.length = buyerCount
+    owners.length = ownerCount
     for (const [i, weight] of shares)
       if (p.price[i] > 0) budget[i] += (renewal * weight) / p.price[i]
   }
@@ -243,12 +240,12 @@ export function replacementDesk() {
       const units = robots[j] * delivered[26]
       const cost = units * robotPrice
       // Loans granted earlier today have used up part of the bank's room.
-      const site = borrower(b, trades[j])
-      const loan =
-        f && loans[j] > 0
-          ? Math.min(cost * loans[j], projectCredit(site, f, trades[j], false))
-          : 0
-      if (f && loan > 0) borrowForProject(site, f, trades[j], loan, 16)
+      let loan = 0
+      if (f && loans[j] > 0 && cost > 0) {
+        const site = borrower(b, trades[j])
+        loan = Math.min(cost * loans[j], projectCredit(site, f, trades[j], false))
+        if (loan > 0) borrowForProject(site, f, trades[j], loan, 16)
+      }
       owners[j].reserves += loan - cost
       paid += cost
       const sites = payFromBranches(b, trades[j], cost - loan)
