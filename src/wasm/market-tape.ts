@@ -327,3 +327,6 @@ export function samples(seed: number) {
   if (!id) throw Error('両時点に共通する単独市場がありません')
   return { saves, id }
 }
+export { navigation } from './navigation'
+export { bodyIndex } from './navigation'
+export { freightRoute } from '../orbit/lowThrust'

@@ -52,6 +52,7 @@ const Receipt = extern struct {
 const Cargo = extern struct { quantity: f64, price: f64, item: f64 };
 const Book = extern struct {
     serial: f64,
+    accounts: @import("world-decisions.zig").Accounts,
     banks: @import("world-decisions.zig").Banks,
     cash: [ports]f64,
     cargo: [capacity]Cargo,
@@ -109,7 +110,10 @@ fn inspect(e: *const Event, held: f64, seller: f64, buyer: f64) Receipt {
     return .{ .accepted = accepted, .price = price, .value = value, .duty = duty, .profit = value - e.expense, .stock = held + accepted, .seller = cash, .buyer = buyer + @max(0, e.escrow) + e.prepaid - (value + duty), .draw = draw };
 }
 
+pub const Sale = struct { quantity: f64, price: f64 };
 pub const Batch = struct {
+    sales: []const Sale = &.{},
+    taken: usize = 0,
     count: usize,
     cursor: usize = 0,
 
@@ -117,14 +121,23 @@ pub const Batch = struct {
         const now: f64 = @floatFromInt(phase);
         while (self.cursor < self.count) {
             const k = self.cursor;
-            const e = &events[k];
+            var event = events[k];
+            const e = &event;
             if (e.phase > now) break;
             if (e.phase != now or e.serial != book.serial + 1) return false;
             for (@as(*const [@sizeOf(Event) / 8]f64, @ptrCast(e))) |v| if (!std.math.isFinite(v)) return false;
             const a = index(e.from, ports) orelse return false;
             const b = index(e.to, ports) orelse return false;
             const i = index(e.item, 40) orelse return false;
-            if (a == b or e.offer <= 0 or e.duty < 0 or e.quantity < 0 or e.remaining < 0 or e.remaining > 1 or e.free < 0 or e.prepaid < 0) return false;
+            if (e.shipping == 1) {
+                if (e.quantity != 0 or e.offer != 0) return false;
+                if (self.taken >= self.sales.len) return false;
+                const sale = self.sales[self.taken];
+                self.taken += 1;
+                e.quantity = sale.quantity;
+                e.offer = sale.price;
+            }
+            if (a == b or ((e.shipping == 1 or e.ticket == 0) and e.offer <= 0) or e.duty < 0 or e.quantity < 0 or e.remaining < 0 or e.remaining > 1 or e.free < 0 or e.prepaid < 0) return false;
             const shipping = e.shipping == 1;
             const ticket = index(e.ticket, capacity) orelse return false;
             const cargo = &book.cargo[ticket];
@@ -164,6 +177,7 @@ pub const Batch = struct {
     // Production uses a private copy until commit. Restore the other
     // touched accounts in reverse order, including repeated ports.
     pub fn rollback(self: *Batch) void {
+        self.taken = 0;
         while (self.cursor > 0) {
             self.cursor -= 1;
             const e = events[self.cursor];
@@ -210,8 +224,7 @@ test "reject duplicate delivery and unwind both ends" {
     e.to = 2;
     e.shipping = 1;
     e.ticket = 1;
-    e.offer = 2;
-    e.quantity = 5;
+
     e.stock_delta = 10;
     events[0] = e;
     e.serial = 2;
@@ -227,7 +240,7 @@ test "reject duplicate delivery and unwind both ends" {
     events[1] = e;
     e.serial = 3;
     events[2] = e;
-    var batch = Batch{ .count = 3 };
+    var batch = Batch{ .count = 3, .sales = &.{.{ .quantity = 5, .price = 2 }} };
     try std.testing.expect(!batch.apply(0, &local));
     try std.testing.expectEqual(@as(f64, 10), book.cash[1]);
     batch.rollback();

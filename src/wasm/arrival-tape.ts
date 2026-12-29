@@ -1,3 +1,4 @@
+import { bodyIndex } from './navigation'
 import { resources } from '../sim/core'
 // Only the Node recorder observes the reference world. Each port supplies
 // movements since its previous inspection, never the resulting invoice.
@@ -62,7 +63,34 @@ export function observeArrivals(w: World, local: Base) {
   >()
   let surface: { from: Base; to: Base; c: Contract; rate: number } | undefined
   const trucks = new WeakMap<object, number>()
+  const priorValues = new Map<
+    object,
+    Map<number, { index: number; value: number }>
+  >()
+  let slots = 0
+  let quoted = 0
+  const offers = new WeakMap<Contract, { index: number; price: number }>()
   const hooks = {
+    quote(c?: Contract) {
+      quoted++
+      if (c) offers.set(c, { index: quoted, price: c.unitPrice })
+    },
+    freight(from: string, to: string, input: number[], result: number[]) {
+      hooks.decision(18, [bodyIndex(from), bodyIndex(to), ...input], result)
+    },
+    route(
+      from: string,
+      to: string,
+      day: number,
+      limit: number,
+      best: { depart: number; arrive: number; dv: number } | null,
+    ) {
+      hooks.decision(
+        8,
+        [bodyIndex(from), bodyIndex(to), day, limit],
+        best ? [best.depart, best.arrive, best.dv] : [-1, -1, -1],
+      )
+    },
     groundDispatch(
       from: Base,
       to: Base,
@@ -75,7 +103,7 @@ export function observeArrivals(w: World, local: Base) {
     ) {
       const c = { item, quantity, unitPrice, cost, buyer: to.ownerId }
       surface = { from, to, c, rate }
-      hooks.dispatch(from, to, c, days <= 30)
+      hooks.dispatch(from, to, c, days <= 30, true)
     },
     truck(parcel: object) {
       trucks.set(parcel, freight.get(surface!.c)!)
@@ -126,7 +154,21 @@ export function observeArrivals(w: World, local: Base) {
       input: number[],
       expected: number[],
       bank?: { cash: number; loans: number; funding?: number },
+      account?: object,
+      item = -1,
     ) {
+      if (account) {
+        let values = priorValues.get(account)
+        if (!values) priorValues.set(account, (values = new Map()))
+        const slot = values.get(item) ?? { index: slots++, value: 0 }
+        const col = kind === 5 ? 9 : kind === 2 ? 0 : 1
+        const opening = input[col]
+        const change = opening - slot.value
+        input[col] = change
+        input.push(slot.index, opening - (slot.value + change))
+        slot.value = expected[kind === 1 ? 1 : 0]
+        values.set(item, slot)
+      }
       if (bank) {
         const last = banks.get(bank) ?? {
           index: banks.size,
@@ -158,7 +200,16 @@ export function observeArrivals(w: World, local: Base) {
       kinds.push(kind)
       ends.push(results.length)
     },
-    dispatch(from: Base, to: Base, c: Contract, immediate = false) {
+    dispatch(
+      from: Base,
+      to: Base,
+      c: Contract,
+      immediate = false,
+      ground = false,
+    ) {
+      const o = offers.get(c)
+      if (!ground && !o) throw Error('契約のない出荷です')
+      hooks.decision(17, o ? [quoted - o.index, c.unitPrice - o.price] : [], [])
       if (freight.has(c)) throw Error('二重出荷です')
       const ticket = immediate ? 1 : ++tickets
       freight.set(c, ticket)
@@ -175,8 +226,8 @@ export function observeArrivals(w: World, local: Base) {
         ...movement(to),
         h - row(from)[i],
         0,
-        c.quantity,
-        c.unitPrice,
+        0,
+        0,
         ...Array(17).fill(0),
         1,
         ticket,
@@ -229,8 +280,8 @@ export function observeArrivals(w: World, local: Base) {
             to.ownerId === c.buyer &&
             Number.isFinite(rate),
         ),
-        c.quantity,
-        c.unitPrice,
+        freight.has(c) ? 0 : c.quantity,
+        freight.has(c) ? 0 : c.unitPrice,
         retention(i, days),
         Number.isFinite(rate) ? rate : 0,
         surface

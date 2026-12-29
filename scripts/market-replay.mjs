@@ -26,7 +26,15 @@ async function bundle() {
     rmSync(outDir, { recursive: true, force: true })
   }
 }
-const { start, record, samples, orderCatalog } = await bundle()
+const {
+  start,
+  record,
+  samples,
+  navigation,
+  bodyIndex,
+  freightRoute,
+  orderCatalog,
+} = await bundle()
 const source = readFileSync('src/wasm/economy.wasm')
 const compiled = new WebAssembly.Module(
   readFileSync('src/wasm/market-replay.wasm'),
@@ -40,6 +48,11 @@ function instance(state, mode = 'full', opening, ports) {
   assert.equal(api.dayBytes(), 83 * 8)
   assert.equal(state.length, 127)
   const trade = mode === 'trade'
+  if (trade) {
+    assert.ok(navigation.length <= api.navigationLimit())
+    view(api.navigationTable(), navigation.length).set(navigation)
+    assert.equal(api.configureNavigation(navigation.length), 1)
+  }
   const settle = mode === 'settled' || trade
   const book = view(api.tradeBook(), api.tradeBytes() / 8)
   if (ports) book.set(ports)
@@ -203,6 +216,7 @@ function replay(tape, limit, observe, restart = [], mode = 'full') {
     linked: 0,
     surface: 0,
     arrivalBytes: 0,
+    navigationBytes: mode === 'trade' ? navigation.byteLength : 0,
     decisions: {},
     decisionBytes: 0,
     inputBytes: 0,
@@ -244,19 +258,22 @@ function replay(tape, limit, observe, restart = [], mode = 'full') {
         for (const kind of kinds)
           stats.decisions[kind] = (stats.decisions[kind] ?? 0) + 1
         const start = v
+        let op = 0
         for (const y of results) {
+          while (day.arrivals.ends[op] <= v - start) op++
+          const date =
+            (kinds[op] === 8 || kinds[op] === 18) &&
+            day.arrivals.ends[op] - 1 > v - start
           const x = sim.outputOps[v++]
           if (
             !Number.isFinite(x) ||
-            Math.abs(x - y) > 1e-9 * Math.max(1, Math.abs(y))
+            Math.abs(x - y) > (date ? 0 : 1e-9 * Math.max(1, Math.abs(y)))
           )
             throw Error(
               'day ' +
                 day.expected[120] +
                 ' decision ' +
-                kinds[
-                  day.arrivals.ends.findIndex((end) => end > v - start - 1)
-                ] +
+                kinds[op] +
                 ' field ' +
                 (v - start - 1) +
                 ' Zig ' +
@@ -434,6 +451,7 @@ function testTrade(tape) {
   assert.deepEqual(fast.result, daily.result)
   assert.deepEqual(fast.settlements, daily.settlements)
   assert.deepEqual(fast.ports, daily.ports)
+  assert.equal(fast.stats.decisions[17] ?? 0, fast.stats.dispatches)
   const { inputBytes, dailyBytes, monthlyBytes, arrivalBytes, decisionBytes } =
     fast.stats
   assert.equal(
@@ -450,7 +468,35 @@ function testTrade(tape) {
   )
   return fast
 }
+// Isolate the freight planner from the availability of tugs in a young world.
+function testFreight(tape) {
+  const sim = instance(tape.initial, 'trade', tape.opening)
+  const first = tape.days[0]
+  const earth = bodyIndex('earth'),
+    mars = bodyIndex('mars')
+  const day = 9720.5
+  const route = freightRoute(null, 'earth', 'mars', day, 1, 3, 100)
+  assert.ok(route?.cruise)
+  function request(ops) {
+    const arrivals = {
+      ...first.arrivals,
+      operations: new Float64Array(ops),
+      results: [0, 0, 0],
+      rows: [],
+    }
+    const { count } = sim.prepare([{ ...first, arrivals }])
+    return sim.advance(1, count)
+  }
+  const args = [18, 10, earth, mars, day, 1, 3, 100, 0, 1, 0, 0]
+  const prior = [...sim.book]
+  assert.equal(request([11, 8, 0, 0, 16, 0.05, 100, 16, 0, 0, 17, 0]), -1)
+  assert.deepEqual([...sim.book], prior)
+  assert.deepEqual(sim.save(), tape.initial)
+  assert.ok(request(args) > 0)
+  check(sim.outputOps.slice(0, 3), [route.depart, route.arrive, route.dv])
+}
 function test(tape) {
+  testFreight(tape)
   const verified = testTrade(tape).stats
   assert.ok(
     verified.dispatches > 0 &&
@@ -571,7 +617,7 @@ function test(tape) {
 // Execute identical requests on fresh instances. Allocate and restore outside
 // timing. Include packet encoding and decoding, and exclude display and checks.
 function measure(tape, mode, expected, balances, ports) {
-  const runs = Array.from({ length: 64 }, () =>
+  const runs = Array.from({ length: 16 }, () =>
     instance(tape.initial, mode, tape.opening),
   )
   let inputMs = 0,

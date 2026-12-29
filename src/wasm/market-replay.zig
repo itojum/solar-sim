@@ -150,14 +150,19 @@ export fn advance(n: usize, count: usize) i32 {
 export fn advanceOrders(n: usize, count: usize) i32 {
     return progress(n, count, true, null, &.{}, null);
 }
+var accounts: decisions.Accounts = undefined;
 export fn advanceTrade(n: usize, count: usize, bills: usize, loads: usize, size: usize, outputs: usize) i32 {
     if (bills > tickets.len or loads > trade.capacity) return -1;
+    accounts = trade.book.accounts;
     var banks = trade.book.banks;
-    if ((decisions.replay(size, &banks) orelse return -1) != outputs) return -1;
+    if ((decisions.replay(size, &banks, &accounts) orelse return -1) != outputs) return -1;
     var next = balances;
-    var batch = trade.Batch{ .count = loads };
+    var batch = trade.Batch{ .count = loads, .sales = decisions.sales[0..decisions.sold] };
     const result = progress(n, count, true, &next, tickets[0..bills], &batch);
-    if (result > 0) trade.book.banks = banks;
+    if (result > 0) {
+        trade.book.banks = banks;
+        trade.book.accounts = accounts;
+    }
     if (result < 0) batch.rollback() else if (result & 256 != 0) {
         balances = next;
     }
@@ -189,7 +194,7 @@ fn progress(n: usize, count: usize, generate: bool, ledger: ?*settlement.Ledger,
         if (!std.math.isFinite(day.rng) or @floor(day.rng) != day.rng) return -1;
         next.rng = day.rng;
         if (next.slot == 0 or day.accident == 1 or day.discovery >= 0 or i + 1 == n) {
-            if (batch) |t| if (t.cursor != t.count) return -1;
+            if (batch) |t| if (t.cursor != t.count or t.taken != t.sales.len) return -1;
             state = next;
             var result: i32 = @intCast(i + 1);
             if (next.slot == 0) result |= 256;

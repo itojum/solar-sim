@@ -26,6 +26,15 @@ export function decisions(source, file) {
   }
   switch (file) {
     case 'ground.ts':
+      const pricing =
+        '[ask,freight,yieldRatio,order.bid,grade,duty,terms&&!terms.reprice?terms.unitPrice:-1]'
+      replace(
+        'return { supply, order, days, freight, price, unit, landed, assessed, duty, net }',
+        'return { supply, order, days, freight, price, unit, landed, assessed, duty, net, pricing:' +
+          pricing +
+          ' }',
+      )
+      before('reuse.supply = supply', 'reuse.pricing=' + pricing)
       replace(
         'function rank<T>(',
         `
@@ -79,7 +88,8 @@ export function decisions(source, file) {
         `
     const input=[old?.rate??0,old?.balance??0,old?.term??16,fresh.rate,fresh.balance,fresh.term??0]
     const loan=ref_draw(...arguments)
-    if(old)probe.decision(11,input,[loan.balance,loan.principal,loan.rate,loan.term??16])
+    if(!old)input[2]=fresh.term??16
+    probe.decision(11,input,[loan.balance,loan.principal,loan.rate,loan.term??16],undefined,loan)
     return loan`,
       )
       wrap(
@@ -88,7 +98,7 @@ export function decisions(source, file) {
         `
     const input=[x.reserves,l.balance,l.rate,l.principal,l.term??(l.bridge?4:16),l.missed,l.overdue??-1,+!!l.graceUsed,+!!l.refinanced,x.payroll??0,x.disbursed??0,x.customerFunds??0,x.merchantDue??0,+!!x.arrears,x.capacity??0,x.profit,x.earningsTrend??x.profit,+!!x.badDebt,bank.cash]
     const surplus=ref_serviceFirm(...arguments)
-    probe.decision(1,input,[x.reserves,l.balance,l.principal,l.term??(l.bridge?4:16),l.missed,l.overdue,+!!l.graceUsed,+!!l.refinanced,bank.cash,surplus],bank)
+    probe.decision(1,input,[x.reserves,l.balance,l.principal,l.term??(l.bridge?4:16),l.missed,l.overdue,+!!l.graceUsed,+!!l.refinanced,bank.cash,surplus],bank,l)
     return surplus`,
       )
       wrap(
@@ -99,7 +109,7 @@ export function decisions(source, file) {
     if(!g||b.status==='abandoned')return ref_repayHomes(...arguments)
     const input=[l.balance,l.rate,l.principal,l.missed,bank.cash,...g.flatMap(v=>[v.savings,v.spent,v.capitalIncome??0])]
     const keep=ref_repayHomes(...arguments)
-    probe.decision(2,input,[l.balance,l.missed,bank.cash,+keep,...g.flatMap(v=>[v.savings,v.capitalIncome??0])],bank)
+    probe.decision(2,input,[l.balance,l.missed,bank.cash,+keep,...g.flatMap(v=>[v.savings,v.capitalIncome??0])],bank,l)
     return keep`,
       )
       break
@@ -148,6 +158,7 @@ export function decisions(source, file) {
       tariff(w,from.ownerId,to.ownerId,item),terms&&!terms.reprice?terms.unitPrice:-1,quote?.maxLanded??-1,
       p.unitCost?.[item]??p.price[item],p.embeddedFreight?.[item]??p.stockFreight?.[item]??0],
       result?[result.unitPrice,result.procurement,result.cost,result.upstreamFreightCr]:[0,0,0,0])
+    probe.quote(result)
     return result`,
       )
       break
@@ -155,10 +166,17 @@ export function decisions(source, file) {
     case 'dutyPolicy.ts':
       after(
         'adjustment[i] = Math.max(-base, Math.min(limit(i) - base, next))',
-        'probe.decision?.(5,[balance,gdp,dependency[i],demand[i],imports,made,capacity[i],base,unmet,previous,limit(i)],[adjustment[i]])',
+        'probe.decision?.(5,[balance,gdp,dependency[i],demand[i],imports,made,capacity[i],base,unmet,previous,limit(i)],[adjustment[i]],undefined,f,i)',
       )
       break
     case 'strategy.ts':
+      replace('return destinations', 'const ordered=destinations')
+      after(
+        '.sort((a, b) => b.score - a.score)',
+        `
+        if(ordered.length && ordered.every(row=>Number.isFinite(row.score)))probe.decision?.(19,[ordered.length],ordered.map(row=>destinations.indexOf(row.to)))
+        return ordered`,
+      )
       before(
         'return { to, score, purpose }',
         `
@@ -166,6 +184,13 @@ export function decisions(source, file) {
       )
       break
     case 'haul.ts':
+      replace('return freightRoute(', 'const bestRoute=freightRoute(')
+      after(
+        '    f.tech.navigation,\n  )',
+        `
+        probe.freight?.(a.bodyId,b.bodyId,[w.day,local.tech.propulsion,level,cruiseLimit(level),a.ring||a.kind==='station'?0:escapeSpeed(a.bodyId),f.tech.navigation??1,dvLimit(local),local!==f?dvLimit(f):0],bestRoute?[bestRoute.depart,bestRoute.arrive,bestRoute.dv]:[-1,-1,-1])
+        return bestRoute`,
+      )
       after(
         'let chosen: FreightPlan | null = null',
         'const quotes=probe.decision?[]:null',
@@ -180,20 +205,7 @@ export function decisions(source, file) {
       )
       break
     case 'orbit/index.ts':
-      after(
-        'let best: Route | null = null',
-        'const candidates=probe.decision?[maxDv]:null',
-      )
-      before(
-        '    if (\n      offer &&',
-        `
-     if(candidates)for(const path of column(w,from,to,depart).offers)
-       candidates.push(path.depart,path.arrive-path.depart,+w.local,...path.r1,...endpoint(to,path.arrive).r,...(endpoint(from,path.depart).v??velocity(from,path.depart)),...(endpoint(to,path.arrive).v??velocity(to,path.arrive)))`,
-      )
-      before(
-        '  return best\n}',
-        'if(candidates)probe.decision(8,candidates,best?[best.depart,best.arrive,best.dv]:[-1,-1,-1])',
-      )
+      before('  return best\n}', 'probe.route?.(from,to,day,maxDv,best)')
       break
   }
   return source
