@@ -120,8 +120,8 @@ export function shuttleRoute(body: string, day: number): Route {
 
 function departure(from: string, to: string, depart: number) {
   const start = endpoint(from, depart)
-  // A route can be edited by the caller. Keep cached vectors private.
-  const r1: Vec3 = [...start.r]
+  // Keep the shared vector private until a route leaves the planner.
+  const r1 = start.r
   const origin = (start.v ??= velocity(from, depart))
   const local = isLocal(from, to)
   return (days: number): Route | null => {
@@ -147,7 +147,9 @@ export function solveRoute(
   days: number,
 ): Route | null {
   if (!windowFor(from, to)) return null
-  return departure(from, to, depart)(days)
+  const route = departure(from, to, depart)(days)
+  if (route) route.r1 = [...route.r1]
+  return route
 }
 
 function windowFor(from: string, to: string) {
@@ -184,7 +186,13 @@ type Column = {
   tested: number
   offers: Route[]
 }
-const columns = new Memo<Column>(4096)
+// Each launch window belongs to exactly one ordered pair of bodies.
+// Index the dates within that pair numerically, including fractional days.
+function generation() {
+  return { count: 0, routes: new WeakMap<LaunchWindow, Map<number, Column>>() }
+}
+let recent = generation()
+let previous = generation()
 const plans = new Memo<Route | null>(4096)
 const charts = new Memo<Grid>(4)
 const windows = new Memo<{ window: LaunchWindow | null; durations: number[] }>(
@@ -194,12 +202,24 @@ const windows = new Memo<{ window: LaunchWindow | null; durations: number[] }>(
 // Keep a fixed departure lattice so overlapping future searches share solutions.
 // Track failed rows too. Several thousand columns can be active within
 // one commerce cycle when many small ports quote outbound and return fares.
-function column(from: string, to: string, date: number) {
-  const key = from + '/' + to + '/' + date
-  return (
-    columns.get(key) ??
-    columns.set(key, { solve: departure(from, to, date), tested: 0, offers: [] })
-  )
+function column(w: LaunchWindow, from: string, to: string, date: number) {
+  let dates = recent.routes.get(w)
+  const hit = dates?.get(date)
+  if (hit) return hit
+  const col = previous.routes.get(w)?.get(date) ?? {
+    solve: departure(from, to, date),
+    tested: 0,
+    offers: [],
+  }
+  if (recent.count === 4096) {
+    previous = recent
+    recent = generation()
+    dates = undefined
+  }
+  if (!dates) recent.routes.set(w, (dates = new Map()))
+  dates.set(date, col)
+  recent.count++
+  return col
 }
 
 function searchWindow(from: string, to: string) {
@@ -276,7 +296,7 @@ function search(
   ) {
     if (best && depart + durations[0] > best.arrive) break
     const offer = firstFeasible(
-      column(from, to, depart),
+      column(w, from, to, depart),
       durations,
       maxDv,
       depart,

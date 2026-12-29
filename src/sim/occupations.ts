@@ -241,6 +241,8 @@ export function closeOccupations(b: Base) {
   for (const { name, shop: x, gear } of operatingSites(b)) {
     if (x.state === '閉鎖') continue
     const n = x.workers ?? 0
+    const open = Math.max(0, (x.openings ?? 0) - n)
+    if (!n && !open) continue
     const role = mainRole(name)
     const level = x.manualShift
       ? 1
@@ -256,7 +258,6 @@ export function closeOccupations(b: Base) {
         o.wages,
         x.wage,
       )
-    const open = Math.max(0, (x.openings ?? 0) - n)
     if (open)
       distribute(
         level,
