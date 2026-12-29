@@ -97,3 +97,27 @@ it('limits the whole job to the power actually available on islanded circuits', 
   expect(b.stock.energy).toBeCloseTo(0)
   expect(fuel - b.stock.fuel).toBeCloseTo(due.fuel / 2 + due.energy / 4 / 3.4)
 })
+
+it('keeps repairing a small islanded city across 75% damage until the job is done', () => {
+  const { w, b, f } = destroyed()
+  b.population = 500
+  b.industry = 1
+  b.capacity = 750
+  b.damage = 0.76
+  refresh(b, f)
+  const bill = monthlyMaintenance(b, f)
+  b.stock.energy = 0
+  b.stock.fuel = b.reserves.fuel + 30 * (bill.fuel + bill.energy / 3.4)
+  b.stock.water = 30 * bill.water
+  b.plant!.stock[material] = 30 * repairUnits(b, f)
+  for (let month = 1; month <= 26; month++) {
+    const fuel = b.stock.fuel
+    const materialStock = b.plant!.stock[material]
+    operateFacilities(w, b, f, false)
+    repairSites(b, f)
+    expect(b.stock.energy).toBe(0)
+    expect(b.stock.fuel).toBeLessThan(fuel)
+    expect(b.plant!.stock[material]).toBeLessThan(materialStock)
+    expect(b.damage).toBeCloseTo(Math.max(0, 0.76 - 0.03 * month))
+  }
+})
