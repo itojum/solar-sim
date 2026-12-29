@@ -332,7 +332,15 @@ export function serviceWork(
   hours: number,
 ) {
   const m = b.serviceMarket?.[name]
-  const demand = m ? serviceOrders(m, licenseLimit(b, name)) : 0
+  let demand = m ? serviceOrders(m, licenseLimit(b, name)) : 0
+  if (m && (name === '商業・生活支援' || name === '情報通信')) {
+    // Imported visits were filled elsewhere. Staff a quarter of outstanding
+    // household orders per review, retaining paid exports and client work.
+    demand = Math.max(
+      0,
+      demand - m.price * (m.remoteIn + 0.75 * Math.max(0, m.orders - m.served)),
+    )
+  }
   // Convert a physical caseload to local revenue using the same unit price
   // as orders. A change of prices alone cannot create capacity.
   const price = m?.price || (reference * unitPrice[name]) / baseWage
