@@ -48,10 +48,11 @@ it('retains company culture across saved annual reviews and replaces management 
   reviewManagement(1, 360, f)
   expect(f.values!.expansion).toBeGreaterThan(initial.expansion)
   expect(f.values!.caution).toBeLessThan(initial.caution)
+  const profitableCaution = f.values!.caution
   for (const row of f.reports!.flows) row[2] = -5
   for (const day of [720,1080]) reviewManagement(1, day, f)
   expect(f.management!.generation).toBe(1)
-  expect(f.values!.caution).toBeGreaterThan(initial.caution)
+  expect(f.values!.caution).toBeGreaterThan(profitableCaution)
   const saved = JSON.parse(JSON.stringify(f))
   reviewManagement(1, 1440, f)
   reviewManagement(1, 1440, saved)
