@@ -1,3 +1,11 @@
+import { engine } from '../wasm/engine'
+import {
+  disputeRow,
+  grant,
+  marketRows,
+  renewMarket,
+  settleMarket,
+} from './laborWasm'
 import { workplaceSignal } from './companyTrust'
 import { workplaces, invalidateWorkplaces, operatingSites } from './workplaces'
 import { procedurePay, throughput } from './serviceMethods'
@@ -484,6 +492,7 @@ export function renewShifts(b: Base, automation: number, companies?: World['comp
   releasePlots(b)
   reconcileWorkforce(b, force)
   prepareServices(b)
+  if (engine?.world) return renewMarket(engine.world, b)
   let payroll = 0
   for (const { name, shop: x, plot } of operatingSites(b)) {
     x.hired = x.departures = x.reinvested = 0
@@ -587,7 +596,7 @@ export function recruit(b: Base, automation: number, companies?: World['companie
       44,
     ),
   )
-  const { bids, credentialed, retained } = prepareOffers(
+  const offers = prepareOffers(
     b,
     books,
     automation,
@@ -597,6 +606,8 @@ export function recruit(b: Base, automation: number, companies?: World['companie
     premium,
     companies,
   )
+  if (!offers) return
+  const { bids, credentialed, retained } = offers
   settleOffers(
     b,
     bids,
@@ -651,6 +662,8 @@ function prepareOffers(
   const scale = prev?.force ? Math.min(1, force / prev.force) : 1
   prepareServices(b)
   const active = roster(b)
+  const live = engine?.world
+  const rows = live && marketRows(b, force, hours, scale)
   for (const { name, shop: x } of workplaces(books)) {
     if (!active.has(name)) {
       x.departures = x.workers ?? 0
@@ -800,13 +813,57 @@ function prepareOffers(
     const contracted = service && plot?.item === -1
     if (!school && prior > 0 && x.openings > 0)
       limitPayrollGrowth(x, prior, oldWage, contracted)
-    // Retirement and voluntary mobility accumulate even in a two-person firm.
-    const quits = serviceDispute(x, prior, plot)
+    const quits = rows ? 0 : serviceDispute(x, prior, plot)
+    if (rows) disputeRow(rows, x, prior, plot)
     const arrears = serviceHiringDelay(plot, x)
+    const protectedStaff = protectedJobs && x.state !== '閉鎖'
+    const shareService =
+      protectedStaff &&
+      contracted &&
+      plot.active === 1 &&
+      x.reserves < prior * oldWage &&
+      x.profit < 0 &&
+      (x.losses >= 3 || arrears > 0)
+    const shiftWage =
+      protectedJobs && industrial && (x.losses >= 3 || arrears)
+        ? Math.min(target, x.wage)
+        : undefined
+    const qualification =
+      service || school
+        ? 0
+        : Math.max(level - 1, 20 * operatorShare(name, level))
+    if (rows) {
+      // These two service shares depend on retained staff, calculated only
+      // after the dispute and before applying the regional workforce cap.
+      const dynamic =
+        !b.openingContracts &&
+        (name === '商業・生活支援' || name === '情報通信')
+      rows.push(
+        x.openings,
+        x.wage,
+        x.jobs ?? 0,
+        specialistShare(name, dynamic ? undefined : b),
+        qualification,
+        ((level - 1) / 160) * Number(industrial),
+        workplaceSignal(companies, plot),
+        x.mobilityFraction ?? -1,
+        Number(desk.has(name)),
+        grant(b, name),
+        Number(protectedStaff),
+        x.losses,
+        arrears,
+        x.exitRemainder ?? 0,
+        shiftWage ?? -1,
+        Number(shareService),
+        x.hours,
+        dynamic ? (gear?.levels.automation ?? 1) : -1,
+      )
+      continue
+    }
+    // Retirement and voluntary mobility accumulate even in a two-person firm.
     const exits = prior * 0.012 + (x.exitRemainder ?? 0)
     const natural = Math.min(prior - quits, Math.floor(exits))
     x.exitRemainder = exits - Math.floor(exits)
-    const protectedStaff = protectedJobs && x.state !== '閉鎖'
     let retained = protectedStaff
       ? Math.min(prior - natural - quits, Math.round(prior * scale))
       : Math.min(
@@ -831,10 +888,6 @@ function prepareOffers(
     kept += x.workers
 
     const shareRequired = specialistShare(name, b)
-    const qualification =
-      service || school
-        ? 0
-        : Math.max(level - 1, 20 * operatorShare(name, level))
     const bid = (bids[count++] ??= {
       office: false,
       shareService: false,
@@ -852,17 +905,8 @@ function prepareOffers(
       share: 0,
     })
     bid.office = desk.has(name)
-    bid.shareService =
-      protectedStaff &&
-      contracted &&
-      plot.active === 1 &&
-      x.reserves < prior * oldWage &&
-      x.profit < 0 &&
-      (x.losses >= 3 || arrears > 0)
-    bid.shiftWage =
-      protectedJobs && industrial && (x.losses >= 3 || arrears)
-        ? Math.min(target, x.wage)
-        : undefined
+    bid.shareService = shareService
+    bid.shiftWage = shiftWage
     bid.retained = retained
     bid.school = school
     bid.shareRequired = shareRequired
@@ -879,6 +923,8 @@ function prepareOffers(
     bid.share = 0
     if (qualification || shareRequired) credentialed.push(bid)
   }
+  if (live && rows)
+    return settleMarket(live, b, rows, active, reference, automation)
   bids.length = count
   return { bids, credentialed, retained: kept }
 }

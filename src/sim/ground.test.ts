@@ -822,3 +822,42 @@ it('prices two contracts together and consumes the shared seller in order', asyn
   expect(w.unposted).toEqual(ref.unposted)
   expect(source.plant!.stock[item]).toBeCloseTo(0)
 })
+
+it('pools regional orders before credit allocation and redistributes uncovered inputs in batches', async ({
+  onTestFinished,
+}) => {
+  const { testEngine } = await import('../test/wasm')
+  const { setEngine } = await import('../wasm/engine')
+  const { w, source, local, foreign } = setup()
+  // Equal prices allow pooling. The warehouse covers part of the machine's
+  // inputs, and an inbound manifest covers another part.
+  source.plant!.price[item] = local.plant!.price[item]
+  foreign.blockade = 'test'
+  local.merchants = 1
+  w.factions[local.ownerId].bank = undefined
+  for (let i = 16; i < 26; i++) {
+    for (const b of [source, local]) {
+      const p = b.plant!
+      p.price[i] = 30
+      p.target[i] = 100
+      p.stock[i] = b === source ? 70 : 0
+      p.inputs[i] = b === source ? 0 : 95
+      p.used[i] = p.inputs[i]
+    }
+  }
+  function run(world: World) {
+    const cargo = new Float64Array(products.length)
+    cargo[16] = 5
+    const pending = new Map([[source.id, cargo]])
+    const left = groundMarket(world, [], pending, new Map())
+    return { ground: world.ground, left: [...left.values()] }
+  }
+  const reference = run(structuredClone(w))
+  const e = testEngine()
+  setEngine(e)
+  onTestFinished(() => setEngine(undefined))
+  const result = run(w)
+  expect(result).toEqual(reference)
+  expect(result.ground!.flows[local.id].curtailed[16]).toBeCloseTo(20)
+  for (const rule of [21, 48, 49, 50]) expect(e.world!.counts[rule]).toBe(1)
+})

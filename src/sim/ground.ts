@@ -1,3 +1,4 @@
+import { GroundGaps, openGround } from './groundWasm'
 import { engine as wasm } from '../wasm/engine'
 import { workplaceSignal } from './companyTrust'
 import { pantry } from './spoilage'
@@ -190,7 +191,7 @@ export function groundArrivals(w: World) {
   nextTruck.set(state, next)
 }
 
-type Depot = {
+export type Depot = {
   remaining: number[]
   resale?: Map<number, ResaleBid>
   row: PortOrders
@@ -210,6 +211,7 @@ type Depot = {
   requestBuffer?: Request
   supplyBuffer?: Supply
   share: number
+  allocated?: number[]
   bids: number[]
   available: boolean
   closed: boolean
@@ -466,7 +468,7 @@ function quote(
 // price levels for different limits, grades and delivery dates (including
 // old saves and optional replacement orders). Throughput and ownership of
 // individual lots only matter when dispatching the winning quantity.
-type Region = {
+export type Region = {
   sites: Depot[]
   need: number
   value: number
@@ -908,7 +910,7 @@ function prepareLots(w: World, trading: Region[], i: number, demand: number) {
           end: 0,
           next: 0,
         })
-        order.budget = share < 1 ? share * left * bid : Infinity
+        order.budget = depot.allocated?.[i] ?? (share < 1 ? share * left * bid : Infinity)
         order.left = left
         order.quantity = order.start = order.end = order.next = 0
         order.resale = depot.resale?.get(i)
@@ -994,6 +996,7 @@ export function groundMarket(
   const regions: Region[] = []
   const nodes = new Map<string, Depot>()
   const remaining = new Map<Port, number[]>()
+  const wasmGaps = wasm?.world ? new GroundGaps() : undefined
   const requested = new Uint8Array(products.length)
   for (const members of productionAreas(w)) {
     requested.fill(0)
@@ -1059,30 +1062,39 @@ export function groundMarket(
       // Price the entire initial shopping list before allocating credit.
       // If all invoices would exceed cash, apportion it rather than spending
       // it all on the first commodity in the catalogue.
-      const speculative = depot.resale
-      for (let i = 0; i < products.length; i++) {
-        const trade = speculative?.get(i)
-        if (!(b.plant.target[i] > 0 || trade)) continue
-        const order =
-          trade?.quantity ??
-          Math.max(0, depot.row.wanted(i, depot.pending?.[i] ?? 0))
-        if (!(order > 0)) continue
-        requested[i] = 1
-        depot.flow.ordered[i] = order
-        const bid = trade?.bid ?? depot.row.bid(i)
-        depot.bids[i] = bid
+      if (!wasmGaps) {
+        const speculative = depot.resale
+        for (let i = 0; i < products.length; i++) {
+          const trade = speculative?.get(i)
+          if (!(b.plant.target[i] > 0 || trade)) continue
+          const order =
+            trade?.quantity ??
+            Math.max(0, depot.row.wanted(i, depot.pending?.[i] ?? 0))
+          if (!(order > 0)) continue
+          requested[i] = 1
+          depot.flow.ordered[i] = order
+          const bid = trade?.bid ?? depot.row.bid(i)
+          depot.bids[i] = bid
+        }
       }
       region.sites.push(depot)
       remaining.set(b, depot.remaining)
     }
     if (!region.sites.length) continue
     region.sites.sort((a, b) => stable(a.b.id, b.b.id))
-    if (region.sites.length > 1) capOrders(region, requested)
+    if (!wasmGaps && region.sites.length > 1) capOrders(region, requested)
     regions.push(region)
     const body = region.sites[0].b.bodyId
     const list = bodies.get(body)
     if (list) list.push(region)
     else bodies.set(body, [region])
+  }
+  if (wasmGaps) {
+    const singles = new Set<Region>()
+    for (const book of bodies.values())
+      if (book.length === 1 && book[0].sites.length === 1) singles.add(book[0])
+    orders.prepareGround(remaining.keys())
+    openGround(w, regions, singles)
   }
   // Only two or more surface ports can trade by land. Singletons still
   // contribute to demand, industrial losses and ship orders.
@@ -1107,10 +1119,12 @@ export function groundMarket(
         for (let i = 0; i < products.length; i++) {
           const amount = depot.flow.ordered[i]
           if (amount > 0) demand[i] = 1
-          total += amount * depot.bids[i]
+          if (!wasmGaps) total += amount * depot.bids[i]
         }
-        const cash = depot.eligible ? approvedRoom(w, depot.b) : 0
-        depot.share = total > cash ? cash / total : 1
+        if (!wasmGaps) {
+          const cash = depot.eligible ? approvedRoom(w, depot.b) : 0
+          depot.share = total > cash ? cash / total : 1
+        }
         if (depot.available || region.sites.length > 1)
           depot.processing = processingValue(depot.b)
       }
@@ -1541,8 +1555,10 @@ export function groundMarket(
         remaining[i] = order.left
         flow.unmet[i] = order.left
       }
-      reportGaps(region, i, incoming)
+      if (wasmGaps) wasmGaps.add(region, i, incoming)
+      else reportGaps(region, i, incoming)
     }
   }
+  wasmGaps?.flush()
   return remaining
 }

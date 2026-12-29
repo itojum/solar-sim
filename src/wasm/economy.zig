@@ -211,7 +211,7 @@ pub const Region = extern struct {
 pub const Pair = extern struct { key: f64, value: f64 };
 
 extern var __heap_base: u8;
-export fn productionBuffer() usize {
+pub export fn productionBuffer() usize {
     if (comptime @import("builtin").is_test) return 0;
     return std.mem.alignForward(usize, @intFromPtr(&__heap_base), 8);
 }

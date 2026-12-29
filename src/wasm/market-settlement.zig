@@ -88,17 +88,8 @@ pub fn settle(l: *Ledger, r: *const economy.Region, x: *const Inputs, split: *co
             if (i == 5 or i == 27 or i == 28) l.essential += units * r.price[i];
         }
         if (i == 20 and x.cycles == 0) l.nutrients = sold * r.price[i];
-        const p = &r.prices;
-        const anchor = if (r.costs.enabled[i] != 0) p.anchor[i] else 0.45 * p.base[i] + 0.55 * p.basis[i];
-        var target = quote(anchor, p.pressure[i], competition, p.base[i]);
-        const abroad = x.netback[i];
-        if (abroad > 0 and target > abroad and r.demand.target[i] - r.exports[i] < r.demand.target[i]) {
-            target = @max(quote(anchor, p.own_pressure[i], competition, p.base[i]), abroad);
-        }
-        // Replace, rather than compound, direct freight on carried stock.
         l.freight[i] = @max(0, r.freight[i]);
-        l.price[i] = smooth(r.ex_freight[i], target, p.shortage[i] > 0.15 or p.stock_ratio[i] < 0.15) + l.freight[i];
-        if (i == 26 and x.robot_bid >= 0 and left > 0) l.price[i] = @min(l.price[i], @max(r.unit_cost[i], x.robot_bid));
+        l.price[i] = closingPrice(r, i, competition, x.netback[i], x.robot_bid, left);
         if (!(l.price[i] > 0) or !std.math.isFinite(l.price[i])) return false;
     }
     if (!payFirms(l, r, &filled, tickets)) return false;
@@ -108,20 +99,29 @@ pub fn settle(l: *Ledger, r: *const economy.Region, x: *const Inputs, split: *co
     return true;
 }
 
-fn payFirms(l: *Ledger, r: *const economy.Region, filled: *const Column, tickets: []const Ticket) bool {
+pub const Renewal = extern struct { factory: f64, network: f64, routine: f64 };
+
+pub fn renewal(r: *const economy.Region, filled: *const Column) Renewal {
     var routine: f64 = 0;
     for ([_]usize{ 15, 16, 17, 22, 23, 24, 25, 27, 33 }, [_]f64{ 0.12, 0.05, 0.08, 0.14, 0.09, 0.19, 0.12, 0.06, 0.15 }) |i, weight| routine += weight * filled[i];
+    var network: f64 = 0;
+    for ([_]usize{ 21, 22, 24 }, [_]f64{ 1, 0.4, 0.6 }) |i, weight| network += filled[i] * r.demand.replacements[21] * r.price[21] * weight;
+    return .{ .factory = 0.35 * filled[25] + 0.65 * filled[26], .network = network, .routine = routine };
+}
+
+fn payFirms(l: *Ledger, r: *const economy.Region, filled: *const Column, tickets: []const Ticket) bool {
+    const bill = renewal(r, filled);
     l.private = 0;
     for (tickets) |t| {
         if (!(t.firm >= 0 and t.firm < 128 and @floor(t.firm) == t.firm and t.bid >= 0 and t.loan >= 0)) return false;
         const j: usize = @intFromFloat(t.firm);
         var cost: f64 = 0;
         if (t.kind == 0) {
-            cost = t.bid * (0.35 * filled[25] + 0.65 * filled[26]);
+            cost = t.bid * bill.factory;
         } else if (t.kind == 1) {
-            for ([_]usize{ 21, 22, 24 }, [_]f64{ 1, 0.4, 0.6 }) |i, weight| cost += filled[i] * r.demand.replacements[21] * r.price[21] * weight;
+            cost = bill.network;
         } else if (t.kind == 2) {
-            cost = t.bid * routine;
+            cost = t.bid * bill.routine;
         } else if (t.kind == 3) {
             cost = t.bid * filled[26] * r.price[26];
         } else return false;
@@ -189,4 +189,18 @@ test "replace freight, ration sales at the old price and limit treasury" {
     try std.testing.expectEqual(@as(f64, 0), l.treasury);
     try std.testing.expectEqual(@as(f64, 7), l.spent[0]);
     try std.testing.expectEqual(@as(f64, 0), l.savings[0]);
+}
+
+pub fn closingPrice(r: *const economy.Region, i: usize, competition: f64, netback: f64, robot_bid: f64, left: f64) f64 {
+    const p = &r.prices;
+    const anchor = if (r.costs.enabled[i] != 0) p.anchor[i] else 0.45 * p.base[i] + 0.55 * p.basis[i];
+    var target = quote(anchor, p.pressure[i], competition, p.base[i]);
+    const abroad = netback;
+    if (abroad > 0 and target > abroad and r.demand.target[i] - r.exports[i] < r.demand.target[i]) {
+        target = @max(quote(anchor, p.own_pressure[i], competition, p.base[i]), abroad);
+    }
+    // Replace, rather than compound, direct freight on carried stock.
+    var price = smooth(r.ex_freight[i], target, p.shortage[i] > 0.15 or p.stock_ratio[i] < 0.15) + @max(0, r.freight[i]);
+    if (i == 26 and robot_bid >= 0 and left > 0) price = @min(price, @max(r.unit_cost[i], robot_bid));
+    return price;
 }

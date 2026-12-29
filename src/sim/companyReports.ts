@@ -1,3 +1,5 @@
+import { engine } from '../wasm/engine'
+import { reportCompany } from './companyWasm'
 import { shareOf } from './plots'
 import type { Company } from './companies'
 import type { World } from './types'
@@ -27,7 +29,8 @@ export type Reports = {
 // Observe ownership before a withdrawal. This is an analytical allocation
 // of the shop's existing results and does not post a second cash transfer.
 export function captureResults(w: World, f: Company) {
-  if (f.reports?.day === w.day) return
+  const captured = f.reports?.day === w.day
+  if (captured && !engine?.world) return
   const report = (f.reports ??= {
     day: w.day,
     interest:
@@ -36,6 +39,7 @@ export function captureResults(w: World, f: Company) {
     specialtySales: 0,
     flows: [],
   })
+  if (engine?.world) return reportCompany(engine.world.run, w, f, report, captured)
   let sales = 0,
     operating = 0,
     taxes = 0,

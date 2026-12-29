@@ -1,3 +1,5 @@
+import { engine } from '../wasm/engine'
+import { settleBranches, finishCompany } from './companyWasm'
 import { divideCompany, headquartersLimit } from './companyDivision'
 import { closeTrust, observeEmployer, type Trust } from './companyTrust'
 import { shareProfit } from './companySharing'
@@ -13,7 +15,7 @@ import { surrender } from './sales'
 import { growCompanies, type MonthlySample, type Stake } from './companyGrowth'
 import { record, START_DAY } from './core'
 import { investable } from './investmentCash'
-import { refreshCapacity, splitLot } from './plots'
+import { refreshCapacity, splitLot, type Lot, type Workshop } from './plots'
 import { marketAccess } from './tradeAccess'
 import {
   availableCash,
@@ -181,22 +183,33 @@ export function spinOff(w: World, b: Base, name: string, units: 2 | 3 = 3) {
   w.nextCompany = (w.nextCompany ?? 0) + 1
   return f
 }
-function settle(w: World, f: Company, sales: number) {
-  const h = w.bases[f.home],
-    origin = h?.businesses?.[f.specialty]
-  const payable =
-    origin &&
-    h.status !== 'abandoned' &&
-    origin.state !== '閉鎖' &&
-    allowed(w, f, h)
-  const fee = Math.max(0, Math.min(f.cash, managementFee(f.capital, sales, f.reports?.workers)))
-  f.lastIncome = 0
-  if (payable) {
-    f.cash -= fee
-    postCash(origin, fee, cooperativeOwner(h.plots?.[f.specialty]))
-    f.fees += fee
-    f.lastIncome -= fee
-  }
+export function withdraw(
+  w: World,
+  f: Company,
+  i: number,
+  b: Base,
+  p: Workshop,
+  l: Lot,
+  proceeds: number,
+) {
+  const r = f.branches[i], x = b.businesses?.[r.name]
+  if (x) postCash(x, -proceeds, l)
+  const residual = releaseBranch(
+    w,
+    f.id,
+    r,
+    exitOperator(w, b, r.name, p, l, proceeds),
+  )
+  f.cash += residual
+  f.received += residual
+  inheritBranch(p, l)
+  surrender(b, p, f.id)
+  splitLot(p, f.id, '', l.units)
+  f.branches.splice(i, 1)
+  note(w, f, b, r.name + 'から撤退し組合へ返還')
+}
+
+function settleBranchesTS(w: World, f: Company) {
   for (let i = f.branches.length - 1; i >= 0; i--) {
     const r = f.branches[i],
       b = w.bases[r.base],
@@ -235,7 +248,7 @@ function settle(w: World, f: Company, sales: number) {
       r.remitted = Math.max(0, Math.min(net, payment))
       f.cash += net
       f.received += net
-      f.lastIncome += net
+      f.lastIncome! += net
     }
     if (
       r.defaulted ||
@@ -257,20 +270,7 @@ function settle(w: World, f: Company, sales: number) {
             Math.max(0, r.cost * 0.5 + (r.due ?? 0)),
           )
         : 0
-      if (x) postCash(x, -proceeds, l)
-      const residual = releaseBranch(
-        w,
-        f.id,
-        r,
-        exitOperator(w, b, r.name, p, l, proceeds),
-      )
-      f.cash += residual
-      f.received += residual
-      inheritBranch(p, l)
-      surrender(b, p, f.id)
-      splitLot(p, f.id, '', l.units)
-      f.branches.splice(i, 1)
-      note(w, f, b, r.name + 'から撤退し組合へ返還')
+      withdraw(w, f, i, b, p, l, proceeds)
     } else {
       // A solvent parent may restart a stopped line on the next profitable closing.
       if (
@@ -289,12 +289,35 @@ function settle(w: World, f: Company, sales: number) {
       refreshCapacity(p, x)
     }
   }
+}
+function settle(w: World, f: Company, sales: number, assessed?: number) {
+  const h = w.bases[f.home],
+    origin = h?.businesses?.[f.specialty]
+  const payable =
+    origin &&
+    h.status !== 'abandoned' &&
+    origin.state !== '閉鎖' &&
+    allowed(w, f, h)
+  const fee = assessed ?? Math.max(0, Math.min(f.cash, managementFee(f.capital, sales, f.reports?.workers)))
+  f.lastIncome = 0
+  if (payable) {
+    f.cash -= fee
+    postCash(origin, fee, cooperativeOwner(h.plots?.[f.specialty]))
+    f.fees += fee
+    f.lastIncome -= fee
+  }
+  if (engine?.world) settleBranches(engine.world.run, w, f)
+  else settleBranchesTS(w, f)
   if (!f.branches.length) liquidateOrbitalShares(w, f)
   else shareProfit(w, f, payable ? fee : 0)
+  const quarter = (w.day - START_DAY) % 90 === 0
+  const payout = engine?.world && (payable || quarter)
+    ? finishCompany(engine.world.run, f, quarter)
+    : undefined
   // Return excess cash to the founding cooperative, not to the treasury.
   // If the creditor disappears the liquidation balance stays on the book.
   if (payable) {
-    const amount = Math.max(
+    const amount = payout ?? Math.max(
       0,
       f.cash - (f.debt ?? 0) - (f.branches.length ? 2 * f.capital : 0),
     )
@@ -317,10 +340,10 @@ export function closeCompanies(w: World) {
     const f = w.companies[id]
     if (f.closed) continue
     valuesOf(w.seed, f)
-    captureResults(w, f)
+    const assessed = captureResults(w, f)
     const latest = f.reports?.flows.at(-1)
-    const fee = settle(w, f, latest?.[0] ?? 0)
-    if ((w.day - START_DAY) % 90 === 0) closeTrust(f)
+    const fee = settle(w, f, latest?.[0] ?? 0, assessed)
+    if (!engine?.world && (w.day - START_DAY) % 90 === 0) closeTrust(f)
     if (latest) {
       latest[7] = fee
       latest[2] -= fee

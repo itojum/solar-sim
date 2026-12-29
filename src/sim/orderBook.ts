@@ -22,6 +22,7 @@ const books = new WeakMap<World['bases'], OrderBook>()
 export class OrderBook {
   private readonly rows = new WeakMap<Port, PortOrders>()
   private generation = 0
+  private prepared = -1
 
   // Reuse only storage. Reset on each invocation, including same-day tests
   // and opening calibrations that can change prices without advancing time.
@@ -32,11 +33,18 @@ export class OrderBook {
     return book
   }
 
+  // Standalone ground clearings do not pass through commerce.prepare.
+  // Warm their rows in blocks too, without redoing the survey every month.
+  prepareGround(ports: Iterable<Port>) {
+    if (this.prepared !== this.generation) this.prepare(Array.from(ports))
+  }
+
   // Precompute the whole catalogue before the first booking. Keep mutable
   // holdings and the acquisition cost in the key for intra-day re-quotes.
   prepare(ports: Port[]) {
     const live = engine?.world
     if (!live) return
+    this.prepared = this.generation
     const data: number[] = []
     const block = Math.floor(4096 / (14 * products.length))
     for (let start = 0; start < ports.length; start += block) {

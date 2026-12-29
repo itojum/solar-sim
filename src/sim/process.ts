@@ -205,31 +205,38 @@ export function replacementDesk() {
     for (const { site, shop, weight } of sites)
       replacement(site, shop, cost * weight)
   }
-  function settle(b: Base, f?: Faction) {
+  function settle(
+    b: Base,
+    f?: Faction,
+    bill?: { factory: number; network: number; routine: number },
+  ) {
     const names = b.factories ?? []
     let paid = 0
     for (let j = 0; j < names.length; j++) {
       const x = b.businesses?.[names[j]]
       if (x && firms[j]) {
-        const value = firms[j] * (0.35 * delivered[25] + 0.65 * delivered[26])
+        const value =
+          firms[j] *
+          (bill?.factory ?? 0.35 * delivered[25] + 0.65 * delivered[26])
         paid += value
         renew(b, names[j], x, value)
       }
     }
     const net = b.businesses?.情報通信
     if (net && budget[21]) {
-      let value = 0
-      for (const i of [21, 22, 24])
-        value +=
-          delivered[i] *
-          budget[21] *
-          b.plant!.salePrice![21] *
-          (i === 21 ? 1 : i === 22 ? 0.4 : 0.6)
+      let value = bill?.network ?? 0
+      if (!bill)
+        for (const i of [21, 22, 24])
+          value +=
+            delivered[i] *
+            budget[21] *
+            b.plant!.salePrice![21] *
+            (i === 21 ? 1 : i === 22 ? 0.4 : 0.6)
       paid += value
       renew(b, '情報通信', net, value)
     }
-    let filled = 0
-    for (const [i, weight] of shares) filled += weight * delivered[i]
+    let filled = bill?.routine ?? 0
+    if (!bill) for (const [i, weight] of shares) filled += weight * delivered[i]
     for (let j = 0; j < buyers.length; j++) {
       const x = buyers[j],
         cost = bids[j] * filled
@@ -243,7 +250,10 @@ export function replacementDesk() {
       let loan = 0
       if (f && loans[j] > 0 && cost > 0) {
         const site = borrower(b, trades[j])
-        loan = Math.min(cost * loans[j], projectCredit(site, f, trades[j], false))
+        loan = Math.min(
+          cost * loans[j],
+          projectCredit(site, f, trades[j], false),
+        )
         if (loan > 0) borrowForProject(site, f, trades[j], loan, 16)
       }
       owners[j].reserves += loan - cost

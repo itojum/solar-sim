@@ -591,3 +591,52 @@ it('keeps jobs, inventory and cash through a division and a save round trip', ()
   expect(saved.companies[g.id].parentCompany).toBe(f.id)
   expect(saved.bases.b1.plots.製鋼所.lots[1].owner).toBe(g.id)
 })
+
+it('matches company books, branch loans and withdrawal through a Wasm closing', async ({ onTestFinished }) => {
+  const { testEngine } = await import('../test/wasm')
+  const { setEngine } = await import('../wasm/engine')
+  const { w, b, x } = fixture()
+  const f = spinOff(w, b, '製鋼所')!
+  w.day += 90
+  closePlots(w)
+  x.payroll = x.disbursed = 2
+  x.workers = 500_000
+  f.branches[0].finance = {
+    lender: b.ownerId, balance: 8, next: 1, held: 0.25, missed: 0,
+  }
+  b.plots!.建材工場 = structuredClone(b.plots!.製鋼所)
+  b.businesses!.建材工場 = structuredClone(x)
+  b.plots!.建材工場.lots.find(l => l.owner === f.id)!.result = -4
+  f.branches.push({ base: b.id, name: '建材工場', cost: 10, losses: 11, working: 1 })
+  const reference = structuredClone(w)
+  closeCompanies(reference)
+  const wasm = testEngine()
+  setEngine(wasm)
+  onTestFinished(() => setEngine(undefined))
+  closeCompanies(w)
+  expect(f.branches).toHaveLength(1)
+  expect(w.companies).toEqual(reference.companies)
+  expect(b.businesses).toEqual(reference.bases.b0.businesses)
+  expect(b.plots).toEqual(reference.bases.b0.plots)
+  expect(Array.from(wasm.world!.counts.slice(53, 57))).toEqual([1, 2, 1, 1])
+})
+
+it('compares peers across Wasm batches with one common mean', async ({ onTestFinished }) => {
+  const { testEngine } = await import('../test/wasm')
+  const { setEngine } = await import('../wasm/engine')
+  const { w, b } = fixture()
+  const f = spinOff(w, b, '製鋼所')!
+  const group = Array.from({ length: 86 }, (_, i) => {
+    const peer = structuredClone(f)
+    peer.samples = Array.from({ length: 12 }, () => [i / 100, 0.5, 1, 1])
+    return peer
+  })
+  const reference = structuredClone(group)
+  rateCompanies(reference)
+  const wasm = testEngine()
+  setEngine(wasm)
+  onTestFinished(() => setEngine(undefined))
+  rateCompanies(group)
+  expect(group).toEqual(reference)
+  expect(wasm.world!.counts[57]).toBe(4)
+})

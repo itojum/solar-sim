@@ -1,3 +1,5 @@
+import { engine } from '../wasm/engine'
+import { rateGroup, sampleCompany } from './companyWasm'
 import { valuesOf, reviewManagement } from './companyValues'
 import { refreshCapacity, shareOf } from './plots'
 import type { Service } from './services'
@@ -57,6 +59,16 @@ function sample(w: World, f: Company): MonthlySample {
     Math.max(0, Math.min(1, (f.cash - (f.debt ?? 0)) / f.capital)),
   ]
 }
+function peerReason(key: number, largest: number) {
+  return (
+    ['利益率', '賃金支払', '計画達成率', '資金余力'][key] +
+    (largest === 0
+      ? 'は同業並み'
+      : largest > 0
+        ? 'が同業以上'
+        : 'が同業未満')
+  )
+}
 export function rateCompanies(firms: Company[]) {
   const peers = new Map<string, Company[]>()
   for (const f of firms) {
@@ -69,6 +81,15 @@ export function rateCompanies(firms: Company[]) {
   }
   for (const group of peers.values()) {
     if (group.length < 3) continue
+    if (engine?.world) {
+      const results = rateGroup(engine.world.run, group)
+      for (let k = 0; k < group.length; k++) {
+        const { key, largest, score } = results[k]
+        group[k].reason = peerReason(key, largest)
+        group[k].score = score
+      }
+      continue
+    }
     // Preserve the chronological sums and peer order, including ties.
     const rows = new Float64Array(group.length * 4)
     const means = [0, 0, 0, 0]
@@ -92,13 +113,7 @@ export function rateCompanies(firms: Company[]) {
           key = i
         }
       }
-      f.reason =
-        ['利益率', '賃金支払', '計画達成率', '資金余力'][key] +
-        (largest === 0
-          ? 'は同業並み'
-          : largest > 0
-            ? 'が同業以上'
-            : 'が同業未満')
+      f.reason = peerReason(key, largest)
       f.score = Math.max(0, Math.min(100, Math.round(50 + sum * 25)))
     }
   }
@@ -314,7 +329,8 @@ function reinvest(w: World, f: Company, live: Company[], sites: Opportunity[]) {
 export function growCompanies(w: World, live: Company[]) {
   for (const f of live) {
     const rows = (f.samples ??= [])
-    rows.push(sample(w, f))
+    const result = engine?.world && sampleCompany(engine.world.run, w, f)
+    rows.push(result?.sample ?? sample(w, f))
     if (rows.length > 12) rows.shift()
     const s = f.stake
     if (!s) continue
@@ -324,7 +340,7 @@ export function growCompanies(w: World, live: Company[]) {
       continue
     }
     if (!allowed(w, owner, w.bases[f.home])) continue
-    const dividend = Math.max(
+    const dividend = result?.dividend ?? Math.max(
       0,
       Math.min(
         f.cash - (f.debt ?? 0) - f.capital * 0.25,

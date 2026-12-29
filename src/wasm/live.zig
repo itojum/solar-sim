@@ -1,3 +1,6 @@
+const labor = @import("labor.zig");
+const ground = @import("ground.zig");
+const companies = @import("companies.zig");
 const bonds = @import("bonds.zig");
 const demography = @import("demography.zig");
 const budget = @import("budget.zig");
@@ -13,6 +16,7 @@ const fleet = @import("fleet.zig");
 const research = @import("research.zig");
 comptime {
     _ = @import("economy.zig");
+    _ = @import("clearing.zig");
     _ = @import("utilities.zig");
     _ = @import("journal.zig");
 }
@@ -118,6 +122,16 @@ export fn runRule(kind: u32, n: usize) usize {
         40 => if (n <= input.len) bonds.bids(input[0..n], &output) else 0,
         41 => if (n <= input.len) bonds.clear(input[0..n], &output) else 0,
         42 => apply(rules.Purchase, rules.reserve, n),
+        53 => if (n <= input.len) companies.report(input[0..n], &output) else 0,
+        54 => if (n <= input.len) companies.settle(input[0..n], &output) else 0,
+        55 => apply(companies.Closing, companies.finish, n),
+        56 => if (n <= input.len) companies.sample(input[0..n], &output) else 0,
+        57 => if (n <= input.len) companies.rate(input[0..n], &output) else 0,
+        48 => if (n <= input.len) ground.open(input[0..n], &output) else 0,
+        49 => if (n <= input.len) ground.budget(input[0..n], &output) else 0,
+        50 => if (n <= input.len) ground.gaps(input[0..n], &output) else 0,
+        43 => if (n <= input.len) labor.recruit(input[0..n], &output) else 0,
+        44 => if (n <= input.len) labor.renew(input[0..n], &output) else 0,
         else => 0,
     };
 }

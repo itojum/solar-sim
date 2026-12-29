@@ -1,6 +1,6 @@
 import { it, expect } from 'vitest'
 import { createWorld, coldWorld } from './index'
-import { recruit, reconcileWorkforce, laborSnapshot, workforce } from './labor'
+import { recruit, renewShifts, reconcileWorkforce, laborSnapshot, workforce } from './labor'
 import { livingStandard } from './living'
 import { closeBudget } from './budget'
 import { initializeAccounts } from './accounts'
@@ -130,4 +130,68 @@ it('shares local automation gains more strongly when workers can switch jobs', (
   expect(gain(0, 0)).toBeGreaterThan(gain(0.02, 0.15))
   expect(gain(0.02, 0.15)).toBeCloseTo(gain(0.02, 0))
   expect(gain(0, 0.15)).toBeCloseTo(gain(0, 0.6))
+})
+
+it('clears each Zig job market in one pass and preserves contracts between reviews', async ({
+  onTestFinished,
+}) => {
+  const { testEngine } = await import('../test/wasm')
+  const { setEngine } = await import('../wasm/engine')
+  const e = testEngine()
+  onTestFinished(() => setEngine(undefined))
+  for (const kind of ['city', 'colony'] as const) {
+    setEngine(undefined)
+    const ref = coldWorld(2026).bases.b0
+    ref.kind = kind
+    if (kind === 'colony') {
+      ref.population = 2000
+      ref.industry = 5
+    }
+    const actual = structuredClone(ref)
+    for (const step of [recruit, recruit, renewShifts, recruit, renewShifts]) {
+      for (const b of [ref, actual]) {
+        setEngine(b === ref ? undefined : e)
+        const water = b.businesses?.浄水施設
+        if (water?.wage) {
+          water.wage *= 2
+          water.arrears = water.payroll
+          water.delinquent = 3
+        }
+        step(b, 1)
+      }
+      expect(actual.labor).toEqual(ref.labor)
+      expect(actual.businesses).toEqual(ref.businesses)
+      expect(actual.plots).toEqual(ref.plots)
+    }
+  }
+  expect(e.world!.counts[43]).toBe(6)
+  expect(e.world!.counts[44]).toBe(4)
+})
+
+it('carries employment and pay across Zig shift batches', async ({
+  onTestFinished,
+}) => {
+  const { testEngine } = await import('../test/wasm')
+  const { setEngine } = await import('../wasm/engine')
+  const ref = coldWorld(2026).bases.b0
+  recruit(ref, 1)
+  const job = ref.businesses!.浄水施設
+  for (let i = 0; i < 420; i++)
+    ref.businesses!['job' + i] = {
+      ...job,
+      workers: 100,
+      wage: 0.13 + i / 1000,
+      arrears: 20,
+      payroll: 20,
+      delinquent: 3,
+    }
+  const actual = structuredClone(ref)
+  renewShifts(ref, 1)
+  const e = testEngine()
+  onTestFinished(() => setEngine(undefined))
+  setEngine(e)
+  renewShifts(actual, 1)
+  expect(e.world!.counts[44]).toBe(2)
+  expect(actual.labor).toEqual(ref.labor)
+  expect(actual.businesses).toEqual(ref.businesses)
 })

@@ -91,7 +91,18 @@ const parameters = [
   'dockCount',
 ] as const
 
-function region(buffer: ArrayBuffer, position: number) {
+const closingFields = [
+  'publicBid',
+  'retail',
+  'domestic',
+  'netback',
+  'filled',
+  'next',
+] as const
+// Scalar order follows Market in clearing.zig. The first seven are input only.
+const closingValues = 23
+
+function region(buffer: ArrayBuffer, position: number, live: boolean) {
   function columns<T extends string>(fields: readonly T[]) {
     const values = {} as Record<T, Float64Array>
     for (const key of fields) {
@@ -105,7 +116,16 @@ function region(buffer: ArrayBuffer, position: number) {
   const prices = columns(priceFields)
   const production = columns(productionFields)
   const params = new Float64Array(buffer, position, parameters.length)
+  position += params.byteLength
+  const clearing = live
+    ? {
+        ...columns(closingFields),
+        values: new Float64Array(buffer, position, closingValues),
+        result: new Float64Array(buffer, position + 7 * 8, closingValues - 7),
+      }
+    : undefined
   return {
+    clearing,
     demand,
     costs,
     prices,
@@ -124,9 +144,12 @@ export type Region = ReturnType<typeof region>
 function monthlyProduction(
   memory: WebAssembly.Memory,
   api: WebAssembly.Exports,
+  live: boolean,
   resident?: ResidentLedger,
 ) {
-  const { productionBuffer, regionSize, closeMonth } = api
+  const { productionBuffer } = api
+  const regionSize = live ? api.marketSize : api.regionSize
+  const closeMonth = live ? api.closeMarkets : api.closeMonth
   if (
     typeof productionBuffer !== 'function' ||
     typeof regionSize !== 'function' ||
@@ -143,7 +166,8 @@ function monthlyProduction(
         priceFields.length +
         productionFields.length) *
         capacity +
-        parameters.length)
+        parameters.length +
+        (live ? closingFields.length * capacity + closingValues : 0))
   )
     throw new Error('月次生産の列定義が一致しません')
   const blocks: Region[] = []
@@ -190,7 +214,7 @@ function monthlyProduction(
     area(i: number) {
       if (!Number.isInteger(i) || i < 0 || i >= count)
         throw new RangeError('生産地域の添字が不正です')
-      return (blocks[i] ??= region(buffer, start + i * stride))
+      return (blocks[i] ??= region(buffer, start + i * stride, live))
     },
     get cursor() {
       return cursor
@@ -226,7 +250,7 @@ export function createEngine(
     throw new Error('Wasmの作業領域がありません')
   return {
     world: live ? liveWorld(memory, api) : undefined,
-    production: monthlyProduction(memory, api, resident),
+    production: monthlyProduction(memory, api, live && !resident, resident),
     memory,
     resident,
   }

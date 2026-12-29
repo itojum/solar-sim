@@ -1190,6 +1190,15 @@ export function manufacture(
     const block = monthly.area(batchIndex ?? 0)
     prepareDemand(block.demand, b, p, lines, batch.desk)
     const opening = prepareProduction(monthly, block, batch, b, f, p, district, priorGlass, batchIndex)
+    const market = block.clearing
+    if (market) {
+      market.values.set([
+        1, rivals, p.robotBid ?? -1, customers, targetGoods, b.unmanned ? 1 : 0,
+        b.cycles ? 1 : 0, b.cycles?.oxygenReserve ?? 0, b.cycles?.oxygenReturned ?? 0,
+        b.industry ?? Math.max(0.02, b.population / 1000), h?.basics ?? 0,
+        p.warrant?.civil ?? -1, p.warrant?.delivered ?? -1,
+      ])
+    }
     const prepared = {
       opening,
       monthly,
@@ -1511,8 +1520,15 @@ function prepareProduction(
 ) {
   const c = block.production
   const sites = district?.sites ?? [b]
-  book.publicBid.set(publicBid)
-  book.retailOrders.set(retailOrders)
+  const market = block.clearing
+  if (market) {
+    market.publicBid.set(publicBid)
+    market.retail.set(retailOrders)
+    market.domestic.set(domestic)
+  } else {
+    book.publicBid.set(publicBid)
+    book.retailOrders.set(retailOrders)
+  }
   c.orders.set(orders)
   // Dock requirements are a floor on the forecast target. Hold opening
   // deliveries before computing spoilage, as in the standalone path.
@@ -1556,6 +1572,8 @@ function prepareProduction(
     saved.gear = line.gear
     saved.shop = line.shop
     block.prices.base[i] = products[i].price * index
+    if (market) market.netback[i] = p.netback?.[i] ?? 0
+    c.exFreight[i] = p.price[i] - (p.freight?.[i] ?? 0)
     c.exports[i] = exportStore(b, i)
     c.decay[i] = products[i].spoilage * storage
     if (enabled[i]) {
@@ -1565,7 +1583,6 @@ function prepareProduction(
         ? 1
         : 0.93 + 0.15 * productivity(gear?.levels ?? localTech(b, f), i)
       c.location[i] = location
-      c.exFreight[i] = p.price[i] - (p.freight?.[i] ?? 0)
       c.throughputBase[i] = district
         ? district.capacity[i] * normal[i]
         : capacity * normal[i] * tech * location
@@ -1679,6 +1696,41 @@ export function finishProduction(prepared: Prepared) {
     for (const [id, units] of products[5].recipe)
       lots.push(5, id, units * emergency)
     p.made[5] = c.made[5] + emergency
+  }
+  const market = block.clearing
+  if (market) {
+    const [
+      reserve, , , household, civil, defense, essential, total, durable,
+      nutrient, oxygen, coverage, welfare, factory, network, routine,
+    ] = market.result
+    if (c.purchased[20] > 0) lots.push(3, 20, c.purchased[20])
+    if (b.cycles) {
+      b.cycles.fertilizer = nutrient
+      if (!b.unmanned) {
+        b.cycles.oxygenReserve = reserve
+        b.cycles.oxygenUsed = oxygen
+        b.cycles.oxygenCoverage = coverage
+      }
+    } else p.nutrientBill = nutrient
+    if (p.warrant) {
+      if (civil >= 0) p.warrant.civil = civil
+      if (defense >= 0) p.warrant.delivered = defense
+    }
+    p.publicOrders = total
+    p.household = household
+    p.essentialPaid = essential
+    if (b.households && durable >= 0) b.households.durableBought = durable
+    const prices = (p.salePrice ??= numericRow(40))
+    for (let i = 5; i < 40; i++) {
+      prices[i] = c.price[i]
+      const unit = p.stockFreight?.[i] ?? 0
+      if (unit || p.freight) (p.freight ??= numericRow(products.length))[i] = unit
+      p.price[i] = market.next[i]
+    }
+    batch.desk.delivered.set(market.filled)
+    batch.desk.settle(b, f, { factory, network, routine })
+    p.welfare = welfare
+    return
   }
   settleProducts(
     b,
