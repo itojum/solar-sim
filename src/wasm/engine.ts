@@ -250,7 +250,7 @@ export function createEngine(
   const memory = api.memory
   if (!(memory instanceof WebAssembly.Memory))
     throw new Error('Wasmの作業領域がありません')
-  const world = live ? liveWorld(memory, api) : undefined
+  const world = live ? liveWorld(memory, api, resident?.clear) : undefined
   return {
     world,
     production: monthlyProduction(memory, api, world, resident),

@@ -22,6 +22,7 @@ type LiveExports = UtilityAPI &
 export function liveWorld(
   memory: WebAssembly.Memory,
   exports: WebAssembly.Exports,
+  beforeGrow?: () => void,
 ) {
   const api = exports as unknown as LiveExports
   if (navigation.length > api.navigationLimit())
@@ -55,8 +56,10 @@ export function liveWorld(
     const end = offset + 8 * words
     if (!Number.isSafeInteger(words) || words < 0 || end >= 2 ** 32)
       throw new RangeError('月次台帳がwasm32の上限を超えました')
-    if (end > memory.buffer.byteLength)
+    if (end > memory.buffer.byteLength) {
+      beforeGrow?.()
       memory.grow(Math.ceil((end - memory.buffer.byteLength) / 65536))
+    }
     if (kind === 56) portfolioBytes = Math.max(portfolioBytes, 8 * words)
     const data = new Float64Array(memory.buffer, offset, words)
     write(data)
