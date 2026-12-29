@@ -1,3 +1,4 @@
+import { valuesOf, type CompanyValues, type Management } from './companyValues'
 import { exitOperator } from './operatorCredit'
 import { remitBranch, releaseBranch, type FacilityLoan } from './branchFinance'
 import { succeed } from './succession'
@@ -31,6 +32,8 @@ export type BranchRight = {
   due?: number
 }
 export type Company = {
+  values?: CompanyValues
+  management?: Management
   successor?: string
   identity?: Identity
   reports?: Reports
@@ -163,6 +166,7 @@ export function spinOff(w: World, b: Base, name: string, units: 2 | 3 = 3) {
     history: [],
     founded: w.day,
   }
+  valuesOf(w.seed, f)
   registerIdentity(w, f)
   if (!buyPlots(w, f, b, name, units)) return
   postCash(x, -capital, cooperativeOwner(p))
@@ -300,6 +304,7 @@ export function closeCompanies(w: World) {
   for (const id in w.companies) {
     const f = w.companies[id]
     if (f.closed) continue
+    valuesOf(w.seed, f)
     captureResults(w, f)
     const latest = f.reports?.flows.at(-1)
     const fee = settle(w, f, latest?.[0] ?? 0)

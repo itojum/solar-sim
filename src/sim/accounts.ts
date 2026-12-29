@@ -1,3 +1,4 @@
+import { reviewModes } from './operatorMode'
 import { numericRow } from './numericRows'
 import { closeOrbitOrders } from './orbitalOperator'
 import { beginContracts } from './contractWork'
@@ -592,6 +593,11 @@ function produce(w: World, cycle: number, rehearsal: boolean) {
     p.rations = counter.rations ?? 0
     counter.rations = 0
     b.incomeRate = w.factions[b.ownerId].budget?.nextIncomeRate ?? incomeRate
+    for (const name of b.factories ?? []) {
+      const shop = b.plots?.[name]
+      if (shop && shop.item >= 15 && (shop.lots.length > 1 || shop.lots[0]?.method))
+        reviewModes(w, b, shop)
+    }
     active.push(b)
   }
   for (const sites of areas) {

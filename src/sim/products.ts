@@ -1,3 +1,4 @@
+import { modeCapacity, powerRatio, adjustPower } from './operatorMode'
 import { clearRow, numericRow } from './numericRows'
 import type { District } from './regionalProduction'
 import { minimumStock } from './regionalProduction'
@@ -458,7 +459,7 @@ function operatingRestriction(
         ? 0
         : Math.min(1, Math.max(0, shop.rate)) *
           efficiency *
-          (b.plots?.[name]?.active ?? 1)
+          modeCapacity(b.plots?.[name])
 }
 
 export function siteRestriction(
@@ -634,10 +635,10 @@ function digRecipe(b: Base, i: number) {
 export function processRecipe(b: Base, i: number) {
   if (i < 15) return digRecipe(b, i)
   const level = methodAutomation(b, factoryFor(i)!, 1)
-  if (i === 24 && b.plant?.glassBoards) return glassRecipes[level]
-  return i === material
+  const recipe = i === 24 && b.plant?.glassBoards ? glassRecipes[level] : i === material
     ? buildRecipes[b.buildMethod ?? 0][level].recipe
     : generations[level][i].recipe
+  return adjustPower(recipe, powerRatio(b.plots?.[factoryFor(i)!]))
 }
 // Finance only what the port could actually process with today's stores.
 // This is a quote, not a reservation. The production auction still rations inputs.
@@ -742,6 +743,7 @@ function productivity(t: Faction['tech'], i: number) {
 // the recipe contributes throughput. The largest contributor supplies the
 // representative recipe and unit cost for the shared order.
 export function regionalCapacity(d: District, f: Faction) {
+  d.powerRatio.fill(0)
   const installed = d.installed.fill(0)
   const largest = d.largest.fill(0)
   const { market, sites, capacity, output } = d
@@ -762,6 +764,7 @@ export function regionalCapacity(d: District, f: Faction) {
         if (!(n > 0)) continue
         output[j][i] = n
         capacity[i] += n
+        if (i >= 15) d.powerRatio[i] += n * powerRatio(b.plots?.[name])
         d.rates[i] += effective
         installed[i] += lines
         if (n > largest[i]) {
@@ -775,6 +778,7 @@ export function regionalCapacity(d: District, f: Faction) {
   }
   for (let i = 5; i < 40; i++) {
     if (!capacity[i]) continue
+    if (i >= 15) d.powerRatio[i] /= capacity[i]
     d.rates[i] /= installed[i]
     if (i < 15) normalizeOre(d, i)
     else for (const share of output) share[i] /= capacity[i]
@@ -935,6 +939,8 @@ function forecast(
           : i === material
             ? buildRecipes[b.buildMethod ?? 0][level].recipe
             : generations[level][i].recipe
+      const ratio = district ? district.powerRatio[i] || 1 : powerRatio(b.plots?.[name])
+      line.recipe = adjustPower(line.recipe, ratio)
     }
     if (i === 26) demand *= 0.85
 

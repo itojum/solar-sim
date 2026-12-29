@@ -1,3 +1,4 @@
+import { workingWeight } from './operatorMode'
 import { newLot, cooperative } from './plotRecords'
 export { cooperative } from './plotRecords'
 import { trackEntry } from './entry'
@@ -10,6 +11,7 @@ export type Lot = {
   operating?: { lender: string; balance: number; missed: number }
   // Subset of the workshop's equipment, never extra physical stock.
   equipment?: { lines: number; value: number }
+  method?: '標準' | '省電力'
   weight?: number
   employer?: import('./servicePlots').Employer
   owner: string
@@ -76,9 +78,6 @@ export function shareOf(p: Workshop, l: Lot) {
 }
 // Labor efficiency already reduced total output. Attribute the remaining
 // output to staffed lines without reducing installed capacity a second time.
-function workingWeight(l: Lot) {
-  return l.stopped ? 0 : (l.weight ?? l.units) * (1 - (l.employer?.strike ?? 0))
-}
 export function productionShare(p: Workshop, l: Lot) {
   if (p.item < 0 || p.lots.length < 2) return shareOf(p, l)
   let total = 0

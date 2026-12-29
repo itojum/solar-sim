@@ -1,3 +1,4 @@
+import { valuesOf, reviewManagement } from './companyValues'
 import { refreshCapacity, shareOf } from './plots'
 import type { Service } from './services'
 import {
@@ -146,7 +147,10 @@ export function linkedIndustry(item: number, other: number) {
 type Opportunity = { b: Base; name: string; item: number }
 function reinvest(w: World, f: Company, live: Company[], sites: Opportunity[]) {
   const budget = companyBudget(f)
-  const limit = budget + companyCredit(w, f)
+  const v = valuesOf(w.seed, f)
+  const horizon = 96 + 0.48 * v.horizon
+  const relatedWeight = 0.55 + 0.004 * v.diversity
+  const limit = budget + companyCredit(w, f) * (1 - v.caution / 100)
   if (!(limit > 0)) return
   let best = 0,
     execute: (() => void) | undefined
@@ -218,20 +222,21 @@ function reinvest(w: World, f: Company, live: Company[], sites: Opportunity[]) {
       if (!(
         cost > 0 &&
         units > 0 &&
-        gain * 120 >= cost &&
+        gain * horizon >= cost &&
         b.plant.stock[material] >= units
       ))
         continue
       const borrowed = Math.max(0, cost - budget)
       if (
         borrowed > 0 &&
-        (borrowed > 0.45 * cost || borrowed > equipmentCredit(w, f, r))
+        (borrowed > (0.45 - 0.003 * v.caution) * cost || borrowed > equipmentCredit(w, f, r))
       )
         continue
       const yieldRate =
         ((gain - (borrowed * (w.factions[b.ownerId].bank?.rate ?? 0)) / 12) /
           cost) *
-        (related ? 0.75 : 1)
+        (1.2 - 0.004 * v.expansion) *
+        (related ? relatedWeight : 1)
       if (yieldRate > best) {
         best = yieldRate
         execute = () => {
@@ -261,15 +266,16 @@ function reinvest(w: World, f: Company, live: Company[], sites: Opportunity[]) {
       const cost = p.book * 0.1
       const yieldRate =
         ((0.05 * x.profit) / cost) *
+        (0.8 + 0.004 * v.expansion) *
         (b.ownerId === f.country ? 1 : 0.8) *
         (b.bodyId === w.bases[f.home].bodyId ? 1 : 0.65) *
         (1 / (1 + 0.05 * f.branches.length)) *
-        (related ? 0.75 : 1)
+        (related ? relatedWeight : 1)
       if (
         cost > 0 &&
         cost <= available &&
         yieldRate > best &&
-        yieldRate * 120 > 1
+        yieldRate * horizon > 1
       ) {
         best = yieldRate
         execute = () => {
@@ -332,6 +338,7 @@ export function growCompanies(w: World, live: Company[]) {
   }
   rateCompanies(live)
   if ((w.day - START_DAY) % 360 === 0) {
+    for (const f of live) reviewManagement(w.seed, w.day, f)
     const candidates = new Map<string, Opportunity[]>()
     const pool: Opportunity[] = []
     for (const b of Object.values(w.bases)) {
