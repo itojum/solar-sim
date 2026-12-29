@@ -1,5 +1,6 @@
 // Node-only recorder. Capture the actual stage-2 order book before each close.
 import { START_DAY, createWorld, intervene, step } from '../sim'
+import { observeArrivals } from './arrival-tape'
 import { observe, probe } from './market-observe'
 import { productionAreas } from '../sim/baseIndex'
 import { domestic, capital, normal, products } from '../sim/products'
@@ -169,6 +170,7 @@ export function record(
     0,
     0,
   ]
+  const arrivals = observeArrivals(w, b)
   const market = observe(b, w)
   const engine = createEngine(bytes)
   const monthly = engine.production
@@ -198,7 +200,8 @@ export function record(
       area.dockStart + 4,
       tail.byteOffset + tail.byteLength,
     )
-    before = difference([...area.production.stock], current)
+    const opening = [...area.production.stock]
+    before = difference(opening, current)
     const drivers = orderInput(w, b, last)
     run()
     const p = area.production
@@ -222,9 +225,10 @@ export function record(
       current[j] -= sold[j]
       amount += sold[j] * p.price[j]
     }
+    arrivals.close(opening, current)
     revenue += amount
   }
-  Object.assign(probe, market.hooks)
+  Object.assign(probe, market.hooks, arrivals.hooks)
   setEngine(engine)
   try {
     const days = []
@@ -236,6 +240,7 @@ export function record(
         const p = b.plant!
         last = [p.target[27], p.target[28], p.made[27], p.made[28]]
       }
+      arrivals.start(current)
       step(w)
       if (!b.plant || b.status === 'abandoned')
         throw Error('対象市場が廃止されました')
@@ -269,6 +274,7 @@ export function record(
           Number(accident),
           discovery ? b.reserves.food : -1,
         ],
+        arrivals: arrivals.end(end),
         settlement: closing ? market.finish() : undefined,
         frame: frame as Frame | undefined,
         expected: [

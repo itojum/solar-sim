@@ -1,8 +1,10 @@
+const decisions = @import("world-decisions.zig");
 // Offline single-market replay. No imports from the browser or host clock.
 const std = @import("std");
 const economy = @import("economy.zig");
 const orders = @import("market-orders.zig");
 const settlement = @import("market-settlement.zig");
+const trade = @import("market-arrivals.zig");
 const Column = [40]f64;
 const State = extern struct {
     stock: Column,
@@ -105,7 +107,7 @@ export fn invoices() *[tickets.len]settlement.Ticket {
 export fn advanceSettled(n: usize, count: usize, bills: usize) i32 {
     if (bills > tickets.len) return -1;
     var next = balances;
-    const result = progress(n, count, true, &next, tickets[0..bills]);
+    const result = progress(n, count, true, &next, tickets[0..bills], null);
     if (result > 0 and result & 256 != 0) balances = next;
     return result;
 }
@@ -143,15 +145,29 @@ fn close(s: *State, count: usize, generate: bool, ledger: ?*settlement.Ledger, b
 // days committed in the low byte, plus flags for close (256) and command
 // (512). A negative return rejects the batch without publishing partial days.
 export fn advance(n: usize, count: usize) i32 {
-    return progress(n, count, false, null, &.{});
+    return progress(n, count, false, null, &.{}, null);
 }
 export fn advanceOrders(n: usize, count: usize) i32 {
-    return progress(n, count, true, null, &.{});
+    return progress(n, count, true, null, &.{}, null);
 }
-fn progress(n: usize, count: usize, generate: bool, ledger: ?*settlement.Ledger, bills: []const settlement.Ticket) i32 {
+export fn advanceTrade(n: usize, count: usize, bills: usize, loads: usize, size: usize, outputs: usize) i32 {
+    if (bills > tickets.len or loads > trade.capacity) return -1;
+    var banks = trade.book.banks;
+    if ((decisions.replay(size, &banks) orelse return -1) != outputs) return -1;
+    var next = balances;
+    var batch = trade.Batch{ .count = loads };
+    const result = progress(n, count, true, &next, tickets[0..bills], &batch);
+    if (result > 0) trade.book.banks = banks;
+    if (result < 0) batch.rollback() else if (result & 256 != 0) {
+        balances = next;
+    }
+    return result;
+}
+fn progress(n: usize, count: usize, generate: bool, ledger: ?*settlement.Ledger, bills: []const settlement.Ticket, batch: ?*trade.Batch) i32 {
     if (n == 0 or n > days.len or count > pairs.len or !valid(state.slot) or state.slot >= 30 or @floor(state.slot) != state.slot) return -1;
     var next = state;
     for (days[0..n], 0..) |*day, i| {
+        if (batch) |t| if (!t.apply(2 * i, &next.stock)) return -1;
         if (!transfer(&next, &day.before)) return -1;
         next.elapsed += 1;
         next.slot += 1;
@@ -159,6 +175,7 @@ fn progress(n: usize, count: usize, generate: bool, ledger: ?*settlement.Ledger,
             if (!close(&next, count, generate, ledger, bills)) return -1;
             next.slot = 0;
         }
+        if (batch) |t| if (!t.apply(2 * i + 1, &next.stock)) return -1;
         if (!transfer(&next, &day.after)) return -1;
         if (day.accident == 1) {
             for (next.stock[0..5]) |*stock| stock.* *= 0.44;
@@ -172,6 +189,7 @@ fn progress(n: usize, count: usize, generate: bool, ledger: ?*settlement.Ledger,
         if (!std.math.isFinite(day.rng) or @floor(day.rng) != day.rng) return -1;
         next.rng = day.rng;
         if (next.slot == 0 or day.accident == 1 or day.discovery >= 0 or i + 1 == n) {
+            if (batch) |t| if (t.cursor != t.count) return -1;
             state = next;
             var result: i32 = @intCast(i + 1);
             if (next.slot == 0) result |= 256;
