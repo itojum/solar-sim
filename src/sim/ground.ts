@@ -456,6 +456,26 @@ class QuoteBook {
   }
 }
 
+// Keep the callback and its captured arguments off the hot path for
+// ordinary offers. Only a live retry needs a new one-row Wasm ledger.
+function retryQuote(
+  supply: Supply,
+  order: Request,
+  freight: number,
+  grade: number,
+  yieldRatio: number,
+  duty: number,
+  terms: Agreement | undefined,
+  days: number,
+) {
+  return wasm!.world!.ledger(238, 1 + candidateWidth, (rows) => {
+    rows.set([
+      0, supply.ask, order.bid, freight, grade, yieldRatio, duty, supply.preference,
+      terms && !terms.reprice ? terms.unitPrice : -1, 1, days, 0,
+    ])
+  })
+}
+
 function quote(
   w: World,
   supply: Supply,
@@ -501,12 +521,7 @@ function quote(
   let price: number, unit: number, landed: number, assessed: number, net: number
   if (wasm?.world) {
     // A second attempt at ordinary handling depends on the first sale.
-    const values = wasm.world.ledger(238, 1 + candidateWidth, (rows) => {
-      rows.set([
-        0, ask, order.bid, freight, grade, yieldRatio, duty, supply.preference,
-        terms && !terms.reprice ? terms.unitPrice : -1, 1, days, 0,
-      ])
-    })
+    const values = retryQuote(supply, order, freight, grade, yieldRatio, duty, terms, days)
     if (!values[0]) return
     price = values[2]
     unit = values[3]

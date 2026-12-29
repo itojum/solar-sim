@@ -4,7 +4,7 @@ import { engine } from '../wasm/engine'
 import { closePerformance } from './performanceWasm'
 import { rateGroup } from './companyWasm'
 import { valuesOf, reviewManagement } from './companyValues'
-import { refreshCapacity, shareOf, type Workshop } from './plots'
+import { refreshCapacity, shareOf, type Lot, type Workshop } from './plots'
 import type { Service } from './services'
 import {
   companyCredit,
@@ -14,7 +14,7 @@ import {
 } from './credit'
 import { companyBudget, branchLimit } from './companyCapital'
 import { START_DAY } from './core'
-import { allowed, buyPlots, note, type Company } from './companies'
+import { allowed, buyPlots, note, type BranchRight, type Company } from './companies'
 import { products } from './products'
 import { factoryItems } from './factories'
 import { takeMaterial } from './building'
@@ -243,6 +243,22 @@ function industryIndex(live: Company[]) {
   return { suppliers, customers }
 }
 
+// Compare sites without capturing each lot and branch in a callback.
+// Execute only the winner, after supplier stakes have competed as well.
+type Investment =
+  | { kind: 'stake'; target: Company; price: number }
+  | { kind: 'entry'; site: Opportunity; cost: number }
+  | {
+      kind: 'extension'
+      site: Opportunity
+      lot: Lot
+      branch: BranchRight
+      units: number
+      cost: number
+      borrowed: number
+      service: boolean
+    }
+
 function reinvest(w: World, f: Company, suppliers: Company[], sites: Opportunity[]) {
   const budget = companyBudget(f)
   const v = valuesOf(w.seed, f)
@@ -250,17 +266,31 @@ function reinvest(w: World, f: Company, suppliers: Company[], sites: Opportunity
   const relatedWeight = 0.55 + 0.004 * v.diversity
   const limit = budget + companyCredit(w, f) * (1 - v.caution / 100)
   if (!(limit > 0)) return
-  let best = 0,
-    execute: (() => void) | undefined
+  let best = 0
+  let winner: Investment | undefined
   const canEnter = f.branches.length < branchLimit(f)
-  for (const { b, name, item, shop: x, plot: p } of sites) {
+  for (const site of sites) {
+    const { b, name, item, shop: x, plot: p } = site
     const related = name !== f.specialty
     const available = related ? budget : limit
     if (!b.plant || !allowed(w, f, b)) continue
     if (related && item === material && !(b.plant.stock[item] < b.plant.target[item])) continue
-    const lot = p.lots.find((l) => l.owner === f.id)
+    let lot: Lot | undefined
+    let free: Lot | undefined
+    for (const l of p.lots) {
+      if (l.owner === f.id) {
+        lot = l
+        break
+      }
+      if (!free && !l.owner && !l.operating) free = l
+    }
     if (lot) {
-      const r = f.branches.find((t) => t.base === b.id && t.name === name)
+      let r: BranchRight | undefined
+      for (const t of f.branches)
+        if (t.base === b.id && t.name === name) {
+          r = t
+          break
+        }
       if (
         !r ||
         r.losses ||
@@ -315,30 +345,11 @@ function reinvest(w: World, f: Company, suppliers: Company[], sites: Opportunity
         (related ? relatedWeight : 1)
       if (yieldRate > best) {
         best = yieldRate
-        execute = () => {
-          if (!(b.plant!.stock[material] >= units)) return
-          if (borrowed && !drawEquipment(w, f, r, borrowed)) return
-          takeMaterial(b, units)
-          f.cash -= cost - borrowed
-          f.invested += cost - borrowed
-          install(b, x, cost, extension, service)
-          const equipment = (lot.equipment ??= { lines: 0, value: 0 })
-          equipment.lines += extension
-          equipment.value += cost
-          refreshCapacity(p, x)
-          f.extensions = (f.extensions ?? 0) + 1
-          note(
-            w,
-            f,
-            b,
-            name + (borrowed ? 'の設備を現地融資で増設' : 'の設備を増設'),
-          )
+        winner = {
+          kind: 'extension', site, lot, branch: r, units, cost, borrowed, service,
         }
       }
-    } else if (
-      canEnter &&
-      (p.lots.find((l) => !l.owner && !l.operating)?.units ?? 0) > 1
-    ) {
+    } else if (canEnter && (free?.units ?? 0) > 1) {
       const cost = p.book * 0.1
       const yieldRate =
         ((0.05 * x.profit) / cost) *
@@ -354,10 +365,7 @@ function reinvest(w: World, f: Company, suppliers: Company[], sites: Opportunity
         yieldRate * horizon > 1
       ) {
         best = yieldRate
-        execute = () => {
-          if (cost > budget && !drawCompany(w, f, cost - budget)) return
-          buyPlots(w, f, b, name, 1)
-        }
+        winner = { kind: 'entry', site, cost }
       }
     }
   }
@@ -378,12 +386,39 @@ function reinvest(w: World, f: Company, suppliers: Company[], sites: Opportunity
       allowed(w, f, w.bases[target.home])
     ) {
       best = gain
-      execute = () => {
-        subscribeCompany(w, f, target, price)
-      }
+      winner = { kind: 'stake', target, price }
     }
   }
-  execute?.()
+  if (!winner) return
+  if (winner.kind === 'stake') {
+    subscribeCompany(w, f, winner.target, winner.price)
+    return
+  }
+  const { cost, site } = winner
+  const { b, name, shop: x, plot: p } = site
+  if (winner.kind === 'entry') {
+    if (cost > budget && !drawCompany(w, f, cost - budget)) return
+    buyPlots(w, f, b, name, 1)
+    return
+  }
+  const { branch, lot, units, borrowed, service } = winner
+  if (!(b.plant!.stock[material] >= units)) return
+  if (borrowed && !drawEquipment(w, f, branch, borrowed)) return
+  takeMaterial(b, units)
+  f.cash -= cost - borrowed
+  f.invested += cost - borrowed
+  install(b, x, cost, extension, service)
+  const equipment = (lot.equipment ??= { lines: 0, value: 0 })
+  equipment.lines += extension
+  equipment.value += cost
+  refreshCapacity(p, x)
+  f.extensions = (f.extensions ?? 0) + 1
+  note(
+    w,
+    f,
+    b,
+    name + (borrowed ? 'の設備を現地融資で増設' : 'の設備を増設'),
+  )
 }
 function performanceTS(w: World, live: Company[]) {
   for (const f of live) {

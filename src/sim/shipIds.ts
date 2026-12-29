@@ -7,7 +7,8 @@ type Schedule = {
   day: number
   ids: string[]
   awake: string[]
-  freight: Set<string>
+  freight: Map<string, number>
+  wake: number[]
   groups?: Groups
 }
 const schedules = new WeakMap<World['ships'], Schedule>()
@@ -15,8 +16,8 @@ const daily = new WeakMap<World['ships'], Schedule>()
 
 function schedule(w: World, slot?: number): Schedule {
   const ids = Object.keys(w.ships)
-  const freight = new Set<string>()
-  if (slot === undefined) return { day: w.day, ids, awake: ids, freight }
+  const freight = new Map<string, number>()
+  if (slot === undefined) return { day: w.day, ids, awake: ids, freight, wake: [] }
   const closing = w.day + ((30 - slot) % 30)
   const awake = []
   for (const id of ids) {
@@ -37,10 +38,10 @@ function schedule(w: World, slot?: number): Schedule {
       !s.delivery &&
       r.from !== r.to
     ) {
-      freight.add(s.ownerId)
+      freight.set(s.ownerId, Infinity)
     }
   }
-  return { day: w.day, ids, awake, freight }
+  return { day: w.day, ids, awake, freight, wake: [] }
 }
 
 export function withShipIds(w: World, run: () => void, slot?: number) {
@@ -67,11 +68,19 @@ export function withShipIds(w: World, run: () => void, slot?: number) {
 export function voyageIds(w: World) {
   const plan = daily.get(w.ships)
   if (!plan) return Object.keys(w.ships)
-  for (const id of plan.freight) {
+  for (const [id, until] of plan.freight) {
+    if (w.day >= until) continue
     const owner = w.factions[id]
     if (owner) owner.lastFreightDay = w.day
   }
   return plan.awake
+}
+
+// Stable indices into the daily list, never the public manifest. Clear
+// on load, date jumps and monthly route reassignment, just like awake.
+export function voyageCalendar(w: World) {
+  const plan = daily.get(w.ships)
+  if (plan && plan.awake !== plan.ids) return plan
 }
 
 // A ship can disappear or turn around under the same ID. Readers always

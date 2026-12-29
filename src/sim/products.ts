@@ -859,6 +859,32 @@ function repairStock(b: Base, due: number) {
   return due * (b.damage >= 0.62 ? 7 : 1)
 }
 
+// Keep substrate appraisal local to the electronics line. Capturing the
+// loop index in forecast would allocate a scope for all 35 commodities.
+function chooseBoard(
+  b: Base,
+  p: Plant,
+  level: number,
+  navigation: number,
+  district?: District,
+) {
+  const resin = generations[level][24].recipe
+  const glass = chooseSubstrate(p, navigation, resin, glassRecipes[level])
+  if (glass === !!p.glassBoards) return
+  const value = (useGlass: boolean) =>
+    processReturn(
+      b,
+      24,
+      useGlass ? glassRecipes[level] : resin,
+      glass === useGlass,
+      useGlass ? substrateGrade : 1,
+      resinRisk(p),
+      district?.exposed,
+    )
+  if ((!glass && navigation < 3) || value(glass) > Math.max(0, value(!glass)))
+    p.glassBoards = glass
+}
+
 function forecast(
   b: Base,
   f: Faction,
@@ -913,29 +939,7 @@ function forecast(
     if (i >= 15 && prepare) {
       const level = line.gear?.levels.automation ?? 1
       if (i === 24 && enabled[i] && !init && b.kind === 'colony') {
-        const glass = chooseSubstrate(
-          p,
-          line.gear?.levels.navigation ?? 1,
-          generations[level][i].recipe,
-          glassRecipes[level],
-        )
-        if (glass !== !!p.glassBoards) {
-          const value = (useGlass: boolean) =>
-            processReturn(
-              b,
-              i,
-              useGlass ? glassRecipes[level] : generations[level][i].recipe,
-              glass === useGlass,
-              useGlass ? substrateGrade : 1,
-              resinRisk(p),
-              district?.exposed,
-            )
-          if (
-            (!glass && (line.gear?.levels.navigation ?? 1) < 3) ||
-            value(glass) > Math.max(0, value(!glass))
-          )
-            p.glassBoards = glass
-        }
+        chooseBoard(b, p, level, line.gear?.levels.navigation ?? 1, district)
       }
       line.recipe =
         i === 24 && p.glassBoards

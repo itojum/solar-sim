@@ -249,3 +249,27 @@ it('matches fresh scans across departure, arrival and sleeping freight', () => {
     plain.day++
   }
 })
+
+it('wakes a checked leg for loss or arrival and preserves daily freight dates', () => {
+  const { w, r, s } = scenario()
+  r.arrive = w.day + 6
+  s.checkedLeg = r.from + '/' + r.to + '/' + r.depart
+  w.ships.risk = { ...s, id: 'risk', failureDay: w.day + 3 }
+  const reference = structuredClone(w)
+  for (let slot = 1; slot <= 8; slot++) {
+    withShipIds(w, () => {
+      const today = checkVoyages(w)
+      const scanned = checkVoyages(reference)
+      expect(today).toEqual(scanned)
+      expect(w.factions[s.ownerId].lastFreightDay).toBe(
+        reference.factions[s.ownerId].lastFreightDay,
+      )
+      expect(w.rngState).toBe(reference.rngState)
+      expect(Object.keys(w.ships)).toEqual(Object.keys(reference.ships))
+      if (slot === 4) expect(w.ships.risk).toBeUndefined()
+      if (slot === 7) expect(today.ports).toContain(s.id)
+    }, slot)
+    w.day++
+    reference.day++
+  }
+})
