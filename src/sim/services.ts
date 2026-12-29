@@ -333,7 +333,11 @@ export function serviceWork(
 ) {
   const m = b.serviceMarket?.[name]
   let demand = m ? serviceOrders(m, licenseLimit(b, name)) : 0
-  if (m && (name === '商業・生活支援' || name === '情報通信')) {
+  if (
+    m &&
+    !b.openingContracts &&
+    (name === '商業・生活支援' || name === '情報通信')
+  ) {
     // Imported visits were filled elsewhere. Staff three quarters of outstanding
     // household orders per review, retaining paid exports and client work.
     demand = Math.max(
