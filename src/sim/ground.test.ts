@@ -766,8 +766,9 @@ it('clears real ground lots in Wasm with the same quotes, bookings and arrival b
   setEngine(e)
   try {
     const result = run(structuredClone(w))
-    expect(e.world!.counts[64]).toBe(0) // Bid ranking is part of round 62.
-    for (const rule of [238, 62, 158]) expect(e.world!.counts[rule]).toBeGreaterThan(0)
+    expect(e.world!.counts[64]).toBe(0) // The first ranking is already part of the quote.
+    expect(e.world!.counts[62]).toBe(0)
+    for (const rule of [238, 158]) expect(e.world!.counts[rule]).toBeGreaterThan(0)
     expect(result).toEqual(expected)
   } finally {
     setEngine(undefined)

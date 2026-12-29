@@ -14,6 +14,7 @@ function sorted<T>(rows: T[], key: (v: T) => number[]): T[] {
 
 export class GroundAuction {
   private ids: Map<string, number>
+  private owners = new Map<string, number>()
   constructor(ids: Iterable<string>) {
     this.ids = new Map(
       Array.from(ids)
@@ -35,6 +36,16 @@ export class GroundAuction {
 
   sellerId(supply: Supply) {
     return this.ids.get(supply.depot.b.id)!
+  }
+
+  ownerId(supply: Supply) {
+    const id = supply.depot.b.ownerId
+    if (!this.owners.has(id)) this.owners.set(id, this.owners.size)
+    return this.owners.get(id)!
+  }
+
+  buyerId(order: Request) {
+    return this.ids.get(order.depot.b.id)!
   }
 
   // Keep IDs on the host. Risk is a read-only lookup against the common

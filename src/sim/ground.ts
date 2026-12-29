@@ -303,7 +303,16 @@ function manualReceipt(d: Depot, i: number) {
 // host. Zig returns indices and prices in the final order of consideration.
 const candidateWidth = 11
 const offerWidth = 8
+type FirstBid = {
+  bids: Quote[]
+  item: number
+  premium: ReturnType<typeof sourceRisk>
+  count: number
+  next: number
+}
 class QuoteBook {
+  private premiums: number[] = []
+  readonly ceilings: number[] = []
   private pairs: (Quote & { retained: number })[] = []
   private size = 0
 
@@ -332,11 +341,24 @@ class QuoteBook {
     q.duty = duty
   }
 
-  take(quotes: Quote[], auction?: GroundAuction) {
+  take(quotes: Quote[], auction?: GroundAuction, first?: FirstBid) {
     if (!this.size) return 0
-    const out = wasm!.world!.ledger(238, 1 + candidateWidth * this.size, (rows) => {
+    // A first call to premium can itself open the trade ledger. Resolve
+    // it before borrowing the shared quote buffer, only for competing bids.
+    if (first) {
+      for (let k = 0; k < this.size; k++) {
+        const { supply, order } = this.pairs[k]
+        const competing = (k && this.pairs[k - 1].order === order) ||
+          (k + 1 < this.size && this.pairs[k + 1].order === order)
+        this.premiums[k] = competing
+          ? first.premium(order.depot.b, supply.depot.b.ownerId, first.item)
+          : 0
+      }
+    }
+    const width = first ? candidateWidth + 3 : candidateWidth
+    const out = wasm!.world!.ledger(238, 1 + width * this.size, (rows) => {
       // Contracts keep their precedence even if the first price is rejected.
-      rows[0] = auction ? 0 : 1
+      rows[0] = first ? 2 : auction ? 0 : 1
       let i = 1
       for (let k = 0; k < this.size; k++) {
         const q = this.pairs[k], a = q.agreement
@@ -351,8 +373,14 @@ class QuoteBook {
         rows[i++] = +(k === 0 || q.order !== this.pairs[k - 1].order)
         rows[i++] = q.days
         rows[i++] = auction ? auction.sellerId(q.supply) : 0
+        if (first) {
+          rows[i++] = auction!.ownerId(q.supply)
+          rows[i++] = this.premiums[k]
+          rows[i++] = auction!.buyerId(q.order)
+        }
       }
     })
+    const offset = 1 + offerWidth * this.size
     this.size = 0
     const count = out[0]
     for (let k = 0; k < count; k++) {
@@ -363,18 +391,29 @@ class QuoteBook {
       q.landed = out[i + 3]
       q.assessed = out[i + 4]
       q.net = out[i + 5]
+      if (auction && !first && (!k || quotes[k - 1].order !== q.order))
+        this.ceilings[k] = out[i + 7]
       quotes[k] = q
+    }
+    if (first) {
+      first.count = out[offset]
+      for (let j = 0; j < first.count; j++)
+        first.bids[j] = quotes[out[offset + 1 + j]]
     }
     return count
   }
 
-  finish(orders: Request[], quotes: Quote[], auction: GroundAuction) {
-    const count = this.take(quotes, auction)
+  finish(orders: Request[], quotes: Quote[], auction: GroundAuction, first?: FirstBid) {
+    const count = this.take(quotes, auction, first)
     let cursor = 0
     for (const order of orders) {
       order.start = cursor
       while (cursor < count && quotes[cursor].order === order) cursor++
       order.end = cursor
+      if (first && order.start < order.end) {
+        order.next = 1
+        if (order.start + 1 < order.end) orders[first.next++] = order
+      }
     }
   }
 }
@@ -804,6 +843,7 @@ function allocate(
   auction?: GroundAuction,
   sales?: GroundSales,
   settled?: () => number,
+  first?: FirstBid,
 ) {
   // Each order owns a contiguous range. Keep the cursor relative to its
   // start because the second and later attempts count as alternate sales.
@@ -834,7 +874,8 @@ function allocate(
     let count = 0
     let next = 0
     if (auction) {
-      const round = auction.round(active, orders, quotes, bids, item, premium)
+      const round = first ?? auction.round(active, orders, quotes, bids, item, premium)
+      first = undefined
       count = round.count
       active = round.next
       sales!.prepare(item, bids, count, manualReceipt, settled!())
@@ -1599,12 +1640,17 @@ export function groundMarket(
       }
       order.end = count
     }
-    spot?.finish(orders, quotes, auction!)
+    // All pooled lots are positive. Only an intervening flight can
+    // invalidate the opening bids before the first settlement.
+    const first = auction && !shipping
+      ? { item: i, premium, bids, count: 0, next: 0 }
+      : undefined
+    spot?.finish(orders, quotes, auction!, first)
     if (shipping)
       for (const order of orders) {
         if (order.start === order.end || order.resale) continue
-        let ceiling = Infinity
-        for (let k = order.start; k < order.end; k++)
+        let ceiling = spot ? spot.ceilings[order.start] : Infinity
+        if (!spot) for (let k = order.start; k < order.end; k++)
           ceiling = Math.min(ceiling, quotes[k].landed)
         for (let port: Request | undefined = order; port; port = port.nextLot) {
           phase = 'afterFlights'
@@ -1617,7 +1663,7 @@ export function groundMarket(
       for (const order of orders)
         if (order.start < order.end && !canBid(order, i))
           order.end = order.start
-    allocate(w, i, orders, phase, quotes, bids, premium, trade, auction, sales, () => settlement)
+    allocate(w, i, orders, phase, quotes, bids, premium, trade, auction, sales, () => settlement, first)
   }
 
   for (let i = 0; i < products.length; i++) {
