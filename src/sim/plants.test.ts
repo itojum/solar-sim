@@ -203,7 +203,7 @@ it('spreads a shrinking labour force over all workplaces', () => {
   for (const [name] of staffed)
     expect(b.businesses![name].workers! / before[name]).toBeGreaterThan(0.8)
 })
-it('sells material for home repairs, paid from savings, unless it is dear', () => {
+it('sells material for home repairs, paid from savings, with continuous price sensitivity', () => {
   const w = world(),
     b = w.bases.b0,
     p = b.plant!
@@ -222,7 +222,9 @@ it('sells material for home repairs, paid from savings, unless it is dear', () =
   expect(bought).toBeLessThanOrEqual(units * 1.0001)
   expect((before - savings(b)) / (bought * p.price[material])).toBeCloseTo(1, 3)
   p.price[material] *= 2
-  expect(homeRepairs(b)).toBe(0)
+  expect(homeRepairs(b)).toBeCloseTo(units / 2)
+  p.price[material] *= 5
+  expect(homeRepairs(b)).toBeCloseTo(units / 82)
 })
 it('sells scarce material to the site that earns most on it', () => {
   const w = world(),
