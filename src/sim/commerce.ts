@@ -566,6 +566,7 @@ function clearMarket(
         (a.offer.from.id < b.offer.from.id ? -1 : 1),
     )
     const first = candidates[0]
+    if (candidates[1].estimate > first.estimate * 1.08) return
     const { from, to, item } = first.offer
     const risk = premium(to, from.ownerId, item)
     if (!risk) return
@@ -701,6 +702,7 @@ function clearMarket(
     trySpace,
     orders,
     hasFlight,
+    premium,
   )
   // Give the spot market its own bounded search. Successful bookings
   // still consume handling slots and are included in incoming quantities.

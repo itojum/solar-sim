@@ -2,55 +2,38 @@ import { relationKey } from './core'
 import { stock, type Port } from './portQuotes'
 import type { World } from './types'
 
-// Built only for contested spot orders. Each country/item's history is
-// reduced once in a clearing, never once per pair or per simulated day.
+// At most one exporter can exceed 60%. Look up only the leading offer's
+// country, and share the history across both markets for this closing.
 export function sourceRisk(w: World) {
-  const memo = new Map<
-    string,
-    Map<number, { owner: string; share: number; exposure: number }>
-  >()
+  const memo = new Map<string, Map<string, number[]>>()
   return function premium(to: Port, seller: string, i: number) {
     const buyer = to.ownerId
     if (buyer === seller || stock(to, i) < 0.15 * to.plant.target[i]) return 0
     const rows = w.factions[buyer].tradeWindow
     if (!rows?.length) return 0
-    let country = memo.get(buyer)
-    if (!country) memo.set(buyer, (country = new Map()))
-    let risk = country.get(i)
-    if (!risk) {
-      const totals: Record<string, number> = {}
+    let partners = memo.get(buyer)
+    if (!partners) memo.set(buyer, (partners = new Map()))
+    let table = partners.get(seller)
+    if (!table) partners.set(seller, (table = []))
+    let risk = table[i]
+    if (risk === undefined) {
       let used = 0,
         imported = 0,
-        top = 0,
-        owner = ''
+        supplied = 0
       for (const row of rows) {
         if (!row.volumes) continue
         used += row.used[i] ?? 0
         imported += row.incoming[i] ?? 0
-        for (const id in row.volumes) {
-          const n = row.volumes[id][i]
-          if (!n) continue
-          const total = (totals[id] = (totals[id] ?? 0) + n)
-          if (total > top) {
-            owner = id
-            top = total
-          }
-        }
+        supplied += row.volumes[seller]?.[i] ?? 0
       }
-      risk = {
-        owner,
-        share: imported ? top / imported : 0,
-        exposure: imported ? imported / Math.max(used, imported) : 0,
-      }
-      country.set(i, risk)
+      const share = imported ? supplied / imported : 0
+      risk = table[i] =
+        share > 0.6
+          ? 0.2 * (share - 0.6) * (imported / Math.max(used, imported))
+          : 0
     }
-    if (seller !== risk.owner || risk.share <= 0.6) return 0
+    if (!risk) return 0
     const trust = w.relations[relationKey(buyer, seller)] ?? 0
-    return (
-      0.2 *
-      (risk.share - 0.6) *
-      risk.exposure *
-      Math.max(0, 1 - Math.max(0, trust) / 60)
-    )
+    return risk * Math.max(0, 1 - Math.max(0, trust) / 60)
   }
 }
