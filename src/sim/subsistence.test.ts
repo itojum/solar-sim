@@ -131,3 +131,14 @@ it('scales take-up with unmet needs and duration without targeting unemployment'
   assignPlots(b)
   expect(l.growers).toBe(0)
 })
+
+it('allows rain-fed work on spare land when all machinery fails', () => {
+  const { b, l } = distress()
+  b.damage = 1
+  b.foodDelta = 0
+  assignPlots(b)
+  expect(l.growers).toBe(Math.floor(10 / 0.001725))
+  expect(harvest(b, 12)).toBeCloseTo(l.growers! * 0.001725)
+  b.localLimits!.food = b.normalFood
+  expect(harvest(b, 12)).toBe(0)
+})
