@@ -1,4 +1,5 @@
 import { nutrientItem, seedCargo } from './nutrients'
+import { landingStores } from './landingStores'
 import { reopening } from './reopening'
 import { region } from './returnStudy'
 import { canBuild } from './shipyard'
@@ -6,7 +7,11 @@ import { pantry } from './spoilage'
 import { localTech } from './localTech'
 import { outline } from './economy'
 import { jobUnits } from './building'
-import { monthlyRepairBill, nextInvestment } from './facilities'
+import {
+  monthlyMaintenance,
+  monthlyRepairBill,
+  nextInvestment,
+} from './facilities'
 import { basicServices } from './stability'
 import { reactorCore, usesRods } from './grid'
 import { colonyYard, commission } from './missionYard'
@@ -101,6 +106,33 @@ export function fundExpedition(
   let nutrientCargo = seedCargo(origin, passengers)
   if (nutrientCargo) equipment.push([nutrientItem, nutrientCargo])
 
+  const flight = route.arrive - route.depart
+  const preview =
+    (!destination || plan) && !robotic && !ringMass && flight > 360
+      ? outline(
+          w,
+          f,
+          'colony',
+          route.to,
+          '',
+          passengers,
+          flight,
+          undefined,
+          localTech(origin, f),
+        ).b
+      : undefined
+  const tanks = destination?.reserves ?? preview?.reserves
+  const estimate = (quantity: number) =>
+    preview &&
+    landingStores(
+      preview,
+      flight,
+      quantity,
+      monthlyMaintenance(preview, f),
+      plan ? 30 * plan.months : 0,
+    )
+  const required = estimate(0)
+  const provisioned = nutrientCargo ? estimate(nutrientCargo) : required
   for (const days of [840, 600, 360]) {
     if (days < minDays) break
     const cargo = empty()
@@ -112,6 +144,27 @@ export function fundExpedition(
     // Keep the longest provisions possible. If the extra load cannot
     // be financed or launched, retender without it before cutting food.
     for (;;) {
+      const floor = nutrientCargo ? provisioned : required
+      if (floor && tanks) {
+        // Food over the fresh store limit is preserved on landing. Other
+        // supplies cannot exceed the port's actual tank capacity.
+        if (
+          floor.energy > tanks.energy ||
+          floor.water > tanks.water ||
+          floor.fuel > tanks.fuel
+        ) {
+          if (!nutrientCargo) return null
+          nutrientCargo = 0
+          equipment.pop()
+          continue
+        }
+        for (const r of resources)
+          cargo[r] = Math.max(
+            days * units * data.resources[r].demand +
+              (plan ? plan.months * plan.upkeep[r] : 0),
+            floor[r],
+          )
+      }
       const freight = equipment.reduce(
         (n, [i, x]) => n + x * products[i].mass,
         0,
