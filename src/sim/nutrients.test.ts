@@ -1,7 +1,12 @@
 import { expect, it } from 'vitest'
 import { coldWorld } from './index'
 import { found } from './economy'
-import { seedCargo, recoveredShare, nutrientCoverage } from './nutrients'
+import {
+  farmInquiry,
+  seedCargo,
+  recoveredShare,
+  nutrientCoverage,
+} from './nutrients'
 import { operateSupply, planSupply } from './localSupply'
 
 it('leaves the port target untouched and bounds the cargo by passengers', () => {
@@ -48,6 +53,31 @@ it('uses treated water with a real processing cost only while fertilizer is scar
   planSupply(b, f)
   expect(c.recoveredNutrients).toBeGreaterThan(0)
   c.extracted = c.fuel = 0
-  operateSupply(b,c,0,0)
-  expect(c.powerInput).toBeGreaterThan(10*previous)
+  operateSupply(b, c, 0, 0)
+  expect(c.powerInput).toBeGreaterThan(10 * previous)
+})
+
+it('advertises missing inputs for staffed farms without placing a purchase', () => {
+  const w = coldWorld(168),
+    b = found(w, w.factions.f0, 'colony', 'callisto', '農場', 10000)
+  b.balance.food = -1
+  b.businesses = {
+    農場: {
+      state: '稼働',
+      rate: 1,
+      profit: 0,
+      reserves: 1,
+      losses: 0,
+      reason: '営農',
+    },
+  }
+  const shop = b.businesses.農場
+  const initial = b.plant!.stock[20]
+  shop.workers = 10
+  expect(farmInquiry(b, 100)).toBeCloseTo(0.65)
+  b.cycles!.recoveredNutrients = 0.5
+  expect(farmInquiry(b, 100)).toBeCloseTo(0.325)
+  shop.workers = 0
+  expect(farmInquiry(b, 100)).toBe(0)
+  expect(b.plant!.stock[20]).toBe(initial)
 })

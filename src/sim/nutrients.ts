@@ -1,3 +1,5 @@
+import { retail } from './cpi'
+import data from '../data/economy.json'
 import type { Base } from './types'
 
 export const nutrientItem = 20
@@ -37,6 +39,26 @@ export function recoveredShare(b: Base, life: number) {
   return Math.min(
     1 - c.fertilizer,
     Math.min(0.75, 0.15 * life),
-    c.recycled / scale,
+    c.recycled / (scale * data.resources.water.demand * retail[0]),
+  )
+}
+
+// Unfunded need is a market signal, never a purchase. Let traders and
+// pilot factories see one crop cycle without bidding for idle fields.
+export function farmInquiry(b: Base, lines: number) {
+  const c = b.cycles
+  if (
+    !c ||
+    b.unmanned ||
+    b.kind !== 'colony' ||
+    b.balance.food >= 0 ||
+    !b.facilities[3]?.level ||
+    !b.businesses?.[b.facilities[3].type]?.workers
+  )
+    return 0
+  return (
+    nutrientRate *
+    Math.min(lines, b.population / 1000) *
+    Math.max(0, 1 - (c.recoveredNutrients ?? 0))
   )
 }

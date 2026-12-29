@@ -20,7 +20,7 @@ import { materialOrders, repairUnits } from './facilities'
 import { compileMethod, learnCluster, replacementDesk } from './process'
 import { produceGrade } from './quality'
 import { methodTech, methodAutomation } from './methods'
-import { nutrientCoverage, nutrientRate } from './nutrients'
+import { farmInquiry, nutrientCoverage, nutrientRate } from './nutrients'
 import { recoverOxygen, breathe } from './localSupply'
 import { priority, attainable } from './households'
 import { basicDemand, forecastUse, localQuote } from './planning'
@@ -949,6 +949,8 @@ function forecast(
   }
   for (let i = 5; i < 40; i++) orders[i] += publicBid[i]
   wanted.set(orders)
+  if (!init && b.kind === 'colony')
+    wanted[20] = Math.max(wanted[20], farmInquiry(b, lines))
   // Firms that would buy robots at a normal price, but not at a port that has
   // none, still give traders a reason to bring some.
   p.robotBid = undefined
@@ -1398,7 +1400,10 @@ function settleProducts(
       if (purchased > 0) lots.push(3, i, purchased)
       if (!b.cycles) p.nutrientBill = purchased * p.price[i]
       if (b.cycles)
-        b.cycles.fertilizer = nutrientCoverage(purchased,b.industry??Math.max(.02,b.population/1000))
+        b.cycles.fertilizer = nutrientCoverage(
+          purchased,
+          b.industry ?? Math.max(0.02, b.population / 1000),
+        )
     }
     if (i === 5 && b.cycles) breathe(b, purchased, orders[i])
     if (domestic[i] && !b.unmanned) {
