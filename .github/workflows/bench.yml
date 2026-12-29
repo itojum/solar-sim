@@ -105,16 +105,43 @@ jobs:
           YEARS: ${{ inputs.years }}
         run: |
           options=(--rounds 3)
-          if [ "$YEARS" = 200 ]; then options=(--rounds 1 --together --output bench-stats.json); fi
+          report="$GITHUB_STEP_SUMMARY"
+          if [ "$YEARS" = 200 ]; then
+            options=(--rounds 1 --together --output bench-stats.json)
+            report=bench-report.md
+          fi
           {
             echo "$BASE $(git -C bench/base rev-parse --short HEAD) → $BRANCH $(git -C bench/head rev-parse --short HEAD)"
             echo
             node scripts/bench.mjs --base bench/base --head bench/head \
               --seeds "$SEEDS" --years "$YEARS" "${options[@]}"
-          } | tee -a "$GITHUB_STEP_SUMMARY"
+          } | tee "$report"
       - uses: actions/upload-artifact@v4
         if: inputs.years == '200'
         with:
           name: bench-stats-${{ matrix.seeds }}
-          path: bench-stats.json
+          path: |
+            bench-stats.json
+            bench-report.md
           if-no-files-found: error
+
+  summary:
+    needs: bench
+    if: ${{ !cancelled() && inputs.years == '200' && needs.bench.result != 'skipped' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: bench-stats-*
+          path: results
+      - name: 全シードの計測結果をまとめる
+        env:
+          SEEDS: ${{ inputs.seeds }}
+        run: node scripts/bench-summary.mjs "$SEEDS" >> "$GITHUB_STEP_SUMMARY"

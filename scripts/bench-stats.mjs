@@ -1,3 +1,4 @@
+import { historyLabel } from './bench-summary.mjs'
 import { householdIndex } from '../src/sim/householdIndex.ts'
 import { orbitStats } from './orbit-stats.mjs'
 // Read just the three world totals at a closing. No history or trade scan.
@@ -502,6 +503,7 @@ export function profileReport(seed, base, head) {
 export function statisticsRecord({ seed, pairs }, days) {
   return {
     seed,
+    history: historyLabel(pairs),
     base: pairs[0][0].samples,
     head: pairs[0][1].samples,
     timing: {

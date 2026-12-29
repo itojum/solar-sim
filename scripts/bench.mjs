@@ -1,3 +1,4 @@
+import { geometricMean, historyLabel, percent } from './bench-summary.mjs'
 import { employmentStats } from './employment-stats.mjs'
 import { industryStats } from './industry-stats.mjs'
 import { structure, footprintReport } from './bench-footprint.mjs'
@@ -302,11 +303,6 @@ function median(list) {
     : (sorted[middle - 1] + sorted[middle]) / 2
 }
 
-function percent(ratio) {
-  const value = (ratio - 1) * 100
-  return (value < 0 ? '−' : '+') + Math.abs(value).toFixed(1) + '%'
-}
-
 function report(rows, { years, rounds, together }) {
   const seconds = (list) =>
     (median(list.map((r) => r.cpuUs)) / 1e6).toFixed(years === 200 ? 6 : 2)
@@ -325,16 +321,10 @@ function report(rows, { years, rounds, together }) {
       `${percent(Math.min(...ratios))}〜${percent(Math.max(...ratios))}`,
       change(a.bases, b.bases),
       change(a.ships, b.ships),
-      pairs.every(([x, y]) => x.hash === y.hash)
-        ? '同じ'
-        : pairs.every(([x, y]) => x.layoutHash === y.layoutHash)
-          ? '項目順のみ'
-          : '変化',
+      historyLabel(pairs),
     ].join(' | ')} |`
   })
-  const mean = Math.exp(
-    medians.reduce((sum, r) => sum + Math.log(r), 0) / medians.length,
-  )
+  const mean = geometricMean(medians)
   return [
     `### ${years}年の計算時間: ${percent(mean)}`,
     '',
