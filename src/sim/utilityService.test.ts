@@ -1,4 +1,6 @@
 import { it, expect } from 'vitest'
+import { openDistrict } from './regionalProduction'
+import { prepareRegionalFirms } from './regionalFirms'
 import { coldWorld } from './index'
 import { found } from './economy'
 import { allocateSubsidies } from './subsidies'
@@ -126,4 +128,73 @@ it('does not commission unfunded shifts, duplicate the grant or extend the initi
   allocateSubsidies(w, [b])
   expect(x.subsidy).toBe(0)
   expect(x.grant).toBeUndefined()
+})
+
+it('procures the minimum city shifts before a third loss cuts output', () => {
+  const { w, b, x, f, p } = fixture()
+  b.kind = 'city'
+  x.losses = 2
+  const need = utilityBid({ world: w }, b, f, x, 0)!.contract.requirement
+  b.stock.water = 3 * need
+  b.reserves.water = 6 * need
+  p.made[0] = 0.2 * need
+  allocateSubsidies(w, [b])
+  expect(x.utility?.minimumRate).toBeCloseTo(4 / 6)
+  settleBasics(b, f, false)
+  expect(x.rate).toBeCloseTo(4 / 6)
+  expect(b.stock.water).toBe(3 * need)
+})
+
+it('keeps a standby crew when a colony is consuming its landing stock', () => {
+  const { w, b, x, f } = fixture()
+  const bid = () => utilityBid({ world: w }, b, f, x, 0)
+  const need = bid()!.contract.requirement
+  b.stock.water = 22 * need
+  b.reserves.water = 30 * need
+  b.balance.water = 1
+  expect(bid()).toBeUndefined()
+  b.balance.water = -1
+  expect(bid()?.contract.kind).toBe('待機')
+  b.stock.water = b.reserves.water
+  expect(bid()).toBeUndefined()
+  b.stock.water = 0
+  w.utilityControl = true
+  expect(bid()).toBeUndefined()
+})
+
+it('limits combined public service commitments to the national cash share', () => {
+  const { w, b, x, f, p } = fixture()
+  f.budget!.reserves = 1000
+  const power = layOutBusiness({ ...x })
+  b.businesses![b.facilities[2].type] = power
+  b.stock.energy = 0
+  p.made[2] = 100
+  p.price[2] = 10
+  allocateSubsidies(w, [b])
+  expect(x.utility?.paid).toBe(5)
+  expect(power.utility?.paid).toBe(5)
+  expect(b.subsidy).toBe(10)
+  settleBasics(b, f, false)
+  expect(x.reason).not.toContain('期限付き')
+})
+
+it('pays a regional operator once and retains its term in the branch books', () => {
+  const { w, b, f, x } = fixture()
+  const a = found(w, f, 'colony', 'moon', '隣町', 100000)
+  const name = b.facilities[0].type
+  const y = layOutBusiness({ ...x })
+  a.businesses = { [name]: y }
+  a.stock.water = 0
+  const { market } = openDistrict([b, a])
+  prepareRegionalFirms(market, [b, a])
+  market.plant!.made[0] = 10
+  market.plant!.price[0] = 10
+  allocateSubsidies(w, [market])
+  expect(x.utility!.paid + y.utility!.paid).toBeCloseTo(20)
+  expect(f.subsidyBudget!.paid).toBeCloseTo(20)
+  w.day += 180
+  prepareRegionalFirms(market, [b, a])
+  expect(
+    utilityBid({ world: w }, market, f, market.businesses![name], 0),
+  ).toBeUndefined()
 })
