@@ -563,3 +563,38 @@ test('counts sustained production failures once and resets after abandonment', (
   close(8, 0)
   assert.equal(stats.snapshot().events, 1)
 })
+
+import { employmentStats } from './employment-stats.mjs'
+test('measures hiring after transfers, local and global concentration, and right censoring', () => {
+  const lots = [
+    { owner: '', units: 1, employer: { workers: 10 } },
+    { owner: 'a', units: 8, employer: { workers: 80 } },
+    { owner: 'b', units: 1, employer: { workers: 10 } },
+  ]
+  const w = { day: 10, bases: { home: {
+    plots: { mill: { item: 2, lots } }, businesses: { mill: { workers: 100 } }
+  } }, companies: { a: { founded: 10 }, b: { founded: 40 } } }
+  let hires
+  const m = employmentStats(w, (_, fn) => { hires = fn })
+  w.day = 70
+  hires(lots,[1,7,2])
+  m.observe()
+  const first = m.snapshot()
+  assert.equal(first.entrantWins,2)
+  assert.equal(first.contested,10)
+  assert.equal(first.entrantExpected,1)
+  assert.equal(first.sharedHhi,0.66)
+  assert.equal(first.multiTop,0.8)
+  assert.equal(first.top,80/90)
+  assert.equal(first.eligible,0)
+  m.observe()
+  assert.equal(m.snapshot().longestDominance,2)
+  lots[1].employer.workers = 5
+  lots[2].employer.workers = 85
+  w.day += 1900
+  m.observe()
+  assert.equal(m.snapshot().survived,1)
+  assert.equal(m.snapshot().leaderChanges,1)
+  assert.equal(first.periods,1)
+  assert.equal(employmentStats(w).snapshot().additions,null)
+})
