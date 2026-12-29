@@ -42,6 +42,8 @@ import { spoilDock } from './dockParts'
 import { pantryDays, shelfLife, storageDecay } from './spoilage'
 import { rations } from './materialId'
 import {
+  batchCosts,
+  postBatchCost,
   costBreakdown,
   initializeCosts,
   mixProduction,
@@ -1102,6 +1104,44 @@ export function operatingAnchor(base: number, cost: number, basis: number) {
 export function stockPressure(stockRatio: number, shortage: number) {
   return clamp(1.82 / (0.4 + stockRatio) + 1.5 * shortage, 5, 0.38)
 }
+// Opening inventories and the basic resource plan have their own rules.
+// At a normal closing all 40 forecasts read the same previous month.
+function batchDemand(
+  demand: NonNullable<typeof engine>['demand'],
+  b: Base,
+  p: Plant,
+  lines: number,
+  estimates: number[],
+  plans: number[],
+) {
+  const c = demand.columns
+  const trend = (p.useTrend ??= Array(p.price.length).fill(0))
+  for (let i = 0; i < products.length; i++) {
+    c.baseline[i] = i < 5 ? basicDemand(b, i, wanted[i]) : wanted[i]
+    c.observed[i] = p.used[i]
+    c.previous[i] = trend[i] ?? 0
+    c.committed[i] = commitments[i]
+    if (i < 5) continue
+    const product = products[i]
+    c.replacements[i] = replacements.budget[i]
+    c.minimum[i] = enabled[i] ? normal[i] * lines * 0.12 : 0
+    c.months[i] = product.spoilage > 0.01 ? 2 : product.hazard ? 3 : 4
+    c.pantry[i] = i === rations && b.kind !== 'city' && !b.unmanned
+      ? (basicDemand(b, 3, 0) / 30) * pantryDays
+      : 0
+    c.cargo[i] = (cargoMonths - 1) * (p.inquiries?.[i] ?? 0)
+  }
+  demand.run(0, products.length)
+  const result = demand.columns
+  for (let i = 0; i < products.length; i++) {
+    trend[i] = result.trend[i]
+    estimates[i] = result.estimate[i]
+    if (i < 5) continue
+    p.target[i] = result.target[i]
+    plans[i] = 0
+  }
+}
+
 // A monthly plan uses last month's posted prices. Inputs physically leave
 // inventory before the next process sees it. No intermediate is sold twice.
 export function manufacture(
@@ -1149,51 +1189,55 @@ export function manufacture(
   forecast(b, f, lines, init, district, reconstruction)
   const estimates = (p.forecast ??= numericRow(products.length))
   const plans = (p.plan ??= numericRow(products.length))
-  for (let i = 0; i < 5; i++) {
-    const r = resources[i]
-    estimates[i] =
-      forecastUse(p, i, basicDemand(b, i, wanted[i]), init) + commitments[i]
-    if (init)
-      plans[i] =
-        30 *
-        Math.max(
-          0,
-          b.balance[r] +
-            basicDemand(b, i, 0) / 30 -
-            (b.maintenance?.[r] ?? 0) / 30,
-        )
-  }
-  for (let i = 5; i < 40; i++) {
-    const product = products[i]
-    const months = product.spoilage > 0.01 ? 2 : product.hazard ? 3 : 4
-    const local = Math.max(
-      replacements.budget[i],
-      forecastUse(p, i, wanted[i], init),
-    )
-    estimates[i] = local + commitments[i]
-    // Build only one shipment of firm orders into the safety stock.
-    const target = (p.target[i] =
-      Math.max(local, enabled[i] ? normal[i] * lines * 0.12 : 0) * months +
-      commitments[i] +
-      (i === rations && b.kind !== 'city' && !b.unmanned
-        ? (basicDemand(b, 3, 0) / 30) * pantryDays
-        : 0) +
-      // Hold a full cargo for merchants, one month of which is ordered above.
-      (cargoMonths - 1) * (init ? 0 : (p.inquiries?.[i] ?? 0)))
-    plans[i] = init && enabled[i] ? estimates[i] : 0
-    if (init) {
-      p.price[i] = product.price
-      // Earth inherits installed stocks. A founding mission brings starter
-      // consumables, not a fully stocked industrial distribution network.
-      p.stock[i] =
-        target *
-        (b.kind === 'city' && (i === 30 || i === 32)
-          ? 1
-          : b.kind === 'city' || (i === rations && b.kind === 'station')
-            ? 0.63
-            : domestic[i]
-              ? 0.16
-              : 0)
+  if (engine && !init)
+    batchDemand(engine.demand, b, p, lines, estimates, plans)
+  else {
+    for (let i = 0; i < 5; i++) {
+      const r = resources[i]
+      estimates[i] =
+        forecastUse(p, i, basicDemand(b, i, wanted[i]), init) + commitments[i]
+      if (init)
+        plans[i] =
+          30 *
+          Math.max(
+            0,
+            b.balance[r] +
+              basicDemand(b, i, 0) / 30 -
+              (b.maintenance?.[r] ?? 0) / 30,
+          )
+    }
+    for (let i = 5; i < 40; i++) {
+      const product = products[i]
+      const months = product.spoilage > 0.01 ? 2 : product.hazard ? 3 : 4
+      const local = Math.max(
+        replacements.budget[i],
+        forecastUse(p, i, wanted[i], init),
+      )
+      estimates[i] = local + commitments[i]
+      // Build only one shipment of firm orders into the safety stock.
+      const target = (p.target[i] =
+        Math.max(local, enabled[i] ? normal[i] * lines * 0.12 : 0) * months +
+        commitments[i] +
+        (i === rations && b.kind !== 'city' && !b.unmanned
+          ? (basicDemand(b, 3, 0) / 30) * pantryDays
+          : 0) +
+        // Hold a full cargo for merchants, one month of which is ordered above.
+        (cargoMonths - 1) * (init ? 0 : (p.inquiries?.[i] ?? 0)))
+      plans[i] = init && enabled[i] ? estimates[i] : 0
+      if (init) {
+        p.price[i] = product.price
+        // Earth inherits installed stocks. A founding mission brings starter
+        // consumables, not a fully stocked industrial distribution network.
+        p.stock[i] =
+          target *
+          (b.kind === 'city' && (i === 30 || i === 32)
+            ? 1
+            : b.kind === 'city' || (i === rations && b.kind === 'station')
+              ? 0.63
+              : domestic[i]
+                ? 0.16
+                : 0)
+      }
     }
   }
   // A closed dock with a live inquiry bids for a starter lot. This
@@ -1331,8 +1375,10 @@ export function manufacture(
       )
   }
   allocation.plan(b, p, active, supply, running, repairPower)
+  const costs = engine && batchCosts(engine.costs, b, f, active, running)
   for (const i of running) {
-    updateProductionCost(b, f, i, active[i])
+    if (costs) postBatchCost(p, i, active[i], costs[i])
+    else updateProductionCost(b, f, i, active[i])
     const recipe = active[i].recipe
     if (i === material) supply[2] += repairPower
     const made = allocation.release(i, p, recipe, supply)

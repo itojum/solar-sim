@@ -130,5 +130,7 @@ it('replays the first 360 days with the opt-in Wasm batch enabled', () => {
     intervene: (w, command) => withZig(() => sim.intervene(w, command)),
   })
   expect(zig.prices.runs).toBeGreaterThan(0)
+  expect(zig.demand.runs).toBe(zig.prices.runs)
+  expect(zig.costs.runs).toBe(zig.prices.runs)
   expect(diff).toBeUndefined()
 }, 180_000)

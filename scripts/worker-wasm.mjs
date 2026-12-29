@@ -45,16 +45,53 @@ try {
       startupMs: window.started,
     }))
   }
-  const load = async () => {
-    await send({ type: 'load', slot: 1 })
+  const load = async (slot = 1) => {
+    await send({ type: 'load', slot })
     await page.waitForFunction(() => window.loaded)
     return page.evaluate(() => window.frameState.day)
   }
+  // Short responsiveness sample only. The CPU comparison runs in Bench.
+  const advance = () =>
+    page.evaluate(
+      () =>
+        new Promise((resolve, reject) => {
+          const timeout = setTimeout(
+            () => reject(new Error('Worker timeout')),
+            30000,
+          )
+          const start = performance.now()
+          const initial = window.frameState.day
+          let pause
+          function receive({ data }) {
+            if (data.type !== 'frame') return
+            const now = performance.now()
+            const days = data.world.day - initial
+            if (!pause && days >= 30 && now - start >= 1000) {
+              pause = now
+              window.sim.postMessage({ type: 'speed', speed: 0 })
+            } else if (pause && data.speed === 0) {
+              clearTimeout(timeout)
+              window.sim.removeEventListener('message', receive)
+              resolve({
+                day: data.world.day,
+                daysPerSecond: (days * 1000) / (now - start),
+                pauseMs: now - pause,
+              })
+            }
+          }
+          window.sim.addEventListener('message', receive)
+          window.sim.postMessage({ type: 'speed', speed: 5 })
+        }),
+    )
   let requests = 0
   page.on('request', (req) => {
     if (req.url().endsWith('.wasm')) requests++
   })
   const ts = await ready(false)
+  await send({ type: 'save', slot: 2 })
+  await page.waitForFunction(() => window.saved)
+  assert.equal(await load(2), ts.day)
+  ts.run = await advance()
   assert.equal(requests, 0)
   const response = page.waitForResponse((r) => r.url().endsWith('.wasm'))
   const zig = await ready(true)
@@ -66,14 +103,9 @@ try {
   )
   const enabled = logs.find((line) => line.startsWith('Zig/Wasm '))
   assert.ok(enabled, logs.join('\n'))
-  await send({ type: 'speed', speed: 5 })
-  await page.waitForFunction(
-    (day) => window.frameState.day >= day + 30,
-    zig.day,
-  )
-  await send({ type: 'speed', speed: 0 })
-  await page.waitForFunction(() => window.frameState.speed === 0)
-  const day = await page.evaluate(() => window.frameState.day)
+  assert.equal(await load(2), ts.day)
+  zig.run = await advance()
+  const day = zig.run.day
   await send({
     type: 'command',
     command: { kind: 'insight', target: 'f0', tech: 'life' },

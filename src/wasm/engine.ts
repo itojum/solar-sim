@@ -52,21 +52,60 @@ function batch<T extends string>(
   }
 }
 
+const demandFields = [
+  'baseline',
+  'observed',
+  'previous',
+  'committed',
+  'replacements',
+  'minimum',
+  'months',
+  'pantry',
+  'cargo',
+  'trend',
+  'estimate',
+  'target',
+] as const
+const costFields = [
+  'enabled',
+  'price',
+  'materials',
+  'energy',
+  'digging',
+  'level',
+  'grade',
+  'payrollRate',
+  'paid',
+  'unmanned',
+  'damage',
+  'maintenancePaid',
+  'hazard',
+  'cluster',
+  'spoilage',
+  'total',
+] as const
+
 export function createEngine(bytes: BufferSource) {
   const api = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
-  if (
-    !(api.memory instanceof WebAssembly.Memory) ||
-    typeof api.priceBuffer !== 'function' ||
-    typeof api.priceBatch !== 'function'
-  )
-    throw new Error('価格計算用のWasmが必要です')
-  const prices = batch(
-    api.memory,
-    api.priceBuffer(),
-    priceFields,
-    api.priceBatch as (first: number, end: number) => number,
-  )
-  return { prices, memory: api.memory }
+  const memory = api.memory
+  if (!(memory instanceof WebAssembly.Memory))
+    throw new Error('Wasmの作業領域がありません')
+  const bind = <T extends string>(name: string, fields: readonly T[]) => {
+    const buffer = api[name + 'Buffer']
+    const compute = api[name + 'Batch']
+    if (typeof buffer !== 'function' || typeof compute !== 'function')
+      throw new Error('Wasmの計算関数がありません ' + name)
+    return batch(
+      memory,
+      buffer(),
+      fields,
+      compute as (first: number, end: number) => number,
+    )
+  }
+  const prices = bind('price', priceFields)
+  const demand = bind('demand', demandFields)
+  const costs = bind('cost', costFields)
+  return { prices, demand, costs, memory }
 }
 
 // Workers and Bench processes select their engine before creating a world.

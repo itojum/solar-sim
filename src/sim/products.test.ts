@@ -1,3 +1,5 @@
+import { testEngine } from '../test/wasm'
+import { setEngine } from '../wasm/engine'
 import { initializeMethods } from './methods'
 import { expect, it, vi } from 'vitest'
 import * as costing from './costing'
@@ -90,7 +92,27 @@ it('records each physical input once, keeps legacy balances and reconciles gross
   p.inputs[0] = 5
   p.made[0] = 14
   p.warrant = { owner: f.id, arms: 0, works: 1e12 }
+  // Both engines receive the same upstream freight. The charge to a
+  // downstream line must reflect the actual mix after production.
+  p.embeddedFreight![2] = 0.01
+  const [site, owner] = structuredClone([b, f] as const)
+  const copy = site.plant!
   manufacture(b, f, p, false)
+  const zig = testEngine()
+  setEngine(zig)
+  try {
+    manufacture(site, owner, copy, false)
+  } finally {
+    setEngine(undefined)
+  }
+  expect(zig.costs.runs).toBe(1)
+  expect(zig.demand.runs).toBe(1)
+  expect(copy).toEqual(p)
+  const gross = (plant: typeof p) =>
+    plant.made.reduce((sum, made, i) => sum + made * plant.price[i], 0)
+  expect(gross(copy)).toBe(gross(p))
+  expect(gross(copy)).toBeGreaterThan(0)
+  expect(copy.productionFreight!.some((value, i) => i >= 5 && value > 0)).toBe(true)
   const needed = products.map(() => 0)
   for (let i = 5; i < 40; i++) {
     for (const [j, need] of products[i].recipe) needed[j] += need * p.made[i]

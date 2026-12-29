@@ -5,6 +5,7 @@ import { markets } from './market-stats.mjs'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
+  intervalReport,
   closingStats,
   snapshot,
   statisticsRecord,
@@ -614,4 +615,14 @@ test('counts top five retention over exactly 240 closes with ten employers', () 
   lots.pop()
   m.observe()
   assert.equal(m.snapshot().ranked, 5)
+})
+
+test('uses incremental CPU per day and interval-end counts for slowdown', () => {
+  const point = (year, cpuUs) => ({ year, cpuUs, scale: { bases: 4, firms: 3, ships: 2 } })
+  const report = intervalReport([
+    [point(20, 7305000), point(20, 7305000)],
+    [point(40, 21915000), point(40, 10957500)],
+  ])
+  assert.ok(report.includes('| 40 | 2.0000 | 0.5000 | 4/3/2 | 4/3/2 |'))
+  assert.ok(report.includes('2.000 → 0.500'))
 })
