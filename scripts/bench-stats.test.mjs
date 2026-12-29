@@ -1,3 +1,4 @@
+import { combinedReport, historyLabel, summary } from './bench-summary.mjs'
 import { structure, footprintReport } from './bench-footprint.mjs'
 import { compilationCosts, deoptCounts } from './deopt.mjs'
 import { allocationRows, summarize } from './profile.mjs'
@@ -520,11 +521,18 @@ test('exports paired headline microseconds independently of annual samples', () 
   const base = [{ year: 200, cpuUs: 199999999 }]
   const head = [{ year: 200, cpuUs: 189999999 }]
   const pairs = [
-    [{ samples: base, cpuUs: 200000001 }, { samples: head, cpuUs: 190000002 }],
-    [{ samples: [], cpuUs: 200000003 }, { samples: [], cpuUs: 190000001 }],
+    [
+      { samples: base, cpuUs: 200000001, hash: 'a', layoutHash: 'c' },
+      { samples: head, cpuUs: 190000002, hash: 'b', layoutHash: 'c' },
+    ],
+    [
+      { samples: [], cpuUs: 200000003, hash: 'a', layoutHash: 'c' },
+      { samples: [], cpuUs: 190000001, hash: 'a', layoutHash: 'c' },
+    ],
   ]
   assert.deepEqual(statisticsRecord({ seed: 0, pairs }, 73050), {
     seed: 0,
+    history: '項目順のみ',
     base,
     head,
     timing: {
@@ -625,4 +633,42 @@ test('uses incremental CPU per day and interval-end counts for slowdown', () => 
   ])
   assert.ok(report.includes('| 40 | 2.0000 | 0.5000 | 4/3/2 | 4/3/2 |'))
   assert.ok(report.includes('2.000 → 0.500'))
+})
+
+test('200年の一覧は指定順を保ち、秒数を丸める前の比の幾何平均を出す', () => {
+  const a = { hash: 'a', layoutHash: 'x' }
+  const b = { hash: 'b', layoutHash: 'y' }
+  const result = (seed, base, head, report) => ({
+    seed,
+    stats: statisticsRecord({ seed, pairs: [[base, head]] }, 73050),
+    report,
+  })
+  const results = [
+    result(2026, { ...a, cpuUs: 2000000 }, { ...a, cpuUs: 1000000 }, '先の詳細'),
+    result(0, { ...a, cpuUs: 3000000 }, { ...b, cpuUs: 6000000 }, '次の詳細'),
+  ]
+  const text = summary(results)
+  assert.match(text, /^### 200年の計算時間　\+0\.0%/)
+  assert.ok(text.includes('| 2026 | 2.000000 | 1.000000 | **−50.0%** | 同じ |\n| 0 | 3.000000 | 6.000000 | **+100.0%** | 変化 |'))
+  assert.doesNotMatch(text, /先の詳細|次の詳細/)
+  assert.equal(combinedReport(results), text + '\n\n## シード 2026\n\n先の詳細\n\n## シード 0\n\n次の詳細')
+  assert.equal(historyLabel([[a, a], [a, b]]), '変化')
+})
+
+test('200年の一部欠落を明示し、1 MiBを超える詳細も1ファイルに全文を残す', () => {
+  const result = {
+    seed: 1,
+    stats: { timing: { rounds: [{ baseUs: 10, headUs: 9 }] }, history: '同じ' },
+    report: '計測結果',
+  }
+  const partial = summary([result, { seed: 3 }])
+  assert.match(partial, /集計未完了（1\/2件）/)
+  assert.match(partial, /\| 3 .*結果なし/)
+  const report = 'あ'.repeat(400000) + '\n最後の行\n'
+  const results = [{ ...result, report }, { seed: 3 }, { ...result, seed: 0 }]
+  assert.equal(
+    combinedReport(results),
+    summary(results) + '\n\n## シード 1\n\n' + report + '\n\n## シード 0\n\n計測結果',
+  )
+  assert.ok(Buffer.byteLength(summary(results)) < 1024 * 1024)
 })
