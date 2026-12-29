@@ -2,7 +2,7 @@ import { it, expect } from 'vitest'
 import { createWorld, relationKey } from './index'
 import { found } from './economy'
 import { commerce } from './commerce'
-import { defer, recordShipment, reviewLines, lineKey } from './lines'
+import { defer, recordShipment, reviewLines, lineKey, survey, berths } from './lines'
 
 function market() {
   const w = createWorld(2026),
@@ -92,4 +92,26 @@ it('lets three independent merchants dispatch in the same month', () => {
   const deliveries = Object.values(w.ships).filter((s) => s.contract)
   expect(new Set(deliveries.map((s) => s.ownerId)).size).toBe(3)
   expect(new Set(deliveries.map((s) => s.freighter?.hullId)).size).toBe(3)
+})
+
+it('checks live port capacity and reschedules a changed destination', () => {
+  const { w, a, b } = market()
+  a.damage = 0
+  a.maintenancePaid = 1
+  a.infrastructure = undefined
+  a.industry = 10
+  a.facilities[5].level = 0
+  expect(berths(a)).toBe(2)
+  a.facilities[5].level = 1
+  expect(berths(a)).toBe(3)
+  a.damage = 0.5
+  expect(berths(a)).toBe(1)
+  a.damage = 0
+  a.industry = 10000
+  expect(berths(a)).toBe(7)
+  expect(survey(w, a, b, 0)).toBe(true)
+  b.bodyId = 'mars'
+  const offset = Number(b.id.slice(1)) * 11
+  for (let month = 0; month < 12; month++)
+    expect(survey(w, a, b, month)).toBe((month + offset) % 3 === 0)
 })

@@ -1,3 +1,4 @@
+import { baseIndex } from './baseIndex'
 import type { Base, World } from './types'
 import type { Accounts } from './accounts'
 import data from '../data/economy.json'
@@ -68,7 +69,7 @@ export function setConsumerBase(w: World, reference?: number) {
 
 export function postCpi(w: World, indices?: Map<Base, number>) {
   if (!w.cpiBase) return
-  for (const b of Object.values(w.bases)) {
+  for (const b of baseIndex(w).all) {
     const a = b.accounts
     if (!b.plant || !a?.residents || b.unmanned || b.status === 'abandoned')
       continue
