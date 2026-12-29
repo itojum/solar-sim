@@ -58,6 +58,21 @@ function room(w: World, f: Faction) {
   )
 }
 
+// Limit shared by all suppliers of one port. Keep claim order when
+// checking the ceiling as well as when sizing the final offer.
+export function supplierRoom(w: World, to: Base) {
+  const capacity = (to.office?.last?.sales ?? 0) * 0.25
+  if (!(capacity > 0)) return 0
+  const owed = w.external?.debts[to.id]
+  let outstanding = 0
+  if (owed)
+    for (const d of owed) {
+      outstanding += d.balance
+      if (outstanding >= capacity) return 0
+    }
+  return capacity - outstanding
+}
+
 // Called only on a shortfall, for accepted, same-period foreign surface
 // deliveries. Never pledge goods already in transit or speculative resale lots.
 export function externalOffer(
@@ -111,17 +126,9 @@ export function externalOffer(
     return
   // Outstanding claims are nonnegative. Stop once they consume the
   // sales limit, keeping ledger order for all positive quotes.
-  const capacity = (to.office?.last?.sales ?? 0) * 0.25
-  if (!(capacity > 0)) return
   const collateral = available(from) * 0.2
   if (!(collateral > 0)) return
-  let outstanding = 0
-  if (owed)
-    for (const d of owed) {
-      outstanding += d.balance
-      if (outstanding >= capacity) return
-    }
-  const limit = Math.min(collateral, capacity - outstanding)
+  const limit = Math.min(collateral, supplierRoom(w, to))
   if (limit > 0) return { kind: 'credit', limit }
 }
 

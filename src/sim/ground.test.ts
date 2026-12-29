@@ -364,6 +364,35 @@ it('rechecks the producer price in transit and releases the unused invoice', () 
   expect(foreign.merchants).toBeCloseTo(100000 - d.value - d.tariff)
 })
 
+it.each([0, 1])('honors the last %i Cr of shared supplier credit before the cap', room => {
+  const { w, source, local, foreign } = setup()
+  local.blockade = 'test'
+  foreign.merchants = 0
+  merchantFlow(foreign)
+  foreign.office!.last = { ...foreign.office!.current, sales: 3200 }
+  source.businesses = {
+    商社: { state: '稼働', reserves: 5100, payroll: 100 } as Business,
+  }
+  const claim = {
+    from: source.id, seller: source.ownerId, buyer: foreign.ownerId, due: w.day + 60,
+  }
+  w.external = {
+    debts: {
+      [foreign.id]: [
+        { ...claim, kind: 'loan', balance: 300 },
+        { ...claim, kind: 'credit', balance: 500 - room },
+      ],
+    },
+    bills: {}, pairs: {}, committed: {},
+  }
+  clear(w)
+  const invoice = w.unposted?.[0]
+  expect((invoice?.value ?? 0) + (invoice?.tariff ?? 0)).toBeCloseTo(room)
+  expect(source.businesses.商社.reserves).toBeCloseTo(5100 - room)
+  expect(foreign.merchants).toBeCloseTo(0)
+  expect(w.external.debts[foreign.id].reduce((n, d) => n + d.balance, 0)).toBeCloseTo(800)
+})
+
 it('funds only the matched surface invoice and carries the same claim through save and repayment or default', () => {
   const { w, source, local, foreign } = setup()
   local.blockade = 'test'
