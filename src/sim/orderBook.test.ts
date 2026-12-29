@@ -125,3 +125,41 @@ it('opens every port in one catalogue and requotes only a changed store', async 
   expect(book.at(b).wanted(15)).toBeCloseTo(quotes.shortage(b, 15))
   expect(e.world!.counts[21]).toBe(2)
 })
+
+it('batches only changed holdings, inquiries and delivery costs after a clearing', async ({
+  onTestFinished,
+}) => {
+  const { testEngine } = await import('../test/wasm')
+  const { setEngine } = await import('../wasm/engine')
+  const w = coldWorld(2026)
+  const ports = Object.values(w.bases).filter((b): b is Port => !!b.plant)
+  const e = testEngine()
+  setEngine(e)
+  onTestFinished(() => setEngine(undefined))
+  const book = OrderBook.begin(w)
+  book.prepare(ports)
+  const live = e.world!
+  const calls = vi.spyOn(live, 'ledger')
+  onTestFinished(() => calls.mockRestore())
+  book.refresh(ports)
+  expect(calls).not.toHaveBeenCalled()
+  const [a, b, c] = ports
+  a.plant.stock[16] += 3
+  const demand = (b.plant.inquiries ??= b.plant.price.map(() => 0))
+  demand[24] = (demand[24] ?? 0) + 150
+  const costs = (c.plant.unitCost ??= c.plant.price.slice())
+  costs[17] = (costs[17] ?? c.plant.price[17]) + 500
+  a.stock.water += 1
+  book.refresh(ports, 5)
+  expect(calls.mock.calls.map(([kind, words]) => [kind, words])).toEqual([
+    [21, 42],
+  ])
+  expect(book.at(a).wanted(16)).toBeCloseTo(quotes.shortage(a, 16))
+  expect(book.at(b).spare(24)).toBeCloseTo(quotes.surplus(b, 24))
+  expect(book.at(c).ask(17)).toBeCloseTo(quotes.askPrice(c, 17))
+  expect(live.counts[21]).toBe(2)
+  book.refresh(ports)
+  expect(calls.mock.calls[1].slice(0, 2)).toEqual([21, 14])
+  expect(book.at(a).bid(0)).toBeCloseTo(quotes.bidPrice(a, 0))
+  expect(live.counts[21]).toBe(3)
+})

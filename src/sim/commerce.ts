@@ -577,6 +577,7 @@ function clearMarket(
       l.next = renewals[k + 13]
     }
   }
+  if (wasm?.world) orders.refresh(ports)
   const resaleOrders = planResale(w, ports, incoming, locked, reserved, orders)
   if (
     !quays.size &&
@@ -901,6 +902,7 @@ function clearMarket(
     }
   }
   if (spot) {
+    orders.refresh(ports, 5)
     collectSpace(
       w,
       ports,
@@ -1117,6 +1119,7 @@ function clearMarket(
         continue
       const full = exhausted(to) || available(from) <= 0
       if (!full && !remainders.size) continue
+      if (wasm?.world) orders.refresh([from, to], 5)
       const supply = orders.at(from)
       const demand = orders.at(to)
       // Give delayed yard orders first use of spare space. Visit every other

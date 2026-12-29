@@ -64,6 +64,30 @@ export class OrderBook {
     }
   }
 
+  // Requote only stores changed since the previous phase. Use the same
+  // keys and the same Zig prices as the single-store fallback below.
+  refresh(ports: Iterable<Port>, first = 0) {
+    const live = engine?.world
+    if (!live) return
+    const stores: PortOrders[] = []
+    const items: number[] = []
+    for (const port of ports) {
+      const row = this.at(port)
+      for (let i = first; i < products.length; i++) {
+        if (row.fresh(i)) continue
+        stores.push(row)
+        items.push(i)
+      }
+    }
+    if (!items.length) return
+    const data = live.ledger(21, 14 * items.length, (d) => {
+      for (let j = 0; j < items.length; j++)
+        writeStore(d, 14 * j, stores[j].port, items[j])
+    })
+    for (let j = 0; j < items.length; j++)
+      stores[j].accept(items[j], data, 14 * j, data, 14 * j + 2)
+  }
+
   at(port: Port) {
     let row = this.rows.get(port)
     if (!row) this.rows.set(port, (row = new PortOrders(port)))
@@ -140,6 +164,17 @@ export class PortOrders {
     for (let field = 0; field < 4; field++)
       row[pos + demand + field] = values[value + field]
     this.valid[i] = 15
+  }
+
+  fresh(i: number) {
+    const pos = i * columns
+    const p = this.port.plant
+    return (
+      this.valid[i] === 15 &&
+      this.quotes[pos + held] === stock(this.port, i) &&
+      this.quotes[pos + inquiry] === (p.inquiries?.[i] ?? 0) &&
+      this.quotes[pos + cost] === (p.unitCost?.[i] ?? p.price[i])
+    )
   }
 
   // A local sale, a new launch or yard work can change inventory even for
