@@ -9,6 +9,8 @@ export function newLot(owner: string, units: number): Lot {
     stopped: undefined,
     operating: undefined,
     equipment: undefined,
+    premium: undefined,
+    method: undefined,
     weight: undefined,
   }
   lot.made = lot.sales = lot.result = 0

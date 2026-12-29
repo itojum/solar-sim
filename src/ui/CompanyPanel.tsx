@@ -1,3 +1,4 @@
+import { completeValues, companyKeys, companyAxes, companyPosition } from '../sim/companyValues'
 import type { Base, World } from '../sim/types'
 import { date } from './common'
 import { fineAmount } from './credits'
@@ -21,6 +22,7 @@ export function CompanyPanel({
       </p>
       {p.lots.map((l) => {
         const f = world.companies?.[l.owner]
+        const v = completeValues(world.seed, f?.id ?? b.id + '/' + p.item, f?.values)
         const branch = f?.branches.find(
           (r) => r.base === b.id && r.name === name,
         )
@@ -30,8 +32,34 @@ export function CompanyPanel({
               {f
                 ? (f.identity?.name ?? f.specialty + '社') + ' ' + f.id
                 : '組合'}
-              　{l.units * 10}% {l.stopped ? '停止中' : ''}
+              　{l.units * 10}% {l.stopped ? '停止中' : ''} {l.method && !l.stopped ? '・' + l.method : ''}
             </strong>
+            {(f || (p.item >= 15 && p.lots.length > 1)) && (
+              <div className="traitList">
+                <strong>経営の気質　− 革新 ／ ＋ 保守</strong>
+                {companyKeys.map(key => {
+                  const [low, high, hint] = companyAxes[key]
+                  const value = companyPosition(v, key)
+                  const lean = Math.round((value - 50) * 2)
+                  return (
+                    <div key={key} title={hint} tabIndex={0} aria-label={hint}>
+                      <span className={lean < 0 ? 'on' : ''}>−{low}</span>
+                      <i aria-hidden="true">
+                        <i style={{
+                          background: world.factions[f?.country ?? b.ownerId]?.color ?? 'currentColor',
+                          left: Math.min(50, value) + '%',
+                          width: Math.abs(value - 50) + '%',
+                        }} />
+                      </i>
+                      <span className={lean > 0 ? 'on' : ''}>＋{high}</span>
+                      <b>{lean ? (lean > 0 ? '+' : '') + lean : '中間'}</b>
+                    </div>
+                  )
+                })}
+              </div>
+            )}
+            {f && <p>経営者 第{f.management?.generation ?? 1}代
+              {f.management && ' ／ 就任 ' + date(f.management.since)}</p>}
             <p>
               直近決算の生産 {fineAmount(l.made)} ・ 売上 {cr(l.sales)} ・ 損益{' '}
               {cr(l.result)}
@@ -78,6 +106,12 @@ export function CompanyPanel({
                   本社・創業地 {f.identity?.city ?? world.bases[f.home]?.name}{' '}
                   ／ 創業 {f.founded == null ? '不明' : date(f.founded)} ／
                   出資者 創業地の{f.specialty}組合
+                </p>
+                <p>
+                  信頼 {(f.trust?.score ?? 50).toFixed(2)} / 100（中立50・四半期更新）
+                </p>
+                <p>
+                  当期の給与上乗せ額（支給予定） {cr(l.premium ?? 0)} ／ 累計地域支援 {cr(f.relief ?? 0)}
                 </p>
                 <p>
                   繁栄度{' '}

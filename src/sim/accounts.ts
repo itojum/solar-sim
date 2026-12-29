@@ -1,3 +1,5 @@
+import { supplementWages } from './companySharing'
+import { reviewModes } from './operatorMode'
 import { numericRow } from './numericRows'
 import { closeOrbitOrders } from './orbitalOperator'
 import { beginContracts } from './contractWork'
@@ -592,6 +594,11 @@ function produce(w: World, cycle: number, rehearsal: boolean) {
     p.rations = counter.rations ?? 0
     counter.rations = 0
     b.incomeRate = w.factions[b.ownerId].budget?.nextIncomeRate ?? incomeRate
+    for (const name of b.factories ?? []) {
+      const shop = b.plots?.[name]
+      if (shop && shop.item >= 15 && (shop.lots.length > 1 || shop.lots[0]?.method))
+        reviewModes(w, b, shop)
+    }
     active.push(b)
   }
   for (const sites of areas) {
@@ -603,8 +610,9 @@ function produce(w: World, cycle: number, rehearsal: boolean) {
     for (const b of sites) {
       const automation = localTech(b, owner).automation
       accumulateTraining(b, (w.day - START_DAY) % 90 === 0)
-      if (reviewNow(b, w.day, cycle)) recruit(b, automation)
-      else renewShifts(b, automation)
+      if (reviewNow(b, w.day, cycle)) recruit(b, automation, w.companies)
+      else renewShifts(b, automation, w.companies)
+      supplementWages(w, b)
       fundUntilPayment(b, owner)
       fundProcessing(b)
       for (let i = 0; i < 5; i++) {

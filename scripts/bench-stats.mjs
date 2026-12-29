@@ -393,6 +393,10 @@ export function statisticsReport(seed, base, head) {
     trend(metrics.slice(6, 12)),
     trend(metrics.slice(12, 17)),
     trend(metrics.slice(17)),
+    ...pairs.filter(([, b]) => b.employment).map(([a, b]) =>
+      'Employment ' + b.year + ' ' + JSON.stringify({ base: a.employment, head: b.employment })),
+    ...pairs.filter(([, b]) => b.industry).map(([a, b]) =>
+      "Industry " + b.year + " " + JSON.stringify({ base: a.industry, head: b.industry })),
     ...pairs
       .filter(([, b]) => b.firms)
       .map(

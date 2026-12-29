@@ -1,3 +1,11 @@
+import { divideCompany } from './companyDivision'
+import { enter, managementFee } from './entry'
+import { applicantMix, applicantShares } from './employerChoice'
+import { trustBook, closeTrust, observeEmployer, workplaceSignal } from './companyTrust'
+import { newHouseholds } from './households'
+import { syncEmployers, watchEmployerHires } from './servicePlots'
+import { supplementWages, shareProfit } from './companySharing'
+import { valuesOf } from './companyValues'
 import { succeed } from './succession'
 import { creditMonth, openBank, drawCompany } from './credit'
 import { START_DAY, relationKey } from './core'
@@ -152,6 +160,7 @@ it('awards one shortage route, counts real shipments, and revokes missed contrac
   w.lines![c.key].misses = 2
   reviewContracts(w)
   expect(f.breaches).toBe(1)
+  expect(f.trust?.missed).toBe(1)
   expect(w.priority![to.ownerId]).toBeUndefined()
   ship()
   w.companyPriority = false
@@ -163,6 +172,7 @@ it('awards one shortage route, counts real shipments, and revokes missed contrac
   w.day += 360
   reviewContracts(w)
   expect(f.fulfilled).toBe(1)
+  expect(f.trust?.fulfilled).toBe(1)
 })
 it('binds cargo at dispatch and charges rejection to its original owner after restore and shutdown', () => {
   const { w, b, x } = fixture()
@@ -332,4 +342,252 @@ it('offers the second shortage route to a rival and respects restored awards', (
   delete copy.priority![second.ownerId]
   reviewContracts(copy)
   expect(copy.priority![second.ownerId].company).toBe(rival.id)
+})
+
+it('spins off a second producer only from the remaining cooperative balance', () => {
+  const { w, b, x } = fixture()
+  const p = b.plots!.製鋼所
+  const first = spinOff(w, b, '製鋼所', 2)!
+  const coop = p.lots[0]
+  expect(spinOff(w, b, '製鋼所', 2)).toBeUndefined()
+  coop.employer = { ...x, staffOnDuty: 0, reserves: 0 }
+  expect(spinOff(w, b, '製鋼所', 2)).toBeUndefined()
+  coop.employer.reserves = 250
+  const before = x.reserves + first.cash
+  const second = spinOff(w, b, '製鋼所', 2)!
+  expect(p.lots.map(l => l.units)).toEqual([6, 2, 2])
+  expect(coop.employer.reserves).toBe(240)
+  expect(x.reserves + first.cash + second.cash).toBeCloseTo(before)
+  expect(spinOff(w, b, '製鋼所', 2)).toBeUndefined()
+})
+
+it('adds two stable values to legacy companies without replacing earned traits', () => {
+  const { w, b } = fixture()
+  const f = spinOff(w, b, '製鋼所')!
+  f.values!.expansion = 23
+  const legacy = JSON.parse(JSON.stringify(f))
+  delete legacy.values.sharing
+  delete legacy.values.publicGood
+  expect(valuesOf(w.seed, legacy)).toEqual(f.values)
+})
+
+it('pays only emergency aid from realized, unencumbered earnings', () => {
+  const { w, b } = fixture()
+  const f = spinOff(w, b, '製鋼所')!
+  const lot = b.plots!.製鋼所.lots.find(l => l.owner === f.id)!
+  const shop = lot.employer ?? b.businesses!.製鋼所
+  shop.workers = 10
+  b.households = newHouseholds()
+  const groups = b.households.groups
+  for (const g of groups) {
+    g.population = 10
+    g.savings = 0
+  }
+  f.cash = 100
+  f.lastIncome = 20
+  f.branches[0].remitted = 20
+  f.reports = { day: w.day, interest: 0, workers: 10, specialtySales: 30, flows: [[30, 15, 11, 0]] }
+  f.values!.sharing = f.values!.publicGood = 100
+  b.damage = 0.3
+  f.overdue = 1
+  shareProfit(w, f, 1)
+  expect(f.cash).toBe(100)
+  f.overdue = 0
+  shareProfit(w, f, 1)
+  expect(f.relief).toBeCloseTo(0.5)
+  expect(f.trust?.relief).toBeCloseTo(1 / 3)
+  expect(groups.map(g => g.savings)).toEqual([0.125, 0.125, 0.125, 0.125])
+  expect(f.cash + groups.reduce((n, g) => n + g.savings, 0)).toBeCloseTo(100)
+  expect(f.lastIncome).toBeCloseTo(19.5)
+})
+
+it('adds only the company supplement to payroll and excludes the cooperative', () => {
+  const { w, b, x } = fixture()
+  const f = spinOff(w, b, '製鋼所')!
+  const p = b.plots!.製鋼所
+  const [coop, lot] = p.lots
+  f.values!.sharing = 100
+  x.workers = 10
+  x.payroll = 100
+  b.labor = { payroll: 100 } as NonNullable<typeof b.labor>
+  syncEmployers(p, x)
+  lot.result = 100
+  const households = b.households = newHouseholds()
+  supplementWages(w, b)
+  syncEmployers(p, x)
+  expect(lot.premium).toBeCloseTo(2.4)
+  expect(lot.employer!.payroll).toBeCloseTo(32.4)
+  expect(coop.employer!.payroll).toBeCloseTo(70)
+  expect(x.payroll).toBeCloseTo(102.4)
+  expect(b.labor.payroll).toBeCloseTo(102.4)
+  expect(b.labor.incomeTax).toBeGreaterThan(0)
+  expect(households.groups.every(g => g.savings === 0)).toBe(true)
+  x.payroll = b.labor.payroll = 100
+  lot.result = -1
+  supplementWages(w, b)
+  expect(lot.premium).toBeUndefined()
+  expect(lot.employer!.payroll).toBeCloseTo(30)
+})
+
+it('rewards observed actions only, decays toward neutral and preserves pending evidence', () => {
+  const { w, b, x } = fixture()
+  const f = spinOff(w, b, '製鋼所')!
+  const p = b.plots!.製鋼所
+  f.values!.publicGood = 100
+  closeTrust(f)
+  expect(f.trust!.score).toBe(50)
+  const lot = p.lots[1]
+  const e = lot.employer ?? x
+  e.payroll = e.disbursed = 10
+  lot.made = lot.sales = 1
+  lot.result = -1
+  for (let i = 0; i < 12; i++) observeEmployer(f, lot, x, true)
+  const saved = JSON.parse(JSON.stringify(f))
+  closeTrust(f)
+  closeTrust(saved)
+  expect(saved.trust).toEqual(f.trust)
+  expect(f.trust!.score).toBe(50.65)
+  closeTrust(f)
+  expect(f.trust!.score).toBe(50.62)
+  e.arrears = 1
+  observeEmployer(f, lot, x, false)
+  closeTrust(f)
+  expect(f.trust!.score).toBeLessThan(50)
+  trustBook(f).score = 100
+  expect(workplaceSignal(w.companies, p)).toBeCloseTo(0.3)
+  lot.stopped = true
+  expect(workplaceSignal(w.companies, p)).toBe(0)
+})
+
+it('applies applicant preferences only to additional staff and replays after saving', () => {
+  const { w, b, x } = fixture()
+  const f = spinOff(w, b, '製鋼所')!
+  const p = b.plots!.製鋼所
+  const [coop, lot] = p.lots
+  b.labor = { payroll: 1000, unemployment: 0.05 } as NonNullable<typeof b.labor>
+  x.workers = 100
+  x.payroll = 100
+  syncEmployers(p, x)
+  f.values!.sharing = f.values!.publicGood = f.values!.expansion = 100
+  trustBook(f).score = 100
+  lot.premium = 2.4
+  lot.result = 0
+  x.workers = x.payroll = 1000
+  const saved = JSON.parse(JSON.stringify(w))
+  layOutWorld(saved)
+  const hires: number[][] = []
+  watchEmployerHires(w, (_, added) => hires.push(added))
+  supplementWages(w, b)
+  supplementWages(saved, saved.bases.b0)
+  expect(hires).toHaveLength(1)
+  expect(hires[0][0]+hires[0][1]).toBe(900)
+  expect(hires[0][1]).toBeGreaterThan(270)
+  expect(lot.employer!.workers).toBe(30 + hires[0][1])
+  expect(coop.employer!.workers! + lot.employer!.workers!).toBe(1000)
+  expect(lot.employer!.payroll! + coop.employer!.payroll!).toBeCloseTo(1000)
+  expect(saved.bases.b0.plots.製鋼所.lots[1].employer.workers).toBe(lot.employer!.workers)
+  expect(lot.premium).toBeUndefined()
+  supplementWages(w, b)
+  expect(hires).toHaveLength(1)
+  lot.stopped = true
+  x.workers = 1001
+  supplementWages(w, b)
+  expect(hires[1]).toEqual([1, 0])
+})
+
+it('changes relative applicant counts with local conditions and excludes arrears of three periods', () => {
+  const { w, b, x } = fixture()
+  spinOff(w, b, '製鋼所')
+  const p = b.plots!.製鋼所
+  x.workers = x.payroll = 100
+  syncEmployers(p, x)
+  b.labor = { unemployment: 0.05 } as NonNullable<typeof b.labor>
+  b.welfare = 0.8
+  const normal = applicantMix(w, b, x)
+  expect(normal.slice(1)).toEqual([25, 15, 10, 15])
+  b.labor.unemployment = 0.2
+  b.labor.vacancyRate = 0.2
+  b.welfare = 1
+  x.hours = 44
+  x.arrears = 1
+  const changed = applicantMix(w, b, x)
+  for (let i = 0; i < 5; i++) expect(changed[i]).toBeGreaterThan(normal[i])
+  const l = p.lots[1]
+  l.employer!.delinquent = 3
+  expect(applicantShares(w, b, x, p.lots, 100)[1]).toBe(0)
+})
+
+it('tries the next qualified plot after collateral vetoes the best candidate', () => {
+  const { w, b, x } = fixture()
+  for (let i = 12; i < 36; i++) {
+    w.day += 30
+    closePlots(w)
+  }
+  const p = b.plots!.製鋼所
+  b.plots!.建材工場 = structuredClone(p)
+  b.businesses!.建材工場 = structuredClone(x)
+  p.pledged = 10
+  b.plots!.建材工場.lots[0].result /= 2
+  const money = x.reserves
+  const f = enter(w, b, 1)!
+  expect(f.specialty).toBe('建材工場')
+  expect(x.reserves).toBe(money)
+  expect(p.lots).toHaveLength(1)
+  expect(w.nextCompany).toBe(1)
+})
+
+it('prices additional layers continuously and bounds the workforce charge', () => {
+  expect(managementFee(1000, 1000, 100000)).toBe(1)
+  expect(managementFee(1000, 1000, 200000)).toBe(1.5)
+  expect(managementFee(1000, 1000, 1e9)).toBe(5)
+  expect(managementFee(1000, -1, 1e9)).toBe(0)
+})
+
+it('keeps jobs, inventory and cash through a division and a save round trip', () => {
+  const { w, b } = fixture()
+  const f = spinOff(w, b, '製鋼所')!
+  const site = structuredClone(b)
+  site.id = 'b1'
+  w.bases.b1 = site
+  w.day += 1800
+  const p = site.plots!.製鋼所
+  p.streak = 24
+  p.last = w.day
+  const lot = p.lots[1]
+  lot.sales = 5000
+  lot.result = 10
+  site.businesses!.製鋼所.workers = 2000000
+  syncEmployers(p, site.businesses!.製鋼所)
+  const staff = lot.employer!.workers
+  const r = { ...f.branches[0], base: site.id, working: 12 }
+  f.branches.push(r)
+  f.invested += r.cost
+  f.cash = 80
+  f.reports = { day: w.day, interest: 0, specialtySales: 10000, workers: 1200000,
+    flows: [[10000, 100, 80, 0, {}, 0, 0, managementFee(f.capital, 10000, 1200000)]] }
+  const account = { stock: 2, value: 16, afloat: 1, transit: 0, arrived: 0,
+    accepted: 0, cost: 0, sales: 0, margin: 0 }
+  p.accounts = { [f.id]: account }
+  const counts = { b1: 0 }, taken = new Set<string>()
+  const divide = () => divideCompany(w, f, counts, taken)
+  expect(divide()).toBeUndefined()
+  account.afloat = 0
+  taken.add(site.id)
+  expect(divide()).toBeUndefined()
+  taken.clear()
+  const before = f.cash + f.invested
+  const g = divide()!
+  expect(g.parentCompany).toBe(f.id)
+  expect(g.cash + g.invested + f.cash + f.invested).toBeCloseTo(before)
+  expect(f.branches).toHaveLength(1)
+  expect(g.branches[0]).toBe(r)
+  expect(lot.owner).toBe(g.id)
+  expect(lot.employer!.workers).toBe(staff)
+  expect(p.accounts).toEqual({ [g.id]: account })
+  expect(counts.b1).toBe(1)
+  expect(taken.has(site.id)).toBe(true)
+  const saved = JSON.parse(JSON.stringify(w))
+  layOutWorld(saved)
+  expect(saved.companies[g.id].parentCompany).toBe(f.id)
+  expect(saved.bases.b1.plots.製鋼所.lots[1].owner).toBe(g.id)
 })

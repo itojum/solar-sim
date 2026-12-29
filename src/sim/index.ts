@@ -311,3 +311,5 @@ function finishDay(w: World, slot: number, cycle: number) {
   }
 }
 export { worldProductivity } from './industryProductivity'
+
+export { watchEmployerHires } from './servicePlots'

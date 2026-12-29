@@ -535,3 +535,83 @@ test('exports paired headline microseconds independently of annual samples', () 
     },
   })
 })
+
+import { industryStats } from './industry-stats.mjs'
+
+test('counts sustained production failures once and resets after abandonment', () => {
+  const stats = industryStats()
+  const p = { item: 0, lots: [{ owner: '' }, { owner: 'a' }, { owner: 'b' }] }
+  const b = { plots: { farm: p }, plant: { made: [0], stock: [0], target: [1] } }
+  const w = { day: 0, bases: { b } }
+  function close(n, made) {
+    while (n--) {
+      p.last = w.day += 30
+      b.plant.made[0] = made
+      stats.observe(w)
+    }
+  }
+  close(3, 1)
+  close(5, 0)
+  assert.equal(stats.snapshot().events, 0)
+  close(3, 0)
+  close(3, 1)
+  assert.deepEqual(stats.snapshot(), { events: 1, recovered: 1, scarce: 1,
+    exposure: 6, idle: 3, facilities: 1, multiple: 1, mixed: 0 })
+  b.status = 'abandoned'
+  close(1, 0)
+  b.status = 'stable'
+  close(8, 0)
+  assert.equal(stats.snapshot().events, 1)
+})
+
+import { employmentStats } from './employment-stats.mjs'
+test('measures hiring after transfers, local and global concentration, and right censoring', () => {
+  const lots = [
+    { owner: '', units: 1, employer: { workers: 10 } },
+    { owner: 'a', units: 8, employer: { workers: 80 } },
+    { owner: 'b', units: 1, employer: { workers: 10 } },
+  ]
+  const w = { day: 10, bases: { home: {
+    plots: { mill: { item: 2, lots } }, businesses: { mill: { workers: 100 } }
+  } }, companies: { a: { founded: 10 }, b: { founded: 40 } } }
+  let hires
+  const m = employmentStats(w, (_, fn) => { hires = fn })
+  w.day = 70
+  hires(lots,[1,7,2])
+  m.observe()
+  const first = m.snapshot()
+  assert.equal(first.entrantWins,2)
+  assert.equal(first.contested,10)
+  assert.equal(first.entrantExpected,1)
+  assert.equal(first.sharedHhi,0.66)
+  assert.equal(first.multiTop,0.8)
+  assert.equal(first.top,80/90)
+  assert.equal(first.eligible,0)
+  m.observe()
+  assert.equal(m.snapshot().longestDominance,2)
+  lots[1].employer.workers = 5
+  lots[2].employer.workers = 85
+  w.day += 1900
+  m.observe()
+  assert.equal(m.snapshot().survived,1)
+  assert.equal(m.snapshot().leaderChanges,1)
+  assert.equal(first.periods,1)
+  assert.equal(employmentStats(w).snapshot().additions,null)
+})
+
+test('counts top five retention over exactly 240 closes with ten employers', () => {
+  const lots = Array.from({length: 10}, (_, i) =>
+    ({owner: String(i), units: 1, employer: {workers: i + 1}}))
+  const m = employmentStats({day: 0, bases: {b: {
+    plots: {a: {item: 1, lots}}, businesses: {a: {workers: 55}}
+  }}})
+  for (let i = 0; i < 240; i++) m.observe()
+  assert.equal(m.snapshot().ranked, 0)
+  lots[0].employer.workers = 12
+  m.observe()
+  assert.equal(m.snapshot().retained, 4)
+  assert.equal(m.snapshot().ranked, 5)
+  lots.pop()
+  m.observe()
+  assert.equal(m.snapshot().ranked, 5)
+})

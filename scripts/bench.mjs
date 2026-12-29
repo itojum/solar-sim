@@ -1,3 +1,5 @@
+import { employmentStats } from './employment-stats.mjs'
+import { industryStats } from './industry-stats.mjs'
 import { structure, footprintReport } from './bench-footprint.mjs'
 import { orderedLayout } from './bench-layout.mjs'
 import { deoptReport } from './deopt.mjs'
@@ -31,7 +33,7 @@ function hash(world) {
 
 // メモリの状態が混ざらないよう、版ごとに別のプロセスで計算する。
 async function measure(bundle) {
-  const { createWorld, step, bodyNames, worldProductivity } = await import(
+  const { createWorld, step, bodyNames, worldProductivity, watchEmployerHires } = await import(
     pathToFileURL(bundle).href
   )
   let finalWorld
@@ -70,6 +72,8 @@ async function measure(bundle) {
     const samples = []
     const closings = statistics ? closingStats(world.day) : null
     const market = markets(worldProductivity)
+    const industry = industryStats()
+    const jobs = statistics && employmentStats(world, watchEmployerHires)
     function advance(end, tracker) {
       let start = process.cpuUsage()
       for (; day < end; day++) {
@@ -85,6 +89,8 @@ async function measure(bundle) {
           elapsed += cpu.user + cpu.system
           tracker.observe(world)
           market.observe(world)
+          industry.observe(world)
+          jobs.observe()
           start = process.cpuUsage()
         }
       }
@@ -101,6 +107,8 @@ async function measure(bundle) {
         row.growth = closings.growth()
         row.flows = closings.flows()
         row.market = market.snapshot(world)
+        row.industry = industry.snapshot()
+        row.employment = jobs.snapshot()
         if (year === 200) row.allMean = closings.all()
         if (year === 200)
           row.footprint = {

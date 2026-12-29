@@ -1,7 +1,11 @@
+import { divideCompany, headquartersLimit } from './companyDivision'
+import { closeTrust, observeEmployer, type Trust } from './companyTrust'
+import { shareProfit } from './companySharing'
+import { valuesOf, type CompanyValues, type Management } from './companyValues'
 import { exitOperator } from './operatorCredit'
 import { remitBranch, releaseBranch, type FacilityLoan } from './branchFinance'
 import { succeed } from './succession'
-import { enter, managementFee } from './entry'
+import { enter, founder, managementFee } from './entry'
 import { captureResults, type Reports } from './companyReports'
 import { registerIdentity, type Identity } from './companyNames'
 import { liquidateOrbitalShares } from './orbitalAccess'
@@ -31,6 +35,11 @@ export type BranchRight = {
   due?: number
 }
 export type Company = {
+  trust?: Trust
+  relief?: number
+  values?: CompanyValues
+  management?: Management
+  parentCompany?: string
   successor?: string
   identity?: Identity
   reports?: Reports
@@ -130,7 +139,7 @@ export function buyPlots(
   note(w, f, b, name + 'の' + units + '区画を取得')
   return true
 }
-export function spinOff(w: World, b: Base, name: string) {
+export function spinOff(w: World, b: Base, name: string, units: 2 | 3 = 3) {
   const p = b.plots?.[name],
     x = b.businesses?.[name]
   if (
@@ -138,13 +147,14 @@ export function spinOff(w: World, b: Base, name: string) {
     !p ||
     p.streak < 12 ||
     p.pledged ||
-    p.lots.length !== 1 ||
-    p.lots[0].owner ||
+    !founder(p) ||
     !w.factions[b.ownerId]?.budget
   )
     return
-  const capital = p.book * 0.4
+  const capital = p.book * ((units + 1) / 10)
   if (!(capital > 0 && investable(x) >= capital && x.profit * 60 > capital))
+    return
+  if (p.lots.length > 1 && (units !== 2 || availableCash(x, p.lots[0], p) < capital))
     return
   const id = 'co' + (w.nextCompany ?? 0)
   const f: Company = {
@@ -162,9 +172,11 @@ export function spinOff(w: World, b: Base, name: string) {
     history: [],
     founded: w.day,
   }
+  valuesOf(w.seed, f)
   registerIdentity(w, f)
-  if (!buyPlots(w, f, b, name, 3)) return
+  if (!buyPlots(w, f, b, name, units)) return
   postCash(x, -capital, cooperativeOwner(p))
+  p.track = undefined
   ;(w.companies ??= {})[id] = f
   w.nextCompany = (w.nextCompany ?? 0) + 1
   return f
@@ -177,7 +189,7 @@ function settle(w: World, f: Company, sales: number) {
     h.status !== 'abandoned' &&
     origin.state !== '閉鎖' &&
     allowed(w, f, h)
-  const fee = Math.max(0, Math.min(f.cash, managementFee(f.capital, sales)))
+  const fee = Math.max(0, Math.min(f.cash, managementFee(f.capital, sales, f.reports?.workers)))
   f.lastIncome = 0
   if (payable) {
     f.cash -= fee
@@ -202,6 +214,11 @@ function settle(w: World, f: Company, sales: number) {
       x.state !== '閉鎖' &&
       allowed(w, f, b) &&
       !w.factions[f.country]?.mergedInto
+    if (valid && !l.stopped) {
+      const essential = p.item === 0 || p.item === 2 || p.item === 3 || p.item === 28
+      observeEmployer(f, l, x, !!(essential && b.plant &&
+        b.plant.stock[p.item] < 0.25 * b.plant.target[p.item]))
+    }
     r.remitted = 0
     if (valid && (!l.stopped || l.result !== 0 || r.due)) {
       // Only move cash. Profit, corporate tax and sales were already booked locally.
@@ -273,6 +290,7 @@ function settle(w: World, f: Company, sales: number) {
     }
   }
   if (!f.branches.length) liquidateOrbitalShares(w, f)
+  else shareProfit(w, f, payable ? fee : 0)
   // Return excess cash to the founding cooperative, not to the treasury.
   // If the creditor disappears the liquidation balance stays on the book.
   if (payable) {
@@ -298,9 +316,11 @@ export function closeCompanies(w: World) {
   for (const id in w.companies) {
     const f = w.companies[id]
     if (f.closed) continue
+    valuesOf(w.seed, f)
     captureResults(w, f)
     const latest = f.reports?.flows.at(-1)
     const fee = settle(w, f, latest?.[0] ?? 0)
+    if ((w.day - START_DAY) % 90 === 0) closeTrust(f)
     if (latest) {
       latest[7] = fee
       latest[2] -= fee
@@ -322,6 +342,7 @@ export function closeCompanies(w: World) {
   }
   const annual = (w.day - START_DAY) % 360 === 0
   if (!annual) return
+  const occupied = new Set<string>()
   let market = 0
   for (const f of Object.values(w.factions))
     if (!f.mergedInto) market += Math.max(0, f.accounts?.gdp ?? 0)
@@ -331,14 +352,22 @@ export function closeCompanies(w: World) {
   )
   for (const id in w.bases) {
     const count = counts[id] ?? 0
-    if (count >= 2) continue
     const b = w.bases[id]
+    const limit = headquartersLimit(b)
+    if (count >= limit) continue
     const country = w.factions[b.ownerId]
     const local = ((country?.accounts?.gdp ?? 0) * 30) / 365.2425
     const minimum =
       !represented.has(b.ownerId) && local > 0
         ? Math.min(monthly * 0.002, local * 0.001)
-        : monthly * (count ? 0.012 : 0.0045)
-    if (enter(w, b, minimum)) represented.add(b.ownerId)
+        : Math.min(
+            monthly * (count ? 0.006 : 0.003),
+            local > 0 ? local * (count ? 0.02 : 0.01) : Infinity,
+          )
+    if (enter(w, b, minimum)) {
+      represented.add(b.ownerId)
+      occupied.add(id)
+    }
   }
+  for (const f of live) divideCompany(w, f, counts, occupied)
 }

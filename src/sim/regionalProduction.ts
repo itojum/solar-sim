@@ -1,3 +1,5 @@
+import { factoryFor } from './factories'
+import { powerRatio } from './operatorMode'
 import { clearRow, numericRow } from './numericRows'
 import { empty, resources } from './core'
 import { baseIndex, regionKey } from './baseIndex'
@@ -21,6 +23,7 @@ export type District = {
   openingStock: number[]
   exposed: number[]
   oxygen: number
+  powerRatio: Float64Array
   capacity: Float64Array
   rates: Float64Array
   output: Float64Array[]
@@ -80,6 +83,7 @@ function newDistrict(sites: Base[]): District {
     weight: new Float64Array(40),
     installed: new Float64Array(40),
     largest: new Float64Array(40),
+    powerRatio: new Float64Array(40),
     capacity: new Float64Array(40),
     rates: new Float64Array(40),
     output: sites.map(() => new Float64Array(40)),
@@ -373,7 +377,9 @@ export function distributeProduction(d: District) {
         item = p.inputLots![k + 1]
       if (out === 1 && item < 5) continue
       const part = out >= 5 && d.capacity[out] ? output[j][out] : share
-      const volume = p.inputLots![k + 2] * part
+      const ratio = item === 2 && out >= 15 && d.powerRatio[out]
+        ? powerRatio(b.plots?.[factoryFor(out)!]) / d.powerRatio[out] : 1
+      const volume = p.inputLots![k + 2] * part * ratio
       if (volume > 0) {
         lots[countLots++] = out
         lots[countLots++] = item
