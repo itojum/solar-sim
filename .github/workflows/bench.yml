@@ -145,3 +145,17 @@ jobs:
         env:
           SEEDS: ${{ inputs.seeds }}
         run: node scripts/bench-summary.mjs "$SEEDS" >> "$GITHUB_STEP_SUMMARY"
+      - name: 全シードの詳細を1ファイルで保存する
+        if: ${{ !cancelled() && hashFiles('bench-report.md') != '' }}
+        id: report
+        uses: actions/upload-artifact@v4
+        with:
+          name: bench-report-all
+          path: bench-report.md
+          if-no-files-found: error
+          overwrite: true
+      - name: 実行概要にダウンロードリンクを載せる
+        if: ${{ !cancelled() && steps.report.outputs.artifact-url != '' }}
+        env:
+          REPORT_URL: ${{ steps.report.outputs.artifact-url }}
+        run: echo "[全シードの詳細をダウンロード（ZIP内に bench-report.md 1件）]($REPORT_URL)" >> "$GITHUB_STEP_SUMMARY"

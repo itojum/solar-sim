@@ -1,4 +1,4 @@
-import { historyLabel, summary } from './bench-summary.mjs'
+import { combinedReport, historyLabel, summary } from './bench-summary.mjs'
 import { structure, footprintReport } from './bench-footprint.mjs'
 import { compilationCosts, deoptCounts } from './deopt.mjs'
 import { allocationRows, summarize } from './profile.mjs'
@@ -639,11 +639,12 @@ test('200年の一覧は指定順を保ち、秒数を丸める前の比の幾�
   const text = summary(results)
   assert.match(text, /^### 200年の計算時間　\+0\.0%/)
   assert.ok(text.includes('| 2026 | 2.000000 | 1.000000 | **−50.0%** | 同じ |\n| 0 | 3.000000 | 6.000000 | **+100.0%** | 変化 |'))
-  assert.match(text, /先の詳細.*次の詳細/s)
+  assert.doesNotMatch(text, /先の詳細|次の詳細/)
+  assert.equal(combinedReport(results), text + '\n\n## シード 2026\n\n先の詳細\n\n## シード 0\n\n次の詳細')
   assert.equal(historyLabel([[a, a], [a, b]]), '変化')
 })
 
-test('200年の結果が欠けたら全体の差を出さず、詳細が大きすぎるときは一覧を残す', () => {
+test('200年の一部欠落を明示し、1 MiBを超える詳細も1ファイルに全文を残す', () => {
   const result = {
     seed: 1,
     stats: { timing: { rounds: [{ baseUs: 10, headUs: 9 }] }, history: '同じ' },
@@ -652,9 +653,11 @@ test('200年の結果が欠けたら全体の差を出さず、詳細が大き�
   const partial = summary([result, { seed: 3 }])
   assert.match(partial, /集計未完了（1\/2件）/)
   assert.match(partial, /\| 3 .*結果なし/)
-  assert.match(partial, /計測結果/)
-  const large = summary([{ ...result, report: 'あ'.repeat(400000) }])
-  assert.match(large, /−10\.0%/)
-  assert.match(large, /bench-report.md/)
-  assert.ok(Buffer.byteLength(large) < 1024 * 1024)
+  const report = 'あ'.repeat(400000) + '\n最後の行\n'
+  const results = [{ ...result, report }, { seed: 3 }, { ...result, seed: 0 }]
+  assert.equal(
+    combinedReport(results),
+    summary(results) + '\n\n## シード 1\n\n' + report + '\n\n## シード 0\n\n計測結果',
+  )
+  assert.ok(Buffer.byteLength(summary(results)) < 1024 * 1024)
 })

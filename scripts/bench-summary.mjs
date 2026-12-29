@@ -1,4 +1,4 @@
-import { readFile } from 'node:fs/promises'
+import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
 export function percent(ratio) {
@@ -20,8 +20,7 @@ export function historyLabel(pairs) {
 export function summary(results) {
   const rows = []
   const ratios = []
-  const details = []
-  for (const { seed, stats, report } of results) {
+  for (const { seed, stats } of results) {
     if (!stats) {
       rows.push(`| ${seed} | — | — | **結果なし** | — |`)
       continue
@@ -32,12 +31,11 @@ export function summary(results) {
     rows.push(
       `| ${seed} | ${(baseUs / 1e6).toFixed(6)} | ${(headUs / 1e6).toFixed(6)} | **${percent(ratio)}** | ${stats.history} |`,
     )
-    details.push(`<details><summary>シード ${seed} の詳細</summary>\n\n${report}\n\n</details>`)
   }
   const change = ratios.length === results.length
     ? percent(geometricMean(ratios))
     : `集計未完了（${ratios.length}/${results.length}件）`
-  const overview = [
+  return [
     `### 200年の計算時間　${change}`,
     '',
     '| シード | 比較元（秒） | 変更後（秒） | 差 | 歴史 |',
@@ -46,11 +44,14 @@ export function summary(results) {
     '',
     '見出しは各シードのCPU時間比の幾何平均。プラスは変更後が遅い。',
   ].join('\n')
-  const full = [overview, ...details].join('\n\n')
-  // GitHub Actionsのステップ概要は1 MiBまで。
-  return Buffer.byteLength(full) < 1024 * 1024
-    ? full
-    : overview + '\n\n詳細は各シードの成果物 bench-report.md を参照してください。'
+}
+
+// ステップ概要の1 MiB制限を受けないファイルに、各ランナーの出力をそのまま残す。
+export function combinedReport(results) {
+  const sections = results
+    .filter(({ stats }) => stats)
+    .map(({ seed, report }) => `## シード ${seed}\n\n${report}`)
+  return [summary(results), ...sections].join('\n\n')
 }
 
 async function readResult(seed) {
@@ -70,5 +71,7 @@ if (import.meta.main) {
   const seeds = process.argv[2].split(',').map(Number)
   const results = await Promise.all(seeds.map(readResult))
   console.log(summary(results))
+  if (results.some(({ stats }) => stats))
+    await writeFile('bench-report.md', combinedReport(results))
   if (results.some(({ stats }) => !stats)) process.exitCode = 1
 }
