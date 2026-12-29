@@ -656,3 +656,82 @@ it('skips offers on a body with no orders but keeps its missing industrial input
   expect(ask).toHaveBeenCalledWith(item)
   expect(factory.plant.stock[item]).toBeGreaterThan(0)
 })
+
+it.each([1, 0.999])('delivers fresh food to urban crews at damage %s without accelerating general goods', damage => {
+  const { w, source, local, foreign } = setup()
+  local.blockade = 'closed'
+  foreign.damage = damage
+  foreign.maintenancePaid = 1
+  foreign.stock.food = 0
+  source.stock.food = source.reserves.food
+  for (const b of [source, foreign]) {
+    const p = b.plant!
+    p.price[3] = b === source ? 1 : 100
+    p.target[3] = 100
+    p.used[3] = 100
+    p.stock[3] = b.stock.food
+  }
+  clear(w)
+  const load = w.ground!.transit.find(x =>
+    x.to === foreign.id && x.items.some(x => x.item === 3),
+  )!
+  expect(load.arrive - w.day).toBe(130)
+  expect(load.items.map(x => x.item)).toEqual([3])
+  expect(foreign.merchants).toBeLessThan(100000)
+  expect(foreign.stock.food).toBe(0)
+  w.day = load.arrive
+  groundArrivals(w)
+  expect(foreign.stock.food).toBeGreaterThan(0)
+  expect(foreign.stock.food).toBeLessThan(load.items[0].quantity)
+  expect(foreign.plant!.stock[item]).toBe(0)
+})
+
+it('limits manual receipts by staff and shares the cap across all relief lots', () => {
+  const { w, source, local, foreign } = setup()
+  local.blockade = 'closed'
+  foreign.damage = 1
+  foreign.stock.fuel = 0
+  foreign.stock.water = 0
+  source.stock.fuel = source.reserves.fuel
+  source.stock.water = source.reserves.water
+  for (const b of [source, foreign]) {
+    const p = b.plant!
+    for (const i of [0, 4]) {
+      p.price[i] = b === source ? 1 : 100
+      p.target[i] = 100
+      p.used[i] = 100
+      p.stock[i] = i === 0 ? b.stock.water : b.stock.fuel
+    }
+  }
+  foreign.labor = { force: 0 } as NonNullable<typeof foreign.labor>
+  clear(w)
+  expect(w.ground!.transit).toHaveLength(0)
+  foreign.labor!.force = 1
+  clear(w)
+  const loads = w.ground!.transit.flatMap(x => x.items)
+  expect(loads.reduce((n,x) => n+x.quantity*products[x.item].mass,0)).toBeCloseTo(1)
+})
+
+it('still dispatches the remainder on the slow route after paid relief fills the manual quota', () => {
+  const { w, source, local, foreign } = setup()
+  local.blockade = 'closed'
+  foreign.damage = 0.96
+  foreign.maintenancePaid = 1
+  foreign.labor = { force: 1 } as NonNullable<typeof foreign.labor>
+  foreign.stock.fuel = 0
+  source.stock.fuel = source.reserves.fuel
+  for (const b of [source, foreign]) {
+    const p = b.plant!
+    p.price[4] = b === source ? 1 : 100
+    p.target[4] = 100
+    p.used[4] = 100
+    p.stock[4] = b.stock.fuel
+  }
+  const fuel = source.stock.fuel
+  clear(w)
+  const loads = w.ground!.transit.filter(x => x.items.some(p => p.item === 4))
+  expect(loads.map(x => x.arrive - w.day)).toEqual([130, 170])
+  const lots = loads.flatMap(x => x.items.filter(p => p.item === 4))
+  expect(lots[0].quantity * products[4].mass).toBeCloseTo(1)
+  expect(lots[0].quantity + lots[1].quantity).toBeCloseTo(fuel - source.stock.fuel)
+})
