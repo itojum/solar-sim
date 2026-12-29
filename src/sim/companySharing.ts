@@ -2,7 +2,11 @@ import { companyBudget } from './companyCapital'
 import { valuesOf } from './companyValues'
 import type { Company } from './companies'
 import type { Household } from './households'
-import type { World } from './types'
+import { operatingSites } from './workplaces'
+import { availableCash } from './branchCash'
+import { syncEmployers } from './servicePlots'
+import { incomeRate } from './tax'
+import type { World, Base } from './types'
 
 // After-tax transfers, not a second payroll or public expenditure.
 function distribute(groups: Household[], amount: number, count: number) {
@@ -30,7 +34,7 @@ export function shareProfit(w: World, f: Company, fee: number) {
   for (const r of f.branches) total += r.remitted ?? 0
   if (!total) return
   const v = valuesOf(w.seed, f)
-  let bonus = 0, aid = 0
+  let aid = 0
   for (const r of f.branches) {
     if (!r.remitted) continue
     const b = w.bases[r.base], h = b?.households
@@ -39,13 +43,44 @@ export function shareProfit(w: World, f: Company, fee: number) {
     const shop = lot?.employer ?? b.businesses?.[r.name]
     if (!lot || lot.stopped || !shop || shop.arrears) continue
     const amount = base * (r.remitted / total)
-    if ((shop.workers ?? 0) > 0)
-      bonus += distribute(h.groups, amount * v.sharing * 0.001, 2)
     if (b.damage >= 0.25 || b.stock.food < 0.25 * b.reserves.food)
       aid += distribute(h.groups, amount * v.publicGood * 0.0005, h.groups.length)
   }
-  f.cash -= bonus + aid
-  f.lastIncome! -= bonus + aid
-  f.sharedProfit = (f.sharedProfit ?? 0) + bonus
+  f.cash -= aid
+  f.lastIncome! -= aid
   f.relief = (f.relief ?? 0) + aid
+}
+
+// Set before financing and settlement. The regular payroll path then
+// charges the operator and accounts for any missed wages, tax and insurance.
+export function supplementWages(w: World, b: Base) {
+  const labor = b.labor
+  if (!labor || !w.companies) return
+  let total = 0
+  for (const { plot: p, shop: x } of operatingSites(b)) {
+    if (!p || p.item < -1 || p.lots.length < 2) continue
+    for (const l of p.lots) l.premium = undefined
+    if (!x.workers || !x.payroll || x.state === '閉鎖') continue
+    syncEmployers(p, x)
+    let added = 0
+    for (const l of p.lots) {
+      const f = w.companies[l.owner], e = l.employer!
+      if (!f || f.closed || f.overdue || f.defaulted || l.stopped ||
+          !(l.result > 0) || !e.workers || !e.payroll || e.arrears) continue
+      const free = availableCash(x, l, p) - 2 * e.payroll
+      if (!(free > 0)) continue
+      const share = valuesOf(w.seed, f).sharing / 100
+      const pay = share * Math.min(0.08 * e.payroll, 0.1 * l.result, free)
+      l.premium = pay
+      e.payroll += pay
+      added += pay
+    }
+    x.payroll += added
+    x.disbursed = x.payroll
+    total += added
+  }
+  if (total) {
+    labor.payroll += total
+    labor.incomeTax = labor.payroll * (b.incomeRate ?? incomeRate)
+  }
 }

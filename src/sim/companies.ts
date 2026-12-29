@@ -33,7 +33,6 @@ export type BranchRight = {
   due?: number
 }
 export type Company = {
-  sharedProfit?: number
   relief?: number
   values?: CompanyValues
   management?: Management

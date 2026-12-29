@@ -1,3 +1,4 @@
+import { supplementWages } from './companySharing'
 import { reviewModes } from './operatorMode'
 import { numericRow } from './numericRows'
 import { closeOrbitOrders } from './orbitalOperator'
@@ -611,6 +612,7 @@ function produce(w: World, cycle: number, rehearsal: boolean) {
       accumulateTraining(b, (w.day - START_DAY) % 90 === 0)
       if (reviewNow(b, w.day, cycle)) recruit(b, automation)
       else renewShifts(b, automation)
+      supplementWages(w, b)
       fundUntilPayment(b, owner)
       fundProcessing(b)
       for (let i = 0; i < 5; i++) {

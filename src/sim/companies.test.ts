@@ -1,5 +1,6 @@
 import { newHouseholds } from './households'
-import { shareProfit } from './companySharing'
+import { syncEmployers } from './servicePlots'
+import { supplementWages, shareProfit } from './companySharing'
 import { valuesOf } from './companyValues'
 import { succeed } from './succession'
 import { creditMonth, openBank, drawCompany } from './credit'
@@ -364,7 +365,7 @@ it('adds two stable values to legacy companies without replacing earned traits',
   expect(valuesOf(w.seed, legacy)).toEqual(f.values)
 })
 
-it('pays local workers and emergency aid once from realized, unencumbered earnings', () => {
+it('pays only emergency aid from realized, unencumbered earnings', () => {
   const { w, b } = fixture()
   const f = spinOff(w, b, '製鋼所')!
   const lot = b.plots!.製鋼所.lots.find(l => l.owner === f.id)!
@@ -387,9 +388,36 @@ it('pays local workers and emergency aid once from realized, unencumbered earnin
   expect(f.cash).toBe(100)
   f.overdue = 0
   shareProfit(w, f, 1)
-  expect(f.sharedProfit).toBeCloseTo(1)
   expect(f.relief).toBeCloseTo(0.5)
-  expect(groups.map(g => g.savings)).toEqual([0.625, 0.625, 0.125, 0.125])
+  expect(groups.map(g => g.savings)).toEqual([0.125, 0.125, 0.125, 0.125])
   expect(f.cash + groups.reduce((n, g) => n + g.savings, 0)).toBeCloseTo(100)
-  expect(f.lastIncome).toBeCloseTo(18.5)
+  expect(f.lastIncome).toBeCloseTo(19.5)
+})
+
+it('adds only the company supplement to payroll and excludes the cooperative', () => {
+  const { w, b, x } = fixture()
+  const f = spinOff(w, b, '製鋼所')!
+  const p = b.plots!.製鋼所
+  const [coop, lot] = p.lots
+  f.values!.sharing = 100
+  x.workers = 10
+  x.payroll = 100
+  b.labor = { payroll: 100 } as NonNullable<typeof b.labor>
+  syncEmployers(p, x)
+  lot.result = 100
+  const households = b.households = newHouseholds()
+  supplementWages(w, b)
+  syncEmployers(p, x)
+  expect(lot.premium).toBeCloseTo(2.4)
+  expect(lot.employer!.payroll).toBeCloseTo(32.4)
+  expect(coop.employer!.payroll).toBeCloseTo(70)
+  expect(x.payroll).toBeCloseTo(102.4)
+  expect(b.labor.payroll).toBeCloseTo(102.4)
+  expect(b.labor.incomeTax).toBeGreaterThan(0)
+  expect(households.groups.every(g => g.savings === 0)).toBe(true)
+  x.payroll = b.labor.payroll = 100
+  lot.result = -1
+  supplementWages(w, b)
+  expect(lot.premium).toBeUndefined()
+  expect(lot.employer!.payroll).toBeCloseTo(30)
 })

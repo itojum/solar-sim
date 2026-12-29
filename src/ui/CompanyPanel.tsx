@@ -108,7 +108,7 @@ export function CompanyPanel({
                   出資者 創業地の{f.specialty}組合
                 </p>
                 <p>
-                  累計従業員還元 {cr(f.sharedProfit ?? 0)} ／ 累計地域支援 {cr(f.relief ?? 0)}
+                  当期の給与上乗せ額（支給予定） {cr(l.premium ?? 0)} ／ 累計地域支援 {cr(f.relief ?? 0)}
                 </p>
                 <p>
                   繁栄度{' '}

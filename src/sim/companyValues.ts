@@ -6,7 +6,7 @@ export const companyAxes = {
   diversity: ['多角', '専業', '関連事業と本業のどちらに投資するか'],
   caution: ['挑戦', '慎重', '借入や資金不足のリスクをどの程度避けるか'],
   horizon: ['長期', '短期', '将来の販売機会と当期の採算のどちらを重視するか'],
-  sharing: ['還元', '蓄積', '利益を就業世帯に分配するか社内に留保するか'],
+  sharing: ['還元', '蓄積', '従業員の給与に上乗せするか社内に留保するか'],
   publicGood: ['公益', '営利', '生活物資の不足や被災に際して地域をどれだけ支援するか'],
 } as const
 export type CompanyValues = Record<keyof typeof companyAxes, number>
