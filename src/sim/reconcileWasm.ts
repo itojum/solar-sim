@@ -98,40 +98,35 @@ export function reconcileLedger(
       for (let j = 0; j < shops.length; j++) shopIds.set(shops[j].name, j)
       site.offset = k
       const lots = p.inputLots
-      row.set(
-        [
-          positions.get(w.factions[b.ownerId].accounts!)!,
-          positions.get(w.bodyAccounts![b.bodyId])!,
-          shops.length,
-          (lots?.length ?? 0) / 3,
-          b.serviceMarket ? services.length : 0,
-          b.labor?.payroll ?? 0,
-          b.academy?.spent ?? 0,
-          (indices?.get(b) ?? consumerIndex(b)) || 100,
-          housingOutput(b),
-          inputs(b),
-          office?.sales ?? 0,
-          office?.purchases ?? 0,
-          office?.outputVolume ?? 0,
-          office?.inputVolume ?? 0,
-          b.infrastructure?.publicUnits ?? 0,
-          b.infrastructure?.publicCost ?? 0,
-          b.housing?.units ?? 0,
-          p.homeFood ?? 0,
-          p.publicOrders ?? 0,
-          p.privateOrders ?? 0,
-          c?.pending ?? 0,
-          c?.legacyWear ?? 0,
-          c?.depreciation ?? 0,
-          shopIds.get('研究所') ?? -1,
-          shopIds.get('共用設備') ?? -1,
-          shopIds.get('大学') ?? -1,
-          books?.大学?.revenue ?? 0,
-          shopIds.get('オフィス') ?? -1,
-          books?.オフィス?.clientCost ?? 0,
-        ],
-        k,
-      )
+      row[k] = positions.get(w.factions[b.ownerId].accounts!)!
+      row[k + 1] = positions.get(w.bodyAccounts![b.bodyId])!
+      row[k + 2] = shops.length
+      row[k + 3] = (lots?.length ?? 0) / 3
+      row[k + 4] = b.serviceMarket ? services.length : 0
+      row[k + 5] = b.labor?.payroll ?? 0
+      row[k + 6] = b.academy?.spent ?? 0
+      row[k + 7] = (indices?.get(b) ?? consumerIndex(b)) || 100
+      row[k + 8] = housingOutput(b)
+      row[k + 9] = inputs(b)
+      row[k + 10] = office?.sales ?? 0
+      row[k + 11] = office?.purchases ?? 0
+      row[k + 12] = office?.outputVolume ?? 0
+      row[k + 13] = office?.inputVolume ?? 0
+      row[k + 14] = b.infrastructure?.publicUnits ?? 0
+      row[k + 15] = b.infrastructure?.publicCost ?? 0
+      row[k + 16] = b.housing?.units ?? 0
+      row[k + 17] = p.homeFood ?? 0
+      row[k + 18] = p.publicOrders ?? 0
+      row[k + 19] = p.privateOrders ?? 0
+      row[k + 20] = c?.pending ?? 0
+      row[k + 21] = c?.legacyWear ?? 0
+      row[k + 22] = c?.depreciation ?? 0
+      row[k + 23] = shopIds.get('研究所') ?? -1
+      row[k + 24] = shopIds.get('共用設備') ?? -1
+      row[k + 25] = shopIds.get('大学') ?? -1
+      row[k + 26] = books?.大学?.revenue ?? 0
+      row[k + 27] = shopIds.get('オフィス') ?? -1
+      row[k + 28] = books?.オフィス?.clientCost ?? 0
       k += siteWidth
       const delivered =
         office?.purchases && office.demand
@@ -163,22 +158,17 @@ export function reconcileLedger(
       if (b.serviceMarket)
         for (const name of services) {
           const m = b.serviceMarket[name]
-          row.set(
-            [
-              m.served,
-              m.remoteIn,
-              m.remoteOut,
-              m.price,
-              m.quality ?? 1,
-              m.remoteIncome,
-              m.clients?.sales ?? 0,
-              m.clients?.supplied ?? 0,
-              m.clients?.received ?? 0,
-              books?.[name]?.clientCost ?? 0,
-              shopIds.get(name) ?? -1,
-            ],
-            k,
-          )
+          row[k] = m.served
+          row[k + 1] = m.remoteIn
+          row[k + 2] = m.remoteOut
+          row[k + 3] = m.price
+          row[k + 4] = m.quality ?? 1
+          row[k + 5] = m.remoteIncome
+          row[k + 6] = m.clients?.sales ?? 0
+          row[k + 7] = m.clients?.supplied ?? 0
+          row[k + 8] = m.clients?.received ?? 0
+          row[k + 9] = books?.[name]?.clientCost ?? 0
+          row[k + 10] = shopIds.get(name) ?? -1
           k += 11
         }
     }

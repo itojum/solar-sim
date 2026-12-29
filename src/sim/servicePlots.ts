@@ -35,7 +35,7 @@ function start(): Employer {
 // transfers to headquarters change the site's ledger between paydays.
 // Preserve the differences between employers. New stakes receive their
 // portion of cash, never an existing wage claim.
-function sync(lots: Operator[], x: Business) {
+export function sync(lots: Operator[], x: Business) {
   let cash = 0,
     owed = 0,
     newUnits = 0

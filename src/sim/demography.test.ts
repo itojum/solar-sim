@@ -309,7 +309,7 @@ it('defers births on a local purchasing power loss without imposing deaths from 
   expect(plan(3)).toBeCloseTo(stable, 6)
 })
 
-it('carries ages, work histories and twelve closings over multiple Zig batches', async ({
+it('carries ages, work histories and twelve closings in a single Zig batch per month', async ({
   onTestFinished,
 }) => {
   const { closeDemography } = await import('./demography')
@@ -335,10 +335,11 @@ it('carries ages, work histories and twelve closings over multiple Zig batches',
   setEngine(e)
   onTestFinished(() => setEngine(undefined))
   advance(bases)
-  expect(e.world!.counts[37]).toBeGreaterThan(13)
+  expect(e.world!.counts[37]).toBe(13)
   for (const [j, b] of bases.entries()) {
     const d = census(b),
       original = census(ref[j])
+    expect(d.pensionOrigins).toEqual(original.pensionOrigins)
     expect(d.trend).toEqual(original.trend)
     expect(d.recent).toEqual(original.recent)
     for (const field of ['ages', 'workYears'] as const)

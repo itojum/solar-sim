@@ -1,3 +1,6 @@
+import { engine } from '../wasm/engine'
+import type { liveWorld } from '../wasm/live'
+import type { Business } from './types'
 import { relationKey } from './core'
 import { available, fundImport, canImport } from './importFunds'
 import type { Base, Faction, World } from './types'
@@ -195,6 +198,7 @@ export function collectExternal(w: World, b: Base) {
 export function closeExternal(w: World) {
   const ledger = w.external
   if (!ledger) return
+  if (engine?.world) return settleCreditors(engine.world, w, ledger)
   for (const id in ledger.debts) {
     const port = w.bases[id]
     const rows = ledger.debts[id]
@@ -241,6 +245,120 @@ export function closeExternal(w: World) {
       }
     }
     rows.length = keep
+    if (!keep) delete ledger.debts[id]
+  }
+}
+
+// Suppliers, successor treasuries and local households can receive several
+// payments. Send a single opening balance per account and post it once.
+function settleCreditors(
+  live: ReturnType<typeof liveWorld>,
+  w: World,
+  ledger: ExternalCredit,
+) {
+  const index = new Map<object, number>()
+  const accounts: number[] = []
+  const write: ((r: Float64Array, k: number) => void)[] = []
+  function account(
+    key: object,
+    cash: number,
+    receive: (value: number) => void,
+    firm?: Business,
+  ) {
+    const prior = index.get(key)
+    if (prior !== undefined) return prior
+    const id = index.size
+    index.set(key, id)
+    accounts.push(
+      cash,
+      firm?.cost ?? 0,
+      firm?.profit ?? 0,
+      firm?.losses ?? 0,
+      0,
+    )
+    write.push((r, k) => {
+      if (r[k] !== cash) receive(r[k])
+      if (firm && r[k + 4]) {
+        firm.cost = r[k + 1]
+        firm.profit = r[k + 2]
+        firm.losses = r[k + 3]
+      }
+    })
+    return id
+  }
+  const totals = new Map<Pair, number>()
+  const pairs: number[] = [],
+    claims: number[] = []
+  for (const id in ledger.debts) {
+    const port = w.bases[id]
+    for (const d of ledger.debts[id]) {
+      const pair = ledger.pairs[d.seller + '|' + d.buyer]
+      if (!totals.has(pair)) {
+        totals.set(pair, totals.size)
+        pairs.push(pair.repaid, pair.publicLoss, pair.loss)
+      }
+      let payee = -1,
+        firm = -1
+      if (
+        d.collected ||
+        (d.kind === 'credit' &&
+          d.balance &&
+          (!port || port.status === 'abandoned' || w.day >= d.due + 270))
+      ) {
+        const f = country(w, d.seller)
+        if (d.kind === 'loan') {
+          const budget = f.budget!
+          payee = account(budget, budget.reserves, (v) => (budget.reserves = v))
+        } else {
+          const from = w.bases[d.from],
+            x = from?.businesses?.商社
+          if (x && x.state !== '閉鎖' && from.ownerId === f.id) {
+            firm = account(x, x.reserves, (v) => (x.reserves = v), x)
+            if (from.status !== 'abandoned') payee = firm
+          }
+          if (payee < 0 && d.collected) {
+            const b = w.bases[f.capitalId]
+            payee = account(b, b.dividends ?? 0, (v) => (b.dividends = v))
+          }
+        }
+      }
+      claims.push(
+        totals.get(pair)!,
+        payee,
+        firm,
+        +(d.kind === 'loan'),
+        +(!!port && port.status !== 'abandoned'),
+        d.due,
+        d.balance,
+        d.collected ?? 0,
+        0,
+      )
+    }
+  }
+  const start = 3 + accounts.length + pairs.length
+  const rows = live.ledger(167, start + claims.length, (r) => {
+    r.set([w.day, index.size, totals.size])
+    r.set(accounts, 3)
+    r.set(pairs, 3 + accounts.length)
+    r.set(claims, start)
+  })
+  for (const [i, apply] of write.entries()) apply(rows, 3 + 5 * i)
+  for (const [pair, i] of totals) {
+    const k = 3 + accounts.length + 3 * i
+    pair.repaid = rows[k]
+    pair.publicLoss = rows[k + 1]
+    pair.loss = rows[k + 2]
+  }
+  let j = start
+  for (const id in ledger.debts) {
+    const book = ledger.debts[id]
+    let keep = 0
+    for (const d of book) {
+      if (d.collected) d.collected = undefined
+      if (rows[j + 8]) book[keep++] = d
+      j += 9
+    }
+    book.length = keep
     if (!keep) delete ledger.debts[id]
   }
 }

@@ -18,7 +18,7 @@ export type AutonomyStudy = { active: boolean; sites: Record<string, Memory> }
 // One review per closing, before immigration and birth counts are cleared.
 // Shortages do not increase grievances a second time. Only the fraction
 // remembered beyond the present month affects readiness for self-rule.
-export function observeLocal(study: AutonomyStudy, b: Base) {
+export function localMemory(study: AutonomyStudy, b: Base) {
   if (
     b.kind !== 'colony' ||
     b.unmanned ||
@@ -42,6 +42,12 @@ export function observeLocal(study: AutonomyStudy, b: Base) {
           secessions: old?.secessions ?? 0,
           largestChangeAfterMove: 0,
         })
+  return current
+}
+
+export function observeLocal(study: AutonomyStudy, b: Base) {
+  const current = localMemory(study, b)
+  if (!current) return
   current.reviews++
   const arrivals = clamp((b.demography?.incoming ?? 0) / b.population, 1)
   const births = clamp((b.demography?.births ?? 0) / b.population, 1)

@@ -1,7 +1,6 @@
 import { distributeBalances } from './incomeWasm'
 import { closeInstitutions } from './institutionsWasm'
 import { engine as wasm } from '../wasm/engine'
-import { observeLocal } from './autonomyStudy'
 import { worldLedgers } from './shapes'
 import { withWorkplaces } from './workplaces'
 import { closeCycles } from './cycle'
@@ -292,9 +291,7 @@ function closeMonth(w: World, cycle: number) {
   serveStations(w)
   planColonies(w)
   const residents = baseIndex(w).all
-  if (w.autonomyStudy)
-    for (const b of residents) observeLocal(w.autonomyStudy, b)
-  closeDemography(residents)
+  closeDemography(residents, w.autonomyStudy)
   observeEconomy(w)
   reviewPolicies(w)
   conflicts(w)

@@ -70,3 +70,28 @@ it('keeps a blockaded warehouse outside the repair pool', () => {
   expect(a.damage).toBeGreaterThan(0)
   expect(b.plant!.stock[material]).toBe(due * 3)
 })
+
+it('matches Wasm limits and withdrawals after a cancelled building order', async ({
+  onTestFinished,
+}) => {
+  const { testEngine } = await import('../test/wasm')
+  const { setEngine } = await import('../wasm/engine')
+  const { a, b, f, due } = cities()
+  b.plant!.stock[material] = 2 * due
+  const d = openDistrict([a, b])
+  d.works[0] = d.worksTotal = due * 2
+  function repair(district: typeof d) {
+    const settle = reserveMaterials(district, f)!
+    const limits = district.sites.map((s) => s.plant!.stock[material])
+    for (const site of district.sites) repairSites(site, f)
+    settle()
+    return { limits, sites: district.sites }
+  }
+  const expected = repair(structuredClone(d))
+  const e = testEngine()
+  setEngine(e)
+  onTestFinished(() => setEngine(undefined))
+  expect(repair(d)).toEqual(expected)
+  expect(e.world!.counts[143]).toBe(1)
+  expect(e.world!.counts[144]).toBe(1)
+})

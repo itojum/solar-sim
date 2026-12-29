@@ -25,6 +25,28 @@ pub fn close(data: []f64) bool {
     if (data.len < 2) return false;
     const n = count(data[0], (data.len - 2) / width) orelse return false;
     const rows: []Group = @ptrCast(data[2..][0 .. n * width]);
+    // One quality-adjusted reference basket per site; the four household
+    // strata use the same prices. A missing opening benchmark means 100.
+    var rest = data[2 + n * width ..];
+    if (rest.len < 2) return false;
+    const sites = count(rest[0], rest.len / 2) orelse return false;
+    const items = count(rest[1], rest.len - 2) orelse return false;
+    const units = rest[2..][0..items];
+    rest = rest[2 + items ..];
+    var start: usize = 0;
+    for (0..sites) |_| {
+        const stride = 2 + items * 2;
+        if (rest.len < stride) return false;
+        const length = count(rest[0], rows.len - start) orelse return false;
+        const base = rest[1];
+        var value: f64 = 0;
+        for (units, 0..) |q, j| value += rest[2 + 2 * j] * q / rest[3 + 2 * j];
+        const index = if (base != 0 and value > 0 and std.math.isFinite(value)) value * 100 / base else 100;
+        for (rows[start..][0..length]) |*r| r.cpi = index;
+        start += length;
+        rest = rest[stride..];
+    }
+    if (start != rows.len) return false;
     for (rows) |*r| {
         r.disposable = r.wages + r.support + r.benefits + r.dividends + r.transfer + r.capital + r.in_kind;
         const floor = 0.03 * (r.cpi / 100);
@@ -40,7 +62,6 @@ pub fn close(data: []f64) bool {
         r.purchasing = 0;
     }
     // Sum each existing claim in posting order, including cross-site owners.
-    const rest = data[2 + n * width ..];
     const m = count(data[1], rest.len) orelse return false;
     const entries = rest[m..];
     if (entries.len % 2 != 0 or (m == 0 and entries.len > 0)) return false;
@@ -52,18 +73,19 @@ pub fn close(data: []f64) bool {
     return true;
 }
 test "classify, reset quarter and book the same investor twice" {
-    var a: [28]f64 = @splat(0);
+    var a: [35]f64 = @splat(0);
     a[0] = 1;
     a[1] = 1;
     a[2] = 100;
     a[3] = 3;
     a[10] = 100;
     a[13] = 1;
-    a[25] = 4;
-    a[27] = 5;
+    a[23..30].* = .{ 1, 1, 2, 1, 3, 6, 2 };
+    a[32] = 4;
+    a[34] = 5;
     try std.testing.expect(close(&a));
-    try std.testing.expect(a[23] == 9 and a[11] == 0 and a[12] == 0 and a[15] > a[19]);
-    a[24] = 1;
+    try std.testing.expect(a[10] == 200 and a[30] == 9 and a[11] == 0 and a[12] == 0 and a[15] > a[19]);
+    a[31] = 1;
     try std.testing.expect(!close(&a));
 }
 

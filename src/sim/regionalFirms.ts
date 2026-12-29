@@ -1,13 +1,16 @@
 import { engine } from '../wasm/engine'
-import { poolFirms, postFirms } from './regionalFirmWasm'
-import { invalidateWorkplaces, workplaces as listWorkplaces } from './workplaces'
+import { poolFirms, postFirms, districtBills } from './regionalFirmWasm'
+import {
+  invalidateWorkplaces,
+  workplaces as listWorkplaces,
+} from './workplaces'
 import { splitPayroll, alignCash } from './goodsPayroll'
 import { isContractor } from './contractWork'
 import { addedLines } from './pitLines'
 import { openOfficeBook } from './businessOffice'
 import { START_DAY } from './core'
 import { settleBasics, reviewBasics } from './basicFacilities'
-import { reinvest, reviewFactories } from './industrialPolicy'
+import { reinvest, reinvestRegion, reviewFactories } from './industrialPolicy'
 import {
   expireInquiry,
   reviewSlips,
@@ -228,16 +231,23 @@ export function prepareRegionalFirms(
   invalidateWorkplaces(books)
   if (engine?.world)
     poolFirms(engine.world, market, sites, register, includeLabor)
-  else for (const name of order) {
-    const list = byName[name]
-    books[name] = list ? combine(list) : layOutBusiness(estates[name])
-  }
+  else
+    for (const name of order) {
+      const list = byName[name]
+      books[name] = list ? combine(list) : layOutBusiness(estates[name])
+    }
   market.businesses = books
 }
 
 function localOnly(name: string) {
-  return isContractor(name) || name === 'オフィス' || name === '商社' ||
-    isService(name) || name === '大学' || name === '研究所'
+  return (
+    isContractor(name) ||
+    name === 'オフィス' ||
+    name === '商社' ||
+    isService(name) ||
+    name === '大学' ||
+    name === '研究所'
+  )
 }
 
 function postBranches(name: string, pooled: Business, sites: Branch[]) {
@@ -346,27 +356,44 @@ export function reviewRegionalFirms(
   market.recoveryDividends = undefined
   market.fundDividends = undefined
   market.dividends = 0
+  const invoices: Record<string, number>[] | undefined = engine?.world
+    ? []
+    : undefined
   for (const b of sites) {
     openOfficeBook(b)
     b.subsidy = 0
-    market.repairs.used += b.repairs?.used ?? 0
+    if (!invoices) market.repairs.used += b.repairs?.used ?? 0
     const local = materialBills(b)
     chargeHomes(b, local)
-    for (const name in local)
-      if (name !== dome) bills[name] = (bills[name] ?? 0) + local[name]
+    if (invoices) invoices.push(local)
+    else
+      for (const name in local)
+        if (name !== dome) bills[name] = (bills[name] ?? 0) + local[name]
   }
   yardOrders(w, market, sites)
   // A local project or a physical replacement may already have consumed
   // part of the month's cash since the production decision.
   const byName = regionalBranches(market)
   const names = branchRegister(market)?.order ?? []
-  for (const name of names) {
-    const branches = byName?.[name]
-    if (!branches) continue
-    let remaining = 0
-    for (const { shop } of branches) remaining += shop.reserves
-    market.businesses![name].reserves = remaining
-  }
+  if (engine?.world && invoices)
+    districtBills(
+      engine.world,
+      market,
+      sites,
+      invoices,
+      bills,
+      byName,
+      names,
+      dome,
+    )
+  else
+    for (const name of names) {
+      const branches = byName?.[name]
+      if (!branches) continue
+      let remaining = 0
+      for (const { shop } of branches) remaining += shop.reserves
+      market.businesses![name].reserves = remaining
+    }
   const deposits = market.households?.groups.map((g) => g.savings)
   reviewFactories(w, market, owner, pending, bills)
   reviewYard(w, market, owner, pending, bills, true)
@@ -380,9 +407,12 @@ export function reviewRegionalFirms(
       market.recoveryDividends = undefined
     }
     payFunds(w, market)
-    if (engine?.world && byName)
-      postFirms(engine.world, market, sites, names, byName, localOnly)
-    else for (const name of names) {
+    if (engine?.world && byName) {
+      postFirms(engine.world, market, sites, names, byName, localOnly, deposits)
+      reinvestRegion(w, sites, owner)
+      return
+    }
+    for (const name of names) {
       const branches = byName?.[name]
       const x = market.businesses?.[name]
       if (!branches || !x) continue

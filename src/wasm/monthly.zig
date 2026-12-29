@@ -11,6 +11,7 @@ export fn closeLedger(kind: usize, start: usize, words: usize) bool {
     const data: [*]f64 = @ptrFromInt(start);
     const input = data[0..words];
     return switch (kind) {
+        37 => @import("demography.zig").ledger(input),
         56 => performance(input),
         64 => @import("ground.zig").rankLedger(input),
         70 => national.cycles(input),
@@ -68,7 +69,28 @@ export fn closeLedger(kind: usize, start: usize, words: usize) bool {
         138 => @import("lines.zig").due(input),
         139 => @import("lines.zig").orders(input),
         140 => @import("lines.zig").routes(input),
-        141 => @import("ground.zig").clearSales(input),
+        142 => @import("regionalOpening.zig").open(input),
+        143 => @import("regionalMaterials.zig").reserve(input),
+        144 => @import("regionalMaterials.zig").settle(input),
+        145 => @import("regionalFirms.zig").bills(input),
+        146 => @import("industrialPolicy.zig").choose(input),
+        147 => @import("industrialPolicy.zig").projects(input),
+        148 => @import("industrialPolicy.zig").invest(input),
+        149 => @import("industrialPolicy.zig").review(input),
+        150 => @import("residents.zig").settle(input),
+        151 => @import("residents.zig").housing(input),
+        152 => @import("residents.zig").refresh(input),
+        153 => @import("residents.zig").employment(input),
+        154 => @import("clientServices.zig").reserve(input),
+        155 => @import("clientServices.zig").remote(input),
+        156 => @import("clientServices.zig").settle(input),
+        158 => @import("ground.zig").postSales(input),
+        166 => @import("merchant.zig").settle(input),
+        167 => @import("crossBorder.zig").close(input),
+        168 => @import("services.zig").network(input),
+        169 => @import("services.zig").review(input),
+        175 => @import("businessOffice.zig").clear(input),
+        176 => @import("businessOffice.zig").settle(input),
         else => false,
     };
 }
@@ -156,6 +178,16 @@ fn performance(data: []f64) bool {
 
 // Native tests skip the wasm32 pointer entry point. Import its ledgers explicitly.
 test {
+    _ = @import("businessOffice.zig");
+    _ = @import("clientServices.zig");
+    _ = @import("services.zig");
+    _ = @import("demography.zig");
+    _ = @import("crossBorder.zig");
+    _ = @import("industrialPolicy.zig");
+    _ = @import("merchant.zig");
+    _ = @import("residents.zig");
+    _ = @import("regionalMaterials.zig");
+    _ = @import("regionalOpening.zig");
     _ = @import("chain.zig");
     _ = @import("closing.zig");
     _ = @import("commerce.zig");

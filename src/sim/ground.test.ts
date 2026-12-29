@@ -568,26 +568,7 @@ it('keeps the food order on hold after a partial payment despite a cash inflow',
 it('settles a same-month ground sale once, including both manufacturers on the contract', () => {
   const { w, source, foreign } = setup()
   foreign.blockade = 'closed'
-  source.plots = {
-    製鋼所: {
-      item,
-      active: 1,
-      streak: 1,
-      book: 100,
-      pledged: 0,
-      lots: ['', 'co0', 'co1'].map((owner, k) => ({
-        owner,
-        units: [5, 3, 2][k],
-        made: 0,
-        sales: 0,
-        result: 0,
-      })),
-    },
-  }
-  const p = source.plant!
-  p.made[item] = 100
-  sellOutput(source, '製鋼所', [item])
-  p.made[item] = 0
+  ownedSteel(source)
   clear(w)
   const a = Object.values(w.agreements!)[0]
   expect(a.suppliers!.co0).toMatchObject({
@@ -598,7 +579,7 @@ it('settles a same-month ground sale once, including both manufacturers on the c
   expect(a.suppliers!.co1.delivered).toBeCloseTo(16)
   const sale = sellOutput(source, '製鋼所', [item])
   expect(sale.revenue).toBeCloseTo(80 * 60)
-  const accounts = source.plots.製鋼所.accounts!
+  const accounts = source.plots!.製鋼所.accounts!
   expect(accounts.co0.stock).toBeCloseTo(6)
   expect(accounts.co1.stock).toBeCloseTo(4)
   expect(source.enterpriseStock!.quantity[item]).toBeCloseTo(10)
@@ -785,7 +766,7 @@ it('clears real ground lots in Wasm with the same quotes, bookings and arrival b
   setEngine(e)
   try {
     const result = run(structuredClone(w))
-    for (const rule of [22, 62, 64, 141]) expect(e.world!.counts[rule]).toBeGreaterThan(0)
+    for (const rule of [22, 62, 64, 158]) expect(e.world!.counts[rule]).toBeGreaterThan(0)
     expect(result).toEqual(expected)
   } finally {
     setEngine(undefined)
@@ -913,9 +894,61 @@ it('rechecks a rejected fixed price after an earlier delivery changes the buyer 
   setEngine(e)
   onTestFinished(() => setEngine(undefined))
   clear(w)
-  expect(e.world!.counts[141]).toBeGreaterThan(0)
+  expect(e.world!.counts[158]).toBeGreaterThan(0)
   expect(second.delivered).toBe(80)
   expect(w.agreements).toEqual(reference.agreements)
   expect(w.ground).toEqual(reference.ground)
   expect(w.unposted).toEqual(reference.unposted)
+})
+
+function ownedSteel(source: World['bases'][string]) {
+  source.plots = {
+    製鋼所: {
+      item,
+      active: 1,
+      streak: 1,
+      book: 100,
+      pledged: 0,
+      lots: ['', 'co0', 'co1'].map((owner, k) => ({
+        owner,
+        units: [5, 3, 2][k],
+        made: 0,
+        sales: 0,
+        result: 0,
+      })),
+    },
+  }
+  const p = source.plant!
+  p.made[item] = 100
+  sellOutput(source, '製鋼所', [item])
+  p.made[item] = 0
+}
+
+it('posts successive ground sales with both owners, customs, merchant cash and stock in Wasm', async ({
+  onTestFinished,
+}) => {
+  const { testEngine } = await import('../test/wasm')
+  const { setEngine } = await import('../wasm/engine')
+  const { w, source, local, foreign } = setup()
+  ownedSteel(source)
+  placeOrder(w, source, local, item, 50, 75)
+  placeOrder(w, source, foreign, item, 50, 80)
+  w.day += 30
+  function run(world: World) {
+    clear(world)
+    return {
+      sites: [world.bases[source.id], world.bases[local.id], world.bases[foreign.id]],
+      deals: world.unposted,
+      agreements: world.agreements,
+      ground: world.ground,
+    }
+  }
+  const reference = run(structuredClone(w))
+  const e = testEngine()
+  setEngine(e)
+  onTestFinished(() => setEngine(undefined))
+  expect(run(w)).toEqual(reference)
+  expect(e.world!.counts[158]).toBe(1)
+  expect(w.unposted).toHaveLength(2)
+  expect(source.plots!.製鋼所.accounts!.co0.delivered).toBeCloseTo(30)
 })

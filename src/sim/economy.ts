@@ -157,7 +157,7 @@ export function found(...site: Parameters<typeof outline>) {
   }
   return b
 }
-function updatePopulation(b: Base, f: Faction) {
+export function populationConditions(b: Base, f: Faction) {
   const city = b.kind === 'city',
     station = b.kind === 'station'
   // Deaths continue even where a family cannot safely raise a child.
@@ -187,6 +187,10 @@ function updatePopulation(b: Base, f: Faction) {
         : (0.85 + 0.15 * clamp(((b.stability ?? 65) - 65) / 35, 1)) *
           Math.min(1, space / 0.09) *
           birthReserve(b)
+  return { limits, space, care, safety, attrition }
+}
+function updatePopulation(b: Base, f: Faction) {
+  const { limits, space, care, safety, attrition } = populationConditions(b, f)
   planPopulation(b, f, space, care, safety, attrition)
   return limits
 }

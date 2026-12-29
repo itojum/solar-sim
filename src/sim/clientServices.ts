@@ -32,7 +32,7 @@ type Ticket = {
   office: number
 }
 type Book = { tickets: Ticket[]; office: number }
-const blank = (): ClientFlow => ({
+export const blankClientFlow = (): ClientFlow => ({
   budget: 0,
   bought: 0,
   sales: 0,
@@ -67,9 +67,9 @@ export function reserveClients(
   if (!market || b.unmanned || !b.labor || !b.businesses) return
   book.office = 0
   let count = 0
-  const data = (market.情報通信.clients = blank()),
-    finance = (market['金融・保険'].clients = blank()),
-    research = (market['教育・職業訓練'].clients = blank())
+  const data = (market.情報通信.clients = blankClientFlow()),
+    finance = (market['金融・保険'].clients = blankClientFlow()),
+    research = (market['教育・職業訓練'].clients = blankClientFlow())
   const remote = b.bodyId !== 'earth' && b.stock.energy > 0 && !b.blockade
   const officeScale = 1 + 0.1 * (b.institutions?.ai ?? 0)
   for (const { name, shop: x, gear } of operatingSites(b)) {

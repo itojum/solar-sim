@@ -172,7 +172,7 @@ function localLoans(bank: Bank, base: string) {
   return index ? (index.sites.get(base) ?? []) : bank.book
 }
 
-function merchantLoan(bank: Bank, base: string) {
+export function merchantLoan(bank: Bank, base: string) {
   const index = loanIndex(bank)
   if (index) return index.merchants.get(base)
   return bank.book.find((l) => l.base === base && l.merchant !== undefined)

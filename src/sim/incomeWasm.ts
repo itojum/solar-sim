@@ -1,7 +1,7 @@
 import type { Base } from './types'
 import { baseIndex } from './baseIndex'
 import { START_DAY } from './core'
-import { consumerIndex } from './cpi'
+import { consumerBasket } from './cpi'
 import { readClaims, recordOf, type IncomeRecord } from './incomeAssets'
 import type { Households } from './households'
 import type { World } from './types'
@@ -23,10 +23,19 @@ export function incomeLedger(w: World, live: ReturnType<typeof liveWorld>) {
   }
   const rows: IncomeRecord[] = []
   const data: number[] = [0, 0]
+  const baskets = [
+    0,
+    consumerBasket.length,
+    ...consumerBasket.map(([, amount]) => amount),
+  ]
   for (const b of baseIndex(w).all) {
     const h = b.households
     if (!h || b.unmanned || b.status === 'abandoned') continue
-    const cpi = consumerIndex(b)
+    baskets[0]++
+    const p = b.plant
+    baskets.push(h.groups.length, p?.consumerBase ?? 0)
+    for (const [item] of consumerBasket)
+      baskets.push(p?.price[item] ?? 0, p?.quality?.[item] ?? 1)
     h.mortgage = 0
     for (const [i, g] of h.groups.entries()) {
       const r = recordOf(g)
@@ -44,7 +53,7 @@ export function incomeLedger(w: World, live: ReturnType<typeof liveWorld>) {
         g.companyTransfer ?? 0,
         g.capitalIncome ?? 0,
         i === 0 ? (b.occupations?.inKind ?? 0) : 0,
-        cpi,
+        0,
         r.residents,
         r.purchasing,
         Number(quarter || !r.cutoffs.length),
@@ -67,13 +76,15 @@ export function incomeLedger(w: World, live: ReturnType<typeof liveWorld>) {
   readClaims(w, post, post)
   data[0] = rows.length
   data[1] = balances.length
+  const offset = data.length + baskets.length
   const result = live.ledger(
     73,
-    data.length + balances.length + entries.length,
+    offset + balances.length + entries.length,
     (buffer) => {
       buffer.set(data)
-      buffer.set(balances, data.length)
-      buffer.set(entries, data.length + balances.length)
+      buffer.set(baskets, data.length)
+      buffer.set(balances, offset)
+      buffer.set(entries, offset + balances.length)
     },
   )
   for (const [i, r] of rows.entries()) {
@@ -81,13 +92,13 @@ export function incomeLedger(w: World, live: ReturnType<typeof liveWorld>) {
     r.residents = result[k + 9]
     r.purchasing = result[k + 10]
     r.disposable = result[k + 12]
-    r.shares = result[data.length + i]
+    r.shares = result[offset + i]
     if (result[k + 11])
       for (let j = 0; j < 8; j++) r.cutoffs[j] = result[k + 13 + j]
   }
   for (const [target, i] of index) {
-    if ('groups' in target) target.mortgage = result[data.length + i]
-    else target.stakes = result[data.length + i]
+    if ('groups' in target) target.mortgage = result[offset + i]
+    else target.stakes = result[offset + i]
   }
 }
 

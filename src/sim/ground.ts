@@ -1,3 +1,4 @@
+import type { GroundTransfer } from './groundTransfers'
 import { GroundAuction } from './groundAuction'
 import { GroundSales } from './groundSales'
 import { GroundGaps, openGround } from './groundWasm'
@@ -1206,7 +1207,7 @@ export function groundMarket(
       to = buyer.b
     if (terms && !supply.checked) checkSupply(w, supply, i, 'opening')
     if (sales) {
-      const { result, offer } = sales.quote(
+      const { result, offer, transfer } = sales.quote(
         i, q, supply, order, manual, !!terms, contractLimit, settlement,
       )
       if (result[0] !== 1) {
@@ -1220,6 +1221,7 @@ export function groundMarket(
       if (offer && bill > ordinary) {
         if (!financeDelivery(w, from, to, bill, ordinary, offer)) return
       } else if (bill < 0 || (bill > (to.merchants ?? 0) && !fundImport(w, to, bill, arrive))) return
+      sales.commit(supply, transfer)
       settlement++
       supply.left = result[5]
       supply.checked = undefined
@@ -1234,7 +1236,7 @@ export function groundMarket(
       }
       if (from.ownerId !== to.ownerId) seller.flow.exports[i] += amount
       if (q.order.next > 1) buyer.flow.alternate[i] += amount
-      dispatch(i, q, supply, order, amount, arrive, terms, result)
+      dispatch(i, q, supply, order, amount, arrive, terms, result, transfer)
       return true
     }
     const closed = buyer.closed
@@ -1363,6 +1365,7 @@ export function groundMarket(
     arrive: number,
     terms?: Agreement,
     invoice?: Float64Array,
+    transfer?: GroundTransfer,
   ) {
     const { days, price, freight, unit } = q
     const from = supply.depot.b,
@@ -1373,11 +1376,12 @@ export function groundMarket(
     const cost = invoice?.[11] ?? (p.unitCost?.[i] ?? p.price[i]) * amount + shipping
     const upstream = invoice?.[12] ?? (p.embeddedFreight?.[i] ?? 0) * amount
     const origins = days > 30 ? departureMix(from, i) : undefined
-    move(from, i, -amount)
+    if (!transfer) move(from, i, -amount)
+    const shipped = transfer?.ship(from, i, days <= 30)
     shipResale(w, from, i, amount)
     if (order.resale) order.resale.quantity = order.left
     const owners =
-      days <= 30 ? loadOwners(from, i, amount) : consign(from, i, amount)
+      transfer ? shipped : days <= 30 ? loadOwners(from, i, amount) : consign(from, i, amount)
     if (terms) fillLocalOrder(w, terms, amount, price, owners, days > 30)
     else if (!order.resale) {
       // A spot shipment can only attach to a newly opened agreement.
@@ -1396,9 +1400,10 @@ export function groundMarket(
     }
     // Normal traffic completes within the 30-day accounting period.
     if (days <= 30) {
-      move(to, i, amount)
+      if (transfer) transfer.receive(to, i)
+      else move(to, i, amount)
       if (buyer.offer) buyer.offer.checked = undefined
-      const direct = owners ? landOwners(from, i, owners, 1) : 0
+      const direct = !transfer && owners ? landOwners(from, i, owners, 1) : 0
       bookSale(
         w,
         from,
@@ -1421,6 +1426,7 @@ export function groundMarket(
         undefined,
         direct,
         q.duty,
+        transfer,
       )
     } else {
       const key = from.id + '|' + to.id + '|' + arrive
@@ -1466,7 +1472,10 @@ export function groundMarket(
           quantity: amount,
         }
       }
-      hold(to, parcel, parcel.invoice)
+      if (transfer) {
+        parcel.escrow = transfer.debit
+        to.merchants = transfer.balance
+      } else hold(to, parcel, parcel.invoice)
       load.items.push(parcel)
     }
   }
@@ -1511,7 +1520,7 @@ export function groundMarket(
         const revised = quote(w, supply, order, i, contractQuote, a)
         if (revised) {
           contractQuote = revised
-          honor(i, revised, a)
+          honor(i, !d.closed && revised.price === q.price ? q : revised, a)
         }
       } else if (q.price) honor(i, q, a)
     }

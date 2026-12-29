@@ -3,7 +3,7 @@ import { dismiss } from './employment'
 import { incomeRate } from './tax'
 import type { Base } from './types'
 
-function flows() {
+export function flows() {
   const row = {
     imports: 0,
     exports: 0,

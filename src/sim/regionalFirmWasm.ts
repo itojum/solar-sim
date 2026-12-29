@@ -30,18 +30,13 @@ export function poolFirms(
     let i = 9
     for (const b of staff) {
       const l = b.labor!
-      rows.set(
-        [
-          b.population,
-          l.force,
-          l.employed,
-          l.unemployed,
-          l.payroll,
-          l.incomeTax,
-          l.reference,
-        ],
-        i,
-      )
+      rows[i] = b.population
+      rows[i + 1] = l.force
+      rows[i + 2] = l.employed
+      rows[i + 3] = l.unemployed
+      rows[i + 4] = l.payroll
+      rows[i + 5] = l.incomeTax
+      rows[i + 6] = l.reference
       i += 7
     }
     for (const name of order) {
@@ -49,43 +44,41 @@ export function poolFirms(
       if (!list) continue
       rows[i++] = list.length
       for (const { site, shop: x, weight } of list) {
-        rows.set(
-          [
-            weight,
-            x.profit,
-            x.rate,
-            x.losses,
-            x.reserves,
-            x.customerFunds ?? 0,
-            x.merchantDue ?? 0,
-            x.revenue ?? 0,
-            x.cost ?? 0,
-            x.capacity ?? 0,
-            x.payroll ?? 0,
-            x.earningsTrend ?? x.profit,
-            x.openingSales ?? 0,
-            x.turnoverTrend ?? x.revenue ?? 0,
-            x.workers ?? 0,
-            x.strike ?? 0,
-            x.openings ?? 0,
-            x.trainedLimit ?? x.openings ?? 0,
-            x.hours ?? 0,
-            x.capitalBase ?? 0,
-            x.originalBase ?? 0,
-            addedLines(site, x),
-            x.delinquent ?? 0,
-            x.arrears ?? 0,
-            x.raised || 0,
-            x.float || 0,
-            x.advanced || 0,
-            x.pit?.units ?? 0,
-            x.pit?.value ?? 0,
-            x.robots?.units ?? 0,
-            x.robots?.value ?? 0,
-            x.robots?.share ?? 0,
-          ],
-          i,
-        )
+        // Balance columns match the consolidated book read below.
+        rows[i] = weight
+        rows[i + 1] = x.profit
+        rows[i + 2] = x.rate
+        rows[i + 3] = x.losses
+        rows[i + 4] = x.reserves
+        rows[i + 5] = x.customerFunds ?? 0
+        rows[i + 6] = x.merchantDue ?? 0
+        rows[i + 7] = x.revenue ?? 0
+        rows[i + 8] = x.cost ?? 0
+        rows[i + 9] = x.capacity ?? 0
+        rows[i + 10] = x.payroll ?? 0
+        rows[i + 11] = x.earningsTrend ?? x.profit
+        rows[i + 12] = x.openingSales ?? 0
+        rows[i + 13] = x.turnoverTrend ?? x.revenue ?? 0
+        // Workforce and installed capital.
+        rows[i + 14] = x.workers ?? 0
+        rows[i + 15] = x.strike ?? 0
+        rows[i + 16] = x.openings ?? 0
+        rows[i + 17] = x.trainedLimit ?? x.openings ?? 0
+        rows[i + 18] = x.hours ?? 0
+        rows[i + 19] = x.capitalBase ?? 0
+        rows[i + 20] = x.originalBase ?? 0
+        rows[i + 21] = addedLines(site, x)
+        // Claims, machinery and robot holdings.
+        rows[i + 22] = x.delinquent ?? 0
+        rows[i + 23] = x.arrears ?? 0
+        rows[i + 24] = x.raised || 0
+        rows[i + 25] = x.float || 0
+        rows[i + 26] = x.advanced || 0
+        rows[i + 27] = x.pit?.units ?? 0
+        rows[i + 28] = x.pit?.value ?? 0
+        rows[i + 29] = x.robots?.units ?? 0
+        rows[i + 30] = x.robots?.value ?? 0
+        rows[i + 31] = x.robots?.share ?? 0
         i += balance
       }
     }
@@ -174,30 +167,42 @@ export function postFirms(
   names: string[],
   byName: Branches,
   localOnly: (name: string) => boolean,
+  deposits?: number[],
 ) {
-  const ids = new Map(sites.map((b, i) => [b, i]))
-  const first = 1 + 7 * sites.length
+  const ids = new Map<Base, number>()
+  const groups = deposits?.length ?? 0
+  const first = 4 + 2 * groups + (9 + groups) * sites.length
   let words = first
   for (const name of names)
     if (byName[name] && market.businesses?.[name])
       words += firm + branch * byName[name].length
   const data = live.ledger(125, words, (rows) => {
     rows[0] = sites.length
-    let i = 1
+    rows[1] = market.population
+    rows[2] = market.dividends ?? 0
+    rows[3] = groups
+    let i = 4
+    for (let k = 0; k < groups; k++) {
+      rows[i++] = deposits![k]
+      rows[i++] = market.households!.groups[k].savings
+    }
+    for (const b of sites) {
+      ids.set(b, ids.size)
+      rows[i++] = b.population
+      rows[i++] = b.dividends ?? 0
+    }
+    for (const b of sites)
+      for (let k = 0; k < groups; k++)
+        rows[i++] = b.households?.groups[k]?.savings ?? 0
     for (const b of sites) {
       const l = b.labor
-      rows.set(
-        [
-          l?.payroll ?? 0,
-          l?.incomeTax ?? 0,
-          l?.paidWorkers ?? l?.employed ?? 0,
-          b.incomeRate ?? incomeRate,
-          b.subsidy ?? 0,
-          0,
-          0,
-        ],
-        i,
-      )
+      rows[i] = l?.payroll ?? 0
+      rows[i + 1] = l?.incomeTax ?? 0
+      rows[i + 2] = l?.paidWorkers ?? l?.employed ?? 0
+      rows[i + 3] = b.incomeRate ?? incomeRate
+      rows[i + 4] = b.subsidy ?? 0
+      rows[i + 5] = 0
+      rows[i + 6] = 0
       i += 7
     }
     for (const name of names) {
@@ -205,45 +210,45 @@ export function postFirms(
         x = market.businesses?.[name]
       if (!list || !x) continue
       const mode = localOnly(name) ? 2 : Number(splitPayroll(list, name))
-      rows.set(
-        [
-          list.length,
-          mode,
-          x.disbursed ?? x.payroll ?? 0,
-          x.payroll ?? 0,
-          x.reserves,
-          x.arrears ?? 0,
-          x.revenue ?? 0,
-          x.cost ?? 0,
-          x.capacity ?? 0,
-          x.earningsTrend ?? x.profit,
-          x.turnoverTrend ?? 0,
-          x.raised ?? 0,
-          x.subsidy ?? 0,
-        ],
-        i,
-      )
+      rows[i] = list.length
+      rows[i + 1] = mode
+      rows[i + 2] = x.disbursed ?? x.payroll ?? 0
+      rows[i + 3] = x.payroll ?? 0
+      rows[i + 4] = x.reserves
+      rows[i + 5] = x.arrears ?? 0
+      rows[i + 6] = x.revenue ?? 0
+      rows[i + 7] = x.cost ?? 0
+      rows[i + 8] = x.capacity ?? 0
+      rows[i + 9] = x.earningsTrend ?? x.profit
+      rows[i + 10] = x.turnoverTrend ?? 0
+      rows[i + 11] = x.raised ?? 0
+      rows[i + 12] = x.subsidy ?? 0
       i += firm
       for (const { site, shop, weight } of list) {
         const revenue =
           !mode && name === '造船所' ? site.yardActivity?.sales : shop.revenue
-        rows.set(
-          [
-            weight,
-            shop.reserves,
-            shop.payroll ?? 0,
-            shop.arrears ?? 0,
-            revenue ?? 0,
-            shop.workers ?? 0,
-            ids.get(site)!,
-          ],
-          i,
-        )
+        rows[i] = weight
+        rows[i + 1] = shop.reserves
+        rows[i + 2] = shop.payroll ?? 0
+        rows[i + 3] = shop.arrears ?? 0
+        rows[i + 4] = revenue ?? 0
+        rows[i + 5] = shop.workers ?? 0
+        rows[i + 6] = ids.get(site)!
         i += branch
       }
     }
   })
-  let i = 1
+  let i = 4 + 2 * groups
+  for (const b of sites) {
+    b.dividends = data[i + 1]
+    i += 2
+  }
+  for (const b of sites) {
+    if (b.households)
+      for (let k = 0; k < groups; k++)
+        b.households.groups[k].savings = data[i + k]
+    i += groups
+  }
   for (const b of sites) {
     const l = b.labor
     if (l && data[i + 5]) {
@@ -292,4 +297,51 @@ export function postFirms(
       }
     }
   }
+}
+
+export function districtBills(
+  live: Live,
+  market: Base,
+  sites: Base[],
+  local: Record<string, number>[],
+  bills: Record<string, number>,
+  byName: Branches | undefined,
+  names: string[],
+  excluded: string,
+) {
+  const keys = new Map<string, number>()
+  let count = sites.length
+  for (const book of local)
+    for (const name in book) {
+      if (name === excluded) continue
+      if (!keys.has(name)) keys.set(name, keys.size + 1)
+      count++
+    }
+  const firms = names.filter((name) => byName?.[name])
+  for (const name of firms) count += byName![name].length
+  const first = keys.size + 1
+  const size = first + firms.length
+  const out = live.ledger(145, 1 + size + 2 * count, (rows) => {
+    rows[0] = size
+    let i = 1 + size
+    for (const b of sites) {
+      rows[i++] = 0
+      rows[i++] = b.repairs?.used ?? 0
+    }
+    for (const book of local)
+      for (const name in book)
+        if (name !== excluded) {
+          rows[i++] = keys.get(name)!
+          rows[i++] = book[name]
+        }
+    for (const [k, name] of firms.entries())
+      for (const { shop } of byName![name]) {
+        rows[i++] = first + k
+        rows[i++] = shop.reserves
+      }
+  })
+  market.repairs!.used = out[1]
+  for (const [name, k] of keys) bills[name] = out[k + 1]
+  for (const [k, name] of firms.entries())
+    market.businesses![name].reserves = out[first + k + 1]
 }

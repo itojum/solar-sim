@@ -323,16 +323,7 @@ export function reconcileMarket(
   force: number,
   protect: boolean,
 ) {
-  const sites = workplaces(b.businesses)
-  const l = b.labor!
-  const rows = [force, Number(protect), l.growers ?? 0, l.searching ?? 0]
-  for (const { shop: x } of sites)
-    rows.push(
-      x.state === '閉鎖' ? 2 : x.state === '休止' ? 1 : 0,
-      x.workers ?? -1,
-      x.specialists ?? -1,
-      x.wage ?? NaN,
-    )
+  const { sites, rows } = workforceRow(b, force, protect)
   const resultWords = 5 + 3 * sites.length
   const out =
     rows.length <= 4096
@@ -342,6 +333,15 @@ export function reconcileMarket(
             data.set(rows),
           )
           .subarray(rows.length, rows.length + resultWords)
+  postWorkforce(b, force, sites, out)
+}
+export function postWorkforce(
+  b: Base,
+  force: number,
+  sites: ReturnType<typeof workplaces>,
+  out: Float64Array,
+) {
+  const l = b.labor!
   let i = 5
   for (const { shop: x } of sites) {
     if (out[i] >= 0) x.workers = out[i]
@@ -458,4 +458,18 @@ export function retrainMarket(live: Live, b: Base, places: number) {
   a.skilled = out[3]
   a.engineers = out[4]
   if (b.occupations) b.occupations.graduates = out[5]
+}
+
+export function workforceRow(b: Base, force: number, protect: boolean) {
+  const sites = workplaces(b.businesses)
+  const l = b.labor!
+  const rows = [force, Number(protect), l.growers ?? 0, l.searching ?? 0]
+  for (const { shop: x } of sites)
+    rows.push(
+      x.state === '閉鎖' ? 2 : x.state === '休止' ? 1 : 0,
+      x.workers ?? -1,
+      x.specialists ?? -1,
+      x.wage ?? NaN,
+    )
+  return { sites, rows }
 }

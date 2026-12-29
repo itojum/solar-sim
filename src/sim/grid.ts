@@ -94,7 +94,7 @@ const reactorShare = 0.75
 export const usesRods = (tech: number) => tech >= 3 && tech < 5
 export const reactorCore = (rated: number, days: number) =>
   rated * reactorShare * reactorCost * days
-function newGrid(b: Base, tech: number): Grid {
+export function newGrid(b: Base, tech: number): Grid {
   const grid = {
     tech,
     au: orbitalRadius(b.bodyId) || 1,
@@ -152,6 +152,9 @@ export function prepareGrid(b: Base, tech: number) {
       (1 + 0.055 * ((b.facilities[2]?.level ?? 1) - 1)),
   )
   g.cooling = g.material >= 4 ? 0.014 : 0
+  setGridOrbit(b, g)
+}
+export function setGridOrbit(b: Base, g: Grid) {
   g.orbit = b.kind === 'station' || b.ring ? 0.32 : 0
   const sat = moons[b.bodyId]
   // Mean eclipse duration assuming a circular orbit in the Sun-parent plane.

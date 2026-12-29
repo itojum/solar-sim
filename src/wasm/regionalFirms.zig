@@ -84,8 +84,20 @@ const Branch = extern struct { weight: f64, reserves: f64, payroll: f64, arrears
 // Local firms keep operating income. Employers with separate payrolls
 // share only the change in cash, never another workplace's wage arrears.
 pub fn post(data: []f64) bool {
-    if (data.len < 1) return false;
-    var rest = data[1..];
+    if (data.len < 4 or !(data[1] > 0)) return false;
+    var rest = data[4..];
+    const deposits = take([2]f64, &rest, data[3]) orelse return false;
+    const population = take([2]f64, &rest, data[0]) orelse return false;
+    for (population) |*site| {
+        const share = site[0] / data[1];
+        site[1] += data[2] * share;
+        if (rest.len < deposits.len) return false;
+        for (deposits, rest[0..deposits.len]) |pair, *balance| {
+            const recovered = pair[1] - pair[0];
+            if (recovered > 0) balance.* += recovered * share;
+        }
+        rest = rest[deposits.len..];
+    }
     const sites = take(Site, &rest, data[0]) orelse return false;
     while (rest.len > 0) {
         const f = (take(Firm, &rest, 1) orelse return false)[0];
@@ -154,11 +166,34 @@ test "pooled employers weight equipment by capacity but strikes by workers" {
 }
 
 test "missed payroll stays at the affected site" {
-    var d: [36]f64 = @splat(0);
-    d[0..5].* = .{ 1, 20, 4, 10, 0.2 };
-    d[8..12].* = .{ 1, 0, 0, 10 };
-    d[21..27].* = .{ 1, 0, 10, 0, 4, 3 };
+    var d: [44]f64 = @splat(0);
+    d[0..9].* = .{ 1, 100, 20, 1, 1, 21, 25, 1, 3 };
+    d[9..13].* = .{ 20, 4, 10, 0.2 };
+    d[16..20].* = .{ 1, 0, 0, 10 };
+    d[29..35].* = .{ 1, 0, 10, 0, 4, 3 };
     try std.testing.expect(post(&d));
-    try std.testing.expectEqualSlices(f64, &.{ 10, 2, 7 }, d[1..4]);
-    try std.testing.expectEqual(10, d[24]);
+    try std.testing.expectEqualSlices(f64, &.{ 6, 8, 10, 2, 7 }, d[7..12]);
+    try std.testing.expectEqual(10, d[32]);
+}
+
+// Invoice entries and liquid branch balances are both additive, but are
+// kept in separate rows: only the latter are available for new financing.
+pub fn bills(data: []f64) bool {
+    if (data.len < 1) return false;
+    var rest = data[1..];
+    const totals = take(f64, &rest, data[0]) orelse return false;
+    @memset(totals, 0);
+    if (rest.len % 2 != 0) return false;
+    while (rest.len > 0) {
+        if (!(rest[0] >= 0 and rest[0] < data[0] and @floor(rest[0]) == rest[0])) return false;
+        totals[@intFromFloat(rest[0])] += rest[1];
+        rest = rest[2..];
+    }
+    return true;
+}
+test "maintenance costs do not enter free branch cash" {
+    var d = [_]f64{ 2, 0, 0, 0, 5, 1, 10, 1, 20 };
+    try std.testing.expect(bills(&d));
+    try std.testing.expectEqualSlices(f64, &.{ 5, 30 }, d[1..3]);
+    try std.testing.expect(!bills(d[0..8]));
 }

@@ -1,3 +1,8 @@
+import { settleServices } from './serviceReview'
+import { reserveMarkets } from './clientServicesWasm'
+import { closeResidents } from './residentsWasm'
+import type { GroundTransfer } from './groundTransfers'
+import { settlePorts } from './merchantWasm'
 import { distributionReserve } from './regionalWasm'
 import { basicPrices, postMargins } from './closingWasm'
 import { volumes } from '../wasm/volumes'
@@ -83,6 +88,7 @@ import {
 } from './products'
 import {
   openDistrict,
+  openDistricts,
   regionalLabor,
   distributeProduction,
   type District,
@@ -427,12 +433,13 @@ export function bookSale(
   // Immediate surface deliveries settle under the same owner pair and
   // tariff as the winning quote. In-transit cargo pays the arrival rate.
   rate = tariff(w, seller, to.ownerId, item),
+  surface?: GroundTransfer,
 ) {
   if (!Number.isFinite(rate)) quantity = 0
   if (purchased) {
     from.merchants = (from.merchants ?? 0) + quantity * unitPrice
   } else if (dispatched > 0) deliver(from, item, dispatched, quantity, manifest)
-  else if (from.enterpriseStock && quantity > 0) {
+  else if (!surface && from.enterpriseStock && quantity > 0) {
     const s = from.enterpriseStock
     const rest = Math.max(0, quantity - direct)
     s.shipped[item] += rest
@@ -441,13 +448,13 @@ export function bookSale(
       fixed[item] = (fixed[item] ?? 0) + rest
     }
   }
-  const value = quantity * unitPrice
+  const value = surface?.value ?? quantity * unitPrice
   const d = receipt(w)
   d.origins = origins
   d.resale = resale
   d.haulage = haulage
-  d.freight = Math.min(value, Math.max(0, shipping))
-  d.tariff = value ? value * rate : 0
+  d.freight = surface?.freight ?? Math.min(value, Math.max(0, shipping))
+  d.tariff = surface?.duty ?? (value ? value * rate : 0)
   d.day = w.day
   d.from = from.id
   d.to = to.id
@@ -456,22 +463,23 @@ export function bookSale(
   d.item = item
   d.quantity = quantity
   d.value = value
-  d.profit = value - cost
+  d.profit = surface?.profit ?? value - cost
   d.goodsCr = goodsCr
   d.materialsCr = materialsCr
-  d.landedCr = to.plant
+  d.landedCr = surface?.landed ?? (to.plant
     ? quantity * to.plant.price[item]
-    : value + d.tariff
+    : value + d.tariff)
   if (quantity > 0) {
-    const invoice = value + d.tariff
+    const invoice = surface?.debit ?? value + d.tariff
     if (resale) receiveResale(w, to, item, quantity, invoice)
-    to.merchants = (to.merchants ?? 0) - invoice
+    if (surface) surface.settle(from, to)
+    else to.merchants = (to.merchants ?? 0) - invoice
     merchantFlow(to).imports += invoice
     // Producers receive their local sale price via sellOutput. Only the
     // difference belongs to the exporting desk, including on a discount.
-    const proceeds = purchased
+    const proceeds = surface?.margin ?? (purchased
       ? value
-      : postExport(from, item, unitPrice, quantity)
+      : postExport(from, item, unitPrice, quantity))
     const out = merchantFlow(from)
     // Only the successful inter-body leg can fund a freight management
     // commission. The carrier's shared leg has its own existing settlement.
@@ -625,11 +633,16 @@ function produce(w: World, cycle: number, rehearsal: boolean) {
   // Wasm funds every region before any post-production settlement.
   // TS keeps the original order, settling each region immediately.
   const monthly = engine?.production
+  const districts = engine?.world && openDistricts(areas, w)
   engine?.resident?.align(areas)
   monthly?.begin(areas.length, all.length, distributionReserve(largestDistrict))
   const batches: NonNullable<ReturnType<typeof manufacture>>[] = []
   for (const sites of areas) {
-    const d = sites.length > 1 ? openDistrict(sites, w) : undefined
+    const d = districts
+      ? districts.get(sites)
+      : sites.length > 1
+        ? openDistrict(sites, w)
+        : undefined
     const market = d?.market ?? sites[0]
     const owner = w.factions[market.ownerId]
     if (d) prepareRegionalHouseholds(market, sites, owner)
@@ -726,26 +739,32 @@ function produce(w: World, cycle: number, rehearsal: boolean) {
   for (const finish of pending) finish()
   for (const b of active)
     if (!joint.has(b)) settleBasics(b, w.factions[b.ownerId], false)
-  const books = active.map((b) =>
-    reserveMonthlyClients(b, businessDebt(w.factions[b.ownerId].bank, b.id)),
-  )
-  networkServices(active, w, () => {
-    for (const [index, b] of active.entries()) {
-      const book = books[index]
-      if (book) settleClients(b, book, true)
-    }
-  })
+  if (engine?.world)
+    networkServices(active, w, reserveMarkets(engine.world, w, active))
+  else {
+    const books = active.map((b) =>
+      reserveMonthlyClients(b, businessDebt(w.factions[b.ownerId].bank, b.id)),
+    )
+    networkServices(active, w, () => {
+      for (const [index, b] of active.entries()) {
+        const book = books[index]
+        if (book) settleClients(b, book, true)
+      }
+    })
+  }
   if (w.orbitalDepots) closeOrbitOrders(w)
   const fields = researchLandscape(w.seed, sectors, rehearsal)
-  for (const b of active) {
-    const owner = w.factions[b.ownerId]
+  const live = engine?.world
+  if (live) settlePorts(live, w, active, b => reviewOreLots(w, b), group => settleServices(live, group, fields))
+  else for (const b of active) {
     reviewServices(b, true, fields)
     reviewOreLots(w, b)
-    settleMerchants(b, owner, w)
+    settleMerchants(b, w.factions[b.ownerId], w)
     payFunds(w, b)
     remit(w, b)
   }
   closeExternal(w)
+  if (engine?.world) return closeResidents(engine.world, w, active, joint)
   for (const b of active) {
     const owner = w.factions[b.ownerId]
     const p = b.plant!

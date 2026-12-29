@@ -198,3 +198,73 @@ pub fn plan(x: Population) [30]f64 {
     out[29] = out[26] - out[27] - out[28];
     return out;
 }
+
+// Local autonomy is observed before demographic flows are cleared. Include
+// colonies without a census, and keep pension origins in insertion order.
+const Memory = extern struct {
+    population: f64,
+    incoming: f64,
+    births: f64,
+    coverage: f64,
+    blocked: f64,
+    interruption: f64,
+    blockade: f64,
+    arrivals: f64,
+    adjustment: f64,
+    largest: f64,
+    reviews: f64,
+};
+const width = @sizeOf(Month) / 8;
+fn length(v: f64, max: usize) ?usize {
+    if (!(v >= 0 and @floor(v) == v and v <= @as(f64, @floatFromInt(max)))) return null;
+    return @intFromFloat(v);
+}
+pub fn ledger(data: []f64) bool {
+    if (data.len == 0) return false;
+    const n = length(data[0], (data.len - 1) / 11) orelse return false;
+    const records: []Memory = @ptrCast(data[1..][0 .. 11 * n]);
+    for (records) |*r| {
+        if (!(r.population > 0)) return false;
+        const arrivals = unit(r.incoming / r.population);
+        const retain = (1 - unit(unit(r.births / r.population) + arrivals)) * (1 - @as(f64, 1) / 300);
+        r.interruption = r.interruption * retain + (1 - unit(r.coverage)) / 300;
+        r.blockade = r.blockade * retain + r.blocked / 300;
+        r.arrivals = r.arrivals * retain + arrivals;
+        const before = r.adjustment;
+        r.adjustment = 6 * r.interruption + 4 * r.blockade - 5 * r.arrivals;
+        if (arrivals != 0) r.largest = @max(r.largest, @abs(before - r.adjustment));
+        r.reviews += 1;
+    }
+    var rest = data[1 + 11 * n ..];
+    while (rest.len != 0) {
+        if (rest.len < width + 2) return false;
+        const x: *const Month = @ptrCast(&rest[0]);
+        const result = close(x.*);
+        rest[0..58].* = result;
+        const count = length(rest[width], rest.len - width - 2) orelse return false;
+        const weights = rest[width + 2 ..][0..count];
+        const share = result[42];
+        if (count > 0 and share > 0) {
+            const id = length(rest[width + 1], count - 1) orelse return false;
+            if (weights[id] != 1) {
+                for (weights) |*v| v.* *= 1 - share;
+                weights[id] += share;
+                var sum: f64 = 0;
+                for (weights) |*v| {
+                    if (v.* < 1e-12) v.* = 0 else sum += v.*;
+                }
+                if (sum != 1 and sum > 0) for (weights) |*v| {
+                    v.* /= sum;
+                };
+            }
+        }
+        rest = rest[width + 2 + count ..];
+    }
+    return true;
+}
+test "autonomy is measured before flows reset, with or without an age record" {
+    var data = [_]f64{ 1, 100, 10, 0, 0, 1, 0, 0, 0, 0, 0, 0 };
+    try std.testing.expect(ledger(&data));
+    try std.testing.expect(data[8] == 0.1 and data[11] == 1 and data[9] < 0);
+    try std.testing.expect(!ledger(data[0..11]));
+}

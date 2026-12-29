@@ -1,3 +1,8 @@
+import {
+  appendTransfer,
+  currentTransfer,
+  GroundTransfer,
+} from './groundTransfers'
 import { engine } from '../wasm/engine'
 import type { Region, Request, Quote, Supply } from './ground'
 import { released } from './resale'
@@ -23,6 +28,19 @@ export class GroundSales {
   private buyers = new Map<Request, number>()
   private regions = new Map<Region, number>()
   private offset = 0
+  private posts: number[] = []
+  private positions: number[] = []
+  private postStart = 0
+  private versions = new Map<Supply, number>()
+  private replacement: number[] = []
+  commit(supply: Supply, transfer: GroundTransfer) {
+    // Never consume a speculative next owner account after a declined sale.
+    // An exceptional payment used an independent snapshot.
+    this.versions.set(
+      supply,
+      transfer.row.buffer !== this.outputs.buffer ? -1 : transfer.row[18],
+    )
+  }
   private region(r: Region) {
     let id = this.regions.get(r)
     if (id === undefined) this.regions.set(r, (id = this.regions.size))
@@ -141,6 +159,8 @@ export class GroundSales {
     settlement: number,
   ) {
     this.plans.clear()
+    this.versions.clear()
+    this.posts.length = this.positions.length = 0
     this.buyers.clear()
     this.sellers.clear()
     this.regions.clear()
@@ -190,8 +210,18 @@ export class GroundSales {
               released(this.w, from, i, stock(from, i)),
             )
           }
+          const prior = this.sellers.get(supply)
+          this.positions.push(
+            appendTransfer(
+              this.posts,
+              i,
+              q,
+              supply,
+              prior === undefined ? -1 : this.positions[prior],
+            ),
+          )
           this.inputs.push(
-            this.sellers.get(supply) ?? -1,
+            prior ?? -1,
             this.buyers.get(order) ?? -1,
             this.region(seller.region),
             this.region(buyer.region),
@@ -204,7 +234,7 @@ export class GroundSales {
               seller.region.sites.length > 1 &&
               seller.region !== buyer.region
             ),
-            i < 5 ? stock(buyer.b, i) : 0,
+            stock(buyer.b, i),
             i < 5 ? buyer.b.reserves[resources[i]] : Infinity,
             0,
           )
@@ -216,15 +246,18 @@ export class GroundSales {
     if (!n) return
     // Ground settlement may reuse the shared ledger. Keep both the
     // predictions and the corresponding invoices until the end of the round.
-    const start = 1 + this.regions.size
+    const start = 2 + this.regions.size
     this.offset = width * n
+    this.postStart = n * (width + stride)
     const plan = engine!.world!.ledger(
-      141,
-      start + n * (width + stride),
+      158,
+      start + this.postStart + this.posts.length,
       (data) => {
-        data[0] = this.regions.size
-        for (const [r, id] of this.regions) data[1 + id] = r.inventory
+        data[0] = start + this.postStart - 1
+        data[1] = this.regions.size
+        for (const [r, id] of this.regions) data[2 + id] = r.inventory
         data.set(this.inputs, start + this.offset)
+        data.set(this.posts, start + this.postStart)
       },
     )
     const words = plan.length - start
@@ -232,6 +265,60 @@ export class GroundSales {
     this.outputs.set(plan.subarray(start))
   }
 
+  // In a linked round the quote, tariff, commodity, route and terminal
+  // mode are fixed. Check just the balances that earlier postings can
+  // change. Closed desks and binding credit require the full live row.
+  private unchanged(
+    pos: number,
+    i: number,
+    q: Quote,
+    supply: Supply,
+    order: Request,
+    manual: boolean,
+    contract: boolean,
+    limit: number,
+    settlement: number,
+  ) {
+    const x = this.outputs,
+      seller = supply.depot,
+      buyer = order.depot
+    const from = seller.b,
+      to = buyer.b,
+      p = from.plant
+    const threshold = x[pos + stride - 1]
+    if (
+      buyer.closed ||
+      threshold < 0 ||
+      x[pos] !== supply.left ||
+      x[pos + 1] !== order.left ||
+      x[pos + 2] !== order.budget ||
+      x[pos + 3] !== (to.merchants ?? 0) ||
+      x[pos + 7] !== limit ||
+      x[pos + 16] !== (manual ? buyer.manualRoom : buyer.received) ||
+      x[pos + 17] !== seller.sent ||
+      (i < 5 && x[pos + 19] !== to.reserves[resources[i]] - stock(to, i)) ||
+      x[pos + 20] !== exportLimit(from, i, q.price) ||
+      x[pos + 36] !== (p.unitCost?.[i] ?? p.price[i]) ||
+      x[pos + 37] !== (p.embeddedFreight?.[i] ?? 0)
+    )
+      return false
+    if (!contract) {
+      if (x[pos + 47] && x[pos + 12] !== seller.region.inventory) return false
+      const policy = exportable(this.w, from, to, i, Infinity)
+      // A limit above the entire lot cannot alter the accepted quantity.
+      if (
+        policy !== x[pos + 15] &&
+        (policy < supply.left || x[pos + 15] < supply.left)
+      )
+        return false
+    }
+    if (threshold === 0) return true
+    if (order.fundsAt !== settlement) {
+      order.cash = approvedRoom(this.w, to)
+      if (!contract) order.fundsAt = settlement
+    }
+    return order.cash > threshold
+  }
   quote(
     i: number,
     q: Quote,
@@ -244,17 +331,7 @@ export class GroundSales {
   ) {
     const data = this.row
     data.length = 0
-    const offer = this.append(
-      data,
-      i,
-      q,
-      supply,
-      order,
-      manual,
-      contract,
-      limit,
-      settlement,
-    )
+    let offer: ReturnType<typeof externalOffer>
     let j = this.plans.get(q)
     if (j !== undefined) {
       // Only advance within a quote. A newly priced manual remainder
@@ -267,24 +344,100 @@ export class GroundSales {
       if (j < this.requests.length) {
         this.plans.set(q, j + 1)
         const pos = this.offset + j * stride
-        let k = 0
-        while (k < 39 && data[k] === this.outputs[pos + k]) k++
-        // A shared bank may change after an unrelated settlement. Only
-        // reuse the invoice if Zig proved the changed limit non-binding.
-        const threshold = this.outputs[pos + stride - 1]
-        if (
-          k === 39 &&
-          (threshold === 0 ||
-            (threshold > 0 && data[39] > threshold) ||
-            (data[39] === this.outputs[pos + 39] &&
-              data[40] === this.outputs[pos + 40]))
-        ) {
+        let valid = this.unchanged(
+          pos,
+          i,
+          q,
+          supply,
+          order,
+          manual,
+          contract,
+          limit,
+          settlement,
+        )
+        if (!valid) {
+          offer = this.append(
+            data,
+            i,
+            q,
+            supply,
+            order,
+            manual,
+            contract,
+            limit,
+            settlement,
+          )
+          let k = 0
+          while (k < columns && data[k] === this.outputs[pos + k]) k++
+          valid = k === columns
+        }
+        if (valid) {
           const result = this.outputs.subarray(j * width, (j + 1) * width)
-          return { result, offer: result[15] ? offer : undefined }
+          const at = this.postStart + this.positions[j]
+          if (
+            !result[0] ||
+            currentTransfer(
+              this.outputs,
+              at,
+              supply.depot.b,
+              order.depot.b,
+              i,
+              this.versions.get(supply) ?? 0,
+              this.postStart,
+            )
+          )
+            return {
+              result,
+              offer: result[15] ? offer : undefined,
+              transfer: new GroundTransfer(this.outputs.subarray(at)),
+            }
         }
       }
     }
-    const result = engine!.world!.run(63, data, width).slice()
-    return { result, offer: result[15] ? offer : undefined }
+    // An external funding event, changed grade or manual remainder can
+    // invalidate a planned sale. Use the same posting code with live balances.
+    if (!data.length)
+      offer = this.append(
+        data,
+        i,
+        q,
+        supply,
+        order,
+        manual,
+        contract,
+        limit,
+        settlement,
+      )
+    const post = this.replacement
+    post.length = 0
+    appendTransfer(post, i, q, supply)
+    const start = 3 + width + stride
+    data.push(
+      -1,
+      -1,
+      0,
+      0,
+      q.price,
+      q.duty,
+      0,
+      stock(order.depot.b, i),
+      Infinity,
+      0,
+    )
+    const updated = engine!
+      .world!.ledger(158, start + post.length, (values) => {
+        values[0] = start - 1
+        values[1] = 1
+        values[2] = 0
+        values.set(data, 3 + width)
+        values.set(post, start)
+      })
+      .slice()
+    const result = updated.subarray(3, 3 + width)
+    return {
+      result,
+      offer: result[15] ? offer : undefined,
+      transfer: new GroundTransfer(updated.subarray(start)),
+    }
   }
 }

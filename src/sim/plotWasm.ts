@@ -68,72 +68,62 @@ export type PlotBatch = ReturnType<typeof beginPlots>
 function write(data: Float64Array, at: number, r: Row) {
   const { p, kind, b, x, market: m, item, loans } = r
   const t = p.track
-  data.set(
-    [
-      kind,
-      kind ? p.lots.length : 0,
-      loans.length / 2,
-      p.item,
-      p.active,
-      p.streak,
-      p.pledged,
-      p.sharedBridge ?? 0,
-      p.book,
-      x?.capacity ?? 0,
-      x?.capitalBase ?? (kind === 1 ? (x?.capacity ?? 0) : 0),
-      m?.served ?? b?.plant?.made[p.item] ?? 0,
-      x?.revenue ?? 0,
-      x?.profit ?? 0,
-      x?.soldCost ?? 0,
-      p.ownerLoss ?? 0,
-      Number(!!p.accounts),
-      x?.payroll ?? 0,
-      Number(x?.state === '稼働' && !x.subsidy && !x.arrears),
-      Number(x?.state === '閉鎖'),
-      b?.office?.last?.imports ?? 0,
-      m?.remoteIn ?? 0,
-      m?.remoteOut ?? 0,
-      m?.clients?.supplied ?? 0,
-      item == null ? 0 : b!.plant!.made[item],
-      Number(!!t),
-      t?.last ?? 0,
-      t?.units ?? 10,
-      t?.months ?? 0,
-      t?.profit ?? 0,
-      Number(t?.turnover != null),
-      t?.turnover ?? 0,
-      0,
-      0,
-      0,
-    ],
-    at,
-  )
+  data[at] = kind
+  data[at + 1] = kind ? p.lots.length : 0
+  data[at + 2] = loans.length / 2
+  data[at + 3] = p.item
+  data[at + 4] = p.active
+  data[at + 5] = p.streak
+  data[at + 6] = p.pledged
+  data[at + 7] = p.sharedBridge ?? 0
+  data[at + 8] = p.book
+  data[at + 9] = x?.capacity ?? 0
+  data[at + 10] = x?.capitalBase ?? (kind === 1 ? (x?.capacity ?? 0) : 0)
+  data[at + 11] = m?.served ?? b?.plant?.made[p.item] ?? 0
+  data[at + 12] = x?.revenue ?? 0
+  data[at + 13] = x?.profit ?? 0
+  data[at + 14] = x?.soldCost ?? 0
+  data[at + 15] = p.ownerLoss ?? 0
+  data[at + 16] = Number(!!p.accounts)
+  data[at + 17] = x?.payroll ?? 0
+  data[at + 18] = Number(x?.state === '稼働' && !x.subsidy && !x.arrears)
+  data[at + 19] = Number(x?.state === '閉鎖')
+  data[at + 20] = b?.office?.last?.imports ?? 0
+  data[at + 21] = m?.remoteIn ?? 0
+  data[at + 22] = m?.remoteOut ?? 0
+  data[at + 23] = m?.clients?.supplied ?? 0
+  data[at + 24] = item == null ? 0 : b!.plant!.made[item]
+  data[at + 25] = Number(!!t)
+  data[at + 26] = t?.last ?? 0
+  data[at + 27] = t?.units ?? 10
+  data[at + 28] = t?.months ?? 0
+  data[at + 29] = t?.profit ?? 0
+  data[at + 30] = Number(t?.turnover != null)
+  data[at + 31] = t?.turnover ?? 0
+  data[at + 32] = 0
+  data[at + 33] = 0
+  data[at + 34] = 0
   at += siteWords
   if (kind)
     for (const l of p.lots) {
       const e = l.employer,
         a = p.accounts?.[l.owner]
-      data.set(
-        [
-          Number(!!l.owner),
-          l.units,
-          l.weight ?? l.units,
-          Number(!!l.stopped),
-          Number(l.method === '省電力'),
-          e?.strike ?? 0,
-          Number(!!e),
-          Number(!!e?.arrears),
-          Number(!!l.operating),
-          e?.payroll ?? 0,
-          a?.sales ?? 0,
-          a?.margin ?? 0,
-          l.made,
-          l.sales,
-          l.result,
-          0,
-        ],
-        at,
-      )
+      data[at] = Number(!!l.owner)
+      data[at + 1] = l.units
+      data[at + 2] = l.weight ?? l.units
+      data[at + 3] = Number(!!l.stopped)
+      data[at + 4] = Number(l.method === '省電力')
+      data[at + 5] = e?.strike ?? 0
+      data[at + 6] = Number(!!e)
+      data[at + 7] = Number(!!e?.arrears)
+      data[at + 8] = Number(!!l.operating)
+      data[at + 9] = e?.payroll ?? 0
+      data[at + 10] = a?.sales ?? 0
+      data[at + 11] = a?.margin ?? 0
+      data[at + 12] = l.made
+      data[at + 13] = l.sales
+      data[at + 14] = l.result
+      data[at + 15] = 0
       at += lotWords
     }
   data.set(loans, at)

@@ -236,3 +236,29 @@ it('matches Wasm district distribution of physical lots, basic stores and pilot 
     reference.sites.map((b) => b.stock),
   )
 })
+
+it('opens every connected district in one Wasm call and resets cached quantities', async ({
+  onTestFinished,
+}) => {
+  const { openDistricts } = await import('./regionalProduction')
+  const { testEngine } = await import('../test/wasm')
+  const { setEngine } = await import('../wasm/engine')
+  const w = coldWorld(2026)
+  const groups = productionAreas(w).filter((s) => s.length > 1)
+  const [a, b] = groups[0]
+  a.plant!.quality = Array(40).fill(1.25)
+  a.plant!.warrant = { owner: a.ownerId, works: 22, arms: 5 }
+  b.plant!.resinDays = 4
+  b.plant!.inquiries = [1, 2, 3]
+  b.plant!.netback = [7, 8, 9]
+  const reference = groups.map((s) => openDistrict(s))
+  const e = testEngine()
+  setEngine(e)
+  onTestFinished(() => setEngine(undefined))
+  const first = openDistricts(groups, w)
+  expect([...first.values()]).toEqual(reference)
+  const second = openDistricts(groups, w)
+  expect(second.get(groups[0])).toBe(first.get(groups[0]))
+  expect([...second.values()]).toEqual(reference)
+  expect(e.world!.counts[142]).toBe(2)
+})

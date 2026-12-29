@@ -295,10 +295,6 @@ const Sale = extern struct {
 // Only the physical, payable portion of a lot can claim external credit.
 // A proposed dispatch is committed only after financing succeeds.
 const invoice_width = 16;
-fn sale(s: Sale) [invoice_width]f64 {
-    var threshold: f64 = undefined;
-    return priceSale(s, &threshold);
-}
 // Credit above the full physical invoice cannot alter either the payment
 // or the remainder. A negative threshold requires the exact live terms.
 fn priceSale(s: Sale, threshold: *f64) [invoice_width]f64 {
@@ -346,21 +342,6 @@ fn priceSale(s: Sale, threshold: *f64) [invoice_width]f64 {
     const mass = amount * s.mass;
     return .{ 1, amount, ordinary, invoice, s.day + @max(0, s.days - 30), s.supply - amount, s.order - amount, if (std.math.isInf(s.budget)) -1 else s.budget - @min(ordinary, invoice), s.sent - mass, s.capacity - mass, shipping, s.cost * amount + shipping, s.embedded * amount, s.goods * amount, s.inventory - amount, if (full > cash) 1 else 0 };
 }
-pub fn settle(x: []const f64, out: []f64) usize {
-    const width = @sizeOf(Sale) / 8;
-    if (x.len % width != 0 or out.len < x.len / width * invoice_width) return 0;
-    var k: usize = 0;
-    var j: usize = 0;
-    while (j < x.len) : (j += width) {
-        const s: *const Sale = @ptrCast(&x[j]);
-        const result = sale(s.*);
-        for (result) |v| if (!std.math.isFinite(v)) return 0;
-        out[k..][0..invoice_width].* = result;
-        k += invoice_width;
-    }
-    return k;
-}
-
 test "rank by group, price, arrival, lexical endpoint and initial position" {
     var out: [5]f64 = undefined;
     try std.testing.expectEqual(@as(usize, 5), rank(&.{ 1, 1, 1, 1, 0, 9, 8, 1, 0, 9, 7, 1, 0, 9, 7, 1, 0, 9, 7, 0 }, &out));
@@ -400,15 +381,10 @@ test "settlement asks for credit only after reserve and handling limits, then pr
     x.embedded = 0.5;
     x.goods = 1.5;
     x.approved = 0;
-    var out: [invoice_width]f64 = undefined;
-    const data: *const [@sizeOf(Sale) / 8]f64 = @ptrCast(&x);
-    try std.testing.expectEqual(@as(usize, invoice_width), settle(data, &out));
-    try std.testing.expectEqual([2]f64{ 0, 0 }, out[0..2].*);
-    x.approved = 10;
-    try std.testing.expectEqual(@as(usize, invoice_width), settle(data, &out));
-    try std.testing.expectEqual([invoice_width]f64{ 1, 4, 8, 8, 91, 6, 5, 0, 8, 4, 1, 5, 2, 6, 5, 0 }, out);
     var threshold: f64 = undefined;
-    _ = priceSale(x, &threshold);
+    try std.testing.expectEqual([2]f64{ 0, 0 }, priceSale(x, &threshold)[0..2].*);
+    x.approved = 10;
+    try std.testing.expectEqual([invoice_width]f64{ 1, 4, 8, 8, 91, 6, 5, 0, 8, 4, 1, 5, 2, 6, 5, 0 }, priceSale(x, &threshold));
     try std.testing.expectEqual(@as(f64, -1), threshold);
     x.approved = 11;
     _ = priceSale(x, &threshold);
@@ -421,7 +397,7 @@ test "settlement asks for credit only after reserve and handling limits, then pr
     x.relief = 1;
     x.maintenance = 3;
     x.relief_cash = 10;
-    try std.testing.expectEqual([3]f64{ 0, 12, 18 }, sale(x)[0..3].*);
+    try std.testing.expectEqual([3]f64{ 0, 12, 18 }, priceSale(x, &threshold)[0..3].*);
 }
 pub fn rankLedger(data: []f64) bool {
     if (data.len % 5 != 0) return false;
@@ -448,7 +424,14 @@ const Lot = extern struct {
 fn position(v: f64, end: usize) ?usize {
     return if (v >= 0 and v < @as(f64, @floatFromInt(end)) and v == @floor(v)) @intFromFloat(v) else null;
 }
-pub fn clearSales(data: []f64) bool {
+// External credit funds the ordinary tranche first. Keep the two floating
+// point operations distinct, including when cash already covers that tranche.
+fn fundedCash(s: Sale, invoice: [invoice_width]f64) f64 {
+    if (s.external > 0 and invoice[15] != 0 and invoice[3] > invoice[2])
+        return @max(s.merchants, invoice[2]) + (invoice[3] - invoice[2]);
+    return @max(s.merchants, invoice[3]);
+}
+fn clearSales(data: []f64) bool {
     if (data.len == 0) return false;
     const n = position(data[0], data.len) orelse return false;
     const rows = data[1 + n ..];
@@ -492,10 +475,13 @@ pub fn clearSales(data: []f64) bool {
         if (result[0] == 1) {
             const amount = result[1];
             const immediate = s.days <= 30;
+            // The reserve limit has been consumed. Preserve the exact
+            // opening stock for posting, avoiding a subtract/add round trip.
+            lot.reserve = lot.held;
             if (immediate) lot.held += amount;
             const value = amount * lot.price;
             const debit = if (immediate) value + value * lot.duty else result[3];
-            lot.buyer = @max(s.merchants, result[3]) - debit;
+            lot.buyer = fundedCash(s.*, result) - debit;
             if (s.contract == 0) {
                 stocks[from] -= amount;
                 if (immediate) stocks[to] += amount;
@@ -558,4 +544,215 @@ test "settle shared seller, buyer and pooled inventory sequentially, including a
     try std.testing.expectEqual([2]f64{ 4, 9 }, data[1..3].*);
     lots[0].seller = 0;
     try std.testing.expect(!clearSales(&data));
+}
+
+// Each shipment follows its seller's previous balance, including the owner
+// accounts at that warehouse. Dates over 30 days produce an escrow and an
+// afloat manifest; only delivered goods earn export income or customs duty.
+const Transfer = extern struct {
+    previous: f64,
+    local: f64,
+    open: f64,
+    payroll: f64,
+    arrears: f64,
+    stock: f64,
+    cash: f64,
+    reserves: f64,
+    quantity: f64,
+    shipped: f64,
+    direct: f64,
+    loaded: f64,
+    owners: f64,
+    buyer_before: f64,
+    stock_before: f64,
+    cash_before: f64,
+    reserves_before: f64,
+    sequence: f64,
+    next: f64,
+    inventory: f64,
+    balance: f64,
+    debit: f64,
+    value: f64,
+    duty: f64,
+    margin: f64,
+    profit: f64,
+    landed: f64,
+    private: f64,
+    freight: f64,
+    draw: f64,
+};
+const Holding = extern struct {
+    stock: f64,
+    value: f64,
+    afloat: f64,
+    transit: f64,
+    arrived: f64,
+    accepted: f64,
+    cost: f64,
+    delivered: f64,
+    refused: f64,
+    units: f64,
+    charge: f64,
+};
+const transfer_width = @sizeOf(Transfer) / 8;
+const owner_width = @sizeOf(Holding) / 8;
+fn ship(t: *Transfer, owners: []Holding, lot: Lot, invoice: [invoice_width]f64) void {
+    t.stock_before = t.stock;
+    t.cash_before = t.cash;
+    t.reserves_before = t.reserves;
+    t.next = t.sequence;
+    if (invoice[0] != 1) return;
+    const amount = invoice[1];
+    const immediate = lot.s.days <= 30;
+    t.next += 1;
+    t.stock -= amount;
+    t.buyer_before = lot.reserve;
+    t.inventory = lot.held;
+    t.balance = lot.buyer;
+    t.debit = invoice[3];
+    t.draw = 0;
+    t.private = 0;
+    var all = @max(0, t.quantity - t.direct - t.loaded);
+    for (owners) |a| all += a.stock;
+    const free = @max(0, all - @max(0, t.shipped - t.direct));
+    const part = if (all > 0) @min(free, amount) / all else 0;
+    var rest = amount;
+    for (owners) |*a| {
+        a.units = a.stock * part;
+        a.charge = a.value * part;
+        if (!(a.units > 0)) continue;
+        a.stock -= a.units;
+        a.value -= a.charge;
+        a.afloat += a.units;
+        a.transit += a.charge;
+        rest -= a.units;
+        if (immediate) {
+            t.private += a.units;
+            a.afloat = @max(0, a.afloat - a.units);
+            a.transit = @max(0, a.transit - a.charge);
+            a.arrived += a.units;
+            a.accepted += a.units;
+            a.delivered += a.units;
+            a.cost += a.charge;
+        }
+    }
+    if (!immediate) {
+        t.loaded += @max(0, rest);
+        return;
+    }
+    const residual = @max(0, amount - t.private);
+    t.shipped += residual;
+    if (t.private > 0) t.direct += residual;
+    t.value = amount * lot.price;
+    t.freight = @min(t.value, @max(0, invoice[10]));
+    t.duty = if (t.value != 0) t.value * lot.duty else 0;
+    t.profit = t.value - invoice[11];
+    t.landed = amount * lot.s.local_price;
+    t.debit = t.value + t.duty;
+    t.balance = fundedCash(lot.s, invoice) - t.debit;
+    t.margin = if (lot.price < t.local) amount * (lot.price - t.local) else t.value - amount * t.local;
+    const gap = -t.margin - t.cash;
+    if (t.margin < 0 and gap > 0 and t.open != 0) {
+        t.draw = @min(gap, @max(0, t.reserves - t.payroll - t.arrears));
+        t.reserves -= t.draw;
+        t.cash = t.draw - gap;
+    } else t.cash += t.margin;
+}
+// The first slice is the price/quantity ledger. The remaining records
+// store the committed numeric effects and sparse owner manifests in order.
+pub fn postSales(data: []f64) bool {
+    if (data.len == 0) return false;
+    const size = position(data[0], data.len) orelse return false;
+    const prices = data[1..][0..size];
+    if (!clearSales(prices)) return false;
+    const rows = prices[1 + @as(usize, @intFromFloat(prices[0])) ..];
+    const split = rows.len / (@sizeOf(Lot) / 8 + invoice_width) * invoice_width;
+    const invoices: [][invoice_width]f64 = @ptrCast(rows[0..split]);
+    const lots: []Lot = @ptrCast(rows[split..]);
+    const posts = data[1 + size ..];
+    var pos: usize = 0;
+    for (lots, invoices) |lot, invoice| {
+        if (posts.len - pos < transfer_width) return false;
+        const t: *Transfer = @ptrCast(&posts[pos]);
+        const start = pos + transfer_width;
+        const count = position(t.owners, 1 + (posts.len - start) / owner_width) orelse return false;
+        const owners: []Holding = @ptrCast(posts[start..][0 .. count * owner_width]);
+        if (t.previous != -1) {
+            const j = position(t.previous, pos) orelse return false;
+            if (pos - j < transfer_width + count * owner_width) return false;
+            const old: *const Transfer = @ptrCast(&posts[j]);
+            if (old.owners != t.owners) return false;
+            t.sequence = old.next;
+            t.stock = old.stock;
+            t.cash = old.cash;
+            t.reserves = old.reserves;
+            t.shipped = old.shipped;
+            t.direct = old.direct;
+            t.loaded = old.loaded;
+            const prior: []const Holding = @ptrCast(posts[j + transfer_width ..][0 .. count * owner_width]);
+            @memcpy(owners, prior);
+        }
+        ship(t, owners, lot, invoice);
+        pos = start + count * owner_width;
+    }
+    return pos == posts.len;
+}
+
+test "post an immediate sale and delayed escrow against one producer's remaining units" {
+    const size = 2 + (invoice_width + @sizeOf(Lot) / 8) * 2;
+    const step = transfer_width + owner_width;
+    var data: [1 + size + step * 2]f64 = @splat(0);
+    data[0] = size;
+    data[1] = 1;
+    const lots: []Lot = @ptrCast(data[3 + 2 * invoice_width ..][0 .. 2 * @sizeOf(Lot) / 8]);
+    for (lots, 0..) |*lot, k| {
+        lot.s.supply = 10;
+        lot.s.order = 4;
+        lot.s.budget = 100;
+        lot.s.merchants = 100;
+        lot.s.eligible = 1;
+        lot.s.contract = 1;
+        lot.s.contract_limit = 10;
+        lot.s.capacity = 10;
+        lot.s.sent = 10;
+        lot.s.mass = 1;
+        lot.s.room = 100;
+        lot.s.export_limit = 10;
+        lot.s.unit = 5;
+        lot.s.days = if (k == 0) 30 else 60;
+        lot.price = 4;
+        lot.duty = 0.25;
+        lot.seller = if (k == 0) -1 else 0;
+        lot.buyer = -1;
+        lot.held = 21;
+        const t: *Transfer = @ptrCast(&data[1 + size + k * step]);
+        t.previous = lot.seller;
+        t.local = 6;
+        t.open = 1;
+        t.stock = 10;
+        t.cash = 3;
+        t.reserves = 30;
+        t.quantity = 5;
+        t.owners = 1;
+        const a: *Holding = @ptrCast(&data[1 + size + k * step + transfer_width]);
+        a.stock = 5;
+        a.value = 20;
+    }
+    try std.testing.expect(postSales(&data));
+    const t: *Transfer = @ptrCast(&data[1 + size]);
+    try std.testing.expectEqual(@as(f64, 25), t.inventory);
+    try std.testing.expectEqual(@as(f64, 80), t.balance);
+    try std.testing.expectEqual(@as(f64, 5), t.draw);
+    try std.testing.expectEqual(@as(f64, 2), t.direct);
+    const later: *Transfer = @ptrCast(&data[1 + size + step]);
+    try std.testing.expectEqual(@as(f64, 21), later.inventory);
+    try std.testing.expectEqual(@as(f64, 80), later.balance);
+    try std.testing.expectEqual(@as(f64, 25), later.reserves);
+    try std.testing.expectEqual(@as(f64, 2), later.loaded);
+    const owner: *Holding = @ptrCast(&data[1 + size + step + transfer_width]);
+    try std.testing.expectEqual(@as(f64, 1), owner.stock);
+    try std.testing.expectEqual(@as(f64, 2), owner.afloat);
+    try std.testing.expectEqual(@as(f64, 2), owner.arrived);
+    try std.testing.expectEqual(@as(f64, 8), owner.transit);
+    try std.testing.expect(!postSales(data[0 .. data.len - 1]));
 }
