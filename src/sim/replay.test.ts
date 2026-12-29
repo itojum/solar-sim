@@ -1,3 +1,5 @@
+import { setEngine } from '../wasm/engine'
+import { testEngine } from '../test/wasm'
 import { expect, it, vi } from 'vitest'
 import { compareReplay, firstDifference, type Replay } from '../test/replay'
 
@@ -111,3 +113,22 @@ it('distinguishes a changed item, an absent field and a different iteration orde
   expect(firstDifference(Array(1), [undefined])).toBeDefined()
   expect(firstDifference({ a: 1, b: 2 }, { b: 2, a: 1 })).toBeDefined()
 })
+
+it('replays the first 360 days with the opt-in Wasm batch enabled', () => {
+  const zig = testEngine()
+  function withZig<T>(operation: () => T) {
+    setEngine(zig)
+    try {
+      return operation()
+    } finally {
+      setEngine(undefined)
+    }
+  }
+  const diff = compareReplay(input, sim, {
+    createWorld: (seed) => withZig(() => sim.createWorld(seed)),
+    step: (w) => withZig(() => sim.step(w)),
+    intervene: (w, command) => withZig(() => sim.intervene(w, command)),
+  })
+  expect(zig.prices.runs).toBeGreaterThan(0)
+  expect(diff).toBeUndefined()
+}, 180_000)

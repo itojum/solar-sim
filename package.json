@@ -16,7 +16,13 @@
     "test": "vitest run",
     "simulate": "node scripts/simulate.mjs",
     "cost": "node scripts/cost.mjs",
-    "bench": "node scripts/bench.mjs"
+    "bench": "node scripts/bench.mjs",
+    "wasm": "node scripts/zig.mjs build-exe src/wasm/economy.zig -target wasm32-freestanding -O ReleaseSmall -fno-entry -rdynamic -femit-bin=src/wasm/economy.wasm",
+    "test:zig": "node scripts/zig.mjs test src/wasm/economy.zig",
+    "test:worker": "node scripts/worker-wasm.mjs",
+    "prebuild": "npm run wasm",
+    "pretest": "npm run wasm",
+    "predev": "npm run wasm"
   },
   "dependencies": {
     "lucide-react": "^1.96.0",
@@ -34,6 +40,7 @@
     "fake-indexeddb": "^6.2.9",
     "fast-check": "^5.0.1",
     "oxlint": "^1.98.0",
+    "playwright-core": "1.58.2",
     "prettier": "^3.10.3",
     "typescript": "~7.1.2",
     "vite": "^8.4.5",

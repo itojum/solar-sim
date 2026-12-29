@@ -40,7 +40,9 @@ jobs:
       - run: npm ci
       - run: npm run lint
       - run: node --test scripts/bench-stats.test.mjs
+      - run: npm run test:zig
       - run: npm run build
+      - run: npm run test:worker
       - run: npm test -- --project=unit
 
   # 長く進行する重い試験と分離が必要な試験（vitest.config.tsのunit以外）。checkと並列に実行する。

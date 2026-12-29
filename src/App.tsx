@@ -38,7 +38,8 @@ import { Freeze } from './ui/Freeze'
 import { Intervention, Settings as Options, Archive } from './ui/Dialogs'
 import './ui/dashboard.css'
 const Analysis = lazy(() => import('./ui/Analysis'))
-const worker = new Worker(new URL('./worker/run.ts', import.meta.url), {
+const worker = new Worker(new URL('./worker/boot.ts', import.meta.url), {
+  name: new URLSearchParams(location.search).get('engine') === 'zig' ? 'zig' : 'ts',
   type: 'module',
 })
 const send = (r: Request) => worker.postMessage(r)
