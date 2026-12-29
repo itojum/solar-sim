@@ -8,6 +8,23 @@ const tau = Math.PI * 2
 // All terrestrial sites see the same seasonal phase on a given day.
 let seasonDay = NaN
 let earthSeason = 0
+let marsDay = NaN
+let marsSeason = 0
+
+// Many cities have fixed coordinates. Tenths of a degree select a bounded
+// cache slot only. Compare the original latitude so nearby sites and saves
+// with higher precision never share a rounded temperature input.
+const latitudes = new Float64Array(1801)
+const sines = new Float64Array(latitudes.length)
+function latitudeSine(lat: number) {
+  const slot = ((lat * 10) | 0) + 900
+  if (latitudes[slot] === lat) return sines[slot]
+  const sine = Math.sin((lat * Math.PI) / 180)
+  latitudes[slot] = lat
+  sines[slot] = sine
+  return sine
+}
+
 export function localWeather(
   kind: Base['kind'],
   index: number,
@@ -42,16 +59,16 @@ export function weather(b: Base, day: number) {
     w.name = '真空'
     w.temp = Math.round(-25 + heat * 160)
   } else if (id === 'earth') {
-    const latitude = Math.sin((w.lat * Math.PI) / 180)
+    const latitude = latitudeSine(w.lat)
     if (day !== seasonDay) {
       seasonDay = day
-      earthSeason = Math.cos(((day - START_DAY - 14) * tau) / YEAR)
+      earthSeason = 18 * Math.cos(((day - START_DAY - 14) * tau) / YEAR)
     }
     w.cloud = clamp(0.74 * w.cloud + 0.13 + 0.62 * (noise - 0.5), 1)
     w.temp = Math.round(
       28 -
         25 * latitude ** 2 -
-        18 * earthSeason * latitude +
+        earthSeason * latitude +
         9 * heat -
         4 * w.cloud +
         0.7 * ((b.habitat?.level ?? 0) - 2),
@@ -90,14 +107,18 @@ export function weather(b: Base, day: number) {
   } else if (id === 'pluto') {
     const phase = (day * tau) / 6.387 + (w.lon * Math.PI) / 180
     const summer =
-      Math.sin((day * tau) / 90560 + 1.1) * Math.sin((w.lat * Math.PI) / 180)
+      Math.sin((day * tau) / 90560 + 1.1) * latitudeSine(w.lat)
     w.cloud = 0
-    w.temp = Math.round(-231 + 7 * summer + 3 * Math.cos(phase))
+    const sun = Math.cos(phase)
+    w.temp = Math.round(-231 + 7 * summer + 3 * sun)
     w.name = w.temp < -233 ? '窒素の霜' : '薄いもや'
-    light = 0.95 + 0.05 * Math.cos(phase)
+    light = 0.95 + 0.05 * sun
   } else if (id === 'mars') {
-    const season =
-      Math.cos((day * tau) / 687) * Math.sin((w.lat * Math.PI) / 180)
+    if (day !== marsDay) {
+      marsDay = day
+      marsSeason = Math.cos((day * tau) / 687)
+    }
+    const season = marsSeason * latitudeSine(w.lat)
     w.cloud = clamp(
       w.cloud * 0.91 + 0.018 + 0.23 * (noise - 0.5) + (heat > 0.496 ? 0.53 : 0),
       1,

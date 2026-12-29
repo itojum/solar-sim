@@ -650,7 +650,7 @@ function pool(region: Region, i: number, orders: Request[], sellers: Supply[]) {
     ) {
       if (site.offer) separate = false
       let head: Request | undefined
-      if (!order.resale)
+      if (i >= 5 && !order.resale)
         for (let j = firstOrder; j < orders.length; j++) {
           const prior = orders[j]
           if (
@@ -674,7 +674,7 @@ function pool(region: Region, i: number, orders: Request[], sellers: Supply[]) {
     const offer = site.offer
     if (!offer || !(offer.left > 0 && site.sent > 0)) continue
     let head: Supply | undefined
-    for (let j = firstSale; j < sellers.length; j++) {
+    for (let j = firstSale; i >= 5 && j < sellers.length; j++) {
       const prior = sellers[j]
       if (prior.ask === offer.ask && prior.preference === offer.preference && sameTerms(prior.depot, site, i)) {
         head = prior
@@ -1189,8 +1189,12 @@ export function groundMarket(
           if (!wasmGaps) total += amount * depot.bids[i]
         }
         if (!wasmGaps) {
-          const cash = depot.eligible ? approvedRoom(w, depot.b) : 0
-          depot.share = total > cash ? cash / total : 1
+          // Cash alone is a lower bound on approved funds at an open
+          // desk. Only price the credit line if it can affect the share.
+          if (total > 0 && (!depot.eligible || total > (depot.b.merchants ?? 0))) {
+            const cash = depot.eligible ? approvedRoom(w, depot.b) : 0
+            if (total > cash) depot.share = cash / total
+          }
         }
         if (!wasmGaps && (depot.available || region.sites.length > 1))
           depot.processing = processingValue(depot.b)
@@ -1290,6 +1294,11 @@ export function groundMarket(
     }
     const closed = buyer.closed
     if (!closed && !buyer.eligible) return
+    // Linked lots can exhaust a terminal before the next order reaches
+    // it. Keep the stock check above, even when nothing can ship.
+    const roomLeft = manual ? buyer.manualRoom : buyer.received
+    if (!(roomLeft > 0) || (mass > 0 && !(seller.sent > 0))) return
+    if (closed && !(Math.min(order.bid, to.plant.price[i]) > q.landed)) return
     // Supplemental credit only covers the part above ordinary cash.
     if (
       !terms &&
@@ -1308,8 +1317,6 @@ export function groundMarket(
     }
     if (!terms) free = exportable(w, from, to, i, free)
     if (!(free > 0)) return
-    const roomLeft = manual ? buyer.manualRoom : buyer.received
-    if (!(roomLeft > 0)) return
     const limit = mass > 0 ? Math.min(seller.sent, roomLeft) / mass : Infinity
     const room = i < 5 ? to.reserves[resources[i]] - stock(to, i) : Infinity
     // A closed desk can receive a proposal but cannot place an order.
@@ -1352,7 +1359,11 @@ export function groundMarket(
     // inequality for floating-point ties. Never cache this lower
     // bound for a larger lot.
     let cash = to.merchants ?? 0
-    if (!(cash > volume * unit)) {
+    const full = volume * unit
+    const external = days <= 30 && !order.resale && from.ownerId !== to.ownerId
+    // Without supplemental credit the budget alone can bind. Do not
+    // cache a cash-only lower bound as a quote for later lots.
+    if (!(cash > full) && (terms || external || !(cash > order.budget))) {
       if (order.fundsAt !== settlement) {
         order.cash = approvedRoom(w, to)
         if (!terms) order.fundsAt = settlement
@@ -1364,15 +1375,12 @@ export function groundMarket(
       Math.min(cash, terms ? Infinity : order.budget),
     )
     const offer =
-      days <= 30 &&
-      !order.resale &&
-      volume * unit > cash &&
-      from.ownerId !== to.ownerId
+      external && full > cash
         ? externalOffer(w, from, to, i, price)
         : undefined
     // Additional funds are tied to this invoice. Only spend this item's
     // share of ordinary cash and never borrow the share reserved for others.
-    const extra = offer ? Math.min(offer.limit, volume * unit - cash) : 0
+    const extra = offer ? Math.min(offer.limit, full - cash) : 0
     const amount = Math.min(volume, (ordinary + extra) / unit)
     if (!(amount > 0)) return
     const arrive = w.day + Math.max(0, days - 30)
@@ -1588,6 +1596,8 @@ export function groundMarket(
       const source = from.offer,
         order = to.order
       if (!source || !order || order.resale || !(order.left > 0)) continue
+      // Freight and quality cannot rescue a bid below the asking price.
+      if (!(source.left > 0) || source.ask >= order.bid) continue
       if (!lineDemand(to.b, i)) continue
       const q = quote(w, source, order, i, contractQuote, a)
       if (q) {

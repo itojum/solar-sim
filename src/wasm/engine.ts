@@ -269,7 +269,7 @@ function monthlyProduction(
 export function createEngine(
   bytes: BufferSource,
   resident?: ResidentLedger,
-  live = true,
+  live = !!resident,
 ) {
   const api = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
   const memory = api.memory
