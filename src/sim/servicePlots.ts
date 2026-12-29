@@ -1,3 +1,4 @@
+import { applicantShares, hiringCapacity } from './employerChoice'
 import { trackEntry } from './entry'
 import { settleCash, repayArrears, dischargeWages } from './business'
 import { dispute } from './employment'
@@ -104,28 +105,26 @@ export function watchEmployerHires(w: World, observe: HireObserver) {
 
 // The labor market clears one occupation and wage. Each employer retains
 // its workers after voluntary exits. New staff prefer employers paying on time.
-function assign(lots: Operator[], staff: number, w?: World) {
+function assign(lots: Operator[], staff: number, w?: World, b?: Base, x?: Business) {
   let retained = 0,
     weight = 0
   for (const l of lots) {
     const e = l.employer!
     retained += e.workers ?? 0
-    if (!l.stopped)
-      weight += (l.weight ?? l.units) * Math.max(0, 3 - (e.delinquent ?? 0))
+    weight += hiringCapacity(l)
   }
   const hiring = staff >= retained && weight > 0
   let remaining = hiring ? staff - retained : staff
   const observe = w && hiring && remaining > 0 ? observers.get(w) : undefined
   const additions = observe ? [] as number[] : undefined
-  let pool = hiring ? weight : retained
-  for (const l of lots) {
+  const shares = w && b && x && hiring && remaining > 0 && retained > 0
+    ? applicantShares(w, b, x, lots, retained) : undefined
+  let pool = shares ? 1 : hiring ? weight : retained
+  for (let i = 0; i < lots.length; i++) {
+    const l = lots[i]
     const e = l.employer!
-    const n = hiring
-      ? l.stopped
-        ? 0
-        : (l.weight ?? l.units) * Math.max(0, 3 - (e.delinquent ?? 0))
-      : (e.workers ?? 0)
-    const part = pool ? Math.round((remaining * n) / pool) : 0
+    const n = shares ? shares[i] : hiring ? hiringCapacity(l) : (e.workers ?? 0)
+    const part = pool > 0 ? Math.min(remaining, Math.round((remaining * n) / pool)) : 0
     e.workers = (hiring ? (e.workers ?? 0) : 0) + part
     additions?.push(part)
     remaining -= part
@@ -146,10 +145,12 @@ function ordinaryPayroll(p: Workshop, x: Business) {
 
 // Goods-producing operators share this employment book with services.
 // Outside lenders also use this entry point before posting their advances.
-export function syncEmployers(p: Workshop, x: Business, w?: World) {
+export function syncEmployers(p: Workshop, x: Business, w?: World, b?: Base) {
   if (p.item < -1 || p.lots.length < 2) return
   sync(p.lots, x)
-  assign(p.lots, x.workers ?? 0, w)
+  assign(p.lots, x.workers ?? 0, w, b, x)
+  // Only the start of the wage round consumes the previous premium.
+  if (b) for (const l of p.lots) l.premium = undefined
   const base = ordinaryPayroll(p, x)
   for (const l of p.lots) {
     const e = l.employer!
