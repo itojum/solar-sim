@@ -51,6 +51,14 @@ export function appeal(b: Base, room: number, terms = opportunities(b)) {
     12 * b.damage
   )
 }
+// Only a sustained shortfall combined with depleted physical buffers
+// triggers relocation. Empty stores alone can reflect just-in-time supply.
+function flight(b: Base, supply: number) {
+  return b.kind === 'city' && supply < 0.045
+    ? clamp(1 - (b.basicCoverage ?? 1) / 0.82, 1) * (1 - supply / 0.045)
+    : 0
+}
+
 function profile(w: World, b: Base) {
   const housing = usableCapacity(b, w.factions[b.ownerId])
   const space = Math.max(
@@ -83,12 +91,24 @@ function profile(w: World, b: Base) {
     b.unrest < 70 && supply > 0.12 && (b.basicCoverage ?? 1) > 0.82
       ? Math.floor(Math.min(space, intake))
       : 0
+  // A host may provide short-term shelter even without an open job.
+  // Share actual rooms with normal hires and passengers already en route.
+  const shelter =
+    b.kind === 'city' &&
+    supply > 0.12 &&
+    (b.basicCoverage ?? 1) >= 0.95 &&
+    b.damage < 0.25 &&
+    b.unrest < 60
+      ? Math.floor(Math.min(space, b.population * 0.002))
+      : 0
   const terms = opportunities(b)
   return {
     b,
     terms,
     score: appeal(b, space / Math.max(1, housing), terms) + 10 * invitation,
     beds,
+    shelter,
+    crisis: flight(b, supply),
     distress,
     invitation,
   }
@@ -186,7 +206,9 @@ export function migrate(w: World) {
       b.blockade ||
       b.ring ||
       b.kind === 'station' ||
-      b.population < 100 ||
+      b.population < 1 ||
+      (b.population < 100 &&
+        (b.kind !== 'city' || (b.basicCoverage ?? 1) >= 0.82)) ||
       b.status === 'abandoned' ||
       b.status === 'evacuating' ||
       (b.kind === 'colony' && b.status !== 'stable')
@@ -211,26 +233,51 @@ export function migrate(w: World) {
   for (const group of grouped.values()) {
     if (group.length < 2) continue
     const sites = group.map((b) => profile(w, b))
-    for (const site of sites)
-      site.beds = Math.max(0, site.beds - (reserved.get(site.b.id) ?? 0))
-    sites.sort((a, b) => b.score - a.score)
+    for (const site of sites) {
+      const booked = reserved.get(site.b.id) ?? 0
+      site.beds = Math.max(0, site.beds - booked)
+      site.shelter = Math.max(0, site.shelter - booked)
+    }
+    // Emergency departures come last, after potential hosts have moved.
+    // Crisis sites cannot receive residents and relay them in the same turn.
+    sites.sort(
+      (a, b) =>
+        Number(a.crisis > 0) - Number(b.crisis > 0) ||
+        b.crisis - a.crisis ||
+        b.score - a.score,
+    )
     const changed = new Set<Base>()
     for (const source of sites) {
       const a = source.b
+      if (a.population < 100 && !source.crisis) continue
       let best: Site | undefined,
-        utility = 0
+        utility = 0,
+        rescue = 0
       for (const target of sites) {
-        // Sites are sorted. Access is at most one and the border penalty
-        // cannot be negative, so no later site can beat this upper bound.
+        // A refuge can be preferable even when its wage premium is lower.
         const ceiling = target.score - source.score - 2
-        if (ceiling <= utility) break
-        if (target.beds < 1) continue
+        if (target.crisis || (!source.crisis && ceiling <= utility))
+          break
+        if (target.beds < 1 && !(source.crisis && target.shelter)) continue
         const access = crossBorder(w, a, target.b, target.invitation)
         const gain =
           access * (ceiling - (1 - access) * 6)
-        if (gain > utility) {
+        // Prefer a large, reachable refuge to a pay premium at a site
+        // without food. Retain ordinary migration if no refuge is open.
+        const safe =
+          source.crisis && access
+            ? Math.min(
+                target.shelter,
+                Math.max(
+                  1,
+                  Math.floor(a.population * 0.02 * source.crisis * access),
+                ),
+              )
+            : 0
+        if (safe > rescue || (!rescue && target.beds > 0 && gain > utility)) {
           utility = gain
           best = target
+          rescue = safe
         }
       }
       if (!best) continue
@@ -241,7 +288,8 @@ export function migrate(w: World) {
         (0.00033 +
           0.0028 * source.distress +
           0.0009 * hiring * (0.25 + 0.75 * mobile))
-      const n = Math.min(best.beds, Math.floor(a.population * rate))
+      const ordinary = Math.min(best.beds, Math.floor(a.population * rate))
+      const n = Math.max(rescue, ordinary)
       if (n < 1) continue
       const b = best.b
       move(w, a, b, n)
@@ -249,9 +297,13 @@ export function migrate(w: World) {
         a.demography.groundMove = {
           to: b.id,
           people: n,
-          cause: reason(source, best, hiring),
+          cause:
+            rescue > ordinary
+              ? '生活物資不足による緊急移住'
+              : reason(source, best, hiring),
         }
-      best.beds -= n
+      best.beds = Math.max(0, best.beds - n)
+      best.shelter = Math.max(0, best.shelter - n)
       changed.add(a)
       changed.add(b)
       if (source.distress > 0.4 && (w.day - START_DAY) % 360 === 0)

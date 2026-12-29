@@ -155,3 +155,61 @@ it('allows an international move for better living conditions at identical wages
   expect(a.demography!.groundMove?.cause).toBe('生活水準の差')
   expect(b.demography!.incoming).toBeGreaterThan(0)
 })
+
+function shortage() {
+  const { w, a, b } = fixture()
+  a.basicCoverage = 0
+  a.stock.water = 0
+  // No open positions, but the host can provide safe accommodation.
+  b.labor!.unemployment = 0.45
+  b.labor!.vacancyRate = 0
+  b.basicCoverage = 1
+  b.stock.water = b.reserves.water
+  b.stock.food = b.reserves.food
+  b.stock.energy = b.reserves.energy
+  b.infrastructure!.coverage = b.housing!.condition = 1
+  b.capacity = b.population + 16
+  return { w, a, b }
+}
+
+it('moves residents to safe spare rooms without requiring vacancies or double-booking arriving passengers', () => {
+  const { w, a, b } = shortage()
+  const before = a.population + b.population
+  w.ships.arriving = {
+    travel: 'migration',
+    passengers: 9,
+    targetId: b.id,
+    route: {},
+  } as (typeof w.ships)[string]
+  migrate(w)
+  expect(a.demography!.groundMove).toMatchObject({
+    cause: '生活物資不足による緊急移住',
+    to: b.id,
+    people: 7,
+  })
+  expect(a.population + b.population).toBe(before)
+  expect(b.demography!.incoming).toBe(7)
+})
+
+it('keeps a safe route open for small populations but respects hostile borders and insufficient supplies', () => {
+  const { w, a, b } = shortage()
+  a.population = 80
+  w.relations[relationKey(a.ownerId, b.ownerId)] = -50
+  migrate(w)
+  expect(a.population).toBe(80)
+  w.relations[relationKey(a.ownerId, b.ownerId)] = 70
+  b.stock.water = 0
+  migrate(w)
+  expect(a.population).toBe(80)
+  b.stock.water = b.reserves.water
+  migrate(w)
+  expect(a.population).toBe(79)
+  expect(b.demography!.incoming).toBe(1)
+})
+
+it('does not treat just-in-time supplies as grounds for emergency relocation', () => {
+  const { w, a, b } = shortage()
+  a.basicCoverage = 1
+  migrate(w)
+  expect(b.demography!.incoming).toBe(0)
+})
