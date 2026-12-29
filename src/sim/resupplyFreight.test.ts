@@ -135,3 +135,30 @@ it('anticipates a food deficit by flight time, including preserved stock', () =>
   dest.balance.food = 1
   expect(advanceFoodNeed(dest)).toBe(0)
 })
+
+it.each([1, 3])('dispatches advance food once only with a spare ship (%i hulls)', (n) => {
+  const w = createWorld(2026)
+  const source = w.bases.b0
+  const dest = Object.values(w.bases).find((b) => b.kind === 'station')!
+  for (const b of Object.values(w.bases))
+    if (b !== dest && b !== source) b.blockade = 'f1'
+  dest.kind = 'colony'
+  dest.distance = 600
+  dest.reserves.food = 100000
+  dest.stock = { ...dest.reserves, food: 80000 }
+  dest.plant!.stock[rations] = 0
+  dest.balance.food = -110
+  dest.foodDelta = source.foodDelta = 0
+  source.balance.food = 100
+  const hull = source.parked![0]
+  source.parked = Array.from({ length: n }, (_, i) => ({
+    ...hull, hullId: 'spare' + i,
+  }))
+  source.stock.fuel = 2 * source.reserves.fuel
+  resupply(w, dest)
+  resupply(w, dest)
+  const sent = Object.values(w.ships).filter((s) => s.targetId === dest.id)
+  expect(sent).toHaveLength(n === 1 ? 0 : 1)
+  if (n > 1) expect(sent[0].cargo.food).toBeGreaterThan(0)
+  expect(source.stock.fuel).toBeGreaterThanOrEqual(0.9 * source.reserves.fuel)
+})
