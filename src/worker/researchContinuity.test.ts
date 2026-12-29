@@ -84,7 +84,7 @@ it.each(['TS', 'Wasm'])(
           expect(end.series).toEqual(reference.series)
         }
       }
-      if (zig) expect(zig.costs.runs).toBeGreaterThan(0)
+      if (zig) expect(zig.production.runs).toBeGreaterThan(0)
     } finally {
       setEngine(undefined)
       vi.useRealTimers()

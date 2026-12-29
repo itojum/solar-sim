@@ -12,46 +12,6 @@ const priceFields = [
   'ownPressure',
 ] as const
 
-function batch<T extends string>(
-  memory: WebAssembly.Memory,
-  pointer: number,
-  fields: readonly T[],
-  compute: (first: number, end: number) => number,
-) {
-  const stride = capacity * Float64Array.BYTES_PER_ELEMENT
-  function views() {
-    return Object.fromEntries(
-      fields.map((name, i) => [
-        name,
-        new Float64Array(memory.buffer, pointer + i * stride, capacity),
-      ]),
-    ) as Record<T, Float64Array>
-  }
-  let columns = views()
-  let runs = 0
-  return {
-    get columns() {
-      if (columns[fields[0]].buffer !== memory.buffer) columns = views()
-      return columns
-    },
-    get runs() {
-      return runs
-    },
-    run(first: number, end: number) {
-      if (
-        !Number.isInteger(first) ||
-        !Number.isInteger(end) ||
-        first < 0 ||
-        first > end ||
-        end > capacity
-      )
-        throw new RangeError('Wasmの品目範囲が不正です')
-      if (!compute(first, end)) throw new Error('Wasmの計算結果が不正です')
-      runs++
-    },
-  }
-}
-
 const demandFields = [
   'baseline',
   'observed',
@@ -85,27 +45,177 @@ const costFields = [
   'total',
 ] as const
 
+const productionFields = [
+  'stock',
+  'used',
+  'inputs',
+  'price',
+  'previousCost',
+  'unitCost',
+  'freight',
+  'embedded',
+  'costFreight',
+  'reserved',
+  'supply',
+  'floor',
+  'decay',
+  'exFreight',
+  'rate',
+  'location',
+  'throughputBase',
+  'clusterFactor',
+  'setup',
+  'cash',
+  'limited',
+  'orders',
+  'exports',
+  'recipeEnd',
+  'available',
+  'plan',
+  'halted',
+  'made',
+  'spoiled',
+  'purchased',
+] as const
+const parameters = [
+  'isDistrict',
+  'recovery',
+  'spillover',
+  'spare',
+  'repairLimit',
+  'emergencyLimit',
+  'emergencyMade',
+  'dockStart',
+  'dockCount',
+] as const
+
+function region(buffer: ArrayBuffer, position: number) {
+  function columns<T extends string>(fields: readonly T[]) {
+    const values = {} as Record<T, Float64Array>
+    for (const key of fields) {
+      values[key] = new Float64Array(buffer, position, capacity)
+      position += capacity * 8
+    }
+    return values
+  }
+  const demand = columns(demandFields)
+  const costs = columns(costFields)
+  const prices = columns(priceFields)
+  const production = columns(productionFields)
+  const params = new Float64Array(buffer, position, parameters.length)
+  return {
+    demand,
+    costs,
+    prices,
+    production,
+    params,
+    get emergencyMade() {
+      return params[parameters.indexOf('emergencyMade')]
+    },
+    get dockStart() {
+      return params[parameters.indexOf('dockStart')]
+    },
+  }
+}
+export type Region = ReturnType<typeof region>
+
+function monthlyProduction(
+  memory: WebAssembly.Memory,
+  api: WebAssembly.Exports,
+) {
+  const { productionBuffer, regionSize, closeMonth } = api
+  if (
+    typeof productionBuffer !== 'function' ||
+    typeof regionSize !== 'function' ||
+    typeof closeMonth !== 'function'
+  )
+    throw new Error('月次生産のWasmが必要です')
+  const start = productionBuffer()
+  const stride = regionSize()
+  if (
+    stride !==
+    8 *
+      ((demandFields.length +
+        costFields.length +
+        priceFields.length +
+        productionFields.length) *
+        capacity +
+        parameters.length)
+  )
+    throw new Error('月次生産の列定義が一致しません')
+  const blocks: Region[] = []
+  let buffer = memory.buffer
+  let tail = new Float64Array(buffer, start)
+  let count = 0,
+    cursor = 0,
+    runs = 0,
+    processed = 0
+  return {
+    get runs() {
+      return runs
+    },
+    get processed() {
+      return processed
+    },
+    begin(areas: number, sites: number) {
+      if (
+        !Number.isSafeInteger(areas) ||
+        areas < 0 ||
+        !Number.isSafeInteger(sites) ||
+        sites < areas
+      )
+        throw new RangeError('生産地域数が不正です')
+      // Reserve space for up to one input per commodity per line, a separate
+      // emergency recipe and the four component stores of every dock.
+      const end = start + areas * stride
+      const needed = end + 16 * (areas * capacity * (capacity + 1) + sites * 4)
+      if (needed >= 2 ** 32)
+        throw new RangeError('月次生産の作業領域がwasm32の上限を超えました')
+      if (needed > memory.buffer.byteLength)
+        memory.grow(Math.ceil((needed - memory.buffer.byteLength) / 65536))
+      if (buffer !== memory.buffer) {
+        blocks.length = 0
+        buffer = memory.buffer
+      }
+      if (tail.buffer !== buffer || tail.byteOffset !== end)
+        tail = new Float64Array(buffer, end)
+      count = areas
+      cursor = 0
+    },
+    area(i: number) {
+      if (!Number.isInteger(i) || i < 0 || i >= count)
+        throw new RangeError('生産地域の添字が不正です')
+      return (blocks[i] ??= region(buffer, start + i * stride))
+    },
+    get cursor() {
+      return cursor
+    },
+    add(key: number, value: number) {
+      if (2 * cursor + 1 >= tail.length)
+        throw new RangeError('月次生産の作業領域が不足しています')
+      tail[2 * cursor] = key
+      tail[2 * cursor + 1] = value
+      cursor++
+    },
+    value(i: number) {
+      return tail[2 * i + 1]
+    },
+    run() {
+      if (!count) return
+      if (buffer !== memory.buffer || !closeMonth(count, cursor))
+        throw new Error('Wasmの月次生産が失敗しました')
+      runs++
+      processed += count
+    },
+  }
+}
+
 export function createEngine(bytes: BufferSource) {
   const api = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
   const memory = api.memory
   if (!(memory instanceof WebAssembly.Memory))
     throw new Error('Wasmの作業領域がありません')
-  const bind = <T extends string>(name: string, fields: readonly T[]) => {
-    const buffer = api[name + 'Buffer']
-    const compute = api[name + 'Batch']
-    if (typeof buffer !== 'function' || typeof compute !== 'function')
-      throw new Error('Wasmの計算関数がありません ' + name)
-    return batch(
-      memory,
-      buffer(),
-      fields,
-      compute as (first: number, end: number) => number,
-    )
-  }
-  const prices = bind('price', priceFields)
-  const demand = bind('demand', demandFields)
-  const costs = bind('cost', costFields)
-  return { prices, demand, costs, memory }
+  return { production: monthlyProduction(memory, api), memory }
 }
 
 // Workers and Bench processes select their engine before creating a world.

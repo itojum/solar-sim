@@ -1,4 +1,4 @@
-import type { engine } from '../wasm/engine'
+import type { Region } from '../wasm/engine'
 import { numericRow } from './numericRows'
 import { throughputAt } from './workstations'
 import { efficiencyGrade } from '../data/efficiency'
@@ -315,20 +315,20 @@ export function updateProductionCost(
 
 // Batch only the parts fixed by the posted prices and this month's payroll.
 // Do not read freight until earlier lines have mixed their actual output.
-export function batchCosts(
-  costs: NonNullable<typeof engine>['costs'],
+export function prepareCosts(
+  c: Region['costs'],
   b: Base,
   f: Faction,
   lines: ProductionLine[],
   running: number[],
 ) {
-  const c = costs.columns
   const p = b.plant!
   c.enabled.fill(0)
   for (const i of running) {
     const item = products[i]
     const { recipe, shop, gear } = lines[i]
-    let materials = 0, energy = 0
+    let materials = 0,
+      energy = 0
     for (const [r, qty] of recipe) {
       const unit = p.price[r] ?? products[r].price
       if (r === 2) energy += unit * qty
@@ -336,7 +336,8 @@ export function batchCosts(
     }
     const name = facilityName(b, i)
     const rate = name ? payrollRate(b, name, shop) : undefined
-    const automation = gear?.levels.automation ?? localTech(b, f).automation ?? 1
+    const automation =
+      gear?.levels.automation ?? localTech(b, f).automation ?? 1
     c.enabled[i] = 1
     c.price[i] = item.price
     c.materials[i] = materials
@@ -353,19 +354,4 @@ export function batchCosts(
     c.cluster[i] = name && i >= 15 ? (gear?.cluster ?? 0) : 0
     c.spoilage[i] = item.spoilage
   }
-  costs.run(5, products.length)
-  return costs.columns.total
-}
-
-export function postBatchCost(
-  p: Plant,
-  i: number,
-  line: ProductionLine,
-  total: number,
-) {
-  let freight = 0
-  for (const [r, qty] of line.recipe)
-    freight += (p.embeddedFreight?.[r] ?? p.stockFreight?.[r] ?? 0) * qty
-  p.productionCost![i] = total
-  p.productionFreight![i] = clamp(freight, total)
 }

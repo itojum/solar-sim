@@ -69,8 +69,8 @@ async function measure(bundle) {
       return
     }
     // Exclude world initialization. Fail if the actual timed simulation ran TS only.
-    const batches = engine && [engine.prices, engine.demand, engine.costs]
-    const before = batches?.map((batch) => batch.runs)
+    const before = engine?.production.runs
+    const priorAreas = engine?.production.processed
     let peakClosingUs = 0
     let elapsed = 0,
       day = 0
@@ -131,11 +131,17 @@ async function measure(bundle) {
       }
     }
     advance(days)
-    if (batches?.some((batch, index) => batch.runs <= before[index]))
-      throw new Error('計測中にWasmの月次計算が呼ばれていません')
+    const production = engine && {
+      calls: engine.production.runs - before,
+      areas: engine.production.processed - priorAreas,
+      bytes: engine.memory.buffer.byteLength,
+    }
+    if (production && production.calls !== Math.floor(days / 30))
+      throw new Error('Wasmの呼び出し回数と月次決算数が一致しません')
     if (statistics) finalWorld = world
     process.send({
       samples,
+      production,
       cpuUs: elapsed,
       bases: Object.keys(world.bases).length,
       ships: Object.keys(world.ships).length,
@@ -270,10 +276,18 @@ async function main() {
       }
       const stats = rows.map((row) => ({
         ...statisticsRecord(row, days),
+        production: row.pairs[0][1].production,
         implementation: { base: 'TypeScript', head: implementation },
       }))
-      for (const { seed, base, head } of stats) {
-        console.log('\n' + footprintReport(seed, base.at(-1).footprint, head.at(-1).footprint))
+      for (const { seed, base, head, production } of stats) {
+        if (production)
+          console.log(
+            `Wasm月次生産 シード ${seed} 呼び出し ${production.calls} 回、延べ ${production.areas} 地域、線形メモリ ${production.bytes} bytes`,
+          )
+        console.log(
+          '\n' +
+            footprintReport(seed, base.at(-1).footprint, head.at(-1).footprint),
+        )
         console.log('\n' + statisticsReport(seed, base, head))
       }
       if (values.output)

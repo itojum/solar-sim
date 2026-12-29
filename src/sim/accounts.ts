@@ -1,3 +1,4 @@
+import { engine } from '../wasm/engine'
 import { supplementWages } from './companySharing'
 import { reviewModes } from './operatorMode'
 import { numericRow } from './numericRows'
@@ -71,6 +72,8 @@ import { resources, YEAR, START_DAY } from './core'
 import {
   domestic,
   manufacture,
+  type ProductionLine,
+  finishProduction,
   products,
   regionalCapacity,
   learnLocalProduction,
@@ -596,11 +599,20 @@ function produce(w: World, cycle: number, rehearsal: boolean) {
     b.incomeRate = w.factions[b.ownerId].budget?.nextIncomeRate ?? incomeRate
     for (const name of b.factories ?? []) {
       const shop = b.plots?.[name]
-      if (shop && shop.item >= 15 && (shop.lots.length > 1 || shop.lots[0]?.method))
+      if (
+        shop &&
+        shop.item >= 15 &&
+        (shop.lots.length > 1 || shop.lots[0]?.method)
+      )
         reviewModes(w, b, shop)
     }
     active.push(b)
   }
+  // Wasm funds every region before any post-production settlement.
+  // TS keeps the original order, settling each region immediately.
+  const monthly = engine?.production
+  monthly?.begin(areas.length, all.length)
+  const batches: NonNullable<ReturnType<typeof manufacture>>[] = []
   for (const sites of areas) {
     const d = sites.length > 1 ? openDistrict(sites, w) : undefined
     const market = d?.market ?? sites[0]
@@ -637,7 +649,7 @@ function produce(w: World, cycle: number, rehearsal: boolean) {
         }
       } else extra = reconstructionOrder(w, market)
     }
-    manufacture(
+    const prepared = manufacture(
       market,
       owner,
       market.plant!,
@@ -645,11 +657,29 @@ function produce(w: World, cycle: number, rehearsal: boolean) {
       market.blockade ? 0 : Math.max(0, (rivals[market.bodyId] ?? 1) - 1),
       d,
       extra,
+      monthly ? batches.length : undefined,
     )
+    if (prepared) batches.push(prepared)
+    else finishArea(sites, market, d)
+  }
+  monthly?.run()
+  for (const prepared of batches) {
+    finishProduction(prepared)
+    const { b, district } = prepared
+    finishArea(district?.sites ?? [b], b, district, prepared.batch.lines)
+  }
+
+  function finishArea(
+    sites: Base[],
+    market: Base,
+    d?: District,
+    lines?: ProductionLine[],
+  ) {
+    const owner = w.factions[market.ownerId]
     if (d) distributeProduction(d)
     const settleMaterials = d && reserveMaterials(d, owner)
     for (const b of sites) {
-      if (d) learnLocalProduction(b)
+      if (d) learnLocalProduction(b, undefined, lines)
       prepareInfrastructure(b)
       repairSites(b, owner)
       if (w.postwar) reconstruct(w, b)

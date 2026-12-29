@@ -114,7 +114,8 @@ it('distinguishes a changed item, an absent field and a different iteration orde
   expect(firstDifference({ a: 1, b: 2 }, { b: 2, a: 1 })).toBeDefined()
 })
 
-it('replays the first 360 days with the opt-in Wasm batch enabled', () => {
+// Use independent Wasm memories even when the two worlds are interleaved.
+function wasmReplay() {
   const zig = testEngine()
   function withZig<T>(operation: () => T) {
     setEngine(zig)
@@ -124,13 +125,44 @@ it('replays the first 360 days with the opt-in Wasm batch enabled', () => {
       setEngine(undefined)
     }
   }
-  const diff = compareReplay(input, sim, {
+  let runs = 0
+  const replay: Pick<typeof sim, 'createWorld' | 'step' | 'intervene'> = {
     createWorld: (seed) => withZig(() => sim.createWorld(seed)),
-    step: (w) => withZig(() => sim.step(w)),
+    step(w) {
+      const before = zig.production.runs
+      const processed = zig.production.processed
+      withZig(() => sim.step(w))
+      const closing = (w.day - sim.START_DAY) % 30 === 0
+      expect(zig.production.runs - before).toBe(closing ? 1 : 0)
+      if (closing) {
+        expect(zig.production.processed - processed).toBeGreaterThan(1)
+        runs++
+      }
+    },
     intervene: (w, command) => withZig(() => sim.intervene(w, command)),
-  })
-  expect(zig.prices.runs).toBeGreaterThan(0)
-  expect(zig.demand.runs).toBe(zig.prices.runs)
-  expect(zig.costs.runs).toBe(zig.prices.runs)
-  expect(diff).toBeUndefined()
+  }
+  return { replay, count: () => runs }
+}
+
+it('replays 360 days in two Wasm instances with one call per closing and none on other days', () => {
+  const a = wasmReplay()
+  const b = wasmReplay()
+  expect(compareReplay(input, a.replay, b.replay)).toBeUndefined()
+  expect(a.count()).toBe(12)
+  expect(b.count()).toBe(12)
+}, 180_000)
+
+it('locates the first TS difference after grouping pre-production financing', () => {
+  const { replay } = wasmReplay()
+  const diff = compareReplay(input, sim, replay)
+  // All regions now obtain pre-production financing before the first
+  // settlement. Allow only the observed first rounding difference here.
+  if (diff) {
+    expect(diff.elapsed).toBe(210)
+    expect(diff.path).toEqual(['factions', 'f0', 'bank', 'cash'])
+    expect(diff.rngState.reference).toBe(diff.rngState.candidate)
+    expect(
+      Math.abs(Number(diff.reference) - Number(diff.candidate)),
+    ).toBeLessThan(1e-7)
+  }
 }, 180_000)

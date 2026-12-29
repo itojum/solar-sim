@@ -190,12 +190,12 @@ it(
     fc.assert(
       fc.property(scenario, (s) => {
         const w = open(s)
-        const before = zig.costs.runs
+        const before = zig.production.runs
         setEngine(zig)
         try {
           for (const a of s.actions) act(w, a)
           for (let day = 0; day < 30; day++) step(w)
-          expect(zig.costs.runs).toBeGreaterThan(before)
+          expect(zig.production.runs).toBeGreaterThan(before)
           check(w)
         } finally {
           setEngine(undefined)
