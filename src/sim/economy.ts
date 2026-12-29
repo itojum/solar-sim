@@ -417,7 +417,7 @@ export function economy(b: Base, day: number, underAttack = false) {
   const netFood = s.food + v.food + b.foodDelta + home
   const missing = Math.max(0, -netFood)
   // Preserved food replaces the missing meals while it lasts.
-  const pantry = b.unmanned ? undefined : b.plant?.stock
+  const pantry = missing > 0 && !b.unmanned ? b.plant?.stock : undefined
   const opened = pantry ? Math.min(missing, pantry[rations]) : 0
   if (opened) pantry![rations] -= opened
   const famine = missing - opened
@@ -486,7 +486,7 @@ export function economy(b: Base, day: number, underAttack = false) {
       3,
       s.food - food,
       // Decay leaves the store like a delivery, but nobody eats or buys it.
-      Math.max(0, (demand?.food ?? householdFood - home) - missing) + spoiled,
+      demand ? Math.max(0, demand.food - missing) : eaten + spoiled,
       0,
       b.unmanned,
     )
@@ -636,10 +636,15 @@ function meterFlow(
   // A halted plant can only draw down stock, never book phantom production.
   const used = plant?.halted?.[i] ? Math.max(0, -delta) : need + input
   const made = Math.max(0, delta + used)
-  if (plant && made > 0) mixProduction(plant, i, stock, made)
-  m.made[i] += made
-  m.used[i] += used
-  m.inputs[i] += industrial ? used : input
+  // Daily totals are already initialized. Skip zero additions independently:
+  // halted production can still draw down stock or consume industrial inputs.
+  if (made !== 0) {
+    if (plant) mixProduction(plant, i, stock, made)
+    m.made[i] += made
+  }
+  if (used !== 0) m.used[i] += used
+  const inputs = industrial ? used : input
+  if (inputs !== 0) m.inputs[i] += inputs
 }
 export function upgrade(w: World, b: Base, f: Faction, review = true) {
   if (b.status === 'abandoned') return
