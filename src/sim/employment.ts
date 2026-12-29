@@ -29,7 +29,11 @@ const professional: Record<string, number> = {
   ロボット工場: 0.08,
 }
 export const specialistShare = (name: string, b?: Base) => {
-  if (b && (name === '商業・生活支援' || name === '情報通信')) {
+  if (
+    b &&
+    !b.openingContracts &&
+    (name === '商業・生活支援' || name === '情報通信')
+  ) {
     const automation = b.equipment?.[name]?.levels.automation ?? 1
     const scale =
       (b.businesses?.[name]?.workers ?? 0) / Math.max(1, b.labor?.force ?? 0)

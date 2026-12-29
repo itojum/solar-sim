@@ -701,7 +701,8 @@ function prepareOffers(
         0.6,
         2.35,
       )
-    if (industrial && prior) target = scarcityPay(b, name, x, shortage, target)
+    if (industrial && prior && !b.openingContracts)
+      target = scarcityPay(b, name, x, shortage, target)
     // Quoting a new schedule restores the full offer. Between reviews
     // renewShifts continues paying the actual shorter hours.
     if (x.serviceOffer !== undefined) {
