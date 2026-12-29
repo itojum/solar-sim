@@ -182,3 +182,22 @@ it.each(['inquiry', 'unrestricted', 'confirmed', 'crisis', 'missed', 'split'])(
     expect(w).toStrictEqual(ref)
   },
 )
+
+it('quotes replacements before a later site drains the bank, including sites with no request', () => {
+  const w = fixture()
+  const { a, b, c } = w.bases
+  const empty = { ...c, id: 'empty' }
+  const live = testEngine().world!
+  withLoanIndex(() => {
+    const { rows, limits, post } = cargoFunds(w, [a, empty, b, c])
+    const out = live.ledger(245, 3 + rows.length, d => {
+      d.set([rows.length, 0, 0])
+      d.set(rows, 3)
+    })
+    post(out.subarray(3))
+    expect(limits.get(a)).toBe(80)
+    expect(limits.get(empty)).toBe(80)
+    expect(limits.get(b)).toBe(0)
+    expect(limits.has(c)).toBe(false)
+  }, w)
+})

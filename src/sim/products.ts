@@ -867,11 +867,12 @@ function forecast(
   district?: District,
   reconstruction = 0,
   desk = replacements,
+  equipmentLimit?: number,
 ) {
   const p = b.plant!
   publicBid.fill(0)
   const yards = shipyardLevel(b)
-  desk.order(b, lines, products[26].price, init ? undefined : f)
+  desk.order(b, lines, products[26].price, init ? undefined : f, equipmentLimit)
   const works = init
     ? 0
     : (district?.worksTotal ?? materialOrders(b) + reconstruction)
@@ -1143,6 +1144,7 @@ export function manufacture(
   district?: District,
   reconstruction = 0,
   batchIndex?: number,
+  equipmentLimit?: number,
 ): Prepared | undefined {
   const available = (p.available ??= numericRow(products.length))
   if (b.status === 'abandoned') {
@@ -1178,7 +1180,7 @@ export function manufacture(
   if (!init && b.cycles) retailOrders[5] = recoverOxygen(b, retailOrders[5])
   const priorGlass = !!p.glassBoards
   const batch = !init && engine ? prepareMarket(b) : undefined
-  forecast(b, f, lines, init, district, reconstruction, batch?.desk)
+  forecast(b, f, lines, init, district, reconstruction, batch?.desk, equipmentLimit)
   const estimates = (p.forecast ??= numericRow(products.length))
   const plans = (p.plan ??= numericRow(products.length))
   if (batch && engine) {

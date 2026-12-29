@@ -181,7 +181,10 @@ pub fn fund(data: []f64) bool {
         const r = &(take(Request, &rows, 1) orelse return false)[0];
         if (!(r.bank >= 0 and r.bank < h.banks and @floor(r.bank) == r.bank)) return false;
         const inputs = take(Input, &rows, r.inputs) orelse return false;
-        r.settle(h, &banks[@intFromFloat(r.bank)], inputs);
+        const bank = &banks[@intFromFloat(r.bank)];
+        // The preceding area quotes equipment before this draw or repayment.
+        r.bank = bank.room();
+        r.settle(h, bank, inputs);
     }
     return true;
 }
@@ -205,6 +208,8 @@ test "a repaid invoice funds the next site before the pool is drawn" {
     b.afloat = 100;
     b.payroll = 60;
     try std.testing.expect(fund(&rows));
+    try std.testing.expectEqual(20, a.bank);
+    try std.testing.expectEqual(50, b.bank);
     try std.testing.expectEqual(30, a.paid);
     try std.testing.expectEqual(50, b.amount);
     try std.testing.expectEqual(1, b.shortage);

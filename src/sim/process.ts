@@ -90,7 +90,7 @@ export function replacementDesk() {
     offered = 0
   // Banks finance robots on the terms of any other equipment: up to 45% of the
   // price, repaid over the four years in which the robots earn it back.
-  function order(b: Base, lines: number, reference = Infinity, f?: Faction) {
+  function order(b: Base, lines: number, reference = Infinity, f?: Faction, equipmentLimit?: number) {
     const p = b.plant
     let buyerCount = 0
     let ownerCount = 0
@@ -151,7 +151,7 @@ export function replacementDesk() {
             f && cash > 0 && (robotPrice <= worth || reference <= worth)
               ? Math.min(
                   (cash * 45) / 55,
-                  projectCredit(borrower(b, name), f, name, false),
+                  projectCredit(borrower(b, name), f, name, false, equipmentLimit),
                 )
               : 0
           const funds = cash + loan
