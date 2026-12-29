@@ -17,6 +17,7 @@ const history = [
   'doctrine',
   'longRun',
   'properties',
+  'replay',
   'sim',
   'support',
 ].map((name) => `src/sim/${name}.test.ts`)
