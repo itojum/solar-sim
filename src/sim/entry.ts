@@ -96,16 +96,16 @@ export function sustainedSales(p: Workshop, minimum: number) {
   )
 }
 export function enter(w: World, b: Base, minimum: number) {
-  let best = 1 / 60,
-    choice = ''
+  const choices: { name: string; rate: number }[] = []
   for (const name in b.plots) {
     const p = b.plots[name]
     if (p.last !== w.day || !sustainedSales(p, minimum)) continue
     const rate = entryYield(b, name, w.day)
-    if (rate > best) {
-      best = rate
-      choice = name
-    }
+    if (rate > 1 / 60) choices.push({ name, rate })
   }
-  if (choice) return spinOff(w, b, choice, 2)
+  // Stable ties keep the original plot order. Only one founding per site.
+  for (const { name } of choices.sort((a, b) => b.rate - a.rate)) {
+    const company = spinOff(w, b, name, 2)
+    if (company) return company
+  }
 }
