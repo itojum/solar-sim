@@ -83,12 +83,20 @@ export function fareReasons(f: Faction) {
 // Most a treasury puts into one voyage. A cautious one keeps its cash.
 const ceiling = (f: Faction) =>
   0.01 * (1 - 0.75 * leanings(f).caution) * Math.max(0, f.budget?.reserves ?? 0)
-const recruiters = (b: Base) =>
-  Object.values(b.businesses ?? {}).filter(
-    (x) => x.profit > 0 && x.reserves > 0 && !x.arrears && x.state !== '閉鎖',
-  )
-const firmsLimit = (b: Base) =>
-  0.1 * recruiters(b).reduce((n, x) => n + x.reserves, 0)
+// A quote can be resized before payment. No cash moves until it is
+// accepted, so use the same employers and balance throughout that quote.
+export function recruiters(b: Base) {
+  const shops = []
+  let cash = 0
+  for (const name in b.businesses) {
+    const x = b.businesses[name]
+    if (x.profit > 0 && x.reserves > 0 && !x.arrears && x.state !== '閉鎖') {
+      shops.push(x)
+      cash += x.reserves
+    }
+  }
+  return { shops, cash }
+}
 
 // Part of the planned bill the states and firms can cover, from 0 to 1.
 export function sponsorable(
@@ -97,6 +105,7 @@ export function sponsorable(
   receiver: Faction,
   bill: number,
   s: Shares,
+  firms = recruiters(target),
 ) {
   const part = (limit: number, due: number) => (due > 0 ? limit / due : 1)
   const states =
@@ -106,7 +115,7 @@ export function sponsorable(
           part(ceiling(sender), bill * s.state),
           part(ceiling(receiver), bill * s.host),
         )
-  return clamp(Math.min(states, part(firmsLimit(target), bill * s.firms)), 1)
+  return clamp(Math.min(states, part(0.1 * firms.cash, bill * s.firms)), 1)
 }
 
 // Collect the shares of the states and firms. Call only after sponsorable
@@ -117,6 +126,7 @@ export function collectSponsors(
   receiver: Faction,
   bill: number,
   s: Shares,
+  firms = recruiters(target),
 ) {
   for (const [f, sum] of [
     [sender, bill * s.state],
@@ -126,8 +136,7 @@ export function collectSponsors(
     f.budget!.reserves -= sum
     f.settlementBill = (f.settlementBill ?? 0) + sum
   }
-  const shops = recruiters(target)
-  const cash = shops.reduce((n, x) => n + x.reserves, 0)
+  const { shops, cash } = firms
   if (cash > 0) for (const x of shops) x.reserves *= 1 - (bill * s.firms) / cash
 }
 

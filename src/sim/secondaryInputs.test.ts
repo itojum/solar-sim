@@ -1,3 +1,4 @@
+import { processReturn } from './processReturn'
 import { it, expect } from 'vitest'
 import { createWorld } from './index'
 import { newHouseholds } from './households'
@@ -90,4 +91,20 @@ it('requires a margin, labor and local power', () => {
     reclaimDurables(b)
     expect(p.stock[9] + p.stock[18]).toBe(0)
   }
+})
+
+it('values only deliverable boards and charges setup capacity once', () => {
+  const { b, p } = plant()
+  p.target[24] = 100
+  p.useTrend![24] = 100
+  p.stock[24] = p.made[24] = p.made[2] = 0
+  p.stock[21] = p.stock[9] = p.stock[17] = 1000
+  p.price[24] = 10
+  const quote = (change: boolean) =>
+    processReturn(b, 24, glassSubstrate, change, substrateGrade)
+  expect(quote(true)).toBeGreaterThan(0)
+  expect(quote(true) / quote(false)).toBeCloseTo(89 / 90)
+  b.stock.energy = 0.4 * b.reserves.energy
+  expect(quote(true)).toBe(0)
+  expect(p.stock[17]).toBe(1000)
 })
