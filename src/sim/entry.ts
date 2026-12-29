@@ -91,7 +91,7 @@ export function sustainedSales(p: Workshop, minimum: number) {
   const years = p.track?.annualSales
   return (
     p.lots[0].sales >= minimum &&
-    years && years.length >= 2 &&
+    years !== undefined && years.length >= 2 &&
     years.every((average) => average >= minimum)
   )
 }
