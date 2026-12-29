@@ -44,7 +44,7 @@ async function measure(bundle) {
   }
   const file = process.argv[3]
   const bytes = file && await readFile(file)
-  let engine = bytes ? sim.createEngine(bytes, undefined, mode ? true : undefined) : undefined
+  let engine = bytes ? sim.createEngine(bytes, undefined, mode ? 'live' : 'markets') : undefined
   if (file) sim.setEngine(engine)
   let finalWorld
   process.on('message', async ({ seed, days, statistics, diagnose }) => {
@@ -70,7 +70,7 @@ async function measure(bundle) {
       engine = sim.createEngine(
         bytes,
         mode === 'resident' ? sim.residentLedger() : undefined,
-        true,
+        'live',
       )
       sim.setEngine(engine)
     }
@@ -220,7 +220,7 @@ async function main() {
   if (values.wasm && years !== 200) throw new Error('--wasm は200年比較用です')
   const wasm = values.wasm && resolve(values.head, 'src/wasm/economy.wasm')
   const implementation = wasm
-    ? (values.resident ? 'Zig/Wasm resident sha256=' : 'Zig/Wasm 月次生産 sha256=') + createHash('sha256').update(await readFile(wasm)).digest('hex')
+    ? (values.resident ? 'Zig/Wasm resident sha256=' : 'Zig/Wasm 月次生産・地域内決済 sha256=') + createHash('sha256').update(await readFile(wasm)).digest('hex')
     : 'TypeScript'
   console.log(values.resident ? '同じWasmで通常転記 → 常駐 ' + implementation : '比較元 TypeScript → 変更後 ' + implementation)
   const warmup = Math.min(days, 1096)

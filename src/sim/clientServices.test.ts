@@ -323,3 +323,30 @@ it('drops old tickets when a workplace closes between monthly reservations', () 
   settleClients(b, next)
   expect(shop.reserves).toBe(cash)
 })
+
+it('moves inquiries past spent licences but keeps a sold-out research host', () => {
+  const w = createWorld(2026)
+  const first = w.bases.b0, next = w.bases.b1
+  const buyer = w.bases.b2, peer = w.bases.b3
+  next.ownerId = first.ownerId = 'f0'
+  peer.ownerId = buyer.ownerId = 'f1'
+  w.relations[relationKey(first.ownerId, buyer.ownerId)] = 80
+  const channel = '教育・職業訓練'
+  for (const b of [first, next, buyer, peer]) {
+    const seller = b === first || b === next
+    b.blockade = undefined
+    b.stock.energy = 1
+    Object.assign(b.serviceMarket!.情報通信, { need: 1, served: 1 })
+    Object.assign(b.serviceMarket![channel], {
+      price: b === first ? 1 : 2,
+      quality: 1, served: 0, remoteOut: 0, capacity: seller ? 1 : 0,
+      clients: { budget: seller ? 0 : 5, bought: 0, sales: 0, supplied: 0, received: 0 },
+    })
+    if (seller) Object.assign(b.academy!, { researchers: 1, spent: b === first ? 1 : 10 })
+  }
+  remoteClients(w, [first, next, buyer, peer], channel)
+  expect(buyer.serviceMarket![channel].clients!.bought).toBe(3)
+  expect(peer.serviceMarket![channel].clients!.bought).toBe(0)
+  expect(first.serviceMarket![channel].clients!.inquiries).toBe(2)
+  expect(next.serviceMarket![channel].clients!.inquiries).toBe(5)
+})

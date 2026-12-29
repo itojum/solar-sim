@@ -73,10 +73,12 @@ export function reopeningRoom(w: World, b: Base) {
 }
 
 function cleared(w: World, b: Base) {
-  return (
-    !legacyInvoice(w, b) &&
-    !w.external?.debts[b.id]?.some((d) => d.due <= w.day && d.balance > 0)
-  )
+  if (legacyInvoice(w, b)) return false
+  const debts = w.external?.debts[b.id]
+  if (debts)
+    for (const d of debts)
+      if (d.due <= w.day && d.balance > 0) return false
+  return true
 }
 export function importRoom(w: World, b: Base) {
   if (engine?.world) {

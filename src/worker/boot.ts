@@ -14,7 +14,7 @@ if (self.name === 'zig' || self.name === 'zig-live') {
       const engine = createEngine(
         await response.arrayBuffer(),
         undefined,
-        self.name === 'zig-live' ? true : undefined,
+        self.name === 'zig-live' ? 'live' : 'markets',
       )
       setEngine(engine)
       // Don't accept autosaves of a partially updated world after a trap.

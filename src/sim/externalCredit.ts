@@ -109,11 +109,19 @@ export function externalOffer(
     price < (from.plant?.salePrice?.[item] || from.plant?.price[item] || price)
   )
     return
-  const outstanding = owed?.reduce((n, d) => n + d.balance, 0) ?? 0
-  const limit = Math.min(
-    available(from) * 0.2,
-    (to.office?.last?.sales ?? 0) * 0.25 - outstanding,
-  )
+  // Outstanding claims are nonnegative. Stop once they consume the
+  // sales limit, keeping ledger order for all positive quotes.
+  const capacity = (to.office?.last?.sales ?? 0) * 0.25
+  if (!(capacity > 0)) return
+  const collateral = available(from) * 0.2
+  if (!(collateral > 0)) return
+  let outstanding = 0
+  if (owed)
+    for (const d of owed) {
+      outstanding += d.balance
+      if (outstanding >= capacity) return
+    }
+  const limit = Math.min(collateral, capacity - outstanding)
   if (limit > 0) return { kind: 'credit', limit }
 }
 

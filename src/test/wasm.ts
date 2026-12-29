@@ -7,5 +7,10 @@ export function testEngine(
   resident?: Parameters<typeof createEngine>[1],
   live = true,
 ) {
-  return createEngine(bytes, resident, live)
+  return createEngine(bytes, resident, live ? 'live' : 'production')
+}
+
+// Same default as the opt-in Worker, without the experimental world rules.
+export function marketEngine() {
+  return createEngine(bytes)
 }

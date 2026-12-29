@@ -247,13 +247,30 @@ fn index(value: f64, limit: usize) ?usize {
 }
 
 pub fn close(r: *Region, entries: []Pair, cursor: *usize) bool {
+    return closeRegion(r, entries, cursor, false);
+}
+
+// A market always supplies both opening prices and raw recipe quantities.
+// Price them in their original order, as part of the validation pass.
+pub fn closeRegion(r: *Region, entries: []Pair, cursor: *usize, price_recipe: bool) bool {
     var recipes: Recipes = undefined;
     for (5..40) |i| {
         const end = index(r.recipe_end[i], entries.len) orelse return false;
         if (end < cursor.*) return false;
         recipes[i] = entries[cursor.*..end];
+        var energy: f64 = 0;
+        var materials: f64 = 0;
         for (recipes[i]) |item| {
-            if (index(item.key, i - 1) == null or !(item.value >= 0)) return false;
+            const key = index(item.key, i - 1) orelse return false;
+            if (!(item.value >= 0)) return false;
+            if (price_recipe) {
+                const value = r.price[key] * item.value;
+                if (key == 2) energy += value else materials += value;
+            }
+        }
+        if (price_recipe) {
+            r.costs.energy[i] = energy;
+            r.costs.materials[i] = materials;
         }
         cursor.* = end;
     }
@@ -499,4 +516,26 @@ test "reject a missing ingredient, forward dependency or truncated dock row" {
     r.dock_start = 1;
     r.dock_count = 1;
     try std.testing.expect(!close(&r, &entries, &cursor));
+}
+
+test "market prices raw recipes from opening prices and overwrites both previous costs" {
+    var r = std.mem.zeroes(Region);
+    var inputs = [_]Pair{
+        .{ .key = 0, .value = 3 },
+        .{ .key = 2, .value = 4 },
+        .{ .key = 1, .value = 0.5 },
+    };
+    r.price[0] = 2;
+    r.price[1] = 7;
+    r.price[2] = 5;
+    @memset(r.recipe_end[5..], inputs.len);
+    r.dock_start = inputs.len;
+    r.costs.materials[6] = 18;
+    r.costs.energy[6] = 17;
+    var cursor: usize = 0;
+    try std.testing.expect(closeRegion(&r, &inputs, &cursor, true));
+    try std.testing.expectEqual(9.5, r.costs.materials[5]);
+    try std.testing.expectEqual(20.0, r.costs.energy[5]);
+    try std.testing.expectEqual(0.0, r.costs.materials[6]);
+    try std.testing.expectEqual(0.0, r.costs.energy[6]);
 }

@@ -66,8 +66,10 @@ function concession(
   return 1
 }
 export function emergencyDuty(w: World, f: Faction, item: number) {
-  const local = safeguard(w, f, item),
-    partner = tariffPartner(w, f)
+  return emergencyRate(w, f, item, tariffPartner(w, f))
+}
+function emergencyRate(w: World, f: Faction, item: number, partner?: Faction) {
+  const local = safeguard(w, f, item)
   const shared = partner && safeguard(w, partner, item)
   return shared && shared.rate > (local?.rate ?? 0) ? shared : local
 }
@@ -137,9 +139,10 @@ function itemRate(
   const cached = rates?.[item]
   if (cached !== undefined) return cached
   const f = w.factions[buyer]
-  const base =
-    ordinaryTariff(w, f, item) * concession(w, key, buyer, item, status)
-  const rate = Math.min(ceiling, base + (emergencyDuty(w, f, item)?.rate ?? 0))
+  // The ordinary and emergency components use the same customs partner.
+  const partner = tariffPartner(w, f)
+  const base = ordinaryRate(f, item, partner) * concession(w, key, buyer, item, status)
+  const rate = Math.min(ceiling, base + (emergencyRate(w, f, item, partner)?.rate ?? 0))
   if (rates) rates[item] = rate
   return rate
 }
@@ -224,13 +227,16 @@ export function tariffPartner(w: World, f: Faction): Faction | undefined {
     (w.relations[relationKey(f.id, partner.id)] ?? 0) >= 80 &&
     !w.wars.some(
       (r) =>
-        relationKey(r.attacker, r.defender) === relationKey(f.id, partner.id),
+        (r.attacker === f.id && r.defender === partner.id) ||
+        (r.defender === f.id && r.attacker === partner.id),
     )
     ? partner
     : undefined
 }
 export function ordinaryTariff(w: World, f: Faction, item: number) {
-  const partner = tariffPartner(w, f)
+  return ordinaryRate(f, item, tariffPartner(w, f))
+}
+function ordinaryRate(f: Faction, item: number, partner?: Faction) {
   const national = nationalTariff(f, item)
   return partner ? (national + nationalTariff(partner, item)) / 2 : national
 }

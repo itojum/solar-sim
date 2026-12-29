@@ -1582,7 +1582,7 @@ function prepareProduction(
     }
   }
   for (let i = 0; i < 5; i++) c.floor[i] = 0.025 * b.reserves[resources[i]]
-  prepareCosts(block.costs, b, f, active, running)
+  prepareCosts(block.costs, b, f, active, running, !market)
   for (let i = 5; i < 40; i++) {
     const line = active[i]
     const saved = book.lines[i]

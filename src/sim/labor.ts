@@ -211,7 +211,7 @@ export function manualShift(b: Base, name: string, x: Business, level: number) {
 
 // Catalogue recipes are immutable. Cache only this part, never staffing or demand.
 const catalogWork: Record<string, number> = Object.create(null)
-function vacancies(b: Base, name: string) {
+function vacancies(b: Base, name: string, slot: number | undefined) {
   if (name === '商社') return b.office?.posts ?? 0
   if (name === '造船所') {
     const backlog =
@@ -219,16 +219,14 @@ function vacancies(b: Base, name: string) {
       (b.yardActivity?.sales || b.yardActivity?.recruiting != null ? 1 : 0)
     return 2 * (b.facilities[5]?.level ?? 1) + backlog * 8
   }
-  const lines = b.industry ?? b.population / 1000
-  const scale = lines
-  for (let slot = 0; slot < b.facilities.length; slot++)
-    if (b.facilities[slot].type === name)
-      return (
-        scale *
-        (slot === 1 ? 0.8 : 0.9) *
-        (utilityJobs[slot] / (slot === 3 ? toolsAt(b, name) : 1)) *
-        siteScale(b, slot)
-      )
+  const scale = b.industry ?? b.population / 1000
+  if (slot !== undefined)
+    return (
+      scale *
+      (slot === 1 ? 0.8 : 0.9) *
+      (utilityJobs[slot] / (slot === 3 ? toolsAt(b, name) : 1)) *
+      siteScale(b, slot)
+    )
   let value = catalogWork[name]
   if (value === undefined) {
     value = 0
@@ -465,8 +463,7 @@ function prospects(b: Base, name: string, x: Business) {
     !(x.profit < 0) ||
     !(x.reserves > 0) ||
     !x.openings ||
-    (x.workers ?? 0) > 0.5 * x.openings ||
-    !b.factories?.includes(name)
+    (x.workers ?? 0) > 0.5 * x.openings
   )
     return
   let best: number | undefined
@@ -634,19 +631,40 @@ export function recruit(b: Base, automation: number, companies?: World['companie
 
 // The factory list changes on construction and closure. Reuse membership
 // only while the current names in their original order still match.
-const rosters = new WeakMap<Base, { names: string[]; active: Set<string> }>()
+type Roster = {
+  names: string[]
+  factories: string[]
+  facilities: string[]
+  active: Set<string>
+  posts: { name: string; factory: boolean; slot?: number }[]
+}
+const rosters = new WeakMap<Base, Roster>()
 function roster(b: Base) {
   const names = enterprises(b)
   const previous = rosters.get(b)
   if (
     previous &&
     previous.names.length === names.length &&
-    names.every((name, i) => name === previous.names[i])
+    previous.factories.length === (b.factories?.length ?? 0) &&
+    previous.facilities.length === b.facilities.length &&
+    names.every((name, i) => name === previous.names[i]) &&
+    !b.factories?.some((name, i) => name !== previous.factories[i]) &&
+    previous.facilities.every((type, i) => b.facilities[i]?.type === type)
   )
-    return previous.active
+    return previous
+  // Only catalogue membership and the first matching slot are stable.
+  // Read staffing, levels, wages and prices afresh on each review.
   const active = new Set(names)
-  rosters.set(b, { names, active })
-  return active
+  const factories = b.factories?.slice() ?? []
+  const facilities = Array.from(b.facilities, (site) => site?.type)
+  const factory = new Set(factories)
+  const posts = Array.from(active, (name) => {
+    const slot = facilities.indexOf(name)
+    return { name, factory: factory.has(name), slot: slot < 0 ? undefined : slot }
+  })
+  const current = { names, factories, facilities, active, posts }
+  rosters.set(b, current)
+  return current
 }
 
 // Matching sorts the bids twice. The next review overwrites every field
@@ -674,7 +692,7 @@ function prepareOffers(
   const protectedJobs = employmentProtected(b)
   const scale = prev?.force ? Math.min(1, force / prev.force) : 1
   prepareServices(b)
-  const active = roster(b)
+  const { active, posts } = roster(b)
   const live = engine?.world
   const rows = live && marketRows(b, force, hours, scale, reference, premium)
   for (const { name, shop: x } of workplaces(books)) {
@@ -684,7 +702,7 @@ function prepareOffers(
       x.workers = x.jobs = x.openings = x.payroll = x.specialists = 0
     }
   }
-  for (const name of active) {
+  for (const { name, factory, slot } of posts) {
     if (!books[name]) invalidateWorkplaces(books)
     const x: Business = (books[name] ??= layOutBusiness({
       state: '稼働',
@@ -712,12 +730,12 @@ function prepareOffers(
     x.hours = force ? hours : 0
     x.reinvested = 0
     const prior = prev ? (x.workers ?? 0) : 0
-    const promise = prev && prospects(b, name, x)
+    const promise = factory && prev ? prospects(b, name, x) : undefined
     const skill = school
       ? 1.65
       : name === '造船所'
         ? 1.25
-        : b.factories?.includes(name)
+        : factory
           ? 1.12
           : 1
     const installed = school
@@ -756,7 +774,7 @@ function prepareOffers(
         operator, procedure, tools,
         service || school || name === 'オフィス' || !force || x.state === '閉鎖'
           ? 0
-          : vacancies(b, name),
+          : vacancies(b, name, slot),
         protectedJobs, companies,
       )
       continue
@@ -832,7 +850,7 @@ function prepareOffers(
     const visits = service ? serviceWork(b, name, reference, hours) : undefined
     if (visits && tools > 1) x.wage = Math.min(x.wage, visits.wageBudget)
     const tasks = name === 'オフィス' ? officeWork(b, reference, hours) : visits
-    x.openings = planPositions(b, name, x, hours, force, level, school, tasks)
+    x.openings = planPositions(b, name, x, hours, force, level, school, slot, tasks)
     const plot = b.plots?.[name]
     const contracted = service && plot?.item === -1
     if (!school && prior > 0 && x.openings > 0)
@@ -933,6 +951,7 @@ function planPositions(
   force: number,
   level: number,
   school: boolean,
+  slot: number | undefined,
   tasks?: { demand: number; output: number },
 ) {
   if (tasks && tasks.demand > 0 && x.state === '休止') {
@@ -950,7 +969,7 @@ function planPositions(
   } else {
     // Expanded lines share crews. Capacity still scales with all lines.
     const posts =
-      ((vacancies(b, name) * 40) / hours) * Math.sqrt(plantLines(b, x))
+      ((vacancies(b, name, slot) * 40) / hours) * Math.sqrt(plantLines(b, x))
     const installedLevel = name === '商社' ? 1 : level
     if (x.robots && x.manualShift) x.robots.share = 0
     else if (x.robots)

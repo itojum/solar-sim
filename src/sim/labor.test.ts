@@ -257,3 +257,15 @@ it('clears oversized Zig offers without splitting competition for the last worke
   expect(actual.labor).toEqual(ref.labor)
   expect(actual.businesses).toEqual(ref.businesses)
 })
+
+it('retains enterprise order after a same-size factory replacement', () => {
+  const b = coldWorld(2026).bases.b0
+  b.factories = ['製鋼所', 'ガラス工場']
+  recruit(b, 1)
+  b.factories.splice(0, 2, 'ガラス工場', 'アルミ合金工場')
+  const fresh = structuredClone(b)
+  recruit(b, 1)
+  recruit(fresh, 1)
+  expect(b.labor).toEqual(fresh.labor)
+  expect(b.businesses).toEqual(fresh.businesses)
+})

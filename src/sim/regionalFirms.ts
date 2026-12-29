@@ -38,7 +38,7 @@ import type { Base, Business, World } from './types'
 // Only working cash, the production decision and the operating account
 // are pooled. Buildings, employment contracts, equipment and loans retain
 // their workplace identifiers. Closed estates must never finance entrants.
-function combine(list: Branch[]) {
+function combine(list: Branch[], commonSize?: number) {
   const first = list[0].shop
   let cost = 0,
     capacity = 0,
@@ -71,9 +71,10 @@ function combine(list: Branch[]) {
     robots: Business['robots'],
     recoveryShares: Business['recoveryShares'],
     outside: Business['outside']
-  let size = 0,
+  let size = commonSize ?? 0,
     full = true
-  for (const part of list) size += part.weight
+  if (commonSize === undefined)
+    for (const part of list) size += part.weight
   for (const part of list) {
     const x = part.shop
     const weight = size > 0 ? part.weight / size : 1 / list.length
@@ -231,11 +232,19 @@ export function prepareRegionalFirms(
   invalidateWorkplaces(books)
   if (engine?.world)
     poolFirms(engine.world, market, sites, register, includeLabor)
-  else
+  else {
+    // Each site contributes at most one branch per name, in site order.
+    // Fully represented firms share the same denominator, including the
+    // order of additions. Partial firms still use their own active sites.
+    let size = 0
+    for (const site of sites) size += installed(site)
     for (const name of order) {
       const list = byName[name]
-      books[name] = list ? combine(list) : layOutBusiness(estates[name])
+      books[name] = list
+        ? combine(list, list.length === sites.length ? size : undefined)
+        : layOutBusiness(estates[name])
     }
+  }
   market.businesses = books
 }
 

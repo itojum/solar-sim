@@ -164,7 +164,24 @@ export function linkedIndustry(item: number, other: number) {
 }
 
 type Opportunity = { b: Base; name: string; item: number }
-function reinvest(w: World, f: Company, live: Company[], sites: Opportunity[]) {
+// Index issuers by the goods that consume their product. Append in company
+// order (not recipe order) because the first equal return wins. Purchases
+// change cash and stakes during the pass, so only index the product links.
+function industryIndex(live: Company[]) {
+  const customers: number[][] = []
+  for (let i = 0; i < products.length; i++)
+    for (const [item] of products[i].recipe)
+      (customers[item] ??= []).push(i)
+  const suppliers: Company[][] = []
+  for (const target of live) {
+    const uses = customers[factoryItems(target.specialty)[0]]
+    if (!uses) continue
+    for (const product of uses) (suppliers[product] ??= []).push(target)
+  }
+  return { suppliers, customers }
+}
+
+function reinvest(w: World, f: Company, suppliers: Company[], sites: Opportunity[]) {
   const budget = companyBudget(f)
   const v = valuesOf(w.seed, f)
   const horizon = 96 + 0.48 * v.horizon
@@ -173,7 +190,7 @@ function reinvest(w: World, f: Company, live: Company[], sites: Opportunity[]) {
   if (!(limit > 0)) return
   let best = 0,
     execute: (() => void) | undefined
-  const core = factoryItems(f.specialty)[0]
+  const canEnter = f.branches.length < branchLimit(f)
   for (const { b, name, item } of sites) {
     const related = name !== f.specialty
     const available = related ? budget : limit
@@ -279,7 +296,7 @@ function reinvest(w: World, f: Company, live: Company[], sites: Opportunity[]) {
         }
       }
     } else if (
-      f.branches.length < branchLimit(f) &&
+      canEnter &&
       (p.lots.find((l) => !l.owner && !l.operating)?.units ?? 0) > 1
     ) {
       const cost = p.book * 0.1
@@ -304,7 +321,7 @@ function reinvest(w: World, f: Company, live: Company[], sites: Opportunity[]) {
       }
     }
   }
-  for (const target of live) {
+  for (const target of suppliers) {
     if (
       target === f ||
       target.stake ||
@@ -312,8 +329,6 @@ function reinvest(w: World, f: Company, live: Company[], sites: Opportunity[]) {
       target.branches.some((r) => r.losses)
     )
       continue
-    const other = factoryItems(target.specialty)[0]
-    if (!products[core]?.recipe.some(([i]) => i === other)) continue
     const price = target.capital * 0.1
     const gain = ((target.lastIncome ?? 0) * 0.1) / price
     if (
@@ -365,6 +380,7 @@ export function growCompanies(w: World, live: Company[]) {
     if (engine?.world) return investCompanies(engine.world, w, live)
     for (const f of live) reviewManagement(w.seed, w.day, f)
     const candidates = new Map<string, Opportunity[]>()
+    const { suppliers, customers } = industryIndex(live)
     const pool: Opportunity[] = []
     for (const b of Object.values(w.bases)) {
       for (const name in b.plots) {
@@ -381,19 +397,23 @@ export function growCompanies(w: World, live: Company[]) {
           : f.score < 50
       )
         continue
+      const core = factoryItems(f.specialty)[0]
       let sites = candidates.get(f.specialty)
       if (!sites) {
-        const core = factoryItems(f.specialty)[0]
+        const related = new Set(customers[core])
+        if (products[core])
+          for (const [input] of products[core].recipe) related.add(input)
+        related.delete(core)
         sites = pool.filter(
           (o) =>
             o.name === f.specialty ||
-            linkedIndustry(core, o.item) ||
+            related.has(o.item) ||
             (o.item < 0 && o.b.plots![o.name].streak >= 24) ||
             (core == null && o.b.plots![o.name].streak >= 24),
         )
         candidates.set(f.specialty, sites)
       }
-      reinvest(w, f, live, sites)
+      reinvest(w, f, suppliers[core] ?? [], sites)
     }
   }
 }

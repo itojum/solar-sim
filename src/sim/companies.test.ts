@@ -6,7 +6,7 @@ import { newHouseholds } from './households'
 import { syncEmployers, watchEmployerHires } from './servicePlots'
 import { supplementWages, shareProfit } from './companySharing'
 import { valuesOf } from './companyValues'
-import { succeed } from './succession'
+import { reviewSuccession, succeed } from './succession'
 import { creditMonth, openBank, drawCompany } from './credit'
 import { START_DAY, relationKey } from './core'
 import { consign, deliver, sellOutput, recordSales } from './sales'
@@ -255,6 +255,63 @@ it('recognises direct suppliers and customers without unrelated diversifications
   expect(linkedIndustry(15, 30)).toBe(false)
   expect(linkedIndustry(15, 15)).toBe(false)
 })
+it('selects equal-return suppliers in live order and respects the first subscription', () => {
+  const { w, b } = fixture()
+  const a = spinOff(w, b, '製鋼所')!
+  a.cash = 100
+  a.samples = Array.from({ length: 11 }, () => [0.1, 1, 1, 1])
+  const peer = { ...structuredClone(a), id: 'peer' }
+  const site = b.plots!.製鋼所
+  expect(splitLot(site, '', peer.id, 2)).toBe(true)
+  for (const l of site.lots) {
+    l.result = 1
+    l.sales = 10
+  }
+  const supplier = (id: string, specialty: string) => ({
+    ...structuredClone(a), id, specialty, samples: [], lastIncome: 4,
+  })
+  const carbon = supplier('carbon', '炭素鉱山')
+  const metal = supplier('metal', b.facilities[1].type)
+  const unrelated = supplier('other', '食品工場')
+  unrelated.lastIncome = 100
+  const live = [a, peer, unrelated, carbon, metal]
+  w.companies = Object.fromEntries(live.map((f) => [f.id, f]))
+  w.day += 360 // no current plots, only minority investments
+  growCompanies(w, live)
+  expect(carbon.stake?.holder).toBe(a.id)
+  expect(metal.stake?.holder).toBe(peer.id)
+  expect(unrelated.stake).toBeUndefined()
+})
+
+it('checks outstanding shares and picks the first funded domestic buyer without overlapping lots', () => {
+  const { w, b } = fixture()
+  const target = spinOff(w, b, '製鋼所')!
+  const buyer = (id: string) => ({
+    ...structuredClone(target), id, cash: 100,
+    branches: [{ base: 'b1', name: '食品工場', losses: 0, cost: 8 }],
+  })
+  const conflict = buyer('conflict')
+  expect(splitLot(b.plots!.製鋼所, '', conflict.id, 1)).toBe(true)
+  const first = buyer('first')
+  const live = [
+    { ...buyer('empty'), cash: 0 },
+    { ...buyer('foreign'), country: 'foreign' },
+    conflict, first, buyer('second'), target,
+  ]
+  w.companies = Object.fromEntries(live.map((f) => [f.id, f]))
+  target.branches[0].losses = 6
+  const issuer = buyer('issuer')
+  issuer.closed = w.day
+  issuer.stake = { holder: target.id, paid: 2, dividends: 0 }
+  w.companies.issuer = issuer
+  reviewSuccession(w, live)
+  expect(target.closed).toBeUndefined()
+  delete issuer.stake
+  reviewSuccession(w, live)
+  expect(target.successor).toBe(first.id)
+  expect(first.branches).toHaveLength(2)
+})
+
 it('requires a funded successor and leaves the old employer intact with debt', async () => {
   const { testEngine } = await import('../test/wasm')
   const api = testEngine().world!

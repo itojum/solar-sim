@@ -122,9 +122,11 @@ export type Bank = {
 // in ledger order: balances change on every settlement.
 // Discard the index before quarterly write-offs, mergers or a save reload.
 type Branches = {
-  read: number
-  sites: Map<string, Loan[]>
-  merchants: Map<string, Loan>
+  siteRead: number
+  merchantRead: number
+  cargoRead: number
+  sites?: Map<string, Loan[]>
+  merchants?: Map<string, Loan>
   cargo?: Map<string, Map<string, Loan>>
 }
 let branches: Map<Bank, Branches> | undefined
@@ -148,36 +150,42 @@ function loanIndex(bank: Bank) {
   if (!branches || book.length <= 24) return
   let index = branches.get(bank)
   if (!index) {
-    index = {
-      read: 0,
-      sites: new Map(),
-      merchants: new Map(),
-      cargo: undefined,
-    }
+    index = { siteRead: 0, merchantRead: 0, cargoRead: 0 }
     branches.set(bank, index)
-  }
-  while (index.read < book.length) {
-    const loan = book[index.read++]
-    const list = index.sites.get(loan.base)
-    if (list) list.push(loan)
-    else index.sites.set(loan.base, [loan])
-    // Preserve the first matching line, including a zero principal.
-    if (loan.merchant !== undefined && !index.merchants.has(loan.base))
-      index.merchants.set(loan.base, loan)
-    if (index.cargo) indexCargo(index.cargo, loan)
   }
   return index
 }
 
+// Trading mostly needs merchant lines, production mostly needs workplaces.
+// Each index reads only the appends since its own previous lookup.
 function localLoans(bank: Bank, base: string) {
   const index = loanIndex(bank)
-  return index ? (index.sites.get(base) ?? []) : bank.book
+  if (!index) return bank.book
+  const sites = (index.sites ??= new Map<string, Loan[]>())
+  while (index.siteRead < bank.book.length) {
+    const loan = bank.book[index.siteRead++]
+    const list = sites.get(loan.base)
+    if (list) list.push(loan)
+    else sites.set(loan.base, [loan])
+  }
+  return sites.get(base) ?? []
 }
 
 export function merchantLoan(bank: Bank, base: string) {
   const index = loanIndex(bank)
-  if (index) return index.merchants.get(base)
-  return bank.book.find((l) => l.base === base && l.merchant !== undefined)
+  if (!index) {
+    for (const l of bank.book)
+      if (l.base === base && l.merchant !== undefined) return l
+    return
+  }
+  const merchants = (index.merchants ??= new Map<string, Loan>())
+  while (index.merchantRead < bank.book.length) {
+    const loan = bank.book[index.merchantRead++]
+    // Preserve the first matching line, including a zero principal.
+    if (loan.merchant !== undefined && !merchants.has(loan.base))
+      merchants.set(loan.base, loan)
+  }
+  return merchants.get(base)
 }
 
 export function businessDebt(bank: Bank | undefined, base: string) {
@@ -1830,8 +1838,7 @@ export function fundUntilPayment(b: Base, f: Faction) {
   }
 }
 
-// Market clearing uses the merchant index alone. Build the cargo table
-// only on its first lookup, then follow appends in loanIndex.
+// Preserve the first cargo line at each workplace in ledger order.
 function indexCargo(cargo: Map<string, Map<string, Loan>>, loan: Loan) {
   if (!loan.cargo || loan.pit) return
   let firms = cargo.get(loan.base)
@@ -1843,11 +1850,10 @@ function indexCargo(cargo: Map<string, Map<string, Loan>>, loan: Loan) {
 function cargoLoan(bank: Bank, b: Base, name: string) {
   const index = loanIndex(bank)
   if (index) {
-    if (!index.cargo) {
-      index.cargo = new Map()
-      for (const loan of bank.book) indexCargo(index.cargo, loan)
-    }
-    return index.cargo.get(b.id)?.get(name)
+    const cargo = (index.cargo ??= new Map<string, Map<string, Loan>>())
+    while (index.cargoRead < bank.book.length)
+      indexCargo(cargo, bank.book[index.cargoRead++])
+    return cargo.get(b.id)?.get(name)
   }
   for (const l of bank.book)
     if (l.cargo && !l.pit && l.base === b.id && l.name === name) return l
@@ -2093,6 +2099,13 @@ export function creditMonth(w: World) {
     if (pool) regionalSavings(sites, pool)
   }
   paySubscriptions(w, active, savers)
+  // Mergers and write-offs are complete. Mortgages and recovery loans now
+  // only append, so each site can consult its own part of the book.
+  withLoanIndex(() => financeSites(w, active, savers))
+}
+
+function financeSites(w: World, active: Faction[], savers: Record<string, Savers>) {
+  const live = wasm?.world
   // Index existing commitments once per quarter instead of scanning every
   // loan for every potential project in each round.
   const accounts = new Map<string, Set<string>>()
@@ -2190,16 +2203,8 @@ function investmentBids(
       let risk = b.damage
       if (id !== f.id) {
         const trust = w.relations[relationKey(id, f.id)] ?? 0
-        if (
-          trust < 20 ||
-          marketAccess(w, id, f.id) === '全面禁輸' ||
-          w.wars.some(
-            (r) =>
-              (r.attacker === id && r.defender === f.id) ||
-              (r.defender === id && r.attacker === f.id),
-          )
-        )
-          continue
+        // marketAccess already checks both directions of every war.
+        if (trust < 20 || marketAccess(w, id, f.id) === '全面禁輸') continue
         risk += Math.max(
           0,
           0.06 + (100 - trust) / 400 - home.values.trade / 1000,

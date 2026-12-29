@@ -103,7 +103,7 @@ const closingFields = [
 const closingValues = 23
 const residentColumns = 5
 
-function region(buffer: ArrayBuffer, position: number, live: boolean) {
+function region(buffer: ArrayBuffer, position: number, clearMarkets: boolean) {
   function columns<T extends string>(fields: readonly T[]) {
     const values = {} as Record<T, Float64Array>
     for (const key of fields) {
@@ -118,7 +118,7 @@ function region(buffer: ArrayBuffer, position: number, live: boolean) {
   const production = columns(productionFields)
   const params = new Float64Array(buffer, position, parameters.length)
   position += params.byteLength
-  const clearing = live
+  const clearing = clearMarkets
     ? {
         ...columns(closingFields),
         values: new Float64Array(buffer, position, closingValues),
@@ -156,12 +156,12 @@ function monthlyProduction(
   memory: WebAssembly.Memory,
   api: WebAssembly.Exports,
   world: ReturnType<typeof liveWorld> | undefined,
+  clearMarkets: boolean,
   resident?: ResidentLedger,
 ) {
-  const live = !!world && !resident
   const { productionBuffer } = api
-  const regionSize = live ? api.marketSize : api.regionSize
-  const closeMonth = live ? api.closeMarkets : api.closeMonth
+  const regionSize = clearMarkets ? api.marketSize : api.regionSize
+  const closeMonth = clearMarkets ? api.closeMarkets : api.closeMonth
   if (
     typeof productionBuffer !== 'function' ||
     typeof regionSize !== 'function' ||
@@ -179,7 +179,7 @@ function monthlyProduction(
         productionFields.length) *
         capacity +
         parameters.length +
-        (live
+        (clearMarkets
           ? closingFields.length * capacity +
             closingValues +
             residentColumns +
@@ -241,7 +241,7 @@ function monthlyProduction(
     area(i: number) {
       if (!Number.isInteger(i) || i < 0 || i >= count)
         throw new RangeError('生産地域の添字が不正です')
-      return (blocks[i] ??= region(buffer, start + i * stride, live))
+      return (blocks[i] ??= region(buffer, start + i * stride, clearMarkets))
     },
     get cursor() {
       return cursor
@@ -269,16 +269,22 @@ function monthlyProduction(
 export function createEngine(
   bytes: BufferSource,
   resident?: ResidentLedger,
-  live = !!resident,
+  mode: 'markets' | 'live' | 'production' = resident ? 'live' : 'markets',
 ) {
   const api = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
   const memory = api.memory
   if (!(memory instanceof WebAssembly.Memory))
     throw new Error('Wasmの作業領域がありません')
-  const world = live ? liveWorld(memory, api, resident?.clear) : undefined
+  const world = mode === 'live' ? liveWorld(memory, api, resident?.clear) : undefined
   return {
     world,
-    production: monthlyProduction(memory, api, world, resident),
+    production: monthlyProduction(
+      memory,
+      api,
+      world,
+      mode !== 'production' && !resident,
+      resident,
+    ),
     memory,
     resident,
   }

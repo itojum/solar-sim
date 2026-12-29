@@ -254,14 +254,29 @@ export function remoteClients(w: World, bases: Base[], k: Channel) {
     if (list) list.push(host)
     else local.set(owner, [host])
   }
+  // Access cannot change during a clearing. Keep one cursor per importing
+  // country: a licence may run out, but cannot become available again.
+  type Importer = { first: number; access: Map<string, boolean> }
+  const importers = new Map<string, Importer>()
+  function eligible(row: Importer, from: string, to: string) {
+    if (from === to) return false
+    const cached = row.access.get(from)
+    if (cached !== undefined) return cached
+    const access = marketAccess(w, from, to)
+    const allowed = access !== '全面禁輸' && access !== '経済制裁'
+    row.access.set(from, allowed)
+    return allowed
+  }
   for (const foreign of [false, true]) {
-    // Keep sold-out suppliers for leads, never for actual orders.
+    // Capacity only falls. Skip exhausted suppliers in the sale pass,
+    // retaining their original price rank for unfilled inquiries.
     const open = foreign
       ? hosts.filter(({ base }) => {
           const m = base.serviceMarket![k]
           return m.capacity - m.served - m.remoteOut > 0
         })
       : []
+    let firstOpen = 0
     for (const b of clients) {
       const m = b.serviceMarket![k],
         flow = m.clients!
@@ -271,28 +286,37 @@ export function remoteClients(w: World, bases: Base[], k: Channel) {
         Math.min(1, net.served / Math.max(1, net.need))
       if (budget <= 1e-6) continue
       const limit = m.price / (m.quality ?? 1)
-      const eligible = (h: Base) => {
-        if (h.ownerId === b.ownerId) return false
-        const access = marketAccess(w, h.ownerId, b.ownerId)
-        return access !== '全面禁輸' && access !== '経済制裁'
-      }
       let prospect: ClientFlow | undefined
-      if (foreign)
-        for (const { base: h, cost } of hosts) {
+      let importer: Importer | undefined
+      if (foreign) {
+        importer = importers.get(b.ownerId)
+        if (!importer) {
+          importer = { first: 0, access: new Map() }
+          importers.set(b.ownerId, importer)
+        }
+        while (importer.first < hosts.length) {
+          const { base: h, cost } = hosts[importer.first]
           if (cost > limit) break
-          if (licensable(h, k) > 0 && eligible(h)) {
+          if (licensable(h, k) > 0 && eligible(importer, h.ownerId, b.ownerId)) {
             prospect = h.serviceMarket![k].clients
             break
           }
+          importer.first++
         }
-      for (const { base: h, cost } of foreign
-        ? open
-        : (local.get(b.ownerId) ?? [])) {
+      }
+      const offers = foreign ? open : local.get(b.ownerId)
+      if (!offers) continue
+      for (let j = foreign ? firstOpen : 0; j < offers.length; j++) {
+        const { base: h, cost } = offers[j]
         if (cost > limit || budget <= 1e-6) break
         if (h === b) continue
         const seller = h.serviceMarket![k]
         const free = seller.capacity - seller.served - seller.remoteOut
-        if (free <= 0 || (foreign && !eligible(h))) continue
+        if (free <= 0) {
+          if (foreign && j === firstOpen) firstOpen++
+          continue
+        }
+        if (importer && !eligible(importer, h.ownerId, b.ownerId)) continue
         const direct = remoteRate(h, b, w.day)
         const rate =
           k === '情報通信' && direct < 1 ? relayRate(h, b, direct) : direct

@@ -60,7 +60,7 @@ export fn closeMarkets(count: u32, pairs: u32) bool {
             m.region.embedded = (source(m.sources[3]) orelse return false).*;
             m.region.freight = (source(m.sources[4]) orelse return false).*;
         }
-        if (!economy.close(&m.region, entries[0..pairs], &cursor)) return false;
+        if (!economy.closeRegion(&m.region, entries[0..pairs], &cursor, m.active != 0)) return false;
         if (m.active != 0 and !settle(m)) return false;
     }
     // Every market must validate before any live inventory changes.

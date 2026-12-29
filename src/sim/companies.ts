@@ -8,7 +8,7 @@ import { shareProfit } from './companySharing'
 import { valuesOf, type CompanyValues, type Management } from './companyValues'
 import { exitOperator } from './operatorCredit'
 import { remitBranch, releaseBranch, type FacilityLoan } from './branchFinance'
-import { succeed } from './succession'
+import { reviewSuccession } from './succession'
 import { enter, founder, managementFee } from './entry'
 import { captureResults, type Reports } from './companyReports'
 import { registerIdentity, type Identity } from './companyNames'
@@ -370,12 +370,7 @@ export function closeCompanies(w: World) {
     if (age % 360 === 0) annualReview(engine.world, w, live, counts)
     return
   }
-  if ((w.day - START_DAY) % 90 === 0) {
-    for (const target of live) {
-      if (target.closed || !target.branches.some((r) => r.losses >= 6)) continue
-      for (const buyer of live) if (succeed(w, target, buyer)) break
-    }
-  }
+  if ((w.day - START_DAY) % 90 === 0) reviewSuccession(w, live)
   const annual = (w.day - START_DAY) % 360 === 0
   if (!annual) return
   const occupied = new Set<string>()

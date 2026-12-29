@@ -1,6 +1,6 @@
 import { beforeAll, afterAll, expect, it, vi } from 'vitest'
 import { START_DAY } from '../sim/core'
-import { testEngine } from '../test/wasm'
+import { marketEngine, testEngine } from '../test/wasm'
 import { setEngine } from '../wasm/engine'
 import type { Request, Response, Save } from './types'
 
@@ -54,7 +54,8 @@ it.each(['TS', 'monthly Wasm', 'live Wasm'])(
     vi.useFakeTimers()
     try {
       const engine =
-        mode === 'TS' ? undefined : testEngine(undefined, mode === 'live Wasm')
+        mode === 'TS' ? undefined :
+        mode === 'live Wasm' ? testEngine() : marketEngine()
       setEngine(engine)
       function run(resume: boolean) {
         send({ type: 'start', seed: 2026 })
