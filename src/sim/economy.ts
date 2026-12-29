@@ -1,3 +1,4 @@
+import { reviewCapacity } from './industry'
 import { emergencyRate, observingLosses, allocateLosses } from './shortageDeaths'
 import { layOutBase } from './shapes'
 import { harvest } from './subsistence'
@@ -426,14 +427,22 @@ export function economy(b: Base, day: number, underAttack = false) {
   s.water = clamp(s.water + v.water, Math.max(water - householdWater, r.water))
   if (!b.unmanned && !idle)
     s.metal = clamp(s.metal + v.metal, Math.max(metal, r.metal))
-  s.energy = clamp(s.energy + v.energy + b.energyDelta, r.energy)
+  // Closing city districts lowers future storage targets. Keep previously
+  // accumulated supplies until consumption draws down the surplus.
+  s.energy = clamp(
+    s.energy + v.energy + b.energyDelta,
+    energy > r.energy && b.kind === 'city' ? energy : r.energy,
+  )
   // A smaller target stops new storage. Food already in store only decays.
   s.food = clamp(netFood, Math.max(food, r.food))
   const eaten = b.unmanned ? 0 : Math.max(0, householdFood - home - missing)
   const use = eaten + (b.plant?.inputs[3] ?? 0) / 30
   const spoiled = b.unmanned ? 0 : expired(s.food, use, localShelfLife(b))
   s.food = Math.max(0, s.food - spoiled)
-  s.fuel = clamp(s.fuel + v.fuel, r.fuel)
+  s.fuel = clamp(
+    s.fuel + v.fuel,
+    fuel > r.fuel && b.kind === 'city' ? fuel : r.fuel,
+  )
   const mineUse = b.unmanned ? mine(b, 1 - idle) : undefined
   // Inventory change plus actual consumption gives realized output. Exclude
   // imports, shipments and curtailed output when stores are full.
@@ -643,6 +652,7 @@ function meterFlow(
 }
 export function upgrade(w: World, b: Base, f: Faction, review = true) {
   if (b.status === 'abandoned') return
+  if (reviewCapacity(b)) refresh(b, f)
   operateFacilities(w, b, f, review)
   reviewMethods(w, b, f)
   if (b.unmanned) return

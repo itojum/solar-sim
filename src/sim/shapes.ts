@@ -233,6 +233,7 @@ export function layOutBase(x: Base): Base {
     basicCoverage: x.basicCoverage,
     openingContracts: x.openingContracts,
     industry: x.industry,
+    standbyIndustry: x.standbyIndustry,
     industrialInputs: x.industrialInputs,
     utilization: x.utilization,
     industryProjects: x.industryProjects,

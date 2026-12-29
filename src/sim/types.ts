@@ -307,6 +307,7 @@ export type Base = {
   // Only the independent base-year rehearsal uses historical contracts.
   openingContracts?: true
   industry?: number
+  standbyIndustry?: number
   industrialInputs?: Goods
   utilization?: number
   industryProjects?: number
