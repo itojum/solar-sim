@@ -1,7 +1,7 @@
 import * as haul from './haul'
 import { afterEach, expect, it, vi } from 'vitest'
 import { createWorld } from './index'
-import { arrivals, resupply } from './logistics'
+import { arrivals, resupply, advanceFoodNeed } from './logistics'
 import { tradeQuote } from './market'
 import { products, retention } from './products'
 import { rations } from './materialId'
@@ -115,4 +115,23 @@ it('sends additional relief only for an uncovered emergency and retains a fuel s
   resupply(w, dest)
   expect(count()).toBe(3)
   expect(source.stock.fuel).toBeGreaterThanOrEqual(source.reserves.fuel * 0.9)
+})
+
+it('anticipates a food deficit by flight time, including preserved stock', () => {
+  const { dest } = relief()
+  dest.kind = 'colony'
+  dest.distance = 600
+  dest.reserves.food = 1000
+  dest.stock.food = 800
+  dest.plant!.stock[rations] = 0
+  dest.balance.food = -1
+  expect(advanceFoodNeed(dest)).toBeGreaterThan(0.8)
+  dest.plant!.stock[rations] = 150
+  expect(advanceFoodNeed(dest)).toBe(0)
+  dest.plant!.stock[rations] = 0
+  dest.distance = 30
+  expect(advanceFoodNeed(dest)).toBe(0)
+  dest.distance = 600
+  dest.balance.food = 1
+  expect(advanceFoodNeed(dest)).toBe(0)
 })
