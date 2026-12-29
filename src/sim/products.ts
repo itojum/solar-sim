@@ -1183,11 +1183,15 @@ export function manufacture(
   const plans = (p.plan ??= numericRow(products.length))
   if (batch && engine) {
     const monthly = engine.production
-    if (batchIndex === undefined) monthly.begin(1, district?.sites.length ?? 1)
+    if (batchIndex === undefined) {
+      engine.resident?.clear()
+      monthly.begin(1, district?.sites.length ?? 1)
+    }
     const block = monthly.area(batchIndex ?? 0)
     prepareDemand(block.demand, b, p, lines, batch.desk)
-    prepareProduction(monthly, block, batch, b, f, p, district, priorGlass)
+    const opening = prepareProduction(monthly, block, batch, b, f, p, district, priorGlass, batchIndex)
     const prepared = {
+      opening,
       monthly,
       block,
       batch,
@@ -1482,6 +1486,7 @@ function prepareMarket(b: Base) {
 
 type Monthly = NonNullable<typeof engine>['production']
 type Prepared = {
+  opening?: Float64Array
   monthly: Monthly
   block: Region
   batch: Book
@@ -1502,6 +1507,7 @@ function prepareProduction(
   p: Plant,
   district: District | undefined,
   priorGlass: boolean,
+  batchIndex?: number,
 ) {
   const c = block.production
   const sites = district?.sites ?? [b]
@@ -1528,15 +1534,19 @@ function prepareProduction(
   c.floor.set(p.target)
   c.reserved.set(allocation.reserved)
   c.supply.set(supply)
-  c.stock.set(p.stock)
-  c.price.set(p.price)
-  c.used.set(p.used)
-  c.inputs.set(p.inputs)
   c.previousCost.set(p.productionCost!)
-  c.unitCost.set(p.unitCost!)
-  c.embedded.set(p.embeddedFreight!)
-  if (p.stockFreight) c.freight.set(p.stockFreight)
-  else c.freight.fill(-1)
+  const opening = batchIndex === undefined ? undefined :
+    engine?.resident?.bind(batchIndex,sites,p,block)
+  if(!opening) {
+    c.stock.set(p.stock)
+    c.price.set(p.price)
+    c.used.set(p.used)
+    c.inputs.set(p.inputs)
+    c.unitCost.set(p.unitCost!)
+    c.embedded.set(p.embeddedFreight!)
+    if (p.stockFreight) c.freight.set(p.stockFreight)
+    else c.freight.fill(-1)
+  }
   for (let i = 0; i < 5; i++) c.floor[i] = 0.025 * b.reserves[resources[i]]
   prepareCosts(block.costs, b, f, active, running)
   for (let i = 5; i < 40; i++) {
@@ -1595,6 +1605,7 @@ function prepareProduction(
     start,
     sites.length,
   ])
+  return opening
 }
 
 export function finishProduction(prepared: Prepared) {
@@ -1621,9 +1632,11 @@ export function finishProduction(prepared: Prepared) {
   const sites = district?.sites ?? [b]
   for (let i = 0; i < 40; i++) {
     p.useTrend![i] = demand.trend[i]
-    p.forecast![i] = demand.estimate[i]
-    p.inputs[i] = c.inputs[i]
-    p.used[i] = c.used[i]
+    if (!prepared.opening) {
+      p.forecast![i] = demand.estimate[i]
+      p.inputs[i] = c.inputs[i]
+      p.used[i] = c.used[i]
+    }
     if (i < 5) {
       b.stock[resources[i]] = p.stock[i] = c.stock[i]
       continue
@@ -1641,16 +1654,16 @@ export function finishProduction(prepared: Prepared) {
     if (made > 0) {
       const line = batch.lines[i]
       for (const [id, units] of line.recipe) lots.push(i, id, units * made)
-      p.stock[i] -= c.spoiled[i]
-      produceGrade(b, p, i, made, line)
+      const held = (prepared.opening ?? p.stock)[i] - c.spoiled[i]
+      produceGrade(b, p, i, made, line, held)
     }
-    if (made > 0 || (i === 5 && emergency > 0)) {
+    if (!prepared.opening && (made > 0 || (i === 5 && emergency > 0))) {
       p.unitCost![i] = c.unitCost[i]
       p.embeddedFreight![i] = c.embedded[i]
       if (p.stockFreight) p.stockFreight[i] = c.freight[i]
     }
     p.made[i] = made
-    p.stock[i] = c.stock[i]
+    if (!prepared.opening) p.stock[i] = c.stock[i]
   }
   for (let j = 0; j < shipParts.length; j++) {
     for (let k = 0; k < sites.length; k++) {

@@ -1,3 +1,5 @@
+import type { ResidentLedger } from './resident'
+
 // Each instance owns its scratch space. No World or save data lives here.
 const capacity = 40
 const priceFields = [
@@ -122,6 +124,7 @@ export type Region = ReturnType<typeof region>
 function monthlyProduction(
   memory: WebAssembly.Memory,
   api: WebAssembly.Exports,
+  resident?: ResidentLedger,
 ) {
   const { productionBuffer, regionSize, closeMonth } = api
   if (
@@ -171,8 +174,10 @@ function monthlyProduction(
       const needed = end + 16 * (areas * capacity * (capacity + 1) + sites * 4)
       if (needed >= 2 ** 32)
         throw new RangeError('月次生産の作業領域がwasm32の上限を超えました')
-      if (needed > memory.buffer.byteLength)
+      if (needed > memory.buffer.byteLength) {
+        resident?.clear()
         memory.grow(Math.ceil((needed - memory.buffer.byteLength) / 65536))
+      }
       if (buffer !== memory.buffer) {
         blocks.length = 0
         buffer = memory.buffer
@@ -210,16 +215,21 @@ function monthlyProduction(
   }
 }
 
-export function createEngine(bytes: BufferSource) {
+export function createEngine(bytes: BufferSource, resident?: ResidentLedger) {
   const api = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
   const memory = api.memory
   if (!(memory instanceof WebAssembly.Memory))
     throw new Error('Wasmの作業領域がありません')
-  return { production: monthlyProduction(memory, api), memory }
+  return {
+    production: monthlyProduction(memory, api, resident),
+    memory,
+    resident,
+  }
 }
 
 // Workers and Bench processes select their engine before creating a world.
 export let engine: ReturnType<typeof createEngine> | undefined
 export function setEngine(next: typeof engine) {
+  if (engine !== next) engine?.resident?.clear()
   engine = next
 }

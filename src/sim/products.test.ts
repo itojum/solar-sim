@@ -1,3 +1,4 @@
+import { residentLedger } from '../wasm/resident'
 import { testEngine } from '../test/wasm'
 import { setEngine } from '../wasm/engine'
 import { initializeMethods } from './methods'
@@ -8,7 +9,7 @@ import * as costing from './costing'
 import { factoryFor } from './factories'
 import { grade } from './quality'
 import { initializePlant, productionMonth } from './accounts'
-import { createWorld, resources } from './index'
+import { createWorld, resources, step } from './index'
 import { productionAreas } from './baseIndex'
 import { found } from './economy'
 import { manufacture, products, retention } from './products'
@@ -142,7 +143,9 @@ it('records each physical input once, keeps legacy balances and reconciles gross
     plant.made.reduce((sum, made, i) => sum + made * plant.price[i], 0)
   expect(gross(copy)).toBe(gross(p))
   expect(gross(copy)).toBeGreaterThan(0)
-  expect(copy.productionFreight!.some((value, i) => i >= 5 && value > 0)).toBe(true)
+  expect(copy.productionFreight!.some((value, i) => i >= 5 && value > 0)).toBe(
+    true,
+  )
   const needed = products.map(() => 0)
   for (let i = 5; i < 40; i++) {
     for (const [j, need] of products[i].recipe) needed[j] += need * p.made[i]
@@ -238,4 +241,63 @@ it('quotes pilot inputs for missing local electronics without stacking export lo
   expect(resin(100, 0, 100)).toBe(resin(1, 0, 100))
   b.blockade = 'enemy'
   expect(resin(100)).toBe(0)
+})
+
+it('keeps resident monthly ledgers identical across closes and JSON restore', () => {
+  const initial = JSON.stringify(createWorld(2026))
+  const run = (resident?: ReturnType<typeof residentLedger>) => {
+    let w = JSON.parse(initial)
+    const out: string[] = []
+    const zig = testEngine(resident)
+    setEngine(zig)
+    try {
+      for (let i = 1; i <= 6; i++) {
+        for (let day = 0; day < 30; day++) step(w)
+        out.push(JSON.stringify(w))
+        if (i === 3) w = JSON.parse(out[2])
+      }
+    } finally {
+      setEngine(undefined)
+    }
+    expect(zig.production.runs).toBe(6)
+    return out
+  }
+  const ref = run()
+  const ledger = residentLedger()
+  const actual = run(ledger)
+  expect(ledger.stats.hits).toBeGreaterThan(0)
+  for (let i = 0; i < ref.length; i++) {
+    expect(actual[i] === ref[i], 'closing ' + (i + 1)).toBe(true)
+  }
+}, 120000)
+
+it('releases resident views before slot swaps and memory growth', () => {
+  const a = home()
+  const b = structuredClone(a.b)
+  const ledger = residentLedger()
+  const { production: batch, memory } = testEngine(ledger)
+  const sites = [[a.b], [b]]
+  ledger.align(sites)
+  batch.begin(2, 2)
+  function bind() {
+    for (const [i, group] of sites.entries())
+      ledger.bind(i, group, group[0].plant!, batch.area(i))
+  }
+  bind()
+  const first = batch.area(0).production
+  a.p.stock[7] = 42
+  expect(first.stock[7]).toBe(42)
+  batch.area(1).production.stock[7] = 18
+  expect(b.plant!.stock[7]).toBe(18)
+  sites.reverse()
+  ledger.align(sites)
+  bind()
+  expect(first.stock[7]).toBe(18)
+  expect(a.p.stock[7]).toBe(42)
+  const size = memory.buffer.byteLength
+  batch.begin(100, 100)
+  expect(memory.buffer.byteLength).toBeGreaterThan(size)
+  expect(Array.isArray(a.p.stock)).toBe(true)
+  expect(a.p.stock[7]).toBe(42)
+  expect(b.plant!.stock[7]).toBe(18)
 })

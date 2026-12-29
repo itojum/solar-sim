@@ -1,3 +1,4 @@
+import { residentProbe, residentReport } from './resident-bench.mjs'
 import { employmentStats } from './employment-stats.mjs'
 import { industryStats } from './industry-stats.mjs'
 import { structure, footprintReport } from './bench-footprint.mjs'
@@ -35,8 +36,14 @@ function hash(world) {
 async function measure(bundle) {
   const sim = await import(pathToFileURL(bundle).href)
   const { createWorld, step, bodyNames, worldProductivity, watchEmployerHires } = sim
+  const mode = process.argv[4]
+  if (mode) {
+    globalThis.__closes = []
+    globalThis.__closing = {}
+  }
   const file = process.argv[3]
-  const engine = file ? sim.createEngine(await readFile(file)) : undefined
+  const bytes = file && await readFile(file)
+  let engine = bytes ? sim.createEngine(bytes) : undefined
   if (file) sim.setEngine(engine)
   let finalWorld
   process.on('message', async ({ seed, days, statistics, diagnose }) => {
@@ -55,6 +62,13 @@ async function measure(bundle) {
       return
     }
     const world = createWorld(seed)
+    // Calibration hands some rehearsal arrays to the starting world.
+    // Start sharing only after this handoff has finished.
+    if (mode) {
+      globalThis.__closes.length = 0
+      engine = sim.createEngine(bytes, mode === 'resident' ? sim.residentLedger() : undefined)
+      sim.setEngine(engine)
+    }
     if (diagnose) {
       // Run only after all timed pairs, in the already warm process.
       const breakdown = await profile(bundle + '.map', function simulate() {
@@ -142,6 +156,8 @@ async function measure(bundle) {
     process.send({
       samples,
       production,
+      closes: globalThis.__closes,
+      residency: engine?.resident?.stats,
       cpuUs: elapsed,
       bases: Object.keys(world.bases).length,
       ships: Object.keys(world.ships).length,
@@ -169,6 +185,7 @@ async function main() {
       years: { type: 'string', default: '10' },
       output: { type: 'string' },
       rounds: { type: 'string', default: '3' },
+      resident: { type: 'boolean', default: false },
       wasm: { type: 'boolean', default: false },
       together: { type: 'boolean', default: false },
     },
@@ -186,20 +203,25 @@ async function main() {
     throw new Error('--years は正の数、--rounds は1以上の整数で指定')
   const days = Math.round(years * 365.25)
 
+  if (values.resident) {
+    if (rounds !== 1 || !values.together || seeds.length !== 1 || years !== 200)
+      throw new Error('常駐Benchは200年・1シード・同時1回で実行してください')
+    values.wasm = true
+  }
   if (values.wasm && years !== 200) throw new Error('--wasm は200年比較用です')
   const wasm = values.wasm && resolve(values.head, 'src/wasm/economy.wasm')
   const implementation = wasm
     ? 'Zig/Wasm sha256=' + createHash('sha256').update(await readFile(wasm)).digest('hex')
     : 'TypeScript'
-  console.log('比較元 TypeScript → 変更後 ' + implementation)
+  console.log(values.resident ? '同じWasmで通常転記 → 常駐 ' + implementation : '比較元 TypeScript → 変更後 ' + implementation)
   const warmup = Math.min(days, 1096)
   const root = fileURLToPath(new URL('..', import.meta.url))
   const out = await mkdtemp(join(root, 'node_modules/.bench-'))
   const children = new Set()
   try {
     const bundles = [
-      await bundleStep(resolve(values.base), join(out, 'base')),
-      await bundleStep(resolve(values.head), join(out, 'head'), values.wasm),
+      await bundleStep(resolve(values.base), join(out, 'base'), values.resident, values.resident),
+      await bundleStep(resolve(values.head), join(out, 'head'), values.wasm, values.resident),
     ]
     const rows = seeds.map((seed) => ({ seed, pairs: [] }))
     const profiles = []
@@ -209,7 +231,9 @@ async function main() {
       const pair = []
       for (const [side, bundle] of bundles.entries()) {
         // 最適化とメモリの回収を裏のスレッドで行うと、そのCPU時間が毎回変わる。
-        const args = side === 1 && wasm ? [bundle, wasm] : [bundle]
+        const args = values.resident
+          ? [bundle, wasm, side ? 'resident' : 'control']
+          : side === 1 && wasm ? [bundle, wasm] : [bundle]
         const child = fork(fileURLToPath(import.meta.url), args, {
           execArgv: ['--single-threaded'],
         })
@@ -246,7 +270,7 @@ async function main() {
         )
       }
       if ((years === 10 && i === rounds - 1) ||
-          (years === 200 && rounds === 1 && rows.length === 1)) {
+          (!values.resident && years === 200 && rounds === 1 && rows.length === 1)) {
         for (const child of pair) {
           const response = reply(child)
           child.send(years === 200
@@ -277,7 +301,8 @@ async function main() {
       const stats = rows.map((row) => ({
         ...statisticsRecord(row, days),
         production: row.pairs[0][1].production,
-        implementation: { base: 'TypeScript', head: implementation },
+        resident: values.resident ? residentReport(row.seed, row.pairs[0]) : undefined,
+        implementation: { base: values.resident ? implementation : 'TypeScript', head: implementation },
       }))
       for (const { seed, base, head, production } of stats) {
         if (production)
@@ -314,10 +339,11 @@ async function reply(child) {
   }
 }
 
-async function bundleStep(dir, outDir, wasm = false) {
+async function bundleStep(dir, outDir, wasm = false, probe = false) {
   const { build } = await import('vite')
   await build({
     root: dir,
+    plugins: probe ? [residentProbe()] : [],
     configFile: false,
     logLevel: 'error',
     publicDir: false,
