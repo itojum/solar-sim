@@ -7,16 +7,18 @@ const seed = Number(process.argv[3] ?? 2026)
 const mode = process.argv[4] ?? 'return'
 if (!Number.isInteger(days) || days <= 0 || !Number.isInteger(seed))
   throw Error('正の整数日数と整数シードを指定')
-const { trial, advance, restore, report } = await engine(
+const { trial, advance, restore, report, utilityMeter } = await engine(
   'scripts/colony-study.ts',
 )
 for (const setting of ['observe', mode]) {
   const w = trial(seed, setting)
+  const utilities = mode === 'utilities' ? utilityMeter() : undefined
+  if (utilities && setting === 'observe') w.utilityControl = true
   const usage = process.cpuUsage()
   let peakMs = 0
   for (let i = 0; i < days; i += 30) {
     const start = performance.now()
-    advance(w, Math.min(30, days - i))
+    advance(w, Math.min(30, days - i), utilities)
     peakMs = Math.max(peakMs, performance.now() - start)
   }
   const { user, system } = process.cpuUsage(usage)
@@ -29,6 +31,7 @@ for (const setting of ['observe', mode]) {
     peakMs,
     rss: process.memoryUsage().rss,
     bytes: Buffer.byteLength(saved),
+    utilities,
     ...report(w),
   }
   const copy = restore(JSON.parse(saved))

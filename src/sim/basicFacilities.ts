@@ -15,7 +15,15 @@ import type { Base, Business, Faction, World } from './types'
 function schedule(x: Business, infrastructure: boolean, opportunity: boolean) {
   const net = x.profit + (x.subsidy ?? 0)
   x.losses = net < 0 ? x.losses + 1 : 0
-  if (infrastructure) {
+  if (x.grant && x.grant.rate === 1 && !x.arrears) {
+    // Governments can order shifts but cannot conjure labour or feedstock.
+    const requirement = x.utility?.requirement ?? 0
+    if (x.grant.reason === '臨時公営' && requirement > 0) x.rate = 1
+    else if (x.grant.reason === '待機') x.rate = Math.max(x.rate, 0.2)
+    else
+      x.rate = Math.min(1, Math.max(x.rate + 0.15, x.utility?.minimumRate ?? 0))
+    x.reason = '期限付き公共サービス・' + x.grant.reason
+  } else if (infrastructure) {
     x.rate = 1
     x.reason = '共用インフラの維持'
   } else if (!x.rate) {

@@ -171,6 +171,16 @@ export function reviewBusiness(w: World, b: Base, name: string, x: Business) {
       b.bodyId,
     )
   } else {
+    const contract = x.utility
+    if (
+      !entry &&
+      contract &&
+      contract.owner === b.ownerId &&
+      contract.day === w.day &&
+      contract.paid >= contract.request &&
+      !x.arrears
+    )
+      return
     if (entry || (x.losses < 9 && (x.delinquent ?? 0) < 24)) return
     if (yard && (b.shipOrders?.length || (b.buildUntil ?? 0) > w.day)) return
     if (x.customerFunds || x.merchantDue || x.advanced) return
