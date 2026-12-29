@@ -1,3 +1,4 @@
+import { workplaceSignal } from './companyTrust'
 import { pantry } from './spoilage'
 import { sourceRisk } from './sourceRisk'
 import { numericRow } from './numericRows'
@@ -42,7 +43,7 @@ import {
 } from './portQuotes'
 import { canExport } from './stability'
 import { processRecipe, products, retention } from './products'
-import { loadOwners, landOwners } from './ownerStock'
+import { loadOwners, landOwners, workshop } from './ownerStock'
 import { consign } from './sales'
 import { tariff } from './tariff'
 import type { World } from './types'
@@ -215,6 +216,7 @@ type Depot = {
 }
 type Inspection = 'opening' | 'afterFlights'
 type Supply = {
+  preference: number
   depot: Depot
   left: number
   // The first lot carries the regional total. Physical stock stays in left.
@@ -246,6 +248,7 @@ type Quote = {
   freight: number
   price: number
   unit: number
+  assessed: number
   landed: number
   duty: number
   net: number
@@ -333,15 +336,17 @@ function quote(
   if (!(price > 0 && yieldRatio > 0)) return
   const unit = price * gross
   const landed = unit / grade
+  const assessed = landed * supply.preference
   const net = price * yieldRatio - freight
   if (!reuse)
-    return { supply, order, days, freight, price, unit, landed, duty, net }
+    return { supply, order, days, freight, price, unit, landed, assessed, duty, net }
   reuse.supply = supply
   reuse.order = order
   reuse.days = days
   reuse.freight = freight
   reuse.price = price
   reuse.unit = unit
+  reuse.assessed = assessed
   reuse.landed = landed
   reuse.duty = duty
   reuse.net = net
@@ -490,7 +495,7 @@ function pool(region: Region, i: number, orders: Request[], sellers: Supply[]) {
     let head: Supply | undefined
     for (let j = firstSale; j < sellers.length; j++) {
       const prior = sellers[j]
-      if (prior.ask === offer.ask && sameTerms(prior.depot, site, i)) {
+      if (prior.ask === offer.ask && prior.preference === offer.preference && sameTerms(prior.depot, site, i)) {
         head = prior
         break
       }
@@ -653,7 +658,7 @@ function byAsk(a: Supply, b: Supply) {
 
 function byCost(a: Quote, b: Quote) {
   return (
-    a.landed - b.landed ||
+    a.assessed - b.assessed ||
     a.days - b.days ||
     stable(a.supply.depot.b.id, b.supply.depot.b.id)
   )
@@ -689,13 +694,13 @@ function allocate(
     if (o.end - o.start < 2) continue
     rank(quotes, byCost, o.start, o.end)
     const first = quotes[o.start]
-    if (quotes[o.start + 1].landed > first.landed * 1.08) continue
+    if (quotes[o.start + 1].assessed > first.landed * 1.08 * 1.01) continue
     const origin = first.supply.depot.b.ownerId
     const risk = premium(o.depot.b, origin, item)
     if (!risk) continue
     for (let k = o.start + 1; k < o.end; k++) {
       const q = quotes[k]
-      if (q.landed > first.landed * (1 + risk)) break
+      if (q.landed > first.landed * (1 + risk)) continue
       if (q.supply.depot.b.ownerId === origin || q.days > first.days + 30) continue
       // Promote one alternative without disturbing the fallback order.
       for (let j = k; j > o.start; j--) quotes[j] = quotes[j - 1]
@@ -823,6 +828,7 @@ function prepareLots(w: World, trading: Region[], i: number, demand: number) {
         nextLot: undefined,
         checked: undefined,
         ask: 0,
+        preference: 1,
         keep: 0,
         use: 0,
       })
@@ -831,6 +837,7 @@ function prepareLots(w: World, trading: Region[], i: number, demand: number) {
       offer.nextLot = undefined
       offer.checked = free <= held ? 'opening' : undefined
       offer.ask = depot.row.ask(i)
+      offer.preference = 1 - 0.01 * workplaceSignal(w.companies, workshop(b, i))
       offer.keep = Math.min(free, b.plant.inputs[i])
       offer.use = depot.processing![i]
       depot.offer = offer

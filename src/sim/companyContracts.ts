@@ -1,3 +1,4 @@
+import { trustBook, trustSignal } from './companyTrust'
 import { START_DAY } from './core'
 import { facilityName } from './factories'
 import { allowed, note, type Company } from './companies'
@@ -44,6 +45,9 @@ export function reviewContracts(w: World) {
     ) {
       if (f && w.companyPriority) {
         const ok = w.day >= c.until && c.sent >= c.minimum
+        if (ok) trustBook(f).fulfilled++
+        else if (l && eligible(w, l, f) && (l.misses >= 2 || w.day >= c.until))
+          trustBook(f).missed++
         if (ok) f.fulfilled = (f.fulfilled ?? 0) + 1
         else f.breaches = (f.breaches ?? 0) + 1
         note(
@@ -93,7 +97,8 @@ export function reviewContracts(w: World) {
         continue
       const shortage = 1 - to.plant.stock[l.item] / to.plant.target[l.item]
       const score =
-        (shortage * l.quantity * lot.units) / Math.max(30, l.interval)
+        ((shortage * l.quantity * lot.units) / Math.max(30, l.interval)) *
+        (1 + 0.03 * trustSignal(f))
       if (!(score > 0)) continue
       let offers = bids.get(l.buyer)
       if (!offers) bids.set(l.buyer, (offers = new Map()))

@@ -1,3 +1,4 @@
+import { trustBook } from './companyTrust'
 import { companyBudget } from './companyCapital'
 import { valuesOf } from './companyValues'
 import type { Company } from './companies'
@@ -46,6 +47,7 @@ export function shareProfit(w: World, f: Company, fee: number) {
     if (b.damage >= 0.25 || b.stock.food < 0.25 * b.reserves.food)
       aid += distribute(h.groups, amount * v.publicGood * 0.0005, h.groups.length)
   }
+  if (aid > 0) trustBook(f).relief += aid / (0.05 * base) / 3
   f.cash -= aid
   f.lastIncome! -= aid
   f.relief = (f.relief ?? 0) + aid

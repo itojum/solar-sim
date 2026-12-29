@@ -1,3 +1,4 @@
+import { workplaceSignal } from './companyTrust'
 import { workplaces, invalidateWorkplaces, operatingSites } from './workplaces'
 import { procedurePay, throughput } from './serviceMethods'
 import { systemScope, operatorPremium, toolsAt } from './workstations'
@@ -227,6 +228,7 @@ function vacancies(b: Base, name: string) {
   return scale * value * 1.55
 }
 type Bid = {
+  reputation: number
   office: boolean
   shareService?: boolean
   shiftWage?: number
@@ -342,7 +344,7 @@ function matchOffers(bids: Bid[]) {
     if (bid.left && !bid.school) top = Math.max(top, bid.shop.wage!)
   }
   if (!top) return 0
-  bids.sort((a, b) => a.weight - b.weight)
+  bids.sort((a, b) => a.shop.wage! - b.shop.wage!)
   let destination = bids.length - 1
   for (let i = 0; i < destination; i++) {
     const bid = bids[i],
@@ -359,7 +361,7 @@ function matchOffers(bids: Bid[]) {
     // Workers in idle or overstaffed establishments are more willing to leave.
     const redundant = Math.max(0, bid.retained - x.openings!) / bid.retained
     const mobile =
-      bid.retained * (0.008 + 0.032 * redundant) + (x.mobilityFraction ?? 0)
+      bid.retained * (0.008 + 0.032 * redundant) * (1 - 0.03 * bid.reputation) + (x.mobilityFraction ?? 0)
     let seekers = Math.floor(mobile)
     x.mobilityFraction = mobile - seekers
     while (seekers && destination > i) {
@@ -465,7 +467,7 @@ function prospects(b: Base, name: string, x: Business) {
 
 // Hold the last negotiated rates between reviews. Headcount and payroll
 // are current flows, never copy last month's disbursements or transfers.
-export function renewShifts(b: Base, automation: number) {
+export function renewShifts(b: Base, automation: number, companies?: World['companies']) {
   const l = b.labor,
     books = b.businesses
   const force = workforce(b)
@@ -478,7 +480,7 @@ export function renewShifts(b: Base, automation: number) {
     b.yardActivity?.recruiting != null ||
     Math.abs(force - l.force) > l.force * 0.05
   )
-    return recruit(b, automation)
+    return recruit(b, automation, companies)
   releasePlots(b)
   reconcileWorkforce(b, force)
   prepareServices(b)
@@ -516,7 +518,7 @@ export function renewShifts(b: Base, automation: number) {
   l.incomeTax = payroll * (b.incomeRate ?? incomeRate)
 }
 
-export function recruit(b: Base, automation: number) {
+export function recruit(b: Base, automation: number, companies?: World['companies']) {
   releasePlots(b)
   const force = workforce(b),
     books = (b.businesses ??= {})
@@ -593,6 +595,7 @@ export function recruit(b: Base, automation: number) {
     hours,
     reference,
     premium,
+    companies,
   )
   settleOffers(
     b,
@@ -634,6 +637,7 @@ function prepareOffers(
   hours: number,
   reference: number,
   premium: number,
+  companies?: World['companies'],
 ) {
   const prev = b.labor
   const method = (automation: number) =>
@@ -844,6 +848,7 @@ function prepareOffers(
       shop: x,
       left: 0,
       weight: 0,
+      reputation: 0,
       share: 0,
     })
     bid.office = desk.has(name)
@@ -869,7 +874,8 @@ function prepareOffers(
     bid.training = qualification / 20
     bid.shop = x
     bid.left = willing
-    bid.weight = x.wage * x.wage
+    bid.reputation = workplaceSignal(companies, plot)
+    bid.weight = x.wage * x.wage * (1 + 0.02 * bid.reputation)
     bid.share = 0
     if (qualification || shareRequired) credentialed.push(bid)
   }

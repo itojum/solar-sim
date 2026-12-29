@@ -610,8 +610,8 @@ function produce(w: World, cycle: number, rehearsal: boolean) {
     for (const b of sites) {
       const automation = localTech(b, owner).automation
       accumulateTraining(b, (w.day - START_DAY) % 90 === 0)
-      if (reviewNow(b, w.day, cycle)) recruit(b, automation)
-      else renewShifts(b, automation)
+      if (reviewNow(b, w.day, cycle)) recruit(b, automation, w.companies)
+      else renewShifts(b, automation, w.companies)
       supplementWages(w, b)
       fundUntilPayment(b, owner)
       fundProcessing(b)
