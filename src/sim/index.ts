@@ -234,8 +234,7 @@ function closeMonth(w: World, cycle: number) {
   updateMarkets(w)
   for (const b of baseIndex(w).all) planOffice(b, w.day)
   productionMonth(w, cycle)
-  for (const id in w.bases) {
-    const b = w.bases[id]
+  for (const b of baseIndex(w).all) {
     institutions(w, b, w.factions[b.ownerId])
     if (b.orbitalLink?.crew) orbitalMetrology(w,b)
     if (b.plant) captureInputs(b.plant)
