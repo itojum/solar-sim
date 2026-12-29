@@ -27,6 +27,10 @@ on:
         description: 段階2のWasmと生産台帳の常駐版を比較（200年用）
         default: false
         type: boolean
+      closed:
+        description: 段階2.6の独立市場（実行するrefとbase・branchを揃え、200年を指定）
+        default: false
+        type: boolean
       years:
         description: 年数（10は交互に3往復、200は同時に1回、20年ごとの統計付き）
         default: '10'
@@ -50,11 +54,13 @@ jobs:
         with:
           persist-credentials: false
       - uses: actions/checkout@v7
+        if: ${{ !inputs.closed }}
         with:
           ref: ${{ inputs.base }}
           path: bench/base
           persist-credentials: false
       - uses: actions/checkout@v7
+        if: ${{ !inputs.closed }}
         with:
           ref: ${{ inputs.branch }}
           path: bench/head
@@ -66,7 +72,18 @@ jobs:
       - run: npm ci
       - if: inputs.wasm || inputs.resident
         run: npm --prefix bench/head run wasm
+      - name: 独立市場でTSとZigを比較する
+        if: inputs.closed
+        shell: bash
+        env:
+          SEED: ${{ matrix.seeds }}
+          VALID: ${{ inputs.years == '200' && inputs.base == github.ref_name && inputs.branch == github.ref_name && !inputs.resident && !inputs.wasm }}
+        run: |
+          if [ "$VALID" != true ]; then echo "Use the same ref for both sides, 200 years, closed only"; exit 1; fi
+          npm run wasm:closed
+          node --single-threaded scripts/closed.mjs --seed "$SEED" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: 計算時間を比べる
+        if: ${{ !inputs.closed }}
         shell: bash
         env:
           BASE: ${{ inputs.base }}

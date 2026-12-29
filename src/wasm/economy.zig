@@ -164,7 +164,7 @@ test "paid labor is excluded from loss and inactive lines are untouched" {
 
 // One fixed-size block per market. Variable length recipes and dock stores
 // live in a shared tail of pairs. No allocation or JS callbacks during a close.
-const Region = extern struct {
+pub const Region = extern struct {
     demand: Demand,
     costs: Costs,
     prices: Prices,
@@ -208,7 +208,7 @@ const Region = extern struct {
     dock_start: f64,
     dock_count: f64,
 };
-const Pair = extern struct { key: f64, value: f64 };
+pub const Pair = extern struct { key: f64, value: f64 };
 
 extern var __heap_base: u8;
 export fn productionBuffer() usize {
@@ -244,7 +244,7 @@ fn index(value: f64, limit: usize) ?usize {
     return @intFromFloat(value);
 }
 
-fn close(r: *Region, entries: []Pair, cursor: *usize) bool {
+pub fn close(r: *Region, entries: []Pair, cursor: *usize) bool {
     var recipes: Recipes = undefined;
     for (5..40) |i| {
         const end = index(r.recipe_end[i], entries.len) orelse return false;
