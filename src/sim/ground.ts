@@ -196,6 +196,7 @@ type Depot = {
   sent: number
   received: number
   emergency: boolean
+  manualRoom: number
   domesticDays: number
   foreignDays: number
   processing?: number[]
@@ -275,6 +276,13 @@ export function freeStock(b: Port, i: number, sheet?: PortOrders) {
   return Math.max(0, sheet ? sheet.spare(i) : surplus(b, i))
 }
 
+// Relief crews can carry essentials and farm nutrients. A partially
+// operating terminal retains its slower route for all other merchandise.
+function manualReceipt(d: Depot, i: number) {
+  return d.emergency &&
+    (i === 0 || i === 2 || i === 3 || i === 4 || i === 20 || i === 31 || i === 33)
+}
+
 function quote(
   w: World,
   supply: Supply,
@@ -292,25 +300,16 @@ function quote(
     (!supply.nextLot && (from === to || from.id === order.resale?.outlet))
   )
     return
-  // A disabled depot can receive emergency supplies, never general cargo.
-  if (
-    order.depot.emergency &&
-    i !== 0 &&
-    i !== 2 &&
-    i !== 3 &&
-    i !== 4 &&
-    i !== 31 &&
-    i !== 33
-  )
-    return
+  const manual = manualReceipt(order.depot, i)
+  if (!(manual ? order.depot.manualRoom > 0 : order.depot.received > 0)) return
   const freight = localFreight(from, to, i, ask)
   // Grade, duties and spoilage can only narrow this gap.
   if (ask + freight >= order.bid) return
   const grade = relativeGrade(from, to, i)
   const days =
     from.ownerId === to.ownerId
-      ? Math.max(depot.domesticDays, order.depot.domesticDays)
-      : Math.max(depot.foreignDays, order.depot.foreignDays)
+      ? Math.max(depot.domesticDays, manual ? 60 : order.depot.domesticDays)
+      : Math.max(depot.foreignDays, manual ? 160 : order.depot.foreignDays)
   if (!Number.isFinite(days) || !(grade > 0)) return
   const yieldRatio = days <= 30 ? 1 : retention(i, days - 30)
   const floor = (ask + freight) / yieldRatio
@@ -442,6 +441,7 @@ function sameTerms(a: Depot, b: Depot, i: number) {
   // Freight on basic goods depends on both endpoints, even at equal bids.
   if (i < 5) return false
   return (
+    a.emergency === b.emergency &&
     a.domesticDays === b.domesticDays &&
     a.foreignDays === b.foreignDays &&
     (a.b.plant.quality?.[i] ?? 1) === (b.b.plant.quality?.[i] ?? 1)
@@ -454,7 +454,10 @@ function pool(region: Region, i: number, orders: Request[], sellers: Supply[]) {
     firstSale = sellers.length
   for (const site of region.sites) {
     const order = site.order
-    if (order && order.left > 0 && site.received > 0) {
+    if (
+      order && order.left > 0 &&
+      (manualReceipt(site, i) ? site.manualRoom : site.received) > 0
+    ) {
       if (site.offer) separate = false
       let head: Request | undefined
       if (!order.resale)
@@ -895,11 +898,16 @@ export function groundMarket(
       const handling = 0.5 + 0.5 * (b.infrastructure?.coverage ?? 1)
       const capacity =
         Math.min(service, handling) * Math.max(1, volume, b.population)
-      // A temporary unloading crew needs residents and a surviving quay.
-      // Preserve ordinary payment, embargo and storage checks.
-      const emergency =
-        service === 0 && b.population >= 80 && b.damage < 0.95 && !b.blockade
-      const receiveRate = emergency ? 0.05 : service
+      // Urban crews can meet trucks away from a destroyed terminal.
+      // Remote settlements still require a surviving quay. One worker
+      // handles at most one mass unit over a closing.
+      const manualRoom =
+        b.population >= 80 && !b.blockade &&
+        (b.kind === 'city'
+          ? service < 0.05
+          : service === 0 && b.damage < 0.95)
+          ? Math.min(0.05 * b.population, b.labor?.force ?? b.population)
+          : 0
       const depot: Depot = {
         remaining: row(),
         resale: resales.get(b),
@@ -909,12 +917,11 @@ export function groundMarket(
         flow: (state.flows[b.id] = flow()),
         pending: incoming.get(b.id),
         sent: capacity,
-        emergency,
-        received: emergency
-          ? Math.max(capacity, 0.05 * b.population)
-          : capacity,
-        domesticDays: Math.ceil(3 / receiveRate),
-        foreignDays: Math.ceil(8 / receiveRate),
+        emergency: manualRoom > 0,
+        manualRoom,
+        received: capacity,
+        domesticDays: Math.ceil(3 / service),
+        foreignDays: Math.ceil(8 / service),
         bids: row(),
         order: undefined,
         offer: undefined,
@@ -1035,8 +1042,10 @@ export function groundMarket(
     }
     if (!terms) free = exportable(w, from, to, i, free)
     if (!(free > 0)) return
-    const limit =
-      mass > 0 ? Math.min(seller.sent, buyer.received) / mass : Infinity
+    const manual = manualReceipt(buyer, i)
+    const roomLeft = manual ? buyer.manualRoom : buyer.received
+    if (!(roomLeft > 0)) return
+    const limit = mass > 0 ? Math.min(seller.sent, roomLeft) / mass : Infinity
     const room = i < 5 ? to.reserves[resources[i]] - stock(to, i) : Infinity
     // A closed desk can receive a proposal but cannot place an order.
     // Keep only the best available lot, never book a hypothetical sale.
@@ -1108,7 +1117,8 @@ export function groundMarket(
     }
     order.budget -= Math.min(ordinary, bill)
     seller.sent -= amount * mass
-    buyer.received -= amount * mass
+    if (manual) buyer.manualRoom -= amount * mass
+    else buyer.received -= amount * mass
     if (from.ownerId !== to.ownerId) seller.flow.exports[i] += amount
     if (q.order.next > 1) buyer.flow.alternate[i] += amount
     dispatch(i, q, supply, order, amount, arrive, terms)
