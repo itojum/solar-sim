@@ -1,6 +1,6 @@
 // 画面を使わずに長期の歴史を計算し、統計をJSON Linesで標準出力に書く。
 // 期間ごとの世界を saves/ に残し、アプリの保存画面か --from で開けるようにする。
-// 使い方と出力の読み方は docs/verification.md を参照。
+// 使い方と出力の読み方は docs/testing/verification.md を参照。
 import { readFileSync, writeFileSync } from 'node:fs'
 import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { availableParallelism } from 'node:os'

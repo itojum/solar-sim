@@ -1,6 +1,6 @@
 import type { RegionId } from '../data/regions'
 
-// IMF WEO NGDPD 2026, million current USD. See docs/regional-gdp127.md.
+// IMF WEO NGDPD 2026, million current USD. See docs/history/regional-gdp127.md.
 export const regionalGdp = {
   北アメリカ: 38_171_874,
   南アメリカ: 5_319_242,

@@ -1,5 +1,5 @@
 // 計算量を、コードの各部分の実行回数と長さの積で測る。時間と違い、同じ計算なら
-// 毎回同じ値になる。使い方と限界は docs/verification.md を参照。
+// 毎回同じ値になる。使い方と限界は docs/testing/verification.md を参照。
 import { readFileSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import { Session } from 'node:inspector/promises'

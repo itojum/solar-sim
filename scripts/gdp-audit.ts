@@ -1,5 +1,5 @@
 // Inspect completed 12-closing windows without changing the simulation.
-// Run from the repository root as described in docs/gdp-prices.md.
+// Run from the repository root as described in docs/history/gdp-prices.md.
 import { createWorld, step } from '../src/sim'
 import { YEAR } from '../src/sim/core'
 import { worldCpi } from '../src/sim/cpi'

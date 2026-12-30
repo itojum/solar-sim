@@ -1,4 +1,4 @@
-// Run against a standalone build of src/sim/index.ts. See docs/technology-roadmap.md.
+// Run against a standalone build of src/sim/index.ts. See docs/plans/technology-roadmap.md.
 import { pathToFileURL } from "node:url";
 import assert from "node:assert/strict";
 

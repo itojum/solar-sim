@@ -1,6 +1,6 @@
 // Cash held by households, firms, treasuries, banks and funds, reconciled with
 // every receipt that has no payer and every payment that has no recipient.
-// Usage: see docs/money-audit.md
+// Usage: see docs/investigations/money-audit.md
 import { cash } from './cash'
 import { readFileSync } from 'node:fs'
 import { gunzipSync } from 'node:zlib'

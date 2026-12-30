@@ -1,4 +1,4 @@
-// Offline snapshot analysis only. See docs/space-unions.md for the sample.
+// Offline snapshot analysis only. See docs/history/space-unions.md for the sample.
 import { readFileSync } from 'node:fs'
 import { gunzipSync } from 'node:zlib'
 import { relationKey, START_DAY, YEAR } from '../src/sim/core'
