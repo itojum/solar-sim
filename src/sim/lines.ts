@@ -6,7 +6,7 @@ import { priority } from './companyContracts'
 import type { Base, World } from './types'
 import { separation } from './strategy'
 import { resources } from './core'
-import { tariff } from './tariff'
+import { tariffAllowed } from './tariff'
 
 export type SupplyLine = {
   from: string
@@ -145,7 +145,7 @@ export function reviewLines(w: World) {
       l.buyer !== b.ownerId ||
       a.status === 'abandoned' ||
       b.status === 'abandoned' ||
-      !Number.isFinite(tariff(w, a.ownerId, b.ownerId, l.item)) ||
+      !tariffAllowed(w, a.ownerId, b.ownerId, l.item) ||
       l.misses >= 6
     ) {
       delete w.lines[key]

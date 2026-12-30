@@ -38,7 +38,7 @@ import { canLoad, load } from './shipCosts'
 import { surplusRate, shortage, separation } from './strategy'
 import type { Route } from '../orbit'
 
-type Offer = { resource: Resource; score: number; cargo: Goods }
+type Offer = { resource: Resource; score: number; quantity: number }
 
 function openPort(w: World, b: Base) {
   return (
@@ -85,7 +85,8 @@ function offer(
   item?: number,
   prepared?: MarketOffer,
 ): Offer | undefined {
-  let best: Offer | undefined
+  let best = 0, amount = 0
+  let resource: Resource | undefined
   const local = prepared?.local ?? marketPrices(w, source.bodyId)
   const remote = prepared?.remote ?? marketPrices(w, dest.bodyId)
   if (item !== undefined && !resources[item]) return
@@ -115,10 +116,14 @@ function offer(
       Math.min(deficit, 0.16) * dest.reserves[r],
     )
     const score = quantity * (0.25 + deficit * 2) * (bid - local[r])
-    if (score > (best?.score ?? 0))
-      best = { resource: r, score, cargo: { ...empty(), [r]: quantity } }
+    if (score > best) {
+      best = score
+      amount = quantity
+      resource = r
+    }
   }
-  return best
+  // Only the two shortlisted destinations need physical manifests.
+  if (resource) return { resource, score: best, quantity: amount }
 }
 
 // Only valid during a run of resource renewals: ships may be appended,
@@ -220,12 +225,13 @@ function quote(
   const fraction = towing ? origin.deposit!.grade : 1
   let quantity = Math.min(
     terms?.quantity ?? Infinity,
-    order.cargo[r],
+    order.quantity,
     room,
     fraction * maxQuantity(f, item),
   )
   if (quantity <= 0) return
-  const cargo = { ...empty(), [r]: quantity }
+  const cargo = empty()
+  cargo[r] = quantity
   const manifest = () =>
     cargoSize(towing ? { ...cargo, metal: cargo.metal / fraction } : cargo)
   let plan = roundTrip(w, origin, target, route, manifest())
@@ -277,8 +283,8 @@ function quote(
     target,
     route,
     cost,
-    remaining: order.cargo[r] - quantity,
-    order: { ...order, cargo },
+    remaining: order.quantity - quantity,
+    order: { resource: r, cargo },
     plan,
     value,
     invoice,
@@ -290,7 +296,7 @@ type Leg = {
   target: Base
   route: Route
   cost: Goods
-  order: Offer
+  order: { resource: Resource; cargo: Goods }
   remaining: number
   plan: FreightPlan
   value: number
@@ -401,11 +407,11 @@ function accompany(
     if (!origin.parked || origin.parked.length < 2) return
     const bid = offer(w, origin, target, item)
     if (!bid) return
-    bid.cargo[r] = Math.min(
+    bid.quantity = Math.min(
       left,
-      exportable(w, origin, target, item, bid.cargo[r]),
+      exportable(w, origin, target, item, bid.quantity),
     )
-    if (!(bid.cargo[r] > 1e-9)) return
+    if (!(bid.quantity > 1e-9)) return
     const leg = quote(w, origin, target, bid, book, route)
     if (
       !leg ||
@@ -447,19 +453,20 @@ function selectExchange(w: World, a: Base, allowSingle: boolean) {
   if (!openPort(w, a)) return
   type Candidate = { b: Base; give: Offer; receive?: Offer; score: number }
   const candidates: Candidate[] = []
-  const available = resources.map((_, i) => supply(w, a, i))
-  if (!available.some(Boolean)) return
+  const available: MarketOffer['available'] = []
+  let hasSupply = false
+  for (let i = 0; i < resources.length; i++) {
+    const lot = supply(w, a, i)
+    if (lot) hasSupply = true
+    available.push(lot)
+  }
+  if (!hasSupply) return
   const local = marketPrices(w, a.bodyId)
   const markets = new Map<string, MarketOffer>()
   const room = handlingRoom(w, a)
   const period = Math.floor(w.day / (a.kind === 'city' ? 60 : 90))
   for (const b of baseIndex(w).all) {
-    if (
-      a.bodyId === b.bodyId ||
-      (allowSingle && !survey(w, a, b, period)) ||
-      b.kind === 'station'
-    )
-      continue
+    if (a.bodyId === b.bodyId || b.kind === 'station') continue
     // Prices are common to the entire body. Keep resource order for
     // ties, but never revisit an unprofitable market for every town.
     let prepared = markets.get(b.bodyId)
@@ -473,7 +480,9 @@ function selectExchange(w: World, a: Base, allowSingle: boolean) {
       prepared = { local, remote, available, items }
       markets.set(b.bodyId, prepared)
     }
-    if (!prepared.items.length) continue
+    // No profitable commodity on this body means there is no pair to
+    // schedule. Do not populate the rotation table for a losing market.
+    if (!prepared.items.length || (allowSingle && !survey(w, a, b, period))) continue
     const destinationRoom = handlingRoom(w, b)
     if (destinationRoom <= 0) continue
     const give = offer(w, a, b, undefined, prepared)

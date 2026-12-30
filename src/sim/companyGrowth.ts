@@ -62,15 +62,13 @@ function sample(w: World, f: Company): MonthlySample {
     Math.max(0, Math.min(1, (f.cash - (f.debt ?? 0)) / f.capital)),
   ]
 }
+const reasons = ['利益率', '賃金支払', '計画達成率', '資金余力'].map((metric) => [
+  metric + 'は同業並み',
+  metric + 'が同業以上',
+  metric + 'が同業未満',
+])
 function peerReason(key: number, largest: number) {
-  return (
-    ['利益率', '賃金支払', '計画達成率', '資金余力'][key] +
-    (largest === 0
-      ? 'は同業並み'
-      : largest > 0
-        ? 'が同業以上'
-        : 'が同業未満')
-  )
+  return reasons[key][largest === 0 ? 0 : largest > 0 ? 1 : 2]
 }
 export function rateCompanies(firms: Company[]) {
   const peers = new Map<string, Company[]>()
@@ -78,10 +76,13 @@ export function rateCompanies(firms: Company[]) {
     f.score = undefined
     f.reason = undefined
     if (f.samples?.length !== 12) continue
-    const group = peers.get(f.specialty) ?? []
-    group.push(f)
-    peers.set(f.specialty, group)
+    const group = peers.get(f.specialty)
+    if (group) group.push(f)
+    else peers.set(f.specialty, [f])
   }
+  // Plain numbers only. Each industry overwrites every row it reads.
+  const rows: number[] = []
+  const means = [0, 0, 0, 0]
   for (const group of peers.values()) {
     if (group.length < 3) continue
     if (engine?.world) {
@@ -94,13 +95,21 @@ export function rateCompanies(firms: Company[]) {
       continue
     }
     // Preserve the chronological sums and peer order, including ties.
-    const rows = new Float64Array(group.length * 4)
-    const means = [0, 0, 0, 0]
+    means.fill(0)
     for (let k = 0; k < group.length; k++) {
       const start = k * 4
-      for (const sample of group[k].samples!)
-        for (let i = 0; i < 4; i++) rows[start + i] += sample[i]
-      for (let i = 0; i < 4; i++) means[i] += rows[start + i] / 12
+      let margin = 0, wages = 0, delivery = 0, cash = 0
+      for (const sample of group[k].samples!) {
+        margin += sample[0]
+        wages += sample[1]
+        delivery += sample[2]
+        cash += sample[3]
+      }
+      rows[start] = margin / 12
+      rows[start + 1] = wages / 12
+      rows[start + 2] = delivery / 12
+      rows[start + 3] = cash / 12
+      for (let i = 0; i < 4; i++) means[i] += rows[start + i]
     }
     for (let i = 0; i < 4; i++) means[i] /= group.length
     for (let k = 0; k < group.length; k++) {
@@ -109,7 +118,7 @@ export function rateCompanies(firms: Company[]) {
         largest = 0,
         sum = 0
       for (let i = 0; i < 4; i++) {
-        const delta = rows[k * 4 + i] / 12 - means[i]
+        const delta = rows[k * 4 + i] - means[i]
         sum += delta
         if (Math.abs(delta) > Math.abs(largest)) {
           largest = delta

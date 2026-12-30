@@ -18,6 +18,22 @@ class Pool {
   ids: string[] = []
   amounts: number[] = []
   count = 0
+  received?: Pool
+  single?: Mix
+
+  // The opening quantities must also be available to later sellers in
+  // this period. Only a store that actually takes delivery needs a copy.
+  destination() {
+    const target = (this.received ??= new Pool())
+    if (target.count === 0) {
+      for (let i = 0; i < this.count; i++) {
+        target.ids[i] = this.ids[i]
+        target.amounts[i] = this.amounts[i]
+      }
+      target.count = this.count
+    }
+    return target
+  }
 
   add(id: string, amount: number) {
     for (let i = 0; i < this.count; i++) {
@@ -47,8 +63,16 @@ class Pool {
 
   blend(mix: Mix | undefined, quantity: number) {
     this.count = 0
+    if (this.received) this.received.count = 0
+    this.single = undefined
     if (!(quantity > 0)) return
-    const sum = this.load(mix).total()
+    this.load(mix)
+    if (this.count === 1 && this.amounts[0] === 1) {
+      this.single = mix
+      this.amounts[0] = quantity
+      return
+    }
+    const sum = this.total()
     if (!(sum > 0)) {
       this.count = 0
       this.add('', quantity)
@@ -56,6 +80,18 @@ class Pool {
     }
     for (let i = 0; i < this.count; i++)
       this.amounts[i] = (quantity * this.amounts[i]) / sum
+  }
+
+  // Only reuse a recorded share if no second producer joined and
+  // rounding still gives it exactly 100%. Departure manifests are copies.
+  closing(previous?: Mix): Mix {
+    const closing = this.received?.count ? this.received : this
+    if (!closing.count) return previous ?? {}
+    if (this.single && closing.count === 1) {
+      const n = closing.amounts[0]
+      if (Math.round((1e4 * n) / n) === 1e4) return this.single
+    }
+    return closing.shares()
   }
 
   shares(): Mix {
@@ -133,11 +169,8 @@ function openingStores(w: World) {
 }
 
 function distributeLots(w: World, stores: Map<string, Store>) {
-  // Freeze only the dispatched quantities. All sales see opening stock,
-  // even when the very same item also arrives earlier in the journal.
-  const arrivals: Pool[] = []
-  const volumes: number[] = []
-  const makers: string[] = []
+  // Append to the receiving store in journal order. All seller lookups
+  // still read opening stock, even after a delivery to the same store.
   const outside = new Pool(),
     resale = new Pool()
   for (const d of w.unposted ?? []) {
@@ -152,15 +185,12 @@ function distributeLots(w: World, stores: Map<string, Store>) {
         : outside.load(d.origins ?? w.bases[d.from]?.plant?.origins?.mix[i])
     const lot = foreign ? source.resoldBy(d.seller, resale) : source
     const sum = lot.total()
-    const count = sum > 0 ? lot.count : 1
-    for (let j = 0; j < count; j++) {
-      arrivals.push(to.opening[i])
-      makers.push(sum > 0 ? lot.ids[j] : '')
-      volumes.push(sum > 0 ? (d.quantity * lot.amounts[j]) / sum : d.quantity)
-    }
+    const target = to.opening[i].destination()
+    if (sum > 0) {
+      for (let j = 0; j < lot.count; j++)
+        target.add(lot.ids[j], (d.quantity * lot.amounts[j]) / sum)
+    } else target.add('', d.quantity)
   }
-  for (let j = 0; j < arrivals.length; j++)
-    arrivals[j].add(makers[j], volumes[j])
 }
 
 // Called once per closing, before the invoices of the period are cleared.
@@ -172,11 +202,9 @@ export function traceOrigins(w: World) {
   distributeLots(w, stores)
   for (const { plant, opening } of stores.values()) {
     const last = plant.origins?.mix
-    const mix: Mix[] = []
-    for (let i = 0; i < products.length; i++) {
-      const pool = opening[i]
-      mix.push(pool.count ? pool.shares() : (last?.[i] ?? {}))
-    }
+    const mix = new Array<Mix>(products.length)
+    for (let i = 0; i < products.length; i++)
+      mix[i] = opening[i].closing(last?.[i])
     const stock = numericRow(plant.stock.length)
     for (let i = 0; i < stock.length; i++) stock[i] = Math.max(0, plant.stock[i])
     plant.origins = { stock, mix }

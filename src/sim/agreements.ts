@@ -3,7 +3,7 @@ import { agreementReview, portOrders } from './linesWasm'
 import { baseIndex } from './baseIndex'
 import { clearRow, numericRow } from './numericRows'
 import type { Base, Ship, World } from './types'
-import { tariff } from './tariff'
+import { tariffAllowed } from './tariff'
 import { cancelDeposit, reserveLot, type PaymentTerms } from './prepayments'
 import { credit, lineDemand, lineKey } from './lines'
 
@@ -313,7 +313,7 @@ export function dueAgreements(w: World) {
       to.ownerId !== a.buyer ||
       from.status === 'abandoned' ||
       to.status === 'abandoned' ||
-      !Number.isFinite(tariff(w, a.seller, a.buyer, a.item))
+      !tariffAllowed(w, a.seller, a.buyer, a.item)
     ) {
       end(w, key, a, '所有国変更・通商停止')
       continue

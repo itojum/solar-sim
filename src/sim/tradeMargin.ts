@@ -33,6 +33,7 @@ export function bookMargins(
   w: World,
   prices: ReturnType<typeof realPrices>,
   deflators = new Map<Base, number>(),
+  postReceipt?: (w: World, d: Deal, from: Base, to: Base) => void,
 ) {
   const chain = chainOf(w)
   // Prices and quality are fixed while this journal is posted. Never
@@ -61,10 +62,14 @@ export function bookMargins(
   const receipts = w.unposted ?? []
   for (let i = 0; i < receipts.length; i++) {
     const d = receipts[i]
+    const from = w.bases[d.from], to = w.bases[d.to]
+    // Receipts and value added use disjoint accounts. Their entries can
+    // share the same lookup, retaining journal order for both totals.
+    postReceipt?.(w, d, from, to)
     const m = tradeMargins(d)
-    post(w.bases[d.from], d.seller, m.seller, m.inputs)
-    post(w.bases[d.to], d.buyer, m.importer, 0)
-    if (d.haulage) post(w.bases[d.to], d.haulage.owner, m.carrier, 0)
+    post(from, d.seller, m.seller, m.inputs)
+    post(to, d.buyer, m.importer, 0)
+    if (d.haulage) post(to, d.haulage.owner, m.carrier, 0)
   }
 }
 

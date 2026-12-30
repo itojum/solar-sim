@@ -148,8 +148,15 @@ it('can export solar panels from a site making glass, without credit for importe
   surveyExports(w)
   expect(p.inquiries?.[i] ?? 0).toBe(0)
   p.made[17] = 1000
+  // Another product's bids and orders must not carry into this one.
+  const withoutGlassOrder = structuredClone(w)
+  withoutGlassOrder.bases[buyer.id].plant!.target[glass] = 0
   surveyExports(w)
+  surveyExports(withoutGlassOrder)
+  const control = withoutGlassOrder.bases[source.id].plant!
   expect(p.inquiries![i]).toBeGreaterThan(0)
+  expect(p.inquiries![i]).toBe(control.inquiries![i])
+  expect(p.netback![i]).toBe(control.netback![i])
 })
 
 it('funds a viable local batch from supplier surplus and records an equal claim', () => {

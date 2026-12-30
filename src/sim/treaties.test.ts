@@ -7,6 +7,7 @@ import { tradeProfiles } from './tradeProfile'
 import {
   regime,
   tariff,
+  tariffAllowed,
   treatyInfo,
   ordinaryTariff,
   withTariffBook,
@@ -80,6 +81,21 @@ it('keeps treaty preferences separate from the shared national duty', () => {
       for (const f of sellers)
         expect(tariff(w, f.id, b.id, 15)).toBe(f === other ? imported : 0)
     })
+})
+
+it('keeps contract eligibility in sync with duties across trade restrictions', () => {
+  const { w, a, b, key, review } = fixture()
+  review(9)
+  for (const trust of [-45, -25, 14, 15, 44, 45, 95]) {
+    w.relations[key] = trust
+    const allowed = Array.from({ length: 40 }, (_, i) =>
+      Number.isFinite(tariff(w, a.id, b.id, i)),
+    )
+    withTariffBook(w, () => {
+      for (let i = 0; i < allowed.length; i++)
+        expect(tariffAllowed(w, a.id, b.id, i)).toBe(allowed[i])
+    })
+  }
 })
 
 it('exempts nonprotected products under an FTA and integrates external duties only after sustained trust and trade', () => {

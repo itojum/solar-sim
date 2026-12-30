@@ -52,9 +52,9 @@ import { reclaimDurables } from './scrap'
 import { payFunds } from './equity'
 import { closeExternal } from './externalCredit'
 import { remit, settleMerchants } from './invoices'
-import { reconcile, type Audit } from './nationalAccounts'
+import { postDomestic, finishReconciliation, type Audit } from './nationalAccounts'
 import { bookMargins } from './tradeMargin'
-import { linkYear, realPrices, recordVolumes } from './chain'
+import { chainOf, linkYear, realPrices } from './chain'
 import { blend, realUnits } from './quality'
 import { localTech } from './localTech'
 import { build, repairSites } from './facilities'
@@ -922,6 +922,16 @@ function postImport(a: Accounts, item: number, value: number, duty: number) {
   a.incoming[item] += value
 }
 
+function addOutput(aggregate: Accounts, a: Accounts) {
+  aggregate.exports += a.exports
+  aggregate.imports += a.imports
+  aggregate.household! += a.household!
+  aggregate.real += a.real
+  aggregate.gross += a.gross
+  aggregate.intermediate += a.intermediate
+  aggregate.gdp += a.gdp
+}
+
 export function closeAccounts(w: World) {
   const servicePrices = (w.serviceBasePrices ??= w.basePrices
     ? standardServicePrices.slice()
@@ -969,6 +979,7 @@ export function closeAccounts(w: World) {
   w.accountsDay = w.day
   w.bodyAccounts = {}
   const prices = realPrices(w)
+  const chain = chainOf(w)
   const live = engine?.world
   const sites: Base[] = []
   // Production and deliveries have finished. Prices and quality remain
@@ -1004,7 +1015,9 @@ export function closeAccounts(w: World) {
     if (live) continue
     const index = consumerIndex(b)
     indices.set(b, index)
-    const serviceUnits = recordVolumes(w, b, index, prices)
+    // Chain volumes, value added and inventory changes share the same
+    // catalogue pass. Trade margins still post after all domestic entries.
+    const serviceUnits = postDomestic(w, b, prices, chain, index)
     const services = (serviceOutput(b) + (b.academy?.spent ?? 0)) * annual
     const rent = housingOutput(b) * annual
     a.gross += services + rent
@@ -1030,21 +1043,16 @@ export function closeAccounts(w: World) {
       a.real += infra.publicUnits * prices.infrastructure * annual
     }
     a.gdp = a.gross - a.intermediate
-    for (const aggregate of [f, body]) {
-      aggregate.exports += a.exports
-      aggregate.imports += a.imports
-      aggregate.household! += a.household
-      aggregate.real += a.real
-      aggregate.gross += a.gross
-      aggregate.intermediate += a.intermediate
-      aggregate.gdp += a.gdp
-    }
+    addOutput(f, a)
+    addOutput(body, a)
   }
-  if (live) volumes(live, w, prices, sites, indices)
-  postReceipts(w, w.bodyAccounts)
-  reconcile(w, prices, indices)
+  if (live) {
+    volumes(live, w, prices, sites, indices)
+    live.postReceipts(w, w.bodyAccounts, w.unposted ?? [])
+  }
+  finishReconciliation(w, prices, indices)
   if (live) postMargins(live, w, prices.trade, indices)
-  else bookMargins(w, prices, indices)
+  else bookMargins(w, prices, indices, postReceipt)
   linkYear(w)
   if (!live) postCpi(w, indices)
   collectTradePeriod(w)
@@ -1054,30 +1062,24 @@ export function closeAccounts(w: World) {
 
 // The mix of trading bodies changes as ports open. Keep these dynamic
 // lookups separate from the production and consumption totals above.
-function postReceipts(w: World, bodies: NonNullable<World['bodyAccounts']>) {
-  const receipts = w.unposted ?? []
-  if (engine?.world) return engine.world.postReceipts(w, bodies, receipts)
-  for (let i = 0; i < receipts.length; i++) {
-    const d = receipts[i]
-    const from = w.bases[d.from],
-      to = w.bases[d.to]
-    const value = d.value * annual
-    if (d.haulage) {
-      const fee = d.haulage.amount * annual
-      w.factions[d.haulage.owner].accounts!.profit += fee
-      to.accounts!.profit += fee
-      bodies[to.bodyId].profit += fee
-    }
-    const profit = d.profit * annual
-    postSale(from.accounts!, d, value, profit)
-    postSale(w.factions[d.seller].accounts!, d, value, profit)
-    postSale(bodies[from.bodyId], d, value, profit)
-    if (d.seller !== d.buyer) {
-      const duty = d.tariff * annual
-      postImport(to.accounts!, d.item, value, duty)
-      postImport(w.factions[d.buyer].accounts!, d.item, value, duty)
-      postImport(bodies[to.bodyId], d.item, value, duty)
-    }
+function postReceipt(w: World, d: Deal, from: Base, to: Base) {
+  const bodies = w.bodyAccounts!
+  const value = d.value * annual
+  if (d.haulage) {
+    const fee = d.haulage.amount * annual
+    w.factions[d.haulage.owner].accounts!.profit += fee
+    to.accounts!.profit += fee
+    bodies[to.bodyId].profit += fee
+  }
+  const profit = d.profit * annual
+  postSale(from.accounts!, d, value, profit)
+  postSale(w.factions[d.seller].accounts!, d, value, profit)
+  postSale(bodies[from.bodyId], d, value, profit)
+  if (d.seller !== d.buyer) {
+    const duty = d.tariff * annual
+    postImport(to.accounts!, d.item, value, duty)
+    postImport(w.factions[d.buyer].accounts!, d.item, value, duty)
+    postImport(bodies[to.bodyId], d.item, value, duty)
   }
 }
 

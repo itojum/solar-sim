@@ -79,53 +79,57 @@ export function realPrices(w: World) {
   }
 }
 
-// Post production at current and linked prices while the quantities are
-// in hand. The caller adds real services after housing to preserve rounding.
-export function recordVolumes(
-  w: World,
+const annual = YEAR / 30
+
+// The industry ledger needs the same adjusted output as the price chain.
+// Post once, returning the gross volume before intermediate consumption.
+export function recordGood(
+  c: Chain,
   b: Base,
-  index = consumerIndex(b),
+  i: number,
+  prices?: ReturnType<typeof realPrices>,
+) {
+  const p = b.plant!
+  const made = p.made[i],
+    used = p.inputs[i]
+  if (made === 0 && used === 0) return 0
+  const output = made * (p.outputGrade?.[i] ?? 1)
+  const input = used * (p.inputGrade?.[i] ?? 1)
+  const value = made * p.price[i]
+  const cost = used * p.price[i]
+  c.volume[i] += output
+  c.value[i] += value
+  c.volume[goods + i] += input
+  c.value[goods + i] += cost
+  const account = b.accounts
+  if (!account || !prices) return 0
+  const real = output * prices.output[i]
+  account.real += (real - input * prices.input[i]) * annual
+  account.gross += value * annual
+  account.intermediate += cost * annual
+  return real
+}
+
+// The caller adds real services after housing to preserve rounding.
+export function recordServices(
+  c: Chain,
+  b: Base,
+  index: number,
   prices?: ReturnType<typeof realPrices>,
 ) {
   const account = b.accounts
-  const annual = YEAR / 30
-  const c = chainOf(w),
-    p = b.plant!
-  const add = (i: number, volume: number, value: number) => {
-    c.volume[i] += volume
-    c.value[i] += value
-  }
-  for (let i = 0; i < goods; i++) {
-    const made = p.made[i],
-      used = p.inputs[i]
-    if (made === 0 && used === 0) continue
-    const output = made * (p.outputGrade?.[i] ?? 1)
-    const input = used * (p.inputGrade?.[i] ?? 1)
-    const value = made * p.price[i]
-    const cost = used * p.price[i]
-    add(i, output, value)
-    add(goods + i, input, cost)
-    if (account && prices) {
-      account.real +=
-        (output * prices.output[i] - input * prices.input[i]) * annual
-      account.gross += value * annual
-      account.intermediate += cost * annual
-    }
-  }
   let volume = 0
   if (b.serviceMarket)
     for (let i = 0; i < services.length; i++) {
       const m = b.serviceMarket[services[i]]
       const served = (m.served - m.remoteIn + m.remoteOut) * (m.quality ?? 1)
       const buyers = m.clients
-      add(
-        service + i,
-        served + (buyers?.supplied ?? 0) - (buyers?.received ?? 0),
+      c.volume[service + i] += served + (buyers?.supplied ?? 0) - (buyers?.received ?? 0)
+      c.value[service + i] +=
         (m.served - m.remoteIn) * m.price +
-          m.remoteIncome +
-          (buyers?.sales ?? 0) -
-          (buyers?.bought ?? 0),
-      )
+        m.remoteIncome +
+        (buyers?.sales ?? 0) -
+        (buyers?.bought ?? 0)
       if (account && prices) {
         if (buyers)
           volume += (buyers.supplied - buyers.received) * prices.service[i]
@@ -135,12 +139,31 @@ export function recordVolumes(
       }
     }
   // Private slots are intermediate purchases at the same local price.
-  if (b.housing) add(housing, b.housing.units, housingOutput(b))
+  if (b.housing) {
+    c.volume[housing] += b.housing.units
+    c.value[housing] += housingOutput(b)
+  }
   const x = b.infrastructure
-  if (x) add(infrastructure, x.publicUnits, x.publicCost)
+  if (x) {
+    c.volume[infrastructure] += x.publicUnits
+    c.value[infrastructure] += x.publicCost
+  }
   const spent = b.academy?.spent ?? 0
-  add(research, (spent * 100) / (index || 100), spent)
+  c.volume[research] += (spent * 100) / (index || 100)
+  c.value[research] += spent
   return volume + ((prices?.research ?? 1) * spent * 100) / (index || 100)
+}
+
+// Standalone valuation, without a national income or inventory close.
+export function recordVolumes(
+  w: World,
+  b: Base,
+  index = consumerIndex(b),
+  prices?: ReturnType<typeof realPrices>,
+) {
+  const c = chainOf(w)
+  for (let i = 0; i < goods; i++) recordGood(c, b, i, prices)
+  return recordServices(c, b, index, prices)
 }
 
 // After twelve closings, move to the average prices of the year just ended.

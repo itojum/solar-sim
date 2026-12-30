@@ -59,6 +59,25 @@ function setup() {
 const clear = (w: ReturnType<typeof coldWorld>) =>
   groundMarket(w, dueAgreements(w), new Map(), new Map())
 
+it('reports a lone plant’s uncovered inputs even without a new order', () => {
+  const { w, source, local, foreign } = setup()
+  source.blockade = local.blockade = 'closed'
+  const p = foreign.plant!
+  const next = item + 1
+  p.target[next] = 100
+  p.inputs[next] = 27
+  const inbound = new Float64Array(products.length)
+  inbound[next] = 25
+  const remaining = groundMarket(w, [], new Map([[foreign.id, inbound]]), new Map())
+  const flow = w.ground!.flows[foreign.id]
+  // The preceding item has an actual unfilled request. The next item
+  // has a shortfall but no open request to transfer to space carriers.
+  expect(remaining.get(foreign as Port)?.[item]).toBeCloseTo(70)
+  expect(remaining.get(foreign as Port)?.[next]).toBe(0)
+  expect(flow.curtailed[next]).toBeCloseTo(2)
+  expect(flow.ordered[next]).toBeCloseTo(2)
+  expect(flow.unmet[next]).toBeCloseTo(2)
+})
 it('exports for a higher net return even when a domestic plant goes short', () => {
   const { w, source, local, foreign } = setup()
   const copy = structuredClone(w)

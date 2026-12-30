@@ -15,7 +15,7 @@ import { systemScope, operatorPremium, toolsAt } from './workstations'
 import { officeWork } from './businessOffice'
 import { releasePlots } from './subsistence'
 import { operatorShare, desk } from './occupations'
-import { efficiencyGrade, efficiencyLabel } from '../data/efficiency'
+import { efficiencyGrade, efficiencyLabel, maxEfficiency } from '../data/efficiency'
 import { plantLines } from './pitLines'
 import { consumerIndex } from './cpi'
 import { automationRate, productivityPremium } from './automation'
@@ -36,7 +36,7 @@ import type { Base, Business, World } from './types'
 import { enterprises, factoryItems } from './factories'
 import { normal, products } from './products'
 import { incomeRate } from './tax'
-import { isService, serviceWork, prepareServices, supplies } from './services'
+import { isService, serviceWork, prepareServices, supplies, type Service } from './services'
 
 // Share realized surplus with scarce crews. Quote one more shift against
 // existing earnings; the ordinary payroll and arrears checks still apply.
@@ -629,43 +629,80 @@ export function recruit(b: Base, automation: number, companies?: World['companie
   )
 }
 
-// The factory list changes on construction and closure. Reuse membership
-// only while the current names in their original order still match.
+// A workplace can change its equipment and payroll without changing the
+// jobs it advertises. Keep only catalogue facts and the first matching
+// facility slot. The population and demand checks still run every time.
+type Post = {
+  name: string
+  factory: boolean
+  school: boolean
+  service: Service | undefined
+  manual: boolean
+  office: boolean
+  skill: number
+  slot: number | undefined
+}
 type Roster = {
   names: string[]
   factories: string[]
   facilities: string[]
   active: Set<string>
-  posts: { name: string; factory: boolean; slot?: number }[]
+  posts: Post[]
 }
 const rosters = new WeakMap<Base, Roster>()
-function roster(b: Base) {
-  const names = enterprises(b)
-  const previous = rosters.get(b)
+const currentNames: string[] = []
+
+function unchanged(b: Base, previous: Roster, names: string[]) {
+  const factories = b.factories
   if (
-    previous &&
-    previous.names.length === names.length &&
-    previous.factories.length === (b.factories?.length ?? 0) &&
-    previous.facilities.length === b.facilities.length &&
-    names.every((name, i) => name === previous.names[i]) &&
-    !b.factories?.some((name, i) => name !== previous.factories[i]) &&
-    previous.facilities.every((type, i) => b.facilities[i]?.type === type)
+    previous.names.length !== names.length ||
+    previous.factories.length !== (factories?.length ?? 0) ||
+    previous.facilities.length !== b.facilities.length
   )
-    return previous
-  // Only catalogue membership and the first matching slot are stable.
-  // Read staffing, levels, wages and prices afresh on each review.
+    return false
+  for (let i = 0; i < names.length; i++)
+    if (names[i] !== previous.names[i]) return false
+  if (factories)
+    for (let i = 0; i < factories.length; i++)
+      if (factories[i] !== previous.factories[i]) return false
+  for (let i = 0; i < b.facilities.length; i++)
+    if (previous.facilities[i] !== b.facilities[i]?.type) return false
+  return true
+}
+
+function roster(b: Base) {
+  const names = enterprises(b, currentNames)
+  const previous = rosters.get(b)
+  if (previous && unchanged(b, previous, names)) return previous
   const active = new Set(names)
   const factories = b.factories?.slice() ?? []
   const facilities = Array.from(b.facilities, (site) => site?.type)
-  const factory = new Set(factories)
-  const posts = Array.from(active, (name) => {
+  const factoryNames = new Set(factories)
+  const posts = Array.from(active, (name): Post => {
     const slot = facilities.indexOf(name)
-    return { name, factory: factory.has(name), slot: slot < 0 ? undefined : slot }
+    const factory = factoryNames.has(name)
+    const school = academic(name)
+    const service = isService(name) ? name : undefined
+    return {
+      name,
+      factory,
+      school,
+      service,
+      manual: !school && !service && basicItems(name).length > 0,
+      office: desk.has(name),
+      skill: school ? 1.65 : name === '造船所' ? 1.25 : factory ? 1.12 : 1,
+      slot: slot < 0 ? undefined : slot,
+    }
   })
-  const current = { names, factories, facilities, active, posts }
+  const current = { names: names.slice(), factories, facilities, active, posts }
   rosters.set(b, current)
   return current
 }
+
+const methodNames = Array.from({ length: maxEfficiency + 1 }, (_, level) =>
+  efficiencyLabel(level),
+)
+const remoteMethodNames = methodNames.map((label) => '無人・' + label)
 
 // Matching sorts the bids twice. The next review overwrites every field
 // in enterprise order before any worker can see the new offers.
@@ -682,8 +719,7 @@ function prepareOffers(
   manual?: Set<Business>,
 ) {
   const prev = b.labor
-  const method = (automation: number) =>
-    (b.unmanned ? '無人・' : '') + efficiencyLabel(automation)
+  const methods = b.unmanned ? remoteMethodNames : methodNames
   let bids = offerRows.get(b)
   if (!bids) offerRows.set(b, (bids = []))
   let count = 0
@@ -702,7 +738,8 @@ function prepareOffers(
       x.workers = x.jobs = x.openings = x.payroll = x.specialists = 0
     }
   }
-  for (const { name, factory, slot } of posts) {
+  for (const post of posts) {
+    const { name, factory, slot, service, school, skill } = post
     if (!books[name]) invalidateWorkplaces(books)
     const x: Business = (books[name] ??= layOutBusiness({
       state: '稼働',
@@ -713,8 +750,6 @@ function prepareOffers(
       newHire: true,
       reason: '初回決算待ち',
     }))
-    const service = isService(name)
-    const school = academic(name)
     const gear = b.equipment?.[name]
     let level = school
       ? 1
@@ -723,7 +758,7 @@ function prepareOffers(
           ? 2
           : 1
         : (gear?.levels.automation ?? automation)
-    if (!school && !service && basicItems(name).length) {
+    if (post.manual) {
       x.manualShift = manual ? manual.has(x) : manualShift(b, name, x, level)
       if (x.manualShift) level = 1
     }
@@ -731,13 +766,6 @@ function prepareOffers(
     x.reinvested = 0
     const prior = prev ? (x.workers ?? 0) : 0
     const promise = factory && prev ? prospects(b, name, x) : undefined
-    const skill = school
-      ? 1.65
-      : name === '造船所'
-        ? 1.25
-        : factory
-          ? 1.12
-          : 1
     const installed = school
       ? 1
       : service
@@ -752,7 +780,7 @@ function prepareOffers(
     const tools = name === '農場' ? Math.cbrt(output) : output
     const scope =
       service && tools > 1
-        ? Math.min(systemScope(tools), b.serviceMarket?.[name]?.quality ?? 1)
+        ? Math.min(systemScope(tools), b.serviceMarket?.[service]?.quality ?? 1)
         : tools
     x.method =
       name === 'オフィス'
@@ -765,7 +793,7 @@ function prepareOffers(
             ? '対人サービス'
             : x.manualShift
               ? '手動運転'
-              : method(level)
+              : methods[level] ?? (b.unmanned ? '無人・' : '') + efficiencyLabel(level)
     const operator = operatorPremium(b, name, scope, gear?.levels.automation ?? 1)
     const procedure = service ? procedurePay(b, name) : 1
     if (rows) {
@@ -847,12 +875,12 @@ function prepareOffers(
     const speed = target > oldWage ? 0.28 + 0.25 * bidding : 0.21
     x.wage = force ? (x.wage ? x.wage + speed * (target - x.wage) : target) : 0
     if (school && x.state === '休止') x.state = '稼働'
-    const visits = service ? serviceWork(b, name, reference, hours) : undefined
+    const visits = service ? serviceWork(b, service, reference, hours) : undefined
     if (visits && tools > 1) x.wage = Math.min(x.wage, visits.wageBudget)
     const tasks = name === 'オフィス' ? officeWork(b, reference, hours) : visits
     x.openings = planPositions(b, name, x, hours, force, level, school, slot, tasks)
     const plot = b.plots?.[name]
-    const contracted = service && plot?.item === -1
+    const contracted = !!service && plot?.item === -1
     if (!school && prior > 0 && x.openings > 0)
       limitPayrollGrowth(x, prior, oldWage, contracted)
     const quits = serviceDispute(x, prior, plot)
@@ -917,7 +945,7 @@ function prepareOffers(
       reputation: 0,
       share: 0,
     })
-    bid.office = desk.has(name)
+    bid.office = post.office
     bid.shareService = shareService
     bid.shiftWage = shiftWage
     bid.retained = retained

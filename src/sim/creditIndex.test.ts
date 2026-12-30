@@ -1,5 +1,12 @@
 import { expect, it } from 'vitest'
-import { businessDebt, merchantLoan, openBank, withLoanIndex } from './credit'
+import {
+  businessDebt,
+  financePurchase,
+  merchantLoan,
+  openBank,
+  purchaseRoom,
+  withLoanIndex,
+} from './credit'
 import { externalOffer } from './externalCredit'
 import { coldWorld, relationKey } from './index'
 import type { Business } from './types'
@@ -42,4 +49,38 @@ it('rejects a full supplier credit line and sees a partial repayment immediately
   expect(externalOffer(w, from, to, 21, 1e9)).toBeUndefined()
   claim.balance -= 3
   expect(externalOffer(w, from, to, 21, 1e9)).toEqual({ kind: 'credit', limit: 3 })
+})
+
+it('merges import maturities in repayment order and checks bank and arrears on every draw', () => {
+  const w = coldWorld(23)
+  const b = w.bases.b0
+  const f = w.factions[b.ownerId]
+  const bank = (f.bank = openBank())
+  bank.cash = bank.equity = 4000
+  b.office = undefined
+  for (let i = 0; i < 4; i++)
+    bank.book.push({
+      base: 'other', name: '商社', principal: 0, balance: 0,
+      rate: 0.05, missed: 0, age: 0, stake: 0,
+    })
+  withLoanIndex(() => {
+    expect(purchaseRoom(f, b, true)).toBe(1000)
+    expect(financePurchase(f, b, 1, 270)).toBe(true)
+    expect(financePurchase(f, b, 2, 90)).toBe(true)
+    expect(financePurchase(f, b, 3, 180)).toBe(true)
+    expect(financePurchase(f, b, 4, 90)).toBe(true)
+    const loan = merchantLoan(bank, b.id)!
+    expect(loan.imports).toEqual([
+      { due: 90, amount: 6 },
+      { due: 180, amount: 3 },
+      { due: 270, amount: 1 },
+    ])
+    expect(purchaseRoom(f, b, true)).toBe(990)
+    bank.equity = 40
+    expect(financePurchase(f, b, 1, 90)).toBe(false)
+    bank.equity = 4000
+    loan.imports![0].late = true
+    expect(financePurchase(f, b, 1, 90)).toBe(false)
+    expect(loan.balance).toBe(10)
+  })
 })

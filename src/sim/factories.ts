@@ -139,8 +139,8 @@ export function registerFactories(b: Base, f: Faction) {
   // The founding expedition brings its own air supply.
   if (!b.unmanned && !b.factories.includes(oxygen)) b.factories.push(oxygen)
 }
-export function enterprises(b: Base): string[] {
-  const names: string[] = []
+export function enterprises(b: Base, names: string[] = []): string[] {
+  names.length = 0
   for (let i = 0; i < b.facilities.length; i++) {
     const site = b.facilities[i]
     if (i !== 5 && site?.level > 0) names.push(site.type)

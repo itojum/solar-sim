@@ -29,7 +29,8 @@ function plus(a: Vec3, b: Vec3, t: number): Vec3 {
   return [a[0] + t * b[0], a[1] + t * b[1], a[2] + t * b[2]]
 }
 const norm = (x: Vec3) => Math.sqrt(x[0] ** 2 + x[1] ** 2 + x[2] ** 2)
-const delta = (x: Vec3, y: Vec3) => norm(plus(x, y, -1))
+const delta = (x: Vec3, y: Vec3) =>
+  Math.sqrt((x[0] - y[0]) ** 2 + (x[1] - y[1]) ** 2 + (x[2] - y[2]) ** 2)
 // Cubic Hermite reference for radius, unwrapped longitude and height.
 // Guidance is feed-forward: only the integrated state can certify rendezvous.
 function polar(p: Vec3, v: Vec3) {
@@ -271,7 +272,28 @@ export function liveCruise(
   }
 }
 
-const references = new Memo<Route | null>(128)
+// The solver's result is private. A quote and its subsequent validation
+// can share the same integration without trusting a ship's mutable knots.
+const references = new Memo<Route | null>(192)
+function reference(
+  from: string,
+  to: string,
+  depart: number,
+  days: number,
+  level: number,
+  zig: boolean,
+) {
+  const key = [zig, from, to, depart, days, level].join('/')
+  const saved = references.get(key)
+  if (saved !== undefined) return saved
+  return references.set(
+    key,
+    zig
+      ? liveCruise(from, to, depart, level, days)
+      : solveCruise(from, to, depart, days, level),
+  )
+}
+
 export function verifyCruise(r: Route) {
   const c = r.cruise
   if (
@@ -286,18 +308,22 @@ export function verifyCruise(r: Route) {
   // copy, never handed to a ship, so an altered route cannot match itself.
   const days = r.arrive - r.depart
   const zig = c.solver === 'zig' && !!engine?.world
-  if (!Number.isFinite(days) || !Number.isFinite(r.depart) || !Number.isInteger(c.level) || c.level < 2 || c.level > 5) return false
-  const key = [zig, r.from, r.to, r.depart, days, c.level].join('/')
-  let check = references.get(key)
-  if (check === undefined)
-    check = references.set(
-      key,
-      zig ? liveCruise(r.from, r.to, r.depart, c.level, days) : solveCruise(r.from, r.to, r.depart, days, c.level),
-    )
+  if (
+    !Number.isFinite(days) ||
+    !Number.isFinite(r.depart) ||
+    !Number.isInteger(c.level) ||
+    c.level < 2 ||
+    c.level > 5
+  )
+    return false
+  const check = reference(r.from, r.to, r.depart, days, c.level, zig)
   // TS can also load a Zig flight. Cross-runtime trig and log are not
   // bit-identical. Keep exact scalar checks within each original solver.
-  const matches = (a: number, b: number) => a === b ||
-    (c.solver === 'zig' && !zig && Math.abs(a-b) <= 1e-9 * Math.max(1, Math.abs(a)))
+  const matches = (a: number, b: number) =>
+    a === b ||
+    (c.solver === 'zig' &&
+      !zig &&
+      Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(a)))
   if (
     !check ||
     !matches(check.dv, r.dv) ||
@@ -350,7 +376,6 @@ function screen(
   return { depart, days, dv }
 }
 const cache = new Memo<Proposal[]>(512)
-const solutions = new Memo<Route | null>(64)
 function proposals(
   from: string,
   to: string,
@@ -390,7 +415,7 @@ export function freightRoute(
   maxDv: number,
   lift = 0,
   nav = 1,
-) {
+): Route | null {
   const a = orbitalRadius(from),
     b = orbitalRadius(to)
   if (level < 2 || isLocal(from, to) || !(a > 0 && b > 0)) return fast
@@ -427,18 +452,23 @@ export function freightRoute(
     }
   }
   if (!best) return fast
-  const key = [from, to, best.depart, best.days, level].join('/')
-  let route = solutions.get(key)
-  if (route === undefined)
-    route = solutions.set(
-      key,
-      solveCruise(from, to, best.depart, best.days, level),
-    )
+  const route = reference(from, to, best.depart, best.days, level, false)
   if (
     !route ||
     route.dv > maxDv ||
     cost(route.dv, route.arrive, kit) + 0.06 >= budget
   )
     return fast
-  return { ...route }
+  const flight = route.cruise!
+  const samples = flight.samples.map(({ t, p, v }): Knot => ({
+    t,
+    p: [...p],
+    v: [...v],
+  }))
+  return {
+    ...route,
+    r1: [...route.r1],
+    v1: [...route.v1],
+    cruise: { ...flight, samples },
+  }
 }

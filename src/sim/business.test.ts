@@ -123,3 +123,27 @@ it('observes the break-even price and feedstock before a suspended factory resum
   reviewFactories(w, b, f)
   expect(b.businesses![name].state).toBe('減産')
 })
+
+it('settles a deferred group with the current factories and current sales', () => {
+  const { w, b, p } = fixture()
+  const review = (world: typeof w) => {
+    const site = world.bases[b.id]
+    const jobs: Array<() => void> = []
+    reviewFactories(world, site, world.factions[site.ownerId], jobs, {})
+    expect(jobs).toHaveLength(1)
+    for (const finish of jobs) finish()
+  }
+  b.factories = [name, '食品工場']
+  p.made[15] = 12
+  p.made[31] = 0
+  review(w)
+  w.day += 30
+  b.factories.reverse()
+  p.made[15] = 0
+  p.made[31] = 8
+  const fresh = structuredClone(w)
+  review(w)
+  review(fresh)
+  expect(b).toEqual(fresh.bases[b.id])
+  expect(w.factions[b.ownerId]).toEqual(fresh.factions[b.ownerId])
+})

@@ -1,6 +1,8 @@
 import { it, expect } from 'vitest'
 import { cruise, thrustLimit } from './drive'
 import {
+  freightRoute,
+  verifyCruise,
   integrate,
   solveCruise,
   velocityTolerance,
@@ -94,4 +96,16 @@ it('shares the same sampled route with map rendering at fractional dates and aft
   expect(
     dist(routePosition(r, mid), routePosition(r, mid + 0.0001)),
   ).toBeLessThan(0.00001)
+})
+
+it('isolates freight quotes from the trajectory used to validate them', () => {
+  const quote = () => freightRoute(null, 'earth', 'mars', 9496.5, 3, 3, 100)!
+  const first = quote()
+  expect(verifyCruise(first)).toBe(true)
+  first.cruise!.samples[1].p[0] += 1
+  expect(verifyCruise(first)).toBe(false)
+  const next = quote()
+  expect(verifyCruise(next)).toBe(true)
+  expect(next.r1).not.toBe(first.r1)
+  expect(next.v1).not.toBe(first.v1)
 })

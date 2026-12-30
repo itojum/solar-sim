@@ -165,6 +165,23 @@ export function layOutBase(x: Base): Base {
   // double fields before copying the actual values so the first fractional
   // update or off-world site does not invalidate optimized Base readers.
   // All placeholders are overwritten before the record escapes.
+  // Creating all 133 fields in one literal causes V8 (Node 24) to
+  // allocate separate shapes for the first sites. Insert the colony
+  // lifecycle as a group, preserving the save's property order.
+  const lifecycle = {
+    status: x.status,
+    stability: x.stability,
+    settledAt: x.settledAt,
+    criticalMonths: x.criticalMonths,
+    abandonedAt: x.abandonedAt,
+    evacuationBoardings: x.evacuationBoardings,
+    salvageable: x.salvageable,
+    estate: x.estate,
+    lastAbandonment: x.lastAbandonment,
+    secureMonths: x.secureMonths,
+    visitors: x.visitors,
+    tradeAfter: x.tradeAfter,
+  }
   const full: Full<Base> = {
     orbitalLink: x.orbitalLink,
     operationBatch: x.operationBatch,
@@ -254,18 +271,7 @@ export function layOutBase(x: Base): Base {
     fundDividends: x.fundDividends,
     suspended: x.suspended,
     construction: x.construction,
-    status: x.status,
-    stability: x.stability,
-    settledAt: x.settledAt,
-    criticalMonths: x.criticalMonths,
-    abandonedAt: x.abandonedAt,
-    evacuationBoardings: x.evacuationBoardings,
-    salvageable: x.salvageable,
-    estate: x.estate,
-    lastAbandonment: x.lastAbandonment,
-    secureMonths: x.secureMonths,
-    visitors: x.visitors,
-    tradeAfter: x.tradeAfter,
+    ...lifecycle,
     unmanned: x.unmanned,
     weather: x.weather,
     damage: NaN,

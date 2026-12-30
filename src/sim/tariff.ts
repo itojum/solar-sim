@@ -93,28 +93,53 @@ export function withTariffBook(w: World, run: () => void) {
   }
 }
 
+function schedule(
+  w: World, importers: Map<string, Importer>, seller: string, buyer: string,
+) {
+  let book = importers.get(buyer)
+  if (!book) {
+    book = { sellers: new Map(), ordinary: [] }
+    importers.set(buyer, book)
+  }
+  let row = book.sellers.get(seller)
+  if (!row) {
+    const key = relationKey(seller, buyer)
+    const status = regime(w, seller, buyer, key)
+    // Non-preferential imports face the same national duty. Check
+    // bilateral restrictions before reading even a populated rate.
+    row = {
+      key,
+      status,
+      trust: w.relations[key] ?? 0,
+      rates: status === '通常通商' ? book.ordinary : [],
+    }
+    book.sellers.set(seller, row)
+  }
+  return row
+}
+
+// Agreements and scheduled routes need only the legal status of the
+// goods. Duty adjustments, concessions and safeguards cannot ban a sale.
+function restriction(status: string, trust: number, item: number) {
+  if (status === '国内' || status === '宗主国・属国' || status === '関税同盟')
+    return 0
+  if (status === '全面禁輸') return Infinity
+  if (trust < 45 && (item >= 37 || item === 13)) return Infinity
+  if (trust < 15 && isStrategic(item)) return Infinity
+  if (status === '経済制裁') return 0.65
+}
+
+export function tariffAllowed(w: World, seller: string, buyer: string, item: number) {
+  if (seller === buyer) return true
+  if (auction?.world !== w) return Number.isFinite(tariff(w, seller, buyer, item))
+  const row = schedule(w, auction.importers, seller, buyer)
+  return restriction(row.status, row.trust, item) !== Infinity
+}
+
 export function tariff(w: World, seller: string, buyer: string, item: number) {
   if (seller === buyer) return 0
   if (auction?.world === w) {
-    let book = auction.importers.get(buyer)
-    if (!book) {
-      book = { sellers: new Map(), ordinary: [] }
-      auction.importers.set(buyer, book)
-    }
-    let row = book.sellers.get(seller)
-    if (!row) {
-      const key = relationKey(seller, buyer)
-      const status = regime(w, seller, buyer, key)
-      // Non-preferential imports face the same national duty. Check
-      // bilateral restrictions before reading even a populated rate.
-      row = {
-        key,
-        status,
-        trust: w.relations[key] ?? 0,
-        rates: status === '通常通商' ? book.ordinary : [],
-      }
-      book.sellers.set(seller, row)
-    }
+    const row = schedule(w, auction.importers, seller, buyer)
     return itemRate(w, buyer, item, row.key, row.status, row.trust, row.rates)
   }
   const key = relationKey(seller, buyer)
@@ -130,12 +155,8 @@ function itemRate(
   trust = w.relations[key] ?? 0,
   rates?: number[],
 ) {
-  if (status === '国内' || status === '宗主国・属国' || status === '関税同盟')
-    return 0
-  if (status === '全面禁輸') return Infinity
-  if (trust < 45 && (item >= 37 || item === 13)) return Infinity
-  if (trust < 15 && isStrategic(item)) return Infinity
-  if (status === '経済制裁') return 0.65
+  const fixed = restriction(status, trust, item)
+  if (fixed !== undefined) return fixed
   const cached = rates?.[item]
   if (cached !== undefined) return cached
   const f = w.factions[buyer]

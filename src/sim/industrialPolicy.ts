@@ -9,14 +9,14 @@ import {
 import { invalidateWorkplaces, workplaces } from './workplaces'
 import { openOfficeBook } from './businessOffice'
 import { repayMerchants } from './prepayments'
-import { firmBranches } from './firmBranches'
+import { firmBranches, type Branch } from './firmBranches'
 import { fullOverhead } from './processing'
 import { plantLines } from './pitLines'
 import { advanceCargo, repayCargo } from './credit'
 import { dismiss } from './employment'
 import { installment } from './construction'
 import { record, resources, START_DAY } from './core'
-import { settleBusiness } from './business'
+import { bookBusiness, finishBusiness, settleBusiness } from './business'
 import { installed } from './industry'
 import { updateProductionCost } from './costing'
 import { forfeit, sellOutput } from './sales'
@@ -60,7 +60,7 @@ import {
   siteRestriction,
 } from './products'
 import { materialOrders } from './facilities'
-import type { Base, Faction, FactoryProject, World } from './types'
+import type { Base, Business, Faction, FactoryProject, World } from './types'
 
 export function reviewRecovery(w: World, f: Faction, homes: Base[]) {
   const idle = w.day - (f.lastFreightDay ?? f.founded)
@@ -360,6 +360,98 @@ export function buildFactory(w: World, b: Base, f: Faction) {
   }
 }
 
+type Sales = ReturnType<typeof sellOutput>
+type Review = {
+  name: string
+  business: Business
+  branches: Branch[] | undefined
+  sales: Sales
+  unit: number
+  profit: number
+  opportunity: boolean
+  critical: boolean
+  wanted: boolean
+  active: boolean
+}
+
+// A base reviews its factories back to front. Defer the same sequence
+// as one unit, retaining each sales record until its cargo is repaid.
+// Never share an array between two reviews that are still pending.
+const completed = new WeakMap<Base, Review[]>()
+
+function finishFactory(
+  b: Base,
+  f: Faction,
+  names: string[],
+  k: number,
+  name: string,
+  business: Business,
+  branches: Branch[] | undefined,
+  sales: Sales,
+) {
+  if (branches) {
+    for (const { site, shop } of branches) repayMerchants(site, shop, business)
+  } else repayMerchants(b, business, business)
+  if (sales.receipts)
+    for (const [site, received] of sales.receipts)
+      repayCargo(site, f, name, business, received)
+  if (business.state === '閉鎖') {
+    names.splice(k, 1)
+    forfeit(b, factoryItems(name))
+    business.inventory = 0
+  }
+}
+
+function finishReviews(
+  w: World,
+  b: Base,
+  f: Faction,
+  names: string[],
+  rows: Review[],
+) {
+  for (let k = rows.length - 1; k >= 0; k--) {
+    const r = rows[k]
+    if (r.active)
+      finishBusiness(
+        w,
+        b,
+        r.name,
+        r.business,
+        r.profit,
+        r.unit,
+        r.opportunity,
+        r.critical,
+        r.sales,
+        true,
+        r.wanted,
+      )
+    finishFactory(b, f, names, k, r.name, r.business, r.branches, r.sales)
+  }
+  completed.set(b, rows)
+}
+
+// The resident auction still settles its own jobs in one Wasm batch.
+function scheduleRepayment(
+  pending: Array<() => void>,
+  b: Base,
+  f: Faction,
+  names: string[],
+  k: number,
+  name: string,
+  business: Business,
+  branches: Branch[] | undefined,
+  sales: Sales,
+) {
+  pending.push(() =>
+    finishFactory(b, f, names, k, name, business, branches, sales),
+  )
+}
+
+function allowedSite(branches: Branch[], f: Faction, i: number) {
+  for (const { site } of branches) if (!siteRestriction(site, f, i)) return true
+  return false
+}
+
 // Returns the material bills as they stand after the review, for the closings
 // that follow in the same month. A buyout changes one plant's share of upkeep.
 export function reviewFactories(
@@ -375,19 +467,29 @@ export function reviewFactories(
   const bills = regionalBills ?? materialBills(b)
   const reports = engine?.world && factoryReview(engine.world, b, f, names)
   let resold = false
+  const rows =
+    pending && !engine?.world && names.length
+      ? (completed.get(b) ?? [])
+      : undefined
+  if (rows) {
+    completed.delete(b)
+    rows.length = names.length
+    pending!.push(() => finishReviews(w, b, f, names, rows))
+  }
+  const scaleAtSite = installed(b)
   for (let k = names.length - 1; k >= 0; k--) {
     const name = names[k]
     const branches = firmBranches(b, name)
     const report = reports?.[k]
-    const scale = report
-      ? 0
-      : branches
-        ? branches.reduce((n, branch) => n + installed(branch.site), 0)
-        : installed(b)
+    let scale = scaleAtSite
+    if (branches && !report) {
+      scale = 0
+      for (const branch of branches) scale += installed(branch.site)
+    }
     const shop = b.businesses?.[name]
     const rate = shop?.rate ?? 1
     const items = factoryItems(name)
-    const sales = sellOutput(b, name, items, branches)
+    const sales = sellOutput(b, name, items, branches, rows?.[k]?.sales)
     const lines = report ? 0 : plantLines(b, shop)
     let fixed = 0,
       materials = 0,
@@ -409,18 +511,17 @@ export function reviewFactories(
     } else
       for (const i of items) {
         fixed += fullOverhead(scale, i, lines)
-        if (
-          branches
-            ? !branches.some(({ site }) => !siteRestriction(site, f, i))
-            : siteRestriction(b, f, i)
-        )
+        if (branches ? !allowedSite(branches, f, i) : siteRestriction(b, f, i))
           continue
         const cost = rate ? p.productionCost![i] : updateProductionCost(b, f, i)
         const stock = p.stock[i],
           target = p.target[i]
         let inputs = 0
         const recipe = processRecipe(b, i)
-        for (const [j, n] of recipe) inputs += n * p.price[j]
+        for (let r = 0; r < recipe.length; r++) {
+          const part = recipe[r]
+          inputs += part[1] * p.price[part[0]]
+        }
         if (target > stock && p.price[i] > inputs * 1.05) {
           wanted = true
           materials +=
@@ -482,35 +583,64 @@ export function reviewFactories(
             name,
           )
         : 0)
-    const business = settleBusiness(
-      w,
-      b,
-      name,
-      profit,
-      fixed,
-      opportunity,
-      critical,
-      sales,
-      pending,
-      wanted,
-    )
-    business.cost = sales.revenue - profit
-    const finish = () => {
-      if (branches) {
-        for (const { site, shop } of branches)
-          repayMerchants(site, shop, business)
-      } else repayMerchants(b, business, business)
-      if (sales.receipts)
-        for (const [site, received] of sales.receipts)
-          repayCargo(site, f, name, business, received)
-      if (business.state === '閉鎖') {
-        names.splice(k, 1)
-        forfeit(b, factoryItems(name))
-        business.inventory = 0
+    if (rows) {
+      const unit = Math.max(0.000001, fixed)
+      const business = bookBusiness(b, name, profit, unit, sales)
+      business.cost = sales.revenue - profit
+      const active = business.state !== '閉鎖'
+      const previous = rows[k]
+      if (previous) {
+        previous.name = name
+        previous.business = business
+        previous.branches = branches
+        previous.unit = unit
+        previous.profit = profit
+        previous.opportunity = opportunity
+        previous.critical = critical
+        previous.wanted = wanted
+        previous.active = active
+      } else {
+        rows[k] = {
+          name,
+          business,
+          branches,
+          sales,
+          unit,
+          profit,
+          opportunity,
+          critical,
+          wanted,
+          active,
+        }
       }
+    } else {
+      const business = settleBusiness(
+        w,
+        b,
+        name,
+        profit,
+        fixed,
+        opportunity,
+        critical,
+        sales,
+        pending,
+        wanted,
+      )
+      business.cost = sales.revenue - profit
+      if (pending)
+        scheduleRepayment(
+          pending,
+          b,
+          f,
+          names,
+          k,
+          name,
+          business,
+          branches,
+          sales,
+        )
+      else finishFactory(b, f, names, k, name, business, branches, sales)
     }
-    if (pending) pending.push(finish)
-    else finish()
   }
   if (!pending) {
     reinvest(w, b, f)

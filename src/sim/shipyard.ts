@@ -624,36 +624,36 @@ function suppliersTS(
       b.businesses?.造船所?.state === '閉鎖'
     )
       closed = b
-    if (
-      !(
-        (b.parked?.length ?? 0) > 1 ||
-        (yardPotential(b) > 0 &&
-          b.facilities[5].level > (b.shipOrders?.length ?? 0))
-      ) ||
-      !allowed(w, b, port)
-    )
+    if (!(
+      (b.parked?.length ?? 0) > 1 ||
+      (yardPotential(b) > 0 &&
+        b.facilities[5].level > (b.shipOrders?.length ?? 0))
+    ))
       continue
-    alternatives.push({
-      b,
-      rank:
-        separation(port.bodyId, b.bodyId) +
-        Number(port.ownerId !== b.ownerId) * 2,
-    })
+    const rank =
+      separation(port.bodyId, b.bodyId) + Number(port.ownerId !== b.ownerId) * 2
+    // Stable top three. An equally ranked later site cannot displace a bid.
+    if (alternatives.length === 3 && rank >= alternatives[2].rank) continue
+    if (!allowed(w, b, port)) continue
+    let i = alternatives.length
+    if (i === 3) i--
+    while (i && alternatives[i - 1].rank > rank) {
+      alternatives[i] = alternatives[i - 1]
+      i--
+    }
+    alternatives[i] = { b, rank }
   }
-  alternatives.sort((a, b) => a.rank - b.rank)
-  // Limit Lambert evaluations when many mature colonies request tonnage.
-  const bids = alternatives.slice(0, 3).map(({ b }) => {
-    const h =
-      b.parked && b.parked.length > 1
-        ? b.parked
-            .filter(
-              (old) =>
-                available(b, old) &&
-                engineLimit(old.engine ?? 1) >= minimumDV &&
-                loadRatio(size, old) <= 1 + 1e-10,
-            )
-            .sort((a, b) => (a.usage?.wear ?? 0) - (b.usage?.wear ?? 0))[0]
-        : undefined
+  const bids = alternatives.map(({ b }) => {
+    let h: ParkedHull | undefined
+    if (b.parked && b.parked.length > 1)
+      for (const old of b.parked)
+        if (
+          (!h || (old.usage?.wear ?? 0) < (h.usage?.wear ?? 0)) &&
+          available(b, old) &&
+          engineLimit(old.engine ?? 1) >= minimumDV &&
+          loadRatio(size, old) <= 1 + 1e-10
+        )
+          h = old
     return { b, h }
   })
   return { closed, bids }

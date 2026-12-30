@@ -144,10 +144,16 @@ export function sellOutput(
   name: string,
   items: readonly number[],
   branches = firmBranches(b, name),
+  reuse?: Sales,
 ) {
   // Liquidate physical inventory and cargoes at their dispatch port. Combine
   // the proceeds, never the lots or their origin and loan records.
-  const total = blankSales()
+  const total = reuse ?? blankSales()
+  if (reuse) {
+    total.collected = total.revenue = total.soldCost = 0
+    total.inventory = total.transit = total.stockChange = total.cost = 0
+    total.receipts = undefined
+  }
   if (!branches) localOutput(b, name, items, total)
   else
     for (const { site, shop } of branches)

@@ -1012,7 +1012,13 @@ function allocate(
   }
 }
 
-function prepareLots(w: World, trading: Region[], i: number, demand: number) {
+function prepareLots(
+  w: World,
+  trading: Region[],
+  i: number,
+  demand: number,
+  ordered: Request[],
+) {
   // Keep the price and remaining quantities with each depot while the
   // current product is on the market. No per-product map rebuild.
   for (let r = 0; r < trading.length; r++) {
@@ -1053,6 +1059,7 @@ function prepareLots(w: World, trading: Region[], i: number, demand: number) {
         order.nextLot = undefined
         order.fundsAt = -1
         depot.order = order
+        ordered.push(order)
       }
       if (!demand || !depot.available) continue
       const held = stock(b, i)
@@ -1133,6 +1140,8 @@ export function groundMarket(
   const remaining = new Map<Port, number[]>()
   const wasmGaps = wasm?.world ? new GroundGaps() : undefined
   const requested = new Uint8Array(products.length)
+  const gaps: Region[][] = products.map(() => [])
+  let manualHandling = false
   for (const members of productionAreas(w)) {
     requested.fill(0)
     const region: Region = {
@@ -1174,6 +1183,7 @@ export function groundMarket(
         closed: b.businesses?.商社?.state === '閉鎖',
         eligible: canImport(w, b),
       }
+      if (manualRoom > 0) manualHandling = true
       nodes.set(b.id, depot)
       // Price the entire initial shopping list before allocating credit.
       // If all invoices would exceed cash, apportion it rather than spending
@@ -1181,6 +1191,13 @@ export function groundMarket(
       if (!wasmGaps) {
         const speculative = depot.resale
         for (let i = 0; i < products.length; i++) {
+          // List industrial requirements before shipping, even if an
+          // incoming load already covers the whole initial order. Read
+          // final holdings only after the last sale of this commodity.
+          if (b.plant.inputs[i] > 0) {
+            const users = gaps[i]
+            if (users[users.length - 1] !== region) users.push(region)
+          }
           const trade = speculative?.get(i)
           if (!(b.plant.target[i] > 0 || trade)) continue
           const order =
@@ -1266,12 +1283,17 @@ export function groundMarket(
     : undefined
   const sales = spot ? new GroundSales(w) : undefined
   const bids: Quote[] = []
+  const ordered: Request[] = []
   let contractQuote: Quote | undefined
   // Share the settlement counter and the buffers only within this clearing.
   // The per-item loops keep their cursors local, including on a retry.
   let settlement = 0
   let regularQuote: Quote | undefined
-  function trade(
+  // Most surfaces have no emergency handling. A normal quote can go
+  // straight to settlement without setting up a fallback voyage.
+  const trade = manualHandling || sales ? tryManual : settle
+  const settled = sales ? () => settlement : undefined
+  function tryManual(
     i: number,
     q: Quote,
     supply: Supply,
@@ -1300,8 +1322,8 @@ export function groundMarket(
     q: Quote,
     supply: Supply,
     order: Request,
-    terms: Agreement | undefined,
-    manual: boolean,
+    terms?: Agreement,
+    manual = false,
     contractLimit = terms?.quantity ?? Infinity,
   ) {
     const mass = products[i].mass
@@ -1311,39 +1333,7 @@ export function groundMarket(
       from = seller.b,
       to = buyer.b
     if (terms && !supply.checked) checkSupply(w, supply, i, 'opening')
-    if (sales) {
-      const { result, offer, transfer, funding } = sales.quote(
-        i, q, supply, order, manual, !!terms, contractLimit, settlement,
-      )
-      if (result[0] !== 1) {
-        if (result[1] > 0)
-          buyer.flow.entryMargin = Math.max(buyer.flow.entryMargin ?? 0, result[1])
-        if (result[2] > 0)
-          buyer.flow.reliefMargin = Math.max(buyer.flow.reliefMargin ?? 0, result[2])
-        return
-      }
-      const [, amount, ordinary, bill, arrive] = result
-      if (offer && bill > ordinary) {
-        if (!financeDelivery(w, from, to, bill, ordinary, offer)) return
-      } else if (bill < 0 || (bill > (to.merchants ?? 0) && !fundGroundImport(w, to, bill, arrive, funding))) return
-      sales.commit(supply, transfer)
-      settlement++
-      supply.left = result[5]
-      supply.checked = undefined
-      order.left = result[6]
-      if (Number.isFinite(order.budget)) order.budget = result[7]
-      seller.sent = result[8]
-      if (manual) buyer.manualRoom = result[9]
-      else buyer.received = result[9]
-      if (!terms && i >= 5) {
-        seller.region.inventory -= amount
-        if (days <= 30) buyer.region.inventory += amount
-      }
-      if (from.ownerId !== to.ownerId) seller.flow.exports[i] += amount
-      if (q.order.next > 1) buyer.flow.alternate[i] += amount
-      dispatch(i, q, supply, order, amount, arrive, terms, result, transfer)
-      return true
-    }
+    if (sales) return settleLedger(i, q, supply, order, terms, manual, contractLimit)
     const closed = buyer.closed
     if (!closed && !buyer.eligible) return
     // Linked lots can exhaust a terminal before the next order reaches
@@ -1465,6 +1455,50 @@ export function groundMarket(
     if (from.ownerId !== to.ownerId) seller.flow.exports[i] += amount
     if (q.order.next > 1) buyer.flow.alternate[i] += amount
     dispatch(i, q, supply, order, amount, arrive, terms)
+    return true
+  }
+
+  function settleLedger(
+    i: number,
+    q: Quote,
+    supply: Supply,
+    order: Request,
+    terms: Agreement | undefined,
+    manual: boolean,
+    contractLimit: number,
+  ) {
+    const seller = supply.depot, buyer = order.depot
+    const from = seller.b, to = buyer.b
+    const { result, offer, transfer, funding } = sales!.quote(
+      i, q, supply, order, manual, !!terms, contractLimit, settlement,
+    )
+    if (result[0] !== 1) {
+      if (result[1] > 0)
+        buyer.flow.entryMargin = Math.max(buyer.flow.entryMargin ?? 0, result[1])
+      if (result[2] > 0)
+        buyer.flow.reliefMargin = Math.max(buyer.flow.reliefMargin ?? 0, result[2])
+      return
+    }
+    const [, amount, ordinary, bill, arrive] = result
+    if (offer && bill > ordinary) {
+      if (!financeDelivery(w, from, to, bill, ordinary, offer)) return
+    } else if (bill < 0 || (bill > (to.merchants ?? 0) && !fundGroundImport(w, to, bill, arrive, funding))) return
+    sales!.commit(supply, transfer)
+    settlement++
+    supply.left = result[5]
+    supply.checked = undefined
+    order.left = result[6]
+    if (Number.isFinite(order.budget)) order.budget = result[7]
+    seller.sent = result[8]
+    if (manual) buyer.manualRoom = result[9]
+    else buyer.received = result[9]
+    if (!terms && i >= 5) {
+      seller.region.inventory -= amount
+      if (q.days <= 30) buyer.region.inventory += amount
+    }
+    if (from.ownerId !== to.ownerId) seller.flow.exports[i] += amount
+    if (q.order.next > 1) buyer.flow.alternate[i] += amount
+    dispatch(i, q, supply, order, amount, arrive, terms, result, transfer)
     return true
   }
 
@@ -1726,6 +1760,7 @@ export function groundMarket(
       }
       order.end = count
     }
+    if (!auction && !count) return
     // All pooled lots are positive. Only an intervening flight can
     // invalidate the opening bids before the first settlement.
     const first = auction && !shipping
@@ -1749,7 +1784,7 @@ export function groundMarket(
       for (const order of orders)
         if (order.start < order.end && !canBid(order, i))
           order.end = order.start
-    allocate(w, i, orders, phase, quotes, bids, premium, trade, auction, sales, () => settlement, first, separate && !!shipping)
+    allocate(w, i, orders, phase, quotes, bids, premium, trade, auction, sales, settled, first, separate && !!shipping)
   }
 
   try {
@@ -1758,10 +1793,24 @@ export function groundMarket(
       phase = 'opening'
       // Keep recording industrial gaps even on surfaces without any bids.
       if (lots) lots(i)
-      else for (const { book, demand } of markets) prepareLots(w, book, i, demand[i])
+      else {
+        ordered.length = 0
+        for (const { book, demand } of markets)
+          prepareLots(w, book, i, demand[i], ordered)
+      }
       settlement = 0
       if (due[i].length) fillContracts(i, due[i])
       for (const { book, demand } of markets) if (demand[i]) clearSpot(i, book)
+      if (!wasmGaps) {
+        // Every request belongs to one depot. Pooling retains links to
+        // the actual requests, even when the auction compacts its queue.
+        for (const order of ordered) {
+          order.depot.remaining[i] = order.left
+          order.depot.flow.unmet[i] = order.left
+        }
+        for (const region of gaps[i]) reportGaps(region, i, incoming)
+        continue
+      }
       for (let r = 0; r < regions.length; r++) {
         const region = regions[r]
         for (let k = 0; k < region.sites.length; k++) {
@@ -1770,8 +1819,7 @@ export function groundMarket(
           remaining[i] = order.left
           flow.unmet[i] = order.left
         }
-        if (wasmGaps) wasmGaps.add(region, i, incoming)
-        else reportGaps(region, i, incoming)
+        wasmGaps.add(region, i, incoming)
       }
     }
   } finally {

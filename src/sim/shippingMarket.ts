@@ -20,7 +20,7 @@ type Seller = {
   free?: number
   surveyed: Map<Port, boolean>
 }
-type Buyer = {
+export type SpaceBuyer = {
   to: Port
   row: PortOrders
   manifest?: Float64Array
@@ -113,7 +113,7 @@ export function marketSurvey(
 export function collectSpace(
   w: World,
   ports: Port[],
-  buyers: Buyer[],
+  buyers: SpaceBuyer[],
   offers: Seller[][],
   period: number,
   reviewDay: number,

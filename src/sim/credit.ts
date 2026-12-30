@@ -144,10 +144,10 @@ export function withLoanIndex<T>(run: () => T, w?: World) {
   }
 }
 
-function loanIndex(bank: Bank) {
+function loanIndex(bank: Bank, threshold = 24) {
   const book = bank.book
   // For a handful of contracts, a linear scan beats building a second table.
-  if (!branches || book.length <= 24) return
+  if (!branches || book.length <= threshold) return
   let index = branches.get(bank)
   if (!index) {
     index = { siteRead: 0, merchantRead: 0, cargoRead: 0 }
@@ -172,7 +172,9 @@ function localLoans(bank: Bank, base: string) {
 }
 
 export function merchantLoan(bank: Bank, base: string) {
-  const index = loanIndex(bank)
+  // Clearing consults the same port on each bid, including rejected bids.
+  // Even a small bank benefits from indexing its first merchant line.
+  const index = loanIndex(bank, 3)
   if (!index) {
     for (const l of bank.book)
       if (l.base === base && l.merchant !== undefined) return l
@@ -1515,12 +1517,13 @@ function postPurchase(
     loan.merchant! += amount
   else {
     const draws = (loan.imports ??= [])
-    const draw = draws.find((d) => d.due === importDue)
-    if (draw) draw.amount += amount
-    else {
-      draws.push({ due: importDue, amount })
-      draws.sort((a, b) => a.due - b.due)
-    }
+    // A late space shipment can follow an immediate surface order. Merge
+    // into the first matching maturity and keep the repayment order intact.
+    let i = 0
+    while (i < draws.length && draws[i].due < importDue) i++
+    const due = draws[i]
+    if (due?.due === importDue) due.amount += amount
+    else draws.splice(i, 0, { due: importDue, amount })
   }
   return true
 }
@@ -1890,9 +1893,14 @@ export function advanceCargo(
 ) {
   const bank = f.bank
   if (!bank) return
+  // A fully funded workshop with no running advance needs neither a
+  // draw nor a repayment. Existing lines still revalue collateral even
+  // if the shift can cover payroll and materials from cash.
+  const bill = periods * ((x.payroll ?? 0) + materials) + (x.arrears ?? 0)
+  const old = cargoLoan(bank, b, name)
+  if (!old && x.advanced === undefined && bill <= Math.max(0, x.reserves)) return
   const { limit, available } = collateral(b, name, bank.rate)
   if (!(limit > 0) && !x.advanced) return
-  const old = cargoLoan(bank, b, name)
   let balance = old?.balance ?? 0
   if (old && balance > limit) {
     // Recover excess principal only after current and overdue wages.
@@ -1912,10 +1920,7 @@ export function advanceCargo(
     bank.cash += paid
     bank.loans -= paid
   }
-  const need =
-    periods * ((x.payroll ?? 0) + materials) +
-    (x.arrears ?? 0) -
-    Math.max(0, x.reserves)
+  const need = bill - Math.max(0, x.reserves)
   if (need > 0 && !b.blockade && !old?.missed && x.state !== '閉鎖') {
     let emergency = Infinity
     if (bank.crisis) {

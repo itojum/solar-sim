@@ -102,8 +102,54 @@ export function settleBusiness(
   // Orders are waiting at a price that covers more than the materials.
   wanted = false,
 ): Business {
-  const books = (b.businesses ??= {})
   const unit = Math.max(0.000001, overhead)
+  const x = bookBusiness(b, name, profit, unit, sales)
+  if (x.state === '閉鎖') return x
+  const finish = () =>
+    finishBusiness(
+      w,
+      b,
+      name,
+      x,
+      profit,
+      unit,
+      opportunity,
+      protectedOrder,
+      sales,
+      !!pending,
+      wanted,
+    )
+  if (pending && engine?.world)
+    goodsJobs.set(finish, {
+      b,
+      x,
+      name,
+      collected: sales?.collected,
+      factory: {
+        overhead: unit,
+        opportunity,
+        protectedOrder,
+        wanted,
+        yard: !sales,
+        hearing: () => scheduleHearing(w, b, name),
+        quote: () => investmentQuote(w, b, name, x),
+      },
+    })
+  if (pending) pending.push(finish)
+  else finish()
+  return x
+}
+
+// Factory batches post costs before subsidies, then make decisions in
+// the original order against the newly funded balances.
+export function bookBusiness(
+  b: Base,
+  name: string,
+  profit: number,
+  unit: number,
+  sales?: ReturnType<typeof sellOutput>,
+) {
+  const books = (b.businesses ??= {})
   if (!books[name]) invalidateWorkplaces(books)
   const x: Business = (books[name] ??= layOutBusiness({
     state: '稼働',
@@ -122,101 +168,98 @@ export function settleBusiness(
   x.capacity = unit * 36
   x.profit = profit
   if (sales) recordSales(x, sales)
-  const hearing = () => {
-    let slot = (w.seed ^ Math.floor(w.day)) >>> 0
-    for (const c of b.id + '|' + name)
-      slot = Math.imul(slot ^ c.charCodeAt(0), 16777619) >>> 0
-    const day = w.day + 1 + (slot % 29)
-    const hearings = (w.hearings ??= {})
-    const entries = (hearings[day] ??= [])
-    const sites = firmBranches(b, name)
-    if (sites) {
-      for (const { site } of sites) entries.push({ baseId: site.id, name })
-    } else entries.push({ baseId: b.id, name })
-  }
-  const quote = () => {
-    let plan = 0
-    if (b.plant && x.profit > 0 && !x.subsidy && !x.arrears && !x.wageClaim) {
-      const i = factoryItems(name)[0]
-      if (i >= 5) {
-        plan = investmentPlan(b, x, i)
-        // A mine with actual repeat sales can save against the next export
-        // extension even while the local market is fully supplied.
-        const agreement = b.mineAgreements?.[i]
-        if (
-          agreement &&
-          agreement.seller === b.ownerId &&
-          agreement.expires > w.day &&
-          agreement.last !== undefined &&
-          w.day - agreement.last <= 90 &&
-          b.plant.inquiries?.[i] &&
-          Math.min(agreement.price, b.plant.netback?.[i] ?? 0) >
-            (b.plant.productionCost?.[i] ?? Infinity)
-        )
-          plan = Math.max(plan, Math.min(x.capacity!, x.profit))
-        const price = b.plant.price[26]
-        if (price > 0 && price <= robotWorth(x))
-          plan += Math.min(robotOrder(b, name, x) * price, 0.1 * x.capacity!)
-      }
-    }
-    return plan
-  }
-  const finish = () => {
-    const prior = x.state
-    const plan = quote()
-    if (sales) settleGoods(b, name, x, sales.collected, plan)
-    else settleCash(b, x, 0, plan)
-    x.losses = profit < 0 ? x.losses + 1 : 0
-    if (protectedOrder) {
-      x.rate = Math.min(1, x.rate + 0.35)
-      x.reason = '受注・物流復旧を優先'
-    } else if (prior === '休止') {
-      if (opportunity && (x.losses < 24 || x.reserves > 0)) {
-        x.rate = 0.35
-        x.reason = '需要回復で試験操業'
-      } else if (x.reserves <= 0 && x.losses >= 24) {
-        // An insolvency hearing is a real decision between closings. A
-        // restructuring, new contract or rescue can still prevent closure.
-        if (pending) {
-          hearing()
-          x.reason = '資金枯渇で閉鎖審査中'
-        } else if (!deferred(w, x)) close(w, b, name, x)
-        return
-      }
-    } else if (profit >= 0) {
-      x.rate = Math.min(1, x.rate + 0.15)
-      x.reason = x.rate === 1 ? '採算確保' : '黒字転換で増産'
-    } else if (wanted) {
-      // Buyers are waiting and each unit earns more than its materials cost.
-      // Shorter shifts would only spread the same wages over fewer goods.
-      x.rate = Math.min(1, x.rate + 0.15)
-      x.reason = '受注があり操業を維持'
-    } else if (x.losses >= 3) {
-      x.rate = Math.max(0.2, x.rate - 0.15)
-      if (x.losses >= 9 && x.reserves <= unit * 6) x.rate = 0
-      x.reason = x.rate ? '継続赤字で減産' : '運転資金不足で休止'
-    } else x.reason = '内部留保で操業継続'
-    x.state = x.rate === 0 ? '休止' : x.rate < 1 ? '減産' : '稼働'
-  }
-  if (pending && engine?.world)
-    goodsJobs.set(finish, {
-      b,
-      x,
-      name,
-      collected: sales?.collected,
-      factory: {
-        overhead: unit,
-        opportunity,
-        protectedOrder,
-        wanted,
-        yard: !sales,
-        hearing,
-        quote,
-      },
-    })
-  if (pending) pending.push(finish)
-  else finish()
   return x
+}
+
+function scheduleHearing(w: World, b: Base, name: string) {
+  let slot = (w.seed ^ Math.floor(w.day)) >>> 0
+  for (const c of b.id + '|' + name)
+    slot = Math.imul(slot ^ c.charCodeAt(0), 16777619) >>> 0
+  const day = w.day + 1 + (slot % 29)
+  const hearings = (w.hearings ??= {})
+  const entries = (hearings[day] ??= [])
+  const sites = firmBranches(b, name)
+  if (sites) {
+    for (const { site } of sites) entries.push({ baseId: site.id, name })
+  } else entries.push({ baseId: b.id, name })
+}
+
+function investmentQuote(w: World, b: Base, name: string, x: Business) {
+  let plan = 0
+  if (b.plant && x.profit > 0 && !x.subsidy && !x.arrears && !x.wageClaim) {
+    const i = factoryItems(name)[0]
+    if (i >= 5) {
+      plan = investmentPlan(b, x, i)
+      // A mine with actual repeat sales can save against the next export
+      // extension even while the local market is fully supplied.
+      const agreement = b.mineAgreements?.[i]
+      if (
+        agreement &&
+        agreement.seller === b.ownerId &&
+        agreement.expires > w.day &&
+        agreement.last !== undefined &&
+        w.day - agreement.last <= 90 &&
+        b.plant.inquiries?.[i] &&
+        Math.min(agreement.price, b.plant.netback?.[i] ?? 0) >
+          (b.plant.productionCost?.[i] ?? Infinity)
+      )
+        plan = Math.max(plan, Math.min(x.capacity!, x.profit))
+      const price = b.plant.price[26]
+      if (price > 0 && price <= robotWorth(x))
+        plan += Math.min(robotOrder(b, name, x) * price, 0.1 * x.capacity!)
+    }
+  }
+  return plan
+}
+
+export function finishBusiness(
+  w: World,
+  b: Base,
+  name: string,
+  x: Business,
+  profit: number,
+  unit: number,
+  opportunity: boolean,
+  protectedOrder: boolean,
+  sales: ReturnType<typeof sellOutput> | undefined,
+  delayed: boolean,
+  wanted: boolean,
+) {
+  const prior = x.state
+  const plan = investmentQuote(w, b, name, x)
+  if (sales) settleGoods(b, name, x, sales.collected, plan)
+  else settleCash(b, x, 0, plan)
+  x.losses = profit < 0 ? x.losses + 1 : 0
+  if (protectedOrder) {
+    x.rate = Math.min(1, x.rate + 0.35)
+    x.reason = '受注・物流復旧を優先'
+  } else if (prior === '休止') {
+    if (opportunity && (x.losses < 24 || x.reserves > 0)) {
+      x.rate = 0.35
+      x.reason = '需要回復で試験操業'
+    } else if (x.reserves <= 0 && x.losses >= 24) {
+      // An insolvency hearing is a real decision between closings. A
+      // restructuring, new contract or rescue can still prevent closure.
+      if (delayed) {
+        scheduleHearing(w, b, name)
+        x.reason = '資金枯渇で閉鎖審査中'
+      } else if (!deferred(w, x)) close(w, b, name, x)
+      return
+    }
+  } else if (profit >= 0) {
+    x.rate = Math.min(1, x.rate + 0.15)
+    x.reason = x.rate === 1 ? '採算確保' : '黒字転換で増産'
+  } else if (wanted) {
+    // Buyers are waiting and each unit earns more than its materials cost.
+    // Shorter shifts would only spread the same wages over fewer goods.
+    x.rate = Math.min(1, x.rate + 0.15)
+    x.reason = '受注があり操業を維持'
+  } else if (x.losses >= 3) {
+    x.rate = Math.max(0.2, x.rate - 0.15)
+    if (x.losses >= 9 && x.reserves <= unit * 6) x.rate = 0
+    x.reason = x.rate ? '継続赤字で減産' : '運転資金不足で休止'
+  } else x.reason = '内部留保で操業継続'
+  x.state = x.rate === 0 ? '休止' : x.rate < 1 ? '減産' : '稼働'
 }
 
 // Hand back wages to people who are no longer on the payroll.

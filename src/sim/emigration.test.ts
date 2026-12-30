@@ -12,6 +12,7 @@ import { build, operateFacilities } from './facilities'
 import { supplySite } from './siteFixture'
 import { advanceTravel } from './travel'
 import { checkVoyages } from './voyage'
+import { localLivingScore, livingStandard } from './living'
 import type { Base } from './types'
 
 const line = (seats: number): Line => ({
@@ -374,8 +375,16 @@ it('keeps occupied berths in the reserve when the port cannot form another party
   expect(occupied).toBeGreaterThan(0)
   home.population = 20000
   const x = home.liners!
-  const reserve = (x.seats + occupied) * x.berth / 4
+  const reserve = ((x.seats + occupied) * x.berth) / 4
   x.cash = reserve + 120
   emigrate(w, f, [home])
   expect(x.cash).toBeCloseTo(reserve + 110, 8)
+})
+
+it('uses exactly the single-site living index for each migration candidate', () => {
+  for (const b of Object.values(createWorld(2026).bases)) {
+    expect(localLivingScore(b)).toBe(livingStandard([b])?.score ?? 0)
+    b.population = 0
+    expect(localLivingScore(b)).toBe(livingStandard([b])?.score ?? 0)
+  }
 })

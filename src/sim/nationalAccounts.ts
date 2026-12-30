@@ -13,9 +13,8 @@ import { deductOfficeInputs } from './businessOffice'
 import { services } from './services'
 import { partsAtHand } from './dockParts'
 import { START_DAY, YEAR, resources } from './core'
-import { consumerIndex } from './cpi'
 import { facilityName } from './factories'
-import type { realPrices } from './chain'
+import { recordGood, recordServices, type Chain, type realPrices } from './chain'
 import type { Base, World } from './types'
 const zeros = () => numericRow(12)
 const annual = YEAR / 30
@@ -69,6 +68,7 @@ function postGoods(
   d: Audit,
   v: number[],
   stocks: number[],
+  chain: Chain,
   prices: ReturnType<typeof realPrices>,
   output: number,
 ) {
@@ -88,9 +88,10 @@ function postGoods(
     }
   for (let i = 0; i < 40; i++) {
     const n = p.made[i]
+    const real = recordGood(chain, b, i, prices)
     output += (n - p.inputs[i]) * p.price[i]
     if (n !== 0) {
-      v[industry[i]] += n * (p.outputGrade?.[i] ?? 1) * prices.output[i]
+      v[industry[i]] += real
       const x = books?.[facilityName(b, i)!]
       if (x)
         x.valueAdded! += (n - (i === 3 ? (p.homeFood ?? 0) : 0)) * p.price[i]
@@ -117,116 +118,122 @@ function postGoods(
 
 // Attribute input lots to the facility that used them, at the same valuation
 // as double deflation. No opening weights or sector multipliers.
-export function reconcile(
+export function postDomestic(
+  w: World,
+  b: Base,
+  prices: ReturnType<typeof realPrices>,
+  chain: Chain,
+  index: number,
+) {
+  const p = b.plant!,
+    a = b.accounts!
+  const f = w.factions[b.ownerId].accounts!,
+    body = w.bodyAccounts![b.bodyId]
+  const d = (f.audit ??= ledger())
+  const v = (a.sectors = zeros()),
+    stocks = (p.openingStock ??= p.stock.slice())
+  let service = 0
+  const books = b.businesses
+  for (const { shop: x } of workplaces(books)) {
+    x.valueAdded = 0 - (x.clientCost ?? 0)
+    if (x.state === '閉鎖') continue
+    d.payroll += (x.payroll ?? 0) * annual
+    d.commercial += x.profit * annual
+  }
+  d.cashPay += (b.labor?.payroll ?? 0) * annual
+  const research = b.academy?.spent ?? 0
+  const office = b.businessOffice,
+    infra = b.infrastructure
+  // Accumulate nominal output in the same order as the accounts: fixed
+  // services, catalogue goods, then service receipts.
+  const fixed = housingOutput(b) +
+    research -
+    inputs(b) +
+    (infra?.publicCost ?? 0) +
+    (office?.sales ?? 0) -
+    (office?.purchases ?? 0)
+  let { knowledge, output } = postGoods(b, p, d, v, stocks, chain, prices, fixed)
+  if (b.serviceMarket)
+    for (let i = 0; i < services.length; i++) {
+      const name = services[i],
+        m = b.serviceMarket[name]
+      if (m.clients) {
+        v[group[i]] += m.clients.supplied * prices.service[i]
+        v[3] -= m.clients.received * prices.service[i]
+      }
+      v[group[i]] +=
+        (m.served - m.remoteIn + m.remoteOut) *
+        (m.quality ?? 1) *
+        prices.service[i]
+      const receipts =
+        (m.served - m.remoteIn) * m.price +
+        m.remoteIncome +
+        (m.clients?.sales ?? 0)
+      output += receipts
+      const x = books?.[name]
+      const net = receipts - (x?.clientCost ?? 0)
+      if (group[i] === 6 || group[i] === 8 || group[i] === 9) knowledge += net
+      else service += net
+      if (x) x.valueAdded! += receipts
+    }
+  knowledge += research
+  a.knowledge = knowledge * annual
+  a.services =
+    (service +
+      knowledge +
+      housingOutput(b) +
+      (b.businessOffice?.sales ?? 0) -
+      (books?.オフィス?.clientCost ?? 0)) *
+    annual
+  f.knowledge! += a.knowledge
+  f.services! += a.services
+  body.knowledge! += a.knowledge
+  body.services! += a.services
+  v[8] +=
+    (prices.research * research * 100) /
+    (index || 100)
+  const lab = books?.研究所,
+    uni = books?.大学
+  if (lab) lab.valueAdded! += research - (uni?.revenue ?? 0)
+  if (uni) uni.valueAdded! += uni.revenue ?? 0
+  // Earned operating income is valued at production prices on all completed
+  // lots, even when the firm's cash book still carries them at historical cost.
+  // Unstaffed and common installations are included as well.
+  if (office) {
+    deductOfficeInputs(b)
+    v[5] += office.outputVolume * prices.trade
+    v[3] -= office.inputVolume * prices.trade
+    if (books?.オフィス) books.オフィス.valueAdded! += office.sales
+  }
+  if (infra) v[11] += infra.publicUnits * prices.infrastructure
+  v[5] += (b.housing?.units ?? 0) * prices.housing
+  d.operating += output * annual
+  const country = (f.sectors ??= zeros()),
+    planet = (body.sectors ??= zeros())
+  for (let i = 0; i < 12; i++) {
+    v[i] *= annual
+    country[i] += v[i]
+    planet[i] += v[i]
+  }
+  d.procurement += (p.publicOrders ?? 0) * annual
+  d.investment += (p.privateOrders ?? 0) * annual
+  const c = b.capital
+  if (c) {
+    d.investment += c.pending * annual
+    c.lastInvestment = c.pending
+    c.pending = 0
+    if ((w.day - START_DAY) % 90 === 30)
+      d.wear += ((c.legacyWear ?? 0) + c.depreciation) * annual
+  }
+  return recordServices(chain, b, index, prices)
+}
+
+export function finishReconciliation(
   w: World,
   prices: ReturnType<typeof realPrices>,
-  indices?: Map<Base, number>,
+  indices: Map<Base, number>,
 ) {
   if (engine?.world) return reconcileLedger(engine.world, w, prices, indices, ledger)
-  for (const id in w.bases) {
-    const b = w.bases[id],
-      p = b.plant,
-      a = b.accounts
-    if (!p || !a || b.status === 'abandoned') continue
-    const f = w.factions[b.ownerId].accounts!,
-      body = w.bodyAccounts![b.bodyId]
-    const d = (f.audit ??= ledger())
-    const v = (a.sectors = zeros()),
-      stocks = (p.openingStock ??= p.stock.slice())
-    let service = 0
-    const books = b.businesses
-    for (const { shop: x } of workplaces(books)) {
-      x.valueAdded = 0 - (x.clientCost ?? 0)
-      if (x.state === '閉鎖') continue
-      d.payroll += (x.payroll ?? 0) * annual
-      d.commercial += x.profit * annual
-    }
-    d.cashPay += (b.labor?.payroll ?? 0) * annual
-    const research = b.academy?.spent ?? 0
-    const office = b.businessOffice,
-      infra = b.infrastructure
-    // Accumulate nominal output in the same order as the accounts: fixed
-    // services, catalogue goods, then service receipts.
-    const fixed = housingOutput(b) +
-      research -
-      inputs(b) +
-      (infra?.publicCost ?? 0) +
-      (office?.sales ?? 0) -
-      (office?.purchases ?? 0)
-    let { knowledge, output } = postGoods(b, p, d, v, stocks, prices, fixed)
-    if (b.serviceMarket)
-      for (let i = 0; i < services.length; i++) {
-        const name = services[i],
-          m = b.serviceMarket[name]
-        if (m.clients) {
-          v[group[i]] += m.clients.supplied * prices.service[i]
-          v[3] -= m.clients.received * prices.service[i]
-        }
-        v[group[i]] +=
-          (m.served - m.remoteIn + m.remoteOut) *
-          (m.quality ?? 1) *
-          prices.service[i]
-        const receipts =
-          (m.served - m.remoteIn) * m.price +
-          m.remoteIncome +
-          (m.clients?.sales ?? 0)
-        output += receipts
-        const x = books?.[name]
-        const net = receipts - (x?.clientCost ?? 0)
-        if (group[i] === 6 || group[i] === 8 || group[i] === 9) knowledge += net
-        else service += net
-        if (x) x.valueAdded! += receipts
-      }
-    knowledge += research
-    a.knowledge = knowledge * annual
-    a.services =
-      (service +
-        knowledge +
-        housingOutput(b) +
-        (b.businessOffice?.sales ?? 0) -
-        (books?.オフィス?.clientCost ?? 0)) *
-      annual
-    for (const aggregate of [f, body]) {
-      aggregate.knowledge! += a.knowledge
-      aggregate.services! += a.services
-    }
-    v[8] +=
-      (prices.research * research * 100) /
-      ((indices?.get(b) ?? consumerIndex(b)) || 100)
-    const lab = books?.研究所,
-      uni = books?.大学
-    if (lab) lab.valueAdded! += research - (uni?.revenue ?? 0)
-    if (uni) uni.valueAdded! += uni.revenue ?? 0
-    // Earned operating income is valued at production prices on all completed
-    // lots, even when the firm's cash book still carries them at historical cost.
-    // Unstaffed and common installations are included as well.
-    if (office) {
-      deductOfficeInputs(b)
-      v[5] += office.outputVolume * prices.trade
-      v[3] -= office.inputVolume * prices.trade
-      if (books?.オフィス) books.オフィス.valueAdded! += office.sales
-    }
-    if (infra) v[11] += infra.publicUnits * prices.infrastructure
-    v[5] += (b.housing?.units ?? 0) * prices.housing
-    d.operating += output * annual
-    const country = (f.sectors ??= zeros()),
-      planet = (body.sectors ??= zeros())
-    for (let i = 0; i < 12; i++) {
-      v[i] *= annual
-      country[i] += v[i]
-      planet[i] += v[i]
-    }
-    d.procurement += (p.publicOrders ?? 0) * annual
-    d.investment += (p.privateOrders ?? 0) * annual
-    const c = b.capital
-    if (c) {
-      d.investment += c.pending * annual
-      c.lastInvestment = c.pending
-      c.pending = 0
-      if ((w.day - START_DAY) % 90 === 30)
-        d.wear += ((c.legacyWear ?? 0) + c.depreciation) * annual
-    }
-  }
   for (const id in w.factions) {
     const d = w.factions[id].accounts?.audit
     if (d) d.surplus = d.operating - d.payroll - d.wear

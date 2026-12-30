@@ -232,6 +232,9 @@ export class PortOrders {
   }
 
   ask(i: number) {
+    // Industrial asking prices depend only on the posted price and the
+    // acquisition cost. Neither requires reconstructing a stock snapshot.
+    if (i >= 5 && !engine?.world) return askPrice(this.port, i)
     const pos = this.current(i)
     const unit = this.port.plant.unitCost?.[i] ?? this.port.plant.price[i]
     // Even equal quantities can have a different cost after a delivery.

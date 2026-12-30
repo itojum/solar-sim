@@ -2,6 +2,29 @@ import { it, expect } from 'vitest'
 import { createWorld, step } from './index'
 import { auditBudgets, industrySnapshot } from './nationalAccounts'
 import { restoreCalibration } from './calibration'
+import { closeAccounts } from './accounts'
+import { chainOf, realPrices, recordVolumes } from './chain'
+import { consumerIndex } from './cpi'
+
+it('posts each good and service exactly once to the chain when closing domestic accounts', () => {
+  const w = createWorld(2026)
+  w.unposted = []
+  w.chain = undefined
+  const ref = structuredClone(w)
+  const prices = realPrices(ref)
+  for (const b of Object.values(ref.bases)) {
+    if (!b.plant || b.status === 'abandoned') continue
+    const home = b.meter?.homeFood
+    if (home) {
+      b.plant.made[3] += home
+      b.plant.used[3] += home
+    }
+    recordVolumes(ref, b, consumerIndex(b), prices)
+  }
+  closeAccounts(w)
+  expect(chainOf(w).volume).toEqual(chainOf(ref).volume)
+  expect(chainOf(w).value).toEqual(chainOf(ref).value)
+})
 
 it.each([2026, 77])(
   'uses facility volumes and reconciles accruals separately from expenditure %i',

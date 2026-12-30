@@ -378,7 +378,11 @@ const regionalGaps = [
   [9, 14, 21, 28],
   [11, 13, 23, 39],
   [10, 12, 22, 25],
-]
+].map((items) => {
+  const unavailable = new Uint8Array(products.length)
+  for (const item of items) unavailable[item] = 1
+  return unavailable
+})
 
 // These are minimum viable line sizes in the same units as installed().
 // Large factories need skilled operators even with advanced automation.
@@ -469,6 +473,7 @@ export function siteRestriction(
   f: Faction,
   i: number,
   levels?: Faction['tech'],
+  region?: number,
 ): string | undefined {
   if (b.status === 'abandoned') return '放棄された拠点'
   if (b.ring && (i === 0 || i === 1 || (i >= 6 && i <= 14)))
@@ -486,7 +491,7 @@ export function siteRestriction(
   if (b.kind === 'city' && b.bodyId === 'earth') {
     if (
       b.cityFocus !== products[i].name &&
-      regionalGaps[regionOf(b.id) % 5].includes(i)
+      regionalGaps[(region ?? regionOf(b.id)) % 5][i]
     )
       return i < firstFactory
         ? '域内に採算の取れる鉱床なし'
@@ -753,16 +758,27 @@ export function regionalCapacity(d: District, f: Faction) {
     const b = sites[j]
     const lines = operatingUnits(b, f) * (1 - b.damage)
     const region = regionOf(b.id)
+    const tech = localTech(b, f)
     for (const name of b.factories ?? []) {
+      const gear = b.equipment?.[name]
+      const levels = gear?.levels ?? tech
       for (const i of factoryItems(name)) {
-        if (siteRestriction(b, f, i) || operatingRestriction(b, i, name, rates))
+        // Use the same equipment and staff snapshot for both restrictions
+        // and the capacity estimate. Forecast refreshes it for the market.
+        const line = active[i]
+        line.shop = b.businesses?.[name]
+        line.gear = gear
+        if (
+          siteRestriction(b, f, i, levels, region) ||
+          operatingRestriction(b, i, name, rates, line)
+        )
           continue
         const effective = lines * rates[i]
         const n =
           effective *
           advantage(b, f, i, region) *
-          (0.93 + 0.15 * productivity(methodTech(b, name, f), i)) *
-          (1 + 0.25 * (b.equipment?.[name]?.cluster ?? 0))
+          (0.93 + 0.15 * productivity(levels, i)) *
+          (1 + 0.25 * (gear?.cluster ?? 0))
         if (!(n > 0)) continue
         output[j][i] = n
         capacity[i] += n
@@ -771,7 +787,7 @@ export function regionalCapacity(d: District, f: Faction) {
         installed[i] += lines
         if (n > largest[i]) {
           largest[i] = n
-          if (b.equipment?.[name]) market.equipment![name] = b.equipment[name]
+          if (gear) market.equipment![name] = gear
           else delete market.equipment![name]
           if (i === material) market.buildMethod = b.buildMethod
         }
@@ -888,6 +904,7 @@ function chooseBoard(
 function forecast(
   b: Base,
   f: Faction,
+  region: number,
   lines: number,
   init: boolean,
   district?: District,
@@ -925,7 +942,7 @@ function forecast(
     } else
       enabled[i] =
         installedLines[i] &&
-        !siteRestriction(b, f, i, line.gear?.levels ?? localTech(b, f)) &&
+        !siteRestriction(b, f, i, line.gear?.levels ?? localTech(b, f), region) &&
         !operatingRestriction(b, i, name, rates, line)
           ? 1
           : 0
@@ -1187,7 +1204,7 @@ export function manufacture(
   if (!init && b.cycles) retailOrders[5] = recoverOxygen(b, retailOrders[5])
   const priorGlass = !!p.glassBoards
   const batch = !init && engine ? prepareMarket(b) : undefined
-  forecast(b, f, lines, init, district, reconstruction, batch?.desk, equipmentLimit)
+  forecast(b, f, region, lines, init, district, reconstruction, batch?.desk, equipmentLimit)
   const estimates = (p.forecast ??= numericRow(products.length))
   const plans = (p.plan ??= numericRow(products.length))
   if (batch && engine) {

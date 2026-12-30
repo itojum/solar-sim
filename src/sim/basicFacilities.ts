@@ -68,6 +68,8 @@ export function reviewBasics(
     (paid * (b.maintenancePaid ?? 1) +
       (b.repairs?.used ?? 0) * p.price[material]) /
     Math.max(1e-6, maintenanceUnits(b))
+  // Post individual sales before reusing the totals for the next facility.
+  let sales: ReturnType<typeof sellOutput> | undefined
   for (let j = 0; j < b.facilities.length; j++) {
     const site = b.facilities[j]
     if (j === 5 || !site) continue // Dry docks have their own order ledger.
@@ -82,7 +84,7 @@ export function reviewBasics(
     const inputs = basicItems(name)
     const infrastructure = inputs.length === 0
     const allocated = perUnit * equipmentUpkeep(b, j)
-    const sales = sellOutput(b, name, inputs)
+    sales = sellOutput(b, name, inputs, undefined, sales)
     const revenue = sales.revenue
     const cost =
       sales.cost +

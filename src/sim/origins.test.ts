@@ -172,3 +172,29 @@ it('combines lots from different intermediaries at the last border', () => {
   })
   expect(shipment[a.ownerId]).toBe(0.2)
 })
+
+it('discards the receiving copy on the next closing without changing saved lots', () => {
+  const { w, a, b, c } = trio()
+  const p = a.plant!
+  p.origins!.stock[item] = p.stock[item] = 10
+  p.origins!.mix[item] = { [a.ownerId]: 1 }
+  b.plant!.made[item] = c.plant!.made[item] = 10
+  sale(w, b.id, a.id, 10)
+  sale(w, c.id, a.id, 20)
+  traceOrigins(w)
+  const first = p.origins!.mix[item]
+  expect(first).toEqual({
+    [a.ownerId]: 0.25,
+    [b.ownerId]: 0.25,
+    [c.ownerId]: 0.5,
+  })
+  w.unposted = []
+  p.made[item] = 10
+  traceOrigins(w)
+  expect(p.origins!.mix[item]).toEqual({
+    [a.ownerId]: 0.625,
+    [b.ownerId]: 0.125,
+    [c.ownerId]: 0.25,
+  })
+  expect(first[a.ownerId]).toBe(0.25)
+})
