@@ -22,6 +22,7 @@ import {
 import { chargeHomes, materialBills } from './invoices'
 import { forwardDividends, payFunds } from './equity'
 import { installed } from './industry'
+import { firstPlant } from './factories'
 import { layOutBusiness } from './shapes'
 import { incomeRate } from './tax'
 import { dome } from './habitat'
@@ -406,6 +407,10 @@ function yardOrders(w: World, market: Base, sites: Base[]) {
   }
 }
 
+// Finish one site's invoice before adding it to the district. Combining
+// partial bills would change rounding on each company's material costs.
+const localCharges = new Float64Array(40)
+const districtCharges = new Float64Array(40)
 export function reviewRegionalFirms(
   w: World,
   market: Base,
@@ -421,16 +426,20 @@ export function reviewRegionalFirms(
   const invoices: Record<string, number>[] | undefined = engine?.world
     ? []
     : undefined
+  const byItem = invoices ? undefined : districtCharges.fill(0)
   for (const b of sites) {
     openOfficeBook(b)
     b.subsidy = 0
     if (!invoices) market.repairs.used += b.repairs?.used ?? 0
-    const local = materialBills(b)
+    const local = materialBills(b, byItem && localCharges)
     chargeHomes(b, local)
     if (invoices) invoices.push(local)
-    else
+    else if (byItem) {
+      for (let i = firstPlant; i < byItem.length; i++)
+        byItem[i] += localCharges[i]
       for (const name in local)
         if (name !== dome) bills[name] = (bills[name] ?? 0) + local[name]
+    }
   }
   yardOrders(w, market, sites)
   // A local project or a physical replacement may already have consumed
@@ -460,7 +469,7 @@ export function reviewRegionalFirms(
     }
   const deposits = market.households?.groups.map((g) => g.savings)
   const quarterly = (w.day - START_DAY) % 90 === 0
-  reviewFactories(w, market, owner, pending, bills)
+  reviewFactories(w, market, owner, pending, bills, byItem)
   reviewYard(w, market, owner, pending, bills, true)
   reviewBasics(w, market, owner, true, bills)
   pending.push(() => {

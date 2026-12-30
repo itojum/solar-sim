@@ -970,6 +970,43 @@ it('pools regional orders before credit allocation and redistributes uncovered i
   for (const rule of [21, 48, 50]) expect(e.world!.counts[rule]).toBe(1)
 })
 
+it('keeps a dearer fallback when only that invoice can unlock supplier credit', () => {
+  const { w, source, local, foreign } = setup()
+  w.factions[foreign.ownerId].bank = undefined
+  foreign.businesses = undefined
+  merchantFlow(foreign)
+  foreign.office!.last = { ...foreign.office!.current, sales: 100000 }
+  local.businesses = {
+    商社: { state: '稼働', reserves: 100000, payroll: 0 } as Business,
+  }
+  source.plant!.target[item] = 100
+  const seller = local.plant!
+  seller.price[item] = 110
+  seller.stock[item] = seller.target[item] = 100
+  seller.used[item] = seller.inputs[item] = 0
+  const buyer = foreign.plant!
+  // This other order consumes almost all of the opening allocation.
+  // The contract therefore spends more than the first item's share.
+  buyer.target[16] = buyer.used[16] = 100000
+  buyer.price[16] = 100
+  placeOrder(w, source, foreign, item, 20, 75)
+  w.day += 30
+  const gross = 1 + tariff(w, source.ownerId, foreign.ownerId, item)
+  const invoice = (from: typeof source) => {
+    const ask = from.plant!.price[item]
+    const floor = ask + localFreight(from, foreign, item, ask)
+    return 70 * ((floor + buyer.price[item] / gross) / 2) * gross
+  }
+  // The first quote cannot use supplier credit. The next one exceeds
+  // available cash, so its uncovered portion is still eligible.
+  const difference = (invoice(local) - invoice(source)) / 2
+  foreign.merchants = 20 * 75 * gross + invoice(source) + difference
+  clear(w)
+  expect(w.unposted?.map(d => d.from)).toEqual([source.id, local.id])
+  expect(w.ground!.flows[foreign.id].alternate[item]).toBeGreaterThan(0)
+  expect(w.external?.debts[foreign.id]?.[0]?.balance).toBeCloseTo(difference)
+})
+
 it('keeps the negative item budget when a contract spends another product’s cash share', async ({
   onTestFinished,
 }) => {

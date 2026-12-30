@@ -49,7 +49,7 @@ import {
 import { deliver } from './sales'
 import { wearDeposits } from './ore'
 import { reclaimDurables } from './scrap'
-import { payFunds } from './equity'
+import { payFunds, withDividendClearing } from './equity'
 import { closeExternal } from './externalCredit'
 import { remit, settleMerchants } from './invoices'
 import { postDomestic, finishReconciliation, type Audit } from './nationalAccounts'
@@ -577,6 +577,8 @@ function addTotal(row: TradeTotal, value: number, day: number) {
   row.last = day
 }
 type Opening = { prices?: () => Base[] }
+// Factory charges are used during review, never by deferred settlements.
+const factoryCharges = new Float64Array(40)
 export function productionMonth(w: World, cycle = 1, rehearsal = false, opening?: Opening) {
   withLoanIndex(() => produce(w, cycle, rehearsal, opening), w)
   if (w.day === START_DAY + 30 && !rehearsal)
@@ -836,7 +838,9 @@ function produce(w: World, cycle: number, rehearsal: boolean, opening?: Opening)
   function reviewArea(sites: Base[], market: Base, owner: Faction, d?: District) {
     if (d) reviewRegionalFirms(w, market, sites, pending)
     else {
-      const bills = reviewFactories(w, market, owner, pending)
+      const bills = reviewFactories(
+        w, market, owner, pending, undefined, engine?.world ? undefined : factoryCharges,
+      )
       reviewYard(w, market, owner, pending, bills)
       reviewBasics(w, market, owner, true, bills)
     }
@@ -851,35 +855,41 @@ function produce(w: World, cycle: number, rehearsal: boolean, opening?: Opening)
     allocateSubsidies(w, employers)
     for (const b of employers) coverInventoryPayroll(b, w.factions[b.ownerId])
   }
-  if (engine?.world) finishGoods(pending, employers, active.filter(b => !joint.has(b)))
-  else {
-    for (const finish of pending) finish()
-    for (const b of active)
-      if (!joint.has(b)) settleBasics(b, w.factions[b.ownerId], false)
-  }
-  if (engine?.world)
-    networkServices(active, w, reserveMarkets(engine.world, w, active))
-  else {
-    const books: ReturnType<typeof reserveMonthlyClients>[] = []
-    for (const b of active)
-      books.push(reserveMonthlyClients(b, businessDebt(w.factions[b.ownerId].bank, b.id)))
-    networkServices(active, w, () => {
-      for (let index = 0; index < books.length; index++) {
-        const book = books[index]
-        if (book) settleClients(active[index], book, true)
-      }
-    })
-  }
-  if (w.orbitalDepots) closeOrbitOrders(w)
-  const fields = researchLandscape(w.seed, sectors, rehearsal)
-  const live = engine?.world
-  if (live) settlePorts(live, w, active, b => reviewOreLots(w, b), group => settleServices(live, group, fields))
-  else for (const b of active) {
-    reviewServices(b, true, fields)
-    reviewOreLots(w, b)
-    settleMerchants(b, w.factions[b.ownerId], w)
-    payFunds(w, b)
-    remit(w, b)
+  // Processing shares have been issued. The next recovery issue is in
+  // creditMonth, after every port has settled its investors.
+  if (engine?.world) settleProduction()
+  else withDividendClearing(settleProduction)
+  function settleProduction() {
+    if (engine?.world) finishGoods(pending, employers, active.filter(b => !joint.has(b)))
+    else {
+      for (const finish of pending) finish()
+      for (const b of active)
+        if (!joint.has(b)) settleBasics(b, w.factions[b.ownerId], false)
+    }
+    if (engine?.world)
+      networkServices(active, w, reserveMarkets(engine.world, w, active))
+    else {
+      const books: ReturnType<typeof reserveMonthlyClients>[] = []
+      for (const b of active)
+        books.push(reserveMonthlyClients(b, businessDebt(w.factions[b.ownerId].bank, b.id)))
+      networkServices(active, w, () => {
+        for (let index = 0; index < books.length; index++) {
+          const book = books[index]
+          if (book) settleClients(active[index], book, true)
+        }
+      })
+    }
+    if (w.orbitalDepots) closeOrbitOrders(w)
+    const fields = researchLandscape(w.seed, sectors, rehearsal)
+    const live = engine?.world
+    if (live) settlePorts(live, w, active, b => reviewOreLots(w, b), group => settleServices(live, group, fields))
+    else for (const b of active) {
+      reviewServices(b, true, fields)
+      reviewOreLots(w, b)
+      settleMerchants(b, w.factions[b.ownerId], w)
+      payFunds(w, b)
+      remit(w, b)
+    }
   }
   closeExternal(w)
   if (engine?.world) return closeResidents(engine.world, w, active, joint)

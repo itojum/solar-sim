@@ -7,7 +7,8 @@ import { material } from './materialId'
 import { materialBills } from './invoices'
 import { equipKilns } from './migrate'
 import { design } from './industrialPolicy'
-import { kiln } from './factories'
+import { factoryFor, kiln } from './factories'
+import { operatingSites, withWorkplaces } from './workplaces'
 import { createWorld, relationKey, step } from './index'
 import { buildMonth, supplySite } from './siteFixture'
 
@@ -214,4 +215,43 @@ it('apportions upkeep to the current owners even after a longer invoice', () => 
   expect(materialBills(b).製鋼所).toBeGreaterThan(0)
   b.factories.length = 1
   expect(materialBills(b)).toEqual(first)
+})
+
+it('posts the same material bills by product after a change of plant and rate', () => {
+  const b = world().bases.b0
+  const p = b.plant!
+  b.maintenancePaid = 1
+  b.maintenance = { water: 1, energy: 2, fuel: 4, food: 0, metal: 0 }
+  b.repairs = { due: 3, used: 3 }
+  b.factories = ['製鋼所', '食品工場']
+  p.inputLots = [1, 0, 1, 15, 1, 7, 1, 2, 2, 31, 3, 4, 15, 2, 9]
+  const charges = new Float64Array(40).fill(123)
+  function compare() {
+    const expected = materialBills(b)
+    withWorkplaces(() => {
+      operatingSites(b)
+      const other = materialBills(b, charges)
+      for (let i = 5; i < charges.length; i++) {
+        const name = factoryFor(i)!
+        expect(charges[i]).toBe(expected[name] ?? 0)
+        delete expected[name]
+      }
+      expect(other).toEqual(expected)
+    })
+  }
+  compare()
+  expect(charges[15]).toBeGreaterThan(0)
+  b.factories[0] = 'ガラス工場'
+  b.businesses!.ガラス工場 = {
+    reason: '', rate: 1, state: '稼働', profit: 0, reserves: 0, losses: 0,
+  }
+  p.inputLots = [1, 4, 4, 17, 2, 8]
+  compare()
+  expect(charges[15]).toBe(0)
+  const previous = charges[17]
+  b.businesses!.ガラス工場 = {
+    reason: '', rate: 0, state: '休止', profit: 0, reserves: 0, losses: 0,
+  }
+  compare()
+  expect(charges[17]).toBeLessThan(previous)
 })

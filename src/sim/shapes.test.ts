@@ -137,3 +137,18 @@ it('preserves legacy fields when restoring national and local records', () => {
   expect(site.institutions).toHaveProperty('legacy', 4)
   expect(JSON.stringify(copy) === JSON.stringify(w)).toBe(true)
 })
+
+it('restores household and school records without dropping older extension fields', () => {
+  const w = createWorld(3)
+  const b = w.bases.b0
+  Object.assign(b.academy!, { former: 5 })
+  Object.assign(b.households!, { former: 6 })
+  Object.assign(b.households!.groups[0], { former: 7 })
+  const copy = JSON.parse(JSON.stringify(w)) as World
+  layOutWorld(copy)
+  const site = copy.bases.b0
+  expect(site.academy).toHaveProperty('former', 5)
+  expect(site.households).toHaveProperty('former', 6)
+  expect(site.households!.groups[0]).toHaveProperty('former', 7)
+  expect(Object.keys(site.households!)).toEqual(Object.keys(b.households!))
+})

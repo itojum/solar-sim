@@ -463,11 +463,13 @@ export function reviewFactories(
   f: Faction,
   pending?: Array<() => void>,
   regionalBills?: Record<string, number>,
+  byItem?: Float64Array,
 ) {
   const p = b.plant!,
     names = b.factories!
   if (pending && !regionalBills) openOfficeBook(b)
-  const bills = regionalBills ?? materialBills(b)
+  const layout = factoryLayout(b)
+  const bills = regionalBills ?? materialBills(b, byItem, layout)
   const reports = engine?.world && factoryReview(engine.world, b, f, names)
   let resold = false
   const rows =
@@ -483,7 +485,6 @@ export function reviewFactories(
   // live account once and carry it through payroll, sales and settlement.
   const scaleAtSite = installed(b)
   const register = regionalBranches(b)
-  const layout = factoryLayout(b)
   const producers = factorySites(operatingSites(b))
   for (let k = names.length - 1; k >= 0; k--) {
     const name = names[k]
@@ -586,7 +587,7 @@ export function reviewFactories(
       (shop && shop.state !== '閉鎖'
         ? settleInvoices(
             b,
-            bills[name],
+            byItem && item >= firstPlant ? byItem[item] : bills[name],
             booked,
             sales.stockChange,
             shop.payroll ?? 0,
@@ -660,7 +661,7 @@ export function reviewFactories(
   }
   if (regionalBills) return bills
   pending.push(() => reinvest(w, b, f))
-  return resold ? materialBills(b) : bills
+  return resold ? materialBills(b, byItem) : bills
 }
 export function reinvestRegion(w: World, sites: Base[], f: Faction) {
   if ((w.day - START_DAY) % 90 !== 0) return

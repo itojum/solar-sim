@@ -1,9 +1,11 @@
 import { expect, it } from 'vitest'
-import type { Base, Business } from './types'
+import type { Base, Business, World } from './types'
 import {
   invalidateWorkplaces,
   operatingSites,
   withWorkplaces,
+  withWorkplaceDay,
+  workplaces,
 } from './workplaces'
 import { cooperative } from './plots'
 
@@ -47,4 +49,38 @@ it('checks a replacement and a changed order between closings, including nested 
     expect(rows.map((row) => row.name)).toEqual(['b', 'a'])
     expect(rows[1].shop).toBe(books.a)
   })
+})
+
+it('shares only membership between closes and checks again after changes or day jumps', () => {
+  const w = { day: 30 } as World
+  let scans = 0
+  const books = new Proxy({ a: { workers: 1 } as Business }, {
+    ownKeys(target) {
+      scans++
+      return Reflect.ownKeys(target)
+    },
+  })
+  const base = { businesses: books, plots: { a: cooperative(5) } } as unknown as Base
+  function visit(day: number) {
+    w.day = day
+    withWorkplaceDay(w, day % 30, 1, () => {
+      expect(workplaces(books)[0].shop).toBe(books.a)
+      expect(operatingSites(base)[0].plot).toBe(base.plots!.a)
+    })
+  }
+  visit(30)
+  const first = scans
+  base.plots!.a = cooperative(6)
+  books.a.workers = 5
+  visit(31)
+  visit(32)
+  expect(scans).toBe(first)
+  books.a = { workers: 7 } as Business
+  invalidateWorkplaces(books)
+  visit(33)
+  expect(scans).toBeGreaterThan(first)
+  books.a = { workers: 8 } as Business
+  visit(59)
+  books.a = { workers: 9 } as Business
+  visit(60)
 })

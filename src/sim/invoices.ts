@@ -5,7 +5,7 @@ import { orderOfficeWork } from './businessOffice'
 import type { Branch } from './firmBranches'
 import { settleCargo } from './sales'
 import { diggingAt } from './ore'
-import { facilityName } from './factories'
+import { factoryLayout, facilityName, firstPlant } from './factories'
 import { dome } from './habitat'
 import { resources } from './core'
 import { maintenanceUnits } from './facilities'
@@ -18,18 +18,25 @@ import type { Base, Faction, World } from './types'
 // actual upkeep charge evaluates every slot, including idle facilities.
 const units: number[] = []
 const needs = new Float64Array(5)
-let totalUnits = 0
 type Bills = Record<string, number>
+type Invoice = {
+  bills: Bills
+  layout: ReturnType<typeof factoryLayout>
+  byItem?: Float64Array
+  totalUnits: number
+}
 function charge(bills: Bills, name: string, quantity: number, price: number) {
   bills[name] = (bills[name] ?? 0) + quantity * price
 }
 
 // Equipment precedes factories on the invoice even though maintenanceUnits
 // sums them in the opposite order. Keep both addition orders unchanged.
-function splitUpkeep(b: Base, upkeep: number, bills: Bills, price: number) {
+function splitUpkeep(b: Base, upkeep: number, invoice: Invoice, price: number) {
   if (!(upkeep > 0)) return
-  if (!totalUnits) totalUnits = Math.max(1e-9, maintenanceUnits(b, units))
-  const unit = upkeep / totalUnits
+  const { bills, layout, byItem } = invoice
+  if (!invoice.totalUnits)
+    invoice.totalUnits = Math.max(1e-9, maintenanceUnits(b, units, layout))
+  const unit = upkeep / invoice.totalUnits
   let left = upkeep
   const count = b.facilities.length
   for (let j = 0; j < count; j++) {
@@ -39,13 +46,13 @@ function splitUpkeep(b: Base, upkeep: number, bills: Bills, price: number) {
     left -= share
   }
   // A smaller factory list can leave unused weights beyond its end.
-  const factories = b.factories
-  if (factories)
-    for (let j = 0; j < factories.length; j++) {
-      const share = unit * units[count + j]
-      charge(bills, factories[j], share, price)
-      left -= share
-    }
+  for (let j = 0; j < layout.names.length; j++) {
+    const share = unit * units[count + j]
+    const item = layout.items[j]
+    if (byItem && item >= firstPlant) byItem[item] += share * price
+    else charge(bills, layout.names[j], share, price)
+    left -= share
+  }
   // Homes and common areas belong to the residents.
   charge(bills, b.habitat?.type ?? b.facilities[3].type, Math.max(0, left), price)
 }
@@ -57,7 +64,7 @@ function meteredBills(
   b: Base,
   i: number,
   total: number,
-  bills: Bills,
+  invoice: Invoice,
   price: number,
 ) {
   const p = b.plant!,
@@ -66,7 +73,8 @@ function meteredBills(
     total,
     (b.maintenance?.[r] ?? 0) * (b.maintenancePaid ?? 1),
   )
-  splitUpkeep(b, upkeep, bills, price)
+  const bills = invoice.bills
+  splitUpkeep(b, upkeep, invoice, price)
   const c = b.cycles,
     g = b.grid
   const usable = g ? g.solar + g.firm : 0
@@ -100,25 +108,36 @@ function meteredBills(
 }
 
 // Materials drawn by each facility this month, at the price the seller got.
-// Valid until an operating rate, a price or a lot changes.
-export function materialBills(b: Base) {
+// For a closing, post single-product factories straight to their item
+// slots. Utilities, homes and the yard still need distinct names. A caller
+// without a scratch row gets the full independent book in posting order.
+export function materialBills(
+  b: Base,
+  byItem?: Float64Array,
+  layout = factoryLayout(b),
+) {
   const p = b.plant!,
     lots = p.inputLots ?? []
   const bills: Record<string, number> = Object.create(null)
-  totalUnits = 0
+  byItem?.fill(0)
+  const invoice: Invoice = { bills, layout, byItem, totalUnits: 0 }
   for (let k = 0; k < lots.length; k += 3) {
     const out = lots[k],
       item = lots[k + 1]
     const price = p.salePrice?.[item] || p.price[item]
     if (out === 1 && item < 5) {
-      meteredBills(b, item, lots[k + 2], bills, price)
+      meteredBills(b, item, lots[k + 2], invoice, price)
+      continue
+    }
+    if (byItem && out >= firstPlant) {
+      byItem[out] += lots[k + 2] * price
       continue
     }
     const name = facilityName(b, out)
     if (name) charge(bills, name, lots[k + 2], price)
   }
   const price = p.salePrice?.[material] || p.price[material]
-  splitUpkeep(b, b.repairs?.used ?? 0, bills, price)
+  splitUpkeep(b, b.repairs?.used ?? 0, invoice, price)
   return bills
 }
 

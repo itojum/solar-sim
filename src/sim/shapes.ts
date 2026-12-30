@@ -1,3 +1,4 @@
+import { invalidateWorkplaces } from './workplaces'
 import { restoreLoan } from './loanRecord'
 import { layOutShip } from './shipIds'
 import { cooperative, newLot } from './plotRecords'
@@ -646,6 +647,59 @@ export const householdFields = {
   mortgage: undefined,
 } satisfies Partial<import('./households').Households>
 
+// Rebuild the fixed part just like a new settlement. Removing optional
+// fields from decoded JSON first puts these hot records in dictionary
+// mode. Assign the original row last so older extension fields survive.
+function restoreAcademy(x: NonNullable<Base['academy']>) {
+  return Object.assign({
+    force: x.force,
+    skilled: x.skilled,
+    engineers: x.engineers,
+    scientists: x.scientists,
+    seats: x.seats,
+    faculty: x.faculty,
+    researchers: x.researchers,
+    power: x.power,
+    education: x.education,
+    allowance: x.allowance,
+    spent: x.spent,
+    uptime: x.uptime,
+    training: x.training,
+    ...academyFields,
+  }, x)
+}
+
+function restoreHouseholds(x: NonNullable<Base['households']>) {
+  const h: NonNullable<Base['households']> = Object.assign({
+    groups: x.groups,
+    poverty: x.poverty,
+    inequality: x.inequality,
+    duration: x.duration,
+    hardship: x.hardship,
+    basics: x.basics,
+    essentials: x.essentials,
+    extra: x.extra,
+    basicScale: x.basicScale,
+    realized: x.realized,
+    income: x.income,
+    ...householdFields,
+  }, x)
+  h.groups = x.groups.map(g => Object.assign({
+    population: g.population,
+    savings: g.savings,
+    wages: g.wages,
+    support: g.support,
+    dividends: g.dividends,
+    benefits: g.benefits,
+    spent: g.spent,
+    standard: g.standard,
+    essential: g.essential,
+    optional: g.optional,
+    ...groupFields,
+  }, g))
+  return h
+}
+
 function restoreOptional<T extends object>(record: T, fields: Partial<T>) {
   const saved = { ...record }
   const keys = Object.keys(fields) as (keyof T)[]
@@ -689,15 +743,8 @@ export function layOutWorld(w: World) {
         b.plots[name] = plot
       }
     }
-    if (b.academy) {
-      restoreOptional(b.academy, academyFields)
-    }
-    if (b.households) {
-      const h = b.households
-      // Required fields precede the optional fields in each saved row.
-      restoreOptional(h, householdFields)
-      for (const group of h.groups) restoreOptional(group, groupFields)
-    }
+    if (b.academy) b.academy = restoreAcademy(b.academy)
+    if (b.households) b.households = restoreHouseholds(b.households)
     if (b.demography)
       b.demography = Object.assign(layOutDemography(b.demography), b.demography)
     if (b.institutions)
@@ -709,6 +756,7 @@ export function layOutWorld(w: World) {
     if (b.enterpriseStock)
       b.enterpriseStock = Object.assign(restoreStock(b.enterpriseStock), b.enterpriseStock)
     relay<SavedService>(b.serviceMarket, restoreService)
+    if (b.businesses) invalidateWorkplaces(b.businesses)
     for (const name in b.businesses)
       b.businesses[name] = layOutBusiness(b.businesses[name])
     relay(b.equipment, layOutEquipment)

@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest'
 import { close } from './business'
 import { START_DAY } from './core'
-import { forwardDividends, outsideCapital, payFunds, payOwners } from './equity'
+import { forwardDividends, outsideCapital, payFunds, payOwners, withDividendClearing } from './equity'
 import { closeIncomeAccounts } from './incomeAssets'
 import { localCapital } from './recoveryCapital'
 import { withWorkplaces, workplaces, currentShops, invalidateWorkplaces } from './workplaces'
@@ -145,6 +145,56 @@ it('preserves queued city and regional payments through payout, reuse and reload
   expect(loaded.bases.b.businesses!.製材.reserves).toBe(44)
   expect(b.households!.groups[0].savings).toBe(215)
   expect(x.recoveryShares[0].amount).toBe(1)
+})
+
+it('settles batched dividends in the same order as individual receipts', () => {
+  function settle(batch: boolean) {
+    const { w, a, b, x } = setup()
+    const market = site('market', {})
+    x.outside = { f0: 0.7 }
+    x.recoveryShares = [
+      { site: b.id, owner: 0, amount: 0.3 },
+      { site: b.id, owner: '製材', amount: 1.1 },
+      { site: a.id, owner: '機械', amount: 2.2 },
+    ]
+    // An earlier payment survives a save and precedes this closing.
+    payOwners(a, x, 2)
+    const closeBooks = () => {
+      payOwners(a, x, 3)
+      payOwners(market, x, 5)
+      forwardDividends(market, a)
+      payFunds(w, market)
+      payOwners(a, x, 7)
+      if (batch) expect(a.recoveryDividends).toHaveLength(3)
+      // The register at declaration and the recipients at payout matter.
+      x.recoveryShares = undefined
+      b.businesses!.製材.state = '閉鎖'
+      payFunds(w, a)
+      payFunds(w, a)
+    }
+    if (batch) withDividendClearing(closeBooks)
+    else closeBooks()
+    return { w, market }
+  }
+  expect(settle(true)).toEqual(settle(false))
+})
+
+it('restores individual receipts in order when a closing is interrupted', () => {
+  const { w, a, b, x } = setup()
+  const market = site('market', {})
+  x.capacity = 0
+  x.recoveryShares = [{ site: b.id, owner: 0, amount: 1 }]
+  payOwners(market, x, 5)
+  expect(() => withDividendClearing(() => {
+    payOwners(a, x, 3)
+    payOwners(market, x, 7)
+    forwardDividends(market, a)
+    throw new Error('interrupted')
+  })).toThrow('interrupted')
+  expect(a.recoveryDividends?.map(d => d.amount)).toEqual([3, 5, 7])
+  const loaded = JSON.parse(JSON.stringify(w)) as World
+  payFunds(loaded, loaded.bases.a)
+  expect(loaded.bases.b.households!.groups[0].savings).toBe(215)
 })
 
 it('follows principal increases, new household claims and replacement registers', () => {

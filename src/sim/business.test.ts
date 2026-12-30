@@ -150,6 +150,24 @@ it('settles a deferred group with the current factories and current sales', () =
   expect(w.factions[b.ownerId]).toEqual(fresh.factions[b.ownerId])
 })
 
+it('keeps factory settlement independent of the next site’s invoice', () => {
+  const { w, b, p } = fixture()
+  b.factories = [name, '食品工場']
+  p.inputLots = [15, 2, 5, 31, 3, 8, 15, 1, 40]
+  const fresh = structuredClone(w)
+  const close = (world: typeof w, charges?: Float64Array) => {
+    const site = world.bases[b.id]
+    const pending: Array<() => void> = []
+    reviewFactories(world, site, world.factions[site.ownerId], pending, undefined, charges)
+    charges?.fill(1e12)
+    for (const settle of pending) settle()
+  }
+  close(w, new Float64Array(40))
+  close(fresh)
+  expect(b).toEqual(fresh.bases[b.id])
+  expect(w.factions[b.ownerId]).toEqual(fresh.factions[b.ownerId])
+})
+
 it('charges a branch for the current equipment even if registration predates a refit', () => {
   const b = createWorld(2026).bases.b0
   const workplace = operatingSites(b).find((row) => row.name === name)!

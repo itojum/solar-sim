@@ -1,5 +1,5 @@
 import { residentialCoverage } from './housing'
-import { invalidateWorkplaces } from './workplaces'
+import { currentWorkplaces, invalidateWorkplaces } from './workplaces'
 import { surveyBuildings, upkeepFactor } from './vintage'
 import { efficiencyGrade, matchingEfficiency } from '../data/efficiency'
 import { plantLines } from './pitLines'
@@ -18,7 +18,7 @@ import {
 } from './building'
 import { shouldRebuildYard } from './yardBusiness'
 import { developFactories } from './industrialPolicy'
-import { kiln, plantSize } from './factories'
+import { factoryLayout, factorySites, firstPlant, kiln, plantSize } from './factories'
 import { clamp, empty, record, resources } from './core'
 import {
   automatedYard,
@@ -38,7 +38,7 @@ import {
   housingExpansion,
   usableCapacity,
 } from './habitat'
-import type { Base, Faction, Goods, World } from './types'
+import type { Base, Business, Faction, Goods, World } from './types'
 
 type Investment = NonNullable<Base['construction']>
 
@@ -116,19 +116,25 @@ export function rebuildSurplus(
 }
 
 export function factoryUpkeep(b: Base, name: string) {
-  const x = b.businesses?.[name]
-  return (
-    0.15 * plantSize(name) * plantLines(b, x) * (0.3 + 0.7 * (x?.rate ?? 1))
-  )
+  return upkeep(b, plantSize(name), b.businesses?.[name])
+}
+function upkeep(b: Base, size: number, x?: Business) {
+  return 0.15 * size * plantLines(b, x) * (0.3 + 0.7 * (x?.rate ?? 1))
 }
 // The total adds factories first. Invoices apportion equipment first, so
 // store the individual weights in invoice order without reordering the sum.
-export function maintenanceUnits(b: Base, weights?: number[]) {
+export function maintenanceUnits(b: Base, weights?: number[], layout = factoryLayout(b)) {
   const v = b.vintage
   let units = 0.35 * (b.industryProjects ?? 0) * upkeepFactor(v, v?.industry)
   let slot = b.facilities.length
-  for (const name of b.factories ?? []) {
-    const value = factoryUpkeep(b, name)
+  // The repair quote, invoice and upkeep may see different owners and
+  // operating rates. Share only the layout and the validated roster.
+  const rows = currentWorkplaces(b.businesses)
+  const sites = rows && factorySites(rows)
+  for (let j = 0; j < layout.names.length; j++) {
+    const i = layout.items[j]
+    const shop = sites && i >= firstPlant ? sites[i]?.shop : b.businesses?.[layout.names[j]]
+    const value = upkeep(b, layout.sizes[j], shop)
     if (weights) weights[slot++] = value
     units += value
   }

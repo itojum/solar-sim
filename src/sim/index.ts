@@ -2,7 +2,7 @@ import { distributeBalances } from './incomeWasm'
 import { closeInstitutions } from './institutionsWasm'
 import { engine as wasm } from '../wasm/engine'
 import { worldLedgers } from './shapes'
-import { withWorkplaces } from './workplaces'
+import { withWorkplaceDay } from './workplaces'
 import { closeCycles } from './cycle'
 import { orbitalMetrology } from './orbitalIndustry'
 import { planColonies } from './orbitalColony'
@@ -263,11 +263,11 @@ export function step(w: World) {
 }
 
 function runFleet(w: World, slot: number, cycle: number) {
-  withShipIds(w, slot ? finishDay : closingDay, slot, cycle)
+  withShipIds(w, workDay, slot, cycle)
 }
 
-function closingDay(w: World, slot: number, cycle: number) {
-  withWorkplaces(() => finishDay(w, slot, cycle))
+function workDay(w: World, slot: number, cycle: number) {
+  withWorkplaceDay(w, slot, cycle, finishDay)
 }
 
 function closeMonth(w: World, cycle: number) {

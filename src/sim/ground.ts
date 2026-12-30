@@ -245,6 +245,7 @@ export type Request = {
   resale?: ResaleBid
   budget: number
   demand?: number
+  maxUnit?: number
   depot: Depot
   left: number
   quantity: number
@@ -795,6 +796,38 @@ function canBid(head: Request, item: number) {
   return false
 }
 
+// A contract may already have spent this product's entire allowance.
+// Supplemental finance only covers the amount *above* the buyer's live
+// ordinary credit. Even taking the full outstanding quantity at this
+// price cannot trigger it if the ordinary line would cover that invoice.
+// Keep closed offices in the queue for the reopening margin.
+function canSettle(o: Request, item: number, unit: number, turn: number) {
+  const buyer = o.depot
+  if (buyer.closed) return true
+  if (!buyer.eligible) return false
+  if (o.budget > 0) return true
+  if (o.resale) return false
+  const b = buyer.b
+  const cash = b.merchants ?? 0
+  if (cash < 0 || (item !== 3 && !((b.office?.last?.sales ?? 0) > 0)))
+    return false
+  const ceiling = o.left * unit
+  return cash < ceiling && (o.fundsAt !== turn || o.cash < ceiling)
+}
+
+// Stop only when *all* live lots are blocked even at the most expensive
+// price on their ladder. Otherwise another sale may change a shared bank
+// or a merchant's cash before a currently blocked buyer gets its turn.
+function canRetry(orders: Request[], count: number, item: number, turn: number) {
+  for (let j = 0; j < count; j++) {
+    const head = orders[j]
+    if (!(head.quantity > 0) || head.start + head.next >= head.end) continue
+    for (let o: Request | undefined = head; o; o = o.nextLot)
+      if (o.left > 0 && canSettle(o, item, head.maxUnit!, turn)) return true
+  }
+  return false
+}
+
 function checkSupply(
   w: World,
   supply: Supply,
@@ -961,6 +994,7 @@ function allocate(
       active = round.next
       sales!.prepare(item, bids, count, manualReceipt, settled!())
     } else {
+      if (settled && !canRetry(orders, active, item, settled())) return
       for (let j = 0; j < active; j++) {
         const o = orders[j]
         if (!(o.quantity > 0)) continue
@@ -1027,6 +1061,7 @@ function prepareLots(
           depot,
           budget: 0,
           demand: undefined,
+          maxUnit: 0,
           left: 0,
           quantity: 0,
           resale: undefined,
@@ -1304,7 +1339,7 @@ export function groundMarket(
   // Most surfaces have no emergency handling. A normal quote can go
   // straight to settlement without setting up a fallback voyage.
   let trade: typeof tryManual = settle
-  const settled = sales ? () => settlement : undefined
+  const settled = () => settlement
   const credit: ImportCheck = {}
   function tryManual(
     i: number,
@@ -1750,6 +1785,18 @@ export function groundMarket(
     // A clearance may span several origins and destinations. No city
     // inspects the losing countries or rebuilds their price ladders.
     if (!(q.supply.quantity > 0)) return
+    // Every linked lot in a quote shares its region and delivery date.
+    // A manual receipt can retry at a different price, so retain the
+    // full path for those auctions and for the optional Wasm ledger.
+    const ordinary = trade === settle
+    const seller = q.supply.depot, buyer = q.order.depot
+    const foreign = seller.b.ownerId !== buyer.b.ownerId
+    const blocked = ordinary && (
+      (item >= 5 && seller.region.sites.length > 1 &&
+        seller.region !== buyer.region && q.supply.use >= q.net &&
+        seller.region.inventory <= seller.region.need) ||
+      (foreign && w.regionalPolicy?.byOwner[seller.b.ownerId]?.restricted[item])
+    )
     for (
       let order: Request | undefined = q.order;
       order;
@@ -1758,7 +1805,10 @@ export function groundMarket(
       if (!(order.left > 0)) continue
       // All linked offers have the same country and delivery date.
       // Only a completed sale can change eligibility within this bid.
-      let ready = eligible(order, item, q)
+      let ready = ordinary
+        ? !blocked && (order.budget > 0 || order.depot.closed || (foreign && q.days <= 30)) &&
+          canSettle(order, item, q.unit, settlement)
+        : eligible(order, item, q)
       for (let lot: Supply | undefined = q.supply; lot; lot = lot.nextLot) {
         if (
           !(lot.left > 0) ||
@@ -1771,12 +1821,21 @@ export function groundMarket(
         if (lot.checked !== phase) checkSupply(w, lot, item, phase)
         if (!ready) continue
         const before = order.left
-        if (!trade(item, q, lot, order)) continue
+        if (!trade(item, q, lot, order)) {
+          // The first lot may have obtained a fresh bank ceiling. If
+          // it covers the whole remainder, no sibling lot can use aid.
+          if (ordinary && order.budget <= 0 && order.fundsAt === settlement &&
+            order.cash >= order.left * q.unit) ready = false
+          continue
+        }
         const sold = before - order.left
         q.order.quantity -= sold
         q.supply.quantity -= sold
         if (!(order.left > 0)) break
-        if (lot.nextLot) ready = eligible(order, item, q)
+        if (lot.nextLot) ready = ordinary
+          ? (order.budget > 0 || (foreign && q.days <= 30)) &&
+            canSettle(order, item, q.unit, settlement)
+          : eligible(order, item, q)
       }
     }
   }
@@ -1824,6 +1883,7 @@ export function groundMarket(
       const order = orders[j]
       if (separate && !shipping && !canBid(order, i)) continue
       order.start = count
+      order.maxUnit = 0
       for (let k = 0; k < sellers.length; k++) {
         const seller = sellers[k]
         // The delivered lower bound is monotone in the sorted asks.
@@ -1835,7 +1895,10 @@ export function groundMarket(
         )
           continue
         const q = quote(w, seller, order, i, quotes[count])
-        if (q) quotes[count++] = q
+        if (q) {
+          quotes[count++] = q
+          if (q.unit > order.maxUnit) order.maxUnit = q.unit
+        }
       }
       order.end = count
       if (order.start < count) orders[active++] = order
@@ -1880,7 +1943,8 @@ export function groundMarket(
       }
       return
     }
-    allocate(i, orders, quotes, bids, premium, award, auction, sales, settled, first, separate && !!shipping)
+    allocate(i, orders, quotes, bids, premium, award, auction, sales,
+      auction || trade === settle ? settled : undefined, first, separate && !!shipping)
   }
 
   try {
