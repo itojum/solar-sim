@@ -37,7 +37,7 @@ import { reviewOreLots } from './warehouse'
 import { layOutPlant } from './shapes'
 import { baseIndex, productionAreas } from './baseIndex'
 import { reviewNow } from './rotation'
-import { traceOrigins, type Mix } from './origins'
+import { originJournal, traceOrigins, type Mix } from './origins'
 import { receiveResale } from './resale'
 import {
   businessDebt,
@@ -525,33 +525,53 @@ export function bookSale(
     // Retain totals after individual receipts leave the bounded global feed.
     // Use ownership at the time of the sale even after a base changes hands.
     if (w.tradeRecord) {
-      accumulate(w.tradeRecord.imports, to.ownerId, to, value, w.day)
-      accumulate(w.tradeRecord.exports, seller, from, value, w.day)
+      accumulate(importTotals, w.tradeRecord.imports, to.ownerId, to, value, w.day)
+      accumulate(exportTotals, w.tradeRecord.exports, seller, from, value, w.day)
     }
     const recent = (w.deals ??= [])
     recent.push(d)
     if (clearing !== w && recent.length > 80) recent.shift()
   }
 }
+// These counters are cumulative, including after a port changes owner.
+// Keep the three destination rows together. The contract determines the
+// exporting country, which can differ from the current owner of a port.
+type Totals = {
+  book: Record<string, TradeTotal>
+  nation: string
+  body: string
+  site: string
+  countryTotal: TradeTotal
+  bodyTotal: TradeTotal
+  siteTotal: TradeTotal
+}
+const importTotals = new WeakMap<Base, Totals>()
+const exportTotals = new WeakMap<Base, Totals>()
 function accumulate(
+  index: WeakMap<Base, Totals>,
   book: Record<string, TradeTotal>,
   nation: string,
   b: Base,
   value: number,
   day: number,
 ) {
-  addTotal(book, nation, value, day)
-  addTotal(book, b.bodyId, value, day)
-  addTotal(book, b.id, value, day)
+  let row = index.get(b)
+  if (!row || row.book !== book || row.nation !== nation ||
+      row.body !== b.bodyId || row.site !== b.id) {
+    row = {
+      book, nation, body: b.bodyId, site: b.id,
+      countryTotal: (book[nation] ??= { count: 0, amount: 0, last: day }),
+      bodyTotal: (book[b.bodyId] ??= { count: 0, amount: 0, last: day }),
+      siteTotal: (book[b.id] ??= { count: 0, amount: 0, last: day }),
+    }
+    index.set(b, row)
+  }
+  addTotal(row.countryTotal, value, day)
+  addTotal(row.bodyTotal, value, day)
+  addTotal(row.siteTotal, value, day)
 }
 
-function addTotal(
-  book: Record<string, TradeTotal>,
-  key: string,
-  value: number,
-  day: number,
-) {
-  const row = (book[key] ??= { count: 0, amount: 0, last: day })
+function addTotal(row: TradeTotal, value: number, day: number) {
   row.count++
   row.amount += value
   row.last = day
@@ -1060,35 +1080,39 @@ export function closeAccounts(w: World) {
     live.postReceipts(w, w.bodyAccounts, w.unposted ?? [])
   }
   finishReconciliation(w, prices, indices)
+  const origins = live ? undefined : originJournal()
   if (live) postMargins(live, w, prices.trade, indices)
-  else bookMargins(w, prices, indices, postReceipt)
+  else bookMargins(w, prices, indices, postReceipt, origins!.post)
   linkYear(w)
   if (!live) postCpi(w, indices)
   collectTradePeriod(w)
-  traceOrigins(w)
+  if (origins) origins.finish(w)
+  else traceOrigins(w)
   w.unposted = []
 }
 
 // The mix of trading bodies changes as ports open. Keep these dynamic
 // lookups separate from the production and consumption totals above.
-function postReceipt(w: World, d: Deal, from: Base, to: Base) {
-  const bodies = w.bodyAccounts!
+function postReceipt(
+  d: Deal, from: Base, to: Base, seller: Accounts, buyer: Accounts,
+  origin: Accounts, destination: Accounts, carrier?: Accounts,
+) {
   const value = d.value * annual
   if (d.haulage) {
     const fee = d.haulage.amount * annual
-    w.factions[d.haulage.owner].accounts!.profit += fee
+    carrier!.profit += fee
     to.accounts!.profit += fee
-    bodies[to.bodyId].profit += fee
+    destination.profit += fee
   }
   const profit = d.profit * annual
   postSale(from.accounts!, d, value, profit)
-  postSale(w.factions[d.seller].accounts!, d, value, profit)
-  postSale(bodies[from.bodyId], d, value, profit)
+  postSale(seller, d, value, profit)
+  postSale(origin, d, value, profit)
   if (d.seller !== d.buyer) {
     const duty = d.tariff * annual
     postImport(to.accounts!, d.item, value, duty)
-    postImport(w.factions[d.buyer].accounts!, d.item, value, duty)
-    postImport(bodies[to.bodyId], d.item, value, duty)
+    postImport(buyer, d.item, value, duty)
+    postImport(destination, d.item, value, duty)
   }
 }
 

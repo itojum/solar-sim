@@ -10,7 +10,7 @@ import {
 import { engine as wasm } from '../wasm/engine'
 import { farmTrial } from './farmTrial'
 import { shipIds } from './shipIds'
-import { workplaces } from './workplaces'
+import { currentShops, workplaces } from './workplaces'
 import { serviceOperator, operatingGap } from './operatorCredit'
 import { postCash } from './branchCash'
 import { fundWorkplaces, type OperatingShop } from './servicePayWasm'
@@ -394,15 +394,20 @@ function subscribeHouseholds(sponsor: Saver, stake: number) {
   return participants
 }
 
-function payParticipants(w: World, owner: Faction, loan: Loan, amount: number) {
+function payParticipants(
+  sites: Map<string, Base>,
+  owner: Faction,
+  loan: Loan,
+  amount: number,
+) {
   const pay = (id: string | undefined, value: number) => {
-    const source = id && w.bases[id]
+    const source = id && sites.get(id)
     const b =
       source && source.ownerId === owner.id && source.households
         ? source
-        : w.bases[owner.capitalId]
+        : sites.get(owner.capitalId)
     const g = b?.households?.groups[loan.group ?? 1]
-    if (!g || b.ownerId !== owner.id) return 0
+    if (!g || b?.ownerId !== owner.id) return 0
     g.savings += value
     g.capitalIncome = (g.capitalIncome ?? 0) + value
     return value
@@ -423,7 +428,9 @@ function paySubscriptions(
   savers: Record<string, Savers>,
   merged: boolean,
 ) {
-  const holders: Record<string, Holder[]> = {}
+  // Count units as holders register, in the same order as the old
+  // per-bank reduction. Resolve successor accounts before counting.
+  const funds = new Map<string, { holders: Holder[]; total: number }>()
   const aboard: { holder: Holder; purse: number[]; group: number }[] = []
   function register(g: Holder) {
     const units = g.fundUnits
@@ -436,7 +443,14 @@ function paySubscriptions(
         units[next] = (units[next] ?? 0) + units[id]
         delete units[id]
       }
-    for (const id in units) if (units[id]) (holders[id] ??= []).push(g)
+    for (const id in units) {
+      const count = units[id]
+      if (!count) continue
+      let fund = funds.get(id)
+      if (!fund) funds.set(id, (fund = { holders: [], total: 0 }))
+      fund.holders.push(g)
+      fund.total += count
+    }
   }
   for (const b of baseIndex(w).all) {
     if (b.households && b.status !== 'abandoned')
@@ -454,13 +468,19 @@ function paySubscriptions(
       aboard.push({ holder, purse: s.savings, group: i })
     }
   }
-  if (wasm?.world) subscribeFunds(wasm.world, active, savers, holders)
-  else
-    for (const f of active) subscriptions(f, savers[f.id], holders[f.id] ?? [])
+  if (wasm?.world) {
+    const holders: Record<string, Holder[]> = {}
+    for (const [id, fund] of funds) holders[id] = fund.holders
+    subscribeFunds(wasm.world, active, savers, holders)
+  } else
+    for (const f of active) {
+      const fund = funds.get(f.id)
+      subscriptions(f, savers[f.id], fund?.holders ?? [], fund?.total ?? 0)
+    }
   for (const { holder, purse, group } of aboard) purse[group] += holder.savings
 }
 
-function subscriptions(f: Faction, savers: Savers, holders: Holder[]) {
+function subscriptions(f: Faction, savers: Savers, holders: Holder[], shares: number) {
   const bank = f.bank!
   if (!savers.entries.length && !holders.length) return
   const spare = Math.max(0, bank.cash - 0.25 * bank.deposits)
@@ -469,8 +489,6 @@ function subscriptions(f: Faction, savers: Savers, holders: Holder[]) {
     spare - release,
     Math.max(0, bank.equity - Math.max(bank.deposits * 0.25, bank.loans * 0.2)),
   )
-  let shares = 0
-  for (const g of holders) shares += g.fundUnits?.[f.id] ?? 0
   if (shares > 0) {
     bank.cash -= release + dividend
     bank.deposits -= release
@@ -735,6 +753,7 @@ function service(
 ) {
   const bank = f.bank!
   const capital = bank.equity
+  const sites = baseIndex(w).byId
   let count = 0
   bank.loans = 0
   for (const l of bank.book) {
@@ -750,7 +769,7 @@ function service(
       }
       continue
     }
-    const b = w.bases[l.base]
+    const b = sites.get(l.base)
     if (l.merchant !== undefined) {
       if (payments) payments.merchant(l, bank)
       else {
@@ -796,7 +815,8 @@ function service(
       }
       continue
     }
-    const x = b?.businesses?.[l.name]
+    const shops = currentShops(b?.businesses)
+    const x = shops ? shops.get(l.name) : b?.businesses?.[l.name]
     if (l.cargo) {
       if (!collectCargo(b, x, l, bank, plan, payments)) {
         bank.writeOff += l.balance
@@ -817,7 +837,7 @@ function service(
       bank.book[count++] = l
       continue
     }
-    if (!x || b.status === 'abandoned' || x.state === '閉鎖') {
+    if (!b || !x || b.status === 'abandoned' || x.state === '閉鎖') {
       bank.writeOff += l.balance
       continue
     }
@@ -877,7 +897,7 @@ function service(
           l.stake * 0.09,
           Math.max(0, x.profit) * 0.025,
         )
-        const distributed = payParticipants(w, owner, l, amount)
+        const distributed = payParticipants(sites, owner, l, amount)
         x.reserves -= distributed
         owner.bank!.returns += distributed
       }
@@ -1454,13 +1474,35 @@ export function recoveryLoan(
   }
 }
 
+// Scratch for one synchronous, non-reentrant ground settlement. Never
+// retain a credit approval across offers or attach it to a saved order.
+export type ImportCheck = {
+  borrower?: Base
+  bank?: Bank
+  loan?: Loan
+  room?: number
+  cash?: number
+  loans?: number
+}
+
 // One revolving line per port. A voyage falling due cannot call another
 // voyage's principal. Only unpaid amounts after arrival age into default.
-export function purchaseRoom(f: Faction, b: Base, importing = false) {
+export function purchaseRoom(f: Faction, b: Base, importing = false, check?: ImportCheck) {
+  if (check) check.borrower = undefined
   const bank = f.bank
   if (!bank || b.blockade) return 0
   if (wasm?.world) return quote(wasm.world, f, b, importing ? 2 : 1)[0]
-  return purchaseLimit(f, b, bank, merchantLoan(bank, b.id), importing)
+  const loan = merchantLoan(bank, b.id)
+  const room = purchaseLimit(f, b, bank, loan, importing)
+  if (check && importing && room > 0) {
+    check.borrower = b
+    check.bank = bank
+    check.loan = loan
+    check.room = room
+    check.cash = bank.cash
+    check.loans = bank.loans
+  }
+  return room
 }
 
 function purchaseLimit(
@@ -1533,6 +1575,7 @@ export function financePurchase(
   importDue?: number,
   confirm?: () => boolean,
   priorNet = 0,
+  check?: ImportCheck,
 ) {
   if (!(amount > 0)) return true
   const bank = f.bank
@@ -1544,8 +1587,17 @@ export function financePurchase(
     }
     return reservePurchase(wasm.world, f, b, amount, importDue, confirm)
   }
-  const old = merchantLoan(bank, b.id)
-  const room = purchaseLimit(f, b, bank, old, importDue !== undefined)
+  // The auction can draw directly from the limit it has just priced.
+  // Never carry that shortcut over to a reciprocal or unrelated purchase.
+  const immediate =
+    check && check.borrower === b && check.bank === bank &&
+    check.cash === bank.cash && check.loans === bank.loans &&
+    check.room !== undefined && importDue !== undefined && !confirm
+      ? check
+      : undefined
+  const old = immediate ? immediate.loan : merchantLoan(bank, b.id)
+  const room = immediate?.room ?? purchaseLimit(f, b, bank, old, importDue !== undefined)
+  if (check) check.borrower = undefined
   if (amount > room || (priorNet < 0 && amount > refinanceRoom(b, priorNet, room)))
     return false
   // Reserve liquidity before the counterparty draws from a possibly shared

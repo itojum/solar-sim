@@ -5,7 +5,7 @@ import { efficiencyGrade } from '../data/efficiency'
 import { bookRobots, replacement } from './capital'
 import { borrowForProject, projectCredit } from './credit'
 import { installRobots, robotOrder, robotWorth } from './robots'
-import { factoryItems, firstFactory, plantSize } from './factories'
+import { factoryLayout, firstFactory } from './factories'
 import type { ProductionLine } from './products'
 import type { Base, Business, Faction } from './types'
 
@@ -60,40 +60,6 @@ export function learnCluster(
   gear.cluster = old + (target - old) * (target > old ? 0.035 : 0.015)
 }
 
-// The replacement budget and production forecast use the same factory
-// list. Rebuild its catalogue weights only after a membership/order change.
-type Layout = {
-  names: string[]
-  items: number[]
-  sizes: number[]
-  total: number
-  installed: Uint8Array
-}
-const layouts = new WeakMap<Base, Layout>()
-function layout(b: Base, names: string[]) {
-  const prior = layouts.get(b)
-  if (prior && names.length === prior.names.length) {
-    let j = 0
-    while (j < names.length && names[j] === prior.names[j]) j++
-    if (j === names.length) return prior
-  }
-  const items: number[] = [], sizes: number[] = []
-  const installed = new Uint8Array(40)
-  let total = 0
-  for (const name of names) {
-    // Each factory has one product. Jobs without a product have no line.
-    const i = factoryItems(name)[0] ?? -1
-    items.push(i)
-    if (i >= 5) installed[i] = 1
-    const size = plantSize(name)
-    sizes.push(size)
-    total += size
-  }
-  const result = { names: names.slice(), items, sizes, total, installed }
-  layouts.set(b, result)
-  return result
-}
-
 type Snapshot = {
   active: ProductionLine[]
   suspended: number[]
@@ -146,7 +112,7 @@ export function replacementDesk() {
     budget.fill(0)
     delivered.fill(0)
     const names = b.factories ?? []
-    const plants = layout(b, names)
+    const plants = factoryLayout(b)
     if (snapshot) {
       snapshot.installed.set(plants.installed)
       snapshot.suspended.length = 0

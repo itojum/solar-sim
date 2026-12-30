@@ -1,7 +1,14 @@
 import { it, expect } from 'vitest'
 import { createWorld, resources, techs } from './index'
 import { found } from './economy'
-import { factoryFor, factorySlots, registerFactories } from './factories'
+import {
+  factoryFor,
+  factoryLayout,
+  factorySlots,
+  landUsed,
+  plantSize,
+  registerFactories,
+} from './factories'
 import {
   buildFactory,
   developFactories,
@@ -168,4 +175,18 @@ it('matches Wasm quarterly expansion without spending reserves held for payroll'
   expect(poor).toEqual(unchanged)
   expect(b.businesses[name].reinvested).toBeGreaterThan(0)
   expect(e.world!.counts[148]).toBe(1)
+})
+
+it('updates occupied land and the product list after an in-place conversion', () => {
+  const { b } = setup()
+  b.factories = ['製鋼所', '酸素プラント']
+  const plans = [{ name: 'ガラス工場' }, { name: '銅鉱山' }]
+  expect(landUsed(b, plans)).toBe(plantSize('製鋼所') + plantSize('ガラス工場'))
+  expect(factoryLayout(b).installed[15]).toBe(1)
+  b.factories[0] = '窒素プラント'
+  expect(landUsed(b, plans)).toBe(plantSize('ガラス工場'))
+  expect(factoryLayout(b).installed[15]).toBe(0)
+  expect(factoryLayout(b).installed[6]).toBe(1)
+  plans[0].name = '製鋼所'
+  expect(landUsed(b, plans)).toBe(plantSize('製鋼所'))
 })

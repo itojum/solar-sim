@@ -256,7 +256,7 @@ function jobProfile(name: string) {
 type Profile = ReturnType<typeof jobProfile>
 const profiles: Record<string, Profile> = Object.create(null)
 
-function vacancies(b: Base, post: Post) {
+function vacancies(b: Base, post: Post, output: number) {
   const { name, slot } = post
   if (name === '商社') return b.office?.posts ?? 0
   if (name === '造船所') {
@@ -270,14 +270,14 @@ function vacancies(b: Base, post: Post) {
     return (
       scale *
       (slot === 1 ? 0.8 : 0.9) *
-      (utilityJobs[slot] / (slot === 3 ? toolsAt(b, name) : 1)) *
+      (utilityJobs[slot] / (slot === 3 ? output : 1)) *
       siteScale(b, slot)
     )
   return scale * post.profile.work * 1.55
 }
 type Bid = {
   reputation: number
-  office: boolean
+  small: number
   shareService?: boolean
   shiftWage?: number
   shareRequired: number
@@ -583,9 +583,11 @@ export function recruit(b: Base, automation: number, companies?: World['companie
     const n = shop.workers ?? 0
     if (!n) continue
     trained += n * (efficiencyGrade(gear?.levels.automation ?? 1) - 1)
-    if (gear?.tools != null)
+    if (gear?.tools != null) {
+      const tools = toolsAt(b, name, gear.tools)
       logTools +=
-        n * Math.log(toolsAt(b, name, gear.tools) * throughput(b, name))
+        n * Math.log(tools * throughput(b, name, tools, gear.procedures ?? 1))
+    }
     occupied += n
   }
   // Index reservation pay to both essentials and the broad consumer basket.
@@ -656,12 +658,9 @@ export function recruit(b: Base, automation: number, companies?: World['companie
     companies,
   )
   if (!offers) return
-  const { bids, credentialed, retained } = offers
   settleOffers(
     b,
-    bids,
-    credentialed,
-    retained,
+    offers,
     force,
     hours,
     reference,
@@ -673,6 +672,7 @@ export function recruit(b: Base, automation: number, companies?: World['companie
 // jobs it advertises. Keep only catalogue facts and the first matching
 // facility slot. The population and demand checks still run every time.
 type Post = {
+  site: Workplace | undefined
   profile: Profile
   name: string
   factory: boolean
@@ -689,6 +689,8 @@ type Roster = {
   facilities: string[]
   active: Set<string>
   posts: Post[]
+  byName: Record<string, Post>
+  offers: Offers
   source?: readonly Workplace[]
   inactive: Workplace[]
 }
@@ -721,12 +723,14 @@ function roster(b: Base) {
   const factories = b.factories?.slice() ?? []
   const facilities = Array.from(b.facilities, (site) => site?.type)
   const factoryNames = new Set(factories)
+  const byName: Record<string, Post> = Object.create(null)
   const posts = Array.from(active, (name): Post => {
     const slot = facilities.indexOf(name)
     const factory = factoryNames.has(name)
     const school = academic(name)
     const service = isService(name) ? name : undefined
-    return {
+    const post: Post = {
+      site: undefined,
       profile: (profiles[name] ??= jobProfile(name)),
       name,
       factory,
@@ -737,9 +741,14 @@ function roster(b: Base) {
       skill: school ? 1.65 : name === '造船所' ? 1.25 : factory ? 1.12 : 1,
       slot: slot < 0 ? undefined : slot,
     }
+    byName[name] = post
+    return post
   })
   const current: Roster = {
-    names: names.slice(), factories, facilities, active, posts, inactive: [],
+    names: names.slice(), factories, facilities, active, posts, byName, inactive: [],
+    offers: {
+      bids: [], credentialed: [], clerical: [], open: [], remaining: [], retained: 0,
+    },
   }
   rosters.set(b, current)
   return current
@@ -752,7 +761,14 @@ const remoteMethodNames = methodNames.map((label) => '無人・' + label)
 
 // Matching sorts the bids twice. The next review overwrites every field
 // in enterprise order before any worker can see the new offers.
-const offerRows = new WeakMap<Base, Bid[]>()
+type Offers = {
+  bids: Bid[]
+  credentialed: Bid[]
+  clerical: Bid[]
+  open: Bid[]
+  remaining: Bid[]
+  retained: number
+}
 function prepareOffers(
   b: Base,
   books: NonNullable<Base['businesses']>,
@@ -766,25 +782,31 @@ function prepareOffers(
 ) {
   const prev = b.labor
   const methods = b.unmanned ? remoteMethodNames : methodNames
-  let bids = offerRows.get(b)
-  if (!bids) offerRows.set(b, (bids = []))
   let count = 0
-  const credentialed: Bid[] = []
   let kept = 0
   const protectedJobs = employmentProtected(b)
   const scale = prev?.force ? Math.min(1, force / prev.force) : 1
   prepareServices(b)
   const positions = roster(b)
-  const { active, posts, inactive } = positions
+  const { active, posts, inactive, offers } = positions
+  const { bids, credentialed, clerical } = offers
+  credentialed.length = clerical.length = 0
   const live = engine?.world
   const rows = live && marketRows(b, force, hours, scale, reference, premium)
   // Only a change to the job roster or to the ordered list of businesses
   // can change which establishments have ceased advertising vacancies.
-  const shops = workplaces(books)
+  // Reuse the same live gear and plot links as retraining and reservation
+  // pay. Job order follows the roster even when accounting order differs.
+  const shops = operatingSites(b)
   if (positions.source !== shops) {
     positions.source = shops
     inactive.length = 0
-    for (const row of shops) if (!active.has(row.name)) inactive.push(row)
+    for (const post of posts) post.site = undefined
+    for (const row of shops) {
+      const post = positions.byName[row.name]
+      if (post) post.site = row
+      else inactive.push(row)
+    }
   }
   for (const { shop: x } of inactive) {
     x.departures = x.workers ?? 0
@@ -793,8 +815,9 @@ function prepareOffers(
   }
   for (const post of posts) {
     const { name, factory, service, school, skill, profile } = post
-    if (!books[name]) invalidateWorkplaces(books)
-    const x: Business = (books[name] ??= layOutBusiness({
+    const site = post.site
+    if (!site) invalidateWorkplaces(books)
+    const x: Business = site?.shop ?? (books[name] ??= layOutBusiness({
       state: '稼働',
       rate: 1,
       profit: 0,
@@ -803,7 +826,7 @@ function prepareOffers(
       newHire: true,
       reason: '初回決算待ち',
     }))
-    const gear = b.equipment?.[name]
+    const gear = site ? site.gear : b.equipment?.[name]
     let level = profile.level ?? gear?.levels.automation ?? automation
     if (post.manual) {
       x.manualShift = manual ? manual.has(x) : manualShift(b, name, x, level)
@@ -836,14 +859,16 @@ function prepareOffers(
         ? '手動運転'
         : methods[level] ?? (b.unmanned ? '無人・' : '') + efficiencyLabel(level))
     const operator = operatorPremium(b, name, scope, gear?.levels.automation ?? 1)
-    const procedure = service ? procedurePay(b, name) : 1
+    const procedure = service
+      ? procedurePay(b, name, throughput(b, name, output, gear?.procedures ?? 1))
+      : 1
     if (rows) {
       quoteRow(
         rows, b, name, x, level, prior, promise, skill, improvement,
         operator, procedure, tools,
         service || school || name === 'オフィス' || !force || x.state === '閉鎖'
           ? 0
-          : vacancies(b, post),
+          : vacancies(b, post, output),
         protectedJobs, companies,
       )
       continue
@@ -919,8 +944,8 @@ function prepareOffers(
     const visits = service ? serviceWork(b, service, reference, hours) : undefined
     if (visits && tools > 1) x.wage = Math.min(x.wage, visits.wageBudget)
     const tasks = name === 'オフィス' ? officeWork(b, reference, hours) : visits
-    x.openings = planPositions(b, post, x, hours, force, level, tasks)
-    const plot = b.plots?.[name]
+    x.openings = planPositions(b, post, x, hours, force, level, output, tasks)
+    const plot = site ? site.plot : b.plots?.[name]
     const contracted = !!service && plot?.item === -1
     if (!school && prior > 0 && x.openings > 0)
       limitPayrollGrowth(x, prior, oldWage, contracted)
@@ -970,7 +995,7 @@ function prepareOffers(
 
     const shareRequired = profile.specialist ?? specialistShare(name, b)
     const bid = (bids[count++] ??= {
-      office: false,
+      small: 0,
       shareService: false,
       shiftWage: undefined,
       retained: 0,
@@ -985,7 +1010,8 @@ function prepareOffers(
       reputation: 0,
       share: 0,
     })
-    bid.office = post.office
+    if (post.office) clerical.push(bid)
+    bid.small = Number(x.openings <= force * 1e-5)
     bid.shareService = shareService
     bid.shiftWage = shiftWage
     bid.retained = retained
@@ -1007,7 +1033,8 @@ function prepareOffers(
   if (live && rows)
     return settleMarket(live, b, rows, active, reference, automation)
   bids.length = count
-  return { bids, credentialed, retained: kept }
+  offers.retained = kept
+  return offers
 }
 
 // Compute vacancies at the newly quoted wage before applying retention.
@@ -1018,6 +1045,7 @@ function planPositions(
   hours: number,
   force: number,
   level: number,
+  output: number,
   tasks?: { demand: number; output: number },
 ) {
   const { name, school } = post
@@ -1036,7 +1064,7 @@ function planPositions(
   } else {
     // Expanded lines share crews. Capacity still scales with all lines.
     const posts =
-      ((vacancies(b, post) * 40) / hours) * Math.sqrt(plantLines(b, x))
+      ((vacancies(b, post, output) * 40) / hours) * Math.sqrt(plantLines(b, x))
     const installedLevel = name === '商社' ? 1 : level
     const standard =
       post.profile.automated[level] ?? automationRate(name, installedLevel)
@@ -1060,14 +1088,14 @@ function planPositions(
 
 function settleOffers(
   b: Base,
-  bids: Bid[],
-  credentialed: Bid[],
-  kept: number,
+  offers: Offers,
   force: number,
   hours: number,
   reference: number,
   automation: number,
 ) {
+  const { bids, credentialed, clerical, open, remaining } = offers
+  let kept = offers.retained
   const books = b.businesses!,
     prev = b.labor
   // Incumbents have first claim. Excess personnel stay on payroll but
@@ -1100,18 +1128,14 @@ function settleOffers(
     skilled = a?.skilled ?? 0,
     scientists = a?.scientists ?? 0
   const few = force * 1e-5
-  credentialed.sort(
-    (a, b) =>
-      Number(b.shop.openings! <= few) - Number(a.shop.openings! <= few) ||
-      b.weight - a.weight,
-  )
+  credentialed.sort((a, b) => b.small - a.small || b.weight - a.weight)
   // Non-academic specialties and automation share one engineering pool.
   // If incumbents need more credentials than are available, share the
   // shortage across workplaces before allocating new vacancies by wage.
   let required = 0
   for (const bid of credentialed)
     if (!bid.school) required += Math.ceil(bid.retained * bid.credential)
-  const open: Bid[] = []
+  open.length = 0
   for (const bid of credentialed) {
     const ratio = bid.credential
     const reserved = Math.ceil(bid.retained * ratio)
@@ -1137,7 +1161,6 @@ function settleOffers(
   }
   // Far more posts are advertised than can be filled in a month. Employers
   // compete for the free specialists by pay; none can reserve them all.
-  const remaining: Bid[] = []
   ration(open, remaining, scientists, true)
   ration(open, remaining, engineers, false)
   ration(open, remaining, skilled)
@@ -1175,11 +1198,10 @@ function settleOffers(
       force - (a?.skilled ?? 0) - (a?.scientists ?? 0) - (a?.engineers ?? 0),
     ) * (b.occupations?.secondary ?? 0.65),
   )
-  for (const bid of bids)
-    if (bid.office)
-      secondary -= Math.floor(bid.retained * (1 - bid.shareRequired))
-  for (const bid of bids)
-    if (bid.office && bid.left) {
+  for (const bid of clerical)
+    secondary -= Math.floor(bid.retained * (1 - bid.shareRequired))
+  for (const bid of clerical)
+    if (bid.left) {
       const ratio = 1 - bid.shareRequired
       bid.left = Math.min(bid.left, Math.floor(Math.max(0, secondary) / ratio))
       secondary -= Math.floor(bid.left * ratio)

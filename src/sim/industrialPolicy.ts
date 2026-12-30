@@ -41,6 +41,7 @@ import {
 import {
   factoryItems,
   factorySlots,
+  factoryLayout,
   factoryFor,
   firstFactory,
   firstPlant,
@@ -127,12 +128,13 @@ function choose(b: Base, f: Faction, day: number, repairs = false) {
   // winner is added only after this pass, so the land test is shared.
   const live = engine?.world
   const rows = live && [Number(b.id.slice(1)), Number(!!b.recovery), -1]
+  const plants = factoryLayout(b)
   const limit =
-    landUsed(b, planned) < factorySlots(b, f) ? products.length : firstFactory
+    landUsed(b, planned, plants.lots) < factorySlots(b, f) ? products.length : firstFactory
   for (let i = firstPlant; i < limit; i++) {
     const name = factoryFor(i)!
     if (
-      b.factories!.includes(name) ||
+      plants.installed[i] ||
       planned.some((project) => project.name === name) ||
       siteRestriction(b, f, i) ||
       (repairs && !standing(b.businesses?.[name], day))

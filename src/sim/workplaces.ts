@@ -9,6 +9,7 @@ export type Workplace = {
 }
 type Index = {
   rows: Workplace[]
+  byName?: Map<string, Business>
   checked?: object
   linked?: object
 }
@@ -39,6 +40,7 @@ export function indexRegionalWorkplaces(books: Books, rows: Workplace[]) {
   if (!index) indexes.set(books, { rows, checked: closing })
   else {
     index.rows = rows
+    index.byName = undefined
     index.checked = closing
     index.linked = undefined
   }
@@ -90,6 +92,21 @@ function lookup(books: Books | undefined, b?: Base): readonly Workplace[] {
 
 export function workplaces(books: Books | undefined) {
   return lookup(books)
+}
+
+// Creditors hold the name of a shop, never a pointer to a past owner.
+// Share a directory only after the roster has been checked during this
+// closing. Standalone settlements read the supplied books directly.
+export function currentShops(books?: Books) {
+  if (!closing || !books) return
+  const current = indexes.get(books)
+  if (!current || current.checked !== closing) return
+  if (!current.byName) {
+    const directory = new Map<string, Business>()
+    for (const row of current.rows) directory.set(row.name, row.shop)
+    current.byName = directory
+  }
+  return current.byName
 }
 
 // Plot creation and equipment reviews happen after tax assessment. Keep

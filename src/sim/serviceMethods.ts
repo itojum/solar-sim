@@ -72,13 +72,18 @@ export function learnProcedures(
   const gain = Math.max(advance, recovery)
   if (gain > 0) gear.procedures = current + gain
 }
-export function throughput(b: Base, name: string) {
-  const gain = (b.equipment?.[name]?.procedures ?? 1) - 1
+export function throughput(
+  b: Base,
+  name: string,
+  tools?: number,
+  procedures = b.equipment?.[name]?.procedures ?? 1,
+) {
+  const gain = procedures - 1
   if (!gain || !(b.stock.energy > 0)) return 1
   return (
     1 +
     gain *
-      Math.min(1, toolsAt(b, name)) *
+      Math.min(1, tools ?? toolsAt(b, name)) *
       (1 - b.damage) *
       (b.maintenancePaid ?? 1)
   )
@@ -86,7 +91,12 @@ export function throughput(b: Base, name: string) {
 
 // Working households can buy managed digital services and continuing
 // education. Bundle complexity is limited by local procedures and income.
-export function specialistScope(b: Base, name: string, uptake: number) {
+export function specialistScope(
+  b: Base,
+  name: string,
+  uptake: number,
+  available?: number,
+) {
   if (
     !['情報通信', '教育・職業訓練', '商業・生活支援', '金融・保険'].includes(
       name,
@@ -94,7 +104,7 @@ export function specialistScope(b: Base, name: string, uptake: number) {
   )
     return 1
   const trained = Math.min(1, 2 * (b.academy?.education ?? 0))
-  const capacity = throughput(b, name)
+  const capacity = available ?? throughput(b, name)
   // As independently verified procedures accumulate, households can
   // delegate entire task chains instead of individual steps.
   const managed = Math.max(0, capacity - 4) * 0.32
@@ -103,8 +113,11 @@ export function specialistScope(b: Base, name: string, uptake: number) {
 
 // Routine work can be handed off. Staff able to supervise integrated
 // processes capture more of the savings as the trained workforce expands.
-export function procedurePay(b: Base, name: string) {
-  const capacity = throughput(b, name)
+export function procedurePay(
+  b: Base,
+  name: string,
+  capacity = throughput(b, name),
+) {
   const trained = Math.min(1, 2 * (b.academy?.education ?? 0))
   return capacity ** (1 / 3 + 0.5 * trained * (1 - 1 / capacity))
 }

@@ -12,6 +12,7 @@ import { livingStandard } from './living'
 import { closeBudget } from './budget'
 import { initializeAccounts } from './accounts'
 import { YEAR } from './core'
+import { withWorkplaces } from './workplaces'
 import { incomeRate } from './tax'
 
 it('reallocates a finite local workforce to better wage offers', () => {
@@ -281,4 +282,21 @@ it('clears a replaced inactive business even with an unchanged list of vacancies
   recruit(b, 1)
   expect(books.旧工場.workers).toBe(0)
   expect(books.旧工場.departures).toBe(4)
+})
+
+it('refreshes the tools and employer behind an unchanged job roster', () => {
+  const b = createWorld(2026).bases.b0
+  const review = () => withWorkplaces(() => recruit(b, 1))
+  review()
+  const name = '製鋼所'
+  const gear = b.equipment![name]
+  b.equipment![name] = { ...gear, tools: 0 }
+  for (let i = 0; i < 2; i++) {
+    if (i) b.businesses![name] = { ...b.businesses![name], wage: 0.7 }
+    const fresh = structuredClone(b)
+    review()
+    recruit(fresh, 1)
+    expect(b.labor).toEqual(fresh.labor)
+    expect(b.businesses).toEqual(fresh.businesses)
+  }
 })

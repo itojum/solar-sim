@@ -1,5 +1,6 @@
 import { numericRow } from './numericRows'
 import { products } from './products'
+import type { Deal } from './accounts'
 import type { Base, World } from './types'
 
 // Which countries made the goods in a base's store, by product. Shares are
@@ -176,17 +177,19 @@ function opening(plant: Plant, owner: string, i: number, period: object) {
   return pool
 }
 
-function distributeLots(w: World, period: object) {
+// Record each movement alongside its invoice. The close is delayed until
+// all dispatches have drawn from the opening mix, including simultaneous
+// purchases and sales at the same port.
+export function originJournal() {
+  const period = {}
   const outside = new Pool(),
     resale = new Pool()
-  for (const d of w.unposted ?? []) {
+  function post(d: Deal, from: Base, to: Base) {
     const i = d.item
-    const to = w.bases[d.to]
     if (
       !to?.plant || to.status === 'abandoned' ||
       !(d.quantity > 0) || d.from === d.to || !products[i]
-    ) continue
-    const from = w.bases[d.from]
+    ) return
     const foreign = d.seller !== d.buyer
     let source = outside
     if (!(foreign && d.origins) && from?.plant && from.status !== 'abandoned') {
@@ -203,13 +206,19 @@ function distributeLots(w: World, period: object) {
         target.add(lot.ids[j], (d.quantity * lot.amounts[j]) / sum)
     } else target.add('', d.quantity)
   }
+  return { post, finish: (w: World) => closeMix(w, period) }
+}
+
+export function traceOrigins(w: World) {
+  const journal = originJournal()
+  for (const d of w.unposted ?? [])
+    journal.post(d, w.bases[d.from], w.bases[d.to])
+  journal.finish(w)
 }
 
 // Complete all dispatches first. An untraded item needs only one short-lived
 // calculation, and an empty store with no output keeps the last known mix.
-export function traceOrigins(w: World) {
-  const period = {}
-  if (w.unposted?.length) distributeLots(w, period)
+function closeMix(w: World, period: object) {
   const local = new Pool()
   for (const id in w.bases) {
     const b = w.bases[id],

@@ -107,8 +107,8 @@ export function storeGoal(b: Store, i: number) {
 }
 // What a store lacks to be safe. Unlike the replenishment of current use,
 // this shrinks with every delivery, so it cannot be ordered twice.
-export function depletion(b: Store, i: number) {
-  return safe * storeGoal(b, i) - stock(b, i)
+export function depletion(b: Store, i: number, goal = storeGoal(b, i)) {
+  return safe * goal - stock(b, i)
 }
 
 // Set the invoice between delivered cost and the buyer's local replacement

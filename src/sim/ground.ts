@@ -12,6 +12,7 @@ import { sourceRisk } from './sourceRisk'
 import { numericRow } from './numericRows'
 import { externalOffer, financeDelivery } from './externalCredit'
 import { exportLimit } from './exportFunds'
+import type { ImportCheck } from './credit'
 import {
   approvedRoom,
   reopeningRoom,
@@ -1288,6 +1289,7 @@ export function groundMarket(
   // straight to settlement without setting up a fallback voyage.
   let trade: typeof tryManual = settle
   const settled = sales ? () => settlement : undefined
+  const credit: ImportCheck = {}
   function tryManual(
     i: number,
     q: Quote,
@@ -1400,14 +1402,22 @@ export function groundMarket(
     // A fully cash-covered lot needs no bank quote. Keep the strict
     // inequality for floating-point ties. Never cache this lower
     // bound for a larger lot.
-    let cash = to.merchants ?? 0
+    const merchants = to.merchants ?? 0
+    let cash = merchants
+    let check: ImportCheck | undefined
     const full = volume * unit
-    const external = days <= 30 && !order.resale && from.ownerId !== to.ownerId
+    // Non-food supplier credit is capped by last period's turnover.
+    // Neither credit nor food aid is available to a desk in deficit.
+    const external = days <= 30 && !order.resale && from.ownerId !== to.ownerId &&
+      merchants >= 0 && (i === 3 || (to.office?.last?.sales ?? 0) > 0)
     // Without supplemental credit the budget alone can bind. Do not
     // cache a cash-only lower bound as a quote for later lots.
     if (!(cash > full) && (terms || external || !(cash > order.budget))) {
       if (order.fundsAt !== settlement) {
-        order.cash = approvedRoom(w, to)
+        // Reuse the exact loan only for this immediate draw. A retry
+        // may reuse the cash ceiling, never the earlier approval.
+        check = credit
+        order.cash = approvedRoom(w, to, check)
         if (!terms) order.fundsAt = settlement
       }
       cash = order.cash
@@ -1423,16 +1433,18 @@ export function groundMarket(
     // Additional funds are tied to this invoice. Only spend this item's
     // share of ordinary cash and never borrow the share reserved for others.
     const extra = offer ? Math.min(offer.limit, full - cash) : 0
-    const amount = Math.min(volume, (ordinary + extra) / unit)
+    // At equality the rounded product can divide back to a slightly
+    // smaller lot. Only skip the division on a strict surplus.
+    const amount = ordinary > full ? volume : Math.min(volume, (ordinary + extra) / unit)
     if (!(amount > 0)) return
     const arrive = w.day + Math.max(0, days - 30)
     const bill = amount * unit
     if (offer && bill > ordinary) {
-      if (!financeDelivery(w, from, to, bill, ordinary, offer)) return
+      if (!financeDelivery(w, from, to, bill, ordinary, offer, check)) return
     } else if (
       !Number.isFinite(bill) ||
       bill < 0 ||
-      (!(bill <= (to.merchants ?? 0)) && !fundImport(w, to, bill, arrive))
+      (!(bill <= merchants) && !fundImport(w, to, bill, arrive, undefined, check))
     )
       return
     settlement++
@@ -1630,10 +1642,12 @@ export function groundMarket(
     const requested = order.left
     trade(i, q, source, order, a)
     if (order.left < requested && !to.region.shared[i]) {
-      const rest = Math.min(
-        0.22 * storeGoal(to.b, i),
-        depletion(to.b, i) - (incoming.get(to.b.id)?.[i] ?? 0),
-      )
+      const goal = storeGoal(to.b, i)
+      const cap = 0.22 * goal
+      if (cap <= order.left) return
+      const gap = depletion(to.b, i, goal)
+      if (gap <= order.left) return
+      const rest = Math.min(cap, gap - (incoming.get(to.b.id)?.[i] ?? 0))
       if (rest > order.left) {
         to.flow.ordered[i] += rest - order.left
         order.left = rest

@@ -1,4 +1,6 @@
 import { relationKey } from './core'
+import { baseIndex } from './baseIndex'
+import { currentShops } from './workplaces'
 import { marketAccess } from './tradeAccess'
 import type { Base, Business, Faction, RecoveryShare, World } from './types'
 
@@ -146,10 +148,20 @@ export function payOwners(b: Base, x: Business, dividend: number) {
 export function payFunds(w: World, b: Base) {
   if (b.recoveryDividends) {
     const due = b.recoveryDividends
+    const sites = baseIndex(w).byId
+    // Subscriptions at one site are adjacent in the register. Resolve
+    // their books once, retaining the exact payment order and rounding.
+    let previous: string | undefined
+    let recipient: Base | undefined
+    let shops: ReturnType<typeof currentShops>
     for (let i = 0; i < due.length; i++) {
       const { site, owner, amount } = due[i]
-      const home = w.bases[site]
-      const recipient = home && home.status !== 'abandoned' ? home : undefined
+      if (previous !== site) {
+        const home = sites.get(site)
+        recipient = home && home.status !== 'abandoned' ? home : undefined
+        shops = currentShops(recipient?.businesses)
+        previous = site
+      }
       if (typeof owner === 'number') {
         const group = recipient?.households?.groups[owner]
         if (group) {
@@ -158,7 +170,7 @@ export function payFunds(w: World, b: Base) {
           continue
         }
       } else {
-        const firm = recipient?.businesses?.[owner]
+        const firm = shops ? shops.get(owner) : recipient?.businesses?.[owner]
         if (firm && firm.state !== '閉鎖') {
           firm.reserves += amount
           continue

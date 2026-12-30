@@ -1,5 +1,6 @@
 import { engine } from '../wasm/engine'
-import { workplaces } from './workplaces'
+import { currentShops, workplaces } from './workplaces'
+import { baseIndex } from './baseIndex'
 import { clamp, record, YEAR } from './core'
 import type { Base, Faction, World } from './types'
 import type { Budget } from './budget'
@@ -132,13 +133,13 @@ function opening(last: Budget | undefined, day: number): Lot[] {
 // Legacy withdrawals and a takeover can change the investor's country.
 // Lot ownership follows the site, not the issuer. Claims whose holder no
 // longer exists are held in escrow and are never recycled into new bids.
-function credit(w: World, owner: Holder, amount: number, book: Treasury) {
+function credit(sites: Map<string, Base>, owner: Holder, amount: number, book: Treasury) {
   const { key, id, name } = owner
   if (key === 'bank') {
     book.cash += amount
     return
   }
-  const b = w.bases[id]
+  const b = sites.get(id)
   if (b && b.status !== 'abandoned') {
     if (key[0] === 'H') {
       const h = b.households?.groups[Number(name)]
@@ -147,7 +148,8 @@ function credit(w: World, owner: Holder, amount: number, book: Treasury) {
         return h
       }
     } else {
-      const x = b.businesses?.[name]
+      const shops = currentShops(b.businesses)
+      const x = shops ? shops.get(name) : b.businesses?.[name]
       if (x && x.state !== '閉鎖') {
         x.reserves += amount
         return
@@ -456,6 +458,7 @@ export function clearAuction(
     coupon = due ? book.paid / due : 0
     book.missed = due - book.paid + (principalDue - repaid) + book.advance
   }
+  const sites = baseIndex(w).byId
   const sales: Lot = { due: w.day + term, rate: book.rate, claims: {} }
   const householdClaims: {
     group: import('./households').Household
@@ -489,7 +492,7 @@ export function clearAuction(
     book.redeemed[i] += redeem
     const flow = pay + redeem - buy
     if (flow || i === 0) {
-      const group = credit(w, a.owner, flow, book)
+      const group = credit(sites, a.owner, flow, book)
       if (group) {
         group.capitalIncome = (group.capitalIncome ?? 0) + pay
         householdClaims.push({ group, principal })
@@ -681,6 +684,7 @@ export function postIssue(
   keep: number,
   debt: number,
 ) {
+  const sites = baseIndex(w).byId
   const sales: Lot = { due: w.day + term, rate: book.rate, claims: {} }
   const overdue: Lot = { due: w.day + 30, rate: 0, claims: {} }
   for (const owner of issue.owners) {
@@ -695,7 +699,7 @@ export function postIssue(
     // Bank cash has already funded pensions in the ledger. Other accounts
     // can receive coupons from several issuers, in national settlement order.
     if (key !== 'bank' && (flow || key[0] === 'H')) {
-      const h = credit(w, owner, flow, book)
+      const h = credit(sites, owner, flow, book)
       if (h) {
         h.capitalIncome = (h.capitalIncome ?? 0) + coupon
         h.bonds = (h.bonds ?? 0) + principal * keep

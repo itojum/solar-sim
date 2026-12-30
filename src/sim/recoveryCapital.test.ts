@@ -4,6 +4,7 @@ import { START_DAY } from './core'
 import { forwardDividends, outsideCapital, payFunds, payOwners } from './equity'
 import { closeIncomeAccounts } from './incomeAssets'
 import { localCapital } from './recoveryCapital'
+import { withWorkplaces, workplaces, currentShops, invalidateWorkplaces } from './workplaces'
 import { prepareRegionalFirms } from './regionalFirms'
 import type { Base, Business, World } from './types'
 
@@ -182,4 +183,40 @@ it('keeps the first claim per site and distinguishes households from named firms
     { site: a.id, owner: '0', amount: 7 },
   ])
   expect(x.recoveryShares[3].owner).toBe('製材')
+})
+
+it('rechecks dividend recipients when a shop is replaced, closes or loses its site', () => {
+  const { w, a, b, x } = setup()
+  const books = b.businesses!
+  x.capacity = 0
+  x.recoveryShares = [
+    { site: b.id, owner: '製材', amount: 3 },
+    { site: b.id, owner: 0, amount: 1 },
+  ]
+  const settle = () => {
+    payOwners(a, x, 4)
+    payFunds(w, a)
+  }
+  const old = books.製材
+  withWorkplaces(() => {
+    workplaces(books)
+    settle()
+    expect(currentShops(books)?.get('製材')).toBe(old)
+    expect(old.reserves).toBe(32)
+    books.製材 = firm(10)
+    invalidateWorkplaces(books)
+    expect(currentShops(books)).toBeUndefined()
+    workplaces(books)
+    settle()
+    expect(books.製材.reserves).toBe(13)
+    expect(old.reserves).toBe(32)
+    books.製材.state = '閉鎖'
+    settle()
+    expect(b.dividends).toBe(3)
+    expect(b.households!.groups[0].savings).toBe(203)
+    b.status = 'abandoned'
+    settle()
+    expect(a.dividends).toBe(4)
+  })
+  expect(currentShops(books)).toBeUndefined()
 })

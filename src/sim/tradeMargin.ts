@@ -1,4 +1,5 @@
 import type { Accounts, Deal } from './accounts'
+import { baseIndex } from './baseIndex'
 import type { realPrices } from './chain'
 import { chainOf, tradeIndex } from './chain'
 import { YEAR } from './core'
@@ -33,12 +34,18 @@ export function bookMargins(
   w: World,
   prices: ReturnType<typeof realPrices>,
   deflators = new Map<Base, number>(),
-  postReceipt?: (w: World, d: Deal, from: Base, to: Base) => void,
+  postReceipt?: (
+    d: Deal, from: Base, to: Base, seller: Accounts, buyer: Accounts,
+    origin: Accounts, destination: Accounts, carrier?: Accounts,
+  ) => void,
+  trace?: (d: Deal, from: Base, to: Base) => void,
 ) {
   const chain = chainOf(w)
   // Prices and quality are fixed while this journal is posted. Never
   // carry the index across closings, including a repeat on the same day.
-  const post = (b: Base, nation: string, output: number, inputs: number) => {
+  const post = (
+    b: Base, f: Accounts, body: Accounts, output: number, inputs: number,
+  ) => {
     const net = output - inputs
     if (!output && !inputs) return
     let index = deflators.get(b)
@@ -49,7 +56,6 @@ export function bookMargins(
     const volume = (net * 100) / index
     chain.volume[tradeIndex] += volume
     chain.value[tradeIndex] += net
-    const f = w.factions[nation].accounts!
     // All three accounts post the same annualized amounts. Annualize
     // the margin itself to preserve the order of rounding.
     const real = volume * prices.trade * annual
@@ -57,23 +63,30 @@ export function bookMargins(
     const produced = output * annual, consumed = inputs * annual
     record(b.accounts!, produced, consumed, margin, real)
     record(f, produced, consumed, margin, real)
-    record(w.bodyAccounts![b.bodyId], produced, consumed, margin, real)
+    record(body, produced, consumed, margin, real)
     if (f.audit) {
       f.audit.operating += margin
       f.audit.surplus += margin
     }
   }
+  const { byId } = baseIndex(w)
   const receipts = w.unposted ?? []
   for (let i = 0; i < receipts.length; i++) {
     const d = receipts[i]
-    const from = w.bases[d.from], to = w.bases[d.to]
-    // Receipts and value added use disjoint accounts. Their entries can
-    // share the same lookup, retaining journal order for both totals.
-    postReceipt?.(w, d, from, to)
+    const from = byId.get(d.from)!, to = byId.get(d.to)!
+    // A port can have changed hands on a long voyage. Use the contract
+    // owner for the national entries and the port for the physical lot.
+    const seller = w.factions[d.seller].accounts!
+    const buyer = d.seller === d.buyer ? seller : w.factions[d.buyer].accounts!
+    const origin = w.bodyAccounts![from.bodyId]
+    const destination = from.bodyId === to.bodyId ? origin : w.bodyAccounts![to.bodyId]
+    const carrier = d.haulage && w.factions[d.haulage.owner].accounts!
+    postReceipt?.(d, from, to, seller, buyer, origin, destination, carrier)
     const m = tradeMargins(d)
-    post(from, d.seller, m.seller, m.inputs)
-    post(to, d.buyer, m.importer, 0)
-    if (d.haulage) post(to, d.haulage.owner, m.carrier, 0)
+    post(from, seller, origin, m.seller, m.inputs)
+    post(to, buyer, destination, m.importer, 0)
+    if (carrier) post(to, carrier, destination, m.carrier, 0)
+    trace?.(d, from, to)
   }
 }
 

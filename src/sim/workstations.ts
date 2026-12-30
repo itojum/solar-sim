@@ -46,8 +46,12 @@ export function toolsAt(
 
 // Farmland has a fixed capacity. Mechanisation changes openings instead
 // of multiplying harvests or dividing payroll per tonne a second time.
-export function throughputAt(b: Base, name: string) {
-  return name === '農場' ? 1 : toolsAt(b, name)
+export function throughputAt(
+  b: Base,
+  name: string,
+  level?: ToolLevel | null,
+) {
+  return name === '農場' ? 1 : toolsAt(b, name, level)
 }
 
 // Before the first payroll, infer prior earnings from the three kinds

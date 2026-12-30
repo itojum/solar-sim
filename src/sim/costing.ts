@@ -1,6 +1,6 @@
 import type { Region } from '../wasm/engine'
 import { numericRow } from './numericRows'
-import { throughputAt } from './workstations'
+import { throughputAt, type ToolLevel } from './workstations'
 import { efficiencyGrade } from '../data/efficiency'
 import { plantLines } from './pitLines'
 import { diggingAt } from './ore'
@@ -139,12 +139,17 @@ export function payrollBase(name: string) {
   return value
 }
 
-function payrollRate(b: Base, name: string, shop: Business | undefined) {
+function payrollRate(
+  b: Base,
+  name: string,
+  shop: Business | undefined,
+  tools?: ToolLevel | null,
+) {
   if (shop?.payroll === undefined) return
   if (!shop.payroll) return 0
   const basis =
     payrollBase(name) *
-    throughputAt(b, name) *
+    throughputAt(b, name, tools) *
     installed(b) *
     plantLines(b, shop) *
     Math.max(0.1, shop.rate)
@@ -252,23 +257,24 @@ function calculateCost(
   const name = facilityName(b, i)
   const gear = line ? line.gear : b.equipment?.[name ?? '']
   const automation = gear?.levels.automation ?? localTech(b, f).automation ?? 1
+  const grade = efficiencyGrade(automation)
   const resource = i < 5 ? clamp(bodies[b.bodyId]?.yield[i] ?? 1, 2, 0.3) : 1
   // Each unit from poorer ground occupies the same crew and machines for longer.
   const factor =
     (item.price * (i < 5 ? 1.35 : 1) * digging) /
     (machinery * Math.sqrt(resource))
   const rate = name
-    ? payrollRate(b, name, line ? line.shop : b.businesses?.[name])
+    ? payrollRate(b, name, line ? line.shop : b.businesses?.[name], gear?.tools ?? null)
     : undefined
   const labor =
     rate === undefined
       ? (factor * (b.unmanned ? 0.012 : 0.069)) /
-        (1 + 0.18 * (efficiencyGrade(automation) - 1))
+        (1 + 0.18 * (grade - 1))
       : rate * item.price * digging
   const maintenance =
     factor * 0.031 * (1 + 2 * b.damage + (1 - (b.maintenancePaid ?? 1)))
   const depreciation =
-    factor * 0.034 * (1 + 0.05 * (efficiencyGrade(automation) - 1))
+    factor * 0.034 * (1 + 0.05 * (grade - 1))
   const cluster = name && i >= 15 ? (gear?.cluster ?? 0) : 0
   const processing =
     factor * (item.hazard ? 0.041 : 0.027) * (1 - 0.35 * cluster)
@@ -340,7 +346,7 @@ export function prepareCosts(
       c.energy[i] = energy
     }
     const name = facilityName(b, i)
-    const rate = name ? payrollRate(b, name, shop) : undefined
+    const rate = name ? payrollRate(b, name, shop, gear?.tools ?? null) : undefined
     const automation =
       gear?.levels.automation ?? localTech(b, f).automation ?? 1
     c.enabled[i] = 1

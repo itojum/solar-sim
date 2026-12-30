@@ -84,12 +84,52 @@ export function plantSize(name: string) {
   }
   return sizes[name] ?? 1
 }
+// Replacement orders, project reviews and processing inquiries inspect
+// the same factories. Preserve their installed order and the independent
+// sum of occupied land, rebuilding both on any membership/order change.
+type Layout = {
+  names: string[]
+  items: number[]
+  sizes: number[]
+  lots: number
+  total: number
+  installed: Uint8Array
+}
+const layouts = new WeakMap<Base, Layout>()
+export function factoryLayout(b: Base) {
+  const names = b.factories ?? []
+  const prior = layouts.get(b)
+  if (prior && names.length === prior.names.length) {
+    let j = 0
+    while (j < names.length && names[j] === prior.names[j]) j++
+    if (j === names.length) return prior
+  }
+  const items: number[] = [], sizes: number[] = []
+  const installed = new Uint8Array(40)
+  let total = 0, lots = 0
+  for (const name of names) {
+    // Each factory has one product. Jobs without a product have no line.
+    const i = factoryItems(name)[0] ?? -1
+    items.push(i)
+    if (i >= 5) installed[i] = 1
+    const size = plantSize(name)
+    sizes.push(size)
+    total += size
+    if (i >= firstFactory) lots += size
+  }
+  const result = { names: names.slice(), items, sizes, total, lots, installed }
+  layouts.set(b, result)
+  return result
+}
+
 // Mines and gas plants stand on the deposit, outside the factory district.
 const onSite = (name: string) => (lines[name]?.[0] ?? 0) < firstFactory
-export function landUsed(b: Base, planned: { name: string }[] = []) {
-  let used = 0
-  for (const name of b.factories ?? [])
-    if (!onSite(name)) used += plantSize(name)
+export function landUsed(
+  b: Base,
+  planned: { name: string }[] = [],
+  occupied = factoryLayout(b).lots,
+) {
+  let used = occupied
   for (const { name } of planned) if (!onSite(name)) used += plantSize(name)
   return used
 }

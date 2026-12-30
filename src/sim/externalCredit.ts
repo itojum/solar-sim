@@ -1,4 +1,4 @@
-import { merchantLoan } from './credit'
+import { merchantLoan, type ImportCheck } from './credit'
 import { purchaseInput, commitPurchase } from './shippingCreditWasm'
 import { engine } from '../wasm/engine'
 import type { liveWorld } from '../wasm/live'
@@ -134,6 +134,7 @@ export function financeDelivery(
   bill: number,
   cash: number,
   offer: Offer,
+  check?: ImportCheck,
 ) {
   if (engine?.world)
     return postDelivery(engine.world, w, from, to, bill, cash, offer)
@@ -146,7 +147,7 @@ export function financeDelivery(
     amount >
       (kind === 'credit' ? available(from) : room(w, payer)) +
         Number.EPSILON * bill * 2 ||
-    !fundImport(w, to, cash)
+    !fundImport(w, to, cash, w.day, undefined, check)
   )
     return false
   const ledger: ExternalCredit = (w.external ??= {

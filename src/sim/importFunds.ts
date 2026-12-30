@@ -11,6 +11,7 @@ import {
   financePurchase,
   purchaseRoom,
   refinanceRoom,
+  type ImportCheck,
 } from './credit'
 import { START_DAY } from './core'
 import type { Base, World } from './types'
@@ -91,7 +92,7 @@ export function importRoom(w: World, b: Base) {
 }
 
 // A single market can reuse eligibility, but never cash or bank balances.
-export function approvedRoom(w: World, b: Base) {
+export function approvedRoom(w: World, b: Base, check?: ImportCheck) {
   if (engine?.world)
     return quote(
       engine.world,
@@ -102,7 +103,7 @@ export function approvedRoom(w: World, b: Base) {
       legacyInvoice(w, b),
     )[1]
   const net = (b.merchants ?? 0) + available(b)
-  const room = purchaseRoom(w.factions[b.ownerId], b, true)
+  const room = purchaseRoom(w.factions[b.ownerId], b, true, check)
   return Math.max(0, net + refinanceRoom(b, net, room))
 }
 
@@ -119,6 +120,7 @@ export function fundImport(
   amount: number,
   arrival = w.day,
   confirm?: () => boolean,
+  check?: ImportCheck,
 ) {
   if (engine?.world) {
     if (amount <= (b.merchants ?? 0) && Number.isFinite(amount) && amount >= 0)
@@ -145,7 +147,7 @@ export function fundImport(
     // Check the deficit and the new invoice against a single, current
     // credit limit. A previous bid may have consumed the earlier quote.
     const f = w.factions[b.ownerId]
-    if (!financePurchase(f, b, loan, due, confirm, cash + own)) return false
+    if (!financePurchase(f, b, loan, due, confirm, cash + own, check)) return false
   } else if (confirm && !confirm()) return false
   if (own) b.businesses!.商社.reserves -= own
   b.merchants = amount + ((b.merchants ?? 0) - cash)

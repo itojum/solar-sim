@@ -199,3 +199,21 @@ it('quotes local basic supplies with delivered freight in a single Wasm pass', a
   expect(sites.map((b) => b.plant!.price[0])).toEqual(expected)
   expect(sites.map((b) => b.plant!.freight![0])).toEqual([0, 3])
 })
+
+it('counts the original exporter on delivery and starts a fresh ledger after replacement', () => {
+  const w = createWorld(2026)
+  const a = w.bases.b0, b = w.bases.b1, c = w.bases.b2
+  w.relations[relationKey(a.ownerId, b.ownerId)] = 80
+  w.relations[relationKey(c.ownerId, b.ownerId)] = 80
+  bookSale(w, a, b, 0, 2, 3, 0)
+  bookSale(w, a, b, 0, 1, 2, 0, c.ownerId)
+  const old = w.tradeRecord!
+  expect(old.exports[a.ownerId].amount).toBe(6)
+  expect(old.exports[c.ownerId].amount).toBe(2)
+  expect(old.exports[a.id].amount).toBe(8)
+  w.tradeRecord = { since: w.day, imports: {}, exports: {} }
+  bookSale(w, a, b, 0, 3, 3, 0, c.ownerId)
+  expect(w.tradeRecord.imports[b.id].amount).toBe(9)
+  expect(w.tradeRecord.exports[c.ownerId].count).toBe(1)
+  expect(old.exports[a.id].amount).toBe(8)
+})

@@ -8,8 +8,10 @@ import {
   collectPurchase,
   creditMonth,
   financePurchase,
+  type ImportCheck,
 } from './credit'
 import {
+  approvedRoom,
   fundImport,
   hold,
   importRoom,
@@ -49,6 +51,27 @@ it('draws actual bank cash once across desks and repays the recorded balance', (
   expect(a.merchants).toBe(20)
   expect(bank.cash).toBe(60)
   expect(bank.loans).toBe(0)
+})
+
+it('rechecks a ground purchase when another port draws against the same bank', () => {
+  const w = coldWorld(0)
+  const a = w.bases.b0, b = w.bases.b19
+  const bank = w.factions[a.ownerId].bank = openBank()
+  bank.cash = 60
+  bank.equity = 400
+  a.merchants = b.merchants = 0
+  a.businesses = b.businesses = undefined
+  a.office = b.office = undefined
+  const check: ImportCheck = {}
+  expect(approvedRoom(w, a, check)).toBe(60)
+  expect(fundImport(w, b, 40)).toBe(true)
+  expect(fundImport(w, a, 60, w.day, undefined, check)).toBe(false)
+  expect(bank.loans).toBe(40)
+  expect(approvedRoom(w, a, check)).toBe(20)
+  expect(fundImport(w, a, 20, w.day, undefined, check)).toBe(true)
+  expect(bank.cash).toBe(0)
+  expect(bank.loans).toBe(60)
+  expect(bank.book.map((l) => [l.base, l.balance])).toEqual([[b.id, 40], [a.id, 20]])
 })
 
 it('waits for unfunded old cargo to settle and carries negative cash forward', () => {
