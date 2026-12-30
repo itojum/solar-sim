@@ -18,7 +18,7 @@ import { operatorShare, desk } from './occupations'
 import { efficiencyGrade, efficiencyLabel } from '../data/efficiency'
 import { plantLines } from './pitLines'
 import { consumerIndex } from './cpi'
-import { automationRate, productivityPremium } from './automation'
+import { automationRate, hiringRatio, productivityPremium } from './automation'
 import { robotShare } from './robots'
 import { specialistShare, employmentProtected } from './employment'
 import { serviceDispute, serviceHiringDelay } from './servicePlots'
@@ -968,19 +968,17 @@ function planPositions(
     x.jobs = Math.round(posts * (1 - (x.robots?.share ?? 0)))
   } else {
     // Expanded lines share crews. Capacity still scales with all lines.
-    const posts =
-      ((vacancies(b, name, slot) * 40) / hours) * Math.sqrt(plantLines(b, x))
+    const lines = plantLines(b, x)
+    const base = (vacancies(b, name, slot) * 40) / hours
+    const posts = lines === 1 ? base : base * Math.sqrt(lines)
     const installedLevel = name === '商社' ? 1 : level
-    if (x.robots && x.manualShift) x.robots.share = 0
-    else if (x.robots)
-      x.robots.share = robotShare(
-        b,
-        name,
-        x,
-        posts * (1 - automationRate(name, installedLevel)),
-      )
-    const automated = automationRate(name, installedLevel, x.robots?.share)
-    x.jobs = Math.max(1, Math.round(posts * (1 - automated)))
+    let ratio = hiringRatio(name, installedLevel)
+    if (x.robots) {
+      x.robots.share = x.manualShift ? 0 : robotShare(b, name, x, posts * ratio)
+      if (x.robots.share !== 0)
+        ratio = 1 - automationRate(name, installedLevel, x.robots.share)
+    }
+    x.jobs = Math.max(1, Math.round(posts * ratio))
   }
   if (x.state === '休止') return 0
   if (school) return x.jobs
