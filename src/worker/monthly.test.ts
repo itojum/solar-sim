@@ -1,9 +1,6 @@
 import { expect, it } from 'vitest'
-import {
-  closeRegions,
-  regionalBooks,
-  regionalStride,
-} from '../sim/regionalBooks'
+import { closeRegions, regionalBooks } from '../sim/regionalBooks'
+import type { Branch } from '../sim/firmBranches'
 import { type Business } from '../sim/types'
 import { createWorld, step } from '../sim'
 import { Monthly, transfers, type MonthlyPacket } from './monthly'
@@ -36,17 +33,23 @@ it('preserves the entire world and sends only one page per populated month', () 
   const { monthly, queue, reply } = fixture()
   const world = createWorld(2026)
   const reference = structuredClone(world)
+  const local = structuredClone(world)
+  const sync = new Monthly()
   for (let day = 0; day < 90; day++) {
     const slot = day % 30
     monthly.advance(slot, () => step(world))
     step(reference)
+    sync.advance(slot, () => step(local))
     if (slot === 28 && day >= 30) {
       expect(queue).toHaveLength(1)
       expect(queue[0].page.count).toBeGreaterThan(0)
       reply()
     }
-    if (slot === 29)
-      expect(JSON.stringify(world) === JSON.stringify(reference)).toBe(true)
+    if (slot === 29) {
+      const saved = JSON.stringify(reference)
+      expect(JSON.stringify(world) === saved).toBe(true)
+      expect(JSON.stringify(local) === saved).toBe(true)
+    }
   }
   expect(queue).toHaveLength(0)
   expect(regionalBooks).toBeUndefined()
@@ -56,33 +59,35 @@ it('reuses only matching prefixes and preserves zero and missing sales', () => {
   const { monthly, reply } = fixture()
   const a = { profit: 2 ** 54, losses: 4 } as Business
   const b = { profit: 1, revenue: 0, losses: 2 } as Business
+  const list = [{ shop: a }, { shop: b }] as Branch[]
   monthly.advance(29, () => {
-    regionalBooks!.post(a, true)
-    regionalBooks!.post(b, false)
+    regionalBooks!.post(a, list)
+    regionalBooks!.post(b)
   })
   monthly.advance(0, () => {})
   reply()
   monthly.advance(29, () => {
     const book = regionalBooks!
-    expect(book.start(a)).toBe(0)
+    expect(book.start(list)).toBe(0)
     expect(book.valid(0, a, true)).toBe(true)
-    expect(book.valid(regionalStride, b, false)).toBe(true)
-    expect(book.prior.packet.data[16]).toBe(0)
-    expect(book.prior.packet.data[regionalStride + 16]).toBe(1)
-    expect(book.prior.packet.data[regionalStride + 15]).toBe(2)
+    expect(book.valid(1, b, false)).toBe(true)
+    expect(book.prior.statements.columns.anyRevenue[0]).toBe(0)
+    expect(book.prior.statements.columns.anyRevenue[1]).toBe(1)
+    expect(book.prior.statements.columns.minLosses[1]).toBe(2)
     b.revenue = undefined
-    expect(book.valid(regionalStride, b, false)).toBe(false)
+    expect(book.valid(1, b, false)).toBe(false)
   })
 })
 
 it('discards late results, ignores stale sequences and falls back on worker failure', () => {
   const { monthly, queue, worker, reply, stopped } = fixture()
   const x = { profit: 2, losses: 0 } as Business
-  const record = () => regionalBooks!.post(x, true)
+  const list = [{ shop: x }] as Branch[]
+  const record = () => regionalBooks!.post(x, list)
   monthly.advance(29, record)
   monthly.advance(0, () => {})
   monthly.advance(29, () => {
-    expect(regionalBooks!.start(x)).toBe(-1)
+    expect(regionalBooks!.start(list)).toBe(-1)
     record()
   })
   reply()
@@ -90,7 +95,7 @@ it('discards late results, ignores stale sequences and falls back on worker fail
   expect(queue[0].seq).toBe(2)
   worker.onmessage!(new MessageEvent('message', { data: { seq: 1 } }))
   reply()
-  monthly.advance(29, () => expect(regionalBooks!.start(x)).toBe(0))
+  monthly.advance(29, () => expect(regionalBooks!.start(list)).toBe(0))
   worker.onmessageerror!(new MessageEvent('messageerror'))
   expect(stopped()).toBe(true)
   monthly.advance(29, () => expect(regionalBooks).toBeUndefined())

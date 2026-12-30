@@ -2,4 +2,4 @@
 // closing step sees the very same regionalBooks binding as the controller.
 export * from '../sim'
 export { Monthly } from './monthly'
-export { closeRegions, regionalBooks } from '../sim/regionalBooks'
+export { closeRegions, regionalBooks, transfers } from '../sim/regionalBooks'

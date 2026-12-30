@@ -1,4 +1,4 @@
-import { startMonthly, type Monthly } from './monthly'
+import { startMonthly, Monthly } from './monthly'
 import { displayPlant } from '../wasm/state'
 import { restoreIdentities } from '../sim/companyNames'
 import { beginMovements } from '../sim/movementHistory'
@@ -338,7 +338,9 @@ function begin(seed: number, save?: Save, randomNations = false) {
   monthly =
     typeof self !== 'undefined' && self.name === 'ts-monthly'
       ? startMonthly()
-      : undefined
+      : typeof self !== 'undefined' && self.name === 'ts-soa'
+        ? new Monthly()
+        : undefined
   w = next.w
   closings = next.closings
   series = next.series

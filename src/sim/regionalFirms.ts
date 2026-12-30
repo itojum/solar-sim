@@ -1,4 +1,4 @@
-import { regionalBooks, regionalStride } from './regionalBooks'
+import { regionalBooks } from './regionalBooks'
 import { engine } from '../wasm/engine'
 import { poolFirms, postFirms, districtBills } from './regionalFirmWasm'
 import {
@@ -39,9 +39,17 @@ import type { Base, Business, World } from './types'
 // Only working cash, the production decision and the operating account
 // are pooled. Buildings, employment contracts, equipment and loans retain
 // their workplace identifiers. Closed estates must never finance entrants.
-function combine(list: Branch[], commonSize?: number) {
+function combine(
+  register: Register,
+  firm: number,
+  list: Branch[],
+  commonSize?: number,
+) {
+  const { offset, member } = register.index
+  const start = offset[firm],
+    end = offset[firm + 1]
   const first = list[0].shop
-  let cursor = regionalBooks?.start(first) ?? -1
+  let cursor = regionalBooks?.start(list) ?? -1
   let cost = 0,
     capacity = 0,
     payroll = 0,
@@ -76,22 +84,29 @@ function combine(list: Branch[], commonSize?: number) {
   let size = commonSize ?? 0,
     full = true
   if (commonSize === undefined)
-    for (const part of list) size += part.weight
-  for (const part of list) {
+    for (let i = start; i < end; i++)
+      size += register.workplaces[member[i]].weight
+  for (let i = start; i < end; i++) {
+    const part = register.workplaces[member[i]]
     const x = part.shop
     const weight = size > 0 ? part.weight / size : 1 / list.length
     part.weight = weight
-    if (cursor >= 0 && regionalBooks?.valid(cursor, x, part === list[0])) {
-      const a = regionalBooks.prior.packet.data
-      profit = a[cursor + 9]
-      cost = a[cursor + 10]
-      capacity = a[cursor + 11]
-      earningsTrend = a[cursor + 12]
-      turnoverTrend = a[cursor + 13]
-      revenue = a[cursor + 16] ? a[cursor + 14] : undefined
-      losses = a[cursor + 15]
-      cursor += regionalStride
-    } else {
+    const match = cursor >= 0 && regionalBooks?.valid(cursor, x, i === start)
+    // Read a prefix only once, at the last match or just before the
+    // first mismatch. Never add a changed branch to a later prefix.
+    if (cursor >= 0 && ((match && i + 1 === end) || (!match && i > start))) {
+      const a = regionalBooks!.prior.statements.columns
+      const k = match ? cursor : cursor - 1
+      profit = a.totalProfit[k]
+      cost = a.totalCost[k]
+      capacity = a.totalCapacity[k]
+      earningsTrend = a.totalEarnings[k]
+      turnoverTrend = a.totalTurnover[k]
+      revenue = a.anyRevenue[k] ? a.totalRevenue[k] : undefined
+      losses = a.minLosses[k]
+    }
+    if (match) cursor++
+    else {
       cursor = -1
       profit += x.profit
       losses = Math.min(losses, x.losses)
@@ -116,7 +131,8 @@ function combine(list: Branch[], commonSize?: number) {
     hours += (x.hours ?? 0) * weight
     capitalBase += x.capitalBase ?? 0
     originalBase += x.originalBase ?? 0
-    expansion += (x.pit ? addedLines(part.site, x) : (x.expansion ?? 0)) * weight
+    expansion +=
+      (x.pit ? addedLines(part.site, x) : (x.expansion ?? 0)) * weight
     delinquent = Math.max(delinquent, x.delinquent ?? 0)
     arrears += x.arrears ?? 0
     if (x.raised) raised = (raised ?? 0) + x.raised
@@ -138,7 +154,8 @@ function combine(list: Branch[], commonSize?: number) {
     if (x.recoveryShares) {
       const claims = x.recoveryShares
       if (!recoveryShares) recoveryShares = claims.slice()
-      else for (let i = 0; i < claims.length; i++) recoveryShares.push(claims[i])
+      else
+        for (let i = 0; i < claims.length; i++) recoveryShares.push(claims[i])
     }
     for (const id in x.outside) {
       const held = (outside ??= {})
@@ -190,7 +207,7 @@ function combine(list: Branch[], commonSize?: number) {
 // A closure reserves its original place in the book even when a live
 // branch elsewhere supplies the figures. Only wholly closed firms use
 // the first estate for forecasts.
-function registerBranches(sites: Base[]): Register {
+function registerBranches(sites: Base[]): Omit<Register, 'index'> {
   const workplaces: Listing[] = []
   const byName: Branches = Object.create(null)
   const estates: Record<string, Business> = {}
@@ -206,7 +223,8 @@ function registerBranches(sites: Base[]): Register {
   }
   const books = { ...estates }
   for (const name in byName) books[name] = byName[name][0].shop
-  return { workplaces, byName, books, order: Object.keys(books), estates }
+  const order = Object.keys(books)
+  return { workplaces, byName, books, order, estates }
 }
 
 // Membership, closure and enumeration order affect both the borrower
@@ -244,8 +262,7 @@ export function prepareRegionalFirms(
 ) {
   let register = branchRegister(market)
   if (!register || !refreshBranches(register, sites)) {
-    register = registerBranches(sites)
-    openBranches(market, register)
+    register = openBranches(market, registerBranches(sites))
   }
   const { books, order, byName, estates } = register
   invalidateWorkplaces(books)
@@ -257,10 +274,16 @@ export function prepareRegionalFirms(
     // order of additions. Partial firms still use their own active sites.
     let size = 0
     for (const site of sites) size += installed(site)
-    for (const name of order) {
+    for (let i = 0; i < order.length; i++) {
+      const name = order[i]
       const list = byName[name]
       books[name] = list
-        ? combine(list, list.length === sites.length ? size : undefined)
+        ? combine(
+            register,
+            i,
+            list,
+            list.length === sites.length ? size : undefined,
+          )
         : layOutBusiness(estates[name])
     }
   }
@@ -341,7 +364,7 @@ function postBranches(name: string, pooled: Business, sites: Branch[]) {
       const held = (shop.outside ??= {})
       for (const id of investors) held[id] = pooled.outside![id] * weight
     }
-    regionalBooks?.post(shop, shop === sites[0].shop)
+    regionalBooks?.post(shop, shop === sites[0].shop ? sites : undefined)
     if (name === '造船所' && site.yardActivity) {
       site.yardActivity.sales = site.yardActivity.cost = 0
       delete site.yardActivity.recruiting
@@ -450,7 +473,10 @@ export function reviewRegionalFirms(
         let previous = 0
         for (const { shop } of branches) {
           previous += shop.reserves
-          regionalBooks?.post(shop, shop === branches[0].shop)
+          regionalBooks?.post(
+            shop,
+            shop === branches[0].shop ? branches : undefined,
+          )
         }
         if (previous > 0 && previous !== x.reserves)
           for (const { shop } of branches)

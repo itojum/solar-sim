@@ -153,7 +153,7 @@ async function measure(bundle) {
     }
     const monthly = process.argv[5]
     const timing = monthly
-      ? await measureMonthly(sim, bundle, world, days, monthly === 'worker')
+      ? await measureMonthly(sim, bundle, world, days, monthly, process.argv[6] === 'compare')
       : undefined
     if (!monthly) advance(days)
     const production = engine && {
@@ -200,6 +200,7 @@ async function main() {
       years: { type: 'string', default: '10' },
       output: { type: 'string' },
       rounds: { type: 'string', default: '3' },
+      soa: { type: 'boolean', default: false },
       monthly: { type: 'boolean', default: false },
       resident: { type: 'boolean', default: false },
       wasm: { type: 'boolean', default: false },
@@ -219,6 +220,7 @@ async function main() {
     throw new Error('--years は正の数、--rounds は1以上の整数で指定')
   const days = Math.round(years * 365.25)
 
+  if (values.soa) values.monthly = true
   if (values.monthly && (values.wasm || values.resident || values.together || years > 10 || days < 60))
     throw Error('--monthly はTS版の60日以上10年以内の交互比較用です')
   if (values.resident) {
@@ -230,6 +232,7 @@ async function main() {
   const wasm = values.wasm && resolve(values.head, 'src/wasm/economy.wasm')
   const implementation = wasm
     ? (values.resident ? 'Zig/Wasm resident sha256=' : 'Zig/Wasm 月次生産・地域内決済 sha256=') + createHash('sha256').update(await readFile(wasm)).digest('hex')
+    : values.soa ? 'SoA同期・SoA非同期'
     : values.monthly ? 'TypeScript + 月次Worker' : 'TypeScript'
   console.log(values.resident ? '同じWasmで通常転記 → 常駐 ' + implementation : '比較元 TypeScript → 変更後 ' + implementation)
   const warmup = Math.min(days, 1096)
@@ -241,6 +244,7 @@ async function main() {
       await bundleStep(resolve(values.base), join(out, 'base'), values.resident, values.resident),
       await bundleStep(resolve(values.head), join(out, 'head'), values.wasm, values.resident, values.monthly),
     ]
+    if (values.soa) bundles.push(bundles[1])
     const rows = seeds.map((seed) => ({ seed, pairs: [] }))
     const profiles = []
     for (let i = 0; i < rounds; i++) {
@@ -249,7 +253,9 @@ async function main() {
       const pair = []
       for (const [side, bundle] of bundles.entries()) {
         // 最適化とメモリの回収を裏のスレッドで行うと、そのCPU時間が毎回変わる。
-        const args = values.monthly
+        const args = values.soa
+          ? [bundle, '', '', ['sync','soa','worker'][side], 'compare']
+          : values.monthly
           ? [bundle, '', '', side ? 'worker' : 'sync']
           : values.resident
           ? [bundle, wasm, side ? 'resident' : 'control']
@@ -272,7 +278,7 @@ async function main() {
       }
       // 最適化が効く前の遅い1回を、測定に含めない。
       if (!values.together)
-        for (const side of [0, 1])
+        for (const side of bundles.keys())
           await run(side, seeds[0], warmup)
 
       for (const [j, row] of rows.entries()) {
@@ -281,7 +287,16 @@ async function main() {
           result.push(
             ...(await Promise.all([run(0, row.seed), run(1, row.seed)])),
           )
-        else
+        else if (values.soa) {
+          for(let k=0;k<3;k++){
+            const side=(i+j+k)%3
+            result[side]=await run(side,row.seed)
+          }
+          for (const trial of result.slice(1)) {
+            if (trial.hash !== result[0].hash || hash(trial.economy) !== hash(result[0].economy))
+              throw Error('SoA比較の経済指標または世界が不一致 seed=' + row.seed)
+          }
+        } else
           for (const side of (i + j) % 2 ? [1, 0] : [0, 1])
             result[side] = await run(side, row.seed)
         row.pairs.push(result)
@@ -303,6 +318,10 @@ async function main() {
         child.kill()
         children.delete(child)
       }
+    }
+    if (values.soa) {
+      console.log(soaReport(rows, years, rounds))
+      return
     }
     console.log(report(rows, { years, rounds, together: values.together }))
     if (profiles.length) console.log(profileReport(seeds[0], ...profiles))
@@ -433,4 +452,55 @@ function report(rows, { years, rounds, together, field = 'cpuUs', label = 'CPU�
     '',
     `${cpus()[0]?.model.trim()}（${cpus().length}コア）、Node.js ${process.version}`,
   ].join('\n')
+}
+
+function soaReport(rows, years, rounds) {
+  const lines = [
+    `### ${years}年のSoA比較`,
+    '',
+    '単位は秒。各方式の時間と各回の時間比は別々に中央値を取り、総合差はシード別時間比の幾何平均。マイナスは短縮。',
+    '',
+  ]
+  for (const [field, label] of [
+    ['wallUs', '経過時間'],
+    ['progressUs', '進行CPU'],
+    ['cpuUs', '総CPU'],
+  ]) {
+    lines.push(
+      '#### ' + label,
+      '',
+      '| シード | 現行 | SoA同期 | SoA非同期 | 同期/現行 | 非同期/現行 | 非同期/同期 |',
+      '|---|---:|---:|---:|---:|---:|---:|',
+    )
+    const ratios = [[], [], []]
+    for (const { seed, pairs } of rows) {
+      const seconds = [0, 1, 2].map((i) =>
+        (median(pairs.map((p) => p[i][field])) / 1e6).toFixed(3),
+      )
+      const diffs = [
+        [1, 0],
+        [2, 0],
+        [2, 1],
+      ].map(([to, from], i) => {
+        const r = median(pairs.map((p) => p[to][field] / p[from][field]))
+        ratios[i].push(r)
+        return percent(r)
+      })
+      lines.push('| ' + [seed, ...seconds, ...diffs].join(' | ') + ' |')
+    }
+    lines.push(
+      '| 総合 | | | | ' +
+        ratios.map((r) => percent(geometricMean(r))).join(' | ') +
+        ' |',
+      '',
+    )
+  }
+  const samples = rows.flatMap((row) => row.pairs.map((p) => p[2]))
+  const sum = (key) => samples.reduce((n, s) => n + s[key], 0)
+  lines.push(
+    `月次Workerは${sum('sent')}要求、計測内に${sum('replies')}返信。月末に${sum('ready')}回利用可能、未着等${sum('missed')}回、再利用${sum('reused')}行（うち支店${sum('branchesReused')}行）。`,
+    `各シード${rounds}回、合計${samples.reduce((n, s) => n + s.economy.length, 0)}期の月別8指標と各試行の終了時の世界JSONが3方式で一致。`,
+    cpus()[0]?.model.trim() + ' / Node.js ' + process.version,
+  )
+  return lines.join('\n')
 }
