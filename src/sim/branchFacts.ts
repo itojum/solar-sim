@@ -72,20 +72,17 @@ function update(
 ) {
   const { ledger, group, id } = row
   const flags = ledger.table.columns.present
+  const mask = flags[id]
   if (value === undefined) {
-    if (!(flags[id] & bit)) return
-    flags[id] &= ~bit
+    if (!(mask & bit)) return
+    flags[id] = mask & ~bit
   } else {
-    if (
-      group.changed !== ledger.generation &&
-      flags[id] & bit &&
-      Object.is(values[id], value)
-    )
-      return
+    if (mask & bit) {
+      if (Object.is(values[id], value)) return
+    } else flags[id] = mask | bit
     values[id] = value
-    flags[id] |= bit
   }
-  if (group.changed !== ledger.generation) group.changed = ledger.generation
+  group.changed = ledger.generation
 }
 
 export function setProfit(shop: Business, value: number) {
@@ -192,6 +189,19 @@ export function read(shop: Business, out?: Statement): Readonly<Statement> {
   return out
 }
 
+// Plot allocation never needs losses, costs or either trend.
+type Output = Pick<Statement, 'profit' | 'capacity' | 'revenue'>
+export function readOutput(shop: Business, out?: Output): Readonly<Output> {
+  const row = branchRow(shop)
+  if (!row) return shop
+  out ??= scratch()
+  const a = row.ledger.table.columns, i = row.id, flags = a.present[i]
+  out.profit = a.profit[i]
+  out.capacity = flags & present.capacity ? a.capacity[i] : undefined
+  out.revenue = flags & present.revenue ? a.revenue[i] : undefined
+  return out
+}
+
 function smooth(previous: number | undefined, value: number) {
   return (previous ?? value) * 0.85 + value * 0.15
 }
@@ -249,20 +259,25 @@ export function chargeClient(
     i = row.id,
     flags = a.present[i]
   const profit = a.profit[i]
-  if (adjustTrend && flags & present.earningsTrend)
-    update(
-      row,
-      a.earningsTrend,
-      present.earningsTrend,
-      a.earningsTrend[i] - 0.15 * paid,
-    )
-  update(
-    row,
-    a.cost,
-    present.cost,
-    (flags & present.cost ? a.cost[i] : 0) + paid,
+  // One invoice changes up to three columns. After the first change the
+  // entire group is already ineligible for reuse until the next opening.
+  const cost = (flags & present.cost ? a.cost[i] : 0) + paid
+  const net = profit - paid
+  const adjust = adjustTrend && (flags & present.earningsTrend) !== 0
+  const earnings = adjust ? a.earningsTrend[i] - 0.15 * paid : 0
+  const required = present.cost | present.profit
+  if (
+    row.group.changed !== row.ledger.generation &&
+    ((flags & required) !== required ||
+      !Object.is(cost, a.cost[i]) ||
+      !Object.is(net, profit) ||
+      (adjust && !Object.is(earnings, a.earningsTrend[i])))
   )
-  update(row, a.profit, present.profit, profit - paid)
+    row.group.changed = row.ledger.generation
+  if (adjust) a.earningsTrend[i] = earnings
+  a.cost[i] = cost
+  a.profit[i] = net
+  if ((flags & required) !== required) a.present[i] = flags | required
   return profit
 }
 
