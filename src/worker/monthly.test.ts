@@ -1,3 +1,4 @@
+import { captureClosing } from './periods'
 import { exportWorld } from '../sim/branchLedger'
 import * as branchFacts from '../sim/branchFacts'
 import { expect, it } from 'vitest'
@@ -37,11 +38,19 @@ it('preserves the entire world and sends only one page per populated month', () 
   const reference = structuredClone(world)
   const local = structuredClone(world)
   const sync = new Monthly()
+  let resumedJSON: string | undefined
   for (let day = 0; day < 90; day++) {
     const slot = day % 30
     monthly.advance(slot, () => step(world))
     step(reference)
     sync.advance(slot, () => step(local))
+    // A save taken while the worker owns the output page needs only the
+    // canonical columns. It must also be usable by a plain TS simulation.
+    if (day === 60) {
+      const resumed = structuredClone(exportWorld(world))
+      for (let d = 61; d < 90; d++) step(resumed)
+      resumedJSON = JSON.stringify(resumed)
+    }
     if (slot === 28 && day >= 30) {
       expect(queue).toHaveLength(1)
       expect(queue[0].page.count).toBeGreaterThan(0)
@@ -49,6 +58,10 @@ it('preserves the entire world and sends only one page per populated month', () 
     }
     if (slot === 29) {
       const saved = JSON.stringify(reference)
+      const summary = JSON.stringify(captureClosing(reference))
+      expect(JSON.stringify(captureClosing(world)) === summary).toBe(true)
+      expect(JSON.stringify(captureClosing(local)) === summary).toBe(true)
+      if (day === 89) expect(resumedJSON === saved).toBe(true)
       expect(JSON.stringify(exportWorld(world)) === saved).toBe(true)
       expect(JSON.stringify(exportWorld(local)) === saved).toBe(true)
     }
