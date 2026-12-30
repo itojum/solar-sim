@@ -196,6 +196,7 @@ async function main() {
       rounds: { type: 'string', default: '3' },
       resident: { type: 'boolean', default: false },
       wasm: { type: 'boolean', default: false },
+      'base-wasm': { type: 'boolean', default: false },
       together: { type: 'boolean', default: false },
     },
   })
@@ -217,19 +218,25 @@ async function main() {
       throw new Error('常駐Benchは200年・1シード・同時1回で実行してください')
     values.wasm = true
   }
-  if (values.wasm && years !== 200) throw new Error('--wasm は200年比較用です')
+  if (values.wasm && years !== 50 && years !== 200)
+    throw new Error('--wasm は50年・200年比較用です')
+  if (values['base-wasm'] && !(values.wasm && years === 50))
+    throw new Error('--base-wasm は50年で --wasm と併用してください')
   const wasm = values.wasm && resolve(values.head, 'src/wasm/economy.wasm')
-  const implementation = wasm
-    ? (values.resident ? 'Zig/Wasm resident sha256=' : 'Zig/Wasm 月次生産・地域内決済 sha256=') + createHash('sha256').update(await readFile(wasm)).digest('hex')
+  const baseFile = values['base-wasm'] && resolve(values.base, 'src/wasm/economy.wasm')
+  const label = async file => file
+    ? (values.resident ? 'Zig/Wasm resident sha256=' : 'Zig/Wasm 月次生産・地域内決済 sha256=') + createHash('sha256').update(await readFile(file)).digest('hex')
     : 'TypeScript'
-  console.log(values.resident ? '同じWasmで通常転記 → 常駐 ' + implementation : '比較元 TypeScript → 変更後 ' + implementation)
+  const implementation = await label(wasm)
+  const baseline = values.resident ? implementation : await label(baseFile)
+  console.log(values.resident ? '同じWasmで通常転記 → 常駐 ' + implementation : '比較元 ' + baseline + ' → 変更後 ' + implementation)
   const warmup = Math.min(days, 1096)
   const root = fileURLToPath(new URL('..', import.meta.url))
   const out = await mkdtemp(join(root, 'node_modules/.bench-'))
   const children = new Set()
   try {
     const bundles = [
-      await bundleStep(resolve(values.base), join(out, 'base'), values.resident, values.resident),
+      await bundleStep(resolve(values.base), join(out, 'base'), !!baseFile || values.resident, values.resident),
       await bundleStep(resolve(values.head), join(out, 'head'), values.wasm, values.resident),
     ]
     const rows = seeds.map((seed) => ({ seed, pairs: [] }))
@@ -240,9 +247,10 @@ async function main() {
       const pair = []
       for (const [side, bundle] of bundles.entries()) {
         // 最適化とメモリの回収を裏のスレッドで行うと、そのCPU時間が毎回変わる。
+        const file = side ? wasm : baseFile
         const args = values.resident
           ? [bundle, wasm, side ? 'resident' : 'control']
-          : side === 1 && wasm ? [bundle, wasm] : [bundle]
+          : file ? [bundle, file] : [bundle]
         const child = fork(fileURLToPath(import.meta.url), args, {
           execArgv: ['--single-threaded'],
         })
@@ -297,10 +305,10 @@ async function main() {
     if (profiles.length) console.log(profileReport(seeds[0], ...profiles))
     if (years === 10 && !values.together)
       console.log(deoptReport(seeds, bundles, warmup, days))
-    if (years === 200) {
+    if (years === 50 || years === 200) {
       for (const { seed, pairs } of rows) {
         const [a, b] = pairs[0]
-        if (a.hash === b.hash) continue
+        if (years !== 200 || a.hash === b.hash) continue
         const keys = new Set([...Object.keys(a.fields), ...Object.keys(b.fields)])
         const changed = [...keys].filter((k) => a.fields[k] !== b.fields[k])
         console.log(
@@ -309,15 +317,19 @@ async function main() {
       }
       const stats = rows.map((row) => ({
         ...statisticsRecord(row, days),
+        baseProduction: row.pairs[0][0].production,
         production: row.pairs[0][1].production,
         resident: values.resident ? residentReport(row.seed, row.pairs[0]) : undefined,
-        implementation: { base: values.resident ? implementation : 'TypeScript', head: implementation },
+        implementation: { base: baseline, head: implementation },
       }))
-      for (const { seed, base, head, production } of stats) {
+      for (const { seed, base, head, production, baseProduction } of stats) {
+        if (baseProduction)
+          console.log(`比較元のWasm月次生産 シード ${seed} 呼び出し ${baseProduction.calls} 回、延べ ${baseProduction.areas} 地域`)
         if (production)
           console.log(
             `Wasm月次生産 シード ${seed} 呼び出し ${production.calls} 回、延べ ${production.areas} 地域、線形メモリ ${production.bytes} bytes`,
           )
+        if (years === 50) continue
         console.log(
           '\n' +
             footprintReport(seed, base.at(-1).footprint, head.at(-1).footprint),

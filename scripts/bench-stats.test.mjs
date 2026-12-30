@@ -672,6 +672,21 @@ test('uses incremental CPU per day and interval-end counts for slowdown', () => 
   assert.ok(report.includes('2.000 → 0.500'))
 })
 
+test('50年は長期統計のない実測値をまとめ、200年の記録が混ざった場合は拒否する', () => {
+  const side = { samples: [], hash: 'same', layoutHash: 'same' }
+  const stats = statisticsRecord({
+    seed: 0,
+    pairs: [[{ ...side, cpuUs: 2500000 }, { ...side, cpuUs: 2000000 }]],
+  }, 18263)
+  const rows = [{ seed: 0, stats, report: '月次608回' }]
+  assert.match(summary(rows, 50), /^### 50年の計算時間　−20\.0%/)
+  assert.match(combinedReport(rows, 50), /50年の計算時間[\s\S]*月次608回/)
+  assert.match(summary([...rows, { seed: 1 }], 50), /集計未完了（1\/2件）/)
+  assert.throws(() => summary(rows, 200), /計測日数/)
+  stats.timing.days = 73050
+  assert.throws(() => summary(rows, 50), /計測日数/)
+})
+
 test('200年の一覧は指定順を保ち、秒数を丸める前の比の幾何平均を出す', () => {
   const a = { hash: 'a', layoutHash: 'x' }
   const b = { hash: 'b', layoutHash: 'y' }

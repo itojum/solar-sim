@@ -19,8 +19,8 @@ export function historyLabel(pairs) {
   return '変化'
 }
 
-// 200年の各ランナーで同時に1回ずつ測った比を集計する。
-export function summary(results) {
+// 50年・200年の各ランナーで同時に1回ずつ測った比を集計する。
+export function summary(results, years = 200) {
   const rows = []
   const ratios = []
   for (const { seed, stats } of results) {
@@ -28,6 +28,8 @@ export function summary(results) {
       rows.push(`| ${seed} | — | — | **結果なし** | — |`)
       continue
     }
+    if (stats.timing.days !== undefined && stats.timing.days !== Math.round(years * 365.25))
+      throw Error(`シード ${seed} の計測日数が一致しません`)
     const { baseUs, headUs } = stats.timing.rounds[0]
     const ratio = headUs / baseUs
     ratios.push(ratio)
@@ -40,7 +42,7 @@ export function summary(results) {
       ? percent(geometricMean(ratios))
       : `集計未完了（${ratios.length}/${results.length}件）`
   return [
-    `### 200年の計算時間　${change}`,
+    `### ${years}年の計算時間　${change}`,
     '',
     '| シード | 比較元（秒） | 変更後（秒） | 差 | 歴史 |',
     '|---|---:|---:|---:|---|',
@@ -51,11 +53,11 @@ export function summary(results) {
 }
 
 // ステップ概要の1 MiB制限を受けないファイルに、各ランナーの出力をそのまま残す。
-export function combinedReport(results) {
+export function combinedReport(results, years = 200) {
   const sections = results
     .filter(({ stats }) => stats)
     .map(({ seed, report }) => `## シード ${seed}\n\n${report}`)
-  return [summary(results), ...sections].join('\n\n')
+  return [summary(results, years), ...sections].join('\n\n')
 }
 
 function median(values) {
@@ -135,7 +137,8 @@ async function readResult(seed, market) {
 
 if (import.meta.main) {
   const seeds = process.argv[2].split(',').map(Number)
-  const market = process.argv[3] === '--market-replay'
+  const market = process.argv.includes('--market-replay')
+  const years = process.argv[3] === '50' ? 50 : 200
   const results = await Promise.all(
     seeds.map((seed) => readResult(seed, market)),
   )
@@ -155,9 +158,9 @@ if (import.meta.main) {
     if (details.length)
       await writeFile('bench-report.md', [text, ...details].join('\n\n'))
   } else {
-    console.log(summary(results))
+    console.log(summary(results, years))
     if (results.some(({ stats }) => stats))
-      await writeFile('bench-report.md', combinedReport(results))
+      await writeFile('bench-report.md', combinedReport(results, years))
   }
   if (results.some(({ stats }) => !stats)) process.exitCode = 1
 }

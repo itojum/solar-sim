@@ -20,7 +20,11 @@ on:
         default: '2026,0,1,3'
         type: string
       wasm:
-        description: 変更後のみZig/Wasmで実行する（200年用）
+        description: 変更後にZig/Wasmを使う（50年または200年）
+        default: false
+        type: boolean
+      base_wasm:
+        description: 50年の予備比較で比較元もZig/Wasmにする（wasmと併用）
         default: false
         type: boolean
       resident:
@@ -36,10 +40,10 @@ on:
         default: false
         type: boolean
       years:
-        description: 年数（10は交互に3往復、200は同時に1回、20年ごとの統計付き）
+        description: 年数（10は交互に3往復、50と200は同時に1回、200のみ20年ごとの統計付き）
         default: '10'
         type: choice
-        options: ['10', '200']
+        options: ['10', '50', '200']
 
 permissions:
   contents: read
@@ -71,8 +75,10 @@ jobs:
         shell: bash
         env:
           HEAD_SHA: ${{ steps.head.outputs.commit }}
-          ENGINE_COMPARISON: ${{ inputs.wasm || inputs.resident || inputs.closed || inputs.market_replay }}
+          BASE_WASM_VALID: ${{ !inputs.base_wasm || (inputs.years == '50' && inputs.wasm && !inputs.resident && !inputs.closed && !inputs.market_replay) }}
+          ENGINE_COMPARISON: ${{ (inputs.wasm && !inputs.base_wasm) || inputs.resident || inputs.closed || inputs.market_replay }}
         run: |
+          if [ "$BASE_WASM_VALID" != true ]; then echo "base_wasm requires wasm and 50 years"; exit 1; fi
           # もう一方の浅いチェックアウトも参照し、履歴を取得せずに両端を比べる。
           export GIT_ALTERNATE_OBJECT_DIRECTORIES="$PWD/head/.git/objects"
           files=$(git -C base diff --name-only HEAD "$HEAD_SHA" -- \
@@ -92,8 +98,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # 10年は1台で全シードを順に、200年はシードごとに1台で測る。
-        seeds: ${{ fromJSON(format(inputs.years == '200' && '[{0}]' || '["{0}"]', inputs.seeds)) }}
+        # 10年は1台で全シードを順に、50・200年はシードごとに1台で測る。
+        seeds: ${{ fromJSON(format(inputs.years != '10' && '[{0}]' || '["{0}"]', inputs.seeds)) }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -117,6 +123,8 @@ jobs:
       - run: npm ci
       - if: inputs.wasm || inputs.resident
         run: npm --prefix bench/head run wasm
+      - if: inputs.base_wasm
+        run: npm --prefix bench/base run wasm
       - name: 独立市場またはセーブからの再生を比較する
         if: inputs.closed || inputs.market_replay
         shell: bash
@@ -152,16 +160,18 @@ jobs:
           SEEDS: ${{ matrix.seeds }}
           RESIDENT: ${{ inputs.resident }}
           WASM: ${{ inputs.wasm }}
+          BASE_WASM: ${{ inputs.base_wasm }}
           YEARS: ${{ inputs.years }}
         run: |
           options=(--rounds 3)
           report="$GITHUB_STEP_SUMMARY"
-          if [ "$YEARS" = 200 ]; then
+          if [ "$YEARS" != 10 ]; then
             options=(--rounds 1 --together --output bench-stats.json)
             report=bench-report.md
           fi
           if [ "$RESIDENT" = true ]; then options+=(--resident); fi
           if [ "$WASM" = true ]; then options+=(--wasm); fi
+          if [ "$BASE_WASM" = true ]; then options+=(--base-wasm); fi
           {
             echo "$BASE $(git -C bench/base rev-parse --short HEAD) → $BRANCH $(git -C bench/head rev-parse --short HEAD)"
             echo
@@ -169,7 +179,7 @@ jobs:
               --seeds "$SEEDS" --years "$YEARS" "${options[@]}"
           } | tee "$report"
       - uses: actions/upload-artifact@v4
-        if: inputs.years == '200'
+        if: inputs.years != '10'
         with:
           name: bench-stats-${{ matrix.seeds }}
           path: |
@@ -179,7 +189,7 @@ jobs:
 
   summary:
     needs: bench
-    if: ${{ !cancelled() && !inputs.closed && inputs.years == '200' && needs.bench.result != 'skipped' }}
+    if: ${{ !cancelled() && !inputs.closed && inputs.years != '10' && needs.bench.result != 'skipped' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -197,8 +207,9 @@ jobs:
         env:
           SEEDS: ${{ inputs.seeds }}
           REPLAY: ${{ inputs.market_replay }}
+          YEARS: ${{ inputs.years }}
         run: |
-          args=("$SEEDS")
+          args=("$SEEDS" "$YEARS")
           if [ "$REPLAY" = true ]; then args+=(--market-replay); fi
           node scripts/bench-summary.mjs "${args[@]}" >> "$GITHUB_STEP_SUMMARY"
       - name: 全シードの詳細を1ファイルで保存する
