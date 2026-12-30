@@ -49,7 +49,24 @@ it('工場の貨物融資を売上の後に一度だけ記帳し、残高が変�
   let reference = true
   let adopted = 0, repaid = 0
   const spy = vi.spyOn(cargo, 'prepareCargo').mockImplementation((...args) => {
+    const [world, markets, reviews, start, output] = args
+    const legacy = prepareCargo(world, markets, reviews, start)
+    expect(Array.isArray(legacy.rows)).toBe(true)
+    const next = output?.[legacy.rows.length]
+    if (output) {
+      // Simulate an old month in the same allocation. The host writes
+      // only inputs, so Zig must never rely on a cleared output slot.
+      output.fill(reference ? 0 : NaN, 0, legacy.rows.length)
+    }
     const prepared = prepareCargo(...args)
+    expect(prepared.rows.length).toBe(legacy.rows.length)
+    if (output) expect(prepared.rows).toBeInstanceOf(Float64Array)
+    if (output && prepared.rows instanceof Float64Array) {
+      expect(prepared.rows.buffer).toBe(output.buffer)
+      expect(prepared.rows.byteOffset).toBe(output.byteOffset)
+      expect(output[prepared.rows.length]).toBe(next)
+      if (reference) expect(Array.from(prepared.rows)).toEqual(legacy.rows)
+    }
     const { forecast } = prepared
     prepared.forecast = (out) => {
       if (reference) return

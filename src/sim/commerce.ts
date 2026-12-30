@@ -1,4 +1,4 @@
-import type { AgreementPlan } from './monthlyAgreements'
+import type { AgreementPlan, Review } from './monthlyAgreements'
 import { writeStore } from './orderBook'
 import { collectSpace, dispatchRules, marketSurvey, type SpaceBuyer } from './shippingMarket'
 import {
@@ -308,7 +308,7 @@ export function commerce(w: World, cycle = 1, plans?: PortPlans, agreements?: Ag
   const locked = withDealFeed(w, () =>
     withLoanIndex(() => {
       try {
-        return clearMarket(w, ground, cycle, orders, plans)
+        return clearMarket(w, ground, cycle, orders, plans, review)
       } finally {
         orders.finishOpening()
       }
@@ -330,6 +330,7 @@ function clearMarket(
   cycle: number,
   orders: OrderBook,
   plans?: PortPlans,
+  review?: Review,
 ) {
   const ports: Port[] = []
   const sellers: Port[] = []
@@ -616,7 +617,7 @@ function clearMarket(
     !quays.size &&
     ports.every((b) => !b.ring && b.bodyId === ports[0].bodyId)
   ) {
-    groundMarket(w, ground, incoming, locked, resaleOrders, undefined, orders)
+    groundMarket(w, ground, incoming, locked, resaleOrders, undefined, orders, undefined, undefined, review)
     return locked
   }
   const options: Candidate[][] = []
@@ -805,6 +806,7 @@ function clearMarket(
     orders,
     hasFlight,
     premium,
+    review,
   )
   // Give the spot market its own bounded search. Successful bookings
   // still consume handling slots and are included in incoming quantities.

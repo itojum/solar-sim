@@ -273,3 +273,18 @@ it('drops the duplicate-loan rejection when the first branch no longer needs its
   expect(w.factions.f.bank!.book.map(l => [l.base, l.balance])).toEqual([['c', 4]])
   expect(b.businesses!.factory.reserves).toBe(5)
 })
+
+it('給与融資を前月の作業領域に直接記入し、未使用域と重複する借り手を除く', () => {
+  const w = fixture()
+  const { a, b } = w.bases
+  const offices = [a, a, b]
+  const ref = inventoryPayroll(w, offices, true)
+  const memory = new Float64Array(ref.rows.length + 4).fill(-99)
+  const plan = inventoryPayroll(w, offices, true, memory.subarray(2))
+  expect(plan.rows).toBeInstanceOf(Float64Array)
+  expect(Array.from(plan.rows)).toEqual(ref.rows)
+  expect(plan.positions).toEqual(ref.positions)
+  expect(memory[1]).toBe(-99)
+  expect(memory.at(-2)).toBe(-99)
+  expect(() => inventoryPayroll(w, offices, true, memory.subarray(5))).toThrow(RangeError)
+})

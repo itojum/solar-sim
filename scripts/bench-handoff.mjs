@@ -193,6 +193,22 @@ export function handoffProbe() {
         for (const [key, , condition] of rejections)
           replace(condition, '(' + condition + ' && ++globalThis.__times.sites.rejected.' + key + ')')
         return source
+      } else if (file === 'monthlyCapital.ts') {
+        after('const contribute: Contribution = (b, project, bill, loan) => {',
+          'globalThis.__times.sites.capitalChecks++;')
+        before('    return own', 'globalThis.__times.sites.capitalPosts++;')
+        return source
+      } else if (file === 'monthlyBasics.ts') {
+        after('post(market, slot, shop, invoice, allocated, sale) {',
+          'globalThis.__times.sites.basicChecks++;')
+        before('recordSales(shop, sale)', 'globalThis.__times.sites.basicPosts++;')
+        return source
+      } else if (file === 'ground.ts' && source.includes('openingLot(w, depot, i, held)')) {
+        before('if (at) free = depot.opening![at + 35]',
+          'globalThis.__times.sites.lotChecks++; if (at) globalThis.__times.sites.lotPosts++;')
+        before('const q = prior === null ? quote(w, source, order, i, contractQuote, a) : prior',
+          'globalThis.__times.sites.contractChecks++; if (prior !== null) globalThis.__times.sites.contractPosts++;')
+        return source
       } else if (file === 'monthlyPorts.ts') {
         // A validated order can later be capped by the regional market.
         // Count those two decisions separately, including stale quotes.
@@ -253,6 +269,8 @@ function counters() {
   const sites = { total: 0, upkeep: 0, housing: 0, cities: 0, localHomes: 0, grids: 0, development: 0,
     retired: 0, recycling: 0, active: 0, academy: 0, survey: 0, factories: 0, review: 0, invoices: 0,
     rejected: Object.fromEntries(rejections.map(([key]) => [key, 0])),
+    capitalChecks: 0, capitalPosts: 0, basicChecks: 0, basicPosts: 0,
+    lotChecks: 0, lotPosts: 0, contractChecks: 0, contractPosts: 0,
     factoryAttempts: 0, factoryPosts: 0, branchAttempts: 0, branchPosts: 0,
     sellAttempts: 0, sellPosts: 0, profitAttempts: 0, profitPosts: 0,
     stores: 0, quotes: 0, pools: 0, caps: 0, accounts: 0, values: 0,
@@ -428,6 +446,10 @@ function siteCoverage(rows) {
       ['工場決算（照合した工場）', 'factoryPosts', 'factoryAttempts'],
       ['支店別の精算（照合した地域企業）', 'branchPosts', 'branchAttempts'],
       ['家計の購入額（市場数）', 'purchases', 'householdMarkets'],
+      ['建設への出資（照合した工事）', 'capitalPosts', 'capitalChecks'],
+      ['基礎施設の損益（照合した施設）', 'basicPosts', 'basicChecks'],
+      ['地上取引の供出量（算定した売り手・品目）', 'lotPosts', 'lotChecks'],
+      ['地上定期契約の見積もり（不成立の判定を含む）', 'contractPosts', 'contractChecks'],
       ['開場注文と価格（港・品目）', 'quotes', 'stores'],
       ['地域注文の上限（地域・注文品目）', 'caps', 'pools'],
       ['国内生産の評価（拠点・品目、ゼロを含む）', 'values', 'accounts'],

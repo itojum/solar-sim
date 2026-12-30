@@ -10,7 +10,7 @@ type Monthly = NonNullable<typeof engine>['production']
 type Area = { b: Base; district?: { sites: Base[] }; tasks?: { operating?: { ports: Float64Array } } }
 export type AgreementPlan = NonNullable<ReturnType<typeof prepareAgreements>>
 export type Review = NonNullable<ReturnType<AgreementPlan['consume']>>
-const width = 16
+const width = 20
 export function agreementWords(w: World) {
   const count = agreementRows(w)?.length ?? 0
   return count ? 2 + width * count : 0
@@ -80,6 +80,9 @@ export function prepareAgreements(
     data[k + 8] = kind >= 2 && a.item < 5 ? to.balance[resources[a.item]] : 0
     data[k + 9] = kind >= 2 ? output(to, a.item) : -1
     data[k + 10] = kind >= 2 ? control(a.seller, a.buyer, a.item) : -1
+    const source = (kind & 3) === 3 && a.next <= day && a.item >= 5 ? output(entry.from, a.item) : -1
+    data[k + 16] = source < 0 ? 0 : a.seller === a.buyer ? source : -source
+    data[k + 17] = a.unitPrice
     k += width
   }
 
@@ -115,17 +118,23 @@ export function prepareAgreements(
     return data[at + 4] === a.next && data[at + 5] === a.misses &&
       (!!(data[at] & 8) || data[at + 11] === 6) === !!a.reprice ? at + 14 : 0
   }
+  function current(world: World) {
+    return world === w && day === w.day && engine?.production === monthly &&
+      monthly.runs === run && data.buffer === engine.memory.buffer &&
+      data[1] === 1 && index === agreementRows(w)
+  }
+  function quotes(world: World) {
+    if (current(world)) return { data, duties: tariffs.data }
+  }
   let consumed = false
   function consume(world: World) {
     if (consumed) return
     consumed = true
-    if (world !== w || day !== w.day || engine?.production !== monthly ||
-        monthly.runs !== run || data.buffer !== engine.memory.buffer ||
-        data[1] !== 1 || index !== agreementRows(w)) return
+    if (!current(world)) return
     for (const [buyer, sellers] of bands)
       for (const [seller, { band }] of sellers)
         if (band !== agreementBand(w, seller, buyer)) return
-    return { data, review, order }
+    return { data, review, order, quotes }
   }
   return { data, consume }
 }

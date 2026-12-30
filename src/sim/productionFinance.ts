@@ -41,7 +41,7 @@ export function closeProductionFinance(
   run(live, 246, environment, grants, payroll, links)
 }
 
-type Section = { rows: number[]; post(data: Float64Array): void }
+type Section = { rows: number[] | Float64Array; post(data: Float64Array): void }
 
 // Each post consumes its output synchronously without starting a new ledger.
 function run(

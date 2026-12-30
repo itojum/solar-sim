@@ -43,8 +43,10 @@ function postBudget(f: Faction, out: Float64Array, k: number) {
   }
 }
 
-export function subsidyMonth(w: World, bases: Base[], early = false) {
-  const rows: number[] = []
+export function subsidyMonth(w: World, bases: Base[], early = false, output?: Float64Array) {
+  const rows: number[] | Float64Array = output ?? []
+  const day = w.day
+  let used = 0
   const positions = new Map<Business, number>()
   const groups = new Map<Faction, Base[]>()
   const budgets = new Map<Faction, number>()
@@ -86,44 +88,34 @@ export function subsidyMonth(w: World, bases: Base[], early = false) {
       r = resources[i]
     const branches = firmBranches(b, name)
     const parts: Part[] = []
-    utilities.push({ shop: x, owner: f.id, k: rows.length, parts })
-    rows.push(
-      x.arrears ?? 0,
-      x.rate,
-      b.labor?.reference ?? x.wage ?? 0,
-      data.resources[r].demand,
-      retail[i],
-      b.households?.basicScale ?? 1,
-      p.used[i],
-      p.spoiled?.[i] ?? 0,
-      p.stock[rations],
-      b.balance[r],
-      p.price[i],
-      p.freight?.[i] ?? 0,
-      branches?.length || 1,
-      0,
-      0,
-      0,
-      0,
-      0,
-      0,
-    )
+    utilities.push({ shop: x, owner: f.id, k: used, parts })
+    rows[used++] = x.arrears ?? 0
+    rows[used++] = x.rate
+    rows[used++] = b.labor?.reference ?? x.wage ?? 0
+    rows[used++] = data.resources[r].demand
+    rows[used++] = retail[i]
+    rows[used++] = b.households?.basicScale ?? 1
+    rows[used++] = p.used[i]
+    rows[used++] = p.spoiled?.[i] ?? 0
+    rows[used++] = p.stock[rations]
+    rows[used++] = b.balance[r]
+    rows[used++] = p.price[i]
+    rows[used++] = p.freight?.[i] ?? 0
+    rows[used++] = branches?.length || 1
+    for (let j = 0; j < 6; j++) rows[used++] = 0
     function branch(site: Base, shop: Business, weight: number) {
       const list = inbound(site.id)
-      if (branches) parts.push({ shop, k: rows.length })
-      rows.push(
-        weight,
-        shop.utility?.until ?? -1,
-        +(shop.utility?.owner === f.id),
-        list?.length ?? 0,
-      )
+      if (branches) parts.push({ shop, k: used })
+      rows[used++] = weight
+      rows[used++] = shop.utility?.until ?? -1
+      rows[used++] = +(shop.utility?.owner === f.id)
+      rows[used++] = list?.length ?? 0
       if (list)
-        for (const s of list)
-          rows.push(
-            s.route!.arrive,
-            s.cargo[r],
-            +(s.route!.from === s.route!.to),
-          )
+        for (const s of list) {
+          rows[used++] = s.route!.arrive
+          rows[used++] = s.cargo[r]
+          rows[used++] = +(s.route!.from === s.route!.to)
+        }
     }
     if (branches?.length)
       for (const part of branches) branch(part.site, part.shop, part.weight)
@@ -144,31 +136,26 @@ export function subsidyMonth(w: World, bases: Base[], early = false) {
     const air = lifeSupport(b, name)
     // The catalogue assigns at most one good to each facility.
     const i = factoryItems(name)[0]
-    const k = rows.length
+    const k = used
     positions.set(x, k)
-    rows.push(
-      0,
-      site,
-      slot,
-      x.state === '閉鎖' ? 0 : x.state === '休止' ? 1 : 2,
-      x.profit,
-      x.reserves,
-      x.losses,
-      x.revenue ?? 0,
-      x.workers ?? 0,
-      x.payroll ?? 0,
-      +air,
-      basicItems(name).length,
-      +strategic.has(name),
-      r ? b.stock[r] : air && p ? p.stock[5] : 1,
-      r ? b.reserves[r] : air && p ? p.target[5] : 1,
-      f.duties?.dependency[i] ?? 0,
-      p?.made[slot >= 0 ? slot : i] ?? 0,
-      0,
-      0,
-      0,
-      0,
-    )
+    rows[used++] = 0
+    rows[used++] = site
+    rows[used++] = slot
+    rows[used++] = x.state === '閉鎖' ? 0 : x.state === '休止' ? 1 : 2
+    rows[used++] = x.profit
+    rows[used++] = x.reserves
+    rows[used++] = x.losses
+    rows[used++] = x.revenue ?? 0
+    rows[used++] = x.workers ?? 0
+    rows[used++] = x.payroll ?? 0
+    rows[used++] = +air
+    rows[used++] = basicItems(name).length
+    rows[used++] = +strategic.has(name)
+    rows[used++] = r ? b.stock[r] : air && p ? p.stock[5] : 1
+    rows[used++] = r ? b.reserves[r] : air && p ? p.target[5] : 1
+    rows[used++] = f.duties?.dependency[i] ?? 0
+    rows[used++] = p?.made[slot >= 0 ? slot : i] ?? 0
+    for (let j = 0; j < 4; j++) rows[used++] = 0
     // Early production has no final utility invoices or supply levels.
     // Recheck those contracts at allocation, including regional branches.
     if (
@@ -179,77 +166,65 @@ export function subsidyMonth(w: World, bases: Base[], early = false) {
       f.budget &&
       !w.utilityControl
     ) {
-      const start = rows.length
+      const start = used
       utility(b, f, name, x, slot)
-      rows[k + 17] = rows.length - start
+      rows[k + 17] = used - start
     }
   }
 
-  if (groups.size) rows.push(w.day, YEAR)
+  if (groups.size) {
+    rows[used++] = day
+    rows[used++] = YEAR
+  }
   for (const [f, group] of groups) {
-    const k = rows.length,
+    const k = used,
       budget = f.budget
     budgets.set(f, k)
-    rows.push(
-      group.length,
-      0,
-      +!!budget,
-      f.accounts?.gdp ?? 0,
-      budget?.trend ?? 0,
-      budget?.revenue ?? 0,
-      budget?.investmentIncome ?? 0,
-      budget?.debt ?? 0,
-      +!!budget?.stress,
-      budget?.reserves ?? 0,
-      f.values.expansion,
-      f.values.military,
-      f.values.trade,
-      +w.wars.some((x) => x.attacker === f.id || x.defender === f.id),
-      0,
-      0,
-      0,
-      0,
-      0,
-      0,
-      0,
-      0,
-      0,
-      0,
-      0,
-      0,
-      0,
-      0,
-      0,
-    )
+    rows[used++] = group.length
+    rows[used++] = 0
+    rows[used++] = +!!budget
+    rows[used++] = f.accounts?.gdp ?? 0
+    rows[used++] = budget?.trend ?? 0
+    rows[used++] = budget?.revenue ?? 0
+    rows[used++] = budget?.investmentIncome ?? 0
+    rows[used++] = budget?.debt ?? 0
+    rows[used++] = +!!budget?.stress
+    rows[used++] = budget?.reserves ?? 0
+    rows[used++] = f.values.expansion
+    rows[used++] = f.values.military
+    rows[used++] = f.values.trade
+    rows[used++] = +w.wars.some((x) => x.attacker === f.id || x.defender === f.id)
+    for (let j = 0; j < 15; j++) rows[used++] = 0
     for (const b of group) {
-      sites.set(b, rows.length)
-      rows.push(
-        0,
-        +!!b.unmanned,
-        b.basicCoverage ?? 1,
-        +!!b.blockade,
-        +(b.status === 'settling' || b.status === 'recovering'),
-        b.stability ?? 0,
-        +!!b.shipOrders?.length,
-        b.labor?.unemployment ?? 0,
-        b.kind === 'colony' ? 2 : b.kind === 'city' ? 1 : 0,
-        b.population,
-        +(b.status === 'evacuating'),
-        b.damage,
-        b.distance,
-        b.plant ? (b.labor?.incomeTax ?? 0) : 0,
-      )
+      sites.set(b, used)
+      rows[used++] = 0
+      rows[used++] = +!!b.unmanned
+      rows[used++] = b.basicCoverage ?? 1
+      rows[used++] = +!!b.blockade
+      rows[used++] = +(b.status === 'settling' || b.status === 'recovering')
+      rows[used++] = b.stability ?? 0
+      rows[used++] = +!!b.shipOrders?.length
+      rows[used++] = b.labor?.unemployment ?? 0
+      rows[used++] = b.kind === 'colony' ? 2 : b.kind === 'city' ? 1 : 0
+      rows[used++] = b.population
+      rows[used++] = +(b.status === 'evacuating')
+      rows[used++] = b.damage
+      rows[used++] = b.distance
+      rows[used++] = b.plant ? (b.labor?.incomeTax ?? 0) : 0
     }
     if (!budget)
       for (const b of group) {
         const p = b.plant
         if (!p) continue
         rows[k + 1] += p.made.length
-        for (let i = 0; i < p.made.length; i++)
-          rows.push(p.price[i], p.made[i], p.inputs[i])
+        for (let i = 0; i < p.made.length; i++) {
+          rows[used++] = p.price[i]
+          rows[used++] = p.made[i]
+          rows[used++] = p.inputs[i]
+        }
       }
-    const size = rows.length
-    rows.push(0)
+    const size = used
+    rows[used++] = 0
     for (const [j, b] of group.entries()) {
       for (let i = 0; i < b.facilities.length; i++) {
         const facility = b.facilities[i]
@@ -258,7 +233,7 @@ export function subsidyMonth(w: World, bases: Base[], early = false) {
       }
       for (const name of b.factories ?? []) claim(b, f, j, name, -1)
     }
-    rows[size] = rows.length - size - 1
+    rows[size] = used - size - 1
   }
 
   function post(out: Float64Array) {
@@ -350,8 +325,8 @@ export function subsidyMonth(w: World, bases: Base[], early = false) {
     }
     return {
       begin(world) {
-        if (!early || consumed || world !== w || out.length !== rows.length ||
-            w.day !== rows[0] || w.day !== out[0] || out[1] !== YEAR) return false
+        if (!early || consumed || world !== w || out.length !== used ||
+            w.day !== day || w.day !== out[0] || out[1] !== YEAR) return false
         consumed = true
         return true
       },
@@ -418,5 +393,6 @@ export function subsidyMonth(w: World, bases: Base[], early = false) {
       },
     }
   }
-  return { rows, positions, post, forecast, yard }
+  if (output && used > output.length) throw new RangeError('月次融資・補助金の作業領域が不足しています')
+  return { rows: output ? output.subarray(0, used) : rows, positions, post, forecast, yard }
 }

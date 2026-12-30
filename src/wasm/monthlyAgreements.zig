@@ -21,6 +21,7 @@ const Row = extern struct {
     reason: f64,
     amount: f64,
     filled: f64,
+    ground: @import("monthlyGround.zig").Contract,
 };
 
 fn position(value: f64, len: usize) ?usize {
@@ -41,7 +42,8 @@ pub fn run(data: []f64, tariffs: []const f64, scratch: []const f64) bool {
             const at = position(r.port, scratch.len -| 1) orelse return false;
             demand = lines.demandFor(r.balance, scratch[at + 1], scratch[at]);
         }
-        const open = if (r.tariff == -1) false else tariffs[position(r.tariff, tariffs.len) orelse return false] != std.math.inf(f64);
+        const duty = if (r.tariff == -1) std.math.inf(f64) else tariffs[position(r.tariff, tariffs.len) orelse return false];
+        const open = duty != std.math.inf(f64);
         var a = lines.Agreement{
             .closed = @floatFromInt(@intFromBool(kind == 0)),
             .ended = r.expiry,
@@ -61,6 +63,11 @@ pub fn run(data: []f64, tariffs: []const f64, scratch: []const f64) bool {
         lines.review(&a, day);
         r.status = a.status;
         r.due = a.due;
+        r.ground.price = -1;
+        r.ground.unit = 0;
+        if (a.due != 0 and r.ground.source != 0 and r.port != -1 and demand > 0) {
+            if (!r.ground.quote(scratch, r.port, duty, flags & 8 != 0 or a.status == 6)) return false;
+        }
         r.amount = -1;
         r.filled = -1;
         r.reason = 0;
@@ -84,7 +91,7 @@ pub fn run(data: []f64, tariffs: []const f64, scratch: []const f64) bool {
 }
 
 test "local renegotiation, missed and filled orders share the actual destination's demand" {
-    var x = [_]f64{ 100, 0, 3, 100, 0, 1, 100, 1, 15, 90, -1, 0, 1, 0, 0, 0, 0, 0 };
+    var x = [_]f64{ 100, 0, 3, 100, 0, 1, 100, 1, 15, 90, -1, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
     const ports = [_]f64{ 2, 6 };
     const tariffs = [_]f64{ std.math.inf(f64), 0.1 };
     try std.testing.expect(run(&x, &tariffs, &ports));

@@ -18,7 +18,7 @@ const Header = extern struct {
     demand: Goods,
     bid: Goods,
 };
-const Posting = extern struct {
+pub const Posting = extern struct {
     store: market.Store,
     quote: [4]f64,
     inputs: f64,
@@ -35,6 +35,7 @@ const Posting = extern struct {
     added: f64,
     loss: f64,
     due: f64,
+    ground: @import("monthlyGround.zig").Lot,
 
     fn account(p: *Posting, h: *const Header, i: usize) void {
         const s = &p.store;
@@ -118,6 +119,7 @@ pub fn run(data: []f64, r: *const economy.Region, sites: []const f64, repairs: [
             var store = s.*;
             store.cargo *= h.months;
             p.quote = market.orders(store);
+            p.ground = .open(store, p.quote, h.mass[i]);
             volume += h.mass[i] * s.target;
             if (h.basket[i] != 0) basket += s.price * h.basket[i] / p.quality;
             p.account(h, i);
@@ -164,8 +166,8 @@ fn sharedBook(h: *Header, ports: []const Port) bool {
 
 test "handling and product accounts use the cleared store" {
     comptime {
-        std.debug.assert(@sizeOf(Posting) == 32 * 8);
-        std.debug.assert(@sizeOf(Port) == (14 + 40 * 32) * 8);
+        std.debug.assert(@sizeOf(Posting) == 36 * 8);
+        std.debug.assert(@sizeOf(Port) == (14 + 40 * 36) * 8);
     }
     var h = std.mem.zeroes(Header);
     h.output_price[28] = 8;

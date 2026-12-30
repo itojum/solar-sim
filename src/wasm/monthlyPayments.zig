@@ -120,7 +120,7 @@ pub const Book = struct {
                 if (g.len != 0) g[5] = accounts.initialReserves(f);
             }
         }
-        if (!grants.close(book.aid)) return false;
+        if (!grants.monthly(book.aid, book.loans)) return false;
         cursor = book.links;
         while (cursor.len != 0) {
             const area = Area.next(&cursor, scratch) orelse return false;

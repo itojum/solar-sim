@@ -292,3 +292,17 @@ it('予測後に公共契約が必要になったら現物の供給量に基づ�
   expect(f.subsidyBudget!.allocations!.public).toBe(10)
   expect(b.subsidy).toBeCloseTo(f.subsidyBudget!.paid)
 })
+
+it('国別補助金の申請を前月の作業領域へ直接記入し、台帳の境界を守る', () => {
+  const w = coldWorld(0)
+  const offices = Object.values(w.bases)
+  const ref = subsidyMonth(w, offices, true)
+  const memory = new Float64Array(ref.rows.length + 4).fill(-99)
+  const plan = subsidyMonth(w, offices, true, memory.subarray(2))
+  expect(plan.rows).toBeInstanceOf(Float64Array)
+  expect(Array.from(plan.rows)).toEqual(Array.from(Float64Array.from(ref.rows)))
+  expect(plan.positions).toEqual(ref.positions)
+  expect(memory[1]).toBe(-99)
+  expect(memory.at(-2)).toBe(-99)
+  expect(() => subsidyMonth(w, offices, true, memory.subarray(5))).toThrow(RangeError)
+})

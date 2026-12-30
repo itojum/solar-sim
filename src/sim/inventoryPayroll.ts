@@ -11,7 +11,7 @@ const claimWords = 19
 
 // A regional shop holds the proceeds. The first operating branch is the
 // borrower, including for duplicate-loan checks later in the same closing.
-export function inventoryPayroll(w: World, bases: Base[], monthly = false) {
+export function inventoryPayroll(w: World, bases: Base[], monthly = false, output?: Float64Array) {
   const day = w.day
   const production = engine?.production
   const run = production && production.runs + 1
@@ -21,30 +21,30 @@ export function inventoryPayroll(w: World, bases: Base[], monthly = false) {
     { id: number; f: Faction; first: Map<string, number> }
   >()
   const claims: { bank: Bank; name: string; base: string; shop: Business; read: boolean }[] = []
-  const rows: number[] = [corporateRate, 0]
+  const rows: number[] | Float64Array = output ?? []
+  let used = 2
+  rows[0] = corporateRate
   for (const b of bases) {
     const f = w.factions[b.ownerId],
       bank = f.bank
     if (!bank || b.unmanned || b.blockade || banks.has(bank)) continue
     banks.set(bank, { id: banks.size, f, first: new Map() })
     const pool = f.budget?.finance
-    rows.push(
-      bank.cash,
-      bank.deposits,
-      bank.loans,
-      bank.funding ?? 0,
-      bank.equity,
-      bank.rate,
-      bank.stress,
-      +bank.crisis,
-      pool?.cash ?? 0,
-      f.budget?.trend ?? 0,
-      +!!pool,
-      0,
-    )
+    rows[used++] = bank.cash
+    rows[used++] = bank.deposits
+    rows[used++] = bank.loans
+    rows[used++] = bank.funding ?? 0
+    rows[used++] = bank.equity
+    rows[used++] = bank.rate
+    rows[used++] = bank.stress
+    rows[used++] = +bank.crisis
+    rows[used++] = pool?.cash ?? 0
+    rows[used++] = f.budget?.trend ?? 0
+    rows[used++] = +!!pool
+    rows[used++] = 0
   }
   rows[1] = banks.size
-  const start = rows.length
+  const start = used
   for (const b of bases) {
     const bank = w.factions[b.ownerId].bank
     if (!bank || b.unmanned || b.blockade) continue
@@ -63,32 +63,33 @@ export function inventoryPayroll(w: World, bases: Base[], monthly = false) {
       const key = site.id + '|' + name
       const index = first.get(key) ?? claims.length
       first.set(key, index)
-      positions.set(shop, rows.length + 2)
-      rows.push(
-        id,
-        index,
-        shop.subsidy ?? 0,
-        shop.reserves,
-        shop.stockChange ?? 0,
-        shop.profit,
-        shop.payroll,
-        shop.revenue ?? 0,
-        shop.cost ?? 0,
-        shop.turnoverTrend ?? 0,
-        shop.earningsTrend ?? 0,
-        shop.losses,
-        +!!shop.badDebt,
-        +!!shop.arrears,
-        +(shop.state === '閉鎖' || !!site.blockade || debt.split),
-        +debt.missed,
-        +debt.ordinary,
-        0,
-        0,
-      )
+      positions.set(shop, used + 2)
+      rows[used++] = id
+      rows[used++] = index
+      rows[used++] = shop.subsidy ?? 0
+      rows[used++] = shop.reserves
+      rows[used++] = shop.stockChange ?? 0
+      rows[used++] = shop.profit
+      rows[used++] = shop.payroll
+      rows[used++] = shop.revenue ?? 0
+      rows[used++] = shop.cost ?? 0
+      rows[used++] = shop.turnoverTrend ?? 0
+      rows[used++] = shop.earningsTrend ?? 0
+      rows[used++] = shop.losses
+      rows[used++] = +!!shop.badDebt
+      rows[used++] = +!!shop.arrears
+      rows[used++] = +(shop.state === '閉鎖' || !!site.blockade || debt.split)
+      rows[used++] = +debt.missed
+      rows[used++] = +debt.ordinary
+      rows[used++] = 0
+      rows[used++] = 0
       claims.push({ bank, name, base: site.id, shop, read: false })
     }
   }
-  if (!claims.length) rows.length = 0
+  if (!claims.length) {
+    used = 0
+    if (Array.isArray(rows)) rows.length = 0
+  }
   function post(data: Float64Array) {
     if (monthly || !claims.length) return
     for (const [bank, { id, f }] of banks) {
@@ -114,11 +115,11 @@ export function inventoryPayroll(w: World, bases: Base[], monthly = false) {
   // In a monthly batch the bank rows are projections. Never write their
   // aggregate balances over earlier advances or a changed funding pool.
   function forecast(data: Float64Array): InventoryForecast | undefined {
-    if (!monthly || !claims.length || data.length !== rows.length) return
+    if (!monthly || !claims.length || data.length !== used) return
     return (site, f, name, x) => {
       const pos = positions.get(x)
       if (pos === undefined || w.day !== day || production !== engine?.production ||
-          run !== production?.runs || data.length !== rows.length) return
+          run !== production?.runs || data.length !== used) return
       const k = pos - 2
       const row = claims[(k - start) / claimWords]
       if (row.read) return
@@ -152,5 +153,6 @@ export function inventoryPayroll(w: World, bases: Base[], monthly = false) {
       if (room === limit || (amount > 0 && limit > amount && room >= amount)) return amount
     }
   }
-  return { rows, positions, post, forecast }
+  if (output && used > output.length) throw new RangeError('月次融資・補助金の作業領域が不足しています')
+  return { rows: output ? output.subarray(0, used) : rows, positions, post, forecast }
 }

@@ -195,6 +195,17 @@ const Utility = extern struct {
     }
 };
 
+// A link points to the subsidy column of a pre-existing inventory-payroll
+// claim. Reject bank fields, partial claims and other columns in that row.
+fn wageRow(loans: []f64, link: f64) ?[]f64 {
+    if (loans.len < 2) return null;
+    const banks = count(loans[1], (loans.len - 2) / 12) orelse return null;
+    const first = 2 + 12 * banks;
+    const k = count(link, loans.len) orelse return null;
+    if (k < first + 2 or (k - first - 2) % 19 != 0 or loans.len - k < 17) return null;
+    return loans[k - 2 ..][0..19];
+}
+
 pub const Claim = extern struct {
     paid: f64,
     site: f64,
@@ -217,6 +228,23 @@ pub const Claim = extern struct {
     tier: f64,
     purpose: f64,
     request: f64,
+
+    // Only a loss can receive aid. In that case keep the link in the
+    // unfilled payout column until the country has ranked all applicants.
+    // A rejected application and a profitable sale both leave zero aid.
+    pub fn linkPayroll(x: *Claim, loans: []f64, link: f64, stock_change: f64, cost: f64) bool {
+        const w = wageRow(loans, link) orelse return false;
+        if (w[6] != x.payroll) return false;
+        w[2] = 0;
+        w[3] = x.reserves;
+        w[4] = stock_change;
+        w[5] = x.profit;
+        w[7] = x.revenue;
+        w[8] = cost;
+        if (x.profit < 0) x.paid = -link;
+        return true;
+    }
+
     fn apply(x: *Claim, f: *const Country, b: Site) void {
         if (x.state == 1) return;
         const deficit = @max(0, -x.profit - 0.15 * x.reserves);
@@ -345,6 +373,10 @@ const Record = struct {
 };
 
 pub fn close(data: []f64) bool {
+    return monthly(data, &.{});
+}
+
+pub fn monthly(data: []f64, loans: []f64) bool {
     if (data.len == 0) return true;
     if (data.len <= 2 or !(data[1] > 0)) return false;
     const dt = 30 / data[1];
@@ -366,13 +398,17 @@ pub fn close(data: []f64) bool {
         while (cursor.len > 0) {
             const r = Record.read(&cursor, sites) orelse return false;
             const x = r.x;
+            const pending = if (loans.len > 0 and x.paid < 0) x.paid else 0;
             x.paid = 0;
             x.tier = -1;
             if (r.u) |u| u.kind = 0;
             if (x.state == 0 or !(x.profit < 0)) continue;
             if (r.u) |u| u.bid(r.parts, data[0], f, r.b.*, x) orelse return false;
             if (r.obligation()) obligations += x.request else x.apply(f, r.b.*);
-            if (x.tier >= 0) totals[@intFromFloat(x.tier)] += x.request;
+            if (x.tier >= 0) {
+                if (x.request > 0) x.paid = pending;
+                totals[@intFromFloat(x.tier)] += x.request;
+            }
         }
         var remaining = f.limit;
         for (totals, 0..) |total, i| {
@@ -388,7 +424,12 @@ pub fn close(data: []f64) bool {
                 const x = r.x;
                 if (x.tier != @as(f64, @floatFromInt(i))) continue;
                 const utility = r.obligation();
-                x.paid = @min(remaining, x.request * (if (utility) @min(cash, fraction) else general));
+                const paid = @min(remaining, x.request * (if (utility) @min(cash, fraction) else general));
+                if (x.paid < 0) {
+                    const w = wageRow(loans, -x.paid) orelse return false;
+                    w[2] = paid;
+                }
+                x.paid = paid;
                 if (utility and !r.u.?.pay(r.parts, x)) return false;
                 f.allocate(x.purpose, x.paid);
                 r.b.paid += x.paid;
@@ -398,6 +439,43 @@ pub fn close(data: []f64) bool {
         f.paid = f.limit - remaining;
     }
     return true;
+}
+
+test "link the actual apportioned subsidy to payroll, including declined facilities" {
+    var data: [2 + 29 + 14 + 1 + 3 * 21]f64 = @splat(0);
+    data[1] = 30;
+    const f: *Country = @ptrCast(&data[2]);
+    f.sites = 1;
+    f.budget = 1;
+    f.trend = 1000;
+    f.revenue = 1000;
+    data[45] = 3 * 21;
+    const claims: []Claim = @ptrCast(data[46..]);
+    var loans: [2 + 12 + 3 * 19]f64 = @splat(0);
+    loans[1] = 1;
+    loans[2] = 10;
+    for (claims, 0..) |*x, i| {
+        x.state = if (i == 1) 1 else 2;
+        x.profit = if (i == 2) -20 else -10;
+        x.payroll = 4;
+        x.target = 100;
+        // Reverse the two active facilities' bank positions. Neither the
+        // application nor the payment order is the bank's borrower order.
+        const k = 16 + (2 - i) * 19;
+        loans[k] = 7;
+        loans[k + 4] = 4;
+        try std.testing.expect(x.linkPayroll(&loans, @floatFromInt(k), 12, 10));
+    }
+    try std.testing.expect(!claims[0].linkPayroll(&loans, 2, 0, 0));
+    try std.testing.expect(!claims[0].linkPayroll(&loans, 15, 0, 0));
+    try std.testing.expect(!claims[0].linkPayroll(loans[0 .. loans.len - 1], 54, 0, 0));
+    try std.testing.expect(monthly(&data, &loans));
+    try std.testing.expectEqual(12, f.paid);
+    try std.testing.expectEqual(0, claims[1].paid);
+    try std.testing.expectEqual(0, loans[16 + 19]);
+    try std.testing.expectEqual(8, loans[16]);
+    try std.testing.expectEqual(4, loans[16 + 38]);
+    try std.testing.expectEqual(10, loans[2]);
 }
 
 test "pooled yard claims use current slips and only the uncovered material expense" {

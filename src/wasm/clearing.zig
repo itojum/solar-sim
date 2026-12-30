@@ -147,7 +147,7 @@ export fn closeMarkets(count: u32, pairs: u32, stride: u32, reserved: u32, used:
                 if (invoices.len != 0 and !@import("monthlyInvoices.zig").run(invoices, &m.region, sites, upkeep, development, recycling, entries[0..pairs], first_pair, &m.next)) return false;
                 if (review.len != 0 and !@import("monthlyReview.zig").run(review, &m.region, entries[0..pairs], first_pair, &m.next, renewal, sites, invoices, upkeep, development, if (work.len == 0) housing else &.{}, capital)) return false;
                 if (payments) |*book| {
-                    if (basics.len != 0 and !@import("monthlyBasics.zig").run(basics, book.aid, &m.region, sites, invoices, upkeep, development, recycling, academy, m.next[33], if (m.cycles == 0) m.nutrient else 0)) return false;
+                    if (basics.len != 0 and !@import("monthlyBasics.zig").run(basics, book.aid, &m.region, sites, invoices, upkeep, development, recycling, academy, m.next[33], if (m.cycles == 0) m.nutrient else 0, book.loans)) return false;
                     if (!book.register(scratch, review, branches, &m.region, invoices, upkeep)) return false;
                     if (!@import("monthlyCargo.zig").inputs(book.cargo, scratch, review, &m.region, sites, &m.next, development, recycling)) return false;
                 } else if (review.len != 0 or branches.len != 0 or basics.len != 0) return false;

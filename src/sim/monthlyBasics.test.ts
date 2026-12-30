@@ -3,14 +3,17 @@ import { marketEngine } from '../test/wasm'
 import { setEngine } from '../wasm/engine'
 import { productionMonth } from './accounts'
 import { productionAreas } from './baseIndex'
+import { openBank } from './credit'
 import { firmBranches } from './firmBranches'
 import { coldWorld } from './index'
+import * as inventory from './inventoryPayroll'
 import * as basics from './monthlyBasics'
 
 it('基礎施設の売上・保守費・損益を当期の伝票と照合し、補助金と在庫を二重計上しない', ({
   onTestFinished,
 }) => {
   const w = coldWorld(2026)
+  for (const f of Object.values(w.factions)) f.bank ??= openBank()
   for (const sites of productionAreas(w)) {
     for (const b of sites) {
       for (let i = 0; i < 5; i++) {
@@ -24,7 +27,14 @@ it('基礎施設の売上・保守費・損益を当期の伝票と照合し、�
   const expected = structuredClone(w)
   const e = marketEngine()
   const { prepareBasics } = basics
-  let checked = false, quoted = 0, posted = 0
+  let checked = false, quoted = 0, posted = 0, linked = 0
+  let loans: number[] | Float64Array = []
+  const { inventoryPayroll } = inventory
+  const payroll = vi.spyOn(inventory, 'inventoryPayroll').mockImplementation((...args) => {
+    const plan = inventoryPayroll(...args)
+    if (args[2]) loans = plan.rows
+    return plan
+  })
   const sold = new Set<boolean>()
   const spy = vi.spyOn(basics, 'prepareBasics').mockImplementation((...args) => {
     prepareBasics(...args)
@@ -62,6 +72,16 @@ it('基礎施設の売上・保守費・損益を当期の伝票と照合し、�
       }
       const ok = post(market, slot, shop, bill, cost, sale)
       if (ok) posted++
+      // The same bank row is read by the payroll forecast after aid
+      // allocation. It must contain this close, not the previous result.
+      const k = args[5].get(shop)
+      if (ok && k !== undefined) {
+        expect(loans[k + 2]).toBe(shop.stockChange)
+        expect(loans[k + 3]).toBe(shop.profit)
+        expect(loans[k + 5]).toBe(shop.revenue)
+        expect(loans[k + 6]).toBe(shop.cost)
+        linked++
+      }
       return ok
     }
   })
@@ -69,6 +89,7 @@ it('基礎施設の売上・保守費・損益を当期の伝票と照合し、�
   onTestFinished(() => {
     setEngine(undefined)
     spy.mockRestore()
+    payroll.mockRestore()
   })
   productionMonth(w)
   expect(e.production.runs).toBe(1)
@@ -76,10 +97,11 @@ it('基礎施設の売上・保守費・損益を当期の伝票と照合し、�
   expect(sold).toEqual(new Set([false, true]))
   expect(quoted).toBeGreaterThan(0)
   expect(posted).toBeGreaterThan(0)
+  expect(linked).toBeGreaterThan(0)
   // Leave the rest of the batch enabled and use the ordinary TS close
   // for these accounts alone, including the national grant allocation.
-  spy.mockImplementation((b, sites, _invoices, positions, data) => {
-    prepareBasics(b, sites, undefined, positions, data)
+  spy.mockImplementation((b, sites, _invoices, positions, data, wages) => {
+    prepareBasics(b, sites, undefined, positions, data, wages)
   })
   productionMonth(expected)
   for (const sites of productionAreas(w)) {
@@ -91,4 +113,6 @@ it('基礎施設の売上・保守費・損益を当期の伝票と照合し、�
       expect(b.subsidy, b.id).toBe(before.subsidy)
     }
   }
+  for (const f of Object.values(w.factions))
+    expect(f.bank, f.id).toEqual(expected.factions[f.id].bank)
 })

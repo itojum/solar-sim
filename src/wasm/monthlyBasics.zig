@@ -40,7 +40,7 @@ const Facility = extern struct {
     reserves: f64,
     allocated: f64,
     invoice: f64,
-    unit: f64,
+    loan: f64,
     local: f64,
     cost: f64,
     profit: f64,
@@ -57,13 +57,13 @@ const Facility = extern struct {
         f.allocated = h.per_unit * f.weight;
         f.invoice = bill;
         const cost = f.operating + f.allocated * @as(f64, if (f.item < 0) 1 else 0.3) + if (f.slot == 3) h.nutrient else 0;
-        f.unit = @max(0.000001, f.allocated + cost * 0.025);
+        const unit = @max(0.000001, f.allocated + cost * 0.025);
         const other = cost + f.stock_change - f.payroll - bill;
         f.local = @max(0, other);
         f.cost = cost + @max(0, -other);
         f.profit = f.revenue - f.cost;
-        f.reserves = f.unit * 12 + 3 * f.payroll;
-        f.capacity = 36 * f.unit + 3 * f.payroll;
+        f.reserves = unit * 12 + 3 * f.payroll;
+        f.capacity = 36 * unit + 3 * f.payroll;
         f.status = 3;
     }
 };
@@ -160,7 +160,7 @@ fn sell(data: []f64, f: *Facility, meter: Meter) bool {
     return true;
 }
 
-pub fn run(data: []f64, aid: []f64, region: *const economy.Region, sites: []const f64, invoices: []const f64, maintenance: []f64, development: []const f64, recycling: []const f64, academy: []const f64, material_price: f64, nutrient: f64) bool {
+pub fn run(data: []f64, aid: []f64, region: *const economy.Region, sites: []const f64, invoices: []const f64, maintenance: []f64, development: []const f64, recycling: []const f64, academy: []const f64, material_price: f64, nutrient: f64, loans: []f64) bool {
     if (data.len == 0 or data[0] == 0) return true;
     var rest = data;
     const h = &(assets.take(Header, &rest, 1) orelse return false)[0];
@@ -203,6 +203,7 @@ pub fn run(data: []f64, aid: []f64, region: *const economy.Region, sites: []cons
         x.revenue = f.revenue;
         x.profit = f.profit;
         if (f.hired != 0) x.reserves = f.reserves;
+        if (f.loan != -1 and !x.linkPayroll(loans, f.loan, f.stock_change, f.cost)) return false;
         if (j < 5) {
             x.stock = region.stock[j];
             if (single and f.count == 1) {
@@ -250,17 +251,49 @@ test "metered sales, repair share and invoiced deficit reach the same subsidy cl
     bills[6] = 2;
     bills[91] = 40;
     var aid: [21]f64 = @splat(0);
-    try std.testing.expect(!run(data[0..42], &aid, &r, &.{}, &bills, &maintenance, &.{}, &.{}, &.{}, 3, 0));
-    try std.testing.expect(run(&data, &aid, &r, &.{}, &bills, &maintenance, &.{}, &.{}, &.{}, 3, 0));
+    f.loan = -1;
+    try std.testing.expect(!run(data[0..42], &aid, &r, &.{}, &bills, &maintenance, &.{}, &.{}, &.{}, 3, 0, &.{}));
+    try std.testing.expect(run(&data, &aid, &r, &.{}, &bills, &maintenance, &.{}, &.{}, &.{}, 3, 0, &.{}));
     try std.testing.expectEqual(3, f.status);
     try std.testing.expectEqual(5, f.allocated);
     try std.testing.expectEqual(9, seller.value);
     try std.testing.expectEqual(0, f.local);
     try std.testing.expectEqual(31, f.cost);
     try std.testing.expectEqual(-3, aid[4]);
-    try std.testing.expectEqual(f.unit * 12, aid[5]);
+    try std.testing.expectEqual((5 + @as(f64, 22.5) * 0.025) * 12, aid[5]);
     try std.testing.expectEqual(28, aid[7]);
     try std.testing.expectEqual(3, aid[13]);
+
+    // A second close, this time profitable but short of cash because
+    // three units remain unsold. Replace last month's loss and subsidy
+    // in the existing loan application before the shared bank evaluates it.
+    var loans: [2 + 12 + 19]f64 = @splat(0);
+    loans[0..14].* = .{ 0.2, 1, 5, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0 };
+    loans[16] = 9;
+    loans[19] = -3;
+    loans[20] = 4;
+    f.loan = 16;
+    f.hired = 0;
+    f.status = 1;
+    f.catalogue = 1;
+    f.payroll = 4;
+    seller.payroll = 4;
+    seller.basis = 1;
+    seller.lines = 1;
+    seller.rate = 1;
+    seller.digging = 0.1;
+    bills[91] = 0;
+    aid[5] = 0;
+    aid[9] = 4;
+    try std.testing.expect(run(&data, &aid, &r, &.{}, &bills, &maintenance, &.{}, &.{}, &.{}, 3, 0, &loans));
+    try std.testing.expectEqual(0, loans[16]);
+    try std.testing.expectEqual(9, loans[18]);
+    try std.testing.expectEqual(5.5, loans[19]);
+    try std.testing.expectEqual(28, loans[21]);
+    try std.testing.expectEqual(22.5, loans[22]);
+    try std.testing.expect(@import("inventoryPayroll.zig").monthly(&loans));
+    try std.testing.expectEqual(4, loans[31]);
+    try std.testing.expectEqual(1, loans[2]);
 }
 
 test "only farms pay for nutrients, infrastructure carries full upkeep" {

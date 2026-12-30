@@ -271,6 +271,11 @@ function monthlyProduction(
         throw new RangeError('生産地域の添字が不正です')
       return (blocks[i] ??= region(buffer, start + i * stride, clearMarkets))
     },
+    // Variable-sized books write directly into this unused tail. Commit
+    // their exact length via allocate before starting the next section.
+    remaining() {
+      return new Float64Array(buffer, extension + used * 8, reserved - used)
+    },
     allocate(words: number) {
       if (!Number.isSafeInteger(words) || words < 0 || used + words > reserved)
         throw new RangeError('月次処理の作業領域が不足しています')

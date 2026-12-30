@@ -49,6 +49,7 @@ type Call = {
   agreement: Agreement
   source: number
   target: number
+  quoteAt: number
   turn: number
 }
 export type Entry = {
@@ -73,9 +74,10 @@ export type LocalQueue = {
 // A local contract keeps its signing date and endpoints on renewal. Insert
 // it once on its first call-off. Subsequent reviews only mark this turn.
 // A reload or a new base directory replaces the entire ledger index.
-function schedule(queue: LocalQueue, entry: Entry) {
+function schedule(queue: LocalQueue, entry: Entry, quoteAt = 0) {
   if (entry.call) {
     entry.call.turn = queue.turn
+    entry.call.quoteAt = quoteAt
     return
   }
   const { agreement: a, from, to } = entry
@@ -84,6 +86,7 @@ function schedule(queue: LocalQueue, entry: Entry) {
     agreement: a,
     source: queue.slots.get(from)!,
     target: queue.slots.get(to)!,
+    quoteAt,
     turn: queue.turn,
   }
   entry.call = call
@@ -371,7 +374,7 @@ export function dueAgreements(w: World, queue?: LocalQueue, monthly?: Review) {
         a.reason = status === 4 ? '初回の荷受け待ち' : '満期・価格再交渉'
       }
       if (due) {
-        if (queue) schedule(queue, entry)
+        if (queue) schedule(queue, entry, at)
         else local.push(a)
       }
       continue

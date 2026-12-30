@@ -1,7 +1,6 @@
 import { resources, YEAR } from './core'
 import { cargoContext, lendingRoom, postCargoAdvance, type Bank } from './credit'
 import { cargoMonths } from './exports'
-import { factoryLayout } from './factories'
 import { branchWords, firmWords } from './factoryAccounts'
 import { regionalBranches } from './firmBranches'
 import type { prepareReview } from './monthlyReview'
@@ -16,7 +15,7 @@ export type CargoForecast = {
 
 const header = 7
 const bankWords = 12
-const rowWords = 45
+const rowWords = 42
 const maxInputs = 8
 export function cargoWords(areas: number, shops: number) {
   return header + bankWords * areas + (rowWords + 3 + 5 * maxInputs) * shops
@@ -29,43 +28,59 @@ export function prepareCargo(
   markets: Base[],
   reviews: ReturnType<typeof prepareReview>[],
   scratchStart: number,
+  output?: Float64Array,
 ) {
   const { plan, audit, cargoLoan, splitGoods, delinquent } = cargoContext(w)
-  const rows = [0, YEAR, minimumStock, cargoMonths, +!!audit?.unrestricted, 0, 0]
-  // Sparse order inputs are attached only to confirmed manufacturing bids.
-  const recipes: number[] = []
+  // The monthly caller lends the unused tail of its Wasm allocation.
+  // Compatibility callers can still receive an ordinary, dense number[].
+  const list: number[] | undefined = output ? undefined : []
+  const target = output ?? list!
   const banks = new Map<Bank, number>()
+  const positions = new Map<Business, number>()
+  let tail = 6, cursor = header
   for (let a = 0; a < markets.length; a++) {
     if (!reviews[a]) continue
     const f = w.factions[markets[a].ownerId]
     const bank = f.bank
     if (!bank || banks.has(bank)) continue
-    const pool = f.budget?.finance
     banks.set(bank, banks.size)
-    rows.push(
-      bank.cash, bank.deposits, bank.loans, bank.funding ?? 0,
-      bank.equity, bank.rate, bank.stress, +bank.crisis,
-      pool?.cash ?? 0, f.budget?.trend ?? 0, +!!pool, 0,
-    )
+    const pool = f.budget?.finance
+    target[cursor++] = bank.cash
+    target[cursor++] = bank.deposits
+    target[cursor++] = bank.loans
+    target[cursor++] = bank.funding ?? 0
+    target[cursor++] = bank.equity
+    target[cursor++] = bank.rate
+    target[cursor++] = bank.stress
+    target[cursor++] = +bank.crisis
+    target[cursor++] = pool?.cash ?? 0
+    target[cursor++] = f.budget?.trend ?? 0
+    target[cursor++] = +!!pool
+    target[cursor++] = 0
   }
-  rows[0] = banks.size
-  const positions = new Map<Business, number>()
+  target[0] = banks.size
+  target[1] = YEAR
+  target[2] = minimumStock
+  target[3] = cargoMonths
+  target[4] = +!!audit?.unrestricted
+  target[5] = target[6] = 0
   for (let a = 0; a < markets.length; a++) {
     const market = markets[a]
     const bank = w.factions[market.ownerId].bank
     const review = reviews[a]
     if (!bank || !review) continue
+    const id = banks.get(bank)!
     const { data, start } = review.accounts
     const offset = (data.byteOffset - scratchStart) / 8
-    const layout = factoryLayout(market)
+    const names = market.factories!
     const register = regionalBranches(market)
     // The first borrower at a shared bank can exhaust its free cash.
     for (let k = data[0] - 1; k >= 0; k--) {
       const at = start + k * firmWords
       const count = data[at + 2]
       if (!count) continue
-      const i = layout.items[k]
-      const name = layout.names[k]
+      const i = data[at]
+      const name = names[k]
       const group = register?.[name]
       for (let j = 0; j < count; j++) {
         const site = group?.[j].site ?? market
@@ -73,39 +88,76 @@ export function prepareCargo(
         const invoice = plan.get(site)?.get(i)
         const inquiries = site.plant?.inquiries?.[i] ?? 0
         const supply = site.supplyOrders?.[i] ?? 0
-        if (!invoice && !x.advanced && !supply && !inquiries) continue
+        const ledger = site.enterpriseStock
+        if (!x.advanced && !supply && !inquiries && !invoice?.ordered &&
+          !(invoice?.afloat && (ledger?.aboard?.[i] || ledger?.loaded?.[i]))) continue
         const old = cargoLoan(bank, site, name)
-        const order = rows.length
+        const order = cursor
+        cursor += rowWords
         positions.set(x, order)
-        rows.push(
-          offset, data.length, at, k, j, banks.get(bank)!, i,
-          invoice?.days ?? 0, invoice?.afloat ?? 0, invoice?.ordered ?? 0,
-          invoice?.price ?? 0, invoice?.deposit ?? 0,
-          site.enterpriseStock?.aboard?.[i] ?? 0, site.enterpriseStock?.transit?.[i] ?? 0,
-          inquiries, supply, x.turnoverTrend ?? 0, x.profit, x.earningsTrend ?? 0,
-          x.losses, x.delinquent ?? 0, +!!x.badDebt, +!!splitGoods(site, name),
-          x.arrears ?? 0, x.customerFunds ?? 0, x.advanced ?? 0, old?.missed ?? 0,
-          +(bank.crisis && delinquent(bank, site, name)), old?.balance ?? -1, +!!site.blockade,
-        )
-        for (let t = 30; t < rowWords; t++) rows.push(0)
-        if (i >= 15 && invoice && invoice.ordered > 0) {
-          const recipe = processRecipe(site, i)
-          if (recipe.length > maxInputs) continue
-          const branch = data[at + 1] + j * branchWords
-          recipes.push(order, data[branch], recipe.length)
-          for (const [key] of recipe) recipes.push(key)
-          for (const [key, units] of recipe) {
-            const resource = resources[key]
-            recipes.push(units, key < 5 ? site.plant!.price[key] : 0, 0,
-              key < 5 ? site.reserves[resource] : 0)
-          }
+        target[order] = offset
+        target[order + 1] = data.length
+        target[order + 2] = at
+        target[order + 3] = k
+        target[order + 4] = j
+        target[order + 5] = id
+        target[order + 6] = i
+        target[order + 7] = invoice?.days ?? 0
+        target[order + 8] = invoice?.afloat ?? 0
+        target[order + 9] = invoice?.ordered ?? 0
+        target[order + 10] = invoice?.price ?? 0
+        target[order + 11] = invoice?.deposit ?? 0
+        target[order + 12] = ledger?.aboard?.[i] ?? 0
+        target[order + 13] = ledger?.transit?.[i] ?? 0
+        target[order + 14] = inquiries
+        target[order + 15] = supply
+        target[order + 16] = x.turnoverTrend ?? 0
+        target[order + 17] = x.profit
+        target[order + 18] = x.earningsTrend ?? 0
+        target[order + 19] = x.losses
+        target[order + 20] = x.delinquent ?? 0
+        target[order + 21] = +!!x.badDebt
+        target[order + 22] = +!!splitGoods(site, name)
+        target[order + 23] = x.arrears ?? 0
+        target[order + 24] = x.customerFunds ?? 0
+        target[order + 25] = x.advanced ?? 0
+        target[order + 26] = old?.missed ?? 0
+        target[order + 27] = +(bank.crisis && delinquent(bank, site, name))
+        target[order + 28] = old?.balance ?? -1
+        target[order + 29] = +!!site.blockade
+        // Slots 30..40 are pure outputs guarded by status. Do not zero
+        // them every month when reusing an existing Wasm allocation.
+        if (list) for (let t = 30; t < 41; t++) list[order + t] = 0
+        target[order + 41] = 0
+        if (i < 15 || !invoice || !(invoice.ordered > 0)) continue
+        const recipe = processRecipe(site, i)
+        if (recipe.length > maxInputs) continue
+        // Link confirmed bids in place, in the same order as the markets.
+        // There is no temporary recipe array or second pass to append it.
+        target[tail] = order
+        tail = cursor
+        target[order + 41] = cursor
+        target[cursor++] = 0
+        target[cursor++] = data[data[at + 1] + j * branchWords]
+        target[cursor++] = recipe.length
+        const keys = cursor
+        cursor += recipe.length
+        for (let t = 0; t < recipe.length; t++) {
+          const [key, units] = recipe[t]
+          target[keys + t] = key
+          target[cursor++] = units
+          target[cursor++] = key < 5 ? site.plant!.price[key] : 0
+          target[cursor++] = 0
+          target[cursor++] = key < 5 ? site.reserves[resources[key]] : 0
         }
       }
     }
   }
-  rows[5] = rows[6] = rows.length
-  for (const word of recipes) rows.push(word)
-  if (!positions.size) rows.length = 0
+  if (!positions.size) cursor = 0
+  if (output && cursor > output.length) throw new RangeError('貨物融資の明細枠が不足しています')
+  target[5] = cursor
+  if (list) list.length = cursor
+  const rows = output ? output.subarray(0, cursor) : list!
 
   function forecast(out: Float64Array) {
     if (!out.length) return
@@ -133,17 +185,14 @@ export function prepareCargo(
         +!!b.blockade !== out[at + 29] || p.price[i] !== out[at + 31] ||
         materials !== out[at + 32] || x.reserves !== out[at + 33] ||
         (x.payroll ?? 0) !== out[at + 39] ||
-        (s?.aboard?.[i] ?? 0) !== out[at + 40] || (s?.transit?.[i] ?? 0) !== out[at + 41] ||
-        (out[at + 9] && p.productionCost?.[i] !== out[at + 42])
+        (s?.aboard?.[i] ?? 0) !== out[at + 12] || (s?.transit?.[i] ?? 0) !== out[at + 13] ||
+        (out[at + 9] && p.productionCost?.[i] !== out[at + 40])
       ) return false
       // A change in unpledged surplus does not affect the loan, even if a
       // repair or an incoming delivery changed the warehouse total.
-      const held = s?.quantity[i] ?? 0
-      if (held !== out[at + 38] || p.stock[i] !== out[at + 43]) {
-        const orders = out[at + 15] + cargoMonths * out[at + 14]
-        if (Math.max(0, Math.min(held, p.stock[i], orders)) !==
-          Math.max(0, Math.min(out[at + 38], out[at + 43], orders))) return false
-      }
+      const orders = out[at + 15] + cargoMonths * out[at + 14]
+      if (Math.max(0, Math.min(s?.quantity[i] ?? 0, p.stock[i], orders)) !== out[at + 38])
+        return false
       if (out[at + 30] === 2 && !sameInputs(out, at, b, i)) return false
       const old = cargoLoan(bank, b, name)
       if (
@@ -184,9 +233,8 @@ export function prepareCargo(
 // After local jobs have been posted, use the premium tranche only where
 // both the manufacturing method and the port's usable lots still agree.
 function sameInputs(out: Float64Array, row: number, b: Base, item: number) {
-  const start = out[row + 44], ready = out[row + 7]
-  const orders = out[row + 15] + cargoMonths * out[row + 14]
-  const stock = Math.max(0, Math.min(out[row + 38], out[row + 43], orders))
+  const start = out[row + 41], ready = out[row + 7]
+  const stock = out[row + 38]
   // An academy may have used some spare power. The quote still holds
   // when each input covers the same batch and its limiting term remains.
   let capped = ready < 0 || ready === Math.max(0, out[row + 9] - stock)

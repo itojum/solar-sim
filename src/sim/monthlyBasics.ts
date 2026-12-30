@@ -53,6 +53,7 @@ export function prepareBasics(
   invoices: ReturnType<typeof prepareInvoices> | undefined,
   positions: Map<Business, number>,
   data: Float64Array,
+  wages: Map<Business, number>,
 ) {
   if (!data.length) return
   data[0] = 0
@@ -91,6 +92,9 @@ export function prepareBasics(
     data[at + 8] = +!!x.newHire
     data[at + 9] = sites ? weights[slot] : 0
     data[at + 10] = item < 0 ? 0 : products[item].price
+    // Reuse the row of the actual borrower. The national order of
+    // applications already includes these jobs alongside factories.
+    data[at + 14] = wages.get(x) ?? -1
     let ready = true
     for (let j = 0; j < count; j++, cursor += branchWords) {
       const site = group?.[j].site ?? b, shop = group?.[j].shop ?? x

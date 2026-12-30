@@ -24,12 +24,16 @@ const Lot = extern struct {
     spare: f64,
 };
 
+pub fn availableStock(i: f64, held: f64, spare: f64) f64 {
+    const unrestricted = (i >= 6 and i <= 25 and i != 13) or (i >= 33 and i <= 36) or i == 1;
+    return @max(0, if (unrestricted) held else spare);
+}
+
 fn freeStock(i: f64, r: Lot) f64 {
     if (r.available == 0 or !(r.held > 0)) return 0;
     const owned = @max(0, @min(r.held, r.merchant) - r.fresh);
     if (!(r.target > 0 or owned > 0 or r.resale != 0)) return 0;
-    const unrestricted = (i >= 6 and i <= 25 and i != 13) or (i >= 33 and i <= 36) or i == 1;
-    const free = @max(owned, if (unrestricted) r.held else r.spare);
+    const free = @max(owned, availableStock(i, r.held, r.spare));
     const fresh = @max(r.arrivals, r.fresh);
     return if (fresh > 0) @max(0, @min(free, r.held - fresh)) else free;
 }

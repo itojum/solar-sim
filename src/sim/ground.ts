@@ -1,4 +1,6 @@
 import { groundLots } from './groundLots'
+import { contractPrice, openingLot } from './monthlyGround'
+import type { Review } from './monthlyAgreements'
 import { contractQuotes } from './groundContracts'
 import { poolLots } from './groundPool'
 import type { GroundTransfer } from './groundTransfers'
@@ -208,6 +210,7 @@ export type Depot = {
   remaining: number[]
   resale?: Map<number, ResaleBid>
   row: PortOrders
+  opening?: Float64Array
   region: Region
   b: Port
   flow: GroundFlow
@@ -1143,21 +1146,26 @@ function prepareLots(
       // Even an immediate domestic delivery has a freight floor. Keep
       // the same grouping as localFreight. A warehouse which also buys
       // still participates in the eligibility check if its ask cannot win.
-      const ask = depot.row.ask(i)
-      const domesticFreight = baseFreight + ask * 0.008
-      const minimum = ask >= 0 ? ask + domesticFreight : ask
+      const at = depot.opening ? openingLot(w, depot, i, held) : 0
+      const ask = at ? depot.opening![at + 17] : depot.row.ask(i)
+      const domesticFreight = at ? depot.opening![at + 32] : baseFreight + ask * 0.008
+      const minimum = at ? depot.opening![at + 34] : ask >= 0 ? ask + domesticFreight : ask
       if (minimum >= highest && !(left > 0)) continue
-      const owned = merchantOffer(w, b, i, held)
-      if (!(b.plant.target[i] > 0 || owned > 0 || depot.resale?.has(i)))
-        continue
-      const free = released(
-        w,
-        b,
-        i,
-        Math.max(owned, freeStock(b, i, depot.row, held)),
-        depot.row.arrivals?.[i] ?? 0,
-        held,
-      )
+      let free: number
+      if (at) free = depot.opening![at + 35]
+      else {
+        const owned = merchantOffer(w, b, i, held)
+        if (!(b.plant.target[i] > 0 || owned > 0 || depot.resale?.has(i)))
+          continue
+        free = released(
+          w,
+          b,
+          i,
+          Math.max(owned, freeStock(b, i, depot.row, held)),
+          depot.row.arrivals?.[i] ?? 0,
+          held,
+        )
+      }
       if (!(free > 0)) continue
       const offer = (depot.supplyBuffer ??= {
         depot,
@@ -1187,7 +1195,7 @@ function prepareLots(
       offer.minimum = minimum
       // Basic resources still use the exact endpoints and road access.
       offer.domesticFreight = i < 5 ? undefined : domesticFreight
-      offer.foreignFreight = i < 5 ? undefined : baseFreight + ask * 0.025
+      offer.foreignFreight = i < 5 ? undefined : at ? depot.opening![at + 33] : baseFreight + ask * 0.025
       if (minimum < highest) competitive = true
       const plant = workshop(b, i)
       offer.owners = !!plant?.accounts
@@ -1230,7 +1238,9 @@ export function groundMarket(
   orders = new OrderBook(),
   hasFlight?: (body: string, item: number) => boolean,
   premium = sourceRisk(w),
+  review?: Review,
 ) {
+  const forecasts = review?.quotes(w)
   const state: GroundState = {
     day: w.day,
     flows: {},
@@ -1271,6 +1281,7 @@ export function groundMarket(
         remaining: row(),
         resale: resales.get(b),
         row: orders.at(b),
+        opening: orders.openingPlans?.get(b)?.data,
         region,
         b,
         flow: (state.flows[b.id] = flow()),
@@ -1912,12 +1923,12 @@ export function groundMarket(
       const from = depots[call.source], to = depots[call.target]
       // A surface without opening orders does not prepare any new
       // lots. Never consume the previous product’s scratch order there.
-      if (to && to.flow.ordered[i] > 0 && from) fulfill(i, a, from, to)
+      if (to && to.flow.ordered[i] > 0 && from) fulfill(i, a, from, to, call.quoteAt)
     }
     calls.length = kept
   }
 
-  function fulfill(i: number, a: Agreement, from: Depot, to: Depot) {
+  function fulfill(i: number, a: Agreement, from: Depot, to: Depot, at = 0) {
     const source = from.offer,
       order = to.order
     if (!source || !order || order.resale || !(order.left > 0)) return
@@ -1925,7 +1936,8 @@ export function groundMarket(
     // Monthly use and output stay fixed through all deliveries to one
     // buyer. Holdings, quality and funding can change on every delivery.
     if (!(order.demand ??= lineDemand(to.b, i))) return
-    const q = quote(w, source, order, i, contractQuote, a)
+    const prior = forecasts && at ? contractPrice(w, forecasts, at, i, a, source, order, contractQuote) : null
+    const q = prior === null ? quote(w, source, order, i, contractQuote, a) : prior
     if (q) {
       contractQuote = q
       honor(i, q, a)
