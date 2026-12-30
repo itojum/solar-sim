@@ -1,7 +1,7 @@
 import { engine as wasm } from '../wasm/engine'
 import { agreePeace } from './postwar'
 import { endMigration } from './movementHistory'
-import { voyageCalendar, voyageIds } from './shipIds'
+import { nextVoyage, sleepVoyage, voyageCalendar, voyageIds } from './shipIds'
 import { landSavings } from './baggage'
 import { localTech } from './localTech'
 import { cruiseLimit } from '../orbit/drive'
@@ -130,12 +130,15 @@ export function checkVoyages(w: World) {
   const calendar = voyageCalendar(w)
   const { ships, day } = w
   for (let i = 0; i < ids.length; i++) {
-    if (calendar && calendar.wake[i] > day) continue
+    if (calendar) {
+      i = nextVoyage(calendar, i)
+      if (i >= ids.length) break
+    }
     const id = ids[i]
     const s = ships[id]
     if (!s) {
       // Ship IDs are never reassigned after removal.
-      if (calendar) calendar.wake[i] = Infinity
+      if (calendar) sleepVoyage(calendar, i, Infinity)
       continue
     }
     const r = s.route
@@ -176,7 +179,7 @@ export function checkVoyages(w: World) {
       // signal up to date even on days when no ship needs a port check.
       const until = Math.min(r.arrive, s.failureDay ?? Infinity)
       if (until <= day + 1) continue
-      calendar.wake[i] = until
+      sleepVoyage(calendar, i, until)
       if (s.kind === 'cargo' && !s.travel && !s.delivery && r.from !== r.to) {
         const last = calendar.freight.get(s.ownerId) ?? 0
         if (until > last) calendar.freight.set(s.ownerId, until)

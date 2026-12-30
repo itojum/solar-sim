@@ -45,9 +45,20 @@ const books = new WeakMap<Base[], District>()
 
 function newDistrict(sites: Base[]): District {
   const market = layOutBase(sites[0])
-  inherited ??= (Object.keys(market) as (keyof Base)[]).filter(
-    (k) => k !== 'plant' && k !== 'supplyOrders',
-  )
+  if (!inherited) {
+    // The district keeps its own inventory and immediately replaces these
+    // other fields. Copying them from the first city would be wasted work.
+    const replaced = new Set<keyof Base>([
+      'plant', 'supplyOrders', 'equipment', 'facilities', 'stock', 'reserves',
+      'balance', 'industrialInputs', 'maintenance', 'industry', 'growth',
+      'visitors', 'damage', 'maintenancePaid', 'normalEnergy', 'capacity',
+      'merchants', 'dividends', 'households', 'insurance', 'businesses',
+      'capital', 'labor', 'dockParts', 'enterpriseStock',
+    ])
+    inherited = (Object.keys(market) as (keyof Base)[]).filter(
+      (key) => !replaced.has(key),
+    )
+  }
   market.supplyOrders = row()
   market.plant = layOutPlant({
     price: row(),
@@ -146,66 +157,63 @@ function resetPlant(p: Plant, first: Plant) {
   if (p.salePrice) clearRow(p.salePrice)
 }
 
-function opening(
-  sites: Base[],
-  population: number,
+// Include open supply orders in the same catalogue traversal as opening lots.
+function openInventory(
+  b: Base,
+  share: number,
   p: Plant,
   weight: Float64Array,
+  orders: number[],
 ) {
-  p.glassBoards=sites[0].plant!.glassBoards
-  p.resinDays=undefined
-  for (const b of sites) {
-    if(b.plant!.resinDays!=null)p.resinDays=Math.min(p.resinDays??Infinity,b.plant!.resinDays!)
-    const q = b.plant!,
-      share = b.population / population
-    p.welfare += q.welfare * share
-    p.rations! += q.rations ?? 0
-    if (q.warrant && q.warrant.owner === b.ownerId) {
-      const grant = (p.warrant ??= { owner: b.ownerId, works: 0, arms: 0 })
-      grant.works += q.warrant.works
-      grant.arms += q.warrant.arms
-    }
-    for (let i = 0; i < 40; i++) {
-      const amount = q.stock[i]
-      p.stock[i] += amount
-      p.made[i] += q.made[i]
-      p.used[i] += q.used[i]
-      p.inputs[i] += q.inputs[i]
-      p.target[i] += q.target[i]
-      p.useTrend![i] += q.useTrend?.[i] ?? 0
-      p.spoiled![i] += q.spoiled?.[i] ?? 0
-      p.price[i] += q.price[i] * share
-      p.productionCost![i] += q.productionCost![i] * share
-      p.productionFreight![i] += q.productionFreight![i] * share
-      p.freight![i] += (q.freight?.[i] ?? 0) * share
-      const interest = q.inquiries?.[i] ?? 0
-      p.inquiries![i] += interest
-      p.netback![i] += interest * (q.netback?.[i] ?? 0)
-      // Only fall back to population weights when no lot exists.
-      const part = amount > 0 ? amount : share
-      if (amount <= 0 && p.stock[i] > 0) continue
-      if (amount > 0 && p.stock[i] === amount) weight[i] = 0
-      weight[i] += part
-      const k = part / weight[i]
-      p.unitCost![i] += (q.unitCost![i] - p.unitCost![i]) * k
-      p.embeddedFreight![i] +=
-        (q.embeddedFreight![i] - p.embeddedFreight![i]) * k
-      p.stockFreight![i] +=
-        ((q.stockFreight?.[i] ?? 0) - p.stockFreight![i]) * k
-      if (q.quality || p.quality) {
-        const quality = (p.quality ??= Array(40).fill(1))
-        quality[i] += ((q.quality?.[i] ?? 1) - quality[i]) * k
-      }
-    }
-    for (const key in q.prospects) {
-      const i = Number(key),
-        bid = q.prospects[i]
-      const offers = (p.prospects ??= {})
-      if (!offers[i] || offers[i].price < bid.price) offers[i] = bid
+  const q = b.plant!
+  if (q.resinDays != null)
+    p.resinDays = Math.min(p.resinDays ?? Infinity, q.resinDays)
+  p.welfare += q.welfare * share
+  p.rations! += q.rations ?? 0
+  if (q.warrant && q.warrant.owner === b.ownerId) {
+    const grant = (p.warrant ??= { owner: b.ownerId, works: 0, arms: 0 })
+    grant.works += q.warrant.works
+    grant.arms += q.warrant.arms
+  }
+  for (let i = 0; i < 40; i++) {
+    const amount = q.stock[i]
+    if (b.supplyOrders) orders[i] += b.supplyOrders[i] ?? 0
+    p.stock[i] += amount
+    p.made[i] += q.made[i]
+    p.used[i] += q.used[i]
+    p.inputs[i] += q.inputs[i]
+    p.target[i] += q.target[i]
+    p.useTrend![i] += q.useTrend?.[i] ?? 0
+    p.spoiled![i] += q.spoiled?.[i] ?? 0
+    p.price[i] += q.price[i] * share
+    p.productionCost![i] += q.productionCost![i] * share
+    p.productionFreight![i] += q.productionFreight![i] * share
+    p.freight![i] += (q.freight?.[i] ?? 0) * share
+    const interest = q.inquiries?.[i] ?? 0
+    p.inquiries![i] += interest
+    p.netback![i] += interest * (q.netback?.[i] ?? 0)
+    // Only fall back to population weights when no lot exists.
+    const part = amount > 0 ? amount : share
+    if (amount <= 0 && p.stock[i] > 0) continue
+    if (amount > 0 && p.stock[i] === amount) weight[i] = 0
+    weight[i] += part
+    const k = part / weight[i]
+    p.unitCost![i] += (q.unitCost![i] - p.unitCost![i]) * k
+    p.embeddedFreight![i] +=
+      (q.embeddedFreight![i] - p.embeddedFreight![i]) * k
+    p.stockFreight![i] +=
+      ((q.stockFreight?.[i] ?? 0) - p.stockFreight![i]) * k
+    if (q.quality || p.quality) {
+      const quality = (p.quality ??= Array(40).fill(1))
+      quality[i] += ((q.quality?.[i] ?? 1) - quality[i]) * k
     }
   }
-  for (let i = 0; i < 40; i++)
-    if (p.inquiries![i]) p.netback![i] /= p.inquiries![i]
+  for (const key in q.prospects) {
+    const i = Number(key),
+      bid = q.prospects[i]
+    const offers = (p.prospects ??= {})
+    if (!offers[i] || offers[i].price < bid.price) offers[i] = bid
+  }
 }
 
 export function regionalLabor(m: Base, sites: Base[]) {
@@ -300,15 +308,19 @@ export function openDistrict(sites: Base[], world?: World): District {
   const m = d.market
   const population = sites.reduce((n, b) => n + b.population, 0)
   m.population = population
-  opening(sites, population, m.plant!, d.weight)
-  // Save the holders' opening balances before manufacture draws any
-  // material. The five basic stores are kept directly on the city.
+  const p = m.plant!
+  p.glassBoards = sites[0].plant!.glassBoards
+  p.resinDays = undefined
+  d.worksTotal = 0
   const { openingStock, exposed } = d
-  for (let i = 5; i < 40; i++) openingStock[i] = m.plant!.stock[i]
   let oxygen = 0
   const names = new Set<string>()
-  for (const b of sites) {
+  for (let j = 0; j < sites.length; j++) {
+    const b = sites[j]
     const share = b.population / population
+    openInventory(b, share, p, d.weight, m.supplyOrders!)
+    d.works[j] = materialOrders(b)
+    d.worksTotal += d.works[j]
     m.industry! += installed(b)
     m.capacity += b.capacity
     m.growth += b.growth
@@ -339,17 +351,14 @@ export function openDistrict(sites: Base[], world?: World): District {
     }
     for (const name of b.factories ?? []) names.add(name)
     for (const name in b.equipment) m.equipment![name] ??= b.equipment[name]
-    if (b.supplyOrders)
-      for (let i = 0; i < 40; i++) m.supplyOrders![i] += b.supplyOrders[i] ?? 0
   }
-  for (let i = 0; i < 5; i++) openingStock[i] = m.stock[resources[i]]
+  // The five basic stores are kept directly on the city.
+  for (let i = 0; i < 40; i++) {
+    if (p.inquiries![i]) p.netback![i] /= p.inquiries![i]
+    openingStock[i] = i < 5 ? m.stock[resources[i]] : p.stock[i]
+  }
   m.factories = [...names]
   d.oxygen = oxygen
-  d.worksTotal = 0
-  for (let j = 0; j < sites.length; j++) {
-    d.works[j] = materialOrders(sites[j])
-    d.worksTotal += d.works[j]
-  }
   return d
 }
 

@@ -201,3 +201,17 @@ it('retains three years of auctions and distributes idle funds to members', () =
   expect(pensions(f, 1) / trend).toBeCloseTo(0.125)
   expect(funds.cash / trend).toBeCloseTo(1.825)
 })
+
+it('apportions upkeep to the current owners even after a longer invoice', () => {
+  const b = world().bases.b0
+  b.maintenancePaid = 1
+  b.maintenance = { water: 1, energy: 2, fuel: 4, food: 0, metal: 0 }
+  b.plant!.inputLots = [1, 0, 1, 1, 2, 2, 1, 4, 4]
+  b.repairs = { due: 3, used: 3 }
+  b.factories = ['食品工場']
+  const first = materialBills(b)
+  b.factories.push('製鋼所', 'ガラス工場')
+  expect(materialBills(b).製鋼所).toBeGreaterThan(0)
+  b.factories.length = 1
+  expect(materialBills(b)).toEqual(first)
+})

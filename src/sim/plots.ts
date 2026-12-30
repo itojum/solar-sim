@@ -37,8 +37,13 @@ export type Workshop = {
   book: number
   last?: number
 }
+export function ownerLot(p: Workshop, owner: string) {
+  for (const lot of p.lots)
+    if (lot.owner === owner) return lot
+}
+
 export function splitLot(p: Workshop, from: string, to: string, units: number) {
-  const seller = p.lots.find((x) => x.owner === from)
+  const seller = ownerLot(p, from)
   if (
     !seller ||
     !Number.isSafeInteger(units) ||
@@ -48,7 +53,7 @@ export function splitLot(p: Workshop, from: string, to: string, units: number) {
     (!from && (p.pledged > 0 || seller.operating))
   )
     return false
-  let buyer = p.lots.find((x) => x.owner === to)
+  let buyer = ownerLot(p, to)
   if (!buyer) {
     buyer = newLot(to, 0)
     p.lots.push(buyer)
@@ -80,24 +85,31 @@ export function shareOf(p: Workshop, l: Lot) {
 }
 // Labor efficiency already reduced total output. Attribute the remaining
 // output to staffed lines without reducing installed capacity a second time.
-export function productionShare(p: Workshop, l: Lot) {
-  if (p.item < 0 || p.lots.length < 2) return shareOf(p, l)
+function outputWeight(p: Workshop) {
+  if (p.item < 0 || p.lots.length < 2) return
   let total = 0
   for (const branch of p.lots) total += workingWeight(branch)
+  return total
+}
+export function productionShare(p: Workshop, l: Lot, total = outputWeight(p)) {
+  if (total === undefined) return shareOf(p, l)
   return total ? workingWeight(l) / total : 0
 }
 export function allocate(p: Workshop, b: Base, x: Business) {
-  allocateOutput(p, b, x)
+  // No strike, method or ownership change occurs between apportioning
+  // output and replacing the payroll. Sum the active weights only once.
+  const weight = outputWeight(p)
+  allocateOutput(p, b, x, weight)
   if (p.item < 0 || p.lots.length < 2 || !p.lots.every((l) => l.employer))
     return
   // Replace the payroll embedded in shared production costs with the
   // actual payroll of each employer. This reclassification sums to zero.
   for (const l of p.lots) {
-    const share = p.active ? productionShare(p, l) : l.units / 10
+    const share = p.active ? productionShare(p, l, weight) : l.units / 10
     l.result += share * (x.payroll ?? 0) - (l.employer!.payroll ?? 0)
   }
 }
-function allocateOutput(p: Workshop, b: Base, x: Business) {
+function allocateOutput(p: Workshop, b: Base, x: Business, weight?: number) {
   const total = p.active * 10
   let made = b.plant?.made[p.item] ?? 0,
     sales = x.revenue ?? 0,
@@ -114,7 +126,7 @@ function allocateOutput(p: Workshop, b: Base, x: Business) {
     for (const l of p.lots) {
       if (!l.owner) continue
       const a = p.accounts[l.owner]
-      const part = productionShare(p, l)
+      const part = productionShare(p, l, weight)
       l.made = made * part
       l.sales = a?.sales ?? 0
       l.result = (a?.margin ?? 0) + common * part
@@ -122,14 +134,13 @@ function allocateOutput(p: Workshop, b: Base, x: Business) {
       profit -= l.result
     }
     const coop = p.lots[0].owner ? p.lots.find((l) => !l.owner)! : p.lots[0]
-    coop.made = made * productionShare(p, coop)
+    coop.made = made * productionShare(p, coop, weight)
     coop.sales = sales
     coop.result = profit
     return
   }
   let left = total || 10
-  if (total && p.item >= 0 && p.lots.length > 1)
-    left = p.lots.reduce((v, l) => v + workingWeight(l), 0)
+  if (total && weight !== undefined) left = weight
   for (const l of p.lots) {
     const n = total
       ? p.item >= 0

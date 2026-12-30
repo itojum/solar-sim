@@ -17,7 +17,7 @@ import { surrender } from './sales'
 import { growCompanies, type MonthlySample, type Stake } from './companyGrowth'
 import { record, START_DAY } from './core'
 import { investable } from './investmentCash'
-import { refreshCapacity, splitLot, type Lot, type Workshop } from './plots'
+import { ownerLot, refreshCapacity, splitLot, type Lot, type Workshop } from './plots'
 import { marketAccess } from './tradeAccess'
 import {
   availableCash,
@@ -93,14 +93,11 @@ export function note(w: World, f: Company, b: Base, text: string) {
   )
 }
 export function allowed(w: World, f: Company, b: Base) {
+  if (b.blockade || b.status === 'abandoned' || b.status === 'evacuating')
+    return false
+  if (f.country === b.ownerId) return true
   const access = marketAccess(w, f.country, b.ownerId)
-  return (
-    !b.blockade &&
-    access !== '全面禁輸' &&
-    access !== '経済制裁' &&
-    b.status !== 'abandoned' &&
-    b.status !== 'evacuating'
-  )
+  return access !== '全面禁輸' && access !== '経済制裁'
 }
 export function buyPlots(
   w: World,
@@ -220,7 +217,7 @@ function settleBranchesTS(w: World, f: Company) {
       b = w.bases[r.base],
       p = b?.plots?.[r.name],
       x = b?.businesses?.[r.name]
-    const l = p?.lots.find((v) => v.owner === f.id)
+    const l = p && ownerLot(p, f.id)
     if (!l || !p) {
       f.cash += releaseBranch(w, f.id, r, 0)
       f.branches.splice(i, 1)

@@ -10,6 +10,7 @@ import { operatingSites } from './workplaces'
 import { availableCash } from './branchCash'
 import { syncEmployers } from './servicePlots'
 import { incomeRate } from './tax'
+import { ownerLot } from './plots'
 import type { World, Base } from './types'
 
 // After-tax transfers, not a second payroll or public expenditure.
@@ -44,12 +45,13 @@ export function shareProfit(w: World, f: Company, fee: number) {
     if (!r.remitted) continue
     const b = w.bases[r.base], h = b?.households
     if (!h || b.unmanned || b.status === 'abandoned') continue
-    const lot = b.plots?.[r.name]?.lots.find(l => l.owner === f.id)
+    if (!(b.damage >= 0.25 || b.stock.food < 0.25 * b.reserves.food)) continue
+    const p = b.plots?.[r.name]
+    const lot = p && ownerLot(p, f.id)
     const shop = lot?.employer ?? b.businesses?.[r.name]
     if (!lot || lot.stopped || !shop || shop.arrears) continue
     const amount = base * (r.remitted / total)
-    if (b.damage >= 0.25 || b.stock.food < 0.25 * b.reserves.food)
-      aid += distribute(h.groups, amount * v.publicGood * 0.0005, h.groups.length)
+    aid += distribute(h.groups, amount * v.publicGood * 0.0005, h.groups.length)
   }
   if (aid > 0) trustBook(f).relief += aid / (0.05 * base) / 3
   f.cash -= aid

@@ -2,6 +2,7 @@ import { engine } from '../wasm/engine'
 import { poolFirms, postFirms, districtBills } from './regionalFirmWasm'
 import {
   invalidateWorkplaces,
+  indexRegionalWorkplaces,
   workplaces as listWorkplaces,
 } from './workplaces'
 import { splitPayroll, alignCash } from './goodsPayroll'
@@ -32,6 +33,7 @@ import {
   type Branches,
   type Listing,
   type Register,
+  type RegionalRow,
 } from './firmBranches'
 import type { Base, Business, World } from './types'
 
@@ -177,11 +179,16 @@ function combine(list: Branch[], commonSize?: number) {
 // the first estate for forecasts.
 function registerBranches(sites: Base[]): Register {
   const workplaces: Listing[] = []
+  const sources: NonNullable<Register['index']>['sources'] = []
   const byName: Branches = Object.create(null)
   const estates: Record<string, Business> = {}
+  let size = 0
   for (const site of sites) {
     const weight = installed(site)
-    for (const { name, shop } of listWorkplaces(site.businesses)) {
+    size += weight
+    const rows = listWorkplaces(site.businesses)
+    sources.push({ site, rows })
+    for (const { name, shop } of rows) {
       const closed = shop.state === '閉鎖'
       const part = { site, name, shop, weight, closed }
       workplaces.push(part)
@@ -191,31 +198,60 @@ function registerBranches(sites: Base[]): Register {
   }
   const books = { ...estates }
   for (const name in byName) books[name] = byName[name][0].shop
-  return { workplaces, byName, books, order: Object.keys(books), estates }
+  const order = Object.keys(books)
+  const { rows, active } = regionalRows(books, byName, order)
+  return {
+    workplaces, byName, books, order, estates,
+    index: { sources, rows, active, size },
+  }
+}
+
+function regionalRows(
+  books: Record<string, Business>,
+  byName: Branches,
+  order: string[],
+) {
+  const rows: RegionalRow[] = []
+  const active: RegionalRow[] = []
+  for (const name of order) {
+    const branches = byName[name]
+    const row: RegionalRow = {
+      name,
+      shop: books[name],
+      gear: undefined,
+      plot: undefined,
+      branches,
+      local: localOnly(name),
+    }
+    rows.push(row)
+    if (branches) active.push(row)
+  }
+  return { rows, active }
 }
 
 // Membership, closure and enumeration order affect both the borrower
 // and the order of payments. The prior combined weights were normalized,
 // so restore this month's real capacity even when the list is unchanged.
 function refreshBranches(register: Register, sites: Base[]) {
-  const { workplaces, books, order } = register
+  const { workplaces, books, order, index } = register
+  if (!index || index.sources.length !== sites.length) return false
   let i = 0
-  for (const site of sites) {
+  index.size = 0
+  for (let j = 0; j < sites.length; j++) {
+    const site = sites[j], source = index.sources[j]
+    // The site index checks all names, objects and their order. Only
+    // closure and weight can change without replacing its entire row list.
+    if (source.site !== site || listWorkplaces(site.businesses) !== source.rows)
+      return false
     const weight = installed(site)
-    for (const { name, shop } of listWorkplaces(site.businesses)) {
+    index.size += weight
+    const end = i + source.rows.length
+    while (i < end) {
       const part = workplaces[i++]
-      if (
-        !part ||
-        part.site !== site ||
-        part.name !== name ||
-        part.shop !== shop ||
-        part.closed !== (shop.state === '閉鎖')
-      )
-        return false
+      if (part.closed !== (part.shop.state === '閉鎖')) return false
       part.weight = weight
     }
   }
-  if (i !== workplaces.length) return false
   // Basic facilities may have added or removed a ledger at settlement.
   i = 0
   for (const name in books) if (order[i++] !== name) return false
@@ -232,22 +268,23 @@ export function prepareRegionalFirms(
     register = registerBranches(sites)
     openBranches(market, register)
   }
-  const { books, order, byName, estates } = register
-  invalidateWorkplaces(books)
-  if (engine?.world)
+  const { books, estates } = register
+  if (engine?.world) {
+    invalidateWorkplaces(books)
     poolFirms(engine.world, market, sites, register, includeLabor)
-  else {
+  } else {
     // Each site contributes at most one branch per name, in site order.
     // Fully represented firms share the same denominator, including the
     // order of additions. Partial firms still use their own active sites.
-    let size = 0
-    for (const site of sites) size += installed(site)
-    for (const name of order) {
-      const list = byName[name]
-      books[name] = list
+    const { rows, size } = register.index!
+    for (const row of rows) {
+      const list = row.branches
+      row.gear = row.plot = undefined
+      row.shop = books[row.name] = list
         ? combine(list, list.length === sites.length ? size : undefined)
-        : layOutBusiness(estates[name])
+        : layOutBusiness(estates[row.name])
     }
+    indexRegionalWorkplaces(books, rows)
   }
   market.businesses = books
 }
@@ -272,7 +309,8 @@ function postBranches(name: string, pooled: Business, sites: Branch[]) {
   const due = pooled.payroll ?? 0
   const repaid = Math.max(0, paid - due)
   let prior = 0
-  if (repaid || !due) for (const { shop } of sites) prior += shop.arrears ?? 0
+  if (!local && (repaid || !due))
+    for (const { shop } of sites) prior += shop.arrears ?? 0
   const extra = Math.max(0, due - paid)
   const investors = pooled.outside && Object.keys(pooled.outside)
   for (const { site, shop, weight } of sites) {
@@ -389,7 +427,11 @@ export function reviewRegionalFirms(
   // A local project or a physical replacement may already have consumed
   // part of the month's cash since the production decision.
   const byName = regionalBranches(market)
-  const names = branchRegister(market)?.order ?? []
+  const register = branchRegister(market)
+  const names = register?.order ?? []
+  const active = byName && register
+    ? (register.index ?? regionalRows(register.books, byName, names)).active
+    : []
   if (engine?.world && invoices)
     districtBills(
       engine.world,
@@ -402,12 +444,10 @@ export function reviewRegionalFirms(
       dome,
     )
   else
-    for (const name of names) {
-      const branches = byName?.[name]
-      if (!branches) continue
+    for (const row of active) {
       let remaining = 0
-      for (const { shop } of branches) remaining += shop.reserves
-      market.businesses![name].reserves = remaining
+      for (const { shop } of row.branches!) remaining += shop.reserves
+      market.businesses![row.name].reserves = remaining
     }
   const deposits = market.households?.groups.map((g) => g.savings)
   const quarterly = (w.day - START_DAY) % 90 === 0
@@ -425,11 +465,11 @@ export function reviewRegionalFirms(
       reinvestRegion(w, sites, owner)
       return
     }
-    for (const name of names) {
-      const branches = byName?.[name]
+    for (const row of active) {
+      const name = row.name, branches = row.branches!
       const x = market.businesses?.[name]
-      if (!branches || !x) continue
-      if (localOnly(name)) {
+      if (!x) continue
+      if (row.local) {
         // Local investors may have participated in a buyout.
         let previous = 0
         for (const { shop } of branches) previous += shop.reserves

@@ -259,8 +259,11 @@ export function step(w: World) {
     }
   }
   if (yards) advanceYards(w, yards)
-  const finish = () => finishDay(w, slot, reviewCycle(bases.length))
-  withShipIds(w, slot ? finish : () => withWorkplaces(finish), slot)
+  withShipIds(w, slot ? finishDay : closingDay, slot, reviewCycle(bases.length))
+}
+
+function closingDay(w: World, slot: number, cycle: number) {
+  withWorkplaces(() => finishDay(w, slot, cycle))
 }
 
 function closeMonth(w: World, cycle: number) {

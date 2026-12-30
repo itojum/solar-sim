@@ -262,7 +262,9 @@ export function planResale(
       // A zero target cannot generate a replenishment order. A warehouse
       // carrying no stock cannot supply the market.
       const wanted = b.plant.target[i] > 0 ? desk.row.wanted(i, pending) : 0
-      if (wanted > 0) {
+      // Industrial replacement bids never exceed the posted price.
+      // Desks are in ID order already, so a tie keeps the previous outlet.
+      if (wanted > 0 && (i < 5 || b.plant.price[i] > price)) {
         const bid = desk.row.bid(i)
         if (bid > price || (bid === price && outlet && b.id < outlet.id)) {
           outlet = b
@@ -270,10 +272,14 @@ export function planResale(
           price = bid
         }
       }
+      const candidate = desk.capacity > 0 && !pending && !(wanted > 0)
+      // Asking prices include acquisition costs. If the posted price
+      // alone cannot improve the floor, only a prospective buyer needs
+      // its own surplus evaluated here.
+      if (!candidate && i >= 5 && b.plant.price[i] >= floor) continue
       if (stock(b, i) > 0 && desk.row.spare(i) > 0)
         floor = Math.min(floor, desk.row.ask(i))
-      else if (desk.capacity > 0 && !pending && !(wanted > 0))
-        candidates.push(desk)
+      else if (candidate) candidates.push(desk)
     }
     if (!outlet || floor >= price) continue
     // Even free delivery and zero duty cannot beat this price. Keep

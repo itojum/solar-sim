@@ -78,6 +78,40 @@ it('reports a lone plant’s uncovered inputs even without a new order', () => {
   expect(flow.ordered[next]).toBeCloseTo(2)
   expect(flow.unmet[next]).toBeCloseTo(2)
 })
+it('leaves a single seller for the second buyer when a flight fills the first bid', () => {
+  const { w, source, local, foreign } = setup()
+  const pending = new Map<string, Float64Array>()
+  const remaining = groundMarket(w, [], pending, new Map(), new Map(), (port, i, amount) => {
+    if (port !== foreign || i !== item) return 0
+    const manifest = new Float64Array(products.length)
+    manifest[i] = amount
+    pending.set(port.id, manifest)
+    return amount
+  })
+  expect(pending.get(foreign.id)?.[item]).toBeCloseTo(70)
+  expect(remaining.get(foreign as Port)?.[item]).toBe(0)
+  expect(w.ground!.flows[foreign.id].unmet[item]).toBeCloseTo(0)
+  expect(local.plant!.stock[item]).toBeCloseTo(80)
+  expect(source.plant!.stock[item]).toBeCloseTo(20)
+  expect(w.ground!.flows[local.id].alternate[item]).toBe(0)
+})
+
+it('counts pooled input losses in a market without opening orders', () => {
+  const { w, source, local, foreign } = setup()
+  foreign.blockade = 'closed'
+  for (const b of [source, local]) {
+    const p = b.plant!
+    p.inputs[item] = p.target[item] = 100
+    p.stock[item] = 75
+    p.used[item] = 0
+  }
+  const remaining = clear(w)
+  for (const b of [source, local]) {
+    expect(remaining.get(b as Port)?.[item]).toBe(0)
+    expect(w.ground!.flows[b.id].curtailed[item]).toBeCloseTo(25)
+  }
+})
+
 it('exports for a higher net return even when a domestic plant goes short', () => {
   const { w, source, local, foreign } = setup()
   const copy = structuredClone(w)

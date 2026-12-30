@@ -26,3 +26,25 @@ it('shares live plots until a workplace is replaced and relinks next month', () 
     expect(operatingSites(base)[0].plot).toBe(plots.A)
   })
 })
+
+it('checks a replacement and a changed order between closings, including nested runs', () => {
+  const a = { workers: 2 } as Business
+  const b = { workers: 4 } as Business
+  const books: Record<string, Business> = { a, b }
+  const base = Object.assign({} as Base, { businesses: books })
+  withWorkplaces(() => {
+    expect(operatingSites(base).map((row) => row.shop)).toEqual([a, b])
+    const other = Object.assign({} as Base, { businesses: { a } })
+    withWorkplaces(() => {
+      expect(operatingSites(other)).toHaveLength(1)
+    })
+    expect(operatingSites(base)).toHaveLength(2)
+  })
+  delete books.a
+  books.a = { ...a }
+  withWorkplaces(() => {
+    const rows = operatingSites(base)
+    expect(rows.map((row) => row.name)).toEqual(['b', 'a'])
+    expect(rows[1].shop).toBe(books.a)
+  })
+})

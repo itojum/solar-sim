@@ -567,6 +567,7 @@ export function productionMonth(w: World, cycle = 1, rehearsal = false, opening?
 function produce(w: World, cycle: number, rehearsal: boolean, opening?: Opening) {
   if (!opening) fundAcademies(w)
   if (w.companies) fundOperators(w)
+  const quarterly = (w.day - START_DAY) % 90 === 0
   const rivals: Record<string, number> = {}
   const active: Base[] = []
   const pending: Array<() => void> = []
@@ -643,16 +644,13 @@ function produce(w: World, cycle: number, rehearsal: boolean, opening?: Opening)
   // TS keeps the original order, settling each region immediately.
   const districts = engine?.world && openDistricts(areas, w)
   const batches: NonNullable<ReturnType<typeof manufacture>>[] = []
-  function prepareOrders(sites: Base[], d?: District) {
-    const market = d?.market ?? sites[0]
-    const owner = w.factions[market.ownerId]
+  function prepareOrders(market: Base, owner: Faction, sites: Base[], d?: District) {
     if (d) prepareRegionalHouseholds(market, sites, owner)
     else prepareHouseholds(market, domestic, owner)
-    return owner
   }
   function prepareJobs(b: Base, owner: Faction, reviews?: Set<Base>) {
     const automation = localTech(b, owner).automation
-    if (!reviews) accumulateTraining(b, (w.day - START_DAY) % 90 === 0)
+    if (!reviews) accumulateTraining(b, quarterly)
     if (reviews ? reviews.has(b) : reviewNow(b, w.day, cycle)) recruit(b, automation, w.companies)
     else renewShifts(b, automation, w.companies)
   }
@@ -660,7 +658,13 @@ function produce(w: World, cycle: number, rehearsal: boolean, opening?: Opening)
   if (districts && engine?.world) {
     // Recruitment is local. Keep advances and production in their original
     // order, after all shared workplaces have posted this month's payroll.
-    const owners = areas.map((sites) => prepareOrders(sites, districts.get(sites)))
+    const owners = areas.map((sites) => {
+      const d = districts.get(sites)
+      const market = d?.market ?? sites[0]
+      const owner = w.factions[market.ownerId]
+      prepareOrders(market, owner, sites, d)
+      return owner
+    })
     const sitesInOrder = areas.flat()
     const reviews = trainingMonth(engine.world, w, sitesInOrder, cycle)
     for (const [i, sites] of areas.entries())
@@ -683,23 +687,26 @@ function produce(w: World, cycle: number, rehearsal: boolean, opening?: Opening)
         : undefined
     const market = d?.market ?? sites[0]
     const owner = w.factions[market.ownerId]
-    if (!districts) prepareOrders(sites, d)
-    if (!districts) for (const b of sites) {
-      prepareJobs(b, owner)
-      supplementWages(w, b)
-      fundUntilPayment(b, owner)
-      fundProcessing(b)
-      for (let i = 0; i < 5; i++) {
-        const cost = updateProductionCost(b, owner, i)
+    if (!districts) {
+      prepareOrders(market, owner, sites, d)
+      for (const b of sites) {
+        prepareJobs(b, owner)
+        supplementWages(w, b)
+        fundUntilPayment(b, owner)
+        fundProcessing(b)
         const p = b.plant!
-        if (p.made[i] > 0) (p.lastBasicCost ??= [0, 0, 0, 0, 0])[i] = cost
+        for (let i = 0; i < 5; i++) {
+          const cost = updateProductionCost(b, owner, i)
+          if (p.made[i] > 0) (p.lastBasicCost ??= [0, 0, 0, 0, 0])[i] = cost
+        }
+        if (d) joint.set(b, d)
       }
     }
     if (d) {
       if (!engine?.world) regionalLabor(market, sites)
       prepareRegionalFirms(market, sites, true)
       regionalCapacity(d, owner)
-      for (const b of sites) joint.set(b, d)
+      if (districts) for (const b of sites) joint.set(b, d)
     }
     let extra = 0
     if (w.postwar) {
@@ -723,7 +730,7 @@ function produce(w: World, cycle: number, rehearsal: boolean, opening?: Opening)
       equipmentLimits?.get(sites[sites.length - 1]),
     )
     if (prepared) batches.push(prepared)
-    else finishArea(sites, market, d)
+    else finishArea(sites, market, owner, d)
   }
   monthly?.run()
   const operating = engine?.world
@@ -739,7 +746,7 @@ function produce(w: World, cycle: number, rehearsal: boolean, opening?: Opening)
       first = index
     }
     finishProduction(prepared)
-    if (!operating) finishArea(district?.sites ?? [b], b, district, prepared.batch.lines)
+    if (!operating) finishArea(district?.sites ?? [b], b, w.factions[b.ownerId], district, prepared.batch.lines)
     else if (district) {
       distributeProduction(district)
       for (const site of district.sites) learnLocalProduction(site, undefined, prepared.batch.lines)
@@ -767,7 +774,7 @@ function produce(w: World, cycle: number, rehearsal: boolean, opening?: Opening)
     closeTraining(world, w, sites)
     for (let i = start; i < end; i++) {
       const { b, district } = batches[i]
-      reviewArea(district?.sites ?? [b], b, district)
+      reviewArea(district?.sites ?? [b], b, w.factions[b.ownerId], district)
     }
   }
 
@@ -781,16 +788,19 @@ function produce(w: World, cycle: number, rehearsal: boolean, opening?: Opening)
   function finishArea(
     sites: Base[],
     market: Base,
+    owner: Faction,
     d?: District,
     lines?: ProductionLine[],
   ) {
-    const owner = w.factions[market.ownerId]
     if (d) distributeProduction(d)
     const settleMaterials = d && reserveMaterials(d, owner)
-    for (const b of sites) {
+    for (let i = 0; i < sites.length; i++) {
+      const b = sites[i]
       if (d) learnLocalProduction(b, undefined, lines)
       prepareInfrastructure(b)
-      repairSites(b, owner)
+      // Use the post-manufacture repair bill that reserved the material.
+      // Earlier forecasts predate this month's actual equipment purchases.
+      repairSites(b, owner, d?.repairs[i])
       construct(b, owner)
       repairHomes(b)
     }
@@ -801,10 +811,9 @@ function produce(w: World, cycle: number, rehearsal: boolean, opening?: Opening)
       reclaimDurables(b)
       settleAcademy(b, owner.knowledge?.count.automation)
     }
-    reviewArea(sites, market, d)
+    reviewArea(sites, market, owner, d)
   }
-  function reviewArea(sites: Base[], market: Base, d?: District) {
-    const owner = w.factions[market.ownerId]
+  function reviewArea(sites: Base[], market: Base, owner: Faction, d?: District) {
     if (d) reviewRegionalFirms(w, market, sites, pending)
     else {
       const bills = reviewFactories(w, market, owner, pending)
@@ -831,13 +840,13 @@ function produce(w: World, cycle: number, rehearsal: boolean, opening?: Opening)
   if (engine?.world)
     networkServices(active, w, reserveMarkets(engine.world, w, active))
   else {
-    const books = active.map((b) =>
-      reserveMonthlyClients(b, businessDebt(w.factions[b.ownerId].bank, b.id)),
-    )
+    const books: ReturnType<typeof reserveMonthlyClients>[] = []
+    for (const b of active)
+      books.push(reserveMonthlyClients(b, businessDebt(w.factions[b.ownerId].bank, b.id)))
     networkServices(active, w, () => {
-      for (const [index, b] of active.entries()) {
+      for (let index = 0; index < books.length; index++) {
         const book = books[index]
-        if (book) settleClients(b, book, true)
+        if (book) settleClients(active[index], book, true)
       }
     })
   }
@@ -861,7 +870,7 @@ function produce(w: World, cycle: number, rehearsal: boolean, opening?: Opening)
     if (!district) settleHouseholds(b)
     else if (district.sites[0] === b)
       settleRegionalHouseholds(district.market, district.sites)
-    settleHousing(b, owner, (w.day - START_DAY) % 90 === 0)
+    settleHousing(b, owner, quarterly)
     refresh(b, owner, undefined, true)
     b.welfare = p.welfare
   }

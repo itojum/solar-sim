@@ -168,6 +168,7 @@ export function surveyExports(w: World, book = new OrderBook()) {
   const sales: { buyer: Buyer; flow: number; net: number }[] = []
   for (const i of raw) {
     let highest = 0, count = 0
+    let highestBody = '', other = -Infinity
     buyers.length = 0
     miners.length = 0
     for (const row of rows) {
@@ -176,7 +177,11 @@ export function surveyExports(w: World, book = new OrderBook()) {
       const gap = row.wanted(i)
       if (!(gap > 0)) continue
       const bid = row.bid(i)
-      highest = Math.max(highest, bid)
+      if (!highestBody || bid > highest) {
+        if (highestBody && highestBody !== port.bodyId) other = highest
+        highestBody = port.bodyId
+        highest = bid
+      } else if (port.bodyId !== highestBody && bid > other) other = bid
       const buyer = (pool[buyers.length] ??= {
         port, gap, bid, flow: 0, own: 0, ownCost: 0, rivals: 0,
       })
@@ -194,10 +199,6 @@ export function surveyExports(w: World, book = new OrderBook()) {
       buyers.push(buyer)
     }
     if (!buyers.length) continue
-    // If every shortage is on one body, its own mines cannot serve
-    // any of them. Keep all buyers in the ranking for other sources.
-    const body = buyers[0].port.bodyId
-    const local = buyers.every(({ port }) => port.bodyId === body)
     const ranked = buyers.length > marketLimit
     if (ranked) buyers.sort((a, b) => b.bid - a.bid)
     const start = ledger?.length ?? 0
@@ -219,11 +220,13 @@ export function surveyExports(w: World, book = new OrderBook()) {
         )
       }
     }
-    // Even zero separation costs half the unit mass. The same lower
-    // bound applies to a small unsorted market and to every rotating list.
-    const ceiling = highest / caution - 0.5 * products[i].mass
+    // A mine on the highest bidder's body can only sell to a lower
+    // or equal bid on another body. Keep all buyers in the rotating
+    // list, including local buyers. Only reject the entire sale search.
+    const global = highest / caution - 0.5 * products[i].mass
+    const remote = other / caution - 0.5 * products[i].mass
     for (const from of sources) {
-      if (local && from.bodyId === body) continue
+      const ceiling = from.bodyId === highestBody ? remote : global
       const cost = from.plant.productionCost?.[i] ?? products[i].price
       if (ceiling <= cost || siteRestriction(from, w.factions[from.ownerId], i)) continue
       if (ledger) {

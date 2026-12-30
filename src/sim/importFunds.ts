@@ -6,7 +6,12 @@ import {
   currentGroundTerms,
   type GroundFunding,
 } from './shippingCreditWasm'
-import { merchantLoan, financePurchase, purchaseRoom } from './credit'
+import {
+  merchantLoan,
+  financePurchase,
+  purchaseRoom,
+  refinanceRoom,
+} from './credit'
 import { START_DAY } from './core'
 import type { Base, World } from './types'
 
@@ -41,16 +46,6 @@ export function legacyInvoice(w: World, b: Base) {
   return false
 }
 
-// The deficit itself consumes credit. Allow a small first draw, and
-// refinance larger gaps only against demonstrated collections.
-function creditRoom(w: World, b: Base, net: number) {
-  const room = purchaseRoom(w.factions[b.ownerId], b, true)
-  if (net >= 0) return room
-  const repaid =
-    b.merchantCredit?.owner === b.ownerId ? b.merchantCredit.repaid : 0
-  const sales = Math.max(0, b.office?.last?.sales ?? 0)
-  return -net <= Math.max(room * 0.01, repaid, sales) ? room : 0
-}
 export function canImport(w: World, b: Base) {
   return b.businesses?.商社?.state !== '閉鎖' && cleared(w, b)
 }
@@ -69,7 +64,7 @@ export function reopeningRoom(w: World, b: Base) {
     )[2]
   if (!cleared(w, b)) return 0
   const cash = Math.max(0, b.merchants ?? 0)
-  return cash + creditRoom(w, b, cash)
+  return cash + purchaseRoom(w.factions[b.ownerId], b, true)
 }
 
 function cleared(w: World, b: Base) {
@@ -107,7 +102,8 @@ export function approvedRoom(w: World, b: Base) {
       legacyInvoice(w, b),
     )[1]
   const net = (b.merchants ?? 0) + available(b)
-  return Math.max(0, net + creditRoom(w, b, net))
+  const room = purchaseRoom(w.factions[b.ownerId], b, true)
+  return Math.max(0, net + refinanceRoom(b, net, room))
 }
 
 export function available(b: Base) {
@@ -143,12 +139,13 @@ export function fundImport(
   const own = Math.min(available(b), amount - cash)
   const loan = amount - cash - own
   if (loan > 0) {
-    if (cash + own < 0 && loan > creditRoom(w, b, cash + own)) return false
     const due =
       START_DAY +
       90 * (1 + Math.ceil((Math.max(w.day, arrival) - START_DAY) / 90))
-    if (!financePurchase(w.factions[b.ownerId], b, loan, due, confirm))
-      return false
+    // Check the deficit and the new invoice against a single, current
+    // credit limit. A previous bid may have consumed the earlier quote.
+    const f = w.factions[b.ownerId]
+    if (!financePurchase(f, b, loan, due, confirm, cash + own)) return false
   } else if (confirm && !confirm()) return false
   if (own) b.businesses!.商社.reserves -= own
   b.merchants = amount + ((b.merchants ?? 0) - cash)

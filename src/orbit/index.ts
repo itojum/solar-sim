@@ -195,7 +195,11 @@ function generation() {
 }
 let recent = generation()
 let previous = generation()
-const plans = new Memo<Route | null>(4096)
+// Repeated same-day quotes share the last result per origin, destination
+// and solver. A lower TS budget can only remove candidates. If it still
+// covers the winning route, the winner (including the tie-break) is fixed.
+type Quote = { day: number; limit: number; best: Route | null }
+const plans = new Memo<Quote>(4096)
 const charts = new Memo<Grid>(4)
 const windows = new Memo<{ window: LaunchWindow | null; durations: number[] }>(
   4096,
@@ -246,13 +250,19 @@ export function plan(
   if (!(maxDv > 0)) return null
   // The same leg is quoted for several cargoes on the same day.
   const live = wasm?.world
-  const key = (live ? 'zig/' : '') + from + '/' + to + '/' + day + '/' + maxDv
-  let best = plans.get(key)
-  if (best === undefined && live) {
-    const r = live.run(8, [bodyIndex(from), bodyIndex(to), day, maxDv], 9)
-    best = plans.set(
-      key,
-      r[0] < 0
+  const key = (live ? 'zig/' : '') + from + '/' + to
+  const last = plans.get(key)
+  let best: Route | null
+  if (
+    last && last.day === day &&
+    (maxDv === last.limit ||
+      (!live && maxDv < last.limit && (!last.best || last.best.dv <= maxDv)))
+  ) {
+    best = last.best
+  } else {
+    if (live) {
+      const r = live.run(8, [bodyIndex(from), bodyIndex(to), day, maxDv], 9)
+      best = r[0] < 0
         ? null
         : {
             from,
@@ -262,10 +272,14 @@ export function plan(
             dv: r[2],
             r1: [r[3], r[4], r[5]],
             v1: [r[6], r[7], r[8]],
-          },
-    )
+          }
+    } else best = search(from, to, day, maxDv)
+    if (last) {
+      last.day = day
+      last.limit = maxDv
+      last.best = best
+    } else plans.set(key, { day, limit: maxDv, best })
   }
-  if (best === undefined) best = plans.set(key, search(from, to, day, maxDv))
   // A caller may adjust a ship's route without modifying cached offers.
   return best ? { ...best, r1: [...best.r1], v1: [...best.v1] } : null
 }

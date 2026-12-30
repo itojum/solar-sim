@@ -1,6 +1,8 @@
 import { expect, it } from 'vitest'
 import {
   businessDebt,
+  collectPurchase,
+  drawForExport,
   financePurchase,
   merchantLoan,
   openBank,
@@ -83,4 +85,23 @@ it('merges import maturities in repayment order and checks bank and arrears on e
     expect(financePurchase(f, b, 1, 90)).toBe(false)
     expect(loan.balance).toBe(10)
   })
+})
+
+it('finances a partial export purchase once and reopens only repaid principal', () => {
+  const w = coldWorld(23)
+  const b = w.bases.b0
+  const f = w.factions[b.ownerId]
+  const bank = (f.bank = openBank())
+  bank.cash = bank.equity = 400
+  b.merchants = 20
+  expect(drawForExport(f, b, 0)).toBe(0)
+  expect(bank.book).toHaveLength(0)
+  expect(drawForExport(f, b, 160)).toBe(100)
+  expect(drawForExport(f, b, 5)).toBe(0)
+  collectPurchase(b, bank, 20)
+  expect(drawForExport(f, b, 40)).toBe(20)
+  expect(bank.book).toHaveLength(1)
+  expect(bank.book[0]).toMatchObject({ merchant: 100, balance: 100, principal: 120 })
+  expect(bank.cash).toBe(300)
+  expect(bank.loans).toBe(100)
 })

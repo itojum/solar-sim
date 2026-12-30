@@ -30,6 +30,36 @@ function holder(registry: Registry, key: string) {
   return row
 }
 
+// The same groups and businesses bid every month. Reuse only the
+// registry address, not a bid, a balance or the recipient of a coupon.
+type Addresses = {
+  registry: Registry
+  site: string
+  households: Holder[]
+  businesses: Map<string, Holder>
+}
+const addresses = new WeakMap<Base, Addresses>()
+function addressesFor(b: Base, registry: Registry) {
+  let current = addresses.get(b)
+  if (!current || current.registry !== registry || current.site !== b.id) {
+    current = { registry, site: b.id, households: [], businesses: new Map() }
+    addresses.set(b, current)
+  }
+  return current
+}
+
+function householdAddress(local: Addresses, i: number) {
+  return (local.households[i] ??= holder(local.registry, 'H/' + local.site + '/' + i))
+}
+function businessAddress(local: Addresses, name: string) {
+  let owner = local.businesses.get(name)
+  if (!owner) {
+    owner = holder(local.registry, 'C/' + local.site + '/' + name)
+    local.businesses.set(name, owner)
+  }
+  return owner
+}
+
 // A lot's subscribers and principal are fixed at issue until a haircut.
 // Preserve claim order for rounding. Rebuild for a new issuer after a merger.
 type Subscribers = {
@@ -315,13 +345,13 @@ export function openAuction(
   }
   bid(bank, book.cash, 2)
   for (const b of homes) {
+    const local = addressesFor(b, registry)
     const groups = b.households?.groups
     if (groups)
       for (let i = 0; i < groups.length; i++) {
         const cash = groups[i].savings
         if (!(cash > 0)) continue
-        const a = account(holder(registry, 'H/' + b.id + '/' + i))
-        bid(a, cash, 0)
+        bid(account(householdAddress(local, i)), cash, 0)
       }
     for (const { name, shop: x } of workplaces(b.businesses)) {
       if (
@@ -333,8 +363,7 @@ export function openAuction(
         continue
       const cash = x.reserves - (x.payroll ?? 0) * 2
       if (!(cash > 0)) continue
-      const a = account(holder(registry, 'C/' + b.id + '/' + name))
-      bid(a, cash, 1)
+      bid(account(businessAddress(local, name)), cash, 1)
     }
   }
   flush()
@@ -595,12 +624,13 @@ export function fiscalIssue(w: World, f: Faction, homes: Base[]) {
   }
   requests.push(add(holder(registry, 'bank')), 0)
   for (const b of homes) {
+    const local = addressesFor(b, registry)
     const groups = b.households?.groups
     if (groups)
       for (let i = 0; i < groups.length; i++) {
         const cash = groups[i].savings
         if (cash > 0)
-          requests.push(add(holder(registry, 'H/' + b.id + '/' + i)), cash)
+          requests.push(add(householdAddress(local, i)), cash)
       }
     for (const { name, shop: x } of workplaces(b.businesses)) {
       if (
@@ -612,7 +642,7 @@ export function fiscalIssue(w: World, f: Faction, homes: Base[]) {
         continue
       const cash = x.reserves - (x.payroll ?? 0) * 2
       if (cash > 0)
-        requests.push(add(holder(registry, 'C/' + b.id + '/' + name)), cash)
+        requests.push(add(businessAddress(local, name)), cash)
     }
   }
   return { owners, positions, remaining, lots, requests, words }

@@ -48,11 +48,14 @@ class Pool {
 
   load(mix?: Mix) {
     this.count = 0
+    let sum = 0
     for (const id in mix) {
       this.ids[this.count] = id
-      this.amounts[this.count++] = mix[id]
+      const amount = mix[id]
+      this.amounts[this.count++] = amount
+      sum += amount
     }
-    return this
+    return sum
   }
 
   total() {
@@ -66,13 +69,12 @@ class Pool {
     if (this.received) this.received.count = 0
     this.single = undefined
     if (!(quantity > 0)) return
-    this.load(mix)
+    const sum = this.load(mix)
     if (this.count === 1 && this.amounts[0] === 1) {
       this.single = mix
       this.amounts[0] = quantity
       return
     }
-    const sum = this.total()
     if (!(sum > 0)) {
       this.count = 0
       this.add('', quantity)
@@ -105,6 +107,7 @@ class Pool {
   }
 
   resoldBy(seller: string, result: Pool) {
+    if (this.count === 1 && (!this.ids[0] || this.ids[0] === seller)) return this
     result.count = 0
     for (let i = 0; i < this.count; i++) {
       const key = this.ids[i]
@@ -179,10 +182,9 @@ function distributeLots(w: World, stores: Map<string, Store>) {
     if (!to || !(d.quantity > 0) || d.from === d.to || !products[i]) continue
     const local = stores.get(d.from)?.opening[i]
     const foreign = d.seller !== d.buyer
-    const source =
-      local?.count && !(foreign && d.origins)
-        ? local
-        : outside.load(d.origins ?? w.bases[d.from]?.plant?.origins?.mix[i])
+    const source = local?.count && !(foreign && d.origins) ? local : outside
+    if (source === outside)
+      outside.load(d.origins ?? w.bases[d.from]?.plant?.origins?.mix[i])
     const lot = foreign ? source.resoldBy(d.seller, resale) : source
     const sum = lot.total()
     const target = to.opening[i].destination()

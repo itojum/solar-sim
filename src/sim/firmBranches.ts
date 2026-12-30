@@ -1,15 +1,28 @@
 import type { Base, Business } from './types'
+import type { Workplace } from './workplaces'
 
 // The actual workplace remains the borrower and the custodian of its goods.
 export type Branch = { site: Base; shop: Business; weight: number }
 export type Branches = Record<string, Branch[]>
 export type Listing = Branch & { name: string; closed: boolean }
+export type RegionalRow = Workplace & {
+  branches: Branch[] | undefined
+  local: boolean
+}
 export type Register = {
   workplaces: Listing[]
   byName: Branches
   books: Record<string, Business>
   order: string[]
   estates: Record<string, Business>
+  // Derived when the regional book is assembled. A standalone borrower
+  // register does not need an ordered closing schedule.
+  index?: {
+    sources: { site: Base; rows: readonly Workplace[] }[]
+    rows: RegionalRow[]
+    active: RegionalRow[]
+    size: number
+  }
 }
 const registers = new WeakMap<Base, Register>()
 

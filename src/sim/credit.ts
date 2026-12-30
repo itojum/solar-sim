@@ -125,6 +125,8 @@ type Branches = {
   siteRead: number
   merchantRead: number
   cargoRead: number
+  companyRead: number
+  companies?: Map<string, Loan[]>
   sites?: Map<string, Loan[]>
   merchants?: Map<string, Loan>
   cargo?: Map<string, Map<string, Loan>>
@@ -150,7 +152,7 @@ function loanIndex(bank: Bank, threshold = 24) {
   if (!branches || book.length <= threshold) return
   let index = branches.get(bank)
   if (!index) {
-    index = { siteRead: 0, merchantRead: 0, cargoRead: 0 }
+    index = { siteRead: 0, merchantRead: 0, cargoRead: 0, companyRead: 0 }
     branches.set(bank, index)
   }
   return index
@@ -278,14 +280,14 @@ function lend(f: Faction, amount: number) {
     applyFunding(f, r)
     return
   }
-  const gap = Math.min(
-    idleFunds(f),
-    Math.max(0, amount - Math.max(0, bank.cash - 0.22 * bank.deposits)),
-  )
-  if (gap > 0) {
-    pool(f)!.cash -= gap
-    bank.cash += gap
-    bank.funding = (bank.funding ?? 0) + gap
+  const needed = amount - Math.max(0, bank.cash - 0.22 * bank.deposits)
+  if (needed > 0) {
+    const gap = Math.min(idleFunds(f), needed)
+    if (gap > 0) {
+      pool(f)!.cash -= gap
+      bank.cash += gap
+      bank.funding = (bank.funding ?? 0) + gap
+    }
   }
   bank.cash -= amount
   bank.loans += amount
@@ -391,18 +393,21 @@ function paySubscriptions(
   w: World,
   active: Faction[],
   savers: Record<string, Savers>,
+  merged: boolean,
 ) {
   const holders: Record<string, Holder[]> = {}
   const aboard: { holder: Holder; purse: number[]; group: number }[] = []
   function register(g: Holder) {
     const units = g.fundUnits
     if (!units) return
-    for (const id of Object.keys(units)) {
-      if (!w.factions[id]?.mergedInto) continue
-      const next = successor(w, id).id
-      units[next] = (units[next] ?? 0) + units[id]
-      delete units[id]
-    }
+    // Only mergers can change a holder's account keys.
+    if (merged)
+      for (const id of Object.keys(units)) {
+        if (!w.factions[id]?.mergedInto) continue
+        const next = successor(w, id).id
+        units[next] = (units[next] ?? 0) + units[id]
+        delete units[id]
+      }
     for (const id in units) if (units[id]) (holders[id] ??= []).push(g)
   }
   for (const b of baseIndex(w).all) {
@@ -547,11 +552,27 @@ function serviceFirm(x: Business, l: Loan, bank: Bank) {
     : Math.max(0, x.reserves - Math.max(buffer, protectedCash))
 }
 
-// All of one company's loans at a bank share its existing single-firm limit.
+// A company can borrow directly, for a branch or for a specific operator.
+// These contracts have one borrower and share the bank's exposure limit.
+function companyLoans(bank: Bank, id: string) {
+  const index = loanIndex(bank)
+  if (!index) return bank.book
+  const companies = (index.companies ??= new Map<string, Loan[]>())
+  while (index.companyRead < bank.book.length) {
+    const l = bank.book[index.companyRead++]
+    const owner = l.company ?? l.branch?.owner ?? l.operator?.owner
+    if (!owner) continue
+    const rows = companies.get(owner)
+    if (rows) rows.push(l)
+    else companies.set(owner, [l])
+  }
+  return companies.get(id) ?? []
+}
+
 function companyRoom(f: Faction, c: Company) {
   const bank = f.bank!
   let exposure = 0
-  for (const l of bank.book)
+  for (const l of companyLoans(bank, c.id))
     if (
       l.company === c.id ||
       l.branch?.owner === c.id ||
@@ -683,7 +704,7 @@ function serviceCompany(w: World, bank: Bank, l: Loan) {
 function service(
   w: World,
   f: Faction,
-  plan: ReturnType<typeof paymentPlan>,
+  plan: () => ReturnType<typeof paymentPlan>,
   payments?: ReturnType<typeof prepareRepayments>,
 ) {
   const bank = f.bank!
@@ -691,8 +712,6 @@ function service(
   let count = 0
   bank.loans = 0
   for (const l of bank.book) {
-    const b = w.bases[l.base],
-      x = b?.businesses?.[l.name]
     l.age++
     if (l.operator || l.branch || l.company) {
       if (l.operator) serviceOperator(w, bank, l, payments)
@@ -705,6 +724,7 @@ function service(
       }
       continue
     }
+    const b = w.bases[l.base]
     if (l.merchant !== undefined) {
       if (payments) payments.merchant(l, bank)
       else {
@@ -750,8 +770,9 @@ function service(
       }
       continue
     }
+    const x = b?.businesses?.[l.name]
     if (l.cargo) {
-      if (!collectCargo(b, x, l, bank, b && plan.get(b), payments)) {
+      if (!collectCargo(b, x, l, bank, plan, payments)) {
         bank.writeOff += l.balance
         audit?.settle(l, l.balance, true)
       } else if (l.balance > 1e-9) {
@@ -1442,6 +1463,8 @@ function purchaseLimit(
   if (old?.missed || old?.imports?.[0]?.late) return 0
   const credit = b.merchantCredit
   let cap = bank.equity * 0.25
+  const balance = old?.balance ?? 0
+  if (balance >= cap) return 0
   // Allow a small starter line. Beyond that require turnover to cover
   // outstanding imports over the quarter following delivery.
   if (importing && b.office?.last) {
@@ -1450,7 +1473,7 @@ function purchaseLimit(
     if (old?.imports) for (const d of old.imports) outstanding += d.amount
     cap = Math.min(
       cap,
-      (old?.balance ?? 0) - outstanding + Math.max(cap * 0.02, 1.5 * sales),
+      balance - outstanding + Math.max(cap * 0.02, 1.5 * sales),
     )
   }
   if (bank.crisis) {
@@ -1462,25 +1485,59 @@ function purchaseLimit(
       return 0
     cap = Math.min(cap, credit.repaid) * (1 - bank.stress)
   }
-  return Math.max(
-    0,
-    Math.min(lendingRoom(f) * (1 - bank.stress), cap - (old?.balance ?? 0)),
-  )
+  if (balance >= cap) return 0
+  return Math.max(0, Math.min(lendingRoom(f) * (1 - bank.stress), cap - balance))
 }
+
+// Ore purchases accept partial funding. Nothing else can spend the bank's
+// cash between the quote and the draw, so look up the contract only once.
+export function drawForExport(f: Faction, b: Base, requested: number) {
+  const bank = f.bank
+  if (!(requested > 0) || !bank || b.blockade) return 0
+  if (wasm?.world) {
+    const amount = Math.min(requested, purchaseRoom(f, b))
+    return financePurchase(f, b, amount) ? amount : undefined
+  }
+  const old = merchantLoan(bank, b.id)
+  const amount = Math.min(requested, purchaseLimit(f, b, bank, old, false))
+  if (amount > 0) {
+    lend(f, amount)
+    postPurchase(bank, b, old, amount)
+  }
+  return amount
+}
+
+// A deficit consumes the same credit as the purchase. Refinance larger
+// gaps only against collections or recent turnover at the borrowing port.
+export function refinanceRoom(b: Base, net: number, room: number) {
+  if (net >= 0) return room
+  const repaid =
+    b.merchantCredit?.owner === b.ownerId ? b.merchantCredit.repaid : 0
+  const sales = Math.max(0, b.office?.last?.sales ?? 0)
+  return -net <= Math.max(room * 0.01, repaid, sales) ? room : 0
+}
+
 export function financePurchase(
   f: Faction,
   b: Base,
   amount: number,
   importDue?: number,
   confirm?: () => boolean,
+  priorNet = 0,
 ) {
   if (!(amount > 0)) return true
   const bank = f.bank
   if (!bank || b.blockade) return false
-  if (wasm?.world)
+  if (wasm?.world) {
+    if (priorNet < 0) {
+      const room = purchaseRoom(f, b, importDue !== undefined)
+      if (amount > refinanceRoom(b, priorNet, room)) return false
+    }
     return reservePurchase(wasm.world, f, b, amount, importDue, confirm)
+  }
   const old = merchantLoan(bank, b.id)
-  if (amount > purchaseLimit(f, b, bank, old, importDue !== undefined))
+  const room = purchaseLimit(f, b, bank, old, importDue !== undefined)
+  if (amount > room || (priorNet < 0 && amount > refinanceRoom(b, priorNet, room)))
     return false
   // Reserve liquidity before the counterparty draws from a possibly shared
   // bank. A declined second leg must leave neither a loan nor new funding.
@@ -2026,7 +2083,7 @@ function collectCargo(
   x: Business | undefined,
   l: Loan,
   bank: Bank,
-  port: Map<number, Payment> | undefined,
+  plan: () => ReturnType<typeof paymentPlan>,
   payments?: ReturnType<typeof prepareRepayments>,
 ) {
   if (!b || !x || b.status === 'abandoned') return false
@@ -2044,7 +2101,8 @@ function collectCargo(
   // A lower forecast reduces unused credit. It is not a missed payment.
   // Allow an invoice still covered by goods to settle on arrival.
   l.missed =
-    short && l.balance > collateral(b, l.name, bank.rate, port).limit + 1e-9
+    short &&
+    l.balance > collateral(b, l.name, bank.rate, plan().get(b)).limit + 1e-9
       ? l.missed + 1
       : 0
   if (l.missed < 4) return true
@@ -2084,7 +2142,10 @@ export function creditMonth(w: World) {
       f.bank = openBank()
     }
   }
-  const plan = paymentPlan(w)
+  // Only an unpaid cargo coupon requires an assessment of the remaining
+  // collateral. Servicing loans changes money, not the shipping schedule.
+  let schedule: ReturnType<typeof paymentPlan> | undefined
+  const plan = () => (schedule ??= paymentPlan(w))
   const savers: Record<string, Savers> = {}
   const live = wasm?.world
   const repayments = live && prepareRepayments(live, w, active)
@@ -2108,7 +2169,7 @@ export function creditMonth(w: World) {
     const pool = savers[sites[0].ownerId]
     if (pool) regionalSavings(sites, pool)
   }
-  paySubscriptions(w, active, savers)
+  paySubscriptions(w, active, savers, active.length !== countries.length)
   // Mergers and write-offs are complete. Mortgages and recovery loans now
   // only append, so each site can consult its own part of the book.
   withLoanIndex(() => financeSites(w, active, savers))
@@ -2220,12 +2281,13 @@ function investmentBids(
           0.06 + (100 - trust) / 400 - home.values.trade / 1000,
         )
       }
+      const local = yieldRate - risk
+      if (!(local > 0)) continue
+      const remote = local - 0.035
+      const stake = amount * 0.2
       for (const sponsor of savers[id].funds) {
-        if (sponsor.free < amount * 0.2) continue
-        const score =
-          yieldRate -
-          risk -
-          (w.bases[sponsor.site].bodyId === b.bodyId ? 0 : 0.035)
+        if (sponsor.free < stake) continue
+        const score = w.bases[sponsor.site].bodyId === b.bodyId ? local : remote
         if (score > 0) bids.push({ project, sponsor, score })
       }
     }

@@ -101,6 +101,7 @@ export function paymentPlan(w: World) {
   }
   // A merchant inquiry has no guaranteed departure or invoice. Budget one
   // loading cycle, plus a provisional leg only for producers paid on arrival.
+  let waiting = false
   for (const id in w.bases) {
     const b = w.bases[id],
       p = b.plant,
@@ -113,17 +114,19 @@ export function paymentPlan(w: World) {
         plan.get(b)?.has(i)
       )
         continue
+      waiting = true
       entry(b, i, (mineProduct(i) ? 1 : 2) * cargoMonths * 30).waiting = true
     }
   }
+  if (!waiting) return plan
   for (const key in w.lines) {
-    const line = w.lines[key],
-      b = w.bases[line.from],
-      buyer = w.bases[line.to],
+    const line = w.lines[key]
+    if (!line.cycle) continue
+    const b = w.bases[line.from],
       row = plan.get(b)?.get(line.item)
+    if (!row?.waiting) continue
+    const buyer = w.bases[line.to]
     if (
-      !row?.waiting ||
-      !line.cycle ||
       !buyer ||
       buyer.blockade ||
       buyer.status === 'abandoned' ||

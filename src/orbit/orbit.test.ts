@@ -171,6 +171,7 @@ describe('Solar transfers', () => {
     const route = plan('earth', 'mars', epoch, 12)!
     const expected = structuredClone(route)
     route.v1[0] = 0
+    expect(plan('earth', 'mars', epoch, route.dv)).toEqual(expected)
     expect(plan('earth', 'mars', epoch, 4)).toBeNull()
     expect(plan('earth', 'mars', epoch, 21)!.arrive).toBeLessThanOrEqual(
       expected.arrive,

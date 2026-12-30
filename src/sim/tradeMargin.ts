@@ -50,13 +50,17 @@ export function bookMargins(
     chain.volume[tradeIndex] += volume
     chain.value[tradeIndex] += net
     const f = w.factions[nation].accounts!
-    const real = volume * prices.trade
-    record(b.accounts!, output, inputs, real)
-    record(f, output, inputs, real)
-    record(w.bodyAccounts![b.bodyId], output, inputs, real)
+    // All three accounts post the same annualized amounts. Annualize
+    // the margin itself to preserve the order of rounding.
+    const real = volume * prices.trade * annual
+    const margin = net * annual
+    const produced = output * annual, consumed = inputs * annual
+    record(b.accounts!, produced, consumed, margin, real)
+    record(f, produced, consumed, margin, real)
+    record(w.bodyAccounts![b.bodyId], produced, consumed, margin, real)
     if (f.audit) {
-      f.audit.operating += net * annual
-      f.audit.surplus += net * annual
+      f.audit.operating += margin
+      f.audit.surplus += margin
     }
   }
   const receipts = w.unposted ?? []
@@ -73,14 +77,14 @@ export function bookMargins(
   }
 }
 
-function record(a: Accounts, output: number, inputs: number, real: number) {
-  a.gross += output * annual
-  a.intermediate += inputs * annual
-  a.gdp += (output - inputs) * annual
-  a.services = (a.services ?? 0) + (output - inputs) * annual
-  a.real += real * annual
-  a.tradeOutput = (a.tradeOutput ?? 0) + output * annual
-  a.tradeInputs = (a.tradeInputs ?? 0) + inputs * annual
+function record(a: Accounts, output: number, inputs: number, margin: number, real: number) {
+  a.gross += output
+  a.intermediate += inputs
+  a.gdp += margin
+  a.services = (a.services ?? 0) + margin
+  a.real += real
+  a.tradeOutput = (a.tradeOutput ?? 0) + output
+  a.tradeInputs = (a.tradeInputs ?? 0) + inputs
   const sectors = (a.sectors ??= Array<number>(12).fill(0))
-  sectors[commerce] += real * annual
+  sectors[commerce] += real
 }

@@ -8,7 +8,11 @@ type Schedule = {
   ids: string[]
   awake: string[]
   freight: Map<string, number>
-  wake: number[]
+  // One bit per launch, in manifest order. Sleep dates never extend the
+  // calendar beyond the next closing, when ownership can change.
+  ready: number[]
+  alarms: (number[] | undefined)[]
+  closing: number
   groups?: Groups
 }
 const schedules = new WeakMap<World['ships'], Schedule>()
@@ -17,7 +21,7 @@ const daily = new WeakMap<World['ships'], Schedule>()
 function schedule(w: World, slot?: number): Schedule {
   const ids = Object.keys(w.ships)
   const freight = new Map<string, number>()
-  if (slot === undefined) return { day: w.day, ids, awake: ids, freight, wake: [] }
+  if (slot === undefined) return { day: w.day, ids, awake: ids, freight, ready: [], alarms: [], closing: w.day }
   const closing = w.day + ((30 - slot) % 30)
   const awake = []
   for (const id of ids) {
@@ -41,10 +45,16 @@ function schedule(w: World, slot?: number): Schedule {
       freight.set(s.ownerId, Infinity)
     }
   }
-  return { day: w.day, ids, awake, freight, wake: [] }
+  const ready = new Array<number>(Math.ceil(awake.length / 32)).fill(-1)
+  return { day: w.day, ids, awake, freight, ready, alarms: [], closing }
 }
 
-export function withShipIds(w: World, run: () => void, slot?: number) {
+export function withShipIds(
+  w: World,
+  run: (w: World, slot: number, cycle: number) => void,
+  slot?: number,
+  cycle = 1,
+) {
   const ships = w.ships
   const old = schedules.get(ships)
   const plan =
@@ -58,7 +68,7 @@ export function withShipIds(w: World, run: () => void, slot?: number) {
   schedules.delete(ships)
   daily.set(ships, plan)
   try {
-    run()
+    run(w, slot ?? 0, cycle)
     if (slot) schedules.set(ships, plan)
   } finally {
     daily.delete(ships)
@@ -80,7 +90,28 @@ export function voyageIds(w: World) {
 // on load, date jumps and monthly route reassignment, just like awake.
 export function voyageCalendar(w: World) {
   const plan = daily.get(w.ships)
-  if (plan && plan.awake !== plan.ids) return plan
+  if (!plan || plan.awake === plan.ids) return
+  const days = plan.closing - w.day
+  const due = plan.alarms[days]
+  if (due) {
+    for (const i of due) plan.ready[i >>> 5] |= 1 << i
+    plan.alarms[days] = undefined
+  }
+  return plan
+}
+
+export function sleepVoyage(plan: Schedule, i: number, until: number) {
+  plan.ready[i >>> 5] &= ~(1 << i)
+  if (until <= plan.closing)
+    (plan.alarms[Math.floor(plan.closing - until)] ??= []).push(i)
+}
+
+// Find the next set bit, including the sign bit, in increasing launch order.
+export function nextVoyage(plan: Schedule, i: number) {
+  let word = i >>> 5
+  let bits = plan.ready[word] & (-1 << i)
+  while (!bits && ++word < plan.ready.length) bits = plan.ready[word]
+  return bits ? word * 32 + 31 - Math.clz32(bits & -bits) : plan.awake.length
 }
 
 // A ship can disappear or turn around under the same ID. Readers always
@@ -95,7 +126,10 @@ export function addShip(w: World, ship: Ship) {
   const plan = daily.get(w.ships) ?? schedules.get(w.ships)
   if (plan) {
     plan.ids.push(ship.id)
-    if (plan.awake !== plan.ids) plan.awake.push(ship.id)
+    if (plan.awake !== plan.ids) {
+      if (!(plan.awake.length & 31)) plan.ready.push(-1)
+      plan.awake.push(ship.id)
+    }
   }
   return ship
 }

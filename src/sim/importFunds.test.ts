@@ -102,6 +102,8 @@ it('charges a refinance to the same bank and requires a record for larger defici
   expect(importRoom(w, b)).toBe(99)
   b.merchants = -10
   expect(importRoom(w, b)).toBe(0)
+  expect(fundImport(w, b, 1)).toBe(false)
+  expect(bank.loans).toBe(0)
   b.merchantCredit = { owner: b.ownerId, repaid: 12 }
   expect(importRoom(w, b)).toBe(90)
   expect(fundImport(w, b, 91)).toBe(false)

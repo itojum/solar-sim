@@ -253,6 +253,7 @@ function distribute(b: Base, x: Line, sailing: number) {
 export function emigrate(w: World, f: Faction, homes: Base[]) {
   const ports: Base[] = []
   let sends = false, pays = false, localBody: string | undefined
+  let largest = 0, oneOwner = true
   for (const b of homes) {
     b.waiting = b.waiting ? b.waiting * 0.9 : undefined
     if (b.unmanned || b.blockade || !b.plant || !b.households ||
@@ -263,6 +264,8 @@ export function emigrate(w: World, f: Faction, homes: Base[]) {
     // excluding destinations on the same body.
     if ((b.liners?.cash ?? 0) > 0) pays = true
     if (b.population * maximumWish >= smallestParty) {
+      largest = Math.max(largest, b.population)
+      if (b.ownerId !== ports[0].ownerId) oneOwner = false
       if (!sends) localBody = b.bodyId
       else if (localBody !== b.bodyId) localBody = undefined
       sends = true
@@ -291,12 +294,16 @@ export function emigrate(w: World, f: Faction, homes: Base[]) {
       (b.demography?.trend[4] ?? 0) -
       (inbound[b.id] ?? 0)
     if (intake < smallestParty || !admits(w, f.id, b, 'migration')) continue
+    const access = crossBorder(w, ports[0], b, invitation)
+    // No sender can form a party, even before competing bookings and
+    // housing limits. With mixed owners, access can differ by sender.
+    if (oneOwner && largest * (maximumWish * access) < smallestParty) continue
     const housing = usableCapacity(b, w.factions[b.ownerId])
     hosts.push({
       b,
       // Access depends on the sending country, not its port. Sponsorship
       // changes cash but not diplomatic relations or foreign recruitment.
-      access: crossBorder(w, ports[0], b, invitation),
+      access,
       appeal: attraction(b, housing),
       free: vacancies(w, b, beds, housing),
       intake,
@@ -315,11 +322,14 @@ export function emigrate(w: World, f: Faction, homes: Base[]) {
     const destinations = x.destinations
     if (destinations)
       for (const key of Object.keys(destinations)) destinations[key] *= 11 / 12
-    if (x.away.length) x.away = x.away.filter((a) => {
-      if (a.day > w.day) return true
-      x.seats += a.seats
-      return false
-    })
+    if (x.away.length) {
+      let keep = 0
+      for (const a of x.away) {
+        if (a.day > w.day) x.away[keep++] = a
+        else x.seats += a.seats
+      }
+      x.away.length = keep
+    }
     distribute(b, x, sailing[b.id] ?? 0)
     if (!hosts.length || b.population * maximumWish < smallestParty) continue
     const here = attraction(b, usableCapacity(b, w.factions[b.ownerId]))

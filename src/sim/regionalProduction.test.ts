@@ -146,6 +146,12 @@ it('reopens the same ledger and takes balances from the current lots', () => {
   expect(a.plant!.stock[7]).toBe(residentStock)
   b.plant!.stock[7] += 38
   a.merchants = 1200
+  a.supplyOrders = Array(40).fill(0)
+  b.supplyOrders = Array(40).fill(0)
+  a.supplyOrders[15] = 10
+  b.supplyOrders[15] = 3
+  a.plant!.stock[15] = 25
+  b.plant!.stock[15] = 0
   b.damage = 0.2
   a.plant!.consumerBase = 120
   const before = JSON.stringify(w)
@@ -154,6 +160,7 @@ it('reopens the same ledger and takes balances from the current lots', () => {
   expect(next.market.plant).toBe(p)
   expect(next.market.plant!.price).toBe(prices)
   expect(next.market.plant!.plan).toBe(plan)
+  expect(next.market.supplyOrders![15]).toBe(13)
   expect(next).toEqual(openDistrict(sites))
   expect(JSON.stringify(w)).toBe(before)
 })

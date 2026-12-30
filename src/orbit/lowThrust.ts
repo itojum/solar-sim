@@ -283,7 +283,7 @@ function reference(
   level: number,
   zig: boolean,
 ) {
-  const key = [zig, from, to, depart, days, level].join('/')
+  const key = (zig ? 'zig/' : '') + from + '/' + to + '/' + depart + '/' + days + '/' + level
   const saved = references.get(key)
   if (saved !== undefined) return saved
   return references.set(
@@ -383,7 +383,7 @@ function proposals(
   level: number,
   transfer: number,
 ) {
-  const key = [from, to, depart, level].join('/')
+  const key = from + '/' + to + '/' + depart + '/' + level
   const saved = cache.get(key)
   if (saved) return saved
   const rows: Proposal[] = []

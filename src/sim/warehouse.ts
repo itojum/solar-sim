@@ -1,6 +1,11 @@
 import { engine } from '../wasm/engine'
 import { merchantFlow, procurementShare } from './merchantOffice'
-import { financePurchase, purchaseRoom, settlePurchaseLoan } from './credit'
+import {
+  drawForExport,
+  financePurchase,
+  purchaseRoom,
+  settlePurchaseLoan,
+} from './credit'
 import { cargoMonths } from './exports'
 import { factoryFor, mineProduct } from './factories'
 import { askPrice, open, surplus } from './portQuotes'
@@ -288,7 +293,7 @@ export function buyForExport(w: World) {
         borrowed = row[24]
         value = row[25]
         quantity = row[26]
-        if (!(value > 0)) continue
+        if (!(value > 0) || !financePurchase(f, b, borrowed)) continue
       } else {
         const order = orders.get(b)?.get(i)
         const firm = Math.min(order?.monthly ?? 0, b.supplyOrders?.[i] ?? 0)
@@ -335,12 +340,13 @@ export function buyForExport(w: World) {
         const ask = free * deal.price
         if (!(ask > 0)) continue
         cash = Math.min(ask, Math.max(0, b.merchants ?? 0))
-        borrowed = Math.min(ask - cash, purchaseRoom(f, b))
+        const drawn = drawForExport(f, b, ask - cash)
+        if (drawn === undefined) continue
+        borrowed = drawn
         value = cash + borrowed
         if (!(value > 0)) continue
         quantity = Math.min(free, value / deal.price)
       }
-      if (!financePurchase(f, b, borrowed)) continue
       b.merchants = (b.merchants ?? 0) - cash
       payMine(b, x, i, quantity, value)
       deal.last = w.day

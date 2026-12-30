@@ -310,6 +310,8 @@ export function commerce(w: World, cycle = 1) {
 const convoyItems = [34, 35, 36]
 for (let i = 5; i < products.length; i++)
   if (i < 34 || i > 36) convoyItems.push(i)
+const convoyRank = new Uint8Array(products.length)
+for (let i = 0; i < convoyItems.length; i++) convoyRank[convoyItems[i]] = i
 
 function clearMarket(
   w: World,
@@ -444,10 +446,8 @@ function clearMarket(
   const quays = new Map<string, Waiting[]>()
   // Revisit only the unfilled part of successful direct orders, after
   // ordinary bookings. A renewal must never spend a deposit twice.
-  const remainders = new Map<
-    string,
-    { quantity: number; renewal?: Agreement }
-  >()
+  type Remainder = { quantity: number; renewal?: Agreement }
+  const remainders = new Map<string, Map<number, Remainder>>()
   const send = (offer: Offer, line?: SupplyLine, sailing = false) => {
     const { from, to, item } = offer
     const route = routeKey(from, to)
@@ -547,7 +547,11 @@ function clearMarket(
         const left =
           Math.min(terms?.quantity ?? Infinity, offer.quantity) -
           result.quantity
-        if (left > 1e-9) remainders.set(key, { quantity: left, renewal: terms })
+        if (left > 1e-9) {
+          let rest = remainders.get(route)
+          if (!rest) remainders.set(route, (rest = new Map()))
+          rest.set(item, { quantity: left, renewal: terms })
+        }
       }
     }
     return true
@@ -1142,22 +1146,26 @@ function clearMarket(
       )
         continue
       const full = exhausted(to) || available(from) <= 0
-      if (!full && !remainders.size) continue
+      const rest = remainders.get(key)
+      if (!full && !rest) continue
       if (wasm?.world) orders.refresh([from, to], 5)
       const supply = orders.at(from)
       const demand = orders.at(to)
-      // Give delayed yard orders first use of spare space. Visit every other
-      // product once, only on routes with actual booked departures.
-      for (const item of convoyItems) {
+      // While both ports have room, only a previous partial booking
+      // can qualify. Restore dock-first catalogue order for those lots.
+      const items = full
+        ? convoyItems
+        : Array.from(rest!.keys()).sort((a, b) => convoyRank[a] - convoyRank[b])
+      for (const item of items) {
         if (!(to.plant.target[item] > 0 && stock(from, item) > 0)) continue
         const dock = item >= 34 && item <= 36 && wait?.[item] !== undefined
-        const key = lineKey(from, to, item)
-        const left = remainders.get(key)
+        const left = rest?.get(item)
+        let blocked = false
+        if (!left) {
+          const line = lineKey(from, to, item)
+          blocked = !!(w.lines?.[line] || attempted.has(line) || agreementForKey(w, line))
+        }
         if (wasm?.world) {
-          if (!left && !full) continue
-          const blocked =
-            !left &&
-            !!(w.lines?.[key] || attempted.has(key) || agreementForKey(w, key))
           const pending = incoming.get(to.id)?.[item] ?? 0
           const local = demand.bid(item)
           const cap = dock ? dockCeiling(w, to, item, pending, local) : local
@@ -1201,14 +1209,7 @@ function clearMarket(
           })
           continue
         }
-        if (
-          left === undefined &&
-          (!full ||
-            w.lines?.[key] ||
-            attempted.has(key) ||
-            agreementForKey(w, key))
-        )
-          continue
+        if (blocked) continue
         const pending = incoming.get(to.id)?.[item] ?? 0
         const quantity = Math.min(
           left?.quantity ?? Infinity,
@@ -1412,6 +1413,9 @@ function joinVoyage(
     ? planLoads(w, order, 0, pending, budget, terms, limit, false, false, ships)
     : undefined
   const split = order.convoy
+  // No stock or financing changes while checking whether the lot fits.
+  // Reuse the ETA-dependent quantity only until pricing the next load.
+  let quotedArrival = NaN, wanted = 0
   for (let index = split?.next ?? 0; index < ships.length; index++) {
     const ship = ships[index]
     if (split) split.next = index + 1
@@ -1428,7 +1432,11 @@ function joinVoyage(
       if (order.convoy && (ship.parcels?.length ?? 0) >= 3) continue
       if (ship.parcels?.some((p) => p.stop)) continue
       if (ship.ownerId !== from.ownerId) continue
-      quantity = lot(w, order, r.arrive - w.day, pending, budget, terms, limit)
+      if (r.arrive !== quotedArrival) {
+        quotedArrival = r.arrive
+        wanted = lot(w, order, r.arrive - w.day, pending, budget, terms, limit)
+      }
+      quantity = wanted
       if (!(quantity > 0)) {
         if (split) continue
         return false
@@ -1452,6 +1460,7 @@ function joinVoyage(
       volume = h.volume + size.volume
       if (loadRatio({ mass, volume }, h) > 1) continue
     }
+    quotedArrival = NaN
     const carrier = onboard(localFaction(from, f), h.engine)
     const burn = (payloadMass: number) =>
       costForLeg(carrier, r, 'cargo', {

@@ -44,6 +44,21 @@ it('asks a distant mine for ore only while the price there pays the way', () => 
   expect(town.plant.inquiries![copper]).toBe(0)
 })
 
+it('keeps a profitable remote ore bid when the highest bid is local to the mine', () => {
+  const { w, buyer, town } = pair()
+  const p = town.plant
+  p.target[copper] = 100
+  p.used[copper] = 20
+  p.stock[copper] = p.made[copper] = 0
+  p.price[copper] = 200
+  surveyExports(w)
+  expect(p.inquiries![copper]).toBeGreaterThan(0)
+  expect(p.netback![copper]).toBeLessThan(buyer.plant.price[copper])
+  buyer.plant.price[copper] = 1
+  surveyExports(w)
+  expect(p.inquiries![copper]).toBe(0)
+})
+
 it('lets merchants take the cargo but not the stock of the town', () => {
   const { w, town } = pair()
   surveyExports(w)

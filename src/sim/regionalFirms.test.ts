@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest'
 import { coldWorld } from './index'
+import { withWorkplaces, workplaces } from './workplaces'
 import { corporateTax } from './tax'
 import { reviewClosures } from './business'
 import { prepareRegionalFirms, reviewRegionalFirms } from './regionalFirms'
@@ -291,4 +292,25 @@ it('matches Wasm district pooling and branch payroll with unpaid wages', async (
   expect(actual.bShop).toEqual(reference.bShop)
   expect(actual.a.subsidy).toBe(reference.a.subsidy)
   expect(actual.b.subsidy).toBe(reference.b.subsidy)
+})
+
+it('publishes this closing’s pooled accounts when only a branch identity or status changes', () => {
+  const { a, b, name, open, market, aShop, bShop } = pair()
+  function check(reserves: number) {
+    withWorkplaces(() => {
+      open()
+      const row = workplaces(market.businesses)[0]
+      expect(row.shop).toBe(market.businesses![name])
+      expect(row.shop.reserves).toBe(reserves)
+    })
+  }
+  aShop.reserves = 10
+  bShop.reserves = 5
+  check(15)
+  a.businesses![name] = { ...aShop, reserves: 20 }
+  check(25)
+  b.businesses![name].state = '閉鎖'
+  check(20)
+  bShop.state = '稼働'
+  check(25)
 })

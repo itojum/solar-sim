@@ -663,15 +663,24 @@ export function batchQuote(b: Base, i: number, quantity: number) {
   return { recipe, quantity, inputs }
 }
 const catalogue = Array.from({ length: products.length - 5 }, (_, i) => i + 5)
-function requirements(orders: Float64Array, lines: number[] = catalogue) {
+function requirements(
+  orders: Float64Array,
+  lines: number[] = catalogue,
+  contracts?: Float64Array,
+) {
+  // The two independent ledgers follow exactly the same reverse recipe
+  // order. Expand them together, retaining the addition order in each.
   for (let j = lines.length - 1; j >= 0; j--) {
-    const i = lines[j]
-    if (orders[i] === 0) continue
+    const i = lines[j], order = orders[i], committed = contracts?.[i] ?? 0
+    if (order === 0 && committed === 0) continue
     // Buy an unavailable component as a finished import. The seller,
     // not this port, is responsible for its upstream ingredients.
     const recipe = active[i].recipe
-    for (let k = 0; k < recipe.length; k++)
-      orders[recipe[k][0]] += orders[i] * recipe[k][1]
+    for (let k = 0; k < recipe.length; k++) {
+      const part = recipe[k], input = part[0]
+      if (order !== 0) orders[input] += order * part[1]
+      if (committed !== 0) contracts![input] += committed * part[1]
+    }
   }
   return orders
 }
@@ -687,6 +696,8 @@ export const normal = requirements(
 // Only the supplied Plant and Base carry state between months or saves.
 const installedLines = new Uint8Array(products.length)
 const running: number[] = []
+const suspended: number[] = []
+const closed: number[] = []
 const allocation = createAllocation()
 const replacements = replacementDesk()
 const orders = new Float64Array(40),
@@ -923,15 +934,24 @@ function forecast(
   // Rebuild from installed sites, then screen in recipe order. A new
   // technology or a reopened business can change eligibility each month.
   installedLines.fill(0)
-  for (const name of b.factories ?? [])
-    for (const i of factoryItems(name)) installedLines[i] = 1
-  running.length = 0
+  suspended.length = closed.length = running.length = 0
+  // Pilot orders for suspended lines use installation order. For closed
+  // lines they use catalogue order. Collect both during the regular scans.
+  for (const name of b.factories ?? []) {
+    const shop = b.businesses?.[name]
+    for (const i of factoryItems(name)) {
+      installedLines[i] = 1
+      active[i].shop = shop
+      if (i >= firstFactory && shop?.state === '休止') suspended.push(i)
+    }
+  }
   const arms = (0.45 + f.values.military / 90) * (b.blockade ? 2.4 : 1)
   for (let i = 5; i < 40; i++) {
     // No need to diagnose the site for a line that was never installed.
     const name = factoryFor(i)!
     const line = active[i]
-    line.shop = b.businesses?.[name]
+    if (!installedLines[i]) line.shop = b.businesses?.[name]
+    if (i >= firstFactory && line.shop?.state === '閉鎖') closed.push(i)
     const prepare =
       installedLines[i] || line.shop?.state === '閉鎖' || p.prospects?.[i]
     line.gear = prepare ? b.equipment?.[name] : undefined
@@ -996,8 +1016,15 @@ function forecast(
     // Collected by the builders themselves once the market has cleared.
     publicBid[material] = 0
   }
-  for (let i = 5; i < 40; i++) orders[i] += publicBid[i]
-  wanted.set(orders)
+  const inquiries = init ? undefined : p.inquiries
+  const contracts = b.supplyOrders || inquiries
+  for (let i = 0; i < 40; i++) {
+    if (i >= 5) orders[i] += publicBid[i]
+    wanted[i] = orders[i]
+    commitments[i] = contracts
+      ? Math.max(0, b.supplyOrders?.[i] ?? 0) + (inquiries?.[i] ?? 0)
+      : 0
+  }
   if (!init && b.kind === 'colony')
     wanted[20] = Math.max(wanted[20], farmInquiry(b, lines))
   // Firms that would buy robots at a normal price, but not at a port that has
@@ -1034,30 +1061,23 @@ function forecast(
   // A mothballed plant with a prospective margin can bid for inputs
   // for one test batch. Without this bid an imported ingredient could
   // never return once the last local user has stopped production.
-  for (const name of b.factories ?? []) {
-    if (b.businesses?.[name]?.state !== '休止') continue
-    const p = b.plant!
-    for (const i of factoryItems(name)) {
-      if (
-        i < firstFactory ||
-        !orders[i] ||
-        p.price[i] <= 1.1 * (p.productionCost?.[i] ?? Infinity) ||
-        siteRestriction(b, f, i)
-      )
-        continue
-      for (const [j, n] of active[i].recipe) wanted[j] += orders[i] * n * 0.35
-    }
+  for (const i of suspended) {
+    if (
+      !orders[i] ||
+      p.price[i] <= 1.1 * (p.productionCost?.[i] ?? Infinity) ||
+      siteRestriction(b, f, i, active[i].gear?.levels, region)
+    )
+      continue
+    for (const [j, n] of active[i].recipe) wanted[j] += orders[i] * n * 0.35
   }
   // Conditional quotes for missing inputs of a viable restart. Only plan
   // a pilot lot. No inventory moves until the normal trading desk buys it.
-  if (!init && b.businesses)
-    for (let i = 15; i < 40; i++) {
+  if (!init)
+    for (const i of closed) {
       if (!orders[i] || enabled[i] || p.stock[i] >= orders[i]) continue
-      const shop = active[i].shop
       if (
-        shop?.state !== '閉鎖' ||
         p.price[i] <= 1.1 * (p.productionCost?.[i] ?? Infinity) ||
-        siteRestriction(b, f, i)
+        siteRestriction(b, f, i, active[i].gear?.levels, region)
       )
         continue
       const pilot = Math.min(orders[i] - p.stock[i], normal[i] * lines) * 0.15
@@ -1079,17 +1099,8 @@ function forecast(
       for (const [j, n] of active[i].recipe) if (j >= 5) wanted[j] += n * pilot
     }
   }
-  requirements(wanted, running)
+  requirements(wanted, running, contracts ? commitments : undefined)
   if (!init && b.kind === 'colony') localPilots(b, f, district)
-  commitments.fill(0)
-  const inquiries = init ? undefined : p.inquiries
-  if (b.supplyOrders || inquiries) {
-    for (let i = 0; i < 40; i++)
-      commitments[i] =
-        Math.max(0, b.supplyOrders?.[i] ?? 0) + (inquiries?.[i] ?? 0)
-    // Finished-goods contracts also require inputs from every local stage.
-    requirements(commitments, running)
-  }
 }
 
 // Basic goods are on sale to every facility, except the stock that keeps

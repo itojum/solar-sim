@@ -4,13 +4,14 @@ import { engine } from '../wasm/engine'
 import { closePerformance } from './performanceWasm'
 import { rateGroup } from './companyWasm'
 import { valuesOf, reviewManagement } from './companyValues'
-import { refreshCapacity, shareOf, type Lot, type Workshop } from './plots'
+import { ownerLot, refreshCapacity, shareOf, type Lot, type Workshop } from './plots'
 import type { Service } from './services'
 import {
   companyCredit,
   drawCompany,
   equipmentCredit,
   drawEquipment,
+  withLoanIndex,
 } from './credit'
 import { companyBudget, branchLimit } from './companyCapital'
 import { START_DAY } from './core'
@@ -39,7 +40,7 @@ function sample(w: World, f: Company): MonthlySample {
     const b = w.bases[r.base],
       p = b?.plots?.[r.name],
       x = b?.businesses?.[r.name]
-    const l = p?.lots.find((v) => v.owner === f.id)
+    const l = p && ownerLot(p, f.id)
     if (!l || !x || l.stopped || !b.plant || !allowed(w, f, b)) continue
     sales += l.sales
     profit += l.result
@@ -467,9 +468,12 @@ export function growCompanies(w: World, live: Company[]) {
     if (!investors.length) return
     const { suppliers, customers } = industryIndex(live)
     const candidates = opportunities(w, investors, customers)
-    for (const f of investors) {
-      const core = factoryItems(f.specialty)[0]
-      reinvest(w, f, suppliers[core] ?? [], candidates.get(f.specialty)!)
-    }
+    // Each successful purchase can append a loan for the next investor.
+    withLoanIndex(() => {
+      for (const f of investors) {
+        const core = factoryItems(f.specialty)[0]
+        reinvest(w, f, suppliers[core] ?? [], candidates.get(f.specialty)!)
+      }
+    })
   }
 }

@@ -1,6 +1,6 @@
 import { engine } from '../wasm/engine'
 import { reportCompany } from './companyWasm'
-import { shareOf } from './plots'
+import { ownerLot, shareOf } from './plots'
 import type { Company } from './companies'
 import type { World } from './types'
 import { corporateTax } from './tax'
@@ -56,7 +56,7 @@ export function captureResults(w: World, f: Company) {
       p = b?.plots?.[r.name],
       x = b?.businesses?.[r.name]
     if (!p || !x || p.last !== w.day) continue
-    const l = p.lots.find((q) => q.owner === f.id)
+    const l = ownerLot(p, f.id)
     if (!l) continue
     const fraction = shareOf(p, l)
     const employer = l.employer
