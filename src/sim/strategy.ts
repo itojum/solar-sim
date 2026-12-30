@@ -1,3 +1,4 @@
+import { engine as wasm } from '../wasm/engine'
 import { pantry } from './spoilage'
 import { environments } from '../data/environments'
 import { systemOf, type Route } from '../orbit'
@@ -73,6 +74,41 @@ export function rankFrontier(
       )
       const civilian = settlement(to, f) === 'colony'
       const habitat = conditions[to].capacityRatio
+      if (wasm?.world && Number.isFinite(reachable)) {
+        const result = wasm.world.run(
+          6,
+          [
+            ...deposits,
+            ...need,
+            f.tech.energy,
+            f.tech.life,
+            f.tech.mining,
+            f.tech.navigation ?? 1,
+            +civilian,
+            habitat,
+            f.values.expansion,
+            environment.radiation,
+            environment.activity,
+            environment.temp,
+            +local,
+            f.values.trade,
+            occupied[to] ?? 0,
+            bodies[to].slots,
+            f.values.military,
+            reachable,
+          ],
+          2,
+        )
+        return {
+          to,
+          score: result[0],
+          purpose:
+            (local ? '補給網の拡張' : '新航路の開設') +
+            '・' +
+            resourceNames[resources[result[1]]] +
+            'の確保',
+        }
+      }
       const output = deposits.map(
         (yieldRatio, i) => Math.max(0, yieldRatio - 0.9) * (0.35 + 2 * need[i]),
       )

@@ -1,3 +1,4 @@
+import { engine } from '../wasm/engine'
 import { shortlist, marketLimit } from './shortlist'
 import { costBreakdown } from './costing'
 import { factoryFor, firstFactory, hasLand } from './factories'
@@ -83,6 +84,9 @@ export function surveyProcessing(
   caution: number,
 ) {
   const selected: Offer[] = []
+  const ledger = engine?.world ? [caution] : undefined
+  const plans: { from: Port; item: number; offset: number; built: boolean }[] =
+    []
   // The survey cannot grant land or change the construction queue.
   // All surveyed components are factory goods, never mines.
   const land: boolean[] = []
@@ -95,11 +99,13 @@ export function surveyProcessing(
         port.plant.target[i] > 0
           ? row.wanted(i, incoming.get(port.id)?.[i] ?? 0)
           : 0
+      // A bid does not depend on the inquiry, unlike the shortage.
+      const bid = gap > 0 ? row.bid(i) : 0
       // The previous export buffer is part of target and must still be
       // subtracted by shortage() before replacing the old inquiry.
       if (port.plant.inquiries?.[i]) port.plant.inquiries[i] = 0
       if (port.plant.netback?.[i]) port.plant.netback[i] = 0
-      if (gap > 0) buyers.push({ port, gap, bid: row.bid(i) })
+      if (gap > 0) buyers.push({ port, gap, bid })
     }
     if (!buyers.length) continue
     // A single-body market needs at least one producer elsewhere. Keep
@@ -121,6 +127,47 @@ export function surveyProcessing(
     const local = offers.every(({ from }) => from.bodyId === origin)
     const ranked = offers.length > marketLimit
     if (ranked) offers.sort((a, b) => a.cost - b.cost)
+    if (ledger) {
+      const start = ledger.length
+      ledger.push(offers.length, 0)
+      const indexes = new Map<Offer, number>()
+      for (const offer of offers) {
+        const { from } = offer
+        const built = !!from.factories?.includes(name)
+        const scale = installed(from)
+        indexes.set(offer, indexes.size)
+        plans.push({ from, item: i, offset: ledger.length, built })
+        ledger.push(
+          offer.capacity,
+          offer.cost,
+          +built,
+          scale * normal[i],
+          fullOverhead(scale, i),
+          0,
+          0,
+        )
+      }
+      for (const { port, gap, bid } of buyers) {
+        if (local && port.bodyId === origin) continue
+        if (ranked && bid <= caution * offers[0].cost) continue
+        ledger[start + 1]++
+        const n = ledger.length + 2
+        ledger.push(gap, bid, 0)
+        for (const offer of shortlist(offers, w.day, port.id, selected)) {
+          const { from } = offer
+          if (ranked && bid <= caution * offer.cost) break
+          if (from.bodyId === port.bodyId) continue
+          ledger[n]++
+          ledger.push(
+            indexes.get(offer)!,
+            freight(from.bodyId, port.bodyId, i),
+            tariff(w, from.ownerId, port.ownerId, i),
+            0,
+          )
+        }
+      }
+      continue
+    }
     const eligible: Offer[] = []
     const prices: number[] = []
     for (const { port, gap, bid } of buyers) {
@@ -175,6 +222,22 @@ export function surveyProcessing(
       }
       ;(p.inquiries ??= Array(40).fill(0))[i] = orders
       ;(p.netback ??= Array(40).fill(0))[i] = value / orders
+    }
+  }
+  if (ledger && plans.length) {
+    const result = engine!.world!.ledger(80, ledger.length, (data) =>
+      data.set(ledger),
+    )
+    for (const { from, item, offset, built } of plans) {
+      const volume = result[offset + 5],
+        price = result[offset + 6],
+        p = from.plant
+      if (!(volume > 0)) continue
+      if (!built) (p.prospects ??= {})[item] = { volume, price }
+      else {
+        ;(p.inquiries ??= Array(40).fill(0))[item] = volume
+        ;(p.netback ??= Array(40).fill(0))[item] = price
+      }
     }
   }
 }

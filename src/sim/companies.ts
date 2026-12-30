@@ -1,10 +1,14 @@
+import { acquireBusinesses, annualReview } from './reorganizationWasm'
+import { leavePlot, purchase } from './companyRightsWasm'
+import { engine } from '../wasm/engine'
+import { closeEnterprises } from './enterpriseWasm'
 import { divideCompany, headquartersLimit } from './companyDivision'
 import { closeTrust, observeEmployer, type Trust } from './companyTrust'
 import { shareProfit } from './companySharing'
 import { valuesOf, type CompanyValues, type Management } from './companyValues'
 import { exitOperator } from './operatorCredit'
 import { remitBranch, releaseBranch, type FacilityLoan } from './branchFinance'
-import { succeed } from './succession'
+import { reviewSuccession } from './succession'
 import { enter, founder, managementFee } from './entry'
 import { captureResults, type Reports } from './companyReports'
 import { registerIdentity, type Identity } from './companyNames'
@@ -13,7 +17,7 @@ import { surrender } from './sales'
 import { growCompanies, type MonthlySample, type Stake } from './companyGrowth'
 import { record, START_DAY } from './core'
 import { investable } from './investmentCash'
-import { refreshCapacity, splitLot } from './plots'
+import { refreshCapacity, splitLot, type Lot, type Workshop } from './plots'
 import { marketAccess } from './tradeAccess'
 import {
   availableCash,
@@ -105,6 +109,7 @@ export function buyPlots(
   name: string,
   units: number,
 ) {
+  if (engine?.world) return !!purchase(engine.world, w, b, name, units, f)
   const p = b.plots?.[name],
     x = b.businesses?.[name]
   if (
@@ -140,6 +145,7 @@ export function buyPlots(
   return true
 }
 export function spinOff(w: World, b: Base, name: string, units: 2 | 3 = 3) {
+  if (engine?.world) return purchase(engine.world, w, b, name, units)
   const p = b.plots?.[name],
     x = b.businesses?.[name]
   if (
@@ -181,22 +187,34 @@ export function spinOff(w: World, b: Base, name: string, units: 2 | 3 = 3) {
   w.nextCompany = (w.nextCompany ?? 0) + 1
   return f
 }
-function settle(w: World, f: Company, sales: number) {
-  const h = w.bases[f.home],
-    origin = h?.businesses?.[f.specialty]
-  const payable =
-    origin &&
-    h.status !== 'abandoned' &&
-    origin.state !== '閉鎖' &&
-    allowed(w, f, h)
-  const fee = Math.max(0, Math.min(f.cash, managementFee(f.capital, sales, f.reports?.workers)))
-  f.lastIncome = 0
-  if (payable) {
-    f.cash -= fee
-    postCash(origin, fee, cooperativeOwner(h.plots?.[f.specialty]))
-    f.fees += fee
-    f.lastIncome -= fee
-  }
+export function withdraw(
+  w: World,
+  f: Company,
+  i: number,
+  b: Base,
+  p: Workshop,
+  l: Lot,
+  proceeds: number,
+) {
+  if (engine?.world) return leavePlot(engine.world, w, f, i, b, p, l, proceeds)
+  const r = f.branches[i], x = b.businesses?.[r.name]
+  if (x) postCash(x, -proceeds, l)
+  const residual = releaseBranch(
+    w,
+    f.id,
+    r,
+    exitOperator(w, b, r.name, p, l, proceeds),
+  )
+  f.cash += residual
+  f.received += residual
+  inheritBranch(p, l)
+  surrender(b, p, f.id)
+  splitLot(p, f.id, '', l.units)
+  f.branches.splice(i, 1)
+  note(w, f, b, r.name + 'から撤退し組合へ返還')
+}
+
+function settleBranchesTS(w: World, f: Company) {
   for (let i = f.branches.length - 1; i >= 0; i--) {
     const r = f.branches[i],
       b = w.bases[r.base],
@@ -235,7 +253,7 @@ function settle(w: World, f: Company, sales: number) {
       r.remitted = Math.max(0, Math.min(net, payment))
       f.cash += net
       f.received += net
-      f.lastIncome += net
+      f.lastIncome! += net
     }
     if (
       r.defaulted ||
@@ -257,20 +275,7 @@ function settle(w: World, f: Company, sales: number) {
             Math.max(0, r.cost * 0.5 + (r.due ?? 0)),
           )
         : 0
-      if (x) postCash(x, -proceeds, l)
-      const residual = releaseBranch(
-        w,
-        f.id,
-        r,
-        exitOperator(w, b, r.name, p, l, proceeds),
-      )
-      f.cash += residual
-      f.received += residual
-      inheritBranch(p, l)
-      surrender(b, p, f.id)
-      splitLot(p, f.id, '', l.units)
-      f.branches.splice(i, 1)
-      note(w, f, b, r.name + 'から撤退し組合へ返還')
+      withdraw(w, f, i, b, p, l, proceeds)
     } else {
       // A solvent parent may restart a stopped line on the next profitable closing.
       if (
@@ -289,6 +294,30 @@ function settle(w: World, f: Company, sales: number) {
       refreshCapacity(p, x)
     }
   }
+}
+export function feeRecipient(w: World, f: Company) {
+  const h = w.bases[f.home],
+    origin = h?.businesses?.[f.specialty]
+  const payable =
+    origin &&
+    h.status !== 'abandoned' &&
+    origin.state !== '閉鎖' &&
+    allowed(w, f, h)
+  return payable ? origin : undefined
+}
+
+function settle(w: World, f: Company, sales: number) {
+  const h = w.bases[f.home], origin = feeRecipient(w, f)
+  const payable = !!origin
+  const fee = Math.max(0, Math.min(f.cash, managementFee(f.capital, sales, f.reports?.workers)))
+  f.lastIncome = 0
+  if (payable) {
+    f.cash -= fee
+    postCash(origin, fee, cooperativeOwner(h.plots?.[f.specialty]))
+    f.fees += fee
+    f.lastIncome -= fee
+  }
+  settleBranchesTS(w, f)
   if (!f.branches.length) liquidateOrbitalShares(w, f)
   else shareProfit(w, f, payable ? fee : 0)
   // Return excess cash to the founding cooperative, not to the treasury.
@@ -313,7 +342,8 @@ export function closeCompanies(w: World) {
   w.companyDay = w.day
   const live: Company[] = []
   const counts: Record<string, number> = {}
-  for (const id in w.companies) {
+  if (engine?.world) closeEnterprises(engine.world, w, live, counts)
+  else for (const id in w.companies) {
     const f = w.companies[id]
     if (f.closed) continue
     valuesOf(w.seed, f)
@@ -327,19 +357,20 @@ export function closeCompanies(w: World) {
     }
     if (!f.closed) {
       live.push(f)
+      counts[f.home] = (counts[f.home] ?? 0) + 1
     } else {
       delete f.samples
       delete f.score
     }
-    if (!f.closed) counts[f.home] = (counts[f.home] ?? 0) + 1
   }
   growCompanies(w, live)
-  if ((w.day - START_DAY) % 90 === 0) {
-    for (const target of live) {
-      if (target.closed || !target.branches.some((r) => r.losses >= 6)) continue
-      for (const buyer of live) if (succeed(w, target, buyer)) break
-    }
+  if (engine?.world) {
+    const age = w.day - START_DAY
+    if (age % 90 === 0) acquireBusinesses(engine.world, w, live)
+    if (age % 360 === 0) annualReview(engine.world, w, live, counts)
+    return
   }
+  if ((w.day - START_DAY) % 90 === 0) reviewSuccession(w, live)
   const annual = (w.day - START_DAY) % 360 === 0
   if (!annual) return
   const occupied = new Set<string>()

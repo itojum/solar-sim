@@ -1,9 +1,10 @@
+import { engine as wasm } from '../wasm/engine'
 import { flightSaving } from './orbitalService'
 import { baseIndex } from './baseIndex'
 import { staffingRatio } from './automation'
 import { efficiencyGrade } from '../data/efficiency'
 import { localFaction, localTech } from './localTech'
-import { freightRoute, verifyCruise } from '../orbit/lowThrust'
+import { freightRoute, liveCruise, verifyCruise } from '../orbit/lowThrust'
 import { cruiseLimit } from '../orbit/drive'
 import { isLocal, type Route } from '../orbit'
 import {
@@ -101,6 +102,14 @@ export function cargoRoute(w: World, a: Base, b: Base, urgent = false) {
     !a.stock.metal
   )
     return fast
+  if (wasm?.world)
+    return liveCruise(a.bodyId, b.bodyId, w.day, level, {
+      engine: local.tech.propulsion,
+      maxDv: cruiseLimit(level),
+      lift: a.ring || a.kind === 'station' ? 0 : escapeSpeed(a.bodyId),
+      navigation: f.tech.navigation ?? 1,
+      fast,
+    })
   return freightRoute(
     fast,
     a.bodyId,
@@ -468,7 +477,20 @@ export function roundTrip(
       depotCr,
     }
   }
+  const live = wasm?.world
+  const plans: FreightPlan[] = []
+  const costs: number[] = []
   let chosen: FreightPlan | null = null
+  function selectPlan() {
+    if (!live || !plans.length) return
+    const [index, total] = live.run(9, costs, 2)
+    if (index >= 0 && total < best) {
+      chosen = plans[index]
+      best = total
+    }
+    plans.length = 0
+    costs.length = 0
+  }
   let best = Infinity
   // A profitable reverse service deserves a berth. A nearer due date
   // raises its option value; the sale is re-quoted at the actual handoff.
@@ -490,6 +512,20 @@ export function roundTrip(
     // A detour foregoes the first destination's backhaul opportunity.
     // Penalize extra delay and wear independently of cash expenses.
     const detour = p.freighter.refuel?.hop
+    if (live) {
+      plans.push(p)
+      costs.push(
+        value(p.cost, price),
+        p.crewCr,
+        p.depotCr,
+        +!!detour,
+        missedBackhaul,
+        p.freighter.assetCr,
+        p.returnRoute.arrive - back!.arrive,
+      )
+      if (plans.length === 512) selectPlan()
+      return
+    }
     const risk = detour
       ? missedBackhaul +
         0.01 * p.freighter.assetCr +
@@ -528,6 +564,7 @@ export function roundTrip(
     if (bunker) consider(quote(h, back, to))
     if (via) consider(quote(h, via.home, via.port, via.hop))
   }
+  selectPlan()
   return chosen
 }
 export function assignFreighter(ship: Ship, plan: FreightPlan, w: World) {

@@ -260,7 +260,7 @@ export function expand(w: World, f: Faction, homes: Base[]) {
   if (roll(w) > chance && !retry && !reassess) return
   // Count claims once, including missions still waiting to launch.
   const occupied: Record<string, number> = Object.create(null)
-  for (const id of shipIds(w)) {
+  for (const id of shipGroups(w)?.colonies ?? shipIds(w)) {
     const ship = w.ships[id]
     if (ship?.kind !== 'colony') continue
     if (ship.ownerId === f.id) return
@@ -278,15 +278,17 @@ export function expand(w: World, f: Faction, homes: Base[]) {
     buildRing(w, f, homes)
   )
     return
-  for (const id in w.bases) {
-    if (w.bases[id].ring) continue
-    const body = w.bases[id].bodyId
+  const settled = new Set<string>()
+  for (const home of homes) if (!home.ring) settled.add(home.bodyId)
+  for (const base of baseIndex(w).all) {
+    if (base.ring) continue
+    const body = base.bodyId
     occupied[body] = (occupied[body] ?? 0) + 1
   }
   const options = []
   for (const bodyId in bodies) {
     const natural = bodies[bodyId].slots
-    if (!natural || homes.some((b) => !b.ring && b.bodyId === bodyId)) continue
+    if (!natural || settled.has(bodyId)) continue
     if (asteroids[bodyId] && (f.prospects?.[bodyId] ?? 0) < 0.4) continue
     const count = occupied[bodyId] ?? 0
     const mode = settlement(bodyId, f)
@@ -615,7 +617,9 @@ export function resupply(w: World, b: Base) {
     : index.all
   for (const o of sources) {
     if (o === b || ((inbound || advance) && (o.parked?.length ?? 0) < 2)) continue
-    let checked = false
+    // Cheap exclusions from canExport before examining individual resources.
+    if (o.blockade || o.kind === 'station' || o.damage >= 0.3 || o.unrest >= 65 ||
+        (o.kind === 'colony' && o.status !== 'stable')) continue
     let score = 0,
       urgent = false
     for (const { r, i, room, deficit } of requested) {
@@ -623,18 +627,14 @@ export function resupply(w: World, b: Base) {
       if (r === 'energy' && o.bodyId !== b.bodyId) continue
       const surplus = exportableStock(o, r)
       if (surplus <= 0 || surplusRate(o, r) <= 0) continue
-      if (!checked) {
-        if (!canExport(w, o)) break
-        checked = true
-        if (o.ownerId !== exporter) {
-          exporter = o.ownerId
-          rates.length = 0
-          trust = exporter === b.ownerId
-            ? 1.4
-            : 0.55 +
-              (w.relations[relationKey(exporter, b.ownerId)] +
-                w.factions[exporter].values.trade * 0.5) / 175
-        }
+      if (o.ownerId !== exporter) {
+        exporter = o.ownerId
+        rates.length = 0
+        trust = exporter === b.ownerId
+          ? 1.4
+          : 0.55 +
+            (w.relations[relationKey(exporter, b.ownerId)] +
+              w.factions[exporter].values.trade * 0.5) / 175
       }
       // tariff includes the bilateral embargo check, as well as item bans.
       const rate = (rates[i] ??= tariff(w, o.ownerId, b.ownerId, i))
@@ -643,13 +643,16 @@ export function resupply(w: World, b: Base) {
       score += (deficit * cargo[r]) / (b.reserves[r] * (1 + rate))
       if (!advance && deficit > 0.85) urgent = true
     }
-    if (!checked || score <= 0) continue
+    if (score <= 0) continue
     score *= trust / (1 + 0.15 * separation(o.bodyId, b.bodyId))
     if (pact?.called && !pact.sent && urgent && o.ownerId === pact.other &&
         (cargo.food || cargo.water)) score *= 1.5
     // Only two routes are quoted. Strict comparisons preserve insertion
     // order for equal scores, including a tie for the second slot.
     if (choices.length === 2 && !(score > choices[1].score)) continue
+    // Checking all life-support stores cannot improve a score. Only
+    // candidates that could enter the two reserved positions need it.
+    if (!canExport(w, o)) continue
     const choice = { source: o, load: cargo, score, urgent }
     cargo = choices[1]?.load ?? empty()
     if (choices.length && score > choices[0].score) {

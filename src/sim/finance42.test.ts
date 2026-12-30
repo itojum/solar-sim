@@ -136,3 +136,31 @@ it('carries outstanding claims through a workout until cash actually reaches hou
   expect(shop.delinquent).toBe(0)
   expect(assets() - before).toBeCloseTo(12)
 })
+
+it('clears last month’s subsidy before calculating the inventory bridge', async () => {
+  const { testEngine } = await import('../test/wasm')
+  const { closeProductionFinance } = await import('./productionFinance')
+  const { wearDeposits } = await import('./ore')
+  const { climateMonth } = await import('./projects')
+  const { allocateSubsidies } = await import('./subsidies')
+  const { w, b, shop } = fixture()
+  const f = w.factions[b.ownerId]
+  f.bank = openBank()
+  Object.assign(f.bank, { cash: 40, equity: 10, deposits: 30 })
+  Object.assign(shop, { stockChange: 6, profit: 5, subsidy: 2 })
+  const expected = structuredClone(w)
+  const copy = expected.bases[b.id]
+  wearDeposits(expected)
+  climateMonth(expected)
+  allocateSubsidies(expected, [copy])
+  coverInventoryPayroll(copy, expected.factions[b.ownerId])
+  const live = testEngine().world!
+  closeProductionFinance(live, w, [b])
+  expect(live.counts[246]).toBe(1)
+  expect(shop.subsidy).toBe(0)
+  expect(shop.reserves).toBe(2)
+  expect(f.bank).toEqual(expected.factions[b.ownerId].bank)
+  expect(b.businesses).toEqual(copy.businesses)
+  expect(w.extraction).toEqual(expected.extraction)
+  expect(w.oreDistricts).toEqual(expected.oreDistricts)
+})

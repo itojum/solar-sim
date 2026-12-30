@@ -181,3 +181,27 @@ it('assigns the last surplus hull to fuel even when water was booked first', () 
   ])
   expect(a.parked).toHaveLength(1)
 })
+
+it('accumulates appended road invoices by payer without changing ship-first rounding', () => {
+  const w = { ships: {}, lastMile: [] } as unknown as World
+  const port = { ownerId: 'exporter' } as Base
+  const target = { id: 'buyer' } as Base
+  const book = resourceBook()
+  const read = () => exposure(w, port, target, 'water', book).locked
+  addShip(w, {
+    id: 'ship',
+    ownerId: 'exporter',
+    quote: { cost: 1e16 },
+  } as Ship)
+  w.lastMile!.push({
+    ownerId: 'carrier',
+    contract: { relay: true, seller: 'exporter', cost: 1 },
+  } as unknown as Ship)
+  expect(read()).toBe(1e16)
+  w.lastMile!.push(
+    { ownerId: 'other', contract: { cost: 17 } } as Ship,
+    { ownerId: 'exporter', contract: { cost: 1 } } as Ship,
+  )
+  expect(read()).toBe(1e16 + 2)
+  expect(read()).toBe(1e16 + 2)
+})

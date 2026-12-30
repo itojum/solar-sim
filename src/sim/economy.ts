@@ -1,5 +1,9 @@
 import { reviewCapacity } from './industry'
-import { emergencyRate, observingLosses, allocateLosses } from './shortageDeaths'
+import {
+  emergencyRate,
+  observingLosses,
+  allocateLosses,
+} from './shortageDeaths'
 import { layOutBase } from './shapes'
 import { harvest } from './subsistence'
 import { batchDays, resumeBatch } from './operationBatch'
@@ -153,7 +157,7 @@ export function found(...site: Parameters<typeof outline>) {
   }
   return b
 }
-function updatePopulation(b: Base, f: Faction) {
+export function populationConditions(b: Base, f: Faction) {
   const city = b.kind === 'city',
     station = b.kind === 'station'
   // Deaths continue even where a family cannot safely raise a child.
@@ -183,6 +187,10 @@ function updatePopulation(b: Base, f: Faction) {
         : (0.85 + 0.15 * clamp(((b.stability ?? 65) - 65) / 35, 1)) *
           Math.min(1, space / 0.09) *
           birthReserve(b)
+  return { limits, space, care, safety, attrition }
+}
+function updatePopulation(b: Base, f: Faction) {
+  const { limits, space, care, safety, attrition } = populationConditions(b, f)
   planPopulation(b, f, space, care, safety, attrition)
   return limits
 }
@@ -210,7 +218,12 @@ export function residentsChanged(b: Base, f: Faction) {
 
 // Schedule a 30-day run at closing, on founding or after an exceptional event.
 // Daily operation meters actual output independently of the scheduled amount.
-export function refresh(b: Base, f: Faction, opening?: number[], closing = false) {
+export function refresh(
+  b: Base,
+  f: Faction,
+  opening?: number[],
+  closing = false,
+) {
   b.operationBatch = undefined
   const available = opening ?? b.plant?.available
   if (b.labor) reconcileWorkforce(b)
@@ -264,7 +277,8 @@ export function refresh(b: Base, f: Faction, opening?: number[], closing = false
         generation = Math.max(0.95, generation)
     }
     if (r === 'food' && cycle) {
-      generation *= 0.62 + 0.38 * (cycle.fertilizer + (cycle.recoveredNutrients ?? 0))
+      generation *=
+        0.62 + 0.38 * (cycle.fertilizer + (cycle.recoveredNutrients ?? 0))
     }
     const lineRate =
       r === 'food' || r === 'water'
@@ -362,7 +376,11 @@ function limitRefining(b: Base, available: number[]) {
   }
 }
 // Fixed keys avoid polymorphic property accesses in the innermost loop (~12M per 200y).
-export function economy(b: Base, day: number, underAttack = false) {
+export function economy(
+  b: Base,
+  day: number,
+  underAttack = false,
+) {
   if (underAttack || b.status === 'abandoned') b.operationBatch = undefined
   const damage = b.damage
   weather(b, day)
@@ -377,69 +395,76 @@ export function economy(b: Base, day: number, underAttack = false) {
     fuel = s.fuel
   const plan = b.operationBatch
   const light = b.energyDelta
-  const charge = b.grid?.charge
+  const grid = b.grid,
+    charge = grid?.charge,
+    cycle = b.cycles,
+    cost = b.industrialInputs,
+    plant = b.plant
   const reuse = plan && resumeBatch(b, day, plan)
-  if (!reuse) dispatchGrid(b, day)
-  const idle = reuse ? 0 : 1 - dailyLoad(b)
-  const cycle = b.cycles
-  const scale = Math.max(0.02, b.population / 1000)
-  const needs = data.resources
-  const householdWater = reuse
-    ? plan.waterDemand
-    : b.unmanned
+  let idle = 0
+  let householdWater: number, householdEnergy: number,
+    householdFood: number, householdFuel: number
+  if (reuse) {
+    householdWater = plan.waterDemand
+    householdEnergy = plan.powerDemand
+    householdFood = plan.foodDemand
+    householdFuel = plan.fuelDemand
+  } else {
+    if (grid) dispatchGrid(b, day)
+    idle = 1 - dailyLoad(b)
+    const scale = Math.max(0.02, b.population / 1000)
+    const needs = data.resources
+    householdWater = b.unmanned
       ? miningDemand.water
       : needs.water.demand * scale * usage(b, 0)
-  const householdEnergy = reuse
-    ? plan.powerDemand
-    : needs.energy.demand * scale * usage(b, 2)
-  const householdFood = reuse
-    ? plan.foodDemand
-    : needs.food.demand * scale * usage(b, 3)
-  const householdFuel = reuse
-    ? plan.fuelDemand
-    : needs.fuel.demand * scale * usage(b, 4)
-  if (cycle && !reuse) operateSupply(b, cycle, 1 - idle, householdWater)
-  if (idle && b.industrialInputs) {
-    const cost = b.industrialInputs
+    householdEnergy = needs.energy.demand * scale * usage(b, 2)
+    householdFood = needs.food.demand * scale * usage(b, 3)
+    householdFuel = needs.fuel.demand * scale * usage(b, 4)
+    if (cycle) operateSupply(b, cycle, 1 - idle, householdWater)
+  }
+  if (idle && cost) {
     s.water += idle * cost.water
     s.energy += idle * cost.energy
     s.fuel += idle * cost.fuel
-    const lost = idle * (cost.energy / refiningInput(b))
     if (!b.unmanned) {
+      const lost = idle * (cost.energy / refiningInput(b))
       s.metal = clamp(s.metal + v.metal - lost, Math.max(metal, r.metal))
       b.production = Math.max(0, b.production - lost)
     }
   }
   // Measure unserved demand before clipping stocks to zero.
-  const dry = Math.max(0, -(s.water + v.water))
-  const outage = Math.max(0, -(s.energy + v.energy + b.energyDelta))
+  const netWater = s.water + v.water
+  const netEnergy = s.energy + v.energy + b.energyDelta
+  const dry = Math.max(0, -netWater)
+  const outage = Math.max(0, -netEnergy)
   // Families eat their own harvest first. Only the remaining need draws
   // from the store or enters commercial invoices.
   const home = b.labor?.growers ? harvest(b, householdFood) : 0
   const netFood = s.food + v.food + b.foodDelta + home
   const missing = Math.max(0, -netFood)
   // Preserved food replaces the missing meals while it lasts.
-  const pantry = missing > 0 && !b.unmanned ? b.plant?.stock : undefined
+  const pantry = missing > 0 && !b.unmanned ? plant?.stock : undefined
   const opened = pantry ? Math.min(missing, pantry[rations]) : 0
   if (opened) pantry![rations] -= opened
   const famine = missing - opened
   // Imports may lift a store above its size. It is used up before the wells and
   // mines go back to work.
-  s.water = clamp(s.water + v.water, Math.max(water - householdWater, r.water))
+  s.water = clamp(netWater, Math.max(water - householdWater, r.water))
   if (!b.unmanned && !idle)
     s.metal = clamp(s.metal + v.metal, Math.max(metal, r.metal))
   // Closing city districts lowers future storage targets. Keep previously
   // accumulated supplies until consumption draws down the surplus.
   s.energy = clamp(
-    s.energy + v.energy + b.energyDelta,
+    netEnergy,
     energy > r.energy && b.kind === 'city' ? energy : r.energy,
   )
   // A smaller target stops new storage. Food already in store only decays.
-  s.food = clamp(netFood, Math.max(food, r.food))
+  const meals = clamp(netFood, Math.max(food, r.food))
   const eaten = b.unmanned ? 0 : Math.max(0, householdFood - home - missing)
-  const use = eaten + (b.plant?.inputs[3] ?? 0) / 30
-  const spoiled = b.unmanned ? 0 : expired(s.food, use, localShelfLife(b))
-  s.food = Math.max(0, s.food - spoiled)
+  const spoiled = b.unmanned
+    ? 0
+    : expired(meals, eaten + (plant?.inputs[3] ?? 0) / 30, localShelfLife(b))
+  s.food = Math.max(0, meals - spoiled)
   s.fuel = clamp(
     s.fuel + v.fuel,
     fuel > r.fuel && b.kind === 'city' ? fuel : r.fuel,
@@ -450,10 +475,9 @@ export function economy(b: Base, day: number, underAttack = false) {
   const m = b.meter
   if (m) {
     const demand = b.unmanned ? miningDemand : undefined
-    const cost = b.industrialInputs,
-      load = 1 - idle
+    const load = 1 - idle
     meterFlow(
-      b.plant,
+      plant,
       water,
       m,
       0,
@@ -464,11 +488,11 @@ export function economy(b: Base, day: number, underAttack = false) {
       ),
       (cost?.water ?? 0) * load +
         (cycle?.waterInput ?? 0) +
-        (b.grid?.feed ?? 0),
+        (grid?.feed ?? 0),
       b.unmanned,
     )
     meterFlow(
-      b.plant,
+      plant,
       metal,
       m,
       1,
@@ -480,7 +504,7 @@ export function economy(b: Base, day: number, underAttack = false) {
       b.unmanned,
     )
     meterFlow(
-      b.plant,
+      plant,
       energy,
       m,
       2,
@@ -490,7 +514,7 @@ export function economy(b: Base, day: number, underAttack = false) {
       b.unmanned,
     )
     meterFlow(
-      b.plant,
+      plant,
       food,
       m,
       3,
@@ -503,7 +527,7 @@ export function economy(b: Base, day: number, underAttack = false) {
     if (spoiled > 0) m.spoiled = (m.spoiled ?? 0) + spoiled
     if (opened > 0) m.rations = (m.rations ?? 0) + opened
     meterFlow(
-      b.plant,
+      plant,
       fuel,
       m,
       4,
@@ -513,36 +537,34 @@ export function economy(b: Base, day: number, underAttack = false) {
         (demand?.fuel ?? householdFuel) -
           Math.max(
             0,
-            -(fuel - (b.grid?.fuel ?? 0) + v.fuel + idle * (cost?.fuel ?? 0)),
+            -(fuel - (grid?.fuel ?? 0) + v.fuel + idle * (cost?.fuel ?? 0)),
           ),
       ),
-      (cost?.fuel ?? 0) * load + (b.grid?.fuel ?? 0),
+      (cost?.fuel ?? 0) * load + (grid?.fuel ?? 0),
       b.unmanned,
     )
   }
   // Keep the next shift only when even the uncapped costs fit in the
   // remaining stores. A delivery or departure breaks the stock snapshot.
   const days =
-    underAttack || idle || b.grid?.charge !== charge || (cycle?.load ?? 1) !== 1
+    !grid || underAttack || idle || dry || outage || missing ||
+    grid.charge !== charge || (cycle?.load ?? 1) !== 1
       ? 1
       : reuse
         ? plan.until - day + 1
         : batchDays(b, day)
   if (
     days > 1 &&
-    !dry &&
-    !outage &&
-    !missing &&
-    b.grid &&
+    grid &&
     s.water >
-      (b.industrialInputs?.water ?? 0) +
-        b.grid.feed +
+      (cost?.water ?? 0) +
+        grid.feed +
         (cycle?.waterInput ?? 0) +
         householdWater &&
     s.energy >
-      Math.max(b.industrialInputs?.energy ?? 0, -v.energy - b.energyDelta) +
+      Math.max(cost?.energy ?? 0, -v.energy - b.energyDelta) +
         (cycle?.powerInput ?? 0) &&
-    s.fuel > b.grid.fuel + (b.industrialInputs?.fuel ?? 0)
+    s.fuel > grid.fuel + (cost?.fuel ?? 0)
   ) {
     const next = reuse
       ? plan
@@ -572,31 +594,33 @@ export function economy(b: Base, day: number, underAttack = false) {
     b.operationBatch = next
   } else b.operationBatch = undefined
   if (b.unmanned) return
+  const newFailure =
+    b.damage - damage >= 0.04 ||
+    (water > 0 && dry > 0) ||
+    (energy > 0 && outage > 0) ||
+    (food > 0 && famine > 0)
   const thirst = dry > 0 ? clamp(dry / Math.max(1e-9, householdWater), 1) : 0
-  const cold = outage > 0 ? clamp(outage / Math.max(1e-9, householdEnergy), 1) : 0
-  const hunger = famine > 0 ? clamp(famine / Math.max(1e-9, householdFood), 1) : 0
+  const cold =
+    outage > 0 ? clamp(outage / Math.max(1e-9, householdEnergy), 1) : 0
+  const hunger =
+    famine > 0 ? clamp(famine / Math.max(1e-9, householdFood), 1) : 0
   const oxygen = 0.25 * (1 - (cycle?.oxygenCoverage ?? 1))
   const hungry = thirst + cold + hunger + oxygen
-  const provision = clamp(b.basicCoverage ?? 1, 1)
-  const emergency = hungry > 0
-    ? emergencyRate(b.kind, provision, thirst, cold, hunger, oxygen)
-    : 0
+  const previous = b.basicCoverage
+  const provision = hungry > 0 || observingLosses ? clamp(previous ?? 1, 1) : 1
+  const emergency =
+    hungry > 0
+      ? emergencyRate(b.kind, provision, thirst, cold, hunger, oxygen)
+      : 0
   // A deficit of parts or propellant idles industry and inflames unrest.
   // Only a deficit of basic living supplies causes direct starvation.
   // Exponential average, 30-day time scale. A new settlement starts with its observed coverage.
   const coverage = Math.max(0, 1 - hungry / 3)
   b.basicCoverage =
-    b.basicCoverage == null
-      ? coverage
-      : b.basicCoverage + (coverage - b.basicCoverage) / 30
+    previous == null ? coverage : previous + (coverage - previous) / 30
   b.shortages += hungry + Number(!s.metal) + Number(!s.fuel)
   const before = b.population
-  b.population = Math.max(
-    0,
-    b.population +
-      b.growth -
-      emergency * b.population,
-  )
+  b.population = Math.max(0, before + b.growth - emergency * before)
   if (b.operationBatch) b.operationBatch.population = b.population
   const d = b.demography
   if (d) {
@@ -606,14 +630,15 @@ export function economy(b: Base, day: number, underAttack = false) {
     const war = Math.min(loss - ordinary, d.dailyWar)
     d.deaths += ordinary
     d.war += war
-    d.crisis += loss - ordinary - war
+    const crisis = loss - ordinary - war
+    d.crisis += crisis
     if (observingLosses) {
       const exposure = b.kind === 'city' ? 1 - 0.5 * provision : 1
       allocateLosses(
         observingLosses[b.kind],
         ordinary,
         war,
-        loss - ordinary - war,
+        crisis,
         thirst,
         exposure * cold,
         exposure * hunger,
@@ -623,13 +648,7 @@ export function economy(b: Base, day: number, underAttack = false) {
   }
   // Only signal a new failure. A sustained outage must not trigger a fresh
   // schedule every day. Canned meals still count as served.
-  return (
-    b.damage - damage >= 0.04 ||
-    (!b.unmanned &&
-      ((water > 0 && dry > 0) ||
-        (energy > 0 && outage > 0) ||
-        (food > 0 && famine > 0)))
-  )
+  return newFailure
 }
 
 function meterFlow(

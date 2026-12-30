@@ -1,3 +1,5 @@
+import { closeFiscal } from './budgetWasm'
+import { engine } from '../wasm/engine'
 import { settlePeace } from './postwar'
 import { housingOutput } from './housing'
 import { publicAssignments } from './occupations'
@@ -117,6 +119,7 @@ function nextRate(current: number, need: number, giveback: number) {
 // Flow figures are annualized at the same rate as GDP. Cash, auctions and
 // outstanding principal post only the elapsed 30 days, once per closing.
 export function closeBudget(w: World, updatePrices = true) {
+  if (engine?.world) return closeFiscal(engine.world, w, updatePrices)
   const paid = releaseWarrants(w)
   const taxes = taxByOwner(w)
   const claims = claimBooks(w)
@@ -216,6 +219,7 @@ export function closeBudget(w: World, updatePrices = true) {
     if (!f.mergedInto && f.accounts) books[id] = domestic(f)
   }
   planTransfers(w, books)
+  const bids: number[] = []
   for (const id in books) {
     const f = w.factions[id],
       last = f.budget,
@@ -261,9 +265,25 @@ export function closeBudget(w: World, updatePrices = true) {
     reviewGovernment(w, f, homes)
     const course = reviewCourse(w, f)
     const room = fragile ? 0 : fiscalRoom(last, course, war)
+    const filled = paid[id]
+    const uptake = {
+      arms: follow(last?.uptake?.arms, filled?.arms, filled?.armsCap),
+      works: follow(last?.uptake?.works, filled?.works, filled?.worksCap),
+    }
+    let frontier = 0
+    if (f.knowledge) {
+      const counts = f.knowledge.count
+      for (const t in counts) frontier = frontier + counts[t as keyof typeof counts] - 1
+      frontier /= totalStudies
+    }
     const taxCut = room * course.cut
     const borrowing = fragile ? 0 : course.deficit * trend
-    const need = regularRate(leverage, service, unemployment, last?.stress ?? 0)
+    const need = regularRate(
+      leverage,
+      service,
+      unemployment,
+      last?.stress ?? 0,
+    )
     // Revenue already given up to a cut. The treasury covers it, so that
     // programmes are not cut along with the taxes.
     const forgone = Math.min(
@@ -280,7 +300,9 @@ export function closeBudget(w: World, updatePrices = true) {
       ? Math.min(0.012 * trend, 0.065 * slowdown * trend + support)
       : 0
     // Reassign existing programme funds above the cap, never spend them twice.
-    const targeted = canRespond ? Math.min(support, relief + room - taxCut) : 0
+    const targeted = canRespond
+      ? Math.min(support, relief + room - taxCut)
+      : 0
     const stance =
       0.005 +
       0.00017 * f.values.military +
@@ -301,19 +323,10 @@ export function closeBudget(w: World, updatePrices = true) {
     // Research institutions pay their employees and purchase supplies before
     // the auction. Only the amount used becomes a binding liability. The
     // unspent appropriation remains available to the treasury.
-    const filled = paid[id]
-    const uptake = {
-      arms: follow(last?.uptake?.arms, filled?.arms, filled?.armsCap),
-      works: follow(last?.uptake?.works, filled?.works, filled?.worksCap),
-    }
     const defenseWeight =
       (course.defense * (0.12 + 0.0018 * f.values.military) +
         (war ? 0.45 : 0)) *
       request(uptake.arms)
-    const frontier = f.knowledge
-      ? Object.values(f.knowledge.count).reduce((s, n) => s + n - 1, 0) /
-        totalStudies
-      : 0
     const researchWeight =
       course.research * (0.13 + 0.001 * f.values.science + 0.12 * frontier)
     const socialWeight =
@@ -323,7 +336,9 @@ export function closeBudget(w: World, updatePrices = true) {
           Math.min(1, pensionDue / dt / Math.max(1, receipts))
         : 0
     const capitalWeight =
-      course.works * (0.14 + 0.001 * f.values.expansion) * request(uptake.works)
+      course.works *
+      (0.14 + 0.001 * f.values.expansion) *
+      request(uptake.works)
     const available = Math.max(0, envelope - subsidy - outbound - payouts)
     const researchLimit = Math.min(
       (available * researchWeight) /
@@ -352,6 +367,12 @@ export function closeBudget(w: World, updatePrices = true) {
             : Math.max(relief, targeted) > 0.001 * trend
               ? '景気対策'
               : f.course!.name
+    let bidders = 0
+    for (let i = 0; i < homes.length; i++) {
+      const b = homes[i]
+      bids[i] = weight(b) * worksWeight(w, b)
+      bidders += bids[i]
+    }
     const fill = planned > 0 ? executed / planned : 0
     const directed = Math.min(planned, targeted) * fill
     finance.stimulus = Math.min(planned, Math.max(relief, targeted)) * fill
@@ -361,12 +382,9 @@ export function closeBudget(w: World, updatePrices = true) {
       (executed - directed) /
       (defenseWeight + infrastructureWeight + socialWeight)
     const social = unit * socialWeight + directed
-    const bidders = homes.reduce(
-      (sum, b) => sum + weight(b) * worksWeight(w, b),
-      0,
-    )
     if (recipients > 0)
-      for (const b of homes) {
+      for (let i = 0; i < homes.length; i++) {
+        const b = homes[i]
         const share = dt * (weight(b) / recipients)
         b.transfer =
           unit * socialWeight * share +
@@ -386,7 +404,7 @@ export function closeBudget(w: World, updatePrices = true) {
           unit * defenseWeight * share,
           unit *
             infrastructureWeight *
-            (dt * ((weight(b) * worksWeight(w, b)) / bidders)),
+            (dt * (bids[i] / bidders)),
         )
       }
     // Escrow remains a treasury asset until the supplier actually delivers.

@@ -1,4 +1,18 @@
+import { facilityBuild } from './facilityBuild'
+import { closeTraining, maintainSites, siteReserve } from './siteMonth'
+import { productionFinance, closeProductionFinance } from './productionFinance'
+import { trainingMonth } from './trainingMonth'
+import { modeMonth } from './modeMonth'
+import { settleServices } from './serviceReview'
+import { reserveMarkets } from './clientServicesWasm'
+import { closeResidents } from './residentsWasm'
+import type { GroundTransfer } from './groundTransfers'
+import { settlePorts } from './merchantWasm'
+import { distributionReserve } from './regionalWasm'
+import { basicPrices, postMargins } from './closingWasm'
+import { volumes } from '../wasm/volumes'
 import { engine } from '../wasm/engine'
+import { payWorkplaces } from './servicePayWasm'
 import { supplementWages } from './companySharing'
 import { reviewModes } from './operatorMode'
 import { numericRow } from './numericRows'
@@ -59,7 +73,7 @@ import {
 import { incomeRate } from './tax'
 import { consumerIndex, postCpi } from './cpi'
 import { collectTradePeriod } from './dutyPolicy'
-import { reviewBasics, settleBasics } from './basicFacilities'
+import { reviewBasics, settleBasics, finishGoods } from './basicFacilities'
 import { allocateSubsidies } from './subsidies'
 import { accumulateTraining, recruit, renewShifts } from './labor'
 import { refresh } from './economy'
@@ -80,6 +94,7 @@ import {
 } from './products'
 import {
   openDistrict,
+  openDistricts,
   regionalLabor,
   distributeProduction,
   type District,
@@ -91,7 +106,7 @@ import {
 import { fundProcessing } from './recoveryCapital'
 import { reserveMaterials } from './regionalMaterials'
 import { prepareRegionalFirms, reviewRegionalFirms } from './regionalFirms'
-import type { Base, World, TradeTotal } from './types'
+import type { Base, World, TradeTotal, Faction } from './types'
 
 export type Plant = {
   periodServices?: {
@@ -424,12 +439,13 @@ export function bookSale(
   // Immediate surface deliveries settle under the same owner pair and
   // tariff as the winning quote. In-transit cargo pays the arrival rate.
   rate = tariff(w, seller, to.ownerId, item),
+  surface?: GroundTransfer,
 ) {
   if (!Number.isFinite(rate)) quantity = 0
   if (purchased) {
     from.merchants = (from.merchants ?? 0) + quantity * unitPrice
   } else if (dispatched > 0) deliver(from, item, dispatched, quantity, manifest)
-  else if (from.enterpriseStock && quantity > 0) {
+  else if (!surface && from.enterpriseStock && quantity > 0) {
     const s = from.enterpriseStock
     const rest = Math.max(0, quantity - direct)
     s.shipped[item] += rest
@@ -438,13 +454,13 @@ export function bookSale(
       fixed[item] = (fixed[item] ?? 0) + rest
     }
   }
-  const value = quantity * unitPrice
+  const value = surface?.value ?? quantity * unitPrice
   const d = receipt(w)
   d.origins = origins
   d.resale = resale
   d.haulage = haulage
-  d.freight = Math.min(value, Math.max(0, shipping))
-  d.tariff = value ? value * rate : 0
+  d.freight = surface?.freight ?? Math.min(value, Math.max(0, shipping))
+  d.tariff = surface?.duty ?? (value ? value * rate : 0)
   d.day = w.day
   d.from = from.id
   d.to = to.id
@@ -453,22 +469,23 @@ export function bookSale(
   d.item = item
   d.quantity = quantity
   d.value = value
-  d.profit = value - cost
+  d.profit = surface?.profit ?? value - cost
   d.goodsCr = goodsCr
   d.materialsCr = materialsCr
-  d.landedCr = to.plant
+  d.landedCr = surface?.landed ?? (to.plant
     ? quantity * to.plant.price[item]
-    : value + d.tariff
+    : value + d.tariff)
   if (quantity > 0) {
-    const invoice = value + d.tariff
+    const invoice = surface?.debit ?? value + d.tariff
     if (resale) receiveResale(w, to, item, quantity, invoice)
-    to.merchants = (to.merchants ?? 0) - invoice
+    if (surface) surface.settle(from, to)
+    else to.merchants = (to.merchants ?? 0) - invoice
     merchantFlow(to).imports += invoice
     // Producers receive their local sale price via sellOutput. Only the
     // difference belongs to the exporting desk, including on a discount.
-    const proceeds = purchased
+    const proceeds = surface?.margin ?? (purchased
       ? value
-      : postExport(from, item, unitPrice, quantity)
+      : postExport(from, item, unitPrice, quantity))
     const out = merchantFlow(from)
     // Only the successful inter-body leg can fund a freight management
     // commission. The carrier's shared leg has its own existing settlement.
@@ -539,15 +556,16 @@ function addTotal(
   row.amount += value
   row.last = day
 }
-export function productionMonth(w: World, cycle = 1, rehearsal = false) {
-  withLoanIndex(() => produce(w, cycle, rehearsal), w)
+type Opening = { prices?: () => Base[] }
+export function productionMonth(w: World, cycle = 1, rehearsal = false, opening?: Opening) {
+  withLoanIndex(() => produce(w, cycle, rehearsal, opening), w)
   if (w.day === START_DAY + 30 && !rehearsal)
     for (const b of Object.values(w.bases))
       for (const name in b.businesses)
         b.businesses[name].openingSales = undefined
 }
-function produce(w: World, cycle: number, rehearsal: boolean) {
-  fundAcademies(w)
+function produce(w: World, cycle: number, rehearsal: boolean, opening?: Opening) {
+  if (!opening) fundAcademies(w)
   if (w.companies) fundOperators(w)
   const rivals: Record<string, number> = {}
   const active: Base[] = []
@@ -556,8 +574,10 @@ function produce(w: World, cycle: number, rehearsal: boolean) {
   const all = baseIndex(w).all
   const employers: Base[] = []
   const joint = new Map<Base, District>()
+  let largestDistrict = 0
   for (const sites of areas) {
     const b = sites[0]
+    largestDistrict = Math.max(largestDistrict, sites.length)
     if (!b.blockade) rivals[b.bodyId] = (rivals[b.bodyId] ?? 0) + 1
   }
   for (const b of all) {
@@ -580,11 +600,22 @@ function produce(w: World, cycle: number, rehearsal: boolean) {
     beginContracts(b)
     finishHousing(b, w.factions[b.ownerId])
     initializePlant(w, b)
+    if (!engine?.world) {
+      basic(w, b, b.plant!)
+      prepareMeters(b)
+    }
+    active.push(b)
+  }
+  if (engine?.world) {
+    basicPrices(engine.world, w, opening?.prices?.() ?? active)
+    for (const b of active) prepareMeters(b)
+    modeMonth(engine.world, w, active)
+  }
+  function prepareMeters(b: Base) {
     const p = b.plant!,
       counter = b.meter!
     // Copy metered basic goods. Manufacture reads the last completed
     // processing period's use before resetting the remaining product rows.
-    basic(w, b, p)
     for (let i = 0; i < resources.length; i++) {
       p.made[i] = counter.made[i]
       p.used[i] = counter.used[i]
@@ -597,6 +628,7 @@ function produce(w: World, cycle: number, rehearsal: boolean) {
     p.rations = counter.rations ?? 0
     counter.rations = 0
     b.incomeRate = w.factions[b.ownerId].budget?.nextIncomeRate ?? incomeRate
+    if (engine?.world) return
     for (const name of b.factories ?? []) {
       const shop = b.plots?.[name]
       if (
@@ -606,25 +638,54 @@ function produce(w: World, cycle: number, rehearsal: boolean) {
       )
         reviewModes(w, b, shop)
     }
-    active.push(b)
   }
   // Wasm funds every region before any post-production settlement.
   // TS keeps the original order, settling each region immediately.
-  const monthly = engine?.production
-  engine?.resident?.align(areas)
-  monthly?.begin(areas.length, all.length)
+  const districts = engine?.world && openDistricts(areas, w)
   const batches: NonNullable<ReturnType<typeof manufacture>>[] = []
-  for (const sites of areas) {
-    const d = sites.length > 1 ? openDistrict(sites, w) : undefined
+  function prepareOrders(sites: Base[], d?: District) {
     const market = d?.market ?? sites[0]
     const owner = w.factions[market.ownerId]
     if (d) prepareRegionalHouseholds(market, sites, owner)
     else prepareHouseholds(market, domestic, owner)
-    for (const b of sites) {
-      const automation = localTech(b, owner).automation
-      accumulateTraining(b, (w.day - START_DAY) % 90 === 0)
-      if (reviewNow(b, w.day, cycle)) recruit(b, automation, w.companies)
-      else renewShifts(b, automation, w.companies)
+    return owner
+  }
+  function prepareJobs(b: Base, owner: Faction, reviews?: Set<Base>) {
+    const automation = localTech(b, owner).automation
+    if (!reviews) accumulateTraining(b, (w.day - START_DAY) % 90 === 0)
+    if (reviews ? reviews.has(b) : reviewNow(b, w.day, cycle)) recruit(b, automation, w.companies)
+    else renewShifts(b, automation, w.companies)
+  }
+  let equipmentLimits: Map<Base, number> | undefined
+  if (districts && engine?.world) {
+    // Recruitment is local. Keep advances and production in their original
+    // order, after all shared workplaces have posted this month's payroll.
+    const owners = areas.map((sites) => prepareOrders(sites, districts.get(sites)))
+    const sitesInOrder = areas.flat()
+    const reviews = trainingMonth(engine.world, w, sitesInOrder, cycle)
+    for (const [i, sites] of areas.entries())
+      for (const b of sites) prepareJobs(b, owners[i], reviews)
+    payWorkplaces(engine.world, w, areas)
+    equipmentLimits = productionFinance(engine.world, w, sitesInOrder)
+  }
+  // Training and payroll can grow Wasm memory. Bind production views only
+  // after the variable-length preparation ledgers have released their data.
+  const monthly = engine?.production
+  engine?.resident?.align(areas)
+  const scratchWords = Math.max(distributionReserve(largestDistrict),
+    engine?.world ? siteReserve(active) : 0)
+  monthly?.begin(areas.length, all.length, scratchWords)
+  for (const sites of areas) {
+    const d = districts
+      ? districts.get(sites)
+      : sites.length > 1
+        ? openDistrict(sites, w)
+        : undefined
+    const market = d?.market ?? sites[0]
+    const owner = w.factions[market.ownerId]
+    if (!districts) prepareOrders(sites, d)
+    if (!districts) for (const b of sites) {
+      prepareJobs(b, owner)
       supplementWages(w, b)
       fundUntilPayment(b, owner)
       fundProcessing(b)
@@ -635,8 +696,8 @@ function produce(w: World, cycle: number, rehearsal: boolean) {
       }
     }
     if (d) {
-      regionalLabor(market, sites)
-      prepareRegionalFirms(market, sites)
+      if (!engine?.world) regionalLabor(market, sites)
+      prepareRegionalFirms(market, sites, true)
       regionalCapacity(d, owner)
       for (const b of sites) joint.set(b, d)
     }
@@ -659,15 +720,62 @@ function produce(w: World, cycle: number, rehearsal: boolean) {
       d,
       extra,
       monthly ? batches.length : undefined,
+      equipmentLimits?.get(sites[sites.length - 1]),
     )
     if (prepared) batches.push(prepared)
     else finishArea(sites, market, d)
   }
   monthly?.run()
-  for (const prepared of batches) {
-    finishProduction(prepared)
+  const operating = engine?.world
+  let first = 0
+  for (const [index, prepared] of batches.entries()) {
+    // A replacement loan, construction financing or a project event must
+    // see the preceding regions' books and chronicle in their original order.
     const { b, district } = prepared
-    finishArea(district?.sites ?? [b], b, district, prepared.batch.lines)
+    if (operating && index > first &&
+        (prepared.batch.desk.needsBank() ||
+          (district ? district.sites.some(hasProject) : hasProject(b)))) {
+      finishGroup(operating, first, index)
+      first = index
+    }
+    finishProduction(prepared)
+    if (!operating) finishArea(district?.sites ?? [b], b, district, prepared.batch.lines)
+    else if (district) {
+      distributeProduction(district)
+      for (const site of district.sites) learnLocalProduction(site, undefined, prepared.batch.lines)
+    }
+  }
+  if (operating && first < batches.length) finishGroup(operating, first, batches.length)
+
+  function hasProject(b: Base) {
+    return b.homesite || b.slipway || b.construction || b.factoryProjects?.length ||
+      (b.works && (b.works.job || b.works.owner !== b.ownerId))
+  }
+  function finishGroup(world: NonNullable<typeof operating>, start: number, end: number) {
+    const sites: Base[] = []
+    const regions: District[] = []
+    for (let i = start; i < end; i++) {
+      const { b, district } = batches[i]
+      if (district) {
+        regions.push(district)
+        sites.push(...district.sites)
+      } else sites.push(b)
+    }
+    const settle = maintainSites(world, w, sites, regions)
+    for (const b of sites) construct(b, w.factions[b.ownerId])
+    settle()
+    closeTraining(world, w, sites)
+    for (let i = start; i < end; i++) {
+      const { b, district } = batches[i]
+      reviewArea(district?.sites ?? [b], b, district)
+    }
+  }
+
+  function construct(b: Base, owner: Faction) {
+    if (w.postwar) reconstruct(w, b)
+    if (engine?.world) facilityBuild(engine.world, w, b, owner)
+    else build(w, b, owner)
+    buildFactory(w, b, owner)
   }
 
   function finishArea(
@@ -683,9 +791,7 @@ function produce(w: World, cycle: number, rehearsal: boolean) {
       if (d) learnLocalProduction(b, undefined, lines)
       prepareInfrastructure(b)
       repairSites(b, owner)
-      if (w.postwar) reconstruct(w, b)
-      build(w, b, owner)
-      buildFactory(w, b, owner)
+      construct(b, owner)
       repairHomes(b)
     }
     settleMaterials?.()
@@ -695,6 +801,10 @@ function produce(w: World, cycle: number, rehearsal: boolean) {
       reclaimDurables(b)
       settleAcademy(b, owner.knowledge?.count.automation)
     }
+    reviewArea(sites, market, d)
+  }
+  function reviewArea(sites: Base[], market: Base, d?: District) {
+    const owner = w.factions[market.ownerId]
     if (d) reviewRegionalFirms(w, market, sites, pending)
     else {
       const bills = reviewFactories(w, market, owner, pending)
@@ -704,34 +814,46 @@ function produce(w: World, cycle: number, rehearsal: boolean) {
     employers.push(market)
   }
   // Every bill of the month is in, so the ground can change for the next one.
-  wearDeposits(w)
-  // Compare applications across all ports before any cash is disbursed.
-  climateMonth(w)
-  allocateSubsidies(w, employers)
-  for (const b of employers) coverInventoryPayroll(b, w.factions[b.ownerId])
-  for (const finish of pending) finish()
-  for (const b of active)
-    if (!joint.has(b)) settleBasics(b, w.factions[b.ownerId], false)
-  const books = active.map((b) =>
-    reserveMonthlyClients(b, businessDebt(w.factions[b.ownerId].bank, b.id)),
-  )
-  networkServices(active, w, () => {
-    for (const [index, b] of active.entries()) {
-      const book = books[index]
-      if (book) settleClients(b, book, true)
-    }
-  })
+  if (engine?.world) closeProductionFinance(engine.world, w, employers)
+  else {
+    wearDeposits(w)
+    // Compare applications across all ports before any cash is disbursed.
+    climateMonth(w)
+    allocateSubsidies(w, employers)
+    for (const b of employers) coverInventoryPayroll(b, w.factions[b.ownerId])
+  }
+  if (engine?.world) finishGoods(pending, employers, active.filter(b => !joint.has(b)))
+  else {
+    for (const finish of pending) finish()
+    for (const b of active)
+      if (!joint.has(b)) settleBasics(b, w.factions[b.ownerId], false)
+  }
+  if (engine?.world)
+    networkServices(active, w, reserveMarkets(engine.world, w, active))
+  else {
+    const books = active.map((b) =>
+      reserveMonthlyClients(b, businessDebt(w.factions[b.ownerId].bank, b.id)),
+    )
+    networkServices(active, w, () => {
+      for (const [index, b] of active.entries()) {
+        const book = books[index]
+        if (book) settleClients(b, book, true)
+      }
+    })
+  }
   if (w.orbitalDepots) closeOrbitOrders(w)
   const fields = researchLandscape(w.seed, sectors, rehearsal)
-  for (const b of active) {
-    const owner = w.factions[b.ownerId]
+  const live = engine?.world
+  if (live) settlePorts(live, w, active, b => reviewOreLots(w, b), group => settleServices(live, group, fields))
+  else for (const b of active) {
     reviewServices(b, true, fields)
     reviewOreLots(w, b)
-    settleMerchants(b, owner, w)
+    settleMerchants(b, w.factions[b.ownerId], w)
     payFunds(w, b)
     remit(w, b)
   }
   closeExternal(w)
+  if (engine?.world) return closeResidents(engine.world, w, active, joint)
   for (const b of active) {
     const owner = w.factions[b.ownerId]
     const p = b.plant!
@@ -847,6 +969,8 @@ export function closeAccounts(w: World) {
   w.accountsDay = w.day
   w.bodyAccounts = {}
   const prices = realPrices(w)
+  const live = engine?.world
+  const sites: Base[] = []
   // Production and deliveries have finished. Prices and quality remain
   // fixed through this posting, including all trade and research entries.
   const indices = new Map<Base, number>()
@@ -859,8 +983,11 @@ export function closeAccounts(w: World) {
     if (b.status === 'abandoned') continue
     const f = w.factions[b.ownerId].accounts!
     a.residents = b.unmanned ? 0 : b.population
-    f.residents! += a.residents
-    body.residents! += a.residents
+    if (live) sites.push(b)
+    else {
+      f.residents! += a.residents
+      body.residents! += a.residents
+    }
     if (!p) continue
     // The commercial ledger has settled. Only now add own-account goods to
     // the product rows used for GDP, chain volumes and household consumption.
@@ -874,6 +1001,7 @@ export function closeAccounts(w: World) {
     assignPlots(b)
     closeOccupations(b)
     if ((w.day - START_DAY) % 360 === 0) schoolYear(b)
+    if (live) continue
     const index = consumerIndex(b)
     indices.set(b, index)
     const serviceUnits = recordVolumes(w, b, index, prices)
@@ -912,11 +1040,13 @@ export function closeAccounts(w: World) {
       aggregate.gdp += a.gdp
     }
   }
+  if (live) volumes(live, w, prices, sites, indices)
   postReceipts(w, w.bodyAccounts)
   reconcile(w, prices, indices)
-  bookMargins(w, prices, indices)
+  if (live) postMargins(live, w, prices.trade, indices)
+  else bookMargins(w, prices, indices)
   linkYear(w)
-  postCpi(w, indices)
+  if (!live) postCpi(w, indices)
   collectTradePeriod(w)
   traceOrigins(w)
   w.unposted = []
@@ -926,6 +1056,7 @@ export function closeAccounts(w: World) {
 // lookups separate from the production and consumption totals above.
 function postReceipts(w: World, bodies: NonNullable<World['bodyAccounts']>) {
   const receipts = w.unposted ?? []
+  if (engine?.world) return engine.world.postReceipts(w, bodies, receipts)
   for (let i = 0; i < receipts.length; i++) {
     const d = receipts[i]
     const from = w.bases[d.from],

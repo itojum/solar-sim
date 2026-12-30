@@ -1,3 +1,4 @@
+import { engine as wasm } from '../wasm/engine'
 import { layOutFaction } from './shapes'
 import { regionOf } from '../data/regions'
 import { efficiencyLabel, efficiencyNumeral } from '../data/efficiency'
@@ -57,6 +58,7 @@ export function clamp(n: number, hi = 100, lo = 0) {
 }
 // Mulberry32, with all generator state in the serialized world.
 export function roll(w: Pick<World, 'rngState'>) {
+  if (wasm?.world && 'day' in w) return wasm.world.roll(w)
   let t = (w.rngState = (w.rngState + 0x6d2b79f5) >>> 0)
   t = Math.imul(t ^ (t >>> 15), t | 1)
   t ^= t + Math.imul(t ^ (t >>> 7), t | 61)

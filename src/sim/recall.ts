@@ -65,14 +65,16 @@ export function cancelOrders(w: World, s: Ship, origin: Base) {
 // A freighter still in port does not leave for a base that has been
 // abandoned since it was booked. Nothing was sold, so nothing is invoiced.
 export function cancelVoyage(w: World, s: Ship) {
-  const h = s.freighter,
-    target = s.targetId ? w.bases[s.targetId] : undefined,
-    origin = s.originId ? w.bases[s.originId] : undefined
+  const h = s.freighter
   if (
     s.contract?.loadedDay != null ||
     h?.leg !== 'outbound' ||
     !s.route ||
-    s.route.depart < w.day ||
+    s.route.depart < w.day
+  ) return false
+  const target = s.targetId ? w.bases[s.targetId] : undefined,
+    origin = s.originId ? w.bases[s.originId] : undefined
+  if (
     !deserted(target) ||
     !origin ||
     deserted(origin) ||

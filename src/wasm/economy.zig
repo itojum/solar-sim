@@ -112,20 +112,22 @@ fn costBatch(c: *Costs, first: u32, end: u32) bool {
         if (i < 5 or !(c.price[i] > 0)) return false;
         const machinery = 1 + 0.055 * (c.level[i] - 1);
         const factor = c.price[i] * c.digging[i] / machinery;
-        const paid = c.paid[i] != 0;
-        const labor = if (paid)
-            c.payroll_rate[i] * c.price[i] * c.digging[i]
-        else
-            factor * @as(f64, if (c.unmanned[i] != 0) 0.012 else 0.069) / (1 + 0.18 * (c.grade[i] - 1));
-        const maintenance = factor * 0.031 * (1 + 2 * c.damage[i] + (1 - c.maintenance_paid[i]));
-        const depreciation = factor * 0.034 * (1 + 0.05 * (c.grade[i] - 1));
-        const processing = factor * @as(f64, if (c.hazard[i] != 0) 0.041 else 0.027) * (1 - 0.35 * c.cluster[i]);
-        const loss_rate = std.math.clamp((0.025 + 0.16 * c.damage[i] + 0.5 * c.spoilage[i]) / machinery, 0, 0.4);
-        const direct = c.materials[i] + c.energy[i] + labor + maintenance + depreciation + processing;
-        const exposed = if (paid) direct - labor else direct;
-        const total = direct + exposed * loss_rate / (1 - loss_rate);
-        if (!std.math.isFinite(total)) return false;
-        c.total[i] = std.math.clamp(total, 0.001, c.price[i] * 1e6);
+        c.total[i] = @import("basicCosts.zig").unitCost(.{
+            .price = c.price[i],
+            .materials = c.materials[i],
+            .energy = c.energy[i],
+            .digging = c.digging[i],
+            .machinery = machinery,
+            .factor = factor,
+            .payroll = if (c.paid[i] != 0) c.payroll_rate[i] else null,
+            .unmanned = c.unmanned[i] != 0,
+            .grade = c.grade[i],
+            .damage = c.damage[i],
+            .maintenance_paid = c.maintenance_paid[i],
+            .hazard = c.hazard[i] != 0,
+            .cluster = c.cluster[i],
+            .spoilage = c.spoilage[i],
+        }) orelse return false;
     }
     return true;
 }
@@ -210,10 +212,10 @@ pub const Region = extern struct {
 };
 pub const Pair = extern struct { key: f64, value: f64 };
 
-extern var __heap_base: u8;
-export fn productionBuffer() usize {
+
+pub export fn productionBuffer() usize {
     if (comptime @import("builtin").is_test) return 0;
-    return std.mem.alignForward(usize, @intFromPtr(&__heap_base), 8);
+    return @import("state.zig").end();
 }
 export fn regionSize() usize {
     return @sizeOf(Region);
@@ -245,13 +247,30 @@ fn index(value: f64, limit: usize) ?usize {
 }
 
 pub fn close(r: *Region, entries: []Pair, cursor: *usize) bool {
+    return closeRegion(r, entries, cursor, false);
+}
+
+// A market always supplies both opening prices and raw recipe quantities.
+// Price them in their original order, as part of the validation pass.
+pub fn closeRegion(r: *Region, entries: []Pair, cursor: *usize, price_recipe: bool) bool {
     var recipes: Recipes = undefined;
     for (5..40) |i| {
         const end = index(r.recipe_end[i], entries.len) orelse return false;
         if (end < cursor.*) return false;
         recipes[i] = entries[cursor.*..end];
+        var energy: f64 = 0;
+        var materials: f64 = 0;
         for (recipes[i]) |item| {
-            if (index(item.key, i - 1) == null or !(item.value >= 0)) return false;
+            const key = index(item.key, i - 1) orelse return false;
+            if (!(item.value >= 0)) return false;
+            if (price_recipe) {
+                const value = r.price[key] * item.value;
+                if (key == 2) energy += value else materials += value;
+            }
+        }
+        if (price_recipe) {
+            r.costs.energy[i] = energy;
+            r.costs.materials[i] = materials;
         }
         cursor.* = end;
     }
@@ -497,4 +516,26 @@ test "reject a missing ingredient, forward dependency or truncated dock row" {
     r.dock_start = 1;
     r.dock_count = 1;
     try std.testing.expect(!close(&r, &entries, &cursor));
+}
+
+test "market prices raw recipes from opening prices and overwrites both previous costs" {
+    var r = std.mem.zeroes(Region);
+    var inputs = [_]Pair{
+        .{ .key = 0, .value = 3 },
+        .{ .key = 2, .value = 4 },
+        .{ .key = 1, .value = 0.5 },
+    };
+    r.price[0] = 2;
+    r.price[1] = 7;
+    r.price[2] = 5;
+    @memset(r.recipe_end[5..], inputs.len);
+    r.dock_start = inputs.len;
+    r.costs.materials[6] = 18;
+    r.costs.energy[6] = 17;
+    var cursor: usize = 0;
+    try std.testing.expect(closeRegion(&r, &inputs, &cursor, true));
+    try std.testing.expectEqual(9.5, r.costs.materials[5]);
+    try std.testing.expectEqual(20.0, r.costs.energy[5]);
+    try std.testing.expectEqual(0.0, r.costs.materials[6]);
+    try std.testing.expectEqual(0.0, r.costs.energy[6]);
 }

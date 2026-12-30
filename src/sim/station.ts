@@ -1,3 +1,5 @@
+import { stationFerries } from './stationWasm'
+import { engine } from '../wasm/engine'
 import { residentsChanged } from './economy'
 import { repairUnits } from './facilities'
 import { transfer } from './logistics'
@@ -37,12 +39,88 @@ function homePort(w: World, station: Base) {
   return best
 }
 
+type Ferry = { b: Base; home: Base }
+function manifest(w: World, { b, home }: Ferry) {
+  const f = w.factions[b.ownerId]
+  const leaving = b.population / tour
+  const joining = leaving + Math.max(0, stationCrew - b.population)
+  const from = home.plant!,
+    c = b.cycles!
+  const wanted = (i: number, months: number, held: number) =>
+    Math.min(from.stock[i], Math.max(0, spareMonths * months - held))
+  const air = wanted(
+    oxygen,
+    Math.max(stationCrew, b.population) * breath,
+    c.oxygenReserve,
+  )
+  const parts = wanted(material, repairUnits(b, f), b.plant!.stock[material])
+  // Galley stores: a resident's meals until the ferry after next.
+  const meals = wanted(
+    rations,
+    basicDemand(b, food, 0),
+    b.stock.food + b.plant!.stock[rations],
+  )
+  const price = (i: number) => from.salePrice?.[i] || from.price[i]
+  const bill =
+    air * price(oxygen) + parts * price(material) + meals * price(rations)
+  const payloadMass =
+    air * products[oxygen].mass +
+    parts * products[material].mass +
+    meals * products[rations].mass
+  return { leaving, joining, air, parts, meals, bill, payloadMass }
+}
+
+function deliver(
+  w: World,
+  { b, home }: Ferry,
+  {
+    leaving,
+    joining,
+    air,
+    parts,
+    meals,
+    bill,
+    payloadMass,
+  }: ReturnType<typeof manifest>,
+) {
+  const f = w.factions[b.ownerId],
+    from = home.plant!,
+    c = b.cycles!
+  const route = transfer(w, home.bodyId, b.bodyId, f)
+  if (!route || f.budget!.reserves < bill) return
+  const cost = costForLeg(f, route, 'cargo', {
+    reused: true,
+    passengers: joining,
+    payloadMass,
+    port: home,
+  })
+  if (!spendNational(w, f.id, cost, home)) return
+  for (const [i, units] of [
+    [rations, meals],
+    [oxygen, air],
+    [material, parts],
+  ]) {
+    from.stock[i] = Math.max(0, from.stock[i] - units)
+    if (home.enterpriseStock) home.enterpriseStock.shipped[i] += units
+  }
+  c.oxygenReserve += air
+  b.plant!.stock[material] += parts
+  b.plant!.stock[rations] += meals
+  f.budget!.reserves -= bill
+  f.settlementBill = (f.settlementBill ?? 0) + bill
+  move(w, b, home, leaving)
+  move(w, home, b, joining)
+  residentsChanged(b, f)
+  residentsChanged(home, f)
+}
+
 // Nobody is born on a station and no merchant calls there. Once a month a
 // ferry relieves part of the crew and brings food, oxygen and spare parts. The
 // residents, goods and propellant all leave the city; the treasury pays the
 // makers. Without a ferry the crew ages, dies and finally leaves the station
 // empty.
 export function serveStations(w: World) {
+  if (engine?.world) return stationFerries(engine.world, w, stationCrew)
   for (const id in w.bases) {
     const b = w.bases[id]
     if (
@@ -56,55 +134,6 @@ export function serveStations(w: World) {
     const f = w.factions[b.ownerId],
       home = homePort(w, b)
     if (!home?.plant || !f.budget) continue
-    const leaving = b.population / tour
-    const joining = leaving + Math.max(0, stationCrew - b.population)
-    const from = home.plant,
-      c = b.cycles
-    const wanted = (i: number, months: number, held: number) =>
-      Math.min(from.stock[i], Math.max(0, spareMonths * months - held))
-    const air = wanted(
-      oxygen,
-      Math.max(stationCrew, b.population) * breath,
-      c.oxygenReserve,
-    )
-    const parts = wanted(material, repairUnits(b, f), b.plant.stock[material])
-    // Galley stores: a resident's meals until the ferry after next.
-    const meals = wanted(
-      rations,
-      basicDemand(b, food, 0),
-      b.stock.food + b.plant.stock[rations],
-    )
-    const price = (i: number) => from.salePrice?.[i] || from.price[i]
-    const bill =
-      air * price(oxygen) + parts * price(material) + meals * price(rations)
-    const route = transfer(w, home.bodyId, b.bodyId, f)
-    if (!route || f.budget.reserves < bill) continue
-    const cost = costForLeg(f, route, 'cargo', {
-      reused: true,
-      passengers: joining,
-      payloadMass:
-        air * products[oxygen].mass +
-        parts * products[material].mass +
-        meals * products[rations].mass,
-      port: home,
-    })
-    if (!spendNational(w, f.id, cost, home)) continue
-    for (const [i, units] of [
-      [rations, meals],
-      [oxygen, air],
-      [material, parts],
-    ]) {
-      from.stock[i] = Math.max(0, from.stock[i] - units)
-      if (home.enterpriseStock) home.enterpriseStock.shipped[i] += units
-    }
-    c.oxygenReserve += air
-    b.plant.stock[material] += parts
-    b.plant.stock[rations] += meals
-    f.budget.reserves -= bill
-    f.settlementBill = (f.settlementBill ?? 0) + bill
-    move(w, b, home, leaving)
-    move(w, home, b, joining)
-    residentsChanged(b, f)
-    residentsChanged(home, f)
+    deliver(w, { b, home }, manifest(w, { b, home }))
   }
 }

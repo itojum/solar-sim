@@ -36,7 +36,7 @@ try {
     page.evaluate((m) => window.sim.postMessage(m), message)
   const ready = async (zig) => {
     logs.length = 0
-    await page.goto(url + (zig ? '?engine=zig' : ''))
+    await page.goto(url + (zig ? '?engine=' + zig : ''))
     await page.waitForFunction(() => window.frameState?.speed === 1)
     await send({ type: 'speed', speed: 0 })
     await page.waitForFunction(() => window.frameState.speed === 0)
@@ -50,6 +50,32 @@ try {
     await page.waitForFunction(() => window.loaded)
     return page.evaluate(() => window.frameState.day)
   }
+  const checkpoint = () =>
+    page.evaluate(
+      () =>
+        new Promise((resolve, reject) => {
+          const timeout = setTimeout(
+            () => reject(Error('analysis timeout')),
+            15000,
+          )
+          function receive({ data }) {
+            if (data.type !== 'analysis' || data.keep) return
+            clearTimeout(timeout)
+            window.sim.removeEventListener('message', receive)
+            const { world, fraction, series } = data.save
+            resolve({
+              day: world.day,
+              rng: world.rngState,
+              commands: world.commands,
+              fraction,
+              lastSample: series.at(-1)?.day,
+              closing: world.accountsDay,
+            })
+          }
+          window.sim.addEventListener('message', receive)
+          window.sim.postMessage({ type: 'analysis' })
+        }),
+    )
   // Short responsiveness sample only. The CPU comparison runs in Bench.
   const advance = () =>
     page.evaluate(
@@ -94,14 +120,14 @@ try {
   ts.run = await advance()
   assert.equal(requests, 0)
   const response = page.waitForResponse((r) => r.url().endsWith('.wasm'))
-  const zig = await ready(true)
+  const zig = await ready('zig')
   assert.equal(zig.day, ts.day)
   assert.equal(requests, 1)
   assert.deepEqual(
     await (await response).body(),
     await readFile('src/wasm/economy.wasm'),
   )
-  const enabled = logs.find((line) => line.startsWith('Zig/Wasm '))
+  const enabled = logs.find((line) => line.startsWith('Zig/Wasm zig '))
   assert.ok(enabled, logs.join('\n'))
   assert.equal(await load(2), ts.day)
   zig.run = await advance()
@@ -111,20 +137,33 @@ try {
     command: { kind: 'insight', target: 'f0', tech: 'life' },
   })
   await page.waitForFunction(() => window.applied)
+  const saved = await checkpoint()
+  assert.equal(saved.commands.at(-1).kind, 'insight')
   await send({ type: 'save', slot: 1 })
   await page.waitForFunction(() => window.saved)
-  await ready(true)
-  assert.ok(logs.some((line) => line.startsWith('Zig/Wasm ')))
+  await ready('zig')
+  assert.ok(logs.some((line) => line.startsWith('Zig/Wasm zig ')))
   assert.equal(await load(), day)
+  assert.deepEqual(await checkpoint(), saved)
   await ready(false)
   assert.equal(await load(), day)
+  assert.deepEqual(await checkpoint(), saved)
+  const resumed = await advance()
+  assert.ok(resumed.day >= day + 30)
+  assert.deepEqual((await checkpoint()).commands, saved.commands)
+  await ready('zig-live')
+  assert.ok(logs.some((line) => line.startsWith('Zig/Wasm zig-live ')))
+  assert.equal(await load(), day)
+  assert.deepEqual(await checkpoint(), saved)
+  await advance()
   await page.route('**/*.wasm', (route) => route.abort())
-  await ready(true)
+  await ready('zig')
   assert.ok(
     logs.some((line) => line.includes('Wasm初期化失敗')),
     logs.join('\n'),
   )
   assert.equal(await load(), day)
+  assert.deepEqual(await checkpoint(), saved)
   console.log(browser.version(), { ts, zig, enabled, restoredDay: day })
 } finally {
   await server.close()

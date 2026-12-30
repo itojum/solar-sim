@@ -89,44 +89,57 @@ it('preserves partial research when loading a previous generation save', () => {
   expect(f.research).toBeCloseTo(0.5)
   expect(w.bases.b0.equipment).toBeDefined()
 })
-it('speeds up only the subject under study, and only with a partner who knows it', () => {
-  const w = createWorld(2026),
-    f = w.factions.f0,
-    g = w.factions.f1,
-    b = w.bases.b0
-  const k = initKnowledge(f)
-  f.project = 'life'
-  f.research = 0
-  insight(w, g, 'life')
-  const month = () => {
-    const before = f.research
+it.for([false, true])(
+  'speeds up only the subject under study, and only with a partner who knows it (Zig %s)',
+  async (zig, { onTestFinished }) => {
+    const w = createWorld(2026),
+      f = w.factions.f0,
+      g = w.factions.f1,
+      b = w.bases.b0
+    if (zig) {
+      const { testEngine } = await import('../test/wasm')
+      const { setEngine } = await import('../wasm/engine')
+      const e = testEngine()
+      setEngine(e)
+      onTestFinished(() => {
+        setEngine(undefined)
+        expect(e.world!.counts[30]).toBeGreaterThan(0)
+      })
+    }
+    const k = initKnowledge(f)
+    f.project = 'life'
+    f.research = 0
+    insight(w, g, 'life')
+    const month = () => {
+      const before = f.research
+      research(w, f, [b])
+      return (f.research - before) * studyCost(k, nextNode(f, 'life')!)
+    }
+    expect(month()).toBeCloseTo(k.rate)
+    expect(k.aid).toBeUndefined()
+    f.overlordId = g.id
+    w.relations[relationKey(f.id, g.id)] = 55
+    const partial = { ...k.partial },
+      count = { ...k.count },
+      levels = { ...k.levels }
+    expect(month()).toBeCloseTo(k.rate * (1 + k.aid!.bonus))
+    expect(k.aid).toMatchObject({ source: g.id, channel: '宗属交流' })
+    expect(k.aid!.bonus).toBeGreaterThan(0)
+    // Help never completes a study or opens a design by itself.
+    expect(k.count).toEqual(count)
+    expect(k.levels).toEqual(levels)
+    delete partial[nextNode(f, 'life')!.id]
+    expect(k.partial).toMatchObject(partial)
+    expect(Object.keys(k.partial)).toHaveLength(Object.keys(partial).length + 1)
+    f.project = 'propulsion'
     research(w, f, [b])
-    return (f.research - before) * studyCost(k, nextNode(f, 'life')!)
-  }
-  expect(month()).toBeCloseTo(k.rate)
-  expect(k.aid).toBeUndefined()
-  f.overlordId = g.id
-  w.relations[relationKey(f.id, g.id)] = 55
-  const partial = { ...k.partial },
-    count = { ...k.count },
-    levels = { ...k.levels }
-  expect(month()).toBeCloseTo(k.rate * (1 + k.aid!.bonus))
-  expect(k.aid).toMatchObject({ source: g.id, channel: '宗属交流' })
-  expect(k.aid!.bonus).toBeGreaterThan(0)
-  // Help never completes a study or opens a design by itself.
-  expect(k.count).toEqual(count)
-  expect(k.levels).toEqual(levels)
-  delete partial[nextNode(f, 'life')!.id]
-  expect(k.partial).toMatchObject(partial)
-  expect(Object.keys(k.partial)).toHaveLength(Object.keys(partial).length + 1)
-  f.project = 'propulsion'
-  research(w, f, [b])
-  expect(k.aid).toBeUndefined()
-  // Without laboratories there is nothing to help.
-  f.project = 'life'
-  research(w, f, [])
-  expect(k.aid).toBeUndefined()
-})
+    expect(k.aid).toBeUndefined()
+    // Without laboratories there is nothing to help.
+    f.project = 'life'
+    research(w, f, [])
+    expect(k.aid).toBeUndefined()
+  },
+)
 it('preserves completed tiers and defers unfinished designs across the 170-node migration', () => {
   const w = createWorld(2026),
     f = w.factions.f0,

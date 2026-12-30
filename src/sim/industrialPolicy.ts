@@ -1,3 +1,11 @@
+import { factoryBuild } from './factoryBuild'
+import { engine } from '../wasm/engine'
+import {
+  candidate,
+  factoryReview,
+  investDistrict,
+  projectOrder,
+} from './industrialPolicyWasm'
 import { invalidateWorkplaces, workplaces } from './workplaces'
 import { openOfficeBook } from './businessOffice'
 import { repayMerchants } from './prepayments'
@@ -117,6 +125,8 @@ function choose(b: Base, f: Faction, day: number, repairs = false) {
     choice = ''
   // Mines use no plots. All later candidates need a free plot, and the
   // winner is added only after this pass, so the land test is shared.
+  const live = engine?.world
+  const rows = live && [Number(b.id.slice(1)), Number(!!b.recovery), -1]
   const limit =
     landUsed(b, planned) < factorySlots(b, f) ? products.length : firstFactory
   for (let i = firstPlant; i < limit; i++) {
@@ -133,6 +143,10 @@ function choose(b: Base, f: Faction, day: number, repairs = false) {
     for (const [j] of recipe)
       if (j < 5 ? b.stock[resources[j]] > 0 : p.stock[j] > 0) ready++
     const inputs = ready / recipe.length
+    if (rows) {
+      candidate(rows, b, f, day, i, recipe, inputs)
+      continue
+    }
     const scarcity = Math.max(0, 1 - p.stock[i] / Math.max(1e-6, p.target[i]))
     const demand = p.target[i] > 0 || p.used[i] > 0 ? 1 : 0.2
     const closed = b.businesses?.[name]?.closedDay
@@ -191,6 +205,10 @@ function choose(b: Base, f: Faction, day: number, repairs = false) {
       choice = name
     }
   }
+  if (live && rows && rows.length > 3) {
+    const selected = live.ledger(146, rows.length, (data) => data.set(rows))[2]
+    choice = factoryFor(selected) ?? ''
+  }
   if (!choice) return
   const project: FactoryProject = design(b, choice)
   // Refitting an empty building takes a quarter of the time of a new one.
@@ -223,6 +241,7 @@ function earnings(b: Base, f: Faction, project: FactoryProject) {
 // here, within the ten years for which they lend. Other plants depend on
 // shareholders and public works.
 function bankable(b: Base, f: Faction, project: FactoryProject) {
+  if (engine?.world) return projectOrder(engine.world, b, f, [project]).bankable
   return (
     120 * earnings(b, f, project) >=
     siteUnits(project) * b.plant!.price[material]
@@ -296,16 +315,20 @@ export function developFactories(w: World, b: Base, f: Faction) {
   fundEntry(b, project)
   projects.push(project)
 }
-export function buildFactory(w: World, b: Base, f: Faction) {
-  const projects = b.factoryProjects
-  if (!projects?.length || !b.plant) return
-  // The site that earns most on the material it still needs outbids the others.
+function projectQueue(b: Base, f: Faction, projects: FactoryProject[]) {
   const bid = new Map<FactoryProject, number>()
   for (const x of projects) {
     const left = siteUnits(x) * (1 - x.progress / x.months)
     bid.set(x, earnings(b, f, x) / Math.max(1e-9, left))
   }
-  const queue = projects.slice().sort((x, y) => bid.get(y)! - bid.get(x)!)
+  return projects.slice().sort((x, y) => bid.get(y)! - bid.get(x)!)
+}
+export function buildFactory(w: World, b: Base, f: Faction) {
+  const projects = b.factoryProjects
+  if (!projects?.length || !b.plant) return
+  // The site that earns most on the material it still needs outbids the others.
+  if (engine?.world) return factoryBuild(engine.world, w, b, f, projects)
+  const queue = projectQueue(b, f, projects)
   for (const project of queue) {
     if (factoryDelay(b, f, project)) continue
     const { name, months } = project
@@ -350,67 +373,79 @@ export function reviewFactories(
     names = b.factories!
   if (pending && !regionalBills) openOfficeBook(b)
   const bills = regionalBills ?? materialBills(b)
+  const reports = engine?.world && factoryReview(engine.world, b, f, names)
   let resold = false
   for (let k = names.length - 1; k >= 0; k--) {
     const name = names[k]
     const branches = firmBranches(b, name)
-    const scale = branches
-      ? branches.reduce((n, branch) => n + installed(branch.site), 0)
-      : installed(b)
+    const report = reports?.[k]
+    const scale = report
+      ? 0
+      : branches
+        ? branches.reduce((n, branch) => n + installed(branch.site), 0)
+        : installed(b)
     const shop = b.businesses?.[name]
     const rate = shop?.rate ?? 1
     const items = factoryItems(name)
     const sales = sellOutput(b, name, items, branches)
-    const lines = plantLines(b, shop)
+    const lines = report ? 0 : plantLines(b, shop)
     let fixed = 0,
       materials = 0,
       batch = 0,
       wanted = false,
       opportunity = false,
       critical = false
-    for (const i of items) {
-      fixed += fullOverhead(scale, i, lines)
-      if (
-        branches
-          ? !branches.some(({ site }) => !siteRestriction(site, f, i))
-          : siteRestriction(b, f, i)
-      )
-        continue
-      const cost = rate ? p.productionCost![i] : updateProductionCost(b, f, i)
-      const stock = p.stock[i],
-        target = p.target[i]
-      let inputs = 0
-      const recipe = processRecipe(b, i)
-      for (const [j, n] of recipe) inputs += n * p.price[j]
-      if (target > stock && p.price[i] > inputs * 1.05) {
-        wanted = true
-        materials +=
-          inputs *
-          Math.min(
-            scale * lines * normal[i],
-            target - stock,
-          )
-        // Automated lines take in more than the size of the town suggests.
-        batch +=
-          inputs *
-          Math.min(
-            Math.max(scale * normal[i], p.available?.[i] ?? 0),
-            target - stock,
-          )
+    if (report) {
+      fixed = report.fixed
+      materials = report.materials
+      batch = report.batch
+      wanted = report.wanted
+      critical = report.critical
+      // Refresh idle costs after liquidating this plant's inventory.
+      if (!rate && report.allowed) {
+        const cost = updateProductionCost(b, f, items[0])
+        opportunity = report.opportunity && p.price[items[0]] > cost * 1.1
       }
-      // The bill for what this month's output took in is still to be paid.
-      batch += inputs * p.made[i]
-      if (
-        !rate &&
-        target > stock &&
-        p.price[i] > cost * 1.1 &&
-        b.stock.energy > 0 &&
-        b.damage < 0.65 &&
-        recipe.every(([j]) => p.stock[j] > 0)
-      )
-        opportunity = true
-      if (b.recovery && i >= 34 && i <= 36 && target > stock) critical = true
-    }
+    } else
+      for (const i of items) {
+        fixed += fullOverhead(scale, i, lines)
+        if (
+          branches
+            ? !branches.some(({ site }) => !siteRestriction(site, f, i))
+            : siteRestriction(b, f, i)
+        )
+          continue
+        const cost = rate ? p.productionCost![i] : updateProductionCost(b, f, i)
+        const stock = p.stock[i],
+          target = p.target[i]
+        let inputs = 0
+        const recipe = processRecipe(b, i)
+        for (const [j, n] of recipe) inputs += n * p.price[j]
+        if (target > stock && p.price[i] > inputs * 1.05) {
+          wanted = true
+          materials +=
+            inputs * Math.min(scale * lines * normal[i], target - stock)
+          // Automated lines take in more than the size of the town suggests.
+          batch +=
+            inputs *
+            Math.min(
+              Math.max(scale * normal[i], p.available?.[i] ?? 0),
+              target - stock,
+            )
+        }
+        // The bill for what this month's output took in is still to be paid.
+        batch += inputs * p.made[i]
+        if (
+          !rate &&
+          target > stock &&
+          p.price[i] > cost * 1.1 &&
+          b.stock.energy > 0 &&
+          b.damage < 0.65 &&
+          recipe.every(([j]) => p.stock[j] > 0)
+        )
+          opportunity = true
+        if (b.recovery && i >= 34 && i <= 36 && target > stock) critical = true
+      }
     if (opportunity && shop && acquire(w, b, name, shop)) resold = true
     if (shop && branches) {
       // Banks take collateral against the cargo of the actual shipping port.
@@ -427,7 +462,7 @@ export function reviewFactories(
       advanceCargo(b, f, name, shop, rate ? batch : 0)
     if (shop && shop.state !== '閉鎖' && (rate ? wanted : opportunity))
       fundOrders(w, b, f, name, shop, materials)
-    const overhead = fixed * (0.3 + 0.7 * rate)
+    const overhead = report?.overhead ?? fixed * (0.3 + 0.7 * rate)
     const booked = sales.cost + overhead
     const product = items[0]
     const manufacturing =
@@ -485,41 +520,55 @@ export function reviewFactories(
   pending.push(() => reinvest(w, b, f))
   return resold ? materialBills(b) : bills
 }
+export function reinvestRegion(w: World, sites: Base[], f: Faction) {
+  if ((w.day - START_DAY) % 90 !== 0) return
+  if (engine?.world) {
+    for (const { b, idle } of investDistrict(engine.world, sites))
+      convertPlant(w, b, f, idle)
+  } else for (const b of sites) reinvestSite(w, b, f)
+}
+
 export function reinvest(w: World, b: Base, f: Faction) {
+  if ((w.day - START_DAY) % 90 !== 0) return
+  if (engine?.world) return reinvestRegion(w, [b], f)
+  reinvestSite(w, b, f)
+}
+
+function reinvestSite(w: World, b: Base, f: Faction) {
+  expandPlant(b)
   const names = b.factories!
-  if ((w.day - START_DAY) % 90 === 0) {
-    expandPlant(b)
-    // Convert a persistently idle private plant to a viable alternative.
-    // Its floor space is reused, but conversion still consumes installments.
-    if (!names.length || b.blockade || b.damage > 0.25) return
-    const idle = names.find((name) => {
-      const x = b.businesses![name]
-      return (
-        x.state === '休止' && x.losses >= 12 && !x.arrears && x.reserves > 0
-      )
-    })
-    if (!idle) return
-    const project: FactoryProject | undefined = choose(b, f, w.day)
-    if (!project) return
-    const old = b.businesses![idle]
-    names.splice(names.indexOf(idle), 1)
-    dismiss(b, old)
-    old.state = '閉鎖'
-    old.closedDay = w.day
-    old.converted = true
-    old.reason = project.name + 'へ業種転換'
-    project.investor = idle
-    project.investment = old.reserves
-    old.reserves = 0
-    project.months = Math.ceil(project.months * 0.65)
-    for (const r of resources) project.cost[r] *= 0.65
-    ;(b.factoryProjects ??= []).push(project)
-    record(
-      w,
-      'development',
-      b.name + 'の' + idle + 'が' + old.reason,
-      [b.ownerId, b.id],
-      b.bodyId,
-    )
-  }
+  if (!names.length || b.blockade || b.damage > 0.25) return
+  const idle = names.find((name) => {
+    const x = b.businesses![name]
+    return x.state === '休止' && x.losses >= 12 && !x.arrears && x.reserves > 0
+  })
+  if (idle) convertPlant(w, b, f, idle)
+}
+
+// Convert a persistently idle private plant to a viable alternative.
+// Its floor space is reused, but conversion still consumes installments.
+function convertPlant(w: World, b: Base, f: Faction, idle: string) {
+  const names = b.factories!
+  const project: FactoryProject | undefined = choose(b, f, w.day)
+  if (!project) return
+  const old = b.businesses![idle]
+  names.splice(names.indexOf(idle), 1)
+  dismiss(b, old)
+  old.state = '閉鎖'
+  old.closedDay = w.day
+  old.converted = true
+  old.reason = project.name + 'へ業種転換'
+  project.investor = idle
+  project.investment = old.reserves
+  old.reserves = 0
+  project.months = Math.ceil(project.months * 0.65)
+  for (const r of resources) project.cost[r] *= 0.65
+  ;(b.factoryProjects ??= []).push(project)
+  record(
+    w,
+    'development',
+    b.name + 'の' + idle + 'が' + old.reason,
+    [b.ownerId, b.id],
+    b.bodyId,
+  )
 }

@@ -190,3 +190,86 @@ it('keeps transit in manifests, wakes for losses and rebuilds at closing', () =>
     1,
   )
 })
+
+it('quotes without drawing and consumes the departure draw once in Zig', async () => {
+  const { testEngine } = await import('../test/wasm')
+  const { setEngine } = await import('../wasm/engine')
+  const { w, s } = scenario()
+  const initial = w.rngState
+  const risk = voyageRisk(w, s)
+  const ref = structuredClone(w)
+  checkVoyages(ref)
+  const e = testEngine()
+  setEngine(e)
+  try {
+    expect(voyageRisk(w, s)).toBeCloseTo(risk, 12)
+    expect(w.rngState).toBe(initial)
+    checkVoyages(w)
+    expect(w.rngState).toBe(ref.rngState)
+    expect(s.failureDay).toBe(ref.ships[s.id]?.failureDay)
+    const state = w.rngState
+    checkVoyages(w)
+    expect(w.rngState).toBe(state)
+    expect(e.world!.counts[25]).toBeGreaterThanOrEqual(2)
+  } finally {
+    setEngine(undefined)
+  }
+})
+
+it('keeps live colony missions in launch order through additions and deletion', () => {
+  const { w, b, f, r } = scenario()
+  withShipIds(w, () => {
+    expect(shipGroups(w)?.colonies).toEqual([])
+    const first = launch(w, 'colony', f, b, r, undefined, empty())
+    launch(w, 'cargo', f, b, r, 'b1', empty())
+    const second = launch(w, 'colony', f, b, r, undefined, empty())
+    expect(shipGroups(w)?.colonies).toEqual([first.id, second.id])
+    delete w.ships[first.id]
+    const third = launch(w, 'colony', f, b, r, undefined, empty())
+    const live = shipGroups(w)?.colonies.filter(id => w.ships[id]?.kind === 'colony')
+    expect(live).toEqual([second.id, third.id])
+  }, 1)
+})
+
+it('matches fresh scans across departure, arrival and sleeping freight', () => {
+  const { w, r, s } = scenario()
+  w.day++
+  r.arrive = w.day + 45
+  s.checkedLeg = r.from + '/' + r.to + '/' + r.depart
+  const route = { ...r, depart: w.day + 1, arrive: w.day + 3 }
+  w.ships.load = { ...s, id: 'load', route, checkedLeg: undefined }
+  w.ships.board = { ...s, id: 'board', route, travel: 'tour', checkedLeg: undefined }
+  const plain = structuredClone(w)
+  for (let slot = 1; slot <= 5; slot++) {
+    withShipIds(w, () => {
+      expect(checkVoyages(w)).toEqual(checkVoyages(plain))
+      expect(JSON.stringify(w)).toBe(JSON.stringify(plain))
+    }, slot)
+    w.day++
+    plain.day++
+  }
+})
+
+it('wakes a checked leg for loss or arrival and preserves daily freight dates', () => {
+  const { w, r, s } = scenario()
+  r.arrive = w.day + 6
+  s.checkedLeg = r.from + '/' + r.to + '/' + r.depart
+  w.ships.risk = { ...s, id: 'risk', failureDay: w.day + 3 }
+  const reference = structuredClone(w)
+  for (let slot = 1; slot <= 8; slot++) {
+    withShipIds(w, () => {
+      const today = checkVoyages(w)
+      const scanned = checkVoyages(reference)
+      expect(today).toEqual(scanned)
+      expect(w.factions[s.ownerId].lastFreightDay).toBe(
+        reference.factions[s.ownerId].lastFreightDay,
+      )
+      expect(w.rngState).toBe(reference.rngState)
+      expect(Object.keys(w.ships)).toEqual(Object.keys(reference.ships))
+      if (slot === 4) expect(w.ships.risk).toBeUndefined()
+      if (slot === 7) expect(today.ports).toContain(s.id)
+    }, slot)
+    w.day++
+    reference.day++
+  }
+})

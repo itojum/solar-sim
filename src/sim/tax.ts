@@ -18,12 +18,19 @@ export function taxByOwner(w: World) {
     let amount = 0
     for (const { shop: facility, plot: p } of operatingSites(b)) {
       if (facility.state === '閉鎖') continue
-      facility.tax =
-        p &&
-        p.lots.length > 1 &&
-        (p.item === -1 || (p.item >= 0 && p.lots.every((l) => l.employer)))
-          ? p.lots.reduce((total, l) => total + corporateTax(l.result), 0)
-          : corporateTax(facility.profit)
+      let tax = corporateTax(facility.profit)
+      if (p && p.lots.length > 1 && (p.item === -1 || p.item >= 0)) {
+        let total = 0
+        for (const lot of p.lots) {
+          if (p.item >= 0 && !lot.employer) {
+            total = tax
+            break
+          }
+          total += corporateTax(lot.result)
+        }
+        tax = total
+      }
+      facility.tax = tax
       amount += facility.tax
     }
     payments[b.ownerId] = (payments[b.ownerId] ?? 0) + amount

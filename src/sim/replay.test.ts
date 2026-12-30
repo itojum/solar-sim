@@ -115,8 +115,8 @@ it('distinguishes a changed item, an absent field and a different iteration orde
 })
 
 // Use independent Wasm memories even when the two worlds are interleaved.
-function wasmReplay() {
-  const zig = testEngine()
+function wasmReplay(live = true) {
+  const zig = testEngine(undefined, live)
   function withZig<T>(operation: () => T) {
     setEngine(zig)
     try {
@@ -144,7 +144,7 @@ function wasmReplay() {
   return { replay, count: () => runs }
 }
 
-it('replays 360 days in two Wasm instances with one call per closing and none on other days', () => {
+it('replays 360 days in two Wasm instances with one production call per closing and none on other days', () => {
   const a = wasmReplay()
   const b = wasmReplay()
   expect(compareReplay(input, a.replay, b.replay)).toBeUndefined()
@@ -153,7 +153,8 @@ it('replays 360 days in two Wasm instances with one call per closing and none on
 }, 180_000)
 
 it('locates the first TS difference after grouping pre-production financing', () => {
-  const { replay } = wasmReplay()
+  // Isolate the phase 2 change in financing order from the live route solver.
+  const { replay } = wasmReplay(false)
   const diff = compareReplay(input, sim, replay)
   // All regions now obtain pre-production financing before the first
   // settlement. Allow only the observed first rounding difference here.

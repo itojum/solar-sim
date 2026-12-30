@@ -364,6 +364,35 @@ it('rechecks the producer price in transit and releases the unused invoice', () 
   expect(foreign.merchants).toBeCloseTo(100000 - d.value - d.tariff)
 })
 
+it.each([0, 1])('honors the last %i Cr of shared supplier credit before the cap', room => {
+  const { w, source, local, foreign } = setup()
+  local.blockade = 'test'
+  foreign.merchants = 0
+  merchantFlow(foreign)
+  foreign.office!.last = { ...foreign.office!.current, sales: 3200 }
+  source.businesses = {
+    商社: { state: '稼働', reserves: 5100, payroll: 100 } as Business,
+  }
+  const claim = {
+    from: source.id, seller: source.ownerId, buyer: foreign.ownerId, due: w.day + 60,
+  }
+  w.external = {
+    debts: {
+      [foreign.id]: [
+        { ...claim, kind: 'loan', balance: 300 },
+        { ...claim, kind: 'credit', balance: 500 - room },
+      ],
+    },
+    bills: {}, pairs: {}, committed: {},
+  }
+  clear(w)
+  const invoice = w.unposted?.[0]
+  expect((invoice?.value ?? 0) + (invoice?.tariff ?? 0)).toBeCloseTo(room)
+  expect(source.businesses.商社.reserves).toBeCloseTo(5100 - room)
+  expect(foreign.merchants).toBeCloseTo(0)
+  expect(w.external.debts[foreign.id].reduce((n, d) => n + d.balance, 0)).toBeCloseTo(800)
+})
+
 it('funds only the matched surface invoice and carries the same claim through save and repayment or default', () => {
   const { w, source, local, foreign } = setup()
   local.blockade = 'test'
@@ -568,26 +597,7 @@ it('keeps the food order on hold after a partial payment despite a cash inflow',
 it('settles a same-month ground sale once, including both manufacturers on the contract', () => {
   const { w, source, foreign } = setup()
   foreign.blockade = 'closed'
-  source.plots = {
-    製鋼所: {
-      item,
-      active: 1,
-      streak: 1,
-      book: 100,
-      pledged: 0,
-      lots: ['', 'co0', 'co1'].map((owner, k) => ({
-        owner,
-        units: [5, 3, 2][k],
-        made: 0,
-        sales: 0,
-        result: 0,
-      })),
-    },
-  }
-  const p = source.plant!
-  p.made[item] = 100
-  sellOutput(source, '製鋼所', [item])
-  p.made[item] = 0
+  ownedSteel(source)
   clear(w)
   const a = Object.values(w.agreements!)[0]
   expect(a.suppliers!.co0).toMatchObject({
@@ -598,7 +608,7 @@ it('settles a same-month ground sale once, including both manufacturers on the c
   expect(a.suppliers!.co1.delivered).toBeCloseTo(16)
   const sale = sellOutput(source, '製鋼所', [item])
   expect(sale.revenue).toBeCloseTo(80 * 60)
-  const accounts = source.plots.製鋼所.accounts!
+  const accounts = source.plots!.製鋼所.accounts!
   expect(accounts.co0.stock).toBeCloseTo(6)
   expect(accounts.co1.stock).toBeCloseTo(4)
   expect(source.enterpriseStock!.quantity[item]).toBeCloseTo(10)
@@ -765,4 +775,388 @@ it('quotes unmet maintenance fuel for a ruined city without booking a sale', () 
   foreign.maintenance.fuel = 0
   clear(w)
   expect(w.ground!.flows[foreign.id].reliefMargin).toBeUndefined()
+})
+
+it('clears real ground lots in Wasm with the same quotes, bookings and arrival balances', async () => {
+  const {testEngine} = await import('../test/wasm')
+  const {setEngine} = await import('../wasm/engine')
+  const {w} = setup()
+  function run(world: World) {
+    clear(world)
+    const loads = structuredClone(world.ground!.transit)
+    for(let i=0;i<30;i++) {
+      world.day++
+      groundArrivals(world)
+    }
+    return {loads,ground: world.ground, buyers: [world.bases.b19,world.bases.b1], seller:world.bases.b0}
+  }
+  const expected = run(structuredClone(w))
+  const e = testEngine()
+  setEngine(e)
+  try {
+    const result = run(structuredClone(w))
+    expect(e.world!.counts[64]).toBe(0) // The first ranking is already part of the quote.
+    expect(e.world!.counts[62]).toBe(0)
+    for (const rule of [238, 158]) expect(e.world!.counts[rule]).toBeGreaterThan(0)
+    expect(result).toEqual(expected)
+  } finally {
+    setEngine(undefined)
+  }
+})
+
+it('prices two contracts together and consumes the shared seller in order', async ({
+  onTestFinished,
+}) => {
+  const { testEngine } = await import('../test/wasm')
+  const { setEngine } = await import('../wasm/engine')
+  const { w, source, local, foreign } = setup()
+  placeOrder(w, source, local, item, 80, 75)
+  placeOrder(w, source, foreign, item, 70, 80)
+  w.day += 30
+  const ref = structuredClone(w)
+  clear(ref)
+  const e = testEngine()
+  setEngine(e)
+  onTestFinished(() => setEngine(undefined))
+  // Grow after approval and before dispatch. The second buyer must still
+  // see the first buyer's payment and the remaining seller stock.
+  const { GroundSales } = await import('./groundSales')
+  const commit = GroundSales.prototype.commit
+  const grow = vi.spyOn(GroundSales.prototype, 'commit').mockImplementationOnce(
+    function (this: InstanceType<typeof GroundSales>, supply, posting) {
+      e.world!.utilities.memory.grow(1)
+      commit.call(this, supply, posting)
+    },
+  )
+  onTestFinished(() => grow.mockRestore())
+  clear(w)
+  expect(grow).toHaveBeenCalled()
+  expect(e.world!.counts[256]).toBe(1) // Precedence and both prices together.
+  expect(e.world!.counts[64]).toBe(0)
+  expect(w.agreements).toEqual(ref.agreements)
+  expect(w.ground).toEqual(ref.ground)
+  expect(w.unposted).toEqual(ref.unposted)
+  expect(source.plant!.stock[item]).toBeCloseTo(0)
+})
+
+it('pools regional orders before credit allocation and redistributes uncovered inputs in batches', async ({
+  onTestFinished,
+}) => {
+  const { testEngine } = await import('../test/wasm')
+  const { setEngine } = await import('../wasm/engine')
+  const { w, source, local, foreign } = setup()
+  // Equal prices allow pooling. The warehouse covers part of the machine's
+  // inputs, and an inbound manifest covers another part.
+  source.plant!.price[item] = local.plant!.price[item]
+  foreign.blockade = 'test'
+  local.merchants = 1
+  w.factions[local.ownerId].bank = undefined
+  for (let i = 16; i < 26; i++) {
+    for (const b of [source, local]) {
+      const p = b.plant!
+      p.price[i] = 30
+      p.target[i] = 100
+      p.stock[i] = b === source ? 70 : 0
+      p.inputs[i] = b === source ? 0 : 95
+      p.used[i] = p.inputs[i]
+    }
+  }
+  function run(world: World) {
+    const cargo = new Float64Array(products.length)
+    cargo[16] = 5
+    const pending = new Map([[source.id, cargo]])
+    const left = groundMarket(world, [], pending, new Map())
+    return { ground: world.ground, left: [...left.values()] }
+  }
+  const reference = run(structuredClone(w))
+  const e = testEngine()
+  setEngine(e)
+  onTestFinished(() => setEngine(undefined))
+  const result = run(w)
+  expect(result).toEqual(reference)
+  expect(result.ground!.flows[local.id].curtailed[16]).toBeCloseTo(20)
+  expect(e.world!.counts[49]).toBe(0)
+  for (const rule of [21, 48, 50]) expect(e.world!.counts[rule]).toBe(1)
+})
+
+it('keeps the negative item budget when a contract spends another product’s cash share', async ({
+  onTestFinished,
+}) => {
+  const { testEngine } = await import('../test/wasm')
+  const { setEngine } = await import('../wasm/engine')
+  const { w, source, local, foreign } = setup()
+  foreign.blockade = 'test'
+  local.merchants = 5000
+  local.businesses = undefined
+  w.factions[local.ownerId].bank = undefined
+  const p = local.plant!
+  p.target[16] = p.used[16] = 10000
+  p.price[16] = 100
+  placeOrder(w, source, local, item, 20, 75)
+  w.day += 30
+  const expected = structuredClone(w)
+  clear(expected)
+  expect(expected.bases[local.id].plant!.stock[item]).toBeCloseTo(20)
+  const e = testEngine()
+  setEngine(e)
+  onTestFinished(() => setEngine(undefined))
+  clear(w)
+  expect(local.plant!.stock[item]).toBeCloseTo(20)
+  expect(w.ground).toEqual(expected.ground)
+  expect(w.unposted).toEqual(expected.unposted)
+})
+
+it('rechecks a rejected fixed price after an earlier delivery changes the buyer grade', async ({
+  onTestFinished,
+}) => {
+  const { testEngine } = await import('../test/wasm')
+  const { setEngine } = await import('../wasm/engine')
+  const { w, source, local, foreign } = setup()
+  local.plant!.stock[item] = 100
+  local.plant!.price[item] = 60
+  local.plant!.used[item] = local.plant!.inputs[item] = 0
+  for (const b of [source, local, foreign])
+    b.plant!.quality = products.map(() => 1)
+  source.plant!.quality![item] = 1.1
+  foreign.plant!.quality![item] = 1.5
+  placeOrder(w, source, foreign, item, 30, 75)
+  // At grade 1.5 the buyer rejects 130. The first lot lowers its grade
+  // to 1.1, so the second contract must be admitted in the same round.
+  const second = placeOrder(w, local, foreign, item, 40, 130)!
+  w.day += 30
+  const reference = structuredClone(w)
+  clear(reference)
+  const e = testEngine()
+  setEngine(e)
+  onTestFinished(() => setEngine(undefined))
+  clear(w)
+  expect(e.world!.counts[158]).toBeGreaterThan(0)
+  expect(second.delivered).toBe(80)
+  expect(w.agreements).toEqual(reference.agreements)
+  expect(w.ground).toEqual(reference.ground)
+  expect(w.unposted).toEqual(reference.unposted)
+})
+
+function ownedSteel(source: World['bases'][string]) {
+  source.plots = {
+    製鋼所: {
+      item,
+      active: 1,
+      streak: 1,
+      book: 100,
+      pledged: 0,
+      lots: ['', 'co0', 'co1'].map((owner, k) => ({
+        owner,
+        units: [5, 3, 2][k],
+        made: 0,
+        sales: 0,
+        result: 0,
+      })),
+    },
+  }
+  const p = source.plant!
+  p.made[item] = 100
+  sellOutput(source, '製鋼所', [item])
+  p.made[item] = 0
+}
+
+it('posts successive ground sales with both owners, customs, merchant cash and stock in Wasm', async ({
+  onTestFinished,
+}) => {
+  const { testEngine } = await import('../test/wasm')
+  const { setEngine } = await import('../wasm/engine')
+  const { w, source, local, foreign } = setup()
+  ownedSteel(source)
+  placeOrder(w, source, local, item, 50, 75)
+  placeOrder(w, source, foreign, item, 50, 80)
+  w.day += 30
+  function run(world: World) {
+    clear(world)
+    return {
+      sites: [world.bases[source.id], world.bases[local.id], world.bases[foreign.id]],
+      deals: world.unposted,
+      agreements: world.agreements,
+      ground: world.ground,
+    }
+  }
+  const reference = run(structuredClone(w))
+  const e = testEngine()
+  setEngine(e)
+  onTestFinished(() => setEngine(undefined))
+  expect(run(w)).toEqual(reference)
+  expect(e.world!.counts[158]).toBe(1)
+  expect(w.unposted).toHaveLength(2)
+  expect(source.plots!.製鋼所.accounts!.co0.delivered).toBeCloseTo(30)
+})
+
+it('settles an import from firm reserves and a bank in the same Wasm invoice', async ({ onTestFinished }) => {
+  const { testEngine } = await import('../test/wasm')
+  const { setEngine } = await import('../wasm/engine')
+  const { openBank } = await import('./credit')
+  const { w, source, local, foreign } = setup()
+  foreign.blockade = 'test'
+  local.merchants = 10
+  local.businesses = { 商社: { state: '稼働', reserves: 90, payroll: 20 } as Business }
+  const bank = w.factions[local.ownerId].bank = openBank()
+  bank.cash = bank.equity = 1000000
+  bank.deposits = 0
+  placeOrder(w, source, local, item, 20, 75)
+  w.day += 30
+  const expected = structuredClone(w)
+  clear(expected)
+  const e = testEngine()
+  setEngine(e)
+  onTestFinished(() => setEngine(undefined))
+  clear(w)
+  expect(bank.loans).toBeGreaterThan(0)
+  expect(e.world!.counts[42]).toBe(0)
+  expect(bank).toEqual(expected.factions[local.ownerId].bank)
+  expect(local.merchants).toBe(expected.bases[local.id].merchants)
+  expect(local.businesses).toEqual(expected.bases[local.id].businesses)
+  expect(w.ground).toEqual(expected.ground)
+})
+
+it('uses the cash left by a previous contract when the bank terms do not change', async ({ onTestFinished }) => {
+  const { testEngine } = await import('../test/wasm')
+  const { setEngine } = await import('../wasm/engine')
+  const { openBank } = await import('./credit')
+  const { w, source, local, foreign } = setup()
+  local.plant!.stock[item] = 100
+  local.plant!.used[item] = local.plant!.inputs[item] = 0
+  foreign.merchants = 2100
+  foreign.businesses = undefined
+  w.factions[foreign.ownerId].bank = openBank()
+  for (const seller of [source, local])
+    placeOrder(w, seller, foreign, item, 20, 75)
+  w.day += 30
+  const expected = structuredClone(w)
+  clear(expected)
+  const e = testEngine()
+  setEngine(e)
+  onTestFinished(() => setEngine(undefined))
+  clear(w)
+  const delivered = foreign.plant!.stock[item]
+  expect(delivered).toBeGreaterThan(20)
+  expect(delivered).toBeLessThan(40)
+  expect(foreign.merchants).toBe(expected.bases[foreign.id].merchants)
+  expect(w.agreements).toEqual(expected.agreements)
+  expect(w.ground).toEqual(expected.ground)
+})
+
+it('quotes two sellers against the same import loan without repeating the second invoice', async ({ onTestFinished }) => {
+  const { testEngine } = await import('../test/wasm')
+  const { setEngine } = await import('../wasm/engine')
+  const { openBank } = await import('./credit')
+  const { w, source, local, foreign } = setup()
+  local.plant!.stock[item] = source.plant!.stock[item] = 35
+  local.plant!.price[item] = 60
+  local.plant!.used[item] = local.plant!.inputs[item] = 0
+  // Stock just below the safety target prevents a new refill order between deliveries.
+  foreign.plant!.stock[item] = 150
+  foreign.merchants = 10
+  foreign.businesses = { 商社: { state: '稼働', reserves: 90, payroll: 20 } as Business }
+  const bank = w.factions[foreign.ownerId].bank = openBank()
+  bank.cash = bank.equity = 1000000
+  bank.deposits = 0
+  for (const seller of [source, local])
+    placeOrder(w, seller, foreign, item, 35, 75)
+  w.day += 30
+  const expected = structuredClone(w)
+  clear(expected)
+  const e = testEngine()
+  setEngine(e)
+  onTestFinished(() => setEngine(undefined))
+  clear(w)
+  expect(foreign.plant!.stock[item]).toBeCloseTo(220)
+  expect(bank.loans).toBeGreaterThan(0)
+  expect(bank).toEqual(expected.factions[foreign.ownerId].bank)
+  expect(foreign.merchants).toBe(expected.bases[foreign.id].merchants)
+  expect(w.agreements).toEqual(expected.agreements)
+  expect(w.ground).toEqual(expected.ground)
+  expect(e.world!.counts[158]).toBe(1)
+})
+
+it('reuses only the spherical distance for unchanged endpoint coordinates', () => {
+  const { source, local } = setup()
+  Object.assign(source.weather, { lat: 20, lon: 10 })
+  Object.assign(local.weather, { lat: 50, lon: 80 })
+  const freight = () => localFreight(source, local, 3, 2)
+  const sin = vi.spyOn(Math, 'sin')
+  try {
+    freight()
+    sin.mockClear()
+    const again = freight()
+    expect(sin).not.toHaveBeenCalled()
+    local.weather.lon += 0.000001
+    const moved = freight()
+    expect(moved).not.toBe(again)
+    expect(moved).toBe(localFreight(structuredClone(source), structuredClone(local), 3, 2))
+    source.weather.lat += 0.001
+    expect(freight()).toBe(localFreight(structuredClone(source), structuredClone(local), 3, 2))
+    expect(freight()).not.toBe(moved)
+  } finally {
+    sin.mockRestore()
+  }
+})
+
+it('keeps fallback order after selecting the best quote from four sellers', async () => {
+  const { testEngine } = await import('../test/wasm')
+  const { setEngine } = await import('../wasm/engine')
+  const { w, source, foreign, local } = setup()
+  source.plant!.stock[item] = 15
+  source.plant!.target[item] = 15
+  const sellers = [foreign, structuredClone(foreign), structuredClone(foreign)]
+  for (const [j, seller] of sellers.entries()) {
+    if (j) seller.id = 'other' + j
+    const p = seller.plant!
+    p.stock[item] = 25
+    p.price[item] = 62 + j
+    p.target[item] = 25
+    p.used[item] = p.inputs[item] = 0
+    w.bases[seller.id] = seller
+  }
+  invalidateBases(w)
+  const reference = structuredClone(w)
+  clear(w)
+  expect(local.plant!.stock[item]).toBeCloseTo(80)
+  expect(w.ground!.flows[local.id].alternate[item]).toBeGreaterThan(0)
+  setEngine(testEngine())
+  try {
+    clear(reference)
+    expect(w.ground).toEqual(reference.ground)
+    expect(w.unposted).toEqual(reference.unposted)
+    expect(w.agreements).toEqual(reference.agreements)
+  } finally {
+    setEngine(undefined)
+  }
+})
+
+it('reuses a price ladder after the buyers, grades and market size change', () => {
+  const { w, local, source, foreign } = setup()
+  clear(w)
+  expect(local.plant!.stock[item]).toBeCloseTo(30)
+  // Start the next auction with the former seller bidding for stock.
+  // A cloned world has no cached rows and must post the same journal.
+  for (const blocked of [true, false]) {
+    w.day += 30
+    foreign.blockade = blocked ? 'closed' : undefined
+    for (const [b, price, quantity] of [
+      [source, 190, 0],
+      [local, 70, 35],
+      [foreign, 55, 45],
+    ] as const) {
+      const p = b.plant!
+      p.price[item] = price
+      p.stock[item] = quantity
+      p.target[item] = quantity || 300
+      p.used[item] = p.inputs[item] = quantity ? 0 : 66
+      p.quality = products.map(() => 1)
+      if (b === local) p.quality[item] = blocked ? 0.9 : 1.05
+    }
+    const cold = structuredClone(w)
+    clear(w)
+    clear(cold)
+    expect(source.plant!.stock[item]).toBeGreaterThan(0)
+    expect(JSON.stringify(w)).toBe(JSON.stringify(cold))
+  }
 })

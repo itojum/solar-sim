@@ -176,3 +176,39 @@ it('charges staff time for specialist work even at a fixed unit price', () => {
   m.quality = 8
   expect(serviceWork(b, '情報通信', 1, 40).output).toBeCloseTo(plain.output / 2)
 })
+
+it('matches domestic capacity and provider cash across all eight services in Wasm', async () => {
+  const { testEngine } = await import('../test/wasm')
+  const { setEngine } = await import('../wasm/engine')
+  const { settleServices } = await import('./serviceReview')
+  const { researchLandscape } = await import('./serviceMethods')
+  const fields = researchLandscape(2026, services)
+  const from = staffed(),
+    to = structuredClone(from)
+  to.id = 'extra'
+  from.businesses!.情報通信.workers = from.population
+  to.businesses!.情報通信.workers = 0
+  to.businesses!.介護.arrears = 700
+  const expected = structuredClone([from, to])
+  networkServices(expected)
+  for (const b of expected) reviewServices(b, true, fields)
+  const e = testEngine()
+  setEngine(e)
+  try {
+    networkServices([from, to])
+    settleServices(e.world!, [from, to], fields)
+  } finally {
+    setEngine(undefined)
+  }
+  expect(e.world!.counts[168]).toBe(1)
+  expect(e.world!.counts[169]).toBe(1)
+  expect(from.serviceMarket!.情報通信.remoteOut).toBeGreaterThan(0)
+  for (const [i, b] of [from, to].entries()) {
+    const ref = expected[i]
+    expect(b.serviceMarket).toEqual(ref.serviceMarket)
+    expect(b.dividends).toBe(ref.dividends)
+    expect(b.labor).toEqual(ref.labor)
+    for (const name of services)
+      expect(b.businesses![name]).toEqual(ref.businesses![name])
+  }
+})

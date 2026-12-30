@@ -76,3 +76,101 @@ it('moves residents without creating or losing any', () => {
   expect(cash - f.budget!.reserves).toBeCloseTo(f.settlementBill! - bill, 7)
   expect(f.settlementBill!).toBeGreaterThan(bill)
 })
+
+it('matches the monthly Wasm ferry manifest and cash transfer', async ({
+  onTestFinished,
+}) => {
+  const { testEngine } = await import('../test/wasm')
+  const { setEngine } = await import('../wasm/engine')
+  const w = createWorld(0)
+  advance(w, 2)
+  const b = station(w)
+  b.population = 5
+  b.cycles!.oxygenReserve = 0
+  w.bases.b0.plant!.stock[5] = 1
+  const reference = structuredClone(w)
+  serveStations(reference)
+  const wasm = testEngine()
+  setEngine(wasm)
+  onTestFinished(() => setEngine(undefined))
+  serveStations(w)
+  expect(wasm.world!.counts[232]).toBeGreaterThan(0)
+  expect(b.population).toBeCloseTo(12)
+  expect(b.cycles).toEqual(reference.bases[b.id].cycles)
+  expect(b.plant!.stock).toEqual(reference.bases[b.id].plant!.stock)
+  expect(w.bases.b0.plant!.stock).toEqual(reference.bases.b0.plant!.stock)
+  expect(w.factions[b.ownerId].budget).toEqual(
+    reference.factions[b.ownerId].budget,
+  )
+})
+
+it('rechecks a second rotation against the same treasury and leaves an unfuelled shuttle on the ground', async ({
+  onTestFinished,
+}) => {
+  const { testEngine } = await import('../test/wasm')
+  const { setEngine } = await import('../wasm/engine')
+  const w = createWorld(0)
+  advance(w, 2)
+  const first = station(w)
+  first.population = 6
+  first.cycles!.oxygenReserve = 0
+  first.plant!.stock[material] = 0
+  first.damage = 0.81
+  first.households!.groups[0].fundUnits = { z: 11, a: 1 }
+  first.households!.groups[2].fundUnits = { cross: 3 }
+  const home = w.bases.b0
+  home.households!.groups[0].fundUnits = { a: 10, c: 21 }
+  home.plant!.stock[5] = 1
+  home.plant!.stock[material] = 100
+  const treasury = w.factions[first.ownerId].budget!
+  treasury.reserves = 1000
+  const quote = structuredClone(w)
+  serveStations(quote)
+  const bill =
+    treasury.reserves - quote.factions[first.ownerId].budget!.reserves
+  expect(bill).toBeGreaterThan(0)
+  treasury.reserves = 1.5 * bill
+  const second = structuredClone(first)
+  second.id = 'another-station'
+  w.bases[second.id] = second
+  const grounded = structuredClone(w)
+  for (const p of Object.values(grounded.bases)) p.stock.fuel = 0
+  const denied = structuredClone(grounded)
+  const ref = structuredClone(w)
+  serveStations(ref)
+  expect(ref.bases[first.id].population).toBeCloseTo(12)
+  expect(ref.bases[second.id].population).toBe(6)
+  const wasm = testEngine()
+  setEngine(wasm)
+  onTestFinished(() => setEngine(undefined))
+  serveStations(w)
+  expect(wasm.world!.counts[232]).toBe(2)
+  expect(w.factions[first.ownerId].budget).toEqual(
+    ref.factions[first.ownerId].budget,
+  )
+  expect(w.movementHistory).toEqual(ref.movementHistory)
+  for (const p of [first, second, home]) {
+    const expected = ref.bases[p.id]
+    expect(p.population).toBe(expected.population)
+    expect(p.households).toEqual(expected.households)
+    expect(p.academy).toEqual(expected.academy)
+    expect(p.demography).toEqual(expected.demography)
+    expect(p.stock).toEqual(expected.stock)
+    expect(p.plant!.stock).toEqual(expected.plant!.stock)
+    expect(p.enterpriseStock?.shipped).toEqual(
+      expected.enterpriseStock?.shipped,
+    )
+    expect(p.cycles).toEqual(expected.cycles)
+  }
+  serveStations(grounded)
+  expect(grounded.factions[first.ownerId].budget).toEqual(
+    denied.factions[first.ownerId].budget,
+  )
+  for (const p of [first, second, home]) {
+    expect(grounded.bases[p.id].population).toBe(denied.bases[p.id].population)
+    expect(grounded.bases[p.id].stock).toEqual(denied.bases[p.id].stock)
+    expect(grounded.bases[p.id].plant!.stock).toEqual(
+      denied.bases[p.id].plant!.stock,
+    )
+  }
+})

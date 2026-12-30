@@ -1,3 +1,5 @@
+import { dailyBatch } from '../wasm/utilities'
+import { engine } from '../wasm/engine'
 import type { Service } from './services'
 import { groundArrivals } from './ground'
 import { dockHeld } from './dockParts'
@@ -7,7 +9,7 @@ import { postCpi, setConsumerBase } from './cpi'
 import { economy, refresh } from './economy'
 import { closeAccounts, productionMonth } from './accounts'
 import { closeBudget } from './budget'
-import { updateMarkets } from './market'
+import { openProductionMonth } from './market'
 import { captureInputs } from './quality'
 import { START_DAY, resources } from './core'
 import type { Accounts } from './accounts'
@@ -96,16 +98,26 @@ export function calibrateOpening(
         operateFacilities(sim, b, sim.factions[b.ownerId])
         if (!period) refresh(b, sim.factions[b.ownerId])
       }
-    for (let i = 0; i < 30; i++) {
+    const utilities = dailyBatch(engine?.world)
+    for (let remaining = 30; remaining > 0;) {
       sim.day++
       groundArrivals(sim)
-      for (const b of sites) {
-        economy(b, sim.day)
-        b.population = w.bases[b.id].population
+      if (utilities) {
+        let days = remaining
+        for (const load of sim.ground?.transit ?? [])
+          days = Math.min(days, Math.ceil(load.arrive - sim.day))
+        utilities.rehearse(sites, sim.day, days)
+        remaining -= days
+        sim.day += days - 1
+      } else {
+        for (const b of sites) {
+          economy(b, sim.day)
+          b.population = w.bases[b.id].population
+        }
+        remaining--
       }
     }
-    updateMarkets(sim)
-    productionMonth(sim, 1, true)
+    productionMonth(sim, 1, true, openProductionMonth(sim, false))
     for (const b of sites) if (b.plant) captureInputs(b.plant)
     commerce(sim)
     closeAccounts(sim)

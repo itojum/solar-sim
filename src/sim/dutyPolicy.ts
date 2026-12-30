@@ -1,3 +1,4 @@
+import { engine as wasm } from '../wasm/engine'
 import { settleRelief } from './regionalPolicy'
 import { START_DAY, YEAR } from './core'
 import type { Faction, World } from './types'
@@ -90,6 +91,7 @@ export function assessDuties(
 ) {
   const rows = f.tradeWindow
   if (!rows?.length || f.duties?.day === w.day) return
+  const batch = wasm?.world ? ([] as number[]) : undefined
   const periods = rows.length
   const blank = () => new Array<number>(rows[0].made.length).fill(0)
   const capacity = available ?? blank(),
@@ -118,6 +120,22 @@ export function assessDuties(
     imports /= periods
     made /= periods
     const base = standard(f, i)
+    if (batch) {
+      batch.push(
+        balance,
+        gdp,
+        dependency[i],
+        demand[i],
+        imports,
+        made,
+        capacity[i],
+        base,
+        w.regionalPolicy?.byOwner[f.id]?.shortage[i] ?? 0,
+        f.duties?.adjustment[i] ?? 0,
+        limit(i),
+      )
+      continue
+    }
     // Reserve current output and cover unmet consumption before assigning spare
     // capacity to import substitution. Avoid taxing unavailable essentials.
     const need = Math.max(demand[i], imports)
@@ -134,6 +152,10 @@ export function assessDuties(
     const previous = f.duties?.adjustment[i] ?? 0
     const next = Math.max(previous - 0.03, Math.min(previous + 0.03, target))
     adjustment[i] = Math.max(-base, Math.min(limit(i) - base, next))
+  }
+  if (batch?.length) {
+    const values = wasm!.world!.run(5, batch, capacity.length)
+    for (let i = 0; i < capacity.length; i++) adjustment[i] = values[i]
   }
   f.duties = {
     day: w.day,

@@ -126,7 +126,7 @@ export function mixProduction(
 // the wages in a quote and the scarcity premium in the posted selling price.
 // No top-level read of products: the recipes are initialized by products.ts.
 const payrollBases: Record<string, number> = {}
-function payrollBase(name: string) {
+export function payrollBase(name: string) {
   let value = payrollBases[name]
   if (value !== undefined) return value
   value = 0
@@ -172,7 +172,7 @@ export function payrollVariance(
   return shop.payroll - charged
 }
 
-const refining: [number, number][] = [
+export const refining: [number, number][] = [
   [0, 0.012],
   [2, 0.05],
   [4, 0.008],
@@ -321,18 +321,23 @@ export function prepareCosts(
   f: Faction,
   lines: ProductionLine[],
   running: number[],
+  priceRecipe: boolean,
 ) {
   const p = b.plant!
   c.enabled.fill(0)
   for (const i of running) {
     const item = products[i]
     const { recipe, shop, gear } = lines[i]
-    let materials = 0,
-      energy = 0
-    for (const [r, qty] of recipe) {
-      const unit = p.price[r] ?? products[r].price
-      if (r === 2) energy += unit * qty
-      else materials += unit * qty
+    // Stage 2 replay has no market block. Only it needs pre-priced inputs.
+    if (priceRecipe) {
+      let materials = 0, energy = 0
+      for (const [r, qty] of recipe) {
+        const unit = p.price[r] ?? products[r].price
+        if (r === 2) energy += unit * qty
+        else materials += unit * qty
+      }
+      c.materials[i] = materials
+      c.energy[i] = energy
     }
     const name = facilityName(b, i)
     const rate = name ? payrollRate(b, name, shop) : undefined
@@ -340,8 +345,6 @@ export function prepareCosts(
       gear?.levels.automation ?? localTech(b, f).automation ?? 1
     c.enabled[i] = 1
     c.price[i] = item.price
-    c.materials[i] = materials
-    c.energy[i] = energy
     c.digging[i] = i < 15 ? diggingAt(b, i) : 1
     c.level[i] = b.facilities[1]?.level ?? 1
     c.grade[i] = efficiencyGrade(automation)

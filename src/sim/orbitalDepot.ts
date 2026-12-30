@@ -48,6 +48,26 @@ export function leavesGroundReserves(port: Base, bill: Goods) {
   })
 }
 
+export function commissioningDepot(
+  port: Base,
+  quote: NonNullable<ReturnType<typeof orbitalDelivery>>,
+): OrbitalDepot {
+  return {
+    builderId: port.id,
+    ownerId: port.ownerId,
+    governorId: port.ownerId,
+    bodyId: quote.site.bodyId,
+    ready: quote.route.arrive,
+    stock: empty(),
+    capacity: 100,
+    flight: {
+      arrival: quote.route.arrive,
+      cargo: { ...empty(), metal: 2, energy: 4 },
+      direction: 'up',
+    },
+  }
+}
+
 // Pilot: one platform per sponsoring port, local shuttles only.
 // Construction metal is incorporated into the structure. The rest is
 // a commissioning supply for two 30-day service periods.
@@ -66,20 +86,7 @@ export function buildOrbitalDepot(
   const kit = { ...empty(), metal: 102, energy: 4 }
   const quote = orbitalDelivery(w, port, port.bodyId, kit)
   if (!quote) return
-  const depot: OrbitalDepot = {
-    builderId: port.id,
-    ownerId: port.ownerId,
-    governorId: port.ownerId,
-    bodyId: quote.site.bodyId,
-    ready: quote.route.arrive,
-    stock: empty(),
-    capacity: 100,
-    flight: {
-      arrival: quote.route.arrive,
-      cargo: { ...empty(), metal: 2, energy: 4 },
-      direction: 'up',
-    },
-  }
+  const depot = commissioningDepot(port, quote)
   if (!purchase(w, port, combine(kit, quote.cost), depot, funding)) return
   const depots: Record<string, OrbitalDepot> = (w.orbitalDepots ??= {})
   depots[port.id] = depot

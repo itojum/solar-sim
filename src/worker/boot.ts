@@ -3,7 +3,7 @@ import wasmUrl from '../wasm/economy.wasm?url&no-inline'
 import { createEngine, setEngine } from '../wasm/engine'
 
 // Only the opt-in worker waits for Wasm. Keep start, speed and load in order.
-if (self.name === 'zig') {
+if (self.name === 'zig' || self.name === 'zig-live') {
   const receive = self.onmessage!
   const pending: MessageEvent[] = []
   self.onmessage = (event) => pending.push(event)
@@ -11,11 +11,15 @@ if (self.name === 'zig') {
     try {
       const response = await fetch(wasmUrl)
       if (!response.ok) throw new Error(`HTTP ${response.status}`)
-      const engine = createEngine(await response.arrayBuffer())
+      const engine = createEngine(
+        await response.arrayBuffer(),
+        undefined,
+        self.name === 'zig-live' ? 'live' : 'markets',
+      )
       setEngine(engine)
       // Don't accept autosaves of a partially updated world after a trap.
       self.addEventListener('error', () => self.close())
-      console.info('Zig/Wasm', engine.memory.buffer.byteLength)
+      console.info('Zig/Wasm', self.name, engine.memory.buffer.byteLength)
     } catch (error) {
       console.warn('Wasm初期化失敗。TypeScriptで開始します', error)
     }

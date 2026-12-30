@@ -1,3 +1,5 @@
+import { engine } from '../wasm/engine'
+import { cycleLedger } from './nationalWasm'
 import { record } from './core'
 import type { World } from './types'
 
@@ -48,13 +50,17 @@ export function observeCycle(c: Cycle, real: number) {
   }
 }
 export function closeCycles(w: World) {
+  const events = engine?.world && cycleLedger(w, engine.world)
   for (const id in w.factions) {
     const f = w.factions[id]
     if (f.mergedInto || !f.accounts) continue
-    const c = (f.cycle ??= newCycle())
-    if (c.day === w.day) continue
-    c.day = w.day
-    const change = observeCycle(c, f.accounts.real)
+    let change = events?.get(id)
+    if (!events) {
+      const c = (f.cycle ??= newCycle())
+      if (c.day === w.day) continue
+      c.day = w.day
+      change = observeCycle(c, f.accounts.real)
+    }
     if (!change) continue
     const signs = [
       f.bank?.crisis ? '銀行危機' : '',

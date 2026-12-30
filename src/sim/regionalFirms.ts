@@ -1,11 +1,16 @@
-import { invalidateWorkplaces, workplaces as listWorkplaces } from './workplaces'
+import { engine } from '../wasm/engine'
+import { poolFirms, postFirms, districtBills } from './regionalFirmWasm'
+import {
+  invalidateWorkplaces,
+  workplaces as listWorkplaces,
+} from './workplaces'
 import { splitPayroll, alignCash } from './goodsPayroll'
 import { isContractor } from './contractWork'
 import { addedLines } from './pitLines'
 import { openOfficeBook } from './businessOffice'
 import { START_DAY } from './core'
 import { settleBasics, reviewBasics } from './basicFacilities'
-import { reinvest, reviewFactories } from './industrialPolicy'
+import { reinvest, reinvestRegion, reviewFactories } from './industrialPolicy'
 import {
   expireInquiry,
   reviewSlips,
@@ -13,7 +18,7 @@ import {
   type YardActivity,
 } from './yardBusiness'
 import { chargeHomes, materialBills } from './invoices'
-import { payFunds } from './equity'
+import { forwardDividends, payFunds } from './equity'
 import { installed } from './industry'
 import { layOutBusiness } from './shapes'
 import { incomeRate } from './tax'
@@ -33,7 +38,7 @@ import type { Base, Business, World } from './types'
 // Only working cash, the production decision and the operating account
 // are pooled. Buildings, employment contracts, equipment and loans retain
 // their workplace identifiers. Closed estates must never finance entrants.
-function combine(list: Branch[]) {
+function combine(list: Branch[], commonSize?: number) {
   const first = list[0].shop
   let cost = 0,
     capacity = 0,
@@ -66,9 +71,10 @@ function combine(list: Branch[]) {
     robots: Business['robots'],
     recoveryShares: Business['recoveryShares'],
     outside: Business['outside']
-  let size = 0,
+  let size = commonSize ?? 0,
     full = true
-  for (const part of list) size += part.weight
+  if (commonSize === undefined)
+    for (const part of list) size += part.weight
   for (const part of list) {
     const x = part.shop
     const weight = size > 0 ? part.weight / size : 1 / list.length
@@ -95,7 +101,7 @@ function combine(list: Branch[]) {
     hours += (x.hours ?? 0) * weight
     capitalBase += x.capitalBase ?? 0
     originalBase += x.originalBase ?? 0
-    expansion += addedLines(part.site, x) * weight
+    expansion += (x.pit ? addedLines(part.site, x) : (x.expansion ?? 0)) * weight
     delinquent = Math.max(delinquent, x.delinquent ?? 0)
     arrears += x.arrears ?? 0
     if (x.raised) raised = (raised ?? 0) + x.raised
@@ -114,7 +120,11 @@ function combine(list: Branch[]) {
     }
     // Pool the dividend calculation only. The issuing branch keeps the
     // actual register, so its liquidation cannot wipe out another's shares.
-    if (x.recoveryShares) (recoveryShares ??= []).push(...x.recoveryShares)
+    if (x.recoveryShares) {
+      const claims = x.recoveryShares
+      if (!recoveryShares) recoveryShares = claims.slice()
+      else for (let i = 0; i < claims.length; i++) recoveryShares.push(claims[i])
+    }
     for (const id in x.outside) {
       const held = (outside ??= {})
       held[id] = (held[id] ?? 0) + x.outside[id]
@@ -212,7 +222,11 @@ function refreshBranches(register: Register, sites: Base[]) {
   return i === order.length
 }
 
-export function prepareRegionalFirms(market: Base, sites: Base[]) {
+export function prepareRegionalFirms(
+  market: Base,
+  sites: Base[],
+  includeLabor = false,
+) {
   let register = branchRegister(market)
   if (!register || !refreshBranches(register, sites)) {
     register = registerBranches(sites)
@@ -220,11 +234,33 @@ export function prepareRegionalFirms(market: Base, sites: Base[]) {
   }
   const { books, order, byName, estates } = register
   invalidateWorkplaces(books)
-  for (const name of order) {
-    const list = byName[name]
-    books[name] = list ? combine(list) : layOutBusiness(estates[name])
+  if (engine?.world)
+    poolFirms(engine.world, market, sites, register, includeLabor)
+  else {
+    // Each site contributes at most one branch per name, in site order.
+    // Fully represented firms share the same denominator, including the
+    // order of additions. Partial firms still use their own active sites.
+    let size = 0
+    for (const site of sites) size += installed(site)
+    for (const name of order) {
+      const list = byName[name]
+      books[name] = list
+        ? combine(list, list.length === sites.length ? size : undefined)
+        : layOutBusiness(estates[name])
+    }
   }
   market.businesses = books
+}
+
+function localOnly(name: string) {
+  return (
+    isContractor(name) ||
+    name === 'オフィス' ||
+    name === '商社' ||
+    isService(name) ||
+    name === '大学' ||
+    name === '研究所'
+  )
 }
 
 function postBranches(name: string, pooled: Business, sites: Branch[]) {
@@ -238,6 +274,7 @@ function postBranches(name: string, pooled: Business, sites: Branch[]) {
   let prior = 0
   if (repaid || !due) for (const { shop } of sites) prior += shop.arrears ?? 0
   const extra = Math.max(0, due - paid)
+  const investors = pooled.outside && Object.keys(pooled.outside)
   for (const { site, shop, weight } of sites) {
     if (!local) {
       const payroll = shop.payroll ?? 0
@@ -285,8 +322,9 @@ function postBranches(name: string, pooled: Business, sites: Branch[]) {
     const subsidy = (pooled.subsidy ?? 0) * weight
     shop.subsidy = subsidy
     site.subsidy = (site.subsidy ?? 0) + subsidy
-    for (const id in pooled.outside) {
-      ;(shop.outside ??= {})[id] = pooled.outside[id] * weight
+    if (investors?.length) {
+      const held = (shop.outside ??= {})
+      for (const id of investors) held[id] = pooled.outside![id] * weight
     }
     if (name === '造船所' && site.yardActivity) {
       site.yardActivity.sales = site.yardActivity.cost = 0
@@ -333,28 +371,46 @@ export function reviewRegionalFirms(
   market.recoveryDividends = undefined
   market.fundDividends = undefined
   market.dividends = 0
+  const invoices: Record<string, number>[] | undefined = engine?.world
+    ? []
+    : undefined
   for (const b of sites) {
     openOfficeBook(b)
     b.subsidy = 0
-    market.repairs.used += b.repairs?.used ?? 0
+    if (!invoices) market.repairs.used += b.repairs?.used ?? 0
     const local = materialBills(b)
     chargeHomes(b, local)
-    for (const name in local)
-      if (name !== dome) bills[name] = (bills[name] ?? 0) + local[name]
+    if (invoices) invoices.push(local)
+    else
+      for (const name in local)
+        if (name !== dome) bills[name] = (bills[name] ?? 0) + local[name]
   }
   yardOrders(w, market, sites)
   // A local project or a physical replacement may already have consumed
   // part of the month's cash since the production decision.
   const byName = regionalBranches(market)
   const names = branchRegister(market)?.order ?? []
-  for (const name of names) {
-    const branches = byName?.[name]
-    if (!branches) continue
-    let remaining = 0
-    for (const { shop } of branches) remaining += shop.reserves
-    market.businesses![name].reserves = remaining
-  }
+  if (engine?.world && invoices)
+    districtBills(
+      engine.world,
+      market,
+      sites,
+      invoices,
+      bills,
+      byName,
+      names,
+      dome,
+    )
+  else
+    for (const name of names) {
+      const branches = byName?.[name]
+      if (!branches) continue
+      let remaining = 0
+      for (const { shop } of branches) remaining += shop.reserves
+      market.businesses![name].reserves = remaining
+    }
   const deposits = market.households?.groups.map((g) => g.savings)
+  const quarterly = (w.day - START_DAY) % 90 === 0
   reviewFactories(w, market, owner, pending, bills)
   reviewYard(w, market, owner, pending, bills, true)
   reviewBasics(w, market, owner, true, bills)
@@ -362,23 +418,18 @@ export function reviewRegionalFirms(
     settleBasics(market, owner, false)
     // Wait for every regional firm's cash to be posted before crediting
     // any investor branch, or the subsequent posting can overwrite it.
-    if (market.recoveryDividends) {
-      ;(sites[0].recoveryDividends ??= []).push(...market.recoveryDividends)
-      market.recoveryDividends = undefined
-    }
+    if (market.recoveryDividends) forwardDividends(market, sites[0])
     payFunds(w, market)
+    if (engine?.world && byName) {
+      postFirms(engine.world, market, sites, names, byName, localOnly, deposits)
+      reinvestRegion(w, sites, owner)
+      return
+    }
     for (const name of names) {
       const branches = byName?.[name]
       const x = market.businesses?.[name]
       if (!branches || !x) continue
-      if (
-        isContractor(name) ||
-        name === 'オフィス' ||
-        name === '商社' ||
-        isService(name) ||
-        name === '大学' ||
-        name === '研究所'
-      ) {
+      if (localOnly(name)) {
         // Local investors may have participated in a buyout.
         let previous = 0
         for (const { shop } of branches) previous += shop.reserves
@@ -398,7 +449,7 @@ export function reviewRegionalFirms(
           if (recovered > 0)
             b.households.groups[j].savings += recovered * fraction
         }
-      if ((w.day - START_DAY) % 90 === 0) reinvest(w, b, owner)
+      if (quarterly) reinvest(w, b, owner)
     }
   })
 }

@@ -1,3 +1,6 @@
+import { reconcileLedger } from './reconcileWasm'
+import { engine } from '../wasm/engine'
+import { auditLedger } from './nationalWasm'
 import { numericRow } from './numericRows'
 import { workplaces } from './workplaces'
 import {
@@ -67,6 +70,7 @@ function postGoods(
   v: number[],
   stocks: number[],
   prices: ReturnType<typeof realPrices>,
+  output: number,
 ) {
   let knowledge = 0
   const books = b.businesses
@@ -84,6 +88,7 @@ function postGoods(
     }
   for (let i = 0; i < 40; i++) {
     const n = p.made[i]
+    output += (n - p.inputs[i]) * p.price[i]
     if (n !== 0) {
       v[industry[i]] += n * (p.outputGrade?.[i] ?? 1) * prices.output[i]
       const x = books?.[facilityName(b, i)!]
@@ -107,7 +112,7 @@ function postGoods(
     d.receivables += (p.unpaid?.[i] ?? 0) * p.price[i] * annual
     stocks[i] = held
   }
-  return knowledge
+  return { knowledge, output }
 }
 
 // Attribute input lots to the facility that used them, at the same valuation
@@ -117,6 +122,7 @@ export function reconcile(
   prices: ReturnType<typeof realPrices>,
   indices?: Map<Base, number>,
 ) {
+  if (engine?.world) return reconcileLedger(engine.world, w, prices, indices, ledger)
   for (const id in w.bases) {
     const b = w.bases[id],
       p = b.plant,
@@ -136,7 +142,18 @@ export function reconcile(
       d.commercial += x.profit * annual
     }
     d.cashPay += (b.labor?.payroll ?? 0) * annual
-    let knowledge = postGoods(b, p, d, v, stocks, prices)
+    const research = b.academy?.spent ?? 0
+    const office = b.businessOffice,
+      infra = b.infrastructure
+    // Accumulate nominal output in the same order as the accounts: fixed
+    // services, catalogue goods, then service receipts.
+    const fixed = housingOutput(b) +
+      research -
+      inputs(b) +
+      (infra?.publicCost ?? 0) +
+      (office?.sales ?? 0) -
+      (office?.purchases ?? 0)
+    let { knowledge, output } = postGoods(b, p, d, v, stocks, prices, fixed)
     if (b.serviceMarket)
       for (let i = 0; i < services.length; i++) {
         const name = services[i],
@@ -153,13 +170,13 @@ export function reconcile(
           (m.served - m.remoteIn) * m.price +
           m.remoteIncome +
           (m.clients?.sales ?? 0)
+        output += receipts
         const x = books?.[name]
         const net = receipts - (x?.clientCost ?? 0)
         if (group[i] === 6 || group[i] === 8 || group[i] === 9) knowledge += net
         else service += net
         if (x) x.valueAdded! += receipts
       }
-    const research = b.academy?.spent ?? 0
     knowledge += research
     a.knowledge = knowledge * annual
     a.services =
@@ -183,8 +200,6 @@ export function reconcile(
     // Earned operating income is valued at production prices on all completed
     // lots, even when the firm's cash book still carries them at historical cost.
     // Unstaffed and common installations are included as well.
-    const office = b.businessOffice,
-      infra = b.infrastructure
     if (office) {
       deductOfficeInputs(b)
       v[5] += office.outputVolume * prices.trade
@@ -193,23 +208,6 @@ export function reconcile(
     }
     if (infra) v[11] += infra.publicUnits * prices.infrastructure
     v[5] += (b.housing?.units ?? 0) * prices.housing
-    let output =
-      housingOutput(b) +
-      research -
-      inputs(b) +
-      (infra?.publicCost ?? 0) +
-      (office?.sales ?? 0) -
-      (office?.purchases ?? 0)
-    for (let i = 0; i < 40; i++)
-      output += (p.made[i] - p.inputs[i]) * p.price[i]
-    if (b.serviceMarket)
-      for (const name of services) {
-        const m = b.serviceMarket[name]
-        output +=
-          (m.served - m.remoteIn) * m.price +
-          m.remoteIncome +
-          (m.clients?.sales ?? 0)
-      }
     d.operating += output * annual
     const country = (f.sectors ??= zeros()),
       planet = (body.sectors ??= zeros())
@@ -235,6 +233,7 @@ export function reconcile(
   }
 }
 export function auditBudgets(w: World) {
+  if (engine?.world) return auditLedger(w, engine.world)
   for (const id in w.factions) {
     const f = w.factions[id],
       a = f.accounts,

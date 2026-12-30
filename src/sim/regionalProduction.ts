@@ -1,3 +1,6 @@
+import { aggregateDistricts } from './regionalOpening'
+import { engine } from '../wasm/engine'
+import { distributeDistrict } from './regionalWasm'
 import { factoryFor } from './factories'
 import { powerRatio } from './operatorMode'
 import { clearRow, numericRow } from './numericRows'
@@ -20,6 +23,7 @@ export type District = {
   largest: Float64Array
   repairs: number[]
   homes: number[]
+  materialLots?: Float64Array
   openingStock: number[]
   exposed: number[]
   oxygen: number
@@ -105,22 +109,25 @@ let inherited: (keyof Base)[] | undefined
 // Monthly arrays belong exclusively to this ledger. In particular never
 // clear a city's digging, prospects, warrant or quality arrays in place.
 function resetPlant(p: Plant, first: Plant) {
-  clearRow(p.stock)
-  clearRow(p.price)
-  clearRow(p.made)
-  clearRow(p.used)
-  clearRow(p.inputs)
-  clearRow(p.target)
-  clearRow(p.useTrend!)
-  clearRow(p.unitCost!)
-  clearRow(p.productionCost!)
-  clearRow(p.productionFreight!)
-  clearRow(p.embeddedFreight!)
-  clearRow(p.stockFreight!)
-  clearRow(p.freight!)
-  clearRow(p.inquiries!)
-  clearRow(p.netback!)
-  clearRow(p.spoiled!)
+  // The Wasm opening ledger overwrites every cell in these columns.
+  if (!engine?.world) {
+    clearRow(p.stock)
+    clearRow(p.price)
+    clearRow(p.made)
+    clearRow(p.used)
+    clearRow(p.inputs)
+    clearRow(p.target)
+    clearRow(p.useTrend!)
+    clearRow(p.unitCost!)
+    clearRow(p.productionCost!)
+    clearRow(p.productionFreight!)
+    clearRow(p.embeddedFreight!)
+    clearRow(p.stockFreight!)
+    clearRow(p.freight!)
+    clearRow(p.inquiries!)
+    clearRow(p.netback!)
+    clearRow(p.spoiled!)
+  }
   p.halted!.fill(false)
   p.welfare = p.rations = 0
   p.consumerBase = first.consumerBase
@@ -226,7 +233,7 @@ export function regionalLabor(m: Base, sites: Base[]) {
   l.unemployment = l.force ? l.unemployed / l.force : 0
 }
 
-export function openDistrict(sites: Base[], world?: World): District {
+function districtBook(sites: Base[], world?: World): District {
   const first = sites[0]
   const region =
     world &&
@@ -243,17 +250,16 @@ export function openDistrict(sites: Base[], world?: World): District {
     const m = d.market
     copyFields(m, first, inherited!)
     resetPlant(m.plant!, first.plant!)
-    clearRow(m.supplyOrders!)
-    d.weight.fill(0)
+    if (!engine?.world) {
+      clearRow(m.supplyOrders!)
+      d.weight.fill(0)
+      d.exposed.fill(0)
+    }
     d.capacity.fill(0)
     d.rates.fill(0)
     for (const share of d.output) share.fill(0)
-    d.exposed.fill(0)
   }
   const m = d.market
-  const population = sites.reduce((n, b) => n + b.population, 0)
-  m.population = population
-  opening(sites, population, m.plant!, d.weight)
   m.equipment = {}
   m.facilities = []
   for (const x of first.facilities)
@@ -270,6 +276,31 @@ export function openDistrict(sites: Base[], world?: World): District {
   if (first.cycles)
     m.cycles = { ...first.cycles, oxygenReserve: 0, oxygenUsed: 0 }
   if (first.grid) m.grid = { ...first.grid }
+  return d
+}
+
+// Open all connected markets before obtaining any production views. The
+// opening book only reads the individual cities, before regional funding.
+export function openDistricts(areas: Base[][], world: World) {
+  const districts = new Map<Base[], District>()
+  if (engine?.world) {
+    for (const sites of areas)
+      if (sites.length > 1) districts.set(sites, districtBook(sites, world))
+    aggregateDistricts(engine.world, [...districts.values()], minimumStock)
+  }
+  return districts
+}
+
+export function openDistrict(sites: Base[], world?: World): District {
+  const d = districtBook(sites, world)
+  if (engine?.world) {
+    aggregateDistricts(engine.world, [d], minimumStock)
+    return d
+  }
+  const m = d.market
+  const population = sites.reduce((n, b) => n + b.population, 0)
+  m.population = population
+  opening(sites, population, m.plant!, d.weight)
   // Save the holders' opening balances before manufacture draws any
   // material. The five basic stores are kept directly on the city.
   const { openingStock, exposed } = d
@@ -325,6 +356,7 @@ export function openDistrict(sites: Base[], world?: World): District {
 // Attribute output and charges to the workshops that ran, withdrawals to
 // the holders of the lots. Moving an interest never creates another sale.
 export function distributeProduction(d: District) {
+  if (engine?.world) return distributeDistrict(engine.world, d, minimumStock)
   const { sites, market: m, output } = d
   const p = m.plant!
   const count = sites.length

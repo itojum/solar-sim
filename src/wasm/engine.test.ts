@@ -71,3 +71,14 @@ it('grows the monthly workspace, rejects incomplete batches and reuses it after 
   production.begin(1, 1)
   expect(production.area(0)).not.toBe(first)
 })
+
+it('reserves transient accounting ledgers without detaching live production rows', () => {
+  const { production, world, memory } = testEngine()
+  expect(() => production.begin(1, 1, 2 ** 32)).toThrow(RangeError)
+  production.begin(1, 1, 25000)
+  const prices = production.area(0).prices
+  const buffer = memory.buffer
+  world!.ledger(122, 14 * 1700, (data) => data.fill(0))
+  expect(memory.buffer).toBe(buffer)
+  expect(prices.base.length).toBe(40)
+})

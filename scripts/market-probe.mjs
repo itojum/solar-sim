@@ -5,12 +5,12 @@ export function marketProbe() {
   const anchors = {
     'ground.ts': [
       [
-        'move(from, i, -amount)',
+        'if (!transfer) move(from, i, -amount)',
         'probe.groundDispatch?.(from,to,i,amount,price,cost,days,q.duty)',
       ],
-      ['hold(to, parcel, parcel.invoice)', 'probe.truck?.(parcel)'],
-      ['move(to, i, amount)', 'probe.groundReceipt?.()'],
-      ['        q.duty,\n      )', 'probe.arrived?.()', true],
+      ['if (transfer) {\n        parcel.escrow = transfer.debit', 'probe.truck?.(parcel)'],
+      ['if (transfer) transfer.receive(to, i)', 'probe.groundReceipt?.()'],
+      ['        q.duty,\n        transfer,\n      )', 'probe.arrived?.()', true],
       [
         'let received = 0',
         'if(from&&to)probe.truckReceipt?.(from,to,parcel,load,deliverable)',
@@ -58,7 +58,7 @@ export function marketProbe() {
     ],
     'households.ts': [
       ['const pool = net * 0.41', 'probe.home?.(b,net,service,tax)'],
-      ['h.hardship = l.unemployment', 'probe.paid?.(b)', true],
+      ['\n  h.hardship = l.unemployment', 'probe.paid?.(b)', true],
     ],
     'procurement.ts': [
       [

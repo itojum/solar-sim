@@ -1,10 +1,12 @@
+import { engine } from '../wasm/engine'
+import { incomeLedger } from './incomeWasm'
 import { baseIndex } from './baseIndex'
 import { workplaces } from './workplaces'
 import { START_DAY } from './core'
 import { consumerIndex } from './cpi'
 import { poorShare } from './households'
-import type { Household } from './households'
-import type { Base, World } from './types'
+import type { Household, Households } from './households'
+import type { Base, Faction, RecoveryShare, World } from './types'
 
 export const incomeBands = [
   '貧困層',
@@ -49,9 +51,23 @@ function classify(row: IncomeRecord, mean: number) {
   row.residents = row.purchasing = 0
 }
 
+export function recordOf(g: Household) {
+  return (g.incomeRecord ??= {
+    residents: 0,
+    purchasing: 0,
+    cutoffs: [],
+    population: NaN,
+    savings: NaN,
+    disposable: NaN,
+    shares: NaN,
+    stakes: NaN,
+  })
+}
+
 // Read each existing claim once. A reporting row grants neither extra cash
 // nor an additional claim on the issuer. Investment principal is not income.
 export function closeIncomeAccounts(w: World) {
+  if (engine?.world) return incomeLedger(w, engine.world)
   const quarter = (w.day - START_DAY) % 90 === 0
   for (const b of baseIndex(w).all) {
     const h = b.households
@@ -61,16 +77,7 @@ export function closeIncomeAccounts(w: World) {
     h.mortgage = 0
     for (let i = 0; i < h.groups.length; i++) {
       const g = h.groups[i]
-      const row = (g.incomeRecord ??= {
-        residents: 0,
-        purchasing: 0,
-        cutoffs: [],
-        population: NaN,
-        savings: NaN,
-        disposable: NaN,
-        shares: NaN,
-        stakes: NaN,
-      })
+      const row = recordOf(g)
       // Opening resources are from a rehearsal with a separate treasury.
       if (w.day === START_DAY) g.bonds = g.capitalIncome = 0
       row.population = g.population
@@ -93,15 +100,65 @@ export function closeIncomeAccounts(w: World) {
     }
   }
 
+  readClaims(w, addStake, addMortgage)
+}
+
+function addStake(row: IncomeRecord, amount: number) {
+  row.stakes += amount
+}
+function addMortgage(h: Households, amount: number) {
+  h.mortgage = (h.mortgage ?? 0) + amount
+}
+
+// Issuance appends a new owner or increases existing principal. Closure
+// discards the entire register. Index only long registers and retain the
+// actual claims so changes in principal are visible on the next close.
+const households = new WeakMap<RecoveryShare[], { count: number; claims: RecoveryShare[] }>()
+function householdClaims(shares: RecoveryShare[]) {
+  if (shares.length < 16) return shares
+  let index = households.get(shares)
+  if (!index || index.count > shares.length) {
+    index = { count: 0, claims: [] }
+    households.set(shares, index)
+  }
+  for (let i = index.count; i < shares.length; i++)
+    if (typeof shares[i].owner === 'number') index.claims.push(shares[i])
+  index.count = shares.length
+  return index.claims
+}
+
+// Match the destination used by credit.payParticipants. Resolve it again
+// after mergers and migration instead of retaining the household record.
+function participant(
+  w: World,
+  owner: Faction,
+  group: number,
+  site: string | undefined,
+  amount: number,
+  stake: (row: IncomeRecord, amount: number) => void,
+) {
+  const b = site ? w.bases[site] : undefined
+  const recipient =
+    b?.ownerId === owner.id && b.households ? b : w.bases[owner.capitalId]
+  if (recipient?.ownerId !== owner.id) return
+  const row = recipient.households?.groups[group]?.incomeRecord
+  if (row) stake(row, amount)
+}
+
+export function readClaims(
+  w: World,
+  stake: (row: IncomeRecord, amount: number) => void,
+  mortgage: (h: Households, amount: number) => void,
+) {
   // Read after resetting all recipients, including those at later sites.
   for (const b of baseIndex(w).all) {
     if (b.status === 'abandoned') continue
     for (const { shop: x } of workplaces(b.businesses)) {
       if (!x.recoveryShares || x.state === '閉鎖') continue
-      for (const { site, owner, amount } of x.recoveryShares) {
+      for (const { site, owner, amount } of householdClaims(x.recoveryShares)) {
         if (typeof owner !== 'number') continue
         const row = w.bases[site]?.households?.groups[owner]?.incomeRecord
-        if (row) row.stakes += amount
+        if (row) stake(row, amount)
       }
     }
   }
@@ -111,25 +168,16 @@ export function closeIncomeAccounts(w: World) {
     for (const l of loans) {
       if (l.home) {
         const h = w.bases[l.base]?.households
-        if (h) h.mortgage = (h.mortgage ?? 0) + l.balance
+        if (h) mortgage(h, l.balance)
       } else if (l.foreign && l.stake > 0) {
         let owner = w.factions[l.foreign]
         while (owner?.mergedInto) owner = w.factions[owner.mergedInto]
         if (!owner) continue
-        // Match the exact destination used by credit.payParticipants.
-        const add = (site: string | undefined, amount: number) => {
-          const b = site ? w.bases[site] : undefined
-          const recipient =
-            b?.ownerId === owner.id && b.households
-              ? b
-              : w.bases[owner.capitalId]
-          if (recipient?.ownerId !== owner.id) return
-          const row = recipient.households?.groups[l.group ?? 1]?.incomeRecord
-          if (row) row.stakes += amount
-        }
+        const group = l.group ?? 1
         if (l.participants) {
-          for (const site in l.participants) add(site, l.participants[site])
-        } else add(l.site, l.stake)
+          for (const site in l.participants)
+            participant(w, owner, group, site, l.participants[site], stake)
+        } else participant(w, owner, group, l.site, l.stake, stake)
       }
     }
   }

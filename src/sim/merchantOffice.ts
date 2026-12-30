@@ -3,7 +3,7 @@ import { dismiss } from './employment'
 import { incomeRate } from './tax'
 import type { Base } from './types'
 
-function flows() {
+export function flows() {
   const row = {
     imports: 0,
     exports: 0,
@@ -36,7 +36,8 @@ export function planOffice(b: Base, day: number) {
   const { imports, exports, purchases } = o.current
   const work = imports + exports + purchases
   const staffed = !b.unmanned && b.population > 0 && b.status !== 'abandoned'
-  if (work > 0 || Object.keys(b.oreLots ?? {}).length) o.idle = 0
+  const active = work > 0 || (b.oreLots && Object.keys(b.oreLots).length > 0)
+  if (active) o.idle = 0
   else o.idle++
   if (!staffed || (o.idle >= 6 && !x?.arrears)) {
     if (x && x.state !== '閉鎖') {
@@ -49,7 +50,7 @@ export function planOffice(b: Base, day: number) {
     b.office = undefined
     return
   }
-  if (work > 0 || o.posts || Object.keys(b.oreLots ?? {}).length) {
+  if (active || o.posts) {
     o.posts = Math.max(1, Math.ceil(work / 15))
     if (x?.state === '閉鎖' && x.turnaround?.kind !== '破産清算') {
       x.state = '稼働'
@@ -132,4 +133,50 @@ export function settleSpaceFreight(b: Base) {
   x.cost = (x.cost ?? 0) + fee
   const retained = retainContract(b, '宇宙輸送', fee)
   b.dividends = (b.dividends ?? 0) + fee - retained
+}
+
+export function officeInputs(sites: Base[], row: Float64Array) {
+  for (const [i, b] of sites.entries()) {
+    const o = b.office!,
+      flow = o.current
+    row.set(
+      [
+        flow.imports,
+        flow.exports,
+        flow.purchases,
+        Object.keys(b.oreLots ?? {}).length,
+        o.idle,
+        Number(!b.unmanned && b.population > 0 && b.status !== 'abandoned'),
+        b.businesses?.商社?.arrears ?? 0,
+        o.posts,
+      ],
+      i * 10,
+    )
+  }
+}
+
+export function postOffices(sites: Base[], day: number, data: Float64Array) {
+  for (const [i, b] of sites.entries()) {
+    const o = b.office!,
+      x = b.businesses?.商社,
+      action = data[i * 10 + 8]
+    o.idle = data[i * 10 + 4]
+    if (action < 0) {
+      if (x && x.state !== '閉鎖') {
+        dismiss(b, x)
+        x.state = '閉鎖'
+        x.reason = action === -1 ? '半年間の取扱なし' : '現地雇用なし'
+        x.closedDay = day
+        x.rate = 0
+      }
+      b.office = undefined
+    } else if (action === 1) {
+      o.posts = data[i * 10 + 9]
+      if (x?.state === '閉鎖' && x.turnaround?.kind !== '破産清算') {
+        x.state = '稼働'
+        x.closedDay = undefined
+        x.rate = 1
+      }
+    }
+  }
 }

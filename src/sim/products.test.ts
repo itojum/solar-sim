@@ -3,7 +3,7 @@ import { testEngine } from '../test/wasm'
 import { setEngine } from '../wasm/engine'
 import { initializeMethods } from './methods'
 import { expect, it, vi } from 'vitest'
-import * as credit from './credit'
+import * as finance from './productionFinance'
 import * as production from './products'
 import * as costing from './costing'
 import { factoryFor } from './factories'
@@ -88,13 +88,18 @@ it('closes all production areas in a single Wasm call', () => {
   const count = areas.length
   expect(count).toBeGreaterThan(1)
   const zig = testEngine()
-  const fund = vi.spyOn(credit, 'fundUntilPayment')
+  const fund = vi.spyOn(finance, 'productionFinance')
   const close = vi.spyOn(zig.production, 'run')
   const settle = vi.spyOn(production, 'finishProduction')
   setEngine(zig)
   try {
     productionMonth(w)
-    expect(fund).toHaveBeenCalledTimes(areas.flat().length)
+    expect(fund).toHaveBeenCalledTimes(1)
+    expect(fund.mock.calls[0][2].map(b => b.id)).toEqual(areas.flat().map(b => b.id))
+    expect(zig.world!.counts[245]).toBe(1)
+    expect(zig.world!.counts[247]).toBeGreaterThan(0)
+    expect(zig.world!.counts[248]).toBe(zig.world!.counts[247])
+    expect(zig.world!.counts[252]).toBeGreaterThan(0)
     expect(close).toHaveBeenCalledTimes(1)
     expect(settle).toHaveBeenCalledTimes(count)
     expect(fund.mock.invocationCallOrder.at(-1)).toBeLessThan(

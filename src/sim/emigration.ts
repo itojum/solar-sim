@@ -52,6 +52,7 @@ const wishSpread = 20
 // both the liners and the people.
 const bookingDays = 60
 const smallestParty = 100
+const maximumWish = yearlyWish * Math.exp(2)
 // A liner lasts about 120 voyages or 30 years under way.
 const voyages = 120
 const service = 10800
@@ -250,19 +251,23 @@ function distribute(b: Base, x: Line, sailing: number) {
 // Runs on the country's own day of the month. A port looks at every open
 // town by simple arithmetic and asks for at most three trajectories.
 export function emigrate(w: World, f: Faction, homes: Base[]) {
-  for (const b of homes) b.waiting = b.waiting ? b.waiting * 0.9 : undefined
-  const ports = homes.filter(
-    (b) =>
-      !b.unmanned &&
-      !b.blockade &&
-      b.plant &&
-      b.households &&
-      b.population >= 20000 &&
-      b.status !== 'abandoned' &&
-      b.status !== 'evacuating' &&
-      // An order can bring an idle dock back to work, not a dismantled one.
-      (b.liners || !!b.facilities[5]?.level),
-  )
+  const ports: Base[] = []
+  let sends = false, pays = false, localBody: string | undefined
+  for (const b of homes) {
+    b.waiting = b.waiting ? b.waiting * 0.9 : undefined
+    if (b.unmanned || b.blockade || !b.plant || !b.households ||
+        !(b.population >= 20000) || b.status === 'abandoned' ||
+        b.status === 'evacuating' || (!b.liners && !b.facilities[5]?.level)) continue
+    ports.push(b)
+    // Small ports still pay dividends. Only possible senders matter when
+    // excluding destinations on the same body.
+    if ((b.liners?.cash ?? 0) > 0) pays = true
+    if (b.population * maximumWish >= smallestParty) {
+      if (!sends) localBody = b.bodyId
+      else if (localBody !== b.bodyId) localBody = undefined
+      sends = true
+    }
+  }
   if (!ports.length) return
   type Host = {
     b: Base
@@ -274,15 +279,12 @@ export function emigrate(w: World, f: Faction, homes: Base[]) {
   const hosts: Host[] = []
   const inbound: Record<string, number> = {}
   const sailing: Record<string, number> = {}
-  const beds = reservedBeds(w, inbound, sailing)
-  // Most countries initially operate only on Earth. Same-body moves are
-  // handled by migration, so skip these hosts before computing their appeal.
-  const localBody = ports.every((p) => p.bodyId === ports[0].bodyId)
-    ? ports[0].bodyId
-    : undefined
-  for (const b of baseIndex(w).all) {
-    if (b.bodyId === localBody) continue
-    if (b.kind === 'station' || b.unmanned) continue
+  const beds = sends || pays ? reservedBeds(w, inbound, sailing) : {}
+  if (sends) for (const b of baseIndex(w).all) {
+    if (b.bodyId === localBody || b.kind === 'station' || b.unmanned) continue
+    // These ports fail admits regardless of the sending country.
+    if (b.blockade || b.damage >= 0.3 || b.unrest >= 65 ||
+        (b.kind === 'colony' && b.status !== 'stable')) continue
     const invitation = recruitment(w, b)
     const intake =
       yearlyIntake(w, b, invitation) -
@@ -313,30 +315,27 @@ export function emigrate(w: World, f: Faction, homes: Base[]) {
     const destinations = x.destinations
     if (destinations)
       for (const key of Object.keys(destinations)) destinations[key] *= 11 / 12
-    x.away = x.away.filter((a) => {
+    if (x.away.length) x.away = x.away.filter((a) => {
       if (a.day > w.day) return true
       x.seats += a.seats
       return false
     })
     distribute(b, x, sailing[b.id] ?? 0)
-    const here = hosts.length
-      ? attraction(b, usableCapacity(b, w.factions[b.ownerId]))
-      : 0
+    if (!hosts.length || b.population * maximumWish < smallestParty) continue
+    const here = attraction(b, usableCapacity(b, w.factions[b.ownerId]))
     let short = 0
     const offers: { h: Host; wishing: number; willing: number }[] = []
     // No bookings change until all offers from this port are ranked.
     let lastBody: string | undefined
     let competing = 0
-    // Even with the maximum attraction and full access, some ports
-    // cannot fill one party. Competing bookings only reduce demand.
-    const maximum = b.population * (yearlyWish * Math.exp(2))
-    if (maximum < smallestParty) continue
+
     for (const h of hosts) {
       if (h.b.bodyId === b.bodyId || h.intake < smallestParty) continue
       const access =
         b.ownerId === ports[0].ownerId
           ? h.access
           : crossBorder(w, b, h.b, recruitment(w, h.b))
+      if (b.population * (maximumWish * access) < smallestParty) continue
       const wish =
         yearlyWish *
         Math.exp(clamp((h.appeal - here) / wishSpread, 2, -4)) *

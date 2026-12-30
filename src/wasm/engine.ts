@@ -1,6 +1,6 @@
 import type { ResidentLedger } from './resident'
 
-// Each instance owns its scratch space. No World or save data lives here.
+import { liveWorld } from './live'
 const capacity = 40
 const priceFields = [
   'base',
@@ -91,7 +91,19 @@ const parameters = [
   'dockCount',
 ] as const
 
-function region(buffer: ArrayBuffer, position: number) {
+const closingFields = [
+  'publicBid',
+  'retail',
+  'domestic',
+  'netback',
+  'filled',
+  'next',
+] as const
+// Scalar order follows Market in clearing.zig. The first seven are input only.
+const closingValues = 23
+const residentColumns = 5
+
+function region(buffer: ArrayBuffer, position: number, clearMarkets: boolean) {
   function columns<T extends string>(fields: readonly T[]) {
     const values = {} as Record<T, Float64Array>
     for (const key of fields) {
@@ -105,7 +117,26 @@ function region(buffer: ArrayBuffer, position: number) {
   const prices = columns(priceFields)
   const production = columns(productionFields)
   const params = new Float64Array(buffer, position, parameters.length)
+  position += params.byteLength
+  const clearing = clearMarkets
+    ? {
+        ...columns(closingFields),
+        values: new Float64Array(buffer, position, closingValues),
+        sources: new Float64Array(
+          buffer,
+          position + closingValues * 8,
+          residentColumns,
+        ),
+        opening: new Float64Array(
+          buffer,
+          position + (closingValues + residentColumns) * 8,
+          capacity,
+        ),
+        result: new Float64Array(buffer, position + 7 * 8, closingValues - 7),
+      }
+    : undefined
   return {
+    clearing,
     demand,
     costs,
     prices,
@@ -124,16 +155,20 @@ export type Region = ReturnType<typeof region>
 function monthlyProduction(
   memory: WebAssembly.Memory,
   api: WebAssembly.Exports,
+  world: ReturnType<typeof liveWorld> | undefined,
+  clearMarkets: boolean,
   resident?: ResidentLedger,
 ) {
-  const { productionBuffer, regionSize, closeMonth } = api
+  const { productionBuffer } = api
+  const regionSize = clearMarkets ? api.marketSize : api.regionSize
+  const closeMonth = clearMarkets ? api.closeMarkets : api.closeMonth
   if (
     typeof productionBuffer !== 'function' ||
     typeof regionSize !== 'function' ||
     typeof closeMonth !== 'function'
   )
     throw new Error('月次生産のWasmが必要です')
-  const start = productionBuffer()
+  let start = productionBuffer()
   const stride = regionSize()
   if (
     stride !==
@@ -143,7 +178,13 @@ function monthlyProduction(
         priceFields.length +
         productionFields.length) *
         capacity +
-        parameters.length)
+        parameters.length +
+        (clearMarkets
+          ? closingFields.length * capacity +
+            closingValues +
+            residentColumns +
+            capacity
+          : 0))
   )
     throw new Error('月次生産の列定義が一致しません')
   const blocks: Region[] = []
@@ -160,18 +201,30 @@ function monthlyProduction(
     get processed() {
       return processed
     },
-    begin(areas: number, sites: number) {
+    begin(areas: number, sites: number, scratchWords = 0) {
       if (
         !Number.isSafeInteger(areas) ||
         areas < 0 ||
         !Number.isSafeInteger(sites) ||
-        sites < areas
+        sites < areas ||
+        !Number.isSafeInteger(scratchWords) ||
+        scratchWords < 0
       )
         throw new RangeError('生産地域数が不正です')
       // Reserve space for up to one input per commodity per line, a separate
       // emergency recipe and the four component stores of every dock.
+      // Only the live route places a resizable ledger before production.
+      // The monthly route keeps its original byte offset even after grow().
+      const position = world ? (productionBuffer as () => number)() : start
+      if (position !== start) {
+        blocks.length = 0
+        start = position
+      }
       const end = start + areas * stride
-      const needed = end + 16 * (areas * capacity * (capacity + 1) + sites * 4)
+      const productionEnd =
+        end + 16 * (areas * capacity * (capacity + 1) + sites * 4)
+      const needed =
+        world?.reserveProduction(productionEnd, scratchWords) ?? productionEnd
       if (needed >= 2 ** 32)
         throw new RangeError('月次生産の作業領域がwasm32の上限を超えました')
       if (needed > memory.buffer.byteLength) {
@@ -190,7 +243,7 @@ function monthlyProduction(
     area(i: number) {
       if (!Number.isInteger(i) || i < 0 || i >= count)
         throw new RangeError('生産地域の添字が不正です')
-      return (blocks[i] ??= region(buffer, start + i * stride))
+      return (blocks[i] ??= region(buffer, start + i * stride, clearMarkets))
     },
     get cursor() {
       return cursor
@@ -215,13 +268,25 @@ function monthlyProduction(
   }
 }
 
-export function createEngine(bytes: BufferSource, resident?: ResidentLedger) {
+export function createEngine(
+  bytes: BufferSource,
+  resident?: ResidentLedger,
+  mode: 'markets' | 'live' | 'production' = resident ? 'live' : 'markets',
+) {
   const api = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
   const memory = api.memory
   if (!(memory instanceof WebAssembly.Memory))
     throw new Error('Wasmの作業領域がありません')
+  const world = mode === 'live' ? liveWorld(memory, api, resident?.clear) : undefined
   return {
-    production: monthlyProduction(memory, api, resident),
+    world,
+    production: monthlyProduction(
+      memory,
+      api,
+      world,
+      mode !== 'production' && !resident,
+      resident,
+    ),
     memory,
     resident,
   }
@@ -230,6 +295,9 @@ export function createEngine(bytes: BufferSource, resident?: ResidentLedger) {
 // Workers and Bench processes select their engine before creating a world.
 export let engine: ReturnType<typeof createEngine> | undefined
 export function setEngine(next: typeof engine) {
-  if (engine !== next) engine?.resident?.clear()
+  if (engine !== next) {
+    engine?.resident?.clear()
+    engine?.world?.state.clear()
+  }
   engine = next
 }

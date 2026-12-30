@@ -4,7 +4,7 @@ import { bodyPopulation } from '../sim/bodyStats'
 import { fiscalSnapshot } from '../sim/budget'
 import { START_DAY, resources } from '../sim/core'
 import { cpiSnapshot } from '../sim/cpi'
-import { stats } from '../sim/economy'
+import { nationStats } from './nationStats'
 import { freight } from '../sim/freight'
 import { occupationSnapshot } from '../sim/occupations'
 import { laborSnapshot } from '../sim/labor'
@@ -54,11 +54,7 @@ export function recordSample(w: World, series: Sample[], after = false) {
         resources.map((r) => m.prices[r]),
       ]),
     ),
-    data: Object.fromEntries(
-      Object.keys(w.factions)
-        .filter((id) => !w.factions[id].mergedInto)
-        .map((id) => [id, stats(w, id)]),
-    ),
+    data: nationStats(w),
   }
   if (series.at(-1)?.day === point.day) series.pop()
   series.push(point)

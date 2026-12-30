@@ -49,18 +49,49 @@ function openPort(w: World, b: Base) {
   )
 }
 
+// No dispatch or request for a hull occurs during destination ranking.
+// Reuse only the origin's available goods, never the bilateral export cap.
+function supply(w: World, source: Base, i: number) {
+  const r = resources[i]
+  if (r === 'energy') return
+  const surplus = released(
+    w,
+    source,
+    i,
+    source.stock[r] -
+      (0.7 + 0.22 * (source.institutions?.risk ?? 0)) * source.reserves[r],
+  )
+  if (surplus <= 0) return
+  const merchant = merchantOffer(w, source, i)
+  const producing = surplusRate(source, r)
+  if (merchant <= 0 && producing <= 0) return
+  return {
+    surplus,
+    limit: merchant > 0 && producing <= 0 ? merchant : Infinity,
+  }
+}
+
+type MarketOffer = {
+  local: Goods
+  remote: Goods
+  available: ReturnType<typeof supply>[]
+  items: number[]
+}
+
 function offer(
   w: World,
   source: Base,
   dest: Base,
   item?: number,
+  prepared?: MarketOffer,
 ): Offer | undefined {
   let best: Offer | undefined
-  const local = marketPrices(w, source.bodyId)
-  const remote = marketPrices(w, dest.bodyId)
+  const local = prepared?.local ?? marketPrices(w, source.bodyId)
+  const remote = prepared?.remote ?? marketPrices(w, dest.bodyId)
   if (item !== undefined && !resources[item]) return
-  const end = item === undefined ? resources.length : item + 1
-  for (let i = item ?? 0; i < end; i++) {
+  const end = prepared ? prepared.items.length : item === undefined ? resources.length : item + 1
+  for (let j = item ?? 0; j < end; j++) {
+    const i = prepared ? prepared.items[j] : j
     const r = resources[i]
     if (
       r === 'energy' ||
@@ -68,15 +99,9 @@ function offer(
       local[r] >= remote[r]
     )
       continue
-    const surplus = released(
-      w,
-      source,
-      i,
-      source.stock[r] -
-        (0.7 + 0.22 * (source.institutions?.risk ?? 0)) * source.reserves[r],
-    )
-    const merchant = merchantOffer(w, source, i)
-    if (surplus <= 0 || (merchant <= 0 && surplusRate(source, r) <= 0)) continue
+    const lot = prepared ? prepared.available[i] : supply(w, source, i)
+    if (!lot) continue
+    const { surplus, limit } = lot
     const deficit = shortage(dest, r)
     if (deficit < 0.04) continue
     // Only a viable spot offer needs to look up the route's contract key.
@@ -84,7 +109,7 @@ function offer(
     const bid = remote[r] / (1 + tariff(w, source.ownerId, dest.ownerId, i))
     if (local[r] >= bid) continue
     const quantity = Math.min(
-      merchant > 0 && surplusRate(source, r) <= 0 ? merchant : Infinity,
+      limit,
       item === undefined ? exportable(w, source, dest, i, surplus) : surplus,
       0.12 * source.reserves[r],
       Math.min(deficit, 0.16) * dest.reserves[r],
@@ -104,6 +129,8 @@ export function resourceBook() {
     leads: [] as Leg[],
     cargo: new Map<string, Goods>(),
     locked: new Map<string, number>(),
+    roadRead: 0,
+    road: new Map<string, number>(),
   }
 }
 
@@ -115,14 +142,12 @@ export function exposure(
   book?: ReturnType<typeof resourceBook>,
 ) {
   const ids = shipIds(w)
-  let road = 0
-  if (w.lastMile)
-    for (const load of w.lastMile)
-      if (payer(load) === origin.ownerId) road += load.contract!.cost
   if (!book) {
     const groups = shipGroups(w)
-    let pending = 0,
-      locked = road
+    let pending = 0, locked = 0
+    if (w.lastMile)
+      for (const load of w.lastMile)
+        if (payer(load) === origin.ownerId) locked += load.contract!.cost
     for (const id of groups ? (groups.bound.get(target.id) ?? []) : ids) {
       const s = w.ships[id]
       if (s && s.targetId === target.id && !s.travel) pending += s.cargo[r]
@@ -156,8 +181,16 @@ export function exposure(
     if (s.parcels) for (const p of s.parcels) cost += p.contract.cost
     book.locked.set(exporter, cost)
   }
+  // Keep last-mile sums separate: this book adds them only after
+  // accumulating all ship costs, in the original floating-point order.
+  if (w.lastMile)
+    while (book.roadRead < w.lastMile.length) {
+      const load = w.lastMile[book.roadRead++]
+      const exporter = payer(load)
+      book.road.set(exporter, (book.road.get(exporter) ?? 0) + load.contract!.cost)
+    }
   const pending = book.cargo.get(target.id)?.[r] ?? 0
-  const locked = (book.locked.get(origin.ownerId) ?? 0) + road
+  const locked = (book.locked.get(origin.ownerId) ?? 0) + (book.road.get(origin.ownerId) ?? 0)
   return { pending, locked }
 }
 
@@ -414,6 +447,10 @@ function selectExchange(w: World, a: Base, allowSingle: boolean) {
   if (!openPort(w, a)) return
   type Candidate = { b: Base; give: Offer; receive?: Offer; score: number }
   const candidates: Candidate[] = []
+  const available = resources.map((_, i) => supply(w, a, i))
+  if (!available.some(Boolean)) return
+  const local = marketPrices(w, a.bodyId)
+  const markets = new Map<string, MarketOffer>()
   const room = handlingRoom(w, a)
   const period = Math.floor(w.day / (a.kind === 'city' ? 60 : 90))
   for (const b of baseIndex(w).all) {
@@ -423,10 +460,23 @@ function selectExchange(w: World, a: Base, allowSingle: boolean) {
       b.kind === 'station'
     )
       continue
+    // Prices are common to the entire body. Keep resource order for
+    // ties, but never revisit an unprofitable market for every town.
+    let prepared = markets.get(b.bodyId)
+    if (!prepared) {
+      const remote = marketPrices(w, b.bodyId)
+      const items: number[] = []
+      for (let i = 0; i < resources.length; i++) {
+        const r = resources[i]
+        if (available[i] && local[r] < remote[r]) items.push(i)
+      }
+      prepared = { local, remote, available, items }
+      markets.set(b.bodyId, prepared)
+    }
+    if (!prepared.items.length) continue
     const destinationRoom = handlingRoom(w, b)
-    // Only an otherwise viable export needs a bilateral check.
     if (destinationRoom <= 0) continue
-    const give = offer(w, a, b)
+    const give = offer(w, a, b, undefined, prepared)
     if (!give || !canTrade(w, a.ownerId, b.ownerId)) continue
     const receive =
       room >= 2 && destinationRoom >= 2 && openPort(w, b)

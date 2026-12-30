@@ -93,6 +93,20 @@ export function reportLoss(w: World, s: Ship) {
   }
   delete s.cover
 }
+export function recordDefault(w: World, b: Base, loan: Loan) {
+  record(
+    w,
+    'crisis',
+    b.name +
+      'の' +
+      loan.borrower +
+      'が開発融資を返済できず、' +
+      loan.lender +
+      'が残債を償却',
+    [b.ownerId, b.id],
+    b.bodyId,
+  )
+}
 function credit(w: World, b: Base, a: Institutions) {
   const shops = b.businesses!
   // Later profits restore the record of a firm that once failed to repay.
@@ -124,18 +138,7 @@ function credit(w: World, b: Base, a: Institutions) {
     }
     a.defaults += loan.balance
     if (x) x.badDebt = (x.badDebt ?? 0) + loan.balance
-    record(
-      w,
-      'crisis',
-      b.name +
-        'の' +
-        loan.borrower +
-        'が開発融資を返済できず、' +
-        loan.lender +
-        'が残債を償却',
-      [b.ownerId, b.id],
-      b.bodyId,
-    )
+    recordDefault(w, b, loan)
     a.loan = undefined
     return
   }

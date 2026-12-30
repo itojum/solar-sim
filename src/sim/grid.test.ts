@@ -1,3 +1,4 @@
+import { position } from '../orbit/kepler'
 import { expect, it } from 'vitest'
 import { createWorld } from './index'
 import { found, refresh, economy } from './economy'
@@ -197,4 +198,15 @@ it('meters only connected works, even when their current value added is negative
   }
   expect(net).toBeLessThan(0)
   expect(p.inputLots).toEqual([2, 1, 0.16, 2, 2, 0.6, 2, 4, 0.02])
+})
+
+it('samples the exact planetary distance for shared dates and restored saves', () => {
+  const { b } = lab()
+  for (const day of [120, 120, 360, 120]) {
+    const site = structuredClone(b)
+    site.grid!.lastDistance = day - 30
+    dispatchGrid(site, day)
+    const [x, y, z] = position('mars', day)
+    expect(site.grid!.au).toBe(Math.sqrt(x * x + y * y + z * z))
+  }
 })

@@ -90,7 +90,7 @@ export function replacementDesk() {
     offered = 0
   // Banks finance robots on the terms of any other equipment: up to 45% of the
   // price, repaid over the four years in which the robots earn it back.
-  function order(b: Base, lines: number, reference = Infinity, f?: Faction) {
+  function order(b: Base, lines: number, reference = Infinity, f?: Faction, equipmentLimit?: number) {
     const p = b.plant
     let buyerCount = 0
     let ownerCount = 0
@@ -151,7 +151,7 @@ export function replacementDesk() {
             f && cash > 0 && (robotPrice <= worth || reference <= worth)
               ? Math.min(
                   (cash * 45) / 55,
-                  projectCredit(borrower(b, name), f, name, false),
+                  projectCredit(borrower(b, name), f, name, false, equipmentLimit),
                 )
               : 0
           const funds = cash + loan
@@ -205,31 +205,38 @@ export function replacementDesk() {
     for (const { site, shop, weight } of sites)
       replacement(site, shop, cost * weight)
   }
-  function settle(b: Base, f?: Faction) {
+  function settle(
+    b: Base,
+    f?: Faction,
+    bill?: { factory: number; network: number; routine: number },
+  ) {
     const names = b.factories ?? []
     let paid = 0
     for (let j = 0; j < names.length; j++) {
       const x = b.businesses?.[names[j]]
       if (x && firms[j]) {
-        const value = firms[j] * (0.35 * delivered[25] + 0.65 * delivered[26])
+        const value =
+          firms[j] *
+          (bill?.factory ?? 0.35 * delivered[25] + 0.65 * delivered[26])
         paid += value
         renew(b, names[j], x, value)
       }
     }
     const net = b.businesses?.情報通信
     if (net && budget[21]) {
-      let value = 0
-      for (const i of [21, 22, 24])
-        value +=
-          delivered[i] *
-          budget[21] *
-          b.plant!.salePrice![21] *
-          (i === 21 ? 1 : i === 22 ? 0.4 : 0.6)
+      let value = bill?.network ?? 0
+      if (!bill)
+        for (const i of [21, 22, 24])
+          value +=
+            delivered[i] *
+            budget[21] *
+            b.plant!.salePrice![21] *
+            (i === 21 ? 1 : i === 22 ? 0.4 : 0.6)
       paid += value
       renew(b, '情報通信', net, value)
     }
-    let filled = 0
-    for (const [i, weight] of shares) filled += weight * delivered[i]
+    let filled = bill?.routine ?? 0
+    if (!bill) for (const [i, weight] of shares) filled += weight * delivered[i]
     for (let j = 0; j < buyers.length; j++) {
       const x = buyers[j],
         cost = bids[j] * filled
@@ -243,7 +250,10 @@ export function replacementDesk() {
       let loan = 0
       if (f && loans[j] > 0 && cost > 0) {
         const site = borrower(b, trades[j])
-        loan = Math.min(cost * loans[j], projectCredit(site, f, trades[j], false))
+        loan = Math.min(
+          cost * loans[j],
+          projectCredit(site, f, trades[j], false),
+        )
         if (loan > 0) borrowForProject(site, f, trades[j], loan, 16)
       }
       owners[j].reserves += loan - cost
@@ -261,5 +271,7 @@ export function replacementDesk() {
     }
     b.plant!.privateOrders = (b.plant!.privateOrders ?? 0) + paid
   }
-  return { order, settle, budget, delivered, waiting }
+  return { order, settle, budget, delivered, waiting,
+    needsBank() { return owners.some((_, i) => loans[i] > 0) },
+  }
 }

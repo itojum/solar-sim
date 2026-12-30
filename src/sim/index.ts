@@ -1,21 +1,20 @@
-import { observeLocal } from './autonomyStudy'
+import { distributeBalances } from './incomeWasm'
+import { closeInstitutions } from './institutionsWasm'
+import { engine as wasm } from '../wasm/engine'
 import { worldLedgers } from './shapes'
 import { withWorkplaces } from './workplaces'
-import { closeActivityPlots } from './activityPlots'
-import { closeServicePlots } from './servicePlots'
 import { closeCycles } from './cycle'
-import {orbitalMetrology} from './orbitalIndustry'
+import { orbitalMetrology } from './orbitalIndustry'
 import { planColonies } from './orbitalColony'
 import { advanceOrbitalDepots } from './orbitalDepot'
 import { redistributeEmptyGroups } from './households'
 import { installOpeningTools } from './methods'
 import { closeIncomeAccounts } from './incomeAssets'
 import { closeOccupations } from './occupations'
-import { planOffice } from './merchantOffice'
 import { groundArrivals } from './ground'
 import { reviewContracts } from './companyContracts'
 import { closeCompanies } from './companies'
-import { closePlots } from './plots'
+import { closeAllPlots } from './closeAllPlots'
 import { baseIndex } from './baseIndex'
 import { reviewCycle, reviewNow } from './rotation'
 import { withShipIds } from './shipIds'
@@ -27,7 +26,7 @@ import { creditMonth } from './credit'
 import { captureInputs } from './quality'
 import { migrate } from './migration'
 import { serveStations } from './station'
-import { demographicMonth } from './demography'
+import { closeDemography } from './demography'
 import names from '../data/civilizations.json'
 import { stepsPerTier } from '../data/technology'
 import { initKnowledge, researchCapacity, selectProject } from './technology'
@@ -50,7 +49,7 @@ import { closeBudget } from './budget'
 import { reviewPolicies, tradeCalendar, withTariffBook } from './tariff'
 import { reviewClosures } from './business'
 import { commerce } from './commerce'
-import { updateMarkets } from './market'
+import { openProductionMonth, updateMarkets } from './market'
 import { checkVoyages } from './voyage'
 import { updateColony } from './stability'
 import type { Base, World } from './types'
@@ -86,6 +85,7 @@ export {
   relationKey,
 } from './core'
 
+import { dailyBatch } from '../wasm/utilities'
 export function createWorld(seed: number, randomNations = false) {
   return initialize(seed, false, randomNations)
 }
@@ -154,19 +154,36 @@ function openingWorld(seed: number, cold: boolean, randomNations: boolean) {
   })
   // Capitals first. Reverse the second pass so each nation has both
   // industrial portfolios (registerFactories uses the site's parity).
-  const reverse = [...countries].reverse()
-  const slots = Math.max(...Object.values(regions).map((r) => r.cities.length))
-  for (let slot = 0; slot < slots; slot++) {
-    for (const f of slot === 1 ? reverse : countries) {
-      const region = regions[f.region!]
-      const city: City | undefined = region.cities[slot]
-      if (!city) continue
-      const percent = populationShares[region.cities.length][slot]
-      const population = region.millions * percent * 10_000
-      const b = found(w, f, 'city', 'earth', city, population)
-      if (!randomNations && !cold) {
-        const [machines, offices, farm] = region.tools
-        installOpeningTools(b, f, [machines, city.officeTools ?? offices, farm])
+  function settleCity(
+    f: (typeof countries)[number],
+    city: City,
+    population: number,
+  ) {
+    const region = regions[f.region!]
+    const b = found(w, f, 'city', 'earth', city, population)
+    if (!randomNations && !cold) {
+      const [machines, offices, farm] = region.tools
+      installOpeningTools(b, f, [machines, city.officeTools ?? offices, farm])
+    }
+  }
+  if (wasm?.world) {
+    for (const { nation, city, population } of wasm.world.founders) {
+      const f = countries[nation]
+      settleCity(f, regions[f.region!].cities[city], population)
+    }
+  } else {
+    const reverse = [...countries].reverse()
+    const slots = Math.max(
+      ...Object.values(regions).map((r) => r.cities.length),
+    )
+    for (let slot = 0; slot < slots; slot++) {
+      for (const f of slot === 1 ? reverse : countries) {
+        const region = regions[f.region!]
+        const city: City | undefined = region.cities[slot]
+        if (!city) continue
+        const percent = populationShares[region.cities.length][slot]
+        const population = region.millions * percent * 10_000
+        settleCity(f, city, population)
       }
     }
   }
@@ -208,37 +225,53 @@ function openingWorld(seed: number, cold: boolean, randomNations: boolean) {
 // Advance by exactly one day. Stagger monthly planning across a 30-day cycle.
 // IDs are serial and never reassigned, so serialization preserves each AI's phase.
 export function step(w: World) {
-  w.day++
+  const slot = wasm?.world
+    ? wasm.world.advanceDay(w)
+    : (++w.day - START_DAY) % 30
+  if (wasm?.world && !wasm.resident) wasm.world.state.enter(w, !slot)
   if (w.orbitalDepots) advanceOrbitalDepots(w)
-  const slot = (w.day - START_DAY) % 30
   tradeCalendar(w)
   groundArrivals(w)
   reviewClosures(w)
-  const yards: Base[] = []
+  let yards: Base[] | undefined
   const bases = baseIndex(w).all
-  for (const b of bases) {
-    let underAttack = false
-    for (let i = 0; i < w.wars.length; i++) {
-      if (w.wars[i].targetId !== b.id) continue
-      underAttack = true
-      break
+  const utilities = dailyBatch(wasm?.world)
+  const { day, wars } = w
+  if (utilities) {
+    const emergencies: Base[] = []
+    for (let i = 0; i < bases.length; i++) {
+      const b = bases[i]
+      utilities.prepare(bases, i, day, wars)
+      if (utilities.apply(b, day) && slot) emergencies.push(b)
+      if (b.shipOrders?.length) (yards ??= []).push(b)
     }
-    const emergency = economy(b, w.day, underAttack)
-    if (slot && emergency) refresh(b, w.factions[b.ownerId])
-    if (b.shipOrders?.length) yards.push(b)
+    for (const b of emergencies) refresh(b, w.factions[b.ownerId])
+  } else {
+    // War targets cannot change until after all today's shifts. Do not
+    // allocate a predicate or scan the same list at every settlement.
+    const target = wars[0]?.targetId
+    const targets = wars.length > 1 ? new Set(wars.map(war => war.targetId)) : undefined
+    for (let i = 0; i < bases.length; i++) {
+      const b = bases[i]
+      const attacked = targets ? targets.has(b.id) : target === b.id
+      if (economy(b, day, attacked) && slot) refresh(b, w.factions[b.ownerId])
+      if (b.shipOrders?.length) (yards ??= []).push(b)
+    }
   }
-  if (yards.length) advanceYards(w, yards)
+  if (yards) advanceYards(w, yards)
   const finish = () => finishDay(w, slot, reviewCycle(bases.length))
   withShipIds(w, slot ? finish : () => withWorkplaces(finish), slot)
 }
 
 function closeMonth(w: World, cycle: number) {
-  updateMarkets(w)
-  for (const b of baseIndex(w).all) planOffice(b, w.day)
-  productionMonth(w, cycle)
-  for (const b of baseIndex(w).all) {
-    institutions(w, b, w.factions[b.ownerId])
-    if (b.orbitalLink?.crew) orbitalMetrology(w,b)
+  productionMonth(w, cycle, false, openProductionMonth(w))
+  const sites = baseIndex(w).all
+  if (wasm?.world) closeInstitutions(wasm.world, w, sites)
+  for (const b of sites) {
+    if (!wasm?.world) {
+      institutions(w, b, w.factions[b.ownerId])
+      if (b.orbitalLink?.crew) orbitalMetrology(w, b)
+    }
     if (b.plant) captureInputs(b.plant)
   }
   postMonthlySales(w, () => {
@@ -254,22 +287,19 @@ function closeMonth(w: World, cycle: number) {
   closeBudget(w)
   auditBudgets(w)
   creditMonth(w)
-  closePlots(w)
-  closeServicePlots(w)
-  closeActivityPlots(w)
+  closeAllPlots(w)
   closeCompanies(w)
   closeCycles(w)
   if (w.companyPriority || w.priority) reviewContracts(w)
-  for (const b of baseIndex(w).all)
+  if (wasm?.world) distributeBalances(wasm.world, baseIndex(w).all)
+  else for (const b of baseIndex(w).all)
     if (b.households) redistributeEmptyGroups(b.households, true)
   closeIncomeAccounts(w)
   migrate(w)
   serveStations(w)
   planColonies(w)
-  for (const b of baseIndex(w).all) {
-    if (w.autonomyStudy) observeLocal(w.autonomyStudy, b)
-    demographicMonth(b)
-  }
+  const residents = baseIndex(w).all
+  closeDemography(residents, w.autonomyStudy)
   observeEconomy(w)
   reviewPolicies(w)
   conflicts(w)
@@ -281,7 +311,7 @@ function closeMonth(w: World, cycle: number) {
 function finishDay(w: World, slot: number, cycle: number) {
   const { ports, passengers } = checkVoyages(w)
   arrivals(w, ports)
-  advanceTravel(w, passengers)
+  if (passengers.length) advanceTravel(w, passengers)
   if (!slot) closeMonth(w, cycle)
   // Freeze the planning boundary so a same-day secession cannot take
   // another turn. Serial IDs are contiguous and never deleted.
@@ -295,6 +325,7 @@ function finishDay(w: World, slot: number, cycle: number) {
     reviewRecovery(w, f, homes)
     research(w, f, homes)
     reviewFrontier(w, f, homes)
+    let changed = false
     for (const b of homes) {
       updateColony(w, b)
       upgrade(w, b, f, reviewNow(b, w.day, cycle))
@@ -302,8 +333,9 @@ function finishDay(w: World, slot: number, cycle: number) {
       secede(w, b, f)
       resupply(w, b)
       exchange(w, b)
+      if (b.ownerId !== id) changed = true
     }
-    const current = homes.filter((b) => b.ownerId === id)
+    const current = changed ? homes.filter((b) => b.ownerId === id) : homes
     expand(w, f, current)
     diplomacy(w, f, current)
     scheduleTravel(w, f, current)

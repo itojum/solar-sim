@@ -1,0 +1,141 @@
+const std = @import("std");
+const economy = @import("economy.zig");
+const pricing = @import("market-settlement.zig");
+const Column = [40]f64;
+
+// Only the live engine appends this block. Replays keep their original ABI.
+const Market = extern struct {
+    region: economy.Region,
+    public: Column,
+    retail: Column,
+    domestic: Column,
+    netback: Column,
+    filled: Column,
+    next: Column,
+    active: f64,
+    rivals: f64,
+    robot_bid: f64,
+    customers: f64,
+    goods: f64,
+    unmanned: f64,
+    cycles: f64,
+    reserve: f64,
+    returned: f64,
+    industry: f64,
+    household: f64,
+    civil: f64,
+    defense: f64,
+    essential: f64,
+    total: f64,
+    durable: f64,
+    nutrient: f64,
+    oxygen: f64,
+    coverage: f64,
+    welfare: f64,
+    renewal: pricing.Renewal,
+    sources: [5]f64,
+    opening: Column,
+
+};
+
+export fn marketSize() usize {
+    return @sizeOf(Market);
+}
+
+export fn closeMarkets(count: u32, pairs: u32) bool {
+    if (comptime @import("builtin").is_test) return false;
+    const start = economy.productionBuffer();
+    const end = start + @as(u64, count) * @sizeOf(Market);
+    if (end + @as(u64, pairs) * @sizeOf(economy.Pair) > @as(u64, @wasmMemorySize(0)) * 65536) return false;
+    const markets: [*]Market = @ptrFromInt(start);
+    const entries: [*]economy.Pair = @ptrFromInt(@as(usize, @intCast(end)));
+    var cursor: usize = 0;
+    for (markets[0..count]) |*m| {
+        if (m.active != 0 and m.sources[0] != 0) {
+            const source = @import("state.zig").row;
+            m.opening = (source(m.sources[0]) orelse return false).*;
+            m.region.stock = m.opening;
+            m.region.price = (source(m.sources[1]) orelse return false).*;
+            m.region.unit_cost = (source(m.sources[2]) orelse return false).*;
+            m.region.embedded = (source(m.sources[3]) orelse return false).*;
+            m.region.freight = (source(m.sources[4]) orelse return false).*;
+        }
+        if (!economy.closeRegion(&m.region, entries[0..pairs], &cursor, m.active != 0)) return false;
+        if (m.active != 0 and !settle(m)) return false;
+    }
+    // Every market must validate before any live inventory changes.
+    if (cursor != pairs) return false;
+    for (markets[0..count]) |*m| {
+        if (m.active == 0 or m.sources[0] == 0) continue;
+        const source = @import("state.zig").row;
+        const r = &m.region;
+        source(m.sources[0]).?.* = r.stock;
+        source(m.sources[1]).?[5..].* = m.next[5..].*;
+        const cost = source(m.sources[2]).?;
+        const embedded = source(m.sources[3]).?;
+        const freight = source(m.sources[4]).?;
+        for (5..40) |i| {
+            if (r.made[i] <= 0 and !(i == 5 and r.emergency_made > 0)) continue;
+            cost[i] = r.unit_cost[i];
+            embedded[i] = r.embedded[i];
+            freight[i] = r.freight[i];
+        }
+    }
+    return true;
+}
+
+fn settle(m: *Market) bool {
+    const r = &m.region;
+    const competition = 1 + 0.018 * @min(m.rivals, 10);
+    m.essential = m.household;
+    m.total = 0;
+    m.durable = -1;
+    m.filled = @splat(0);
+    var needs: f64 = 0;
+    var served: f64 = 0;
+    for (5..40) |i| {
+        const sold = r.purchased[i];
+        const demand = r.orders[i];
+        if (demand > 0) {
+            if (r.demand.replacements[i] > 0) m.filled[i] = sold / demand;
+            if (m.public[i] != 0) {
+                const fraction: f64 = if (i >= 34 and i <= 36) 0.1 else 1;
+                const actual = r.price[i] * sold * ((fraction * m.public[i]) / demand);
+                m.total += actual;
+                const account = if (i >= 34) &m.defense else &m.civil;
+                account.* = @max(0, account.*) + actual;
+            }
+        }
+        r.stock[i] -= sold;
+        r.used[i] += sold;
+        if (i == 20) {
+            r.inputs[i] += sold;
+            m.nutrient = if (m.cycles == 0) sold * r.price[i] else if (m.industry > 0) @min(1, sold / (0.065 * m.industry)) else 0;
+        }
+        if (i == 5 and m.cycles != 0 and m.unmanned == 0) {
+            const reserve = @min(m.reserve, @max(0, demand - sold));
+            m.reserve -= reserve;
+            m.oxygen = sold + m.returned + reserve;
+            m.coverage = if (demand + m.returned > 0) @min(1, m.oxygen / (demand + m.returned)) else 1;
+        }
+        if (m.domestic[i] != 0 and m.unmanned == 0) {
+            const priority = i == 5 or i == 27 or i == 28;
+            if (demand > 0) {
+                const units = sold * @min(1, m.retail[i] / demand);
+                if (i == 32) m.durable = units;
+                m.household += units * r.price[i];
+                if (priority) m.essential += units * r.price[i];
+            }
+            const weight: f64 = if (priority) 2 else 1;
+            const wanted = m.domestic[i] * m.customers;
+            const affordable = if (m.customers != 0) @min(1, m.retail[i] / (wanted * (if (priority) @as(f64, 1) else m.goods))) else 1;
+            served += weight * (if (i == 5 and m.cycles != 0 and m.customers != 0) @min(1, m.oxygen / wanted) else affordable * (if (demand > 0) sold / demand else 1));
+            needs += weight;
+        }
+        m.next[i] = pricing.closingPrice(r, i, competition, m.netback[i], m.robot_bid, r.stock[i]);
+        if (!(m.next[i] > 0) or !std.math.isFinite(m.next[i])) return false;
+    }
+    m.renewal = pricing.renewal(r, &m.filled);
+    m.welfare = if (needs > 0) std.math.clamp(served / needs, 0, 1) else 1;
+    return true;
+}

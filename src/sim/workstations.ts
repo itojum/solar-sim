@@ -29,14 +29,14 @@ export const farmTools = [
 ] as const
 export type ToolLevel = 0 | 1 | 2 | 3 | 4 | 5
 const farmOutput = [0.16, 0.19, 1, 2, 4, 8]
-const output = [0.25, 0.5, 1, 1.5, 2.5, 4]
+export const toolOutput = [0.25, 0.5, 1, 1.5, 2.5, 4]
 export function toolsAt(
   b: Base,
   name: string,
   level: ToolLevel | null | undefined = b.equipment?.[name]?.tools,
 ) {
   if (level == null) return 1
-  const potential = name === '農場' ? farmOutput[level] : output[level]
+  const potential = name === '農場' ? farmOutput[level] : toolOutput[level]
   // Loss of power can disable advanced functions, never upgrade hand tools.
   if (potential <= 1) return potential
   const available =

@@ -92,3 +92,49 @@ it('uses the replacement basket after another closing and rebuilds supplier tota
   expect(warning()).toBeUndefined()
   expect(f.monitor).toEqual(loaded.factions.f0.monitor)
 })
+
+it('matches Wasm warning order, supplier shares and notification history across reloads', async ({
+  onTestFinished,
+}) => {
+  const { testEngine } = await import('../test/wasm')
+  const { setEngine } = await import('../wasm/engine')
+  const w = createWorld(2026)
+  for (let i = 0; i < 30; i++) step(w)
+  const f = w.factions.f0
+  f.monitor = undefined
+  f.tradeWindow = Array.from({ length: 12 }, (_, j) => ({
+    day: w.day + j * 30,
+    balance: -12,
+    gdp: 100,
+    incoming: [],
+    made: [],
+    used: [],
+    suppliers: { f1: { 1: 3, 2: 4 }, f2: { 1: 3 } },
+  }))
+  Object.assign(f.budget!, { debt: 120, interest: 5, spending: 10 })
+  function observe(world: typeof w) {
+    for (let i = 0; i < 25; i++) {
+      if (i === 17) world = structuredClone(world)
+      Object.assign(world.factions.f0.accounts!, {
+        real: i < 12 ? 100 : 78,
+        cpi: i < 12 ? 100 : 90,
+        gdp: 100,
+      })
+      world.day += 30
+      observeEconomy(world)
+      observeEconomy(world)
+    }
+    return world
+  }
+  const reference = observe(structuredClone(w))
+  const wasm = testEngine()
+  setEngine(wasm)
+  onTestFinished(() => setEngine(undefined))
+  const actual = observe(w)
+  expect(wasm.world!.counts[96]).toBe(25)
+  expect(actual.factions.f0.monitor!.issues).toHaveLength(5)
+  for (const id in w.factions)
+    expect(actual.factions[id].monitor).toEqual(reference.factions[id].monitor)
+  expect(actual.chronicle).toEqual(reference.chronicle)
+  expect(actual.rngState).toBe(reference.rngState)
+})

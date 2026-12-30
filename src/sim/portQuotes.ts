@@ -64,10 +64,14 @@ export function shippingSurplus(b: Port, i: number, regular: number) {
 export function shortage(b: Store, i: number, pending = 0) {
   const goal = storeGoal(b, i)
   const held = stock(b, i)
-  const replenish = Math.min(
-    goal + displaced(b, i, held) - held,
-    b.plant.used[i],
-  )
+  return shortageAt(b, i, pending, goal, held, displaced(b, i, held))
+}
+
+// Voyage sizing already has these three balances for its capacity check.
+export function shortageAt(
+  b: Store, i: number, pending: number, goal: number, held: number, own: number,
+) {
+  const replenish = Math.min(goal + own - held, b.plant.used[i])
   const limit = (machinery(i) ? 0.25 : 0.22) * goal
   return Math.min(limit, Math.max(safe * goal - held, replenish)) - pending
 }
@@ -142,21 +146,37 @@ export function bidPrice(b: Store, i: number) {
   }
   return bid
 }
+// Keep only the spherical distance between this pair of weather records.
+// Coordinates can change in place, and restored worlds have new objects.
+// Access, ownership, prices and cargo mass are live for every quote.
+type Point = Base['weather']
+type Route = { lat: number; lon: number; distance: number }
+type Origin = { lat: number; lon: number; routes: WeakMap<Point, Route> }
+const surface = new WeakMap<Point, Origin>()
+function surfaceDistance(a: Point, b: Point) {
+  let origin = surface.get(a)
+  if (!origin || origin.lat !== a.lat || origin.lon !== a.lon) {
+    origin = { lat: a.lat, lon: a.lon, routes: new WeakMap() }
+    surface.set(a, origin)
+  }
+  const known = origin.routes.get(b)
+  if (known && known.lat === b.lat && known.lon === b.lon) return known.distance
+  const rad = Math.PI / 180
+  const chord =
+    Math.sin(((a.lat - b.lat) * rad) / 2) ** 2 +
+    Math.cos(a.lat * rad) *
+      Math.cos(b.lat * rad) *
+      Math.sin(((a.lon - b.lon) * rad) / 2) ** 2
+  const distance =
+    (2 * Math.asin(Math.sqrt(Math.min(1, Math.max(0, chord))))) / Math.PI
+  origin.routes.set(b, { lat: b.lat, lon: b.lon, distance })
+  return distance
+}
+
 export function localFreight(from: Base, to: Base, i: number, ask: number) {
   let haul = 1
   if (i < 5) {
-    // Surface distance as a fraction of a half-circumference. Electricity
-    // uses the grid rather than local cargo handling.
-    const a = from.weather,
-      b = to.weather
-    const rad = Math.PI / 180
-    const chord =
-      Math.sin(((a.lat - b.lat) * rad) / 2) ** 2 +
-      Math.cos(a.lat * rad) *
-        Math.cos(b.lat * rad) *
-        Math.sin(((a.lon - b.lon) * rad) / 2) ** 2
-    const distance =
-      (2 * Math.asin(Math.sqrt(Math.min(1, Math.max(0, chord))))) / Math.PI
+    const distance = surfaceDistance(from.weather, to.weather)
     const access =
       i === 2
         ? 1

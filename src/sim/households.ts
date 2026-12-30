@@ -1,3 +1,4 @@
+import { engine as wasm } from '../wasm/engine'
 import { groupFields, householdFields } from './shapes'
 import {
   settleAmenities,
@@ -569,30 +570,8 @@ export function settleHouseholds(
   const groups = h.groups
   const service = privateServiceBill(b)
   p.household = (p.household ?? 0) + service
-  let essential = 0,
-    optional = 0,
-    assets = 0
-  for (let i = 0; i < groups.length; i++) {
-    const g = groups[i]
-    essential += g.essential
-    optional += g.optional
-    assets += g.population * assetWeights[i]
-  }
-  const vitalPaid = Math.min(essential, p.essentialPaid ?? 0)
-  const optionalPaid = Math.min(optional, Math.max(0, p.household - vitalPaid))
-  const price = p.salePrice?.[32] ?? p.price[32]
-  const durables = Math.min(h.durableBought ?? 0, h.durableOrder ?? 0)
-  const regular = Math.max(
-    0,
-    optional - (h.durableOrder ?? 0) * price - (b.serviceDemand ?? 0),
-  )
-  const regularPaid = Math.max(0, optionalPaid - durables * price - service)
   const net = regionalPay ?? netPayroll(b)
-  // Transfers within a family support dependants and unemployed members.
-  const pool = net * 0.41
-  const unemployed = groups[2].population
-  const dependants = unemployed + groups[3].population
-  const salaried = groups[0].population + groups[1].population
+  const price = p.salePrice?.[32] ?? p.price[32]
   const cpi = consumerIndex(b) / 100
   const floor = 0.03 * cpi
   const target = h.aspirations?.factor ?? 1
@@ -626,6 +605,118 @@ export function settleHouseholds(
     for (const site of sites) site.households!.amenities = settleAmenities(site)
   const shared = livingFactors(b)
   const local = sites?.map(livingFactors)
+  function score(i: number, realized: number, purchasing: number) {
+    groups[i].standard = livingScore(shared, realized, purchasing)
+    // Purchasing power is pooled. Amenities and shortages remain local.
+    if (sites && local)
+      for (let j = 0; j < sites.length; j++)
+        sites[j].households!.groups[i].standard = livingScore(
+          local[j],
+          realized,
+          purchasing,
+        )
+  }
+  if (wasm?.world) {
+    const rows = [
+      b.population,
+      p.household,
+      p.essentialPaid ?? 0,
+      h.durableBought ?? 0,
+      h.durableOrder ?? 0,
+      price,
+      tax,
+      service,
+      b.serviceDemand ?? 0,
+      net,
+      b.dividends ?? 0,
+    ]
+    for (const g of groups)
+      rows.push(
+        g.population,
+        g.essential,
+        g.optional,
+        g.durableOrder ?? 0,
+        g.serviceOrder ?? 0,
+        g.savings,
+      )
+    for (const g of groups) rows.push(g.benefits)
+    rows.push(
+      floor,
+      target,
+      (h.aid ?? 0) + (b.insurance?.payouts ?? 0),
+      l.unemployment,
+      h.duration,
+      h.hardship,
+    )
+    const header = rows.length
+    const count = sites?.length ?? 0
+    const limit = Math.floor((4096 - 39) / 24)
+    const shares = count ? new Float64Array(24 * count) : undefined
+    let out: Float64Array
+    let start = 0
+    do {
+      rows.length = header
+      const end = Math.min(count, start + limit)
+      for (let j = start; j < end; j++) {
+        const city = sites![j],
+          jobs = city.labor!
+        rows.push(
+          city.population,
+          jobs.payroll - jobs.incomeTax - city.insurance!.premiums,
+          city.dividends ?? 0,
+          city.plant!.household ?? 0,
+        )
+        for (const g of city.households!.groups) rows.push(g.population)
+        for (const g of city.households!.groups) rows.push(g.savings)
+      }
+      out = wasm.world.run(31, rows, 39 + (end - start) * 24)
+      shares?.set(out.subarray(39), start * 24)
+      start = end
+    } while (start < count)
+    for (let i = 0; i < 4; i++) {
+      const g = groups[i],
+        offset = i * 8
+      g.durableBought = out[offset]
+      g.durables = (g.durables ?? 0) + g.durableBought
+      g.spent = out[offset + 1]
+      g.wages = out[offset + 2]
+      g.support = out[offset + 3]
+      g.dividends = out[offset + 4]
+      g.savings = out[offset + 5]
+      score(i, out[offset + 6], out[offset + 7])
+    }
+    h.realized = out[32]
+    h.income = out[33]
+    h.poverty = out[34]
+    h.means = out[35]
+    h.support = out[36]
+    h.inequality = out[37]
+    h.duration = out[38]
+    h.hardship = l.unemployment
+    return shares
+  }
+  let essential = 0,
+    optional = 0,
+    assets = 0
+  for (let i = 0; i < groups.length; i++) {
+    const g = groups[i]
+    essential += g.essential
+    optional += g.optional
+    assets += g.population * assetWeights[i]
+  }
+  const vitalPaid = Math.min(essential, p.essentialPaid ?? 0)
+  const optionalPaid = Math.min(optional, Math.max(0, p.household - vitalPaid))
+  const durables = Math.min(h.durableBought ?? 0, h.durableOrder ?? 0)
+  const regular = Math.max(
+    0,
+    optional - (h.durableOrder ?? 0) * price - (b.serviceDemand ?? 0),
+  )
+  const regularPaid = Math.max(0, optionalPaid - durables * price - service)
+  // Transfers within a family support dependants and unemployed members.
+  const pool = net * 0.41
+  const unemployed = groups[2].population
+  const dependants = unemployed + groups[3].population
+  const salaried = groups[0].population + groups[1].population
   let poverty = 0,
     variance = 0,
     mean = 0,
@@ -684,15 +775,7 @@ export function settleHouseholds(
       ? unit(g.spent / (g.population * floor * tax))
       : 0
     h.realized += share * realized
-    g.standard = livingScore(shared, realized, purchasing)
-    // Purchasing power is pooled. Amenities and shortages remain local.
-    if (sites && local)
-      for (let j = 0; j < sites.length; j++)
-        sites[j].households!.groups[i].standard = livingScore(
-          local[j],
-          realized,
-          purchasing,
-        )
+    score(i, realized, purchasing)
   }
   for (let i = 0; i < 4; i++)
     for (let j = 0; j < i; j++)

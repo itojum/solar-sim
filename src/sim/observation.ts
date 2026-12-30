@@ -1,3 +1,5 @@
+import { engine } from '../wasm/engine'
+import type { liveWorld } from '../wasm/live'
 import { impediment, reviewsRequired, supportMonths } from './independence'
 import { record } from './core'
 import type { TradePeriod } from './dutyPolicy'
@@ -103,8 +105,225 @@ function supplierTotals(suppliers: Suppliers) {
   return sums
 }
 
+function tradeIssue(red: number, ratio: number, score: number): Entry {
+  return {
+    key: 'trade',
+    title: '貿易赤字が継続',
+    detail:
+      '12期中' +
+      red +
+      '期が赤字。純輸入はGDPの' +
+      pct(ratio) +
+      '。輸入価格が上がると家計や工場の負担が増します。',
+    score,
+  }
+}
+function supplierIssue(ratio: number, partner: string, score: number): Entry {
+  return {
+    key: 'supplier',
+    title: '輸入先が集中',
+    detail:
+      '直近12期の輸入額の' +
+      pct(ratio) +
+      'が' +
+      partner +
+      'から。協定離脱や封鎖で調達が滞るおそれがあります。',
+    score,
+  }
+}
+function debtIssue(
+  months: number,
+  debt: number,
+  service: number,
+  score: number,
+): Entry {
+  return {
+    key: 'debt',
+    title: '債務負担が重い',
+    detail:
+      '直近' +
+      months +
+      '期平均で債務はGDPの' +
+      pct(debt) +
+      '、利払いは歳出の' +
+      pct(service) +
+      '。借換金利が上がると公共投資の余力が減ります。',
+    score,
+  }
+}
+function growthIssue(growth: number, score: number): Entry {
+  return {
+    key: 'growth',
+    title: '実質GDPが縮小',
+    detail:
+      '直近12期平均が前の12期比で' +
+      pct(growth) +
+      '。物価の影響を除いても付加価値が減り、税収や雇用が弱まるおそれがあります。',
+    score,
+  }
+}
+function pricesIssue(change: number, score: number): Entry {
+  return {
+    key: 'prices',
+    title: '消費者物価の下落が継続',
+    detail:
+      '直近12期の平均CPIは前の12期比で' +
+      pct(change) +
+      '。販売価格が下がると固定費や債務の負担が重くなります。',
+    score,
+  }
+}
+
+function publish(
+  w: World,
+  f: Faction,
+  m: Monitor,
+  issues: Entry[],
+  alert?: Entry,
+) {
+  if (alert && m.rows.length >= 12) {
+    record(
+      w,
+      'crisis',
+      f.name + 'で経済警戒。' + alert.title + '。' + alert.detail,
+      [f.id],
+      w.bases[f.capitalId]?.bodyId,
+    )
+    m.notified[alert.key] = w.day
+  }
+  m.issues = issues
+}
+
+const keys = ['trade', 'supplier', 'debt', 'growth', 'prices']
+function observeBatch(w: World, live: ReturnType<typeof liveWorld>) {
+  const input: number[] = []
+  const fresh: { basket: Suppliers; rows: Purchase[]; offsets: number[] }[] = []
+  const pending: { f: Faction; m: Monitor; i: number; names: string[] }[] = []
+  for (const f of Object.values(w.factions)) {
+    const a = f.accounts,
+      b = f.budget
+    if (f.mergedInto || !a || !b || f.monitor?.day === w.day) continue
+    const m: Monitor = f.monitor ?? {
+      day: w.day,
+      rows: [],
+      issues: [],
+      notified: {},
+    }
+    const i = input.length
+    const history = m.rows.slice(-23)
+    const trade = f.tradeWindow?.length === 12 ? f.tradeWindow : []
+    input.push(
+      a.real,
+      a.cpi ?? 0,
+      a.gdp,
+      b.debt,
+      b.spending,
+      b.interest,
+      history.length,
+      trade.length,
+      0,
+    )
+    for (const key of keys)
+      input.push(m.issues.find((x) => x.key === key)?.score ?? 0)
+    for (const key of keys) input.push(w.day - (m.notified[key] ?? -Infinity))
+    input.push(0, 0)
+    for (const p of history) input.push(p.real, p.cpi, p.debt, p.service)
+    const suppliers = new Map<string, number>()
+    const baskets = trade.map(({ suppliers: basket }) => {
+      const known = basket && purchases.get(basket)
+      const rows =
+        known ?? Object.keys(basket ?? {}).map((id) => ({ id, value: 0 }))
+      for (const { id } of rows)
+        if (!suppliers.has(id)) suppliers.set(id, suppliers.size)
+      const offsets: number[] = []
+      if (basket && !known) fresh.push({ basket, rows, offsets })
+      return { rows, offsets, known }
+    })
+    input[i + 8] = suppliers.size
+    for (let j = 0; j < suppliers.size; j++) input.push(0)
+    for (let j = 0; j < trade.length; j++) {
+      const { rows, offsets, known } = baskets[j]
+      const period = trade[j]
+      input.push(period.balance, period.gdp, rows.length)
+      for (const { id, value } of rows) {
+        const index = suppliers.get(id)!
+        if (known) input.push(index, value)
+        else {
+          // Negative index marks a new basket. Zig writes the sum back
+          // over its count, ready to reuse for the next eleven closings.
+          const goods = period.suppliers![id]
+          offsets.push(input.length + 1)
+          input.push(-1 - index, 0)
+          const start = input.length
+          for (const item in goods) input.push(goods[item])
+          input[start - 1] = input.length - start
+        }
+      }
+    }
+    pending.push({ f, m, i, names: [...suppliers.keys()] })
+  }
+  if (!pending.length) return
+  const data = live.ledger(96, input.length, (d) => d.set(input))
+  for (const { basket, rows, offsets } of fresh) {
+    for (let j = 0; j < rows.length; j++) rows[j].value = data[offsets[j]]
+    purchases.set(basket, rows)
+  }
+  for (const { f, m, i, names } of pending) {
+    f.monitor = m
+    m.day = w.day
+    m.rows.push({
+      real: f.accounts!.real,
+      cpi: f.accounts!.cpi ?? 0,
+      debt: data[i],
+      service: data[i + 1],
+    })
+    if (m.rows.length > 24) m.rows.shift()
+    const issues: Entry[] = []
+    let alert: Entry | undefined
+    for (let j = 0; j < 5; j++) {
+      const key = data[i + 15 + j],
+        score = data[i + 10 + key]
+      if (!(score > 0)) break
+      let issue: Entry
+      switch (key) {
+        case 0:
+          issue = tradeIssue(data[i + 2], data[i + 3], score)
+          break
+        case 1:
+          issue = supplierIssue(
+            data[i + 4],
+            w.factions[names[data[i + 5]]]?.name ?? '単一国',
+            score,
+          )
+          break
+        case 2:
+          issue = debtIssue(
+            Math.min(12, m.rows.length),
+            data[i + 6],
+            data[i + 7],
+            score,
+          )
+          break
+        case 3:
+          issue = growthIssue(data[i + 8], score)
+          break
+        case 4:
+          issue = pricesIssue(data[i + 9], score)
+          break
+
+        default:
+          throw Error('経済警戒の項目が不正です')
+      }
+      issues.push(issue)
+      if (key === data[i + 20]) alert = issue
+    }
+    publish(w, f, m, issues, alert)
+  }
+}
+
 // Only closing data is used. No changes to trade, RNG or the fiscal rules.
 export function observeEconomy(w: World) {
+  if (engine?.world) return observeBatch(w, engine.world)
   for (const f of Object.values(w.factions)) {
     const a = f.accounts,
       b = f.budget
@@ -126,8 +345,6 @@ export function observeEconomy(w: World) {
     })
     if (rows.length > 24) rows.shift()
     const issues: Entry[] = []
-    const add = (key: string, title: string, detail: string, score: number) =>
-      issues.push({ key, title, detail, score })
     const trade = f.tradeWindow ?? []
     if (trade.length === 12) {
       let out = 0,
@@ -152,26 +369,14 @@ export function observeEconomy(w: World) {
         }
       }
       if (gdp > 0 && red >= 9 && out / gdp > 0.03)
-        add(
-          'trade',
-          '貿易赤字が継続',
-          '12期中' +
-            red +
-            '期が赤字。純輸入はGDPの' +
-            pct(out / gdp) +
-            '。輸入価格が上がると家計や工場の負担が増します。',
-          out / gdp / 0.05,
-        )
+        issues.push(tradeIssue(red, out / gdp, out / gdp / 0.05))
       if (amount > 0 && top / amount >= 0.7)
-        add(
-          'supplier',
-          '輸入先が集中',
-          '直近12期の輸入額の' +
-            pct(top / amount) +
-            'が' +
-            (w.factions[partner]?.name ?? '単一国') +
-            'から。協定離脱や封鎖で調達が滞るおそれがあります。',
-          (top / amount) * 1.4,
+        issues.push(
+          supplierIssue(
+            top / amount,
+            w.factions[partner]?.name ?? '単一国',
+            (top / amount) * 1.4,
+          ),
         )
     }
     const recent = rows.slice(-12)
@@ -179,17 +384,8 @@ export function observeEconomy(w: World) {
       const debt = avg(recent, 'debt'),
         service = avg(recent, 'service')
       if ((debt >= 1 && service >= 0.15) || service >= 0.25 || debt >= 1.5)
-        add(
-          'debt',
-          '債務負担が重い',
-          '直近' +
-            recent.length +
-            '期平均で債務はGDPの' +
-            pct(debt) +
-            '、利払いは歳出の' +
-            pct(service) +
-            '。借換金利が上がると公共投資の余力が減ります。',
-          Math.max(debt, service * 6),
+        issues.push(
+          debtIssue(recent.length, debt, service, Math.max(debt, service * 6)),
         )
     }
     if (rows.length === 24) {
@@ -197,15 +393,7 @@ export function observeEconomy(w: World) {
         real = avg(prior, 'real')
       if (real > 0) {
         const growth = avg(recent, 'real') / real - 1
-        if (growth < -0.05)
-          add(
-            'growth',
-            '実質GDPが縮小',
-            '直近12期平均が前の12期比で' +
-              pct(growth) +
-              '。物価の影響を除いても付加価値が減り、税収や雇用が弱まるおそれがあります。',
-            -growth * 15,
-          )
+        if (growth < -0.05) issues.push(growthIssue(growth, -growth * 15))
       }
       if (rows.every((r) => r.cpi > 0)) {
         const change = avg(recent, 'cpi') / avg(prior, 'cpi') - 1
@@ -213,14 +401,7 @@ export function observeEconomy(w: World) {
           change < -0.01 &&
           recent.filter((r, i) => r.cpi < prior[i].cpi).length >= 9
         )
-          add(
-            'prices',
-            '消費者物価の下落が継続',
-            '直近12期の平均CPIは前の12期比で' +
-              pct(change) +
-              '。販売価格が下がると固定費や債務の負担が重くなります。',
-            -change * 35,
-          )
+          issues.push(pricesIssue(change, -change * 35))
       }
     }
     issues.sort((x, y) => y.score - x.score)
@@ -232,16 +413,6 @@ export function observeEconomy(w: World) {
         ) &&
         w.day - (m.notified[x.key] ?? -Infinity) >= 1080,
     )
-    if (alert && rows.length >= 12) {
-      record(
-        w,
-        'crisis',
-        f.name + 'で経済警戒。' + alert.title + '。' + alert.detail,
-        [f.id],
-        w.bases[f.capitalId]?.bodyId,
-      )
-      m.notified[alert.key] = w.day
-    }
-    m.issues = issues
+    publish(w, f, m, issues, alert)
   }
 }

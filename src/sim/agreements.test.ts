@@ -237,3 +237,46 @@ it('resolves both ports again when the base table changes under an existing ledg
   dueAgreements(w)
   expect(terms.state).toBe('終了')
 })
+
+it('reconciles open, expired and missed commodity agreements in batches in Wasm', async ({
+  onTestFinished,
+}) => {
+  const { testEngine } = await import('../test/wasm')
+  const { setEngine } = await import('../wasm/engine')
+  const { w, a, b, terms, key } = pair(true)
+  const copy = (item: number) => {
+    const k = lineKey(a, b, item)
+    const line = w.lines![key]
+    w.lines![k] = { ...line, item }
+    return (w.agreements![k] = { ...terms, item, deposit: undefined })
+  }
+  const retired = copy(20)
+  retired.ended = w.day - 90
+  retired.inTransit = 0
+  retired.state = '終了'
+  const missed = copy(22)
+  missed.misses = 5
+  missed.next = w.day
+  terms.expires = w.day
+  const { reviewLines } = await import('./lines')
+  function review(world: typeof w) {
+    const local = dueAgreements(world)
+    const routes = reviewLines(world)
+    ordersByPort(world)
+    return {
+      local,
+      routes,
+      agreements: world.agreements,
+      lines: world.lines,
+      orders: world.bases[a.id].supplyOrders,
+    }
+  }
+  const expected = review(structuredClone(w))
+  const e = testEngine()
+  setEngine(e)
+  onTestFinished(() => setEngine(undefined))
+  expect(review(structuredClone(w))).toEqual(expected)
+  for (const kind of [138, 139, 140]) expect(e.world!.counts[kind]).toBeGreaterThan(0)
+  expect(expected.agreements![lineKey(a, b, 20)]).toBeUndefined()
+  expect(expected.agreements![lineKey(a, b, 22)].state).toBe('終了')
+})

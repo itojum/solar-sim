@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest'
 import { close } from './business'
 import { START_DAY } from './core'
-import { outsideCapital, payFunds, payOwners } from './equity'
+import { forwardDividends, outsideCapital, payFunds, payOwners } from './equity'
 import { closeIncomeAccounts } from './incomeAssets'
 import { localCapital } from './recoveryCapital'
 import { prepareRegionalFirms } from './regionalFirms'
@@ -116,4 +116,52 @@ it('pools dividends without relocating the issuer register to a sibling branch',
   close(w, a, '農場', x)
   prepareRegionalFirms(market, [a, b])
   expect(outsideCapital(market.businesses!.農場)).toBe(0)
+})
+
+
+it('preserves queued city and regional payments through payout, reuse and reload', () => {
+  const { w, a, b, x } = setup()
+  const market = site('market', {})
+  x.capacity = 0
+  x.recoveryShares = [{ site: b.id, owner: 0, amount: 2 }]
+  const queue = () => {
+    payOwners(a, x, 3)
+    payOwners(market, x, 5)
+    forwardDividends(market, a)
+    payOwners(a, x, 7)
+    expect(a.recoveryDividends?.map(r => r.amount)).toEqual([3, 5, 7])
+    expect(market.recoveryDividends).toBeUndefined()
+  }
+  queue()
+  payFunds(w, a)
+  expect(b.households!.groups[0].savings).toBe(215)
+  x.recoveryShares = [{ site: b.id, owner: '製材', amount: 1 }]
+  queue()
+  const loaded = JSON.parse(JSON.stringify(w)) as World
+  payFunds(w, a)
+  payFunds(loaded, loaded.bases.a)
+  expect(b.businesses!.製材.reserves).toBe(44)
+  expect(loaded.bases.b.businesses!.製材.reserves).toBe(44)
+  expect(b.households!.groups[0].savings).toBe(215)
+  expect(x.recoveryShares[0].amount).toBe(1)
+})
+
+it('follows principal increases, new household claims and replacement registers', () => {
+  const { w, a, b, x } = setup()
+  x.recoveryShares = Array.from({ length: 24 }, (_, i) => ({
+    site: a.id, owner: 'shop' + i, amount: i,
+  }))
+  const claim = { site: b.id, owner: 0, amount: 2 }
+  x.recoveryShares.push(claim)
+  const group = b.households!.groups[0]
+  closeIncomeAccounts(w)
+  expect(group.incomeRecord!.stakes).toBe(2)
+  claim.amount += 5
+  x.recoveryShares.push({ site: a.id, owner: 0, amount: 4 })
+  closeIncomeAccounts(w)
+  expect(group.incomeRecord!.stakes).toBe(7)
+  expect(a.households!.groups[0].incomeRecord!.stakes).toBe(4)
+  x.recoveryShares = x.recoveryShares.slice(0, 24)
+  closeIncomeAccounts(w)
+  expect(group.incomeRecord!.stakes).toBe(0)
 })

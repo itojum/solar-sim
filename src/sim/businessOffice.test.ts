@@ -136,3 +136,85 @@ it('employs office workers in the factory economy and balances the world account
     true,
   )
 })
+
+it('matches Wasm office allocation and cash closing across the client ticket pass', async ({
+  onTestFinished,
+}) => {
+  const { testEngine } = await import('../test/wasm')
+  const { setEngine } = await import('../wasm/engine')
+  const w = createWorld(2026)
+  const a = w.bases.b0,
+    b = w.bases.b1,
+    c = w.bases.b2
+  office(a, 100)
+  office(b, 0)
+  office(c, 8)
+  b.bodyId = 'mars'
+  w.relations[relationKey(a.ownerId, b.ownerId)] = 80
+  const host = a.businesses!.オフィス
+  host.reserves = 2000
+  host.trainedLimit = 70
+  host.outside = { f1: 500 }
+  a.damage = 0.07
+  orderOfficeWork(a, 10)
+  orderOfficeWork(b, 60, '製鋼所')
+  b.serviceMarket!.情報通信.served = 0.75
+  b.businessOffice!.extra = 6
+  c.businesses!.オフィス.losses = 2
+  c.stock.energy = 0
+  orderOfficeWork(c, 16)
+  function close(sites: Base[]) {
+    let passes = 0
+    clearOffices(w, sites, supplies, () => {
+      passes++
+      expect(sites[1].businessOffice!.imports).toBeGreaterThan(0)
+      for (const site of sites) {
+        const o = site.businessOffice!,
+          x = site.businesses!.オフィス
+        x.clientCost = o.sales * 0.4 + 1
+        x.reserves += 2
+      }
+    })
+    expect(passes).toBe(1)
+    return sites
+  }
+  const sites = [a, b, c]
+  const expected = close(structuredClone(sites))
+  const e = testEngine()
+  setEngine(e)
+  onTestFinished(() => setEngine(undefined))
+  expect(close(sites)).toEqual(expected)
+  expect(c.businesses!.オフィス.state).toBe('減産')
+  expect(e.world!.counts[175]).toBe(1)
+  expect(e.world!.counts[176]).toBe(1)
+})
+
+it('preserves unstaffed and embargoed Wasm orders and invokes the ticket pass once even on an empty month', async ({
+  onTestFinished,
+}) => {
+  const { testEngine } = await import('../test/wasm')
+  const { setEngine } = await import('../wasm/engine')
+  const w = createWorld(2026),
+    a = w.bases.b0,
+    b = w.bases.b1
+  office(a, 30)
+  office(b, 0)
+  b.businesses!.オフィス.state = '閉鎖'
+  w.relations[relationKey(a.ownerId, b.ownerId)] = -100
+  orderOfficeWork(a, 0)
+  orderOfficeWork(b, 42)
+  const expected = structuredClone([a, b])
+  clearOffices(w, expected, supplies)
+  const e = testEngine()
+  setEngine(e)
+  onTestFinished(() => setEngine(undefined))
+  clearOffices(w, [a, b], supplies)
+  expect([a, b]).toEqual(expected)
+  let calls = 0
+  clearOffices(w, [a, b], supplies, () => {
+    calls++
+  })
+  expect(calls).toBe(1)
+  expect(e.world!.counts[175]).toBe(1)
+  expect(e.world!.counts[176]).toBe(1)
+})

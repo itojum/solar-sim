@@ -1,3 +1,4 @@
+import type { prepareRepayments } from './creditWasm'
 import type { BranchRight } from './companies'
 import type { World } from './types'
 import type { Bank } from './credit'
@@ -28,7 +29,13 @@ export function remitBranch(r: BranchRight, paid: number, buffer: number) {
 }
 
 type Loan = Bank['book'][number]
-export function collectBranch(w: World, bank: Bank, l: Loan, quarter: number) {
+export function collectBranch(
+  w: World,
+  bank: Bank,
+  l: Loan,
+  quarter: number,
+  payments?: ReturnType<typeof prepareRepayments>,
+) {
   const id = l.branch!
   const f = w.companies?.[id.owner]
   const r =
@@ -40,21 +47,32 @@ export function collectBranch(w: World, bank: Bank, l: Loan, quarter: number) {
     return
   }
   const a = r.finance
-  const interest = l.balance * l.rate * quarter
-  const due = Math.min(l.balance, l.principal / l.term! + (l.overdue ?? 0))
-  const charge = Math.min(a.held, interest)
-  const principal = Math.min(due, a.held - charge)
-  a.held -= charge + principal
-  bank.cash += charge + principal
-  f.interest = (f.interest ?? 0) + charge
-  l.balance -= principal
-  l.overdue = due - principal
-  l.missed = charge + 1e-9 < interest || l.overdue > 1e-9 ? l.missed + 1 : 0
-  a.missed = l.missed
-  a.balance = l.balance
-  a.next =
-    Math.min(l.balance, l.principal / l.term! + l.overdue) +
-    l.balance * l.rate * quarter
+  if (payments) {
+    const row = payments.facility(l, a.held)
+    a.held = row[6]
+    bank.cash += row[1]
+    f.interest = (f.interest ?? 0) + row[2]
+    l.balance = a.balance = row[0]
+    l.overdue = row[4]
+    l.missed = a.missed = row[5]
+    a.next = row[7]
+  } else {
+    const interest = l.balance * l.rate * quarter
+    const due = Math.min(l.balance, l.principal / l.term! + (l.overdue ?? 0))
+    const charge = Math.min(a.held, interest)
+    const principal = Math.min(due, a.held - charge)
+    a.held -= charge + principal
+    bank.cash += charge + principal
+    f.interest = (f.interest ?? 0) + charge
+    l.balance -= principal
+    l.overdue = due - principal
+    l.missed = charge + 1e-9 < interest || l.overdue > 1e-9 ? l.missed + 1 : 0
+    a.missed = l.missed
+    a.balance = l.balance
+    a.next =
+      Math.min(l.balance, l.principal / l.term! + l.overdue) +
+      l.balance * l.rate * quarter
+  }
   // The monthly exit will sweep any sale proceeds before the final write-off.
   if (l.missed >= 4) r.defaulted = l.balance
   if (!l.balance) {

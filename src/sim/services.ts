@@ -1,3 +1,7 @@
+import { withServiceRoutes } from './serviceRoutes'
+import { remoteMarkets } from './clientServicesWasm'
+import { engine } from '../wasm/engine'
+import { allocateNetwork } from './serviceNetwork'
 import { invalidateWorkplaces } from './workplaces'
 import { retainContract } from './contractWork'
 import {
@@ -417,6 +421,37 @@ export function networkServices(
   w?: World,
   beforeClosing?: () => void,
 ) {
+  if (engine?.world && w)
+    return withServiceRoutes(w, () => clearNetwork(bases, w, beforeClosing))
+  clearNetwork(bases, w, beforeClosing)
+}
+function clearNetwork(
+  bases: Base[],
+  w?: World,
+  beforeClosing?: () => void,
+) {
+  const live = engine?.world
+  if (live) {
+    allocateNetwork(live, bases, w, services, (b, name, shared) => {
+      const m = b.serviceMarket![name],
+        x = b.businesses![name]
+      if (!x || x.state === '閉鎖') return [-1, 0]
+      const price = m.price || (b.labor!.reference * unitPrice[name]) / baseWage
+      const output = visitOutput(b, name, price, m.quality ?? 1, x.hours ?? 40)
+      return [shared ? 0 : serviceStaff(b, name, x), output]
+    })
+  } else allocateTS(bases, w)
+  if (w) {
+    if (live) remoteMarkets(live, w, bases)
+    else {
+      remoteClients(w, bases, '情報通信')
+      remoteClients(w, bases, '金融・保険')
+      remoteClients(w, bases, '教育・職業訓練')
+    }
+    clearOffices(w, bases, supplies, beforeClosing)
+  }
+}
+function allocateTS(bases: Base[], w?: World) {
   const suppliers = new Map<string, Base[]>()
   for (const b of bases) {
     allocate(b)
@@ -453,10 +488,6 @@ export function networkServices(
   }
   if (w) {
     for (const name of tradable) matchForeign(w, bases, name)
-    remoteClients(w, bases, '情報通信')
-    remoteClients(w, bases, '金融・保険')
-    remoteClients(w, bases, '教育・職業訓練')
-    clearOffices(w, bases, supplies, beforeClosing)
   }
 }
 const tradable = ['情報通信', '教育・職業訓練', '金融・保険'] as const

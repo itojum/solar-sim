@@ -1,6 +1,6 @@
 import { relationKey } from './core'
 import { marketAccess } from './tradeAccess'
-import type { Base, Business, Faction, World } from './types'
+import type { Base, Business, Faction, RecoveryShare, World } from './types'
 
 // Pension funds and insurers hold cash for the national debt. Beyond a year
 // of bond auctions they look for returns, and buy shares in local industry.
@@ -80,19 +80,62 @@ export function outsideCapital(x: Business) {
   return held
 }
 export function outsideShare(x: Business) {
-  const held = outsideCapital(x)
+  return fraction(x, outsideCapital(x))
+}
+function fraction(x: Business, held: number) {
   return held > 0 ? held / (held + 0.65 * (x.capacity ?? 0)) : 0
 }
+
+// Reuse receipts only after the actual payout. The live list is always
+// serializable and independent of both the principal and earlier payments.
+type Pool = { free: RecoveryShare[] }
+const spare = new WeakMap<Base, Pool>()
+const issued = new WeakSet<RecoveryShare[]>()
+function receipts(b: Base) {
+  if (b.recoveryDividends) return b.recoveryDividends
+  const due: RecoveryShare[] = []
+  issued.add(due)
+  return (b.recoveryDividends = due)
+}
+
+// A regional firm settles through its first city. The city and market can
+// draw on the same pool, but never on each other's outstanding receipts.
+export function forwardDividends(market: Base, city: Base) {
+  const pending = market.recoveryDividends
+  if (!pending) return
+  if (!city.recoveryDividends) city.recoveryDividends = pending
+  else {
+    const due = city.recoveryDividends
+    for (let j = 0; j < pending.length; j++) due.push(pending[j])
+    if (!issued.has(pending)) issued.delete(due)
+  }
+  market.recoveryDividends = undefined
+  let pool = spare.get(city)
+  if (!pool) spare.set(city, (pool = { free: [] }))
+  spare.set(market, pool)
+}
+
 // Split a dividend between the owners and each country's funds.
 export function payOwners(b: Base, x: Business, dividend: number) {
-  const outside = dividend * outsideShare(x)
+  const held = outsideCapital(x)
+  const outside = dividend * fraction(x, held)
   b.dividends = (b.dividends ?? 0) + dividend - outside
   if (!(outside > 0)) return
-  const held = outsideCapital(x)
-  if (x.recoveryShares) {
-    const due = (b.recoveryDividends ??= [])
-    for (const share of x.recoveryShares)
-      due.push({ ...share, amount: (outside * share.amount) / held })
+  const shares = x.recoveryShares
+  if (shares) {
+    const due = receipts(b)
+    const pool = spare.get(b)?.free
+    for (let j = 0; j < shares.length; j++) {
+      const { site, owner, amount } = shares[j]
+      const payment = (outside * amount) / held
+      const entry = pool?.pop()
+      if (entry) {
+        entry.site = site
+        entry.owner = owner
+        entry.amount = payment
+        due.push(entry)
+      } else due.push({ site, owner, amount: payment })
+    }
   }
   if (!x.outside) return
   const due = (b.fundDividends ??= {})
@@ -101,7 +144,9 @@ export function payOwners(b: Base, x: Business, dividend: number) {
 }
 export function payFunds(w: World, b: Base) {
   if (b.recoveryDividends) {
-    for (const { site, owner, amount } of b.recoveryDividends) {
+    const due = b.recoveryDividends
+    for (let i = 0; i < due.length; i++) {
+      const { site, owner, amount } = due[i]
       const home = w.bases[site]
       const recipient = home && home.status !== 'abandoned' ? home : undefined
       if (typeof owner === 'number') {
@@ -123,6 +168,13 @@ export function payFunds(w: World, b: Base) {
       estate.dividends = (estate.dividends ?? 0) + amount
     }
     b.recoveryDividends = undefined
+    // Restored queues are external. For our own queues, keep at most one
+    // settled batch and hand it back without a second scan of its entries.
+    if (issued.delete(due)) {
+      const pool = spare.get(b)
+      if (pool) pool.free = due
+      else spare.set(b, { free: due })
+    }
   }
   if (!b.fundDividends) return
   for (const id in b.fundDividends) {

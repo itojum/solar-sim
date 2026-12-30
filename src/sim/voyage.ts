@@ -1,6 +1,7 @@
+import { engine as wasm } from '../wasm/engine'
 import { agreePeace } from './postwar'
 import { endMigration } from './movementHistory'
-import { voyageIds } from './shipIds'
+import { voyageCalendar, voyageIds } from './shipIds'
 import { landSavings } from './baggage'
 import { localTech } from './localTech'
 import { cruiseLimit } from '../orbit/drive'
@@ -8,7 +9,7 @@ import { reportLoss, underwriting } from './institutions'
 import { engineLimit, releaseFuel } from './depot'
 import { finishLeg } from './freightHistory'
 import { settleContract, settleParcels } from './commerce'
-import { recoverCargo } from "./diversion"
+import { recoverCargo } from './diversion'
 import { settleTrade } from './market'
 import {
   bodyNames,
@@ -24,27 +25,22 @@ import type { Ship, World } from './types'
 // A colony's funded landing forecast already includes transit risk.
 // Ordinary flights are assessed independently on each outbound/return leg.
 export function voyageRisk(w: World, s: Ship) {
+  return assess(w, s, false)
+}
+function assess(w: World, s: Ship, depart: boolean) {
   const r = s.route
   if (!r || s.kind === 'colony') return 0
-  const f = w.factions[s.ownerId]
-  const portId =
-    s.returning || s.travel === 'return'
-      ? undefined
-      : s.contract?.relay
-        ? s.freighter?.home
-        : s.originId
-  const port = portId ? w.bases[portId] : undefined
-  const tech = port ? localTech(port, f) : f.tech
-  const engine = s.engine ?? f.tech.propulsion
-  const load = clamp(
-    r.dv /
-      (r.cruise
-        ? cruiseLimit(r.cruise.level)
-        : s.engine
-          ? engineLimit(engine)
-          : dvLimit(f)),
-    1,
-  )
+  if (wasm?.world) {
+    const result = wasm.world.run(25, voyageInputs(w, s, depart), 3)
+    if (depart) {
+      w.rngState = result[1]
+      if (result[2] >= 0) s.failureDay = result[2]
+      else delete s.failureDay
+    }
+    return result[0]
+  }
+  const { port, tech, engine, limit } = voyageConditions(w, s)
+  const load = clamp(r.dv / limit, 1)
   const exposure = Math.min(
     0.09,
     0.02 * Math.log1p((r.arrive - r.depart) / YEAR),
@@ -71,7 +67,7 @@ export function voyageRisk(w: World, s: Ship) {
   )
 }
 function loseShip(w: World, s: Ship) {
-  if (s.repatriated) recoverCargo(w,s,false)
+  if (s.repatriated) recoverCargo(w, s, false)
   endMigration(w, s)
   reportLoss(w, s)
   const r = s.route!
@@ -130,42 +126,105 @@ export function checkVoyages(w: World) {
   // 遭難で船が消えることがあるので、処理の直前にIDで引き直す。
   const ports: string[] = []
   const passengers: string[] = []
-  for (const id of voyageIds(w)) {
-    const s = w.ships[id]
-    if (!s) continue
+  const ids = voyageIds(w)
+  const calendar = voyageCalendar(w)
+  const { ships, day } = w
+  for (let i = 0; i < ids.length; i++) {
+    if (calendar && calendar.wake[i] > day) continue
+    const id = ids[i]
+    const s = ships[id]
+    if (!s) {
+      // Ship IDs are never reassigned after removal.
+      if (calendar) calendar.wake[i] = Infinity
+      continue
+    }
     const r = s.route
-    if (!r || w.day <= r.depart || w.day >= r.arrive || s.waitingFuel != null) {
+    if (!r || day <= r.depart || day >= r.arrive || s.waitingFuel != null) {
       if (s.waitingFuel != null || (!s.travel && r)) ports.push(id)
       if (s.travel) passengers.push(id)
     }
+    if (!r || day < r.depart || day > r.arrive) continue
     // Observe even one-day lunar legs without another fleet or faction scan.
     if (
-      r &&
       s.kind === 'cargo' &&
       !s.travel &&
       !s.delivery &&
-      r.from !== r.to &&
-      r.depart <= w.day &&
-      r.arrive >= w.day
+      r.from !== r.to
     ) {
       const owner = w.factions[s.ownerId]
-      if (owner) owner.lastFreightDay = w.day
+      if (owner) owner.lastFreightDay = day
     }
     // The first day *after* departure also covers short one-day shuttles.
-    if (!r || s.kind === 'colony' || w.day <= r.depart || w.day > r.arrive)
-      continue
-    if (!s.checkedLeg || w.day === r.depart + 1) {
+    if (s.kind === 'colony' || day === r.depart) continue
+    if (!s.checkedLeg || day === r.depart + 1) {
       const leg = r.from + '/' + r.to + '/' + r.depart
       if (s.checkedLeg !== leg) {
         s.checkedLeg = leg
-        s.risk = voyageRisk(w, s)
+        s.risk = assess(w, s, true)
         underwriting(w, s)
-        delete s.failureDay
-        if (roll(w) < s.risk)
-          s.failureDay = w.day + Math.floor(roll(w) * (r.arrive - w.day + 1))
+        if (!wasm?.world) {
+          delete s.failureDay
+          if (roll(w) < s.risk)
+            s.failureDay = day + Math.floor(roll(w) * (r.arrive - day + 1))
+        }
       }
     }
-    if (s.failureDay !== undefined && w.day >= s.failureDay) loseShip(w, s)
+    if (s.failureDay !== undefined && day >= s.failureDay) loseShip(w, s)
+    else if (calendar && s.waitingFuel == null && day < r.arrive) {
+      // Only sleep after underwriting. Wake on the first day requiring
+      // work, including failures on the day of arrival. Keep the freight
+      // signal up to date even on days when no ship needs a port check.
+      const until = Math.min(r.arrive, s.failureDay ?? Infinity)
+      if (until <= day + 1) continue
+      calendar.wake[i] = until
+      if (s.kind === 'cargo' && !s.travel && !s.delivery && r.from !== r.to) {
+        const last = calendar.freight.get(s.ownerId) ?? 0
+        if (until > last) calendar.freight.set(s.ownerId, until)
+      }
+    }
   }
   return { ports, passengers }
+}
+
+export function voyageInputs(w: World, s: Ship, depart = false) {
+  const r = s.route!
+  const { port, tech, engine, limit } = voyageConditions(w, s)
+  return [
+    r.dv,
+    limit,
+    r.depart,
+    r.arrive,
+    +(s.kind === 'warship'),
+    +(s.kind === 'cargo'),
+    port?.damage ?? 0,
+    port?.institutions?.ai ?? 0,
+    tech.weapons,
+    engine,
+    tech.navigation,
+    s.travel ? tech.life : 1,
+    s.freighter?.usage?.wear ?? 0,
+    s.freighter?.service?.paid ?? 1,
+    w.day,
+    depart ? w.rngState : -1,
+  ]
+}
+
+function voyageConditions(w: World, s: Ship) {
+  const r = s.route!
+  const f = w.factions[s.ownerId]
+  const portId =
+    s.returning || s.travel === 'return'
+      ? undefined
+      : s.contract?.relay
+        ? s.freighter?.home
+        : s.originId
+  const port = portId ? w.bases[portId] : undefined
+  const tech = port ? localTech(port, f) : f.tech
+  const engine = s.engine ?? f.tech.propulsion
+  const limit = r.cruise
+    ? cruiseLimit(r.cruise.level)
+    : s.engine
+      ? engineLimit(engine)
+      : dvLimit(f)
+  return { port, tech, engine, limit }
 }

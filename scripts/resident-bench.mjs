@@ -18,14 +18,24 @@ export function residentProbe() {
         'globalThis.__closing.' + k + ' += performance.now()-__' + k + ';'
       if (file === 'index.ts') {
         insert(
-          'productionMonth(w, cycle)',
+          source.includes('productionMonth(w, cycle, false, openProductionMonth(w))')
+            ? 'productionMonth(w, cycle, false, openProductionMonth(w))'
+            : 'productionMonth(w, cycle)',
           'globalThis.__closing={setup:0,input:0,wasm:0,write:0,sales:0,total:0};' +
             start('total'),
           end('total') + 'globalThis.__closes.push(globalThis.__closing);',
         )
       } else if (file === 'accounts.ts') {
         insert('const monthly = engine?.production', start('setup'), '')
-        insert('monthly?.begin(areas.length, all.length)', '', end('setup'))
+        insert(
+          source.includes('monthly?.begin(areas.length, all.length, scratchWords)')
+            ? 'monthly?.begin(areas.length, all.length, scratchWords)'
+            : source.includes('distributionReserve(largestDistrict)')
+            ? 'monthly?.begin(areas.length, all.length, distributionReserve(largestDistrict))'
+            : 'monthly?.begin(areas.length, all.length)',
+          '',
+          end('setup'),
+        )
         insert('monthly?.run()', start('wasm'), end('wasm'))
       } else if (file === 'products.ts') {
         insert(
