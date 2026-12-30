@@ -31,6 +31,10 @@ on:
         description: 段階2.6の独立市場（実行するrefとbase・branchを揃え、200年を指定）
         default: false
         type: boolean
+      market_replay:
+        description: 段階3の市場入力を20年・200年時点で比較（closedと同じ指定方法）
+        default: false
+        type: boolean
       years:
         description: 年数（10は交互に3往復、200は同時に1回、20年ごとの統計付き）
         default: '10'
@@ -67,7 +71,7 @@ jobs:
         shell: bash
         env:
           HEAD_SHA: ${{ steps.head.outputs.commit }}
-          ENGINE_COMPARISON: ${{ inputs.wasm || inputs.resident || inputs.closed }}
+          ENGINE_COMPARISON: ${{ inputs.wasm || inputs.resident || inputs.closed || inputs.market_replay }}
         run: |
           # もう一方の浅いチェックアウトも参照し、履歴を取得せずに両端を比べる。
           export GIT_ALTERNATE_OBJECT_DIRECTORIES="$PWD/head/.git/objects"
@@ -95,13 +99,13 @@ jobs:
         with:
           persist-credentials: false
       - uses: actions/checkout@v7
-        if: ${{ !inputs.closed }}
+        if: ${{ !inputs.closed && !inputs.market_replay }}
         with:
           ref: ${{ needs.changes.outputs.base }}
           path: bench/base
           persist-credentials: false
       - uses: actions/checkout@v7
-        if: ${{ !inputs.closed }}
+        if: ${{ !inputs.closed && !inputs.market_replay }}
         with:
           ref: ${{ needs.changes.outputs.head }}
           path: bench/head
@@ -113,18 +117,25 @@ jobs:
       - run: npm ci
       - if: inputs.wasm || inputs.resident
         run: npm --prefix bench/head run wasm
-      - name: 独立市場でTSとZigを比較する
-        if: inputs.closed
+      - name: 独立市場またはセーブからの再生を比較する
+        if: inputs.closed || inputs.market_replay
         shell: bash
         env:
           SEED: ${{ matrix.seeds }}
-          VALID: ${{ inputs.years == '200' && inputs.base == github.ref_name && inputs.branch == github.ref_name && !inputs.resident && !inputs.wasm }}
+          REPLAY: ${{ inputs.market_replay }}
+          VALID: ${{ inputs.closed != inputs.market_replay && inputs.years == '200' && inputs.base == github.ref_name && inputs.branch == github.ref_name && !inputs.resident && !inputs.wasm }}
         run: |
-          if [ "$VALID" != true ]; then echo "Use the same ref for both sides, 200 years, closed only"; exit 1; fi
-          npm run wasm:closed
-          node --single-threaded scripts/closed.mjs --seed "$SEED" | tee bench-report.md >> "$GITHUB_STEP_SUMMARY"
+          if [ "$VALID" != true ]; then echo "Use the same ref for both sides, 200 years, one experiment only"; exit 1; fi
+          if [ "$REPLAY" = true ]; then
+            npm run wasm
+            npm run wasm:market-replay
+            node --single-threaded scripts/market-replay.mjs --profile "$SEED" | tee bench-report.md >> "$GITHUB_STEP_SUMMARY"
+          else
+            npm run wasm:closed
+            node --single-threaded scripts/closed.mjs --seed "$SEED" | tee bench-report.md >> "$GITHUB_STEP_SUMMARY"
+          fi
       - name: 計算時間を比べる
-        if: ${{ !inputs.closed }}
+        if: ${{ !inputs.closed && !inputs.market_replay }}
         shell: bash
         env:
           BASE: ${{ inputs.base }}
@@ -159,7 +170,7 @@ jobs:
 
   summary:
     needs: bench
-    if: ${{ !cancelled() && !inputs.closed && inputs.years == '200' && needs.bench.result != 'skipped' }}
+    if: ${{ !cancelled() && !inputs.closed && !inputs.market_replay && inputs.years == '200' && needs.bench.result != 'skipped' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

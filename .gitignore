@@ -31,3 +31,4 @@ dist-ssr
 /src/wasm/economy.wasm
 .zig-cache/
 /src/wasm/closed.wasm
+/src/wasm/market-replay.wasm
