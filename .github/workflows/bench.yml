@@ -5,6 +5,9 @@ name: Bench
 run-name: Bench ${{ inputs.base }} → ${{ inputs.branch }}（${{ inputs.years }}年、シード ${{ inputs.seeds }}）
 
 on:
+  push:
+    branches: ['codex/452-ts-worker-advance']
+    paths: ['.github/workflows/bench.yml']
   workflow_dispatch:
     inputs:
       base:
@@ -36,17 +39,38 @@ on:
         default: false
         type: boolean
       years:
-        description: 年数（10は交互に3往復、200は同時に1回、20年ごとの統計付き）
+        description: 年数（10は交互に3往復、50は全シードを順に1往復、200は同時に1回、20年ごとの統計付き）
         default: '10'
         type: choice
-        options: ['10', '200']
+        options: ['10', '50', '200']
 
 permissions:
   contents: read
 
 jobs:
+  preliminary:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          ref: bc47d1c9fb80b112177afc9cb8f1fa8aa26c00b2
+          path: bench/base
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: node scripts/bench.mjs --base bench/base --head . --seeds 2026,0,1,3 --years 50 --rounds 1 | tee -a "$GITHUB_STEP_SUMMARY"
+        shell: bash
   # シードごとのジョブを作る前に、比較する2版の計算コードと設定を確認する。
   changes:
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -88,7 +112,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.changed == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -156,6 +180,7 @@ jobs:
         run: |
           options=(--rounds 3)
           report="$GITHUB_STEP_SUMMARY"
+          if [ "$YEARS" = 50 ]; then options=(--rounds 1); fi
           if [ "$YEARS" = 200 ]; then
             options=(--rounds 1 --together --output bench-stats.json)
             report=bench-report.md

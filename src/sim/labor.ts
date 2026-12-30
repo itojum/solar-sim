@@ -506,17 +506,21 @@ export function renewShifts(b: Base, automation: number, companies?: World['comp
       x.specialists = Math.ceil(((x.specialists ?? 0) * n) / prior)
       l.employed -= x.departures
     }
+    // Departures are known now. Only the academy cap can change this
+    // contract before production. Keep the original rounding after a cut.
+    let due = n * (x.wage ?? 0)
     if (n && academic(name) && b.academy) {
       const share = facultyShare(b.academy)
       const cap =
         b.academy.allowance * (name === '研究所' ? 1 - share : share) * 0.87
-      if (n * x.wage! > cap) {
-        x.hours! *= cap / (n * x.wage!)
+      if (due > cap) {
+        x.hours! *= cap / due
         x.wage = cap / n
+        due = n * x.wage
       }
     }
-    x.disbursed = x.payroll = n * (x.wage ?? 0)
-    payroll += x.payroll
+    x.disbursed = x.payroll = due
+    payroll += due
   }
   l.searching = l.force - l.employed - l.unemployed
   l.unemployed = l.force - l.employed

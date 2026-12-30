@@ -160,10 +160,14 @@ export function payrollVariance(
   shop = b.businesses?.[name],
 ) {
   if (!shop?.payroll) return 0
+  // A stopped single-product line absorbs no wages into goods. The
+  // existing contract is entirely an expense, even if old stock sells.
+  const items = factoryItems(name)
+  if (items.length === 1 && b.plant?.made[items[0]] === 0) return shop.payroll
   const rate = payrollRate(b, name, shop) ?? 0
   let charged = 0
   if (rate && b.plant)
-    for (const i of factoryItems(name))
+    for (const i of items)
       charged +=
         rate *
         products[i].price *

@@ -1,3 +1,4 @@
+import { monthlyProbe, distribution } from './monthly-probe.mjs'
 import { residentProbe, residentReport } from './resident-bench.mjs'
 import { geometricMean, historyLabel, percent } from './bench-summary.mjs'
 import { employmentStats } from './employment-stats.mjs'
@@ -91,6 +92,7 @@ async function measure(bundle) {
     const baseline = engine?.world?.counts.slice()
     const before = engine?.production.runs
     const priorAreas = engine?.production.processed
+    if (process.argv[5] === 'monthly') globalThis.monthly = []
     let peakClosingUs = 0
     let elapsed = 0,
       day = 0
@@ -167,6 +169,7 @@ async function measure(bundle) {
       production,
       closes: globalThis.__closes,
       residency: engine?.resident?.stats,
+      monthly: globalThis.monthly && distribution(globalThis.monthly),
       cpuUs: elapsed,
       bases: Object.keys(world.bases).length,
       ships: Object.keys(world.ships).length,
@@ -229,8 +232,8 @@ async function main() {
   const children = new Set()
   try {
     const bundles = [
-      await bundleStep(resolve(values.base), join(out, 'base'), values.resident, values.resident),
-      await bundleStep(resolve(values.head), join(out, 'head'), values.wasm, values.resident),
+      await bundleStep(resolve(values.base), join(out, 'base'), values.resident, values.resident, years === 50),
+      await bundleStep(resolve(values.head), join(out, 'head'), values.wasm, values.resident, years === 50),
     ]
     const rows = seeds.map((seed) => ({ seed, pairs: [] }))
     const profiles = []
@@ -243,6 +246,7 @@ async function main() {
         const args = values.resident
           ? [bundle, wasm, side ? 'resident' : 'control']
           : side === 1 && wasm ? [bundle, wasm] : [bundle]
+        if (years === 50) args.push('', '', 'monthly')
         const child = fork(fileURLToPath(import.meta.url), args, {
           execArgv: ['--single-threaded'],
         })
@@ -294,6 +298,42 @@ async function main() {
       }
     }
     console.log(report(rows, { years, rounds, together: values.together }))
+    if (years === 50) {
+      const ratios = []
+      for (const { seed, pairs } of rows) {
+        for (const [a, b] of pairs) {
+          console.log('monthly', JSON.stringify({ seed, base: a, head: b }))
+          if (a.hash !== b.hash || a.monthly.n !== Math.floor(days / 30) || b.monthly.n !== a.monthly.n)
+            throw Error('World or closing count mismatch: ' + seed)
+        }
+        ratios.push(median(pairs.map(([a, b]) => b.cpuUs / a.cpuUs)))
+      }
+      const mean = geometricMean(ratios)
+      const pass = ratios.filter(r => r < 0.97).length >= 3 && mean < 0.97
+      console.log('50y', JSON.stringify({ ratios, mean, pass }))
+      // Separate instrumented pass. Never include per-phase or per-shop
+      // observers in either version's 50-year CPU comparison.
+      for (const dir of [values.base, values.head]) {
+        const bundle = await bundleStep(resolve(dir), join(out, 'detail-' + (dir === values.base ? 0 : 1)), false, false, 'detail')
+        const { createWorld, step } = await import(pathToFileURL(bundle).href)
+        const counts = {}, phases = {}
+        let previous
+        globalThis.count = key => { counts[key] = (counts[key] ?? 0) + 1 }
+        globalThis.phase = key => {
+          if (key) {
+            const cpu = process.cpuUsage(previous)
+            ;(phases[key] ??= []).push(cpu.user + cpu.system)
+          }
+          previous = process.cpuUsage()
+        }
+        const world = createWorld(seeds[0])
+        for (let i = 0; i < 360; i++) step(world)
+        for (const map of [counts, phases]) for (const key in map) delete map[key]
+        for (let i = 0; i < 1080; i++) step(world)
+        console.log('detail', JSON.stringify({ dir, seed: seeds[0], counts,
+          phases: Object.fromEntries(Object.entries(phases).map(([k, v]) => [k, distribution(v)])) }))
+      }
+    }
     if (profiles.length) console.log(profileReport(seeds[0], ...profiles))
     if (years === 10 && !values.together)
       console.log(deoptReport(seeds, bundles, warmup, days))
@@ -348,11 +388,11 @@ async function reply(child) {
   }
 }
 
-async function bundleStep(dir, outDir, wasm = false, probe = false) {
+async function bundleStep(dir, outDir, wasm = false, probe = false, monthly = false) {
   const { build } = await import('vite')
   await build({
     root: dir,
-    plugins: probe ? [residentProbe()] : [],
+    plugins: monthly ? [monthlyProbe(monthly === 'detail')] : probe ? [residentProbe()] : [],
     configFile: false,
     logLevel: 'error',
     publicDir: false,
