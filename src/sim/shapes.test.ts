@@ -1,4 +1,4 @@
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import { baseIndex } from './baseIndex'
 import { newFaction } from './core'
 import { found } from './economy'
@@ -70,6 +70,30 @@ it('keeps one layout per record type through closings and a reload', () => {
   }
   expect(JSON.stringify(copy) === JSON.stringify(w)).toBe(true)
 }, 60000)
+
+it('preserves workplace book order and own keys across a save', async () => {
+  // structuredClone in the shared test fixture discards null prototypes.
+  const sim = await vi.importActual<typeof import('./index')>('./index')
+  const w = sim.createWorld(3)
+  for (let day = 0; day < 90; day++) sim.step(w)
+  const b = w.bases.b0
+  const fields = ['businesses', 'equipment', 'plots', 'methodHistory'] as const
+  const before = fields.map(field => Object.keys(b[field] ?? {}))
+  const copy = JSON.parse(JSON.stringify(w)) as World
+  layOutWorld(copy)
+  const restored = copy.bases.b0
+  for (const [i, field] of fields.entries()) {
+    const book = restored[field]
+    if (!book) {
+      expect(b[field]).toBeUndefined()
+      continue
+    }
+    expect(Object.getPrototypeOf(b[field]!)).toBeNull()
+    expect(Object.getPrototypeOf(book)).toBeNull()
+    expect(Object.keys(book)).toEqual(before[i])
+    expect(book['toString']).toBeUndefined()
+  }
+})
 
 it('keeps the slots for cancelled orders, abandonment and resettlement', () => {
   const w = createWorld(3)

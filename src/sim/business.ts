@@ -1,3 +1,4 @@
+import { namedLedger } from './namedLedger'
 import { engine } from '../wasm/engine'
 import { goodsJobs } from './goodsPayWasm'
 import { invalidateWorkplaces } from './workplaces'
@@ -150,7 +151,7 @@ export function bookBusiness(
   sales?: ReturnType<typeof sellOutput>,
   known?: Business,
 ) {
-  const books = (b.businesses ??= {})
+  const books = (b.businesses ??= namedLedger<Business>())
   if (!known && !books[name]) invalidateWorkplaces(books)
   const x: Business = known ?? (books[name] ??= layOutBusiness({
     state: '稼働',

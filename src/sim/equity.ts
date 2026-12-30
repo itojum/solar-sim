@@ -1,6 +1,5 @@
 import { relationKey } from './core'
 import { baseIndex } from './baseIndex'
-import { currentShops } from './workplaces'
 import { marketAccess } from './tradeAccess'
 import type { Base, Business, Faction, RecoveryShare, World } from './types'
 
@@ -202,14 +201,12 @@ function creditRegister(
   // their books once, retaining the exact payment order and rounding.
   let previous: string | undefined
   let recipient: Base | undefined
-  let shops: ReturnType<typeof currentShops>
   for (let i = 0; i < due.length; i++) {
     const { site, owner, amount: principal } = due[i]
     const amount = held ? (outside * principal) / held : principal
     if (previous !== site) {
       const home = sites.get(site)
       recipient = home && home.status !== 'abandoned' ? home : undefined
-      shops = currentShops(recipient?.businesses)
       previous = site
     }
     if (typeof owner === 'number') {
@@ -220,7 +217,7 @@ function creditRegister(
         continue
       }
     } else {
-      const firm = shops ? shops.get(owner) : recipient?.businesses?.[owner]
+      const firm = recipient?.businesses?.[owner]
       if (firm && firm.state !== '閉鎖') {
         firm.reserves += amount
         continue

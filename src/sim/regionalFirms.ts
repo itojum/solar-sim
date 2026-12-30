@@ -1,3 +1,4 @@
+import { namedLedger } from './namedLedger'
 import { engine } from '../wasm/engine'
 import { poolFirms, postFirms, districtBills } from './regionalFirmWasm'
 import {
@@ -203,7 +204,7 @@ function registerBranches(sites: Base[]): Register {
   const workplaces: Listing[] = []
   const sources: NonNullable<Register['index']>['sources'] = []
   const byName: Branches = Object.create(null)
-  const estates: Record<string, Business> = {}
+  const estates = namedLedger<Business>()
   const shares = new Float64Array(sites.length)
   let size = 0
   for (const site of sites) {
@@ -221,7 +222,7 @@ function registerBranches(sites: Base[]): Register {
       else (byName[name] ??= []).push(part)
     }
   }
-  const books = { ...estates }
+  const books = namedLedger(estates)
   for (const name in byName) books[name] = byName[name][0].shop
   const order = Object.keys(books)
   const { rows, active, factories } = regionalRows(books, byName, order)

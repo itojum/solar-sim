@@ -1,3 +1,4 @@
+import { namedLedger } from './namedLedger'
 import { invalidateWorkplaces } from './workplaces'
 import { restoreLoan } from './loanRecord'
 import { layOutShip } from './shipIds'
@@ -735,7 +736,10 @@ export function layOutWorld(w: World) {
   relay(w.bases, layOutBase)
   for (const id in w.bases) {
     const b = w.bases[id]
+    if (b.methodHistory) b.methodHistory = namedLedger(b.methodHistory)
+    if (b.equipment) b.equipment = namedLedger(b.equipment)
     if (b.plots) {
+      b.plots = namedLedger(b.plots)
       for (const name in b.plots) {
         const p = b.plots[name]
         const plot = Object.assign(cooperative(p.item), p)
@@ -756,7 +760,10 @@ export function layOutWorld(w: World) {
     if (b.enterpriseStock)
       b.enterpriseStock = Object.assign(restoreStock(b.enterpriseStock), b.enterpriseStock)
     relay<SavedService>(b.serviceMarket, restoreService)
-    if (b.businesses) invalidateWorkplaces(b.businesses)
+    if (b.businesses) {
+      invalidateWorkplaces(b.businesses)
+      b.businesses = namedLedger(b.businesses)
+    }
     for (const name in b.businesses)
       b.businesses[name] = layOutBusiness(b.businesses[name])
     relay(b.equipment, layOutEquipment)

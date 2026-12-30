@@ -1,3 +1,4 @@
+import { namedLedger } from './namedLedger'
 import { engine } from '../wasm/engine'
 import { goodsJobs, settleBooks } from './goodsPayWasm'
 import { regionalBranches } from './firmBranches'
@@ -58,7 +59,7 @@ export function reviewBasics(
   b.subsidy = 0
   const p = b.plant
   if (!p || b.status === 'abandoned') return
-  const books = (b.businesses ??= {})
+  const books = (b.businesses ??= namedLedger<Business>())
   const bills = posted ?? materialBills(b)
   chargeHomes(b, bills)
   let paid = 0

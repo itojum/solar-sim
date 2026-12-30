@@ -6,7 +6,7 @@ import { START_DAY } from './core'
 import { forwardDividends, outsideCapital, payFunds, payOwners, withDividendClearing } from './equity'
 import { closeIncomeAccounts } from './incomeAssets'
 import { localCapital } from './recoveryCapital'
-import { withWorkplaces, workplaces, currentShops, invalidateWorkplaces } from './workplaces'
+import { withWorkplaces, workplaces, currentWorkplaces, invalidateWorkplaces } from './workplaces'
 import { prepareRegionalFirms } from './regionalFirms'
 import type { Base, Business, World } from './types'
 
@@ -253,11 +253,11 @@ it('rechecks dividend recipients when a shop is replaced, closes or loses its si
   withWorkplaces(() => {
     workplaces(books)
     settle()
-    expect(currentShops(books)?.get('製材')).toBe(old)
+    expect(currentWorkplaces(books)?.find(row => row.name === '製材')?.shop).toBe(old)
     expect(old.reserves).toBe(32)
     books.製材 = firm(10)
     invalidateWorkplaces(books)
-    expect(currentShops(books)).toBeUndefined()
+    expect(currentWorkplaces(books)).toBeUndefined()
     workplaces(books)
     settle()
     expect(books.製材.reserves).toBe(13)
@@ -270,7 +270,7 @@ it('rechecks dividend recipients when a shop is replaced, closes or loses its si
     settle()
     expect(a.dividends).toBe(4)
   })
-  expect(currentShops(books)).toBeUndefined()
+  expect(currentWorkplaces(books)).toBeUndefined()
 })
 
 it('keeps first investor priority and recalculates recruiting funds after each payment', () => {

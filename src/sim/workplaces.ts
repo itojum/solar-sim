@@ -28,7 +28,6 @@ export function workplaceRow(name: string, shop: Business, b?: Base): Workplace 
 
 type Index = {
   rows: Workplace[]
-  byName?: Map<string, Business>
   checked?: object
   linked?: object
 }
@@ -38,7 +37,7 @@ let closing: object | undefined
 // Between closings, departures, hiring and equipment reviews read the
 // same roster. Mutations to membership use invalidateWorkplaces. Refresh
 // the whole roster on the next close or a discontinuity, and never reuse
-// the equipment/plot links or the credit directory outside the close.
+// the equipment/plot links outside the close.
 type Period = { day: number }
 const periods = new WeakMap<World, Period>()
 let roster: object | undefined
@@ -94,7 +93,6 @@ export function indexRegionalWorkplaces(books: Books, rows: Workplace[]) {
   if (!index) indexes.set(books, { rows, checked: roster })
   else {
     index.rows = rows
-    index.byName = undefined
     index.checked = roster
     index.linked = undefined
   }
@@ -143,28 +141,10 @@ export function workplaces(books: Books | undefined) {
   return lookup(books)
 }
 
-// Creditors hold the name of a shop, never a pointer to a past owner.
-// Share a directory only after the roster has been checked during this
-// closing. Standalone settlements read the supplied books directly.
-function checkedIndex(books?: Books) {
+export function currentWorkplaces(books?: Books): readonly Workplace[] | undefined {
   if (!closing || !books) return
   const current = indexes.get(books)
-  if (current?.checked === closing) return current
-}
-
-export function currentWorkplaces(books?: Books): readonly Workplace[] | undefined {
-  return checkedIndex(books)?.rows
-}
-
-export function currentShops(books?: Books) {
-  const current = checkedIndex(books)
-  if (!current) return
-  if (!current.byName) {
-    const directory = new Map<string, Business>()
-    for (const row of current.rows) directory.set(row.name, row.shop)
-    current.byName = directory
-  }
-  return current.byName
+  if (current?.checked === closing) return current.rows
 }
 
 // Plot creation and equipment reviews happen after tax assessment. Keep

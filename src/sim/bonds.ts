@@ -1,5 +1,5 @@
 import { engine } from '../wasm/engine'
-import { currentShops, workplaces } from './workplaces'
+import { workplaces } from './workplaces'
 import { baseIndex } from './baseIndex'
 import { clamp, record, YEAR } from './core'
 import type { Base, Faction, World } from './types'
@@ -148,8 +148,7 @@ function credit(sites: Map<string, Base>, owner: Holder, amount: number, book: T
         return h
       }
     } else {
-      const shops = currentShops(b.businesses)
-      const x = shops ? shops.get(name) : b.businesses?.[name]
+      const x = b.businesses?.[name]
       if (x && x.state !== '閉鎖') {
         x.reserves += amount
         return

@@ -1,3 +1,4 @@
+import { namedLedger } from './namedLedger'
 import { engine } from '../wasm/engine'
 import {
   quoteRow,
@@ -578,7 +579,7 @@ export function renewShifts(b: Base, automation: number, companies?: World['comp
 export function recruit(b: Base, automation: number, companies?: World['companies']) {
   releasePlots(b)
   const force = workforce(b),
-    books = (b.businesses ??= {})
+    books = (b.businesses ??= namedLedger<Business>())
   resizeAcademy(b, force)
   retrain(b)
   const prev = b.labor

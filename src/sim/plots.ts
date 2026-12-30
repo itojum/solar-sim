@@ -1,3 +1,4 @@
+import { namedLedger } from './namedLedger'
 import { beginPlots, type PlotBatch } from './plotWasm'
 import { workingWeight } from './operatorMode'
 import { newLot, cooperative } from './plotRecords'
@@ -180,7 +181,7 @@ export function closePlots(w: World, shared?: PlotBatch) {
       const item = k < 0 ? factoryItems(name)[0] : items[k]
       const x = suppliers[item]?.shop ?? b.businesses[name]
       if (!(item >= 0) || !x || !x.capacity) continue
-      const plots = (b.plots ??= {})
+      const plots = (b.plots ??= namedLedger<Workshop>())
       const p = (plots[name] ??= cooperative(item))
       if (p.last === w.day) continue
       p.last = w.day

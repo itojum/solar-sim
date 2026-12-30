@@ -10,7 +10,7 @@ import {
 import { engine as wasm } from '../wasm/engine'
 import { farmTrial } from './farmTrial'
 import { shipIds } from './shipIds'
-import { currentShops, workplaces, type Workplace } from './workplaces'
+import { workplaces, type Workplace } from './workplaces'
 import { serviceOperator, operatingGap } from './operatorCredit'
 import { postCash } from './branchCash'
 import { fundWorkplaces, type OperatingShop } from './servicePayWasm'
@@ -817,8 +817,7 @@ function service(
       }
       continue
     }
-    const shops = currentShops(b?.businesses)
-    const x = shops ? shops.get(l.name) : b?.businesses?.[l.name]
+    const x = b?.businesses?.[l.name]
     if (l.cargo) {
       if (!collectCargo(b, x, l, bank, plan, payments)) {
         bank.writeOff += l.balance

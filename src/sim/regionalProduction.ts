@@ -1,3 +1,4 @@
+import { namedLedger } from './namedLedger'
 import { aggregateDistricts } from './regionalOpening'
 import { engine } from '../wasm/engine'
 import { distributeDistrict } from './regionalWasm'
@@ -305,7 +306,7 @@ function districtBook(sites: Base[], world?: World): District {
     for (const share of d.output) share.fill(0)
   }
   const m = d.market
-  m.equipment = {}
+  m.equipment = namedLedger()
   m.facilities = []
   for (const x of first.facilities)
     m.facilities.push({ type: x.type, level: 0 })

@@ -1,3 +1,4 @@
+import { namedLedger } from './namedLedger'
 import { beginPlots, type PlotBatch } from './plotWasm'
 import { trackEntry } from './entry'
 import { contractors } from './contractWork'
@@ -19,7 +20,7 @@ export function closeActivityPlots(w: World, shared?: PlotBatch) {
       !b.population
     )
       continue
-    const plots = (b.plots ??= {})
+    const plots = (b.plots ??= namedLedger<Workshop>())
     for (let i = 0; i < activities.length; i++) {
       const name = activities[i],
         x = b.businesses[name]

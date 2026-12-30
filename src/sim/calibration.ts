@@ -1,3 +1,4 @@
+import { namedLedger } from './namedLedger'
 import { dailyBatch } from '../wasm/utilities'
 import { engine } from '../wasm/engine'
 import type { Service } from './services'
@@ -194,7 +195,7 @@ export function calibrateOpening(
     target.labor = b.labor
     if (target.labor) target.labor.payroll = target.labor.incomeTax = 0
     // Materialize the incremental opening ledger once for repeated enumeration.
-    target.businesses = b.businesses && { ...b.businesses }
+    target.businesses = b.businesses && namedLedger(b.businesses)
     target.enterpriseStock = b.enterpriseStock
     if (b.businessOffice)
       target.businessOffice = {

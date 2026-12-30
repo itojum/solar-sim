@@ -1,3 +1,4 @@
+import { namedLedger } from './namedLedger'
 import { methodGroups } from './workplaceCatalog'
 import { workplaces } from './workplaces'
 import { isContractor } from './contractWork'
@@ -111,7 +112,7 @@ function fresh(b: Base, f: Faction): Equipment {
   })
 }
 export function initializeMethods(b: Base, f: Faction) {
-  const gear = (b.equipment ??= {})
+  const gear = (b.equipment ??= namedLedger<Equipment>())
   for (const name of enterprises(b)) {
     if (name === '研究所' || name === '大学' || isContractor(name)) continue
     gear[name] ??= fresh(b, f)
@@ -131,7 +132,7 @@ export function installOpeningTools(
   f: Faction,
   [machines, systems, farm]: [ToolLevel, ToolLevel, ToolLevel],
 ) {
-  const gear = (b.equipment ??= {})
+  const gear = (b.equipment ??= namedLedger<Equipment>())
   for (const name of b.factories ?? [])
     if (processing(name)) (gear[name] ??= fresh(b, f)).tools = machines
   ;(gear.農場 ??= fresh(b, f)).tools = farm
@@ -147,7 +148,7 @@ function remember(
   metal: number,
   energy: number,
 ) {
-  const h = ((b.methodHistory ??= {})[name] ??= [])
+  const h = ((b.methodHistory ??= namedLedger<number[]>())[name] ??= [])
   if (!h.length) x.head = x.samples = 0
   x.samples = Math.min(12, x.samples + 1)
   let orders = 0
@@ -313,7 +314,7 @@ function fullyUpgraded(groups: Tech[], x: Equipment) {
 export function reviewMethods(w: World, b: Base, f: Faction) {
   reviewLocal(b, f)
   if (!f.knowledge || !b.plant || b.status === 'abandoned') return
-  const gear = (b.equipment ??= {})
+  const gear = (b.equipment ??= namedLedger<Equipment>())
   const phase = Math.floor((w.day - START_DAY) / 30) + Number(b.id.slice(1))
   let i = 0
   if (!b.businesses) return

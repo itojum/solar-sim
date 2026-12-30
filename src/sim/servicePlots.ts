@@ -1,3 +1,4 @@
+import { namedLedger } from './namedLedger'
 import { engine } from '../wasm/engine'
 import { syncPayroll } from './servicePayWasm'
 import { beginPlots, type PlotBatch } from './plotWasm'
@@ -279,7 +280,7 @@ export function closeServicePlots(w: World, shared?: PlotBatch) {
       b.status === 'abandoned'
     )
       continue
-    const plots = (b.plots ??= {})
+    const plots = (b.plots ??= namedLedger<Workshop>())
     for (const name of services) {
       const m = b.serviceMarket[name],
         x = b.businesses[name]

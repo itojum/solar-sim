@@ -1,3 +1,4 @@
+import { namedLedger } from './namedLedger'
 import { invalidateWorkplaces, workplaces } from './workplaces'
 import { investable, investmentPlan } from './investmentCash'
 import { borrower } from './firmBranches'
@@ -121,7 +122,7 @@ export function fundEntry(b: Base, project: Project) {
 
 // Funds that own part of the building also supply the first working capital.
 export function commission(w: World, b: Base, f: Faction, project: Project) {
-  const books = (b.businesses ??= {})
+  const books = (b.businesses ??= namedLedger<Business>())
   const seed = subscribe(
     w,
     f,
