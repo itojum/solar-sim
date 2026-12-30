@@ -25,10 +25,9 @@ const fields = [
 export const present = Object.fromEntries(
   fields.map((key, i) => [key, 1 << i]),
 ) as Record<(typeof fields)[number], number>
-// Symbols are ignored by JSON and structured clone. Keep one slot in the
-// standard workplace layout so binding a row never changes its shape.
-export const branchBinding = Symbol('regional statement')
-type Shop = Business & { [branchBinding]?: Row | null }
+// Reserve a plain undefined slot so structuredClone preserves the shape
+// of unbound shops. Only exportShop/exportWorld may publish bound shops.
+type Shop = Business & { regionalRow?: Row }
 type Row = { ledger: BranchLedger; id: number; group: Group }
 type Group = {
   ids: Uint32Array
@@ -40,7 +39,7 @@ type Group = {
 // The row reference never travels with the save. The simulation keeps the
 // same shop identity and property order, with empty slots for migrated data.
 export function branchRow(shop: Shop) {
-  return shop[branchBinding] ?? undefined
+  return shop.regionalRow
 }
 
 function materialize(shop: Business, target: Business) {
@@ -56,7 +55,7 @@ function materialize(shop: Business, target: Business) {
 export function exportShop(shop: Business) {
   if (!branchRow(shop)) return shop
   const copy: Shop = { ...shop }
-  copy[branchBinding] = null
+  copy.regionalRow = undefined
   return materialize(shop, copy)
 }
 
@@ -94,7 +93,7 @@ export class BranchLedger {
   private release(shop: Shop) {
     const row = branchRow(shop)!
     materialize(shop, shop)
-    shop[branchBinding] = null
+    shop.regionalRow = undefined
     this.free.push(row.id)
   }
 
@@ -129,7 +128,7 @@ export class BranchLedger {
         source[key] = undefined
       }
     }
-    shop[branchBinding] = row
+    shop.regionalRow = row
   }
 
   previous(list: Branch[]) {

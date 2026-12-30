@@ -1,4 +1,3 @@
-import { branchBinding } from './branchLedger'
 import * as branchFacts from './branchFacts'
 import { cooperative, newLot } from './plotRecords'
 import { closeOccupations } from './occupations'
@@ -383,7 +382,7 @@ export function layOutPlant(x: Plant): Plant {
 // Regional consolidation opens a fresh account with no prior balances.
 // Skip the per-field reads for this common case, keeping the same layout.
 export function layOutBusiness(x?: Business): Business {
-  const full: Full<Business> & { [branchBinding]: null } = {
+  const full: Full<Business> & { regionalRow: undefined } = {
     utility: x?.utility,
     serviceOffer: NaN,
     clientCost: x?.clientCost,
@@ -452,7 +451,7 @@ export function layOutBusiness(x?: Business): Business {
     newHire: x?.newHire,
     closedDay: x?.closedDay,
     converted: x?.converted,
-    [branchBinding]: null,
+    regionalRow: undefined,
   }
   full.rate = x ? x.rate : 0
   full.profit = x ? branchFacts.profit(x) : 0

@@ -1,3 +1,4 @@
+import { layOutBusiness } from './shapes'
 import * as branchFacts from './branchFacts'
 import { expect, it } from 'vitest'
 import { BranchLedger, branchRow, exportShop } from './branchLedger'
@@ -62,4 +63,10 @@ it('installs one view in both the site and the register after final payments', (
   branchFacts.setProfit(books.mill, branchFacts.profit(books.mill) + 1)
   expect(ledger.table.columns.profit[group.ids[0]]).toBe(43)
   expect(group.changed).toBe(ledger.generation)
+})
+
+it('preserves the ordinary workplace layout through structured clone', () => {
+  const shop = layOutBusiness()
+  expect(structuredClone(shop)).toStrictEqual(shop)
+  expect(JSON.stringify(shop)).not.toContain('regionalRow')
 })
