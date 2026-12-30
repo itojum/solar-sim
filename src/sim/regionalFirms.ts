@@ -49,7 +49,7 @@ function combine(
   const start = offset[firm],
     end = offset[firm + 1]
   const first = list[0].shop
-  let cursor = regionalBooks?.start(list) ?? -1
+  const cursor = regionalBooks?.start(list) ?? -1
   let cost = 0,
     capacity = 0,
     payroll = 0,
@@ -83,6 +83,16 @@ function combine(
     outside: Business['outside']
   let size = commonSize ?? 0,
     full = true
+  if (cursor >= 0) {
+    const a = regionalBooks!.prior.statements.columns
+    profit = a.totalProfit[cursor]
+    cost = a.totalCost[cursor]
+    capacity = a.totalCapacity[cursor]
+    earningsTrend = a.totalEarnings[cursor]
+    turnoverTrend = a.totalTurnover[cursor]
+    revenue = a.anyRevenue[cursor] ? a.totalRevenue[cursor] : undefined
+    losses = a.minLosses[cursor]
+  }
   if (commonSize === undefined)
     for (let i = start; i < end; i++)
       size += register.workplaces[member[i]].weight
@@ -91,23 +101,7 @@ function combine(
     const x = part.shop
     const weight = size > 0 ? part.weight / size : 1 / list.length
     part.weight = weight
-    const match = cursor >= 0 && regionalBooks?.valid(cursor, x, i === start)
-    // Read a prefix only once, at the last match or just before the
-    // first mismatch. Never add a changed branch to a later prefix.
-    if (cursor >= 0 && ((match && i + 1 === end) || (!match && i > start))) {
-      const a = regionalBooks!.prior.statements.columns
-      const k = match ? cursor : cursor - 1
-      profit = a.totalProfit[k]
-      cost = a.totalCost[k]
-      capacity = a.totalCapacity[k]
-      earningsTrend = a.totalEarnings[k]
-      turnoverTrend = a.totalTurnover[k]
-      revenue = a.anyRevenue[k] ? a.totalRevenue[k] : undefined
-      losses = a.minLosses[k]
-    }
-    if (match) cursor++
-    else {
-      cursor = -1
+    if (cursor < 0) {
       profit += x.profit
       losses = Math.min(losses, x.losses)
       if (x.revenue !== undefined) revenue = (revenue ?? 0) + x.revenue
@@ -364,7 +358,6 @@ function postBranches(name: string, pooled: Business, sites: Branch[]) {
       const held = (shop.outside ??= {})
       for (const id of investors) held[id] = pooled.outside![id] * weight
     }
-    regionalBooks?.post(shop, shop === sites[0].shop ? sites : undefined)
     if (name === '造船所' && site.yardActivity) {
       site.yardActivity.sales = site.yardActivity.cost = 0
       delete site.yardActivity.recruiting
@@ -468,16 +461,11 @@ export function reviewRegionalFirms(
       const branches = byName?.[name]
       const x = market.businesses?.[name]
       if (!branches || !x) continue
+      regionalBooks?.record(branches)
       if (localOnly(name)) {
         // Local investors may have participated in a buyout.
         let previous = 0
-        for (const { shop } of branches) {
-          previous += shop.reserves
-          regionalBooks?.post(
-            shop,
-            shop === branches[0].shop ? branches : undefined,
-          )
-        }
+        for (const { shop } of branches) previous += shop.reserves
         if (previous > 0 && previous !== x.reserves)
           for (const { shop } of branches)
             shop.reserves *= x.reserves / previous

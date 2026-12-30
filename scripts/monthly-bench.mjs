@@ -62,7 +62,17 @@ async function connect(sim, bundle, counts) {
 // Both sides yield at identical day boundaries. The synchronous CLI loop
 // would otherwise prevent delivery of every worker reply until the run ends.
 export async function measureMonthly(sim, bundle, world, days, mode, compare) {
-  const counts = { sent: 0, replies: 0, ready: 0, missed: 0, reused: 0, branchesReused: 0 }
+  const counts = {
+    sent: 0,
+    replies: 0,
+    ready: 0,
+    missed: 0,
+    reused: 0,
+    branchesReused: 0,
+    migrated: 0,
+    branchRows: 0,
+    checks: 0,
+  }
   const enabled = mode === 'worker'
   const economy = []
   const session = enabled ? await connect(sim, bundle, counts) : undefined
@@ -74,7 +84,12 @@ export async function measureMonthly(sim, bundle, world, days, mode, compare) {
     else if (counts.sent) counts.missed++
     runDay()
     if (books) counts.reused += books.reused
-    if (books) counts.branchesReused += books.branchesReused ?? 0
+    if (books) {
+      counts.branchesReused += books.branchesReused ?? 0
+      counts.migrated = books.ledger?.migrated ?? 0
+      counts.branchRows += books.current.packet.branches ?? 0
+      counts.checks += books.checks ?? 0
+    }
   }
   try {
     let cpu = process.cpuUsage(),

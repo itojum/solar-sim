@@ -55,27 +55,23 @@ it('preserves the entire world and sends only one page per populated month', () 
   expect(regionalBooks).toBeUndefined()
 }, 30000)
 
-it('reuses only matching prefixes and preserves zero and missing sales', () => {
+it('reuses unchanged groups and preserves zero and missing sales', () => {
   const { monthly, reply } = fixture()
   const a = { profit: 2 ** 54, losses: 4 } as Business
   const b = { profit: 1, revenue: 0, losses: 2 } as Business
   const list = [{ shop: a }, { shop: b }] as Branch[]
   monthly.advance(29, () => {
-    regionalBooks!.post(a, list)
-    regionalBooks!.post(b)
+    regionalBooks!.record(list)
   })
   monthly.advance(0, () => {})
   reply()
   monthly.advance(29, () => {
     const book = regionalBooks!
     expect(book.start(list)).toBe(0)
-    expect(book.valid(0, a, true)).toBe(true)
-    expect(book.valid(1, b, false)).toBe(true)
-    expect(book.prior.statements.columns.anyRevenue[0]).toBe(0)
-    expect(book.prior.statements.columns.anyRevenue[1]).toBe(1)
-    expect(book.prior.statements.columns.minLosses[1]).toBe(2)
+    expect(book.prior.statements.columns.anyRevenue[0]).toBe(1)
+    expect(book.prior.statements.columns.minLosses[0]).toBe(2)
     b.revenue = undefined
-    expect(book.valid(1, b, false)).toBe(false)
+    expect(book.start(list)).toBe(-1)
   })
 })
 
@@ -83,7 +79,7 @@ it('discards late results, ignores stale sequences and falls back on worker fail
   const { monthly, queue, worker, reply, stopped } = fixture()
   const x = { profit: 2, losses: 0 } as Business
   const list = [{ shop: x }] as Branch[]
-  const record = () => regionalBooks!.post(x, list)
+  const record = () => regionalBooks!.record(list)
   monthly.advance(29, record)
   monthly.advance(0, () => {})
   monthly.advance(29, () => {

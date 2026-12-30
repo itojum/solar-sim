@@ -1,16 +1,11 @@
+import { BranchLedger, facts, present } from './branchLedger'
 import { defineTable, type Page } from '../storage/soa'
 import type { Business } from './types'
 import type { Branch } from './firmBranches'
 
 const f64 = Float64Array
 const statements = defineTable({
-  profit: f64,
-  cost: f64,
-  capacity: f64,
-  earnings: f64,
-  turnover: f64,
-  revenue: f64,
-  losses: f64,
+  end: Uint32Array,
   totalProfit: f64,
   totalCost: f64,
   totalCapacity: f64,
@@ -18,9 +13,7 @@ const statements = defineTable({
   totalTurnover: f64,
   totalRevenue: f64,
   minLosses: f64,
-  hasRevenue: Uint8Array,
   anyRevenue: Uint8Array,
-  first: Uint8Array,
 })
 const factories = defineTable({
   scale: f64,
@@ -39,6 +32,8 @@ const factories = defineTable({
 export type RegionPacket = {
   count: number
   branches: number
+  groups: number
+  input?: { facts: Page; ids: Uint32Array }
   statements: Page
   factories: Page
 }
@@ -54,29 +49,60 @@ export function closeRegions(p: RegionPacket) {
   if (
     !Number.isInteger(n) ||
     n < 0 ||
-    n > p.statements.capacity ||
+    !Number.isInteger(p.groups) ||
+    p.groups < 0 ||
+    p.groups > p.statements.capacity ||
+    !p.input ||
+    n > p.input.ids.length ||
     !Number.isInteger(m) ||
     m < 0 ||
     m > p.factories.capacity
   )
     throw RangeError('invalid regional row count')
   const a = statements.attach(p.statements).columns
-  if (n && !a.first[0]) throw Error('missing first branch')
-  // The order is the same as the membership index. Keep prefixes so a
-  // changed branch never requires subtracting a rounded contribution.
-  for (let i = 0; i < n; i++) {
-    const first = a.first[i]
-    a.totalProfit[i] = (first ? 0 : a.totalProfit[i - 1]) + a.profit[i]
-    a.totalCost[i] = (first ? 0 : a.totalCost[i - 1]) + a.cost[i]
-    a.totalCapacity[i] = (first ? 0 : a.totalCapacity[i - 1]) + a.capacity[i]
-    a.totalEarnings[i] = (first ? 0 : a.totalEarnings[i - 1]) + a.earnings[i]
-    a.totalTurnover[i] = (first ? 0 : a.totalTurnover[i - 1]) + a.turnover[i]
-    a.totalRevenue[i] = (first ? 0 : a.totalRevenue[i - 1]) + a.revenue[i]
-    a.minLosses[i] = first
-      ? a.losses[i]
-      : Math.min(a.minLosses[i - 1], a.losses[i])
-    a.anyRevenue[i] = a.hasRevenue[i] || (first ? 0 : a.anyRevenue[i - 1])
+  const { ids, facts: page } = p.input
+  const b = facts.attach(page).columns
+  // A structured clone of the inputs (or a shared view) is request-only.
+  p.input = undefined
+  let cursor = 0
+  for (let i = 0; i < p.groups; i++) {
+    const end = a.end[i]
+    if (end <= cursor || end > n) throw RangeError('invalid branch range')
+    let profit = 0,
+      cost = 0,
+      capacity = 0,
+      earnings = 0,
+      turnover = 0,
+      revenue = 0,
+      losses = Infinity,
+      any = 0
+    while (cursor < end) {
+      const j = ids[cursor++]
+      if (j >= page.capacity) throw RangeError('invalid branch id')
+      const flags = b.present[j]
+      const sales = flags & present.revenue ? b.revenue[j] : 0
+      profit += b.profit[j]
+      cost += flags & present.cost ? b.cost[j] : 0
+      capacity += flags & present.capacity ? b.capacity[j] : 0
+      earnings +=
+        flags & present.earningsTrend ? b.earningsTrend[j] : b.profit[j]
+      turnover += flags & present.turnoverTrend ? b.turnoverTrend[j] : sales
+      if (flags & present.revenue) {
+        revenue += sales
+        any = 1
+      }
+      losses = Math.min(losses, b.losses[j])
+    }
+    a.totalProfit[i] = profit
+    a.totalCost[i] = cost
+    a.totalCapacity[i] = capacity
+    a.totalEarnings[i] = earnings
+    a.totalTurnover[i] = turnover
+    a.totalRevenue[i] = revenue
+    a.minLosses[i] = losses
+    a.anyRevenue[i] = any
   }
+  if (cursor !== n) throw RangeError('incomplete branch range')
   const f = factories.attach(p.factories).columns
   for (let i = 0; i < m; i++) {
     const scale = f.scale[i],
@@ -96,19 +122,24 @@ class Entries {
   private shared =
     typeof SharedArrayBuffer === 'function' &&
     globalThis.crossOriginIsolated === true
+  ids = new Uint32Array(256)
   statements = statements.allocate(256, this.shared)
   factories = factories.allocate(64, this.shared)
   packet: RegionPacket = {
     count: 0,
     branches: 0,
+    groups: 0,
     statements: this.statements.page,
     factories: this.factories.page,
   }
   // A rebuilt register has new lists, even if it retains its first shop.
-  heads = new WeakMap<Branch[], number>()
+  heads = new WeakMap<
+    Branch[],
+    { i: number; group: ReturnType<BranchLedger['record']> }
+  >()
   items = new WeakMap<Business, number[]>()
   reset() {
-    this.packet.count = this.packet.branches = 0
+    this.packet.count = this.packet.branches = this.packet.groups = 0
     this.heads = new WeakMap()
     this.items = new WeakMap()
   }
@@ -122,20 +153,30 @@ class Entries {
 }
 
 export class RegionalBooks {
+  ledger: BranchLedger
+  constructor(ledger = new BranchLedger()) {
+    this.ledger = ledger
+  }
   current = new Entries()
   prior = new Entries()
   busy = false
   reused = 0
   branchesReused = 0
+  checks = 0
   begin() {
     if (this.busy) throw Error('regional books in flight')
     this.busy = true
     this.reused = 0
     this.branchesReused = 0
+    this.checks = 0
     const old = this.prior
     this.prior = this.current
     this.current = old
     old.reset()
+    this.prior.packet.input = {
+      facts: this.ledger.begin(),
+      ids: this.prior.ids,
+    }
     return this.prior.packet
   }
   complete(p: RegionPacket) {
@@ -143,51 +184,37 @@ export class RegionalBooks {
     this.prior.restore(p)
     this.busy = false
   }
-  post(x: Business, first?: Branch[]) {
+  record(list: Branch[]) {
     if (this.busy) throw Error('regional books in flight')
     const e = this.current,
       p = e.packet,
-      i = p.branches++
-    p.count++
+      i = p.groups++
+    const group = this.ledger.record(list)
     if (i === p.statements.capacity) {
       e.statements = statements.grow(e.statements, i * 2)
       p.statements = e.statements.page
     }
-    if (first) e.heads.set(first, i)
-    const a = e.statements.columns
-    a.first[i] = Number(!!first)
-    a.profit[i] = x.profit
-    a.cost[i] = x.cost ?? 0
-    a.capacity[i] = x.capacity ?? 0
-    a.earnings[i] = x.earningsTrend ?? x.profit
-    a.turnover[i] = x.turnoverTrend ?? x.revenue ?? 0
-    a.revenue[i] = x.revenue ?? 0
-    a.losses[i] = x.losses
-    a.hasRevenue[i] = Number(x.revenue !== undefined)
+    if (p.branches + list.length > e.ids.length) {
+      const next = new Uint32Array(
+        Math.max(e.ids.length * 2, p.branches + list.length),
+      )
+      next.set(e.ids)
+      e.ids = next
+    }
+    e.ids.set(group.ids, p.branches)
+    p.count += list.length
+    p.branches += list.length
+    e.statements.columns.end[i] = p.branches
+    e.heads.set(list, { i, group })
   }
   start(list: Branch[]) {
     if (this.busy) throw Error('regional books in flight')
-    return this.prior.heads.get(list) ?? -1
-  }
-  valid(i: number, x: Business, first: boolean) {
-    const a = this.prior.statements.columns
-    if (
-      i < 0 ||
-      i >= this.prior.packet.branches ||
-      a.first[i] !== Number(first) ||
-      a.profit[i] !== x.profit ||
-      a.cost[i] !== (x.cost ?? 0) ||
-      a.capacity[i] !== (x.capacity ?? 0) ||
-      a.earnings[i] !== (x.earningsTrend ?? x.profit) ||
-      a.turnover[i] !== (x.turnoverTrend ?? x.revenue ?? 0) ||
-      a.revenue[i] !== (x.revenue ?? 0) ||
-      a.losses[i] !== x.losses ||
-      a.hasRevenue[i] !== Number(x.revenue !== undefined)
-    )
-      return false
-    this.reused++
-    this.branchesReused++
-    return true
+    const head = this.prior.heads.get(list)
+    if (head) this.checks++
+    if (!head || head.group.changed === this.ledger.generation) return -1
+    this.reused += list.length
+    this.branchesReused += list.length
+    return head.i
   }
   factory(
     head: Business,

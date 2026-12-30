@@ -56,7 +56,7 @@ export class Monthly {
       }
     }
     if (slot !== 29 || this.stopped) return step()
-    if (this.books.busy) this.books = new RegionalBooks()
+    if (this.books.busy) this.books = new RegionalBooks(this.books.ledger)
     // If a worker has not replied for a whole extra month, avoid appending
     // another closing to the same write page.
     else if (this.pending) {

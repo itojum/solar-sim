@@ -499,6 +499,7 @@ function soaReport(rows, years, rounds) {
   const sum = (key) => samples.reduce((n, s) => n + s[key], 0)
   lines.push(
     `月次Workerは${sum('sent')}要求、計測内に${sum('replies')}返信。月末に${sum('ready')}回利用可能、未着等${sum('missed')}回、再利用${sum('reused')}行（うち支店${sum('branchesReused')}行）。`,
+    `非同期の延べ支店${sum('branchRows')}行、正本への移行${sum('migrated')}行、企業単位の変更確認${sum('checks')}回。`,
     `各シード${rounds}回、合計${samples.reduce((n, s) => n + s.economy.length, 0)}期の月別8指標と各試行の終了時の世界JSONが3方式で一致。`,
     cpus()[0]?.model.trim() + ' / Node.js ' + process.version,
   )
