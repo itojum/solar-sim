@@ -1,3 +1,6 @@
+import { exportWorld } from './branchLedger'
+import { RegionalBooks, withRegionalBooks } from './regionalBooks'
+import { collectTradePeriod } from './dutyPolicy'
 import { it, expect } from 'vitest'
 import { createWorld } from './index'
 import { bookSale, closeAccounts } from './accounts'
@@ -75,4 +78,45 @@ it('counts deliveries beyond the display log and excludes internal sales, embarg
   expect(f.duties!.dependency[15]).toBeCloseTo(100 / 130)
   expect(f.duties!.capacity[15]).toBe(0)
   expect(f.duties!.adjustment[15]).toBeLessThan(0)
+})
+
+it('rotates only expired columns, replaces the same date and resumes from ordinary arrays', () => {
+  const { w, f, month } = fixture()
+  const books = new RegionalBooks()
+  const close = (n: number) => withRegionalBooks(books, () => month(n))
+  close(1)
+  const first = f.tradeWindow![0]
+  expect(first.incoming).toBeInstanceOf(Float64Array)
+  expect(first.used[16]).toBe(20) // Consumption without output or intermediate inputs.
+  for (let i = 2; i <= 12; i++) close(i)
+  const saved = exportWorld(w).factions[f.id].tradeWindow!
+  expect(Array.isArray(saved[0].incoming)).toBe(true)
+  close(13)
+  close(14)
+  const rows = f.tradeWindow!
+  expect(rows.at(-1)!.incoming).toBe(first.incoming)
+  expect(rows.map((r) => r.incoming[15])).toEqual(
+    Array.from({ length: 12 }, (_, i) => i + 3),
+  )
+  expect(saved[0].incoming[15]).toBe(1)
+  expect(rows.at(-1)!.volumes?.f0[15]).toBe(14)
+  withRegionalBooks(books, () => collectTradePeriod(w))
+  expect(rows).toHaveLength(12)
+  expect(rows[0].incoming[15]).toBe(3)
+  expect(rows.at(-1)!.incoming[15]).toBe(0)
+  expect(rows.at(-1)!.volumes).toBeUndefined()
+  const snapshot = structuredClone(exportWorld(w))
+  const next = snapshot.factions[f.id]
+  for (let i = 0; i < 13; i++) {
+    w.day += 30
+    snapshot.day = w.day
+    withRegionalBooks(books, () => {
+      collectTradePeriod(w)
+      collectTradePeriod(snapshot)
+    })
+  }
+  expect(next.tradeWindow![0].made).toBeInstanceOf(Float64Array)
+  expect(exportWorld(snapshot).factions[f.id].tradeWindow).toEqual(
+    exportWorld(w).factions[f.id].tradeWindow,
+  )
 })
