@@ -39,8 +39,13 @@ export function settleCash(
     corporateTax(x.profit) -
     (x.stockChange ?? 0) +
     (x.subsidy ?? 0)
-  const gap = Math.min(due, Math.max(0, -cash))
-  const repayment = due > 0 ? Math.min(x.arrears ?? 0, Math.max(0, cash)) : 0
+  // Most contracts are covered in full. A settled payroll neither
+  // changes regional wages nor requires a new arrears calculation.
+  const covered = due > 0 && cash >= 0 && !x.arrears
+  const gap = covered ? 0 : Math.min(due, Math.max(0, -cash))
+  const repayment = !covered && due > 0
+    ? Math.min(x.arrears ?? 0, Math.max(0, cash))
+    : 0
   let left = Math.max(0, cash - repayment)
   if (!due && x.arrears) {
     // Former workers are owed their wages even if nobody is on the payroll now.
@@ -69,6 +74,12 @@ export function settleCash(
   )
   x.reserves = left - dividend
   if (dividend) payOwners(dividendSite, owners, dividend)
+  if (covered) {
+    x.arrears = 0
+    x.delinquent = 0
+    x.disbursed = due
+    return
+  }
   if (!due) {
     if (x.arrears) x.delinquent = (x.delinquent ?? 0) + 1
     return

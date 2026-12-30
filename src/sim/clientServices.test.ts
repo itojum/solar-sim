@@ -301,6 +301,42 @@ it('batches distant jobs only on active orbital links and releases unfilled tele
   expect(it.telemetryPaid).toBe(0)
 })
 
+it('keeps prior coverage until an unfunded client settles, then accepts new funding', () => {
+  const b = createWorld(2026).bases.b0
+  const x = b.businesses!.製鋼所
+  Object.assign(x, {
+    workers: 8, payroll: 40, newHire: false, state: '稼働',
+    reserves: 120, customerFunds: 80, serviceCoverage: 0.75,
+    arrears: 0, merchantDue: 0, advanced: 0, float: 0, cost: undefined,
+  })
+  b.businesses = { 製鋼所: x }
+  b.equipment!.製鋼所.tools = 2
+  b.bodyId = 'mars'
+  b.stock.energy = 1
+  b.blockade = undefined
+  const copy = structuredClone(b)
+  const full = reserveClients(copy)!
+  const monthly = reserveMonthlyClients(b)!
+  expect(monthly.tickets).toHaveLength(0)
+  expect(full.tickets).toHaveLength(1)
+  expect(x.serviceCoverage).toBe(0.75)
+  expect(b.serviceMarket!.情報通信.clients!.telemetryBudget).toBe(0)
+  expect(b.serviceMarket).toEqual(copy.serviceMarket)
+  settleClients(copy, full, true)
+  settleClients(b, monthly, true)
+  expect(x).toEqual(copy.businesses!.製鋼所)
+  expect(x.serviceCoverage).toBe(0)
+  expect(x.reserves).toBe(120)
+  x.customerFunds = 0
+  const next = reserveMonthlyClients(b)!
+  expect(next.tickets).toHaveLength(1)
+  const data = b.serviceMarket!.情報通信.clients!
+  data.bought = data.budget
+  settleClients(b, next, true)
+  expect(x.serviceCoverage).toBeGreaterThan(0)
+  expect(x.reserves).toBeLessThan(120)
+})
+
 it('drops old tickets when a workplace closes between monthly reservations', () => {
   const b = createWorld(2026).bases.b0
   const shop = b.businesses!.製鋼所
@@ -310,6 +346,7 @@ it('drops old tickets when a workplace closes between monthly reservations', () 
     workers: 1,
     payroll: 10,
     reserves: 100,
+    customerFunds: 0, merchantDue: 0, advanced: 0, float: 0, arrears: 0,
   })
   b.businesses = { 製鋼所: shop }
   const book = reserveMonthlyClients(b)!

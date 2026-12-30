@@ -113,3 +113,16 @@ it('selects ground pairs during pooling and rechecks linked buyers after a fligh
   expect(engine.world!.counts[240]).toBe(1)
   expect(engine.world!.counts[62]).toBe(1)
 })
+
+it('continues a sole repeat bid past depleted offers without another ranking', () => {
+  const auction = new GroundAuction(['a'])
+  const order = { start: 1, next: 1, end: 5, quantity: 4 } as Request
+  const offers = [1, 1, 0, 2, 0].map(quantity => ({ supply: { quantity } }) as Quote)
+  const bids: Quote[] = []
+  const retry = () => auction.round(1, [order], offers, bids, 15, () => 0)
+  expect(retry()).toEqual({ count: 1, next: 1 })
+  expect(bids[0]).toBe(offers[3])
+  expect(order.next).toBe(3)
+  expect(retry()).toEqual({ count: 0, next: 0 })
+  expect(order.next).toBe(4)
+})

@@ -1412,6 +1412,11 @@ it('rechecks the seller after a flight takes stock left by two surface contracts
   placeOrder(w, source, local, item, 20, 75)
   placeOrder(w, source, foreign, item, 15, 80)
   w.day += 30
+  const book = OrderBook.begin(w)
+  book.startOpening([source as Port, local as Port, foreign as Port])
+  const seller = book.at(source as Port)
+  seller.spare(item)
+  expect(seller.onHand(item)).toBe(100)
   let loaded = 0
   groundMarket(w, auctionAgreements(w), new Map(), new Map(), new Map(), (_, i) => {
     if (i === item && !loaded) {
@@ -1419,9 +1424,10 @@ it('rechecks the seller after a flight takes stock left by two surface contracts
       // The seller also loads a parcel bound for a different destination.
       loaded = 50
       source.plant!.stock[item] -= loaded
+      expect(seller.onHand(item)).toBeCloseTo(15)
     }
     return 0
-  })
+  }, book)
   expect(loaded).toBe(50)
   expect(w.unposted?.map(d => d.quantity)).toEqual([15, 20, 15])
   expect(source.plant!.stock[item]).toBeCloseTo(0)

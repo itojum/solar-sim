@@ -16,6 +16,7 @@ import { localClients, remoteClients, type ClientFlow } from './clientServices'
 import { clearOffices, remoteRate } from './businessOffice'
 import { efficiencyGrade } from '../data/efficiency'
 import { payLocals } from './invoices'
+import { settleCash } from './business'
 import { staffingRatio } from './automation'
 import { medicalEfficiency } from './healthTech'
 import { methodAutomation, equipmentRate } from './methods'
@@ -83,6 +84,14 @@ function serviceSites(b: Base) {
 }
 // Opening pay per worker, before the first closing has set a wage.
 const baseWage = 0.15
+const visitsPerShift = Object.fromEntries(
+  services.map((name) => [name, (baseWage / unitPrice[name]) * 1.29]),
+)
+// Local scratch for the three synchronous passes over household orders.
+// A quote never retains its temporary weights or the prior market rows.
+const bases = new Float64Array(services.length)
+const scopes = new Float64Array(services.length)
+const quotes: ServiceMarket[Service][] = []
 // Share of revenue spent on supplies, and the margin that pays for renewal.
 export const supplies = 0.12
 const markup = 0.03
@@ -143,17 +152,16 @@ export function prepareServices(b: Base) {
   const aspiration = b.households?.aspirations?.factor ?? 1
   const pop = b.population
   const cpi = consumerIndex(b) / 100
-  const bases = [
-    0.58 + elder * 3.5 + hardship * 0.3,
-    elder / 0.12,
-    young / 0.31,
-    young / 0.31 + (b.labor?.unemployment ?? 0) * 0.5,
-    aspiration * (1 + 0.22 * (methodAutomation(b, '情報通信', 1) - 1)),
-    aspiration,
+  bases[0] = 0.58 + elder * 3.5 + hardship * 0.3
+  bases[1] = elder / 0.12
+  bases[2] = young / 0.31
+  bases[3] = bases[2] + (b.labor?.unemployment ?? 0) * 0.5
+  bases[4] = aspiration * (1 + 0.22 * (methodAutomation(b, '情報通信', 1) - 1))
+  bases[5] = aspiration
+  bases[6] =
     (1 - hardship * 0.75) * aspiration * (b.households?.leisure ?? 1) +
-      ((b.visitors ?? 0) * 8) / pop,
-    1 + (b.institutions?.risk ?? 0),
-  ]
+    ((b.visitors ?? 0) * 8) / pop
+  bases[7] = 1 + (b.institutions?.risk ?? 0)
   // Paid premium tiers compete for the same resources as ordinary orders.
   // Use a smooth willingness to pay beyond the basic service basket.
   const disposable = Math.max(
@@ -163,7 +171,10 @@ export function prepareServices(b: Base) {
   const takeUp = disposable / (disposable + 0.65)
   const diffusion = b.households?.spillover ?? 0
   const guarantee = insuredShare(b)
-  const scopes: number[] = []
+  const operating =
+    (1 - b.damage) * (b.maintenancePaid ?? 1) * (b.stock.energy > 0 ? 1 : 0)
+  const access = takeUp * operating
+  const diffusionFactor = 0.55 + 0.45 * diffusion
   let total = 0,
     essential = 0
   for (let i = 0; i < services.length; i++) {
@@ -190,6 +201,7 @@ export function prepareServices(b: Base) {
       }
       m.capacity = m.remoteIn = m.remoteOut = m.remoteIncome = 0
     }
+    quotes[i] = m
     const backlog = m.orders ? Math.max(0, 1 - m.served / m.orders) : 0
     const site = sites[i]
     const shop = site?.shop
@@ -203,12 +215,9 @@ export function prepareServices(b: Base) {
     const expansion = shop?.expansion ?? 0
     const proficiency =
       (0.6 * (technique - 1) + 0.4 * (automation - 1)) *
-      (0.55 + 0.45 * diffusion)
-    const available =
-      (1 - b.damage) * (b.maintenancePaid ?? 1) * (b.stock.energy > 0 ? 1 : 0)
+      diffusionFactor
     const upgrade =
-      takeUp *
-      available *
+      access *
       ((1 + qualityGain[i]) ** proficiency -
         1 +
         (0.35 * expansion) / (1 + expansion))
@@ -264,7 +273,7 @@ export function prepareServices(b: Base) {
     // Education expands into adult reskilling. Preserve the medical guarantee
     // and the baseline child and elder care caseloads.
     for (let i = 3; i < 8; i++) {
-      const m = market[services[i]]
+      const m = quotes[i]
       const availability = m.orders ? Math.min(1, m.served / m.orders) : 1
       const relative =
         (standardServicePrices[i] * cpi * (m.quality ?? 1)) / m.price
@@ -278,7 +287,7 @@ export function prepareServices(b: Base) {
       denominator += bases[i]
     }
     for (let i = 3; i < 8; i++) {
-      const m = market[services[i]]
+      const m = quotes[i]
       const requested =
         (surplus * bases[i]) / Math.max(1e-12, denominator * m.price)
       // Increasing marginal time cost: e + e² / scale = affordable units.
@@ -294,7 +303,7 @@ export function prepareServices(b: Base) {
   const priority = Math.min(essential, 0.68 * budget)
   const rest = total > priority ? (budget - priority) / (total - priority) : 0
   for (let i = 0; i < services.length; i++) {
-    const m = market[services[i]]
+    const m = quotes[i]
     const floor = i < 3 && essential ? priority / essential : 0
     const covered = i === 0 ? guarantee : 0
     m.orders = m.need * (covered + (1 - covered) * (floor + (1 - floor) * rest))
@@ -315,15 +324,17 @@ function visits(
   const specialist =
     name === '医療' || name === '介護' ? 'medicine' : 'navigation'
   const skill = (gear?.levels[specialist] ?? 1) - 1
+  const shift =
+    (((visitsPerShift[name] * hours) / 40) *
+      (name === '医療'
+        ? 1 + 0.52 * medicalEfficiency(b)
+        : 1 + 0.025 * skill)) /
+    staffingRatio(name, gear?.levels.automation ?? 1)
   return (
     (capacity *
       Math.min(1, tools) *
       serviceProductivity(shop?.serviceCoverage, gear?.tools) *
-      ((((((baseWage / unitPrice[name]) * 1.29 * hours) / 40) *
-        (name === '医療'
-          ? 1 + 0.52 * medicalEfficiency(b)
-          : 1 + 0.025 * skill)) /
-        staffingRatio(name, gear?.levels.automation ?? 1)) *
+      (shift *
         equipmentRate(gear) *
         (1 / (1 - (shop?.robots?.share ?? 0))) *
         (1 + (shop?.expansion ?? 0)) *
@@ -639,14 +650,17 @@ export function reviewServices(b: Base, planned = false, fields?: Landscape) {
         : 0
     payLocals(b, supplies * revenue - research)
     x.profit = revenue - cost
-    payServiceEmployers(
-      b,
-      name,
-      x,
-      m.served - m.remoteIn + m.remoteOut + (m.clients?.supplied ?? 0),
-      supplies,
-      site?.plot,
-    )
+    const plot = site.plot ?? b.plots?.[name]
+    if (plot && plot.item === -1 && plot.lots.length > 1)
+      payServiceEmployers(
+        b,
+        name,
+        x,
+        m.served - m.remoteIn + m.remoteOut + (m.clients?.supplied ?? 0),
+        supplies,
+        plot,
+      )
+    else settleCash(b, x)
     if (planned && m.capacity > 0)
       learnProcedures(
         b,

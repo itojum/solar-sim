@@ -4,6 +4,7 @@ import { cargoMonths } from './exports'
 import {
   askPrice,
   bidPrice,
+  sameBid,
   shortage,
   stock,
   surplus,
@@ -24,6 +25,8 @@ export class OrderBook {
   private readonly rows = new WeakMap<Port, PortOrders>()
   private generation = 0
   private prepared = -1
+  // Shared by this book's rows only. Do not retain the port list here.
+  private readonly opening = { active: false }
 
   // Reuse only storage. Reset on each invocation, including same-day tests
   // and opening calibrations that can change prices without advancing time.
@@ -31,7 +34,19 @@ export class OrderBook {
     let book = books.get(w.bases)
     if (!book) books.set(w.bases, (book = new OrderBook()))
     book.generation++
+    book.finishOpening()
     return book
+  }
+
+  // Scheduled departures have finished changing stocks. The resale,
+  // export-candidate and ground-order surveys make no physical transfers.
+  startOpening(ports: Port[]) {
+    for (const b of ports) this.at(b).resetPrices()
+    this.opening.active = true
+  }
+
+  finishOpening() {
+    this.opening.active = false
   }
 
   // Standalone ground clearings do not pass through commerce.prepare.
@@ -91,7 +106,7 @@ export class OrderBook {
 
   at(port: Port) {
     let row = this.rows.get(port)
-    if (!row) this.rows.set(port, (row = new PortOrders(port)))
+    if (!row) this.rows.set(port, (row = new PortOrders(port, this.opening)))
     row.begin(this.generation)
     return row
   }
@@ -145,14 +160,21 @@ export class PortOrders {
   private readonly valid = new Uint8Array(products.length)
   private generation = -1
 
-  constructor(port: Port) {
+  private readonly opening: { active: boolean }
+
+  constructor(port: Port, opening = { active: false }) {
     this.port = port
+    this.opening = opening
+  }
+
+  resetPrices() {
+    this.valid.fill(0)
   }
 
   begin(generation: number) {
     if (this.generation === generation) return
     this.generation = generation
-    this.valid.fill(0)
+    this.resetPrices()
     this.arrivals = undefined
     this.posting = -1
     // A new clearing can follow collections or a same-day book replacement.
@@ -188,15 +210,23 @@ export class PortOrders {
     )
   }
 
+  private current(i: number) {
+    const pos = i * columns
+    if (!this.opening.active || !this.valid[i]) this.refreshStore(i, pos)
+    return pos
+  }
+
   // A local sale, a new launch or yard work can change inventory even for
   // other items (fuel, parts). Export surveys also replace old inquiries.
-  private current(i: number) {
+  private refreshStore(i: number, pos: number) {
     const n = stock(this.port, i)
     const cargo = this.port.plant.inquiries?.[i] ?? 0
-    const pos = i * columns
     const row = this.quotes
     if (row[pos + held] !== n || row[pos + inquiry] !== cargo) {
-      this.valid[i] = 0
+      // Incoming cargo changes quantity, not the posted industrial price.
+      // Keep only a bid proven insensitive to this inventory change.
+      this.valid[i] = (this.valid[i] & 4) && sameBid(this.port, i, row[pos + held], n)
+        ? 4 : 0
       row[pos + held] = n
       row[pos + inquiry] = cargo
     }
@@ -210,20 +240,38 @@ export class PortOrders {
       writeStore(data, 0, this.port, i)
       this.accept(i, data, 0, engine.world.run(21, data, 4), 0)
     }
-    return pos
+  }
+
+  // A seller may have been surveyed as a buyer, even if it did not bid.
+  onHand(i: number) {
+    return this.opening.active && this.valid[i]
+      ? this.quotes[i * columns + held]
+      : stock(this.port, i)
   }
 
   // Keep the order before pending cargo. A new booking changes only the
   // caller's incoming quantity. Each survey retains its own manifest.
   wanted(i: number, pending = 0) {
+    return this.demandAt(i, this.current(i)) - pending
+  }
+
+  // Opening quantities and prices refer to exactly the same local stock.
+  // An existing resale survey already has that stock and the physical gap.
+  order(i: number, pending: number, bids: number[]) {
     const pos = this.current(i)
+    const amount = this.demandAt(i, pos) - pending
+    if (amount > 0) bids[i] = this.bidAt(i, pos)
+    return amount
+  }
+
+  private demandAt(i: number, pos: number) {
     if (!(this.valid[i] & 1)) {
       this.quotes[pos + demand] = shortage(
         this.port, i, 0, this.quotes[pos + held], cargoMonths * this.quotes[pos + inquiry],
       )
       this.valid[i] |= 1
     }
-    return this.quotes[pos + demand] - pending
+    return this.quotes[pos + demand]
   }
 
   spare(i: number) {
@@ -238,7 +286,10 @@ export class PortOrders {
   }
 
   bid(i: number) {
-    const pos = this.current(i)
+    return this.bidAt(i, this.current(i))
+  }
+
+  private bidAt(i: number, pos: number) {
     if (!(this.valid[i] & 4)) {
       this.quotes[pos + bid] = bidPrice(this.port, i, this.quotes[pos + held])
       this.valid[i] |= 4

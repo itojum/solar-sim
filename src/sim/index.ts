@@ -1,6 +1,6 @@
 import { distributeBalances } from './incomeWasm'
 import { closeInstitutions } from './institutionsWasm'
-import { engine as wasm } from '../wasm/engine'
+import { engine as wasm, withDailyTS, withMonthlyEngine } from '../wasm/engine'
 import { worldLedgers } from './shapes'
 import { withWorkplaceDay } from './workplaces'
 import { closeCycles } from './cycle'
@@ -85,7 +85,6 @@ export {
   relationKey,
 } from './core'
 
-import { dailyBatch } from '../wasm/utilities'
 export function createWorld(seed: number, randomNations = false) {
   return initialize(seed, false, randomNations)
 }
@@ -225,38 +224,27 @@ function openingWorld(seed: number, cold: boolean, randomNations: boolean) {
 // Advance by exactly one day. Stagger monthly planning across a 30-day cycle.
 // IDs are serial and never reassigned, so serialization preserves each AI's phase.
 export function step(w: World) {
-  const slot = wasm?.world
-    ? wasm.world.advanceDay(w)
-    : (++w.day - START_DAY) % 30
-  if (wasm?.world && !wasm.resident) wasm.world.state.enter(w, !slot)
+  withDailyTS(w, advance)
+}
+
+function advance(w: World) {
+  const slot = (++w.day - START_DAY) % 30
   if (w.orbitalDepots) advanceOrbitalDepots(w)
   tradeCalendar(w)
   groundArrivals(w)
   reviewClosures(w)
   let yards: Base[] | undefined
   const bases = baseIndex(w).all
-  const utilities = dailyBatch(wasm?.world)
   const { day, wars } = w
-  if (utilities) {
-    const emergencies: Base[] = []
-    for (let i = 0; i < bases.length; i++) {
-      const b = bases[i]
-      utilities.prepare(bases, i, day, wars)
-      if (utilities.apply(b, day) && slot) emergencies.push(b)
-      if (b.shipOrders?.length) (yards ??= []).push(b)
-    }
-    for (const b of emergencies) refresh(b, w.factions[b.ownerId])
-  } else {
-    // War targets cannot change until after all today's shifts. Do not
-    // allocate a predicate or scan the same list at every settlement.
-    const target = wars[0]?.targetId
-    const targets = wars.length > 1 ? new Set(wars.map(war => war.targetId)) : undefined
-    for (let i = 0; i < bases.length; i++) {
-      const b = bases[i]
-      const attacked = targets ? targets.has(b.id) : target === b.id
-      if (economy(b, day, attacked) && slot) refresh(b, w.factions[b.ownerId])
-      if (b.shipOrders?.length) (yards ??= []).push(b)
-    }
+  // War targets cannot change until after all today's shifts. Do not
+  // allocate a predicate or scan the same list at every settlement.
+  const target = wars[0]?.targetId
+  const targets = wars.length > 1 ? new Set(wars.map(war => war.targetId)) : undefined
+  for (let i = 0; i < bases.length; i++) {
+    const b = bases[i]
+    const attacked = targets ? targets.has(b.id) : target === b.id
+    if (economy(b, day, attacked) && slot) refresh(b, w.factions[b.ownerId])
+    if (b.shipOrders?.length) (yards ??= []).push(b)
   }
   if (yards) advanceYards(w, yards)
   withBankCalendar(w, slot, reviewCycle(bases.length), runFleet)
@@ -271,6 +259,11 @@ function workDay(w: World, slot: number, cycle: number) {
 }
 
 function closeMonth(w: World, cycle: number) {
+  withMonthlyEngine(w, cycle, settleMonth)
+}
+
+function settleMonth(w: World, cycle: number) {
+  if (wasm?.world && !wasm.resident) wasm.world.state.bind(w)
   productionMonth(w, cycle, false, openProductionMonth(w))
   const sites = baseIndex(w).all
   if (wasm?.world) closeInstitutions(wasm.world, w, sites)

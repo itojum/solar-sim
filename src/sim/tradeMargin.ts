@@ -33,6 +33,71 @@ export function tradeMargins(d: Deal, out = margins()) {
   return out
 }
 
+// Each margin is posted to a site, a nation and a body. Keep the numeric
+// columns together through the closing, including the optional fields that
+// would otherwise be rewritten on every sale. Initialize from the current
+// ledger: adding a subtotal to GDP at the end rounds differently.
+export class MarginRow {
+  touched = false
+  gross = NaN
+  intermediate = NaN
+  gdp = NaN
+  services = NaN
+  real = NaN
+  output = NaN
+  inputs = NaN
+  sector = NaN
+  operating = NaN
+  surplus = NaN
+
+  open(a: Accounts) {
+    this.touched = false
+    this.gross = a.gross
+    this.intermediate = a.intermediate
+    this.gdp = a.gdp
+    this.services = a.services ?? 0
+    this.real = a.real
+    this.output = a.tradeOutput ?? 0
+    this.inputs = a.tradeInputs ?? 0
+    this.sector = a.sectors?.[commerce] ?? 0
+    this.operating = a.audit?.operating ?? 0
+    this.surplus = a.audit?.surplus ?? 0
+  }
+
+  post(output: number, inputs: number, margin: number, real: number) {
+    this.touched = true
+    this.gross += output
+    this.intermediate += inputs
+    this.gdp += margin
+    this.services += margin
+    this.real += real
+    this.output += output
+    this.inputs += inputs
+    this.sector += real
+  }
+
+  close(a: Accounts) {
+    if (!this.touched) return
+    a.gross = this.gross
+    a.intermediate = this.intermediate
+    a.gdp = this.gdp
+    a.services = this.services
+    a.real = this.real
+    a.tradeOutput = this.output
+    a.tradeInputs = this.inputs
+    const sectors = (a.sectors ??= Array<number>(12).fill(0))
+    sectors[commerce] = this.sector
+    if (a.audit) {
+      a.audit.operating = this.operating
+      a.audit.surplus = this.surplus
+    }
+  }
+}
+
+// Only detached numeric rows are reused. The account directory and all
+// price/ownership bindings are local to a single posting.
+const spare: MarginRow[] = []
+
 // Volumes are the margins deflated by consumer prices, as for research. A
 // quantity of "trade" has no unit that can be compared across goods.
 export function bookMargins(
@@ -43,20 +108,33 @@ export function bookMargins(
     d: Deal, from: Base, to: Base, seller: Accounts, buyer: Accounts,
     origin: Accounts, destination: Accounts, carrier: Accounts | undefined, foreign: boolean,
   ) => void,
-  trace?: (d: Deal, from: Base, to: Base) => void,
+  trace?: (d: Deal, from: Base, to: Base, foreign: boolean) => void,
   bilateral?: BilateralEntry,
   journal?: SalesJournal,
   postTrade?: (d: Deal, foreign: boolean) => void,
 ) {
   const chain = chainOf(w)
+  const receipts = w.unposted ?? []
+  if (!receipts.length) return
+  const ledger = new Map<Accounts, MarginRow>()
+  function row(a: Accounts) {
+    let totals = ledger.get(a)
+    if (!totals) {
+      totals = spare.pop() ?? new MarginRow()
+      totals.open(a)
+      ledger.set(a, totals)
+    }
+    return totals
+  }
   // Prices and quality are fixed while this journal is posted. Never
   // carry the index across closings, including a repeat on the same day.
   const post = (
-    b: Base, f: Accounts, body: Accounts, output: number, inputs: number, known?: number,
+    b: Base, f: Accounts, body: Accounts, output: number, inputs: number,
+    port?: SalesJournal['ports'][number],
   ) => {
     const net = output - inputs
     if (!output && !inputs) return
-    let index = known ?? deflators.get(b)
+    let index = port?.deflator ?? deflators.get(b)
     if (index === undefined) {
       index = consumerIndex(b) || 100
       deflators.set(b, index)
@@ -69,16 +147,18 @@ export function bookMargins(
     const real = volume * prices.trade * annual
     const margin = net * annual
     const produced = output * annual, consumed = inputs * annual
-    record(b.accounts!, produced, consumed, margin, real)
-    record(f, produced, consumed, margin, real)
-    record(body, produced, consumed, margin, real)
+    const site = port?.local ?? row(b.accounts!)
+    const country = port?.country ?? row(f)
+    const planet = port?.planet ?? row(body)
+    site.post(produced, consumed, margin, real)
+    country.post(produced, consumed, margin, real)
+    planet.post(produced, consumed, margin, real)
     if (f.audit) {
-      f.audit.operating += margin
-      f.audit.surplus += margin
+      country.operating += margin
+      country.surplus += margin
     }
   }
   const { byId } = baseIndex(w)
-  const receipts = w.unposted ?? []
   const m = margins()
   // Accounts and prices are ready only after domestic entries have closed.
   // Opening receipts (e.g. ships) still carry their original contract IDs.
@@ -86,6 +166,9 @@ export function bookMargins(
     const b = site.row.port
     site.body = w.bodyAccounts![b.bodyId]
     site.deflator = deflators.get(b)
+    site.local = b.accounts && row(b.accounts)
+    site.country = site.owner.accounts && row(site.owner.accounts)
+    site.planet = site.body && row(site.body)
   }
   for (let i = 0; i < receipts.length; i++) {
     const d = receipts[i]
@@ -112,22 +195,14 @@ export function bookMargins(
     const carrier = d.haulage && w.factions[d.haulage.owner].accounts!
     postReceipt?.(d, from, to, seller, buyer, origin, destination, carrier, foreign)
     tradeMargins(d, m)
-    post(from, seller, origin, m.seller, m.inputs, source?.deflator)
-    post(to, buyer, destination, m.importer, 0, target?.deflator)
+    post(from, seller, origin, m.seller, m.inputs, source)
+    post(to, buyer, destination, m.importer, 0, target)
     if (carrier) post(to, carrier, destination, m.carrier, 0)
-    trace?.(d, from, to)
+    trace?.(d, from, to, foreign)
     postTrade?.(d, foreign)
   }
-}
-
-function record(a: Accounts, output: number, inputs: number, margin: number, real: number) {
-  a.gross += output
-  a.intermediate += inputs
-  a.gdp += margin
-  a.services = (a.services ?? 0) + margin
-  a.real += real
-  a.tradeOutput = (a.tradeOutput ?? 0) + output
-  a.tradeInputs = (a.tradeInputs ?? 0) + inputs
-  const sectors = (a.sectors ??= Array<number>(12).fill(0))
-  sectors[commerce] += real
+  for (const [a, totals] of ledger) {
+    totals.close(a)
+    spare.push(totals)
+  }
 }

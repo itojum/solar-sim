@@ -106,3 +106,29 @@ it('extends the chain of an older save at the opening price level', () => {
   for (const f of Object.values(w.factions))
     expect(Number.isFinite(f.accounts!.real)).toBe(true)
 })
+
+it('matches sequential postings with shared bodies, carrier income and signed margins', () => {
+  const { w, a, b } = pair()
+  // Seed existing trade and sector balances before sharing the posting rows.
+  bookSale(w, a, b, 21, 1, 16, 9, a.ownerId, 0, 0, undefined, 1, 10)
+  bookMargins(w, realPrices(w))
+  w.unposted = []
+  for (let i = 1; i <= 15; i++) {
+    const from = i % 2 ? a : b, to = from === a ? b : a
+    const fee = { owner: b.ownerId, amount: i / 13 }
+    bookSale(w, from, to, 21, i, 4 + i / 7, 5, from.ownerId, 1, 0, fee, 1, i * 6, i / 17)
+  }
+  const sequential = structuredClone(w)
+  const prices = realPrices(sequential)
+  for (const receipt of sequential.unposted!) {
+    sequential.unposted = [receipt]
+    bookMargins(sequential, prices)
+  }
+  bookMargins(w, realPrices(w))
+  for (const key in w.bases)
+    expect(w.bases[key].accounts).toEqual(sequential.bases[key].accounts)
+  for (const key in w.factions)
+    expect(w.factions[key].accounts).toEqual(sequential.factions[key].accounts)
+  expect(w.bodyAccounts).toEqual(sequential.bodyAccounts)
+  expect(w.chain).toEqual(sequential.chain)
+})

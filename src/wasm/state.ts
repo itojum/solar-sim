@@ -219,9 +219,6 @@ export function worldState(
   return {
     bind,
     clear,
-    enter(w: World, closing: boolean) {
-      if (active !== w || closing) bind(w)
-    },
     address(r: number[] | undefined) {
       return r ? (rows.get(r)?.offset ?? 0) * 8 : 0
     },

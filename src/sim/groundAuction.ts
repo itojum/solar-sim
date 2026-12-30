@@ -40,6 +40,22 @@ export class GroundAuction {
   ) {
     let next = 0,
       count = 0
+    // A sole returning bidder has already had its flight and risk checks.
+    // Its ladder is sorted and there are no rival bids to rank. The actual
+    // sale still goes through the same settlement and stock checks.
+    if (active === 1 && !checkFlights && orders[0].next > 0) {
+      const o = orders[0]
+      if (o.quantity > 0) {
+        while (o.start + o.next < o.end) {
+          const q = quotes[o.start + o.next++]
+          if (!(q.supply.quantity > 0)) continue
+          bids[count++] = q
+          if (o.start + o.next < o.end) next = 1
+          break
+        }
+      }
+      return { next, count }
+    }
     const data: number[] = []
     const ends: number[] = []
     const checks: number[] = []

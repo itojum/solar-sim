@@ -72,6 +72,7 @@ async function measure(bundle) {
     // engine. The experiment controls the daily settlement loop only.
     sim.useDailyUtilities?.()
     const world = createWorld(seed)
+    const firstDay = world.day
     const shifts = daily && sim.useDailyUtilities(sim.createEngine(bytes, undefined, 'live').world.utilities)
     // Calibration hands some rehearsal arrays to the starting world.
     // Start sharing only after this handoff has finished.
@@ -172,8 +173,10 @@ async function measure(bundle) {
       throw new Error('Wasmの呼び出し回数と月次決算数が一致しません')
     if (daily && !(production?.dailyBlocks >= days))
       throw Error('日次拠点のWasm呼び出しが不足しています')
-    if (production?.live && production.live[3] !== days)
-      throw Error('Wasmの日次進行と計測日数が一致しません')
+    if (world.day !== firstDay + days) throw Error('計測日数と進行日数が一致しません')
+    // Older live checkouts still advance the clock in Zig.
+    if (production?.live && production.live[3] !== (engine.world.advanceDay ? days : 0))
+      throw Error('Wasmの日付更新の回数が一致しません')
     if (statistics || handoff) finalWorld = world
     process.send({
       samples,

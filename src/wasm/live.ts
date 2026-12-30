@@ -11,7 +11,6 @@ type LiveExports = UtilityAPI &
     navigationTable(): number
     configureNavigation(count: number): number
     randomBlock(state: number): number
-    calendar(day: number): number
     ruleInput(): number
     ruleOutput(): number
     founders(count: number): number
@@ -132,10 +131,9 @@ export function liveWorld(
     city: output[3 * i + 1],
     population: output[3 * i + 2],
   }))
-  let random: Uint32Array | undefined, calendar: Float64Array | undefined
+  let random: Uint32Array | undefined
   let next = -1,
-    offset = 0,
-    dayIndex = 0
+    offset = 0
   return {
     run,
     ledger,
@@ -168,25 +166,6 @@ export function liveWorld(
       }
       w.rngState = next = random[offset++]
       return random[offset++] / 4294967296
-    },
-    advanceDay(w: World) {
-      if (
-        !calendar ||
-        calendar.buffer !== memory.buffer ||
-        calendar[dayIndex] !== w.day + 1
-      ) {
-        if (
-          !Number.isInteger(w.day - 9496.5) ||
-          w.day < 9496.5 ||
-          w.day - 9496.5 > 0xffffffff
-        )
-          throw Error('シミュレーション日が不正です')
-        calendar = new Float64Array(memory.buffer, api.calendar(w.day), 60)
-        dayIndex = 0
-      }
-      counts[3]++
-      w.day = calendar[dayIndex++]
-      return calendar[dayIndex++]
     },
   }
 }

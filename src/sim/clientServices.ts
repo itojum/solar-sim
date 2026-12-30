@@ -1,4 +1,4 @@
-import { operatingSites } from './workplaces'
+import { operatingSites, type Workplace } from './workplaces'
 import { orbitalCrew } from './orbitalService'
 import type { Base, Business, World } from './types'
 import { YEAR } from './core'
@@ -31,7 +31,7 @@ type Ticket = {
   finance: number
   office: number
 }
-type Book = { tickets: Ticket[]; office: number }
+type Book = { tickets: Ticket[]; office: number; unfunded?: Workplace[] }
 export const blankClientFlow = (): ClientFlow => ({
   budget: 0,
   bought: 0,
@@ -50,7 +50,9 @@ export const blankClientFlow = (): ClientFlow => ({
 // Direct callers may have several books open and get independent tickets.
 const monthly = new WeakMap<Base, Book>()
 export function reserveMonthlyClients(b: Base, debt?: Map<string, number>) {
-  const book = reserveClients(b, debt, monthly.get(b))
+  const book = reserveClients(
+    b, debt, monthly.get(b) ?? { tickets: [], office: 0, unfunded: [] },
+  )
   if (book) monthly.set(b, book)
   else monthly.delete(b)
   return book
@@ -66,7 +68,8 @@ export function reserveClients(
   const market = b.serviceMarket
   if (!market || b.unmanned || !b.labor || !b.businesses) return
   book.office = 0
-  let count = 0
+  const { tickets, unfunded } = book
+  let count = 0, skipped = 0
   const data = (market.情報通信.clients = blankClientFlow()),
     finance = (market['金融・保険'].clients = blankClientFlow()),
     research = (market['教育・職業訓練'].clients = blankClientFlow())
@@ -90,12 +93,18 @@ export function reserveClients(
       continue
     }
     const scale = Math.max(0, x.payroll ?? 0)
+    const committed = Math.max(x.advanced ?? 0, x.float ?? 0)
+    const free = Math.max(
+      0,
+      x.reserves -
+        scale -
+        (x.arrears ?? 0) -
+        (x.customerFunds ?? 0) -
+        (x.merchantDue ?? 0) -
+        committed,
+    )
     const level = gear?.levels.automation ?? 1
-    const sales = Math.max(0, x.turnoverTrend ?? x.revenue ?? 0)
     const capital = x.capital
-    const equipment = capital ? capital.machines + capital.digital : 0
-    const assets =
-      equipment + (capital?.structure ?? 0) + (capital?.transport ?? 0)
     const tools = gear?.tools ?? 2
     // Subscription and technology transfer are distinct recurring services.
     // The research itself has already been paid for by the academy.
@@ -114,6 +123,20 @@ export function reserveClients(
       name === '情報通信'
         ? 0
         : scale * (0.015 + 0.005 * level) + software + telemetry
+    // IT alone proves positive demand. If the buyer has no uncommitted
+    // cash, no additional quote can change this month's reservation.
+    // Defer coverage until settlement: providers still work at last
+    // month's productivity while this market is clearing.
+    if (unfunded && free === 0 && it > 0) {
+      unfunded[skipped++] = sites[i]
+      data.softwareBudget ??= 0
+      if (telemetry) data.telemetryBudget ??= 0
+      continue
+    }
+    const sales = Math.max(0, x.turnoverTrend ?? x.revenue ?? 0)
+    const equipment = capital ? capital.machines + capital.digital : 0
+    const assets =
+      equipment + (capital?.structure ?? 0) + (capital?.transport ?? 0)
     const license =
       name === '教育・職業訓練'
         ? 0
@@ -122,7 +145,6 @@ export function reserveClients(
             (scale * 0.003 + equipment * 0.0005) * Math.max(0, tools - 1),
           )
     // Payment processing, risk cover and loan servicing, excluding interest.
-    const committed = Math.max(x.advanced ?? 0, x.float ?? 0)
     const bank =
       name === '金融・保険'
         ? 0
@@ -140,17 +162,8 @@ export function reserveClients(
       x.serviceCoverage = undefined
       continue
     }
-    const free = Math.max(
-      0,
-      x.reserves -
-        scale -
-        (x.arrears ?? 0) -
-        (x.customerFunds ?? 0) -
-        (x.merchantDue ?? 0) -
-        committed,
-    )
-    const share = Math.min(1, free / need)
-    const t = (book.tickets[count++] ??= {
+    const share = free >= need ? 1 : free / need
+    const t = (tickets[count++] ??= {
       shop: x,
       name,
       need,
@@ -175,7 +188,8 @@ export function reserveClients(
     finance.budget += t.finance
     book.office += t.office
   }
-  book.tickets.length = count
+  tickets.length = count
+  if (unfunded) unfunded.length = skipped
   if (book.office) {
     orderOfficeWork(b, book.office)
     b.businessOffice!.extra = book.office
@@ -346,7 +360,21 @@ export function settleClients(b: Base, book: Book, closing = false) {
   it.softwarePaid = (it.softwareBudget ?? 0) * data
   const o = b.businessOffice
   const office = o?.demand ? Math.min(1, o.purchases / o.demand) : 0
-  for (const t of book.tickets) {
+  const { tickets, unfunded } = book
+  if (unfunded)
+    for (let i = 0; i < unfunded.length; i++) {
+      const { shop: x, name } = unfunded[i]
+      x.serviceCoverage = 0
+      // Older ledgers can lack a cost field. As with a zero invoice below,
+      // leave upcoming service accounts for their own cash settlement.
+      if (
+        x.cost == null &&
+        !(closing && (Object.hasOwn(market, name) ||
+          (name === 'オフィス' && b.businessOffice)))
+      ) x.cost = 0
+    }
+  for (let i = 0; i < tickets.length; i++) {
+    const t = tickets[i]
     const paid =
       research * t.research +
       data * t.data +
@@ -369,7 +397,8 @@ export function settleClients(b: Base, book: Book, closing = false) {
     if (closing && paid > 0) {
       // Production has closed. Reverse only the excess tax withheld on
       // gross profit. The invoice itself was paid from the reservation.
-      x.reserves += corporateTax(x.profit) - corporateTax(x.profit - paid)
+      if (x.profit > 0)
+        x.reserves += corporateTax(x.profit) - corporateTax(x.profit - paid)
       if (x.earningsTrend != null) x.earningsTrend -= 0.15 * paid
     }
     x.cost = (x.cost ?? 0) + paid

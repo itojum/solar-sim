@@ -100,9 +100,10 @@ export function specialistScope(
   available?: number,
 ) {
   if (
-    !['情報通信', '教育・職業訓練', '商業・生活支援', '金融・保険'].includes(
-      name,
-    )
+    name !== '情報通信' &&
+    name !== '教育・職業訓練' &&
+    name !== '商業・生活支援' &&
+    name !== '金融・保険'
   )
     return 1
   const trained = Math.min(1, 2 * (b.academy?.education ?? 0))

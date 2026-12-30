@@ -30,6 +30,7 @@ import { OrderBook, type PortOrders } from './orderBook'
 import { departureMix } from './origins'
 import {
   merchantOffer,
+  arrivalIndex,
   shipResale,
   planResale,
   shippingEstimate,
@@ -302,7 +303,13 @@ export function commerce(w: World, cycle = 1) {
   const ground = auctionAgreements(w)
   const orders = OrderBook.begin(w)
   const locked = withDealFeed(w, () =>
-    withLoanIndex(() => clearMarket(w, ground, cycle, orders)),
+    withLoanIndex(() => {
+      try {
+        return clearMarket(w, ground, cycle, orders)
+      } finally {
+        orders.finishOpening()
+      }
+    }),
   )
   ordersByPort(w, locked)
   planFleets(w)
@@ -599,6 +606,7 @@ function clearMarket(
     }
   }
   if (wasm?.world) orders.refresh(ports)
+  else orders.startOpening(ports)
   const resaleOrders = planResale(w, ports, incoming, locked, reserved, orders)
   if (
     !quays.size &&
@@ -687,7 +695,10 @@ function clearMarket(
         requests,
       )
     : undefined
-  if (!surveyBook)
+  if (!surveyBook) {
+    // No receipts are posted until ground matching starts. Use the
+    // same journal index for all sellers, including those without cargo.
+    const receipts = arrivalIndex(w).orders
     for (const from of sellers) {
       if (!room.has(from)) continue
       const quote: Seller = {
@@ -697,9 +708,11 @@ function clearMarket(
         free: undefined,
         surveyed: new Map(),
       }
+      const arrived = receipts.get(from.id)
       for (let i = 5; i < products.length; i++) {
-        if (!(stock(from, i) > 0 && shippingStock(w, from, i, quote.row) > 0))
-          continue
+        const held = quote.row.onHand(i)
+        if (!(held > 0 &&
+          shippingStock(w, from, i, quote.row, held, arrived?.[i] ?? 0) > 0)) continue
         offersByItem[i].push(quote)
         if (!from.parked?.length) continue
         if (!direct[i].length && !from.ring) singleSurface[i] = from.bodyId
@@ -708,6 +721,7 @@ function clearMarket(
         direct[i].push(quote)
       }
     }
+  }
   const searches = new Map<string, number>()
   const candidatesForGround: Candidate[] = []
   const exhausted = (b: Port) => (searches.get(b.id) ?? 0) >= 2 * available(b)
@@ -1289,16 +1303,20 @@ function routeTerms(w: World, lines: SupplyLine[]) {
     return wasm!.world!.ledger(197, rows.length, d => d.set(rows)).slice()
 }
 
-function shippingStock(w: World, from: Port, item: number, row?: PortOrders) {
+function shippingStock(
+  w: World, from: Port, item: number, row?: PortOrders,
+  held?: number, arrivals = row?.arrivals?.[item],
+) {
   return released(
     w,
     from,
     item,
     Math.max(
       shippingSurplus(from, item, row ? row.spare(item) : surplus(from, item)),
-      merchantOffer(w, from, item),
+      merchantOffer(w, from, item, held),
     ),
-    row?.arrivals?.[item],
+    arrivals,
+    held,
   )
 }
 

@@ -137,6 +137,15 @@ export function askPrice(b: Port, i: number, held?: number) {
   // Do not plan a loss even when production costs exceed the local auction price.
   return Math.max(price(b, i, held), b.plant.unitCost?.[i] ?? b.plant.price[i])
 }
+// Industrial replacement bids change with stock only when a working
+// production line crosses the safety target. Utility prices also track fill.
+export function sameBid(b: Port, i: number, previous: number, held: number) {
+  if (i < 5) return false
+  if (!(b.plant.made[i] > 0)) return true
+  const threshold = safe * b.plant.target[i]
+  return (previous >= threshold) === (held >= threshold)
+}
+
 export function bidPrice(b: Store, i: number, held = stock(b, i)) {
   const bid = Math.min(
     price(b, i, held),

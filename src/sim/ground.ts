@@ -1292,14 +1292,12 @@ export function groundMarket(
           }
           const trade = speculative?.get(i)
           if (!(b.plant.target[i] > 0 || trade)) continue
-          const order =
-            trade?.quantity ??
-            Math.max(0, depot.row.wanted(i, depot.pending?.[i] ?? 0))
+          const order = trade?.quantity ??
+            depot.row.order(i, depot.pending?.[i] ?? 0, depot.bids)
           if (!(order > 0)) continue
           requested[i] = 1
           depot.flow.ordered[i] = order
-          const bid = trade?.bid ?? depot.row.bid(i)
-          depot.bids[i] = bid
+          if (trade) depot.bids[i] = trade.bid
         }
       }
       region.sites.push(depot)
@@ -1314,6 +1312,9 @@ export function groundMarket(
     if (list) list.push(region)
     else bodies.set(body, [region])
   }
+  // All opening requests have now been priced. Even a booking for a
+  // different product can change the stock of a port's fuel or parts.
+  orders.finishOpening()
   if (wasmGaps) {
     const singles = new Set<Region>()
     for (const book of bodies.values())

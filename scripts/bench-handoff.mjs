@@ -2,6 +2,30 @@
 // 50/200-year Bench and the two CPU profiles never import this bundle.
 import { pathToFileURL } from 'node:url'
 
+// Only diagnostics inject a Wasm alternative to the TS settlement loop.
+// Older revisions already contain the branch. Keep them comparable.
+function dailyVariant(source) {
+  if (source.includes('const utilities = dailyBatch(wasm?.world)')) return source
+  const opening = '  const { day, wars } = w'
+  const end = '  if (yards) advanceYards(w, yards)'
+  if (source.split(opening).length !== 2 || source.split(end).length !== 2)
+    throw Error('日次拠点の計測区間を確認してください')
+  return "import { dailyBatch } from '../wasm/utilities'\n" + source
+    .replace(opening, opening + `
+  const utilities = dailyBatch(wasm?.world)
+  if (utilities) {
+    const emergencies: Base[] = []
+    for (let i = 0; i < bases.length; i++) {
+      const b = bases[i]
+      utilities.prepare(bases, i, day, wars)
+      if (utilities.apply(b, day) && slot) emergencies.push(b)
+      if (b.shipOrders?.length) (yards ??= []).push(b)
+    }
+    for (const b of emergencies) refresh(b, w.factions[b.ownerId])
+  } else {`)
+    .replace(end, '  }\n' + end)
+}
+
 export function handoffProbe() {
   const seen = new Set()
   return {
@@ -23,6 +47,7 @@ export function handoffProbe() {
       const after = (anchor, code) => replace(anchor, anchor + '\n' + code)
       const wrap = (anchor, k) => replace(anchor, [start(k), anchor, end(k)].join('\n'))
       if (file === 'index.ts') {
+        source = dailyVariant(source)
         replace('const utilities = dailyBatch(wasm?.world)',
           start('shift') + '\nconst utilities = dailyBatch(globalThis.__daily)')
         before('if (yards) advanceYards(w, yards)', end('shift'))
@@ -175,6 +200,7 @@ export function dailySwitch() {
     enforce: 'pre',
     transform(source, id) {
       if (!id.endsWith('/src/sim/index.ts')) return
+      source = dailyVariant(source)
       const anchor = 'const utilities = dailyBatch(wasm?.world)'
       if (source.split(anchor).length !== 2) throw Error('日次拠点の切替位置を確認してください')
       seen = true

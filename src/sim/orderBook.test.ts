@@ -187,3 +187,64 @@ it('uses one live inventory snapshot for each quote even when the plant mirror i
     }
   }
 })
+
+it('reads the opening store once across resale, shipping and surface orders', () => {
+  const w = coldWorld(2026)
+  const b = w.bases.b0 as Port
+  const p = b.plant, i = 15
+  p.target[i] = 100
+  p.used[i] = 15
+  p.made[i] = 0
+  p.stock[i] = 65
+  p.inquiries = p.target.map(() => 0)
+  const book = OrderBook.begin(w)
+  const row = book.at(b)
+  row.posting = 7
+  row.wanted(i)
+  // A scheduled voyage loaded before the shared survey opened.
+  p.stock[i] = 20
+  const gap = quotes.shortage(b, i)
+  const spare = quotes.surplus(b, i)
+  const bids = p.price.map(() => 0)
+  const read = vi.spyOn(quotes, 'stock')
+  try {
+    book.startOpening([b])
+    expect(row.wanted(i, 4)).toBe(gap - 4)
+    expect(row.onHand(i)).toBe(20)
+    expect(row.spare(i)).toBe(spare)
+    expect(row.order(i, 9, bids)).toBe(gap - 9)
+    expect(bids[i]).toBe(quotes.bidPrice(b, i, 20))
+    expect(row.posting).toBe(7)
+    expect(read).toHaveBeenCalledTimes(1)
+  } finally {
+    book.finishOpening()
+    read.mockRestore()
+  }
+  p.stock[i] = 96
+  expect(row.onHand(i)).toBe(96)
+  expect(row.wanted(i)).toBe(quotes.shortage(b, i))
+  expect(row.spare(i)).toBe(quotes.surplus(b, i))
+})
+
+it('retains industrial bids only on the same side of the replacement threshold', () => {
+  const w = coldWorld(2026)
+  const b = w.bases.b0 as Port, p = b.plant, i = 28
+  p.target[i] = 100
+  p.made[i] = p.used[i] = 5
+  p.price[i] = 12
+  p.productionCost![i] = 10
+  p.inquiries = p.target.map(() => 0)
+  const row = OrderBook.begin(w).at(b)
+  const bid = vi.spyOn(quotes, 'bidPrice')
+  try {
+    for (const n of [0, 54, 67, 68, 72, 67]) {
+      p.stock[i] = n
+      p.inquiries[i]++
+      expect(row.wanted(i)).toBe(quotes.shortage(b, i))
+      expect(row.bid(i)).toBe(n >= 68 ? 9 : 12)
+    }
+    expect(bid).toHaveBeenCalledTimes(3)
+  } finally {
+    bid.mockRestore()
+  }
+})

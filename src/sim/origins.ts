@@ -21,6 +21,7 @@ class Pool {
   count = 0
   received?: Pool
   originalCount = 0
+  openingShares?: number[]
   period?: object
 
   // The opening quantities must also be available to later sellers in
@@ -82,9 +83,18 @@ class Pool {
       this.add('', quantity)
       return
     }
+    // Preserve the opening order and fractions as we convert to units.
+    // A single non-unit share also needs to be normalized on this close.
+    if (this.count === 1) {
+      this.amounts[0] = (quantity * this.amounts[0]) / sum
+      return
+    }
     this.originalCount = this.count
-    for (let i = 0; i < this.count; i++)
+    const shares = (this.openingShares ??= [])
+    for (let i = 0; i < this.count; i++) {
+      shares[i] = this.amounts[i]
       this.amounts[i] = (quantity * this.amounts[i]) / sum
+    }
   }
 
   // Additions never change the order of existing producers. If the set
@@ -95,24 +105,23 @@ class Pool {
     if (previous && this.originalCount === closing.count) {
       if (closing.count === 1) {
         const n = closing.amounts[0]
-        if (previous[closing.ids[0]] === 1 && Math.round((1e4 * n) / n) === 1e4)
-          return previous
-      } else return closing.shares(previous)
+        if (Math.round((1e4 * n) / n) === 1e4) return previous
+      } else return closing.shares(previous, this.openingShares)
     }
     return closing.shares()
   }
 
-  shares(previous?: Mix): Mix {
+  shares(previous?: Mix, opening?: number[]): Mix {
     const sum = this.total()
     let result: Mix | undefined
     for (let i = 0; i < this.count; i++) {
       const id = this.ids[i]
       const share = Math.round((1e4 * this.amounts[i]) / sum) / 1e4
       if (!result) {
-        if (previous && share >= least && previous[id] === share) continue
+        if (opening && share >= least && opening[i] === share) continue
         result = {}
         // Only an exact prefix can have been skipped.
-        for (let j = 0; j < i; j++) result[this.ids[j]] = previous![this.ids[j]]
+        for (let j = 0; j < i; j++) result[this.ids[j]] = opening![j]
       }
       if (share >= least) result[id] = share
     }
@@ -184,13 +193,12 @@ export function originJournal() {
   const period = {}
   const outside = new Pool(),
     resale = new Pool()
-  function post(d: Deal, from: Base, to: Base) {
+  function post(d: Deal, from: Base, to: Base, foreign = d.seller !== d.buyer) {
     const i = d.item
     if (
       !to?.plant || to.status === 'abandoned' ||
       !(d.quantity > 0) || d.from === d.to || !products[i]
     ) return
-    const foreign = d.seller !== d.buyer
     let source = outside
     if (!(foreign && d.origins) && from?.plant && from.status !== 'abandoned') {
       const local = opening(from.plant, from.ownerId, i, period)
@@ -199,8 +207,15 @@ export function originJournal() {
     if (source === outside)
       outside.load(d.origins ?? from?.plant?.origins?.mix[i])
     const lot = foreign ? source.resoldBy(d.seller, resale) : source
-    const sum = lot.total()
     const target = opening(to.plant, to.ownerId, i, period).destination()
+    // Most invoices contain just one origin. Preserve the rounding of
+    // multiplication followed by division, even when the fraction is one.
+    if (lot.count === 1 && lot.amounts[0] > 0) {
+      const n = lot.amounts[0]
+      target.add(lot.ids[0], (d.quantity * n) / n)
+      return
+    }
+    const sum = lot.total()
     if (sum > 0) {
       for (let j = 0; j < lot.count; j++)
         target.add(lot.ids[j], (d.quantity * lot.amounts[j]) / sum)

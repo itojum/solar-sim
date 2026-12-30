@@ -224,3 +224,23 @@ it('keeps exact rounded prefixes and drops tiny origins even without shipments',
   expect(p.origins!.mix[item]).toEqual({ [a.ownerId]: 0.75, [b.ownerId]: 0.25 })
   expect(stable[a.ownerId]).toBe(0.5)
 })
+
+it('refreshes opening fractions between closings and normalizes a sole remaining share', () => {
+  const { w, a, b, c } = trio()
+  const p = a.plant!
+  p.origins!.stock[item] = p.stock[item] = 10
+  const first = { [a.ownerId]: 0.8, [b.ownerId]: 0.2 }
+  p.origins!.mix[item] = first
+  traceOrigins(w)
+  expect(p.origins!.mix[item]).toBe(first)
+  // The same store and date can be processed again with a new composition.
+  const next = { [a.ownerId]: 0.3, [c.ownerId]: 0.7 }
+  p.origins!.mix[item] = next
+  traceOrigins(w)
+  expect(p.origins!.mix[item]).toBe(next)
+  const remaining = { [c.ownerId]: 0.9999 }
+  p.origins!.mix[item] = remaining
+  traceOrigins(w)
+  expect(p.origins!.mix[item]).toEqual({ [c.ownerId]: 1 })
+  expect(remaining[c.ownerId]).toBe(0.9999)
+})

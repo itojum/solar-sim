@@ -55,7 +55,7 @@ import { payFunds, withDividendClearing } from './equity'
 import { closeExternal } from './externalCredit'
 import { remit, settleMerchants } from './invoices'
 import { postDomestic, finishReconciliation, type Audit } from './nationalAccounts'
-import { bookMargins, type BilateralEntry } from './tradeMargin'
+import { bookMargins, type BilateralEntry, type MarginRow } from './tradeMargin'
 import { chainOf, linkYear, realPrices } from './chain'
 import { blend, realUnits } from './quality'
 import { localTech } from './localTech'
@@ -349,6 +349,9 @@ type PostingPort = {
   exports?: Totals
   body?: Accounts
   deflator?: number
+  local?: MarginRow
+  country?: MarginRow
+  planet?: MarginRow
 }
 export type SalesJournal = {
   world: World
@@ -372,6 +375,7 @@ export function openSalesPorts(w: World, ports: Port[], orders: OrderBook) {
     rows.push({
       row, owner: w.factions[b.ownerId], office: b.office?.current,
       imports: undefined, exports: undefined, body: undefined, deflator: undefined,
+      local: undefined, country: undefined, planet: undefined,
     })
   }
 }

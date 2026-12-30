@@ -1,3 +1,4 @@
+import type { World } from '../sim/types'
 import type { ResidentLedger } from './resident'
 
 import { liveWorld } from './live'
@@ -302,10 +303,40 @@ export function createEngine(
 
 // Workers and Bench processes select their engine before creating a world.
 export let engine: ReturnType<typeof createEngine> | undefined
+let selected: typeof engine
 export function setEngine(next: typeof engine) {
   if (engine !== next) {
     engine?.resident?.clear()
     engine?.world?.state.clear()
   }
-  engine = next
+  engine = selected = next
+}
+
+// All indirect calls (including voyages, RNG and national planning) see
+// the TS implementation for the whole shift. Never use setEngine here:
+// switching a phase must not detach accounts or discard resident rows.
+export function withDailyTS(w: World, run: (w: World) => void) {
+  if (!engine) return run(w)
+  const previous = engine
+  engine = undefined
+  try {
+    run(w)
+  } finally {
+    engine = previous
+  }
+}
+
+export function withMonthlyEngine(
+  w: World,
+  cycle: number,
+  close: (w: World, cycle: number) => void,
+) {
+  if (engine === selected) return close(w, cycle)
+  const previous = engine
+  engine = selected
+  try {
+    close(w, cycle)
+  } finally {
+    engine = previous
+  }
 }
