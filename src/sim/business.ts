@@ -27,15 +27,13 @@ export function settleCash(
   dividendSite = b,
 ) {
   const due = x.payroll ?? 0
-  branchFacts.write(
+  branchFacts.setEarningsTrend(
     x,
-    'earningsTrend',
     (branchFacts.earningsTrend(x) ?? branchFacts.profit(x)) * 0.85 +
       branchFacts.profit(x) * 0.15,
   )
-  branchFacts.write(
+  branchFacts.setTurnoverTrend(
     x,
-    'turnoverTrend',
     (branchFacts.turnoverTrend(x) ?? branchFacts.revenue(x) ?? 0) * 0.85 +
       (branchFacts.revenue(x) ?? 0) * 0.15,
   )
@@ -132,8 +130,8 @@ export function settleBusiness(
     x.newHire = undefined
   }
   x.subsidy = 0
-  branchFacts.write(x, 'capacity', unit * 36)
-  branchFacts.write(x, 'profit', profit)
+  branchFacts.setCapacity(x, unit * 36)
+  branchFacts.setProfit(x, profit)
   if (sales) recordSales(x, sales)
   const hearing = () => {
     let slot = (w.seed ^ Math.floor(w.day)) >>> 0
@@ -191,7 +189,7 @@ export function settleBusiness(
     const plan = quote()
     if (sales) settleGoods(b, name, x, sales.collected, plan)
     else settleCash(b, x, 0, plan)
-    branchFacts.write(x, 'losses', profit < 0 ? branchFacts.losses(x) + 1 : 0)
+    branchFacts.setLosses(x, profit < 0 ? branchFacts.losses(x) + 1 : 0)
     if (protectedOrder) {
       x.rate = Math.min(1, x.rate + 0.35)
       x.reason = '受注・物流復旧を優先'

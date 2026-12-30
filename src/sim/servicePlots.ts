@@ -232,15 +232,13 @@ export function payServiceEmployers(
   let capacity = 0
   for (const l of lots)
     capacity += l.employer!.staffOnDuty * ((l.weight ?? l.units) / l.units)
-  branchFacts.write(
+  branchFacts.setEarningsTrend(
     x,
-    'earningsTrend',
     (branchFacts.earningsTrend(x) ?? branchFacts.profit(x)) * 0.85 +
       branchFacts.profit(x) * 0.15,
   )
-  branchFacts.write(
+  branchFacts.setTurnoverTrend(
     x,
-    'turnoverTrend',
     (branchFacts.turnoverTrend(x) ?? branchFacts.revenue(x)!) * 0.85 +
       branchFacts.revenue(x)! * 0.15,
   )

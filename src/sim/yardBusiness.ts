@@ -82,7 +82,7 @@ export function quoteYard(w: World, b: Base) {
         shop.reserves += needed
         shop.investor = bid.name
         repayArrears(b, shop)
-        if (!frozen) branchFacts.write(shop, 'losses', 0)
+        if (!frozen) branchFacts.setLosses(shop, 0)
         a.financed = w.day
       }
     }
@@ -198,8 +198,8 @@ export function reviewYard(
     undefined,
     pending,
   )
-  branchFacts.write(result, 'revenue', revenue)
-  branchFacts.write(result, 'cost', cost)
+  branchFacts.setRevenue(result, revenue)
+  branchFacts.setCost(result, cost)
   const finish = () => {
     // The first closing after a recall can precede the next launch decision.
     // Newly hired crews get one trial shift. No order, income or reserve is

@@ -363,7 +363,7 @@ function postSales(
   stockChange: number,
   transit: number,
 ) {
-  branchFacts.write(x, 'revenue', revenue)
+  branchFacts.setRevenue(x, revenue)
   x.soldCost = soldCost
   x.inventory = inventory
   x.stockChange = stockChange

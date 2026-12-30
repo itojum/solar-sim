@@ -25,9 +25,9 @@ export function beginContracts(b: Base) {
     const x = b.businesses[name]
     if (!x || x.state === '閉鎖') continue
     x.rate = 0
-    branchFacts.write(x, 'cost', 0)
-    branchFacts.write(x, 'profit', 0)
-    branchFacts.write(x, 'revenue', 0)
+    branchFacts.setCost(x, 0)
+    branchFacts.setProfit(x, 0)
+    branchFacts.setRevenue(x, 0)
     x.state = '休止'
     x.reason = '受注待ち'
   }
@@ -67,18 +67,17 @@ export function retainContract(b: Base, name: Contractor, fee: number) {
     committed +
     sale * 0.25 * Math.max(0, 1 - (1 - b.damage) * (b.maintenancePaid ?? 1))
   const profit = Math.max(-x.reserves, sale - cost)
-  branchFacts.write(x, 'losses', profit < 0 ? branchFacts.losses(x) + 1 : 0)
-  branchFacts.write(x, 'revenue', (branchFacts.revenue(x) ?? 0) + sale)
-  branchFacts.write(x, 'cost', (branchFacts.cost(x) ?? 0) + sale - profit)
-  branchFacts.write(x, 'profit', branchFacts.profit(x) + profit)
+  branchFacts.setLosses(x, profit < 0 ? branchFacts.losses(x) + 1 : 0)
+  branchFacts.setRevenue(x, (branchFacts.revenue(x) ?? 0) + sale)
+  branchFacts.setCost(x, (branchFacts.cost(x) ?? 0) + sale - profit)
+  branchFacts.setProfit(x, branchFacts.profit(x) + profit)
   x.rate = 1
   x.state = '稼働'
   x.reason = '受託業務の入金'
   // Limit fluctuations from lumpy commissions. Three months of billings
   // finance future work. Excess goes to the original local beneficiaries.
-  const capacity = branchFacts.write(
+  const capacity = branchFacts.setCapacity(
     x,
-    'capacity',
     Math.max(1e-8, (branchFacts.capacity(x) ?? 3 * sale) * 0.9 + 0.3 * sale),
   )
   const tax = corporateTax(profit)

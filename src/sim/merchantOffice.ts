@@ -102,16 +102,14 @@ export function payOffice(b: Base, sales: number) {
   b.merchants = (b.merchants ?? 0) + support - paid - row.rent
   if (row.rent) b.dividends = (b.dividends ?? 0) + row.rent
   x.newHire = false
-  branchFacts.write(x, 'revenue', row.sales)
-  const totalCost = branchFacts.write(
+  branchFacts.setRevenue(x, row.sales)
+  const totalCost = branchFacts.setCost(
     x,
-    'cost',
     row.purchases + row.imports + due + row.rent,
   )
-  branchFacts.write(x, 'profit', row.sales - totalCost)
-  branchFacts.write(
+  branchFacts.setProfit(x, row.sales - totalCost)
+  branchFacts.setLosses(
     x,
-    'losses',
     branchFacts.profit(x) < 0 ? branchFacts.losses(x) + 1 : 0,
   )
   x.reason = '仕入れ・輸出入の契約と決済'
@@ -138,8 +136,8 @@ export function settleSpaceFreight(b: Base) {
   const fee = Math.min(requested, branchFacts.profit(x), b.merchants ?? 0)
   if (!(fee > 0)) return
   b.merchants! -= fee
-  branchFacts.write(x, 'profit', branchFacts.profit(x) - fee)
-  branchFacts.write(x, 'cost', (branchFacts.cost(x) ?? 0) + fee)
+  branchFacts.setProfit(x, branchFacts.profit(x) - fee)
+  branchFacts.setCost(x, (branchFacts.cost(x) ?? 0) + fee)
   const retained = retainContract(b, '宇宙輸送', fee)
   b.dividends = (b.dividends ?? 0) + fee - retained
 }

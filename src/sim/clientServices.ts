@@ -377,10 +377,10 @@ export function settleClients(b: Base, book: Book, closing = false) {
         corporateTax(branchFacts.profit(x) - paid)
       const trend = branchFacts.earningsTrend(x)
       if (trend != null)
-        branchFacts.write(x, 'earningsTrend', trend - 0.15 * paid)
+        branchFacts.setEarningsTrend(x, trend - 0.15 * paid)
     }
-    branchFacts.write(x, 'cost', (branchFacts.cost(x) ?? 0) + paid)
-    branchFacts.write(x, 'profit', branchFacts.profit(x) - paid)
+    branchFacts.setCost(x, (branchFacts.cost(x) ?? 0) + paid)
+    branchFacts.setProfit(x, branchFacts.profit(x) - paid)
   }
 }
 export function inputs(b: Base) {

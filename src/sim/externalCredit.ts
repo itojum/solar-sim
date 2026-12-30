@@ -257,10 +257,10 @@ export function closeExternal(w: World) {
           x.state !== '閉鎖' &&
           w.bases[d.from].ownerId === country(w, d.seller).id
         ) {
-          branchFacts.write(x, 'cost', (branchFacts.cost(x) ?? 0) + d.balance)
+          branchFacts.setCost(x, (branchFacts.cost(x) ?? 0) + d.balance)
           if (branchFacts.profit(x) >= 0 && branchFacts.profit(x) < d.balance)
-            branchFacts.write(x, 'losses', branchFacts.losses(x) + 1)
-          branchFacts.write(x, 'profit', branchFacts.profit(x) - d.balance)
+            branchFacts.setLosses(x, branchFacts.losses(x) + 1)
+          branchFacts.setProfit(x, branchFacts.profit(x) - d.balance)
         }
       }
     }
@@ -299,9 +299,9 @@ function settleCreditors(
     write.push((r, k) => {
       if (r[k] !== cash) receive(r[k])
       if (firm && r[k + 4]) {
-        branchFacts.write(firm, 'cost', r[k + 1])
-        branchFacts.write(firm, 'profit', r[k + 2])
-        branchFacts.write(firm, 'losses', r[k + 3])
+        branchFacts.setCost(firm, r[k + 1])
+        branchFacts.setProfit(firm, r[k + 2])
+        branchFacts.setLosses(firm, r[k + 3])
       }
     })
     return id

@@ -502,7 +502,7 @@ export function reviewFactories(
       pending,
       wanted,
     )
-    branchFacts.write(business, 'cost', sales.revenue - profit)
+    branchFacts.setCost(business, sales.revenue - profit)
     const finish = () => {
       if (branches) {
         for (const { site, shop } of branches)

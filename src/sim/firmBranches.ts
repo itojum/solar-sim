@@ -2,7 +2,12 @@ import { defineTable } from '../storage/soa'
 import type { Base, Business } from './types'
 
 // The actual workplace remains the borrower and the custodian of its goods.
-export type Branch = { site: Base; shop: Business; weight: number }
+export type Branch = {
+  site: Base
+  shop: Business
+  weight: number
+  localId?: number
+}
 export type Branches = Record<string, Branch[]>
 export type Listing = Branch & { name: string; closed: boolean }
 // Local IDs index workplaces, including closed estates. CSR ranges only
@@ -16,15 +21,14 @@ export function membershipIndex(
   const { columns } = membership.allocate(
     Math.max(order.length + 1, workplaces.length),
   )
-  const ids = new Map<Branch, number>()
-  for (let i = 0; i < workplaces.length; i++) ids.set(workplaces[i], i)
   let cursor = 0
   for (let i = 0; i < order.length; i++) {
     const list = byName[order[i]]
     if (list)
       for (const part of list) {
-        const id = ids.get(part)
-        if (id === undefined) throw Error('unknown branch')
+        const id = part.localId
+        if (id === undefined || workplaces[id] !== part)
+          throw Error('unknown branch')
         columns.member[cursor++] = id
       }
     columns.offset[i + 1] = cursor

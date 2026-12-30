@@ -1,3 +1,4 @@
+import { branchBinding } from './branchLedger'
 import * as branchFacts from './branchFacts'
 import { cooperative, newLot } from './plotRecords'
 import { closeOccupations } from './occupations'
@@ -382,7 +383,7 @@ export function layOutPlant(x: Plant): Plant {
 // Regional consolidation opens a fresh account with no prior balances.
 // Skip the per-field reads for this common case, keeping the same layout.
 export function layOutBusiness(x?: Business): Business {
-  const full: Full<Business> = {
+  const full: Full<Business> & { [branchBinding]: null } = {
     utility: x?.utility,
     serviceOffer: NaN,
     clientCost: x?.clientCost,
@@ -393,10 +394,10 @@ export function layOutBusiness(x?: Business): Business {
     reserves: NaN,
     losses: x ? branchFacts.losses(x) : 0,
     reason: x ? x.reason : '',
-    revenue: branchFacts.revenue(x),
-    cost: branchFacts.cost(x),
+    revenue: x && branchFacts.revenue(x),
+    cost: x && branchFacts.cost(x),
     payroll: x?.payroll,
-    capacity: branchFacts.capacity(x),
+    capacity: x && branchFacts.capacity(x),
     wage: x?.wage,
     workers: x?.workers,
     jobs: x?.jobs,
@@ -419,9 +420,9 @@ export function layOutBusiness(x?: Business): Business {
     delinquent: x?.delinquent,
     badDebt: x?.badDebt,
     writtenOffWages: x?.writtenOffWages,
-    earningsTrend: branchFacts.earningsTrend(x),
+    earningsTrend: x && branchFacts.earningsTrend(x),
     openingSales: x?.openingSales,
-    turnoverTrend: branchFacts.turnoverTrend(x),
+    turnoverTrend: x && branchFacts.turnoverTrend(x),
     recentOutput: x?.recentOutput,
     liquidationDeferred: x?.liquidationDeferred,
     valueAdded: x?.valueAdded,
@@ -451,6 +452,7 @@ export function layOutBusiness(x?: Business): Business {
     newHire: x?.newHire,
     closedDay: x?.closedDay,
     converted: x?.converted,
+    [branchBinding]: null,
   }
   full.rate = x ? x.rate : 0
   full.profit = x ? branchFacts.profit(x) : 0

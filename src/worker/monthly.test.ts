@@ -85,7 +85,7 @@ it('reuses unchanged groups and preserves zero and missing sales', () => {
     expect(book.start(list)).toBe(0)
     expect(book.prior.statements.columns.anyRevenue[0]).toBe(1)
     expect(book.prior.statements.columns.minLosses[0]).toBe(2)
-    branchFacts.write(b, 'revenue', undefined)
+    branchFacts.setRevenue(b, undefined)
     expect(book.start(list)).toBe(-1)
   })
 })
@@ -154,8 +154,8 @@ it('keeps the authoritative rows writable during a request and invalidates only 
   monthly.advance(29, record)
   monthly.advance(0, () => {})
   const request = queue[0]
-  branchFacts.write(a, 'cost', 5)
-  branchFacts.write(b, 'profit', 4)
+  branchFacts.setCost(a, 5)
+  branchFacts.setProfit(b, 4)
   reply()
   expect(request.page.input).toBeUndefined()
   monthly.advance(29, () => {
@@ -197,4 +197,38 @@ it('commits new rows once when a late reply spans the next opening and membershi
   expect(branchFacts.cost(shop)).toBe(3)
   expect(branchFacts.losses(shop)).toBe(1)
   expect(branchFacts.revenue(shop)).toBe(10)
+})
+
+it('keeps page IDs aligned across reuse, insertions and reordered firms', () => {
+  const { monthly, reply } = fixture()
+  const [a, b, c] = [3, 7, 11].map(
+    (profit) => [{ shop: { profit, losses: 0 } }] as Branch[],
+  )
+  let prior: Branch[][] = []
+  for (const groups of [
+    [a, b],
+    [a, b],
+    [a, b],
+    [a, b],
+    [c, a, b],
+    [b, a],
+    [b, c, a],
+    [],
+  ]) {
+    monthly.advance(29, () => {
+      const book = regionalBooks!
+      for (const list of prior) {
+        const index = book.start(list)
+        expect(book.prior.statements.columns.totalProfit[index]).toBe(
+          branchFacts.profit(list[0].shop),
+        )
+      }
+      for (const list of groups) book.record(list)
+    })
+    if (groups.length) {
+      monthly.advance(0, () => {})
+      reply()
+    }
+    prior = groups
+  }
 })

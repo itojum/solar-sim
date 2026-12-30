@@ -170,7 +170,7 @@ export function reviewBusiness(w: World, b: Base, name: string, x: Business) {
     x.turnaround = { kind, day: w.day, amount, expected, funding }
     if (funding?.loan !== amount) x.investor = sponsor
     x.newHire = false
-    branchFacts.write(x, 'losses', 0)
+    branchFacts.setLosses(x, 0)
     x.closedDay = undefined
     x.rate = Math.max(x.rate, 0.35)
     x.state = x.rate < 1 ? '減産' : '稼働'
@@ -222,10 +222,10 @@ export function reviewBusiness(w: World, b: Base, name: string, x: Business) {
     if (slot >= 0) b.factories!.splice(slot, 1)
     if (yard && b.facilities[5]) b.facilities[5].level = 0
     forfeit(b, factoryItems(name))
-    x.inventory = x.rate = x.payroll = branchFacts.write(x, 'profit', 0)
+    x.inventory = x.rate = x.payroll = branchFacts.setProfit(x, 0)
     x.raised = x.outside = x.investor = undefined
-    branchFacts.write(x, 'turnoverTrend', undefined)
-    branchFacts.write(x, 'earningsTrend', undefined)
+    branchFacts.setTurnoverTrend(x, undefined)
+    branchFacts.setEarningsTrend(x, undefined)
     x.turnaround = { kind: '破産清算', day: w.day, amount: 0, expected }
   }
   if (basic !== undefined) b.operationBatch = undefined

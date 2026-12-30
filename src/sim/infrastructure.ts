@@ -104,14 +104,12 @@ export function settleInfrastructure(b: Base) {
     b.merchants! -= x.privateCost
     const office = b.businesses?.商社
     if (office && office.state !== '閉鎖') {
-      branchFacts.write(
+      branchFacts.setCost(
         office,
-        'cost',
         (branchFacts.cost(office) ?? 0) + x.privateCost,
       )
-      branchFacts.write(
+      branchFacts.setProfit(
         office,
-        'profit',
         branchFacts.profit(office) - x.privateCost,
       )
     }

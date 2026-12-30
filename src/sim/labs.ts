@@ -314,11 +314,11 @@ export function settleAcademy(b: Base, automationStudies = 1) {
       (staff
         ? ((a.spent - wages) * (x === lab ? a.researchers : a.faculty)) / staff
         : 0)
-    branchFacts.write(x, 'cost', totalCost)
-    branchFacts.write(x, 'revenue', totalCost)
+    branchFacts.setCost(x, totalCost)
+    branchFacts.setRevenue(x, totalCost)
     x.reserves = 0
-    branchFacts.write(x, 'losses', 0)
-    branchFacts.write(x, 'profit', 0)
+    branchFacts.setLosses(x, 0)
+    branchFacts.setProfit(x, 0)
     x.rate = x.jobs ? Math.min(1, x.workers! / x.jobs) * a.uptime : 0
     x.state = !x.rate ? '休止' : x.rate < 0.99 ? '減産' : '稼働'
     x.reason = !x.jobs

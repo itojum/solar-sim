@@ -1,5 +1,4 @@
 import { branchRow, present } from './branchLedger'
-import * as branchFacts from './branchFacts'
 import { regionalBooks } from './regionalBooks'
 import { engine } from '../wasm/engine'
 import { poolFirms, postFirms, districtBills } from './regionalFirmWasm'
@@ -72,7 +71,7 @@ function combine(
     arrears = 0
   let profit = 0,
     rate = 0,
-    losses = branchFacts.losses(first),
+    losses = Infinity,
     reserves = 0,
     newHire = first.newHire
   let revenue: number | undefined,
@@ -228,7 +227,14 @@ function registerBranches(sites: Base[]): Omit<Register, 'index'> {
     const weight = installed(site)
     for (const { name, shop } of listWorkplaces(site.businesses)) {
       const closed = shop.state === '閉鎖'
-      const part = { site, name, shop, weight, closed }
+      const part = {
+        site,
+        name,
+        shop,
+        weight,
+        closed,
+        localId: workplaces.length,
+      }
       workplaces.push(part)
       if (closed) estates[name] ??= shop
       else (byName[name] ??= []).push(part)

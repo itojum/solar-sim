@@ -594,17 +594,16 @@ export function reviewServices(b: Base, planned = false, fields?: Landscape) {
       (x.payroll ?? 0) +
       supplies * revenue +
       (planned ? (x.clientCost ?? 0) : 0)
-    branchFacts.write(
+    branchFacts.setCapacity(
       x,
-      'capacity',
       Math.max(0.00001, Math.max(cost, demand) * 5),
     )
     if (x.newHire) {
       x.reserves = 0
       x.newHire = undefined
     }
-    branchFacts.write(x, 'revenue', revenue)
-    branchFacts.write(x, 'cost', cost)
+    branchFacts.setRevenue(x, revenue)
+    branchFacts.setCost(x, cost)
     // Technology transfer already has a funded supplier allowance. Only
     // licences sold to an actual customer can pay the research contractor.
     const research =
@@ -612,7 +611,7 @@ export function reviewServices(b: Base, planned = false, fields?: Landscape) {
         ? retainContract(b, '受託研究', supplies * (m.clients?.sales ?? 0))
         : 0
     payLocals(b, supplies * revenue - research)
-    branchFacts.write(x, 'profit', revenue - cost)
+    branchFacts.setProfit(x, revenue - cost)
     payServiceEmployers(
       b,
       name,
@@ -627,9 +626,8 @@ export function reviewServices(b: Base, planned = false, fields?: Landscape) {
         (m.served - m.remoteIn + m.remoteOut) / m.capacity,
         fields?.[name],
       )
-    branchFacts.write(
+    branchFacts.setLosses(
       x,
-      'losses',
       branchFacts.profit(x) < 0 ? branchFacts.losses(x) + 1 : 0,
     )
     x.rate = demand ? (branchFacts.losses(x) >= 3 ? 0.8 : 1) : 0

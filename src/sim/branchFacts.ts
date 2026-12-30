@@ -61,41 +61,91 @@ export function turnoverTrend(shop?: Business) {
     : undefined
 }
 
-// Non-batched adjustments, including settlements outside the regional pass.
-// Each group needs at most one invalidation between two opening dates.
-export function write(
-  shop: Business,
-  key: keyof typeof present,
-  value: number,
-): number
-export function write(
-  shop: Business,
-  key: keyof typeof present,
-  value: number | undefined,
-): number | undefined
-export function write(
-  shop: Business,
-  key: keyof typeof present,
+// Plain businesses keep ordinary named stores. A single numeric routine
+// handles changed columns without indexing either object by a string.
+type Row = NonNullable<ReturnType<typeof branchRow>>
+function update(
+  row: Row,
+  values: Float64Array,
+  bit: number,
   value: number | undefined,
 ) {
-  const row = branchRow(shop)
-  if (!row) return ((shop as Partial<Business>)[key] = value)
   const { ledger, group, id } = row
-  const a = ledger.table.columns
-  const bit = present[key]
+  const flags = ledger.table.columns.present
   if (value === undefined) {
-    if (!(a.present[id] & bit)) return
-    a.present[id] &= ~bit
+    if (!(flags[id] & bit)) return
+    flags[id] &= ~bit
   } else {
     if (
       group.changed !== ledger.generation &&
-      a.present[id] & bit &&
-      Object.is(a[key][id], value)
+      flags[id] & bit &&
+      Object.is(values[id], value)
     )
-      return value
-    a[key][id] = value
-    a.present[id] |= bit
+      return
+    values[id] = value
+    flags[id] |= bit
   }
   if (group.changed !== ledger.generation) group.changed = ledger.generation
+}
+
+export function setProfit(shop: Business, value: number) {
+  const row = branchRow(shop)
+  if (row) update(row, row.ledger.table.columns.profit, present.profit, value)
+  else shop.profit = value
+  return value
+}
+
+export function setLosses(shop: Business, value: number) {
+  const row = branchRow(shop)
+  if (row) update(row, row.ledger.table.columns.losses, present.losses, value)
+  else shop.losses = value
+  return value
+}
+
+export function setRevenue(shop: Business, value: number | undefined) {
+  const row = branchRow(shop)
+  if (row) update(row, row.ledger.table.columns.revenue, present.revenue, value)
+  else shop.revenue = value
+  return value
+}
+
+export function setCapacity(shop: Business, value: number) {
+  const row = branchRow(shop)
+  if (row)
+    update(row, row.ledger.table.columns.capacity, present.capacity, value)
+  else shop.capacity = value
+  return value
+}
+
+export function setCost(shop: Business, value: number) {
+  const row = branchRow(shop)
+  if (row) update(row, row.ledger.table.columns.cost, present.cost, value)
+  else shop.cost = value
+  return value
+}
+
+export function setEarningsTrend(shop: Business, value: number | undefined) {
+  const row = branchRow(shop)
+  if (row)
+    update(
+      row,
+      row.ledger.table.columns.earningsTrend,
+      present.earningsTrend,
+      value,
+    )
+  else shop.earningsTrend = value
+  return value
+}
+
+export function setTurnoverTrend(shop: Business, value: number | undefined) {
+  const row = branchRow(shop)
+  if (row)
+    update(
+      row,
+      row.ledger.table.columns.turnoverTrend,
+      present.turnoverTrend,
+      value,
+    )
+  else shop.turnoverTrend = value
   return value
 }

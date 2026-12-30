@@ -101,7 +101,7 @@ export function acquire(w: World, b: Base, name: string, x: Business) {
   x.reserves += amount
   x.investor = bid.name
   x.turnaround = { kind: '事業買収', day: w.day, amount }
-  branchFacts.write(x, 'losses', 0)
+  branchFacts.setLosses(x, 0)
   x.rate = 0.5
   x.state = '減産'
   x.reason = bid.name + 'が買収し再建'
@@ -229,7 +229,7 @@ export function sponsorYard(b: Base, shop: Business, conversion: number) {
   invest(bid.x, required)
   shop.reserves += required
   shop.investor = bid.name
-  branchFacts.write(shop, 'losses', 0)
+  branchFacts.setLosses(shop, 0)
   shop.rate = Math.max(shop.rate, 0.5)
   if (shop.state === '休止') shop.state = '減産'
   shop.reason = bid.name + 'が機関更新に出資'

@@ -200,23 +200,20 @@ export function clearOffices(
     const expenses = supplies * o.sales
     const orders = o.demand + o.remoteSales
     x.newHire = undefined
-    branchFacts.write(x, 'revenue', o.sales)
-    const totalCost = branchFacts.write(
+    branchFacts.setRevenue(x, o.sales)
+    const totalCost = branchFacts.setCost(
       x,
-      'cost',
       (x.payroll ?? 0) + expenses + (beforeClosing ? (x.clientCost ?? 0) : 0),
     )
-    branchFacts.write(
+    branchFacts.setCapacity(
       x,
-      'capacity',
       Math.max(0.00001, Math.max(orders, totalCost) * 5),
     )
-    branchFacts.write(x, 'profit', o.sales - totalCost)
+    branchFacts.setProfit(x, o.sales - totalCost)
     payLocals(b, expenses)
     settleCash(b, x)
-    branchFacts.write(
+    branchFacts.setLosses(
       x,
-      'losses',
       branchFacts.profit(x) < 0 ? branchFacts.losses(x) + 1 : 0,
     )
     x.rate = orders ? (branchFacts.losses(x) >= 3 ? 0.8 : 1) : 0

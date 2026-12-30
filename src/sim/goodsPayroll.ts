@@ -27,15 +27,13 @@ export function alignCash(branches: Branch[], total: number) {
 }
 
 function trend(x: Business) {
-  branchFacts.write(
+  branchFacts.setEarningsTrend(
     x,
-    'earningsTrend',
     (branchFacts.earningsTrend(x) ?? branchFacts.profit(x)) * 0.85 +
       branchFacts.profit(x) * 0.15,
   )
-  branchFacts.write(
+  branchFacts.setTurnoverTrend(
     x,
-    'turnoverTrend',
     (branchFacts.turnoverTrend(x) ?? branchFacts.revenue(x) ?? 0) * 0.85 +
       (branchFacts.revenue(x) ?? 0) * 0.15,
   )
@@ -132,14 +130,13 @@ export function settleGoods(
       ? (branchFacts.revenue(shop) ?? 0) / firmRevenue
       : weight
     // Payroll belongs to its workplace, even if no output sold there.
-    const cost = branchFacts.write(
+    const cost = branchFacts.setCost(
       shop,
-      'cost',
       ((firmRevenue ?? 0) - branchFacts.profit(x) - (x.payroll ?? 0)) * share +
         (shop.payroll ?? 0),
     )
-    branchFacts.write(shop, 'profit', (branchFacts.revenue(shop) ?? 0) - cost)
-    branchFacts.write(shop, 'capacity', (branchFacts.capacity(x) ?? 0) * weight)
+    branchFacts.setProfit(shop, (branchFacts.revenue(shop) ?? 0) - cost)
+    branchFacts.setCapacity(shop, (branchFacts.capacity(x) ?? 0) * weight)
     shop.subsidy = (x.subsidy ?? 0) * weight
     paySite(site, name, shop, collected * share, plan * weight, b, x)
     addEmployer(x, shop)

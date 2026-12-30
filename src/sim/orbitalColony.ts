@@ -421,8 +421,8 @@ function operate(w: World, d: OrbitalDepot, plan?: RunPlan) {
   let serviceFee = 0
   if (buyer && fee > 0) {
     serviceFee = payOrbitService(w, d, fee, buyer)
-    branchFacts.write(buyer, 'profit', branchFacts.profit(buyer) - fee)
-    branchFacts.write(buyer, 'cost', (branchFacts.cost(buyer) ?? 0) + fee)
+    branchFacts.setProfit(buyer, branchFacts.profit(buyer) - fee)
+    branchFacts.setCost(buyer, (branchFacts.cost(buyer) ?? 0) + fee)
     a.sales += fee
   }
 

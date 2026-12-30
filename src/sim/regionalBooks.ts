@@ -132,15 +132,13 @@ class Entries {
     statements: this.statements.page,
     factories: this.factories.page,
   }
-  // A rebuilt register has new lists, even if it retains its first shop.
-  heads = new WeakMap<
-    Branch[],
-    { i: number; group: ReturnType<BranchLedger['record']> }
-  >()
+  // The input IDs stay on the progression side. Reuse unchanged ranges
+  // when this page comes around again, even after ownership transfer.
+  ranges: { ids: Uint32Array; offset: number }[] = []
   items = new WeakMap<Business, number[]>()
   reset() {
     this.packet.count = this.packet.branches = this.packet.groups = 0
-    this.heads = new WeakMap()
+
     this.items = new WeakMap()
   }
   restore(p: RegionPacket) {
@@ -166,6 +164,7 @@ export class RegionalBooks {
   skipOpening() {
     if (this.busy) throw Error('regional books in flight')
     this.ledger.begin()
+    this.current.ranges.length = 0
     this.current.reset()
     this.prior.reset()
   }
@@ -179,6 +178,7 @@ export class RegionalBooks {
     this.prior = this.current
     this.current = old
     old.reset()
+    this.prior.ranges.length = this.prior.packet.groups
     this.prior.packet.input = {
       facts: this.ledger.begin(),
       ids: this.prior.ids,
@@ -209,20 +209,29 @@ export class RegionalBooks {
       next.set(e.ids)
       e.ids = next
     }
-    e.ids.set(group.ids, p.branches)
+    const range = e.ranges[i]
+    if (!range || range.ids !== group.ids || range.offset !== p.branches) {
+      e.ids.set(group.ids, p.branches)
+      if (range) {
+        range.ids = group.ids
+        range.offset = p.branches
+      } else e.ranges[i] = { ids: group.ids, offset: p.branches }
+    }
     p.count += list.length
     p.branches += list.length
     e.statements.columns.end[i] = p.branches
-    e.heads.set(list, { i, group })
+    group.result = i
   }
   start(list: Branch[]) {
     if (this.busy) throw Error('regional books in flight')
-    const head = this.prior.heads.get(list)
-    if (head) this.checks++
-    if (!head || head.group.changed === this.ledger.generation) return -1
+    if (!this.prior.packet.groups) return -1
+    const group = this.ledger.previous(list)
+    if (!group) return -1
+    this.checks++
+    if (group.changed === this.ledger.generation) return -1
     this.reused += list.length
     this.branchesReused += list.length
-    return head.i
+    return group.result
   }
   factory(
     head: Business,

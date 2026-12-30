@@ -19,7 +19,7 @@ import type { Base, Business, Faction, World } from './types'
 // Compare receipts including actual grants with costs for every resource.
 function schedule(x: Business, infrastructure: boolean, opportunity: boolean) {
   const net = branchFacts.profit(x) + (x.subsidy ?? 0)
-  branchFacts.write(x, 'losses', net < 0 ? branchFacts.losses(x) + 1 : 0)
+  branchFacts.setLosses(x, net < 0 ? branchFacts.losses(x) + 1 : 0)
   if (x.grant && x.grant.rate === 1 && !x.arrears) {
     // Governments can order shifts but cannot conjure labour or feedstock.
     const requirement = x.utility?.requirement ?? 0
@@ -105,18 +105,17 @@ export function reviewBasics(
     // An explicit decommissioning is not an economic pause.
     if (x.state === '閉鎖') continue
     recordSales(x, sales)
-    const totalCost = branchFacts.write(
+    const totalCost = branchFacts.setCost(
       x,
-      'cost',
       cost +
         settleInvoices(b, bills[name], cost, sales.stockChange, x.payroll ?? 0),
     )
-    branchFacts.write(x, 'profit', revenue - totalCost)
+    branchFacts.setProfit(x, revenue - totalCost)
     if (x.newHire) {
       x.reserves = unit * 12 + 3 * (x.payroll ?? 0)
       x.newHire = undefined
     }
-    branchFacts.write(x, 'capacity', 36 * unit + 3 * (x.payroll ?? 0))
+    branchFacts.setCapacity(x, 36 * unit + 3 * (x.payroll ?? 0))
     x.subsidy = 0
   }
   if (!deferred) {
