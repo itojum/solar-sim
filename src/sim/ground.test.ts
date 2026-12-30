@@ -9,7 +9,7 @@ import { OrderBook } from './orderBook'
 import { coldWorld, relationKey, step } from './index'
 import { groundMarket, groundArrivals } from './ground'
 import { invalidateBases } from './baseIndex'
-import { placeOrder, dueAgreements } from './agreements'
+import { auctionAgreements, placeOrder, dueAgreements } from './agreements'
 import { tariff } from './tariff'
 import { reviewSupply } from './regionalPolicy'
 import { localFreight, type Port } from './portQuotes'
@@ -855,6 +855,44 @@ it('clears real ground lots in Wasm with the same quotes, bookings and arrival b
   } finally {
     setEngine(undefined)
   }
+})
+
+it('keeps contract precedence and skips dormant calls when reusing the local schedule', () => {
+  const { w, source, local, foreign } = setup()
+  // Insert the later ID first. Only one of these buyers can be fully served.
+  const later = placeOrder(w, source, local, item, 80, 75)!
+  const first = placeOrder(w, source, foreign, item, 70, 80)!
+  const next = item + 1
+  const idle = local.plant!
+  idle.used[next] = 20
+  idle.target[next] = 100
+  idle.stock[next] = 100
+  const dormant = placeOrder(w, source, local, next, 20, 75)!
+  const refresh = () => {
+    w.day += 30
+    source.plant!.stock[item] = 100
+    local.plant!.stock[item] = foreign.plant!.stock[item] = 0
+    // Compare against grouping and sorting a fresh ledger each turn.
+    const reference = structuredClone(w)
+    clear(reference)
+    groundMarket(w, auctionAgreements(w), new Map(), new Map())
+    expect(w.ground).toEqual(reference.ground)
+    expect(w.agreements).toEqual(reference.agreements)
+    expect(w.unposted).toEqual(reference.unposted)
+    expect(dormant.delivered).toBe(20)
+  }
+  refresh()
+  expect(first.delivered).toBeGreaterThan(70)
+  const prior = first.delivered
+  first.next = w.day + 60
+  refresh()
+  expect(first.delivered).toBe(prior)
+  later.state = '終了'
+  later.ended = w.day
+  refresh()
+  expect(first.delivered).toBeGreaterThan(prior)
+  invalidateBases(w)
+  refresh()
 })
 
 it('prices two contracts together and consumes the shared seller in order', async ({

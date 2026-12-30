@@ -388,3 +388,21 @@ it('uses exactly the single-site living index for each migration candidate', () 
     expect(localLivingScore(b)).toBe(livingStandard([b])?.score ?? 0)
   }
 })
+
+it('keeps port order for equally attractive towns and records housing queues even without a route', () => {
+  const { w, f, home, host } = s
+  const peer = found(w, f, 'colony', 'moon', '第二基地', host.population)
+  Object.assign(peer, structuredClone(host), { id: peer.id })
+  emigrate(w, f, [home])
+  const ships = travellers(w)
+  expect(ships.length).toBeGreaterThan(0)
+  expect(ships.every((ship) => ship.targetId === host.id)).toBe(true)
+
+  host.capacity = peer.capacity = 0
+  home.liners!.closed.moon = w.day + 30
+  home.liners!.seats = 3000
+  emigrate(w, f, [home])
+  expect(host.waiting).toBeGreaterThan(0)
+  expect(peer.waiting).toBeGreaterThan(0)
+  expect(travellers(w)).toHaveLength(ships.length)
+})

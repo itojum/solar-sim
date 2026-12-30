@@ -4,6 +4,7 @@ import { engine } from '../wasm/engine'
 import { closePerformance } from './performanceWasm'
 import { rateGroup } from './companyWasm'
 import { valuesOf, reviewManagement } from './companyValues'
+import { resolveBranches, type BranchView } from './companyReports'
 import { ownerLot, refreshCapacity, shareOf, type Lot, type Workshop } from './plots'
 import type { Service } from './services'
 import {
@@ -28,19 +29,17 @@ import type { Base, Business, World } from './types'
 
 export type MonthlySample = [number, number, number, number]
 export type Stake = { holder: string; paid: number; dividends: number }
-function sample(w: World, f: Company): MonthlySample {
+function sample(w: World, f: Company, rows: BranchView[]): MonthlySample {
   let profit = 0,
     sales = 0,
     paid = 0,
     delivery = 0,
     n = 0
-  for (const r of f.branches) {
+  for (let i = 0; i < f.branches.length; i++) {
+    const r = f.branches[i]
     if (r.name !== f.specialty) continue
     n++
-    const b = w.bases[r.base],
-      p = b?.plots?.[r.name],
-      x = b?.businesses?.[r.name]
-    const l = p && ownerLot(p, f.id)
+    const { b, p, x, l } = rows[i]
     if (!l || !x || l.stopped || !b.plant || !allowed(w, f, b)) continue
     sales += l.sales
     profit += l.result
@@ -179,6 +178,9 @@ type Opportunity = {
   item: number
   shop: Business
   plot: Workshop
+  free?: Lot
+  cost: number
+  entryReturn: number
 }
 
 function eligible(f: Company) {
@@ -217,7 +219,13 @@ function opportunities(w: World, investors: Company[], customers: number[][]) {
       const shop = b.businesses?.[name]
       if (!shop) continue
       const item = plot.item
-      const site = { b, name, item, shop, plot }
+      // This investment round cannot change the book price or the profit
+      // already posted. A buyer can reduce the cooperative's units but
+      // must leave at least one. Hold the lot itself, never a unit count.
+      const free = plot.lots.find((l) => !l.owner && !l.operating)
+      const cost = plot.book * 0.1
+      const entryReturn = (0.05 * shop.profit) / cost
+      const site = { b, name, item, shop, plot, free, cost, entryReturn }
       lists.get(name)?.push(site)
       // Only construction materials can be drawn down by an earlier
       // investment. Recheck their shortage at each investor's turn.
@@ -238,17 +246,23 @@ function opportunities(w: World, investors: Company[], customers: number[][]) {
 
 // Index issuers by the goods that consume their product. Append in company
 // order (not recipe order) because the first equal return wins. Purchases
-// change cash and stakes during the pass, so only index the product links.
+// change ownership and cash. Last period's income, capital and branch
+// losses stay fixed. A new branch always starts with zero losses.
+type Offer = { target: Company; price: number; gain: number }
 function industryIndex(live: Company[]) {
   const customers: number[][] = []
   for (let i = 0; i < products.length; i++)
     for (const [item] of products[i].recipe)
       (customers[item] ??= []).push(i)
-  const suppliers: Company[][] = []
+  const suppliers: Offer[][] = []
   for (const target of live) {
     const uses = customers[factoryItems(target.specialty)[0]]
-    if (!uses) continue
-    for (const product of uses) (suppliers[product] ??= []).push(target)
+    if (!uses || target.stake) continue
+    const price = target.capital * 0.1
+    const gain = ((target.lastIncome ?? 0) * 0.1) / price
+    if (!(gain * 120 > 1) || target.branches.some((r) => r.losses)) continue
+    const offer = { target, price, gain }
+    for (const product of uses) (suppliers[product] ??= []).push(offer)
   }
   return { suppliers, customers }
 }
@@ -269,7 +283,7 @@ type Investment =
       service: boolean
     }
 
-function reinvest(w: World, f: Company, suppliers: Company[], sites: Opportunity[]) {
+function reinvest(w: World, f: Company, suppliers: Offer[], sites: Opportunity[]) {
   const budget = companyBudget(f)
   const v = valuesOf(w.seed, f)
   const horizon = 96 + 0.48 * v.horizon
@@ -279,22 +293,18 @@ function reinvest(w: World, f: Company, suppliers: Company[], sites: Opportunity
   let best = 0
   let winner: Investment | undefined
   const canEnter = f.branches.length < branchLimit(f)
-  for (const site of sites) {
-    const { b, name, item, shop: x, plot: p } = site
+  const entryWeight = 0.8 + 0.004 * v.expansion
+  const scale = 1 / (1 + 0.05 * f.branches.length)
+  const home = w.bases[f.home]
+  for (let i = 0; i < sites.length; i++) {
+    const site = sites[i]
+    const { b, name, item, shop: x, plot: p, free } = site
     const related = name !== f.specialty
-    const available = related ? budget : limit
-    if (!b.plant || !allowed(w, f, b)) continue
+    if (!b.plant) continue
     if (related && item === material && !(b.plant.stock[item] < b.plant.target[item])) continue
-    let lot: Lot | undefined
-    let free: Lot | undefined
-    for (const l of p.lots) {
-      if (l.owner === f.id) {
-        lot = l
-        break
-      }
-      if (!free && !l.owner && !l.operating) free = l
-    }
+    const lot = free && p.lots.length === 1 ? undefined : ownerLot(p, f.id)
     if (lot) {
+      if (!allowed(w, f, b)) continue
       let r: BranchRight | undefined
       for (const t of f.branches)
         if (t.base === b.id && t.name === name) {
@@ -360,39 +370,29 @@ function reinvest(w: World, f: Company, suppliers: Company[], sites: Opportunity
         }
       }
     } else if (canEnter && (free?.units ?? 0) > 1) {
-      const cost = p.book * 0.1
+      const cost = site.cost
+      if (!(cost > 0 && cost <= (related ? budget : limit))) continue
       const yieldRate =
-        ((0.05 * x.profit) / cost) *
-        (0.8 + 0.004 * v.expansion) *
+        site.entryReturn *
+        entryWeight *
         (b.ownerId === f.country ? 1 : 0.8) *
-        (b.bodyId === w.bases[f.home].bodyId ? 1 : 0.65) *
-        (1 / (1 + 0.05 * f.branches.length)) *
+        (b.bodyId === home.bodyId ? 1 : 0.65) *
+        scale *
         (related ? relatedWeight : 1)
-      if (
-        cost > 0 &&
-        cost <= available &&
-        yieldRate > best &&
-        yieldRate * horizon > 1
-      ) {
+      // Only a bid that can take the lead needs a diplomatic check.
+      if (yieldRate > best && yieldRate * horizon > 1 && allowed(w, f, b)) {
         best = yieldRate
         winner = { kind: 'entry', site, cost }
       }
     }
   }
-  for (const target of suppliers) {
-    if (
-      target === f ||
-      target.stake ||
-      f.stake?.holder === target.id ||
-      target.branches.some((r) => r.losses)
-    )
-      continue
-    const price = target.capital * 0.1
-    const gain = ((target.lastIncome ?? 0) * 0.1) / price
+  for (const { target, price, gain } of suppliers) {
     if (
       price <= budget &&
       gain > best &&
-      gain * 120 > 1 &&
+      target !== f &&
+      !target.stake &&
+      f.stake?.holder !== target.id &&
       allowed(w, f, w.bases[target.home])
     ) {
       best = gain
@@ -430,10 +430,11 @@ function reinvest(w: World, f: Company, suppliers: Company[], sites: Opportunity
     name + (borrowed ? 'の設備を現地融資で増設' : 'の設備を増設'),
   )
 }
-function performanceTS(w: World, live: Company[]) {
-  for (const f of live) {
+function performanceTS(w: World, live: Company[], portfolios?: BranchView[][]) {
+  for (let i = 0; i < live.length; i++) {
+    const f = live[i]
     const rows = (f.samples ??= [])
-    rows.push(sample(w, f))
+    rows.push(sample(w, f, portfolios?.[i] ?? resolveBranches(w, f)))
     if (rows.length > 12) rows.shift()
     const s = f.stake
     if (!s) continue
@@ -458,9 +459,9 @@ function performanceTS(w: World, live: Company[]) {
   rateCompanies(live)
 }
 
-export function growCompanies(w: World, live: Company[]) {
+export function growCompanies(w: World, live: Company[], portfolios?: BranchView[][]) {
   if (engine?.world) closePerformance(engine.world, w, live, peerReason)
-  else performanceTS(w, live)
+  else performanceTS(w, live, portfolios)
   if ((w.day - START_DAY) % 360 === 0) {
     if (engine?.world) return investCompanies(engine.world, w, live)
     for (const f of live) reviewManagement(w.seed, w.day, f)

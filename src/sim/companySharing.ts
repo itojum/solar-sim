@@ -10,7 +10,7 @@ import { operatingSites } from './workplaces'
 import { availableCash } from './branchCash'
 import { syncEmployers } from './servicePlots'
 import { incomeRate } from './tax'
-import { ownerLot } from './plots'
+import { resolveBranches, type BranchView } from './companyReports'
 import type { World, Base } from './types'
 
 // After-tax transfers, not a second payroll or public expenditure.
@@ -31,7 +31,7 @@ function distribute(groups: Household[], amount: number, count: number) {
   return amount - left
 }
 
-export function shareProfit(w: World, f: Company, fee: number) {
+export function shareProfit(w: World, f: Company, fee: number, branches?: BranchView[]) {
   const net = (f.reports?.flows.at(-1)?.[2] ?? 0) - fee
   const base = Math.min(net, f.lastIncome ?? 0, companyBudget(f))
   if (!(base > 0)) return
@@ -41,14 +41,15 @@ export function shareProfit(w: World, f: Company, fee: number) {
   const v = valuesOf(w.seed, f)
   if (engine?.world) return emergencyAid(engine.world.run, w, f, base, total, v.publicGood)
   let aid = 0
-  for (const r of f.branches) {
+  const rows = branches ?? resolveBranches(w, f)
+  for (let i = 0; i < f.branches.length; i++) {
+    const r = f.branches[i]
     if (!r.remitted) continue
-    const b = w.bases[r.base], h = b?.households
+    const { b, l: lot, x } = rows[i]
+    const h = b?.households
     if (!h || b.unmanned || b.status === 'abandoned') continue
     if (!(b.damage >= 0.25 || b.stock.food < 0.25 * b.reserves.food)) continue
-    const p = b.plots?.[r.name]
-    const lot = p && ownerLot(p, f.id)
-    const shop = lot?.employer ?? b.businesses?.[r.name]
+    const shop = lot?.employer ?? x
     if (!lot || lot.stopped || !shop || shop.arrears) continue
     const amount = base * (r.remitted / total)
     aid += distribute(h.groups, amount * v.publicGood * 0.0005, h.groups.length)

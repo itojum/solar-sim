@@ -10,14 +10,14 @@ import { exitOperator } from './operatorCredit'
 import { remitBranch, releaseBranch, type FacilityLoan } from './branchFinance'
 import { reviewSuccession } from './succession'
 import { enter, founder, managementFee } from './entry'
-import { captureResults, type Reports } from './companyReports'
+import { captureResults, resolveBranches, type BranchView, type Reports } from './companyReports'
 import { registerIdentity, type Identity } from './companyNames'
 import { liquidateOrbitalShares } from './orbitalAccess'
 import { surrender } from './sales'
 import { growCompanies, type MonthlySample, type Stake } from './companyGrowth'
 import { record, START_DAY } from './core'
 import { investable } from './investmentCash'
-import { ownerLot, refreshCapacity, splitLot, type Lot, type Workshop } from './plots'
+import { refreshCapacity, splitLot, type Lot, type Workshop } from './plots'
 import { marketAccess } from './tradeAccess'
 import {
   availableCash,
@@ -211,16 +211,15 @@ export function withdraw(
   note(w, f, b, r.name + 'から撤退し組合へ返還')
 }
 
-function settleBranchesTS(w: World, f: Company) {
+function settleBranchesTS(w: World, f: Company, rows: BranchView[]) {
+  // Withdraw in reverse order, removing the corresponding view as well.
   for (let i = f.branches.length - 1; i >= 0; i--) {
-    const r = f.branches[i],
-      b = w.bases[r.base],
-      p = b?.plots?.[r.name],
-      x = b?.businesses?.[r.name]
-    const l = p && ownerLot(p, f.id)
+    const r = f.branches[i]
+    const { b, p, x, l } = rows[i]
     if (!l || !p) {
       f.cash += releaseBranch(w, f.id, r, 0)
       f.branches.splice(i, 1)
+      rows.splice(i, 1)
       continue
     }
     const valid =
@@ -273,6 +272,7 @@ function settleBranchesTS(w: World, f: Company) {
           )
         : 0
       withdraw(w, f, i, b, p, l, proceeds)
+      rows.splice(i, 1)
     } else {
       // A solvent parent may restart a stopped line on the next profitable closing.
       if (
@@ -303,7 +303,7 @@ export function feeRecipient(w: World, f: Company) {
   return payable ? origin : undefined
 }
 
-function settle(w: World, f: Company, sales: number) {
+function settle(w: World, f: Company, sales: number, rows: BranchView[]) {
   const h = w.bases[f.home], origin = feeRecipient(w, f)
   const payable = !!origin
   const fee = Math.max(0, Math.min(f.cash, managementFee(f.capital, sales, f.reports?.workers)))
@@ -314,9 +314,9 @@ function settle(w: World, f: Company, sales: number) {
     f.fees += fee
     f.lastIncome -= fee
   }
-  settleBranchesTS(w, f)
+  settleBranchesTS(w, f, rows)
   if (!f.branches.length) liquidateOrbitalShares(w, f)
-  else shareProfit(w, f, payable ? fee : 0)
+  else shareProfit(w, f, payable ? fee : 0, rows)
   // Return excess cash to the founding cooperative, not to the treasury.
   // If the creditor disappears the liquidation balance stays on the book.
   if (payable) {
@@ -338,15 +338,17 @@ export function closeCompanies(w: World) {
   if (w.companyDay === w.day) return
   w.companyDay = w.day
   const live: Company[] = []
+  const portfolios: BranchView[][] = []
   const counts: Record<string, number> = {}
   if (engine?.world) closeEnterprises(engine.world, w, live, counts)
   else for (const id in w.companies) {
     const f = w.companies[id]
     if (f.closed) continue
     valuesOf(w.seed, f)
-    captureResults(w, f)
+    const rows = resolveBranches(w, f)
+    captureResults(w, f, rows)
     const latest = f.reports?.flows.at(-1)
-    const fee = settle(w, f, latest?.[0] ?? 0)
+    const fee = settle(w, f, latest?.[0] ?? 0, rows)
     if ((w.day - START_DAY) % 90 === 0) closeTrust(f)
     if (latest) {
       latest[7] = fee
@@ -354,13 +356,14 @@ export function closeCompanies(w: World) {
     }
     if (!f.closed) {
       live.push(f)
+      portfolios.push(rows)
       counts[f.home] = (counts[f.home] ?? 0) + 1
     } else {
       delete f.samples
       delete f.score
     }
   }
-  growCompanies(w, live)
+  growCompanies(w, live, portfolios)
   if (engine?.world) {
     const age = w.day - START_DAY
     if (age % 90 === 0) acquireBusinesses(engine.world, w, live)

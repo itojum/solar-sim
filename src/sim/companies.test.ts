@@ -931,3 +931,55 @@ it('matches relief, shortage credit and frozen accounts across the eligibility t
   expect(f.lastIncome).toBe(0)
   expect(f.branches[0].losses).toBe(1)
 })
+
+it('rates only remaining branches and resolves replaced books on the next closing', () => {
+  const { w, b, x } = fixture()
+  const f = spinOff(w, b, '製鋼所')!
+  f.branches.unshift({ base: b.id, name: '旧支店', cost: 0, losses: 0 })
+  const p = b.plots!.製鋼所
+  p.last = w.day += 30
+  p.lots[1].sales = 20
+  p.lots[1].result = 5
+  closeCompanies(w)
+  expect(f.branches.map((r) => r.name)).toEqual(['製鋼所'])
+  expect(f.samples![0][0]).toBe(0.25)
+  const previous = x.reserves
+  b.businesses!.製鋼所 = structuredClone(x)
+  const replacement = (b.plots!.製鋼所 = structuredClone(p))
+  replacement.last = w.day += 30
+  replacement.lots[1].sales = 30
+  replacement.lots[1].result = 15
+  closeCompanies(w)
+  expect(f.samples![1][0]).toBe(0.5)
+  expect(f.reports!.flows.at(-1)!.slice(0, 2)).toEqual([30, 15])
+  expect(x.reserves).toBe(previous)
+})
+
+it('keeps the first equal-return site and checks the units left for the next investor', () => {
+  const { w, b, x } = fixture()
+  w.bases = { [b.id]: b }
+  const a = spinOff(w, b, '製鋼所')!
+  a.cash = 100
+  a.samples = Array.from({ length: 11 }, () => [0.2, 1, 1, 1])
+  const peer = { ...structuredClone(a), id: 'peer' }
+  w.companies!.peer = peer
+  const home = b.plots!.製鋼所
+  expect(splitLot(home, '', peer.id, 2)).toBe(true)
+  for (const lot of home.lots) {
+    lot.result = 2
+    lot.sales = 10
+  }
+  for (const id of ['first', 'second']) {
+    const site = (w.bases[id] = { ...structuredClone(b), id })
+    const plot = site.plots!.製鋼所
+    plot.lots.length = 1
+    plot.lots[0].units = 10
+    expect(splitLot(plot, '', 'other', 8)).toBe(true)
+  }
+  x.subsidy = 1 // No extension at home.
+  growCompanies(w, [a, peer])
+  expect(a.branches.at(-1)!.base).toBe('first')
+  expect(peer.branches.at(-1)!.base).toBe('second')
+  for (const id of ['first', 'second'])
+    expect(w.bases[id].plots!.製鋼所.lots[0].units).toBe(1)
+})

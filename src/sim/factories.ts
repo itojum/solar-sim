@@ -5,6 +5,7 @@ import { basicItems, basicName } from './basicCatalog'
 import { installed } from './industry'
 import { normal, products, siteRestriction } from './products'
 import type { Base, Faction } from './types'
+import type { Workplace } from './workplaces'
 
 // Product indices are persistent save-file IDs. Every product from 5 up has
 // one kind of plant, and every plant makes one product.
@@ -84,6 +85,23 @@ export function plantSize(name: string) {
   }
   return sizes[name] ?? 1
 }
+// The validated roster already tracks replacements and refreshes its
+// gear and plot references each closing. All factory products have one
+// unique producer name. Index the rows themselves so those links stay live.
+type Producers = (Workplace | undefined)[]
+const producers = new WeakMap<readonly Workplace[], Producers>()
+export function factorySites(rows: readonly Workplace[]) {
+  let sites = producers.get(rows)
+  if (sites) return sites
+  sites = Array<Workplace | undefined>(40).fill(undefined)
+  for (const row of rows) {
+    const i = lines[row.name]?.[0]
+    if (i !== undefined) sites[i] = row
+  }
+  producers.set(rows, sites)
+  return sites
+}
+
 // Replacement orders, project reviews and processing inquiries inspect
 // the same factories. Preserve their installed order and the independent
 // sum of occupied land, rebuilding both on any membership/order change.

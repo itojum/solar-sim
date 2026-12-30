@@ -1,9 +1,11 @@
 import { it, expect } from 'vitest'
 import { createWorld, resources, techs } from './index'
 import { found } from './economy'
+import { operatingSites, withWorkplaces } from './workplaces'
 import {
   factoryFor,
   factoryLayout,
+  factorySites,
   factorySlots,
   landUsed,
   plantSize,
@@ -189,4 +191,23 @@ it('updates occupied land and the product list after an in-place conversion', ()
   expect(factoryLayout(b).installed[6]).toBe(1)
   plans[0].name = '製鋼所'
   expect(landUsed(b, plans)).toBe(plantSize('製鋼所'))
+})
+
+it('uses current tools and the new owner in the production index', () => {
+  const b = createWorld(2026).bases.b0
+  const name = '製鋼所'
+  const original = b.businesses![name]
+  withWorkplaces(() => {
+    expect(factorySites(operatingSites(b))[15]!.shop).toBe(original)
+  })
+  b.equipment![name] = { ...b.equipment![name], tools: 0 }
+  withWorkplaces(() => {
+    const row = factorySites(operatingSites(b))[15]!
+    expect(row.gear).toBe(b.equipment![name])
+    expect(row.shop).toBe(original)
+  })
+  b.businesses![name] = { ...original }
+  withWorkplaces(() => {
+    expect(factorySites(operatingSites(b))[15]!.shop).toBe(b.businesses![name])
+  })
 })

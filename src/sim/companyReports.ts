@@ -1,8 +1,8 @@
 import { engine } from '../wasm/engine'
 import { reportCompany } from './companyWasm'
-import { ownerLot, shareOf } from './plots'
+import { ownerLot, shareOf, type Lot, type Workshop } from './plots'
 import type { Company } from './companies'
-import type { World } from './types'
+import type { Base, Business, World } from './types'
 import { corporateTax } from './tax'
 
 // A single period, compressed by business line. Missing sectors on old
@@ -37,9 +37,41 @@ export function openReports(w: World, f: Company): Reports {
   })
 }
 
+// The registry identifies an operator by site, activity and company. The
+// closing reads these records for reporting, remittance, aid and ratings.
+// Only the storage survives between closings. Resolve every reference again,
+// including after a replacement that did not change the number of branches.
+export type BranchView = {
+  b: Base
+  p: Workshop | undefined
+  x: Business | undefined
+  l: Lot | undefined
+}
+const scratch = new WeakMap<Company, BranchView[]>()
+export function resolveBranches(w: World, f: Company) {
+  let rows = scratch.get(f)
+  if (!rows) scratch.set(f, (rows = []))
+  for (let i = 0; i < f.branches.length; i++) {
+    const r = f.branches[i]
+    const b = w.bases[r.base]
+    const p = b?.plots?.[r.name]
+    const x = b?.businesses?.[r.name]
+    const l = p && ownerLot(p, f.id)
+    const row = rows[i]
+    if (row) {
+      row.b = b
+      row.p = p
+      row.x = x
+      row.l = l
+    } else rows.push({ b, p, x, l })
+  }
+  if (rows.length > f.branches.length) rows.length = f.branches.length
+  return rows
+}
+
 // Observe ownership before a withdrawal. This is an analytical allocation
 // of the shop's existing results and does not post a second cash transfer.
-export function captureResults(w: World, f: Company) {
+export function captureResults(w: World, f: Company, branches?: BranchView[]) {
   const captured = f.reports?.day === w.day
   if (captured && !engine?.world) return
   const report = openReports(w, f)
@@ -51,13 +83,11 @@ export function captureResults(w: World, f: Company) {
   const sectors: Record<string, Sector> = Object.create(null)
   report.day = w.day
   report.workers = report.specialtySales = 0
-  for (const r of f.branches) {
-    const b = w.bases[r.base],
-      p = b?.plots?.[r.name],
-      x = b?.businesses?.[r.name]
-    if (!p || !x || p.last !== w.day) continue
-    const l = ownerLot(p, f.id)
-    if (!l) continue
+  const rows = branches ?? resolveBranches(w, f)
+  for (let i = 0; i < f.branches.length; i++) {
+    const r = f.branches[i]
+    const { p, x, l } = rows[i]
+    if (!p || !x || p.last !== w.day || !l) continue
     const fraction = shareOf(p, l)
     const employer = l.employer
     const sector = (sectors[r.name] ??= { sales: 0, operating: 0 })

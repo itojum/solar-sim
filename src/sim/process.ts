@@ -1,11 +1,11 @@
-import { workplaces } from './workplaces'
+import { operatingSites } from './workplaces'
 import { investable } from './investmentCash'
 import { borrower, payFromBranches } from './firmBranches'
 import { efficiencyGrade } from '../data/efficiency'
 import { bookRobots, replacement } from './capital'
 import { borrowForProject, projectCredit } from './credit'
 import { installRobots, robotOrder, robotWorth } from './robots'
-import { factoryLayout, firstFactory } from './factories'
+import { factoryLayout, factorySites, firstFactory } from './factories'
 import type { ProductionLine } from './products'
 import type { Base, Business, Faction } from './types'
 
@@ -39,8 +39,8 @@ export function learnCluster(
   rate: number,
   catalog: { recipe: Recipe }[],
   lines: number,
+  gear = b.equipment?.[name],
 ) {
-  const gear = b.equipment?.[name]
   const p = b.plant
   if (!gear || !p) return
   const output = p.made[i]
@@ -113,6 +113,8 @@ export function replacementDesk() {
     delivered.fill(0)
     const names = b.factories ?? []
     const plants = factoryLayout(b)
+    const sites = operatingSites(b)
+    const producers = factorySites(sites)
     if (snapshot) {
       snapshot.installed.set(plants.installed)
       snapshot.suspended.length = 0
@@ -121,8 +123,9 @@ export function replacementDesk() {
     const purchasing = p?.price[25]
     for (let j = 0; j < names.length; j++) {
       const name = names[j]
-      const x = b.businesses?.[name], gear = b.equipment?.[name]
-      const i = plants.items[j]
+      const i = plants.items[j], site = producers[i]
+      const x = site ? site.shop : b.businesses?.[name]
+      const gear = site ? site.gear : b.equipment?.[name]
       if (snapshot && i >= 5) {
         const line = snapshot.active[i]
         line.shop = x
@@ -149,7 +152,7 @@ export function replacementDesk() {
     if (!p || !purchasing) {
       buyers.length = owners.length = 0
       firms.fill(0)
-      return
+      return producers
     }
     budget[25] = (0.35 * total) / p.price[25]
     budget[26] = (0.65 * total) / p.price[26]
@@ -168,7 +171,7 @@ export function replacementDesk() {
     }
     robotPrice = p.price[26]
     let renewal = 0
-    for (const { name, shop: x } of workplaces(b.businesses)) {
+    for (const { name, shop: x } of sites) {
       if (x.state !== '閉鎖' && x.reserves > (x.payroll ?? 0)) {
         const wanted = robotOrder(b, name, x)
         if (wanted > 0) {
@@ -220,6 +223,7 @@ export function replacementDesk() {
     owners.length = ownerCount
     for (const [i, weight] of shares)
       if (p.price[i] > 0) budget[i] += (renewal * weight) / p.price[i]
+    return producers
   }
   // How many robots wait for a lower price, and the mean price they are worth.
   function waiting() {

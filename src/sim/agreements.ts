@@ -1,6 +1,7 @@
 import { engine } from '../wasm/engine'
 import { agreementReview, portOrders } from './linesWasm'
 import { baseIndex } from './baseIndex'
+import { products } from './products'
 import { clearRow, numericRow } from './numericRows'
 import type { Base, Ship, World } from './types'
 import { tariffAllowed } from './tariff'
@@ -43,13 +44,63 @@ export type Agreement = {
 // the same insertion order without re-enumerating its keys twice per auction.
 // A loaded world has a new ledger and rebuilds this index on first use.
 type Ledger = NonNullable<World['agreements']>
-type Entry = { key: string; agreement: Agreement; from: Base; to: Base }
-type Routes = { bases: ReturnType<typeof baseIndex>; rows: Entry[] }
+type Call = {
+  agreement: Agreement
+  source: number
+  target: number
+  turn: number
+}
+type Entry = {
+  key: string
+  agreement: Agreement
+  from: Base
+  to: Base
+  call?: Call
+}
+type Routes = {
+  bases: ReturnType<typeof baseIndex>
+  rows: Entry[]
+  queue?: LocalQueue
+}
+export type LocalQueue = {
+  turn: number
+  slots: Map<Base, number>
+  items: Call[][]
+}
+
+// A local contract keeps its signing date and endpoints on renewal. Insert
+// it once on its first call-off. Subsequent reviews only mark this turn.
+// A reload or a new base directory replaces the entire ledger index.
+function schedule(queue: LocalQueue, entry: Entry) {
+  if (entry.call) {
+    entry.call.turn = queue.turn
+    return
+  }
+  const { agreement: a, from, to } = entry
+  const calls = queue.items[a.item]
+  const call = {
+    agreement: a,
+    source: queue.slots.get(from)!,
+    target: queue.slots.get(to)!,
+    turn: queue.turn,
+  }
+  entry.call = call
+  let j = calls.length
+  // Contracts usually arrive in date order. Keep equal keys stable.
+  while (j) {
+    const b = calls[j - 1].agreement
+    if (b.start < a.start || (b.start === a.start &&
+      (b.from < a.from || (b.from === a.from && b.to <= a.to)))) break
+    calls[j] = calls[j - 1]
+    j--
+  }
+  calls[j] = call
+}
 const indexes = new WeakMap<Ledger, Routes>()
 function entries(w: World, ledger: Ledger) {
   const bases = baseIndex(w)
   const index = indexes.get(ledger)
-  if (index?.bases === bases) return index.rows
+  if (index?.bases === bases) return index
   // Only resolve addresses here. Ownership, blockades and every payment
   // condition are still read from the live ports on each pass.
   const rows: Entry[] = []
@@ -57,10 +108,11 @@ function entries(w: World, ledger: Ledger) {
     const agreement = ledger[key]
     const from = w.bases[agreement.from],
       to = w.bases[agreement.to]
-    rows.push({ key, agreement, from, to })
+    rows.push({ key, agreement, from, to, call: undefined })
   }
-  indexes.set(ledger, { bases, rows })
-  return rows
+  const routes: Routes = { bases, rows }
+  indexes.set(ledger, routes)
+  return routes
 }
 
 export function lockDeposits(
@@ -68,7 +120,7 @@ export function lockDeposits(
   lock: (buyer: string, amount: number) => void,
 ) {
   if (!w.agreements) return
-  for (const { agreement: a } of entries(w, w.agreements))
+  for (const { agreement: a } of entries(w, w.agreements).rows)
     if (a.deposit) lock(a.buyer, a.deposit)
 }
 
@@ -165,7 +217,7 @@ export function placeOrder(
   })
   if (!old) {
     a.inTransit = 0
-    indexes.get(books)?.rows.push({ key, agreement: a, from, to })
+    indexes.get(books)?.rows.push({ key, agreement: a, from, to, call: undefined })
   }
   if (payment || a.reprice) a.payment = payment
   confirmOrder(w, a, quantity, price, demand, interval)
@@ -223,9 +275,10 @@ export function fillLocalOrder(
   price: number,
   manifest?: Manifest,
   delayed = false,
+  knownDemand?: number,
 ) {
   bindSellers(a, manifest, delayed)
-  const demand = a.reprice ? lineDemand(w.bases[a.to], a.item) : 0
+  const demand = a.reprice ? knownDemand ?? lineDemand(w.bases[a.to], a.item) : 0
   confirmOrder(w, a, quantity, price, demand, 30)
   delivered(a, quantity)
 }
@@ -264,10 +317,26 @@ function end(w: World, key: string, a: Agreement, reason: string) {
   if (w.lines) delete w.lines[key]
 }
 
-export function dueAgreements(w: World) {
+// The public review and Wasm path retain ledger order. The TS clearing
+// can consume the ordered per-item queue directly, without another pass
+// over all due agreements or two ID lookups per contract.
+export function auctionAgreements(w: World) {
+  if (engine?.world || !w.agreements) return dueAgreements(w)
+  const routes = entries(w, w.agreements)
+  const queue = (routes.queue ??= {
+    slots: new Map(routes.bases.all.map((b, index) => [b, index])),
+    items: products.map(() => []),
+    turn: 0,
+  })
+  queue.turn++
+  dueAgreements(w, queue)
+  return queue
+}
+
+export function dueAgreements(w: World, queue?: LocalQueue) {
   const local: Agreement[] = []
   if (!w.agreements) return local
-  const index = entries(w, w.agreements)
+  const index = entries(w, w.agreements).rows
   // Keep the surviving routes in insertion order. A later agreement for a
   // retired route will be appended, just as it is in the serialized ledger.
   const review =
@@ -339,8 +408,10 @@ export function dueAgreements(w: World) {
         a.reason = '満期・価格再交渉'
       }
     }
-    if (from.bodyId === to.bodyId && !from.ring && !to.ring && a.next <= w.day)
-      local.push(a)
+    if (from.bodyId === to.bodyId && !from.ring && !to.ring && a.next <= w.day) {
+      if (queue) schedule(queue, entry)
+      else local.push(a)
+    }
   }
   index.length = kept
   return local
@@ -353,7 +424,7 @@ export function ordersByPort(w: World, locked = new Map<string, number>()) {
     if (row) clearRow(row)
   }
   if (!w.agreements) return
-  const index = entries(w, w.agreements)
+  const index = entries(w, w.agreements).rows
   const plan = engine?.world ? portOrders(w, index) : undefined
   let offset = 1
   for (const { key, agreement: a, from, to } of index) {

@@ -198,3 +198,29 @@ it('restricts emergency power to repair materials and protects them from other l
   expect(a.quantity[38]).toBe(1)
   expect(supply[2]).toBe(0)
 })
+
+it('quotes marginal output separately from financed orders and kiln power', () => {
+  const b = createWorld(2026).bases.b0
+  const p = b.plant!
+  const a = createAllocation()
+  const power = new Float64Array(5)
+  const ceiling = Array<number>(40).fill(0)
+  const shop = { ...b.businesses!.製鋼所, reserves: 4, revenue: 2 }
+  p.price[2] = 2
+  p.price[15] = 1
+  p.stock[15] = 0
+  power[2] = 7
+  // A staffed line could process seven units. Its buyer can afford three.
+  a.screen(p, 15, [[2, 1]], power, 0, 10, shop, ceiling, 20)
+  expect(ceiling[15]).toBe(7)
+  expect(a.quantity[15]).toBe(3)
+  a.reserved[15] = 1
+  a.screen(p, 25, [[15, 1]], power, 0, 10, undefined, ceiling, 20)
+  expect(ceiling[25]).toBe(6)
+  expect(a.quantity[25]).toBe(2)
+  power[2] = 0
+  a.screen(p, 33, [[2, 1]], power, 4, 10, shop, ceiling, 20)
+  expect(ceiling[33]).toBe(0)
+  expect(a.quantity[33]).toBe(3)
+  expect(power[2]).toBe(0)
+})

@@ -1,6 +1,7 @@
 import { engine, type Region } from '../wasm/engine'
 import { modeCapacity, powerRatio, adjustPower } from './operatorMode'
 import { clearRow, numericRow } from './numericRows'
+import { operatingSites } from './workplaces'
 import type { District } from './regionalProduction'
 import { minimumStock } from './regionalProduction'
 import {
@@ -32,7 +33,8 @@ import { laborEfficiency } from './staffingFactor'
 import {
   facilityName,
   factoryFor,
-  factoryItems,
+  factoryLayout,
+  factorySites,
   firstFactory,
   firstPlant,
   hasLand,
@@ -451,6 +453,7 @@ function operatingRestriction(
   name: string,
   rates?: Float64Array,
   line?: ProductionLine,
+  plot = b.plots?.[name],
 ): string | undefined {
   const shop = line ? line.shop : b.businesses?.[name]
   if (shop?.state === '休止') return name + 'が休止中'
@@ -465,7 +468,7 @@ function operatingRestriction(
         ? 0
         : Math.min(1, Math.max(0, shop.rate)) *
           efficiency *
-          modeCapacity(b.plots?.[name])
+          modeCapacity(plot)
 }
 
 export function siteRestriction(
@@ -795,38 +798,40 @@ export function regionalCapacity(d: District, f: Faction) {
     const lines = operatingUnits(b, f) * (1 - b.damage)
     const region = regionOf(b.id)
     const tech = localTech(b, f)
-    for (const name of b.factories ?? []) {
-      const gear = b.equipment?.[name]
+    const producers = factorySites(operatingSites(b))
+    const { names, items } = factoryLayout(b)
+    for (let k = 0; k < names.length; k++) {
+      const name = names[k], i = items[k]
+      if (i < 0) continue
+      const site = producers[i]
+      const plot = site ? site.plot : b.plots?.[name]
+      const gear = site ? site.gear : b.equipment?.[name]
       const levels = gear?.levels ?? tech
-      for (const i of factoryItems(name)) {
-        // Use the same equipment and staff snapshot for both restrictions
-        // and the capacity estimate. Forecast refreshes it for the market.
-        const line = active[i]
-        line.shop = b.businesses?.[name]
-        line.gear = gear
-        if (
-          siteRestriction(b, f, i, levels, region) ||
-          operatingRestriction(b, i, name, rates, line)
-        )
-          continue
-        const effective = lines * rates[i]
-        const n =
-          effective *
-          advantage(b, f, i, region) *
-          (0.93 + 0.15 * productivity(levels, i)) *
-          (1 + 0.25 * (gear?.cluster ?? 0))
-        if (!(n > 0)) continue
-        output[j][i] = n
-        capacity[i] += n
-        if (i >= 15) d.powerRatio[i] += n * powerRatio(b.plots?.[name])
-        d.rates[i] += effective
-        installed[i] += lines
-        if (n > largest[i]) {
-          largest[i] = n
-          if (gear) market.equipment![name] = gear
-          else delete market.equipment![name]
-          if (i === material) market.buildMethod = b.buildMethod
-        }
+      const line = active[i]
+      line.shop = site ? site.shop : b.businesses?.[name]
+      line.gear = gear
+      if (
+        siteRestriction(b, f, i, levels, region) ||
+        operatingRestriction(b, i, name, rates, line, plot)
+      )
+        continue
+      const effective = lines * rates[i]
+      const n =
+        effective *
+        advantage(b, f, i, region) *
+        (0.93 + 0.15 * productivity(levels, i)) *
+        (1 + 0.25 * (gear?.cluster ?? 0))
+      if (!(n > 0)) continue
+      output[j][i] = n
+      capacity[i] += n
+      if (i >= 15) d.powerRatio[i] += n * powerRatio(plot)
+      d.rates[i] += effective
+      installed[i] += lines
+      if (n > largest[i]) {
+        largest[i] = n
+        if (gear) market.equipment![name] = gear
+        else delete market.equipment![name]
+        if (i === material) market.buildMethod = b.buildMethod
       }
     }
   }
@@ -951,7 +956,7 @@ function forecast(
   const p = b.plant!
   publicBid.fill(0)
   const yards = shipyardLevel(b)
-  desk.order(
+  const producers = desk.order(
     b, lines, products[26].price, init ? undefined : f, equipmentLimit, snapshot,
   )
   const works = init
@@ -966,7 +971,7 @@ function forecast(
     // No need to diagnose the site for a line that was never installed.
     const name = factoryFor(i)!
     const line = active[i]
-    if (!installedLines[i]) line.shop = b.businesses?.[name]
+    if (!installedLines[i]) line.shop = producers[i]?.shop
     if (i >= firstFactory && line.shop?.state === '閉鎖') closed.push(i)
     const prepare =
       installedLines[i] || line.shop?.state === '閉鎖' || p.prospects?.[i]
@@ -1129,23 +1134,6 @@ function offers(b: Base, p: Plant, opening: boolean) {
     if (!opening) p.stock[i] = held
   }
 }
-// A factory orders only the inputs it can pay for out of cash in hand and
-// this month's sales. All its lines are cut back in the same proportion.
-function limitPurchases(b: Base, p: Plant) {
-  for (const name of b.factories ?? []) {
-    const x = b.businesses?.[name]
-    if (!x || x.revenue === undefined) continue
-    const items = factoryItems(name)
-    let cost = 0
-    for (const i of items)
-      for (const [r, n] of active[i].recipe)
-        cost += allocation.quantity[i] * n * p.price[r]
-    const cash = Math.max(0, x.reserves) + x.revenue
-    if (cost > cash)
-      for (const i of items) allocation.quantity[i] *= cash / cost
-  }
-}
-
 // Price of an operating line, before stock pressure and competition.
 export function operatingAnchor(base: number, cost: number, basis: number) {
   return 0.28 * base + 0.48 * cost + 0.24 * basis
@@ -1355,6 +1343,23 @@ export function manufacture(
       } else losses[i] += spoilDock(b, i, decay)
     }
   }
+  // An idle kiln may draw for repairs from the local reserve. No other
+  // industry can spend this power. Keep a quarter of the target intact.
+  let repairPower = 0
+  if (
+    !init && enabled[material] &&
+    b.kind === 'colony' &&
+    !district &&
+    !supply[2] &&
+    p.stock[material] < allocation.reserved[material]
+  ) {
+    const energy = active[material].recipe.find(([r]) => r === 2)
+    if (energy)
+      repairPower = Math.min(
+        Math.max(0, b.stock.energy - b.reserves.energy * 0.25),
+        (allocation.reserved[material] - p.stock[material]) * energy[1],
+      )
+  }
   for (const i of running) {
     const target = p.target[i]
     if (init) p.halted![i] = false
@@ -1395,50 +1400,25 @@ export function manufacture(
         (i < 15 ? 1 / diggingAt(b, i) : 1) *
         (1 + 0.35 * (h?.spillover ?? 0)) *
         (1 + 0.25 * (gear?.cluster ?? 0))
-    // Product IDs are in recipe order. A downstream line can use material
-    // already in stock plus upstream capacity, excluding protected dock lots.
-    // These marginal ceilings do not allocate stock or alter actual orders.
-    let ceiling = throughput
-    for (let k = 0; k < active[i].recipe.length && ceiling > 0; k++) {
-      const [r, amount] = active[i].recipe[k]
-      const free =
-        r < 5
-          ? supply[r]
-          : Math.max(0, p.stock[r] + available[r] - allocation.reserved[r])
-      ceiling = Math.min(ceiling, free / amount)
+    let requested = 0
+    if (!init) {
+      const buffer = target * (1 + premium * spare * Math.min(2, location))
+      const plan = Math.max(0, estimates[i] + (buffer - p.stock[i]) * 0.36)
+      requested = plans[i] = Math.min(
+        // More equipment raises supply, not orders.
+        plan * Math.min(1, rate),
+        throughput,
+        Math.max(0, target * 2.5 - p.stock[i]),
+      )
+      p.halted![i] = paused || (plan > 0 && throughput <= 0)
     }
-    available[i] = ceiling
-    if (init) continue
-    const buffer = target * (1 + premium * spare * Math.min(2, location))
-    const plan = Math.max(0, estimates[i] + (buffer - p.stock[i]) * 0.36)
-    plans[i] = allocation.quantity[i] = Math.min(
-      // More equipment raises supply, not orders.
-      plan * Math.min(1, rate),
-      throughput,
-      Math.max(0, target * 2.5 - p.stock[i]),
+    allocation.screen(
+      p, i, active[i].recipe, supply, repairPower, requested,
+      active[i].shop, available, throughput,
     )
-    p.halted![i] = paused || (plan > 0 && throughput <= 0)
   }
   if (init) return
-  limitPurchases(b, p)
-  // An idle kiln may draw for repairs from the local reserve. No other
-  // industry can spend this power. Keep a quarter of the target intact.
-  let repairPower = 0
-  if (
-    enabled[material] &&
-    b.kind === 'colony' &&
-    !district &&
-    !supply[2] &&
-    p.stock[material] < allocation.reserved[material]
-  ) {
-    const energy = active[material].recipe.find(([r]) => r === 2)
-    if (energy)
-      repairPower = Math.min(
-        Math.max(0, b.stock.energy - b.reserves.energy * 0.25),
-        (allocation.reserved[material] - p.stock[material]) * energy[1],
-      )
-  }
-  allocation.plan(b, p, active, supply, running, repairPower)
+  allocation.bid(b, p, active, running)
   for (const i of running) {
     updateProductionCost(b, f, i, active[i])
     const recipe = active[i].recipe
@@ -1956,8 +1936,12 @@ export function learnLocalProduction(
   lines = installed(b),
   catalog = active,
 ) {
-  for (const name of b.factories ?? []) {
-    const i = factoryItems(name)[0]
-    if (i >= firstFactory) learnCluster(b, name, i, normal[i], catalog, lines)
+  const { names, items } = factoryLayout(b)
+  if (!names.length) return
+  const producers = factorySites(operatingSites(b))
+  for (let k = 0; k < names.length; k++) {
+    const i = items[k]
+    if (i >= firstFactory)
+      learnCluster(b, names[k], i, normal[i], catalog, lines, producers[i]?.gear)
   }
 }

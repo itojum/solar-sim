@@ -3,7 +3,7 @@ import { shipParts } from './hull'
 import { clamp } from './core'
 import { dockHeld, dockShortage, dockTarget, supplyDock } from './dockParts'
 import type { Plant } from './accounts'
-import type { Base } from './types'
+import type { Base, Business } from './types'
 
 type Item = { recipe: [number, number][] }
 
@@ -52,6 +52,55 @@ export function createAllocation() {
     }
   }
 
+  // One factory makes one product and ingredients always precede it in
+  // catalogue order. Inspect the recipe once for three independent bounds:
+  // marginal capacity, affordability of the original order and physical
+  // availability after previously screened orders. Only the last bound
+  // can use emergency power. No material is spent during this pass.
+  function screen(
+    p: Plant,
+    i: number,
+    recipe: Item['recipe'],
+    supply: Float64Array,
+    repairPower: number,
+    requested: number,
+    shop?: Business,
+    available?: number[],
+    capacity = 0,
+  ) {
+    const priced = shop?.revenue !== undefined && requested > 0
+    let cost = 0, possible = requested
+    for (let k = 0; k < recipe.length; k++) {
+      const input = recipe[k], r = input[0], amount = input[1]
+      if (priced) cost += requested * amount * p.price[r]
+      if (r < 5) {
+        const free = supply[r]
+        if (capacity > 0) capacity = Math.min(capacity, free / amount)
+        const held = r === 2 && i === material ? free + repairPower : free
+        possible = Math.min(possible, held / amount)
+      } else {
+        const stock = p.stock[r], protectedStock = reserved[r]
+        if (available && capacity > 0)
+          capacity = Math.min(
+            capacity,
+            Math.max(0, stock + available[r] - protectedStock) / amount,
+          )
+        possible = Math.min(
+          possible,
+          Math.max(0, stock + quantity[r] - protectedStock) / amount,
+        )
+      }
+    }
+    if (available) available[i] = capacity
+    if (priced) {
+      const cash = Math.max(0, shop.reserves) + shop.revenue!
+      if (cost > cash) requested *= cash / cost
+    }
+    quantity[i] = Math.min(requested, possible)
+  }
+
+  // Reference callers already have planned quantities and need only the
+  // physical bound. The production pass calls screen as it quotes each line.
   function plan(
     b: Base,
     p: Plant,
@@ -60,26 +109,15 @@ export function createAllocation() {
     lines: number[],
     repairPower = 0,
   ) {
+    for (const i of lines)
+      if (quantity[i] > 0)
+        screen(p, i, items[i].recipe, supply, repairPower, quantity[i])
+    bid(b, p, items, lines)
+  }
+
+  function bid(b: Base, p: Plant, items: Item[], lines: number[]) {
     required.fill(0)
     weighted.fill(0)
-    // Screen out orders which cannot use even their full allocation. This
-    // keeps an absent imported intermediate from locking up grid power.
-    for (const i of lines) {
-      let n = quantity[i]
-      if (!(n > 0)) continue
-      const recipe = items[i].recipe
-      for (let j = 0; j < recipe.length; j++) {
-        const [r, amount] = recipe[j]
-        const held =
-          r < 5
-            ? r === 2 && i === material
-              ? supply[r] + repairPower
-              : supply[r]
-            : Math.max(0, p.stock[r] + quantity[r] - reserved[r])
-        n = Math.min(n, held / amount)
-      }
-      quantity[i] = n
-    }
     // Bid for each physical ingredient. Downstream orders transmit part
     // of their scarcity premium to producers of intermediate goods.
     for (let k = lines.length - 1; k >= 0; k--) {
@@ -132,5 +170,5 @@ export function createAllocation() {
     }
     return actual
   }
-  return { quantity, reserved, order, supply, plan, release }
+  return { quantity, reserved, order, supply, screen, bid, plan, release }
 }

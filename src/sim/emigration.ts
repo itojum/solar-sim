@@ -278,6 +278,11 @@ export function emigrate(w: World, f: Faction, homes: Base[]) {
     free: number
     intake: number
     access: number
+    // Scratch for the current port. The ranked candidates are the same
+    // towns each time, with different competing bookings and demand.
+    willing: number
+    wishing: number
+    party: number
   }
   const hosts: Host[] = []
   const inbound: Record<string, number> = {}
@@ -304,11 +309,15 @@ export function emigrate(w: World, f: Faction, homes: Base[]) {
       // Access depends on the sending country, not its port. Sponsorship
       // changes cash but not diplomatic relations or foreign recruitment.
       access,
+      willing: 0,
+      wishing: 0,
+      party: 0,
       appeal: attraction(b, housing),
       free: vacancies(w, b, beds, housing),
       intake,
     })
   }
+  const offers: Host[] = []
   for (const b of ports) {
     const x = (b.liners ??= {
       seats: 0,
@@ -334,7 +343,7 @@ export function emigrate(w: World, f: Faction, homes: Base[]) {
     if (!hosts.length || b.population * maximumWish < smallestParty) continue
     const here = attraction(b, usableCapacity(b, w.factions[b.ownerId]))
     let short = 0
-    const offers: { h: Host; wishing: number; willing: number }[] = []
+    offers.length = 0
     // No bookings change until all offers from this port are ranked.
     let lastBody: string | undefined
     let competing = 0
@@ -357,33 +366,35 @@ export function emigrate(w: World, f: Faction, homes: Base[]) {
       const wishing = b.population * wish - competing
       const willing = Math.min(wishing, h.intake)
       if (!(willing >= smallestParty)) continue
-      if (x.seats >= smallestParty) offers.push({ h, wishing, willing })
-      else {
-        // No voyage can leave this port. Record the same maxima without
-        // building a list of all destinations and walking it again.
-        if (willing > h.free)
-          h.b.waiting = Math.max(h.b.waiting ?? 0, willing - h.free)
-        const party = Math.floor(Math.min(willing, h.free))
-        if (party >= smallestParty) short = Math.max(short, party)
-      }
-    }
-    if (offers.length > 1)
-      offers.sort(
-        (a, b) =>
-          Math.min(b.willing, b.h.free) - Math.min(a.willing, a.h.free) ||
-          b.willing - a.willing,
-      )
-    let tries = 0,
-      sailed = false
-    for (const { h, wishing, willing } of offers) {
+      // Waiting and shipyard demand include every town, even those for
+      // which the launch window is closed. Neither depends on rank.
       if (willing > h.free)
         h.b.waiting = Math.max(h.b.waiting ?? 0, willing - h.free)
-      const party = Math.floor(Math.min(willing, h.free))
+      const party = Math.min(willing, h.free)
       if (party < smallestParty) continue
-      short = Math.max(short, party)
-      if (sailed || tries >= 3 || x.seats < smallestParty) continue
-      if ((x.closed[h.b.bodyId] ?? 0) > w.day) continue
-      tries++
+      short = Math.max(short, Math.floor(party))
+      if (x.seats < smallestParty || (x.closed[h.b.bodyId] ?? 0) > w.day)
+        continue
+      h.party = party
+      h.willing = willing
+      h.wishing = wishing
+      offers.push(h)
+    }
+    // At most three routes can be tried. Select the next town in original
+    // order, preserving fractional scores until after ranking. A failed
+    // window also rules out all other towns on the same world.
+    let sailed = false
+    for (let tries = 0; tries < 3 && !sailed; tries++) {
+      let h: Host | undefined
+      for (const town of offers) {
+        if (town.party === 0 || (tries && (x.closed[town.b.bodyId] ?? 0) > w.day))
+          continue
+        if (!h || town.party > h.party ||
+            (town.party === h.party && town.willing > h.willing)) h = town
+      }
+      if (!h) break
+      const party = Math.floor(h.party)
+      h.party = 0
       const route = transfer(w, b.bodyId, h.b.bodyId, f)
       if (!route || route.depart - w.day > bookingDays) {
         x.closed[h.b.bodyId] = route ? route.depart - 45 : w.day + 180
@@ -394,7 +405,7 @@ export function emigrate(w: World, f: Faction, homes: Base[]) {
         1800 * (tech.shipbuilding ?? 1) * Math.sqrt(tech.life),
       )
       let left = Math.floor(Math.min(party, x.seats)),
-        pool = wishing
+        pool = h.wishing
       for (let i = 0; i < 6 && left >= smallestParty; i++) {
         const ship = sail(w, f, b, x, h.b, route, Math.min(left, largest), pool)
         if (!ship) break

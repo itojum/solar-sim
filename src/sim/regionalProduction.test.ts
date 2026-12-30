@@ -269,3 +269,32 @@ it('opens every connected district in one Wasm call and resets cached quantities
   expect([...second.values()]).toEqual(reference)
   expect(e.world!.counts[142]).toBe(2)
 })
+
+it('rebuilds only changed factory lists and overwrites empty regional lots', () => {
+  const w = coldWorld(2026)
+  const [a, b] = surfaceStores(w, 'f0', 'earth')
+  const sites = [a, b]
+  a.factories = ['製鋼所', 'ガラス工場']
+  b.factories = ['ガラス工場']
+  a.plant!.stock[15] = 0
+  b.plant!.stock[15] = 4
+  a.plant!.unitCost![15] = 7
+  b.plant!.unitCost![15] = 9
+  a.plant!.quality = Array(40).fill(2)
+  b.plant!.quality = Array(40).fill(3)
+  const d = openDistrict(sites, w)
+  const p = d.market.plant!
+  expect(p.unitCost![15]).toBe(9)
+  expect(p.quality![15]).toBe(3)
+  d.market.factories!.pop()
+  expect(openDistrict(sites, w).market.factories).toEqual(a.factories)
+  b.plant!.stock[15] = 0
+  a.factories[0] = '樹脂工場'
+  const again = openDistrict(sites, w)
+  expect(again.market.factories).toEqual(['樹脂工場', 'ガラス工場'])
+  expect(p.stock[15]).toBe(0)
+  const share = b.population / (a.population + b.population)
+  const weight = a.population / (a.population + b.population) + share
+  expect(p.unitCost![15]).toBe(7 + (9 - 7) * (share / weight))
+  expect(again).toEqual(openDistrict(sites))
+})

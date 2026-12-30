@@ -37,6 +37,7 @@ import {
   fillLocalOrder,
   placeOrder,
   type Agreement,
+  type LocalQueue,
 } from './agreements'
 import { lineDemand, lineKey } from './lines'
 import {
@@ -243,6 +244,7 @@ export type Supply = {
 export type Request = {
   resale?: ResaleBid
   budget: number
+  demand?: number
   depot: Depot
   left: number
   quantity: number
@@ -501,6 +503,10 @@ function quote(
   const freight = localFreight(from, to, i, ask)
   // Grade, duties and spoilage can only narrow this gap.
   if (ask + freight >= order.bid) return
+  // A standing price must cover the undamaged shipment and fit even
+  // the untaxed bid. Reject it before grade, spoilage and customs.
+  const fixed = terms && !terms.reprice
+  if (fixed && !(terms.unitPrice > ask + freight && terms.unitPrice <= order.bid)) return
   const grade = relativeGrade(from, to, i)
   const days =
     from.ownerId === to.ownerId
@@ -512,12 +518,7 @@ function quote(
   const bid = order.bid * Math.min(1, grade)
   // A duty can only lower the bid. Fixed contracts must also cover
   // the floor and fit the pre-duty bid.
-  if (
-    !(floor < bid) ||
-    (terms &&
-      !terms.reprice &&
-      !(terms.unitPrice > floor && terms.unitPrice <= bid))
-  )
+  if (fixed ? !(terms.unitPrice > floor && terms.unitPrice <= bid) : !(floor < bid))
     return
   const duty = from.ownerId === to.ownerId ? 0 : tariff(w, from.ownerId, to.ownerId, i)
   let price: number, unit: number, landed: number, assessed: number, net: number
@@ -532,12 +533,22 @@ function quote(
     net = values[6]
   } else {
     const gross = 1 + duty
-    price = agreedPrice(terms, floor, bid / gross)
+    if (fixed) {
+      price = terms.unitPrice
+      if (!(price <= bid / gross)) return
+    } else price = agreedPrice(terms, floor, bid / gross)
     if (!(price > 0 && yieldRatio > 0)) return
     unit = price * gross
-    landed = unit / grade
-    assessed = landed * supply.preference
-    net = price * yieldRatio - freight
+    // Contracts are already ordered and never join the spot ladder.
+    // Only closed offices use their landed value for a reopening signal.
+    if (terms) {
+      landed = order.depot.closed ? unit / grade : 0
+      assessed = net = 0
+    } else {
+      landed = unit / grade
+      assessed = landed * supply.preference
+      net = price * yieldRatio - freight
+    }
   }
   if (!reuse)
     return { supply, order, days, freight, price, unit, landed, assessed, duty, net }
@@ -1015,6 +1026,7 @@ function prepareLots(
         const order = (depot.requestBuffer ??= {
           depot,
           budget: 0,
+          demand: undefined,
           left: 0,
           quantity: 0,
           resale: undefined,
@@ -1027,6 +1039,7 @@ function prepareLots(
           next: 0,
         })
         order.budget = depot.allocated?.[i] ?? (share < 1 ? share * left * bid : Infinity)
+        order.demand = undefined
         order.left = left
         order.quantity = order.start = order.end = order.next = 0
         order.resale = depot.resale?.get(i)
@@ -1098,7 +1111,7 @@ function groupContracts(contracts: Agreement[], nodes: Map<string, Depot>) {
 
 export function groundMarket(
   w: World,
-  contracts: Agreement[],
+  contracts: Agreement[] | LocalQueue,
   incoming: Map<string, Float64Array>,
   _locked: Map<string, number>,
   resales: Map<Port, Map<number, ResaleBid>> = new Map(),
@@ -1121,6 +1134,8 @@ export function groundMarket(
   const trucks = new Map<string, GroundLoad>()
   const bodies = new Map<string, Region[]>()
   const regions: Region[] = []
+  const queue = Array.isArray(contracts) ? undefined : contracts
+  const depots: Depot[] = []
   const nodes = new Map<string, Depot>()
   const remaining = new Map<Port, number[]>()
   const wasmGaps = wasm?.world ? new GroundGaps() : undefined
@@ -1165,7 +1180,8 @@ export function groundMarket(
         closed: b.businesses?.商社?.state === '閉鎖',
         eligible: canImport(w, b),
       }
-      nodes.set(b.id, depot)
+      if (queue) depots[queue.slots.get(b)!] = depot
+      else nodes.set(b.id, depot)
       // Price the entire initial shopping list before allocating credit.
       // If all invoices would exceed cash, apportion it rather than spending
       // it all on the first commodity in the catalogue.
@@ -1263,7 +1279,7 @@ export function groundMarket(
       }
     }
   }
-  const due = groupContracts(contracts, nodes)
+  const due = Array.isArray(contracts) ? groupContracts(contracts, nodes) : undefined
   // Scratch lists do not escape the synchronous auction.
   const ordersForItem: Request[] = [],
     sellersForItem: Supply[] = []
@@ -1274,7 +1290,7 @@ export function groundMarket(
   // A nested market must acquire its own rows until this auction ends.
   if (buffer) buffer.rows = undefined
   const spot = wasm?.world ? new QuoteBook() : undefined
-  const auction = spot
+  const auction = spot && Array.isArray(contracts)
     ? new GroundAuction(new Set([...nodes.keys(), ...contracts.map(a => a.from)]))
     : undefined
   const sales = spot ? new GroundSales(w) : undefined
@@ -1537,7 +1553,7 @@ export function groundMarket(
     if (order.resale) order.resale.quantity = order.left
     const owners =
       transfer ? shipped : days <= 30 ? loadOwners(from, i, amount) : consign(from, i, amount)
-    if (terms) fillLocalOrder(w, terms, amount, price, owners, days > 30)
+    if (terms) fillLocalOrder(w, terms, amount, price, owners, days > 30, order.demand)
     else if (!order.resale) {
       // A spot shipment can only attach to a newly opened agreement.
       terms = placeOrder(
@@ -1693,17 +1709,39 @@ export function groundMarket(
       const from = nodes.get(a.from),
         to = nodes.get(a.to)
       if (!from || !to || from.b.bodyId !== to.b.bodyId) continue
-      const source = from.offer,
-        order = to.order
-      if (!source || !order || order.resale || !(order.left > 0)) continue
-      // Freight and quality cannot rescue a bid below the asking price.
-      if (!(source.left > 0) || source.minimum! >= order.bid) continue
-      if (!lineDemand(to.b, i)) continue
-      const q = quote(w, source, order, i, contractQuote, a)
-      if (q) {
-        contractQuote = q
-        honor(i, q, a)
-      }
+      fulfill(i, a, from, to)
+    }
+  }
+
+  function fillQueue(i: number, queue: LocalQueue) {
+    const calls = queue.items[i]
+    let kept = 0
+    for (let j = 0; j < calls.length; j++) {
+      const call = calls[j], a = call.agreement
+      if (a.state === '終了') continue
+      if (kept !== j) calls[kept] = call
+      kept++
+      if (call.turn !== queue.turn) continue
+      const from = depots[call.source], to = depots[call.target]
+      // A surface without opening orders does not prepare any new
+      // lots. Never consume the previous product’s scratch order there.
+      if (to && to.flow.ordered[i] > 0 && from) fulfill(i, a, from, to)
+    }
+    calls.length = kept
+  }
+
+  function fulfill(i: number, a: Agreement, from: Depot, to: Depot) {
+    const source = from.offer,
+      order = to.order
+    if (!source || !order || order.resale || !(order.left > 0)) return
+    if (!(source.left > 0) || source.minimum! >= order.bid) return
+    // Monthly use and output stay fixed through all deliveries to one
+    // buyer. Holdings, quality and funding can change on every delivery.
+    if (!(order.demand ??= lineDemand(to.b, i))) return
+    const q = quote(w, source, order, i, contractQuote, a)
+    if (q) {
+      contractQuote = q
+      honor(i, q, a)
     }
   }
 
@@ -1859,7 +1897,8 @@ export function groundMarket(
             demand[i] = 0
       }
       settlement = 0
-      if (due[i].length) fillContracts(i, due[i])
+      if (queue) fillQueue(i, queue)
+      else if (due![i].length) fillContracts(i, due![i])
       for (const { book, demand } of markets) if (demand[i]) clearSpot(i, book)
       if (!wasmGaps) {
         // Every request belongs to one depot. Pooling retains links to

@@ -20,7 +20,7 @@ export function marketProbe() {
         'if(from&&to)probe.arrived?.()',
       ],
       [
-        'const amount = Math.min(volume, (ordinary + extra) / unit)',
+        'const amount = ordinary > full ? volume : Math.min(volume, (ordinary + extra) / unit)',
         'probe.decision?.(12,[free,order.left,exportLimit(from,i,price),limit,contractLimit,room,cash,terms?Infinity:order.budget,offer?.limit??0,...q.pricing],[amount,price])',
         true,
       ],

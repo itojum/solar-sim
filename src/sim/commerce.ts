@@ -59,7 +59,8 @@ import {
   agreedPrice,
   placeOrder,
   acceptOrder,
-  dueAgreements,
+  auctionAgreements,
+  type LocalQueue,
   ordersByPort,
   lockDeposits,
   type Agreement,
@@ -298,7 +299,7 @@ function deliveredBid(
 export function commerce(w: World, cycle = 1) {
   for (const b of baseIndex(w).all) fillDepot(w, b)
   reviewSupply(w)
-  const ground = dueAgreements(w)
+  const ground = auctionAgreements(w)
   const orders = OrderBook.begin(w)
   const locked = withDealFeed(w, () =>
     withLoanIndex(() => clearMarket(w, ground, cycle, orders)),
@@ -315,7 +316,7 @@ for (let i = 0; i < convoyItems.length; i++) convoyRank[convoyItems[i]] = i
 
 function clearMarket(
   w: World,
-  ground: Agreement[],
+  ground: Agreement[] | LocalQueue,
   cycle: number,
   orders: OrderBook,
 ) {
