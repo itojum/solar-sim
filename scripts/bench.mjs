@@ -167,6 +167,7 @@ async function measure(bundle) {
     if (production?.live && production.live[3] !== days)
       throw Error('Wasmの日次進行と計測日数が一致しません')
     if (statistics) finalWorld = world
+    const snapshotWorld = monthly && sim.exportWorld ? sim.exportWorld(world) : world
     process.send({
       samples,
       production,
@@ -176,8 +177,8 @@ async function measure(bundle) {
       ...timing,
       bases: Object.keys(world.bases).length,
       ships: Object.keys(world.ships).length,
-      hash: hash(world),
-      layoutHash: hash(orderedLayout(world)),
+      hash: hash(snapshotWorld),
+      layoutHash: hash(orderedLayout(snapshotWorld)),
       // Diagnose a long-run mismatch without transferring the world.
       fields: statistics
         ? Object.fromEntries(

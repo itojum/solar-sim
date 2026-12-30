@@ -1,5 +1,6 @@
+import * as branchFacts from './branchFacts'
 import { expect, it } from 'vitest'
-import { BranchLedger } from './branchLedger'
+import { BranchLedger, exportShop } from './branchLedger'
 import type { Branch } from './firmBranches'
 import type { Business } from './types'
 
@@ -19,13 +20,16 @@ it('keeps one copy as the table grows, moves branches and reuses retired rows', 
   book.record(Array.from({ length: 300 }, (_, i) => branch(i)))
   expect(JSON.stringify(shop)).toBe(original)
   book.begin()
-  expect(Object.getOwnPropertyDescriptor(shop, 'profit')?.value).toBeUndefined()
+  expect(Object.getOwnPropertyDescriptor(shop, 'profit')).toMatchObject({
+    value: undefined,
+    writable: true,
+  })
   expect(book.migrated).toBe(302)
   expect(book.record(list)).toBe(group)
-  shop.profit = 8
+  branchFacts.write(shop, 'profit', 8)
   expect(book.table.columns.profit[group.ids[0]]).toBe(8)
   expect(group.changed).toBe(book.generation)
-  expect(structuredClone(shop).profit).toBe(8)
+  expect(structuredClone(exportShop(shop)).profit).toBe(8)
   book.begin()
   const moved = book.record([list[1]])
   book.begin()
@@ -35,7 +39,7 @@ it('keeps one copy as the table grows, moves branches and reuses retired rows', 
   const replacement = book.record([next])
   expect(replacement.ids[0]).toBe(group.ids[0])
   expect(shop.profit).toBe(8)
-  list[1].shop.profit = 9
+  branchFacts.write(list[1].shop, 'profit', 9)
   expect(book.table.columns.profit[moved.ids[0]]).toBe(9)
   expect(moved.changed).toBe(book.generation)
 })
@@ -51,9 +55,9 @@ it('installs one view in both the site and the register after final payments', (
   const saved = JSON.stringify(books)
   ledger.begin()
   expect(part.shop).toBe(books.mill)
-  expect(JSON.stringify(books)).toBe(saved)
+  expect(JSON.stringify({ mill: exportShop(books.mill) })).toBe(saved)
   expect(ledger.table.columns.profit[group.ids[0]]).toBe(42)
-  books.mill.profit++
+  branchFacts.write(books.mill, 'profit', branchFacts.profit(books.mill) + 1)
   expect(ledger.table.columns.profit[group.ids[0]]).toBe(43)
   expect(group.changed).toBe(ledger.generation)
 })

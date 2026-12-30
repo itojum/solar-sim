@@ -1,3 +1,4 @@
+import * as branchFacts from './branchFacts'
 import { operatingSites } from './workplaces'
 import { orbitalCrew } from './orbitalService'
 import type { Base, Business, World } from './types'
@@ -89,7 +90,10 @@ export function reserveClients(
     }
     const scale = Math.max(0, x.payroll ?? 0)
     const level = gear?.levels.automation ?? 1
-    const sales = Math.max(0, x.turnoverTrend ?? x.revenue ?? 0)
+    const sales = Math.max(
+      0,
+      branchFacts.turnoverTrend(x) ?? branchFacts.revenue(x) ?? 0,
+    )
     const capital = x.capital
     const equipment = capital ? capital.machines + capital.digital : 0
     const assets =
@@ -368,11 +372,15 @@ export function settleClients(b: Base, book: Book, closing = false) {
     if (closing && paid > 0) {
       // Production has closed. Reverse only the excess tax withheld on
       // gross profit. The invoice itself was paid from the reservation.
-      x.reserves += corporateTax(x.profit) - corporateTax(x.profit - paid)
-      if (x.earningsTrend != null) x.earningsTrend -= 0.15 * paid
+      x.reserves +=
+        corporateTax(branchFacts.profit(x)) -
+        corporateTax(branchFacts.profit(x) - paid)
+      const trend = branchFacts.earningsTrend(x)
+      if (trend != null)
+        branchFacts.write(x, 'earningsTrend', trend - 0.15 * paid)
     }
-    x.cost = (x.cost ?? 0) + paid
-    x.profit -= paid
+    branchFacts.write(x, 'cost', (branchFacts.cost(x) ?? 0) + paid)
+    branchFacts.write(x, 'profit', branchFacts.profit(x) - paid)
   }
 }
 export function inputs(b: Base) {

@@ -1,3 +1,4 @@
+import * as branchFacts from './branchFacts'
 import { maxEfficiency } from '../data/efficiency'
 import { betweenRatio } from './automation'
 import { methodAutomation } from './methods'
@@ -64,7 +65,9 @@ export function robotOrder(b: Base, name: string, x: Business) {
 // An empty post costs the firm what its staff earn for it beyond supplies,
 // which exceeds the wage in a business that turns customers away.
 export function robotWorth(x: Business) {
-  const earned = x.workers ? (x.profit + (x.payroll ?? 0)) / x.workers : 0
+  const earned = x.workers
+    ? (branchFacts.profit(x) + (x.payroll ?? 0)) / x.workers
+    : 0
   return staffPerRobot(x) * Math.max(x.wage ?? 0, earned) * payback
 }
 

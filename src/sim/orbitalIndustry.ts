@@ -1,3 +1,4 @@
+import * as branchFacts from './branchFacts'
 import { payOrbitService } from './orbitalOperator'
 import { orbitAccess } from './orbitalAccess'
 import { orbitalCrew } from './orbitalService'
@@ -48,8 +49,8 @@ export function orbitalMetrology(w: World, b: Base) {
   const cost = lots * (0.1 * p.price[2] + 0.01 * p.price[1])
   if (!(bill > cost && bill <= fab.reserves * 0.1)) return
   const serviceFee = payOrbitService(w, d, bill, fab)
-  fab.profit -= bill
-  fab.cost = (fab.cost ?? 0) + bill
+  branchFacts.write(fab, 'profit', branchFacts.profit(fab) - bill)
+  branchFacts.write(fab, 'cost', (branchFacts.cost(fab) ?? 0) + bill)
   d.stock.energy -= lots * 0.1
   d.stock.metal -= lots * 0.01
   const stock = (p.quality ??= Array(p.stock.length).fill(1))

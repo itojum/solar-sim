@@ -1,3 +1,4 @@
+import * as branchFacts from './branchFacts'
 import { utilityBid, type SupplyReview } from './utilityService'
 import { YEAR, resources } from './core'
 import { factoryItems, lifeSupport } from './factories'
@@ -62,7 +63,7 @@ function apply(
   if (!x) return
   x.subsidy = 0
   x.grant = undefined
-  if (x.state === '閉鎖' || !(x.profit < 0)) return
+  if (x.state === '閉鎖' || !(branchFacts.profit(x) < 0)) return
   if (slot === 0 || slot === 2 || slot === 3) {
     const utility = utilityBid(supply, b, f, x, slot)
     if (utility) {
@@ -77,9 +78,9 @@ function apply(
     }
   }
   if (x.state === '休止') return
-  const deficit = Math.max(0, -x.profit - 0.15 * x.reserves)
+  const deficit = Math.max(0, -branchFacts.profit(x) - 0.15 * x.reserves)
   if (!deficit) return
-  const losses = x.losses + 1
+  const losses = branchFacts.losses(x) + 1
   const stage =
     losses <= 3
       ? 1
@@ -109,7 +110,7 @@ function apply(
     rate = Math.max(0.55, stage)
     tier = 0
   } else if (vital || infra) {
-    if (vital && cover > 0.9 && x.reserves >= -x.profit) return
+    if (vital && cover > 0.9 && x.reserves >= -branchFacts.profit(x)) return
     // Non-commercial infrastructure has no sales by design. Loss duration
     // alone cannot distinguish waste from a continuing service obligation.
     rate = infra
@@ -128,7 +129,7 @@ function apply(
     }
   }
   if (!vital && !infra && stage > 0) {
-    const demand = (x.revenue ?? 0) > 0 || !!x.workers
+    const demand = (branchFacts.revenue(x) ?? 0) > 0 || !!x.workers
     const defense = slot === 4 || strategic.has(name)
     if (defense && (demand || pool.war || b.blockade || b.shipOrders?.length)) {
       const offer =
@@ -161,7 +162,11 @@ function apply(
         }
       }
     }
-    if (losses <= 6 && (x.revenue ?? 0) > 0 && x.profit >= -0.5 * x.revenue!) {
+    if (
+      losses <= 6 &&
+      (branchFacts.revenue(x) ?? 0) > 0 &&
+      branchFacts.profit(x) >= -0.5 * branchFacts.revenue(x)!
+    ) {
       const offer = 0.25 * stage
       if (offer > rate) {
         rate = offer

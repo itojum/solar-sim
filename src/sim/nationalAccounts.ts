@@ -1,3 +1,4 @@
+import * as branchFacts from './branchFacts'
 import { reconcileLedger } from './reconcileWasm'
 import { engine } from '../wasm/engine'
 import { auditLedger } from './nationalWasm'
@@ -139,7 +140,7 @@ export function reconcile(
       x.valueAdded = 0 - (x.clientCost ?? 0)
       if (x.state === '閉鎖') continue
       d.payroll += (x.payroll ?? 0) * annual
-      d.commercial += x.profit * annual
+      d.commercial += branchFacts.profit(x) * annual
     }
     d.cashPay += (b.labor?.payroll ?? 0) * annual
     const research = b.academy?.spent ?? 0
@@ -195,8 +196,8 @@ export function reconcile(
       ((indices?.get(b) ?? consumerIndex(b)) || 100)
     const lab = books?.研究所,
       uni = books?.大学
-    if (lab) lab.valueAdded! += research - (uni?.revenue ?? 0)
-    if (uni) uni.valueAdded! += uni.revenue ?? 0
+    if (lab) lab.valueAdded! += research - (branchFacts.revenue(uni) ?? 0)
+    if (uni) uni.valueAdded! += branchFacts.revenue(uni) ?? 0
     // Earned operating income is valued at production prices on all completed
     // lots, even when the firm's cash book still carries them at historical cost.
     // Unstaffed and common installations are included as well.

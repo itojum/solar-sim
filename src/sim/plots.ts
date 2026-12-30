@@ -1,3 +1,4 @@
+import * as branchFacts from './branchFacts'
 import { beginPlots, type PlotBatch } from './plotWasm'
 import { workingWeight } from './operatorMode'
 import { newLot, cooperative } from './plotRecords'
@@ -100,8 +101,8 @@ export function allocate(p: Workshop, b: Base, x: Business) {
 function allocateOutput(p: Workshop, b: Base, x: Business) {
   const total = p.active * 10
   let made = b.plant?.made[p.item] ?? 0,
-    sales = x.revenue ?? 0,
-    profit = x.profit
+    sales = branchFacts.revenue(x) ?? 0,
+    profit = branchFacts.profit(x)
   if (p.lots.length === 1 && total === 10) {
     const lot = p.lots[0]
     lot.made = made
@@ -164,7 +165,8 @@ export function closePlots(w: World, shared?: PlotBatch) {
       if (!name) continue
       const item = factoryItems(name)[0],
         x = b.businesses[name]
-      if (!(item >= 0) || !x || !x.capacity) continue
+      const firmCapacity = branchFacts.capacity(x)
+      if (!(item >= 0) || !x || !firmCapacity) continue
       const plots = (b.plots ??= {})
       const p = (plots[name] ??= cooperative(item))
       if (p.last === w.day) continue
@@ -173,9 +175,9 @@ export function closePlots(w: World, shared?: PlotBatch) {
         batch.site(1, p, b, x, item)
         continue
       }
-      p.book = x.capitalBase ?? x.capacity
+      p.book = x.capitalBase ?? firmCapacity
       p.streak =
-        x.profit > 0 &&
+        branchFacts.profit(x) > 0 &&
         !x.subsidy &&
         !x.arrears &&
         x.state === '稼働' &&

@@ -1,3 +1,4 @@
+import * as branchFacts from './branchFacts'
 import { payOrbitService } from './orbitalOperator'
 import { orbitAccess } from './orbitalAccess'
 import { staffOrbit } from './orbitalHabitat'
@@ -94,12 +95,16 @@ export function reviewInvestment(w: World, d: OrbitalDepot, p: Base) {
   }[] = []
   for (const tenant of Object.keys(uses) as Tenant[]) {
     const shop = p.businesses?.[tenant]
-    if (!shop || shop.state !== '稼働' || shop.profit <= 0) continue
+    if (!shop || shop.state !== '稼働' || branchFacts.profit(shop) <= 0)
+      continue
     const jobs = Math.min(20, Math.floor((shop.jobs ?? 0) * 0.01))
     if (!jobs) continue
     // A small module cannot claim the profit of an entire planetary industry.
     const share = jobs / Math.max(1, shop.jobs ?? 0)
-    const fee = Math.min(shop.profit * share * 0.05, shop.reserves * 0.1)
+    const fee = Math.min(
+      branchFacts.profit(shop) * share * 0.05,
+      shop.reserves * 0.1,
+    )
     // Include commissioning and monthly inputs at the sponsor's prices.
     const price = p.plant!.price
     const setup = a.installed.includes(tenant) ? 0 : 2 * price[1]

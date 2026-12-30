@@ -1,3 +1,4 @@
+import * as branchFacts from './branchFacts'
 import { collectExternal } from './externalCredit'
 import { payOffice, settleSpaceFreight } from './merchantOffice'
 import { settleInfrastructure } from './infrastructure'
@@ -204,11 +205,16 @@ export function settleMerchants(b: Base, f: Faction, w?: World) {
   if (b.office?.last?.spaceFee) settleSpaceFreight(b)
   if (b.merchants <= 0) return
   const desk = b.businesses?.商社
-  if (desk && desk.state !== '閉鎖' && desk.profit > 0 && !desk.arrears) {
+  if (
+    desk &&
+    desk.state !== '閉鎖' &&
+    branchFacts.profit(desk) > 0 &&
+    !desk.arrears
+  ) {
     const buffer = (desk.payroll ?? 0) + (b.office?.last?.imports ?? 0)
     const retained = Math.min(
       b.merchants,
-      desk.profit * 0.25,
+      branchFacts.profit(desk) * 0.25,
       Math.max(0, buffer - desk.reserves),
     )
     desk.reserves += retained

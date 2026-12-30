@@ -1,3 +1,4 @@
+import * as branchFacts from './branchFacts'
 import { engine } from '../wasm/engine'
 import {
   quoteRow,
@@ -55,7 +56,7 @@ export function scarcityPay(
     !x.wage ||
     (x.arrears && x.arrears > 0.01) ||
     shortage <= 0 ||
-    x.profit <= 0
+    branchFacts.profit(x) <= 0
   )
     return target
   const i =
@@ -64,7 +65,10 @@ export function scarcityPay(
   const p = b.plant
   if (i < 0 || !p || !(p.target[i] > p.stock[i])) return target
   const gap = 1 - p.stock[i] / p.target[i]
-  const surplus = Math.min(x.profit, x.earningsTrend ?? x.profit)
+  const surplus = Math.min(
+    branchFacts.profit(x),
+    branchFacts.earningsTrend(x) ?? branchFacts.profit(x),
+  )
   const affordable = x.wage + (0.5 * surplus) / x.workers
   const outside = (1.25 * l.payroll) / l.employed
   return (
@@ -81,7 +85,7 @@ export function limitPayrollGrowth(
   oldWage: number,
   service = false,
 ) {
-  const sales = x.turnoverTrend ?? x.revenue
+  const sales = branchFacts.turnoverTrend(x) ?? branchFacts.revenue(x)
   if (
     sales === undefined ||
     prior <= 0 ||
@@ -459,8 +463,8 @@ function prospects(b: Base, name: string, x: Business) {
   const p = b.plant
   if (
     !p?.productionCost ||
-    x.revenue ||
-    !(x.profit < 0) ||
+    branchFacts.revenue(x) ||
+    !(branchFacts.profit(x) < 0) ||
     !(x.reserves > 0) ||
     !x.openings ||
     (x.workers ?? 0) > 0.5 * x.openings
@@ -782,7 +786,13 @@ function prepareOffers(
     const shortage =
       prev && x.openings ? Math.max(0, 1 - prior / x.openings) : 0
     const margin = limits(
-      promise ?? x.profit / Math.max(0.001, x.revenue ?? 0, x.cost ?? 0),
+      promise ??
+        branchFacts.profit(x) /
+          Math.max(
+            0.001,
+            branchFacts.revenue(x) ?? 0,
+            branchFacts.cost(x) ?? 0,
+          ),
       -1,
       1,
     )
@@ -806,11 +816,17 @@ function prepareOffers(
     // generated revenue. Use several closings of cash earnings to separate
     // prolonged losses from a one-off purchase. Keep service pricing separate.
     const industrial = !school && !service
-    const trend = promise ?? x.earningsTrend ?? x.profit
+    const trend =
+      promise ?? branchFacts.earningsTrend(x) ?? branchFacts.profit(x)
     const pressure =
       industrial && trend < 0
         ? -trend /
-          (Math.max(0, x.turnoverTrend ?? x.revenue ?? 0) - trend + 0.001)
+          (Math.max(
+            0,
+            branchFacts.turnoverTrend(x) ?? branchFacts.revenue(x) ?? 0,
+          ) -
+            trend +
+            0.001)
         : 0
     const headroom = 1 / (1 + 5 * pressure)
     const gains = 1 + improvement * headroom * (1 + 0.45 * Math.max(0, margin))
@@ -863,10 +879,10 @@ function prepareOffers(
       contracted &&
       plot.active === 1 &&
       x.reserves < prior * oldWage &&
-      x.profit < 0 &&
-      (x.losses >= 3 || arrears > 0)
+      branchFacts.profit(x) < 0 &&
+      (branchFacts.losses(x) >= 3 || arrears > 0)
     const shiftWage =
-      protectedJobs && industrial && (x.losses >= 3 || arrears)
+      protectedJobs && industrial && (branchFacts.losses(x) >= 3 || arrears)
         ? Math.min(target, x.wage)
         : undefined
     const qualification =
@@ -886,7 +902,7 @@ function prepareOffers(
     if (x.state !== '閉鎖') x.dismissed = 0
     if (
       protectedStaff &&
-      (x.losses >= 3 || arrears >= 3) &&
+      (branchFacts.losses(x) >= 3 || arrears >= 3) &&
       retained > x.openings
     ) {
       x.dismissed = Math.ceil((retained - x.openings) / 4)

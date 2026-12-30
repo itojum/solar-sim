@@ -1,3 +1,4 @@
+import * as branchFacts from './branchFacts'
 import data from '../data/economy.json'
 import { basicItems } from './basicCatalog'
 import { resources, YEAR } from './core'
@@ -129,10 +130,10 @@ export function subsidyMonth(w: World, bases: Base[]) {
       site,
       slot,
       x.state === '閉鎖' ? 0 : x.state === '休止' ? 1 : 2,
-      x.profit,
+      branchFacts.profit(x),
       x.reserves,
-      x.losses,
-      x.revenue ?? 0,
+      branchFacts.losses(x),
+      branchFacts.revenue(x) ?? 0,
       x.workers ?? 0,
       x.payroll ?? 0,
       +air,
@@ -150,7 +151,7 @@ export function subsidyMonth(w: World, bases: Base[]) {
     // Omit optional contract history when the claim cannot need it.
     if (
       (slot === 0 || slot === 2 || slot === 3) &&
-      x.profit < 0 &&
+      branchFacts.profit(x) < 0 &&
       p &&
       f.budget &&
       !w.utilityControl

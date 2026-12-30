@@ -1,3 +1,4 @@
+import * as branchFacts from './branchFacts'
 import { efficiencyGrade } from '../data/efficiency'
 import { materialBills, settleInvoices } from './invoices'
 import { investor, invest } from './investment'
@@ -67,24 +68,26 @@ export function quoteYard(w: World, b: Base) {
     if (
       (frozen
         ? shop.arrears
-        : shop.losses >= 9 && shop.reserves < (shop.capacity ?? 0) * 0.18) &&
+        : branchFacts.losses(shop) >= 9 &&
+          shop.reserves < (branchFacts.capacity(shop) ?? 0) * 0.18) &&
       w.day - (a.financed ?? -Infinity) >= 720 &&
       b.plant &&
       hasParts(b, 22)
     ) {
-      const needed = (shop.capacity ?? 0) * 0.65 + (shop.arrears ?? 0)
+      const needed =
+        (branchFacts.capacity(shop) ?? 0) * 0.65 + (shop.arrears ?? 0)
       const bid = investor(b, needed, '造船所')
       if (needed > 0 && bid) {
         invest(bid.x, needed)
         shop.reserves += needed
         shop.investor = bid.name
         repayArrears(b, shop)
-        if (!frozen) shop.losses = 0
+        if (!frozen) branchFacts.write(shop, 'losses', 0)
         a.financed = w.day
       }
     }
     if (frozen && shop.arrears) return 0
-    if (shop.losses >= 24 && shop.reserves <= 0) return 0
+    if (branchFacts.losses(shop) >= 24 && shop.reserves <= 0) return 0
     shop.state = '減産'
     shop.rate = 0.35
     shop.reason = '新規の建造見積により試験操業'
@@ -133,7 +136,7 @@ export function reviewSlips(b: Base, a: YardActivity, day: number) {
   const busy = (b.shipOrders?.length ?? 0) + Number((b.buildUntil ?? 0) > day)
   const shop = b.businesses?.造船所
   const distressed =
-    (shop?.delinquent ?? 0) >= 3 && (shop?.earningsTrend ?? 0) < 0
+    (shop?.delinquent ?? 0) >= 3 && (branchFacts.earningsTrend(shop) ?? 0) < 0
   const spare = dock.level > 1 && busy < dock.level - (distressed ? 0 : 1)
   if (!spare) delete a.idle
   else if ((a.idle = (a.idle ?? 0) + 1) >= (distressed ? 6 : 24)) {
@@ -195,8 +198,8 @@ export function reviewYard(
     undefined,
     pending,
   )
-  result.revenue = revenue
-  result.cost = cost
+  branchFacts.write(result, 'revenue', revenue)
+  branchFacts.write(result, 'cost', cost)
   const finish = () => {
     // The first closing after a recall can precede the next launch decision.
     // Newly hired crews get one trial shift. No order, income or reserve is
@@ -206,7 +209,7 @@ export function reviewYard(
         w.day - a.recruiting <= 30 &&
         result.state === '休止' &&
         result.workers &&
-        (result.losses < 24 || result.reserves > 0) &&
+        (branchFacts.losses(result) < 24 || result.reserves > 0) &&
         yardPotential(b) > 0
       ) {
         result.state = '減産'

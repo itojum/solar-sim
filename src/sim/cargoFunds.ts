@@ -1,3 +1,4 @@
+import * as branchFacts from './branchFacts'
 import { YEAR, resources } from './core'
 import { cargoContext, type Bank } from './credit'
 import { cargoMonths } from './exports'
@@ -98,10 +99,10 @@ export function cargoFunds(w: World, sites: Base[]) {
         p.price[i],
         p.productionCost?.[i] ?? Infinity,
         p.made[i],
-        x.turnoverTrend ?? 0,
-        x.profit,
-        x.earningsTrend ?? 0,
-        x.losses,
+        branchFacts.turnoverTrend(x) ?? 0,
+        branchFacts.profit(x),
+        branchFacts.earningsTrend(x) ?? 0,
+        branchFacts.losses(x),
         x.delinquent ?? 0,
         +!!x.badDebt,
         +!!splitGoods(b, name),

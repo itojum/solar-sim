@@ -1,3 +1,4 @@
+import * as branchFacts from './branchFacts'
 import { engine } from '../wasm/engine'
 import { goodsJobs, settleBooks } from './goodsPayWasm'
 import { regionalBranches } from './firmBranches'
@@ -17,8 +18,8 @@ import type { Base, Business, Faction, World } from './types'
 
 // Compare receipts including actual grants with costs for every resource.
 function schedule(x: Business, infrastructure: boolean, opportunity: boolean) {
-  const net = x.profit + (x.subsidy ?? 0)
-  x.losses = net < 0 ? x.losses + 1 : 0
+  const net = branchFacts.profit(x) + (x.subsidy ?? 0)
+  branchFacts.write(x, 'losses', net < 0 ? branchFacts.losses(x) + 1 : 0)
   if (x.grant && x.grant.rate === 1 && !x.arrears) {
     // Governments can order shifts but cannot conjure labour or feedstock.
     const requirement = x.utility?.requirement ?? 0
@@ -38,8 +39,11 @@ function schedule(x: Business, infrastructure: boolean, opportunity: boolean) {
   } else if (net >= 0) {
     x.rate = Math.min(1, x.rate + 0.15)
     x.reason = '採算確保'
-  } else if (x.losses >= 3) {
-    x.rate = x.losses >= 9 && x.reserves <= 0 ? 0 : Math.max(0.2, x.rate - 0.15)
+  } else if (branchFacts.losses(x) >= 3) {
+    x.rate =
+      branchFacts.losses(x) >= 9 && x.reserves <= 0
+        ? 0
+        : Math.max(0.2, x.rate - 0.15)
     x.reason = x.rate ? '継続赤字で減産' : '運転資金不足で休止'
   } else x.reason = '内部留保で操業継続'
   x.state = x.rate === 1 ? '稼働' : x.rate ? '減産' : '休止'
@@ -101,15 +105,18 @@ export function reviewBasics(
     // An explicit decommissioning is not an economic pause.
     if (x.state === '閉鎖') continue
     recordSales(x, sales)
-    x.cost =
+    const totalCost = branchFacts.write(
+      x,
+      'cost',
       cost +
-      settleInvoices(b, bills[name], cost, sales.stockChange, x.payroll ?? 0)
-    x.profit = revenue - x.cost
+        settleInvoices(b, bills[name], cost, sales.stockChange, x.payroll ?? 0),
+    )
+    branchFacts.write(x, 'profit', revenue - totalCost)
     if (x.newHire) {
       x.reserves = unit * 12 + 3 * (x.payroll ?? 0)
       x.newHire = undefined
     }
-    x.capacity = 36 * unit + 3 * (x.payroll ?? 0)
+    branchFacts.write(x, 'capacity', 36 * unit + 3 * (x.payroll ?? 0))
     x.subsidy = 0
   }
   if (!deferred) {

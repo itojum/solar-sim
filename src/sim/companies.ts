@@ -1,3 +1,4 @@
+import * as branchFacts from './branchFacts'
 import { acquireBusinesses, annualReview } from './reorganizationWasm'
 import { leavePlot, purchase } from './companyRightsWasm'
 import { engine } from '../wasm/engine'
@@ -158,9 +159,16 @@ export function spinOff(w: World, b: Base, name: string, units: 2 | 3 = 3) {
   )
     return
   const capital = p.book * ((units + 1) / 10)
-  if (!(capital > 0 && investable(x) >= capital && x.profit * 60 > capital))
+  if (!(
+    capital > 0 &&
+    investable(x) >= capital &&
+    branchFacts.profit(x) * 60 > capital
+  ))
     return
-  if (p.lots.length > 1 && (units !== 2 || availableCash(x, p.lots[0], p) < capital))
+  if (
+    p.lots.length > 1 &&
+    (units !== 2 || availableCash(x, p.lots[0], p) < capital)
+  )
     return
   const id = 'co' + (w.nextCompany ?? 0)
   const f: Company = {
@@ -285,7 +293,7 @@ function settleBranchesTS(w: World, f: Company) {
         !l.operating?.missed &&
         !f.defaulted &&
         !f.overdue &&
-        x.profit > 0 &&
+        branchFacts.profit(x) > 0 &&
         !(l.employer?.arrears ?? x.arrears) &&
         f.cash > 0
       )

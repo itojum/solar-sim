@@ -1,3 +1,4 @@
+import * as branchFacts from './branchFacts'
 import { engine } from '../wasm/engine'
 import { settleBooks } from './goodsPayWasm'
 import { settleCash } from './business'
@@ -26,9 +27,18 @@ export function alignCash(branches: Branch[], total: number) {
 }
 
 function trend(x: Business) {
-  x.earningsTrend = (x.earningsTrend ?? x.profit) * 0.85 + x.profit * 0.15
-  x.turnoverTrend =
-    (x.turnoverTrend ?? x.revenue ?? 0) * 0.85 + (x.revenue ?? 0) * 0.15
+  branchFacts.write(
+    x,
+    'earningsTrend',
+    (branchFacts.earningsTrend(x) ?? branchFacts.profit(x)) * 0.85 +
+      branchFacts.profit(x) * 0.15,
+  )
+  branchFacts.write(
+    x,
+    'turnoverTrend',
+    (branchFacts.turnoverTrend(x) ?? branchFacts.revenue(x) ?? 0) * 0.85 +
+      (branchFacts.revenue(x) ?? 0) * 0.15,
+  )
 }
 
 function addEmployer(x: Business, e: Business) {
@@ -69,6 +79,7 @@ function paySite(
   if (p.accounts)
     for (const l of p.lots)
       if (l.owner) residualStock -= p.accounts[l.owner]?.stockChange ?? 0
+  const firmRevenue = branchFacts.revenue(x)
   for (const l of p.lots) {
     const e = l.employer!
     const output = p.active ? productionShare(p, l) : l.units / 10
@@ -82,14 +93,14 @@ function paySite(
         ? (p.accounts[l.owner]?.stockChange ?? 0)
         : residualStock
       : residualStock * output
-    e.capacity = (x.capacity ?? 0) * rights
+    e.capacity = (branchFacts.capacity(x) ?? 0) * rights
     e.subsidy = (x.subsidy ?? 0) * output
     e.losses = e.profit < 0 ? e.losses + 1 : 0
     e.state = l.stopped ? '休止' : e.losses >= 3 ? '減産' : '稼働'
     settleCash(
       b,
       e,
-      collected * (x.revenue ? l.sales / x.revenue : output),
+      collected * (firmRevenue ? l.sales / firmRevenue : output),
       locked * rights,
       joint,
       market,
@@ -115,14 +126,20 @@ export function settleGoods(
   alignCash(branches, x.reserves)
   trend(x)
   x.reserves = x.arrears = x.delinquent = x.disbursed = 0
+  const firmRevenue = branchFacts.revenue(x)
   for (const { site, shop, weight } of branches) {
-    const share = x.revenue ? (shop.revenue ?? 0) / x.revenue : weight
+    const share = firmRevenue
+      ? (branchFacts.revenue(shop) ?? 0) / firmRevenue
+      : weight
     // Payroll belongs to its workplace, even if no output sold there.
-    shop.cost =
-      ((x.revenue ?? 0) - x.profit - (x.payroll ?? 0)) * share +
-      (shop.payroll ?? 0)
-    shop.profit = (shop.revenue ?? 0) - shop.cost
-    shop.capacity = (x.capacity ?? 0) * weight
+    const cost = branchFacts.write(
+      shop,
+      'cost',
+      ((firmRevenue ?? 0) - branchFacts.profit(x) - (x.payroll ?? 0)) * share +
+        (shop.payroll ?? 0),
+    )
+    branchFacts.write(shop, 'profit', (branchFacts.revenue(shop) ?? 0) - cost)
+    branchFacts.write(shop, 'capacity', (branchFacts.capacity(x) ?? 0) * weight)
     shop.subsidy = (x.subsidy ?? 0) * weight
     paySite(site, name, shop, collected * share, plan * weight, b, x)
     addEmployer(x, shop)

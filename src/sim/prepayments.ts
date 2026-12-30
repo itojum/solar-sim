@@ -1,3 +1,4 @@
+import * as branchFacts from './branchFacts'
 import { engine } from '../wasm/engine'
 import type { liveWorld } from '../wasm/live'
 import { purchaseInput, commitPurchase } from './shippingCreditWasm'
@@ -44,10 +45,10 @@ export function paymentTerms(
     x?.badDebt ||
     x?.merchantDue ||
     x?.delinquent ||
-    (x?.losses ?? 0) >= 9 ||
+    (branchFacts.losses(x) ?? 0) >= 9 ||
     (completed > 0 && filled < 0.8)
       ? -1
-      : filled >= 0.95 && (x?.earningsTrend ?? 0) > 0
+      : filled >= 0.95 && (branchFacts.earningsTrend(x) ?? 0) > 0
         ? 1
         : 0
   const bank = w.factions[to.ownerId].bank
@@ -368,8 +369,8 @@ function reserveShipment(
     a?.inTransit ?? 0,
     a?.delivered ?? 0,
     +!!(x?.badDebt || x?.merchantDue || x?.delinquent),
-    x?.losses ?? 0,
-    x?.earningsTrend ?? 0,
+    branchFacts.losses(x) ?? 0,
+    branchFacts.earningsTrend(x) ?? 0,
     +!!f.bank,
     f.budget?.reserves ?? 0,
     f.accounts?.gdp ?? 0,

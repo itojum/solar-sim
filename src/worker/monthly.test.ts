@@ -1,3 +1,5 @@
+import { exportWorld } from '../sim/branchLedger'
+import * as branchFacts from '../sim/branchFacts'
 import { expect, it } from 'vitest'
 import { closeRegions, regionalBooks } from '../sim/regionalBooks'
 import type { Branch } from '../sim/firmBranches'
@@ -47,8 +49,8 @@ it('preserves the entire world and sends only one page per populated month', () 
     }
     if (slot === 29) {
       const saved = JSON.stringify(reference)
-      expect(JSON.stringify(world) === saved).toBe(true)
-      expect(JSON.stringify(local) === saved).toBe(true)
+      expect(JSON.stringify(exportWorld(world)) === saved).toBe(true)
+      expect(JSON.stringify(exportWorld(local)) === saved).toBe(true)
     }
   }
   expect(queue).toHaveLength(0)
@@ -70,7 +72,7 @@ it('reuses unchanged groups and preserves zero and missing sales', () => {
     expect(book.start(list)).toBe(0)
     expect(book.prior.statements.columns.anyRevenue[0]).toBe(1)
     expect(book.prior.statements.columns.minLosses[0]).toBe(2)
-    b.revenue = undefined
+    branchFacts.write(b, 'revenue', undefined)
     expect(book.start(list)).toBe(-1)
   })
 })
@@ -139,15 +141,15 @@ it('keeps the authoritative rows writable during a request and invalidates only 
   monthly.advance(29, record)
   monthly.advance(0, () => {})
   const request = queue[0]
-  a.cost = 5
-  b.profit = 4
+  branchFacts.write(a, 'cost', 5)
+  branchFacts.write(b, 'profit', 4)
   reply()
   expect(request.page.input).toBeUndefined()
   monthly.advance(29, () => {
     const book = regionalBooks!
     expect(book.start(first)).toBe(-1)
     expect(book.start(second)).toBe(1)
-    expect(a.cost).toBe(5)
+    expect(branchFacts.cost(a)).toBe(5)
     record()
   })
   monthly.advance(0, () => {})

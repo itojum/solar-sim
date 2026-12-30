@@ -1,3 +1,4 @@
+import * as branchFacts from './branchFacts'
 import { quote, reservePurchase, collectMerchant } from './shippingCreditWasm'
 import {
   prepareRepayments,
@@ -503,7 +504,7 @@ function serviceFirm(x: Business, l: Loan, bank: Bank) {
   const unpaid = Math.max(0, (x.payroll ?? 0) - (x.disbursed ?? 0))
   const protectedCash = unpaid + (x.customerFunds ?? 0) + (x.merchantDue ?? 0)
   const liquid = x.arrears ? 0 : Math.max(0, x.reserves - protectedCash)
-  const buffer = (x.capacity ?? 0) * 0.12
+  const buffer = (branchFacts.capacity(x) ?? 0) * 0.12
   // Normally preserve the operating buffer. Release half for debt service
   // and review all unencumbered cash before declaring a loss.
   const free = Math.min(liquid, Math.max(0, x.reserves - buffer * 0.5))
@@ -518,7 +519,10 @@ function serviceFirm(x: Business, l: Loan, bank: Bank) {
     l.missed = 0
     l.overdue = 0
   } else {
-    const earnings = Math.min(x.profit, x.earningsTrend ?? x.profit)
+    const earnings = Math.min(
+      branchFacts.profit(x),
+      branchFacts.earningsTrend(x) ?? branchFacts.profit(x),
+    )
     const viable =
       !x.arrears && !x.badDebt && earnings > 0 && paid + 1e-9 >= interest
     if (viable && !l.graceUsed && !l.missed) {
@@ -826,7 +830,7 @@ function service(
         const amount = Math.min(
           surplus,
           l.stake * 0.09,
-          Math.max(0, x.profit) * 0.025,
+          Math.max(0, branchFacts.profit(x)) * 0.025,
         )
         const distributed = payParticipants(w, owner, l, amount)
         x.reserves -= distributed
@@ -885,6 +889,7 @@ function successor(w: World, id: string) {
 // During a contraction only operating loans backed by demonstrated
 // earnings and recent sales qualify. Investment and mortgages stay frozen.
 function crisisLimit(bank: Bank, b: Base, name: string, x: Business) {
+  const trend = branchFacts.earningsTrend(x)
   if (
     localLoans(bank, b.id).some(
       (l) => l.base === b.id && l.name === name && l.missed > 0,
@@ -894,13 +899,13 @@ function crisisLimit(bank: Bank, b: Base, name: string, x: Business) {
   if (
     x.badDebt ||
     x.arrears ||
-    x.losses ||
-    !(x.profit > 0) ||
-    !(x.earningsTrend && x.earningsTrend > 0)
+    branchFacts.losses(x) ||
+    !(branchFacts.profit(x) > 0) ||
+    !(trend && trend > 0)
   )
     return 0
   return (
-    Math.min(x.turnoverTrend ?? 0, 3 * x.earningsTrend, bank.equity * 0.25) *
+    Math.min(branchFacts.turnoverTrend(x) ?? 0, 3 * trend, bank.equity * 0.25) *
     (1 - bank.stress)
   )
 }
@@ -991,17 +996,18 @@ function bridgePayroll(
   claim: number,
 ) {
   const bank = f.bank
+  const firmRevenue = branchFacts.revenue(x)
   if (
     !bank ||
     splitGoods(b, name) ||
     b.blockade ||
-    !x.revenue ||
-    x.revenue < 0.72 * (x.cost ?? 0)
+    !firmRevenue ||
+    firmRevenue < 0.72 * (branchFacts.cost(x) ?? 0)
   )
     return
   const amount = Math.min(
     claim,
-    0.4 * x.revenue,
+    0.4 * firmRevenue,
     firmLimit(f),
     bank.crisis ? crisisLimit(bank, b, name, x) : Infinity,
   )
@@ -1053,14 +1059,14 @@ export function coverInventoryPayroll(b: Base, f: Faction) {
       !x.payroll ||
       x.arrears ||
       x.state === '閉鎖' ||
-      !(x.profit > 0) ||
+      !(branchFacts.profit(x) > 0) ||
       !(x.stockChange && x.stockChange > 0)
     )
       continue
     const need =
       x.stockChange -
       x.reserves -
-      (x.profit - corporateTax(x.profit)) -
+      (branchFacts.profit(x) - corporateTax(branchFacts.profit(x))) -
       (x.subsidy ?? 0)
     if (need > 0)
       bridgePayroll(borrower(b, name), f, name, x, Math.min(need, x.payroll))
@@ -1083,7 +1089,11 @@ export function workout(w: World, b: Base) {
         reviewBusiness(w, b, name, x)
       continue
     }
-    if (x.liquidationDeferred !== undefined && !x.arrears && !x.losses)
+    if (
+      x.liquidationDeferred !== undefined &&
+      !x.arrears &&
+      !branchFacts.losses(x)
+    )
       x.liquidationDeferred = undefined
     if (x.arrears) {
       const age = x.delinquent ?? 0
@@ -1091,7 +1101,7 @@ export function workout(w: World, b: Base) {
         if (age && name !== '商社') bridgePayroll(b, f, name, x, x.arrears)
         continue
       }
-    } else if (x.losses < 24 || x.reserves > 0) continue
+    } else if (branchFacts.losses(x) < 24 || x.reserves > 0) continue
     reviewBusiness(w, b, name, x)
   }
 }
@@ -1121,28 +1131,36 @@ function proposal(w: World, b: Base, funded: Set<string>) {
     amount = 0
   for (const { name, shop: x } of workplaces(b.businesses)) {
     if (name === '商社') continue // Uses the port cash account and purchase loan.
+    const firmCapacity = branchFacts.capacity(x)
     if (
       !x ||
       x.state === '閉鎖' ||
       x.state === '休止' ||
       x.rate < 0.65 ||
       x.arrears ||
-      !x.capacity ||
+      !firmCapacity ||
       funded.has(name)
     )
       continue
     // An isolated bad month need not cancel a viable project.
     const expected =
-      0.4 * x.profit + 0.6 * (x.earningsTrend ?? x.profit) - (x.subsidy ?? 0)
+      0.4 * branchFacts.profit(x) +
+      0.6 * (branchFacts.earningsTrend(x) ?? branchFacts.profit(x)) -
+      (x.subsidy ?? 0)
     if (expected <= 0) continue
     const growth = clamp(
-      (x.revenue ?? 0) / Math.max(1e-9, x.turnoverTrend ?? x.revenue ?? 0) - 1,
+      (branchFacts.revenue(x) ?? 0) /
+        Math.max(
+          1e-9,
+          branchFacts.turnoverTrend(x) ?? branchFacts.revenue(x) ?? 0,
+        ) -
+        1,
       1,
     )
-    const cost = x.capacity * (0.1875 + 0.125 * (x.expansion ?? 0))
+    const cost = firmCapacity * (0.1875 + 0.125 * (x.expansion ?? 0))
     const principal = cost * 0.45
     if (room < principal) continue
-    const gap = Math.max(0, cost * 0.55 + 0.2 * x.capacity - x.reserves)
+    const gap = Math.max(0, cost * 0.55 + 0.2 * firmCapacity - x.reserves)
     if (gap > cost * 0.2 || p.stock[material] < cost / p.price[material])
       continue
 
@@ -1152,7 +1170,7 @@ function proposal(w: World, b: Base, funded: Set<string>) {
       const unmet = market
         ? Math.max(0, market.orders - market.served) * market.price +
           Math.min(
-            0.15 * (x.revenue ?? 0),
+            0.15 * (branchFacts.revenue(x) ?? 0),
             (market.clients?.inquiries ?? 0) * 0.25 +
               (market.exports ?? 0) * 0.1,
           )
@@ -1214,7 +1232,9 @@ function proposal(w: World, b: Base, funded: Set<string>) {
   if (!target) return
   const x = b.businesses[target]
   const expected =
-    0.4 * x.profit + 0.6 * (x.earningsTrend ?? x.profit) - (x.subsidy ?? 0)
+    0.4 * branchFacts.profit(x) +
+    0.6 * (branchFacts.earningsTrend(x) ?? branchFacts.profit(x)) -
+    (x.subsidy ?? 0)
   // Participation expires after twenty quarters without principal repayment.
   // A household can earn at most 9% of its stake or 2.5% of profit per quarter.
   const payout = Math.min(0.09, (0.025 * expected) / (0.2 * amount))
@@ -1648,7 +1668,10 @@ export function projectCredit(
   const x = b.businesses?.[name]
   if (
     !opening &&
-    (!x || x.state === '閉鎖' || x.arrears || !((x.earningsTrend ?? 0) > 0))
+    (!x ||
+      x.state === '閉鎖' ||
+      x.arrears ||
+      !((branchFacts.earningsTrend(x) ?? 0) > 0))
   )
     return 0
   let outstanding = 0
@@ -1709,16 +1732,17 @@ const quayCover = 0.5
 // One unsecured line per workplace, shared by all its products. Use only
 // settled turnover, never the quoted value of a prospective shipment.
 export function turnoverLimit(x: Business) {
-  const monthly = x.turnoverTrend ?? 0
+  const monthly = branchFacts.turnoverTrend(x) ?? 0
   if (
     !(monthly > 0) ||
     x.state === '閉鎖' ||
     x.badDebt ||
-    x.losses >= 9 ||
+    branchFacts.losses(x) >= 9 ||
     (x.delinquent ?? 0) >= 3
   )
     return 0
-  const months = (x.earningsTrend ?? 0) > 0 && x.losses < 3 ? 3 : 1
+  const months =
+    (branchFacts.earningsTrend(x) ?? 0) > 0 && branchFacts.losses(x) < 3 ? 3 : 1
   return (monthly * months) / (1 + (x.delinquent ?? 0))
 }
 
@@ -1813,7 +1837,9 @@ function collateral(
   return {
     limit,
     available:
-      cover + Math.min(line, (x.turnoverTrend ?? 0) * 1.5) / (1 + wageMonths),
+      cover +
+      Math.min(line, (branchFacts.turnoverTrend(x) ?? 0) * 1.5) /
+        (1 + wageMonths),
   }
 }
 // Draw before production against dated invoices and active supply agreements.
@@ -2142,8 +2168,8 @@ function financeSites(w: World, active: Faction[], savers: Record<string, Savers
       revenue = 0
     for (const { shop: x } of workplaces(b.businesses)) {
       if (x.state === '閉鎖') continue
-      profit += x.earningsTrend ?? x.profit
-      revenue += x.turnoverTrend ?? x.revenue ?? 0
+      profit += branchFacts.earningsTrend(x) ?? branchFacts.profit(x)
+      revenue += branchFacts.turnoverTrend(x) ?? branchFacts.revenue(x) ?? 0
     }
     const rank =
       (profit + (0.1 * (b.accounts?.exports ?? 0) * 30) / YEAR) /

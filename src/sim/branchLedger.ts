@@ -1,6 +1,6 @@
 import { defineTable } from '../storage/soa'
-import type { Business } from './types'
-import type { Branch, Listing } from './firmBranches'
+import type { Business, World } from './types'
+import type { Branch } from './firmBranches'
 
 export const facts = defineTable({
   profit: Float64Array,
@@ -30,33 +30,42 @@ type Shop = Business & { [binding]?: Row }
 type Row = { ledger: BranchLedger; id: number; group: Group }
 type Group = { ids: Uint32Array; changed: number; active: number }
 
-// Existing consumers, structuredClone and JSON all see the same enumerable
-// properties. Only the column holds a value. Undefined is distinct from zero.
-const views: PropertyDescriptorMap = {}
-for (const [bit, key] of fields.entries()) {
-  const flag = 1 << bit
-  views[key] = {
-    configurable: true,
-    enumerable: true,
-    get(this: Shop) {
-      const { ledger, id } = this[binding]!
-      const a = ledger.table.columns
-      return a.present[id] & flag ? a[key][id] : undefined
-    },
-    set(this: Shop, value: number | undefined) {
-      const { ledger, id, group } = this[binding]!
-      const a = ledger.table.columns
-      if (value === undefined) {
-        if (!(a.present[id] & flag)) return
-        a.present[id] &= ~flag
-      } else {
-        if (a.present[id] & flag && Object.is(a[key][id], value)) return
-        a[key][id] = value
-        a.present[id] |= flag
-      }
-      group.changed = ledger.generation
-    },
+// The row reference never travels with the save. The simulation keeps the
+// same shop identity and property order, with empty slots for migrated data.
+export function branchRow(shop: Shop) {
+  return shop[binding]
+}
+
+function materialize(shop: Shop, target: Business) {
+  const row = shop[binding]
+  if (!row) return target
+  const a = row.ledger.table.columns
+  for (const key of fields)
+    (target as Partial<Business>)[key] =
+      a.present[row.id] & present[key] ? a[key][row.id] : undefined
+  return target
+}
+
+export function exportShop(shop: Shop) {
+  return shop[binding] ? materialize(shop, { ...shop }) : shop
+}
+
+export function exportWorld(world: World) {
+  const bases = { ...world.bases }
+  for (const id in bases) {
+    const base = bases[id]
+    const shops = base.businesses
+    if (!shops) continue
+    let copy: typeof shops | undefined
+    for (const key in shops) {
+      const shop = shops[key]
+      if (!branchRow(shop)) continue
+      copy ??= { ...shops }
+      copy[key] = exportShop(shop)
+    }
+    if (copy) bases[id] = { ...base, businesses: copy }
   }
+  return { ...world, bases }
 }
 
 export class BranchLedger {
@@ -74,13 +83,7 @@ export class BranchLedger {
 
   private release(shop: Shop) {
     const row = shop[binding]!
-    for (const key of fields)
-      Object.defineProperty(shop, key, {
-        value: shop[key],
-        writable: true,
-        enumerable: true,
-        configurable: true,
-      })
+    materialize(shop, shop)
     delete shop[binding]
     this.free.push(row.id)
   }
@@ -100,36 +103,23 @@ export class BranchLedger {
     return id
   }
 
-  // At the day boundary all payments using the original references have
-  // finished. Install all properties together to retain a common object
-  // layout. Redefining existing data properties makes unrelated reads slow.
+  // Move each value once after the last payment. The symbol is neither
+  // enumerable nor copied by object spread. Slots retain JSON key order.
   private bind(branch: Branch, row: Row) {
     const { id } = row
-    const shop = branch.shop
+    const shop: Shop = branch.shop
     this.migrated++
     const a = this.table.columns
     a.present[id] = 0
-    for (const [bit, key] of fields.entries()) {
+    for (const key of fields) {
       const value = shop[key]
       if (value !== undefined) {
         a[key][id] = value
-        a.present[id] |= 1 << bit
+        a.present[id] |= present[key]
+        ;(shop as Partial<Business>)[key] = undefined
       }
     }
-    const handle = { value: row, configurable: true }
-    const name = (branch as Listing).name
-    const books = branch.site?.businesses
-    if (books && books[name] === shop) {
-      const descriptors = Object.getOwnPropertyDescriptors(shop)
-      branch.shop = books[name] = Object.defineProperties(
-        {},
-        Object.assign(descriptors, views, { [binding]: handle }),
-      ) as Business
-    } else {
-      // Standalone records have no owning site to update.
-      Object.defineProperty(shop, binding, handle)
-      Object.defineProperties(shop, views)
-    }
+    Object.defineProperty(shop, binding, { value: row, configurable: true })
   }
 
   record(list: Branch[]) {

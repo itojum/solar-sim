@@ -190,6 +190,8 @@ export class RegionalBooks {
       p = e.packet,
       i = p.groups++
     const group = this.ledger.record(list)
+    // The group is settled in one pass after the prior totals have been used.
+    group.changed = this.ledger.generation
     if (i === p.statements.capacity) {
       e.statements = statements.grow(e.statements, i * 2)
       p.statements = e.statements.page

@@ -1,3 +1,5 @@
+import { branchRow, present } from './branchLedger'
+import * as branchFacts from './branchFacts'
 import { regionalBooks } from './regionalBooks'
 import { engine } from '../wasm/engine'
 import { poolFirms, postFirms, districtBills } from './regionalFirmWasm'
@@ -70,7 +72,7 @@ function combine(
     arrears = 0
   let profit = 0,
     rate = 0,
-    losses = first.losses,
+    losses = branchFacts.losses(first),
     reserves = 0,
     newHire = first.newHire
   let revenue: number | undefined,
@@ -102,13 +104,30 @@ function combine(
     const weight = size > 0 ? part.weight / size : 1 / list.length
     part.weight = weight
     if (cursor < 0) {
-      profit += x.profit
-      losses = Math.min(losses, x.losses)
-      if (x.revenue !== undefined) revenue = (revenue ?? 0) + x.revenue
-      cost += x.cost ?? 0
-      capacity += x.capacity ?? 0
-      earningsTrend += x.earningsTrend ?? x.profit
-      turnoverTrend += x.turnoverTrend ?? x.revenue ?? 0
+      const row = branchRow(x)
+      if (row) {
+        const a = row.ledger.table.columns
+        const j = row.id,
+          flags = a.present[j]
+        profit += a.profit[j]
+        losses = Math.min(losses, a.losses[j])
+        const sales = flags & present.revenue ? a.revenue[j] : 0
+        if (flags & present.revenue) revenue = (revenue ?? 0) + sales
+        cost += flags & present.cost ? a.cost[j] : 0
+        capacity += flags & present.capacity ? a.capacity[j] : 0
+        earningsTrend +=
+          flags & present.earningsTrend ? a.earningsTrend[j] : a.profit[j]
+        turnoverTrend +=
+          flags & present.turnoverTrend ? a.turnoverTrend[j] : sales
+      } else {
+        profit += x.profit
+        losses = Math.min(losses, x.losses)
+        if (x.revenue !== undefined) revenue = (revenue ?? 0) + x.revenue
+        cost += x.cost ?? 0
+        capacity += x.capacity ?? 0
+        earningsTrend += x.earningsTrend ?? x.profit
+        turnoverTrend += x.turnoverTrend ?? x.revenue ?? 0
+      }
     }
     rate += x.rate * weight
     if (x.rate !== 1) full = false
@@ -308,6 +327,7 @@ function postBranches(name: string, pooled: Business, sites: Branch[]) {
   const extra = Math.max(0, due - paid)
   const investors = pooled.outside && Object.keys(pooled.outside)
   for (const { site, shop, weight } of sites) {
+    const row = branchRow(shop)
     if (!local) {
       const payroll = shop.payroll ?? 0
       const unpaid = due ? extra * (payroll / due) : 0
@@ -334,21 +354,53 @@ function postBranches(name: string, pooled: Business, sites: Branch[]) {
       // Sales and cargo remain on the local books that earned them. Allocate
       // the pooled cost in the same proportions, so corporate tax on the sum
       // of branch profits equals the tax deducted from the joint cash balance.
-      if (name === '造船所') shop.revenue = site.yardActivity?.sales ?? 0
-      const share = pooled.revenue
-        ? (shop.revenue ?? 0) / pooled.revenue
-        : weight
-      shop.cost = (pooled.cost ?? 0) * share
-      shop.profit = (shop.revenue ?? 0) - shop.cost
+      const yard = name === '造船所'
+      const sales = yard
+        ? (site.yardActivity?.sales ?? 0)
+        : (branchFacts.revenue(shop) ?? 0)
+      const share = pooled.revenue ? sales / pooled.revenue : weight
+      const cost = (pooled.cost ?? 0) * share
+      if (row) {
+        const a = row.ledger.table.columns,
+          j = row.id
+        if (yard) {
+          a.revenue[j] = sales
+          a.present[j] |= present.revenue
+        }
+        a.cost[j] = cost
+        a.profit[j] = sales - cost
+        a.present[j] |= present.cost | present.profit
+      } else {
+        if (yard) shop.revenue = sales
+        shop.cost = cost
+        shop.profit = sales - cost
+      }
     }
-    shop.capacity = (pooled.capacity ?? 0) * weight
-    shop.losses = pooled.losses
+    const capacity = (pooled.capacity ?? 0) * weight
+    const earnings = (pooled.earningsTrend ?? pooled.profit) * weight
+    const turnover = (pooled.turnoverTrend ?? 0) * weight
+    if (row) {
+      const a = row.ledger.table.columns,
+        j = row.id
+      a.capacity[j] = capacity
+      a.losses[j] = pooled.losses
+      a.earningsTrend[j] = earnings
+      a.turnoverTrend[j] = turnover
+      a.present[j] |=
+        present.capacity |
+        present.losses |
+        present.earningsTrend |
+        present.turnoverTrend
+    } else {
+      shop.capacity = capacity
+      shop.losses = pooled.losses
+      shop.earningsTrend = earnings
+      shop.turnoverTrend = turnover
+    }
     shop.newHire = pooled.newHire
     shop.state = pooled.state
     shop.reason = pooled.reason
     shop.rate = pooled.rate
-    shop.earningsTrend = (pooled.earningsTrend ?? pooled.profit) * weight
-    shop.turnoverTrend = (pooled.turnoverTrend ?? 0) * weight
     shop.raised = pooled.raised ? pooled.raised * weight : undefined
     if (!shop.turnaround) shop.investor = pooled.investor
     const subsidy = (pooled.subsidy ?? 0) * weight

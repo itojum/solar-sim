@@ -1,3 +1,4 @@
+import * as branchFacts from './branchFacts'
 import { engine } from '../wasm/engine'
 import { goodsJobs } from './goodsPayWasm'
 import { invalidateWorkplaces } from './workplaces'
@@ -26,16 +27,25 @@ export function settleCash(
   dividendSite = b,
 ) {
   const due = x.payroll ?? 0
-  x.earningsTrend = (x.earningsTrend ?? x.profit) * 0.85 + x.profit * 0.15
-  x.turnoverTrend =
-    (x.turnoverTrend ?? x.revenue ?? 0) * 0.85 + (x.revenue ?? 0) * 0.15
+  branchFacts.write(
+    x,
+    'earningsTrend',
+    (branchFacts.earningsTrend(x) ?? branchFacts.profit(x)) * 0.85 +
+      branchFacts.profit(x) * 0.15,
+  )
+  branchFacts.write(
+    x,
+    'turnoverTrend',
+    (branchFacts.turnoverTrend(x) ?? branchFacts.revenue(x) ?? 0) * 0.85 +
+      (branchFacts.revenue(x) ?? 0) * 0.15,
+  )
   // Unsold inventory absorbs cash, sales of older lots release it. Grants
   // fund public obligations without being counted as additional sales.
   const cash =
     x.reserves -
     collected +
-    x.profit -
-    corporateTax(x.profit) -
+    branchFacts.profit(x) -
+    corporateTax(branchFacts.profit(x)) -
     (x.stockChange ?? 0) +
     (x.subsidy ?? 0)
   const gap = Math.min(due, Math.max(0, -cash))
@@ -61,8 +71,11 @@ export function settleCash(
     Math.min(
       spare - due - ((x.arrears ?? 0) - repayment),
       Math.max(
-        spare - x.capacity!,
-        Math.min(spare - 0.65 * x.capacity!, 0.25 * Math.max(0, x.profit)),
+        spare - branchFacts.capacity(x)!,
+        Math.min(
+          spare - 0.65 * branchFacts.capacity(x)!,
+          0.25 * Math.max(0, branchFacts.profit(x)),
+        ),
       ),
     ),
   )
@@ -119,8 +132,8 @@ export function settleBusiness(
     x.newHire = undefined
   }
   x.subsidy = 0
-  x.capacity = unit * 36
-  x.profit = profit
+  branchFacts.write(x, 'capacity', unit * 36)
+  branchFacts.write(x, 'profit', profit)
   if (sales) recordSales(x, sales)
   const hearing = () => {
     let slot = (w.seed ^ Math.floor(w.day)) >>> 0
@@ -136,7 +149,13 @@ export function settleBusiness(
   }
   const quote = () => {
     let plan = 0
-    if (b.plant && x.profit > 0 && !x.subsidy && !x.arrears && !x.wageClaim) {
+    if (
+      b.plant &&
+      branchFacts.profit(x) > 0 &&
+      !x.subsidy &&
+      !x.arrears &&
+      !x.wageClaim
+    ) {
       const i = factoryItems(name)[0]
       if (i >= 5) {
         plan = investmentPlan(b, x, i)
@@ -153,10 +172,16 @@ export function settleBusiness(
           Math.min(agreement.price, b.plant.netback?.[i] ?? 0) >
             (b.plant.productionCost?.[i] ?? Infinity)
         )
-          plan = Math.max(plan, Math.min(x.capacity!, x.profit))
+          plan = Math.max(
+            plan,
+            Math.min(branchFacts.capacity(x)!, branchFacts.profit(x)),
+          )
         const price = b.plant.price[26]
         if (price > 0 && price <= robotWorth(x))
-          plan += Math.min(robotOrder(b, name, x) * price, 0.1 * x.capacity!)
+          plan += Math.min(
+            robotOrder(b, name, x) * price,
+            0.1 * branchFacts.capacity(x)!,
+          )
       }
     }
     return plan
@@ -166,15 +191,15 @@ export function settleBusiness(
     const plan = quote()
     if (sales) settleGoods(b, name, x, sales.collected, plan)
     else settleCash(b, x, 0, plan)
-    x.losses = profit < 0 ? x.losses + 1 : 0
+    branchFacts.write(x, 'losses', profit < 0 ? branchFacts.losses(x) + 1 : 0)
     if (protectedOrder) {
       x.rate = Math.min(1, x.rate + 0.35)
       x.reason = '受注・物流復旧を優先'
     } else if (prior === '休止') {
-      if (opportunity && (x.losses < 24 || x.reserves > 0)) {
+      if (opportunity && (branchFacts.losses(x) < 24 || x.reserves > 0)) {
         x.rate = 0.35
         x.reason = '需要回復で試験操業'
-      } else if (x.reserves <= 0 && x.losses >= 24) {
+      } else if (x.reserves <= 0 && branchFacts.losses(x) >= 24) {
         // An insolvency hearing is a real decision between closings. A
         // restructuring, new contract or rescue can still prevent closure.
         if (pending) {
@@ -191,9 +216,9 @@ export function settleBusiness(
       // Shorter shifts would only spread the same wages over fewer goods.
       x.rate = Math.min(1, x.rate + 0.15)
       x.reason = '受注があり操業を維持'
-    } else if (x.losses >= 3) {
+    } else if (branchFacts.losses(x) >= 3) {
       x.rate = Math.max(0.2, x.rate - 0.15)
-      if (x.losses >= 9 && x.reserves <= unit * 6) x.rate = 0
+      if (branchFacts.losses(x) >= 9 && x.reserves <= unit * 6) x.rate = 0
       x.reason = x.rate ? '継続赤字で減産' : '運転資金不足で休止'
     } else x.reason = '内部留保で操業継続'
     x.state = x.rate === 0 ? '休止' : x.rate < 1 ? '減産' : '稼働'
@@ -295,7 +320,7 @@ export function reviewClosures(w: World) {
       x.state !== '休止' ||
       deferred(w, x) ||
       x.reserves > 0 ||
-      x.losses < 24
+      branchFacts.losses(x) < 24
     )
       continue
     if (name === '造船所') {

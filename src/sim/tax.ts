@@ -1,3 +1,4 @@
+import * as branchFacts from './branchFacts'
 import { operatingSites } from './workplaces'
 import type { World } from './types'
 import { YEAR } from './core'
@@ -18,7 +19,7 @@ export function taxByOwner(w: World) {
     let amount = 0
     for (const { shop: facility, plot: p } of operatingSites(b)) {
       if (facility.state === '閉鎖') continue
-      let tax = corporateTax(facility.profit)
+      let tax = corporateTax(branchFacts.profit(facility))
       if (p && p.lots.length > 1 && (p.item === -1 || p.item >= 0)) {
         let total = 0
         for (const lot of p.lots) {

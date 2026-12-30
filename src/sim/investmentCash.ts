@@ -1,3 +1,4 @@
+import * as branchFacts from './branchFacts'
 import type { Base, Business } from './types'
 import { material } from './materialId'
 
@@ -8,7 +9,8 @@ export function investable(
 ) {
   if (x.arrears || x.wageClaim || x.subsidy || x.state === '閉鎖') return 0
   // Recurring equipment orders already have per-period spending limits.
-  const buffer = purpose === 'expansion' ? 0.45 * (x.capacity ?? 0) : 0
+  const buffer =
+    purpose === 'expansion' ? 0.45 * (branchFacts.capacity(x) ?? 0) : 0
   return Math.max(
     0,
     x.reserves -
@@ -22,7 +24,7 @@ export function investable(
 export function extensionCost(b: Base, x: Business, units: number) {
   return (
     units * b.plant!.price[material] +
-    (x.capacity ?? 0) * (0.1 + 0.15 * (x.expansion ?? 0))
+    (branchFacts.capacity(x) ?? 0) * (0.1 + 0.15 * (x.expansion ?? 0))
   )
 }
 
@@ -33,7 +35,7 @@ export function investmentPlan(b: Base, x: Business, i: number) {
   if (
     !p ||
     i < 5 ||
-    !(x.profit > 0) ||
+    !(branchFacts.profit(x) > 0) ||
     x.arrears ||
     x.wageClaim ||
     x.subsidy ||

@@ -1,3 +1,4 @@
+import * as branchFacts from './branchFacts'
 import { academyFields } from './shapes'
 import { workplaces } from './workplaces'
 import { boardPension, landPension } from './pension'
@@ -308,12 +309,16 @@ export function settleAcademy(b: Base, automationStudies = 1) {
   a.power = a.researchers * a.uptime * ((lab.hours ?? 40) / 40)
   for (const x of [lab, school]) {
     x.newHire = undefined
-    x.revenue = x.cost =
+    const totalCost =
       (x.payroll ?? 0) +
       (staff
         ? ((a.spent - wages) * (x === lab ? a.researchers : a.faculty)) / staff
         : 0)
-    x.profit = x.losses = x.reserves = 0
+    branchFacts.write(x, 'cost', totalCost)
+    branchFacts.write(x, 'revenue', totalCost)
+    x.reserves = 0
+    branchFacts.write(x, 'losses', 0)
+    branchFacts.write(x, 'profit', 0)
     x.rate = x.jobs ? Math.min(1, x.workers! / x.jobs) * a.uptime : 0
     x.state = !x.rate ? '休止' : x.rate < 0.99 ? '減産' : '稼働'
     x.reason = !x.jobs

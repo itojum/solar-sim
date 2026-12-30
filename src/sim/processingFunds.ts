@@ -1,3 +1,4 @@
+import * as branchFacts from './branchFacts'
 import { resources } from './core'
 import { projectShare } from './equity'
 import { facilityName, factoryFor, firstFactory } from './factories'
@@ -33,13 +34,13 @@ export function processingFunds(sites: Base[]) {
       x.advanced ?? 0,
       x.raised ?? 0,
       x.reinvested ?? 0,
-      x.capacity ?? 0,
+      branchFacts.capacity(x) ?? 0,
       x.payroll ?? 0,
-      x.revenue ?? 0,
+      branchFacts.revenue(x) ?? 0,
       x.customerFunds ?? 0,
       x.merchantDue ?? 0,
       x.float ?? 0,
-      x.profit,
+      branchFacts.profit(x),
       x.rate,
       +(x.state === '稼働'),
       +(x.state === '閉鎖'),

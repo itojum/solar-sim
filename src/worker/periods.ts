@@ -1,3 +1,4 @@
+import * as branchFacts from '../sim/branchFacts'
 import { productivityClosing } from '../sim/industryProductivity'
 import { housingOutput } from '../sim/housing'
 import { inputs } from '../sim/clientServices'
@@ -216,7 +217,14 @@ export function captureClosing(w: World) {
     }
     for (const name in b.businesses) {
       const x = b.businesses[name]
-      if (x.state !== '閉鎖') rows[id + ':' + name] = pick(x, workshop)
+      if (x.state !== '閉鎖')
+        rows[id + ':' + name] = workshop.map((k) =>
+          Number(
+            (k === 'profit' || k === 'revenue' || k === 'cost'
+              ? branchFacts[k](x)
+              : x[k]) ?? 0,
+          ),
+        )
     }
     if (!p) continue
     for (const k of output) if (p[k]) rows[id + k] = p[k].slice()

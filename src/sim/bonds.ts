@@ -1,3 +1,4 @@
+import * as branchFacts from './branchFacts'
 import { engine } from '../wasm/engine'
 import { workplaces } from './workplaces'
 import { clamp, record, YEAR } from './core'
@@ -327,7 +328,7 @@ export function openAuction(
       if (
         x.state === '閉鎖' ||
         x.state === '休止' ||
-        x.profit <= 0 ||
+        branchFacts.profit(x) <= 0 ||
         x.arrears
       )
         continue
@@ -606,7 +607,7 @@ export function fiscalIssue(w: World, f: Faction, homes: Base[]) {
       if (
         x.state === '閉鎖' ||
         x.state === '休止' ||
-        x.profit <= 0 ||
+        branchFacts.profit(x) <= 0 ||
         x.arrears
       )
         continue

@@ -1,3 +1,4 @@
+import * as branchFacts from './branchFacts'
 import { engine } from '../wasm/engine'
 import { orbitFunding, fundColonies, type ColonyOffer } from './orbitalFunding'
 import { orbitWage as wages } from './orbitalIndustry'
@@ -420,8 +421,8 @@ function operate(w: World, d: OrbitalDepot, plan?: RunPlan) {
   let serviceFee = 0
   if (buyer && fee > 0) {
     serviceFee = payOrbitService(w, d, fee, buyer)
-    buyer.profit -= fee
-    buyer.cost = (buyer.cost ?? 0) + fee
+    branchFacts.write(buyer, 'profit', branchFacts.profit(buyer) - fee)
+    branchFacts.write(buyer, 'cost', (branchFacts.cost(buyer) ?? 0) + fee)
     a.sales += fee
   }
 

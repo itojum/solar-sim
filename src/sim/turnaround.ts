@@ -1,3 +1,4 @@
+import * as branchFacts from './branchFacts'
 import { farmTrial } from './farmTrial'
 import { clearGoodsClaims, separateWorkout } from './servicePlots'
 import { financeRecovery } from './recovery'
@@ -37,7 +38,10 @@ function outlook(b: Base, name: string, x: Business) {
   const p = b.plant
   const items = factoryItems(name)
   if (!items.length || !p)
-    return Math.min(x.profit, x.earningsTrend ?? x.profit)
+    return Math.min(
+      branchFacts.profit(x),
+      branchFacts.earningsTrend(x) ?? branchFacts.profit(x),
+    )
   let margin = 0
   for (const i of items) {
     const cost = basicItems(name).length
@@ -103,7 +107,7 @@ export function reviewBusiness(w: World, b: Base, name: string, x: Business) {
   } else {
     if (separateWorkout(b, name, x)) return
     clearGoodsClaims(b, name, x)
-    if (!x.arrears && x.losses < 24) return
+    if (!x.arrears && branchFacts.losses(x) < 24) return
   }
   const merchantEntry = entry && name === '商社'
   const wage = x.wage || b.labor?.reference || 0
@@ -121,8 +125,8 @@ export function reviewBusiness(w: World, b: Base, name: string, x: Business) {
       : outlook(b, name, x))
   const buffer = Math.max(
     x.payroll ?? 0,
-    (x.capacity ?? 0) / 12,
-    (x.cost ?? 0) / 3,
+    (branchFacts.capacity(x) ?? 0) / 12,
+    (branchFacts.cost(x) ?? 0) / 3,
     name === '商社'
       ? (b.office?.posts ?? 0) * (x.wage || b.labor?.reference || 0)
       : 0,
@@ -166,7 +170,7 @@ export function reviewBusiness(w: World, b: Base, name: string, x: Business) {
     x.turnaround = { kind, day: w.day, amount, expected, funding }
     if (funding?.loan !== amount) x.investor = sponsor
     x.newHire = false
-    x.losses = 0
+    branchFacts.write(x, 'losses', 0)
     x.closedDay = undefined
     x.rate = Math.max(x.rate, 0.35)
     x.state = x.rate < 1 ? '減産' : '稼働'
@@ -189,7 +193,7 @@ export function reviewBusiness(w: World, b: Base, name: string, x: Business) {
       !x.arrears
     )
       return
-    if (entry || (x.losses < 9 && (x.delinquent ?? 0) < 24)) return
+    if (entry || (branchFacts.losses(x) < 9 && (x.delinquent ?? 0) < 24)) return
     if (yard && (b.shipOrders?.length || (b.buildUntil ?? 0) > w.day)) return
     if (x.customerFunds || x.merchantDue || x.advanced) return
     // A closing that paid down back wages from receipts can bridge one
@@ -218,13 +222,10 @@ export function reviewBusiness(w: World, b: Base, name: string, x: Business) {
     if (slot >= 0) b.factories!.splice(slot, 1)
     if (yard && b.facilities[5]) b.facilities[5].level = 0
     forfeit(b, factoryItems(name))
-    x.inventory = x.rate = x.payroll = x.profit = 0
-    x.earningsTrend =
-      x.turnoverTrend =
-      x.raised =
-      x.outside =
-      x.investor =
-        undefined
+    x.inventory = x.rate = x.payroll = branchFacts.write(x, 'profit', 0)
+    x.raised = x.outside = x.investor = undefined
+    branchFacts.write(x, 'turnoverTrend', undefined)
+    branchFacts.write(x, 'earningsTrend', undefined)
     x.turnaround = { kind: '破産清算', day: w.day, amount: 0, expected }
   }
   if (basic !== undefined) b.operationBatch = undefined

@@ -1,3 +1,4 @@
+import { exportShop, exportWorld } from '../sim/branchLedger'
 import { startMonthly, Monthly } from './monthly'
 import { displayPlant } from '../wasm/state'
 import { restoreIdentities } from '../sim/companyNames'
@@ -52,7 +53,7 @@ function send(r: Response) {
 }
 function snapshot(): Save {
   return {
-    world: w,
+    world: monthly ? exportWorld(w) : w,
     fraction: credit % 1,
     version: 3,
     preserveAccounts: true,
@@ -177,7 +178,7 @@ function frame(candidate?: World, fraction = credit) {
           // The live inspector only needs the dock for the next investment.
           // Full ledgers travel with analytics and saves, never every frame.
           businesses: b.businesses?.造船所
-            ? { 造船所: b.businesses.造船所 }
+            ? { 造船所: exportShop(b.businesses.造船所) }
             : undefined,
           yardActivity: undefined,
           parked: undefined,
@@ -396,18 +397,19 @@ onmessage = (e: MessageEvent<Request>) => {
         () => send({ type: 'saved', slot: m.slot, success: false }),
       )
       break
-    case 'analysis':
+    case 'analysis': {
+      const save = snapshot()
       send({
         type: 'analysis',
         ...analysisPacket(
           {
-            ...snapshot(),
+            ...save,
             regionDetail: m.regionDetail,
             world: {
               ...w,
               // Forecast inputs stay in the worker; views only need the decisions.
               bases: Object.fromEntries(
-                Object.entries(w.bases).map(([id, b]) => [
+                Object.entries(save.world.bases).map(([id, b]) => [
                   id,
                   {
                     ...b,
@@ -439,6 +441,7 @@ onmessage = (e: MessageEvent<Request>) => {
         ),
       })
       break
+    }
     case 'grid':
       send({ type: 'grid', grid: grid(m.from, m.to, m.day ?? w.day) })
       break

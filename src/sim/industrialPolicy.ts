@@ -1,3 +1,4 @@
+import * as branchFacts from './branchFacts'
 import { regionalBooks } from './regionalBooks'
 import { factoryBuild } from './factoryBuild'
 import { engine } from '../wasm/engine'
@@ -501,7 +502,7 @@ export function reviewFactories(
       pending,
       wanted,
     )
-    business.cost = sales.revenue - profit
+    branchFacts.write(business, 'cost', sales.revenue - profit)
     const finish = () => {
       if (branches) {
         for (const { site, shop } of branches)
@@ -547,7 +548,12 @@ function reinvestSite(w: World, b: Base, f: Faction) {
   if (!names.length || b.blockade || b.damage > 0.25) return
   const idle = names.find((name) => {
     const x = b.businesses![name]
-    return x.state === '休止' && x.losses >= 12 && !x.arrears && x.reserves > 0
+    return (
+      x.state === '休止' &&
+      branchFacts.losses(x) >= 12 &&
+      !x.arrears &&
+      x.reserves > 0
+    )
   })
   if (idle) convertPlant(w, b, f, idle)
 }
