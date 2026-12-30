@@ -1,4 +1,5 @@
 import { engine } from '../wasm/engine'
+import { acceptOrders, portHandling, type PortPlans } from './monthlyPorts'
 import { resources } from './core'
 import { cargoMonths } from './exports'
 import {
@@ -27,6 +28,7 @@ export class OrderBook {
   private prepared = -1
   // Shared by this book's rows only. Do not retain the port list here.
   private readonly opening = { active: false }
+  openingPlans?: PortPlans
 
   // Reuse only storage. Reset on each invocation, including same-day tests
   // and opening calibrations that can change prices without advancing time.
@@ -40,13 +42,23 @@ export class OrderBook {
 
   // Scheduled departures have finished changing stocks. The resale,
   // export-candidate and ground-order surveys make no physical transfers.
-  startOpening(ports: Port[]) {
-    for (const b of ports) this.at(b).resetPrices()
+  startOpening(ports: Port[], plans?: PortPlans) {
+    for (const b of ports) {
+      const row = this.at(b)
+      row.resetPrices()
+      const plan = plans?.get(b)?.data
+      if (plan) {
+        acceptOrders(b, row, plan)
+        row.handling = portHandling(b, plan)
+      }
+    }
     this.opening.active = true
+    this.openingPlans = plans
   }
 
   finishOpening() {
     this.opening.active = false
+    this.openingPlans = undefined
   }
 
   // Standalone ground clearings do not pass through commerce.prepare.
@@ -151,6 +163,7 @@ const held = 0,
   columns = 7
 export class PortOrders {
   readonly port: Port
+  handling?: ReturnType<typeof portHandling>
   // Index in the synchronous sales journal. It is never a saved port ID.
   posting = -1
   readonly funding: ImportCheck = { line: {} }
@@ -169,6 +182,7 @@ export class PortOrders {
 
   resetPrices() {
     this.valid.fill(0)
+    this.handling = undefined
   }
 
   begin(generation: number) {

@@ -69,8 +69,10 @@ pub fn run(data: []f64, region: *const economy.Region, entries: []const economy.
     if (n > extra.len / accounts.firm_words) return false;
     const firms: []accounts.Firm = @ptrCast(extra[0 .. n * accounts.firm_words]);
     for (rows, firms, 0..) |*row, *f, k| {
-        f.status = 0;
-        if (row.item == -1) continue;
+        if (row.item == -1) {
+            f.status = 0;
+            continue;
+        }
         if (row.item != f.item) return false;
         // Recipe counts are no longer needed. Keep an absolute link for
         // the subsequent district close without scanning every branch.

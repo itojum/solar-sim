@@ -1,5 +1,8 @@
 import { material } from './materialId'
 import type { ResidentPlan } from './monthlyResidents'
+import { publishPorts, portIndex, PortPlans } from './monthlyPorts'
+import type { PopulationPlan } from './monthlyPopulation'
+import { prepareFinance } from './monthlyFinance'
 import type { ConstructionQuotes } from './monthlyConstruction'
 import { facilityBuild } from './facilityBuild'
 import { closeTraining, maintainSites, siteReserve } from './siteMonth'
@@ -716,11 +719,12 @@ type Opening = { prices?: () => Base[] }
 // Factory charges are used during review, never by deferred settlements.
 const factoryCharges = new Float64Array(40)
 export function productionMonth(w: World, cycle = 1, rehearsal = false, opening?: Opening) {
-  withLoanIndex(() => produce(w, cycle, rehearsal, opening), w)
+  const reports = withLoanIndex(() => produce(w, cycle, rehearsal, opening), w)
   if (w.day === START_DAY + 30 && !rehearsal)
     for (const b of Object.values(w.bases))
       for (const name in b.businesses)
         b.businesses[name].openingSales = undefined
+  return reports
 }
 function produce(w: World, cycle: number, rehearsal: boolean, opening?: Opening) {
   if (!opening) fundAcademies(w)
@@ -734,6 +738,8 @@ function produce(w: World, cycle: number, rehearsal: boolean, opening?: Opening)
   const employers: Base[] = []
   const joint = new Map<Base, District>()
   const residents = engine?.production.combined ? new Map<Base, ResidentPlan>() : undefined
+  const ports = engine?.production.combined ? new PortPlans(engine.production) : undefined
+  const population = residents && new Map<Base, PopulationPlan>()
   let largestDistrict = 0, pooled = 0
   for (const sites of areas) {
     const b = sites[0]
@@ -837,11 +843,13 @@ function produce(w: World, cycle: number, rehearsal: boolean, opening?: Opening)
   const monthly = engine?.production
   engine?.resident?.align(areas)
   const environment = monthly?.combined && areas.length ? prepareEnvironment(w) : undefined
+  const finance = environment && prepareFinance(w)
   const scratchWords = monthly?.combined
-    ? monthlyWords(areas.length, all.length, pooled, active) + (environment?.words ?? 0)
+    ? monthlyWords(areas.length, all.length, pooled, active) + (environment?.words ?? 0) + (finance?.words ?? 0)
     : Math.max(distributionReserve(largestDistrict), engine?.world ? siteReserve(active) : 0)
   monthly?.begin(areas.length, all.length, scratchWords)
   const globalWords = environment?.bind(monthly!).length ?? 0
+  const fiscalWords = finance?.bind(monthly!).length ?? 0
   for (const sites of areas) {
     const d = districts
       ? districts.get(sites)
@@ -898,10 +906,12 @@ function produce(w: World, cycle: number, rehearsal: boolean, opening?: Opening)
         const sizes = prepared.block.clearing!.sections
         sizes[12] = environment.link(sites, prepared.monthly).length
         sizes[13] = batches.length === 0 ? globalWords : 0
+        sizes[18] = batches.length === 0 ? fiscalWords : 0
       }
       batches.push(prepared)
     } else finishArea(sites, market, owner, d)
   }
+  finance?.seal()
   monthly?.run()
   const operating = engine?.world
   let first = 0
@@ -967,6 +977,9 @@ function produce(w: World, cycle: number, rehearsal: boolean, opening?: Opening)
     if (d) distributeProduction(d)
     let changed: Set<Base> | undefined
     const operating = tasks?.operating
+    if (operating?.ports) publishPorts(ports!, sites, operating.ports)
+    if (operating?.population)
+      for (const site of sites) population!.set(site, operating.population)
     if (operating?.residents)
       for (const site of sites) residents!.set(site, operating.residents)
     const settleMaterials = operating ? applyUpkeep(operating.upkeep, sites, d) : d && reserveMaterials(d, owner)
@@ -1064,7 +1077,7 @@ function produce(w: World, cycle: number, rehearsal: boolean, opening?: Opening)
           const book = books[index]
           if (book) settleClients(active[index], book, true)
         }
-      })
+      }, population)
     }
     if (w.orbitalDepots) closeOrbitOrders(w)
     const fields = researchLandscape(w.seed, sectors, rehearsal)
@@ -1079,7 +1092,10 @@ function produce(w: World, cycle: number, rehearsal: boolean, opening?: Opening)
     }
   }
   closeExternal(w)
-  if (engine?.world) return closeResidents(engine.world, w, active, joint)
+  if (engine?.world) {
+    closeResidents(engine.world, w, active, joint)
+    return
+  }
   for (const b of active) {
     const owner = w.factions[b.ownerId]
     const p = b.plant!
@@ -1089,9 +1105,10 @@ function produce(w: World, cycle: number, rehearsal: boolean, opening?: Opening)
     else if (district.sites[0] === b)
       settleRegionalHouseholds(district.market, district.sites, plan)
     settleHousing(b, owner, quarterly, plan)
-    refresh(b, owner, undefined, true)
+    refresh(b, owner, undefined, true, population?.get(b))
     b.welfare = p.welfare
   }
+  if (ports) return { ports, finance, population }
 }
 // Provider-side units keep remote communications at the producing base.
 function benchmarkServices(w: World) {
@@ -1156,7 +1173,7 @@ function addOutput(aggregate: Accounts, a: Accounts) {
   aggregate.gdp += a.gdp
 }
 
-export function closeAccounts(w: World, bilateral?: BilateralEntry) {
+export function closeAccounts(w: World, bilateral?: BilateralEntry, ports?: PortPlans) {
   const servicePrices = (w.serviceBasePrices ??= w.basePrices
     ? standardServicePrices.slice()
     : benchmarkServices(w))
@@ -1238,11 +1255,12 @@ export function closeAccounts(w: World, bilateral?: BilateralEntry) {
     closeOccupations(b)
     if ((w.day - START_DAY) % 360 === 0) schoolYear(b)
     if (live) continue
-    const index = consumerIndex(b)
+    const plan = ports?.get(b)?.data
+    const index = (plan && portIndex(b, plan)) ?? consumerIndex(b)
     indices.set(b, index)
     // Chain volumes, value added and inventory changes share the same
     // catalogue pass. Trade margins still post after all domestic entries.
-    postDomestic(w, b, prices, chain, index, period?.rows[b.ownerId])
+    postDomestic(w, b, prices, chain, index, period?.rows[b.ownerId], plan)
     const office = b.businessOffice,
       infra = b.infrastructure
     if (office) {

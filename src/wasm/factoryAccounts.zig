@@ -6,6 +6,59 @@ const policy = @import("industrialPolicy.zig");
 const business = @import("business.zig");
 const pay = @import("goodsPay.zig");
 
+// Only branches with departures or arrivals need a cargo row. The first
+// six fields are immutable until posting validates the real dispatch port.
+const Manifest = extern struct {
+    branch: f64,
+    loaded: f64,
+    landed: f64,
+    paid: f64,
+    aboard: f64,
+    transit: f64,
+    remaining: f64,
+    carried: f64,
+    owned: f64,
+    value: f64,
+    receipts: f64,
+
+    fn settle(m: *Manifest, x: *Branch, own: f64, average: f64) f64 {
+        const sent = @min(own, m.loaded);
+        m.carried = m.aboard + m.loaded;
+        m.owned = m.transit + sent;
+        m.value = x.transit + sent * average;
+        m.remaining = m.paid;
+        m.receipts = x.collected;
+        if (m.landed != 0) {
+            const known = @min(m.landed, m.carried);
+            const part = if (m.carried > 0) known / m.carried else 0;
+            const units = m.owned * part;
+            const share = if (known > 0) @min(1, units / known) else 0;
+            const cost = m.value * part;
+            const sold = m.paid * (known / m.landed) * share;
+            if (known < m.landed) {
+                const old = m.paid * (1 - known / m.landed);
+                x.remaining += old;
+                m.remaining -= old;
+            }
+            if (part >= 1 - 1e-12) {
+                m.carried = 0;
+                m.owned = 0;
+                m.value = 0;
+            } else {
+                m.carried -= known;
+                m.owned -= units;
+                m.value -= cost;
+            }
+            m.remaining = @max(0, m.remaining - sold);
+            m.receipts += sold * x.price;
+            x.revenue += sold * x.price;
+            x.sold_cost += cost;
+        }
+        return sent;
+    }
+};
+const manifest_words = @sizeOf(Manifest) / 8;
+
 // One ordinary workshop per branch. Split ownership has separate manifests
 // and wage claims and stays with the operator ledger at the host.
 pub const Branch = extern struct {
@@ -43,7 +96,7 @@ pub const Branch = extern struct {
     domestic: f64,
     peak: f64,
 
-    fn close(x: *Branch, catalogue: f64) void {
+    fn close(x: *Branch, catalogue: f64, manifest: ?*Manifest) void {
         const min_normal = std.math.floatMin(f64);
         const made = if (x.made >= min_normal) x.made else 0;
         x.peak = if (made > 0) @max(made, x.recent * 0.9) else x.recent;
@@ -62,24 +115,26 @@ pub const Branch = extern struct {
         x.sold_cost = x.purchases;
         x.remaining = x.shipped;
         var written: f64 = 0;
-        if (units < min_normal or (value > 2 and (units <= 1 or !std.math.isFinite(value)) and units <= value / std.math.floatMax(f64))) {
+        const empty = units < min_normal or (value > 2 and (units <= 1 or !std.math.isFinite(value)) and units <= value / std.math.floatMax(f64));
+        const local = @max(0, x.used - x.spoiled - x.unpaid);
+        const average = if (empty) 0 else value / units;
+        const sent = if (manifest) |m| m.settle(x, if (empty) 0 else units - @min(units, local + x.shipped), average) else 0;
+        if (empty) {
             x.held = 0;
             x.value = 0;
             x.domestic = -1;
             written = x.opening + produced;
         } else {
-            const local = @max(0, x.used - x.spoiled - x.unpaid);
-            const average = value / units;
-            const sold = @min(units, local + x.shipped);
-            x.held = @max(0, @min(x.stock, units - sold - x.unpaid));
+            const sold = @min(units - sent, local + x.remaining);
+            x.held = @max(0, @min(x.stock, units - sent - sold - x.unpaid));
             x.value = x.held * average;
-            written = loss + @max(0, units - sold - x.held) * average;
+            written = loss + @max(0, units - sent - sold - x.held) * average;
             x.revenue += sold * x.price;
-            x.domestic = @max(0, sold - x.shipped) * x.price;
+            x.domestic = @max(0, sold - x.remaining) * x.price;
             x.sold_cost += sold * average;
-            x.remaining = @max(0, x.shipped - sold);
+            x.remaining = @max(0, x.remaining - sold);
         }
-        x.inventory = x.value + x.transit;
+        x.inventory = x.value + (if (manifest) |m| m.value else x.transit);
         x.stock_change = x.inventory - (x.purchases + (x.opening + x.transit));
         x.cost = x.sold_cost + written + (if (active) 0 else wages);
     }
@@ -89,8 +144,8 @@ pub const Firm = extern struct {
     item: f64,
     first: f64,
     count: f64,
-    status: f64, // 0 local, 1 sales only, 2 through payroll
-    closed: f64,
+    status: f64, // input: manifest count. Output: 0 local, 1 sales only, 2 through payroll
+    wage_adjustment: f64,
     hired: f64,
     office: f64,
     scale: f64,
@@ -124,8 +179,11 @@ pub const Firm = extern struct {
     wanted: f64,
     opportunity: f64,
     cash: business.Cash,
+    robot_order: f64,
+    hours: f64,
+    wage: f64,
 
-    fn close(f: *Firm, r: *const policy.Review, margin_cost: f64, material: f64) void {
+    fn close(f: *Firm, r: *const policy.Review, margin_cost: f64, material: f64, robot_price: f64) void {
         const unit = @max(1e-6, r.fixed);
         f.overhead = r.overhead;
         const booked = f.operating + f.overhead;
@@ -148,8 +206,13 @@ pub const Firm = extern struct {
             const cost = f.scale * 0.019 * material + f.capacity * (0.1 + 0.15 * (r.lines - 1));
             if (120 * @min(r.target - r.stock, 0.05 * r.made / r.lines) * margin >= cost) f.cash.plan = cost;
         }
+        if (f.profit > 0 and f.arrears == 0 and f.robot_order > 0 and robot_price > 0) {
+            const earned = if (f.cash.workers != 0) (f.profit + f.cash.payroll) / f.cash.workers else 0;
+            const worth = (200 / f.hours) * @max(f.wage, earned) * 48;
+            if (robot_price <= worth) f.cash.plan += @min(f.robot_order * robot_price, 0.1 * f.capacity);
+        }
         var payroll = std.mem.zeroes(business.Payroll);
-        business.settleCash(&f.cash, &payroll, f.profit, f.revenue, f.capacity);
+        f.wage_adjustment = business.settleCashDelta(&f.cash, &payroll, f.profit, f.revenue, f.capacity);
         f.critical = r.critical;
         f.wanted = r.wanted;
         f.opportunity = r.opportunity;
@@ -170,11 +233,15 @@ pub fn branches(data: []const f64, firm: *const Firm) ?[]const Branch {
     return @ptrCast(data[start..][0 .. n * branch_words]);
 }
 pub fn close(data: []f64, r: *const policy.Review, i: usize, f: *Firm, region: *const economy.Region, next: *const [40]f64, renewal: []const f64, sites: []const f64, bills: []const f64) bool {
+    const shipments = f.status;
     f.status = 0;
     const start = index(f.first, data.len + 1) orelse return false;
     const n = index(f.count, (data.len - start) / branch_words + 1) orelse return false;
     if (n == 0) return true;
     const list: []Branch = @ptrCast(data[start..][0 .. n * branch_words]);
+    const tail = data[start + n * branch_words ..];
+    const count = index(shipments, tail.len / manifest_words + 1) orelse return false;
+    var cargo: []Manifest = @ptrCast(tail[0 .. count * manifest_words]);
     f.opening_cash = 0;
     f.operating = 0;
     f.collected = 0;
@@ -183,7 +250,9 @@ pub fn close(data: []f64, r: *const policy.Review, i: usize, f: *Firm, region: *
     f.sold_cost = 0;
     f.stock_change = 0;
     f.transit = 0;
-    for (list) |*x| {
+    for (list, 0..) |*x, j| {
+        const manifest: ?*Manifest = if (cargo.len > 0 and cargo[0].branch == @as(f64, @floatFromInt(j))) &cargo[0] else null;
+        if (manifest != null) cargo = cargo[1..];
         if (x.site >= 0) {
             const local = inventory.siteRow(sites, index(x.site, sites.len) orelse return false) orelse return false;
             x.made = local.output[i];
@@ -201,7 +270,7 @@ pub fn close(data: []f64, r: *const policy.Review, i: usize, f: *Firm, region: *
         if (x.balance != -1) x.reserves = renewal[index(x.balance, renewal.len) orelse return false];
         x.production_cost = if (region.costs.enabled[i] != 0) region.costs.total[i] else region.previous_cost[i];
         x.price = region.price[i];
-        x.close(r.price);
+        x.close(r.price, manifest);
         f.opening_cash += x.reserves;
         f.operating += x.cost;
         f.collected += x.collected;
@@ -209,18 +278,18 @@ pub fn close(data: []f64, r: *const policy.Review, i: usize, f: *Firm, region: *
         f.inventory += x.inventory;
         f.sold_cost += x.sold_cost;
         f.stock_change += x.stock_change;
-        f.transit += x.transit;
+        f.transit += if (manifest) |m| m.value else x.transit;
     }
+    if (cargo.len != 0) return false;
     if (!std.math.isFinite(f.operating) or !std.math.isFinite(f.inventory)) return true;
     f.status = 1;
-    if (f.closed != 0) return true;
     f.invoice = invoices.factoryBill(bills, i) orelse return true;
-    f.close(r, list[0].production_cost, next[33]);
+    f.close(r, list[0].production_cost, next[33], next[26]);
     return true;
 }
 
 test "settling manufactured stock charges spoilage, unpaid use and idle payroll only once" {
-    try std.testing.expectEqual(59 * 8, @sizeOf(Firm));
+    try std.testing.expectEqual(62 * 8, @sizeOf(Firm));
     try std.testing.expectEqual(33 * 8, @sizeOf(Branch));
     var x = std.mem.zeroes(Branch);
     x.digging = 1;
@@ -241,7 +310,7 @@ test "settling manufactured stock charges spoilage, unpaid use and idle payroll 
     x.unpaid = 1;
     x.spoiled = 2;
     x.stock = 6;
-    x.close(2);
+    x.close(2, null);
     try std.testing.expectEqual(23, x.revenue);
     try std.testing.expectEqual(12, x.domestic);
     try std.testing.expectEqual(12, x.sold_cost);
@@ -252,7 +321,7 @@ test "settling manufactured stock charges spoilage, unpaid use and idle payroll 
     try std.testing.expectEqual(5, x.peak);
     x = std.mem.zeroes(Branch);
     x.payroll = 5;
-    x.close(2);
+    x.close(2, null);
     try std.testing.expectEqual(5, x.cost);
     try std.testing.expectEqual(0, x.inventory);
     try std.testing.expectEqual(-1, x.domestic);
@@ -272,13 +341,46 @@ test "actual renewal balance limits the dividend before a profitable restart" {
     review.fixed = 1;
     review.overhead = 1;
     review.opportunity = 1;
-    f.close(&review, 2, 3);
+    f.hours = 40;
+    f.wage = 1;
+    f.robot_order = 0.5;
+    f.close(&review, 2, 3, 4);
+    try std.testing.expectEqual(2, f.cash.plan);
     try std.testing.expectEqual(5, f.profit);
     try std.testing.expectEqual(1, f.order);
     try std.testing.expectEqual(3, f.local);
-    try std.testing.expectEqual(8, f.cash.dividend);
-    try std.testing.expectEqual(36, f.cash.reserves);
+    try std.testing.expectEqual(6, f.cash.dividend);
+    try std.testing.expectEqual(38, f.cash.reserves);
     try std.testing.expectEqual(2, f.cash.disbursed);
     try std.testing.expectEqual(0.35, f.rate);
     try std.testing.expectEqual(9, f.reason);
+}
+
+test "departures consume the maker's available stock and partial arrivals release only their cost" {
+    try std.testing.expectEqual(11, manifest_words);
+    var x = std.mem.zeroes(Branch);
+    x.prior = 8;
+    x.opening = 16;
+    x.shipped = 1;
+    x.transit = 6;
+    x.price = 4;
+    x.used = 2;
+    x.stock = 5;
+    x.collected = 7;
+    var m = std.mem.zeroes(Manifest);
+    m.loaded = 3;
+    m.landed = 4;
+    m.paid = 4;
+    m.aboard = 5;
+    m.transit = 3;
+    x.close(2, &m);
+    try std.testing.expectEqual(4, m.carried);
+    try std.testing.expectEqual(3, m.owned);
+    try std.testing.expectEqual(1, m.remaining);
+    try std.testing.expectEqual(19, m.receipts);
+    try std.testing.expectEqual(31, x.revenue);
+    try std.testing.expectEqual(7, x.collected);
+    try std.testing.expectEqual(12, x.sold_cost);
+    try std.testing.expectEqual(10, x.inventory);
+    try std.testing.expectEqual(-12, x.stock_change);
 }

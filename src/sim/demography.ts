@@ -1,3 +1,4 @@
+import { ageResidents, lifeTable, type PopulationPlan } from './monthlyPopulation'
 import { localMemory, observeLocal, type AutonomyStudy } from './autonomyStudy'
 import { environments } from '../data/environments'
 import { healthTech } from './healthTech'
@@ -211,6 +212,7 @@ export function planPopulation(
   drugAvailability: number,
   safety: number,
   attrition: number,
+  plan?: PopulationPlan,
 ) {
   if (b.unmanned || b.status === 'abandoned') {
     b.growth = 0
@@ -243,16 +245,16 @@ export function planPopulation(
   d.stress = burden
   const birthRate =
     d.adult * safety * perAdult(b, d, d.prosperity ?? prosperity(b, d), space)
-  attrition = mortality(b, f, d, drugAvailability, attrition)
+  const deaths = plan && lifeTable(plan, b, f, d, drugAvailability, attrition)
   d.dailyBirth =
     (b.population * birthRate * (1 + 0.012 * (f.bonuses['指導者'] || 0))) / YEAR
-  d.dailyDeath = (b.population * attrition) / YEAR
+  d.dailyDeath = deaths ?? (b.population * mortality(b, f, d, drugAvailability, attrition)) / YEAR
   d.dailyWar = b.blockade
     ? (b.population * (b.kind === 'city' ? 0.003 : 0.02)) / YEAR
     : 0
   b.growth = d.dailyBirth - d.dailyDeath - d.dailyWar
 }
-export function demographicMonth(b: Base) {
+export function demographicMonth(b: Base, plan?: PopulationPlan) {
   if (engine?.world) return closeDemography([b])
   const d = b.demography
   if (!d || !b.population || b.unmanned) return
@@ -263,7 +265,7 @@ export function demographicMonth(b: Base) {
     d.trend[i] = (d.trend[i] ?? 0) + row[i] - (old?.[i] ?? 0)
   // Cohort shares are normalized to the actual census. Losses from shortages
   // are age-neutral. A move carries more early-career adults than retirees.
-  ageMonth(b, d)
+  if (!plan || !ageResidents(plan, b, d)) ageMonth(b, d)
   const means = b.households?.means
   if (means != null && Number.isFinite(means) && means >= 0) {
     const previous = d.usualMeans ?? means
@@ -278,11 +280,11 @@ export function demographicMonth(b: Base) {
 
 // Each settlement owns its cohorts. No settlement consumes a neighbour's
 // result between the closing of migration and the next policy review.
-export function closeDemography(sites: Base[], study?: AutonomyStudy) {
+export function closeDemography(sites: Base[], study?: AutonomyStudy, plans?: Map<Base, PopulationPlan>) {
   const live = engine?.world
   if (!live) {
     if (study) for (const b of sites) observeLocal(study, b)
-    for (const b of sites) demographicMonth(b)
+    for (const b of sites) demographicMonth(b, plans?.get(b))
     return
   }
   const rows = [0]

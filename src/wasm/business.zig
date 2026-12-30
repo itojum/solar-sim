@@ -36,6 +36,12 @@ pub const Cash = extern struct {
 // Wages are already a profit expense. The cash account records only the
 // shortfall or recovery. A subsidy never increases recorded turnover.
 pub fn settleCash(x: *Cash, l: *Payroll, profit: f64, revenue: f64, capacity: f64) void {
+    _ = settleCashDelta(x, l, profit, revenue, capacity);
+}
+
+// Payroll for a region may be shared with accounts that post later on
+// the host. Only the gap or the repayment can be nonzero for one close.
+pub fn settleCashDelta(x: *Cash, l: *Payroll, profit: f64, revenue: f64, capacity: f64) f64 {
     const due = x.payroll;
     x.earnings = (if (std.math.isNan(x.earnings)) profit else x.earnings) * 0.85 + profit * 0.15;
     x.turnover = (if (std.math.isNan(x.turnover)) revenue else x.turnover) * 0.85 + revenue * 0.15;
@@ -59,7 +65,7 @@ pub fn settleCash(x: *Cash, l: *Payroll, profit: f64, revenue: f64, capacity: f6
     x.reserves = left - x.dividend;
     if (due == 0) {
         if (x.arrears != 0) x.delinquent += 1;
-        return;
+        return 0;
     }
     x.arrears = x.arrears + gap - repayment;
     x.delinquent = if (x.arrears > due * 0.001) x.delinquent + 1 else 0;
@@ -72,6 +78,7 @@ pub fn settleCash(x: *Cash, l: *Payroll, profit: f64, revenue: f64, capacity: f6
             l.paid_workers = @max(0, paid - x.workers);
         }
     }
+    return repayment - gap;
 }
 test "one employer misses payroll and another pays arrears to the same site" {
     try std.testing.expectEqual(22 * 8, @sizeOf(Cash));
@@ -82,7 +89,7 @@ test "one employer misses payroll and another pays arrears to the same site" {
     x.payroll = 40;
     x.income_rate = 0.2;
     x.tax = 0.2;
-    settleCash(&x, &labor, -50, 0, 10);
+    try std.testing.expectEqual(-40, settleCashDelta(&x, &labor, -50, 0, 10));
     try std.testing.expectEqual(40, x.arrears);
     try std.testing.expectEqual(0, x.disbursed);
     try std.testing.expectEqual(30, labor.paid_workers);
@@ -91,7 +98,7 @@ test "one employer misses payroll and another pays arrears to the same site" {
     y.arrears = 20;
     y.income_rate = 0.2;
     y.tax = 0.2;
-    settleCash(&y, &labor, 30, 100, 10);
+    try std.testing.expectEqual(20, settleCashDelta(&y, &labor, 30, 100, 10));
     try std.testing.expectEqual(80, y.disbursed);
     try std.testing.expectEqual(4, y.reserves);
     try std.testing.expectEqual(80, labor.payroll);

@@ -27,6 +27,7 @@ import { exportLimit } from './exportFunds'
 import { canImport, importRoom, release } from './importFunds'
 import { quoteStop, reserveStop } from './secondPort'
 import { OrderBook, type PortOrders } from './orderBook'
+import type { PortPlans } from './monthlyPorts'
 import { departureMix } from './origins'
 import {
   merchantOffer,
@@ -297,7 +298,7 @@ function deliveredBid(
 }
 
 // Bound trajectory searches by port capacity. A port may supply more than one item without ordering it twice.
-export function commerce(w: World, cycle = 1) {
+export function commerce(w: World, cycle = 1, plans?: PortPlans) {
   for (const b of baseIndex(w).all) fillDepot(w, b)
   reviewSupply(w)
   const ground = auctionAgreements(w)
@@ -305,7 +306,7 @@ export function commerce(w: World, cycle = 1) {
   const locked = withDealFeed(w, () =>
     withLoanIndex(() => {
       try {
-        return clearMarket(w, ground, cycle, orders)
+        return clearMarket(w, ground, cycle, orders, plans)
       } finally {
         orders.finishOpening()
       }
@@ -326,6 +327,7 @@ function clearMarket(
   ground: Agreement[] | LocalQueue,
   cycle: number,
   orders: OrderBook,
+  plans?: PortPlans,
 ) {
   const ports: Port[] = []
   const sellers: Port[] = []
@@ -606,7 +608,7 @@ function clearMarket(
     }
   }
   if (wasm?.world) orders.refresh(ports)
-  else orders.startOpening(ports)
+  else orders.startOpening(ports, plans)
   const resaleOrders = planResale(w, ports, incoming, locked, reserved, orders)
   if (
     !quays.size &&

@@ -1,3 +1,4 @@
+import { careWidth, person, populationSite, type PopulationPlan } from './monthlyPopulation'
 import { withServiceRoutes } from './serviceRoutes'
 import { remoteMarkets } from './clientServicesWasm'
 import { engine } from '../wasm/engine'
@@ -24,7 +25,7 @@ import { insuredShare } from './insurance'
 import { payServiceEmployers, serviceStaff } from './servicePlots'
 import { consumerIndex } from './cpi'
 import { marketAccess } from './tradeAccess'
-import type { Base, World } from './types'
+import type { Base, Business, World } from './types'
 
 export const services = [
   '医療',
@@ -320,7 +321,18 @@ function visits(
   tools = toolsAt(b, name, gear?.tools ?? null),
   capacity = throughput(b, name, tools, gear?.procedures ?? 1),
 ) {
-  const complexity = Math.cbrt(quality)
+  const labor = visitLabor(b, name, hours, gear, shop)
+  return (
+    (capacity *
+      Math.min(1, tools) *
+      serviceProductivity(shop?.serviceCoverage, gear?.tools) *
+      (labor * (1 + (shop?.expansion ?? 0)) * (1 + 0.4 * (b.households?.spillover ?? 0)))) /
+    Math.cbrt(quality)
+  )
+}
+function visitLabor(
+  b: Base, name: Service, hours: number, gear = b.equipment?.[name], shop = b.businesses?.[name],
+) {
   const specialist =
     name === '医療' || name === '介護' ? 'medicine' : 'navigation'
   const skill = (gear?.levels[specialist] ?? 1) - 1
@@ -330,17 +342,7 @@ function visits(
         ? 1 + 0.52 * medicalEfficiency(b)
         : 1 + 0.025 * skill)) /
     staffingRatio(name, gear?.levels.automation ?? 1)
-  return (
-    (capacity *
-      Math.min(1, tools) *
-      serviceProductivity(shop?.serviceCoverage, gear?.tools) *
-      (shift *
-        equipmentRate(gear) *
-        (1 / (1 - (shop?.robots?.share ?? 0))) *
-        (1 + (shop?.expansion ?? 0)) *
-        (1 + 0.4 * (b.households?.spillover ?? 0)))) /
-    complexity
-  )
+  return shift * equipmentRate(gear) * (1 / (1 - (shop?.robots?.share ?? 0)))
 }
 // Retain paid foreign orders and staff for a limited share of new leads.
 // Household remote income is tracked separately from corporate exports.
@@ -406,7 +408,46 @@ function visitOutput(
   )
 }
 
-function allocate(b: Base) {
+// Quote only the three local services that precede network sales. Shared
+// operators synchronize cash and assign their actual workers only at close.
+export function prepareCare(
+  b: Base, data: Float64Array, at: number, expansion: (shop: Business) => number,
+) {
+  const sites = serviceSites(b)
+  for (let i = 0; i < 3; i++, at += careWidth) {
+    const name = services[i], site = sites[i], x = site?.shop
+    const m = b.serviceMarket![name]
+    data[at] = m.need
+    data[at + 1] = m.orders
+    data[at + 2] = m.price
+    if (!x || x.state === '閉鎖') continue
+    const p = site?.plot ?? b.plots?.[name]
+    if (p?.item === -1 && p.lots.length > 1) {
+      const workers = x.workers ?? 0
+      let onDuty = 0
+      for (const lot of p.lots) {
+        const e = lot.employer
+        if (!lot.stopped && e)
+          onDuty += (e.workers ?? 0) * (1 - (e.strike ?? 0)) * ((lot.weight ?? lot.units) / lot.units)
+      }
+      data[at + 3] = workers ? (onDuty * Math.min(workers, x.trainedLimit ?? Infinity)) / workers : 0
+    } else data[at + 3] = serviceStaff(b, name, x, p)
+    // Repairs affect procedures and equipment orders affect service volume.
+    // Send the independent factors and read both changes in closing order.
+    const gear = site?.gear ?? b.equipment?.[name]
+    data[at + 10] = Math.min(1, toolsAt(b, name, gear?.tools ?? null))
+    data[at + 11] = b.stock.energy > 0 ? (gear?.procedures ?? 1) - 1 : 0
+    data[at + 12] = b.maintenancePaid ?? 1
+    data[at + 13] = serviceProductivity(x.serviceCoverage, gear?.tools)
+    data[at + 14] = visitLabor(b, name, x.hours ?? 40, gear, x)
+    data[at + 15] = 1 + 0.4 * (b.households?.spillover ?? 0)
+    data[at + 16] = Math.cbrt(m.quality ?? 1)
+    data[at + 17] = expansion(x)
+    data[at + 18] = x.expansion ?? 0
+  }
+}
+
+function allocate(b: Base, plan?: PopulationPlan) {
   b.serviceSales = 0
   if (b.insurance) b.insurance.payouts = 0
   if (
@@ -420,15 +461,37 @@ function allocate(b: Base) {
     return
   }
   const sites = serviceSites(b)
+  const row = plan && populationSite(plan, b, 2)
+  let care = row === undefined ? undefined : plan!.data
+  if (care && ((b.serviceDemand ?? 0) !== care[row! + 1] ||
+      insuredShare(b) !== care[row! + 2] || b.damage !== care[row! + person + 66])) care = undefined
   for (let i = 0; i < services.length; i++) {
     const name = services[i], site = sites[i]
     const x = site?.shop, m = b.serviceMarket[name]
+    let staff = 0, output = 0
     // Closed providers can still have incoming orders and insurance claims.
     if (x && x.state !== '閉鎖') {
       const price = m.price || (b.labor.reference * unitPrice[name]) / baseWage
-      const output = visitOutput(b, name, price, m.quality ?? 1, x.hours ?? 40, site)
-      m.capacity = (serviceStaff(b, name, x, site?.plot) * output * (1 - b.damage)) / m.price
-    } else m.capacity = 0
+      output = visitOutput(b, name, price, m.quality ?? 1, x.hours ?? 40, site)
+      staff = serviceStaff(b, name, x, site?.plot)
+    }
+    if (care && i < 3) {
+      const k = row! + 16 + careWidth * i
+      if (m.need === care[k] && m.orders === care[k + 1] && m.price > 0 &&
+          m.price === care[k + 2] && staff === care[k + 3] && output === care[k + 4]) {
+        m.capacity = care[k + 5]
+        m.served = care[k + 6]
+        m.waiting = care[k + 7]
+        b.serviceSales = care[k + 8]
+        if (b.insurance) b.insurance.payouts = care[k + 9]
+        m.remoteIn = m.remoteOut = m.remoteIncome = 0
+        m.remoteExpense = m.imports = m.exports = 0
+        continue
+      }
+      // One changed appointment changes the budget for all later visits.
+      care = undefined
+    }
+    m.capacity = x && x.state !== '閉鎖' ? (staff * output * (1 - b.damage)) / m.price : 0
     // The treasury guarantees basic appointments first. Bill only care delivered.
     if (
       name === '情報通信' ||
@@ -461,15 +524,17 @@ export function networkServices(
   bases: Base[],
   w?: World,
   beforeClosing?: () => void,
+  population?: Map<Base, PopulationPlan>,
 ) {
   if (engine?.world && w)
     return withServiceRoutes(w, () => clearNetwork(bases, w, beforeClosing))
-  clearNetwork(bases, w, beforeClosing)
+  clearNetwork(bases, w, beforeClosing, population)
 }
 function clearNetwork(
   bases: Base[],
   w?: World,
   beforeClosing?: () => void,
+  population?: Map<Base, PopulationPlan>,
 ) {
   const live = engine?.world
   if (live) {
@@ -481,7 +546,7 @@ function clearNetwork(
       const output = visitOutput(b, name, price, m.quality ?? 1, x.hours ?? 40)
       return [shared ? 0 : serviceStaff(b, name, x), output]
     })
-  } else allocateTS(bases, w)
+  } else allocateTS(bases, w, population)
   if (w) {
     if (live) remoteMarkets(live, w, bases)
     else {
@@ -492,10 +557,10 @@ function clearNetwork(
     clearOffices(w, bases, supplies, beforeClosing)
   }
 }
-function allocateTS(bases: Base[], w?: World) {
+function allocateTS(bases: Base[], w?: World, population?: Map<Base, PopulationPlan>) {
   const suppliers = new Map<string, Base[]>()
   for (const b of bases) {
-    allocate(b)
+    allocate(b, population?.get(b))
     const m = b.serviceMarket?.情報通信
     if (!m || m.capacity <= m.orders || b.blockade || b.stock.energy <= 0)
       continue

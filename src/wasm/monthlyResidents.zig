@@ -115,6 +115,16 @@ const City = extern struct {
 const head = @sizeOf(Market) / 8;
 const width = @sizeOf(City) / 8;
 
+// Household closing uses the city's own unemployment, even in a pooled
+// purchasing district. The later workforce review may revise it again.
+pub fn hardship(data: []const f64, i: usize) ?f64 {
+    if (data.len < head or (data.len - head) % width != 0 or i >= (data.len - head) / width) return null;
+    const m: *const Market = @ptrCast(data.ptr);
+    if (m.ready != 1) return null;
+    const cities: []const City = @ptrCast(data[head..]);
+    return cities[i].unemployment;
+}
+
 pub fn run(data: []f64, region: *const economy.Region, sales: f64, essential: f64, durable: f64, upkeep: []const f64, housing: []const f64, development: []const f64) bool {
     if (data.len == 0) return true;
     if (data.len < head + width or (data.len - head) % width != 0) return false;

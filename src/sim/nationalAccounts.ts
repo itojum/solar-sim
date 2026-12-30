@@ -1,4 +1,5 @@
 import type { TradePeriod } from './dutyPolicy'
+import { postPortGood } from './monthlyPorts'
 import { reconcileLedger } from './reconcileWasm'
 import { engine } from '../wasm/engine'
 import { auditLedger } from './nationalWasm'
@@ -71,6 +72,7 @@ function postGoods(
   output: number,
   producers: ReturnType<typeof factorySites>,
   trade?: TradePeriod,
+  plan?: Float64Array,
 ) {
   let knowledge = 0
   const books = b.businesses
@@ -92,8 +94,9 @@ function postGoods(
       trade.made[i] += n
       trade.used[i] += p.used[i]
     }
-    const real = recordGood(chain, b, i, prices)
-    output += (n - p.inputs[i]) * p.price[i]
+    const entry = plan && postPortGood(b, plan, i, chain)
+    const real = entry === undefined ? recordGood(chain, b, i, prices) : plan![entry + 25]
+    output += entry === undefined ? (n - p.inputs[i]) * p.price[i] : plan![entry + 29]
     if (n !== 0) {
       v[industry[i]] += real
       const x = i >= firstPlant ? producers[i]?.shop : books?.[facilityName(b, i)!]
@@ -113,8 +116,9 @@ function postGoods(
     // Parts in the dock's warehouse are still inventory until a hull uses them.
     const held = i < 5 ? b.stock[resources[i]] : partsAtHand(b, i)
     d.inventory += (held - stocks[i]) * p.price[i] * annual
-    d.loss += (p.spoiled?.[i] ?? 0) * p.price[i] * annual
-    d.receivables += (p.unpaid?.[i] ?? 0) * p.price[i] * annual
+    const loss = p.spoiled?.[i] ?? 0, due = p.unpaid?.[i] ?? 0
+    d.loss += entry !== undefined && plan![entry + 6] === loss ? plan![entry + 30] : loss * p.price[i] * annual
+    d.receivables += entry !== undefined && plan![entry + 7] === due ? plan![entry + 31] : due * p.price[i] * annual
     stocks[i] = held
   }
   return { knowledge, output, service: 0 }
@@ -129,6 +133,7 @@ export function postDomestic(
   chain: Chain,
   index: number,
   trade?: TradePeriod,
+  plan?: Float64Array,
 ) {
   const p = b.plant!,
     a = b.accounts!
@@ -162,7 +167,7 @@ export function postDomestic(
     (office?.purchases ?? 0)
   // Factory products have one supplier per catalogue slot. Utilities
   // still use the appropriate civilian or robotic facility name.
-  const closing = postGoods(b, p, d, v, stocks, chain, prices, fixed, factorySites(rows), trade)
+  const closing = postGoods(b, p, d, v, stocks, chain, prices, fixed, factorySites(rows), trade, plan)
   const volume = recordServices(chain, b, index, prices, closing, housing)
   const knowledge = closing.knowledge + research
   a.knowledge = knowledge * annual

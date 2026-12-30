@@ -1,5 +1,5 @@
 import type { engine } from '../wasm/engine'
-import { accountWords, prepareAccounts } from './factoryAccounts'
+import { accountWords, hasShipment, prepareAccounts } from './factoryAccounts'
 import { factoryLayout, firstPlant, firstFactory } from './factories'
 import { regionalBranches, type Branch } from './firmBranches'
 import { installed } from './industry'
@@ -20,8 +20,16 @@ const header = 2
 const width = 21
 const maxInputs = 8
 
-export function reviewWords(areas: number, factories: number, shops = factories) {
-  return areas * header + factories * (width + 2 * maxInputs) + accountWords(factories, shops + factories)
+export function reviewWords(
+  areas: number,
+  factories: number,
+  shops = factories,
+) {
+  return (
+    areas * header +
+    factories * (width + 2 * maxInputs) +
+    accountWords(factories, shops + factories)
+  )
 }
 
 function allowed(
@@ -58,11 +66,18 @@ export function prepareReview(
   const register = regionalBranches(b)
   const building = d ? d.sites.some(construction) : construction(b)
   const recipes: ProductionLine['recipe'][] = []
-  let pairs = 0, branches = 0
+  let pairs = 0,
+    branches = 0,
+    shipments = 0
   for (let k = 0; k < n; k++) {
     const i = layout.items[k]
     if (i < firstPlant) continue
-    branches += register?.[layout.names[k]]?.length ?? 1
+    const group = register?.[layout.names[k]]
+    branches += group?.length ?? 1
+    if (group) {
+      for (let j = 0; j < group.length; j++)
+        if (hasShipment(group[j].site, i)) shipments++
+    } else if (hasShipment(b, i)) shipments++
     const line = lines[i]
     const recipe = processRecipe(b, i, line.workplace)
     if (recipe.length > maxInputs) continue
@@ -73,7 +88,7 @@ export function prepareReview(
   }
   let cursor = header + n * width
   const start = cursor + 2 * pairs
-  const data = monthly.allocate(start + accountWords(n, branches))
+  const data = monthly.allocate(start + accountWords(n, branches, shipments))
   data[0] = n
   data[1] = b.damage
   const size = installed(b)

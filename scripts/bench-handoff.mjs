@@ -68,7 +68,10 @@ export function handoffProbe() {
         if (source.includes('applyUpkeep(operating.upkeep')) {
           // The scratch bound now scans workplace and construction rosters.
           before('const environment = monthly?.combined', start('setup'))
-          after('const globalWords = environment?.bind(monthly!).length ?? 0', end('setup'))
+          if (source.includes('const fiscalWords = ')) {
+            after('const fiscalWords = finance?.bind(monthly!).length ?? 0', end('setup'))
+            wrap('finance?.seal()', 'input')
+          } else after('const globalWords = environment?.bind(monthly!).length ?? 0', end('setup'))
           wrap('sizes[12] = environment.link(sites, prepared.monthly).length', 'input')
           // Include only the posting attempts. TS fallback, construction
           // and lender decisions remain outside the data transfer totals.
@@ -169,6 +172,35 @@ export function handoffProbe() {
           }
         } else wrap(begin, 'setup')
         wrap('monthly?.run()', 'run')
+      } else if (file === 'monthlyPorts.ts') {
+        // A validated order can later be capped by the regional market.
+        // Count those two decisions separately, including stale quotes.
+        after('export function acceptOrders(b: Port, row: PortOrders, data: Data) {',
+          'globalThis.__times.sites.stores += 40;')
+        after('row.accept(i, data, k, data, k + 14)', 'globalThis.__times.sites.quotes++;')
+        before('const pool = plans.get(members[0].b)?.pool', 'globalThis.__times.sites.pools++;')
+        before('const share = Math.min(1, Math.max(0, pool.prices[i] - pending) / total)',
+          'globalThis.__times.sites.caps++;')
+        before('const k = site + i * item, p = b.plant!', 'globalThis.__times.sites.accounts++;')
+        before('if (!p.made[i] && !p.inputs[i]) return k', 'globalThis.__times.sites.values++;')
+        return source
+      } else if (file === 'orderBook.ts' && source.includes('acceptOrders(b, row, plan)')) {
+        wrap('acceptOrders(b, row, plan)', 'output')
+        return source
+      } else if (file === 'monthlyPopulation.ts') {
+        before('const at = populationSite(plan, b, 3)', 'globalThis.__times.sites.lifeChecks++;')
+        before('return row[result + 27]', 'globalThis.__times.sites.tables++;')
+        before('const at = populationSite(plan, b, 4)', 'globalThis.__times.sites.ageChecks++;')
+        after('d.elder = row[result + 46]', 'globalThis.__times.sites.aged++;')
+        return source
+      } else if (file === 'services.ts' && source.includes('m.capacity = care[k + 5]')) {
+        after('const row = plan && populationSite(plan, b, 2)', 'globalThis.__times.sites.appointments += 3;')
+        after('m.capacity = care[k + 5]', 'globalThis.__times.sites.visits++;')
+        return source
+      } else if (file === 'budget.ts' && source.includes('const schedule = forecast?.support')) {
+        after('const schedule = forecast?.support',
+          'globalThis.__times.sites.issuers++; if (schedule) globalThis.__times.sites.benefits++;')
+        return source
       } else if (file === 'regionalProduction.ts' && source.includes('postSites(d, allocation)')) {
         // Pooled sites are written back after finishProduction. Do not charge
         // the subsequent TS warrant / project / loan settlement as a copy.
@@ -201,6 +233,8 @@ function counters() {
     retired: 0, recycling: 0, active: 0, academy: 0, survey: 0, factories: 0, review: 0, invoices: 0,
     factoryAttempts: 0, factoryPosts: 0, branchAttempts: 0, branchPosts: 0,
     sellAttempts: 0, sellPosts: 0, profitAttempts: 0, profitPosts: 0,
+    stores: 0, quotes: 0, pools: 0, caps: 0, accounts: 0, values: 0,
+    appointments: 0, visits: 0, issuers: 0, benefits: 0, lifeChecks: 0, tables: 0, ageChecks: 0, aged: 0,
     purchases: 0, householdMarkets: 0 }
   return { sites, shift: 0, pack: 0, compute: 0, blocks: 0, plan: 0, close: 0,
     orders: 0, setup: 0, input: 0, run: 0, output: 0, prices: 0, learn: 0, settle: 0, regions: 0 }
@@ -371,6 +405,13 @@ function siteCoverage(rows) {
       ['工場決算（照合した工場）', 'factoryPosts', 'factoryAttempts'],
       ['支店別の精算（照合した地域企業）', 'branchPosts', 'branchAttempts'],
       ['家計の購入額（市場数）', 'purchases', 'householdMarkets'],
+      ['開場注文と価格（港・品目）', 'quotes', 'stores'],
+      ['地域注文の上限（地域・注文品目）', 'caps', 'pools'],
+      ['国内生産の評価（拠点・品目、ゼロを含む）', 'values', 'accounts'],
+      ['医療・介護・保育（拠点・業種）', 'visits', 'appointments'],
+      ['給付比率（国数）', 'benefits', 'issuers'],
+      ['生命表（照合した拠点）', 'tables', 'lifeChecks'],
+      ['年齢・就労年数（照合した拠点）', 'aged', 'ageChecks'],
     ].filter(([, key, target]) => rows.every(row => key in row.sites && target in row.sites))
       .map(([label, key, target]) => '| ' + label + ' | ' + total(key) + ' | ' + total(target) + ' |'),
     ...(rows.every(row => 'survey' in row.sites)

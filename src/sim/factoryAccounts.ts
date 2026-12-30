@@ -9,9 +9,11 @@ import type { Review } from './industrialPolicy'
 import { installed } from './industry'
 import { postInvoice } from './invoices'
 import type { prepareRenewal } from './monthlyRenewal'
+import { numericRow } from './numericRows'
 import { diggingAt } from './ore'
 import { plantLines } from './pitLines'
 import type { District } from './regionalProduction'
+import { robotOrder } from './robots'
 import { blankSales, factoryStock, postSales } from './sales'
 import { incomeRate } from './tax'
 import type { Base, Business, World } from './types'
@@ -19,25 +21,28 @@ import { throughputAt } from './workstations'
 
 // Mirrors Firm (including the 22-word Cash) and Branch in factoryAccounts.zig.
 // Links are offsets within this district, not addresses in Wasm memory.
-const firmWords = 59
+const firmWords = 62
 const branchWords = 33
+const manifestWords = 11
 const cash = 37
 type Sales = ReturnType<typeof blankSales>
-export function accountWords(factories: number, branches: number) {
-  return factories * firmWords + branches * branchWords
+export function accountWords(
+  factories: number,
+  branches: number,
+  shipments = branches,
+) {
+  return (
+    factories * firmWords + branches * branchWords + shipments * manifestWords
+  )
 }
 
 function basis(site: Base, name: string) {
   return payrollBase(name) * throughputAt(site, name) * installed(site)
 }
 
-function separateLedger(site: Base, name: string, i: number) {
+export function hasShipment(site: Base, i: number) {
   const s = site.enterpriseStock
-  return (
-    (site.plots?.[name]?.lots.length ?? 0) > 1 ||
-    s?.loaded?.[i] ||
-    s?.landed?.[i]
-  )
+  return !!(s?.loaded?.[i] || s?.landed?.[i])
 }
 
 export function prepareAccounts(
@@ -50,6 +55,7 @@ export function prepareAccounts(
   start: number,
 ) {
   const n = layout.items.length
+  let manifests: Map<number, number> | undefined
   let cursor = start + n * firmWords
   const scale =
     b.blockade ||
@@ -70,11 +76,13 @@ export function prepareAccounts(
     if (i < firstPlant || !x || x.state === '閉鎖') continue
     const group = register?.[name]
     const count = group?.length ?? 1
+    let end = cursor + count * branchWords
     let j = 0
     for (; j < count; j++, cursor += branchWords) {
       const site = group?.[j].site ?? b
       const shop = group?.[j].shop ?? x
-      if (shop.state === '閉鎖' || separateLedger(site, name, i)) break
+      if (shop.state === '閉鎖' || (site.plots?.[name]?.lots.length ?? 0) > 1)
+        break
       const ledger = site.enterpriseStock
       const purchase = ledger?.purchases?.[i]
       data[cursor] = group && district ? district.sites.indexOf(site) : -1
@@ -94,10 +102,23 @@ export function prepareAccounts(
       data[cursor + 14] = purchase?.cost ?? 0
       data[cursor + 15] = shop.recentOutput ?? 0
       data[cursor + 16] = site.plant!.unpaid?.[i] ?? 0
+      // Sparse manifest rows follow all branches of their own firm. Each
+      // input remains readable for validation even after landing the cargo.
+      if (ledger && hasShipment(site, i)) {
+        ;(manifests ??= new Map()).set(cursor, end)
+        data[at + 3]++
+        data[end] = j
+        data[end + 1] = ledger.loaded?.[i] ?? 0
+        data[end + 2] = ledger.landed?.[i] ?? 0
+        data[end + 3] = ledger.paid?.[i] ?? 0
+        data[end + 4] = ledger.aboard?.[i] ?? 0
+        data[end + 5] = ledger.transit?.[i] ?? 0
+        end += manifestWords
+      }
     }
+    cursor = end
     if (j !== count) continue
     data[at + 2] = count
-    data[at + 4] = 0
     data[at + 5] = +!!x.newHire
     data[at + 6] = +(i >= firstFactory && i !== 17 && i !== 33 && !b.unmanned)
     data[at + 7] = x.wageClaim ? 0 : scale
@@ -109,7 +130,10 @@ export function prepareAccounts(
     data[at + 13] = x.delinquent ?? 0
     data[at + 14] = x.earningsTrend ?? NaN
     data[at + 15] = x.turnoverTrend ?? NaN
-    writeCash(data, at + cash, b, x)
+    const orders = writeCash(data, at + cash, b, x)
+    data[orders] = x.wageClaim ? 0 : robotOrder(b, name, x)
+    data[orders + 1] = x.hours || 40
+    data[orders + 2] = x.wage ?? 0
   }
 
   // Only commit a sale after validating every branch. Repairs, cargo or
@@ -140,9 +164,21 @@ export function prepareAccounts(
       const s = site.enterpriseStock
       const purchase = s?.purchases?.[i]
       const local = site.plant!
+      const manifest = manifests?.get(row)
+      if (manifest !== undefined) {
+        if (
+          !s ||
+          data[manifest + 1] !== (s.loaded?.[i] ?? 0) ||
+          data[manifest + 2] !== (s.landed?.[i] ?? 0) ||
+          data[manifest + 3] !== (s.paid?.[i] ?? 0) ||
+          data[manifest + 4] !== (s.aboard?.[i] ?? 0) ||
+          data[manifest + 5] !== (s.transit?.[i] ?? 0)
+        )
+          return
+      } else if (hasShipment(site, i)) return
       if (
         shop.state === '閉鎖' ||
-        separateLedger(site, name, i) ||
+        (site.plots?.[name]?.lots.length ?? 0) > 1 ||
         (data[row] >= 0 && district?.sites[data[row]] !== site) ||
         data[row + 1] !== (shop.payroll ?? 0) ||
         data[row + 9] !== (s?.quantity[i] ?? 0) ||
@@ -188,8 +224,24 @@ export function prepareAccounts(
       ledger.value[i] = data[row + 24]
       ledger.shipped[i] = data[row + 25]
       if (ledger.purchases?.[i]) delete ledger.purchases[i]
-      if (data[row + 13] > 0)
-        (total.receipts ??= new Map()).set(site, data[row + 13])
+      let received = data[row + 13]
+      let transit = data[row + 12]
+      const manifest = manifests?.get(row)
+      if (manifest !== undefined) {
+        if (data[manifest + 1]) ledger.loaded![i] = 0
+        if (data[manifest + 2]) {
+          ledger.landed![i] = 0
+          ledger.paid![i] = data[manifest + 6]
+        }
+        const aboard = (ledger.aboard ??= numericRow(40))
+        const owned = (ledger.transit ??= numericRow(40))
+        const value = (ledger.transitValue ??= numericRow(40))
+        aboard[i] = data[manifest + 7]
+        owned[i] = data[manifest + 8]
+        transit = value[i] = data[manifest + 9]
+        received = data[manifest + 10]
+      }
+      if (received > 0) (total.receipts ??= new Map()).set(site, received)
       const local = site.plant!
       if (data[row + 31] >= 0)
         local.ownSales = (local.ownSales ?? 0) + data[row + 31]
@@ -201,7 +253,7 @@ export function prepareAccounts(
           data[row + 27],
           data[row + 28],
           data[row + 29],
-          data[row + 12],
+          transit,
         )
     }
     return total
@@ -270,7 +322,6 @@ export function prepareAccounts(
       (data[at + 10] && !!data[at + 36] !== r.opportunity) ||
       data[c] !== (x.payroll ?? 0) ||
       x.subsidy ||
-      (data[c] && x.arrears) ||
       data[c + 8] !== (x.customerFunds ?? 0) ||
       data[c + 9] !== (x.merchantDue ?? 0) ||
       data[c + 10] !== (x.advanced ?? 0) ||
@@ -292,8 +343,9 @@ export function prepareAccounts(
     }
     postCash(data, c, b, x)
     const l = b.labor
-    if (data[c] && data[c + 6] && l) {
-      l.payroll = Math.max(0, l.payroll - data[c + 6])
+    const adjustment = data[at + 4]
+    if (adjustment && l) {
+      l.payroll = Math.max(0, l.payroll + adjustment)
       l.incomeTax = l.payroll * (b.incomeRate ?? incomeRate)
       if (!x.disbursed)
         l.paidWorkers = Math.max(

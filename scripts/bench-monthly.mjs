@@ -24,7 +24,8 @@ export function monthlyProbe() {
         probe.close = performance.now() - started
         probe.calls++
       }`)
-      const production = 'productionMonth(w, cycle, false, openProductionMonth(w))'
+      const production = (source.includes('const reports = productionMonth(') ? 'const reports = ' : '') +
+        'productionMonth(w, cycle, false, openProductionMonth(w))'
       insert(production, `const started = performance.now()
         ${production}
         globalThis.__monthly.production = performance.now() - started`)

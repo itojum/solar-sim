@@ -37,7 +37,7 @@ const Market = extern struct {
     opening: Column,
     expand_orders: f64,
     basic_demand: [5]f64,
-    sections: [16]f64,
+    sections: [19]f64,
 };
 
 export fn marketSize() usize {
@@ -67,9 +67,10 @@ export fn closeMarkets(count: u32, pairs: u32, stride: u32, reserved: u32, used:
     var remaining = rows[0..used];
     const markets: [*]Market = @ptrFromInt(start);
     const entries: [*]economy.Pair = @ptrFromInt(@as(usize, @intCast(end)));
-    // One world ledger precedes all local sections. Ore depletion and
+    // World ledgers precede all local sections. Ore depletion and
     // atmospheric release are aggregated in the world's original order.
     const global = if (count > 0 and used != 0) take(&remaining, markets[0].sections[13]) orelse return false else remaining[0..0];
+    const finance = if (count > 0 and used != 0) take(&remaining, markets[0].sections[18]) orelse return false else remaining[0..0];
     var cursor: usize = 0;
     for (markets[0..count], 0..) |*m, index| {
         if (m.active != 0 and m.sources[0] != 0) {
@@ -107,8 +108,10 @@ export fn closeMarkets(count: u32, pairs: u32, stride: u32, reserved: u32, used:
             const review = take(&remaining, m.sections[11]) orelse return false;
             const residents = take(&remaining, m.sections[14]) orelse return false;
             const branches = take(&remaining, m.sections[15]) orelse return false;
+            const ports = take(&remaining, m.sections[16]) orelse return false;
+            const population = take(&remaining, m.sections[17]) orelse return false;
             const links = take(&remaining, m.sections[12]) orelse return false;
-            if (index != 0 and m.sections[13] != 0) return false;
+            if (index != 0 and (m.sections[13] != 0 or m.sections[18] != 0)) return false;
             if ((links.len == 0) != (global.len == 0)) return false;
             // Isolated manufacture has no site close. A world close consumes
             // the actual delivered equipment before quoting any repair.
@@ -128,6 +131,8 @@ export fn closeMarkets(count: u32, pairs: u32, stride: u32, reserved: u32, used:
                 if (review.len != 0 and !@import("monthlyReview.zig").run(review, &m.region, entries[0..pairs], first_pair, &m.next, renewal, sites, invoices)) return false;
                 if (branches.len != 0 and !@import("monthlyBranches.zig").run(branches, review)) return false;
                 if (residents.len != 0 and !@import("monthlyResidents.zig").run(residents, &m.region, m.household, m.essential, m.durable, upkeep, housing, development)) return false;
+                if (ports.len != 0 and !@import("monthlyPorts.zig").run(ports, &m.region, sites, upkeep, &m.next, grade, m.robot_bid)) return false;
+                if (population.len != 0 and !@import("monthlyPopulation.zig").run(population, &m.region, sites, upkeep, residents, renewal)) return false;
                 if (links.len != 0 and !@import("monthlyEnvironment.zig").apply(global, links, &m.region, sites, development)) return false;
             } else {
                 for (m.sections[5..13]) |length| if (length != 0) return false;
@@ -138,6 +143,7 @@ export fn closeMarkets(count: u32, pairs: u32, stride: u32, reserved: u32, used:
     // Every market must validate before any live inventory changes.
     if (cursor != pairs or remaining.len != 0) return false;
     if (global.len != 0 and !@import("monthlyEnvironment.zig").run(global)) return false;
+    if (finance.len != 0 and !@import("monthlyFinance.zig").run(finance)) return false;
     for (markets[0..count]) |*m| {
         if (m.active == 0 or m.sources[0] == 0) continue;
         const source = @import("state.zig").row;
@@ -229,6 +235,9 @@ test {
     _ = @import("factoryAccounts.zig");
     _ = @import("monthlyBranches.zig");
     _ = @import("monthlyResidents.zig");
+    _ = @import("monthlyPorts.zig");
+    _ = @import("monthlyPopulation.zig");
+    _ = @import("monthlyFinance.zig");
     _ = @import("monthlyEnvironment.zig");
 }
 

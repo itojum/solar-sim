@@ -199,6 +199,66 @@ const Ledger = struct {
     }
 };
 
+// Shared with the standard monthly pass. A production close can already
+// price existing debt and assess social entitlements before the auction.
+pub fn benefits(r: anytype, b: anytype, force: *f64, unemployed: *f64) void {
+    b.weight = b.population + 0.8 * b.unemployed;
+    r.recipients += b.weight;
+    b.support = if (b.population != 0 and b.labor != 0) @max(0, b.unemployed - 0.06 * b.force) * b.reference * 0.5 / dt else 0;
+    r.support += b.support;
+    if (b.labor == 0) return;
+    r.premiums += b.premiums / dt;
+    r.payouts += b.payouts / dt;
+    r.population += b.population;
+    r.pressure += b.population * (b.elder * 1.8 + b.unrest / 150);
+    r.income += b.income / dt;
+    r.taxable += b.payroll / dt;
+    force.* += b.force;
+    unemployed.* += b.unemployed;
+}
+
+pub fn accrue(r: anytype, investors: []f64, lots: []const f64, order: ?[]f64) bool {
+    @memset(investors, 0);
+    const n = investors.len / 4;
+    if (order) |slots| {
+        if (slots.len != n) return false;
+        @memset(slots, -1);
+    }
+    var seen: usize = 0;
+    if (n == 0) return lots.len == 0 and order != null;
+    var pos: usize = 0;
+    while (pos < lots.len) {
+        if (lots.len - pos < 3) return false;
+        const lot = lots[pos..][0..3];
+        pos += 3;
+        const count = size(lot[2], (lots.len - pos) / 2) orelse return false;
+        for (0..count) |_| {
+            const i = size(lots[pos], n - 1) orelse return false;
+            const amount = lots[pos + 1];
+            pos += 2;
+            const annual = amount * lot[0];
+            const investor = investors[4 * i ..][0..4];
+            if (order) |slots| {
+                // In closeMarkets the bid column is still free. Remember
+                // first appearances even for a zero principal.
+                if (investor[0] == 0) {
+                    investor[0] = 1;
+                    slots[seen] = @floatFromInt(i);
+                    seen += 1;
+                }
+            }
+            investor[3] += amount;
+            investor[2] += annual * dt;
+            r.interest += annual;
+            if (lot[1] != 0) {
+                investor[1] += amount;
+                r.maturity += amount;
+            }
+        }
+    }
+    return true;
+}
+
 fn domestic(r: *Country, l: Ledger, config: Constants) bool {
     var rent: f64 = 0;
     var force: f64 = 0;
@@ -208,22 +268,10 @@ fn domestic(r: *Country, l: Ledger, config: Constants) bool {
         r.spent += b.research / dt;
         r.allocation += b.allowance / dt;
         r.subsidy += b.subsidy / dt;
-        b.weight = b.population + 0.8 * b.unemployed;
-        r.recipients += b.weight;
-        b.support = if (b.population != 0 and b.labor != 0) @max(0, b.unemployed - 0.06 * b.force) * b.reference * 0.5 / dt else 0;
-        r.support += b.support;
         r.project_weight += b.project;
         r.damage = @max(r.damage, b.damage);
         b.investment = 0;
-        if (b.labor == 0) continue;
-        r.premiums += b.premiums / dt;
-        r.payouts += b.payouts / dt;
-        r.population += b.population;
-        r.pressure += b.population * (b.elder * 1.8 + b.unrest / 150);
-        r.income += b.income / dt;
-        r.taxable += b.payroll / dt;
-        force += b.force;
-        unemployed += b.unemployed;
+        benefits(r, b, &force, &unemployed);
     }
     r.unemployment = if (force != 0) unemployed / force else 0;
     r.consumption = config.consumption * @max(0, r.household - rent);
@@ -239,30 +287,8 @@ fn domestic(r: *Country, l: Ledger, config: Constants) bool {
     r.confidence = rates[5];
     if (r.financed == 0) r.cash = @max(0, r.trend * 0.95 - r.old_debt);
     const investors = l.investors[9..];
-    @memset(investors, 0);
+    if (!accrue(r, investors, l.lots, null)) return false;
     const n = investors.len / 4;
-    if (n == 0) return false;
-    var pos: usize = 0;
-    while (pos < l.lots.len) {
-        if (l.lots.len - pos < 3) return false;
-        const lot = l.lots[pos..][0..3];
-        pos += 3;
-        const count = size(lot[2], (l.lots.len - pos) / 2) orelse return false;
-        for (0..count) |_| {
-            const i = size(l.lots[pos], n - 1) orelse return false;
-            const amount = l.lots[pos + 1];
-            pos += 2;
-            const annual = amount * lot[0];
-            const investor = investors[4 * i ..][0..4];
-            investor[3] += amount;
-            investor[2] += annual * dt;
-            r.interest += annual;
-            if (lot[1] != 0) {
-                investor[1] += amount;
-                r.maturity += amount;
-            }
-        }
-    }
     for (0..l.requests.len / 2) |j| {
         const i = size(l.requests[2 * j], n - 1) orelse return false;
         const sector = l.sectors[i];

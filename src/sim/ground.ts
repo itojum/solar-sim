@@ -24,6 +24,7 @@ import {
   release,
 } from './importFunds'
 import { OrderBook, type PortOrders } from './orderBook'
+import { capSharedOrders, type PortPlans } from './monthlyPorts'
 import { exportable } from './regionalPolicy'
 import {
   arrivalIndex, postArrival, released, merchantOffer, shipResale, type ResaleBid,
@@ -619,7 +620,7 @@ function createPool() {
   }
 }
 let poolRows: ReturnType<typeof createPool> | undefined
-function capOrders(region: Region, requested: Uint8Array) {
+function capOrders(region: Region, requested: Uint8Array, plans?: PortPlans) {
   const pooledStock = (poolRows ??= createPool())
   const { sites } = region
   const first = sites[0].b
@@ -641,6 +642,10 @@ function capOrders(region: Region, requested: Uint8Array) {
   items: for (let i = 5; i < products.length; i++) {
     // Only a positive order can be capped or extended by a later contract.
     if (!requested[i]) continue
+    if (plans && capSharedOrders(plans, sites, i)) {
+      region.shared[i] = true
+      continue
+    }
     let total = 0,
       pending = 0,
       made = 0,
@@ -1305,7 +1310,7 @@ export function groundMarket(
     }
     if (!region.sites.length) continue
     region.sites.sort((a, b) => stable(a.b.id, b.b.id))
-    if (!wasmGaps && region.sites.length > 1) capOrders(region, requested)
+    if (!wasmGaps && region.sites.length > 1) capOrders(region, requested, orders.openingPlans)
     regions.push(region)
     const body = region.sites[0].b.bodyId
     const list = bodies.get(body)
@@ -1353,18 +1358,19 @@ export function groundMarket(
           }
           if (!wasmGaps) {
             total += amount * depot.bids[i]
-            volume += products[i].mass * depot.b.plant.target[i]
+            if (!depot.row.handling) volume += products[i].mass * depot.b.plant.target[i]
           }
         }
         if (!wasmGaps) {
           // Only markets with multiple ports need handling capacity.
-          const { service, capacity, manualRoom } = handlingCapacity(depot.b, volume)
+          const handling = depot.row.handling ?? handlingCapacity(depot.b, volume)
+          const { capacity, manualRoom } = handling
           depot.sent = depot.received = capacity
           depot.manualRoom = manualRoom
           depot.emergency = manualRoom > 0
           if (depot.emergency) manualHandling = true
-          depot.domesticDays = Math.ceil(3 / service)
-          depot.foreignDays = Math.ceil(8 / service)
+          depot.domesticDays = 'service' in handling ? Math.ceil(3 / handling.service) : handling.domesticDays
+          depot.foreignDays = 'service' in handling ? Math.ceil(8 / handling.service) : handling.foreignDays
           // Cash alone is a lower bound on approved funds at an open
           // desk. Only price the credit line if it can affect the share.
           if (total > 0 && (!depot.eligible || total > (depot.b.merchants ?? 0))) {

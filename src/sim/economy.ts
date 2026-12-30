@@ -1,3 +1,4 @@
+import type { PopulationPlan } from './monthlyPopulation'
 import { reviewCapacity } from './industry'
 import {
   emergencyRate,
@@ -189,9 +190,9 @@ export function populationConditions(b: Base, f: Faction) {
           birthReserve(b)
   return { limits, space, care, safety, attrition }
 }
-function updatePopulation(b: Base, f: Faction) {
+function updatePopulation(b: Base, f: Faction, plan?: PopulationPlan) {
   const { limits, space, care, safety, attrition } = populationConditions(b, f)
-  planPopulation(b, f, space, care, safety, attrition)
+  planPopulation(b, f, space, care, safety, attrition, plan)
   return limits
 }
 
@@ -223,6 +224,7 @@ export function refresh(
   f: Faction,
   opening?: number[],
   closing = false,
+  population?: PopulationPlan,
 ) {
   b.operationBatch = undefined
   const available = opening ?? b.plant?.available
@@ -241,7 +243,7 @@ export function refresh(
   let production = 0,
     potential = 0,
     refined = 0
-  const limits = updatePopulation(b, f)
+  const limits = updatePopulation(b, f, population)
   const industry = operatingUnits(b, f)
   const powerTech = installedTech(b, 2, f).energy ?? 1
   for (let i = 0; i < resources.length; i++) {

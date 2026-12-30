@@ -25,6 +25,8 @@ import { prepareReview, reviewWords } from './monthlyReview'
 import { branchWords, prepareBranches } from './monthlyBranches'
 import { prepareResidents, residentWords } from './monthlyResidents'
 import { START_DAY } from './core'
+import { portWords, preparePorts } from './monthlyPorts'
+import { populationWords, preparePopulation } from './monthlyPopulation'
 
 type Monthly = NonNullable<typeof engine>['production']
 
@@ -46,7 +48,8 @@ export function monthlyWords(areas: number, sites: number, pooled: number, activ
       housingWords(areas, sites, groups) + projectWords(areas, sites) +
       reclaimWords(sites) + academyWords(sites, shops) + constructionWords(sites, jobs) +
       invoiceWords(sites, factories, facilities) + reviewWords(areas, factories, shops) +
-      residentWords(areas, sites) + branchWords(areas, sites, shops)
+      residentWords(areas, sites) + branchWords(areas, sites, shops) + portWords(areas, sites) +
+      populationWords(sites)
   }
   return extra + areas * (gradeWords + allocationRegionWords) +
     sites * learningSiteWords + pooled * allocationSiteWords
@@ -105,8 +108,12 @@ export function prepareMonthlyBatch(
   sizes[14] = residents?.data.length ?? 0
   const branches = prepareBranches(district, monthly)
   sizes[15] = branches?.data.length ?? 0
+  const ports = preparePorts(world, sites, b, monthly)
+  sizes[16] = ports.length
+  const population = preparePopulation(sites, owner, monthly, renewal.expansion)
+  sizes[17] = population?.data.length ?? 0
   return { grades, learning, operating: {
-    upkeep, housing, development, recycling, academy, work, invoices, review, residents, branches,
+    upkeep, housing, development, recycling, academy, work, invoices, review, residents, branches, ports, population,
   } }
 }
 

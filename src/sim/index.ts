@@ -264,7 +264,7 @@ function closeMonth(w: World, cycle: number) {
 
 function settleMonth(w: World, cycle: number) {
   if (wasm?.world && !wasm.resident) wasm.world.state.bind(w)
-  productionMonth(w, cycle, false, openProductionMonth(w))
+  const reports = productionMonth(w, cycle, false, openProductionMonth(w))
   const sites = baseIndex(w).all
   if (wasm?.world) closeInstitutions(wasm.world, w, sites)
   for (const b of sites) {
@@ -276,14 +276,14 @@ function settleMonth(w: World, cycle: number) {
   }
   postMonthlySales(w, () => {
     withTariffBook(w, () => {
-      const orders = commerce(w, cycle)
+      const orders = commerce(w, cycle, reports?.ports)
       surveyExports(w, orders)
       buyForExport(w)
     })
-    closeAccounts(w, openBilateralTrade(w))
+    closeAccounts(w, openBilateralTrade(w), reports?.ports)
   })
   reviewSalvage(w)
-  closeBudget(w)
+  closeBudget(w, true, reports?.finance)
   auditBudgets(w)
   creditMonth(w)
   closeAllPlots(w, true)
@@ -298,7 +298,7 @@ function settleMonth(w: World, cycle: number) {
   serveStations(w)
   planColonies(w)
   const residents = baseIndex(w).all
-  closeDemography(residents, w.autonomyStudy)
+  closeDemography(residents, w.autonomyStudy, reports?.population)
   observeEconomy(w)
   reviewPolicies(w)
   conflicts(w)

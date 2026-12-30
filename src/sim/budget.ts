@@ -1,4 +1,5 @@
 import { closeFiscal } from './budgetWasm'
+import type { MonthlyFinance } from './monthlyFinance'
 import { engine } from '../wasm/engine'
 import { settlePeace } from './postwar'
 import { housingOutput } from './housing'
@@ -119,11 +120,12 @@ function nextRate(current: number, need: number, giveback: number) {
 
 // Flow figures are annualized at the same rate as GDP. Cash, auctions and
 // outstanding principal post only the elapsed 30 days, once per closing.
-export function closeBudget(w: World, updatePrices = true) {
+export function closeBudget(w: World, updatePrices = true, pending?: MonthlyFinance) {
+  const monthly = pending?.consume(w)
   if (engine?.world) return closeFiscal(engine.world, w, updatePrices)
   const paid = releaseWarrants(w)
   const taxes = taxByOwner(w)
-  const claims = claimBooks(w)
+  const claims = monthly?.pensions?.() ?? claimBooks(w)
   const sites: Record<string, Base[]> = {}
   for (const id in w.bases) {
     const b = w.bases[id]
@@ -137,20 +139,22 @@ export function closeBudget(w: World, updatePrices = true) {
   const benefits: number[] = []
   function domestic(f: World['factions'][string]) {
     const homes = sites[f.id] ?? []
+    const forecast = monthly?.country(f, homes)
+    const schedule = forecast?.support
     const offset = weights.length
     const a = f.accounts!
     let rent = 0
-    let premiums = 0,
-      payouts = 0,
+    let premiums = forecast?.premiums ?? 0,
+      payouts = forecast?.payouts ?? 0,
       pressure = 0,
       population = 0,
-      income = 0,
-      taxablePayroll = 0,
+      income = forecast?.wages?.income ?? 0,
+      taxablePayroll = forecast?.wages?.taxable ?? 0,
       research = 0,
       allocation = 0,
       subsidy = 0,
-      recipients = 0,
-      support = 0,
+      recipients = schedule?.recipients ?? 0,
+      support = schedule?.total ?? 0,
       force = 0,
       jobless = 0
     for (const b of homes) {
@@ -158,24 +162,31 @@ export function closeBudget(w: World, updatePrices = true) {
       research += (b.academy?.spent ?? 0) / dt
       allocation += (b.academy?.allowance ?? 0) / dt
       subsidy += (b.subsidy ?? 0) / dt
-      const residents = weight(b),
-        payment = incomeSupport(b)
-      weights.push(residents)
-      benefits.push(payment)
-      recipients += residents
-      support += payment
+      if (!schedule) {
+        const residents = weight(b),
+          payment = incomeSupport(b)
+        weights.push(residents)
+        benefits.push(payment)
+        recipients += residents
+        support += payment
+      }
       if (b.unmanned || !b.labor) continue
-      premiums += (b.insurance?.premiums ?? 0) / dt
-      payouts += (b.insurance?.payouts ?? 0) / dt
-      population += b.population
-      pressure +=
-        b.population * ((b.demography?.elder ?? 0.12) * 1.8 + b.unrest / 150)
-      income += b.labor.incomeTax / dt
-      taxablePayroll += b.labor.payroll / dt
-      force += b.labor.force
-      jobless += b.labor.unemployed
+      if (forecast?.premiums === undefined) premiums += (b.insurance?.premiums ?? 0) / dt
+      if (forecast?.payouts === undefined) payouts += (b.insurance?.payouts ?? 0) / dt
+      if (forecast?.strain === undefined) {
+        population += b.population
+        pressure += b.population * ((b.demography?.elder ?? 0.12) * 1.8 + b.unrest / 150)
+      }
+      if (!forecast?.wages) {
+        income += b.labor.incomeTax / dt
+        taxablePayroll += b.labor.payroll / dt
+      }
+      if (!schedule) {
+        force += b.labor.force
+        jobless += b.labor.unemployed
+      }
     }
-    const unemployment = force ? jobless / force : 0
+    const unemployment = schedule?.unemployment ?? (force ? jobless / force : 0)
     if (updatePrices) renewPrices(f, unemployment)
     const corporate = taxes[f.id] ?? 0
     const consumption = consumptionRate * Math.max(0, (a.household ?? 0) - rent)
@@ -198,6 +209,7 @@ export function closeBudget(w: World, updatePrices = true) {
       war,
       current,
       budgetDesk(f),
+      forecast?.debt,
     )
     return {
       auction,
@@ -208,8 +220,8 @@ export function closeBudget(w: World, updatePrices = true) {
       offset,
       premiums,
       payouts,
-      pressure,
-      population,
+      strain: forecast?.strain ?? pressure / Math.max(1, population),
+      schedule,
       income,
       taxablePayroll,
       research,
@@ -245,8 +257,8 @@ export function closeBudget(w: World, updatePrices = true) {
       offset,
       premiums,
       payouts,
-      pressure,
-      population,
+      strain,
+      schedule,
       income,
       taxablePayroll,
       research,
@@ -383,7 +395,7 @@ export function closeBudget(w: World, updatePrices = true) {
     let bidders = 0
     for (let i = 0; i < homes.length; i++) {
       const b = homes[i]
-      bids[i] = weights[offset + i] * worksWeight(w, b)
+      bids[i] = (schedule ? schedule.weight(i) : weights[offset + i]) * worksWeight(w, b)
       bidders += bids[i]
     }
     const fill = planned > 0 ? executed / planned : 0
@@ -404,10 +416,10 @@ export function closeBudget(w: World, updatePrices = true) {
     if (recipients > 0)
       for (let i = 0; i < homes.length; i++) {
         const b = homes[i]
-        const share = dt * (weights[offset + i] / recipients)
+        const share = schedule ? schedule.share(i) : dt * (weights[offset + i] / recipients)
         b.transfer =
           ordinary * share +
-          (directed ? directed * dt * (benefits[offset + i] / support) : 0)
+          (directed ? directed * dt * (schedule ? schedule.directed(i) : benefits[offset + i] / support) : 0)
         // Soldiers, administrators and site staff are paid wages.
         b.publicPay = personnel * share * (1 - procurementShare)
         publicAssignments(b, b.publicPay, military)
@@ -477,7 +489,7 @@ export function closeBudget(w: World, updatePrices = true) {
     )
     renewInsurance(
       f,
-      pressure / Math.max(1, population),
+      strain,
       taxablePayroll * dt,
       premiums * dt,
       payouts * dt,

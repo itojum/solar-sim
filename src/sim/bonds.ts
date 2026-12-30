@@ -67,6 +67,7 @@ type Subscribers = {
   registry: Registry
   rows: Holder[]
   amounts: Float64Array
+  slots?: Float64Array
 }
 const subscribers = new WeakMap<Lot['claims'], Subscribers>()
 function holders(lot: Lot, registry: Registry) {
@@ -79,7 +80,7 @@ function holders(lot: Lot, registry: Registry) {
     rows.push(holder(registry, keys[i]))
     amounts[i] = lot.claims[keys[i]]
   }
-  const entries = { registry, rows, amounts }
+  const entries: Subscribers = { registry, rows, amounts }
   subscribers.set(lot.claims, entries)
   return entries
 }
@@ -190,6 +191,7 @@ export function openAuction(
   war: boolean,
   rate: number,
   desk?: AuctionDesk,
+  openingDebt?: OpeningDebt,
 ) {
   const last = f.budget,
     previous = last?.finance
@@ -307,7 +309,22 @@ export function openAuction(
     return claims[owner.slot] ?? register(owner)
   }
   let interest = 0
-  for (const lot of opening(last, w.day)) {
+  if (openingDebt) {
+    // Existing claims come first, then the bank and this month's new
+    // bidders. Keep the actual recipients and bidding cash live until now.
+    const { owners, data, start, order } = openingDebt
+    book.lots = openingDebt.remaining
+    book.maturity = openingDebt.maturity
+    interest = openingDebt.interest
+    for (let j = 0; j < owners.length && data[order + j] >= 0; j++) {
+      const slot = data[order + j]
+      const a = register(owners[slot])
+      const at = start + 4 * slot
+      a.maturing = data[at + 1]
+      a.coupon = data[at + 2]
+      a.held = data[at + 3]
+    }
+  } else for (const lot of opening(last, w.day)) {
     const mature = lot.due <= w.day
     if (!mature) book.lots.push(lot)
     const { rows, amounts } = holders(lot, registry)
@@ -677,6 +694,79 @@ export function fiscalIssue(w: World, f: Faction, homes: Base[]) {
 }
 
 type Issue = ReturnType<typeof fiscalIssue>
+
+type OpeningDebt = {
+  owners: Holder[]
+  remaining: Lot[]
+  data: Float64Array
+  start: number
+  order: number
+  maturity: number
+  interest: number
+}
+
+// A registry's slots correspond to Map insertion order. Pack each fixed
+// cohort once and let Zig resolve every investor's first appearance in the
+// outstanding lots. Bidders without outstanding claims still come last.
+const addressesBySlot = new WeakMap<Registry, Holder[]>()
+export function prepareDebt(w: World, f: Faction) {
+  const lots = opening(f.budget, w.day)
+  if (!lots.length) return
+  let registry = registries.get(f)
+  if (!registry) registries.set(f, (registry = new Map()))
+  const entries: Subscribers[] = []
+  const remaining: Lot[] = []
+  let words = 0
+  for (const lot of lots) {
+    if (lot.due > w.day) remaining.push(lot)
+    const book = holders(lot, registry)
+    if (!book.slots) {
+      const pairs = (book.slots = new Float64Array(book.rows.length * 2))
+      for (let i = 0; i < book.rows.length; i++) {
+        pairs[2 * i] = book.rows[i].slot
+        pairs[2 * i + 1] = book.amounts[i]
+      }
+    }
+    entries.push(book)
+    words += 3 + book.slots.length
+  }
+  let slots = addressesBySlot.get(registry)
+  if (!slots || slots.length !== registry.size)
+    addressesBySlot.set(registry, (slots = Array.from(registry.values())))
+  const owners = slots
+  if (!owners.length) return
+  const count = owners.length
+  let data: Float64Array
+  let start = 0
+  function write(raw: Float64Array, offset: number) {
+    data = raw
+    start = offset
+    let k = start + 5 * count
+    for (let j = 0; j < entries.length; j++) {
+      const book = entries[j]
+      data[k++] = lots[j].rate
+      data[k++] = +(lots[j].due <= w.day)
+      data[k++] = book.rows.length
+      data.set(book.slots!, k)
+      k += book.slots!.length
+    }
+  }
+  function read(interest: number, maturity: number): OpeningDebt | undefined {
+    // A haircut invalidates subscribers. A merger can replace the issuer,
+    // preserve the amounts and still require different payment addresses.
+    const current = opening(f.budget, w.day)
+    if (current.length !== entries.length || registry !== registries.get(f)) return
+    let k = start + 5 * count
+    for (let i = 0; i < current.length; i++) {
+      const lot = current[i]
+      if (lot !== lots[i] || lot.rate !== data[k] || +(lot.due <= w.day) !== data[k + 1] ||
+          subscribers.get(lot.claims) !== entries[i]) return
+      k += 3 + entries[i].slots!.length
+    }
+    return { owners, remaining, data, start, order: start + 4 * count, interest, maturity }
+  }
+  return { words, count, write, read }
+}
 
 export function enterClaims(issue: Issue, d: Float64Array, k: number) {
   for (const owner of issue.owners) d[k++] = sector(owner.key)
