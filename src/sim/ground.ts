@@ -1,3 +1,4 @@
+import { pricedOut, screenSellers, type GroundIndex } from './groundIndex'
 import { groundLots } from './groundLots'
 import { contractQuotes } from './groundContracts'
 import { poolLots } from './groundPool'
@@ -1106,7 +1107,7 @@ function groupContracts(contracts: Agreement[], nodes: Map<string, Depot>) {
 
 export function groundMarket(
   w: World,
-  contracts: Agreement[],
+  contracts: Agreement[] | GroundIndex,
   incoming: Map<string, Float64Array>,
   _locked: Map<string, number>,
   resales: Map<Port, Map<number, ResaleBid>> = new Map(),
@@ -1250,7 +1251,9 @@ export function groundMarket(
       }
     }
   }
-  const due = groupContracts(contracts, nodes)
+  const clearing = Array.isArray(contracts)
+    ? { due: groupContracts(contracts, nodes) }
+    : { index: contracts, ports: contracts.resolve(nodes) }
   // Scratch lists do not escape the synchronous auction.
   const ordersForItem: Request[] = [],
     sellersForItem: Supply[] = []
@@ -1261,7 +1264,7 @@ export function groundMarket(
   // A nested market must acquire its own rows until this auction ends.
   if (buffer) buffer.rows = undefined
   const spot = wasm?.world ? new QuoteBook() : undefined
-  const auction = spot
+  const auction = spot && Array.isArray(contracts)
     ? new GroundAuction(new Set([...nodes.keys(), ...contracts.map(a => a.from)]))
     : undefined
   const sales = spot ? new GroundSales(w) : undefined
@@ -1639,6 +1642,17 @@ export function groundMarket(
     }
   }
 
+  function fillContract(i: number, a: Agreement, source: Supply, order: Request) {
+    // Freight and quality cannot rescue a bid below the asking price.
+    if (!(source.left > 0) || source.ask >= order.bid) return
+    if (!lineDemand(order.depot.b, i)) return
+    const q = quote(w, source, order, i, contractQuote, a)
+    if (q) {
+      contractQuote = q
+      honor(i, q, a)
+    }
+  }
+
   function fillContracts(i: number, rows: Agreement[]) {
     // Sorting only within the commodity preserves contract precedence.
     if (auction) {
@@ -1653,14 +1667,7 @@ export function groundMarket(
       const source = from.offer,
         order = to.order
       if (!source || !order || order.resale || !(order.left > 0)) continue
-      // Freight and quality cannot rescue a bid below the asking price.
-      if (!(source.left > 0) || source.ask >= order.bid) continue
-      if (!lineDemand(to.b, i)) continue
-      const q = quote(w, source, order, i, contractQuote, a)
-      if (q) {
-        contractQuote = q
-        honor(i, q, a)
-      }
+      fillContract(i, a, source, order)
     }
   }
 
@@ -1702,19 +1709,22 @@ export function groundMarket(
       if (!pool(region, i, orders, sellers)) separate = false
     }
     if (!orders.length || (!auction && !sellers.length)) return
+    const baseFreight = 0.008 * products[i].mass
+    // A full sort is only needed on large ladders. Compact in original
+    // order so tied offers keep their precedence, including linked lots.
+    if (clearing.index && sellers.length > 12) {
+      screenSellers(sellers, orders, baseFreight)
+      if (!sellers.length) return
+    }
     if (!auction && sellers.length > 1) rank(sellers, byAsk)
     let count = 0
-    const baseFreight = 0.008 * products[i].mass
     if (!auction) for (let j = 0; j < orders.length; j++) {
       const order = orders[j]
       if (separate && !shipping && !canBid(order, i)) continue
       order.start = count
       for (let k = 0; k < sellers.length; k++) {
         const seller = sellers[k]
-        // Sorted asks. Even a zero-distance domestic shipment must pay
-        // this much freight. Keep the same grouping as localFreight.
-        if (seller.ask >= order.bid ||
-          (seller.ask >= 0 && seller.ask + (baseFreight + seller.ask * 0.008) >= order.bid)) break
+        if (pricedOut(seller.ask, order.bid, baseFreight)) break
         if (
           seller.depot.region.sites.length === 1 &&
           seller.keep >= seller.quantity &&
@@ -1760,7 +1770,8 @@ export function groundMarket(
       if (lots) lots(i)
       else for (const { book, demand } of markets) prepareLots(w, book, i, demand[i])
       settlement = 0
-      if (due[i].length) fillContracts(i, due[i])
+      if (clearing.index) clearing.index.visit(i, clearing.ports, fillContract)
+      else if (clearing.due[i].length) fillContracts(i, clearing.due[i])
       for (const { book, demand } of markets) if (demand[i]) clearSpot(i, book)
       for (let r = 0; r < regions.length; r++) {
         const region = regions[r]

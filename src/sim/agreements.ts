@@ -1,3 +1,4 @@
+import { GroundIndex } from './groundIndex'
 import { engine } from '../wasm/engine'
 import { agreementReview, portOrders } from './linesWasm'
 import { baseIndex } from './baseIndex'
@@ -43,7 +44,14 @@ export type Agreement = {
 // the same insertion order without re-enumerating its keys twice per auction.
 // A loaded world has a new ledger and rebuilds this index on first use.
 type Ledger = NonNullable<World['agreements']>
-type Entry = { key: string; agreement: Agreement; from: Base; to: Base }
+type Entry = {
+  key: string
+  agreement: Agreement
+  from: Base
+  to: Base
+  groundId?: number
+}
+const groundBooks = new WeakMap<Entry[], GroundIndex>()
 type Routes = { bases: ReturnType<typeof baseIndex>; rows: Entry[] }
 const indexes = new WeakMap<Ledger, Routes>()
 function entries(w: World, ledger: Ledger) {
@@ -264,10 +272,19 @@ function end(w: World, key: string, a: Agreement, reason: string) {
   if (w.lines) delete w.lines[key]
 }
 
-export function dueAgreements(w: World) {
+export function dueAgreements(w: World): Agreement[]
+export function dueAgreements(w: World, items: number): Agreement[] | GroundIndex
+export function dueAgreements(w: World, items = 0) {
   const local: Agreement[] = []
   if (!w.agreements) return local
   const index = entries(w, w.agreements)
+  let book = groundBooks.get(index)
+  if (items && !engine?.world && !book) {
+    book = new GroundIndex(items)
+    groundBooks.set(index, book)
+  }
+  const ground = items && !engine?.world ? book : undefined
+  ground?.begin()
   // Keep the surviving routes in insertion order. A later agreement for a
   // retired route will be appended, just as it is in the serialized ledger.
   const review =
@@ -281,6 +298,7 @@ export function dueAgreements(w: World) {
         due = review[offset + 1]
       offset += 14
       if (status === 1) {
+        book?.retire(entry)
         delete w.agreements[key]
         continue
       }
@@ -301,11 +319,15 @@ export function dueAgreements(w: World) {
       !a.inTransit &&
       w.day - (a.ended ?? a.expires) >= 90
     ) {
+      book?.retire(entry)
       delete w.agreements[key]
       continue
     }
     index[kept++] = entry
-    if (a.state === '終了') continue
+    if (a.state === '終了') {
+      book?.retire(entry)
+      continue
+    }
     if (
       !from ||
       !to ||
@@ -339,11 +361,13 @@ export function dueAgreements(w: World) {
         a.reason = '満期・価格再交渉'
       }
     }
-    if (from.bodyId === to.bodyId && !from.ring && !to.ring && a.next <= w.day)
-      local.push(a)
+    if (from.bodyId === to.bodyId && !from.ring && !to.ring && a.next <= w.day) {
+      if (ground) ground.mark(entry, kept)
+      else local.push(a)
+    }
   }
   index.length = kept
-  return local
+  return ground ?? local
 }
 
 // Reserve buyer credit for one future lot without booking output or a sale.
