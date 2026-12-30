@@ -40,7 +40,7 @@ import { exportable, reviewSupply } from './regionalPolicy'
 import { groundMarket } from './ground'
 import { baseIndex } from './baseIndex'
 import { reviewNow } from './rotation'
-import { shortlist } from './shortlist'
+import { RankWindow } from './shortlist'
 import { payer, shipGroups, shipIds } from './shipIds'
 import { planFleets } from './fleetPlan'
 import {
@@ -726,10 +726,20 @@ function clearMarket(
     const bid = orders.at(to).bid(i)
     const candidates = candidatesForGround
     candidates.length = 0
-    for (const quote of direct[i]) {
+    const suppliers = direct[i]
+    for (let j = 0; j < suppliers.length; j++) {
+      const quote = suppliers[j]
       const from = quote.from
       if (from.bodyId === to.bodyId && !from.ring && !to.ring) continue
       if (!from.parked?.length) continue
+      // The route's review date does not depend on the product, quality
+      // or tariff. Reject an off-cycle pair before quoting any of them.
+      let due = quote.surveyed.get(to)
+      if (due === undefined) {
+        due = survey(w, from, to, period)
+        quote.surveyed.set(to, due)
+      }
+      if (!due) continue
       const ask = quote.row.ask(i)
       const grade = relativeGrade(from, to, i)
       if (ask >= Math.min(maxLanded * grade, bid) || available(from) <= 0)
@@ -745,15 +755,7 @@ function clearMarket(
       const key = lineKey(from, to, i)
       if (w.lines?.[key] || attempted.has(key) || agreementForKey(w, key))
         continue
-      let due = quote.surveyed.get(to)
-      if (due === undefined) {
-        due = survey(w, from, to, period)
-        quote.surveyed.set(to, due)
-      }
-      if (
-        !due ||
-        !(exportable(w, from, to, i, shippingStock(w, from, i, quote.row)) > 0)
-      )
+      if (!(exportable(w, from, to, i, shippingStock(w, from, i, quote.row)) > 0))
         continue
       candidates.push({
         offer: { from, to, item: i, quantity, score: 0, maxLanded },
@@ -788,7 +790,7 @@ function clearMarket(
   // Give the spot market its own bounded search. Successful bookings
   // still consume handling slots and are included in incoming quantities.
   searches.clear()
-  const selected: Seller[] = []
+  const range = new RankWindow()
   const buyers: SpaceBuyer[] = []
   for (const to of reviewing) {
     if (exhausted(to)) continue
@@ -858,7 +860,9 @@ function clearMarket(
         (to.plant.forecast?.[i] ?? 0) - (to.plant.available?.[i] ?? 0),
       )
       let candidates: Candidate[] | undefined
-      for (const quote of shortlist(asks, reviewDay, to.id, selected)) {
+      range.select(asks.length, reviewDay, to.id)
+      for (let pos = 0; pos < range.count; pos++) {
+        const quote = asks[range.index(pos)]
         const { from, ask, surveyed } = quote
         if (ask >= cap) break
         if (

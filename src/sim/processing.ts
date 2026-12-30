@@ -1,6 +1,6 @@
 import { engine } from '../wasm/engine'
-import { shortlist, marketLimit } from './shortlist'
-import { costBreakdown } from './costing'
+import { RankWindow, marketLimit } from './shortlist'
+import { quoteProductionCost } from './costing'
 import { factoryFor, firstFactory, factoryLayout, hasLand } from './factories'
 import { installed } from './industry'
 import type { Port } from './portQuotes'
@@ -25,9 +25,11 @@ export function fullOverhead(scale: number, i: number, lines = 1) {
 
 function localFeed(b: Port, recipe: ProductionLine['recipe']) {
   let volume = 0
-  for (const [j, units] of recipe)
+  for (let k = 0; k < recipe.length; k++) {
+    const j = recipe[k][0], units = recipe[k][1]
     if ((j === 1 || j >= 5) && units > 0)
       volume = Math.max(volume, b.plant.made[j] / units)
+  }
   return volume
 }
 
@@ -83,15 +85,17 @@ function quotePlants(
     line.shop = from.businesses?.[name]
     line.gear = gear
     line.recipe = recipe
-    const cost = costBreakdown(from, f, i, line).total
-    const offer = offers[count++]
+    let offer = offers[count++]
     if (offer) {
       offer.from = from
       offer.built = built
       offer.capacity = capacity
-      offer.cost = cost
       offer.orders = offer.value = 0
-    } else offers.push({ from, built, capacity, cost, orders: 0, value: 0 })
+    } else {
+      offer = { from, built, capacity, cost: NaN, orders: 0, value: 0 }
+      offers.push(offer)
+    }
+    quoteProductionCost(from, f, i, line, offer)
   }
   offers.length = count
 }
@@ -123,7 +127,7 @@ export function surveyProcessing(
   const offers: Offer[] = []
   const eligible: Offer[] = []
   const prices: number[] = []
-  const selected: Offer[] = []
+  const range = new RankWindow()
   const ledger = engine?.world ? [caution] : undefined
   const plans: { from: Port; item: number; offset: number; built: boolean }[] =
     []
@@ -193,7 +197,9 @@ export function surveyProcessing(
         ledger[start + 1]++
         const n = ledger.length + 2
         ledger.push(gap, bid, 0)
-        for (const offer of shortlist(offers, w.day, port.id, selected)) {
+        range.select(offers.length, w.day, port.id)
+        for (let pos = 0; pos < range.count; pos++) {
+          const offer = offers[range.index(pos)]
           const { from } = offer
           if (ranked && bid <= caution * offer.cost) break
           if (from.bodyId === port.bodyId) continue
@@ -215,7 +221,9 @@ export function surveyProcessing(
       if (ranked && bid <= caution * offers[0].cost) continue
       let room = 0
       eligible.length = 0
-      for (const offer of shortlist(offers, w.day, port.id, selected)) {
+      range.select(offers.length, w.day, port.id)
+      for (let pos = 0; pos < range.count; pos++) {
+        const offer = offers[range.index(pos)]
         const { from, capacity, orders, cost } = offer
         if (bid <= caution * cost) {
           if (ranked) break

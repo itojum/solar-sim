@@ -157,9 +157,12 @@ export function sellOutput(
     total.receipts = undefined
   }
   if (!branches) localOutput(b, name, items, total, undefined, workplace)
-  else
-    for (const { site, shop, workplace: local } of branches)
+  else {
+    for (let j = 0; j < branches.length; j++) {
+      const { site, shop, workplace: local } = branches[j]
       localOutput(site, name, items, total, shop, local)
+    }
+  }
   return total
 }
 
@@ -234,13 +237,16 @@ function localOutput(
     b, name, shop, workplace?.items, branch ? undefined : workplace?.gear?.tools,
   )
   // For a finite numerator, the overflow threshold is at most one.
-  // Avoid forming a subnormal quotient for ordinary small payrolls.
+  // Also, 2 / MAX_VALUE is less than the smallest normal double. For
+  // small payrolls and a normal denominator we need no tiny quotient.
   const active =
     madeCost > 0 &&
     ((madeCost > 1 && Number.isFinite(wages)) ||
+      (madeCost >= minNormal && Math.abs(wages) <= 2) ||
       madeCost > Math.abs(wages) / Number.MAX_VALUE)
   const adjustment = active ? Math.max(0, 1 + wages / madeCost) : 1
-  for (const i of items) {
+  for (let k = 0; k < items.length; k++) {
+    const i = items[k]
     const purchase = ledger.purchases?.[i]
     if (purchase) {
       collected += purchase.revenue
@@ -309,7 +315,8 @@ function localOutput(
     const value = cost - loss + produced
     const empty =
       units === 0 ||
-      ((units <= 1 || !Number.isFinite(value)) &&
+      // output() has already removed subnormal quantities.
+      (value > 2 && (units <= 1 || !Number.isFinite(value)) &&
         units <= value / Number.MAX_VALUE)
     const average = empty ? 0 : value / units
     let sent = 0

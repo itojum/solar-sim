@@ -3,7 +3,7 @@ import { baseIndex } from './baseIndex'
 import { shipIds } from './shipIds'
 import { clearRow, numericRow } from './numericRows'
 import { OrderBook, type PortOrders } from './orderBook'
-import { shortlist, marketLimit } from './shortlist'
+import { RankWindow, marketLimit } from './shortlist'
 import { lastComponent, surveyProcessing } from './processing'
 import { growPit } from './pits'
 import { plantLines } from './pitLines'
@@ -158,7 +158,7 @@ export function surveyExports(w: World, book = new OrderBook()) {
   if (engine?.world) book.prepare(rows.map((row) => row.port))
   surveyProcessing(w, rows, exporters, incoming, roughFreight, caution)
   const sources = exporters.filter((port) => !port.ring)
-  const selected: Buyer[] = []
+  const range = new RankWindow()
   const ledger = engine?.world ? [caution] : undefined
   const plans: { from: Port; item: number; offset: number; name: string }[] = []
   // Each mineral is settled before the next. Keep the short lists and
@@ -251,7 +251,9 @@ export function surveyExports(w: World, book = new OrderBook()) {
           0,
           0,
         )
-        for (const buyer of shortlist(buyers, w.day, from.id, selected)) {
+        range.select(buyers.length, w.day, from.id)
+        for (let pos = 0; pos < range.count; pos++) {
+          const buyer = buyers[range.index(pos)]
           if (ranked && buyer.bid / caution <= cost) break
           const port = buyer.port
           if (port.bodyId === from.bodyId) continue
@@ -269,7 +271,9 @@ export function surveyExports(w: World, book = new OrderBook()) {
       let best = 0,
         gap = 0
       const first = count
-      for (const buyer of shortlist(buyers, w.day, from.id, selected)) {
+      range.select(buyers.length, w.day, from.id)
+      for (let pos = 0; pos < range.count; pos++) {
+        const buyer = buyers[range.index(pos)]
         const { port, bid } = buyer
         if (bid / caution <= cost) {
           if (ranked) break

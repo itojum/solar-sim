@@ -195,6 +195,19 @@ export function costBreakdown(
   return calculateCost(b, f, i, line)!
 }
 
+// A prospective factory needs the unclamped total at local purchase
+// prices. The embedded freight breakdown cannot change that total.
+// Quote into the survey's own offer without touching the actual ledger.
+export function quoteProductionCost(
+  b: Base,
+  f: Faction,
+  i: number,
+  line: ProductionLine,
+  offer: { cost: number },
+) {
+  calculateCost(b, f, i, line, undefined, offer)
+}
+
 // A closing stores only the total and freight. Avoid constructing the
 // detailed report for every active line and every price review.
 function calculateCost(
@@ -203,6 +216,7 @@ function calculateCost(
   i: number,
   line?: ProductionLine,
   post?: Plant,
+  offer?: { cost: number },
 ) {
   const p = b.plant
   const item = products[i]
@@ -219,7 +233,7 @@ function calculateCost(
     const unit = p?.price[r] ?? products[r].price
     if (r === 2) energy += unit * qty
     else materials += unit * qty
-    freight += (p?.embeddedFreight?.[r] ?? p?.stockFreight?.[r] ?? 0) * qty
+    if (!offer) freight += (p?.embeddedFreight?.[r] ?? p?.stockFreight?.[r] ?? 0) * qty
   }
   if (i === 2 && b.grid) {
     const g = b.grid
@@ -291,6 +305,10 @@ function calculateCost(
   // Paid hours already include time lost to rejects and breakdowns.
   const exposed = rate === undefined ? direct : direct - labor
   const loss = (exposed * lossRate) / (1 - lossRate)
+  if (offer) {
+    offer.cost = direct + loss
+    return
+  }
   if (post) {
     const total = clamp(direct + loss, item.price * 1e6, 0.001)
     post.productionCost![i] = total
