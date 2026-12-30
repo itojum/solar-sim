@@ -1,3 +1,4 @@
+import { regionalBooks, regionalStride } from './regionalBooks'
 import { engine } from '../wasm/engine'
 import { poolFirms, postFirms, districtBills } from './regionalFirmWasm'
 import {
@@ -40,6 +41,7 @@ import type { Base, Business, World } from './types'
 // their workplace identifiers. Closed estates must never finance entrants.
 function combine(list: Branch[], commonSize?: number) {
   const first = list[0].shop
+  let cursor = regionalBooks?.start(first) ?? -1
   let cost = 0,
     capacity = 0,
     payroll = 0,
@@ -79,21 +81,34 @@ function combine(list: Branch[], commonSize?: number) {
     const x = part.shop
     const weight = size > 0 ? part.weight / size : 1 / list.length
     part.weight = weight
-    profit += x.profit
+    if (cursor >= 0 && regionalBooks?.valid(cursor, x, part === list[0])) {
+      const a = regionalBooks.prior.packet.data
+      profit = a[cursor + 9]
+      cost = a[cursor + 10]
+      capacity = a[cursor + 11]
+      earningsTrend = a[cursor + 12]
+      turnoverTrend = a[cursor + 13]
+      revenue = a[cursor + 16] ? a[cursor + 14] : undefined
+      losses = a[cursor + 15]
+      cursor += regionalStride
+    } else {
+      cursor = -1
+      profit += x.profit
+      losses = Math.min(losses, x.losses)
+      if (x.revenue !== undefined) revenue = (revenue ?? 0) + x.revenue
+      cost += x.cost ?? 0
+      capacity += x.capacity ?? 0
+      earningsTrend += x.earningsTrend ?? x.profit
+      turnoverTrend += x.turnoverTrend ?? x.revenue ?? 0
+    }
     rate += x.rate * weight
     if (x.rate !== 1) full = false
-    losses = Math.min(losses, x.losses)
     reserves += x.reserves
     customerFunds += x.customerFunds ?? 0
     merchantDue += x.merchantDue ?? 0
     if (!x.newHire) newHire = undefined
-    if (x.revenue !== undefined) revenue = (revenue ?? 0) + x.revenue
-    cost += x.cost ?? 0
-    capacity += x.capacity ?? 0
     payroll += x.payroll ?? 0
-    earningsTrend += x.earningsTrend ?? x.profit
     openingSales += x.openingSales ?? 0
-    turnoverTrend += x.turnoverTrend ?? x.revenue ?? 0
     workers += x.workers ?? 0
     idle += (x.workers ?? 0) * (x.strike ?? 0)
     openings += x.openings ?? 0
@@ -326,6 +341,7 @@ function postBranches(name: string, pooled: Business, sites: Branch[]) {
       const held = (shop.outside ??= {})
       for (const id of investors) held[id] = pooled.outside![id] * weight
     }
+    regionalBooks?.post(shop, shop === sites[0].shop)
     if (name === '造船所' && site.yardActivity) {
       site.yardActivity.sales = site.yardActivity.cost = 0
       delete site.yardActivity.recruiting
@@ -432,7 +448,10 @@ export function reviewRegionalFirms(
       if (localOnly(name)) {
         // Local investors may have participated in a buyout.
         let previous = 0
-        for (const { shop } of branches) previous += shop.reserves
+        for (const { shop } of branches) {
+          previous += shop.reserves
+          regionalBooks?.post(shop, shop === branches[0].shop)
+        }
         if (previous > 0 && previous !== x.reserves)
           for (const { shop } of branches)
             shop.reserves *= x.reserves / previous

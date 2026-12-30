@@ -1,0 +1,78 @@
+import {
+  RegionalBooks,
+  withRegionalBooks,
+  type RegionPacket,
+} from '../sim/regionalBooks'
+
+export type MonthlyPacket = { seq: number; page: RegionPacket }
+export function transfers(page: RegionPacket) {
+  const buffer = page.data.buffer
+  return buffer instanceof ArrayBuffer ? [buffer] : []
+}
+
+// One outstanding request at most. Never wait on the browser event loop:
+// if all 30 days fit into one tick, use the original computation.
+export class Monthly {
+  private worker: Worker
+  private books = new RegionalBooks()
+  private seq = 0
+  private pending = 0
+  private stopped = false
+
+  constructor(worker: Worker) {
+    this.worker = worker
+    worker.onmessage = ({ data }: MessageEvent<MonthlyPacket>) => {
+      if (this.stopped || !this.pending || data.seq !== this.pending) return
+      this.pending = 0
+      // A late page has already been discarded at the closing.
+      if (!this.books.busy) return
+      this.books.prior.packet = data.page
+      this.books.complete()
+    }
+    worker.onerror = worker.onmessageerror = () => this.stop()
+  }
+
+  stop() {
+    this.stopped = true
+    this.worker.terminate()
+  }
+
+  advance(slot: number, step: () => void) {
+    if (
+      !this.stopped &&
+      slot === 0 &&
+      !this.pending &&
+      this.books.current.packet.count
+    ) {
+      const page = this.books.begin()
+      this.pending = ++this.seq
+      try {
+        this.worker.postMessage({ seq: this.seq, page }, transfers(page))
+      } catch {
+        this.stop()
+      }
+    }
+    if (slot !== 29 || this.stopped) return step()
+    if (this.books.busy) this.books = new RegionalBooks()
+    // If a worker has not replied for a whole extra month, avoid appending
+    // another closing to the same write page.
+    else if (this.pending) {
+      this.stop()
+      return step()
+    }
+    withRegionalBooks(this.books, step)
+  }
+}
+
+export function startMonthly() {
+  try {
+    return new Monthly(
+      new Worker(new URL('./monthlyTask.ts', import.meta.url), {
+        type: 'module',
+        name: 'regional-close',
+      }),
+    )
+  } catch {
+    return undefined
+  }
+}
