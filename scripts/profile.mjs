@@ -46,8 +46,17 @@ export function summarize({ nodes, samples, timeDeltas }, map) {
     else if (parent === 'simulate' && name === 'createWorld')
       phase = '世界の生成'
     else if (phase !== '世界の生成') {
-      if ((name === 'step' || name === 'finishDay') && phase) phase = 'step自身'
-      else if (parent === 'step' || parent === 'finishDay' || parent === 'closeMonth' || parent === 'settleMonth') phase = name
+      // Keep the daily phases comparable across the engine guard.
+      // facilities.ts has a different advance() inside a monthly phase.
+      if (
+        phase && (name === 'step' || name === 'finishDay' ||
+          (parent === 'withDailyTS' && name === 'advance'))
+      ) phase = 'step自身'
+      else if (
+        parent === 'step' || parent === 'finishDay' ||
+        (parent === 'advance' && phase === 'step自身') ||
+        parent === 'closeMonth' || parent === 'settleMonth'
+      ) phase = name
       // 伝票の再利用は市場、二国間取引、決算のすべてを包む。
       // 集計の単位はこのラッパーを導入する前と同じにする。
       else if (

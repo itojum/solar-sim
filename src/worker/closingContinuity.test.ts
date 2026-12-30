@@ -46,8 +46,8 @@ function advance(ticks: number, day: number) {
   expect(end.closings).toHaveLength(Math.floor(day / 30))
   return end
 }
-// Only drive the public worker messages. The integrated engine need not
-// invoke TS step(), including on the last day of a closing period.
+// Drive only the public worker messages. Count production after startup
+// so the opening calibration cannot masquerade as an actual closing.
 it.each(['TS', 'monthly Wasm', 'live Wasm'])(
   '%s resumes before, on and after closing with ordered interventions',
   async (mode) => {
@@ -59,6 +59,7 @@ it.each(['TS', 'monthly Wasm', 'live Wasm'])(
       setEngine(engine)
       function run(resume: boolean) {
         send({ type: 'start', seed: 2026 })
+        const initial = engine?.production.runs ?? 0
         // 30 days/s and 15 ms per callback. Preserve fractional credit.
         for (const [ticks, day] of [
           [65, 29],
@@ -66,6 +67,7 @@ it.each(['TS', 'monthly Wasm', 'live Wasm'])(
           [2, 31],
         ]) {
           const point = advance(ticks, day)
+          if (engine) expect(engine.production.runs - initial).toBe(Math.floor(day / 30))
           if (resume) send({ type: 'start', seed: 2026, save: point })
           if (day === 30) {
             send({
@@ -79,6 +81,7 @@ it.each(['TS', 'monthly Wasm', 'live Wasm'])(
           }
         }
         const end = advance(65, 60)
+        if (engine) expect(engine.production.runs - initial).toBe(2)
         expect(end.fraction).toBeCloseTo(0.3, 10)
         expect(end.world.commands.map((c) => [c.kind, c.day])).toEqual([
           ['accident', START_DAY + 30],
@@ -93,10 +96,10 @@ it.each(['TS', 'monthly Wasm', 'live Wasm'])(
       expect(resumed.closings).toEqual(reference.closings)
       expect(resumed.series).toEqual(reference.series)
       expect(resumed.world).toEqual(reference.world)
-      if (engine) expect(engine.production.runs).toBeGreaterThan(0)
       if (mode === 'live Wasm') {
         const counts = engine!.world!.counts
-        expect(counts[3]).toBeGreaterThanOrEqual(120)
+        // Both 60-day runs advance the clock in TS, even after loading.
+        expect(counts[3]).toBe(0)
         expect(counts[19]).toBe(4)
         expect(counts[20]).toBeGreaterThanOrEqual(4)
       }

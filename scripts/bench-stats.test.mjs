@@ -827,3 +827,25 @@ test('日次比較専用のビルドで切替と入出力の計測位置を照�
     plugin.buildEnd()
   }
 })
+
+test('日次TSの切り替えを挟んでも拠点の集計範囲と月次の内訳が変わらない', () => {
+  const frame = (id, functionName, children = []) => ({
+    id, callFrame: { functionName, url: 'sim.mjs' }, children,
+  })
+  const nodes = [
+    frame(0, 'simulate', [1]), frame(1, 'step', [2]),
+    frame(2, 'withDailyTS', [3]), frame(3, 'advance', [4, 5]),
+    frame(4, 'economy'), frame(5, 'finishDay', [6]),
+    frame(6, 'closeMonth', [7]), frame(7, 'withMonthlyEngine', [8]),
+    frame(8, 'settleMonth', [9]), frame(9, 'productionMonth', [10]),
+    frame(10, 'advance', [11]), frame(11, 'facility'),
+  ]
+  const result = summarize(
+    { nodes, samples: [3, 4, 11], timeDeltas: [10000, 30000, 60000] },
+    { findEntry: () => ({ originalSource: 'src/sim/index.ts' }) },
+  )
+  assert.deepEqual(result.phases.map(({ name, pct }) => [name, pct]), [
+    ['productionMonth', 60], ['economy', 30], ['step自身', 10],
+  ])
+  assert.equal(result.closingMs.closing, 60)
+})
