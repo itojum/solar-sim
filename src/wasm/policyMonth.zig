@@ -24,7 +24,7 @@ const Values = extern struct {
         return if (v.trade >= 50) 1 else 2;
     }
 };
-fn standard(rate: f64, item: usize) f64 {
+pub fn standard(rate: f64, item: usize) f64 {
     const strategic = item >= 34 or item == 13 or item == 21 or item == 26;
     const factor: f64 = if (item < 15) 0.55 else if (strategic) 1.55 else 1.1;
     return @round(100 * @min(0.55, rate * factor)) / 100;

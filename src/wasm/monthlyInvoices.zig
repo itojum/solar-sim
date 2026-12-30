@@ -102,6 +102,27 @@ pub fn factoryBill(data: []const f64, i: usize) ?f64 {
     return site.items[i];
 }
 
+// Named charges use a contiguous table followed by the same number of
+// posting-order slots. Missing charges in a complete table are zero.
+pub fn namedBill(data: []const f64, sites: f64, label: f64) ?f64 {
+    if (data.len < width) return null;
+    var bills: []const f64 = undefined;
+    if (data[0] == 4) {
+        const group: *const Summary = @ptrCast(data.ptr);
+        const header = @sizeOf(Summary) / 8;
+        const n = index(sites, data.len - header + 1) orelse return null;
+        const start = header + n;
+        const length = index(group.slots, (data.len - start) / 2 + 1) orelse return null;
+        bills = data[start..][0..length];
+    } else if (data[0] == 2) {
+        const row: *const Row = @ptrCast(data.ptr);
+        const start = index(row.offset, data.len) orelse return null;
+        bills = data[start..][0 .. (data.len - start) / 2];
+    } else return null;
+    const amount = bills[index(label, bills.len) orelse return null];
+    return if (std.math.isNan(amount)) 0 else amount;
+}
+
 fn index(value: f64, limit: usize) ?usize {
     if (!(value >= 0 and value < @as(f64, @floatFromInt(limit)) and @floor(value) == value)) return null;
     return @intFromFloat(value);
@@ -382,6 +403,9 @@ test "monthly invoices preserve meter, regular recipe, emergency oxygen, fertili
     const bills = data[width + 2 ..];
     try std.testing.expectEqualSlices(f64, &.{ 4, 3, 0, 1 }, bills[8..12]);
     try std.testing.expectEqual(6, bills[4]);
+    try std.testing.expectEqual(6, namedBill(&data, 1, 4).?);
+    try std.testing.expectEqual(0, namedBill(&data, 1, 2).?);
+    try std.testing.expect(namedBill(&data, 1, 8) == null);
     try std.testing.expectEqual(12, bills[3]);
     try std.testing.expectEqual(4, bills[0]);
     try std.testing.expectEqual(4, bills[1]);
@@ -428,4 +452,7 @@ test "monthly invoices finish each local book before pooling and exclude dome pa
     try std.testing.expect(factoryBill(&data, 39) == null);
     group.summary.state = 4;
     try std.testing.expectEqual(9, factoryBill(&data, 39).?);
+    try std.testing.expectEqual(4, namedBill(&data, 2, 0).?);
+    try std.testing.expectEqual(0, namedBill(&data, 2, 2).?);
+    try std.testing.expect(namedBill(&data, 2, 4) == null);
 }

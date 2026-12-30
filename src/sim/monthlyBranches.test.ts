@@ -19,9 +19,22 @@ it('地域企業の支店ごとの売上・給与・利益は、個別決算と�
   const spy = vi.spyOn(branches, 'prepareBranches').mockImplementation((...args) => {
     const plan = prepareBranches(...args)
     if (!plan) return
+    // The only branch input is an offset. All other columns are the
+    // twelve independent outputs per actual dispatch port.
+    expect(plan.data.length).toBe(1 + 12 * args[2]!.claims)
+    expect(plan.data[0]).toBe(args[2]!.start)
     const { open, post } = plan
     plan.open = (row, pooled) => {
       if (!open(row, pooled)) return false
+      if (!opened) {
+        const last = row.branches!.at(-1)!.shop
+        const initial = last.reserves
+        const total = pooled.reserves
+        last.reserves = -1
+        expect(open(row, pooled)).toBe(false)
+        expect(pooled.reserves).toBe(total)
+        last.reserves = initial
+      }
       let reserves = 0, scale = 0
       for (const { site, shop } of row.branches!) {
         reserves += shop.reserves

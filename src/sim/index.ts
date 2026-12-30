@@ -279,7 +279,7 @@ function settleMonth(w: World, cycle: number) {
       const orders = commerce(w, cycle, reports?.ports)
       surveyExports(w, orders)
       buyForExport(w)
-    })
+    }, reports?.tariffs)
     closeAccounts(w, openBilateralTrade(w), reports?.ports)
   })
   reviewSalvage(w)

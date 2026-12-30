@@ -59,6 +59,7 @@ export function prepareReview(
   lines: ProductionLine[],
   renewal: ReturnType<typeof prepareRenewal>,
   monthly: NonNullable<typeof engine>['production'],
+  enabled?: ArrayLike<number>,
 ) {
   const layout = factoryLayout(b)
   const n = layout.items.length
@@ -81,7 +82,12 @@ export function prepareReview(
     const line = lines[i]
     const recipe = processRecipe(b, i, line.workplace)
     if (recipe.length > maxInputs) continue
-    if (!line.shop?.rate || recipe !== line.recipe || (d && !d.capacity[i])) {
+    // A positive operating rate does not guarantee a staffed line. A
+    // disabled plant has no entry in the production recipe stream.
+    if (
+      recipe !== line.recipe ||
+      (enabled ? !enabled[i] : !line.shop?.rate || (d && !d.capacity[i]))
+    ) {
       recipes[k] = recipe
       pairs += recipe.length
     }
@@ -101,14 +107,8 @@ export function prepareReview(
     const line = lines[i],
       shop = line.shop
     const branches = register?.[layout.names[k]]
-    let scale = size
-    if (branches) {
-      scale = 0
-      for (let j = 0; j < branches.length; j++)
-        scale += installed(branches[j].site)
-    }
     const link = shop ? renewal.expansion(shop) : -1
-    data[at] = scale
+    data[at] = size
     data[at + 1] = normal[i]
     data[at + 2] = products[i].price
     data[at + 3] = link < 0 ? plantLines(b, shop) : 0
@@ -139,7 +139,17 @@ export function prepareReview(
   }
   return {
     data,
-    accounts: prepareAccounts(b, d, layout, register, renewal, data, start),
+    accounts: prepareAccounts(
+      b,
+      d,
+      layout,
+      register,
+      renewal,
+      data,
+      start,
+      header,
+      width,
+    ),
     report(
       k: number,
       i: number,

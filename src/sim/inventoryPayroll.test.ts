@@ -1,6 +1,7 @@
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import { testEngine } from '../test/wasm'
 import { coverInventoryPayroll, openBank, withLoanIndex } from './credit'
+import { newLoan } from './loanRecord'
 import { openBranches } from './firmBranches'
 import { inventoryPayroll } from './inventoryPayroll'
 import { cooperative, splitLot } from './plots'
@@ -150,4 +151,125 @@ it('skips all blocked workplaces without creating any loan or funding keys', () 
   const { rows, positions } = inventoryPayroll(w, Object.values(w.bases))
   expect(rows).toEqual([])
   expect(positions.size).toBe(0)
+})
+
+// The monthly Zig test checks these three approvals against the same
+// inputs. Keep the projected bank totals separate from the live posting.
+function projected(w: World) {
+  const bases = Object.values(w.bases)
+  const plan = inventoryPayroll(w, bases, true)
+  const out = Float64Array.from(plan.rows)
+  const forecasts = [[6, 4], [2, 2], [0, 0]]
+  for (const [i, b] of bases.entries()) {
+    const k = plan.positions.get(b.businesses!.factory)! - 2
+    const [room, amount] = forecasts[i]
+    out[k + 1] = room
+    out[k + 17] = amount
+    out[k + 18] = out[k + 3]
+    out[k + 3] += amount
+  }
+  out[2] = 22
+  out[4] = 6
+  out[5] = 4
+  out[10] = 15
+  out[13] = 1
+  return { plan, out }
+}
+
+it('includes the first occurrence of each paid workplace before the current stock change is known', () => {
+  const w = fixture()
+  const { a, b } = w.bases
+  const first = a.businesses!.factory
+  first.stockChange = undefined
+  a.businesses!.second = { ...shop(), stockChange: -3 }
+  a.businesses!.unpaid = { ...shop(), payroll: 0 }
+  const { positions, rows } = inventoryPayroll(w, [a, a, b], true)
+  expect([...positions.values()]).toEqual([16, 35, 54])
+  expect(positions.get(first)).toBe(16)
+  expect(positions.get(a.businesses!.second)).toBe(35)
+  expect(positions.get(b.businesses!.factory)).toBe(54)
+  expect(rows[18]).toBe(0)
+  expect(rows).toHaveLength(14 + 3 * 19)
+})
+
+it('posts each forecast once in order and draws from the shared bank at the actual time of payment', () => {
+  const w = fixture()
+  const { plan, out } = projected(w)
+  const ref = structuredClone(w)
+  reference(ref)
+  const loan = vi.fn(plan.forecast(out)!)
+  const f = w.factions.f
+  for (const b of Object.values(w.bases)) coverInventoryPayroll(b, f, loan)
+  expect(loan.mock.results.map(result => result.value)).toEqual([4, 2, 0])
+  expect(w).toStrictEqual(ref)
+  for (const b of Object.values(w.bases)) coverInventoryPayroll(b, f, loan)
+  expect(w).toStrictEqual(ref)
+})
+
+it.each([
+  [23, [4], [4, undefined, undefined]],
+  [26, [4, 4], [4, undefined, 0]],
+  [20, [2], [undefined, undefined, 0]],
+] as const)('uses unbound offers only as long as the bank still has enough cash (%i)', (cash, balances, accepted) => {
+  const w = fixture()
+  const { plan, out } = projected(w)
+  const loan = vi.fn(plan.forecast(out)!)
+  const f = w.factions.f
+  f.bank!.cash = cash
+  const ref = structuredClone(w)
+  reference(ref)
+  for (const b of Object.values(w.bases)) coverInventoryPayroll(b, f, loan)
+  expect(w).toStrictEqual(ref)
+  expect(f.bank!.book.map(l => l.balance)).toEqual(balances)
+  expect(loan.mock.results.map(result => result.value)).toEqual(accepted)
+})
+
+it.each(['existing loan', 'subsidy', 'stock', 'crisis', 'split'])('rechecks a changed %s before paying another branch', scenario => {
+  const w = fixture()
+  const { plan, out } = projected(w)
+  const loan = vi.fn(plan.forecast(out)!)
+  const f = w.factions.f, a = w.bases.a
+  const x = a.businesses!.factory
+  if (scenario === 'existing loan') f.bank!.book.push(newLoan('factory', a.id, 1, 0.05, {}))
+  if (scenario === 'subsidy') x.subsidy = 6
+  if (scenario === 'stock') x.stockChange = 5
+  if (scenario === 'crisis') {
+    f.bank!.crisis = true
+    x.losses = 1
+  }
+  if (scenario === 'split') {
+    const p = cooperative(15)
+    splitLot(p, '', 'operator', 2)
+    a.plots = { factory: p }
+  }
+  const ref = structuredClone(w)
+  reference(ref)
+  for (const b of Object.values(w.bases)) coverInventoryPayroll(b, f, loan)
+  expect(loan.mock.results[0].value).toBeUndefined()
+  expect(f.bank!.book.some(l => l.base === a.id && l.bridge)).toBe(false)
+  expect(w).toStrictEqual(ref)
+})
+
+it('drops the duplicate-loan rejection when the first branch no longer needs its forecast', () => {
+  const w = fixture()
+  const { a, b, c } = w.bases
+  for (const market of [a, b]) {
+    openBranches(market, {
+      byName: { factory: [{ site: c, shop: c.businesses!.factory, weight: 1 }] },
+      books: market.businesses!, workplaces: [], order: [], estates: {},
+    })
+  }
+  const { plan, out } = projected(w)
+  for (const market of [b, c]) {
+    const pos = plan.positions.get(market.businesses!.factory)!
+    out[pos - 1] = -2
+    out[pos + 1] = 1
+    out[pos + 15] = 0
+  }
+  a.businesses!.factory.subsidy = 6
+  const loan = vi.fn(plan.forecast(out)!)
+  for (const site of [a, b, c]) coverInventoryPayroll(site, w.factions.f, loan)
+  expect(loan.mock.results.map(result => result.value)).toEqual([undefined, undefined, 0])
+  expect(w.factions.f.bank!.book.map(l => [l.base, l.balance])).toEqual([['c', 4]])
+  expect(b.businesses!.factory.reserves).toBe(5)
 })

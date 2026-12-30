@@ -1,5 +1,5 @@
 import { investmentQuote, scheduleHearing } from './business'
-import { postCash, writeCash } from './businessWasm'
+import { postCash } from './businessWasm'
 import { payrollBase } from './costing'
 import { firstFactory, firstPlant, type factoryLayout } from './factories'
 import type { Branch, Branches } from './firmBranches'
@@ -8,6 +8,7 @@ import { splitPayroll } from './goodsPayroll'
 import type { Review } from './industrialPolicy'
 import { installed } from './industry'
 import { postInvoice } from './invoices'
+import type { CargoForecast } from './monthlyCargo'
 import { balanceLink, type prepareRenewal } from './monthlyRenewal'
 import { numericRow } from './numericRows'
 import { diggingAt } from './ore'
@@ -15,16 +16,17 @@ import { plantLines } from './pitLines'
 import type { District } from './regionalProduction'
 import { robotOrder } from './robots'
 import { blankSales, factoryStock, postSales } from './sales'
-import { incomeRate } from './tax'
+import { corporateRate, incomeRate } from './tax'
 import type { Base, Business, World } from './types'
 import { throughputAt } from './workstations'
 
 // Mirrors Firm (including the 22-word Cash) and Branch in factoryAccounts.zig.
 // Links are offsets within this district, not addresses in Wasm memory.
-const firmWords = 62
-const branchWords = 33
+export const firmWords = 68
+export const branchWords = 36
+export const claimWords = 12
 const manifestWords = 11
-const cash = 37
+export const cash = 37
 type Sales = ReturnType<typeof blankSales>
 export function accountWords(
   factories: number,
@@ -53,9 +55,15 @@ export function prepareAccounts(
   renewal: ReturnType<typeof prepareRenewal>,
   data: Float64Array,
   start: number,
+  header: number,
+  width: number,
 ) {
   const n = layout.items.length
-  let manifests: Map<number, number> | undefined
+  // Only the branch claims need another output section. Branch inputs
+  // and the joint account are shared by production, review and posting.
+  const offsets = district && register ? new Int32Array(40) : undefined
+  let claims = 0
+  const households = +!!b.households?.groups.length
   let cursor = start + n * firmWords
   const scale =
     b.blockade ||
@@ -72,12 +80,21 @@ export function prepareAccounts(
     const x = b.businesses?.[name]
     data[at] = i
     data[at + 1] = cursor
-    data[at + 2] = data[at + 3] = 0
-    if (i < firstPlant || !x || x.state === '閉鎖') continue
+    data[at + 2] = data[at + 3] = data[at + 63] = 0
+    if (i < firstPlant) continue
     const group = register?.[name]
+    if (!x || x.state === '閉鎖') {
+      if (group) {
+        let scale = 0
+        for (const branch of group) scale += installed(branch.site)
+        data[header + k * width] = scale
+      }
+      continue
+    }
     const count = group?.length ?? 1
     let end = cursor + count * branchWords
-    let j = 0
+    let j = 0,
+      capacity = 0
     for (; j < count; j++, cursor += branchWords) {
       const site = group?.[j].site ?? b
       const shop = group?.[j].shop ?? x
@@ -85,14 +102,23 @@ export function prepareAccounts(
         break
       const ledger = site.enterpriseStock
       const purchase = ledger?.purchases?.[i]
-      data[cursor] = group && district ? district.sites.indexOf(site) : -1
+      const size = installed(site)
+      capacity += size
+      data[cursor] =
+        group && district
+          ? district.sites.length === count
+            ? j
+            : district.sites.indexOf(site)
+          : -1
       data[cursor + 1] = shop.payroll ?? 0
-      data[cursor + 2] = shop.payroll ? basis(site, name) : 0
+      data[cursor + 2] = shop.payroll
+        ? payrollBase(name) * throughputAt(site, name) * size
+        : 0
       data[cursor + 3] = shop.rate
-      data[cursor + 4] = plantLines(site, shop)
       const expansion = renewal.expansion(shop)
+      if (expansion < 0) data[cursor + 4] = plantLines(site, shop)
       data[cursor + 5] = expansion
-      data[cursor + 6] = shop.reserves
+      if (expansion < 0) data[cursor + 6] = shop.reserves
       data[cursor + 7] = balanceLink(expansion)
       data[cursor + 8] = i < firstFactory ? diggingAt(site, i) : 1
       data[cursor + 9] = ledger?.quantity[i] ?? 0
@@ -102,11 +128,14 @@ export function prepareAccounts(
       data[cursor + 13] = purchase?.revenue ?? 0
       data[cursor + 14] = purchase?.cost ?? 0
       data[cursor + 15] = shop.recentOutput ?? 0
-      data[cursor + 16] = site.plant!.unpaid?.[i] ?? 0
+      if (group) {
+        data[cursor + 33] = size
+        data[cursor + 34] = shop.arrears ?? 0
+        data[cursor + 35] = group[j].weight
+      } else data[cursor + 16] = site.plant!.unpaid?.[i] ?? 0
       // Sparse manifest rows follow all branches of their own firm. Each
       // input remains readable for validation even after landing the cargo.
       if (ledger && hasShipment(site, i)) {
-        ;(manifests ??= new Map()).set(cursor, end)
         data[at + 3]++
         data[end] = j
         data[end + 1] = ledger.loaded?.[i] ?? 0
@@ -118,7 +147,19 @@ export function prepareAccounts(
       }
     }
     cursor = end
+    if (group) {
+      // Charge all sites even when one has multiple operating owners and
+      // needs a local close. The normal path reads each site's size once.
+      for (let t = j; t < count; t++) capacity += installed(group[t].site)
+      data[header + k * width] = capacity
+    }
     if (j !== count) continue
+    if (group && offsets) {
+      offsets[i] = at
+      data[at + 62] = x.raised ?? 0
+      data[at + 63] = 1 + claims * claimWords
+      claims += count
+    }
     data[at + 2] = count
     data[at + 5] = +!!x.newHire
     data[at + 6] = +(i >= firstFactory && i !== 17 && i !== 33 && !b.unmanned)
@@ -131,7 +172,19 @@ export function prepareAccounts(
     data[at + 13] = x.delinquent ?? 0
     data[at + 14] = x.earningsTrend ?? NaN
     data[at + 15] = x.turnoverTrend ?? NaN
-    const orders = writeCash(data, at + cash, b, x)
+    // The remaining Cash fields are outputs or are already present at
+    // the front of this same Firm. Never copy last month's results.
+    const c = at + cash
+    data[c] = x.payroll ?? 0
+    data[c + 8] = x.customerFunds ?? 0
+    data[c + 9] = x.merchantDue ?? 0
+    data[c + 10] = x.advanced ?? 0
+    data[c + 11] = x.float ?? 0
+    data[c + 12] = x.workers ?? 0
+    data[c + 13] = households
+    data[c + 14] = corporateRate
+    data[c + 20] = x.disbursed ?? 0
+    const orders = c + 22
     data[orders] = x.wageClaim ? 0 : robotOrder(b, name, x)
     data[orders + 1] = x.hours || 40
     data[orders + 2] = x.wage ?? 0
@@ -165,8 +218,8 @@ export function prepareAccounts(
       const s = site.enterpriseStock
       const purchase = s?.purchases?.[i]
       const local = site.plant!
-      const manifest = manifests?.get(row)
-      if (manifest !== undefined) {
+      const manifest = data[row + 5]
+      if (manifest) {
         if (
           !s ||
           data[manifest + 1] !== (s.loaded?.[i] ?? 0) ||
@@ -227,8 +280,8 @@ export function prepareAccounts(
       if (ledger.purchases?.[i]) delete ledger.purchases[i]
       let received = data[row + 13]
       let transit = data[row + 12]
-      const manifest = manifests?.get(row)
-      if (manifest !== undefined) {
+      const manifest = data[row + 5]
+      if (manifest) {
         if (data[manifest + 1]) ledger.loaded![i] = 0
         if (data[manifest + 2]) {
           ledger.landed![i] = 0
@@ -309,7 +362,7 @@ export function prepareAccounts(
       data[at + 13] !== (x.delinquent ?? 0) ||
       !Object.is(data[at + 14], x.earningsTrend ?? NaN) ||
       !Object.is(data[at + 15], x.turnoverTrend ?? NaN) ||
-      data[at + 16] !== x.reserves ||
+      data[at + 65] !== x.reserves ||
       data[at + 20] !== r.sales.collected ||
       data[at + 21] !== x.revenue ||
       data[at + 24] !== x.stockChange ||
@@ -317,12 +370,12 @@ export function prepareAccounts(
       data[at + 28] !== x.profit ||
       data[at + 29] !== x.cost ||
       data[at + 30] !== x.capacity ||
-      data[at + 30] !== r.unit * 36 ||
+      data[at + 64] !== r.unit ||
       !!data[at + 34] !== r.critical ||
       !!data[at + 35] !== r.wanted ||
       (data[at + 10] && !!data[at + 36] !== r.opportunity) ||
       data[c] !== (x.payroll ?? 0) ||
-      x.subsidy ||
+      data[c + 5] !== (x.subsidy ?? 0) ||
       data[c + 8] !== (x.customerFunds ?? 0) ||
       data[c + 9] !== (x.merchantDue ?? 0) ||
       data[c + 10] !== (x.advanced ?? 0) ||
@@ -332,7 +385,10 @@ export function prepareAccounts(
       (r.branches
         ? (r.regional?.split ?? splitPayroll(r.branches, r.name))
         : (b.plots?.[r.name]?.lots.length ?? 0) > 1) ||
-      data[c + 17] !== investmentQuote(w, b, r.name, x)
+      (x.profit > 0 &&
+        !x.subsidy &&
+        !x.arrears &&
+        data[c + 17] !== investmentQuote(w, b, r.name, x))
     )
       return false
 
@@ -362,5 +418,5 @@ export function prepareAccounts(
     else x.state = x.rate === 0 ? '休止' : x.rate < 1 ? '減産' : '稼働'
     return true
   }
-  return { sell, profit, settle }
+  return { sell, profit, settle, offsets, data, start, claims, cargo: undefined as CargoForecast | undefined }
 }

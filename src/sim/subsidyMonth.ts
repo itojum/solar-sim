@@ -1,11 +1,13 @@
 import data from '../data/economy.json'
+import { efficiencyGrade } from '../data/efficiency'
 import { basicItems } from './basicCatalog'
 import { resources, YEAR } from './core'
 import { retail } from './cpi'
 import { factoryItems, lifeSupport } from './factories'
 import { firmBranches } from './firmBranches'
 import { rations } from './materialId'
-import { strategic, type Purpose } from './subsidies'
+import { methodTech } from './methods'
+import { strategic, type Purpose, type SubsidyForecast } from './subsidies'
 import type { Base, Business, Faction, World } from './types'
 import type { UtilityContract } from './utilityService'
 
@@ -21,7 +23,27 @@ const kinds: UtilityContract['kind'][] = ['最低購入保証', '待機', '臨�
 type Part = { shop: Business; k: number }
 type Utility = { shop: Business; owner: string; k: number; parts: Part[] }
 
-export function subsidyMonth(w: World, bases: Base[]) {
+// Country, Site, Good and Claim in subsidyMonth.zig.
+const countryWords = 29, siteWords = 14, goodWords = 3, claimWords = 21
+export const yardWords = 10
+
+function postBudget(f: Faction, out: Float64Array, k: number) {
+  const allocations: Partial<Record<Purpose, number>> = {}
+  for (let j = 0; j < 6; j++) {
+    const code = out[k + 17 + j]
+    if (!code) break
+    allocations[purposes[code - 1]] = out[k + 23 + code - 1]
+  }
+  f.subsidyBudget = {
+    allocations,
+    limit: out[k + 14],
+    requested: out[k + 15],
+    paid: out[k + 16],
+    opening: !out[k + 2],
+  }
+}
+
+export function subsidyMonth(w: World, bases: Base[], early = false) {
   const rows: number[] = []
   const positions = new Map<Business, number>()
   const groups = new Map<Faction, Base[]>()
@@ -147,8 +169,10 @@ export function subsidyMonth(w: World, bases: Base[]) {
       0,
       0,
     )
-    // Omit optional contract history when the claim cannot need it.
+    // Early production has no final utility invoices or supply levels.
+    // Recheck those contracts at allocation, including regional branches.
     if (
+      !early &&
       (slot === 0 || slot === 2 || slot === 3) &&
       x.profit < 0 &&
       p &&
@@ -271,21 +295,128 @@ export function subsidyMonth(w: World, bases: Base[]) {
         }
       shop.grant = { reason: contract.kind, rate: out[k + 18], request, paid }
     }
-    for (const [f, k] of budgets) {
-      const allocations: Partial<Record<Purpose, number>> = {}
-      for (let j = 0; j < 6; j++) {
-        const code = out[k + 17 + j]
-        if (!code) break
-        allocations[purposes[code - 1]] = out[k + 23 + code - 1]
+    for (const [f, k] of budgets) postBudget(f, out, k)
+  }
+
+  // The pooled market has not yet combined its dock orders. Use the same
+  // site order as yardOrders, including docks without an active branch.
+  // The current invoice and any repairs are still inside closeMarkets.
+  function yard(
+    b: Base,
+    members: Base[] | undefined,
+    label: number,
+    data: Float64Array,
+    at: number,
+  ) {
+    const shop = b.businesses?.造船所
+    const site = sites.get(b), claim = shop && positions.get(shop)
+    data[at] = -1
+    if (site === undefined || claim === undefined || !shop || label < 0 ||
+        !b.facilities[5]?.level || rows[claim + 2] !== 5) return
+    let sales = 0, cost = 0, ordered = false
+    if (members) {
+      for (const member of members) {
+        if (!member.facilities[5]?.level) continue
+        if (member.shipOrders?.length) ordered = true
+        if (member.yardActivity) {
+          sales += member.yardActivity.sales
+          cost += member.yardActivity.cost
+        }
       }
-      f.subsidyBudget = {
-        allocations,
-        limit: out[k + 14],
-        requested: out[k + 15],
-        paid: out[k + 16],
-        opening: !out[k + 2],
-      }
+    } else {
+      sales = b.yardActivity?.sales ?? 0
+      cost = b.yardActivity?.cost ?? 0
+      ordered = !!b.shipOrders?.length
+    }
+    data[at] = claim
+    data[at + 1] = site
+    data[at + 2] = label
+    data[at + 3] = b.facilities[5].level
+    data[at + 4] = efficiencyGrade(methodTech(b, '造船所', w.factions[b.ownerId]).automation)
+    data[at + 5] = shop.rate
+    data[at + 6] = sales
+    data[at + 7] = cost
+    data[at + 8] = +!!shop.newHire
+    data[at + 9] = +ordered
+  }
+
+  let consumed = false
+  function forecast(out: Float64Array): SubsidyForecast {
+    function claimsAt(country: number) {
+      return country + countryWords + siteWords * out[country] + goodWords * out[country + 1]
+    }
+    function siteAt(country: number, k: number) {
+      return country + countryWords + siteWords * out[k + 1]
+    }
+    return {
+      begin(world) {
+        if (!early || consumed || world !== w || out.length !== rows.length ||
+            w.day !== rows[0] || w.day !== out[0] || out[1] !== YEAR) return false
+        consumed = true
+        return true
+      },
+      // Factory accounts replace opening figures in this same Wasm row.
+      // Compare against that projection, never the pre-production copy.
+      // Current utility bids, closures and idle firms were handled first.
+      claim(b, f, name, slot, x, pool) {
+        const k = positions.get(x), country = budgets.get(f), site = sites.get(b)
+        if (k === undefined || country === undefined || site === undefined) return false
+        const start = claimsAt(country)
+        if (k <= start || k > start + out[start] || site !== siteAt(country, k) ||
+            out[k + 2] !== slot || out[k + 3] !== 2 || out[k + 4] !== x.profit ||
+            out[k + 5] !== x.reserves || out[k + 6] !== x.losses ||
+            out[k + 7] !== (x.revenue ?? 0) || out[k + 8] !== (x.workers ?? 0) ||
+            out[k + 9] !== (x.payroll ?? 0)) return false
+        const air = lifeSupport(b, name), resource = resources[slot]
+        const item = factoryItems(name)[0], p = b.plant
+        if (out[k + 10] !== +air || out[k + 11] !== basicItems(name).length ||
+            out[k + 12] !== +strategic.has(name) ||
+            out[k + 13] !== (resource ? b.stock[resource] : air && p ? p.stock[5] : 1) ||
+            out[k + 14] !== (resource ? b.reserves[resource] : air && p ? p.target[5] : 1) ||
+            out[k + 15] !== (f.duties?.dependency[item] ?? 0) ||
+            (out[k + 15] >= 0.3 && out[k + 16] !== (p?.made[item] ?? 0))) return false
+        if (out[site + 1] !== +!!b.unmanned || out[site + 2] !== (b.basicCoverage ?? 1) ||
+            out[site + 3] !== +!!b.blockade ||
+            out[site + 4] !== +(b.status === 'settling' || b.status === 'recovering') ||
+            out[site + 5] !== (b.stability ?? 0) || out[site + 6] !== +!!b.shipOrders?.length ||
+            out[site + 7] !== (b.labor?.unemployment ?? 0) ||
+            out[country + 10] !== f.values.expansion || out[country + 11] !== f.values.military ||
+            out[country + 12] !== f.values.trade || out[country + 13] !== +pool.war) return false
+        const tier = out[k + 18]
+        if (tier === -1) return true
+        const purpose = purposes[out[k + 19] - 1], request = out[k + 20]
+        if (!pool.tiers[tier] || !purpose || !(request > 0)) return false
+        pool.tiers[tier].push({ base: b, shop: x, purpose, request })
+        return true
+      },
+      // Check every request, including those paid zero. Matching the sum
+      // alone would miss a withdrawal offset by a new application or a
+      // different rounding order among peers. Post nothing until all pass.
+      settle(f, limit, pool) {
+        const country = budgets.get(f)
+        if (country === undefined || out[country + 14] !== limit ||
+            out[country + 2] !== +!!f.budget) return false
+        const size = claimsAt(country), end = size + 1 + out[size]
+        const seen = [0, 0, 0]
+        for (let k = size + 1; k < end; k += claimWords) {
+          const tier = out[k + 18]
+          if (tier === -1) continue
+          const bid = pool.tiers[tier]?.[seen[tier]++]
+          if (!bid || bid.utility || positions.get(bid.shop) !== k ||
+              sites.get(bid.base) !== siteAt(country, k) || bid.request !== out[k + 20] ||
+              !(bid.request > 0) || bid.purpose !== purposes[out[k + 19] - 1]) return false
+        }
+        for (let i = 0; i < seen.length; i++)
+          if (seen[i] !== pool.tiers[i].length) return false
+        for (const tier of pool.tiers)
+          for (const { shop, base } of tier) {
+            shop.subsidy = out[positions.get(shop)!]
+            base.subsidy = out[sites.get(base)!]
+          }
+        postBudget(f, out, country)
+        return true
+      },
     }
   }
-  return { rows, positions, post }
+  return { rows, positions, post, forecast, yard }
 }

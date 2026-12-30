@@ -26,12 +26,15 @@ export type Register = {
   // Derived when the regional book is assembled. A standalone borrower
   // register does not need an ordered closing schedule.
   index?: {
-    sources: { site: Base; rows: readonly Workplace[] }[]
+    sources: {
+      site: Base
+      rows: readonly Workplace[]
+      capacity: number
+      share: number
+    }[]
     rows: RegionalRow[]
     active: RegionalRow[]
     factories: (RegionalRow | undefined)[]
-    shares: Float64Array
-    size: number
     // Only an internal monthly opening can release its pooled records.
     monthly?: { settled: boolean }
   }

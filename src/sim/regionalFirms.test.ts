@@ -434,6 +434,69 @@ it('uses common weights only for firms represented across the whole district', (
   expect(firmBranches(market, '食品工場')![0].weight).toBe(1)
 })
 
+it('同じ総設備量で拠点間の能力が移った月も支店ごとに配分し直す', () => {
+  const { a, b, aShop, bShop, name, market, review } = pair()
+  const sites = [a, b]
+  a.industry = 1
+  b.industry = 3
+  prepareMonthlyFirms(market, sites)
+  const branches = firmBranches(market, name)!
+  const pooled = market.businesses![name]
+  review()
+  for (const [left, right, weight] of [[1, 3, 0.25], [3, 1, 0.75], [0, 0, 0.5]]) {
+    a.industry = left
+    b.industry = right
+    aShop.rate = 1
+    bShop.rate = 0
+    aShop.robots = { units: left, value: 2 * left, share: 1 }
+    bShop.robots = { units: right, value: 3 * right, share: 0 }
+    aShop.reserves = left + 5
+    bShop.reserves = 20
+    prepareMonthlyFirms(market, sites)
+    expect(firmBranches(market, name)).toBe(branches)
+    expect(market.businesses![name]).toBe(pooled)
+    expect(branches.map((part) => part.weight)).toEqual([weight, 1 - weight])
+    expect(pooled.rate).toBe(weight)
+    expect(pooled.robots).toEqual({
+      units: left + right, value: 2 * left + 3 * right, share: weight,
+    })
+    expect(pooled.reserves).toBe(25 + left)
+    if (left) review()
+  }
+})
+
+it('一部の都市だけで営業する企業の支店比率は他都市の設備量に依存しない', () => {
+  const { a, b, aShop, bShop, name, market } = pair()
+  const c = structuredClone(a)
+  c.id = 'other'
+  c.industry = 6
+  b.industry = 3
+  a.businesses!.食品工場 = { ...aShop }
+  b.businesses!.食品工場 = { ...bShop }
+  prepareMonthlyFirms(market, [a, b, c])
+  const weights = (name: string) => firmBranches(market, name)!.map((part) => part.weight)
+  expect(weights(name)).toEqual([0.1, 0.3, 0.6])
+  expect(weights('食品工場')).toEqual([0.25, 0.75])
+})
+
+it('複数の基金を名簿順で合算し、支店に同じ持分を二重計上しない', () => {
+  const { a, b, aShop, bShop, name, market, review } = pair()
+  b.industry = 3
+  aShop.outside = { f2: 5, f1: 4 }
+  bShop.outside = { f0: 8, f2: 7 }
+  prepareMonthlyFirms(market, [a, b])
+  const first = market.businesses![name].outside!
+  expect(Object.entries(first)).toEqual([['f2', 12], ['f1', 4], ['f0', 8]])
+  review()
+  expect(aShop.outside).toEqual({ f2: 3, f1: 1, f0: 2 })
+  expect(bShop.outside).toEqual({ f0: 6, f2: 9, f1: 3 })
+  aShop.outside = { f1: 2 }
+  bShop.outside = { f1: 8 }
+  prepareMonthlyFirms(market, [a, b])
+  expect(market.businesses![name].outside).toEqual({ f1: 10 })
+  expect(first).toEqual({ f2: 12, f1: 4, f0: 8 })
+})
+
 it('支店の増資と同数の名義変更を追い、決算済みの出資順を変えない', () => {
   const { a, b, aShop, bShop, market, name, review } = pair()
   const sites = [a, b]

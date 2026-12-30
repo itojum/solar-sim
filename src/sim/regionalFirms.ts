@@ -39,15 +39,15 @@ import {
   type Register,
   type RegionalRow,
 } from './firmBranches'
-import type { Base, Business, World } from './types'
+import type { Base, Business, RecoveryShare, World } from './types'
 
 // The payout reads the same claim objects as the issuing branches.
 // Reuse a settled register only while every entry is still in place.
 // Additional subscriptions, replacements and withdrawals produce a new
 // array, leaving the previous distribution's list intact.
-function pooledClaims(list: Branch[], previous: Business['recoveryShares']) {
+function pooledClaims(list: Branch[], size: number, previous: Business['recoveryShares']) {
   let count = 0
-  if (previous) {
+  if (previous && previous.length === size) {
     let same = true
     for (let j = 0; j < list.length && same; j++) {
       const shares = list[j].shop.recoveryShares
@@ -59,13 +59,14 @@ function pooledClaims(list: Branch[], previous: Business['recoveryShares']) {
         }
       }
     }
-    if (same && count === previous.length) return previous
+    if (same) return previous
+    count = 0
   }
-  const combined: NonNullable<Business['recoveryShares']> = []
+  const combined = new Array<RecoveryShare>(size)
   for (let j = 0; j < list.length; j++) {
     const shares = list[j].shop.recoveryShares
     if (shares)
-      for (let k = 0; k < shares.length; k++) combined.push(shares[k])
+      for (let k = 0; k < shares.length; k++) combined[count++] = shares[k]
   }
   return combined
 }
@@ -73,7 +74,7 @@ function pooledClaims(list: Branch[], previous: Business['recoveryShares']) {
 // Only working cash, the production decision and the operating account
 // are pooled. Buildings, employment contracts, equipment and loans retain
 // their workplace identifiers. Closed estates must never finance entrants.
-function combine(list: Branch[], common?: Float64Array, previous?: Business) {
+function combine(list: Branch[], previous?: Business) {
   const first = list[0].shop
   let cost = 0,
     capacity = 0,
@@ -103,22 +104,15 @@ function combine(list: Branch[], common?: Float64Array, previous?: Business) {
     float: number | undefined,
     advanced: number | undefined,
     pit: Business['pit'],
-    robots: Business['robots'],
     outside: Business['outside']
-  let hasClaims = false
-  let size = 0,
-    full = true
-  if (!common && list.length > 1)
-    for (let j = 0; j < list.length; j++) size += list[j].weight
+  let units = 0, value = 0, share = 0, hasRobots = false
+  let claims: number | undefined
+  let firstFund: string | undefined, principal = 0
+  let full = true
   for (let j = 0; j < list.length; j++) {
     const part = list[j],
-      x = part.shop
-    const weight = common
-      ? common[j]
-      : size > 0
-        ? part.weight / size
-        : 1 / list.length
-    part.weight = weight
+      x = part.shop,
+      weight = part.weight
     profit += x.profit
     rate += x.rate * weight
     if (x.rate !== 1) full = false
@@ -152,20 +146,30 @@ function combine(list: Branch[], common?: Float64Array, previous?: Business) {
       pit.units += x.pit.units
       pit.value += x.pit.value
     }
-    if (x.robots) {
-      robots ??= { units: 0, value: 0, share: 0 }
-      robots.units += x.robots.units
-      robots.value += x.robots.value
-      robots.share += x.robots.share * weight
+    const robots = x.robots
+    if (robots) {
+      hasRobots = true
+      units += robots.units
+      value += robots.value
+      share += robots.share * weight
     }
     // Pool the dividend calculation only. The issuing branch keeps the
     // actual register, so its liquidation cannot wipe out another's shares.
-    if (x.recoveryShares) hasClaims = true
-    for (const id in x.outside) {
-      const held = (outside ??= {})
-      held[id] = (held[id] ?? 0) + x.outside[id]
-    }
+    if (x.recoveryShares) claims = (claims ?? 0) + x.recoveryShares.length
+    // Most branches share one fund. Sum its stake directly, reserving
+    // its position before recording other investors in encounter order.
+    const funds = x.outside
+    if (funds)
+      for (const id in funds) {
+        firstFund ??= id
+        if (id === firstFund) principal += funds[id]
+        else {
+          const held = (outside ??= { [firstFund]: 0 })
+          held[id] = (held[id] ?? 0) + funds[id]
+        }
+      }
   }
+  if (firstFund !== undefined) (outside ??= {})[firstFund] = principal
   if (full) rate = 1
   // Retain only the record itself. Investors can still hold references
   // to a prior distribution, so never clear or refill its nested lists.
@@ -202,8 +206,10 @@ function combine(list: Branch[], common?: Float64Array, previous?: Business) {
   x.float = float
   x.advanced = advanced
   x.pit = pit
-  x.robots = robots
-  x.recoveryShares = hasClaims ? pooledClaims(list, previous?.recoveryShares) : undefined
+  x.robots = hasRobots ? { units, value, share } : undefined
+  x.recoveryShares = claims === undefined
+    ? undefined
+    : pooledClaims(list, claims, previous?.recoveryShares)
   x.outside = outside
   x.wage = workers ? payroll / workers : undefined
   return x
@@ -231,18 +237,13 @@ function registerBranches(sites: Base[]): Register {
   const sources: NonNullable<Register['index']>['sources'] = []
   const byName: Branches = Object.create(null)
   const estates = namedLedger<Business>()
-  const shares = new Float64Array(sites.length)
-  let size = 0
   for (const site of sites) {
-    const weight = installed(site)
-    size += weight
-    shares[sources.length] = weight
     const rows = listWorkplaces(site.businesses)
-    sources.push({ site, rows })
+    sources.push({ site, rows, capacity: 0, share: 0 })
     for (const row of rows) {
       const { name, shop } = row
       const closed = shop.state === '閉鎖'
-      const part = { site, name, shop, weight, closed, workplace: row }
+      const part = { site, name, shop, weight: 0, closed, workplace: row }
       workplaces.push(part)
       if (closed) estates[name] ??= shop
       else (byName[name] ??= []).push(part)
@@ -254,7 +255,7 @@ function registerBranches(sites: Base[]): Register {
   const { rows, active, factories } = regionalRows(books, byName, order)
   return {
     workplaces, byName, books, order, estates,
-    index: { sources, rows, active, factories, size, shares },
+    index: { sources, rows, active, factories },
   }
 }
 
@@ -283,33 +284,59 @@ function regionalRows(
 }
 
 // Membership, closure and enumeration order affect both the borrower
-// and the order of payments. The prior combined weights were normalized,
-// so restore this month's real capacity even when the list is unchanged.
+// and the order of payments. Capacity alone never changes that order.
 function refreshBranches(register: Register, sites: Base[]) {
   const { workplaces, books, order, index } = register
   if (!index || index.sources.length !== sites.length) return false
-  let i = 0
-  index.size = 0
   for (let j = 0; j < sites.length; j++) {
     const site = sites[j], source = index.sources[j]
-    // The site index checks all names, objects and their order. Only
-    // closure and weight can change without replacing its entire row list.
     if (source.site !== site || listWorkplaces(site.businesses) !== source.rows)
       return false
-    const weight = installed(site)
-    index.size += weight
-    index.shares[j] = weight
-    const end = i + source.rows.length
-    while (i < end) {
-      const part = workplaces[i++]
-      if (part.closed !== (part.shop.state === '閉鎖')) return false
-      part.weight = weight
-    }
+  }
+  for (let i = 0; i < workplaces.length; i++) {
+    const part = workplaces[i]
+    if (part.closed !== (part.shop.state === '閉鎖')) return false
   }
   // Basic facilities may have added or removed a ledger at settlement.
-  i = 0
+  let i = 0
   for (const name in books) if (order[i++] !== name) return false
   return i === order.length
+}
+
+// Only a settled monthly register has private, normalized opening weights.
+// Check the individual capacities, not just the total: two cities can trade
+// places while a smaller firm's set of participating sites stays unchanged.
+function weightBranches(register: Register, reuse: boolean, live: boolean) {
+  const { sources, active } = register.index!
+  let total = 0, changed = !reuse || live
+  for (let j = 0; j < sources.length; j++) {
+    const source = sources[j], capacity = installed(source.site)
+    if (!Object.is(capacity, source.capacity)) changed = true
+    source.capacity = capacity
+    total += capacity
+  }
+  if (!changed) return
+  // The live ledger takes raw capacities and returns the weights itself.
+  let at = 0
+  for (let j = 0; j < sources.length; j++) {
+    const source = sources[j]
+    const end = at + source.rows.length
+    while (at < end) register.workplaces[at++].weight = source.capacity
+    source.share = total > 0 ? source.capacity / total : 1 / sources.length
+  }
+  if (live) return
+  for (let j = 0; j < active.length; j++) {
+    const list = active[j].branches!
+    if (list.length === sources.length) {
+      for (let k = 0; k < list.length; k++) list[k].weight = sources[k].share
+    } else if (list.length === 1) list[0].weight = 1
+    else {
+      let size = 0
+      for (let k = 0; k < list.length; k++) size += list[k].weight
+      for (let k = 0; k < list.length; k++)
+        list[k].weight = size > 0 ? list[k].weight / size : 1 / list.length
+    }
+  }
 }
 
 export function prepareRegionalFirms(
@@ -334,28 +361,20 @@ function prepare(market: Base, sites: Base[], includeLabor: boolean, monthly: bo
   }
   const { books, estates } = register
   const index = register.index!
-  const reuse = monthly && index.monthly?.settled
+  const reuse = monthly && !!index.monthly?.settled
+  weightBranches(register, reuse, !!engine?.world)
   index.monthly = monthly && !engine?.world ? { settled: false } : undefined
   if (engine?.world) {
     invalidateWorkplaces(books)
     poolFirms(engine.world, market, sites, register, includeLabor)
   } else {
-    // Each site contributes at most one branch per name, in site order.
-    // Fully represented firms share a single set of weights, including
-    // the order of additions. Partial firms still use their active sites.
-    const { rows, size, shares } = index
-    for (let j = 0; j < sites.length; j++)
-      shares[j] = size > 0 ? shares[j] / size : 1 / sites.length
+    const { rows } = index
     for (let j = 0; j < rows.length; j++) {
       const row = rows[j]
       const list = row.branches
       row.gear = row.plot = undefined
       row.shop = books[row.name] = list
-        ? combine(
-            list,
-            list.length === sites.length ? shares : undefined,
-            reuse ? row.shop : undefined,
-          )
+        ? combine(list, reuse ? row.shop : undefined)
         : layOutBusiness(estates[row.name])
     }
     indexRegionalWorkplaces(books, rows)
@@ -432,16 +451,19 @@ function postBranches(
     shop.rate = pooled.rate
     if (!shop.turnaround) shop.investor = pooled.investor
     site.subsidy = (site.subsidy ?? 0) + shop.subsidy!
-    if (investors) {
-      let held = shop.outside
-      for (const id in investors) {
-        if (!held) shop.outside = held = {}
-        held[id] = investors[id] * weight
-      }
-    }
     if (name === '造船所' && site.yardActivity) {
       site.yardActivity.sales = site.yardActivity.cost = 0
       delete site.yardActivity.recruiting
+    }
+  }
+  // Each branch records funds in the pooled order. Enumerate that one
+  // register once, even when a firm has a site in every city.
+  for (const id in investors) {
+    const principal = investors[id]
+    for (let j = 0; j < sites.length; j++) {
+      const { shop, weight } = sites[j]
+      const held = (shop.outside ??= {})
+      held[id] = principal * weight
     }
   }
 }

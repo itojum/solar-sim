@@ -17,6 +17,13 @@ type Pool = {
   receipts: number
   tiers: Application[][]
 }
+// The monthly kernel runs before every invoice is booked. Its individual
+// bids can remain valid even when the national allocation has to change.
+export type SubsidyForecast = {
+  begin(w: World): boolean
+  claim(b: Base, f: Faction, name: string, slot: number, shop: Business, pool: Pool): boolean
+  settle(f: Faction, limit: number, pool: Pool): boolean
+}
 const dt = 30 / YEAR
 
 // A national envelope for the 30-day period, not a subsidy per settlement.
@@ -57,6 +64,7 @@ function apply(
   slot: number,
   pool: Pool,
   supply: SupplyReview,
+  forecast?: SubsidyForecast,
 ) {
   const x = b.businesses?.[name]
   if (!x) return
@@ -77,6 +85,7 @@ function apply(
     }
   }
   if (x.state === '休止') return
+  if (forecast?.claim(b, f, name, slot, x, pool)) return
   const deficit = Math.max(0, -x.profit - 0.15 * x.reserves)
   if (!deficit) return
   const losses = x.losses + 1
@@ -175,7 +184,8 @@ function apply(
 
 // Priority by need; within each tier every site receives the same fraction
 // of its claim. Depleting the treasury cannot privilege the first base ID.
-export function allocateSubsidies(w: World, bases: Base[]) {
+export function allocateSubsidies(w: World, bases: Base[], forecast?: SubsidyForecast) {
+  if (!forecast?.begin(w)) forecast = undefined
   const supply: SupplyReview = { world: w }
   const groups: Record<string, Pool> = {}
   for (const b of bases) {
@@ -197,14 +207,15 @@ export function allocateSubsidies(w: World, bases: Base[]) {
     for (let j = 0; j < b.facilities.length; j++) {
       const site = b.facilities[j]
       if (!site?.level) continue
-      apply(b, f, j === 5 ? '造船所' : site.type, j, pool, supply)
+      apply(b, f, j === 5 ? '造船所' : site.type, j, pool, supply, forecast)
     }
-    for (const name of b.factories ?? []) apply(b, f, name, -1, pool, supply)
+    for (const name of b.factories ?? []) apply(b, f, name, -1, pool, supply, forecast)
   }
   for (const id in groups) {
     const f = w.factions[id],
       pool = groups[id]
     const limit = ceiling(f, pool)
+    if (forecast?.settle(f, limit, pool)) continue
     const allocations: Partial<Record<Purpose, number>> = {}
     let remaining = limit,
       requested = 0

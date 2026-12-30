@@ -4,6 +4,8 @@ const invoices = @import("monthlyInvoices.zig");
 const inventory = @import("siteAllocation.zig");
 const policy = @import("industrialPolicy.zig");
 const business = @import("business.zig");
+const upkeep = @import("monthlyUpkeep.zig");
+const projects = @import("monthlyProjects.zig");
 const pay = @import("goodsPay.zig");
 
 // Only branches with departures or arrivals need a cargo row. The first
@@ -95,6 +97,9 @@ pub const Branch = extern struct {
     cost: f64,
     domestic: f64,
     peak: f64,
+    scale: f64,
+    arrears: f64,
+    weight: f64,
 
     fn close(x: *Branch, catalogue: f64, manifest: ?*Manifest) void {
         const min_normal = std.math.floatMin(f64);
@@ -144,7 +149,7 @@ pub const Firm = extern struct {
     item: f64,
     first: f64,
     count: f64,
-    status: f64, // input: manifest count. Output: 0 local, 1 sales only, 2 through payroll
+    status: f64, // input: manifest count. Output: 0 local, 1 sales only, 2 profit available
     wage_adjustment: f64,
     hired: f64,
     office: f64,
@@ -182,6 +187,12 @@ pub const Firm = extern struct {
     robot_order: f64,
     hours: f64,
     wage: f64,
+    raised: f64,
+    claims: f64,
+    unit: f64,
+    settlement_reserves: f64,
+    financed_cash: f64,
+    financed_advanced: f64,
 
     fn close(f: *Firm, r: *const policy.Review, margin_cost: f64, material: f64, robot_price: f64) void {
         const unit = @max(1e-6, r.fixed);
@@ -193,13 +204,24 @@ pub const Firm = extern struct {
         f.profit = f.revenue - booked - @max(0, -other);
         f.cost = f.revenue - f.profit;
         f.capacity = unit * 36;
-        if (f.hired != 0) f.opening_cash = unit * 12;
+        f.unit = unit;
+        // Reject an unfinished projection even when all the previous
+        // month's output fields in reused memory happen to match.
+        f.settlement_reserves = std.math.nan(f64);
+        f.cash.earnings = f.earnings;
+        f.cash.turnover = f.turnover;
+        f.cash.arrears = f.arrears;
+        f.cash.delinquent = f.delinquent;
+        // The common wage book is adjusted later, in posting order.
+        f.cash.income_rate = 0;
         const float = @max(f.transit, f.cash.float * (1 - 1 / @as(f64, 24)));
         f.cash.float = if (float > 1e-3 * f.capacity) float else 0;
         f.cash.stock_change = f.stock_change;
         f.cash.subsidy = 0;
         f.cash.collected = f.collected;
-        f.cash.reserves = f.opening_cash;
+        f.financed_cash = f.opening_cash;
+        f.financed_advanced = f.cash.advanced;
+        f.cash.reserves = initialReserves(f);
         f.cash.plan = 0;
         const margin = @max(r.quote, f.netback) - margin_cost;
         if (f.scale > 0 and f.profit > 0 and f.arrears == 0 and margin > 0 and r.target > r.stock and r.made > 0) {
@@ -211,15 +233,35 @@ pub const Firm = extern struct {
             const worth = (200 / f.hours) * @max(f.wage, earned) * 48;
             if (robot_price <= worth) f.cash.plan += @min(f.robot_order * robot_price, 0.1 * f.capacity);
         }
-        var payroll = std.mem.zeroes(business.Payroll);
-        f.wage_adjustment = business.settleCashDelta(&f.cash, &payroll, f.profit, f.revenue, f.capacity);
         f.critical = r.critical;
         f.wanted = r.wanted;
         f.opportunity = r.opportunity;
-        pay.factorySchedule(f, unit);
         f.status = 2;
     }
 };
+
+// A new operator receives twelve months of overhead when the sales
+// account is booked. Keep the physical opening for the branch check.
+pub fn initialReserves(f: *const Firm) f64 {
+    return if (f.hired != 0) f.unit * 12 else f.financed_cash;
+}
+
+pub fn advanced(f: *const Firm) f64 {
+    return f.financed_advanced;
+}
+
+// Called once after the district's cargo finance and the national grants
+// have been decided. Neither payment is revenue or changes taxable profit.
+pub fn settle(f: *Firm, subsidy: f64, reserves: f64, principal: f64) void {
+    f.settlement_reserves = reserves;
+    f.cash.reserves = reserves;
+    f.cash.advanced = principal;
+    f.cash.subsidy = subsidy;
+    if (subsidy != 0) f.cash.plan = 0;
+    var payroll = std.mem.zeroes(business.Payroll);
+    f.wage_adjustment = business.settleCashDelta(&f.cash, &payroll, f.profit, f.revenue, f.capacity);
+    pay.factorySchedule(f, f.unit);
+}
 
 pub const firm_words = @sizeOf(Firm) / 8;
 pub const branch_words = @sizeOf(Branch) / 8;
@@ -232,7 +274,55 @@ pub fn branches(data: []const f64, firm: *const Firm) ?[]const Branch {
     const n = index(firm.count, (data.len - start) / branch_words + 1) orelse return null;
     return @ptrCast(data[start..][0 .. n * branch_words]);
 }
-pub fn close(data: []f64, r: *const policy.Review, i: usize, f: *Firm, region: *const economy.Region, next: *const [40]f64, renewal: []const f64, sites: []const f64, bills: []const f64) bool {
+// Read the post-production inventory already available in this same call.
+// The dock losses are recorded in component order immediately before the
+// asset weights. Other projects leave the corresponding warehouse untouched.
+pub const Changes = struct {
+    assets: []const @import("siteUpkeep.zig").Site,
+    docks: []const f64,
+    development: []const f64,
+
+    pub fn read(data: []f64, development: []const f64, count: f64) ?Changes {
+        if (data.len == 0) return .{ .assets = &.{}, .docks = &.{}, .development = development };
+        const n = index(count, data.len) orelse return null;
+        const assets = upkeep.assets(data, n) orelse return null;
+        const tail = upkeep.weights(data, n) orelse return null;
+        const end = data.len - tail.len;
+        if (end < 4 * n) return null;
+        return .{ .assets = assets, .docks = data[end - 4 * n .. end], .development = development };
+    }
+
+    fn loss(c: *const Changes, i: usize, initial: f64) f64 {
+        const slot = switch (i) {
+            34...36 => i - 34,
+            24 => 3,
+            else => return initial,
+        };
+        const n = c.assets.len;
+        var total = initial;
+        for (c.docks[slot * n ..][0..n]) |q| total += q;
+        return total;
+    }
+
+    fn apply(c: *const Changes, x: *Branch, i: usize, site: usize) void {
+        if (i == 33 and site < c.assets.len) {
+            x.stock = c.assets[site].held;
+            x.used = c.assets[site].used;
+        }
+        if (c.development.len == 0) return;
+        inline for (projects.ids, 0..) |id, k| {
+            if (id >= 5 and id == i) {
+                if (projects.result(c.development, site)) |p| {
+                    x.stock = p.stock[k].quantity;
+                    x.used = p.stock[k].used;
+                }
+                return;
+            }
+        }
+    }
+};
+
+pub fn close(data: []f64, r: *const policy.Review, i: usize, f: *Firm, region: *const economy.Region, next: *const [40]f64, renewal: []const f64, sites: []const f64, bills: []const f64, changes: *const Changes) bool {
     const shipments = f.status;
     f.status = 0;
     const start = index(f.first, data.len + 1) orelse return false;
@@ -250,23 +340,29 @@ pub fn close(data: []f64, r: *const policy.Review, i: usize, f: *Firm, region: *
     f.sold_cost = 0;
     f.stock_change = 0;
     f.transit = 0;
+    const loss = changes.loss(i, region.spoiled[i]);
     for (list, 0..) |*x, j| {
         const manifest: ?*Manifest = if (cargo.len > 0 and cargo[0].branch == @as(f64, @floatFromInt(j))) &cargo[0] else null;
         if (manifest != null) cargo = cargo[1..];
+        const site = if (x.site >= 0) index(x.site, sites.len) orelse return false else 0;
         if (x.site >= 0) {
-            const local = inventory.siteRow(sites, index(x.site, sites.len) orelse return false) orelse return false;
+            const local = inventory.siteRow(sites, site) orelse return false;
             x.made = local.output[i];
             x.used = local.used[i];
             x.stock = local.stock[i];
-            x.spoiled = region.spoiled[i] * local.portion[i];
+            x.spoiled = loss * local.portion[i];
             x.unpaid = local.unpaid[i];
         } else {
             x.made = r.made;
             x.used = region.used[i];
             x.stock = r.stock;
-            x.spoiled = region.spoiled[i];
+            x.spoiled = loss;
         }
+        changes.apply(x, i, site);
         if (x.expansion != -1) x.lines = 1 + renewal[index(x.expansion, renewal.len) orelse return false];
+        // Reuse the consumed renewal link for the manifest lookup. Both
+        // TS passes can address it directly, without a separate map.
+        x.expansion = if (manifest != null) @floatFromInt(start + n * branch_words + (count - cargo.len - 1) * manifest_words) else 0;
         if (x.balance != -1) x.reserves = renewal[index(x.balance, renewal.len) orelse return false];
         x.production_cost = if (region.costs.enabled[i] != 0) region.costs.total[i] else region.previous_cost[i];
         x.price = region.price[i];
@@ -285,12 +381,13 @@ pub fn close(data: []f64, r: *const policy.Review, i: usize, f: *Firm, region: *
     f.status = 1;
     f.invoice = invoices.factoryBill(bills, i) orelse return true;
     f.close(r, list[0].production_cost, next[33], next[26]);
+    f.scale = r.scale;
     return true;
 }
 
 test "settling manufactured stock charges spoilage, unpaid use and idle payroll only once" {
-    try std.testing.expectEqual(62 * 8, @sizeOf(Firm));
-    try std.testing.expectEqual(33 * 8, @sizeOf(Branch));
+    try std.testing.expectEqual(68 * 8, @sizeOf(Firm));
+    try std.testing.expectEqual(36 * 8, @sizeOf(Branch));
     var x = std.mem.zeroes(Branch);
     x.digging = 1;
     x.lines = 1;
@@ -345,6 +442,11 @@ test "actual renewal balance limits the dividend before a profitable restart" {
     f.wage = 1;
     f.robot_order = 0.5;
     f.close(&review, 2, 3, 4);
+    try std.testing.expectEqual(2, f.status);
+    try std.testing.expect(std.math.isNan(f.settlement_reserves));
+    try std.testing.expectEqual(0, f.cash.dividend);
+    try std.testing.expectEqual(0, f.reason);
+    settle(&f, 0, initialReserves(&f), f.cash.advanced);
     try std.testing.expectEqual(2, f.cash.plan);
     try std.testing.expectEqual(5, f.profit);
     try std.testing.expectEqual(1, f.order);
@@ -383,4 +485,57 @@ test "departures consume the maker's available stock and partial arrivals releas
     try std.testing.expectEqual(12, x.sold_cost);
     try std.testing.expectEqual(10, x.inventory);
     try std.testing.expectEqual(-12, x.stock_change);
+}
+
+test "use the repair and dock ledgers before quoting sales, leave unrelated stock alone" {
+    // Header, two sites, then two equipment entries.
+    var data: [46 + 2 * 57 + 8]f64 = @splat(0);
+    data[44] = 2;
+    const sites = upkeep.assets(&data, 2) orelse unreachable;
+    sites[1].held = 7;
+    sites[1].used = 3;
+    data[152..160].* = .{ 1, 2, 0, 0, 0, 0, 3, 4 };
+    const changes = Changes.read(&data, &.{}, 2) orelse unreachable;
+    try std.testing.expectEqual(5, changes.loss(34, 2));
+    try std.testing.expectEqual(8, changes.loss(24, 1));
+    try std.testing.expectEqual(1, changes.loss(25, 1));
+    var x = std.mem.zeroes(Branch);
+    changes.apply(&x, 33, 1);
+    try std.testing.expectEqual(7, x.stock);
+    try std.testing.expectEqual(3, x.used);
+    try std.testing.expect(Changes.read(&data, &.{}, 3) == null);
+}
+
+test "defer missed wages and suspension until actual borrowing and public grants are known" {
+    var f = std.mem.zeroes(Firm);
+    f.hired = 1;
+    f.prior_losses = 8;
+    f.prior_rate = 1;
+    f.opening_cash = 3;
+    f.cash.payroll = 12;
+    f.operating = 39;
+    f.invoice = 20;
+    var r = std.mem.zeroes(policy.Review);
+    r.fixed = 2;
+    r.overhead = 1;
+    f.close(&r, 0, 0, 0);
+    try std.testing.expectEqual(-40, f.profit);
+    try std.testing.expectEqual(3, f.opening_cash);
+    try std.testing.expectEqual(24, initialReserves(&f));
+    try std.testing.expect(std.math.isNan(f.settlement_reserves));
+    var no_support = f;
+    settle(&no_support, 0, initialReserves(&no_support), 0);
+    try std.testing.expectEqual(-12, no_support.wage_adjustment);
+    try std.testing.expectEqual(12, no_support.cash.arrears);
+    try std.testing.expectEqual(0, no_support.rate);
+    settle(&f, 22, initialReserves(&f) + 8, 8);
+    try std.testing.expectEqual(3, f.opening_cash);
+    try std.testing.expectEqual(32, f.settlement_reserves);
+    try std.testing.expectEqual(22, f.cash.subsidy);
+    try std.testing.expectEqual(8, f.cash.advanced);
+    try std.testing.expectEqual(14, f.cash.reserves);
+    try std.testing.expectEqual(12, f.cash.disbursed);
+    try std.testing.expectEqual(0, f.cash.arrears);
+    try std.testing.expectEqual(0.85, f.rate);
+    try std.testing.expectEqual(-40, f.profit);
 }

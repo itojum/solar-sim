@@ -1456,3 +1456,37 @@ it('keeps the landed minimum and the runner-up when a higher ask wins on quality
   expect(w.ground!.flows[foreign.id].alternate[item]).toBeCloseTo(35)
   expect(foreign.plant!.stock[item]).toBeCloseTo(70)
 })
+
+it('uses the current owners if a flight changes the lot ledger after opening', () => {
+  const { w, source, foreign } = setup()
+  foreign.blockade = 'closed'
+  let updated = false
+  groundMarket(w, [], new Map(), new Map(), new Map(), (_, i) => {
+    if (i === item && !updated) {
+      ownedSteel(source)
+      updated = true
+    }
+    return 0
+  })
+  expect(updated).toBe(true)
+  const suppliers = Object.values(w.agreements!)[0].suppliers!
+  expect(suppliers.co0.delivered).toBeCloseTo(24)
+  expect(suppliers.co1.delivered).toBeCloseTo(16)
+  expect(source.plots!.製鋼所.accounts!.co0.stock).toBeCloseTo(6)
+  expect(source.plots!.製鋼所.accounts!.co1.stock).toBeCloseTo(4)
+})
+
+it('keeps two offers from a single country in price order without checking import concentration', () => {
+  const { w, source, local, foreign } = setup()
+  const p = local.plant!
+  p.used[item] = p.inputs[item] = 0
+  p.stock[item] = p.target[item] = 40
+  p.price[item] = 61
+  source.plant!.stock[item] = source.plant!.target[item] = 35
+  const premium = vi.fn(() => 0.08)
+  groundMarket(w, [], new Map(), new Map(), new Map(), undefined, new OrderBook(), undefined, premium)
+  expect(premium).not.toHaveBeenCalled()
+  expect(w.unposted?.map(d => d.from)).toEqual([source.id, local.id])
+  expect(foreign.plant!.stock[item]).toBeCloseTo(70)
+  expect(w.ground!.flows[foreign.id].alternate[item]).toBeCloseTo(35)
+})

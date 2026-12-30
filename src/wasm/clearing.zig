@@ -37,7 +37,7 @@ const Market = extern struct {
     opening: Column,
     expand_orders: f64,
     basic_demand: [5]f64,
-    sections: [19]f64,
+    sections: [21]f64,
 };
 
 export fn marketSize() usize {
@@ -71,6 +71,16 @@ export fn closeMarkets(count: u32, pairs: u32, stride: u32, reserved: u32, used:
     // atmospheric release are aggregated in the world's original order.
     const global = if (count > 0 and used != 0) take(&remaining, markets[0].sections[13]) orelse return false else remaining[0..0];
     const finance = if (count > 0 and used != 0) take(&remaining, markets[0].sections[18]) orelse return false else remaining[0..0];
+    const tariffs = if (count > 0 and used != 0) take(&remaining, markets[0].sections[20]) orelse return false else remaining[0..0];
+    const payment_words = if (count > 0 and used != 0) markets[0].sections[19] else 0;
+    var payments: ?@import("monthlyPayments.zig").Book = null;
+    if (payment_words != 0) {
+        if (!(payment_words > 0 and payment_words <= @as(f64, @floatFromInt(remaining.len))) or @floor(payment_words) != payment_words) return false;
+        const offset = remaining.len - @as(usize, @intFromFloat(payment_words));
+        payments = @import("monthlyPayments.zig").Book.open(remaining[offset..]) orelse return false;
+        remaining = remaining[0..offset];
+    }
+    const scratch = remaining;
     var cursor: usize = 0;
     for (markets[0..count], 0..) |*m, index| {
         if (m.active != 0 and m.sources[0] != 0) {
@@ -111,7 +121,7 @@ export fn closeMarkets(count: u32, pairs: u32, stride: u32, reserved: u32, used:
             const ports = take(&remaining, m.sections[16]) orelse return false;
             const population = take(&remaining, m.sections[17]) orelse return false;
             const links = take(&remaining, m.sections[12]) orelse return false;
-            if (index != 0 and (m.sections[13] != 0 or m.sections[18] != 0)) return false;
+            if (index != 0 and (m.sections[13] != 0 or m.sections[18] != 0 or m.sections[19] != 0 or m.sections[20] != 0)) return false;
             if ((links.len == 0) != (global.len == 0)) return false;
             // Isolated manufacture has no site close. A world close consumes
             // the actual delivered equipment before quoting any repair.
@@ -128,8 +138,10 @@ export fn closeMarkets(count: u32, pairs: u32, stride: u32, reserved: u32, used:
                 if (recycling.len != 0 and !@import("monthlyReclaim.zig").run(recycling, &m.region, sites, development, &m.next, grade)) return false;
                 if (academy.len != 0 and !@import("monthlyAcademy.zig").run(academy, &m.region, sites, development, recycling, upkeep, m.next[24])) return false;
                 if (invoices.len != 0 and !@import("monthlyInvoices.zig").run(invoices, &m.region, sites, upkeep, development, recycling, entries[0..pairs], first_pair, &m.next)) return false;
-                if (review.len != 0 and !@import("monthlyReview.zig").run(review, &m.region, entries[0..pairs], first_pair, &m.next, renewal, sites, invoices)) return false;
-                if (branches.len != 0 and !@import("monthlyBranches.zig").run(branches, review)) return false;
+                if (review.len != 0 and !@import("monthlyReview.zig").run(review, &m.region, entries[0..pairs], first_pair, &m.next, renewal, sites, invoices, upkeep, development)) return false;
+                if (payments) |*book| {
+                    if (!book.register(scratch, review, branches, &m.region, invoices, upkeep)) return false;
+                } else if (review.len != 0 or branches.len != 0) return false;
                 if (residents.len != 0 and !@import("monthlyResidents.zig").run(residents, &m.region, m.household, m.essential, m.durable, upkeep, housing, development)) return false;
                 if (ports.len != 0 and !@import("monthlyPorts.zig").run(ports, &m.region, sites, upkeep, &m.next, grade, m.robot_bid)) return false;
                 if (population.len != 0) {
@@ -146,6 +158,8 @@ export fn closeMarkets(count: u32, pairs: u32, stride: u32, reserved: u32, used:
     }
     // Every market must validate before any live inventory changes.
     if (cursor != pairs or remaining.len != 0) return false;
+    if (tariffs.len != 0 and !@import("monthlyTariff.zig").run(tariffs)) return false;
+    if (payments) |*book| if (!book.close(scratch)) return false;
     if (global.len != 0 and !@import("monthlyEnvironment.zig").run(global)) return false;
     if (finance.len != 0 and !@import("monthlyFinance.zig").run(finance)) return false;
     for (markets[0..count]) |*m| {
@@ -236,6 +250,9 @@ test {
     _ = @import("monthlyAcademy.zig");
     _ = @import("monthlyInvoices.zig");
     _ = @import("monthlyReview.zig");
+    _ = @import("monthlyPayments.zig");
+    _ = @import("monthlyTariff.zig");
+    _ = @import("monthlyCargo.zig");
     _ = @import("factoryAccounts.zig");
     _ = @import("monthlyBranches.zig");
     _ = @import("monthlyResidents.zig");

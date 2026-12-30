@@ -1,4 +1,4 @@
-import { it, expect } from 'vitest'
+import { it, expect, vi } from 'vitest'
 import { createWorld } from './index'
 import { sourceRisk } from './sourceRisk'
 import { bookSale, closeAccounts } from './accounts'
@@ -31,6 +31,29 @@ it('measures physical dependence, not invoice value or city count, and waives it
   expect(risk(b, a.ownerId, 15)).toBe(0)
   delete f.tradeWindow!.at(-1)!.volumes
   expect(sourceRisk(w)(b, a.ownerId, 15)).toBe(0)
+})
+
+it('waives concentration at 60 without scanning history and rechecks renewed risk', () => {
+  const w = createWorld(2026)
+  const buyer = w.bases.b1, seller = w.bases.b0.ownerId
+  if (!open(buyer)) throw Error()
+  buyer.plant.target[15] = buyer.plant.stock[15] = 10
+  const key = relationKey(seller, buyer.ownerId)
+  const read = vi.fn(() => ({ [seller]: { 15: 10 } }))
+  const vector = Array<number>(40).fill(10)
+  w.factions[buyer.ownerId].tradeWindow = [{
+    day: 30, balance: 0, gdp: 0, made: [], used: vector, incoming: vector,
+    get volumes() { return read() },
+  }]
+  const premium = sourceRisk(w)
+  w.relations[key] = 60
+  expect(premium(buyer, seller, 15)).toBe(0)
+  expect(read).not.toHaveBeenCalled()
+  w.relations[key] = 59
+  expect(premium(buyer, seller, 15)).toBeCloseTo(0.08 / 60, 12)
+  expect(read).toHaveBeenCalled()
+  w.relations[key] = 60
+  expect(premium(buyer, seller, 15)).toBe(0)
 })
 
 it('shares one Wasm concentration table across importers and rechecks live stock', async ({

@@ -1138,6 +1138,11 @@ function bridgePayroll(
     )
   )
     return
+  postBridge(b, f, name, x, amount)
+}
+
+function postBridge(b: Base, f: Faction, name: string, x: Business, amount: number) {
+  const bank = f.bank!
   lend(f, amount)
   x.reserves += amount
   bank.book.push(newLoan(name, b.id, amount, bank.rate + 0.02, { bridge: true }))
@@ -1159,9 +1164,14 @@ export function inventoryDebt(bank: Bank, b: Base, name: string) {
   return { missed, ordinary, split: !!splitGoods(b, name) }
 }
 
+// A zero quote is a checked refusal. An absent quote requests a fresh review.
+export type InventoryForecast = (
+  site: Base, f: Faction, name: string, shop: Business,
+) => number | undefined
+
 // Goods already produced can tie up the wages of an otherwise profitable
 // shift. Use the same credit check before the closing as for overdue wages.
-export function coverInventoryPayroll(b: Base, f: Faction) {
+export function coverInventoryPayroll(b: Base, f: Faction, forecast?: InventoryForecast) {
   if (!f.bank || b.unmanned || b.blockade) return
   const shops = workplaces(b.businesses)
   for (let j = 0; j < shops.length; j++) {
@@ -1175,6 +1185,14 @@ export function coverInventoryPayroll(b: Base, f: Faction) {
       !(x.stockChange && x.stockChange > 0)
     )
       continue
+    if (forecast) {
+      const site = borrower(b, name)
+      const amount = forecast(site, f, name, x)
+      if (amount !== undefined) {
+        if (amount > 0) postBridge(site, f, name, x, amount)
+        continue
+      }
+    }
     const need =
       x.stockChange -
       x.reserves -
@@ -2067,6 +2085,31 @@ export function cargoContext(w: World) {
       )
     },
   }
+}
+
+// Commit a verified monthly quote in the same order as advanceCargo.
+// Keep loan registration, interest weighting and audit events in one book.
+export function postCargoAdvance(
+  b: Base, f: Faction, name: string, x: Business, old: Loan | undefined,
+  paid: number, shortage: boolean, amount: number,
+) {
+  const bank = f.bank!
+  let balance = old?.balance ?? 0
+  if (old && paid > 0) {
+    x.reserves -= paid
+    old.balance = balance -= paid
+    audit?.settle(old, paid, false)
+    bank.cash += paid
+    bank.loans -= paid
+  }
+  if (shortage) audit?.shortage(b, name)
+  if (amount > 0) {
+    const loan = draw(f, old, name, b.id, amount, cargoTerms)
+    audit?.draw(loan, b, name, amount, payments?.get(b))
+    x.reserves += amount
+    balance += amount
+  }
+  x.advanced = balance > 1e-9 ? balance : undefined
 }
 
 export function advanceCargo(

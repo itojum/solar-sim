@@ -24,6 +24,7 @@ import { invoiceWords, prepareInvoices } from './monthlyInvoices'
 import { prepareReview, reviewWords } from './monthlyReview'
 import { branchWords, prepareBranches } from './monthlyBranches'
 import { prepareResidents, residentWords } from './monthlyResidents'
+import { paymentWords } from './monthlyPayments'
 import { START_DAY } from './core'
 import { portTerms, portWords, preparePorts } from './monthlyPorts'
 import { populationWords, preparePopulation } from './monthlyPopulation'
@@ -49,7 +50,7 @@ export function monthlyWords(areas: number, sites: number, pooled: number, activ
       reclaimWords(sites) + academyWords(sites, shops) + constructionWords(sites, jobs) +
       invoiceWords(sites, factories, facilities) + reviewWords(areas, factories, shops) +
       residentWords(areas, sites) + branchWords(areas, sites, shops) + portWords(areas, sites) +
-      populationWords(sites)
+      populationWords(sites) + paymentWords(areas, shops, factories)
   }
   return extra + areas * (gradeWords + allocationRegionWords) +
     sites * learningSiteWords + pooled * allocationSiteWords
@@ -101,13 +102,13 @@ export function prepareMonthlyBatch(
   sizes[9] = work?.data.length ?? 0
   const invoices = prepareInvoices(sites, district, monthly)
   sizes[10] = invoices?.data.length ?? 0
-  const review = prepareReview(b, owner, district, lines, renewal, monthly)
+  const review = prepareReview(b, owner, district, lines, renewal, monthly, block.costs.enabled)
   sizes[11] = review?.data.length ?? 0
   // Sections 12 and 13 connect the local results to the global ledger.
   // The per-site links are appended by produce after the local sections.
   const residents = prepareResidents(b, sites, owner, (world.day - START_DAY) % 90 === 0, monthly)
   sizes[14] = residents?.data.length ?? 0
-  const branches = prepareBranches(district, monthly)
+  const branches = prepareBranches(district, monthly, review?.accounts)
   sizes[15] = branches?.data.length ?? 0
   const ports = preparePorts(terms ?? portTerms(world), sites, b, monthly)
   sizes[16] = ports.length

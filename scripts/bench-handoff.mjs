@@ -28,6 +28,17 @@ function dailyVariant(source) {
     .replace(end, '  }\n' + end)
 }
 
+// Short-circuit order in settle() assigns exactly one first rejection.
+// Keep diagnostics out of both production and the timed comparison.
+const rejections = [
+  ['reserves', '手元資金', 'data[at + 65] !== x.reserves'],
+  ['grants', '補助金', 'data[c + 5] !== (x.subsidy ?? 0)'],
+  ['sales', '売上', 'data[at + 21] !== x.revenue'],
+  ['inventory', '在庫増減', 'data[at + 24] !== x.stockChange'],
+  ['profit', '利益', 'data[at + 28] !== r.profit'],
+  ['advances', '貨物融資残高', 'data[c + 10] !== (x.advanced ?? 0)'],
+]
+
 export function handoffProbe() {
   const seen = new Set()
   let combined = false
@@ -69,10 +80,16 @@ export function handoffProbe() {
           // The scratch bound now scans workplace and construction rosters.
           before('const environment = monthly?.combined', start('setup'))
           if (source.includes('const fiscalWords = ')) {
-            after('const fiscalWords = finance?.bind(monthly!).length ?? 0', end('setup'))
-            wrap('finance?.seal()', 'input')
+            after(source.includes('const scratchStart = environment')
+              ? 'const scratchStart = environment ? monthly!.allocate(0).byteOffset : 0'
+              : 'const fiscalWords = finance?.bind(monthly!).length ?? 0', end('setup'))
+            before('finance?.seal()', start('input'))
+            after(source.includes('preparePayments(w, batches, monthly, scratchStart)')
+              ? 'const payments = monthly?.combined ? preparePayments(w, batches, monthly, scratchStart) : undefined'
+              : 'finance?.seal()', end('input'))
           } else after('const globalWords = environment?.bind(monthly!).length ?? 0', end('setup'))
           wrap('sizes[12] = environment.link(sites, prepared.monthly).length', 'input')
+          if (source.includes('payments?.cargo()')) wrap('payments?.cargo()', 'output')
           // Include only the posting attempts. TS fallback, construction
           // and lender decisions remain outside the data transfer totals.
           const post = anchor => replace(anchor,
@@ -172,6 +189,10 @@ export function handoffProbe() {
           }
         } else wrap(begin, 'setup')
         wrap('monthly?.run()', 'run')
+      } else if (file === 'factoryAccounts.ts') {
+        for (const [key, , condition] of rejections)
+          replace(condition, '(' + condition + ' && ++globalThis.__times.sites.rejected.' + key + ')')
+        return source
       } else if (file === 'monthlyPorts.ts') {
         // A validated order can later be capped by the regional market.
         // Count those two decisions separately, including stale quotes.
@@ -231,6 +252,7 @@ export function handoffProbe() {
 function counters() {
   const sites = { total: 0, upkeep: 0, housing: 0, cities: 0, localHomes: 0, grids: 0, development: 0,
     retired: 0, recycling: 0, active: 0, academy: 0, survey: 0, factories: 0, review: 0, invoices: 0,
+    rejected: Object.fromEntries(rejections.map(([key]) => [key, 0])),
     factoryAttempts: 0, factoryPosts: 0, branchAttempts: 0, branchPosts: 0,
     sellAttempts: 0, sellPosts: 0, profitAttempts: 0, profitPosts: 0,
     stores: 0, quotes: 0, pools: 0, caps: 0, accounts: 0, values: 0,
@@ -348,6 +370,7 @@ export function handoffReport(seed, { ts, wasm, warmup, same, rng }) {
     ...pairedReport(ts),
     ...monthlyAverageReport(ts),
     ...siteCoverage(ts),
+    ...factoryReport(ts),
     ...(dayTS.length ? [
       `日ごとの拠点処理の中央値（${dayTS.length}日・ms/日）は、TS ${median(dayTS, 'shift')}、Wasm入出力 ${median(dayWasm, 'exchange')}、Wasm計算込み ${median(dayWasm, 'shift')}。月合計には突発的に重い日もすべて含めた。`,
       '',
@@ -416,6 +439,28 @@ function siteCoverage(rows) {
       .map(([label, key, target]) => '| ' + label + ' | ' + total(key) + ' | ' + total(target) + ' |'),
     ...(rows.every(row => 'survey' in row.sites)
       ? ['| 鉱床と気候（月数） | ' + total('survey') + ' | ' + rows.length + ' |'] : []),
+    '',
+  ]
+}
+
+function factoryReport(rows) {
+  if (!rows.length || rows.some(row => !row.sites?.rejected)) return []
+  const declined = rows.reduce((n, { sites }) => n + sites.factoryAttempts - sites.factoryPosts, 0)
+  let other = declined
+  const result = rejections.map(([key, name]) => {
+    const total = rows.reduce((n, { sites }) => n + sites.rejected[key], 0)
+    other -= total
+    return '| ' + name + ' | ' + total + ' |'
+  })
+  if (!Number.isSafeInteger(other) || other < 0) throw Error('工場の不採用件数が一致しません')
+  return [
+    '工場の最終決済をTSで行った理由。複数の条件が異なる場合は最初の1件を数える。',
+    '',
+    '| 最初に不一致となった項目 | 件数 |',
+    '|---|---:|',
+    ...result,
+    '| 対象外・その他 | ' + other + ' |',
+    '| 合計 | ' + declined + ' |',
     '',
   ]
 }

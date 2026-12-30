@@ -1,4 +1,4 @@
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import { testEngine } from '../test/wasm'
 import { found } from './economy'
 import { coldWorld, createWorld, step } from './index'
@@ -209,4 +209,86 @@ it('matches emergency operation, timely combined arrivals and a standby bridge',
   compare(w, [b])
   expect(x.grant?.reason).toBe('待機')
   expect(x.utility!.next).toBe(a.arrive)
+})
+
+// Feed the same Zig allocator used by the monthly batch. The first firm
+// reaches its current profit only inside the production kernel.
+function earlyClosing() {
+  const { w, b, f, x } = fixture()
+  x.losses = 0
+  b.status = 'stable'
+  f.budget!.trend = 50000
+  b.factories = ['製鋼所', 'ガラス工場']
+  const steel = layOutBusiness({ ...x, profit: 1, revenue: 0 })
+  const glass = layOutBusiness({ ...x, profit: -100, revenue: 300 })
+  Object.assign(b.businesses!, { 製鋼所: steel, ガラス工場: glass })
+  const grants = subsidyMonth(w, [b], true)
+  const k = grants.positions.get(steel)!
+  const out = testEngine().world!.ledger(246, 3 + grants.rows.length, (row) => {
+    row.set([0, grants.rows.length, 0])
+    row.set(grants.rows, 3)
+    row[3 + k + 4] = -100
+    row[3 + k + 7] = 300
+  }).subarray(3)
+  steel.profit = -100
+  steel.revenue = 300
+  const plan = grants.forecast(out)
+  const claim = vi.spyOn(plan, 'claim')
+  const settle = vi.spyOn(plan, 'settle')
+  function snapshot() {
+    return {
+      site: b.subsidy,
+      firms: [x.subsidy, steel.subsidy, glass.subsidy],
+      purposes: Object.keys(f.subsidyBudget!.allocations!),
+      budget: f.subsidyBudget,
+    }
+  }
+  function close(direct: boolean) {
+    allocateSubsidies(w, [b], plan)
+    expect(settle).toHaveReturnedWith(direct)
+    const actual = snapshot()
+    allocateSubsidies(w, [b])
+    expect(actual).toStrictEqual(snapshot())
+  }
+  return { w, b, f, x, steel, glass, claim, plan, close }
+}
+
+it('当期の工場損益と公共施設を含む全申請が一致した国だけZigの配分を使う', () => {
+  const { w, f, claim, plan, close } = earlyClosing()
+  close(true)
+  expect(claim.mock.results.map((r) => r.value)).toEqual([true, true, true])
+  expect(f.subsidyBudget!.requested).toBeGreaterThan(f.subsidyBudget!.limit)
+  expect(plan.begin(w)).toBe(false)
+})
+
+it('一つの工場で現金が変われば他の有効な申請を保ちつつ国全体を再配分する', () => {
+  const { steel, glass, claim, close } = earlyClosing()
+  steel.reserves = 100
+  close(false)
+  expect(claim.mock.results.map((r) => r.value)).toEqual([true, false, true])
+  expect(glass.subsidy!).toBeGreaterThan(steel.subsidy!)
+})
+
+it('同額の申請の並べ替え、撤回、国の上限の変更で以前の配分を使わない', () => {
+  const order = earlyClosing()
+  order.b.factories!.reverse()
+  order.close(false)
+  const removed = earlyClosing()
+  removed.glass.state = '閉鎖'
+  removed.close(false)
+  expect(removed.glass.subsidy).toBe(0)
+  const limit = earlyClosing()
+  limit.f.budget!.trend /= 2
+  limit.close(false)
+})
+
+it('予測後に公共契約が必要になったら現物の供給量に基づき一度だけ支払う', () => {
+  const { w, b, x, f, plan, claim } = earlyClosing()
+  x.losses = 8
+  allocateSubsidies(w, [b], plan)
+  expect(plan.settle).toHaveReturnedWith(false)
+  expect(claim).toHaveBeenCalledTimes(2)
+  expect(x.utility?.paid).toBe(10)
+  expect(f.subsidyBudget!.allocations!.public).toBe(10)
+  expect(b.subsidy).toBeCloseTo(f.subsidyBudget!.paid)
 })

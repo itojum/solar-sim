@@ -14,6 +14,10 @@ export function sourceRisk(w: World) {
   return function premium(to: Port, seller: string, i: number) {
     const buyer = to.ownerId
     if (buyer === seller || stock(to, i) < 0.15 * to.plant.target[i]) return 0
+    // At 60 the multiplier is exactly zero, regardless of trade history.
+    // Check the live relationship on every quote, never cache this waiver.
+    const trust = w.relations[relationKey(buyer, seller)] ?? 0
+    if (trust >= 60) return 0
     const rows = w.factions[buyer].tradeWindow
     if (!rows?.length) return 0
     let partners = memo.get(buyer)
@@ -38,7 +42,6 @@ export function sourceRisk(w: World) {
           : 0
     }
     if (!risk) return 0
-    const trust = w.relations[relationKey(buyer, seller)] ?? 0
     return risk * Math.max(0, 1 - Math.max(0, trust) / 60)
   }
 }

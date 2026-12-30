@@ -1,4 +1,7 @@
 const std = @import("std");
+const economy = @import("economy.zig");
+const charges = @import("monthlyInvoices.zig");
+const repairs = @import("monthlyUpkeep.zig");
 fn count(v: f64, max: usize) ?usize {
     if (!(v >= 0 and v <= @as(f64, @floatFromInt(max)) and v == @floor(v))) return null;
     return @intFromFloat(v);
@@ -281,6 +284,49 @@ const Claim = extern struct {
     }
 };
 
+const Yard = extern struct {
+    claim: f64,
+    site: f64,
+    label: f64,
+    level: f64,
+    automation: f64,
+    rate: f64,
+    sales: f64,
+    cost: f64,
+    new_hire: f64,
+    orders: f64,
+};
+pub const yard_words = @sizeOf(Yard) / 8;
+
+// Project reviewYard before ranking applications. Assembly revenue is
+// separate from factory sales. Only the excess of the material invoice
+// over fixed expenditure increases the expense. The actual TS closing
+// still confirms the slips, operating cash and completed local projects.
+pub fn yard(data: []const f64, aid: []f64, invoices: []const f64, upkeep: []const f64, region: *const economy.Region) bool {
+    if (data.len != yard_words) return false;
+    const y: *const Yard = @ptrCast(data.ptr);
+    if (y.claim == -1) return true;
+    const cw = @sizeOf(Claim) / 8;
+    const sw = @sizeOf(Site) / 8;
+    if (aid.len < cw + sw) return false;
+    const k = count(y.claim, aid.len - cw) orelse return false;
+    const j = count(y.site, aid.len - sw) orelse return false;
+    const x: *Claim = @ptrCast(aid[k..].ptr);
+    const site: *Site = @ptrCast(aid[j..].ptr);
+    if (x.slot != 5) return false;
+    site.orders = y.orders;
+    if (x.state == 0) return true;
+    const bill = charges.namedBill(invoices, region.dock_count, y.label) orelse return true;
+    const damage = if (region.is_district != 0) site.damage else repairs.damage(upkeep, 0) orelse return true;
+    const overhead = (0.55 * y.level * (1 + damage)) / (1 + 0.1 * (y.automation - 1));
+    const fixed = overhead * (0.2 + 0.8 * y.rate);
+    const cost = y.cost + fixed + x.payroll + @max(0, bill - fixed);
+    x.revenue = y.sales;
+    x.profit = y.sales - cost;
+    if (y.new_hire != 0) x.reserves = overhead * 12;
+    return true;
+}
+
 const Record = struct {
     x: *Claim,
     b: *Site,
@@ -352,6 +398,42 @@ pub fn close(data: []f64) bool {
         f.paid = f.limit - remaining;
     }
     return true;
+}
+
+test "pooled yard claims use current slips and only the uncovered material expense" {
+    try std.testing.expectEqual(10, yard_words);
+    var aid: [2 + 29 + 14 + 1 + 21]f64 = @splat(0);
+    aid[1] = 30;
+    const f: *Country = @ptrCast(&aid[2]);
+    f.sites = 1;
+    f.budget = 1;
+    f.trend = 10000;
+    f.revenue = 10000;
+    const b: *Site = @ptrCast(&aid[31]);
+    aid[45] = 21;
+    const x: *Claim = @ptrCast(&aid[46]);
+    x.slot = 5;
+    x.state = 2;
+    x.payroll = 20;
+    x.strategic = 1;
+    var region = std.mem.zeroes(economy.Region);
+    region.is_district = 1;
+    region.dock_count = 2;
+    // Summary, two local dwelling amounts and the first named charge.
+    var bills: [91]f64 = @splat(0);
+    bills[0] = 4;
+    bills[1] = 1;
+    bills[45 + 2] = 12;
+    const data = [_]f64{ 46, 31, 0, 20, 1, 1, 2, 3, 1, 1 };
+    try std.testing.expect(!yard(&data, aid[0 .. aid.len - 1], &bills, &.{}, &region));
+    try std.testing.expect(yard(&data, &aid, &bills, &.{}, &region));
+    try std.testing.expectEqual(1, b.orders);
+    try std.testing.expectEqual(2, x.revenue);
+    try std.testing.expectEqual(-33, x.profit);
+    try std.testing.expectEqual(132, x.reserves);
+    try std.testing.expect(close(&aid));
+    try std.testing.expectEqual(2, x.purpose);
+    try std.testing.expectEqual((33 - @as(f64, 0.15) * 132) * 0.24, x.paid);
 }
 
 test "utility obligations share a single national envelope with ordinary claims" {

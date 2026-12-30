@@ -1,28 +1,39 @@
 import type { engine } from '../wasm/engine'
 import { branchRegister, type Branch, type RegionalRow } from './firmBranches'
-import { firstPlant } from './factories'
+import {
+  branchWords as stride,
+  cash,
+  claimWords,
+  type prepareAccounts,
+} from './factoryAccounts'
 import { installed } from './industry'
 import type { District } from './regionalProduction'
 import { incomeRate } from './tax'
 import type { Base, Business } from './types'
 
-// One Group per regional manufacturer followed by its actual workplaces.
-// No account is created for a closed estate or a vacant equipment slot.
-const header = 17
-const entry = 19
+// A single offset into the review, followed by branch-specific outputs.
+// The opening balances, local sales and payroll stay in the review.
 export function branchWords(areas: number, _sites: number, shops: number) {
-  return Math.min(areas * (40 - firstPlant), shops) * header + shops * entry
+  return areas + shops * claimWords
 }
 
 // Only the gap belongs to this one firm. Apply it to today's wage book in
 // the original employer order, after any earlier awards and back payments.
-export function postWageGap(site: Base, shop: Business, unpaid: number, recovery: number) {
+export function postWageGap(
+  site: Base,
+  shop: Business,
+  unpaid: number,
+  recovery: number,
+) {
   const l = site.labor
   if (!l || (!unpaid && !recovery)) return
   l.payroll = Math.max(0, l.payroll - unpaid + recovery)
   l.incomeTax = l.payroll * (site.incomeRate ?? incomeRate)
   if (shop.payroll && unpaid === shop.payroll)
-    l.paidWorkers = Math.max(0, (l.paidWorkers ?? l.employed) - (shop.workers ?? 0))
+    l.paidWorkers = Math.max(
+      0,
+      (l.paidWorkers ?? l.employed) - (shop.workers ?? 0),
+    )
 }
 
 function separate(site: Base, name: string) {
@@ -33,91 +44,96 @@ function separate(site: Base, name: string) {
 export function prepareBranches(
   district: District | undefined,
   monthly: NonNullable<typeof engine>['production'],
+  accounts?: ReturnType<typeof prepareAccounts>,
 ) {
-  if (!district) return
+  if (!district || !accounts?.claims || !accounts.offsets) return
   const factories = branchRegister(district.market)?.index?.factories
   if (!factories) return
-  let words = 0
-  for (let i = firstPlant; i < factories.length; i++) {
-    const list = factories[i]?.branches
-    if (list?.length) words += header + list.length * entry
-  }
-  if (!words) return
-  const data = monthly.allocate(words)
-  const offsets = new Int32Array(40).fill(-1)
-  let at = 0
-  for (let i = firstPlant; i < factories.length; i++) {
-    const row = factories[i], list = row?.branches
-    if (!row || !list?.length) continue
-    offsets[i] = at
-    data[at] = i
-    data[at + 4] = list.length
-    data[at + 15] = row.shop.raised ?? 0
-    at += header
-    for (const { site, shop, weight } of list) {
-      data[at] = shop.reserves
-      data[at + 1] = installed(site)
-      data[at + 2] = separate(site, row.name)
-      data[at + 3] = shop.arrears ?? 0
-      data[at + 4] = shop.payroll ?? 0
-      data[at + 5] = weight
-      at += entry
-    }
-  }
-
+  const { offsets, data: books } = accounts
+  const data = monthly.allocate(1 + accounts.claims * claimWords)
+  data[0] = accounts.start
   return {
     data,
-    // A construction award or a new operator can precede this read. Only
-    // accept the entire opening after checking every branch and its slot.
+    // A split plot or a newly commissioned site always uses the local
+    // opening. One stale branch invalidates the whole firm's opening.
     open(row: RegionalRow, pooled: Business) {
-      const i = row.items[0], k = offsets[i], list = row.branches
-      if (k < 0 || !list || factories[i] !== row || list.length !== data[k + 4]) return false
-      for (let j = 0, p = k + header; j < list.length; j++, p += entry) {
+      const i = row.items[0],
+        k = offsets[i],
+        list = row.branches
+      if (
+        !k ||
+        !list ||
+        factories[i] !== row ||
+        list.length !== books[k + 2] ||
+        books[k + 3] !== 2
+      )
+        return false
+      for (let j = 0, p = books[k + 1]; j < list.length; j++, p += stride) {
         const { site, shop } = list[j]
-        if (data[p] !== shop.reserves || data[p + 1] !== installed(site) ||
-            data[p + 2] !== separate(site, row.name)) return false
+        if (
+          books[p + 6] !== shop.reserves ||
+          books[p + 33] !== installed(site) ||
+          separate(site, row.name)
+        )
+          return false
       }
-      pooled.reserves = data[k + 1]
-      row.scale = data[k + 2]
-      row.split = !!data[k + 3]
+      pooled.reserves = books[k + 16]
+      row.scale = books[k + 7]
+      row.split = false
       return true
     },
-    // Validate deferred pay and the local sales before changing any branch.
-    // Freight repayments can independently change only the cash left over.
     post(i: number, pooled: Business, list: Branch[]) {
-      const k = offsets[i]
-      if (k < 0 || factories[i]?.branches !== list || data[k + 5] !== 1 ||
-          data[k + 4] !== list.length ||
-          data[k + 6] !== (pooled.disbursed ?? pooled.payroll ?? 0) ||
-          data[k + 7] !== (pooled.payroll ?? 0) ||
-          data[k + 9] !== (pooled.arrears ?? 0) ||
-          data[k + 10] !== (pooled.revenue ?? 0) ||
-          data[k + 11] !== (pooled.cost ?? 0) ||
-          data[k + 12] !== (pooled.capacity ?? 0) ||
-          data[k + 13] !== (pooled.earningsTrend ?? pooled.profit) ||
-          data[k + 14] !== (pooled.turnoverTrend ?? 0) ||
-          data[k + 15] !== (pooled.raised ?? 0) ||
-          data[k + 16] !== (pooled.subsidy ?? 0)) return false
-      for (let j = 0, p = k + header; j < list.length; j++, p += entry) {
+      const k = offsets[i],
+        c = k + cash
+      if (
+        !k ||
+        factories[i]?.branches !== list ||
+        books[k + 3] !== 2 ||
+        books[k + 2] !== list.length ||
+        books[c + 20] !== (pooled.disbursed ?? pooled.payroll ?? 0) ||
+        books[c] !== (pooled.payroll ?? 0) ||
+        books[c + 6] !== (pooled.arrears ?? 0) ||
+        books[c + 5] !== (pooled.subsidy ?? 0) ||
+        books[c + 10] !== (pooled.advanced ?? 0) ||
+        books[k + 21] !== (pooled.revenue ?? 0) ||
+        books[k + 29] !== (pooled.cost ?? 0) ||
+        books[k + 30] !== (pooled.capacity ?? 0) ||
+        books[c + 1] !== (pooled.earningsTrend ?? pooled.profit) ||
+        books[c + 2] !== (pooled.turnoverTrend ?? 0) ||
+        books[k + 62] !== (pooled.raised ?? 0)
+      )
+        return false
+      for (let j = 0, p = books[k + 1]; j < list.length; j++, p += stride) {
         const { shop, weight } = list[j]
-        if (data[p + 3] !== (shop.arrears ?? 0) || data[p + 4] !== (shop.payroll ?? 0) ||
-            data[p + 5] !== weight || data[p + 6] !== (shop.revenue ?? 0)) return false
+        if (
+          books[p + 34] !== (shop.arrears ?? 0) ||
+          books[p + 1] !== (shop.payroll ?? 0) ||
+          books[p + 35] !== weight ||
+          books[p + 26] !== (shop.revenue ?? 0)
+        )
+          return false
       }
-      const cash = data[k + 8] === pooled.reserves
-      for (let j = 0, p = k + header; j < list.length; j++, p += entry) {
+      // Cargo repayment can still change cash after wages and grants
+      // have cleared. Redistribute the actual balance in that case.
+      const unchanged = books[c + 3] === pooled.reserves
+      for (
+        let j = 0, p = books[k + 63];
+        j < list.length;
+        j++, p += claimWords
+      ) {
         const { site, shop, weight } = list[j]
-        postWageGap(site, shop, data[p + 7], data[p + 8])
-        shop.reserves = cash ? data[p + 9] : pooled.reserves * weight
-        shop.arrears = data[p + 10]
+        postWageGap(site, shop, data[p], data[p + 1])
+        shop.reserves = unchanged ? data[p + 2] : pooled.reserves * weight
+        shop.arrears = data[p + 3]
         shop.delinquent = shop.arrears ? pooled.delinquent : 0
-        shop.disbursed = data[p + 11]
-        shop.cost = data[p + 12]
-        shop.profit = data[p + 13]
-        shop.capacity = data[p + 14]
-        shop.earningsTrend = data[p + 15]
-        shop.turnoverTrend = data[p + 16]
-        shop.raised = pooled.raised ? data[p + 17] : undefined
-        shop.subsidy = data[p + 18]
+        shop.disbursed = data[p + 4]
+        shop.cost = data[p + 5]
+        shop.profit = data[p + 6]
+        shop.capacity = data[p + 7]
+        shop.earningsTrend = data[p + 8]
+        shop.turnoverTrend = data[p + 9]
+        shop.raised = pooled.raised ? data[p + 10] : undefined
+        shop.subsidy = data[p + 11]
       }
       return true
     },

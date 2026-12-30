@@ -17,6 +17,8 @@ import type { OrderBook, PortOrders } from './orderBook'
 import type { Port } from './portQuotes'
 import { settlePorts } from './merchantWasm'
 import { monthlyWords, type Operating } from './monthlyBatch'
+import { prepareTariffs, tariffWords } from './monthlyTariff'
+import { preparePayments } from './monthlyPayments'
 import { prepareEnvironment } from './monthlyEnvironment'
 import { applyUpkeep } from './monthlyUpkeep'
 import { applyHousing, applyHomeOrder, firstHousehold } from './monthlyHousing'
@@ -846,11 +848,13 @@ function produce(w: World, cycle: number, rehearsal: boolean, opening?: Opening)
   const finance = environment && prepareFinance(w)
   const terms = environment && portTerms(w)
   const scratchWords = monthly?.combined
-    ? monthlyWords(areas.length, all.length, pooled, active) + (environment?.words ?? 0) + (finance?.words ?? 0)
+    ? monthlyWords(areas.length, all.length, pooled, active) + (environment?.words ?? 0) + (finance?.words ?? 0) + tariffWords(w)
     : Math.max(distributionReserve(largestDistrict), engine?.world ? siteReserve(active) : 0)
   monthly?.begin(areas.length, all.length, scratchWords)
   const globalWords = environment?.bind(monthly!).length ?? 0
   const fiscalWords = finance?.bind(monthly!).length ?? 0
+  const tariffs = environment && prepareTariffs(w, monthly!)
+  const scratchStart = environment ? monthly!.allocate(0).byteOffset : 0
   for (const sites of areas) {
     const d = districts
       ? districts.get(sites)
@@ -909,12 +913,15 @@ function produce(w: World, cycle: number, rehearsal: boolean, opening?: Opening)
         sizes[12] = environment.link(sites, prepared.monthly).length
         sizes[13] = batches.length === 0 ? globalWords : 0
         sizes[18] = batches.length === 0 ? fiscalWords : 0
+        sizes[20] = batches.length === 0 ? tariffs?.data.length ?? 0 : 0
       }
       batches.push(prepared)
     } else finishArea(sites, market, owner, d)
   }
   finance?.seal()
+  const payments = monthly?.combined ? preparePayments(w, batches, monthly, scratchStart) : undefined
   monthly?.run()
+  payments?.cargo()
   const operating = engine?.world
   let first = 0
   for (const [index, prepared] of batches.entries()) {
@@ -1054,8 +1061,9 @@ function produce(w: World, cycle: number, rehearsal: boolean, opening?: Opening)
       climateMonth(w)
     }
     // Compare applications across all ports before any cash is disbursed.
-    allocateSubsidies(w, employers)
-    for (const b of employers) coverInventoryPayroll(b, w.factions[b.ownerId])
+    allocateSubsidies(w, employers, payments?.subsidies())
+    const bridges = payments?.payroll()
+    for (const b of employers) coverInventoryPayroll(b, w.factions[b.ownerId], bridges)
   }
   // Processing shares have been issued. The next recovery issue is in
   // creditMonth, after every port has settled its investors.
@@ -1110,7 +1118,7 @@ function produce(w: World, cycle: number, rehearsal: boolean, opening?: Opening)
     refresh(b, owner, undefined, true, population?.get(b))
     b.welfare = p.welfare
   }
-  if (ports) return { ports, finance, population }
+  if (ports) return { ports, finance, population, tariffs }
 }
 // Provider-side units keep remote communications at the producing base.
 function benchmarkServices(w: World) {

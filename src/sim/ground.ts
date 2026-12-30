@@ -239,6 +239,9 @@ export type Supply = {
   domesticFreight?: number
   foreignFreight?: number
   preference: number
+  // Ownership itself is always read from the live ledger. Before flight
+  // callbacks, the absence of any owner ledger is stable for this item.
+  owners?: boolean
   depot: Depot
   left: number
   // The first lot carries the regional total. Physical stock stays in left.
@@ -992,12 +995,19 @@ function allocate(
     const best = o.best!, second = o.runner!
     const leader = quotes[best]
     let chosen = best
-    if (quotes[second].assessed <= leader.landed * 1.08 * 1.01) {
+    const rival = quotes[second]
+    if (rival.assessed <= leader.landed * 1.08 * 1.01) {
       const origin = leader.supply.depot.b.ownerId
-      const risk = premium(o.depot.b, origin, item)
+      // If the runner-up qualifies, every other alternative ranks behind it.
+      // Keep offers from the same country or over 30 days later as fallbacks.
+      const alternative = rival.days <= leader.days + 30 &&
+        rival.supply.depot.b.ownerId !== origin
+      const risk = alternative || o.end - o.start > 2
+        ? premium(o.depot.b, origin, item) : 0
       if (risk) {
         const ceiling = leader.landed * (1 + risk)
-        for (let j = o.start; j < o.end; j++) {
+        if (alternative && rival.landed <= ceiling) chosen = second
+        else for (let j = o.start; j < o.end; j++) {
           const q = quotes[j]
           if (q.landed > ceiling || q.days > leader.days + 30 ||
             q.supply.depot.b.ownerId === origin) continue
@@ -1163,6 +1173,7 @@ function prepareLots(
         domesticFreight: undefined,
         foreignFreight: undefined,
         preference: 1,
+        owners: false,
         keep: 0,
         use: 0,
       })
@@ -1178,7 +1189,11 @@ function prepareLots(
       offer.domesticFreight = i < 5 ? undefined : domesticFreight
       offer.foreignFreight = i < 5 ? undefined : baseFreight + ask * 0.025
       if (minimum < highest) competitive = true
-      offer.preference = 1 - 0.01 * workplaceSignal(w.companies, workshop(b, i))
+      const plant = workshop(b, i)
+      offer.owners = !!plant?.accounts
+      offer.preference = w.companies && plant && plant.lots.length > 1
+        ? 1 - 0.01 * workplaceSignal(w.companies, plant)
+        : 1
       offer.keep = Math.min(free, b.plant.inputs[i])
       offer.use = depot.processing![i]
       depot.offer = offer
@@ -1707,8 +1722,10 @@ export function groundMarket(
     const shipped = transfer?.ship(from, i, days <= 30)
     shipResale(w, from, i, amount)
     if (order.resale) order.resale.quantity = order.left
-    const owners =
-      transfer ? shipped : days <= 30 ? loadOwners(from, i, amount) : consign(from, i, amount)
+    const owners = transfer ? shipped
+      : days > 30 ? consign(from, i, amount)
+      : phase === 'opening' && supply.owners === false ? undefined
+      : loadOwners(from, i, amount)
     if (terms) fillLocalOrder(w, terms, amount, price, owners, days > 30, order.demand)
     else if (!order.resale) {
       // A spot shipment can only attach to a newly opened agreement.

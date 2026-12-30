@@ -108,6 +108,9 @@ export function prepareInvoices(
   }
   return {
     data,
+    // Named bills are local for a standalone site and district-wide for
+    // a pooled buyer. Their label index is unrelated to the facility slot.
+    yard: (d ? combined : labels[0])?.indexOf('造船所') ?? -1,
     district(members: Base[], byItem: Float64Array) {
       if (!d || data[0] !== 4 || members.length !== sites.length) return
       for (let j = 0; j < sites.length; j++) {

@@ -614,16 +614,20 @@ export function reviewFactories(
       for (let j = 0; j < branches.length; j++) {
         const { site, shop: branch, weight } = branches[j]
         const before = branch.reserves
-        if (!sales.receipts?.has(site))
-          advanceCargo(
-            site, f, name, branch, rate ? batch * weight : 0, 1, undefined, items,
-          )
+        if (!sales.receipts?.has(site)) {
+          const bill = rate ? batch * weight : 0
+          if (!plan?.accounts.cargo?.(site, f, name, branch, item, bill))
+            advanceCargo(site, f, name, branch, bill, 1, undefined, items)
+        }
         shop.reserves += branch.reserves - before
         advanced += branch.advanced ?? 0
       }
       shop.advanced = advanced || undefined
-    } else if (shop && !sales.receipts)
-      advanceCargo(b, f, name, shop, rate ? batch : 0, 1, workplace)
+    } else if (shop && !sales.receipts) {
+      const bill = rate ? batch : 0
+      if (!plan?.accounts.cargo?.(b, f, name, shop, item, bill))
+        advanceCargo(b, f, name, shop, bill, 1, workplace)
+    }
     if (shop && shop.state !== '閉鎖' && (rate ? wanted : opportunity))
       fundOrders(w, b, f, name, shop, materials)
     const overhead = report?.overhead ?? fixed * (0.3 + 0.7 * rate)

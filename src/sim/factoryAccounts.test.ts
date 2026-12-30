@@ -41,6 +41,19 @@ it('工場の売上、製品原価、給与・配当、操業判断を一括精�
         const cargo =
           query[3]?.some(({ site }) => hasShipment(site, i)) ??
           hasShipment(args[0], i)
+        // A manifest may have changed after loading. The sparse link
+        // must reject it without discharging this cargo or another port.
+        if (cargo && !shipments) {
+          const port =
+            query[3]?.find(({ site }) => hasShipment(site, i))?.site ?? args[0]
+          const ledger = port.enterpriseStock!
+          const before = ledger.loaded![i]
+          const landed = ledger.landed![i]
+          ledger.loaded![i] += 1
+          expect(sell(...query)).toBeUndefined()
+          expect(ledger.landed![i]).toBe(landed)
+          ledger.loaded![i] = before
+        }
         const row = sell(...query)
         if (row) {
           sales++

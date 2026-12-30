@@ -1,14 +1,14 @@
 const std = @import("std");
 const rules = @import("rules.zig");
 
-const Header = extern struct {
+pub const Header = extern struct {
     banks: f64,
     year: f64,
     minimum: f64,
     months: f64,
     unrestricted: f64,
 };
-const Bank = extern struct {
+pub const Bank = extern struct {
     cash: f64,
     deposits: f64,
     loans: f64,
@@ -25,7 +25,7 @@ const Bank = extern struct {
     fn idle(b: Bank) f64 {
         return if (b.has_pool != 0) @max(0, b.pool - 0.15 * b.trend) else 0;
     }
-    fn room(b: Bank) f64 {
+    pub fn room(b: Bank) f64 {
         const liquid = @max(0, @min(b.cash - 0.22 * b.deposits + b.idle(), b.equity * 7 - b.loans));
         return @min(liquid, 0.25 * b.equity) * (1 - b.stress);
     }
@@ -40,8 +40,8 @@ const Bank = extern struct {
         }
     }
 };
-const Input = extern struct { units: f64, price: f64, stock: f64, reserve: f64 };
-const Request = extern struct {
+pub const Input = extern struct { units: f64, price: f64, stock: f64, reserve: f64 };
+pub const Request = extern struct {
     bank: f64,
     item: f64,
     waiting: f64,
@@ -115,14 +115,14 @@ const Request = extern struct {
         return @min(confirmed, @min(r.turnover, 3 * r.earnings, b.equity * 0.25) * (1 - b.stress));
     }
 
-    fn settle(r: *Request, h: Header, b: *Bank, inputs: []const Input) void {
+    pub fn settle(r: *Request, h: Header, b: *Bank, inputs: []const Input, bill: ?f64) void {
         r.updated = 0;
         r.paid = 0;
         r.shortage = 0;
         r.amount = 0;
         const share = if (r.aboard > 0) @min(1, r.transit / r.aboard) else 0;
         const turnover = r.turnoverLimit();
-        if (if (r.waiting != 0) turnover == 0 else r.ordered == 0 and share == 0) return;
+        if (bill == null and (if (r.waiting != 0) turnover == 0 else r.ordered == 0 and share == 0)) return;
         const sea = 0.7 * r.afloat * share;
         const stock = @max(0, @min(r.owned, r.stock, r.supply + h.months * r.inquiries));
         var cover = sea + 0.5 * @max(0, stock * r.price - r.deposit);
@@ -148,7 +148,7 @@ const Request = extern struct {
             var cost: f64 = 0;
             for (inputs) |i| cost += i.units * i.price;
             const materials = cost * @max(r.made, r.ordered);
-            const need = @max(1, @ceil(r.days / 30)) * (r.payroll + materials) + r.arrears - @max(0, r.reserves);
+            const need = (bill orelse (@max(1, @ceil(r.days / 30)) * (r.payroll + materials) + r.arrears)) - @max(0, r.reserves);
             const amount = @min(need, available - r.balance, r.emergency(b, sea) - r.balance, 0.25 * b.equity - r.balance, b.room());
             if (need > @max(0, amount) + 1e-9) r.shortage = 1;
             if (amount > 0) {
@@ -163,7 +163,7 @@ const Request = extern struct {
     }
 };
 
-fn take(comptime T: type, data: *[]f64, count: f64) ?[]T {
+pub fn take(comptime T: type, data: *[]f64, count: f64) ?[]T {
     const size = @sizeOf(T) / 8;
     if (!(count >= 0 and count <= @as(f64, @floatFromInt(data.len / size)) and @floor(count) == count)) return null;
     const end = @as(usize, @intFromFloat(count)) * size;
@@ -184,7 +184,7 @@ pub fn fund(data: []f64) bool {
         const bank = &banks[@intFromFloat(r.bank)];
         // The preceding area quotes equipment before this draw or repayment.
         r.bank = bank.room();
-        r.settle(h, bank, inputs);
+        r.settle(h, bank, inputs, null);
     }
     return true;
 }
