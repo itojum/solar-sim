@@ -1,5 +1,6 @@
 import { engine } from '../wasm/engine'
 import { YEAR } from './core'
+import { serviceIndustry } from '../data/industries'
 import { baseRent, housingOutput } from './housing'
 import { infrastructurePrice } from './infrastructure'
 import { services } from './services'
@@ -110,38 +111,56 @@ export function recordGood(
   return real
 }
 
-// The caller adds real services after housing to preserve rounding.
+// The full closing records sector output and receipts in this same pass.
+// Standalone valuation leaves the operating and business ledgers untouched.
 export function recordServices(
   c: Chain,
   b: Base,
   index: number,
   prices?: ReturnType<typeof realPrices>,
+  closing?: { output: number; knowledge: number; service: number },
+  rent = housingOutput(b),
 ) {
   const account = b.accounts
   let volume = 0
   if (b.serviceMarket)
     for (let i = 0; i < services.length; i++) {
-      const m = b.serviceMarket[services[i]]
-      const served = (m.served - m.remoteIn + m.remoteOut) * (m.quality ?? 1)
+      const name = services[i]
+      const m = b.serviceMarket[name]
+      const local = m.served - m.remoteIn
+      const served = (local + m.remoteOut) * (m.quality ?? 1)
       const buyers = m.clients
+      const receipts = local * m.price + m.remoteIncome + (buyers?.sales ?? 0)
       c.volume[service + i] += served + (buyers?.supplied ?? 0) - (buyers?.received ?? 0)
-      c.value[service + i] +=
-        (m.served - m.remoteIn) * m.price +
-        m.remoteIncome +
-        (buyers?.sales ?? 0) -
-        (buyers?.bought ?? 0)
-      if (account && prices) {
-        if (buyers)
-          volume += (buyers.supplied - buyers.received) * prices.service[i]
-        volume += served * prices.service[i]
-        account.exports += (m.exports ?? 0) * annual
-        account.imports += (m.imports ?? 0) * annual
+      c.value[service + i] += receipts - (buyers?.bought ?? 0)
+      if (!account || !prices) continue
+      const price = prices.service[i]
+      const real = served * price
+      if (buyers) volume += (buyers.supplied - buyers.received) * price
+      volume += real
+      account.exports += (m.exports ?? 0) * annual
+      account.imports += (m.imports ?? 0) * annual
+      if (!closing) continue
+      const sector = serviceIndustry[i]
+      const sectors = account.sectors!
+      // Intermediate services are deducted from manufacturing. Keep the
+      // gross supply and the other sector's purchase as distinct entries.
+      if (buyers) {
+        sectors[sector] += buyers.supplied * price
+        sectors[3] -= buyers.received * price
       }
+      sectors[sector] += real
+      closing.output += receipts
+      const x = b.businesses?.[name]
+      const net = receipts - (x?.clientCost ?? 0)
+      if (sector === 6 || sector === 8 || sector === 9) closing.knowledge += net
+      else closing.service += net
+      if (x) x.valueAdded! += receipts
     }
   // Private slots are intermediate purchases at the same local price.
   if (b.housing) {
     c.volume[housing] += b.housing.units
-    c.value[housing] += housingOutput(b)
+    c.value[housing] += rent
   }
   const x = b.infrastructure
   if (x) {

@@ -86,7 +86,7 @@ export function shareOf(p: Workshop, l: Lot) {
 }
 // Labor efficiency already reduced total output. Attribute the remaining
 // output to staffed lines without reducing installed capacity a second time.
-function outputWeight(p: Workshop) {
+export function outputWeight(p: Workshop) {
   if (p.item < 0 || p.lots.length < 2) return
   let total = 0
   for (const branch of p.lots) total += workingWeight(branch)
@@ -96,10 +96,9 @@ export function productionShare(p: Workshop, l: Lot, total = outputWeight(p)) {
   if (total === undefined) return shareOf(p, l)
   return total ? workingWeight(l) / total : 0
 }
-export function allocate(p: Workshop, b: Base, x: Business) {
+export function allocate(p: Workshop, b: Base, x: Business, weight = outputWeight(p)) {
   // No strike, method or ownership change occurs between apportioning
   // output and replacing the payroll. Sum the active weights only once.
-  const weight = outputWeight(p)
   allocateOutput(p, b, x, weight)
   if (p.item < 0 || p.lots.length < 2 || !p.lots.every((l) => l.employer))
     return

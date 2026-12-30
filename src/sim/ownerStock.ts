@@ -1,7 +1,7 @@
-import { powerShare } from './operatorMode'
+import { powerRatio, powerShare } from './operatorMode'
 import { facilityName } from './factories'
 import type { Base } from './types'
-import { productionShare, type Workshop } from './plots'
+import { outputWeight, productionShare, type Workshop } from './plots'
 
 export type Manifest = { owner: string; units: number; cost: number }[]
 export type StockAccount = {
@@ -76,6 +76,9 @@ export function landOwners(
   }
   return landed
 }
+// Only numeric positions in the current synchronous posting, never saved.
+const inputPositions: number[] = []
+
 // Separate weighted average cost for each owner. Only the residual demand,
 // physical space and production belong to the cooperative.
 export function ownerOutput(
@@ -107,6 +110,15 @@ export function ownerOutput(
     sold = 0,
     held = 0,
     share = 0
+  // Owners of a split workshop draw on the same ordered material lots.
+  // Look them up once, before apportioning them among the working lines.
+  const weight = outputWeight(p)
+  const plant = b.plant!, lots = plant.inputLots
+  let count = 0
+  let power: number | undefined
+  if (lots)
+    for (let k = 0; k < lots.length; k += 3)
+      if (lots[k] === p.item) inputPositions[count++] = k
   for (const l of p.lots) {
     if (!l.owner) continue
     const a = (accounts[l.owner] ??= {
@@ -120,19 +132,20 @@ export function ownerOutput(
       sales: 0,
       margin: 0,
     })
-    const fraction = productionShare(p, l)
+    const fraction = productionShare(p, l, weight)
     share += fraction
     // Inputs change hands as issued to the line, so the port never
     // pledges a second warehouse of materials already in finished goods.
-    const plant = b.plant!,
-      lots = plant.inputLots
     if (a.inputs) a.inputs.length = 0
     a.inputCost = 0
     if (fraction && lots)
-      for (let k = 0; k < lots.length; k += 3) {
-        if (lots[k] !== p.item) continue
-        const item = lots[k + 1],
-          units = lots[k + 2] * fraction * (item === 2 && p.item >= 15 ? powerShare(p, l) : 1)
+      for (let j = 0; j < count; j++) {
+        const k = inputPositions[j]
+        const item = lots[k + 1]
+        const adjust = item === 2 && p.item >= 15
+          ? powerShare(p, l, (power ??= powerRatio(p)))
+          : 1
+        const units = lots[k + 2] * fraction * adjust
         const price = plant.salePrice?.[item] || plant.price[item]
         ;(a.inputs ??= []).push(item, units, price)
         a.inputCost += units * price

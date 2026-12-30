@@ -1,6 +1,8 @@
 import { it, expect } from 'vitest'
 import { coldWorld } from './index'
-import { closePlots, splitLot, refreshCapacity, allocate, cooperative } from './plots'
+import { closePlots, splitLot, refreshCapacity, allocate, cooperative, productionShare } from './plots'
+import { powerShare } from './operatorMode'
+import { ownerOutput } from './ownerStock'
 import { operatingSites, withWorkplaces } from './workplaces'
 it('keeps physical stocks and stops only the defaulting 30% of capacity', () => {
   const w = coldWorld(0),
@@ -62,4 +64,33 @@ it('closes newly linked plots in factory order after the payroll roster was read
     expect(Object.keys(b.plots!)).toEqual(b.factories)
     expect(b.factories!.map((name) => b.plots![name].lots[0].sales)).toEqual([10, 9, 8])
   })
+})
+
+it('shares the ordered input lots and power bill only among current operators', () => {
+  const b = coldWorld(0).bases.b0, plant = b.plant!
+  const p = cooperative(15)
+  splitLot(p, '', 'a', 2)
+  splitLot(p, '', 'b', 3)
+  p.lots[1].method = '省電力'
+  plant.salePrice = []
+  plant.salePrice[2] = 7
+  plant.salePrice[5] = 4
+  plant.inputLots = [15, 2, 10, 16, 2, 90, 15, 5, 9, 15, 2, 6]
+  const post = () => ownerOutput(p, b, 0, 10, 100, 0, 0, 100, 0, 5)
+  post()
+  for (const lot of p.lots.slice(1)) {
+    const fraction = productionShare(p, lot)
+    const power = powerShare(p, lot)
+    expect(p.accounts![lot.owner].inputs).toEqual([
+      2, 10 * fraction * power, 7,
+      5, 9 * fraction, 4,
+      2, 6 * fraction * power, 7,
+    ])
+  }
+  p.lots[1].stopped = true
+  refreshCapacity(p)
+  plant.inputLots = [16, 5, 9, 15, 2, 8]
+  post()
+  expect(p.accounts!.a.inputs).toEqual([])
+  expect(p.accounts!.b.inputs).toEqual([2, 3, 7])
 })

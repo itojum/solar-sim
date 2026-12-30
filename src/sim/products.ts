@@ -669,18 +669,29 @@ export function processRecipe(b: Base, i: number, workplace?: Workplace) {
 }
 // Finance only what the port could actually process with today's stores.
 // This is a quote, not a reservation. The production auction still rations inputs.
-export function batchQuote(b: Base, i: number, quantity: number) {
+export function batchQuote(
+  b: Base,
+  i: number,
+  quantity: number,
+  site?: Workplace,
+  quote?: { recipe: Recipe; quantity: number; inputs: number },
+) {
   const p = b.plant!
-  const recipe = processRecipe(b, i)
+  const recipe = processRecipe(b, i, site)
   let inputs = 0
-  for (const [j, n] of recipe) {
+  for (let k = 0; k < recipe.length; k++) {
+    const j = recipe[k][0], n = recipe[k][1]
     if (!(n > 0)) continue
     const r = resources[j]
     const free = j < 5 ? b.stock[r] - minimumStock * b.reserves[r] : p.stock[j]
     quantity = Math.min(quantity, Math.max(0, free) / n)
     inputs += p.price[j] * n
   }
-  return { recipe, quantity, inputs }
+  if (!quote) return { recipe, quantity, inputs }
+  quote.recipe = recipe
+  quote.quantity = quantity
+  quote.inputs = inputs
+  return quote
 }
 const catalogue = Array.from({ length: products.length - 5 }, (_, i) => i + 5)
 const perishables = catalogue.filter((i) => products[i].spoilage > 0)
@@ -723,7 +734,7 @@ const running: number[] = []
 const suspended: number[] = []
 const snapshot = { active, suspended, installed: installedLines }
 const closed: number[] = []
-const allocation = createAllocation()
+const allocation = createAllocation(products)
 const replacements = replacementDesk()
 const orders = new Float64Array(40),
   wanted = new Float64Array(40),
@@ -1431,12 +1442,13 @@ export function manufacture(
   }
   if (init) return
   allocation.bid(b, p, active, running)
-  for (const i of running) {
-    updateProductionCost(b, f, i, active[i])
+  for (let j = 0; j < running.length; j++) {
+    const i = running[j]
     const recipe = active[i].recipe
     if (i === material) supply[2] += repairPower
     const made = allocation.release(i, p, recipe, supply)
     if (i === material) supply[2] -= repairPower
+    updateProductionCost(b, f, i, active[i], allocation.quote)
     if (!(made > 0)) {
       if (p.stock[i] < p.target[i]) p.halted![i] = true
       continue

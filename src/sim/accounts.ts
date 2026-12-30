@@ -1097,16 +1097,7 @@ export function closeAccounts(w: World) {
     indices.set(b, index)
     // Chain volumes, value added and inventory changes share the same
     // catalogue pass. Trade margins still post after all domestic entries.
-    const serviceUnits = postDomestic(w, b, prices, chain, index)
-    const services = (serviceOutput(b) + (b.academy?.spent ?? 0)) * annual
-    const rent = housingOutput(b) * annual
-    a.gross += services + rent
-    a.real += (b.housing?.units ?? 0) * prices.housing * annual
-    a.intermediate += inputs(b) * annual
-    a.real += serviceUnits * annual
-    a.household = b.unmanned
-      ? 0
-      : ((p.household ?? 0) + (b.occupations?.inKind ?? 0)) * annual + rent
+    postDomestic(w, b, prices, chain, index)
     const office = b.businessOffice,
       infra = b.infrastructure
     if (office) {

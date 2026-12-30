@@ -1,4 +1,5 @@
-import { facilityName, factoryFor, firstFactory } from './factories'
+import { operatingSites, workplaces } from './workplaces'
+import { facilityName, factorySites, firstFactory } from './factories'
 import { batchQuote } from './products'
 import { baseIndex } from './baseIndex'
 import { projectShare } from './equity'
@@ -18,10 +19,11 @@ export function localCapital(w: World, b: Base, name: string, wanted: number) {
       site.status === 'evacuating'
     )
       return
-    for (const key in site.businesses) {
+    const rows = workplaces(site.businesses)
+    for (let i = 0; i < rows.length; i++) {
+      const { name: key, shop: x } = rows[i]
       // Branches of the same regional firm cannot subscribe to themselves.
       if ((key === name && site.bodyId === b.bodyId) || key === '商社') continue
-      const x = site.businesses[key]
       const free = spareCapital(x)
       if (free > 0)
         offers.push({
@@ -114,6 +116,9 @@ function issue(x: Business, share: RecoveryShare, register?: Register) {
   else shares.push(share)
 }
 
+// A quote is consumed in full before another supplier is approached.
+const batch: ReturnType<typeof batchQuote> = { recipe: [], quantity: 0, inputs: 0 }
+
 // Before regional pooling, a profitable local supplier can finance a batch
 // at the plant that uses its output. Inquiries justify risk capital only.
 export function fundProcessing(b: Base) {
@@ -126,10 +131,12 @@ export function fundProcessing(b: Base) {
     b.status === 'evacuating'
   )
     return
+  const sites = factorySites(operatingSites(b))
   for (let i = firstFactory; i <= 25; i++) {
     const order = p.inquiries[i]
     if (!(order > 0)) continue
-    const x = b.businesses?.[factoryFor(i)!]
+    const site = sites[i]
+    const x = site?.shop
     if (
       !x ||
       !x.rate ||
@@ -142,17 +149,18 @@ export function fundProcessing(b: Base) {
     const cost = p.productionCost?.[i]
     const bid = p.netback[i]
     if (!cost || !(bid > cost)) continue
-    const { recipe, quantity, inputs } = batchQuote(b, i, order)
+    const { recipe, quantity, inputs } = batchQuote(b, i, order, site, batch)
     if (!(quantity > 0 && bid > inputs)) continue
     let need = Math.min(
       (x.capacity ?? 0) - (x.raised ?? 0),
       quantity * inputs - Math.max(0, x.reserves) - (x.revenue ?? 0),
     )
     if (!(need > 0)) continue
-    for (const [j] of recipe) {
+    for (let k = 0; k < recipe.length; k++) {
+      const j = recipe[k][0]
       if (j !== 1 && j < 5) continue
       const name = facilityName(b, j)
-      const supplier = name && b.businesses?.[name]
+      const supplier = sites[j]?.name === name ? sites[j]?.shop : name && b.businesses?.[name]
       if (!supplier || !name || !(p.made[j] > 0)) continue
       const paid = Math.min(need, projectShare * spareCapital(supplier))
       if (!(paid > 0)) continue

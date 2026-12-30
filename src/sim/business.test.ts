@@ -126,6 +126,17 @@ it('observes the break-even price and feedstock before a suspended factory resum
   expect(b.businesses![name].state).toBe('減産')
 })
 
+it('posts the idle factory’s current cost even if stock already covers orders', () => {
+  const { w, b, f, p, close } = fixture()
+  for (let m = 0; m < 10; m++) close(-20)
+  p.made.fill(0)
+  p.stock[15] = p.target[15]
+  p.productionCost![15] = -1
+  reviewFactories(w, b, f)
+  expect(p.productionCost![15]).toBeGreaterThan(0)
+  expect(b.businesses![name].state).toBe('休止')
+})
+
 it('settles a deferred group with the current factories and current sales', () => {
   const { w, b, p } = fixture()
   const review = (world: typeof w) => {

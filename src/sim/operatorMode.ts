@@ -53,8 +53,8 @@ export function powerRatio(p?: Workshop) {
   }
   return total ? 1 - 0.15 * slow / total : 1
 }
-export function powerShare(p: Workshop, l: Lot) {
-  return (l.method === '省電力' ? 0.85 : 1) / powerRatio(p)
+export function powerShare(p: Workshop, l: Lot, ratio = powerRatio(p)) {
+  return (l.method === '省電力' ? 0.85 : 1) / ratio
 }
 export function adjustPower(recipe: [number, number][], ratio: number) {
   if (ratio === 1) return recipe

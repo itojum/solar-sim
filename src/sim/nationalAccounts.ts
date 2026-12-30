@@ -3,17 +3,14 @@ import { engine } from '../wasm/engine'
 import { auditLedger } from './nationalWasm'
 import { numericRow } from './numericRows'
 import { workplaces } from './workplaces'
-import {
-  serviceIndustry as group,
-  productIndustry as industry,
-} from '../data/industries'
+import { productIndustry as industry } from '../data/industries'
 import { housingOutput } from './housing'
 import { inputs } from './clientServices'
 import { deductOfficeInputs } from './businessOffice'
-import { services } from './services'
+import { serviceOutput } from './services'
 import { partsAtHand } from './dockParts'
 import { START_DAY, YEAR, resources } from './core'
-import { facilityName } from './factories'
+import { facilityName, factorySites, firstPlant } from './factories'
 import { recordGood, recordServices, type Chain, type realPrices } from './chain'
 import type { Base, World } from './types'
 const zeros = () => numericRow(12)
@@ -71,6 +68,7 @@ function postGoods(
   chain: Chain,
   prices: ReturnType<typeof realPrices>,
   output: number,
+  producers: ReturnType<typeof factorySites>,
 ) {
   let knowledge = 0
   const books = b.businesses
@@ -83,7 +81,7 @@ function postGoods(
         n = lots[j + 2]
       consumed[i] += n
       v[industry[out]] -= n * (p.inputGrade?.[i] ?? 1) * prices.input[i]
-      const x = books?.[facilityName(b, out)!]
+      const x = out >= firstPlant ? producers[out]?.shop : books?.[facilityName(b, out)!]
       if (x) x.valueAdded! -= n * p.price[i]
     }
   for (let i = 0; i < 40; i++) {
@@ -92,7 +90,7 @@ function postGoods(
     output += (n - p.inputs[i]) * p.price[i]
     if (n !== 0) {
       v[industry[i]] += real
-      const x = books?.[facilityName(b, i)!]
+      const x = i >= firstPlant ? producers[i]?.shop : books?.[facilityName(b, i)!]
       if (x)
         x.valueAdded! += (n - (i === 3 ? (p.homeFood ?? 0) : 0)) * p.price[i]
     }
@@ -113,7 +111,7 @@ function postGoods(
     d.receivables += (p.unpaid?.[i] ?? 0) * p.price[i] * annual
     stocks[i] = held
   }
-  return { knowledge, output }
+  return { knowledge, output, service: 0 }
 }
 
 // Attribute input lots to the facility that used them, at the same valuation
@@ -132,7 +130,6 @@ export function postDomestic(
   const d = (f.audit ??= ledger())
   const v = (a.sectors = zeros()),
     stocks = (p.openingStock ??= p.stock.slice())
-  let service = 0
   const books = b.businesses
   const rows = workplaces(books)
   for (let j = 0; j < rows.length; j++) {
@@ -148,42 +145,24 @@ export function postDomestic(
     infra = b.infrastructure
   // Accumulate nominal output in the same order as the accounts: fixed
   // services, catalogue goods, then service receipts.
-  const fixed = housingOutput(b) +
+  const housing = housingOutput(b)
+  const purchases = inputs(b)
+  const fixed = housing +
     research -
-    inputs(b) +
+    purchases +
     (infra?.publicCost ?? 0) +
     (office?.sales ?? 0) -
     (office?.purchases ?? 0)
-  let { knowledge, output } = postGoods(b, p, d, v, stocks, chain, prices, fixed)
-  if (b.serviceMarket)
-    for (let i = 0; i < services.length; i++) {
-      const name = services[i],
-        m = b.serviceMarket[name]
-      if (m.clients) {
-        v[group[i]] += m.clients.supplied * prices.service[i]
-        v[3] -= m.clients.received * prices.service[i]
-      }
-      v[group[i]] +=
-        (m.served - m.remoteIn + m.remoteOut) *
-        (m.quality ?? 1) *
-        prices.service[i]
-      const receipts =
-        (m.served - m.remoteIn) * m.price +
-        m.remoteIncome +
-        (m.clients?.sales ?? 0)
-      output += receipts
-      const x = books?.[name]
-      const net = receipts - (x?.clientCost ?? 0)
-      if (group[i] === 6 || group[i] === 8 || group[i] === 9) knowledge += net
-      else service += net
-      if (x) x.valueAdded! += receipts
-    }
-  knowledge += research
+  // Factory products have one supplier per catalogue slot. Utilities
+  // still use the appropriate civilian or robotic facility name.
+  const closing = postGoods(b, p, d, v, stocks, chain, prices, fixed, factorySites(rows))
+  const volume = recordServices(chain, b, index, prices, closing, housing)
+  const knowledge = closing.knowledge + research
   a.knowledge = knowledge * annual
   a.services =
-    (service +
+    (closing.service +
       knowledge +
-      housingOutput(b) +
+      housing +
       (b.businessOffice?.sales ?? 0) -
       (books?.オフィス?.clientCost ?? 0)) *
     annual
@@ -208,8 +187,9 @@ export function postDomestic(
     if (books?.オフィス) books.オフィス.valueAdded! += office.sales
   }
   if (infra) v[11] += infra.publicUnits * prices.infrastructure
-  v[5] += (b.housing?.units ?? 0) * prices.housing
-  d.operating += output * annual
+  const realHousing = (b.housing?.units ?? 0) * prices.housing
+  v[5] += realHousing
+  d.operating += closing.output * annual
   const country = (f.sectors ??= zeros()),
     planet = (body.sectors ??= zeros())
   for (let i = 0; i < 12; i++) {
@@ -227,7 +207,17 @@ export function postDomestic(
     if ((w.day - START_DAY) % 90 === 30)
       d.wear += ((c.legacyWear ?? 0) + c.depreciation) * annual
   }
-  return recordServices(chain, b, index, prices)
+  // Housing precedes service volume for the GDP sum, independently of
+  // the order in which sector and chain entries were posted above.
+  const services = (serviceOutput(b) + research) * annual
+  const rent = housing * annual
+  a.gross += services + rent
+  a.real += realHousing * annual
+  a.intermediate += purchases * annual
+  a.real += volume * annual
+  a.household = b.unmanned
+    ? 0
+    : ((p.household ?? 0) + (b.occupations?.inKind ?? 0)) * annual + rent
 }
 
 export function finishReconciliation(

@@ -208,6 +208,8 @@ export function quoteProductionCost(
   calculateCost(b, f, i, line, undefined, offer)
 }
 
+type InputCosts = { materials: number; energy: number; freight: number }
+
 // A closing stores only the total and freight. Avoid constructing the
 // detailed report for every active line and every price review.
 function calculateCost(
@@ -217,23 +219,28 @@ function calculateCost(
   line?: ProductionLine,
   post?: Plant,
   offer?: { cost: number },
+  inputs?: InputCosts,
 ) {
   const p = b.plant
   const item = products[i]
   const digging = i < 15 ? diggingAt(b, i) : 1
-  const recipe = i === 1 ? refining : (line?.recipe ?? processRecipe(b, i))
-  const work = i === 1 ? digging : 1
-  let materials = 0,
-    energy = 0,
-    freight = 0
-  for (let k = 0; k < recipe.length; k++) {
-    const r = recipe[k][0],
-      qty = recipe[k][1] * work
-    // A buyer pays the posted price, whatever the lot once cost its owner.
-    const unit = p?.price[r] ?? products[r].price
-    if (r === 2) energy += unit * qty
-    else materials += unit * qty
-    if (!offer) freight += (p?.embeddedFreight?.[r] ?? p?.stockFreight?.[r] ?? 0) * qty
+  let materials = 0, energy = 0, freight = 0
+  if (inputs) {
+    materials = inputs.materials
+    energy = inputs.energy
+    freight = inputs.freight
+  } else {
+    const recipe = i === 1 ? refining : (line?.recipe ?? processRecipe(b, i))
+    const work = i === 1 ? digging : 1
+    for (let k = 0; k < recipe.length; k++) {
+      const r = recipe[k][0],
+        qty = recipe[k][1] * work
+      // A buyer pays the posted price, whatever the lot once cost its owner.
+      const unit = p?.price[r] ?? products[r].price
+      if (r === 2) energy += unit * qty
+      else materials += unit * qty
+      if (!offer) freight += (p?.embeddedFreight?.[r] ?? p?.stockFreight?.[r] ?? 0) * qty
+    }
   }
   if (i === 2 && b.grid) {
     const g = b.grid
@@ -333,9 +340,10 @@ export function updateProductionCost(
   f: Faction,
   i: number,
   line?: ProductionLine,
+  inputs?: InputCosts,
 ) {
   const p = b.plant!
-  calculateCost(b, f, i, line, p)
+  calculateCost(b, f, i, line, p, undefined, inputs)
   return p.productionCost![i]
 }
 

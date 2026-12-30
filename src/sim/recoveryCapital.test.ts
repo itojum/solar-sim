@@ -1,5 +1,7 @@
 import { expect, it } from 'vitest'
 import { close } from './business'
+import { investor } from './investment'
+import { recruiters } from './fareShares'
 import { START_DAY } from './core'
 import { forwardDividends, outsideCapital, payFunds, payOwners, withDividendClearing } from './equity'
 import { closeIncomeAccounts } from './incomeAssets'
@@ -269,4 +271,20 @@ it('rechecks dividend recipients when a shop is replaced, closes or loses its si
     expect(a.dividends).toBe(4)
   })
   expect(currentShops(books)).toBeUndefined()
+})
+
+it('keeps first investor priority and recalculates recruiting funds after each payment', () => {
+  const a = firm(80)
+  const b = firm(80)
+  const base = site('a', { A: a, B: b })
+  withWorkplaces(() => {
+    expect(investor(base, 20, '')?.x).toBe(a)
+    expect(recruiters(base).cash).toBe(160)
+    a.reserves -= 60
+    expect(investor(base, 20, '')?.x).toBe(b)
+    expect(recruiters(base).cash).toBe(100)
+    a.state = '閉鎖'
+    expect(recruiters(base).shops).toEqual([b])
+    expect(investor(base, 20, 'B')).toBeUndefined()
+  })
 })

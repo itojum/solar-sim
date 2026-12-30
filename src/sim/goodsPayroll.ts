@@ -2,7 +2,7 @@ import { engine } from '../wasm/engine'
 import { settleBooks } from './goodsPayWasm'
 import { settleCash } from './business'
 import { firmBranches, type Branch } from './firmBranches'
-import { allocate, productionShare } from './plots'
+import { allocate, outputWeight, productionShare } from './plots'
 import { syncEmployers } from './servicePlots'
 import type { Base, Business } from './types'
 
@@ -55,7 +55,9 @@ function paySite(
     return
   }
   syncEmployers(p, x)
-  allocate(p, b, x)
+  // Paying the workers changes cash and arrears, not hours already worked.
+  const weight = outputWeight(p)
+  allocate(p, b, x, weight)
   trend(x)
   x.reserves = x.arrears = x.delinquent = x.disbursed = 0
   // Stock and common operating items follow working equipment. Retained
@@ -71,7 +73,7 @@ function paySite(
       if (l.owner) residualStock -= p.accounts[l.owner]?.stockChange ?? 0
   for (const l of p.lots) {
     const e = l.employer!
-    const output = p.active ? productionShare(p, l) : l.units / 10
+    const output = p.active ? productionShare(p, l, weight) : l.units / 10
     const rights = l.units / 10
     e.disbursed = e.payroll
     e.revenue = l.sales

@@ -1,3 +1,4 @@
+import { workplaces } from './workplaces'
 import { layOutInstitutions } from './shapes'
 import { efficiencyGrade, matchingEfficiency } from '../data/efficiency'
 import { localTech } from './localTech'
@@ -109,9 +110,10 @@ export function recordDefault(w: World, b: Base, loan: Loan) {
 }
 function credit(w: World, b: Base, a: Institutions) {
   const shops = b.businesses!
+  const rows = workplaces(shops)
   // Later profits restore the record of a firm that once failed to repay.
-  for (const name in shops) {
-    const x = shops[name]
+  for (let i = 0; i < rows.length; i++) {
+    const x = rows[i].shop
     if (x.badDebt && x.profit > 0) {
       x.badDebt -= x.profit
       if (!(x.badDebt > 0)) x.badDebt = undefined
@@ -151,8 +153,8 @@ function credit(w: World, b: Base, a: Institutions) {
     bank.state !== '稼働'
   )
     return
-  for (const name in shops) {
-    const x = shops[name]
+  for (let i = 0; i < rows.length; i++) {
+    const { name, shop: x } = rows[i]
     if (
       name === '金融・保険' ||
       !x.capacity ||

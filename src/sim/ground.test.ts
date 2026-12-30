@@ -1003,6 +1003,34 @@ it('pools regional orders before credit allocation and redistributes uncovered i
   for (const rule of [21, 48, 50]) expect(e.world!.counts[rule]).toBe(1)
 })
 
+it('keeps both warehouses in order after an unfunded foreign bid', async ({
+  onTestFinished,
+}) => {
+  const { testEngine } = await import('../test/wasm')
+  const { setEngine } = await import('../wasm/engine')
+  const { w, source, local, foreign } = setup()
+  source.plant!.stock[item] = 50
+  const second = structuredClone(source)
+  second.id = 'b1000'
+  w.bases[second.id] = second
+  invalidateBases(w)
+  // The foreign buyer bids more, but cannot pay even the first lot.
+  // The next buyer needs both of the identically priced warehouses.
+  foreign.merchants = -1
+  foreign.businesses = undefined
+  w.factions[foreign.ownerId].bank = undefined
+  const reference = structuredClone(w)
+  clear(w)
+  expect(foreign.plant!.stock[item]).toBe(0)
+  expect(local.plant!.stock[item]).toBeCloseTo(80)
+  expect(w.unposted?.map(d => d.from)).toEqual([source.id, second.id])
+  setEngine(testEngine())
+  onTestFinished(() => setEngine(undefined))
+  clear(reference)
+  expect(w.ground).toEqual(reference.ground)
+  expect(w.unposted).toEqual(reference.unposted)
+})
+
 it('keeps a dearer fallback when only that invoice can unlock supplier credit', () => {
   const { w, source, local, foreign } = setup()
   w.factions[foreign.ownerId].bank = undefined

@@ -9,47 +9,51 @@ type Item = { recipe: [number, number][] }
 
 // Scratch is local to one synchronous close. Nothing in this object is
 // serialized, and every field is overwritten before a new port is processed.
-export function createAllocation() {
+export function createAllocation(catalogue?: readonly { price: number }[]) {
   const quantity = new Float64Array(40)
   const priority = new Float64Array(40)
   const required = new Float64Array(40)
   const weighted = new Float64Array(40)
+  // A production run prices even a paused line. The next line sees the
+  // freight of goods actually made and mixed by the preceding one.
+  const quote = { materials: 0, energy: 0, freight: 0 }
   // Parts the dock has ordered but not yet received.
   const reserved = new Float64Array(40)
   // The dock buys for its own warehouse: first from goods already in port,
   // then from each month's output as it leaves the line.
-  function supply(b: Base, p: Plant, i: number, sites?: Base[]) {
+  function supply(
+    b: Base,
+    p: Plant,
+    i: number,
+    sites?: Base[],
+    stage?: 'initial' | 'opening',
+  ) {
     if (i !== 24 && (i < 34 || i > 36)) return
+    // Slips and inquiries cannot change while this part is being issued.
+    // Read each target once and inspect holdings after the physical sale.
+    const init = stage === 'initial'
     if (sites) {
-      reserved[i] = 0
+      let need = 0, short = 0
       for (const site of sites) {
-        supplyDock(site, p, i)
-        reserved[i] += dockShortage(site, i)
+        const target = dockTarget(site, i)
+        if (!init) supplyDock(site, p, i, target)
+        const held = dockHeld(site, i)
+        short += Math.max(0, target - held)
+        if (stage) need += Math.max(0, 1.6 * target - held)
       }
+      reserved[i] = init ? dockShortage(b, i) : short
+      if (stage) p.target[i] = Math.max(p.target[i], need)
       return
     }
-    supplyDock(b, p, i)
-    reserved[i] = dockShortage(b, i)
+    const target = dockTarget(b, i)
+    if (!init) supplyDock(b, p, i, target)
+    const held = dockHeld(b, i)
+    reserved[i] = Math.max(0, target - held)
+    if (stage) p.target[i] = Math.max(p.target[i], 1.6 * target - held)
   }
   // An opening estimate moves no goods.
   function order(b: Base, p: Plant, init = false, sites?: Base[]) {
-    for (const i of shipParts) {
-      if (init) reserved[i] = dockShortage(b, i)
-      else supply(b, p, i, sites)
-      if (sites) {
-        let need = 0
-        for (const site of sites)
-          need += Math.max(0, 1.6 * dockTarget(site, i) - dockHeld(site, i))
-        p.target[i] = Math.max(p.target[i], need)
-        continue
-      }
-      // Leave headroom for maintenance, exports and replacement of losses.
-      // A target is a purchase order, never free inventory.
-      p.target[i] = Math.max(
-        p.target[i],
-        1.6 * dockTarget(b, i) - dockHeld(b, i),
-      )
-    }
+    for (const i of shipParts) supply(b, p, i, sites, init ? 'initial' : 'opening')
   }
 
   // One factory makes one product and ingredients always precede it in
@@ -155,10 +159,19 @@ export function createAllocation() {
     supply: Float64Array,
   ) {
     const order = quantity[i]
-    if (!(order > 0)) return 0
-    let actual = order
+    const ordered = order > 0
+    if (!ordered && !catalogue) return 0
+    let actual = ordered ? order : 0
+    let materials = 0, energy = 0, freight = 0
     for (let j = 0; j < recipe.length; j++) {
-      const [r, amount] = recipe[j]
+      const r = recipe[j][0], amount = recipe[j][1]
+      if (catalogue) {
+        const unit = p.price[r] ?? catalogue[r].price
+        if (r === 2) energy += unit * amount
+        else materials += unit * amount
+        freight += (p.embeddedFreight?.[r] ?? p.stockFreight?.[r] ?? 0) * amount
+        if (!ordered) continue
+      }
       const free = r < 5 ? supply[r] : Math.max(0, p.stock[r] - reserved[r])
       actual = Math.min(actual, free / amount)
       // When there is no shortage all orders can be filled. Otherwise
@@ -168,7 +181,10 @@ export function createAllocation() {
       required[r] = Math.max(0, required[r] - amount * order)
       weighted[r] = Math.max(0, weighted[r] - amount * order * priority[i])
     }
+    quote.materials = materials
+    quote.energy = energy
+    quote.freight = freight
     return actual
   }
-  return { quantity, reserved, order, supply, screen, bid, plan, release }
+  return { quantity, reserved, order, supply, screen, bid, plan, release, quote }
 }

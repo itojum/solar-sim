@@ -451,7 +451,8 @@ function scheduleRepayment(
 }
 
 function allowedSite(branches: Branch[], f: Faction, i: number) {
-  for (const { site } of branches) if (!siteRestriction(site, f, i)) return true
+  for (let j = 0; j < branches.length; j++)
+    if (!siteRestriction(branches[j].site, f, i)) return true
   return false
 }
 
@@ -495,7 +496,8 @@ export function reviewFactories(
     let scale = scaleAtSite
     if (branches && !report) {
       scale = 0
-      for (const branch of branches) scale += installed(branch.site)
+      for (let j = 0; j < branches.length; j++)
+        scale += installed(branches[j].site)
     }
     const shop = workplace?.shop ?? b.businesses?.[name]
     const rate = shop?.rate ?? 1
@@ -522,18 +524,27 @@ export function reviewFactories(
         opportunity = report.opportunity && p.price[items[0]] > cost * 1.1
       }
     } else
-      for (const i of items) {
+      for (let j = 0; j < items.length; j++) {
+        const i = items[j]
         fixed += fullOverhead(scale, i, lines)
-        if (branches ? !allowedSite(branches, f, i) : siteRestriction(b, f, i))
-          continue
-        const cost = rate ? p.productionCost![i] : updateProductionCost(b, f, i)
         const stock = p.stock[i],
           target = p.target[i]
+        // No new order or batch can require financing here. An idle
+        // line must still post its cost if its site remains eligible.
+        if (rate && target <= stock && p.made[i] === 0) continue
+        if (branches
+          ? !allowedSite(branches, f, i)
+          : siteRestriction(b, f, i, workplace?.gear?.levels))
+          continue
+        const cost = rate ? p.productionCost![i] : updateProductionCost(b, f, i)
+        if (!rate && target <= stock) continue
         let inputs = 0
+        let supplied = true
         const recipe = processRecipe(b, i, workplace)
         for (let r = 0; r < recipe.length; r++) {
           const part = recipe[r]
           inputs += part[1] * p.price[part[0]]
+          if (!rate && !(p.stock[part[0]] > 0)) supplied = false
         }
         if (target > stock && p.price[i] > inputs * 1.05) {
           wanted = true
@@ -555,7 +566,7 @@ export function reviewFactories(
           p.price[i] > cost * 1.1 &&
           b.stock.energy > 0 &&
           b.damage < 0.65 &&
-          recipe.every(([j]) => p.stock[j] > 0)
+          supplied
         )
           opportunity = true
         if (b.recovery && i >= 34 && i <= 36 && target > stock) critical = true
@@ -564,7 +575,8 @@ export function reviewFactories(
     if (shop && branches) {
       // Banks take collateral against the cargo of the actual shipping port.
       let advanced = 0
-      for (const { site, shop: branch, weight } of branches) {
+      for (let j = 0; j < branches.length; j++) {
+        const { site, shop: branch, weight } = branches[j]
         const before = branch.reserves
         if (!sales.receipts?.has(site))
           advanceCargo(site, f, name, branch, rate ? batch * weight : 0)

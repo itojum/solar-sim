@@ -1,3 +1,4 @@
+import { workplaces } from './workplaces'
 import { clamp } from './core'
 import type { Base, Faction } from './types'
 
@@ -88,8 +89,9 @@ const ceiling = (f: Faction) =>
 export function recruiters(b: Base) {
   const shops = []
   let cash = 0
-  for (const name in b.businesses) {
-    const x = b.businesses[name]
+  const rows = workplaces(b.businesses)
+  for (let i = 0; i < rows.length; i++) {
+    const x = rows[i].shop
     if (x.profit > 0 && x.reserves > 0 && !x.arrears && x.state !== '閉鎖') {
       shops.push(x)
       cash += x.reserves

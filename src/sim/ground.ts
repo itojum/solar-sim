@@ -225,6 +225,7 @@ export type Depot = {
   available: boolean
   closed: boolean
   eligible: boolean
+  credit: { revision: number }
 }
 type Inspection = 'opening' | 'afterFlights'
 export type Supply = {
@@ -236,6 +237,11 @@ export type Supply = {
   // The first lot carries the regional total. Physical stock stays in left.
   quantity: number
   checked?: Inspection
+  // Only the TS spot book pools stock inspections. A rejected foreign
+  // bid marks the head, while each lot remembers its last stock change.
+  head?: Supply
+  inspectAt?: number
+  movedAt?: number
   nextLot?: Supply
   ask: number
   use: number
@@ -722,6 +728,7 @@ function pool(region: Region, i: number, orders: Request[], sellers: Supply[]) {
     }
     if (head) {
       head.quantity += offer.left
+      offer.head = head
       offer.nextLot = head.nextLot
       head.nextLot = offer
     } else {
@@ -814,7 +821,7 @@ function canBid(head: Request, item: number) {
 // ordinary credit. Even taking the full outstanding quantity at this
 // price cannot trigger it if the ordinary line would cover that invoice.
 // Keep closed offices in the queue for the reopening margin.
-function canSettle(o: Request, item: number, unit: number, turn: number) {
+function canSettle(o: Request, item: number, unit: number) {
   const buyer = o.depot
   if (buyer.closed) return true
   if (!buyer.eligible) return false
@@ -825,18 +832,18 @@ function canSettle(o: Request, item: number, unit: number, turn: number) {
   if (cash < 0 || (item !== 3 && !((b.office?.last?.sales ?? 0) > 0)))
     return false
   const ceiling = o.left * unit
-  return cash < ceiling && (o.fundsAt !== turn || o.cash < ceiling)
+  return cash < ceiling && (o.fundsAt !== buyer.credit.revision || o.cash < ceiling)
 }
 
 // Stop only when *all* live lots are blocked even at the most expensive
 // price on their ladder. Otherwise another sale may change a shared bank
 // or a merchant's cash before a currently blocked buyer gets its turn.
-function canRetry(orders: Request[], count: number, item: number, turn: number) {
+function canRetry(orders: Request[], count: number, item: number) {
   for (let j = 0; j < count; j++) {
     const head = orders[j]
     if (!(head.quantity > 0) || head.start + head.next >= head.end) continue
     for (let o: Request | undefined = head; o; o = o.nextLot)
-      if (o.left > 0 && canSettle(o, item, head.maxUnit!, turn)) return true
+      if (o.left > 0 && canSettle(o, item, head.maxUnit!)) return true
   }
   return false
 }
@@ -1008,7 +1015,7 @@ function allocate(
       active = round.next
       sales!.prepare(item, bids, count, manualReceipt, settled!())
     } else {
-      if (settled && !canRetry(orders, active, item, settled())) return
+      if (settled && !canRetry(orders, active, item)) return
       for (let j = 0; j < active; j++) {
         const o = orders[j]
         if (!(o.quantity > 0)) continue
@@ -1082,7 +1089,7 @@ function prepareLots(
           bid: 0,
           nextLot: undefined,
           fundsAt: -1,
-          cash: NaN, // valid only after fundsAt matches the settlement
+          cash: NaN, // valid only at the matching bank revision
           start: 0,
           end: 0,
           next: 0,
@@ -1123,6 +1130,9 @@ function prepareLots(
         quantity: 0,
         nextLot: undefined,
         checked: undefined,
+        head: undefined,
+        inspectAt: -1,
+        movedAt: 0,
         ask: 0,
         minimum: 0,
         preference: 1,
@@ -1131,7 +1141,9 @@ function prepareLots(
       })
       offer.left = free
       offer.quantity = 0
-      offer.nextLot = undefined
+      offer.nextLot = offer.head = undefined
+      offer.inspectAt = -1
+      offer.movedAt = 0
       offer.checked = free <= held ? 'opening' : undefined
       offer.ask = ask
       offer.minimum = minimum
@@ -1187,6 +1199,9 @@ export function groundMarket(
   const depots: Depot[] = []
   const nodes = new Map<string, Depot>()
   const remaining = new Map<Port, number[]>()
+  // Loan liquidity is shared by clients of a bank, not by every port
+  // on the surface. Ports without a bank draw only their own balances.
+  const lenders = new Map<object, { revision: number }>()
   const wasmGaps = wasm?.world ? new GroundGaps() : undefined
   const requested = new Uint8Array(products.length)
   const gaps: Region[][] = products.map(() => [])
@@ -1202,7 +1217,11 @@ export function groundMarket(
     }
     for (const b of members) {
       if (!open(b) || !onSurface(b)) continue
+      const lender = w.factions[b.ownerId]?.bank ?? b
+      let credit = lenders.get(lender)
+      if (!credit) lenders.set(lender, (credit = { revision: 0 }))
       const depot: Depot = {
+        credit,
         remaining: row(),
         resale: resales.get(b),
         row: orders.at(b),
@@ -1464,8 +1483,8 @@ export function groundMarket(
       room,
     )
     if (!(volume > 0)) return
-    // The bank is shared across buyers, so any settlement invalidates
-    // every quote. Contract terms precede space bookings and never cache.
+    // A spot approval is local to one port, item and bank revision.
+    // Contract terms precede space bookings and never cache.
     // A fully cash-covered lot needs no bank quote. Keep the strict
     // inequality for floating-point ties. Never cache this lower
     // bound for a larger lot.
@@ -1480,12 +1499,12 @@ export function groundMarket(
     // Without supplemental credit the budget alone can bind. Do not
     // cache a cash-only lower bound as a quote for later lots.
     if (!(cash > full) && (terms || external || !(cash > order.budget))) {
-      if (order.fundsAt !== settlement) {
+      if (order.fundsAt !== buyer.credit.revision) {
         // Reuse the exact loan only for this immediate draw. A retry
         // may reuse the cash ceiling, never the earlier approval.
         check = credit
         order.cash = approvedRoom(w, to, check)
-        if (!terms) order.fundsAt = settlement
+        if (!terms) order.fundsAt = buyer.credit.revision
       }
       cash = order.cash
     }
@@ -1515,6 +1534,13 @@ export function groundMarket(
     )
       return
     settlement++
+    if (!terms) {
+      // A purchase can reduce the common bank limit. Selling changes
+      // only the seller's own cash or reserves, never its bank balance.
+      buyer.credit.revision++
+      if (seller.order) seller.order.fundsAt = -1
+      supply.movedAt = settlement
+    }
     supply.left -= amount
     supply.checked = undefined
     order.left -= amount
@@ -1632,6 +1658,15 @@ export function groundMarket(
     }
     // Normal traffic completes within the 30-day accounting period.
     if (days <= 30) {
+      const prior = buyer.offer
+      if (prior && !transfer && prior.movedAt !== undefined) {
+        // Resolve a pending inspection before incoming stock can change
+        // the released quantity. An outgoing sale already checked stock.
+        if (prior.left > 0 && prior.checked !== phase &&
+          (prior.head ?? prior).inspectAt! >= prior.movedAt)
+          checkSupply(w, prior, i, phase)
+        prior.movedAt = settlement
+      }
       if (transfer) transfer.receive(to, i)
       else move(to, i, amount)
       if (buyer.offer) buyer.offer.checked = undefined
@@ -1825,8 +1860,16 @@ export function groundMarket(
       // Only a completed sale can change eligibility within this bid.
       let ready = ordinary
         ? !blocked && (order.budget > 0 || order.depot.closed || (foreign && q.days <= 30)) &&
-          canSettle(order, item, q.unit, settlement)
+          canSettle(order, item, q.unit)
         : eligible(order, item, q)
+      // A foreign regular buyer cannot be a member of the selling
+      // region or have an excluded resale outlet. If it cannot pay,
+      // mark the whole group once instead of walking all its depots.
+      // Inspect a lot only at its next sale or before its next receipt.
+      if (!ready && ordinary && foreign && !order.resale) {
+        q.supply.inspectAt = settlement
+        continue
+      }
       for (let lot: Supply | undefined = q.supply; lot; lot = lot.nextLot) {
         if (
           !(lot.left > 0) ||
@@ -1842,7 +1885,7 @@ export function groundMarket(
         if (!trade(item, q, lot, order)) {
           // The first lot may have obtained a fresh bank ceiling. If
           // it covers the whole remainder, no sibling lot can use aid.
-          if (ordinary && order.budget <= 0 && order.fundsAt === settlement &&
+          if (ordinary && order.budget <= 0 && order.fundsAt === order.depot.credit.revision &&
             order.cash >= order.left * q.unit) ready = false
           continue
         }
@@ -1852,7 +1895,7 @@ export function groundMarket(
         if (!(order.left > 0)) break
         if (lot.nextLot) ready = ordinary
           ? (order.budget > 0 || (foreign && q.days <= 30)) &&
-            canSettle(order, item, q.unit, settlement)
+            canSettle(order, item, q.unit)
           : eligible(order, item, q)
       }
     }

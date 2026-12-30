@@ -33,15 +33,19 @@ it('uses the current plant and equipment for costs and quality after switching s
   const update = costing.updateProductionCost
   const spy = vi
     .spyOn(costing, 'updateProductionCost')
-    .mockImplementation((site, owner, i, line) => {
+    .mockImplementation((site, owner, i, line, inputs) => {
       const name = factoryFor(i)!
       expect(line?.shop).toBe(site.businesses?.[name])
       expect(line?.gear).toBe(site.equipment?.[name])
-      expect(costing.costBreakdown(site, owner, i, line)).toEqual(
-        costing.costBreakdown(site, owner, i),
-      )
+      const detail = costing.costBreakdown(site, owner, i, line)
+      expect(detail).toEqual(costing.costBreakdown(site, owner, i))
+      expect(inputs).toEqual({
+        materials: detail.materials,
+        energy: detail.energy,
+        freight: detail.freight,
+      })
       expect(grade(site, i, line)).toBe(grade(site, i))
-      return update(site, owner, i, line)
+      return update(site, owner, i, line, inputs)
     })
   try {
     for (const site of [b, other, b]) {

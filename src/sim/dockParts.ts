@@ -42,17 +42,17 @@ export function dockShortage(b: Base, i: number) {
 // Buy what is still missing out of goods physically at the port. Suppliers
 // count the delivery as a sale; the dock books the cost when a hull uses it.
 // Without a dock or an inquiry the shelves are cleared back to the market.
-export function supplyDock(b: Base, p: Plant, i: number) {
+export function supplyDock(b: Base, p: Plant, i: number, target = dockTarget(b, i)) {
   const j = slot(i)
   if (j < 0) return
-  if (!dockTarget(b, i)) {
+  if (!target) {
     if (b.dockParts?.[j]) {
       p.stock[i] += b.dockParts[j]
       b.dockParts[j] = 0
     }
     return
   }
-  const lot = Math.min(p.stock[i], dockShortage(b, i))
+  const lot = Math.min(p.stock[i], Math.max(0, target - (b.dockParts?.[j] ?? 0)))
   if (!(lot > 0)) return
   const held = (b.dockParts ??= numericRow(shipParts.length))
   held[j] += lot

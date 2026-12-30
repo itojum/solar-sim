@@ -67,6 +67,47 @@ it('does not reserve shared inputs for an infeasible order', () => {
   expect(a.release(38, p, products[38].recipe, supply)).toBe(0)
 })
 
+it('prices even a paused line at the freight in inventory when it is reached', () => {
+  const b = createWorld(2026).bases.b0, p = b.plant!
+  const a = createAllocation(products)
+  const supply = new Float64Array(5).fill(100)
+  const recipe: [number, number][] = [[15, 2], [2, 3]]
+  p.price[15] = 5
+  p.price[2] = 7
+  p.embeddedFreight![15] = 1
+  p.embeddedFreight![2] = 2
+  p.stock[15] = 2
+  a.quantity[28] = 1
+  expect(a.release(28, p, recipe, supply)).toBe(1)
+  expect(a.quote).toEqual({ materials: 10, energy: 21, freight: 8 })
+  p.embeddedFreight![15] = 4
+  expect(a.release(29, p, recipe, supply)).toBe(0)
+  expect(a.quote).toEqual({ materials: 10, energy: 21, freight: 14 })
+  expect(p.stock[15]).toBe(2)
+})
+
+it('reserves a regional dock shortage after filling the sites in order', () => {
+  const b = createWorld(2026).bases.b0, p = b.plant!
+  const second = structuredClone(b)
+  b.dockParts = second.dockParts = undefined
+  const a = createAllocation()
+  const target = dockTarget(b, 24)
+  expect(target).toBeGreaterThan(0)
+  p.target[24] = 0
+  p.stock[24] = 1.5 * target
+  a.order(b, p, false, [b, second])
+  expect(dockHeld(b, 24)).toBe(target)
+  expect(dockHeld(second, 24)).toBeCloseTo(0.5 * target)
+  expect(a.reserved[24]).toBeCloseTo(0.5 * target)
+  expect(p.target[24]).toBeCloseTo(1.7 * target)
+  const before = p.target[24]
+  p.stock[24] = target
+  a.supply(b, p, 24, [b, second])
+  expect(a.reserved[24]).toBeCloseTo(0)
+  expect(p.stock[24]).toBeCloseTo(0.5 * target)
+  expect(p.target[24]).toBe(before)
+})
+
 it('gives the dock its own parts, which no other workshop can use or spoil differently', () => {
   const w = createWorld(2026),
     b = w.bases.b0,

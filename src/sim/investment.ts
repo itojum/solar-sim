@@ -1,4 +1,4 @@
-import { invalidateWorkplaces } from './workplaces'
+import { invalidateWorkplaces, workplaces } from './workplaces'
 import { investable, investmentPlan } from './investmentCash'
 import { borrower } from './firmBranches'
 import { install } from './capital'
@@ -18,9 +18,10 @@ import type { Base, Business, Faction, World, FactoryProject } from './types'
 export function investor(b: Base, needed: number, except: string) {
   let best = 0,
     name = ''
-  for (const key in b.businesses) {
+  const rows = workplaces(b.businesses)
+  for (let i = 0; i < rows.length; i++) {
+    const { name: key, shop: x } = rows[i]
     if (key === except || key === '商社') continue
-    const x = b.businesses[key]
     if (x.state !== '稼働' || x.profit <= 0 || x.arrears || x.subsidy) continue
     const free =
       x.reserves -
