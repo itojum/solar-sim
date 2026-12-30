@@ -32,7 +32,7 @@ on:
         default: false
         type: boolean
       market_replay:
-        description: 段階3の市場入力を20年・200年時点で比較（closedと同じ指定方法）
+        description: 段階3・4の市場再生を20年・200年時点で比較（closedと同じ指定方法）
         default: false
         type: boolean
       years:
@@ -129,11 +129,20 @@ jobs:
           if [ "$REPLAY" = true ]; then
             npm run wasm
             npm run wasm:market-replay
+            export REPLAY_FAILURE_DIR="$RUNNER_TEMP/replay-failure"
+            mkdir -p "$REPLAY_FAILURE_DIR"
             node --single-threaded scripts/market-replay.mjs --profile "$SEED" | tee bench-report.md >> "$GITHUB_STEP_SUMMARY"
           else
             npm run wasm:closed
             node --single-threaded scripts/closed.mjs --seed "$SEED" | tee bench-report.md >> "$GITHUB_STEP_SUMMARY"
           fi
+      - uses: actions/upload-artifact@v4
+        if: failure() && inputs.market_replay
+        with:
+          name: replay-failure-${{ matrix.seeds }}
+          path: ${{ runner.temp }}/replay-failure/*.json.gz
+          retention-days: 1
+          if-no-files-found: ignore
       - name: 計算時間を比べる
         if: ${{ !inputs.closed && !inputs.market_replay }}
         shell: bash
@@ -170,7 +179,7 @@ jobs:
 
   summary:
     needs: bench
-    if: ${{ !cancelled() && !inputs.closed && !inputs.market_replay && inputs.years == '200' && needs.bench.result != 'skipped' }}
+    if: ${{ !cancelled() && !inputs.closed && inputs.years == '200' && needs.bench.result != 'skipped' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -187,7 +196,11 @@ jobs:
       - name: 全シードの計測結果をまとめる
         env:
           SEEDS: ${{ inputs.seeds }}
-        run: node scripts/bench-summary.mjs "$SEEDS" >> "$GITHUB_STEP_SUMMARY"
+          REPLAY: ${{ inputs.market_replay }}
+        run: |
+          args=("$SEEDS")
+          if [ "$REPLAY" = true ]; then args+=(--market-replay); fi
+          node scripts/bench-summary.mjs "${args[@]}" >> "$GITHUB_STEP_SUMMARY"
       - name: 全シードの詳細を1ファイルで保存する
         if: ${{ !cancelled() && hashFiles('bench-report.md') != '' }}
         id: report

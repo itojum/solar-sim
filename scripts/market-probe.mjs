@@ -1,7 +1,45 @@
+import { decisions } from './world-probe.mjs'
 // Install reference observations only in the offline recorder's Vite bundle.
 // Every anchor must be unique so an upstream refactor cannot silently move it.
 export function marketProbe() {
   const anchors = {
+    'ground.ts': [
+      [
+        'move(from, i, -amount)',
+        'probe.groundDispatch?.(from,to,i,amount,price,cost,days,q.duty)',
+      ],
+      ['hold(to, parcel, parcel.invoice)', 'probe.truck?.(parcel)'],
+      ['move(to, i, amount)', 'probe.groundReceipt?.()'],
+      ['        q.duty,\n      )', 'probe.arrived?.()', true],
+      [
+        'let received = 0',
+        'if(from&&to)probe.truckReceipt?.(from,to,parcel,load,deliverable)',
+      ],
+      [
+        'acceptOrder(w, parcel, received, parcel.manifest)',
+        'if(from&&to)probe.arrived?.()',
+      ],
+      [
+        'const amount = Math.min(volume, (ordinary + extra) / unit)',
+        'probe.decision?.(12,[free,order.left,exportLimit(from,i,price),limit,contractLimit,room,cash,terms?Infinity:order.budget,offer?.limit??0,...q.pricing],[amount,price])',
+        true,
+      ],
+    ],
+    'credit.ts': [],
+    'strategy.ts': [],
+    'haul.ts': [],
+    'dutyPolicy.ts': [],
+    'orbit/index.ts': [],
+    'commerce.ts': [
+      [
+        'const prior = from.merchants ?? 0',
+        'probe.arriving?.(from,to,c,seller,success,fixed,s.route?s.route.arrive-(c.loadedDay??s.route.depart):0)',
+      ],
+      [
+        'closePurchase(w, from, c, (from.merchants ?? 0) - prior)',
+        'probe.arrived?.()',
+      ],
+    ],
     'products.ts': [
       [
         'const competition = 1 + 0.018 * Math.min(rivals, 10)',
@@ -38,8 +76,12 @@ export function marketProbe() {
     name: 'market-reference',
     enforce: 'pre',
     transform(source, id) {
-      const file = id.split('/').at(-1)
-      if (!id.endsWith('/src/sim/' + file) || !Object.hasOwn(anchors, file))
+      const orbit = id.endsWith('/src/orbit/index.ts')
+      const file = orbit ? 'orbit/index.ts' : id.split('/').at(-1)
+      if (
+        (!orbit && !id.endsWith('/src/sim/' + file)) ||
+        !Object.hasOwn(anchors, file)
+      )
         return
       for (const [anchor, call, after] of anchors[file]) {
         if (source.split(anchor).length !== 2)
@@ -49,6 +91,7 @@ export function marketProbe() {
           after ? anchor + ';' + call : call + ';' + anchor,
         )
       }
+      source = decisions(source, file)
       seen.add(file)
       return "import {probe} from '../wasm/market-observe'\n" + source
     },

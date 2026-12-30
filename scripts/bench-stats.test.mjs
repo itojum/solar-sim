@@ -1,4 +1,4 @@
-import { combinedReport, historyLabel, summary } from './bench-summary.mjs'
+import { combinedReport, marketSummary, historyLabel, summary } from './bench-summary.mjs'
 import { structure, footprintReport } from './bench-footprint.mjs'
 import { compilationCosts, deoptCounts } from './deopt.mjs'
 import { allocationRows, summarize } from './profile.mjs'
@@ -671,4 +671,15 @@ test('200年の一部欠落を明示し、1 MiBを超える詳細も1ファイ�
     summary(results) + '\n\n## シード 1\n\n' + report + '\n\n## シード 0\n\n計測結果',
   )
   assert.ok(Buffer.byteLength(summary(results)) < 1024 * 1024)
+})
+
+test('市場再生の中央値と年代差を取り、欠測時は全体比を表示しない',()=>{
+ const row=(day,cpu)=>({day,trade:{calls:5,arrivals:6,dispatches:8,inputBytes:1500000},rounds:[1,40,2,3].map(v=>({trade:{bytes:1500000,cpuUs:v*cpu,inputUs:200,wasmUs:400}}))})
+ const sample=(seed,cpu)=>({seed,stats:{id:'b45',results:[row(20,1000),row(200,cpu)]}})
+ const output=marketSummary([sample(0,2000),sample(1,500)])
+ assert.match(output,/1\.50 .* 2\.50 /)
+ assert.match(output,/\+100\.0%/)
+ assert.match(output,/年代差　\+0\.0%/)
+ assert.match(marketSummary([sample(0,2000),{seed:1}]),/集計未完了（1\/2件）/)
+ assert.throws(()=>marketSummary([sample(0,NaN)]))
 })
