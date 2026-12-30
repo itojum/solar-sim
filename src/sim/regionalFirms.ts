@@ -26,7 +26,7 @@ import { forwardDividends, payFunds } from './equity'
 import { installed } from './industry'
 import { firstPlant } from './factories'
 import { layOutBusiness } from './shapes'
-import { incomeRate } from './tax'
+import { postWageGap } from './monthlyBranches'
 import { dome } from './habitat'
 import { isService } from './services'
 import {
@@ -379,6 +379,7 @@ function postBranches(
   pooled: Business,
   sites: Branch[],
   local = splitPayroll(sites, name),
+  posted = false,
 ) {
   // The regional firm pays its employees first. An unpaid wage or a
   // repayment belongs to the actual employee's workplace.
@@ -387,26 +388,17 @@ function postBranches(
   const due = pooled.payroll ?? 0
   const repaid = Math.max(0, paid - due)
   let prior = 0
-  if (!local && (repaid || !due))
+  if (!local && !posted && (repaid || !due))
     for (let j = 0; j < sites.length; j++) prior += sites[j].shop.arrears ?? 0
   const extra = Math.max(0, due - paid)
   const investors = pooled.outside
   for (let j = 0; j < sites.length; j++) {
     const { site, shop, weight } = sites[j]
-    if (!local) {
+    if (!local && !posted) {
       const payroll = shop.payroll ?? 0
       const unpaid = due ? extra * (payroll / due) : 0
       const recovery = prior ? repaid * ((shop.arrears ?? 0) / prior) : 0
-      const l = site.labor
-      if (l && (unpaid || recovery)) {
-        l.payroll = Math.max(0, l.payroll - unpaid + recovery)
-        l.incomeTax = l.payroll * (site.incomeRate ?? incomeRate)
-        if (payroll && unpaid === payroll)
-          l.paidWorkers = Math.max(
-            0,
-            (l.paidWorkers ?? l.employed) - (shop.workers ?? 0),
-          )
-      }
+      postWageGap(site, shop, unpaid, recovery)
       shop.disbursed = payroll - unpaid + recovery
       const arrears = shop.arrears ?? 0
       shop.arrears = due
@@ -426,19 +418,20 @@ function postBranches(
       shop.cost = (pooled.cost ?? 0) * share
       shop.profit = (shop.revenue ?? 0) - shop.cost
     }
-    shop.capacity = (pooled.capacity ?? 0) * weight
+    if (!posted) {
+      shop.capacity = (pooled.capacity ?? 0) * weight
+      shop.earningsTrend = (pooled.earningsTrend ?? pooled.profit) * weight
+      shop.turnoverTrend = (pooled.turnoverTrend ?? 0) * weight
+      shop.raised = pooled.raised ? pooled.raised * weight : undefined
+      shop.subsidy = (pooled.subsidy ?? 0) * weight
+    }
     shop.losses = pooled.losses
     shop.newHire = pooled.newHire
     shop.state = pooled.state
     shop.reason = pooled.reason
     shop.rate = pooled.rate
-    shop.earningsTrend = (pooled.earningsTrend ?? pooled.profit) * weight
-    shop.turnoverTrend = (pooled.turnoverTrend ?? 0) * weight
-    shop.raised = pooled.raised ? pooled.raised * weight : undefined
     if (!shop.turnaround) shop.investor = pooled.investor
-    const subsidy = (pooled.subsidy ?? 0) * weight
-    shop.subsidy = subsidy
-    site.subsidy = (site.subsidy ?? 0) + subsidy
+    site.subsidy = (site.subsidy ?? 0) + shop.subsidy!
     if (investors) {
       let held = shop.outside
       for (const id in investors) {
@@ -491,20 +484,27 @@ export function reviewRegionalFirms(
   review?: Operating['review'],
   prepared?: Operating['invoices'],
   changed?: Set<Base>,
+  projection?: Operating['branches'],
 ) {
   const owner = w.factions[market.ownerId]
-  const bills: Record<string, number> = Object.create(null)
-  market.repairs = { due: 0, used: 0 }
   market.recoveryDividends = undefined
   market.fundDividends = undefined
   market.dividends = 0
   const invoices: Record<string, number>[] | undefined = engine?.world
     ? []
     : undefined
-  const byItem = invoices ? undefined : districtCharges.fill(0)
-  for (const b of sites) {
+  const pooled = !invoices && !changed ? prepared?.district(sites, districtCharges) : undefined
+  const bills: Record<string, number> = pooled?.bills ?? Object.create(null)
+  market.repairs = { due: 0, used: pooled?.used ?? 0 }
+  const byItem = invoices ? undefined : pooled ? districtCharges : districtCharges.fill(0)
+  for (let j = 0; j < sites.length; j++) {
+    const b = sites[j]
     openOfficeBook(b)
     b.subsidy = 0
+    if (pooled) {
+      if (pooled.homes[j]) chargeHomes(b, { [dome]: pooled.homes[j] })
+      continue
+    }
     if (!invoices) market.repairs.used += b.repairs?.used ?? 0
     const local = (byItem && !changed?.has(b) ? prepared?.bills(b, localCharges) : undefined)
       ?? materialBills(b, byItem && localCharges)
@@ -546,6 +546,7 @@ export function reviewRegionalFirms(
       // Projects may replace a plot since the opening. Read it here, after
       // construction. No operating rights change until after TS settlement.
       if (factories && row.items[0] >= firstPlant) {
+        if (projection?.open(row, market.businesses![row.name])) continue
         let scale = 0,
           split = false
         for (let k = 0; k < list.length; k++) {
@@ -595,7 +596,8 @@ export function reviewRegionalFirms(
         continue
       }
       const split = factories && row.items[0] >= firstPlant ? row.split : undefined
-      postBranches(name, x, branches, split)
+      const posted = split === false && projection?.post(row.items[0], x, branches)
+      postBranches(name, x, branches, split, posted)
     }
     for (const b of sites) {
       const fraction = b.population / market.population

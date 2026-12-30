@@ -118,6 +118,55 @@ export function handoffProbe() {
               ' const value = read(...args); ' + end('output') +
               ' if (value) hits.' + plan + '++; return value } }'),
           ].join('\n'))
+          if (source.includes('tasks?.branches')) {
+            // Intercept only calls made by the actual settlement. A plan
+            // computed at opening is not a payment until it passes review.
+            before('const review = changed ? undefined : tasks?.review', `
+              const branch = tasks?.branches, earnings = tasks?.review?.accounts;
+              const checked = globalThis.__times.sites;
+              if (tasks?.invoices) {
+                const invoices = tasks.invoices, district = invoices.district;
+                invoices.district = (...args) => {
+                  const started = performance.now();
+                  const done = district(...args);
+                  globalThis.__times.output += performance.now() - started;
+                  if (done) checked.invoices += sites.length;
+                  return done;
+                }
+              }
+              if (branch) {
+                const post = branch.post;
+                branch.post = (...args) => {
+                  checked.branchAttempts++;
+                  const done = post(...args);
+                  if (done) checked.branchPosts++;
+                  return done;
+                }
+              }
+              if (earnings) {
+                for (const field of ['sell', 'profit']) {
+                  const read = earnings[field];
+                  earnings[field] = (...args) => {
+                    const done = read(...args);
+                    checked[field + 'Attempts']++;
+                    if (done !== undefined) checked[field + 'Posts']++;
+                    return done;
+                  }
+                }
+                const settle = earnings.settle;
+                earnings.settle = (...args) => {
+                  checked.factoryAttempts++;
+                  const done = settle(...args);
+                  if (done) checked.factoryPosts++;
+                  return done;
+                }
+              }`)
+            before('settleHousing(b, owner, quarterly, plan)', `
+              if (b.households && (!district || district.sites[0] === b)) {
+                globalThis.__times.sites.householdMarkets++;
+                if (plan?.accepted) globalThis.__times.sites.purchases++;
+              }`)
+          }
         } else wrap(begin, 'setup')
         wrap('monthly?.run()', 'run')
       } else if (file === 'regionalProduction.ts' && source.includes('postSites(d, allocation)')) {
@@ -149,7 +198,10 @@ export function handoffProbe() {
 
 function counters() {
   const sites = { total: 0, upkeep: 0, housing: 0, cities: 0, localHomes: 0, grids: 0, development: 0,
-    retired: 0, recycling: 0, active: 0, academy: 0, survey: 0, factories: 0, review: 0, invoices: 0 }
+    retired: 0, recycling: 0, active: 0, academy: 0, survey: 0, factories: 0, review: 0, invoices: 0,
+    factoryAttempts: 0, factoryPosts: 0, branchAttempts: 0, branchPosts: 0,
+    sellAttempts: 0, sellPosts: 0, profitAttempts: 0, profitPosts: 0,
+    purchases: 0, householdMarkets: 0 }
   return { sites, shift: 0, pack: 0, compute: 0, blocks: 0, plan: 0, close: 0,
     orders: 0, setup: 0, input: 0, run: 0, output: 0, prices: 0, learn: 0, settle: 0, regions: 0 }
 }
@@ -314,6 +366,11 @@ function siteCoverage(rows) {
       ['研究所と大学', 'academy', 'active'],
       ['原料費と保守費の請求', 'invoices', 'total'],
       ['工場審査（市場別の工場数）', 'review', 'factories'],
+      ['売上と製品在庫（照合した工場）', 'sellPosts', 'sellAttempts'],
+      ['損益（照合した工場）', 'profitPosts', 'profitAttempts'],
+      ['工場決算（照合した工場）', 'factoryPosts', 'factoryAttempts'],
+      ['支店別の精算（照合した地域企業）', 'branchPosts', 'branchAttempts'],
+      ['家計の購入額（市場数）', 'purchases', 'householdMarkets'],
     ].filter(([, key, target]) => rows.every(row => key in row.sites && target in row.sites))
       .map(([label, key, target]) => '| ' + label + ' | ' + total(key) + ' | ' + total(target) + ' |'),
     ...(rows.every(row => 'survey' in row.sites)

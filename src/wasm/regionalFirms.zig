@@ -78,8 +78,29 @@ pub fn pool(data: []f64) bool {
 }
 
 const Site = extern struct { payroll: f64, tax: f64, workers: f64, rate: f64, subsidy: f64, changed: f64, headcount: f64 };
-const Firm = extern struct { count: f64, mode: f64, paid: f64, due: f64, reserves: f64, arrears: f64, revenue: f64, cost: f64, capacity: f64, earnings: f64, turnover: f64, raised: f64, subsidy: f64 };
-const Branch = extern struct { weight: f64, reserves: f64, payroll: f64, arrears: f64, revenue: f64, workers: f64, site: f64, paid: f64, cost: f64, profit: f64, capacity: f64, earnings: f64, turnover: f64, raised: f64, subsidy: f64 };
+pub const Firm = extern struct { count: f64, mode: f64, paid: f64, due: f64, reserves: f64, arrears: f64, revenue: f64, cost: f64, capacity: f64, earnings: f64, turnover: f64, raised: f64, subsidy: f64 };
+pub const Branch = extern struct { weight: f64, reserves: f64, payroll: f64, arrears: f64, revenue: f64, workers: f64, site: f64, paid: f64, cost: f64, profit: f64, capacity: f64, earnings: f64, turnover: f64, raised: f64, subsidy: f64 };
+
+// The monthly forecast and the live posting share the exact order of
+// wage recovery, allocation of pooled expense and capacity-based claims.
+pub fn payroll(f: Firm, r: anytype, extra: f64, repaid: f64, prior: f64) struct { unpaid: f64, recovery: f64 } {
+    const unpaid = if (f.due != 0) extra * (r.payroll / f.due) else 0;
+    const recovery = if (prior != 0) repaid * (r.arrears / prior) else 0;
+    r.paid = r.payroll - unpaid + recovery;
+    r.arrears = if (f.due != 0) @max(0, r.arrears - recovery + unpaid) else if (prior != 0) (r.arrears / prior) * f.arrears else 0;
+    r.reserves = f.reserves * r.weight;
+    r.cost = f.cost * (if (f.revenue != 0) r.revenue / f.revenue else r.weight);
+    r.profit = r.revenue - r.cost;
+    return .{ .unpaid = unpaid, .recovery = recovery };
+}
+
+pub fn claims(f: Firm, r: anytype) void {
+    r.capacity = f.capacity * r.weight;
+    r.earnings = f.earnings * r.weight;
+    r.turnover = f.turnover * r.weight;
+    r.raised = f.raised * r.weight;
+    r.subsidy = f.subsidy * r.weight;
+}
 
 // Local firms keep operating income. Employers with separate payrolls
 // share only the change in cash, never another workplace's wage arrears.
@@ -120,8 +141,9 @@ pub fn post(data: []f64) bool {
             if (f.mode == 1) {
                 if (cash > f.reserves) r.reserves *= f.reserves / cash else if (cash != f.reserves) r.reserves += (f.reserves - cash) * r.weight;
             } else {
-                const unpaid = if (f.due != 0) extra * (r.payroll / f.due) else 0;
-                const recovery = if (prior != 0) repaid * (r.arrears / prior) else 0;
+                const wages = payroll(f, r, extra, repaid, prior);
+                const unpaid = wages.unpaid;
+                const recovery = wages.recovery;
                 if (unpaid != 0 or recovery != 0) {
                     s.changed = 1;
                     s.payroll = @max(0, s.payroll - unpaid + recovery);
@@ -131,17 +153,8 @@ pub fn post(data: []f64) bool {
                         s.workers = @max(0, s.workers - r.workers);
                     }
                 }
-                r.paid = r.payroll - unpaid + recovery;
-                r.arrears = if (f.due != 0) @max(0, r.arrears - recovery + unpaid) else if (prior != 0) (r.arrears / prior) * f.arrears else 0;
-                r.reserves = f.reserves * r.weight;
-                r.cost = f.cost * (if (f.revenue != 0) r.revenue / f.revenue else r.weight);
-                r.profit = r.revenue - r.cost;
             }
-            r.capacity = f.capacity * r.weight;
-            r.earnings = f.earnings * r.weight;
-            r.turnover = f.turnover * r.weight;
-            r.raised = f.raised * r.weight;
-            r.subsidy = f.subsidy * r.weight;
+            claims(f, r);
             s.subsidy += r.subsidy;
         }
     }

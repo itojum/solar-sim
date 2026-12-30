@@ -167,7 +167,7 @@ export function sellOutput(
   return total
 }
 
-function blankSales() {
+export function blankSales() {
   const sale = {
     collected: NaN,
     revenue: 0,
@@ -182,6 +182,22 @@ function blankSales() {
   return sale
 }
 type Sales = ReturnType<typeof blankSales>
+
+export function factoryStock(b: Base) {
+  return (b.enterpriseStock ??= {
+    quantity: row(),
+    value: row(),
+    shipped: row(),
+    loaded: undefined,
+    aboard: undefined,
+    transit: undefined,
+    transitValue: undefined,
+    landed: undefined,
+    paid: undefined,
+    direct: undefined,
+    purchases: undefined,
+  })
+}
 
 function localOutput(
   b: Base,
@@ -202,19 +218,7 @@ function localOutput(
     if (made > 0)
       shop.recentOutput = Math.max(made, (shop.recentOutput ?? 0) * 0.9)
   }
-  const ledger = (b.enterpriseStock ??= {
-    quantity: row(),
-    value: row(),
-    shipped: row(),
-    loaded: undefined,
-    aboard: undefined,
-    transit: undefined,
-    transitValue: undefined,
-    landed: undefined,
-    paid: undefined,
-    direct: undefined,
-    purchases: undefined,
-  })
+  const ledger = factoryStock(b)
   let revenue = 0,
     inventory = 0,
     soldCost = 0,
@@ -394,7 +398,7 @@ export function recordSales(x: Business, sales: Sales) {
   )
 }
 
-function postSales(
+export function postSales(
   x: Business,
   revenue: number,
   soldCost: number,

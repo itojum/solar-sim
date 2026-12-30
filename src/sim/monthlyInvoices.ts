@@ -2,6 +2,7 @@ import type { engine } from '../wasm/engine'
 import { basicName } from './basicCatalog'
 import { resources } from './core'
 import { factoryLayout, firstPlant } from './factories'
+import { dome } from './habitat'
 import { refiningInput } from './industry'
 import { diggingAt } from './ore'
 import type { District } from './regionalProduction'
@@ -13,8 +14,11 @@ import type { Base } from './types'
 const prefix = 33
 const item = prefix + 6 * 3
 const width = item + 40
-export function invoiceWords(sites: number, factories: number, facilities: number) {
-  return sites * (width + 12) + 3 * (factories + facilities)
+const head = 5 + 40
+export function invoiceWords(sites: number, factories: number, facilities: number, districts = sites) {
+  const labels = 6 * sites + factories + facilities
+  const district = districts ? head * districts + sites + 3 * labels : 0
+  return sites * width + factories + facilities + 2 * labels + district
 }
 
 function label(names: string[], name: string) {
@@ -32,12 +36,15 @@ export function prepareInvoices(
     factories += b.factories?.length ?? 0
     facilities += b.facilities.length
   }
-  const data = monthly.allocate(invoiceWords(sites.length, factories, facilities))
+  const data = monthly.allocate(invoiceWords(sites.length, factories, facilities, d ? 1 : 0))
   const labels: string[][] = []
-  let cursor = width * sites.length
+  const combined: string[] = []
+  const slots = 6 * sites.length + factories + facilities
+  const first = d ? head + sites.length + 2 * slots : 0
+  let cursor = first + width * sites.length
   for (let j = 0; j < sites.length; j++) {
     const b = sites[j], p = b.plant!, c = b.cycles, g = b.grid
-    const at = j * width, names: string[] = []
+    const at = first + j * width, names: string[] = []
     labels.push(names)
     // In a district the allocation already owns the complete journal.
     // A standalone site begins with day meters and recovered oxygen.
@@ -73,23 +80,52 @@ export function prepareInvoices(
       const name = i === 5 ? '造船所' : b.facilities[i]?.type
       data[cursor++] = label(names, name)
     }
-    cursor += 2 * (6 + layout.names.length + b.facilities.length)
+    const room = 6 + layout.names.length + b.facilities.length
+    cursor += 2 * room
+    if (d) {
+      // Do not conflate equipment and housing merely because their slot
+      // numbers are equal across two towns. Identify the owner by name.
+      for (let i = 0; i < names.length; i++) data[cursor + i] = label(combined, names[i])
+      cursor += room
+    }
+  }
+  if (d) {
+    data[0] = 3
+    data[1] = slots
+    data[2] = combined.indexOf(dome)
+  }
+  function current(b: Base, at: number) {
+    return data[at] === 2 && data[at + 3] === (b.plant?.inputLots?.length ?? 0) &&
+      data[at + 6] === (b.repairs?.used ?? 0)
+  }
+  function read(names: string[], start: number, count: number, stride: number) {
+    const result: Record<string, number> = Object.create(null)
+    for (let i = 0; i < count; i++) {
+      const id = data[start + stride + i]
+      result[names[id]] = data[start + id]
+    }
+    return result
   }
   return {
     data,
-    bills(b: Base, byItem: Float64Array): Record<string, number> | undefined {
-      const j = sites.indexOf(b), at = j * width
-      if (data[at] !== 2 || data[at + 3] !== (b.plant?.inputLots?.length ?? 0) ||
-          data[at + 6] !== (b.repairs?.used ?? 0)) return
-      const result: Record<string, number> = Object.create(null)
-      const start = data[at + 1], end = start + data[at + 4]
-      const order = 6 + (b.factories?.length ?? 0) + b.facilities.length
-      for (let k = start; k < end; k++) {
-        const id = data[k + order]
-        result[labels[j][id]] = data[start + id]
+    district(members: Base[], byItem: Float64Array) {
+      if (!d || data[0] !== 4 || members.length !== sites.length) return
+      for (let j = 0; j < sites.length; j++) {
+        if (members[j] !== sites[j] || !current(members[j], first + j * width)) return
       }
+      byItem.set(data.subarray(5, head))
+      return {
+        bills: read(combined, head + sites.length, data[4], slots),
+        used: data[3],
+        homes: data.subarray(head, head + sites.length),
+      }
+    },
+    bills(b: Base, byItem: Float64Array): Record<string, number> | undefined {
+      const j = sites.indexOf(b), at = first + j * width
+      if (j < 0 || !current(b, at)) return
+      const order = 6 + (b.factories?.length ?? 0) + b.facilities.length
       byItem.set(data.subarray(at + item, at + width))
-      return result
+      return read(labels[j], data[at + 1], data[at + 4], order)
     },
   }
 }

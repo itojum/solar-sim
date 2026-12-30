@@ -369,7 +369,7 @@ export function buildFactory(w: World, b: Base, f: Faction, quotes?: Constructio
 }
 
 type Sales = ReturnType<typeof sellOutput>
-type Review = {
+export type Review = {
   name: string
   business: Business
   branches: Branch[] | undefined
@@ -420,10 +420,11 @@ function finishReviews(
   f: Faction,
   names: string[],
   rows: Review[],
+  plan?: ReturnType<typeof prepareReview>,
 ) {
   for (let k = rows.length - 1; k >= 0; k--) {
     const r = rows[k]
-    if (r.active)
+    if (r.active && !plan?.accounts.settle(w, k, r))
       finishBusiness(
         w,
         b,
@@ -493,7 +494,7 @@ export function reviewFactories(
   if (rows) {
     completed.delete(b)
     rows.length = names.length
-    pending!.push(() => finishReviews(w, b, f, names, rows))
+    pending!.push(() => finishReviews(w, b, f, names, rows, plan))
   }
   // Factory order decides which shop can be bought out first. Resolve its
   // live account once and carry it through payroll, sales and settlement.
@@ -517,9 +518,11 @@ export function reviewFactories(
     const shop = workplace?.shop ?? b.businesses?.[name]
     const rate = shop?.rate ?? 1
     const items = workplace?.items ?? factoryItems(name)
-    const sales = sellOutput(
-      b, name, items, branches ?? null, rows?.[k]?.sales, workplace, regional?.split,
-    )
+    const sales =
+      plan?.accounts.sell(k, name, item, branches, shop, rows?.[k]?.sales) ??
+      sellOutput(
+        b, name, items, branches ?? null, rows?.[k]?.sales, workplace, regional?.split,
+      )
     const report = live ?? plan?.report(k, item, scale, shop, workplace, branches)
     const lines = report ? 0 : plantLines(b, shop)
     let fixed = 0,
@@ -628,13 +631,16 @@ export function reviewFactories(
     const product = items[0]
     const manufacturing =
       product >= firstFactory && product !== 17 && product !== material
-    const profit =
+    const goods = byItem && item >= firstPlant ? byItem[item] : bills[name]
+    const profit = plan?.accounts.profit(
+      k, item, shop, goods, overhead, sales, branches, name, !!pending,
+    ) ?? (
       sales.revenue -
       booked -
       (shop && shop.state !== '閉鎖'
         ? settleInvoices(
             b,
-            byItem && item >= firstPlant ? byItem[item] : bills[name],
+            goods,
             booked,
             sales.stockChange,
             shop.payroll ?? 0,
@@ -643,6 +649,7 @@ export function reviewFactories(
             name,
           )
         : 0)
+    )
     if (rows) {
       const unit = Math.max(0.000001, fixed)
       const business = bookBusiness(b, name, profit, unit, sales, shop)

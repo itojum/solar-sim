@@ -1,3 +1,4 @@
+import { memberRow, takeHome, type ResidentPlan } from './monthlyResidents'
 import {
   netPayroll,
   newHouseholds,
@@ -65,7 +66,7 @@ export function prepareRegionalHouseholds(
   }
 }
 
-export function settleRegionalHouseholds(market: Base, sites: Base[]) {
+export function settleRegionalHouseholds(market: Base, sites: Base[], plan?: ResidentPlan) {
   const pool = market.households!
   const deposits = [0, 0, 0, 0]
   let force = 0,
@@ -73,11 +74,11 @@ export function settleRegionalHouseholds(market: Base, sites: Base[]) {
     net = 0
   market.dividends = market.serviceSales = 0
   const insurance = market.insurance!
-  for (const b of sites) {
-    const l = b.labor!
+  for (let city = 0; city < sites.length; city++) {
+    const b = sites[city], l = b.labor!
     force += l.force
     idle += l.unemployed
-    net += netPayroll(b)
+    net += (plan && takeHome(plan, b, city)) ?? netPayroll(b)
     insurance.premiums += b.insurance!.premiums
     insurance.payouts += b.insurance!.payouts
     market.dividends += b.dividends ?? 0
@@ -97,7 +98,7 @@ export function settleRegionalHouseholds(market: Base, sites: Base[]) {
   }
   for (let i = 0; i < pool.groups.length; i++)
     pool.groups[i].savings = deposits[i]
-  const shares = settleHouseholds(market, net, sites)
+  const shares = settleHouseholds(market, net, sites, plan)
 
   // Record consumption at the point of delivery. The members of each
   // stratum fund that bill in proportion to their existing deposits. Return
@@ -107,6 +108,10 @@ export function settleRegionalHouseholds(market: Base, sites: Base[]) {
     const b = sites[city]
     const h = b.households!,
       labor = b.labor!
+    const at = plan && memberRow(plan, b, city)
+    const data = at === undefined ? undefined : plan!.data
+    const pay = data && net === data[11] && labor.payroll === data[at! + 1] &&
+      labor.incomeTax === data[at! + 2] && b.insurance!.premiums === data[at! + 20]
     const people = b.population / market.population
     const payroll = labor.payroll - labor.incomeTax - b.insurance!.premiums
     const payShare = net ? Math.max(0, payroll) / net : 0
@@ -125,24 +130,29 @@ export function settleRegionalHouseholds(market: Base, sites: Base[]) {
       const row = pool.groups[i],
         g = h.groups[i]
       const pos = 24 * city + 6 * i
-      const members = shares
-        ? shares[pos]
-        : row.population
-          ? g.population / row.population
-          : people
-      g.wages = shares ? shares[pos + 1] : row.wages * payShare
-      g.support = shares ? shares[pos + 2] : row.support * payShare
+      const k = at === undefined ? 0 : at + 29 + 9 * i
+      g.wages = pay ? data![k + 7] : shares ? shares[pos + 1] : row.wages * payShare
+      g.support = pay ? data![k + 8] : shares ? shares[pos + 2] : row.support * payShare
       g.dividends = shares ? shares[pos + 3] : row.dividends * equity
       g.spent = shares ? shares[pos + 4] : row.spent * purchases
-      g.reserveTarget = row.reserveTarget! * members
-      g.essential = row.essential * people
-      g.optional = row.optional * people
-      g.durableOrder = row.durableOrder! * members
-      g.durableBought = row.durableBought! * members
+      if (data) {
+        g.reserveTarget = data[k + 6]
+        g.essential = data[k + 1]
+        g.optional = data[k + 2]
+        g.durableOrder = data[k + 3]
+        g.durableBought = data[k + 4]
+      } else {
+        const members = shares ? shares[pos] : row.population ? g.population / row.population : people
+        g.reserveTarget = row.reserveTarget! * members
+        g.essential = row.essential * people
+        g.optional = row.optional * people
+        g.durableOrder = row.durableOrder! * members
+        g.durableBought = row.durableBought! * members
+      }
       h.durableOrder += g.durableOrder
       h.durableBought += g.durableBought
       g.durables = (g.durables ?? 0) + g.durableBought
-      g.serviceOrder = row.serviceOrder! * people
+      g.serviceOrder = data ? data[k + 5] : row.serviceOrder! * people
       g.leisure = row.leisure
       if (shares) g.savings = shares[pos + 5]
       else {

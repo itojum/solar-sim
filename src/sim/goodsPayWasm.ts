@@ -24,7 +24,7 @@ type Firm = {
   basic?: { item: number; infrastructure: boolean; trial: number }
 }
 
-const reasons = [
+export const reasons = [
   '',
   '',
   '共用インフラの維持',

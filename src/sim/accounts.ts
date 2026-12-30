@@ -1,4 +1,5 @@
 import { material } from './materialId'
+import type { ResidentPlan } from './monthlyResidents'
 import type { ConstructionQuotes } from './monthlyConstruction'
 import { facilityBuild } from './facilityBuild'
 import { closeTraining, maintainSites, siteReserve } from './siteMonth'
@@ -732,6 +733,7 @@ function produce(w: World, cycle: number, rehearsal: boolean, opening?: Opening)
   const all = baseIndex(w).all
   const employers: Base[] = []
   const joint = new Map<Base, District>()
+  const residents = engine?.production.combined ? new Map<Base, ResidentPlan>() : undefined
   let largestDistrict = 0, pooled = 0
   for (const sites of areas) {
     const b = sites[0]
@@ -965,6 +967,8 @@ function produce(w: World, cycle: number, rehearsal: boolean, opening?: Opening)
     if (d) distributeProduction(d)
     let changed: Set<Base> | undefined
     const operating = tasks?.operating
+    if (operating?.residents)
+      for (const site of sites) residents!.set(site, operating.residents)
     const settleMaterials = operating ? applyUpkeep(operating.upkeep, sites, d) : d && reserveMaterials(d, owner)
     if (operating?.housing && !operating.work) applyHousing(operating.housing, sites)
     else {
@@ -1016,7 +1020,7 @@ function produce(w: World, cycle: number, rehearsal: boolean, opening?: Opening)
   ) {
     const review = changed ? undefined : tasks?.review
     const invoices = tasks?.invoices
-    if (d) reviewRegionalFirms(w, market, sites, pending, review, invoices, changed)
+    if (d) reviewRegionalFirms(w, market, sites, pending, review, invoices, changed, tasks?.branches)
     else {
       const bills = reviewFactories(
         w, market, owner, pending, undefined, engine?.world ? undefined : factoryCharges,
@@ -1080,10 +1084,11 @@ function produce(w: World, cycle: number, rehearsal: boolean, opening?: Opening)
     const owner = w.factions[b.ownerId]
     const p = b.plant!
     const district = joint.get(b)
-    if (!district) settleHouseholds(b)
+    const plan = residents?.get(b)
+    if (!district) settleHouseholds(b, undefined, undefined, plan)
     else if (district.sites[0] === b)
-      settleRegionalHouseholds(district.market, district.sites)
-    settleHousing(b, owner, quarterly)
+      settleRegionalHouseholds(district.market, district.sites, plan)
+    settleHousing(b, owner, quarterly, plan)
     refresh(b, owner, undefined, true)
     b.welfare = p.welfare
   }

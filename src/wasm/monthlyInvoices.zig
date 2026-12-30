@@ -36,6 +36,72 @@ const Row = extern struct {
 };
 const width = @sizeOf(Row) / 8;
 
+// A district retains the independent local invoices until TS accepts the
+// projects on every site. Household dome costs never enter the firm book.
+const Summary = extern struct {
+    state: f64,
+    slots: f64,
+    dome: f64,
+    repairs: f64,
+    count: f64,
+    items: [40]f64,
+};
+const Group = struct {
+    summary: *Summary,
+    homes: []f64,
+    bills: []f64,
+    order: []f64,
+    count: usize = 0,
+    complete: bool = true,
+
+    fn open(rest: *[]f64, sites: usize) ?Group {
+        const h = &(register.take(Summary, rest, 1) orelse return null)[0];
+        if (h.state != 3) return null;
+        const homes = register.take(f64, rest, @floatFromInt(sites)) orelse return null;
+        const bills = register.take(f64, rest, h.slots) orelse return null;
+        const order = register.take(f64, rest, h.slots) orelse return null;
+        @memset(bills, std.math.nan(f64));
+        @memset(&h.items, 0);
+        @memset(homes, 0);
+        h.repairs = 0;
+        return .{ .summary = h, .homes = homes, .bills = bills, .order = order };
+    }
+
+    fn add(g: *Group, site: usize, invoice: *const Invoice, links: []const f64) bool {
+        const r = invoice.row;
+        g.summary.repairs += r.repairs;
+        for (5..40) |i| g.summary.items[i] += r.items[i];
+        for (invoice.order[0..invoice.count]) |name| {
+            const local: usize = @intFromFloat(name);
+            const id = index(links[local], g.bills.len) orelse return false;
+            const amount = invoice.bills[local];
+            if (links[local] == g.summary.dome) {
+                g.homes[site] = amount;
+                continue;
+            }
+            if (std.math.isNan(g.bills[id])) {
+                g.order[g.count] = links[local];
+                g.count += 1;
+                g.bills[id] = 0;
+            }
+            g.bills[id] += amount;
+            if (!std.math.isFinite(g.bills[id])) return false;
+        }
+        return true;
+    }
+};
+
+pub fn factoryBill(data: []const f64, i: usize) ?f64 {
+    if (i < 5 or i >= 40 or data.len < width) return null;
+    if (data[0] == 4) {
+        const group: *const Summary = @ptrCast(data.ptr);
+        return group.items[i];
+    }
+    if (data[0] != 2) return null;
+    const site: *const Row = @ptrCast(data.ptr);
+    return site.items[i];
+}
+
 fn index(value: f64, limit: usize) ?usize {
     if (!(value >= 0 and value < @as(f64, @floatFromInt(limit)) and @floor(value) == value)) return null;
     return @intFromFloat(value);
@@ -204,8 +270,9 @@ pub fn run(data: []f64, region: *const economy.Region, sites: []const f64, maint
     const count = index(region.dock_count, data.len / width + 1) orelse return false;
     const pooled = region.is_district != 0;
     if (count == 0 or (!pooled and count != 1)) return false;
-    const rows: []Row = @ptrCast(data[0 .. width * count]);
-    var rest = data[width * count ..];
+    var rest = data;
+    var group = if (pooled) (Group.open(&rest, count) orelse return false) else null;
+    const rows = register.take(Row, &rest, region.dock_count) orelse return false;
     const assets = upkeep.assets(maintenance, count) orelse return false;
     var weights = upkeep.weights(maintenance, count) orelse return false;
     const stores = if (pooled) (allocation.stores(sites, count) orelse return false) else null;
@@ -216,15 +283,20 @@ pub fn run(data: []f64, region: *const economy.Region, sites: []const f64, maint
         const plants = register.take(f64, &rest, s.assets.factories) orelse return false;
         const names = register.take(f64, &rest, s.assets.equipment) orelse return false;
         const n = 6 + plants.len + names.len;
-        if (n > rest.len / 2) return false;
+        const size = if (pooled) 3 * n else 2 * n;
+        if (size > rest.len) return false;
         r.offset = @floatFromInt(data.len - rest.len);
         const bills = rest[0..n];
         const order = rest[n .. 2 * n];
-        rest = rest[2 * n ..];
+        const links = rest[2 * n .. size];
+        rest = rest[size..];
         const words = if (stores) |local| (index(local[j].words, journal.len + 1) orelse return false) else 0;
         const lots = journal[0..words];
         journal = journal[words..];
-        if (r.state == 0) continue;
+        if (r.state == 0) {
+            if (group) |*g| g.complete = false;
+            continue;
+        }
         if (r.state != 1 or index(r.home, n) == null) return false;
         for (names) |name| if (index(name, n) == null) return false;
         for (plants) |out| {
@@ -253,6 +325,11 @@ pub fn run(data: []f64, region: *const economy.Region, sites: []const f64, maint
             if (!invoice.journal(lots)) return false;
         } else if (!invoice.standalone(region, entries, first_pair)) return false;
         if (!invoice.finish(j, development, recycling)) return false;
+        if (group) |*g| if (!g.add(j, &invoice, links)) return false;
+    }
+    if (group) |*g| {
+        g.summary.state = if (g.complete) 4 else 0;
+        g.summary.count = @floatFromInt(g.count);
     }
     return rest.len == 0 and weights.len == 0;
 }
@@ -311,4 +388,44 @@ test "monthly invoices preserve meter, regular recipe, emergency oxygen, fertili
     r.state = 1;
     r.price[2] = std.math.nan(f64);
     try std.testing.expect(!run(&data, &region, &.{}, &maintenance, &.{}, &.{}, &entries, 1, &next));
+}
+
+test "monthly invoices finish each local book before pooling and exclude dome payments" {
+    try std.testing.expectEqual(45 * 8, @sizeOf(Summary));
+    var data: [width]f64 = @splat(0);
+    data[0..3].* = .{ 3, 4, 2 };
+    var rest: []f64 = &data;
+    var group = Group.open(&rest, 2) orelse unreachable;
+    var row = std.mem.zeroes(Row);
+    var local: [3]f64 = .{ 1, 3, 4 };
+    var order: [3]f64 = .{ 1, 2, 0 };
+    var bill = Invoice{
+        .row = &row,
+        .opening = &row.items,
+        .next = &row.items,
+        .service = 0,
+        .units = 0,
+        .factories = &.{},
+        .equipment = &.{},
+        .plants = &.{},
+        .names = &.{},
+        .bills = &local,
+        .order = &order,
+        .count = 3,
+    };
+    row.repairs = 2;
+    row.items[39] = 7;
+    try std.testing.expect(group.add(0, &bill, &.{ 2, 0, 3 }));
+    row.repairs = 3;
+    row.items[39] = 2;
+    try std.testing.expect(group.add(1, &bill, &.{ 0, 2, 1 }));
+    try std.testing.expectEqual(5, group.summary.repairs);
+    try std.testing.expectEqualSlices(f64, &.{ 0, 3, 1 }, group.order[0..3]);
+    try std.testing.expectEqualSlices(f64, &.{ 1, 3 }, group.homes);
+    try std.testing.expectEqual(4, group.bills[0]);
+    try std.testing.expectEqual(4, group.bills[1]);
+    try std.testing.expect(std.math.isNan(group.bills[2]));
+    try std.testing.expect(factoryBill(&data, 39) == null);
+    group.summary.state = 4;
+    try std.testing.expectEqual(9, factoryBill(&data, 39).?);
 }

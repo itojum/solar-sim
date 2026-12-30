@@ -829,7 +829,9 @@ test('日次比較専用のビルドで切替と入出力の計測位置を照�
       const url = new URL('../src/' + file + '.ts', import.meta.url)
       const output = plugin.transform(readFileSync(url, 'utf8'), url.pathname)
       if (file === 'sim/accounts' && plugin.name === 'bench-handoff') {
-        assert.equal(output.match(/__times\.output/g)?.length, 9)
+        assert.equal(output.match(/__times\.output/g)?.length, 10)
+        assert.match(output, /checked\.invoices \+= sites\.length/)
+        assert.match(output, /checked\.factoryPosts\+\+/)
         assert.match(output, /const __setup = performance.now\(\);\s+const environment/)
         assert.ok(!output.includes('const result = develop('))
       }

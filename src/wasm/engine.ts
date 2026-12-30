@@ -106,7 +106,7 @@ const residentColumns = 5
 // Expansion flag followed by the five non-recipe needs, after opening.
 const orderInputs = 6
 // Each market owns consecutive slices of the same monthly arena.
-const sectionCount = 14
+const sectionCount = 16
 
 function region(buffer: ArrayBuffer, position: number, clearMarkets: boolean) {
   function columns<T extends string>(fields: readonly T[]) {

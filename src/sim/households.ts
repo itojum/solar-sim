@@ -1,3 +1,4 @@
+import { purchases, takeHome, type ResidentPlan } from './monthlyResidents'
 import { engine as wasm } from '../wasm/engine'
 import { groupFields, householdFields } from './shapes'
 import {
@@ -562,15 +563,17 @@ export function settleHouseholds(
   b: Base,
   regionalPay?: number,
   sites?: Base[],
+  plan?: ResidentPlan,
 ) {
   const h = b.households,
     l = b.labor,
     p = b.plant
   if (!h || !p || !l || !(b.population > 0)) return
   const groups = h.groups
+  const terms = plan && purchases(plan, b)
   const service = privateServiceBill(b)
   p.household = (p.household ?? 0) + service
-  const net = regionalPay ?? netPayroll(b)
+  const net = regionalPay ?? (plan && takeHome(plan, b, 0)) ?? netPayroll(b)
   const price = p.salePrice?.[32] ?? p.price[32]
   const cpi = consumerIndex(b) / 100
   const floor = 0.03 * cpi
@@ -695,15 +698,20 @@ export function settleHouseholds(
     h.hardship = l.unemployment
     return shares
   }
-  let essential = 0,
-    optional = 0,
-    assets = 0
-  for (let i = 0; i < groups.length; i++) {
-    const g = groups[i]
-    essential += g.essential
-    optional += g.optional
-    assets += g.population * assetWeights[i]
+  let essential = terms?.[12] ?? 0,
+    optional = terms?.[13] ?? 0,
+    assets = terms?.[14] ?? 0
+  if (!terms) {
+    for (let i = 0; i < groups.length; i++) {
+      const g = groups[i]
+      essential += g.essential
+      optional += g.optional
+      assets += g.population * assetWeights[i]
+    }
   }
+  // Deposits, dividends and partial service invoices are only known after
+  // local businesses close. Cap the quoted bill against actual funds here.
+  const charge = service === 0 ? 9 : service === b.serviceDemand ? 10 : 0
   const vitalPaid = Math.min(essential, p.essentialPaid ?? 0)
   const optionalPaid = Math.min(optional, Math.max(0, p.household - vitalPaid))
   const durables = Math.min(h.durableBought ?? 0, h.durableOrder ?? 0)
@@ -725,40 +733,49 @@ export function settleHouseholds(
   const received: number[] = []
   for (let i = 0; i < 4; i++) {
     const g = groups[i]
-    g.durableBought = h.durableOrder
+    const at = 18 + i * 11
+    g.durableBought = terms ? terms[at + 6] : h.durableOrder
       ? (durables * (g.durableOrder ?? 0)) / h.durableOrder
       : 0
     g.durables = (g.durables ?? 0) + g.durableBought
-    const recurring = Math.max(
-      0,
-      g.optional - (g.durableOrder ?? 0) * price - (g.serviceOrder ?? 0),
-    )
-    const spent =
-      tax *
-      ((essential ? (g.essential * vitalPaid) / essential : 0) +
-        (regular ? (recurring * regularPaid) / regular : 0) +
-        (b.serviceDemand
-          ? ((g.serviceOrder ?? 0) * service) / b.serviceDemand
-          : 0) +
-        g.durableBought * price)
-    g.spent = Math.min(g.savings, spent)
-    g.wages =
-      net *
-      (salaried
-        ? i === 0
-          ? groups[1].population
-            ? 0.62
-            : 1
-          : i === 1 && groups[1].population
-            ? 0.38
-            : 0
-        : g.population / b.population)
-    g.support =
-      dependants && salaried
-        ? i < 2
-          ? -g.wages * 0.41
-          : (pool * g.population) / dependants
-        : 0
+    if (charge && terms) g.spent = Math.min(g.savings, terms[at + charge])
+    else {
+      const recurring = Math.max(
+        0,
+        g.optional - (g.durableOrder ?? 0) * price - (g.serviceOrder ?? 0),
+      )
+      const spent =
+        tax *
+        ((essential ? (g.essential * vitalPaid) / essential : 0) +
+          (regular ? (recurring * regularPaid) / regular : 0) +
+          (b.serviceDemand
+            ? ((g.serviceOrder ?? 0) * service) / b.serviceDemand
+            : 0) +
+          g.durableBought * price)
+      g.spent = Math.min(g.savings, spent)
+    }
+    if (terms && net === terms[11]) {
+      g.wages = terms[at + 7]
+      g.support = terms[at + 8]
+    } else {
+      g.wages =
+        net *
+        (salaried
+          ? i === 0
+            ? groups[1].population
+              ? 0.62
+              : 1
+            : i === 1 && groups[1].population
+              ? 0.38
+              : 0
+          : g.population / b.population)
+      g.support =
+        dependants && salaried
+          ? i < 2
+            ? -g.wages * 0.41
+            : (pool * g.population) / dependants
+          : 0
+    }
     g.dividends = assets
       ? ((b.dividends ?? 0) * assetWeights[i] * g.population) / assets
       : 0
@@ -791,8 +808,8 @@ export function settleHouseholds(
     floor
   h.inequality = mean ? unit(variance / mean) : 0
   h.poverty = poverty
-  h.duration =
-    l.unemployment > 0
+  h.duration = terms && terms[5] === h.duration && terms[6] === h.hardship &&
+    terms[15] === l.unemployment ? terms[16] : l.unemployment > 0
       ? Math.min(
           36,
           1 +

@@ -1,4 +1,5 @@
 import type { engine } from '../wasm/engine'
+import { accountWords, prepareAccounts } from './factoryAccounts'
 import { factoryLayout, firstPlant, firstFactory } from './factories'
 import { regionalBranches, type Branch } from './firmBranches'
 import { installed } from './industry'
@@ -19,8 +20,8 @@ const header = 2
 const width = 21
 const maxInputs = 8
 
-export function reviewWords(areas: number, factories: number) {
-  return areas * header + factories * (width + 2 * maxInputs)
+export function reviewWords(areas: number, factories: number, shops = factories) {
+  return areas * header + factories * (width + 2 * maxInputs) + accountWords(factories, shops + factories)
 }
 
 function allowed(
@@ -57,10 +58,11 @@ export function prepareReview(
   const register = regionalBranches(b)
   const building = d ? d.sites.some(construction) : construction(b)
   const recipes: ProductionLine['recipe'][] = []
-  let pairs = 0
+  let pairs = 0, branches = 0
   for (let k = 0; k < n; k++) {
     const i = layout.items[k]
     if (i < firstPlant) continue
+    branches += register?.[layout.names[k]]?.length ?? 1
     const line = lines[i]
     const recipe = processRecipe(b, i, line.workplace)
     if (recipe.length > maxInputs) continue
@@ -70,7 +72,8 @@ export function prepareReview(
     }
   }
   let cursor = header + n * width
-  const data = monthly.allocate(cursor + 2 * pairs)
+  const start = cursor + 2 * pairs
+  const data = monthly.allocate(start + accountWords(n, branches))
   data[0] = n
   data[1] = b.damage
   const size = installed(b)
@@ -121,6 +124,7 @@ export function prepareReview(
   }
   return {
     data,
+    accounts: prepareAccounts(b, d, layout, register, renewal, data, start),
     report(
       k: number,
       i: number,

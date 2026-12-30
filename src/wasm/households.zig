@@ -3,6 +3,8 @@ const Group = extern struct { population: f64, essential: f64, optional: f64, du
 pub const Bill = extern struct { population: f64, sales: f64, essential: f64, durables: f64, durable_order: f64, price: f64, tax: f64, service: f64, service_demand: f64, payroll: f64, dividends: f64, groups: [4]Group };
 const Payment = extern struct { units: f64, spent: f64, wages: f64, support: f64, dividends: f64, savings: f64 };
 
+pub const weights = [_]f64{ 1, 3, 0.2, 0.6 };
+
 // Only deposits on hand can pay for this month's consumption. Transfers
 // among family members redistribute wages without creating new earnings.
 pub fn pay(x: Bill) [4]Payment {
@@ -10,7 +12,6 @@ pub fn pay(x: Bill) [4]Payment {
     var essential: f64 = 0;
     var optional: f64 = 0;
     var assets: f64 = 0;
-    const weights = [_]f64{ 1, 3, 0.2, 0.6 };
     for (x.groups, weights) |g, weight| {
         essential += g.essential;
         optional += g.optional;

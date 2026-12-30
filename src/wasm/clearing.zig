@@ -37,7 +37,7 @@ const Market = extern struct {
     opening: Column,
     expand_orders: f64,
     basic_demand: [5]f64,
-    sections: [14]f64,
+    sections: [16]f64,
 };
 
 export fn marketSize() usize {
@@ -105,6 +105,8 @@ export fn closeMarkets(count: u32, pairs: u32, stride: u32, reserved: u32, used:
             const work = take(&remaining, m.sections[9]) orelse return false;
             const invoices = take(&remaining, m.sections[10]) orelse return false;
             const review = take(&remaining, m.sections[11]) orelse return false;
+            const residents = take(&remaining, m.sections[14]) orelse return false;
+            const branches = take(&remaining, m.sections[15]) orelse return false;
             const links = take(&remaining, m.sections[12]) orelse return false;
             if (index != 0 and m.sections[13] != 0) return false;
             if ((links.len == 0) != (global.len == 0)) return false;
@@ -123,10 +125,13 @@ export fn closeMarkets(count: u32, pairs: u32, stride: u32, reserved: u32, used:
                 if (recycling.len != 0 and !@import("monthlyReclaim.zig").run(recycling, &m.region, sites, development, &m.next, grade)) return false;
                 if (academy.len != 0 and !@import("monthlyAcademy.zig").run(academy, &m.region, sites, development, recycling, upkeep, m.next[24])) return false;
                 if (invoices.len != 0 and !@import("monthlyInvoices.zig").run(invoices, &m.region, sites, upkeep, development, recycling, entries[0..pairs], first_pair, &m.next)) return false;
-                if (review.len != 0 and !@import("monthlyReview.zig").run(review, &m.region, entries[0..pairs], first_pair, &m.next, renewal)) return false;
+                if (review.len != 0 and !@import("monthlyReview.zig").run(review, &m.region, entries[0..pairs], first_pair, &m.next, renewal, sites, invoices)) return false;
+                if (branches.len != 0 and !@import("monthlyBranches.zig").run(branches, review)) return false;
+                if (residents.len != 0 and !@import("monthlyResidents.zig").run(residents, &m.region, m.household, m.essential, m.durable, upkeep, housing, development)) return false;
                 if (links.len != 0 and !@import("monthlyEnvironment.zig").apply(global, links, &m.region, sites, development)) return false;
             } else {
                 for (m.sections[5..13]) |length| if (length != 0) return false;
+                for (m.sections[14..]) |length| if (length != 0) return false;
             }
         }
     }
@@ -221,6 +226,9 @@ test {
     _ = @import("monthlyAcademy.zig");
     _ = @import("monthlyInvoices.zig");
     _ = @import("monthlyReview.zig");
+    _ = @import("factoryAccounts.zig");
+    _ = @import("monthlyBranches.zig");
+    _ = @import("monthlyResidents.zig");
     _ = @import("monthlyEnvironment.zig");
 }
 

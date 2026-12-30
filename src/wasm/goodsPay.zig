@@ -104,6 +104,26 @@ const Firm = extern struct {
         } else f.reason = 7;
     }
 };
+// Ordinary monthly factories use the same continuation and insolvency
+// policy. Payroll and the available working cash are already settled.
+pub fn factorySchedule(f: anytype, overhead: f64) void {
+    var row = std.mem.zeroes(Firm);
+    row.kind = 1;
+    row.book.profit = f.profit;
+    row.book.cash.reserves = f.cash.reserves;
+    row.losses = f.prior_losses;
+    row.rate = f.prior_rate;
+    row.paused = f.paused;
+    row.overhead = overhead;
+    row.opportunity = f.opportunity;
+    row.protected = f.critical;
+    row.wanted = f.wanted;
+    row.schedule();
+    f.losses = row.losses;
+    f.rate = row.rate;
+    f.reason = row.reason;
+}
+
 const Employer = extern struct {
     units: f64,
     weight: f64,

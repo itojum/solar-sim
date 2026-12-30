@@ -22,6 +22,9 @@ import { prepareReclaim, reclaimWords } from './monthlyReclaim'
 import { academyWords, prepareAcademy } from './monthlyAcademy'
 import { invoiceWords, prepareInvoices } from './monthlyInvoices'
 import { prepareReview, reviewWords } from './monthlyReview'
+import { branchWords, prepareBranches } from './monthlyBranches'
+import { prepareResidents, residentWords } from './monthlyResidents'
+import { START_DAY } from './core'
 
 type Monthly = NonNullable<typeof engine>['production']
 
@@ -42,7 +45,8 @@ export function monthlyWords(areas: number, sites: number, pooled: number, activ
       upkeepWords(areas, sites, factories, facilities) +
       housingWords(areas, sites, groups) + projectWords(areas, sites) +
       reclaimWords(sites) + academyWords(sites, shops) + constructionWords(sites, jobs) +
-      invoiceWords(sites, factories, facilities) + reviewWords(areas, factories)
+      invoiceWords(sites, factories, facilities) + reviewWords(areas, factories, shops) +
+      residentWords(areas, sites) + branchWords(areas, sites, shops)
   }
   return extra + areas * (gradeWords + allocationRegionWords) +
     sites * learningSiteWords + pooled * allocationSiteWords
@@ -95,7 +99,15 @@ export function prepareMonthlyBatch(
   sizes[10] = invoices?.data.length ?? 0
   const review = prepareReview(b, owner, district, lines, renewal, monthly)
   sizes[11] = review?.data.length ?? 0
-  return { grades, learning, operating: { upkeep, housing, development, recycling, academy, work, invoices, review } }
+  // Sections 12 and 13 connect the local results to the global ledger.
+  // The per-site links are appended by produce after the local sections.
+  const residents = prepareResidents(b, sites, owner, (world.day - START_DAY) % 90 === 0, monthly)
+  sizes[14] = residents?.data.length ?? 0
+  const branches = prepareBranches(district, monthly)
+  sizes[15] = branches?.data.length ?? 0
+  return { grades, learning, operating: {
+    upkeep, housing, development, recycling, academy, work, invoices, review, residents, branches,
+  } }
 }
 
 export type Operating = NonNullable<ReturnType<typeof prepareMonthlyBatch>['operating']>

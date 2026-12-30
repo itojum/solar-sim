@@ -184,7 +184,7 @@ export function bookBusiness(
   return x
 }
 
-function scheduleHearing(w: World, b: Base, name: string) {
+export function scheduleHearing(w: World, b: Base, name: string) {
   let slot = (w.seed ^ Math.floor(w.day)) >>> 0
   for (const c of b.id + '|' + name)
     slot = Math.imul(slot ^ c.charCodeAt(0), 16777619) >>> 0
@@ -197,7 +197,7 @@ function scheduleHearing(w: World, b: Base, name: string) {
   } else entries.push({ baseId: b.id, name })
 }
 
-function investmentQuote(w: World, b: Base, name: string, x: Business) {
+export function investmentQuote(w: World, b: Base, name: string, x: Business) {
   let plan = 0
   if (b.plant && x.profit > 0 && !x.subsidy && !x.arrears && !x.wageClaim) {
     const i = factoryItems(name)[0]

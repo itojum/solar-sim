@@ -1,3 +1,4 @@
+import { rentalRow, type ResidentPlan } from './monthlyResidents'
 import { retainContract } from './contractWork'
 import { clamp, YEAR } from './core'
 import { habitatLimit } from './habitat'
@@ -60,7 +61,7 @@ export function finishHousing(b: Base, f: Faction) {
 
 // Monthly rent is per occupied place. Renters transfer deposits to local
 // owners. Owner occupation contributes services but cannot fund investment.
-export function settleHousing(b: Base, f: Faction, quarter: boolean) {
+export function settleHousing(b: Base, f: Faction, quarter: boolean, plan?: ResidentPlan) {
   const groups = b.households?.groups
   if (
     !groups?.length ||
@@ -72,34 +73,40 @@ export function settleHousing(b: Base, f: Faction, quarter: boolean) {
     if (b.housing) b.housing.cash = b.housing.imputed = b.housing.units = 0
     return
   }
-  const wage = Math.max(0.001, b.labor.reference)
-  // Rent is per resident. Use earnings per resident, including dependants.
-  const earnings = b.labor.payroll / b.population
-  const normal = 0.18 * Math.max(wage * 0.2, Math.min(wage * 2.5, earnings))
-  const h: Housing = (b.housing ??= {
-    rent: normal,
-    price: normal * 160,
-    expectation: 0,
-    ownership: 0.65,
-    vacant: 0,
-    burden: 0,
-    units: 0,
-    cash: 0,
-    imputed: 0,
-    pending: 0,
-    months: 0,
-    condition: 1,
-  })
-  const seats =
-    Math.min(b.capacity + (b.works?.ringSeats ?? 0), habitatLimit(b, f)) *
-    residentialCoverage(b)
-  const occupied = Math.min(b.population, seats)
-  h.vacant =
-    seats > 0 ? clamp(1 - (b.population + (b.visitors ?? 0)) / seats, 1) : 0
-  const tight = clamp(b.population / Math.max(1, seats), 1.3) - 0.9
-  const target = normal * clamp(1 + 2 * tight, 2, 0.4)
-  h.rent += 0.12 * (target - h.rent)
-  h.burden = h.rent / wage
+  const at = plan && rentalRow(plan, b, f, quarter)
+  let rent: number, normal: number, h: Housing
+  if (at !== undefined) {
+    const row = plan!.data
+    h = localHousing(b, 0)
+    h.rent = row[at + 22]
+    h.price = row[at + 23]
+    h.expectation = row[at + 24]
+    h.vacant = row[at + 25]
+    h.burden = row[at + 26]
+    h.imputed = row[at + 27]
+    rent = row[at + 28]
+    normal = 0
+  } else {
+    const wage = Math.max(0.001, b.labor.reference)
+    // Rent is per resident. Use earnings per resident, including dependants.
+    const earnings = b.labor.payroll / b.population
+    normal = 0.18 * Math.max(wage * 0.2, Math.min(wage * 2.5, earnings))
+    h = localHousing(b, normal)
+    const seats =
+      Math.min(b.capacity + (b.works?.ringSeats ?? 0), habitatLimit(b, f)) *
+      residentialCoverage(b)
+    const occupied = Math.min(b.population, seats)
+    h.vacant =
+      seats > 0 ? clamp(1 - (b.population + (b.visitors ?? 0)) / seats, 1) : 0
+    const tight = clamp(b.population / Math.max(1, seats), 1.3) - 0.9
+    const target = normal * clamp(1 + 2 * tight, 2, 0.4)
+    h.rent += 0.12 * (target - h.rent)
+    h.burden = h.rent / wage
+    h.imputed = occupied * h.rent * h.ownership
+    rent = occupied * h.rent * (1 - h.ownership)
+  }
+  // Rent never draws on the manufacturing-time savings balance. Wages,
+  // arrears, family transfers and dividends have all been posted by now.
   let owners = 0,
     people = 0
   for (const g of groups) {
@@ -107,8 +114,6 @@ export function settleHousing(b: Base, f: Faction, quarter: boolean) {
     people += g.population
   }
   h.cash = 0
-  h.imputed = occupied * h.rent * h.ownership
-  const rent = occupied * h.rent * (1 - h.ownership)
   for (const g of groups) {
     const paid = Math.min(
       Math.max(0, g.savings),
@@ -129,7 +134,7 @@ export function settleHousing(b: Base, f: Faction, quarter: boolean) {
     g.capitalIncome = (g.capitalIncome ?? 0) + received
   }
   h.units = housingOutput(b) / h.rent
-  if (!quarter) return
+  if (!quarter || at !== undefined) return
   const rate = f.bank?.rate ?? 0.045
   const yieldRate = Math.max(0.025, rate + 0.02)
   const fundamental = (h.rent * (YEAR / 30) * 0.8 * (1 - h.vacant)) / yieldRate
@@ -141,6 +146,23 @@ export function settleHousing(b: Base, f: Faction, quarter: boolean) {
     0.2,
     -0.2,
   )
+}
+
+function localHousing(b: Base, normal: number): Housing {
+  return (b.housing ??= {
+    rent: normal,
+    price: normal * 160,
+    expectation: 0,
+    ownership: 0.65,
+    vacant: 0,
+    burden: 0,
+    units: 0,
+    cash: 0,
+    imputed: 0,
+    pending: 0,
+    months: 0,
+    condition: 1,
+  })
 }
 
 // A distressed sale is limited by both collateral and cash bids. Transfer

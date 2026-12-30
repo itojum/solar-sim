@@ -158,14 +158,24 @@ export function settleInvoices(
   // Reserve only the already funded part of manufacturing overhead.
   // Regional firms order on behalf of the sites using their equipment.
   const order = Math.min(officeLimit, Math.max(0, other))
+  postInvoice(b, order, Math.max(0, other - order), branches, clientName)
+  return Math.max(0, -other)
+}
+
+export function postInvoice(
+  b: Base,
+  order: number,
+  local: number,
+  branches?: Branch[],
+  clientName?: string,
+) {
   if (order > 0) {
     if (branches?.length)
       for (const { site, weight } of branches)
         orderOfficeWork(site, order * weight, clientName)
     else orderOfficeWork(b, order, clientName)
   }
-  payLocals(b, Math.max(0, other - order))
-  return Math.max(0, -other)
+  payLocals(b, local)
 }
 // Upkeep of the homes is paid out of residents' deposits, and out of rents
 // and fees not yet handed to them if those run short.

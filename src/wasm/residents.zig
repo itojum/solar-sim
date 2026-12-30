@@ -283,7 +283,7 @@ test "district clears premiums and deposits in city order" {
 }
 
 const Tenant = extern struct { population: f64, savings: f64, capital: f64 };
-const Rental = extern struct {
+pub const Rental = extern struct {
     population: f64,
     wage: f64,
     payroll: f64,
@@ -339,24 +339,40 @@ const Rental = extern struct {
         return owed + retained;
     }
 };
+// The quantity and quarterly valuation depend on payroll and capacity.
+// Actual collections still have to wait for the household deposits.
+pub fn quote(b: *Rental, quarter: bool) f64 {
+    const wage = @max(0.001, b.wage);
+    const normal = 0.18 * @max(wage * 0.2, @min(wage * 2.5, b.payroll / b.population));
+    if (b.existing == 0) {
+        b.rent = normal;
+        b.price = normal * 160;
+    }
+    const seats = @min(b.seats + b.extra, b.limit) * ((0.8 + 0.2 * b.infrastructure) * b.condition);
+    const occupied = @min(b.population, seats);
+    b.vacant = if (seats > 0) unit(1 - (b.population + b.visitors) / seats) else 0;
+    const tight = clamp(b.population / @max(1, seats), 0, 1.3) - 0.9;
+    const target = normal * clamp(1 + 2 * tight, 0.4, 2);
+    b.rent += 0.12 * (target - b.rent);
+    b.burden = b.rent / wage;
+    b.imputed = occupied * b.rent * b.ownership;
+    const rent = occupied * b.rent * (1 - b.ownership);
+    if (quarter) {
+        const fundamental = b.rent * (@as(f64, 365.2425) / 30) * 0.8 * (1 - b.vacant) / @max(0.025, b.rate + 0.02);
+        const last = b.price;
+        const bid = @max(normal * 12, fundamental * (1 + 3 * b.expectation));
+        b.price += 0.35 * (bid - last);
+        b.expectation = clamp(0.6 * b.expectation + 0.4 * 4 * (b.price / last - 1), -0.2, 0.2);
+    }
+    return rent;
+}
+
 pub fn housing(data: []f64) bool {
     const width = @sizeOf(Rental) / 8;
     if (data.len < 2 or (data.len - 2) % width != 0) return false;
     const homes: []Rental = @ptrCast(data[2..]);
     for (homes) |*b| {
-        const wage = @max(0.001, b.wage);
-        const normal = 0.18 * @max(wage * 0.2, @min(wage * 2.5, b.payroll / b.population));
-        if (b.existing == 0) {
-            b.rent = normal;
-            b.price = normal * 160;
-        }
-        const seats = @min(b.seats + b.extra, b.limit) * ((0.8 + 0.2 * b.infrastructure) * b.condition);
-        const occupied = @min(b.population, seats);
-        b.vacant = if (seats > 0) unit(1 - (b.population + b.visitors) / seats) else 0;
-        const tight = clamp(b.population / @max(1, seats), 0, 1.3) - 0.9;
-        const target = normal * clamp(1 + 2 * tight, 0.4, 2);
-        b.rent += 0.12 * (target - b.rent);
-        b.burden = b.rent / wage;
+        const rent = quote(b, data[0] != 0);
         var owners: f64 = 0;
         var people: f64 = 0;
         for (b.groups) |g| {
@@ -364,8 +380,6 @@ pub fn housing(data: []f64) bool {
             people += g.population;
         }
         b.cash = 0;
-        b.imputed = occupied * b.rent * b.ownership;
-        const rent = occupied * b.rent * (1 - b.ownership);
         for (&b.groups) |*g| {
             const paid = @min(@max(0, g.savings), rent * g.population / @max(1, people));
             b.cash += paid;
@@ -380,12 +394,6 @@ pub fn housing(data: []f64) bool {
             g.capital += received;
         }
         b.units = (b.cash + b.imputed) / b.rent;
-        if (data[0] == 0) continue;
-        const fundamental = b.rent * (@as(f64, 365.2425) / 30) * 0.8 * (1 - b.vacant) / @max(0.025, b.rate + 0.02);
-        const last = b.price;
-        const bid = @max(normal * 12, fundamental * (1 + 3 * b.expectation));
-        b.price += 0.35 * (bid - last);
-        b.expectation = clamp(0.6 * b.expectation + 0.4 * 4 * (b.price / last - 1), -0.2, 0.2);
     }
     return true;
 }
