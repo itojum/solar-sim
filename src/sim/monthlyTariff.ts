@@ -88,5 +88,12 @@ export function prepareTariffs(w: World, monthly: Monthly) {
       }
     }
   }
-  return { data, consume }
+  // Contract review reads the same permissions as open-market bidding.
+  function controlOffset(buyer: string, band: number) {
+    if (band < 3) return 2 + goods * band
+    const index = offsets.get(w.factions[buyer])
+    if (index === undefined) return -1
+    return header + width * index + 2 + goods * (band - 1)
+  }
+  return { data, consume, controlOffset }
 }

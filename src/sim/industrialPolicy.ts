@@ -15,6 +15,7 @@ import { repayMerchants } from './prepayments'
 import { regionalBranches, type Branch, type RegionalRow } from './firmBranches'
 import { fullOverhead } from './processing'
 import { plantLines } from './pitLines'
+import type { CargoForecast } from './monthlyCargo'
 import { advanceCargo, repayCargo } from './credit'
 import { dismiss } from './employment'
 import { installment } from './construction'
@@ -349,6 +350,7 @@ export function buildFactory(w: World, b: Base, f: Faction, quotes?: Constructio
         f,
         { factory: name },
         quote?.[1] ?? (siteUnits(project) * work) / months,
+        quotes?.contribute,
       )
     if (!isDone(project.progress, months)) continue
     b.factories!.push(name)
@@ -397,6 +399,7 @@ function finishFactory(
   business: Business,
   branches: Branch[] | undefined,
   sales: Sales,
+  cargo?: CargoForecast,
 ) {
   if (branches) {
     for (let j = 0; j < branches.length; j++) {
@@ -406,7 +409,7 @@ function finishFactory(
   } else repayMerchants(b, business, business)
   if (sales.receipts)
     for (const [site, received] of sales.receipts)
-      repayCargo(site, f, name, business, received)
+      repayCargo(site, f, name, business, received, cargo?.repay)
   if (business.state === '閉鎖') {
     names.splice(k, 1)
     forfeit(b, factoryItems(name))
@@ -421,6 +424,7 @@ function finishReviews(
   names: string[],
   rows: Review[],
   plan?: ReturnType<typeof prepareReview>,
+  cargo?: CargoForecast,
 ) {
   for (let k = rows.length - 1; k >= 0; k--) {
     const r = rows[k]
@@ -439,7 +443,7 @@ function finishReviews(
         r.wanted,
         r.regional,
       )
-    finishFactory(b, f, names, k, r.name, r.business, r.branches, r.sales)
+    finishFactory(b, f, names, k, r.name, r.business, r.branches, r.sales, cargo)
   }
   completed.set(b, rows)
 }
@@ -479,6 +483,7 @@ export function reviewFactories(
   factories?: (RegionalRow | undefined)[],
   plan?: ReturnType<typeof prepareReview>,
   invoices?: ReturnType<typeof prepareInvoices>,
+  cargo = plan?.accounts.cargo,
 ) {
   const p = b.plant!,
     names = b.factories!
@@ -494,7 +499,7 @@ export function reviewFactories(
   if (rows) {
     completed.delete(b)
     rows.length = names.length
-    pending!.push(() => finishReviews(w, b, f, names, rows, plan))
+    pending!.push(() => finishReviews(w, b, f, names, rows, plan, cargo))
   }
   // Factory order decides which shop can be bought out first. Resolve its
   // live account once and carry it through payroll, sales and settlement.
@@ -616,7 +621,7 @@ export function reviewFactories(
         const before = branch.reserves
         if (!sales.receipts?.has(site)) {
           const bill = rate ? batch * weight : 0
-          if (!plan?.accounts.cargo?.(site, f, name, branch, item, bill))
+          if (!cargo?.(site, f, name, branch, item, bill))
             advanceCargo(site, f, name, branch, bill, 1, undefined, items)
         }
         shop.reserves += branch.reserves - before
@@ -625,7 +630,7 @@ export function reviewFactories(
       shop.advanced = advanced || undefined
     } else if (shop && !sales.receipts) {
       const bill = rate ? batch : 0
-      if (!plan?.accounts.cargo?.(b, f, name, shop, item, bill))
+      if (!cargo?.(b, f, name, shop, item, bill))
         advanceCargo(b, f, name, shop, bill, 1, workplace)
     }
     if (shop && shop.state !== '閉鎖' && (rate ? wanted : opportunity))

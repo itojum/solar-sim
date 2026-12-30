@@ -88,7 +88,7 @@ pub const Request = extern struct {
         return r.turnover * months / (1 + r.delinquent);
     }
 
-    fn orderCover(r: *const Request, h: Header, rate: f64, stock: f64, inputs: []const Input) f64 {
+    fn orderCover(r: *const Request, h: Header, rate: f64, stock: f64, inputs: []const Input, available: ?*f64) f64 {
         const price = @min(r.bid, r.price);
         const open = @max(0, r.ordered - stock);
         const deposit = @max(0, r.deposit - stock * r.price);
@@ -103,6 +103,7 @@ pub const Request = extern struct {
             cost += i.price * i.units;
         }
         if (!(price > cost)) return base;
+        if (available) |q| q.* = ready;
         const eligible = @max(0, ready * price - deposit);
         return base + @max(0, @min(0.5 * eligible, ready * cost - deposit) - 0.25 * eligible);
     }
@@ -115,7 +116,7 @@ pub const Request = extern struct {
         return @min(confirmed, @min(r.turnover, 3 * r.earnings, b.equity * 0.25) * (1 - b.stress));
     }
 
-    pub fn settle(r: *Request, h: Header, b: *Bank, inputs: []const Input, bill: ?f64) void {
+    pub fn settle(r: *Request, h: Header, b: *Bank, inputs: []const Input, bill: ?f64, ready: ?*f64) void {
         r.updated = 0;
         r.paid = 0;
         r.shortage = 0;
@@ -126,7 +127,7 @@ pub const Request = extern struct {
         const sea = 0.7 * r.afloat * share;
         const stock = @max(0, @min(r.owned, r.stock, r.supply + h.months * r.inquiries));
         var cover = sea + 0.5 * @max(0, stock * r.price - r.deposit);
-        if (r.ordered != 0) cover += r.orderCover(h, b.rate, stock, inputs);
+        if (r.ordered != 0) cover += r.orderCover(h, b.rate, stock, inputs, ready);
         const confirmed = r.ordered != 0 or (r.afloat > 0 and share != 0);
         const line = if ((stock > 0 or confirmed) and r.split == 0) turnover else 0;
         const limit = cover + line;
@@ -184,7 +185,7 @@ pub fn fund(data: []f64) bool {
         const bank = &banks[@intFromFloat(r.bank)];
         // The preceding area quotes equipment before this draw or repayment.
         r.bank = bank.room();
-        r.settle(h, bank, inputs, null);
+        r.settle(h, bank, inputs, null, null);
     }
     return true;
 }

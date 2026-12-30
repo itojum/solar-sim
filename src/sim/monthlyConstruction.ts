@@ -1,3 +1,4 @@
+import type { Contribution } from './monthlyCapital'
 import type { engine } from '../wasm/engine'
 import type { Base, FactoryProject } from './types'
 
@@ -67,6 +68,8 @@ export function prepareConstruction(
   }
   return {
     data,
+    order: (x: FactoryProject) => positions.get(x)! + 1,
+    contribute: undefined as Contribution | undefined,
     quote(x: Job) {
       const index = positions.get(x)
       return index === undefined ? undefined : data.subarray(index, index + 2)

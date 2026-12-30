@@ -276,7 +276,7 @@ function settleMonth(w: World, cycle: number) {
   }
   postMonthlySales(w, () => {
     withTariffBook(w, () => {
-      const orders = commerce(w, cycle, reports?.ports)
+      const orders = commerce(w, cycle, reports?.ports, reports?.agreements)
       surveyExports(w, orders)
       buyForExport(w)
     }, reports?.tariffs)

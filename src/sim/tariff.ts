@@ -109,6 +109,20 @@ function controlTier(trust: number) {
   return trust < 15 ? 0 : trust < 45 ? 1 : 2
 }
 
+// Same choice of legal controls at contract preparation and auction time.
+// Preferential agreements change duties, never the list of permitted goods.
+function controlBand(status: string, tier: number) {
+  return status === '全面禁輸' ? 1 : status === '経済制裁' ? 2
+    : status === '国内' || status === '宗主国・属国' || status === '関税同盟'
+      ? 0 : 3 + tier
+}
+
+export function agreementBand(w: World, seller: string, buyer: string) {
+  if (seller === buyer) return 0
+  const key = relationKey(seller, buyer)
+  return controlBand(regime(w, seller, buyer, key), controlTier(w.relations[key] ?? 0))
+}
+
 function schedule(
   w: World, session: Auction, seller: string, buyer: string,
 ) {
@@ -126,11 +140,10 @@ function schedule(
     // the same export-control tier. Preferential rates remain bilateral.
     const tier = controlTier(trust)
     const tables = book.tables
+    const band = controlBand(status, tier)
     const controls = !tables ? undefined
-      : status === '全面禁輸' ? tables.embargo
-      : status === '経済制裁' ? tables.sanctions
-      : status === '国内' || status === '宗主国・属国' || status === '関税同盟'
-        ? tables.exempt : tables.ordinary[tier]
+      : band === 0 ? tables.exempt : band === 1 ? tables.embargo
+      : band === 2 ? tables.sanctions : tables.ordinary[band - 3]
     // Treaty exceptions are directional. Resolve only the items requested
     // and never write a concession into a shared national table.
     const treaty = status === '優遇貿易協定' || status === '自由貿易協定' ? tables : undefined

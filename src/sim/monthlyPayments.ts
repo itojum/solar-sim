@@ -1,6 +1,7 @@
 import type { engine } from '../wasm/engine'
 import type { Operating } from './monthlyBatch'
 import type { Base, World } from './types'
+import { prepareBasics } from './monthlyBasics'
 import { subsidyMonth, yardWords } from './subsidyMonth'
 import { prepareCargo, cargoWords } from './monthlyCargo'
 import { inventoryPayroll } from './inventoryPayroll'
@@ -44,6 +45,8 @@ export function preparePayments(w: World, batches: Area[], monthly: Monthly, scr
   let k = ready
   for (const area of batches) {
     const review = area.tasks?.operating?.review
+    const tasks = area.tasks?.operating
+    if (tasks) prepareBasics(area.b, area.district?.sites, tasks.invoices, grants.positions, tasks.basics)
     row[k] = review?.accounts.start ?? 0
     grants.yard(area.b, area.district?.sites, area.tasks?.operating?.invoices?.yard ?? -1, row, k + 5)
     k += 5 + yardWords

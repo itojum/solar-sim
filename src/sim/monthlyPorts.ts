@@ -13,6 +13,11 @@ import type { Chain } from './chain'
 // close only. Never retain a view on the port, a reusable order book or a save.
 const header = 242, site = 14, item = 32
 const width = site + 40 * item
+// The next two words are this port's production and consumption totals.
+export function portOutput(siteIndex: number, product: number) {
+  return header + siteIndex * width + site + product * item + 4
+}
+
 type Data = Float64Array
 type Pool = { prices: Data, size: number }
 type Monthly = NonNullable<typeof engine>['production']

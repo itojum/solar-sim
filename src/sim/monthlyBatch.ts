@@ -16,6 +16,7 @@ import { strata } from './households'
 import { prepareRenewal, renewalWords } from './monthlyRenewal'
 import { prepareUpkeep, upkeepWords } from './monthlyUpkeep'
 import { housingWords, prepareHousing } from './monthlyHousing'
+import { prepareCapital, capitalWords } from './monthlyCapital'
 import { constructionWords, jobCount, prepareConstruction } from './monthlyConstruction'
 import { prepareProjects, projectWords } from './projectBuild'
 import { prepareReclaim, reclaimWords } from './monthlyReclaim'
@@ -24,6 +25,7 @@ import { invoiceWords, prepareInvoices } from './monthlyInvoices'
 import { prepareReview, reviewWords } from './monthlyReview'
 import { branchWords, prepareBranches } from './monthlyBranches'
 import { prepareResidents, residentWords } from './monthlyResidents'
+import { basicSize, basicWords } from './monthlyBasics'
 import { paymentWords } from './monthlyPayments'
 import { START_DAY } from './core'
 import { portTerms, portWords, preparePorts } from './monthlyPorts'
@@ -36,21 +38,23 @@ type Monthly = NonNullable<typeof engine>['production']
 export function monthlyWords(areas: number, sites: number, pooled: number, active?: Base[]) {
   let extra = 0
   if (active) {
-    let shops = 0, factories = 0, facilities = 0, groups = 0, jobs = 0
+    let capital = 0, shops = 0, factories = 0, facilities = 0, groups = 0, jobs = 0
     for (const b of active) {
       jobs += jobCount(b)
+      capital += capitalWords(b)
       factories += b.factories?.length ?? 0
       facilities += b.facilities.length
       shops += Math.max(operatingSites(b).length, (b.factories?.length ?? 0) + b.facilities.length + 8)
       groups += b.households?.groups.length ?? strata.length
     }
-    extra = renewalWords(areas, sites, shops) +
+    extra = capital + renewalWords(areas, sites, shops) +
       upkeepWords(areas, sites, factories, facilities) +
       housingWords(areas, sites, groups) + projectWords(areas, sites) +
       reclaimWords(sites) + academyWords(sites, shops) + constructionWords(sites, jobs) +
       invoiceWords(sites, factories, facilities) + reviewWords(areas, factories, shops) +
       residentWords(areas, sites) + branchWords(areas, sites, shops) + portWords(areas, sites) +
-      populationWords(sites) + paymentWords(areas, shops, factories)
+      populationWords(sites) + paymentWords(areas, shops, factories) +
+      basicWords(areas, sites, facilities)
   }
   return extra + areas * (gradeWords + allocationRegionWords) +
     sites * learningSiteWords + pooled * allocationSiteWords
@@ -114,8 +118,14 @@ export function prepareMonthlyBatch(
   sizes[16] = ports.length
   const population = preparePopulation(sites, owner, monthly, renewal.expansion)
   sizes[17] = population?.data.length ?? 0
+  // The national claim offsets become known after the last area is ready.
+  const basics = monthly.allocate(basicSize(b, district?.sites))
+  sizes[21] = basics.length
+  const capital = work && prepareCapital(sites, owner, monthly, renewal.cash, work.order)
+  sizes[23] = capital?.data.length ?? 0
+  if (work) work.contribute = capital?.contribute
   return { grades, learning, operating: {
-    upkeep, housing, development, recycling, academy, work, invoices, review, residents, branches, ports, population,
+    upkeep, housing, development, recycling, academy, work, invoices, review, residents, branches, ports, population, basics,
   } }
 }
 

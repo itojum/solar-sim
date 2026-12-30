@@ -507,6 +507,7 @@ export function reviewRegionalFirms(
   prepared?: Operating['invoices'],
   changed?: Set<Base>,
   projection?: Operating['branches'],
+  cargo = review?.accounts.cargo,
 ) {
   const owner = w.factions[market.ownerId]
   market.recoveryDividends = undefined
@@ -588,9 +589,9 @@ export function reviewRegionalFirms(
     }
   const deposits = market.households?.groups.map((g) => g.savings)
   const quarterly = (w.day - START_DAY) % 90 === 0
-  reviewFactories(w, market, owner, pending, bills, byItem, factories, review)
+  reviewFactories(w, market, owner, pending, bills, byItem, factories, review, undefined, cargo)
   reviewYard(w, market, owner, pending, bills, true)
-  reviewBasics(w, market, owner, true, bills)
+  reviewBasics(w, market, owner, true, bills, changed ? undefined : prepared?.basics)
   pending.push(() => {
     settleBasics(market, owner, false)
     // Wait for every regional firm's cash to be posted before crediting

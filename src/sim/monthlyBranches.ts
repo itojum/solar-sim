@@ -94,7 +94,7 @@ export function prepareBranches(
         books[c] !== (pooled.payroll ?? 0) ||
         books[c + 6] !== (pooled.arrears ?? 0) ||
         books[c + 5] !== (pooled.subsidy ?? 0) ||
-        books[c + 10] !== (pooled.advanced ?? 0) ||
+        books[k + 69] !== (pooled.advanced ?? 0) ||
         books[k + 21] !== (pooled.revenue ?? 0) ||
         books[k + 29] !== (pooled.cost ?? 0) ||
         books[k + 30] !== (pooled.capacity ?? 0) ||
@@ -115,7 +115,7 @@ export function prepareBranches(
       }
       // Cargo repayment can still change cash after wages and grants
       // have cleared. Redistribute the actual balance in that case.
-      const unchanged = books[c + 3] === pooled.reserves
+      const unchanged = books[k + 68] === pooled.reserves
       for (
         let j = 0, p = books[k + 63];
         j < list.length;

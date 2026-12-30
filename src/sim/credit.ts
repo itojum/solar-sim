@@ -1,3 +1,4 @@
+import type { CargoForecast } from './monthlyCargo'
 import { newLoan } from './loanRecord'
 import { quote, reservePurchase, collectMerchant } from './shippingCreditWasm'
 import {
@@ -2233,6 +2234,7 @@ export function repayCargo(
   name: string,
   cash: Business,
   received: number,
+  forecast?: CargoForecast['repay'],
 ) {
   const bank = f.bank,
     x = b.businesses?.[name]
@@ -2246,7 +2248,8 @@ export function repayCargo(
     return
   const loan = cargoLoan(bank, b, name)
   if (!loan) return
-  const paid = Math.min(received, loan.balance, cash.reserves)
+  const paid = forecast?.(x, received, loan.balance, cash.reserves) ??
+    Math.min(received, loan.balance, cash.reserves)
   cash.reserves -= paid
   loan.balance -= paid
   if (paid) audit?.settle(loan, paid, false)

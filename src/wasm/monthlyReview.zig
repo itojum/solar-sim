@@ -16,7 +16,7 @@ fn index(value: f64, end: usize) ?usize {
     return @intFromFloat(value);
 }
 
-pub fn run(data: []f64, region: *const economy.Region, entries: []const economy.Pair, first_pair: usize, next: *const [40]f64, renewal: []const f64, sites: []const f64, invoices: []const f64, upkeep: []f64, development: []const f64) bool {
+pub fn run(data: []f64, region: *const economy.Region, entries: []const economy.Pair, first_pair: usize, next: *const [40]f64, renewal: []const f64, sites: []const f64, invoices: []const f64, upkeep: []f64, development: []const f64, housing: []const f64, capital: []f64) bool {
     const width = @sizeOf(Row) / @sizeOf(f64);
     if (data.len < 2 or first_pair > entries.len) return false;
     const n = index(data[0], (data.len - 2) / width + 1) orelse return false;
@@ -68,7 +68,9 @@ pub fn run(data: []f64, region: *const economy.Region, entries: []const economy.
     if (extra.len == 0) return true;
     if (n > extra.len / accounts.firm_words) return false;
     const firms: []accounts.Firm = @ptrCast(extra[0 .. n * accounts.firm_words]);
-    const changes = accounts.Changes.read(upkeep, development, region.dock_count) orelse return false;
+    var changes = accounts.Changes.read(upkeep, development, region.dock_count) orelse return false;
+    changes.housing = housing;
+    changes.capital = capital;
     for (rows, firms) |*row, *f| {
         if (row.item == -1) {
             f.status = 0;
@@ -122,7 +124,7 @@ test "review uses the current region's recipe, fresh input quotes, emergency out
     next[15] = 8;
     next[34] = 40;
     const recipe = [_]economy.Pair{ .{ .key = 0, .value = 999 }, .{ .key = 0, .value = 2 } };
-    try std.testing.expect(run(&data, &r, &recipe, 1, &next, &.{ 0, 0.5 }, &.{}, &.{}, &.{}, &.{}));
+    try std.testing.expect(run(&data, &r, &recipe, 1, &next, &.{ 0, 0.5 }, &.{}, &.{}, &.{}, &.{}, &.{}, &.{}));
     try std.testing.expectEqual(54, oxygen.materials);
     try std.testing.expectEqual(78, oxygen.batch);
     try std.testing.expectEqual(1.5, oxygen.lines);
@@ -130,16 +132,16 @@ test "review uses the current region's recipe, fresh input quotes, emergency out
     try std.testing.expectEqual(1, idle.critical);
     try std.testing.expectEqual(1, idle.opportunity);
     r.stock[15] = 0;
-    try std.testing.expect(run(&data, &r, &recipe, 1, &next, &.{ 0, 0.5 }, &.{}, &.{}, &.{}, &.{}));
+    try std.testing.expect(run(&data, &r, &recipe, 1, &next, &.{ 0, 0.5 }, &.{}, &.{}, &.{}, &.{}, &.{}, &.{}));
     try std.testing.expectEqual(0, idle.opportunity);
     // A line with a positive rate but no staff has no production recipe.
     // Its explicit review recipe still prices orders and factory expenses.
     idle.rate = 1;
-    try std.testing.expect(run(&data, &r, &recipe, 1, &next, &.{ 0, 0.5 }, &.{}, &.{}, &.{}, &.{}));
+    try std.testing.expect(run(&data, &r, &recipe, 1, &next, &.{ 0, 0.5 }, &.{}, &.{}, &.{}, &.{}, &.{}, &.{}));
     try std.testing.expectEqual(34, rows[1].item);
     try std.testing.expectEqual(56, idle.materials);
-    try std.testing.expect(!run(&data, &r, &recipe, 1, &next, &.{0}, &.{}, &.{}, &.{}, &.{}));
-    try std.testing.expect(!run(data[0 .. data.len - 1], &r, &recipe, 1, &next, &.{ 0, 0.5 }, &.{}, &.{}, &.{}, &.{}));
+    try std.testing.expect(!run(&data, &r, &recipe, 1, &next, &.{0}, &.{}, &.{}, &.{}, &.{}, &.{}, &.{}));
+    try std.testing.expect(!run(data[0 .. data.len - 1], &r, &recipe, 1, &next, &.{ 0, 0.5 }, &.{}, &.{}, &.{}, &.{}, &.{}, &.{}));
 }
 
 test "an ineligible factory owes overhead but requests no inputs" {
@@ -155,11 +157,11 @@ test "an ineligible factory owes overhead but requests no inputs" {
     var r = std.mem.zeroes(economy.Region);
     r.demand.target[15] = 7;
     const next: [40]f64 = @splat(10);
-    try std.testing.expect(run(&data, &r, &.{}, 0, &next, &.{}, &.{}, &.{}, &.{}, &.{}));
+    try std.testing.expect(run(&data, &r, &.{}, 0, &next, &.{}, &.{}, &.{}, &.{}, &.{}, &.{}, &.{}));
     try std.testing.expectEqual(0.48, row.review.fixed);
     try std.testing.expectEqual(0, row.review.wanted);
     try std.testing.expectEqual(0, row.review.opportunity);
     row.review.allowed = 1;
-    try std.testing.expect(run(&data, &r, &.{}, 0, &next, &.{}, &.{}, &.{}, &.{}, &.{}));
+    try std.testing.expect(run(&data, &r, &.{}, 0, &next, &.{}, &.{}, &.{}, &.{}, &.{}, &.{}, &.{}));
     try std.testing.expectEqual(-1, row.item);
 }

@@ -1,3 +1,4 @@
+import type { AgreementPlan } from './monthlyAgreements'
 import { writeStore } from './orderBook'
 import { collectSpace, dispatchRules, marketSurvey, type SpaceBuyer } from './shippingMarket'
 import {
@@ -298,10 +299,11 @@ function deliveredBid(
 }
 
 // Bound trajectory searches by port capacity. A port may supply more than one item without ordering it twice.
-export function commerce(w: World, cycle = 1, plans?: PortPlans) {
+export function commerce(w: World, cycle = 1, plans?: PortPlans, agreements?: AgreementPlan) {
   for (const b of baseIndex(w).all) fillDepot(w, b)
   reviewSupply(w)
-  const ground = auctionAgreements(w)
+  const review = agreements?.consume(w)
+  const ground = auctionAgreements(w, review)
   const orders = OrderBook.begin(w)
   const locked = withDealFeed(w, () =>
     withLoanIndex(() => {
@@ -312,7 +314,7 @@ export function commerce(w: World, cycle = 1, plans?: PortPlans) {
       }
     }),
   )
-  ordersByPort(w, locked)
+  ordersByPort(w, locked, review)
   planFleets(w)
   return orders
 }

@@ -102,6 +102,17 @@ pub fn factoryBill(data: []const f64, i: usize) ?f64 {
     return site.items[i];
 }
 
+pub fn repairs(data: []const f64) ?f64 {
+    if (data.len < width) return null;
+    if (data[0] == 4) {
+        const group: *const Summary = @ptrCast(data.ptr);
+        return group.repairs;
+    }
+    if (data[0] != 2) return null;
+    const site: *const Row = @ptrCast(data.ptr);
+    return site.repairs;
+}
+
 // Named charges use a contiguous table followed by the same number of
 // posting-order slots. Missing charges in a complete table are zero.
 pub fn namedBill(data: []const f64, sites: f64, label: f64) ?f64 {

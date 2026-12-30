@@ -195,7 +195,7 @@ const Utility = extern struct {
     }
 };
 
-const Claim = extern struct {
+pub const Claim = extern struct {
     paid: f64,
     site: f64,
     slot: f64,

@@ -11,7 +11,8 @@ import { basicItems } from './basicCatalog'
 import { resources } from './core'
 import { material } from './materialId'
 import { refresh } from './economy'
-import { equipmentUpkeep, maintenanceUnits } from './facilities'
+import { maintenanceUnits } from './facilities'
+import type { BasicAccounts } from './monthlyBasics'
 import { settleGoods } from './goodsPayroll'
 import { allocateSubsidies } from './subsidies'
 import { layOutBusiness } from './shapes'
@@ -47,6 +48,8 @@ function schedule(x: Business, infrastructure: boolean, opportunity: boolean) {
   x.state = x.rate === 1 ? '稼働' : x.rate ? '減産' : '休止'
 }
 
+const equipment: number[] = []
+
 // Public-service support is posted separately from revenue and capped by
 // the cost of the service. Count it once in the national budget.
 export function reviewBasics(
@@ -55,6 +58,7 @@ export function reviewBasics(
   f: Faction,
   deferred = false,
   posted?: Record<string, number>,
+  plan?: BasicAccounts,
 ) {
   b.subsidy = 0
   const p = b.plant
@@ -62,14 +66,18 @@ export function reviewBasics(
   const books = (b.businesses ??= namedLedger<Business>())
   const bills = posted ?? materialBills(b)
   chargeHomes(b, bills)
-  let paid = 0
-  if (b.maintenance)
-    for (let i = 0; i < resources.length; i++)
-      paid += b.maintenance[resources[i]] * (p.unitCost?.[i] ?? p.price[i])
-  const perUnit =
-    (paid * (b.maintenancePaid ?? 1) +
-      (b.repairs?.used ?? 0) * p.price[material]) /
-    Math.max(1e-6, maintenanceUnits(b))
+  const units = maintenanceUnits(b, equipment)
+  let perUnit = plan?.quote(b, units)
+  if (perUnit === undefined) {
+    let paid = 0
+    if (b.maintenance)
+      for (let i = 0; i < resources.length; i++)
+        paid += b.maintenance[resources[i]] * (p.unitCost?.[i] ?? p.price[i])
+    perUnit =
+      (paid * (b.maintenancePaid ?? 1) +
+        (b.repairs?.used ?? 0) * p.price[material]) /
+      Math.max(1e-6, units)
+  }
   // Post individual sales before reusing the totals for the next facility.
   let sales: ReturnType<typeof sellOutput> | undefined
   const producers = factorySites(operatingSites(b))
@@ -87,8 +95,12 @@ export function reviewBasics(
     const workplace = producers[j]?.name === name ? producers[j] : undefined
     const inputs = workplace?.items ?? basicItems(name)
     const infrastructure = inputs.length === 0
-    const allocated = perUnit * equipmentUpkeep(b, j)
-    sales = sellOutput(b, name, inputs, undefined, sales, workplace)
+    const allocated = perUnit * equipment[j]
+    const current = workplace?.shop ?? books[name]
+    sales = (current && plan?.sell(b, j, name, current, sales))
+      ?? sellOutput(b, name, inputs, undefined, sales, workplace)
+    if (current && current.state !== '閉鎖' &&
+        plan?.post(b, j, current, bills[name] ?? 0, allocated, sales)) continue
     const revenue = sales.revenue
     const cost =
       sales.cost +

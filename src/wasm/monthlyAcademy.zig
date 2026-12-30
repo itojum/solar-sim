@@ -16,6 +16,24 @@ const Row = extern struct {
 };
 const width = @sizeOf(Row) / 8;
 
+// Read the final meter, after both research and teaching. Missing rows
+// leave the project's or the recycler's electricity balance unchanged.
+pub fn consumption(data: []const f64, site: usize) ?[2]f64 {
+    if (data.len == 0) return null;
+    const n = academy.count(data[0], data.len - 1) orelse return null;
+    var rest = data[1 + n ..];
+    const id: f64 = @floatFromInt(site);
+    while (rest.len >= width) {
+        const row: *const Row = @ptrCast(rest.ptr);
+        if (row.site > id) return null;
+        const a = &row.campus;
+        if (row.site == id) return .{ a.power_supply.stock, a.power_supply.used };
+        const jobs = academy.count(a.jobs, rest.len - width) orelse return null;
+        rest = rest[width + jobs ..];
+    }
+    return null;
+}
+
 pub fn run(data: []f64, region: *const economy.Region, sites: []const f64, development: []const f64, recycling: []const f64, upkeep: []const f64, component_price: f64) bool {
     if (data.len == 0) return true;
     const n = academy.count(data[0], data.len - 1) orelse return false;

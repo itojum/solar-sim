@@ -1,5 +1,5 @@
 const std = @import("std");
-const Agreement = extern struct {
+pub const Agreement = extern struct {
     closed: f64,
     ended: f64,
     transit: f64,
@@ -21,35 +21,37 @@ pub fn due(data: []f64) bool {
     if (data.len < 1 or (data.len - 1) % 14 != 0) return false;
     const day = data[0];
     const rows: []Agreement = @ptrCast(data[1..]);
-    for (rows) |*r| {
-        r.status = 0;
-        r.due = 0;
-        if (r.closed != 0) {
-            if (r.transit == 0 and day - r.ended >= 90) r.status = 1;
-            continue;
-        }
-        if (r.owner == 0 or r.open == 0) {
-            r.status = 2;
-            continue;
-        }
-        if (r.misses >= 6) {
-            r.status = 3;
-            continue;
-        }
-        if (day >= r.expires) {
-            if (r.transit > 0 and r.delivered <= r.renewed) {
-                r.status = 4;
-            } else if (r.demand == 0 or r.misses >= 3 or r.delivered <= r.renewed) {
-                r.status = 5;
-                continue;
-            } else r.status = 6;
-        }
-        if (r.local != 0 and r.next <= day) r.due = 1;
-    }
+    for (rows) |*r| review(r, day);
     return true;
 }
 
-const Obligation = extern struct {
+pub fn review(r: *Agreement, day: f64) void {
+    r.status = 0;
+    r.due = 0;
+    if (r.closed != 0) {
+        if (r.transit == 0 and day - r.ended >= 90) r.status = 1;
+        return;
+    }
+    if (r.owner == 0 or r.open == 0) {
+        r.status = 2;
+        return;
+    }
+    if (r.misses >= 6) {
+        r.status = 3;
+        return;
+    }
+    if (day >= r.expires) {
+        if (r.transit > 0 and r.delivered <= r.renewed) {
+            r.status = 4;
+        } else if (r.demand == 0 or r.misses >= 3 or r.delivered <= r.renewed) {
+            r.status = 5;
+            return;
+        } else r.status = 6;
+    }
+    if (r.local != 0 and r.next <= day) r.due = 1;
+}
+
+pub const Obligation = extern struct {
     next: f64,
     misses: f64,
     blockade: f64,
@@ -70,20 +72,29 @@ pub fn orders(data: []f64) bool {
     if (data.len < 1 or (data.len - 1) % 13 != 0) return false;
     const day = data[0];
     const rows: []Obligation = @ptrCast(data[1..]);
-    for (rows) |*r| {
-        const deficit = if (r.basic != 0) @max(0, -r.balance * 30) else 0;
-        const demand = @max(deficit, r.used - r.made, r.used * 0.2);
-        r.amount = -1;
-        r.status = 0;
-        if (r.next <= day) {
-            r.misses += 1;
-            r.next = if (r.scheduled >= 0) r.scheduled else day + 30;
-            r.status = if (r.misses >= 6) 4 else if (r.blockade != 0) 1 else if (demand != 0) 2 else 3;
-        }
-        if (r.misses > 1 or r.blockade != 0 or r.reprice != 0 or !(demand > 0)) continue;
-        r.amount = @min(demand, r.quantity * 30 / r.interval);
-    }
+    for (rows) |*r| order(r, day);
     return true;
+}
+
+pub fn demandFor(balance: f64, used: f64, made: f64) f64 {
+    return @max(0, -balance * 30, used - made, used * 0.2);
+}
+
+pub fn order(r: *Obligation, day: f64) void {
+    const demand = demandFor(if (r.basic != 0) r.balance else 0, r.used, r.made);
+    reserve(r, day, demand);
+}
+
+pub fn reserve(r: *Obligation, day: f64, demand: f64) void {
+    r.amount = -1;
+    r.status = 0;
+    if (r.next <= day) {
+        r.misses += 1;
+        r.next = if (r.scheduled >= 0) r.scheduled else day + 30;
+        r.status = if (r.misses >= 6) 4 else if (r.blockade != 0) 1 else if (demand != 0) 2 else 3;
+    }
+    if (r.misses > 1 or r.blockade != 0 or r.reprice != 0 or !(demand > 0)) return;
+    r.amount = @min(demand, r.quantity * 30 / r.interval);
 }
 const Route = extern struct {
     id: f64,

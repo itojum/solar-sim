@@ -1,4 +1,5 @@
 import { engine } from '../wasm/engine'
+import type { Review } from './monthlyAgreements'
 import { agreementReview, portOrders } from './linesWasm'
 import { baseIndex } from './baseIndex'
 import { products } from './products'
@@ -50,12 +51,13 @@ type Call = {
   target: number
   turn: number
 }
-type Entry = {
+export type Entry = {
   key: string
   agreement: Agreement
   from: Base
   to: Base
   call?: Call
+  monthly: number
 }
 type Routes = {
   bases: ReturnType<typeof baseIndex>
@@ -108,11 +110,15 @@ function entries(w: World, ledger: Ledger) {
     const agreement = ledger[key]
     const from = w.bases[agreement.from],
       to = w.bases[agreement.to]
-    rows.push({ key, agreement, from, to, call: undefined })
+    rows.push({ key, agreement, from, to, call: undefined, monthly: 0 })
   }
   const routes: Routes = { bases, rows }
   indexes.set(ledger, routes)
   return routes
+}
+
+export function agreementRows(w: World) {
+  return w.agreements ? entries(w, w.agreements).rows : undefined
 }
 
 export function lockDeposits(
@@ -217,7 +223,7 @@ export function placeOrder(
   })
   if (!old) {
     a.inTransit = 0
-    indexes.get(books)?.rows.push({ key, agreement: a, from, to, call: undefined })
+    indexes.get(books)?.rows.push({ key, agreement: a, from, to, call: undefined, monthly: 0 })
   }
   if (payment || a.reprice) a.payment = payment
   confirmOrder(w, a, quantity, price, demand, interval)
@@ -320,7 +326,7 @@ function end(w: World, key: string, a: Agreement, reason: string) {
 // The public review and Wasm path retain ledger order. The TS clearing
 // can consume the ordered per-item queue directly, without another pass
 // over all due agreements or two ID lookups per contract.
-export function auctionAgreements(w: World) {
+export function auctionAgreements(w: World, monthly?: Review) {
   if (engine?.world || !w.agreements) return dueAgreements(w)
   const routes = entries(w, w.agreements)
   const queue = (routes.queue ??= {
@@ -329,11 +335,11 @@ export function auctionAgreements(w: World) {
     turn: 0,
   })
   queue.turn++
-  dueAgreements(w, queue)
+  dueAgreements(w, queue, monthly)
   return queue
 }
 
-export function dueAgreements(w: World, queue?: LocalQueue) {
+export function dueAgreements(w: World, queue?: LocalQueue, monthly?: Review) {
   const local: Agreement[] = []
   if (!w.agreements) return local
   const index = entries(w, w.agreements).rows
@@ -341,13 +347,15 @@ export function dueAgreements(w: World, queue?: LocalQueue) {
   // retired route will be appended, just as it is in the serialized ledger.
   const review =
     engine?.world && index.length ? agreementReview(w, index) : undefined
+  const decisions = review ?? monthly?.data
   let offset = 13
   let kept = 0
   for (const entry of index) {
     const { key, agreement: a, from, to } = entry
-    if (review) {
-      const status = review[offset],
-        due = review[offset + 1]
+    const at = monthly?.review(entry) ?? 0
+    if (decisions && (review || at)) {
+      const first = review ? offset : at + 11
+      const status = decisions[first], due = decisions[first + 1]
       offset += 14
       if (status === 1) {
         delete w.agreements[key]
@@ -362,7 +370,10 @@ export function dueAgreements(w: World, queue?: LocalQueue) {
         if (status === 6) a.reprice = true
         a.reason = status === 4 ? '初回の荷受け待ち' : '満期・価格再交渉'
       }
-      if (due) local.push(a)
+      if (due) {
+        if (queue) schedule(queue, entry)
+        else local.push(a)
+      }
       continue
     }
     if (
@@ -418,7 +429,7 @@ export function dueAgreements(w: World, queue?: LocalQueue) {
 }
 
 // Reserve buyer credit for one future lot without booking output or a sale.
-export function ordersByPort(w: World, locked = new Map<string, number>()) {
+export function ordersByPort(w: World, locked = new Map<string, number>(), monthly?: Review) {
   for (const b of baseIndex(w).all) {
     const row = b.supplyOrders
     if (row) clearRow(row)
@@ -426,18 +437,21 @@ export function ordersByPort(w: World, locked = new Map<string, number>()) {
   if (!w.agreements) return
   const index = entries(w, w.agreements).rows
   const plan = engine?.world ? portOrders(w, index) : undefined
+  const outcomes = plan ?? monthly?.data
   let offset = 1
-  for (const { key, agreement: a, from, to } of index) {
+  for (const entry of index) {
+    const { key, agreement: a, from, to } = entry
     if (a.state === '終了') continue
     const line = w.lines?.[key]
     let demand: number | undefined
     const k = offset
     offset += 13
-    if (plan) {
-      const status = plan[k + 11]
+    const quantityAt = plan ? k + 12 : monthly?.order(entry)
+    if (outcomes && quantityAt) {
+      const status = a.next <= w.day ? outcomes[quantityAt - 1] : 0
       if (status !== 0) {
-        a.next = plan[k]
-        a.misses = plan[k + 1]
+        a.next = plan ? plan[k] : line?.next ?? w.day + 30
+        a.misses = plan ? plan[k + 1] : a.misses + 1
         if (status === 4) {
           end(w, key, a, '連続見送りで打ち切り')
           continue
@@ -470,8 +484,8 @@ export function ordersByPort(w: World, locked = new Map<string, number>()) {
       if (added === undefined) continue
       if (added) locked.set(a.buyer, used + added)
     } else if (a.deposit) cancelDeposit(w, a)
-    if (plan) {
-      const quantity = plan[k + 12]
+    if (outcomes && quantityAt) {
+      const quantity = outcomes[quantityAt]
       if (quantity >= 0)
         (from.supplyOrders ??= numericRow(40))[a.item] += quantity
       continue

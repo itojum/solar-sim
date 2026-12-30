@@ -27,7 +27,7 @@ fn project(list: []Entry, x: *const accounts.Firm, sales: []const accounts.Branc
         .count = x.count,
         .paid = x.cash.disbursed,
         .due = x.cash.payroll,
-        .reserves = x.cash.reserves,
+        .reserves = x.post_cargo_cash,
         .arrears = x.cash.arrears,
         .revenue = x.revenue,
         .cost = x.cost,
@@ -108,7 +108,8 @@ test "read payroll and sales directly from the factory rows, reject a truncated 
     x.status = 2;
     x.cash.payroll = 20;
     x.cash.disbursed = 24;
-    x.cash.reserves = 16;
+    x.cash.reserves = 20;
+    x.post_cargo_cash = 16;
     x.cash.subsidy = 6;
     x.cash.earnings = 8;
     x.cost = 12;

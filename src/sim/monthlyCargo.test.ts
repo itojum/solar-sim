@@ -6,6 +6,7 @@ import { openBank } from './credit'
 import { factoryLayout } from './factories'
 import { coldWorld } from './index'
 import * as cargo from './monthlyCargo'
+import { deliver, factoryStock } from './sales'
 
 it('工場の貨物融資を売上の後に一度だけ記帳し、残高が変わった支店は再審査する', ({
   onTestFinished,
@@ -28,6 +29,14 @@ it('工場の貨物融資を売上の後に一度だけ記帳し、残高が変�
       bank.cash -= 1
       x.reserves += 1
       x.advanced = 1
+      const i = layout.items[k]
+      if (i % 2 === 0) {
+        const s = factoryStock(b)
+        ;(s.aboard ??= Array(40).fill(0))[i] = 2
+        ;(s.transit ??= Array(40).fill(0))[i] = 2
+        ;(s.transitValue ??= Array(40).fill(0))[i] = 1
+        deliver(b, i, 2, 1)
+      }
       bank.book.push({
         base: b.id, name, principal: 1, balance: 1, rate: bank.rate,
         cargo: true, missed: 0, stake: 0, age: 0,
@@ -38,7 +47,7 @@ it('工場の貨物融資を売上の後に一度だけ記帳し、残高が変�
   const engine = marketEngine()
   const { prepareCargo } = cargo
   let reference = true
-  let adopted = 0
+  let adopted = 0, repaid = 0
   const spy = vi.spyOn(cargo, 'prepareCargo').mockImplementation((...args) => {
     const prepared = prepareCargo(...args)
     const { forecast } = prepared
@@ -64,6 +73,17 @@ it('工場の貨物融資を売上の後に一度だけ記帳し、残高が変�
           expect(apply(...q)).toBe(false)
           return true
         }
+        review.accounts.cargo.repay = (x, received, balance, cash) => {
+          const quote = apply.repay!
+          expect(quote(x, received, balance, cash + 1)).toBeUndefined()
+          const paid = quote(x, received, balance, cash)
+          if (paid !== undefined) {
+            repaid++
+            expect(paid).toBe(Math.min(received, balance, cash))
+            expect(quote(x, received, balance, cash)).toBeUndefined()
+          }
+          return paid
+        }
       }
     }
     return prepared
@@ -78,6 +98,7 @@ it('工場の貨物融資を売上の後に一度だけ記帳し、残高が変�
   productionMonth(w)
   expect(engine.production.runs).toBe(2)
   expect(adopted).toBeGreaterThan(0)
+  expect(repaid).toBeGreaterThan(0)
   expect(JSON.stringify(w.bases) === JSON.stringify(expected.bases)).toBe(true)
   for (const id in w.factions) expect(w.factions[id].bank).toEqual(expected.factions[id].bank)
 })

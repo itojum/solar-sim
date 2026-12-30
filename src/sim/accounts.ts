@@ -17,6 +17,7 @@ import type { OrderBook, PortOrders } from './orderBook'
 import type { Port } from './portQuotes'
 import { settlePorts } from './merchantWasm'
 import { monthlyWords, type Operating } from './monthlyBatch'
+import { prepareAgreements, agreementWords } from './monthlyAgreements'
 import { prepareTariffs, tariffWords } from './monthlyTariff'
 import { preparePayments } from './monthlyPayments'
 import { prepareEnvironment } from './monthlyEnvironment'
@@ -848,7 +849,8 @@ function produce(w: World, cycle: number, rehearsal: boolean, opening?: Opening)
   const finance = environment && prepareFinance(w)
   const terms = environment && portTerms(w)
   const scratchWords = monthly?.combined
-    ? monthlyWords(areas.length, all.length, pooled, active) + (environment?.words ?? 0) + (finance?.words ?? 0) + tariffWords(w)
+    ? monthlyWords(areas.length, all.length, pooled, active) + (environment?.words ?? 0) + (finance?.words ?? 0) +
+      tariffWords(w) + agreementWords(w)
     : Math.max(distributionReserve(largestDistrict), engine?.world ? siteReserve(active) : 0)
   monthly?.begin(areas.length, all.length, scratchWords)
   const globalWords = environment?.bind(monthly!).length ?? 0
@@ -920,6 +922,10 @@ function produce(w: World, cycle: number, rehearsal: boolean, opening?: Opening)
   }
   finance?.seal()
   const payments = monthly?.combined ? preparePayments(w, batches, monthly, scratchStart) : undefined
+  const agreements = monthly?.combined && tariffs
+    ? prepareAgreements(w, batches, monthly, scratchStart, tariffs) : undefined
+  if (monthly?.combined && batches.length)
+    monthly.area(0).clearing!.sections[22] = agreements?.data.length ?? 0
   monthly?.run()
   payments?.cargo()
   const operating = engine?.world
@@ -1042,14 +1048,14 @@ function produce(w: World, cycle: number, rehearsal: boolean, opening?: Opening)
   ) {
     const review = changed ? undefined : tasks?.review
     const invoices = tasks?.invoices
-    if (d) reviewRegionalFirms(w, market, sites, pending, review, invoices, changed, tasks?.branches)
+    if (d) reviewRegionalFirms(w, market, sites, pending, review, invoices, changed, tasks?.branches, tasks?.review?.accounts.cargo)
     else {
       const bills = reviewFactories(
         w, market, owner, pending, undefined, engine?.world ? undefined : factoryCharges,
-        undefined, review, changed ? undefined : invoices,
+        undefined, review, changed ? undefined : invoices, tasks?.review?.accounts.cargo,
       )
       reviewYard(w, market, owner, pending, bills)
-      reviewBasics(w, market, owner, true, bills)
+      reviewBasics(w, market, owner, true, bills, changed ? undefined : invoices?.basics)
     }
     employers.push(market)
   }
@@ -1118,7 +1124,7 @@ function produce(w: World, cycle: number, rehearsal: boolean, opening?: Opening)
     refresh(b, owner, undefined, true, population?.get(b))
     b.welfare = p.welfare
   }
-  if (ports) return { ports, finance, population, tariffs }
+  if (ports) return { ports, finance, population, tariffs, agreements }
 }
 // Provider-side units keep remote communications at the producing base.
 function benchmarkServices(w: World) {

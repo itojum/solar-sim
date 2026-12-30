@@ -84,9 +84,9 @@ export function handoffProbe() {
               ? 'const scratchStart = environment ? monthly!.allocate(0).byteOffset : 0'
               : 'const fiscalWords = finance?.bind(monthly!).length ?? 0', end('setup'))
             before('finance?.seal()', start('input'))
-            after(source.includes('preparePayments(w, batches, monthly, scratchStart)')
-              ? 'const payments = monthly?.combined ? preparePayments(w, batches, monthly, scratchStart) : undefined'
-              : 'finance?.seal()', end('input'))
+            if (source.includes('prepareAgreements(w, batches, monthly, scratchStart, tariffs)'))
+              before('monthly?.run()', end('input'))
+            else after('finance?.seal()', end('input'))
           } else after('const globalWords = environment?.bind(monthly!).length ?? 0', end('setup'))
           wrap('sizes[12] = environment.link(sites, prepared.monthly).length', 'input')
           if (source.includes('payments?.cargo()')) wrap('payments?.cargo()', 'output')

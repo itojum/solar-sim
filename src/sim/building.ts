@@ -1,3 +1,4 @@
+import type { Contribution } from './monthlyCapital'
 import { engine } from '../wasm/engine'
 import { buildPayment } from './buildPayment'
 import { upkeepFactor } from './vintage'
@@ -89,6 +90,7 @@ export function buyMaterial(
   f: Faction,
   client: Client,
   units: number,
+  contribute?: Contribution,
 ) {
   if (engine?.world) return buildPayment(engine.world, w, b, f, client, units)
   const p = b.plant!
@@ -131,19 +133,23 @@ export function buyMaterial(
     if (!project?.unbanked)
       loan = Math.min(0.6 * bill, projectCredit(b, f, name, opening))
     // Local firms with idle cash put up the equity of a new factory.
-    const owners: Business[] = []
-    if (opening) {
-      for (const key in b.businesses) owners.push(b.businesses[key])
-    } else if (b.businesses?.[name]) owners.push(b.businesses[name])
-    let cash = 0
-    for (const x of owners) cash += spare(x)
-    own = Math.min(bill - loan, cash)
-    if (own > 0)
-      for (const x of owners) {
-        const paid = (spare(x) * own) / cash
-        x.reserves -= paid
-        x.reinvested = (x.reinvested ?? 0) + paid
-      }
+    const raised = project && contribute?.(b, project, bill, loan)
+    if (raised !== undefined) own = raised
+    else {
+      const owners: Business[] = []
+      if (opening) {
+        for (const key in b.businesses) owners.push(b.businesses[key])
+      } else if (b.businesses?.[name]) owners.push(b.businesses[name])
+      let cash = 0
+      for (const x of owners) cash += spare(x)
+      own = Math.min(bill - loan, cash)
+      if (own > 0)
+        for (const x of owners) {
+          const paid = (spare(x) * own) / cash
+          x.reserves -= paid
+          x.reinvested = (x.reinvested ?? 0) + paid
+        }
+    }
     if (loan > 0) borrowForProject(b, f, name, loan)
     // Funds buy shares in a factory about to open or a firm that earns.
     const x = b.businesses?.[name]

@@ -10,7 +10,7 @@ const pay = @import("goodsPay.zig");
 
 // Only branches with departures or arrivals need a cargo row. The first
 // six fields are immutable until posting validates the real dispatch port.
-const Manifest = extern struct {
+pub const Manifest = extern struct {
     branch: f64,
     loaded: f64,
     landed: f64,
@@ -101,7 +101,7 @@ pub const Branch = extern struct {
     arrears: f64,
     weight: f64,
 
-    fn close(x: *Branch, catalogue: f64, manifest: ?*Manifest) void {
+    pub fn close(x: *Branch, catalogue: f64, manifest: ?*Manifest) void {
         const min_normal = std.math.floatMin(f64);
         const made = if (x.made >= min_normal) x.made else 0;
         x.peak = if (made > 0) @max(made, x.recent * 0.9) else x.recent;
@@ -193,6 +193,8 @@ pub const Firm = extern struct {
     settlement_reserves: f64,
     financed_cash: f64,
     financed_advanced: f64,
+    post_cargo_cash: f64,
+    post_cargo_advanced: f64,
 
     fn close(f: *Firm, r: *const policy.Review, margin_cost: f64, material: f64, robot_price: f64) void {
         const unit = @max(1e-6, r.fixed);
@@ -261,6 +263,12 @@ pub fn settle(f: *Firm, subsidy: f64, reserves: f64, principal: f64) void {
     var payroll = std.mem.zeroes(business.Payroll);
     f.wage_adjustment = business.settleCashDelta(&f.cash, &payroll, f.profit, f.revenue, f.capacity);
     pay.factorySchedule(f, f.unit);
+    // Suppliers are paid after wages and before secured cargo loans. The
+    // exact local payments still have to match before the bank posts.
+    f.post_cargo_cash = f.cash.reserves;
+    if (f.cash.arrears == 0 and f.cash.merchant_due > 0 and f.cash.reserves > 0)
+        f.post_cargo_cash -= @min(@max(0, f.cash.reserves - f.cash.customer_funds), f.cash.merchant_due);
+    f.post_cargo_advanced = f.cash.advanced;
 }
 
 pub const firm_words = @sizeOf(Firm) / 8;
@@ -278,6 +286,8 @@ pub fn branches(data: []const f64, firm: *const Firm) ?[]const Branch {
 // The dock losses are recorded in component order immediately before the
 // asset weights. Other projects leave the corresponding warehouse untouched.
 pub const Changes = struct {
+    housing: []const f64 = &.{},
+    capital: []f64 = &.{},
     assets: []const @import("siteUpkeep.zig").Site,
     docks: []const f64,
     development: []const f64,
@@ -305,7 +315,10 @@ pub const Changes = struct {
     }
 
     fn apply(c: *const Changes, x: *Branch, i: usize, site: usize) void {
-        if (i == 33 and site < c.assets.len) {
+        if (i == 33 and c.housing.len >= 1 + 5 * (site + 1)) {
+            x.stock = c.housing[1 + 5 * site + 2];
+            x.used = c.housing[1 + 5 * site + 3];
+        } else if (i == 33 and site < c.assets.len) {
             x.stock = c.assets[site].held;
             x.used = c.assets[site].used;
         }
@@ -364,6 +377,7 @@ pub fn close(data: []f64, r: *const policy.Review, i: usize, f: *Firm, region: *
         // TS passes can address it directly, without a separate map.
         x.expansion = if (manifest != null) @floatFromInt(start + n * branch_words + (count - cargo.len - 1) * manifest_words) else 0;
         if (x.balance != -1) x.reserves = renewal[index(x.balance, renewal.len) orelse return false];
+        if (changes.capital.len != 0) x.reserves = @import("monthlyCapital.zig").balance(changes.capital, site, i, x.reserves);
         x.production_cost = if (region.costs.enabled[i] != 0) region.costs.total[i] else region.previous_cost[i];
         x.price = region.price[i];
         x.close(r.price, manifest);
@@ -386,7 +400,7 @@ pub fn close(data: []f64, r: *const policy.Review, i: usize, f: *Firm, region: *
 }
 
 test "settling manufactured stock charges spoilage, unpaid use and idle payroll only once" {
-    try std.testing.expectEqual(68 * 8, @sizeOf(Firm));
+    try std.testing.expectEqual(70 * 8, @sizeOf(Firm));
     try std.testing.expectEqual(36 * 8, @sizeOf(Branch));
     var x = std.mem.zeroes(Branch);
     x.digging = 1;

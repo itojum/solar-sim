@@ -148,6 +148,7 @@ pub const Book = struct {
                 const cash = if (w.len == 0) accounts.initialReserves(f) else w[3];
                 accounts.settle(f, if (g.len != 0) g[0] else 0, cash, accounts.advanced(f));
             }
+            if (!@import("monthlyCargo.zig").repay(book.cargo, scratch, area.review)) return false;
             if (area.claims.len != 0 and !branches.run(area.claims, area.review)) return false;
         }
         return true;

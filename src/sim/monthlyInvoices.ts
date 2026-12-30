@@ -5,6 +5,7 @@ import { factoryLayout, firstPlant } from './factories'
 import { dome } from './habitat'
 import { refiningInput } from './industry'
 import { diggingAt } from './ore'
+import type { BasicAccounts } from './monthlyBasics'
 import type { District } from './regionalProduction'
 import type { Base } from './types'
 
@@ -111,6 +112,10 @@ export function prepareInvoices(
     // Named bills are local for a standalone site and district-wide for
     // a pooled buyer. Their label index is unrelated to the facility slot.
     yard: (d ? combined : labels[0])?.indexOf('造船所') ?? -1,
+    basics: undefined as BasicAccounts | undefined,
+    namedBill(name: string) {
+      return (d ? combined : labels[0])?.indexOf(name) ?? -1
+    },
     district(members: Base[], byItem: Float64Array) {
       if (!d || data[0] !== 4 || members.length !== sites.length) return
       for (let j = 0; j < sites.length; j++) {
