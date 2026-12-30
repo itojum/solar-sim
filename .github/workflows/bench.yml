@@ -27,6 +27,10 @@ on:
         description: 50年の予備比較で比較元もZig/Wasmにする（wasmと併用）
         default: false
         type: boolean
+      daily_wasm:
+        description: 同じ月次Zig版で日次拠点をTSとWasmで比較（50年、wasm・base_wasmを有効化）
+        default: false
+        type: boolean
       resident:
         description: 段階2のWasmと生産台帳の常駐版を比較（200年用）
         default: false
@@ -76,8 +80,10 @@ jobs:
         env:
           HEAD_SHA: ${{ steps.head.outputs.commit }}
           BASE_WASM_VALID: ${{ !inputs.base_wasm || (inputs.years == '50' && inputs.wasm && !inputs.resident && !inputs.closed && !inputs.market_replay) }}
-          ENGINE_COMPARISON: ${{ (inputs.wasm && !inputs.base_wasm) || inputs.resident || inputs.closed || inputs.market_replay }}
+          DAILY_VALID: ${{ !inputs.daily_wasm || (inputs.base_wasm && steps.base.outputs.commit == steps.head.outputs.commit) }}
+          ENGINE_COMPARISON: ${{ inputs.daily_wasm || (inputs.wasm && !inputs.base_wasm) || inputs.resident || inputs.closed || inputs.market_replay }}
         run: |
+          if [ "$DAILY_VALID" != true ]; then echo "daily_wasm requires base_wasm and the same commit"; exit 1; fi
           if [ "$BASE_WASM_VALID" != true ]; then echo "base_wasm requires wasm and 50 years"; exit 1; fi
           # もう一方の浅いチェックアウトも参照し、履歴を取得せずに両端を比べる。
           export GIT_ALTERNATE_OBJECT_DIRECTORIES="$PWD/head/.git/objects"
@@ -174,6 +180,7 @@ jobs:
           RESIDENT: ${{ inputs.resident }}
           WASM: ${{ inputs.wasm }}
           BASE_WASM: ${{ inputs.base_wasm }}
+          DAILY_WASM: ${{ inputs.daily_wasm }}
           YEARS: ${{ inputs.years }}
         run: |
           options=(--rounds 3)
@@ -185,7 +192,9 @@ jobs:
           if [ "$RESIDENT" = true ]; then options+=(--resident); fi
           if [ "$WASM" = true ]; then options+=(--wasm); fi
           if [ "$BASE_WASM" = true ]; then options+=(--base-wasm); fi
-          if [ "$WASM" = true ] && [ "$RESIDENT" = false ] && [ "$BASE_WASM" = false ]; then
+          if [ "$DAILY_WASM" = true ]; then
+            options+=(--daily-wasm --handoff)
+          elif [ "$WASM" = true ] && [ "$RESIDENT" = false ] && [ "$BASE_WASM" = false ]; then
             options+=(--handoff)
           fi
           {

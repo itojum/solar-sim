@@ -79,7 +79,7 @@ export function handoffMonth(t, total, daily) {
 // Use two module instances for the two sets of caches. Both run the same
 // monthly engine. Only the daily economy loop changes, without resident
 // stock or any other zig-live callbacks. Alternate order each month.
-export async function measureHandoff(bundle, bytes, saved, months = 16, warmup = 8) {
+export async function measureHandoff(bundle, bytes, saved, months = 16, warmup = 32) {
   const sides = []
   try {
     for (const daily of [false, true]) {
@@ -103,12 +103,19 @@ export async function measureHandoff(bundle, bytes, saved, months = 16, warmup =
         const before = p.runs, areas = p.processed
         globalThis.__daily = utilities ? { utilities } : undefined
         const t = globalThis.__times = counters()
+        const days = []
         const start = performance.now()
-        for (let j = 0; j < 30; j++) sim.step(w)
+        for (let j = 0; j < 30; j++) {
+          const { shift, pack, compute, blocks } = t
+          sim.step(w)
+          if (daily && t.blocks === blocks) throw Error('日次処理の欠落を検出しました')
+          const duration = t.shift - shift, run = t.compute - compute
+          days.push({ shift: duration, pack: t.pack - pack, compute: run, exchange: duration - run })
+        }
         const total = performance.now() - start
         if (p.runs !== before + 1 || p.processed - areas !== t.regions || !t.regions)
           throw Error('月次Wasmの実行回数または書き戻し地域数が一致しません')
-        if (i >= warmup) rows.push(handoffMonth(t, total, daily))
+        if (i >= warmup) rows.push({ ...handoffMonth(t, total, daily), days })
       }
       saved = JSON.stringify(sides[0].w)
       if (i >= warmup) {
@@ -129,6 +136,7 @@ export function handoffReport(seed, { ts, wasm, warmup, same, rng }) {
     const mid = data.length >> 1
     return ((data[mid] + data[data.length - 1 - mid]) / 2).toFixed(3)
   }
+  const dayTS = ts.flatMap(r => r.days ?? []), dayWasm = wasm.flatMap(r => r.days ?? [])
   const row = (title, key) => '| ' + title + ' | ' + median(ts, key) + ' | ' + median(wasm, key) + ' |'
   return [
     '### 日次とWasm入出力の比較　シード ' + seed,
@@ -150,7 +158,36 @@ export function handoffReport(seed, { ts, wasm, warmup, same, rng }) {
       ['月次生産の入出力合計', 'exchange'], ['習熟・決済', 'settle']]
       .map(([title, key]) => '| ' + title + ' | ' + median(ts, key) + ' | — |'),
     '',
+    ...(dayTS.length ? [
+      `日ごとの拠点処理の中央値（${dayTS.length}日・ms/日）は、TS ${median(dayTS, 'shift')}、Wasm入出力 ${median(dayWasm, 'exchange')}、Wasm計算込み ${median(dayWasm, 'shift')}。月合計には突発的に重い日もすべて含めた。`,
+      '',
+    ] : []),
     '日次の比較は拠点処理だけを切り替えた。両側とも月次生産は月1回のWasm。入出力にはデータ加工や状態更新を含む。各合計の中央値を個別に算出した。',
     `毎期、日次TS側の同一セーブから再開。30日後に世界JSONが一致したのは${same}/${ts.length}期、乱数状態は${rng}/${ts.length}期。`,
   ].join('\n')
+}
+// Only the dedicated 50-year A/B build has this switch. Both sides use
+// the same plugin. The ordinary worker and both timed paths have no timers.
+export function dailySwitch() {
+  let seen = false
+  return {
+    name: 'bench-daily-utilities',
+    enforce: 'pre',
+    transform(source, id) {
+      if (!id.endsWith('/src/sim/index.ts')) return
+      const anchor = 'const utilities = dailyBatch(wasm?.world)'
+      if (source.split(anchor).length !== 2) throw Error('日次拠点の切替位置を確認してください')
+      seen = true
+      return source.replace(anchor, 'const utilities = benchUtilities') + `
+let benchUtilities: ReturnType<typeof dailyBatch>
+export function useDailyUtilities(utilities?: NonNullable<NonNullable<typeof wasm>['world']>['utilities']) {
+  benchUtilities = utilities ? dailyBatch({ utilities }) : undefined
+  return benchUtilities
+}
+`
+    },
+    buildEnd(error) {
+      if (!error && !seen) throw Error('日次拠点の切替位置がありません')
+    },
+  }
 }

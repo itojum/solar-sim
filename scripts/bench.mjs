@@ -47,7 +47,7 @@ async function measure(bundle) {
   let engine = bytes ? sim.createEngine(bytes, undefined, mode ? 'live' : 'markets') : undefined
   if (file) sim.setEngine(engine)
   let finalWorld
-  process.on('message', async ({ seed, days, statistics, diagnose, handoff }) => {
+  process.on('message', async ({ seed, days, statistics, diagnose, handoff, daily }) => {
     if (diagnose === 'handoff') {
       const { measureHandoff, handoffProbe } = await import('./bench-handoff.mjs')
       const probe = await bundleStep(handoff.root, handoff.out, true, handoffProbe())
@@ -68,7 +68,11 @@ async function measure(bundle) {
       process.send(breakdown)
       return
     }
+    // Both sides create and calibrate the world with the ordinary monthly
+    // engine. The experiment controls the daily settlement loop only.
+    sim.useDailyUtilities?.()
     const world = createWorld(seed)
+    const shifts = daily && sim.useDailyUtilities(sim.createEngine(bytes, undefined, 'live').world.utilities)
     // Calibration hands some rehearsal arrays to the starting world.
     // Start sharing only after this handoff has finished.
     if (mode) {
@@ -159,12 +163,15 @@ async function measure(bundle) {
     advance(days)
     const production = engine && {
       calls: engine.production.runs - before,
+      dailyBlocks: shifts ? shifts.blocks : undefined,
       areas: engine.production.processed - priorAreas,
       bytes: engine.memory.buffer.byteLength,
       live: baseline && Array.from(engine.world.counts, (n, i) => n - baseline[i]),
     }
     if (production && production.calls !== Math.floor(days / 30))
       throw new Error('Wasmの呼び出し回数と月次決算数が一致しません')
+    if (daily && !(production?.dailyBlocks >= days))
+      throw Error('日次拠点のWasm呼び出しが不足しています')
     if (production?.live && production.live[3] !== days)
       throw Error('Wasmの日次進行と計測日数が一致しません')
     if (statistics || handoff) finalWorld = world
@@ -204,6 +211,7 @@ async function main() {
       wasm: { type: 'boolean', default: false },
       'base-wasm': { type: 'boolean', default: false },
       handoff: { type: 'boolean', default: false },
+      'daily-wasm': { type: 'boolean', default: false },
       together: { type: 'boolean', default: false },
     },
   })
@@ -229,6 +237,9 @@ async function main() {
     throw new Error('--wasm は50年・200年比較用です')
   if (values['base-wasm'] && !(values.wasm && years === 50))
     throw new Error('--base-wasm は50年で --wasm と併用してください')
+  const daily = values['daily-wasm']
+  if (daily && (!values['base-wasm'] || values.resident || rounds !== 1 || !values.together))
+    throw Error('--daily-wasm は両側とも月次Zigの50年同時比較専用です')
   if (values.handoff && (!values.wasm || values.resident || seeds.length !== 1 || rounds !== 1))
     throw Error('--handoff は通常の --wasm の1シード1回の比較専用です')
   const wasm = values.wasm && resolve(values.head, 'src/wasm/economy.wasm')
@@ -236,7 +247,7 @@ async function main() {
   const label = async file => file
     ? (values.resident ? 'Zig/Wasm resident sha256=' : 'Zig/Wasm 月次生産・地域内決済 sha256=') + createHash('sha256').update(await readFile(file)).digest('hex')
     : 'TypeScript'
-  const implementation = await label(wasm)
+  const implementation = (daily ? 'Zig/Wasm 日次拠点 + ' : '') + await label(wasm)
   const baseline = values.resident ? implementation : await label(baseFile)
   console.log(values.resident ? '同じWasmで通常転記 → 常駐 ' + implementation : '比較元 ' + baseline + ' → 変更後 ' + implementation)
   const warmup = Math.min(days, 1096)
@@ -244,9 +255,10 @@ async function main() {
   const out = await mkdtemp(join(root, 'node_modules/.bench-'))
   const children = new Set()
   try {
+    const experiment = daily && (await import('./bench-handoff.mjs')).dailySwitch
     const bundles = [
-      await bundleStep(resolve(values.base), join(out, 'base'), !!baseFile || values.resident, values.resident && residentProbe()),
-      await bundleStep(resolve(values.head), join(out, 'head'), values.wasm, values.resident && residentProbe()),
+      await bundleStep(resolve(values.base), join(out, 'base'), !!baseFile || values.resident, experiment ? experiment() : values.resident && residentProbe()),
+      await bundleStep(resolve(values.head), join(out, 'head'), values.wasm, experiment ? experiment() : values.resident && residentProbe()),
     ]
     const rows = seeds.map((seed) => ({ seed, pairs: [] }))
     const profiles = []
@@ -272,7 +284,8 @@ async function main() {
         pair[side].send({
           seed,
           days: length,
-          handoff: values.handoff && side === 1,
+          daily: daily && side === 1,
+          handoff: values.handoff && side === (daily ? 0 : 1),
           statistics: years === 200 && length === days && i === 0,
         })
         return result
@@ -297,10 +310,11 @@ async function main() {
         )
       }
       if (values.handoff) {
-        // Run on a copy of the timed head world. Do not enable daily Wasm,
-        // timers or diagnostic exports in either of the two timed bundles.
-        const response = reply(pair[1])
-        pair[1].send({ diagnose: 'handoff', handoff: { root: resolve(values.head), out: join(out, 'handoff') } })
+        // Begin with the monthly-Zig world with TS days, even in the
+        // daily experiment. Run after the final timed pair in a fresh bundle.
+        const child = pair[daily ? 0 : 1]
+        const response = reply(child)
+        child.send({ diagnose: 'handoff', handoff: { root: resolve(values.head), out: join(out, 'handoff') } })
         rows[0].handoff = await response
       }
       if ((years === 10 && i === rounds - 1) ||
@@ -347,6 +361,7 @@ async function main() {
           console.log(
             `Wasm月次生産 シード ${seed} 呼び出し ${production.calls} 回、延べ ${production.areas} 地域、線形メモリ ${production.bytes} bytes`,
           )
+        if (daily) console.log(`変更後のWasm日次拠点 シード ${seed} 呼び出し ${production.dailyBlocks} 回`)
         if (years === 50) continue
         console.log(
           '\n' +

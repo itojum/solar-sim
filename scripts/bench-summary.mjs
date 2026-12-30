@@ -43,12 +43,16 @@ export function summary(results, years = 200) {
       : `集計未完了（${ratios.length}/${results.length}件）`
   return [
     `### ${years}年の計算時間　${change}`,
+    ...(results.some(r => r.stats?.production?.dailyBlocks)
+      ? ['', '日次拠点のTS → Wasm。両側とも月次生産は同じZig版。実装開始時のmain比には使わない。']
+      : []),
     '',
     '| シード | 比較元（秒） | 変更後（秒） | 差 | 歴史 |',
     '|---|---:|---:|---:|---|',
     ...rows,
     '',
     '見出しは各シードのCPU時間比の幾何平均。プラスは変更後が遅い。',
+    ...handoffSummary(results),
   ].join('\n')
 }
 
@@ -62,10 +66,45 @@ export function combinedReport(results, years = 200) {
 
 function median(values) {
   if (!values.length || values.some((v) => !Number.isFinite(v) || v < 0))
-    throw Error('市場再生の測定値が不正です')
+    throw Error('測定値が不正です')
   const sorted = values.toSorted((a, b) => a - b)
   const m = Math.floor(sorted.length / 2)
   return sorted.length % 2 ? sorted[m] : (sorted[m - 1] + sorted[m]) / 2
+}
+
+function handoffSummary(results) {
+  if (!results.some(r => r.stats?.handoff)) return []
+  const comparisons = [], rows = []
+  for (const { seed, stats } of results) {
+    if (!stats?.handoff) continue
+    const { ts, wasm } = stats.handoff
+    if (!ts.length || ts.length !== wasm.length)
+      throw Error('日次比較の期数が一致しません ' + seed)
+    const value = (side, field) => median(side.map(row => row[field]))
+    const values = [value(ts, 'day'), value(ts, 'exchange'), value(ts, 'shift'),
+      value(wasm, 'exchange'), value(wasm, 'shift')]
+    if (values.some(x => !(x > 0))) throw Error('日次比較の時間が不正です ' + seed)
+    const above = wasm.filter((x, i) => x.exchange > ts[i].shift).length
+    rows.push('| ' + seed + ' | ' + values.map(v => v.toFixed(3)).join(' | ') +
+      ' | ' + above + '/' + ts.length + ' |')
+    comparisons.push(values)
+  }
+  const complete = comparisons.length === results.length
+  const relative = (i, j) => geometricMean(comparisons.map(row => row[i] / row[j])).toFixed(2)
+  return [
+    '',
+    '### 日次とWasmの受け渡し（ms/30日）',
+    '',
+    '| シード | 日次TS全体 | 月次生産の入出力 | 拠点TS | 拠点Wasmの入出力 | 拠点Wasm計算込み | 入出力だけで拠点TSを超えた期数 |',
+    '|---|---:|---:|---:|---:|---:|---:|',
+    ...rows,
+    '',
+    complete
+      ? '拠点TSに対する日次Wasmの時間比は入出力だけで' + relative(3, 2) +
+        '倍、計算込みで' + relative(4, 2) + '倍。'
+      : '日次比較の集計未完了。',
+    '各セルは本計測後に同じセーブから進めた経過時間の中央値。倍率は各シードの中央値の比の幾何平均。日次全体から決算と当番国の計画を除外し、拠点部分だけを切り替えた。入出力は準備や結果反映を含む。',
+  ]
 }
 
 export function marketSummary(results) {
