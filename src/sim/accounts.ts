@@ -7,6 +7,8 @@ import { settleServices } from './serviceReview'
 import { reserveMarkets } from './clientServicesWasm'
 import { closeResidents } from './residentsWasm'
 import type { GroundTransfer } from './groundTransfers'
+import type { OrderBook, PortOrders } from './orderBook'
+import type { Port } from './portQuotes'
 import { settlePorts } from './merchantWasm'
 import { distributionReserve } from './regionalWasm'
 import { basicPrices, postMargins } from './closingWasm'
@@ -337,12 +339,49 @@ export function initializeAccounts(w: World) {
 }
 // Only synchronous monthly sales can use the scratch journal. Previously
 // published deals and invoices waiting for closing must remain independent.
-type Journal = { world: World; rows: Deal[]; used: number }
-const journals = new WeakMap<World, Journal>()
-let posting: Journal | undefined
+// Physical cargo belongs to the site; national totals belong to the owner
+// at dispatch. Only immediate sales in this clearing use both shortcuts.
+type PostingPort = {
+  row: PortOrders
+  owner: Faction
+  office?: ReturnType<typeof merchantFlow>
+  imports?: Totals
+  exports?: Totals
+  body?: Accounts
+  deflator?: number
+}
+export type SalesJournal = {
+  world: World
+  rows: Deal[]
+  used: number
+  first: number
+  ports: PostingPort[]
+  pairs: number[]
+}
+const journals = new WeakMap<World, SalesJournal>()
+let posting: SalesJournal | undefined
+
+// Number the actual ports once, in market order. Neither opening a port nor
+// asking for a quote creates a merchant office or a trade history entry.
+export function openSalesPorts(w: World, ports: Port[], orders: OrderBook) {
+  if (posting?.world !== w || engine?.world) return
+  const rows = posting.ports
+  for (const b of ports) {
+    const row = orders.at(b)
+    row.posting = rows.length
+    rows.push({
+      row, owner: w.factions[b.ownerId], office: b.office?.current,
+      imports: undefined, exports: undefined, body: undefined, deflator: undefined,
+    })
+  }
+}
+
 export function postMonthlySales(w: World, clear: () => void) {
   const previous = posting
-  const journal = journals.get(w) ?? { world: w, rows: [], used: 0 }
+  const journal = journals.get(w) ?? {
+    world: w, rows: [], used: 0, first: 0, ports: [], pairs: [],
+  }
+  journal.first = w.unposted?.length ?? 0
   journals.delete(w)
   posting = journal
   if (w.unposted) w.unposted = w.unposted.slice()
@@ -365,12 +404,13 @@ export function postMonthlySales(w: World, clear: () => void) {
       journals.set(w, journal)
     }
   } finally {
+    for (const site of journal.ports) site.row.posting = -1
+    journal.ports.length = 0
     posting = previous
   }
 }
 
-function receipt(w: World): Deal {
-  const batch = posting?.world === w ? posting : undefined
+function receipt(batch?: SalesJournal): Deal {
   if (batch && batch.used < batch.rows.length) return batch.rows[batch.used++]
   const row = {
     origins: undefined,
@@ -470,6 +510,8 @@ export function bookSale(
 }
 
 type Delivery = {
+  sourceSlot?: number
+  targetSlot?: number
   quantity: number
   unitPrice: number
   cost: number
@@ -486,7 +528,7 @@ type Delivery = {
   manifest?: import('./ownerStock').Manifest
 }
 
-// The surface auction supplies the same five numeric fields for every
+// The surface auction reuses a single working row for every
 // immediate delivery. Read them synchronously; the receipt, journal and
 // visible feed must never retain the auction's working row.
 export function recordDelivery(
@@ -514,7 +556,23 @@ export function recordDelivery(
     }
   }
   const value = surface?.value ?? quantity * unitPrice
-  const d = receipt(w)
+  const batch = posting?.world === w ? posting : undefined
+  let source: PostingPort | undefined, target: PostingPort | undefined
+  if (batch) {
+    const index = batch.used * 2
+    const a = line.sourceSlot ?? -1, b = line.targetSlot ?? -1
+    if (a >= 0 && b >= 0) {
+      const origin = batch.ports[a], destination = batch.ports[b]
+      if (origin?.row.port === from && destination?.row.port === to &&
+          origin.owner.id === seller && destination.owner.id === to.ownerId) {
+        source = origin
+        target = destination
+      }
+    }
+    batch.pairs[index] = source ? a : -1
+    batch.pairs[index + 1] = target ? b : -1
+  }
+  const d = receipt(batch)
   d.origins = origins
   d.resale = resale
   d.haulage = haulage
@@ -539,13 +597,16 @@ export function recordDelivery(
     if (resale) receiveResale(w, to, item, quantity, invoice)
     if (surface) surface.settle(from, to)
     else to.merchants = (to.merchants ?? 0) - invoice
-    merchantFlow(to).imports += invoice
+    const buyerOffice = target
+      ? (target.office ??= merchantFlow(to))
+      : merchantFlow(to)
+    buyerOffice.imports += invoice
     // Producers receive their local sale price via sellOutput. Only the
     // difference belongs to the exporting desk, including on a discount.
     const proceeds = surface?.margin ?? (purchased
       ? value
       : postExport(from, item, unitPrice, quantity))
-    const out = merchantFlow(from)
+    const out = source ? (source.office ??= merchantFlow(from)) : merchantFlow(from)
     // Only the successful inter-body leg can fund a freight management
     // commission. The carrier's shared leg has its own existing settlement.
     if (from.bodyId !== to.bodyId && from.ownerId === seller && !resale) {
@@ -578,14 +639,16 @@ export function recordDelivery(
     const carrier = w.factions[haulage.owner]
     carrier.tradeProfit = (carrier.tradeProfit ?? 0) + haulage.amount
   }
-  const f = w.factions[seller]
+  const f = source?.owner ?? w.factions[seller]
   f.tradeProfit = (f.tradeProfit ?? 0) + d.profit
   if (seller !== to.ownerId && quantity > 0) {
     // Retain totals after individual receipts leave the bounded global feed.
     // Use ownership at the time of the sale even after a base changes hands.
     if (w.tradeRecord) {
-      accumulate(importTotals, w.tradeRecord.imports, to.ownerId, to, value, w.day)
-      accumulate(exportTotals, w.tradeRecord.exports, seller, from, value, w.day)
+      const incoming = accumulate(importTotals, w.tradeRecord.imports, to.ownerId, to, value, w.day, target?.imports)
+      const outgoing = accumulate(exportTotals, w.tradeRecord.exports, seller, from, value, w.day, source?.exports)
+      if (target) target.imports = incoming
+      if (source) source.exports = outgoing
     }
     if (clearing !== w) {
       const recent = (w.deals ??= [])
@@ -615,8 +678,8 @@ function accumulate(
   b: Base,
   value: number,
   day: number,
+  row = index.get(b),
 ) {
-  let row = index.get(b)
   if (!row || row.book !== book || row.nation !== nation ||
       row.body !== b.bodyId || row.site !== b.id) {
     row = {
@@ -630,6 +693,7 @@ function accumulate(
   addTotal(row.countryTotal, value, day)
   addTotal(row.bodyTotal, value, day)
   addTotal(row.siteTotal, value, day)
+  return row
 }
 
 function addTotal(row: TradeTotal, value: number, day: number) {
@@ -1144,7 +1208,8 @@ export function closeAccounts(w: World, bilateral?: BilateralEntry) {
   finishReconciliation(w, prices, indices)
   const origins = live ? undefined : originJournal()
   if (live) postMargins(live, w, prices.trade, indices)
-  else bookMargins(w, prices, indices, postReceipt, origins!.post, bilateral)
+  else bookMargins(w, prices, indices, postReceipt, origins!.post, bilateral,
+    posting?.world === w ? posting : undefined)
   linkYear(w)
   if (!live) postCpi(w, indices)
   collectTradePeriod(w)

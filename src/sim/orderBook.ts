@@ -136,6 +136,8 @@ const held = 0,
   columns = 7
 export class PortOrders {
   readonly port: Port
+  // Index in the synchronous sales journal. It is never a saved port ID.
+  posting = -1
   readonly funding: ImportCheck = { line: {} }
   // Points to the current journal's own receipt totals, not inbound cargo.
   arrivals?: Float64Array
@@ -152,6 +154,7 @@ export class PortOrders {
     this.generation = generation
     this.valid.fill(0)
     this.arrivals = undefined
+    this.posting = -1
     // A new clearing can follow collections or a same-day book replacement.
     this.funding.line!.book = this.funding.line!.loan = undefined
     this.funding.borrower = this.funding.bank = this.funding.loan = undefined

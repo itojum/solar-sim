@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest'
 import {
   businessDebt,
+  cargoContext,
   collectPurchase,
   drawForExport,
   financePurchase,
@@ -31,6 +32,36 @@ it('indexes the first merchant line and all local loans independently across app
     first.balance = 2
     expect(businessDebt(bank, 'port')?.get('商社')).toBe(12)
     expect(merchantLoan(bank, 'port')?.balance).toBe(2)
+  })
+})
+
+it('shares appended loans across lookups and refreshes all of them next quarter', () => {
+  const w = coldWorld(23)
+  const b = w.bases.b0
+  const { cargoLoan } = cargoContext(w)
+  const bank = openBank()
+  const line = {
+    base: b.id, name: '精錬', principal: 10, balance: 0,
+    rate: 0.05, missed: 0, age: 0, stake: 0, cargo: true,
+  }
+  for (let i = 0; i < 25; i++) bank.book.push({ ...line, pit: true })
+  const merchant = { ...line, name: '商社', merchant: 0, cargo: false }
+  w.day += 89
+  withBankCalendar(w, 1, 1, () => {
+    expect(merchantLoan(bank, b.id)).toBeUndefined()
+    expect(cargoLoan(bank, b, line.name)).toBeUndefined()
+    bank.book.push(line, merchant, { ...line, balance: 6 })
+    expect(businessDebt(bank, b.id)?.get(line.name)).toBe(6)
+    expect(cargoLoan(bank, b, line.name)).toBe(line)
+    expect(merchantLoan(bank, b.id)).toBe(merchant)
+    line.balance = 4
+    expect(cargoLoan(bank, b, line.name)?.balance).toBe(4)
+  })
+  bank.book.splice(25, 2)
+  w.day++
+  withBankCalendar(w, 2, 1, () => {
+    expect(merchantLoan(bank, b.id)).toBeUndefined()
+    expect(cargoLoan(bank, b, line.name)?.balance).toBe(6)
   })
 })
 

@@ -1657,6 +1657,8 @@ export function groundMarket(
   // One row per clearing. Keep the amounts numeric across the hot
   // dispatch/posting boundary; only delayed parcels retain a copy.
   const delivery = {
+    sourceSlot: -1,
+    targetSlot: -1,
     quantity: NaN,
     unitPrice: NaN,
     cost: NaN,
@@ -1723,6 +1725,8 @@ export function groundMarket(
       else move(to, i, amount)
       if (buyer.offer) buyer.offer.checked = undefined
       const direct = !transfer && owners ? landOwners(from, i, owners, 1) : 0
+      delivery.sourceSlot = supply.depot.row.posting
+      delivery.targetSlot = buyer.row.posting
       delivery.quantity = amount
       delivery.unitPrice = price
       delivery.cost = cost

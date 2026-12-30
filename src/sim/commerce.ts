@@ -117,7 +117,7 @@ import {
 } from './haul'
 import { hulls, loadRatio, maxQuantity, productSize } from './freighter'
 import { tariff } from './tariff'
-import { bookSale, withDealFeed } from './accounts'
+import { bookSale, openSalesPorts, withDealFeed } from './accounts'
 import { empty, resources, YEAR, START_DAY } from './core'
 import { launch } from './logistics'
 import { products, retention } from './products'
@@ -424,6 +424,7 @@ function clearMarket(
     ports.push(b)
     if (canExport(w, b)) sellers.push(b)
   }
+  openSalesPorts(w, ports, orders)
   orders.prepare(ports)
   if (wasm?.world) reviewDocks(w.day, ports, orders, incoming)
   const attempted = new Set<string>()

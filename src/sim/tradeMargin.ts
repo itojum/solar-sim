@@ -1,4 +1,4 @@
-import type { Accounts, Deal } from './accounts'
+import type { Accounts, Deal, SalesJournal } from './accounts'
 import { baseIndex } from './baseIndex'
 import type { realPrices } from './chain'
 import { chainOf, tradeIndex } from './chain'
@@ -45,16 +45,17 @@ export function bookMargins(
   ) => void,
   trace?: (d: Deal, from: Base, to: Base) => void,
   bilateral?: BilateralEntry,
+  journal?: SalesJournal,
 ) {
   const chain = chainOf(w)
   // Prices and quality are fixed while this journal is posted. Never
   // carry the index across closings, including a repeat on the same day.
   const post = (
-    b: Base, f: Accounts, body: Accounts, output: number, inputs: number,
+    b: Base, f: Accounts, body: Accounts, output: number, inputs: number, known?: number,
   ) => {
     const net = output - inputs
     if (!output && !inputs) return
-    let index = deflators.get(b)
+    let index = known ?? deflators.get(b)
     if (index === undefined) {
       index = consumerIndex(b) || 100
       deflators.set(b, index)
@@ -78,23 +79,40 @@ export function bookMargins(
   const { byId } = baseIndex(w)
   const receipts = w.unposted ?? []
   const m = margins()
+  // Accounts and prices are ready only after domestic entries have closed.
+  // Opening receipts (e.g. ships) still carry their original contract IDs.
+  if (journal) for (const site of journal.ports) {
+    const b = site.row.port
+    site.body = w.bodyAccounts![b.bodyId]
+    site.deflator = deflators.get(b)
+  }
   for (let i = 0; i < receipts.length; i++) {
     const d = receipts[i]
-    const from = byId.get(d.from)!, to = byId.get(d.to)!
+    let source, target
+    if (journal && i >= journal.first && journal.rows[i - journal.first] === d) {
+      const index = 2 * (i - journal.first)
+      const a = journal.pairs[index]
+      if (a >= 0) {
+        source = journal.ports[a]
+        target = journal.ports[journal.pairs[index + 1]]
+      }
+    }
+    const from = source?.row.port ?? byId.get(d.from)!
+    const to = target?.row.port ?? byId.get(d.to)!
     // A port can have changed hands on a long voyage. Use the contract
     // owner for the national entries and the port for the physical lot.
-    const exporter = w.factions[d.seller]
+    const exporter = source?.owner ?? w.factions[d.seller]
     const foreign = d.seller !== d.buyer
-    const importer = foreign ? w.factions[d.buyer] : exporter
+    const importer = target?.owner ?? (foreign ? w.factions[d.buyer] : exporter)
     if (foreign && d.value > 0) bilateral?.(w, exporter, importer, d.value)
     const seller = exporter.accounts!, buyer = importer.accounts!
-    const origin = w.bodyAccounts![from.bodyId]
-    const destination = from.bodyId === to.bodyId ? origin : w.bodyAccounts![to.bodyId]
+    const origin = source?.body ?? w.bodyAccounts![from.bodyId]
+    const destination = target?.body ?? (from.bodyId === to.bodyId ? origin : w.bodyAccounts![to.bodyId])
     const carrier = d.haulage && w.factions[d.haulage.owner].accounts!
     postReceipt?.(d, from, to, seller, buyer, origin, destination, carrier)
     tradeMargins(d, m)
-    post(from, seller, origin, m.seller, m.inputs)
-    post(to, buyer, destination, m.importer, 0)
+    post(from, seller, origin, m.seller, m.inputs, source?.deflator)
+    post(to, buyer, destination, m.importer, 0, target?.deflator)
     if (carrier) post(to, carrier, destination, m.carrier, 0)
     trace?.(d, from, to)
   }

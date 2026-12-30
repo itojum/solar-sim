@@ -2,12 +2,16 @@ import { it, expect } from 'vitest'
 import { createWorld, step } from './index'
 import { relationKey, YEAR } from './core'
 import { tariff } from './tariff'
+import { OrderBook } from './orderBook'
+import type { Port } from './portQuotes'
 import {
   bookSale,
   closeAccounts,
   gdpSnapshot,
   initializeAccounts,
+  openSalesPorts,
   postMonthlySales,
+  recordDelivery,
 } from './accounts'
 import { closeBudget, fiscalSnapshot } from './budget'
 
@@ -240,4 +244,39 @@ it('reuses only private receipts when foreign and domestic payments alternate', 
   expect(w.deals).toHaveLength(80)
   expect(w.deals![0].value).toBe(50)
   expect(w.deals![79].value).toBe(129)
+})
+
+it('posts indexed sales in receipt order alongside earlier and third-party contracts', () => {
+  const w = createWorld(2026)
+  const plain = structuredClone(w)
+  function run(world: typeof w, indexed: boolean) {
+    const a = world.bases.b0 as Port, b = world.bases.b1 as Port
+    const other = world.bases.b2.ownerId
+    const book = OrderBook.begin(world)
+    const seller = book.at(a), buyer = book.at(b)
+    world.relations[relationKey(other, b.ownerId)] = 80
+    bookSale(world, a, b, 15, 1, 75, 10, other)
+    postMonthlySales(world, () => {
+      if (indexed) openSalesPorts(world, [b, a], book)
+      expect(seller.posting).toBe(indexed ? 1 : -1)
+      for (let j = 0; j < 3; j++) {
+        recordDelivery(world, a, b, 15, {
+          sourceSlot: seller.posting, targetSlot: buyer.posting,
+          quantity: 1 + j, unitPrice: 60 + j, cost: 55, shipping: 2,
+          seller: j === 1 ? other : a.ownerId,
+        }, false, 0, 0.05)
+        expect(world.unposted!.at(-1)).not.toHaveProperty('sourceSlot')
+      }
+      bookSale(world, b, a, 15, 1, 90, 5)
+      closeAccounts(world)
+    })
+    expect(seller.posting).toBe(-1)
+    return {
+      totals: world.tradeRecord, feed: world.deals, bodies: world.bodyAccounts,
+      sites: [a.accounts, b.accounts], cash: [a.merchants, b.merchants],
+      offices: [a.office, b.office],
+      nations: Object.values(world.factions).map(f => [f.accounts, f.tradeProfit]),
+    }
+  }
+  expect(run(w, true)).toEqual(run(plain, false))
 })
