@@ -289,13 +289,21 @@ async function main() {
             ...(await Promise.all([run(0, row.seed), run(1, row.seed)])),
           )
         else if (values.soa) {
-          for(let k=0;k<3;k++){
-            const side=(i+j+k)%3
-            result[side]=await run(side,row.seed)
+          for (let k = 0; k < 3; k++) {
+            const side = (i + j + k) % 3
+            result[side] = await run(side, row.seed)
           }
-          for (const trial of result.slice(1)) {
-            if (trial.hash !== result[0].hash || hash(trial.economy) !== hash(result[0].economy))
-              throw Error('SoA比較の経済指標または世界が不一致 seed=' + row.seed)
+          for (const [side, trial] of result.entries()) {
+            if (!side) continue
+            const ref = result[0]
+            const mode = side === 1 ? 'SoA同期' : 'SoA非同期'
+            const context = mode + ' seed=' + row.seed + ' 未着等=' + trial.missed
+            if (hash(trial.economy) !== hash(ref.economy)) {
+              const first = ref.economy.findIndex((r, j) =>
+                !trial.economy[j] || hash(r) !== hash(trial.economy[j]))
+              throw Error(context + ' 経済指標が不一致 期=' + (first + 1))
+            }
+            if (trial.hash !== ref.hash) throw Error(context + ' 終了時の世界が不一致')
           }
         } else
           for (const side of (i + j) % 2 ? [1, 0] : [0, 1])

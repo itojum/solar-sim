@@ -174,3 +174,27 @@ it('keeps the authoritative rows writable during a request and invalidates only 
     expect(book.ledger.migrated).toBe(2)
   })
 })
+
+it('commits new rows once when a late reply spans the next opening and membership is rebuilt', () => {
+  const { monthly, queue, reply } = fixture()
+  const old = { profit: 8, losses: 0 } as Business
+  const shop = { profit: 7, cost: 3, losses: 1, revenue: 10 } as Business
+  const record = (shop: Business) =>
+    monthly.advance(29, () => {
+      regionalBooks!.record([{ shop }] as Branch[])
+    })
+  record(old)
+  monthly.advance(0, () => {})
+  record(shop)
+  monthly.advance(0, () => {})
+  expect(queue).toHaveLength(1)
+  reply()
+  record(shop)
+  monthly.advance(0, () => {})
+  expect(queue[0].page.branches).toBe(1)
+  reply()
+  expect(branchFacts.profit(shop)).toBe(7)
+  expect(branchFacts.cost(shop)).toBe(3)
+  expect(branchFacts.losses(shop)).toBe(1)
+  expect(branchFacts.revenue(shop)).toBe(10)
+})

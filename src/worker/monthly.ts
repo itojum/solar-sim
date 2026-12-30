@@ -36,12 +36,14 @@ export class Monthly {
   }
 
   advance(slot: number, step: () => void) {
-    if (
-      !this.stopped &&
-      slot === 0 &&
-      !this.pending &&
-      this.books.current.packet.count
-    ) {
+    if (!this.stopped && slot === 0 && this.books.current.packet.count) {
+      // A discarded request can still occupy the port at the next opening.
+      // Commit the new rows exactly once even if we cannot dispatch. Otherwise
+      // a rebuilt list could reserve the same unbound shop a second time.
+      if (this.pending) {
+        this.books.skipOpening()
+        return step()
+      }
       const page = this.books.begin()
       if (!this.worker) {
         closeRegions(page)

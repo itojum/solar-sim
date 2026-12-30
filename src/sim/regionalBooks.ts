@@ -163,6 +163,12 @@ export class RegionalBooks {
   reused = 0
   branchesReused = 0
   checks = 0
+  skipOpening() {
+    if (this.busy) throw Error('regional books in flight')
+    this.ledger.begin()
+    this.current.reset()
+    this.prior.reset()
+  }
   begin() {
     if (this.busy) throw Error('regional books in flight')
     this.busy = true
