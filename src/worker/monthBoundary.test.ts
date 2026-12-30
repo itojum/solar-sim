@@ -30,7 +30,10 @@ it('can restore immediately before and after closing with a paused intervention'
   vi.stubGlobal('postMessage', (m: Response) => {
     if (m.type === 'frame' && m.speed === 0) stopped = m.world.day
   })
-  const send = (data: Request) => globalThis.onmessage!(new MessageEvent('message', { data }))
+  const send = (data: Request) =>
+    (globalThis.onmessage as (event: MessageEvent<Request>) => void)(
+      new MessageEvent('message', { data }),
+    )
   async function until(day: number) {
     state.target = START_DAY + day
     send({ type: 'speed', speed: 5 })

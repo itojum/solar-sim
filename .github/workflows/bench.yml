@@ -2,8 +2,7 @@ name: Bench
 
 # 比較元と指定したブランチの計算時間を、同じマシンで比べる。手動で実行する。
 # 読み方は docs/verification.md を参照。
-run-name: Bench TS 50y #452
-# Bench ${{ inputs.base }} → ${{ inputs.branch }}（${{ inputs.years }}年、シード ${{ inputs.seeds }}）
+run-name: Bench monthly work
 
 on:
   push:
@@ -49,26 +48,21 @@ permissions:
   contents: read
 
 jobs:
-  preliminary:
+  monthly-work:
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
         with:
-          persist-credentials: false
-      - uses: actions/checkout@v7
-        with:
-          ref: bc47d1c9fb80b112177afc9cb8f1fa8aa26c00b2
-          path: bench/base
           persist-credentials: false
       - uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
-      - run: node scripts/bench.mjs --base bench/base --head . --seeds 2026,0,1,3 --years 50 --rounds 1 | tee -a "$GITHUB_STEP_SUMMARY"
-        shell: bash
+      - run: node --single-threaded scripts/monthly-work.mjs
+      - run: npm test -- src/worker/monthBoundary.test.ts src/sim/demandHistory.test.ts src/sim/settlementOrder.test.ts src/worker/engine.test.ts
   # シードごとのジョブを作る前に、比較する2版の計算コードと設定を確認する。
   changes:
     if: github.event_name == 'workflow_dispatch'
@@ -194,6 +188,10 @@ jobs:
             node scripts/bench.mjs --base bench/base --head bench/head \
               --seeds "$SEEDS" --years "$YEARS" "${options[@]}"
           } | tee "$report"
+      - name: 月次処理の内訳を独立に記録する
+        if: inputs.years == '50' && !inputs.closed && !inputs.market_replay
+        working-directory: bench/head
+        run: node --single-threaded scripts/monthly-work.mjs
       - uses: actions/upload-artifact@v4
         if: inputs.years == '200'
         with:
