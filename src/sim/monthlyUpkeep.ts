@@ -123,7 +123,7 @@ export function prepareUpkeep(
   return data
 }
 
-export function applyUpkeep(data: Float64Array, sites: Base[], d?: District): (() => void) | undefined {
+export function applyUpkeep(data: Float64Array, sites: Base[], d?: District): ((warehouses?: Float64Array) => void) | undefined {
   const rows = header + 4 * sites.length
   const homes = rows + siteWidth * sites.length
   for (let j = 0; j < sites.length; j++) {

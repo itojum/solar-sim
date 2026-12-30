@@ -8,7 +8,7 @@ import { coldWorld } from './index'
 import { prepareInfrastructure } from './infrastructure'
 import { material } from './materialId'
 import * as upkeep from './monthlyUpkeep'
-import { reserveMaterials } from './regionalMaterials'
+import { reserveMaterials, settleMaterials } from './regionalMaterials'
 
 it('設備納入後の保守費、建設前の荷役需要と修繕後の残高を拠点別に照合する', ({
   onTestFinished,
@@ -53,4 +53,22 @@ it('設備納入後の保守費、建設前の荷役需要と修繕後の残高�
   productionMonth(w)
   expect(compare).toHaveBeenCalledTimes(groups.length)
   expect(e.production.runs).toBe(1)
+})
+
+it('最後の工事だけが減額されても全倉庫の供出量を実残高から精算する', () => {
+  const w = coldWorld(2026)
+  const sites = productionAreas(w).find(group => group.length > 1)!.slice(0, 2)
+  const a = sites[0].plant!, b = sites[1].plant!
+  const lots = new Float64Array([8, 3, 3, 0, 1, 2, 6, 0])
+  const settle = settleMaterials(sites, lots)
+  const projected = new Float64Array([6, 5, 3, 3, 0, 3, 6, 3])
+  a.stock[material] = 3
+  b.stock[material] = 3
+  settle(projected)
+  expect([a.stock[material], a.used[material], b.stock[material], b.used[material]]).toEqual([6, 5, 0, 3])
+  a.stock[material] = 3
+  b.stock[material] = 5
+  settle(projected)
+  expect([a.stock[material], a.used[material], b.stock[material], b.used[material]]).toEqual([8, 3, 0, 3])
+  expect(Array.from(lots)).toEqual([8, 3, 3, 0, 1, 2, 6, 0])
 })

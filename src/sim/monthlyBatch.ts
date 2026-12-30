@@ -16,6 +16,7 @@ import { strata } from './households'
 import { prepareRenewal, renewalWords } from './monthlyRenewal'
 import { prepareUpkeep, upkeepWords } from './monthlyUpkeep'
 import { housingWords, prepareHousing } from './monthlyHousing'
+import { planWorks, worksWords } from './monthlyWorks'
 import { prepareCapital, capitalWords } from './monthlyCapital'
 import { constructionWords, jobCount, prepareConstruction } from './monthlyConstruction'
 import { prepareProjects, projectWords } from './projectBuild'
@@ -41,7 +42,8 @@ export function monthlyWords(areas: number, sites: number, pooled: number, activ
     let capital = 0, shops = 0, factories = 0, facilities = 0, groups = 0, jobs = 0
     for (const b of active) {
       jobs += jobCount(b)
-      capital += capitalWords(b)
+      if (b.factoryProjects?.length) capital += capitalWords(b)
+      if (b.homesite || b.slipway || b.construction) capital += worksWords(b)
       factories += b.factories?.length ?? 0
       facilities += b.facilities.length
       shops += Math.max(operatingSites(b).length, (b.factories?.length ?? 0) + b.facilities.length + 8)
@@ -50,7 +52,7 @@ export function monthlyWords(areas: number, sites: number, pooled: number, activ
     extra = capital + renewalWords(areas, sites, shops) +
       upkeepWords(areas, sites, factories, facilities) +
       housingWords(areas, sites, groups) + projectWords(areas, sites) +
-      reclaimWords(sites) + academyWords(sites, shops) + constructionWords(sites, jobs) +
+      reclaimWords(sites) + academyWords(sites, shops) + constructionWords(sites, jobs) + (jobs ? sites * 4 : 0) +
       invoiceWords(sites, factories, facilities) + reviewWords(areas, factories, shops) +
       residentWords(areas, sites) + branchWords(areas, sites, shops) + portWords(areas, sites) +
       populationWords(sites) + paymentWords(areas, shops, factories) +
@@ -123,7 +125,12 @@ export function prepareMonthlyBatch(
   sizes[21] = basics.length
   const capital = work && prepareCapital(sites, owner, monthly, renewal.cash, work.order)
   sizes[23] = capital?.data.length ?? 0
-  if (work) work.contribute = capital?.contribute
+  if (work) {
+    work.contribute = capital?.contribute
+    const orders = planWorks(b, sites, district, owner, monthly, renewal.cash, work)
+    sizes[24] = orders.rows.length
+    work.payment = orders.payment
+  }
   return { grades, learning, operating: {
     upkeep, housing, development, recycling, academy, work, invoices, review, residents, branches, ports, population, basics,
   } }

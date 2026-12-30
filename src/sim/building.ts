@@ -1,3 +1,4 @@
+import { payHomes, payUtility } from './monthlyWorks'
 import type { Contribution } from './monthlyCapital'
 import { engine } from '../wasm/engine'
 import { buildPayment } from './buildPayment'
@@ -91,6 +92,7 @@ export function buyMaterial(
   client: Client,
   units: number,
   contribute?: Contribution,
+  payment?: Float64Array,
 ) {
   if (engine?.world) return buildPayment(engine.world, w, b, f, client, units)
   const p = b.plant!
@@ -115,14 +117,21 @@ export function buyMaterial(
     loan = 0,
     shares = 0
   if ('homes' in client) {
-    const groups = b.households?.groups ?? []
-    const free = (g: (typeof groups)[number]) =>
-      homeShare * Math.max(0, g.savings - 3 * g.spent)
-    let savings = 0
-    for (const g of groups) savings += free(g)
-    own = Math.min(bill, savings)
-    loan = Math.min(bill - own, own * 4, homeCredit(b, f))
-    if (own > 0) for (const g of groups) g.savings -= (free(g) * own) / savings
+    const credit = homeCredit(b, f)
+    const posted = payment && payHomes(b, payment, bill, credit)
+    if (posted) {
+      own = posted.own
+      loan = posted.loan
+    } else {
+      const groups = b.households?.groups ?? []
+      const free = (g: (typeof groups)[number]) =>
+        homeShare * Math.max(0, g.savings - 3 * g.spent)
+      let savings = 0
+      for (const g of groups) savings += free(g)
+      own = Math.min(bill, savings)
+      loan = Math.min(bill - own, own * 4, credit)
+      if (own > 0) for (const g of groups) g.savings -= (free(g) * own) / savings
+    }
     if (loan > 0) borrowForHomes(b, f, loan)
   } else if (!('district' in client)) {
     const opening = 'factory' in client
@@ -133,7 +142,9 @@ export function buyMaterial(
     if (!project?.unbanked)
       loan = Math.min(0.6 * bill, projectCredit(b, f, name, opening))
     // Local firms with idle cash put up the equity of a new factory.
-    const raised = project && contribute?.(b, project, bill, loan)
+    const raised = !opening && payment
+      ? payUtility(b.businesses?.[name], payment, bill, loan)
+      : project && contribute?.(b, project, bill, loan)
     if (raised !== undefined) own = raised
     else {
       const owners: Business[] = []

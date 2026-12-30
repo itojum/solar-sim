@@ -193,6 +193,10 @@ export function handoffProbe() {
         for (const [key, , condition] of rejections)
           replace(condition, '(' + condition + ' && ++globalThis.__times.sites.rejected.' + key + ')')
         return source
+      } else if (file === 'regionalMaterials.ts' && source.includes('warehouses?.length === 4 * sites.length')) {
+        after('if (warehouses?.length === 4 * sites.length) {', 'globalThis.__times.sites.storeChecks++;')
+        after('if (i === sites.length) {', 'globalThis.__times.sites.storePosts++;')
+        return source
       } else if (file === 'monthlyCapital.ts') {
         after('const contribute: Contribution = (b, project, bill, loan) => {',
           'globalThis.__times.sites.capitalChecks++;')
@@ -269,6 +273,7 @@ function counters() {
   const sites = { total: 0, upkeep: 0, housing: 0, cities: 0, localHomes: 0, grids: 0, development: 0,
     retired: 0, recycling: 0, active: 0, academy: 0, survey: 0, factories: 0, review: 0, invoices: 0,
     rejected: Object.fromEntries(rejections.map(([key]) => [key, 0])),
+    storeChecks: 0, storePosts: 0,
     capitalChecks: 0, capitalPosts: 0, basicChecks: 0, basicPosts: 0,
     lotChecks: 0, lotPosts: 0, contractChecks: 0, contractPosts: 0,
     factoryAttempts: 0, factoryPosts: 0, branchAttempts: 0, branchPosts: 0,
@@ -446,6 +451,7 @@ function siteCoverage(rows) {
       ['工場決算（照合した工場）', 'factoryPosts', 'factoryAttempts'],
       ['支店別の精算（照合した地域企業）', 'branchPosts', 'branchAttempts'],
       ['家計の購入額（市場数）', 'purchases', 'householdMarkets'],
+      ['工事後の建材精算（照合した地域）', 'storePosts', 'storeChecks'],
       ['建設への出資（照合した工事）', 'capitalPosts', 'capitalChecks'],
       ['基礎施設の損益（照合した施設）', 'basicPosts', 'basicChecks'],
       ['地上取引の供出量（算定した売り手・品目）', 'lotPosts', 'lotChecks'],

@@ -1024,7 +1024,7 @@ function produce(w: World, cycle: number, rehearsal: boolean, opening?: Opening)
           if (!b.blockade) cursor += 2 * (b.households?.groups.length ?? 0)
         }
       }
-      settleMaterials?.()
+      settleMaterials?.(operating?.work?.warehouses)
     }
     for (let i = 0; i < sites.length; i++) {
       const b = sites[i]

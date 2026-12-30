@@ -285,9 +285,15 @@ pub fn branches(data: []const f64, firm: *const Firm) ?[]const Branch {
 // Read the post-production inventory already available in this same call.
 // The dock losses are recorded in component order immediately before the
 // asset weights. Other projects leave the corresponding warehouse untouched.
-pub const Changes = struct {
+pub const Meters = struct {
     housing: []const f64 = &.{},
     capital: []f64 = &.{},
+    warehouses: []const f64 = &.{},
+    academy: []const f64 = &.{},
+};
+
+pub const Changes = struct {
+    meters: Meters = .{},
     assets: []const @import("siteUpkeep.zig").Site,
     docks: []const f64,
     development: []const f64,
@@ -315,9 +321,19 @@ pub const Changes = struct {
     }
 
     fn apply(c: *const Changes, x: *Branch, i: usize, site: usize) void {
-        if (i == 33 and c.housing.len >= 1 + 5 * (site + 1)) {
-            x.stock = c.housing[1 + 5 * site + 2];
-            x.used = c.housing[1 + 5 * site + 3];
+        if (i == 24) {
+            if (@import("monthlyAcademy.zig").consumption(c.meters.academy, site, .components)) |meter| {
+                x.stock = meter[0];
+                x.used = meter[1];
+                return;
+            }
+        }
+        if (i == 33 and c.meters.warehouses.len >= 4 * (site + 1)) {
+            x.stock = c.meters.warehouses[4 * site];
+            x.used = c.meters.warehouses[4 * site + 1];
+        } else if (i == 33 and c.meters.housing.len >= 1 + 5 * (site + 1)) {
+            x.stock = c.meters.housing[1 + 5 * site + 2];
+            x.used = c.meters.housing[1 + 5 * site + 3];
         } else if (i == 33 and site < c.assets.len) {
             x.stock = c.assets[site].held;
             x.used = c.assets[site].used;
@@ -377,7 +393,7 @@ pub fn close(data: []f64, r: *const policy.Review, i: usize, f: *Firm, region: *
         // TS passes can address it directly, without a separate map.
         x.expansion = if (manifest != null) @floatFromInt(start + n * branch_words + (count - cargo.len - 1) * manifest_words) else 0;
         if (x.balance != -1) x.reserves = renewal[index(x.balance, renewal.len) orelse return false];
-        if (changes.capital.len != 0) x.reserves = @import("monthlyCapital.zig").balance(changes.capital, site, i, x.reserves);
+        if (changes.meters.capital.len != 0) x.reserves = @import("monthlyCapital.zig").balance(changes.meters.capital, site, i, x.reserves);
         x.production_cost = if (region.costs.enabled[i] != 0) region.costs.total[i] else region.previous_cost[i];
         x.price = region.price[i];
         x.close(r.price, manifest);

@@ -29,7 +29,10 @@ export function prepareConstruction(
     }
   }
   if (!jobs) return
-  const data = monthly.allocate(constructionWords(locations, jobs))
+  const work = constructionWords(locations, jobs)
+  // Reserve a closing warehouse row for every location, including those
+  // which supply material to a neighbour without bidding themselves.
+  const data = monthly.allocate(work + sites.length * 4)
   const positions = new Map<Job, number>()
   let cursor = 0
   function order(x: Job) {
@@ -68,7 +71,9 @@ export function prepareConstruction(
   }
   return {
     data,
-    order: (x: FactoryProject) => positions.get(x)! + 1,
+    warehouses: data.subarray(work),
+    payment: undefined as ((c: NonNullable<Base['construction']>) => Float64Array | undefined) | undefined,
+    order: (x: Job) => positions.get(x)! + 1,
     contribute: undefined as Contribution | undefined,
     quote(x: Job) {
       const index = positions.get(x)

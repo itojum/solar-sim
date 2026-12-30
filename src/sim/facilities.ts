@@ -609,7 +609,8 @@ function advance(
                 : (b.facilities[target]?.type ?? name),
           }
   project.spentMonths +=
-    work * buyMaterial(w, b, f, client, quote?.[1] ?? (jobUnits(project) * work) / months)
+    work * buyMaterial(w, b, f, client,
+      quote?.[1] ?? (jobUnits(project) * work) / months, undefined, quotes?.payment?.(project))
   if (!isDone(project.spentMonths, months)) return
   b[slot] = undefined
   b.lastInvestment = {

@@ -18,7 +18,7 @@ const width = @sizeOf(Row) / 8;
 
 // Read the final meter, after both research and teaching. Missing rows
 // leave the project's or the recycler's electricity balance unchanged.
-pub fn consumption(data: []const f64, site: usize) ?[2]f64 {
+pub fn consumption(data: []const f64, site: usize, comptime item: enum { power, components }) ?[2]f64 {
     if (data.len == 0) return null;
     const n = academy.count(data[0], data.len - 1) orelse return null;
     var rest = data[1 + n ..];
@@ -27,7 +27,10 @@ pub fn consumption(data: []const f64, site: usize) ?[2]f64 {
         const row: *const Row = @ptrCast(rest.ptr);
         if (row.site > id) return null;
         const a = &row.campus;
-        if (row.site == id) return .{ a.power_supply.stock, a.power_supply.used };
+        if (row.site == id) return switch (item) {
+            .power => .{ a.power_supply.stock, a.power_supply.used },
+            .components => .{ a.components.stock, a.components.used },
+        };
         const jobs = academy.count(a.jobs, rest.len - width) orelse return null;
         rest = rest[width + jobs ..];
     }
@@ -111,6 +114,10 @@ test "funded campus uses post-recycling energy, repaired damage and the new comp
     try std.testing.expectApproxEqAbs(1.86, a.spent, 1e-12);
     try std.testing.expectApproxEqAbs(8.9, a.power_supply.used, 1e-12);
     try std.testing.expectApproxEqAbs(1.006, a.components.inputs, 1e-12);
+    const meter = consumption(&data, 0, .components).?;
+    try std.testing.expectApproxEqAbs(4.994, meter[0], 1e-12);
+    try std.testing.expectApproxEqAbs(3.006, meter[1], 1e-12);
+    try std.testing.expect(consumption(&data, 1, .components) == null);
     try std.testing.expect(!run(data[0..width], &r, &.{}, &.{}, &.{}, &upkeep, 10));
     row.site = 1;
     try std.testing.expect(!run(&data, &r, &.{}, &.{}, &.{}, &upkeep, 10));

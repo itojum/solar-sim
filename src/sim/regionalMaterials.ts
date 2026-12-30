@@ -88,7 +88,21 @@ export function settleMaterials(sites: District['sites'], lots: Float64Array) {
   // The project pays where the work happened. Record the sale only at
   // the warehouse releasing the goods. Prefer local lots, then divide the
   // remaining draw among warehouses in proportion to their real surplus.
-  return () => {
+  return (warehouses?: Float64Array) => {
+    // A different winner can change several other suppliers. Check all
+    // remaining allowances before posting even the first withdrawal.
+    if (warehouses?.length === 4 * sites.length) {
+      let i = 0
+      while (i < sites.length && sites[i].plant!.stock[material] === warehouses[i * 4 + 3]) i++
+      if (i === sites.length) {
+        for (let j = 0; j < i; j++) {
+          const p = sites[j].plant!
+          p.stock[material] = warehouses[j * 4]
+          p.used[material] = warehouses[j * 4 + 1]
+        }
+        return
+      }
+    }
     let missing = 0,
       spare = 0
     for (let i = 0; i < sites.length; i++) {

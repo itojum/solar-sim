@@ -37,7 +37,7 @@ const Market = extern struct {
     opening: Column,
     expand_orders: f64,
     basic_demand: [5]f64,
-    sections: [24]f64,
+    sections: [25]f64,
 };
 
 export fn marketSize() usize {
@@ -117,7 +117,11 @@ export fn closeMarkets(count: u32, pairs: u32, stride: u32, reserved: u32, used:
             const development = take(&remaining, m.sections[6]) orelse return false;
             const recycling = take(&remaining, m.sections[7]) orelse return false;
             const academy = take(&remaining, m.sections[8]) orelse return false;
-            const work = take(&remaining, m.sections[9]) orelse return false;
+            const jobs = take(&remaining, m.sections[9]) orelse return false;
+            const reserve = if (jobs.len == 0) 0 else 4 * @as(usize, @intFromFloat(m.region.dock_count));
+            if (jobs.len != 0 and jobs.len <= reserve) return false;
+            const work = jobs[0 .. jobs.len - reserve];
+            const warehouses = jobs[work.len..];
             const invoices = take(&remaining, m.sections[10]) orelse return false;
             const review = take(&remaining, m.sections[11]) orelse return false;
             const residents = take(&remaining, m.sections[14]) orelse return false;
@@ -126,6 +130,7 @@ export fn closeMarkets(count: u32, pairs: u32, stride: u32, reserved: u32, used:
             const population = take(&remaining, m.sections[17]) orelse return false;
             const basics = take(&remaining, m.sections[21]) orelse return false;
             const capital = take(&remaining, m.sections[23]) orelse return false;
+            const works = take(&remaining, m.sections[24]) orelse return false;
             const links = take(&remaining, m.sections[12]) orelse return false;
             if (index != 0 and (m.sections[13] != 0 or m.sections[18] != 0 or m.sections[19] != 0 or m.sections[20] != 0 or m.sections[22] != 0)) return false;
             if ((links.len == 0) != (global.len == 0)) return false;
@@ -139,13 +144,16 @@ export fn closeMarkets(count: u32, pairs: u32, stride: u32, reserved: u32, used:
                 if (renewal.len == 0) return false;
                 if (!@import("monthlyUpkeep.zig").run(upkeep, &m.region, sites, renewal, m.civil, m.next[33])) return false;
                 if (!@import("construction.zig").quote(work)) return false;
-                if (!@import("monthlyCapital.zig").run(capital, work, renewal, upkeep, m.region.dock_count, if (m.region.price[33] != 0) m.region.price[33] else m.next[33])) return false;
+                const price = if (m.region.price[33] != 0) m.region.price[33] else m.next[33];
+                if (!@import("monthlyWorks.zig").run(works, warehouses, upkeep, work, renewal, price)) return false;
+                if (!@import("monthlyCapital.zig").run(capital, work, renewal, warehouses, price)) return false;
                 if (housing.len != 0 and !@import("monthlyHousing.zig").run(housing, &m.region, upkeep, m.next[33], work.len != 0)) return false;
+                if (warehouses.len != 0 and !@import("monthlyCapital.zig").warehouses(warehouses, upkeep, capital, housing)) return false;
                 if (development.len != 0 and !@import("monthlyProjects.zig").run(development, &m.region, sites, renewal, upkeep)) return false;
                 if (recycling.len != 0 and !@import("monthlyReclaim.zig").run(recycling, &m.region, sites, development, &m.next, grade)) return false;
                 if (academy.len != 0 and !@import("monthlyAcademy.zig").run(academy, &m.region, sites, development, recycling, upkeep, m.next[24])) return false;
                 if (invoices.len != 0 and !@import("monthlyInvoices.zig").run(invoices, &m.region, sites, upkeep, development, recycling, entries[0..pairs], first_pair, &m.next)) return false;
-                if (review.len != 0 and !@import("monthlyReview.zig").run(review, &m.region, entries[0..pairs], first_pair, &m.next, renewal, sites, invoices, upkeep, development, if (work.len == 0) housing else &.{}, capital)) return false;
+                if (review.len != 0 and !@import("monthlyReview.zig").run(review, &m.region, entries[0..pairs], first_pair, &m.next, renewal, sites, invoices, upkeep, development, .{ .housing = housing, .capital = capital, .warehouses = warehouses, .academy = academy })) return false;
                 if (payments) |*book| {
                     if (basics.len != 0 and !@import("monthlyBasics.zig").run(basics, book.aid, &m.region, sites, invoices, upkeep, development, recycling, academy, m.next[33], if (m.cycles == 0) m.nutrient else 0, book.loans)) return false;
                     if (!book.register(scratch, review, branches, &m.region, invoices, upkeep)) return false;
@@ -263,6 +271,7 @@ test {
     _ = @import("monthlyPayments.zig");
     _ = @import("monthlyBasics.zig");
     _ = @import("monthlyCapital.zig");
+    _ = @import("monthlyWorks.zig");
     _ = @import("monthlyTariff.zig");
     _ = @import("monthlyAgreements.zig");
     _ = @import("monthlyCargo.zig");

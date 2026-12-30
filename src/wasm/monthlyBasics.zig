@@ -95,7 +95,7 @@ const Meter = struct {
         // Construction material (item 33) is on a different ledger.
         // Electricity passes through projects, recycling and the campus.
         if (i == 2) {
-            if (campus.consumption(m.academy, site)) |power| {
+            if (campus.consumption(m.academy, site, .power)) |power| {
                 x.stock = power[0];
                 x.used = power[1];
                 return true;
