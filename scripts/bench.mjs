@@ -1,5 +1,5 @@
 import { residentProbe, residentReport } from './resident-bench.mjs'
-import { geometricMean, historyLabel, percent } from './bench-summary.mjs'
+import { geometricMean, historyLabel, percent, revisionReport } from './bench-summary.mjs'
 import { employmentStats } from './employment-stats.mjs'
 import { industryStats } from './industry-stats.mjs'
 import { structure, footprintReport } from './bench-footprint.mjs'
@@ -17,7 +17,8 @@ import {
   profileReport,
 } from './bench-stats.mjs'
 import { readFile, writeFile } from 'node:fs/promises'
-import { fork } from 'node:child_process'
+import { execFileSync, fork } from 'node:child_process'
+import { existsSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { once } from 'node:events'
 import { mkdtemp, rm } from 'node:fs/promises'
@@ -31,6 +32,13 @@ else await main()
 
 function hash(world) {
   return createHash('sha256').update(JSON.stringify(world)).digest('hex')
+}
+
+function revision(dir) {
+  if (!existsSync(join(dir, '.git'))) return
+  return execFileSync('git', ['log', '-1', '--format=%h %s'], {
+    cwd: dir, encoding: 'utf8',
+  }).trim()
 }
 
 // メモリの状態が混ざらないよう、版ごとに別のプロセスで計算する。
@@ -338,7 +346,9 @@ async function main() {
         children.delete(child)
       }
     }
+    const revisions = { base: revision(values.base), head: revision(values.head) }
     console.log(report(rows, { years, rounds, together: values.together }))
+    for (const line of revisionReport(revisions)) console.log(line)
     if (profiles.length) console.log(profileReport(seeds[0], ...profiles))
     if (years === 10 && !values.together)
       console.log(deoptReport(seeds, bundles, warmup, days))
@@ -354,6 +364,7 @@ async function main() {
       }
       const stats = rows.map((row) => ({
         ...statisticsRecord(row, days),
+        revisions,
         handoff: row.handoff,
         baseProduction: row.pairs[0][0].production,
         production: row.pairs[0][1].production,

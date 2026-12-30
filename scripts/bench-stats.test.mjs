@@ -876,7 +876,8 @@ test('月次1回の平均は期数で重み付けし、割合は区間の総時�
   })
   const table = monthlyAverageReport([x, x, y]).join('\n')
   assert.ok(table.includes('Wasm呼び出しと計算 | 1.333 | 6.67% | 30.77%'))
-  assert.ok(table.includes('入出力の合計は 3.000 ms/回'))
+  assert.ok(table.includes('入出力小計（入力準備＋書き戻し） | 3.000 | 15.00% | 69.23%'))
+  assert.ok(table.includes('Wasm関連合計（入出力＋呼び出しと計算） | 4.333 | 21.67% | 100.00%'))
   assert.throws(() => monthlyAverages([{ ...x, close: 3 }]), /範囲外/)
   assert.throws(() => monthlyAverages([{ ...x, input: NaN }]), /不正/)
   const result = (seed, rows) => ({ seed, stats: {
@@ -889,6 +890,18 @@ test('月次1回の平均は期数で重み付けし、割合は区間の総時�
   const a = result(0, [x, x]), b = result(3, [y])
   assert.ok(summary([a, b]).includes(table))
   assert.ok(!summary([a, { seed: 3 }]).includes('月次決算1回の平均'))
+})
+
+test('集計に比較した両版の変更内容を1回だけ記し、異なる版のシードを混ぜない', () => {
+  const row = (seed, head) => ({ seed, stats: {
+    timing: { rounds: [{ baseUs: 10, headUs: 8 }] }, history: '同じ',
+    revisions: { base: 'abc0001 旧版', head },
+  } })
+  const head = 'abc0002 工場審査を`月次`へ'
+  const table = summary([row(0, head), row(3, head)], 50)
+  assert.ok(table.includes('比較元 `abc0001 旧版`'))
+  assert.equal(table.split('変更後 `abc0002 工場審査を 月次 へ`').length, 2)
+  assert.throws(() => summary([row(0, head), row(3, 'abc0003 別版')], 50), /コミット/)
 })
 
 test('TS単独とWasm有効の月次1回を同じセーブで比較し、遅い区間は短縮率を負にする', async () => {

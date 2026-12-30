@@ -21,10 +21,24 @@ export function historyLabel(pairs) {
   return '変化'
 }
 
+// Historical artifacts and local source archives may have no Git metadata.
+// Render subjects as literal text, even if they contain Markdown.
+export function revisionReport(revisions) {
+  const lines = []
+  for (const [key, title] of [['base', '比較元'], ['head', '変更後']]) {
+    const subject = revisions?.[key]
+    if (subject) lines.push('- ' + title + ' `' + subject.replace(/[`\r\n]/g, ' ') + '`')
+  }
+  return lines.length ? ['', ...lines] : []
+}
+
 // 50年・200年の各ランナーで同時に1回ずつ測った比を集計する。
 export function summary(results, years = 200) {
   const rows = []
   const ratios = []
+  const versions = results.flatMap(({ stats }) => stats?.revisions ? [stats.revisions] : [])
+  if (versions.some(v => v.base !== versions[0].base || v.head !== versions[0].head))
+    throw Error('シード間で比較したコミットが一致しません')
   for (const { seed, stats } of results) {
     if (!stats) {
       rows.push(`| ${seed} | — | — | **結果なし** | — |`)
@@ -47,6 +61,7 @@ export function summary(results, years = 200) {
       : `集計未完了（${ratios.length}/${results.length}件）`
   return [
     `### ${years}年の計算時間　${change}`,
+    ...revisionReport(versions[0]),
     ...(results.some(r => r.stats?.production?.dailyBlocks)
       ? ['', '日次拠点のTS → Wasm。両側とも月次生産は同じZig版。実装開始時のmain比には使わない。']
       : []),
