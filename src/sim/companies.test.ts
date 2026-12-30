@@ -955,6 +955,25 @@ it('rates only remaining branches and resolves replaced books on the next closin
   expect(x.reserves).toBe(previous)
 })
 
+it('offers only mature service plots to an unrelated industry, preserving ties', () => {
+  const { w, b, x } = fixture()
+  w.bases = { [b.id]: b }
+  for (const name of ['保育', '医療', '介護']) {
+    b.plots![name] = { ...structuredClone(b.plots!.製鋼所), item: -1, streak: name === '保育' ? 23 : 24 }
+    b.businesses![name] = { ...x }
+  }
+  const a = spinOff(w, b, '製鋼所')!
+  a.cash = 100
+  a.samples = Array.from({ length: 11 }, () => [0.2, 1, 1, 1])
+  for (const lot of b.plots!.製鋼所.lots) {
+    lot.result = 2
+    lot.sales = 10
+  }
+  x.subsidy = 1
+  growCompanies(w, [a])
+  expect(a.branches.at(-1)!.name).toBe('医療')
+})
+
 it('keeps the first equal-return site and checks the units left for the next investor', () => {
   const { w, b, x } = fixture()
   w.bases = { [b.id]: b }

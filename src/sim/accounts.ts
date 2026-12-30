@@ -105,7 +105,7 @@ import {
 } from './regionalHouseholds'
 import { fundProcessing } from './recoveryCapital'
 import { reserveMaterials } from './regionalMaterials'
-import { prepareRegionalFirms, reviewRegionalFirms } from './regionalFirms'
+import { prepareMonthlyFirms, reviewRegionalFirms } from './regionalFirms'
 import type { Base, World, TradeTotal, Faction } from './types'
 
 export type Plant = {
@@ -348,16 +348,19 @@ export function postMonthlySales(w: World, clear: () => void) {
   if (w.unposted) w.unposted = w.unposted.slice()
   try {
     clear()
-    // All consumers, including origin tracking, have posted their entries.
-    // Leave the tail containing the public receipts out of the next batch.
+    // Only cross-border sales can be visible after settlement. Compact
+    // the private tail in place, retaining domestic rows even when they
+    // were interleaved with the 80 most recent public receipts.
     if (!w.unposted?.length) {
-      let n = journal.used
       let visible = w.deals?.length ?? 0
-      while (n && visible) {
-        const d = journal.rows[--n]
-        if (d.seller !== d.buyer && d.quantity > 0) visible--
+      let used = journal.used
+      for (let i = used - 1; visible && i >= 0; i--) {
+        const d = journal.rows[i]
+        if (d.seller === d.buyer || !(d.quantity > 0)) continue
+        visible--
+        journal.rows[i] = journal.rows[--used]
       }
-      journal.rows.length = n
+      journal.rows.length = used
       journal.used = 0
       journals.set(w, journal)
     }
@@ -441,7 +444,45 @@ export function bookSale(
   rate = tariff(w, seller, to.ownerId, item),
   surface?: GroundTransfer,
 ) {
-  if (!Number.isFinite(rate)) quantity = 0
+  recordDelivery(w, from, to, item, {
+    quantity, unitPrice, cost, shipping, upstreamFreightCr,
+    seller, haulage, quality, goodsCr, materialsCr, dispatched,
+    origins, purchased, manifest,
+  }, resale, direct, rate, surface)
+}
+
+type Delivery = {
+  quantity: number
+  unitPrice: number
+  cost: number
+  shipping: number
+  upstreamFreightCr?: number
+  seller?: string
+  haulage?: Deal['haulage']
+  quality?: number
+  goodsCr?: number
+  materialsCr?: number
+  dispatched?: number
+  origins?: Mix
+  purchased?: boolean
+  manifest?: import('./ownerStock').Manifest
+}
+
+// The surface auction supplies the same five numeric fields for every
+// immediate delivery. Read them synchronously; the receipt, journal and
+// visible feed must never retain the auction's working row.
+export function recordDelivery(
+  w: World, from: Base, to: Base, item: number,
+  line: Delivery, resale: boolean | undefined, direct: number, rate: number,
+  surface?: GroundTransfer,
+) {
+  const {
+    unitPrice, cost, shipping, upstreamFreightCr, seller = from.ownerId, haulage,
+    quality = from.plant?.quality?.[item] ?? 1,
+    goodsCr = line.quantity * (from.plant?.price[item] ?? unitPrice),
+    materialsCr = 0, dispatched = 0, origins, purchased, manifest,
+  } = line
+  const quantity = Number.isFinite(rate) ? line.quantity : 0
   if (purchased) {
     from.merchants = (from.merchants ?? 0) + quantity * unitPrice
   } else if (dispatched > 0) deliver(from, item, dispatched, quantity, manifest)
@@ -726,7 +767,7 @@ function produce(w: World, cycle: number, rehearsal: boolean, opening?: Opening)
     }
     if (d) {
       if (!engine?.world) regionalLabor(market, sites)
-      prepareRegionalFirms(market, sites, true)
+      prepareMonthlyFirms(market, sites)
       regionalCapacity(d, owner)
       if (districts) for (const b of sites) joint.set(b, d)
     }

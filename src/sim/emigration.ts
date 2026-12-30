@@ -233,7 +233,7 @@ function sail(
 // rest over a year, to the funds that bought the hulls.
 function distribute(b: Base, x: Line, sailing: number) {
   let seats = x.seats + sailing
-  for (const a of x.away) seats += a.seats
+  for (let j = 0; j < x.away.length; j++) seats += x.away[j].seats
   const paid = Math.max(0, x.cash - 0.25 * seats * x.berth) / 12
   if (!(paid > 0)) return
   x.cash -= paid
@@ -254,7 +254,8 @@ export function emigrate(w: World, f: Faction, homes: Base[]) {
   const ports: Base[] = []
   let sends = false, pays = false, localBody: string | undefined
   let largest = 0, oneOwner = true
-  for (const b of homes) {
+  for (let k = 0; k < homes.length; k++) {
+    const b = homes[k]
     b.waiting = b.waiting ? b.waiting * 0.9 : undefined
     if (b.unmanned || b.blockade || !b.plant || !b.households ||
         !(b.population >= 20000) || b.status === 'abandoned' ||
@@ -288,7 +289,9 @@ export function emigrate(w: World, f: Faction, homes: Base[]) {
   const inbound: Record<string, number> = {}
   const sailing: Record<string, number> = {}
   const beds = sends || pays ? reservedBeds(w, inbound, sailing) : {}
-  if (sends) for (const b of baseIndex(w).all) {
+  const sites = sends ? baseIndex(w).all : undefined
+  if (sites) for (let k = 0; k < sites.length; k++) {
+    const b = sites[k]
     if (b.bodyId === localBody || b.kind === 'station' || b.unmanned) continue
     // These ports fail admits regardless of the sending country.
     if (b.blockade || b.damage >= 0.3 || b.unrest >= 65 ||
@@ -318,7 +321,8 @@ export function emigrate(w: World, f: Faction, homes: Base[]) {
     })
   }
   const offers: Host[] = []
-  for (const b of ports) {
+  for (let k = 0; k < ports.length; k++) {
+    const b = ports[k]
     const x = (b.liners ??= {
       seats: 0,
       cash: 0,
@@ -333,7 +337,8 @@ export function emigrate(w: World, f: Faction, homes: Base[]) {
       for (const key of Object.keys(destinations)) destinations[key] *= 11 / 12
     if (x.away.length) {
       let keep = 0
-      for (const a of x.away) {
+      for (let j = 0; j < x.away.length; j++) {
+        const a = x.away[j]
         if (a.day > w.day) x.away[keep++] = a
         else x.seats += a.seats
       }
@@ -348,7 +353,8 @@ export function emigrate(w: World, f: Faction, homes: Base[]) {
     let lastBody: string | undefined
     let competing = 0
 
-    for (const h of hosts) {
+    for (let j = 0; j < hosts.length; j++) {
+      const h = hosts[j]
       if (h.b.bodyId === b.bodyId || h.intake < smallestParty) continue
       const access =
         b.ownerId === ports[0].ownerId
@@ -386,7 +392,8 @@ export function emigrate(w: World, f: Faction, homes: Base[]) {
     let sailed = false
     for (let tries = 0; tries < 3 && !sailed; tries++) {
       let h: Host | undefined
-      for (const town of offers) {
+      for (let j = 0; j < offers.length; j++) {
+        const town = offers[j]
         if (town.party === 0 || (tries && (x.closed[town.b.bodyId] ?? 0) > w.day))
           continue
         if (!h || town.party > h.party ||
@@ -419,7 +426,7 @@ export function emigrate(w: World, f: Faction, homes: Base[]) {
     }
     if (sailed) residentsChanged(b, f)
     let fleet = x.seats
-    for (const a of x.away) fleet += a.seats
+    for (let j = 0; j < x.away.length; j++) fleet += x.away[j].seats
     if (short - fleet >= smallestParty)
       order(w, f, b, x, Math.ceil(short - fleet))
   }

@@ -134,7 +134,9 @@ export function postDomestic(
     stocks = (p.openingStock ??= p.stock.slice())
   let service = 0
   const books = b.businesses
-  for (const { shop: x } of workplaces(books)) {
+  const rows = workplaces(books)
+  for (let j = 0; j < rows.length; j++) {
+    const x = rows[j].shop
     x.valueAdded = 0 - (x.clientCost ?? 0)
     if (x.state === '閉鎖') continue
     d.payroll += (x.payroll ?? 0) * annual

@@ -20,6 +20,7 @@ import {
 import { taxByOwner, consumptionRate, incomeRate } from './tax'
 import { YEAR, START_DAY, clamp } from './core'
 import {
+  budgetDesk,
   clearAuction,
   openAuction,
   mergeTreasuries,
@@ -196,6 +197,7 @@ export function closeBudget(w: World, updatePrices = true) {
       unemployment,
       war,
       current,
+      budgetDesk(f),
     )
     return {
       auction,

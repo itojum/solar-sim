@@ -42,7 +42,7 @@ import type { Base, Business, World } from './types'
 // Only working cash, the production decision and the operating account
 // are pooled. Buildings, employment contracts, equipment and loans retain
 // their workplace identifiers. Closed estates must never finance entrants.
-function combine(list: Branch[], common?: Float64Array) {
+function combine(list: Branch[], common?: Float64Array, previous?: Business) {
   const first = list[0].shop
   let cost = 0,
     capacity = 0,
@@ -78,7 +78,7 @@ function combine(list: Branch[], common?: Float64Array) {
   let size = 0,
     full = true
   if (!common && list.length > 1)
-    for (const part of list) size += part.weight
+    for (let j = 0; j < list.length; j++) size += list[j].weight
   for (let j = 0; j < list.length; j++) {
     const part = list[j],
       x = part.shop
@@ -140,9 +140,10 @@ function combine(list: Branch[], common?: Float64Array) {
     }
   }
   if (full) rate = 1
-  // Materialize only the final book. In particular it must never inherit
-  // one site's private stocks, past grants, payroll arrears or loan claims.
-  const x = layOutBusiness()
+  // Retain only the record itself. Investors can still hold references
+  // to a prior distribution, so never clear or refill its nested lists.
+  const x = previous ?? layOutBusiness()
+  if (previous) clearSettlement(x)
   x.state = rate === 1 ? '稼働' : rate > 0 ? '減産' : '休止'
   x.reason = first.reason
   x.investor = first.investor
@@ -179,6 +180,20 @@ function combine(list: Branch[], common?: Float64Array) {
   x.outside = outside
   x.wage = workers ? payroll / workers : undefined
   return x
+}
+
+// Every other field is overwritten by combine. A fresh account and a
+// settled one must start with identical postings, including absent fields.
+function clearSettlement(x: Business) {
+  x.utility = x.serviceOffer = x.clientCost = x.serviceCoverage = undefined
+  x.jobs = x.specialists = x.manualShift = x.method = undefined
+  x.hired = x.departures = x.dismissed = x.mobilityFraction = undefined
+  x.exitRemainder = x.quitRemainder = x.quits = x.disbursed = undefined
+  x.badDebt = x.writtenOffWages = x.wageClaim = undefined
+  x.recentOutput = x.liquidationDeferred = x.valueAdded = undefined
+  x.inventory = x.soldCost = x.stockChange = undefined
+  x.subsidy = x.grant = x.tax = x.reinvested = undefined
+  x.capital = x.turnaround = x.closedDay = x.converted = undefined
 }
 
 // A closure reserves its original place in the book even when a live
@@ -271,12 +286,25 @@ export function prepareRegionalFirms(
   sites: Base[],
   includeLabor = false,
 ) {
+  prepare(market, sites, includeLabor, false)
+}
+
+// Only the production loop owns its market through the final payment.
+// Standalone callers can keep their opening balances for comparison.
+export function prepareMonthlyFirms(market: Base, sites: Base[]) {
+  prepare(market, sites, true, true)
+}
+
+function prepare(market: Base, sites: Base[], includeLabor: boolean, monthly: boolean) {
   let register = branchRegister(market)
   if (!register || !refreshBranches(register, sites)) {
     register = registerBranches(sites)
     openBranches(market, register)
   }
   const { books, estates } = register
+  const index = register.index!
+  const reuse = monthly && index.monthly?.settled
+  index.monthly = monthly && !engine?.world ? { settled: false } : undefined
   if (engine?.world) {
     invalidateWorkplaces(books)
     poolFirms(engine.world, market, sites, register, includeLabor)
@@ -284,14 +312,19 @@ export function prepareRegionalFirms(
     // Each site contributes at most one branch per name, in site order.
     // Fully represented firms share a single set of weights, including
     // the order of additions. Partial firms still use their active sites.
-    const { rows, size, shares } = register.index!
+    const { rows, size, shares } = index
     for (let j = 0; j < sites.length; j++)
       shares[j] = size > 0 ? shares[j] / size : 1 / sites.length
-    for (const row of rows) {
+    for (let j = 0; j < rows.length; j++) {
+      const row = rows[j]
       const list = row.branches
       row.gear = row.plot = undefined
       row.shop = books[row.name] = list
-        ? combine(list, list.length === sites.length ? shares : undefined)
+        ? combine(
+            list,
+            list.length === sites.length ? shares : undefined,
+            reuse ? row.shop : undefined,
+          )
         : layOutBusiness(estates[row.name])
     }
     indexRegionalWorkplaces(books, rows)
@@ -320,10 +353,11 @@ function postBranches(name: string, pooled: Business, sites: Branch[]) {
   const repaid = Math.max(0, paid - due)
   let prior = 0
   if (!local && (repaid || !due))
-    for (const { shop } of sites) prior += shop.arrears ?? 0
+    for (let j = 0; j < sites.length; j++) prior += sites[j].shop.arrears ?? 0
   const extra = Math.max(0, due - paid)
   const investors = pooled.outside && Object.keys(pooled.outside)
-  for (const { site, shop, weight } of sites) {
+  for (let j = 0; j < sites.length; j++) {
+    const { site, shop, weight } = sites[j]
     if (!local) {
       const payroll = shop.payroll ?? 0
       const unpaid = due ? extra * (payroll / due) : 0
@@ -446,6 +480,7 @@ export function reviewRegionalFirms(
   // part of the month's cash since the production decision.
   const byName = regionalBranches(market)
   const register = branchRegister(market)
+  const monthly = byName && register?.index?.monthly
   const names = register?.order ?? []
   const active = byName && register
     ? (register.index ?? regionalRows(register.books, byName, names)).active
@@ -462,9 +497,10 @@ export function reviewRegionalFirms(
       dome,
     )
   else
-    for (const row of active) {
+    for (let j = 0; j < active.length; j++) {
+      const row = active[j], list = row.branches!
       let remaining = 0
-      for (const { shop } of row.branches!) remaining += shop.reserves
+      for (let k = 0; k < list.length; k++) remaining += list[k].shop.reserves
       market.businesses![row.name].reserves = remaining
     }
   const deposits = market.households?.groups.map((g) => g.savings)
@@ -483,17 +519,19 @@ export function reviewRegionalFirms(
       reinvestRegion(w, sites, owner)
       return
     }
-    for (const row of active) {
+    for (let j = 0; j < active.length; j++) {
+      const row = active[j]
       const name = row.name, branches = row.branches!
       const x = market.businesses?.[name]
       if (!x) continue
       if (row.local) {
         // Local investors may have participated in a buyout.
         let previous = 0
-        for (const { shop } of branches) previous += shop.reserves
+        for (let k = 0; k < branches.length; k++)
+          previous += branches[k].shop.reserves
         if (previous > 0 && previous !== x.reserves)
-          for (const { shop } of branches)
-            shop.reserves *= x.reserves / previous
+          for (let k = 0; k < branches.length; k++)
+            branches[k].shop.reserves *= x.reserves / previous
         continue
       }
       postBranches(name, x, branches)
@@ -509,5 +547,8 @@ export function reviewRegionalFirms(
         }
       if (quarterly) reinvest(w, b, owner)
     }
+    // An interrupted or superseded settlement cannot release a later
+    // opening. Each deferred payment captures only its own token.
+    if (monthly) monthly.settled = true
   })
 }

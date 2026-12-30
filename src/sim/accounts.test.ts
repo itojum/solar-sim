@@ -7,6 +7,7 @@ import {
   closeAccounts,
   gdpSnapshot,
   initializeAccounts,
+  postMonthlySales,
 } from './accounts'
 import { closeBudget, fiscalSnapshot } from './budget'
 
@@ -216,4 +217,27 @@ it('counts the original exporter on delivery and starts a fresh ledger after rep
   expect(w.tradeRecord.imports[b.id].amount).toBe(9)
   expect(w.tradeRecord.exports[c.ownerId].count).toBe(1)
   expect(old.exports[a.id].amount).toBe(8)
+})
+
+it('reuses only private receipts when foreign and domestic payments alternate', () => {
+  const w = createWorld(23)
+  const { b0: seller, b1: foreign } = w.bases
+  function sell(price: number) {
+    postMonthlySales(w, () => {
+      for (let i = 0; i < 100; i++) {
+        bookSale(w, seller, foreign, 21, 1, price + i, 1)
+        bookSale(w, seller, seller, 21, 1, price + i, 1)
+      }
+      closeAccounts(w)
+    })
+  }
+  sell(10)
+  const previous = w.deals!.slice()
+  const copy = structuredClone(previous)
+  sell(20)
+  sell(30)
+  expect(previous).toEqual(copy)
+  expect(w.deals).toHaveLength(80)
+  expect(w.deals![0].value).toBe(50)
+  expect(w.deals![79].value).toBe(129)
 })

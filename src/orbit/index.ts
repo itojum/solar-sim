@@ -17,7 +17,7 @@ import {
   verifyCruise,
   type Cruise,
 } from './lowThrust'
-import { lambert, crossesSun, propagate } from './universal'
+import { lambert, crossesSun, propagate, transferWork } from './universal'
 import { Memo } from './cache'
 
 export {
@@ -120,6 +120,11 @@ export function shuttleRoute(body: string, day: number): Route {
   }
 }
 
+// The search evaluates one trajectory at a time. The arrival velocity
+// never leaves this calculation. Copy the initial velocity into the
+// selected offer before testing the next departure or duration.
+const trajectoryWork = transferWork()
+
 function departure(from: string, to: string, depart: number) {
   const start = endpoint(from, depart)
   // Keep the shared vector private until a route leaves the planner.
@@ -130,14 +135,14 @@ function departure(from: string, to: string, depart: number) {
     const arrive = depart + days
     const end = endpoint(to, arrive)
     const r2 = end.r
-    const solution = lambert(r1, r2, days, local)
+    const solution = lambert(r1, r2, days, local, trajectoryWork)
     if (!solution) return null
     const { v1, v2 } = solution
     if (crossesSun(r1, v1, r2, v2, local, solarExclusionAU)) return null
     const destination = (end.v ??= velocity(to, arrive))
     const cost = dv(v1, origin) + dv(v2, destination)
     if (!Number.isFinite(cost)) return null
-    return { from, to, depart, arrive, r1, v1, dv: cost }
+    return { from, to, depart, arrive, r1, v1: [v1[0], v1[1], v1[2]], dv: cost }
   }
 }
 

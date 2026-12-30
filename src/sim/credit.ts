@@ -347,7 +347,13 @@ function refinance(f: Faction) {
 // Contributions are net of each household's liquid emergency buffer.
 type Member = { g: Household; site: string; free: number }
 type Saver = { site: string; index: number; free: number; members: Member[] }
-export type Savers = { entries: Member[]; funds: Saver[]; total: number }
+export type Savers = {
+  entries: Member[]
+  funds: Saver[]
+  total: number
+  holders: Holder[]
+  shares: number
+}
 
 // Residents bid once per regional income group. Deposits, mortgages and
 // bank units belong to real households. Never pledge another city's buffer.
@@ -428,28 +434,32 @@ function paySubscriptions(
   savers: Record<string, Savers>,
   merged: boolean,
 ) {
-  // Count units as holders register, in the same order as the old
-  // per-bank reduction. Resolve successor accounts before counting.
-  const funds = new Map<string, { holders: Holder[]; total: number }>()
+  // Count units directly in the issuer's book. A holder can appear in
+  // several banks and need not be eligible to subscribe at any of them.
   const aboard: { holder: Holder; purse: number[]; group: number }[] = []
   function register(g: Holder) {
     const units = g.fundUnits
     if (!units) return
-    // Only mergers can change a holder's account keys.
-    if (merged)
-      for (const id of Object.keys(units)) {
-        if (!w.factions[id]?.mergedInto) continue
-        const next = successor(w, id).id
-        units[next] = (units[next] ?? 0) + units[id]
-        delete units[id]
-      }
+    // Snapshot only the keys that must move, in the original order.
+    // Finish enumeration before changing any membership.
+    if (merged) {
+      let former: string[] | undefined
+      for (const id in units)
+        if (w.factions[id]?.mergedInto) (former ??= []).push(id)
+      if (former)
+        for (const id of former) {
+          const next = successor(w, id).id
+          units[next] = (units[next] ?? 0) + units[id]
+          delete units[id]
+        }
+    }
     for (const id in units) {
       const count = units[id]
       if (!count) continue
-      let fund = funds.get(id)
-      if (!fund) funds.set(id, (fund = { holders: [], total: 0 }))
+      const fund = savers[id]
+      if (!fund) continue
       fund.holders.push(g)
-      fund.total += count
+      fund.shares += count
     }
   }
   for (const b of baseIndex(w).all) {
@@ -470,18 +480,15 @@ function paySubscriptions(
   }
   if (wasm?.world) {
     const holders: Record<string, Holder[]> = {}
-    for (const [id, fund] of funds) holders[id] = fund.holders
+    for (const id in savers) holders[id] = savers[id].holders
     subscribeFunds(wasm.world, active, savers, holders)
-  } else
-    for (const f of active) {
-      const fund = funds.get(f.id)
-      subscriptions(f, savers[f.id], fund?.holders ?? [], fund?.total ?? 0)
-    }
+  } else for (const f of active) subscriptions(f, savers[f.id])
   for (const { holder, purse, group } of aboard) purse[group] += holder.savings
 }
 
-function subscriptions(f: Faction, savers: Savers, holders: Holder[], shares: number) {
+function subscriptions(f: Faction, savers: Savers) {
   const bank = f.bank!
+  const { holders, shares } = savers
   if (!savers.entries.length && !holders.length) return
   const spare = Math.max(0, bank.cash - 0.25 * bank.deposits)
   const release = Math.min(spare * 0.25, bank.deposits)
@@ -493,7 +500,8 @@ function subscriptions(f: Faction, savers: Savers, holders: Holder[], shares: nu
     bank.cash -= release + dividend
     bank.deposits -= release
     bank.equity -= dividend
-    for (const g of holders) {
+    for (let i = 0; i < holders.length; i++) {
+      const g = holders[i]
       const units = g.fundUnits?.[f.id] ?? 0
       if (!units) continue
       g.savings += ((release + dividend) * units) / shares
@@ -511,7 +519,8 @@ function subscriptions(f: Faction, savers: Savers, holders: Holder[], shares: nu
   bank.equity += capital
   bank.deposits += entry - capital
   bank.cash += entry
-  for (const { g, free } of savers.entries) {
+  for (let i = 0; i < savers.entries.length; i++) {
+    const { g, free } = savers.entries[i]
     if (free <= 0) continue
     const payment = (entry * free) / savers.total
     g.savings -= payment
@@ -2206,12 +2215,12 @@ export function creditMonth(w: World) {
   // collateral. Servicing loans changes money, not the shipping schedule.
   let schedule: ReturnType<typeof paymentPlan> | undefined
   const plan = () => (schedule ??= paymentPlan(w))
-  const savers: Record<string, Savers> = {}
+  const savers: Record<string, Savers> = Object.create(null)
   const live = wasm?.world
   const repayments = live && prepareRepayments(live, w, active)
   for (const f of active) {
     service(w, f, plan, repayments)
-    savers[f.id] = { total: 0, entries: [], funds: [] }
+    savers[f.id] = { total: 0, entries: [], funds: [], holders: [], shares: 0 }
   }
   if (live) clearBanks(live, active, (f, crisis) => transition(w, f, crisis))
   for (const b of baseIndex(w).all) {

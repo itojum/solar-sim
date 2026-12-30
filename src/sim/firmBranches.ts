@@ -28,6 +28,8 @@ export type Register = {
     active: RegionalRow[]
     shares: Float64Array
     size: number
+    // Only an internal monthly opening can release its pooled records.
+    monthly?: { settled: boolean }
   }
 }
 const registers = new WeakMap<Base, Register>()

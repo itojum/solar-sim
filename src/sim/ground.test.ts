@@ -1,3 +1,4 @@
+import { bookSale } from './accounts'
 import { sellOutput } from './sales'
 import { closeExternal, collectExternal } from './externalCredit'
 import { merchantFlow } from './merchantOffice'
@@ -132,6 +133,38 @@ it('exports for a higher net return even when a domestic plant goes short', () =
     expect(net).toBeCloseTo(70 * 110 + 30 * 90)
   }
 })
+it('records each immediate load with its own transport costs when the next buyer reuses the working row', () => {
+  const { w, source, local, foreign } = setup()
+  const plant = source.plant!
+  plant.stock[item] = plant.target[item] = 200
+  plant.unitCost = products.map(() => 40)
+  plant.embeddedFreight = products.map(() => 3)
+  const plain = structuredClone(w)
+  clear(w)
+  expect(w.unposted?.map(d => d.to)).toEqual([foreign.id, local.id])
+  // Post the same two deliveries through the ordinary receipt API.
+  // The first buyer and the visible foreign receipt must remain intact.
+  const from = plain.bases[source.id]
+  for (const { to: id, quantity } of w.unposted!) {
+    const to = plain.bases[id]
+    const freight = localFreight(from, to, item, 60)
+    const gross = 1 + tariff(plain, from.ownerId, to.ownerId, item)
+    const price = (60 + freight + to.plant!.price[item] / gross) / 2
+    const shipping = quantity * freight
+    from.plant!.stock[item] -= quantity
+    to.plant!.stock[item] += quantity
+    bookSale(plain, from, to, item, quantity, price,
+      quantity * 40 + shipping, from.ownerId, shipping, 3 * quantity,
+      undefined, undefined, undefined, 0, 0, undefined, false)
+  }
+  expect(w.unposted).toEqual(plain.unposted)
+  expect(w.deals).toEqual(plain.deals)
+  for (const b of [local, foreign]) {
+    expect(b.merchants).toBe(plain.bases[b.id].merchants)
+    expect(b.plant!.embeddedFreight).toEqual(plain.bases[b.id].plant!.embeddedFreight)
+  }
+})
+
 it('trades off a profitable new export against restoring domestic supply after an actual shortage', () => {
   const { w, source, local, foreign } = setup()
   // The supplier itself has no replenishment order.

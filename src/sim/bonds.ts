@@ -166,6 +166,20 @@ type Claim = {
   coupon: number
   bid: number
 }
+// A budget has one outstanding auction per issuer. Only these temporary
+// rows are recycled. Published lots and independently opened auctions
+// must keep their own data.
+type AuctionDesk = {
+  investors: Claim[]
+  claims: (Claim | undefined)[]
+}
+const desks = new WeakMap<Faction, AuctionDesk>()
+export function budgetDesk(f: Faction) {
+  let desk = desks.get(f)
+  if (!desk) desks.set(f, (desk = { investors: [], claims: [] }))
+  return desk
+}
+
 type Auction = ReturnType<typeof openAuction>
 export function openAuction(
   w: World,
@@ -176,6 +190,7 @@ export function openAuction(
   unemployment: number,
   war: boolean,
   rate: number,
+  desk?: AuctionDesk,
 ) {
   const last = f.budget,
     previous = last?.finance
@@ -273,16 +288,20 @@ export function openAuction(
   book.shortfall = book.paid = book.advance = book.stimulus = 0
   let registry = registries.get(f)
   if (!registry) registries.set(f, (registry = new Map()))
-  const investors: Claim[] = []
+  const investors = desk?.investors ?? []
+  let count = 0
   // An issuer's registry only grows. A holder's slot is permanent within
   // it, even when a lot matures or a bidder sits out a month. The index
   // is private to this auction. Preserve first-seen order for settlement.
-  const claims = new Array<Claim | undefined>(registry.size)
+  const claims = desk?.claims ?? new Array<Claim | undefined>(registry.size)
+  if (desk) claims.fill(undefined)
   function register(owner: Holder) {
-    const a = { owner, held: NaN, maturing: NaN, coupon: NaN, bid: NaN }
+    const a = (investors[count++] ??= {
+      owner, held: NaN, maturing: NaN, coupon: NaN, bid: NaN,
+    })
+    a.owner = owner
     a.held = a.maturing = a.coupon = a.bid = 0
     claims[owner.slot] = a
-    investors.push(a)
     return a
   }
   function account(owner: Holder) {
@@ -369,8 +388,11 @@ export function openAuction(
     }
   }
   flush()
+  investors.length = count
   return { book, investors, interest, confidence, bids }
 }
+
+const restructuringThreshold = 12
 
 export function clearAuction(
   w: World,
@@ -460,10 +482,12 @@ export function clearAuction(
   }
   const sites = baseIndex(w).byId
   const sales: Lot = { due: w.day + term, rate: book.rate, claims: {} }
+  // Only the twelfth consecutive stressed month can change principal.
+  // In normal months households can post it alongside the coupon.
   const householdClaims: {
     group: import('./households').Household
     principal: number
-  }[] = []
+  }[] | undefined = (old?.stress ?? 0) + 1 >= restructuringThreshold ? [] : undefined
   const overdue: Lot = { due: w.day + 30, rate: 0, claims: {} }
   for (let j = 0; j < investors.length; j++) {
     const a = investors[j],
@@ -495,7 +519,8 @@ export function clearAuction(
       const group = credit(sites, a.owner, flow, book)
       if (group) {
         group.capitalIncome = (group.capitalIncome ?? 0) + pay
-        householdClaims.push({ group, principal })
+        if (householdClaims) householdClaims.push({ group, principal })
+        else group.bonds = (group.bonds ?? 0) + principal
       }
     }
   }
@@ -522,7 +547,7 @@ export function clearAuction(
     )
   let writeOff = 0,
     keep = 1
-  if (stress >= 12 && debt > 0) {
+  if (stress >= restructuringThreshold && debt > 0) {
     const target = Math.min(debt * 0.7, trend * 1.2)
     writeOff = debt - target
     keep = target / debt
@@ -549,8 +574,9 @@ export function clearAuction(
       location,
     )
   }
-  for (const { group, principal } of householdClaims)
-    group.bonds = (group.bonds ?? 0) + principal * keep
+  if (householdClaims)
+    for (const { group, principal } of householdClaims)
+      group.bonds = (group.bonds ?? 0) + principal * keep
   return { debt, reserves, spending, executed, stress, writeOff }
 }
 

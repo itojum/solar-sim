@@ -3,7 +3,7 @@ import { coldWorld } from './index'
 import { withWorkplaces, workplaces } from './workplaces'
 import { corporateTax } from './tax'
 import { reviewClosures } from './business'
-import { prepareRegionalFirms, reviewRegionalFirms } from './regionalFirms'
+import { prepareMonthlyFirms, prepareRegionalFirms, reviewRegionalFirms } from './regionalFirms'
 import { openDistrict } from './regionalProduction'
 import { allocateSubsidies } from './subsidies'
 import { borrower, firmBranches } from './firmBranches'
@@ -168,6 +168,70 @@ it('reuses the register but rereads operating capacity, cash and settlements', (
   expect(books[name].grant).toBeUndefined()
   expect(books[name].reserves).toBe(37)
   expect(books[name].rate).toBe(0.25)
+})
+
+it('opens a settled monthly account with the same fields as a new account', () => {
+  const { a, b, market, name, aShop, bShop, review } = pair()
+  const sites = [a, b]
+  aShop.recoveryShares = [{ site: a.id, owner: 0, amount: 100 }]
+  aShop.outside = { [a.ownerId]: 20 }
+  prepareMonthlyFirms(market, sites)
+  const previous = market.businesses![name]
+  review()
+  const shares = previous.recoveryShares!
+  const investors = previous.outside!
+  const oldShares = structuredClone(shares)
+  const oldInvestors = structuredClone(investors)
+  // Expose any field a prior settlement could leave behind, even optional
+  // fields absent from this particular closing.
+  for (const key of Object.keys(previous))
+    if (previous[key as keyof Business] === undefined)
+      Object.assign(previous, { [key]: 1 })
+  aShop.recoveryShares = undefined
+  aShop.outside = bShop.outside = undefined
+  aShop.reserves = 17
+  bShop.reserves = 22
+  const expected = openDistrict(sites).market
+  prepareRegionalFirms(expected, sites)
+  const before = structuredClone([aShop, bShop])
+  prepareMonthlyFirms(market, sites)
+  expect(market.businesses![name]).toBe(previous)
+  expect(market.businesses).toStrictEqual(expected.businesses)
+  expect([aShop, bShop]).toStrictEqual(before)
+  expect(shares).toStrictEqual(oldShares)
+  expect(investors).toStrictEqual(oldInvestors)
+})
+
+it('does not recycle a pending account, a standalone opening or an estate', () => {
+  const { a, b, market, name, aShop, bShop, open, review } = pair()
+  const sites = [a, b]
+  prepareMonthlyFirms(market, sites)
+  const pending = market.businesses![name]
+  prepareMonthlyFirms(market, sites)
+  const first = market.businesses![name]
+  expect(first).not.toBe(pending)
+  review()
+  open()
+  const direct = market.businesses![name]
+  expect(direct).not.toBe(first)
+  review()
+  const snapshot = structuredClone(direct)
+  prepareMonthlyFirms(market, sites)
+  expect(market.businesses![name]).not.toBe(direct)
+  expect(direct).toStrictEqual(snapshot)
+  review()
+  aShop.state = bShop.state = '閉鎖'
+  aShop.reserves = 600
+  prepareMonthlyFirms(market, sites)
+  const estate = market.businesses![name]
+  expect(estate.reserves).toBe(600)
+  expect(estate).not.toBe(aShop)
+  bShop.state = '稼働'
+  bShop.reserves = 45
+  prepareMonthlyFirms(market, sites)
+  expect(market.businesses![name]).not.toBe(estate)
+  expect(market.businesses![name].reserves).toBe(45)
+  expect(estate.reserves).toBe(600)
 })
 
 it('matches a fresh register after changes in membership, closing order and estate ownership', () => {

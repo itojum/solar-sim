@@ -561,7 +561,9 @@ function surveyTS(
   let count = 0,
     due = 0
   let obsolete: ParkedHull | undefined
-  for (const h of port.parked ?? []) {
+  const parked = port.parked
+  if (parked) for (let k = 0; k < parked.length; k++) {
+    const h = parked[k]
     count++
     const wear = h.usage?.wear ?? 0
     if (
@@ -584,9 +586,8 @@ function surveyTS(
       : groups
         ? (groups.hulls.get(port.id) ?? [])
         : shipIds(w)
-    for (const id of ids) {
-      if (due >= hails) break
-      const s = fleet?.[id]
+    for (let k = 0; k < ids.length && due < hails; k++) {
+      const s = fleet?.[ids[k]]
       if (!s) continue
       if (s.delivery && s.targetId === port.id) due++
       else if (s.freighter?.home === port.id && s.ownerId === port.ownerId) {
@@ -599,11 +600,15 @@ function surveyTS(
   if (route && beginOverhaul(w, port, size, minimumDV, stress)) return true
   const limit = moorings(port)
   if (count > limit || (count === limit && !obsolete)) return false
-  if (!ahead) for (const site of sites) {
-    if (!site.shipOrders?.length) continue
-    for (const o of site.shipOrders)
+  if (!ahead) for (let k = 0; k < sites.length; k++) {
+    const site = sites[k]
+    const queue = site.shipOrders
+    if (!queue) continue
+    for (let j = 0; j < queue.length; j++) {
+      const o = queue[j]
       if (o.targetId === port.id && o.buyer === port.ownerId && ++due >= hails)
         return hold(port, w.day, busyReason(site))
+    }
   }
   return { stress, minimumDV, count, limit, obsolete }
 }
@@ -640,7 +645,9 @@ function suppliersTS(
     b => b !== port && ready(b) && b.businesses?.造船所?.state === '閉鎖',
   )
   const bids: { b: Base; h?: ParkedHull }[] = []
-  for (const b of supplierOrder(sites, port)) {
+  const ranked = supplierOrder(sites, port)
+  for (let j = 0; j < ranked.length; j++) {
+    const b = ranked[j]
     if (b === port || !ready(b)) continue
     if (!(
       (b.parked?.length ?? 0) > 1 ||

@@ -240,3 +240,16 @@ describe('Solar transfers', () => {
     expect(grid('earth', 'moon', epoch).duration[0]).toBe(1)
   })
 })
+
+it('keeps orbital elements and transfer velocities independent of later searches', () => {
+  const earth = elementsAt('earth', epoch)
+  const moon = position('moon', epoch)
+  const route = solveRoute('earth', 'moon', epoch, 2)!
+  const before = structuredClone({ earth, moon, route })
+  expect(route).not.toBeNull()
+  for (let i = 0; i < 6; i++) {
+    position('moon', epoch + i)
+    solveRoute('earth', 'mars', epoch + i, 180)
+  }
+  expect({ earth, moon, route }).toEqual(before)
+})

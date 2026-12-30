@@ -1,4 +1,6 @@
 import { engine as wasm } from '../wasm/engine'
+import { numericRow } from './numericRows'
+import { baseIndex } from './baseIndex'
 import { settleRelief } from './regionalPolicy'
 import { START_DAY, YEAR } from './core'
 import type { Faction, World } from './types'
@@ -36,20 +38,20 @@ export function collectTradePeriod(w: World) {
     const window = (f.tradeWindow ??= [])
     if (window.at(-1)?.day === w.day) window.pop()
     if (window.length >= 12) window.shift()
-    const blank = () => new Array<number>(a.incoming.length).fill(0)
+    const n = a.incoming.length
     const row = {
       day: w.day,
       suppliers: {},
       balance: ((a.exports - a.imports) * 30) / YEAR,
       gdp: (a.gdp * 30) / YEAR,
-      incoming: blank(),
-      made: blank(),
-      used: blank(),
+      incoming: numericRow(n),
+      made: numericRow(n),
+      used: numericRow(n),
     }
     rows[f.id] = row
     window.push(row)
   }
-  for (const b of Object.values(w.bases)) {
+  for (const b of baseIndex(w).all) {
     const p = b.plant,
       row = rows[b.ownerId]
     if (!row || !p || b.status === 'abandoned') continue
@@ -72,12 +74,10 @@ export function collectTradePeriod(w: World) {
 // One pass over all sites per review, regardless of the number of states.
 export function nationalCapacity(w: World) {
   const result: Record<string, number[]> = {}
-  for (const b of Object.values(w.bases)) {
+  for (const b of baseIndex(w).all) {
     if (b.status === 'abandoned' || b.blockade || !b.plant) continue
     const available = b.plant.available ?? b.plant.made
-    const total = (result[b.ownerId] ??= new Array<number>(
-      available.length,
-    ).fill(0))
+    const total = (result[b.ownerId] ??= numericRow(available.length))
     for (let i = 0; i < total.length; i++) total[i] += available[i]
   }
   return result
@@ -93,7 +93,7 @@ export function assessDuties(
   if (!rows?.length || f.duties?.day === w.day) return
   const batch = wasm?.world ? ([] as number[]) : undefined
   const periods = rows.length
-  const blank = () => new Array<number>(rows[0].made.length).fill(0)
+  const blank = () => numericRow(rows[0].made.length)
   const capacity = available ?? blank(),
     demand = blank(),
     dependency = blank(),
@@ -110,7 +110,8 @@ export function assessDuties(
   for (let i = 0; i < capacity.length; i++) {
     let imports = 0,
       made = 0
-    for (const row of rows) {
+    for (let j = 0; j < periods; j++) {
+      const row = rows[j]
       imports += row.incoming[i]
       made += row.made[i]
       demand[i] += row.used[i]

@@ -390,8 +390,8 @@ export function layOutPlant(x: Plant): Plant {
 // Regional consolidation opens a fresh account with no prior balances.
 // Skip the per-field reads for this common case, keeping the same layout.
 export function layOutBusiness(x?: Business): Business {
-  // Pooled firms are new records at every closing. Construct the empty
-  // layout directly, with no optional source lookup for each field.
+  // A new pooled account starts empty. Monthly pooling can retain the
+  // outer row once all settlements using its previous balances are over.
   const full: Full<Business> = {
     utility: undefined,
     serviceOffer: undefined,

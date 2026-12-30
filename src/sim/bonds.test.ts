@@ -2,7 +2,7 @@ import { axisKeys } from '../data/values'
 import { expect, it } from 'vitest'
 import { coldWorld } from './index'
 import { closeBudget, mergeBudget, fiscalSnapshot } from './budget'
-import { openAuction, term } from './bonds'
+import { budgetDesk, openAuction, term } from './bonds'
 import { prepareHouseholds } from './households'
 import { YEAR } from './core'
 
@@ -57,6 +57,7 @@ it('pays every investor from the same ledger that funds the auction and keeps re
   const first = close()
   const t = first.finance!
   expect(t.purchases.every((x) => x > 0)).toBe(true)
+  expect(sum(groups.map(g => g.bonds ?? 0))).toBeCloseTo(t.principal[0])
   expect(first.reserves).toBeGreaterThan(0)
   expect(first.debt).toBeCloseTo(t.issued)
   expect(first.reserves - first.debt).toBeCloseTo(first.balance * dt)
@@ -115,7 +116,7 @@ it('conserves net treasury funds and individual outstanding claims through a mer
   expect(next.reserves - next.debt).toBeCloseTo(cash - debt + next.balance * dt)
 })
 it('prices a loss of credit, reports missed payments and charges losses to the holders without recognizing revenue', () => {
-  const { w, f, a, shop, close } = country()
+  const { w, f, a, shop, groups, close } = country()
   a.gdp = a.real = 100
   a.customs = shop.profit = 0
   const first = close()
@@ -125,13 +126,18 @@ it('prices a loss of credit, reports missed payments and charges losses to the h
   expect(next.finance!.shortfall).toBeGreaterThan(0)
   expect(next.finance!.missed).toBeGreaterThan(0)
   expect(w.chronicle.at(-1)?.text).toContain('引受不足')
-  for (let i = 1; i < 12; i++) next = close()
+  for (let i = 1; i < 12; i++) {
+    // The production tick normally opens a fresh household ledger.
+    for (const g of groups) g.bonds = 0
+    next = close()
+  }
   expect(next.revenue).toBe(0)
   expect(next.writeOff).toBeGreaterThan(880)
   expect(sum(next.finance!.losses)).toBeCloseTo(next.writeOff)
   expect(next.finance!.scar).toBeGreaterThan(0)
   expect(next.nextIncomeRate!).toBeGreaterThan(0.2)
   expect(f.budget!.debt).toBeCloseTo(120)
+  expect(sum(groups.map(g => g.bonds ?? 0))).toBeCloseTo(next.finance!.principal[0])
   expect(w.chronicle.at(-1)?.text).toContain('債務を再編')
 })
 it('responds to a downturn and converges to different peacetime debt burdens at stable revenues', () => {
@@ -213,6 +219,24 @@ it('keeps issue order and per-holder totals when registry order differs after lo
   // The new issue order must not inherit the former slot numbers.
   expect(inspect({ ...w, factions: { [f.id]: structuredClone(f) } })).toEqual(first)
   expect(inspect(structuredClone(w))).toEqual(first)
+})
+
+it('rebuilds the budget bid book when investors leave and return in another order', () => {
+  const { w, f, b, shop, groups } = country()
+  const bid = (monthly: boolean) => openAuction(
+    w, f, [b], 1000, 100, 0, false, 0.1, monthly ? budgetDesk(f) : undefined,
+  )
+  const independent = bid(false)
+  const original = structuredClone(independent.investors)
+  expect(bid(true)).toEqual(independent)
+  for (const group of groups) group.savings = 0
+  shop.profit = 0
+  expect(bid(true)).toEqual(bid(false))
+  shop.profit = 1
+  expect(bid(true)).toEqual(bid(false))
+  groups[0].savings = 11
+  expect(bid(true)).toEqual(bid(false))
+  expect(independent.investors).toEqual(original)
 })
 
 it('matches each investor across issuance, interest, maturity and a revenue shock in Zig', async ({

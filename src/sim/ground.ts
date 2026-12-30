@@ -30,7 +30,7 @@ import type { Ship } from './types'
 
 import { onSurface, productionAreas } from './baseIndex'
 import { resources } from './core'
-import { bookSale } from './accounts'
+import { bookSale, recordDelivery } from './accounts'
 import {
   acceptOrder,
   agreedPrice,
@@ -314,7 +314,11 @@ function processingValue(b: Port) {
   if (p.productionCost)
     for (let j = 5; j < products.length; j++) {
       if (!(p.made[j] > 0 && p.productionCost[j] > 0)) continue
-      for (const [i, units] of processRecipe(b, j)) {
+      // Read the two numeric columns directly. Destructuring the
+      // ingredient pairs creates an iterator for every recipe input.
+      const recipe = processRecipe(b, j)
+      for (let k = 0; k < recipe.length; k++) {
+        const i = recipe[k][0], units = recipe[k][1]
         if (units > 0 && p.inputs[i] > 0)
           value[i] = Math.max(
             value[i],
@@ -625,7 +629,8 @@ function capOrders(region: Region, requested: Uint8Array) {
       spoiled = 0,
       unpaid = 0,
       inquiries = 0
-    for (const site of sites) {
+    for (let k = 0; k < sites.length; k++) {
+      const site = sites[k]
       const local = site.b.plant
       // Merchants buy a specific lot for their own account. Legacy
       // warehouses which still quote different prices remain distinct.
@@ -652,7 +657,8 @@ function capOrders(region: Region, requested: Uint8Array) {
     const amount = Math.max(0, shortage(projection, i, pending))
     const share = Math.min(1, amount / total)
     const bid = bidPrice(projection, i)
-    for (const site of sites) {
+    for (let k = 0; k < sites.length; k++) {
+      const site = sites[k]
       site.flow.ordered[i] *= share
       site.bids[i] = Math.min(site.bids[i], bid)
     }
@@ -674,7 +680,8 @@ function pool(region: Region, i: number, orders: Request[], sellers: Supply[]) {
   let separate = true
   const firstOrder = orders.length,
     firstSale = sellers.length
-  for (const site of region.sites) {
+  for (let k = 0; k < region.sites.length; k++) {
+    const site = region.sites[k]
     const order = site.order
     if (
       order && order.left > 0 &&
@@ -741,18 +748,22 @@ function reportGaps(
   i: number,
   incoming: Map<string, Float64Array>,
 ) {
-  if (i >= 5 && region.sites.length > 1) {
+  const sites = region.sites
+  if (i >= 5 && sites.length > 1) {
     if (!(region.need > 0)) return
     let missing = region.need
-    for (const { b } of region.sites)
+    for (let j = 0; j < sites.length; j++) {
+      const b = sites[j].b
       missing -= stock(b, i) + (incoming.get(b.id)?.[i] ?? 0)
+    }
     if (!(missing > 0)) return
     // The machine which needs the input and the warehouse which ordered
     // it can differ. Reassign open orders first so we only add the part
     // of the loss which no existing regional order covered.
     let uncovered = 0,
       spare = 0
-    for (const { b, flow } of region.sites) {
+    for (let j = 0; j < sites.length; j++) {
+      const { b, flow } = sites[j]
       const use = Math.max(0, Math.min(b.plant.inputs[i], storeGoal(b, i)))
       const gap = missing * (use / region.need)
       const difference = gap - flow.unmet[i]
@@ -762,7 +773,8 @@ function reportGaps(
     }
     if (uncovered > 0 && spare > 0) {
       const transfer = Math.min(1, uncovered / spare)
-      for (const { flow } of region.sites) {
+      for (let j = 0; j < sites.length; j++) {
+        const flow = sites[j].flow
         const moved = (flow.unmet[i] - flow.curtailed[i]) * transfer
         flow.ordered[i] -= moved
         flow.unmet[i] -= moved
@@ -770,7 +782,8 @@ function reportGaps(
     }
     return
   }
-  for (const { b, flow } of region.sites) {
+  for (let j = 0; j < sites.length; j++) {
+    const { b, flow } = sites[j]
     if (!(b.plant.inputs[i] > 0)) continue
     const need = Math.min(b.plant.inputs[i], storeGoal(b, i))
     const gap = need - stock(b, i) - (incoming.get(b.id)?.[i] ?? 0)
@@ -935,7 +948,8 @@ function allocate(
   // start because the second and later attempts count as alternate sales.
   // Wasm already ranked the spot ladders. Flight bookings can only drop
   // a whole range, and their ceiling is independent of seller order.
-  if (!auction) for (const o of orders) {
+  if (!auction) for (let k = 0; k < orders.length; k++) {
+    const o = orders[k]
     if (o.end - o.start < 2) continue
     // Only the first choice participates in the opening round. Determine
     // the runner-up at the same time to keep the premium lookup conditional.
@@ -1267,10 +1281,12 @@ export function groundMarket(
   for (const book of bodies.values()) {
     if (book.length === 1 && book[0].sites.length === 1) {
       const site = book[0].sites[0]
-      site.flow.unmet = site.flow.ordered.slice()
       const outstanding = site.remaining
-      for (let i = 0; i < products.length; i++)
-        if (site.flow.ordered[i] > 0) outstanding[i] = site.flow.ordered[i]
+      for (let i = 0; i < products.length; i++) {
+        const amount = site.flow.ordered[i]
+        site.flow.unmet[i] = amount
+        if (amount > 0) outstanding[i] = amount
+      }
       continue
     }
     // A bid opens only the surface on which it was placed. A shortage on
@@ -1560,6 +1576,16 @@ export function groundMarket(
     return true
   }
 
+  // One row per clearing. Keep the amounts numeric across the hot
+  // dispatch/posting boundary; only delayed parcels retain a copy.
+  const delivery = {
+    quantity: NaN,
+    unitPrice: NaN,
+    cost: NaN,
+    shipping: NaN,
+    upstreamFreightCr: NaN,
+  }
+
   // Only funded lots reach dispatch. The allocation loop can award a
   // different physical pair than the heads used to compute the quote.
   function dispatch(
@@ -1610,26 +1636,18 @@ export function groundMarket(
       else move(to, i, amount)
       if (buyer.offer) buyer.offer.checked = undefined
       const direct = !transfer && owners ? landOwners(from, i, owners, 1) : 0
-      bookSale(
+      delivery.quantity = amount
+      delivery.unitPrice = price
+      delivery.cost = cost
+      delivery.shipping = shipping
+      delivery.upstreamFreightCr = upstream
+      recordDelivery(
         w,
         from,
         to,
         i,
-        amount,
-        price,
-        cost,
-        from.ownerId,
-        shipping,
-        upstream,
-        undefined,
-        undefined,
-        undefined,
-        0,
-        0,
-        undefined,
+        delivery,
         !!order.resale,
-        false,
-        undefined,
         direct,
         q.duty,
         transfer,
@@ -1863,13 +1881,15 @@ export function groundMarket(
           tariff(w, from.ownerId, to.ownerId, i))
       })
     }
-    else for (const region of book) {
+    else for (let j = 0; j < book.length; j++) {
+      const region = book[j]
       // For a shared input the outside bid competes against the value
       // of using it anywhere in the region. Reserve only the amount
       // that is actually needed after honouring committed orders.
       region.inventory = 0
       if (i >= 5 && region.sites.length > 1) {
-        for (const site of region.sites) {
+        for (let k = 0; k < region.sites.length; k++) {
+          const site = region.sites[k]
           region.inventory += stock(site.b, i)
           if (site.offer) site.offer.use = region.value
         }
@@ -1914,7 +1934,8 @@ export function groundMarket(
       : undefined
     spot?.finish(orders, quotes, auction!, first)
     if (shipping)
-      for (const order of orders) {
+      for (let j = 0; j < orders.length; j++) {
+        const order = orders[j]
         if (order.start === order.end || order.resale) continue
         let ceiling = spot ? spot.ceilings[order.start] : Infinity
         if (!spot) for (let k = order.start; k < order.end; k++)
@@ -1927,9 +1948,11 @@ export function groundMarket(
         }
       }
     if (!auction && separate && shipping)
-      for (const order of orders)
+      for (let j = 0; j < orders.length; j++) {
+        const order = orders[j]
         if (order.start < order.end && !canBid(order, i))
           order.end = order.start
+      }
     // With one candidate per active buyer there is only one round.
     // All quote ranges have length one, even if a flight has since
     // filled a request. No supplier comparison or risk premium is due.
@@ -1956,22 +1979,29 @@ export function groundMarket(
       if (lots) lots(i)
       else {
         ordered.length = 0
-        for (const { book, demand, highest } of markets)
+        for (let j = 0; j < markets.length; j++) {
+          const { book, demand, highest } = markets[j]
           if (!prepareLots(w, book, i, demand[i], highest[i], ordered))
             demand[i] = 0
+        }
       }
       settlement = 0
       if (queue) fillQueue(i, queue)
       else if (due![i].length) fillContracts(i, due![i])
-      for (const { book, demand } of markets) if (demand[i]) clearSpot(i, book)
+      for (let j = 0; j < markets.length; j++) {
+        const market = markets[j]
+        if (market.demand[i]) clearSpot(i, market.book)
+      }
       if (!wasmGaps) {
         // Every request belongs to one depot. Pooling retains links to
         // the actual requests, even when the auction compacts its queue.
-        for (const order of ordered) {
+        for (let j = 0; j < ordered.length; j++) {
+          const order = ordered[j]
           order.depot.remaining[i] = order.left
           order.depot.flow.unmet[i] = order.left
         }
-        for (const region of gaps[i]) reportGaps(region, i, incoming)
+        const users = gaps[i]
+        for (let j = 0; j < users.length; j++) reportGaps(users[j], i, incoming)
         continue
       }
       for (let r = 0; r < regions.length; r++) {

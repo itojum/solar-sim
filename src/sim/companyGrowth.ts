@@ -195,20 +195,25 @@ function eligible(f: Company) {
 // at their original position, even if the diversification tests fail.
 function opportunities(w: World, investors: Company[], customers: number[][]) {
   const lists = new Map<string, Opportunity[]>()
-  const linked: string[][] = []
-  const services: string[] = []
+  // A mature service is considered by every specialty. Retain the target
+  // lists directly so this nested loop needs no map entries or key lookups.
+  const all: Opportunity[][] = []
+  const linked: Opportunity[][][] = []
+  const services: Opportunity[][] = []
   for (const { specialty } of investors) {
     if (lists.has(specialty)) continue
-    lists.set(specialty, [])
+    const list: Opportunity[] = []
+    lists.set(specialty, list)
+    all.push(list)
     const core = factoryItems(specialty)[0]
     if (core == null) {
-      services.push(specialty)
+      services.push(list)
       continue
     }
     const related = new Set(customers[core])
     for (const [input] of products[core].recipe) related.add(input)
     related.delete(core)
-    for (const item of related) (linked[item] ??= []).push(specialty)
+    for (const item of related) (linked[item] ??= []).push(list)
   }
   for (const id in w.bases) {
     const b = w.bases[id]
@@ -226,18 +231,19 @@ function opportunities(w: World, investors: Company[], customers: number[][]) {
       const cost = plot.book * 0.1
       const entryReturn = (0.05 * shop.profit) / cost
       const site = { b, name, item, shop, plot, free, cost, entryReturn }
-      lists.get(name)?.push(site)
+      const own = lists.get(name)
+      own?.push(site)
       // Only construction materials can be drawn down by an earlier
       // investment. Recheck their shortage at each investor's turn.
       if (shop.arrears || shop.subsidy || shop.losses || !(shop.profit > 0) ||
           (item >= 0 ? item !== material && !(b.plant.stock[item] < b.plant.target[item]) : !(shop.revenue! > 0))) continue
       if (item < 0 && plot.streak >= 24) {
-        for (const [key, list] of lists) if (key !== name) list.push(site)
+        for (let i = 0; i < all.length; i++) if (all[i] !== own) all[i].push(site)
       } else {
         const peers = linked[item]
-        if (peers) for (const key of peers) if (key !== name) lists.get(key)!.push(site)
+        if (peers) for (const list of peers) if (list !== own) list.push(site)
         if (plot.streak >= 24)
-          for (const key of services) if (key !== name) lists.get(key)!.push(site)
+          for (const list of services) if (list !== own) list.push(site)
       }
     }
   }

@@ -48,9 +48,14 @@ try {
     const { result } = await session.post('Profiler.takePreciseCoverage')
     const bundle = result.find((r) => r.url === url)
     const calls = {}
+    // 直送分も既存の bookSale 列に含める。旧版には共通の記帳関数がない。
+    const delivery = bundle.functions.some(
+      (f) => f.functionName.replace(/\$\d+$/, '') === 'recordDelivery',
+    )
     for (const name of tracked) {
+      const target = name === 'bookSale' && delivery ? 'recordDelivery' : name
       const matches = bundle.functions.filter(
-        (f) => f.functionName.replace(/\$\d+$/, '') === name,
+        (f) => f.functionName.replace(/\$\d+$/, '') === target,
       )
       if (matches.length !== 1) throw Error(name + ' の関数を特定できません')
       calls[name] = matches[0].ranges[0].count

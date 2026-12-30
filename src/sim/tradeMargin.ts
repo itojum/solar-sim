@@ -17,15 +17,18 @@ import type { Base, World } from './types'
 const annual = YEAR / 30
 const commerce = 5
 
-export function tradeMargins(d: Deal) {
+function margins() {
+  return { seller: NaN, inputs: NaN, importer: NaN, carrier: NaN }
+}
+
+export function tradeMargins(d: Deal, out = margins()) {
   const goods = d.goodsCr ?? d.value
   const fee = d.haulage?.amount ?? 0
-  return {
-    seller: d.value - goods,
-    inputs: (d.materialsCr ?? 0) + fee,
-    importer: (d.landedCr ?? d.value + d.tariff) - d.value - d.tariff,
-    carrier: fee,
-  }
+  out.seller = d.value - goods
+  out.inputs = (d.materialsCr ?? 0) + fee
+  out.importer = (d.landedCr ?? d.value + d.tariff) - d.value - d.tariff
+  out.carrier = fee
+  return out
 }
 
 // Volumes are the margins deflated by consumer prices, as for research. A
@@ -71,6 +74,7 @@ export function bookMargins(
   }
   const { byId } = baseIndex(w)
   const receipts = w.unposted ?? []
+  const m = margins()
   for (let i = 0; i < receipts.length; i++) {
     const d = receipts[i]
     const from = byId.get(d.from)!, to = byId.get(d.to)!
@@ -82,7 +86,7 @@ export function bookMargins(
     const destination = from.bodyId === to.bodyId ? origin : w.bodyAccounts![to.bodyId]
     const carrier = d.haulage && w.factions[d.haulage.owner].accounts!
     postReceipt?.(d, from, to, seller, buyer, origin, destination, carrier)
-    const m = tradeMargins(d)
+    tradeMargins(d, m)
     post(from, seller, origin, m.seller, m.inputs)
     post(to, buyer, destination, m.importer, 0)
     if (carrier) post(to, carrier, destination, m.carrier, 0)

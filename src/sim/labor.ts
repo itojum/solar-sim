@@ -296,7 +296,8 @@ type Bid = {
 function clearMarket(bids: Bid[], available: number, few: number) {
   // A workshop looking for a handful of people finds them in a big city.
   let demand = 0
-  for (const bid of bids) {
+  for (let i = 0; i < bids.length; i++) {
+    const bid = bids[i]
     if (bid.left && bid.left <= few && bid.left <= available) {
       available -= bid.left
       bid.shop.workers! += bid.left
@@ -305,16 +306,17 @@ function clearMarket(bids: Bid[], available: number, few: number) {
     demand += bid.left
   }
   if (demand <= available) {
-    for (const bid of bids) bid.shop.workers! += bid.left
+    for (let i = 0; i < bids.length; i++) bids[i].shop.workers! += bids[i].left
     return
   }
   while (available > 0) {
     let weight = 0
-    for (const bid of bids) weight += bid.weight * bid.left
+    for (let i = 0; i < bids.length; i++) weight += bids[i].weight * bids[i].left
     if (!weight) break
     const price = available / weight
     let capped = false
-    for (const bid of bids) {
+    for (let i = 0; i < bids.length; i++) {
+      const bid = bids[i]
       if (!bid.left || price * bid.weight < 1) continue
       available -= bid.left
       bid.shop.workers! += bid.left
@@ -322,7 +324,8 @@ function clearMarket(bids: Bid[], available: number, few: number) {
       capped = true
     }
     if (capped) continue
-    for (const bid of bids) {
+    for (let i = 0; i < bids.length; i++) {
+      const bid = bids[i]
       const raw = price * bid.weight * bid.left
       const count = Math.floor(raw)
       bid.shop.workers! += count
@@ -330,7 +333,8 @@ function clearMarket(bids: Bid[], available: number, few: number) {
       bid.share = raw - count
     }
     bids.sort((a, b) => b.share - a.share)
-    for (const bid of bids) {
+    for (let i = 0; i < bids.length; i++) {
+      const bid = bids[i]
       if (available <= 0) break
       if (bid.share > 0) {
         bid.shop.workers!++
@@ -459,7 +463,9 @@ export function retrain(b: Base, places = courseSeats(b)) {
   if (engine?.world) return retrainMarket(engine.world, b, places)
   let need = 0,
     technical = 0
-  for (const { name, shop: x, plot, gear, roles } of operatingSites(b)) {
+  const sites = operatingSites(b)
+  for (let i = 0; i < sites.length; i++) {
+    const { name, shop: x, plot, gear, roles } = sites[i]
     if (
       academic(name) ||
       x.state === '閉鎖' ||
@@ -534,7 +540,9 @@ export function renewShifts(b: Base, automation: number, companies?: World['comp
   prepareServices(b)
   if (engine?.world) return renewMarket(engine.world, b)
   let payroll = 0
-  for (const { name, shop: x, plot } of operatingSites(b)) {
+  const sites = operatingSites(b)
+  for (let i = 0; i < sites.length; i++) {
+    const { name, shop: x, plot } = sites[i]
     x.hired = x.departures = x.reinvested = 0
     // As in recruit, keep the closure headcount for the facility record.
     if (x.state !== '閉鎖') x.dismissed = 0
@@ -1133,10 +1141,13 @@ function settleOffers(
   // If incumbents need more credentials than are available, share the
   // shortage across workplaces before allocating new vacancies by wage.
   let required = 0
-  for (const bid of credentialed)
+  for (let i = 0; i < credentialed.length; i++) {
+    const bid = credentialed[i]
     if (!bid.school) required += Math.ceil(bid.retained * bid.credential)
+  }
   open.length = 0
-  for (const bid of credentialed) {
+  for (let i = 0; i < credentialed.length; i++) {
+    const bid = credentialed[i]
     const ratio = bid.credential
     const reserved = Math.ceil(bid.retained * ratio)
     const available = Math.max(0, bid.school ? scientists : engineers)
@@ -1164,7 +1175,8 @@ function settleOffers(
   ration(open, remaining, scientists, true)
   ration(open, remaining, engineers, false)
   ration(open, remaining, skilled)
-  for (const bid of credentialed) {
+  for (let i = 0; i < credentialed.length; i++) {
+    const bid = credentialed[i]
     const ratio = bid.credential
     if (bid.shop.trainedLimit != null) {
       bid.left = 0
@@ -1215,13 +1227,8 @@ function settleOffers(
     employed = 0,
     openings = 0
   let missing = 0
-  for (const {
-    shop: x,
-    retained,
-    shareRequired,
-    shiftWage,
-    shareService,
-  } of bids) {
+  for (let i = 0; i < bids.length; i++) {
+    const { shop: x, retained, shareRequired, shiftWage, shareService } = bids[i]
     x.hired = x.workers! - retained
     x.specialists = Math.ceil(
       Math.min(x.workers!, x.trainedLimit ?? Infinity) * shareRequired,
