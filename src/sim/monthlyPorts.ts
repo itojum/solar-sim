@@ -36,13 +36,10 @@ export function portWords(areas: number, sites: number) {
   return header * areas + width * sites
 }
 
-export function preparePorts(
-  w: World,
-  sites: Base[],
-  market: Base,
-  monthly: Monthly,
-) {
-  const data = monthly.allocate(portWords(1, sites.length))
+// The mass table, consumption basket and previous price chain are shared
+// by all ports at this close. Never reuse a chain after closing accounts.
+export function portTerms(w: World) {
+  const data = new Float64Array(162)
   for (let i = 0; i < 40; i++) {
     data[i] = products[i].mass
     data[40 + i] = 0
@@ -52,10 +49,20 @@ export function preparePorts(
   for (const [id, qty] of consumerBasket) data[40 + id] = qty
   data[160] = YEAR / 30
   data[161] = cargoMonths
+  return data
+}
+
+export function preparePorts(
+  terms: Float64Array,
+  sites: Base[],
+  market: Base,
+  monthly: Monthly,
+) {
+  const data = monthly.allocate(portWords(1, sites.length))
+  data.set(terms)
   // The ground book adds warehouses in port ID order, not factory order.
-  const indices = sites.map((_, i) => i)
-  if (sites.length > 1)
-    indices.sort((a, b) => sites[a].id < sites[b].id ? -1 : sites[a].id > sites[b].id ? 1 : 0)
+  const indices = sites.length > 1 ? sites.map((_, i) => i) : undefined
+  indices?.sort((a, b) => sites[a].id < sites[b].id ? -1 : sites[a].id > sites[b].id ? 1 : 0)
   const m = market.plant!
   for (let j = 0; j < sites.length; j++) {
     const b = sites[j], p = b.plant!
@@ -67,7 +74,7 @@ export function preparePorts(
     data[start + 4] = +(b.kind === 'city')
     data[start + 5] = +!!b.blockade
     data[start + 6] = p.consumerBase ?? 0
-    data[start + 7] = indices[j]
+    data[start + 7] = indices?.[j] ?? 0
     for (let i = 0, k = start + site; i < 40; i++, k += item) {
       // Production itself supplies quantities, demand, lot quality and
       // replacement costs. Basic goods retain their local utility meters.

@@ -1245,6 +1245,7 @@ export function manufacture(
   batchIndex?: number,
   equipmentLimit?: number,
   world?: World,
+  terms?: Float64Array,
 ): Prepared | undefined {
   const available = (p.available ??= numericRow(products.length))
   if (b.status === 'abandoned') {
@@ -1319,7 +1320,7 @@ export function manufacture(
     }
     const tasks = monthly.combined
       ? prepareMonthlyBatch(monthly, block, b, district?.sites ?? batch.single, district,
-          batch.lines, normal, firstPair, f, batch, world)
+          batch.lines, normal, firstPair, f, batch, world, terms)
       : undefined
     const prepared = {
       tasks,

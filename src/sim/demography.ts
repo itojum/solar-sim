@@ -145,51 +145,69 @@ export function populationRow(
   safety: number,
   attrition: number,
 ) {
+  const row = Array<number>(79)
+  writePopulation(row, 0, b, f, space, drugAvailability, safety, attrition)
+  return row
+}
+
+// The monthly census is already backed by Wasm memory. Write each field
+// directly instead of assembling a temporary array and copying it again.
+export function writePopulation(
+  row: Float64Array | number[],
+  at: number,
+  b: Base,
+  f: Faction,
+  space: number,
+  drugAvailability: number,
+  safety: number,
+  attrition: number,
+) {
   const d = census(b)
   const t = localTech(b, f),
     health = healthTech(b, f),
     h = b.households
-  return [
-    ...(d.ages ?? initializeAges(d)),
-    ...baseHazard,
-    b.population,
-    d.adult,
-    d.elder,
-    +(b.kind === 'city'),
-    +(b.kind === 'station'),
-    +(b.kind === 'colony'),
-    +!!b.blockade,
-    b.academy?.education ?? 0.52,
-    efficiencyGrade(t.automation),
-    t.medicine,
-    t.energy,
-    t.life,
-    f.bonuses['指導者'] || 0,
-    serviceAccess(b, '医療'),
-    serviceAccess(b, '介護'),
-    serviceAccess(b, '保育'),
-    drugAvailability,
-    health.sanitation,
-    health.treatment,
-    health.longevity,
-    health.adaptation,
-    b.utilization ?? 0.75,
-    h?.hardship ?? 0,
-    b.basicCoverage ?? 1,
-    b.damage,
-    environments[b.bodyId]?.radiation ?? 2,
-    b.ring?.service ?? 0,
-    attrition,
-    b.labor?.unemployment ?? 0,
-    b.unrest,
-    space,
-    safety,
-    h?.means ?? 3.5,
-    h?.means != null ? (d.usualMeans ?? 0) : 0,
-    h?.support ?? 0.5,
-    d.prosperity ?? -1,
-    d.strain ?? -1,
-  ]
+  const ages = d.ages ?? initializeAges(d)
+  for (let i = 0; i < 21; i++) {
+    row[at + i] = ages[i]
+    row[at + 21 + i] = baseHazard[i]
+  }
+  row[at + 42] = b.population
+  row[at + 43] = d.adult
+  row[at + 44] = d.elder
+  row[at + 45] = +(b.kind === 'city')
+  row[at + 46] = +(b.kind === 'station')
+  row[at + 47] = +(b.kind === 'colony')
+  row[at + 48] = +!!b.blockade
+  row[at + 49] = b.academy?.education ?? 0.52
+  row[at + 50] = efficiencyGrade(t.automation)
+  row[at + 51] = t.medicine
+  row[at + 52] = t.energy
+  row[at + 53] = t.life
+  row[at + 54] = f.bonuses['指導者'] || 0
+  row[at + 55] = serviceAccess(b, '医療')
+  row[at + 56] = serviceAccess(b, '介護')
+  row[at + 57] = serviceAccess(b, '保育')
+  row[at + 58] = drugAvailability
+  row[at + 59] = health.sanitation
+  row[at + 60] = health.treatment
+  row[at + 61] = health.longevity
+  row[at + 62] = health.adaptation
+  row[at + 63] = b.utilization ?? 0.75
+  row[at + 64] = h?.hardship ?? 0
+  row[at + 65] = b.basicCoverage ?? 1
+  row[at + 66] = b.damage
+  row[at + 67] = environments[b.bodyId]?.radiation ?? 2
+  row[at + 68] = b.ring?.service ?? 0
+  row[at + 69] = attrition
+  row[at + 70] = b.labor?.unemployment ?? 0
+  row[at + 71] = b.unrest
+  row[at + 72] = space
+  row[at + 73] = safety
+  row[at + 74] = h?.means ?? 3.5
+  row[at + 75] = h?.means != null ? (d.usualMeans ?? 0) : 0
+  row[at + 76] = h?.support ?? 0.5
+  row[at + 77] = d.prosperity ?? -1
+  row[at + 78] = d.strain ?? -1
 }
 export function postPopulation(b: Base, out: Float64Array) {
   const d = b.demography!

@@ -4,7 +4,7 @@ import { capitalLedger } from './capital'
 import { openBank } from './credit'
 import { openBranches } from './firmBranches'
 import { gradeWords } from './lotGrade'
-import { prepareRenewal, renewalWords } from './monthlyRenewal'
+import { balanceLink, prepareRenewal, renewalWords } from './monthlyRenewal'
 import { addedLines } from './pitLines'
 import { replacementDesk } from './process'
 import type { Base, Business, Faction } from './types'
@@ -154,10 +154,12 @@ it.each(cases)(
     for (const site of sites)
       for (const shop of Object.values(site.businesses!)) {
         expect(batch.data[batch.expansion(shop)]).toBe(addedLines(site, shop))
+        expect(balanceLink(batch.expansion(shop))).toBe(batch.cash(shop))
         expect(batch.data[batch.cash(shop)]).toBe(shop.reserves)
       }
     desk.order(b, 100)
     expect(batch.cash(sites[0].businesses!.製鋼所)).toBe(-1)
+    expect(balanceLink(-1)).toBe(-1)
     expect(batch.expansion(sites[0].businesses!.製鋼所)).toBe(-1)
   },
 )

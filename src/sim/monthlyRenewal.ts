@@ -1,7 +1,7 @@
 import type { engine } from '../wasm/engine'
 import { extension } from './basicCatalog'
 import { capitalLedger } from './capital'
-import { firmBranches, payFromBranches } from './firmBranches'
+import { regionalBranches, payFromBranches, type Branches } from './firmBranches'
 import type { replacementDesk } from './process'
 import type { Base, Business, Faction } from './types'
 
@@ -10,6 +10,13 @@ type Desk = ReturnType<typeof replacementDesk>
 const header = 6
 const siteWords = 4
 const branchWords = 17
+const balanceColumn = 2, expansionColumn = 9
+
+// Both columns are in the same renewal record for this workplace.
+export function balanceLink(expansion: number) {
+  return expansion < 0 ? -1 : expansion - expansionColumn + balanceColumn
+}
+
 const ticketWords = 4
 const robotWords = 7
 const cellWords = 3
@@ -77,13 +84,14 @@ export class Renewal {
 
   private order(
     b: Base,
+    register: Branches | undefined,
     name: string,
     buyer: Business,
     kind: 0 | 1 | 2 | 'robot',
     bid: number,
     ratio = 0,
   ) {
-    const group = firmBranches(b, name)
+    const group = register?.[name]
     let first = this.positions.get(group ? group[0].shop : buyer)
     if (first === undefined) {
       first = this.shops.length
@@ -113,27 +121,28 @@ export class Renewal {
     return id === undefined ? -1 : this.start + id * branchWords + field
   }
 
-  readonly cash = (shop: Business) => this.index(shop, 2)
-  readonly expansion = (shop: Business) => this.index(shop, 9)
+  readonly cash = (shop: Business) => this.index(shop, balanceColumn)
+  readonly expansion = (shop: Business) => this.index(shop, expansionColumn)
 
   pack(b: Base, desk: Desk, monthly: Monthly) {
+    const register = regionalBranches(b)
     const { firms, buyers, buyerNames, bids } = desk.offers
     const names = b.factories ?? []
     for (let i = 0; i < names.length; i++) {
       if (!firms[i]) continue
       const x = b.businesses?.[names[i]]
-      if (x) this.order(b, names[i], x, 0, firms[i])
+      if (x) this.order(b, register, names[i], x, 0, firms[i])
     }
     const net = b.businesses?.情報通信
-    if (net && desk.budget[21]) this.order(b, '情報通信', net, 1, 1)
+    if (net && desk.budget[21]) this.order(b, register, '情報通信', net, 1, 1)
     for (let i = 0; i < buyers.length; i++)
-      this.order(b, buyerNames[i], buyers[i], 2, bids[i])
+      this.order(b, register, buyerNames[i], buyers[i], 2, bids[i])
 
     const { owners, trades, robots, loans, robotPrice } = desk.offers
     this.trades = trades
     const ordinary = this.tickets.length
     for (let i = 0; i < owners.length; i++)
-      this.order(b, trades[i], owners[i], 'robot', robots[i], loans[i])
+      this.order(b, register, trades[i], owners[i], 'robot', robots[i], loans[i])
 
     this.start = header + this.sites.length * siteWords
     const end = this.start + this.shops.length * branchWords

@@ -132,7 +132,11 @@ export fn closeMarkets(count: u32, pairs: u32, stride: u32, reserved: u32, used:
                 if (branches.len != 0 and !@import("monthlyBranches.zig").run(branches, review)) return false;
                 if (residents.len != 0 and !@import("monthlyResidents.zig").run(residents, &m.region, m.household, m.essential, m.durable, upkeep, housing, development)) return false;
                 if (ports.len != 0 and !@import("monthlyPorts.zig").run(ports, &m.region, sites, upkeep, &m.next, grade, m.robot_bid)) return false;
-                if (population.len != 0 and !@import("monthlyPopulation.zig").run(population, &m.region, sites, upkeep, residents, renewal)) return false;
+                if (population.len != 0) {
+                    const census = @import("monthlyPopulation.zig");
+                    if (!census.run(population, &m.region, sites, upkeep, residents, renewal)) return false;
+                    if (!census.link(population, links, finance)) return false;
+                }
                 if (links.len != 0 and !@import("monthlyEnvironment.zig").apply(global, links, &m.region, sites, development)) return false;
             } else {
                 for (m.sections[5..13]) |length| if (length != 0) return false;

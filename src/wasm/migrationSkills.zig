@@ -32,6 +32,13 @@ pub fn reconcileSpecialists(jobs: []f64, engineers: f64) void {
 pub fn education(skilled: f64, engineers: f64, scientists: f64, force: f64) f64 {
     return @min(1, (skilled + 3 * engineers + 6 * scientists) / @max(1, force));
 }
+// Same local participation rule before and after a move. A new census
+// has no history of missed care yet.
+pub fn participation(city: bool, trend: bool, young: f64, adult: f64, mature: f64, elder: f64, senior: f64, children: f64, nursing: f64) f64 {
+    const unpaid = if (trend) 0.13 * young * (1 - children) + 0.16 * elder * (1 - nursing) else 0;
+    const base = if (city) 0.48 * (adult + mature) / 0.57 - unpaid else 0.48;
+    return @min(0.6, @max(0.3, base + senior));
+}
 const Site = extern struct {
     population: f64,
     owner: f64,
@@ -64,9 +71,7 @@ const Site = extern struct {
     participation: f64,
 
     fn labor(s: Site) f64 {
-        const unpaid = if (s.demography != 0 and s.trend != 0) 0.13 * s.young * (1 - s.children.access()) + 0.16 * s.elder * (1 - s.nursing.access()) else 0;
-        const base = if (s.demography != 0 and s.city != 0) 0.48 * (s.adult + s.mature) / 0.57 - unpaid else 0.48;
-        return @min(0.6, @max(0.3, base + s.senior));
+        return participation(s.demography != 0 and s.city != 0, s.demography != 0 and s.trend != 0, s.young, s.adult, s.mature, s.elder, s.senior, s.children.access(), s.nursing.access());
     }
     pub fn workforce(s: Site) f64 {
         return if (s.disabled != 0) 0 else @floor(s.population * s.participation);

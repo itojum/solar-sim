@@ -62,6 +62,8 @@ const Site = extern struct {
     years: [21]f64,
     table: [30]f64,
     aged: [47]f64,
+    trend: f64,
+    force: f64,
 
     // Clinics, nursing and childcare precede all network and commercial
     // services. An insured appointment counts once against the private bill.
@@ -86,6 +88,12 @@ const Site = extern struct {
     fn assess(s: *Site) void {
         const x = &s.person;
         if (x.colony != 0) x.attrition = s.exposure + x.damage * 0.024 + s.gravity;
+        // Recruitment used last month's services. refresh reconciles the
+        // workforce again after the actual nursery and nursing visits.
+        const rate = @import("migrationSkills.zig").participation(x.city != 0, s.trend != 0, s.young, x.adult, s.mature, x.elder, s.senior, x.childcare, x.nursing);
+        s.force = @floor(x.population * rate);
+        s.employed = @min(s.employed, s.force);
+        x.unemployment = if (s.force > 0) (s.force - s.employed) / s.force else 0;
         s.table = census.plan(x.*);
         if (s.years_ready == 0) return;
         // The TS post checks migration, actual employment, all hazards and
@@ -129,8 +137,25 @@ pub fn run(data: []f64, region: *const economy.Region, sites: []const f64, upkee
     return true;
 }
 
+// Use the same world indices as extraction. Never mix up site order
+// inside a region with the order of benefit recipients within a country.
+pub fn link(data: []const f64, links: []const f64, finance: []f64) bool {
+    if (finance.len == 0) return true;
+    if (finance.len < 3 or data.len % width != 0 or links.len != data.len / width) return false;
+    var rest = finance[3..];
+    const labor = @import("siteUpkeep.zig").take([2]f64, &rest, finance[2]) orelse return false;
+    const rows: []const Site = @ptrCast(data);
+    for (rows, links) |*s, id| {
+        if (s.state == 0) continue;
+        const i = @import("environmentMonth.zig").index(id, labor.len) orelse return false;
+        if (s.state != 2 or labor[i][0] != -1) return false;
+        labor[i] = .{ s.force, s.force - s.employed };
+    }
+    return true;
+}
+
 test "insured visits, local medicine, life table and accrued years use the same closing" {
-    try std.testing.expectEqual(250, width);
+    try std.testing.expectEqual(252, width);
     var data: [width]f64 = @splat(0);
     const s: *Site = @ptrCast(&data);
     s.state = 1;
@@ -183,10 +208,43 @@ test "insured visits, local medicine, life table and accrued years use the same 
     try std.testing.expectEqual(24, s.visits[2].sales);
     try std.testing.expectEqual(0.75, x.clinic);
     try std.testing.expectEqual(0.45, x.nursing);
+    try std.testing.expectEqual(60, s.force);
+    try std.testing.expectEqual(10.0 / 60.0, x.unemployment);
+    var forecast = [_]f64{ 0, 1, 2, -1, -1, -1, -1 };
+    try std.testing.expect(!link(&data, &.{2}, &forecast));
+    try std.testing.expect(link(&data, &.{1}, &forecast));
+    try std.testing.expectEqualSlices(f64, &.{ -1, -1, 60, 10 }, forecast[3..]);
+    try std.testing.expect(!link(&data, &.{1}, &forecast));
     try std.testing.expect(s.table[27] > 0);
     try std.testing.expect(s.table[22] > s.table[23]);
     try std.testing.expect(s.aged[21 + 4] > 0);
     try std.testing.expect(s.aged[5] > 0);
     try std.testing.expectApproxEqAbs(1, s.aged[44], 1e-14);
     try std.testing.expect(!run(&data, &r, &.{}, &upkeep, &.{}, &renewal));
+}
+
+test "only a recorded gap in care reduces the next local workforce" {
+    var s = std.mem.zeroes(Site);
+    const x = &s.person;
+    x.city = 1;
+    x.population = 1000;
+    x.base = @splat(0.01);
+    x.ages[4] = 1;
+    x.adult = 0.57;
+    x.elder = 0.12;
+    x.coverage = 1;
+    s.young = 0.31;
+    s.employed = 450;
+    s.assess();
+    try std.testing.expectEqual(480, s.force);
+    s.trend = 1;
+    s.assess();
+    try std.testing.expectEqual(420, s.force);
+    try std.testing.expectEqual(420, s.employed);
+    try std.testing.expectEqual(0, x.unemployment);
+    x.childcare = 1;
+    x.nursing = 1;
+    s.assess();
+    try std.testing.expectEqual(480, s.force);
+    try std.testing.expectEqual(60.0 / 480.0, x.unemployment);
 }

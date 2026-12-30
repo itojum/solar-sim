@@ -1,7 +1,7 @@
 import { environments } from '../data/environments'
 import { efficiencyGrade } from '../data/efficiency'
 import { engine } from '../wasm/engine'
-import { populationRow, type Demography } from './demography'
+import { writePopulation, type Demography } from './demography'
 import { gravityPenalty } from './frontier'
 import { healthTech } from './healthTech'
 import { insuredShare } from './insurance'
@@ -23,7 +23,7 @@ export type PopulationPlan = {
 export const careWidth = 19
 export const person = 16 + 3 * careWidth
 const years = person + 79, table = years + 21, aged = table + 30
-const width = aged + 47
+const width = aged + 49
 export function populationWords(sites: number) {
   return width * sites
 }
@@ -62,8 +62,9 @@ export function preparePopulation(
     row[at + 13] = d.crisis
     row[at + 14] = d.incoming
     row[at + 15] = d.outgoing
+    row[at + aged + 47] = +!!d.trend.length
     prepareCare(b, row, at + 16, expansion)
-    row.set(populationRow(b, owner, 0, 0, 0, b.kind === 'city' ? 0.008 : 0), at + person)
+    writePopulation(row, at + person, b, owner, 0, 0, 0, b.kind === 'city' ? 0.008 : 0)
   }
   if (data) return { data, sites, monthly, run: monthly.runs + 1 }
 }

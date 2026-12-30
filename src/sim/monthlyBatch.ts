@@ -25,7 +25,7 @@ import { prepareReview, reviewWords } from './monthlyReview'
 import { branchWords, prepareBranches } from './monthlyBranches'
 import { prepareResidents, residentWords } from './monthlyResidents'
 import { START_DAY } from './core'
-import { portWords, preparePorts } from './monthlyPorts'
+import { portTerms, portWords, preparePorts } from './monthlyPorts'
 import { populationWords, preparePopulation } from './monthlyPopulation'
 
 type Monthly = NonNullable<typeof engine>['production']
@@ -69,6 +69,7 @@ export function prepareMonthlyBatch(
   owner: Faction,
   book: { desk: ReturnType<typeof replacementDesk>; dockLosses: number[] },
   world?: World,
+  terms?: Float64Array,
 ) {
   const sizes = block.clearing!.sections
   sizes[0] = gradeWords
@@ -108,7 +109,7 @@ export function prepareMonthlyBatch(
   sizes[14] = residents?.data.length ?? 0
   const branches = prepareBranches(district, monthly)
   sizes[15] = branches?.data.length ?? 0
-  const ports = preparePorts(world, sites, b, monthly)
+  const ports = preparePorts(terms ?? portTerms(world), sites, b, monthly)
   sizes[16] = ports.length
   const population = preparePopulation(sites, owner, monthly, renewal.expansion)
   sizes[17] = population?.data.length ?? 0

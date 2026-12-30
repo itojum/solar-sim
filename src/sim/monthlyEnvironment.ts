@@ -8,7 +8,7 @@ type Monthly = NonNullable<typeof engine>['production']
 
 // baseIndex replaces the all-sites array when membership changes.
 const positions = new WeakMap<Base[], Map<Base, number>>()
-function sitePositions(bases: Base[]) {
+export function sitePositions(bases: Base[]) {
   const known = positions.get(bases)
   if (known) return known
   const indices = new Map<Base, number>()

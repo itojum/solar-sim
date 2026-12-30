@@ -1,12 +1,13 @@
 import { engine } from '../wasm/engine'
 import { baseIndex } from './baseIndex'
 import { prepareDebt } from './bonds'
+import { sitePositions } from './monthlyEnvironment'
 import { preparePensions } from './monthlyPensions'
 import type { Base, Faction, World } from './types'
 
 type Monthly = NonNullable<typeof engine>['production']
 const header = 15
-const site = 16
+const site = 17
 type Issuer = {
   homes: Base[]
   issue: ReturnType<typeof prepareDebt>
@@ -19,10 +20,14 @@ type Issuer = {
 // bonds, by contrast, is already fixed by the previous auction. Quote its
 // coupons in the same per-issuer and per-lot order as the live ledger.
 export function prepareFinance(w: World) {
-  const { byOwner } = baseIndex(w)
+  const { byOwner, all } = baseIndex(w)
+  const positions = sitePositions(all)
   const day = w.day
   const issuers = new Map<Faction, Issuer>()
-  let words = 2
+  // Columns 3.. hold the workforce after care, in the same site order
+  // as the environmental survey. The national blocks keep issuer order.
+  const startOfCountries = 3 + 2 * all.length
+  let words = startOfCountries
   for (const id in w.factions) {
     const f = w.factions[id]
     if (f.mergedInto) continue
@@ -93,6 +98,8 @@ export function prepareFinance(w: World) {
       data = monthly.allocate(words)
       data[0] = issuers.size
       data[1] = 0
+      data[2] = all.length
+      data.fill(-1, 3, startOfCountries)
       for (const { homes, issue, at, investors } of issuers.values()) {
         data[at] = homes.length
         data[at + 1] = issue?.count ?? 0
@@ -117,6 +124,7 @@ export function prepareFinance(w: World) {
           data[k + 8] = b.unrest
           data[k + 9] = l?.incomeTax ?? 0
           data[k + 10] = l?.payroll ?? 0
+          data[k + 16] = positions.get(b)!
         }
       }
       data[1] = 1

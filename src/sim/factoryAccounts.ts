@@ -8,7 +8,7 @@ import { splitPayroll } from './goodsPayroll'
 import type { Review } from './industrialPolicy'
 import { installed } from './industry'
 import { postInvoice } from './invoices'
-import type { prepareRenewal } from './monthlyRenewal'
+import { balanceLink, type prepareRenewal } from './monthlyRenewal'
 import { numericRow } from './numericRows'
 import { diggingAt } from './ore'
 import { plantLines } from './pitLines'
@@ -90,9 +90,10 @@ export function prepareAccounts(
       data[cursor + 2] = shop.payroll ? basis(site, name) : 0
       data[cursor + 3] = shop.rate
       data[cursor + 4] = plantLines(site, shop)
-      data[cursor + 5] = renewal.expansion(shop)
+      const expansion = renewal.expansion(shop)
+      data[cursor + 5] = expansion
       data[cursor + 6] = shop.reserves
-      data[cursor + 7] = renewal.cash(shop)
+      data[cursor + 7] = balanceLink(expansion)
       data[cursor + 8] = i < firstFactory ? diggingAt(site, i) : 1
       data[cursor + 9] = ledger?.quantity[i] ?? 0
       data[cursor + 10] = ledger?.value[i] ?? 0

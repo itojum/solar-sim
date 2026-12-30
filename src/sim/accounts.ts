@@ -1,6 +1,6 @@
 import { material } from './materialId'
 import type { ResidentPlan } from './monthlyResidents'
-import { publishPorts, portIndex, PortPlans } from './monthlyPorts'
+import { publishPorts, portIndex, portTerms, PortPlans } from './monthlyPorts'
 import type { PopulationPlan } from './monthlyPopulation'
 import { prepareFinance } from './monthlyFinance'
 import type { ConstructionQuotes } from './monthlyConstruction'
@@ -844,6 +844,7 @@ function produce(w: World, cycle: number, rehearsal: boolean, opening?: Opening)
   engine?.resident?.align(areas)
   const environment = monthly?.combined && areas.length ? prepareEnvironment(w) : undefined
   const finance = environment && prepareFinance(w)
+  const terms = environment && portTerms(w)
   const scratchWords = monthly?.combined
     ? monthlyWords(areas.length, all.length, pooled, active) + (environment?.words ?? 0) + (finance?.words ?? 0)
     : Math.max(distributionReserve(largestDistrict), engine?.world ? siteReserve(active) : 0)
@@ -900,6 +901,7 @@ function produce(w: World, cycle: number, rehearsal: boolean, opening?: Opening)
       monthly ? batches.length : undefined,
       equipmentLimits?.get(sites[sites.length - 1]),
       w,
+      terms,
     )
     if (prepared) {
       if (environment) {
