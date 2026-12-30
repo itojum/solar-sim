@@ -3,11 +3,20 @@ const std = @import("std");
 // Same order as engineering.phases and projectBuild.ts.
 const Phase = enum(usize) { dome, local, global, orbit, ring, swarm };
 const Design = extern struct { months: f64, max: f64, scale: f64 };
-const Catalog = [6]Design;
+pub const Catalog = [6]Design;
 const Item = enum(usize) { water, metal, energy, fuel, oxygen, nitrogen, copper, titanium, alloy, cells, solar, rods };
 const Bill = struct { Item, f64 };
 const Stock = extern struct { quantity: f64, used: f64, inputs: f64, price: f64, reserve: f64, local: f64 };
-const Site = extern struct {
+// At most five payments, in this order: grid expansion, grid upkeep,
+// installed modules, atmosphere, new module. Only the first and last
+// increase private orders. A skipped payment is distinct from a free one.
+pub const Journal = extern struct {
+    site: f64,
+    balance: f64,
+    opening: f64,
+    charges: [5]f64,
+};
+pub const Site = extern struct {
     city: f64,
     colony: f64,
     station: f64,
@@ -92,7 +101,7 @@ const Site = extern struct {
         }
     }
     // No partial deliveries. Check all quantities before checking the account.
-    fn pay(s: *Site, bill: []const Bill, investment: bool) f64 {
+    fn pay(s: *Site, journal: ?*Journal, slot: usize, bill: []const Bill, investment: bool) f64 {
         var cost: f64 = 0;
         for (bill) |line| {
             const id, const qty = line;
@@ -101,6 +110,7 @@ const Site = extern struct {
             cost += qty * r.price;
         }
         if (s.idle != 0 or s.arrears != 0 or s.cash < cost) return -2;
+        if (journal) |j| j.charges[slot] = cost;
         s.cash -= cost;
         s.charged = 1;
         if (investment) {
@@ -111,7 +121,7 @@ const Site = extern struct {
         for (bill) |line| s.consume(line[0], line[1], investment);
         return cost;
     }
-    fn service(s: *Site) void {
+    fn service(s: *Site, journal: ?*Journal) void {
         const n = @max(0.01, s.industry);
         if (s.tech >= 3 and (s.tech < 5 or s.city != 0)) {
             const order = @min(s.stock[@backingInt(Item.rods)].quantity, @max(0, s.normal_energy * 0.0008 - s.nuclear));
@@ -122,9 +132,9 @@ const Site = extern struct {
         }
         if (s.material < @min(s.tech, 4) and s.maintenance > 0.8) {
             const id: Item = if (s.material == 1) .titanium else if (s.material == 2) .alloy else .copper;
-            if (s.pay(&.{ .{ id, 0.002 * n }, .{ .cells, 0.001 * n }, .{ .energy, 0.13 * n } }, true) >= 0) s.material += 1;
+            if (s.pay(journal, 0, &.{ .{ id, 0.002 * n }, .{ .cells, 0.001 * n }, .{ .energy, 0.13 * n } }, true) >= 0) s.material += 1;
         }
-        const regular = s.material == 1 or s.pay(&.{ .{ .metal, 0.003 * n * s.material }, .{ .energy, 0.012 * n * s.material }, .{ .cells, 0.00005 * n } }, false) >= 0;
+        const regular = s.material == 1 or s.pay(journal, 1, &.{ .{ .metal, 0.003 * n * s.material }, .{ .energy, 0.012 * n * s.material }, .{ .cells, 0.00005 * n } }, false) >= 0;
         s.maintenance = @max(0.32, @min(1, s.maintenance + @as(f64, if (regular) 0.04 else -0.01)) * (0.99 + 0.01 * s.paid));
     }
     fn next(s: *const Site, defs: *const Catalog) ?Phase {
@@ -147,13 +157,13 @@ const Site = extern struct {
         if (advanced and orbit != 0 and swarm < defs[5].max) return .swarm;
         return null;
     }
-    fn maintain(s: *Site) void {
+    fn maintain(s: *Site, journal: ?*Journal) void {
         const dome, const local, const global, const orbit, const ring, const swarm = s.installed;
         const built = dome + local + 2 * global + 2 * orbit + 6 * ring + 10 * swarm;
         if (built != 0) {
             const connected = @max(0, 1 - s.damage);
             const maintenance = s.units * built * connected;
-            const success = maintenance > 0 and s.blockade == 0 and s.pay(&.{ .{ .metal, 0.0008 * maintenance }, .{ .energy, 0.003 * maintenance }, .{ .fuel, 0.0001 * maintenance } }, false) >= 0;
+            const success = maintenance > 0 and s.blockade == 0 and s.pay(journal, 2, &.{ .{ .metal, 0.0008 * maintenance }, .{ .energy, 0.003 * maintenance }, .{ .fuel, 0.0001 * maintenance } }, false) >= 0;
             s.condition = @min(1, @max(0, s.condition + if (success) 0.016 * connected - 0.004 else -0.004));
         }
         const active = s.condition * (1 - s.damage);
@@ -163,7 +173,7 @@ const Site = extern struct {
         if (global != 0) {
             const q = global * s.units * active;
             s.released = 1;
-            s.release = if (q > 0 and s.blockade == 0 and s.pay(&.{ .{ .energy, 0.32 * q }, .{ .water, 0.03 * q }, .{ .oxygen, 0.001 * q }, .{ .nitrogen, 0.002 * q } }, false) >= 0) q else 0;
+            s.release = if (q > 0 and s.blockade == 0 and s.pay(journal, 3, &.{ .{ .energy, 0.32 * q }, .{ .water, 0.03 * q }, .{ .oxygen, 0.001 * q }, .{ .nitrogen, 0.002 * q } }, false) >= 0) q else 0;
         }
     }
     fn workRate(s: *const Site) f64 {
@@ -176,7 +186,7 @@ const Site = extern struct {
             s.stock[@backingInt(Item.energy)].local != 0 and s.stock[@backingInt(Item.metal)].local != 0 and
             s.closed == 0 and s.paid * (1 - s.damage) * s.yard_rate * s.labor != 0 and s.orders < s.slips;
     }
-    fn build(s: *Site, defs: *const Catalog) f64 {
+    fn build(s: *Site, journal: ?*Journal, defs: *const Catalog) f64 {
         if (s.job == 0) {
             const proposal = s.next(defs) orelse return 0;
             s.job = @floatFromInt(1 + @backingInt(proposal));
@@ -198,7 +208,7 @@ const Site = extern struct {
         const size = s.units * work * def.scale;
         const lift = if (remote) size * (0.006 + 0.001 * s.gravity) else size * 0.002;
         const bill = [_]Bill{ .{ .metal, 0.04 * size }, .{ .energy, 0.18 * size }, .{ .fuel, lift }, .{ .alloy, 0.0007 * size }, if (remote) .{ .solar, 0.0003 * size } else .{ .water, 0.04 * size }, .{ .oxygen, 0.0004 * size }, .{ .nitrogen, 0.0007 * size } };
-        const cost = s.pay(if (remote) bill[0..5] else &bill, true);
+        const cost = s.pay(journal, 4, if (remote) bill[0..5] else &bill, true);
         if (cost < 0) return if (cost == -1) 7 else 8;
         s.done += work;
         s.spent += cost;
@@ -216,12 +226,19 @@ const Site = extern struct {
 };
 const width = @sizeOf(Site) / 8;
 pub fn close(data: []f64) bool {
+    return post(data, null);
+}
+
+pub fn post(data: []f64, journals: ?[]Journal) bool {
     if (data.len == 0) return true;
     const start = @sizeOf(Catalog) / 8;
     if (data.len < start or (data.len - start) % width != 0) return false;
     const defs: *const Catalog = @ptrCast(data.ptr);
     const sites: []Site = @ptrCast(data[start..]);
-    for (sites) |*s| {
+    if (journals) |entries| if (entries.len != sites.len) return false;
+    for (sites, 0..) |*s, i| {
+        const journal = if (journals) |entries| &entries[i] else null;
+        if (journal) |j| j.charges = @splat(-1);
         if (!(s.job >= 0 and s.job <= defs.len and @floor(s.job) == s.job)) return false;
         s.charged = 0;
         s.invested = 0;
@@ -229,14 +246,14 @@ pub fn close(data: []f64) bool {
         s.released = 0;
         s.completed = 0;
         s.transfer = 0;
-        s.service();
+        s.service(journal);
         if (s.works == 0) {
             if (s.unmanned != 0 or s.station != 0 or (if (s.city != 0) s.energy < 3 or s.shipbuilding < 3 else s.terraform < 2 and s.energy < 3)) continue;
             s.works = 1;
             s.units = @max(0.05, @sqrt(s.base));
         } else if (s.same == 0) s.transfer = 1;
-        s.maintain();
-        s.reason = s.build(defs);
+        s.maintain(journal);
+        s.reason = s.build(journal, defs);
     }
     return true;
 }

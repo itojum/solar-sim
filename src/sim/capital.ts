@@ -25,7 +25,7 @@ export type EquipmentStock = {
   transport: number
 }
 
-function ledger(b: Base) {
+export function capitalLedger(b: Base) {
   return (b.capital ??= {
     pending: 0,
     lastInvestment: 0,
@@ -51,7 +51,7 @@ export function install(
   service = false,
 ) {
   poolLegacyPit(b, x)
-  const a = ledger(b)
+  const a = capitalLedger(b)
   addEquipment(x, amount, increment, service)
   a.stock += amount
   a.pending += amount
@@ -96,7 +96,7 @@ function seedBook(x: Business) {
 export function replacement(b: Base, x: Business, amount: number) {
   if (!(amount > 0) || x.state === '閉鎖') return
   seedBook(x)
-  const a = ledger(b)
+  const a = capitalLedger(b)
   const repair = Math.min(
     amount,
     Math.max(0, (x.originalBase ?? 0) - (x.capitalBase ?? 0)),
@@ -131,11 +131,11 @@ export function bookPit(b: Base, x: Business, units: number, value: number) {
 }
 // Robots are booked at the price paid, beside the other replacements.
 export function bookRobots(b: Base, value: number) {
-  const a = ledger(b)
+  const a = capitalLedger(b)
   a.legacyStock = (a.legacyStock ?? 0) + value
 }
 export function depreciate(b: Base) {
-  const a = ledger(b)
+  const a = capitalLedger(b)
   const shock = Math.max(0, b.damage - a.damage)
   a.damage = b.damage
   const wear = 1 + Math.max(0, 1 - (b.maintenancePaid ?? 1)) * 2
@@ -243,7 +243,7 @@ export function buildHomes(b: Base, f: Faction, credit = 0) {
     b.housing.months = b.kind === 'city' ? 6 : 9
   } else b.capacity += seats
   b.housingProjects = (b.housingProjects ?? 0) + seats / plan.added
-  const a = ledger(b)
+  const a = capitalLedger(b)
   a.housing += paid
   a.stock += paid
   a.pending += paid

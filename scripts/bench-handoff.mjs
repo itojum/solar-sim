@@ -62,7 +62,43 @@ export function handoffProbe() {
         replace(run, [end('pack'), start('compute'), run, end('compute'),
           'globalThis.__times.blocks++'].join('\n'))
       } else if (file === 'accounts.ts') {
-        wrap('monthly?.begin(areas.length, all.length, scratchWords)', 'setup')
+        const begin = 'monthly?.begin(areas.length, all.length, scratchWords)'
+        if (source.includes('applyUpkeep(operating.upkeep')) {
+          // The scratch bound now scans workplace and construction rosters.
+          before('const scratchWords = monthly?.combined', start('setup'))
+          after(begin, end('setup'))
+          // Include only the posting attempts. TS fallback, construction
+          // and lender decisions remain outside the data transfer totals.
+          const post = anchor => replace(anchor,
+            '(() => { ' + start('output') + ' const result = ' + anchor + '; ' +
+            end('output') + ' return result })()')
+          // Count accepted results, not speculatively computed rows. Only
+          // include sites with a grid, retired goods or an active campus.
+          after('const operating = tasks?.operating', [
+            'const hits = globalThis.__times.sites;',
+            'hits.total += sites.length;',
+            'if (operating) hits.upkeep += sites.length;',
+            'if (operating?.housing && !operating.work) hits.housing += sites.length;',
+          ].join('\n'))
+          before('if (!posted) repairHomes(b)', 'if (posted) hits.localHomes++;')
+          before('if (!built) develop(w, b, owner)',
+            'if (b.grid) { hits.grids++; if (built) hits.development++; }' +
+            'if (b.kind === "city") { hits.cities++; if (operating?.housing && !operating.work) hits.localHomes++; }' +
+            'const retiring = !!b.households?.retiredGoods;')
+          before('if (!recycled) reclaimDurables(b)',
+            'if (retiring) { hits.retired++; if (recycled) hits.recycling++; }')
+          replace('if (!recycled || !operating.academy?.post(b))', [
+            'const campus = recycled && operating.academy?.post(b);',
+            'if (b.academy?.active) { hits.active++; if (campus) hits.academy++; }',
+            'if (!campus)',
+          ].join('\n'))
+          post('applyUpkeep(operating.upkeep, sites, d)')
+          post('applyHousing(operating.housing, sites)')
+          post('applyHomeOrder(operating.housing, b, i, cursor)')
+          post('operating.development?.post(b, i)')
+          post('operating.recycling?.post(b)')
+          post('operating.academy?.post(b)')
+        } else wrap(begin, 'setup')
         wrap('monthly?.run()', 'run')
       } else if (file === 'regionalProduction.ts' && source.includes('postSites(d, allocation)')) {
         // Pooled sites are written back after finishProduction. Do not charge
@@ -92,7 +128,9 @@ export function handoffProbe() {
 }
 
 function counters() {
-  return { shift: 0, pack: 0, compute: 0, blocks: 0, plan: 0, close: 0,
+  const sites = { total: 0, upkeep: 0, housing: 0, cities: 0, localHomes: 0, grids: 0, development: 0,
+    retired: 0, recycling: 0, active: 0, academy: 0 }
+  return { sites, shift: 0, pack: 0, compute: 0, blocks: 0, plan: 0, close: 0,
     orders: 0, setup: 0, input: 0, run: 0, output: 0, prices: 0, learn: 0, settle: 0, regions: 0 }
 }
 
@@ -148,7 +186,11 @@ export async function measureHandoff(bundle, bytes, saved, months = 16, warmup =
         const total = performance.now() - start
         if (p.runs !== before + 1 || p.processed - areas !== t.regions || !t.regions)
           throw Error('月次Wasmの実行回数または書き戻し地域数が一致しません')
-        if (i >= warmup) rows.push({ ...handoffMonth(t, total, daily), days })
+        if (i >= warmup) {
+          const row = { ...handoffMonth(t, total, daily), days }
+          if (!daily && t.sites.total) row.sites = t.sites
+          rows.push(row)
+        }
       }
       saved = JSON.stringify(sides[0].w)
       if (i >= warmup) {
@@ -191,11 +233,12 @@ export function handoffReport(seed, { ts, wasm, warmup, same, rng }) {
       ['月次生産の入出力合計', 'exchange'], ['習熟・決済', 'settle']]
       .map(([title, key]) => '| ' + title + ' | ' + median(ts, key) + ' | — |'),
     '',
+    ...siteCoverage(ts),
     ...(dayTS.length ? [
       `日ごとの拠点処理の中央値（${dayTS.length}日・ms/日）は、TS ${median(dayTS, 'shift')}、Wasm入出力 ${median(dayWasm, 'exchange')}、Wasm計算込み ${median(dayWasm, 'shift')}。月合計には突発的に重い日もすべて含めた。`,
       '',
     ] : []),
-    '日次の比較は拠点処理だけを切り替えた。両側とも月次生産は月1回のWasm。入出力にはデータ加工や状態更新を含む。各合計の中央値を個別に算出した。',
+    '日次の比較は拠点処理だけを切り替えた。両側とも月次生産は月1回のWasm。月次の入出力には領域の見積もり、データ加工、拠点への結果反映を含む。設備購入と融資の記帳は習熟・決済に含む。各合計の中央値を個別に算出した。',
     `毎期、日次TS側の同一セーブから再開。30日後に世界JSONが一致したのは${same}/${ts.length}期、乱数状態は${rng}/${ts.length}期。`,
   ].join('\n')
 }
@@ -224,4 +267,24 @@ export function useDailyUtilities(utilities?: NonNullable<NonNullable<typeof was
       if (!error && !seen) throw Error('日次拠点の切替位置がありません')
     },
   }
+}
+
+function siteCoverage(rows) {
+  if (!rows.length || rows.some(row => !row.sites)) return []
+  const total = key => rows.reduce((n, row) => n + row.sites[key], 0)
+  return [
+    '日次TS側でWasmの結果を採用した延べ拠点数。所要時間の割合とは別に数える。',
+    '',
+    '| 工程 | 採用 | 対象 |',
+    '|---|---:|---:|',
+    ...[
+      ['インフラと修繕', 'upkeep', 'total'],
+      ['住宅と建材の一括精算', 'housing', 'total'],
+      ['都市の住宅修繕', 'localHomes', 'cities'],
+      ['電力網と開発', 'development', 'grids'],
+      ['退役品の回収', 'recycling', 'retired'],
+      ['研究所と大学', 'academy', 'active'],
+    ].map(([label, key, target]) => '| ' + label + ' | ' + total(key) + ' | ' + total(target) + ' |'),
+    '',
+  ]
 }

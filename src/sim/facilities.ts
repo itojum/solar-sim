@@ -1,3 +1,4 @@
+import type { ConstructionQuotes } from './monthlyConstruction'
 import { residentialCoverage } from './housing'
 import { currentWorkplaces, invalidateWorkplaces } from './workplaces'
 import { surveyBuildings, upkeepFactor } from './vintage'
@@ -563,7 +564,7 @@ export function materialOrders(b: Base) {
 }
 
 // Runs after the monthly market, when makers have delivered to the port.
-export function build(w: World, b: Base, f: Faction) {
+export function build(w: World, b: Base, f: Faction, quotes?: ConstructionQuotes) {
   if (
     b.blockade ||
     b.damage > 0.25 ||
@@ -576,15 +577,16 @@ export function build(w: World, b: Base, f: Faction) {
   // Settlers put up their kiln first. It supplies every later project.
   if (b.kit && b.factoryProjects?.some((project) => project.name === kiln))
     return
-  advance(w, b, f, 'homesite')
-  advance(w, b, f, 'slipway')
-  advance(w, b, f, 'construction')
+  advance(w, b, f, 'homesite', quotes)
+  advance(w, b, f, 'slipway', quotes)
+  advance(w, b, f, 'construction', quotes)
 }
 function advance(
   w: World,
   b: Base,
   f: Faction,
   slot: 'construction' | 'homesite' | 'slipway',
+  quotes?: ConstructionQuotes,
 ) {
   const project = b[slot]
   if (!project) return
@@ -593,7 +595,8 @@ function advance(
     return
   }
   const { name, cost, target, capacityAdded, months } = project
-  const work = installment(b, months, project.spentMonths)
+  const quote = quotes?.quote(project)
+  const work = quote?.[0] ?? installment(b, months, project.spentMonths)
   const client: Client =
     target === -1 || target === -4
       ? { homes: true }
@@ -606,7 +609,7 @@ function advance(
                 : (b.facilities[target]?.type ?? name),
           }
   project.spentMonths +=
-    work * buyMaterial(w, b, f, client, (jobUnits(project) * work) / months)
+    work * buyMaterial(w, b, f, client, quote?.[1] ?? (jobUnits(project) * work) / months)
   if (!isDone(project.spentMonths, months)) return
   b[slot] = undefined
   b.lastInvestment = {

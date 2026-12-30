@@ -35,7 +35,7 @@ const Department = extern struct {
         d.reason = if (d.hiring == 0) 0 else if (use == 0) 1 else if (uptime < 0.99) 2 else if (d.workers < d.jobs) 3 else 4;
     }
 };
-const Campus = extern struct {
+pub const Campus = extern struct {
     force: f64,
     skilled: f64,
     engineers: f64,
@@ -132,9 +132,14 @@ const Campus = extern struct {
     }
 };
 const width = @sizeOf(Campus) / 8;
-fn count(v: f64, max: usize) ?usize {
+pub fn count(v: f64, max: usize) ?usize {
     if (!(v >= 0 and v <= @as(f64, @floatFromInt(max)) and @floor(v) == v)) return null;
     return @intFromFloat(v);
+}
+pub fn settle(a: *Campus, thresholds: []const f64, jobs: []f64) void {
+    a.operate();
+    a.apprenticeships();
+    a.train(thresholds, jobs);
 }
 pub fn close(data: []f64) bool {
     if (data.len == 0) return true;
@@ -145,9 +150,7 @@ pub fn close(data: []f64) bool {
         if (rest.len < width) return false;
         const a: *Campus = @ptrCast(rest.ptr);
         const jobs = count(a.jobs, rest.len - width) orelse return false;
-        a.operate();
-        a.apprenticeships();
-        a.train(thresholds, rest[width..][0..jobs]);
+        settle(a, thresholds, rest[width..][0..jobs]);
         rest = rest[width + jobs ..];
     }
     return true;

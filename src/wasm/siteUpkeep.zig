@@ -44,9 +44,9 @@ pub const Assets = extern struct {
 };
 
 const material = 33;
-const Terms = extern struct { year: f64, price: f64, mass: [40]f64 };
+pub const Terms = extern struct { year: f64, price: f64, mass: [40]f64 };
 const Store = extern struct { used: f64, spoiled: f64, held: f64 };
-const Site = extern struct {
+pub const Site = extern struct {
     held: f64,
     due: f64,
     used: f64,
@@ -87,6 +87,10 @@ const Site = extern struct {
             if (i != material) j += 1;
             demand += mass * (@max(0, p.used - p.spoiled) + @max(0, p.held) / 60);
         }
+        b.priceHandling(terms, demand);
+    }
+
+    pub fn priceHandling(b: *Site, terms: *const Terms, demand: f64) void {
         const lines = if (b.assets.lines < 0) b.population / 1000 else b.assets.lines;
         const installed = if (b.capital < 0) @max(1, 70 * lines) else b.capital;
         const staff = if (b.force != 0) @min(1, b.employed / b.force) else 0;
@@ -103,7 +107,7 @@ const Site = extern struct {
         b.price = price;
     }
 
-    fn repair(b: *Site) void {
+    pub fn repair(b: *Site) void {
         b.drawn = 0;
         if (b.plant == 0 or !(b.due > 0)) return;
         const used = @min(b.due, b.held);
@@ -118,7 +122,7 @@ const Site = extern struct {
     }
 };
 
-fn take(comptime T: type, rest: *[]f64, amount: f64) ?[]T {
+pub fn take(comptime T: type, rest: *[]f64, amount: f64) ?[]T {
     const width = @sizeOf(T) / 8;
     if (!(amount >= 0 and amount <= @as(f64, @floatFromInt(rest.len / width)) and amount == @floor(amount))) return null;
     const n: usize = @intFromFloat(amount);

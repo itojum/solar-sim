@@ -37,7 +37,7 @@ const Market = extern struct {
     opening: Column,
     expand_orders: f64,
     basic_demand: [5]f64,
-    sections: [3]f64,
+    sections: [10]f64,
 };
 
 export fn marketSize() usize {
@@ -93,6 +93,28 @@ export fn closeMarkets(count: u32, pairs: u32, stride: u32, reserved: u32, used:
             } else if (sites.len != 0) return false;
             if (learning.len != @as(usize, @intFromFloat(m.region.dock_count)) * @import("clusterLearning.zig").site_words) return false;
             if (!@import("clusterLearning.zig").run(&m.region, learning, entries[0..pairs], first_pair, sites)) return false;
+            const renewal = take(&remaining, m.sections[3]) orelse return false;
+            const upkeep = take(&remaining, m.sections[4]) orelse return false;
+            const housing = take(&remaining, m.sections[5]) orelse return false;
+            const development = take(&remaining, m.sections[6]) orelse return false;
+            const recycling = take(&remaining, m.sections[7]) orelse return false;
+            const academy = take(&remaining, m.sections[8]) orelse return false;
+            const work = take(&remaining, m.sections[9]) orelse return false;
+            // Isolated manufacture has no site close. A world close consumes
+            // the actual delivered equipment before quoting any repair.
+            if (renewal.len != 0) {
+                const bill = m.renewal;
+                if (!@import("monthlyRenewal.zig").run(renewal, bill.factory, bill.network, bill.routine, m.filled[26])) return false;
+            }
+            if (upkeep.len != 0) {
+                if (renewal.len == 0) return false;
+                if (!@import("monthlyUpkeep.zig").run(upkeep, &m.region, sites, renewal, m.civil, m.next[33])) return false;
+                if (!@import("construction.zig").quote(work)) return false;
+                if (housing.len != 0 and !@import("monthlyHousing.zig").run(housing, &m.region, upkeep, m.next[33], work.len != 0)) return false;
+                if (development.len != 0 and !@import("monthlyProjects.zig").run(development, &m.region, sites, renewal, upkeep)) return false;
+                if (recycling.len != 0 and !@import("monthlyReclaim.zig").run(recycling, &m.region, sites, development, &m.next, grade)) return false;
+                if (academy.len != 0 and !@import("monthlyAcademy.zig").run(academy, &m.region, sites, development, recycling, upkeep, m.next[24])) return false;
+            } else if (housing.len != 0 or development.len != 0 or recycling.len != 0 or academy.len != 0 or work.len != 0) return false;
         }
     }
     // Every market must validate before any live inventory changes.
@@ -176,6 +198,13 @@ test {
     _ = @import("lotGrade.zig");
     _ = @import("siteAllocation.zig");
     _ = @import("clusterLearning.zig");
+    _ = @import("monthlyRenewal.zig");
+    _ = @import("monthlyUpkeep.zig");
+    _ = @import("monthlyHousing.zig");
+    _ = @import("construction.zig");
+    _ = @import("monthlyProjects.zig");
+    _ = @import("monthlyReclaim.zig");
+    _ = @import("monthlyAcademy.zig");
 }
 
 test "monthly sections cannot read another region's entries" {

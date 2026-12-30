@@ -6,7 +6,7 @@ import { found } from './economy'
 import { newRing } from './frontier'
 import { createWorld } from './index'
 import { develop } from './projects'
-import { projectBuild } from './projectBuild'
+import { prepareProjects, projectBuild } from './projectBuild'
 import type { Base, World } from './types'
 
 function yard() {
@@ -144,4 +144,32 @@ it('preserves partial progress during shortages, technical regressions and trans
   unattended.works = undefined
   unattended.unmanned = true
   check(w, sites)
+})
+
+it('発電会社の先行出資後に全請求を順に賄える場合だけ開発結果を採用する', () => {
+  const { w, b } = yard()
+  const seller = b.businesses![b.facilities[2].type]
+  const host = {
+    allocate: (n: number) => new Float64Array(n),
+  } as unknown as Parameters<typeof prepareProjects>[4]
+  function plan() {
+    const x = prepareProjects(w, [b], () => true, () => -1, host)!
+    // Opening balance 20, two investments and a maintenance payment.
+    x.data.set([20, 3, 1, -1, -1, 4], 2)
+    const site = 8 + 18
+    x.data[site + 45] = x.data[site + 46] = 1
+    return x
+  }
+  const failed = plan()
+  seller.reserves = 7
+  seller.reinvested = 6
+  b.plant!.privateOrders = 5
+  const before = structuredClone(b)
+  expect(failed.post(b, 0)).toBe(false)
+  expect(structuredClone(b)).toStrictEqual(before)
+  seller.reserves = 9
+  expect(plan().post(b, 0)).toBe(true)
+  expect(seller.reserves).toBe(1)
+  expect(seller.reinvested).toBe(14)
+  expect(b.plant!.privateOrders).toBe(12)
 })

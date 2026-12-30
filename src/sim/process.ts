@@ -7,6 +7,7 @@ import { borrowForProject, projectCredit } from './credit'
 import { installRobots, robotOrder, robotWorth } from './robots'
 import { factoryLayout, factorySites, firstFactory } from './factories'
 import type { ProductionLine } from './products'
+import type { Renewal } from './monthlyRenewal'
 import type { Base, Business, Faction } from './types'
 
 type Recipe = [number, number][]
@@ -92,6 +93,11 @@ export function replacementDesk() {
   let robotPrice = 0
   const firms = new Float64Array(40)
   const delivered = new Float64Array(40)
+  const offers = {
+    firms, buyers, bids, buyerNames, owners, robots, loans, trades,
+    get robotPrice() { return robotPrice },
+    batch: undefined as Renewal | undefined,
+  }
   // Robots wanted by firms that would buy once the price has come down.
   let interest = 0,
     offered = 0
@@ -105,6 +111,7 @@ export function replacementDesk() {
     equipmentLimit?: number,
     snapshot?: Snapshot,
   ) {
+    offers.batch?.reset()
     const p = b.plant
     let buyerCount = 0
     let ownerCount = 0
@@ -236,11 +243,8 @@ export function replacementDesk() {
     for (const { site, shop, weight } of sites)
       replacement(site, shop, cost * weight)
   }
-  function settle(
-    b: Base,
-    f?: Faction,
-    bill?: { factory: number; network: number; routine: number },
-  ) {
+  type Bill = { factory: number; network: number; routine: number }
+  function settleReplacements(b: Base, bill?: Bill) {
     const names = b.factories ?? []
     let paid = 0
     const share = bill?.factory ?? 0.35 * delivered[25] + 0.65 * delivered[26]
@@ -274,19 +278,23 @@ export function replacementDesk() {
       paid += cost
       renew(b, buyerNames[j], x, cost)
     }
+    return paid
+  }
+  // The bank can lend less than the opening quote after earlier regions
+  // have already borrowed. Commit loans in the same order in both engines.
+  function grant(b: Base, f: Faction | undefined, j: number, requested: number) {
+    if (!f || !(requested > 0)) return 0
+    const site = borrower(b, trades[j])
+    const loan = Math.min(requested, projectCredit(site, f, trades[j], false))
+    if (loan > 0) borrowForProject(site, f, trades[j], loan, 16)
+    return loan
+  }
+  function settleLocally(b: Base, f?: Faction, bill?: Bill) {
+    let paid = settleReplacements(b, bill)
     for (let j = 0; j < owners.length; j++) {
       const units = robots[j] * delivered[26]
       const cost = units * robotPrice
-      // Loans granted earlier today have used up part of the bank's room.
-      let loan = 0
-      if (f && loans[j] > 0 && cost > 0) {
-        const site = borrower(b, trades[j])
-        loan = Math.min(
-          cost * loans[j],
-          projectCredit(site, f, trades[j], false),
-        )
-        if (loan > 0) borrowForProject(site, f, trades[j], loan, 16)
-      }
+      const loan = grant(b, f, j, cost * loans[j])
       owners[j].reserves += loan - cost
       paid += cost
       const sites = payFromBranches(b, trades[j], cost - loan)
@@ -300,9 +308,13 @@ export function replacementDesk() {
         bookRobots(b, cost)
       }
     }
+    return paid
+  }
+  function settle(b: Base, f?: Faction, bill?: Bill) {
+    const paid = offers.batch?.post(b, f, grant) ?? settleLocally(b, f, bill)
     b.plant!.privateOrders = (b.plant!.privateOrders ?? 0) + paid
   }
-  return { order, settle, budget, delivered, waiting,
+  return { order, settle, budget, delivered, waiting, offers,
     needsBank() { return owners.some((_, i) => loans[i] > 0) },
   }
 }

@@ -3,7 +3,7 @@ const std = @import("std");
 fn initial(price: f64, reference: f64) f64 {
     return if (std.math.isFinite(price) and price > 0) price else reference;
 }
-const Lot = extern struct {
+pub const Lot = extern struct {
     held: f64,
     target: f64,
     price: f64,
@@ -36,7 +36,7 @@ const Lot = extern struct {
         l.valued = 1;
     }
 };
-const Site = extern struct {
+pub const Site = extern struct {
     retired: f64,
     eligible: f64,
     colony: f64,
@@ -113,7 +113,7 @@ const Site = extern struct {
         s.cost = cost * rate;
         s.proceeds = proceeds * rate;
     }
-    fn reclaim(s: *Site) void {
+    pub fn reclaim(s: *Site) void {
         if (s.eligible == 0 or !(s.retired > 0)) return;
         s.sort();
         const recovery: f64 = 0.27 * 0.88 * 0.5;

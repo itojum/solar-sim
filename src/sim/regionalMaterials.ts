@@ -81,6 +81,10 @@ export function reserveMaterials(d: District, f: Faction) {
     p.stock[material] = lots[4 * i + 2] =
       repairs[i] * repairShare + works[i] * buildShare + homes[i] * homeShare
   }
+  return settleMaterials(sites, lots)
+}
+
+export function settleMaterials(sites: District['sites'], lots: Float64Array) {
   // The project pays where the work happened. Record the sale only at
   // the warehouse releasing the goods. Prefer local lots, then divide the
   // remaining draw among warehouses in proportion to their real surplus.

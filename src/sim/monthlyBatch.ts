@@ -1,5 +1,5 @@
 import type { Region, engine } from '../wasm/engine'
-import type { Base } from './types'
+import type { Base, Faction, World } from './types'
 import type { District } from './regionalProduction'
 import type { ProductionLine } from './products'
 import { gradeWords, prepareGrades } from './lotGrade'
@@ -10,17 +10,42 @@ import {
   siteWords,
 } from './siteAllocation'
 import { learningSiteWords, prepareLearning } from './clusterLearning'
+import type { replacementDesk } from './process'
+import { operatingSites } from './workplaces'
+import { strata } from './households'
+import { prepareRenewal, renewalWords } from './monthlyRenewal'
+import { prepareUpkeep, upkeepWords } from './monthlyUpkeep'
+import { housingWords, prepareHousing } from './monthlyHousing'
+import { constructionWords, jobCount, prepareConstruction } from './monthlyConstruction'
+import { prepareProjects, projectWords } from './projectBuild'
+import { prepareReclaim, reclaimWords } from './monthlyReclaim'
+import { academyWords, prepareAcademy } from './monthlyAcademy'
 
 type Monthly = NonNullable<typeof engine>['production']
 
 // Allocate once before binding any typed views. Only pooled sites need a
 // journal of their own. The upper bound covers every possible recipe.
-export function monthlyWords(areas: number, sites: number, pooled: number) {
-  return areas * (gradeWords + allocationRegionWords) +
+export function monthlyWords(areas: number, sites: number, pooled: number, active?: Base[]) {
+  let extra = 0
+  if (active) {
+    let shops = 0, factories = 0, facilities = 0, groups = 0, jobs = 0
+    for (const b of active) {
+      jobs += jobCount(b)
+      factories += b.factories?.length ?? 0
+      facilities += b.facilities.length
+      shops += Math.max(operatingSites(b).length, (b.factories?.length ?? 0) + b.facilities.length + 8)
+      groups += b.households?.groups.length ?? strata.length
+    }
+    extra = renewalWords(areas, sites, shops) +
+      upkeepWords(areas, sites, factories, facilities) +
+      housingWords(areas, sites, groups) + projectWords(areas, sites) +
+      reclaimWords(sites) + academyWords(sites, shops) + constructionWords(sites, jobs)
+  }
+  return extra + areas * (gradeWords + allocationRegionWords) +
     sites * learningSiteWords + pooled * allocationSiteWords
 }
 
-// Keep the section order in lockstep with closeMarkets. All three jobs
+// Keep the section order in lockstep with closeMarkets. Later jobs
 // consume the production result in place, without returning to the host.
 export function prepareMonthlyBatch(
   monthly: Monthly,
@@ -31,6 +56,9 @@ export function prepareMonthlyBatch(
   lines: ProductionLine[],
   normal: ArrayLike<number>,
   firstPair: number,
+  owner: Faction,
+  book: { desk: ReturnType<typeof replacementDesk>; dockLosses: number[] },
+  world?: World,
 ) {
   const sizes = block.clearing!.sections
   sizes[0] = gradeWords
@@ -41,5 +69,24 @@ export function prepareMonthlyBatch(
   if (district) prepareSites(district, monthly.allocate(sizes[1]))
   const learning = monthly.allocate(sizes[2])
   prepareLearning(sites, normal, learning)
-  return { grades, learning }
+  sizes.fill(0, 3)
+  if (!world) return { grades, learning }
+  const renewal = prepareRenewal(b, book.desk, monthly)
+  sizes[3] = renewal.data.length
+  const upkeep = prepareUpkeep(b, owner, sites, district, book.dockLosses, renewal.expansion, monthly)
+  sizes[4] = upkeep.length
+  // Construction draws from the same regional warehouse as housing.
+  // Until it is in the batch, interleave it with home repairs in site order.
+  const eligible = (site: Base) => !world.postwar?.some(c => c.baseId === site.id)
+  const housing = sites.every(eligible) ? prepareHousing(sites, district, monthly) : undefined
+  sizes[5] = housing?.length ?? 0
+  const development = prepareProjects(world, sites, eligible, renewal.cash, monthly)
+  sizes[6] = development?.data.length ?? 0
+  const recycling = prepareReclaim(sites, eligible, monthly)
+  sizes[7] = recycling?.data.length ?? 0
+  const academy = prepareAcademy(world, sites, eligible, monthly)
+  sizes[8] = academy?.data.length ?? 0
+  const work = prepareConstruction(sites, monthly)
+  sizes[9] = work?.data.length ?? 0
+  return { grades, learning, operating: { upkeep, housing, development, recycling, academy, work } }
 }

@@ -794,6 +794,14 @@ test('日次の比較は当番国の計画と決算を除き、月次の受注�
   assert.ok(report.includes('日次の入出力合計 | — | 10.500'))
   assert.ok(report.includes('月次生産の入出力合計 | 3.750 | —'))
   assert.ok(report.includes('0/2期、乱数状態は2/2期'))
+  assert.ok(!report.includes('延べ拠点数'))
+  const sites = { total: 5, upkeep: 5, housing: 2, localHomes: 1, cities: 1, grids: 3, development: 1, retired: 0,
+    recycling: 0, active: 2, academy: 1 }
+  const measured = handoffReport(0, { warmup: 2, ts: [{ ...ts, sites }, { ...ts, sites }],
+    wasm: [wasm, wasm], same: 2, rng: 2 })
+  assert.ok(measured.includes('住宅と建材の一括精算 | 4 | 10'))
+  assert.ok(measured.includes('電力網と開発 | 2 | 6'))
+  assert.ok(measured.includes('退役品の回収 | 0 | 0'))
 })
 
 test('日次の受け渡しと同じ拠点処理を比べ、未完了のシードは倍率に入れない', () => {
@@ -820,6 +828,11 @@ test('日次比較専用のビルドで切替と入出力の計測位置を照�
     for (const file of ['sim/index', 'sim/accounts', 'sim/products', 'sim/regionalProduction', 'wasm/utilities', 'wasm/bench']) {
       const url = new URL('../src/' + file + '.ts', import.meta.url)
       const output = plugin.transform(readFileSync(url, 'utf8'), url.pathname)
+      if (file === 'sim/accounts' && plugin.name === 'bench-handoff') {
+        assert.equal(output.match(/__times\.output/g)?.length, 6)
+        assert.match(output, /const __setup = performance.now\(\);\s+const scratchWords/)
+        assert.ok(!output.includes('const result = develop('))
+      }
       if (file === 'sim/regionalProduction' && plugin.name === 'bench-handoff')
         assert.match(output, /postSites\(d, allocation\)\s*globalThis\.__times\.output/)
       if (file === 'sim/index') {

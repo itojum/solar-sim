@@ -1,3 +1,4 @@
+import type { ConstructionQuotes } from './monthlyConstruction'
 import { facilityBuild } from './facilityBuild'
 import { closeTraining, maintainSites, siteReserve } from './siteMonth'
 import { productionFinance, closeProductionFinance } from './productionFinance'
@@ -11,6 +12,8 @@ import type { OrderBook, PortOrders } from './orderBook'
 import type { Port } from './portQuotes'
 import { settlePorts } from './merchantWasm'
 import { monthlyWords } from './monthlyBatch'
+import { applyUpkeep } from './monthlyUpkeep'
+import { applyHousing, applyHomeOrder, firstHousehold } from './monthlyHousing'
 import { distributionReserve } from './regionalWasm'
 import { basicPrices, postMargins } from './closingWasm'
 import { volumes } from '../wasm/volumes'
@@ -830,7 +833,7 @@ function produce(w: World, cycle: number, rehearsal: boolean, opening?: Opening)
   const monthly = engine?.production
   engine?.resident?.align(areas)
   const scratchWords = monthly?.combined
-    ? monthlyWords(areas.length, all.length, pooled)
+    ? monthlyWords(areas.length, all.length, pooled, active)
     : Math.max(distributionReserve(largestDistrict), engine?.world ? siteReserve(active) : 0)
   monthly?.begin(areas.length, all.length, scratchWords)
   for (const sites of areas) {
@@ -882,6 +885,7 @@ function produce(w: World, cycle: number, rehearsal: boolean, opening?: Opening)
       extra,
       monthly ? batches.length : undefined,
       equipmentLimits?.get(sites[sites.length - 1]),
+      w,
     )
     if (prepared) batches.push(prepared)
     else finishArea(sites, market, owner, d)
@@ -901,7 +905,7 @@ function produce(w: World, cycle: number, rehearsal: boolean, opening?: Opening)
     }
     finishProduction(prepared)
     if (!operating) finishArea(district?.sites ?? [b], b, w.factions[b.ownerId],
-      district, prepared.batch.lines, !!prepared.tasks)
+      district, prepared.batch.lines, prepared.tasks)
     else if (district) {
       distributeProduction(district)
       for (const site of district.sites) learnLocalProduction(site, undefined, prepared.batch.lines)
@@ -933,11 +937,11 @@ function produce(w: World, cycle: number, rehearsal: boolean, opening?: Opening)
     }
   }
 
-  function construct(b: Base, owner: Faction) {
+  function construct(b: Base, owner: Faction, quotes?: ConstructionQuotes) {
     if (w.postwar) reconstruct(w, b)
     if (engine?.world) facilityBuild(engine.world, w, b, owner)
-    else build(w, b, owner)
-    buildFactory(w, b, owner)
+    else build(w, b, owner, quotes)
+    buildFactory(w, b, owner, quotes)
   }
 
   function finishArea(
@@ -946,26 +950,45 @@ function produce(w: World, cycle: number, rehearsal: boolean, opening?: Opening)
     owner: Faction,
     d?: District,
     lines?: ProductionLine[],
-    learned = false,
+    tasks?: NonNullable<ReturnType<typeof manufacture>>['tasks'],
   ) {
     if (d) distributeProduction(d)
-    const settleMaterials = d && reserveMaterials(d, owner)
+    let changed: Set<Base> | undefined
+    const operating = tasks?.operating
+    const settleMaterials = operating ? applyUpkeep(operating.upkeep, sites, d) : d && reserveMaterials(d, owner)
+    if (operating?.housing && !operating.work) applyHousing(operating.housing, sites)
+    else {
+      let cursor = firstHousehold(sites)
+      for (let i = 0; i < sites.length; i++) {
+        const b = sites[i]
+        if (!operating) {
+          if (d && !tasks) learnLocalProduction(b, undefined, lines)
+          prepareInfrastructure(b)
+          repairSites(b, owner, d?.repairs[i])
+        }
+        const before = b.lastInvestment, plants = b.factories?.length
+        const home = !!b.homesite || b.construction?.target === -1 || b.construction?.target === -4
+        construct(b, owner, operating?.work)
+        if (operating && (b.lastInvestment !== before || b.factories?.length !== plants))
+          (changed ??= new Set()).add(b)
+        if (b.kind === 'city') {
+          const posted = !!operating?.housing && !home && applyHomeOrder(operating.housing, b, i, cursor)
+          if (!posted) repairHomes(b)
+          if (!b.blockade) cursor += 2 * (b.households?.groups.length ?? 0)
+        }
+      }
+      settleMaterials?.()
+    }
     for (let i = 0; i < sites.length; i++) {
       const b = sites[i]
-      if (d && !learned) learnLocalProduction(b, undefined, lines)
-      prepareInfrastructure(b)
-      // Use the post-manufacture repair bill that reserved the material.
-      // Earlier forecasts predate this month's actual equipment purchases.
-      repairSites(b, owner, d?.repairs[i])
-      construct(b, owner)
-      repairHomes(b)
-    }
-    settleMaterials?.()
-    for (const b of sites) {
-      develop(w, b, owner)
-      // Charge recycling power before the local utility closes its sales.
-      reclaimDurables(b)
-      settleAcademy(b, owner.knowledge?.count.automation)
+      // Any intervening purchase invalidates the dependent energy meters.
+      // Never overwrite a newer local stock with a projected balance.
+      const built = !!operating && !changed?.has(b) && (!b.grid || !!operating.development?.post(b, i))
+      if (!built) develop(w, b, owner)
+      const recycled = built && (!b.households?.retiredGoods || !!operating.recycling?.post(b))
+      if (!recycled) reclaimDurables(b)
+      if (!recycled || !operating.academy?.post(b))
+        settleAcademy(b, owner.knowledge?.count.automation)
     }
     reviewArea(sites, market, owner, d)
   }

@@ -20,7 +20,7 @@ const Header = extern struct {
     recovery_power: f64,
 };
 
-const Site = extern struct {
+pub const Site = extern struct {
     population: f64,
     rations: f64,
     words: f64,
@@ -47,13 +47,25 @@ fn index(n: f64, limit: usize) ?usize {
     return @intFromFloat(n);
 }
 
-// Learning sees local production, including the emergency oxygen lot.
-// Daily production (items 0..4) stays on the original meters in TS.
-pub fn made(data: []const f64, site: usize) ?*const Goods {
+pub fn stores(data: []const f64, count: usize) ?[]const Site {
+    if (data.len < header or count > (data.len - header) / width) return null;
+    const h: *const Header = @ptrCast(data.ptr);
+    if (h.ready != 1 or h.sites != @as(f64, @floatFromInt(count))) return null;
+    return @ptrCast(data[header..][0 .. count * width]);
+}
+
+pub fn siteRow(data: []const f64, site: usize) ?*const Site {
     if (data.len < header) return null;
     const h: *const Header = @ptrCast(data.ptr);
     if (h.ready != 1 or site >= (index(h.sites, (data.len - header) / width) orelse return null)) return null;
     const s: *const Site = @ptrCast(data[header + site * width ..].ptr);
+    return s;
+}
+
+// Learning sees local production, including the emergency oxygen lot.
+// Daily production (items 0..4) stays on the original meters in TS.
+pub fn made(data: []const f64, site: usize) ?*const Goods {
+    const s = siteRow(data, site) orelse return null;
     return &s.output;
 }
 

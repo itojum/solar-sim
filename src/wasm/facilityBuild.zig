@@ -4,7 +4,6 @@ const std = @import("std");
 // purchase before the next buyer sees the changed collateral and facilities.
 const header = 14;
 const width = 17;
-const prices = [_]f64{ 1, 2.1, 0.55, 1.6, 2.2 };
 
 fn quote(data: []f64) bool {
     if ((data.len - header) % width != 0) return false;
@@ -15,11 +14,7 @@ fn quote(data: []f64) bool {
         const p = data[i..][0..width];
         p[16] = 0;
         if (blocked) continue;
-        if (std.math.isNan(p[3])) {
-            var value: f64 = 0;
-            for (prices, 0..) |price, j| value += p[4 + j] * price;
-            p[3] = 0.2 * value / 6.7;
-        }
+        if (std.math.isNan(p[3])) p[3] = @import("construction.zig").units(p[4..9]);
         p[14] = @min(rate, @max(0, p[1] - p[2]));
         p[15] = p[3] * p[14] / p[1];
         p[16] = if (p[0] == -1 or p[0] == -4) 1 else if (p[0] == -2) 2 else 3;

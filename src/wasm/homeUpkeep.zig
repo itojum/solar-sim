@@ -1,6 +1,6 @@
 const std = @import("std");
 
-const Group = extern struct {
+pub const Group = extern struct {
     savings: f64,
     spent: f64,
 
@@ -8,7 +8,7 @@ const Group = extern struct {
         return 0.1 * @max(0, g.savings - g.spent);
     }
 };
-const Site = extern struct {
+pub const Site = extern struct {
     city: f64,
     eligible: f64,
     population: f64,
@@ -32,7 +32,7 @@ const Site = extern struct {
     fn load(s: *const Site) f64 {
         return s.population + 0.2 * @max(0, s.capacity - s.population);
     }
-    fn estimate(s: *const Site, dwelling: f64, year: f64) f64 {
+    pub fn estimate(s: *const Site, dwelling: f64, year: f64) f64 {
         if (s.city == 0 or s.eligible == 0 or s.cost == 0 or std.math.isNan(s.cost)) return 0;
         const dear = s.price / s.cost;
         const age = if (s.units == 0) 1 else 1 + @min(0.5, @max(0, ((s.day - s.built) / year - 10) / 100));
@@ -41,7 +41,7 @@ const Site = extern struct {
         return s.load() * dwelling / 600 * age * factor;
     }
 
-    fn buy(s: *Site, dwelling: f64, groups: []Group) void {
+    pub fn buy(s: *Site, dwelling: f64, groups: []Group) void {
         s.paid = 0;
         if (s.city != 0) s.condition = @max(0.6, s.condition - 1.0 / 600.0);
         const units = @min(s.due, s.held);

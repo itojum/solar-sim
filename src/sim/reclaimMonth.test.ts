@@ -125,3 +125,47 @@ it('clears retired goods even when there is no plant and respects eligibility an
   delete absent.households
   compare(sites)
 })
+
+it('月次の回収は新しい電力・原料の引き出しを上書きせず、古い帳簿ではTSに戻す', async () => {
+  const { marketEngine } = await import('../test/wasm')
+  const { prepareReclaim, reclaimWords } = await import('./monthlyReclaim')
+  const [a, noGrid, building, legacy] = Array.from({ length: 4 }, colony)
+  for (const b of [a, building, legacy]) b.grid = {} as NonNullable<Base['grid']>
+  delete legacy.plant!.stockFreight
+  const sites = [a, noGrid, building, legacy]
+  const { production } = marketEngine()
+  production.begin(1, sites.length, reclaimWords(sites.length))
+  const batch = prepareReclaim(sites, (b) => b !== building, production)!
+  expect(batch.post(a)).toBe(false)
+  expect(batch.data[reclaimWords(1)]).toBe(3)
+  expect(batch.data[reclaimWords(2)]).toBe(0)
+  expect(batch.data[reclaimWords(3)]).toBe(0)
+  for (const b of sites.slice(1)) expect(batch.post(b)).toBe(false)
+
+  // Feed the same receipt from the existing live calculation. A rejected
+  // receipt leaves both the outstanding goods and the meter untouched.
+  const p = a.plant!
+  const { rows } = reclaimMonth([a])
+  const receipt = testEngine().world!.ledger(249, rows.length + 2, (d) => {
+    d.set([0, rows.length])
+    d.set(rows, 2)
+  })
+  batch.data.set([
+    2, a.stock.energy, p.stock[2], p.used[2], p.inputs[2],
+    a.stock.metal, p.stock[9], p.stock[18], p.quality![18],
+  ])
+  batch.data.set(receipt.subarray(2), 9)
+  const expected = structuredClone(a)
+  reclaimDurables(expected)
+  p.stock[9] -= 1
+  expect(batch.post(a)).toBe(false)
+  expect(a.households!.retiredGoods).toBe(100)
+  p.stock[9] = batch.data[6]
+  p.inputs[2] += 1
+  expect(batch.post(a)).toBe(false)
+  expect(p.inputs[2]).toBe(1.75)
+  p.inputs[2] -= 1
+  expect(batch.post(a)).toBe(true)
+  expect(a).toStrictEqual(expected)
+  expect(batch.post(a)).toBe(false)
+})

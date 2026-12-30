@@ -93,55 +93,56 @@ export function reclaimMonth(sites: Base[]) {
   function post(data: Float64Array) {
     let at = 0
     for (const b of retired) {
-      const h = b.households!,
-        p = b.plant
-      h.retiredGoods = 0
-      if (!p) {
-        at += header + items.length * width
-        continue
-      }
-      if (data[at + 25]) {
-        b.stock.energy = data[at + 5]
-        p.stock[2] = data[at + 6]
-        p.used[2] = data[at + 7]
-        p.inputs[2] = data[at + 8]
-      }
-      let k = at + header
-      for (const i of items) {
-        const q = data[k + 7]
-        if (q > 0) {
-          ;(p.inputLots ??= []).push(i, 2, data[k + 8])
-          if (i === 18)
-            (p.quality ??= Array(p.stock.length).fill(1))[i] = data[at + 22]
-          p.stock[i] = data[k]
-          if (i === 1) b.stock.metal = data[k]
-          if (data[k + 9]) {
-            // Old saves only acquire missing cost rows on an actual receipt.
-            initializeCosts(p)
-            const delivery = i === 1 && p.deliveries?.[i]
-            if (delivery) {
-              delivery.share = data[at + 23]
-              delivery.net = data[at + 24]
-            }
-            p.unitCost![i] = data[k + 4]
-            p.embeddedFreight![i] = data[k + 5]
-            ;(p.stockFreight ??= Array(p.price.length).fill(0))[i] = data[k + 6]
-          }
-        }
-        k += width
-      }
-      if (data[at + 26])
-        h.secondary = {
-          copper: data[at + header + 7],
-          resin: data[at + header + width + 7],
-          shifts: data[at + 27],
-          cost: data[at + 28],
-          value: data[at + 29],
-        }
-      const metal = data[at + header + 2 * width + 7]
-      if (metal > 0) h.recoveredMetal = metal
-      at = k
+      postReclaim(b, data, at)
+      at += header + items.length * width
     }
   }
   return { rows, positions, post }
+}
+
+// The live ledger and closeMarkets produce the same 60-word receipt.
+export function postReclaim(b: Base, data: Float64Array, at: number) {
+  const h = b.households!, p = b.plant
+  h.retiredGoods = 0
+  if (!p) return
+  if (data[at + 25]) {
+    b.stock.energy = data[at + 5]
+    p.stock[2] = data[at + 6]
+    p.used[2] = data[at + 7]
+    p.inputs[2] = data[at + 8]
+  }
+  let k = at + header
+  for (const i of items) {
+    const q = data[k + 7]
+    if (q > 0) {
+      ;(p.inputLots ??= []).push(i, 2, data[k + 8])
+      if (i === 18)
+        (p.quality ??= Array(p.stock.length).fill(1))[i] = data[at + 22]
+      p.stock[i] = data[k]
+      if (i === 1) b.stock.metal = data[k]
+      if (data[k + 9]) {
+        // Old saves only acquire missing cost rows on an actual receipt.
+        initializeCosts(p)
+        const delivery = i === 1 && p.deliveries?.[i]
+        if (delivery) {
+          delivery.share = data[at + 23]
+          delivery.net = data[at + 24]
+        }
+        p.unitCost![i] = data[k + 4]
+        p.embeddedFreight![i] = data[k + 5]
+        ;(p.stockFreight ??= Array(p.price.length).fill(0))[i] = data[k + 6]
+      }
+    }
+    k += width
+  }
+  if (data[at + 26])
+    h.secondary = {
+      copper: data[at + header + 7],
+      resin: data[at + header + width + 7],
+      shifts: data[at + 27],
+      cost: data[at + 28],
+      value: data[at + 29],
+    }
+  const metal = data[at + header + 2 * width + 7]
+  if (metal > 0) h.recoveredMetal = metal
 }

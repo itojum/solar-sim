@@ -1,3 +1,4 @@
+import type { ConstructionQuotes } from './monthlyConstruction'
 import { factoryBuild } from './factoryBuild'
 import { engine } from '../wasm/engine'
 import {
@@ -327,7 +328,7 @@ function projectQueue(b: Base, f: Faction, projects: FactoryProject[]) {
   }
   return projects.slice().sort((x, y) => bid.get(y)! - bid.get(x)!)
 }
-export function buildFactory(w: World, b: Base, f: Faction) {
+export function buildFactory(w: World, b: Base, f: Faction, quotes?: ConstructionQuotes) {
   const projects = b.factoryProjects
   if (!projects?.length || !b.plant) return
   // The site that earns most on the material it still needs outbids the others.
@@ -336,7 +337,8 @@ export function buildFactory(w: World, b: Base, f: Faction) {
   for (const project of queue) {
     if (factoryDelay(b, f, project)) continue
     const { name, months } = project
-    const work = installment(b, months, project.progress)
+    const quote = quotes?.quote(project)
+    const work = quote?.[0] ?? installment(b, months, project.progress)
     project.progress +=
       work *
       buyMaterial(
@@ -344,7 +346,7 @@ export function buildFactory(w: World, b: Base, f: Faction) {
         b,
         f,
         { factory: name },
-        (siteUnits(project) * work) / months,
+        quote?.[1] ?? (siteUnits(project) * work) / months,
       )
     if (!isDone(project.progress, months)) continue
     b.factories!.push(name)

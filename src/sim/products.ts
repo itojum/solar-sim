@@ -55,7 +55,7 @@ import {
 } from './costing'
 import type { Plant } from './accounts'
 import { resources, clamp } from './core'
-import type { Base, Business, Faction } from './types'
+import type { Base, Business, Faction, World } from './types'
 import type { Equipment } from './methods'
 import { localTech } from './localTech'
 import {
@@ -1244,6 +1244,7 @@ export function manufacture(
   reconstruction = 0,
   batchIndex?: number,
   equipmentLimit?: number,
+  world?: World,
 ): Prepared | undefined {
   const available = (p.available ??= numericRow(products.length))
   if (b.status === 'abandoned') {
@@ -1318,7 +1319,7 @@ export function manufacture(
     }
     const tasks = monthly.combined
       ? prepareMonthlyBatch(monthly, block, b, district?.sites ?? batch.single, district,
-          batch.lines, normal, firstPair)
+          batch.lines, normal, firstPair, f, batch, world)
       : undefined
     const prepared = {
       tasks,
