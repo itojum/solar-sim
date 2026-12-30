@@ -26,14 +26,15 @@ import {
   renewBookings,
 } from '../sim/migrate'
 import { layOutWorld } from '../sim/shapes'
-import { createWorld, step, intervene } from '../sim'
+import { createWorld } from '../sim'
+import { createEngine } from './engine'
 import type { World } from '../sim/types'
 import { grid } from '../orbit'
 import type { Sample, Policy, Request, Response, Save } from './types'
 import { listSlots, readSlot, writeSave } from './store'
 let lastSentDay = 0,
   loading = 0,
-  w: World,
+  simulation: ReturnType<typeof createEngine>,
   series: Sample[] = [],
   sent = 0,
   speed = 0,
@@ -46,6 +47,7 @@ function send(r: Response) {
   postMessage(r)
 }
 function snapshot(): Save {
+  const w = simulation.world
   return {
     world: w,
     fraction: credit % 1,
@@ -91,7 +93,7 @@ function compactFrame<T extends object>(view: T): T {
 let sendPaths = pathSender()
 function frame(candidate?: World, fraction = credit) {
   const reset = candidate !== undefined
-  const current = candidate ?? w
+  const current = candidate ?? simulation.world
   const sender = reset ? pathSender() : sendPaths
   const { ships, paths } = sender(current.ships, reset)
   // Only ship incremental events and living people. Long histories stay here.
@@ -204,41 +206,30 @@ function frame(candidate?: World, fraction = credit) {
   frameTime = performance.now()
 }
 function sample(after = false) {
-  recordSample(w, series, after)
+  recordSample(simulation.world, series, after)
 }
 function month() {
-  // Calendar months can miss a 30-day closing or duplicate its trade totals.
-  if (w.accountsDay !== w.day) return
   average = undefined
-  series = recordClosing(w, series, closings)
+  series = recordClosing(simulation.world, series, closings)
 }
 function tick() {
+  const w = simulation.world
   const now = performance.now()
   credit +=
     (Math.min(250, now - last) * [0, 1 / 24, 7, 30, 180, 0][speed]) / 1000
   last = now
   // ブラウザは連続する setTimeout(0) を4 ms以上空ける。最高速では1回の計算を
-  // 長くして、その待ち時間の割合を減らす。操作への応答は最大でこの時間だけ遅れる。
+  // 長くして、その待ち時間の割合を減らす。決算中は予算を超えても日末まで処理する。
   const budget = speed === 5 ? 28 : 12
-  let n = 0
-  while (speed === 5 || credit >= 1) {
-    const before = w.chronicle.length
-    step(w)
-    month()
-    if (speed !== 5) credit--
-    let action = 2
-    for (let i = before; i < w.chronicle.length; i++) {
-      const mode = policy[w.chronicle[i].kind]
-      if (mode === 'stop') action = 0
-      else if (mode === 'slow') action = Math.min(action, 1)
-    }
-    if (action < 2) {
-      speed = action
+  const limit = speed === 5 ? 256 : Math.floor(credit)
+  if (limit > 0) {
+    const result = simulation.advance(limit, [], policy, () => performance.now() - now >= budget)
+    if (speed !== 5) credit -= result.days
+    if (result.reason === 'stop' || result.reason === 'slow') {
+      speed = result.reason === 'stop' ? 0 : 1
       credit = 0
       frame()
-      break
     }
-    if (++n % 8 === 0 && performance.now() - now >= budget) break
   }
   if (
     (w.day !== lastSentDay && performance.now() - frameTime >= 94) ||
@@ -328,7 +319,7 @@ function begin(seed: number, save?: Save, randomNations = false) {
   clearTimeout(timer)
   speed = 0
   credit = save?.fraction ?? 0
-  w = next.w
+  simulation = createEngine(next.w, month)
   closings = next.closings
   series = next.series
   average = undefined
@@ -369,21 +360,22 @@ onmessage = (e: MessageEvent<Request>) => {
     case 'policy':
       policy = m.policy
       break
-    case 'command':
+    case 'command': {
+      const w = simulation.world
       if (!series.length || series.at(-1)!.day < w.day) sample()
-      const count = w.commands.length
-      intervene(w, m.command)
-      send({ type: 'applied', success: count < w.commands.length })
+      send({ type: 'applied', success: simulation.advance(0, [m.command], policy).applied[0] })
       sample(true)
       frame()
       break
+    }
     case 'save':
       writeSave(m.slot, { ...snapshot(), closings }).then(
         () => send({ type: 'saved', slot: m.slot, success: true }),
         () => send({ type: 'saved', slot: m.slot, success: false }),
       )
       break
-    case 'analysis':
+    case 'analysis': {
+      const w = simulation.world
       send({
         type: 'analysis',
         ...analysisPacket(
@@ -426,8 +418,9 @@ onmessage = (e: MessageEvent<Request>) => {
         ),
       })
       break
+    }
     case 'grid':
-      send({ type: 'grid', grid: grid(m.from, m.to, m.day ?? w.day) })
+      send({ type: 'grid', grid: grid(m.from, m.to, m.day ?? simulation.world.day) })
       break
   }
 }
