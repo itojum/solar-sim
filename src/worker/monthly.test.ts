@@ -125,3 +125,37 @@ it('checks price, availability and actual output independently', () => {
     expect(book.factory(shop, 5, 4, 3, 11, 2).fixed).toBeUndefined()
   })
 })
+
+it('keeps the authoritative rows writable during a request and invalidates only the edited firm', () => {
+  const { monthly, reply, queue } = fixture()
+  const a = { profit: 2, cost: 3, losses: 0 } as Business
+  const b = { profit: 4, losses: 1 } as Business
+  const first = [{ shop: a }] as Branch[]
+  const second = [{ shop: b }] as Branch[]
+  const record = () => {
+    regionalBooks!.record(first)
+    regionalBooks!.record(second)
+  }
+  monthly.advance(29, record)
+  monthly.advance(0, () => {})
+  const request = queue[0]
+  a.cost = 5
+  b.profit = 4
+  reply()
+  expect(request.page.input).toBeUndefined()
+  monthly.advance(29, () => {
+    const book = regionalBooks!
+    expect(book.start(first)).toBe(-1)
+    expect(book.start(second)).toBe(1)
+    expect(a.cost).toBe(5)
+    record()
+  })
+  monthly.advance(0, () => {})
+  reply()
+  monthly.advance(29, () => {
+    const book = regionalBooks!
+    expect(book.start(first)).toBe(0)
+    expect(book.prior.statements.columns.totalCost[0]).toBe(5)
+    expect(book.ledger.migrated).toBe(2)
+  })
+})
