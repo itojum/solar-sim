@@ -2,6 +2,7 @@ import { namedLedger } from './namedLedger'
 import { aggregateDistricts } from './regionalOpening'
 import { engine } from '../wasm/engine'
 import { distributeDistrict } from './regionalWasm'
+import { minimumStock, postSites } from './siteAllocation'
 import { factoryFor, factoryLayout } from './factories'
 import { powerRatio } from './operatorMode'
 import { clearRow, numericRow } from './numericRows'
@@ -25,6 +26,7 @@ export type District = {
   repairs: number[]
   homes: number[]
   materialLots?: Float64Array
+  allocation?: Float64Array
   openingStock: number[]
   exposed: number[]
   oxygen: number
@@ -36,7 +38,7 @@ export type District = {
   worksTotal: number
 }
 
-export const minimumStock = 0.45
+export { minimumStock }
 const row = () => numericRow(40)
 
 // Membership arrays belong to a world's base index. A new index on load,
@@ -301,6 +303,7 @@ function districtBook(sites: Base[], world?: World): District {
     copyFields(m, first, inherited!)
     resetPlant(m.plant!, first.plant!)
     if (!engine?.world) d.exposed.fill(0)
+    d.allocation = undefined
     d.capacity.fill(0)
     d.rates.fill(0)
     for (const share of d.output) share.fill(0)
@@ -401,14 +404,13 @@ const consumed = new Float64Array(40)
 const ordinaryShare = new Float64Array(5)
 const emergencyShare = new Float64Array(5)
 
-// Attribute output and charges to the workshops that ran, withdrawals to
-// the holders of the lots. Moving an interest never creates another sale.
-export function distributeProduction(d: District) {
-  if (engine?.world) return distributeDistrict(engine.world, d, minimumStock)
+// Standalone TS reference. The market engine performs the same split
+// inside closeMarkets, using the recipe table before it leaves Wasm.
+function splitLots(d: District) {
   const { sites, market: m, output } = d
   const p = m.plant!
   const count = sites.length
-  const { openingStock, exposed: free, oxygen } = d
+  const { openingStock, exposed: free } = d
   for (let i = 0; i < 5; i++) {
     const draw = Math.max(0, openingStock[i] - p.stock[i])
     ordinaryShare[i] = free[i] ? Math.min(1, draw / free[i]) : 0
@@ -427,18 +429,6 @@ export function distributeProduction(d: District) {
     const b = sites[j],
       q = b.plant!,
       share = b.population / m.population
-    const pilot = p.pilotOrder
-    q.pilotOrder = pilot
-      ? {
-          product: pilot.product,
-          margin: pilot.margin * share,
-          inputs: pilot.inputs.map(([i, n]) => [i, n * share]),
-          since:
-            q.pilotOrder?.product === pilot.product
-              ? q.pilotOrder.since
-              : undefined,
-        }
-      : undefined
     const lots = (q.inputLots ??= [])
     // Overwrite last month's triples before trimming. Clearing to length
     // zero would discard storage and regrow the array on each delivery.
@@ -489,14 +479,8 @@ export function distributeProduction(d: District) {
       trend = (q.useTrend ??= row()),
       forecast = (q.forecast ??= row()),
       spoiled = (q.spoiled ??= row()),
-      sale = (q.salePrice ??= row()),
-      unpaid = (q.unpaid ??= row()),
-      direct = (q.stockFreight ??= row()),
-      freight = (q.freight ??= row())
-    if (p.quality) q.quality ??= Array(40).fill(1)
-    if (p.outputGrade) q.outputGrade ??= Array(40).fill(1)
+      unpaid = (q.unpaid ??= row())
     for (let i = 0; i < 40; i++) {
-      if (i >= 5) q.price[i] = p.price[i]
       trend[i] = p.useTrend![i] * share
       forecast[i] = p.forecast![i] * share
       unpaid[i] = (p.unpaid?.[i] ?? 0) * share
@@ -516,7 +500,45 @@ export function distributeProduction(d: District) {
       q.target[i] = p.target[i] * share
       plan[i] = p.plan![i] * fraction
       capacity[i] = p.available![i] * fraction
-      q.halted![i] = p.halted![i] || !fraction
+    }
+  }
+}
+
+// Leave the financial postings until this region's equipment, robot loans
+// and dock losses have been settled. The two paths share this final step.
+export function distributeProduction(d: District) {
+  if (engine?.world) return distributeDistrict(engine.world, d, minimumStock)
+  const allocation = d.allocation
+  if (allocation) {
+    d.allocation = undefined
+    postSites(d, allocation)
+  } else splitLots(d)
+
+  const { market: m, sites, output, oxygen } = d
+  const p = m.plant!
+  for (let j = 0; j < sites.length; j++) {
+    const b = sites[j], q = b.plant!, share = b.population / m.population
+    const pilot = p.pilotOrder
+    q.pilotOrder = pilot
+      ? {
+          product: pilot.product,
+          margin: pilot.margin * share,
+          inputs: pilot.inputs.map(([i, n]) => [i, n * share]),
+          since:
+            q.pilotOrder?.product === pilot.product
+              ? q.pilotOrder.since
+              : undefined,
+        }
+      : undefined
+    const sale = (q.salePrice ??= row()),
+      direct = (q.stockFreight ??= row()),
+      freight = (q.freight ??= row())
+    if (p.quality) q.quality ??= Array(40).fill(1)
+    if (p.outputGrade) q.outputGrade ??= Array(40).fill(1)
+    const fractions = output[j]
+    for (let i = 5; i < 40; i++) {
+      q.price[i] = p.price[i]
+      q.halted![i] = p.halted![i] || !fractions[i]
       sale[i] = p.salePrice![i]
       q.unitCost![i] = p.unitCost![i]
       q.productionCost![i] = p.productionCost![i]

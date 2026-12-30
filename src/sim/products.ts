@@ -22,6 +22,9 @@ import { material } from './materialId'
 import { homeRepairs } from './building'
 import { materialOrders, repairUnits } from './facilities'
 import { compileMethod, learnCluster, replacementDesk } from './process'
+import { prepareMonthlyBatch, monthlyWords } from './monthlyBatch'
+import { applyGrades } from './lotGrade'
+import { applyLearning } from './clusterLearning'
 import { produceGrade } from './quality'
 import { methodTech, methodAutomation } from './methods'
 import { farmInquiry, nutrientCoverage, nutrientRate } from './nutrients'
@@ -1256,7 +1259,8 @@ export function manufacture(
   const monthly = !init ? engine?.production : undefined
   if (monthly && batchIndex === undefined) {
     engine?.resident?.clear()
-    monthly.begin(1, district?.sites.length ?? 1)
+    const sites = district?.sites.length ?? 1
+    monthly.begin(1, sites, monthly.combined ? monthlyWords(1, sites, district ? sites : 0) : 0)
   }
   const block = monthly?.area(batchIndex ?? 0)
   const batch = monthly ? prepareMarket(b) : undefined
@@ -1293,6 +1297,7 @@ export function manufacture(
   const plans = (p.plan ??= numericRow(products.length))
   if (batch && block && monthly) {
     prepareDemand(block.demand, b, p, batch.desk, expandInMarket, block.clearing?.demandInputs)
+    const firstPair = monthly.cursor
     const opening = prepareProduction(monthly, block, batch, b, f, p, district, priorGlass, lines, region, batchIndex)
     const market = block.clearing
     if (market) {
@@ -1311,7 +1316,12 @@ export function manufacture(
       values[11] = p.warrant?.civil ?? -1
       values[12] = p.warrant?.delivered ?? -1
     }
+    const tasks = monthly.combined
+      ? prepareMonthlyBatch(monthly, block, b, district?.sites ?? batch.single, district,
+          batch.lines, normal, firstPair)
+      : undefined
     const prepared = {
+      tasks,
       opening,
       monthly,
       block,
@@ -1601,6 +1611,7 @@ function prepareMarket(b: Base) {
 
 type Monthly = NonNullable<typeof engine>['production']
 type Prepared = {
+  tasks?: ReturnType<typeof prepareMonthlyBatch>
   opening?: Float64Array
   monthly: Monthly
   block: Region
@@ -1805,8 +1816,10 @@ export function finishProduction(prepared: Prepared) {
         const input = line.recipe[j]
         lots.push(i, input[0], input[1] * made)
       }
-      const held = (resident ?? prepared.opening ?? p.stock)[i] - c.spoiled[i]
-      produceGrade(b, p, i, made, line, held)
+      if (!prepared.tasks) {
+        const held = (resident ?? prepared.opening ?? p.stock)[i] - c.spoiled[i]
+        produceGrade(b, p, i, made, line, held)
+      }
     }
     if (!resident && !prepared.opening && (made > 0 || (i === 5 && emergency > 0))) {
       p.unitCost![i] = c.unitCost[i]
@@ -1833,7 +1846,9 @@ export function finishProduction(prepared: Prepared) {
         (site.dockParts ??= numericRow(shipParts.length))[j] = held
     }
   }
-  if (!district) learnLocalProduction(b, installed(b), batch.lines)
+  if (prepared.tasks) applyGrades(p, prepared.tasks.grades)
+  if (prepared.tasks) applyLearning(sites, prepared.tasks.learning)
+  else if (!district) learnLocalProduction(b, installed(b), batch.lines)
   if (emergency > 0) {
     for (const [id, units] of products[5].recipe)
       lots.push(5, id, units * emergency)

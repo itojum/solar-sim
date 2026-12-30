@@ -68,7 +68,9 @@ export function handoffProbe() {
         after('if (batch && block && monthly) {', end('orders') + start('input'))
         before('if (batchIndex !== undefined) return prepared', end('input'))
         after('export function finishProduction(prepared: Prepared) {', start('output'))
-        const learn = 'if (!district) learnLocalProduction(b, installed(b), batch.lines)'
+        const learn = source.includes('if (prepared.tasks) applyLearning')
+          ? 'if (prepared.tasks) applyLearning(sites, prepared.tasks.learning)\n  else if (!district) learnLocalProduction(b, installed(b), batch.lines)'
+          : 'if (!district) learnLocalProduction(b, installed(b), batch.lines)'
         replace(learn, [end('output'), start('learn'), learn, end('learn'), start('prices')].join('\n'))
         before('batch.desk.settle(b, f, { factory, network, routine })',
           end('prices') + start('settle'))

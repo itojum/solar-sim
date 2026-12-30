@@ -105,6 +105,8 @@ const closingValues = 23
 const residentColumns = 5
 // Expansion flag followed by the five non-recipe needs, after opening.
 const orderInputs = 6
+// Each market owns consecutive slices of the same monthly arena.
+const sectionCount = 3
 
 function region(buffer: ArrayBuffer, position: number, clearMarkets: boolean) {
   function columns<T extends string>(fields: readonly T[]) {
@@ -140,6 +142,11 @@ function region(buffer: ArrayBuffer, position: number, clearMarkets: boolean) {
           position + (closingValues + residentColumns + capacity) * 8,
           orderInputs,
         ),
+        sections: new Float64Array(
+          buffer,
+          position + (closingValues + residentColumns + capacity + orderInputs) * 8,
+          sectionCount,
+        ),
         result: new Float64Array(buffer, position + 7 * 8, closingValues - 7),
       }
     : undefined
@@ -169,11 +176,11 @@ function monthlyProduction(
 ) {
   const { productionBuffer } = api
   const regionSize = clearMarkets ? api.marketSize : api.regionSize
-  const closeMonth = clearMarkets ? api.closeMarkets : api.closeMonth
+  const closeMarkets = api.closeMarkets
   if (
     typeof productionBuffer !== 'function' ||
     typeof regionSize !== 'function' ||
-    typeof closeMonth !== 'function'
+    typeof closeMarkets !== 'function'
   )
     throw new Error('月次生産のWasmが必要です')
   let start = productionBuffer()
@@ -191,19 +198,24 @@ function monthlyProduction(
           ? closingFields.length * capacity +
             closingValues +
             residentColumns +
-            capacity + orderInputs
+            capacity + orderInputs + sectionCount
           : 0))
   )
     throw new Error('月次生産の列定義が一致しません')
   const blocks: Region[] = []
   let buffer = memory.buffer
   let tail = new Float64Array(buffer, start)
+  let extension = start
+  let reserved = 0
+  let used = 0
+  const combined = clearMarkets && !world
   let count = 0,
     cursor = 0,
     runs = 0,
     processed = 0
   return {
     clearMarkets,
+    combined,
     get runs() {
       return runs
     },
@@ -229,7 +241,12 @@ function monthlyProduction(
         blocks.length = 0
         start = position
       }
-      const end = start + areas * stride
+      // [markets][per-region sections][recipes, then dock stocks per region].
+      // The experimental live engine uses a separate scratch ledger instead.
+      reserved = combined ? scratchWords : 0
+      used = 0
+      extension = start + areas * stride
+      const end = extension + reserved * 8
       const productionEnd =
         end + 16 * (areas * capacity * (capacity + 1) + sites * 4)
       const needed =
@@ -254,6 +271,13 @@ function monthlyProduction(
         throw new RangeError('生産地域の添字が不正です')
       return (blocks[i] ??= region(buffer, start + i * stride, clearMarkets))
     },
+    allocate(words: number) {
+      if (!Number.isSafeInteger(words) || words < 0 || used + words > reserved)
+        throw new RangeError('月次処理の作業領域が不足しています')
+      const row = new Float64Array(buffer, extension + used * 8, words)
+      used += words
+      return row
+    },
     get cursor() {
       return cursor
     },
@@ -269,7 +293,8 @@ function monthlyProduction(
     },
     run() {
       if (!count) return
-      if (buffer !== memory.buffer || !closeMonth(count, cursor))
+      if (buffer !== memory.buffer ||
+          !closeMarkets(count, cursor, stride, reserved, used))
         throw new Error('Wasmの月次生産が失敗しました')
       runs++
       processed += count

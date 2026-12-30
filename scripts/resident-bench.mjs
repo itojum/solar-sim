@@ -54,7 +54,9 @@ export function residentProbe() {
           start('write'),
         )
         insert(
-          'if (!district) learnLocalProduction(b, installed(b), batch.lines)',
+          source.includes('if (prepared.tasks) applyLearning')
+          ? 'if (prepared.tasks) applyLearning(sites, prepared.tasks.learning)\n  else if (!district) learnLocalProduction(b, installed(b), batch.lines)'
+          : 'if (!district) learnLocalProduction(b, installed(b), batch.lines)',
           end('write') + start('sales'),
           '',
         )

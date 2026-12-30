@@ -221,7 +221,7 @@ export fn regionSize() usize {
     return @sizeOf(Region);
 }
 
-export fn closeMonth(count: u32, pairs: u32) bool {
+pub fn closeMonth(count: u32, pairs: u32) bool {
     if (comptime @import("builtin").is_test) return false;
     const start = productionBuffer();
     const bytes: u64 = @as(u64, @wasmMemorySize(0)) * 65536;

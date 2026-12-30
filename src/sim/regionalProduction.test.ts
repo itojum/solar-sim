@@ -209,6 +209,55 @@ it('uses local ore work for each mine and balances shared inputs', () => {
   expect(b.plant!.digging[9]).toBe(2)
 })
 
+it('月次の地域配分は各店の計量済み投入と未払・造船所の損耗を個別配分と同じ順で記帳する', async ({
+  onTestFinished,
+}) => {
+  const { marketEngine, testEngine } = await import('../test/wasm')
+  const { setEngine } = await import('../wasm/engine')
+  const { prepareRegionalFirms } = await import('./regionalFirms')
+  const w = coldWorld(2026)
+  const [a, b] = surfaceStores(w, 'f0', 'earth')
+  for (const site of [a, b]) {
+    site.plant!.inputs.fill(0)
+    site.plant!.inputLots = [15, 2, 90, 15, 7, 40]
+  }
+  a.plant!.inputs[0] = 3
+  b.plant!.inputs[2] = 7
+  a.dockParts = [7, 0, 0, 9]
+  b.dockParts = [6, 2, 0, 1]
+  a.plant!.rations = 5
+  onTestFinished(() => setEngine(undefined))
+  const run = (combined: boolean) => {
+    const e = combined ? marketEngine() : testEngine(undefined, false)
+    setEngine(e)
+    const d = openDistrict(structuredClone([a, b]))
+    const owner = structuredClone(w.factions[a.ownerId])
+    const m = d.market, p = m.plant!
+    prepareRegionalFirms(m, d.sites)
+    production.regionalCapacity(d, owner)
+    p.unpaid![31] = 11
+    // The recycler charges the pooled plant before the regular auction.
+    // This charge must reach the local oxygen supplier as its own posting.
+    m.cycles = {
+      oxygenUsed: 2,
+      oxygenRecovery: 0.5,
+      oxygenReserve: 0,
+    } as NonNullable<typeof m.cycles>
+    production.manufacture(m, owner, p, false, 0, d)
+    expect(e.production.runs).toBe(1)
+    expect(m.cycles.oxygenReturned).toBeGreaterThan(0)
+    expect(!!d.allocation).toBe(combined)
+    distributeProduction(d)
+    expect(d.allocation).toBeUndefined()
+    return d.sites.map(({ plant, stock, dockParts }) => ({ plant, stock, dockParts }))
+  }
+  const expected = run(false)
+  const actual = run(true)
+  expect(actual[0].plant!.inputLots!.slice(0, 3)).toEqual([1, 0, 3])
+  expect(actual[1].plant!.inputLots!.slice(0, 3)).toEqual([1, 2, 7])
+  expect(actual).toEqual(expected)
+})
+
 it('matches Wasm district distribution of physical lots, basic stores and pilot orders', async ({
   onTestFinished,
 }) => {

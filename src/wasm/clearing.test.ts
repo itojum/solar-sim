@@ -18,10 +18,11 @@ it('clears all markets in one run with the same postings as TS settlement', () =
       expect(e.production.runs).toBe(month)
     }
     expect(e.production.processed).toBeGreaterThan(2)
-    return Object.values(w.bases).map(({ plant, cycles, households }) => ({
+    return Object.values(w.bases).map(({ plant, cycles, households, equipment }) => ({
       plant,
       cycles,
       households,
+      equipment,
     }))
   }
   const expected = close(false)

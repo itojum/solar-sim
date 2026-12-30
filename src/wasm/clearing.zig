@@ -3,7 +3,7 @@ const economy = @import("economy.zig");
 const pricing = @import("market-settlement.zig");
 const Column = [40]f64;
 
-// Only the live engine appends this block. Replays keep their original ABI.
+// The shared monthly pass appends this block. Replays keep their original ABI.
 const Market = extern struct {
     region: economy.Region,
     public: Column,
@@ -37,17 +37,34 @@ const Market = extern struct {
     opening: Column,
     expand_orders: f64,
     basic_demand: [5]f64,
+    sections: [3]f64,
 };
 
 export fn marketSize() usize {
     return @sizeOf(Market);
 }
 
-export fn closeMarkets(count: u32, pairs: u32) bool {
+fn take(remaining: *[]f64, length: f64) ?[]f64 {
+    if (!(length >= 0 and length <= @as(f64, @floatFromInt(remaining.len))) or @floor(length) != length) return null;
+    const n: usize = @intFromFloat(length);
+    const data = remaining.*[0..n];
+    remaining.* = remaining.*[n..];
+    return data;
+}
+
+// One entry for all regions. The fixed reservation keeps the recipe table at
+// a stable address while the TS host fills the variable rows in region order.
+export fn closeMarkets(count: u32, pairs: u32, stride: u32, reserved: u32, used: u32) bool {
     if (comptime @import("builtin").is_test) return false;
+    // The production-only reference shares the entry, but has no market rows.
+    if (stride == @sizeOf(economy.Region)) return reserved == 0 and used == 0 and economy.closeMonth(count, pairs);
+    if (stride != @sizeOf(Market)) return false;
     const start = economy.productionBuffer();
-    const end = start + @as(u64, count) * @sizeOf(Market);
-    if (end + @as(u64, pairs) * @sizeOf(economy.Pair) > @as(u64, @wasmMemorySize(0)) * 65536) return false;
+    const sections = start + @as(u64, count) * @sizeOf(Market);
+    const end = sections + @as(u64, reserved) * 8;
+    if (used > reserved or end > std.math.maxInt(usize) or end + @as(u64, pairs) * @sizeOf(economy.Pair) > @as(u64, @wasmMemorySize(0)) * 65536) return false;
+    const rows: [*]f64 = @ptrFromInt(@as(usize, @intCast(sections)));
+    var remaining = rows[0..used];
     const markets: [*]Market = @ptrFromInt(start);
     const entries: [*]economy.Pair = @ptrFromInt(@as(usize, @intCast(end)));
     var cursor: usize = 0;
@@ -62,11 +79,24 @@ export fn closeMarkets(count: u32, pairs: u32) bool {
             m.region.freight = (source(m.sources[4]) orelse return false).*;
         }
         const basic = if (m.active != 0 and m.expand_orders != 0) &m.basic_demand else null;
+        const first_pair = cursor;
         if (!economy.closeRegion(&m.region, entries[0..pairs], &cursor, m.active != 0, basic)) return false;
         if (m.active != 0 and !settle(m)) return false;
+        if (used != 0) {
+            if (m.active == 0) return false;
+            const grade = take(&remaining, m.sections[0]) orelse return false;
+            const sites = take(&remaining, m.sections[1]) orelse return false;
+            const learning = take(&remaining, m.sections[2]) orelse return false;
+            if (!@import("lotGrade.zig").run(&m.region, grade)) return false;
+            if (m.region.is_district != 0) {
+                if (!@import("siteAllocation.zig").run(&m.region, sites, entries[0..pairs], first_pair)) return false;
+            } else if (sites.len != 0) return false;
+            if (learning.len != @as(usize, @intFromFloat(m.region.dock_count)) * @import("clusterLearning.zig").site_words) return false;
+            if (!@import("clusterLearning.zig").run(&m.region, learning, entries[0..pairs], first_pair, sites)) return false;
+        }
     }
     // Every market must validate before any live inventory changes.
-    if (cursor != pairs) return false;
+    if (cursor != pairs or remaining.len != 0) return false;
     for (markets[0..count]) |*m| {
         if (m.active == 0 or m.sources[0] == 0) continue;
         const source = @import("state.zig").row;
@@ -140,4 +170,21 @@ fn settle(m: *Market) bool {
     m.renewal = pricing.renewal(r, &m.filled);
     m.welfare = if (needs > 0) std.math.clamp(served / needs, 0, 1) else 1;
     return true;
+}
+
+test {
+    _ = @import("lotGrade.zig");
+    _ = @import("siteAllocation.zig");
+    _ = @import("clusterLearning.zig");
+}
+
+test "monthly sections cannot read another region's entries" {
+    var data: [3]f64 = .{ 10, 20, 30 };
+    var remaining: []f64 = &data;
+    try std.testing.expectEqualSlices(f64, &.{ 10, 20 }, take(&remaining, 2).?);
+    for ([_]f64{ -1, 1.5, std.math.nan(f64), 2 }) |length| {
+        try std.testing.expect(take(&remaining, length) == null);
+    }
+    try std.testing.expectEqualSlices(f64, &.{30}, take(&remaining, 1).?);
+    try std.testing.expectEqual(0, remaining.len);
 }

@@ -1,4 +1,4 @@
-import { testEngine } from '../test/wasm'
+import { marketEngine, testEngine, traceExports } from '../test/wasm'
 import { expect, it } from 'vitest'
 import { operatingAnchor, stockPressure } from '../sim/products'
 import { createEngine } from './engine'
@@ -81,4 +81,38 @@ it('reserves transient accounting ledgers without detaching live production rows
   world!.ledger(122, 14 * 1700, (data) => data.fill(0))
   expect(memory.buffer).toBe(buffer)
   expect(prices.base.length).toBe(40)
+})
+
+it('uses one monthly entry for both the reference and market layouts', () => {
+  const { calls, restore } = traceExports()
+  try {
+    for (const e of [testEngine(undefined, false), marketEngine()]) {
+      calls.length = 0
+      e.production.begin(1, 1)
+      e.production.run()
+      expect(calls).toEqual(['closeMarkets'])
+    }
+  } finally {
+    restore()
+  }
+})
+
+it('rejects partial and overlapping monthly sections and discards failed rows', () => {
+  const { production } = marketEngine()
+  for (const length of [NaN, -1, 0.5, 1, 3]) {
+    production.begin(1, 1, 2)
+    for (const n of [-1, 1.5, NaN, 3]) expect(() => production.allocate(n)).toThrow(RangeError)
+    const row = production.area(0)
+    row.clearing!.values[0] = 1
+    row.prices.base.fill(1)
+    row.clearing!.sections.set([length, 0, 0])
+    production.allocate(2)
+    expect(() => production.allocate(1)).toThrow(RangeError)
+    expect(() => production.run()).toThrow()
+  }
+  expect(production.runs).toBe(0)
+  production.begin(1, 1)
+  production.area(0).clearing!.values[0] = 0
+  production.run()
+  expect(production.runs).toBe(1)
 })

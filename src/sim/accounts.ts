@@ -10,6 +10,7 @@ import type { GroundTransfer } from './groundTransfers'
 import type { OrderBook, PortOrders } from './orderBook'
 import type { Port } from './portQuotes'
 import { settlePorts } from './merchantWasm'
+import { monthlyWords } from './monthlyBatch'
 import { distributionReserve } from './regionalWasm'
 import { basicPrices, postMargins } from './closingWasm'
 import { volumes } from '../wasm/volumes'
@@ -726,10 +727,11 @@ function produce(w: World, cycle: number, rehearsal: boolean, opening?: Opening)
   const all = baseIndex(w).all
   const employers: Base[] = []
   const joint = new Map<Base, District>()
-  let largestDistrict = 0
+  let largestDistrict = 0, pooled = 0
   for (const sites of areas) {
     const b = sites[0]
     largestDistrict = Math.max(largestDistrict, sites.length)
+    if (sites.length > 1) pooled += sites.length
     if (!b.blockade) rivals[b.bodyId] = (rivals[b.bodyId] ?? 0) + 1
   }
   for (const b of all) {
@@ -827,8 +829,9 @@ function produce(w: World, cycle: number, rehearsal: boolean, opening?: Opening)
   // after the variable-length preparation ledgers have released their data.
   const monthly = engine?.production
   engine?.resident?.align(areas)
-  const scratchWords = Math.max(distributionReserve(largestDistrict),
-    engine?.world ? siteReserve(active) : 0)
+  const scratchWords = monthly?.combined
+    ? monthlyWords(areas.length, all.length, pooled)
+    : Math.max(distributionReserve(largestDistrict), engine?.world ? siteReserve(active) : 0)
   monthly?.begin(areas.length, all.length, scratchWords)
   for (const sites of areas) {
     const d = districts
@@ -897,7 +900,8 @@ function produce(w: World, cycle: number, rehearsal: boolean, opening?: Opening)
       first = index
     }
     finishProduction(prepared)
-    if (!operating) finishArea(district?.sites ?? [b], b, w.factions[b.ownerId], district, prepared.batch.lines)
+    if (!operating) finishArea(district?.sites ?? [b], b, w.factions[b.ownerId],
+      district, prepared.batch.lines, !!prepared.tasks)
     else if (district) {
       distributeProduction(district)
       for (const site of district.sites) learnLocalProduction(site, undefined, prepared.batch.lines)
@@ -942,12 +946,13 @@ function produce(w: World, cycle: number, rehearsal: boolean, opening?: Opening)
     owner: Faction,
     d?: District,
     lines?: ProductionLine[],
+    learned = false,
   ) {
     if (d) distributeProduction(d)
     const settleMaterials = d && reserveMaterials(d, owner)
     for (let i = 0; i < sites.length; i++) {
       const b = sites[i]
-      if (d) learnLocalProduction(b, undefined, lines)
+      if (d && !learned) learnLocalProduction(b, undefined, lines)
       prepareInfrastructure(b)
       // Use the post-manufacture repair bill that reserved the material.
       // Earlier forecasts predate this month's actual equipment purchases.
