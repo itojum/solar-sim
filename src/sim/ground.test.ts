@@ -1406,3 +1406,24 @@ it('reuses a price ladder after the buyers, grades and market size change', () =
     expect(JSON.stringify(w)).toBe(JSON.stringify(cold))
   }
 })
+
+it('rechecks the seller after a flight takes stock left by two surface contracts', () => {
+  const { w, source, local, foreign } = setup()
+  placeOrder(w, source, local, item, 20, 75)
+  placeOrder(w, source, foreign, item, 15, 80)
+  w.day += 30
+  let loaded = 0
+  groundMarket(w, auctionAgreements(w), new Map(), new Map(), new Map(), (_, i) => {
+    if (i === item && !loaded) {
+      expect(source.plant!.stock[item]).toBeCloseTo(65)
+      // The seller also loads a parcel bound for a different destination.
+      loaded = 50
+      source.plant!.stock[item] -= loaded
+    }
+    return 0
+  })
+  expect(loaded).toBe(50)
+  expect(w.unposted?.map(d => d.quantity)).toEqual([15, 20, 15])
+  expect(source.plant!.stock[item]).toBeCloseTo(0)
+  expect(local.plant!.stock[item] + foreign.plant!.stock[item] + loaded).toBeCloseTo(100)
+})

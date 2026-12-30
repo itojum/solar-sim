@@ -654,3 +654,24 @@ it('retains all shortlisted goods when the first supplier triggers the risk ledg
     0, w.day, new Set(), () => 1000, () => 0, spot)
   expect(seen).toEqual([21, 28])
 })
+
+it('does not charge or load extra cargo when the only outbound hold is full', () => {
+  const { w, a, b, p, q, order } = setup(true)
+  b.handling = { day: w.day, count: berths(b) - 1 }
+  order(21)
+  q.price[21] = 500
+  commerce(w)
+  const ship = Object.values(w.ships).find(s => s.targetId === b.id)!
+  expect(ship.contract?.item).toBe(21)
+  const h = ship.freighter!
+  h.mass = h.maxMass
+  a.parked = []
+  order(22)
+  q.price[22] = 500
+  const before = [p.stock[22], a.merchants, b.merchants]
+  const loaded = structuredClone(ship.parcels)
+  commerce(w)
+  expect(ship.parcels).toEqual(loaded)
+  expect(Object.values(w.ships).filter(s => s.targetId === b.id)).toHaveLength(1)
+  expect([p.stock[22], a.merchants, b.merchants]).toEqual(before)
+})

@@ -1,3 +1,4 @@
+import type { TradePeriod } from './dutyPolicy'
 import { reconcileLedger } from './reconcileWasm'
 import { engine } from '../wasm/engine'
 import { auditLedger } from './nationalWasm'
@@ -69,6 +70,7 @@ function postGoods(
   prices: ReturnType<typeof realPrices>,
   output: number,
   producers: ReturnType<typeof factorySites>,
+  trade?: TradePeriod,
 ) {
   let knowledge = 0
   const books = b.businesses
@@ -86,6 +88,10 @@ function postGoods(
     }
   for (let i = 0; i < 40; i++) {
     const n = p.made[i]
+    if (trade) {
+      trade.made[i] += n
+      trade.used[i] += p.used[i]
+    }
     const real = recordGood(chain, b, i, prices)
     output += (n - p.inputs[i]) * p.price[i]
     if (n !== 0) {
@@ -122,6 +128,7 @@ export function postDomestic(
   prices: ReturnType<typeof realPrices>,
   chain: Chain,
   index: number,
+  trade?: TradePeriod,
 ) {
   const p = b.plant!,
     a = b.accounts!
@@ -155,7 +162,7 @@ export function postDomestic(
     (office?.purchases ?? 0)
   // Factory products have one supplier per catalogue slot. Utilities
   // still use the appropriate civilian or robotic facility name.
-  const closing = postGoods(b, p, d, v, stocks, chain, prices, fixed, factorySites(rows))
+  const closing = postGoods(b, p, d, v, stocks, chain, prices, fixed, factorySites(rows), trade)
   const volume = recordServices(chain, b, index, prices, closing, housing)
   const knowledge = closing.knowledge + research
   a.knowledge = knowledge * annual

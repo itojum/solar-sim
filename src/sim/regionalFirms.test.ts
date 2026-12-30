@@ -433,3 +433,31 @@ it('uses common weights only for firms represented across the whole district', (
   expect(firmBranches(market, name)!.map((x) => x.weight)).toEqual([0.5, 0.5])
   expect(firmBranches(market, '食品工場')![0].weight).toBe(1)
 })
+
+it('支店の増資と同数の名義変更を追い、決算済みの出資順を変えない', () => {
+  const { a, b, aShop, bShop, market, name, review } = pair()
+  const sites = [a, b]
+  const first = { site: a.id, owner: 0, amount: 7 }
+  const last = { site: b.id, owner: 1, amount: 12 }
+  aShop.recoveryShares = [first]
+  bShop.recoveryShares = [last]
+  function open() {
+    prepareMonthlyFirms(market, sites)
+    return market.businesses![name].recoveryShares!
+  }
+  const initial = open()
+  review()
+  first.amount += 1
+  expect(open()).toBe(initial)
+  expect(initial[0].amount).toBe(8)
+  review()
+  const replacement = { site: b.id, owner: 2, amount: 12 }
+  bShop.recoveryShares = [replacement]
+  const updated = open()
+  expect(updated).toEqual([first, replacement])
+  expect(initial).toEqual([first, last])
+  review()
+  aShop.recoveryShares.push(last)
+  expect(open()).toEqual([first, last, replacement])
+  expect(updated).toEqual([first, replacement])
+})

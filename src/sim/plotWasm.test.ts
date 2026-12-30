@@ -90,3 +90,34 @@ it('closes goods, services and contracts together, including late collateral and
   closeAllPlots(w)
   expect(b.plots).toEqual(reference.bases.b0.plots)
 })
+
+it('決算の間に完済した工場と新設した輸送権の担保を外し、保存復帰と揃える', () => {
+  const w = coldWorld(0)
+  const b = w.bases.b0
+  b.businesses = { 製鋼所: shop(), 貨物輸送: shop() }
+  b.factories = ['製鋼所']
+  b.plots = { 製鋼所: cooperative(15) }
+  const bank = (w.factions[b.ownerId].bank = openBank())
+  for (const name of ['製鋼所', '製鋼所', '貨物輸送']) {
+    bank.book.push({
+      name, base: b.id, bridge: true, principal: 5, balance: 5,
+      rate: 0, missed: 0, stake: 0, age: 0,
+    })
+  }
+  closeAllPlots(w, true)
+  expect(b.plots.製鋼所.sharedBridge).toBe(10)
+  expect(b.plots.貨物輸送.pledged).toBe(5)
+  bank.book = []
+  w.day += 30
+  const restored = structuredClone(w)
+  closeAllPlots(w, true)
+  closeAllPlots(restored, true)
+  expect(b.plots).toEqual(restored.bases.b0.plots)
+  expect(b.plots.製鋼所.sharedBridge).toBeUndefined()
+  expect(b.plots.製鋼所.pledged).toBe(0)
+  expect(b.plots.貨物輸送.pledged).toBe(0)
+  b.plots.製鋼所.pledged = 4
+  w.day += 60
+  closeAllPlots(w, true)
+  expect(b.plots.製鋼所.pledged).toBe(0)
+})

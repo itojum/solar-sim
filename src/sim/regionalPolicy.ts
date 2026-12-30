@@ -1,3 +1,4 @@
+import type { Deal } from './accounts'
 import { baseIndex, onSurface } from './baseIndex'
 import { START_DAY, resources } from './core'
 import type { Base, Faction, World } from './types'
@@ -137,28 +138,26 @@ export function worksWeight(w: World, b: Base) {
 // Pay domestic freight relief against accepted receipts once, after normal
 // subsidy awards but before the budget closes. Prorate competing claims on
 // the same unused national envelope, preserving the merchant's cash ledger.
-export function settleRelief(w: World) {
+export function openRelief(w: World) {
   const policy = w.regionalPolicy
   if (!policy || policy.day !== w.day || policy.settled === w.day) return
-  policy.settled = w.day
   const claims = new Map<Faction, { sum: number; claims: Map<Base, number> }>()
-  for (const d of w.unposted ?? []) {
-    if (d.seller !== d.buyer || d.from === d.to || !d.quantity || !d.freight)
-      continue
+  const domestic = (d: Deal) => {
+    if (d.from === d.to || !d.quantity || !d.freight) return
+    const pressure = policy.byOwner[d.buyer]?.shortage[d.item] ?? 0
+    if (pressure < 0.1) return
     const b = w.bases[d.to]
     const f = w.factions[d.buyer]
-    const pressure = policy.byOwner[d.buyer]?.shortage[d.item] ?? 0
     if (
-      pressure < 0.1 ||
       b?.ownerId !== d.buyer ||
       b.status === 'abandoned' ||
       f?.budget?.stress ||
       !f?.subsidyBudget ||
       f.mergedInto
     )
-      continue
+      return
     const amount = Math.min(d.freight, d.value * 0.05) * pressure
-    if (!(amount > 0)) continue
+    if (!(amount > 0)) return
     let pool = claims.get(f)
     if (!pool) {
       pool = { sum: 0, claims: new Map() }
@@ -167,22 +166,35 @@ export function settleRelief(w: World) {
     pool.sum += amount
     pool.claims.set(b, (pool.claims.get(b) ?? 0) + amount)
   }
-  for (const [f, pool] of claims) {
-    const budget = f.subsidyBudget!
-    const scale = Math.min(
-      1,
-      Math.max(0, budget.limit - budget.paid) / pool.sum,
-    )
-    budget.requested += pool.sum
-    for (const [b, amount] of pool.claims) {
-      const paid = Math.min(amount * scale, budget.limit - budget.paid)
-      if (!(paid > 0)) continue
-      budget.paid += paid
-      const allocations = (budget.allocations ??= {})
-      allocations.industry = (allocations.industry ?? 0) + paid
-      b.subsidy = (b.subsidy ?? 0) + paid
-      b.merchants = (b.merchants ?? 0) + paid
-      policy.byOwner[f.id].relief += paid
+  const finish = () => {
+    if (policy.settled === w.day) return
+    policy.settled = w.day
+    for (const [f, pool] of claims) {
+      const budget = f.subsidyBudget!
+      const scale = Math.min(
+        1,
+        Math.max(0, budget.limit - budget.paid) / pool.sum,
+      )
+      budget.requested += pool.sum
+      for (const [b, amount] of pool.claims) {
+        const paid = Math.min(amount * scale, budget.limit - budget.paid)
+        if (!(paid > 0)) continue
+        budget.paid += paid
+        const allocations = (budget.allocations ??= {})
+        allocations.industry = (allocations.industry ?? 0) + paid
+        b.subsidy = (b.subsidy ?? 0) + paid
+        b.merchants = (b.merchants ?? 0) + paid
+        policy.byOwner[f.id].relief += paid
+      }
     }
   }
+  return { domestic, finish }
+}
+
+export function settleRelief(w: World) {
+  const relief = openRelief(w)
+  if (!relief) return
+  for (const d of w.unposted ?? [])
+    if (d.seller === d.buyer) relief.domestic(d)
+  relief.finish()
 }

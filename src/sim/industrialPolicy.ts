@@ -60,6 +60,7 @@ import {
   productionRestriction,
   processRecipe,
   siteRestriction,
+  type ProductionLine,
 } from './products'
 import { materialOrders } from './facilities'
 import type { Base, Business, Faction, FactoryProject, World } from './types'
@@ -394,7 +395,10 @@ function finishFactory(
   sales: Sales,
 ) {
   if (branches) {
-    for (const { site, shop } of branches) repayMerchants(site, shop, business)
+    for (let j = 0; j < branches.length; j++) {
+      const { site, shop } = branches[j]
+      if (shop.merchantDue) repayMerchants(site, shop, business)
+    }
   } else repayMerchants(b, business, business)
   if (sales.receipts)
     for (const [site, received] of sales.receipts)
@@ -490,6 +494,7 @@ export function reviewFactories(
   const scaleAtSite = installed(b)
   const register = regionalBranches(b)
   const producers = factorySites(operatingSites(b))
+  let idle: ProductionLine | undefined
   for (let k = names.length - 1; k >= 0; k--) {
     const name = names[k]
     const item = layout.items[k]
@@ -540,11 +545,21 @@ export function reviewFactories(
           ? !allowedSite(branches, f, i)
           : siteRestriction(b, f, i, workplace?.gear?.levels))
           continue
-        const cost = rate ? p.productionCost![i] : updateProductionCost(b, f, i)
-        if (!rate && target <= stock) continue
+        // An idle line needs a fresh quote even with a full store. Reuse
+        // the same recipe for its restart check and its order for inputs.
+        const recipe = processRecipe(b, i, workplace)
+        let cost: number
+        if (rate) cost = p.productionCost![i]
+        else {
+          idle ??= { shop, gear: undefined, recipe }
+          idle.shop = shop
+          idle.gear = workplace ? workplace.gear : b.equipment?.[name]
+          idle.recipe = recipe
+          cost = updateProductionCost(b, f, i, idle)
+          if (target <= stock) continue
+        }
         let inputs = 0
         let supplied = true
-        const recipe = processRecipe(b, i, workplace)
         for (let r = 0; r < recipe.length; r++) {
           const part = recipe[r]
           inputs += part[1] * p.price[part[0]]

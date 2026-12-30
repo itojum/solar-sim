@@ -40,6 +40,35 @@ import {
 } from './firmBranches'
 import type { Base, Business, World } from './types'
 
+// The payout reads the same claim objects as the issuing branches.
+// Reuse a settled register only while every entry is still in place.
+// Additional subscriptions, replacements and withdrawals produce a new
+// array, leaving the previous distribution's list intact.
+function pooledClaims(list: Branch[], previous: Business['recoveryShares']) {
+  let count = 0
+  if (previous) {
+    let same = true
+    for (let j = 0; j < list.length && same; j++) {
+      const shares = list[j].shop.recoveryShares
+      if (!shares) continue
+      for (let k = 0; k < shares.length; k++) {
+        if (previous[count++] !== shares[k]) {
+          same = false
+          break
+        }
+      }
+    }
+    if (same && count === previous.length) return previous
+  }
+  const combined: NonNullable<Business['recoveryShares']> = []
+  for (let j = 0; j < list.length; j++) {
+    const shares = list[j].shop.recoveryShares
+    if (shares)
+      for (let k = 0; k < shares.length; k++) combined.push(shares[k])
+  }
+  return combined
+}
+
 // Only working cash, the production decision and the operating account
 // are pooled. Buildings, employment contracts, equipment and loans retain
 // their workplace identifiers. Closed estates must never finance entrants.
@@ -74,8 +103,8 @@ function combine(list: Branch[], common?: Float64Array, previous?: Business) {
     advanced: number | undefined,
     pit: Business['pit'],
     robots: Business['robots'],
-    recoveryShares: Business['recoveryShares'],
     outside: Business['outside']
+  let hasClaims = false
   let size = 0,
     full = true
   if (!common && list.length > 1)
@@ -130,11 +159,7 @@ function combine(list: Branch[], common?: Float64Array, previous?: Business) {
     }
     // Pool the dividend calculation only. The issuing branch keeps the
     // actual register, so its liquidation cannot wipe out another's shares.
-    if (x.recoveryShares) {
-      const claims = x.recoveryShares
-      if (!recoveryShares) recoveryShares = claims.slice()
-      else for (let i = 0; i < claims.length; i++) recoveryShares.push(claims[i])
-    }
+    if (x.recoveryShares) hasClaims = true
     for (const id in x.outside) {
       const held = (outside ??= {})
       held[id] = (held[id] ?? 0) + x.outside[id]
@@ -177,7 +202,7 @@ function combine(list: Branch[], common?: Float64Array, previous?: Business) {
   x.advanced = advanced
   x.pit = pit
   x.robots = robots
-  x.recoveryShares = recoveryShares
+  x.recoveryShares = hasClaims ? pooledClaims(list, previous?.recoveryShares) : undefined
   x.outside = outside
   x.wage = workers ? payroll / workers : undefined
   return x
@@ -364,7 +389,7 @@ function postBranches(
   if (!local && (repaid || !due))
     for (let j = 0; j < sites.length; j++) prior += sites[j].shop.arrears ?? 0
   const extra = Math.max(0, due - paid)
-  const investors = pooled.outside && Object.keys(pooled.outside)
+  const investors = pooled.outside
   for (let j = 0; j < sites.length; j++) {
     const { site, shop, weight } = sites[j]
     if (!local) {
@@ -413,9 +438,12 @@ function postBranches(
     const subsidy = (pooled.subsidy ?? 0) * weight
     shop.subsidy = subsidy
     site.subsidy = (site.subsidy ?? 0) + subsidy
-    if (investors?.length) {
-      const held = (shop.outside ??= {})
-      for (const id of investors) held[id] = pooled.outside![id] * weight
+    if (investors) {
+      let held = shop.outside
+      for (const id in investors) {
+        if (!held) shop.outside = held = {}
+        held[id] = investors[id] * weight
+      }
     }
     if (name === '造船所' && site.yardActivity) {
       site.yardActivity.sales = site.yardActivity.cost = 0

@@ -8,8 +8,9 @@ import {
 } from './regionalPolicy'
 import { bookSale, closeAccounts } from './accounts'
 import { reviewPolicies } from './tariff'
+import { collectTradePeriod } from './dutyPolicy'
 import { closeBudget } from './budget'
-import { YEAR } from './core'
+import { relationKey, YEAR } from './core'
 
 function demand() {
   const blank = () => new Array<number>(40).fill(0)
@@ -109,6 +110,36 @@ it('pays only delivered domestic freight, once, within the unused national subsi
   expect(w.regionalPolicy!.byOwner[f.id].relief).toBe(5)
   closeBudget(w)
   expect((f.budget!.subsidy! * 30) / YEAR).toBeCloseTo(5)
+})
+
+it('closes the same trade period from posted entries and from a saved journal', () => {
+  const { w, f, order, from, to, foreign } = fixture()
+  order.ordered[7] = order.curtailed[7] = order.unmet[7] = 20
+  reviewSupply(w)
+  f.subsidyBudget = { opening: false, limit: 5, requested: 0, paid: 0 }
+  w.unposted = []
+  w.relations[relationKey(foreign.ownerId, f.id)] = 90
+  from.meter!.homeFood = 1.25
+  bookSale(w, foreign, to, 7, 5, 20, 50, foreign.ownerId, 9)
+  bookSale(w, from, to, 7, 10, 20, 50, f.id, 8)
+  bookSale(w, foreign, to, 7, 3, 10, 20, foreign.ownerId, 4)
+  bookSale(w, foreign, to, 7, 0, 20, 50, foreign.ownerId, 7)
+  const receipts = structuredClone(w.unposted)
+  closeAccounts(w)
+  const row = f.tradeWindow!.at(-1)!
+  expect(row.incoming[7]).toBe(8)
+  expect(row.volumes![foreign.ownerId][7]).toBe(8)
+  expect(row.suppliers![foreign.ownerId][7]).toBe(130)
+  expect(row.suppliers![f.id]).toBeUndefined()
+  expect(f.subsidyBudget.paid).toBe(5)
+  const original = Object.values(w.factions).map((owner) => owner.tradeWindow?.slice())
+  const prior = to.merchants
+  // Reclose from all receipts and final plant quantities like the Wasm world.
+  w.unposted = receipts
+  collectTradePeriod(w)
+  expect(Object.values(w.factions).map((owner) => owner.tradeWindow)).toEqual(original)
+  expect(to.merchants).toBe(prior)
+  expect(f.subsidyBudget.requested).toBe(8)
 })
 
 it('holds the frontier resource plan for twelve months and replays the review from a save', () => {

@@ -755,12 +755,18 @@ test('separates monthly Wasm preparation, call and settlement including child fr
     },
     { findEntry: () => ({ originalSource: 'bench/head/src/wasm/engine.ts' }) },
   )
+  assert.deepEqual(result.closingMs, {
+    total: 100, closing: 90, production: 60, stages: 60, run: 10,
+  })
   assert.deepEqual(result.monthlyWasm.map(({ name, pct }) => [name, pct]), [
     ['生産結果の反映・習熟・決済', 30],
     ['入力の準備', 20],
     ['Wasm呼び出しと実行', 10],
   ])
   const ts = { phases: [], branches: [], functions: [] }
+  const report = profileReport(0, ts, result)
+  assert.ok(report.includes('| 月次生産のWasm関連3区間 | 60.00% | 66.67% | 100.00% |'))
+  assert.ok(report.includes('| うち呼び出しと実行 | 10.00% | 11.11% | 16.67% |'))
   assert.ok(profileReport(0, ts, result).includes('| Wasm呼び出しと実行 | — | 10% |'))
   assert.ok(!profileReport(0, ts, ts).includes('月次生産のWasm関連処理'))
 })

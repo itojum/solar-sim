@@ -1,7 +1,8 @@
+import type { Deal } from './accounts'
 import { engine as wasm } from '../wasm/engine'
 import { numericRow } from './numericRows'
 import { baseIndex } from './baseIndex'
-import { settleRelief } from './regionalPolicy'
+import { openRelief } from './regionalPolicy'
 import { START_DAY, YEAR } from './core'
 import type { Faction, World } from './types'
 
@@ -28,29 +29,61 @@ export type DutyReview = {
 
 // Capture delivered quantities before the uncapped settlement journal is cleared.
 // Ledger flows are annualized, whereas plant and shipment units are per closing.
-export function collectTradePeriod(w: World) {
+export function openTradePeriod(w: World, owners: readonly Faction[]) {
   if (w.day <= START_DAY || (w.day - START_DAY) % 30) return
-  settleRelief(w)
-  const rows: Record<string, TradePeriod> = {}
-  for (const f of Object.values(w.factions)) {
+  const relief = openRelief(w)
+  const rows: Record<string, TradePeriod> = Object.create(null)
+  for (const f of owners) {
     const a = f.accounts
     if (!a || f.mergedInto) continue
-    const window = (f.tradeWindow ??= [])
-    if (window.at(-1)?.day === w.day) window.pop()
-    if (window.length >= 12) window.shift()
     const n = a.incoming.length
-    const row = {
+    rows[f.id] = {
       day: w.day,
       suppliers: {},
-      balance: ((a.exports - a.imports) * 30) / YEAR,
-      gdp: (a.gdp * 30) / YEAR,
+      balance: 0,
+      gdp: 0,
       incoming: numericRow(n),
       made: numericRow(n),
       used: numericRow(n),
     }
-    rows[f.id] = row
-    window.push(row)
   }
+  const post = (d: Deal, foreign = d.seller !== d.buyer) => {
+    if (!foreign) {
+      relief?.domestic(d)
+      return
+    }
+    if (d.quantity <= 0) return
+    const row = rows[d.buyer]
+    if (!row) return
+    row.incoming[d.item] += d.quantity
+    const volumes = ((row.volumes ??= {})[d.seller] ??= {})
+    volumes[d.item] = (volumes[d.item] ?? 0) + d.quantity
+    const basket = ((row.suppliers ??= {})[d.seller] ??= {})
+    basket[d.item] = (basket[d.item] ?? 0) + d.value
+  }
+  // Margins and CPI must close before subsidy payments and the monthly snapshot.
+  const finish = () => {
+    relief?.finish()
+    for (const f of owners) {
+      const row = rows[f.id]
+      if (!row) continue
+      const a = f.accounts!
+      row.balance = ((a.exports - a.imports) * 30) / YEAR
+      row.gdp = (a.gdp * 30) / YEAR
+      const window = (f.tradeWindow ??= [])
+      if (window.at(-1)?.day === w.day) window.pop()
+      if (window.length >= 12) window.shift()
+      window.push(row)
+    }
+  }
+  return { rows, post, finish }
+}
+
+// Also used when the Wasm world has already posted domestic and trade entries.
+export function collectTradePeriod(w: World) {
+  const period = openTradePeriod(w, Object.values(w.factions))
+  if (!period) return
+  const { rows } = period
   for (const b of baseIndex(w).all) {
     const p = b.plant,
       row = rows[b.ownerId]
@@ -60,15 +93,8 @@ export function collectTradePeriod(w: World) {
       row.used[i] += p.used[i]
     }
   }
-  for (const d of w.unposted ?? []) {
-    if (d.seller === d.buyer || d.quantity <= 0 || !rows[d.buyer]) continue
-    const row = rows[d.buyer]
-    row.incoming[d.item] += d.quantity
-    const volumes = ((row.volumes ??= {})[d.seller] ??= {})
-    volumes[d.item] = (volumes[d.item] ?? 0) + d.quantity
-    const basket = ((row.suppliers ??= {})[d.seller] ??= {})
-    basket[d.item] = (basket[d.item] ?? 0) + d.value
-  }
+  for (const d of w.unposted ?? []) period.post(d)
+  period.finish()
 }
 
 // One pass over all sites per review, regardless of the number of states.

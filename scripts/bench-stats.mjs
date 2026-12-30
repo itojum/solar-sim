@@ -468,6 +468,24 @@ export function profileReport(seed, base, head) {
     '',
     'V8のサンプル時間の割合。処理と月次の内訳は呼び出し先を含み、関数は自身のみ。圏外は「—」。',
   ]
+  // The same Wasm samples can be expressed relative to all steps, all
+  // month-end operations or production alone. Never divide rounded shares.
+  const ratio = (part, whole) => whole > 0 ? (100 * part / whole).toFixed(2) + '%' : '—'
+  for (const [side, stats] of [['比較元', base], ['変更後', head]]) {
+    if (!stats.closingMs?.stages) continue
+    const { total, closing, production, stages, run } = stats.closingMs
+    lines.push(
+      '',
+      `| ${side}の処理 | 進行全体比 | 月次決算全体比 | 月次生産内の割合 |`,
+      '|---|---:|---:|---:|',
+      `| 月次決算全体 | ${ratio(closing, total)} | 100% | — |`,
+      `| 月次生産 | ${ratio(production, total)} | ${ratio(production, closing)} | 100% |`,
+      `| 月次生産のWasm関連3区間 | ${ratio(stages, total)} | ${ratio(stages, closing)} | ${ratio(stages, production)} |`,
+      `| うち呼び出しと実行 | ${ratio(run, total)} | ${ratio(run, closing)} | ${ratio(run, production)} |`,
+      '',
+      '月次決算はcloseMonth配下で、メモリ回収を除く。3区間は入力準備・呼び出しと実行・結果反映で、習熟や決済も含む。転送だけの時間や機能の移植率は表さない。',
+    )
+  }
   const shares = (rows = []) =>
     new Map(
       rows.map(({ name, pct }) => [

@@ -40,6 +40,24 @@ it('reallocates a finite local workforce to better wage offers', () => {
     other.businesses!.浄水施設.workers!,
   )
 })
+it('reserves scarce qualifications afresh after a market changes size', () => {
+  const b = coldWorld(2026).bases.b0
+  recruit(b, 1)
+  const academy = b.academy!
+  for (const scarce of [true, false, true]) {
+    academy.skilled = scarce ? 2 : Math.floor(academy.force / 4)
+    academy.engineers = scarce ? 1 : Math.floor(academy.force / 8)
+    academy.scientists = scarce ? 0 : Math.floor(academy.force / 20)
+    for (const x of Object.values(b.businesses!)) {
+      x.state = scarce && x !== b.businesses!.製鋼所 ? '休止' : '稼働'
+    }
+    const fresh = structuredClone(b)
+    recruit(b, 1)
+    recruit(fresh, 1)
+    expect(b.labor).toEqual(fresh.labor)
+    expect(b.businesses).toEqual(fresh.businesses)
+  }
+})
 it('tracks layoffs, income and unemployment without clawing back earned wages', () => {
   const b = coldWorld(2026).bases.b0
   recruit(b, 1)

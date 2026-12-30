@@ -293,7 +293,7 @@ function closeMonth(w: World, cycle: number) {
   closeBudget(w)
   auditBudgets(w)
   creditMonth(w)
-  closeAllPlots(w)
+  closeAllPlots(w, true)
   closeCompanies(w)
   closeCycles(w)
   if (w.companyPriority || w.priority) reviewContracts(w)

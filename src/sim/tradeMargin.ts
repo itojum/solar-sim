@@ -41,11 +41,12 @@ export function bookMargins(
   deflators = new Map<Base, number>(),
   postReceipt?: (
     d: Deal, from: Base, to: Base, seller: Accounts, buyer: Accounts,
-    origin: Accounts, destination: Accounts, carrier?: Accounts,
+    origin: Accounts, destination: Accounts, carrier: Accounts | undefined, foreign: boolean,
   ) => void,
   trace?: (d: Deal, from: Base, to: Base) => void,
   bilateral?: BilateralEntry,
   journal?: SalesJournal,
+  postTrade?: (d: Deal, foreign: boolean) => void,
 ) {
   const chain = chainOf(w)
   // Prices and quality are fixed while this journal is posted. Never
@@ -109,12 +110,13 @@ export function bookMargins(
     const origin = source?.body ?? w.bodyAccounts![from.bodyId]
     const destination = target?.body ?? (from.bodyId === to.bodyId ? origin : w.bodyAccounts![to.bodyId])
     const carrier = d.haulage && w.factions[d.haulage.owner].accounts!
-    postReceipt?.(d, from, to, seller, buyer, origin, destination, carrier)
+    postReceipt?.(d, from, to, seller, buyer, origin, destination, carrier, foreign)
     tradeMargins(d, m)
     post(from, seller, origin, m.seller, m.inputs, source?.deflator)
     post(to, buyer, destination, m.importer, 0, target?.deflator)
     if (carrier) post(to, carrier, destination, m.carrier, 0)
     trace?.(d, from, to)
+    postTrade?.(d, foreign)
   }
 }
 

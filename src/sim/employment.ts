@@ -65,11 +65,20 @@ export function employmentProtected(b: Base) {
 }
 // Use the last settled payroll, before writing this month's contracts.
 export function dispute(x: Business, staff: number) {
-  const age = x.delinquent ?? 0
   const debt = x.arrears ?? 0
+  // A settled account still has to clear any trace of last month's
+  // dispute. A carried fraction cannot by itself make a worker quit.
+  const remainder = x.quitRemainder ?? 0
+  if (!debt && remainder >= 0 && remainder < 1) {
+    x.quits = 0
+    x.quitRemainder = 0
+    x.strike = 0
+    return 0
+  }
+  const age = x.delinquent ?? 0
   const exposure = debt ? Math.min(1, debt / (x.payroll || debt)) : 0
   const pressure = exposure * Math.min(1, age / 3)
-  const leaving = staff * pressure * 0.06 + (x.quitRemainder ?? 0)
+  const leaving = staff * pressure * 0.06 + remainder
   x.quits = Math.floor(leaving)
   x.quitRemainder = staff && debt ? leaving - x.quits : 0
   x.strike = age >= 2 && staff > x.quits ? 0.4 * pressure : 0

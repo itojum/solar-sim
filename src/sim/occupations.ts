@@ -1,4 +1,4 @@
-import { clearRow } from './numericRows'
+import { clearRow, numericRow } from './numericRows'
 import { operatingSites } from './workplaces'
 import { specialistShare } from './employment'
 import type { Base, World } from './types'
@@ -31,7 +31,7 @@ function emptyBook(): OccupationBook {
     employed: vector(),
     vacancies: vector(),
     seeking: vector(),
-    wages: vector(),
+    wages: numericRow(occupations.length),
     mismatch: vector(),
     education: [],
     inKind: 0,
@@ -112,12 +112,18 @@ function addPosts(
   wage: number,
   role: number,
   count: number,
+  vacancies?: number[],
+  open = 0,
 ) {
-  if (!count) return
-  counts[role] += count
-  if (wages) wages[role] += wage * count
+  if (count) {
+    counts[role] += count
+    if (wages) wages[role] += wage * count
+  }
+  if (open && vacancies) vacancies[role] += open
 }
 
+// Workers and unfilled positions share one occupational structure. Round
+// each group separately: a vacant post must never earn a fraction of pay.
 function distribute(
   level: number,
   job: Roles,
@@ -126,25 +132,40 @@ function distribute(
   counts: number[],
   wages?: number[],
   wage = 0,
+  vacancies?: number[],
+  open = 0,
+  needed = 0,
 ) {
   const first = job.primary
   if (first === professional || first === scientist)
-    return addPosts(counts, wages, wage, first, count)
+    return addPosts(counts, wages, wage, first, count, vacancies, open)
   const trained = Math.min(count, Math.max(0, experts))
-  if (trained) addPosts(counts, wages, wage, job.specialist, trained)
+  const missing = Math.min(open, Math.max(0, needed))
+  if (trained || missing)
+    addPosts(counts, wages, wage, job.specialist, trained, vacancies, missing)
   let left = count - trained
-  const crew = Math.min(left, Math.floor(operators(job, level) * count))
-  addPosts(counts, wages, wage, skilled, crew)
-  left -= crew
+  let unfilled = open - missing
+  const ratio = operators(job, level)
+  if (ratio) {
+    const crew = Math.min(left, Math.floor(ratio * count))
+    const positions = Math.min(unfilled, Math.floor(ratio * open))
+    addPosts(counts, wages, wage, skilled, crew, vacancies, positions)
+    left -= crew
+    unfilled -= positions
+  }
   const managers = Math.floor(left / 40)
-  addPosts(counts, wages, wage, manager, managers)
+  const supervising = Math.floor(unfilled / 40)
+  addPosts(counts, wages, wage, manager, managers, vacancies, supervising)
   left -= managers
+  unfilled -= supervising
   if (first === manual || first === farm) {
     const clerks = Math.floor(left / 30)
-    addPosts(counts, wages, wage, clerk, clerks)
+    const clerical = Math.floor(unfilled / 30)
+    addPosts(counts, wages, wage, clerk, clerks, vacancies, clerical)
     left -= clerks
+    unfilled -= clerical
   }
-  addPosts(counts, wages, wage, first, left)
+  addPosts(counts, wages, wage, first, left, vacancies, unfilled)
 }
 
 export function workplace(b: Base, name: string) {
@@ -163,6 +184,9 @@ export function workplace(b: Base, name: string) {
   return out
 }
 
+// Synchronous scratch. The published employment ledger remains with its
+// base, and no previous headcount is needed after reconciling jobseekers.
+const previous = vector()
 // Reconcile the occupation ledger only at a close, never in the daily loop.
 export function closeOccupations(b: Base) {
   const l = b.labor,
@@ -177,8 +201,10 @@ export function closeOccupations(b: Base) {
     o.secondary = 0.65
     o.primary = 0.3
   }
-  const previous = o.employed.slice()
-  clearRow(o.employed)
+  for (let i = 0; i < occupations.length; i++) {
+    previous[i] = o.employed[i]
+    o.employed[i] = 0
+  }
   clearRow(o.vacancies)
   clearRow(o.wages)
   clearRow(o.mismatch)
@@ -193,16 +219,10 @@ export function closeOccupations(b: Base) {
     const level = x.manualShift
       ? 1
       : (gear?.levels.automation ?? l.automation ?? 1)
-    if (n)
-      distribute(level, job, n, x.specialists ?? 0, o.employed, o.wages, x.wage)
-    if (open)
-      distribute(
-        level,
-        job,
-        open,
-        Math.ceil(specialistShare(name, b) * open),
-        o.vacancies,
-      )
+    distribute(
+      level, job, n, x.specialists ?? 0, o.employed, o.wages, x.wage,
+      o.vacancies, open, open ? Math.ceil(specialistShare(name, b) * open) : 0,
+    )
     if (x.trainedLimit != null)
       o.mismatch[job.primary] += Math.max(0, n - x.trainedLimit)
   }

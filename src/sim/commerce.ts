@@ -1162,7 +1162,14 @@ function clearMarket(
       const items = full
         ? convoyItems
         : Array.from(rest!.keys()).sort((a, b) => convoyRank[a] - convoyRank[b])
+      // If every hold is closed and none can lead a second vessel,
+      // no remaining item can sail. Only a booking changes this test.
+      let inspect = !wasm?.world
       for (const item of items) {
+        if (inspect) {
+          if (!canPack(from, ships) && !convoyLead(w, from, to, ships, false)) break
+          inspect = false
+        }
         if (!(to.plant.target[item] > 0 && stock(from, item) > 0)) continue
         const dock = item >= 34 && item <= 36 && wait?.[item] !== undefined
         const left = rest?.get(item)
@@ -1251,8 +1258,10 @@ function clearMarket(
         }
         // Each booking updates credit and inbound volumes before the next
         // vessel is quoted. No search for a new departure or another port.
-        while (order.quantity > 1e-9 && convoy.next < ships.length)
+        while (order.quantity > 1e-9 && convoy.next < ships.length) {
           if (!send(order)) break
+          inspect = true
+        }
       }
     }
     settleConvoys()
@@ -1603,29 +1612,37 @@ function joinSecondPort(
   return contract
 }
 
+// A positive remainder in both dimensions is necessary even for a
+// weightless product (a zero-sized hold divided by zero cannot load).
+function canPack(from: Port, ships: Ship[]) {
+  for (const ship of ships) {
+    const h = ship.freighter!
+    if (h.mass < h.maxMass && h.volume < h.maxVolume &&
+        ship.ownerId === from.ownerId && (ship.parcels?.length ?? 0) < 3 &&
+        !ship.parcels?.some(p => p.stop)) return true
+  }
+  return false
+}
+
 // Share one departure window, never the tanker's payload or invoice.
 // Only an entirely full group may add a small companion today. A failed
 // price check on a ship with space is not a reason to launch another.
-function convoyLead(w: World, order: Offer, loading: Loading) {
-  const { from, to, item } = order
-  const since = to.plant.dockWait?.[item]
+function convoyLead(w: World, from: Port, to: Port, ships: Ship[] | undefined, dock: boolean) {
   if (
-    (order.convoy?.dock && (since === undefined || w.day - since < 60)) ||
+    !ships ||
     (from.parked?.length ?? 0) < 2 ||
     from.criticalMonths ||
     to.criticalMonths ||
     from.stock.fuel < 0.9 * from.reserves.fuel
   )
     return
-  const ships = loading.get(routeKey(from, to))
-  if (!ships) return
   let lead: Ship | undefined
   for (const s of ships) {
     const h = s.freighter!
     if (h.mass < h.maxMass - 1e-9 && h.volume < h.maxVolume - 1e-9) return
     if (
       s.ownerId === from.ownerId &&
-      (!order.convoy?.dock ||
+      (!dock ||
         (s.quote?.resource === 'fuel' && s.cargo.fuel > 0)) &&
       s.route?.depart === w.day &&
       !s.route.cruise &&
@@ -1650,7 +1667,10 @@ function shipOrder(
 ): Contract | Pick<Waiting, 'filled' | 'days'> | false {
   const { from, to, item } = order
   const f = w.factions[from.ownerId]
-  const lead = order.convoy && convoyLead(w, order, loading)
+  const since = to.plant.dockWait?.[item]
+  if (order.convoy?.dock && (since === undefined || w.day - since < 60)) return false
+  const lead = order.convoy &&
+    convoyLead(w, from, to, loading.get(routeKey(from, to)), order.convoy.dock)
   if (order.convoy && !lead) return false
   const r = lead ? structuredClone(lead.route!) : cargoRoute(w, from, to)
   if (!r) return false

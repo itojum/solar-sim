@@ -37,8 +37,8 @@ export function summarize({ nodes, samples, timeDeltas }, map) {
     monthlyWasm = new Map(),
     modules = new Map(),
     functions = new Map()
-  let total = 0
-  function visit(node, parent, phase, branch, detail, stage) {
+  let total = 0, closing = 0, production = 0, stages = 0
+  function visit(node, parent, phase, branch, detail, stage, inClose = false) {
     const module = origin(node.callFrame)
     const name = node.callFrame.functionName || '(無名)'
     // stepと日次処理の後半が直接呼ぶ関数を1つの処理とみなす。その外側は統計と保存。
@@ -70,6 +70,10 @@ export function summarize({ nodes, samples, timeDeltas }, map) {
       )
         phase = name
     }
+    // Preserve the enclosing close even when a child takes over the
+    // phase label. Rehearsal during world creation is not a regular close.
+    if (phase !== '世界の生成' && (name === 'closeMonth' || name === 'settleMonth'))
+      inClose = true
     if (name === '(garbage collector)') phase = 'メモリの回収'
     // Attribute each sample once, to the first call below the monthly loop.
     // Ignore the loan-index wrapper above both loops and separate GC.
@@ -90,7 +94,16 @@ export function summarize({ nodes, samples, timeDeltas }, map) {
         stage = '生産結果の反映・習熟・決済'
     }
     if (phase && node.ms) {
-      if (stage && phase !== 'メモリの回収') add(monthlyWasm, stage, node.ms)
+      if (inClose && phase !== 'メモリの回収') {
+        closing += node.ms
+        if (phase === 'productionMonth') {
+          production += node.ms
+          if (stage) {
+            add(monthlyWasm, stage, node.ms)
+            stages += node.ms
+          }
+        }
+      }
       if (detail && phase !== 'メモリの回収') add(details, detail, node.ms)
       if (branch && phase !== 'メモリの回収') add(branches, branch, node.ms)
       // V8 reports one-based generated lines without a column. Use the
@@ -108,7 +121,7 @@ export function summarize({ nodes, samples, timeDeltas }, map) {
       add(modules, module || 'Node.js', node.ms)
       add(functions, name + (module ? ' ' + module : ''), node.ms)
     }
-    for (const id of node.children ?? []) visit(byId.get(id), name, phase, branch, detail, stage)
+    for (const id of node.children ?? []) visit(byId.get(id), name, phase, branch, detail, stage, inClose)
   }
   visit(byId.get(nodes[0].id))
   const top = (map, count) =>
@@ -126,6 +139,8 @@ export function summarize({ nodes, samples, timeDeltas }, map) {
     branches: top(branches, 20),
     details: top(details, 20),
     monthlyWasm: top(monthlyWasm, 3),
+    // Retain unrounded sample weights for the three different denominators.
+    closingMs: { total, closing, production, stages, run: monthlyWasm.get('Wasm呼び出しと実行') ?? 0 },
     modules: top(modules, 10),
     functions: top(functions, 10),
   }

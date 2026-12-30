@@ -74,7 +74,7 @@ import {
 } from './services'
 import { incomeRate } from './tax'
 import { consumerIndex, postCpi } from './cpi'
-import { collectTradePeriod } from './dutyPolicy'
+import { collectTradePeriod, openTradePeriod } from './dutyPolicy'
 import { reviewBasics, settleBasics, finishGoods } from './basicFacilities'
 import { allocateSubsidies } from './subsidies'
 import { accumulateTraining, recruit, renewShifts } from './labor'
@@ -1072,12 +1072,9 @@ export function serviceVolume(
 }
 // Receipts post to three accounts in order (site, nation, body).
 // Avoid building a list of accounts for each side of every invoice.
-function postSale(a: Accounts, d: Deal, value: number, profit: number) {
-  a.profit += profit
-  if (d.seller !== d.buyer) {
-    a.exports += value
-    a.outgoing[d.item] += value
-  }
+function postOutgoing(a: Accounts, item: number, value: number) {
+  a.exports += value
+  a.outgoing[item] += value
 }
 
 function postImport(a: Accounts, item: number, value: number, duty: number) {
@@ -1149,8 +1146,9 @@ export function closeAccounts(w: World, bilateral?: BilateralEntry) {
   // Production and deliveries have finished. Prices and quality remain
   // fixed through this posting, including all trade and research entries.
   const indices = new Map<Base, number>()
-  for (const f of Object.values(w.factions))
-    if (!f.mergedInto) f.accounts = blank()
+  const owners = Object.values(w.factions)
+  for (const f of owners) if (!f.mergedInto) f.accounts = blank()
+  const period = live ? undefined : openTradePeriod(w, owners)
   for (const b of baseIndex(w).all) {
     const body = (w.bodyAccounts[b.bodyId] ??= blank())
     const a = (b.accounts = blank()),
@@ -1181,7 +1179,7 @@ export function closeAccounts(w: World, bilateral?: BilateralEntry) {
     indices.set(b, index)
     // Chain volumes, value added and inventory changes share the same
     // catalogue pass. Trade margins still post after all domestic entries.
-    postDomestic(w, b, prices, chain, index)
+    postDomestic(w, b, prices, chain, index, period?.rows[b.ownerId])
     const office = b.businessOffice,
       infra = b.infrastructure
     if (office) {
@@ -1209,10 +1207,13 @@ export function closeAccounts(w: World, bilateral?: BilateralEntry) {
   const origins = live ? undefined : originJournal()
   if (live) postMargins(live, w, prices.trade, indices)
   else bookMargins(w, prices, indices, postReceipt, origins!.post, bilateral,
-    posting?.world === w ? posting : undefined)
+    posting?.world === w ? posting : undefined, period?.post)
   linkYear(w)
-  if (!live) postCpi(w, indices)
-  collectTradePeriod(w)
+  if (live) collectTradePeriod(w)
+  else {
+    postCpi(w, indices)
+    period?.finish()
+  }
   if (origins) origins.finish(w)
   else traceOrigins(w)
   w.unposted = []
@@ -1222,7 +1223,7 @@ export function closeAccounts(w: World, bilateral?: BilateralEntry) {
 // lookups separate from the production and consumption totals above.
 function postReceipt(
   d: Deal, from: Base, to: Base, seller: Accounts, buyer: Accounts,
-  origin: Accounts, destination: Accounts, carrier?: Accounts,
+  origin: Accounts, destination: Accounts, carrier: Accounts | undefined, foreign: boolean,
 ) {
   const value = d.value * annual
   if (d.haulage) {
@@ -1232,10 +1233,14 @@ function postReceipt(
     destination.profit += fee
   }
   const profit = d.profit * annual
-  postSale(from.accounts!, d, value, profit)
-  postSale(seller, d, value, profit)
-  postSale(origin, d, value, profit)
-  if (d.seller !== d.buyer) {
+  const site = from.accounts!
+  site.profit += profit
+  seller.profit += profit
+  origin.profit += profit
+  if (foreign) {
+    postOutgoing(site, d.item, value)
+    postOutgoing(seller, d.item, value)
+    postOutgoing(origin, d.item, value)
     const duty = d.tariff * annual
     postImport(to.accounts!, d.item, value, duty)
     postImport(buyer, d.item, value, duty)

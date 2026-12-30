@@ -968,8 +968,12 @@ function allocate(
   // start because the second and later attempts count as alternate sales.
   // Wasm already ranked the spot ladders. Flight bookings can only drop
   // a whole range, and their ceiling is independent of seller order.
+  // A flight or contract may have consumed all demand or all usable
+  // budgets. Do the opening round's live check before ranking sellers.
+  if (!auction && settled && !canRetry(orders, orders.length, item)) return
   if (!auction) for (let k = 0; k < orders.length; k++) {
     const o = orders[k]
+    if (!(o.quantity > 0)) continue
     if (o.end - o.start < 2) continue
     // Only the first choice participates in the opening round. Determine
     // the runner-up at the same time to keep the premium lookup conditional.
@@ -1028,7 +1032,6 @@ function allocate(
       active = round.next
       sales!.prepare(item, bids, count, manualReceipt, settled!())
     } else {
-      if (settled && !canRetry(orders, active, item)) return
       for (let j = 0; j < active; j++) {
         const o = orders[j]
         if (!(o.quantity > 0)) continue
@@ -1049,6 +1052,7 @@ function allocate(
       if (count > 1) rank(bids, byReturn, 0, count)
     }
     for (let k = 0; k < count; k++) award(item, bids[k])
+    if (!auction && active && settled && !canRetry(orders, active, item)) return
   }
 }
 
@@ -1594,7 +1598,11 @@ export function groundMarket(
       supply.movedAt = settlement
     }
     supply.left -= amount
-    supply.checked = undefined
+    // With no fresh lots, stock and the validated offer both lose the
+    // same quantity. Receipts invalidate the check in dispatch, and a
+    // competing voyage changes phase before the next spot award.
+    supply.checked = !seller.row.arrivals?.[i] && !w.resale?.[from.id]?.[i]
+      ? phase : undefined
     order.left -= amount
     if (!terms && i >= 5) {
       seller.region.inventory -= amount
