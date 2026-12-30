@@ -1,4 +1,4 @@
-// Read-only snapshots and a paired, temporary cash shock. See docs/prices.md.
+// Read-only snapshots and a paired, temporary cash shock. See docs/history/prices.md.
 import { readFileSync } from 'node:fs'
 import { gunzipSync } from 'node:zlib'
 import { START_DAY, YEAR } from '../src/sim/core'

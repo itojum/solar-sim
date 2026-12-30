@@ -1,4 +1,4 @@
-// Build with rolldown as described in docs/origin-processing.md.
+// Build with rolldown as described in docs/history/origin-processing.md.
 import { readFileSync } from 'node:fs'
 import { gunzipSync } from 'node:zlib'
 import { costBreakdown } from '../src/sim/costing'

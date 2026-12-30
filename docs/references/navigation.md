@@ -80,4 +80,4 @@
 
 関連コード: `src/orbit/`、`src/sim/shipCosts.ts`、`src/sim/depot.ts`、`src/sim/voyage.ts`
 
-実装メモ: [推進方式と低推力航行](../propulsion.md)
+実装メモ: [推進方式と低推力航行](../history/propulsion.md)

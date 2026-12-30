@@ -8,7 +8,7 @@ import { deoptReport } from './deopt.mjs'
 import { allocations, profile } from './profile.mjs'
 import { markets } from './market-stats.mjs'
 // 2つの版の計算時間を同じマシンで比べ、結果をMarkdownで標準出力に書く。
-// 使い方と読み方は docs/verification.md を参照。
+// 使い方と読み方は docs/testing/verification.md を参照。
 import {
   closingStats,
   snapshot,
