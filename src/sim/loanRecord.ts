@@ -14,10 +14,9 @@ type Terms = Pick<
   | 'merchant'
 >
 
-// These contracts have the same opening fields. Reserve their optional
-// positions before the first repayment so ordinary changes to a balance
-// or a payment schedule do not reshape a bank's book. JSON omits unused
-// positions. Shareholder and payroll loans follow separate field orders.
+// Payroll, investment and cargo loans all pass through the same bank
+// review. Reserve all optional slots before the first payment. Only
+// populated fields are written to the save.
 export function newLoan(
   name: string,
   base: string,
@@ -25,14 +24,14 @@ export function newLoan(
   rate: number,
   terms: Terms,
 ): Loan {
-  return {
+  const line: { [K in keyof Required<Loan>]: Loan[K] } = {
     name,
     base,
     principal: amount,
     balance: amount,
     rate,
     missed: 0,
-    stake: 0,
+    stake: NaN,
     age: 0,
     operator: terms.operator,
     branch: terms.branch,
@@ -45,5 +44,17 @@ export function newLoan(
     term: terms.term,
     pit: terms.pit,
     overdue: undefined,
+    foreign: undefined,
+    site: undefined,
+    participants: undefined,
+    group: undefined,
+    graceUsed: undefined,
+    refinanced: undefined,
   }
+  line.stake = 0
+  return line
+}
+
+export function restoreLoan(x: Loan) {
+  return Object.assign(newLoan(x.name, x.base, x.principal, x.rate, x), x)
 }

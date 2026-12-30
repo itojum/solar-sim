@@ -1,5 +1,71 @@
 import type { Ship, World } from './types'
 
+// Cargo, colonists and visitors share the same flight and arrival loops.
+// Reserve slots for the next leg and clear them in place. The optional
+// fields are not written to JSON until they have a value.
+export function layOutShip(x: Ship): Ship {
+  const row: { [K in keyof Required<Ship>]: Ship[K] } = {
+    id: x.id,
+    name: x.name,
+    kind: x.kind,
+    unmanned: x.unmanned,
+    ownerId: x.ownerId,
+    bodyId: x.bodyId,
+    cargo: x.cargo,
+    cost: x.cost,
+    route: x.route,
+    foundingTech: x.foundingTech,
+    engine: x.engine,
+    dvLeft: x.dvLeft,
+    passengers: x.passengers,
+    strength: x.strength,
+    targetId: x.targetId,
+    originId: x.originId,
+    trade: x.trade,
+    freighter: x.freighter,
+    returnRoute: x.returnRoute,
+    returnCost: x.returnCost,
+    freightCr: x.freightCr,
+    purpose: x.purpose,
+    contract: x.contract,
+    parcels: x.parcels,
+    agreement: x.agreement,
+    travel: x.travel,
+    checkedLeg: x.checkedLeg,
+    risk: x.risk,
+    failureDay: x.failureDay,
+    cover: x.cover,
+    connects: x.connects,
+    connection: x.connection,
+    kit: x.kit,
+    core: x.core,
+    nutrientCargo: x.nutrientCargo,
+    repairCargo: x.repairCargo,
+    ring: x.ring,
+    pensionYears: x.pensionYears,
+    credentials: x.credentials,
+    waitingFuel: x.waitingFuel,
+    diverted: x.diverted,
+    repatriated: x.repatriated,
+    salvage: x.salvage,
+    delivery: x.delivery,
+    readyDay: x.readyDay,
+    aidRecipient: x.aidRecipient,
+    reliefBasis: x.reliefBasis,
+    quote: x.quote,
+    evacuation: x.evacuation,
+    fundUnits: x.fundUnits,
+    savings: x.savings,
+    fare: x.fare,
+    fareShares: x.fareShares,
+    berths: x.berths,
+    stayUntil: x.stayUntil,
+    returning: x.returning,
+    colonyChance: x.colonyChance,
+  }
+  return row
+}
+
 // Rebuild after every closing (ownership and military routes may change),
 // on load, or on discontinuous time. Only already checked, uninterrupted
 // legs can sleep. Every other ID stays in launch order for daily port work.

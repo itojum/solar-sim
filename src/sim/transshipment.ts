@@ -344,7 +344,7 @@ function accessible(
 export function departConnection(w: World, s: Ship) {
   const x = s.connection!
   if (w.day < s.route!.depart) return true
-  delete s.connection
+  s.connection = undefined
   const h = w.bases[x.hub]
   if (x.confirmed && x.ready < w.day && accessible(w, h, x.owner, s))
     return true
@@ -390,8 +390,8 @@ export function sendByRoad(w: World, s: Ship) {
       agreement: s.agreement,
       route: { ...s.route!, arrive: x.arrival },
     })
-    delete s.contract
-    delete s.agreement
+    s.contract = undefined
+    s.agreement = undefined
   }
   s.targetId = hub.id
 }

@@ -2212,7 +2212,7 @@ export function loadBackhaul(w: World, ship: Ship, batch: BackhaulBatch = {}) {
 export function settleParcels(w: World, s: Ship, success: boolean) {
   const { parcels } = s
   if (!parcels) return
-  delete s.parcels
+  s.parcels = undefined
   for (const p of parcels) {
     if (p.stop && success) continue
     settle(w, s, p.contract, p, success)
@@ -2226,7 +2226,7 @@ export function settleContract(
 ): void {
   const c = s.contract
   if (!c) return
-  delete s.contract
+  s.contract = undefined
   settle(w, s, c, s, success)
 }
 function settle(

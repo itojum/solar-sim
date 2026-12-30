@@ -291,7 +291,7 @@ export function acceptOrder(
 ) {
   const tag = ship.agreement
   if (!tag) return
-  delete ship.agreement
+  ship.agreement = undefined
   const a = w.agreements?.[tag.key]
   if (!a || a.start !== tag.start) return
   if (manifest)

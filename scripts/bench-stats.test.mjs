@@ -444,6 +444,26 @@ test('layout comparison retains ledger order, nested dictionaries, arrays and va
   assert.notEqual(digest(a), digest(b))
 })
 
+test('fixed ship and loan fields retain launch, payment and ownership order', async () => {
+  const { orderedLayout } = await import('./bench-layout.mjs')
+  const digest = (ships, book) =>
+    JSON.stringify(orderedLayout({ bases: {}, ships, factions: { f: { bank: { book } } } }))
+  const ship = { passengers: 3, targetId: 'b0' }
+  const parts = { b1: 2, b2: 3 }
+  const loan = { balance: 5, participants: parts }
+  const ships = { s0: ship, s1: {} }, book = [loan, {}]
+  const base = digest(ships, book)
+  assert.equal(base, digest(
+    { s0: { targetId: 'b0', passengers: 3 }, s1: {} },
+    [{ participants: parts, balance: 5 }, {}],
+  ))
+  assert.notEqual(base, digest({ s1: {}, s0: ship }, book))
+  assert.notEqual(base, digest(ships, [{}, loan]))
+  assert.notEqual(base, digest({ s0: { ...ship, passengers: 4 }, s1: {} }, book))
+  assert.notEqual(base, digest(ships, [{ ...loan, balance: 6 }, {}]))
+  assert.notEqual(base, digest(ships, [{ ...loan, participants: { b2: 3, b1: 2 } }, {}]))
+})
+
 test('fixed education and household slots preserve group and asset order', async () => {
   const { orderedLayout } = await import('./bench-layout.mjs')
   const digest = (w) => JSON.stringify(orderedLayout(w))

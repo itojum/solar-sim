@@ -76,7 +76,7 @@ export function boardPension(b: Base, s: Manifest) {
 export function landPension(b: Base, s: Manifest) {
   const incoming = s.pensionYears
   if (!incoming) return
-  delete s.pensionYears
+  s.pensionYears = undefined
   if (!b.demography || !b.population || !s.passengers) return
   const years = careers(b.demography)
   const share = Math.min(1, s.passengers / b.population)

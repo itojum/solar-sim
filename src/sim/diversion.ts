@@ -170,7 +170,7 @@ export function divert(w: World, s: Ship) {
 export function recoverCargo(w: World, s: Ship, arrived: boolean) {
   const c = s.repatriated
   if (!c) return
-  delete s.repatriated
+  s.repatriated = undefined
   const home = w.bases[s.targetId!]
   const ok = arrived && home && home.ownerId === s.ownerId && open(home)
   const fraction = ok ? retention(c.item, w.day - c.loadedDay!) : 0

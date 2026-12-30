@@ -41,9 +41,15 @@ export function orderedLayout(world) {
   for (const [id, f] of Object.entries(world.factions)) {
     const nation = ordered(f)
     if (f.knowledge) nation.knowledge = ordered(f.knowledge)
+    if (f.bank?.book) nation.bank = { ...f.bank, book: f.bank.book.map(ordered) }
     factions[id] = nation
   }
   const copy = { ...ordered(world), bases, factions }
+  if (world.ships) {
+    copy.ships = { ...world.ships }
+    for (const [id, ship] of Object.entries(world.ships))
+      copy.ships[id] = ordered(ship)
+  }
   if (world.agreements) {
     copy.agreements = { ...world.agreements }
     for (const [route, contract] of Object.entries(world.agreements))

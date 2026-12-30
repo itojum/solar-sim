@@ -42,7 +42,7 @@ export function boardSavings(b: Base, s: Ship, fare = 0, able?: boolean[]) {
 // port of departure inherit.
 export function landSavings(b: Base, s: Ship) {
   const purse = s.savings
-  delete s.savings
+  s.savings = undefined
   if (!purse) return
   // Reopened sites can have no household ledger yet. Deposits brought in
   // are opening balances, not profits from the receiving port.
@@ -53,5 +53,5 @@ export function landSavings(b: Base, s: Ship) {
     if (units) moveFundUnits({ fundUnits: units }, groups[i], 1)
   }
   redistributeEmptyGroups(b.households, false)
-  delete s.fundUnits
+  s.fundUnits = undefined
 }

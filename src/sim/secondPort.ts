@@ -131,7 +131,7 @@ export function continueDelivery(w: World, s: Ship, parcel: Parcel) {
   s.contract = parcel.contract
   s.agreement = parcel.agreement
   s.purpose = '2港目へ配送'
-  delete s.checkedLeg
-  delete s.failureDay
-  delete s.risk
+  s.checkedLeg = undefined
+  s.failureDay = undefined
+  s.risk = undefined
 }

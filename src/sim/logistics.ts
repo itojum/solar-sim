@@ -12,7 +12,7 @@ import {
 } from './transshipment'
 import { continueDelivery } from './secondPort'
 import { regionOf } from '../data/regions'
-import { addShip, shipGroups, shipIds } from './shipIds'
+import { addShip, layOutShip, shipGroups, shipIds } from './shipIds'
 import { foodCover, pantryRoom } from './spoilage'
 import { material, rations } from './materialId'
 import { initializePlant } from './accounts'
@@ -130,7 +130,7 @@ export function launch(
     '「' +
     pick(w, regionOf(f)?.settlements ?? names.settlements) +
     '」'
-  const ship: Ship = {
+  const ship = layOutShip({
     id,
     name,
     kind,
@@ -148,7 +148,7 @@ export function launch(
     strength: 0,
     targetId,
     originId: origin.id,
-  }
+  })
   return addShip(w, ship)
 }
 // A developed colony can stage expeditions on the same terms as the capital.
@@ -997,7 +997,7 @@ export function arrivals(w: World, ids = Object.keys(w.ships)) {
         [s.ownerId, b.ownerId, b.id, s.id],
         b.bodyId,
       )
-      delete s.route
+      s.route = undefined
       continue
     }
     if (s.repatriated) recoverCargo(w,s,true)

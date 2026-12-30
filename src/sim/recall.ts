@@ -151,7 +151,7 @@ export function dockHull(w: World, s: Ship) {
     port = home
   if (port) {
     berth(w, port, hullAtRest(s, port))
-    delete s.freighter
+    s.freighter = undefined
     return
   }
   record(

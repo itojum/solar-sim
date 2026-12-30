@@ -1082,17 +1082,7 @@ function bridgePayroll(
     return
   lend(f, amount)
   x.reserves += amount
-  bank.book.push({
-    name,
-    base: b.id,
-    principal: amount,
-    balance: amount,
-    rate: bank.rate + 0.02,
-    age: 0,
-    missed: 0,
-    stake: 0,
-    bridge: true,
-  })
+  bank.book.push(newLoan(name, b.id, amount, bank.rate + 0.02, { bridge: true }))
   x.reason = x.arrears
     ? '未払給与のため運転資金を調達'
     : '在庫増による給与不足を融資で補填'
@@ -1326,20 +1316,11 @@ function commitExpansion(w: World, project: Proposal, sponsor?: Saver) {
   }
   lend(f, principal)
   bank.investment += amount
-  const expansionLoan: Loan = {
-    name: target,
-    base: b.id,
-    principal,
-    balance: principal,
-    rate: bank.rate,
-    missed: 0,
-    age: 0,
-    stake: NaN,
-    foreign,
-    site: sponsor?.site,
-    participants,
-    group: sponsor?.index,
-  }
+  const expansionLoan = newLoan(target, b.id, principal, bank.rate, {})
+  expansionLoan.foreign = foreign
+  expansionLoan.site = sponsor?.site
+  expansionLoan.participants = participants
+  expansionLoan.group = sponsor?.index
   expansionLoan.stake = stake
   bank.book.push(expansionLoan)
   funded.add(target)

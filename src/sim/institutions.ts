@@ -50,7 +50,7 @@ export function accounts(b: Base): Institutions {
 const carrier = '商業・生活支援'
 const trainer = '教育・職業訓練'
 export function underwriting(w: World, s: Ship) {
-  delete s.cover
+  s.cover = undefined
   if (s.kind !== 'cargo' || s.travel || !s.originId) return
   const b = w.bases[s.originId],
     x = b?.businesses?.[carrier]
@@ -91,7 +91,7 @@ export function reportLoss(w: World, s: Ship) {
     a.claims += payment
     x.reserves += payment
   }
-  delete s.cover
+  s.cover = undefined
 }
 export function recordDefault(w: World, b: Base, loan: Loan) {
   record(

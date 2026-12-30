@@ -306,7 +306,7 @@ export function settleTrade(
     forecast: q.net,
   })
   if (transactions.length > 40) transactions.splice(0, transactions.length - 40)
-  delete ship.quote
+  ship.quote = undefined
 }
 
 export function freightExpenses(

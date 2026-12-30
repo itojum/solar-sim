@@ -2,7 +2,7 @@ import { surveyHulls, suppliers, orderHull, ferryQuote } from './shipSupplyWasm'
 import { engine as wasm } from '../wasm/engine'
 import { recoveredMetal } from './orbitalService'
 import { baseIndex, regionKey } from './baseIndex'
-import { addShip, shipGroups, shipIds } from './shipIds'
+import { addShip, layOutShip, shipGroups, shipIds } from './shipIds'
 import { methodTech } from './methods'
 import { engineLimit, onboard, hold } from './depot'
 import type { Route } from '../orbit'
@@ -193,7 +193,7 @@ function ferry(w: World, from: Base, to: Base, h: ParkedHull, stress = 0) {
     assetCr,
     usage,
   }
-  const ship = addShip(w, {
+  const ship = layOutShip({
     id,
     name: h.className + '「' + h.hullId + '」',
     kind: 'cargo',
@@ -212,6 +212,7 @@ function ferry(w: World, from: Base, to: Base, h: ParkedHull, stress = 0) {
     purpose: buyer === seller ? '配備のため回航' : '購入船を回航',
     delivery: { hull, buyer: buyer.id, priceCr },
   })
+  addShip(w, ship)
   record(
     w,
     'launch',

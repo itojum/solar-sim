@@ -1,3 +1,4 @@
+import { layOutShip } from './shipIds'
 import { engine as wasm } from '../wasm/engine'
 import { flightSaving } from './orbitalService'
 import { baseIndex } from './baseIndex'
@@ -251,7 +252,7 @@ export function parkHull(w: World, s: Ship) {
   )
     return
   const hull = hullAtRest(s, b)
-  delete s.freighter
+  s.freighter = undefined
   berth(w, b, hull)
 }
 
@@ -618,7 +619,7 @@ export function turnAround(w: World, out: Ship): Ship | undefined {
   const hull = out.freighter,
     back = out.returnRoute
   if (hull?.leg !== 'outbound' || !back || !out.targetId) return
-  const ship: Ship = {
+  const ship = layOutShip({
     id: out.id,
     name: out.name,
     ownerId: out.ownerId,
@@ -643,7 +644,7 @@ export function turnAround(w: World, out: Ship): Ship | undefined {
       mass: 0,
       volume: 0,
     },
-  }
+  })
   const x = hull.refuel
   if (x?.hop) {
     ship.returnRoute = back
@@ -731,7 +732,7 @@ function tryRefuel(w: World, s: Ship) {
     s.waitingFuel ??= w.day
     s.purpose = '給油待ち'
     s.returnRoute = old
-    delete s.route
+    s.route = undefined
     if (port)
       hold(
         port,
@@ -760,8 +761,8 @@ function tryRefuel(w: World, s: Ship) {
   s.originId = helper.id
   s.targetId = h.home
   s.purpose = '給油後に帰港'
-  delete s.returnRoute
-  delete s.waitingFuel
+  s.returnRoute = undefined
+  s.waitingFuel = undefined
 }
 export function atDepot(w: World, s: Ship) {
   const h = s.freighter!,

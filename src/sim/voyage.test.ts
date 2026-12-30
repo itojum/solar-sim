@@ -1,3 +1,4 @@
+import { layOutWorld } from './shapes'
 import { expect, it } from 'vitest'
 import { createWorld } from './index'
 import { empty } from './core'
@@ -301,4 +302,20 @@ it('wakes arrivals in launch order across 32-ship boundaries and new launches', 
       expect(f.lastFreightDay).toBe(w.day)
     }, slot)
   }
+})
+
+it('uses the same manifest slots after a risk check, a new launch and a reload', () => {
+  const { w, b, f, r, s } = scenario()
+  const layout = Object.keys(s)
+  checkVoyages(w)
+  expect(s.checkedLeg).toBeDefined()
+  expect(Object.keys(s)).toEqual(layout)
+  const other = launch(w, 'warship', f, b, r, 'b1', empty())
+  expect(Object.keys(other)).toEqual(layout)
+  const saved = JSON.stringify(w)
+  const restored = JSON.parse(saved) as typeof w
+  expect(restored.ships[other.id]).not.toHaveProperty('freighter')
+  layOutWorld(restored)
+  expect(Object.keys(restored.ships[other.id])).toEqual(layout)
+  expect(JSON.stringify(restored.ships)).toBe(JSON.stringify(w.ships))
 })

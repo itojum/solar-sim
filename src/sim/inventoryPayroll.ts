@@ -1,3 +1,4 @@
+import { newLoan } from './loanRecord'
 import { inventoryDebt, type Bank } from './credit'
 import { borrower } from './firmBranches'
 import { corporateRate } from './tax'
@@ -100,17 +101,7 @@ export function inventoryPayroll(w: World, bases: Base[]) {
       const amount = data[k + 17]
       if (amount > 0) {
         shop.reserves = data[k + 3]
-        bank.book.push({
-          name,
-          base,
-          principal: amount,
-          balance: amount,
-          rate: data[k + 18],
-          age: 0,
-          missed: 0,
-          stake: 0,
-          bridge: true,
-        })
+        bank.book.push(newLoan(name, base, amount, data[k + 18], { bridge: true }))
         shop.reason = '在庫増による給与不足を融資で補填'
       }
       k += claimWords

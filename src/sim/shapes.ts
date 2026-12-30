@@ -1,3 +1,5 @@
+import { restoreLoan } from './loanRecord'
+import { layOutShip } from './shipIds'
 import { cooperative, newLot } from './plotRecords'
 import { closeOccupations } from './occupations'
 import type { Equipment } from './methods'
@@ -666,9 +668,11 @@ export function layOutWorld(w: World) {
     w.agreements = { ...w.agreements }
     relay<SavedAgreement>(w.agreements, restoreAgreement)
   }
+  relay(w.ships, layOutShip)
   relay(w.factions, layOutFaction)
   for (const id in w.factions) {
     const f = w.factions[id]
+    if (f.bank?.book) f.bank.book = f.bank.book.map(restoreLoan)
     if (f.knowledge)
       f.knowledge = Object.assign(layOutKnowledge(f.knowledge), f.knowledge)
   }

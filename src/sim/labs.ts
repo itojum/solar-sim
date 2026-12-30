@@ -414,5 +414,5 @@ export function landSkills(
     const knowledge = initKnowledge(w.factions[b.ownerId])
     ;(knowledge.immigrants ??= {})[manifest.source] = w.day + 720
   }
-  delete s.credentials
+  s.credentials = undefined
 }

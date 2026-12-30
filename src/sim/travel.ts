@@ -241,13 +241,13 @@ function returnHome(w: World, s: Ship, host: Base, home: Base) {
   if (!fundReturn(w, s, home, route, host.kind === 'station')) return
   if (s.stayUntil !== undefined) {
     host.visitors = Math.max(0, (host.visitors ?? 0) - s.passengers)
-    delete s.stayUntil
+    s.stayUntil = undefined
   }
   s.travel = 'return'
   s.targetId = home.id
   s.route = route
   s.dvLeft = dvLimit(owner) - route.dv
-  delete s.returnRoute
+  s.returnRoute = undefined
 }
 
 // Reuse one snapshot of reservations for all candidates. Original order
@@ -273,7 +273,7 @@ function refuges(w: World, owner: string, from: string, group?: number) {
 // this body first. A further transfer needs stores on the current body.
 function divert(w: World, s: Ship) {
   s.travel = 'migration'
-  delete s.returnRoute
+  s.returnRoute = undefined
   const owner = onboard(w.factions[s.ownerId], s.engine)
   const ports = refuges(w, s.ownerId, s.bodyId, s.passengers)
   const supply = baseIndex(w)
@@ -362,7 +362,7 @@ export function advanceTravel(w: World, ids = Object.keys(w.ships)) {
       s.evacuation &&
       !canLand(w, s, home, 'migration')
     ) {
-      delete s.route
+      s.route = undefined
       divert(w, s)
       continue
     }
@@ -378,7 +378,7 @@ export function advanceTravel(w: World, ids = Object.keys(w.ships)) {
       )
       continue
     }
-    delete s.route
+    s.route = undefined
     if (!canLand(w, s, target, s.travel)) {
       record(
         w,
@@ -395,7 +395,7 @@ export function advanceTravel(w: World, ids = Object.keys(w.ships)) {
         continue
       }
       s.travel = 'return'
-      delete s.returnRoute
+      s.returnRoute = undefined
       returnHome(w, s, target, home)
       continue
     }

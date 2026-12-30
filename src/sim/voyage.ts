@@ -35,7 +35,7 @@ function assess(w: World, s: Ship, depart: boolean) {
     if (depart) {
       w.rngState = result[1]
       if (result[2] >= 0) s.failureDay = result[2]
-      else delete s.failureDay
+      else s.failureDay = undefined
     }
     return result[0]
   }
@@ -166,7 +166,7 @@ export function checkVoyages(w: World) {
         s.risk = assess(w, s, true)
         underwriting(w, s)
         if (!wasm?.world) {
-          delete s.failureDay
+          s.failureDay = undefined
           if (roll(w) < s.risk)
             s.failureDay = day + Math.floor(roll(w) * (r.arrive - day + 1))
         }
