@@ -163,3 +163,27 @@ it('batches only changed holdings, inquiries and delivery costs after a clearing
   expect(book.at(a).bid(0)).toBeCloseTo(quotes.bidPrice(a, 0))
   expect(live.counts[21]).toBe(3)
 })
+
+it('uses one live inventory snapshot for each quote even when the plant mirror is stale', () => {
+  const w = coldWorld(2026)
+  const b = w.bases.b0 as Port
+  const row = OrderBook.begin(w).at(b)
+  const p = b.plant
+  p.inquiries = p.target.map(() => 0)
+  const all = ['water', 'metal', 'energy', 'food', 'fuel'] as const
+  for (const i of [0, 1, 2, 3, 4, 7, 15, 26, 32]) {
+    p.target[i] = 120
+    p.made[i] = 8
+    p.used[i] = 12
+    for (const quantity of [0, 160, 160, 36]) {
+      if (i < all.length) b.stock[all[i]] = quantity
+      else p.stock[i] = quantity
+      p.inquiries[i] += 2
+      expect(quotes.stock(b, i)).toBe(quantity)
+      expect(row.wanted(i, 1)).toBe(quotes.shortage(b, i, 1))
+      expect(row.spare(i)).toBe(quotes.surplus(b, i))
+      expect(row.bid(i)).toBe(quotes.bidPrice(b, i))
+      expect(row.ask(i)).toBe(quotes.askPrice(b, i))
+    }
+  }
+})

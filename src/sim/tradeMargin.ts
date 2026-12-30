@@ -4,7 +4,9 @@ import type { realPrices } from './chain'
 import { chainOf, tradeIndex } from './chain'
 import { YEAR } from './core'
 import { consumerIndex } from './cpi'
-import type { Base, World } from './types'
+import type { Base, Faction, World } from './types'
+
+export type BilateralEntry = (w: World, seller: Faction, buyer: Faction, value: number) => void
 
 // Value added by commerce and transport. Goods are valued at production where
 // they were made and at the local price where they are used, so somebody earns
@@ -42,6 +44,7 @@ export function bookMargins(
     origin: Accounts, destination: Accounts, carrier?: Accounts,
   ) => void,
   trace?: (d: Deal, from: Base, to: Base) => void,
+  bilateral?: BilateralEntry,
 ) {
   const chain = chainOf(w)
   // Prices and quality are fixed while this journal is posted. Never
@@ -80,8 +83,11 @@ export function bookMargins(
     const from = byId.get(d.from)!, to = byId.get(d.to)!
     // A port can have changed hands on a long voyage. Use the contract
     // owner for the national entries and the port for the physical lot.
-    const seller = w.factions[d.seller].accounts!
-    const buyer = d.seller === d.buyer ? seller : w.factions[d.buyer].accounts!
+    const exporter = w.factions[d.seller]
+    const foreign = d.seller !== d.buyer
+    const importer = foreign ? w.factions[d.buyer] : exporter
+    if (foreign && d.value > 0) bilateral?.(w, exporter, importer, d.value)
+    const seller = exporter.accounts!, buyer = importer.accounts!
     const origin = w.bodyAccounts![from.bodyId]
     const destination = from.bodyId === to.bodyId ? origin : w.bodyAccounts![to.bodyId]
     const carrier = d.haulage && w.factions[d.haulage.owner].accounts!

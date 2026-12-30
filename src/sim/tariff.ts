@@ -81,7 +81,7 @@ type Schedule = {
   trust: number
   rates: number[]
 }
-type Importer = { sellers: Map<string, Schedule>; ordinary: number[] }
+type Importer = { sellers: Map<string, Schedule>; ordinary: number[][] }
 let auction: { world: World; importers: Map<string, Importer> } | undefined
 export function withTariffBook(w: World, run: () => void) {
   const previous = auction
@@ -91,6 +91,10 @@ export function withTariffBook(w: World, run: () => void) {
   } finally {
     auction = previous
   }
+}
+
+function controlTier(trust: number) {
+  return trust < 15 ? 0 : trust < 45 ? 1 : 2
 }
 
 function schedule(
@@ -105,14 +109,12 @@ function schedule(
   if (!row) {
     const key = relationKey(seller, buyer)
     const status = regime(w, seller, buyer, key)
-    // Non-preferential imports face the same national duty. Check
-    // bilateral restrictions before reading even a populated rate.
-    row = {
-      key,
-      status,
-      trust: w.relations[key] ?? 0,
-      rates: status === '通常通商' ? book.ordinary : [],
-    }
+    const trust = w.relations[key] ?? 0
+    // Ordinary sellers share both duty and admissibility only within
+    // the same export-control tier. Preferential rates remain bilateral.
+    const tier = controlTier(trust)
+    const rates = status === '通常通商' ? (book.ordinary[tier] ??= []) : []
+    row = { key, status, trust, rates }
     book.sellers.set(seller, row)
   }
   return row
@@ -124,8 +126,9 @@ function restriction(status: string, trust: number, item: number) {
   if (status === '国内' || status === '宗主国・属国' || status === '関税同盟')
     return 0
   if (status === '全面禁輸') return Infinity
-  if (trust < 45 && (item >= 37 || item === 13)) return Infinity
-  if (trust < 15 && isStrategic(item)) return Infinity
+  const tier = controlTier(trust)
+  if (tier < 2 && (item >= 37 || item === 13)) return Infinity
+  if (tier === 0 && isStrategic(item)) return Infinity
   if (status === '経済制裁') return 0.65
 }
 
@@ -153,7 +156,9 @@ export function tariff(w: World, seller: string, buyer: string, item: number) {
   if (seller === buyer) return 0
   if (auction?.world === w) {
     const row = schedule(w, auction.importers, seller, buyer)
-    return itemRate(w, buyer, item, row.key, row.status, row.trust, row.rates)
+    return (row.rates[item] ??= itemRate(
+      w, buyer, item, row.key, row.status, row.trust,
+    ))
   }
   const key = relationKey(seller, buyer)
   return itemRate(w, buyer, item, key, regime(w, seller, buyer, key))
@@ -166,19 +171,14 @@ function itemRate(
   key: string,
   status: string,
   trust = w.relations[key] ?? 0,
-  rates?: number[],
 ) {
   const fixed = restriction(status, trust, item)
   if (fixed !== undefined) return fixed
-  const cached = rates?.[item]
-  if (cached !== undefined) return cached
   const f = w.factions[buyer]
   // The ordinary and emergency components use the same customs partner.
   const partner = tariffPartner(w, f)
   const base = ordinaryRate(f, item, partner) * concession(w, key, buyer, item, status)
-  const rate = Math.min(ceiling, base + (emergencyRate(w, f, item, partner)?.rate ?? 0))
-  if (rates) rates[item] = rate
-  return rate
+  return Math.min(ceiling, base + (emergencyRate(w, f, item, partner)?.rate ?? 0))
 }
 export function treatyInfo(
   w: World,

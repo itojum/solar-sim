@@ -34,7 +34,7 @@ import { observeEconomy, traceMovement } from './observation'
 import { reviewRecovery } from './industrialPolicy'
 import {
   dissolveStates,
-  updateBilateralTrade,
+  openBilateralTrade,
   reviewSovereignty,
 } from './sovereignty'
 import { seedFreighters, advanceYards } from './shipyard'
@@ -287,8 +287,7 @@ function closeMonth(w: World, cycle: number) {
       surveyExports(w, orders)
       buyForExport(w)
     })
-    updateBilateralTrade(w)
-    closeAccounts(w)
+    closeAccounts(w, openBilateralTrade(w))
   })
   reviewSalvage(w)
   closeBudget(w)

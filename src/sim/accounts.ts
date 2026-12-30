@@ -53,7 +53,7 @@ import { payFunds, withDividendClearing } from './equity'
 import { closeExternal } from './externalCredit'
 import { remit, settleMerchants } from './invoices'
 import { postDomestic, finishReconciliation, type Audit } from './nationalAccounts'
-import { bookMargins } from './tradeMargin'
+import { bookMargins, type BilateralEntry } from './tradeMargin'
 import { chainOf, linkYear, realPrices } from './chain'
 import { blend, realUnits } from './quality'
 import { localTech } from './localTech'
@@ -395,23 +395,41 @@ function receipt(w: World): Deal {
   return row
 }
 
-// The public feed is observed between clearings. During one auction the
-// unposted journal already retains every receipt. Trim the feed once instead
-// of moving its 80 entries on each cross-border sale.
+// Only the last 80 cross-border deals are visible. The full journal
+// remains available to the auction and to every ledger at the close.
 let clearing: World | undefined
 export function withDealFeed<T>(w: World, run: () => T) {
   const previous = clearing
+  if (previous === w) return run()
   clearing = w
+  const start = w.unposted?.length ?? 0
   const limit = Math.max(80, w.deals?.length ?? 0)
   try {
     return run()
   } finally {
     clearing = previous
-    const feed = w.deals
-    if (feed && feed.length > limit) {
-      feed.copyWithin(0, feed.length - limit)
-      feed.length = limit
-    }
+    publishDeals(w, start, limit)
+  }
+}
+
+function publishDeals(w: World, start: number, limit: number) {
+  const ledger = w.unposted
+  if (!ledger) return
+  let first = ledger.length, count = 0
+  while (first > start && count < limit) {
+    const d = ledger[--first]
+    if (d.seller !== d.buyer && d.quantity > 0) count++
+  }
+  if (!count) return
+  const feed = (w.deals ??= [])
+  const drop = feed.length + count - limit
+  if (drop > 0) {
+    feed.copyWithin(0, drop)
+    feed.length -= drop
+  }
+  for (let i = first; i < ledger.length; i++) {
+    const d = ledger[i]
+    if (d.seller !== d.buyer && d.quantity > 0) feed.push(d)
   }
 }
 
@@ -569,9 +587,11 @@ export function recordDelivery(
       accumulate(importTotals, w.tradeRecord.imports, to.ownerId, to, value, w.day)
       accumulate(exportTotals, w.tradeRecord.exports, seller, from, value, w.day)
     }
-    const recent = (w.deals ??= [])
-    recent.push(d)
-    if (clearing !== w && recent.length > 80) recent.shift()
+    if (clearing !== w) {
+      const recent = (w.deals ??= [])
+      recent.push(d)
+      if (recent.length > 80) recent.shift()
+    }
   }
 }
 // These counters are cumulative, including after a port changes owner.
@@ -1012,7 +1032,7 @@ function addOutput(aggregate: Accounts, a: Accounts) {
   aggregate.gdp += a.gdp
 }
 
-export function closeAccounts(w: World) {
+export function closeAccounts(w: World, bilateral?: BilateralEntry) {
   const servicePrices = (w.serviceBasePrices ??= w.basePrices
     ? standardServicePrices.slice()
     : benchmarkServices(w))
@@ -1124,7 +1144,7 @@ export function closeAccounts(w: World) {
   finishReconciliation(w, prices, indices)
   const origins = live ? undefined : originJournal()
   if (live) postMargins(live, w, prices.trade, indices)
-  else bookMargins(w, prices, indices, postReceipt, origins!.post)
+  else bookMargins(w, prices, indices, postReceipt, origins!.post, bilateral)
   linkYear(w)
   if (!live) postCpi(w, indices)
   collectTradePeriod(w)

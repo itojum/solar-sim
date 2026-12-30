@@ -7,6 +7,7 @@ import {
   dissolveStates,
   reviewSovereignty,
   updateBilateralTrade,
+  openBilateralTrade,
 } from './sovereignty'
 import { coldWorld, intervene, step, relationKey } from './index'
 import { closeAccounts, bookSale } from './accounts'
@@ -330,4 +331,23 @@ it('matches Wasm succession through a dissolved parent and ignores citizens stil
   expect(Object.values(w.bases).map(b => b.ownerId)).toEqual(
     Object.values(reference.bases).map(b => b.ownerId),
   )
+})
+
+it('posts all trade partners during closing including receipts outside the public feed', () => {
+  const { w, a, b } = pair()
+  const x = w.bases[a.capitalId], y = w.bases[b.capitalId]
+  b.bilateral = { [a.id]: 17, old: 1e-9 }
+  for (let i = 0; i < 120; i++) {
+    bookSale(w, x, y, 14, 1, 1 + i / 10, 1)
+    bookSale(w, y, x, 14, 0, 10, 0)
+  }
+  const reference = structuredClone(w)
+  for (let month = 0; month < 2; month++) {
+    updateBilateralTrade(reference)
+    closeAccounts(reference)
+    closeAccounts(w, openBilateralTrade(w))
+    expect(a.bilateral).toEqual(reference.factions[a.id].bilateral)
+    expect(b.bilateral).toEqual(reference.factions[b.id].bilateral)
+    expect(a.accounts).toEqual(reference.factions[a.id].accounts)
+  }
 })

@@ -403,6 +403,23 @@ test('reports market and closing samples separately inside the monthly journal',
   ])
 })
 
+test('includes aging and fused bilateral postings once in the trade phase', () => {
+  const nodes = ['simulate', 'step', 'closeMonth', 'postMonthlySales',
+    'openBilateralTrade', 'closeAccounts', 'bookMargins', 'postTrade'].map(
+    (functionName, id) => ({
+      id, callFrame: { functionName, url: 'sim.mjs' },
+      children: id === 3 ? [4, 5] : id === 4 || id === 7 ? [] : [id + 1],
+    }),
+  )
+  const result = summarize(
+    { nodes, samples: [4, 6, 7], timeDeltas: [10000, 60000, 30000] },
+    { findEntry: () => ({ originalSource: 'src/sim/sovereignty.ts' }) },
+  )
+  assert.deepEqual(result.phases.map(({ name, pct }) => [name, pct]), [
+    ['closeAccounts', 60], ['updateBilateralTrade', 40],
+  ])
+})
+
 test('separates warm-up invalidations from replay bailouts', () => {
   const log = [
     '[marking dependent code ABC, reason: dependent prototype chain changed]',

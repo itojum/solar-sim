@@ -56,6 +56,12 @@ export function summarize({ nodes, samples, timeDeltas }, map) {
           name === 'closeAccounts')
       )
         phase = name
+      // TS版の取引相手別の加算は決算伝票の巡回内に移った。
+      else if (
+        (phase === 'postMonthlySales' && name === 'openBilateralTrade') ||
+        (phase === 'closeAccounts' && name === 'postTrade' && module.endsWith('sovereignty.ts'))
+      )
+        phase = 'updateBilateralTrade'
       // 関税表を共有しても、市場と輸出照会の時間は個別に追う。
       else if (
         (phase === 'withTariffBook' || phase === 'postMonthlySales') &&

@@ -15,7 +15,21 @@ import { mergeBudget } from './budget'
 // imports and exports and ignore failed contracts, open orders and tariffs.
 // The short public deal feed is truncated and cannot serve as the ledger.
 export function updateBilateralTrade(w: World) {
-  if (engine?.world) return bilateralLedger(w, engine.world)
+  const post = openBilateralTrade(w)
+  if (!post) return
+  for (const d of w.unposted ?? []) {
+    if (d.seller !== d.buyer && d.value > 0)
+      post(w, w.factions[d.seller], w.factions[d.buyer], d.value)
+  }
+}
+
+// Age every partner once, even in an empty period. The normal monthly
+// close can post the TS pairs while reading the same invoices for margins.
+export function openBilateralTrade(w: World) {
+  if (engine?.world) {
+    bilateralLedger(w, engine.world)
+    return
+  }
   for (const id in w.factions) {
     const book = w.factions[id].bilateral
     if (!book) continue
@@ -24,20 +38,19 @@ export function updateBilateralTrade(w: World) {
       if (book[other] < 1e-6) delete book[other]
     }
   }
-  for (const d of w.unposted ?? []) {
-    if (d.seller === d.buyer || !(d.value > 0)) continue
-    const a = w.factions[d.seller],
-      b = w.factions[d.buyer]
-    if (!a || !b || a.mergedInto || b.mergedInto) continue
-    if (w.aidStudy && b.parentId) {
-      const imports = aidRow(w.aidStudy, b.id).imports
-      imports[a.id] = (imports[a.id] ?? 0) + d.value
-    }
-    const left = (a.bilateral ??= {}),
-      right = (b.bilateral ??= {})
-    left[b.id] = (left[b.id] ?? 0) + d.value
-    right[a.id] = (right[a.id] ?? 0) + d.value
+  return postTrade
+}
+
+function postTrade(w: World, a: Faction, b: Faction, value: number) {
+  if (!a || !b || a.mergedInto || b.mergedInto) return
+  if (w.aidStudy && b.parentId) {
+    const imports = aidRow(w.aidStudy, b.id).imports
+    imports[a.id] = (imports[a.id] ?? 0) + value
   }
+  const left = (a.bilateral ??= {}),
+    right = (b.bilateral ??= {})
+  left[b.id] = (left[b.id] ?? 0) + value
+  right[a.id] = (right[a.id] ?? 0) + value
 }
 
 const atWar = (w: World, id: string) =>
