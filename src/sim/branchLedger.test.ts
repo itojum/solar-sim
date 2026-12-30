@@ -1,6 +1,6 @@
 import * as branchFacts from './branchFacts'
 import { expect, it } from 'vitest'
-import { BranchLedger, exportShop } from './branchLedger'
+import { BranchLedger, branchRow, exportShop } from './branchLedger'
 import type { Branch } from './firmBranches'
 import type { Business } from './types'
 
@@ -29,7 +29,9 @@ it('keeps one copy as the table grows, moves branches and reuses retired rows', 
   branchFacts.write(shop, 'profit', 8)
   expect(book.table.columns.profit[group.ids[0]]).toBe(8)
   expect(group.changed).toBe(book.generation)
-  expect(structuredClone(exportShop(shop)).profit).toBe(8)
+  const output = exportShop(shop)
+  expect(branchRow(output)).toBeUndefined()
+  expect(structuredClone(output).profit).toBe(8)
   book.begin()
   const moved = book.record([list[1]])
   book.begin()

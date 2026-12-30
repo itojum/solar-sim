@@ -25,19 +25,19 @@ const fields = [
 export const present = Object.fromEntries(
   fields.map((key, i) => [key, 1 << i]),
 ) as Record<(typeof fields)[number], number>
-const binding = Symbol('branch row')
-type Shop = Business & { [binding]?: Row }
+export const branchBinding = Symbol('branch row')
+type Shop = Business & { [branchBinding]?: Row }
 type Row = { ledger: BranchLedger; id: number; group: Group }
 type Group = { ids: Uint32Array; changed: number; active: number }
 
 // The row reference never travels with the save. The simulation keeps the
 // same shop identity and property order, with empty slots for migrated data.
 export function branchRow(shop: Shop) {
-  return shop[binding]
+  return shop[branchBinding]
 }
 
 function materialize(shop: Shop, target: Business) {
-  const row = shop[binding]
+  const row = shop[branchBinding]
   if (!row) return target
   const a = row.ledger.table.columns
   for (const key of fields)
@@ -47,7 +47,7 @@ function materialize(shop: Shop, target: Business) {
 }
 
 export function exportShop(shop: Shop) {
-  return shop[binding] ? materialize(shop, { ...shop }) : shop
+  return shop[branchBinding] ? materialize(shop, { ...shop }) : shop
 }
 
 export function exportWorld(world: World) {
@@ -82,15 +82,15 @@ export class BranchLedger {
   private groups = new Map<Branch[], Group>()
 
   private release(shop: Shop) {
-    const row = shop[binding]!
+    const row = shop[branchBinding]!
     materialize(shop, shop)
-    delete shop[binding]
+    shop[branchBinding] = undefined
     this.free.push(row.id)
   }
 
   private reserve(branch: Branch, group: Group) {
     const shop: Shop = branch.shop
-    const old = shop[binding]
+    const old = shop[branchBinding]
     if (old?.ledger === this) {
       old.group = group
       return old.id
@@ -103,8 +103,8 @@ export class BranchLedger {
     return id
   }
 
-  // Move each value once after the last payment. The symbol is neither
-  // enumerable nor copied by object spread. Slots retain JSON key order.
+  // The symbol slot already exists on normalized shops. Change its value
+  // without adding/removing keys, and keep the original JSON order.
   private bind(branch: Branch, row: Row) {
     const { id } = row
     const shop: Shop = branch.shop
@@ -119,7 +119,9 @@ export class BranchLedger {
         ;(shop as Partial<Business>)[key] = undefined
       }
     }
-    Object.defineProperty(shop, binding, { value: row, configurable: true })
+    if (Object.hasOwn(shop, branchBinding)) shop[branchBinding] = row
+    else
+      Object.defineProperty(shop, branchBinding, { value: row, writable: true })
   }
 
   record(list: Branch[]) {
@@ -145,7 +147,7 @@ export class BranchLedger {
     for (const [list, group] of this.groups) {
       if (group.active === this.generation) continue
       for (const { shop } of list)
-        if ((shop as Shop)[binding]?.group === group) this.release(shop)
+        if ((shop as Shop)[branchBinding]?.group === group) this.release(shop)
       this.groups.delete(list)
     }
     this.generation++
