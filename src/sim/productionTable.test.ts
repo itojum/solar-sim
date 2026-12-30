@@ -86,3 +86,45 @@ it('rebinds by site on reordering, departure and reload without changing ordinar
     )
   })
 })
+
+it('rebinds a replaced demand series and clears only regional totals', () => {
+  const w = coldWorld(2026)
+  const [a, b] = surfaceStores(w, 'f0', 'earth')
+  withRegionalBooks(new RegionalBooks(), () => {
+    const first = openDistrict([a, b], w)
+    const { rows } = first.production!
+    const plant = a.plant!
+    const inputs = plant.inputs
+    inputs[12] = 5
+    plant.useTrend = Array(40).fill(3)
+    b.plant!.useTrend = Array(40).fill(4)
+    first.market.plant!.useTrend!.fill(100)
+    const next = openDistrict([a, b], w)
+    expect(next).toBe(first)
+    expect(plant.inputs).toBe(inputs)
+    expect(inputs[12]).toBe(5)
+    expect(plant.useTrend).toBe(rows[0].useTrend)
+    expect(next.market.plant!.useTrend![12]).toBe(7)
+    expect(openDistrict([a, b], w).market.plant!.useTrend![12]).toBe(7)
+  })
+})
+
+it('skips zero shares but still divides inputs by population without regional capacity', () => {
+  const w = coldWorld(2026)
+  const [a, b] = surfaceStores(w, 'f0', 'earth')
+  withRegionalBooks(new RegionalBooks(), () => {
+    const d = openDistrict([a, b], w)
+    const p = d.market.plant!
+    d.capacity[15] = 10
+    d.output[1][15] = 1
+    d.powerRatio[15] = 1
+    p.inputLots = [15, 2, 3, 15, 7, 4, 16, 7, 9]
+    const energy = a.plant!.inputs[2]
+    distributeProduction(d)
+    expect(a.plant!.inputs[2]).toBe(energy)
+    expect(a.plant!.inputs[7]).toBe(9 * (a.population / d.market.population))
+    expect(b.plant!.inputs[7]).toBe(
+      4 + 9 * (b.population / d.market.population),
+    )
+  })
+})

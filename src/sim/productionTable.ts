@@ -41,6 +41,18 @@ export function bindProduction(
   plant: Plant,
   row: ReturnType<typeof productionTable>['rows'][number],
 ) {
+  // Most openings reuse every view. Check named fields first so V8 can
+  // avoid dynamic property loads. A single replaced column still rebinds.
+  if (
+    plant.available === row.available &&
+    plant.target === row.target &&
+    plant.used === row.used &&
+    plant.useTrend === row.useTrend &&
+    plant.forecast === row.forecast &&
+    plant.plan === row.plan &&
+    plant.inputs === row.inputs
+  )
+    return
   for (const key of keys) {
     const source = plant[key]
     const target = row[key]
@@ -49,7 +61,8 @@ export function bindProduction(
       target.fill(0)
       continue
     }
-    if (source.length !== goods) throw RangeError('invalid regional product count')
+    if (source.length !== goods)
+      throw RangeError('invalid regional product count')
     target.set(source)
     plant[key] = target
   }

@@ -2,6 +2,11 @@
 // V8, copying its storage again on the first fractional sale. Indexed writes
 // keep the backing store and preserve normal array / JSON semantics.
 export function clearRow(row: number[] | Float64Array) {
+  // Regional production views always retain their double representation.
+  if (!Array.isArray(row)) {
+    row.fill(0)
+    return
+  }
   for (let i = 0; i < row.length; i++) row[i] = 0
 }
 

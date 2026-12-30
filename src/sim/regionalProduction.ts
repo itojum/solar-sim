@@ -46,12 +46,22 @@ const row = () => numericRow(40)
 // each month since a blockade need not change ownership.
 const books = new WeakMap<Base[], District>()
 
+// Owned by the district or reset unconditionally below. Copying these
+// from the first city would only replace them again in the same opening.
+const districtFields = new Set<keyof Base>([
+  'plant', 'supplyOrders', 'equipment', 'facilities', 'stock', 'reserves',
+  'balance', 'industrialInputs', 'maintenance', 'industry', 'growth',
+  'visitors', 'damage', 'maintenancePaid', 'normalEnergy', 'capacity',
+  'merchants', 'dividends', 'households', 'insurance', 'businesses',
+  'capital', 'labor', 'dockParts', 'enterpriseStock',
+])
+
 function newDistrict(sites: Base[], soa: boolean): District {
   const production = soa ? productionTable(sites.length) : undefined
   const total = production?.rows[sites.length]
   const market = layOutBase(sites[0])
   inherited ??= (Object.keys(market) as (keyof Base)[]).filter(
-    (k) => k !== 'plant' && k !== 'supplyOrders',
+    (k) => !districtFields.has(k),
   )
   market.supplyOrders = row()
   market.plant = layOutPlant({
@@ -159,8 +169,8 @@ function opening(
   weight: Float64Array,
   production: District['production'],
 ) {
-  p.glassBoards=sites[0].plant!.glassBoards
-  p.resinDays=undefined
+  p.glassBoards = sites[0].plant!.glassBoards
+  p.resinDays = undefined
   for (let j = 0; j < sites.length; j++) {
     const b = sites[j],
       q = b.plant!,
@@ -322,7 +332,11 @@ export function openDistrict(sites: Base[], world?: World): District {
   for (let i = 5; i < 40; i++) openingStock[i] = m.plant!.stock[i]
   let oxygen = 0
   const names = new Set<string>()
-  for (const b of sites) {
+  d.worksTotal = 0
+  for (let j = 0; j < sites.length; j++) {
+    const b = sites[j]
+    d.works[j] = materialOrders(b)
+    d.worksTotal += d.works[j]
     const share = b.population / population
     m.industry! += installed(b)
     m.capacity += b.capacity
@@ -360,11 +374,6 @@ export function openDistrict(sites: Base[], world?: World): District {
   for (let i = 0; i < 5; i++) openingStock[i] = m.stock[resources[i]]
   m.factories = [...names]
   d.oxygen = oxygen
-  d.worksTotal = 0
-  for (let j = 0; j < sites.length; j++) {
-    d.works[j] = materialOrders(sites[j])
-    d.worksTotal += d.works[j]
-  }
   return d
 }
 
@@ -376,10 +385,12 @@ export function distributeProduction(d: District) {
   const p = m.plant!
   const count = sites.length
   const { openingStock, exposed: free, oxygen } = d
+  const inputs = p.inputLots!
   for (let j = 0; j < count; j++) {
     const b = sites[j],
       q = b.plant!,
-      share = b.population / m.population
+      share = b.population / m.population,
+      fractions = output[j]
     const pilot = p.pilotOrder
     q.pilotOrder = pilot
       ? {
@@ -419,14 +430,15 @@ export function distributeProduction(d: District) {
       q.used[i] += drawn
     }
     q.inputs.fill(0, 5)
-    for (let k = 0; k < p.inputLots!.length; k += 3) {
-      const out = p.inputLots![k],
-        item = p.inputLots![k + 1]
+    for (let k = 0; k < inputs.length; k += 3) {
+      const out = inputs[k],
+        item = inputs[k + 1]
       if (out === 1 && item < 5) continue
-      const part = out >= 5 && d.capacity[out] ? output[j][out] : share
+      const part = out >= 5 && d.capacity[out] ? fractions[out] : share
+      if (part === 0) continue
       const ratio = item === 2 && out >= 15 && d.powerRatio[out]
         ? powerRatio(b.plots?.[factoryFor(out)!]) / d.powerRatio[out] : 1
-      const volume = p.inputLots![k + 2] * part * ratio
+      const volume = inputs[k + 2] * part * ratio
       if (volume > 0) {
         lots[countLots++] = out
         lots[countLots++] = item
@@ -453,7 +465,7 @@ export function distributeProduction(d: District) {
       forecast[i] = p.forecast![i] * share
       unpaid[i] = (p.unpaid?.[i] ?? 0) * share
       if (i < 5) continue
-      const fraction = output[j][i]
+      const fraction = fractions[i]
       const n = p.made[i] * fraction
       const pool = openingStock[i] + p.made[i]
       const lot = pool > 0 ? (q.stock[i] + n) / pool : share
