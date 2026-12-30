@@ -95,11 +95,13 @@ export function summarize({ nodes, samples, timeDeltas }, map) {
     // These frames are a subset of monthly production. In particular,
     // finishProduction includes TS learning and settlement, not just copies.
     if (!stage && phase === 'productionMonth') {
-      if (parent === 'manufacture' && (name === 'prepareDemand' || name === 'prepareProduction'))
+      if (parent === 'manufacture' &&
+          ['prepareDemand', 'prepareProduction', 'prepareMonthlyBatch'].includes(name))
         stage = '入力の準備'
       else if (parent === 'produce' && name === 'run' && module.endsWith('wasm/engine.ts'))
         stage = 'Wasm呼び出しと実行'
-      else if (parent === 'produce' && name === 'finishProduction')
+      else if ((parent === 'produce' && name === 'finishProduction') ||
+               (parent === 'distributeProduction' && name === 'postSites'))
         stage = '生産結果の反映・習熟・決済'
     }
     if (phase && node.ms) {

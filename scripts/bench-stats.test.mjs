@@ -742,16 +742,17 @@ test('separates monthly Wasm preparation, call and settlement including child fr
   const nodes = [
     frame(0, 'simulate', [1]), frame(1, 'step', [2]),
     frame(2, 'closeMonth', [3, 12]), frame(3, 'productionMonth', [4]),
-    frame(4, 'produce', [5, 8, 10]), frame(5, 'manufacture', [6, 7]),
+    frame(4, 'produce', [5, 8, 10, 15]), frame(5, 'manufacture', [6, 7, 14]),
     frame(6, 'prepareDemand'), frame(7, 'prepareProduction'),
     frame(8, 'run', [9]), frame(9, 'wasm-function[12]', [], 'wasm://module'),
     frame(10, 'finishProduction', [11, 13]), frame(11, '(garbage collector)'),
     frame(12, 'run'), frame(13, 'learnLocalProduction'),
+    frame(14, 'prepareMonthlyBatch'), frame(15, 'distributeProduction', [16]), frame(16, 'postSites'),
   ]
   const result = summarize(
     {
-      nodes, samples: [6, 7, 8, 9, 10, 11, 12, 13],
-      timeDeltas: [5000, 15000, 2000, 8000, 5000, 10000, 30000, 25000],
+      nodes, samples: [6, 7, 8, 9, 10, 11, 12, 13, 14, 16],
+      timeDeltas: [5000, 11000, 2000, 8000, 5000, 10000, 30000, 22000, 4000, 3000],
     },
     { findEntry: () => ({ originalSource: 'bench/head/src/wasm/engine.ts' }) },
   )
@@ -816,9 +817,11 @@ test('日次比較専用のビルドで切替と入出力の計測位置を照�
   const { readFileSync } = await import('node:fs')
   const { dailySwitch, handoffProbe } = await import('./bench-handoff.mjs')
   for (const plugin of [dailySwitch(), handoffProbe()]) {
-    for (const file of ['sim/index', 'sim/accounts', 'sim/products', 'wasm/utilities', 'wasm/bench']) {
+    for (const file of ['sim/index', 'sim/accounts', 'sim/products', 'sim/regionalProduction', 'wasm/utilities', 'wasm/bench']) {
       const url = new URL('../src/' + file + '.ts', import.meta.url)
       const output = plugin.transform(readFileSync(url, 'utf8'), url.pathname)
+      if (file === 'sim/regionalProduction' && plugin.name === 'bench-handoff')
+        assert.match(output, /postSites\(d, allocation\)\s*globalThis\.__times\.output/)
       if (file === 'sim/index') {
         assert.ok(output.includes('performance.now()') === (plugin.name === 'bench-handoff'))
         assert.ok(!output.includes('const utilities = dailyBatch(wasm?.world)'))

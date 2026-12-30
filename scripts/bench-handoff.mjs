@@ -28,6 +28,7 @@ function dailyVariant(source) {
 
 export function handoffProbe() {
   const seen = new Set()
+  let combined = false
   return {
     name: 'bench-handoff',
     enforce: 'pre',
@@ -63,12 +64,17 @@ export function handoffProbe() {
       } else if (file === 'accounts.ts') {
         wrap('monthly?.begin(areas.length, all.length, scratchWords)', 'setup')
         wrap('monthly?.run()', 'run')
+      } else if (file === 'regionalProduction.ts' && source.includes('postSites(d, allocation)')) {
+        // Pooled sites are written back after finishProduction. Do not charge
+        // the subsequent TS warrant / project / loan settlement as a copy.
+        wrap('postSites(d, allocation)', 'output')
       } else if (file === 'products.ts') {
+        combined = source.includes('if (prepared.tasks) applyLearning')
         before('const block = monthly?.area(batchIndex ?? 0)', start('orders'))
         after('if (batch && block && monthly) {', end('orders') + start('input'))
         before('if (batchIndex !== undefined) return prepared', end('input'))
         after('export function finishProduction(prepared: Prepared) {', start('output'))
-        const learn = source.includes('if (prepared.tasks) applyLearning')
+        const learn = combined
           ? 'if (prepared.tasks) applyLearning(sites, prepared.tasks.learning)\n  else if (!district) learnLocalProduction(b, installed(b), batch.lines)'
           : 'if (!district) learnLocalProduction(b, installed(b), batch.lines)'
         replace(learn, [end('output'), start('learn'), learn, end('learn'), start('prices')].join('\n'))
@@ -80,7 +86,7 @@ export function handoffProbe() {
       return source
     },
     buildEnd(error) {
-      if (!error && seen.size !== 4) throw Error('日次・月次の計測位置が不足しています')
+      if (!error && seen.size !== (combined ? 5 : 4)) throw Error('日次・月次の計測位置が不足しています')
     },
   }
 }
