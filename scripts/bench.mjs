@@ -1,3 +1,4 @@
+import { measureMonthly } from './monthly-bench.mjs'
 import { residentProbe, residentReport } from './resident-bench.mjs'
 import { geometricMean, historyLabel, percent } from './bench-summary.mjs'
 import { employmentStats } from './employment-stats.mjs'
@@ -150,7 +151,11 @@ async function measure(bundle) {
         samples.push(row)
       }
     }
-    advance(days)
+    const monthly = process.argv[5]
+    const timing = monthly
+      ? await measureMonthly(sim, bundle, world, days, monthly === 'worker')
+      : undefined
+    if (!monthly) advance(days)
     const production = engine && {
       calls: engine.production.runs - before,
       areas: engine.production.processed - priorAreas,
@@ -168,6 +173,7 @@ async function measure(bundle) {
       closes: globalThis.__closes,
       residency: engine?.resident?.stats,
       cpuUs: elapsed,
+      ...timing,
       bases: Object.keys(world.bases).length,
       ships: Object.keys(world.ships).length,
       hash: hash(world),
@@ -194,6 +200,7 @@ async function main() {
       years: { type: 'string', default: '10' },
       output: { type: 'string' },
       rounds: { type: 'string', default: '3' },
+      monthly: { type: 'boolean', default: false },
       resident: { type: 'boolean', default: false },
       wasm: { type: 'boolean', default: false },
       together: { type: 'boolean', default: false },
@@ -212,6 +219,8 @@ async function main() {
     throw new Error('--years は正の数、--rounds は1以上の整数で指定')
   const days = Math.round(years * 365.25)
 
+  if (values.monthly && (values.wasm || values.resident || values.together || years > 10 || days < 60))
+    throw Error('--monthly はTS版の60日以上10年以内の交互比較用です')
   if (values.resident) {
     if (rounds !== 1 || !values.together || seeds.length !== 1 || years !== 200)
       throw new Error('常駐Benchは200年・1シード・同時1回で実行してください')
@@ -221,7 +230,7 @@ async function main() {
   const wasm = values.wasm && resolve(values.head, 'src/wasm/economy.wasm')
   const implementation = wasm
     ? (values.resident ? 'Zig/Wasm resident sha256=' : 'Zig/Wasm 月次生産・地域内決済 sha256=') + createHash('sha256').update(await readFile(wasm)).digest('hex')
-    : 'TypeScript'
+    : values.monthly ? 'TypeScript + 月次Worker' : 'TypeScript'
   console.log(values.resident ? '同じWasmで通常転記 → 常駐 ' + implementation : '比較元 TypeScript → 変更後 ' + implementation)
   const warmup = Math.min(days, 1096)
   const root = fileURLToPath(new URL('..', import.meta.url))
@@ -230,7 +239,7 @@ async function main() {
   try {
     const bundles = [
       await bundleStep(resolve(values.base), join(out, 'base'), values.resident, values.resident),
-      await bundleStep(resolve(values.head), join(out, 'head'), values.wasm, values.resident),
+      await bundleStep(resolve(values.head), join(out, 'head'), values.wasm, values.resident, values.monthly),
     ]
     const rows = seeds.map((seed) => ({ seed, pairs: [] }))
     const profiles = []
@@ -240,7 +249,9 @@ async function main() {
       const pair = []
       for (const [side, bundle] of bundles.entries()) {
         // 最適化とメモリの回収を裏のスレッドで行うと、そのCPU時間が毎回変わる。
-        const args = values.resident
+        const args = values.monthly
+          ? [bundle, '', '', side ? 'worker' : 'sync']
+          : values.resident
           ? [bundle, wasm, side ? 'resident' : 'control']
           : side === 1 && wasm ? [bundle, wasm] : [bundle]
         const child = fork(fileURLToPath(import.meta.url), args, {
@@ -278,7 +289,7 @@ async function main() {
           `seed ${row.seed} ${i + 1}/${rounds} ${percent(result[1].cpuUs / result[0].cpuUs)}`,
         )
       }
-      if ((years === 10 && i === rounds - 1) ||
+      if ((!values.monthly && years === 10 && i === rounds - 1) ||
           (!values.resident && years === 200 && rounds === 1 && rows.length === 1)) {
         for (const child of pair) {
           const response = reply(child)
@@ -295,7 +306,21 @@ async function main() {
     }
     console.log(report(rows, { years, rounds, together: values.together }))
     if (profiles.length) console.log(profileReport(seeds[0], ...profiles))
-    if (years === 10 && !values.together)
+    if (values.monthly) {
+      for (const [field, label] of [['wallUs', '経過時間'], ['progressUs', '進行スレッドCPU時間']])
+        console.log(report(rows, { years, rounds, field, label }))
+      console.log('\n### 月次Workerの稼働状況（シード別、全計測回の合計）\n')
+      console.log('| シード | 送信 | 計測内の返信 | 月末に利用可能 | 未着等で同期 | 再利用行 |')
+      console.log('|---|---:|---:|---:|---:|---:|')
+      for (const { seed, pairs } of rows) {
+        const totals = ['sent', 'replies', 'ready', 'missed', 'reused'].map(key =>
+          pairs.reduce((sum, [, head]) => sum + head[key], 0))
+        console.log('| ' + [seed, ...totals].join(' | ') + ' |')
+      }
+      if (rows.some(row => row.pairs.some(([a, b]) => a.hash !== b.hash)))
+        throw Error('月次Worker比較で世界のハッシュが一致しません')
+    }
+    if (!values.monthly && years === 10 && !values.together)
       console.log(deoptReport(seeds, bundles, warmup, days))
     if (years === 200) {
       for (const { seed, pairs } of rows) {
@@ -348,7 +373,7 @@ async function reply(child) {
   }
 }
 
-async function bundleStep(dir, outDir, wasm = false, probe = false) {
+async function bundleStep(dir, outDir, wasm = false, probe = false, monthly = false) {
   const { build } = await import('vite')
   await build({
     root: dir,
@@ -357,7 +382,7 @@ async function bundleStep(dir, outDir, wasm = false, probe = false) {
     logLevel: 'error',
     publicDir: false,
     build: {
-      ssr: wasm ? 'src/wasm/bench.ts' : 'src/sim/index.ts',
+      ssr: monthly ? 'src/worker/monthlyBench.ts' : wasm ? 'src/wasm/bench.ts' : 'src/sim/index.ts',
       sourcemap: 'hidden',
       outDir,
       rollupOptions: { output: { entryFileNames: 'sim.mjs' } },
@@ -374,13 +399,13 @@ function median(list) {
     : (sorted[middle - 1] + sorted[middle]) / 2
 }
 
-function report(rows, { years, rounds, together }) {
+function report(rows, { years, rounds, together, field = 'cpuUs', label = 'CPU時間' }) {
   const seconds = (list) =>
-    (median(list.map((r) => r.cpuUs)) / 1e6).toFixed(years === 200 ? 6 : 2)
+    (median(list.map((r) => r[field])) / 1e6).toFixed(years === 200 ? 6 : 2)
   const change = (a, b) => (a === b ? `${a}` : `${a} → ${b}`)
   const medians = []
   const lines = rows.map(({ seed, pairs }) => {
-    const ratios = pairs.map(([a, b]) => b.cpuUs / a.cpuUs)
+    const ratios = pairs.map(([a, b]) => b[field] / a[field])
     const ratio = median(ratios)
     medians.push(ratio)
     const [a, b] = pairs[0]
@@ -397,13 +422,13 @@ function report(rows, { years, rounds, together }) {
   })
   const mean = geometricMean(medians)
   return [
-    `### ${years}年の計算時間: ${percent(mean)}`,
+    `### ${years}年の${field === 'cpuUs' ? '計算時間' : label}: ${percent(mean)}`,
     '',
     '| シード | 比較元（秒） | 変更後（秒） | 差 | 各回の差の範囲 | 拠点数 | 船数 | 歴史 |',
     '|---|---:|---:|---:|---:|---:|---:|---|',
     ...lines,
     '',
-    `CPU時間、${together ? '両版を同時に' : '両版を交互に'}${rounds}回ずつ。` +
+    `${label}、${together ? '両版を同時に' : '両版を交互に'}${rounds}回ずつ。` +
       'プラスは変更後が遅い。秒と差は中央値、見出しはシードごとの差の幾何平均。',
     '',
     `${cpus()[0]?.model.trim()}（${cpus().length}コア）、Node.js ${process.version}`,

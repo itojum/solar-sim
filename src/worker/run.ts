@@ -1,3 +1,4 @@
+import { startMonthly, type Monthly } from './monthly'
 import { displayPlant } from '../wasm/state'
 import { restoreIdentities } from '../sim/companyNames'
 import { beginMovements } from '../sim/movementHistory'
@@ -31,6 +32,10 @@ import type { World } from '../sim/types'
 import { grid } from '../orbit'
 import type { Sample, Policy, Request, Response, Save } from './types'
 import { listSlots, readSlot, writeSave } from './store'
+let monthly: Monthly | undefined
+function advanceDay() {
+  step(w)
+}
 let lastSentDay = 0,
   loading = 0,
   w: World,
@@ -223,7 +228,8 @@ function tick() {
   let n = 0
   while (speed === 5 || credit >= 1) {
     const before = w.chronicle.length
-    step(w)
+    if (monthly) monthly.advance((w.day - START_DAY) % 30, advanceDay)
+    else step(w)
     month()
     if (speed !== 5) credit--
     let action = 2
@@ -328,6 +334,11 @@ function begin(seed: number, save?: Save, randomNations = false) {
   clearTimeout(timer)
   speed = 0
   credit = save?.fraction ?? 0
+  monthly?.stop()
+  monthly =
+    typeof self !== 'undefined' && self.name === 'ts-monthly'
+      ? startMonthly()
+      : undefined
   w = next.w
   closings = next.closings
   series = next.series
