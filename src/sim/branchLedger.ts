@@ -1,6 +1,6 @@
 import { defineTable } from '../storage/soa'
 import type { Business } from './types'
-import type { Branch } from './firmBranches'
+import type { Branch, Listing } from './firmBranches'
 
 export const facts = defineTable({
   profit: Float64Array,
@@ -69,6 +69,7 @@ export class BranchLedger {
   migrated = 0
   private size = 0
   private free: number[] = []
+  private pending: { branch: Branch; row: Row }[] = []
   private groups = new Map<Branch[], Group>()
 
   private release(shop: Shop) {
@@ -84,17 +85,28 @@ export class BranchLedger {
     this.free.push(row.id)
   }
 
-  private bind(shop: Shop, group: Group) {
+  private reserve(branch: Branch, group: Group) {
+    const shop: Shop = branch.shop
     const old = shop[binding]
     if (old?.ledger === this) {
       old.group = group
       return old.id
     }
     if (old) old.ledger.release(shop)
-    this.migrated++
     const id = this.free.pop() ?? this.size++
     if (id === this.table.page.capacity)
       this.table = facts.grow(this.table, id * 2)
+    this.pending.push({ branch, row: { ledger: this, id, group } })
+    return id
+  }
+
+  // At the day boundary all payments using the original references have
+  // finished. Install all properties together to retain a common object
+  // layout. Redefining existing data properties makes unrelated reads slow.
+  private bind(branch: Branch, row: Row) {
+    const { id } = row
+    const shop = branch.shop
+    this.migrated++
     const a = this.table.columns
     a.present[id] = 0
     for (const [bit, key] of fields.entries()) {
@@ -104,12 +116,20 @@ export class BranchLedger {
         a.present[id] |= 1 << bit
       }
     }
-    Object.defineProperty(shop, binding, {
-      value: { ledger: this, id, group },
-      configurable: true,
-    })
-    Object.defineProperties(shop, views)
-    return id
+    const handle = { value: row, configurable: true }
+    const name = (branch as Listing).name
+    const books = branch.site?.businesses
+    if (books && books[name] === shop) {
+      const descriptors = Object.getOwnPropertyDescriptors(shop)
+      branch.shop = books[name] = Object.defineProperties(
+        {},
+        Object.assign(descriptors, views, { [binding]: handle }),
+      ) as Business
+    } else {
+      // Standalone records have no owning site to update.
+      Object.defineProperty(shop, binding, handle)
+      Object.defineProperties(shop, views)
+    }
   }
 
   record(list: Branch[]) {
@@ -121,7 +141,7 @@ export class BranchLedger {
         active: this.generation,
       }
       for (let i = 0; i < list.length; i++)
-        group.ids[i] = this.bind(list[i].shop, group)
+        group.ids[i] = this.reserve(list[i], group)
       this.groups.set(list, group)
     }
     group.active = this.generation
@@ -130,6 +150,8 @@ export class BranchLedger {
 
   // Retire vanished groups only after all moves between groups have completed.
   begin() {
+    for (const { branch, row } of this.pending) this.bind(branch, row)
+    this.pending.length = 0
     for (const [list, group] of this.groups) {
       if (group.active === this.generation) continue
       for (const { shop } of list)

@@ -15,11 +15,12 @@ it('keeps one copy as the table grows, moves branches and reuses retired rows', 
   const group = book.record(list)
   const shop = list[0].shop
   const original = JSON.stringify(shop)
-  expect(Object.getOwnPropertyDescriptor(shop, 'profit')?.value).toBeUndefined()
+
   book.record(Array.from({ length: 300 }, (_, i) => branch(i)))
   expect(JSON.stringify(shop)).toBe(original)
-  expect(book.migrated).toBe(302)
   book.begin()
+  expect(Object.getOwnPropertyDescriptor(shop, 'profit')?.value).toBeUndefined()
+  expect(book.migrated).toBe(302)
   expect(book.record(list)).toBe(group)
   shop.profit = 8
   expect(book.table.columns.profit[group.ids[0]]).toBe(8)
@@ -37,4 +38,22 @@ it('keeps one copy as the table grows, moves branches and reuses retired rows', 
   list[1].shop.profit = 9
   expect(book.table.columns.profit[moved.ids[0]]).toBe(9)
   expect(moved.changed).toBe(book.generation)
+})
+
+it('installs one view in both the site and the register after final payments', () => {
+  const ledger = new BranchLedger()
+  const part = branch(1)
+  const books = { mill: part.shop }
+  Object.assign(part, { name: 'mill', site: { businesses: books } })
+  const list = [part]
+  const group = ledger.record(list)
+  books.mill.profit = 42
+  const saved = JSON.stringify(books)
+  ledger.begin()
+  expect(part.shop).toBe(books.mill)
+  expect(JSON.stringify(books)).toBe(saved)
+  expect(ledger.table.columns.profit[group.ids[0]]).toBe(42)
+  books.mill.profit++
+  expect(ledger.table.columns.profit[group.ids[0]]).toBe(43)
+  expect(group.changed).toBe(ledger.generation)
 })
