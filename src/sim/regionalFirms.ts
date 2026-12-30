@@ -328,6 +328,8 @@ function postBranches(name: string, pooled: Business, sites: Branch[]) {
   const investors = pooled.outside && Object.keys(pooled.outside)
   for (const { site, shop, weight } of sites) {
     const row = branchRow(shop)
+    const a = row?.ledger.table.columns
+    const j = row?.id ?? -1
     if (!local) {
       const payroll = shop.payroll ?? 0
       const unpaid = due ? extra * (payroll / due) : 0
@@ -357,12 +359,14 @@ function postBranches(name: string, pooled: Business, sites: Branch[]) {
       const yard = name === '造船所'
       const sales = yard
         ? (site.yardActivity?.sales ?? 0)
-        : (branchFacts.revenue(shop) ?? 0)
+        : a
+          ? a.present[j] & present.revenue
+            ? a.revenue[j]
+            : 0
+          : (shop.revenue ?? 0)
       const share = pooled.revenue ? sales / pooled.revenue : weight
       const cost = (pooled.cost ?? 0) * share
-      if (row) {
-        const a = row.ledger.table.columns,
-          j = row.id
+      if (a) {
         if (yard) {
           a.revenue[j] = sales
           a.present[j] |= present.revenue
@@ -379,9 +383,7 @@ function postBranches(name: string, pooled: Business, sites: Branch[]) {
     const capacity = (pooled.capacity ?? 0) * weight
     const earnings = (pooled.earningsTrend ?? pooled.profit) * weight
     const turnover = (pooled.turnoverTrend ?? 0) * weight
-    if (row) {
-      const a = row.ledger.table.columns,
-        j = row.id
+    if (a) {
       a.capacity[j] = capacity
       a.losses[j] = pooled.losses
       a.earningsTrend[j] = earnings

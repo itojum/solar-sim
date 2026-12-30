@@ -1,4 +1,3 @@
-import { branchBinding } from './branchLedger'
 import * as branchFacts from './branchFacts'
 import { cooperative, newLot } from './plotRecords'
 import { closeOccupations } from './occupations'
@@ -380,10 +379,6 @@ export function layOutPlant(x: Plant): Plant {
   return full
 }
 
-// Use the same layout for independent and migrated workplaces. Keeping this
-// slot non-enumerable prevents a spread or an analysis copy from aliasing it.
-const emptyBranchRow = { value: undefined, writable: true }
-
 // Regional consolidation opens a fresh account with no prior balances.
 // Skip the per-field reads for this common case, keeping the same layout.
 export function layOutBusiness(x?: Business): Business {
@@ -461,7 +456,7 @@ export function layOutBusiness(x?: Business): Business {
   full.profit = x ? branchFacts.profit(x) : 0
   full.reserves = x ? x.reserves : 0
   full.serviceOffer = x?.serviceOffer
-  return Object.defineProperty(full, branchBinding, emptyBranchRow)
+  return full
 }
 
 export function layOutEquipment(x: Equipment): Equipment {

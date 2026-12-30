@@ -25,19 +25,20 @@ const fields = [
 export const present = Object.fromEntries(
   fields.map((key, i) => [key, 1 << i]),
 ) as Record<(typeof fields)[number], number>
-export const branchBinding = Symbol('branch row')
-type Shop = Business & { [branchBinding]?: Row }
+// The default engine never allocates this index. A separate weak index
+// preserves the shape of all shops, including new and retiring workplaces.
+let rows: WeakMap<Business, Row> | undefined
 type Row = { ledger: BranchLedger; id: number; group: Group }
 type Group = { ids: Uint32Array; changed: number; active: number }
 
 // The row reference never travels with the save. The simulation keeps the
 // same shop identity and property order, with empty slots for migrated data.
-export function branchRow(shop: Shop) {
-  return shop[branchBinding]
+export function branchRow(shop: Business) {
+  return rows?.get(shop)
 }
 
-function materialize(shop: Shop, target: Business) {
-  const row = shop[branchBinding]
+function materialize(shop: Business, target: Business) {
+  const row = branchRow(shop)
   if (!row) return target
   const a = row.ledger.table.columns
   for (const key of fields)
@@ -46,8 +47,8 @@ function materialize(shop: Shop, target: Business) {
   return target
 }
 
-export function exportShop(shop: Shop) {
-  return shop[branchBinding] ? materialize(shop, { ...shop }) : shop
+export function exportShop(shop: Business) {
+  return branchRow(shop) ? materialize(shop, { ...shop }) : shop
 }
 
 export function exportWorld(world: World) {
@@ -81,16 +82,16 @@ export class BranchLedger {
   private pending: { branch: Branch; row: Row }[] = []
   private groups = new Map<Branch[], Group>()
 
-  private release(shop: Shop) {
-    const row = shop[branchBinding]!
+  private release(shop: Business) {
+    const row = branchRow(shop)!
     materialize(shop, shop)
-    shop[branchBinding] = undefined
+    rows!.delete(shop)
     this.free.push(row.id)
   }
 
   private reserve(branch: Branch, group: Group) {
-    const shop: Shop = branch.shop
-    const old = shop[branchBinding]
+    const shop = branch.shop
+    const old = branchRow(shop)
     if (old?.ledger === this) {
       old.group = group
       return old.id
@@ -103,11 +104,11 @@ export class BranchLedger {
     return id
   }
 
-  // The symbol slot already exists on normalized shops. Change its value
-  // without adding/removing keys, and keep the original JSON order.
+  // Keep the original keys in place for the next save or retirement.
   private bind(branch: Branch, row: Row) {
     const { id } = row
-    const shop: Shop = branch.shop
+    const shop = branch.shop
+    const source: Partial<Business> = shop
     this.migrated++
     const a = this.table.columns
     a.present[id] = 0
@@ -116,12 +117,11 @@ export class BranchLedger {
       if (value !== undefined) {
         a[key][id] = value
         a.present[id] |= present[key]
-        ;(shop as Partial<Business>)[key] = undefined
+        source[key] = undefined
       }
     }
-    if (Object.hasOwn(shop, branchBinding)) shop[branchBinding] = row
-    else
-      Object.defineProperty(shop, branchBinding, { value: row, writable: true })
+    rows ??= new WeakMap()
+    rows.set(shop, row)
   }
 
   record(list: Branch[]) {
@@ -147,7 +147,7 @@ export class BranchLedger {
     for (const [list, group] of this.groups) {
       if (group.active === this.generation) continue
       for (const { shop } of list)
-        if ((shop as Shop)[branchBinding]?.group === group) this.release(shop)
+        if (branchRow(shop)?.group === group) this.release(shop)
       this.groups.delete(list)
     }
     this.generation++
