@@ -2,7 +2,7 @@ name: Bench
 
 # 比較元と指定したブランチの計算時間を、同じマシンで比べる。手動で実行する。
 # 読み方は docs/testing/verification.md を参照。
-run-name: Bench${{ inputs.soa && ' SoA比較' || inputs.monthly && ' 月次Worker' || '' }} ${{ inputs.base }} → ${{ inputs.branch }}（${{ inputs.years }}年、シード ${{ inputs.seeds }}）
+run-name: Bench${{ inputs.soa_pair && ' SoA前後比較' || inputs.soa && ' SoA比較' || inputs.monthly && ' 月次Worker' || '' }} ${{ inputs.base }} → ${{ inputs.branch }}（${{ inputs.years }}年、シード ${{ inputs.seeds }}）
 
 on:
   workflow_dispatch:
@@ -21,6 +21,10 @@ on:
         type: string
       soa:
         description: 現行・SoA同期・SoA非同期の3方式を比較（10年）
+        default: false
+        type: boolean
+      soa_pair:
+        description: 比較元と変更後の双方でSoA同期・非同期を比較（10年）
         default: false
         type: boolean
       monthly:
@@ -78,9 +82,9 @@ jobs:
         id: diff
         shell: bash
         env:
-          INVALID_MONTHLY: ${{ (inputs.monthly || inputs.soa) && (inputs.years != '10' || inputs.wasm || inputs.resident || inputs.closed || inputs.market_replay) }}
+          INVALID_MONTHLY: ${{ (inputs.monthly || inputs.soa || inputs.soa_pair) && (inputs.years != '10' || inputs.wasm || inputs.resident || inputs.closed || inputs.market_replay) }}
           HEAD_SHA: ${{ steps.head.outputs.commit }}
-          ENGINE_COMPARISON: ${{ inputs.soa || inputs.monthly || inputs.wasm || inputs.resident || inputs.closed || inputs.market_replay }}
+          ENGINE_COMPARISON: ${{ inputs.soa_pair || inputs.soa || inputs.monthly || inputs.wasm || inputs.resident || inputs.closed || inputs.market_replay }}
         run: |
           if [[ "$INVALID_MONTHLY" = true ]]; then
             echo "::error::月次Workerは10年のTS版同士で比較してください"
@@ -163,6 +167,7 @@ jobs:
           BASE: ${{ inputs.base }}
           BRANCH: ${{ inputs.branch }}
           SEEDS: ${{ matrix.seeds }}
+          SOA_PAIR: ${{ inputs.soa_pair }}
           SOA: ${{ inputs.soa }}
           MONTHLY: ${{ inputs.monthly }}
           RESIDENT: ${{ inputs.resident }}
@@ -175,6 +180,7 @@ jobs:
             options=(--rounds 1 --together --output bench-stats.json)
             report=bench-report.md
           fi
+          if [ "$SOA_PAIR" = true ]; then options+=(--soa-pair); fi
           if [ "$SOA" = true ]; then options+=(--soa); fi
           if [ "$MONTHLY" = true ]; then options+=(--monthly); fi
           if [ "$RESIDENT" = true ]; then options+=(--resident); fi
