@@ -1,3 +1,4 @@
+import { exportPlant } from './productionTable'
 import { defineTable } from '../storage/soa'
 import type { Business, World } from './types'
 import type { Branch } from './firmBranches'
@@ -63,6 +64,8 @@ export function exportWorld(world: World) {
   const bases = { ...world.bases }
   for (const id in bases) {
     const base = bases[id]
+    if (base.plant?.inputs instanceof Float64Array)
+      bases[id] = { ...base, plant: exportPlant(base.plant) }
     const shops = base.businesses
     if (!shops) continue
     let copy: typeof shops | undefined
@@ -72,7 +75,7 @@ export function exportWorld(world: World) {
       copy ??= { ...shops }
       copy[key] = exportShop(shop)
     }
-    if (copy) bases[id] = { ...base, businesses: copy }
+    if (copy) bases[id] = { ...bases[id], businesses: copy }
   }
   return { ...world, bases }
 }

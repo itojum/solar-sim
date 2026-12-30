@@ -1,0 +1,88 @@
+import { expect, it } from 'vitest'
+import { coldWorld } from './index'
+import { surfaceStores } from './region'
+import { RegionalBooks, withRegionalBooks } from './regionalBooks'
+import { distributeProduction, openDistrict } from './regionalProduction'
+import { exportWorld } from './branchLedger'
+import { regionalCapacity } from './products'
+
+it('uses one site by product table from opening to production and allocation', () => {
+  const w = coldWorld(2026)
+  const [a, b] = surfaceStores(w, 'f0', 'earth')
+  const sites = [a, b]
+  a.plant!.inputs[7] = 4
+  b.plant!.inputs[7] = 3
+  a.plant!.target[7] = 12
+  b.plant!.target[7] = 8
+  const before = JSON.stringify(w)
+  withRegionalBooks(new RegionalBooks(), () => {
+    const d = openDistrict(sites, w)
+    const table = d.production!
+    const { columns } = table
+    const p = d.market.plant!
+    expect(columns.inputs.length).toBe(3 * 40)
+    expect(columns.inputs[7]).toBe(4)
+    expect(columns.inputs[40 + 7]).toBe(3)
+    expect(columns.inputs[80 + 7]).toBe(7)
+    expect(columns.target[80 + 7]).toBe(20)
+    expect(p.used).toBe(table.rows[2].used)
+    expect(a.plant!.target).toBe(table.rows[0].target)
+    expect(JSON.stringify(exportWorld(w))).toBe(before)
+    regionalCapacity(d, w.factions[a.ownerId])
+    expect(d.capacity.some((n) => n > 0)).toBe(true)
+    expect(d.capacity.buffer).toBe(columns.inputs.buffer)
+    expect(d.output[1].buffer).toBe(columns.capacity.buffer)
+    expect(Array.from(d.capacity)).toEqual(
+      Array.from(columns.capacity.subarray(80)),
+    )
+    d.capacity[15] = 10
+    d.output[0][15] = 0.25
+    d.output[1][15] = 0.75
+    p.inputLots = [15, 7, 8]
+    p.available![15] = 20
+    p.forecast![15] = 12
+    distributeProduction(d)
+    expect(columns.inputs[7]).toBe(2)
+    expect(columns.inputs[40 + 7]).toBe(6)
+    expect(columns.available[15]).toBe(5)
+    expect(columns.available[40 + 15]).toBe(15)
+    expect(columns.forecast[15] + columns.forecast[40 + 15]).toBeCloseTo(12)
+    const saved = exportWorld(w)
+    expect(Array.isArray(saved.bases[a.id].plant!.inputs)).toBe(true)
+    a.plant!.inputs[7] += 3
+    expect(saved.bases[a.id].plant!.inputs[7]).toBe(2)
+    const next = openDistrict(sites, w)
+    expect(next.production).toBe(table)
+    expect(next.capacity[15]).toBe(0)
+    expect(next.output[1][15]).toBe(0)
+    expect(next.market.plant!.inputs[7]).toBe(11)
+  })
+})
+
+it('rebinds by site on reordering, departure and reload without changing ordinary TS', () => {
+  const w = coldWorld(2026)
+  const [a, b, c] = surfaceStores(w, 'f0', 'earth')
+  const sites = [a, b, c]
+  expect(openDistrict(sites, w).production).toBeUndefined()
+  withRegionalBooks(new RegionalBooks(), () => {
+    const first = openDistrict(sites, w)
+    a.plant!.used[9] = 23
+    b.plant!.used[9] = 17
+    c.plant!.used[9] = 11
+    const next = openDistrict([c, a], w)
+    expect(next.production).not.toBe(first.production)
+    expect(next.production!.columns.used[9]).toBe(11)
+    expect(next.production!.columns.used[49]).toBe(23)
+    expect(next.market.plant!.used[9]).toBe(34)
+    expect(b.plant!.used[9]).toBe(17)
+    const resumed = structuredClone(exportWorld(w))
+    const again = openDistrict(
+      sites.map((x) => resumed.bases[x.id]),
+      resumed,
+    )
+    expect(again.market.plant!.used[9]).toBe(51)
+    expect(again.production!.columns.used.buffer).not.toBe(
+      first.production!.columns.used.buffer,
+    )
+  })
+})

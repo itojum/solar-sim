@@ -227,9 +227,13 @@ export function captureClosing(w: World) {
         )
     }
     if (!p) continue
-    for (const k of output) if (p[k]) rows[id + k] = p[k].slice()
+    for (const k of output) {
+      const values = p[k]
+      if (values)
+        rows[id + k] = Array.isArray(values) ? values.slice() : Array.from(values)
+    }
     rows[id + 'periodGross'] = p.made.map((n, i) => n * p.price[i])
-    rows[id + 'periodInputs'] = p.inputs.map((n, i) => n * p.price[i])
+    rows[id + 'periodInputs'] = rows[id + 'inputs'].map((n, i) => n * p.price[i])
   }
   return rows
 }

@@ -1,3 +1,5 @@
+import { bindProduction, productionTable } from './productionTable'
+import { regionalBooks } from './regionalBooks'
 import { aggregateDistricts } from './regionalOpening'
 import { engine } from '../wasm/engine'
 import { distributeDistrict } from './regionalWasm'
@@ -30,6 +32,7 @@ export type District = {
   powerRatio: Float64Array
   capacity: Float64Array
   rates: Float64Array
+  production?: ReturnType<typeof productionTable>
   output: Float64Array[]
   works: number[]
   worksTotal: number
@@ -43,7 +46,9 @@ const row = () => numericRow(40)
 // each month since a blockade need not change ownership.
 const books = new WeakMap<Base[], District>()
 
-function newDistrict(sites: Base[]): District {
+function newDistrict(sites: Base[], soa: boolean): District {
+  const production = soa ? productionTable(sites.length) : undefined
+  const total = production?.rows[sites.length]
   const market = layOutBase(sites[0])
   inherited ??= (Object.keys(market) as (keyof Base)[]).filter(
     (k) => k !== 'plant' && k !== 'supplyOrders',
@@ -53,10 +58,10 @@ function newDistrict(sites: Base[]): District {
     price: row(),
     stock: row(),
     made: row(),
-    used: row(),
-    inputs: row(),
-    target: row(),
-    useTrend: row(),
+    used: total?.used ?? row(),
+    inputs: total?.inputs ?? row(),
+    target: total?.target ?? row(),
+    useTrend: total?.useTrend ?? row(),
     unitCost: row(),
     productionCost: row(),
     productionFreight: row(),
@@ -69,9 +74,9 @@ function newDistrict(sites: Base[]): District {
     halted: Array(40).fill(false),
     consumerBase: sites[0].plant!.consumerBase,
     digging: sites[0].plant!.digging?.slice() ?? Array<number>(15).fill(1),
-    plan: row(),
-    available: row(),
-    forecast: row(),
+    plan: total?.plan ?? row(),
+    available: total?.available ?? row(),
+    forecast: total?.forecast ?? row(),
     salePrice: row(),
     unpaid: Array(5).fill(0),
     inputLots: [],
@@ -88,9 +93,10 @@ function newDistrict(sites: Base[]): District {
     installed: new Float64Array(40),
     largest: new Float64Array(40),
     powerRatio: new Float64Array(40),
-    capacity: new Float64Array(40),
+    production,
+    capacity: production?.capacity ?? new Float64Array(40),
     rates: new Float64Array(40),
-    output: sites.map(() => new Float64Array(40)),
+    output: production?.output ?? sites.map(() => new Float64Array(40)),
     works: Array(sites.length).fill(0),
     repairs: Array(sites.length).fill(0),
     homes: Array(sites.length).fill(0),
@@ -151,13 +157,17 @@ function opening(
   population: number,
   p: Plant,
   weight: Float64Array,
+  production: District['production'],
 ) {
   p.glassBoards=sites[0].plant!.glassBoards
   p.resinDays=undefined
-  for (const b of sites) {
-    if(b.plant!.resinDays!=null)p.resinDays=Math.min(p.resinDays??Infinity,b.plant!.resinDays!)
-    const q = b.plant!,
+  for (let j = 0; j < sites.length; j++) {
+    const b = sites[j],
+      q = b.plant!,
       share = b.population / population
+    if (production) bindProduction(q, production.rows[j])
+    if (q.resinDays != null)
+      p.resinDays = Math.min(p.resinDays ?? Infinity, q.resinDays)
     p.welfare += q.welfare * share
     p.rations! += q.rations ?? 0
     if (q.warrant && q.warrant.owner === b.ownerId) {
@@ -238,13 +248,15 @@ function districtBook(sites: Base[], world?: World): District {
   const region =
     world &&
     baseIndex(world).byRegion.get(regionKey(first.ownerId, first.bodyId))
+  const soa = !!regionalBooks && !engine?.world
   let d = region && books.get(region)
   if (
     !d ||
+    !!d.production !== soa ||
     sites.length !== d.sites.length ||
     sites.some((b, i) => b !== d!.sites[i])
   ) {
-    d = newDistrict(sites)
+    d = newDistrict(sites, soa)
     if (region) books.set(region, d)
   } else {
     const m = d.market
@@ -255,9 +267,12 @@ function districtBook(sites: Base[], world?: World): District {
       d.weight.fill(0)
       d.exposed.fill(0)
     }
-    d.capacity.fill(0)
     d.rates.fill(0)
-    for (const share of d.output) share.fill(0)
+    if (d.production) d.production.columns.capacity.fill(0)
+    else {
+      d.capacity.fill(0)
+      for (const share of d.output) share.fill(0)
+    }
   }
   const m = d.market
   m.equipment = {}
@@ -300,7 +315,7 @@ export function openDistrict(sites: Base[], world?: World): District {
   const m = d.market
   const population = sites.reduce((n, b) => n + b.population, 0)
   m.population = population
-  opening(sites, population, m.plant!, d.weight)
+  opening(sites, population, m.plant!, d.weight, d.production)
   // Save the holders' opening balances before manufacture draws any
   // material. The five basic stores are kept directly on the city.
   const { openingStock, exposed } = d
@@ -420,10 +435,11 @@ export function distributeProduction(d: District) {
       }
     }
     lots.length = countLots
-    const plan = (q.plan ??= row()),
-      capacity = (q.available ??= row()),
-      trend = (q.useTrend ??= row()),
-      forecast = (q.forecast ??= row()),
+    const local = d.production?.rows[j]
+    const plan = (q.plan ??= local?.plan ?? row()),
+      capacity = (q.available ??= local?.available ?? row()),
+      trend = (q.useTrend ??= local?.useTrend ?? row()),
+      forecast = (q.forecast ??= local?.forecast ?? row()),
       spoiled = (q.spoiled ??= row()),
       sale = (q.salePrice ??= row()),
       unpaid = (q.unpaid ??= row()),

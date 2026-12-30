@@ -151,8 +151,8 @@ it('clears obsolete cross-body inquiries without quoting local customers', () =>
   town.bodyId = 'earth'
   town.blockade = undefined
   const p = town.plant
-  p.inquiries = p.target.map(() => 0)
-  p.netback = p.target.map(() => 0)
+  p.inquiries = Array.from(p.target, () => 0)
+  p.netback = Array.from(p.target, () => 0)
   p.inquiries[17] = p.netback[17] = p.inquiries[copper] = 10
   p.inquiries[27] = 5
   const book = new OrderBook()
