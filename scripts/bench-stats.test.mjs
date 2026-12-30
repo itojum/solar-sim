@@ -720,3 +720,32 @@ test('市場再生の中央値と年代差を取り、欠測時は全体比を�
  assert.match(marketSummary([sample(0,2000),{seed:1}]),/集計未完了（1\/2件）/)
  assert.throws(()=>marketSummary([sample(0,NaN)]))
 })
+
+test('separates monthly Wasm preparation, call and settlement including child frames', () => {
+  const frame = (id, functionName, children = [], url = 'sim.mjs') =>
+    ({ id, callFrame: { functionName, url }, children })
+  const nodes = [
+    frame(0, 'simulate', [1]), frame(1, 'step', [2]),
+    frame(2, 'closeMonth', [3, 12]), frame(3, 'productionMonth', [4]),
+    frame(4, 'produce', [5, 8, 10]), frame(5, 'manufacture', [6, 7]),
+    frame(6, 'prepareDemand'), frame(7, 'prepareProduction'),
+    frame(8, 'run', [9]), frame(9, 'wasm-function[12]', [], 'wasm://module'),
+    frame(10, 'finishProduction', [11, 13]), frame(11, '(garbage collector)'),
+    frame(12, 'run'), frame(13, 'learnLocalProduction'),
+  ]
+  const result = summarize(
+    {
+      nodes, samples: [6, 7, 8, 9, 10, 11, 12, 13],
+      timeDeltas: [5000, 15000, 2000, 8000, 5000, 10000, 30000, 25000],
+    },
+    { findEntry: () => ({ originalSource: 'bench/head/src/wasm/engine.ts' }) },
+  )
+  assert.deepEqual(result.monthlyWasm.map(({ name, pct }) => [name, pct]), [
+    ['生産結果の反映・習熟・決済', 30],
+    ['入力の準備', 20],
+    ['Wasm呼び出しと実行', 10],
+  ])
+  const ts = { phases: [], branches: [], functions: [] }
+  assert.ok(profileReport(0, ts, result).includes('| Wasm呼び出しと実行 | — | 10% |'))
+  assert.ok(!profileReport(0, ts, ts).includes('月次生産のWasm関連処理'))
+})

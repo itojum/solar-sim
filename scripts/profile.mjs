@@ -34,10 +34,11 @@ export function summarize({ nodes, samples, timeDeltas }, map) {
     phases = new Map(),
     branches = new Map(),
     details = new Map(),
+    monthlyWasm = new Map(),
     modules = new Map(),
     functions = new Map()
   let total = 0
-  function visit(node, parent, phase, branch, detail) {
+  function visit(node, parent, phase, branch, detail, stage) {
     const module = origin(node.callFrame)
     const name = node.callFrame.functionName || '(無名)'
     // stepと日次処理の後半が直接呼ぶ関数を1つの処理とみなす。その外側は統計と保存。
@@ -78,7 +79,18 @@ export function summarize({ nodes, samples, timeDeltas }, map) {
     // once in this table, including descendants, excluding GC.
     if (!detail && ['groundMarket', 'manufacture', 'reviewRegionalFirms', 'recruit'].includes(parent))
       detail = parent + ' → ' + name + (module ? ' ' + module : '')
+    // These frames are a subset of monthly production. In particular,
+    // finishProduction includes TS learning and settlement, not just copies.
+    if (!stage && phase === 'productionMonth') {
+      if (parent === 'manufacture' && (name === 'prepareDemand' || name === 'prepareProduction'))
+        stage = '入力の準備'
+      else if (parent === 'produce' && name === 'run' && module.endsWith('wasm/engine.ts'))
+        stage = 'Wasm呼び出しと実行'
+      else if (parent === 'produce' && name === 'finishProduction')
+        stage = '生産結果の反映・習熟・決済'
+    }
     if (phase && node.ms) {
+      if (stage && phase !== 'メモリの回収') add(monthlyWasm, stage, node.ms)
       if (detail && phase !== 'メモリの回収') add(details, detail, node.ms)
       if (branch && phase !== 'メモリの回収') add(branches, branch, node.ms)
       // V8 reports one-based generated lines without a column. Use the
@@ -96,7 +108,7 @@ export function summarize({ nodes, samples, timeDeltas }, map) {
       add(modules, module || 'Node.js', node.ms)
       add(functions, name + (module ? ' ' + module : ''), node.ms)
     }
-    for (const id of node.children ?? []) visit(byId.get(id), name, phase, branch, detail)
+    for (const id of node.children ?? []) visit(byId.get(id), name, phase, branch, detail, stage)
   }
   visit(byId.get(nodes[0].id))
   const top = (map, count) =>
@@ -113,6 +125,7 @@ export function summarize({ nodes, samples, timeDeltas }, map) {
     phases: top(phases, 15),
     branches: top(branches, 20),
     details: top(details, 20),
+    monthlyWasm: top(monthlyWasm, 3),
     modules: top(modules, 10),
     functions: top(functions, 10),
   }
