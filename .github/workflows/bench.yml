@@ -123,8 +123,21 @@ jobs:
       - run: npm ci
       - if: inputs.wasm || inputs.resident
         run: npm --prefix bench/head run wasm
-      - if: inputs.base_wasm
-        run: npm --prefix bench/base run wasm
+      - name: 比較元のWasmを準備する
+        if: inputs.base_wasm
+        shell: bash
+        run: |
+          # The current Zig entry imports only files under src/wasm.
+          # Compare committed inputs before either checkout's generated files.
+          inputs=(src/wasm scripts/zig.mjs package.json package-lock.json .nvmrc)
+          git -C bench/base ls-tree HEAD -- "${inputs[@]}" > "$RUNNER_TEMP/base-tree"
+          git -C bench/head ls-tree HEAD -- "${inputs[@]}" > "$RUNNER_TEMP/head-tree"
+          if cmp -s "$RUNNER_TEMP/base-tree" "$RUNNER_TEMP/head-tree"; then
+            echo "Zigソースとビルド設定が同一のため、同じWasmを使用します"
+            cp bench/head/src/wasm/economy.wasm bench/base/src/wasm/economy.wasm
+          else
+            npm --prefix bench/base run wasm
+          fi
       - name: 独立市場またはセーブからの再生を比較する
         if: inputs.closed || inputs.market_replay
         shell: bash
