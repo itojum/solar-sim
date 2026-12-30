@@ -170,3 +170,20 @@ export function screenSellers(
     if (!pricedOut(seller.ask, highest, baseFreight)) sellers[kept++] = seller
   sellers.length = kept
 }
+
+// A spot buyer with no ordinary budget can only spend supplemental credit.
+// That credit covers a shortfall above approved funds. Even the largest
+// possible fill cannot create one here. Any settlement invalidates cash.
+export function noSpotFunds(
+  order: Request,
+  supply: Supply,
+  unit: number,
+  settlement: number,
+) {
+  return (
+    order.budget === 0 &&
+    order.fundsAt === settlement &&
+    !order.depot.closed &&
+    order.cash >= Math.min(order.left, supply.left) * unit
+  )
+}

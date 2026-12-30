@@ -1,4 +1,4 @@
-import { pricedOut, screenSellers, type GroundIndex } from './groundIndex'
+import { noSpotFunds, pricedOut, screenSellers, type GroundIndex } from './groundIndex'
 import { groundLots } from './groundLots'
 import { contractQuotes } from './groundContracts'
 import { poolLots } from './groundPool'
@@ -1283,6 +1283,10 @@ export function groundMarket(
   ) {
     const buyer = order.depot
     const manual = manualReceipt(buyer, i)
+    // allocate already applied the stock clamp. Manual receipt can retry
+    // at another price, and contracts are not capped by the spot budget.
+    if (!terms && !manual && clearing.index && noSpotFunds(order, supply, q.unit, settlement))
+      return
     const before = order.left
     const sold = settle(i, q, supply, order, terms, manual)
     if (

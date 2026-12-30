@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { GroundIndex, screenSellers } from './groundIndex'
+import { GroundIndex, noSpotFunds, screenSellers } from './groundIndex'
 import type { Agreement } from './agreements'
 import type { Depot, Request, Supply } from './ground'
 
@@ -98,4 +98,25 @@ it('screens spot sellers at the exact freight boundary without reordering equal 
   expect(offers[0]).toBe(first)
   expect(offers[1]).toBe(second)
   expect(offers[2].ask).toBe(7)
+})
+
+it('skips only zero-budget spot lots covered by the current funding quote', () => {
+  const order = {
+    depot: { closed: false },
+    budget: 0,
+    fundsAt: 3,
+    cash: 10,
+    left: 8,
+  } as Request
+  const supply = { left: 5 } as Supply
+  expect(noSpotFunds(order, supply, 2, 3)).toBe(true)
+  expect(noSpotFunds(order, supply, 2, 4)).toBe(false)
+  expect(noSpotFunds(order, supply, 2.01, 3)).toBe(false)
+  order.left = 2
+  expect(noSpotFunds(order, supply, 4, 3)).toBe(true)
+  order.budget = 1
+  expect(noSpotFunds(order, supply, 4, 3)).toBe(false)
+  order.budget = 0
+  order.depot.closed = true
+  expect(noSpotFunds(order, supply, 4, 3)).toBe(false)
 })
