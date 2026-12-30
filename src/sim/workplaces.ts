@@ -1,12 +1,31 @@
+import { factoryItems, method } from './workplaceCatalog'
+import { rolesFor } from './occupationCatalog'
 import type { Base, Business } from './types'
 
 type Books = NonNullable<Base['businesses']>
 export type Workplace = {
   name: string
   shop: Business
+  items: readonly number[]
+  roles: ReturnType<typeof rolesFor>
+  method: ReturnType<typeof method>
   gear: import('./methods').Equipment | undefined
   plot: import('./plots').Workshop | undefined
 }
+// Catalogue data is fixed for the lifetime of a workplace name. Store it
+// with the roster, separate from equipment and lots which can be replaced.
+export function workplaceRow(name: string, shop: Business, b?: Base): Workplace {
+  return {
+    name,
+    shop,
+    items: factoryItems(name),
+    roles: rolesFor(name),
+    method: method(name),
+    gear: b?.equipment?.[name],
+    plot: b?.plots?.[name],
+  }
+}
+
 type Index = {
   rows: Workplace[]
   byName?: Map<string, Business>
@@ -69,12 +88,7 @@ function lookup(books: Books | undefined, b?: Base): readonly Workplace[] {
     if (!index || !matches(books, index.rows, b)) {
       const rows: Workplace[] = []
       for (const name in books)
-        rows.push({
-          name,
-          shop: books[name],
-          gear: b?.equipment?.[name],
-          plot: b?.plots?.[name],
-        })
+        rows.push(workplaceRow(name, books[name], b))
       index = { rows }
       indexes.set(books, index)
     }

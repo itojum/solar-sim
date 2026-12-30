@@ -85,11 +85,19 @@ function offer(
   dest: Base,
   item?: number,
   prepared?: MarketOffer,
+  reverse = false,
 ): Offer | undefined {
   let best = 0, amount = 0
   let resource: Resource | undefined
-  const local = prepared?.local ?? marketPrices(w, source.bodyId)
-  const remote = prepared?.remote ?? marketPrices(w, dest.bodyId)
+  // A reciprocal bid shares the two price boards. Available cargo,
+  // export limits and tariffs still belong to the actual sending port.
+  const local = prepared
+    ? reverse ? prepared.remote : prepared.local
+    : marketPrices(w, source.bodyId)
+  const remote = prepared
+    ? reverse ? prepared.local : prepared.remote
+    : marketPrices(w, dest.bodyId)
+  if (reverse) prepared = undefined
   if (item !== undefined && !resources[item]) return
   const end = prepared ? prepared.items.length : item === undefined ? resources.length : item + 1
   for (let j = item ?? 0; j < end; j++) {
@@ -493,8 +501,13 @@ function selectExchange(w: World, a: Base, allowSingle: boolean) {
   const markets = new Map<string, MarketOffer>()
   const room = handlingRoom(w, a)
   const period = Math.floor(w.day / (a.kind === 'city' ? 60 : 90))
-  for (const b of baseIndex(w).all) {
+  const sites = baseIndex(w).all
+  for (let k = 0; k < sites.length; k++) {
+    const b = sites[k]
     if (a.bodyId === b.bodyId || b.kind === 'station') continue
+    // A port outside this period's rotation cannot submit an offer.
+    // In particular, avoid pricing a newly founded world just for it.
+    if (allowSingle && !survey(w, a, b, period)) continue
     // Prices are common to the entire body. Keep resource order for
     // ties, but never revisit an unprofitable market for every town.
     let prepared = markets.get(b.bodyId)
@@ -508,16 +521,14 @@ function selectExchange(w: World, a: Base, allowSingle: boolean) {
       prepared = { local, remote, available, items }
       markets.set(b.bodyId, prepared)
     }
-    // No profitable commodity on this body means there is no pair to
-    // schedule. Do not populate the rotation table for a losing market.
-    if (!prepared.items.length || (allowSingle && !survey(w, a, b, period))) continue
+    if (!prepared.items.length) continue
     const destinationRoom = handlingRoom(w, b)
     if (destinationRoom <= 0) continue
     const give = offer(w, a, b, undefined, prepared)
     if (!give || !canTrade(w, a.ownerId, b.ownerId)) continue
     const receive =
       room >= 2 && destinationRoom >= 2 && openPort(w, b)
-        ? offer(w, b, a)
+        ? offer(w, b, a, undefined, prepared, true)
         : undefined
     if (!receive && !allowSingle) continue
     const score =

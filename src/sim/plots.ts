@@ -3,7 +3,8 @@ import { workingWeight } from './operatorMode'
 import { newLot, cooperative } from './plotRecords'
 export { cooperative } from './plotRecords'
 import { trackEntry } from './entry'
-import { factoryItems, firstPlant, facilityName } from './factories'
+import { factoryItems, factoryLayout, factorySites, firstPlant, facilityName } from './factories'
+import { workplaces } from './workplaces'
 import type { Base, Business, World } from './types'
 
 // Ten equal rights on an existing workshop, compressed by operator.
@@ -169,12 +170,16 @@ export function closePlots(w: World, shared?: PlotBatch) {
       if (plot.sharedBridge) plot.sharedBridge = undefined
     }
     if (!b.businesses || !b.plant || b.status === 'abandoned') continue
-    const lines = b.factories
-    for (let k = -firstPlant; k < (lines?.length ?? 0); k++) {
-      const name = k < 0 ? facilityName(b, k + firstPlant) : lines![k]
+    // Factory order can differ from business registration order. Reuse the
+    // product and supplier indices, but resolve plots in the current table:
+    // a workshop can have opened since the equipment roster was linked.
+    const { names, items } = factoryLayout(b)
+    const suppliers = factorySites(workplaces(b.businesses))
+    for (let k = -firstPlant; k < names.length; k++) {
+      const name = k < 0 ? facilityName(b, k + firstPlant) : names[k]
       if (!name) continue
-      const item = factoryItems(name)[0],
-        x = b.businesses[name]
+      const item = k < 0 ? factoryItems(name)[0] : items[k]
+      const x = suppliers[item]?.shop ?? b.businesses[name]
       if (!(item >= 0) || !x || !x.capacity) continue
       const plots = (b.plots ??= {})
       const p = (plots[name] ??= cooperative(item))

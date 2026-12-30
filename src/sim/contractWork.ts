@@ -1,22 +1,10 @@
+import { contractors, type Contractor } from './workplaceCatalog'
 import { invalidateWorkplaces } from './workplaces'
 import { corporateTax } from './tax'
 import { layOutBusiness } from './shapes'
 import type { Base } from './types'
 
-// A fee is carved out of an actual payment. Local contractors still receive
-// their costs and excess earnings through the original beneficiary account.
-// They have no payroll of their own: the crews are already paid by the site.
-export const contractors = [
-  '住宅管理',
-  '貨物輸送',
-  '建設',
-  '受託研究',
-  '軌道運営',
-  '宇宙輸送',
-] as const
-export type Contractor = (typeof contractors)[number]
-const names = new Set<string>(contractors)
-export const isContractor = (name: string) => names.has(name)
+export { contractors, type Contractor, isContractor } from './workplaceCatalog'
 
 export function beginContracts(b: Base) {
   if (!b.plots || !b.businesses) return

@@ -1,5 +1,7 @@
 import { it, expect } from 'vitest'
-import { coldWorld } from './index'
+import { coldWorld, createWorld } from './index'
+import { operatingSites } from './workplaces'
+import { sellOutput } from './sales'
 import { settleBusiness } from './business'
 import { recruit } from './labor'
 import { enterprises } from './factories'
@@ -146,4 +148,22 @@ it('settles a deferred group with the current factories and current sales', () =
   review(fresh)
   expect(b).toEqual(fresh.bases[b.id])
   expect(w.factions[b.ownerId]).toEqual(fresh.factions[b.ownerId])
+})
+
+it('charges a branch for the current equipment even if registration predates a refit', () => {
+  const b = createWorld(2026).bases.b0
+  const workplace = operatingSites(b).find((row) => row.name === name)!
+  const shop = workplace.shop
+  b.stock.energy = 1
+  b.maintenancePaid = 1
+  b.plant!.made[15] = 2
+  shop.payroll = 20
+  b.equipment![name] = { ...b.equipment![name], tools: 0 }
+  const fresh = structuredClone(b)
+  const actual = sellOutput(b, name, [15], [{ site: b, shop, weight: 1, workplace }])
+  const expected = sellOutput(fresh, name, [15], [
+    { site: fresh, shop: fresh.businesses![name], weight: 1 },
+  ])
+  expect(actual).toEqual(expected)
+  expect(b.enterpriseStock).toEqual(fresh.enterpriseStock)
 })

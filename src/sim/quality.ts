@@ -15,7 +15,7 @@ export function grade(b: Base, i: number, line?: ProductionLine) {
   const name = factoryFor(i)
   const gear = line ? line.gear : name && b.equipment?.[name]
   if (!gear || !name) return 1
-  const fields = methodGroups(name)
+  const fields = line?.workplace?.method.groups ?? methodGroups(name)
   let improvement = 0
   for (const k of fields)
     improvement +=

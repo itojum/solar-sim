@@ -2,7 +2,7 @@ import { withServiceRoutes } from './serviceRoutes'
 import { remoteMarkets } from './clientServicesWasm'
 import { engine } from '../wasm/engine'
 import { allocateNetwork } from './serviceNetwork'
-import { invalidateWorkplaces } from './workplaces'
+import { invalidateWorkplaces, operatingSites, type Workplace } from './workplaces'
 import { retainContract } from './contractWork'
 import {
   type Landscape,
@@ -66,6 +66,21 @@ const unitPrice = Object.fromEntries(
   services.map((name, i) => [name, standardServicePrices[i]]),
 )
 const group = new Set<string>(services)
+// Business order can differ from the order in which patients, trainees
+// and other clients spend their budgets. Retain only the links, never the
+// previous service offers, staffing or quality.
+type Providers = (Workplace | undefined)[]
+const providers = new WeakMap<readonly Workplace[], Providers>()
+function serviceSites(b: Base) {
+  const rows = operatingSites(b)
+  let result = providers.get(rows)
+  if (result) return result
+  result = Array<Workplace | undefined>(services.length).fill(undefined)
+  for (const row of rows)
+    if (isService(row.name)) result[services.indexOf(row.name)] = row
+  providers.set(rows, result)
+  return result
+}
 // Opening pay per worker, before the first closing has set a wage.
 const baseWage = 0.15
 // Share of revenue spent on supplies, and the margin that pays for renewal.
@@ -121,6 +136,7 @@ export function prepareServices(b: Base) {
     migrate(b, '教育・情報通信', '教育・職業訓練')
   }
   const market = (b.serviceMarket ??= {} as ServiceMarket)
+  const sites = serviceSites(b)
   const young = b.demography?.young ?? 0.31,
     elder = b.demography?.elder ?? 0.12
   const hardship = b.households?.hardship ?? 0
@@ -175,9 +191,10 @@ export function prepareServices(b: Base) {
       m.capacity = m.remoteIn = m.remoteOut = m.remoteIncome = 0
     }
     const backlog = m.orders ? Math.max(0, 1 - m.served / m.orders) : 0
-    const shop = b.businesses?.[name]
+    const site = sites[i]
+    const shop = site?.shop
     const wage = shop?.wage
-    const gear = b.equipment?.[name]
+    const gear = site ? site.gear : b.equipment?.[name]
     const automation = efficiencyGrade(gear?.levels.automation ?? 1)
     const field = i < 3 ? 'medicine' : 'navigation'
     const installed = gear?.levels
@@ -342,6 +359,7 @@ export function serviceWork(
   name: Service,
   reference: number,
   hours: number,
+  site?: Workplace,
 ) {
   const m = b.serviceMarket?.[name]
   let demand = m ? serviceOrders(m, licenseLimit(b, name)) : 0
@@ -360,7 +378,7 @@ export function serviceWork(
   // Convert a physical caseload to local revenue using the same unit price
   // as orders. A change of prices alone cannot create capacity.
   const price = m?.price || (reference * unitPrice[name]) / baseWage
-  const output = visitOutput(b, name, price, m?.quality ?? 1, hours)
+  const output = visitOutput(b, name, price, m?.quality ?? 1, hours, site)
   return { demand, output, wageBudget: output * (1 - supplies) }
 }
 function visitOutput(
@@ -369,8 +387,12 @@ function visitOutput(
   price: number,
   quality: number,
   hours: number,
+  site?: Workplace,
 ) {
-  return Math.max(1e-9, price * visits(b, name, quality, hours))
+  return Math.max(
+    1e-9,
+    price * visits(b, name, quality, hours, site?.gear, site?.shop),
+  )
 }
 
 function allocate(b: Base) {
@@ -386,16 +408,16 @@ function allocate(b: Base) {
     b.serviceMarket = undefined
     return
   }
-  for (const name of services) {
-    const x = b.businesses[name],
-      m = b.serviceMarket[name]
-    // Orders are already set. Only the capacity per worker is needed.
-    const price = m.price || (b.labor.reference * unitPrice[name]) / baseWage
-    const output = visitOutput(b, name, price, m.quality ?? 1, x?.hours ?? 40)
-    m.capacity =
-      x && x.state !== '閉鎖'
-        ? (serviceStaff(b, name, x) * output * (1 - b.damage)) / m.price
-        : 0
+  const sites = serviceSites(b)
+  for (let i = 0; i < services.length; i++) {
+    const name = services[i], site = sites[i]
+    const x = site?.shop, m = b.serviceMarket[name]
+    // Closed providers can still have incoming orders and insurance claims.
+    if (x && x.state !== '閉鎖') {
+      const price = m.price || (b.labor.reference * unitPrice[name]) / baseWage
+      const output = visitOutput(b, name, price, m.quality ?? 1, x.hours ?? 40, site)
+      m.capacity = (serviceStaff(b, name, x, site?.plot) * output * (1 - b.damage)) / m.price
+    } else m.capacity = 0
     // The treasury guarantees basic appointments first. Bill only care delivered.
     if (
       name === '情報通信' ||
@@ -588,8 +610,9 @@ export function reviewServices(b: Base, planned = false, fields?: Landscape) {
     allocate(b)
   }
   if (!b.serviceMarket || !b.businesses) return
-  for (const name of services) {
-    const x = b.businesses[name]
+  const sites = serviceSites(b)
+  for (let i = 0; i < services.length; i++) {
+    const name = services[i], site = sites[i], x = site?.shop
     if (!x || x.state === '閉鎖') continue
     const m = b.serviceMarket[name]
     const revenue =
@@ -622,6 +645,7 @@ export function reviewServices(b: Base, planned = false, fields?: Landscape) {
       x,
       m.served - m.remoteIn + m.remoteOut + (m.clients?.supplied ?? 0),
       supplies,
+      site?.plot,
     )
     if (planned && m.capacity > 0)
       learnProcedures(
@@ -629,6 +653,7 @@ export function reviewServices(b: Base, planned = false, fields?: Landscape) {
         name,
         (m.served - m.remoteIn + m.remoteOut) / m.capacity,
         fields?.[name],
+        site,
       )
     x.losses = x.profit < 0 ? x.losses + 1 : 0
     x.rate = demand ? (x.losses >= 3 ? 0.8 : 1) : 0

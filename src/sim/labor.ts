@@ -14,7 +14,7 @@ import { procedurePay, throughput } from './serviceMethods'
 import { systemScope, operatorPremium, toolsAt } from './workstations'
 import { officeWork } from './businessOffice'
 import { releasePlots } from './subsistence'
-import { operatorShare, desk } from './occupations'
+import { operatorShare, operators, desk } from './occupations'
 import { efficiencyGrade, efficiencyLabel, maxEfficiency } from '../data/efficiency'
 import { plantLines } from './pitLines'
 import { consumerIndex } from './cpi'
@@ -459,7 +459,7 @@ export function retrain(b: Base, places = courseSeats(b)) {
   if (engine?.world) return retrainMarket(engine.world, b, places)
   let need = 0,
     technical = 0
-  for (const { name, shop: x, plot, gear } of operatingSites(b)) {
+  for (const { name, shop: x, plot, gear, roles } of operatingSites(b)) {
     if (
       academic(name) ||
       x.state === '閉鎖' ||
@@ -476,7 +476,7 @@ export function retrain(b: Base, places = courseSeats(b)) {
       const level = x.manualShift ? 1 : (gear?.levels.automation ?? 1)
       technical +=
         gap *
-        Math.max(operatorShare(name, level), (efficiencyGrade(level) - 1) / 20)
+        Math.max(operators(roles, level), (efficiencyGrade(level) - 1) / 20)
     }
   }
   if (!need && !technical) return
@@ -495,7 +495,7 @@ export function retrain(b: Base, places = courseSeats(b)) {
 // A plant without hands makes nothing, so its books show a loss and it could
 // never offer the wage that would bring them back. With money to pay the first
 // month and orders waiting it bids on the margin those orders promise.
-function prospects(b: Base, name: string, x: Business) {
+function prospects(b: Base, post: Post, x: Business) {
   const p = b.plant
   if (
     !p?.productionCost ||
@@ -507,7 +507,7 @@ function prospects(b: Base, name: string, x: Business) {
   )
     return
   let best: number | undefined
-  for (const i of factoryItems(name))
+  for (const i of post.site?.items ?? factoryItems(post.name))
     if (p.target[i] > p.stock[i] && p.price[i] > p.productionCost[i])
       best = Math.max(best ?? 0, 1 - p.productionCost[i] / p.price[i])
   return best
@@ -835,7 +835,7 @@ function prepareOffers(
     x.hours = force ? hours : 0
     x.reinvested = 0
     const prior = prev ? (x.workers ?? 0) : 0
-    const promise = factory && prev ? prospects(b, name, x) : undefined
+    const promise = factory && prev ? prospects(b, post, x) : undefined
     const installed = school
       ? 1
       : service
@@ -941,7 +941,7 @@ function prepareOffers(
     const speed = target > oldWage ? 0.28 + 0.25 * bidding : 0.21
     x.wage = force ? (x.wage ? x.wage + speed * (target - x.wage) : target) : 0
     if (school && x.state === '休止') x.state = '稼働'
-    const visits = service ? serviceWork(b, service, reference, hours) : undefined
+    const visits = service ? serviceWork(b, service, reference, hours, site) : undefined
     if (visits && tools > 1) x.wage = Math.min(x.wage, visits.wageBudget)
     const tasks = name === 'オフィス' ? officeWork(b, reference, hours) : visits
     x.openings = planPositions(b, post, x, hours, force, level, output, tasks)

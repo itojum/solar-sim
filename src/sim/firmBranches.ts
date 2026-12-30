@@ -2,7 +2,12 @@ import type { Base, Business } from './types'
 import type { Workplace } from './workplaces'
 
 // The actual workplace remains the borrower and the custodian of its goods.
-export type Branch = { site: Base; shop: Business; weight: number }
+export type Branch = {
+  site: Base
+  shop: Business
+  weight: number
+  workplace?: Workplace
+}
 export type Branches = Record<string, Branch[]>
 export type Listing = Branch & { name: string; closed: boolean }
 export type RegionalRow = Workplace & {

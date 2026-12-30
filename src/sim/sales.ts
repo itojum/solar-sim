@@ -6,7 +6,8 @@ import {
   ownerOutput,
   type Manifest,
 } from './ownerStock'
-import { firmBranches } from './firmBranches'
+import { firmBranches, type Branch } from './firmBranches'
+import type { Workplace } from './workplaces'
 import { payrollVariance } from './costing'
 import type { Base, Business } from './types'
 
@@ -143,8 +144,9 @@ export function sellOutput(
   b: Base,
   name: string,
   items: readonly number[],
-  branches = firmBranches(b, name),
+  branches: Branch[] | null | undefined = firmBranches(b, name),
   reuse?: Sales,
+  workplace?: Workplace,
 ) {
   // Liquidate physical inventory and cargoes at their dispatch port. Combine
   // the proceeds, never the lots or their origin and loan records.
@@ -154,10 +156,10 @@ export function sellOutput(
     total.inventory = total.transit = total.stockChange = total.cost = 0
     total.receipts = undefined
   }
-  if (!branches) localOutput(b, name, items, total)
+  if (!branches) localOutput(b, name, items, total, undefined, workplace)
   else
-    for (const { site, shop } of branches)
-      localOutput(site, name, items, total, shop)
+    for (const { site, shop, workplace: local } of branches)
+      localOutput(site, name, items, total, shop, local)
   return total
 }
 
@@ -183,8 +185,9 @@ function localOutput(
   items: readonly number[],
   total: Sales,
   branch?: Business,
+  workplace?: Workplace,
 ) {
-  const shop = branch ?? b.businesses?.[name]
+  const shop = branch ?? workplace?.shop ?? b.businesses?.[name]
   const p = b.plant!
   // Each site has one product per line. Record local production before
   // regional consolidation, so a subsidiary cannot inherit the whole group.
@@ -225,7 +228,11 @@ function localOutput(
   }
   // Absorb actual factory wages into units made. Idle payroll remains an
   // expense if there is no output. Never count the same wages twice.
-  const wages = payrollVariance(b, name, shop)
+  // The district may open a new branch between registration and payment.
+  // Its catalogue stays valid, but payroll and lots use the site's live gear.
+  const wages = payrollVariance(
+    b, name, shop, workplace?.items, branch ? undefined : workplace?.gear?.tools,
+  )
   // For a finite numerator, the overflow threshold is at most one.
   // Avoid forming a subnormal quotient for ordinary small payrolls.
   const active =
@@ -256,7 +263,9 @@ function localOutput(
     const spoiled = p.spoiled?.[i] ?? 0
     let local = Math.max(0, p.used[i] - spoiled - unpaid)
     let room = p.stock[i]
-    const plots = workshop(b, i)
+    const plots = !branch && workplace?.items[0] === i && workplace.plot
+      ? workplace.plot
+      : workshop(b, i)
     let spoilage = Math.min(prior, spoiled)
     if (plots && plots.lots.length > 1) {
       const fixed = ledger.direct?.[i] ?? 0

@@ -1,7 +1,7 @@
 import { engine, type Region } from '../wasm/engine'
 import { modeCapacity, powerRatio, adjustPower } from './operatorMode'
 import { clearRow, numericRow } from './numericRows'
-import { operatingSites } from './workplaces'
+import { operatingSites, type Workplace } from './workplaces'
 import type { District } from './regionalProduction'
 import { minimumStock } from './regionalProduction'
 import {
@@ -453,7 +453,7 @@ function operatingRestriction(
   name: string,
   rates?: Float64Array,
   line?: ProductionLine,
-  plot = b.plots?.[name],
+  plot = line?.workplace ? line.workplace.plot : b.plots?.[name],
 ): string | undefined {
   const shop = line ? line.shop : b.businesses?.[name]
   if (shop?.state === '休止') return name + 'が休止中'
@@ -616,6 +616,7 @@ const generations = Array.from({ length: maxEfficiency + 1 }, (_, level) =>
 // recipe in the same row so allocation and costing use the same inputs.
 // A missing shop/gear is also a lookup result, not a reason to look it up again.
 export type ProductionLine = {
+  workplace?: Workplace
   shop: Business | undefined
   gear: Equipment | undefined
   recipe: [number, number][]
@@ -655,14 +656,16 @@ function powerRecipe(recipe: Recipe, ratio: number) {
   adjusted.set(recipe, { ratio, result })
   return result
 }
-export function processRecipe(b: Base, i: number) {
+export function processRecipe(b: Base, i: number, workplace?: Workplace) {
   if (i < 15) return digRecipe(b, i)
   const name = factoryFor(i)!
-  const level = methodAutomation(b, name, 1)
+  const level = workplace
+    ? (workplace.gear?.levels.automation ?? 1)
+    : methodAutomation(b, name, 1)
   const recipe = i === 24 && b.plant?.glassBoards ? glassRecipes[level] : i === material
     ? buildRecipes[b.buildMethod ?? 0][level].recipe
     : generations[level][i].recipe
-  return powerRecipe(recipe, powerRatio(b.plots?.[name]))
+  return powerRecipe(recipe, powerRatio(workplace ? workplace.plot : b.plots?.[name]))
 }
 // Finance only what the port could actually process with today's stores.
 // This is a quote, not a reservation. The production auction still rations inputs.
@@ -803,13 +806,14 @@ export function regionalCapacity(d: District, f: Faction) {
     for (let k = 0; k < names.length; k++) {
       const name = names[k], i = items[k]
       if (i < 0) continue
-      const site = producers[i]
+      const site = i >= firstPlant ? producers[i] : undefined
       const plot = site ? site.plot : b.plots?.[name]
       const gear = site ? site.gear : b.equipment?.[name]
       const levels = gear?.levels ?? tech
       const line = active[i]
       line.shop = site ? site.shop : b.businesses?.[name]
       line.gear = gear
+      line.workplace = site
       if (
         siteRestriction(b, f, i, levels, region) ||
         operatingRestriction(b, i, name, rates, line, plot)
@@ -971,11 +975,17 @@ function forecast(
     // No need to diagnose the site for a line that was never installed.
     const name = factoryFor(i)!
     const line = active[i]
-    if (!installedLines[i]) line.shop = producers[i]?.shop
+    if (!installedLines[i]) {
+      line.workplace = producers[i]
+      line.shop = line.workplace?.shop
+    }
     if (i >= firstFactory && line.shop?.state === '閉鎖') closed.push(i)
     const prepare =
       installedLines[i] || line.shop?.state === '閉鎖' || p.prospects?.[i]
-    if (!installedLines[i]) line.gear = prepare ? b.equipment?.[name] : undefined
+    if (!installedLines[i])
+      line.gear = prepare
+        ? line.workplace ? line.workplace.gear : b.equipment?.[name]
+        : undefined
     rates[i] = 0
     if (district) {
       enabled[i] = district.capacity[i] > 0 ? 1 : 0
@@ -1005,7 +1015,9 @@ function forecast(
           : i === material
             ? buildRecipes[b.buildMethod ?? 0][level].recipe
             : generations[level][i].recipe
-      const ratio = district ? district.powerRatio[i] || 1 : powerRatio(b.plots?.[name])
+      const ratio = district
+        ? district.powerRatio[i] || 1
+        : powerRatio(line.workplace ? line.workplace.plot : b.plots?.[name])
       line.recipe = powerRecipe(line.recipe, ratio)
     }
     if (i === 26) demand *= 0.85
@@ -1621,6 +1633,7 @@ function prepareProduction(
     saved.recipe = line.recipe
     saved.gear = line.gear
     saved.shop = line.shop
+    saved.workplace = line.workplace
     block.prices.base[i] = products[i].price * index
     if (market) market.netback[i] = p.netback?.[i] ?? 0
     c.exFreight[i] = p.price[i] - (p.freight?.[i] ?? 0)

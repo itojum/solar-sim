@@ -148,10 +148,11 @@ export function bookBusiness(
   profit: number,
   unit: number,
   sales?: ReturnType<typeof sellOutput>,
+  known?: Business,
 ) {
   const books = (b.businesses ??= {})
-  if (!books[name]) invalidateWorkplaces(books)
-  const x: Business = (books[name] ??= layOutBusiness({
+  if (!known && !books[name]) invalidateWorkplaces(books)
+  const x: Business = known ?? (books[name] ??= layOutBusiness({
     state: '稼働',
     rate: 1,
     profit: 0,

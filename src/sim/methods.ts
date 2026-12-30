@@ -1,3 +1,5 @@
+import { methodGroups } from './workplaceCatalog'
+import { workplaces } from './workplaces'
 import { isContractor } from './contractWork'
 import { eraOf, maxLevel } from '../data/technology'
 import { plantLines } from './pitLines'
@@ -40,59 +42,7 @@ export type Equipment = {
   commissioned?: number
 }
 
-const fields: Record<string, Tech[]> = {
-  浄水施設: ['life', 'mining'],
-  冷却水再生装置: ['life', 'mining'],
-  採掘場: ['mining'],
-  無人採掘場: ['mining'],
-  太陽光パネル群: ['energy'],
-  地熱発電所: ['energy'],
-  農場: ['life', 'terraform'],
-  燃料工場: ['propulsion', 'life'],
-  燃料精製機: ['propulsion', 'life'],
-  造船所: ['propulsion', 'shipbuilding', 'navigation', 'energy'],
-  炭素鉱山: ['mining'],
-  ケイ石鉱山: ['mining'],
-  銅鉱山: ['mining'],
-  チタン鉱山: ['mining'],
-  希土類鉱山: ['mining'],
-  リン鉱山: ['mining'],
-  ウラン鉱山: ['mining'],
-  炭化水素採取場: ['mining'],
-  製鋼所: ['mining'],
-  アルミ合金工場: ['mining'],
-  酸素プラント: ['life', 'mining'],
-  窒素プラント: ['life', 'mining'],
-  ガラス工場: ['terraform'],
-  建材工場: ['terraform'],
-  樹脂工場: ['life'],
-  化学薬品工場: ['life'],
-  肥料工場: ['life'],
-  半導体工場: ['navigation'],
-  電子部品工場: ['navigation'],
-  蓄電池工場: ['energy'],
-  太陽電池工場: ['energy'],
-  生命維持装置工場: ['life'],
-  医薬品工場: ['medicine'],
-  食品工場: ['life'],
-  推進器工場: ['propulsion', 'shipbuilding'],
-  船体部材工場: ['shipbuilding'],
-  航法装置工場: ['navigation'],
-  兵器工場: ['weapons'],
-  弾薬工場: ['weapons'],
-  核燃料工場: ['energy'],
-  医療: ['medicine'],
-  介護: ['medicine'],
-  保育: ['medicine'],
-  情報通信: ['navigation'],
-  '旅客・観光': ['navigation'],
-  '教育・職業訓練': ['navigation'],
-}
-const standalone: Tech[] = ['automation']
-for (const name in fields) fields[name].push('automation')
-export function methodGroups(name: string) {
-  return fields[name] ?? standalone
-}
+export { methodGroups }
 
 export function methodAutomation(b: Base, name: string, fallback: number) {
   return b.equipment?.[name]?.levels.automation ?? fallback
@@ -186,23 +136,6 @@ export function installOpeningTools(
     if (processing(name)) (gear[name] ??= fresh(b, f)).tools = machines
   ;(gear.農場 ??= fresh(b, f)).tools = farm
   for (const name of offices) (gear[name] ??= fresh(b, f)).tools = systems
-}
-
-// Product identity and the ordered set of retrofit branches are fixed by
-// the catalogue. Never store equipment, quotes or national levels here.
-type Method = { groups: Tech[]; item?: number; excluded: boolean }
-const catalogue = new Map<string, Method>()
-function method(name: string) {
-  let entry = catalogue.get(name)
-  if (!entry) {
-    entry = {
-      groups: methodGroups(name),
-      item: factoryItems(name)[0],
-      excluded: name === '研究所' || name === '大学' || isContractor(name),
-    }
-    if (catalogue.size < 256) catalogue.set(name, entry)
-  }
-  return entry
 }
 
 function remember(
@@ -387,10 +320,10 @@ export function reviewMethods(w: World, b: Base, f: Faction) {
   const metal = b.plant.unitCost?.[1] ?? 2.1
   const energy = b.plant.unitCost?.[2] ?? 0.55
   const known = b.local?.levels ?? f.knowledge.levels
-  for (const name in b.businesses) {
-    const spec = method(name)
+  const sites = workplaces(b.businesses)
+  for (let j = 0; j < sites.length; j++) {
+    const { name, method: spec, shop: s } = sites[j]
     if (spec.excluded) continue
-    const s = b.businesses[name]
     if (s.state === '閉鎖') {
       const learned = gear[name]?.procedures
       if (b.academy && learned && learned > 1) {

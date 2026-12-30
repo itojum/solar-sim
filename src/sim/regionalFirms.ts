@@ -3,6 +3,7 @@ import { poolFirms, postFirms, districtBills } from './regionalFirmWasm'
 import {
   invalidateWorkplaces,
   indexRegionalWorkplaces,
+  workplaceRow,
   workplaces as listWorkplaces,
 } from './workplaces'
 import { splitPayroll, alignCash } from './goodsPayroll'
@@ -195,9 +196,10 @@ function registerBranches(sites: Base[]): Register {
     shares[sources.length] = weight
     const rows = listWorkplaces(site.businesses)
     sources.push({ site, rows })
-    for (const { name, shop } of rows) {
+    for (const row of rows) {
+      const { name, shop } = row
       const closed = shop.state === '閉鎖'
-      const part = { site, name, shop, weight, closed }
+      const part = { site, name, shop, weight, closed, workplace: row }
       workplaces.push(part)
       if (closed) estates[name] ??= shop
       else (byName[name] ??= []).push(part)
@@ -223,10 +225,7 @@ function regionalRows(
   for (const name of order) {
     const branches = byName[name]
     const row: RegionalRow = {
-      name,
-      shop: books[name],
-      gear: undefined,
-      plot: undefined,
+      ...workplaceRow(name, books[name]),
       branches,
       local: localOnly(name),
     }

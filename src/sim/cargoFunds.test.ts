@@ -7,7 +7,8 @@ import {
   withCargoAudit,
   withLoanIndex,
 } from './credit'
-import { factoryFor } from './factories'
+import { factoryFor, factorySites } from './factories'
+import { invalidateWorkplaces, withWorkplaces, workplaces } from './workplaces'
 import { cooperative, splitLot } from './plots'
 import type { World } from './types'
 
@@ -200,4 +201,31 @@ it('quotes replacements before a later site drains the bank, including sites wit
     expect(limits.get(b)).toBe(0)
     expect(limits.has(c)).toBe(false)
   }, w)
+})
+
+it('uses the current supplier for cargo finance after a replacement in the same closing', () => {
+  const w = fixture()
+  const books = w.bases.a.businesses!
+  const old = books[name]
+  withWorkplaces(() => {
+    expect(factorySites(workplaces(books))[15]!.shop).toBe(old)
+    books[name] = { ...old }
+    invalidateWorkplaces(books)
+    run(w)
+  })
+  expect(old.reserves).toBe(150)
+  expect(books[name].reserves).toBe(120)
+  expect(w.factions.f.bank!.book.map((loan) => loan.balance)).toEqual([70, 80])
+})
+
+it('keeps raw resource facilities out of factory cargo advances', () => {
+  const w = fixture()
+  const books = w.bases.b.businesses!
+  const mine = books.採掘場 = { ...books[name] }
+  w.ships.b.contract!.item = 1
+  expect(factorySites(workplaces(books))[1]?.shop).toBe(mine)
+  run(w)
+  expect(mine.reserves).toBe(0)
+  expect(mine.advanced).toBeUndefined()
+  expect(w.factions.f.bank!.book.some(l => l.base === 'b')).toBe(false)
 })

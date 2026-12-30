@@ -2,7 +2,8 @@ import { engine } from '../wasm/engine'
 import { goodsJobs, settleBooks } from './goodsPayWasm'
 import { regionalBranches } from './firmBranches'
 import { farmTrial } from './farmTrial'
-import { invalidateWorkplaces } from './workplaces'
+import { invalidateWorkplaces, operatingSites } from './workplaces'
+import { factorySites } from './factories'
 import { chargeHomes, materialBills, settleInvoices } from './invoices'
 import { recordSales, sellOutput } from './sales'
 import { basicItems } from './basicCatalog'
@@ -70,6 +71,7 @@ export function reviewBasics(
     Math.max(1e-6, maintenanceUnits(b))
   // Post individual sales before reusing the totals for the next facility.
   let sales: ReturnType<typeof sellOutput> | undefined
+  const producers = factorySites(operatingSites(b))
   for (let j = 0; j < b.facilities.length; j++) {
     const site = b.facilities[j]
     if (j === 5 || !site) continue // Dry docks have their own order ledger.
@@ -81,18 +83,19 @@ export function reviewBasics(
       }
       continue
     }
-    const inputs = basicItems(name)
+    const workplace = producers[j]?.name === name ? producers[j] : undefined
+    const inputs = workplace?.items ?? basicItems(name)
     const infrastructure = inputs.length === 0
     const allocated = perUnit * equipmentUpkeep(b, j)
-    sales = sellOutput(b, name, inputs, undefined, sales)
+    sales = sellOutput(b, name, inputs, undefined, sales, workplace)
     const revenue = sales.revenue
     const cost =
       sales.cost +
       allocated * (infrastructure ? 1 : 0.3) +
       (j === 3 ? (p.nutrientBill ?? 0) : 0)
     const unit = Math.max(0.000001, allocated + cost * 0.025)
-    if (!books[name]) invalidateWorkplaces(books)
-    const x: Business = (books[name] ??= layOutBusiness({
+    if (!workplace && !books[name]) invalidateWorkplaces(books)
+    const x: Business = workplace?.shop ?? (books[name] ??= layOutBusiness({
       state: '稼働',
       rate: 1,
       profit: 0,
@@ -174,13 +177,15 @@ export function settleBasics(b: Base, f: Faction, updateSite = true) {
     return
   }
   let changed = false
+  const producers = factorySites(operatingSites(b))
   for (let j = 0; j < b.facilities.length; j++) {
     const site = b.facilities[j]
     if (!site?.level || j === 5) continue
-    const x = b.businesses?.[site.type]
+    const workplace = producers[j]?.name === site.type ? producers[j] : undefined
+    const x = workplace?.shop ?? b.businesses?.[site.type]
     if (!x || x.state === '閉鎖') continue
     const before = x.rate
-    const infrastructure = !basicItems(site.type).length
+    const infrastructure = !(workplace?.items ?? basicItems(site.type)).length
     settleGoods(b, site.type, x)
     const p = b.plant
     const trial = j === 3 && !x.rate ? farmTrial(b) : undefined

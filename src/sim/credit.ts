@@ -10,7 +10,7 @@ import {
 import { engine as wasm } from '../wasm/engine'
 import { farmTrial } from './farmTrial'
 import { shipIds } from './shipIds'
-import { currentShops, workplaces } from './workplaces'
+import { currentShops, workplaces, type Workplace } from './workplaces'
 import { serviceOperator, operatingGap } from './operatorCredit'
 import { postCash } from './branchCash'
 import { fundWorkplaces, type OperatingShop } from './servicePayWasm'
@@ -34,7 +34,7 @@ import type { Household } from './households'
 import type { Service } from './services'
 import { material } from './materialId'
 import { takeMaterial } from './building'
-import { factoryFor, factoryItems } from './factories'
+import { factoryItems, factorySites, firstPlant } from './factories'
 import { dischargeWages, payWages } from './business'
 import { marketAccess } from './tradeAccess'
 import { reviewBusiness } from './turnaround'
@@ -993,22 +993,22 @@ export function fundOperators(w: World) {
     if (company.closed) continue
     for (const r of company.branches) {
       const b = w.bases[r.base],
-        name = r.name
+        name = r.name,
+        p = b?.plots?.[name]
       if (
-        !b ||
-        !splitGoods(b, name) ||
-        b.plots![name].lots.length < 2 ||
+        !p ||
+        p.item < 0 ||
+        p.lots.length < 2 ||
         b.blockade ||
         b.unmanned ||
         b.status === 'abandoned'
       )
         continue
-      const p = b.plots![name],
-        x = b.businesses?.[name],
+      if (visited.has(p)) continue
+      const x = b.businesses?.[name],
         f = w.factions[b.ownerId],
         bank = f?.bank
       if (
-        visited.has(p) ||
         !bank ||
         f.mergedInto ||
         bank.crisis ||
@@ -1115,7 +1115,9 @@ export function inventoryDebt(bank: Bank, b: Base, name: string) {
 // shift. Use the same credit check before the closing as for overdue wages.
 export function coverInventoryPayroll(b: Base, f: Faction) {
   if (!f.bank || b.unmanned || b.blockade) return
-  for (const { name, shop: x } of workplaces(b.businesses)) {
+  const shops = workplaces(b.businesses)
+  for (let j = 0; j < shops.length; j++) {
+    const { name, shop: x } = shops[j]
     if (name === '商社') continue // Uses the port cash account and purchase loan.
     if (
       !x.payroll ||
@@ -1140,7 +1142,9 @@ export function coverInventoryPayroll(b: Base, f: Faction) {
 export function workout(w: World, b: Base) {
   if (b.status === 'abandoned') return
   const f = w.factions[b.ownerId]
-  for (const { name, shop: x } of workplaces(b.businesses)) {
+  const shops = workplaces(b.businesses)
+  for (let j = 0; j < shops.length; j++) {
+    const { name, shop: x } = shops[j]
     if (x.state === '閉鎖') {
       if (x.arrears) dischargeWages(b, x)
       if (
@@ -1187,7 +1191,9 @@ function proposal(w: World, b: Base, funded: Set<string>) {
     shortfall = 0,
     best = 0,
     amount = 0
-  for (const { name, shop: x } of workplaces(b.businesses)) {
+  const shops = workplaces(b.businesses)
+  for (let j = 0; j < shops.length; j++) {
+    const { name, shop: x } = shops[j]
     if (name === '商社') continue // Uses the port cash account and purchase loan.
     if (
       !x ||
@@ -1240,7 +1246,9 @@ function proposal(w: World, b: Base, funded: Set<string>) {
       }
       continue
     }
-    for (const i of factoryItems(name)) {
+    const items = shops[j].items
+    for (let k = 0; k < items.length; k++) {
+      const i = items[k]
       if (!p.made[i] || p.target[i] <= 0) continue
       const shortage = clamp(1 - p.stock[i] / p.target[i], 1)
       const margin = p.price[i] - (p.productionCost?.[i] ?? p.price[i])
@@ -1890,13 +1898,16 @@ function collateral(
   name: string,
   rate: number,
   port = payments?.get(b),
+  site?: Workplace,
 ) {
   const p = b.plant,
     held = b.enterpriseStock?.quantity
   let cover = 0
   let exporting = false
   let confirmed = false
-  for (const i of factoryItems(name)) {
+  const items = site?.items ?? factoryItems(name)
+  for (let k = 0; k < items.length; k++) {
+    const i = items[k]
     if (!p) continue
     const receipt = port?.get(i)
     const atSea =
@@ -1926,7 +1937,7 @@ function collateral(
       )
   }
   if (!exporting && cover === 0) return noCollateral
-  const x = b.businesses?.[name]
+  const x = site?.shop ?? b.businesses?.[name]
   const line = exporting && x && !splitGoods(b, name) ? turnoverLimit(x) : 0
   const limit = cover + line
   if (confirmed || !line || !x) return { limit, available: limit }
@@ -1945,12 +1956,15 @@ export function fundUntilPayment(b: Base, f: Faction) {
   const port = payments?.get(b),
     p = b.plant
   if (!port || !p || !f.bank || b.blockade || b.unmanned) return
+  // Keep the port's invoice order: earlier draws consume the same bank.
+  // Only resolve the supplier through the roster shared with production.
+  const suppliers = factorySites(workplaces(b.businesses))
   for (const [i, row] of port) {
-    const name = factoryFor(i)
-    if (!name) continue
-    const x = b.businesses?.[name]
+    if (i < firstPlant) continue
+    const site = suppliers[i]
+    if (!site) continue
+    const { name, shop: x } = site
     if (
-      !x ||
       !x.rate ||
       (x.state !== '稼働' && x.state !== '減産') ||
       b.enterpriseStock?.paid?.[i]
@@ -1959,10 +1973,14 @@ export function fundUntilPayment(b: Base, f: Faction) {
     if (row.waiting ? !turnoverLimit(x) : !row.ordered && !cargoShare(b, i))
       continue
     let cost = 0
-    for (const [input, qty] of processRecipe(b, i)) cost += qty * p.price[input]
+    const recipe = processRecipe(b, i)
+    for (let j = 0; j < recipe.length; j++) {
+      const part = recipe[j]
+      cost += part[1] * p.price[part[0]]
+    }
     const planned = Math.max(p.made[i], row.ordered)
     const periods = Math.max(1, Math.ceil(row.days / 30))
-    advanceCargo(b, f, name, x, cost * planned, periods)
+    advanceCargo(b, f, name, x, cost * planned, periods, site)
   }
 }
 
@@ -2010,6 +2028,7 @@ export function advanceCargo(
   x: Business,
   materials: number,
   periods = 1,
+  site?: Workplace,
 ) {
   const bank = f.bank
   if (!bank) return
@@ -2019,7 +2038,8 @@ export function advanceCargo(
   const bill = periods * ((x.payroll ?? 0) + materials) + (x.arrears ?? 0)
   const old = cargoLoan(bank, b, name)
   if (!old && x.advanced === undefined && bill <= Math.max(0, x.reserves)) return
-  const { limit, available } = collateral(b, name, bank.rate)
+  const port = payments?.get(b)
+  const { limit, available } = collateral(b, name, bank.rate, port, site)
   if (!(limit > 0) && !x.advanced) return
   let balance = old?.balance ?? 0
   if (old && balance > limit) {
@@ -2044,9 +2064,8 @@ export function advanceCargo(
   if (need > 0 && !b.blockade && !old?.missed && x.state !== '閉鎖') {
     let emergency = Infinity
     if (bank.crisis) {
-      const port = payments?.get(b)
       let confirmed = 0
-      for (const i of factoryItems(name)) {
+      for (const i of site?.items ?? factoryItems(name)) {
         const row = port?.get(i)
         if (!row) continue
         confirmed += cargoCover * row.afloat * cargoShare(b, i)
@@ -2068,7 +2087,7 @@ export function advanceCargo(
     if (need > Math.max(0, amount) + 1e-9) audit?.shortage(b, name)
     if (amount > 0) {
       const loan = draw(f, old, newLoan(name, b.id, amount, bank.rate, { cargo: true }))
-      audit?.draw(loan, b, name, amount, payments?.get(b))
+      audit?.draw(loan, b, name, amount, port)
       x.reserves += amount
       balance += amount
     }
@@ -2266,7 +2285,9 @@ function financeSites(w: World, active: Faction[], savers: Record<string, Savers
     }
     let profit = 0,
       revenue = 0
-    for (const { shop: x } of workplaces(b.businesses)) {
+    const shops = workplaces(b.businesses)
+    for (let j = 0; j < shops.length; j++) {
+      const x = shops[j].shop
       if (x.state === '閉鎖') continue
       profit += x.earningsTrend ?? x.profit
       revenue += x.turnoverTrend ?? x.revenue ?? 0

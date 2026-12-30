@@ -615,14 +615,16 @@ export function resupply(w: World, b: Base) {
   const sources = requested.length === 1 && requested[0].r === 'energy'
     ? index.byBody.get(b.bodyId) ?? []
     : index.all
-  for (const o of sources) {
+  for (let k = 0; k < sources.length; k++) {
+    const o = sources[k]
     if (o === b || ((inbound || advance) && (o.parked?.length ?? 0) < 2)) continue
     // Cheap exclusions from canExport before examining individual resources.
     if (o.blockade || o.kind === 'station' || o.damage >= 0.3 || o.unrest >= 65 ||
         (o.kind === 'colony' && o.status !== 'stable')) continue
     let score = 0,
       urgent = false
-    for (const { r, i, room, deficit } of requested) {
+    for (let j = 0; j < requested.length; j++) {
+      const { r, i, room, deficit } = requested[j]
       cargo[r] = 0
       if (r === 'energy' && o.bodyId !== b.bodyId) continue
       const surplus = exportableStock(o, r)

@@ -196,8 +196,12 @@ export function serviceHiringDelay(p: Workshop | undefined, x: Business) {
   return blocked / 10
 }
 
-export function serviceStaff(b: Base, name: Service, x: Business) {
-  const p = b.plots?.[name]
+export function serviceStaff(
+  b: Base,
+  name: Service,
+  x: Business,
+  p = b.plots?.[name],
+) {
   const workers = x.workers ?? 0
   const trained = Math.min(workers, x.trainedLimit ?? Infinity)
   if (!p || p.item !== -1 || p.lots.length < 2)
@@ -220,8 +224,8 @@ export function payServiceEmployers(
   x: Business,
   visits: number,
   supplies: number,
+  p = b.plots?.[name],
 ) {
-  const p = b.plots?.[name]
   if (!p || p.item !== -1 || p.lots.length < 2) {
     settleCash(b, x)
     return

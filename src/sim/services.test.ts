@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest'
 import { createWorld } from './index'
 import { recruit } from './labor'
+import { withWorkplaces } from './workplaces'
 import {
   networkServices,
   prepareServices,
@@ -211,4 +212,22 @@ it('matches domestic capacity and provider cash across all eight services in Was
     for (const name of services)
       expect(b.businesses![name]).toEqual(ref.businesses![name])
   }
+})
+
+it('spends in service order after a provider changes hands and another closes', () => {
+  const b = staffed()
+  const books = b.businesses!
+  withWorkplaces(() => reviewServices(b))
+  const old = books.医療
+  delete books.医療
+  books.医療 = { ...old, workers: 5, wage: 0.25 }
+  books.保育.state = '閉鎖'
+  b.equipment!.医療 = { ...b.equipment!.情報通信, tools: 0 }
+  const fresh = structuredClone(b)
+  withWorkplaces(() => reviewServices(b))
+  reviewServices(fresh)
+  expect(b.serviceMarket!.保育.capacity).toBe(0)
+  expect(b.serviceMarket).toEqual(fresh.serviceMarket)
+  expect(books).toEqual(fresh.businesses)
+  expect(b.serviceSales).toBe(fresh.serviceSales)
 })

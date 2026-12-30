@@ -1,57 +1,15 @@
+import { names, lines, firstPlant, firstFactory, kiln, factoryItems } from './workplaceCatalog'
 import { efficiencyGrade, matchingEfficiency } from '../data/efficiency'
 import { localTech } from './localTech'
 import { services } from './services'
-import { basicItems, basicName } from './basicCatalog'
+import { basicName } from './basicCatalog'
 import { installed } from './industry'
 import { normal, products, siteRestriction } from './products'
 import type { Base, Faction } from './types'
 import type { Workplace } from './workplaces'
 
-// Product indices are persistent save-file IDs. Every product from 5 up has
-// one kind of plant, and every plant makes one product.
-export const firstPlant = 5
-export const firstFactory = 15
-const names = [
-  '酸素プラント',
-  '窒素プラント',
-  '炭素鉱山',
-  'ケイ石鉱山',
-  '銅鉱山',
-  'チタン鉱山',
-  '希土類鉱山',
-  'リン鉱山',
-  'ウラン鉱山',
-  '炭化水素採取場',
-  '製鋼所',
-  'アルミ合金工場',
-  'ガラス工場',
-  '樹脂工場',
-  '化学薬品工場',
-  '肥料工場',
-  '半導体工場',
-  '蓄電池工場',
-  '太陽電池工場',
-  '電子部品工場',
-  '精密機械工場',
-  'ロボット工場',
-  '生命維持装置工場',
-  '医薬品工場',
-  '紡績工場',
-  '縫製工場',
-  '食品工場',
-  '家庭用品工場',
-  '建材工場',
-  '推進器工場',
-  '船体部材工場',
-  '航法装置工場',
-  '兵器工場',
-  '弾薬工場',
-  '核燃料工場',
-]
-export const kiln = '建材工場'
+export { firstPlant, firstFactory, kiln, factoryItems }
 const oxygen = names[0]
-const lines: Record<string, readonly number[]> = {}
-for (let k = 0; k < names.length; k++) lines[names[k]] = [k + firstPlant]
 
 export function factoryFor(i: number): string | undefined {
   return names[i - firstPlant]
@@ -62,9 +20,6 @@ export function mineProduct(i: number) {
 /** The one kind of facility that makes product i at this site. */
 export function facilityName(b: Base, i: number): string | undefined {
   return i < firstPlant ? basicName(b, i) : names[i - firstPlant]
-}
-export function factoryItems(name: string): readonly number[] {
-  return lines[name] ?? basicItems(name)
 }
 
 // Plant cost follows the six-tenths rule of process engineering: a line with
@@ -86,8 +41,8 @@ export function plantSize(name: string) {
   return sizes[name] ?? 1
 }
 // The validated roster already tracks replacements and refreshes its
-// gear and plot references each closing. All factory products have one
-// unique producer name. Index the rows themselves so those links stay live.
+// gear and plot references each closing. Each factory has a unique item;
+// basic slots can have civilian or robotic providers, so check their names.
 type Producers = (Workplace | undefined)[]
 const producers = new WeakMap<readonly Workplace[], Producers>()
 export function factorySites(rows: readonly Workplace[]) {
@@ -95,7 +50,7 @@ export function factorySites(rows: readonly Workplace[]) {
   if (sites) return sites
   sites = Array<Workplace | undefined>(40).fill(undefined)
   for (const row of rows) {
-    const i = lines[row.name]?.[0]
+    const i = row.items[0]
     if (i !== undefined) sites[i] = row
   }
   producers.set(rows, sites)

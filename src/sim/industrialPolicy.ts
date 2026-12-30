@@ -6,10 +6,10 @@ import {
   investDistrict,
   projectOrder,
 } from './industrialPolicyWasm'
-import { invalidateWorkplaces, workplaces } from './workplaces'
+import { invalidateWorkplaces, operatingSites, workplaces } from './workplaces'
 import { openOfficeBook } from './businessOffice'
 import { repayMerchants } from './prepayments'
-import { firmBranches, type Branch } from './firmBranches'
+import { regionalBranches, type Branch } from './firmBranches'
 import { fullOverhead } from './processing'
 import { plantLines } from './pitLines'
 import { advanceCargo, repayCargo } from './credit'
@@ -42,6 +42,7 @@ import {
   factoryItems,
   factorySlots,
   factoryLayout,
+  factorySites,
   factoryFor,
   firstFactory,
   firstPlant,
@@ -287,10 +288,10 @@ export function factoryDelay(
 export function clearRuins(b: Base, day: number) {
   const books = b.businesses
   if (!books) return
-  for (const { name, shop } of workplaces(books))
+  for (const { name, shop, items } of workplaces(books))
     if (
       isRuin(shop, day) &&
-      factoryItems(name)[0] >= firstPlant &&
+      items[0] >= firstPlant &&
       !b.factoryProjects?.some((project) => project.name === name)
     ) {
       // The port paid the customer at refund time. Only write down the
@@ -478,20 +479,29 @@ export function reviewFactories(
     rows.length = names.length
     pending!.push(() => finishReviews(w, b, f, names, rows))
   }
+  // Factory order decides which shop can be bought out first. Resolve its
+  // live account once and carry it through payroll, sales and settlement.
   const scaleAtSite = installed(b)
+  const register = regionalBranches(b)
+  const layout = factoryLayout(b)
+  const producers = factorySites(operatingSites(b))
   for (let k = names.length - 1; k >= 0; k--) {
     const name = names[k]
-    const branches = firmBranches(b, name)
+    const item = layout.items[k]
+    const workplace = item >= firstPlant ? producers[item] : undefined
+    const branches = register?.[name]
     const report = reports?.[k]
     let scale = scaleAtSite
     if (branches && !report) {
       scale = 0
       for (const branch of branches) scale += installed(branch.site)
     }
-    const shop = b.businesses?.[name]
+    const shop = workplace?.shop ?? b.businesses?.[name]
     const rate = shop?.rate ?? 1
-    const items = factoryItems(name)
-    const sales = sellOutput(b, name, items, branches, rows?.[k]?.sales)
+    const items = workplace?.items ?? factoryItems(name)
+    const sales = sellOutput(
+      b, name, items, branches ?? null, rows?.[k]?.sales, workplace,
+    )
     const lines = report ? 0 : plantLines(b, shop)
     let fixed = 0,
       materials = 0,
@@ -519,7 +529,7 @@ export function reviewFactories(
         const stock = p.stock[i],
           target = p.target[i]
         let inputs = 0
-        const recipe = processRecipe(b, i)
+        const recipe = processRecipe(b, i, workplace)
         for (let r = 0; r < recipe.length; r++) {
           const part = recipe[r]
           inputs += part[1] * p.price[part[0]]
@@ -562,7 +572,7 @@ export function reviewFactories(
       }
       shop.advanced = advanced || undefined
     } else if (shop && !sales.receipts)
-      advanceCargo(b, f, name, shop, rate ? batch : 0)
+      advanceCargo(b, f, name, shop, rate ? batch : 0, 1, workplace)
     if (shop && shop.state !== '閉鎖' && (rate ? wanted : opportunity))
       fundOrders(w, b, f, name, shop, materials)
     const overhead = report?.overhead ?? fixed * (0.3 + 0.7 * rate)
@@ -587,7 +597,7 @@ export function reviewFactories(
         : 0)
     if (rows) {
       const unit = Math.max(0.000001, fixed)
-      const business = bookBusiness(b, name, profit, unit, sales)
+      const business = bookBusiness(b, name, profit, unit, sales, shop)
       business.cost = sales.revenue - profit
       const active = business.state !== '閉鎖'
       const previous = rows[k]

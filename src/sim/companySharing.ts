@@ -67,18 +67,23 @@ export function supplementWages(w: World, b: Base) {
   const labor = b.labor
   if (!labor || !w.companies) return
   let total = 0
-  for (const { plot: p, shop: x } of operatingSites(b)) {
+  const shops = operatingSites(b)
+  for (let i = 0; i < shops.length; i++) {
+    const p = shops[i].plot
     if (!p || p.item < -1 || p.lots.length < 2) continue
+    const x = shops[i].shop
     if (!x.workers || !x.payroll || x.state === '閉鎖') {
       for (const l of p.lots) l.premium = undefined
       continue
     }
     syncEmployers(p, x, w, b)
     let added = 0
-    for (const l of p.lots) {
-      const f = w.companies[l.owner], e = l.employer!
-      if (!f || f.closed || f.overdue || f.defaulted || l.stopped ||
-          !(l.result > 0) || !e.workers || !e.payroll || e.arrears) continue
+    for (let j = 0; j < p.lots.length; j++) {
+      const l = p.lots[j], e = l.employer!
+      if (!l.owner || l.stopped || !(l.result > 0) || !e.workers || !e.payroll || e.arrears)
+        continue
+      const f = w.companies[l.owner]
+      if (!f || f.closed || f.overdue || f.defaulted) continue
       const free = availableCash(x, l, p) - 2 * e.payroll
       if (!(free > 0)) continue
       const share = valuesOf(w.seed, f).sharing / 100

@@ -123,13 +123,14 @@ export function replacementDesk() {
     const purchasing = p?.price[25]
     for (let j = 0; j < names.length; j++) {
       const name = names[j]
-      const i = plants.items[j], site = producers[i]
+      const i = plants.items[j], site = i >= 5 ? producers[i] : undefined
       const x = site ? site.shop : b.businesses?.[name]
       const gear = site ? site.gear : b.equipment?.[name]
       if (snapshot && i >= 5) {
         const line = snapshot.active[i]
         line.shop = x
         line.gear = gear
+        line.workplace = site
         if (i >= firstFactory && x?.state === '休止') snapshot.suspended.push(i)
       }
       if (!purchasing) continue

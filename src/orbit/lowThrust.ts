@@ -24,7 +24,6 @@ export type Cruise = {
   peakPower: number
 }
 const mu = sqrtMu ** 2
-const gravity = (r: Vec3) => -mu / (r[0] ** 2 + r[1] ** 2 + r[2] ** 2) ** 1.5
 function plus(a: Vec3, b: Vec3, t: number): Vec3 {
   return [a[0] + t * b[0], a[1] + t * b[1], a[2] + t * b[2]]
 }
@@ -45,11 +44,13 @@ function polar(p: Vec3, v: Vec3) {
 function spline(a: number, b: number, u: number, v: number, d: number) {
   const k = ((3 * (b - a)) / d - 2 * u - v) / d,
     j = (u + v - (2 * (b - a)) / d) / (d * d)
-  return (t: number) => [
-    a + t * (u + t * (k + t * j)),
-    u + t * (2 * k + 3 * j * t),
-    2 * k + 6 * j * t,
-  ]
+  const value = { position: NaN, velocity: NaN, acceleration: NaN }
+  return (t: number) => {
+    value.position = a + t * (u + t * (k + t * j))
+    value.velocity = u + t * (2 * k + 3 * j * t)
+    value.acceleration = 2 * k + 6 * j * t
+    return value
+  }
 }
 function guidance(x: Vec3, v: Vec3, y: Vec3, w: Vec3, days: number) {
   const a = polar(x, v),
@@ -70,38 +71,37 @@ function guidance(x: Vec3, v: Vec3, y: Vec3, w: Vec3, days: number) {
   // The RK4 midpoint is visited twice. Only the command is independent
   // of the changing position and mass, and only on this guidance curve.
   let lastTime = NaN
-  let command: Vec3
+  const command: Vec3 = [NaN, NaN, NaN]
   return (t: number): Vec3 => {
     if (t === lastTime) return command
-    const [r, dr, ddr] = radius(t),
-      [theta, o, do2] = angle(t),
-      [z, , ddz] = height(t)
+    const { position: r, velocity: dr, acceleration: ddr } = radius(t)
+    const { position: theta, velocity: o, acceleration: do2 } = angle(t)
+    const { position: z, acceleration: ddz } = height(t)
     const c = Math.cos(theta),
       s = Math.sin(theta),
       g = -mu / (r * r + z * z) ** 1.5
     const radial = ddr - r * (o * o + g),
       tangent = 2 * dr * o + r * do2
     lastTime = t
-    command = [radial * c - tangent * s, radial * s + tangent * c, ddz - z * g]
+    command[0] = radial * c - tangent * s
+    command[1] = radial * s + tangent * c
+    command[2] = ddz - z * g
     return command
   }
 }
 
-// Preserve the pairwise sums of the four RK stages without allocating
-// three intermediate vectors for each position and velocity update.
-function rkStep(
-  x: Vec3,
-  a: Vec3,
-  b: Vec3,
-  c: Vec3,
-  d: Vec3,
-  scale: number,
-): Vec3 {
-  return [
-    x[0] + scale * (a[0] + d[0] + 2 * (b[0] + c[0])),
-    x[1] + scale * (a[1] + d[1] + 2 * (b[1] + c[1])),
-    x[2] + scale * (a[2] + d[2] + 2 * (b[2] + c[2])),
-  ]
+// Only accepted trajectory samples may escape this integration. Reuse
+// vectors for candidate stages and keep the original pairwise RK sums.
+function stage(out: Vec3, initial: Vec3, slope: Vec3, h: number) {
+  for (let j = 0; j < 3; j++) out[j] = initial[j] + h * slope[j]
+  return out
+}
+function rkStep(x: Vec3, a: Vec3, b: Vec3, c: Vec3, d: Vec3, scale: number) {
+  for (let j = 0; j < 3; j++)
+    x[j] += scale * (a[j] + d[j] + 2 * (b[j] + c[j]))
+}
+function vector(): Vec3 {
+  return [NaN, NaN, NaN]
 }
 
 // RK4. State in AU, days and kg. F = m a and dm/dt = -F / v_exhaust.
@@ -115,20 +115,22 @@ export function integrate(
   steer: (t: number) => Vec3 = () => [0, 0, 0],
   keep = true,
 ) {
-  let p = x,
-    u = v,
-    m = 1000,
+  const p: Vec3 = [...x], u: Vec3 = [...v]
+  const r = vector(), vb = vector(), vc = vector(), vd = vector()
+  const a = vector(), b = vector(), c = vector(), e = vector()
+  let m = 1000,
     closest = norm(x),
     peakPower = 0,
     valid = true
   const h = days / steps
   const samples: Knot[] = []
   const stride = Math.max(1, Math.ceil(steps / 64))
-  function evaluate(r: Vec3, t: number, mass: number) {
+  function evaluate(out: Vec3, point: Vec3, t: number, mass: number) {
     const cmd = steer(t),
       a = norm(cmd) * kmPerSec,
       force = (mass * a) / 86.4
-    const distance = norm(r)
+    const square = point[0] ** 2 + point[1] ** 2 + point[2] ** 2
+    const distance = Math.sqrt(square)
     closest = Math.min(closest, distance)
     if (!(
       distance > solarExclusionAU &&
@@ -137,25 +139,27 @@ export function integrate(
     ))
       valid = false
     peakPower = Math.max(peakPower, (force * d.exhaust) / (2 * d.efficiency))
-    return { a: plus(cmd, r, gravity(r)), loss: (mass * a) / d.exhaust }
+    stage(out, cmd, point, -mu / square ** 1.5)
+    return (mass * a) / d.exhaust
   }
   for (let i = 0; i < steps; i++) {
     const t = h * i
-    if (keep && i % stride === 0) samples.push({ t, p, v: u })
-    const a = evaluate(p, t, m),
-      vb = plus(u, a.a, h / 2)
-    const b = evaluate(plus(p, u, h / 2), t + h / 2, m - (a.loss * h) / 2),
-      vc = plus(u, b.a, h / 2)
-    const c = evaluate(plus(p, vb, h / 2), t + h / 2, m - (b.loss * h) / 2),
-      vd = plus(u, c.a, h)
-    const e = evaluate(plus(p, vc, h), t + h, m - c.loss * h)
+    if (keep && i % stride === 0) samples.push({ t, p: [...p], v: [...u] })
+    const half = h / 2
+    const lossA = evaluate(a, p, t, m)
+    stage(vb, u, a, half)
+    const lossB = evaluate(b, stage(r, p, u, half), t + half, m - (lossA * h) / 2)
+    stage(vc, u, b, half)
+    const lossC = evaluate(c, stage(r, p, vb, half), t + half, m - (lossB * h) / 2)
+    stage(vd, u, c, h)
+    const lossD = evaluate(e, stage(r, p, vc, h), t + h, m - lossC * h)
     if (!valid) return null
     // Also bound the gap between sampled points near the exclusion zone.
     if (closest <= solarExclusionAU + (h * Math.max(norm(u), norm(vd))) / 2)
       return null
-    p = rkStep(p, u, vb, vc, vd, h / 6)
-    u = rkStep(u, a.a, b.a, c.a, e.a, h / 6)
-    m -= (h * (a.loss + 2 * b.loss + 2 * c.loss + e.loss)) / 6
+    rkStep(p, u, vb, vc, vd, h / 6)
+    rkStep(u, a, b, c, e, h / 6)
+    m -= (h * (lossA + 2 * lossB + 2 * lossC + lossD)) / 6
   }
   samples.push({ t: days, p, v: u })
   return {

@@ -1,5 +1,6 @@
 import { roll } from './core'
 import type { Base } from './types'
+import type { Workplace } from './workplaces'
 import { toolsAt } from './workstations'
 
 // A common technical constraint (transferability of verified workflows)
@@ -42,10 +43,11 @@ export function learnProcedures(
   name: string,
   load: number,
   field?: Landscape[string],
+  site?: Workplace,
 ) {
-  const gear = b.equipment?.[name],
+  const gear = site ? site.gear : b.equipment?.[name],
     a = b.academy,
-    x = b.businesses?.[name]
+    x = site?.shop ?? b.businesses?.[name]
   if (
     !gear ||
     !a?.active ||
@@ -56,7 +58,7 @@ export function learnProcedures(
     !(b.stock.energy > 0)
   )
     return
-  const systems = Math.min(1, Math.max(0, toolsAt(b, name) - 0.5))
+  const systems = Math.min(1, Math.max(0, toolsAt(b, name, gear.tools ?? null) - 0.5))
   const research = Math.min(1, a.power / (a.force * 0.005))
   const effort =
     systems * research * Math.min(1, load) * (b.maintenancePaid ?? 1)
