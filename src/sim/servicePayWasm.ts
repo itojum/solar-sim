@@ -1,3 +1,4 @@
+import { newLoan } from './loanRecord'
 import type { liveWorld } from '../wasm/live'
 import { completeValues, valuesOf } from './companyValues'
 import { startEmployer, employerObserver } from './servicePlots'
@@ -346,18 +347,13 @@ export function fundWorkplaces(live: Live, w: World, shops: OperatingShop[]) {
       const paid = d[k + 26]
       k += lotWords
       if (!paid) continue
-      f.bank!.book.push({
-        name: '運転 ' + (l.owner || '組合') + ' ' + name,
-        base: b.id,
-        principal: paid,
-        balance: paid,
+      f.bank!.book.push(newLoan(
+        '運転 ' + (l.owner || '組合') + ' ' + name,
+        b.id,
+        paid,
         rate,
-        missed: 0,
-        stake: 0,
-        age: 0,
-        operator: { owner: l.owner, activity: name },
-        term: 4,
-      })
+        { operator: { owner: l.owner, activity: name }, term: 4 },
+      ))
       l.operating = { lender: f.id, balance: paid, missed: 0 }
       l.employer!.advanced = paid
     }

@@ -40,7 +40,7 @@ import type { Base, Business, World } from './types'
 // Only working cash, the production decision and the operating account
 // are pooled. Buildings, employment contracts, equipment and loans retain
 // their workplace identifiers. Closed estates must never finance entrants.
-function combine(list: Branch[], commonSize?: number) {
+function combine(list: Branch[], common?: Float64Array) {
   const first = list[0].shop
   let cost = 0,
     capacity = 0,
@@ -73,13 +73,18 @@ function combine(list: Branch[], commonSize?: number) {
     robots: Business['robots'],
     recoveryShares: Business['recoveryShares'],
     outside: Business['outside']
-  let size = commonSize ?? 0,
+  let size = 0,
     full = true
-  if (commonSize === undefined)
+  if (!common && list.length > 1)
     for (const part of list) size += part.weight
-  for (const part of list) {
-    const x = part.shop
-    const weight = size > 0 ? part.weight / size : 1 / list.length
+  for (let j = 0; j < list.length; j++) {
+    const part = list[j],
+      x = part.shop
+    const weight = common
+      ? common[j]
+      : size > 0
+        ? part.weight / size
+        : 1 / list.length
     part.weight = weight
     profit += x.profit
     rate += x.rate * weight
@@ -182,10 +187,12 @@ function registerBranches(sites: Base[]): Register {
   const sources: NonNullable<Register['index']>['sources'] = []
   const byName: Branches = Object.create(null)
   const estates: Record<string, Business> = {}
+  const shares = new Float64Array(sites.length)
   let size = 0
   for (const site of sites) {
     const weight = installed(site)
     size += weight
+    shares[sources.length] = weight
     const rows = listWorkplaces(site.businesses)
     sources.push({ site, rows })
     for (const { name, shop } of rows) {
@@ -202,7 +209,7 @@ function registerBranches(sites: Base[]): Register {
   const { rows, active } = regionalRows(books, byName, order)
   return {
     workplaces, byName, books, order, estates,
-    index: { sources, rows, active, size },
+    index: { sources, rows, active, size, shares },
   }
 }
 
@@ -245,6 +252,7 @@ function refreshBranches(register: Register, sites: Base[]) {
       return false
     const weight = installed(site)
     index.size += weight
+    index.shares[j] = weight
     const end = i + source.rows.length
     while (i < end) {
       const part = workplaces[i++]
@@ -274,14 +282,16 @@ export function prepareRegionalFirms(
     poolFirms(engine.world, market, sites, register, includeLabor)
   } else {
     // Each site contributes at most one branch per name, in site order.
-    // Fully represented firms share the same denominator, including the
-    // order of additions. Partial firms still use their own active sites.
-    const { rows, size } = register.index!
+    // Fully represented firms share a single set of weights, including
+    // the order of additions. Partial firms still use their active sites.
+    const { rows, size, shares } = register.index!
+    for (let j = 0; j < sites.length; j++)
+      shares[j] = size > 0 ? shares[j] / size : 1 / sites.length
     for (const row of rows) {
       const list = row.branches
       row.gear = row.plot = undefined
       row.shop = books[row.name] = list
-        ? combine(list, list.length === sites.length ? size : undefined)
+        ? combine(list, list.length === sites.length ? shares : undefined)
         : layOutBusiness(estates[row.name])
     }
     indexRegionalWorkplaces(books, rows)

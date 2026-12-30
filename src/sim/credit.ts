@@ -1,3 +1,4 @@
+import { newLoan } from './loanRecord'
 import { quote, reservePurchase, collectMerchant } from './shippingCreditWasm'
 import {
   prepareRepayments,
@@ -120,7 +121,7 @@ export type Bank = {
 }
 // Production and market clearing only append loans. Keep live references
 // in ledger order: balances change on every settlement.
-// Discard the index before quarterly write-offs, mergers or a save reload.
+// Keep the index until the next quarterly settlement or a save reload.
 type Branches = {
   siteRead: number
   merchantRead: number
@@ -131,13 +132,40 @@ type Branches = {
   merchants?: Map<string, Loan>
   cargo?: Map<string, Map<string, Loan>>
 }
-let branches: Map<Bank, Branches> | undefined
+type Books = WeakMap<Loan[], Branches>
+let branches: Books | undefined
+
+// Within a quarter the book only appends. Shipments and construction still
+// read the live balance on each draw. A restored world, a jump in dates or
+// the start of a quarter gets fresh indexes. Never reuse a partial step.
+const calendars = new WeakMap<World, { day: number; books: Books }>()
+export function withBankCalendar(
+  w: World,
+  slot: number,
+  cycle: number,
+  run: (w: World, slot: number, cycle: number) => void,
+) {
+  let calendar = calendars.get(w)
+  if (!calendar || calendar.day + 1 !== w.day || (w.day - START_DAY) % 90 === 0) {
+    calendar = { day: NaN, books: new WeakMap() }
+    calendars.set(w, calendar)
+  }
+  calendar.day = NaN
+  const previous = branches
+  branches = calendar.books
+  try {
+    run(w, slot, cycle)
+    calendar.day = w.day
+  } finally {
+    branches = previous
+  }
+}
 let payments: ReturnType<typeof paymentPlan> | undefined
 export function withLoanIndex<T>(run: () => T, w?: World) {
   const prior = payments
   payments = w && paymentPlan(w)
   const previous = branches
-  branches = new Map()
+  branches ??= new WeakMap()
   try {
     return run()
   } finally {
@@ -150,10 +178,10 @@ function loanIndex(bank: Bank, threshold = 24) {
   const book = bank.book
   // For a handful of contracts, a linear scan beats building a second table.
   if (!branches || book.length <= threshold) return
-  let index = branches.get(bank)
+  let index = branches.get(book)
   if (!index) {
     index = { siteRead: 0, merchantRead: 0, cargoRead: 0, companyRead: 0 }
-    branches.set(bank, index)
+    branches.set(book, index)
   }
   return index
 }
@@ -615,11 +643,10 @@ export function drawEquipment(
   const b = w.bases[r.base],
     f = w.factions[b.ownerId],
     bank = f.bank!
-  const loan: Loan = {
-    ...contract(b, bank, '支店 ' + c.id + ' ' + r.name, amount),
+  const loan = newLoan('支店 ' + c.id + ' ' + r.name, b.id, amount, bank.rate, {
     branch: { owner: c.id, activity: r.name },
     term: 16,
-  }
+  })
   lend(f, amount)
   bank.book.push(loan)
   r.finance = {
@@ -664,11 +691,10 @@ export function drawCompany(
   const f = w.factions[c.country],
     bank = f.bank!
   lend(f, amount)
-  bank.book.push({
-    ...contract(w.bases[c.home], bank, '本社 ' + c.id, amount),
+  bank.book.push(newLoan('本社 ' + c.id, w.bases[c.home].id, amount, bank.rate, {
     company: c.id,
     term: 12,
-  })
+  }))
   c.cash += amount
   c.debt = amount
   c.drawn = (c.drawn ?? 0) + amount
@@ -860,7 +886,10 @@ function service(
     }
     if (l.balance > 0 || l.stake > 0) bank.book[count++] = l
   }
-  bank.book.length = count
+  if (count !== bank.book.length) {
+    branches?.delete(bank.book)
+    bank.book.length = count
+  }
   if (payments) return
   const assets = bank.cash + bank.loans
   // Loss waterfall: shareholder equity first, then institutions, then
@@ -986,17 +1015,13 @@ export function fundOperators(w: World) {
         )
         if (!(paid > 1e-9)) continue
         lend(f, paid)
-        bank.book.push({
-          ...contract(
-            b,
-            bank,
-            '運転 ' + (l.owner || '組合') + ' ' + name,
-            paid,
-          ),
-          operator: { owner: l.owner, activity: name },
-          term: 4,
-          rate: bank.rate + 0.02,
-        })
+        bank.book.push(newLoan(
+          '運転 ' + (l.owner || '組合') + ' ' + name,
+          b.id,
+          paid,
+          bank.rate + 0.02,
+          { operator: { owner: l.owner, activity: name }, term: 4 },
+        ))
         postCash(x, paid, l)
         l.operating = { lender: f.id, balance: paid, missed: 0 }
         l.employer!.advanced = paid
@@ -1361,16 +1386,6 @@ function draw(f: Faction, old: Loan | undefined, fresh: Loan) {
   return old
 }
 
-const contract = (b: Base, bank: Bank, name: string, amount: number): Loan => ({
-  name,
-  base: b.id,
-  principal: amount,
-  balance: amount,
-  rate: bank.rate,
-  missed: 0,
-  stake: 0,
-  age: 0,
-})
 // Quote a three-year working-capital loan. The caller assembles the
 // remaining equity before drawing it and credits the borrower only once.
 export function recoveryLoan(
@@ -1434,12 +1449,7 @@ export function recoveryLoan(
         throw new Error('再生融資の実行前に与信条件が変わりました')
       drawn = true
       lend(f, paid)
-      bank.book.push({
-        ...contract(b, bank, name, paid),
-        bridge: true,
-        term,
-        rate,
-      })
+      bank.book.push(newLoan(name, b.id, paid, rate, { bridge: true, term }))
     },
   }
 }
@@ -1469,8 +1479,7 @@ function purchaseLimit(
   // outstanding imports over the quarter following delivery.
   if (importing && b.office?.last) {
     const sales = Math.max(0, b.office.last.sales)
-    let outstanding = 0
-    if (old?.imports) for (const d of old.imports) outstanding += d.amount
+    const outstanding = old ? importBalance(old) : 0
     cap = Math.min(
       cap,
       balance - outstanding + Math.max(cap * 0.02, 1.5 * sales),
@@ -1562,10 +1571,7 @@ function postPurchase(
   amount: number,
   importDue?: number,
 ) {
-  const loan: Loan = old ?? {
-    ...contract(b, bank, '港の商社', amount),
-    merchant: 0,
-  }
+  const loan = old ?? newLoan('港の商社', b.id, amount, bank.rate, { merchant: 0 })
   if (old) {
     loan.balance += amount
     loan.principal += amount
@@ -1596,6 +1602,23 @@ export function collectPurchase(
   if (!loan) return
   if (wasm?.world)
     return collectMerchant(wasm.world, b, bank, loan, principal, interest, receipt)
+  applyReceipt(b, bank, loan, principal, interest, receipt)
+}
+
+function importBalance(loan: Loan) {
+  let total = 0
+  if (loan.imports) for (const draw of loan.imports) total += draw.amount
+  return total
+}
+
+function applyReceipt(
+  b: Base,
+  bank: Bank,
+  loan: Loan,
+  principal: number,
+  interest: number,
+  receipt: number,
+) {
   loan.merchant = Math.max(0, loan.merchant! - principal)
   const available = Math.max(0, receipt, b.merchants ?? 0)
   const paid = Math.min(available, Math.max(0, loan.balance - loan.merchant))
@@ -1607,29 +1630,25 @@ export function collectPurchase(
   if (loan.balance === 0) loan.imports = undefined
   if (loan.imports?.length && paid > 0) {
     // Pay delivered export principal first, then earliest import maturity.
-    let excess =
-      loan.merchant +
-      loan.imports.reduce((sum, d) => sum + d.amount, 0) -
-      loan.balance
-    while (excess > 0 && loan.imports.length) {
-      const draw = loan.imports[0]
+    let excess = loan.merchant + importBalance(loan) - loan.balance
+    let settled = 0
+    while (excess > 0 && settled < loan.imports.length) {
+      const draw = loan.imports[settled]
       const used = Math.min(excess, draw.amount)
       draw.amount -= used
       excess -= used
-      if (!draw.amount) loan.imports.shift()
+      if (!draw.amount) settled++
     }
+    if (settled) loan.imports.splice(0, settled)
   }
   if (paid > 0 && !loan.missed && loan.balance - loan.merchant <= 1e-8) {
     if (b.merchantCredit?.owner !== b.ownerId)
       b.merchantCredit = { owner: b.ownerId, repaid: 0 }
     b.merchantCredit.repaid += paid
   }
-  if (
-    loan.balance -
-      loan.merchant -
-      (loan.imports?.reduce((s, d) => s + d.amount, 0) ?? 0) <=
-    1e-8
-  )
+  // Only a delinquent loan can change status. Sum the actual remaining
+  // maturities for that test, since subtracting payments rounds differently.
+  if (loan.missed !== 0 && loan.balance - loan.merchant - importBalance(loan) <= 1e-8)
     loan.missed = 0
 }
 
@@ -1640,30 +1659,30 @@ export function settlePurchaseLoan(
   draws: { borrowed: number; day: number; rate: number }[],
   receipt: number,
 ) {
-  if (wasm?.world) {
-    if (!draws.length) return
-    const original = w.factions[seller].bank
-    const bank = original && merchantLoan(original, b.id)
-      ? original : successor(w, seller).bank
-    const loan = bank && merchantLoan(bank, b.id)
-    if (bank && loan)
-      collectMerchant(wasm.world, b, bank, loan, 0, 0, receipt, w.day, draws)
-    return
-  }
+  if (!draws.length) return
+  const live = wasm?.world
   let principal = 0,
     interest = 0
-  for (const draw of draws) {
-    principal += draw.borrowed
-    interest += (draw.borrowed * draw.rate * (w.day - draw.day)) / YEAR
+  if (!live) {
+    for (const draw of draws) {
+      principal += draw.borrowed
+      interest += (draw.borrowed * draw.rate * (w.day - draw.day)) / YEAR
+    }
+    if (!principal) return
   }
-  // One receipt serves all principal before paying any interest.
-  if (!principal) return
-  const original = w.factions[seller].bank
-  const bank =
-    original && merchantLoan(original, b.id)
-      ? original
-      : successor(w, seller).bank
-  if (bank) collectPurchase(b, bank, principal, interest, receipt)
+  // The original bank keeps its contracts until the next quarterly merger.
+  // Use the contract found here for the receipt instead of searching again.
+  let bank = w.factions[seller].bank
+  let loan = bank && merchantLoan(bank, b.id)
+  if (!loan) {
+    const next = successor(w, seller).bank
+    if (!next || next === bank) return
+    bank = next
+    loan = merchantLoan(next, b.id)
+  }
+  if (!bank || !loan) return
+  if (live) collectMerchant(live, b, bank, loan, 0, 0, receipt, w.day, draws)
+  else applyReceipt(b, bank, loan, principal, interest, receipt)
 }
 
 // What residents may still borrow. Interest and repayment together may take
@@ -1689,10 +1708,8 @@ export function homeCredit(b: Base, f: Faction) {
   )
 }
 export function borrowForHomes(b: Base, f: Faction, amount: number) {
-  advance(f, (l) => !!l.home && l.base === b.id, {
-    ...contract(b, f.bank!, homeLoan, amount),
-    home: true,
-  })
+  advance(f, (l) => !!l.home && l.base === b.id,
+    newLoan(homeLoan, b.id, amount, f.bank!.rate, { home: true }))
 }
 // A firm that will run the finished work can borrow for it. A new factory
 // has no record yet; it was only chosen because it should cover its costs.
@@ -1735,11 +1752,8 @@ export function borrowForPit(
   name: string,
   amount: number,
 ) {
-  advance(f, ownPit(b, name), {
-    ...contract(b, f.bank!, name, amount),
-    term: 40,
-    pit: true,
-  })
+  advance(f, ownPit(b, name),
+    newLoan(name, b.id, amount, f.bank!.rate, { term: 40, pit: true }))
 }
 export function borrowForProject(
   b: Base,
@@ -1752,10 +1766,7 @@ export function borrowForProject(
   advance(
     f,
     (l) => !l.home && !l.cargo && !l.pit && l.base === b.id && l.name === name,
-    {
-      ...contract(b, f.bank!, name, amount),
-      term,
-    },
+    newLoan(name, b.id, amount, f.bank!.rate, { term }),
   )
 }
 
@@ -2004,10 +2015,7 @@ export function advanceCargo(
     )
     if (need > Math.max(0, amount) + 1e-9) audit?.shortage(b, name)
     if (amount > 0) {
-      const loan = draw(f, old, {
-        ...contract(b, bank, name, amount),
-        cargo: true,
-      })
+      const loan = draw(f, old, newLoan(name, b.id, amount, bank.rate, { cargo: true }))
       audit?.draw(loan, b, name, amount, payments?.get(b))
       x.reserves += amount
       balance += amount

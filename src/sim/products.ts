@@ -639,13 +639,27 @@ function digRecipe(b: Base, i: number) {
   digs[i] = { work, recipe }
   return recipe
 }
+// The compiled catalogue is immutable. A shared line can switch to
+// low-power methods, so key the last adjustment by both recipe and ratio.
+// Keep the old recipe intact while a different order still references it.
+type Recipe = ProductionLine['recipe']
+const adjusted = new WeakMap<Recipe, { ratio: number; result: Recipe }>()
+function powerRecipe(recipe: Recipe, ratio: number) {
+  if (ratio === 1) return recipe
+  const last = adjusted.get(recipe)
+  if (last?.ratio === ratio) return last.result
+  const result = adjustPower(recipe, ratio)
+  adjusted.set(recipe, { ratio, result })
+  return result
+}
 export function processRecipe(b: Base, i: number) {
   if (i < 15) return digRecipe(b, i)
-  const level = methodAutomation(b, factoryFor(i)!, 1)
+  const name = factoryFor(i)!
+  const level = methodAutomation(b, name, 1)
   const recipe = i === 24 && b.plant?.glassBoards ? glassRecipes[level] : i === material
     ? buildRecipes[b.buildMethod ?? 0][level].recipe
     : generations[level][i].recipe
-  return adjustPower(recipe, powerRatio(b.plots?.[factoryFor(i)!]))
+  return powerRecipe(recipe, powerRatio(b.plots?.[name]))
 }
 // Finance only what the port could actually process with today's stores.
 // This is a quote, not a reservation. The production auction still rations inputs.
@@ -663,6 +677,10 @@ export function batchQuote(b: Base, i: number, quantity: number) {
   return { recipe, quantity, inputs }
 }
 const catalogue = Array.from({ length: products.length - 5 }, (_, i) => i + 5)
+const perishables = catalogue.filter((i) => products[i].spoilage > 0)
+const safetyMonths = Uint8Array.from(products, (product) =>
+  product.spoilage > 0.01 ? 2 : product.hazard ? 3 : 4,
+)
 function requirements(
   orders: Float64Array,
   lines: number[] = catalogue,
@@ -697,6 +715,7 @@ export const normal = requirements(
 const installedLines = new Uint8Array(products.length)
 const running: number[] = []
 const suspended: number[] = []
+const snapshot = { active, suspended, installed: installedLines }
 const closed: number[] = []
 const allocation = createAllocation()
 const replacements = replacementDesk()
@@ -712,6 +731,13 @@ function regionOf(id: string) {
     code = (31 * code + id.charCodeAt(i)) >>> 0
   return code
 }
+// Only a city's selected focus can override the catalogue clusters.
+const specialties = regionalGaps.map((_, region) =>
+  Float64Array.from(products, (_, i) => {
+    const cluster = (region + Math.floor((i - 5) / 3)) % 5
+    return cluster === 0 ? 2.05 : cluster === 1 ? 0.48 : 1.26
+  }),
+)
 function advantage(b: Base, f: Faction, i: number, region: number) {
   const id = b.bodyId
   if (b.kind === 'station') return i <= 14 ? 0 : i >= 34 ? 1.4 : 0.55
@@ -719,8 +745,7 @@ function advantage(b: Base, f: Faction, i: number, region: number) {
     // Assign the strongest existing cluster rate to the local specialty.
     if (b.cityFocus === products[i].name) return 2.05
     // Regional skills are fixed to the original site even if it changes hands.
-    const cluster = (region + Math.floor((i - 5) / 3)) % 5
-    return cluster === 0 ? 2.05 : cluster === 1 ? 0.48 : 1.26
+    return specialties[region % 5][i]
   }
   if (id === 'titan' && (i === 14 || i === 6 || (i >= 18 && i <= 20)))
     return 2.85
@@ -926,25 +951,16 @@ function forecast(
   const p = b.plant!
   publicBid.fill(0)
   const yards = shipyardLevel(b)
-  desk.order(b, lines, products[26].price, init ? undefined : f, equipmentLimit)
+  desk.order(
+    b, lines, products[26].price, init ? undefined : f, equipmentLimit, snapshot,
+  )
   const works = init
     ? 0
     : (district?.worksTotal ?? materialOrders(b) + reconstruction)
   if (!init) chooseBuildMethod(b, f)
-  // Rebuild from installed sites, then screen in recipe order. A new
-  // technology or a reopened business can change eligibility each month.
-  installedLines.fill(0)
-  suspended.length = closed.length = running.length = 0
-  // Pilot orders for suspended lines use installation order. For closed
-  // lines they use catalogue order. Collect both during the regular scans.
-  for (const name of b.factories ?? []) {
-    const shop = b.businesses?.[name]
-    for (const i of factoryItems(name)) {
-      installedLines[i] = 1
-      active[i].shop = shop
-      if (i >= firstFactory && shop?.state === '休止') suspended.push(i)
-    }
-  }
+  // Replacement finance already read the installed equipment and
+  // suspended workshops in installation order. Screen in catalogue order.
+  closed.length = running.length = 0
   const arms = (0.45 + f.values.military / 90) * (b.blockade ? 2.4 : 1)
   for (let i = 5; i < 40; i++) {
     // No need to diagnose the site for a line that was never installed.
@@ -954,7 +970,7 @@ function forecast(
     if (i >= firstFactory && line.shop?.state === '閉鎖') closed.push(i)
     const prepare =
       installedLines[i] || line.shop?.state === '閉鎖' || p.prospects?.[i]
-    line.gear = prepare ? b.equipment?.[name] : undefined
+    if (!installedLines[i]) line.gear = prepare ? b.equipment?.[name] : undefined
     rates[i] = 0
     if (district) {
       enabled[i] = district.capacity[i] > 0 ? 1 : 0
@@ -985,7 +1001,7 @@ function forecast(
             ? buildRecipes[b.buildMethod ?? 0][level].recipe
             : generations[level][i].recipe
       const ratio = district ? district.powerRatio[i] || 1 : powerRatio(b.plots?.[name])
-      line.recipe = adjustPower(line.recipe, ratio)
+      line.recipe = powerRecipe(line.recipe, ratio)
     }
     if (i === 26) demand *= 0.85
 
@@ -1155,9 +1171,8 @@ function prepareDemand(
     c.observed[i] = p.used[i]
     c.previous[i] = trend[i] ?? 0
     if (i < 5) continue
-    const product = products[i]
     c.minimum[i] = enabled[i] ? normal[i] * lines * 0.12 : 0
-    c.months[i] = product.spoilage > 0.01 ? 2 : product.hazard ? 3 : 4
+    c.months[i] = safetyMonths[i]
     c.pantry[i] =
       i === rations && b.kind !== 'city' && !b.unmanned
         ? (basicDemand(b, 3, 0) / 30) * pantryDays
@@ -1269,7 +1284,7 @@ export function manufacture(
   }
   for (let i = 5; i < 40; i++) {
     const product = products[i]
-    const months = product.spoilage > 0.01 ? 2 : product.hazard ? 3 : 4
+    const months = safetyMonths[i]
     const local = Math.max(
       replacements.budget[i],
       forecastUse(p, i, wanted[i], init),
@@ -1321,7 +1336,7 @@ export function manufacture(
     const losses = (p.spoiled ??= numericRow(40))
     losses.fill(0, 5)
     // Imported goods and the dock's private stores age even without a line.
-    for (let i = 5; i < products.length; i++) {
+    for (const i of perishables) {
       const stored = p.stock[i]
       if (!stored && !b.dockParts && !district) continue
       const decay = products[i].spoilage * storage

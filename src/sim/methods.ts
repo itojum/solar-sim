@@ -188,14 +188,38 @@ export function installOpeningTools(
   for (const name of offices) (gear[name] ??= fresh(b, f)).tools = systems
 }
 
-function remember(x: Equipment, s: Business, b: Base, name: string) {
+// Product identity and the ordered set of retrofit branches are fixed by
+// the catalogue. Never store equipment, quotes or national levels here.
+type Method = { groups: Tech[]; item?: number; excluded: boolean }
+const catalogue = new Map<string, Method>()
+function method(name: string) {
+  let entry = catalogue.get(name)
+  if (!entry) {
+    entry = {
+      groups: methodGroups(name),
+      item: factoryItems(name)[0],
+      excluded: name === '研究所' || name === '大学' || isContractor(name),
+    }
+    if (catalogue.size < 256) catalogue.set(name, entry)
+  }
+  return entry
+}
+
+function remember(
+  x: Equipment,
+  s: Business,
+  b: Base,
+  name: string,
+  id: number | undefined,
+  metal: number,
+  energy: number,
+) {
   const h = ((b.methodHistory ??= {})[name] ??= [])
   if (!h.length) x.head = x.samples = 0
   x.samples = Math.min(12, x.samples + 1)
   let orders = 0
   const p = b.plant
   // Every plant has a single catalogue product. Services have none.
-  const id = factoryItems(name)[0]
   if (p && id !== undefined)
     orders = Math.max(0, (p.forecast?.[id] ?? 0) - p.made[id]) * p.price[id]
   const clinic = name === '医療' ? b.serviceMarket?.医療 : undefined
@@ -205,8 +229,8 @@ function remember(x: Equipment, s: Business, b: Base, name: string) {
   h[x.head + 1] = s.payroll ?? 0
   h[x.head + 2] = s.profit
   h[x.head + 3] = orders
-  h[x.head + 4] = p?.unitCost?.[1] ?? 2.1
-  h[x.head + 5] = p?.unitCost?.[2] ?? 0.55
+  h[x.head + 4] = metal
+  h[x.head + 5] = energy
   x.head = (x.head + 6) % 72
   return h
 }
@@ -217,8 +241,8 @@ function quote(
   x: Equipment,
   known: Levels,
   h: number[],
+  groups: Tech[],
 ) {
-  const groups = methodGroups(name)
   let pending = false
   for (const t of groups) {
     if (known[t] > x.levels[t]) {
@@ -344,11 +368,11 @@ function delay(b: Base, s: Business, r: Retrofit, share: number) {
   return ''
 }
 
-function fullyUpgraded(name: string, x: Equipment) {
+function fullyUpgraded(groups: Tech[], x: Equipment) {
   // Every method group includes automation. Reject the common unfinished
   // case without enumerating the technology group or allocating a callback.
   if (x.levels.automation !== maxLevel('automation')) return false
-  for (const t of methodGroups(name))
+  for (const t of groups)
     if (t !== 'automation' && x.levels[t] !== maxLevel(t)) return false
   return true
 }
@@ -360,8 +384,12 @@ export function reviewMethods(w: World, b: Base, f: Faction) {
   const phase = Math.floor((w.day - START_DAY) / 30) + Number(b.id.slice(1))
   let i = 0
   if (!b.businesses) return
+  const metal = b.plant.unitCost?.[1] ?? 2.1
+  const energy = b.plant.unitCost?.[2] ?? 0.55
+  const known = b.local?.levels ?? f.knowledge.levels
   for (const name in b.businesses) {
-    if (name === '研究所' || name === '大学' || isContractor(name)) continue
+    const spec = method(name)
+    if (spec.excluded) continue
     const s = b.businesses[name]
     if (s.state === '閉鎖') {
       const learned = gear[name]?.procedures
@@ -377,27 +405,20 @@ export function reviewMethods(w: World, b: Base, f: Faction) {
     const x = (gear[name] ??= fresh(b, f))
     // Fully modern machinery cannot bid for another generation. Retire
     // its quote inputs to bound late-game save size and monthly work.
-    if (!x.trial && fullyUpgraded(name, x)) {
+    if (!x.trial && fullyUpgraded(spec.groups, x)) {
       if (b.methodHistory?.[name]) delete b.methodHistory[name]
       x.samples = x.head = 0
       x.offer = undefined
       x.reason = '全方式の更新完了'
       continue
     }
-    const history = remember(x, s, b, name)
+    const history = remember(x, s, b, name, spec.item, metal, energy)
     let r = x.trial
     if (!r) {
       if ((phase + i++) % 3) continue
-      x.reason = quote(
-        b,
-        name,
-        s,
-        x,
-        b.local?.levels ?? f.knowledge.levels,
-        history,
-      )
+      x.reason = quote(b, name, s, x, known, history, spec.groups)
       if (!x.offer && b.local) {
-        for (const t of methodGroups(name))
+        for (const t of spec.groups)
           if (b.local.levels[t] < f.tech[t]) {
             x.reason = '現地での技術移転待ち'
             break

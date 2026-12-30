@@ -59,13 +59,21 @@ export function localCapital(w: World, b: Base, name: string, wanted: number) {
     }
   }
   function commit(x: Business) {
+    // A regional rescue can have hundreds of subscribers. Build the
+    // lookup only once the purchase is certain, from the current ledger.
+    let register: Register | undefined
+    if (offers.length >= 16) {
+      register = new Map()
+      if (x.recoveryShares)
+        for (const share of x.recoveryShares) registerClaim(register, share)
+    }
     for (const share of offers) {
       const { site, owner, amount } = share
       const home = w.bases[site]
       if (typeof owner === 'number')
         home.households!.groups[owner].savings -= amount
       else invest(home.businesses![owner], amount)
-      issue(x, share)
+      issue(x, share, register)
     }
     offers.length = 0
   }
@@ -89,11 +97,19 @@ function spareCapital(x: Business) {
     Math.max(x.advanced ?? 0, x.float ?? 0)
   )
 }
-function issue(x: Business, share: RecoveryShare) {
+type Register = Map<string, Map<string | number, RecoveryShare>>
+function registerClaim(register: Register, share: RecoveryShare) {
+  let site = register.get(share.site)
+  if (!site) register.set(share.site, (site = new Map()))
+  const old = site.get(share.owner)
+  if (!old) site.set(share.owner, share)
+  return old
+}
+function issue(x: Business, share: RecoveryShare, register?: Register) {
   const shares = (x.recoveryShares ??= [])
-  const old = shares.find(
-    (s) => s.site === share.site && s.owner === share.owner,
-  )
+  const old = register
+    ? registerClaim(register, share)
+    : shares.find((s) => s.site === share.site && s.owner === share.owner)
   if (old) old.amount += share.amount
   else shares.push(share)
 }

@@ -191,6 +191,16 @@ it('requires funds and trade permission, and removes lost vessels from both port
   expect(target.parked).toBeUndefined()
   expect(w.ships[s.id]).toBeUndefined()
 })
+it('rechecks a reopened slip before using the cached supplier order', () => {
+  const { w, a, f } = local()
+  const mine = found(w, f, 'colony', 'moon', '採掘基地', 0)
+  a.blockade = 'closed'
+  expect(requestFreighter(w, mine, medium)).toBe(false)
+  delete a.blockade
+  expect(requestFreighter(w, mine, medium)).toBe(true)
+  expect(a.shipOrders?.[0].targetId).toBe(mine.id)
+})
+
 it('orders from a domestic shipyard and waits through both fabrication and ferrying', () => {
   const { w, a, f } = local()
   const mine = found(w, f, 'colony', 'moon', '採掘基地', 0)

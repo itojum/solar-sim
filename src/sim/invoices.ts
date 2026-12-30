@@ -166,29 +166,43 @@ export function payLocals(b: Base, amount: number) {
   if (amount > 0) b.dividends = (b.dividends ?? 0) + amount
 }
 
+// Catalogue positions only. Reuse the prefix filled during this closing.
+const shipments = new Uint8Array(40)
+const arrivals = new Uint8Array(40)
+
 // Goods that no local maker owns belong to the merchants who shipped them in.
 // Their purchase and duty were funded at dispatch. After loan repayment,
 // residents share what remains once the goods have been sold.
 // Exports that no maker entered in its books were theirs as well.
 export function settleMerchants(b: Base, f: Faction, w?: World) {
   const p = b.plant!
+  const s = b.enterpriseStock
+  const loaded = s?.loaded,
+    landed = s?.landed
+  const cargoLedger = loaded || landed
   let sales = -(p.ownSales ?? 0)
-  for (let i = 0; i < 40; i++)
+  let sent = 0,
+    received = 0
+  // Record non-empty rows while valuing domestic sales. Post shipments
+  // next, then settle arrivals, including payments without a current load.
+  for (let i = 0; i < 40; i++) {
     sales +=
       Math.max(0, p.used[i] - (p.spoiled?.[i] ?? 0) - (p.unpaid?.[i] ?? 0)) *
       (p.salePrice?.[i] || p.price[i])
+    if (s?.shipped?.[i]) shipments[sent++] = i
+    if (cargoLedger && (loaded?.[i] || landed?.[i] || s?.paid?.[i]))
+      arrivals[received++] = i
+  }
   p.ownSales = 0
-  const shipped = b.enterpriseStock?.shipped
-  if (shipped)
-    for (let i = 0; i < 40; i++) {
-      if (!shipped[i]) continue
-      sales += shipped[i] * (p.salePrice?.[i] || p.price[i])
-      shipped[i] = 0
-      if (b.enterpriseStock?.direct) b.enterpriseStock.direct[i] = 0
+  if (s) {
+    for (let j = 0; j < sent; j++) {
+      const i = shipments[j]
+      sales += s.shipped[i] * (p.salePrice?.[i] || p.price[i])
+      s.shipped[i] = 0
+      if (s.direct) s.direct[i] = 0
     }
-  const s = b.enterpriseStock
-  if (s?.loaded || s?.landed)
-    for (let i = 0; i < 40; i++) {
+    for (let j = 0; j < received; j++) {
+      const i = arrivals[j]
       // Goods without a local maker, or whose maker has closed meanwhile.
       const cargo = settleCargo(s, i, 0, 0)
       if (cargo?.cost || cargo?.sold) {
@@ -203,8 +217,10 @@ export function settleMerchants(b: Base, f: Faction, w?: World) {
         s.paid[i] = 0
       }
     }
-  b.merchants = (b.merchants ?? 0) + Math.max(0, sales)
-  payOffice(b, Math.max(0, sales))
+  }
+  const revenue = Math.max(0, sales)
+  b.merchants = (b.merchants ?? 0) + revenue
+  payOffice(b, revenue)
   if (b.merchants > 0 && f.bank) collectPurchase(b, f.bank)
   settleInfrastructure(b)
   if (w?.external) collectExternal(w, b)

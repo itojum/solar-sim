@@ -198,3 +198,29 @@ it('discards the receiving copy on the next closing without changing saved lots'
   })
   expect(first[a.ownerId]).toBe(0.25)
 })
+
+it('keeps exact rounded prefixes and drops tiny origins even without shipments', () => {
+  const { w, a, b, c } = trio()
+  const p = a.plant!
+  p.origins!.stock[item] = p.stock[item] = 10000
+  const prior = {
+    [a.ownerId]: 0.5,
+    [b.ownerId]: 0.4999,
+    [c.ownerId]: 0.0001,
+  }
+  p.origins!.mix[item] = prior
+  traceOrigins(w)
+  expect(p.origins!.mix[item]).toEqual({
+    [a.ownerId]: 0.5,
+    [b.ownerId]: 0.4999,
+  })
+  expect(prior[c.ownerId]).toBe(0.0001)
+  const stable = { [a.ownerId]: 0.5, [b.ownerId]: 0.5 }
+  p.origins!.mix[item] = stable
+  traceOrigins(w)
+  expect(p.origins!.mix[item]).toBe(stable)
+  p.made[item] = 10000
+  traceOrigins(w)
+  expect(p.origins!.mix[item]).toEqual({ [a.ownerId]: 0.75, [b.ownerId]: 0.25 })
+  expect(stable[a.ownerId]).toBe(0.5)
+})

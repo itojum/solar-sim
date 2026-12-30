@@ -165,3 +165,21 @@ it('follows principal increases, new household claims and replacement registers'
   closeIncomeAccounts(w)
   expect(group.incomeRecord!.stakes).toBe(0)
 })
+
+it('keeps the first claim per site and distinguishes households from named firms in a large rescue', () => {
+  const { w, a, x } = setup()
+  a.businesses!['0'] = firm(11)
+  for (let i = 0; i < 20; i++) a.businesses!['新工場' + i] = firm(11)
+  x.recoveryShares = [
+    { site: a.id, owner: 0, amount: 2 },
+    { site: a.id, owner: '0', amount: 5 },
+    { site: a.id, owner: '0', amount: 7 },
+  ]
+  localCapital(w, a, '農場', 1000).commit(x)
+  expect(x.recoveryShares.slice(0, 3)).toEqual([
+    { site: a.id, owner: 0, amount: 4 },
+    { site: a.id, owner: '0', amount: 7 },
+    { site: a.id, owner: '0', amount: 7 },
+  ])
+  expect(x.recoveryShares[3].owner).toBe('製材')
+})

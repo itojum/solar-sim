@@ -22,7 +22,7 @@ import { buyForExport } from './warehouse'
 import { surveyExports } from './exports'
 import { openDeposits } from './ore'
 import { auditBudgets } from './nationalAccounts'
-import { creditMonth } from './credit'
+import { creditMonth, withBankCalendar } from './credit'
 import { captureInputs } from './quality'
 import { migrate } from './migration'
 import { serveStations } from './station'
@@ -259,7 +259,11 @@ export function step(w: World) {
     }
   }
   if (yards) advanceYards(w, yards)
-  withShipIds(w, slot ? finishDay : closingDay, slot, reviewCycle(bases.length))
+  withBankCalendar(w, slot, reviewCycle(bases.length), runFleet)
+}
+
+function runFleet(w: World, slot: number, cycle: number) {
+  withShipIds(w, slot ? finishDay : closingDay, slot, cycle)
 }
 
 function closingDay(w: World, slot: number, cycle: number) {

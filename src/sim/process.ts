@@ -5,7 +5,8 @@ import { efficiencyGrade } from '../data/efficiency'
 import { bookRobots, replacement } from './capital'
 import { borrowForProject, projectCredit } from './credit'
 import { installRobots, robotOrder, robotWorth } from './robots'
-import { plantSize } from './factories'
+import { factoryItems, firstFactory, plantSize } from './factories'
+import type { ProductionLine } from './products'
 import type { Base, Business, Faction } from './types'
 
 type Recipe = [number, number][]
@@ -59,6 +60,46 @@ export function learnCluster(
   gear.cluster = old + (target - old) * (target > old ? 0.035 : 0.015)
 }
 
+// The replacement budget and production forecast use the same factory
+// list. Rebuild its catalogue weights only after a membership/order change.
+type Layout = {
+  names: string[]
+  items: number[]
+  sizes: number[]
+  total: number
+  installed: Uint8Array
+}
+const layouts = new WeakMap<Base, Layout>()
+function layout(b: Base, names: string[]) {
+  const prior = layouts.get(b)
+  if (prior && names.length === prior.names.length) {
+    let j = 0
+    while (j < names.length && names[j] === prior.names[j]) j++
+    if (j === names.length) return prior
+  }
+  const items: number[] = [], sizes: number[] = []
+  const installed = new Uint8Array(40)
+  let total = 0
+  for (const name of names) {
+    // Each factory has one product. Jobs without a product have no line.
+    const i = factoryItems(name)[0] ?? -1
+    items.push(i)
+    if (i >= 5) installed[i] = 1
+    const size = plantSize(name)
+    sizes.push(size)
+    total += size
+  }
+  const result = { names: names.slice(), items, sizes, total, installed }
+  layouts.set(b, result)
+  return result
+}
+
+type Snapshot = {
+  active: ProductionLine[]
+  suspended: number[]
+  installed: Uint8Array
+}
+
 // Per-closing scratch. Companies bid only for replacements they can pay
 // for. A short delivery draws the same fraction of each customer's budget.
 export function replacementDesk() {
@@ -90,25 +131,40 @@ export function replacementDesk() {
     offered = 0
   // Banks finance robots on the terms of any other equipment: up to 45% of the
   // price, repaid over the four years in which the robots earn it back.
-  function order(b: Base, lines: number, reference = Infinity, f?: Faction, equipmentLimit?: number) {
+  function order(
+    b: Base,
+    lines: number,
+    reference = Infinity,
+    f?: Faction,
+    equipmentLimit?: number,
+    snapshot?: Snapshot,
+  ) {
     const p = b.plant
     let buyerCount = 0
     let ownerCount = 0
     interest = offered = 0
     budget.fill(0)
     delivered.fill(0)
-    if (!p || !p.price[25]) {
-      buyers.length = owners.length = 0
-      firms.fill(0)
-      return
+    const names = b.factories ?? []
+    const plants = layout(b, names)
+    if (snapshot) {
+      snapshot.installed.set(plants.installed)
+      snapshot.suspended.length = 0
     }
     let total = 0
-    const names = b.factories ?? []
-    let size = 0
-    for (const name of names) size += plantSize(name)
+    const purchasing = p?.price[25]
     for (let j = 0; j < names.length; j++) {
-      const x = b.businesses?.[names[j]]
-      const level = b.equipment?.[names[j]]?.levels.automation ?? 1
+      const name = names[j]
+      const x = b.businesses?.[name], gear = b.equipment?.[name]
+      const i = plants.items[j]
+      if (snapshot && i >= 5) {
+        const line = snapshot.active[i]
+        line.shop = x
+        line.gear = gear
+        if (i >= firstFactory && x?.state === '休止') snapshot.suspended.push(i)
+      }
+      if (!purchasing) continue
+      const level = gear?.levels.automation ?? 1
       const spare = level > 1 && x ? investable(x, 'renewal') : 0
       firms[j] =
         level > 1
@@ -118,11 +174,16 @@ export function replacementDesk() {
                 lines *
                 (level - 1) *
                 (x?.rate ?? 0) *
-                plantSize(names[j])) /
-                size,
+                plants.sizes[j]) /
+                plants.total,
             )
           : 0
       total += firms[j]
+    }
+    if (!p || !purchasing) {
+      buyers.length = owners.length = 0
+      firms.fill(0)
+      return
     }
     budget[25] = (0.35 * total) / p.price[25]
     budget[26] = (0.65 * total) / p.price[26]

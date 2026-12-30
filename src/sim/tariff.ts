@@ -129,11 +129,24 @@ function restriction(status: string, trust: number, item: number) {
   if (status === '経済制裁') return 0.65
 }
 
-export function tariffAllowed(w: World, seller: string, buyer: string, item: number) {
+export function tariffAllowed(
+  w: World, seller: string, buyer: string, items: number | readonly number[],
+) {
   if (seller === buyer) return true
-  if (auction?.world !== w) return Number.isFinite(tariff(w, seller, buyer, item))
-  const row = schedule(w, auction.importers, seller, buyer)
-  return restriction(row.status, row.trust, item) !== Infinity
+  let status: string, trust: number
+  if (auction?.world === w) {
+    const row = schedule(w, auction.importers, seller, buyer)
+    status = row.status
+    trust = row.trust
+  } else {
+    const key = relationKey(seller, buyer)
+    status = regime(w, seller, buyer, key)
+    trust = w.relations[key] ?? 0
+  }
+  if (typeof items === 'number') return restriction(status, trust, items) !== Infinity
+  for (const item of items)
+    if (restriction(status, trust, item) === Infinity) return false
+  return true
 }
 
 export function tariff(w: World, seller: string, buyer: string, item: number) {

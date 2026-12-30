@@ -1,3 +1,4 @@
+import { newLoan } from './loanRecord'
 import { YEAR, resources } from './core'
 import { cargoContext, type Bank } from './credit'
 import { cargoMonths } from './exports'
@@ -172,17 +173,7 @@ export function cargoFunds(w: World, sites: Base[]) {
       }
       if (data[at + 36]) audit?.shortage(b, name)
       if (amount > 0) {
-        const loan = old ?? {
-          name,
-          base: b.id,
-          principal: balance,
-          balance,
-          rate,
-          missed: 0,
-          stake: 0,
-          age: 0,
-          cargo: true,
-        }
+        const loan = old ?? newLoan(name, b.id, balance, rate, { cargo: true })
         if (old) {
           old.principal = balance
           old.rate = rate

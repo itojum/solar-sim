@@ -73,33 +73,47 @@ function emptyBook(): OccupationBook {
     defenseShare: 0,
   }
 }
-const customer = new Set([
-  '医療',
-  '介護',
-  '保育',
-  '教育・職業訓練',
-  '商業・生活支援',
-  '旅客・観光',
-])
 export const desk = new Set(['商社', 'オフィス', '情報通信', '金融・保険'])
-const licensed = new Set(['医療', '教育・職業訓練', '金融・保険', 'オフィス'])
+// A shop has the same post categories in hiring, vacancies and the
+// occupation ledger. Equipment levels and counts remain live.
+type Roles = { primary: number; specialist: number; crew: number }
+const production: Roles = { primary: manual, specialist: engineer, crew: 0.07 }
+const jobs = new Map<string, Roles>()
+function register(
+  name: string,
+  primary: number,
+  specialist = engineer,
+  crew = 0,
+) {
+  jobs.set(name, { primary, specialist, crew })
+}
+register('農場', farm, engineer, 0.02)
+register('造船所', manual, engineer, 0.18)
+register('研究所', scientist)
+register('大学', professional)
+for (const name of desk)
+  register(
+    name,
+    clerk,
+    name === '金融・保険' || name === 'オフィス' ? professional : engineer,
+  )
+for (const name of ['医療', '教育・職業訓練'])
+  register(name, service, professional)
+for (const name of ['介護', '保育', '商業・生活支援', '旅客・観光'])
+  register(name, service)
+function rolesFor(name: string) {
+  return jobs.get(name) ?? production
+}
 export function mainRole(name: string) {
-  if (name === '農場') return farm
-  if (name === '研究所') return scientist
-  if (name === '大学') return professional
-  if (customer.has(name)) return service
-  if (desk.has(name)) return clerk
-  return manual
+  return rolesFor(name).primary
 }
 // Technicians complement the existing engineer and automation constraints.
-// A staffed production line needs a minimum crew of trained operators.
 export function operatorShare(name: string, level: number) {
-  return operators(name, mainRole(name), level)
+  return operators(rolesFor(name), level)
 }
-function operators(name: string, role: number, level: number) {
-  if (role !== manual && role !== farm) return 0
-  const entry = name === '農場' ? 0.02 : name === '造船所' ? 0.18 : 0.07
-  return Math.min(0.45, entry + 0.035 * Math.max(0, level - 1))
+function operators(job: Roles, level: number) {
+  if (!job.crew) return 0
+  return Math.min(0.45, job.crew + 0.035 * Math.max(0, level - 1))
 }
 export function generalEducation(b: Base) {
   const a = b.academy
@@ -167,27 +181,20 @@ function addPosts(
 
 function distribute(
   level: number,
-  name: string,
+  job: Roles,
   count: number,
-  first: number,
   experts: number,
   counts: number[],
   wages?: number[],
   wage = 0,
 ) {
-  if (name === '大学' || name === '研究所')
+  const first = job.primary
+  if (first === professional || first === scientist)
     return addPosts(counts, wages, wage, first, count)
   const trained = Math.min(count, Math.max(0, experts))
-  if (trained)
-    addPosts(
-      counts,
-      wages,
-      wage,
-      licensed.has(name) ? professional : engineer,
-      trained,
-    )
+  if (trained) addPosts(counts, wages, wage, job.specialist, trained)
   let left = count - trained
-  const crew = Math.min(left, Math.floor(operators(name, first, level) * count))
+  const crew = Math.min(left, Math.floor(operators(job, level) * count))
   addPosts(counts, wages, wage, skilled, crew)
   left -= crew
   const managers = Math.floor(left / 40)
@@ -209,9 +216,8 @@ export function workplace(b: Base, name: string) {
     shop.manualShift
       ? 1
       : (b.equipment?.[name]?.levels.automation ?? b.labor?.automation ?? 1),
-    name,
+    rolesFor(name),
     shop.workers,
-    mainRole(name),
     shop.specialists ?? 0,
     out,
   )
@@ -243,32 +249,22 @@ export function closeOccupations(b: Base) {
     const n = x.workers ?? 0
     const open = Math.max(0, (x.openings ?? 0) - n)
     if (!n && !open) continue
-    const role = mainRole(name)
+    const job = rolesFor(name)
     const level = x.manualShift
       ? 1
       : (gear?.levels.automation ?? l.automation ?? 1)
     if (n)
-      distribute(
-        level,
-        name,
-        n,
-        role,
-        x.specialists ?? 0,
-        o.employed,
-        o.wages,
-        x.wage,
-      )
+      distribute(level, job, n, x.specialists ?? 0, o.employed, o.wages, x.wage)
     if (open)
       distribute(
         level,
-        name,
+        job,
         open,
-        role,
         Math.ceil(specialistShare(name, b) * open),
         o.vacancies,
       )
     if (x.trainedLimit != null)
-      o.mismatch[role] += Math.max(0, n - x.trainedLimit)
+      o.mismatch[job.primary] += Math.max(0, n - x.trainedLimit)
   }
   // Existing public pay covers staff seconded from administrative and site
   // contracts. It has already gone to households. Do not post it again.

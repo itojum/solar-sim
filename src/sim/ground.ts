@@ -226,6 +226,8 @@ export type Depot = {
 }
 type Inspection = 'opening' | 'afterFlights'
 export type Supply = {
+  // Lower bound for the TS auction, including zero-distance freight.
+  minimum?: number
   preference: number
   depot: Depot
   left: number
@@ -979,6 +981,7 @@ function prepareLots(
   ordered: Request[],
 ) {
   let competitive = false
+  const baseFreight = 0.008 * products[i].mass
   // Keep the price and remaining quantities with each depot while the
   // current product is on the market. No per-product map rebuild.
   for (let r = 0; r < trading.length; r++) {
@@ -1035,11 +1038,12 @@ function prepareLots(
       if (!depot.available) continue
       const held = stock(b, i)
       if (!(held > 0)) continue
-      // Contract and spot quotes both require ask < bid. A warehouse
-      // that also buys this item still participates in the shared-credit
-      // eligibility check, even when its asking price cannot win.
+      // Even an immediate domestic delivery has a freight floor. Keep
+      // the same grouping as localFreight. A warehouse which also buys
+      // still participates in the eligibility check if its ask cannot win.
       const ask = depot.row.ask(i)
-      if (ask >= highest && !(left > 0)) continue
+      const minimum = ask >= 0 ? ask + (baseFreight + ask * 0.008) : ask
+      if (minimum >= highest && !(left > 0)) continue
       const owned = merchantOffer(w, b, i)
       if (!(b.plant.target[i] > 0 || owned > 0 || depot.resale?.has(i)))
         continue
@@ -1057,6 +1061,7 @@ function prepareLots(
         nextLot: undefined,
         checked: undefined,
         ask: 0,
+        minimum: 0,
         preference: 1,
         keep: 0,
         use: 0,
@@ -1066,7 +1071,8 @@ function prepareLots(
       offer.nextLot = undefined
       offer.checked = free <= held ? 'opening' : undefined
       offer.ask = ask
-      if (ask < highest) competitive = true
+      offer.minimum = minimum
+      if (minimum < highest) competitive = true
       offer.preference = 1 - 0.01 * workplaceSignal(w.companies, workshop(b, i))
       offer.keep = Math.min(free, b.plant.inputs[i])
       offer.use = depot.processing![i]
@@ -1677,7 +1683,7 @@ export function groundMarket(
         order = to.order
       if (!source || !order || order.resale || !(order.left > 0)) continue
       // Freight and quality cannot rescue a bid below the asking price.
-      if (!(source.left > 0) || source.ask >= order.bid) continue
+      if (!(source.left > 0) || source.minimum! >= order.bid) continue
       if (!lineDemand(to.b, i)) continue
       const q = quote(w, source, order, i, contractQuote, a)
       if (q) {
@@ -1762,17 +1768,14 @@ export function groundMarket(
     if (!orders.length || (!auction && !sellers.length)) return
     if (!auction && sellers.length > 1) rank(sellers, byAsk)
     let count = 0, active = 0
-    const baseFreight = 0.008 * products[i].mass
     if (!auction) for (let j = 0; j < orders.length; j++) {
       const order = orders[j]
       if (separate && !shipping && !canBid(order, i)) continue
       order.start = count
       for (let k = 0; k < sellers.length; k++) {
         const seller = sellers[k]
-        // Sorted asks. Even a zero-distance domestic shipment must pay
-        // this much freight. Keep the same grouping as localFreight.
-        if (seller.ask >= order.bid ||
-          (seller.ask >= 0 && seller.ask + (baseFreight + seller.ask * 0.008) >= order.bid)) break
+        // The delivered lower bound is monotone in the sorted asks.
+        if (seller.minimum! >= order.bid) break
         if (
           seller.depot.region.sites.length === 1 &&
           seller.keep >= seller.quantity &&

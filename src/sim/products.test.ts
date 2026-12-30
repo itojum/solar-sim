@@ -8,6 +8,7 @@ import * as production from './products'
 import * as costing from './costing'
 import { factoryFor } from './factories'
 import { grade } from './quality'
+import { cooperative, splitLot } from './plots'
 import { initializePlant, productionMonth } from './accounts'
 import { createWorld, resources, step } from './index'
 import { productionAreas } from './baseIndex'
@@ -305,4 +306,35 @@ it('releases resident views before slot swaps and memory growth', () => {
   expect(Array.isArray(a.p.stock)).toBe(true)
   expect(a.p.stock[7]).toBe(42)
   expect(b.plant!.stock[7]).toBe(18)
+})
+
+it('refreshes production snapshots when an equal-sized list is reordered and retooled', () => {
+  const { b, f } = home()
+  b.factories = ['製鋼所', 'ガラス工場']
+  manufacture(b, f, b.plant!, false)
+  b.factories.splice(0, 2, 'ガラス工場', '食品工場')
+  initializeMethods(b, f)
+  b.equipment!.ガラス工場.levels.automation = 5
+  const fresh = structuredClone(b)
+  const owner = structuredClone(f)
+  manufacture(b, f, b.plant!, false)
+  manufacture(fresh, owner, fresh.plant!, false)
+  expect(b.plant).toEqual(fresh.plant)
+  expect(b.businesses).toEqual(fresh.businesses)
+})
+
+it('preserves an earlier power-adjusted recipe after a production mode switch', () => {
+  const { b } = home()
+  const plot = cooperative(15)
+  splitLot(plot, '', 'a', 2)
+  b.plots = { 製鋼所: plot }
+  const full = production.processRecipe(b, 15)
+  plot.lots[1].method = '省電力'
+  const first = production.processRecipe(b, 15)
+  const quoted = structuredClone(first)
+  expect(first).not.toEqual(full)
+  expect(production.processRecipe(b, 15)).toBe(first)
+  plot.lots[0].method = '省電力'
+  expect(production.processRecipe(b, 15)).not.toEqual(first)
+  expect(first).toEqual(quoted)
 })

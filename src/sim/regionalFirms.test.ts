@@ -314,3 +314,17 @@ it('publishes this closing’s pooled accounts when only a branch identity or st
   bShop.state = '稼働'
   check(25)
 })
+
+it('uses common weights only for firms represented across the whole district', () => {
+  const { a, b, name, aShop, open, market } = pair()
+  a.businesses!.食品工場 = { ...aShop }
+  a.industry = 1
+  b.industry = 3
+  open()
+  expect(firmBranches(market, name)!.map((x) => x.weight)).toEqual([0.25, 0.75])
+  expect(firmBranches(market, '食品工場')![0].weight).toBe(1)
+  b.industry = 1
+  open()
+  expect(firmBranches(market, name)!.map((x) => x.weight)).toEqual([0.5, 0.5])
+  expect(firmBranches(market, '食品工場')![0].weight).toBe(1)
+})

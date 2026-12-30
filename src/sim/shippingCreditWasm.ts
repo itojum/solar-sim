@@ -1,3 +1,4 @@
+import { newLoan } from './loanRecord'
 import type { liveWorld } from '../wasm/live'
 import { merchantLoan, type Bank } from './credit'
 import { START_DAY, YEAR } from './core'
@@ -200,17 +201,7 @@ export function commitPurchase(
       if (pool && prior !== undefined) pool.cash = prior
       return false
     }
-    const loan: Loan = old ?? {
-      name: '港の商社',
-      base: b.id,
-      principal: d[44],
-      balance: d[43],
-      rate: bank.rate,
-      missed: 0,
-      stake: 0,
-      age: 0,
-      merchant: 0,
-    }
+    const loan = old ?? newLoan('港の商社', b.id, d[44], bank.rate, { merchant: 0 })
     if (!old) bank.book.push(loan)
     loan.balance = d[43]
     loan.principal = d[44]

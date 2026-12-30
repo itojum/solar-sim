@@ -1,3 +1,4 @@
+import { newLoan } from './loanRecord'
 import type { liveWorld } from '../wasm/live'
 import type { Base, Business, World } from './types'
 import type { Workshop } from './plots'
@@ -387,22 +388,11 @@ export function investCompanies(
     if (loan) {
       const local = action === 2,
         bank = w.factions[local ? b.ownerId : f.country].bank!
-      const contract = {
-        name: local ? '支店 ' + f.id + ' ' + name : '本社 ' + f.id,
-        base: local ? b.id : f.home,
-        principal: loan,
-        balance: loan,
-        rate: bank.rate,
-        missed: 0,
-        stake: 0,
-        age: 0,
-      }
       if (local) {
-        bank.book.push({
-          ...contract,
+        bank.book.push(newLoan('支店 ' + f.id + ' ' + name, b.id, loan, bank.rate, {
           branch: { owner: f.id, activity: name },
           term: 16,
-        })
+        }))
         f.branches.find((t) => t.base === b.id && t.name === name)!.finance = {
           lender: b.ownerId,
           balance: loan,
@@ -411,7 +401,10 @@ export function investCompanies(
           missed: 0,
         }
       } else {
-        bank.book.push({ ...contract, company: f.id, term: 12 })
+        bank.book.push(newLoan('本社 ' + f.id, f.home, loan, bank.rate, {
+          company: f.id,
+          term: 12,
+        }))
         f.debt = data[k + 13]
         f.drawn = data[k + 14]
       }

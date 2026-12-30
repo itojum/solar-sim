@@ -21,6 +21,7 @@ export type Register = {
     sources: { site: Base; rows: readonly Workplace[] }[]
     rows: RegionalRow[]
     active: RegionalRow[]
+    shares: Float64Array
     size: number
   }
 }

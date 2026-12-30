@@ -91,7 +91,11 @@ it('keeps contract eligibility in sync with duties across trade restrictions', (
     const allowed = Array.from({ length: 40 }, (_, i) =>
       Number.isFinite(tariff(w, a.id, b.id, i)),
     )
+    const parts = [34, 35, 36, 24]
+    const canBuild = parts.every((i) => allowed[i])
+    expect(tariffAllowed(w, a.id, b.id, parts)).toBe(canBuild)
     withTariffBook(w, () => {
+      expect(tariffAllowed(w, a.id, b.id, parts)).toBe(canBuild)
       for (let i = 0; i < allowed.length; i++)
         expect(tariffAllowed(w, a.id, b.id, i)).toBe(allowed[i])
     })

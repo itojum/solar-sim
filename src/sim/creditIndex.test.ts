@@ -7,6 +7,7 @@ import {
   merchantLoan,
   openBank,
   purchaseRoom,
+  withBankCalendar,
   withLoanIndex,
 } from './credit'
 import { externalOffer } from './externalCredit'
@@ -104,4 +105,55 @@ it('finances a partial export purchase once and reopens only repaid principal', 
   expect(bank.book[0]).toMatchObject({ merchant: 100, balance: 100, principal: 120 })
   expect(bank.cash).toBe(300)
   expect(bank.loans).toBe(100)
+})
+
+it('retires import maturities in order and clears delinquency after a partial payment', () => {
+  const w = coldWorld(23)
+  const b = w.bases.b0
+  const f = w.factions[b.ownerId]
+  const bank = (f.bank = openBank())
+  bank.cash = bank.equity = 400
+  b.office = undefined
+  expect(financePurchase(f, b, 4, 90)).toBe(true)
+  expect(financePurchase(f, b, 7, 180)).toBe(true)
+  expect(financePurchase(f, b, 10, 270)).toBe(true)
+  const loan = bank.book[0]
+  loan.missed = 1
+  b.merchants = 15
+  collectPurchase(b, bank)
+  expect(loan.imports).toEqual([{ due: 270, amount: 6 }])
+  expect(loan.missed).toBe(0)
+  expect(bank.loans).toBe(6)
+  expect(bank.cash).toBe(394)
+  expect(b.merchants).toBe(0)
+})
+
+it('keeps live loan references, then resets on a replaced book or a discontinuity', () => {
+  const w = coldWorld(23)
+  const bank = openBank()
+  const first = {
+    name: '商社', base: 'b0', principal: 10, balance: 10,
+    rate: 0.05, missed: 0, stake: 0, age: 0, merchant: 0,
+  }
+  bank.book.push(first)
+  w.day++
+  withBankCalendar(w, 1, 1, () => {
+    expect(merchantLoan(bank, 'b0')).toBe(first)
+  })
+  w.day++
+  first.balance = 4
+  const second = { ...first, base: 'b1' }
+  bank.book.push(second)
+  withBankCalendar(w, 2, 1, () => {
+    expect(merchantLoan(bank, 'b0')?.balance).toBe(4)
+    expect(merchantLoan(bank, 'b1')).toBe(second)
+    bank.book = [second]
+    expect(merchantLoan(bank, 'b0')).toBeUndefined()
+  })
+  w.day += 2
+  bank.book[0] = first
+  withBankCalendar(w, 4, 1, () => {
+    expect(merchantLoan(bank, 'b0')).toBe(first)
+    expect(merchantLoan(bank, 'b1')).toBeUndefined()
+  })
 })

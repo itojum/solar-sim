@@ -1,7 +1,7 @@
 import { surveyHulls, suppliers, orderHull, ferryQuote } from './shipSupplyWasm'
 import { engine as wasm } from '../wasm/engine'
 import { recoveredMetal } from './orbitalService'
-import { baseIndex } from './baseIndex'
+import { baseIndex, regionKey } from './baseIndex'
 import { addShip, shipGroups, shipIds } from './shipIds'
 import { methodTech } from './methods'
 import { engineLimit, onboard, hold } from './depot'
@@ -31,7 +31,7 @@ import { marketPrices } from './market'
 import { products } from './products'
 import { canLoad, costForLeg, load } from './shipCosts'
 import { separation } from './strategy'
-import { tariff } from './tariff'
+import { tariffAllowed } from './tariff'
 import type { Base, Goods, Ship, World } from './types'
 
 type Size = { mass: number; volume: number }
@@ -164,9 +164,7 @@ function allowed(w: World, from: Base, to: Base) {
   return (
     ready(from) &&
     ready(to) &&
-    shipParts.every((i) =>
-      Number.isFinite(tariff(w, from.ownerId, to.ownerId, i)),
-    )
+    tariffAllowed(w, from.ownerId, to.ownerId, shipParts)
   )
 }
 
@@ -600,11 +598,32 @@ function surveyTS(
   if (route && beginOverhaul(w, port, size, minimumDV, stress)) return true
   const limit = moorings(port)
   if (count > limit || (count === limit && !obsolete)) return false
-  for (const site of sites)
-    for (const o of site.shipOrders ?? [])
+  if (!ahead) for (const site of sites) {
+    if (!site.shipOrders?.length) continue
+    for (const o of site.shipOrders)
       if (o.targetId === port.id && o.buyer === port.ownerId && ++due >= hails)
         return hold(port, w.day, busyReason(site))
+  }
   return { stress, minimumDV, count, limit, obsolete }
+}
+
+// The base index is replaced on settlements and ownership changes.
+// Only distance and nationality determine rank. Never cache which ports
+// are open, permitted to sell, or have a free hull or a vacant slip.
+const supplierRanks = new WeakMap<readonly Base[], Map<string, Base[]>>()
+function supplierOrder(sites: readonly Base[], port: Base) {
+  let markets = supplierRanks.get(sites)
+  if (!markets) supplierRanks.set(sites, (markets = new Map()))
+  const key = regionKey(port.ownerId, port.bodyId)
+  let ranked = markets.get(key)
+  if (!ranked) {
+    ranked = sites.map((b) => ({
+      b,
+      rank: separation(port.bodyId, b.bodyId) + Number(port.ownerId !== b.ownerId) * 2,
+    })).sort((a, b) => a.rank - b.rank).map(({ b }) => b)
+    markets.set(key, ranked)
+  }
+  return ranked
 }
 
 function suppliersTS(
@@ -614,36 +633,20 @@ function suppliersTS(
   minimumDV: number,
   sites: readonly Base[],
 ) {
-  const alternatives: { b: Base; rank: number }[] = []
-  let closed: Base | undefined
-  for (const b of sites) {
+  // A closed domestic yard receives the first unserved order in
+  // registration order, independently of the three ranked suppliers.
+  const closed = baseIndex(w).byOwner.get(port.ownerId)?.find(
+    b => b !== port && ready(b) && b.businesses?.造船所?.state === '閉鎖',
+  )
+  const bids: { b: Base; h?: ParkedHull }[] = []
+  for (const b of supplierOrder(sites, port)) {
     if (b === port || !ready(b)) continue
-    if (
-      !closed &&
-      b.ownerId === port.ownerId &&
-      b.businesses?.造船所?.state === '閉鎖'
-    )
-      closed = b
     if (!(
       (b.parked?.length ?? 0) > 1 ||
       (yardPotential(b) > 0 &&
         b.facilities[5].level > (b.shipOrders?.length ?? 0))
-    ))
-      continue
-    const rank =
-      separation(port.bodyId, b.bodyId) + Number(port.ownerId !== b.ownerId) * 2
-    // Stable top three. An equally ranked later site cannot displace a bid.
-    if (alternatives.length === 3 && rank >= alternatives[2].rank) continue
+    )) continue
     if (!allowed(w, b, port)) continue
-    let i = alternatives.length
-    if (i === 3) i--
-    while (i && alternatives[i - 1].rank > rank) {
-      alternatives[i] = alternatives[i - 1]
-      i--
-    }
-    alternatives[i] = { b, rank }
-  }
-  const bids = alternatives.map(({ b }) => {
     let h: ParkedHull | undefined
     if (b.parked && b.parked.length > 1)
       for (const old of b.parked)
@@ -654,8 +657,9 @@ function suppliersTS(
           loadRatio(size, old) <= 1 + 1e-10
         )
           h = old
-    return { b, h }
-  })
+    bids.push({ b, h })
+    if (bids.length === 3) break
+  }
   return { closed, bids }
 }
 

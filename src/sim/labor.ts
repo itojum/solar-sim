@@ -9,7 +9,7 @@ import {
   settleMarket,
 } from './laborWasm'
 import { workplaceSignal } from './companyTrust'
-import { workplaces, invalidateWorkplaces, operatingSites } from './workplaces'
+import { workplaces, invalidateWorkplaces, operatingSites, type Workplace } from './workplaces'
 import { procedurePay, throughput } from './serviceMethods'
 import { systemScope, operatorPremium, toolsAt } from './workstations'
 import { officeWork } from './businessOffice'
@@ -209,9 +209,55 @@ export function manualShift(b: Base, name: string, x: Business, level: number) {
   return p.stock[i] < p.target[i] && manual > mechanized * 1.1
 }
 
-// Catalogue recipes are immutable. Cache only this part, never staffing or demand.
-const catalogWork: Record<string, number> = Object.create(null)
-function vacancies(b: Base, name: string, slot: number | undefined) {
+// These coefficients depend on the catalogue and equipment generation
+// only. The hiring pass still reads actual pay, skills, demand and robots.
+function jobProfile(name: string) {
+  const school = academic(name)
+  const service = isService(name) ? name : undefined
+  const industrial = !school && !service
+  let work = 0
+  for (const i of factoryItems(name)) work += normal[i] * products[i].price
+  const qualification: number[] = [],
+    premium: number[] = [],
+    automated: number[] = []
+  for (let level = 0; level <= maxEfficiency; level++) {
+    qualification.push(
+      industrial ? Math.max(level - 1, 20 * operatorShare(name, level)) : 0,
+    )
+    premium.push(level > 1 ? productivityPremium(name, level) - 1 : 0)
+    automated.push(automationRate(name, name === '商社' ? 1 : level))
+  }
+  return {
+    work,
+    qualification,
+    premium,
+    automated,
+    industrial,
+    specialist: service ? undefined : specialistShare(name),
+    level: school
+      ? 1
+      : service
+        ? name === '医療' || name === '情報通信' || name === '教育・職業訓練'
+          ? 2
+          : 1
+        : undefined,
+    label:
+      name === 'オフィス'
+        ? '企業向けサービス'
+        : school
+          ? name === '研究所'
+            ? '専門研究'
+            : '職業教育'
+          : service
+            ? '対人サービス'
+            : undefined,
+  }
+}
+type Profile = ReturnType<typeof jobProfile>
+const profiles: Record<string, Profile> = Object.create(null)
+
+function vacancies(b: Base, post: Post) {
+  const { name, slot } = post
   if (name === '商社') return b.office?.posts ?? 0
   if (name === '造船所') {
     const backlog =
@@ -227,13 +273,7 @@ function vacancies(b: Base, name: string, slot: number | undefined) {
       (utilityJobs[slot] / (slot === 3 ? toolsAt(b, name) : 1)) *
       siteScale(b, slot)
     )
-  let value = catalogWork[name]
-  if (value === undefined) {
-    value = 0
-    for (const i of factoryItems(name)) value += normal[i] * products[i].price
-    catalogWork[name] = value
-  }
-  return scale * value * 1.55
+  return scale * post.profile.work * 1.55
 }
 type Bid = {
   reputation: number
@@ -633,6 +673,7 @@ export function recruit(b: Base, automation: number, companies?: World['companie
 // jobs it advertises. Keep only catalogue facts and the first matching
 // facility slot. The population and demand checks still run every time.
 type Post = {
+  profile: Profile
   name: string
   factory: boolean
   school: boolean
@@ -648,6 +689,8 @@ type Roster = {
   facilities: string[]
   active: Set<string>
   posts: Post[]
+  source?: readonly Workplace[]
+  inactive: Workplace[]
 }
 const rosters = new WeakMap<Base, Roster>()
 const currentNames: string[] = []
@@ -684,6 +727,7 @@ function roster(b: Base) {
     const school = academic(name)
     const service = isService(name) ? name : undefined
     return {
+      profile: (profiles[name] ??= jobProfile(name)),
       name,
       factory,
       school,
@@ -694,7 +738,9 @@ function roster(b: Base) {
       slot: slot < 0 ? undefined : slot,
     }
   })
-  const current = { names: names.slice(), factories, facilities, active, posts }
+  const current: Roster = {
+    names: names.slice(), factories, facilities, active, posts, inactive: [],
+  }
   rosters.set(b, current)
   return current
 }
@@ -728,18 +774,25 @@ function prepareOffers(
   const protectedJobs = employmentProtected(b)
   const scale = prev?.force ? Math.min(1, force / prev.force) : 1
   prepareServices(b)
-  const { active, posts } = roster(b)
+  const positions = roster(b)
+  const { active, posts, inactive } = positions
   const live = engine?.world
   const rows = live && marketRows(b, force, hours, scale, reference, premium)
-  for (const { name, shop: x } of workplaces(books)) {
-    if (!active.has(name)) {
-      x.departures = x.workers ?? 0
-      x.hired = x.disbursed = 0
-      x.workers = x.jobs = x.openings = x.payroll = x.specialists = 0
-    }
+  // Only a change to the job roster or to the ordered list of businesses
+  // can change which establishments have ceased advertising vacancies.
+  const shops = workplaces(books)
+  if (positions.source !== shops) {
+    positions.source = shops
+    inactive.length = 0
+    for (const row of shops) if (!active.has(row.name)) inactive.push(row)
+  }
+  for (const { shop: x } of inactive) {
+    x.departures = x.workers ?? 0
+    x.hired = x.disbursed = 0
+    x.workers = x.jobs = x.openings = x.payroll = x.specialists = 0
   }
   for (const post of posts) {
-    const { name, factory, slot, service, school, skill } = post
+    const { name, factory, service, school, skill, profile } = post
     if (!books[name]) invalidateWorkplaces(books)
     const x: Business = (books[name] ??= layOutBusiness({
       state: '稼働',
@@ -751,13 +804,7 @@ function prepareOffers(
       reason: '初回決算待ち',
     }))
     const gear = b.equipment?.[name]
-    let level = school
-      ? 1
-      : service
-        ? name === '医療' || name === '情報通信' || name === '教育・職業訓練'
-          ? 2
-          : 1
-        : (gear?.levels.automation ?? automation)
+    let level = profile.level ?? gear?.levels.automation ?? automation
     if (post.manual) {
       x.manualShift = manual ? manual.has(x) : manualShift(b, name, x, level)
       if (x.manualShift) level = 1
@@ -772,7 +819,8 @@ function prepareOffers(
         ? (gear?.levels.automation ?? 1)
         : level
     const improvement =
-      installed > 1 ? productivityPremium(name, installed) - 1 : 0
+      profile.premium[installed] ??
+      (installed > 1 ? productivityPremium(name, installed) - 1 : 0)
     // Operators compete on what the installed machines can deliver.
     // Offices can bid for premium work only if households ordered it.
     // Farm wage offers absorb one third of the log change in area per worker.
@@ -783,17 +831,10 @@ function prepareOffers(
         ? Math.min(systemScope(tools), b.serviceMarket?.[service]?.quality ?? 1)
         : tools
     x.method =
-      name === 'オフィス'
-        ? '企業向けサービス'
-        : school
-          ? name === '研究所'
-            ? '専門研究'
-            : '職業教育'
-          : service
-            ? '対人サービス'
-            : x.manualShift
-              ? '手動運転'
-              : methods[level] ?? (b.unmanned ? '無人・' : '') + efficiencyLabel(level)
+      profile.label ??
+      (x.manualShift
+        ? '手動運転'
+        : methods[level] ?? (b.unmanned ? '無人・' : '') + efficiencyLabel(level))
     const operator = operatorPremium(b, name, scope, gear?.levels.automation ?? 1)
     const procedure = service ? procedurePay(b, name) : 1
     if (rows) {
@@ -802,7 +843,7 @@ function prepareOffers(
         operator, procedure, tools,
         service || school || name === 'オフィス' || !force || x.state === '閉鎖'
           ? 0
-          : vacancies(b, name, slot),
+          : vacancies(b, post),
         protectedJobs, companies,
       )
       continue
@@ -833,7 +874,7 @@ function prepareOffers(
     // Loss-making workshops cannot bid as though the unfilled vacancies
     // generated revenue. Use several closings of cash earnings to separate
     // prolonged losses from a one-off purchase. Keep service pricing separate.
-    const industrial = !school && !service
+    const industrial = profile.industrial
     const trend = promise ?? x.earningsTrend ?? x.profit
     const pressure =
       industrial && trend < 0
@@ -878,7 +919,7 @@ function prepareOffers(
     const visits = service ? serviceWork(b, service, reference, hours) : undefined
     if (visits && tools > 1) x.wage = Math.min(x.wage, visits.wageBudget)
     const tasks = name === 'オフィス' ? officeWork(b, reference, hours) : visits
-    x.openings = planPositions(b, name, x, hours, force, level, school, slot, tasks)
+    x.openings = planPositions(b, post, x, hours, force, level, tasks)
     const plot = b.plots?.[name]
     const contracted = !!service && plot?.item === -1
     if (!school && prior > 0 && x.openings > 0)
@@ -898,9 +939,8 @@ function prepareOffers(
         ? Math.min(target, x.wage)
         : undefined
     const qualification =
-      service || school
-        ? 0
-        : Math.max(level - 1, 20 * operatorShare(name, level))
+      profile.qualification[level] ??
+      (industrial ? Math.max(level - 1, 20 * operatorShare(name, level)) : 0)
     // Retirement and voluntary mobility accumulate even in a two-person firm.
     const exits = prior * 0.012 + (x.exitRemainder ?? 0)
     const natural = Math.min(prior - quits, Math.floor(exits))
@@ -928,7 +968,7 @@ function prepareOffers(
     x.workers = retained
     kept += x.workers
 
-    const shareRequired = specialistShare(name, b)
+    const shareRequired = profile.specialist ?? specialistShare(name, b)
     const bid = (bids[count++] ??= {
       office: false,
       shareService: false,
@@ -954,7 +994,7 @@ function prepareOffers(
     bid.qualification = qualification
     bid.credential = Math.max(
       shareRequired,
-      ((level - 1) / 160) * Number(!service && !school),
+      ((level - 1) / 160) * Number(industrial),
     )
     bid.training = qualification / 20
     bid.shop = x
@@ -973,15 +1013,14 @@ function prepareOffers(
 // Compute vacancies at the newly quoted wage before applying retention.
 function planPositions(
   b: Base,
-  name: string,
+  post: Post,
   x: Business,
   hours: number,
   force: number,
   level: number,
-  school: boolean,
-  slot: number | undefined,
   tasks?: { demand: number; output: number },
 ) {
+  const { name, school } = post
   if (tasks && tasks.demand > 0 && x.state === '休止') {
     x.state = '稼働'
     x.rate = 1
@@ -997,17 +1036,21 @@ function planPositions(
   } else {
     // Expanded lines share crews. Capacity still scales with all lines.
     const posts =
-      ((vacancies(b, name, slot) * 40) / hours) * Math.sqrt(plantLines(b, x))
+      ((vacancies(b, post) * 40) / hours) * Math.sqrt(plantLines(b, x))
     const installedLevel = name === '商社' ? 1 : level
+    const standard =
+      post.profile.automated[level] ?? automationRate(name, installedLevel)
     if (x.robots && x.manualShift) x.robots.share = 0
     else if (x.robots)
       x.robots.share = robotShare(
         b,
         name,
         x,
-        posts * (1 - automationRate(name, installedLevel)),
+        posts * (1 - standard),
       )
-    const automated = automationRate(name, installedLevel, x.robots?.share)
+    const automated = x.robots
+      ? automationRate(name, installedLevel, x.robots.share)
+      : standard
     x.jobs = Math.max(1, Math.round(posts * (1 - automated)))
   }
   if (x.state === '休止') return 0

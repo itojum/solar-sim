@@ -269,3 +269,16 @@ it('retains enterprise order after a same-size factory replacement', () => {
   expect(b.labor).toEqual(fresh.labor)
   expect(b.businesses).toEqual(fresh.businesses)
 })
+
+it('clears a replaced inactive business even with an unchanged list of vacancies', () => {
+  const b = coldWorld(2026).bases.b0
+  recruit(b, 1)
+  const books = b.businesses!
+  books.旧工場 = { ...books.浄水施設, workers: 10 }
+  recruit(b, 1)
+  expect(books.旧工場.workers).toBe(0)
+  books.旧工場 = { ...books.旧工場, workers: 4 }
+  recruit(b, 1)
+  expect(books.旧工場.workers).toBe(0)
+  expect(books.旧工場.departures).toBe(4)
+})

@@ -6,6 +6,7 @@ import { fundImport, hold, importRoom } from './importFunds'
 import { released, shipResale, merchantOffer } from './resale'
 import { exportable } from './regionalPolicy'
 import { consign } from './sales'
+import { departureMix } from './origins'
 import { payer, shipGroups, shipIds } from './shipIds'
 import { agreement, agreedPrice, placeOrder } from './agreements'
 import { requestFreighter } from './shipyard'
@@ -25,7 +26,7 @@ import {
   roundTrip,
   type FreightPlan,
 } from './haul'
-import { loadRatio, maxQuantity, cargoSize } from './freighter'
+import { loadRatio, maxQuantity, productSize } from './freighter'
 import { retention } from './products'
 import { tariff } from './tariff'
 import { marketPrices, tradeQuote, type TradeQuote } from './market'
@@ -139,38 +140,53 @@ export function resourceBook() {
   }
 }
 
+type Groups = ReturnType<typeof shipGroups>
+
+function inbound(
+  w: World, target: Base, r: Resource, groups: Groups, ids: readonly string[],
+) {
+  let pending = 0
+  for (const id of groups ? (groups.bound.get(target.id) ?? []) : ids) {
+    const s = w.ships[id]
+    if (s && s.targetId === target.id && !s.travel) pending += s.cargo[r]
+  }
+  return pending
+}
+
+function outstanding(w: World, owner: string, groups: Groups, ids: readonly string[]) {
+  let locked = 0
+  if (w.lastMile)
+    for (const load of w.lastMile)
+      if (payer(load) === owner) locked += load.contract!.cost
+  for (const id of groups ? (groups.owner.get(owner) ?? []) : ids) {
+    const s = w.ships[id]
+    if (!s || payer(s) !== owner) continue
+    locked += s.contract?.cost ?? s.quote?.cost ?? 0
+    if (s.parcels) for (const p of s.parcels) locked += p.contract.cost
+  }
+  // A return leg can reuse the ID, so check the current invoice again.
+  if (groups)
+    for (const id of groups.sponsored.get(owner) ?? []) {
+      const s = w.ships[id]
+      if (s?.contract?.relay && payer(s) === owner) locked += s.contract.cost
+    }
+  return locked
+}
+
 export function exposure(
   w: World,
   origin: Base,
   target: Base,
   r: Resource,
   book?: ReturnType<typeof resourceBook>,
+  ids = shipIds(w),
 ) {
-  const ids = shipIds(w)
   if (!book) {
     const groups = shipGroups(w)
-    let pending = 0, locked = 0
-    if (w.lastMile)
-      for (const load of w.lastMile)
-        if (payer(load) === origin.ownerId) locked += load.contract!.cost
-    for (const id of groups ? (groups.bound.get(target.id) ?? []) : ids) {
-      const s = w.ships[id]
-      if (s && s.targetId === target.id && !s.travel) pending += s.cargo[r]
+    return {
+      pending: inbound(w, target, r, groups, ids),
+      locked: outstanding(w, origin.ownerId, groups, ids),
     }
-    for (const id of groups ? (groups.owner.get(origin.ownerId) ?? []) : ids) {
-      const s = w.ships[id]
-      if (!s || payer(s) !== origin.ownerId) continue
-      locked += s.contract?.cost ?? s.quote?.cost ?? 0
-      if (s.parcels) for (const p of s.parcels) locked += p.contract.cost
-    }
-    // A return leg can reuse the ID, so check the current invoice again.
-    if (groups)
-      for (const id of groups.sponsored.get(origin.ownerId) ?? []) {
-        const s = w.ships[id]
-        if (s?.contract?.relay && payer(s) === origin.ownerId)
-          locked += s.contract.cost
-      }
-    return { pending, locked }
   }
   while (book.read < ids.length) {
     const s = w.ships[ids[book.read++]]
@@ -208,16 +224,23 @@ function quote(
   convoy?: Route,
 ) {
   const f = w.factions[origin.ownerId]
+  const r = order.resource
+  const growth = surplusRate(target, r, false)
+  // A strategic reserve can make a full store bid for a spot cargo.
+  // It still has no receiving room when it is also a net producer.
+  if (growth >= 0 && target.stock[r] >= target.reserves[r]) return
   const route = convoy ? structuredClone(convoy) : cargoRoute(w, origin, target)
   if (!route) return
-  const r = order.resource
   const item = resources.indexOf(r)
-  const { pending, locked } = exposure(w, origin, target, r, book)
+  const ids = shipIds(w)
+  const groups = book ? undefined : shipGroups(w)
+  const renewal = book ? exposure(w, origin, target, r, book, ids) : undefined
+  const pending = renewal?.pending ?? inbound(w, target, r, groups, ids)
   const room =
     target.reserves[r] -
     target.stock[r] -
     pending -
-    surplusRate(target, r, false) * (route.arrive - w.day)
+    growth * (route.arrive - w.day)
   const terms = convoy ? undefined : agreement(w, origin, target, item)
   // A tug carries gangue as well as the recoverable metal. Only the metal
   // crosses the market ledger; the full rock mass occupies the hold.
@@ -230,17 +253,14 @@ function quote(
     fraction * maxQuantity(f, item),
   )
   if (quantity <= 0) return
-  const cargo = empty()
-  cargo[r] = quantity
-  const manifest = () =>
-    cargoSize(towing ? { ...cargo, metal: cargo.metal / fraction } : cargo)
+  const manifest = () => productSize(item, towing ? quantity / fraction : quantity)
   let plan = roundTrip(w, origin, target, route, manifest())
   if (!plan) {
     let available = 0
     for (const hull of origin.parked ?? [])
       available = Math.max(available, fraction * maxQuantity(f, item, hull))
     if (available > 0 && available < quantity) {
-      quantity = cargo[r] = available
+      quantity = available
       plan = roundTrip(w, origin, target, route, manifest())
     }
     if (!plan) {
@@ -249,8 +269,10 @@ function quote(
     }
   }
   const { cost } = plan
+  const cargo = empty()
+  cargo[r] = quantity
   if (!canLoad(origin, cargo, cost)) return
-  const projection = tradeQuote(w, origin, route, r, quantity, cost)
+  const projection = tradeQuote(w, origin, route, r, quantity, cost, false)
   projection.cost += plan.crewCr + plan.depotCr
   projection.fuel += plan.depotCr
   projection.wages += plan.crewCr
@@ -260,7 +282,7 @@ function quote(
   const floor =
     (projection.cost -
       projection.procurement +
-      marketPrices(w, origin.bodyId)[r] * quantity) /
+      (projection.localPrice ?? marketPrices(w, origin.bodyId)[r]) * quantity) /
     accepted
   if (!(floor < bid)) return
   projection.sellPrice = agreedPrice(terms, floor, bid)
@@ -273,8 +295,14 @@ function quote(
   projection.revenue = projection.sellPrice * accepted
   projection.net = projection.revenue - projection.cost
   // Avoid turning two negative expected margins into a positive geometric mean.
-  if (!(projection.net > 0) || locked + projection.cost > credit(w, origin))
-    return
+  if (!(projection.net > 0)) return
+  // A spot bid needs the target's inbound cargo to size the shipment.
+  // Only a profitable lot needs every invoice financed by its exporter.
+  const locked = renewal?.locked ?? outstanding(w, origin.ownerId, groups, ids)
+  if (locked + projection.cost > credit(w, origin)) return
+  // A later hull request can alter stocks. Snapshot provenance before
+  // trying the next leg, but never for a rejected quotation.
+  projection.origins = departureMix(origin, item)
   const value =
     projection.net /
     (1 + (route.arrive - w.day) / YEAR + 1.8 * (target.institutions?.risk ?? 0))

@@ -19,7 +19,8 @@ class Pool {
   amounts: number[] = []
   count = 0
   received?: Pool
-  single?: Mix
+  originalCount = 0
+  period?: object
 
   // The opening quantities must also be available to later sellers in
   // this period. Only a store that actually takes delivery needs a copy.
@@ -67,11 +68,11 @@ class Pool {
   blend(mix: Mix | undefined, quantity: number) {
     this.count = 0
     if (this.received) this.received.count = 0
-    this.single = undefined
+    this.originalCount = 0
     if (!(quantity > 0)) return
     const sum = this.load(mix)
     if (this.count === 1 && this.amounts[0] === 1) {
-      this.single = mix
+      this.originalCount = 1
       this.amounts[0] = quantity
       return
     }
@@ -80,30 +81,41 @@ class Pool {
       this.add('', quantity)
       return
     }
+    this.originalCount = this.count
     for (let i = 0; i < this.count; i++)
       this.amounts[i] = (quantity * this.amounts[i]) / sum
   }
 
-  // Only reuse a recorded share if no second producer joined and
-  // rounding still gives it exactly 100%. Departure manifests are copies.
+  // Additions never change the order of existing producers. If the set
+  // is unchanged, compare rounded shares before allocating a replacement.
   closing(previous?: Mix): Mix {
     const closing = this.received?.count ? this.received : this
     if (!closing.count) return previous ?? {}
-    if (this.single && closing.count === 1) {
-      const n = closing.amounts[0]
-      if (Math.round((1e4 * n) / n) === 1e4) return this.single
+    if (previous && this.originalCount === closing.count) {
+      if (closing.count === 1) {
+        const n = closing.amounts[0]
+        if (previous[closing.ids[0]] === 1 && Math.round((1e4 * n) / n) === 1e4)
+          return previous
+      } else return closing.shares(previous)
     }
     return closing.shares()
   }
 
-  shares(): Mix {
-    const result: Mix = {}
+  shares(previous?: Mix): Mix {
     const sum = this.total()
+    let result: Mix | undefined
     for (let i = 0; i < this.count; i++) {
+      const id = this.ids[i]
       const share = Math.round((1e4 * this.amounts[i]) / sum) / 1e4
-      if (share >= least) result[this.ids[i]] = share
+      if (!result) {
+        if (previous && share >= least && previous[id] === share) continue
+        result = {}
+        // Only an exact prefix can have been skipped.
+        for (let j = 0; j < i; j++) result[this.ids[j]] = previous![this.ids[j]]
+      }
+      if (share >= least) result[id] = share
     }
-    return result
+    return result ?? previous ?? {}
   }
 
   resoldBy(seller: string, result: Pool) {
@@ -122,6 +134,7 @@ class Pool {
   }
 }
 
+const departure = new Pool()
 // Freeze the origin mix at loading. A voyage can outlive the source stock
 // or even the country that sold it. Do not mutate the port's saved record.
 export function departureMix(b: Base, item: number): Mix | undefined {
@@ -132,62 +145,59 @@ export function departureMix(b: Base, item: number): Mix | undefined {
     old?.stock[item] ?? Math.max(0, p.stock[item] + p.used[item] - p.made[item])
   const made = p.made[item]
   if (!(made > 0)) return old?.mix[item] ? { ...old.mix[item] } : {}
-  const pool = new Pool()
-  pool.blend(old?.mix[item], before)
-  pool.add(b.ownerId, made)
-  return pool.shares()
+  departure.blend(old?.mix[item], before)
+  departure.add(b.ownerId, made)
+  return departure.shares()
 }
 
-type Store = {
-  plant: NonNullable<Base['plant']>
-  opening: Pool[]
-}
+type Plant = NonNullable<Base['plant']>
+const working = new WeakMap<Plant, Pool[]>()
 
-const working = new WeakMap<Store['plant'], Store>()
-
-function openingStores(w: World) {
-  const stores = new Map<string, Store>()
-  for (const id in w.bases) {
-    const b = w.bases[id],
-      p = b.plant
-    if (!p || b.status === 'abandoned') continue
-    const old = p.origins
-    let store = working.get(p)
-    if (!store) {
-      store = { plant: p, opening: products.map(() => new Pool()) }
-      working.set(p, store)
-    }
-    for (let i = 0; i < products.length; i++) {
-      const before = old
-        ? old.stock[i]
-        : Math.max(0, p.stock[i] + p.used[i] - p.made[i])
-      const made = p.made[i]
-      const pool = store.opening[i]
-      pool.blend(old?.mix[i], before)
-      if (made > 0) pool.add(b.ownerId, made)
-    }
-    stores.set(id, store)
+// Only stores referenced in the journal need simultaneous opening and
+// receiving pools. Old entries are valid for exactly one closing, even
+// if a test closes the books twice at the same date.
+function opening(plant: Plant, owner: string, i: number, period: object) {
+  let items = working.get(plant)
+  if (!items) {
+    items = []
+    working.set(plant, items)
   }
-  return stores
+  const pool = (items[i] ??= new Pool())
+  if (pool.period !== period) {
+    const old = plant.origins
+    const made = plant.made[i]
+    const before = old
+      ? old.stock[i]
+      : Math.max(0, plant.stock[i] + plant.used[i] - made)
+    pool.blend(old?.mix[i], before)
+    if (made > 0) pool.add(owner, made)
+    pool.period = period
+  }
+  return pool
 }
 
-function distributeLots(w: World, stores: Map<string, Store>) {
-  // Append to the receiving store in journal order. All seller lookups
-  // still read opening stock, even after a delivery to the same store.
+function distributeLots(w: World, period: object) {
   const outside = new Pool(),
     resale = new Pool()
   for (const d of w.unposted ?? []) {
     const i = d.item
-    const to = stores.get(d.to)
-    if (!to || !(d.quantity > 0) || d.from === d.to || !products[i]) continue
-    const local = stores.get(d.from)?.opening[i]
+    const to = w.bases[d.to]
+    if (
+      !to?.plant || to.status === 'abandoned' ||
+      !(d.quantity > 0) || d.from === d.to || !products[i]
+    ) continue
+    const from = w.bases[d.from]
     const foreign = d.seller !== d.buyer
-    const source = local?.count && !(foreign && d.origins) ? local : outside
+    let source = outside
+    if (!(foreign && d.origins) && from?.plant && from.status !== 'abandoned') {
+      const local = opening(from.plant, from.ownerId, i, period)
+      if (local.count) source = local
+    }
     if (source === outside)
-      outside.load(d.origins ?? w.bases[d.from]?.plant?.origins?.mix[i])
+      outside.load(d.origins ?? from?.plant?.origins?.mix[i])
     const lot = foreign ? source.resoldBy(d.seller, resale) : source
     const sum = lot.total()
-    const target = to.opening[i].destination()
+    const target = opening(to.plant, to.ownerId, i, period).destination()
     if (sum > 0) {
       for (let j = 0; j < lot.count; j++)
         target.add(lot.ids[j], (d.quantity * lot.amounts[j]) / sum)
@@ -195,21 +205,41 @@ function distributeLots(w: World, stores: Map<string, Store>) {
   }
 }
 
-// Called once per closing, before the invoices of the period are cleared.
-// Goods of one kind mix in the store: what was there, what the base made and
-// what arrived. Deliveries carry the mix of the port that sent them, so a
-// reseller does not count as the producer.
+// Complete all dispatches first. An untraded item needs only one short-lived
+// calculation, and an empty store with no output keeps the last known mix.
 export function traceOrigins(w: World) {
-  const stores = openingStores(w)
-  distributeLots(w, stores)
-  for (const { plant, opening } of stores.values()) {
-    const last = plant.origins?.mix
+  const period = {}
+  if (w.unposted?.length) distributeLots(w, period)
+  const local = new Pool()
+  for (const id in w.bases) {
+    const b = w.bases[id],
+      p = b.plant
+    if (!p || b.status === 'abandoned') continue
+    const traded = working.get(p)
+    const old = p.origins
     const mix = new Array<Mix>(products.length)
-    for (let i = 0; i < products.length; i++)
-      mix[i] = opening[i].closing(last?.[i])
-    const stock = numericRow(plant.stock.length)
-    for (let i = 0; i < stock.length; i++) stock[i] = Math.max(0, plant.stock[i])
-    plant.origins = { stock, mix }
+    const stock = numericRow(p.stock.length)
+    for (let i = 0; i < products.length; i++) {
+      const previous = old?.mix[i]
+      const pool = traded?.[i]
+      if (pool?.period === period) mix[i] = pool.closing(previous)
+      else {
+        const made = p.made[i]
+        const before = old
+          ? old.stock[i]
+          : Math.max(0, p.stock[i] + p.used[i] - made)
+        if (!(before > 0 || made > 0)) mix[i] = previous ?? {}
+        else {
+          local.blend(previous, before)
+          if (made > 0) local.add(b.ownerId, made)
+          mix[i] = local.closing(previous)
+        }
+      }
+      if (i < stock.length) stock[i] = Math.max(0, p.stock[i])
+    }
+    for (let i = products.length; i < stock.length; i++)
+      stock[i] = Math.max(0, p.stock[i])
+    p.origins = { stock, mix }
   }
 }
 
