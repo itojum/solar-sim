@@ -37,3 +37,11 @@ it('rejects incompatible page sizes', () => {
     schema.attach({ capacity: 5, buffer: new ArrayBuffer(4) }),
   ).toThrow(RangeError)
 })
+
+it('keeps prototype-like column names as ordinary own properties', () => {
+  const table = defineTable({ ['__proto__']: Uint8Array, constructor: Uint32Array })
+  const { columns } = table.allocate(2)
+  expect(Object.hasOwn(columns, '__proto__')).toBe(true)
+  expect(columns.__proto__).toBeInstanceOf(Uint8Array)
+  expect(columns.constructor).toBeInstanceOf(Uint32Array)
+})

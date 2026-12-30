@@ -124,3 +124,23 @@ it('posts grouped changes to the canonical row, invalidating only changed result
   })
   expect(a.shop.cost).toBeUndefined()
 })
+
+it('keeps a firm across a rebuilt register only for identical ordered workplaces', () => {
+  const book = new BranchLedger()
+  const a = branch(1), b = branch(2)
+  const old = [a, b]
+  const group = book.record(old)
+  book.begin()
+  expect(book.previous([a])).toBeUndefined()
+  expect(book.previous([b, a])).toBeUndefined()
+  expect(book.previous([a, branch(2)])).toBeUndefined()
+  expect(book.previous([a, { ...b, site: {} as Branch['site'] }])).toBeUndefined()
+  const next = [{ ...a }, { ...b }]
+  expect(book.previous(next)).toBe(group)
+  expect(book.record(next)).toBe(group)
+  book.begin()
+  expect(book.migrated).toBe(2)
+  book.begin()
+  expect(branchRow(a.shop)).toBeUndefined()
+  expect(branchRow(b.shop)).toBeUndefined()
+})
