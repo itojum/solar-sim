@@ -77,9 +77,11 @@ export class RegionalBooks {
   current = new Entries()
   prior = new Entries()
   busy = false
+  reused = 0
   begin() {
     if (this.busy) throw Error('regional books in flight')
     this.busy = true
+    this.reused = 0
     const old = this.prior
     this.prior = this.current
     this.current = old
@@ -125,6 +127,7 @@ export class RegionalBooks {
       a[k + 8] !== Number(x.revenue !== undefined)
     )
       return false
+    this.reused++
     return true
   }
   factory(
@@ -154,6 +157,7 @@ export class RegionalBooks {
       r[j + 2] === normal &&
       r[j + 3] === price &&
       r[j + 4] === lines
+    if (hit) this.reused++
     return { k, j: hit ? j : -1, fixed: hit ? r[j + 11] : undefined }
   }
   materials(
