@@ -30,6 +30,7 @@ const factory: [number, number] = [0.28, 0.08]
 const turning = 5
 const penetration = [0, 0, 0.07, 0.18, 0.35, 0.57]
 const staffing: Record<string, number[]> = Object.create(null)
+const hiring: Record<string, number[]> = Object.create(null)
 for (const name of [...Object.keys(floor), '加工']) {
   const [tasks, last] = floor[name] ?? factory
   const base = 1 - (1 - tasks) * penetration[turning]
@@ -38,6 +39,11 @@ for (const name of [...Object.keys(floor), '加工']) {
       ? 1 - (1 - tasks) * penetration[level]
       : base * (last / base) ** ((level - turning) / (maxEfficiency - turning)),
   )
+  // Keep the original two subtractions: rounding can change a whole job.
+  hiring[name] = staffing[name].map((ratio) => 1 - (1 - ratio))
+}
+export function hiringRatio(name: string, level: number) {
+  return (hiring[name] ?? hiring.加工)[level]
 }
 export function staffingRatio(name: string, level: number) {
   return (staffing[name] ?? staffing.加工)[level]

@@ -1,3 +1,4 @@
+import { earthOutput } from './regionalFactors'
 import { engine, type Region } from '../wasm/engine'
 import { modeCapacity, powerRatio, adjustPower } from './operatorMode'
 import { clearRow, numericRow } from './numericRows'
@@ -753,16 +754,18 @@ export function regionalCapacity(d: District, f: Faction) {
     const b = sites[j]
     const lines = operatingUnits(b, f) * (1 - b.damage)
     const region = regionOf(b.id)
+    const earth = b.bodyId === 'earth' && b.kind !== 'station'
     for (const name of b.factories ?? []) {
       for (const i of factoryItems(name)) {
         if (siteRestriction(b, f, i) || operatingRestriction(b, i, name, rates))
           continue
         const effective = lines * rates[i]
+        const tech = productivity(methodTech(b, name, f), i)
+        const cluster = b.equipment?.[name]?.cluster ?? 0
         const n =
-          effective *
-          advantage(b, f, i, region) *
-          (0.93 + 0.15 * productivity(methodTech(b, name, f), i)) *
-          (1 + 0.25 * (b.equipment?.[name]?.cluster ?? 0))
+          earth && i >= 5 && b.cityFocus !== products[i].name
+            ? earthOutput(i, region, effective, tech, cluster)
+            : effective * advantage(b, f, i, region) * (0.93 + 0.15 * tech) * (1 + 0.25 * cluster)
         if (!(n > 0)) continue
         output[j][i] = n
         capacity[i] += n
