@@ -1,6 +1,6 @@
 const std = @import("std");
 const sectors = 8;
-const Ore = [8]f64;
+pub const Ore = [8]f64;
 const Field = extern struct { yearly: f64, years: f64 };
 const Model = extern struct {
     count: f64,
@@ -55,7 +55,7 @@ const Body = extern struct {
         return work;
     }
 };
-const Site = extern struct {
+pub const Site = extern struct {
     body: f64,
     longitude: f64,
     plant: f64,
@@ -75,22 +75,29 @@ const Site = extern struct {
     consumed: f64,
     publish: f64,
 };
-fn index(x: f64, limit: usize) ?usize {
+pub fn index(x: f64, limit: usize) ?usize {
     if (!(x >= 0 and x < @as(f64, @floatFromInt(limit)) and @floor(x) == x)) return null;
     return @intFromFloat(x);
 }
-pub fn close(data: []f64) bool {
-    if (data.len == 0) return true;
+pub fn table(data: []f64) ?struct { model: *const Model, bodies: []Body, sites: []Site } {
     const head = @sizeOf(Model) / 8;
     const width = @sizeOf(Body) / 8;
-    if (data.len < head) return false;
+    if (data.len < head) return null;
     const m: *const Model = @ptrCast(data.ptr);
-    if (m.districts != sectors) return false;
-    const n = index(m.count, (data.len - head) / width + 1) orelse return false;
+    if (m.districts != sectors) return null;
+    const n = index(m.count, (data.len - head) / width + 1) orelse return null;
     const split = head + n * width;
-    if ((data.len - split) % (@sizeOf(Site) / 8) != 0) return false;
-    const bodies: []Body = @ptrCast(data[head..split]);
-    const sites: []Site = @ptrCast(data[split..]);
+    if ((data.len - split) % (@sizeOf(Site) / 8) != 0) return null;
+    return .{ .model = m, .bodies = @ptrCast(data[head..split]), .sites = @ptrCast(data[split..]) };
+}
+
+pub fn close(data: []f64) bool {
+    if (data.len == 0) return true;
+    const rows = table(data) orelse return false;
+    const m = rows.model;
+    const sites = rows.sites;
+    const bodies = rows.bodies;
+    const n = bodies.len;
     for (bodies) |*b| {
         b.seed = -1;
         b.prior = @splat(-1);

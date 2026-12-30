@@ -1,3 +1,5 @@
+import type { prepareReview } from './monthlyReview'
+import type { prepareInvoices } from './monthlyInvoices'
 import type { ConstructionQuotes } from './monthlyConstruction'
 import { factoryBuild } from './factoryBuild'
 import { engine } from '../wasm/engine'
@@ -474,12 +476,14 @@ export function reviewFactories(
   regionalBills?: Record<string, number>,
   byItem?: Float64Array,
   factories?: (RegionalRow | undefined)[],
+  plan?: ReturnType<typeof prepareReview>,
+  invoices?: ReturnType<typeof prepareInvoices>,
 ) {
   const p = b.plant!,
     names = b.factories!
   if (pending && !regionalBills) openOfficeBook(b)
   const layout = factoryLayout(b)
-  const bills = regionalBills ?? materialBills(b, byItem, layout)
+  const bills = regionalBills ?? (byItem && invoices?.bills(b, byItem)) ?? materialBills(b, byItem, layout)
   const reports = engine?.world && factoryReview(engine.world, b, f, names)
   let resold = false
   const rows =
@@ -503,9 +507,9 @@ export function reviewFactories(
     const regional = item >= firstPlant ? factories?.[item] : undefined
     const workplace = regional ?? (item >= firstPlant ? producers[item] : undefined)
     const branches = regional?.branches ?? register?.[name]
-    const report = reports?.[k]
+    const live = reports?.[k]
     let scale = regional?.scale ?? scaleAtSite
-    if (branches && !report && !regional) {
+    if (branches && !live && !regional) {
       scale = 0
       for (let j = 0; j < branches.length; j++)
         scale += installed(branches[j].site)
@@ -516,6 +520,7 @@ export function reviewFactories(
     const sales = sellOutput(
       b, name, items, branches ?? null, rows?.[k]?.sales, workplace, regional?.split,
     )
+    const report = live ?? plan?.report(k, item, scale, shop, workplace, branches)
     const lines = report ? 0 : plantLines(b, shop)
     let fixed = 0,
       materials = 0,
@@ -531,7 +536,14 @@ export function reviewFactories(
       critical = report.critical
       // Refresh idle costs after liquidating this plant's inventory.
       if (!rate && report.allowed) {
-        const cost = updateProductionCost(b, f, items[0])
+        if (!live) {
+          const recipe = processRecipe(b, item, workplace)
+          idle ??= { shop, gear: undefined, recipe }
+          idle.shop = shop
+          idle.gear = workplace ? workplace.gear : b.equipment?.[name]
+          idle.recipe = recipe
+        }
+        const cost = updateProductionCost(b, f, items[0], live ? undefined : idle)
         opportunity = report.opportunity && p.price[items[0]] > cost * 1.1
       }
     } else

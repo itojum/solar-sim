@@ -1,3 +1,4 @@
+import { material } from './materialId'
 import type { ConstructionQuotes } from './monthlyConstruction'
 import { facilityBuild } from './facilityBuild'
 import { closeTraining, maintainSites, siteReserve } from './siteMonth'
@@ -11,7 +12,8 @@ import type { GroundTransfer } from './groundTransfers'
 import type { OrderBook, PortOrders } from './orderBook'
 import type { Port } from './portQuotes'
 import { settlePorts } from './merchantWasm'
-import { monthlyWords } from './monthlyBatch'
+import { monthlyWords, type Operating } from './monthlyBatch'
+import { prepareEnvironment } from './monthlyEnvironment'
 import { applyUpkeep } from './monthlyUpkeep'
 import { applyHousing, applyHomeOrder, firstHousehold } from './monthlyHousing'
 import { distributionReserve } from './regionalWasm'
@@ -832,10 +834,12 @@ function produce(w: World, cycle: number, rehearsal: boolean, opening?: Opening)
   // after the variable-length preparation ledgers have released their data.
   const monthly = engine?.production
   engine?.resident?.align(areas)
+  const environment = monthly?.combined && areas.length ? prepareEnvironment(w) : undefined
   const scratchWords = monthly?.combined
-    ? monthlyWords(areas.length, all.length, pooled, active)
+    ? monthlyWords(areas.length, all.length, pooled, active) + (environment?.words ?? 0)
     : Math.max(distributionReserve(largestDistrict), engine?.world ? siteReserve(active) : 0)
   monthly?.begin(areas.length, all.length, scratchWords)
+  const globalWords = environment?.bind(monthly!).length ?? 0
   for (const sites of areas) {
     const d = districts
       ? districts.get(sites)
@@ -887,8 +891,14 @@ function produce(w: World, cycle: number, rehearsal: boolean, opening?: Opening)
       equipmentLimits?.get(sites[sites.length - 1]),
       w,
     )
-    if (prepared) batches.push(prepared)
-    else finishArea(sites, market, owner, d)
+    if (prepared) {
+      if (environment) {
+        const sizes = prepared.block.clearing!.sections
+        sizes[12] = environment.link(sites, prepared.monthly).length
+        sizes[13] = batches.length === 0 ? globalWords : 0
+      }
+      batches.push(prepared)
+    } else finishArea(sites, market, owner, d)
   }
   monthly?.run()
   const operating = engine?.world
@@ -968,11 +978,16 @@ function produce(w: World, cycle: number, rehearsal: boolean, opening?: Opening)
         }
         const before = b.lastInvestment, plants = b.factories?.length
         const home = !!b.homesite || b.construction?.target === -1 || b.construction?.target === -4
+        // Bidding to open a materials factory reprices its output. The
+        // warehouse reservation used the earlier quote, but households
+        // decide how much to repair at the cost after that auction.
+        const cost = b.plant!.productionCost?.[material]
         construct(b, owner, operating?.work)
         if (operating && (b.lastInvestment !== before || b.factories?.length !== plants))
           (changed ??= new Set()).add(b)
         if (b.kind === 'city') {
-          const posted = !!operating?.housing && !home && applyHomeOrder(operating.housing, b, i, cursor)
+          const posted = !!operating?.housing && !home && cost === b.plant!.productionCost?.[material] &&
+            applyHomeOrder(operating.housing, b, i, cursor)
           if (!posted) repairHomes(b)
           if (!b.blockade) cursor += 2 * (b.households?.groups.length ?? 0)
         }
@@ -986,17 +1001,26 @@ function produce(w: World, cycle: number, rehearsal: boolean, opening?: Opening)
       const built = !!operating && !changed?.has(b) && (!b.grid || !!operating.development?.post(b, i))
       if (!built) develop(w, b, owner)
       const recycled = built && (!b.households?.retiredGoods || !!operating.recycling?.post(b))
-      if (!recycled) reclaimDurables(b)
+      if (!recycled) {
+        if (operating) (changed ??= new Set()).add(b)
+        reclaimDurables(b)
+      }
       if (!recycled || !operating.academy?.post(b))
         settleAcademy(b, owner.knowledge?.count.automation)
     }
-    reviewArea(sites, market, owner, d)
+    reviewArea(sites, market, owner, d, operating, changed)
   }
-  function reviewArea(sites: Base[], market: Base, owner: Faction, d?: District) {
-    if (d) reviewRegionalFirms(w, market, sites, pending)
+  function reviewArea(
+    sites: Base[], market: Base, owner: Faction, d?: District,
+    tasks?: Operating, changed?: Set<Base>,
+  ) {
+    const review = changed ? undefined : tasks?.review
+    const invoices = tasks?.invoices
+    if (d) reviewRegionalFirms(w, market, sites, pending, review, invoices, changed)
     else {
       const bills = reviewFactories(
         w, market, owner, pending, undefined, engine?.world ? undefined : factoryCharges,
+        undefined, review, changed ? undefined : invoices,
       )
       reviewYard(w, market, owner, pending, bills)
       reviewBasics(w, market, owner, true, bills)
@@ -1006,9 +1030,11 @@ function produce(w: World, cycle: number, rehearsal: boolean, opening?: Opening)
   // Every bill of the month is in, so the ground can change for the next one.
   if (engine?.world) closeProductionFinance(engine.world, w, employers)
   else {
-    wearDeposits(w)
+    if (!environment?.post()) {
+      wearDeposits(w)
+      climateMonth(w)
+    }
     // Compare applications across all ports before any cash is disbursed.
-    climateMonth(w)
     allocateSubsidies(w, employers)
     for (const b of employers) coverInventoryPayroll(b, w.factions[b.ownerId])
   }

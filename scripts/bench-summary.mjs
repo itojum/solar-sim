@@ -1,3 +1,5 @@
+import { pairedReport } from './bench-monthly.mjs'
+import { monthlyAverageReport } from './bench-average.mjs'
 import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
@@ -37,6 +39,8 @@ export function summary(results, years = 200) {
       `| ${seed} | ${(baseUs / 1e6).toFixed(6)} | ${(headUs / 1e6).toFixed(6)} | **${percent(ratio)}** | ${stats.history} |`,
     )
   }
+  const months = results.every(row => row.stats?.handoff?.ts?.length)
+    ? results.flatMap(row => row.stats.handoff.ts) : []
   const change =
     ratios.length === results.length
       ? percent(geometricMean(ratios))
@@ -53,6 +57,8 @@ export function summary(results, years = 200) {
     '',
     '見出しは各シードのCPU時間比の幾何平均。プラスは変更後が遅い。',
     ...handoffSummary(results),
+    ...pairedReport(months),
+    ...monthlyAverageReport(months),
   ].join('\n')
 }
 

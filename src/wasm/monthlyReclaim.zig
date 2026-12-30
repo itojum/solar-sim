@@ -19,11 +19,16 @@ const Row = extern struct {
 const width = @sizeOf(Row) / 8;
 
 pub fn energy(data: []const f64, site: usize) ?[3]f64 {
+    const work = receipt(data, site) orelse return null;
+    return .{ work.energy, work.used, work.inputs };
+}
+
+pub fn receipt(data: []const f64, site: usize) ?*const recycling.Site {
     if (data.len % width != 0 or site >= data.len / width) return null;
     const rows: []const Row = @ptrCast(data);
     const row = &rows[site];
     if (row.state != 2) return null;
-    return .{ row.work.energy, row.work.used, row.work.inputs };
+    return &row.work;
 }
 
 fn newGrade(grades: []const f64) ?f64 {

@@ -1,7 +1,11 @@
-import { expect, it } from 'vitest'
-import { testEngine } from '../test/wasm'
-import { createWorld } from './index'
+import { expect, it, vi } from 'vitest'
+import { marketEngine, testEngine } from '../test/wasm'
+import { setEngine } from '../wasm/engine'
+import { productionMonth } from './accounts'
+import { productionAreas } from './baseIndex'
+import { coldWorld, createWorld } from './index'
 import { environmentMonth } from './environmentMonth'
+import * as monthly from './monthlyEnvironment'
 import { wearDeposits } from './ore'
 import { climateMonth } from './projects'
 import type { Base, World } from './types'
@@ -84,4 +88,60 @@ it('shares the updated survey and decays climate once per body across a save and
   b.blockade = undefined
   a.status = 'abandoned'
   check(JSON.parse(JSON.stringify(w)))
+})
+
+it('月次の採掘量か大気放出が変われば全域の反映を保留し、一致すれば1回だけ反映する', ({
+  onTestFinished,
+}) => {
+  const w = coldWorld(2026)
+  const [a, b] = productionAreas(w).find((sites) => sites.length > 1)!
+  install(a, 55)
+  a.climate = { oxygen: 1, nitrogen: 2, water: 3, warming: 4 }
+  delete w.extraction
+  delete w.oreDistricts
+  const e = marketEngine()
+  const { prepareEnvironment } = monthly
+  let posted = false
+  const check = vi.spyOn(monthly, 'prepareEnvironment').mockImplementation((world) => {
+    const plan = prepareEnvironment(world)
+    return {
+      ...plan,
+      post() {
+        const expected = structuredClone(w)
+        wearDeposits(expected)
+        climateMonth(expected)
+        const release = a.works!.release
+        a.works!.release = (release ?? 0) + 1
+        expect(plan.post()).toBe(false)
+        expect(w.extraction).toBeUndefined()
+        a.works!.release = release
+        const copper = b.plant!.made[9]
+        b.plant!.made[9] = copper + 1
+        expect(plan.post()).toBe(false)
+        expect(w.oreDistricts).toBeUndefined()
+        expect(a.works!.release).toBe(release)
+        b.plant!.made[9] = copper
+        expect(plan.post()).toBe(true)
+        expect(plan.post()).toBe(false)
+        expect(w.extraction).toEqual(expected.extraction)
+        expect(w.oreDistricts).toEqual(expected.oreDistricts)
+        for (const site of Object.values(w.bases)) {
+          const before = expected.bases[site.id]
+          expect(site.plant?.digging).toStrictEqual(before.plant?.digging)
+          expect(site.works?.release).toBe(before.works?.release)
+          expect(site.climate).toEqual(before.climate)
+        }
+        posted = true
+        return true
+      },
+    }
+  })
+  setEngine(e)
+  onTestFinished(() => {
+    setEngine(undefined)
+    check.mockRestore()
+  })
+  productionMonth(w)
+  expect(posted).toBe(true)
+  expect(e.production.runs).toBe(1)
 })

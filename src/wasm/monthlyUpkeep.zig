@@ -39,6 +39,11 @@ pub fn assets(data: []f64, count: usize) ?[]upkeep.Site {
     return @ptrCast(data[head + 4 * count ..][0 .. width * count]);
 }
 
+pub fn weights(data: []f64, count: usize) ?[]f64 {
+    if (count != (siteCount(data) orelse return null)) return null;
+    return data[head + count * fixed ..];
+}
+
 pub fn damage(data: []const f64, index: usize) ?f64 {
     const count = siteCount(data) orelse return null;
     if (index >= count) return null;
@@ -69,13 +74,17 @@ fn quote(s: *upkeep.Site, rest: *[]f64, renewal: []const f64, year: f64) bool {
         }
         factory.pit = 0;
     }
-    s.due = if (s.abandoned != 0) 0 else s.assets.repairs(.{
+    const bill = s.assets.estimate(.{
         .population = s.population,
         .damage = s.damage,
         .automation = s.automation,
         .metal = s.metal,
         .city = s.city != 0,
-    }, year, factories, equipment);
+    }, year, factories, equipment, true);
+    s.due = if (s.abandoned != 0) 0 else bill.due;
+    // Spoilage lives in the market and Detail in this combined pass.
+    // Use the standalone spoilage slot to carry the invoice denominator.
+    s.spoiled = bill.units;
     return true;
 }
 

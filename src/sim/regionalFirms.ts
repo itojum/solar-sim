@@ -1,3 +1,4 @@
+import type { Operating } from './monthlyBatch'
 import { namedLedger } from './namedLedger'
 import { engine } from '../wasm/engine'
 import { poolFirms, postFirms, districtBills } from './regionalFirmWasm'
@@ -487,6 +488,9 @@ export function reviewRegionalFirms(
   market: Base,
   sites: Base[],
   pending: Array<() => void>,
+  review?: Operating['review'],
+  prepared?: Operating['invoices'],
+  changed?: Set<Base>,
 ) {
   const owner = w.factions[market.ownerId]
   const bills: Record<string, number> = Object.create(null)
@@ -502,7 +506,8 @@ export function reviewRegionalFirms(
     openOfficeBook(b)
     b.subsidy = 0
     if (!invoices) market.repairs.used += b.repairs?.used ?? 0
-    const local = materialBills(b, byItem && localCharges)
+    const local = (byItem && !changed?.has(b) ? prepared?.bills(b, localCharges) : undefined)
+      ?? materialBills(b, byItem && localCharges)
     chargeHomes(b, local)
     if (invoices) invoices.push(local)
     else if (byItem) {
@@ -560,7 +565,7 @@ export function reviewRegionalFirms(
     }
   const deposits = market.households?.groups.map((g) => g.savings)
   const quarterly = (w.day - START_DAY) % 90 === 0
-  reviewFactories(w, market, owner, pending, bills, byItem, factories)
+  reviewFactories(w, market, owner, pending, bills, byItem, factories, review)
   reviewYard(w, market, owner, pending, bills, true)
   reviewBasics(w, market, owner, true, bills)
   pending.push(() => {

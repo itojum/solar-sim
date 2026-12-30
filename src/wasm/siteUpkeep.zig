@@ -19,18 +19,27 @@ pub const Assets = extern struct {
     fn vintage(s: Assets, built: f64, year: f64) f64 {
         return 1 + @min(0.5, @max(0, ((s.day - built) / year - 10) / 100));
     }
-    pub fn repairs(s: Assets, b: Repair, year: f64, factories: []const Factory, equipment: []const Facility) f64 {
+    pub fn repairs(s: Assets, b: Repair, year: f64, factories: []Factory, equipment: []Facility) f64 {
+        return s.estimate(b, year, factories, equipment, false).due;
+    }
+    // Only the combined closing owns this register outright. Save the
+    // individual shares there while summing in the original quote order.
+    pub fn estimate(s: Assets, b: Repair, year: f64, factories: []Factory, equipment: []Facility, comptime keep: bool) struct { due: f64, units: f64 } {
         const lines = if (s.lines >= 0) s.lines else if (s.unmanned != 0) 100 else @max(0.02, b.population / 1000);
         var units = 0.35 * s.projects * s.vintage(s.industry_built, year);
-        for (factories) |f| {
+        for (factories, 0..) |f, i| {
             const extra = f.expansion + f.pit / @max(0.02, lines);
-            units += 0.15 * f.size * (1 + extra) * (0.3 + 0.7 * f.rate);
+            const weight = 0.15 * f.size * (1 + extra) * (0.3 + 0.7 * f.rate);
+            units += weight;
+            if (keep) factories[i].size = weight;
         }
         for (equipment, 0..) |e, i| {
             if (e.level == 0) continue;
             const scale: f64 = if (i == 5) (if (s.unmanned != 0) 6 else 3) else if (i == 3 and s.unmanned == 0) 0.5 else 1;
             const size = if (i == 5) @min(1, @min(250 * lines, 820 + 20 * lines, 12000) / @max(1e-9, 250 * lines)) else 1;
-            units += e.level * s.vintage(e.built, year) * scale * size * (0.3 + 0.7 * e.rate);
+            const weight = e.level * s.vintage(e.built, year) * scale * size * (0.3 + 0.7 * e.rate);
+            units += weight;
+            if (keep) equipment[i].level = weight;
         }
         if (s.unmanned == 0) {
             units += 0.5 * s.dome * s.vintage(s.dome_built, year);
@@ -39,7 +48,7 @@ pub const Assets = extern struct {
         const automation = 1 / (1 + (b.automation - 1) * 0.085);
         const section = if (b.damage > 0.75) 1 - 3 * (b.damage - 0.75) else 1;
         const scale = units * automation * (1 + b.damage * 2) * section;
-        return 0.2 * (b.metal * (scale / @as(f64, if (b.city) 270 else 960)) * 0.105 * 2.1) / 6.7;
+        return .{ .due = 0.2 * (b.metal * (scale / @as(f64, if (b.city) 270 else 960)) * 0.105 * 2.1) / 6.7, .units = units };
     }
 };
 

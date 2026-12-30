@@ -151,7 +151,7 @@ fn investSite(data: []f64) bool {
     return true;
 }
 
-const Review = extern struct {
+pub const Review = extern struct {
     scale: f64,
     normal: f64,
     price: f64,
@@ -188,25 +188,31 @@ pub fn review(data: []f64) bool {
             ready = ready and rest[2] > 0;
             rest = rest[3..];
         }
-        const cap = r.scale * r.normal;
-        r.fixed = cap * r.price * 0.012 * r.lines;
-        r.overhead = r.fixed * (0.3 + 0.7 * r.rate);
-        r.materials = 0;
-        r.batch = 0;
-        r.wanted = 0;
-        r.opportunity = 0;
-        const need = r.target - r.stock;
-        if (r.allowed == 0 or need <= 0) r.critical = 0;
-        if (r.allowed == 0) continue;
-        if (need > 0 and r.quote > inputs * 1.05) {
-            r.wanted = 1;
-            r.materials = inputs * @min(r.scale * r.lines * r.normal, need);
-            r.batch = inputs * @min(@max(cap, r.available), need);
-        }
-        r.batch += inputs * r.made;
-        if (r.rate == 0 and need > 0 and data[0] > 0 and data[1] < 0.65 and ready) r.opportunity = 1;
+        evaluate(r, inputs, ready, data[0], data[1]);
     }
     return true;
+}
+
+// The monthly and resident routes use the same overhead, order and
+// restart thresholds. Cost refresh for idle lines follows inventory sales.
+pub fn evaluate(r: *Review, inputs: f64, ready: bool, energy: f64, damage: f64) void {
+    const cap = r.scale * r.normal;
+    r.fixed = cap * r.price * 0.012 * r.lines;
+    r.overhead = r.fixed * (0.3 + 0.7 * r.rate);
+    r.materials = 0;
+    r.batch = 0;
+    r.wanted = 0;
+    r.opportunity = 0;
+    const need = r.target - r.stock;
+    if (r.allowed == 0 or need <= 0) r.critical = 0;
+    if (r.allowed == 0) return;
+    if (need > 0 and r.quote > inputs * 1.05) {
+        r.wanted = 1;
+        r.materials = inputs * @min(r.scale * r.lines * r.normal, need);
+        r.batch = inputs * @min(@max(cap, r.available), need);
+    }
+    r.batch += inputs * r.made;
+    if (r.rate == 0 and need > 0 and energy > 0 and damage < 0.65 and ready) r.opportunity = 1;
 }
 
 test "review keeps committed material costs and reduces overhead at idle lines" {

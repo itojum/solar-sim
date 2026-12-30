@@ -1,72 +1,89 @@
 import { environments } from '../data/environments'
 import { mined, oreModel } from './ore'
-import type { World } from './types'
+import type { Base, World } from './types'
 
 const { fields, earthLand, past, sectors, radius } = oreModel
-const siteWords = 28
+export const siteWords = 28
 const local = 9 + 2 * mined.length
 const bodyWords = local + sectors * (mined.length + 1)
 
 // Districts hold cumulative output. The original estimate never grows when
 // old operations resume, and each plant gets its own mutable survey result.
 export function environmentMonth(w: World) {
-  const bases = Object.values(w.bases)
+  const plan = environmentLedger(w, Object.values(w.bases))
+  const rows = Array<number>(plan.words)
+  plan.write(rows)
+  return { rows, post: plan.post }
+}
+
+// Both monthly paths use exactly the same body and site offsets. The
+// combined pass writes directly to the preallocated Wasm arena.
+export function environmentLedger(w: World, bases: Base[]) {
   const bodies = new Map<string, number>()
-  const rows = [0, earthLand, past, sectors, +!w.extraction]
-  for (const i of mined) rows.push(fields[i].yearly, fields[i].years)
-  const start = rows.length
-  function ore(row?: number[]) {
-    for (const i of mined) rows.push(row?.[i] ?? 0)
-  }
-  function body(id: string) {
-    if (bodies.has(id)) return
-    bodies.set(id, bodies.size)
-    const district = w.oreDistricts?.[id]
-    rows.push(
-      +(id === 'earth'),
-      radius(id),
-      environments[id]?.gravity ?? 0,
-      +!!district,
-      -1,
-      0,
-      0,
-      0,
-      0,
-    )
-    ore(w.extraction?.[id])
-    ore(district?.initial)
-    for (let i = 0; i < sectors; i++) ore(district?.local[i])
-    for (let i = 0; i < sectors; i++) rows.push(-1)
-  }
-  if (!w.extraction) body('earth')
-  for (const b of bases) body(b.bodyId)
-  rows[0] = bodies.size
-  const sites = rows.length
+  if (!w.extraction) bodies.set('earth', 0)
   for (const b of bases) {
-    const c = b.climate
-    rows.push(
-      bodies.get(b.bodyId)!,
-      b.weather.lon,
-      +!!b.plant,
-      +!!b.deposit,
-      +!!b.ring,
-      +(b.kind === 'station'),
-      +(b.kind === 'colony'),
-      +(b.status === 'abandoned'),
-      +!!b.blockade,
-      +!!b.works?.installed.global,
-      b.works?.release ?? 0,
-      +!!c,
-      c?.oxygen ?? 0,
-      c?.nitrogen ?? 0,
-      c?.water ?? 0,
-      c?.warming ?? 0,
-    )
-    ore(b.plant?.made)
-    rows.push(-1, 0, 0, 0)
+    if (!bodies.has(b.bodyId)) bodies.set(b.bodyId, bodies.size)
   }
+  const start = 5 + 2 * mined.length
+  const sites = start + bodies.size * bodyWords
   return {
-    rows,
+    bodies,
+    sites,
+    words: sites + bases.length * siteWords,
+    write(rows: Float64Array | number[]) {
+      let at = 0
+      function ore(row?: number[]) {
+        for (const i of mined) rows[at++] = row?.[i] ?? 0
+      }
+      rows[at++] = bodies.size
+      rows[at++] = earthLand
+      rows[at++] = past
+      rows[at++] = sectors
+      rows[at++] = +!w.extraction
+      for (const i of mined) {
+        rows[at++] = fields[i].yearly
+        rows[at++] = fields[i].years
+      }
+      for (const id of bodies.keys()) {
+        const district = w.oreDistricts?.[id]
+        rows[at++] = +(id === 'earth')
+        rows[at++] = radius(id)
+        rows[at++] = environments[id]?.gravity ?? 0
+        rows[at++] = +!!district
+        rows[at++] = -1
+        rows.fill(0, at, at + 4)
+        at += 4
+        ore(w.extraction?.[id])
+        ore(district?.initial)
+        for (let i = 0; i < sectors; i++) ore(district?.local[i])
+        rows.fill(-1, at, at + sectors)
+        at += sectors
+      }
+      for (const b of bases) {
+        const c = b.climate
+        rows[at++] = bodies.get(b.bodyId)!
+        rows[at++] = b.weather.lon
+        rows[at++] = +!!b.plant
+        rows[at++] = +!!b.deposit
+        rows[at++] = +!!b.ring
+        rows[at++] = +(b.kind === 'station')
+        rows[at++] = +(b.kind === 'colony')
+        rows[at++] = +(b.status === 'abandoned')
+        rows[at++] = +!!b.blockade
+        rows[at++] = +!!b.works?.installed.global
+        rows[at++] = b.works?.release ?? 0
+        rows[at++] = +!!c
+        rows[at++] = c?.oxygen ?? 0
+        rows[at++] = c?.nitrogen ?? 0
+        rows[at++] = c?.water ?? 0
+        rows[at++] = c?.warming ?? 0
+        ore(b.plant?.made)
+        rows[at++] = -1
+        rows[at++] = 0
+        rows[at++] = 0
+        rows[at++] = 0
+      }
+    },
     post(data: Float64Array) {
       function copy(to: number[], at: number) {
         for (let i = 0; i < mined.length; i++) to[mined[i]] = data[at + i]

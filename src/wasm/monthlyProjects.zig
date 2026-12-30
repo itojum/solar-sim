@@ -5,7 +5,7 @@ const allocation = @import("siteAllocation.zig");
 const repairs = @import("monthlyUpkeep.zig");
 
 const Link = projects.Journal;
-const ids = [_]usize{ 0, 1, 2, 4, 5, 6, 9, 10, 16, 22, 23, 39 };
+pub const ids = [_]usize{ 0, 1, 2, 4, 5, 6, 9, 10, 16, 22, 23, 39 };
 const header = @sizeOf(projects.Catalog) / 8;
 const width = (@sizeOf(projects.Site) + @sizeOf(Link)) / 8;
 

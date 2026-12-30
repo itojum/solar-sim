@@ -20,6 +20,8 @@ import { constructionWords, jobCount, prepareConstruction } from './monthlyConst
 import { prepareProjects, projectWords } from './projectBuild'
 import { prepareReclaim, reclaimWords } from './monthlyReclaim'
 import { academyWords, prepareAcademy } from './monthlyAcademy'
+import { invoiceWords, prepareInvoices } from './monthlyInvoices'
+import { prepareReview, reviewWords } from './monthlyReview'
 
 type Monthly = NonNullable<typeof engine>['production']
 
@@ -39,7 +41,8 @@ export function monthlyWords(areas: number, sites: number, pooled: number, activ
     extra = renewalWords(areas, sites, shops) +
       upkeepWords(areas, sites, factories, facilities) +
       housingWords(areas, sites, groups) + projectWords(areas, sites) +
-      reclaimWords(sites) + academyWords(sites, shops) + constructionWords(sites, jobs)
+      reclaimWords(sites) + academyWords(sites, shops) + constructionWords(sites, jobs) +
+      invoiceWords(sites, factories, facilities) + reviewWords(areas, factories)
   }
   return extra + areas * (gradeWords + allocationRegionWords) +
     sites * learningSiteWords + pooled * allocationSiteWords
@@ -88,5 +91,11 @@ export function prepareMonthlyBatch(
   sizes[8] = academy?.data.length ?? 0
   const work = prepareConstruction(sites, monthly)
   sizes[9] = work?.data.length ?? 0
-  return { grades, learning, operating: { upkeep, housing, development, recycling, academy, work } }
+  const invoices = prepareInvoices(sites, district, monthly)
+  sizes[10] = invoices?.data.length ?? 0
+  const review = prepareReview(b, owner, district, lines, renewal, monthly)
+  sizes[11] = review?.data.length ?? 0
+  return { grades, learning, operating: { upkeep, housing, development, recycling, academy, work, invoices, review } }
 }
+
+export type Operating = NonNullable<ReturnType<typeof prepareMonthlyBatch>['operating']>

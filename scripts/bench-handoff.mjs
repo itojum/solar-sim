@@ -1,3 +1,5 @@
+import { pairedReport } from './bench-monthly.mjs'
+import { monthlyAverageReport } from './bench-average.mjs'
 // Vite inserts clocks in a separate diagnostic bundle only. The actual
 // 50/200-year Bench and the two CPU profiles never import this bundle.
 import { pathToFileURL } from 'node:url'
@@ -65,8 +67,9 @@ export function handoffProbe() {
         const begin = 'monthly?.begin(areas.length, all.length, scratchWords)'
         if (source.includes('applyUpkeep(operating.upkeep')) {
           // The scratch bound now scans workplace and construction rosters.
-          before('const scratchWords = monthly?.combined', start('setup'))
-          after(begin, end('setup'))
+          before('const environment = monthly?.combined', start('setup'))
+          after('const globalWords = environment?.bind(monthly!).length ?? 0', end('setup'))
+          wrap('sizes[12] = environment.link(sites, prepared.monthly).length', 'input')
           // Include only the posting attempts. TS fallback, construction
           // and lender decisions remain outside the data transfer totals.
           const post = anchor => replace(anchor,
@@ -85,7 +88,7 @@ export function handoffProbe() {
             'if (b.grid) { hits.grids++; if (built) hits.development++; }' +
             'if (b.kind === "city") { hits.cities++; if (operating?.housing && !operating.work) hits.localHomes++; }' +
             'const retiring = !!b.households?.retiredGoods;')
-          before('if (!recycled) reclaimDurables(b)',
+          before('if (!recycled) {',
             'if (retiring) { hits.retired++; if (recycled) hits.recycling++; }')
           replace('if (!recycled || !operating.academy?.post(b))', [
             'const campus = recycled && operating.academy?.post(b);',
@@ -98,6 +101,23 @@ export function handoffProbe() {
           post('operating.development?.post(b, i)')
           post('operating.recycling?.post(b)')
           post('operating.academy?.post(b)')
+          replace('if (!environment?.post()) {', [
+            'const surveyed = environment?.post();',
+            'if (surveyed) globalThis.__times.sites.survey++;',
+            'if (!surveyed) {',
+          ].join('\n'))
+          post('environment?.post()')
+          after('const invoices = tasks?.invoices', [
+            'const hits = globalThis.__times.sites;',
+            'hits.factories += market.factories?.length ?? 0;',
+            // Measure successful reads and declined attempts in this
+            // diagnostic bundle only. Do not time subsequent TS decisions.
+            ...[['review', 'report'], ['invoices', 'bills']].map(([plan, method]) =>
+              'if (' + plan + ') { const read = ' + plan + '.' + method + '; ' +
+              plan + '.' + method + ' = (...args) => { ' + start('output') +
+              ' const value = read(...args); ' + end('output') +
+              ' if (value) hits.' + plan + '++; return value } }'),
+          ].join('\n'))
         } else wrap(begin, 'setup')
         wrap('monthly?.run()', 'run')
       } else if (file === 'regionalProduction.ts' && source.includes('postSites(d, allocation)')) {
@@ -129,7 +149,7 @@ export function handoffProbe() {
 
 function counters() {
   const sites = { total: 0, upkeep: 0, housing: 0, cities: 0, localHomes: 0, grids: 0, development: 0,
-    retired: 0, recycling: 0, active: 0, academy: 0 }
+    retired: 0, recycling: 0, active: 0, academy: 0, survey: 0, factories: 0, review: 0, invoices: 0 }
   return { sites, shift: 0, pack: 0, compute: 0, blocks: 0, plan: 0, close: 0,
     orders: 0, setup: 0, input: 0, run: 0, output: 0, prices: 0, learn: 0, settle: 0, regions: 0 }
 }
@@ -150,7 +170,7 @@ export function handoffMonth(t, total, daily) {
 // Use two module instances for the two sets of caches. Both run the same
 // monthly engine. Only the daily economy loop changes, without resident
 // stock or any other zig-live callbacks. Alternate order each month.
-export async function measureHandoff(bundle, bytes, saved, months = 16, warmup = 32) {
+export async function measureHandoff(bundle, bytes, saved, months = 16, warmup = 32, compare) {
   const sides = []
   try {
     for (const daily of [false, true]) {
@@ -191,6 +211,12 @@ export async function measureHandoff(bundle, bytes, saved, months = 16, warmup =
           if (!daily && t.sites.total) row.sites = t.sites
           rows.push(row)
         }
+      }
+      // Compare uninstrumented adapters on exactly the same opening save.
+      // Warm both engines before recording the matched closes.
+      if (compare) {
+        const pair = compare(saved, i)
+        if (i >= warmup) sides[0].rows.at(-1).pair = pair
       }
       saved = JSON.stringify(sides[0].w)
       if (i >= warmup) {
@@ -233,6 +259,8 @@ export function handoffReport(seed, { ts, wasm, warmup, same, rng }) {
       ['月次生産の入出力合計', 'exchange'], ['習熟・決済', 'settle']]
       .map(([title, key]) => '| ' + title + ' | ' + median(ts, key) + ' | — |'),
     '',
+    ...pairedReport(ts),
+    ...monthlyAverageReport(ts),
     ...siteCoverage(ts),
     ...(dayTS.length ? [
       `日ごとの拠点処理の中央値（${dayTS.length}日・ms/日）は、TS ${median(dayTS, 'shift')}、Wasm入出力 ${median(dayWasm, 'exchange')}、Wasm計算込み ${median(dayWasm, 'shift')}。月合計には突発的に重い日もすべて含めた。`,
@@ -273,7 +301,7 @@ function siteCoverage(rows) {
   if (!rows.length || rows.some(row => !row.sites)) return []
   const total = key => rows.reduce((n, row) => n + row.sites[key], 0)
   return [
-    '日次TS側でWasmの結果を採用した延べ拠点数。所要時間の割合とは別に数える。',
+    '日次TS側でWasmの結果を採用した延べ件数。単位の指定がない行は拠点数。所要時間の割合とは別に数える。',
     '',
     '| 工程 | 採用 | 対象 |',
     '|---|---:|---:|',
@@ -284,7 +312,12 @@ function siteCoverage(rows) {
       ['電力網と開発', 'development', 'grids'],
       ['退役品の回収', 'recycling', 'retired'],
       ['研究所と大学', 'academy', 'active'],
-    ].map(([label, key, target]) => '| ' + label + ' | ' + total(key) + ' | ' + total(target) + ' |'),
+      ['原料費と保守費の請求', 'invoices', 'total'],
+      ['工場審査（市場別の工場数）', 'review', 'factories'],
+    ].filter(([, key, target]) => rows.every(row => key in row.sites && target in row.sites))
+      .map(([label, key, target]) => '| ' + label + ' | ' + total(key) + ' | ' + total(target) + ' |'),
+    ...(rows.every(row => 'survey' in row.sites)
+      ? ['| 鉱床と気候（月数） | ' + total('survey') + ' | ' + rows.length + ' |'] : []),
     '',
   ]
 }

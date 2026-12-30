@@ -40,3 +40,36 @@ it('建設順が変わっても工期と建材の見積りを各案件に結び�
   expect([...plan!.quote(house)!]).toEqual(expected![0])
   expect(plan!.quote({ ...house })).toBeUndefined()
 })
+
+it('建材工場の入札が原価を更新した場合は住宅修繕を新しい原価で再計算する', async ({ onTestFinished }) => {
+  const { material } = await import('./materialId')
+  const housing = await import('./monthlyHousing')
+  const building = await import('./building')
+  const industry = await import('./industrialPolicy')
+  const w = coldWorld(0)
+  const b = w.bases.b0
+  b.homesite = b.construction = undefined
+  b.factoryProjects = [{
+    name: '建材工場', months: 12, progress: 0, units: 1,
+    cost: { water: 1, metal: 1, energy: 1, food: 0, fuel: 0 },
+  }]
+  const quote = vi.spyOn(housing, 'applyHomeOrder')
+  const repair = vi.spyOn(building, 'repairHomes')
+  const build = industry.buildFactory
+  const auction = vi.spyOn(industry, 'buildFactory').mockImplementation((...args) => {
+    build(...args)
+    const site = args[1]
+    if (site === b) site.plant!.productionCost![material] *= 2
+  })
+  setEngine(marketEngine())
+  onTestFinished(() => {
+    setEngine(undefined)
+    auction.mockRestore()
+    repair.mockRestore()
+    quote.mockRestore()
+  })
+  productionMonth(w)
+  expect(auction.mock.calls.some(([, site]) => site === b)).toBe(true)
+  expect(quote.mock.calls.some(([, site]) => site === b)).toBe(false)
+  expect(repair.mock.calls.some(([site]) => site === b)).toBe(true)
+})

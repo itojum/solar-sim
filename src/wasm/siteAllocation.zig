@@ -54,6 +54,11 @@ pub fn stores(data: []const f64, count: usize) ?[]const Site {
     return @ptrCast(data[header..][0 .. count * width]);
 }
 
+pub fn journalWords(data: []const f64, count: usize) ?[]const f64 {
+    _ = stores(data, count) orelse return null;
+    return data[header + count * width ..];
+}
+
 pub fn siteRow(data: []const f64, site: usize) ?*const Site {
     if (data.len < header) return null;
     const h: *const Header = @ptrCast(data.ptr);

@@ -794,7 +794,7 @@ test('日次の比較は当番国の計画と決算を除き、月次の受注�
   assert.ok(report.includes('日次の入出力合計 | — | 10.500'))
   assert.ok(report.includes('月次生産の入出力合計 | 3.750 | —'))
   assert.ok(report.includes('0/2期、乱数状態は2/2期'))
-  assert.ok(!report.includes('延べ拠点数'))
+  assert.ok(!report.includes('延べ件数'))
   const sites = { total: 5, upkeep: 5, housing: 2, localHomes: 1, cities: 1, grids: 3, development: 1, retired: 0,
     recycling: 0, active: 2, academy: 1 }
   const measured = handoffReport(0, { warmup: 2, ts: [{ ...ts, sites }, { ...ts, sites }],
@@ -829,8 +829,8 @@ test('日次比較専用のビルドで切替と入出力の計測位置を照�
       const url = new URL('../src/' + file + '.ts', import.meta.url)
       const output = plugin.transform(readFileSync(url, 'utf8'), url.pathname)
       if (file === 'sim/accounts' && plugin.name === 'bench-handoff') {
-        assert.equal(output.match(/__times\.output/g)?.length, 6)
-        assert.match(output, /const __setup = performance.now\(\);\s+const scratchWords/)
+        assert.equal(output.match(/__times\.output/g)?.length, 9)
+        assert.match(output, /const __setup = performance.now\(\);\s+const environment/)
         assert.ok(!output.includes('const result = develop('))
       }
       if (file === 'sim/regionalProduction' && plugin.name === 'bench-handoff')
@@ -864,4 +864,50 @@ test('日次TSの切り替えを挟んでも拠点の集計範囲と月次の内
     ['productionMonth', 60], ['economy', 30], ['step自身', 10],
   ])
   assert.equal(result.closingMs.closing, 60)
+})
+
+test('月次1回の平均は期数で重み付けし、割合は区間の総時間で求める', async () => {
+  const { monthlyAverages, monthlyAverageReport } = await import('./bench-average.mjs')
+  const x = { orders: 1, input: 1, run: 1, output: 1, settle: 2, close: 10 }
+  const y = { ...x, input: 4, run: 2, close: 40 }
+  assert.deepEqual(monthlyAverages([x, x, y]), {
+    orders: 1, input: 2, run: 4 / 3, output: 1, settle: 2, close: 20, exchange: 3, batch: 13 / 3,
+    other: 38 / 3,
+  })
+  const table = monthlyAverageReport([x, x, y]).join('\n')
+  assert.ok(table.includes('Wasm呼び出しと計算 | 1.333 | 6.67% | 30.77%'))
+  assert.ok(table.includes('入出力の合計は 3.000 ms/回'))
+  assert.throws(() => monthlyAverages([{ ...x, close: 3 }]), /範囲外/)
+  assert.throws(() => monthlyAverages([{ ...x, input: NaN }]), /不正/)
+  const result = (seed, rows) => ({ seed, stats: {
+    timing: { rounds: [{ baseUs: 1000, headUs: 800 }] }, history: '同じ',
+    handoff: {
+      ts: rows.map(r => ({ ...r, day: 30, shift: 4, exchange: r.input + r.output })),
+      wasm: rows.map(() => ({ shift: 4, exchange: 1 })),
+    },
+  } })
+  const a = result(0, [x, x]), b = result(3, [y])
+  assert.ok(summary([a, b]).includes(table))
+  assert.ok(!summary([a, { seed: 3 }]).includes('月次決算1回の平均'))
+})
+
+test('TS単独とWasm有効の月次1回を同じセーブで比較し、遅い区間は短縮率を負にする', async () => {
+  const { monthlyProbe, pairedReport } = await import('./bench-monthly.mjs')
+  const { readFile } = await import('node:fs/promises')
+  const plugin = monthlyProbe()
+  const path = new URL('../src/sim/index.ts', import.meta.url)
+  const source = plugin.transform(await readFile(path, 'utf8'), path.pathname)
+  plugin.buildEnd()
+  assert.match(source, /probe\.calls\+\+/)
+  assert.ok(!source.includes('globalThis.__times'))
+  const first = { ts: { production: 4, trade: 3, close: 10 }, mixed: { production: 2, trade: 4, close: 9 } }
+  const second = { ts: { production: 12, trade: 2, close: 20 }, mixed: { production: 6, trade: 2, close: 12 } }
+  const rows = [first, second].map(pair => ({ pair }))
+  const table = pairedReport(rows).join('\n')
+  assert.ok(table.includes('月次決算全体 | 15.000 | 10.500 | -4.500 | 30.00%'))
+  assert.ok(table.includes('生産・拠点の決算 | 8.000 | 4.000 | -4.000 | 50.00%'))
+  assert.ok(table.includes('商取引・会計 | 2.500 | 3.000 | 0.500 | -20.00%'))
+  assert.deepEqual(pairedReport([{}]), [])
+  assert.throws(() => pairedReport([...rows, {}]), /片側/)
+  assert.throws(() => pairedReport([{ pair: { ts: first.ts, mixed: { ...first.mixed, close: 1 } } }]), /区間/)
 })

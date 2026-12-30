@@ -106,7 +106,7 @@ const residentColumns = 5
 // Expansion flag followed by the five non-recipe needs, after opening.
 const orderInputs = 6
 // Each market owns consecutive slices of the same monthly arena.
-const sectionCount = 10
+const sectionCount = 14
 
 function region(buffer: ArrayBuffer, position: number, clearMarkets: boolean) {
   function columns<T extends string>(fields: readonly T[]) {
@@ -241,7 +241,7 @@ function monthlyProduction(
         blocks.length = 0
         start = position
       }
-      // [markets][per-region sections][recipes, then dock stocks per region].
+      // [markets][world][per-region sections][recipes, then dock stocks per region].
       // The experimental live engine uses a separate scratch ledger instead.
       reserved = combined ? scratchWords : 0
       used = 0

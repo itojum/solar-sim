@@ -51,7 +51,10 @@ async function measure(bundle) {
     if (diagnose === 'handoff') {
       const { measureHandoff, handoffProbe } = await import('./bench-handoff.mjs')
       const probe = await bundleStep(handoff.root, handoff.out, true, handoffProbe())
-      process.send(await measureHandoff(probe, bytes, JSON.stringify(finalWorld)))
+      const { monthlyProbe, pairedMonths } = await import('./bench-monthly.mjs')
+      const month = await bundleStep(handoff.root, handoff.out + '-monthly', true, monthlyProbe())
+      const compare = await pairedMonths(month, bytes)
+      process.send(await measureHandoff(probe, bytes, JSON.stringify(finalWorld), 16, 32, compare))
       return
     }
     if (diagnose === 'late') {
