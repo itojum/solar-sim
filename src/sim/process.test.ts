@@ -135,6 +135,12 @@ it('sells robots for unfilled posts at a price the firm can earn back, and only 
     reserves: 1e7,
   })
   p.price[26] = 60
+  // Fully encumbered cash cannot finance even the down payment.
+  x.customerFunds = x.reserves - x.payroll!
+  desk.order({ ...b, businesses: { 農場: x } }, 100, 34)
+  expect(desk.budget[26]).toBe(0)
+  expect(desk.waiting().units).toBe(0)
+  x.customerFunds = 0
   desk.order(b, 100, 34)
   const wanted = desk.budget[26]
   expect(wanted).toBeCloseTo(500)

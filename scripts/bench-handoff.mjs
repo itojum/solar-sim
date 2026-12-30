@@ -1,0 +1,156 @@
+// Vite inserts clocks in a separate diagnostic bundle only. The actual
+// 50/200-year Bench and the two CPU profiles never import this bundle.
+import { pathToFileURL } from 'node:url'
+
+export function handoffProbe() {
+  const seen = new Set()
+  return {
+    name: 'bench-handoff',
+    enforce: 'pre',
+    transform(source, id) {
+      const file = id.split('/').at(-1)
+      if (id.endsWith('/src/wasm/bench.ts'))
+        return source + "\nexport { layOutWorld } from '../sim/shapes'\n"
+      if (!id.endsWith('/src/sim/' + file) && !id.endsWith('/src/wasm/utilities.ts')) return
+      function replace(anchor, code) {
+        if (source.split(anchor).length !== 2)
+          throw Error('日次・月次の計測位置を確認してください ' + file + ' ' + anchor)
+        source = source.replace(anchor, () => code)
+      }
+      const start = k => 'const __' + k + ' = performance.now();'
+      const end = k => 'globalThis.__times.' + k + ' += performance.now() - __' + k + ';'
+      const before = (anchor, code) => replace(anchor, code + '\n' + anchor)
+      const after = (anchor, code) => replace(anchor, anchor + '\n' + code)
+      const wrap = (anchor, k) => replace(anchor, [start(k), anchor, end(k)].join('\n'))
+      if (file === 'index.ts') {
+        replace('const utilities = dailyBatch(wasm?.world)',
+          start('shift') + '\nconst utilities = dailyBatch(globalThis.__daily)')
+        before('if (yards) advanceYards(w, yards)', end('shift'))
+        replace('if (!slot) closeMonth(w, cycle)',
+          'if (!slot) { ' + start('close') + ' closeMonth(w, cycle); ' + end('close') + ' }')
+        before('let limit = slot', start('plan'))
+        after('emigrate(w, f, current)\n  }', end('plan'))
+      } else if (file === 'utilities.ts') {
+        after('if (index !== 0) return', start('pack'))
+        const run = 'const ptr = api.utilities(day, count, 1)'
+        replace(run, [end('pack'), start('compute'), run, end('compute'),
+          'globalThis.__times.blocks++'].join('\n'))
+      } else if (file === 'accounts.ts') {
+        wrap('monthly?.begin(areas.length, all.length, scratchWords)', 'setup')
+        wrap('monthly?.run()', 'run')
+      } else if (file === 'products.ts') {
+        before('const block = monthly?.area(batchIndex ?? 0)', start('orders'))
+        after('if (batch && block && monthly) {', end('orders') + start('input'))
+        before('if (batchIndex !== undefined) return prepared', end('input'))
+        after('export function finishProduction(prepared: Prepared) {', start('output'))
+        const learn = 'if (!district) learnLocalProduction(b, installed(b), batch.lines)'
+        replace(learn, [end('output'), start('learn'), learn, end('learn'), start('prices')].join('\n'))
+        before('batch.desk.settle(b, f, { factory, network, routine })',
+          end('prices') + start('settle'))
+        after('p.welfare = welfare', end('settle') + 'globalThis.__times.regions++;')
+      } else return
+      seen.add(file)
+      return source
+    },
+    buildEnd(error) {
+      if (!error && seen.size !== 4) throw Error('日次・月次の計測位置が不足しています')
+    },
+  }
+}
+
+function counters() {
+  return { shift: 0, pack: 0, compute: 0, blocks: 0, plan: 0, close: 0,
+    orders: 0, setup: 0, input: 0, run: 0, output: 0, prices: 0, learn: 0, settle: 0, regions: 0 }
+}
+
+export function handoffMonth(t, total, daily) {
+  const common = { day: total - t.plan - t.close, plan: t.plan, shift: t.shift }
+  if (daily) {
+    if (t.blocks < 30) throw Error('日次Wasmの実行日数が不足しています')
+    return { ...common, blocks: t.blocks, pack: t.pack, compute: t.compute,
+      apply: t.shift - t.pack - t.compute, exchange: t.shift - t.compute }
+  }
+  if (t.blocks) throw Error('日次TSの計測中にWasmの日次処理を検出しました')
+  return { ...common, close: t.close, orders: t.orders, input: t.setup + t.input, run: t.run,
+    output: t.output + t.prices, settle: t.learn + t.settle,
+    exchange: t.setup + t.input + t.output + t.prices }
+}
+
+// Use two module instances for the two sets of caches. Both run the same
+// monthly engine. Only the daily economy loop changes, without resident
+// stock or any other zig-live callbacks. Alternate order each month.
+export async function measureHandoff(bundle, bytes, saved, months = 16, warmup = 8) {
+  const sides = []
+  try {
+    for (const daily of [false, true]) {
+      const sim = await import(pathToFileURL(bundle).href + '?daily=' + daily)
+      const engine = sim.createEngine(bytes)
+      sim.setEngine(engine)
+      const utilities = daily && sim.createEngine(bytes, undefined, 'live').world.utilities
+      sides.push({ sim, engine, daily, utilities, rows: [] })
+    }
+    let same = 0, rng = 0
+    for (let i = 0; i < warmup + months; i++) {
+      // Each pair begins with the very same TS-day world. Never carry a
+      // rounding difference into later trials. Reload outside both clocks.
+      for (const side of sides) {
+        side.w = JSON.parse(saved)
+        side.sim.layOutWorld(side.w)
+      }
+      for (const side of i % 2 ? [sides[1], sides[0]] : sides) {
+        const { sim, w, utilities, daily, engine, rows } = side
+        const p = engine.production
+        const before = p.runs, areas = p.processed
+        globalThis.__daily = utilities ? { utilities } : undefined
+        const t = globalThis.__times = counters()
+        const start = performance.now()
+        for (let j = 0; j < 30; j++) sim.step(w)
+        const total = performance.now() - start
+        if (p.runs !== before + 1 || p.processed - areas !== t.regions || !t.regions)
+          throw Error('月次Wasmの実行回数または書き戻し地域数が一致しません')
+        if (i >= warmup) rows.push(handoffMonth(t, total, daily))
+      }
+      saved = JSON.stringify(sides[0].w)
+      if (i >= warmup) {
+        if (saved === JSON.stringify(sides[1].w)) same++
+        if (sides[0].w.rngState === sides[1].w.rngState) rng++
+      }
+    }
+    return { ts: sides[0].rows, wasm: sides[1].rows, warmup, same, rng }
+  } finally {
+    delete globalThis.__daily
+    delete globalThis.__times
+  }
+}
+
+export function handoffReport(seed, { ts, wasm, warmup, same, rng }) {
+  const median = (rows, key) => {
+    const data = rows.map(x => x[key]).sort((a, b) => a - b)
+    const mid = data.length >> 1
+    return ((data[mid] + data[data.length - 1 - mid]) / 2).toFixed(3)
+  }
+  const row = (title, key) => '| ' + title + ' | ' + median(ts, key) + ' | ' + median(wasm, key) + ' |'
+  return [
+    '### 日次とWasm入出力の比較　シード ' + seed,
+    '',
+    '本計測終了時の同じ世界から' + warmup * 30 + '日間の準備後、' + ts.length +
+      '期の各項目の中央値（ms/30日）。別ビルドでの経過時間。速度判定には含めない。',
+    '',
+    '| 区間 | 日次TS・月次生産Wasm | 日次拠点もWasm |',
+    '|---|---:|---:|',
+    row('日次（決算と当番国の計画を除く）', 'day'),
+    row('うち拠点の気象・電力・生活物資など', 'shift'),
+    row('当番国の計画', 'plan'),
+    ...[['日次の入力準備', 'pack'], ['日次の呼び出しと計算', 'compute'],
+      ['日次の結果反映など', 'apply'], ['日次の入出力合計', 'exchange']]
+      .map(([title, key]) => '| ' + title + ' | — | ' + median(wasm, key) + ' |'),
+    ...[['月次決算全体', 'close'], ['受注と需要予測（直接記入を含む）', 'orders'],
+      ['月次生産の入力準備', 'input'],
+      ['月次生産の呼び出しと計算', 'run'], ['月次生産の結果反映', 'output'],
+      ['月次生産の入出力合計', 'exchange'], ['習熟・決済', 'settle']]
+      .map(([title, key]) => '| ' + title + ' | ' + median(ts, key) + ' | — |'),
+    '',
+    '日次の比較は拠点処理だけを切り替えた。両側とも月次生産は月1回のWasm。入出力にはデータ加工や状態更新を含む。各合計の中央値を個別に算出した。',
+    `毎期、日次TS側の同一セーブから再開。30日後に世界JSONが一致したのは${same}/${ts.length}期、乱数状態は${rng}/${ts.length}期。`,
+  ].join('\n')
+}

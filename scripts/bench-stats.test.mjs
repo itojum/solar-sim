@@ -770,3 +770,27 @@ test('separates monthly Wasm preparation, call and settlement including child fr
   assert.ok(profileReport(0, ts, result).includes('| Wasm呼び出しと実行 | — | 10% |'))
   assert.ok(!profileReport(0, ts, ts).includes('月次生産のWasm関連処理'))
 })
+
+test('日次の比較は当番国の計画と決算を除き、月次の受注・習熟・決済は入出力と分ける', async () => {
+  const { handoffMonth, handoffReport } = await import('./bench-handoff.mjs')
+  const costs = {
+    shift: 9, plan: 11, close: 60, setup: 0.5, orders: 8, input: 1,
+    run: 0.75, output: 2, prices: 0.25, learn: 2, settle: 1, blocks: 0,
+  }
+  const ts = handoffMonth(costs, 100, false)
+  assert.deepEqual(ts, {
+    day: 29, shift: 9, plan: 11, close: 60, orders: 8, input: 1.5, run: 0.75,
+    output: 2.25, settle: 3, exchange: 3.75,
+  })
+  const mixed = { ...costs, blocks: 30, pack: 3, compute: 2, shift: 12 }
+  const wasm = handoffMonth(mixed, 103, true)
+  assert.deepEqual(wasm, {
+    day: 32, shift: 12, plan: 11, blocks: 30, pack: 3, compute: 2, apply: 7, exchange: 10,
+  })
+  assert.throws(() => handoffMonth(costs, 100, true))
+  assert.throws(() => handoffMonth(mixed, 100, false))
+  const report = handoffReport(0, { warmup: 2, ts: [ts, ts], wasm: [wasm, { ...wasm, exchange: 11 }], same: 0, rng: 2 })
+  assert.ok(report.includes('日次の入出力合計 | — | 10.500'))
+  assert.ok(report.includes('月次生産の入出力合計 | 3.750 | —'))
+  assert.ok(report.includes('0/2期、乱数状態は2/2期'))
+})

@@ -1427,3 +1427,26 @@ it('rechecks the seller after a flight takes stock left by two surface contracts
   expect(source.plant!.stock[item]).toBeCloseTo(0)
   expect(local.plant!.stock[item] + foreign.plant!.stock[item] + loaded).toBeCloseTo(100)
 })
+
+it('keeps the landed minimum and the runner-up when a higher ask wins on quality', () => {
+  const { w, source, local, foreign } = setup()
+  const a = source.plant!, b = local.plant!
+  a.stock[item] = a.target[item] = 45
+  b.stock[item] = b.target[item] = 35
+  b.used[item] = b.inputs[item] = 0
+  b.price[item] = 64
+  b.quality = products.map(() => 1)
+  b.quality[item] = 2.25
+  const gross = 1 + tariff(w, local.ownerId, foreign.ownerId, item)
+  const floor = b.price[item] + localFreight(local, foreign, item, b.price[item])
+  const best = ((floor + foreign.plant!.price[item] / gross) / 2) * gross / 1.5
+  let ceiling = Infinity
+  groundMarket(w, [], new Map(), new Map(), new Map(), (to, i, _, limit) => {
+    if (to === foreign && i === item) ceiling = limit
+    return 0
+  })
+  expect(ceiling).toBeCloseTo(best)
+  expect(w.unposted?.map(d => d.from)).toEqual([local.id, source.id])
+  expect(w.ground!.flows[foreign.id].alternate[item]).toBeCloseTo(35)
+  expect(foreign.plant!.stock[item]).toBeCloseTo(70)
+})

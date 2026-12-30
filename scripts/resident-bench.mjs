@@ -38,11 +38,11 @@ export function residentProbe() {
         )
         insert('monthly?.run()', start('wasm'), end('wasm'))
       } else if (file === 'products.ts') {
-        insert(
-          'const block = monthly.area(batchIndex ?? 0)',
-          start('input'),
-          '',
-        )
+        // Newer builds write orders while forecasting. Keep the clock
+        // after that forecast, just before final demand preparation.
+        const ready = 'if (batch && block && monthly) {'
+        if (source.includes(ready)) insert(ready, '', start('input'))
+        else insert('const block = monthly.area(batchIndex ?? 0)', start('input'), '')
         insert(
           'if (batchIndex !== undefined) return prepared',
           end('input'),

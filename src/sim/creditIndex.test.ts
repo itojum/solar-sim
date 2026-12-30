@@ -1,18 +1,23 @@
 import { expect, it } from 'vitest'
 import {
+  borrowForHomes,
+  borrowForProject,
   businessDebt,
   cargoContext,
   collectPurchase,
+  creditMonth,
   drawForExport,
   financePurchase,
   merchantLoan,
   openBank,
+  projectCredit,
   purchaseRoom,
   withBankCalendar,
   withLoanIndex,
 } from './credit'
 import { externalOffer } from './externalCredit'
-import { coldWorld, relationKey } from './index'
+import { coldWorld, relationKey, START_DAY } from './index'
+import { material } from './materialId'
 import type { Business } from './types'
 
 it('indexes the first merchant line and all local loans independently across appends', () => {
@@ -187,4 +192,93 @@ it('keeps live loan references, then resets on a replaced book or a discontinuit
     expect(merchantLoan(bank, 'b0')).toBe(first)
     expect(merchantLoan(bank, 'b1')).toBeUndefined()
   })
+})
+
+it('uses live project lines in ledger order and separates cargo, pit and home contracts', () => {
+  const w = coldWorld(23)
+  const b = w.bases.b0
+  const f = w.factions[b.ownerId]
+  const name = '試験'
+  function run(indexed: boolean) {
+    const bank = (f.bank = openBank())
+    bank.cash = bank.equity = 4000
+    function issue(loan: (typeof bank.book)[number]) {
+      bank.book.push(loan)
+      bank.loans += loan.balance
+      bank.cash -= loan.balance
+    }
+    const line = {
+      base: b.id, name, balance: 4, principal: 4,
+      rate: 0.07, age: 0, stake: 0, missed: 0,
+    }
+    for (let j = 0; j < 25; j++) issue({ ...line, base: 'other' })
+    const home = { ...line, home: true }
+    issue({ ...line, cargo: true })
+    issue({ ...line, pit: true })
+    issue(home)
+    const draw = () => {
+      expect(projectCredit(b, f, name, true)).toBe(1000)
+      const first = { ...line, term: 12 }, second = { ...line, term: 20 }
+      issue(first)
+      expect(projectCredit(b, f, name, true)).toBe(996)
+      issue(second)
+      expect(projectCredit(b, f, name, true)).toBe(992)
+      borrowForProject(b, f, name, 6, 16)
+      expect(first).toMatchObject({ balance: 10, principal: 10, term: 16 })
+      expect(first.rate).toBe((0.07 * 4 + bank.rate * 6) / 10)
+      expect(second.balance).toBe(4)
+      borrowForHomes(b, f, 3)
+      expect(home.balance).toBe(7)
+      expect(projectCredit(b, f, name, true)).toBe(986)
+      second.missed = 1
+      expect(projectCredit(b, f, name, true)).toBe(0)
+      second.missed = 0
+      issue({ ...line, bridge: true })
+      expect(projectCredit(b, f, name, true)).toBe(0)
+    }
+    if (indexed) withLoanIndex(draw)
+    else draw()
+    expect(bank.cash + bank.loans).toBe(bank.equity)
+    return bank
+  }
+  expect(run(true)).toEqual(run(false))
+})
+
+it('blocks an expansion until the prior bank receives its last instalment', () => {
+  const w = coldWorld(23)
+  const b = w.bases.b0
+  for (const site of Object.values(w.bases)) {
+    delete site.households
+    if (site !== b) site.blockade = 'f0'
+  }
+  const lender = (w.factions[w.bases.b1.ownerId].bank = openBank())
+  const local = (w.factions[b.ownerId].bank = openBank())
+  local.cash = local.equity = lender.equity = 1000
+  lender.cash = 998
+  lender.loans = 2
+  lender.book.push({
+    base: b.id, name: 'オフィス', principal: 2, balance: 2,
+    term: 2, rate: 0, stake: 0, missed: 0, age: 0,
+  })
+  b.businesses = {
+    オフィス: {
+      state: '稼働', rate: 1, profit: 100, reserves: 200, capacity: 100,
+      reason: '', losses: 0,
+    },
+  }
+  b.businessOffice = {
+    demand: 100, capacity: 10, sales: 10, purchases: 0, imports: 0, exports: 0,
+    remoteSales: 0, remotePurchases: 0, outputVolume: 0, inputVolume: 0,
+  }
+  b.plant!.price[material] = 1
+  b.plant!.stock[material] = 100
+  w.day = START_DAY + 90
+  creditMonth(w)
+  expect(lender.book[0].balance).toBe(1)
+  expect(local.investment).toBe(0)
+  w.day += 90
+  creditMonth(w)
+  expect(lender.book).toHaveLength(0)
+  expect(local.investment).toBeGreaterThan(0)
+  expect(local.book).toHaveLength(1)
 })

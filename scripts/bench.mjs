@@ -47,7 +47,13 @@ async function measure(bundle) {
   let engine = bytes ? sim.createEngine(bytes, undefined, mode ? 'live' : 'markets') : undefined
   if (file) sim.setEngine(engine)
   let finalWorld
-  process.on('message', async ({ seed, days, statistics, diagnose }) => {
+  process.on('message', async ({ seed, days, statistics, diagnose, handoff }) => {
+    if (diagnose === 'handoff') {
+      const { measureHandoff, handoffProbe } = await import('./bench-handoff.mjs')
+      const probe = await bundleStep(handoff.root, handoff.out, true, handoffProbe())
+      process.send(await measureHandoff(probe, bytes, JSON.stringify(finalWorld)))
+      return
+    }
     if (diagnose === 'late') {
       // Both final hashes and timings have reached the parent. Advance the
       // actual warm world without a save/load or a second 200-year run.
@@ -161,7 +167,7 @@ async function measure(bundle) {
       throw new Error('Wasmの呼び出し回数と月次決算数が一致しません')
     if (production?.live && production.live[3] !== days)
       throw Error('Wasmの日次進行と計測日数が一致しません')
-    if (statistics) finalWorld = world
+    if (statistics || handoff) finalWorld = world
     process.send({
       samples,
       production,
@@ -197,6 +203,7 @@ async function main() {
       resident: { type: 'boolean', default: false },
       wasm: { type: 'boolean', default: false },
       'base-wasm': { type: 'boolean', default: false },
+      handoff: { type: 'boolean', default: false },
       together: { type: 'boolean', default: false },
     },
   })
@@ -222,6 +229,8 @@ async function main() {
     throw new Error('--wasm は50年・200年比較用です')
   if (values['base-wasm'] && !(values.wasm && years === 50))
     throw new Error('--base-wasm は50年で --wasm と併用してください')
+  if (values.handoff && (!values.wasm || values.resident || seeds.length !== 1 || rounds !== 1))
+    throw Error('--handoff は通常の --wasm の1シード1回の比較専用です')
   const wasm = values.wasm && resolve(values.head, 'src/wasm/economy.wasm')
   const baseFile = values['base-wasm'] && resolve(values.base, 'src/wasm/economy.wasm')
   const label = async file => file
@@ -236,8 +245,8 @@ async function main() {
   const children = new Set()
   try {
     const bundles = [
-      await bundleStep(resolve(values.base), join(out, 'base'), !!baseFile || values.resident, values.resident),
-      await bundleStep(resolve(values.head), join(out, 'head'), values.wasm, values.resident),
+      await bundleStep(resolve(values.base), join(out, 'base'), !!baseFile || values.resident, values.resident && residentProbe()),
+      await bundleStep(resolve(values.head), join(out, 'head'), values.wasm, values.resident && residentProbe()),
     ]
     const rows = seeds.map((seed) => ({ seed, pairs: [] }))
     const profiles = []
@@ -263,6 +272,7 @@ async function main() {
         pair[side].send({
           seed,
           days: length,
+          handoff: values.handoff && side === 1,
           statistics: years === 200 && length === days && i === 0,
         })
         return result
@@ -285,6 +295,13 @@ async function main() {
         console.error(
           `seed ${row.seed} ${i + 1}/${rounds} ${percent(result[1].cpuUs / result[0].cpuUs)}`,
         )
+      }
+      if (values.handoff) {
+        // Run on a copy of the timed head world. Do not enable daily Wasm,
+        // timers or diagnostic exports in either of the two timed bundles.
+        const response = reply(pair[1])
+        pair[1].send({ diagnose: 'handoff', handoff: { root: resolve(values.head), out: join(out, 'handoff') } })
+        rows[0].handoff = await response
       }
       if ((years === 10 && i === rounds - 1) ||
           (!values.resident && years === 200 && rounds === 1 && rows.length === 1)) {
@@ -317,6 +334,7 @@ async function main() {
       }
       const stats = rows.map((row) => ({
         ...statisticsRecord(row, days),
+        handoff: row.handoff,
         baseProduction: row.pairs[0][0].production,
         production: row.pairs[0][1].production,
         resident: values.resident ? residentReport(row.seed, row.pairs[0]) : undefined,
@@ -335,6 +353,10 @@ async function main() {
             footprintReport(seed, base.at(-1).footprint, head.at(-1).footprint),
         )
         console.log('\n' + statisticsReport(seed, base, head))
+      }
+      if (values.handoff) {
+        const { handoffReport } = await import('./bench-handoff.mjs')
+        console.log('\n' + handoffReport(stats[0].seed, stats[0].handoff))
       }
       if (values.output)
         await writeFile(values.output, JSON.stringify(stats, null, 2))
@@ -364,7 +386,7 @@ async function bundleStep(dir, outDir, wasm = false, probe = false) {
   const { build } = await import('vite')
   await build({
     root: dir,
-    plugins: probe ? [residentProbe()] : [],
+    plugins: probe ? [probe] : [],
     configFile: false,
     logLevel: 'error',
     publicDir: false,

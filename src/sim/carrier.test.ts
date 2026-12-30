@@ -422,13 +422,18 @@ it('uses a separate hull on the same date without altering the fuel booking', ()
   expect(b.plant.stock[34]).toBe(0)
 })
 
-it.each(['fuel', 'hull', 'margin', 'age'])(
+it.each(['fuel', 'hull', 'margin', 'age', 'size', 'wear'])(
   'protects the tanker when the companion lacks %s',
   (reason) => {
     const { w, a, b, tanker } = fullTanker()
     if (reason === 'fuel')
       a.stock.fuel = 0.9 * a.reserves.fuel + tanker.cargo.fuel
     if (reason === 'hull') a.parked!.shift()
+    const small = a.parked!.find(h => h.hullId === 'companion')!
+    if (reason === 'size') small.maxMass = 480
+    if (reason === 'wear') small.usage = {
+      days: 1000, dv: 120, wear: 1, buildTech: 1, maintenanceCr: 0,
+    }
     if (reason === 'margin') b.plant.price[34] = 10.01
     if (reason === 'age') b.plant.dockWait![34] = w.day - 59
     const before = structuredClone(tanker)

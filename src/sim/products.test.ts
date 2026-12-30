@@ -1,5 +1,5 @@
 import { residentLedger } from '../wasm/resident'
-import { testEngine } from '../test/wasm'
+import { marketEngine, testEngine } from '../test/wasm'
 import { setEngine } from '../wasm/engine'
 import { initializeMethods } from './methods'
 import { expect, it, vi } from 'vitest'
@@ -175,6 +175,45 @@ it('records each physical input once, keeps legacy balances and reconciles gross
   expect(p.made[0]).toBe(14)
   expect(p.used[0] - p.inputs[0]).toBeCloseTo(3, 9)
   expect(p.made[26]).toBeGreaterThan(0)
+})
+
+it('clears prior orders and inactive production lines when a market slot is reused', () => {
+  const { b, f } = home()
+  const engine = marketEngine()
+  const run = (busy: boolean) => {
+    const site = structuredClone(b)
+    const owner = structuredClone(f)
+    const p = site.plant!
+    if (busy) {
+      site.supplyOrders = Array(40).fill(2)
+      p.inquiries = Array(40).fill(3)
+      p.warrant = { owner: f.id, arms: 1000, works: 2000 }
+    } else {
+      site.supplyOrders = undefined
+      p.inquiries = undefined
+      p.warrant = undefined
+      site.factories = []
+      site.unmanned = true
+      site.households = undefined
+    }
+    const expected = structuredClone(site)
+    // An independent arena is the reference for the same month's inputs.
+    try {
+      setEngine(marketEngine())
+      manufacture(expected, structuredClone(owner), expected.plant!, false)
+      setEngine(engine)
+      manufacture(site, owner, p, false)
+    } finally {
+      setEngine(undefined)
+    }
+    expect(p).toEqual(expected.plant)
+    expect(site.stock).toEqual(expected.stock)
+    expect(site.businesses).toEqual(expected.businesses)
+  }
+  run(true)
+  run(false)
+  run(true)
+  expect(engine.production.runs).toBe(3)
 })
 
 it('halts processing without operating surplus and feeds shortages into local prices and household welfare', () => {

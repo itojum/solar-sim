@@ -125,7 +125,9 @@ export type Bank = {
 type SiteLoans = {
   rows: Loan[]
   merchant?: Loan
+  home?: Loan
   cargo?: Map<string, Loan>
+  projects?: Map<string, Loan | Loan[]>
 }
 type Branches = {
   read: number
@@ -189,15 +191,21 @@ function loanIndex(bank: Bank, threshold = 24) {
     const l = book[index.read++]
     let site = index.sites.get(l.base)
     if (!site) {
-      site = { rows: [], merchant: undefined, cargo: undefined }
+      site = {
+        rows: [], merchant: undefined, home: undefined,
+        cargo: undefined, projects: undefined,
+      }
       index.sites.set(l.base, site)
     }
     site.rows.push(l)
     // Preserve the first matching line, including a zero principal.
     if (l.merchant !== undefined) site.merchant ??= l
+    if (l.home) site.home ??= l
     if (l.cargo && !l.pit) {
       const cargo = (site.cargo ??= new Map())
       if (!cargo.has(l.name)) cargo.set(l.name, l)
+    } else if (site.projects && !l.pit && !l.home) {
+      addProject(site.projects, l)
     }
     const owner = l.company ?? l.branch?.owner ?? l.operator?.owner
     if (owner) {
@@ -213,6 +221,36 @@ const noLoans: readonly Loan[] = []
 function localLoans(bank: Bank, base: string) {
   const index = loanIndex(bank)
   return index ? index.sites.get(base)?.rows ?? noLoans : bank.book
+}
+
+// A project normally has one outstanding contract. Group only duplicate
+// names into arrays and retain their original order, including bridge loans.
+function addProject(projects: Map<string, Loan | Loan[]>, loan: Loan) {
+  const line = projects.get(loan.name)
+  if (!line) projects.set(loan.name, loan)
+  else if (Array.isArray(line)) line.push(loan)
+  else projects.set(loan.name, [line, loan])
+}
+
+// Avoid building the project index for banks only used by the auction.
+// Small or unindexed books use the same ordered scan as duplicate lines.
+function projectLines(bank: Bank, base: string, name: string) {
+  const index = loanIndex(bank)
+  if (!index) return bank.book
+  const site = index.sites.get(base)
+  if (!site) return
+  if (!site.projects) {
+    const projects = (site.projects = new Map<string, Loan | Loan[]>())
+    for (const l of site.rows)
+      if (!l.cargo && !l.pit && !l.home) addProject(projects, l)
+  }
+  return site.projects.get(name)
+}
+
+function mortgage(bank: Bank, base: string) {
+  const index = loanIndex(bank)
+  if (index) return index.sites.get(base)?.home
+  for (const l of bank.book) if (l.home && l.base === base) return l
 }
 
 export function merchantLoan(bank: Bank, base: string) {
@@ -403,28 +441,38 @@ function subscribeHouseholds(sponsor: Saver, stake: number) {
   return participants
 }
 
+function payStake(
+  sites: Map<string, Base>,
+  owner: Faction,
+  group: number,
+  id: string | undefined,
+  value: number,
+) {
+  const source = id && sites.get(id)
+  const b =
+    source && source.ownerId === owner.id && source.households
+      ? source
+      : sites.get(owner.capitalId)
+  const g = b?.households?.groups[group]
+  if (!g || b?.ownerId !== owner.id) return 0
+  g.savings += value
+  g.capitalIncome = (g.capitalIncome ?? 0) + value
+  return value
+}
+
 function payParticipants(
   sites: Map<string, Base>,
   owner: Faction,
   loan: Loan,
   amount: number,
 ) {
-  const pay = (id: string | undefined, value: number) => {
-    const source = id && sites.get(id)
-    const b =
-      source && source.ownerId === owner.id && source.households
-        ? source
-        : sites.get(owner.capitalId)
-    const g = b?.households?.groups[loan.group ?? 1]
-    if (!g || b?.ownerId !== owner.id) return 0
-    g.savings += value
-    g.capitalIncome = (g.capitalIncome ?? 0) + value
-    return value
-  }
-  if (!loan.participants) return pay(loan.site, amount)
+  const group = loan.group ?? 1
+  if (!loan.participants) return payStake(sites, owner, group, loan.site, amount)
   let paid = 0
   for (const id in loan.participants)
-    paid += pay(id, amount * (loan.participants[id] / loan.stake))
+    paid += payStake(
+      sites, owner, group, id, amount * (loan.participants[id] / loan.stake),
+    )
   return paid
 }
 
@@ -751,12 +799,21 @@ function service(
   w: World,
   f: Faction,
   plan: () => ReturnType<typeof paymentPlan>,
+  accounts: Map<string, Set<string>>,
   payments?: ReturnType<typeof prepareRepayments>,
 ) {
   const bank = f.bank!
   const capital = bank.equity
   const sites = baseIndex(w).byId
   let count = 0
+  // A retained contract blocks expansion at the site even if its original
+  // bank no longer governs that site. Build the all-bank view as we compact.
+  function retain(l: Loan) {
+    bank.book[count++] = l
+    let set = accounts.get(l.base)
+    if (!set) accounts.set(l.base, (set = new Set()))
+    set.add(l.name)
+  }
   bank.loans = 0
   for (const l of bank.book) {
     l.age++
@@ -767,7 +824,7 @@ function service(
       else serviceCompany(w, bank, l)
       if (l.balance > 0) {
         bank.loans += l.balance
-        bank.book[count++] = l
+        retain(l)
       }
       continue
     }
@@ -802,7 +859,7 @@ function service(
       }
       if (l.balance > 0) {
         bank.loans += l.balance
-        bank.book[count++] = l
+        retain(l)
       }
       continue
     }
@@ -813,7 +870,7 @@ function service(
         bank.writeOff += l.balance - sale
       } else if (l.balance > 1e-9) {
         bank.loans += l.balance
-        bank.book[count++] = l
+        retain(l)
       }
       continue
     }
@@ -824,7 +881,7 @@ function service(
         audit?.settle(l, l.balance, true)
       } else if (l.balance > 1e-9) {
         bank.loans += l.balance
-        bank.book[count++] = l
+        retain(l)
       }
       continue
     }
@@ -835,7 +892,7 @@ function service(
       b.factoryProjects?.some((project) => project.name === l.name)
     ) {
       bank.loans += l.balance
-      bank.book[count++] = l
+      retain(l)
       continue
     }
     if (!b || !x || b.status === 'abandoned' || x.state === '閉鎖') {
@@ -905,7 +962,7 @@ function service(
       if (l.age >= 20) l.stake = 0
       else if (owner.id !== b.ownerId) owner.bank!.foreign += l.stake
     }
-    if (l.balance > 0 || l.stake > 0) bank.book[count++] = l
+    if (l.balance > 0 || l.stake > 0) retain(l)
   }
   if (count !== bank.book.length) {
     branches?.delete(bank.book)
@@ -1349,18 +1406,21 @@ function commitExpansion(w: World, project: Proposal, sponsor?: Saver) {
   return true
 }
 
-// One running loan per borrower at a site. New instalments add to it.
-function advance(f: Faction, find: (l: Loan) => boolean, fresh: Loan) {
-  return draw(f, localLoans(f.bank!, fresh.base).find(find), fresh)
-}
-
-function draw(f: Faction, old: Loan | undefined, fresh: Loan) {
+// Additional draws reprice the existing principal. Only the first draw
+// needs a loan record, even when several cargoes use this line in one month.
+function draw(
+  f: Faction, old: Loan | undefined, name: string, base: string,
+  amount: number, terms: Parameters<typeof newLoan>[4],
+) {
   const bank = f.bank!
+  const rate = bank.rate
   if (!old) {
-    lend(f, fresh.balance)
+    const fresh = newLoan(name, base, amount, rate, terms)
+    lend(f, amount)
     bank.book.push(fresh)
     return fresh
   }
+  const term = terms.term
   if (wasm?.world) {
     const r = wasm.world.run(
       11,
@@ -1370,28 +1430,28 @@ function draw(f: Faction, old: Loan | undefined, fresh: Loan) {
         bank.loans,
         bank.funding ?? 0,
         idleFunds(f),
-        fresh.balance,
+        amount,
         old.rate,
         old.balance,
         old.term ?? 16,
-        fresh.rate,
-        fresh.term ?? 0,
+        rate,
+        term ?? 0,
       ],
       8,
     )
     applyFunding(f, r)
     old.rate = r[6]
     old.balance = r[4]
-    if (fresh.term) old.term = r[7]
+    if (term) old.term = r[7]
     old.principal = r[5]
     return old
   }
-  lend(f, fresh.balance)
+  lend(f, amount)
   old.rate =
-    (old.rate * old.balance + fresh.rate * fresh.balance) /
-    (old.balance + fresh.balance)
-  old.balance += fresh.balance
-  if (fresh.term) old.term = Math.max(old.term ?? 16, fresh.term)
+    (old.rate * old.balance + rate * amount) /
+    (old.balance + amount)
+  old.balance += amount
+  if (term) old.term = Math.max(old.term ?? 16, term)
   old.principal = old.balance
   return old
 }
@@ -1744,7 +1804,7 @@ export function settlePurchaseLoan(
 export function homeCredit(b: Base, f: Faction) {
   const bank = f.bank
   if (!bank || bank.crisis) return 0
-  const old = localLoans(bank, b.id).find((l) => l.home && l.base === b.id)
+  const old = mortgage(bank, b.id)
   if (old?.missed) return 0
   let income = 0
   for (const g of b.households?.groups ?? [])
@@ -1762,8 +1822,7 @@ export function homeCredit(b: Base, f: Faction) {
   )
 }
 export function borrowForHomes(b: Base, f: Faction, amount: number) {
-  advance(f, (l) => !!l.home && l.base === b.id,
-    newLoan(homeLoan, b.id, amount, f.bank!.rate, { home: true }))
+  draw(f, mortgage(f.bank!, b.id), homeLoan, b.id, amount, { home: true })
 }
 // A firm that will run the finished work can borrow for it. A new factory
 // has no record yet; it was only chosen because it should cover its costs.
@@ -1782,12 +1841,18 @@ export function projectCredit(
     (!x || x.state === '閉鎖' || x.arrears || !((x.earningsTrend ?? 0) > 0))
   )
     return 0
+  const lines = projectLines(bank, b.id, name)
   let outstanding = 0
-  for (const l of localLoans(bank, b.id)) {
-    if (l.home || l.cargo || l.pit || l.base !== b.id || l.name !== name)
-      continue
-    if (l.bridge || l.missed) return 0
-    outstanding += l.balance
+  if (Array.isArray(lines)) {
+    for (const l of lines) {
+      if (l.home || l.cargo || l.pit || l.base !== b.id || l.name !== name)
+        continue
+      if (l.bridge || l.missed) return 0
+      outstanding += l.balance
+    }
+  } else if (lines) {
+    if (lines.bridge || lines.missed) return 0
+    outstanding = lines.balance
   }
   return Math.max(0, (quotedLimit ?? firmLimit(f) * (1 - bank.stress)) - outstanding)
 }
@@ -1806,8 +1871,8 @@ export function borrowForPit(
   name: string,
   amount: number,
 ) {
-  advance(f, ownPit(b, name),
-    newLoan(name, b.id, amount, f.bank!.rate, { term: 40, pit: true }))
+  const old = localLoans(f.bank!, b.id).find(ownPit(b, name))
+  draw(f, old, name, b.id, amount, { term: 40, pit: true })
 }
 export function borrowForProject(
   b: Base,
@@ -1817,11 +1882,13 @@ export function borrowForProject(
   // Buildings and heavy equipment are financed over ten years.
   term: number | undefined = 40,
 ) {
-  advance(
-    f,
-    (l) => !l.home && !l.cargo && !l.pit && l.base === b.id && l.name === name,
-    newLoan(name, b.id, amount, f.bank!.rate, { term }),
-  )
+  const lines = projectLines(f.bank!, b.id, name)
+  const old = Array.isArray(lines)
+    ? lines.find(
+        (l) => !l.home && !l.cargo && !l.pit && l.base === b.id && l.name === name,
+      )
+    : lines
+  draw(f, old, name, b.id, amount, { term })
 }
 
 // A buyer on another body pays when the ship arrives, months after the maker
@@ -1829,6 +1896,7 @@ export function borrowForProject(
 // before each closing: receipts first bring the debt back to its cover, then
 // a firm short of cash for wages and materials may draw what is still free.
 // Goods in the port that merchants have ordered count too, at a lower rate.
+const cargoTerms = { cargo: true }
 const cargoCover = 0.7
 const quayCover = 0.5
 // One unsecured line per workplace, shared by all its products. Use only
@@ -2075,7 +2143,7 @@ export function advanceCargo(
     )
     if (need > Math.max(0, amount) + 1e-9) audit?.shortage(b, name)
     if (amount > 0) {
-      const loan = draw(f, old, newLoan(name, b.id, amount, bank.rate, { cargo: true }))
+      const loan = draw(f, old, name, b.id, amount, cargoTerms)
       audit?.draw(loan, b, name, amount, port)
       x.reserves += amount
       balance += amount
@@ -2217,8 +2285,9 @@ export function creditMonth(w: World) {
   const savers: Record<string, Savers> = Object.create(null)
   const live = wasm?.world
   const repayments = live && prepareRepayments(live, w, active)
+  const accounts = new Map<string, Set<string>>()
   for (const f of active) {
-    service(w, f, plan, repayments)
+    service(w, f, plan, accounts, repayments)
     savers[f.id] = { total: 0, entries: [], funds: [], holders: [], shares: 0 }
   }
   if (live) clearBanks(live, active, (f, crisis) => transition(w, f, crisis))
@@ -2240,20 +2309,15 @@ export function creditMonth(w: World) {
   paySubscriptions(w, active, savers, active.length !== countries.length)
   // Mergers and write-offs are complete. Mortgages and recovery loans now
   // only append, so each site can consult its own part of the book.
-  withLoanIndex(() => financeSites(w, active, savers))
+  withLoanIndex(() => financeSites(w, savers, accounts))
 }
 
-function financeSites(w: World, active: Faction[], savers: Record<string, Savers>) {
+function financeSites(
+  w: World,
+  savers: Record<string, Savers>,
+  accounts: Map<string, Set<string>>,
+) {
   const live = wasm?.world
-  // Index existing commitments once per quarter instead of scanning every
-  // loan for every potential project in each round.
-  const accounts = new Map<string, Set<string>>()
-  for (const f of active)
-    for (const loan of f.bank!.book) {
-      let set = accounts.get(loan.base)
-      if (!set) accounts.set(loan.base, (set = new Set()))
-      set.add(loan.name)
-    }
   // Rank regions by profitable sales and export demand. A second round
   // starts only once each solvent region has seen the domestic credit pool.
   const sites = []

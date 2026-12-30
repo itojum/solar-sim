@@ -84,11 +84,11 @@ export function decisions(source, file) {
       )
       wrap(
         'draw',
-        'f,old,fresh',
+        'f,old,name,base,amount,terms',
         `
-    const input=[old?.rate??0,old?.balance??0,old?.term??16,fresh.rate,fresh.balance,fresh.term??0]
+    const input=[old?.rate??0,old?.balance??0,old?.term??16,f.bank.rate,amount,terms.term??0]
     const loan=ref_draw(...arguments)
-    if(!old)input[2]=fresh.term??16
+    if(!old)input[2]=loan.term??16
     probe.decision(11,input,[loan.balance,loan.principal,loan.rate,loan.term??16],undefined,loan)
     return loan`,
       )

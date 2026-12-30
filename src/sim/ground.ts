@@ -258,6 +258,9 @@ export type Request = {
   budget: number
   demand?: number
   maxUnit?: number
+  cheapest?: number
+  best?: number
+  runner?: number
   depot: Depot
   left: number
   quantity: number
@@ -520,24 +523,28 @@ function quote(
   const domestic = from.ownerId === to.ownerId
   const freight = (domestic ? supply.domesticFreight : supply.foreignFreight)
     ?? localFreight(from, to, i, ask)
-  // Grade, duties and spoilage can only narrow this gap.
-  if (ask + freight >= order.bid) return
-  // A standing price must cover the undamaged shipment and fit even
-  // the untaxed bid. Reject it before grade, spoilage and customs.
+  // A standing price already covers the same freight floor checked on
+  // the spot book. Do the two tests together before customs and spoilage.
   const fixed = terms && !terms.reprice
-  if (fixed && !(terms.unitPrice > ask + freight && terms.unitPrice <= order.bid)) return
-  const grade = relativeGrade(from, to, i)
+  const delivered = ask + freight
+  if (fixed ? !(terms.unitPrice > delivered && terms.unitPrice <= order.bid)
+            : delivered >= order.bid) return
+  // A contract at an open desk only uses quality to cap the bid. A
+  // premium above parity cannot raise a fixed or renegotiated price.
+  const grade = terms && !order.depot.closed && !wasm?.world &&
+    (from.plant.quality?.[i] ?? 1) >= Math.max(1, to.plant.quality?.[i] ?? 1)
+    ? 1 : relativeGrade(from, to, i)
   const days =
     domestic
       ? Math.max(depot.domesticDays, manual ? 60 : order.depot.domesticDays)
       : Math.max(depot.foreignDays, manual ? 160 : order.depot.foreignDays)
   if (!Number.isFinite(days) || !(grade > 0)) return
   const yieldRatio = days <= 30 ? 1 : retention(i, days - 30)
-  const floor = (ask + freight) / yieldRatio
+  const floor = days <= 30 ? delivered : delivered / yieldRatio
   const bid = order.bid * Math.min(1, grade)
-  // A duty can only lower the bid. Fixed contracts must also cover
-  // the floor and fit the pre-duty bid.
-  if (fixed ? !(terms.unitPrice > floor && terms.unitPrice <= bid) : !(floor < bid))
+  // Only damage or a lower grade can invalidate the pre-duty check.
+  if ((days > 30 || grade < 1) &&
+      (fixed ? !(terms.unitPrice > floor && terms.unitPrice <= bid) : !(floor < bid)))
     return
   const duty = domestic ? 0 : tariff(w, from.ownerId, to.ownerId, i)
   let price: number, unit: number, landed: number, assessed: number, net: number
@@ -975,19 +982,9 @@ function allocate(
     const o = orders[k]
     if (!(o.quantity > 0)) continue
     if (o.end - o.start < 2) continue
-    // Only the first choice participates in the opening round. Determine
-    // the runner-up at the same time to keep the premium lookup conditional.
-    let best = o.start, second = best + 1
-    if (byCost(quotes[second], quotes[best]) < 0) {
-      best = o.start + 1
-      second = o.start
-    }
-    for (let j = o.start + 2; j < o.end; j++) {
-      if (byCost(quotes[j], quotes[best]) < 0) {
-        second = best
-        best = j
-      } else if (byCost(quotes[j], quotes[second]) < 0) second = j
-    }
+    // A competing flight can affect stock and thus source risk, but
+    // cannot change the original quotes or their relative price order.
+    const best = o.best!, second = o.runner!
     const leader = quotes[best]
     let chosen = best
     if (quotes[second].assessed <= leader.landed * 1.08 * 1.01) {
@@ -1100,6 +1097,9 @@ function prepareLots(
           budget: 0,
           demand: undefined,
           maxUnit: 0,
+          cheapest: 0,
+          best: 0,
+          runner: 0,
           left: 0,
           quantity: 0,
           resale: undefined,
@@ -2020,8 +2020,11 @@ export function groundMarket(
     if (!auction) for (let j = 0; j < orders.length; j++) {
       const order = orders[j]
       if (separate && !shipping && !canBid(order, i)) continue
+      // Keep the two cheapest assessed quotes and the actual landed
+      // minimum as each quote arrives. Do not revisit the entire ladder
+      // for shipping and then again for first-round supplier selection.
       order.start = count
-      order.maxUnit = 0
+      let best = count, runner = count, ceiling = Infinity, maxUnit = 0
       for (let k = 0; k < sellers.length; k++) {
         const seller = sellers[k]
         // The delivered lower bound is monotone in the sorted asks.
@@ -2034,12 +2037,25 @@ export function groundMarket(
           continue
         const q = quote(w, seller, order, i, quotes[count])
         if (q) {
+          if (count > order.start) {
+            if (byCost(q, quotes[best]) < 0) {
+              runner = best
+              best = count
+            } else if (runner === best || byCost(q, quotes[runner]) < 0) runner = count
+          }
+          if (shipping) ceiling = Math.min(ceiling, q.landed)
+          if (q.unit > maxUnit) maxUnit = q.unit
           quotes[count++] = q
-          if (q.unit > order.maxUnit) order.maxUnit = q.unit
         }
       }
       order.end = count
-      if (order.start < count) orders[active++] = order
+      if (order.start < count) {
+        order.best = best
+        order.runner = runner
+        order.cheapest = ceiling
+        order.maxUnit = maxUnit
+        orders[active++] = order
+      }
     }
     if (!auction) {
       if (!count) return
@@ -2056,9 +2072,7 @@ export function groundMarket(
       for (let j = 0; j < orders.length; j++) {
         const order = orders[j]
         if (order.start === order.end || order.resale) continue
-        let ceiling = spot ? spot.ceilings[order.start] : Infinity
-        if (!spot) for (let k = order.start; k < order.end; k++)
-          ceiling = Math.min(ceiling, quotes[k].landed)
+        const ceiling = spot ? spot.ceilings[order.start] : order.cheapest!
         for (let port: Request | undefined = order; port; port = port.nextLot) {
           phase = 'afterFlights'
           const sent = shipping(port.depot.b, i, port.left, ceiling)

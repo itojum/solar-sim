@@ -172,12 +172,22 @@ export function replacementDesk() {
     }
     robotPrice = p.price[26]
     let renewal = 0
-    for (const { name, shop: x } of sites) {
-      if (x.state !== '閉鎖' && x.reserves > (x.payroll ?? 0)) {
-        const wanted = robotOrder(b, name, x)
+    for (let i = 0; i < sites.length; i++) {
+      const { name, shop: x, gear } = sites[i]
+      if (x.state === '閉鎖' || x.arrears) continue
+      const previousSales = x.openingSales ?? x.revenue ?? 0
+      const routine = previousSales && x.workers && name !== '研究所' && name !== '大学'
+      const canAutomate = x.reserves > (x.payroll ?? 0)
+      if (!routine && !canAutomate) continue
+      // Both quotes use the same pre-purchase cash. An empty account
+      // cannot secure a robot loan and does not submit a replacement bid.
+      const available = investable(x, 'renewal')
+      if (available <= 0) continue
+      if (canAutomate) {
+        const wanted = robotOrder(b, name, x, gear?.levels.automation ?? 1)
         if (wanted > 0) {
           const worth = robotWorth(x)
-          const cash = 0.1 * investable(x, 'renewal')
+          const cash = 0.1 * available
           const loan =
             f && cash > 0 && (robotPrice <= worth || reference <= worth)
               ? Math.min(
@@ -200,18 +210,7 @@ export function replacementDesk() {
           }
         }
       }
-      const previousSales = x.openingSales ?? x.revenue
-      if (
-        !previousSales ||
-        !x.workers ||
-        x.arrears ||
-        x.state === '閉鎖' ||
-        name === '研究所' ||
-        name === '大学'
-      )
-        continue
-      const available = investable(x, 'renewal')
-      if (available <= 0) continue
+      if (!routine) continue
       const bid = Math.min(0.09 * available, 0.13 * previousSales)
       buyerNames[buyerCount] = name
       buyers[buyerCount] = x
@@ -244,12 +243,12 @@ export function replacementDesk() {
   ) {
     const names = b.factories ?? []
     let paid = 0
+    const share = bill?.factory ?? 0.35 * delivered[25] + 0.65 * delivered[26]
     for (let j = 0; j < names.length; j++) {
+      if (!firms[j]) continue
       const x = b.businesses?.[names[j]]
-      if (x && firms[j]) {
-        const value =
-          firms[j] *
-          (bill?.factory ?? 0.35 * delivered[25] + 0.65 * delivered[26])
+      if (x) {
+        const value = firms[j] * share
         paid += value
         renew(b, names[j], x, value)
       }

@@ -185,6 +185,9 @@ jobs:
           if [ "$RESIDENT" = true ]; then options+=(--resident); fi
           if [ "$WASM" = true ]; then options+=(--wasm); fi
           if [ "$BASE_WASM" = true ]; then options+=(--base-wasm); fi
+          if [ "$WASM" = true ] && [ "$RESIDENT" = false ] && [ "$BASE_WASM" = false ]; then
+            options+=(--handoff)
+          fi
           {
             echo "$BASE $(git -C bench/base rev-parse --short HEAD) → $BRANCH $(git -C bench/head rev-parse --short HEAD)"
             echo

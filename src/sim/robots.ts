@@ -49,11 +49,11 @@ export function robotShare(
 }
 
 // Units a workplace would install this period at a price it can earn back.
-export function robotOrder(b: Base, name: string, x: Business) {
+export function robotOrder(b: Base, name: string, x: Business, level?: number) {
   if (!x.openings || x.workers === undefined || x.arrears || !x.wage) return 0
   // No vacancy and no existing cells to replace.
   if (!x.robots && x.workers >= x.openings) return 0
-  const limit = robotLimit(name, methodAutomation(b, name, 1))
+  const limit = robotLimit(name, level ?? methodAutomation(b, name, 1))
   if (!limit) return 0
   const units = x.robots?.units ?? 0
   const posts = x.openings / (1 - (x.robots?.share ?? 0))

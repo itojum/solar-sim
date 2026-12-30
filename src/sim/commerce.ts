@@ -1167,7 +1167,8 @@ function clearMarket(
       let inspect = !wasm?.world
       for (const item of items) {
         if (inspect) {
-          if (!canPack(from, ships) && !convoyLead(w, from, to, ships, false)) break
+          if (!canPack(from, ships) &&
+              (!convoyLead(w, from, to, ships, false) || !hasCompanion(from))) break
           inspect = false
         }
         if (!(to.plant.target[item] > 0 && stock(from, item) > 0)) continue
@@ -1624,6 +1625,15 @@ function canPack(from: Port, ships: Ship[]) {
   return false
 }
 
+// A companion must be a serviceable small hull from this very port.
+// Reject an empty class once per full route, before the catalogue sweep.
+// The actual plan still competes with the whole fleet, in berth order.
+function hasCompanion(from: Port) {
+  for (const h of from.parked ?? [])
+    if (h.maxMass <= hulls[0].maxMass && hullAvailable(from, h)) return true
+  return false
+}
+
 // Share one departure window, never the tanker's payload or invoice.
 // Only an entirely full group may add a small companion today. A failed
 // price check on a ship with space is not a reason to launch another.
@@ -1672,7 +1682,10 @@ function shipOrder(
   const lead = order.convoy &&
     convoyLead(w, from, to, loading.get(routeKey(from, to)), order.convoy.dock)
   if (order.convoy && !lead) return false
-  const r = lead ? structuredClone(lead.route!) : cargoRoute(w, from, to)
+  // A nearly full hold can admit very light cargo and still qualify as
+  // a lead for larger items. Recheck the spare fleet on that fallback.
+  if (lead && !wasm?.world && !hasCompanion(from)) return false
+  const r = lead ? lead.route : cargoRoute(w, from, to)
   if (!r) return false
   const days = r.arrive - w.day
   const loadPlan = wasm?.world && planLoads(w, order, days, pending, budget, terms, limit, sailing, !!lead)
@@ -1850,7 +1863,8 @@ function shipOrder(
   add(from, item, -quantity)
   shipResale(w, from, item, quantity)
   if (!contract.purchase) contract.manifest = consign(from, item, quantity)
-  const ship = launch(w, 'cargo', f, from, r, to.id, cost)
+  // Only a funded companion needs a private copy of its lead's route.
+  const ship = launch(w, 'cargo', f, from, lead ? structuredClone(r) : r, to.id, cost)
   ship.trade = true
   assignFreighter(ship, plan, w)
   trackHull(hullsDue, ship, w.day)
