@@ -1,6 +1,5 @@
 // Only instrument the diagnostic build. Exclude nested sections from their
 // caller, e.g. index updates from agreement review and trades from bidding.
-import ts from 'typescript'
 import { pathToFileURL } from 'node:url'
 
 const sections = {
@@ -19,22 +18,28 @@ const sections = {
 function probe() {
   return {
     name: 'ground-timing',
-    enforce: 'pre',
+    enforce: 'post',
     transform(source, id) {
       const file = id.match(/\/src\/sim\/(agreements|groundIndex|ground)\.ts$/)?.[1]
       if (!file) return
-      const tree = ts.createSourceFile(id, source, ts.ScriptTarget.Latest)
+      const tree = this.parse(source)
       const edits = []
       function visit(node) {
-        if ((ts.isFunctionDeclaration(node) || ts.isMethodDeclaration(node)) && node.body) {
-          const key = sections[file][node.name?.getText(tree)]
+        const method = node.type === 'MethodDefinition'
+        if (method || node.type === 'FunctionDeclaration') {
+          const body = method ? node.value.body : node.body
+          const key = sections[file][method ? node.key.name : node.id?.name]
           if (typeof key === 'string') {
-            edits.push([node.body.getStart(tree) + 1,
+            edits.push([body.start + 1,
               `const previousSection = globalThis.groundSwitch('${key}'); try {`])
-            edits.push([node.body.end - 1, '} finally { globalThis.groundSwitch(previousSection) }'])
+            edits.push([body.end - 1, '} finally { globalThis.groundSwitch(previousSection) }'])
           }
         }
-        ts.forEachChild(node, visit)
+        for (const child of Object.values(node)) {
+          if (Array.isArray(child)) {
+            for (const part of child) if (part?.type) visit(part)
+          } else if (child?.type) visit(child)
+        }
       }
       visit(tree)
       for (const [at, code] of edits.sort((a, b) => b[0] - a[0]))
@@ -50,11 +55,13 @@ export async function groundReport(build, seed, days) {
     const bundle = await build(side, probe())
     const sim = await import(pathToFileURL(bundle).href)
     let current, since
-    const totals = {}
+    const totals = Object.fromEntries(
+      Object.values(sections).flatMap(file => Object.values(file).map(key => [key, 0])),
+    )
     globalThis.groundSwitch = (next) => {
       const now = performance.now()
       const previous = current
-      if (previous) totals[previous] = (totals[previous] ?? 0) + now - since
+      if (previous) totals[previous] += now - since
       current = next
       since = now
       return previous
@@ -67,6 +74,8 @@ export async function groundReport(build, seed, days) {
         for (let day = 0; day < length; day++)
           monthly.advance(day % 30, () => sim.step(world))
       }
+      if (Object.values(totals).some(n => !Number.isFinite(n)))
+        throw Error('地上取引の区間計測に失敗')
       rows.push(totals)
     } finally {
       delete globalThis.groundSwitch
