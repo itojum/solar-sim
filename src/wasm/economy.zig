@@ -247,12 +247,12 @@ fn index(value: f64, limit: usize) ?usize {
 }
 
 pub fn close(r: *Region, entries: []Pair, cursor: *usize) bool {
-    return closeRegion(r, entries, cursor, false);
+    return closeRegion(r, entries, cursor, false, null);
 }
 
 // A market always supplies both opening prices and raw recipe quantities.
 // Price them in their original order, as part of the validation pass.
-pub fn closeRegion(r: *Region, entries: []Pair, cursor: *usize, price_recipe: bool) bool {
+pub fn closeRegion(r: *Region, entries: []Pair, cursor: *usize, price_recipe: bool, basic: ?*const [5]f64) bool {
     var recipes: Recipes = undefined;
     for (5..40) |i| {
         const end = index(r.recipe_end[i], entries.len) orelse return false;
@@ -284,6 +284,7 @@ pub fn closeRegion(r: *Region, entries: []Pair, cursor: *usize, price_recipe: bo
     cursor.* = end + count * parts.len;
     const docks = entries[end..cursor.*];
 
+    if (basic) |needs| expandOrders(&r.demand, &recipes, needs);
     if (!demandBatch(&r.demand, 0, 40) or !costBatch(&r.costs, 5, 40)) return false;
     plan(r, &recipes);
     allocate(r, &recipes, docks, count);
@@ -305,6 +306,43 @@ pub fn closeRegion(r: *Region, entries: []Pair, cursor: *usize, price_recipe: bo
             !std.math.isFinite(r.available[i]) or !std.math.isFinite(r.embedded[i])) return false;
     }
     return quote(&r.prices, 5, 40);
+}
+
+// Expand local and export orders through the same validated recipes as
+// production. An unavailable line has an empty recipe. Its buyers import
+// the item itself, so no local inputs are reserved for it.
+fn expandOrders(d: *Demand, recipes: *const Recipes, needs: *const [5]f64) void {
+    for (0..35) |offset| {
+        const i = 39 - offset;
+        const order = d.baseline[i];
+        const committed = d.committed[i];
+        if (order == 0 and committed == 0) continue;
+        for (recipes[i]) |pair| {
+            const j: usize = @intFromFloat(pair.key);
+            if (order != 0) d.baseline[j] += order * pair.value;
+            if (committed != 0) d.committed[j] += committed * pair.value;
+        }
+    }
+    for (needs, 0..) |need, i| d.baseline[i] = need + d.baseline[i];
+}
+
+test "upstream demand uses the same recipes, with separate export orders and household needs" {
+    var d = std.mem.zeroes(Demand);
+    d.baseline[7] = 2;
+    d.baseline[6] = 1;
+    d.committed[7] = 4;
+    var recipes: Recipes = undefined;
+    var pairs = [_]Pair{ .{ .key = 0, .value = 3 }, .{ .key = 6, .value = 2 }, .{ .key = 5, .value = 1 } };
+    for (5..40) |i| recipes[i] = pairs[0..0];
+    recipes[6] = pairs[0..1];
+    recipes[7] = pairs[1..3];
+    expandOrders(&d, &recipes, &.{ 10, 8, 0, 0, 0 });
+    try std.testing.expectEqual(5.0, d.baseline[6]);
+    try std.testing.expectEqual(2.0, d.baseline[5]);
+    try std.testing.expectEqual(25.0, d.baseline[0]);
+    try std.testing.expectEqual(8.0, d.baseline[1]);
+    try std.testing.expectEqual(24.0, d.committed[0]);
+    try std.testing.expectEqual(4.0, d.committed[5]);
 }
 
 // Stock loss precedes all lines. Each ceiling can use upstream capacity,
@@ -533,7 +571,7 @@ test "market prices raw recipes from opening prices and overwrites both previous
     r.costs.materials[6] = 18;
     r.costs.energy[6] = 17;
     var cursor: usize = 0;
-    try std.testing.expect(closeRegion(&r, &inputs, &cursor, true));
+    try std.testing.expect(closeRegion(&r, &inputs, &cursor, true, null));
     try std.testing.expectEqual(9.5, r.costs.materials[5]);
     try std.testing.expectEqual(20.0, r.costs.energy[5]);
     try std.testing.expectEqual(0.0, r.costs.materials[6]);

@@ -702,6 +702,7 @@ function requirements(
   orders: Float64Array,
   lines: number[] = catalogue,
   contracts?: Float64Array,
+  catalog = active,
 ) {
   // The two independent ledgers follow exactly the same reverse recipe
   // order. Expand them together, retaining the addition order in each.
@@ -710,7 +711,7 @@ function requirements(
     if (order === 0 && committed === 0) continue
     // Buy an unavailable component as a finished import. The seller,
     // not this port, is responsible for its upstream ingredients.
-    const recipe = active[i].recipe
+    const recipe = catalog[i].recipe
     for (let k = 0; k < recipe.length; k++) {
       const part = recipe[k], input = part[0]
       if (order !== 0) orders[input] += order * part[1]
@@ -965,14 +966,20 @@ function forecast(
   init: boolean,
   district?: District,
   reconstruction = 0,
-  desk = replacements,
+  batch?: Book,
   equipmentLimit?: number,
+  expandInMarket = false,
 ) {
+  // Each region needs its recipes until the shared monthly call returns.
+  // The synchronous TS path can reuse the same scratch book immediately.
+  const desk = batch?.desk ?? replacements
+  const state = batch?.snapshot ?? snapshot
+  const active = state.active
   const p = b.plant!
   publicBid.fill(0)
   const yards = shipyardLevel(b)
   const producers = desk.order(
-    b, lines, products[26].price, init ? undefined : f, equipmentLimit, snapshot,
+    b, lines, products[26].price, init ? undefined : f, equipmentLimit, state,
   )
   const works = init
     ? 0
@@ -1143,7 +1150,8 @@ function forecast(
       for (const [j, n] of active[i].recipe) if (j >= 5) wanted[j] += n * pilot
     }
   }
-  requirements(wanted, running, contracts ? commitments : undefined)
+  // Colonies need the expanded shopping list for prospective local lines.
+  if (!expandInMarket) requirements(wanted, running, contracts ? commitments : undefined, active)
   if (!init && b.kind === 'colony') localPilots(b, f, district)
 }
 
@@ -1172,12 +1180,19 @@ function prepareDemand(
   p: Plant,
   lines: number,
   desk: ReturnType<typeof replacementDesk>,
+  expandInMarket: boolean,
+  inputs?: Float64Array,
 ) {
   const trend = (p.useTrend ??= Array(p.price.length).fill(0))
   c.baseline.set(wanted)
   c.committed.set(commitments)
   c.replacements.set(desk.budget)
-  for (let i = 0; i < 5; i++) c.baseline[i] = basicDemand(b, i, wanted[i])
+  if (inputs) inputs[0] = expandInMarket ? 1 : 0
+  if (expandInMarket && inputs) {
+    for (let i = 0; i < 5; i++) inputs[i + 1] = basicDemand(b, i, 0)
+  } else {
+    for (let i = 0; i < 5; i++) c.baseline[i] = basicDemand(b, i, wanted[i])
+  }
   for (let i = 0; i < products.length; i++) {
     c.observed[i] = p.used[i]
     c.previous[i] = trend[i] ?? 0
@@ -1241,7 +1256,8 @@ export function manufacture(
   if (!init && b.cycles) retailOrders[5] = recoverOxygen(b, retailOrders[5])
   const priorGlass = !!p.glassBoards
   const batch = !init && engine ? prepareMarket(b) : undefined
-  forecast(b, f, region, lines, init, district, reconstruction, batch?.desk, equipmentLimit)
+  const expandInMarket = !!batch && !!engine?.production.clearMarkets && b.kind !== 'colony'
+  forecast(b, f, region, lines, init, district, reconstruction, batch, equipmentLimit, expandInMarket)
   const estimates = (p.forecast ??= numericRow(products.length))
   const plans = (p.plan ??= numericRow(products.length))
   if (batch && engine) {
@@ -1251,7 +1267,7 @@ export function manufacture(
       monthly.begin(1, district?.sites.length ?? 1)
     }
     const block = monthly.area(batchIndex ?? 0)
-    prepareDemand(block.demand, b, p, lines, batch.desk)
+    prepareDemand(block.demand, b, p, lines, batch.desk, expandInMarket, block.clearing?.demandInputs)
     const opening = prepareProduction(monthly, block, batch, b, f, p, district, priorGlass, batchIndex)
     const market = block.clearing
     if (market) {
@@ -1529,16 +1545,16 @@ function ensureDockStock(b: Base, p: Plant) {
 // Only one forecast is being assembled at a time. Keep the order book and
 // exact recipes needed for later settlement separate for each live market.
 function marketBook() {
+  const lines = generations[1].map<ProductionLine>(({ recipe }) => ({
+    recipe, gear: undefined, shop: undefined, workplace: undefined,
+  }))
   return {
     desk: replacementDesk(),
     dockLosses: [] as number[],
     publicBid: new Float64Array(40),
     retailOrders: new Float64Array(40),
-    lines: active.map<ProductionLine>(({ recipe }) => ({
-      recipe,
-      gear: undefined,
-      shop: undefined,
-    })),
+    lines,
+    snapshot: { active: lines, suspended, installed: installedLines },
   }
 }
 type Book = ReturnType<typeof marketBook>
@@ -1638,14 +1654,9 @@ function prepareProduction(
     }
   }
   for (let i = 0; i < 5; i++) c.floor[i] = 0.025 * b.reserves[resources[i]]
-  prepareCosts(block.costs, b, f, active, running, !market)
+  prepareCosts(block.costs, b, f, book.lines, running, !market)
   for (let i = 5; i < 40; i++) {
-    const line = active[i]
-    const saved = book.lines[i]
-    saved.recipe = line.recipe
-    saved.gear = line.gear
-    saved.shop = line.shop
-    saved.workplace = line.workplace
+    const line = book.lines[i]
     block.prices.base[i] = products[i].price * index
     if (market) market.netback[i] = p.netback?.[i] ?? 0
     c.exFreight[i] = p.price[i] - (p.freight?.[i] ?? 0)

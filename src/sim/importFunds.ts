@@ -92,7 +92,9 @@ export function importRoom(w: World, b: Base, check?: ImportCheck) {
 }
 
 // A single market can reuse eligibility, but never cash or bank balances.
-export function approvedRoom(w: World, b: Base, check?: ImportCheck) {
+// An invoice that has just checked its own funds can pass the same net
+// balance here. A later draw still reads the actual cash and reserves.
+export function approvedRoom(w: World, b: Base, check?: ImportCheck, own?: number) {
   if (engine?.world)
     return quote(
       engine.world,
@@ -102,7 +104,7 @@ export function approvedRoom(w: World, b: Base, check?: ImportCheck) {
       w,
       legacyInvoice(w, b),
     )[1]
-  const net = (b.merchants ?? 0) + available(b)
+  const net = own ?? (b.merchants ?? 0) + available(b)
   const room = purchaseRoom(w.factions[b.ownerId], b, true, check)
   return Math.max(0, net + refinanceRoom(b, net, room))
 }

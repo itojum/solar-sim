@@ -35,7 +35,8 @@ const Market = extern struct {
     renewal: pricing.Renewal,
     sources: [5]f64,
     opening: Column,
-
+    expand_orders: f64,
+    basic_demand: [5]f64,
 };
 
 export fn marketSize() usize {
@@ -60,7 +61,8 @@ export fn closeMarkets(count: u32, pairs: u32) bool {
             m.region.embedded = (source(m.sources[3]) orelse return false).*;
             m.region.freight = (source(m.sources[4]) orelse return false).*;
         }
-        if (!economy.closeRegion(&m.region, entries[0..pairs], &cursor, m.active != 0)) return false;
+        const basic = if (m.active != 0 and m.expand_orders != 0) &m.basic_demand else null;
+        if (!economy.closeRegion(&m.region, entries[0..pairs], &cursor, m.active != 0, basic)) return false;
         if (m.active != 0 and !settle(m)) return false;
     }
     // Every market must validate before any live inventory changes.

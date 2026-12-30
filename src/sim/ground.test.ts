@@ -1199,6 +1199,42 @@ it('posts successive ground sales with both owners, customs, merchant cash and s
   expect(source.plots!.製鋼所.accounts!.co0.delivered).toBeCloseTo(30)
 })
 
+it('uses free reserves on the domestic contract before financing a dutiable delivery', async ({
+  onTestFinished,
+}) => {
+  const { openBank } = await import('./credit')
+  const { marketEngine, testEngine } = await import('../test/wasm')
+  const { setEngine } = await import('../wasm/engine')
+  const { w, source, local, foreign } = setup()
+  source.plant!.stock[item] = foreign.plant!.stock[item] = 40
+  foreign.plant!.used[item] = foreign.plant!.inputs[item] = 0
+  foreign.plant!.price[item] = 60
+  local.plant!.stock[item] = 180
+  local.merchants = 20
+  local.businesses = {
+    商社: { state: '稼働', reserves: 3100, payroll: 100, arrears: 10 } as Business,
+  }
+  const bank = w.factions[local.ownerId].bank = openBank()
+  bank.cash = bank.equity = 1000000
+  for (const port of [source, foreign]) placeOrder(w, port, local, item, 40, 75)
+  w.day += 30
+  const reference = structuredClone(w)
+  setEngine(marketEngine())
+  onTestFinished(() => setEngine(undefined))
+  const rate = tariff(w, foreign.ownerId, local.ownerId, item)
+  groundMarket(w, auctionAgreements(w), new Map(), new Map())
+  expect(w.unposted?.map(d => d.from)).toEqual([source.id, foreign.id])
+  expect(local.plant!.stock[item]).toBeCloseTo(260)
+  expect(local.businesses.商社.reserves).toBeCloseTo(110)
+  // After the first invoice only 10 Cr is available above protected payroll.
+  expect(bank.loans).toBeCloseTo(40 * 75 * (1 + rate) - 10)
+  setEngine(testEngine())
+  clear(reference)
+  expect(w.unposted).toEqual(reference.unposted)
+  expect(w.agreements).toEqual(reference.agreements)
+  expect(bank).toEqual(reference.factions[local.ownerId].bank)
+})
+
 it('settles an import from firm reserves and a bank in the same Wasm invoice', async ({ onTestFinished }) => {
   const { testEngine } = await import('../test/wasm')
   const { setEngine } = await import('../wasm/engine')

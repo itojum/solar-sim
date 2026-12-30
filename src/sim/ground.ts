@@ -15,6 +15,7 @@ import { exportLimit } from './exportFunds'
 import type { ImportCheck } from './credit'
 import {
   approvedRoom,
+  available as merchantReserves,
   reopeningRoom,
   canImport,
   fundImport,
@@ -233,6 +234,9 @@ type Inspection = 'opening' | 'afterFlights'
 export type Supply = {
   // Lower bound for the TS auction, including zero-distance freight.
   minimum?: number
+  // Industrial freight depends only on this ask, mass and nationality.
+  domesticFreight?: number
+  foreignFreight?: number
   preference: number
   depot: Depot
   left: number
@@ -513,7 +517,9 @@ function quote(
     return
   const manual = !ordinaryOnly && manualReceipt(order.depot, i)
   if (!(order.depot.received > 0 || (manual && order.depot.manualRoom > 0))) return
-  const freight = localFreight(from, to, i, ask)
+  const domestic = from.ownerId === to.ownerId
+  const freight = (domestic ? supply.domesticFreight : supply.foreignFreight)
+    ?? localFreight(from, to, i, ask)
   // Grade, duties and spoilage can only narrow this gap.
   if (ask + freight >= order.bid) return
   // A standing price must cover the undamaged shipment and fit even
@@ -522,7 +528,7 @@ function quote(
   if (fixed && !(terms.unitPrice > ask + freight && terms.unitPrice <= order.bid)) return
   const grade = relativeGrade(from, to, i)
   const days =
-    from.ownerId === to.ownerId
+    domestic
       ? Math.max(depot.domesticDays, manual ? 60 : order.depot.domesticDays)
       : Math.max(depot.foreignDays, manual ? 160 : order.depot.foreignDays)
   if (!Number.isFinite(days) || !(grade > 0)) return
@@ -533,7 +539,7 @@ function quote(
   // the floor and fit the pre-duty bid.
   if (fixed ? !(terms.unitPrice > floor && terms.unitPrice <= bid) : !(floor < bid))
     return
-  const duty = from.ownerId === to.ownerId ? 0 : tariff(w, from.ownerId, to.ownerId, i)
+  const duty = domestic ? 0 : tariff(w, from.ownerId, to.ownerId, i)
   let price: number, unit: number, landed: number, assessed: number, net: number
   if (wasm?.world) {
     // A second attempt at ordinary handling depends on the first sale.
@@ -1119,7 +1125,8 @@ function prepareLots(
       // the same grouping as localFreight. A warehouse which also buys
       // still participates in the eligibility check if its ask cannot win.
       const ask = depot.row.ask(i)
-      const minimum = ask >= 0 ? ask + (baseFreight + ask * 0.008) : ask
+      const domesticFreight = baseFreight + ask * 0.008
+      const minimum = ask >= 0 ? ask + domesticFreight : ask
       if (minimum >= highest && !(left > 0)) continue
       const owned = merchantOffer(w, b, i, held)
       if (!(b.plant.target[i] > 0 || owned > 0 || depot.resale?.has(i)))
@@ -1144,6 +1151,8 @@ function prepareLots(
         movedAt: 0,
         ask: 0,
         minimum: 0,
+        domesticFreight: undefined,
+        foreignFreight: undefined,
         preference: 1,
         keep: 0,
         use: 0,
@@ -1156,6 +1165,9 @@ function prepareLots(
       offer.checked = free <= held ? 'opening' : undefined
       offer.ask = ask
       offer.minimum = minimum
+      // Basic resources still use the exact endpoints and road access.
+      offer.domesticFreight = i < 5 ? undefined : domesticFreight
+      offer.foreignFreight = i < 5 ? undefined : baseFreight + ask * 0.025
       if (minimum < highest) competitive = true
       offer.preference = 1 - 0.01 * workplaceSignal(w.companies, workshop(b, i))
       offer.keep = Math.min(free, b.plant.inputs[i])
@@ -1420,7 +1432,7 @@ export function groundMarket(
     contractLimit = terms?.quantity ?? Infinity,
   ) {
     const mass = products[i].mass
-    const { price, days, unit } = q
+    const { price, unit } = q
     const seller = supply.depot,
       buyer = order.depot,
       from = seller.b,
@@ -1484,6 +1496,27 @@ export function groundMarket(
         )
       return
     }
+    return purchase(i, q, supply, order, terms, manual, contractLimit, free, limit, room)
+  }
+
+  // Both spot awards and standing contracts reach the same funding and
+  // posting code. Review the live account after the previous transaction.
+  function purchase(
+    i: number,
+    q: Quote,
+    supply: Supply,
+    order: Request,
+    terms: Agreement | undefined,
+    manual: boolean,
+    contractLimit: number,
+    free: number,
+    limit: number,
+    room: number,
+  ) {
+    const seller = supply.depot, buyer = order.depot
+    const from = seller.b, to = buyer.b
+    const { price, days, unit } = q
+    const mass = products[i].mass
     const volume = Math.min(
       free,
       order.left,
@@ -1508,15 +1541,24 @@ export function groundMarket(
       merchants >= 0 && (i === 3 || (to.office?.last?.sales ?? 0) > 0)
     // Without supplemental credit the budget alone can bind. Do not
     // cache a cash-only lower bound as a quote for later lots.
-    if (!(cash > full) && (terms || external || !(cash > order.budget))) {
-      if (order.fundsAt !== buyer.credit.revision) {
-        // Reuse the exact loan only for this immediate draw. A retry
-        // may reuse the cash ceiling, never the earlier approval.
-        check = buyer.row.funding
-        order.cash = approvedRoom(w, to, check)
-        if (!terms) order.fundsAt = buyer.credit.revision
+    if (!(cash > full)) {
+      if (terms) {
+        // No per-item budget applies to an existing agreement. A strict
+        // surplus after protecting payroll covers the entire invoice
+        // without quoting a loan. fundImport still draws the actual funds.
+        cash += merchantReserves(to)
+        if (!(cash > full)) {
+          check = buyer.row.funding
+          cash = approvedRoom(w, to, check, cash)
+        }
+      } else if (external || !(cash > order.budget)) {
+        if (order.fundsAt !== buyer.credit.revision) {
+          check = buyer.row.funding
+          order.cash = approvedRoom(w, to, check)
+          order.fundsAt = buyer.credit.revision
+        }
+        cash = order.cash
       }
-      cash = order.cash
     }
     const ordinary = Math.max(
       0,
@@ -1755,7 +1797,17 @@ export function groundMarket(
     const to = order.depot
     if (!(source.left > 0 && order.left > 0)) return
     const requested = order.left
-    trade(i, q, source, order, a)
+    if (trade === settle && i >= 5 && !to.closed && q.days <= 30) {
+      // The named pair has just cleared the price and reception checks.
+      // No pooling, export quota, manual handling or basic-store capacity
+      // applies to this immediate contract. Stock and throughput are live.
+      if (!source.checked) checkSupply(w, source, i, 'opening')
+      if (!to.eligible || !(source.left > 0 && to.received > 0)) return
+      const mass = products[i].mass
+      const limit = mass > 0 ? Math.min(source.depot.sent, to.received) / mass : Infinity
+      if (!(limit > 0)) return
+      purchase(i, q, source, order, a, false, a.quantity, source.left, limit, Infinity)
+    } else trade(i, q, source, order, a)
     if (order.left < requested && !to.region.shared[i]) {
       const goal = storeGoal(to.b, i)
       const cap = 0.22 * goal

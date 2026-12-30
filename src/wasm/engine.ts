@@ -102,6 +102,8 @@ const closingFields = [
 // Scalar order follows Market in clearing.zig. The first seven are input only.
 const closingValues = 23
 const residentColumns = 5
+// Expansion flag followed by the five non-recipe needs, after opening.
+const orderInputs = 6
 
 function region(buffer: ArrayBuffer, position: number, clearMarkets: boolean) {
   function columns<T extends string>(fields: readonly T[]) {
@@ -131,6 +133,11 @@ function region(buffer: ArrayBuffer, position: number, clearMarkets: boolean) {
           buffer,
           position + (closingValues + residentColumns) * 8,
           capacity,
+        ),
+        demandInputs: new Float64Array(
+          buffer,
+          position + (closingValues + residentColumns + capacity) * 8,
+          orderInputs,
         ),
         result: new Float64Array(buffer, position + 7 * 8, closingValues - 7),
       }
@@ -183,7 +190,7 @@ function monthlyProduction(
           ? closingFields.length * capacity +
             closingValues +
             residentColumns +
-            capacity
+            capacity + orderInputs
           : 0))
   )
     throw new Error('月次生産の列定義が一致しません')
@@ -195,6 +202,7 @@ function monthlyProduction(
     runs = 0,
     processed = 0
   return {
+    clearMarkets,
     get runs() {
       return runs
     },
