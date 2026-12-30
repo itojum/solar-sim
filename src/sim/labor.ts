@@ -47,6 +47,7 @@ export function scarcityPay(
   x: Business,
   shortage: number,
   target: number,
+  statement = branchFacts.read(x),
 ) {
   const l = b.labor
   if (
@@ -56,7 +57,7 @@ export function scarcityPay(
     !x.wage ||
     (x.arrears && x.arrears > 0.01) ||
     shortage <= 0 ||
-    branchFacts.profit(x) <= 0
+    statement.profit <= 0
   )
     return target
   const i =
@@ -66,8 +67,8 @@ export function scarcityPay(
   if (i < 0 || !p || !(p.target[i] > p.stock[i])) return target
   const gap = 1 - p.stock[i] / p.target[i]
   const surplus = Math.min(
-    branchFacts.profit(x),
-    branchFacts.earningsTrend(x) ?? branchFacts.profit(x),
+    statement.profit,
+    statement.earningsTrend ?? statement.profit,
   )
   const affordable = x.wage + (0.5 * surplus) / x.workers
   const outside = (1.25 * l.payroll) / l.employed
@@ -84,8 +85,9 @@ export function limitPayrollGrowth(
   prior: number,
   oldWage: number,
   service = false,
+  statement = branchFacts.read(x),
 ) {
-  const sales = branchFacts.turnoverTrend(x) ?? branchFacts.revenue(x)
+  const sales = statement.turnoverTrend ?? statement.revenue
   if (
     sales === undefined ||
     prior <= 0 ||
@@ -706,6 +708,7 @@ function prepareOffers(
       x.workers = x.jobs = x.openings = x.payroll = x.specialists = 0
     }
   }
+  const scratch = branchFacts.scratch()
   for (const { name, factory, slot } of posts) {
     if (!books[name]) invalidateWorkplaces(books)
     const x: Business = (books[name] ??= layOutBusiness({
@@ -785,13 +788,14 @@ function prepareOffers(
     }
     const shortage =
       prev && x.openings ? Math.max(0, 1 - prior / x.openings) : 0
+    const statement = branchFacts.read(x, scratch)
     const margin = limits(
       promise ??
-        branchFacts.profit(x) /
+        statement.profit /
           Math.max(
             0.001,
-            branchFacts.revenue(x) ?? 0,
-            branchFacts.cost(x) ?? 0,
+            statement.revenue ?? 0,
+            statement.cost ?? 0,
           ),
       -1,
       1,
@@ -817,13 +821,13 @@ function prepareOffers(
     // prolonged losses from a one-off purchase. Keep service pricing separate.
     const industrial = !school && !service
     const trend =
-      promise ?? branchFacts.earningsTrend(x) ?? branchFacts.profit(x)
+      promise ?? statement.earningsTrend ?? statement.profit
     const pressure =
       industrial && trend < 0
         ? -trend /
           (Math.max(
             0,
-            branchFacts.turnoverTrend(x) ?? branchFacts.revenue(x) ?? 0,
+            statement.turnoverTrend ?? statement.revenue ?? 0,
           ) -
             trend +
             0.001)
@@ -852,7 +856,7 @@ function prepareOffers(
         2.35,
       )
     if (industrial && prior && !b.openingContracts)
-      target = scarcityPay(b, name, x, shortage, target)
+      target = scarcityPay(b, name, x, shortage, target, statement)
     // Quoting a new schedule restores the full offer. Between reviews
     // renewShifts continues paying the actual shorter hours.
     if (x.serviceOffer !== undefined) {
@@ -870,7 +874,7 @@ function prepareOffers(
     const plot = b.plots?.[name]
     const contracted = service && plot?.item === -1
     if (!school && prior > 0 && x.openings > 0)
-      limitPayrollGrowth(x, prior, oldWage, contracted)
+      limitPayrollGrowth(x, prior, oldWage, contracted, statement)
     const quits = serviceDispute(x, prior, plot)
     const arrears = serviceHiringDelay(plot, x)
     const protectedStaff = protectedJobs && x.state !== '閉鎖'
@@ -879,10 +883,10 @@ function prepareOffers(
       contracted &&
       plot.active === 1 &&
       x.reserves < prior * oldWage &&
-      branchFacts.profit(x) < 0 &&
-      (branchFacts.losses(x) >= 3 || arrears > 0)
+      statement.profit < 0 &&
+      (statement.losses >= 3 || arrears > 0)
     const shiftWage =
-      protectedJobs && industrial && (branchFacts.losses(x) >= 3 || arrears)
+      protectedJobs && industrial && (statement.losses >= 3 || arrears)
         ? Math.min(target, x.wage)
         : undefined
     const qualification =
@@ -902,7 +906,7 @@ function prepareOffers(
     if (x.state !== '閉鎖') x.dismissed = 0
     if (
       protectedStaff &&
-      (branchFacts.losses(x) >= 3 || arrears >= 3) &&
+      (statement.losses >= 3 || arrears >= 3) &&
       retained > x.openings
     ) {
       x.dismissed = Math.ceil((retained - x.openings) / 4)

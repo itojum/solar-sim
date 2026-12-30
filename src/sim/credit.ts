@@ -1128,12 +1128,15 @@ function proposal(w: World, b: Base, funded: Set<string>) {
   let target = '',
     shortfall = 0,
     best = 0,
+    bestEarnings = 0,
     amount = 0
+  const scratch = branchFacts.scratch()
   for (const { name, shop: x } of workplaces(b.businesses)) {
     if (name === '商社') continue // Uses the port cash account and purchase loan.
-    const firmCapacity = branchFacts.capacity(x)
+    if (!x) continue
+    const statement = branchFacts.read(x, scratch)
+    const firmCapacity = statement.capacity
     if (
-      !x ||
       x.state === '閉鎖' ||
       x.state === '休止' ||
       x.rate < 0.65 ||
@@ -1144,15 +1147,15 @@ function proposal(w: World, b: Base, funded: Set<string>) {
       continue
     // An isolated bad month need not cancel a viable project.
     const expected =
-      0.4 * branchFacts.profit(x) +
-      0.6 * (branchFacts.earningsTrend(x) ?? branchFacts.profit(x)) -
+      0.4 * statement.profit +
+      0.6 * (statement.earningsTrend ?? statement.profit) -
       (x.subsidy ?? 0)
     if (expected <= 0) continue
     const growth = clamp(
-      (branchFacts.revenue(x) ?? 0) /
+      (statement.revenue ?? 0) /
         Math.max(
           1e-9,
-          branchFacts.turnoverTrend(x) ?? branchFacts.revenue(x) ?? 0,
+          statement.turnoverTrend ?? statement.revenue ?? 0,
         ) -
         1,
       1,
@@ -1170,7 +1173,7 @@ function proposal(w: World, b: Base, funded: Set<string>) {
       const unmet = market
         ? Math.max(0, market.orders - market.served) * market.price +
           Math.min(
-            0.15 * (branchFacts.revenue(x) ?? 0),
+            0.15 * (statement.revenue ?? 0),
             (market.clients?.inquiries ?? 0) * 0.25 +
               (market.exports ?? 0) * 0.1,
           )
@@ -1186,6 +1189,7 @@ function proposal(w: World, b: Base, funded: Set<string>) {
         best = score
         target = name
         shortfall = gap
+        bestEarnings = expected
         amount = cost
       }
       continue
@@ -1225,19 +1229,15 @@ function proposal(w: World, b: Base, funded: Set<string>) {
         best = score
         target = name
         shortfall = gap
+        bestEarnings = expected
         amount = cost
       }
     }
   }
   if (!target) return
-  const x = b.businesses[target]
-  const expected =
-    0.4 * branchFacts.profit(x) +
-    0.6 * (branchFacts.earningsTrend(x) ?? branchFacts.profit(x)) -
-    (x.subsidy ?? 0)
   // Participation expires after twenty quarters without principal repayment.
   // A household can earn at most 9% of its stake or 2.5% of profit per quarter.
-  const payout = Math.min(0.09, (0.025 * expected) / (0.2 * amount))
+  const payout = Math.min(0.09, (0.025 * bestEarnings) / (0.2 * amount))
   const yieldRate = Math.min(
     best,
     (payout - 1 / 20) / quarter - bank.rate - b.unrest / 500,

@@ -87,8 +87,13 @@ export function productionShare(p: Workshop, l: Lot) {
   for (const branch of p.lots) total += workingWeight(branch)
   return total ? workingWeight(l) / total : 0
 }
-export function allocate(p: Workshop, b: Base, x: Business) {
-  allocateOutput(p, b, x)
+export function allocate(
+  p: Workshop,
+  b: Base,
+  x: Business,
+  statement = branchFacts.read(x),
+) {
+  allocateOutput(p, b, x, statement)
   if (p.item < 0 || p.lots.length < 2 || !p.lots.every((l) => l.employer))
     return
   // Replace the payroll embedded in shared production costs with the
@@ -98,11 +103,16 @@ export function allocate(p: Workshop, b: Base, x: Business) {
     l.result += share * (x.payroll ?? 0) - (l.employer!.payroll ?? 0)
   }
 }
-function allocateOutput(p: Workshop, b: Base, x: Business) {
+function allocateOutput(
+  p: Workshop,
+  b: Base,
+  x: Business,
+  statement: ReturnType<typeof branchFacts.read>,
+) {
   const total = p.active * 10
   let made = b.plant?.made[p.item] ?? 0,
-    sales = branchFacts.revenue(x) ?? 0,
-    profit = branchFacts.profit(x)
+    sales = statement.revenue ?? 0,
+    profit = statement.profit
   if (p.lots.length === 1 && total === 10) {
     const lot = p.lots[0]
     lot.made = made
@@ -151,6 +161,7 @@ function allocateOutput(p: Workshop, b: Base, x: Business) {
 }
 export function closePlots(w: World, shared?: PlotBatch) {
   const batch = shared ?? beginPlots(w)
+  const scratch = branchFacts.scratch()
   for (const id in w.bases) {
     const b = w.bases[id]
     for (const key in b.plots) {
@@ -165,8 +176,10 @@ export function closePlots(w: World, shared?: PlotBatch) {
       if (!name) continue
       const item = factoryItems(name)[0],
         x = b.businesses[name]
-      const firmCapacity = branchFacts.capacity(x)
-      if (!(item >= 0) || !x || !firmCapacity) continue
+      if (!(item >= 0) || !x) continue
+      const statement = branchFacts.read(x, scratch)
+      const firmCapacity = statement.capacity
+      if (!firmCapacity) continue
       const plots = (b.plots ??= {})
       const p = (plots[name] ??= cooperative(item))
       if (p.last === w.day) continue
@@ -177,14 +190,14 @@ export function closePlots(w: World, shared?: PlotBatch) {
       }
       p.book = x.capitalBase ?? firmCapacity
       p.streak =
-        branchFacts.profit(x) > 0 &&
+        statement.profit > 0 &&
         !x.subsidy &&
         !x.arrears &&
         x.state === '稼働' &&
         b.plant.made[item] > 0
           ? p.streak + 1
           : 0
-      allocate(p, b, x)
+      allocate(p, b, x, statement)
       if (p.streak || p.track) trackEntry(p, w.day)
     }
   }

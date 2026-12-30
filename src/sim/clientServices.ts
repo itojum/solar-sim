@@ -369,18 +369,10 @@ export function settleClients(b: Base, book: Book, closing = false) {
       x.reserves += paid
       continue
     }
-    if (closing && paid > 0) {
-      // Production has closed. Reverse only the excess tax withheld on
-      // gross profit. The invoice itself was paid from the reservation.
-      x.reserves +=
-        corporateTax(branchFacts.profit(x)) -
-        corporateTax(branchFacts.profit(x) - paid)
-      const trend = branchFacts.earningsTrend(x)
-      if (trend != null)
-        branchFacts.setEarningsTrend(x, trend - 0.15 * paid)
-    }
-    branchFacts.setCost(x, (branchFacts.cost(x) ?? 0) + paid)
-    branchFacts.setProfit(x, branchFacts.profit(x) - paid)
+    const adjust = closing && paid > 0
+    const profit = branchFacts.chargeClient(x, paid, adjust)
+    // The invoice was already paid from the reservation.
+    if (adjust) x.reserves += corporateTax(profit) - corporateTax(profit - paid)
   }
 }
 export function inputs(b: Base) {

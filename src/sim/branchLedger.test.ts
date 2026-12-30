@@ -70,3 +70,57 @@ it('preserves the ordinary workplace layout through structured clone', () => {
   expect(structuredClone(shop)).toStrictEqual(shop)
   expect(JSON.stringify(shop)).not.toContain('regionalRow')
 })
+
+it('reuses statement storage without carrying absent fields between shops', () => {
+  const book = new BranchLedger()
+  const a = branch(4),
+    b = branch(-2)
+  Object.assign(a.shop, {
+    revenue: 0,
+    cost: 1,
+    capacity: 20,
+    earningsTrend: 0,
+    turnoverTrend: 5,
+  })
+  const scratch = branchFacts.scratch()
+  expect(branchFacts.read(a.shop, scratch)).toBe(a.shop)
+  book.record([a, b])
+  book.begin()
+  expect(branchFacts.read(a.shop, scratch)).toBe(scratch)
+  expect(scratch).toMatchObject({
+    revenue: 0,
+    cost: 1,
+    capacity: 20,
+    earningsTrend: 0,
+    turnoverTrend: 5,
+  })
+  expect(branchFacts.read(b.shop, scratch)).toStrictEqual({
+    ...branchFacts.scratch(),
+    profit: -2,
+  })
+})
+
+it('posts grouped changes to the canonical row, invalidating only changed results', () => {
+  const book = new BranchLedger()
+  const a = branch(12)
+  Object.assign(a.shop, { capacity: 5, revenue: 0, earningsTrend: 0 })
+  const plain = { ...a.shop }
+  const group = book.record([a])
+  book.begin()
+  const before = group.changed
+  expect(branchFacts.postRevenue(a.shop, 0)).toBe(5)
+  expect(group.changed).toBe(before)
+  for (const shop of [a.shop, plain]) {
+    expect(branchFacts.chargeClient(shop, 2, true)).toBe(12)
+    expect(branchFacts.updateTrends(shop)).toBe(10)
+  }
+  expect(group.changed).toBe(book.generation)
+  expect(exportShop(a.shop)).toEqual(plain)
+  expect(plain).toMatchObject({
+    profit: 10,
+    cost: 2,
+    turnoverTrend: 0,
+    earningsTrend: -0.3 * 0.85 + 10 * 0.15,
+  })
+  expect(a.shop.cost).toBeUndefined()
+})

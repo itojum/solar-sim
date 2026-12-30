@@ -27,23 +27,14 @@ export function settleCash(
   dividendSite = b,
 ) {
   const due = x.payroll ?? 0
-  branchFacts.setEarningsTrend(
-    x,
-    (branchFacts.earningsTrend(x) ?? branchFacts.profit(x)) * 0.85 +
-      branchFacts.profit(x) * 0.15,
-  )
-  branchFacts.setTurnoverTrend(
-    x,
-    (branchFacts.turnoverTrend(x) ?? branchFacts.revenue(x) ?? 0) * 0.85 +
-      (branchFacts.revenue(x) ?? 0) * 0.15,
-  )
+  const profit = branchFacts.updateTrends(x)
   // Unsold inventory absorbs cash, sales of older lots release it. Grants
   // fund public obligations without being counted as additional sales.
   const cash =
     x.reserves -
     collected +
-    branchFacts.profit(x) -
-    corporateTax(branchFacts.profit(x)) -
+    profit -
+    corporateTax(profit) -
     (x.stockChange ?? 0) +
     (x.subsidy ?? 0)
   const gap = Math.min(due, Math.max(0, -cash))
@@ -64,15 +55,16 @@ export function settleCash(
     (x.customerFunds ?? 0) -
     (x.merchantDue ?? 0) -
     Math.max(x.advanced ?? 0, x.float ?? 0)
+  const capacity = branchFacts.capacity(x)!
   const dividend = Math.max(
     0,
     Math.min(
       spare - due - ((x.arrears ?? 0) - repayment),
       Math.max(
-        spare - branchFacts.capacity(x)!,
+        spare - capacity,
         Math.min(
-          spare - 0.65 * branchFacts.capacity(x)!,
-          0.25 * Math.max(0, branchFacts.profit(x)),
+          spare - 0.65 * capacity,
+          0.25 * Math.max(0, profit),
         ),
       ),
     ),

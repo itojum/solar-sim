@@ -363,14 +363,14 @@ function postSales(
   stockChange: number,
   transit: number,
 ) {
-  branchFacts.setRevenue(x, revenue)
+  const capacity = branchFacts.postRevenue(x, revenue)
   x.soldCost = soldCost
   x.inventory = inventory
   x.stockChange = stockChange
   // Follows the largest cargo and forgets it over two years, so that the money
   // is not paid out in the very month a ship lands.
   const float = Math.max(transit, (x.float ?? 0) * (1 - 1 / 24))
-  x.float = float > 1e-3 * (branchFacts.capacity(x) ?? 0) ? float : undefined
+  x.float = float > 1e-3 * capacity ? float : undefined
 }
 
 // On liquidation the cooperative acquires both goods and outstanding

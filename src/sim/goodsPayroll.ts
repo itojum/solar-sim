@@ -26,19 +26,6 @@ export function alignCash(branches: Branch[], total: number) {
   }
 }
 
-function trend(x: Business) {
-  branchFacts.setEarningsTrend(
-    x,
-    (branchFacts.earningsTrend(x) ?? branchFacts.profit(x)) * 0.85 +
-      branchFacts.profit(x) * 0.15,
-  )
-  branchFacts.setTurnoverTrend(
-    x,
-    (branchFacts.turnoverTrend(x) ?? branchFacts.revenue(x) ?? 0) * 0.85 +
-      (branchFacts.revenue(x) ?? 0) * 0.15,
-  )
-}
-
 function addEmployer(x: Business, e: Business) {
   x.reserves += e.reserves
   x.arrears! += e.arrears ?? 0
@@ -64,7 +51,7 @@ function paySite(
   }
   syncEmployers(p, x)
   allocate(p, b, x)
-  trend(x)
+  branchFacts.updateTrends(x)
   x.reserves = x.arrears = x.delinquent = x.disbursed = 0
   // Stock and common operating items follow working equipment. Retained
   // contracts on a stopped line still carry their own wage obligations.
@@ -122,7 +109,7 @@ export function settleGoods(
   if (!branches) return paySite(b, name, x, collected, plan, b, x)
   if (!splitPayroll(branches, name)) return settleCash(b, x, collected, plan)
   alignCash(branches, x.reserves)
-  trend(x)
+  branchFacts.updateTrends(x)
   x.reserves = x.arrears = x.delinquent = x.disbursed = 0
   const firmRevenue = branchFacts.revenue(x)
   for (const { site, shop, weight } of branches) {

@@ -149,3 +149,130 @@ export function setTurnoverTrend(shop: Business, value: number | undefined) {
   else shop.turnoverTrend = value
   return value
 }
+
+// One caller-owned scratch row per scan. Unbound businesses already have
+// this layout. Consume the result before reading the next shop or posting.
+type Statement = Pick<
+  Business,
+  | 'profit'
+  | 'losses'
+  | 'earningsTrend'
+  | 'turnoverTrend'
+  | 'capacity'
+  | 'revenue'
+  | 'cost'
+>
+export function scratch(): Statement {
+  return {
+    profit: 0,
+    losses: 0,
+    earningsTrend: undefined,
+    turnoverTrend: undefined,
+    capacity: undefined,
+    revenue: undefined,
+    cost: undefined,
+  }
+}
+export function read(shop: Business, out?: Statement): Readonly<Statement> {
+  const row = branchRow(shop)
+  if (!row) return shop
+  out ??= scratch()
+  const a = row.ledger.table.columns,
+    i = row.id,
+    flags = a.present[i]
+  out.profit = a.profit[i]
+  out.losses = a.losses[i]
+  out.earningsTrend =
+    flags & present.earningsTrend ? a.earningsTrend[i] : undefined
+  out.turnoverTrend =
+    flags & present.turnoverTrend ? a.turnoverTrend[i] : undefined
+  out.capacity = flags & present.capacity ? a.capacity[i] : undefined
+  out.revenue = flags & present.revenue ? a.revenue[i] : undefined
+  out.cost = flags & present.cost ? a.cost[i] : undefined
+  return out
+}
+
+function smooth(previous: number | undefined, value: number) {
+  return (previous ?? value) * 0.85 + value * 0.15
+}
+
+// Both trends use the same closing. Return earnings for the cash settlement.
+export function updateTrends(shop: Business) {
+  const row = branchRow(shop)
+  if (!row) {
+    shop.earningsTrend = smooth(shop.earningsTrend, shop.profit)
+    shop.turnoverTrend = smooth(shop.turnoverTrend, shop.revenue ?? 0)
+    return shop.profit
+  }
+  const a = row.ledger.table.columns,
+    i = row.id,
+    flags = a.present[i]
+  const profit = a.profit[i],
+    sales = flags & present.revenue ? a.revenue[i] : 0
+  update(
+    row,
+    a.earningsTrend,
+    present.earningsTrend,
+    smooth(
+      flags & present.earningsTrend ? a.earningsTrend[i] : undefined,
+      profit,
+    ),
+  )
+  update(
+    row,
+    a.turnoverTrend,
+    present.turnoverTrend,
+    smooth(
+      flags & present.turnoverTrend ? a.turnoverTrend[i] : undefined,
+      sales,
+    ),
+  )
+  return profit
+}
+
+// Return pre-invoice profit for the caller's tax adjustment.
+export function chargeClient(
+  shop: Business,
+  paid: number,
+  adjustTrend: boolean,
+) {
+  const row = branchRow(shop)
+  if (!row) {
+    const profit = shop.profit
+    if (adjustTrend && shop.earningsTrend != null)
+      shop.earningsTrend -= 0.15 * paid
+    shop.cost = (shop.cost ?? 0) + paid
+    shop.profit = profit - paid
+    return profit
+  }
+  const a = row.ledger.table.columns,
+    i = row.id,
+    flags = a.present[i]
+  const profit = a.profit[i]
+  if (adjustTrend && flags & present.earningsTrend)
+    update(
+      row,
+      a.earningsTrend,
+      present.earningsTrend,
+      a.earningsTrend[i] - 0.15 * paid,
+    )
+  update(
+    row,
+    a.cost,
+    present.cost,
+    (flags & present.cost ? a.cost[i] : 0) + paid,
+  )
+  update(row, a.profit, present.profit, profit - paid)
+  return profit
+}
+
+export function postRevenue(shop: Business, sales: number) {
+  const row = branchRow(shop)
+  if (!row) {
+    shop.revenue = sales
+    return shop.capacity ?? 0
+  }
+  const a = row.ledger.table.columns
+  update(row, a.revenue, present.revenue, sales)
+  return a.present[row.id] & present.capacity ? a.capacity[row.id] : 0
+}
