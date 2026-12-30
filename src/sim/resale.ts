@@ -57,32 +57,32 @@ export function receiveResale(
 
 // Only released, physically present units qualify. Domestic consumption may
 // have drawn this store down since the last close.
-export function merchantOffer(w: World, b: Base, i: number) {
+export function merchantOffer(w: World, b: Base, i: number, held?: number) {
   const lot = w.resale?.[b.id]?.[i]
   if (!lot || !b.plant) return 0
   const fresh = lot.received === month(w) ? lot.fresh : 0
-  return Math.max(0, Math.min(stock(b as Port, i), lot.quantity) - fresh)
+  return Math.max(0, Math.min(held ?? stock(b as Port, i), lot.quantity) - fresh)
 }
 
 // The unposted journal lives until the next closing. Index its receipts
 // incrementally, including ordinary imports: a later shipping auction must
 // not route today's purchases straight back to the original market.
 type Journal = NonNullable<World['unposted']>
-type Receipts = {
+export type Receipts = {
   month: number
   read: number
   orders: Map<string, Float64Array>
 }
 const byJournal = new WeakMap<Journal, Receipts>()
-export function newArrivals(w: World, id: string, i: number) {
+export function arrivalIndex(w: World) {
   const journal = w.unposted
-  if (!journal?.length) return 0
   const now = month(w)
-  let index = byJournal.get(journal)
-  if (!index || index.month !== now || index.read > journal.length) {
+  let index = journal && byJournal.get(journal)
+  if (!index || index.month !== now || index.read > (journal?.length ?? 0)) {
     index = { month: now, read: 0, orders: new Map() }
-    byJournal.set(journal, index)
+    if (journal) byJournal.set(journal, index)
   }
+  if (!journal) return index
   while (index.read < journal.length) {
     const d = journal[index.read++]
     if (!(d.quantity > 0) || d.day < START_DAY + 30 * now) continue
@@ -91,18 +91,37 @@ export function newArrivals(w: World, id: string, i: number) {
       index.orders.set(d.to, (list = new Float64Array(products.length)))
     list[d.item] += d.quantity
   }
-  return index.orders.get(id)?.[i] ?? 0
+  return index
 }
 
-export function released(w: World, b: Base, i: number, free: number) {
+export function newArrivals(w: World, id: string, i: number) {
+  return w.unposted?.length ? arrivalIndex(w).orders.get(id)?.[i] ?? 0 : 0
+}
+
+// Surface clearing appends one receipt per immediate delivery. The buyer
+// already has its row in the journal index, including earlier arrivals.
+export function postArrival(w: World, index: Receipts, buyer: PortOrders) {
+  const journal = w.unposted!
+  if (index.read === 0) byJournal.set(journal, index)
+  const d = journal[index.read++]
+  if (!(d.quantity > 0)) return
+  if (!buyer.arrivals)
+    index.orders.set(d.to, (buyer.arrivals = new Float64Array(products.length)))
+  buyer.arrivals[d.item] += d.quantity
+}
+
+export function released(
+  w: World, b: Base, i: number, free: number,
+  arrivals?: number, held?: number,
+) {
   if (!(free > 0) || !b.plant) return free
   const lot = w.resale?.[b.id]?.[i]
   const fresh = Math.max(
-    newArrivals(w, b.id, i),
+    arrivals ?? newArrivals(w, b.id, i),
     lot && lot.received === month(w) ? lot.fresh : 0,
   )
   return fresh > 0
-    ? Math.max(0, Math.min(free, stock(b as Port, i) - fresh))
+    ? Math.max(0, Math.min(free, (held ?? stock(b as Port, i)) - fresh))
     : free
 }
 

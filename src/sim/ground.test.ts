@@ -13,6 +13,7 @@ import { invalidateBases } from './baseIndex'
 import { auctionAgreements, placeOrder, dueAgreements } from './agreements'
 import { tariff } from './tariff'
 import { reviewSupply } from './regionalPolicy'
+import { newArrivals, released } from './resale'
 import { localFreight, type Port } from './portQuotes'
 import { products } from './products'
 
@@ -59,6 +60,26 @@ function setup() {
 }
 const clear = (w: ReturnType<typeof coldWorld>) =>
   groundMarket(w, dueAgreements(w), new Map(), new Map())
+
+it('shares receipts across opening cargo, contracts, spot sales and onward shipping', () => {
+  const { w, source, local, foreign } = setup()
+  foreign.blockade = 'closed'
+  placeOrder(w, source, local, item, 20, 75)
+  w.day += 30
+  bookSale(w, source, local, item, 2, 75, 100)
+  local.plant!.stock[item] += 2
+  const orders = OrderBook.begin(w)
+  groundMarket(w, dueAgreements(w), new Map(), new Map(), new Map(), undefined, orders)
+  const port = local as Port
+  const held = port.plant.stock[item]
+  expect(w.unposted!.length).toBeGreaterThan(2)
+  expect(orders.at(port).arrivals?.[item]).toBeCloseTo(held)
+  expect(newArrivals(w, port.id, item)).toBeCloseTo(held)
+  expect(released(w, port, item, held)).toBeCloseTo(0)
+  w.unposted = []
+  expect(OrderBook.begin(w).at(port).arrivals).toBeUndefined()
+  expect(released(w, port, item, held)).toBe(held)
+})
 
 it('reports a lone plant’s uncovered inputs even without a new order', () => {
   const { w, source, local, foreign } = setup()

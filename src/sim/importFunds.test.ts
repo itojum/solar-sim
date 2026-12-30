@@ -3,12 +3,15 @@ import { coldWorld, createWorld } from './index'
 import { START_DAY } from './core'
 import { settleMerchants } from './invoices'
 import { merchantFlow } from './merchantOffice'
+import { OrderBook } from './orderBook'
+import type { Port } from './portQuotes'
 import {
   openBank,
   collectPurchase,
   creditMonth,
   financePurchase,
   type ImportCheck,
+  withLoanIndex,
 } from './credit'
 import {
   approvedRoom,
@@ -51,6 +54,29 @@ it('draws actual bank cash once across desks and repays the recorded balance', (
   expect(a.merchants).toBe(20)
   expect(bank.cash).toBe(60)
   expect(bank.loans).toBe(0)
+})
+
+it('keeps the live merchant loan and reprices its balance before loading the ship', () => {
+  const w = coldWorld(0)
+  const a = w.bases.b0 as Port, b = w.bases.b19
+  const bank = w.factions[a.ownerId].bank = openBank()
+  bank.cash = 100
+  bank.equity = 400
+  a.merchants = b.merchants = 0
+  a.businesses = b.businesses = undefined
+  a.office = b.office = undefined
+  const check = OrderBook.begin(w).at(a).funding
+  withLoanIndex(() => {
+    expect(fundImport(w, a, 20)).toBe(true)
+    a.merchants = 0
+    expect(approvedRoom(w, a, check)).toBe(80)
+    expect(check.line?.loan).toBe(bank.book[0])
+    expect(fundImport(w, b, 30)).toBe(true)
+    expect(importRoom(w, a, check)).toBe(50)
+    expect(fundImport(w, a, 10, w.day, undefined, check)).toBe(true)
+    expect(check.line?.loan?.balance).toBe(30)
+  })
+  expect(OrderBook.begin(w).at(a).funding.line?.loan).toBeUndefined()
 })
 
 it('rechecks a ground purchase when another port draws against the same bank', () => {

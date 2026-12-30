@@ -24,7 +24,9 @@ import {
 } from './importFunds'
 import { OrderBook, type PortOrders } from './orderBook'
 import { exportable } from './regionalPolicy'
-import { released, merchantOffer, shipResale, type ResaleBid } from './resale'
+import {
+  arrivalIndex, postArrival, released, merchantOffer, shipResale, type ResaleBid,
+} from './resale'
 import { departureMix } from './origins'
 import type { Ship } from './types'
 
@@ -337,9 +339,9 @@ function processingValue(b: Port) {
 
 // Basic life support, the medical store and strategic goods retain their
 // existing safety rules. Other industrial inputs compete with exports.
-export function freeStock(b: Port, i: number, sheet?: PortOrders) {
+export function freeStock(b: Port, i: number, sheet?: PortOrders, held?: number) {
   if ((i >= 6 && i <= 25 && i !== 13) || (i >= 33 && i <= 36) || i === 1)
-    return Math.max(0, stock(b, i))
+    return Math.max(0, held ?? stock(b, i))
   return Math.max(0, sheet ? sheet.spare(i) : surplus(b, i))
 }
 
@@ -856,9 +858,14 @@ function checkSupply(
 ) {
   supply.checked = phase
   const from = supply.depot.b
+  const held = stock(from, item)
   supply.left = Math.min(
     supply.left,
-    released(w, from, item, stock(from, item)),
+    released(
+      w, from, item, held,
+      wasm?.world ? undefined : supply.depot.row.arrivals?.[item] ?? 0,
+      held,
+    ),
   )
 }
 
@@ -1114,14 +1121,16 @@ function prepareLots(
       const ask = depot.row.ask(i)
       const minimum = ask >= 0 ? ask + (baseFreight + ask * 0.008) : ask
       if (minimum >= highest && !(left > 0)) continue
-      const owned = merchantOffer(w, b, i)
+      const owned = merchantOffer(w, b, i, held)
       if (!(b.plant.target[i] > 0 || owned > 0 || depot.resale?.has(i)))
         continue
       const free = released(
         w,
         b,
         i,
-        Math.max(owned, freeStock(b, i, depot.row)),
+        Math.max(owned, freeStock(b, i, depot.row, held)),
+        depot.row.arrivals?.[i] ?? 0,
+        held,
       )
       if (!(free > 0)) continue
       const offer = (depot.supplyBuffer ??= {
@@ -1202,6 +1211,7 @@ export function groundMarket(
   // Loan liquidity is shared by clients of a bank, not by every port
   // on the surface. Ports without a bank draw only their own balances.
   const lenders = new Map<object, { revision: number }>()
+  let arrivals = wasm?.world ? undefined : arrivalIndex(w)
   const wasmGaps = wasm?.world ? new GroundGaps() : undefined
   const requested = new Uint8Array(products.length)
   const gaps: Region[][] = products.map(() => [])
@@ -1248,6 +1258,7 @@ export function groundMarket(
         closed: b.businesses?.商社?.state === '閉鎖',
         eligible: canImport(w, b),
       }
+      depot.row.arrivals = arrivals?.orders.get(b.id)
       if (queue) depots[queue.slots.get(b)!] = depot
       else nodes.set(b.id, depot)
       // Price the entire initial shopping list before allocating credit.
@@ -1340,7 +1351,7 @@ export function groundMarket(
           // Cash alone is a lower bound on approved funds at an open
           // desk. Only price the credit line if it can affect the share.
           if (total > 0 && (!depot.eligible || total > (depot.b.merchants ?? 0))) {
-            const cash = depot.eligible ? approvedRoom(w, depot.b) : 0
+            const cash = depot.eligible ? approvedRoom(w, depot.b, depot.row.funding) : 0
             if (total > cash) depot.share = cash / total
           }
         }
@@ -1375,7 +1386,6 @@ export function groundMarket(
   // straight to settlement without setting up a fallback voyage.
   let trade: typeof tryManual = settle
   const settled = () => settlement
-  const credit: ImportCheck = {}
   function tryManual(
     i: number,
     q: Quote,
@@ -1502,7 +1512,7 @@ export function groundMarket(
       if (order.fundsAt !== buyer.credit.revision) {
         // Reuse the exact loan only for this immediate draw. A retry
         // may reuse the cash ceiling, never the earlier approval.
-        check = credit
+        check = buyer.row.funding
         order.cash = approvedRoom(w, to, check)
         if (!terms) order.fundsAt = buyer.credit.revision
       }
@@ -1687,6 +1697,7 @@ export function groundMarket(
         q.duty,
         transfer,
       )
+      if (arrivals) postArrival(w, arrivals, buyer.row)
     } else {
       const key = from.id + '|' + to.id + '|' + arrive
       let load = trucks.get(key)
@@ -1976,7 +1987,8 @@ export function groundMarket(
       ? { item: i, premium, bids, count: 0, next: 0 }
       : undefined
     spot?.finish(orders, quotes, auction!, first)
-    if (shipping)
+    if (shipping) {
+      const journal = w.unposted, countBefore = journal?.length
       for (let j = 0; j < orders.length; j++) {
         const order = orders[j]
         if (order.start === order.end || order.resale) continue
@@ -1990,6 +2002,14 @@ export function groundMarket(
           order.quantity -= sent
         }
       }
+      // Normal flights only book future cargo. A custom booking can
+      // also post a receipt, including a port's first of the month.
+      if (arrivals && (journal !== w.unposted || countBefore !== journal?.length)) {
+        arrivals = arrivalIndex(w)
+        for (const region of regions)
+          for (const site of region.sites) site.row.arrivals = arrivals.orders.get(site.b.id)
+      }
+    }
     if (!auction && separate && shipping)
       for (let j = 0; j < orders.length; j++) {
         const order = orders[j]

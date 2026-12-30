@@ -13,6 +13,9 @@ export type Listing = Branch & { name: string; closed: boolean }
 export type RegionalRow = Workplace & {
   branches: Branch[] | undefined
   local: boolean
+  // Recomputed after construction, immediately before the TS factory review.
+  scale: number
+  split: boolean
 }
 export type Register = {
   workplaces: Listing[]
@@ -26,6 +29,7 @@ export type Register = {
     sources: { site: Base; rows: readonly Workplace[] }[]
     rows: RegionalRow[]
     active: RegionalRow[]
+    factories: (RegionalRow | undefined)[]
     shares: Float64Array
     size: number
     // Only an internal monthly opening can release its pooled records.

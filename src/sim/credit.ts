@@ -1475,6 +1475,10 @@ export function recoveryLoan(
 // Scratch for one synchronous, non-reentrant ground settlement. Never
 // retain a credit approval across offers or attach it to a saved order.
 export type ImportCheck = {
+  // Present only on an order book row. During a single market the
+  // loan book only appends. Keep a reference to the actual loan, never
+  // a copy of its balance or the amount it could finance.
+  line?: { book?: Loan[]; loan?: Loan }
   borrower?: Base
   bank?: Bank
   loan?: Loan
@@ -1490,7 +1494,15 @@ export function purchaseRoom(f: Faction, b: Base, importing = false, check?: Imp
   const bank = f.bank
   if (!bank || b.blockade) return 0
   if (wasm?.world) return quote(wasm.world, f, b, importing ? 2 : 1)[0]
-  const loan = merchantLoan(bank, b.id)
+  const line = branches && check?.line
+  let loan = line && line.book === bank.book ? line.loan : undefined
+  if (!loan || loan.base !== b.id) {
+    loan = merchantLoan(bank, b.id)
+    if (line) {
+      line.book = bank.book
+      line.loan = loan
+    }
+  }
   const room = purchaseLimit(f, b, bank, loan, importing)
   if (check && importing && room > 0) {
     check.borrower = b
@@ -1889,13 +1901,13 @@ function collateral(
   rate: number,
   port = payments?.get(b),
   site?: Workplace,
+  items = site?.items ?? factoryItems(name),
 ) {
   const p = b.plant,
     held = b.enterpriseStock?.quantity
   let cover = 0
   let exporting = false
   let confirmed = false
-  const items = site?.items ?? factoryItems(name)
   for (let k = 0; k < items.length; k++) {
     const i = items[k]
     if (!p) continue
@@ -2019,9 +2031,18 @@ export function advanceCargo(
   materials: number,
   periods = 1,
   site?: Workplace,
+  items = site?.items ?? factoryItems(name),
 ) {
   const bank = f.bank
   if (!bank) return
+  // With a closing plan there are only three sources of cover: goods
+  // ashore, a scheduled payment, or a confirmed order. A local branch
+  // with none and no advance cannot draw or repay anything. Read stock
+  // after sales, and keep existing advances on the revaluation path.
+  if (
+    payments && !x.advanced && items.length === 1 &&
+    !b.enterpriseStock?.quantity[items[0]] && !payments.get(b)?.has(items[0])
+  ) return
   // A fully funded workshop with no running advance needs neither a
   // draw nor a repayment. Existing lines still revalue collateral even
   // if the shift can cover payroll and materials from cash.
@@ -2029,7 +2050,7 @@ export function advanceCargo(
   const old = cargoLoan(bank, b, name)
   if (!old && x.advanced === undefined && bill <= Math.max(0, x.reserves)) return
   const port = payments?.get(b)
-  const { limit, available } = collateral(b, name, bank.rate, port, site)
+  const { limit, available } = collateral(b, name, bank.rate, port, site, items)
   if (!(limit > 0) && !x.advanced) return
   let balance = old?.balance ?? 0
   if (old && balance > limit) {
@@ -2055,7 +2076,7 @@ export function advanceCargo(
     let emergency = Infinity
     if (bank.crisis) {
       let confirmed = 0
-      for (const i of site?.items ?? factoryItems(name)) {
+      for (const i of items) {
         const row = port?.get(i)
         if (!row) continue
         confirmed += cargoCover * row.afloat * cargoShare(b, i)

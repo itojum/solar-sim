@@ -1,7 +1,7 @@
 import { sellOutput } from './sales'
 import { expect, it, vi } from 'vitest'
 import { OrderBook } from './orderBook'
-import { advanceCargo, creditMonth, openBank } from './credit'
+import { advanceCargo, creditMonth, openBank, withLoanIndex } from './credit'
 import { START_DAY } from './core'
 import { exportStore, surveyExports } from './exports'
 import { createWorld, step } from './index'
@@ -107,7 +107,8 @@ it('advances wages on cargo at sea and takes them back from the receipts', () =>
   advanceCargo(town, f, mine, x, 0)
   expect(x.reserves).toBe(0)
   shipped(w, town, 1000)
-  advanceCargo(town, f, mine, x, 50)
+  Object.assign(w.ships.test, { route: { arrive: w.day + 30 } })
+  withLoanIndex(() => advanceCargo(town, f, mine, x, 50), w)
   expect(x.reserves).toBeCloseTo(150, 8)
   x.reserves = 0
   for (let i = 0; i < 9; i++) {

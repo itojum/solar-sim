@@ -9,7 +9,7 @@ import {
 import { invalidateWorkplaces, operatingSites, workplaces } from './workplaces'
 import { openOfficeBook } from './businessOffice'
 import { repayMerchants } from './prepayments'
-import { regionalBranches, type Branch } from './firmBranches'
+import { regionalBranches, type Branch, type RegionalRow } from './firmBranches'
 import { fullOverhead } from './processing'
 import { plantLines } from './pitLines'
 import { advanceCargo, repayCargo } from './credit'
@@ -368,6 +368,7 @@ type Review = {
   name: string
   business: Business
   branches: Branch[] | undefined
+  regional: RegionalRow | undefined
   sales: Sales
   unit: number
   profit: number
@@ -427,6 +428,7 @@ function finishReviews(
         r.sales,
         true,
         r.wanted,
+        r.regional,
       )
     finishFactory(b, f, names, k, r.name, r.business, r.branches, r.sales)
   }
@@ -465,6 +467,7 @@ export function reviewFactories(
   pending?: Array<() => void>,
   regionalBills?: Record<string, number>,
   byItem?: Float64Array,
+  factories?: (RegionalRow | undefined)[],
 ) {
   const p = b.plant!,
     names = b.factories!
@@ -490,11 +493,12 @@ export function reviewFactories(
   for (let k = names.length - 1; k >= 0; k--) {
     const name = names[k]
     const item = layout.items[k]
-    const workplace = item >= firstPlant ? producers[item] : undefined
-    const branches = register?.[name]
+    const regional = item >= firstPlant ? factories?.[item] : undefined
+    const workplace = regional ?? (item >= firstPlant ? producers[item] : undefined)
+    const branches = regional?.branches ?? register?.[name]
     const report = reports?.[k]
-    let scale = scaleAtSite
-    if (branches && !report) {
+    let scale = regional?.scale ?? scaleAtSite
+    if (branches && !report && !regional) {
       scale = 0
       for (let j = 0; j < branches.length; j++)
         scale += installed(branches[j].site)
@@ -503,7 +507,7 @@ export function reviewFactories(
     const rate = shop?.rate ?? 1
     const items = workplace?.items ?? factoryItems(name)
     const sales = sellOutput(
-      b, name, items, branches ?? null, rows?.[k]?.sales, workplace,
+      b, name, items, branches ?? null, rows?.[k]?.sales, workplace, regional?.split,
     )
     const lines = report ? 0 : plantLines(b, shop)
     let fixed = 0,
@@ -579,7 +583,9 @@ export function reviewFactories(
         const { site, shop: branch, weight } = branches[j]
         const before = branch.reserves
         if (!sales.receipts?.has(site))
-          advanceCargo(site, f, name, branch, rate ? batch * weight : 0)
+          advanceCargo(
+            site, f, name, branch, rate ? batch * weight : 0, 1, undefined, items,
+          )
         shop.reserves += branch.reserves - before
         advanced += branch.advanced ?? 0
       }
@@ -618,6 +624,7 @@ export function reviewFactories(
         previous.name = name
         previous.business = business
         previous.branches = branches
+        previous.regional = regional
         previous.unit = unit
         previous.profit = profit
         previous.opportunity = opportunity
@@ -629,6 +636,7 @@ export function reviewFactories(
           name,
           business,
           branches,
+          regional,
           sales,
           unit,
           profit,

@@ -5,7 +5,7 @@ import { clearGoodsClaims } from './servicePlots'
 import { settleGoods } from './goodsPayroll'
 import { robotOrder, robotWorth } from './robots'
 import { investmentPlan } from './investmentCash'
-import { firmBranches } from './firmBranches'
+import { firmBranches, type RegionalRow } from './firmBranches'
 import { payOwners } from './equity'
 import { dismiss } from './employment'
 import { corporateTax, incomeRate } from './tax'
@@ -225,10 +225,11 @@ export function finishBusiness(
   sales: ReturnType<typeof sellOutput> | undefined,
   delayed: boolean,
   wanted: boolean,
+  regional?: RegionalRow,
 ) {
   const prior = x.state
   const plan = investmentQuote(w, b, name, x)
-  if (sales) settleGoods(b, name, x, sales.collected, plan)
+  if (sales) settleGoods(b, name, x, sales.collected, plan, regional)
   else settleCash(b, x, 0, plan)
   x.losses = profit < 0 ? x.losses + 1 : 0
   if (protectedOrder) {

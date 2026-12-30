@@ -76,7 +76,7 @@ function cleared(w: World, b: Base) {
       if (d.due <= w.day && d.balance > 0) return false
   return true
 }
-export function importRoom(w: World, b: Base) {
+export function importRoom(w: World, b: Base, check?: ImportCheck) {
   if (engine?.world) {
     const row = quote(
       engine.world,
@@ -88,7 +88,7 @@ export function importRoom(w: World, b: Base) {
     )
     return row[3] ? row[1] : 0
   }
-  return canImport(w, b) ? approvedRoom(w, b) : 0
+  return canImport(w, b) ? approvedRoom(w, b, check) : 0
 }
 
 // A single market can reuse eligibility, but never cash or bank balances.

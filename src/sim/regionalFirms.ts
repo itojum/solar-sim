@@ -224,10 +224,10 @@ function registerBranches(sites: Base[]): Register {
   const books = { ...estates }
   for (const name in byName) books[name] = byName[name][0].shop
   const order = Object.keys(books)
-  const { rows, active } = regionalRows(books, byName, order)
+  const { rows, active, factories } = regionalRows(books, byName, order)
   return {
     workplaces, byName, books, order, estates,
-    index: { sources, rows, active, size, shares },
+    index: { sources, rows, active, factories, size, shares },
   }
 }
 
@@ -238,17 +238,21 @@ function regionalRows(
 ) {
   const rows: RegionalRow[] = []
   const active: RegionalRow[] = []
+  const factories = Array<RegionalRow | undefined>(40).fill(undefined)
   for (const name of order) {
     const branches = byName[name]
     const row: RegionalRow = {
       ...workplaceRow(name, books[name]),
       branches,
       local: localOnly(name),
+      scale: 0,
+      split: false,
     }
     rows.push(row)
     if (branches) active.push(row)
+    if (branches && row.items[0] >= firstPlant) factories[row.items[0]] = row
   }
-  return { rows, active }
+  return { rows, active, factories }
 }
 
 // Membership, closure and enumeration order affect both the borrower
@@ -343,10 +347,14 @@ function localOnly(name: string) {
   )
 }
 
-function postBranches(name: string, pooled: Business, sites: Branch[]) {
+function postBranches(
+  name: string,
+  pooled: Business,
+  sites: Branch[],
+  local = splitPayroll(sites, name),
+) {
   // The regional firm pays its employees first. An unpaid wage or a
   // repayment belongs to the actual employee's workplace.
-  const local = splitPayroll(sites, name)
   if (local) alignCash(sites, pooled.reserves)
   const paid = pooled.disbursed ?? pooled.payroll ?? 0
   const due = pooled.payroll ?? 0
@@ -481,6 +489,7 @@ export function reviewRegionalFirms(
   const byName = regionalBranches(market)
   const register = branchRegister(market)
   const monthly = byName && register?.index?.monthly
+  const factories = monthly && register?.index?.factories
   const names = register?.order ?? []
   const active = byName && register
     ? (register.index ?? regionalRows(register.books, byName, names)).active
@@ -500,12 +509,29 @@ export function reviewRegionalFirms(
     for (let j = 0; j < active.length; j++) {
       const row = active[j], list = row.branches!
       let remaining = 0
-      for (let k = 0; k < list.length; k++) remaining += list[k].shop.reserves
+      // Projects may replace a plot since the opening. Read it here, after
+      // construction. No operating rights change until after TS settlement.
+      if (factories && row.items[0] >= firstPlant) {
+        let scale = 0,
+          split = false
+        for (let k = 0; k < list.length; k++) {
+          const { site, shop } = list[k]
+          remaining += shop.reserves
+          scale += installed(site)
+          if (!split) {
+            const plot = site.plots?.[row.name]
+            if (plot && plot.item >= 0 && plot.lots.length > 1) split = true
+          }
+        }
+        row.scale = scale
+        row.split = split
+      } else
+        for (let k = 0; k < list.length; k++) remaining += list[k].shop.reserves
       market.businesses![row.name].reserves = remaining
     }
   const deposits = market.households?.groups.map((g) => g.savings)
   const quarterly = (w.day - START_DAY) % 90 === 0
-  reviewFactories(w, market, owner, pending, bills, byItem)
+  reviewFactories(w, market, owner, pending, bills, byItem, factories)
   reviewYard(w, market, owner, pending, bills, true)
   reviewBasics(w, market, owner, true, bills)
   pending.push(() => {
@@ -534,7 +560,8 @@ export function reviewRegionalFirms(
             branches[k].shop.reserves *= x.reserves / previous
         continue
       }
-      postBranches(name, x, branches)
+      const split = factories && row.items[0] >= firstPlant ? row.split : undefined
+      postBranches(name, x, branches, split)
     }
     for (const b of sites) {
       const fraction = b.population / market.population

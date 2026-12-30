@@ -5,6 +5,7 @@ import { corporateTax } from './tax'
 import { reviewClosures } from './business'
 import { prepareMonthlyFirms, prepareRegionalFirms, reviewRegionalFirms } from './regionalFirms'
 import { openDistrict } from './regionalProduction'
+import { cooperative, splitLot } from './plots'
 import { allocateSubsidies } from './subsidies'
 import { borrower, firmBranches } from './firmBranches'
 import { replacementDesk } from './process'
@@ -200,6 +201,46 @@ it('opens a settled monthly account with the same fields as a new account', () =
   expect([aShop, bShop]).toStrictEqual(before)
   expect(shares).toStrictEqual(oldShares)
   expect(investors).toStrictEqual(oldInvestors)
+})
+
+it('単独工場の休業中の給与・入金と開設後に分割された工場を個別審査と照合する', () => {
+  function run(monthly: boolean) {
+    const { a, b, market, name, aShop, bShop, review, open } = pair()
+    const sites = [a, b]
+    aShop.payroll = 7
+    aShop.float = 12
+    aShop.reserves = bShop.reserves = 100
+    const row = () => Array<number>(40).fill(0)
+    const ledger = {
+      quantity: row(), value: row(), shipped: row(),
+      purchases: { 15: { revenue: 11, cost: 6 } },
+    }
+    b.enterpriseStock = ledger
+    const results = []
+    for (const split of [false, true, false]) {
+      if (monthly) prepareMonthlyFirms(market, sites)
+      else open()
+      // Construction follows opening, before invoicing and settlement.
+      b.industry = split ? 3 : 1
+      const plot = cooperative(15)
+      b.plots = { [name]: plot }
+      if (split) splitLot(plot, '', 'A', 2)
+      b.plant!.made[15] = split ? 10 : 0
+      b.plant!.used[15] = split ? 8 : 0
+      b.plant!.stock[15] = split ? 2 : 0
+      review()
+      results.push(structuredClone({
+        firm: market.businesses![name], aShop, bShop, plot,
+        stock: b.enterpriseStock, labor: a.labor, subsidy: market.subsidy,
+      }))
+    }
+    return results
+  }
+  const optimized = run(true)
+  expect(optimized[0].bShop.revenue).toBe(11)
+  expect(optimized[0].aShop.float).toBeCloseTo(11.5)
+  expect(optimized[1].plot.accounts?.A).toBeDefined()
+  expect(optimized).toStrictEqual(run(false))
 })
 
 it('does not recycle a pending account, a standalone opening or an estate', () => {

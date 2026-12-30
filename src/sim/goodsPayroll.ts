@@ -1,7 +1,7 @@
 import { engine } from '../wasm/engine'
 import { settleBooks } from './goodsPayWasm'
 import { settleCash } from './business'
-import { firmBranches, type Branch } from './firmBranches'
+import { firmBranches, type Branch, type RegionalRow } from './firmBranches'
 import { allocate, outputWeight, productionShare } from './plots'
 import { syncEmployers } from './servicePlots'
 import type { Base, Business } from './types'
@@ -109,11 +109,13 @@ export function settleGoods(
   x: Business,
   collected = 0,
   plan = 0,
+  regional?: RegionalRow,
 ) {
   if (engine?.world) return settleBooks(engine.world, [{ b, name, x, collected, plan }])
-  const branches = firmBranches(b, name)
+  const branches = regional?.branches ?? firmBranches(b, name)
   if (!branches) return paySite(b, name, x, collected, plan, b, x)
-  if (!splitPayroll(branches, name)) return settleCash(b, x, collected, plan)
+  if (!(regional?.split ?? splitPayroll(branches, name)))
+    return settleCash(b, x, collected, plan)
   alignCash(branches, x.reserves)
   trend(x)
   x.reserves = x.arrears = x.delinquent = x.disbursed = 0

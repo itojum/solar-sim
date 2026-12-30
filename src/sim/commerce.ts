@@ -468,7 +468,7 @@ function clearMarket(
     // Actual commitments still check the live balance and required amount.
     if (!terms?.deposit) {
       const funded = !wasm?.world && (to.merchants ?? 0) > 0
-      if (!(funded ? canImport(w, to) : importRoom(w, to))) return false
+      if (!(funded ? canImport(w, to) : importRoom(w, to, orders.at(to).funding))) return false
     }
     // The short-haul comparison has stricter price and arrival conditions.
     // Only a booking there rules out a later ordinary export.
@@ -961,7 +961,7 @@ function clearMarket(
     priority = spaceQueue(options, delayed)
   } else {
     let bundled = false
-    for (const { to } of buyers) {
+    for (const { to, row } of buyers) {
       const pilot = to.plant.pilotOrder
       if (!pilot) continue
       const quotes = kits?.get(to)
@@ -971,7 +971,7 @@ function clearMarket(
         w.day,
         incoming.get(to.id),
         quotes,
-        importRoom(w, to),
+        importRoom(w, to, row.funding),
       )
       if (!legs || !quotes) continue
       if (legs.length > 1) bundled = true
@@ -1287,6 +1287,7 @@ function shippingStock(w: World, from: Port, item: number, row?: PortOrders) {
       shippingSurplus(from, item, row ? row.spare(item) : surplus(from, item)),
       merchantOffer(w, from, item),
     ),
+    row?.arrivals?.[item],
   )
 }
 

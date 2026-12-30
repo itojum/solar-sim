@@ -11,6 +11,7 @@ import {
 } from './portQuotes'
 import { products } from './products'
 import type { World } from './types'
+import type { ImportCheck } from './credit'
 
 // A restored world gets a different table. Neither the table nor its rows
 // keep discarded ports alive.
@@ -135,6 +136,9 @@ const held = 0,
   columns = 7
 export class PortOrders {
   readonly port: Port
+  readonly funding: ImportCheck = { line: {} }
+  // Points to the current journal's own receipt totals, not inbound cargo.
+  arrivals?: Float64Array
   private readonly quotes = new Float64Array(products.length * columns)
   private readonly valid = new Uint8Array(products.length)
   private generation = -1
@@ -147,6 +151,10 @@ export class PortOrders {
     if (this.generation === generation) return
     this.generation = generation
     this.valid.fill(0)
+    this.arrivals = undefined
+    // A new clearing can follow collections or a same-day book replacement.
+    this.funding.line!.book = this.funding.line!.loan = undefined
+    this.funding.borrower = this.funding.bank = this.funding.loan = undefined
   }
 
   accept(

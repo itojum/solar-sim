@@ -147,6 +147,7 @@ export function sellOutput(
   branches: Branch[] | null | undefined = firmBranches(b, name),
   reuse?: Sales,
   workplace?: Workplace,
+  split?: boolean,
 ) {
   // Liquidate physical inventory and cargoes at their dispatch port. Combine
   // the proceeds, never the lots or their origin and loan records.
@@ -160,7 +161,7 @@ export function sellOutput(
   else {
     for (let j = 0; j < branches.length; j++) {
       const { site, shop, workplace: local } = branches[j]
-      localOutput(site, name, items, total, shop, local)
+      localOutput(site, name, items, total, shop, local, split)
     }
   }
   return total
@@ -189,6 +190,7 @@ function localOutput(
   total: Sales,
   branch?: Business,
   workplace?: Workplace,
+  split?: boolean,
 ) {
   const shop = branch ?? workplace?.shop ?? b.businesses?.[name]
   const p = b.plant!
@@ -221,6 +223,20 @@ function localOutput(
     writeOff = 0
   let received = 0,
     collected = 0
+  // The regional review already checked every plot on the line. No
+  // operator stock, receipts or cargo can survive this empty local close.
+  // Keep the idle shift and the ordinary decay of the transit buffer.
+  const item = items[0]
+  if (
+    split === false && sole === 0 && p.made[item] === 0 &&
+    ledger.quantity[item] === 0 && ledger.value[item] === 0 &&
+    !ledger.purchases?.[item] && !ledger.loaded?.[item] &&
+    !ledger.landed?.[item] && !ledger.transitValue?.[item]
+  ) {
+    if (branch) postSales(branch, 0, 0, 0, 0, 0)
+    total.cost += shop?.payroll ?? 0
+    return
+  }
   let madeCost = 0
   if (sole !== undefined) {
     const i = items[0]
@@ -269,9 +285,11 @@ function localOutput(
     const spoiled = p.spoiled?.[i] ?? 0
     let local = Math.max(0, p.used[i] - spoiled - unpaid)
     let room = p.stock[i]
-    const plots = !branch && workplace?.items[0] === i && workplace.plot
-      ? workplace.plot
-      : workshop(b, i)
+    const plots = split === false
+      ? undefined
+      : !branch && workplace?.items[0] === i && workplace.plot
+        ? workplace.plot
+        : workshop(b, i)
     let spoilage = Math.min(prior, spoiled)
     if (plots && plots.lots.length > 1) {
       const fixed = ledger.direct?.[i] ?? 0
