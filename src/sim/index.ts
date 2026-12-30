@@ -1,3 +1,4 @@
+import { planDemand } from './demandHistory'
 import { distributeBalances } from './incomeWasm'
 import { closeInstitutions } from './institutionsWasm'
 import { engine as wasm } from '../wasm/engine'
@@ -228,6 +229,7 @@ export function step(w: World) {
   const slot = wasm?.world
     ? wasm.world.advanceDay(w)
     : (++w.day - START_DAY) % 30
+  if (!wasm && slot) planDemand(w, slot)
   if (wasm?.world && !wasm.resident) wasm.world.state.enter(w, !slot)
   if (w.orbitalDepots) advanceOrbitalDepots(w)
   tradeCalendar(w)

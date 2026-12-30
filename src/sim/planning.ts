@@ -1,3 +1,4 @@
+import { updateTrend, type DemandHistory } from './demandHistory'
 import { usage } from './households'
 import { clamp, resources } from './core'
 import { miningDemand } from './mining'
@@ -27,12 +28,17 @@ export function forecastUse(
   i: number,
   baseline: number,
   opening: boolean,
+  history?: DemandHistory,
 ) {
   const trend = (p.useTrend ??= Array(p.price.length).fill(0))
   if (opening) return (trend[i] = baseline)
-  const observed = Math.max(0, p.used[i])
   const previous = trend[i] || baseline
-  trend[i] = previous + 0.32 * (observed - previous)
+  // A blockade or a transfer may have changed district membership.
+  // Reuse by exact numeric inputs, never by the lead site's ID alone.
+  const j = i - 5
+  const ready = history && j >= 0 && history.previous[j] !== 0 &&
+    history.previous[j] === previous && history.used[j] === p.used[i]
+  trend[i] = ready ? history.next[j] : updateTrend(previous, p.used[i])
   // Stock-outs censor recorded consumption. Retain demand for unserved
   // households and damp temporary spikes in process and replacement orders.
   return 0.7 * baseline + 0.3 * clamp(trend[i], 2 * baseline, 0.5 * baseline)

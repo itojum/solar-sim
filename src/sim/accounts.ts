@@ -1,3 +1,4 @@
+import { demandFor } from './demandHistory'
 import { facilityBuild } from './facilityBuild'
 import { closeTraining, maintainSites, siteReserve } from './siteMonth'
 import { productionFinance, closeProductionFinance } from './productionFinance'
@@ -721,6 +722,7 @@ function produce(w: World, cycle: number, rehearsal: boolean, opening?: Opening)
       extra,
       monthly ? batches.length : undefined,
       equipmentLimits?.get(sites[sites.length - 1]),
+      engine || rehearsal ? undefined : demandFor(w, sites[0]),
     )
     if (prepared) batches.push(prepared)
     else finishArea(sites, market, d)

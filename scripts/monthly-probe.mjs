@@ -40,7 +40,15 @@ export function monthlyProbe(detail = false) {
         }
         code = prefix + code
       } else if (!detail) return
-      else if (id.endsWith('/sim/business.ts')) {
+      else if (id.endsWith('/sim/planning.ts')) {
+        insert('  if (opening) return (trend[i] = baseline)', '',
+          '\n  globalThis.count(i < 5 ? "dailyMeter" : "processed")')
+        if (code.includes('trend[i] = ready ?'))
+          insert('  trend[i] = ready ?', '  globalThis.count(ready ? "ready" : "fallback")\n')
+      } else if (id.endsWith('/sim/accounts.ts')) {
+        insert('    const prepared = manufacture(', '    globalThis.count("areas")\n')
+        insert('    const automation = localTech(b, owner).automation', '    globalThis.count("jobs")\n')
+      } else if (id.endsWith('/sim/business.ts')) {
         insert('  const gap = Math.min(due, Math.max(0, -cash))', '',
           '\n  globalThis.count("settlements"); if (due) globalThis.count(gap ? "short" : "covered")')
       } else if (id.endsWith('/sim/labor.ts')) {

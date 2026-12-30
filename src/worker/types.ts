@@ -80,6 +80,7 @@ export type Response =
   | { type: 'applied'; success: boolean }
   | {
       type: 'frame'
+      engineCalls?: number
       world: World
       // Points left out of the routes in `world`
       paths: import('./flightPaths').FlightPaths

@@ -2,7 +2,8 @@ name: Bench
 
 # 比較元と指定したブランチの計算時間を、同じマシンで比べる。手動で実行する。
 # 読み方は docs/verification.md を参照。
-run-name: Bench ${{ inputs.base }} → ${{ inputs.branch }}（${{ inputs.years }}年、シード ${{ inputs.seeds }}）
+run-name: Bench TS 50y #452
+# Bench ${{ inputs.base }} → ${{ inputs.branch }}（${{ inputs.years }}年、シード ${{ inputs.seeds }}）
 
 on:
   push:

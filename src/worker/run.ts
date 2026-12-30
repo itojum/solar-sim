@@ -194,6 +194,7 @@ function frame(candidate?: World, fraction = credit) {
   }
   send({
     type: 'frame',
+    engineCalls: reset ? 0 : simulation.calls,
     world,
     paths,
     speed: reset ? 0 : speed,

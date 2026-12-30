@@ -18,11 +18,17 @@ try {
   page.on('pageerror', (error) => console.error(error))
   await page.addInitScript(() => {
     window.Worker = class extends Worker {
+      postMessage(data, ...rest) {
+        window.traffic?.sent.push(data)
+        super.postMessage(data, ...rest)
+      }
       constructor(...args) {
         super(...args)
         window.sim = this
         this.addEventListener('message', ({ data }) => {
+          window.traffic?.received.push(data)
           if (data.type === 'frame') {
+            window.calls = data.engineCalls
             window.frameState = { day: data.world.day, speed: data.speed }
             window.started ??= performance.now()
           } else if (['loaded', 'saved', 'applied'].includes(data.type))
@@ -85,6 +91,8 @@ try {
             () => reject(new Error('Worker timeout')),
             30000,
           )
+          const traffic = window.traffic = { sent: [], received: [] }
+          const calls = window.calls
           const start = performance.now()
           const initial = window.frameState.day
           let pause
@@ -98,7 +106,15 @@ try {
             } else if (pause && data.speed === 0) {
               clearTimeout(timeout)
               window.sim.removeEventListener('message', receive)
+              // Measure payloads only after the stop acknowledgement. JSON
+              // bytes are a reproducible proxy, not structured-clone bytes.
+              window.traffic = undefined
+              const bytes = list => list.reduce((n, m) =>
+                n + new TextEncoder().encode(JSON.stringify(m)).length, 0)
               resolve({
+                engineCalls: data.engineCalls - calls,
+                requests: traffic.sent.length, requestJsonBytes: bytes(traffic.sent),
+                responses: traffic.received.length, responseJsonBytes: bytes(traffic.received),
                 day: data.world.day,
                 daysPerSecond: (days * 1000) / (now - start),
                 pauseMs: now - pause,
@@ -118,6 +134,8 @@ try {
   await page.waitForFunction(() => window.saved)
   assert.equal(await load(2), ts.day)
   ts.run = await advance()
+  assert.ok(ts.run.engineCalls > 0)
+  console.log('TS traffic', JSON.stringify(ts.run))
   assert.equal(requests, 0)
   const response = page.waitForResponse((r) => r.url().endsWith('.wasm'))
   const zig = await ready('zig')

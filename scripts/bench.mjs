@@ -152,6 +152,21 @@ async function measure(bundle) {
         samples.push(row)
       }
     }
+    const periods = []
+    if (globalThis.monthly) {
+      let from = 0, cpu = 0
+      for (const year of [10, 20, 40, 50]) {
+        const end = Math.round(year * 365.25)
+        if (end > days) break
+        advance(end)
+        periods.push({ year, msDay: (elapsed - cpu) / (end - from) / 1000,
+          cpuUs: elapsed, bases: Object.keys(world.bases).length,
+          firms: Object.values(world.companies ?? {}).filter(c => !c.closed).length,
+          ships: Object.keys(world.ships).length })
+        from = end
+        cpu = elapsed
+      }
+    }
     advance(days)
     const production = engine && {
       calls: engine.production.runs - before,
@@ -169,6 +184,7 @@ async function measure(bundle) {
       production,
       closes: globalThis.__closes,
       residency: engine?.resident?.stats,
+      periods: globalThis.monthly && periods,
       monthly: globalThis.monthly && distribution(globalThis.monthly),
       cpuUs: elapsed,
       bases: Object.keys(world.bases).length,

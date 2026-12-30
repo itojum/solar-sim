@@ -1,3 +1,4 @@
+import type { DemandHistory } from './demandHistory'
 import { engine, type Region } from '../wasm/engine'
 import { modeCapacity, powerRatio, adjustPower } from './operatorMode'
 import { clearRow, numericRow } from './numericRows'
@@ -1150,6 +1151,7 @@ export function manufacture(
   reconstruction = 0,
   batchIndex?: number,
   equipmentLimit?: number,
+  history?: DemandHistory,
 ): Prepared | undefined {
   const available = (p.available ??= numericRow(products.length))
   if (b.status === 'abandoned') {
@@ -1244,7 +1246,7 @@ export function manufacture(
     const months = product.spoilage > 0.01 ? 2 : product.hazard ? 3 : 4
     const local = Math.max(
       replacements.budget[i],
-      forecastUse(p, i, wanted[i], init),
+      forecastUse(p, i, wanted[i], init, history),
     )
     estimates[i] = local + commitments[i]
     // Build only one shipment of firm orders into the safety stock.

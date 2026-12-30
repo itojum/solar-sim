@@ -7,6 +7,7 @@ type Reason = 'limit' | 'yield' | 'slow' | 'stop'
 // Commands belong to the current day, including when paused. History must
 // observe each closing before another day mutates the same world.
 export function createEngine(world: World, onClosing: () => void) {
+  let calls = 0
   function advance(
     limit: number,
     commands: readonly Command[],
@@ -14,6 +15,7 @@ export function createEngine(world: World, onClosing: () => void) {
     shouldYield?: () => boolean,
   ) {
     if (!Number.isSafeInteger(limit) || limit < 0) throw new RangeError('day limit')
+    calls++
     const applied = commands.map((command) => {
       const count = world.commands.length
       intervene(world, command)
@@ -43,5 +45,5 @@ export function createEngine(world: World, onClosing: () => void) {
     }
     return { days, reason, applied, day: world.day, events: world.chronicle.length }
   }
-  return { world, advance }
+  return { world, advance, get calls() { return calls } }
 }
