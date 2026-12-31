@@ -421,3 +421,24 @@ it('posts operating decisions by firm ID even if the cash account has stale fiel
     expect(branchRegister(s.market)!.decisions).not.toBe(plans)
   })
 })
+
+it('shares current capacity ratios only across firms with all sites active', () => {
+  const { a, b, name, aShop, bShop, open, market } = pair()
+  a.businesses!.食品工場 = { ...aShop, rate: 0.5 }
+  b.businesses!.食品工場 = { ...bShop }
+  a.businesses!.銅鉱山 = { ...aShop }
+  b.businesses!.銅鉱山 = { ...bShop, state: '閉鎖' }
+  const books = new RegionalBooks()
+  const weights = (key: string) => firmBranches(market, key)!.map((x) => x.weight)
+  withRegionalBooks(books, () => {
+    for (const [left, right, ratio] of [[3, 1, 0.75], [0, 0, 0.5], [1, 3, 0.25]]) {
+      a.industry = left
+      b.industry = right
+      open()
+      expect(weights(name)).toEqual([ratio, 1 - ratio])
+      expect(weights('食品工場')).toEqual([ratio, 1 - ratio])
+      expect(weights('銅鉱山')).toEqual([1])
+      expect(market.businesses!.食品工場.rate).toBe(1 - ratio / 2)
+    }
+  })
+})

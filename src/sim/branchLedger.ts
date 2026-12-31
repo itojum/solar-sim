@@ -113,6 +113,7 @@ export class BranchLedger {
   private free: number[] = []
   private pending: { branch: Branch; row: Row }[] = []
   private groups = new Map<Branch[], Group>()
+  private activeGroups = 0
 
   private release(shop: Shop) {
     const row = branchRow(shop)!
@@ -190,13 +191,16 @@ export class BranchLedger {
         ids: new Uint32Array(list.length),
         changed: -1,
         result: -1,
-        active: this.generation,
+        active: -1,
       }
       for (let i = 0; i < list.length; i++)
         group.ids[i] = this.reserve(list[i], group)
       this.groups.set(list, group)
     }
-    group.active = this.generation
+    if (group.active !== this.generation) {
+      group.active = this.generation
+      this.activeGroups++
+    }
     return group
   }
 
@@ -204,12 +208,17 @@ export class BranchLedger {
   begin() {
     for (const { branch, row } of this.pending) this.bind(branch, row)
     this.pending.length = 0
-    for (const [list, group] of this.groups) {
-      if (group.active === this.generation) continue
-      for (const { shop } of list)
-        if (branchRow(shop)?.group === group) this.release(shop)
-      this.groups.delete(list)
+    // A register rebuild can replace a list key without retiring its group.
+    // Count each group once so ordinary months need no retirement scan.
+    if (this.activeGroups !== this.groups.size) {
+      for (const group of this.groups.values()) {
+        if (group.active === this.generation) continue
+        for (const { shop } of group.list)
+          if (branchRow(shop)?.group === group) this.release(shop)
+        this.groups.delete(group.list)
+      }
     }
+    this.activeGroups = 0
     this.generation++
     return this.table.page
   }
