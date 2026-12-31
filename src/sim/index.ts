@@ -23,7 +23,7 @@ import { buyForExport } from './warehouse'
 import { surveyExports } from './exports'
 import { openDeposits } from './ore'
 import { auditBudgets } from './nationalAccounts'
-import { creditMonth } from './credit'
+import { creditMonth, type LoanBatch } from './credit'
 import { captureInputs } from './quality'
 import { migrate } from './migration'
 import { serveStations } from './station'
@@ -265,7 +265,10 @@ export function step(w: World) {
 }
 
 function closeMonth(w: World, cycle: number) {
-  productionMonth(w, cycle, false, openProductionMonth(w))
+  // Only the TS production and clearing phases share append-only IDs.
+  // Keep their payment schedules separate and discard IDs before creditMonth.
+  const loans: LoanBatch | undefined = wasm?.world ? undefined : new Map()
+  productionMonth(w, cycle, false, openProductionMonth(w), loans)
   const sites = baseIndex(w).all
   if (wasm?.world) closeInstitutions(wasm.world, w, sites)
   for (const b of sites) {
@@ -280,7 +283,7 @@ function closeMonth(w: World, cycle: number) {
   const taxes = regionalBooks && !wasm?.world ? {} : undefined
   postMonthlySales(w, () => {
     withTariffBook(w, () => {
-      const orders = commerce(w, cycle)
+      const orders = commerce(w, cycle, loans)
       surveyExports(w, orders)
       buyForExport(w)
     })

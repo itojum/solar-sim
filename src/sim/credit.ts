@@ -132,13 +132,20 @@ type Branches = {
   links: ReturnType<typeof loanLinks.allocate>
   sites: Map<string, Site>
 }
-let branches: Map<Bank, Branches> | undefined
+// A batch may span several append-only phases of the same closing.
+// Repayments compact the book, so financing always starts a fresh batch.
+export type LoanBatch = Map<Bank, Branches>
+let branches: LoanBatch | undefined
 let payments: ReturnType<typeof paymentPlan> | undefined
-export function withLoanIndex<T>(run: () => T, w?: World) {
+export function withLoanIndex<T>(
+  run: () => T,
+  w?: World,
+  batch: LoanBatch = new Map(),
+) {
   const prior = payments
   payments = w && paymentPlan(w)
   const previous = branches
-  branches = new Map()
+  branches = batch
   try {
     return run()
   } finally {
@@ -156,7 +163,9 @@ function loanIndex(bank: Bank) {
       book,
       read: 0,
       sites: new Map(),
-      links: loanLinks.allocate(book.length + 1),
+      // ID zero is reserved. Allow new lines during clearing without
+      // copying both link columns on the very first append.
+      links: loanLinks.allocate(book.length + 1 + Math.max(8, book.length >>> 3)),
     }
     branches.set(bank, index)
   }

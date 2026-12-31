@@ -46,6 +46,7 @@ import {
   fundUntilPayment,
   fundOperators,
   withLoanIndex,
+  type LoanBatch,
 } from './credit'
 import { deliver } from './sales'
 import { wearDeposits } from './ore'
@@ -563,8 +564,14 @@ function addTotal(
   row.last = day
 }
 type Opening = { prices?: () => Base[] }
-export function productionMonth(w: World, cycle = 1, rehearsal = false, opening?: Opening) {
-  withLoanIndex(() => produce(w, cycle, rehearsal, opening), w)
+export function productionMonth(
+  w: World,
+  cycle = 1,
+  rehearsal = false,
+  opening?: Opening,
+  loans?: LoanBatch,
+) {
+  withLoanIndex(() => produce(w, cycle, rehearsal, opening), w, loans)
   if (w.day === START_DAY + 30 && !rehearsal)
     for (const b of Object.values(w.bases))
       for (const name in b.businesses)
