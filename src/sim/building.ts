@@ -1,3 +1,4 @@
+import { workplaces, workplaceRange, workplaceStateAt } from './workplaces'
 import * as jobFields from './workplaceColumns'
 import * as branchFacts from './branchFacts'
 import { engine } from '../wasm/engine'
@@ -66,10 +67,36 @@ export type Client =
 
 const homeShare = 0.025
 // Firms keep working capital and spread their own payment over several months.
-const spare = (x: Business) =>
-  jobFields.stateCode(x) === jobFields.runningState && !x.arrears
+const spare = (x: Business, state: number) =>
+  state === jobFields.runningState && !x.arrears
     ? 0.25 * Math.max(0, x.reserves - 0.45 * (branchFacts.capacity(x) ?? 0))
     : 0
+
+// A purchase settles synchronously. No bids outlive this call. Keep the
+// original iteration and rounding order, including zero contributions.
+let offers = new Float64Array(64)
+function contribute(x: Business, amount: number) {
+  x.reserves -= amount
+  x.reinvested = (x.reinvested ?? 0) + amount
+}
+
+function factoryEquity(b: Base, remaining: number) {
+  const sites = workplaces(b.businesses)
+  const range = workplaceRange(sites)
+  if (offers.length < sites.length) offers = new Float64Array(sites.length * 2)
+  let cash = 0
+  for (let i = 0; i < sites.length; i++) {
+    const state = workplaceStateAt(sites, i, range)
+    const amount = spare(sites[i].shop, state)
+    offers[i] = amount
+    cash += amount
+  }
+  const own = Math.min(remaining, cash)
+  if (own > 0)
+    for (let i = 0; i < sites.length; i++)
+      contribute(sites[i].shop, (offers[i] * own) / cash)
+  return own
+}
 
 export function takeStock(b: Base, item: number, units: number) {
   const p = b.plant!
@@ -133,22 +160,15 @@ export function buyMaterial(
     if (!project?.unbanked)
       loan = Math.min(0.6 * bill, projectCredit(b, f, name, opening))
     // Local firms with idle cash put up the equity of a new factory.
-    const owners: Business[] = []
-    if (opening) {
-      for (const key in b.businesses) owners.push(b.businesses[key])
-    } else if (b.businesses?.[name]) owners.push(b.businesses[name])
-    let cash = 0
-    for (const x of owners) cash += spare(x)
-    own = Math.min(bill - loan, cash)
-    if (own > 0)
-      for (const x of owners) {
-        const paid = (spare(x) * own) / cash
-        x.reserves -= paid
-        x.reinvested = (x.reinvested ?? 0) + paid
-      }
+    const x = b.businesses?.[name]
+    if (opening) own = factoryEquity(b, bill - loan)
+    else if (x) {
+      const cash = spare(x, jobFields.stateCode(x))
+      own = Math.min(bill - loan, cash)
+      if (own > 0) contribute(x, (cash * own) / cash)
+    }
     if (loan > 0) borrowForProject(b, f, name, loan)
     // Funds buy shares in a factory about to open or a firm that earns.
-    const x = b.businesses?.[name]
     const holder = opening
       ? project
       : x &&

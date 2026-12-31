@@ -201,3 +201,36 @@ it('retains three years of auctions and distributes idle funds to members', () =
   expect(pensions(f, 1) / trend).toBeCloseTo(0.125)
   expect(funds.cash / trend).toBeCloseTo(1.825)
 })
+
+it('recomputes each factory contribution after the previous purchase', () => {
+  const w = world()
+  const b = w.bases.b0
+  const f = w.factions[b.ownerId]
+  const plant = b.plant!
+  supplySite(b)
+  b.kit = 0
+  plant.price[material] = 1
+  plant.salePrice = Array(40).fill(1)
+  plant.stock[material] = 100
+  const project = {
+    name: '医薬品工場', months: 10, progress: 0, unbanked: true,
+    cost: { water: 1, food: 0, metal: 1, energy: 1, fuel: 1 },
+  }
+  b.factoryProjects = [project]
+  const make = (reserves: number) => ({
+    reserves, capacity: 0, state: '稼働' as const, profit: 1, rate: 1,
+    losses: 0, reason: '', reinvested: 0, arrears: 0,
+  })
+  const a = make(120), c = make(40), idle = make(100)
+  idle.arrears = 1
+  b.businesses = { a, c, idle }
+  const build = () => buyMaterial(w, b, f, { factory: project.name }, 20)
+  expect(build()).toBe(1)
+  expect([a.reserves, c.reserves, idle.reserves]).toEqual([105, 35, 100])
+  a.arrears = 1
+  idle.arrears = 0
+  expect(build()).toBe(1)
+  expect(a.reserves).toBe(105)
+  expect(idle.reinvested).toBeCloseTo(20 * 100 / 135)
+  expect(a.reinvested + c.reinvested + idle.reinvested).toBeCloseTo(40)
+})
