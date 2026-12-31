@@ -1,4 +1,4 @@
-import { shipRow, clearShipNumber, removeShip, setShipNumber, shipNumber } from './shipColumns'
+import { berthMask, shipRow, clearShipNumber, removeShip, setShipNumber, shipNumber } from './shipColumns'
 import { baseIndex, regionKey } from './baseIndex'
 import { boardMigrants, endMigration } from './movementHistory'
 import { shipGroups, shipIds } from './shipIds'
@@ -76,7 +76,9 @@ export function reservedBeds(
     if (!ship?.travel) continue
     const row = shipRow(ship)
     const people = row ? row.fleet.data.columns.passengers[row.id] : ship.passengers
-    const berths = sailing && shipNumber(ship, 'berths')
+    const berths = sailing && (row
+      ? (row.fleet.data.columns.present[row.id] & berthMask) && row.fleet.data.columns.berths[row.id]
+      : ship.berths)
     // Disembarkation moves these berths into the home port's away list.
     if (sailing && ship.originId && berths)
       sailing[ship.originId] = (sailing[ship.originId] ?? 0) + berths
@@ -199,7 +201,7 @@ export function bookTrip(
   ship.travel = trip
   setShipNumber(ship, 'passengers', n)
   if (back) ship.returnRoute = back
-  boardSkills(origin, ship)
+  boardSkills(origin, ship, n)
   origin.population -= n
   if (!tourist) boardMigrants(w, ship)
   if (!tourist && origin.demography) origin.demography.outgoing += n
@@ -209,11 +211,10 @@ export function bookTrip(
 
 // Guests stay associated with their passenger manifest. visitors is an occupancy
 // counter, never a second population. Transfers do not create or delete people.
-function disembark(w: World, s: Ship, b: Base, leg = 0) {
+function disembark(w: World, s: Ship, b: Base, people: number, leg = 0) {
   if (b.status === 'abandoned') revive(w, b)
   landSavings(b, s)
   // The liner itself belongs to its home port and flies back empty.
-  const people = shipNumber(s, 'passengers')
   const berths = shipNumber(s, 'berths')
   const home = w.bases[s.originId!]
   if (berths && home?.liners)
@@ -226,9 +227,10 @@ function disembark(w: World, s: Ship, b: Base, leg = 0) {
       (s.travel === 'return' && s.purpose !== tourPurpose))
   )
     b.demography.incoming += people
-  landSkills(w, b, s)
+  landSkills(w, b, s, false, people)
   residentsChanged(b, w.factions[b.ownerId])
   removeShip(w.ships, s.id)
+  return berths
 }
 
 function returnHome(w: World, s: Ship, host: Base, home: Base) {
@@ -320,10 +322,10 @@ function divert(w: World, s: Ship) {
   }
 }
 
-function canLand(w: World, s: Ship, target: Base, trip: Trip) {
+function canLand(w: World, s: Ship, target: Base, trip: Trip, passengers: number) {
   return (
     admits(w, s.ownerId, target, trip) &&
-    target.population + (target.visitors ?? 0) + shipNumber(s, 'passengers') <=
+    target.population + (target.visitors ?? 0) + passengers <=
       usableCapacity(target, w.factions[target.ownerId])
   )
 }
@@ -358,15 +360,18 @@ export function advanceTravel(w: World, ids = Object.keys(w.ships)) {
           home.ownerId !== s.ownerId ||
           !admits(w, s.ownerId, target, s.travel))
       ) {
-        disembark(w, s, home)
+        disembark(w, s, home, shipNumber(s, 'passengers'))
       }
       continue
     }
     s.bodyId = route.to
+    // Snapshot occupancy before disembarkation releases this sailing's row.
+    const row = shipRow(s)
+    const passengers = row ? row.fleet.data.columns.passengers[row.id] : s.passengers
     if (
       s.travel === 'return' &&
       s.evacuation &&
-      !canLand(w, s, home, 'migration')
+      !canLand(w, s, home, 'migration', passengers)
     ) {
       delete s.route
       divert(w, s)
@@ -374,18 +379,18 @@ export function advanceTravel(w: World, ids = Object.keys(w.ships)) {
     }
     if (s.travel === 'return') {
       if (home.blockade) continue
-      disembark(w, s, home)
+      disembark(w, s, home, passengers)
       record(
         w,
         'travel',
-        s.name + 'の乗客' + shipNumber(s, 'passengers') + '人が' + home.name + 'に帰還',
+        s.name + 'の乗客' + passengers + '人が' + home.name + 'に帰還',
         [home.ownerId, home.id],
         home.bodyId,
       )
       continue
     }
     delete s.route
-    if (!canLand(w, s, target, s.travel)) {
+    if (!canLand(w, s, target, s.travel, passengers)) {
       record(
         w,
         'travel',
@@ -407,9 +412,7 @@ export function advanceTravel(w: World, ids = Object.keys(w.ships)) {
     }
     const actors = [s.ownerId, target.ownerId, target.id, home.id]
     if (s.travel === 'migration') {
-      const passengers = shipNumber(s, 'passengers')
-      const berths = shipNumber(s, 'berths')
-      disembark(w, s, target, route.arrive - route.depart)
+      const berths = disembark(w, s, target, passengers, route.arrive - route.depart)
       // Regular sailings are news only where they change the town.
       if (berths && passengers < 0.02 * target.population) continue
       record(
@@ -426,13 +429,13 @@ export function advanceTravel(w: World, ids = Object.keys(w.ships)) {
       )
     } else {
       setShipNumber(s, 'stayUntil', s.returnRoute?.depart ?? w.day + 14)
-      target.visitors = (target.visitors ?? 0) + shipNumber(s, 'passengers')
+      target.visitors = (target.visitors ?? 0) + passengers
       record(
         w,
         'travel',
         home.name +
           'から観光客' +
-          shipNumber(s, 'passengers') +
+          passengers +
           '人が' +
           target.name +
           'を訪問',
@@ -469,7 +472,7 @@ export function evacuate(w: World, origin: Base) {
   s.name = s.name.replace('輸送船', '避難船')
   boardSavings(origin, s)
   origin.escapeSeats = Math.max(0, prepared - n)
-  boardSkills(origin, s)
+  boardSkills(origin, s, n)
   origin.population -= n
   if (origin.demography) origin.demography.outgoing += n
   record(

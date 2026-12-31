@@ -67,20 +67,20 @@ export function postCareer(b: Base, d: Demography, share: number) {
 // The accrued claim belongs to residents. Move cohort means, not the cash
 // of their former country. No new rights accrue while in transit.
 type Manifest = Pick<Ship, 'pensionYears' | 'passengers'>
-export function boardPension(b: Base, s: Manifest) {
-  if (shipNumber(s, 'passengers') && b.demography)
+export function boardPension(b: Base, s: Manifest, passengers = shipNumber(s, 'passengers')) {
+  if (passengers && b.demography)
     s.pensionYears = {
       years: careers(b.demography).slice(),
       origins: { ...origins(b, b.demography) },
     }
 }
-export function landPension(b: Base, s: Manifest) {
+export function landPension(b: Base, s: Manifest, passengers = shipNumber(s, 'passengers')) {
   const incoming = s.pensionYears
   if (!incoming) return
   delete s.pensionYears
-  if (!b.demography || !b.population || !shipNumber(s, 'passengers')) return
+  if (!b.demography || !b.population || !passengers) return
   const years = careers(b.demography)
-  const share = Math.min(1, shipNumber(s, 'passengers') / b.population)
+  const share = Math.min(1, passengers / b.population)
   let old = 0,
     added = 0
   for (let i = 4; i < 21; i++) {
