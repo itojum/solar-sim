@@ -388,7 +388,9 @@ export function reviewFactories(
     const items = factoryItems(name)
     const sales = sellOutput(b, name, items, branches, !report)
     const scale = sales.scale
-    const lines = report ? 0 : plantLines(b, shop)
+    const lines = report ? 0 : id >= 0
+      ? 1 + plans!.columns.expansion[id]
+      : plantLines(b, shop)
     let fixed = 0,
       materials = 0,
       batch = 0,

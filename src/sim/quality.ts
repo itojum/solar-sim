@@ -1,4 +1,5 @@
 import * as jobFields from './workplaceColumns'
+import { decisionRow } from './firmDecisions'
 import { substrateGrade } from './substrate'
 import { efficiencyGrade } from '../data/efficiency'
 import type { ProductionLine } from './products'
@@ -38,7 +39,9 @@ export function grade(b: Base, i: number, line?: ProductionLine) {
   const row = (progress[i] ??= [])
   const increment = (row[improvement] ??=
     (1 + gain) ** (improvement / fields.length) - 1)
-  const expansion = (line ? line.shop : b.businesses?.[name])?.expansion ?? 0
+  const shop = line ? line.shop : b.businesses?.[name]
+  const firm = decisionRow(shop)
+  const expansion = firm ? firm.columns.expansion[firm.id] : (shop?.expansion ?? 0)
   const implementation = (1 - b.damage) * (b.maintenancePaid ?? 1)
   const experience =
     (b.households?.spillover ?? 0) * 0.32 + (expansion / (1 + expansion)) * 0.18

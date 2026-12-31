@@ -1,4 +1,5 @@
 import * as jobFields from './workplaceColumns'
+import { decisionRow } from './firmDecisions'
 import * as branchFacts from './branchFacts'
 import { engine } from '../wasm/engine'
 import { settleBooks } from './goodsPayWasm'
@@ -110,7 +111,9 @@ export function settleGoods(
   if (!branches) return paySite(b, name, x, collected, plan, b, x)
   if (!splitPayroll(branches, name)) return settleCash(b, x, collected, plan)
   alignCash(branches, x.reserves)
-  branchFacts.updateTrends(x)
+  const row = decisionRow(x)
+  const profit = branchFacts.updateTrends(x, row?.columns.profit[row.id])
+  const payroll = row ? row.columns.payroll[row.id] : (x.payroll ?? 0)
   x.reserves = x.arrears = x.delinquent = x.disbursed = 0
   const firmRevenue = branchFacts.revenue(x)
   for (const { site, shop, weight } of branches) {
@@ -120,7 +123,7 @@ export function settleGoods(
     // Payroll belongs to its workplace, even if no output sold there.
     const cost = branchFacts.setCost(
       shop,
-      ((firmRevenue ?? 0) - branchFacts.profit(x) - (x.payroll ?? 0)) * share +
+      ((firmRevenue ?? 0) - profit - payroll) * share +
         (shop.payroll ?? 0),
     )
     branchFacts.setProfit(shop, (branchFacts.revenue(shop) ?? 0) - cost)

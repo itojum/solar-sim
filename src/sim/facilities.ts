@@ -1,4 +1,5 @@
 import * as jobFields from './workplaceColumns'
+import { decisionRow } from './firmDecisions'
 import * as branchFacts from './branchFacts'
 import { residentialCoverage } from './housing'
 import { invalidateWorkplaces } from './workplaces'
@@ -119,9 +120,10 @@ export function rebuildSurplus(
 
 export function factoryUpkeep(b: Base, name: string) {
   const x = b.businesses?.[name]
-  return (
-    0.15 * plantSize(name) * plantLines(b, x) * (0.3 + 0.7 * (x?.rate ?? 1))
-  )
+  const row = decisionRow(x)
+  const lines = row ? 1 + row.columns.expansion[row.id] : plantLines(b, x)
+  const rate = row ? row.columns.rate[row.id] : (x?.rate ?? 1)
+  return 0.15 * plantSize(name) * lines * (0.3 + 0.7 * rate)
 }
 // The total adds factories first. Invoices apportion equipment first, so
 // store the individual weights in invoice order without reordering the sum.
@@ -159,6 +161,9 @@ export function equipmentUpkeep(b: Base, i: number) {
   const equipment = b.facilities[i]
   if (!equipment?.level) return 0
   const name = i === 5 ? '造船所' : equipment.type
+  const shop = b.businesses?.[name]
+  const row = decisionRow(shop)
+  const rate = row ? row.columns.rate[row.id] : (shop?.rate ?? 1)
   const scale =
     i === 5 ? (b.unmanned ? 6 : 3) : i === 3 && !b.unmanned ? 1 - homeUpkeep : 1
   // The other plants grow with the town and so does their upkeep. A slip is
@@ -172,7 +177,7 @@ export function equipmentUpkeep(b: Base, i: number) {
     upkeepFactor(b.vintage, b.vintage?.facilities[i]) *
     scale *
     size *
-    (0.3 + 0.7 * (b.businesses?.[name]?.rate ?? 1))
+    (0.3 + 0.7 * rate)
   )
 }
 

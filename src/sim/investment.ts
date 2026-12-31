@@ -1,4 +1,5 @@
 import * as jobFields from './workplaceColumns'
+import { decisionRow } from './firmDecisions'
 import * as branchFacts from './branchFacts'
 import { invalidateWorkplaces } from './workplaces'
 import { investable, investmentPlan } from './investmentCash'
@@ -65,8 +66,11 @@ export function fundOrders(
   const cash = own + (branchFacts.revenue(x) ?? 0)
   const capacity = branchFacts.capacity(x) ?? 0
   // Only a firm that has earned its keep may turn to investors again.
-  if (x.raised && branchFacts.profit(x) > 0 && own >= 0.65 * capacity)
-    x.raised = undefined
+  if (x.raised && own >= 0.65 * capacity) {
+    const row = decisionRow(x)
+    if ((row ? row.columns.profit[row.id] : branchFacts.profit(x)) > 0)
+      x.raised = undefined
+  }
   // Shares that paid for the building are not working capital.
   const wanted = Math.min(materials - cash, capacity - (x.raised ?? 0))
   if (!(wanted > 0.05 * materials)) return
@@ -84,13 +88,15 @@ export function fundOrders(
 // credited until the next actual shift.
 export function acquire(w: World, b: Base, name: string, x: Business) {
   const firmCapacity = branchFacts.capacity(x)
+  const plans = firmDecisions(b)
+  const id = plans?.ids[name]
   if (
     x.arrears ||
     (x.turnaround &&
       x.turnaround.kind !== '新規参入' &&
       w.day - x.turnaround.day < 360) ||
     jobFields.state(x) !== '休止' ||
-    branchFacts.losses(x) < 12 ||
+    (id === undefined ? branchFacts.losses(x) : plans!.columns.losses[id]) < 12 ||
     x.reserves > 0 ||
     !firmCapacity
   )
@@ -102,8 +108,6 @@ export function acquire(w: World, b: Base, name: string, x: Business) {
   x.reserves += amount
   x.investor = bid.name
   x.turnaround = { kind: '事業買収', day: w.day, amount }
-  const plans = firmDecisions(b)
-  const id = plans?.ids[name]
   if (id !== undefined) plans!.acquire(id, 0.5)
   else {
     branchFacts.setLosses(x, 0)

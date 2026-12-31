@@ -1,4 +1,5 @@
 import * as jobFields from './workplaceColumns'
+import { decisionRow } from './firmDecisions'
 import * as branchFacts from './branchFacts'
 import { resources } from './core'
 import { usage } from './households'
@@ -66,6 +67,7 @@ export function utilityBid(
 ) {
   const w = book.world
   const p = b.plant
+  const row = decisionRow(x)
   if (
     !p ||
     w.utilityControl ||
@@ -79,13 +81,13 @@ export function utilityBid(
     !f.budget ||
     f.budget.stress ||
     !(f.budget.reserves > 0) ||
-    !(jobFields.workers(x) && jobFields.workers(x) > 0) ||
+    !((row ? row.columns.workers[row.id] : (jobFields.workers(x) ?? 0)) > 0) ||
     x.arrears ||
     jobFields.state(x) === '閉鎖' ||
     !b.facilities[i]?.level
   )
     return
-  const gap = -branchFacts.profit(x)
+  const gap = -(row ? row.columns.profit[row.id] : branchFacts.profit(x))
   const ceiling = Math.min(gap, f.budget.reserves * 0.01)
   if (!(ceiling > 0)) return
   const branches = firmBranches(b, b.facilities[i].type)

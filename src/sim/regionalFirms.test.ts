@@ -572,3 +572,40 @@ it('resets the firm row once when an idle regional factory is acquired', () => {
   expect(account.losses).toBe(0)
   expect(account.reserves + s.market.businesses!.食品工場.reserves).toBe(100)
 })
+
+it('orders equipment and settles joint cash without reading projected decision fields', () => {
+  const s = pair()
+  s.aShop.reserves = 1000
+  s.aShop.revenue = 100
+  s.aShop.payroll = 20
+  s.bShop.payroll = 10
+  s.aShop.expansion = 0.5
+  s.bShop.expansion = 0.25
+  s.market.plant!.made[15] = 100
+  withRegionalBooks(new RegionalBooks(), () => {
+    s.open()
+    const books = s.market.businesses!
+    const account = books[s.name]
+    const projected = new Set([
+      'profit', 'losses', 'rate', 'payroll', 'workers',
+      'openings', 'hours', 'wage', 'expansion',
+    ])
+    books[s.name] = new Proxy(account, {
+      get(target, key) {
+        if (typeof key === 'string' && projected.has(key))
+          throw new Error('read from pooled account: ' + key)
+        return Reflect.get(target, key)
+      },
+    })
+    const desk = replacementDesk()
+    desk.order(s.market, 2)
+    laborEfficiency(s.market, s.name)
+    s.review()
+    const plans = branchRegister(s.market)!.decisions!
+    const id = plans.ids[s.name]!
+    expect(plans.columns.payroll[id]).toBe(30)
+    expect(plans.columns.expansion[id]).toBe(0.375)
+    expect(s.aShop.rate).toBe(plans.columns.rate[id])
+    expect(s.aShop.reserves + s.bShop.reserves).toBeCloseTo(account.reserves)
+  })
+})

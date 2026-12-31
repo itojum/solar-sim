@@ -114,7 +114,9 @@ export function replacementDesk() {
       const x = b.businesses?.[names[j]]
       const level = jobFields.automation(b.equipment?.[names[j]]?.levels) ?? 1
       const id = plans?.ids[names[j]]
-      const spare = level > 1 && x ? investable(x, 'renewal') : 0
+      const spare = level > 1 && x
+        ? investable(x, 'renewal', id === undefined ? x.payroll : plans!.columns.payroll[id])
+        : 0
       firms[j] =
         level > 1
           ? Math.min(
@@ -136,9 +138,12 @@ export function replacementDesk() {
       jobFields.automation(b.equipment?.情報通信?.levels) ?? 1,
     )
     if (net && jobFields.state(net) !== '閉鎖' && !net.arrears && automation > 1) {
+      const id = plans?.ids.情報通信
+      const payroll = id === undefined ? net.payroll : plans!.columns.payroll[id]
+      const rate = id === undefined ? net.rate : plans!.columns.rate[id]
       const data = Math.min(
-        0.018 * investable(net, 'renewal'),
-        0.07 * lines * (automation - 1) * net.rate,
+        0.018 * investable(net, 'renewal', payroll),
+        0.07 * lines * (automation - 1) * rate,
       )
       budget[21] = (0.5 * data) / p.price[21]
       budget[22] = (0.2 * data) / p.price[22]
@@ -155,7 +160,7 @@ export function replacementDesk() {
           : plans!.robotOrder(id, name, methodAutomation(b, name, 1))
         if (wanted > 0) {
           const worth = id === undefined ? robotWorth(x) : plans!.robotWorth(id)
-          const cash = 0.1 * investable(x, 'renewal')
+          const cash = 0.1 * investable(x, 'renewal', payroll)
           const loan =
             f && cash > 0 && (robotPrice <= worth || reference <= worth)
               ? Math.min(
@@ -188,7 +193,7 @@ export function replacementDesk() {
         name === '大学'
       )
         continue
-      const available = investable(x, 'renewal')
+      const available = investable(x, 'renewal', payroll)
       if (available <= 0) continue
       const bid = Math.min(0.09 * available, 0.13 * previousSales)
       buyerNames[buyerCount] = name

@@ -7,6 +7,7 @@ import { material } from './materialId'
 export function investable(
   x: Business,
   purpose: 'expansion' | 'renewal' = 'expansion',
+  payroll = x.payroll ?? 0,
 ) {
   if (x.arrears || x.wageClaim || x.subsidy || jobFields.state(x) === '閉鎖') return 0
   // Recurring equipment orders already have per-period spending limits.
@@ -15,7 +16,7 @@ export function investable(
   return Math.max(
     0,
     x.reserves -
-      Math.max(x.payroll ?? 0, buffer) -
+      Math.max(payroll, buffer) -
       (x.customerFunds ?? 0) -
       (x.merchantDue ?? 0) -
       Math.max(x.advanced ?? 0, x.float ?? 0),

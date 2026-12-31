@@ -8,7 +8,7 @@ import { settleGoods } from './goodsPayroll'
 import { methodAutomation } from './methods'
 import { robotOrder, robotWorth, robotLimit } from './robots'
 import { expansionBudget, investmentPlan } from './investmentCash'
-import { Action, decisionReason, nextRate, operatingAction, orderFlags } from './firmDecisions'
+import { Action, decisionRow, decisionReason, nextRate, operatingAction, orderFlags } from './firmDecisions'
 import { firmBranches, firmDecisions } from './firmBranches'
 import { payOwners } from './equity'
 import { dismiss } from './employment'
@@ -29,8 +29,9 @@ export function settleCash(
   owners = x,
   dividendSite = b,
 ) {
-  const due = x.payroll ?? 0
-  const profit = branchFacts.updateTrends(x)
+  const row = decisionRow(x)
+  const due = row ? row.columns.payroll[row.id] : (x.payroll ?? 0)
+  const profit = branchFacts.updateTrends(x, row?.columns.profit[row.id])
   // Unsold inventory absorbs cash, sales of older lots release it. Grants
   // fund public obligations without being counted as additional sales.
   const cash =
@@ -88,7 +89,7 @@ export function settleCash(
     if (!x.disbursed)
       l.paidWorkers = Math.max(
         0,
-        (l.paidWorkers ?? l.employed) - (jobFields.workers(x) ?? 0),
+        (l.paidWorkers ?? l.employed) - (row ? row.columns.workers[row.id] : (jobFields.workers(x) ?? 0)),
       )
   }
 }

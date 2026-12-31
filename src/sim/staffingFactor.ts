@@ -1,6 +1,6 @@
 import * as jobFields from './workplaceColumns'
 import { automationRate } from './automation'
-import { firmDecisions } from './firmBranches'
+import { decisionRow } from './firmDecisions'
 import { addedLines } from './pitLines'
 import { throughputAt } from './workstations'
 import { serviceProductivity } from './serviceProductivity'
@@ -20,26 +20,28 @@ export function laborEfficiency(
   const condition = x?.originalBase
     ? 0.85 + (0.15 * (x.capitalBase ?? 0)) / x.originalBase
     : 1
-  const lines = (condition + addedLines(b, x)) * equipmentRate(gear)
+  const row = decisionRow(x)
+  const expansion = row ? row.columns.expansion[row.id] : addedLines(b, x)
+  const lines = (condition + expansion) * equipmentRate(gear)
   if (!b.labor || b.unmanned) return lines
   if (!x) return 0
-  if (!jobFields.openings(x) || !jobFields.workers(x)) return 0
+  const openings = row ? row.columns.openings[row.id] : jobFields.openings(x)
+  const workers = row ? row.columns.workers[row.id] : jobFields.workers(x)
+  if (!openings || !workers) return 0
   const coverage = Math.min(
     1,
-    Math.min(jobFields.workers(x), jobFields.trainedLimit(x) ?? Infinity) / jobFields.openings(x),
+    Math.min(workers, jobFields.trainedLimit(x) ?? Infinity) / openings,
   )
   // Only missing work can be recovered. Each trained operator can
   // supervise at most one additional station, even in an advanced plant.
   // Regional production supplies the physical site's line. A separate
   // query against the pooled market must use the firm's opening share.
-  const plans = line || x.robots ? undefined : firmDecisions(b)
-  const id = plans?.ids[name]
   const automated = x.manualShift
     ? 0
     : automationRate(
         name,
         jobFields.automation(gear?.levels) ?? b.labor.automation,
-        id === undefined ? x.robots?.share : plans!.columns.robotShare[id],
+        line || x.robots || !row ? x.robots?.share : row.columns.robotShare[row.id],
       )
   const utilization = coverage + Math.min(coverage, 1 - coverage) * automated
   return (

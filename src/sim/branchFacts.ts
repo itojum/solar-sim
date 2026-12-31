@@ -162,12 +162,13 @@ function smooth(previous: number | undefined, value: number) {
 }
 
 // Both trends use the same closing. Return earnings for the cash settlement.
-export function updateTrends(shop: Business) {
+export function updateTrends(shop: Business, firmProfit?: number) {
   const row = branchRow(shop)
   if (!row) {
-    shop.earningsTrend = smooth(shop.earningsTrend, shop.profit)
+    const profit = firmProfit ?? shop.profit
+    shop.earningsTrend = smooth(shop.earningsTrend, profit)
     shop.turnoverTrend = smooth(shop.turnoverTrend, shop.revenue ?? 0)
-    return shop.profit
+    return profit
   }
   const a = row.columns,
     i = row.id,

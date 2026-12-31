@@ -1,4 +1,5 @@
 import * as jobFields from './workplaceColumns'
+import { decisionRow } from './firmDecisions'
 import {
   efficiencyGrade,
   efficiencyLabel,
@@ -97,7 +98,9 @@ export function slipTonnes(b: Base) {
 export function shipyardLevel(b: Base) {
   const shop = b.businesses?.造船所
   if (jobFields.state(shop) === '閉鎖' || jobFields.state(shop) === '休止') return 0
-  return yardPotential(b) * (shop?.rate ?? 1) * laborEfficiency(b, '造船所')
+  const row = decisionRow(shop)
+  const rate = row ? row.columns.rate[row.id] : (shop?.rate ?? 1)
+  return yardPotential(b) * rate * laborEfficiency(b, '造船所')
 }
 
 // Eligibility for construction. Once paid for, a completed dock continues

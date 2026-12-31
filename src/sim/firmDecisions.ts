@@ -150,22 +150,31 @@ type Columns = ReturnType<typeof table.allocate>['columns']
 // Readers shared with independent sites can see the firm's current figures,
 // but never retain another writable copy. The account index is fixed in its
 // pool. A rebuilt register may attach a different set of columns at opening.
-const page = Symbol('decision columns')
-const firm = Symbol('firm ID')
-type Account = Business & { [page]: Columns; [firm]: number }
+const position = Symbol('firm row')
+type Row = { columns: Columns; id: number }
+type Account = Business & { [position]: Row }
+
+// The same handle follows the cash slot when a register is rebuilt.
+// Shared routines resolve this once, then read the operating columns directly.
+// A physical workplace has no firm row, even during regional settlement.
+export function decisionRow(shop?: Business) {
+  return (shop as Partial<Account> | undefined)?.[position]
+}
+
+// Read-only projection for callers inspecting a completed settlement.
 const readers = {
-  profit: { enumerable: true, get(this: Account) { return this[page].profit[this[firm]] } },
-  losses: { enumerable: true, get(this: Account) { return this[page].losses[this[firm]] } },
-  rate: { enumerable: true, get(this: Account) { return this[page].rate[this[firm]] } },
-  expansion: { enumerable: true, get(this: Account) { return this[page].expansion[this[firm]] } },
-  workers: { enumerable: true, get(this: Account) { return this[page].workers[this[firm]] } },
-  openings: { enumerable: true, get(this: Account) { return this[page].openings[this[firm]] } },
-  hours: { enumerable: true, get(this: Account) { return this[page].hours[this[firm]] } },
-  payroll: { enumerable: true, get(this: Account) { return this[page].payroll[this[firm]] } },
+  profit: { enumerable: true, get(this: Account) { const r = this[position]; return r.columns.profit[r.id] } },
+  losses: { enumerable: true, get(this: Account) { const r = this[position]; return r.columns.losses[r.id] } },
+  rate: { enumerable: true, get(this: Account) { const r = this[position]; return r.columns.rate[r.id] } },
+  expansion: { enumerable: true, get(this: Account) { const r = this[position]; return r.columns.expansion[r.id] } },
+  workers: { enumerable: true, get(this: Account) { const r = this[position]; return r.columns.workers[r.id] } },
+  openings: { enumerable: true, get(this: Account) { const r = this[position]; return r.columns.openings[r.id] } },
+  hours: { enumerable: true, get(this: Account) { const r = this[position]; return r.columns.hours[r.id] } },
+  payroll: { enumerable: true, get(this: Account) { const r = this[position]; return r.columns.payroll[r.id] } },
   wage: {
     enumerable: true,
     get(this: Account) {
-      const a = this[page], id = this[firm]
+      const { columns: a, id } = this[position]
       return a.workers[id] ? a.payroll[id] / a.workers[id] : undefined
     },
   },
@@ -260,15 +269,13 @@ export class FirmDecisions {
       regionalRow: undefined,
     }
     Object.defineProperties(cash, readers)
-    const x = cash as CashFields & Business
-    Object.defineProperty(x, firm, { value: id })
-    Object.defineProperty(x, page, { value: this.columns, writable: true })
-    return x
+    Object.defineProperty(cash, position, { value: { id, columns: this.columns } })
+    return cash as CashFields & Business
   }
 
   rebind(account: Business) {
-    const x = account as Account
-    if (x[page] !== this.columns) x[page] = this.columns
+    const row = (account as Account)[position]
+    if (row.columns !== this.columns) row.columns = this.columns
   }
 
   // A buyout clears the old loss streak before this month's results.

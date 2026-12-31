@@ -1,4 +1,5 @@
 import * as jobFields from './workplaceColumns'
+import { decisionRow } from './firmDecisions'
 import * as branchFacts from './branchFacts'
 import { earthOutput } from './regionalFactors'
 import { engine, type Region } from '../wasm/engine'
@@ -979,9 +980,10 @@ function forecast(
     if (i !== 20 && i !== 39) publicBid[i] = demand
     if (i === 20 && !init) {
       const farm = b.businesses?.[b.facilities[3]?.type]
+      const row = decisionRow(farm)
       const room =
         farm && jobFields.state(farm) !== '閉鎖' && !farm.arrears
-          ? Math.max(0, farm.reserves - (farm.payroll ?? 0)) * 0.12 +
+          ? Math.max(0, farm.reserves - (row ? row.columns.payroll[row.id] : (farm.payroll ?? 0))) * 0.12 +
             Math.max(0, branchFacts.revenue(farm) ?? 0) * 0.04
           : 0
       demand = Math.min(demand, room / p.price[i])

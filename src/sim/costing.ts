@@ -1,4 +1,5 @@
 import * as jobFields from './workplaceColumns'
+import { decisionRow } from './firmDecisions'
 import type { Region } from '../wasm/engine'
 import { numericRow } from './numericRows'
 import { throughputAt } from './workstations'
@@ -146,15 +147,19 @@ function payrollRate(
   shop: Business | undefined,
   scale?: number,
 ) {
-  if (shop?.payroll === undefined) return
-  if (!shop.payroll) return 0
+  const row = decisionRow(shop)
+  const payroll = row ? row.columns.payroll[row.id] : shop?.payroll
+  if (payroll === undefined) return
+  if (!payroll) return 0
+  const lines = row ? 1 + row.columns.expansion[row.id] : plantLines(b, shop)
+  const rate = row ? row.columns.rate[row.id] : shop!.rate
   const basis =
     payrollBase(name) *
     throughputAt(b, name) *
     (scale ?? installed(b)) *
-    plantLines(b, shop) *
-    Math.max(0.1, shop.rate)
-  return basis > 0 ? shop.payroll / basis : 0
+    lines *
+    Math.max(0.1, rate)
+  return basis > 0 ? payroll / basis : 0
 }
 
 // Production cost already contains allocated labor. Settle only the difference
