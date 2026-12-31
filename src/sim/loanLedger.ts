@@ -12,7 +12,7 @@ const loans = defineTable({
   age: Float64Array,
   stake: Float64Array,
 })
-const orders = defineTable({
+const orderNumbers = {
   expires: Float64Array,
   next: Float64Array,
   interval: Float64Array,
@@ -23,7 +23,13 @@ const orders = defineTable({
   inTransit: Float64Array,
   renewals: Float64Array,
   misses: Float64Array,
-})
+}
+const orders = defineTable({ ...orderNumbers, state: Uint8Array })
+const labels = ['有効', '保留', '終了'] as const
+export const activeOrder = 0, pendingOrder = 1, endedOrder = 2
+function encode(state: Agreement['state']) {
+  return state === '有効' ? activeOrder : state === '保留' ? pendingOrder : endedOrder
+}
 
 type Loan = Bank['book'][number]
 type Borrower = { debt: number | undefined }
@@ -38,7 +44,10 @@ type Terms = Agreement & { [contract]?: Row<OrderColumns> }
 
 // Each ledger has a single column directory. Growth replaces the views
 // in place so every live handle and index sees the same arrays.
-function slots<C extends Record<string, Float64Array>>(allocate: (n: number) => { columns: C }) {
+function slots<C extends Record<string, Float64Array | Uint8Array>, K extends keyof C>(
+  allocate: (n: number) => { columns: C },
+  numeric: K[],
+) {
   type Pool = { columns: C; used: number; capacity: number; free: number[] }
   const pools = new WeakMap<object, Pool>()
   function pool(owner: object) {
@@ -49,7 +58,7 @@ function slots<C extends Record<string, Float64Array>>(allocate: (n: number) => 
     }
     return data
   }
-  function claim(data: Pool, item: Record<keyof C, number>): Row<C> {
+  function claim(data: Pool, item: Record<K, number>): Row<C> {
     const { columns, free } = data
     const id = free.pop() ?? data.used++
     if (id === data.capacity) {
@@ -58,7 +67,7 @@ function slots<C extends Record<string, Float64Array>>(allocate: (n: number) => 
       Object.assign(columns, next)
       data.capacity *= 2
     }
-    for (const key in columns) {
+    for (const key of numeric) {
       columns[key][id] = item[key]
       item[key] = undefined!
     }
@@ -66,17 +75,20 @@ function slots<C extends Record<string, Float64Array>>(allocate: (n: number) => 
   }
   // Retired records can still be held by the caller. Materialize their
   // final values and invalidate the old handle before reusing its ID.
-  function release(row: Row<C>, item: Record<keyof C, number>) {
+  function release(row: Row<C>, item: Record<K, number>) {
     const { columns, id } = row
-    for (const key in columns) item[key] = columns[key][id]
+    for (const key of numeric) item[key] = columns[key][id]
     row.id = -1
     row.free.push(id)
   }
   return { pool, claim, release }
 }
 
-const loanSlots = slots(loans.allocate)
-const orderSlots = slots(orders.allocate)
+const loanKeys = Object.keys(loans.allocate(0).columns) as (keyof LoanColumns)[]
+type OrderField = keyof typeof orderNumbers
+const orderKeys = Object.keys(orderNumbers) as OrderField[]
+const loanSlots = slots(loans.allocate, loanKeys)
+const orderSlots = slots(orders.allocate, orderKeys)
 
 export function releaseLoan(loan: Line) {
   const row = loan[slot]
@@ -145,6 +157,7 @@ export function setLoanNumber(loan: Line, key: Field, value: number) {
 export function releaseOrder(terms: Terms) {
   const row = terms[contract]
   if (!row) return
+  terms.state = labels[row.columns.state[row.id]]
   orderSlots.release(row, terms)
   terms[contract] = undefined
 }
@@ -155,11 +168,21 @@ export function bindOrder(book: object, terms: Terms) {
   if (existing?.columns === pool.columns) return existing
   if (existing) releaseOrder(terms)
   const row = orderSlots.claim(pool, terms)
+  row.columns.state[row.id] = encode(terms.state)
+  terms.state = undefined!
   Object.defineProperty(terms, contract, { value: row, writable: true })
   return row
 }
 
-type OrderField = keyof OrderColumns
+export function orderState(a: Terms, row = a[contract]) {
+  return row ? row.columns.state[row.id] : encode(a.state)
+}
+
+export function setOrderState(a: Terms, code: 0 | 1 | 2, row = a[contract]) {
+  if (row) row.columns.state[row.id] = code
+  else a.state = labels[code]
+}
+
 export function orderNumber(a: Terms, key: OrderField): number
 export function orderNumber(a: Terms | undefined, key: OrderField): number | undefined
 export function orderNumber(a: Terms | undefined, key: OrderField) {
@@ -189,10 +212,9 @@ export function exportOrder(a: Terms): Agreement {
   const copy = { ...a }
   const c = row.columns
   for (const key of orderKeys) copy[key] = c[key][row.id]
+  copy.state = labels[c.state[row.id]]
   return copy
 }
-const loanKeys = Object.keys(loans.allocate(0).columns) as (keyof LoanColumns)[]
-const orderKeys = Object.keys(orders.allocate(0).columns) as OrderField[]
 
 export function exportBank(bank: Bank): Bank {
   return { ...bank, book: bank.book.map(exportLoan) }

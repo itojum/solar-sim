@@ -21,6 +21,7 @@ import { engine as wasm } from '../wasm/engine'
 import { workplaceSignal } from './companyTrust'
 import { pantry } from './spoilage'
 import { sourceRisk } from './sourceRisk'
+import type { PurchaseDesk } from './credit'
 import { numericRow } from './numericRows'
 import { externalOffer, financeDelivery } from './externalCredit'
 import { exportLimit } from './exportFunds'
@@ -210,7 +211,7 @@ export function groundArrivals(w: World) {
   nextTruck.set(state, next)
 }
 
-export type Depot = {
+export type Depot = PurchaseDesk & {
   funding: Funding
   remaining: number[]
   resale?: Map<number, ResaleBid>
@@ -259,6 +260,7 @@ export type Request = LotRow & {
   end: number
   next: number
 }
+type ContractRow = ReturnType<typeof orderRow>
 export type Quote = PriceRow & {
   grade?: number
   agreement?: Agreement
@@ -469,13 +471,13 @@ function retryQuote(
   grade: number,
   yieldRatio: number,
   duty: number,
-  terms: Agreement | undefined,
+  fixed: number | undefined,
   days: number,
 ) {
   return wasm!.world!.ledger(238, 1 + candidateWidth, (rows) => {
     rows.set([
       0, supply.ask, order.bid, freight, grade, yieldRatio, duty, supply.preference,
-      terms && !terms.reprice ? orderNumber(terms, 'unitPrice') : -1, 1, days, 0,
+      fixed ?? -1, 1, days, 0,
     ])
   })
 }
@@ -488,6 +490,7 @@ function quote(
   i: number,
   reuse: Quote | undefined,
   terms?: Agreement,
+  contract?: ContractRow,
   ordinaryOnly = false,
 ): Quote | undefined {
   const { ask, depot } = supply,
@@ -516,13 +519,15 @@ function quote(
   // A duty can only lower the bid. Fixed contracts must also cover
   // the floor and fit the pre-duty bid.
   if (!(floor < bid)) return
-  const fixed = terms && !terms.reprice ? orderNumber(terms, 'unitPrice') : undefined
+  const fixed = terms && !terms.reprice
+    ? contract ? contract.columns.unitPrice[contract.id] : terms.unitPrice
+    : undefined
   if (fixed !== undefined && !(fixed > floor && fixed <= bid)) return
   const duty = from.ownerId === to.ownerId ? 0 : tariff(w, from.ownerId, to.ownerId, i)
   let price: number, unit: number, landed: number, assessed: number, net: number
   if (wasm?.world) {
     // A second attempt at ordinary handling depends on the first sale.
-    const values = retryQuote(supply, order, freight, grade, yieldRatio, duty, terms, days)
+    const values = retryQuote(supply, order, freight, grade, yieldRatio, duty, fixed, days)
     if (!values[0]) return
     price = values[2]
     unit = values[3]
@@ -1146,6 +1151,7 @@ export function groundMarket(
         ? { service: 0, capacity: 0, manualRoom: 0 }
         : handlingCapacity(b)
       const depot: Depot = {
+        merchantLine: undefined,
         funding: funding.forOwner(w.factions[b.ownerId]),
         remaining: row(),
         resale: resales.get(b),
@@ -1240,7 +1246,7 @@ export function groundMarket(
           // Cash alone is a lower bound on approved funds at an open
           // desk. Only price the credit line if it can affect the share.
           if (total > 0 && (!depot.eligible || total > (depot.b.merchants ?? 0))) {
-            const cash = depot.eligible ? approvedRoom(w, depot.b) : 0
+            const cash = depot.eligible ? approvedRoom(w, depot.b, depot) : 0
             if (total > cash) depot.share = cash / total
           }
         }
@@ -1280,6 +1286,7 @@ export function groundMarket(
     supply: Supply,
     order: Request,
     terms?: Agreement,
+    contract?: ContractRow,
   ) {
     const buyer = order.depot
     const manual = manualReceipt(buyer, i)
@@ -1291,19 +1298,22 @@ export function groundMarket(
     )
       return
     const before = order.columns.left[order.id]
-    const sold = settle(i, q, supply, order, terms, manual)
+    const limit = contract ? contract.columns.quantity[contract.id] : terms ? terms.quantity : Infinity
+    const sold = settle(i, q, supply, order, terms, manual, limit, contract)
     if (
       !manual || buyer.received <= 0 || buyer.manualRoom > 1e-9 ||
       order.columns.left[order.id] <= 0 || supply.columns.left[supply.id] <= 0
     ) return sold
     // A working terminal may carry the remainder, at its own price and
     // delivery date. Keep the remaining order, escrow and contract cap.
-    const left = (orderNumber(terms, 'quantity') ?? Infinity) - (before - order.columns.left[order.id])
+    // A renewal in the first dispatch can change both quantity and price.
+    const current = contract ? contract.columns.quantity[contract.id] : terms?.quantity ?? Infinity
+    const left = current - (before - order.columns.left[order.id])
     if (!(left > 0)) return sold
-    const regular = quote(retries, w, supply, order, i, regularQuote, terms, true)
+    const regular = quote(retries, w, supply, order, i, regularQuote, terms, contract, true)
     if (!regular) return sold
     regularQuote = regular
-    return settle(i, regular, supply, order, terms, false, left) || sold
+    return settle(i, regular, supply, order, terms, false, left, contract) || sold
   }
   function settle(
     i: number,
@@ -1312,7 +1322,8 @@ export function groundMarket(
     order: Request,
     terms: Agreement | undefined,
     manual: boolean,
-    contractLimit = terms ? orderNumber(terms, 'quantity') : Infinity,
+    contractLimit: number,
+    contract: ContractRow,
   ) {
     const mass = products[i].mass
     const { columns: buy, id: buyerId } = order
@@ -1354,7 +1365,7 @@ export function groundMarket(
       }
       if (from.ownerId !== to.ownerId) seller.flow.exports[i] += amount
       if (q.order.next > 1) buyer.flow.alternate[i] += amount
-      dispatch(i, q, supply, order, amount, arrive, terms, result, transfer)
+      dispatch(i, q, supply, order, amount, arrive, terms, contract, result, transfer)
       return true
     }
     const closed = buyer.closed
@@ -1436,7 +1447,7 @@ export function groundMarket(
     // cache a cash-only lower bound as a quote for later lots.
     if (!(cash > full) && (terms || external || !(cash > buy.budget[buyerId]))) {
       if (terms || buy.fundsAt[buyerId] !== buyer.funding.revision) {
-        buy.cash[buyerId] = approvedRoom(w, to)
+        buy.cash[buyerId] = approvedRoom(w, to, buyer)
         if (!terms) buy.fundsAt[buyerId] = buyer.funding.revision
       }
       cash = buy.cash[buyerId]
@@ -1461,7 +1472,7 @@ export function groundMarket(
     } else if (
       !Number.isFinite(bill) ||
       bill < 0 ||
-      (!(bill <= (to.merchants ?? 0)) && !fundImport(w, to, bill, arrive))
+      (!(bill <= (to.merchants ?? 0)) && !fundImport(w, to, bill, arrive, undefined, buyer))
     )
       return
     invalidateFunds(buyer.funding, seller.funding)
@@ -1478,7 +1489,7 @@ export function groundMarket(
     else buyer.received -= amount * mass
     if (from.ownerId !== to.ownerId) seller.flow.exports[i] += amount
     if (q.order.next > 1) buyer.flow.alternate[i] += amount
-    dispatch(i, q, supply, order, amount, arrive, terms)
+    dispatch(i, q, supply, order, amount, arrive, terms, contract)
     return true
   }
 
@@ -1491,7 +1502,8 @@ export function groundMarket(
     order: Request,
     amount: number,
     arrive: number,
-    terms?: Agreement,
+    terms: Agreement | undefined,
+    contract: ContractRow,
     invoice?: Float64Array,
     transfer?: GroundTransfer,
   ) {
@@ -1511,7 +1523,7 @@ export function groundMarket(
     if (order.resale) order.resale.quantity = order.columns.left[order.id]
     const owners =
       transfer ? shipped : days <= 30 ? loadOwners(from, i, amount) : consign(from, i, amount)
-    if (terms) fillLocalOrder(w, terms, amount, price, owners, days > 30)
+    if (terms) fillLocalOrder(w, terms, amount, price, owners, days > 30, contract)
     else if (!order.resale) {
       // A spot shipment can only attach to a newly opened agreement.
       terms = placeOrder(
@@ -1592,7 +1604,7 @@ export function groundMarket(
         invoice: invoice?.[3] ?? amount * unit,
       }
       if (terms) {
-        const row = orderRow(terms)
+        const row = contract ?? orderRow(terms)
         if (row) {
           row.columns.delivered[row.id] -= amount
           row.columns.inTransit[row.id] += amount
@@ -1615,12 +1627,12 @@ export function groundMarket(
     }
   }
 
-  function honor(i: number, q: Quote, a: Agreement) {
+  function honor(i: number, q: Quote, a: Agreement, contract: ContractRow) {
     const { supply: source, order } = q
     const to = order.depot
     if (!(source.columns.left[source.id] > 0 && order.columns.left[order.id] > 0)) return
     const requested = order.columns.left[order.id]
-    trade(i, q, source, order, a)
+    trade(i, q, source, order, a, contract)
     if (order.columns.left[order.id] < requested && !to.region.shared[i]) {
       const rest = Math.min(
         0.22 * storeGoal(to.b, i),
@@ -1650,13 +1662,14 @@ export function groundMarket(
         (grade >= 1 && q.grade! >= 1) ||
         (q.columns.price[q.id] > 0 && !a.reprice && grade > q.grade!)
       ))
+      const contract = orderRow(a)
       if (!unchanged) {
-        const revised = quote(retries, w, supply, order, i, contractQuote, a)
+        const revised = quote(retries, w, supply, order, i, contractQuote, a, contract)
         if (revised) {
           contractQuote = revised
-          honor(i, !d.closed && revised.columns.price[revised.id] === q.columns.price[q.id] ? q : revised, a)
+          honor(i, !d.closed && revised.columns.price[revised.id] === q.columns.price[q.id] ? q : revised, a, contract)
         }
-      } else if (q.columns.price[q.id]) honor(i, q, a)
+      } else if (q.columns.price[q.id]) honor(i, q, a, contract)
     }
   }
 
@@ -1664,10 +1677,12 @@ export function groundMarket(
     // Freight and quality cannot rescue a bid below the asking price.
     if (!(source.columns.left[source.id] > 0) || source.ask >= order.bid) return
     if (!lineDemand(order.depot.b, i)) return
-    const q = quote(retries, w, source, order, i, contractQuote, a)
+    // Keep the same ledger ID through pricing, settlement and dispatch.
+    const contract = orderRow(a)
+    const q = quote(retries, w, source, order, i, contractQuote, a, contract)
     if (q) {
       contractQuote = q
-      honor(i, q, a)
+      honor(i, q, a, contract)
     }
   }
 
