@@ -5,7 +5,6 @@ import {
   reducedState,
   runningState,
   setState,
-  workplaceRow,
   workplaceStates,
 } from './workplaceColumns'
 import { Action, FirmDecisions, decisionReason } from './firmDecisions'
@@ -16,6 +15,7 @@ import { engine } from '../wasm/engine'
 import { poolFirms, postFirms, districtBills } from './regionalFirmWasm'
 import {
   invalidateWorkplaces,
+  workplaceRange,
   workplaces as listWorkplaces,
 } from './workplaces'
 import { splitPayroll, alignCash } from './goodsPayroll'
@@ -160,7 +160,7 @@ function combine(
     if (!x.newHire) newHire = undefined
     payroll += x.payroll ?? 0
     openingSales += x.openingSales ?? 0
-    const employment = part.employment
+    const employment = part.workplace?.employment
     if (employment) {
       const { columns: jobs, id } = employment
       const count = jobs.workers[id]
@@ -337,14 +337,14 @@ function registerBranches(sites: Base[]): Omit<Register, 'index'> {
     const weight = installed(site)
     const rows = listWorkplaces(site.businesses)
     sources.push({ site, rows })
-    for (const { name, shop } of rows) {
-      const employment = workplaceRow(shop)
+    for (const workplace of rows) {
+      const { name, shop, employment } = workplace
       const closed = employment
         ? employment.columns.state[employment.id] === closedState
         : shop.state === '閉鎖'
       const part = {
         site,
-        employment,
+        workplace,
         name,
         shop,
         weight,
@@ -378,15 +378,25 @@ function refreshBranches(register: Register, sites: Base[]) {
     // and real capacity can change without any change to that array.
     const weight = installed(site)
     const end = i + source.rows.length
-    for (; i < end; i++) {
-      const part = workplaces[i]
-      const row = workplaceRow(part.shop)
-      const closed = row
-        ? row.columns.state[row.id] === closedState
-        : part.shop.state === '閉鎖'
-      if (part.closed !== closed) return false
-      part.employment = row
-      part.weight = weight
+    const range = workplaceRange(source.rows)
+    if (range) {
+      const states = range.columns.state
+      let id = range.start
+      for (; i < end; i++, id++) {
+        const part = workplaces[i]
+        if (part.closed !== (states[id] === closedState)) return false
+        part.weight = weight
+      }
+    } else {
+      for (; i < end; i++) {
+        const part = workplaces[i]
+        const row = part.workplace?.employment
+        const closed = row
+          ? row.columns.state[row.id] === closedState
+          : part.shop.state === '閉鎖'
+        if (part.closed !== closed) return false
+        part.weight = weight
+      }
     }
   }
   // Basic facilities may have added or removed a ledger at settlement.
@@ -488,7 +498,8 @@ function postBranches(
     present.turnoverTrend |
     (local ? 0 : present.cost | present.profit | (yard ? present.revenue : 0))
   for (let i = 0; i < sites.length; i++) {
-    const { site, shop, weight, employment } = sites[i]
+    const { site, shop, weight, workplace } = sites[i]
+    const employment = workplace?.employment
     const row = ids ? undefined : branchRow(shop)
     const a = columns ?? row?.columns
     const j = ids ? ids[i] : (row?.id ?? -1)
@@ -556,7 +567,7 @@ function postBranches(
     shop.newHire = pooled.newHire
     if (plan && employment && 'state' in shop)
       employment.columns.state[employment.id] = stateCode
-    else setState(shop, plan ? workplaceStates[stateCode]! : pooled.state)
+    else setState(shop, plan ? workplaceStates[stateCode]! : pooled.state, employment)
     shop.reason = reason
     shop.rate = rate
     shop.raised = pooled.raised ? pooled.raised * weight : undefined

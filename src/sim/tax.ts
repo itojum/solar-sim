@@ -1,6 +1,6 @@
 import * as jobFields from './workplaceColumns'
 import * as branchFacts from './branchFacts'
-import { operatingSites, workplaces } from './workplaces'
+import { operatingSites, workplaces, workplaceRange, workplaceStateAt } from './workplaces'
 import type { Base, World } from './types'
 import { YEAR } from './core'
 import { eligibleBidder, type Bidder, type AuctionCandidates } from './bonds'
@@ -31,18 +31,19 @@ export function postWorkplaceAccounts(
   const sites = payments ? operatingSites(b) : workplaces(b.businesses)
   let amount = 0
   const eligible: Bidder[] | undefined = bidders && []
-  for (const site of sites) {
+  const range = workplaceRange(sites)
+  for (let i = 0; i < sites.length; i++) {
+    const site = sites[i]
     const { shop: facility, plot: p } = site
     if (audit) facility.valueAdded = 0 - (facility.clientCost ?? 0)
-    const row = payments && site.employment
-    const state = row ? row.columns.state[row.id] : jobFields.stateCode(facility)
+    const state = workplaceStateAt(sites, i, range)
     if (state === jobFields.closedState) continue
     const profit = branchFacts.profit(facility)
     if (audit) {
       audit.payroll += (facility.payroll ?? 0) * (YEAR / 30)
       audit.commercial += profit * (YEAR / 30)
     }
-    if (eligible && eligibleBidder(facility, profit)) eligible.push(site)
+    if (eligible && eligibleBidder(facility, profit, state)) eligible.push(site)
     if (!payments) continue
     let tax = corporateTax(profit)
     if (p && p.lots.length > 1 && (p.item === -1 || p.item >= 0)) {

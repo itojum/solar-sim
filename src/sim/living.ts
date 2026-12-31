@@ -1,4 +1,3 @@
-import * as jobFields from './workplaceColumns'
 import { decisionRow } from './firmDecisions'
 import { workplaces } from './workplaces'
 import { residentialCoverage } from './housing'
@@ -9,13 +8,14 @@ import { serviceAccess, services } from './services'
 export function regularHours(b: Base) {
   // All regular workplaces follow the same hours rule. Sample the previous
   // closing once; grant-funded schools have a separate schedule.
-  for (const { name, shop } of workplaces(b.businesses)) {
+  for (const { name, shop, employment } of workplaces(b.businesses)) {
     if (name === '研究所' || name === '大学') continue
     const row = decisionRow(shop)
     if (row) {
       const { columns, id } = row
       if (columns.workers[id] && columns.hours[id]) return columns.hours[id]
-    } else if (jobFields.workers(shop) && shop.hours) return shop.hours
+    } else if (shop.hours && (employment ? employment.columns.workers[employment.id] : shop.workers))
+      return shop.hours
   }
   return 40
 }

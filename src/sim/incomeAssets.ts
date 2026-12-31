@@ -154,8 +154,10 @@ export function readClaims(
   // Read after resetting all recipients, including those at later sites.
   for (const b of baseIndex(w).all) {
     if (b.status === 'abandoned') continue
-    for (const { shop: x } of workplaces(b.businesses)) {
-      if (!x.recoveryShares || jobFields.state(x) === '閉鎖') continue
+    for (const { shop: x, employment } of workplaces(b.businesses)) {
+      if (!x.recoveryShares) continue
+      if (employment ? employment.columns.state[employment.id] === jobFields.closedState : x.state === '閉鎖')
+        continue
       for (const { site, owner, amount } of householdClaims(x.recoveryShares)) {
         if (typeof owner !== 'number') continue
         const row = w.bases[site]?.households?.groups[owner]?.incomeRecord

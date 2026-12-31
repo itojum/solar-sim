@@ -218,6 +218,41 @@ it('refreshes physical rows on reuse while pooled accounts stay independent', ()
   expect(market.businesses![name].workers).toBe(2)
 })
 
+it('scans closures in site order after a contiguous row range becomes sparse', () => {
+  const { a, name, aShop, bShop, market, open } = pair()
+  const jobs = new WorkplaceColumns()
+  const second = { ...aShop, workers: 8 }
+  a.businesses!.加工所 = second
+  const slot = { name: '加工所', id: 8, generation: 1, shop: second }
+  jobs.bind({ name, id: 7, generation: 1, shop: aShop })
+  jobs.bind(slot)
+  jobs.bind({ name, id: 15, generation: 1, shop: bShop })
+  open()
+  const prior = branchRegister(market)
+  jobs.columns.workers[8] = 6
+  open()
+  expect(branchRegister(market)).toBe(prior)
+  expect(market.businesses!.加工所.workers).toBe(6)
+  jobs.columns.state[8] = closedState
+  open()
+  expect(firmBranches(market, '加工所')).toBeUndefined()
+  expect(firmBranches(market, name)).toHaveLength(2)
+
+  // The same two shops are now bound to nonconsecutive rows. The old
+  // physical slot belongs to an unrelated, active shop.
+  jobs.release(slot)
+  jobs.bind({ ...slot, generation: 2, shop: { state: '稼働' } as Business })
+  jobs.bind({ ...slot, id: 4, generation: 3 })
+  const closed = branchRegister(market)
+  open()
+  expect(branchRegister(market)).toBe(closed)
+  expect(firmBranches(market, '加工所')).toBeUndefined()
+  jobs.columns.state[4] = jobs.columns.state[7]
+  open()
+  expect(firmBranches(market, '加工所')?.[0].shop).toBe(second)
+  expect(market.businesses!.加工所.workers).toBe(6)
+})
+
 it('matches a fresh register after changes in membership, closing order and estate ownership', () => {
   const { a, b, name, aShop, bShop, market, open } = pair()
   open()

@@ -1,6 +1,6 @@
 import * as jobFields from './workplaceColumns'
 import { clearRow } from './numericRows'
-import { operatingSites } from './workplaces'
+import { operatingSites, workplaceRange } from './workplaces'
 import { specialistShare } from './employment'
 import type { Base, World } from './types'
 
@@ -246,10 +246,14 @@ export function closeOccupations(b: Base) {
   clearRow(o.wages)
   clearRow(o.mismatch)
   o.education = generalEducation(b)
-  for (const { name, shop: x, gear, employment } of operatingSites(b)) {
+  const sites = operatingSites(b)
+  const range = workplaceRange(sites)
+  for (let i = 0; i < sites.length; i++) {
+    const { name, shop: x, gear } = sites[i]
+    const columns = range ? range.columns : sites[i].employment?.columns
     let n, openings, trained
-    if (employment) {
-      const { columns, id } = employment
+    if (columns) {
+      const id = range ? range.start + i : sites[i].employment!.id
       if (columns.state[id] === jobFields.closedState) continue
       n = columns.workers[id]
       openings = columns.openings[id]

@@ -25,6 +25,8 @@ export const reducedState = codes.減産
 export const pausedState = codes.休止
 export const closedState = codes.閉鎖
 
+// Cache invalidation only. Cell writes and page growth keep row identities.
+export let employmentRevision = 0
 const position = Symbol('workplace row')
 type Row = { id: number; columns: Columns }
 type View = { [position]: Row }
@@ -196,6 +198,7 @@ export class WorkplaceColumns implements WorkplaceBinding {
     const row = { id, columns: a }
     if (shop) {
       link(shop, row)
+      employmentRevision++
       setWorkers(shop, shop.workers)
       setOpenings(shop, shop.openings)
       setTrainedLimit(shop, shop.trainedLimit)
@@ -220,6 +223,7 @@ export class WorkplaceColumns implements WorkplaceBinding {
     if (a.generation[id] !== generation) return
     if (shop) {
       restoreEmployment(shop, shop)
+      employmentRevision++
       ;(shop as Business & Partial<View>)[position] = undefined
     }
     if (levels) {

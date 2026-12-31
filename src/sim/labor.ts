@@ -16,7 +16,13 @@ import {
   settleMarket,
 } from './laborWasm'
 import { workplaceSignal } from './companyTrust'
-import { workplaces, invalidateWorkplaces, operatingSites } from './workplaces'
+import {
+  workplaces,
+  invalidateWorkplaces,
+  operatingSites,
+  workplaceRange,
+  type Workplace,
+} from './workplaces'
 import { procedurePay, throughput } from './serviceMethods'
 import { systemScope, operatorPremium, toolsAt } from './workstations'
 import { officeWork } from './businessOffice'
@@ -146,11 +152,17 @@ function affordablePosts(
 // Hours can be shared only at contract renewal. The technical jobs
 // estimate already covers the order book, so do not apply the hiring freeze
 // (openings), a strike or a loss-related staffing cut to it a second time.
-export function shareServiceShifts(x: Business, hours: number) {
-  const staff =
-    Math.min(jobFields.workers(x) ?? 0, jobFields.trainedLimit(x) ?? Infinity) * (1 - (x.strike ?? 0))
+export function shareServiceShifts(
+  x: Business,
+  hours: number,
+  row = jobFields.workplaceRow(x),
+) {
+  const staff = (row
+    ? Math.min(row.columns.workers[row.id], row.columns.trainedLimit[row.id])
+    : Math.min(x.workers ?? 0, x.trainedLimit ?? Infinity)) * (1 - (x.strike ?? 0))
   const needed = x.jobs ?? staff
-  if (!staff || needed >= staff || !x.wage || jobFields.state(x) === '閉鎖') return
+  if (!staff || needed >= staff || !x.wage) return
+  if (row ? row.columns.state[row.id] === jobFields.closedState : x.state === '閉鎖') return
   const share = Math.max(0.5, needed / staff)
   x.serviceOffer = x.wage
   x.wage *= share
@@ -191,12 +203,18 @@ function basket(b: Base) {
 }
 // A basic crew may bypass the automation layer, not material inputs.
 // Compare attainable staffed fractions in equivalent full-manual jobs.
-export function manualShift(b: Base, name: string, x: Business, level: number) {
+export function manualShift(
+  b: Base,
+  name: string,
+  x: Business,
+  level: number,
+  row = jobFields.workplaceRow(x),
+) {
   const l = b.labor,
     a = b.academy,
     p = b.plant
   const i = basicItems(name)[0]
-  const postsOffered = jobFields.openings(x)
+  const postsOffered = row ? row.columns.openings[row.id] : x.openings
   if (
     !l ||
     !a ||
@@ -205,7 +223,7 @@ export function manualShift(b: Base, name: string, x: Business, level: number) {
     level <= 1 ||
     !postsOffered ||
     b.unmanned ||
-    jobFields.state(x) !== '稼働'
+    (row ? row.columns.state[row.id] !== jobFields.runningState : x.state !== '稼働')
   )
     return false
   const automatic =
@@ -213,7 +231,7 @@ export function manualShift(b: Base, name: string, x: Business, level: number) {
   const posts = x.manualShift
     ? postsOffered
     : postsOffered / Math.max(0.01, automatic)
-  const available = (jobFields.workers(x) ?? 0) + l.unemployed
+  const available = (row ? row.columns.workers[row.id] : (x.workers ?? 0)) + l.unemployed
   const manual =
     Math.min(posts, available, a.skilled / operatorShare(name, 1)) / posts
   const needed = posts * automatic
@@ -224,7 +242,7 @@ export function manualShift(b: Base, name: string, x: Business, level: number) {
   )
   const cap = x.manualShift
     ? trained
-    : Math.min(trained, jobFields.trainedLimit(x) ?? Infinity)
+    : Math.min(trained, row ? row.columns.trainedLimit[row.id] : (x.trainedLimit ?? Infinity))
   const coverage = Math.min(1, cap / needed)
   const mechanized =
     coverage + Math.min(coverage, 1 - coverage) * (1 - automatic)
@@ -516,16 +534,21 @@ export function renewShifts(b: Base, automation: number, companies?: World['comp
   prepareServices(b)
   if (engine?.world) return renewMarket(engine.world, b)
   let payroll = 0
-  for (const { name, shop: x, plot, employment: row } of operatingSites(b)) {
+  const sites = operatingSites(b)
+  const range = workplaceRange(sites)
+  for (let i = 0; i < sites.length; i++) {
+    const { name, shop: x, plot } = sites[i]
+    const columns = range ? range.columns : sites[i].employment?.columns
+    const id = range ? range.start + i : (sites[i].employment?.id ?? -1)
     x.hired = x.departures = x.reinvested = 0
     // As in recruit, keep the closure headcount for the facility record.
-    if (row ? row.columns.state[row.id] !== jobFields.closedState : x.state !== '閉鎖')
+    if (columns ? columns.state[id] !== jobFields.closedState : x.state !== '閉鎖')
       x.dismissed = 0
-    const prior = row ? row.columns.workers[row.id] : (x.workers ?? 0)
+    const prior = columns ? columns.workers[id] : (x.workers ?? 0)
     x.departures = serviceDispute(x, prior, plot)
     const n = prior - x.departures
     if (x.departures) {
-      jobFields.setWorkers(x, n, row)
+      jobFields.setWorkers(x, n, sites[i].employment)
       x.specialists = Math.ceil(((x.specialists ?? 0) * n) / prior)
       l.employed -= x.departures
     }
@@ -562,8 +585,13 @@ export function recruit(b: Base, automation: number, companies?: World['companie
   let logTools = 0,
     trained = 0,
     occupied = 0
-  for (const { name, shop, gear, employment: row } of operatingSites(b)) {
-    const n = row ? row.columns.workers[row.id] : (shop.workers ?? 0)
+  const sites = operatingSites(b)
+  const range = workplaceRange(sites)
+  for (let i = 0; i < sites.length; i++) {
+    const { name, shop, gear, employment } = sites[i]
+    const n = range
+      ? range.columns.workers[range.start + i]
+      : employment ? employment.columns.workers[employment.id] : (shop.workers ?? 0)
     if (!n) continue
     trained += n * (efficiencyGrade(jobFields.automation(gear?.levels) ?? 1) - 1)
     if (gear?.tools != null)
@@ -667,9 +695,10 @@ type Roster = {
     school: boolean
     office: boolean
     basic: boolean
+    site?: Workplace
   }[]
   rows?: ReturnType<typeof workplaces>
-  inactive: Business[]
+  inactive: Workplace[]
 }
 const rosters = new WeakMap<Base, Roster>()
 function roster(b: Base): Roster {
@@ -745,11 +774,16 @@ function prepareOffers(
   if (list.rows !== current) {
     list.rows = current
     inactive.length = 0
-    for (const { name, shop } of current)
-      if (!active.has(name)) inactive.push(shop)
+    // Keep the listing, not the row ID: the same business can be rebound
+    // after a machine replacement without any change to the roster.
+    const byName = new Map<string, Workplace>()
+    for (const site of current) {
+      if (active.has(site.name)) byName.set(site.name, site)
+      else inactive.push(site)
+    }
+    for (const post of posts) post.site = byName.get(post.name)
   }
-  for (const x of inactive) {
-    const row = jobFields.workplaceRow(x)
+  for (const { shop: x, employment: row } of inactive) {
     x.departures = row ? row.columns.workers[row.id] : (x.workers ?? 0)
     x.hired = x.disbursed = 0
     x.payroll = x.specialists = 0
@@ -757,7 +791,7 @@ function prepareOffers(
     x.jobs = 0
     jobFields.setWorkers(x, 0, row)
   }
-  for (const { name, factory, slot, serviceName, school, office, basic } of posts) {
+  for (const { name, factory, slot, serviceName, school, office, basic, site } of posts) {
     if (!books[name]) invalidateWorkplaces(books)
     const x: Business = (books[name] ??= layOutBusiness({
       state: '稼働',
@@ -770,6 +804,7 @@ function prepareOffers(
     }))
     const service = serviceName !== undefined
     const gear = b.equipment?.[name]
+    const job = site?.employment
     const equipmentLevel = jobFields.automation(gear?.levels)
     let level = school
       ? 1
@@ -779,12 +814,11 @@ function prepareOffers(
           : 1
         : (equipmentLevel ?? automation)
     if (basic) {
-      x.manualShift = manual ? manual.has(x) : manualShift(b, name, x, level)
+      x.manualShift = manual ? manual.has(x) : manualShift(b, name, x, level, job)
       if (x.manualShift) level = 1
     }
     x.hours = force ? hours : 0
     x.reinvested = 0
-    const job = jobFields.workplaceRow(x)
     const prior = prev ? (job ? job.columns.workers[job.id] : (x.workers ?? 0)) : 0
     const lastOpenings = prev ? (job ? job.columns.openings[job.id] : (x.openings ?? 0)) : 0
     const closed = job ? job.columns.state[job.id] === jobFields.closedState : x.state === '閉鎖'
@@ -1247,7 +1281,7 @@ function settleOffers(
       x.hours = hours * share
       x.wage = shiftWage * share
     }
-    if (shareService) shareServiceShifts(x, hours)
+    if (shareService) shareServiceShifts(x, hours, row)
     x.payroll = workers * x.wage!
     x.disbursed = x.payroll
     payroll += x.payroll
@@ -1282,41 +1316,51 @@ export function reconcileWorkforce(b: Base, force = workforce(b)) {
   let employed = 0
   // Most departures remove only a few workers. In that case the first
   // lowest-paid job alone absorbs the change, just as in a stable wage sort.
-  let cheapest: Business | undefined
+  const sites = workplaces(b.businesses)
+  const range = workplaceRange(sites)
+  let cheapest: Workplace | undefined
+  let cheapestCount = 0
   let ranked = true
-  for (const { shop: x } of workplaces(b.businesses)) {
-    const row = jobFields.workplaceRow(x)
-    const closed = row ? row.columns.state[row.id] === jobFields.closedState : x.state === '閉鎖'
-    const paused = row ? row.columns.state[row.id] === jobFields.pausedState : x.state === '休止'
-    if (paused || closed || !force) jobFields.setOpenings(x, 0, row)
+  for (let i = 0; i < sites.length; i++) {
+    const site = sites[i]
+    const x = site.shop
+    const columns = range ? range.columns : site.employment?.columns
+    const id = range ? range.start + i : (site.employment?.id ?? -1)
+    const state = columns ? columns.state[id] : 0
+    const closed = columns ? state === jobFields.closedState : x.state === '閉鎖'
+    const paused = columns ? state === jobFields.pausedState : x.state === '休止'
+    if (paused || closed || !force) jobFields.setOpenings(x, 0, site.employment)
     if (closed || (!protect && paused) || !force) {
       x.specialists = 0
-      jobFields.setWorkers(x, 0, row)
+      jobFields.setWorkers(x, 0, site.employment)
       if (closed) x.jobs = 0
       continue
     }
-    const workers = row ? row.columns.workers[row.id] : (x.workers ?? 0)
+    const workers = columns ? columns.workers[id] : (x.workers ?? 0)
     if (workers && l.employed > force) {
       if (!Number.isFinite(x.wage)) ranked = false
-      else if (!cheapest || x.wage! < cheapest.wage!) cheapest = x
+      else if (!cheapest || x.wage! < cheapest.shop.wage!) {
+        cheapest = site
+        cheapestCount = workers
+      }
     }
     employed += workers
   }
   if (employed > force) {
     let excess = employed - force
     const jobs =
-      ranked && cheapest && jobFields.workers(cheapest)! >= excess
+      ranked && cheapest && cheapestCount >= excess
         ? [cheapest]
-        : Object.values(b.businesses)
-            .filter((x) => jobFields.workers(x))
-            .sort((a, b) => a.wage! - b.wage!)
-    for (const x of jobs) {
-      const workers = jobFields.workers(x)!
+        : sites
+            .filter(({ employment: row, shop }) => row ? row.columns.workers[row.id] : shop.workers)
+            .sort((a, b) => a.shop.wage! - b.shop.wage!)
+    for (const { shop: x, employment: row } of jobs) {
+      const workers = row ? row.columns.workers[row.id] : x.workers!
       const cut = Math.min(excess, workers)
       x.specialists = workers
         ? Math.ceil(((x.specialists ?? 0) * (workers - cut)) / workers)
         : 0
-      jobFields.setWorkers(x, workers - cut)
+      jobFields.setWorkers(x, workers - cut, row)
       employed -= cut
       excess -= cut
       if (!excess) break

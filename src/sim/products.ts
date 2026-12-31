@@ -32,7 +32,7 @@ import { recoverOxygen, breathe } from './localSupply'
 import { basket, priority, attainable } from './households'
 import { basicDemand, forecastUse, localQuote } from './planning'
 import { basicRate } from './basicCatalog'
-import { laborEfficiency } from './staffingFactor'
+import { laborEfficiencyAt } from './staffingFactor'
 import {
   facilityName,
   factoryFor,
@@ -457,7 +457,7 @@ function operatingRestriction(
   const jobs = shop && jobFields.workplaceRow(shop)
   if (jobs ? jobs.columns.state[jobs.id] === jobFields.pausedState : shop?.state === '休止')
     return name + 'が休止中'
-  const efficiency = laborEfficiency(b, name, line, jobs)
+  const efficiency = laborEfficiencyAt(b, name, shop, jobs, line)
   if (!efficiency) return name + 'の操業要員不足'
   if (i >= firstFactory && (b.damage >= 0.65 || b.stock.energy <= 0))
     return '工場の修復・電力供給が必要'
@@ -1039,14 +1039,15 @@ function forecast(
   // A mothballed plant with a prospective margin can bid for inputs
   // for one test batch. Without this bid an imported ingredient could
   // never return once the last local user has stopped production.
+  // Keep factory order for the additions, but reject nonviable bids
+  // from the product vectors before inspecting a shop's employment row.
   for (const name of b.factories ?? []) {
-    if (jobFields.stateCode(b.businesses?.[name]) !== jobFields.pausedState) continue
-    const p = b.plant!
     for (const i of factoryItems(name)) {
       if (
         i < firstFactory ||
         !orders[i] ||
         p.price[i] <= 1.1 * (p.productionCost?.[i] ?? Infinity) ||
+        jobFields.stateCode(b.businesses?.[name]) !== jobFields.pausedState ||
         siteRestriction(b, f, i)
       )
         continue
@@ -1058,10 +1059,9 @@ function forecast(
   if (!init && b.businesses)
     for (let i = 15; i < 40; i++) {
       if (!orders[i] || enabled[i] || p.stock[i] >= orders[i]) continue
-      const shop = active[i].shop
       if (
-        jobFields.stateCode(shop) !== jobFields.closedState ||
         p.price[i] <= 1.1 * (p.productionCost?.[i] ?? Infinity) ||
+        jobFields.stateCode(active[i].shop) !== jobFields.closedState ||
         siteRestriction(b, f, i)
       )
         continue

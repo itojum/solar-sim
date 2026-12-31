@@ -1,3 +1,6 @@
+import { WorkplaceColumns, setState } from './workplaceColumns'
+import { withWorkplaces } from './workplaces'
+import type { Base, Business } from './types'
 import { expect, it } from 'vitest'
 import { createWorld, step } from './index'
 import { install, depreciate, buildHomes } from './capital'
@@ -309,4 +312,32 @@ it('starts construction when usable homes fill before nominal capacity', () => {
   b.plant!.stock[material] = 1e12
   buildHomes(b, f)
   expect(b.housing!.pending).toBeGreaterThan(0)
+})
+
+it('depreciates live equipment across contiguous, rebound and unbound rows', () => {
+  const a = { state: '稼働', capitalBase: 100 } as Business
+  const b = { state: '閉鎖', capitalBase: 100 } as Business
+  const site = { businesses: { a, b }, damage: 0 } as unknown as Base
+  const store = new WorkplaceColumns()
+  const first = { name: 'a', id: 5, generation: 1, shop: a }
+  const second = { name: 'b', id: 6, generation: 2, shop: b }
+  store.bind(first)
+  store.bind(second)
+  withWorkplaces(() => {
+    depreciate(site)
+    expect(a.capitalBase).toBe(98.5)
+    expect(b.capitalBase).toBe(0)
+    store.release(first)
+    store.bind({ ...first, id: 8, generation: 3 })
+    setState(a, '閉鎖')
+    setState(b, '稼働')
+    b.capitalBase = 100
+    depreciate(site)
+    expect(a.capitalBase).toBe(0)
+    expect(b.capitalBase).toBe(98.5)
+    store.release(second)
+    b.state = '閉鎖'
+    depreciate(site)
+    expect(b.capitalBase).toBe(0)
+  })
 })

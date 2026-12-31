@@ -1,4 +1,6 @@
 import { it, expect } from 'vitest'
+import { workplaceRange, workplaces } from './workplaces'
+import { closeOccupations } from './occupations'
 import { WorkplaceIndex } from './workplaceIndex'
 import { WorkplaceColumns } from './workplaceColumns'
 import { createWorld, coldWorld } from './index'
@@ -321,4 +323,41 @@ it('matches ordinary payroll after repeated hiring and a workplace slot replacem
   index.reconcile([], columns)
   expect(b.labor).toStrictEqual(other.labor)
   expect(b.businesses).toStrictEqual(other.businesses)
+})
+
+it('preserves tie order and occupations on dense and reordered employment rows', () => {
+  const city = coldWorld(2026).bases.b0
+  recruit(city, 1)
+  const shops = Object.values(city.businesses!)
+  for (let i = 0; i < shops.length; i++) {
+    const shop = shops[i]
+    shop.wage = 2
+    shop.workers = 10
+    shop.openings = 12
+    shop.trainedLimit = 8
+    shop.state = i === 2 ? '閉鎖' : '稼働'
+  }
+  city.labor!.employed = shops.length * 10
+  const plain = structuredClone(city)
+  const index = new WorkplaceIndex()
+  const columns = new WorkplaceColumns()
+  index.reconcile([city], columns)
+  expect(workplaceRange(workplaces(city.businesses))).toBeDefined()
+  for (const b of [city, plain]) {
+    reconcileWorkforce(b, shops.length * 10 - 25)
+    closeOccupations(b)
+  }
+  expect(city.labor).toStrictEqual(plain.labor)
+  expect(city.occupations).toStrictEqual(plain.occupations)
+  for (const b of [city, plain])
+    b.businesses = Object.fromEntries(Object.entries(b.businesses!).reverse())
+  expect(workplaceRange(workplaces(city.businesses))).toBeUndefined()
+  for (const b of [city, plain]) {
+    reconcileWorkforce(b, shops.length * 10 - 28)
+    closeOccupations(b)
+  }
+  index.reconcile([], columns)
+  expect(city.labor).toStrictEqual(plain.labor)
+  expect(city.occupations).toStrictEqual(plain.occupations)
+  expect(city.businesses).toStrictEqual(plain.businesses)
 })

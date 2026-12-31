@@ -141,8 +141,8 @@ export type AuctionCandidates = Map<Base, Bidder[]>
 
 // Only eligibility is final at tax assessment. Never snapshot the balance
 // or payroll before the auction, or change the order of bids.
-export function eligibleBidder(x: Business, profit: number) {
-  return jobFields.state(x) !== '閉鎖' && jobFields.state(x) !== '休止' && !(profit <= 0) && !x.arrears
+export function eligibleBidder(x: Business, profit: number, state = jobFields.stateCode(x)) {
+  return state !== jobFields.closedState && state !== jobFields.pausedState && !(profit <= 0) && !x.arrears
 }
 
 type Auction = ReturnType<typeof openAuction>

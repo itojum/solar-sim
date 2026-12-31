@@ -61,6 +61,8 @@ it('joins the union without changing either enumeration order or rebinding a cha
   expect(empty.sites).toHaveLength(0)
   expect(first.sites.map((row) => row.name)).toEqual(['a', 'b', 'c'])
   expect(first.machines.map((row) => row.name)).toEqual(['b', 'a', 'd'])
+  expect(first.siteIds).toBe(0)
+  expect(first.machineIds).toEqual(new Uint32Array([1, 0, 3]))
   expect(first.sites[0]).toBe(first.machines[1])
   expect(first.sites[1]).toBe(first.machines[0])
   expect(first.sites[2].gear).toBeUndefined()

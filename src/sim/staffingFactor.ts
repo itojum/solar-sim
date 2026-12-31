@@ -6,15 +6,26 @@ import { throughputAt } from './workstations'
 import { serviceProductivity } from './serviceProductivity'
 import { equipmentRate } from './methods'
 import type { ProductionLine } from './products'
-import type { Base } from './types'
+import type { Base, Business } from './types'
 
 export function laborEfficiency(
   b: Base,
   name: string,
   line?: Pick<ProductionLine, 'shop' | 'gear'>,
-  employment?: ReturnType<typeof jobFields.workplaceRow>,
 ) {
   const x = line ? line.shop : b.businesses?.[name]
+  return laborEfficiencyAt(b, name, x, x && jobFields.workplaceRow(x), line)
+}
+
+// A missing binding is also a resolved result. Keep it separate from line,
+// which distinguishes physical production from a pooled market quote.
+export function laborEfficiencyAt(
+  b: Base,
+  name: string,
+  x: Business | undefined,
+  jobs: ReturnType<typeof jobFields.workplaceRow>,
+  line?: Pick<ProductionLine, 'shop' | 'gear'>,
+) {
   const gear = line ? line.gear : b.equipment?.[name]
   // The serviceable structure is retained by routine physical upkeep.
   // The remaining machinery suffers when actual replacement orders lapse.
@@ -28,7 +39,6 @@ export function laborEfficiency(
   if (!x) return 0
   // Regional decisions have pooled opening and staffing counts. The training
   // limit still belongs to the shop whose line is being priced.
-  const jobs = employment ?? jobFields.workplaceRow(x)
   const staff = row ?? jobs
   const openings = staff ? staff.columns.openings[staff.id] : x.openings
   const workers = staff ? staff.columns.workers[staff.id] : x.workers

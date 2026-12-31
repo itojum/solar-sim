@@ -1,6 +1,6 @@
 import * as jobFields from './workplaceColumns'
 import * as branchFacts from './branchFacts'
-import { workplaces } from './workplaces'
+import { workplaceRange, workplaces, workplaceStateAt } from './workplaces'
 import { pitShare, plantLines } from './pitLines'
 import { netYield } from './housing'
 import { wearRobots } from './robots'
@@ -151,10 +151,13 @@ export function depreciate(b: Base) {
   a.stock = a.housing -= loss
   a.depreciation = loss
   a.legacyStock = a.legacyWear = 0
-  for (const { name: key, shop: x } of workplaces(b.businesses)) {
+  const rows = workplaces(b.businesses)
+  const range = workplaceRange(rows)
+  for (let i = 0; i < rows.length; i++) {
+    const { name: key, shop: x } = rows[i]
     poolLegacyPit(b, x)
     const c = x.capital
-    const closed = jobFields.stateCode(x) === jobFields.closedState
+    const closed = workplaceStateAt(rows, i, range) === jobFields.closedState
     if (!closed) seedBook(x)
     const aged = wearRobots(x, wear, shock)
     a.legacyWear += aged

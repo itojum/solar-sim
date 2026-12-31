@@ -14,7 +14,18 @@ export type WorkplaceSlot = {
   readonly levels?: Equipment['levels']
 }
 
+// Preserve object enumeration order even when a moved site reuses a hole.
+// Dense groups need only the first ID. Allocate a gather vector on change.
+function order(slots: readonly WorkplaceSlot[]) {
+  const start = slots[0]?.id ?? 0
+  for (let i = 1; i < slots.length; i++)
+    if (slots[i].id !== start + i) return Uint32Array.from(slots, slot => slot.id)
+  return start
+}
+
 export type SiteIndex = {
+  machineIds: number | Uint32Array
+  siteIds: number | Uint32Array
   base: Base
   machines: readonly WorkplaceSlot[]
   sites: readonly WorkplaceSlot[]
@@ -105,14 +116,14 @@ export class WorkplaceIndex {
         added.push(slot)
         return slot
       }
+      // Insert shops first, then machines with no corresponding shop.
+      const sites = rows.map(({ name, shop }) => lookup(name, shop))
+      const equipment = machines.map((name) => lookup(name))
       const group = {
-        base,
-        byName,
-        rows,
-        // Shared names are inserted by shops first, so only machine-only
-        // names reach lookup with no shop and no previous insertion.
-        sites: rows.map(({ name, shop }) => lookup(name, shop)),
-        machines: machines.map((name) => lookup(name)),
+        base, byName, rows, sites,
+        machines: equipment,
+        siteIds: order(sites),
+        machineIds: order(equipment),
       }
       next.set(base, group)
       result.push(group)

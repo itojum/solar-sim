@@ -1,6 +1,6 @@
 import * as jobFields from './workplaceColumns'
 import * as branchFacts from './branchFacts'
-import { workplaces } from './workplaces'
+import { workplaceRange, workplaces, workplaceStateAt } from './workplaces'
 import { investable } from './investmentCash'
 import { methodAutomation } from './methods'
 import { borrower, firmDecisions, payFromBranches } from './firmBranches'
@@ -151,11 +151,11 @@ export function replacementDesk() {
     }
     robotPrice = p.price[26]
     let renewal = 0
-    for (const { name, shop: x } of workplaces(b.businesses)) {
-      if (x.arrears) continue
-      const jobs = jobFields.workplaceRow(x)
-      if (jobs ? jobs.columns.state[jobs.id] === jobFields.closedState : x.state === '閉鎖')
-        continue
+    const rows = workplaces(b.businesses)
+    const range = workplaceRange(rows)
+    for (let i = 0; i < rows.length; i++) {
+      const { name, shop: x, employment: jobs } = rows[i]
+      if (x.arrears || workplaceStateAt(rows, i, range) === jobFields.closedState) continue
       const id = plans?.ids[name]
       const payroll = id === undefined ? (x.payroll ?? 0) : plans!.columns.payroll[id]
       if (x.reserves > payroll) {
@@ -191,7 +191,9 @@ export function replacementDesk() {
       if (!previousSales || name === '研究所' || name === '大学') continue
       const workers = id !== undefined
         ? plans!.columns.workers[id]
-        : jobs ? jobs.columns.workers[jobs.id] : x.workers
+        : range
+          ? range.columns.workers[range.start + i]
+          : jobs ? jobs.columns.workers[jobs.id] : x.workers
       if (!workers) continue
       const available = investable(x, 'renewal', payroll)
       if (available <= 0) continue

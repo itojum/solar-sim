@@ -5,7 +5,7 @@ import { operatorEntry } from './occupations'
 import { serviceHiringDelay } from './servicePlots'
 import { isService } from './services'
 import { calculateSkills, installSkills, type SkillInput } from './skillPlans'
-import type { Base, World } from './types'
+import type { Base, Business, World } from './types'
 import { WorkplaceIndex } from './workplaceIndex'
 import { WorkplaceColumns, closedState } from './workplaceColumns'
 
@@ -72,7 +72,9 @@ function snapshot(
     i += 2
     if (machines && shops && gear) {
       if (group && columns) {
-        for (const { id } of group.machines) {
+        const ids = group.machineIds
+        for (let k = 0; k < m; k++) {
+          const id = typeof ids === 'number' ? ids + k : ids[k]
           const jobs = columns.workers[id]
           if (!jobs) continue
           values[i++] = jobs
@@ -89,20 +91,22 @@ function snapshot(
     }
     values[ends] = i
     if (sites && shops) {
-      for (const row of sites) {
-        const slot = typeof row === 'string' ? undefined : row
-        const name = typeof row === 'string' ? row : row.name
-        const x = slot ? slot.shop! : shops[name]
-        let gap: number, automation: number
-        if (columns && slot) {
-          const id = slot.id
+      const ids = group?.siteIds
+      for (let k = 0; k < n; k++) {
+        let gap: number, automation: number, name: string, x: Business
+        if (columns && group && ids !== undefined) {
+          const id = typeof ids === 'number' ? ids + k : ids[k]
           const openings = columns.openings[id]
           if (!openings) continue
-          gap =
-            openings - Math.min(columns.workers[id], columns.trainedLimit[id])
+          gap = openings - Math.min(columns.workers[id], columns.trainedLimit[id])
           if (gap <= 0 || columns.state[id] === closedState) continue
           automation = columns.automation[id] || 1
+          const slot = group.sites[k]
+          name = slot.name
+          x = slot.shop!
         } else {
+          name = sites[k] as string
+          x = shops[name]
           const posts = jobFields.openings(x)
           if (!posts || jobFields.state(x) === '閉鎖') continue
           gap =

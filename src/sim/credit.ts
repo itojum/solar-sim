@@ -15,7 +15,7 @@ import {
 import { engine as wasm } from '../wasm/engine'
 import { farmTrial } from './farmTrial'
 import { shipIds } from './shipIds'
-import { workplaces } from './workplaces'
+import { workplaceRange, workplaces, workplaceStateAt } from './workplaces'
 import { serviceOperator, operatingGap } from './operatorCredit'
 import { postCash } from './branchCash'
 import { fundWorkplaces, type OperatingShop } from './servicePayWasm'
@@ -1173,12 +1173,15 @@ export function inventoryDebt(bank: Bank, b: Base, name: string) {
 // shift. Use the same credit check before the closing as for overdue wages.
 export function coverInventoryPayroll(b: Base, f: Faction) {
   if (!f.bank || b.unmanned || b.blockade) return
-  for (const { name, shop: x } of workplaces(b.businesses)) {
+  const rows = workplaces(b.businesses)
+  const range = workplaceRange(rows)
+  for (let j = 0; j < rows.length; j++) {
+    const { name, shop: x } = rows[j]
     if (name === '商社') continue // Uses the port cash account and purchase loan.
     if (
       !x.payroll ||
       x.arrears ||
-      jobFields.stateCode(x) === jobFields.closedState ||
+      workplaceStateAt(rows, j, range) === jobFields.closedState ||
       !(x.stockChange && x.stockChange > 0)
     )
       continue
@@ -1199,8 +1202,11 @@ export function coverInventoryPayroll(b: Base, f: Faction) {
 export function workout(w: World, b: Base) {
   if (b.status === 'abandoned') return
   const f = w.factions[b.ownerId]
-  for (const { name, shop: x } of workplaces(b.businesses)) {
-    if (jobFields.stateCode(x) === jobFields.closedState) {
+  const rows = workplaces(b.businesses)
+  const range = workplaceRange(rows)
+  for (let j = 0; j < rows.length; j++) {
+    const { name, shop: x } = rows[j]
+    if (workplaceStateAt(rows, j, range) === jobFields.closedState) {
       if (x.arrears) dischargeWages(b, x)
       if (
         name === '商社' ||
@@ -1251,9 +1257,12 @@ function proposal(w: World, b: Base, funded: Set<string>) {
     best = 0,
     bestEarnings = 0,
     amount = 0
-  for (const { name, shop: x } of workplaces(b.businesses)) {
+  const rows = workplaces(b.businesses)
+  const range = workplaceRange(rows)
+  for (let j = 0; j < rows.length; j++) {
+    const { name, shop: x } = rows[j]
     if (name === '商社') continue // Uses the port cash account and purchase loan.
-    const state = jobFields.stateCode(x)
+    const state = workplaceStateAt(rows, j, range)
     if (
       !x ||
       state === jobFields.closedState ||
@@ -2279,10 +2288,19 @@ function financeSites(w: World, active: Faction[], savers: Record<string, Savers
     }
     let profit = 0,
       revenue = 0
-    for (const { shop: x } of workplaces(b.businesses)) {
-      if (jobFields.stateCode(x) === jobFields.closedState) continue
-      profit += branchFacts.earningsTrend(x) ?? branchFacts.profit(x)
-      revenue += branchFacts.turnoverTrend(x) ?? branchFacts.revenue(x) ?? 0
+    const rows = workplaces(b.businesses)
+    const range = workplaceRange(rows)
+    for (let i = 0; i < rows.length; i++) {
+      if (workplaceStateAt(rows, i, range) === jobFields.closedState) continue
+      const x = rows[i].shop
+      const row = branchRow(x)
+      if (row) {
+        profit += branchFacts.earningsTrendAt(row) ?? row.columns.profit[row.id]
+        revenue += branchFacts.turnoverTrendAt(row) ?? branchFacts.revenueAt(row) ?? 0
+      } else {
+        profit += x.earningsTrend ?? x.profit
+        revenue += x.turnoverTrend ?? x.revenue ?? 0
+      }
     }
     const rank =
       (profit + (0.1 * (b.accounts?.exports ?? 0) * 30) / YEAR) /
