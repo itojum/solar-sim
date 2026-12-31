@@ -1,3 +1,4 @@
+import { orderNumber } from './loanLedger'
 import * as jobFields from './workplaceColumns'
 import { engine } from '../wasm/engine'
 import { merchantFlow, procurementShare } from './merchantOffice'
@@ -235,7 +236,7 @@ export function buyForExport(w: World) {
       a.state !== '有効' ||
       !mineProduct(a.item) ||
       a.reprice ||
-      a.next >= a.expires
+      orderNumber(a, 'next') >= orderNumber(a, 'expires')
     )
       continue
     const b = w.bases[a.from]
@@ -249,8 +250,8 @@ export function buyForExport(w: World) {
     if (!row) orders.set(b, (row = new Map()))
     const order = row.get(a.item) ?? { monthly: 0, load: 0 }
     order.monthly +=
-      (Math.min(a.quantity, w.lines![key].quantity) * 30) / a.interval
-    order.load += a.quantity
+      (Math.min(orderNumber(a, 'quantity'), w.lines![key].quantity) * 30) / orderNumber(a, 'interval')
+    order.load += orderNumber(a, 'quantity')
     row.set(a.item, order)
   }
   const plan = engine?.world ? purchasePlan(w, orders) : undefined

@@ -1,3 +1,4 @@
+import { orderNumber } from './loanLedger'
 import * as jobFields from './workplaceColumns'
 import * as branchFacts from './branchFacts'
 import { engine } from '../wasm/engine'
@@ -40,8 +41,8 @@ export function paymentTerms(
 ): PaymentTerms {
   if (a?.payment && !a.reprice) return a.payment
   const x = producer(from, item)
-  const completed = a ? a.ordered - a.inTransit : 0
-  const filled = a && completed > 0 ? a.delivered / completed : 0
+  const completed = a ? orderNumber(a, 'ordered') - orderNumber(a, 'inTransit') : 0
+  const filled = a && completed > 0 ? orderNumber(a, 'delivered') / completed : 0
   const seller =
     x?.badDebt ||
     x?.merchantDue ||
@@ -62,7 +63,7 @@ export function paymentTerms(
           bank.stress < 0.22 &&
           limit > 0 &&
           debt < 0.1 * limit &&
-          (a?.delivered ?? 0) > 0
+          (orderNumber(a, 'delivered') ?? 0) > 0
         ? 1
         : 0
   const deposit = 30 + 10 * seller - 5 * buyer
@@ -117,7 +118,7 @@ export function reserveLot(w: World, a: Agreement, room: number) {
     x.newHire ||
     a.state !== '有効' ||
     a.reprice ||
-    a.next >= a.expires ||
+    orderNumber(a, 'next') >= orderNumber(a, 'expires') ||
     from.blockade ||
     to.blockade ||
     !lineDemand(to, a.item)
@@ -127,10 +128,10 @@ export function reserveLot(w: World, a: Agreement, room: number) {
   }
   if (a.deposit) return 0
   const terms = paymentTerms(w, from, to, a.item, a)
-  const amount = (terms.deposit / 100) * a.quantity * a.unitPrice
+  const amount = (terms.deposit / 100) * orderNumber(a, 'quantity') * orderNumber(a, 'unitPrice')
   if (!(amount > 0 && amount <= room)) return undefined
-  const voyage = w.lines?.[lineKey(from, to, a.item)]?.cycle ?? a.interval
-  if (!fundImport(w, to, amount, a.next + voyage)) return undefined
+  const voyage = w.lines?.[lineKey(from, to, a.item)]?.cycle ?? orderNumber(a, 'interval')
+  if (!fundImport(w, to, amount, orderNumber(a, 'next') + voyage)) return undefined
   if (workshop(from, a.item)?.lots.some((l) => l.owner)) {
     a.segregated = true
     to.merchants = (to.merchants ?? 0) - amount
@@ -366,9 +367,9 @@ function reserveShipment(
     prior?.deposit ?? 0,
     prior?.loading ?? 0,
     prior?.acceptance ?? 0,
-    a?.ordered ?? 0,
-    a?.inTransit ?? 0,
-    a?.delivered ?? 0,
+    orderNumber(a, 'ordered') ?? 0,
+    orderNumber(a, 'inTransit') ?? 0,
+    orderNumber(a, 'delivered') ?? 0,
     +!!(x?.badDebt || x?.merchantDue || x?.delinquent),
     branchFacts.losses(x) ?? 0,
     branchFacts.earningsTrend(x) ?? 0,

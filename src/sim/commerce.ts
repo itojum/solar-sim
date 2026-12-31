@@ -1,4 +1,5 @@
 import { exportShip, setShipNumber } from './shipColumns'
+import { orderNumber } from './loanLedger'
 import * as jobFields from './workplaceColumns'
 import { regionalBooks } from './regionalBooks'
 import type { GroundIndex } from './groundIndex'
@@ -541,7 +542,7 @@ function clearMarket(
         loading.has(route)
       ) {
         const left =
-          Math.min(terms?.quantity ?? Infinity, offer.quantity) -
+          Math.min(orderNumber(terms, 'quantity') ?? Infinity, offer.quantity) -
           result.quantity
         if (left > 1e-9) remainders.set(key, { quantity: left, renewal: terms })
       }
@@ -1298,7 +1299,7 @@ function planLoads(
       product.mass, product.volume, order.quantity, pending, budget,
       askPrice(from, item), stockLimit, largest.maxMass, largest.maxVolume,
       hulls[0].maxMass, hulls[0].maxVolume, order.resale?.quantity ?? -1,
-      +(order.resale?.outlet === from.id), terms?.quantity ?? Infinity,
+      +(order.resale?.outlet === from.id), orderNumber(terms, 'quantity') ?? Infinity,
       +!!order.convoy, +!!order.convoy?.dock, order.dockBid ?? 0,
       order.dockBid ? dockShortage(to, item) : 0, room, +(order.maxLanded !== undefined),
       +sailing, to.criticalMonths ?? 0, to.plant.forecast?.[item] ?? 0,
@@ -1370,7 +1371,7 @@ function lot(
     budget / Math.max(0.001, askPrice(from, item)),
   )
   const want = Math.min(
-    terms?.quantity ?? Infinity,
+    orderNumber(terms, 'quantity') ?? Infinity,
     Math.max(order.quantity, withdrawals),
     Math.max(0, forecast),
     most,
@@ -1895,7 +1896,7 @@ function priceDispatch(
       d.set([
         askPrice(from, item), quantity, 0, retention(item, days), 0,
         order.resale?.bid ?? order.dockBid ?? bidPrice(to, item),
-        relativeGrade(from, to, item), duty, terms && !terms.reprice ? terms.unitPrice : -1,
+        relativeGrade(from, to, item), duty, terms && !terms.reprice ? orderNumber(terms, 'unitPrice') : -1,
         order.maxLanded ?? -1, p.unitCost?.[item] ?? p.price[item],
         p.embeddedFreight?.[item] ?? p.stockFreight?.[item] ?? 0,
       ])
@@ -1981,7 +1982,7 @@ function makeContract(
         resale?.bid ?? dockBid ?? bidPrice(to, item),
         relativeGrade(from, to, item),
         tariff(w, from.ownerId, to.ownerId, item),
-        terms && !terms.reprice ? terms.unitPrice : -1,
+        terms && !terms.reprice ? orderNumber(terms, 'unitPrice') : -1,
         maxLanded ?? -1,
         unitCost,
         embeddedFreight,

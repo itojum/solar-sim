@@ -1,3 +1,4 @@
+import { loanBalance } from './loanLedger'
 import * as jobFields from './workplaceColumns'
 import { branchRow } from './branchLedger'
 import * as branchFacts from './branchFacts'
@@ -207,14 +208,14 @@ export function closePlots(w: World, shared?: PlotBatch) {
   for (const id in w.factions) {
     for (const loan of w.factions[id].bank?.book ?? []) {
       const p = w.bases[loan.base]?.plots?.[loan.name]
-      if (p && loan.balance > 0) {
+      if (p && loanBalance(loan) > 0) {
         if (batch) {
-          batch.loan(p, loan.balance, !!loan.bridge)
+          batch.loan(p, loanBalance(loan), !!loan.bridge)
           continue
         }
-        p.pledged += loan.balance
+        p.pledged += loanBalance(loan)
         if (loan.bridge && p.item >= 0)
-          p.sharedBridge = (p.sharedBridge ?? 0) + loan.balance
+          p.sharedBridge = (p.sharedBridge ?? 0) + loanBalance(loan)
       }
     }
   }

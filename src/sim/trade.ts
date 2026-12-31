@@ -1,3 +1,4 @@
+import { orderNumber } from './loanLedger'
 import { loadSlot, offerSlots } from './freightSlots'
 import { engineLimit } from './depot'
 import { baseIndex } from './baseIndex'
@@ -219,7 +220,7 @@ function quote(
   const towing = r === 'metal' && origin.deposit?.method === '鉱石曳航'
   const fraction = towing ? origin.deposit!.grade : 1
   let quantity = Math.min(
-    terms?.quantity ?? Infinity,
+    orderNumber(terms, 'quantity') ?? Infinity,
     order.cargo[r],
     room,
     fraction * maxQuantity(f, item),

@@ -1,3 +1,4 @@
+import { setOrderNumber, orderNumber } from './loanLedger'
 import * as jobFields from './workplaceColumns'
 import { lotRows, priceRows, type LotRow, type PriceRow } from './groundRows'
 import {
@@ -410,7 +411,7 @@ class QuoteBook {
         rows[i++] = q.retained
         rows[i++] = q.duty
         rows[i++] = q.supply.preference
-        rows[i++] = a && !a.reprice ? a.unitPrice : -1
+        rows[i++] = a && !a.reprice ? orderNumber(a, 'unitPrice') : -1
         rows[i++] = +(k === 0 || q.order !== this.pairs[k - 1].order)
         rows[i++] = q.days
         rows[i++] = auction ? auction.sellerId(q.supply) : 0
@@ -474,7 +475,7 @@ function retryQuote(
   return wasm!.world!.ledger(238, 1 + candidateWidth, (rows) => {
     rows.set([
       0, supply.ask, order.bid, freight, grade, yieldRatio, duty, supply.preference,
-      terms && !terms.reprice ? terms.unitPrice : -1, 1, days, 0,
+      terms && !terms.reprice ? orderNumber(terms, 'unitPrice') : -1, 1, days, 0,
     ])
   })
 }
@@ -514,13 +515,11 @@ function quote(
   const bid = order.bid * Math.min(1, grade)
   // A duty can only lower the bid. Fixed contracts must also cover
   // the floor and fit the pre-duty bid.
-  if (
-    !(floor < bid) ||
-    (terms &&
-      !terms.reprice &&
-      !(terms.unitPrice > floor && terms.unitPrice <= bid))
-  )
-    return
+  if (!(floor < bid)) return
+  if (terms && !terms.reprice) {
+    const price = orderNumber(terms, 'unitPrice')
+    if (!(price > floor && price <= bid)) return
+  }
   const duty = from.ownerId === to.ownerId ? 0 : tariff(w, from.ownerId, to.ownerId, i)
   let price: number, unit: number, landed: number, assessed: number, net: number
   if (wasm?.world) {
@@ -1301,7 +1300,7 @@ export function groundMarket(
     ) return sold
     // A working terminal may carry the remainder, at its own price and
     // delivery date. Keep the remaining order, escrow and contract cap.
-    const left = (terms?.quantity ?? Infinity) - (before - order.columns.left[order.id])
+    const left = (orderNumber(terms, 'quantity') ?? Infinity) - (before - order.columns.left[order.id])
     if (!(left > 0)) return sold
     const regular = quote(retries, w, supply, order, i, regularQuote, terms, true)
     if (!regular) return sold
@@ -1315,7 +1314,7 @@ export function groundMarket(
     order: Request,
     terms: Agreement | undefined,
     manual: boolean,
-    contractLimit = terms?.quantity ?? Infinity,
+    contractLimit = orderNumber(terms, 'quantity') ?? Infinity,
   ) {
     const mass = products[i].mass
     const { columns: buy, id: buyerId } = order
@@ -1595,8 +1594,8 @@ export function groundMarket(
         invoice: invoice?.[3] ?? amount * unit,
       }
       if (terms) {
-        terms.delivered -= amount
-        terms.inTransit += amount
+        setOrderNumber(terms, 'delivered', orderNumber(terms, 'delivered') - amount)
+        setOrderNumber(terms, 'inTransit', orderNumber(terms, 'inTransit') + amount)
         terms.reason = '地上輸送中'
         parcel.agreement = {
           key: lineKey(from, to, i),

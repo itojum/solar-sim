@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import { RegionalBooks, withRegionalBooks } from './regionalBooks'
-import { setLoanBalance } from './loanLedger'
+import { exportLoan, exportBank, setLoanBalance } from './loanLedger'
 import { businessDebt, clientDebt, merchantLoan, openBank, projectCredit, withLoanIndex } from './credit'
 import { externalOffer } from './externalCredit'
 import { coldWorld, relationKey } from './index'
@@ -141,7 +141,7 @@ it('shares borrower links between TS closings and refreshes only changed firm to
   const first = snapshot()
   const firms = first.sites.get('port')!.firms
   expect(firms.get('A')!.debt).toBe(1e16)
-  loan.balance = 0
+  setLoanBalance(loan, 0)
   expect(firms.get('A')!.debt).toBeUndefined()
   expect(firms.get('B')!.debt).toBe(5)
   expect(snapshot()).toBe(first)
@@ -149,12 +149,12 @@ it('shares borrower links between TS closings and refreshes only changed firm to
   setLoanBalance(loan, 4)
   expect(snapshot()).toBe(first)
   expect(firms.get('A')!.debt).toBe(6)
-  bank.book.push({ ...loan, balance: 7 })
+  bank.book.push({ ...exportLoan(loan), balance: 7 })
   expect(snapshot()).toBe(first)
   expect(firms.get('A')!.debt).toBe(13)
-  const copy = structuredClone(bank)
+  const copy = structuredClone(exportBank(bank))
   expect(snapshot(copy)).not.toBe(first)
-  expect(JSON.stringify(copy)).toBe(JSON.stringify(bank))
+  expect(JSON.stringify(exportBank(copy))).toBe(JSON.stringify(exportBank(bank)))
   bank.book = [other]
   expect(snapshot()).not.toBe(first)
 })

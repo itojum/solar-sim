@@ -1,3 +1,6 @@
+import { exportWorld } from './branchLedger'
+import { exportOrder, orderNumber, orderRow } from './loanLedger'
+import { RegionalBooks, withRegionalBooks } from './regionalBooks'
 import { expect, it } from 'vitest'
 import {
   dueAgreements,
@@ -279,4 +282,26 @@ it('reconciles open, expired and missed commodity agreements in batches in Wasm'
   for (const kind of [138, 139, 140]) expect(e.world!.counts[kind]).toBeGreaterThan(0)
   expect(expected.agreements![lineKey(a, b, 20)]).toBeUndefined()
   expect(expected.agreements![lineKey(a, b, 22)].state).toBe('終了')
+})
+
+it('reuses numeric terms across review and delivery, then resumes from an independent save', () => {
+  const { w, terms, key } = pair()
+  const reference = structuredClone(terms)
+  const books = new RegionalBooks()
+  withRegionalBooks(books, () => dueAgreements(w))
+  expect(terms.quantity).toBeUndefined()
+  expect(Object.getOwnPropertyDescriptor(terms, 'unitPrice')?.get).toBeUndefined()
+  const row = orderRow(terms)!
+  expect(row.columns.quantity[row.id]).toBe(reference.quantity)
+  expect(JSON.stringify(exportOrder(terms))).toBe(JSON.stringify(reference))
+  const saved = structuredClone(exportWorld(w))
+  const next = saved.agreements![key]
+  expect(next).toStrictEqual(reference)
+  w.day = saved.day = reference.next
+  withRegionalBooks(books, () => commerce(w))
+  withRegionalBooks(new RegionalBooks(), () => commerce(saved))
+  expect(orderRow(terms)).toBe(row)
+  expect(orderRow(next)!.columns).not.toBe(row.columns)
+  expect(orderNumber(terms, 'delivered')).toBeGreaterThan(reference.delivered)
+  expect(exportOrder(next)).toStrictEqual(exportOrder(terms))
 })

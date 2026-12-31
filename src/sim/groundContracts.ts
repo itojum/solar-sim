@@ -1,3 +1,4 @@
+import { orderNumber } from './loanLedger'
 import { priceRows } from './groundRows'
 import { engine } from '../wasm/engine'
 import type { Agreement } from './agreements'
@@ -64,7 +65,7 @@ export function contractQuotes(
           days <= 30 ? 1 : retention(i, days - 30),
           tariff(w, from.ownerId, to.ownerId, i),
           supply.preference,
-          a.unitPrice,
+          orderNumber(a, 'unitPrice'),
           +!!a.reprice,
           i < 5 ? to.balance[resources[i]] : 0,
           p.used[i],

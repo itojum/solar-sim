@@ -1,3 +1,4 @@
+import { orderNumber } from './loanLedger'
 import { shipIds } from './shipIds'
 import type { Contract } from './commerce'
 import { mineProduct } from './factories'
@@ -68,8 +69,8 @@ export function paymentPlan(w: World) {
       !line.cycle ||
       a.state !== '有効' ||
       a.reprice ||
-      a.expires < Math.max(w.day, a.next) ||
-      a.interval <= 0
+      orderNumber(a, 'expires') < Math.max(w.day, orderNumber(a, 'next')) ||
+      orderNumber(a, 'interval') <= 0
     )
       continue
     const b = w.bases[a.from],
@@ -87,16 +88,17 @@ export function paymentPlan(w: World) {
     const row = entry(
       b,
       a.item,
-      Math.max(0, a.next - w.day) + (mineProduct(a.item) ? 0 : line.cycle / 2),
+      Math.max(0, orderNumber(a, 'next') - w.day) + (mineProduct(a.item) ? 0 : line.cycle / 2),
     )
     let privateOrders = 0
     for (const id in a.suppliers) privateOrders += a.suppliers[id].ordered
-    const share = a.ordered > 0 ? Math.max(0, 1 - privateOrders / a.ordered) : 1
+    const ordered = orderNumber(a, 'ordered')
+    const share = ordered > 0 ? Math.max(0, 1 - privateOrders / ordered) : 1
     row.ordered = Math.min(
       b.supplyOrders[a.item],
-      row.ordered + (30 * a.quantity * share) / a.interval,
+      row.ordered + (30 * orderNumber(a, 'quantity') * share) / orderNumber(a, 'interval'),
     )
-    row.price = Math.min(row.price, a.unitPrice)
+    row.price = Math.min(row.price, orderNumber(a, 'unitPrice'))
     if (a.deposit && !a.segregated) row.deposit = (row.deposit ?? 0) + a.deposit
   }
   // A merchant inquiry has no guaranteed departure or invoice. Budget one

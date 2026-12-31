@@ -1,3 +1,4 @@
+import { setLoanNumber, setLoanBalance, loanNumber, loanBalance } from './loanLedger'
 import * as jobFields from './workplaceColumns'
 import * as branchFacts from './branchFacts'
 import { YEAR, resources } from './core'
@@ -112,10 +113,10 @@ export function cargoFunds(w: World, sites: Base[]) {
         x.customerFunds ?? 0,
         x.reserves,
         x.advanced ?? 0,
-        old?.missed ?? 0,
+        loanNumber(old, 'missed') ?? 0,
         +(bank.crisis && delinquent(bank, b, name)),
-        old?.balance ?? 0,
-        old?.rate ?? 0,
+        loanBalance(old) ?? 0,
+        loanNumber(old, 'rate') ?? 0,
         recipe.length,
         0,
         0,
@@ -169,7 +170,7 @@ export function cargoFunds(w: World, sites: Base[]) {
         balance = data[at + 31],
         rate = data[at + 32]
       if (old) {
-        old.balance = balance
+        setLoanBalance(old, balance)
         if (paid) audit?.settle(old, paid, false)
       }
       if (data[at + 36]) audit?.shortage(b, name)
@@ -186,8 +187,8 @@ export function cargoFunds(w: World, sites: Base[]) {
           cargo: true,
         }
         if (old) {
-          old.principal = balance
-          old.rate = rate
+          setLoanNumber(old, 'principal', balance)
+          setLoanNumber(old, 'rate', rate)
         } else bank.book.push(loan)
         audit?.draw(loan, b, name, amount, plan.get(b))
       }

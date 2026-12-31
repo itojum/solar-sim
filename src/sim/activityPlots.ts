@@ -1,3 +1,4 @@
+import { loanBalance } from './loanLedger'
 import * as jobFields from './workplaceColumns'
 import * as branchFacts from './branchFacts'
 import { beginPlots, type PlotBatch } from './plotWasm'
@@ -34,9 +35,9 @@ export function closeActivityPlots(w: World, shared?: PlotBatch) {
       p.last = w.day
       if (!existing) {
         for (const loan of w.factions[b.ownerId].bank?.book ?? []) {
-          if (loan.base !== id || loan.name !== name || !(loan.balance > 0)) continue
-          if (batch) batch.loan(p, loan.balance)
-          else p.pledged += loan.balance
+          if (loan.base !== id || loan.name !== name || !(loanBalance(loan) > 0)) continue
+          if (batch) batch.loan(p, loanBalance(loan))
+          else p.pledged += loanBalance(loan)
         }
       }
       if (batch) {

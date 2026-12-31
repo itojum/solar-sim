@@ -1,3 +1,4 @@
+import { exportBank } from '../sim/loanLedger'
 import { exportShop, exportWorld } from '../sim/branchLedger'
 import { engine } from '../wasm/engine'
 import { startMonthly, type Monthly } from './monthly'
@@ -115,6 +116,7 @@ function frame(candidate?: World, fraction = credit) {
         id,
         {
           ...f,
+          bank: f.bank && exportBank(f.bank),
           budget: f.budget ? { ...f.budget, finance: undefined } : undefined,
           accounts: f.accounts && lightweight(f.accounts),
           // Live inspectors need only the active path; ledgers and trials
@@ -409,8 +411,7 @@ onmessage = (e: MessageEvent<Request>) => {
             ...save,
             regionDetail: m.regionDetail,
             world: {
-              ...w,
-              ships: save.world.ships,
+              ...save.world,
               skillPlan: undefined,
               // Forecast inputs stay in the worker; views only need the decisions.
               bases: Object.fromEntries(
@@ -427,7 +428,7 @@ onmessage = (e: MessageEvent<Request>) => {
                 ]),
               ),
               factions: Object.fromEntries(
-                Object.entries(w.factions).map(([id, f]) => [
+                Object.entries(save.world.factions).map(([id, f]) => [
                   id,
                   {
                     ...f,

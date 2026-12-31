@@ -1,5 +1,6 @@
+import { exportWorld } from './branchLedger'
 import { RegionalBooks, withRegionalBooks } from './regionalBooks'
-import { loanBalance, setLoanBalance } from './loanLedger'
+import { exportBank, exportLoan, loanBalance, setLoanBalance } from './loanLedger'
 import { material } from './materialId'
 import { expect, it } from 'vitest'
 import { createWorld, step } from './index'
@@ -283,7 +284,7 @@ function businessDebt() {
   function next() {
     w.day += 90
     creditMonth(w)
-    expect(bank.loans).toBeCloseTo(bank.book.reduce((n, l) => n + l.balance, 0))
+    expect(bank.loans).toBeCloseTo(bank.book.reduce((n, l) => n + loanBalance(l), 0))
     expect(bank.cash + bank.loans).toBeCloseTo(
       bank.equity + bank.deposits + (bank.funding ?? 0),
     )
@@ -385,21 +386,22 @@ it('keeps loan balances across quarter close, restoration and standalone payment
   const { x, loan, next, w, f, bank } = businessDebt()
   x.reserves = 67
   withRegionalBooks(new RegionalBooks(), next)
-  expect(Object.getOwnPropertyDescriptor(loan, 'balance')?.get).toBeDefined()
+  expect(Object.getOwnPropertyDescriptor(loan, 'balance')?.get).toBeUndefined()
+  expect(loan.balance).toBeUndefined()
   expect(loanBalance(loan)).toBe(153)
   x.reserves = 100
-  const restored = structuredClone(w)
+  const restored = structuredClone(exportWorld(w))
   const copy = restored.factions[f.id].bank!.book[0]
-  expect(JSON.stringify(copy)).toBe(JSON.stringify(loan))
+  expect(JSON.stringify(copy)).toBe(JSON.stringify(exportLoan(loan)))
   expect(Object.getOwnPropertyDescriptor(copy, 'balance')?.get).toBeUndefined()
   next()
   restored.day += 90
   withRegionalBooks(new RegionalBooks(), () => creditMonth(restored))
-  expect(JSON.stringify(restored.factions[f.id].bank)).toBe(JSON.stringify(bank))
+  expect(JSON.stringify(exportWorld(restored).factions[f.id].bank)).toBe(JSON.stringify(exportBank(bank)))
   expect(loanBalance(copy)).toBe(140)
-  copy.balance = 7
+  setLoanBalance(copy, 7)
   expect(loanBalance(copy)).toBe(7)
-  expect(loan.balance).toBe(140)
+  expect(loanBalance(loan)).toBe(140)
 })
 
 it('keeps stable balance slots after a merger, compaction and page growth', () => {
@@ -421,13 +423,13 @@ it('keeps stable balance slots after a merger, compaction and page growth', () =
   expect(bank.book[69]).toBe(lines[69])
   setLoanBalance(loan, 1)
   setLoanBalance(lines[0], 2)
-  expect(lines[0].balance).toBe(2)
-  expect(lines[69].balance).toBe(160)
+  expect(loanBalance(lines[0])).toBe(2)
+  expect(loanBalance(lines[69])).toBe(160)
   withRegionalBooks(new RegionalBooks(), () => withLoanIndex(() => {
     const debt = clientDebt(bank, loan.base)
     expect(debt?.get('閉鎖済')).toBeUndefined()
     expect(debt?.get('試験')).toBe(69 * 160 + 2)
-    lines[0].balance = 4
+    setLoanBalance(lines[0], 4)
     expect(debt?.get('試験')).toBe(69 * 160 + 4)
   }))
 })
@@ -444,10 +446,11 @@ it('publishes a fresh merchant loan in save order before recording draws', () =>
     expect(financePurchase(plain.f, plain.b, amount)).toBe(true)
   }
   const loan = bank.book[1]
-  expect(Object.getOwnPropertyDescriptor(loan, 'balance')?.get).toBeDefined()
+  expect(Object.getOwnPropertyDescriptor(loan, 'balance')?.get).toBeUndefined()
+  expect(loan.balance).toBeUndefined()
   expect(loanBalance(loan)).toBe(120)
   expect(loan.merchant).toBe(120)
-  expect(JSON.stringify(bank.book)).toEqual(JSON.stringify(plain.bank.book))
+  expect(JSON.stringify(exportBank(bank).book)).toEqual(JSON.stringify(plain.bank.book))
   collectPurchase(b, bank, 50)
   expect(loanBalance(loan)).toBe(70)
 })

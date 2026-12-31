@@ -1,3 +1,4 @@
+import { setOrderNumber } from './loanLedger'
 import { engine } from '../wasm/engine'
 import { lineReview } from './linesWasm'
 import { rations } from './materialId'
@@ -195,7 +196,7 @@ export function postpone(w: World, l: SupplyLine) {
   if (w.lines?.[key] !== l) return
   l.next = w.day + 30
   const terms = w.agreements?.[key]
-  if (terms) terms.next = l.next
+  if (terms) setOrderNumber(terms, 'next', l.next)
 }
 // Private working capital: cash and trade credit against value added.
 // Account for funds already tied up until cargo is delivered.

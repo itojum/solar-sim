@@ -1,3 +1,5 @@
+import { regionalBooks } from './regionalBooks'
+import { bindOrder, orderRow, orderNumber, setOrderNumber } from './loanLedger'
 import { GroundIndex } from './groundIndex'
 import { engine } from '../wasm/engine'
 import { agreementReview, portOrders } from './linesWasm'
@@ -52,22 +54,24 @@ type Entry = {
   groundId?: number
 }
 const groundBooks = new WeakMap<Entry[], GroundIndex>()
-type Routes = { bases: ReturnType<typeof baseIndex>; rows: Entry[] }
+type Routes = { numeric: boolean; bases: ReturnType<typeof baseIndex>; rows: Entry[] }
 const indexes = new WeakMap<Ledger, Routes>()
 function entries(w: World, ledger: Ledger) {
   const bases = baseIndex(w)
   const index = indexes.get(ledger)
-  if (index?.bases === bases) return index.rows
+  const numeric = !!regionalBooks && !engine?.world
+  if (index?.bases === bases && (index.numeric || !numeric)) return index.rows
   // Only resolve addresses here. Ownership, blockades and every payment
   // condition are still read from the live ports on each pass.
   const rows: Entry[] = []
   for (const key in ledger) {
     const agreement = ledger[key]
+    if (numeric) bindOrder(ledger, agreement)
     const from = w.bases[agreement.from],
       to = w.bases[agreement.to]
     rows.push({ key, agreement, from, to })
   }
-  indexes.set(ledger, { bases, rows })
+  indexes.set(ledger, { numeric, bases, rows })
   return rows
 }
 
@@ -99,7 +103,8 @@ export function agreedPrice(
 ) {
   if (!(floor < bid)) return 0
   if (!a || a.reprice) return (floor + bid) / 2
-  return a.unitPrice > floor && a.unitPrice <= bid ? a.unitPrice : 0
+  const price = orderNumber(a, 'unitPrice')
+  return price > floor && price <= bid ? price : 0
 }
 
 // The route sets common freight terms. Each call-off is a separate
@@ -172,19 +177,20 @@ export function placeOrder(
     reprice: undefined,
   })
   if (!old) {
-    a.inTransit = 0
+    if (regionalBooks && !engine?.world) bindOrder(books, a)
+    setOrderNumber(a, 'inTransit', 0)
     indexes.get(books)?.rows.push({ key, agreement: a, from, to })
   }
   if (payment || a.reprice) a.payment = payment
   confirmOrder(w, a, quantity, price, demand, interval)
   bindSellers(a, manifest, !!ship || delayed)
   if (ship) {
-    a.inTransit += quantity
+    setOrderNumber(a, 'inTransit', orderNumber(a, 'inTransit') + quantity)
     ship.agreement = { key, start: a.start, quantity }
     const line = w.lines?.[key]
     if (line) {
-      line.interval = a.interval
-      line.next = a.next
+      line.interval = orderNumber(a, 'interval')
+      line.next = orderNumber(a, 'next')
     }
     a.reason = '輸送中'
   } else delivered(a, quantity)
@@ -200,26 +206,26 @@ function confirmOrder(
   interval: number,
 ) {
   if (a.reprice) {
-    a.unitPrice = price
-    a.renewals++
-    a.expires = w.day + term
+    setOrderNumber(a, 'unitPrice', price)
+    setOrderNumber(a, 'renewals', orderNumber(a, 'renewals') + 1)
+    setOrderNumber(a, 'expires', w.day + term)
     // Raw JSON can enter here before layOutWorld restores the empty
     // slots. Append the flag again after the counter and first manifest.
     // An active contract has an empty ended slot only in the full layout.
     if ('ended' in a) a.reprice = undefined
     else delete a.reprice
-    a.fulfilledAtRenewal = a.delivered
-    a.quantity = Math.min(quantity, (demand * interval) / 30)
+    a.fulfilledAtRenewal = orderNumber(a, 'delivered')
+    setOrderNumber(a, 'quantity', Math.min(quantity, (demand * interval) / 30))
   }
-  a.ordered += quantity
+  setOrderNumber(a, 'ordered', orderNumber(a, 'ordered') + quantity)
   // A cargo larger than the agreed lot also covers the following ones.
-  a.next = w.day + Math.max(a.interval, interval)
+  setOrderNumber(a, 'next', w.day + Math.max(orderNumber(a, 'interval'), interval))
   a.state = '有効'
-  a.misses = 0
+  setOrderNumber(a, 'misses', 0)
 }
 
 function delivered(a: Agreement, quantity: number) {
-  a.delivered += quantity
+  setOrderNumber(a, 'delivered', orderNumber(a, 'delivered') + quantity)
   a.reason = '域内納入済み'
 }
 
@@ -257,8 +263,8 @@ export function acceptOrder(
       seller.delivered +=
         line.units * Math.max(0, Math.min(1, received / tag.quantity))
     }
-  a.inTransit = Math.max(0, a.inTransit - tag.quantity)
-  a.delivered += Math.max(0, Math.min(tag.quantity, received))
+  setOrderNumber(a, 'inTransit', Math.max(0, orderNumber(a, 'inTransit') - tag.quantity))
+  setOrderNumber(a, 'delivered', orderNumber(a, 'delivered') + Math.max(0, Math.min(tag.quantity, received)))
   if (a.state === '終了') return
   a.reason = received > 0 ? '荷受け済み' : '未納・輸送失敗'
   if (!(received > 0)) a.state = '保留'
@@ -314,10 +320,13 @@ export function dueAgreements(w: World, items = 0) {
       if (due) local.push(a)
       continue
     }
+    const row = orderRow(a)
+    const inTransit = row ? row.columns.inTransit[row.id] : a.inTransit
+    const expires = row ? row.columns.expires[row.id] : a.expires
     if (
       a.state === '終了' &&
-      !a.inTransit &&
-      w.day - (a.ended ?? a.expires) >= 90
+      !inTransit &&
+      w.day - (a.ended ?? expires) >= 90
     ) {
       book?.retire(entry)
       delete w.agreements[key]
@@ -340,18 +349,20 @@ export function dueAgreements(w: World, items = 0) {
       end(w, key, a, '所有国変更・通商停止')
       continue
     }
-    if (a.misses >= 6) {
+    const misses = row ? row.columns.misses[row.id] : a.misses
+    if (misses >= 6) {
       end(w, key, a, '連続見送りで打ち切り')
       continue
     }
-    if (w.day >= a.expires) {
-      if (a.inTransit > 0 && a.delivered <= (a.fulfilledAtRenewal ?? 0)) {
+    if (w.day >= expires) {
+      const delivered = row ? row.columns.delivered[row.id] : a.delivered
+      if (inTransit > 0 && delivered <= (a.fulfilledAtRenewal ?? 0)) {
         a.state = '保留'
         a.reason = '初回の荷受け待ち'
       } else if (
         !lineDemand(to, a.item) ||
-        a.misses >= 3 ||
-        a.delivered <= (a.fulfilledAtRenewal ?? 0)
+        misses >= 3 ||
+        delivered <= (a.fulfilledAtRenewal ?? 0)
       ) {
         end(w, key, a, '満期・需要または納入実績不足')
         continue
@@ -361,7 +372,8 @@ export function dueAgreements(w: World, items = 0) {
         a.reason = '満期・価格再交渉'
       }
     }
-    if (from.bodyId === to.bodyId && !from.ring && !to.ring && a.next <= w.day) {
+    const next = row ? row.columns.next[row.id] : a.next
+    if (from.bodyId === to.bodyId && !from.ring && !to.ring && next <= w.day) {
       if (ground) ground.mark(entry, kept)
       else local.push(a)
     }
@@ -389,8 +401,8 @@ export function ordersByPort(w: World, locked = new Map<string, number>()) {
     if (plan) {
       const status = plan[k + 11]
       if (status !== 0) {
-        a.next = plan[k]
-        a.misses = plan[k + 1]
+        setOrderNumber(a, 'next', plan[k])
+        setOrderNumber(a, 'misses', plan[k + 1])
         if (status === 4) {
           end(w, key, a, '連続見送りで打ち切り')
           continue
@@ -403,16 +415,16 @@ export function ordersByPort(w: World, locked = new Map<string, number>()) {
               ? '在庫・価格・輸送条件を再確認'
               : '発注需要なし'
       }
-    } else if (a.next <= w.day) {
-      a.misses++
+    } else if (orderNumber(a, 'next') <= w.day) {
+      setOrderNumber(a, 'misses', orderNumber(a, 'misses') + 1)
       a.state = '保留'
       if (from.blockade || to.blockade) a.reason = '封鎖中'
       else {
         demand = lineDemand(to, a.item)
         a.reason = demand ? '在庫・価格・輸送条件を再確認' : '発注需要なし'
       }
-      a.next = line?.next ?? w.day + 30
-      if (a.misses >= 6) {
+      setOrderNumber(a, 'next', line?.next ?? w.day + 30)
+      if (orderNumber(a, 'misses') >= 6) {
         end(w, key, a, '連続見送りで打ち切り')
         continue
       }
@@ -429,10 +441,10 @@ export function ordersByPort(w: World, locked = new Map<string, number>()) {
         (from.supplyOrders ??= numericRow(40))[a.item] += quantity
       continue
     }
-    if (a.misses > 1 || from.blockade || to.blockade || a.reprice) continue
+    if (orderNumber(a, 'misses') > 1 || from.blockade || to.blockade || a.reprice) continue
     demand ??= lineDemand(to, a.item)
     if (!demand) continue
     const orders = (from.supplyOrders ??= numericRow(40))
-    orders[a.item] += Math.min(demand, (a.quantity * 30) / a.interval)
+    orders[a.item] += Math.min(demand, (orderNumber(a, 'quantity') * 30) / orderNumber(a, 'interval'))
   }
 }

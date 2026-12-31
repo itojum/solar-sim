@@ -1,3 +1,4 @@
+import { orderNumber } from './loanLedger'
 import {
   appendTransfer,
   currentTransfer,
@@ -277,7 +278,7 @@ export class GroundSales {
             order,
             manual(order.depot, i),
             !!q.agreement,
-            q.agreement?.quantity ?? Infinity,
+            orderNumber(q.agreement, 'quantity') ?? Infinity,
             this.funds,
             n,
           )

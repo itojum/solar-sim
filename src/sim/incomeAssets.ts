@@ -1,3 +1,4 @@
+import { loanNumber, loanBalance } from './loanLedger'
 import * as jobFields from './workplaceColumns'
 import { engine } from '../wasm/engine'
 import { incomeLedger } from './incomeWasm'
@@ -171,8 +172,8 @@ export function readClaims(
     for (const l of loans) {
       if (l.home) {
         const h = w.bases[l.base]?.households
-        if (h) mortgage(h, l.balance)
-      } else if (l.foreign && l.stake > 0) {
+        if (h) mortgage(h, loanBalance(l))
+      } else if (l.foreign && loanNumber(l, 'stake') > 0) {
         let owner = w.factions[l.foreign]
         while (owner?.mergedInto) owner = w.factions[owner.mergedInto]
         if (!owner) continue
@@ -180,7 +181,7 @@ export function readClaims(
         if (l.participants) {
           for (const site in l.participants)
             participant(w, owner, group, site, l.participants[site], stake)
-        } else participant(w, owner, group, l.site, l.stake, stake)
+        } else participant(w, owner, group, l.site, loanNumber(l, 'stake'), stake)
       }
     }
   }

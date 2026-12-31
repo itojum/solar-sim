@@ -1,5 +1,5 @@
 import * as jobFields from './workplaceColumns'
-import { loanBalance, setLoanBalance } from './loanLedger'
+import { loanNumber, setLoanNumber, loanBalance, setLoanBalance } from './loanLedger'
 import type { prepareRepayments } from './creditWasm'
 import type { World, Base, Business } from './types'
 import type { Bank } from './credit'
@@ -72,10 +72,10 @@ export function serviceOperator(
     bank.cash += r[1]
     setLoanBalance(loan, r[0])
     loan.overdue = r[4]
-    loan.missed = r[5]
+    setLoanNumber(loan, 'missed', r[5])
   } else {
-    const interest = (loanBalance(loan) * loan.rate * 90) / YEAR
-    const due = Math.min(loanBalance(loan), loan.principal / 4 + (loan.overdue ?? 0))
+    const interest = (loanBalance(loan) * loanNumber(loan, 'rate') * 90) / YEAR
+    const due = Math.min(loanBalance(loan), loanNumber(loan, 'principal') / 4 + (loan.overdue ?? 0))
     const paid = collect(x, p, l, due + interest)
     const charge = Math.min(paid, interest)
     const principal = Math.min(due, paid - charge)
@@ -83,11 +83,11 @@ export function serviceOperator(
     bank.cash += paid
     setLoanBalance(loan, loanBalance(loan) - principal)
     loan.overdue = Math.max(0, due - principal)
-    loan.missed = paid + 1e-9 < due + interest ? loan.missed + 1 : 0
+    setLoanNumber(loan, 'missed', paid + 1e-9 < due + interest ? loanNumber(loan, 'missed') + 1 : 0)
   }
   l.operating.balance = loanBalance(loan)
-  l.operating.missed = loan.missed
-  if (loan.missed >= 4) {
+  l.operating.missed = loanNumber(loan, 'missed')
+  if (loanNumber(loan, 'missed') >= 4) {
     const r = f?.branches.find((t) => t.base === b.id && t.name === id.activity)
     if (r) r.defaulted = loanBalance(loan)
     else {

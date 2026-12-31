@@ -1,4 +1,5 @@
 import { exportShips } from './shipColumns'
+import { exportBank, exportOrder } from './loanLedger'
 import { exportEquipment, restoreEmployment, workplaceRow } from './workplaceColumns'
 import { exportPlant } from './productionTable'
 import { defineTable } from '../storage/soa'
@@ -101,9 +102,10 @@ export function exportWorld(world: World) {
   const factions = { ...world.factions }
   for (const id in factions) {
     const f = factions[id]
+    if (f.bank) factions[id] = { ...f, bank: exportBank(f.bank) }
     if (!f.tradeWindow?.some((row) => row.made instanceof Float64Array)) continue
     factions[id] = {
-      ...f,
+      ...factions[id],
       tradeWindow: f.tradeWindow.map((row) => ({
         ...row,
         incoming: Array.from(row.incoming),
@@ -112,7 +114,14 @@ export function exportWorld(world: World) {
       })),
     }
   }
-  return { ...world, bases, factions, ships: exportShips(world.ships) }
+  const saved = { ...world, bases, factions }
+  if (world.ships) saved.ships = exportShips(world.ships)
+  if (world.agreements) {
+    const agreements = { ...world.agreements }
+    for (const key in agreements) agreements[key] = exportOrder(agreements[key])
+    saved.agreements = agreements
+  }
+  return saved
 }
 
 export class BranchLedger {
