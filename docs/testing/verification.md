@@ -139,7 +139,7 @@ gh api -X POST repos/itojum/solar-sim/actions/workflows/bench.yml/dispatches \
 | `base` | 比較元のブランチまたは完全なコミットSHA。機能追加と最適化を分けて測るときは最適化直前の版を指定 | `main` |
 | `branch` | 比較対象のブランチ | なし（必須） |
 | `soa` | 比較元の通常TSと比較対象のSoA同期・SoA非同期を同じマシンで測る（10年） | false |
-| `monthly` | 変更後だけTS月次Workerを起動し、同期版と比較（10年のみ、他のエンジン指定と併用不可） | false |
+| `monthly` | 従来のTS直接進行と変更後のTS月次Workerを比較（10年・200年、他のエンジン指定と併用不可） | false |
 | `seeds` | シード。カンマ区切りで4つまでにする | `2026,0,1,3` |
 | `years` | `10` は1台で、両版を交互に3回ずつ測る。`200` はシードごとに1台を使い、両版を同時に1回測る | `10` |
 
@@ -147,7 +147,9 @@ gh api -X POST repos/itojum/solar-sim/actions/workflows/bench.yml/dispatches \
 
 **SoAの3方式比較**では下記の例の実行元と対象を `perf/452-regional-soa` にして `inputs[monthly]=true` を `inputs[soa]=true` に置き換える。比較元は変更前のコミットを指定する。各回・各シードで開始方式を交代し、各方式を3回ずつ測る。30日ごとの経済8指標と最終世界のJSONをハッシュで照合し、差があれば失敗する。指標の採取は計時外。集計条件と結果は[実装履歴](../history/regional-soa.md)を参照。
 
-**月次Workerの比較**では、変更後の版に `src/worker/monthlyBench.ts` が必要。マージ前はワークフローの実行元にも対象ブランチを指定する。両端に同一コミットを指定すれば、その版の同期・非同期だけを比較できる。
+**月次Workerの比較**では、ブラウザの既定経路を測るために `monthly=true` を指定する。指定なしのBenchは比較用の直接進行を使う。200年は各シードを別のマシンで両版同時に1回ずつ測り、各ジョブの概要に月別8指標、終了時の世界JSONの照合結果、最大RSSを出す。通常の200年Benchの20年ごとの統計と末期プロファイルは採取しない。10年は交互に3回測る。どちらも月別指標と最終世界の不一致は失敗とする。
+
+月次比較では、変更後の版に `src/worker/monthlyBench.ts` が必要。マージ前はワークフローの実行元にも対象ブランチを指定する。両端に同一コミットを指定すれば、その版の同期・非同期だけを比較できる。
 
 ```bash
 gh api -X POST repos/itojum/solar-sim/actions/workflows/bench.yml/dispatches \

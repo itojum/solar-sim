@@ -174,6 +174,7 @@ async function measure(bundle) {
       closes: globalThis.__closes,
       residency: engine?.resident?.stats,
       cpuUs: elapsed,
+      peakRssKiB: process.resourceUsage().maxRSS,
       ...timing,
       bases: Object.keys(world.bases).length,
       ships: Object.keys(world.ships).length,
@@ -226,8 +227,11 @@ async function main() {
   if (paired) values.soa = true
   const modes = paired ? ['soa', 'soa', 'worker', 'worker'] : ['sync', 'soa', 'worker']
   if (values.soa) values.monthly = true
-  if (values.monthly && (values.wasm || values.resident || values.together || years > 10 || days < 60))
-    throw Error('--monthly はTS版の60日以上10年以内の交互比較用です')
+  const longMonthly = values.monthly && !values.soa && years === 200 &&
+    values.together && rounds === 1 && seeds.length === 1
+  if (values.monthly && (values.wasm || values.resident ||
+      (!longMonthly && (values.together || years > 10 || days < 60))))
+    throw Error('--monthly はTS版の60日以上10年以内の交互比較、または200年1シード同時1回用です')
   if (values.resident) {
     if (rounds !== 1 || !values.together || seeds.length !== 1 || years !== 200)
       throw new Error('常駐Benchは200年・1シード・同時1回で実行してください')
@@ -262,7 +266,7 @@ async function main() {
         const args = values.soa
           ? [bundle, '', '', modes[side], 'compare']
           : values.monthly
-          ? [bundle, '', '', side ? 'worker' : 'sync']
+          ? [bundle, '', '', side ? 'worker' : 'sync', 'compare']
           : values.resident
           ? [bundle, wasm, side ? 'resident' : 'control']
           : side === 1 && wasm ? [bundle, wasm] : [bundle]
@@ -278,7 +282,7 @@ async function main() {
         pair[side].send({
           seed,
           days: length,
-          statistics: years === 200 && length === days && i === 0,
+          statistics: !longMonthly && years === 200 && length === days && i === 0,
         })
         return result
       }
@@ -319,7 +323,7 @@ async function main() {
         )
       }
       if ((!values.monthly && years === 10 && i === rounds - 1) ||
-          (!values.resident && years === 200 && rounds === 1 && rows.length === 1)) {
+          (!values.monthly && !values.resident && years === 200 && rounds === 1 && rows.length === 1)) {
         for (const child of pair) {
           const response = reply(child)
           child.send(years === 200
@@ -356,8 +360,22 @@ async function main() {
           pairs.reduce((sum, [, head]) => sum + head[key], 0))
         console.log('| ' + [seed, ...totals].join(' | ') + ' |')
       }
+      for (const { seed, pairs } of rows) {
+        for (const [a, b] of pairs) {
+          if (a.economy.length !== Math.floor(days / 30) ||
+              hash(a.economy) !== hash(b.economy)) {
+            const first = a.economy.findIndex((r, j) =>
+              !b.economy[j] || hash(r) !== hash(b.economy[j]))
+            throw Error('月別経済指標が不一致 seed=' + seed + ' 期=' + (first + 1))
+          }
+        }
+        const [a, b] = pairs[0]
+        console.log('シード ' + seed + ' 月別8指標一致 ' + a.economy.length + '期、各' + rounds + '回')
+        if (longMonthly) console.log('最大RSS (KiB) ' + a.peakRssKiB + ' → ' + b.peakRssKiB)
+      }
       if (rows.some(row => row.pairs.some(([a, b]) => a.hash !== b.hash)))
         throw Error('月次Worker比較で世界のハッシュが一致しません')
+      return
     }
     if (!values.monthly && years === 10 && !values.together)
       console.log(deoptReport(seeds, bundles, warmup, days))

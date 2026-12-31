@@ -28,7 +28,7 @@ on:
         default: false
         type: boolean
       monthly:
-        description: 変更後だけTS月次Workerを有効にする（10年、履歴一致を検証）
+        description: TS月次Workerを従来版と比較（10年・200年、月別指標と最終世界を照合）
         default: false
         type: boolean
       wasm:
@@ -82,12 +82,12 @@ jobs:
         id: diff
         shell: bash
         env:
-          INVALID_MONTHLY: ${{ (inputs.monthly || inputs.soa || inputs.soa_pair) && (inputs.years != '10' || inputs.wasm || inputs.resident || inputs.closed || inputs.market_replay) }}
+          INVALID_MONTHLY: ${{ (inputs.monthly || inputs.soa || inputs.soa_pair) && ((inputs.years != '10' && (inputs.soa || inputs.soa_pair)) || inputs.wasm || inputs.resident || inputs.closed || inputs.market_replay) }}
           HEAD_SHA: ${{ steps.head.outputs.commit }}
           ENGINE_COMPARISON: ${{ inputs.soa_pair || inputs.soa || inputs.monthly || inputs.wasm || inputs.resident || inputs.closed || inputs.market_replay }}
         run: |
           if [[ "$INVALID_MONTHLY" = true ]]; then
-            echo "::error::月次Workerは10年のTS版同士で比較してください"
+            echo "::error::月次WorkerはTS同士、SoAの3・4方式比較は10年で実行してください"
             exit 1
           fi
           # もう一方の浅いチェックアウトも参照し、履歴を取得せずに両端を比べる。
@@ -105,7 +105,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.changed == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: ${{ inputs.monthly && inputs.years == '200' && 45 || 20 }}
     strategy:
       fail-fast: false
       matrix:
@@ -178,7 +178,11 @@ jobs:
           report="$GITHUB_STEP_SUMMARY"
           if [ "$YEARS" = 200 ]; then
             options=(--rounds 1 --together --output bench-stats.json)
-            report=bench-report.md
+            if [ "$MONTHLY" = true ]; then
+              options=(--rounds 1 --together)
+            else
+              report=bench-report.md
+            fi
           fi
           if [ "$SOA_PAIR" = true ]; then options+=(--soa-pair); fi
           if [ "$SOA" = true ]; then options+=(--soa); fi
@@ -192,7 +196,7 @@ jobs:
               --seeds "$SEEDS" --years "$YEARS" "${options[@]}"
           } | tee "$report"
       - uses: actions/upload-artifact@v4
-        if: inputs.years == '200'
+        if: ${{ inputs.years == '200' && !inputs.monthly }}
         with:
           name: bench-stats-${{ matrix.seeds }}
           path: |
@@ -202,7 +206,7 @@ jobs:
 
   summary:
     needs: bench
-    if: ${{ !cancelled() && !inputs.closed && inputs.years == '200' && needs.bench.result != 'skipped' }}
+    if: ${{ !cancelled() && !inputs.monthly && !inputs.closed && inputs.years == '200' && needs.bench.result != 'skipped' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
