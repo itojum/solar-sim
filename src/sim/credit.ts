@@ -258,11 +258,29 @@ function* firmLoans(bank: Bank, base: string, name: string) {
     yield bank.book[id - 1]
 }
 
-export function merchantLoan(bank: Bank, base: string) {
+// A market desk lasts one clearing. Keep the location, never the quoted
+// amount. A missing loan can be opened at any time, so never cache a miss.
+export type PurchaseDesk = {
+  merchantLine?: { book: Loan[]; at: number; loan: Loan; row: ReturnType<typeof bindLoan> }
+}
+
+export function merchantLoan(bank: Bank, base: string, desk?: PurchaseDesk) {
+  const line = desk?.merchantLine
+  if (line) {
+    if (
+      line.book === bank.book && line.book[line.at] === line.loan &&
+      line.loan.base === base && line.row.id >= 0
+    ) return line.loan
+    desk.merchantLine = undefined
+  }
   const index = loanIndex(bank)
   if (index) {
     const id = index.sites.get(base)?.merchant
-    return id ? bank.book[id - 1] : undefined
+    if (!id) return
+    const loan = bank.book[id - 1]
+    if (desk && index.columns)
+      desk.merchantLine = { book: bank.book, at: id - 1, loan, row: loanRow(loan)! }
+    return loan
   }
   for (const l of bank.book)
     if (l.base === base && l.merchant !== undefined) return l
@@ -1626,11 +1644,12 @@ export function recoveryLoan(
 
 // One revolving line per port. A voyage falling due cannot call another
 // voyage's principal. Only unpaid amounts after arrival age into default.
-export function purchaseRoom(f: Faction, b: Base, importing = false) {
+export function purchaseRoom(f: Faction, b: Base, importing = false, desk?: PurchaseDesk) {
   const bank = f.bank
   if (!bank || b.blockade) return 0
   if (wasm?.world) return quote(wasm.world, f, b, importing ? 2 : 1)[0]
-  return purchaseLimit(f, b, bank, merchantLoan(bank, b.id), importing)
+  const old = merchantLoan(bank, b.id, desk)
+  return purchaseLimit(f, b, bank, old, importing, desk?.merchantLine?.row ?? (old && loanRow(old)))
 }
 
 function purchaseLimit(
@@ -1639,10 +1658,10 @@ function purchaseLimit(
   bank: Bank,
   old: Loan | undefined,
   importing: boolean,
+  row: ReturnType<typeof loanRow>,
 ) {
   let balance = 0
   if (old) {
-    const row = loanRow(old)
     if ((row ? row.columns.missed[row.id] : old.missed) || old.imports?.[0]?.late) return 0
     balance = row ? row.columns.balance[row.id] : old.balance
   }
@@ -1679,14 +1698,16 @@ export function financePurchase(
   amount: number,
   importDue?: number,
   confirm?: () => boolean,
+  desk?: PurchaseDesk,
 ) {
   if (!(amount > 0)) return true
   const bank = f.bank
   if (!bank || b.blockade) return false
   if (wasm?.world)
     return reservePurchase(wasm.world, f, b, amount, importDue, confirm)
-  const old = merchantLoan(bank, b.id)
-  if (amount > purchaseLimit(f, b, bank, old, importDue !== undefined))
+  const old = merchantLoan(bank, b.id, desk)
+  const row = desk?.merchantLine?.row ?? (old && loanRow(old))
+  if (amount > purchaseLimit(f, b, bank, old, importDue !== undefined, row))
     return false
   // Reserve liquidity before the counterparty draws from a possibly shared
   // bank. A declined second leg must leave neither a loan nor new funding.
@@ -1701,13 +1722,14 @@ export function financePurchase(
       return false
     }
   } else lend(f, amount)
-  return postPurchase(bank, b, old, amount, importDue)
+  return postPurchase(bank, b, old, row, amount, importDue)
 }
 
 function postPurchase(
   bank: Bank,
   b: Base,
   old: Loan | undefined,
+  row: ReturnType<typeof loanRow>,
   amount: number,
   importDue?: number,
 ) {
@@ -1716,7 +1738,6 @@ function postPurchase(
     merchant: 0,
   }
   if (old) {
-    const row = loanRow(loan)
     if (row) {
       setLoanBalance(loan, row.columns.balance[row.id] + amount, row)
       row.columns.principal[row.id] += amount

@@ -21,6 +21,7 @@ import { engine as wasm } from '../wasm/engine'
 import { workplaceSignal } from './companyTrust'
 import { pantry } from './spoilage'
 import { sourceRisk } from './sourceRisk'
+import type { PurchaseDesk } from './credit'
 import { numericRow } from './numericRows'
 import { externalOffer, financeDelivery } from './externalCredit'
 import { exportLimit } from './exportFunds'
@@ -210,7 +211,7 @@ export function groundArrivals(w: World) {
   nextTruck.set(state, next)
 }
 
-export type Depot = {
+export type Depot = PurchaseDesk & {
   funding: Funding
   remaining: number[]
   resale?: Map<number, ResaleBid>
@@ -1146,6 +1147,7 @@ export function groundMarket(
         ? { service: 0, capacity: 0, manualRoom: 0 }
         : handlingCapacity(b)
       const depot: Depot = {
+        merchantLine: undefined,
         funding: funding.forOwner(w.factions[b.ownerId]),
         remaining: row(),
         resale: resales.get(b),
@@ -1240,7 +1242,7 @@ export function groundMarket(
           // Cash alone is a lower bound on approved funds at an open
           // desk. Only price the credit line if it can affect the share.
           if (total > 0 && (!depot.eligible || total > (depot.b.merchants ?? 0))) {
-            const cash = depot.eligible ? approvedRoom(w, depot.b) : 0
+            const cash = depot.eligible ? approvedRoom(w, depot.b, depot) : 0
             if (total > cash) depot.share = cash / total
           }
         }
@@ -1436,7 +1438,7 @@ export function groundMarket(
     // cache a cash-only lower bound as a quote for later lots.
     if (!(cash > full) && (terms || external || !(cash > buy.budget[buyerId]))) {
       if (terms || buy.fundsAt[buyerId] !== buyer.funding.revision) {
-        buy.cash[buyerId] = approvedRoom(w, to)
+        buy.cash[buyerId] = approvedRoom(w, to, buyer)
         if (!terms) buy.fundsAt[buyerId] = buyer.funding.revision
       }
       cash = buy.cash[buyerId]
@@ -1461,7 +1463,7 @@ export function groundMarket(
     } else if (
       !Number.isFinite(bill) ||
       bill < 0 ||
-      (!(bill <= (to.merchants ?? 0)) && !fundImport(w, to, bill, arrive))
+      (!(bill <= (to.merchants ?? 0)) && !fundImport(w, to, bill, arrive, undefined, buyer))
     )
       return
     invalidateFunds(buyer.funding, seller.funding)
