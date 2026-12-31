@@ -29,40 +29,71 @@ type Loan = Bank['book'][number]
 type Borrower = { debt: number | undefined }
 type LoanColumns = ReturnType<typeof loans.allocate>['columns']
 type OrderColumns = ReturnType<typeof orders.allocate>['columns']
-type Row<C> = { columns: C; id: number }
+type Row<C> = { columns: C; id: number; free: number[] }
 const slot = Symbol('loan')
 const contract = Symbol('contract')
 type LoanRow = Row<LoanColumns> & { borrower?: Borrower }
 type Line = Loan & { [slot]?: LoanRow }
 type Terms = Agreement & { [contract]?: Row<OrderColumns> }
 
-function slots<C extends Record<string, Float64Array>>(allocate: (size: number) => { columns: C }) {
-  const pages = new WeakMap<object, { columns: C; used: number }>()
-  const size = 64
-  return (owner: object, item: Record<keyof C, number>): Row<C> => {
-    let page = pages.get(owner)
-    if (!page || page.used === size) {
-      page = { columns: allocate(size).columns, used: 0 }
-      pages.set(owner, page)
+// Each ledger has a single column directory. Growth replaces the views
+// in place so every live handle and index sees the same arrays.
+function slots<C extends Record<string, Float64Array>>(allocate: (n: number) => { columns: C }) {
+  type Pool = { columns: C; used: number; capacity: number; free: number[] }
+  const pools = new WeakMap<object, Pool>()
+  function pool(owner: object) {
+    let data = pools.get(owner)
+    if (!data) {
+      data = { columns: allocate(64).columns, used: 0, capacity: 64, free: [] }
+      pools.set(owner, data)
     }
-    const id = page.used++
-    const columns = page.columns
+    return data
+  }
+  function claim(data: Pool, item: Record<keyof C, number>): Row<C> {
+    const { columns, free } = data
+    const id = free.pop() ?? data.used++
+    if (id === data.capacity) {
+      const next = allocate(2 * data.capacity).columns
+      for (const key in columns) next[key].set(columns[key])
+      Object.assign(columns, next)
+      data.capacity *= 2
+    }
     for (const key in columns) {
       columns[key][id] = item[key]
-      // Reserve the existing key order without a second copy or a getter.
       item[key] = undefined!
     }
-    return { columns, id }
+    return { columns, id, free }
   }
+  // Retired records can still be held by the caller. Materialize their
+  // final values and invalidate the old handle before reusing its ID.
+  function release(row: Row<C>, item: Record<keyof C, number>) {
+    const { columns, id } = row
+    for (const key in columns) item[key] = columns[key][id]
+    row.id = -1
+    row.free.push(id)
+  }
+  return { pool, claim, release }
 }
-const allocateLoan = slots(loans.allocate)
-const allocateOrder = slots(orders.allocate)
+
+const loanSlots = slots(loans.allocate)
+const orderSlots = slots(orders.allocate)
+
+export function releaseLoan(loan: Line) {
+  const row = loan[slot]
+  if (!row) return
+  if (row.borrower) row.borrower.debt = undefined
+  loanSlots.release(row, loan)
+  loan[slot] = undefined
+}
 
 export function bindLoan(bank: Bank, loan: Line, borrower?: Borrower) {
+  const pool = loanSlots.pool(bank)
   let row = loan[slot]
-  if (!row) {
-    row = allocateLoan(bank, loan)
-    Object.defineProperty(loan, slot, { value: row })
+  if (row?.columns !== pool.columns) {
+    // A merger appends contracts from another bank's column directory.
+    if (row) releaseLoan(loan)
+    row = loanSlots.claim(pool, loan)
+    Object.defineProperty(loan, slot, { value: row, writable: true })
   }
   if (borrower) row.borrower = borrower
   return row
@@ -111,11 +142,20 @@ export function setLoanNumber(loan: Line, key: Field, value: number) {
   return value
 }
 
+export function releaseOrder(terms: Terms) {
+  const row = terms[contract]
+  if (!row) return
+  orderSlots.release(row, terms)
+  terms[contract] = undefined
+}
+
 export function bindOrder(book: object, terms: Terms) {
+  const pool = orderSlots.pool(book)
   const existing = terms[contract]
-  if (existing) return existing
-  const row = allocateOrder(book, terms)
-  Object.defineProperty(terms, contract, { value: row })
+  if (existing?.columns === pool.columns) return existing
+  if (existing) releaseOrder(terms)
+  const row = orderSlots.claim(pool, terms)
+  Object.defineProperty(terms, contract, { value: row, writable: true })
   return row
 }
 
