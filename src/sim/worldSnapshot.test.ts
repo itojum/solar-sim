@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { bindLoan, bindOrder, setLoanBalance, setOrderNumber } from './loanLedger'
+import { bindLoan, bindOrder, pendingOrder, setLoanBalance, setOrderNumber, setOrderState } from './loanLedger'
 import { PopulationColumns } from './populationColumns'
 import { bindProduction, productionTable } from './productionTable'
 import { openFleet, setShipNumber } from './shipColumns'
@@ -30,7 +30,7 @@ it('expands all ledgers in the same snapshot without publishing active rows', ()
     },
     agreements: { route: {
       expires: 60, next: 30, interval: 30, quantity: 4, unitPrice: 1,
-      ordered: 1, delivered: 0, inTransit: 1, renewals: 0, misses: 0,
+      ordered: 1, delivered: 0, inTransit: 1, renewals: 0, misses: 0, state: '有効',
     } },
     ships: { vessel: { id: 'vessel', passengers: 3, waitingFuel: 0 } },
   } as unknown as World
@@ -56,6 +56,7 @@ it('expands all ledgers in the same snapshot without publishing active rows', ()
   setPay(port.businesses!.yard, 'payroll', 0)
   setLoanBalance(bank.book[0], 6)
   setOrderNumber(world.agreements!.route, 'delivered', 1)
+  setOrderState(world.agreements!.route, pendingOrder)
   setShipNumber(world.ships.vessel, 'passengers', 0)
   port.occupations!.wages[0] = 11
   port.plant!.quality![0] = 2
@@ -63,6 +64,8 @@ it('expands all ledgers in the same snapshot without publishing active rows', ()
   expect(next.bases.port.businesses!.yard.payroll).toBe(0)
   expect(next.factions.nation.bank!.book[0].balance).toBe(6)
   expect(next.agreements!.route.delivered).toBe(1)
+  expect(next.agreements!.route.state).toBe('保留')
+  expect(saved.agreements!.route.state).toBe('有効')
   expect(next.ships.vessel.passengers).toBe(0)
   expect(next.bases.port.occupations!.wages[0]).toBe(11)
   expect(next.bases.port.plant!.quality![0]).toBe(2)
