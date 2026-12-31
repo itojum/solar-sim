@@ -28,13 +28,34 @@ export function regionalSnapshot(w: World) {
       if (row.length === 4) row.push(0, 0, 0, 0, 0)
       const flow = w.ground.flows[b.id]
       if (!flow) continue
-      for (let j = 0; j < marketFields.length; j++) {
-        const quantities = flow[marketFields[j]]
-        let value = 0
-        for (let i = 0; i < quantities.length; i++)
-          if (quantities[i]) value += quantities[i] * products[i].price
-        row[4 + j] += value
+      // One catalogue pass. Sum each site before adding it to the region
+      // so that both the item order and the rounding of site totals survive.
+      const { ordered, unmet, alternate, exports, curtailed } = flow
+      const size = Math.max(
+        ordered.length,
+        unmet.length,
+        alternate.length,
+        exports.length,
+        curtailed.length,
+      )
+      let orders = 0,
+        missing = 0,
+        substitutes = 0,
+        sold = 0,
+        lost = 0
+      for (let i = 0; i < size; i++) {
+        const price = products[i].price
+        if (ordered[i]) orders += ordered[i] * price
+        if (unmet[i]) missing += unmet[i] * price
+        if (alternate[i]) substitutes += alternate[i] * price
+        if (exports[i]) sold += exports[i] * price
+        if (curtailed[i]) lost += curtailed[i] * price
       }
+      row[4] += orders
+      row[5] += missing
+      row[6] += substitutes
+      row[7] += sold
+      row[8] += lost
     }
   }
   return rows

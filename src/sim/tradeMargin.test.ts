@@ -106,3 +106,30 @@ it('extends the chain of an older save at the opening price level', () => {
   for (const f of Object.values(w.factions))
     expect(Number.isFinite(f.accounts!.real)).toBe(true)
 })
+
+it('posts third-party haulage once and resets the aggregate columns on reclose', () => {
+  const { w, a, b } = pair()
+  const carrier = Object.values(w.factions).find(
+    (f) => f.id !== a.ownerId && f.id !== b.ownerId,
+  )!
+  const buyer = w.factions[b.ownerId]
+  const imports = buyer.accounts!.imports
+  const exports = w.factions[a.ownerId].accounts!.exports
+  bookSale(w, a, b, 21, 5, 16, 60, a.ownerId, 0, 0, undefined, 1, 50, 4)
+  const sale = w.unposted![0]
+  sale.haulage = { owner: carrier.id, amount: 7 }
+  closeAccounts(w)
+  expect(carrier.accounts!.profit).toBe(7 * annual)
+  expect(carrier.accounts!.tradeOutput).toBe(7 * annual)
+  expect(b.accounts!.profit).toBe(7 * annual)
+  expect(w.bodyAccounts![b.bodyId].profit).toBe(
+    7 * annual + (a.bodyId === b.bodyId ? sale.profit * annual : 0),
+  )
+  expect(buyer.accounts!.imports).toBe(imports + sale.value * annual)
+  expect(buyer.accounts!.customs).toBe(sale.tariff * annual)
+  expect(w.factions[a.ownerId].accounts!.exports).toBe(exports + sale.value * annual)
+  closeAccounts(w)
+  expect(carrier.accounts!.profit).toBe(0)
+  expect(buyer.accounts!.customs).toBe(0)
+  expect(buyer.accounts!.incoming[21]).toBe(0)
+})
