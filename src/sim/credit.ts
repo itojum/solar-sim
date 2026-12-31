@@ -1011,6 +1011,7 @@ function successor(w: World, id: string) {
 // earnings and recent sales qualify. Investment and mortgages stay frozen.
 function crisisLimit(bank: Bank, b: Base, name: string, x: Business) {
   const trend = branchFacts.earningsTrend(x)
+  const firm = decisionRow(x)
   if (
     findLoan(
       bank,
@@ -1022,8 +1023,8 @@ function crisisLimit(bank: Bank, b: Base, name: string, x: Business) {
   if (
     x.badDebt ||
     x.arrears ||
-    branchFacts.losses(x) ||
-    !(branchFacts.profit(x) > 0) ||
+    (firm ? firm.columns.losses[firm.id] : branchFacts.losses(x)) ||
+    !((firm ? firm.columns.profit[firm.id] : branchFacts.profit(x)) > 0) ||
     !(trend && trend > 0)
   )
     return 0

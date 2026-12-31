@@ -21,12 +21,14 @@ import type { Base, Business, Faction, World, FactoryProject } from './types'
 export function investor(b: Base, needed: number, except: string) {
   let best = 0,
     name = ''
+  const decisions = firmDecisions(b)
   for (const key in b.businesses) {
     if (key === except || key === '商社') continue
     const x = b.businesses[key]
+    const id = decisions?.ids[key]
     if (
       jobFields.state(x) !== '稼働' ||
-      branchFacts.profit(x) <= 0 ||
+      (id === undefined ? branchFacts.profit(x) : decisions!.columns.profit[id]) <= 0 ||
       x.arrears ||
       x.subsidy
     )
