@@ -1,4 +1,4 @@
-import { orderNumber } from './loanLedger'
+import { activeOrder, orderNumber, orderState } from './loanLedger'
 import * as jobFields from './workplaceColumns'
 import * as branchFacts from './branchFacts'
 import { engine } from '../wasm/engine'
@@ -116,7 +116,7 @@ export function reserveLot(w: World, a: Agreement, room: number) {
     !x ||
     jobFields.state(x) === '閉鎖' ||
     x.newHire ||
-    a.state !== '有効' ||
+    orderState(a) !== activeOrder ||
     a.reprice ||
     orderNumber(a, 'next') >= orderNumber(a, 'expires') ||
     from.blockade ||
