@@ -463,15 +463,20 @@ export function retrain(b: Base, places = courseSeats(b)) {
 // A plant without hands makes nothing, so its books show a loss and it could
 // never offer the wage that would bring them back. With money to pay the first
 // month and orders waiting it bids on the margin those orders promise.
-function prospects(b: Base, name: string, x: Business) {
+function prospects(
+  b: Base,
+  name: string,
+  x: Business,
+  statement: Pick<Business, 'revenue' | 'profit'>,
+) {
   const p = b.plant
   if (
     !p?.productionCost ||
-    branchFacts.revenue(x) ||
-    !(branchFacts.profit(x) < 0) ||
     !(x.reserves > 0) ||
     !x.openings ||
-    (x.workers ?? 0) > 0.5 * x.openings
+    (x.workers ?? 0) > 0.5 * x.openings ||
+    statement.revenue ||
+    !(statement.profit < 0)
   )
     return
   let best: number | undefined
@@ -766,7 +771,11 @@ function prepareOffers(
     x.hours = force ? hours : 0
     x.reinvested = 0
     const prior = prev ? (x.workers ?? 0) : 0
-    const promise = factory && prev ? prospects(b, name, x) : undefined
+    const statement = rows ? x : branchFacts.read(x, scratch)
+    const promise =
+      factory && prev
+        ? prospects(b, name, x, rows ? branchFacts.readOutput(x, scratch) : statement)
+        : undefined
     const skill = school
       ? 1.65
       : name === '造船所'
@@ -817,7 +826,6 @@ function prepareOffers(
     }
     const shortage =
       prev && x.openings ? Math.max(0, 1 - prior / x.openings) : 0
-    const statement = branchFacts.read(x, scratch)
     const plan =
       promise === undefined && regionalBooks
         ? regionalBooks.offerIndex(b, x)

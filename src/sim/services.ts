@@ -626,15 +626,15 @@ export function reviewServices(b: Base, planned = false, fields?: Landscape) {
         (m.served - m.remoteIn + m.remoteOut) / m.capacity,
         fields?.[name],
       )
-    branchFacts.setLosses(
+    const losses = branchFacts.setLosses(
       x,
       branchFacts.profit(x) < 0 ? branchFacts.losses(x) + 1 : 0,
     )
-    x.rate = demand ? (branchFacts.losses(x) >= 3 ? 0.8 : 1) : 0
+    x.rate = demand ? (losses >= 3 ? 0.8 : 1) : 0
     x.state = !demand ? '休止' : x.rate < 1 ? '減産' : '稼働'
     x.reason = !demand
       ? '家計の注文待ち'
-      : branchFacts.losses(x) >= 3
+      : losses >= 3
         ? '採算悪化でシフトを縮小'
         : revenue < 0.98 * demand
           ? '受注に対して人員不足'

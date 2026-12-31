@@ -169,13 +169,15 @@ class Entries {
   // The input IDs stay on the progression side. Reuse unchanged ranges
   // when this page comes around again, even after ownership transfer.
   ranges: { ids: Uint32Array; offset: number }[] = []
-  items = new WeakMap<Business, number[]>()
+  // Absolute positions make stale slots precede the current page, even
+  // when a plant skipped a month or changed its product mix.
+  firstFactory = 0
+  readonly items = new WeakMap<Business, number[]>()
   reset() {
     this.jobs.reset()
     this.packet.offers = undefined
+    this.firstFactory += this.packet.count - this.packet.branches
     this.packet.count = this.packet.branches = this.packet.groups = 0
-
-    this.items = new WeakMap()
   }
   restore(p: RegionPacket) {
     if (p.offers && p.offers.capacity === this.jobs.count)
@@ -304,14 +306,14 @@ export class RegionalBooks {
     }
     let items = e.items.get(head)
     if (!items) e.items.set(head, (items = []))
-    items[item] = k
+    items[item] = e.firstFactory + k
     const a = e.factories.columns
     a.scale[k] = scale
     a.normal[k] = normal
     a.price[k] = price
     a.lines[k] = lines
     a.inputs[k] = NaN
-    const j = this.prior.items.get(head)?.[item] ?? -1,
+    const j = (this.prior.items.get(head)?.[item] ?? -1) - this.prior.firstFactory,
       r = this.prior.factories.columns
     const hit =
       j >= 0 &&

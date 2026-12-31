@@ -171,3 +171,20 @@ it('invalidates billed groups once and keeps missing and zero facts distinct', (
   expect(branchFacts.cost(first.shop)).toBe(3)
   expect(branchFacts.earningsTrend(first.shop)).toBeCloseTo(3.55)
 })
+
+it('retargets bound and pending rows together when a live ledger grows', () => {
+  const book = new BranchLedger()
+  const first = [branch(3)]
+  book.record(first)
+  const original = book.begin()
+  book.record(first)
+  const added = Array.from({ length: 512 }, (_, i) => branch(i))
+  book.record(added)
+  branchFacts.setProfit(first[0].shop, 7)
+  const grown = book.begin()
+  expect(grown.buffer).not.toBe(original.buffer)
+  for (const entry of [first[0], added[0], added[511]])
+    expect(branchRow(entry.shop)!.columns.profit.buffer).toBe(grown.buffer)
+  expect(exportShop(first[0].shop).profit).toBe(7)
+  expect(exportShop(added[511].shop).profit).toBe(511)
+})

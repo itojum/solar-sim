@@ -304,3 +304,20 @@ it('ignores a hiring factor changed during the request and a delayed reply', () 
     expect(regionalBooks!.prior.jobs.result!.columns.margin[0]).toBe(1 / 3)
   })
 })
+
+it('ignores old factory slots after a product disappears from a reused page', () => {
+  const { monthly, reply } = fixture()
+  const shop = {} as Business
+  const other = {} as Business
+  let previous: Business | undefined
+  for (const head of [shop, shop, other, shop, shop]) {
+    monthly.advance(29, () => {
+      const book = regionalBooks!
+      const row = book.factory(head, 5, 4, 3, 10, 2)
+      expect(row.fixed !== undefined).toBe(head === shop && previous === shop)
+    })
+    monthly.advance(0, () => {})
+    reply()
+    previous = head
+  }
+})

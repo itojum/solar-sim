@@ -9,7 +9,7 @@ export function profit(shop?: Business) {
   if (!shop) return undefined
   const row = branchRow(shop)
   if (!row) return shop.profit
-  const a = row.ledger.table.columns
+  const a = row.columns
   return a.profit[row.id]
 }
 export function losses(shop: Business): number
@@ -18,35 +18,35 @@ export function losses(shop?: Business) {
   if (!shop) return undefined
   const row = branchRow(shop)
   if (!row) return shop.losses
-  const a = row.ledger.table.columns
+  const a = row.columns
   return a.losses[row.id]
 }
 export function capacity(shop?: Business) {
   if (!shop) return undefined
   const row = branchRow(shop)
   if (!row) return shop.capacity
-  const a = row.ledger.table.columns
+  const a = row.columns
   return a.present[row.id] & present.capacity ? a.capacity[row.id] : undefined
 }
 export function revenue(shop?: Business) {
   if (!shop) return undefined
   const row = branchRow(shop)
   if (!row) return shop.revenue
-  const a = row.ledger.table.columns
+  const a = row.columns
   return a.present[row.id] & present.revenue ? a.revenue[row.id] : undefined
 }
 export function cost(shop?: Business) {
   if (!shop) return undefined
   const row = branchRow(shop)
   if (!row) return shop.cost
-  const a = row.ledger.table.columns
+  const a = row.columns
   return a.present[row.id] & present.cost ? a.cost[row.id] : undefined
 }
 export function earningsTrend(shop?: Business) {
   if (!shop) return undefined
   const row = branchRow(shop)
   if (!row) return shop.earningsTrend
-  const a = row.ledger.table.columns
+  const a = row.columns
   return a.present[row.id] & present.earningsTrend
     ? a.earningsTrend[row.id]
     : undefined
@@ -55,7 +55,7 @@ export function turnoverTrend(shop?: Business) {
   if (!shop) return undefined
   const row = branchRow(shop)
   if (!row) return shop.turnoverTrend
-  const a = row.ledger.table.columns
+  const a = row.columns
   return a.present[row.id] & present.turnoverTrend
     ? a.turnoverTrend[row.id]
     : undefined
@@ -71,7 +71,7 @@ function update(
   value: number | undefined,
 ) {
   const { ledger, group, id } = row
-  const flags = ledger.table.columns.present
+  const flags = row.columns.present
   const mask = flags[id]
   if (value === undefined) {
     if (!(mask & bit)) return
@@ -87,21 +87,21 @@ function update(
 
 export function setProfit(shop: Business, value: number) {
   const row = branchRow(shop)
-  if (row) update(row, row.ledger.table.columns.profit, present.profit, value)
+  if (row) update(row, row.columns.profit, present.profit, value)
   else shop.profit = value
   return value
 }
 
 export function setLosses(shop: Business, value: number) {
   const row = branchRow(shop)
-  if (row) update(row, row.ledger.table.columns.losses, present.losses, value)
+  if (row) update(row, row.columns.losses, present.losses, value)
   else shop.losses = value
   return value
 }
 
 export function setRevenue(shop: Business, value: number | undefined) {
   const row = branchRow(shop)
-  if (row) update(row, row.ledger.table.columns.revenue, present.revenue, value)
+  if (row) update(row, row.columns.revenue, present.revenue, value)
   else shop.revenue = value
   return value
 }
@@ -109,14 +109,14 @@ export function setRevenue(shop: Business, value: number | undefined) {
 export function setCapacity(shop: Business, value: number) {
   const row = branchRow(shop)
   if (row)
-    update(row, row.ledger.table.columns.capacity, present.capacity, value)
+    update(row, row.columns.capacity, present.capacity, value)
   else shop.capacity = value
   return value
 }
 
 export function setCost(shop: Business, value: number) {
   const row = branchRow(shop)
-  if (row) update(row, row.ledger.table.columns.cost, present.cost, value)
+  if (row) update(row, row.columns.cost, present.cost, value)
   else shop.cost = value
   return value
 }
@@ -126,7 +126,7 @@ export function setEarningsTrend(shop: Business, value: number | undefined) {
   if (row)
     update(
       row,
-      row.ledger.table.columns.earningsTrend,
+      row.columns.earningsTrend,
       present.earningsTrend,
       value,
     )
@@ -139,7 +139,7 @@ export function setTurnoverTrend(shop: Business, value: number | undefined) {
   if (row)
     update(
       row,
-      row.ledger.table.columns.turnoverTrend,
+      row.columns.turnoverTrend,
       present.turnoverTrend,
       value,
     )
@@ -174,7 +174,7 @@ export function read(shop: Business, out?: Statement): Readonly<Statement> {
   const row = branchRow(shop)
   if (!row) return shop
   out ??= scratch()
-  const a = row.ledger.table.columns,
+  const a = row.columns,
     i = row.id,
     flags = a.present[i]
   out.profit = a.profit[i]
@@ -195,7 +195,7 @@ export function readOutput(shop: Business, out?: Output): Readonly<Output> {
   const row = branchRow(shop)
   if (!row) return shop
   out ??= scratch()
-  const a = row.ledger.table.columns, i = row.id, flags = a.present[i]
+  const a = row.columns, i = row.id, flags = a.present[i]
   out.profit = a.profit[i]
   out.capacity = flags & present.capacity ? a.capacity[i] : undefined
   out.revenue = flags & present.revenue ? a.revenue[i] : undefined
@@ -214,7 +214,7 @@ export function updateTrends(shop: Business) {
     shop.turnoverTrend = smooth(shop.turnoverTrend, shop.revenue ?? 0)
     return shop.profit
   }
-  const a = row.ledger.table.columns,
+  const a = row.columns,
     i = row.id,
     flags = a.present[i]
   const profit = a.profit[i],
@@ -255,7 +255,7 @@ export function chargeClient(
     shop.profit = profit - paid
     return profit
   }
-  const a = row.ledger.table.columns,
+  const a = row.columns,
     i = row.id,
     flags = a.present[i]
   const profit = a.profit[i]
@@ -287,7 +287,7 @@ export function postRevenue(shop: Business, sales: number) {
     shop.revenue = sales
     return shop.capacity ?? 0
   }
-  const a = row.ledger.table.columns
+  const a = row.columns
   update(row, a.revenue, present.revenue, sales)
   return a.present[row.id] & present.capacity ? a.capacity[row.id] : 0
 }

@@ -181,15 +181,15 @@ export function settleBusiness(
     const plan = quote()
     if (sales) settleGoods(b, name, x, sales.collected, plan)
     else settleCash(b, x, 0, plan)
-    branchFacts.setLosses(x, profit < 0 ? branchFacts.losses(x) + 1 : 0)
+    const losses = branchFacts.setLosses(x, profit < 0 ? branchFacts.losses(x) + 1 : 0)
     if (protectedOrder) {
       x.rate = Math.min(1, x.rate + 0.35)
       x.reason = '受注・物流復旧を優先'
     } else if (prior === '休止') {
-      if (opportunity && (branchFacts.losses(x) < 24 || x.reserves > 0)) {
+      if (opportunity && (losses < 24 || x.reserves > 0)) {
         x.rate = 0.35
         x.reason = '需要回復で試験操業'
-      } else if (x.reserves <= 0 && branchFacts.losses(x) >= 24) {
+      } else if (x.reserves <= 0 && losses >= 24) {
         // An insolvency hearing is a real decision between closings. A
         // restructuring, new contract or rescue can still prevent closure.
         if (pending) {
@@ -206,9 +206,9 @@ export function settleBusiness(
       // Shorter shifts would only spread the same wages over fewer goods.
       x.rate = Math.min(1, x.rate + 0.15)
       x.reason = '受注があり操業を維持'
-    } else if (branchFacts.losses(x) >= 3) {
+    } else if (losses >= 3) {
       x.rate = Math.max(0.2, x.rate - 0.15)
-      if (branchFacts.losses(x) >= 9 && x.reserves <= unit * 6) x.rate = 0
+      if (losses >= 9 && x.reserves <= unit * 6) x.rate = 0
       x.reason = x.rate ? '継続赤字で減産' : '運転資金不足で休止'
     } else x.reason = '内部留保で操業継続'
     x.state = x.rate === 0 ? '休止' : x.rate < 1 ? '減産' : '稼働'

@@ -205,7 +205,7 @@ function remember(x: Equipment, s: Business, b: Base, name: string) {
     orders += Math.max(0, clinic.orders - clinic.served) * clinic.price
   const row = branchRow(s)
   if (row) {
-    const a = row.ledger.table.columns
+    const a = row.columns
     h[x.head] = a.present[row.id] & present.revenue ? a.revenue[row.id] : 0
     h[x.head + 2] = a.profit[row.id]
   } else {

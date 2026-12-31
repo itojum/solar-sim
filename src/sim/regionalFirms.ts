@@ -105,7 +105,7 @@ function combine(
     if (cursor < 0) {
       const row = branchRow(x)
       if (row) {
-        const a = row.ledger.table.columns
+        const a = row.columns
         const j = row.id,
           flags = a.present[j]
         profit += a.profit[j]
@@ -334,7 +334,7 @@ function postBranches(name: string, pooled: Business, sites: Branch[]) {
   const investors = pooled.outside && Object.keys(pooled.outside)
   for (const { site, shop, weight } of sites) {
     const row = branchRow(shop)
-    const a = row?.ledger.table.columns
+    const a = row?.columns
     const j = row?.id ?? -1
     if (!local) {
       const payroll = shop.payroll ?? 0

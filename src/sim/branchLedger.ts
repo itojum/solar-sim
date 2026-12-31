@@ -29,7 +29,12 @@ export const present = Object.fromEntries(
 // Reserve a plain undefined slot so structuredClone preserves the shape
 // of unbound shops. Only exportShop/exportWorld may publish bound shops.
 type Shop = Business & { regionalRow?: Row }
-type Row = { ledger: BranchLedger; id: number; group: Group }
+type Row = {
+  ledger: BranchLedger
+  columns: BranchLedger['table']['columns']
+  id: number
+  group: Group
+}
 type Group = {
   list: Branch[]
   ids: Uint32Array
@@ -47,7 +52,7 @@ export function branchRow(shop: Shop) {
 function materialize(shop: Business, target: Business) {
   const row = branchRow(shop)
   if (!row) return target
-  const a = row.ledger.table.columns
+  const a = row.columns
   for (const key of fields)
     (target as Partial<Business>)[key] =
       a.present[row.id] & present[key] ? a[key][row.id] : undefined
@@ -124,9 +129,15 @@ export class BranchLedger {
     }
     if (old) old.ledger.release(shop)
     const id = this.free.pop() ?? this.size++
-    if (id === this.table.page.capacity)
-      this.table = facts.grow(this.table, id * 2)
-    this.pending.push({ branch, row: { ledger: this, id, group } })
+    const { columns } = this.table
+    if (id === this.table.page.capacity) {
+      // Repoint the shared view directory once, including already bound
+      // and pending rows. Never overwrite the prior worker's page descriptor.
+      const next = facts.grow(this.table, id * 2)
+      Object.assign(columns, next.columns)
+      this.table = { page: next.page, columns }
+    }
+    this.pending.push({ branch, row: { ledger: this, columns, id, group } })
     return id
   }
 
