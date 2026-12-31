@@ -72,7 +72,12 @@ import {
 } from './services'
 import { incomeRate } from './tax'
 import { consumerIndex, postCpi } from './cpi'
-import { collectTradePeriod } from './dutyPolicy'
+import {
+  beginTradePeriod,
+  collectTradePeriod,
+  finishTradePeriod,
+  recordDelivery,
+} from './dutyPolicy'
 import { reviewBasics, settleBasics, finishGoods } from './basicFacilities'
 import { allocateSubsidies } from './subsidies'
 import { accumulateTraining, recruit, renewShifts } from './labor'
@@ -977,6 +982,7 @@ export function closeAccounts(w: World, taxes?: Record<string, number>) {
   const indices = new Map<Base, number>()
   for (const f of Object.values(w.factions))
     if (!f.mergedInto) f.accounts = blank()
+  const trade = live ? undefined : beginTradePeriod(w)
   for (const b of baseIndex(w).all) {
     const body = (w.bodyAccounts[b.bodyId] ??= blank())
     const a = (b.accounts = blank()),
@@ -1005,7 +1011,7 @@ export function closeAccounts(w: World, taxes?: Record<string, number>) {
     if (live) continue
     const index = consumerIndex(b)
     indices.set(b, index)
-    const serviceUnits = recordVolumes(w, b, index, prices)
+    const serviceUnits = recordVolumes(w, b, index, prices, trade?.[b.ownerId])
     const services = (serviceOutput(b) + (b.academy?.spent ?? 0)) * annual
     const rent = housingOutput(b) * annual
     a.gross += services + rent
@@ -1042,20 +1048,25 @@ export function closeAccounts(w: World, taxes?: Record<string, number>) {
     }
   }
   if (live) volumes(live, w, prices, sites, indices)
-  postReceipts(w, w.bodyAccounts)
+  postReceipts(w, w.bodyAccounts, trade)
   reconcile(w, prices, indices, taxes)
   if (live) postMargins(live, w, prices.trade, indices)
   else bookMargins(w, prices, indices)
   linkYear(w)
   if (!live) postCpi(w, indices)
-  collectTradePeriod(w)
+  if (live) collectTradePeriod(w)
+  else if (trade) finishTradePeriod(w, trade)
   traceOrigins(w)
   w.unposted = []
 }
 
 // The mix of trading bodies changes as ports open. Keep these dynamic
 // lookups separate from the production and consumption totals above.
-function postReceipts(w: World, bodies: NonNullable<World['bodyAccounts']>) {
+function postReceipts(
+  w: World,
+  bodies: NonNullable<World['bodyAccounts']>,
+  trade: ReturnType<typeof beginTradePeriod>,
+) {
   const receipts = w.unposted ?? []
   if (engine?.world) return engine.world.postReceipts(w, bodies, receipts)
   for (let i = 0; i < receipts.length; i++) {
@@ -1074,6 +1085,7 @@ function postReceipts(w: World, bodies: NonNullable<World['bodyAccounts']>) {
     postSale(w.factions[d.seller].accounts!, d, value, profit)
     postSale(bodies[from.bodyId], d, value, profit)
     if (d.seller !== d.buyer) {
+      if (trade) recordDelivery(trade[d.buyer], d)
       const duty = d.tariff * annual
       postImport(to.accounts!, d.item, value, duty)
       postImport(w.factions[d.buyer].accounts!, d.item, value, duty)

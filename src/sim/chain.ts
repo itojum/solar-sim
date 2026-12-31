@@ -1,3 +1,4 @@
+import type { TradePeriod } from './dutyPolicy'
 import { engine } from '../wasm/engine'
 import { YEAR } from './core'
 import { baseRent, housingOutput } from './housing'
@@ -86,6 +87,7 @@ export function recordVolumes(
   b: Base,
   index = consumerIndex(b),
   prices?: ReturnType<typeof realPrices>,
+  trade?: TradePeriod,
 ) {
   const account = b.accounts
   const annual = YEAR / 30
@@ -98,6 +100,10 @@ export function recordVolumes(
   for (let i = 0; i < goods; i++) {
     const made = p.made[i],
       used = p.inputs[i]
+    if (trade) {
+      trade.made[i] += made
+      trade.used[i] += p.used[i]
+    }
     if (made === 0 && used === 0) continue
     const output = made * (p.outputGrade?.[i] ?? 1)
     const input = used * (p.inputGrade?.[i] ?? 1)

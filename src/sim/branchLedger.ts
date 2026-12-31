@@ -78,7 +78,21 @@ export function exportWorld(world: World) {
     }
     if (copy) bases[id] = { ...bases[id], businesses: copy }
   }
-  return { ...world, bases }
+  const factions = { ...world.factions }
+  for (const id in factions) {
+    const f = factions[id]
+    if (!f.tradeWindow?.some((row) => row.made instanceof Float64Array)) continue
+    factions[id] = {
+      ...f,
+      tradeWindow: f.tradeWindow.map((row) => ({
+        ...row,
+        incoming: Array.from(row.incoming),
+        made: Array.from(row.made),
+        used: Array.from(row.used),
+      })),
+    }
+  }
+  return { ...world, bases, factions }
 }
 
 export class BranchLedger {
