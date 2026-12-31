@@ -1,3 +1,4 @@
+import { shipNumber } from './shipColumns'
 import { nutrientItem, seedCargo } from './nutrients'
 import { landingStores } from './landingStores'
 import { reopening } from './reopening'
@@ -283,15 +284,16 @@ const hazards: Record<string, { risk: number; reason: string }> = {
 
 export function landingFailed(w: World, s: Ship, route: Route) {
   // Flights in pre-risk saves have already been funded under the old rules.
-  if (s.colonyChance === undefined || roll(w) < s.colonyChance) return false
+  const chance = shipNumber(s, 'colonyChance')
+  if (chance === undefined || roll(w) < chance) return false
   if (w.returnStudy && !s.unmanned && !s.ring) {
     const stats = region(w.returnStudy, s.ownerId, route.to)
     stats.failed++
-    stats.lost += s.passengers
+    stats.lost += shipNumber(s, 'passengers')
   }
   const foodDays =
-    s.passengers > 0
-      ? (s.cargo.food * 1000) / (s.passengers * data.resources.food.demand)
+    shipNumber(s, 'passengers') > 0
+      ? (s.cargo.food * 1000) / (shipNumber(s, 'passengers') * data.resources.food.demand)
       : 0
   const reason = s.unmanned
     ? (hazards[route.to]?.reason ?? '無人建設システムが停止')

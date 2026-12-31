@@ -1,3 +1,4 @@
+import { shipNumber } from './shipColumns'
 import * as jobFields from './workplaceColumns'
 import * as branchFacts from './branchFacts'
 import { academyFields } from './shapes'
@@ -356,12 +357,12 @@ export function boardSkills(
   s: Pick<Ship, 'kind' | 'passengers' | 'credentials' | 'pensionYears'>,
 ) {
   boardPension(b, s)
-  if (!s.passengers || !b.academy) return
+  if (!shipNumber(s, 'passengers') || !b.academy) return
   const a = b.academy
   resizeAcademy(b, workforce(b))
   const remaining = Math.max(
     0,
-    Math.floor((b.population - s.passengers) * participation(b)),
+    Math.floor((b.population - shipNumber(s, 'passengers')) * participation(b)),
   )
   const n = Math.max(0, a.force - remaining)
   if (!n) return

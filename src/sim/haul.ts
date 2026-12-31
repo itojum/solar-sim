@@ -1,3 +1,4 @@
+import { clearShipNumber, replaceShip, setShipNumber, shipNumber } from './shipColumns'
 import * as jobFields from './workplaceColumns'
 import { engine as wasm } from '../wasm/engine'
 import { flightSaving } from './orbitalService'
@@ -584,12 +585,11 @@ export function assignFreighter(ship: Ship, plan: FreightPlan, w: World) {
   if (plan.savedFuel && port.orbitalLink)
     port.orbitalLink.freightFuel += plan.savedFuel
   port.dispatchHold = undefined
-  ship.engine = h.engine
-  ship.dvLeft =
-    (route.cruise
+  setShipNumber(ship, 'engine', h.engine)
+  setShipNumber(ship, 'dvLeft', (route.cruise
       ? cruiseLimit(route.cruise.level)
       : engineLimit(h.engine ?? w.factions[ship.ownerId].tech.propulsion)) -
-    ship.route!.dv
+    ship.route!.dv)
   const left = pool.filter((old) => old.hullId !== h.hullId)
   if (left.length) port.parked = left
   else port.parked = undefined
@@ -637,9 +637,9 @@ export function turnAround(w: World, out: Ship): Ship | undefined {
     ship.route = x.hop
     ship.targetId = x.port
     ship.purpose = 'デポへ給油回航'
-    ship.dvLeft += back.dv - x.hop.dv
+    setShipNumber(ship, 'dvLeft', shipNumber(ship, 'dvLeft') + (back.dv - x.hop.dv))
   } else if (x) tryRefuel(w, ship)
-  w.ships[out.id] = ship
+  replaceShip(w.ships, ship)
   return ship
 }
 
@@ -692,7 +692,8 @@ function tryRefuel(w: World, s: Ship) {
   let helper = operable ? port : undefined
   if (!helper || resources.some((r) => extra[r] > helper!.stock[r] * 0.25)) {
     helper = undefined
-    if (need && s.waitingFuel != null && w.day - s.waitingFuel >= 30) {
+    const since = shipNumber(s, 'waitingFuel')
+    if (need && since != null && w.day - since >= 30) {
       const rescue = { ...extra, fuel: need.fuel }
       for (const b of baseIndex(w).byBody.get(s.bodyId) ?? []) {
         if (
@@ -715,7 +716,7 @@ function tryRefuel(w: World, s: Ship) {
     !helper ||
     (h.usage?.wear ?? 0) + wearForLeg(next, h.service?.wearRate ?? 1) >= 1
   ) {
-    s.waitingFuel ??= w.day
+    const since = shipNumber(s, 'waitingFuel') ?? setShipNumber(s, 'waitingFuel', w.day)
     s.purpose = '給油待ち'
     s.returnRoute = old
     delete s.route
@@ -729,7 +730,7 @@ function tryRefuel(w: World, s: Ship) {
             ? '給油設備の復旧待ち'
             : '救援燃料待ち',
       )
-    if (w.day - s.waitingFuel >= 180) rescueFailed(w, s)
+    if (w.day - since >= 180) rescueFailed(w, s)
     return
   }
   if (helper === port) releaseFuel(w, s, true)
@@ -743,12 +744,12 @@ function tryRefuel(w: World, s: Ship) {
       helper.plant.stock[i] = helper.stock[resources[i]]
   h.reserve = need
   s.route = next
-  s.dvLeft = dvLimit(carrier) - next.dv
+  setShipNumber(s, 'dvLeft', dvLimit(carrier) - next.dv)
   s.originId = helper.id
   s.targetId = h.home
   s.purpose = '給油後に帰港'
   delete s.returnRoute
-  delete s.waitingFuel
+  clearShipNumber(s, 'waitingFuel')
 }
 export function atDepot(w: World, s: Ship) {
   const h = s.freighter!,
@@ -763,7 +764,8 @@ export function atDepot(w: World, s: Ship) {
   return true
 }
 export function retryDepot(w: World, s: Ship) {
-  if (s.waitingFuel == null) return false
-  if ((w.day - s.waitingFuel) % 5 === 0) tryRefuel(w, s)
+  const since = shipNumber(s, 'waitingFuel')
+  if (since == null) return false
+  if ((w.day - since) % 5 === 0) tryRefuel(w, s)
   return true
 }

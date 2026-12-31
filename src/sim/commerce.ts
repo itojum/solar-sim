@@ -1,3 +1,4 @@
+import { exportShip, setShipNumber } from './shipColumns'
 import * as jobFields from './workplaceColumns'
 import { regionalBooks } from './regionalBooks'
 import type { GroundIndex } from './groundIndex'
@@ -1539,7 +1540,7 @@ function joinSecondPort(
   const terms = agreement(w, from, to, item)
   const { contract, materials, margin } = priceDispatch(
     w, order, ship, quantity, cost, budget, terms,
-    { crew, second: { ...ship, route: hop, targetId: to.id } },
+    { crew, second: { ...exportShip(ship), route: hop, targetId: to.id } },
   )
   if (
     !contract ||
@@ -2193,7 +2194,7 @@ export function loadBackhaul(w: World, ship: Ship, batch: BackhaulBatch = {}) {
   ship.freighter = { ...h, leg: 'backhaul', ...productSize(item, quantity) }
   ship.contract = contract
   ship.cost = cost
-  ship.freightCr = contract.cost - contract.procurement!
+  setShipNumber(ship, 'freightCr', contract.cost - contract.procurement!)
   ship.purpose = products[item].name + 'の復路輸送'
 }
 

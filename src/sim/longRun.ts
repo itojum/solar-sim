@@ -1,3 +1,4 @@
+import { shipNumber } from './shipColumns'
 import { upgradeResearchSave } from './researchSave'
 import { layOutWorld } from './shapes'
 import {
@@ -39,7 +40,7 @@ export function populationSnapshot(w: World, homes = settled(w)) {
   const orbitalResidents = orbitResidents(w)
   // 出発待ち・観光滞在・引き返し中も乗客名簿に残る。訪問先の visitors は同じ人。
   let manifestPopulation = 0
-  for (const id in w.ships) manifestPopulation += w.ships[id].passengers
+  for (const id in w.ships) manifestPopulation += shipNumber(w.ships[id], 'passengers')
   return {
     population,
     orbitalResidents,

@@ -1,3 +1,4 @@
+import { exportShip } from './shipColumns'
 import { acceptOrder } from './agreements'
 import { baseIndex } from './baseIndex'
 import { settleParcels } from './commerce'
@@ -59,7 +60,7 @@ export function divert(w: World, s: Ship) {
   const since = c.loadedDay ?? r.depart
   const reserve =
     old.estate?.owner === s.ownerId ? old.estate.stores : undefined
-  const extra = marginalCost(w, { ...s, route: back }, old, size)
+  const extra = marginalCost(w, { ...exportShip(s), route: back }, old, size)
   const gain =
     c.quantity *
       retention(c.item, back.arrive - since) *

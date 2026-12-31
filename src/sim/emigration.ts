@@ -1,3 +1,4 @@
+import { setShipNumber, shipNumber } from './shipColumns'
 import { baseIndex } from './baseIndex'
 import { boardMigrants } from './movementHistory'
 import { clamp, resources } from './core'
@@ -210,10 +211,10 @@ function sail(
     ship.name = ship.name.replace('輸送船', '移住船')
     ship.purpose = '民間の移民航路'
     ship.travel = 'migration'
-    ship.passengers = n
+    setShipNumber(ship, 'passengers', n)
     boardMigrants(w, ship)
-    ship.berths = n * Math.max(0, 1 - worn)
-    ship.fare = fare / n
+    setShipNumber(ship, 'berths', n * Math.max(0, 1 - worn))
+    setShipNumber(ship, 'fare', fare / n)
     ship.fareShares = shares
     boardSavings(b, ship, own, payers.able)
     x.cash += fare - quote.bill
@@ -388,7 +389,7 @@ export function emigrate(w: World, f: Faction, homes: Base[]) {
       for (let i = 0; i < 6 && left >= smallestParty; i++) {
         const ship = sail(w, f, b, x, h.b, route, Math.min(left, largest), pool)
         if (!ship) break
-        const n = ship.passengers
+        const n = shipNumber(ship, 'passengers')
         sailed = true
         pool -= n
         left -= n

@@ -1,3 +1,4 @@
+import { shipNumber } from './shipColumns'
 import type { Base, Ship } from './types'
 import { newHouseholds, redistributeEmptyGroups, type Household } from './households'
 
@@ -22,7 +23,7 @@ export function boardSavings(b: Base, s: Ship, fare = 0, able?: boolean[]) {
   let people = b.population
   if (able)
     people = groups.reduce((n, g, i) => n + (able[i] ? g.population : 0), 0)
-  const share = people > 0 ? Math.min(1, s.passengers / people) : 0
+  const share = people > 0 ? Math.min(1, shipNumber(s, 'passengers') / people) : 0
   const purse = groups.map((g, i) => (!able || able[i] ? g.savings * share : 0))
   const total = purse.reduce((n, x) => n + x, 0)
   for (let i = 0; i < groups.length; i++) {

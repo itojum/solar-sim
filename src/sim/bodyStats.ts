@@ -1,3 +1,4 @@
+import { shipNumber } from './shipColumns'
 import { empty, resources } from './core'
 import type { World } from './types'
 
@@ -79,7 +80,8 @@ export function bodySummary(w: World, id: string) {
   for (const key in w.ships) {
     const s = w.ships[key],
       r = s.route
-    if (s.readyDay != null && w.day < s.readyDay) {
+    const ready = shipNumber(s, 'readyDay')
+    if (ready != null && w.day < ready) {
       if (s.bodyId === id) traffic.building++
     } else if (!r || w.day >= r.arrive) {
       if (s.bodyId === id) traffic.docked++
@@ -89,7 +91,7 @@ export function bodySummary(w: World, id: string) {
     else if (r.from === id) traffic.outgoing++
     else if (r.to === id) {
       traffic.incoming++
-      traffic.inboundPeople += s.passengers ?? 0
+      traffic.inboundPeople += shipNumber(s, 'passengers') ?? 0
     }
   }
   return {

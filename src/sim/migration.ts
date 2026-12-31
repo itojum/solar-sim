@@ -1,3 +1,4 @@
+import { shipNumber } from './shipColumns'
 import { resettle } from './scheduleWasm'
 import { residentBook } from './migrationWallets'
 import { engine } from '../wasm/engine'
@@ -231,8 +232,8 @@ export function migrate(w: World) {
     const s = w.ships[id]
     if (!s) continue
     if (!s.travel) continue
-    if (s.route && s.travel !== 'return') reserve(s.targetId, s.passengers)
-    if (s.travel !== 'migration') reserve(s.originId, s.passengers)
+    if (s.route && s.travel !== 'return') reserve(s.targetId, shipNumber(s, 'passengers'))
+    if (s.travel !== 'migration') reserve(s.originId, shipNumber(s, 'passengers'))
   }
   if (engine?.world) return migrateLedger(engine.world, w, grouped, reserved)
   for (const group of grouped.values()) {

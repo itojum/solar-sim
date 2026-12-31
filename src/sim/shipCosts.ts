@@ -1,3 +1,4 @@
+import { shipNumber } from './shipColumns'
 import * as jobFields from './workplaceColumns'
 import { efficiencyGrade } from '../data/efficiency'
 import { localTech } from './localTech'
@@ -176,9 +177,9 @@ export function fundReturn(
   orbit = false,
 ) {
   const f = w.factions[s.ownerId]
-  const quote = costForLeg(onboard(f, s.engine), route, s.kind, {
-    passengers: s.passengers,
-    strength: s.strength,
+  const quote = costForLeg(onboard(f, shipNumber(s, 'engine')), route, s.kind, {
+    passengers: shipNumber(s, 'passengers'),
+    strength: shipNumber(s, 'strength'),
     returning: true,
     orbit,
   })

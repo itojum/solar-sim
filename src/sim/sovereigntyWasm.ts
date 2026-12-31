@@ -1,3 +1,4 @@
+import { shipNumber } from './shipColumns'
 import { axisKeys } from '../data/values'
 import type { liveWorld } from '../wasm/live'
 import { aidRow, tryAid } from './aidStudy'
@@ -33,7 +34,7 @@ export function dissolutionPlans(w: World, live: Live) {
   }
   for (const id in w.ships) {
     const s = w.ships[id]
-    if (s.route) input.push(ids.get(s.ownerId) ?? n, s.passengers)
+    if (s.route) input.push(ids.get(s.ownerId) ?? n, shipNumber(s, 'passengers'))
   }
   const presence = live.ledger(109, input.length, (d) => d.set(input))
   const landed: number[] = [],

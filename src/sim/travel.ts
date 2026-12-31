@@ -1,3 +1,4 @@
+import { shipRow, clearShipNumber, removeShip, setShipNumber, shipNumber } from './shipColumns'
 import { baseIndex, regionKey } from './baseIndex'
 import { boardMigrants, endMigration } from './movementHistory'
 import { shipGroups, shipIds } from './shipIds'
@@ -73,16 +74,19 @@ export function reservedBeds(
   for (const id of shipGroups(w)?.travelers ?? shipIds(w)) {
     const ship = w.ships[id]
     if (!ship?.travel) continue
+    const row = shipRow(ship)
+    const people = row ? row.fleet.data.columns.passengers[row.id] : ship.passengers
+    const berths = sailing && shipNumber(ship, 'berths')
     // Disembarkation moves these berths into the home port's away list.
-    if (sailing && ship.originId && ship.berths)
-      sailing[ship.originId] = (sailing[ship.originId] ?? 0) + ship.berths
+    if (sailing && ship.originId && berths)
+      sailing[ship.originId] = (sailing[ship.originId] ?? 0) + berths
     // Guests occupy a bed at the host and retain a place at home.
     if (ship.originId && ship.travel !== 'migration')
-      beds[ship.originId] = (beds[ship.originId] ?? 0) + ship.passengers
+      beds[ship.originId] = (beds[ship.originId] ?? 0) + people
     if (ship.targetId && ship.route && ship.travel !== 'return') {
-      beds[ship.targetId] = (beds[ship.targetId] ?? 0) + ship.passengers
+      beds[ship.targetId] = (beds[ship.targetId] ?? 0) + people
       if (inbound && ship.travel === 'migration')
-        inbound[ship.targetId] = (inbound[ship.targetId] ?? 0) + ship.passengers
+        inbound[ship.targetId] = (inbound[ship.targetId] ?? 0) + people
     }
   }
   return beds
@@ -188,12 +192,12 @@ export function bookTrip(
   if (!(shuttle ? pay() : commission(origin, outbound.metal, ready, pay)))
     return
   const ship = launch(w, 'cargo', owner, origin, out, target.id, cost)
-  if (!shuttle) ship.readyDay = ready
+  if (!shuttle) setShipNumber(ship, 'readyDay', ready)
   ship.purpose = tourist ? tourPurpose : '既存拠点への移住'
   if (returnCost) ship.returnCost = returnCost
   ship.name = ship.name.replace('輸送船', tourist ? '観光船' : '移住船')
   ship.travel = trip
-  ship.passengers = n
+  setShipNumber(ship, 'passengers', n)
   if (back) ship.returnRoute = back
   boardSkills(origin, ship)
   origin.population -= n
@@ -209,25 +213,27 @@ function disembark(w: World, s: Ship, b: Base, leg = 0) {
   if (b.status === 'abandoned') revive(w, b)
   landSavings(b, s)
   // The liner itself belongs to its home port and flies back empty.
+  const people = shipNumber(s, 'passengers')
+  const berths = shipNumber(s, 'berths')
   const home = w.bases[s.originId!]
-  if (s.berths && home?.liners)
-    home.liners.away.push({ day: w.day + leg, seats: s.berths })
+  if (berths && home?.liners)
+    home.liners.away.push({ day: w.day + leg, seats: berths })
   endMigration(w, s, b)
-  b.population += s.passengers
+  b.population += people
   if (
     b.demography &&
     (s.travel === 'migration' ||
       (s.travel === 'return' && s.purpose !== tourPurpose))
   )
-    b.demography.incoming += s.passengers
+    b.demography.incoming += people
   landSkills(w, b, s)
   residentsChanged(b, w.factions[b.ownerId])
-  delete w.ships[s.id]
+  removeShip(w.ships, s.id)
 }
 
 function returnHome(w: World, s: Ship, host: Base, home: Base) {
-  if (home.blockade || (s.stayUntil !== undefined && host.blockade)) return
-  const owner = onboard(w.factions[s.ownerId], s.engine)
+  if (home.blockade || (shipNumber(s, 'stayUntil') !== undefined && host.blockade)) return
+  const owner = onboard(w.factions[s.ownerId], shipNumber(s, 'engine'))
   let route = s.returnRoute
   if (!route || route.depart < w.day) {
     route = transfer(w, host.bodyId, home.bodyId, owner) ?? undefined
@@ -235,18 +241,18 @@ function returnHome(w: World, s: Ship, host: Base, home: Base) {
     s.returnRoute = route
   }
   if (route.depart > w.day) {
-    if (s.stayUntil !== undefined) s.stayUntil = route.depart
+    if (shipNumber(s, 'stayUntil') !== undefined) setShipNumber(s, 'stayUntil', route.depart)
     return
   }
   if (!fundReturn(w, s, home, route, host.kind === 'station')) return
-  if (s.stayUntil !== undefined) {
-    host.visitors = Math.max(0, (host.visitors ?? 0) - s.passengers)
-    delete s.stayUntil
+  if (shipNumber(s, 'stayUntil') !== undefined) {
+    host.visitors = Math.max(0, (host.visitors ?? 0) - shipNumber(s, 'passengers'))
+    clearShipNumber(s, 'stayUntil')
   }
   s.travel = 'return'
   s.targetId = home.id
   s.route = route
-  s.dvLeft = dvLimit(owner) - route.dv
+  setShipNumber(s, 'dvLeft', dvLimit(owner) - route.dv)
   delete s.returnRoute
 }
 
@@ -274,8 +280,8 @@ function refuges(w: World, owner: string, from: string, group?: number) {
 function divert(w: World, s: Ship) {
   s.travel = 'migration'
   delete s.returnRoute
-  const owner = onboard(w.factions[s.ownerId], s.engine)
-  const ports = refuges(w, s.ownerId, s.bodyId, s.passengers)
+  const owner = onboard(w.factions[s.ownerId], shipNumber(s, 'engine'))
+  const ports = refuges(w, s.ownerId, s.bodyId, shipNumber(s, 'passengers'))
   const supply = baseIndex(w)
     .byRegion.get(regionKey(s.ownerId, s.bodyId))
     ?.find(openPort)
@@ -294,7 +300,7 @@ function divert(w: World, s: Ship) {
     if (!route) continue
     const cost = costForLeg(owner, route, 'cargo', {
       reused: true,
-      passengers: s.passengers,
+      passengers: shipNumber(s, 'passengers'),
       orbit: true,
       stayDays: route.depart - w.day,
     })
@@ -302,7 +308,7 @@ function divert(w: World, s: Ship) {
     s.cost = s.cost ? combine(s.cost, cost) : cost
     s.targetId = b.id
     s.route = route
-    s.dvLeft = dvLimit(owner) - route.dv
+    setShipNumber(s, 'dvLeft', dvLimit(owner) - route.dv)
     record(
       w,
       'travel',
@@ -317,7 +323,7 @@ function divert(w: World, s: Ship) {
 function canLand(w: World, s: Ship, target: Base, trip: Trip) {
   return (
     admits(w, s.ownerId, target, trip) &&
-    target.population + (target.visitors ?? 0) + s.passengers <=
+    target.population + (target.visitors ?? 0) + shipNumber(s, 'passengers') <=
       usableCapacity(target, w.factions[target.ownerId])
   )
 }
@@ -338,7 +344,7 @@ export function advanceTravel(w: World, ids = Object.keys(w.ships)) {
         continue
       }
       // If a ship missed its window, retry monthly rather than solving daily.
-      const due = s.returnRoute?.depart ?? s.stayUntil
+      const due = s.returnRoute?.depart ?? shipNumber(s, 'stayUntil')
       if (due !== undefined && w.day < due) continue
       if (w.day !== due && (w.day - START_DAY) % 30 !== 0) continue
       returnHome(w, s, target, home)
@@ -372,7 +378,7 @@ export function advanceTravel(w: World, ids = Object.keys(w.ships)) {
       record(
         w,
         'travel',
-        s.name + 'の乗客' + s.passengers + '人が' + home.name + 'に帰還',
+        s.name + 'の乗客' + shipNumber(s, 'passengers') + '人が' + home.name + 'に帰還',
         [home.ownerId, home.id],
         home.bodyId,
       )
@@ -404,7 +410,7 @@ export function advanceTravel(w: World, ids = Object.keys(w.ships)) {
       const { passengers } = s
       disembark(w, s, target, route.arrive - route.depart)
       // Regular sailings are news only where they change the town.
-      if (s.berths && passengers < 0.02 * target.population) continue
+      if (shipNumber(s, 'berths') && passengers < 0.02 * target.population) continue
       record(
         w,
         'migration',
@@ -412,20 +418,20 @@ export function advanceTravel(w: World, ids = Object.keys(w.ships)) {
           'から' +
           target.name +
           'に' +
-          s.passengers +
+          shipNumber(s, 'passengers') +
           (s.evacuation ? '人が避難' : '人が移住'),
         actors,
         target.bodyId,
       )
     } else {
-      s.stayUntil = s.returnRoute?.depart ?? w.day + 14
-      target.visitors = (target.visitors ?? 0) + s.passengers
+      setShipNumber(s, 'stayUntil', s.returnRoute?.depart ?? w.day + 14)
+      target.visitors = (target.visitors ?? 0) + shipNumber(s, 'passengers')
       record(
         w,
         'travel',
         home.name +
           'から観光客' +
-          s.passengers +
+          shipNumber(s, 'passengers') +
           '人が' +
           target.name +
           'を訪問',
@@ -455,7 +461,7 @@ export function evacuate(w: World, origin: Base) {
   const { target, n, route, cost } = booking
   const s = launch(w, 'cargo', owner, origin, route, target.id, cost)
   s.purpose = '避難輸送'
-  s.passengers = n
+  setShipNumber(s, 'passengers', n)
   s.travel = 'migration'
   s.evacuation = true
   boardMigrants(w, s)
@@ -540,7 +546,7 @@ export function scheduleTravel(w: World, f: Faction, homes: Base[]) {
   if ((phase - 1) % interval !== 0) return
   for (const id of shipGroups(w)?.travelers ?? shipIds(w)) {
     const s = w.ships[id]
-    if (s?.travel && !s.berths && s.ownerId === f.id) return
+    if (s?.travel && !shipNumber(s, 'berths') && s.ownerId === f.id) return
   }
   const trip: Trip = Math.floor(phase / interval) % 2 ? 'migration' : 'tour'
   const ports = homes.filter(

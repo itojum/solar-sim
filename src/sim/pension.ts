@@ -1,3 +1,4 @@
+import { shipNumber } from './shipColumns'
 import { YEAR } from './core'
 import { pensions } from './equity'
 import type { Base, Ship, Faction, World } from './types'
@@ -67,7 +68,7 @@ export function postCareer(b: Base, d: Demography, share: number) {
 // of their former country. No new rights accrue while in transit.
 type Manifest = Pick<Ship, 'pensionYears' | 'passengers'>
 export function boardPension(b: Base, s: Manifest) {
-  if (s.passengers && b.demography)
+  if (shipNumber(s, 'passengers') && b.demography)
     s.pensionYears = {
       years: careers(b.demography).slice(),
       origins: { ...origins(b, b.demography) },
@@ -77,9 +78,9 @@ export function landPension(b: Base, s: Manifest) {
   const incoming = s.pensionYears
   if (!incoming) return
   delete s.pensionYears
-  if (!b.demography || !b.population || !s.passengers) return
+  if (!b.demography || !b.population || !shipNumber(s, 'passengers')) return
   const years = careers(b.demography)
-  const share = Math.min(1, s.passengers / b.population)
+  const share = Math.min(1, shipNumber(s, 'passengers') / b.population)
   let old = 0,
     added = 0
   for (let i = 4; i < 21; i++) {

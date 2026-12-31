@@ -1,3 +1,5 @@
+import { failureMask, waitingMask, openFleet, replaceShip, shipRow } from './shipColumns'
+import { regionalBooks } from './regionalBooks'
 import type { Ship, World } from './types'
 
 // Rebuild after every closing (ownership and military routes may change),
@@ -23,13 +25,17 @@ function schedule(w: World, slot?: number): Schedule {
   for (const id of ids) {
     const s = w.ships[id],
       r = s.route
+    const row = shipRow(s)
+    const a = row?.fleet.data.columns
+    const mask = a ? a.present[row!.id] : 0
     if (
       !r ||
       !s.checkedLeg ||
       r.depart + 1 >= w.day ||
       r.arrive <= closing ||
-      s.waitingFuel != null ||
-      (s.failureDay !== undefined && s.failureDay <= closing)
+      (a
+        ? (mask & waitingMask) || ((mask & failureMask) && a.failureDay[row!.id] <= closing)
+        : s.waitingFuel != null || (s.failureDay !== undefined && s.failureDay <= closing))
     ) {
       awake.push(id)
     } else if (
@@ -51,6 +57,7 @@ export function withShipIds(w: World, run: () => void, slot?: number) {
     old && slot !== undefined && slot !== 1 && old.day === w.day - 1
       ? old
       : schedule(w, slot)
+  if (regionalBooks) openFleet(ships, plan.ids)
   plan.day = w.day
   // Closing can redirect military ships and transfer whole fleets.
   if (!slot) plan.groups = undefined
@@ -91,7 +98,7 @@ export function shipIds(w: World): readonly string[] {
 
 // Yard deliveries can launch before the day's voyage checks.
 export function addShip(w: World, ship: Ship) {
-  w.ships[ship.id] = ship
+  replaceShip(w.ships, ship)
   const plan = daily.get(w.ships) ?? schedules.get(w.ships)
   if (plan) {
     plan.ids.push(ship.id)

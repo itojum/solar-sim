@@ -1,3 +1,4 @@
+import { removeShip } from './shipColumns'
 import * as jobFields from './workplaceColumns'
 import { surveyHulls, suppliers, orderHull, ferryQuote } from './shipSupplyWasm'
 import { engine as wasm } from '../wasm/engine'
@@ -329,7 +330,7 @@ export function receiveHull(w: World, s: Ship) {
       [d.buyer, s.id],
       s.route.to,
     )
-  delete w.ships[s.id]
+  removeShip(w.ships, s.id)
 }
 
 function canEarn(

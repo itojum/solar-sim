@@ -1,3 +1,4 @@
+import { removeShip, setShipNumber, shipNumber } from './shipColumns'
 import { engine } from '../wasm/engine'
 import { baseIndex } from './baseIndex'
 import { dvLimit, empty, record, resources, START_DAY, YEAR } from './core'
@@ -273,8 +274,8 @@ export function salvage(w: World, home: Base, b: Base, e: Estate) {
   home.parked.splice(home.parked.indexOf(tug), 1)
   const s = launch(w, 'cargo', f, home, out, b.id, cost)
   s.trade = true
-  s.engine = tug.engine
-  s.dvLeft = dvLimit(tech) - out.dv
+  setShipNumber(s, 'engine', tug.engine)
+  setShipNumber(s, 'dvLeft', dvLimit(tech) - out.dv)
   s.returnRoute = back
   s.salvage = task
   s.delivery = { buyer: f.id, hull: transit(tug, out), priceCr: 0 }
@@ -331,7 +332,7 @@ export function salvageArrival(w: World, s: Ship) {
       to.status !== 'abandoned'
     )
       return
-    delete w.ships[s.id]
+    removeShip(w.ships, s.id)
     return
   }
   const e = to?.estate,
@@ -379,7 +380,7 @@ export function salvageArrival(w: World, s: Ship) {
             empty(),
           )
           ship.trade = true
-          ship.engine = hull.engine
+          setShipNumber(ship, 'engine', hull.engine)
           ship.delivery = {
             buyer: s.ownerId,
             hull: transit(restored, back, 0.2),
@@ -395,5 +396,5 @@ export function salvageArrival(w: World, s: Ship) {
   s.targetId = tug.home
   s.route = back
   s.returnRoute = undefined
-  s.dvLeft = dvLimit(onboard(w.factions[s.ownerId], s.engine)) - back.dv
+  setShipNumber(s, 'dvLeft', dvLimit(onboard(w.factions[s.ownerId], shipNumber(s, 'engine'))) - back.dv)
 }

@@ -1,3 +1,4 @@
+import { shipNumber } from './shipColumns'
 import * as jobFields from './workplaceColumns'
 import * as branchFacts from './branchFacts'
 import { layOutInstitutions } from './shapes'
@@ -60,9 +61,9 @@ export function underwriting(w: World, s: Ship) {
   const a = accounts(b)
   let value =
     (s.contract?.procurement ?? s.quote?.procurement ?? 0) +
-    (s.freightCr ?? 0) * 0.25
+    (shipNumber(s, 'freightCr') ?? 0) * 0.25
   if (s.parcels) for (const p of s.parcels) value += p.contract.procurement ?? 0
-  const rate = Math.min(0.35, 0.008 + 1.25 * (s.risk ?? 0) + 0.16 * a.risk)
+  const rate = Math.min(0.35, 0.008 + 1.25 * (shipNumber(s, 'risk') ?? 0) + 0.16 * a.risk)
   const coverable = Math.min(
     1,
     (jobFields.workers(b.businesses?.['金融・保険']) ?? 0) /

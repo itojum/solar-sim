@@ -410,6 +410,7 @@ onmessage = (e: MessageEvent<Request>) => {
             regionDetail: m.regionDetail,
             world: {
               ...w,
+              ships: save.world.ships,
               skillPlan: undefined,
               // Forecast inputs stay in the worker; views only need the decisions.
               bases: Object.fromEntries(

@@ -1,3 +1,4 @@
+import { removeShip, setShipNumber, shipNumber } from './shipColumns'
 import { aidRow } from './aidStudy'
 import { nutrientItem } from './nutrients'
 import { region, returnTerms } from './returnStudy'
@@ -226,14 +227,14 @@ export function buildRing(w: World, f: Faction, homes: Base[]) {
     const ship = launch(w, 'colony', f, p, route, undefined, expedition.cost)
     ship.unmanned = false
     ship.ring = ring
-    ship.readyDay = expedition.ready
+    setShipNumber(ship, 'readyDay', expedition.ready)
     ship.purpose = '回転居住区の建設'
-    ship.passengers = crew
+    setShipNumber(ship, 'passengers', crew)
     boardMigrants(w, ship)
     ship.cargo = expedition.cargo
-    ship.kit = expedition.kit
-    if (expedition.nutrientCargo) ship.nutrientCargo = expedition.nutrientCargo
-    ship.colonyChance = expedition.colonyChance
+    setShipNumber(ship, 'kit', expedition.kit)
+    if (expedition.nutrientCargo) setShipNumber(ship, 'nutrientCargo', expedition.nutrientCargo)
+    setShipNumber(ship, 'colonyChance', expedition.colonyChance)
     boardSkills(p, ship)
     p.population -= crew
     census(p).outgoing += crew
@@ -445,19 +446,19 @@ export function expand(w: World, f: Faction, homes: Base[]) {
         resettle?.id,
         expedition.cost,
       )
-      ship.readyDay = expedition.ready
+      setShipNumber(ship, 'readyDay', expedition.ready)
       ship.purpose = purpose
-      ship.passengers = passengers
+      setShipNumber(ship, 'passengers', passengers)
       boardMigrants(w, ship)
       ship.cargo = expedition.cargo
-      ship.kit = expedition.kit
-      if (expedition.nutrientCargo) ship.nutrientCargo = expedition.nutrientCargo
-      if (expedition.repairCargo) ship.repairCargo = expedition.repairCargo
-      if (expedition.core) ship.core = expedition.core
-      ship.colonyChance = expedition.colonyChance
+      setShipNumber(ship, 'kit', expedition.kit)
+      if (expedition.nutrientCargo) setShipNumber(ship, 'nutrientCargo', expedition.nutrientCargo)
+      if (expedition.repairCargo) setShipNumber(ship, 'repairCargo', expedition.repairCargo)
+      if (expedition.core) setShipNumber(ship, 'core', expedition.core)
+      setShipNumber(ship, 'colonyChance', expedition.colonyChance)
       boardSkills(origin, ship)
-      origin.population -= ship.passengers
-      if (ship.passengers) census(origin).outgoing += ship.passengers
+      origin.population -= passengers
+      if (passengers) census(origin).outgoing += passengers
       residentsChanged(origin, f)
       record(
         w,
@@ -475,7 +476,7 @@ export function expand(w: World, f: Faction, homes: Base[]) {
           '（' +
           purpose +
           '、成功見込み ' +
-          Math.round(ship.colonyChance * 100) +
+          Math.round(expedition.colonyChance * 100) +
           '%）',
         [f.id, ship.id],
         dest,
@@ -733,7 +734,7 @@ export function resupply(w: World, b: Base) {
     const ship = launch(w, 'cargo', supplier, o, route, b.id, cost)
     ship.cargo = cargo
     assignFreighter(ship, plan, w)
-    ship.freightCr = freightCr
+    setShipNumber(ship, 'freightCr', freightCr)
     // Relief has no sales invoice. Carry the cost of the dispatched lots
     // through the trip even if the source changes owner or prices later.
     ship.reliefBasis = resources.map((r, i) => ({
@@ -762,6 +763,11 @@ export function resupply(w: World, b: Base) {
 
 function settle(w: World, s: Ship, route: Route) {
   if (landingFailed(w, s, route)) return endMigration(w, s)
+  const passengers = shipNumber(s, 'passengers')
+  const kit = shipNumber(s, 'kit')
+  const nutrientCargo = shipNumber(s, 'nutrientCargo')
+  const repairCargo = shipNumber(s, 'repairCargo')
+  const core = shipNumber(s, 'core')
   const f = w.factions[s.ownerId]
   const existing = s.targetId ? w.bases[s.targetId] : undefined
   if (existing) {
@@ -772,19 +778,19 @@ function settle(w: World, s: Ship, route: Route) {
       revive(w, existing)
     }
     endMigration(w, s, existing)
-    existing.population += s.passengers
-    if (s.passengers) census(existing).incoming += s.passengers
+    existing.population += passengers
+    if (passengers) census(existing).incoming += passengers
     landSkills(w, existing, s)
-    if (s.kit) existing.kit = (existing.kit ?? 0) + s.kit
+    if (kit) existing.kit = (existing.kit ?? 0) + kit
     if (reopening) refresh(existing, w.factions[existing.ownerId])
     else residentsChanged(existing, w.factions[existing.ownerId])
-    if (s.nutrientCargo) {
+    if (nutrientCargo) {
       initializePlant(w, existing)
-      existing.plant!.stock[nutrientItem] += s.nutrientCargo
+      existing.plant!.stock[nutrientItem] += nutrientCargo
     }
-    if (s.repairCargo) {
+    if (repairCargo) {
       initializePlant(w, existing)
-      existing.plant!.stock[material] += s.repairCargo
+      existing.plant!.stock[material] += repairCargo
     }
     unload(w, s, route)
     record(
@@ -812,18 +818,18 @@ function settle(w: World, s: Ship, route: Route) {
     'colony',
     route.to,
     name,
-    s.passengers,
+    passengers,
     route.arrive - route.depart,
     s.ring,
     s.foundingTech,
   )
   endMigration(w, s, b)
   landSkills(w, b, s, true)
-  if (s.kit) b.kit = s.kit
-  if (s.nutrientCargo) b.plant!.stock[nutrientItem] += s.nutrientCargo
-  if (s.core) b.grid!.nuclear += s.core
-  if (s.passengers) census(b).incoming += s.passengers
-  if (s.colonyChance !== undefined) {
+  if (kit) b.kit = kit
+  if (nutrientCargo) b.plant!.stock[nutrientItem] += nutrientCargo
+  if (core) b.grid!.nuclear += core
+  if (passengers) census(b).incoming += passengers
+  if (shipNumber(s, 'colonyChance') !== undefined) {
     const flows = (w.flows[route.from + '|' + route.to] ??= empty())
     for (const r of resources) {
       b.stock[r] = Math.min(s.cargo[r], b.reserves[r])
@@ -859,7 +865,7 @@ function unload(w: World, s: Ship, route: Route) {
   }
   const freight =
     s.kind === 'cargo' && !s.trade && !s.quote && !s.contract
-      ? s.freightCr
+      ? shipNumber(s, 'freightCr')
       : undefined
   const receipts = freight ? empty() : undefined
   let inspection: ReturnType<typeof inspectTrade> | undefined
@@ -952,7 +958,7 @@ export function arrivals(w: World, ids = Object.keys(w.ships)) {
     const s = w.ships[id]
     if (!s) continue
     const r = s.route
-    if (s.waitingFuel != null) {
+    if (shipNumber(s, 'waitingFuel') != null) {
       retryDepot(w, s)
       continue
     }
@@ -982,7 +988,7 @@ export function arrivals(w: World, ids = Object.keys(w.ships)) {
         [s.ownerId, s.id],
         r.to,
       )
-      delete w.ships[id]
+      removeShip(w.ships, id)
       continue
     }
     if (s.kind === 'warship') {
@@ -1014,17 +1020,17 @@ export function arrivals(w: World, ids = Object.keys(w.ships)) {
         continue
       }
       if (atDepot(w, s)) {
-        if (s.waitingFuel == null) loadBackhaul(w, s, batch)
+        if (shipNumber(s, 'waitingFuel') == null) loadBackhaul(w, s, batch)
         continue
       }
       const back = turnAround(w, s)
       if (back) {
-        if (back.waitingFuel == null && !back.returnRoute)
+        if (shipNumber(back, 'waitingFuel') == null && !back.returnRoute)
           loadBackhaul(w, back, batch)
         continue
       }
       dockHull(w, s)
     }
-    delete w.ships[id]
+    removeShip(w.ships, id)
   }
 }

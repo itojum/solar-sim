@@ -1,3 +1,4 @@
+import { removeShip, setShipNumber, shipNumber } from './shipColumns'
 import { closeGenerations } from './generationsWasm'
 import { engine } from '../wasm/engine'
 import { agreePeace } from './postwar'
@@ -207,8 +208,8 @@ export function declareWar(
   )
     return
   const ship = launch(w, 'warship', f, origin, route, target.id, cost)
-  ship.readyDay = ready
-  ship.strength = strength
+  setShipNumber(ship, 'readyDay', ready)
+  setShipNumber(ship, 'strength', strength)
   ship.purpose = cause
   w.wars.push({
     attacker: f.id,
@@ -248,14 +249,14 @@ function homePort(w: World, ship: Ship) {
 // Only surviving hulls return. A fleet must secure a launch window and
 // refit supplies before leaving the siege orbit.
 function returnHome(w: World, ship: Ship) {
-  const f = onboard(w.factions[ship.ownerId], ship.engine),
+  const f = onboard(w.factions[ship.ownerId], shipNumber(ship, 'engine')),
     home = homePort(w, ship)
   ship.returning = true
   ship.targetId = home.id
   const route = transfer(w, ship.bodyId, home.bodyId, f)
   if (!route || !fundReturn(w, ship, home, route)) return
   ship.route = route
-  ship.dvLeft = dvLimit(f) - route.dv
+  setShipNumber(ship, 'dvLeft', dvLimit(f) - route.dv)
 }
 // Consecutive, independent sieges share a single random stream. Rebuild
 // the remaining rows after peace, or before reusing a target or a hull.
@@ -284,7 +285,7 @@ function planConflicts(w: World, start: number) {
     rows.push(
       0, 0, 0, defence.get(d.id)!, +!!target.institutions?.ready,
       w.factions[war.attacker].tech.weapons, origin.stock.fuel,
-      origin.reserves.fuel, war.supply, ship.strength, target.population,
+      origin.reserves.fuel, war.supply, shipNumber(ship, 'strength'), target.population,
       +(!target.unmanned && target.status !== 'abandoned' && target.population > 0),
       +(target.kind === 'city'), target.unrest, target.damage, war.siege,
       +(target.kind === 'colony'), +(target.id === d.capitalId),
@@ -322,7 +323,7 @@ export function conflicts(w: World) {
     let capture: boolean
     if (row) {
       war.supply = row[1]
-      ship.strength = row[2]
+      setShipNumber(ship, 'strength', row[2])
       target.unrest = row[3]
       target.damage = row[4]
       war.siege = row[5]
@@ -340,10 +341,10 @@ export function conflicts(w: World) {
           (a.tech.weapons >= 4 ? 0.8 : 1) *
             (origin.stock.fuel > origin.reserves.fuel * 0.25 ? 4 : 10),
       )
-      ship.strength = Math.max(
+      setShipNumber(ship, 'strength', Math.max(
         0,
-        ship.strength - defence * (0.017 + roll(w) * 0.034),
-      )
+        shipNumber(ship, 'strength') - defence * (0.017 + roll(w) * 0.034),
+      ))
       if (inhabited) target.unrest = clamp(target.unrest + 1.5)
       // A single spaceport blockade cannot disable every inland district at once.
       const exposed =
@@ -354,8 +355,8 @@ export function conflicts(w: World) {
         target.damage + 0.04 * exposed * (target.institutions?.ready ? 0.8 : 1),
         1,
       )
-      war.siege += clamp((7 * ship.strength) / Math.max(defence, 1), 24)
-      if (war.siege < 100 && war.supply > 0 && ship.strength > 1) continue
+      war.siege += clamp((7 * shipNumber(ship, 'strength')) / Math.max(defence, 1), 24)
+      if (war.siege < 100 && war.supply > 0 && shipNumber(ship, 'strength') > 1) continue
       capture =
         war.siege >= 100 &&
         target.kind === 'colony' &&
@@ -364,7 +365,7 @@ export function conflicts(w: World) {
     // Copy the outcome before return logistics can reuse the ledger.
     const won = row ? !!row[7] : war.siege >= 100
     const vassal = row ? !!row[8] : won && target.id === d.capitalId
-    const survives = row ? !!row[9] : ship.strength > 1
+    const survives = row ? !!row[9] : shipNumber(ship, 'strength') > 1
     const truce = row ? row[10] : w.day + YEAR * 4
     plan = undefined
     if (capture) {
@@ -399,7 +400,7 @@ export function conflicts(w: World) {
     a.truce = d.truce = truce
     w.relations[relationKey(a.id, d.id)] = -12
     if (survives) returnHome(w, ship)
-    else delete w.ships[ship.id]
+    else removeShip(w.ships, ship.id)
     w.wars.splice(i, 1)
     if (vassal)
       changeSovereignty(w, 'vassalize', d.id, a.id, 'war')

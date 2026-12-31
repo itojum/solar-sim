@@ -1,3 +1,4 @@
+import { exportShips } from './shipColumns'
 import { exportEquipment, restoreEmployment, workplaceRow } from './workplaceColumns'
 import { exportPlant } from './productionTable'
 import { defineTable } from '../storage/soa'
@@ -111,7 +112,7 @@ export function exportWorld(world: World) {
       })),
     }
   }
-  return { ...world, bases, factions }
+  return { ...world, bases, factions, ships: exportShips(world.ships) }
 }
 
 export class BranchLedger {

@@ -1,3 +1,4 @@
+import { removeShip, setShipNumber, shipNumber } from './shipColumns'
 import type { Base, TechSource, Ship, World } from './types'
 import { START_DAY, record } from './core'
 import type { Route } from '../orbit'
@@ -39,12 +40,13 @@ export function migrateDocks(w: World) {
     for (const o of b.shipOrders ?? []) o.hull.engine ??= level
   }
   for (const s of Object.values(w.ships)) {
-    s.engine ??=
-      s.freighter?.engine ??
-      s.delivery?.hull.engine ??
-      w.factions[s.ownerId].tech.propulsion
-    if (s.freighter) s.freighter.engine ??= s.engine
-    if (s.delivery) s.delivery.hull.engine ??= s.engine
+    const engine = shipNumber(s, 'engine') ?? setShipNumber(
+      s, 'engine', s.freighter?.engine ??
+        s.delivery?.hull.engine ??
+        w.factions[s.ownerId].tech.propulsion,
+    )
+    if (s.freighter) s.freighter.engine ??= engine
+    if (s.delivery) s.delivery.hull.engine ??= engine
   }
 }
 export function fuelPort(b: Base) {
@@ -163,7 +165,7 @@ export function hold(b: Base, day: number, reason: string): false {
 }
 export function rescueFailed(w: World, s: Ship) {
   releaseFuel(w, s)
-  delete w.ships[s.id]
+  removeShip(w.ships, s.id)
   record(
     w,
     'crisis',

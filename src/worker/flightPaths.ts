@@ -1,3 +1,4 @@
+import { exportShip } from '../sim/shipColumns'
 import type { Knot } from '../orbit/lowThrust'
 import type { Ship, World } from '../sim'
 
@@ -26,7 +27,7 @@ export function pathSender() {
     const paths: FlightPaths = { ships: {}, fresh: [] }
     const ships: Ships = {}
     for (const id in all) {
-      const s = all[id]
+      const s = exportShip(all[id])
       const samples = s.route?.cruise?.samples
       if (!samples) {
         ships[id] = s

@@ -1,3 +1,4 @@
+import { removeShip } from './shipColumns'
 import { isLocal, type Route } from '../orbit'
 import { baseIndex, onSurface } from './baseIndex'
 import { empty, resources, YEAR } from './core'
@@ -363,7 +364,7 @@ export function departConnection(w: World, s: Ship) {
     berth(w, h, hullAtRest(s, h, s.freighter!.usage))
   }
   settleContract(w, s, false)
-  delete w.ships[s.id]
+  removeShip(w.ships, s.id)
   return false
 }
 

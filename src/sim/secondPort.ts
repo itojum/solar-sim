@@ -1,3 +1,4 @@
+import { clearShipNumber, setShipNumber } from './shipColumns'
 import { isLocal, type Route } from '../orbit'
 import { resources } from './core'
 import { onboard, engineLimit } from './depot'
@@ -124,14 +125,13 @@ export function continueDelivery(w: World, s: Ship, parcel: Parcel) {
   h.mass = size.mass
   h.volume = size.volume
   s.route = stop.route
-  s.dvLeft =
-    engineLimit(h.engine ?? w.factions[s.ownerId].tech.propulsion) -
-    stop.route.dv
+  setShipNumber(s, 'dvLeft', engineLimit(h.engine ?? w.factions[s.ownerId].tech.propulsion) -
+    stop.route.dv)
   s.targetId = stop.targetId
   s.contract = parcel.contract
   s.agreement = parcel.agreement
   s.purpose = '2港目へ配送'
   delete s.checkedLeg
-  delete s.failureDay
-  delete s.risk
+  clearShipNumber(s, 'failureDay')
+  clearShipNumber(s, 'risk')
 }

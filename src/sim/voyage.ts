@@ -1,3 +1,4 @@
+import { failureMask, waitingMask, shipRow, clearShipNumber, removeShip, setShipNumber, shipNumber } from './shipColumns'
 import { engine as wasm } from '../wasm/engine'
 import { agreePeace } from './postwar'
 import { endMigration } from './movementHistory'
@@ -34,8 +35,8 @@ function assess(w: World, s: Ship, depart: boolean) {
     const result = wasm.world.run(25, voyageInputs(w, s, depart), 3)
     if (depart) {
       w.rngState = result[1]
-      if (result[2] >= 0) s.failureDay = result[2]
-      else delete s.failureDay
+      if (result[2] >= 0) setShipNumber(s, 'failureDay', result[2])
+      else clearShipNumber(s, 'failureDay')
     }
     return result[0]
   }
@@ -73,9 +74,9 @@ function loseShip(w: World, s: Ship) {
   const r = s.route!
   const home = s.originId ? w.bases[s.originId] : undefined
   if (home && !home.unmanned)
-    home.unrest = clamp(home.unrest + (s.passengers ? 5 : 1))
-  const consequence = s.passengers
-    ? '乗船者' + s.passengers.toLocaleString('ja-JP') + '人が行方不明'
+    home.unrest = clamp(home.unrest + (shipNumber(s, 'passengers') ? 5 : 1))
+  const consequence = shipNumber(s, 'passengers')
+    ? '乗船者' + shipNumber(s, 'passengers').toLocaleString('ja-JP') + '人が行方不明'
     : s.kind === 'cargo'
       ? s.freighter?.leg === 'empty'
         ? '空荷の船体を喪失'
@@ -119,7 +120,7 @@ function loseShip(w: World, s: Ship) {
   settleTrade(w, s)
   if (s.freighter) finishLeg(w, s, false)
   releaseFuel(w, s)
-  delete w.ships[s.id]
+  removeShip(w.ships, s.id)
 }
 export function checkVoyages(w: World) {
   // 出発前・出発当日・到着日以降と寄港中の船だけを後続の処理に渡す。
@@ -139,8 +140,11 @@ export function checkVoyages(w: World) {
       continue
     }
     const r = s.route
-    if (!r || day <= r.depart || day >= r.arrive || s.waitingFuel != null) {
-      if (s.waitingFuel != null || (!s.travel && r)) ports.push(id)
+    const row = shipRow(s)
+    const a = row?.fleet.data.columns
+    const waiting = a ? !!(a.present[row!.id] & waitingMask) : s.waitingFuel != null
+    if (!r || day <= r.depart || day >= r.arrive || waiting) {
+      if (waiting || (!s.travel && r)) ports.push(id)
       if (s.travel) passengers.push(id)
     }
     if (!r || day < r.depart || day > r.arrive) continue
@@ -160,21 +164,26 @@ export function checkVoyages(w: World) {
       const leg = r.from + '/' + r.to + '/' + r.depart
       if (s.checkedLeg !== leg) {
         s.checkedLeg = leg
-        s.risk = assess(w, s, true)
+        const risk = assess(w, s, true)
+        setShipNumber(s, 'risk', risk)
         underwriting(w, s)
         if (!wasm?.world) {
-          delete s.failureDay
-          if (roll(w) < s.risk)
-            s.failureDay = day + Math.floor(roll(w) * (r.arrive - day + 1))
+          clearShipNumber(s, 'failureDay')
+          if (roll(w) < risk)
+            setShipNumber(s, 'failureDay', day + Math.floor(roll(w) * (r.arrive - day + 1)))
         }
       }
     }
-    if (s.failureDay !== undefined && day >= s.failureDay) loseShip(w, s)
-    else if (calendar && s.waitingFuel == null && day < r.arrive) {
+    // Underwriting above can set a failure on this very day.
+    const failure = a
+      ? a.present[row!.id] & failureMask ? a.failureDay[row!.id] : undefined
+      : s.failureDay
+    if (failure !== undefined && day >= failure) loseShip(w, s)
+    else if (calendar && !waiting && day < r.arrive) {
       // Only sleep after underwriting. Wake on the first day requiring
       // work, including failures on the day of arrival. Keep the freight
       // signal up to date even on days when no ship needs a port check.
-      const until = Math.min(r.arrive, s.failureDay ?? Infinity)
+      const until = Math.min(r.arrive, failure ?? Infinity)
       if (until <= day + 1) continue
       calendar.wake[i] = until
       if (s.kind === 'cargo' && !s.travel && !s.delivery && r.from !== r.to) {
@@ -220,10 +229,10 @@ function voyageConditions(w: World, s: Ship) {
         : s.originId
   const port = portId ? w.bases[portId] : undefined
   const tech = port ? localTech(port, f) : f.tech
-  const engine = s.engine ?? f.tech.propulsion
+  const engine = shipNumber(s, 'engine') ?? f.tech.propulsion
   const limit = r.cruise
     ? cruiseLimit(r.cruise.level)
-    : s.engine
+    : shipNumber(s, 'engine')
       ? engineLimit(engine)
       : dvLimit(f)
   return { port, tech, engine, limit }

@@ -1,3 +1,4 @@
+import { shipNumber } from './shipColumns'
 import { dissolutionPlans, sovereigntyReview } from './sovereigntyWasm'
 import { engine } from '../wasm/engine'
 import { bilateralLedger } from './nationalWasm'
@@ -415,7 +416,7 @@ export function dissolveStates(w: World) {
   // in a foreign port with no home to pay the way back is left to the heir.
   for (const id in w.ships) {
     const s = w.ships[id]
-    if (s.route && s.passengers >= 1) alive.add(s.ownerId)
+    if (s.route && shipNumber(s, 'passengers') >= 1) alive.add(s.ownerId)
   }
   for (const id in w.factions) {
     const f = w.factions[id]

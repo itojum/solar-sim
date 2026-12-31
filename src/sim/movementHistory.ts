@@ -1,3 +1,4 @@
+import { shipNumber } from './shipColumns'
 import type { Base, Ship, World } from './types'
 
 // The year of *resolution* is immutable once it ends, even when a passenger
@@ -32,7 +33,7 @@ export function boardMigrants(w: World, s: Ship, legacy = false) {
   const h = w.movementHistory
   if (
     !h ||
-    !s.passengers ||
+    !shipNumber(s, 'passengers') ||
     !(
       s.kind === 'colony' ||
       s.travel === 'migration' ||
@@ -91,7 +92,7 @@ export function endMigration(w: World, s: Ship, port?: Base) {
     calendarYear(w.day),
     m,
     !port ? '遭難' : port.id === m.from ? '帰還' : '到着',
-    s.passengers,
+    shipNumber(s, 'passengers'),
     port,
   )
   delete h.aboard[s.id]
@@ -154,7 +155,7 @@ export function* movements(w: World, first: number) {
     if (s)
       yield {
         ...h.aboard[id],
-        people: s.passengers,
+        people: shipNumber(s, 'passengers'),
         trips: 1,
         result: '航行中' as const,
         end: Infinity,

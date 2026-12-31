@@ -1,3 +1,4 @@
+import { removeShip } from './shipColumns'
 import { settleSlot } from './freightSlots'
 import { unloadOwners } from './ownerStock'
 import { release } from './importFunds'
@@ -85,7 +86,7 @@ export function cancelVoyage(w: World, s: Ship) {
   restock(origin, s)
   releaseFuel(w, s)
   berth(w, origin, hullAtRest(s, origin, h.usage))
-  delete w.ships[s.id]
+  removeShip(w.ships, s.id)
   record(
     w,
     'development',
