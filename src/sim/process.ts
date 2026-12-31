@@ -1,7 +1,8 @@
 import * as branchFacts from './branchFacts'
 import { workplaces } from './workplaces'
 import { investable } from './investmentCash'
-import { borrower, payFromBranches } from './firmBranches'
+import { methodAutomation } from './methods'
+import { borrower, firmDecisions, payFromBranches } from './firmBranches'
 import { efficiencyGrade } from '../data/efficiency'
 import { bookRobots, replacement } from './capital'
 import { borrowForProject, projectCredit } from './credit'
@@ -141,12 +142,16 @@ export function replacementDesk() {
       budget[24] = (0.3 * data) / p.price[24]
     }
     robotPrice = p.price[26]
+    const plans = firmDecisions(b)
     let renewal = 0
     for (const { name, shop: x } of workplaces(b.businesses)) {
-      if (x.state !== '閉鎖' && x.reserves > (x.payroll ?? 0)) {
-        const wanted = robotOrder(b, name, x)
+      if (x.state !== '閉鎖' && !x.arrears && x.reserves > (x.payroll ?? 0)) {
+        const id = plans?.ids[name]
+        const wanted = id === undefined
+          ? robotOrder(b, name, x)
+          : plans!.robotOrder(id, name, methodAutomation(b, name, 1))
         if (wanted > 0) {
-          const worth = robotWorth(x)
+          const worth = id === undefined ? robotWorth(x) : plans!.robotWorth(id)
           const cash = 0.1 * investable(x, 'renewal')
           const loan =
             f && cash > 0 && (robotPrice <= worth || reference <= worth)

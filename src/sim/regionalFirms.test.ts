@@ -11,6 +11,7 @@ import { prepareRegionalFirms, reviewRegionalFirms } from './regionalFirms'
 import { openDistrict } from './regionalProduction'
 import { allocateSubsidies } from './subsidies'
 import { borrower, branchRegister, firmBranches } from './firmBranches'
+import { laborEfficiency } from './staffingFactor'
 import { replacementDesk } from './process'
 import type { Business } from './types'
 
@@ -440,5 +441,70 @@ it('shares current capacity ratios only across firms with all sites active', () 
       expect(weights('銅鉱山')).toEqual([1])
       expect(market.businesses!.食品工場.rate).toBe(1 - ratio / 2)
     }
+  })
+})
+
+it('prices replacement robots from the firm row and installs them only at real sites', () => {
+  const plain = pair()
+  const active = pair()
+  for (const s of [plain, active]) {
+    s.a.industry = 3
+    s.b.industry = 1
+    for (const shop of [s.aShop, s.bShop]) {
+      shop.workers = 80
+      shop.openings = 100
+      shop.payroll = 80
+      shop.reserves = 1000
+    }
+    s.aShop.hours = 36
+    s.bShop.hours = 52
+    s.aShop.robots = { units: 1, share: 0.05, value: 10 }
+    s.bShop.robots = { units: 2, share: 0.01, value: 20 }
+    const gear = structuredClone(s.a.equipment!.製鋼所)
+    gear.levels.automation = 4
+    s.market.equipment = { [s.name]: gear }
+    s.market.plant!.price[26] = 10
+    s.market.labor = {
+      employed: 160, force: 200, unemployed: 40, unemployment: 0.2,
+      reference: 1, automation: 4, payroll: 160, incomeTax: 32,
+    }
+  }
+  plain.open()
+  withRegionalBooks(new RegionalBooks(), () => {
+    active.open()
+    const plans = branchRegister(active.market)!.decisions!
+    const id = plans.ids[active.name]!
+    const account = active.market.businesses![active.name]
+    expect(account.robots).toBeUndefined()
+    expect(plans.columns.robotUnits[id]).toBe(3)
+    expect(plans.columns.robotShare[id]).toBe(0.05 * 0.75 + 0.01 * 0.25)
+    expect(plans.columns.hours[id]).toBe(40)
+    const efficiency = laborEfficiency(active.market, active.name)
+    expect(efficiency).toBeGreaterThan(0)
+    expect(efficiency).toBe(laborEfficiency(plain.market, plain.name))
+    for (const site of [active.a, active.b]) {
+      const shop = site.businesses![active.name]
+      expect(shop.robots).toBeDefined()
+      expect(laborEfficiency(site, active.name, { shop, gear: site.equipment?.[active.name] }))
+        .toBe(laborEfficiency(site, active.name))
+    }
+    // Cash and arrears remain live while the shift and wage come from the row.
+    account.hours = account.wage = 0
+    const buy = (s: ReturnType<typeof pair>) => {
+      const desk = replacementDesk()
+      desk.order(s.market, 0)
+      const amount = desk.budget[26]
+      desk.delivered[26] = 1
+      desk.settle(s.market)
+      return amount
+    }
+    const units = buy(plain)
+    expect(units).toBeGreaterThan(0)
+    expect(buy(active)).toBe(units)
+    expect(active.aShop).toEqual(plain.aShop)
+    expect(active.bShop).toEqual(plain.bShop)
+    expect(active.aShop.robots!.units).toBe(1 + units * 0.75)
+    account.arrears = 1
+    expect(buy(active)).toBe(0)
   })
 })

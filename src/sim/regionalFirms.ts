@@ -1,4 +1,5 @@
 import { Action, FirmDecisions, decisionReason } from './firmDecisions'
+import { factoryItems, firstPlant } from './factories'
 import { branchRow, present } from './branchLedger'
 import { regionalBooks } from './regionalBooks'
 import { engine } from '../wasm/engine'
@@ -84,8 +85,11 @@ function combine(
     advanced: number | undefined,
     pit: Business['pit'],
     robots: Business['robots'],
+    poolRobots: boolean | undefined,
     recoveryShares: Business['recoveryShares'],
     outside: Business['outside']
+  let robotUnits = 0,
+    robotShare = 0
   let size = 0,
     full = true
   if (cursor >= 0) {
@@ -166,10 +170,16 @@ function combine(
       pit.value += x.pit.value
     }
     if (x.robots) {
-      robots ??= { units: 0, value: 0, share: 0 }
-      robots.units += x.robots.units
-      robots.value += x.robots.value
-      robots.share += x.robots.share * weight
+      robotUnits += x.robots.units
+      robotShare += x.robots.share * weight
+      // Factory capacity is computed at the physical sites. Only other
+      // employers still need a joint robot account for pooled operation.
+      poolRobots ??= !register.decisions ||
+        (factoryItems(register.order[firm])[0] ?? -1) < firstPlant
+      if (poolRobots) {
+        robots ??= { units: 0, value: 0, share: 0 }
+        robots.value += x.robots.value
+      }
     }
     // Pool the dividend calculation only. The issuing branch keeps the
     // actual register, so its liquidation cannot wipe out another's shares.
@@ -184,6 +194,10 @@ function combine(
       held[id] = (held[id] ?? 0) + x.outside[id]
     }
   }
+  if (robots) {
+    robots.units = robotUnits
+    robots.share = robotShare
+  }
   if (full) rate = 1
   // Write once in membership order, before constructing the cash account.
   const a = register.decisions?.columns
@@ -197,8 +211,8 @@ function combine(
     a.openings[firm] = openings
     a.hours[firm] = hours
     a.payroll[firm] = payroll
-    a.robotUnits[firm] = robots?.units ?? 0
-    a.robotShare[firm] = robots?.share ?? 0
+    a.robotUnits[firm] = robotUnits
+    a.robotShare[firm] = robotShare
   }
   // Keep the immediately preceding closing intact. The two sets of
   // working accounts belong to this register, never to individual sites.

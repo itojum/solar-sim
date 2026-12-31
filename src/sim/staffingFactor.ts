@@ -1,4 +1,5 @@
 import { automationRate } from './automation'
+import { firmDecisions } from './firmBranches'
 import { addedLines } from './pitLines'
 import { throughputAt } from './workstations'
 import { serviceProductivity } from './serviceProductivity'
@@ -28,12 +29,16 @@ export function laborEfficiency(
   )
   // Only missing work can be recovered. Each trained operator can
   // supervise at most one additional station, even in an advanced plant.
+  // Regional production supplies the physical site's line. A separate
+  // query against the pooled market must use the firm's opening share.
+  const plans = line || x.robots ? undefined : firmDecisions(b)
+  const id = plans?.ids[name]
   const automated = x.manualShift
     ? 0
     : automationRate(
         name,
         gear?.levels.automation ?? b.labor.automation,
-        x.robots?.share,
+        id === undefined ? x.robots?.share : plans!.columns.robotShare[id],
       )
   const utilization = coverage + Math.min(coverage, 1 - coverage) * automated
   return (

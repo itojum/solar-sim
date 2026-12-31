@@ -1,4 +1,4 @@
-import { robotStaff, robotDemand, robotValue } from './robots'
+import { robotStaff, robotDemand, robotLimit, robotValue } from './robots'
 import { defineTable } from '../storage/soa'
 
 // IDs are the register's CSR row numbers. No reference to a shop or a
@@ -159,6 +159,33 @@ export class FirmDecisions {
     this.columns.rate[id] = rate
   }
 
+  // The replacement desk reads the opening row. Retained earnings later
+  // use the same staffing and machines, but the newly posted profit.
+  robotOrder(id: number, name: string, automation: number) {
+    const a = this.columns
+    const workers = a.workers[id]
+    const openings = a.openings[id]
+    if (!openings || !workers || !(a.payroll[id] / workers)) return 0
+    if (!a.robotUnits[id] && workers >= openings) return 0
+    return this.units(id, robotLimit(name, automation))
+  }
+
+  private units(id: number, limit: number) {
+    const a = this.columns
+    return robotDemand(
+      limit, a.openings[id], a.workers[id], robotStaff(a.hours[id]),
+      a.robotUnits[id], a.robotShare[id],
+    )
+  }
+
+  robotWorth(id: number) {
+    const a = this.columns
+    const workers = a.workers[id]
+    const payroll = a.payroll[id]
+    return robotValue(robotStaff(a.hours[id]), workers,
+      workers ? payroll / workers : 0, payroll, a.profit[id])
+  }
+
   // Market prices and technology are current. Staff and equipment came
   // directly from the ordered branches, not the mutable payment account.
   retain(
@@ -176,20 +203,9 @@ export class FirmDecisions {
       : extension
     if (!(price > 0 && limit && a.openings[id])) return plan
     const workers = a.workers[id]
-    const payroll = a.payroll[id]
-    const wage = workers ? payroll / workers : 0
-    if (!wage) return plan
-    const staff = robotStaff(a.hours[id])
-    if (!(price <= robotValue(staff, workers, wage, payroll, surplus)))
+    if (!workers || !(a.payroll[id] / workers) || !(price <= this.robotWorth(id)))
       return plan
-    const units = robotDemand(
-      limit,
-      a.openings[id],
-      workers,
-      staff,
-      a.robotUnits[id],
-      a.robotShare[id],
-    )
+    const units = this.units(id, limit)
     return plan + Math.min(units * price, 0.1 * capacity)
   }
 
