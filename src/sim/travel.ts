@@ -407,10 +407,11 @@ export function advanceTravel(w: World, ids = Object.keys(w.ships)) {
     }
     const actors = [s.ownerId, target.ownerId, target.id, home.id]
     if (s.travel === 'migration') {
-      const { passengers } = s
+      const passengers = shipNumber(s, 'passengers')
+      const berths = shipNumber(s, 'berths')
       disembark(w, s, target, route.arrive - route.depart)
       // Regular sailings are news only where they change the town.
-      if (shipNumber(s, 'berths') && passengers < 0.02 * target.population) continue
+      if (berths && passengers < 0.02 * target.population) continue
       record(
         w,
         'migration',
@@ -418,7 +419,7 @@ export function advanceTravel(w: World, ids = Object.keys(w.ships)) {
           'から' +
           target.name +
           'に' +
-          shipNumber(s, 'passengers') +
+          passengers +
           (s.evacuation ? '人が避難' : '人が移住'),
         actors,
         target.bodyId,
