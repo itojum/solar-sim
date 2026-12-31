@@ -1,4 +1,6 @@
 import { robotStaff, robotDemand, robotLimit, robotValue } from './robots'
+import type { Business } from './types'
+import { layOutBusiness } from './shapes'
 import { defineTable } from '../storage/soa'
 
 // IDs are the register's CSR row numbers. No reference to a shop or a
@@ -143,14 +145,69 @@ export function nextRate(rate: number, action: number, minimum = 0) {
   }
 }
 
+type Columns = ReturnType<typeof table.allocate>['columns']
+
+// Cash, inventory and wage claims still belong to the settlement account.
+// Readers shared with independent sites can see the firm's current figures,
+// but never retain another writable copy. The account index is fixed in its
+// pool. A rebuilt register may attach a different set of columns at opening.
+const page = Symbol('decision columns')
+const firm = Symbol('firm ID')
+type Account = Business & { [page]: Columns; [firm]: number }
+let accountShape: PropertyDescriptorMap | undefined
+const readers = {
+  profit: { enumerable: true, get(this: Account) { return this[page].profit[this[firm]] } },
+  losses: { enumerable: true, get(this: Account) { return this[page].losses[this[firm]] } },
+  rate: { enumerable: true, get(this: Account) { return this[page].rate[this[firm]] } },
+  expansion: { enumerable: true, get(this: Account) { return this[page].expansion[this[firm]] } },
+  workers: { enumerable: true, get(this: Account) { return this[page].workers[this[firm]] } },
+  openings: { enumerable: true, get(this: Account) { return this[page].openings[this[firm]] } },
+  hours: { enumerable: true, get(this: Account) { return this[page].hours[this[firm]] } },
+  payroll: { enumerable: true, get(this: Account) { return this[page].payroll[this[firm]] } },
+  wage: {
+    enumerable: true,
+    get(this: Account) {
+      const a = this[page], id = this[firm]
+      return a.workers[id] ? a.payroll[id] / a.workers[id] : undefined
+    },
+  },
+}
+
 export class FirmDecisions {
   readonly ids: Record<string, number | undefined> = Object.create(null)
-  readonly columns: ReturnType<typeof table.allocate>['columns']
+  columns: Columns
+  private previous?: Columns
 
   constructor(order: string[], active: Record<string, unknown>) {
     this.columns = table.allocate(order.length).columns
     for (let id = 0; id < order.length; id++)
       if (active[order[id]]) this.ids[order[id]] = id
+  }
+
+  // Rotate in lockstep with the two cash account pools. The prior account
+  // must continue to show its own figures until its pool is used again.
+  begin() {
+    const previous = this.columns
+    this.columns = this.previous ?? table.allocate(previous.rate.length).columns
+    this.previous = previous
+  }
+
+  // Build the shared shape once. Replacing existing data properties with
+  // getters on every account would move its cash fields into dictionary mode.
+  account(id: number): Business {
+    accountShape ??= {
+      ...Object.getOwnPropertyDescriptors(layOutBusiness()),
+      ...readers,
+    }
+    const x = Object.create(Object.prototype, accountShape) as Account
+    Object.defineProperty(x, firm, { value: id })
+    Object.defineProperty(x, page, { value: this.columns, writable: true })
+    return x
+  }
+
+  rebind(account: Business) {
+    const x = account as Account
+    if (x[page] !== this.columns) x[page] = this.columns
   }
 
   // A buyout clears the old loss streak before this month's results.

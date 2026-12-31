@@ -13,7 +13,7 @@ it('keeps local prices through scratch reuse and accounts for a departing clerk'
 }) => {
   const w = createWorld(2026)
   const b = w.bases.b0
-  b.plant!.lastBasicCost = b.plant!.price.slice()
+  b.plant!.lastBasicCost = Array.from(b.plant!.price)
   b.plant!.lastBasicCost[0] = 2.3
   b.stock.water = 123
   b.businesses!.商社 ??= layOutBusiness()

@@ -104,6 +104,7 @@ export function replacementDesk() {
       firms.fill(0)
       return
     }
+    const plans = firmDecisions(b)
     let total = 0
     const names = b.factories ?? []
     let size = 0
@@ -111,6 +112,7 @@ export function replacementDesk() {
     for (let j = 0; j < names.length; j++) {
       const x = b.businesses?.[names[j]]
       const level = b.equipment?.[names[j]]?.levels.automation ?? 1
+      const id = plans?.ids[names[j]]
       const spare = level > 1 && x ? investable(x, 'renewal') : 0
       firms[j] =
         level > 1
@@ -119,7 +121,7 @@ export function replacementDesk() {
               (0.08 *
                 lines *
                 (level - 1) *
-                (x?.rate ?? 0) *
+                (id === undefined ? (x?.rate ?? 0) : plans!.columns.rate[id]) *
                 plantSize(names[j])) /
                 size,
             )
@@ -142,11 +144,11 @@ export function replacementDesk() {
       budget[24] = (0.3 * data) / p.price[24]
     }
     robotPrice = p.price[26]
-    const plans = firmDecisions(b)
     let renewal = 0
     for (const { name, shop: x } of workplaces(b.businesses)) {
-      if (x.state !== '閉鎖' && !x.arrears && x.reserves > (x.payroll ?? 0)) {
-        const id = plans?.ids[name]
+      const id = plans?.ids[name]
+      const payroll = id === undefined ? (x.payroll ?? 0) : plans!.columns.payroll[id]
+      if (x.state !== '閉鎖' && !x.arrears && x.reserves > payroll) {
         const wanted = id === undefined
           ? robotOrder(b, name, x)
           : plans!.robotOrder(id, name, methodAutomation(b, name, 1))
@@ -178,7 +180,7 @@ export function replacementDesk() {
       const previousSales = x.openingSales ?? branchFacts.revenue(x)
       if (
         !previousSales ||
-        !x.workers ||
+        !(id === undefined ? x.workers : plans!.columns.workers[id]) ||
         x.arrears ||
         x.state === '閉鎖' ||
         name === '研究所' ||

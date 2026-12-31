@@ -40,7 +40,7 @@ function setup() {
     ])
       line?.fill(0)
     p.price[item] = p.unitCost![item] = from === c ? 1000 : from === b ? 5 : 3
-    p.origins = { stock: p.stock.slice(), mix: products.map(() => ({})) }
+    p.origins = { stock: Array.from(p.stock), mix: products.map(() => ({})) }
     from.merchants = 0
   }
   a.plant.origins!.stock[item] =

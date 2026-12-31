@@ -145,7 +145,7 @@ it('batches only changed holdings, inquiries and delivery costs after a clearing
   expect(calls).not.toHaveBeenCalled()
   const [a, b, c] = ports
   a.plant.stock[16] += 3
-  const demand = (b.plant.inquiries ??= b.plant.price.map(() => 0))
+  const demand = (b.plant.inquiries ??= Array.from(b.plant.price, () => 0))
   demand[24] = (demand[24] ?? 0) + 150
   const costs = (c.plant.unitCost ??= c.plant.price.slice())
   costs[17] = (costs[17] ?? c.plant.price[17]) + 500

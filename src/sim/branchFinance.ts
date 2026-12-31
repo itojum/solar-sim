@@ -1,3 +1,4 @@
+import { loanBalance, setLoanBalance } from './loanLedger'
 import type { prepareRepayments } from './creditWasm'
 import type { BranchRight } from './companies'
 import type { World } from './types'
@@ -42,8 +43,8 @@ export function collectBranch(
     !id.closed &&
     f?.branches.find((t) => t.base === l.base && t.name === id.activity)
   if (!r || !r.finance || !f) {
-    bank.writeOff += l.balance
-    l.balance = 0
+    bank.writeOff += loanBalance(l)
+    setLoanBalance(l, 0)
     return
   }
   const a = r.finance
@@ -52,30 +53,30 @@ export function collectBranch(
     a.held = row[6]
     bank.cash += row[1]
     f.interest = (f.interest ?? 0) + row[2]
-    l.balance = a.balance = row[0]
+    setLoanBalance(l, a.balance = row[0])
     l.overdue = row[4]
     l.missed = a.missed = row[5]
     a.next = row[7]
   } else {
-    const interest = l.balance * l.rate * quarter
-    const due = Math.min(l.balance, l.principal / l.term! + (l.overdue ?? 0))
+    const interest = loanBalance(l) * l.rate * quarter
+    const due = Math.min(loanBalance(l), l.principal / l.term! + (l.overdue ?? 0))
     const charge = Math.min(a.held, interest)
     const principal = Math.min(due, a.held - charge)
     a.held -= charge + principal
     bank.cash += charge + principal
     f.interest = (f.interest ?? 0) + charge
-    l.balance -= principal
+    setLoanBalance(l, loanBalance(l) - principal)
     l.overdue = due - principal
     l.missed = charge + 1e-9 < interest || l.overdue > 1e-9 ? l.missed + 1 : 0
     a.missed = l.missed
-    a.balance = l.balance
+    a.balance = loanBalance(l)
     a.next =
-      Math.min(l.balance, l.principal / l.term! + l.overdue) +
-      l.balance * l.rate * quarter
+      Math.min(loanBalance(l), l.principal / l.term! + l.overdue) +
+      loanBalance(l) * l.rate * quarter
   }
   // The monthly exit will sweep any sale proceeds before the final write-off.
-  if (l.missed >= 4) r.defaulted = l.balance
-  if (!l.balance) {
+  if (l.missed >= 4) r.defaulted = loanBalance(l)
+  if (!loanBalance(l)) {
     f.cash += Math.max(0, a.held)
     delete r.finance
   }
@@ -107,8 +108,8 @@ export function releaseBranch(
       t.branch.activity === r.name,
   )
   if (l) {
-    const paid = Math.min(l.balance, cash)
-    l.balance -= paid
+    const paid = Math.min(loanBalance(l), cash)
+    setLoanBalance(l, loanBalance(l) - paid)
     l.branch!.closed = true
     bank.loans -= paid
     bank.cash += paid

@@ -24,7 +24,7 @@ export const consumerBasket = basket
 const items = basket.map(([key]) => key)
 const quantities = basket.map(([, amount]) => amount)
 
-function cost(prices: readonly number[], quality?: number[]) {
+function cost(prices: ArrayLike<number>, quality?: number[]) {
   let total = 0
   for (let i = 0; i < items.length; i++) {
     const key = items[i]

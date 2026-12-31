@@ -11,6 +11,7 @@ import { prepareRegionalFirms, reviewRegionalFirms } from './regionalFirms'
 import { openDistrict } from './regionalProduction'
 import { allocateSubsidies } from './subsidies'
 import { borrower, branchRegister, firmBranches } from './firmBranches'
+import { acquire } from './investment'
 import { laborEfficiency } from './staffingFactor'
 import { replacementDesk } from './process'
 import type { Business } from './types'
@@ -352,15 +353,22 @@ it('resets every pooled field and replaces the account on membership change', ()
   prepare()
   const pooled = market.businesses![name]
   const before = structuredClone(pooled)
+  const plans = branchRegister(market)!.decisions!
+  const id = plans.ids[name]!
+  const priorColumns = plans.columns
   expect(pooled).not.toBe(aShop)
   expect(pooled).not.toBe(bShop)
   for (const key of Object.keys(pooled))
     if (key !== 'regionalRow') Reflect.set(pooled, key, 42)
+  priorColumns.profit[id] = 42
   prepare()
   expect(market.businesses![name]).not.toBe(pooled)
+  expect(plans.columns).not.toBe(priorColumns)
+  expect(market.businesses![name].profit).toBe(before.profit)
   expect(pooled.profit).toBe(42)
   prepare()
   expect(market.businesses![name]).toBe(pooled)
+  expect(plans.columns).toBe(priorColumns)
   expect(pooled).toStrictEqual(before)
   aShop.state = '閉鎖'
   prepare()
@@ -393,7 +401,7 @@ it('uses current columns after an edit and posts through ordered branch IDs', ()
   expect(exportShop(active.bShop)).toEqual(reference.bShop)
 })
 
-it('posts operating decisions by firm ID even if the cash account has stale fields', () => {
+it('prevents cash account writes from replacing operating decisions by firm ID', () => {
   const s = pair()
   const books = new RegionalBooks()
   withRegionalBooks(books, () => {
@@ -407,8 +415,10 @@ it('posts operating decisions by firm ID even if the cash account has stale fiel
     for (const finish of pending) finish()
     expect(plans.columns.action[id]).not.toBe(0)
     const pooled = s.market.businesses![s.name]
-    pooled.losses = 999
-    pooled.rate = -1
+    expect(Reflect.set(pooled, 'losses', 999)).toBe(false)
+    expect(Reflect.set(pooled, 'rate', -1)).toBe(false)
+    expect(pooled.losses).toBe(plans.columns.losses[id])
+    expect(pooled.rate).toBe(plans.columns.rate[id])
     post()
     for (const shop of [s.aShop, s.bShop]) {
       expect(shop.rate).toBe(plans.columns.rate[id])
@@ -489,7 +499,8 @@ it('prices replacement robots from the firm row and installs them only at real s
         .toBe(laborEfficiency(site, active.name))
     }
     // Cash and arrears remain live while the shift and wage come from the row.
-    account.hours = account.wage = 0
+    expect(Reflect.set(account, 'hours', 0)).toBe(false)
+    expect(Reflect.set(account, 'wage', 0)).toBe(false)
     const buy = (s: ReturnType<typeof pair>) => {
       const desk = replacementDesk()
       desk.order(s.market, 0)
@@ -507,4 +518,57 @@ it('prices replacement robots from the firm row and installs them only at real s
     account.arrears = 1
     expect(buy(active)).toBe(0)
   })
+})
+
+it('keeps a single numeric row for each firm across membership rebuilds', () => {
+  const s = pair()
+  withRegionalBooks(new RegionalBooks(), () => {
+    s.aShop.payroll = 2
+    s.bShop.payroll = 6
+    s.open()
+    const first = s.market.businesses![s.name]
+    const plans = branchRegister(s.market)!.decisions!
+    const id = plans.ids[s.name]!
+    expect(first.wage).toBe(4)
+    for (const key of ['rate', 'profit', 'losses', 'expansion', 'hours', 'payroll', 'workers', 'openings'] as const) {
+      plans.columns[key][id] = 3
+      expect(first[key]).toBe(3)
+      expect(Reflect.set(first, key, 100)).toBe(false)
+    }
+    expect(first.wage).toBe(1)
+    s.aShop.state = '閉鎖'
+    s.open()
+    const second = s.market.businesses![s.name]
+    expect(second.wage).toBe(6)
+    s.open()
+    const active = branchRegister(s.market)!.decisions!
+    expect(s.market.businesses![s.name]).toBe(first)
+    expect(first.wage).toBe(6)
+    active.columns.payroll[active.ids[s.name]!] = 10
+    expect(first.wage).toBe(10)
+    expect(second.wage).toBe(6)
+    expect(plans.columns.payroll[id]).toBe(3)
+  })
+})
+
+it('resets the firm row once when an idle regional factory is acquired', () => {
+  const s = pair()
+  for (const shop of [s.aShop, s.bShop]) {
+    shop.state = '休止'
+    shop.rate = 0
+    shop.losses = 14
+  }
+  s.a.businesses!.食品工場 = {
+    ...s.aShop, state: '稼働', profit: 5, rate: 1, reserves: 100,
+  }
+  withRegionalBooks(new RegionalBooks(), s.open)
+  const plans = branchRegister(s.market)!.decisions!
+  const id = plans.ids[s.name]!
+  const account = s.market.businesses![s.name]
+  expect(acquire(s.w, s.market, s.name, account)).toBe(true)
+  expect(plans.columns.rate[id]).toBe(0.5)
+  expect(plans.columns.losses[id]).toBe(0)
+  expect(account.rate).toBe(0.5)
+  expect(account.losses).toBe(0)
+  expect(account.reserves + s.market.businesses!.食品工場.reserves).toBe(100)
 })

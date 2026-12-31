@@ -91,9 +91,9 @@ it('prepares one catalogue including merchant lots, regional goals and zero allo
   const activate = groundLots(w, markets)
   for (const [j, i] of [13, 15, 16, 17].entries()) {
     activate(i)
-    expect(seller.offer?.left).toBe(reference[j])
+    expect(seller.offer?.columns.left[seller.offer.id]).toBe(reference[j])
     expect(seller.offer?.keep).toBe(Math.min(12, reference[j]))
-    expect(buyer.order?.budget).toBe(i === 15 ? 0 : 40)
+    expect(buyer.order?.columns.budget[buyer.order.id]).toBe(i === 15 ? 0 : 40)
     expect(region.need).toBe(i === 13 ? 3 : 13)
     expect(region.value).toBe(38)
   }
@@ -115,13 +115,13 @@ it('revisits only later goods affected by earlier flights or receipts', ({
   activate(13)
   seller.b.plant.stock[15] = 7
   activate(15)
-  expect(seller.offer?.left).toBe(7)
+  expect(seller.offer?.columns.left[seller.offer.id]).toBe(7)
   w.unposted = [
     { day: w.day, item: 16, to: 'seller', quantity: 5 },
   ] as World['unposted']
   activate(16)
-  expect(seller.offer?.left).toBe(10)
+  expect(seller.offer?.columns.left[seller.offer.id]).toBe(10)
   activate(17)
-  expect(seller.offer?.left).toBe(15)
+  expect(seller.offer?.columns.left[seller.offer.id]).toBe(15)
   expect(e.world!.counts[254]).toBe(3)
 })

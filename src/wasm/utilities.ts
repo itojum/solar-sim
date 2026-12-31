@@ -71,7 +71,7 @@ export type UtilityAPI = {
 const goods = ['water', 'metal', 'energy', 'food', 'fuel'] as const
 type UtilityState = {
   resources(goods: Base['stock']): number
-  address(row: number[]): number
+  address(row: ArrayLike<number>): number
 }
 const width = 135,
   resultWidth = 76

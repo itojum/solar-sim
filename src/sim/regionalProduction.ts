@@ -65,19 +65,19 @@ function newDistrict(sites: Base[], soa: boolean): District {
   )
   market.supplyOrders = row()
   market.plant = layOutPlant({
-    price: row(),
-    stock: row(),
+    price: total?.price ?? row(),
+    stock: total?.stock ?? row(),
     made: total?.made ?? row(),
     used: total?.used ?? row(),
     inputs: total?.inputs ?? row(),
     target: total?.target ?? row(),
     useTrend: total?.useTrend ?? row(),
-    unitCost: row(),
-    productionCost: row(),
-    productionFreight: row(),
-    embeddedFreight: row(),
-    stockFreight: row(),
-    freight: row(),
+    unitCost: total?.unitCost ?? row(),
+    productionCost: total?.productionCost ?? row(),
+    productionFreight: total?.productionFreight ?? row(),
+    embeddedFreight: total?.embeddedFreight ?? row(),
+    stockFreight: total?.stockFreight ?? row(),
+    freight: total?.freight ?? row(),
     inquiries: row(),
     netback: row(),
     spoiled: row(),
@@ -460,8 +460,8 @@ export function distributeProduction(d: District) {
       spoiled = (q.spoiled ??= row()),
       sale = (q.salePrice ??= row()),
       unpaid = (q.unpaid ??= row()),
-      direct = (q.stockFreight ??= row()),
-      freight = (q.freight ??= row())
+      direct = (q.stockFreight ??= local?.stockFreight ?? row()),
+      freight = (q.freight ??= local?.freight ?? row())
     if (p.quality) q.quality ??= Array(40).fill(1)
     if (p.outputGrade) q.outputGrade ??= Array(40).fill(1)
     for (let i = 0; i < 40; i++) {

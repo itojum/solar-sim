@@ -1,3 +1,4 @@
+import { lot } from './groundRows.fixture'
 import { expect, it } from 'vitest'
 import { testEngine } from '../test/wasm'
 import { setEngine } from '../wasm/engine'
@@ -31,8 +32,8 @@ it('keeps grade rejections in contract order while omitting orders without consu
     b.plant.quality![item] = quality
     b.plant.used[item] = demand
     const d = { b, received: 1, domesticDays: 30 } as Depot
-    d.offer = { depot: d, left: 10, ask: 5, preference: 1 } as Supply
-    d.order = { depot: d, left: 10, bid: 20 } as Request
+    d.offer = { depot: d, ...lot(10), ask: 5, preference: 1 } as Supply
+    d.order = { depot: d, ...lot(10), bid: 20 } as Request
     return d
   }
   const nodes = new Map([
@@ -78,7 +79,7 @@ it('keeps grade rejections in contract order while omitting orders without consu
     item,
     5,
   )
-  expect(quotes.map((q) => q.price)).toEqual([(5 + freight + 20) / 2, 0, 10])
+  expect(quotes.map((q) => q.columns.price[q.id])).toEqual([(5 + freight + 20) / 2, 0, 10])
   expect(quotes[1].grade).toBe(0.2)
   expect(engine.world!.counts[256]).toBe(1)
 })

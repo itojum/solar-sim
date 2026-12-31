@@ -5,6 +5,14 @@ import type { Plant } from './accounts'
 // district's working total, never another site in the opening balance.
 const goods = 40
 const fields = {
+  stock: Float64Array,
+  price: Float64Array,
+  unitCost: Float64Array,
+  productionCost: Float64Array,
+  embeddedFreight: Float64Array,
+  productionFreight: Float64Array,
+  stockFreight: Float64Array,
+  freight: Float64Array,
   available: Float64Array,
   target: Float64Array,
   made: Float64Array,
@@ -67,6 +75,14 @@ export function bindProduction(
   // Most openings reuse every view. Check named fields first so V8 can
   // avoid dynamic property loads. A single replaced column still rebinds.
   if (
+    plant.stock === row.stock &&
+    plant.price === row.price &&
+    plant.unitCost === row.unitCost &&
+    plant.productionCost === row.productionCost &&
+    plant.embeddedFreight === row.embeddedFreight &&
+    plant.productionFreight === row.productionFreight &&
+    plant.stockFreight === row.stockFreight &&
+    plant.freight === row.freight &&
     plant.available === row.available &&
     plant.target === row.target &&
     plant.made === row.made &&

@@ -1,7 +1,7 @@
 import * as branchFacts from './branchFacts'
 import { invalidateWorkplaces } from './workplaces'
 import { investable, investmentPlan } from './investmentCash'
-import { borrower } from './firmBranches'
+import { borrower, firmDecisions } from './firmBranches'
 import { install } from './capital'
 import { extension } from './basicCatalog'
 import { material } from './materialId'
@@ -101,8 +101,13 @@ export function acquire(w: World, b: Base, name: string, x: Business) {
   x.reserves += amount
   x.investor = bid.name
   x.turnaround = { kind: '事業買収', day: w.day, amount }
-  branchFacts.setLosses(x, 0)
-  x.rate = 0.5
+  const plans = firmDecisions(b)
+  const id = plans?.ids[name]
+  if (id !== undefined) plans!.acquire(id, 0.5)
+  else {
+    branchFacts.setLosses(x, 0)
+    x.rate = 0.5
+  }
   x.state = '減産'
   x.reason = bid.name + 'が買収し再建'
   record(

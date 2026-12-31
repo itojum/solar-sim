@@ -164,3 +164,36 @@ it('overwrites all five opening totals in site order after a series disappears',
       )
   })
 })
+
+it('keeps inventory, prices and costs in the site rows across openings and saves', () => {
+  const w = coldWorld(2026)
+  const sites = surfaceStores(w, 'f0', 'earth').slice(0, 2)
+  const plant = sites[0].plant!
+  const fields = [
+    'stock', 'price', 'unitCost', 'productionCost', 'productionFreight',
+    'embeddedFreight', 'stockFreight', 'freight',
+  ] as const
+  for (const key of fields) plant[key] = Array(40).fill(1.25)
+  withRegionalBooks(new RegionalBooks(), () => {
+    const d = openDistrict(sites, w)
+    const { rows, columns } = d.production!
+    for (const key of fields) {
+      expect(plant[key]).toBe(rows[0][key])
+      expect(d.market.plant![key]).toBe(rows[2][key])
+      columns[key][15] = 8.75
+      expect(plant[key]![15]).toBe(8.75)
+    }
+    const snapshot = exportWorld(w)
+    const saved = snapshot.bases[sites[0].id].plant!
+    for (const key of fields) {
+      expect(Array.isArray(saved[key])).toBe(true)
+      plant[key]![15] = 9
+      expect(saved[key]![15]).toBe(8.75)
+    }
+    plant.price = Array(40).fill(2)
+    expect(openDistrict(sites, w)).toBe(d)
+    expect(plant.price).toBe(rows[0].price)
+    expect(columns.price[15]).toBe(2)
+    expect(columns.stock[15]).toBe(9)
+  })
+})

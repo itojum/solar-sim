@@ -6,37 +6,48 @@ import { stock, type Port } from './portQuotes'
 import type { World } from './types'
 import type { TradePeriod } from './dutyPolicy'
 
-// At most one exporter can exceed 60%. Look up only the leading offer's
-// country, and share the history across both markets for this closing.
+// The same supplier can rank first at several ports. Fold the chronological
+// window once per importer, keeping the order of each floating-point sum.
+// Old saves without a seller breakdown contribute to neither denominator.
+function concentration(rows: TradePeriod[]) {
+  const used = new Float64Array(products.length)
+  const imported = new Float64Array(products.length)
+  const sellers = new Map<string, Float64Array>()
+  for (const row of rows) {
+    if (!row.volumes) continue
+    for (let i = 0; i < used.length; i++) {
+      used[i] += row.used[i] ?? 0
+      imported[i] += row.incoming[i] ?? 0
+    }
+    for (const seller in row.volumes) {
+      let supplied = sellers.get(seller)
+      if (!supplied) sellers.set(seller, (supplied = new Float64Array(products.length)))
+      const basket = row.volumes[seller]
+      for (const key in basket) supplied[Number(key)] += basket[key] ?? 0
+    }
+  }
+  for (const risk of sellers.values()) {
+    for (let i = 0; i < risk.length; i++) {
+      const share = imported[i] ? risk[i] / imported[i] : 0
+      risk[i] = share > 0.6
+        ? 0.2 * (share - 0.6) * (imported[i] / Math.max(used[i], imported[i]))
+        : 0
+    }
+  }
+  return sellers
+}
+
 export function sourceRisk(w: World) {
   if (engine?.world) return riskBook(w, engine.world)
-  const memo = new Map<string, Map<string, number[]>>()
+  const memo = new Map<string, Map<string, Float64Array>>()
   return function premium(to: Port, seller: string, i: number) {
     const buyer = to.ownerId
     if (buyer === seller || stock(to, i) < 0.15 * to.plant.target[i]) return 0
     const rows = w.factions[buyer].tradeWindow
     if (!rows?.length) return 0
     let partners = memo.get(buyer)
-    if (!partners) memo.set(buyer, (partners = new Map()))
-    let table = partners.get(seller)
-    if (!table) partners.set(seller, (table = []))
-    let risk = table[i]
-    if (risk === undefined) {
-      let used = 0,
-        imported = 0,
-        supplied = 0
-      for (const row of rows) {
-        if (!row.volumes) continue
-        used += row.used[i] ?? 0
-        imported += row.incoming[i] ?? 0
-        supplied += row.volumes[seller]?.[i] ?? 0
-      }
-      const share = imported ? supplied / imported : 0
-      risk = table[i] =
-        share > 0.6
-          ? 0.2 * (share - 0.6) * (imported / Math.max(used, imported))
-          : 0
-    }
+    if (!partners) memo.set(buyer, (partners = concentration(rows)))
+    const risk = partners.get(seller)?.[i]
     if (!risk) return 0
     const trust = w.relations[relationKey(buyer, seller)] ?? 0
     return risk * Math.max(0, 1 - Math.max(0, trust) / 60)

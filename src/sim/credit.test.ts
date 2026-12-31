@@ -1,3 +1,5 @@
+import { RegionalBooks, withRegionalBooks } from './regionalBooks'
+import { loanBalance, setLoanBalance } from './loanLedger'
 import { material } from './materialId'
 import { expect, it } from 'vitest'
 import { createWorld, step } from './index'
@@ -375,4 +377,44 @@ it('does not reserve already disbursed payroll a second time at quarterly closin
   expect(loan.balance).toBe(150)
   expect(loan.missed).toBe(0)
   expect(loan.graceUsed).toBeUndefined()
+})
+
+it('keeps loan balances across quarter close, restoration and standalone payments', () => {
+  const { x, loan, next, w, f, bank } = businessDebt()
+  x.reserves = 67
+  withRegionalBooks(new RegionalBooks(), next)
+  expect(Object.getOwnPropertyDescriptor(loan, 'balance')?.get).toBeDefined()
+  expect(loanBalance(loan)).toBe(153)
+  x.reserves = 100
+  const restored = structuredClone(w)
+  const copy = restored.factions[f.id].bank!.book[0]
+  expect(JSON.stringify(copy)).toBe(JSON.stringify(loan))
+  expect(Object.getOwnPropertyDescriptor(copy, 'balance')?.get).toBeUndefined()
+  next()
+  restored.day += 90
+  withRegionalBooks(new RegionalBooks(), () => creditMonth(restored))
+  expect(JSON.stringify(restored.factions[f.id].bank)).toBe(JSON.stringify(bank))
+  expect(loanBalance(copy)).toBe(140)
+  copy.balance = 7
+  expect(loanBalance(copy)).toBe(7)
+  expect(loan.balance).toBe(140)
+})
+
+it('keeps stable balance slots after a merger, compaction and page growth', () => {
+  const { w, f, bank, loan, next } = businessDebt()
+  const other = Object.values(w.factions).find((c) => c !== f && !c.mergedInto)!
+  other.mergedInto = f.id
+  const from = (other.bank = openBank())
+  const lines = Array.from({ length: 70 }, () => ({ ...loan }))
+  from.book.push(...lines)
+  from.loans = from.equity = lines.length * loan.balance
+  from.cash = from.deposits = 0
+  loan.name = '閉鎖済'
+  withRegionalBooks(new RegionalBooks(), next)
+  expect(bank.book[0]).toBe(lines[0])
+  expect(bank.book[69]).toBe(lines[69])
+  setLoanBalance(loan, 1)
+  setLoanBalance(lines[0], 2)
+  expect(lines[0].balance).toBe(2)
+  expect(lines[69].balance).toBe(160)
 })

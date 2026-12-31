@@ -114,3 +114,23 @@ it('shares one Wasm concentration table across importers and rechecks live stock
     expect(premium(b, a.ownerId, i)).toBe(reference(b, a.ownerId, i))
   expect(e.world!.counts[239]).toBe(2)
 })
+
+it('shares the window totals across sellers without counting periods missing a breakdown', () => {
+  const w = createWorld(2026)
+  const b = w.bases.b1
+  if (!open(b)) throw Error()
+  b.plant.target[15] = b.plant.stock[15] = 100
+  const rows = w.factions[b.ownerId].tradeWindow = [0, 1, 2].map(day => ({
+    day, balance: 0, gdp: 0,
+    used: new Float64Array(40).fill(20),
+    incoming: new Float64Array(40).fill(10),
+    made: [],
+    volumes: day === 0 ? undefined : { f0: { 15: 8 }, f2: { 15: 2 } },
+  }))
+  w.relations[relationKey(b.ownerId, 'f0')] = 0
+  const premium = sourceRisk(w)
+  expect(premium(b, 'f2', 15)).toBe(0)
+  expect(premium(b, 'f0', 15)).toBeCloseTo(0.02, 14)
+  rows[1].volumes!.f0[15] = 1
+  expect(sourceRisk(w)(b, 'f0', 15)).toBe(0)
+})

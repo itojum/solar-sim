@@ -7,7 +7,6 @@ import { settleGoods } from './goodsPayroll'
 import { methodAutomation } from './methods'
 import { robotOrder, robotWorth, robotLimit } from './robots'
 import { expansionBudget, investmentPlan } from './investmentCash'
-import { regionalBooks } from './regionalBooks'
 import { Action, decisionReason, nextRate, operatingAction, orderFlags } from './firmDecisions'
 import { firmBranches, firmDecisions } from './firmBranches'
 import { payOwners } from './equity'
@@ -126,7 +125,11 @@ export function settleBusiness(
   }
   x.subsidy = 0
   branchFacts.setCapacity(x, unit * 36)
-  branchFacts.setProfit(x, profit)
+  const plans = firmDecisions(b)
+  const id = plans?.ids[name] ?? -1
+  const a = id >= 0 ? plans!.columns : undefined
+  if (a) a.profit[id] = profit
+  else branchFacts.setProfit(x, profit)
   if (sales) recordSales(x, sales)
   const hearing = () => {
     let slot = (w.seed ^ Math.floor(w.day)) >>> 0
@@ -140,12 +143,7 @@ export function settleBusiness(
       for (const { site } of sites) entries.push({ baseId: site.id, name })
     } else entries.push({ baseId: b.id, name })
   }
-  const plans = pending && regionalBooks ? firmDecisions(b) : undefined
-  const id = plans?.ids[name] ?? -1
-  const a = id >= 0 ? plans!.columns : undefined
   const flags = orderFlags(protectedOrder, opportunity, wanted)
-  // Overhead and order flags already live in this settlement closure.
-  if (a) a.profit[id] = profit
   const quote = () => {
     if (!b.plant || x.subsidy || x.arrears || x.wageClaim) return 0
     const surplus = a ? a.profit[id] : branchFacts.profit(x)

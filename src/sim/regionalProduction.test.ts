@@ -75,7 +75,7 @@ it('charges a processor for another city’s raw material without duplicating ou
   p.plan = p.made.slice()
   p.available = p.made.slice()
   p.forecast = p.made.slice()
-  p.salePrice = p.price.slice()
+  p.salePrice = Array.from(p.price)
   distributeProduction(d)
   expect(store.plant!.inputLots).toEqual([])
   expect(works.plant!.inputLots).toEqual([15, 7, 25, 15, 0, 5])
@@ -215,7 +215,7 @@ it('matches Wasm district distribution of physical lots, basic stores and pilot 
   p.inputLots = [1, 2, 3, 15, 2, 7, 15, 7, 9]
   p.made[15] = p.stock[15] = 24
   p.plan = p.available = p.forecast = p.made.slice()
-  p.salePrice = p.price.slice()
+  p.salePrice = Array.from(p.price)
   d.capacity[15] = 1
   d.output[0][15] = 0.2
   d.output[1][15] = 0.8

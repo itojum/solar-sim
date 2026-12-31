@@ -166,7 +166,7 @@ export function calibrateOpening(
     }
     for (let i = 5; i < 40; i++) p.stock[i] = b.plant.stock[i]
     target.dockParts = b.dockParts
-    p.openingStock = p.stock.map((n, i) => n + dockHeld(b, i))
+    p.openingStock = Array.from(p.stock, (n, i) => n + dockHeld(b, i))
     // Keep the city's original quote and target rows. Replacing these
     // after rehearsal invalidates optimized readers of both ledgers.
     for (let i = 0; i < p.price.length; i++) {

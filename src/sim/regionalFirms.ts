@@ -219,9 +219,10 @@ function combine(
   const pool = books && register.pooled
   let x = pool?.[firm]
   if (!x) {
-    x = layOutBusiness()
+    x = register.decisions?.account(firm) ?? layOutBusiness()
     if (pool) pool[firm] = x
   } else {
+    register.decisions!.rebind(x)
     // Clear every field not assigned by aggregation below.
     x.utility = undefined
     x.serviceOffer = undefined
@@ -260,28 +261,31 @@ function combine(
   x.state = rate === 1 ? '稼働' : rate > 0 ? '減産' : '休止'
   x.reason = first.reason
   x.investor = first.investor
-  x.profit = profit
-  x.rate = rate
-  x.losses = losses
+  if (!register.decisions) {
+    x.profit = profit
+    x.rate = rate
+    x.losses = losses
+    x.payroll = payroll
+    x.workers = workers
+    x.openings = openings
+    x.hours = hours
+    x.expansion = expansion
+    x.wage = workers ? payroll / workers : undefined
+  }
   x.reserves = reserves
   x.newHire = newHire
   x.revenue = revenue
   x.cost = cost
   x.capacity = capacity
-  x.payroll = payroll
   x.earningsTrend = earningsTrend
   x.openingSales = openingSales || undefined
   x.turnoverTrend = turnoverTrend
   x.customerFunds = customerFunds || undefined
   x.merchantDue = merchantDue || undefined
-  x.workers = workers
   x.strike = workers ? idle / workers : 0
-  x.openings = openings
   x.trainedLimit = trainedLimit
-  x.hours = hours
   x.capitalBase = capitalBase
   x.originalBase = originalBase
-  x.expansion = expansion
   x.delinquent = delinquent
   x.arrears = arrears
   x.raised = raised
@@ -291,7 +295,6 @@ function combine(
   x.robots = robots
   x.recoveryShares = recoveryShares
   x.outside = outside
-  x.wage = workers ? payroll / workers : undefined
   return x
 }
 
@@ -365,9 +368,10 @@ export function prepareRegionalFirms(
   }
   const { books, order, byName, estates } = register
   invalidateWorkplaces(books)
-  if (regionalBooks && !engine?.world)
-    register.decisions ??= new FirmDecisions(order, byName)
-  else register.decisions = undefined
+  if (regionalBooks && !engine?.world) {
+    if (register.decisions) register.decisions.begin()
+    else register.decisions = new FirmDecisions(order, byName)
+  } else register.decisions = undefined
   if (engine?.world)
     poolFirms(engine.world, market, sites, register, includeLabor)
   else {
@@ -421,20 +425,21 @@ function postBranches(
   // repayment belongs to the actual employee's workplace.
   const local = splitPayroll(sites, name)
   if (local) alignCash(sites, pooled.reserves)
-  const paid = pooled.disbursed ?? pooled.payroll ?? 0
-  const due = pooled.payroll ?? 0
+  const plan = decisions?.columns
+  const due = plan ? plan.payroll[firm] : (pooled.payroll ?? 0)
+  const paid = pooled.disbursed ?? due
   const repaid = Math.max(0, paid - due)
   let prior = 0
   if (repaid || !due) for (const { shop } of sites) prior += shop.arrears ?? 0
   const extra = Math.max(0, due - paid)
   const investors = pooled.outside && Object.keys(pooled.outside)
-  const plan = decisions?.columns
   const action = plan?.action[firm] ?? Action.none
   const rate = plan ? plan.rate[firm] : pooled.rate
   const losses = plan ? plan.losses[firm] : pooled.losses
   const state = plan ? (rate === 0 ? '休止' : rate < 1 ? '減産' : '稼働') : pooled.state
   const reason = decisionReason(action, pooled.reason, pooled.grant?.reason)
   const columns = ids && regionalBooks!.ledger.table.columns
+  const trend = pooled.earningsTrend ?? (plan ? plan.profit[firm] : pooled.profit)
   const yard = name === '造船所'
   // A local payroll has already posted its own cost and profit.
   const posted =
@@ -494,7 +499,7 @@ function postBranches(
       }
     }
     const capacity = (pooled.capacity ?? 0) * weight
-    const earnings = (pooled.earningsTrend ?? pooled.profit) * weight
+    const earnings = trend * weight
     const turnover = (pooled.turnoverTrend ?? 0) * weight
     if (a) {
       a.capacity[j] = capacity

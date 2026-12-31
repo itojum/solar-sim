@@ -270,7 +270,9 @@ export class RegionalBooks {
     return group.created < this.ledger.generation ? group.ids : undefined
   }
   offerIndex(site: Base, shop: Business) {
-    const row = branchRow(shop)
+    return this.offerRow(site, branchRow(shop))
+  }
+  offerRow(site: Base, row: ReturnType<typeof branchRow>) {
     if (
       !row ||
       row.ledger !== this.ledger ||
