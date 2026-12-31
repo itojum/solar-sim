@@ -228,6 +228,10 @@ function combine(
   // Write once in membership order, before constructing the cash account.
   const a = register.decisions?.columns
   if (a) {
+    a.strike[firm] = workers ? idle / workers : 0
+    a.trainedLimit[firm] = trainedLimit
+    a.capitalBase[firm] = capitalBase
+    a.originalBase[firm] = originalBase
     a.action[firm] = Action.none
     a.profit[firm] = profit
     a.rate[firm] = rate
@@ -289,6 +293,10 @@ function combine(
   x.reason = first.reason
   x.investor = first.investor
   if (!register.decisions) {
+    x.strike = workers ? idle / workers : 0
+    x.trainedLimit = trainedLimit
+    x.capitalBase = capitalBase
+    x.originalBase = originalBase
     x.profit = profit
     x.rate = rate
     x.losses = losses
@@ -309,10 +317,6 @@ function combine(
   x.turnoverTrend = turnoverTrend
   x.customerFunds = customerFunds || undefined
   x.merchantDue = merchantDue || undefined
-  x.strike = workers ? idle / workers : 0
-  x.trainedLimit = trainedLimit
-  x.capitalBase = capitalBase
-  x.originalBase = originalBase
   x.delinquent = delinquent
   x.arrears = arrears
   x.raised = raised

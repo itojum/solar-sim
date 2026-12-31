@@ -110,7 +110,8 @@ export function utilityBid(
   // The current (third) loss has not yet been posted by settleBasics.
   if (
     !active &&
-    (branchFacts.losses(x) < 2 || (last && w.day < last.until + 360))
+    ((row ? row.columns.losses[row.id] : branchFacts.losses(x)) < 2 ||
+      (last && w.day < last.until + 360))
   )
     return
   const r = resources[i]

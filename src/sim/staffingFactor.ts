@@ -29,21 +29,21 @@ export function laborEfficiencyAt(
   const gear = line ? line.gear : b.equipment?.[name]
   // The serviceable structure is retained by routine physical upkeep.
   // The remaining machinery suffers when actual replacement orders lapse.
-  const condition = x?.originalBase
-    ? 0.85 + (0.15 * (x.capitalBase ?? 0)) / x.originalBase
-    : 1
   const row = decisionRow(x)
+  const original = row ? row.columns.originalBase[row.id] : x?.originalBase
+  const condition = original
+    ? 0.85 + (0.15 * (row ? row.columns.capitalBase[row.id] : (x?.capitalBase ?? 0))) / original
+    : 1
   const expansion = row ? row.columns.expansion[row.id] : addedLines(b, x)
   const lines = (condition + expansion) * equipmentRate(gear)
   if (!b.labor || b.unmanned) return lines
   if (!x) return 0
-  // Regional decisions have pooled opening and staffing counts. The training
-  // limit still belongs to the shop whose line is being priced.
+  // Training follows the same row as the workers and openings being priced.
   const staff = row ?? jobs
   const openings = staff ? staff.columns.openings[staff.id] : x.openings
   const workers = staff ? staff.columns.workers[staff.id] : x.workers
   if (!openings || !workers) return 0
-  const limit = jobs ? jobs.columns.trainedLimit[jobs.id] : (x.trainedLimit ?? Infinity)
+  const limit = staff ? staff.columns.trainedLimit[staff.id] : (x.trainedLimit ?? Infinity)
   const coverage = Math.min(1, Math.min(workers, limit) / openings)
   // Only missing work can be recovered. Each trained operator can
   // supervise at most one additional station, even in an advanced plant.
@@ -61,7 +61,7 @@ export function laborEfficiencyAt(
     throughputAt(b, name) *
     lines *
     serviceProductivity(x.serviceCoverage, jobFields.toolLevel(gear)) *
-    (1 - (x.strike ?? 0)) *
+    (1 - (row ? row.columns.strike[row.id] : (x.strike ?? 0))) *
     (1 + 0.025 * (b.institutions?.ai ?? 0)) *
     utilization
   )

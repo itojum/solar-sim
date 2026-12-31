@@ -5,6 +5,10 @@ import { defineTable } from '../storage/soa'
 // IDs are the register's CSR row numbers. No reference to a shop or a
 // settlement account enters these columns. Only the current opening is valid.
 const table = defineTable({
+  trainedLimit: Float64Array,
+  strike: Float64Array,
+  capitalBase: Float64Array,
+  originalBase: Float64Array,
   rate: Float64Array,
   losses: Float64Array,
   profit: Float64Array,
@@ -161,26 +165,10 @@ export function decisionRow(shop?: Business) {
   return (shop as Partial<Account> | undefined)?.[position]
 }
 
-// Read-only projection for callers inspecting a completed settlement.
-const readers = {
-  profit: { enumerable: true, get(this: Account) { const r = this[position]; return r.columns.profit[r.id] } },
-  losses: { enumerable: true, get(this: Account) { const r = this[position]; return r.columns.losses[r.id] } },
-  rate: { enumerable: true, get(this: Account) { const r = this[position]; return r.columns.rate[r.id] } },
-  expansion: { enumerable: true, get(this: Account) { const r = this[position]; return r.columns.expansion[r.id] } },
-  workers: { enumerable: true, get(this: Account) { const r = this[position]; return r.columns.workers[r.id] } },
-  openings: { enumerable: true, get(this: Account) { const r = this[position]; return r.columns.openings[r.id] } },
-  hours: { enumerable: true, get(this: Account) { const r = this[position]; return r.columns.hours[r.id] } },
-  payroll: { enumerable: true, get(this: Account) { const r = this[position]; return r.columns.payroll[r.id] } },
-  wage: {
-    enumerable: true,
-    get(this: Account) {
-      const { columns: a, id } = this[position]
-      return a.workers[id] ? a.payroll[id] / a.workers[id] : undefined
-    },
-  },
-}
-
-type CashFields = Omit<{ [K in keyof Required<Business>]: Business[K] }, keyof typeof readers>
+// A pooled account has no operating fields. In particular, the implied wage
+// is a ratio of two columns, never a stored balance.
+type Operating = Exclude<keyof Columns, 'action' | 'robotUnits' | 'robotShare'> | 'wage'
+type CashFields = Omit<{ [K in keyof Required<Business>]: Business[K] }, Operating>
   & { regionalRow: undefined }
 
 export class FirmDecisions {
@@ -219,7 +207,6 @@ export class FirmDecisions {
       capacity: undefined,
       jobs: undefined,
       specialists: undefined,
-      trainedLimit: undefined,
       manualShift: undefined,
       method: undefined,
       hired: undefined,
@@ -229,7 +216,6 @@ export class FirmDecisions {
       exitRemainder: undefined,
       quitRemainder: undefined,
       quits: undefined,
-      strike: undefined,
       disbursed: undefined,
       arrears: undefined,
       delinquent: undefined,
@@ -249,8 +235,6 @@ export class FirmDecisions {
       tax: undefined,
       reinvested: undefined,
       capital: undefined,
-      capitalBase: undefined,
-      originalBase: undefined,
       investor: undefined,
       turnaround: undefined,
       recoveryShares: undefined,
@@ -268,9 +252,8 @@ export class FirmDecisions {
       converted: undefined,
       regionalRow: undefined,
     }
-    Object.defineProperties(cash, readers)
     Object.defineProperty(cash, position, { value: { id, columns: this.columns } })
-    return cash as CashFields & Business
+    return Object.preventExtensions(cash) as CashFields & Business
   }
 
   rebind(account: Business) {

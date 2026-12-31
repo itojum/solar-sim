@@ -1,3 +1,4 @@
+import { decisionRow } from './firmDecisions'
 import * as jobFields from './workplaceColumns'
 import { regionalBooks } from './regionalBooks'
 import { bindLoan, loanBalance, newLoan, setLoanBalance } from './loanLedger'
@@ -1178,14 +1179,16 @@ export function coverInventoryPayroll(b: Base, f: Faction) {
   for (let j = 0; j < rows.length; j++) {
     const { name, shop: x } = rows[j]
     if (name === '商社') continue // Uses the port cash account and purchase loan.
+    const firm = decisionRow(x)
+    const payroll = firm ? firm.columns.payroll[firm.id] : x.payroll
     if (
-      !x.payroll ||
+      !payroll ||
       x.arrears ||
       workplaceStateAt(rows, j, range) === jobFields.closedState ||
       !(x.stockChange && x.stockChange > 0)
     )
       continue
-    const profit = branchFacts.profit(x)
+    const profit = firm ? firm.columns.profit[firm.id] : branchFacts.profit(x)
     if (!(profit > 0)) continue
     const need =
       x.stockChange -
@@ -1193,7 +1196,7 @@ export function coverInventoryPayroll(b: Base, f: Faction) {
       (profit - corporateTax(profit)) -
       (x.subsidy ?? 0)
     if (need > 0)
-      bridgePayroll(borrower(b, name), f, name, x, Math.min(need, x.payroll))
+      bridgePayroll(borrower(b, name), f, name, x, Math.min(need, payroll))
   }
 }
 
