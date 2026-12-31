@@ -34,7 +34,9 @@ export function postWorkplaceAccounts(
   for (const site of sites) {
     const { shop: facility, plot: p } = site
     if (audit) facility.valueAdded = 0 - (facility.clientCost ?? 0)
-    if (jobFields.state(facility) === '閉鎖') continue
+    const row = payments && site.employment
+    const state = row ? row.columns.state[row.id] : jobFields.stateCode(facility)
+    if (state === jobFields.closedState) continue
     const profit = branchFacts.profit(facility)
     if (audit) {
       audit.payroll += (facility.payroll ?? 0) * (YEAR / 30)

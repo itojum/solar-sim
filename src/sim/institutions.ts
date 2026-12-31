@@ -56,7 +56,7 @@ export function underwriting(w: World, s: Ship) {
   if (s.kind !== 'cargo' || s.travel || !s.originId) return
   const b = w.bases[s.originId],
     x = b?.businesses?.[carrier]
-  if (!x || b.ownerId !== s.ownerId || x.arrears || jobFields.state(x) === '閉鎖') return
+  if (!x || b.ownerId !== s.ownerId || x.arrears || jobFields.stateCode(x) === jobFields.closedState) return
   const a = accounts(b)
   let value =
     (s.contract?.procurement ?? s.quote?.procurement ?? 0) +
@@ -87,7 +87,7 @@ export function reportLoss(w: World, s: Ship) {
   a.losses++
   if (!s.cover) return
   const x = b.businesses?.[carrier]
-  if (x && jobFields.state(x) !== '閉鎖') {
+  if (x && jobFields.stateCode(x) !== jobFields.closedState) {
     const payment = Math.min(s.cover.limit, a.pool)
     a.pool -= payment
     a.claims += payment
@@ -123,7 +123,7 @@ function credit(w: World, b: Base, a: Institutions) {
   if (loan) {
     const x = shops[loan.borrower],
       bank = shops[loan.lender]
-    if (x && bank && jobFields.state(x) !== '閉鎖' && jobFields.state(bank) !== '閉鎖') {
+    if (x && bank && jobFields.stateCode(x) !== jobFields.closedState && jobFields.stateCode(bank) !== jobFields.closedState) {
       const interest = loan.balance * 0.0025
       const due = interest + loan.balance / Math.max(1, 36 - loan.months++)
       const paid = x.arrears ? 0 : Math.min(due, Math.max(0, x.reserves) * 0.08)
@@ -150,7 +150,7 @@ function credit(w: World, b: Base, a: Institutions) {
     branchFacts.profit(bank) <= 0 ||
     bank.arrears ||
     bank.subsidy ||
-    jobFields.state(bank) !== '稼働'
+    jobFields.stateCode(bank) !== jobFields.runningState
   )
     return
   for (const name in shops) {
@@ -161,7 +161,7 @@ function credit(w: World, b: Base, a: Institutions) {
       !firmCapacity ||
       x.arrears ||
       x.badDebt ||
-      jobFields.state(x) !== '減産' ||
+      jobFields.stateCode(x) !== jobFields.reducedState ||
       branchFacts.losses(x) > 5 ||
       x.reserves >= firmCapacity * 0.3
     )

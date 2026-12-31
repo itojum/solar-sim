@@ -137,7 +137,7 @@ export function replacementDesk() {
     const automation = efficiencyGrade(
       jobFields.automation(b.equipment?.情報通信?.levels) ?? 1,
     )
-    if (net && jobFields.state(net) !== '閉鎖' && !net.arrears && automation > 1) {
+    if (net && jobFields.stateCode(net) !== jobFields.closedState && !net.arrears && automation > 1) {
       const id = plans?.ids.情報通信
       const payroll = id === undefined ? net.payroll : plans!.columns.payroll[id]
       const rate = id === undefined ? net.rate : plans!.columns.rate[id]
@@ -152,9 +152,13 @@ export function replacementDesk() {
     robotPrice = p.price[26]
     let renewal = 0
     for (const { name, shop: x } of workplaces(b.businesses)) {
+      if (x.arrears) continue
+      const jobs = jobFields.workplaceRow(x)
+      if (jobs ? jobs.columns.state[jobs.id] === jobFields.closedState : x.state === '閉鎖')
+        continue
       const id = plans?.ids[name]
       const payroll = id === undefined ? (x.payroll ?? 0) : plans!.columns.payroll[id]
-      if (jobFields.state(x) !== '閉鎖' && !x.arrears && x.reserves > payroll) {
+      if (x.reserves > payroll) {
         const wanted = id === undefined
           ? robotOrder(b, name, x)
           : plans!.robotOrder(id, name, methodAutomation(b, name, 1))
@@ -184,15 +188,11 @@ export function replacementDesk() {
         }
       }
       const previousSales = x.openingSales ?? branchFacts.revenue(x)
-      if (
-        !previousSales ||
-        !(id === undefined ? jobFields.workers(x) : plans!.columns.workers[id]) ||
-        x.arrears ||
-        jobFields.state(x) === '閉鎖' ||
-        name === '研究所' ||
-        name === '大学'
-      )
-        continue
+      if (!previousSales || name === '研究所' || name === '大学') continue
+      const workers = id !== undefined
+        ? plans!.columns.workers[id]
+        : jobs ? jobs.columns.workers[jobs.id] : x.workers
+      if (!workers) continue
       const available = investable(x, 'renewal', payroll)
       if (available <= 0) continue
       const bid = Math.min(0.09 * available, 0.13 * previousSales)

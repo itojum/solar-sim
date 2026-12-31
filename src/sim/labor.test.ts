@@ -1,4 +1,6 @@
 import { it, expect } from 'vitest'
+import { WorkplaceIndex } from './workplaceIndex'
+import { WorkplaceColumns } from './workplaceColumns'
 import { createWorld, coldWorld } from './index'
 import {
   recruit,
@@ -293,4 +295,30 @@ it('refreshes inactive jobs on every review and follows replacement shops', () =
   recruit(fresh, 1)
   expect(b.labor).toEqual(fresh.labor)
   expect(b.businesses).toEqual(fresh.businesses)
+})
+
+it('matches ordinary payroll after repeated hiring and a workplace slot replacement', () => {
+  const b = coldWorld(2026).bases.b0
+  recruit(b, 1)
+  const other = structuredClone(b)
+  const index = new WorkplaceIndex()
+  const columns = new WorkplaceColumns()
+  index.reconcile([b], columns)
+  for (const city of [b, other]) {
+    recruit(city, 1)
+    renewShifts(city, 1)
+  }
+  // Keep one new shop unbound while other bids still refer to live columns.
+  const replacement = { ...other.businesses!.浄水施設, state: '閉鎖' as const }
+  b.businesses!.浄水施設 = { ...replacement }
+  other.businesses!.浄水施設 = { ...replacement }
+  for (const city of [b, other]) {
+    reconcileWorkforce(city)
+    recruit(city, 1)
+  }
+  index.reconcile([b], columns)
+  for (const city of [b, other]) recruit(city, 1)
+  index.reconcile([], columns)
+  expect(b.labor).toStrictEqual(other.labor)
+  expect(b.businesses).toStrictEqual(other.businesses)
 })

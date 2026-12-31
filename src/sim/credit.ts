@@ -885,7 +885,7 @@ function service(
       bank.book[count++] = l
       continue
     }
-    if (!x || b.status === 'abandoned' || jobFields.state(x) === '閉鎖') {
+    if (!x || b.status === 'abandoned' || jobFields.stateCode(x) === jobFields.closedState) {
       bank.writeOff += loanBalance(l)
       continue
     }
@@ -1065,7 +1065,7 @@ export function fundOperators(w: World) {
         f.mergedInto ||
         bank.crisis ||
         !x ||
-        jobFields.state(x) === '閉鎖' ||
+        jobFields.stateCode(x) === jobFields.closedState ||
         x.subsidy ||
         p.sharedBridge
       )
@@ -1178,7 +1178,7 @@ export function coverInventoryPayroll(b: Base, f: Faction) {
     if (
       !x.payroll ||
       x.arrears ||
-      jobFields.state(x) === '閉鎖' ||
+      jobFields.stateCode(x) === jobFields.closedState ||
       !(x.stockChange && x.stockChange > 0)
     )
       continue
@@ -1200,7 +1200,7 @@ export function workout(w: World, b: Base) {
   if (b.status === 'abandoned') return
   const f = w.factions[b.ownerId]
   for (const { name, shop: x } of workplaces(b.businesses)) {
-    if (jobFields.state(x) === '閉鎖') {
+    if (jobFields.stateCode(x) === jobFields.closedState) {
       if (x.arrears) dischargeWages(b, x)
       if (
         name === '商社' ||
@@ -1253,10 +1253,11 @@ function proposal(w: World, b: Base, funded: Set<string>) {
     amount = 0
   for (const { name, shop: x } of workplaces(b.businesses)) {
     if (name === '商社') continue // Uses the port cash account and purchase loan.
+    const state = jobFields.stateCode(x)
     if (
       !x ||
-      jobFields.state(x) === '閉鎖' ||
-      jobFields.state(x) === '休止' ||
+      state === jobFields.closedState ||
+      state === jobFields.pausedState ||
       x.rate < 0.65 ||
       x.arrears ||
       funded.has(name)
@@ -1789,7 +1790,7 @@ export function projectCredit(
   if (
     !opening &&
     (!x ||
-      jobFields.state(x) === '閉鎖' ||
+      jobFields.stateCode(x) === jobFields.closedState ||
       x.arrears ||
       !((branchFacts.earningsTrend(x) ?? 0) > 0))
   )
@@ -1854,7 +1855,7 @@ export function turnoverLimit(x: Business) {
   const monthly = branchFacts.turnoverTrend(x) ?? 0
   if (
     !(monthly > 0) ||
-    jobFields.state(x) === '閉鎖' ||
+    jobFields.stateCode(x) === jobFields.closedState ||
     x.badDebt ||
     branchFacts.losses(x) >= 9 ||
     (x.delinquent ?? 0) >= 3
@@ -1971,10 +1972,11 @@ export function fundUntilPayment(b: Base, f: Faction) {
     const name = factoryFor(i)
     if (!name) continue
     const x = b.businesses?.[name]
+    const state = jobFields.stateCode(x)
     if (
       !x ||
       !x.rate ||
-      (jobFields.state(x) !== '稼働' && jobFields.state(x) !== '減産') ||
+      (state !== jobFields.runningState && state !== jobFields.reducedState) ||
       b.enterpriseStock?.paid?.[i]
     )
       continue
@@ -2053,7 +2055,7 @@ export function advanceCargo(
     periods * ((x.payroll ?? 0) + materials) +
     (x.arrears ?? 0) -
     Math.max(0, x.reserves)
-  if (need > 0 && !b.blockade && !old?.missed && jobFields.state(x) !== '閉鎖') {
+  if (need > 0 && !b.blockade && !old?.missed && jobFields.stateCode(x) !== jobFields.closedState) {
     let emergency = Infinity
     if (bank.crisis) {
       const port = payments?.get(b)
@@ -2163,7 +2165,7 @@ function collectCargo(
 ) {
   if (!b || !x || b.status === 'abandoned') return false
   // The bank waits for the cargoes of a closed firm.
-  if (jobFields.state(x) === '閉鎖' && !hasCargo(b, factoryItems(l.name))) return false
+  if (jobFields.stateCode(x) === jobFields.closedState && !hasCargo(b, factoryItems(l.name))) return false
   let short
   if (payments) short = payments.cargo(l, x, bank)
   else {
@@ -2278,7 +2280,7 @@ function financeSites(w: World, active: Faction[], savers: Record<string, Savers
     let profit = 0,
       revenue = 0
     for (const { shop: x } of workplaces(b.businesses)) {
-      if (jobFields.state(x) === '閉鎖') continue
+      if (jobFields.stateCode(x) === jobFields.closedState) continue
       profit += branchFacts.earningsTrend(x) ?? branchFacts.profit(x)
       revenue += branchFacts.turnoverTrend(x) ?? branchFacts.revenue(x) ?? 0
     }

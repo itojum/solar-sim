@@ -65,9 +65,12 @@ export function supplementWages(w: World, b: Base) {
   const labor = b.labor
   if (!labor || !w.companies) return
   let total = 0
-  for (const { plot: p, shop: x } of operatingSites(b)) {
+  for (const { plot: p, shop: x, employment } of operatingSites(b)) {
     if (!p || p.item < -1 || p.lots.length < 2) continue
-    if (!jobFields.workers(x) || !x.payroll || jobFields.state(x) === '閉鎖') {
+    const inactive = employment
+      ? !employment.columns.workers[employment.id] || employment.columns.state[employment.id] === jobFields.closedState
+      : !x.workers || x.state === '閉鎖'
+    if (inactive || !x.payroll) {
       for (const l of p.lots) l.premium = undefined
       continue
     }

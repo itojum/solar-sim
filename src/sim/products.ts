@@ -434,8 +434,9 @@ export function productionRestriction(
   if (reason) return reason
   const name = facilityName(b, i)!
   if (i < firstPlant && !basicRate(b, i)) {
-    if (jobFields.state(b.businesses?.[name]) === '閉鎖') return name + 'が閉鎖中'
-    if (jobFields.state(b.businesses?.[name]) === '休止') return name + 'が休止中'
+    const state = jobFields.stateCode(b.businesses?.[name])
+    if (state === jobFields.closedState) return name + 'が閉鎖中'
+    if (state === jobFields.pausedState) return name + 'が休止中'
     return name + 'の操業要員不足'
   }
   if (i < firstPlant) return
@@ -453,15 +454,17 @@ function operatingRestriction(
   line?: Pick<ProductionLine, 'shop' | 'gear'>,
 ): string | undefined {
   const shop = line ? line.shop : b.businesses?.[name]
-  if (jobFields.state(shop) === '休止') return name + 'が休止中'
-  const efficiency = laborEfficiency(b, name, line)
+  const jobs = shop && jobFields.workplaceRow(shop)
+  if (jobs ? jobs.columns.state[jobs.id] === jobFields.pausedState : shop?.state === '休止')
+    return name + 'が休止中'
+  const efficiency = laborEfficiency(b, name, line, jobs)
   if (!efficiency) return name + 'の操業要員不足'
   if (i >= firstFactory && (b.damage >= 0.65 || b.stock.energy <= 0))
     return '工場の修復・電力供給が必要'
   if (rates)
     rates[i] = !shop
       ? 1
-      : jobFields.state(shop) === '閉鎖'
+      : (jobs ? jobs.columns.state[jobs.id] === jobFields.closedState : shop.state === '閉鎖')
         ? 0
         : Math.min(1, Math.max(0, shop.rate)) *
           efficiency *
@@ -934,7 +937,7 @@ function forecast(
     const line = active[i]
     line.shop = b.businesses?.[name]
     const prepare =
-      installedLines[i] || jobFields.state(line.shop) === '閉鎖' || p.prospects?.[i]
+      installedLines[i] || jobFields.stateCode(line.shop) === jobFields.closedState || p.prospects?.[i]
     line.gear = prepare ? b.equipment?.[name] : undefined
     rates[i] = 0
     if (district) {
@@ -982,7 +985,7 @@ function forecast(
       const farm = b.businesses?.[b.facilities[3]?.type]
       const row = decisionRow(farm)
       const room =
-        farm && jobFields.state(farm) !== '閉鎖' && !farm.arrears
+        farm && jobFields.stateCode(farm) !== jobFields.closedState && !farm.arrears
           ? Math.max(0, farm.reserves - (row ? row.columns.payroll[row.id] : (farm.payroll ?? 0))) * 0.12 +
             Math.max(0, branchFacts.revenue(farm) ?? 0) * 0.04
           : 0
@@ -1037,7 +1040,7 @@ function forecast(
   // for one test batch. Without this bid an imported ingredient could
   // never return once the last local user has stopped production.
   for (const name of b.factories ?? []) {
-    if (jobFields.state(b.businesses?.[name]) !== '休止') continue
+    if (jobFields.stateCode(b.businesses?.[name]) !== jobFields.pausedState) continue
     const p = b.plant!
     for (const i of factoryItems(name)) {
       if (
@@ -1057,7 +1060,7 @@ function forecast(
       if (!orders[i] || enabled[i] || p.stock[i] >= orders[i]) continue
       const shop = active[i].shop
       if (
-        jobFields.state(shop) !== '閉鎖' ||
+        jobFields.stateCode(shop) !== jobFields.closedState ||
         p.price[i] <= 1.1 * (p.productionCost?.[i] ?? Infinity) ||
         siteRestriction(b, f, i)
       )
@@ -1488,7 +1491,7 @@ function ensureDockStock(b: Base, p: Plant) {
   // A closed dock with a live inquiry bids for a starter lot. This
   // creates import demand, never inventory or a working construction slot.
   if (
-    jobFields.state(b.businesses?.造船所) === '閉鎖' &&
+    jobFields.stateCode(b.businesses?.造船所) === jobFields.closedState &&
     b.yardActivity?.quoted !== undefined
   ) {
     const parts = hullParts(24)

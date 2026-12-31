@@ -14,7 +14,8 @@ import { cooperative } from './plotRecords'
 import type { Lot, Workshop } from './plots'
 
 // These are subledgers: x.reserves and x.arrears already include their sums.
-// Do not add them to the balance sheet a second time.
+// Do not add them to the balance sheet a second time. Only the physical
+// site has a workplace row. Lot employers keep their own ordinary fields.
 export type Employer = Business & { staffOnDuty: number }
 type Operator = Lot & { employer?: Employer }
 
@@ -60,11 +61,11 @@ export function sync(lots: Operator[], x: Business) {
       for (const l of lots)
         if (!l.employer) {
           const moved = Math.round(
-            ((jobFields.workers(coop.employer) ?? 0) * l.units) / units,
+            ((coop.employer.workers ?? 0) * l.units) / units,
           )
-          jobFields.setWorkers(coop.employer, jobFields.workers(coop.employer)! - moved)
+          coop.employer.workers! -= moved
           l.employer = startEmployer()
-          jobFields.setWorkers(l.employer, moved)
+          l.employer.workers = moved
           // Existing lenders did not advance money to the incoming company.
           const free = Math.max(
             0,
@@ -119,7 +120,7 @@ function assign(lots: Operator[], staff: number, w?: World, b?: Base, x?: Busine
     weight = 0
   for (const l of lots) {
     const e = l.employer!
-    retained += jobFields.workers(e) ?? 0
+    retained += e.workers ?? 0
     weight += hiringCapacity(l)
   }
   const hiring = staff >= retained && weight > 0
@@ -132,9 +133,9 @@ function assign(lots: Operator[], staff: number, w?: World, b?: Base, x?: Busine
   for (let i = 0; i < lots.length; i++) {
     const l = lots[i]
     const e = l.employer!
-    const n = shares ? shares[i] : hiring ? hiringCapacity(l) : (jobFields.workers(e) ?? 0)
+    const n = shares ? shares[i] : hiring ? hiringCapacity(l) : (e.workers ?? 0)
     const part = pool > 0 ? Math.min(remaining, Math.round((remaining * n) / pool)) : 0
-    jobFields.setWorkers(e, (hiring ? (jobFields.workers(e) ?? 0) : 0) + part)
+    e.workers = (hiring ? (e.workers ?? 0) : 0) + part
     additions?.push(part)
     remaining -= part
     pool -= n
@@ -142,7 +143,7 @@ function assign(lots: Operator[], staff: number, w?: World, b?: Base, x?: Busine
   if (additions) observe!(lots, additions)
   // If all operators were delinquent when the site got a new lease, the
   // cooperative takes the contracts until the employers resume hiring.
-  if (remaining) jobFields.adjustWorkers(lots[0].employer!, remaining)
+  if (remaining) lots[0].employer!.workers! += remaining
 }
 
 // Supplements belong only to the employer who offered them.
@@ -158,14 +159,15 @@ export function syncEmployers(p: Workshop, x: Business, w?: World, b?: Base) {
   if (p.item < -1 || p.lots.length < 2) return
   if (engine?.world && !w && !b) return syncPayroll(engine.world, p, x)
   sync(p.lots, x)
-  assign(p.lots, jobFields.workers(x) ?? 0, w, b, x)
+  const workers = jobFields.workers(x) ?? 0
+  assign(p.lots, workers, w, b, x)
   // Only the start of the wage round consumes the previous premium.
   if (b) for (const l of p.lots) l.premium = undefined
   const base = ordinaryPayroll(p, x)
   for (const l of p.lots) {
     const e = l.employer!
     e.payroll =
-      base * (jobFields.workers(x) ? jobFields.workers(e)! / jobFields.workers(x)! : l.units / 10) + (l.premium ?? 0)
+      base * (workers ? e.workers! / workers : l.units / 10) + (l.premium ?? 0)
   }
 }
 
@@ -178,10 +180,10 @@ export function serviceDispute(x: Business, prior: number, p?: Workshop) {
     idle = 0
   for (const l of lots) {
     const e = l.employer!
-    const quits = dispute(e, jobFields.workers(e)!)
-    jobFields.adjustWorkers(e, -quits)
+    const quits = dispute(e, e.workers!)
+    e.workers! -= quits
     departures += quits
-    if (p.item === -1 || !l.stopped) idle += jobFields.workers(e)! * (e.strike ?? 0)
+    if (p.item === -1 || !l.stopped) idle += e.workers! * (e.strike ?? 0)
   }
   x.quits = departures
   x.strike = departures < prior ? idle / (prior - departures) : 0
@@ -201,8 +203,10 @@ export function serviceHiringDelay(p: Workshop | undefined, x: Business) {
 
 export function serviceStaff(b: Base, name: Service, x: Business) {
   const p = b.plots?.[name]
-  const workers = jobFields.workers(x) ?? 0
-  const trained = Math.min(workers, jobFields.trainedLimit(x) ?? Infinity)
+  const row = jobFields.workplaceRow(x)
+  const workers = row ? row.columns.workers[row.id] : (x.workers ?? 0)
+  const limit = row ? row.columns.trainedLimit[row.id] : (x.trainedLimit ?? Infinity)
+  const trained = Math.min(workers, limit)
   if (!p || p.item !== -1 || p.lots.length < 2)
     return trained * (1 - (x.strike ?? 0))
   const lots: Operator[] = p.lots
@@ -211,7 +215,7 @@ export function serviceStaff(b: Base, name: Service, x: Business) {
   let onDuty = 0
   for (const l of lots) {
     const e = l.employer!
-    e.staffOnDuty = l.stopped ? 0 : (jobFields.workers(e) ?? 0) * (1 - (e.strike ?? 0))
+    e.staffOnDuty = l.stopped ? 0 : (e.workers ?? 0) * (1 - (e.strike ?? 0))
     onDuty += e.staffOnDuty * ((l.weight ?? l.units) / l.units)
   }
   return workers ? (onDuty * trained) / workers : 0
@@ -245,6 +249,7 @@ export function payServiceEmployers(
       branchFacts.revenue(x)! * 0.15,
   )
   const base = ordinaryPayroll(p, x)
+  const workers = jobFields.workers(x) ?? 0
   x.reserves = x.disbursed = x.arrears = x.delinquent = 0
   for (const l of lots) {
     const e = l.employer!
@@ -256,7 +261,7 @@ export function payServiceEmployers(
     l.sales = e.revenue = branchFacts.revenue(x)! * share
     l.made = visits * share
     e.payroll =
-      base * (jobFields.workers(x) ? jobFields.workers(e)! / jobFields.workers(x)! : l.units / 10) + (l.premium ?? 0)
+      base * (workers ? e.workers! / workers : l.units / 10) + (l.premium ?? 0)
     e.disbursed = e.payroll
     e.cost =
       e.payroll +
@@ -270,7 +275,7 @@ export function payServiceEmployers(
     e.subsidy = ((x.subsidy ?? 0) * l.units) / 10
     l.result = e.profit = l.sales - e.cost
     e.losses = e.profit < 0 ? e.losses + 1 : 0
-    jobFields.setState(e, l.stopped ? '休止' : e.losses >= 3 ? '減産' : '稼働')
+    e.state = l.stopped ? '休止' : e.losses >= 3 ? '減産' : '稼働'
     settleCash(b, e, 0, 0, x)
     x.reserves += e.reserves
     x.arrears += e.arrears ?? 0
@@ -310,8 +315,9 @@ export function closeServicePlots(w: World, shared?: PlotBatch) {
       const profit = row ? row.columns.profit[row.id] : x.profit
       const sales = (row ? branchFacts.revenueAt(row) : x.revenue) ?? 0
       p.book = firmCapacity / 5
+      const state = jobFields.stateCode(x)
       p.streak =
-        jobFields.state(x) === '稼働' &&
+        state === jobFields.runningState &&
         profit > 0 &&
         !x.subsidy &&
         !x.arrears &&
@@ -326,7 +332,7 @@ export function closeServicePlots(w: World, shared?: PlotBatch) {
         l.sales = sales
         l.result = profit
       }
-      if (jobFields.state(x) === '閉鎖')
+      if (state === jobFields.closedState)
         for (const l of p.lots as Operator[]) {
           l.made = l.sales = l.result = 0
           l.employer = undefined

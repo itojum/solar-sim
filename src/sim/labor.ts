@@ -55,13 +55,14 @@ export function scarcityPay(
   target: number,
   profit = branchFacts.profit(x),
   earnings = branchFacts.earningsTrend(x) ?? profit,
+  workers = jobFields.workers(x),
+  openings = jobFields.openings(x),
 ) {
   const l = b.labor
-  const workers = jobFields.workers(x)
   if (
     !l?.employed ||
     !workers ||
-    !jobFields.openings(x) ||
+    !openings ||
     !x.wage ||
     (x.arrears && x.arrears > 0.01) ||
     shortage <= 0 ||
@@ -92,16 +93,28 @@ export function limitPayrollGrowth(
   service = false,
   sales = branchFacts.turnoverTrend(x) ?? branchFacts.revenue(x),
 ) {
-  const postsOffered = jobFields.openings(x)
+  const posts = jobFields.openings(x)
+  if (!posts) return
+  const offered = affordablePosts(x, prior, oldWage, service, sales, posts)
+  if (offered !== posts) jobFields.setOpenings(x, offered)
+}
+
+function affordablePosts(
+  x: Business,
+  prior: number,
+  oldWage: number,
+  service: boolean,
+  sales: number | undefined,
+  postsOffered: number,
+) {
   if (
     sales === undefined ||
     prior <= 0 ||
     oldWage <= 0 ||
     !x.wage ||
-    !postsOffered ||
     x.newHire
   )
-    return
+    return postsOffered
   const payroll = prior * oldWage
   const free = Math.max(
     0,
@@ -123,13 +136,11 @@ export function limitPayrollGrowth(
     payroll,
     Math.max(0, available) + (x.subsidy ?? 0) + cushion / 3,
   )
-  if (x.wage <= oldWage && postsOffered <= prior) return
+  if (x.wage <= oldWage && postsOffered <= prior) return postsOffered
   if (x.wage > oldWage) x.wage = Math.min(x.wage, budget / prior)
-  if (postsOffered > prior)
-    jobFields.setOpenings(x, Math.min(
-      postsOffered,
-      Math.max(prior, Math.floor(budget / x.wage)),
-    ))
+  return postsOffered > prior
+    ? Math.min(postsOffered, Math.max(prior, Math.floor(budget / x.wage)))
+    : postsOffered
 }
 
 // Hours can be shared only at contract renewal. The technical jobs
@@ -248,6 +259,10 @@ function vacancies(b: Base, name: string, slot: number | undefined) {
   return scale * value * 1.55
 }
 type Bid = {
+  // Fixed for one matching round. Refresh both after every roster change
+  // and on every review, including after an index slot has been recycled.
+  row: ReturnType<typeof jobFields.workplaceRow>
+  offered: number
   reputation: number
   office: boolean
   shareService?: boolean
@@ -271,13 +286,13 @@ function clearMarket(bids: Bid[], available: number, few: number) {
   for (const bid of bids) {
     if (bid.left && bid.left <= few && bid.left <= available) {
       available -= bid.left
-      jobFields.adjustWorkers(bid.shop, bid.left)
+      jobFields.adjustWorkers(bid.shop, bid.left, bid.row)
       bid.left = 0
     }
     demand += bid.left
   }
   if (demand <= available) {
-    for (const bid of bids) jobFields.adjustWorkers(bid.shop, bid.left)
+    for (const bid of bids) jobFields.adjustWorkers(bid.shop, bid.left, bid.row)
     return
   }
   while (available > 0) {
@@ -289,7 +304,7 @@ function clearMarket(bids: Bid[], available: number, few: number) {
     for (const bid of bids) {
       if (!bid.left || price * bid.weight < 1) continue
       available -= bid.left
-      jobFields.adjustWorkers(bid.shop, bid.left)
+      jobFields.adjustWorkers(bid.shop, bid.left, bid.row)
       bid.left = 0
       capped = true
     }
@@ -297,7 +312,7 @@ function clearMarket(bids: Bid[], available: number, few: number) {
     for (const bid of bids) {
       const raw = price * bid.weight * bid.left
       const count = Math.floor(raw)
-      jobFields.adjustWorkers(bid.shop, count)
+      jobFields.adjustWorkers(bid.shop, count, bid.row)
       available -= count
       bid.share = raw - count
     }
@@ -305,7 +320,7 @@ function clearMarket(bids: Bid[], available: number, few: number) {
     for (const bid of bids) {
       if (available <= 0) break
       if (bid.share > 0) {
-        jobFields.adjustWorkers(bid.shop, 1)
+        jobFields.adjustWorkers(bid.shop, 1, bid.row)
         available--
       }
     }
@@ -360,7 +375,9 @@ function matchOffers(bids: Bid[]) {
   let switches = 0,
     top = 0
   for (const bid of bids) {
-    bid.left = Math.max(0, bid.left + bid.retained - jobFields.workers(bid.shop)!)
+    const row = bid.row
+    const workers = row ? row.columns.workers[row.id] : bid.shop.workers!
+    bid.left = Math.max(0, bid.left + bid.retained - workers)
     if (bid.left && !bid.school) top = Math.max(top, bid.shop.wage!)
   }
   if (!top) return 0
@@ -379,7 +396,7 @@ function matchOffers(bids: Bid[]) {
     const threshold = x.wage! * 1.08
     if (bids[destination].shop.wage! <= threshold) break
     // Workers in idle or overstaffed establishments are more willing to leave.
-    const redundant = Math.max(0, bid.retained - jobFields.openings(x)!) / bid.retained
+    const redundant = Math.max(0, bid.retained - bid.offered) / bid.retained
     const mobile =
       bid.retained * (0.008 + 0.032 * redundant) * (1 - 0.03 * bid.reputation) + (x.mobilityFraction ?? 0)
     let seekers = Math.floor(mobile)
@@ -392,10 +409,10 @@ function matchOffers(bids: Bid[]) {
       }
       if (to.shop.wage! <= threshold) return switches
       const moved = Math.min(seekers, to.left)
-      jobFields.adjustWorkers(x, -moved)
+      jobFields.adjustWorkers(x, -moved, bid.row)
       x.departures! += moved
       bid.retained -= moved
-      jobFields.adjustWorkers(to.shop, moved)
+      jobFields.adjustWorkers(to.shop, moved, to.row)
       to.left -= moved
       switches += moved
       seekers -= moved
@@ -458,14 +475,15 @@ function prospects(
   x: Business,
   revenue: number | undefined,
   profit: number,
+  workers: number,
+  postsOffered: number,
 ) {
   const p = b.plant
-  const postsOffered = jobFields.openings(x)
   if (
     !p?.productionCost ||
     !(x.reserves > 0) ||
     !postsOffered ||
-    (jobFields.workers(x) ?? 0) > 0.5 * postsOffered ||
+    workers > 0.5 * postsOffered ||
     revenue ||
     !(profit < 0)
   )
@@ -498,15 +516,16 @@ export function renewShifts(b: Base, automation: number, companies?: World['comp
   prepareServices(b)
   if (engine?.world) return renewMarket(engine.world, b)
   let payroll = 0
-  for (const { name, shop: x, plot } of operatingSites(b)) {
+  for (const { name, shop: x, plot, employment: row } of operatingSites(b)) {
     x.hired = x.departures = x.reinvested = 0
     // As in recruit, keep the closure headcount for the facility record.
-    if (jobFields.state(x) !== '閉鎖') x.dismissed = 0
-    const prior = jobFields.workers(x) ?? 0
+    if (row ? row.columns.state[row.id] !== jobFields.closedState : x.state !== '閉鎖')
+      x.dismissed = 0
+    const prior = row ? row.columns.workers[row.id] : (x.workers ?? 0)
     x.departures = serviceDispute(x, prior, plot)
     const n = prior - x.departures
     if (x.departures) {
-      jobFields.setWorkers(x, n)
+      jobFields.setWorkers(x, n, row)
       x.specialists = Math.ceil(((x.specialists ?? 0) * n) / prior)
       l.employed -= x.departures
     }
@@ -543,8 +562,8 @@ export function recruit(b: Base, automation: number, companies?: World['companie
   let logTools = 0,
     trained = 0,
     occupied = 0
-  for (const { name, shop, gear } of operatingSites(b)) {
-    const n = jobFields.workers(shop) ?? 0
+  for (const { name, shop, gear, employment: row } of operatingSites(b)) {
+    const n = row ? row.columns.workers[row.id] : (shop.workers ?? 0)
     if (!n) continue
     trained += n * (efficiencyGrade(jobFields.automation(gear?.levels) ?? 1) - 1)
     if (gear?.tools != null)
@@ -730,12 +749,13 @@ function prepareOffers(
       if (!active.has(name)) inactive.push(shop)
   }
   for (const x of inactive) {
-    x.departures = jobFields.workers(x) ?? 0
+    const row = jobFields.workplaceRow(x)
+    x.departures = row ? row.columns.workers[row.id] : (x.workers ?? 0)
     x.hired = x.disbursed = 0
     x.payroll = x.specialists = 0
-    jobFields.setOpenings(x, 0)
+    jobFields.setOpenings(x, 0, row)
     x.jobs = 0
-    jobFields.setWorkers(x, 0)
+    jobFields.setWorkers(x, 0, row)
   }
   for (const { name, factory, slot, serviceName, school, office, basic } of posts) {
     if (!books[name]) invalidateWorkplaces(books)
@@ -764,12 +784,17 @@ function prepareOffers(
     }
     x.hours = force ? hours : 0
     x.reinvested = 0
-    const prior = prev ? (jobFields.workers(x) ?? 0) : 0
+    const job = jobFields.workplaceRow(x)
+    const prior = prev ? (job ? job.columns.workers[job.id] : (x.workers ?? 0)) : 0
+    const lastOpenings = prev ? (job ? job.columns.openings[job.id] : (x.openings ?? 0)) : 0
+    const closed = job ? job.columns.state[job.id] === jobFields.closedState : x.state === '閉鎖'
     const row = branchRow(x)
     const profit = row ? row.columns.profit[row.id] : x.profit
     const revenue = row ? branchFacts.revenueAt(row) : x.revenue
     const promise =
-      factory && prev ? prospects(b, name, x, revenue, profit) : undefined
+      factory && prev
+        ? prospects(b, name, x, revenue, profit, prior, lastOpenings)
+        : undefined
     const skill = school
       ? 1.65
       : name === '造船所'
@@ -811,14 +836,13 @@ function prepareOffers(
       quoteRow(
         rows, b, name, x, level, prior, promise, skill, improvement,
         operator, procedure, tools,
-        service || school || name === 'オフィス' || !force || jobFields.state(x) === '閉鎖'
+        service || school || name === 'オフィス' || !force || closed
           ? 0
           : vacancies(b, name, slot),
         protectedJobs, companies,
       )
       continue
     }
-    const lastOpenings = prev && jobFields.openings(x)
     const shortage = lastOpenings ? Math.max(0, 1 - prior / lastOpenings) : 0
     const plan =
       promise === undefined && regionalBooks
@@ -893,30 +917,38 @@ function prepareOffers(
         2.35,
       )
     if (industrial && prior && !b.openingContracts)
-      target = scarcityPay(b, name, x, shortage, target, profit, earnings)
+      target = scarcityPay(b, name, x, shortage, target, profit, earnings, prior, lastOpenings)
     // Quoting a new schedule restores the full offer. Between reviews
     // renewShifts continues paying the actual shorter hours.
     if (x.serviceOffer !== undefined) {
-      if (prior && jobFields.state(x) !== '閉鎖') x.wage = x.serviceOffer
+      if (prior && !closed) x.wage = x.serviceOffer
       x.serviceOffer = undefined
     }
     const oldWage = x.wage ?? 0
     const speed = target > oldWage ? 0.28 + 0.25 * bidding : 0.21
     x.wage = force ? (x.wage ? x.wage + speed * (target - x.wage) : target) : 0
-    if (school && jobFields.state(x) === '休止') jobFields.setState(x, '稼働')
+    let paused = job ? job.columns.state[job.id] === jobFields.pausedState : x.state === '休止'
+    if (school && paused) {
+      jobFields.setState(x, '稼働', job)
+      paused = false
+    }
     const visits = service ? serviceWork(b, serviceName, reference, hours) : undefined
     if (visits && tools > 1) x.wage = Math.min(x.wage, visits.wageBudget)
     const tasks = name === 'オフィス' ? officeWork(b, reference, hours) : visits
-    const planned = planPositions(b, name, x, hours, force, level, school, slot, tasks)
-    jobFields.setOpenings(x, planned)
+    if (tasks && tasks.demand > 0 && paused) {
+      jobFields.setState(x, '稼働', job)
+      x.rate = 1
+      paused = false
+    }
+    const planned = planPositions(b, name, x, hours, force, level, school, slot, closed, paused, tasks)
     const plot = b.plots?.[name]
     const contracted = service && plot?.item === -1
-    if (!school && prior > 0 && planned > 0)
-      limitPayrollGrowth(x, prior, oldWage, contracted, sales)
+    const offered = !school && prior > 0 && planned > 0
+      ? affordablePosts(x, prior, oldWage, contracted, sales, planned)
+      : planned
+    jobFields.setOpenings(x, offered, job)
     const quits = serviceDispute(x, prior, plot)
     const arrears = serviceHiringDelay(plot, x)
-    const offered = jobFields.openings(x)!
-    const closed = jobFields.state(x) === '閉鎖'
     const protectedStaff = protectedJobs && !closed
     const shareService =
       protectedStaff &&
@@ -955,13 +987,15 @@ function prepareOffers(
     // Applicants discount missed pay. Technical staffing needs are unchanged.
     const vacant = Math.max(0, offered - retained)
     const willing = Math.floor((vacant * Math.max(0, 3 - arrears)) / 3)
-    jobFields.setTrainedLimit(x, undefined)
+    jobFields.setTrainedLimit(x, undefined, job)
     x.departures = prior - retained
-    jobFields.setWorkers(x, retained)
+    jobFields.setWorkers(x, retained, job)
     kept += retained
 
     const shareRequired = specialistShare(name, b)
     const bid = (bids[count++] ??= {
+      row: job,
+      offered,
       office: false,
       shareService: false,
       shiftWage: undefined,
@@ -977,6 +1011,8 @@ function prepareOffers(
       reputation: 0,
       share: 0,
     })
+    bid.row = job
+    bid.offered = offered
     bid.office = office
     bid.shareService = shareService
     bid.shiftWage = shiftWage
@@ -1012,13 +1048,11 @@ function planPositions(
   level: number,
   school: boolean,
   slot: number | undefined,
+  closed: boolean,
+  paused: boolean,
   tasks?: { demand: number; output: number },
 ) {
-  if (tasks && tasks.demand > 0 && jobFields.state(x) === '休止') {
-    jobFields.setState(x, '稼働')
-    x.rate = 1
-  }
-  if (!force || jobFields.state(x) === '閉鎖') x.jobs = 0
+  if (!force || closed) x.jobs = 0
   else if (school) x.jobs = academicVacancies(b.academy!, name, x.wage!)
   else if (tasks) {
     // Service output per worker already includes last period's robots.
@@ -1040,7 +1074,7 @@ function planPositions(
     }
     x.jobs = Math.max(1, Math.round(posts * ratio))
   }
-  if (jobFields.state(x) === '休止') return 0
+  if (paused) return 0
   if (school) return x.jobs
   return x.rate ? Math.ceil(x.jobs * x.rate) : 0
 }
@@ -1066,7 +1100,7 @@ function settleOffers(
     let left = excess
     const leave = (bid: Bid, n: number) => {
       bid.retained -= n
-      jobFields.setWorkers(bid.shop, bid.retained)
+      jobFields.setWorkers(bid.shop, bid.retained, bid.row)
       bid.shop.departures! += n
       left -= n
     }
@@ -1089,7 +1123,7 @@ function settleOffers(
   const few = force * 1e-5
   credentialed.sort(
     (a, b) =>
-      Number(jobFields.openings(b.shop)! <= few) - Number(jobFields.openings(a.shop)! <= few) ||
+      Number(b.offered <= few) - Number(a.offered <= few) ||
       b.weight - a.weight,
   )
   // Non-academic specialties and automation share one engineering pool.
@@ -1117,9 +1151,8 @@ function settleOffers(
         : bid.retained,
       bid.retained,
     )
-    if (trained < bid.retained) jobFields.setTrainedLimit(bid.shop, trained)
-    if (jobFields.trainedLimit(bid.shop) == null && jobFields.openings(bid.shop)! > few)
-      open.push(bid)
+    if (trained < bid.retained) jobFields.setTrainedLimit(bid.shop, trained, bid.row)
+    else if (bid.offered > few) open.push(bid)
     skilled -= Math.floor((trained * bid.qualification) / 20)
   }
   // Far more posts are advertised than can be filled in a month. Employers
@@ -1130,7 +1163,8 @@ function settleOffers(
   ration(open, remaining, skilled)
   for (const bid of credentialed) {
     const ratio = bid.credential
-    if (jobFields.trainedLimit(bid.shop) != null) {
+    const row = bid.row
+    if (row ? row.columns.present[row.id] & jobFields.hasTrainingLimit : bid.shop.trainedLimit != null) {
       bid.left = 0
       continue
     }
@@ -1182,14 +1216,14 @@ function settleOffers(
   let missing = 0
   for (const {
     shop: x,
+    row,
+    offered,
     retained,
     shareRequired,
     shiftWage,
     shareService,
   } of bids) {
-    const row = jobFields.workplaceRow(x)
     const workers = row ? row.columns.workers[row.id] : x.workers!
-    const offered = row ? row.columns.openings[row.id] : x.openings!
     const limit = row ? row.columns.trainedLimit[row.id] : (x.trainedLimit ?? Infinity)
     x.hired = workers - retained
     x.specialists = Math.ceil(Math.min(workers, limit) * shareRequired)
@@ -1251,16 +1285,17 @@ export function reconcileWorkforce(b: Base, force = workforce(b)) {
   let cheapest: Business | undefined
   let ranked = true
   for (const { shop: x } of workplaces(b.businesses)) {
-    const state = jobFields.state(x)
-    if (state === '休止') jobFields.setOpenings(x, 0)
-    if (state === '閉鎖' || (!protect && state === '休止') || !force) {
+    const row = jobFields.workplaceRow(x)
+    const closed = row ? row.columns.state[row.id] === jobFields.closedState : x.state === '閉鎖'
+    const paused = row ? row.columns.state[row.id] === jobFields.pausedState : x.state === '休止'
+    if (paused || closed || !force) jobFields.setOpenings(x, 0, row)
+    if (closed || (!protect && paused) || !force) {
       x.specialists = 0
-      if (state !== '休止') jobFields.setOpenings(x, 0)
-      jobFields.setWorkers(x, 0)
-      if (state === '閉鎖') x.jobs = 0
+      jobFields.setWorkers(x, 0, row)
+      if (closed) x.jobs = 0
       continue
     }
-    const workers = jobFields.workers(x) ?? 0
+    const workers = row ? row.columns.workers[row.id] : (x.workers ?? 0)
     if (workers && l.employed > force) {
       if (!Number.isFinite(x.wage)) ranked = false
       else if (!cheapest || x.wage! < cheapest.wage!) cheapest = x

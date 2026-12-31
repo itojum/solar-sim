@@ -53,7 +53,7 @@ function creditRoom(w: World, b: Base, net: number) {
   return -net <= Math.max(room * 0.01, repaid, sales) ? room : 0
 }
 export function canImport(w: World, b: Base) {
-  return jobFields.state(b.businesses?.商社) !== '閉鎖' && cleared(w, b)
+  return jobFields.stateCode(b.businesses?.商社) !== jobFields.closedState && cleared(w, b)
 }
 
 // Re-entry funds the old deficit and operating buffer separately.

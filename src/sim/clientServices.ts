@@ -76,14 +76,15 @@ export function reserveClients(
     research = (market['教育・職業訓練'].clients = blankClientFlow())
   const remote = b.bodyId !== 'earth' && b.stock.energy > 0 && !b.blockade
   const officeScale = 1 + 0.1 * (b.institutions?.ai ?? 0)
-  for (const { name, shop: x, gear } of operatingSites(b)) {
+  for (const { name, shop: x, gear, employment } of operatingSites(b)) {
     x.clientCost = 0
-    const staff = jobFields.workers(x)
+    const staff = employment ? employment.columns.workers[employment.id] : x.workers
+    const state = employment ? employment.columns.state[employment.id] : jobFields.stateCode(x)
 
     if (
       x.newHire ||
-      jobFields.state(x) === '閉鎖' ||
-      jobFields.state(x) === '休止' ||
+      state === jobFields.closedState ||
+      state === jobFields.pausedState ||
       !staff ||
       name === '大学' ||
       name === '研究所' ||

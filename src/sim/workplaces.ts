@@ -1,9 +1,12 @@
+import { workplaceRow } from './workplaceColumns'
 import type { Base, Business } from './types'
 
 type Books = NonNullable<Base['businesses']>
 export type Workplace = {
   name: string
   shop: Business
+  // Only valid inside operatingSites, before the closing rebinds slots.
+  employment?: ReturnType<typeof workplaceRow>
   gear: import('./methods').Equipment | undefined
   plot: import('./plots').Workshop | undefined
 }
@@ -53,7 +56,7 @@ export function workplaces(books: Books | undefined): readonly Workplace[] {
   if (!rows || !matches(books, rows)) {
     rows = []
     for (const name in books)
-      rows.push({ name, shop: books[name], gear: undefined, plot: undefined })
+      rows.push({ name, shop: books[name], employment: undefined, gear: undefined, plot: undefined })
     previousRows.set(books, rows)
   }
   lists?.set(books, rows)
@@ -69,6 +72,7 @@ export function operatingSites(b: Base) {
   const rows = workplaces(books)
   if (!linked?.has(books)) {
     for (const row of rows) {
+      row.employment = workplaceRow(row.shop)
       row.gear = b.equipment?.[row.name]
       row.plot = b.plots?.[row.name]
     }

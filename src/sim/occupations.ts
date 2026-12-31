@@ -246,10 +246,21 @@ export function closeOccupations(b: Base) {
   clearRow(o.wages)
   clearRow(o.mismatch)
   o.education = generalEducation(b)
-  for (const { name, shop: x, gear } of operatingSites(b)) {
-    if (jobFields.state(x) === '閉鎖') continue
-    const n = jobFields.workers(x) ?? 0
-    const open = Math.max(0, (jobFields.openings(x) ?? 0) - n)
+  for (const { name, shop: x, gear, employment } of operatingSites(b)) {
+    let n, openings, trained
+    if (employment) {
+      const { columns, id } = employment
+      if (columns.state[id] === jobFields.closedState) continue
+      n = columns.workers[id]
+      openings = columns.openings[id]
+      trained = columns.trainedLimit[id]
+    } else {
+      if (x.state === '閉鎖') continue
+      n = x.workers ?? 0
+      openings = x.openings ?? 0
+      trained = x.trainedLimit ?? Infinity
+    }
+    const open = Math.max(0, openings - n)
     if (!n && !open) continue
     const role = mainRole(name)
     const level = x.manualShift
@@ -275,8 +286,7 @@ export function closeOccupations(b: Base) {
         Math.ceil(specialistShare(name, b) * open),
         o.vacancies,
       )
-    const trained = jobFields.trainedLimit(x)
-    if (trained != null) o.mismatch[role] += Math.max(0, n - trained)
+    if (n > trained) o.mismatch[role] += n - trained
   }
   // Existing public pay covers staff seconded from administrative and site
   // contracts. It has already gone to households. Do not post it again.

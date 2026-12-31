@@ -1,3 +1,4 @@
+import type { workplaceRow } from './workplaceColumns'
 import type { Workplace } from './workplaces'
 import type { FirmDecisions } from './firmDecisions'
 import { defineTable } from '../storage/soa'
@@ -9,6 +10,9 @@ export type Branch = {
   shop: Business
   weight: number
   localId?: number
+  // Resolved again at every opening, even if CSR membership is unchanged.
+  // The skill index only rebinds rows after all branch postings are complete.
+  employment?: ReturnType<typeof workplaceRow>
 }
 export type Branches = Record<string, Branch[]>
 export type Listing = Branch & { name: string; closed: boolean }

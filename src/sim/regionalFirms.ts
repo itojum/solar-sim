@@ -1,5 +1,13 @@
-import * as jobFields from './workplaceColumns'
-import { hasTrainingLimit, workplaceRow } from './workplaceColumns'
+import {
+  closedState,
+  hasTrainingLimit,
+  pausedState,
+  reducedState,
+  runningState,
+  setState,
+  workplaceRow,
+  workplaceStates,
+} from './workplaceColumns'
 import { Action, FirmDecisions, decisionReason } from './firmDecisions'
 import { factoryItems, firstPlant } from './factories'
 import { branchRow, present } from './branchLedger'
@@ -152,21 +160,25 @@ function combine(
     if (!x.newHire) newHire = undefined
     payroll += x.payroll ?? 0
     openingSales += x.openingSales ?? 0
-    const employment = workplaceRow(x)
+    const employment = part.employment
     if (employment) {
       const { columns: jobs, id } = employment
-      workers += jobs.workers[id]
-      idle += jobs.workers[id] * (x.strike ?? 0)
-      openings += jobs.openings[id]
+      const count = jobs.workers[id]
+      const posts = jobs.openings[id]
+      workers += count
+      idle += count * (x.strike ?? 0)
+      openings += posts
       // Unlimited training contributes the number of posts to the pool.
       trainedLimit += jobs.present[id] & hasTrainingLimit
         ? jobs.trainedLimit[id]
-        : jobs.openings[id]
+        : posts
     } else {
-      workers += jobFields.workers(x) ?? 0
-      idle += (jobFields.workers(x) ?? 0) * (x.strike ?? 0)
-      openings += jobFields.openings(x) ?? 0
-      trainedLimit += jobFields.trainedLimit(x) ?? jobFields.openings(x) ?? 0
+      const count = x.workers ?? 0
+      const posts = x.openings ?? 0
+      workers += count
+      idle += count * (x.strike ?? 0)
+      openings += posts
+      trainedLimit += x.trainedLimit ?? posts
     }
     hours += (x.hours ?? 0) * weight
     capitalBase += x.capitalBase ?? 0
@@ -272,7 +284,8 @@ function combine(
     x.closedDay = undefined
     x.converted = undefined
   }
-  jobFields.setState(x, rate === 1 ? '稼働' : rate > 0 ? '減産' : '休止')
+  // A pooled cash account is never a physical workplace.
+  x.state = rate === 1 ? '稼働' : rate > 0 ? '減産' : '休止'
   x.reason = first.reason
   x.investor = first.investor
   if (!register.decisions) {
@@ -280,8 +293,8 @@ function combine(
     x.rate = rate
     x.losses = losses
     x.payroll = payroll
-    jobFields.setWorkers(x, workers)
-    jobFields.setOpenings(x, openings)
+    x.workers = workers
+    x.openings = openings
     x.hours = hours
     x.expansion = expansion
     x.wage = workers ? payroll / workers : undefined
@@ -297,7 +310,7 @@ function combine(
   x.customerFunds = customerFunds || undefined
   x.merchantDue = merchantDue || undefined
   x.strike = workers ? idle / workers : 0
-  jobFields.setTrainedLimit(x, trainedLimit)
+  x.trainedLimit = trainedLimit
   x.capitalBase = capitalBase
   x.originalBase = originalBase
   x.delinquent = delinquent
@@ -325,9 +338,13 @@ function registerBranches(sites: Base[]): Omit<Register, 'index'> {
     const rows = listWorkplaces(site.businesses)
     sources.push({ site, rows })
     for (const { name, shop } of rows) {
-      const closed = jobFields.state(shop) === '閉鎖'
+      const employment = workplaceRow(shop)
+      const closed = employment
+        ? employment.columns.state[employment.id] === closedState
+        : shop.state === '閉鎖'
       const part = {
         site,
+        employment,
         name,
         shop,
         weight,
@@ -363,7 +380,12 @@ function refreshBranches(register: Register, sites: Base[]) {
     const end = i + source.rows.length
     for (; i < end; i++) {
       const part = workplaces[i]
-      if (part.closed !== (jobFields.state(part.shop) === '閉鎖')) return false
+      const row = workplaceRow(part.shop)
+      const closed = row
+        ? row.columns.state[row.id] === closedState
+        : part.shop.state === '閉鎖'
+      if (part.closed !== closed) return false
+      part.employment = row
       part.weight = weight
     }
   }
@@ -453,7 +475,7 @@ function postBranches(
   const action = plan?.action[firm] ?? Action.none
   const rate = plan ? plan.rate[firm] : pooled.rate
   const losses = plan ? plan.losses[firm] : pooled.losses
-  const state = plan ? (rate === 0 ? '休止' : rate < 1 ? '減産' : '稼働') : jobFields.state(pooled)
+  const stateCode = rate === 0 ? pausedState : rate < 1 ? reducedState : runningState
   const reason = decisionReason(action, pooled.reason, pooled.grant?.reason)
   const columns = ids && regionalBooks!.ledger.table.columns
   const trend = pooled.earningsTrend ?? (plan ? plan.profit[firm] : pooled.profit)
@@ -466,7 +488,7 @@ function postBranches(
     present.turnoverTrend |
     (local ? 0 : present.cost | present.profit | (yard ? present.revenue : 0))
   for (let i = 0; i < sites.length; i++) {
-    const { site, shop, weight } = sites[i]
+    const { site, shop, weight, employment } = sites[i]
     const row = ids ? undefined : branchRow(shop)
     const a = columns ?? row?.columns
     const j = ids ? ids[i] : (row?.id ?? -1)
@@ -478,11 +500,12 @@ function postBranches(
       if (l && (unpaid || recovery)) {
         l.payroll = Math.max(0, l.payroll - unpaid + recovery)
         l.incomeTax = l.payroll * (site.incomeRate ?? incomeRate)
-        if (payroll && unpaid === payroll)
-          l.paidWorkers = Math.max(
-            0,
-            (l.paidWorkers ?? l.employed) - (jobFields.workers(shop) ?? 0),
-          )
+        if (payroll && unpaid === payroll) {
+          const count = employment
+            ? employment.columns.workers[employment.id]
+            : (shop.workers ?? 0)
+          l.paidWorkers = Math.max(0, (l.paidWorkers ?? l.employed) - count)
+        }
       }
       shop.disbursed = payroll - unpaid + recovery
       const arrears = shop.arrears ?? 0
@@ -531,7 +554,9 @@ function postBranches(
       shop.turnoverTrend = turnover
     }
     shop.newHire = pooled.newHire
-    jobFields.setState(shop, state)
+    if (plan && employment && 'state' in shop)
+      employment.columns.state[employment.id] = stateCode
+    else setState(shop, plan ? workplaceStates[stateCode]! : pooled.state)
     shop.reason = reason
     shop.rate = rate
     shop.raised = pooled.raised ? pooled.raised * weight : undefined

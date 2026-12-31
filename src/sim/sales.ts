@@ -201,7 +201,7 @@ function localOutput(
   // Each site has one product per line. Record local production before
   // regional consolidation, so a subsidiary cannot inherit the whole group.
   const sole = items.length === 1 ? output(p.made[items[0]]) : undefined
-  if (shop && sole !== undefined && jobFields.state(shop) !== '閉鎖') {
+  if (shop && sole !== undefined && jobFields.stateCode(shop) !== jobFields.closedState) {
     const made = sole
     if (made > 0)
       shop.recentOutput = Math.max(made, (shop.recentOutput ?? 0) * 0.9)

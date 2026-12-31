@@ -12,6 +12,7 @@ export function laborEfficiency(
   b: Base,
   name: string,
   line?: Pick<ProductionLine, 'shop' | 'gear'>,
+  employment?: ReturnType<typeof jobFields.workplaceRow>,
 ) {
   const x = line ? line.shop : b.businesses?.[name]
   const gear = line ? line.gear : b.equipment?.[name]
@@ -25,13 +26,15 @@ export function laborEfficiency(
   const lines = (condition + expansion) * equipmentRate(gear)
   if (!b.labor || b.unmanned) return lines
   if (!x) return 0
-  const openings = row ? row.columns.openings[row.id] : jobFields.openings(x)
-  const workers = row ? row.columns.workers[row.id] : jobFields.workers(x)
+  // Regional decisions have pooled opening and staffing counts. The training
+  // limit still belongs to the shop whose line is being priced.
+  const jobs = employment ?? jobFields.workplaceRow(x)
+  const staff = row ?? jobs
+  const openings = staff ? staff.columns.openings[staff.id] : x.openings
+  const workers = staff ? staff.columns.workers[staff.id] : x.workers
   if (!openings || !workers) return 0
-  const coverage = Math.min(
-    1,
-    Math.min(workers, jobFields.trainedLimit(x) ?? Infinity) / openings,
-  )
+  const limit = jobs ? jobs.columns.trainedLimit[jobs.id] : (x.trainedLimit ?? Infinity)
+  const coverage = Math.min(1, Math.min(workers, limit) / openings)
   // Only missing work can be recovered. Each trained operator can
   // supervise at most one additional station, even in an advanced plant.
   // Regional production supplies the physical site's line. A separate

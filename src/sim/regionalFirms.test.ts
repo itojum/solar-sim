@@ -1,5 +1,6 @@
 import { RegionalBooks, closeRegions, withRegionalBooks } from './regionalBooks'
 import { exportShop } from './branchLedger'
+import { WorkplaceColumns, closedState, state, workplaceRow } from './workplaceColumns'
 import { setProfit } from './branchFacts'
 import { sellOutput } from './sales'
 import { factoryItems } from './factories'
@@ -174,6 +175,47 @@ it('reuses the register but rereads operating capacity, cash and settlements', (
   expect(books[name].grant).toBeUndefined()
   expect(books[name].reserves).toBe(37)
   expect(books[name].rate).toBe(0.25)
+})
+
+it('refreshes physical rows on reuse while pooled accounts stay independent', () => {
+  const { aShop, bShop, name, market, open, review } = pair()
+  const jobs = new WorkplaceColumns()
+  const books = new RegionalBooks()
+  const slot = { id: 3, generation: 1, shop: aShop, name }
+  aShop.openings = 4
+  bShop.openings = 7
+  aShop.trainedLimit = 0
+  open()
+  const list = firmBranches(market, name)
+  jobs.bind(slot)
+  jobs.columns.workers[3] = 2
+  withRegionalBooks(books, open)
+  expect(firmBranches(market, name)).toBe(list)
+  const pooled = market.businesses![name]
+  expect(workplaceRow(pooled)).toBeUndefined()
+  expect(pooled.workers).toBe(3)
+  expect(pooled.openings).toBe(11)
+  expect(pooled.trainedLimit).toBe(7)
+  // The row ID can change owners without changing either shop identity.
+  jobs.release(slot)
+  jobs.bind({ ...slot, generation: 2, shop: bShop })
+  jobs.columns.workers[3] = 5
+  withRegionalBooks(books, () => {
+    open()
+    expect(firmBranches(market, name)).toBe(list)
+    expect(market.businesses![name].workers).toBe(7)
+    review()
+    expect(state(bShop)).toBe(aShop.state)
+    expect(bShop.state).toBeUndefined()
+    const restored: Business = JSON.parse(JSON.stringify(exportShop(bShop)))
+    expect(restored).toMatchObject({ workers: 5, openings: 7, state: aShop.state })
+    expect(restored).not.toHaveProperty('employment')
+    expect(workplaceRow(restored)).toBeUndefined()
+  })
+  jobs.columns.state[3] = closedState
+  open()
+  expect(firmBranches(market, name)).toHaveLength(1)
+  expect(market.businesses![name].workers).toBe(2)
 })
 
 it('matches a fresh register after changes in membership, closing order and estate ownership', () => {

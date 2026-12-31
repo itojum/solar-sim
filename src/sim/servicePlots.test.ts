@@ -1,4 +1,5 @@
 import { expect, it } from 'vitest'
+import { WorkplaceColumns } from './workplaceColumns'
 import { coldWorld } from './index'
 import { splitLot, type Lot } from './plots'
 import { prepareServices, services, supplies } from './services'
@@ -118,4 +119,22 @@ it('does not close paying employers or seize their payroll during a branch worko
   expect(x.reserves).toBeCloseTo(cash)
   expect(firm.arrears).toBeCloseTo(30)
   expect(x.reason).toContain('事業者別')
+})
+
+it('uses live site employment columns while service employers keep independent payrolls', () => {
+  const { b, p, x, employers } = setup()
+  splitLot(p, '', 'co0', 3)
+  const ledger = new WorkplaceColumns()
+  const slot = { id: 7, generation: 1, shop: x, name: '情報通信' }
+  x.trainedLimit = 100
+  ledger.bind(slot)
+  ledger.columns.workers[7] = 80
+  ledger.columns.trainedLimit[7] = 60
+  expect(serviceStaff(b, '情報通信', x)).toBe(60)
+  expect(employers().map((e) => e.workers)).toEqual([56, 24])
+  payServiceEmployers(b, '情報通信', x, 60, supplies)
+  expect(employers().map((e) => e.payroll)).toEqual([70, 30])
+  expect(ledger.columns.workers[7]).toBe(80)
+  ledger.release(slot)
+  expect(x.workers).toBe(80)
 })

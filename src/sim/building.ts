@@ -48,9 +48,9 @@ export const jobUnits = (job: Job) => job.units ?? materialUnits(job.cost)
 // material for the decayed share.
 const lifetime = 40 * YEAR
 export const isRuin = (x: Business, day: number) =>
-  jobFields.state(x) === '閉鎖' && day - (x.closedDay ?? day) >= lifetime
+  jobFields.stateCode(x) === jobFields.closedState && day - (x.closedDay ?? day) >= lifetime
 export function standing(x: Business | undefined, day: number) {
-  if (!x || jobFields.state(x) !== '閉鎖' || x.converted || x.closedDay === undefined) return 0
+  if (!x || jobFields.stateCode(x) !== jobFields.closedState || x.converted || x.closedDay === undefined) return 0
   return Math.max(0, 1 - (day - x.closedDay) / lifetime)
 }
 export const siteUnits = (job: Job & { standing?: number }) =>
@@ -67,7 +67,7 @@ export type Client =
 const homeShare = 0.025
 // Firms keep working capital and spread their own payment over several months.
 const spare = (x: Business) =>
-  jobFields.state(x) === '稼働' && !x.arrears
+  jobFields.stateCode(x) === jobFields.runningState && !x.arrears
     ? 0.25 * Math.max(0, x.reserves - 0.45 * (branchFacts.capacity(x) ?? 0))
     : 0
 
@@ -152,7 +152,7 @@ export function buyMaterial(
     const holder = opening
       ? project
       : x &&
-          jobFields.state(x) !== '閉鎖' &&
+          jobFields.stateCode(x) !== jobFields.closedState &&
           !x.arrears &&
           (branchFacts.earningsTrend(x) ?? 0) > 0
         ? x

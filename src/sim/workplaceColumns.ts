@@ -13,13 +13,16 @@ const layout = defineTable({
   automation: Uint8Array,
 })
 type Columns = ReturnType<typeof layout.allocate>['columns']
-const states = [undefined, '稼働', '減産', '休止', '閉鎖'] as const
+export const workplaceStates = [undefined, '稼働', '減産', '休止', '閉鎖'] as const
 const codes: Record<Business['state'], number> = {
   稼働: 1,
   減産: 2,
   休止: 3,
   閉鎖: 4,
 }
+export const runningState = codes.稼働
+export const reducedState = codes.減産
+export const pausedState = codes.休止
 export const closedState = codes.閉鎖
 
 const position = Symbol('workplace row')
@@ -33,6 +36,12 @@ export function workplaceRow(shop: Business) {
 
 type Levels = Equipment['levels']
 
+// Zero denotes an absent state, including vacant production slots.
+export function stateCode(shop?: Business) {
+  const row = (shop as Business & Partial<View>)?.[position]
+  return row ? row.columns.state[row.id] : shop?.state ? codes[shop.state] : 0
+}
+
 // Reserve the original property positions for serialization. Live rows use
 // only their numeric cells. Independent settlement accounts and new shops
 // have no row until the first closing.
@@ -44,11 +53,10 @@ export function state(shop: Business): Business['state']
 export function state(shop?: Business): Business['state'] | undefined
 export function state(shop?: Business) {
   const row = (shop as Business & Partial<View>)?.[position]
-  return row ? states[row.columns.state[row.id]] : shop?.state
+  return row ? workplaceStates[row.columns.state[row.id]] : shop?.state
 }
 
-export function setState(shop: Business, value: Business['state']) {
-  const row = workplaceRow(shop)
+export function setState(shop: Business, value: Business['state'], row = workplaceRow(shop)) {
   if (row) {
     if (value !== undefined && !Object.hasOwn(shop, 'state')) shop.state = undefined!
     row.columns.state[row.id] = value === undefined ? 0 : codes[value]
@@ -63,8 +71,7 @@ export function workers(shop?: Business) {
   return columns.present[id] & 1 ? columns.workers[id] : undefined
 }
 
-export function setWorkers(shop: Business, value: number | undefined) {
-  const row = (shop as Business & Partial<View>)[position]
+export function setWorkers(shop: Business, value: number | undefined, row = workplaceRow(shop)) {
   if (row) {
     const { columns, id } = row
     if (value !== undefined && !('workers' in shop)) shop.workers = undefined!
@@ -82,8 +89,7 @@ export function openings(shop?: Business) {
   return columns.present[id] & 2 ? columns.openings[id] : undefined
 }
 
-export function setOpenings(shop: Business, value: number | undefined) {
-  const row = (shop as Business & Partial<View>)[position]
+export function setOpenings(shop: Business, value: number | undefined, row = workplaceRow(shop)) {
   if (row) {
     const { columns, id } = row
     if (value !== undefined && !('openings' in shop)) shop.openings = undefined!
@@ -101,8 +107,7 @@ export function trainedLimit(shop?: Business) {
   return columns.present[id] & hasTrainingLimit ? columns.trainedLimit[id] : undefined
 }
 
-export function setTrainedLimit(shop: Business, value: number | undefined) {
-  const row = (shop as Business & Partial<View>)[position]
+export function setTrainedLimit(shop: Business, value: number | undefined, row = workplaceRow(shop)) {
   if (row) {
     const { columns, id } = row
     if (value !== undefined && !('trainedLimit' in shop)) shop.trainedLimit = undefined!
@@ -226,8 +231,7 @@ export class WorkplaceColumns implements WorkplaceBinding {
   }
 }
 
-export function adjustWorkers(shop: Business, delta: number) {
-  const row = workplaceRow(shop)
+export function adjustWorkers(shop: Business, delta: number, row = workplaceRow(shop)) {
   if (row) row.columns.workers[row.id] += delta
   else shop.workers! += delta
 }

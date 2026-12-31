@@ -50,11 +50,11 @@ type Ledger = ReturnType<typeof ledger>
 // Open but unfilled jobs are a shortage of workers. A reduction in the
 // number of positions offered, losses and unpaid wages instead signal
 // jobs at risk. Several products can depend on the same facility.
-function pressure(x: Business) {
+function pressure(x: Business, state: number) {
   const jobs = x.jobs ?? 0
   if (!jobs) return 0
   const withdrawn =
-    jobFields.state(x) === '休止'
+    state === jobFields.pausedState
       ? 1
       : unit(1 - Math.min(x.rate, (jobFields.openings(x) ?? jobs) / jobs))
   const unpaid = x.payroll ? unit((x.arrears ?? 0) / x.payroll) : 0
@@ -91,6 +91,7 @@ function accumulate(
   for (let i = 0; i < products.length; i++) {
     const name = facilityName(b, i)
     const shop = name ? b.businesses?.[name] : undefined
+    const state = jobFields.stateCode(shop)
     const room = p.available?.[i] ?? p.made[i]
     const current = i < 5 ? b.stock[resources[i]] : p.stock[i]
     // Forecast already includes contracted deliveries and their ingredients.
@@ -104,13 +105,13 @@ function accumulate(
     local.stock[i] += current
     local.target[i] += target
     local.bids[i] += demand * p.price[i]
-    if (b.blockade || jobFields.state(shop) === '閉鎖' || siteRestriction(b, f, i))
+    if (b.blockade || state === jobFields.closedState || siteRestriction(b, f, i))
       continue
     if (shop?.jobs && !b.unmanned) {
       local.jobs[i] += shop.jobs
-      local.cuts[i] += shop.jobs * pressure(shop)
+      local.cuts[i] += shop.jobs * pressure(shop, state)
     }
-    if (!(room > 0) || jobFields.state(shop) === '休止') continue
+    if (!(room > 0) || state === jobFields.pausedState) continue
     local.capacity[i] += room
     if (exporting) local.tradable[i] += room
     // Do not let an importer with no domestic line establish an artificial
@@ -257,9 +258,10 @@ function snapshot(live: ReturnType<typeof liveWorld>, w: World) {
       for (let i = 0; i < n; i++) {
         const name = facilityName(b, i)
         const shop = name ? b.businesses?.[name] : undefined
+        const state = jobFields.stateCode(shop)
         const room = p.available?.[i] ?? p.made[i]
         const blocked =
-          !!b.blockade || jobFields.state(shop) === '閉鎖' || !!siteRestriction(b, f, i)
+          !!b.blockade || state === jobFields.closedState || !!siteRestriction(b, f, i)
         d[k++] = p.used[i]
         d[k++] = p.forecast?.[i] ?? 0
         d[k++] = b.supplyOrders?.[i] ?? 0
@@ -268,7 +270,7 @@ function snapshot(live: ReturnType<typeof liveWorld>, w: World) {
         d[k++] = p.price[i]
         d[k++] = Number(blocked)
         d[k++] = b.unmanned ? 0 : (shop?.jobs ?? 0)
-        d[k++] = Number(jobFields.state(shop) === '休止')
+        d[k++] = Number(state === jobFields.pausedState)
         d[k++] = shop?.rate ?? 0
         d[k++] = jobFields.openings(shop) ?? shop?.jobs ?? 0
         d[k++] = shop?.payroll ?? 0
@@ -276,7 +278,7 @@ function snapshot(live: ReturnType<typeof liveWorld>, w: World) {
         d[k++] = branchFacts.losses(shop) ?? 0
         d[k++] = room
         d[k++] = p.made[i]
-        d[k++] = !blocked && room > 0 && jobFields.state(shop) !== '休止' ? cost(b, i) : 0
+        d[k++] = !blocked && room > 0 && state !== jobFields.pausedState ? cost(b, i) : 0
       }
     }
   })
