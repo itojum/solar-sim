@@ -2,6 +2,7 @@
 
 [開発ガイドに戻る](../README.md) · [現行仕様](../references/README.md)
 
+- [月次処理の負荷と当月依存の調査（#452・第8段階）](monthly-soa.md)
 - [独立後の相互補給（#216・比較試作）](aid-study.md)
 - [移民と生活経験による自治志向の比較（#218）](autonomy-study.md)
 - [生産者の貨物融資と納品・給与の比較（#211）](cargo-study211.md)
