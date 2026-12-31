@@ -1,3 +1,4 @@
+import { branchRow } from './branchLedger'
 import * as branchFacts from './branchFacts'
 import { beginPlots, type PlotBatch } from './plotWasm'
 import { workingWeight } from './operatorMode'
@@ -91,9 +92,10 @@ export function allocate(
   p: Workshop,
   b: Base,
   x: Business,
-  statement = branchFacts.readOutput(x),
+  sales = branchFacts.revenue(x) ?? 0,
+  profit = branchFacts.profit(x),
 ) {
-  allocateOutput(p, b, x, statement)
+  allocateOutput(p, b, x, sales, profit)
   if (p.item < 0 || p.lots.length < 2 || !p.lots.every((l) => l.employer))
     return
   // Replace the payroll embedded in shared production costs with the
@@ -107,12 +109,11 @@ function allocateOutput(
   p: Workshop,
   b: Base,
   x: Business,
-  statement: ReturnType<typeof branchFacts.readOutput>,
+  sales: number,
+  profit: number,
 ) {
   const total = p.active * 10
-  let made = b.plant?.made[p.item] ?? 0,
-    sales = statement.revenue ?? 0,
-    profit = statement.profit
+  let made = b.plant?.made[p.item] ?? 0
   if (p.lots.length === 1 && total === 10) {
     const lot = p.lots[0]
     lot.made = made
@@ -161,7 +162,6 @@ function allocateOutput(
 }
 export function closePlots(w: World, shared?: PlotBatch) {
   const batch = shared ?? beginPlots(w)
-  const scratch = branchFacts.scratch()
   for (const id in w.bases) {
     const b = w.bases[id]
     for (const key in b.plots) {
@@ -177,8 +177,8 @@ export function closePlots(w: World, shared?: PlotBatch) {
       const item = factoryItems(name)[0],
         x = b.businesses[name]
       if (!(item >= 0) || !x) continue
-      const statement = branchFacts.readOutput(x, scratch)
-      const firmCapacity = statement.capacity
+      const row = branchRow(x)
+      const firmCapacity = row ? branchFacts.capacityAt(row) : x.capacity
       if (!firmCapacity) continue
       const plots = (b.plots ??= {})
       const p = (plots[name] ??= cooperative(item))
@@ -188,16 +188,18 @@ export function closePlots(w: World, shared?: PlotBatch) {
         batch.site(1, p, b, x, item)
         continue
       }
+      const profit = row ? row.columns.profit[row.id] : x.profit
+      const sales = (row ? branchFacts.revenueAt(row) : x.revenue) ?? 0
       p.book = x.capitalBase ?? firmCapacity
       p.streak =
-        statement.profit > 0 &&
+        profit > 0 &&
         !x.subsidy &&
         !x.arrears &&
         x.state === '稼働' &&
         b.plant.made[item] > 0
           ? p.streak + 1
           : 0
-      allocate(p, b, x, statement)
+      allocate(p, b, x, sales, profit)
       if (p.streak || p.track) trackEntry(p, w.day)
     }
   }

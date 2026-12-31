@@ -36,6 +36,8 @@ export function membershipIndex(
   return columns
 }
 export type Register = {
+  pooled?: Business[]
+  spare?: Business[]
   index: ReturnType<typeof membershipIndex>
   workplaces: Listing[]
   byName: Branches

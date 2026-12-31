@@ -1,3 +1,6 @@
+import { RegionalBooks, closeRegions, withRegionalBooks } from './regionalBooks'
+import { exportShop } from './branchLedger'
+import { setProfit } from './branchFacts'
 import { sellOutput } from './sales'
 import { factoryItems } from './factories'
 import { expect, it } from 'vitest'
@@ -339,4 +342,52 @@ it('sums installed scale in branch order and applies each site’s own payroll',
   expect(branches.map(({ shop }) => shop)).toEqual(
     reference.map(({ shop }) => shop),
   )
+})
+
+it('resets every pooled field and replaces the account on membership change', () => {
+  const { market, open, name, aShop, bShop } = pair()
+  const books = new RegionalBooks()
+  const prepare = () => withRegionalBooks(books, open)
+  prepare()
+  const pooled = market.businesses![name]
+  const before = structuredClone(pooled)
+  expect(pooled).not.toBe(aShop)
+  expect(pooled).not.toBe(bShop)
+  for (const key of Object.keys(pooled))
+    if (key !== 'regionalRow') Reflect.set(pooled, key, 42)
+  prepare()
+  expect(market.businesses![name]).not.toBe(pooled)
+  expect(pooled.profit).toBe(42)
+  prepare()
+  expect(market.businesses![name]).toBe(pooled)
+  expect(pooled).toStrictEqual(before)
+  aShop.state = '閉鎖'
+  prepare()
+  expect(market.businesses![name]).not.toBe(pooled)
+  expect(market.businesses![name].profit).toBe(bShop.profit)
+})
+
+it('uses current columns after an edit and posts through ordered branch IDs', () => {
+  const books = new RegionalBooks()
+  const active = pair()
+  const reference = pair()
+  const finish = (s: ReturnType<typeof pair>) => {
+    s.open()
+    s.review()
+  }
+  withRegionalBooks(books, () => finish(active))
+  finish(reference)
+  const page = books.begin()
+  closeRegions(page)
+  books.complete(page)
+  setProfit(active.aShop, 17)
+  reference.aShop.profit = 17
+  reference.open()
+  withRegionalBooks(books, () => active.open())
+  expect(books.branchesReused).toBe(0)
+  expect(active.market.businesses).toStrictEqual(reference.market.businesses)
+  withRegionalBooks(books, () => active.review())
+  reference.review()
+  expect(exportShop(active.aShop)).toEqual(reference.aShop)
+  expect(exportShop(active.bShop)).toEqual(reference.bShop)
 })

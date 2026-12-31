@@ -36,6 +36,7 @@ type Row = {
   group: Group
 }
 type Group = {
+  created: number
   list: Branch[]
   ids: Uint32Array
   changed: number
@@ -184,6 +185,7 @@ export class BranchLedger {
     let group = this.groups.get(list)
     if (!group || group.active < this.generation - 1) {
       group = {
+        created: this.generation,
         list,
         ids: new Uint32Array(list.length),
         changed: -1,

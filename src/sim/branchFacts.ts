@@ -24,28 +24,36 @@ export function losses(shop?: Business) {
 export function capacity(shop?: Business) {
   if (!shop) return undefined
   const row = branchRow(shop)
-  if (!row) return shop.capacity
+  return row ? capacityAt(row) : shop.capacity
+}
+export function capacityAt(row: Row) {
   const a = row.columns
   return a.present[row.id] & present.capacity ? a.capacity[row.id] : undefined
 }
 export function revenue(shop?: Business) {
   if (!shop) return undefined
   const row = branchRow(shop)
-  if (!row) return shop.revenue
+  return row ? revenueAt(row) : shop.revenue
+}
+export function revenueAt(row: Row) {
   const a = row.columns
   return a.present[row.id] & present.revenue ? a.revenue[row.id] : undefined
 }
 export function cost(shop?: Business) {
   if (!shop) return undefined
   const row = branchRow(shop)
-  if (!row) return shop.cost
+  return row ? costAt(row) : shop.cost
+}
+export function costAt(row: Row) {
   const a = row.columns
   return a.present[row.id] & present.cost ? a.cost[row.id] : undefined
 }
 export function earningsTrend(shop?: Business) {
   if (!shop) return undefined
   const row = branchRow(shop)
-  if (!row) return shop.earningsTrend
+  return row ? earningsTrendAt(row) : shop.earningsTrend
+}
+export function earningsTrendAt(row: Row) {
   const a = row.columns
   return a.present[row.id] & present.earningsTrend
     ? a.earningsTrend[row.id]
@@ -54,7 +62,9 @@ export function earningsTrend(shop?: Business) {
 export function turnoverTrend(shop?: Business) {
   if (!shop) return undefined
   const row = branchRow(shop)
-  if (!row) return shop.turnoverTrend
+  return row ? turnoverTrendAt(row) : shop.turnoverTrend
+}
+export function turnoverTrendAt(row: Row) {
   const a = row.columns
   return a.present[row.id] & present.turnoverTrend
     ? a.turnoverTrend[row.id]
@@ -145,61 +155,6 @@ export function setTurnoverTrend(shop: Business, value: number | undefined) {
     )
   else shop.turnoverTrend = value
   return value
-}
-
-// One caller-owned scratch row per scan. Unbound businesses already have
-// this layout. Consume the result before reading the next shop or posting.
-type Statement = Pick<
-  Business,
-  | 'profit'
-  | 'losses'
-  | 'earningsTrend'
-  | 'turnoverTrend'
-  | 'capacity'
-  | 'revenue'
-  | 'cost'
->
-export function scratch(): Statement {
-  return {
-    profit: 0,
-    losses: 0,
-    earningsTrend: undefined,
-    turnoverTrend: undefined,
-    capacity: undefined,
-    revenue: undefined,
-    cost: undefined,
-  }
-}
-export function read(shop: Business, out?: Statement): Readonly<Statement> {
-  const row = branchRow(shop)
-  if (!row) return shop
-  out ??= scratch()
-  const a = row.columns,
-    i = row.id,
-    flags = a.present[i]
-  out.profit = a.profit[i]
-  out.losses = a.losses[i]
-  out.earningsTrend =
-    flags & present.earningsTrend ? a.earningsTrend[i] : undefined
-  out.turnoverTrend =
-    flags & present.turnoverTrend ? a.turnoverTrend[i] : undefined
-  out.capacity = flags & present.capacity ? a.capacity[i] : undefined
-  out.revenue = flags & present.revenue ? a.revenue[i] : undefined
-  out.cost = flags & present.cost ? a.cost[i] : undefined
-  return out
-}
-
-// Plot allocation never needs losses, costs or either trend.
-type Output = Pick<Statement, 'profit' | 'capacity' | 'revenue'>
-export function readOutput(shop: Business, out?: Output): Readonly<Output> {
-  const row = branchRow(shop)
-  if (!row) return shop
-  out ??= scratch()
-  const a = row.columns, i = row.id, flags = a.present[i]
-  out.profit = a.profit[i]
-  out.capacity = flags & present.capacity ? a.capacity[i] : undefined
-  out.revenue = flags & present.revenue ? a.revenue[i] : undefined
-  return out
 }
 
 function smooth(previous: number | undefined, value: number) {

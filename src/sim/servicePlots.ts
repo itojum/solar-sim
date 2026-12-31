@@ -1,3 +1,4 @@
+import { branchRow } from './branchLedger'
 import * as branchFacts from './branchFacts'
 import { engine } from '../wasm/engine'
 import { syncPayroll } from './servicePayWasm'
@@ -278,7 +279,6 @@ export function payServiceEmployers(
 }
 
 export function closeServicePlots(w: World, shared?: PlotBatch) {
-  const scratch = branchFacts.scratch()
   const batch = shared ?? beginPlots(w)
   for (const id in w.bases) {
     const b = w.bases[id]
@@ -294,8 +294,8 @@ export function closeServicePlots(w: World, shared?: PlotBatch) {
       const m = b.serviceMarket[name],
         x = b.businesses[name]
       if (!x || !m) continue
-      const statement = branchFacts.readOutput(x, scratch)
-      const firmCapacity = statement.capacity
+      const row = branchRow(x)
+      const firmCapacity = row ? branchFacts.capacityAt(row) : x.capacity
       if (!firmCapacity) continue
       const p: Workshop = (plots[name] ??= cooperative(-1))
       if (p.last === w.day) continue
@@ -306,13 +306,15 @@ export function closeServicePlots(w: World, shared?: PlotBatch) {
       }
       // The service capacity buffer represents five closings of orders or
       // costs. Transfer rights to one closing, with no inventory to pledge.
+      const profit = row ? row.columns.profit[row.id] : x.profit
+      const sales = (row ? branchFacts.revenueAt(row) : x.revenue) ?? 0
       p.book = firmCapacity / 5
       p.streak =
         x.state === '稼働' &&
-        statement.profit > 0 &&
+        profit > 0 &&
         !x.subsidy &&
         !x.arrears &&
-        statement.revenue! > 0
+        sales > 0
           ? p.streak + 1
           : 0
       if (p.lots.length === 1) {
@@ -320,8 +322,8 @@ export function closeServicePlots(w: World, shared?: PlotBatch) {
         l.employer = undefined
         l.made =
           m.served - m.remoteIn + m.remoteOut + (m.clients?.supplied ?? 0)
-        l.sales = statement.revenue ?? 0
-        l.result = statement.profit
+        l.sales = sales
+        l.result = profit
       }
       if (x.state === '閉鎖')
         for (const l of p.lots as Operator[]) {

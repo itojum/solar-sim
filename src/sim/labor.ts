@@ -1,3 +1,4 @@
+import { branchRow } from './branchLedger'
 import { offerMargin, wageHeadroom } from './jobPlans'
 import { regionalBooks } from './regionalBooks'
 import * as branchFacts from './branchFacts'
@@ -49,7 +50,8 @@ export function scarcityPay(
   x: Business,
   shortage: number,
   target: number,
-  statement = branchFacts.read(x),
+  profit = branchFacts.profit(x),
+  earnings = branchFacts.earningsTrend(x) ?? profit,
 ) {
   const l = b.labor
   if (
@@ -59,7 +61,7 @@ export function scarcityPay(
     !x.wage ||
     (x.arrears && x.arrears > 0.01) ||
     shortage <= 0 ||
-    statement.profit <= 0
+    profit <= 0
   )
     return target
   const i =
@@ -68,10 +70,7 @@ export function scarcityPay(
   const p = b.plant
   if (i < 0 || !p || !(p.target[i] > p.stock[i])) return target
   const gap = 1 - p.stock[i] / p.target[i]
-  const surplus = Math.min(
-    statement.profit,
-    statement.earningsTrend ?? statement.profit,
-  )
+  const surplus = Math.min(profit, earnings)
   const affordable = x.wage + (0.5 * surplus) / x.workers
   const outside = (1.25 * l.payroll) / l.employed
   return (
@@ -87,9 +86,8 @@ export function limitPayrollGrowth(
   prior: number,
   oldWage: number,
   service = false,
-  statement = branchFacts.read(x),
+  sales = branchFacts.turnoverTrend(x) ?? branchFacts.revenue(x),
 ) {
-  const sales = statement.turnoverTrend ?? statement.revenue
   if (
     sales === undefined ||
     prior <= 0 ||
@@ -467,7 +465,8 @@ function prospects(
   b: Base,
   name: string,
   x: Business,
-  statement: Pick<Business, 'revenue' | 'profit'>,
+  revenue: number | undefined,
+  profit: number,
 ) {
   const p = b.plant
   if (
@@ -475,8 +474,8 @@ function prospects(
     !(x.reserves > 0) ||
     !x.openings ||
     (x.workers ?? 0) > 0.5 * x.openings ||
-    statement.revenue ||
-    !(statement.profit < 0)
+    revenue ||
+    !(profit < 0)
   )
     return
   let best: number | undefined
@@ -743,7 +742,6 @@ function prepareOffers(
     x.hired = x.disbursed = 0
     x.workers = x.jobs = x.openings = x.payroll = x.specialists = 0
   }
-  const scratch = branchFacts.scratch()
   for (const { name, factory, slot, serviceName, school, office, basic } of posts) {
     if (!books[name]) invalidateWorkplaces(books)
     const x: Business = (books[name] ??= layOutBusiness({
@@ -771,11 +769,11 @@ function prepareOffers(
     x.hours = force ? hours : 0
     x.reinvested = 0
     const prior = prev ? (x.workers ?? 0) : 0
-    const statement = rows ? x : branchFacts.read(x, scratch)
+    const row = branchRow(x)
+    const profit = row ? row.columns.profit[row.id] : x.profit
+    const revenue = row ? branchFacts.revenueAt(row) : x.revenue
     const promise =
-      factory && prev
-        ? prospects(b, name, x, rows ? branchFacts.readOutput(x, scratch) : statement)
-        : undefined
+      factory && prev ? prospects(b, name, x, revenue, profit) : undefined
     const skill = school
       ? 1.65
       : name === '造船所'
@@ -832,14 +830,24 @@ function prepareOffers(
         : -1
     const factors =
       plan >= 0 ? regionalBooks!.prior.jobs.result!.columns : undefined
+    let earnings: number, sales: number | undefined, losses: number
+    if (row) {
+      earnings = branchFacts.earningsTrendAt(row) ?? profit
+      sales = branchFacts.turnoverTrendAt(row) ?? revenue
+      losses = row.columns.losses[row.id]
+    } else {
+      earnings = x.earningsTrend ?? profit
+      sales = x.turnoverTrend ?? revenue
+      losses = x.losses
+    }
     const margin = factors
       ? factors.margin[plan]
       : promise !== undefined
         ? limits(promise, -1, 1)
         : offerMargin(
-            statement.profit,
-            statement.revenue ?? 0,
-            statement.cost ?? 0,
+            profit,
+            revenue ?? 0,
+            (row ? branchFacts.costAt(row) : x.cost) ?? 0,
           )
     const medical =
       name === '医療' || name === '介護' || name === '保育'
@@ -865,10 +873,7 @@ function prepareOffers(
       ? 1
       : factors
         ? factors.headroom[plan]
-        : wageHeadroom(
-            promise ?? statement.earningsTrend ?? statement.profit,
-            statement.turnoverTrend ?? statement.revenue ?? 0,
-          )
+        : wageHeadroom(promise ?? earnings, sales ?? 0)
     const gains = 1 + improvement * headroom * (1 + 0.45 * Math.max(0, margin))
     const bidding = Math.max(0, margin) * Math.min(1, 2 * shortage)
     let target =
@@ -892,7 +897,7 @@ function prepareOffers(
         2.35,
       )
     if (industrial && prior && !b.openingContracts)
-      target = scarcityPay(b, name, x, shortage, target, statement)
+      target = scarcityPay(b, name, x, shortage, target, profit, earnings)
     // Quoting a new schedule restores the full offer. Between reviews
     // renewShifts continues paying the actual shorter hours.
     if (x.serviceOffer !== undefined) {
@@ -910,7 +915,7 @@ function prepareOffers(
     const plot = b.plots?.[name]
     const contracted = service && plot?.item === -1
     if (!school && prior > 0 && x.openings > 0)
-      limitPayrollGrowth(x, prior, oldWage, contracted, statement)
+      limitPayrollGrowth(x, prior, oldWage, contracted, sales)
     const quits = serviceDispute(x, prior, plot)
     const arrears = serviceHiringDelay(plot, x)
     const protectedStaff = protectedJobs && x.state !== '閉鎖'
@@ -919,10 +924,10 @@ function prepareOffers(
       contracted &&
       plot.active === 1 &&
       x.reserves < prior * oldWage &&
-      statement.profit < 0 &&
-      (statement.losses >= 3 || arrears > 0)
+      profit < 0 &&
+      (losses >= 3 || arrears > 0)
     const shiftWage =
-      protectedJobs && industrial && (statement.losses >= 3 || arrears)
+      protectedJobs && industrial && (losses >= 3 || arrears)
         ? Math.min(target, x.wage)
         : undefined
     const qualification =
@@ -942,7 +947,7 @@ function prepareOffers(
     if (x.state !== '閉鎖') x.dismissed = 0
     if (
       protectedStaff &&
-      (statement.losses >= 3 || arrears >= 3) &&
+      (losses >= 3 || arrears >= 3) &&
       retained > x.openings
     ) {
       x.dismissed = Math.ceil((retained - x.openings) / 4)

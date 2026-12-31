@@ -50,7 +50,10 @@ function combine(
   const start = offset[firm],
     end = offset[firm + 1]
   const first = list[0].shop
-  const cursor = regionalBooks?.start(list) ?? -1
+  const books = regionalBooks
+  const group = books?.ledger.previous(list)
+  const cursor = group ? books!.start(list, group) : -1
+  const columns = group && books!.ledger.table.columns
   let cost = 0,
     capacity = 0,
     payroll = 0,
@@ -85,7 +88,7 @@ function combine(
   let size = commonSize ?? 0,
     full = true
   if (cursor >= 0) {
-    const a = regionalBooks!.prior.statements.columns
+    const a = books!.prior.statements.columns
     profit = a.totalProfit[cursor]
     cost = a.totalCost[cursor]
     capacity = a.totalCapacity[cursor]
@@ -103,11 +106,13 @@ function combine(
     const weight = size > 0 ? part.weight / size : 1 / list.length
     part.weight = weight
     if (cursor < 0) {
-      const row = branchRow(x)
-      if (row) {
-        const a = row.columns
-        const j = row.id,
-          flags = a.present[j]
+      // An edited group still has a valid ordered ID range. Only a
+      // changed membership can mix unbound and already migrated shops.
+      const row = group ? undefined : branchRow(x)
+      const a = columns ?? row?.columns
+      if (a) {
+        const j = group ? group.ids[i - start] : row!.id
+        const flags = a.present[j]
         profit += a.profit[j]
         losses = Math.min(losses, a.losses[j])
         const sales = flags & present.revenue ? a.revenue[j] : 0
@@ -175,9 +180,49 @@ function combine(
     }
   }
   if (full) rate = 1
-  // Materialize only the final book. In particular it must never inherit
-  // one site's private stocks, past grants, payroll arrears or loan claims.
-  const x = layOutBusiness()
+  // Keep the immediately preceding closing intact. The two sets of
+  // working accounts belong to this register, never to individual sites.
+  const pool = books && register.pooled
+  let x = pool?.[firm]
+  if (!x) {
+    x = layOutBusiness()
+    if (pool) pool[firm] = x
+  } else {
+    // Clear every field not assigned by aggregation below.
+    x.utility = undefined
+    x.serviceOffer = undefined
+    x.clientCost = undefined
+    x.serviceCoverage = undefined
+    x.jobs = undefined
+    x.specialists = undefined
+    x.manualShift = undefined
+    x.method = undefined
+    x.hired = undefined
+    x.departures = undefined
+    x.dismissed = undefined
+    x.mobilityFraction = undefined
+    x.exitRemainder = undefined
+    x.quitRemainder = undefined
+    x.quits = undefined
+    x.disbursed = undefined
+    x.badDebt = undefined
+    x.writtenOffWages = undefined
+    x.recentOutput = undefined
+    x.liquidationDeferred = undefined
+    x.valueAdded = undefined
+    x.inventory = undefined
+    x.soldCost = undefined
+    x.stockChange = undefined
+    x.subsidy = undefined
+    x.grant = undefined
+    x.tax = undefined
+    x.reinvested = undefined
+    x.capital = undefined
+    x.turnaround = undefined
+    x.wageClaim = undefined
+    x.closedDay = undefined
+    x.converted = undefined
+  }
   x.state = rate === 1 ? '稼働' : rate > 0 ? '減産' : '休止'
   x.reason = first.reason
   x.investor = first.investor
@@ -280,6 +325,7 @@ export function prepareRegionalFirms(
   includeLabor = false,
 ) {
   let register = branchRegister(market)
+  const prior = register
   if (!register || !refreshBranches(register, sites)) {
     register = openBranches(market, registerBranches(sites))
   }
@@ -288,6 +334,14 @@ export function prepareRegionalFirms(
   if (engine?.world)
     poolFirms(engine.world, market, sites, register, includeLabor)
   else {
+    if (regionalBooks) {
+      // The market can rebuild its membership while retaining the two
+      // workspaces. They contain no membership IDs or worker results.
+      const current = prior?.spare ?? []
+      register.spare = prior?.pooled
+      register.pooled = current
+      if (current.length > order.length) current.length = order.length
+    }
     // Each site contributes at most one branch per name, in site order.
     // Fully represented firms share the same denominator, including the
     // order of additions. Partial firms still use their own active sites.
@@ -320,7 +374,12 @@ function localOnly(name: string) {
   )
 }
 
-function postBranches(name: string, pooled: Business, sites: Branch[]) {
+function postBranches(
+  name: string,
+  pooled: Business,
+  sites: Branch[],
+  ids?: Uint32Array,
+) {
   // The regional firm pays its employees first. An unpaid wage or a
   // repayment belongs to the actual employee's workplace.
   const local = splitPayroll(sites, name)
@@ -332,10 +391,12 @@ function postBranches(name: string, pooled: Business, sites: Branch[]) {
   if (repaid || !due) for (const { shop } of sites) prior += shop.arrears ?? 0
   const extra = Math.max(0, due - paid)
   const investors = pooled.outside && Object.keys(pooled.outside)
-  for (const { site, shop, weight } of sites) {
-    const row = branchRow(shop)
-    const a = row?.columns
-    const j = row?.id ?? -1
+  const columns = ids && regionalBooks!.ledger.table.columns
+  for (let i = 0; i < sites.length; i++) {
+    const { site, shop, weight } = sites[i]
+    const row = ids ? undefined : branchRow(shop)
+    const a = columns ?? row?.columns
+    const j = ids ? ids[i] : (row?.id ?? -1)
     if (!local) {
       const payroll = shop.payroll ?? 0
       const unpaid = due ? extra * (payroll / due) : 0
@@ -521,7 +582,7 @@ export function reviewRegionalFirms(
       const branches = byName?.[name]
       const x = market.businesses?.[name]
       if (!branches || !x) continue
-      regionalBooks?.record(branches)
+      const ids = regionalBooks?.record(branches)
       if (localOnly(name)) {
         // Local investors may have participated in a buyout.
         let previous = 0
@@ -531,7 +592,7 @@ export function reviewRegionalFirms(
             shop.reserves *= x.reserves / previous
         continue
       }
-      postBranches(name, x, branches)
+      postBranches(name, x, branches, ids)
     }
     for (const b of sites) {
       const fraction = b.population / market.population

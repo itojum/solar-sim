@@ -263,6 +263,8 @@ export class RegionalBooks {
     p.branches += list.length
     e.statements.columns.end[i] = p.branches
     group.result = i
+    // Newly reserved IDs become authoritative only at the next opening.
+    return group.created < this.ledger.generation ? group.ids : undefined
   }
   offerIndex(site: Base, shop: Business) {
     const row = branchRow(shop)
@@ -277,11 +279,11 @@ export class RegionalBooks {
       return -1
     return this.prior.jobs.index(site, row.id)
   }
-  start(list: Branch[]) {
+  start(list: Branch[], known?: ReturnType<BranchLedger['previous']>) {
     if (this.busy) throw Error('regional books in flight')
     if (!this.prior.packet.groups) return -1
-    const group = this.ledger.previous(list)
-    if (!group) return -1
+    const group = known ?? this.ledger.previous(list)
+    if (!group || group.list !== list) return -1
     this.checks++
     if (group.changed === this.ledger.generation) return -1
     this.reused += list.length
