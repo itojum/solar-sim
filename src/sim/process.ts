@@ -192,7 +192,7 @@ export function replacementDesk() {
       const workers = id !== undefined
         ? plans!.columns.workers[id]
         : range
-          ? range.columns.workers[range.start + i]
+          ? range.columns.workers[range.ids[i]]
           : jobs ? jobs.columns.workers[jobs.id] : x.workers
       if (!workers) continue
       const available = investable(x, 'renewal', payroll)

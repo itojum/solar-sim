@@ -539,7 +539,7 @@ export function renewShifts(b: Base, automation: number, companies?: World['comp
   for (let i = 0; i < sites.length; i++) {
     const { name, shop: x, plot } = sites[i]
     const columns = range ? range.columns : sites[i].employment?.columns
-    const id = range ? range.start + i : (sites[i].employment?.id ?? -1)
+    const id = range ? range.ids[i] : (sites[i].employment?.id ?? -1)
     x.hired = x.departures = x.reinvested = 0
     // As in recruit, keep the closure headcount for the facility record.
     if (columns ? columns.state[id] !== jobFields.closedState : x.state !== '閉鎖')
@@ -590,7 +590,7 @@ export function recruit(b: Base, automation: number, companies?: World['companie
   for (let i = 0; i < sites.length; i++) {
     const { name, shop, gear, employment } = sites[i]
     const n = range
-      ? range.columns.workers[range.start + i]
+      ? range.columns.workers[range.ids[i]]
       : employment ? employment.columns.workers[employment.id] : (shop.workers ?? 0)
     if (!n) continue
     trained += n * (efficiencyGrade(jobFields.automation(gear?.levels) ?? 1) - 1)
@@ -1325,7 +1325,7 @@ export function reconcileWorkforce(b: Base, force = workforce(b)) {
     const site = sites[i]
     const x = site.shop
     const columns = range ? range.columns : site.employment?.columns
-    const id = range ? range.start + i : (site.employment?.id ?? -1)
+    const id = range ? range.ids[i] : (site.employment?.id ?? -1)
     const state = columns ? columns.state[id] : 0
     const closed = columns ? state === jobFields.closedState : x.state === '閉鎖'
     const paused = columns ? state === jobFields.pausedState : x.state === '休止'

@@ -253,7 +253,7 @@ export function closeOccupations(b: Base) {
     const columns = range ? range.columns : sites[i].employment?.columns
     let n, openings, trained
     if (columns) {
-      const id = range ? range.start + i : sites[i].employment!.id
+      const id = range ? range.ids[i] : sites[i].employment!.id
       if (columns.state[id] === jobFields.closedState) continue
       n = columns.workers[id]
       openings = columns.openings[id]

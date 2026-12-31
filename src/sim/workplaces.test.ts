@@ -59,7 +59,7 @@ it('relinks live employment after binding, growth and slot reuse', () => {
   })
 })
 
-it('invalidates a linear span on rebinding, including across tables with adjacent ids', () => {
+it('invalidates the numeric index on rebinding, including across tables with adjacent ids', () => {
   const a = new WorkplaceColumns()
   const b = new WorkplaceColumns()
   const books = { x: { state: '稼働' } as Business, y: { state: '閉鎖' } as Business }
@@ -71,7 +71,7 @@ it('invalidates a linear span on rebinding, including across tables with adjacen
     a.bind(second)
     const rows = workplaces(books)
     const range = workplaceRange(rows)
-    expect(range?.start).toBe(5)
+    expect(range?.ids).toEqual(new Uint32Array([5, 6]))
     expect(workplaceStateAt(rows, 1, range)).toBe(closedState)
     a.release(second)
     b.bind(second)

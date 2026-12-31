@@ -12,12 +12,12 @@ export type Workplace = {
 }
 type Range = {
   columns: NonNullable<Workplace['employment']>['columns']
-  start: number
+  ids: Uint32Array
 }
 type Listing = { rows: Workplace[]; revision: number }
 
-// Only use a linear span if every row is bound to the same table in the
-// original enumeration order. Never reorder a sparse or mixed site.
+// The numeric index preserves enumeration order, even after transfers and
+// slot reuse. A mixed listing still needs its individual row references.
 const ranges = new WeakMap<readonly Workplace[], Range>()
 export function workplaceRange(rows: readonly Workplace[]) {
   return ranges.get(rows)
@@ -28,27 +28,29 @@ export function workplaceStateAt(
   i: number,
   range: Range | undefined,
 ) {
-  if (range) return range.columns.state[range.start + i]
+  if (range) return range.columns.state[range.ids[i]]
   const { employment, shop } = rows[i]
   return employment ? employment.columns.state[employment.id] : stateCode(shop)
 }
 
 function refresh(list: Listing) {
   const { rows } = list
-  const first = rows.length ? workplaceRow(rows[0].shop) : undefined
-  let contiguous = !!first
-  for (let i = 0; i < rows.length; i++) {
-    const row = rows[i]
-    const job = i ? workplaceRow(row.shop) : first
-    row.employment = job
-    if (contiguous && (job?.columns !== first!.columns || job.id !== first!.id + i))
-      contiguous = false
+  let changed = list.revision < 0
+  for (const row of rows) {
+    const job = workplaceRow(row.shop)
+    if (row.employment !== job) {
+      row.employment = job
+      changed = true
+    }
   }
-  if (first && contiguous) {
-    const old = ranges.get(rows)
-    if (old?.columns !== first.columns || old.start !== first.id)
-      ranges.set(rows, { columns: first.columns, start: first.id })
-  } else ranges.delete(rows)
+  if (changed) {
+    const columns = rows[0]?.employment?.columns
+    if (columns && rows.every(row => row.employment?.columns === columns)) {
+      const ids = ranges.get(rows)?.ids ?? new Uint32Array(rows.length)
+      for (let i = 0; i < rows.length; i++) ids[i] = rows[i].employment!.id
+      ranges.set(rows, { columns, ids })
+    } else ranges.delete(rows)
+  }
   list.revision = employmentRevision
 }
 

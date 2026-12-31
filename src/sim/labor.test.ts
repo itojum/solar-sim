@@ -351,7 +351,9 @@ it('preserves tie order and occupations on dense and reordered employment rows',
   expect(city.occupations).toStrictEqual(plain.occupations)
   for (const b of [city, plain])
     b.businesses = Object.fromEntries(Object.entries(b.businesses!).reverse())
-  expect(workplaceRange(workplaces(city.businesses))).toBeUndefined()
+  expect(workplaceRange(workplaces(city.businesses))?.ids).toEqual(
+    Uint32Array.from(shops, (_, i) => shops.length - i - 1),
+  )
   for (const b of [city, plain]) {
     reconcileWorkforce(b, shops.length * 10 - 28)
     closeOccupations(b)

@@ -381,10 +381,9 @@ function refreshBranches(register: Register, sites: Base[]) {
     const range = workplaceRange(source.rows)
     if (range) {
       const states = range.columns.state
-      let id = range.start
-      for (; i < end; i++, id++) {
+      for (let k = 0; i < end; i++, k++) {
         const part = workplaces[i]
-        if (part.closed !== (states[id] === closedState)) return false
+        if (part.closed !== (states[range.ids[k]] === closedState)) return false
         part.weight = weight
       }
     } else {
