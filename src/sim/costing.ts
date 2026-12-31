@@ -147,12 +147,24 @@ function payrollRate(
   shop: Business | undefined,
   scale?: number,
 ) {
-  const row = decisionRow(shop)
-  const payroll = row ? row.columns.payroll[row.id] : shop?.payroll
-  if (payroll === undefined) return
-  if (!payroll) return 0
-  const lines = row ? 1 + row.columns.expansion[row.id] : plantLines(b, shop)
-  const rate = row ? row.columns.rate[row.id] : shop!.rate
+  if (!shop) return
+  // Physical payroll is already resolved. Pooled accounts expose none of
+  // the three inputs and must source all of them from the same page.
+  let payroll = shop.payroll
+  let rate: number, lines: number
+  if (payroll !== undefined) {
+    if (!payroll) return 0
+    rate = shop.rate
+    lines = plantLines(b, shop)
+  } else {
+    const row = decisionRow(shop)
+    if (!row) return
+    const { columns, id } = row
+    payroll = columns.payroll[id]
+    if (!payroll) return 0
+    rate = columns.rate[id]
+    lines = 1 + columns.expansion[id]
+  }
   const basis =
     payrollBase(name) *
     throughputAt(b, name) *

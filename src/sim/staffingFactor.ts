@@ -29,7 +29,8 @@ export function laborEfficiencyAt(
   const gear = line ? line.gear : b.equipment?.[name]
   // The serviceable structure is retained by routine physical upkeep.
   // The remaining machinery suffers when actual replacement orders lapse.
-  const row = decisionRow(x)
+  // A physical workplace cannot also be a regional cash account.
+  const row = jobs || !x ? undefined : decisionRow(x)
   const original = row ? row.columns.originalBase[row.id] : x?.originalBase
   const condition = original
     ? 0.85 + (0.15 * (row ? row.columns.capitalBase[row.id] : (x?.capitalBase ?? 0))) / original
