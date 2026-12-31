@@ -1,4 +1,12 @@
-import { noSpotFunds, pricedOut, screenSellers, type GroundIndex } from './groundIndex'
+import {
+  noSpotFunds,
+  pricedOut,
+  screenSellers,
+  SpotFunding,
+  invalidateFunds,
+  type Funding,
+  type GroundIndex,
+} from './groundIndex'
 import { groundLots } from './groundLots'
 import { contractQuotes } from './groundContracts'
 import { poolLots } from './groundPool'
@@ -200,6 +208,7 @@ export function groundArrivals(w: World) {
 }
 
 export type Depot = {
+  funding: Funding
   remaining: number[]
   resale?: Map<number, ResaleBid>
   row: PortOrders
@@ -1131,6 +1140,7 @@ export function groundMarket(
   const bodies = new Map<string, Region[]>()
   const regions: Region[] = []
   const nodes = new Map<string, Depot>()
+  const funding = new SpotFunding()
   const remaining = new Map<Port, number[]>()
   const wasmGaps = wasm?.world ? new GroundGaps() : undefined
   const requested = new Uint8Array(products.length)
@@ -1149,6 +1159,7 @@ export function groundMarket(
         ? { service: 0, capacity: 0, manualRoom: 0 }
         : handlingCapacity(b)
       const depot: Depot = {
+        funding: funding.forOwner(w.factions[b.ownerId]),
         remaining: row(),
         resale: resales.get(b),
         row: orders.at(b),
@@ -1285,7 +1296,10 @@ export function groundMarket(
     const manual = manualReceipt(buyer, i)
     // allocate already applied the stock clamp. Manual receipt can retry
     // at another price, and contracts are not capped by the spot budget.
-    if (!terms && !manual && clearing.index && noSpotFunds(order, supply, q.unit, settlement))
+    if (
+      !terms && !manual && clearing.index &&
+      noSpotFunds(order, supply, q.unit, sales ? settlement : buyer.funding.revision)
+    )
       return
     const before = order.left
     const sold = settle(i, q, supply, order, terms, manual)
@@ -1417,8 +1431,9 @@ export function groundMarket(
       room,
     )
     if (!(volume > 0)) return
-    // The bank is shared across buyers, so any settlement invalidates
-    // every quote. Contract terms precede space bookings and never cache.
+    // Contracts precede space bookings and never cache. Spot quotes
+    // live only inside this item's allocation, after all flight callbacks.
+    // Both trading desks can spend reserves, including supplier credit.
     // A fully cash-covered lot needs no bank quote. Keep the strict
     // inequality for floating-point ties. Never cache this lower
     // bound for a larger lot.
@@ -1428,9 +1443,9 @@ export function groundMarket(
     // Without supplemental credit the budget alone can bind. Do not
     // cache a cash-only lower bound as a quote for later lots.
     if (!(cash > full) && (terms || external || !(cash > order.budget))) {
-      if (order.fundsAt !== settlement) {
+      if (terms || order.fundsAt !== buyer.funding.revision) {
         order.cash = approvedRoom(w, to)
-        if (!terms) order.fundsAt = settlement
+        if (!terms) order.fundsAt = buyer.funding.revision
       }
       cash = order.cash
     }
@@ -1457,7 +1472,7 @@ export function groundMarket(
       (!(bill <= (to.merchants ?? 0)) && !fundImport(w, to, bill, arrive))
     )
       return
-    settlement++
+    invalidateFunds(buyer.funding, seller.funding)
     supply.left -= amount
     supply.checked = undefined
     order.left -= amount

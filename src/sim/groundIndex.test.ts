@@ -1,5 +1,7 @@
+import { openBank } from './credit'
+import type { Faction } from './types'
 import { expect, it } from 'vitest'
-import { GroundIndex, noSpotFunds, screenSellers } from './groundIndex'
+import { GroundIndex, noSpotFunds, screenSellers, SpotFunding, invalidateFunds } from './groundIndex'
 import type { Agreement } from './agreements'
 import type { Depot, Request, Supply } from './ground'
 
@@ -119,4 +121,40 @@ it('skips only zero-budget spot lots covered by the current funding quote', () =
   order.budget = 0
   order.depot.closed = true
   expect(noSpotFunds(order, supply, 4, 3)).toBe(false)
+})
+
+it('keeps unrelated spot quotes but expires both desks and all ports sharing their banks', () => {
+  const clearing = new SpotFunding()
+  const bank = openBank()
+  const buyer = clearing.forOwner({ bank } as Faction)
+  const otherOwner = clearing.forOwner({ bank } as Faction)
+  const seller = clearing.forOwner({ bank: openBank() } as Faction)
+  const independent = clearing.forOwner({ bank: openBank() } as Faction)
+  const order = {
+    depot: { closed: false }, budget: 0, left: 5, cash: 10, fundsAt: 0,
+  } as Request
+  const supply = { left: 5 } as Supply
+  const covered = (revision: number) => noSpotFunds(order, supply, 2, revision)
+  expect(covered(buyer.revision)).toBe(true)
+  invalidateFunds(buyer, seller)
+  expect(covered(otherOwner.revision)).toBe(false)
+  expect(covered(seller.revision)).toBe(false)
+  expect(covered(independent.revision)).toBe(true)
+  invalidateFunds(otherOwner, buyer)
+  expect(buyer.revision).toBe(2)
+  expect(new SpotFunding().forOwner({ bank } as Faction).revision).toBe(0)
+})
+
+it('keeps cash-only owners separate and rejects recycled orders', () => {
+  const clearing = new SpotFunding()
+  const owner = {} as Faction
+  const first = clearing.forOwner(owner)
+  const second = clearing.forOwner({} as Faction)
+  invalidateFunds(first, first)
+  expect(clearing.forOwner(owner).revision).toBe(1)
+  expect(second.revision).toBe(0)
+  const order = {
+    depot: { closed: false }, budget: 0, left: 5, cash: 10, fundsAt: -1,
+  } as Request
+  expect(noSpotFunds(order, { left: 5 } as Supply, 2, second.revision)).toBe(false)
 })
