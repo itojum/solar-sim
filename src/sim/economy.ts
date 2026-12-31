@@ -365,7 +365,7 @@ export function refresh(
 // users have drawn their share. Add back the scheduled refinery consumption
 // before computing an independent upper bound for metal output.
 const refineryInputs = ['energy', 'water', 'fuel'] as const
-function limitRefining(b: Base, available: number[]) {
+function limitRefining(b: Base, available: number[] | Float64Array) {
   const cost = b.industrialInputs
   if (!cost?.energy || available[1] <= 0) return
   const run = cost.energy / refiningInput(b)

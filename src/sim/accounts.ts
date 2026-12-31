@@ -108,6 +108,7 @@ import { reserveMaterials } from './regionalMaterials'
 import { prepareRegionalFirms, reviewRegionalFirms } from './regionalFirms'
 import type { Base, World, TradeTotal, Faction } from './types'
 
+type ProductRow = number[] | Float64Array
 export type Plant = {
   periodServices?: {
     household: number
@@ -146,10 +147,10 @@ export type Plant = {
   spoiled?: number[]
   // Physical units per 30 days, indexed by product, no monetary conversion.
   // Per-product maximum over 30 days. Shared inputs cannot be summed across lines.
-  available?: number[]
-  forecast?: number[]
-  plan?: number[]
-  useTrend?: number[]
+  available?: ProductRow
+  forecast?: ProductRow
+  plan?: ProductRow
+  useTrend?: ProductRow
   // What waiting firms would pay for a robot, when they are most of its buyers.
   pilotOrder?: import('./pilotOrder').PilotOrder
   glassBoards?: boolean
@@ -182,10 +183,10 @@ export type Plant = {
   stockFreight?: number[]
   stock: number[]
   price: number[]
-  target: number[]
+  target: ProductRow
   made: number[]
-  used: number[]
-  inputs: number[]
+  used: ProductRow
+  inputs: ProductRow
   welfare: number
 }
 export type Meter = {

@@ -15,7 +15,7 @@ it('shares a physical order but applies each live manifest independently', () =>
   p.stock[i] = 20
   p.used[i] = 15
   p.made[i] = 0
-  p.inquiries = p.target.map(() => 0)
+  p.inquiries = Array.from(p.target, () => 0)
   const book = OrderBook.begin(w)
   const expected = quotes.shortage(b, i)
   const demand = vi.spyOn(quotes, 'shortage')

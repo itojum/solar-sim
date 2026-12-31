@@ -21,7 +21,7 @@ export function quarter(
   ceiling: number,
 ) {
   const countries = new Map(members.map((f, i) => [f.id, i]))
-  const capacity = new Map<string, number[][]>()
+  const capacity = new Map<string, ArrayLike<number>[]>()
   for (const b of Object.values(w.bases)) {
     if (b.status === 'abandoned' || b.blockade || !b.plant) continue
     let sites = capacity.get(b.ownerId)

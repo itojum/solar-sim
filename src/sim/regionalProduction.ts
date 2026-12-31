@@ -1,3 +1,5 @@
+import { bindProduction, productionTable, totalProduction } from './productionTable'
+import { regionalBooks } from './regionalBooks'
 import { aggregateDistricts } from './regionalOpening'
 import { engine } from '../wasm/engine'
 import { distributeDistrict } from './regionalWasm'
@@ -30,6 +32,7 @@ export type District = {
   powerRatio: Float64Array
   capacity: Float64Array
   rates: Float64Array
+  production?: ReturnType<typeof productionTable>
   output: Float64Array[]
   works: number[]
   worksTotal: number
@@ -43,20 +46,32 @@ const row = () => numericRow(40)
 // each month since a blockade need not change ownership.
 const books = new WeakMap<Base[], District>()
 
-function newDistrict(sites: Base[]): District {
+// Owned by the district or reset unconditionally below. Copying these
+// from the first city would only replace them again in the same opening.
+const districtFields = new Set<keyof Base>([
+  'plant', 'supplyOrders', 'equipment', 'facilities', 'stock', 'reserves',
+  'balance', 'industrialInputs', 'maintenance', 'industry', 'growth',
+  'visitors', 'damage', 'maintenancePaid', 'normalEnergy', 'capacity',
+  'merchants', 'dividends', 'households', 'insurance', 'businesses',
+  'capital', 'labor', 'dockParts', 'enterpriseStock',
+])
+
+function newDistrict(sites: Base[], soa: boolean): District {
+  const production = soa ? productionTable(sites.length) : undefined
+  const total = production?.rows[sites.length]
   const market = layOutBase(sites[0])
   inherited ??= (Object.keys(market) as (keyof Base)[]).filter(
-    (k) => k !== 'plant' && k !== 'supplyOrders',
+    (k) => !districtFields.has(k),
   )
   market.supplyOrders = row()
   market.plant = layOutPlant({
     price: row(),
     stock: row(),
     made: row(),
-    used: row(),
-    inputs: row(),
-    target: row(),
-    useTrend: row(),
+    used: total?.used ?? row(),
+    inputs: total?.inputs ?? row(),
+    target: total?.target ?? row(),
+    useTrend: total?.useTrend ?? row(),
     unitCost: row(),
     productionCost: row(),
     productionFreight: row(),
@@ -69,9 +84,9 @@ function newDistrict(sites: Base[]): District {
     halted: Array(40).fill(false),
     consumerBase: sites[0].plant!.consumerBase,
     digging: sites[0].plant!.digging?.slice() ?? Array<number>(15).fill(1),
-    plan: row(),
-    available: row(),
-    forecast: row(),
+    plan: total?.plan ?? row(),
+    available: total?.available ?? row(),
+    forecast: total?.forecast ?? row(),
     salePrice: row(),
     unpaid: Array(5).fill(0),
     inputLots: [],
@@ -88,9 +103,10 @@ function newDistrict(sites: Base[]): District {
     installed: new Float64Array(40),
     largest: new Float64Array(40),
     powerRatio: new Float64Array(40),
-    capacity: new Float64Array(40),
+    production,
+    capacity: production?.capacity ?? new Float64Array(40),
     rates: new Float64Array(40),
-    output: sites.map(() => new Float64Array(40)),
+    output: production?.output ?? sites.map(() => new Float64Array(40)),
     works: Array(sites.length).fill(0),
     repairs: Array(sites.length).fill(0),
     homes: Array(sites.length).fill(0),
@@ -108,16 +124,18 @@ let inherited: (keyof Base)[] | undefined
 // Opening quantities and quotes always come from today's individual lots.
 // Monthly arrays belong exclusively to this ledger. In particular never
 // clear a city's digging, prospects, warrant or quality arrays in place.
-function resetPlant(p: Plant, first: Plant) {
+function resetPlant(p: Plant, first: Plant, production: District['production']) {
   // The Wasm opening ledger overwrites every cell in these columns.
   if (!engine?.world) {
     clearRow(p.stock)
     clearRow(p.price)
     clearRow(p.made)
-    clearRow(p.used)
-    clearRow(p.inputs)
-    clearRow(p.target)
-    clearRow(p.useTrend!)
+    if (!production) {
+      clearRow(p.used)
+      clearRow(p.inputs)
+      clearRow(p.target)
+      clearRow(p.useTrend!)
+    }
     clearRow(p.unitCost!)
     clearRow(p.productionCost!)
     clearRow(p.productionFreight!)
@@ -151,13 +169,17 @@ function opening(
   population: number,
   p: Plant,
   weight: Float64Array,
+  production: District['production'],
 ) {
-  p.glassBoards=sites[0].plant!.glassBoards
-  p.resinDays=undefined
-  for (const b of sites) {
-    if(b.plant!.resinDays!=null)p.resinDays=Math.min(p.resinDays??Infinity,b.plant!.resinDays!)
-    const q = b.plant!,
+  p.glassBoards = sites[0].plant!.glassBoards
+  p.resinDays = undefined
+  for (let j = 0; j < sites.length; j++) {
+    const b = sites[j],
+      q = b.plant!,
       share = b.population / population
+    if (production) bindProduction(q, production.rows[j])
+    if (q.resinDays != null)
+      p.resinDays = Math.min(p.resinDays ?? Infinity, q.resinDays)
     p.welfare += q.welfare * share
     p.rations! += q.rations ?? 0
     if (q.warrant && q.warrant.owner === b.ownerId) {
@@ -169,10 +191,12 @@ function opening(
       const amount = q.stock[i]
       p.stock[i] += amount
       p.made[i] += q.made[i]
-      p.used[i] += q.used[i]
-      p.inputs[i] += q.inputs[i]
-      p.target[i] += q.target[i]
-      p.useTrend![i] += q.useTrend?.[i] ?? 0
+      if (!production) {
+        p.used[i] += q.used[i]
+        p.inputs[i] += q.inputs[i]
+        p.target[i] += q.target[i]
+        p.useTrend![i] += q.useTrend?.[i] ?? 0
+      }
       p.spoiled![i] += q.spoiled?.[i] ?? 0
       p.price[i] += q.price[i] * share
       p.productionCost![i] += q.productionCost![i] * share
@@ -204,6 +228,7 @@ function opening(
       if (!offers[i] || offers[i].price < bid.price) offers[i] = bid
     }
   }
+  if (production) totalProduction(production)
   for (let i = 0; i < 40; i++)
     if (p.inquiries![i]) p.netback![i] /= p.inquiries![i]
 }
@@ -238,26 +263,31 @@ function districtBook(sites: Base[], world?: World): District {
   const region =
     world &&
     baseIndex(world).byRegion.get(regionKey(first.ownerId, first.bodyId))
+  const soa = !!regionalBooks && !engine?.world
   let d = region && books.get(region)
   if (
     !d ||
+    !!d.production !== soa ||
     sites.length !== d.sites.length ||
     sites.some((b, i) => b !== d!.sites[i])
   ) {
-    d = newDistrict(sites)
+    d = newDistrict(sites, soa)
     if (region) books.set(region, d)
   } else {
     const m = d.market
     copyFields(m, first, inherited!)
-    resetPlant(m.plant!, first.plant!)
+    resetPlant(m.plant!, first.plant!, d.production)
     if (!engine?.world) {
       clearRow(m.supplyOrders!)
       d.weight.fill(0)
       d.exposed.fill(0)
     }
-    d.capacity.fill(0)
     d.rates.fill(0)
-    for (const share of d.output) share.fill(0)
+    if (d.production) d.production.columns.capacity.fill(0)
+    else {
+      d.capacity.fill(0)
+      for (const share of d.output) share.fill(0)
+    }
   }
   const m = d.market
   m.equipment = {}
@@ -300,14 +330,18 @@ export function openDistrict(sites: Base[], world?: World): District {
   const m = d.market
   const population = sites.reduce((n, b) => n + b.population, 0)
   m.population = population
-  opening(sites, population, m.plant!, d.weight)
+  opening(sites, population, m.plant!, d.weight, d.production)
   // Save the holders' opening balances before manufacture draws any
   // material. The five basic stores are kept directly on the city.
   const { openingStock, exposed } = d
   for (let i = 5; i < 40; i++) openingStock[i] = m.plant!.stock[i]
   let oxygen = 0
   const names = new Set<string>()
-  for (const b of sites) {
+  d.worksTotal = 0
+  for (let j = 0; j < sites.length; j++) {
+    const b = sites[j]
+    d.works[j] = materialOrders(b)
+    d.worksTotal += d.works[j]
     const share = b.population / population
     m.industry! += installed(b)
     m.capacity += b.capacity
@@ -345,11 +379,6 @@ export function openDistrict(sites: Base[], world?: World): District {
   for (let i = 0; i < 5; i++) openingStock[i] = m.stock[resources[i]]
   m.factories = [...names]
   d.oxygen = oxygen
-  d.worksTotal = 0
-  for (let j = 0; j < sites.length; j++) {
-    d.works[j] = materialOrders(sites[j])
-    d.worksTotal += d.works[j]
-  }
   return d
 }
 
@@ -361,10 +390,12 @@ export function distributeProduction(d: District) {
   const p = m.plant!
   const count = sites.length
   const { openingStock, exposed: free, oxygen } = d
+  const inputs = p.inputLots!
   for (let j = 0; j < count; j++) {
     const b = sites[j],
       q = b.plant!,
-      share = b.population / m.population
+      share = b.population / m.population,
+      fractions = output[j]
     const pilot = p.pilotOrder
     q.pilotOrder = pilot
       ? {
@@ -404,14 +435,15 @@ export function distributeProduction(d: District) {
       q.used[i] += drawn
     }
     q.inputs.fill(0, 5)
-    for (let k = 0; k < p.inputLots!.length; k += 3) {
-      const out = p.inputLots![k],
-        item = p.inputLots![k + 1]
+    for (let k = 0; k < inputs.length; k += 3) {
+      const out = inputs[k],
+        item = inputs[k + 1]
       if (out === 1 && item < 5) continue
-      const part = out >= 5 && d.capacity[out] ? output[j][out] : share
+      const part = out >= 5 && d.capacity[out] ? fractions[out] : share
+      if (part === 0) continue
       const ratio = item === 2 && out >= 15 && d.powerRatio[out]
         ? powerRatio(b.plots?.[factoryFor(out)!]) / d.powerRatio[out] : 1
-      const volume = p.inputLots![k + 2] * part * ratio
+      const volume = inputs[k + 2] * part * ratio
       if (volume > 0) {
         lots[countLots++] = out
         lots[countLots++] = item
@@ -420,10 +452,11 @@ export function distributeProduction(d: District) {
       }
     }
     lots.length = countLots
-    const plan = (q.plan ??= row()),
-      capacity = (q.available ??= row()),
-      trend = (q.useTrend ??= row()),
-      forecast = (q.forecast ??= row()),
+    const local = d.production?.rows[j]
+    const plan = (q.plan ??= local?.plan ?? row()),
+      capacity = (q.available ??= local?.available ?? row()),
+      trend = (q.useTrend ??= local?.useTrend ?? row()),
+      forecast = (q.forecast ??= local?.forecast ?? row()),
       spoiled = (q.spoiled ??= row()),
       sale = (q.salePrice ??= row()),
       unpaid = (q.unpaid ??= row()),
@@ -437,7 +470,7 @@ export function distributeProduction(d: District) {
       forecast[i] = p.forecast![i] * share
       unpaid[i] = (p.unpaid?.[i] ?? 0) * share
       if (i < 5) continue
-      const fraction = output[j][i]
+      const fraction = fractions[i]
       const n = p.made[i] * fraction
       const pool = openingStock[i] + p.made[i]
       const lot = pool > 0 ? (q.stock[i] + n) / pool : share

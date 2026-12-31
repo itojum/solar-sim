@@ -448,7 +448,7 @@ function operatingRestriction(
   i: number,
   name: string,
   rates?: Float64Array,
-  line?: ProductionLine,
+  line?: Pick<ProductionLine, 'shop' | 'gear'>,
 ): string | undefined {
   const shop = line ? line.shop : b.businesses?.[name]
   if (shop?.state === '休止') return name + 'が休止中'
@@ -471,6 +471,7 @@ export function siteRestriction(
   f: Faction,
   i: number,
   levels?: Faction['tech'],
+  region?: number,
 ): string | undefined {
   if (b.status === 'abandoned') return '放棄された拠点'
   if (b.ring && (i === 0 || i === 1 || (i >= 6 && i <= 14)))
@@ -488,7 +489,7 @@ export function siteRestriction(
   if (b.kind === 'city' && b.bodyId === 'earth') {
     if (
       b.cityFocus !== products[i].name &&
-      regionalGaps[regionOf(b.id) % 5].includes(i)
+      regionalGaps[(region ?? regionOf(b.id)) % 5].includes(i)
     )
       return i < firstFactory
         ? '域内に採算の取れる鉱床なし'
@@ -751,18 +752,29 @@ export function regionalCapacity(d: District, f: Faction) {
   const installed = d.installed.fill(0)
   const largest = d.largest.fill(0)
   const { market, sites, capacity, output } = d
+  const line: Pick<ProductionLine, 'shop' | 'gear'> = {
+    shop: undefined,
+    gear: undefined,
+  }
   for (let j = 0; j < sites.length; j++) {
     const b = sites[j]
     const lines = operatingUnits(b, f) * (1 - b.damage)
     const region = regionOf(b.id)
     const earth = b.bodyId === 'earth' && b.kind !== 'station'
+    const local = localTech(b, f)
     for (const name of b.factories ?? []) {
+      line.shop = b.businesses?.[name]
+      const gear = b.equipment?.[name]
+      line.gear = gear
       for (const i of factoryItems(name)) {
-        if (siteRestriction(b, f, i) || operatingRestriction(b, i, name, rates))
+        if (
+          siteRestriction(b, f, i, undefined, region) ||
+          operatingRestriction(b, i, name, rates, line)
+        )
           continue
         const effective = lines * rates[i]
-        const tech = productivity(methodTech(b, name, f), i)
-        const cluster = b.equipment?.[name]?.cluster ?? 0
+        const tech = productivity(gear?.levels ?? local, i)
+        const cluster = gear?.cluster ?? 0
         const n =
           earth && i >= 5 && b.cityFocus !== products[i].name
             ? earthOutput(i, region, effective, tech, cluster)
@@ -775,7 +787,7 @@ export function regionalCapacity(d: District, f: Faction) {
         installed[i] += lines
         if (n > largest[i]) {
           largest[i] = n
-          if (b.equipment?.[name]) market.equipment![name] = b.equipment[name]
+          if (gear) market.equipment![name] = gear
           else delete market.equipment![name]
           if (i === material) market.buildMethod = b.buildMethod
         }

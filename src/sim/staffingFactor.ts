@@ -6,7 +6,11 @@ import { equipmentRate } from './methods'
 import type { ProductionLine } from './products'
 import type { Base } from './types'
 
-export function laborEfficiency(b: Base, name: string, line?: ProductionLine) {
+export function laborEfficiency(
+  b: Base,
+  name: string,
+  line?: Pick<ProductionLine, 'shop' | 'gear'>,
+) {
   const x = line ? line.shop : b.businesses?.[name]
   const gear = line ? line.gear : b.equipment?.[name]
   // The serviceable structure is retained by routine physical upkeep.
