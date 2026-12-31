@@ -1,3 +1,4 @@
+import type { FirmDecisions } from './firmDecisions'
 import { defineTable } from '../storage/soa'
 import type { Base, Business } from './types'
 
@@ -36,6 +37,9 @@ export function membershipIndex(
   return columns
 }
 export type Register = {
+  decisions?: FirmDecisions
+  pooled?: Business[]
+  spare?: Business[]
   index: ReturnType<typeof membershipIndex>
   workplaces: Listing[]
   byName: Branches
@@ -56,6 +60,10 @@ export function openBranches(market: Base, data: Omit<Register, 'index'>) {
 }
 export function branchRegister(market: Base) {
   return registers.get(market)
+}
+export function firmDecisions(market: Base) {
+  const register = registers.get(market)
+  return register && market.businesses === register.books ? register.decisions : undefined
 }
 export function regionalBranches(market: Base) {
   const register = registers.get(market)

@@ -1,7 +1,9 @@
 import * as branchFacts from './branchFacts'
 import { engine } from '../wasm/engine'
 import { goodsJobs, settleBooks } from './goodsPayWasm'
-import { regionalBranches } from './firmBranches'
+import { Action, basicAction, decisionReason, nextRate } from './firmDecisions'
+import { regionalBooks } from './regionalBooks'
+import { regionalBranches, firmDecisions } from './firmBranches'
 import { farmTrial } from './farmTrial'
 import { invalidateWorkplaces } from './workplaces'
 import { chargeHomes, materialBills, settleInvoices } from './invoices'
@@ -17,35 +19,20 @@ import { layOutBusiness } from './shapes'
 import type { Base, Business, Faction, World } from './types'
 
 // Compare receipts including actual grants with costs for every resource.
+function mandateFor(x: Business) {
+  if (x.grant?.rate !== 1) return Action.none
+  if (x.grant.reason === '臨時公営' && (x.utility?.requirement ?? 0) > 0)
+    return Action.public
+  return x.grant.reason === '待機' ? Action.standby : Action.mandate
+}
+
 function schedule(x: Business, infrastructure: boolean, opportunity: boolean) {
   const net = branchFacts.profit(x) + (x.subsidy ?? 0)
-  branchFacts.setLosses(x, net < 0 ? branchFacts.losses(x) + 1 : 0)
-  if (x.grant && x.grant.rate === 1 && !x.arrears) {
-    // Governments can order shifts but cannot conjure labour or feedstock.
-    const requirement = x.utility?.requirement ?? 0
-    if (x.grant.reason === '臨時公営' && requirement > 0) x.rate = 1
-    else if (x.grant.reason === '待機') x.rate = Math.max(x.rate, 0.2)
-    else
-      x.rate = Math.min(1, Math.max(x.rate + 0.15, x.utility?.minimumRate ?? 0))
-    x.reason = '期限付き公共サービス・' + x.grant.reason
-  } else if (infrastructure) {
-    x.rate = 1
-    x.reason = '共用インフラの維持'
-  } else if (!x.rate) {
-    if (opportunity && !x.arrears) {
-      x.rate = 0.35
-      x.reason = '採算の見込みで試験操業'
-    }
-  } else if (net >= 0) {
-    x.rate = Math.min(1, x.rate + 0.15)
-    x.reason = '採算確保'
-  } else if (branchFacts.losses(x) >= 3) {
-    x.rate =
-      branchFacts.losses(x) >= 9 && x.reserves <= 0
-        ? 0
-        : Math.max(0.2, x.rate - 0.15)
-    x.reason = x.rate ? '継続赤字で減産' : '運転資金不足で休止'
-  } else x.reason = '内部留保で操業継続'
+  const losses = branchFacts.setLosses(x, net < 0 ? branchFacts.losses(x) + 1 : 0)
+  const action = basicAction(x.rate, net, losses, x.reserves, infrastructure,
+    opportunity, x.arrears ?? 0, mandateFor(x))
+  x.rate = nextRate(x.rate, action, x.utility?.minimumRate)
+  x.reason = decisionReason(action, x.reason, x.grant?.reason)
   x.state = x.rate === 1 ? '稼働' : x.rate ? '減産' : '休止'
 }
 
@@ -62,6 +49,7 @@ export function reviewBasics(
   const p = b.plant
   if (!p || b.status === 'abandoned') return
   const books = (b.businesses ??= {})
+  const plans = regionalBooks && firmDecisions(b)
   const bills = posted ?? materialBills(b)
   chargeHomes(b, bills)
   let paid = 0
@@ -110,7 +98,9 @@ export function reviewBasics(
       cost +
         settleInvoices(b, bills[name], cost, sales.stockChange, x.payroll ?? 0),
     )
-    branchFacts.setProfit(x, revenue - totalCost)
+    const profit = branchFacts.setProfit(x, revenue - totalCost)
+    const id = plans?.ids[name]
+    if (id !== undefined) plans!.columns.profit[id] = profit
     if (x.newHire) {
       x.reserves = unit * 12 + 3 * (x.payroll ?? 0)
       x.newHire = undefined
@@ -177,24 +167,31 @@ export function settleBasics(b: Base, f: Faction, updateSite = true) {
     if (updateSite && jobs.some((j, i) => j.x.rate !== rates[i])) refresh(b, f)
     return
   }
+  const plans = regionalBooks && firmDecisions(b)
   let changed = false
   for (let j = 0; j < b.facilities.length; j++) {
     const site = b.facilities[j]
     if (!site?.level || j === 5) continue
     const x = b.businesses?.[site.type]
     if (!x || x.state === '閉鎖') continue
-    const before = x.rate
+    const id = plans?.ids[site.type] ?? -1
+    const before = id >= 0 ? plans!.columns.rate[id] : x.rate
     const infrastructure = !basicItems(site.type).length
     settleGoods(b, site.type, x)
     const p = b.plant
-    const trial = j === 3 && !x.rate ? farmTrial(b) : undefined
+    const trial = j === 3 && !before ? farmTrial(b) : undefined
     const opportunity =
       (trial ?? 0) > 0 ||
       (!!p &&
         p.target[j] > p.stock[j] &&
         p.price[j] > (p.unitCost?.[j] ?? p.price[j]) * 1.1)
-    schedule(x, infrastructure, opportunity)
-    if (before !== x.rate) changed = true
+    if (id >= 0) {
+      plans!.basic(id, x.subsidy ?? 0, x.reserves, x.arrears ?? 0,
+        infrastructure, opportunity, mandateFor(x), x.utility?.minimumRate ?? 0)
+    } else {
+      schedule(x, infrastructure, opportunity)
+      if (before !== x.rate) changed = true
+    }
   }
   if (changed && updateSite) refresh(b, f)
 }

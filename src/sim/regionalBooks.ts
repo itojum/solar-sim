@@ -169,13 +169,15 @@ class Entries {
   // The input IDs stay on the progression side. Reuse unchanged ranges
   // when this page comes around again, even after ownership transfer.
   ranges: { ids: Uint32Array; offset: number }[] = []
-  items = new WeakMap<Business, number[]>()
+  // Absolute positions make stale slots precede the current page, even
+  // when a plant skipped a month or changed its product mix.
+  firstFactory = 0
+  readonly items = new WeakMap<Business, number[]>()
   reset() {
     this.jobs.reset()
     this.packet.offers = undefined
+    this.firstFactory += this.packet.count - this.packet.branches
     this.packet.count = this.packet.branches = this.packet.groups = 0
-
-    this.items = new WeakMap()
   }
   restore(p: RegionPacket) {
     if (p.offers && p.offers.capacity === this.jobs.count)
@@ -261,6 +263,8 @@ export class RegionalBooks {
     p.branches += list.length
     e.statements.columns.end[i] = p.branches
     group.result = i
+    // Newly reserved IDs become authoritative only at the next opening.
+    return group.created < this.ledger.generation ? group.ids : undefined
   }
   offerIndex(site: Base, shop: Business) {
     const row = branchRow(shop)
@@ -275,11 +279,11 @@ export class RegionalBooks {
       return -1
     return this.prior.jobs.index(site, row.id)
   }
-  start(list: Branch[]) {
+  start(list: Branch[], known?: ReturnType<BranchLedger['previous']>) {
     if (this.busy) throw Error('regional books in flight')
     if (!this.prior.packet.groups) return -1
-    const group = this.ledger.previous(list)
-    if (!group) return -1
+    const group = known ?? this.ledger.previous(list)
+    if (!group || group.list !== list) return -1
     this.checks++
     if (group.changed === this.ledger.generation) return -1
     this.reused += list.length
@@ -304,14 +308,14 @@ export class RegionalBooks {
     }
     let items = e.items.get(head)
     if (!items) e.items.set(head, (items = []))
-    items[item] = k
+    items[item] = e.firstFactory + k
     const a = e.factories.columns
     a.scale[k] = scale
     a.normal[k] = normal
     a.price[k] = price
     a.lines[k] = lines
     a.inputs[k] = NaN
-    const j = this.prior.items.get(head)?.[item] ?? -1,
+    const j = (this.prior.items.get(head)?.[item] ?? -1) - this.prior.firstFactory,
       r = this.prior.factories.columns
     const hit =
       j >= 0 &&

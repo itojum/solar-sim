@@ -17,7 +17,7 @@ import { rations } from './materialId'
 import { roughFreight } from './exports'
 import { dockShortage, dockTarget } from './dockParts'
 import { rebuildSurplus } from './facilities'
-import { withLoanIndex } from './credit'
+import { withLoanIndex, type LoanBatch } from './credit'
 import {
   connection,
   dispatchConnection,
@@ -298,13 +298,13 @@ function deliveredBid(
 }
 
 // Bound trajectory searches by port capacity. A port may supply more than one item without ordering it twice.
-export function commerce(w: World, cycle = 1) {
+export function commerce(w: World, cycle = 1, loans?: LoanBatch) {
   for (const b of baseIndex(w).all) fillDepot(w, b)
   reviewSupply(w)
   const ground = dueAgreements(w, regionalBooks ? products.length : 0)
   const orders = OrderBook.begin(w)
   const locked = withDealFeed(w, () =>
-    withLoanIndex(() => clearMarket(w, ground, cycle, orders)),
+    withLoanIndex(() => clearMarket(w, ground, cycle, orders), undefined, loans),
   )
   ordersByPort(w, locked)
   planFleets(w)

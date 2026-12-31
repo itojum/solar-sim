@@ -1,3 +1,4 @@
+import { Action, FirmDecisions, decisionReason } from './firmDecisions'
 import { branchRow, present } from './branchLedger'
 import { regionalBooks } from './regionalBooks'
 import { engine } from '../wasm/engine'
@@ -50,7 +51,10 @@ function combine(
   const start = offset[firm],
     end = offset[firm + 1]
   const first = list[0].shop
-  const cursor = regionalBooks?.start(list) ?? -1
+  const books = regionalBooks
+  const group = books?.ledger.previous(list)
+  const cursor = group ? books!.start(list, group) : -1
+  const columns = group && books!.ledger.table.columns
   let cost = 0,
     capacity = 0,
     payroll = 0,
@@ -85,7 +89,7 @@ function combine(
   let size = commonSize ?? 0,
     full = true
   if (cursor >= 0) {
-    const a = regionalBooks!.prior.statements.columns
+    const a = books!.prior.statements.columns
     profit = a.totalProfit[cursor]
     cost = a.totalCost[cursor]
     capacity = a.totalCapacity[cursor]
@@ -103,11 +107,13 @@ function combine(
     const weight = size > 0 ? part.weight / size : 1 / list.length
     part.weight = weight
     if (cursor < 0) {
-      const row = branchRow(x)
-      if (row) {
-        const a = row.ledger.table.columns
-        const j = row.id,
-          flags = a.present[j]
+      // An edited group still has a valid ordered ID range. Only a
+      // changed membership can mix unbound and already migrated shops.
+      const row = group ? undefined : branchRow(x)
+      const a = columns ?? row?.columns
+      if (a) {
+        const j = group ? group.ids[i - start] : row!.id
+        const flags = a.present[j]
         profit += a.profit[j]
         losses = Math.min(losses, a.losses[j])
         const sales = flags & present.revenue ? a.revenue[j] : 0
@@ -175,9 +181,67 @@ function combine(
     }
   }
   if (full) rate = 1
-  // Materialize only the final book. In particular it must never inherit
-  // one site's private stocks, past grants, payroll arrears or loan claims.
-  const x = layOutBusiness()
+  // Write once in membership order, before constructing the cash account.
+  const a = register.decisions?.columns
+  if (a) {
+    a.action[firm] = Action.none
+    a.flags[firm] = 0
+    a.overhead[firm] = 0
+    a.profit[firm] = profit
+    a.retained[firm] = 0
+    a.rate[firm] = rate
+    a.losses[firm] = losses
+    a.expansion[firm] = expansion
+    a.workers[firm] = workers
+    a.openings[firm] = openings
+    a.hours[firm] = hours
+    a.payroll[firm] = payroll
+    a.robotUnits[firm] = robots?.units ?? 0
+    a.robotShare[firm] = robots?.share ?? 0
+  }
+  // Keep the immediately preceding closing intact. The two sets of
+  // working accounts belong to this register, never to individual sites.
+  const pool = books && register.pooled
+  let x = pool?.[firm]
+  if (!x) {
+    x = layOutBusiness()
+    if (pool) pool[firm] = x
+  } else {
+    // Clear every field not assigned by aggregation below.
+    x.utility = undefined
+    x.serviceOffer = undefined
+    x.clientCost = undefined
+    x.serviceCoverage = undefined
+    x.jobs = undefined
+    x.specialists = undefined
+    x.manualShift = undefined
+    x.method = undefined
+    x.hired = undefined
+    x.departures = undefined
+    x.dismissed = undefined
+    x.mobilityFraction = undefined
+    x.exitRemainder = undefined
+    x.quitRemainder = undefined
+    x.quits = undefined
+    x.disbursed = undefined
+    x.badDebt = undefined
+    x.writtenOffWages = undefined
+    x.recentOutput = undefined
+    x.liquidationDeferred = undefined
+    x.valueAdded = undefined
+    x.inventory = undefined
+    x.soldCost = undefined
+    x.stockChange = undefined
+    x.subsidy = undefined
+    x.grant = undefined
+    x.tax = undefined
+    x.reinvested = undefined
+    x.capital = undefined
+    x.turnaround = undefined
+    x.wageClaim = undefined
+    x.closedDay = undefined
+    x.converted = undefined
+  }
   x.state = rate === 1 ? '稼働' : rate > 0 ? '減産' : '休止'
   x.reason = first.reason
   x.investor = first.investor
@@ -280,14 +344,26 @@ export function prepareRegionalFirms(
   includeLabor = false,
 ) {
   let register = branchRegister(market)
+  const prior = register
   if (!register || !refreshBranches(register, sites)) {
     register = openBranches(market, registerBranches(sites))
   }
   const { books, order, byName, estates } = register
   invalidateWorkplaces(books)
+  if (regionalBooks && !engine?.world)
+    register.decisions ??= new FirmDecisions(order, byName)
+  else register.decisions = undefined
   if (engine?.world)
     poolFirms(engine.world, market, sites, register, includeLabor)
   else {
+    if (regionalBooks) {
+      // The market can rebuild its membership while retaining the two
+      // workspaces. They contain no membership IDs or worker results.
+      const current = prior?.spare ?? []
+      register.spare = prior?.pooled
+      register.pooled = current
+      if (current.length > order.length) current.length = order.length
+    }
     // Each site contributes at most one branch per name, in site order.
     // Fully represented firms share the same denominator, including the
     // order of additions. Partial firms still use their own active sites.
@@ -320,7 +396,14 @@ function localOnly(name: string) {
   )
 }
 
-function postBranches(name: string, pooled: Business, sites: Branch[]) {
+function postBranches(
+  name: string,
+  pooled: Business,
+  sites: Branch[],
+  firm: number,
+  decisions?: FirmDecisions,
+  ids?: Uint32Array,
+) {
   // The regional firm pays its employees first. An unpaid wage or a
   // repayment belongs to the actual employee's workplace.
   const local = splitPayroll(sites, name)
@@ -332,10 +415,18 @@ function postBranches(name: string, pooled: Business, sites: Branch[]) {
   if (repaid || !due) for (const { shop } of sites) prior += shop.arrears ?? 0
   const extra = Math.max(0, due - paid)
   const investors = pooled.outside && Object.keys(pooled.outside)
-  for (const { site, shop, weight } of sites) {
-    const row = branchRow(shop)
-    const a = row?.ledger.table.columns
-    const j = row?.id ?? -1
+  const plan = decisions?.columns
+  const action = plan?.action[firm] ?? Action.none
+  const rate = plan ? plan.rate[firm] : pooled.rate
+  const losses = plan ? plan.losses[firm] : pooled.losses
+  const state = plan ? (rate === 0 ? '休止' : rate < 1 ? '減産' : '稼働') : pooled.state
+  const reason = decisionReason(action, pooled.reason, pooled.grant?.reason)
+  const columns = ids && regionalBooks!.ledger.table.columns
+  for (let i = 0; i < sites.length; i++) {
+    const { site, shop, weight } = sites[i]
+    const row = ids ? undefined : branchRow(shop)
+    const a = columns ?? row?.columns
+    const j = ids ? ids[i] : (row?.id ?? -1)
     if (!local) {
       const payroll = shop.payroll ?? 0
       const unpaid = due ? extra * (payroll / due) : 0
@@ -391,7 +482,7 @@ function postBranches(name: string, pooled: Business, sites: Branch[]) {
     const turnover = (pooled.turnoverTrend ?? 0) * weight
     if (a) {
       a.capacity[j] = capacity
-      a.losses[j] = pooled.losses
+      a.losses[j] = losses
       a.earningsTrend[j] = earnings
       a.turnoverTrend[j] = turnover
       a.present[j] |=
@@ -401,14 +492,14 @@ function postBranches(name: string, pooled: Business, sites: Branch[]) {
         present.turnoverTrend
     } else {
       shop.capacity = capacity
-      shop.losses = pooled.losses
+      shop.losses = losses
       shop.earningsTrend = earnings
       shop.turnoverTrend = turnover
     }
     shop.newHire = pooled.newHire
-    shop.state = pooled.state
-    shop.reason = pooled.reason
-    shop.rate = pooled.rate
+    shop.state = state
+    shop.reason = reason
+    shop.rate = rate
     shop.raised = pooled.raised ? pooled.raised * weight : undefined
     if (!shop.turnaround) shop.investor = pooled.investor
     const subsidy = (pooled.subsidy ?? 0) * weight
@@ -481,7 +572,8 @@ export function reviewRegionalFirms(
   // A local project or a physical replacement may already have consumed
   // part of the month's cash since the production decision.
   const byName = regionalBranches(market)
-  const names = branchRegister(market)?.order ?? []
+  const register = branchRegister(market)
+  const names = register?.order ?? []
   if (engine?.world && invoices)
     districtBills(
       engine.world,
@@ -517,11 +609,12 @@ export function reviewRegionalFirms(
       reinvestRegion(w, sites, owner)
       return
     }
-    for (const name of names) {
+    for (let firm = 0; firm < names.length; firm++) {
+      const name = names[firm]
       const branches = byName?.[name]
       const x = market.businesses?.[name]
       if (!branches || !x) continue
-      regionalBooks?.record(branches)
+      const ids = regionalBooks?.record(branches)
       if (localOnly(name)) {
         // Local investors may have participated in a buyout.
         let previous = 0
@@ -531,7 +624,7 @@ export function reviewRegionalFirms(
             shop.reserves *= x.reserves / previous
         continue
       }
-      postBranches(name, x, branches)
+      postBranches(name, x, branches, firm, register?.decisions, ids)
     }
     for (const b of sites) {
       const fraction = b.population / market.population

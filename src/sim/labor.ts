@@ -1,3 +1,4 @@
+import { branchRow } from './branchLedger'
 import { offerMargin, wageHeadroom } from './jobPlans'
 import { regionalBooks } from './regionalBooks'
 import * as branchFacts from './branchFacts'
@@ -39,7 +40,7 @@ import type { Base, Business, World } from './types'
 import { enterprises, factoryItems } from './factories'
 import { normal, products } from './products'
 import { incomeRate } from './tax'
-import { isService, serviceWork, prepareServices, supplies } from './services'
+import { isService, serviceWork, prepareServices, supplies, type Service } from './services'
 
 // Share realized surplus with scarce crews. Quote one more shift against
 // existing earnings; the ordinary payroll and arrears checks still apply.
@@ -49,7 +50,8 @@ export function scarcityPay(
   x: Business,
   shortage: number,
   target: number,
-  statement = branchFacts.read(x),
+  profit = branchFacts.profit(x),
+  earnings = branchFacts.earningsTrend(x) ?? profit,
 ) {
   const l = b.labor
   if (
@@ -59,7 +61,7 @@ export function scarcityPay(
     !x.wage ||
     (x.arrears && x.arrears > 0.01) ||
     shortage <= 0 ||
-    statement.profit <= 0
+    profit <= 0
   )
     return target
   const i =
@@ -68,10 +70,7 @@ export function scarcityPay(
   const p = b.plant
   if (i < 0 || !p || !(p.target[i] > p.stock[i])) return target
   const gap = 1 - p.stock[i] / p.target[i]
-  const surplus = Math.min(
-    statement.profit,
-    statement.earningsTrend ?? statement.profit,
-  )
+  const surplus = Math.min(profit, earnings)
   const affordable = x.wage + (0.5 * surplus) / x.workers
   const outside = (1.25 * l.payroll) / l.employed
   return (
@@ -87,9 +86,8 @@ export function limitPayrollGrowth(
   prior: number,
   oldWage: number,
   service = false,
-  statement = branchFacts.read(x),
+  sales = branchFacts.turnoverTrend(x) ?? branchFacts.revenue(x),
 ) {
-  const sales = statement.turnoverTrend ?? statement.revenue
   if (
     sales === undefined ||
     prior <= 0 ||
@@ -463,15 +461,21 @@ export function retrain(b: Base, places = courseSeats(b)) {
 // A plant without hands makes nothing, so its books show a loss and it could
 // never offer the wage that would bring them back. With money to pay the first
 // month and orders waiting it bids on the margin those orders promise.
-function prospects(b: Base, name: string, x: Business) {
+function prospects(
+  b: Base,
+  name: string,
+  x: Business,
+  revenue: number | undefined,
+  profit: number,
+) {
   const p = b.plant
   if (
     !p?.productionCost ||
-    branchFacts.revenue(x) ||
-    !(branchFacts.profit(x) < 0) ||
     !(x.reserves > 0) ||
     !x.openings ||
-    (x.workers ?? 0) > 0.5 * x.openings
+    (x.workers ?? 0) > 0.5 * x.openings ||
+    revenue ||
+    !(profit < 0)
   )
     return
   let best: number | undefined
@@ -644,10 +648,20 @@ type Roster = {
   factories: string[]
   facilities: string[]
   active: Set<string>
-  posts: { name: string; factory: boolean; slot?: number }[]
+  posts: {
+    name: string
+    factory: boolean
+    slot?: number
+    serviceName?: Service
+    school: boolean
+    office: boolean
+    basic: boolean
+  }[]
+  rows?: ReturnType<typeof workplaces>
+  inactive: Business[]
 }
 const rosters = new WeakMap<Base, Roster>()
-function roster(b: Base) {
+function roster(b: Base): Roster {
   const names = enterprises(b)
   const previous = rosters.get(b)
   if (
@@ -668,9 +682,19 @@ function roster(b: Base) {
   const factory = new Set(factories)
   const posts = Array.from(active, (name) => {
     const slot = facilities.indexOf(name)
-    return { name, factory: factory.has(name), slot: slot < 0 ? undefined : slot }
+    const school = academic(name)
+    const serviceName = isService(name) ? name : undefined
+    return {
+      name,
+      factory: factory.has(name),
+      slot: slot < 0 ? undefined : slot,
+      school,
+      serviceName,
+      office: desk.has(name),
+      basic: !school && !serviceName && basicItems(name).length > 0,
+    }
   })
-  const current = { names, factories, facilities, active, posts }
+  const current: Roster = { names, factories, facilities, active, posts, inactive: [] }
   rosters.set(b, current)
   return current
 }
@@ -700,18 +724,25 @@ function prepareOffers(
   const protectedJobs = employmentProtected(b)
   const scale = prev?.force ? Math.min(1, force / prev.force) : 1
   prepareServices(b)
-  const { active, posts } = roster(b)
+  const list = roster(b)
+  const { active, posts, inactive } = list
   const live = engine?.world
   const rows = live && marketRows(b, force, hours, scale, reference, premium)
-  for (const { name, shop: x } of workplaces(books)) {
-    if (!active.has(name)) {
-      x.departures = x.workers ?? 0
-      x.hired = x.disbursed = 0
-      x.workers = x.jobs = x.openings = x.payroll = x.specialists = 0
-    }
+  // A different roster starts with no rows. Even with the same roster,
+  // workplaces replaces its array on a rename, reorder or shop replacement.
+  const current = workplaces(books)
+  if (list.rows !== current) {
+    list.rows = current
+    inactive.length = 0
+    for (const { name, shop } of current)
+      if (!active.has(name)) inactive.push(shop)
   }
-  const scratch = branchFacts.scratch()
-  for (const { name, factory, slot } of posts) {
+  for (const x of inactive) {
+    x.departures = x.workers ?? 0
+    x.hired = x.disbursed = 0
+    x.workers = x.jobs = x.openings = x.payroll = x.specialists = 0
+  }
+  for (const { name, factory, slot, serviceName, school, office, basic } of posts) {
     if (!books[name]) invalidateWorkplaces(books)
     const x: Business = (books[name] ??= layOutBusiness({
       state: '稼働',
@@ -722,8 +753,7 @@ function prepareOffers(
       newHire: true,
       reason: '初回決算待ち',
     }))
-    const service = isService(name)
-    const school = academic(name)
+    const service = serviceName !== undefined
     const gear = b.equipment?.[name]
     let level = school
       ? 1
@@ -732,14 +762,18 @@ function prepareOffers(
           ? 2
           : 1
         : (gear?.levels.automation ?? automation)
-    if (!school && !service && basicItems(name).length) {
+    if (basic) {
       x.manualShift = manual ? manual.has(x) : manualShift(b, name, x, level)
       if (x.manualShift) level = 1
     }
     x.hours = force ? hours : 0
     x.reinvested = 0
     const prior = prev ? (x.workers ?? 0) : 0
-    const promise = factory && prev ? prospects(b, name, x) : undefined
+    const row = branchRow(x)
+    const profit = row ? row.columns.profit[row.id] : x.profit
+    const revenue = row ? branchFacts.revenueAt(row) : x.revenue
+    const promise =
+      factory && prev ? prospects(b, name, x, revenue, profit) : undefined
     const skill = school
       ? 1.65
       : name === '造船所'
@@ -761,7 +795,7 @@ function prepareOffers(
     const tools = name === '農場' ? Math.cbrt(output) : output
     const scope =
       service && tools > 1
-        ? Math.min(systemScope(tools), b.serviceMarket?.[name]?.quality ?? 1)
+        ? Math.min(systemScope(tools), b.serviceMarket?.[serviceName]?.quality ?? 1)
         : tools
     x.method =
       name === 'オフィス'
@@ -790,21 +824,30 @@ function prepareOffers(
     }
     const shortage =
       prev && x.openings ? Math.max(0, 1 - prior / x.openings) : 0
-    const statement = branchFacts.read(x, scratch)
     const plan =
       promise === undefined && regionalBooks
         ? regionalBooks.offerIndex(b, x)
         : -1
     const factors =
       plan >= 0 ? regionalBooks!.prior.jobs.result!.columns : undefined
+    let earnings: number, sales: number | undefined, losses: number
+    if (row) {
+      earnings = branchFacts.earningsTrendAt(row) ?? profit
+      sales = branchFacts.turnoverTrendAt(row) ?? revenue
+      losses = row.columns.losses[row.id]
+    } else {
+      earnings = x.earningsTrend ?? profit
+      sales = x.turnoverTrend ?? revenue
+      losses = x.losses
+    }
     const margin = factors
       ? factors.margin[plan]
       : promise !== undefined
         ? limits(promise, -1, 1)
         : offerMargin(
-            statement.profit,
-            statement.revenue ?? 0,
-            statement.cost ?? 0,
+            profit,
+            revenue ?? 0,
+            (row ? branchFacts.costAt(row) : x.cost) ?? 0,
           )
     const medical =
       name === '医療' || name === '介護' || name === '保育'
@@ -830,10 +873,7 @@ function prepareOffers(
       ? 1
       : factors
         ? factors.headroom[plan]
-        : wageHeadroom(
-            promise ?? statement.earningsTrend ?? statement.profit,
-            statement.turnoverTrend ?? statement.revenue ?? 0,
-          )
+        : wageHeadroom(promise ?? earnings, sales ?? 0)
     const gains = 1 + improvement * headroom * (1 + 0.45 * Math.max(0, margin))
     const bidding = Math.max(0, margin) * Math.min(1, 2 * shortage)
     let target =
@@ -857,7 +897,7 @@ function prepareOffers(
         2.35,
       )
     if (industrial && prior && !b.openingContracts)
-      target = scarcityPay(b, name, x, shortage, target, statement)
+      target = scarcityPay(b, name, x, shortage, target, profit, earnings)
     // Quoting a new schedule restores the full offer. Between reviews
     // renewShifts continues paying the actual shorter hours.
     if (x.serviceOffer !== undefined) {
@@ -868,14 +908,14 @@ function prepareOffers(
     const speed = target > oldWage ? 0.28 + 0.25 * bidding : 0.21
     x.wage = force ? (x.wage ? x.wage + speed * (target - x.wage) : target) : 0
     if (school && x.state === '休止') x.state = '稼働'
-    const visits = service ? serviceWork(b, name, reference, hours) : undefined
+    const visits = service ? serviceWork(b, serviceName, reference, hours) : undefined
     if (visits && tools > 1) x.wage = Math.min(x.wage, visits.wageBudget)
     const tasks = name === 'オフィス' ? officeWork(b, reference, hours) : visits
     x.openings = planPositions(b, name, x, hours, force, level, school, slot, tasks)
     const plot = b.plots?.[name]
     const contracted = service && plot?.item === -1
     if (!school && prior > 0 && x.openings > 0)
-      limitPayrollGrowth(x, prior, oldWage, contracted, statement)
+      limitPayrollGrowth(x, prior, oldWage, contracted, sales)
     const quits = serviceDispute(x, prior, plot)
     const arrears = serviceHiringDelay(plot, x)
     const protectedStaff = protectedJobs && x.state !== '閉鎖'
@@ -884,10 +924,10 @@ function prepareOffers(
       contracted &&
       plot.active === 1 &&
       x.reserves < prior * oldWage &&
-      statement.profit < 0 &&
-      (statement.losses >= 3 || arrears > 0)
+      profit < 0 &&
+      (losses >= 3 || arrears > 0)
     const shiftWage =
-      protectedJobs && industrial && (statement.losses >= 3 || arrears)
+      protectedJobs && industrial && (losses >= 3 || arrears)
         ? Math.min(target, x.wage)
         : undefined
     const qualification =
@@ -907,7 +947,7 @@ function prepareOffers(
     if (x.state !== '閉鎖') x.dismissed = 0
     if (
       protectedStaff &&
-      (statement.losses >= 3 || arrears >= 3) &&
+      (losses >= 3 || arrears >= 3) &&
       retained > x.openings
     ) {
       x.dismissed = Math.ceil((retained - x.openings) / 4)
@@ -938,7 +978,7 @@ function prepareOffers(
       reputation: 0,
       share: 0,
     })
-    bid.office = desk.has(name)
+    bid.office = office
     bid.shareService = shareService
     bid.shiftWage = shiftWage
     bid.retained = retained

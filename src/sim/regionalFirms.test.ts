@@ -1,3 +1,8 @@
+import { RegionalBooks, closeRegions, withRegionalBooks } from './regionalBooks'
+import { exportShop } from './branchLedger'
+import { setProfit } from './branchFacts'
+import { sellOutput } from './sales'
+import { factoryItems } from './factories'
 import { expect, it } from 'vitest'
 import { coldWorld } from './index'
 import { corporateTax } from './tax'
@@ -313,4 +318,106 @@ it('retains ordered membership until closure, replacement or reordering', () => 
   expect(borrower(market, name)).toBe(a)
   prepareRegionalFirms(market, [b, a])
   expect(borrower(market, name)).toBe(b)
+})
+
+it('sums installed scale in branch order and applies each site’s own payroll', () => {
+  const { a, b, market, name, aShop, bShop, open } = pair()
+  a.industry = 3.25
+  b.industry = 0.5
+  aShop.payroll = 120
+  bShop.payroll = 7
+  for (const site of [a, b]) {
+    site.plant!.made[15] = 18
+    site.plant!.stock[15] = 8
+    site.plant!.used[15] = 10
+    site.plant!.productionCost![15] = 12
+  }
+  open()
+  const branches = firmBranches(market, name)!
+  const reference = structuredClone(branches)
+  // A separately supplied list follows the generic payroll path.
+  const expected = sellOutput(market, name, [15], reference)
+  const actual = sellOutput(market, name, factoryItems(name), branches, true)
+  expect(actual).toEqual({ ...expected, scale: 3.75 })
+  expect(branches.map(({ shop }) => shop)).toEqual(
+    reference.map(({ shop }) => shop),
+  )
+})
+
+it('resets every pooled field and replaces the account on membership change', () => {
+  const { market, open, name, aShop, bShop } = pair()
+  const books = new RegionalBooks()
+  const prepare = () => withRegionalBooks(books, open)
+  prepare()
+  const pooled = market.businesses![name]
+  const before = structuredClone(pooled)
+  expect(pooled).not.toBe(aShop)
+  expect(pooled).not.toBe(bShop)
+  for (const key of Object.keys(pooled))
+    if (key !== 'regionalRow') Reflect.set(pooled, key, 42)
+  prepare()
+  expect(market.businesses![name]).not.toBe(pooled)
+  expect(pooled.profit).toBe(42)
+  prepare()
+  expect(market.businesses![name]).toBe(pooled)
+  expect(pooled).toStrictEqual(before)
+  aShop.state = '閉鎖'
+  prepare()
+  expect(market.businesses![name]).not.toBe(pooled)
+  expect(market.businesses![name].profit).toBe(bShop.profit)
+})
+
+it('uses current columns after an edit and posts through ordered branch IDs', () => {
+  const books = new RegionalBooks()
+  const active = pair()
+  const reference = pair()
+  const finish = (s: ReturnType<typeof pair>) => {
+    s.open()
+    s.review()
+  }
+  withRegionalBooks(books, () => finish(active))
+  finish(reference)
+  const page = books.begin()
+  closeRegions(page)
+  books.complete(page)
+  setProfit(active.aShop, 17)
+  reference.aShop.profit = 17
+  reference.open()
+  withRegionalBooks(books, () => active.open())
+  expect(books.branchesReused).toBe(0)
+  expect(active.market.businesses).toStrictEqual(reference.market.businesses)
+  withRegionalBooks(books, () => active.review())
+  reference.review()
+  expect(exportShop(active.aShop)).toEqual(reference.aShop)
+  expect(exportShop(active.bShop)).toEqual(reference.bShop)
+})
+
+it('posts operating decisions by firm ID even if the cash account has stale fields', () => {
+  const s = pair()
+  const books = new RegionalBooks()
+  withRegionalBooks(books, () => {
+    s.open()
+    const plans = branchRegister(s.market)!.decisions!
+    const id = plans.ids[s.name]!
+    const pending: Array<() => void> = []
+    reviewRegionalFirms(s.w, s.market, [s.a, s.b], pending)
+    allocateSubsidies(s.w, [s.market])
+    const post = pending.pop()!
+    for (const finish of pending) finish()
+    expect(plans.columns.action[id]).not.toBe(0)
+    const pooled = s.market.businesses![s.name]
+    pooled.losses = 999
+    pooled.rate = -1
+    post()
+    for (const shop of [s.aShop, s.bShop]) {
+      expect(shop.rate).toBe(plans.columns.rate[id])
+      expect(shop.losses).toBe(plans.columns.losses[id])
+    }
+    s.open()
+    expect(branchRegister(s.market)!.decisions).toBe(plans)
+    expect(plans.columns.action[id]).toBe(0)
+    s.aShop.state = '閉鎖'
+    s.open()
+    expect(branchRegister(s.market)!.decisions).not.toBe(plans)
+  })
 })

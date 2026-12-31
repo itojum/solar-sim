@@ -33,7 +33,8 @@ export function robotLimit(name: string, level: number) {
 
 // Robots keep their own hours, so they stand in for more people when shifts
 // are short.
-const staffPerRobot = (x: Business) => (postsPerRobot * 40) / (x.hours || 40)
+export const robotStaff = (hours?: number) => (postsPerRobot * 40) / (hours || 40)
+const staffPerRobot = (x: Business) => robotStaff(x.hours)
 
 // Fraction of the posts of a workplace covered by its robots.
 export function robotShare(
@@ -54,21 +55,32 @@ export function robotOrder(b: Base, name: string, x: Business) {
   if (!x.openings || x.workers === undefined || x.arrears || !x.wage) return 0
   // No vacancy and no existing cells to replace.
   if (!x.robots && x.workers >= x.openings) return 0
-  const limit = robotLimit(name, methodAutomation(b, name, 1))
+  return robotDemand(robotLimit(name, methodAutomation(b, name, 1)), x.openings, x.workers, staffPerRobot(x),
+    x.robots?.units ?? 0, x.robots?.share ?? 0)
+}
+
+export function robotDemand(
+  limit: number, openings: number, workers: number,
+  staff: number, units: number, share: number,
+) {
   if (!limit) return 0
-  const units = x.robots?.units ?? 0
-  const posts = x.openings / (1 - (x.robots?.share ?? 0))
-  const room = (posts * limit) / staffPerRobot(x) - units
-  const missing = Math.max(0, x.openings - x.workers) / staffPerRobot(x)
+  const posts = openings / (1 - share)
+  const room = (posts * limit) / staff - units
+  const missing = Math.max(0, openings - workers) / staff
   return Math.max(0, Math.min(room, missing * pace) + units * robotWear)
 }
 // An empty post costs the firm what its staff earn for it beyond supplies,
 // which exceeds the wage in a business that turns customers away.
 export function robotWorth(x: Business) {
-  const earned = x.workers
-    ? (branchFacts.profit(x) + (x.payroll ?? 0)) / x.workers
-    : 0
-  return staffPerRobot(x) * Math.max(x.wage ?? 0, earned) * payback
+  return robotValue(staffPerRobot(x), x.workers ?? 0, x.wage ?? 0,
+    x.payroll ?? 0, branchFacts.profit(x))
+}
+
+export function robotValue(
+  staff: number, workers: number, wage: number, payroll: number, profit: number,
+) {
+  const earned = workers ? (profit + payroll) / workers : 0
+  return staff * Math.max(wage, earned) * payback
 }
 
 export function installRobots(x: Business, units: number, value: number) {

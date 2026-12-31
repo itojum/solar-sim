@@ -389,9 +389,11 @@ export function layOutBusiness(x?: Business): Business {
     serviceCoverage: x?.serviceCoverage,
     state: x ? x.state : '休止',
     rate: NaN,
-    profit: NaN,
+    // These slots become empty on migration. Seed both with the empty
+    // representation before filling them below, including for pooled firms.
+    profit: undefined!,
     reserves: NaN,
-    losses: x ? branchFacts.losses(x) : 0,
+    losses: undefined!,
     reason: x ? x.reason : '',
     revenue: x && branchFacts.revenue(x),
     cost: x && branchFacts.cost(x),
@@ -454,6 +456,7 @@ export function layOutBusiness(x?: Business): Business {
     regionalRow: undefined,
   }
   full.rate = x ? x.rate : 0
+  full.losses = x ? branchFacts.losses(x) : 0
   full.profit = x ? branchFacts.profit(x) : 0
   full.reserves = x ? x.reserves : 0
   full.serviceOffer = x?.serviceOffer

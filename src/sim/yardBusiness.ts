@@ -1,3 +1,6 @@
+import { Action, nextRate } from './firmDecisions'
+import { firmDecisions } from './firmBranches'
+import { regionalBooks } from './regionalBooks'
 import * as branchFacts from './branchFacts'
 import { efficiencyGrade } from '../data/efficiency'
 import { materialBills, settleInvoices } from './invoices'
@@ -178,7 +181,10 @@ export function reviewYard(
   const overhead =
     (0.55 * dock.level * (1 + b.damage)) /
     (1 + 0.1 * (efficiencyGrade(methodTech(b, '造船所', f).automation) - 1))
-  const fixed = overhead * (0.2 + 0.8 * (shop?.rate ?? 1))
+  const plans = regionalBooks && firmDecisions(b)
+  const id = plans?.ids.造船所 ?? -1
+  const aPlan = id >= 0 ? plans!.columns : undefined
+  const fixed = overhead * (0.2 + 0.8 * (aPlan ? aPlan.rate[id] : (shop?.rate ?? 1)))
   const revenue = a?.sales ?? 0
   // Component invoices include suppliers' labor. Only the dock's own
   // assembly wages belong to this order ledger.
@@ -207,14 +213,19 @@ export function reviewYard(
     if (a?.recruiting !== undefined) {
       if (
         w.day - a.recruiting <= 30 &&
-        result.state === '休止' &&
-        result.workers &&
-        (branchFacts.losses(result) < 24 || result.reserves > 0) &&
+        (aPlan ? !aPlan.rate[id] : result.state === '休止') &&
+        (aPlan ? aPlan.workers[id] : result.workers) &&
+        ((aPlan ? aPlan.losses[id] : branchFacts.losses(result)) < 24 || result.reserves > 0) &&
         yardPotential(b) > 0
       ) {
-        result.state = '減産'
-        result.rate = 0.35
-        result.reason = '要員採用後の試験操業'
+        if (aPlan) {
+          aPlan.rate[id] = nextRate(aPlan.rate[id], Action.recall)
+          aPlan.action[id] = Action.recall
+        } else {
+          result.state = '減産'
+          result.rate = 0.35
+          result.reason = '要員採用後の試験操業'
+        }
       }
       delete a.recruiting
     }

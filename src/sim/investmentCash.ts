@@ -22,23 +22,25 @@ export function investable(
 }
 
 export function extensionCost(b: Base, x: Business, units: number) {
-  return (
-    units * b.plant!.price[material] +
-    (branchFacts.capacity(x) ?? 0) * (0.1 + 0.15 * (x.expansion ?? 0))
-  )
+  return lineCost(b, units, branchFacts.capacity(x) ?? 0, x.expansion ?? 0)
+}
+
+function lineCost(b: Base, units: number, capacity: number, expansion: number) {
+  return units * b.plant!.price[material] + capacity * (0.1 + 0.15 * expansion)
 }
 
 // Requote at each close. Only the cash for one viable line is withheld.
 // No balance is transferred and a vanished opportunity releases the money.
 export function investmentPlan(b: Base, x: Business, i: number) {
+  if (!(branchFacts.profit(x) > 0) || x.arrears || x.wageClaim || x.subsidy) return 0
+  return expansionBudget(b, i, branchFacts.capacity(x) ?? 0, x.expansion ?? 0)
+}
+
+export function expansionBudget(b: Base, i: number, capacity: number, expansion: number) {
   const p = b.plant
   if (
     !p ||
     i < 5 ||
-    !(branchFacts.profit(x) > 0) ||
-    x.arrears ||
-    x.wageClaim ||
-    x.subsidy ||
     b.blockade ||
     b.damage > 0.1 ||
     (b.maintenancePaid ?? 1) < 1 ||
@@ -57,10 +59,10 @@ export function investmentPlan(b: Base, x: Business, i: number) {
   const units =
     (b.industry ?? (b.unmanned ? 100 : Math.max(0.02, b.population / 1000))) *
     0.019
-  const cost = extensionCost(b, x, units)
+  const cost = lineCost(b, units, capacity, expansion)
   const sales = Math.min(
     p.target[i] - p.stock[i],
-    (0.05 * p.made[i]) / (1 + (x.expansion ?? 0)),
+    (0.05 * p.made[i]) / (1 + expansion),
   )
   return 120 * sales * margin >= cost ? cost : 0
 }

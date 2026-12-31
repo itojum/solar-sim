@@ -269,3 +269,28 @@ it('retains enterprise order after a same-size factory replacement', () => {
   expect(b.labor).toEqual(fresh.labor)
   expect(b.businesses).toEqual(fresh.businesses)
 })
+
+it('refreshes inactive jobs on every review and follows replacement shops', () => {
+  const b = coldWorld(2026).bases.b0
+  b.factories = ['製鋼所']
+  recruit(b, 1)
+  b.factories = []
+  recruit(b, 1)
+  const books = b.businesses!
+  const old = books.製鋼所
+  old.workers = 3
+  recruit(b, 1)
+  expect(old.departures).toBe(3)
+  expect(old.workers).toBe(0)
+  old.workers = 5
+  books.製鋼所 = { ...old, workers: 7, payroll: 14 }
+  recruit(b, 1)
+  expect(books.製鋼所).toMatchObject({ departures: 7, workers: 0, payroll: 0 })
+  expect(old.workers).toBe(5)
+  b.factories.push('製鋼所')
+  const fresh = structuredClone(b)
+  recruit(b, 1)
+  recruit(fresh, 1)
+  expect(b.labor).toEqual(fresh.labor)
+  expect(b.businesses).toEqual(fresh.businesses)
+})

@@ -1,3 +1,4 @@
+import { branchRow } from './branchLedger'
 import { defineTable } from '../storage/soa'
 import * as branchFacts from './branchFacts'
 import { quote, reservePurchase, collectMerchant } from './shippingCreditWasm'
@@ -132,13 +133,20 @@ type Branches = {
   links: ReturnType<typeof loanLinks.allocate>
   sites: Map<string, Site>
 }
-let branches: Map<Bank, Branches> | undefined
+// A batch may span several append-only phases of the same closing.
+// Repayments compact the book, so financing always starts a fresh batch.
+export type LoanBatch = Map<Bank, Branches>
+let branches: LoanBatch | undefined
 let payments: ReturnType<typeof paymentPlan> | undefined
-export function withLoanIndex<T>(run: () => T, w?: World) {
+export function withLoanIndex<T>(
+  run: () => T,
+  w?: World,
+  batch: LoanBatch = new Map(),
+) {
   const prior = payments
   payments = w && paymentPlan(w)
   const previous = branches
-  branches = new Map()
+  branches = batch
   try {
     return run()
   } finally {
@@ -156,7 +164,9 @@ function loanIndex(bank: Bank) {
       book,
       read: 0,
       sites: new Map(),
-      links: loanLinks.allocate(book.length + 1),
+      // ID zero is reserved. Allow new lines during clearing without
+      // copying both link columns on the very first append.
+      links: loanLinks.allocate(book.length + 1 + Math.max(8, book.length >>> 3)),
     }
     branches.set(bank, index)
   }
@@ -1178,7 +1188,6 @@ function proposal(w: World, b: Base, funded: Set<string>) {
     best = 0,
     bestEarnings = 0,
     amount = 0
-  const scratch = branchFacts.scratch()
   for (const { name, shop: x } of workplaces(b.businesses)) {
     if (name === '商社') continue // Uses the port cash account and purchase loan.
     if (
@@ -1190,24 +1199,20 @@ function proposal(w: World, b: Base, funded: Set<string>) {
       funded.has(name)
     )
       continue
-    const statement = branchFacts.read(x, scratch)
-    const firmCapacity = statement.capacity
+    const row = branchRow(x)
+    const firmCapacity = row ? branchFacts.capacityAt(row) : x.capacity
     if (!firmCapacity) continue
     // An isolated bad month need not cancel a viable project.
+    const profit = row ? row.columns.profit[row.id] : x.profit
+    const earnings = row ? branchFacts.earningsTrendAt(row) : x.earningsTrend
     const expected =
-      0.4 * statement.profit +
-      0.6 * (statement.earningsTrend ?? statement.profit) -
+      0.4 * profit +
+      0.6 * (earnings ?? profit) -
       (x.subsidy ?? 0)
     if (expected <= 0) continue
-    const growth = clamp(
-      (statement.revenue ?? 0) /
-        Math.max(
-          1e-9,
-          statement.turnoverTrend ?? statement.revenue ?? 0,
-        ) -
-        1,
-      1,
-    )
+    const revenue = (row ? branchFacts.revenueAt(row) : x.revenue) ?? 0
+    const trend = row ? branchFacts.turnoverTrendAt(row) : x.turnoverTrend
+    const growth = clamp(revenue / Math.max(1e-9, trend ?? revenue) - 1, 1)
     const cost = firmCapacity * (0.1875 + 0.125 * (x.expansion ?? 0))
     const principal = cost * 0.45
     if (room < principal) continue
@@ -1221,7 +1226,7 @@ function proposal(w: World, b: Base, funded: Set<string>) {
       const unmet = market
         ? Math.max(0, market.orders - market.served) * market.price +
           Math.min(
-            0.15 * (statement.revenue ?? 0),
+            0.15 * revenue,
             (market.clients?.inquiries ?? 0) * 0.25 +
               (market.exports ?? 0) * 0.1,
           )

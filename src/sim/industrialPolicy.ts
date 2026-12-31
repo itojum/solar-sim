@@ -11,7 +11,7 @@ import {
 import { invalidateWorkplaces, workplaces } from './workplaces'
 import { openOfficeBook } from './businessOffice'
 import { repayMerchants } from './prepayments'
-import { firmBranches } from './firmBranches'
+import { firmBranches, firmDecisions } from './firmBranches'
 import { fullOverhead } from './processing'
 import { plantLines } from './pitLines'
 import { advanceCargo, repayCargo } from './credit'
@@ -376,20 +376,18 @@ export function reviewFactories(
   if (pending && !regionalBills) openOfficeBook(b)
   const bills = regionalBills ?? materialBills(b)
   const reports = engine?.world && factoryReview(engine.world, b, f, names)
+  const plans = regionalBooks && firmDecisions(b)
   let resold = false
   for (let k = names.length - 1; k >= 0; k--) {
     const name = names[k]
     const branches = firmBranches(b, name)
     const report = reports?.[k]
-    const scale = report
-      ? 0
-      : branches
-        ? branches.reduce((n, branch) => n + installed(branch.site), 0)
-        : installed(b)
     const shop = b.businesses?.[name]
-    const rate = shop?.rate ?? 1
+    const id = plans?.ids[name] ?? -1
+    const rate = id >= 0 ? plans!.columns.rate[id] : (shop?.rate ?? 1)
     const items = factoryItems(name)
-    const sales = sellOutput(b, name, items, branches)
+    const sales = sellOutput(b, name, items, branches, !report)
+    const scale = sales.scale
     const lines = report ? 0 : plantLines(b, shop)
     let fixed = 0,
       materials = 0,
@@ -454,7 +452,10 @@ export function reviewFactories(
           opportunity = true
         if (b.recovery && i >= 34 && i <= 36 && target > stock) critical = true
       }
-    if (opportunity && shop && acquire(w, b, name, shop)) resold = true
+    if (opportunity && shop && acquire(w, b, name, shop)) {
+      resold = true
+      if (id >= 0) plans!.acquire(id, shop.rate)
+    }
     if (shop && branches) {
       // Banks take collateral against the cargo of the actual shipping port.
       let advanced = 0

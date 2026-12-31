@@ -71,7 +71,7 @@ it('preserves the ordinary workplace layout through structured clone', () => {
   expect(JSON.stringify(shop)).not.toContain('regionalRow')
 })
 
-it('reuses statement storage without carrying absent fields between shops', () => {
+it('reads canonical columns without carrying absent fields between shops', () => {
   const book = new BranchLedger()
   const a = branch(4),
     b = branch(-2)
@@ -82,22 +82,23 @@ it('reuses statement storage without carrying absent fields between shops', () =
     earningsTrend: 0,
     turnoverTrend: 5,
   })
-  const scratch = branchFacts.scratch()
-  expect(branchFacts.read(a.shop, scratch)).toBe(a.shop)
+  expect(branchFacts.revenue(a.shop)).toBe(0)
   book.record([a, b])
   book.begin()
-  expect(branchFacts.read(a.shop, scratch)).toBe(scratch)
-  expect(scratch).toMatchObject({
-    revenue: 0,
-    cost: 1,
-    capacity: 20,
-    earningsTrend: 0,
-    turnoverTrend: 5,
-  })
-  expect(branchFacts.read(b.shop, scratch)).toStrictEqual({
-    ...branchFacts.scratch(),
-    profit: -2,
-  })
+  const first = branchRow(a.shop)!
+  const second = branchRow(b.shop)!
+  expect(first.columns).toBe(second.columns)
+  expect(branchFacts.revenueAt(first)).toBe(0)
+  expect(branchFacts.costAt(first)).toBe(1)
+  expect(branchFacts.capacityAt(first)).toBe(20)
+  expect(branchFacts.earningsTrendAt(first)).toBe(0)
+  expect(branchFacts.turnoverTrendAt(first)).toBe(5)
+  expect(second.columns.profit[second.id]).toBe(-2)
+  expect(branchFacts.revenueAt(second)).toBeUndefined()
+  expect(branchFacts.costAt(second)).toBeUndefined()
+  expect(branchFacts.capacityAt(second)).toBeUndefined()
+  expect(branchFacts.earningsTrendAt(second)).toBeUndefined()
+  expect(branchFacts.turnoverTrendAt(second)).toBeUndefined()
 })
 
 it('posts grouped changes to the canonical row, invalidating only changed results', () => {
@@ -153,13 +154,12 @@ it('invalidates billed groups once and keeps missing and zero facts distinct', (
   const clean = ledger.record([first])
   const missing = ledger.record([second])
   ledger.begin()
-  const output = branchFacts.scratch()
-  expect(branchFacts.readOutput(first.shop, output)).toMatchObject({
-    profit: 9, revenue: 0, capacity: 8,
-  })
-  expect(branchFacts.readOutput(second.shop, output)).toMatchObject({
-    profit: 2, revenue: undefined, capacity: undefined,
-  })
+  expect(branchFacts.profit(first.shop)).toBe(9)
+  expect(branchFacts.revenue(first.shop)).toBe(0)
+  expect(branchFacts.capacity(first.shop)).toBe(8)
+  expect(branchFacts.profit(second.shop)).toBe(2)
+  expect(branchFacts.revenue(second.shop)).toBeUndefined()
+  expect(branchFacts.capacity(second.shop)).toBeUndefined()
   branchFacts.chargeClient(first.shop, 0, true)
   expect(clean.changed).not.toBe(ledger.generation)
   branchFacts.chargeClient(second.shop, 0, false)
@@ -170,4 +170,21 @@ it('invalidates billed groups once and keeps missing and zero facts distinct', (
   expect(branchFacts.profit(first.shop)).toBe(6)
   expect(branchFacts.cost(first.shop)).toBe(3)
   expect(branchFacts.earningsTrend(first.shop)).toBeCloseTo(3.55)
+})
+
+it('retargets bound and pending rows together when a live ledger grows', () => {
+  const book = new BranchLedger()
+  const first = [branch(3)]
+  book.record(first)
+  const original = book.begin()
+  book.record(first)
+  const added = Array.from({ length: 512 }, (_, i) => branch(i))
+  book.record(added)
+  branchFacts.setProfit(first[0].shop, 7)
+  const grown = book.begin()
+  expect(grown.buffer).not.toBe(original.buffer)
+  for (const entry of [first[0], added[0], added[511]])
+    expect(branchRow(entry.shop)!.columns.profit.buffer).toBe(grown.buffer)
+  expect(exportShop(first[0].shop).profit).toBe(7)
+  expect(exportShop(added[511].shop).profit).toBe(511)
 })

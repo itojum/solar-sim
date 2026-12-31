@@ -88,3 +88,32 @@ it('retains the first zero merchant line in small books until the book is replac
     expect(merchantLoan(bank, 'port')).toBe(later)
   })
 })
+
+it('shares only append-only loan IDs across production and market clearing', () => {
+  const bank = openBank()
+  const batch: import('./credit').LoanBatch = new Map()
+  const loan = {
+    base: 'port', name: '商社', principal: 10, balance: 10, merchant: 0,
+    rate: 0.05, missed: 0, age: 0, stake: 0,
+  }
+  bank.book.push(loan)
+  withLoanIndex(() => {
+    expect(merchantLoan(bank, 'port')).toBe(loan)
+  }, undefined, batch)
+  const first = batch.get(bank)
+  loan.balance = 2
+  const added = { ...loan, base: 'second' }
+  for (let i = 0; i < 12; i++)
+    bank.book.push({ ...loan, base: 'third', merchant: undefined })
+  bank.book.push(added)
+  withLoanIndex(() => {
+    expect(merchantLoan(bank, 'second')).toBe(added)
+    expect(businessDebt(bank, 'port')?.get('商社')).toBe(2)
+    expect(batch.get(bank)).toBe(first)
+  }, undefined, batch)
+  bank.book.shift()
+  withLoanIndex(() => {
+    expect(merchantLoan(bank, 'port')).toBeUndefined()
+    expect(merchantLoan(bank, 'second')).toBe(added)
+  })
+})

@@ -1,4 +1,5 @@
 import { defineTable } from '../storage/soa'
+import type { Faction } from './types'
 import type { Agreement } from './agreements'
 import type { Depot, Request, Supply } from './ground'
 
@@ -171,9 +172,28 @@ export function screenSellers(
   sellers.length = kept
 }
 
+// Only a single clearing owns these revisions. A bank draw can change
+// another port's limit even if the ports belong to different countries.
+export type Funding = { revision: number }
+export class SpotFunding {
+  private revisions = new Map<object, Funding>()
+
+  forOwner(owner: Faction) {
+    const key = owner.bank ?? owner
+    let funds = this.revisions.get(key)
+    if (!funds) this.revisions.set(key, (funds = { revision: 0 }))
+    return funds
+  }
+}
+
+export function invalidateFunds(buyer: Funding, seller: Funding) {
+  buyer.revision++
+  if (seller !== buyer) seller.revision++
+}
+
 // A spot buyer with no ordinary budget can only spend supplemental credit.
 // That credit covers a shortfall above approved funds. Even the largest
-// possible fill cannot create one here. Any settlement invalidates cash.
+// possible fill cannot create one here. Never use an expired bank quote.
 export function noSpotFunds(
   order: Request,
   supply: Supply,
