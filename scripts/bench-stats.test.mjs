@@ -703,6 +703,7 @@ test('SoA statistics observe the timed run without replaying or resetting it', a
       return world.day === 30 ? '閉鎖' : '稼働'
     },
     regionalBooks: {
+      ledger: { table: { page: { buffer: new ArrayBuffer(8) } } },
       prior: { packet: { branches: 2 } },
       current: { packet: { branches: 2 } },
       branchesReused: 2,
@@ -731,4 +732,47 @@ test('SoA statistics observe the timed run without replaying or resetting it', a
   assert.equal(result.ready, 2)
   assert.equal(result.sent, 0)
   assert.deepEqual(events, [['closing', 30], ['sample', 30], ['sample', 59], ['closing', 60]])
+})
+
+test('rotates every seed through every position and balances the two sides', async () => {
+  const { schedule } = await import('./bench-conditions.mjs')
+  const rows = [2026, 0, 1, 3].map(seed => ({ seed }))
+  const runs = rows.map((_, i) => schedule(rows, i))
+  for (const [i, row] of rows.entries()) {
+    assert.equal(runs[i][0].row, row)
+    assert.equal(new Set(runs.map(run => run[i].row)).size, 4)
+    const orders = runs.map(run => run.find(entry => entry.row === row).sides)
+    assert.equal(orders.filter(([first]) => first === 0).length, 2)
+    for (const [first, second] of orders) assert.equal(first + second, 1)
+  }
+  assert.deepEqual(rows.map(row => row.seed), [2026, 0, 1, 3])
+})
+
+test('checks shared monthly pages and rejects mixed or missing buffers', async () => {
+  const { checkPacket, conditions } = await import('./bench-conditions.mjs')
+  assert.deepEqual(conditions('memory'), ['copy', 'shared'])
+  assert.deepEqual(conditions('worker-copy'), ['copy', 'copy'])
+  for (const mode of ['worker', 'parallel', 'sync'])
+    assert.deepEqual(conditions(mode), ['shared', 'shared'])
+  assert.throws(() => conditions('other'))
+  for (const shared of [false, true]) {
+    const make = () => new Uint8Array(shared ? new SharedArrayBuffer(8) : new ArrayBuffer(8))
+    const input = { facts: make(), ids: make(), skills: { values: make(), levels: make() } }
+    const page = { input, statements: make() }
+    checkPacket(structuredClone(page), shared)
+    assert.throws(() => checkPacket(page, !shared))
+    for (const field of [input, input.skills, page]) {
+      for (const key of Object.keys(field)) {
+        const old = field[key]
+        if (!old.buffer) continue
+        field[key] = new Uint8Array(shared ? new ArrayBuffer(8) : new SharedArrayBuffer(8))
+        assert.throws(() => checkPacket(page, shared))
+        field[key] = old
+      }
+    }
+    delete input.skills
+    checkPacket(page, shared)
+    delete input.ids
+    assert.throws(() => checkPacket(page, shared))
+  }
 })

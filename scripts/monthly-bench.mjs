@@ -1,3 +1,4 @@
+import { checkPacket, configureMemory } from './bench-conditions.mjs'
 import { once } from 'node:events'
 import { setImmediate as yieldToWorker } from 'node:timers/promises'
 import { Worker, parentPort, workerData } from 'node:worker_threads'
@@ -5,6 +6,7 @@ import { pathToFileURL } from 'node:url'
 
 // The worker keeps no world. Only the regional page crosses the boundary.
 if (parentPort && workerData?.monthlyBundle) {
+  configureMemory(workerData.memory)
   const { closeRegions, transfers } = await import(
     pathToFileURL(workerData.monthlyBundle).href
   )
@@ -26,13 +28,21 @@ if (parentPort && workerData?.monthlyBundle) {
 
 async function connect(sim, bundle, counts) {
   const worker = new Worker(new URL(import.meta.url), {
-    workerData: { monthlyBundle: bundle },
+    workerData: { monthlyBundle: bundle, memory: globalThis.crossOriginIsolated ? 'shared' : 'copy' },
   })
   await once(worker, 'message')
-  let termination
+  let termination, invalidPacket
   const port = {
     postMessage(data, transfer) {
+      try {
+        checkPacket(data.page, globalThis.crossOriginIsolated)
+      } catch (error) {
+        // Monthly catches dispatch errors and falls back. Preserve the cause.
+        invalidPacket = error
+        throw error
+      }
       worker.postMessage(data, transfer)
+      counts.verified++
       counts.sent++
     },
     terminate() {
@@ -49,6 +59,7 @@ async function connect(sim, bundle, counts) {
   })
   return {
     controller,
+    get invalidPacket() { return invalidPacket },
     get stopped() {
       return !!termination
     },
@@ -63,6 +74,7 @@ async function connect(sim, bundle, counts) {
 // would otherwise prevent delivery of every worker reply until the run ends.
 export async function measureMonthly(sim, bundle, world, days, mode, observe, continueWith) {
   const counts = {
+    verified: 0,
     sent: 0,
     replies: 0,
     ready: 0,
@@ -80,6 +92,11 @@ export async function measureMonthly(sim, bundle, world, days, mode, observe, co
   const runDay = () => sim.step(world)
   const close = () => {
     const books = sim.regionalBooks
+    if (mode === 'sync' && books) {
+      const BufferType = globalThis.crossOriginIsolated ? SharedArrayBuffer : ArrayBuffer
+      if (!(books.ledger.table.page.buffer instanceof BufferType))
+        throw Error('同期台帳の実バッファが計測条件と一致しません')
+    }
     if (books?.prior.packet.branches ?? books?.prior.packet.count) counts.ready++
     else if (counts.sent) counts.missed++
     runDay()
@@ -130,6 +147,7 @@ export async function measureMonthly(sim, bundle, world, days, mode, observe, co
       if ((day + 1) % 8 === 0) await yieldToWorker()
     }
     pause()
+    if (session?.invalidPacket) throw session.invalidPacket
     if (controller && (session?.stopped || !counts.ready || !counts.reused))
       throw Error(
         '月次Workerの結果を利用できませんでした ' + JSON.stringify(counts),
