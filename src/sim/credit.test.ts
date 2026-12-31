@@ -1,6 +1,6 @@
 import { exportWorld } from './branchLedger'
 import { RegionalBooks, withRegionalBooks } from './regionalBooks'
-import { exportBank, exportLoan, loanBalance, setLoanBalance } from './loanLedger'
+import { exportBank, exportLoan, loanBalance, loanRow, setLoanBalance } from './loanLedger'
 import { material } from './materialId'
 import { expect, it } from 'vitest'
 import { createWorld, step } from './index'
@@ -421,6 +421,8 @@ it('keeps stable balance slots after a merger, compaction and page growth', () =
   withRegionalBooks(new RegionalBooks(), next)
   expect(bank.book[0]).toBe(lines[0])
   expect(bank.book[69]).toBe(lines[69])
+  expect(loanRow(lines[0])!.columns).toBe(loanRow(lines[69])!.columns)
+  expect(loanRow(loan)).toBeUndefined()
   setLoanBalance(loan, 1)
   setLoanBalance(lines[0], 2)
   expect(loanBalance(lines[0])).toBe(2)
