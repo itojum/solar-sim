@@ -206,16 +206,20 @@ function loanIndex(bank: Bank) {
     if (loan.merchant !== undefined && !site.merchant) site.merchant = id
     let firm = site.firms.get(loan.name)
     if (!firm) {
-      firm = { first: id, last: id, cargo: 0, debt: undefined }
+      firm = { first: id, last: id, cargo: 0, debt: migrate ? 0 : undefined }
       site.firms.set(loan.name, firm)
     } else {
       links.firm[firm.last] = id
       firm.last = id
     }
     if (migrate) {
-      // The original and appended contracts contribute in book order.
-      firm.debt = undefined
-      bindLoan(bank, loan, firm)
+      // Append in the same order as a lazy rebuild. A changed balance
+      // leaves the total dirty until a customer requests it.
+      const row = bindLoan(bank, loan, firm)
+      if (firm.debt !== undefined && countsForClient(loan)) {
+        const balance = row.columns.balance[row.id]
+        if (balance > 0) firm.debt += balance
+      }
     }
     if (loan.cargo && !loan.pit && !firm.cargo) firm.cargo = id
   }
@@ -260,6 +264,10 @@ export function merchantLoan(bank: Bank, base: string) {
     if (l.base === base && l.merchant !== undefined) return l
 }
 
+function countsForClient(loan: Loan) {
+  return !(loan.operator || loan.branch || loan.company || loan.home)
+}
+
 // A reservation only queries active service customers. Skip other firms and
 // do not allocate a second map of their debts. Changed balances invalidate
 // their firm, then its total is rebuilt in book order (never by subtraction).
@@ -278,7 +286,7 @@ export function clientDebt(bank: Bank | undefined, base: string) {
         let total = 0
         for (let id = firm.first; id; id = next[id]) {
           const loan = index.book[id - 1]
-          if (loan.operator || loan.branch || loan.company || loan.home) continue
+          if (!countsForClient(loan)) continue
           const balance = loanBalance(loan)
           if (balance > 0) total += balance
         }
@@ -1483,13 +1491,19 @@ function draw(f: Faction, old: Loan | undefined, fresh: Loan) {
     setLoanNumber(old, 'principal', r[5])
     return old
   }
-  const added = loanBalance(fresh)
+  return extendLine(f, old, loanBalance(fresh), loanNumber(fresh, 'rate'), fresh.term, loanRow(old))
+}
+
+// A repeated draw needs no temporary contract.
+function extendLine(
+  f: Faction, old: Loan, added: number, offeredRate: number,
+  term: number | undefined, row: ReturnType<typeof loanRow>,
+) {
   lend(f, added)
-  const row = loanRow(old)
   const balance = row ? row.columns.balance[row.id] : old.balance
   const rate = row ? row.columns.rate[row.id] : old.rate
   const total = balance + added
-  const blended = (rate * balance + loanNumber(fresh, 'rate') * added) / total
+  const blended = (rate * balance + offeredRate * added) / total
   if (row) {
     row.columns.rate[row.id] = blended
     row.columns.principal[row.id] = total
@@ -1498,7 +1512,7 @@ function draw(f: Faction, old: Loan | undefined, fresh: Loan) {
     old.principal = total
   }
   setLoanBalance(old, total, row)
-  if (fresh.term) old.term = Math.max(old.term ?? 16, fresh.term)
+  if (term) old.term = Math.max(old.term ?? 16, term)
   return old
 }
 
@@ -2069,7 +2083,9 @@ export function advanceCargo(
   const { limit, available } = collateral(b, name, bank.rate)
   if (!(limit > 0) && !x.advanced) return
   const old = cargoLoan(bank, b, name)
-  let balance = old ? loanBalance(old) : 0
+  const row = old && loanRow(old)
+  let balance = row ? row.columns.balance[row.id] : (old?.balance ?? 0)
+  const payroll = jobFields.payroll(x) ?? 0
   if (old && balance > limit) {
     // Recover excess principal only after current and overdue wages.
     const paid = Math.min(
@@ -2077,23 +2093,23 @@ export function advanceCargo(
       Math.max(
         0,
         x.reserves -
-          (jobFields.payroll(x) ?? 0) -
+          payroll -
           (x.arrears ?? 0) -
           (x.customerFunds ?? 0),
       ),
     )
     x.reserves -= paid
     balance -= paid
-    setLoanBalance(old, balance)
+    setLoanBalance(old, balance, row)
     if (paid) audit?.settle(old, paid, false)
     bank.cash += paid
     bank.loans -= paid
   }
   const need =
-    periods * ((jobFields.payroll(x) ?? 0) + materials) +
+    periods * (payroll + materials) +
     (x.arrears ?? 0) -
     Math.max(0, x.reserves)
-  if (need > 0 && !b.blockade && !loanNumber(old, 'missed') && jobFields.stateCode(x) !== jobFields.closedState) {
+  if (need > 0 && !b.blockade && !(row ? row.columns.missed[row.id] : old?.missed) && jobFields.stateCode(x) !== jobFields.closedState) {
     let emergency = Infinity
     if (bank.crisis) {
       const port = payments?.get(b)
@@ -2119,10 +2135,9 @@ export function advanceCargo(
     )
     if (need > Math.max(0, amount) + 1e-9) audit?.shortage(b, name)
     if (amount > 0) {
-      const loan = draw(f, old, {
-        ...contract(b, bank, name, amount),
-        cargo: true,
-      })
+      const loan = old && !wasm?.world
+        ? extendLine(f, old, amount, bank.rate, undefined, row)
+        : draw(f, old, { ...contract(b, bank, name, amount), cargo: true })
       audit?.draw(loan, b, name, amount, payments?.get(b))
       x.reserves += amount
       balance += amount
