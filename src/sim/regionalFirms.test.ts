@@ -1,3 +1,5 @@
+import { sellOutput } from './sales'
+import { factoryItems } from './factories'
 import { expect, it } from 'vitest'
 import { coldWorld } from './index'
 import { corporateTax } from './tax'
@@ -313,4 +315,28 @@ it('retains ordered membership until closure, replacement or reordering', () => 
   expect(borrower(market, name)).toBe(a)
   prepareRegionalFirms(market, [b, a])
   expect(borrower(market, name)).toBe(b)
+})
+
+it('sums installed scale in branch order and applies each site’s own payroll', () => {
+  const { a, b, market, name, aShop, bShop, open } = pair()
+  a.industry = 3.25
+  b.industry = 0.5
+  aShop.payroll = 120
+  bShop.payroll = 7
+  for (const site of [a, b]) {
+    site.plant!.made[15] = 18
+    site.plant!.stock[15] = 8
+    site.plant!.used[15] = 10
+    site.plant!.productionCost![15] = 12
+  }
+  open()
+  const branches = firmBranches(market, name)!
+  const reference = structuredClone(branches)
+  // A separately supplied list follows the generic payroll path.
+  const expected = sellOutput(market, name, [15], reference)
+  const actual = sellOutput(market, name, factoryItems(name), branches, true)
+  expect(actual).toEqual({ ...expected, scale: 3.75 })
+  expect(branches.map(({ shop }) => shop)).toEqual(
+    reference.map(({ shop }) => shop),
+  )
 })
