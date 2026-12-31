@@ -275,18 +275,26 @@ export function settleAcademy(b: Base, automationStudies = 1) {
   if (!a?.active || !p) return
   const lab = b.businesses!.研究所,
     school = b.businesses!.大学
+  const labRow = jobFields.workplaceRow(lab)
+  const schoolRow = jobFields.workplaceRow(school)
+  const labWorkers = jobFields.workers(lab, labRow),
+    schoolWorkers = jobFields.workers(school, schoolRow)
+  const labJobs = jobFields.jobs(lab, labRow),
+    schoolJobs = jobFields.jobs(school, schoolRow)
+  const labPay = labRow ? labRow.columns.payroll[labRow.id] : (lab.payroll ?? 0)
+  const schoolPay = schoolRow ? schoolRow.columns.payroll[schoolRow.id] : (school.payroll ?? 0)
   a.researchers = Math.min(
-    jobFields.workers(lab) ?? 0,
-    jobFields.trainedLimit(lab) ?? Infinity,
-    jobFields.jobs(lab) ?? Infinity,
+    labWorkers ?? 0,
+    labRow ? labRow.columns.trainedLimit[labRow.id] : (lab.trainedLimit ?? Infinity),
+    labJobs ?? Infinity,
   )
   a.faculty = Math.min(
-    jobFields.workers(school) ?? 0,
-    jobFields.trainedLimit(school) ?? Infinity,
-    jobFields.jobs(school) ?? Infinity,
+    schoolWorkers ?? 0,
+    schoolRow ? schoolRow.columns.trainedLimit[schoolRow.id] : (school.trainedLimit ?? Infinity),
+    schoolJobs ?? Infinity,
   )
   const staff = a.researchers + a.faculty
-  const wages = (jobFields.payroll(lab) ?? 0) + (jobFields.payroll(school) ?? 0)
+  const wages = labPay + schoolPay
   const energy = staff * 0.018
   const components = staff * 0.00012
   const cost = energy * p.price[2] + components * p.price[24]
@@ -313,11 +321,14 @@ export function settleAcademy(b: Base, automationStudies = 1) {
   p.inputs[24] += parts
   a.spent = wages + kwh * p.price[2] + parts * p.price[24]
   a.uptime = use * (0.45 + 0.55 * supply)
-  a.power = a.researchers * a.uptime * ((jobFields.hours(lab) ?? 40) / 40)
-  for (const x of [lab, school]) {
+  a.power = a.researchers * a.uptime * ((jobFields.hours(lab, labRow) ?? 40) / 40)
+  for (let i = 0; i < 2; i++) {
+    const x = i === 0 ? lab : school
+    const workers = i === 0 ? labWorkers : schoolWorkers
+    const jobs = i === 0 ? labJobs : schoolJobs
     x.newHire = undefined
     const totalCost =
-      (jobFields.payroll(x) ?? 0) +
+      (i === 0 ? labPay : schoolPay) +
       (staff
         ? ((a.spent - wages) * (x === lab ? a.researchers : a.faculty)) / staff
         : 0)
@@ -326,16 +337,15 @@ export function settleAcademy(b: Base, automationStudies = 1) {
     x.reserves = 0
     branchFacts.setLosses(x, 0)
     branchFacts.setProfit(x, 0)
-    const jobs = jobFields.jobs(x)
-    x.rate = jobs ? Math.min(1, jobFields.workers(x)! / jobs) * a.uptime : 0
-    jobFields.setState(x, !x.rate ? '休止' : x.rate < 0.99 ? '減産' : '稼働')
+    x.rate = jobs ? Math.min(1, workers! / jobs) * a.uptime : 0
+    jobFields.setState(x, !x.rate ? '休止' : x.rate < 0.99 ? '減産' : '稼働', i === 0 ? labRow : schoolRow)
     x.reason = !jobs
       ? '資格者または研究予算が不足'
       : !use
         ? '電力・設備の復旧待ち'
         : a.uptime < 0.99
           ? '電力・電子部品・設備に制約'
-          : jobFields.workers(x)! < jobs
+          : workers! < jobs
             ? '人材を募集中'
             : '研究予算から運営費を支給'
   }

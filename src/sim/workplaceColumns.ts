@@ -151,15 +151,17 @@ export function serviceOffer(shop?: Business) {
   return columns.present[id] & payFlags.serviceOffer ? columns.serviceOffer[id] : undefined
 }
 
-export function hours(shop?: Business) {
-  const row = (shop as Business & Partial<View>)?.[position]
+export function hours(
+  shop?: Business, row = (shop as Business & Partial<View>)?.[position],
+) {
   if (!row) return shop?.hours
   const { columns, id } = row
   return columns.present[id] & payFlags.hours ? columns.hours[id] : undefined
 }
 
-export function jobs(shop?: Business) {
-  const row = (shop as Business & Partial<View>)?.[position]
+export function jobs(
+  shop?: Business, row = (shop as Business & Partial<View>)?.[position],
+) {
   if (!row) return shop?.jobs
   const { columns, id } = row
   return columns.present[id] & payFlags.jobs ? columns.jobs[id] : undefined
@@ -246,8 +248,9 @@ export function setState(shop: Business, value: Business['state'], row = workpla
   return value
 }
 
-export function workers(shop?: Business) {
-  const row = (shop as Business & Partial<View>)?.[position]
+export function workers(
+  shop?: Business, row = (shop as Business & Partial<View>)?.[position],
+) {
   if (!row) return shop?.workers
   const { columns, id } = row
   return columns.present[id] & hasWorkers ? columns.workers[id] : undefined
