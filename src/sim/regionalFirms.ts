@@ -1,3 +1,4 @@
+import { hasTrainingLimit, workplaceRow } from './workplaceColumns'
 import { Action, FirmDecisions, decisionReason } from './firmDecisions'
 import { factoryItems, firstPlant } from './factories'
 import { branchRow, present } from './branchLedger'
@@ -150,10 +151,22 @@ function combine(
     if (!x.newHire) newHire = undefined
     payroll += x.payroll ?? 0
     openingSales += x.openingSales ?? 0
-    workers += x.workers ?? 0
-    idle += (x.workers ?? 0) * (x.strike ?? 0)
-    openings += x.openings ?? 0
-    trainedLimit += x.trainedLimit ?? x.openings ?? 0
+    const employment = workplaceRow(x)
+    if (employment) {
+      const { columns: jobs, id } = employment
+      workers += jobs.workers[id]
+      idle += jobs.workers[id] * (x.strike ?? 0)
+      openings += jobs.openings[id]
+      // Unlimited training contributes the number of posts to the pool.
+      trainedLimit += jobs.present[id] & hasTrainingLimit
+        ? jobs.trainedLimit[id]
+        : jobs.openings[id]
+    } else {
+      workers += x.workers ?? 0
+      idle += (x.workers ?? 0) * (x.strike ?? 0)
+      openings += x.openings ?? 0
+      trainedLimit += x.trainedLimit ?? x.openings ?? 0
+    }
     hours += (x.hours ?? 0) * weight
     capitalBase += x.capitalBase ?? 0
     originalBase += x.originalBase ?? 0

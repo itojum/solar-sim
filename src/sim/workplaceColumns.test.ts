@@ -1,5 +1,6 @@
 import { expect, it, onTestFinished, vi } from 'vitest'
-import { WorkplaceColumns, closedState } from './workplaceColumns'
+import { layOutBusiness } from './shapes'
+import { WorkplaceColumns, closedState, prepareLevels, workplaceRow } from './workplaceColumns'
 import { WorkplaceIndex, type WorkplaceSlot } from './workplaceIndex'
 import type { Base, Business } from './types'
 import type { Equipment } from './methods'
@@ -122,4 +123,30 @@ it('detaches replaced workers and equipment levels and ignores an obsolete relea
   expect(store.columns.workers[machine.id]).toBe(0)
   expect(store.columns.trainedLimit[machine.id]).toBe(Infinity)
   expect(store.columns.automation[machine.id]).toBe(2)
+})
+
+it('moves provisional columns into the shared row without changing save order', () => {
+  const store = new WorkplaceColumns()
+  const fixture = slot(13)
+  const shop = layOutBusiness(fixture.shop)
+  const levels = prepareLevels(fixture.levels!)
+  const row = { ...fixture, shop, levels }
+  const keys = Object.keys(shop)
+  const initial = JSON.stringify({ shop, levels })
+  const accessor = Object.getOwnPropertyDescriptor(shop, 'workers')!.get
+  expect(accessor).toBeTypeOf('function')
+  expect(workplaceRow(shop)!.columns).not.toBe(store.columns)
+  store.bind(row)
+  expect(workplaceRow(shop)!.columns).toBe(store.columns)
+  expect(Object.getOwnPropertyDescriptor(shop, 'workers')!.get).toBe(accessor)
+  expect(Object.keys(shop)).toEqual(keys)
+  expect(JSON.stringify({ shop, levels })).toBe(initial)
+  shop.workers = 12.25
+  levels.automation = 8
+  expect(store.columns.workers[row.id]).toBe(12.25)
+  expect(store.columns.automation[row.id]).toBe(8)
+  store.release(row)
+  store.bind({ ...row, generation: 2 })
+  expect(shop.workers).toBe(12.25)
+  expect(levels.automation).toBe(8)
 })

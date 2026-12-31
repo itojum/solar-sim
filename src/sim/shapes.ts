@@ -1,3 +1,4 @@
+import { prepareWorkplace, prepareLevels } from './workplaceColumns'
 import * as branchFacts from './branchFacts'
 import { cooperative, newLot } from './plotRecords'
 import { closeOccupations } from './occupations'
@@ -460,13 +461,13 @@ export function layOutBusiness(x?: Business): Business {
   full.profit = x ? branchFacts.profit(x) : 0
   full.reserves = x ? x.reserves : 0
   full.serviceOffer = x?.serviceOffer
-  return full
+  return x ? prepareWorkplace(full) : full
 }
 
 export function layOutEquipment(x: Equipment): Equipment {
   const full: Full<Equipment> = {
     procedures: x.procedures,
-    levels: x.levels,
+    levels: prepareLevels(x.levels),
     reason: x.reason,
     samples: x.samples,
     head: x.head,

@@ -1,5 +1,6 @@
 import { defineTable } from '../storage/soa'
 import type { Business } from './types'
+import type { Equipment } from './methods'
 import type { WorkplaceBinding, WorkplaceSlot } from './workplaceIndex'
 
 const layout = defineTable({
@@ -24,10 +25,29 @@ export const closedState = codes.閉鎖
 const position = Symbol('workplace row')
 type Row = { id: number; columns: Columns }
 type View = { [position]: Row }
+export const hasTrainingLimit = 4
+
+export function workplaceRow(shop: Business) {
+  return (shop as Business & Partial<View>)[position]
+}
 
 // Old saves may omit an optional key. Keep it out of clones and JSON until
 // assigned, then expose the same shared descriptor as a regular workplace.
 function attach(target: object, row: Row, fields: PropertyDescriptorMap) {
+  const previous = (target as Partial<View>)[position]
+  if (previous) {
+    const old = previous.columns,
+      next = row.columns
+    if (fields === employment) {
+      next.workers[row.id] = old.workers[previous.id]
+      next.openings[row.id] = old.openings[previous.id]
+      next.trainedLimit[row.id] = old.trainedLimit[previous.id]
+      next.state[row.id] = old.state[previous.id]
+    } else next.automation[row.id] = old.automation[previous.id]
+    next.present[row.id] |= old.present[previous.id]
+    ;(target as View)[position] = row
+    return
+  }
   Object.defineProperty(target, position, { configurable: true, value: row })
   for (const key in fields) {
     const field = fields[key]
@@ -86,7 +106,7 @@ function count(
 const employment = {
   workers: count('workers', 1, 0),
   openings: count('openings', 2, 0),
-  trainedLimit: count('trainedLimit', 4, Infinity),
+  trainedLimit: count('trainedLimit', hasTrainingLimit, Infinity),
   state: {
     configurable: true,
     enumerable: true,
@@ -101,6 +121,55 @@ const employment = {
   },
 }
 const equipment = { automation: count('automation', 8, 0) }
+
+// Replacing existing data properties with getters turns all the other
+// properties of a large shop into dictionary entries in V8. Install the
+// shared getters in their original key positions when creating the object.
+// Rows allocated before membership is known have generation zero and are
+// discarded after first binding. Never reuse a provisional row.
+let pending = layout.allocate(256).columns
+let cursor = 0
+function provisional() {
+  if (cursor === pending.present.length) {
+    pending = layout.allocate(256).columns
+    cursor = 0
+  }
+  return { columns: pending, id: cursor++ }
+}
+
+const dataField = { writable: true, enumerable: true, configurable: true }
+let shopShape: PropertyDescriptorMap | undefined
+export function prepareWorkplace(shop: Business): Business {
+  if (!shopShape) {
+    shopShape = { [position]: { writable: true, configurable: true } }
+    for (const key of Object.keys(shop)) shopShape[key] = dataField
+    Object.assign(shopShape, employment)
+  }
+  const next = Object.create(Object.prototype, shopShape)
+  next[position] = provisional()
+  return Object.assign(next, shop)
+}
+
+export function prepareLevels(levels: Equipment['levels']) {
+  if (!Object.hasOwn(levels, 'automation')) return levels
+  const next = {} as Equipment['levels'] & View
+  Object.defineProperty(next, position, {
+    configurable: true,
+    writable: true,
+    value: provisional(),
+  })
+  for (const key of Object.keys(levels) as (keyof typeof levels)[]) {
+    if (key === 'automation')
+      Object.defineProperty(next, key, equipment.automation)
+    next[key] = levels[key]
+  }
+  return next
+}
+
+function bound(target?: object) {
+  const row = (target as Partial<View> | undefined)?.[position]
+  return row && row.columns.generation[row.id] !== 0
+}
 
 export class WorkplaceColumns implements WorkplaceBinding {
   private table = layout.allocate(
@@ -126,11 +195,7 @@ export class WorkplaceColumns implements WorkplaceBinding {
       this.table = { columns: a, page: next.page }
     }
     if (a.generation[id] === generation) return
-    if (
-      a.generation[id] ||
-      (shop && position in shop) ||
-      (levels && position in levels)
-    )
+    if (a.generation[id] || bound(shop) || bound(levels))
       throw Error('workplace is already bound')
     a.generation[id] = generation
     a.present[id] = 0
