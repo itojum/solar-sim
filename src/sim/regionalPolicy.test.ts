@@ -128,3 +128,16 @@ it('holds the frontier resource plan for twelve months and replays the review fr
   expect(w.regionalPolicy!.byOwner[f.id].priority[1]).toBe(0)
   expect(restored.regionalPolicy).toEqual(w.regionalPolicy)
 })
+
+it('settles a period without domestic freight even when no relief is due', () => {
+  const { w, f, order, from, to, foreign } = fixture()
+  order.ordered[7] = order.curtailed[7] = order.unmet[7] = 20
+  reviewSupply(w)
+  f.subsidyBudget = { opening: false, limit: 5, requested: 0, paid: 0 }
+  bookSale(w, foreign, to, 7, 10, 20, 50, foreign.ownerId, 9)
+  closeAccounts(w)
+  expect(w.regionalPolicy!.settled).toBe(w.day)
+  bookSale(w, from, to, 7, 10, 20, 50, f.id, 8)
+  closeAccounts(w)
+  expect(f.subsidyBudget.requested).toBe(0)
+})

@@ -88,8 +88,12 @@ export function recordDelivery(row: TradePeriod | undefined, d: Deal) {
   basket[d.item] = (basket[d.item] ?? 0) + d.value
 }
 
-export function finishTradePeriod(w: World, rows: TradeRows) {
-  settleRelief(w)
+export function finishTradePeriod(
+  w: World,
+  rows: TradeRows,
+  hasFreight = true,
+) {
+  settleRelief(w, hasFreight)
   for (const id in rows) {
     const f = w.factions[id]
     const a = f.accounts!

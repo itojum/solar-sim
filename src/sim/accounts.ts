@@ -53,7 +53,7 @@ import { payFunds } from './equity'
 import { closeExternal } from './externalCredit'
 import { remit, settleMerchants } from './invoices'
 import { reconcile, type Audit } from './nationalAccounts'
-import { bookMargins } from './tradeMargin'
+import { postJournal } from './tradeJournal'
 import { linkYear, realPrices, recordVolumes } from './chain'
 import { blend, realUnits } from './quality'
 import { localTech } from './localTech'
@@ -76,7 +76,6 @@ import {
   beginTradePeriod,
   collectTradePeriod,
   finishTradePeriod,
-  recordDelivery,
 } from './dutyPolicy'
 import { reviewBasics, settleBasics, finishGoods } from './basicFacilities'
 import { allocateSubsidies } from './subsidies'
@@ -912,22 +911,6 @@ export function serviceVolume(
     (research * (b.academy?.spent ?? 0) * 100) / (index || 100)
   )
 }
-// Receipts post to three accounts in order (site, nation, body).
-// Avoid building a list of accounts for each side of every invoice.
-function postSale(a: Accounts, d: Deal, value: number, profit: number) {
-  a.profit += profit
-  if (d.seller !== d.buyer) {
-    a.exports += value
-    a.outgoing[d.item] += value
-  }
-}
-
-function postImport(a: Accounts, item: number, value: number, duty: number) {
-  a.customs += duty
-  a.imports += value
-  a.incoming[item] += value
-}
-
 export function closeAccounts(w: World, taxes?: Record<string, number>) {
   const servicePrices = (w.serviceBasePrices ??= w.basePrices
     ? standardServicePrices.slice()
@@ -1047,51 +1030,24 @@ export function closeAccounts(w: World, taxes?: Record<string, number>) {
       aggregate.gdp += a.gdp
     }
   }
-  if (live) volumes(live, w, prices, sites, indices)
-  postReceipts(w, w.bodyAccounts, trade)
-  reconcile(w, prices, indices, taxes)
-  if (live) postMargins(live, w, prices.trade, indices)
-  else bookMargins(w, prices, indices)
+  let relief = true
+  if (live) {
+    volumes(live, w, prices, sites, indices)
+    live.postReceipts(w, w.bodyAccounts, w.unposted ?? [])
+    reconcile(w, prices, indices, taxes)
+    postMargins(live, w, prices.trade, indices)
+  } else {
+    // Reconciliation initializes the sector and audit rows. It reads no
+    // receipt totals, so sales and margins can now share the same pass.
+    reconcile(w, prices, indices, taxes)
+    relief = postJournal(w, prices, indices, trade)
+  }
   linkYear(w)
   if (!live) postCpi(w, indices)
   if (live) collectTradePeriod(w)
-  else if (trade) finishTradePeriod(w, trade)
+  else if (trade) finishTradePeriod(w, trade, relief)
   traceOrigins(w)
   w.unposted = []
-}
-
-// The mix of trading bodies changes as ports open. Keep these dynamic
-// lookups separate from the production and consumption totals above.
-function postReceipts(
-  w: World,
-  bodies: NonNullable<World['bodyAccounts']>,
-  trade: ReturnType<typeof beginTradePeriod>,
-) {
-  const receipts = w.unposted ?? []
-  if (engine?.world) return engine.world.postReceipts(w, bodies, receipts)
-  for (let i = 0; i < receipts.length; i++) {
-    const d = receipts[i]
-    const from = w.bases[d.from],
-      to = w.bases[d.to]
-    const value = d.value * annual
-    if (d.haulage) {
-      const fee = d.haulage.amount * annual
-      w.factions[d.haulage.owner].accounts!.profit += fee
-      to.accounts!.profit += fee
-      bodies[to.bodyId].profit += fee
-    }
-    const profit = d.profit * annual
-    postSale(from.accounts!, d, value, profit)
-    postSale(w.factions[d.seller].accounts!, d, value, profit)
-    postSale(bodies[from.bodyId], d, value, profit)
-    if (d.seller !== d.buyer) {
-      if (trade) recordDelivery(trade[d.buyer], d)
-      const duty = d.tariff * annual
-      postImport(to.accounts!, d.item, value, duty)
-      postImport(w.factions[d.buyer].accounts!, d.item, value, duty)
-      postImport(bodies[to.bodyId], d.item, value, duty)
-    }
-  }
 }
 
 export function gdpSnapshot(w: World, key: 'gdp' | 'real' = 'gdp') {

@@ -137,10 +137,11 @@ export function worksWeight(w: World, b: Base) {
 // Pay domestic freight relief against accepted receipts once, after normal
 // subsidy awards but before the budget closes. Prorate competing claims on
 // the same unused national envelope, preserving the merchant's cash ledger.
-export function settleRelief(w: World) {
+export function settleRelief(w: World, hasFreight = true) {
   const policy = w.regionalPolicy
   if (!policy || policy.day !== w.day || policy.settled === w.day) return
   policy.settled = w.day
+  if (!hasFreight) return
   const claims = new Map<Faction, { sum: number; claims: Map<Base, number> }>()
   for (const d of w.unposted ?? []) {
     if (d.seller !== d.buyer || d.from === d.to || !d.quantity || !d.freight)

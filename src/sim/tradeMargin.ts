@@ -29,7 +29,7 @@ export function tradeMargins(d: Deal) {
 
 // Volumes are the margins deflated by consumer prices, as for research. A
 // quantity of "trade" has no unit that can be compared across goods.
-export function bookMargins(
+export function marginPoster(
   w: World,
   prices: ReturnType<typeof realPrices>,
   deflators = new Map<Base, number>(),
@@ -37,7 +37,13 @@ export function bookMargins(
   const chain = chainOf(w)
   // Prices and quality are fixed while this journal is posted. Never
   // carry the index across closings, including a repeat on the same day.
-  const post = (b: Base, nation: string, output: number, inputs: number) => {
+  return (
+    b: Base,
+    f: Accounts,
+    body: Accounts,
+    output: number,
+    inputs: number,
+  ) => {
     const net = output - inputs
     if (!output && !inputs) return
     let index = deflators.get(b)
@@ -48,23 +54,51 @@ export function bookMargins(
     const volume = (net * 100) / index
     chain.volume[tradeIndex] += volume
     chain.value[tradeIndex] += net
-    const f = w.factions[nation].accounts!
     const real = volume * prices.trade
     record(b.accounts!, output, inputs, real)
     record(f, output, inputs, real)
-    record(w.bodyAccounts![b.bodyId], output, inputs, real)
+    record(body, output, inputs, real)
     if (f.audit) {
       f.audit.operating += net * annual
       f.audit.surplus += net * annual
     }
   }
+}
+
+export function bookMargins(
+  w: World,
+  prices: ReturnType<typeof realPrices>,
+  deflators = new Map<Base, number>(),
+) {
+  const post = marginPoster(w, prices, deflators)
   const receipts = w.unposted ?? []
   for (let i = 0; i < receipts.length; i++) {
     const d = receipts[i]
     const m = tradeMargins(d)
-    post(w.bases[d.from], d.seller, m.seller, m.inputs)
-    post(w.bases[d.to], d.buyer, m.importer, 0)
-    if (d.haulage) post(w.bases[d.to], d.haulage.owner, m.carrier, 0)
+    const from = w.bases[d.from],
+      to = w.bases[d.to]
+    post(
+      from,
+      w.factions[d.seller].accounts!,
+      w.bodyAccounts![from.bodyId],
+      m.seller,
+      m.inputs,
+    )
+    post(
+      to,
+      w.factions[d.buyer].accounts!,
+      w.bodyAccounts![to.bodyId],
+      m.importer,
+      0,
+    )
+    if (d.haulage)
+      post(
+        to,
+        w.factions[d.haulage.owner].accounts!,
+        w.bodyAccounts![to.bodyId],
+        m.carrier,
+        0,
+      )
   }
 }
 
